@@ -251,6 +251,7 @@ import (
 	NK_VOID_LIT,
 	NK_VOID_STMT,
 	NK_WHILE,
+	TypeParamInfo,
 	UOP_NEG,
 	UOP_POS from "@syntax/ast.ms",
 	parse_expr_source from "@syntax/parser.ms",
@@ -4236,38 +4237,119 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		}
 		if wrong_type_arity(cx, ast, ty_node, name) { return TY_ERROR }
 
-		if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
-			tc := ast.extra[ex + 1].to_int()
-			var targs = List[UInt32]()
-			var all_ok = true
+		tc := if ex + 1 < ast.extra.length() { ast.extra[ex + 1].to_int() } else { 0 }
+		e_id := cx.enum_id(name)
 
-			for k in 0..tc {
-				at := resolve_type_node(cx, ast, ast.extra[ex + 2 + k])
-				if at == TY_ERROR { all_ok = false }
-				targs.append(at)
+		if e_id != null and cx.type_subst.get(name) == null {
+			var e_infos = List[TypeParamInfo]()
+			var e_mi = -1
+			e_decl := cx.enum_decl_nodes.get(e_id)
+			e_mod := cx.enum_mod_ids.get(e_id)
+
+			if (
+				e_decl != null
+				and e_decl != AST_NONE
+				and e_mod != null
+				and e_mod >= 0
+				and e_mod < cx.mod_asts.length()
+			) {
+				e_mi = e_mod
+				e_infos = cx.mod_asts[e_mi].type_param_info(e_decl)
 			}
 
-			e_id := cx.enum_id(name)
-			if all_ok and e_id != null and cx.type_subst.get(name) == null {
-				return instantiate_enum(cx, e_id, targs)
+			if (
+				tc > 0
+				or (
+					not e_infos.is_empty()
+					and e_infos.all(
+						info => (info.default != AST_NONE)
+					)
+				)
+			) {
+				var targs = List[UInt32]()
+				var all_ok = true
+
+				for k in 0..tc {
+					at := resolve_type_node(cx, ast, ast.extra[ex + 2 + k])
+					if at == TY_ERROR { all_ok = false }
+					targs.append(at)
+				}
+
+				if tc < e_infos.length() and e_mi >= 0 {
+					e_ast := cx.mod_asts[e_mi].clone()
+					prev_mod := cx.scope_mod
+					if e_mi < cx.scopes.length() { cx.scope_mod = e_mi }
+
+					for k in tc..e_infos.length() {
+						if e_infos[k].default != AST_NONE {
+							dt := resolve_type_node(cx, e_ast, e_infos[k].default)
+							if dt == TY_ERROR { all_ok = false }
+							targs.append(dt)
+						}
+					}
+
+					cx.scope_mod = prev_mod
+				}
+
+				if all_ok and not targs.is_empty() {
+					return instantiate_enum(cx, e_id, targs)
+				}
+			}
+		}
+
+		s_id := cx.struct_id(name)
+
+		if s_id != null and cx.type_subst.get(name) == null {
+			si := s_id.to_int()
+			var s_infos = List[TypeParamInfo]()
+			var s_mi = -1
+
+			if (
+				si < cx.struct_decl_nodes.length()
+				and cx.struct_decl_nodes[si] != AST_NONE
+				and si < cx.struct_mod_ids.length()
+				and cx.struct_mod_ids[si] < cx.mod_asts.length()
+			) {
+				s_mi = cx.struct_mod_ids[si]
+				s_infos = cx.mod_asts[s_mi].type_param_info(cx.struct_decl_nodes[si])
 			}
 
-			s_id := cx.struct_id(name)
+			if (
+				tc > 0
+				or (
+					not s_infos.is_empty()
+					and s_infos.all(
+						info => (info.default != AST_NONE)
+					)
+				)
+			) {
+				var targs = List[UInt32]()
+				var all_ok = true
 
-			if all_ok and s_id != null {
-				si := s_id.to_int()
+				for k in 0..tc {
+					at := resolve_type_node(cx, ast, ast.extra[ex + 2 + k])
+					if at == TY_ERROR { all_ok = false }
+					targs.append(at)
+				}
 
-				if (
-					si < cx.struct_decl_nodes.length()
-					and cx.struct_decl_nodes[si] != AST_NONE
-					and si < cx.struct_mod_ids.length()
-					and cx.struct_mod_ids[si] < cx.mod_asts.length()
-				) {
-					s_decl := cx.struct_decl_nodes[si]
-					s_mi := cx.struct_mod_ids[si]
-					s_infos := cx.mod_asts[s_mi].type_param_info(s_decl)
+				if tc < s_infos.length() and s_mi >= 0 {
+					s_ast := cx.mod_asts[s_mi].clone()
+					prev_mod := cx.scope_mod
+					if s_mi < cx.scopes.length() { cx.scope_mod = s_mi }
 
-					if s_infos.any(info => not info.bounds.is_empty()) {
+					for k in tc..s_infos.length() {
+						if s_infos[k].default != AST_NONE {
+							dt := resolve_type_node(cx, s_ast, s_infos[k].default)
+							if dt == TY_ERROR { all_ok = false }
+							targs.append(dt)
+						}
+					}
+
+					cx.scope_mod = prev_mod
+				}
+
+				if all_ok and not targs.is_empty() {
+					if s_mi >= 0 and s_infos.any(info => not info.bounds.is_empty()) {
 						s_ast := cx.mod_asts[s_mi].clone()
 						void report_unmet_type_bounds(
 							cx,
@@ -4277,9 +4359,9 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 							ast.span(ty_node).clone(),
 						)
 					}
-				}
 
-				return instantiate_struct(cx, s_id, targs)
+					return instantiate_struct(cx, s_id, targs)
+				}
 			}
 		}
 
@@ -5502,7 +5584,11 @@ fn check_ok_builtin(
 	// With no expected type, the function's own result type stands only when the
 	// argument is its value; `ok(path)` beside a `String!` in an `if` is a `String!`.
 	rty := if is_result_ty(expected_res) {
-		expected_res
+		if cx.result_ok(expected_res) == TY_ERROR {
+			cx.intern_result_ty(arg_ty, cx.result_err(expected_res))
+		} else {
+			expected_res
+		}
 	} else if is_result_ty(cx.current_ret) and cx.result_ok(cx.current_ret) == arg_ty {
 		cx.current_ret
 	} else {
@@ -6280,8 +6366,13 @@ fn check_builtin_method_call(
 				ok_ty := cx.result_ok(rty)
 				err_ty := cx.result_err(rty)
 
-				if mname == "map" or mname == "and_then" {
+				if mname == "map" {
 					exp_fn = cx.intern_fn_ty([ok_ty], TY_ERROR)
+				} else if mname == "and_then" {
+					exp_fn = cx.intern_fn_ty(
+						[ok_ty],
+						cx.intern_result_ty(TY_ERROR, err_ty),
+					)
 				} else if mname == "map_error" {
 					exp_fn = cx.intern_fn_ty([err_ty], TY_ERROR)
 				} else if mname == "or_else" {

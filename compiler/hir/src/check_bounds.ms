@@ -410,6 +410,12 @@ fn meets_interface(var cx Checker, ty UInt32, bound String) Bool {
 		iface
 	) { return true }
 	if ty == iface { return true }
+
+	if is_struct_ty(ty) {
+		base := cx.hir.structs[struct_idx(ty)].generic_base
+		if base != null and base.to_int() == struct_idx(iface) { return true }
+	}
+
 	if is_bounded_type_var(cx, ty) {
 		return bounded_var_bounds(cx, ty).any(b => bound_implies(b, bound))
 	}
