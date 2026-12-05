@@ -1354,6 +1354,11 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		self.closed_locals.add(sc_lid)
 	}
 
+	shield := (
+		sc_lid != null
+		and self.unwinding_fns.length() >= 5
+		and self.unwind_close_cont == MIR_NONE
+	)
 	cond_root := self.cond_closes.get(node)
 	var flag UInt32? = null
 	if cond_root != null { flag = self.drop_flag_for(cond_root) }
@@ -1361,7 +1366,12 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	fid := flag or 0
 
 	if flag == null {
-		self.lower_stmt_node(hir, node)
+		if shield {
+			self.lower_shielded_stmt(hir, node, hir.span(node).clone())
+		} else {
+			self.lower_stmt_node(hir, node)
+		}
+
 		return
 	}
 
@@ -1373,11 +1383,35 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	_e := self.func.push_extra(done_blk)
 	self.func.terminate(self.cur, MOP_BRIF, fv, bex, span.clone())
 	self.cur = run_blk
-	self.lower_stmt_node(hir, node)
+
+	if shield {
+		self.lower_shielded_stmt(hir, node, span.clone())
+	} else {
+		self.lower_stmt_node(hir, node)
+	}
+
 	if not self.func.is_terminated(self.cur) {
 		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span)
 	}
 	self.cur = done_blk
+}
+
+fn var LowerFn.lower_shielded_stmt(hir HirModule, node UInt32, move span Span) Void {
+	shield_in := self.unwinding_fns[3]
+	shield_out := self.unwinding_fns[4]
+	none_ex := self.func.push_extra(0)
+	shield_out_blk := self.func.new_block()
+	_si := self.func.emit(self.cur, MOP_CALL, TY_VOID, shield_in, none_ex, span.clone())
+	prev_cont := self.unwind_close_cont
+	self.unwind_close_cont = shield_out_blk
+	self.lower_stmt_node(hir, node)
+	self.unwind_close_cont = prev_cont
+	if not self.func.is_terminated(self.cur) {
+		self.func.terminate(self.cur, MOP_JMP, shield_out_blk, 0, span.clone())
+	}
+	self.cur = shield_out_blk
+
+	_so := self.func.emit(self.cur, MOP_CALL, TY_VOID, shield_out, none_ex, span)
 }
 
 fn var LowerFn.lower_stmt_node(hir HirModule, node UInt32) Void {
@@ -1984,7 +2018,30 @@ fn var LowerFn.emit_close_direct_temp(
 	cex := self.func.push_extra(1)
 	_a := self.func.push_extra(arg)
 	cret_ty := self.close_ret_tys.get(ty) or TY_VOID
+	shield := self.unwinding_fns.length() >= 5
+	none_ex := if shield { self.func.push_extra(0) } else { 0 }
+	if shield {
+		_si := self.func.emit(
+			self.cur,
+			MOP_CALL,
+			TY_VOID,
+			self.unwinding_fns[3],
+			none_ex,
+			span.clone(),
+		)
+	}
+
 	cres := self.func.emit(self.cur, MOP_CALL, cret_ty, cfid, cex, span.clone())
+	if shield {
+		_so := self.func.emit(
+			self.cur,
+			MOP_CALL,
+			TY_VOID,
+			self.unwinding_fns[4],
+			none_ex,
+			span.clone(),
+		)
+	}
 
 	if cret_ty != TY_VOID {
 		rloc := self.func.add_local(cret_ty)
