@@ -10054,7 +10054,7 @@ fn check_call(
 		return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
 	}
 
-	if name == "Bytes" {
+	if name == "Bytes" and cx.resolve_type("Bytes") != TY_ERROR {
 		if argc == 0 {
 			return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
 		}

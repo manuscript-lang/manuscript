@@ -47,7 +47,7 @@ import (
 	report_constructor_reuse,
 	report_intrinsic_reuse,
 	report_prelude_reuse from "./resolve_prelude.ms",
-	TY_BOOL, TY_ERROR, TY_VOID from "./types.ms",
+	TY_BOOL, TY_ERROR, TY_INT, TY_VOID from "./types.ms",
 	AST_NONE,
 	Ast,
 	NK_CONST_DECL,
@@ -217,6 +217,7 @@ fn check_bounds(var cx Checker, mod Module) Void {
 				0
 			}
 			var seen = Set[String]()
+			var def_subst = saved.clone()
 
 			for idx in 0..infos.length() {
 				info := infos[idx]
@@ -280,8 +281,17 @@ fn check_bounds(var cx Checker, mod Module) Void {
 				}
 
 				if info.default != AST_NONE {
+					all_subst := cx.type_subst.clone()
+					cx.type_subst = def_subst.clone()
+					check_type_node_unknowns(cx, mod.ast, info.default)
+
 					def_ty := resolve_type_node(cx, mod.ast, info.default)
+					cx.type_subst = all_subst
 					check_default_type_arg_bounds(cx, mod.ast, info, def_ty)
+				}
+
+				if not is_intrinsic_type_param(info.name) {
+					def_subst[info.name.clone()] = TY_INT
 				}
 			}
 		}
