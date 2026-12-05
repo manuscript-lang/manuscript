@@ -140,6 +140,7 @@ import (
 	fn_ty_idx,
 	is_fn_ty,
 	is_nullable_ty,
+	is_promise_ty,
 	is_struct_ty,
 	nullable_inner,
 	struct_idx from "@hir/types.ms",
@@ -261,6 +262,9 @@ type Builder {
 	closed_locals Set[UInt32] = Set[UInt32]()
 	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
 	view_vars Set[UInt32] = Set[UInt32]()
+	// `promise(...)` HK_CALL nodes bound to a local that does not escape this function:
+	// their closure borrows its captures until awaited instead of moving them.
+	local_promises Set[UInt32] = Set[UInt32]()
 	// Nesting depth of value `HK_BLOCK` expressions currently being lowered.
 	value_block_depth Int = 0
 	// Compiler temp locals declared inside value `HK_BLOCK`s during the current
@@ -1096,7 +1100,8 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			takes := i < modes.length() and modes[i] == 1
 			arg := self.hir.extra[ex + 1 + i]
 			fn_taken := (
-				callee < self.fn_takes.length()
+				not self.local_promises.contains(id)
+				and callee < self.fn_takes.length()
 				and i < self.fn_takes[callee].length()
 				and self.fn_takes[callee][i]
 			)
@@ -2203,6 +2208,274 @@ fn keeps_parts(func HirFunc, i Int) Bool {
 	return mode != 1 and not is_fn_ty(func.param_types[i])
 }
 
+fn is_promise_struct_ty(hir HirModule, ty UInt32) Bool {
+	if is_promise_ty(ty) { return true }
+	if not is_struct_ty(ty) { return false }
+
+	name := hir.structs[struct_idx(ty)].name
+	return (
+		name == "Promise"
+		or name.starts_with("Promise__")
+		or name.ends_with("__Promise")
+		or name.contains("__Promise__")
+	)
+}
+
+fn unwrap_promise_hk_call(hir HirModule, node UInt32) UInt32 {
+	var cur = node
+	var steps = 0
+
+	while cur != HIR_NONE and steps < 16 {
+		steps += 1
+
+		tag := hir.tag(cur)
+		if tag == HK_CALL and is_promise_struct_ty(hir, hir.ty(cur)) {
+			return cur
+		}
+
+		if tag == HK_EXPR_STMT {
+			cur = hir.lhs(cur)
+			continue
+		}
+
+		if tag == HK_BLOCK {
+			cnt := hir.rhs(cur).to_int()
+			if cnt <= 0 { return HIR_NONE }
+
+			cur = hir.extra[hir.lhs(cur).to_int() + cnt - 1]
+			continue
+		}
+
+		return HIR_NONE
+	}
+
+	return HIR_NONE
+}
+
+fn mark_local_if_get(hir HirModule, node UInt32, var escaped Set[UInt32]) Void {
+	if node == HIR_NONE { return }
+
+	tag := hir.tag(node)
+
+	if tag == HK_LOCAL_GET {
+		escaped.add(hir.lhs(node))
+	} else if (
+		tag == HK_NULLABLE_WRAP
+		or tag == HK_RES_OK
+		or tag == HK_RES_ERR
+		or tag == HK_IFACE_BOX
+	) {
+		mark_local_if_get(hir, hir.lhs(node), escaped)
+	}
+}
+
+fn local_promise_calls(hir HirModule, func HirFunc) Set[UInt32] {
+	var out = Set[UInt32]()
+	if func.body == HIR_NONE { return out }
+
+	var promise_defs = Map[UInt32, UInt32]()
+	var escaped = Set[UInt32]()
+	var stack = [func.body]
+
+	while not stack.is_empty() {
+		id := stack.pop() or HIR_NONE
+		if id == HIR_NONE { continue }
+
+		tag := hir.tag(id)
+		lhs := hir.lhs(id)
+		rhs := hir.rhs(id)
+
+		if tag == HK_LOCAL_DEF {
+			pcall := unwrap_promise_hk_call(hir, rhs)
+			if pcall != HIR_NONE {
+				promise_defs[lhs] = pcall
+			}
+			stack.append(rhs)
+			continue
+		}
+
+		if tag == HK_RETURN {
+			mark_local_if_get(hir, lhs, escaped)
+			stack.append(lhs)
+			continue
+		}
+
+		if tag == HK_BLOCK {
+			ex := lhs.to_int()
+			cnt := rhs.to_int()
+			for i in 0..cnt {
+				stack.append(hir.extra[ex + i])
+			}
+			continue
+		}
+
+		if tag == HK_IF {
+			stack.append(lhs)
+
+			ex := rhs.to_int()
+			stack.append(hir.extra[ex])
+			stack.append(hir.extra[ex + 1])
+			continue
+		}
+
+		if tag == HK_WHILE {
+			stack.append(lhs)
+			stack.append(rhs)
+			continue
+		}
+
+		if tag == HK_FOR_LIST {
+			ex := rhs.to_int()
+			stack.append(hir.extra[ex])
+			stack.append(hir.extra[ex + 1])
+			continue
+		}
+
+		if tag == HK_FOR_RANGE {
+			ex := rhs.to_int()
+			stack.append(hir.extra[ex])
+			stack.append(hir.extra[ex + 1])
+			stack.append(hir.extra[ex + 2])
+			continue
+		}
+
+		if tag == HK_MATCH {
+			stack.append(lhs)
+
+			ex := rhs.to_int()
+			ac := hir.extra[ex].to_int()
+			var at = ex + 1
+
+			for _arm in 0..ac {
+				bc := hir.extra[at + 2].to_int()
+				stack.append(hir.extra[at + 3 + bc * 2])
+				at += 4 + bc * 2
+			}
+
+			continue
+		}
+
+		if tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT {
+			ex := rhs.to_int()
+			first := if tag == HK_ENUM_INIT { ex + 1 } else { ex }
+			cnt := hir.extra[first].to_int()
+
+			for i in 0..cnt {
+				a := hir.extra[first + 1 + i]
+				mark_local_if_get(hir, a, escaped)
+				stack.append(a)
+			}
+
+			continue
+		}
+
+		if tag == HK_LIST_LIT {
+			ex := lhs.to_int()
+			cnt := hir.extra[ex].to_int()
+
+			for i in 0..cnt {
+				a := hir.extra[ex + 1 + i]
+				mark_local_if_get(hir, a, escaped)
+				stack.append(a)
+			}
+
+			continue
+		}
+
+		if tag == HK_LIST_APPEND or tag == HK_PTR_STORE {
+			mark_local_if_get(hir, rhs, escaped)
+			stack.append(lhs)
+			stack.append(rhs)
+			continue
+		}
+
+		if tag == HK_FIELD_SET {
+			ex := rhs.to_int()
+			val := hir.extra[ex + 1]
+			mark_local_if_get(hir, val, escaped)
+			stack.append(val)
+			continue
+		}
+
+		if tag == HK_MAP_SET {
+			ex := rhs.to_int()
+			mark_local_if_get(hir, hir.extra[ex + 1], escaped)
+			stack.append(lhs)
+			stack.append(hir.extra[ex])
+			stack.append(hir.extra[ex + 1])
+			continue
+		}
+
+		if tag == HK_CLOSURE {
+			if rhs != HIR_NONE and hir.tag(rhs) == HK_STRUCT_INIT {
+				ex := hir.rhs(rhs).to_int()
+				cnt := hir.extra[ex].to_int()
+				for i in 0..cnt {
+					mark_local_if_get(hir, hir.extra[ex + 1 + i], escaped)
+				}
+			}
+
+			continue
+		}
+
+		if tag == HK_CALL {
+			ex := rhs.to_int()
+			cnt := hir.extra[ex].to_int()
+			callee := lhs.to_int()
+			is_wait := (
+				callee < hir.funcs.length()
+				and (
+					hir.funcs[callee].name.ends_with("__wait")
+					or hir.funcs[callee].name.ends_with("__close")
+					or hir.funcs[callee].name.ends_with(".wait")
+				)
+			)
+
+			for i in 0..cnt {
+				a := hir.extra[ex + 1 + i]
+				takes := (
+					callee < hir.funcs.length()
+					and i < hir.funcs[callee].param_modes.length()
+					and hir.funcs[callee].param_modes[i] == 1
+				)
+				if takes and not (i == 0 and is_wait) {
+					mark_local_if_get(hir, a, escaped)
+				}
+				stack.append(a)
+			}
+
+			continue
+		}
+
+		if (
+			tag == HK_EXPR_STMT
+			or tag == HK_TRY
+			or tag == HK_NULLABLE_WRAP
+			or tag == HK_RES_OK
+			or tag == HK_RES_ERR
+			or tag == HK_IFACE_BOX
+		) {
+			stack.append(lhs)
+			continue
+		}
+
+		if tag == HK_LOCAL_SET {
+			mark_local_if_get(hir, rhs, escaped)
+			stack.append(rhs)
+			continue
+		}
+	}
+
+	for lid in promise_defs.keys() {
+		if not escaped.contains(lid) {
+			pcall := promise_defs.get(lid) or HIR_NONE
+			if pcall != HIR_NONE { out.add(pcall) }
+		}
+	}
+
+	return out
+}
+
 // The graph of `func`: block 0 is the entry, `EXIT_BLOCK` the return.
 export fn build(
 	hold hir HirModule,
@@ -2270,6 +2543,7 @@ export fn build(
 		closure_at: closure_at,
 		fn_takes: fn_takes.clone(),
 		close_st: close_st,
+		local_promises: local_promise_calls(hir, func),
 	)
 	for lid in b.close_of.values() {
 		b.closed_locals.add(lid)
