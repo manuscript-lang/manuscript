@@ -3628,24 +3628,78 @@ fn bind_from_lambda(
 // `recv.method[T]` written where a value is wanted: the parser reads `[T]` as an index
 // when no `(` or `.` follows and the type is a bare name, so a member target whose
 // index names a type is the method instantiated with that type argument.
-fn generic_method_value(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
-	member := ast.lhs(node)
-	idx := ast.rhs(node)
-	if ast.tag(
-		member
-	) != NK_MEMBER or ast.tag(
-		idx
-	) != NK_IDENT { return HIR_NONE }
+fn expr_as_type(var cx Checker, ast Ast, idx UInt32) UInt32 {
+	tag := ast.tag(idx)
 
-	iname := ast.strings.get(ast.lhs(idx)).clone()
-	if cx.locals.contains(iname) or cx.scopes[cx.scope_mod].consts.contains(iname) {
-		return HIR_NONE
+	if tag == NK_IDENT {
+		iname := ast.strings.get(ast.lhs(idx)).clone()
+		if cx.locals.contains(iname) or cx.scopes[cx.scope_mod].consts.contains(iname) {
+			return TY_ERROR
+		}
+
+		return cx.resolve_type(iname)
 	}
 
-	targ := cx.resolve_type(iname)
+	if tag == NK_INDEX and ast.tag(ast.lhs(idx)) == NK_IDENT {
+		bname := ast.strings.get(ast.lhs(ast.lhs(idx))).clone()
+		if cx.locals.contains(bname) or cx.scopes[cx.scope_mod].consts.contains(bname) {
+			return TY_ERROR
+		}
+
+		arg := expr_as_type(cx, ast, ast.rhs(idx))
+		if arg == TY_ERROR { return TY_ERROR }
+		if bname == "List" {
+			return cx.intern_list_ty(arg)
+		}
+		if bname == "Set" { return intern_set_ty(cx, arg) }
+	}
+
+	return TY_ERROR
+}
+
+fn generic_fn_value(
+	var cx Checker,
+	fname String,
+	targs List[UInt32],
+	move span Span,
+) UInt32 {
+	if cx.locals.contains(fname) { return HIR_NONE }
+
+	f_id := cx.fn_id(fname)
+	if f_id == null { return HIR_NONE }
+
+	mono_fid := instantiate_func(cx, f_id, targs)
+	cx.pending_funcs.append(mono_fid)
+	cx.note_status_call(mono_fid)
+
+	target := cx.hir.funcs[mono_fid.to_int()].clone()
+	sig_vars := (0..target.param_types.length()).map(
+		k => k < target.param_is_var.length() and target.param_is_var[k]
+	)
+	fn_ty := cx.intern_fn_ty_full(
+		target.param_types,
+		sig_vars,
+		target.param_modes,
+		target.ret_type,
+		target.ret_borrow,
+	)
+	return cx.hir.add_node(HK_FN_VALUE, fn_ty, mono_fid, 0, span)
+}
+
+fn generic_method_value(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
+	lhs := ast.lhs(node)
+	idx := ast.rhs(node)
+	targ := expr_as_type(cx, ast, idx)
 	if targ == TY_ERROR { return HIR_NONE }
 
-	return method_value_with_targs(cx, ast, member, [targ], span)
+	if ast.tag(lhs) == NK_IDENT {
+		fname := ast.strings.get(ast.lhs(lhs)).clone()
+		return generic_fn_value(cx, fname, [targ], span)
+	}
+
+	if ast.tag(lhs) != NK_MEMBER { return HIR_NONE }
+
+	return method_value_with_targs(cx, ast, lhs, [targ], span)
 }
 
 // `recv.method[A, B]` as a value: the method of the receiver's type, specialised to
@@ -8164,6 +8218,15 @@ fn check_call_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 
 						span,
 					)
 				}
+
+				if (
+					is_result_ty(rty)
+					or is_list_ty(rty)
+					or is_map_ty(rty)
+					or is_set_ty(rty)
+				) {
+					return check_member_call(cx, ast, node, member, span)
+				}
 			}
 		}
 	}
@@ -8634,6 +8697,18 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if tag == NK_TYPE_APPLY {
 		tex := ast.rhs(node).to_int()
 		tcount := ast.extra[tex].to_int()
+
+		if ast.tag(ast.lhs(node)) == NK_IDENT {
+			written := (0..tcount).map(
+				k => resolve_type_node(cx, ast, ast.extra[tex + 1 + k])
+			)
+
+			if not written.any(t => t == TY_ERROR) {
+				fname := ast.strings.get(ast.lhs(ast.lhs(node))).clone()
+				value := generic_fn_value(cx, fname, written, span.clone())
+				if value != HIR_NONE { return value }
+			}
+		}
 
 		if ast.tag(ast.lhs(node)) == NK_MEMBER {
 			written := (0..tcount).map(
