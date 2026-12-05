@@ -138,7 +138,7 @@ export fn emit_result_method(
 		out_ok := if is_fn_ty(fty) { cx.hir.fn_sig_rets[fn_ty_idx(fty)] } else { ok_ty }
 		out_rty := cx.intern_result_ty(out_ok, err_ty)
 		tag_n := cx.hir.tags.length()
-		r_id := cx.declare_compiler(f"__rmap_{tag_n}", rty, false)
+		r_id := cx.declare_temp(f"__rmap_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
 		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())

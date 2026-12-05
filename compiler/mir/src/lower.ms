@@ -1396,7 +1396,7 @@ fn var LowerFn.lower_stmt_node(hir HirModule, node UInt32) Void {
 			and tag != HK_BREAK
 			and tag != HK_CONTINUE
 		) {
-			self.emit_drops_for(hir, node, false, span)
+			self.emit_drops_for(hir, node, false, span, run_closes: true)
 		}
 	}
 }
@@ -4591,7 +4591,8 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 			and hir.tag(scrut_h) == HK_LOCAL_GET
 			and self.move_nodes.contains(node)
 		) {
-			self.set_drop_flag(hir.lhs(scrut_h), false, span.clone())
+			target := self.move_targets.get(node) or hir.lhs(scrut_h)
+			self.set_place_flags(target, false, span.clone())
 		}
 
 		if has_val {

@@ -667,9 +667,12 @@ export fn plan_drops(
 				)
 			)
 			move_place := if (
-				event.kind == FE_MOVE
+				takes
 				and event.place.to_int() < flow.places.locals
-				and facts.soft[event.place.to_int()]
+				and (
+					event.kind != FE_MOVE
+					or facts.soft[event.place.to_int()]
+				)
 				and facts.alias[event.place.to_int()] != event.place
 				and not flow.kept[
 					facts.alias[event.place.to_int()].to_int()

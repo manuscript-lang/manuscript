@@ -94,8 +94,16 @@ export fn step(
 		set_below(flow, state, event.place, ST_UNINIT)
 	} else if event.kind == FE_BIND or event.kind == FE_LOOK {
 		set_below(flow, state, event.into, ST_LIVE)
+
 		if taken.get(event.node) or false {
 			set_below(flow, state, event.place, ST_MOVED)
+
+			if event.place.to_int() < flow.places.locals {
+				owner := owner_of(alias, event.place)
+				if owner != event.place and not flow.kept[owner.to_int()] {
+					set_below(flow, state, owner, ST_MOVED)
+				}
+			}
 		}
 	}
 }
