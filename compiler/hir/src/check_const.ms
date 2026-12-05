@@ -44,7 +44,12 @@ export fn apply(op UInt32, a, b Int) Int? {
 	if op == BOP_ADD { return if add_fits(a, b) { a + b } else { null } }
 	if op == BOP_SUB { return if sub_fits(a, b) { a - b } else { null } }
 	if op == BOP_MUL { return if mul_fits(a, b) { a * b } else { null } }
-	if a == INT_MIN and b == -1 { return null }
+
+	if a == INT_MIN and b == -1 {
+		if op == BOP_MOD { return 0 }
+		return null
+	}
+
 	if op == BOP_DIV { return a / b }
 
 	return a % b
