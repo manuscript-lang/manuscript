@@ -85,7 +85,7 @@ export fn step(
 
 		if event.place.to_int() < flow.places.locals {
 			local := event.place.to_int()
-			owner := alias[local]
+			owner := owner_of(alias, event.place)
 			if (owner != event.place and soft[local] and not flow.kept[owner.to_int()]) {
 				set_below(flow, state, owner, ST_MOVED)
 			}
@@ -340,7 +340,7 @@ fn refilled_after(
 }
 
 // Follows aliases to the owner.
-fn owner_of(alias List[UInt32], local UInt32) UInt32 {
+export fn owner_of(alias List[UInt32], local UInt32) UInt32 {
 	var at = local
 	while alias[at.to_int()] != at {
 		at = alias[at.to_int()]

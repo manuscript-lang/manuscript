@@ -7,7 +7,7 @@
 // early.
 import (
 	DropSite, is_copy_type from "./facts.ms",
-	Facts, ST_LIVE, ST_MAYBE, ST_MOVED, ST_UNINIT, step from "@flow/facts.ms",
+	Facts, ST_LIVE, ST_MAYBE, ST_MOVED, ST_UNINIT, owner_of, step from "@flow/facts.ms",
 	FE_BIND,
 	FE_CLOSE,
 	FE_COPY,
@@ -666,6 +666,11 @@ export fn plan_drops(
 					and (facts.taken.get(event.node) or false)
 				)
 			)
+			aliased_owner := if event.place.to_int() < flow.places.locals {
+				owner_of(facts.alias, event.place)
+			} else {
+				event.place
+			}
 			move_place := if (
 				takes
 				and event.place.to_int() < flow.places.locals
@@ -673,12 +678,10 @@ export fn plan_drops(
 					event.kind != FE_MOVE
 					or facts.soft[event.place.to_int()]
 				)
-				and facts.alias[event.place.to_int()] != event.place
-				and not flow.kept[
-					facts.alias[event.place.to_int()].to_int()
-				]
+				and aliased_owner != event.place
+				and not flow.kept[aliased_owner.to_int()]
 			) {
-				facts.alias[event.place.to_int()]
+				aliased_owner
 			} else {
 				event.place
 			}

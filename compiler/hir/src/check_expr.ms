@@ -10453,9 +10453,9 @@ fn check_call(
 	}
 	ret_escapes := (
 		is_struct_ty(fn_info.ret_type)
-		and cx.hir.structs[struct_idx(fn_info.ret_type)].name.starts_with(
-			"Promise"
-		)
+		and declared_name(
+			cx.hir.structs[struct_idx(fn_info.ret_type)].name
+		).starts_with("Promise")
 	)
 	res := resolve_call_args(
 		cx,
