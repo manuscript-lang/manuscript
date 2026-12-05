@@ -255,7 +255,8 @@ import (
 	NK_WHILE,
 	TypeParamInfo,
 	UOP_NEG,
-	UOP_POS from "@syntax/ast.ms",
+	UOP_POS,
+	dedent_multiline from "@syntax/ast.ms",
 	parse_expr_source from "@syntax/parser.ms",
 	Span from "@syntax/span.ms",
 )
@@ -8319,7 +8320,10 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_STR_LIT {
-		text := unescape_str(ast.strings.get(ast.lhs(node)))
+		raw_s := ast.strings.get(ast.lhs(node))
+		text := if ast.rhs(
+			node
+		) == 1 { raw_s.clone() } else { unescape_str(raw_s) }
 		sid := cx.hir.strings.intern(text)
 		return cx.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span)
 	}
@@ -9123,9 +9127,17 @@ fn check_match_arms(
 }
 
 fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
-	raw := if raw_tok.starts_with(
-		"f\""
-	) and raw_tok.ends_with("\"") and raw_tok.length() >= 3 {
+	raw := if (
+		raw_tok.starts_with("f\"\"\"")
+		and raw_tok.ends_with("\"\"\"")
+		and raw_tok.length() >= 7
+	) {
+		dedent_multiline(raw_tok.slice(4, raw_tok.length() - 3))
+	} else if (
+		raw_tok.starts_with("f\"")
+		and raw_tok.ends_with("\"")
+		and raw_tok.length() >= 3
+	) {
 		raw_tok.slice(2, raw_tok.length() - 1)
 	} else {
 		raw_tok.clone()

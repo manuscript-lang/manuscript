@@ -460,3 +460,66 @@ fn Ast.lambda_has_default(node UInt32) Bool {
 	}
 	return false
 }
+
+// Removes the opening line break, closing-line indentation, and up to that many
+// leading spaces or tabs from each line of a triple-quoted text literal body
+// (matching C `src/compiler/syntax/parse_text.c`).
+export fn dedent_multiline(body String) String {
+	bytes := body.view_bytes()
+	n := bytes.length()
+	var last = 0
+	var i = n
+
+	while i > 0 {
+		if bytes.get(i - 1).to_int() == 10 {
+			last = i - 1
+			break
+		}
+
+		i -= 1
+	}
+
+	indent := n - last - 1
+	first := if last < 1 { last } else { 1 }
+	var parts = List[String]()
+	var cur = first
+	var seg_start = first
+	var line_begin = true
+
+	while cur < last {
+		if line_begin {
+			if cur > seg_start {
+				parts.append(body.slice(seg_start, cur))
+			}
+
+			var blanks = 0
+
+			while (
+				blanks < indent
+				and cur < last
+				and (
+					bytes.get(cur).to_int() == 32
+					or bytes.get(cur).to_int() == 9
+				)
+			) {
+				blanks += 1
+				cur += 1
+			}
+
+			seg_start = cur
+			line_begin = false
+			continue
+		}
+
+		c := bytes.get(cur).to_int()
+		cur += 1
+		if c == 10 {
+			line_begin = true
+		}
+	}
+
+	if cur > seg_start {
+		parts.append(body.slice(seg_start, cur))
+	}
+	return parts.join("")
+}
