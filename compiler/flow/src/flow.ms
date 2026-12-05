@@ -816,7 +816,6 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_PRINT
 		or tag == HK_CAST
 		or tag == HK_IS_NOT_NULL
-		or tag == HK_NULLABLE_UNWRAP
 		or tag == HK_ENUM_TAG
 		or tag == HK_ENUM_FIELD
 		or tag == HK_RES_IS_OK
@@ -871,6 +870,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	// new owner takes it, a call that only borrows the wrapper only reads it.
 	if (
 		tag == HK_NULLABLE_WRAP
+		or tag == HK_NULLABLE_UNWRAP
 		or tag == HK_IFACE_BOX
 		or tag == HK_RES_OK
 		or tag == HK_RES_UNWRAP_OK
