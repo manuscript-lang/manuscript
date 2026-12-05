@@ -465,14 +465,11 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 
 		for i in 0..argc {
 			arg := self.hir.extra[ex + 1 + i]
-			local := (
-				self.hir.tag(arg) == HK_LOCAL_GET
-				or self.hir.tag(arg) == HK_LOCAL_ADDR
-			)
+			pr := self.path_root(arg)
 			held := borrows or (i < held_modes.length() and held_modes[i] == 2)
 
-			if local and held and source < 0 and not self.copies(self.hir.ty(arg)) {
-				source = self.hir.lhs(arg).to_int()
+			if pr >= 0 and held and source < 0 and not self.copies(self.hir.ty(arg)) {
+				source = pr
 				at = i
 			}
 		}
@@ -535,8 +532,13 @@ fn OwnChecker.looked_owner(value UInt32) Int {
 
 			if i < looks.length() and looks[i] {
 				pr := self.path_root(arg)
+
 				if pr >= 0 and pr < self.root.length() {
-					return self.root[pr]
+					var r = self.root[pr]
+					if r < self.item_src.length() and self.item_src[r] >= 0 {
+						r = self.item_src[r]
+					}
+					return r
 				}
 			}
 
@@ -1567,7 +1569,15 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 		if t == HK_CALL {
 			callee := self.hir.lhs(base).to_int()
 
-			if callee < self.hir.funcs.length() and self.hir.funcs[callee].ret_borrow {
+			if (
+				callee < self.hir.funcs.length()
+				and (
+					self.hir.funcs[callee].ret_borrow
+					or self.holds_look(
+						self.hir.funcs[callee].ret_type
+					)
+				)
+			) {
 				ex := self.hir.rhs(base).to_int()
 				argc := self.hir.extra[ex].to_int()
 				modes := self.hir.funcs[callee].param_modes
