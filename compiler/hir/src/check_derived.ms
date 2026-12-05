@@ -165,7 +165,7 @@ fn derive_fn(
 	)
 
 	saved := leave_fn(cx)
-	params := param_names.map(n => cx.declare_temp(n, ty, false))
+	params := param_names.map(n => cx.declare_local(n, ty, false))
 	result := body(cx, ty, params, span.clone())
 	ret_h := cx.hir.add_node(HK_RETURN, TY_VOID, result, 0, span.clone())
 	bex := cx.hir.push_extra(ret_h)
