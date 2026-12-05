@@ -340,6 +340,7 @@ export fn emit_srcloc_span(
 	file,
 	start,
 	end UInt32,
+	scope UInt32 = 0,
 ) Void {
 	if file == 0 and start == 0 and end == 0 {
 		ms_cl_srcloc(b, 4294967295, 0, 0)
@@ -368,8 +369,7 @@ export fn emit_srcloc_span(
 	}
 
 	line := (lo + 1).to_uint32() or 1
-	col := (start - starts[lo]) + 1
-	ms_cl_srcloc(b, file, line, col)
+	ms_cl_srcloc(b, file, line, scope)
 }
 
 export fn emit_cmp_str_body(b UInt64, var rt ClRt) String? {

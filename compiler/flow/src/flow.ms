@@ -41,6 +41,7 @@ import (
 	HK_IFACE_BOX,
 	HK_IFACE_CALL,
 	HK_INDIRECT_CALL,
+	HK_INLINE_SCOPE,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
 	HK_INT_TO_U32,
@@ -464,6 +465,9 @@ fn var Builder.fresh(id UInt32) Bool {
 		)
 	}
 
+	if tag == HK_INLINE_SCOPE {
+		return self.fresh(self.hir.rhs(id))
+	}
 	if tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT {
 		return not type_looks(self.hir, self.hir.ty(id))
 	}
@@ -566,6 +570,11 @@ fn Builder.lent_arg(id UInt32) Int {
 
 fn var Builder.operand(id UInt32, use UInt8) Void {
 	if id == HIR_NONE { return }
+
+	if self.hir.tag(id) == HK_INLINE_SCOPE {
+		self.operand(self.hir.rhs(id), use)
+		return
+	}
 
 	place := self.place_of(id)
 
@@ -757,6 +766,12 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	tag := self.hir.tag(id)
 	lhs := self.hir.lhs(id)
 	rhs := self.hir.rhs(id)
+
+	if tag == HK_INLINE_SCOPE {
+		self.expr(rhs, use)
+		return
+	}
+
 	if (
 		tag == HK_INT_LIT
 		or tag == HK_BOOL_LIT

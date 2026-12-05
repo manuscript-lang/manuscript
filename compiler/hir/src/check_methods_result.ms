@@ -31,26 +31,33 @@ import (
 fn emit_result_get(var cx Checker, recv_val, rty UInt32, move span Span) UInt32 {
 	ok_ty := cx.result_ok(rty)
 	err_ty := cx.result_err(rty)
+	core_file := cx.stdlib_file_id("@std/core.ms")
+	core_span := Span(core_file, 0, 1)
 	tag_n := cx.hir.tags.length()
 	r_id := cx.declare_compiler(f"__rg_r_{tag_n}", rty, false)
 	d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
-	g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
-	is_ok := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, span.clone())
-	is_err := cx.hir.add_node(HK_NOT, TY_BOOL, is_ok, 0, span.clone())
-	g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
-	err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r1, 0, span.clone())
-	err_s := emit_to_string(cx, err_v, err_ty, span.clone())
-	m0 := cx.emit_str_lit("called Result.get() on error: ", span.clone())
-	m1 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m0, err_s, span.clone())
-	m2 := cx.emit_str_lit("; check is_ok first, or use get_or(default)", span.clone())
-	msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m1, m2, span.clone())
-	panic_h := cx.panic_call(msg, span.clone())
+	g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, core_span.clone())
+	is_ok := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, core_span.clone())
+	is_err := cx.hir.add_node(HK_NOT, TY_BOOL, is_ok, 0, core_span.clone())
+	g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, core_span.clone())
+	err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r1, 0, core_span.clone())
+	err_s := emit_to_string(cx, err_v, err_ty, core_span.clone())
+	m0 := cx.emit_str_lit("called Result.get() on error: ", core_span.clone())
+	m1 := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m0, err_s, core_span.clone())
+	m2 := cx.emit_str_lit(
+		"; check is_ok first, or use get_or(default)",
+		core_span.clone(),
+	)
+	msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m1, m2, core_span.clone())
+	panic_h := cx.panic_call(msg, core_span.clone())
 	pex := cx.hir.push_extra(panic_h)
 	_pe := cx.hir.push_extra(HIR_NONE)
-	chk := cx.hir.add_node(HK_IF, TY_VOID, is_err, pex, span.clone())
-	g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
-	unw := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r2, 0, span.clone())
-	return cx.emit_block_expr(ok_ty, [d_r, chk, unw], span)
+	chk := cx.hir.add_node(HK_IF, TY_VOID, is_err, pex, core_span.clone())
+	g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, core_span.clone())
+	unw := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r2, 0, core_span.clone())
+	inner := cx.emit_block_expr(ok_ty, [chk, unw], core_span)
+	scoped := cx.wrap_inline_scope("Result.get", core_file, span.clone(), inner)
+	return cx.emit_block_expr(ok_ty, [d_r, scoped], span)
 }
 
 export fn emit_result_method(
@@ -104,16 +111,18 @@ export fn emit_result_method(
 	if mname == "get_or_else" and args.length() == 1 {
 		ok_ty := cx.result_ok(rty)
 		err_ty := cx.result_err(rty)
+		core_file := cx.stdlib_file_id("@std/core.ms")
+		core_span := Span(core_file, 0, 1)
 		fn_h := args[0]
 		tag_n := cx.hir.tags.length()
 		r_id := cx.declare_compiler(f"__rge_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
-		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
-		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
-		g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
-		cond := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, span.clone())
-		ok_v := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r1, 0, span.clone())
-		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
+		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, core_span.clone())
+		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, core_span.clone())
+		g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, core_span.clone())
+		cond := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, core_span.clone())
+		ok_v := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r1, 0, core_span.clone())
+		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, core_span.clone())
 		fty := cx.hir.ty(fn_h)
 		argc_f := if is_fn_ty(fty) {
 			cx.hir.fn_sig_params[fn_ty_idx(fty)].length()
@@ -123,16 +132,24 @@ export fn emit_result_method(
 		cex := cx.hir.push_extra(argc_f.to_uint32() or 0)
 		if argc_f >= 1 { _a := cx.hir.push_extra(err_v) }
 
-		call_h := cx.hir.add_node(HK_INDIRECT_CALL, ok_ty, fn_h, cex, span.clone())
+		call_h := cx.hir.add_node(HK_INDIRECT_CALL, ok_ty, fn_h, cex, core_span.clone())
 		iex := cx.hir.push_extra(ok_v)
 		_e := cx.hir.push_extra(call_h)
-		if_h := cx.hir.add_node(HK_IF, ok_ty, cond, iex, span.clone())
-		return cx.emit_block_expr(ok_ty, [d_r, if_h], span)
+		if_h := cx.hir.add_node(HK_IF, ok_ty, cond, iex, core_span)
+		scoped := cx.wrap_inline_scope(
+			"Result.get_or_else",
+			core_file,
+			span.clone(),
+			if_h,
+		)
+		return cx.emit_block_expr(ok_ty, [d_r, scoped], span)
 	}
 
 	if mname == "map" and args.length() == 1 {
 		ok_ty := cx.result_ok(rty)
 		err_ty := cx.result_err(rty)
+		core_file := cx.stdlib_file_id("@std/core.ms")
+		core_span := Span(core_file, 0, 1)
 		fn_h := args[0]
 		fty := cx.hir.ty(fn_h)
 		out_ok := if is_fn_ty(fty) { cx.hir.fn_sig_rets[fn_ty_idx(fty)] } else { ok_ty }
@@ -140,21 +157,28 @@ export fn emit_result_method(
 		tag_n := cx.hir.tags.length()
 		r_id := cx.declare_temp(f"__rmap_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
-		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
-		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
-		g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
-		cond := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, span.clone())
-		ok_v := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r1, 0, span.clone())
+		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, core_span.clone())
+		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, core_span.clone())
+		g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, core_span.clone())
+		cond := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, core_span.clone())
+		ok_v := cx.hir.add_node(HK_RES_UNWRAP_OK, ok_ty, g_r1, 0, core_span.clone())
 		cex := cx.hir.push_extra(1)
 		_a := cx.hir.push_extra(ok_v)
-		mapped := cx.hir.add_node(HK_INDIRECT_CALL, out_ok, fn_h, cex, span.clone())
-		ok_res := cx.hir.add_node(HK_RES_OK, out_rty, mapped, 0, span.clone())
-		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
-		err_res := cx.hir.add_node(HK_RES_ERR, out_rty, err_v, 0, span.clone())
+		mapped := cx.hir.add_node(
+			HK_INDIRECT_CALL,
+			out_ok,
+			fn_h,
+			cex,
+			core_span.clone(),
+		)
+		ok_res := cx.hir.add_node(HK_RES_OK, out_rty, mapped, 0, core_span.clone())
+		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, core_span.clone())
+		err_res := cx.hir.add_node(HK_RES_ERR, out_rty, err_v, 0, core_span.clone())
 		iex := cx.hir.push_extra(ok_res)
 		_e := cx.hir.push_extra(err_res)
-		if_h := cx.hir.add_node(HK_IF, out_rty, cond, iex, span.clone())
-		return cx.emit_block_expr(out_rty, [d_r, if_h], span)
+		if_h := cx.hir.add_node(HK_IF, out_rty, cond, iex, core_span)
+		scoped := cx.wrap_inline_scope("Result.map", core_file, span.clone(), if_h)
+		return cx.emit_block_expr(out_rty, [d_r, scoped], span)
 	}
 
 	if mname == "map_error" and args.length() == 1 {

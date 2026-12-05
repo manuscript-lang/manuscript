@@ -136,9 +136,11 @@ import (
 	MirEnum,
 	MirFunc,
 	MirModule,
+	MirScope,
 	MirStruct,
 	is_scalar_binop,
-	mir_func_new from "./mir.ms",
+	mir_func_new,
+	mir_scope_of from "./mir.ms",
 	mark_owners from "./needs_drop.ms",
 	is_float_scalar_op, scalar_op_table from "./scalar_ops.ms",
 	HIR_NONE,
@@ -177,6 +179,7 @@ import (
 	HK_IFACE_BOX,
 	HK_IFACE_CALL,
 	HK_INDIRECT_CALL,
+	HK_INLINE_SCOPE,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
 	HK_INT_TO_U32,
@@ -311,6 +314,7 @@ type LowerFn {
 	// skipped.
 	scope_close_local Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	closed_locals Set[UInt32] = Set[UInt32]()
+	cur_scope UInt32 = 0
 	exit_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
 	overwrite_drops Map[UInt32, List[DropSite]] = Map[UInt32, List[DropSite]]()
 	// The adapter of each plain function used as a value, by function id.
@@ -3198,6 +3202,36 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		lv := self.lower_expr(hir, hir.lhs(node))
 		sv := self.lower_expr(hir, hir.rhs(node))
 		return self.func.emit(self.cur, MOP_LIST_JOIN, ty, lv, sv, span)
+	}
+
+	if tag == HK_INLINE_SCOPE {
+		sc := hir.inline_scopes[hir.lhs(node).to_int()]
+		prev := self.cur_scope
+		self.func.scopes.append(
+			MirScope(
+				name: sc.name.clone(),
+				file: sc.file,
+				parent: prev,
+				call: sc.call.clone(),
+			)
+		)
+
+		scope_id := self.func.scopes.length().to_uint32() or 0
+		self.cur_scope = scope_id
+
+		start_inst := self.func.ops.length()
+		v := self.lower_expr(hir, hir.rhs(node))
+		end_inst := self.func.ops.length()
+
+		for k in start_inst..end_inst {
+			kid := k.to_uint32() or 0
+			if mir_scope_of(self.func, kid) == 0 {
+				self.func.set_scope(kid, scope_id)
+			}
+		}
+
+		self.cur_scope = prev
+		return v
 	}
 
 	if tag == HK_VALUE_CLONE {
