@@ -1098,6 +1098,10 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 		return
 	}
 
+	if (root < self.func.param_modes.length() and self.func.param_modes[root] == 1) {
+		return
+	}
+
 	if self.func.ret_borrow {
 		if self.holds_param(root) { return }
 

@@ -4548,6 +4548,47 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if tptr != HIR_NONE {
 			tty := cx.hir.ty(tptr)
 			rhs := coerce_expr(cx, raw_rhs, tty, span.clone())
+
+			if cx.needs_close(tty) {
+				tag_n := cx.hir.tags.length()
+				tmp_id := cx.declare_temp(f"__re_{tag_n}", tty, false)
+				cx.moved_locals[tmp_id] = true
+
+				d_tmp := cx.hir.add_node(
+					HK_LOCAL_DEF,
+					TY_VOID,
+					tmp_id,
+					rhs,
+					span.clone(),
+				)
+				old_val := check_expr(cx, ast, target)
+				close_old := cx.emit_close_for_val(
+					old_val,
+					tty,
+					0,
+					false,
+					span.clone(),
+					0,
+				)
+				g_tmp := cx.hir.add_node(HK_LOCAL_GET, tty, tmp_id, 0, span.clone())
+				store_n := cx.hir.add_node(
+					HK_PTR_STORE,
+					TY_VOID,
+					tptr,
+					g_tmp,
+					span.clone(),
+				)
+				return cx.emit_block_expr(
+					TY_VOID,
+					if close_old != HIR_NONE {
+						[d_tmp, close_old, store_n]
+					} else {
+						[d_tmp, store_n]
+					},
+					span,
+				)
+			}
+
 			return cx.hir.add_node(HK_PTR_STORE, TY_VOID, tptr, rhs, span)
 		}
 
