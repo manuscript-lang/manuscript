@@ -77,6 +77,8 @@ export type FnOwnFacts {
 	owned_boxes Set[UInt32] = Set[UInt32]()
 	// `HK_CLOSURE` nodes that own their captured fields (drop/close + free).
 	owned_closures Set[UInt32] = Set[UInt32]()
+	// `HK_FIELD_GET` nodes that move a non-copy field out of a fresh struct temporary.
+	temp_field_moves Set[UInt32] = Set[UInt32]()
 	// Place tree from `compiler/flow`: indices `0..locals` are locals (`NO_PLACE`),
 	// indices `>= locals` are field places `(place_parent[p], place_field[p])`.
 	place_parent List[UInt32] = []

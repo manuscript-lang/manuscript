@@ -208,6 +208,9 @@ export type Flow {
 	owned_boxes Set[UInt32] = Set[UInt32]()
 	// `HK_CLOSURE` nodes that own (and must drop/close) their captured fields.
 	owned_closures Set[UInt32] = Set[UInt32]()
+	// `HK_FIELD_GET` nodes that move a non-copy field out of a fresh struct temporary
+	// (the remaining fields of the temporary are closed/dropped in place).
+	temp_field_moves Set[UInt32] = Set[UInt32]()
 }
 
 // The block control reaches by returning; it has no events.
@@ -491,6 +494,22 @@ fn var Builder.fresh(id UInt32) Bool {
 	)
 }
 
+// Whether `id` yields a fresh owned struct value whose individual fields can be moved
+// out without violating a direct `close` method on the struct itself.
+fn var Builder.fresh_struct(id UInt32) Bool {
+	ty := self.hir.ty(id)
+	if not is_struct_ty(ty) { return false }
+	if self.close_st.contains(
+		ty
+	) { return false }
+	if self.fresh(id) { return true }
+	if self.hir.tag(id) == HK_FIELD_GET {
+		return self.fresh_struct(self.hir.lhs(id))
+	}
+
+	return false
+}
+
 // The argument of the call `id` that comes back whole as its `&` result (the first one
 // that is not a copy), or -1 when the result does not look at an argument.
 fn Builder.lent_arg(id UInt32) Int {
@@ -725,9 +744,22 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
-	// A field of something that is no place (a call result): the record is read.
+	// A field of something that is no place (a call result): when taking a non-copy
+	// field from a fresh struct temporary, move that field out and release the rest
+	// of the temporary; otherwise the record is read and dies with its statement.
 	if tag == HK_FIELD_GET {
-		self.operand(lhs, USE_READ)
+		if (
+			use == USE_TAKE
+			and not self.cloned[id.to_int()]
+			and not type_copies(self.hir, self.hir.ty(id))
+			and self.fresh_struct(lhs)
+		) {
+			self.flow.temp_field_moves.add(id)
+			self.operand(lhs, USE_TAKE)
+		} else {
+			self.operand(lhs, USE_READ)
+		}
+
 		return
 	}
 
@@ -1438,6 +1470,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		}
 	}
 
+	// A return temporary transfers ownership across scope closes and is never a view.
+	if self.ret_temps.contains(into) { return false }
+
 	// A compiler temporary copies elements for sorting and the like: only a bare name
 	// (or an unwrapped bare name, e.g. a narrowed nullable scrutinee) is a view for it.
 	if (
@@ -1490,16 +1525,34 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		if self.cloned[shown.to_int()] { return false }
 	}
 
-	// An entry of a list, or a field of one, is viewed in place: the view is of the
-	// list.
+	// An entry of a list, nested to any depth through fields or list indexing
+	// (`stmts[s].clauses[c]`, `grid[r][c]`), is viewed in place: the view is of the
+	// enclosing list place.
 	var src = NO_PLACE
 	var entry_node = shown
-	while self.hir.tag(entry_node) == HK_FIELD_GET {
-		entry_node = self.hir.lhs(entry_node)
+	var entry = false
+
+	while true {
+		etag := self.hir.tag(entry_node)
+
+		if etag == HK_LIST_GET {
+			entry = true
+			entry_node = self.hir.lhs(entry_node)
+			if self.place_of(entry_node) != NO_PLACE { break }
+		} else if (
+			etag == HK_FIELD_GET
+			or etag == HK_NULLABLE_UNWRAP
+			or etag == HK_RES_UNWRAP_OK
+			or etag == HK_RES_UNWRAP_ERR
+		) {
+			entry_node = self.hir.lhs(entry_node)
+		} else {
+			break
+		}
 	}
 
-	if self.hir.tag(entry_node) == HK_LIST_GET {
-		src = self.place_of(self.hir.lhs(entry_node))
+	if entry {
+		src = self.place_of(entry_node)
 	} else if self.hir.tag(shown) != HK_LOCAL_ADDR {
 		src = self.place_of(shown)
 	}
@@ -1509,7 +1562,6 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	// An entry is viewed in place, whether or not the name is a `var`.
 	// A closure body's capture local (`clid := __env.k`) always views `__env` and
 	// never takes ownership from it (the closure can run again).
-	entry := self.hir.tag(entry_node) == HK_LIST_GET
 	capture := self.closure_at != HIR_NONE and self.flow.places.root(src) == 0
 	kind := if (
 		entry
@@ -1527,6 +1579,39 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	return true
 }
 
+// The place an expression views into: a direct place (`x`, `x.f`), or the enclosing
+// list place of a nested list entry (`xs[i].f`, `grid[r][c]`).
+fn var Builder.view_place_of(node UInt32) UInt32 {
+	direct := self.place_of(node)
+	if direct != NO_PLACE { return direct }
+
+	var cur = node
+	var saw_list = false
+
+	while true {
+		tag := self.hir.tag(cur)
+
+		if tag == HK_LIST_GET {
+			saw_list = true
+			cur = self.hir.lhs(cur)
+			if self.place_of(cur) != NO_PLACE { break }
+		} else if (
+			tag == HK_FIELD_GET
+			or tag == HK_NULLABLE_UNWRAP
+			or tag == HK_RES_UNWRAP_OK
+			or tag == HK_RES_UNWRAP_ERR
+		) {
+			cur = self.hir.lhs(cur)
+		} else {
+			break
+		}
+	}
+
+	if saw_list { return self.place_of(cur) }
+
+	return NO_PLACE
+}
+
 // A record built with a `&` field, or a call whose result is a `&` borrow or holds one,
 // looks at the first argument that names a place; the other arguments are used as
 // usual.
@@ -1534,6 +1619,7 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 	ex := self.hir.rhs(value).to_int()
 	count := self.hir.extra[ex].to_int()
 	var at = -1
+	var src = NO_PLACE
 	var modes = List[UInt32]()
 	var looks = List[Bool]()
 
@@ -1544,13 +1630,14 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 
 		for i in 0..count {
 			arg := self.hir.extra[ex + 1 + i]
-			if (
-				at < 0
-				and i < looks.length()
-				and looks[i]
-				and self.hir.tag(arg) == HK_LOCAL_GET
-			) {
-				at = i
+
+			if at < 0 and i < looks.length() and looks[i] {
+				p := self.view_place_of(arg)
+
+				if p != NO_PLACE {
+					at = i
+					src = p
+				}
 			}
 		}
 	} else {
@@ -1564,18 +1651,15 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 
 		for i in 0..count {
 			arg := self.hir.extra[ex + 1 + i]
-			is_name := (
-				self.hir.tag(arg) == HK_LOCAL_GET
-				or self.hir.tag(arg) == HK_LOCAL_ADDR
-			)
 			held := borrows or (i < modes.length() and modes[i] == 2)
-			if (
-				at < 0
-				and is_name
-				and held
-				and not type_copies(self.hir, self.hir.ty(arg))
-			) {
-				at = i
+
+			if at < 0 and held and not type_copies(self.hir, self.hir.ty(arg)) {
+				p := self.view_place_of(arg)
+
+				if p != NO_PLACE {
+					at = i
+					src = p
+				}
 			}
 		}
 	}
@@ -1596,7 +1680,6 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 		)
 	}
 
-	src := self.place_of(self.hir.extra[ex + 1 + at])
 	self.emit_view(FE_LOOK, src, node, into)
 	return true
 }

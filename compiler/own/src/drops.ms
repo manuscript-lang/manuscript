@@ -55,6 +55,7 @@ export type DropPlan {
 	cond_closes Map[UInt32, UInt32]
 	owned_boxes Set[UInt32]
 	owned_closures Set[UInt32]
+	temp_field_moves Set[UInt32]
 	place_parent List[UInt32]
 	place_field List[UInt32]
 }
@@ -585,6 +586,7 @@ export fn plan_drops(
 		cond_closes: conds,
 		owned_boxes: flow.owned_boxes.clone(),
 		owned_closures: flow.owned_closures.clone(),
+		temp_field_moves: flow.temp_field_moves.clone(),
 		place_parent: place_parent,
 		place_field: place_field,
 	)

@@ -345,6 +345,8 @@ type LowerFn {
 	owned_boxes Set[UInt32] = Set[UInt32]()
 	// `HK_CLOSURE` nodes that own their captured fields (drop/close + free).
 	owned_closures Set[UInt32] = Set[UInt32]()
+	// `HK_FIELD_GET` nodes that move a non-copy field out of a fresh struct temporary.
+	temp_field_moves Set[UInt32] = Set[UInt32]()
 	func_ret_borrow Bool = false
 	// Place tree from `compiler/flow` (indices `0..locals` have parent `PLACE_NONE`).
 	place_parent List[UInt32] = []
@@ -1828,6 +1830,67 @@ fn var LowerFn.emit_close_struct_temp(
 		if type_has_close(hir, self.close_fns, ft, depth + 1) {
 			self.emit_close_temp(hir, ft, floc, span.clone(), depth + 1)
 		} else {
+			_fd := self.func.emit(self.cur, MOP_DROP, ft, floc, MIR_NONE, span.clone())
+		}
+
+		fi -= 1
+	}
+}
+
+// Closes/drops every owned field of a fresh struct temporary except `skip_field`, which
+// was moved out to the caller.
+fn var LowerFn.drop_struct_temp_except(
+	hir HirModule,
+	ty,
+	val UInt32,
+	skip_field Int,
+	move span Span,
+) Void {
+	if ty < MIR_TY_STRUCT_BASE { return }
+
+	si := (ty - MIR_TY_STRUCT_BASE).to_int()
+	if si >= hir.structs.length() { return }
+
+	s := hir.structs[si]
+	if s.is_iface { return }
+
+	loc := self.func.add_local(ty)
+	_s := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, loc, val, span.clone())
+	var fi = s.field_types.length() - 1
+
+	while fi >= 0 {
+		if (
+			fi == skip_field
+			or (fi < s.field_is_ptr.length() and s.field_is_ptr[fi])
+			or (fi < s.field_borrows.length() and s.field_borrows[fi])
+		) {
+			fi -= 1
+			continue
+		}
+
+		ft := s.field_types[fi]
+		sv := self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, loc, 0, span.clone())
+		fv := self.func.emit(
+			self.cur,
+			MOP_FIELD_GET,
+			ft,
+			sv,
+			fi.to_uint32() or 0,
+			span.clone(),
+		)
+		floc := self.func.add_local(ft)
+		_fs := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			floc,
+			fv,
+			span.clone(),
+		)
+
+		if type_has_close(hir, self.close_fns, ft, 0) {
+			self.emit_close_temp(hir, ft, floc, span.clone(), 0)
+		} else if self.drops_enabled {
 			_fd := self.func.emit(self.cur, MOP_DROP, ft, floc, MIR_NONE, span.clone())
 		}
 
@@ -3736,7 +3799,34 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_FIELD_GET {
-		target := self.lower_expr(hir, hir.lhs(node))
+		lhs := hir.lhs(node)
+		before := self.pend_local.length()
+		target := self.lower_expr(hir, lhs)
+
+		if self.temp_field_moves.contains(node) {
+			if hir.close_temps.contains(lhs) and self.pend_local.length() > before {
+				self.forget_temps(self.pend_local.length() - 1)
+			}
+
+			v := self.func.emit(
+				self.cur,
+				MOP_FIELD_GET,
+				ty,
+				target,
+				hir.rhs(node),
+				span.clone(),
+			)
+			self.drop_struct_temp_except(
+				hir,
+				hir.ty(lhs),
+				target,
+				hir.rhs(node).to_int(),
+				span.clone(),
+			)
+			self.clear_move_flag(hir, node, span)
+			return v
+		}
+
 		v := self.func.emit(
 			self.cur,
 			MOP_FIELD_GET,
@@ -4333,6 +4423,7 @@ fn lower_one_func(
 		close_ret_tys: close_ret_tys.clone(),
 		owned_boxes: facts.owned_boxes.clone(),
 		owned_closures: facts.owned_closures.clone(),
+		temp_field_moves: facts.temp_field_moves.clone(),
 		func_ret_borrow: f.ret_borrow,
 	)
 	for n in facts.temp_nodes {
