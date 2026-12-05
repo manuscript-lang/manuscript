@@ -1097,6 +1097,9 @@ fn Checker.fn_names() List[String] {
 fn Checker.resolve_type(name String) UInt32 {
 	sub := self.type_subst.get(name)
 	if sub != null { return sub }
+	if name == "Bytes" and self.scope_mod >= 0 and self.struct_id("Bytes") == null {
+		return TY_ERROR
+	}
 
 	p := resolve_primitive_type(name)
 	if p != TY_ERROR { return p }
