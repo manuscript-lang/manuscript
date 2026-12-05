@@ -13,6 +13,7 @@ import (
 	HK_CMP_GT,
 	HK_CMP_LT,
 	HK_EXPR_STMT,
+	HK_FN_VALUE,
 	HK_IF,
 	HK_INDIRECT_CALL,
 	HK_LIST_APPEND,
@@ -397,8 +398,20 @@ fn emit_list_mutator(
 
 	if mname == "sort" {
 		if argc == 0 {
+			ety := cx.list_elem(rty)
+			cmp_fid := cx.lookup_method_fn(ety, "compare")
+
+			if cmp_fid != null {
+				cx.pending_funcs.append(cmp_fid)
+
+				fn_ty := cx.intern_fn_ty([ety, ety], TY_INT)
+				cmp_v := cx.hir.add_node(HK_FN_VALUE, fn_ty, cmp_fid, 0, span.clone())
+				return cx.hir.add_node(HK_LIST_SORT_CMP, TY_VOID, ptr_h, cmp_v, span)
+			}
+
 			return cx.hir.add_node(HK_LIST_SORT, TY_VOID, ptr_h, 0, span)
 		}
+
 		if argc == 1 and has_place {
 			return cx.hir.add_node(HK_LIST_SORT_CMP, TY_VOID, ptr_h, args[0], span)
 		}
