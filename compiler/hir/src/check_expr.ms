@@ -2011,7 +2011,11 @@ fn try_bound_method(
 		}
 	}
 
-	if (fname == "for_each" and (is_list_ty(tty) or is_map_ty(tty) or is_set_ty(tty))) {
+	if (
+		fname == "for_each"
+		and cx.hir.tag(target) == HK_LOCAL_GET
+		and (is_list_ty(tty) or is_map_ty(tty) or is_set_ty(tty))
+	) {
 		cx.report(
 			bound_member_span(span, fname),
 			"MS3000",
@@ -2055,10 +2059,14 @@ fn try_bound_method(
 			)
 		)
 	)
+	is_coll_for_each := (
+		fname == "for_each"
+		and (is_list_ty(tty) or is_map_ty(tty) or is_set_ty(tty))
+	)
 	known := bound_builtin_params(tty, fname)
 
 	// A method the standard library declares and the table above does not list.
-	if not mutating and known == null and fid_override == null {
+	if not mutating and not is_coll_for_each and known == null and fid_override == null {
 		declared := builtin_method_instance(cx, tty, fname)
 		if declared == null { return HIR_NONE }
 
@@ -2083,7 +2091,15 @@ fn try_bound_method(
 		return try_bound_method(cx, ast, target_ast, target, tty, fname, span, declared)
 	}
 
-	b_ptypes := if not mutating {
+	b_ptypes := if is_coll_for_each {
+		if is_list_ty(tty) {
+			[cx.intern_fn_ty([cx.list_elem(tty)], TY_VOID)]
+		} else if is_map_ty(tty) {
+			[cx.intern_fn_ty([cx.map_key(tty), cx.map_val(tty)], TY_VOID)]
+		} else {
+			[cx.intern_fn_ty([set_elem(cx, tty)], TY_VOID)]
+		}
+	} else if not mutating {
 		known or List[UInt32]()
 	} else if tty == TY_BYTES and fname == "append" {
 		[TY_UINT8]
@@ -2266,6 +2282,10 @@ fn try_bound_method(
 			b_args,
 			span.clone(),
 		)
+	} else if is_map_ty(tty) {
+		res_h = emit_map_method(cx, self_v, HIR_NONE, tty, fname, b_args, span.clone())
+	} else if is_set_ty(tty) {
+		res_h = emit_set_method(cx, self_v, HIR_NONE, tty, fname, b_args, span.clone())
 	} else if is_result_ty(tty) {
 		res_h = emit_result_method(cx, self_v, tty, fname, b_args, span.clone())
 	} else {
