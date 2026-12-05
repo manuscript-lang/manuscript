@@ -6,6 +6,8 @@ import (
 	enum_block_layout, is_boxed_enum, type_layout from "./cl_abi.ms",
 	ClDataTable, type_desc_data_id from "./cl_data.ms",
 	CL_BAND,
+	CL_BOR,
+	CL_BXOR,
 	CL_EQ,
 	CL_I64,
 	CL_I8,
@@ -39,6 +41,7 @@ import (
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_RESULT_BASE,
 	MIR_TY_STRUCT_BASE,
+	MIR_TY_VOID,
 	MirModule,
 	is_boxed_opt,
 	mir_result_err,
@@ -520,6 +523,152 @@ export fn emit_cl_glue_funcs(
 		ms_cl_seal_all(b)
 		if ms_cl_fn_end(b) != 0 {
 			return f"cranelift json_tree_ctor for ty {ty} failed: {ms_cl_fn_error(b)}"
+		}
+	}
+
+	for ty in dt.opt_eq_hash_tys {
+		inner := ty - MIR_TY_NULLABLE_BASE
+		boxed := is_boxed_opt(module, ty)
+		lay := type_layout(module, ty)
+		efid := dt.eq_fns.get(ty) or 0
+
+		if efid != 0 {
+			ms_cl_fn_begin(b, efid)
+
+			ent := ms_cl_entry(b)
+			pa := ms_cl_block_param(b, ent, 0)
+			pb := ms_cl_block_param(b, ent, 1)
+			ret_true := ms_cl_block_new(b)
+			ret_false := ms_cl_block_new(b)
+
+			if boxed {
+				va := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, pa, 0)
+				vb := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, pb, 0)
+				z64 := ms_cl_iconst(b, CL_I64, 0)
+				na := ms_cl_icmp(b, CL_EQ, va, z64)
+				nb := ms_cl_icmp(b, CL_EQ, vb, z64)
+				both_null := ms_cl_binary(b, CL_BAND, na, nb)
+				chk_either := ms_cl_block_new(b)
+				ms_cl_brif(b, both_null, ret_true, empty, chk_either, empty)
+				ms_cl_enter(b, chk_either)
+
+				either_null := ms_cl_binary(b, CL_BOR, na, nb)
+				cmp_inner := ms_cl_block_new(b)
+				ms_cl_brif(b, either_null, ret_false, empty, cmp_inner, empty)
+				ms_cl_enter(b, cmp_inner)
+
+				desc := ms_cl_data_addr(b, type_desc_data_id(dt, inner))
+				fn_eq := rt_declare(
+					rt,
+					"ms_slot_equal",
+					[CL_I64, CL_I64, CL_I64],
+					CL_I8,
+				)
+				eq_res := ms_cl_call(b, fn_eq, [desc, va, vb], 1)
+				ms_cl_ret(b, eq_res)
+			} else {
+				ta := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, pa, 0)
+				tb := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, pb, 0)
+				z8 := ms_cl_iconst(b, CL_I8, 0)
+				ba := ms_cl_icmp(b, CL_NE, ta, z8)
+				bb := ms_cl_icmp(b, CL_NE, tb, z8)
+				same := ms_cl_icmp(b, CL_EQ, ba, bb)
+				same_tag := ms_cl_block_new(b)
+				ms_cl_brif(b, same, same_tag, empty, ret_false, empty)
+				ms_cl_enter(b, same_tag)
+
+				both_some := ms_cl_block_new(b)
+				ms_cl_brif(b, ba, both_some, empty, ret_true, empty)
+				ms_cl_enter(b, both_some)
+
+				if inner == MIR_TY_VOID {
+					ms_cl_ret(b, [ms_cl_iconst(b, CL_I8, 1)])
+				} else {
+					off := lay.offsets[1]
+					ia := ptr_at(b, pa, off)
+					ib := ptr_at(b, pb, off)
+					desc := ms_cl_data_addr(b, type_desc_data_id(dt, inner))
+					fn_eq := rt_declare(
+						rt,
+						"ms_slot_equal",
+						[CL_I64, CL_I64, CL_I64],
+						CL_I8,
+					)
+					eq_res := ms_cl_call(b, fn_eq, [desc, ia, ib], 1)
+					ms_cl_ret(b, eq_res)
+				}
+			}
+
+			ms_cl_enter(b, ret_true)
+			ms_cl_ret(b, [ms_cl_iconst(b, CL_I8, 1)])
+			ms_cl_enter(b, ret_false)
+			ms_cl_ret(b, [ms_cl_iconst(b, CL_I8, 0)])
+			ms_cl_seal_all(b)
+			if ms_cl_fn_end(b) != 0 {
+				return f"cranelift eq glue for ty {ty} failed: {ms_cl_fn_error(b)}"
+			}
+		}
+
+		hfid := dt.hash_fns.get(ty) or 0
+
+		if hfid != 0 {
+			ms_cl_fn_begin(b, hfid)
+
+			ent := ms_cl_entry(b)
+			pa := ms_cl_block_param(b, ent, 0)
+			ret_null := ms_cl_block_new(b)
+			hash_some := ms_cl_block_new(b)
+
+			if boxed {
+				va := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, pa, 0)
+				is_null := ms_cl_icmp(b, CL_EQ, va, ms_cl_iconst(b, CL_I64, 0))
+				ms_cl_brif(b, is_null, ret_null, empty, hash_some, empty)
+				ms_cl_enter(b, hash_some)
+
+				desc := ms_cl_data_addr(b, type_desc_data_id(dt, inner))
+				fn_hash := rt_declare(rt, "ms_slot_hash", [CL_I64, CL_I64], CL_I64)
+				hv := ms_cl_call(b, fn_hash, [desc, va], 1)
+				mix := ms_cl_binary(
+					b,
+					CL_BXOR,
+					hv[0],
+					ms_cl_iconst(b, CL_I64, -7046029254386353131),
+				)
+				ms_cl_ret(b, [mix])
+			} else {
+				ta := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, pa, 0)
+				is_some := ms_cl_icmp(b, CL_NE, ta, ms_cl_iconst(b, CL_I8, 0))
+				ms_cl_brif(b, is_some, hash_some, empty, ret_null, empty)
+				ms_cl_enter(b, hash_some)
+
+				if inner == MIR_TY_VOID {
+					ms_cl_ret(b, [ms_cl_iconst(b, CL_I64, 1)])
+				} else {
+					off := lay.offsets[1]
+					ia := ptr_at(b, pa, off)
+					desc := ms_cl_data_addr(b, type_desc_data_id(dt, inner))
+					fn_hash := rt_declare(rt, "ms_slot_hash", [CL_I64, CL_I64], CL_I64)
+					hv := ms_cl_call(b, fn_hash, [desc, ia], 1)
+					mix := ms_cl_binary(
+						b,
+						CL_BXOR,
+						hv[0],
+						ms_cl_iconst(
+							b,
+							CL_I64,
+							-7046029254386353131,
+						),
+					)
+					ms_cl_ret(b, [mix])
+				}
+			}
+
+			ms_cl_enter(b, ret_null)
+			ms_cl_ret(b, [ms_cl_iconst(b, CL_I64, 0)])
+			ms_cl_seal_all(b)
+			if ms_cl_fn_end(b) != 0 {
+				return f"cranelift hash glue for ty {ty} failed: {ms_cl_fn_error(b)}"
+			}
 		}
 	}
 

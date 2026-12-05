@@ -91,6 +91,9 @@ export type ClDataTable {
 	shape_data Map[UInt32, UInt32]
 	tree_ctor_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	json_parse_tree_fn UInt32 = 0
+	eq_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	hash_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	opt_eq_hash_tys List[UInt32] = []
 }
 
 fn int_to_u8(v Int) UInt8 {
@@ -349,6 +352,25 @@ fn declare_local_i64_1(c UInt64, name String) UInt32 {
 	return ms_cl_declare_func(c, name, sig, CL_LOCAL)
 }
 
+fn register_opt_eq_hash_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
+	if dt.eq_fns.contains(ty) { return }
+
+	esig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, esig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(c, esig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_ret(c, esig, CL_I8, CL_EXT_NONE)
+
+	efid := ms_cl_declare_func(c, f".eq_ty.{ty}", esig, CL_LOCAL)
+	hsig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, hsig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_ret(c, hsig, CL_I64, CL_EXT_NONE)
+
+	hfid := ms_cl_declare_func(c, f".hash_ty.{ty}", hsig, CL_LOCAL)
+	dt.eq_fns[ty] = efid
+	dt.hash_fns[ty] = hfid
+	dt.opt_eq_hash_tys.append(ty)
+}
+
 fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) Void {
 	if ty < MIR_TY_PROMISE_BASE { return }
 	if dt.desc_extra.contains(ty) { return }
@@ -379,6 +401,61 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 			true,
 			cfid,
 		)
+	} else if ty >= MIR_TY_NULLABLE_BASE {
+		inner := ty - MIR_TY_NULLABLE_BASE
+		if inner >= MIR_TY_PROMISE_BASE {
+			ensure_extra_desc(c, module, dt, inner)
+		}
+		register_opt_eq_hash_fns(c, dt, ty)
+
+		efid := dt.eq_fns.get(ty) or 0
+		hfid := dt.hash_fns.get(ty) or 0
+
+		if type_needs_drop(module, ty) {
+			register_glue_fns(c, dt, ty)
+
+			dfid := dt.drop_fns.get(ty) or 0
+			cfid := dt.copy_fns.get(ty) or 0
+			define_type_desc_glue(
+				c,
+				did,
+				lay.size,
+				lay.align,
+				10,
+				false,
+				0,
+				false,
+				0,
+				true,
+				dfid,
+				true,
+				cfid,
+				true,
+				efid,
+				true,
+				hfid,
+			)
+		} else {
+			define_type_desc_glue(
+				c,
+				did,
+				lay.size,
+				lay.align,
+				6,
+				false,
+				0,
+				false,
+				0,
+				false,
+				0,
+				false,
+				0,
+				true,
+				efid,
+				true,
+				hfid,
+			)
+		}
 	} else if ty >= MIR_TY_RESULT_BASE and type_needs_drop(module, ty) {
 		register_glue_fns(c, dt, ty)
 
