@@ -99,6 +99,25 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 			_r := cx.hir.push_extra(rhs)
 			return cx.hir.add_node(HK_CALL, TY_BOOL, own, cex, span)
 		}
+
+		if is_struct_ty(ty) {
+			st := cx.hir.structs[struct_idx(ty)]
+
+			if st.is_word or st.is_opaque {
+				cmp := cx.lookup_method_fn(ty, "compare")
+
+				if cmp != null {
+					cx.pending_funcs.append(cmp)
+
+					cex := cx.hir.push_extra(2)
+					_l := cx.hir.push_extra(lhs)
+					_r := cx.hir.push_extra(rhs)
+					cv := cx.hir.add_node(HK_CALL, TY_INT, cmp, cex, span.clone())
+					z := cx.emit_int_lit(TY_INT, 0, span.clone())
+					return cx.hir.add_node(HK_CMP_EQ, TY_BOOL, cv, z, span)
+				}
+			}
+		}
 	}
 
 	if ty == TY_STRING {
