@@ -2100,7 +2100,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 		// `a or b` hands back either operand: a `&` result is a part of what it looks
 		// at only when both are parts of something; a new value among them makes the
 		// whole a new value.
-		var looks = self.func.ret_borrow
+		var looks = self.func.ret_borrow and self.hir.tag(value) != HK_RES_ERR
 
 		if self.hir.tag(value) == HK_NULLABLE_OR {
 			parts := (
