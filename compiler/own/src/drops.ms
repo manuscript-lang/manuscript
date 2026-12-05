@@ -21,6 +21,7 @@ import (
 	HIR_NONE,
 	HK_BLOCK,
 	HK_CALL,
+	HK_EXPR_STMT,
 	HK_FIELD_GET,
 	HK_IF,
 	HK_LOCAL_DEF,
@@ -341,6 +342,31 @@ fn plan_close_place(
 	}
 }
 
+// Whether `stmt` directly calls a `fn move T.close()` (which takes ownership of and
+// drops the receiver itself, so the enclosing scope must not emit a second `MOP_DROP`).
+fn is_move_close_stmt(hir HirModule, stmt UInt32) Bool {
+	if stmt == HIR_NONE { return false }
+
+	expr := if hir.tag(stmt) == HK_EXPR_STMT {
+		hir.lhs(stmt)
+	} else {
+		stmt
+	}
+	if expr == HIR_NONE or hir.tag(
+		expr
+	) != HK_CALL { return false }
+
+	callee := hir.lhs(expr).to_int()
+	if callee >= hir.funcs.length() { return false }
+
+	cf := hir.funcs[callee]
+	if cf.name.starts_with(
+		"__struct_close_"
+	) { return false }
+
+	return cf.param_is_var.is_empty() or not cf.param_is_var[0]
+}
+
 fn record_drop(move site DropSite, is_end Bool, var ends, sets List[DropSite]) Void {
 	if is_end {
 		ends.append(site)
@@ -537,6 +563,7 @@ export fn plan_drops(
 					sets,
 				)
 			}
+
 			if event.kind == FE_CLOSE and event.place.to_int() == local {
 				plan_close_place(
 					hir,
@@ -548,6 +575,9 @@ export fn plan_drops(
 					skips,
 					conds,
 				)
+				if is_move_close_stmt(hir, event.node) {
+					state[local] = ST_MOVED
+				}
 			}
 
 			takes := (
