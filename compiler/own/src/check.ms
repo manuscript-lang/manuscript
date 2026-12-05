@@ -1003,11 +1003,26 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 		)
 	)
 
-	if resource and not viewed and later {
-		self.err(
-			id,
-			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place, or use the field at the last use of the record to move it",
+	if resource and not viewed {
+		is_move_param := (
+			(owner == 0 and self.func.recv_move)
+			or (
+				owner < self.func.param_modes.length()
+				and self.func.param_modes[owner] == 1
+			)
 		)
+		is_var_owner := (
+			not is_move_param
+			and owner < self.func.local_mut.length()
+			and self.func.local_mut[owner]
+		)
+		same_field_later := (self.field_last.get(f"{root}:{path}") or 0) > self.clock
+		if (is_var_owner and later) or same_field_later {
+			self.err(
+				id,
+				f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place, or use the field at the last use of the record to move it",
+			)
+		}
 		return
 	}
 
