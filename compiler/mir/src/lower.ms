@@ -832,6 +832,7 @@ fn var LowerFn.emit_drops_for(
 	node UInt32,
 	is_overwrite Bool,
 	move span Span,
+	run_closes Bool = false,
 ) Void {
 	if not self.drops_enabled { return }
 
@@ -865,8 +866,13 @@ fn var LowerFn.emit_drops_for(
 
 		if (
 			not is_overwrite
-			and lid < self.func.param_count
-			and not self.closed_locals.contains(lid)
+			and (
+				run_closes
+				or (
+					lid < self.func.param_count
+					and not self.closed_locals.contains(lid)
+				)
+			)
 			and type_has_close(hir, self.close_fns, lty, 0)
 		) {
 			cfid := self.close_fns.get(lty)
@@ -1427,7 +1433,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_BREAK {
-		self.emit_drops_for(hir, node, false, span.clone())
+		self.emit_drops_for(hir, node, false, span.clone(), run_closes: true)
 
 		if not self.loop_exits.is_empty() {
 			target := self.loop_exits[self.loop_exits.length() - 1]
@@ -1438,7 +1444,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_CONTINUE {
-		self.emit_drops_for(hir, node, false, span.clone())
+		self.emit_drops_for(hir, node, false, span.clone(), run_closes: true)
 
 		if not self.loop_continues.is_empty() {
 			target := self.loop_continues[self.loop_continues.length() - 1]
@@ -2803,7 +2809,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			span.clone(),
 		)
 		self.release_temps(hir, 0, owned, span.clone())
-		self.emit_drops_for(hir, node, false, span.clone())
+		self.emit_drops_for(hir, node, false, span.clone(), run_closes: true)
 		self.func.terminate(self.cur, MOP_RET, er, 0, span.clone())
 		self.cur = ok_blk
 		if ty == TY_VOID { return MIR_NONE }

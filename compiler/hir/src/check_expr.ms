@@ -5913,7 +5913,7 @@ fn check_declared_method_call(
 
 	if cx.iface_types.contains(rty) {
 		fn_info := cx.hir.funcs[fid.to_int()].clone()
-		rest := resolve_call_args(
+		res := resolve_call_args(
 			cx,
 			ast,
 			ast.rhs(node).to_int(),
@@ -5928,6 +5928,7 @@ fn check_declared_method_call(
 			f_decl,
 			false,
 		)
+		rest := res.args
 		var midx UInt32 = 0
 		imethods := cx.hir.structs[struct_idx(rty)].iface_methods
 
@@ -5944,7 +5945,15 @@ fn check_declared_method_call(
 		for a in rest {
 			_p := cx.hir.push_extra(a)
 		}
-		return cx.hir.add_node(HK_IFACE_CALL, fn_info.ret_type, recv_val, hir_ex, span)
+
+		icall := cx.hir.add_node(
+			HK_IFACE_CALL,
+			fn_info.ret_type,
+			recv_val,
+			hir_ex,
+			span.clone(),
+		)
+		return wrap_arg_pre(cx, icall, res.pre, span)
 	}
 
 	cx.pending_funcs.append(fid)
@@ -5983,7 +5992,7 @@ fn check_declared_method_call(
 		recv_arg = check_var_expr(cx, ast, recv_ast, rty, "self", span.clone())
 	}
 
-	rest := resolve_call_args(
+	res := resolve_call_args(
 		cx,
 		ast,
 		ast.rhs(node).to_int(),
@@ -5998,6 +6007,7 @@ fn check_declared_method_call(
 		f_decl,
 		false,
 	)
+	rest := res.args
 	hir_ex := cx.hir.push_extra((1 + rest.length()).to_uint32() or 0)
 	_r0 := cx.hir.push_extra(recv_arg)
 	for a in rest {
@@ -6005,7 +6015,12 @@ fn check_declared_method_call(
 	}
 	cx.note_status_call(fid)
 
-	call_h := cx.hir.add_node(HK_CALL, fn_info.ret_type, fid, hir_ex, span.clone())
+	call_h := wrap_arg_pre(
+		cx,
+		cx.hir.add_node(HK_CALL, fn_info.ret_type, fid, hir_ex, span.clone()),
+		res.pre,
+		span.clone(),
+	)
 	if recv_def == HIR_NONE { return call_h }
 
 	return cx.emit_block_expr(fn_info.ret_type, [recv_def, call_h], span)
@@ -7034,7 +7049,7 @@ fn check_type_apply_call(
 		} else {
 			AST_NONE
 		}
-		args := resolve_call_args(
+		res := resolve_call_args(
 			cx,
 			ast,
 			ex,
@@ -7049,6 +7064,7 @@ fn check_type_apply_call(
 			s_decl,
 			true,
 		)
+		args := res.args
 		hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 
 		for a in args {
@@ -7059,7 +7075,14 @@ fn check_type_apply_call(
 			_p := cx.hir.push_extra(a)
 		}
 
-		return cx.hir.add_node(HK_STRUCT_INIT, mono_ty, mono_sid, hir_ex, span)
+		init_h := cx.hir.add_node(
+			HK_STRUCT_INIT,
+			mono_ty,
+			mono_sid,
+			hir_ex,
+			span.clone(),
+		)
+		return wrap_arg_pre(cx, init_h, res.pre, span)
 	}
 
 	f_id := cx.fn_id(tname)
@@ -7106,7 +7129,7 @@ fn check_type_apply_call(
 		} else {
 			AST_NONE
 		}
-		args := resolve_call_args(
+		res := resolve_call_args(
 			cx,
 			ast,
 			ex,
@@ -7121,12 +7144,21 @@ fn check_type_apply_call(
 			f_decl,
 			false,
 		)
+		args := res.args
 		hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 		for a in args {
 			_p := cx.hir.push_extra(a)
 		}
 		cx.note_status_call(mono_fid)
-		return cx.hir.add_node(HK_CALL, fn_info.ret_type, mono_fid, hir_ex, span)
+
+		call_h := cx.hir.add_node(
+			HK_CALL,
+			fn_info.ret_type,
+			mono_fid,
+			hir_ex,
+			span.clone(),
+		)
+		return wrap_arg_pre(cx, call_h, res.pre, span)
 	}
 
 	// `name[Type](..)` where nothing is called `name`.
@@ -9443,6 +9475,20 @@ fn written_callee(ast Ast, callee UInt32) String {
 	return if left.is_empty() { name } else { f"{left}.{name}" }
 }
 
+type ResolvedCallArgs {
+	args List[UInt32]
+	pre List[UInt32]
+}
+
+fn wrap_arg_pre(var cx Checker, expr UInt32, pre List[UInt32], move span Span) UInt32 {
+	if pre.is_empty() { return expr }
+
+	ety := cx.hir.ty(expr)
+	var stmts = pre.clone()
+	stmts.append(cx.hir.add_node(HK_EXPR_STMT, ety, expr, 0, span.clone()))
+	return cx.emit_block_expr(ety, stmts, span)
+}
+
 fn resolve_call_args(
 	var cx Checker,
 	ast Ast,
@@ -9458,7 +9504,7 @@ fn resolve_call_args(
 	decl_node UInt32 = AST_NONE,
 	is_struct Bool = false,
 	prechecked Map[Int, UInt32] = Map[Int, UInt32](),
-) List[UInt32] {
+) ResolvedCallArgs {
 	argc := ast.extra[ex].to_int()
 	total := param_names.length() - skip
 	var out = List[UInt32]()
@@ -9471,6 +9517,7 @@ fn resolve_call_args(
 
 	var pos_i = 0
 	var seen_named = false
+	var written_slots = List[Int]()
 
 	for ai in 0..argc {
 		raw_arg := ast.extra[ex + 1 + ai]
@@ -9568,6 +9615,7 @@ fn resolve_call_args(
 
 		out[slot] = arg_h
 		filled[slot] = true
+		written_slots.append(slot)
 	}
 
 	for s in 0..total {
@@ -9697,7 +9745,41 @@ fn resolve_call_args(
 		}
 	}
 
-	return out
+	var pre = List[UInt32]()
+	var out_of_order = false
+
+	for wi in 1..written_slots.length() {
+		if written_slots[wi] < written_slots[wi - 1] {
+			out_of_order = true
+			break
+		}
+	}
+
+	if out_of_order and not out.is_empty() {
+		for s in written_slots {
+			p_idx := skip + s
+			is_v := p_idx < param_is_var.length() and param_is_var[p_idx]
+			if is_v or out[s] == HIR_NONE { continue }
+
+			aty := cx.hir.ty(out[s])
+			if aty == TY_ERROR or aty == TY_VOID { continue }
+			if cx.hir.tag(out[s]) == HK_LOCAL_GET { continue }
+
+			pl := cx.declare(f"__ao_{cx.hir.tags.length()}", aty, false, false, false)
+			pre.append(
+				cx.hir.add_node(
+					HK_LOCAL_DEF,
+					TY_VOID,
+					pl,
+					out[s],
+					span.clone(),
+				)
+			)
+			out[s] = cx.hir.add_node(HK_LOCAL_GET, aty, pl, 0, span.clone())
+		}
+	}
+
+	return ResolvedCallArgs(out, pre)
 }
 
 fn check_call(
@@ -9920,7 +10002,7 @@ fn check_call(
 			s_decl = cx.struct_decl_nodes[s_id.to_int()]
 		}
 
-		args := resolve_call_args(
+		res := resolve_call_args(
 			cx,
 			ast,
 			ex,
@@ -9936,6 +10018,7 @@ fn check_call(
 			true,
 			prechecked,
 		)
+		args := res.args
 		hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 
 		for a in args {
@@ -9951,13 +10034,15 @@ fn check_call(
 			TY_STRUCT_BASE + target_sid,
 			"it cannot be constructed here",
 		)
-		return cx.hir.add_node(
+
+		init_h := cx.hir.add_node(
 			HK_STRUCT_INIT,
 			TY_STRUCT_BASE + target_sid,
 			target_sid,
 			hir_ex,
-			span,
+			span.clone(),
 		)
+		return wrap_arg_pre(cx, init_h, res.pre, span)
 	}
 
 	has_named_arg := (0..argc).any(
@@ -10013,7 +10098,7 @@ fn check_call(
 				and fn_info.param_names.length() >= 1
 				and fn_info.param_names[0] == "__env"
 			) {
-				resolved := resolve_call_args(
+				res := resolve_call_args(
 					cx,
 					ast,
 					ex,
@@ -10028,15 +10113,20 @@ fn check_call(
 					f_decl,
 					false,
 				)
+				resolved := res.args
 				hir_ex := cx.hir.push_extra(resolved.length().to_uint32() or 0)
-				for a in resolved { _p := cx.hir.push_extra(a) }
-				return cx.hir.add_node(
+				for a in resolved {
+					_p := cx.hir.push_extra(a)
+				}
+
+				icall := cx.hir.add_node(
 					HK_INDIRECT_CALL,
 					fn_info.ret_type,
 					callee_h,
 					hir_ex,
-					span,
+					span.clone(),
 				)
+				return wrap_arg_pre(cx, icall, res.pre, span)
 			}
 		}
 
@@ -10241,7 +10331,7 @@ fn check_call(
 	} else {
 		AST_NONE
 	}
-	args := resolve_call_args(
+	res := resolve_call_args(
 		cx,
 		ast,
 		ex,
@@ -10256,12 +10346,15 @@ fn check_call(
 		f_decl,
 		false,
 	)
+	args := res.args
 	hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 	for a in args {
 		_p := cx.hir.push_extra(a)
 	}
 	cx.note_status_call(fn_id)
-	return cx.hir.add_node(HK_CALL, fn_info.ret_type, fn_id, hir_ex, span)
+
+	call_h := cx.hir.add_node(HK_CALL, fn_info.ret_type, fn_id, hir_ex, span.clone())
+	return wrap_arg_pre(cx, call_h, res.pre, span)
 }
 
 fn emit_bytes_index(var cx Checker, target, idx UInt32, move span Span) UInt32 {
