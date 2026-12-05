@@ -365,6 +365,8 @@ fn record_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 		}
 	}
 
+	if st.is_opaque { return cx.emit_str_lit(disp_name, span.clone()) }
+
 	var order = (0..st.field_names.length()).map(fi => fi)
 
 	for a_i in 0..order.length() {
@@ -707,6 +709,19 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 			cex := cx.hir.push_extra(1)
 			_a := cx.hir.push_extra(eh)
 			return cx.hir.add_node(HK_CALL, TY_STRING, mfid, cex, span)
+		}
+
+		if en.is_opaque {
+			var disp_name = en.name.clone()
+
+			if disp_name.starts_with("m") {
+				sep := disp_name.index_of("__")
+				if sep != null {
+					disp_name = disp_name.slice(sep + 2, disp_name.length())
+				}
+			}
+
+			return cx.emit_str_lit(disp_name, span)
 		}
 	}
 
