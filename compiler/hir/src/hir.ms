@@ -285,6 +285,7 @@ export type HirModule {
 	fn_sig_param_vars List[List[Bool]] = []
 	fn_sig_param_modes List[List[UInt32]] = []
 	fn_sig_rets List[UInt32] = []
+	fn_sig_ret_borrows List[Bool] = []
 	// Operand nodes that an explicit `.clone()` returns unchanged: reading them copies
 	// the value instead of moving it.
 	cloned_nodes List[UInt32] = []

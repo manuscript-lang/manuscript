@@ -714,6 +714,7 @@ fn check_lambda(
 	var exp_params = List[UInt32]()
 	var exp_modes = List[UInt32]()
 	var exp_ret = TY_ERROR
+	var exp_ret_borrow = false
 	var miscounted = false
 
 	if is_fn_ty(ctx_fn_ty) {
@@ -732,6 +733,10 @@ fn check_lambda(
 			exp_params = cx.hir.fn_sig_params[fi].clone()
 			exp_modes = cx.hir.fn_sig_param_modes[fi].clone()
 			exp_ret = cx.hir.fn_sig_rets[fi]
+			exp_ret_borrow = (
+				fi < cx.hir.fn_sig_ret_borrows.length()
+				and cx.hir.fn_sig_ret_borrows[fi]
+			)
 		}
 	}
 
@@ -810,7 +815,7 @@ fn check_lambda(
 	}
 
 	var ann_ret = exp_ret
-	var lam_ret_borrow = false
+	var lam_ret_borrow = exp_ret_borrow
 
 	if has_types and ex + 2 + pcount * 2 < ast.extra.length() {
 		rn := ast.extra[ex + 2 + pcount * 2]
@@ -1250,7 +1255,7 @@ fn check_lambda(
 	fn_ty := if miscounted {
 		TY_ERROR
 	} else {
-		cx.intern_fn_ty_full(ptypes, pvars, pmodes, sig_ret)
+		cx.intern_fn_ty_full(ptypes, pvars, pmodes, sig_ret, lam_ret_borrow)
 	}
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
@@ -1490,7 +1495,7 @@ fn check_nested_fn_decl(var cx Checker, ast Ast, node UInt32, move span Span) UI
 		cx.ensure_struct_close_fn(env_sid.to_int(), span.clone())
 	}
 
-	fn_ty := cx.intern_fn_ty_full(ptypes, pvars, pmodes, explicit_ret)
+	fn_ty := cx.intern_fn_ty_full(ptypes, pvars, pmodes, explicit_ret, lam_ret_borrow)
 	cl_h := cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, span.clone())
 
 	if not fname.is_empty() and fname != "_" {
@@ -1564,6 +1569,7 @@ export fn fn_value(var cx Checker, fid UInt32, span Span) UInt32 {
 		sig_vars,
 		target.param_modes,
 		target.ret_type,
+		target.ret_borrow,
 	)
 	return cx.hir.add_node(HK_FN_VALUE, fn_ty, fid, 0, span.clone())
 }
@@ -2028,6 +2034,7 @@ fn try_bound_method(
 				sig_pvars,
 				sig_pmodes,
 				mf.ret_type,
+				mf.ret_borrow,
 			)
 			return cx.hir.add_node(HK_CLOSURE, fn_ty, wfid, env_init, span)
 		}
@@ -4622,7 +4629,8 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		}
 		pvars := (0..pc).map(k => ast.extra[ex + 1 + pc + k] >= 4)
 		pmodes := (0..pc).map(k => ast.extra[ex + 1 + pc + k] % 4)
-		return cx.intern_fn_ty_full(pts, pvars, pmodes, rt)
+		ret_b := rt_node != AST_NONE and type_node_is_borrow(ast, rt_node)
+		return cx.intern_fn_ty_full(pts, pvars, pmodes, rt, ret_b)
 	}
 
 	if ast.tag(ty_node) != NK_TYPE_REF { return TY_ERROR }

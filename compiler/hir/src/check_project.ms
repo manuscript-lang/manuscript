@@ -1100,6 +1100,7 @@ fn check_project_hir_opts(
 		cx.hir.fn_sig_param_vars.truncate(fn_sigs_kept)
 		cx.hir.fn_sig_param_modes.truncate(fn_sigs_kept)
 		cx.hir.fn_sig_rets.truncate(fn_sigs_kept)
+		cx.hir.fn_sig_ret_borrows.truncate(fn_sigs_kept)
 		cx.struct_decl_nodes.truncate(structs_kept)
 		cx.struct_mod_ids.truncate(structs_kept)
 		cx.struct_method_decls.truncate(structs_kept)

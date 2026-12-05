@@ -124,7 +124,15 @@ export fn type_show(hir HirModule, ty UInt32) String {
 			params.append(mark + type_show(hir, shown[k]))
 		}
 
-		return f"fn({params.join(", ")}) {type_show(hir, hir.fn_sig_rets[i])}"
+		ret_prefix := if (
+			i < hir.fn_sig_ret_borrows.length()
+			and hir.fn_sig_ret_borrows[i]
+		) {
+			"&"
+		} else {
+			""
+		}
+		return f"fn({params.join(", ")}) {ret_prefix}{type_show(hir, hir.fn_sig_rets[i])}"
 	}
 
 	return type_display(ty)
