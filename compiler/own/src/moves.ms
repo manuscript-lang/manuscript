@@ -1564,6 +1564,25 @@ export fn check_moves(
 					used := overlap_use(flow, row, event.place)
 
 					if taking and event.place == whole and used != NO_USE {
+						is_bm := (
+							hir.tag(
+								event.node
+							) == HK_CLOSURE
+							and hir.lhs(
+								event.node
+							).to_int() < hir.funcs.length()
+							and hir.funcs[
+								hir.lhs(
+									event.node
+								).to_int()
+							].name.starts_with("__bm_")
+						)
+
+						if is_bm {
+							back_step(flow, facts.alias, row, event)
+							continue
+						}
+
 						pos := where(hir, tables, base_use_node(hir, used))
 						later := if used == event.node {
 							" on the next loop iteration"

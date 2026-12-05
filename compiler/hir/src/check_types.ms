@@ -28,6 +28,7 @@ import (
 	HK_STRUCT_INIT,
 	HirFunc,
 	HirStruct from "./hir.ms",
+	declared_methods from "./intrinsic_members.ms",
 	member_names from "./member_hint.ms",
 	declared_name, type_show from "./type_show.ms",
 	TY_ANY,
@@ -43,6 +44,7 @@ import (
 	TY_NEVER,
 	TY_NULL,
 	TY_SET_BASE,
+	TY_STRING,
 	TY_STRUCT_BASE,
 	TY_UINT16,
 	TY_UINT32,
@@ -531,6 +533,26 @@ fn bind_iface_self(ty, contract, receiver UInt32) UInt32 {
 	return ty
 }
 
+fn builtin_has_method(cx Checker, actual UInt32, mname String) Bool {
+	head := if is_list_ty(actual) {
+		"List"
+	} else if is_map_ty(actual) {
+		"Map"
+	} else if is_set_ty(actual) {
+		"Set"
+	} else if actual == TY_BYTES {
+		"Bytes"
+	} else if actual == TY_STRING {
+		"String"
+	} else {
+		""
+	}
+	if head.is_empty() { return false }
+	if mname == "clone" or mname == "equals" or mname == "hash" { return true }
+
+	return declared_methods(cx.stdlib_sources, head).contains(mname)
+}
+
 // Whether `actual` satisfies every required operation of interface `expected` with
 // matching parameter and return types.
 fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
@@ -580,7 +602,10 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 			if (
 				not is_struct_ty(actual)
 				and not is_enum_ty(actual)
-				and member_names(cx, actual).contains(mname)
+				and (
+					member_names(cx, actual).contains(mname)
+					or builtin_has_method(cx, actual, mname)
+				)
 			) {
 				continue
 			}
@@ -590,6 +615,7 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 
 		have := cx.hir.funcs[found.to_int()]
 		if have.param_types.length() != op.param_types.length() { return false }
+		if have.ret_borrow != op.ret_borrow { return false }
 
 		want_ret := bind_iface_self(op.ret_type, expected, actual)
 		if (
