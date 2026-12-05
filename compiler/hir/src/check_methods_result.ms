@@ -105,7 +105,15 @@ export fn emit_result_method(
 	if mname == "get_or" and args.length() == 1 {
 		ok_ty := cx.result_ok(rty)
 		fb := coerce_expr(cx, args[0], ok_ty, span.clone())
-		return cx.hir.add_node(HK_NULLABLE_OR, ok_ty, recv_val, fb, span)
+		tag_n := cx.hir.tags.length()
+		r_id := cx.declare_compiler(f"__rgo_r_{tag_n}", rty, false)
+		fb_id := cx.declare_compiler(f"__rgo_f_{tag_n}", ok_ty, false)
+		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
+		d_fb := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, fb_id, fb, span.clone())
+		g_r := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
+		g_fb := cx.hir.add_node(HK_LOCAL_GET, ok_ty, fb_id, 0, span.clone())
+		sel := cx.hir.add_node(HK_NULLABLE_OR, ok_ty, g_r, g_fb, span.clone())
+		return cx.emit_block_expr(ok_ty, [d_r, d_fb, sel], span)
 	}
 
 	if mname == "get_or_else" and args.length() == 1 {

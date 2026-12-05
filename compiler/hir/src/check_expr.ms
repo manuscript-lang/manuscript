@@ -1059,7 +1059,7 @@ fn check_lambda(
 		} else {
 			check_expr(cx, ast, body_ast)
 		}
-		eb := if actual_ret != TY_ERROR {
+		eb := if actual_ret != TY_ERROR and not cx.has_error_ty(actual_ret) {
 			coerce_expr(cx, raw_eb, actual_ret, span.clone())
 		} else {
 			raw_eb
@@ -1075,7 +1075,10 @@ fn check_lambda(
 		) {
 			report_mismatch(cx, ast, body_ast, actual_ret, eb_ty, "the return value")
 		}
-		if actual_ret == TY_ERROR {
+		if (
+			actual_ret == TY_ERROR
+			or (cx.has_error_ty(actual_ret) and not cx.has_error_ty(eb_ty))
+		) {
 			actual_ret = eb_ty
 		}
 		if actual_ret == TY_ERROR and not has_err_param { actual_ret = TY_VOID }
@@ -6877,18 +6880,20 @@ fn check_builtin_method_call(
 				err_ty := cx.result_err(rty)
 
 				if mname == "map" {
-					exp_fn = cx.intern_fn_ty([ok_ty], TY_ERROR)
+					exp_fn = cx.intern_fn_ty_full([ok_ty], [false], [1], TY_ERROR)
 				} else if mname == "and_then" {
-					exp_fn = cx.intern_fn_ty(
+					exp_fn = cx.intern_fn_ty_full(
 						[ok_ty],
+						[false],
+						[1],
 						cx.intern_result_ty(TY_ERROR, err_ty),
 					)
 				} else if mname == "map_error" {
-					exp_fn = cx.intern_fn_ty([err_ty], TY_ERROR)
+					exp_fn = cx.intern_fn_ty_full([err_ty], [false], [1], TY_ERROR)
 				} else if mname == "or_else" {
-					exp_fn = cx.intern_fn_ty([err_ty], rty)
+					exp_fn = cx.intern_fn_ty_full([err_ty], [false], [1], rty)
 				} else if mname == "get_or_else" {
-					exp_fn = cx.intern_fn_ty([err_ty], ok_ty)
+					exp_fn = cx.intern_fn_ty_full([err_ty], [false], [1], ok_ty)
 				}
 			} else if is_map_ty(rty) {
 				kt := cx.map_key(rty)
