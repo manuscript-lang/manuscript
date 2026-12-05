@@ -3712,25 +3712,7 @@ fn var Parser.parse_primary() UInt32 {
 		} else {
 			self.parse_expr(1)
 		}
-
-		if (
-			self.peek() == TK_EQ
-			or self.peek() == TK_COLON_EQ
-			or self.peek() == TK_PLUS_EQ
-			or self.peek() == TK_MINUS_EQ
-			or self.peek() == TK_STAR_EQ
-			or self.peek() == TK_SLASH_EQ
-		) {
-			self.pos += 1
-
-			rhs := self.parse_expr(1)
-			body = self.ast.add_node(
-				NK_ASSIGN_TARGET,
-				body,
-				rhs,
-				Span(self.file, span.start, self.cur_span().end),
-			)
-		}
+		body = self.finish_lambda_body(body, span.start)
 
 		ex := self.ast.push_extra(1)
 		_p := self.ast.push_extra(pname)
@@ -3903,25 +3885,7 @@ fn var Parser.parse_short_lambda() UInt32 {
 	} else {
 		self.parse_expr(1)
 	}
-
-	if (
-		self.peek() == TK_EQ
-		or self.peek() == TK_COLON_EQ
-		or self.peek() == TK_PLUS_EQ
-		or self.peek() == TK_MINUS_EQ
-		or self.peek() == TK_STAR_EQ
-		or self.peek() == TK_SLASH_EQ
-	) {
-		self.pos += 1
-
-		rhs := self.parse_expr(1)
-		body = self.ast.add_node(
-			NK_ASSIGN_TARGET,
-			body,
-			rhs,
-			Span(self.file, start, self.cur_span().end),
-		)
-	}
+	body = self.finish_lambda_body(body, start)
 
 	ex := self.ast.push_extra(params.length().to_uint32() or 0)
 	for p in params {
@@ -3941,6 +3905,51 @@ fn var Parser.parse_short_lambda() UInt32 {
 		body,
 		Span(self.file, start, self.cur_span().end),
 	)
+}
+
+fn var Parser.finish_lambda_body(body, start UInt32) UInt32 {
+	op := self.peek()
+	if (
+		op != TK_EQ
+		and op != TK_COLON_EQ
+		and op != TK_PLUS_EQ
+		and op != TK_MINUS_EQ
+		and op != TK_STAR_EQ
+		and op != TK_SLASH_EQ
+	) {
+		return body
+	}
+
+	self.pos += 1
+
+	rhs := self.parse_expr(1)
+	sp := Span(self.file, start, self.cur_span().end)
+	if op == TK_COLON_EQ and self.ast.tag(body) == NK_IDENT {
+		return self.ast.add_node(NK_LET, self.ast.lhs(body), rhs, sp)
+	}
+
+	var val = rhs
+
+	if op != TK_EQ and op != TK_COLON_EQ {
+		bop := if op == TK_PLUS_EQ {
+			BOP_ADD
+		} else if op == TK_MINUS_EQ {
+			BOP_SUB
+		} else if op == TK_STAR_EQ {
+			BOP_MUL
+		} else {
+			BOP_DIV
+		}
+		bex := self.ast.push_extra(body)
+		_br := self.ast.push_extra(rhs)
+		val = self.ast.add_node(NK_BINARY, bop, bex, sp.clone())
+	}
+
+	if self.ast.tag(body) == NK_IDENT {
+		return self.ast.add_node(NK_ASSIGN, self.ast.lhs(body), val, sp)
+	}
+
+	return self.ast.add_node(NK_ASSIGN_TARGET, body, val, sp)
 }
 
 // True when the comma-separated bare names at the cursor end in a typed name,

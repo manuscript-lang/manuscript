@@ -997,6 +997,43 @@ fn check_lambda(
 				span.clone(),
 			)
 		}
+	} else if (
+		ast.tag(body_ast) == NK_LET
+		or ast.tag(body_ast) == NK_VAR
+		or ast.tag(body_ast) == NK_TYPED_BIND
+		or ast.tag(body_ast) == NK_ASSIGN
+		or ast.tag(body_ast) == NK_ASSIGN_TARGET
+		or ast.tag(body_ast) == NK_VOID_STMT
+		or ast.tag(body_ast) == NK_RETURN
+		or ast.tag(body_ast) == NK_WHILE
+		or ast.tag(body_ast) == NK_FOR
+	) {
+		if actual_ret == TY_ERROR and not has_err_param { actual_ret = TY_VOID }
+
+		st_h := check_stmt(cx, ast, body_ast)
+		if st_h != HIR_NONE {
+			prelude.append(st_h)
+		}
+
+		var mi = cx.move_params.length() - 1
+
+		while mi >= 0 {
+			cs := cx.emit_close_for_local(cx.move_params[mi], span.clone())
+			if cs != HIR_NONE { prelude.append(cs) }
+			mi -= 1
+		}
+
+		bex := cx.hir.extra.length().to_uint32() or 0
+		for st in prelude {
+			_p := cx.hir.push_extra(st)
+		}
+		body_hir = cx.hir.add_node(
+			HK_BLOCK,
+			TY_VOID,
+			bex,
+			prelude.length().to_uint32() or 0,
+			span.clone(),
+		)
 	} else {
 		raw_eb := if actual_ret != TY_ERROR {
 			check_expr_expected(cx, ast, body_ast, actual_ret)
@@ -10261,6 +10298,21 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 				HK_DIV_CHECKED
 			}
 			return cx.hir.add_node(hk, TY_FLOAT32, lh, rh, ast.span(node).clone())
+		}
+	}
+
+	if expected == TY_FLOAT32 and ast.tag(node) == NK_FLOAT_LIT {
+		ftxt := ast.strings.get(ast.lhs(node)).clone()
+
+		if not ftxt.ends_with("d") and not ftxt.ends_with("D") {
+			sid := cx.hir.strings.intern(ftxt)
+			return cx.hir.add_node(
+				HK_FLOAT_LIT,
+				TY_FLOAT32,
+				sid,
+				0,
+				ast.span(node).clone(),
+			)
 		}
 	}
 
