@@ -369,7 +369,15 @@ export fn read_fn_param_var(ast Ast, ex, pcount, i Int) Bool {
 // The modes of an interface method's parameters, the receiver first: a call through the
 // interface hands an argument on only where the method declares it `move`.
 export fn iface_param_modes(ast Ast, mdecl UInt32, pcount Int) List[UInt32] {
-	var modes List[UInt32] = [0]
+	mmode := ast.interface_method_mode(mdecl)
+	recv_mode UInt32 := if is_recv_move_flag(mmode) {
+		1
+	} else if is_recv_hold_flag(mmode) {
+		2
+	} else {
+		0
+	}
+	var modes List[UInt32] = [recv_mode]
 	for i in 0..pcount {
 		modes.append(ast.fn_param_mode(mdecl, i))
 	}
