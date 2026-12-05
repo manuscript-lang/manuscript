@@ -807,7 +807,8 @@ export fn prune_dead_funcs(var module MirModule) Void {
 		}
 	}
 
-	// A field default is called by the runtime through a shape table, never by MIR.
+	// A field default or shape hook is called by the runtime through a shape table,
+	// never by MIR.
 	for st in module.structs {
 		for df in st.field_default_funcs {
 			dfi := df.to_int() - 1
@@ -815,6 +816,26 @@ export fn prune_dead_funcs(var module MirModule) Void {
 			if dfi >= 0 and dfi < n and not is_live[dfi] {
 				is_live[dfi] = true
 				queue.append(dfi)
+			}
+		}
+
+		for hf in [st.text_hook_fn, st.json_hook_fn] {
+			hfi := hf.to_int() - 1
+
+			if hfi >= 0 and hfi < n and not is_live[hfi] {
+				is_live[hfi] = true
+				queue.append(hfi)
+			}
+		}
+	}
+
+	for en in module.enums {
+		for hf in [en.text_hook_fn, en.json_hook_fn] {
+			hfi := hf.to_int() - 1
+
+			if hfi >= 0 and hfi < n and not is_live[hfi] {
+				is_live[hfi] = true
+				queue.append(hfi)
 			}
 		}
 	}

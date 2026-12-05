@@ -227,6 +227,8 @@ export type MirStruct {
 	close_fn String = ""
 	close_moves_self Bool = false
 	field_closed List[Bool] = []
+	// Optional shape hooks (1-based index into `MirModule.funcs`, 0 when absent).
+	text_hook_fn, json_hook_fn UInt32 = 0
 }
 
 export type MirEnum {
@@ -237,6 +239,8 @@ export type MirEnum {
 	flat_field_names List[String] = []
 	// Stored as one pointer to a heap block: the enum contains itself by value.
 	boxed Bool = false
+	// Optional shape hooks (1-based index into `MirModule.funcs`, 0 when absent).
+	text_hook_fn, json_hook_fn UInt32 = 0
 }
 
 export type MirBlock {

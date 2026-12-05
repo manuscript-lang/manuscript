@@ -164,7 +164,8 @@ import (
 	is_raw_record,
 	kind_span,
 	native_symbol,
-	result_in_place from "@mir/described.ms",
+	result_in_place,
+	shape_addr_in_param from "@mir/described.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -1972,8 +1973,9 @@ fn emit_extern_call(
 					)
 				)
 			} else if kinds[ki] == NS_SHAPE {
-				st := if callee.param_count > 0 and kinds.contains(NS_ADDR_IN) {
-					callee.local_types[0]
+				addr_idx := shape_addr_in_param(kinds)
+				st := if addr_idx >= 0 and addr_idx < callee.param_count.to_int() {
+					callee.local_types[addr_idx]
 				} else {
 					described_type(module, has_addressed, addressed, ty)
 				}
@@ -2052,8 +2054,9 @@ fn emit_extern_call(
 				)
 			)
 		} else if kinds[ki] == NS_SHAPE {
-			st := if callee.param_count > 0 and kinds.contains(NS_ADDR_IN) {
-				callee.local_types[0]
+			addr_idx := shape_addr_in_param(kinds)
+			st := if addr_idx >= 0 and addr_idx < callee.param_count.to_int() {
+				callee.local_types[addr_idx]
 			} else {
 				described_type(module, has_addressed, addressed, ty)
 			}

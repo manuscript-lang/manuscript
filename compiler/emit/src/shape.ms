@@ -40,7 +40,9 @@ import (
 	image_bytes,
 	is_scalar_kind,
 	layout_of,
+	shape_json_hook,
 	shape_of,
+	shape_text_hook,
 	wants_descriptor from "@mir/shape_image.ms",
 )
 
@@ -235,18 +237,31 @@ export fn shape_table_ir(
 			}
 		}
 
-		ctor := if b.shapes[at].flags == 16 {
-			f"@.json_tree_ctor.{b.types[at]}"
+		t := b.types[at]
+		th := shape_text_hook(module, t)
+		jh := shape_json_hook(module, t)
+		text_sym := if th != 0 {
+			f"@ms_fn_{module.funcs[th.to_int() - 1].name}"
+		} else {
+			"null"
+		}
+		json_sym := if jh != 0 {
+			f"@ms_fn_{module.funcs[jh.to_int() - 1].name}"
+		} else {
+			"null"
+		}
+		ctor := if (b.shapes[at].flags / 16) % 2 == 1 {
+			f"@.json_tree_ctor.{t}"
 		} else {
 			"null"
 		}
 		entries.append(
-			f"[5 x ptr] [ptr {sym}, ptr null, ptr null, ptr null, ptr {ctor}]"
+			f"[5 x ptr] [ptr {sym}, ptr {text_sym}, ptr {json_sym}, ptr null, ptr {ctor}]"
 		)
 
-		if ctor != "null" and not ctors.contains(b.types[at]) {
-			ctors[b.types[at]] = true
-			tree_ctor_ir(module, b.types[at], lines)
+		if ctor != "null" and not ctors.contains(t) {
+			ctors[t] = true
+			tree_ctor_ir(module, t, lines)
 		}
 	}
 

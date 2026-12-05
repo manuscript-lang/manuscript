@@ -356,6 +356,8 @@ fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 	if st.is_iface { return s }
 
 	s.kind = SK_RECORD
+	if st.text_hook_fn != 0 { s.flags += 4 }
+	if st.json_hook_fn != 0 { s.flags += 8 }
 
 	offs := offsets_of(module, st.field_types.map(t => slot_ty(t)), 0)
 	var kids = List[Int]()
@@ -398,11 +400,13 @@ fn alternative_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) 
 	var s = base.clone()
 	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()].clone()
 	s.kind = SK_ALTERNATIVE
-	if is_json_tree(module, ty) { s.flags = 16 }
+	if is_json_tree(module, ty) { s.flags += 16 }
+	if en.text_hook_fn != 0 { s.flags += 4 }
+	if en.json_hook_fn != 0 { s.flags += 8 }
 
 	if en.boxed {
 		// The slot holds a pointer to a block laid out as the inline value would be.
-		s.flags = 1
+		s.flags += 1
 		s.value = enum_block_layout(module, en).size
 	}
 
@@ -522,7 +526,34 @@ export fn wants_descriptor(b ShapeBuild, at Int) Bool {
 	}
 
 	s := b.shapes[at]
-	if s.flags == 16 { return true }
+	if (s.flags / 16) % 2 == 1 { return true }
 
 	return s.kind == SK_LIST or s.kind == SK_SET or s.kind == SK_MAP
+}
+
+// 1-based index of the `to_text` shape hook function for `ty` in `module.funcs`, or 0.
+export fn shape_text_hook(module MirModule, ty UInt32) UInt32 {
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
+		if si < module.structs.length() { return module.structs[si].text_hook_fn }
+	} else if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
+		ei := (ty - MIR_TY_ENUM_BASE).to_int()
+		if ei < module.enums.length() { return module.enums[ei].text_hook_fn }
+	}
+
+	return 0
+}
+
+// 1-based index of the `json_encode` shape hook function for `ty` in `module.funcs`, or
+// 0.
+export fn shape_json_hook(module MirModule, ty UInt32) UInt32 {
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
+		if si < module.structs.length() { return module.structs[si].json_hook_fn }
+	} else if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
+		ei := (ty - MIR_TY_ENUM_BASE).to_int()
+		if ei < module.enums.length() { return module.enums[ei].json_hook_fn }
+	}
+
+	return 0
 }
