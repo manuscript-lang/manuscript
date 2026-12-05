@@ -4,11 +4,15 @@ import (
 
 	HIR_NONE,
 	HK_BLOCK,
+	HK_BREAK,
+	HK_CONTINUE,
 	HK_EXPR_STMT,
 	HK_IF,
 	HK_LIST_NEW,
+	HK_MATCH,
 	HK_RES_ERR,
 	HK_RES_OK,
+	HK_RETURN,
 	HirEnum,
 	HirModule from "./hir.ms",
 	TY_ANY,
@@ -182,7 +186,13 @@ export fn branch_value_ty(hir HirModule, node UInt32) UInt32 {
 	if cnt == 0 { return TY_VOID }
 
 	last := hir.extra[hir.lhs(node).to_int() + cnt - 1]
-	if hir.tag(last) == HK_EXPR_STMT { return hir.ty(hir.lhs(last)) }
+	ltag := hir.tag(last)
+	if ltag == HK_EXPR_STMT {
+		return hir.ty(hir.lhs(last))
+	}
+	if ltag == HK_RETURN or ltag == HK_BREAK or ltag == HK_CONTINUE { return TY_NEVER }
+	if ltag == HK_BLOCK or ltag == HK_IF { return branch_value_ty(hir, last) }
+	if ltag == HK_MATCH { return hir.ty(last) }
 
 	return TY_VOID
 }

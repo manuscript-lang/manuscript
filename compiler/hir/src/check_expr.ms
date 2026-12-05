@@ -7576,8 +7576,10 @@ fn check_match_arms(
 		if scrut_ty == TY_INT or scrut_ty == TY_STRING or scrut_ty == TY_BOOL {
 			is_wild := (
 				ptag == NK_IDENT
-				and ast.lhs(pat_ast) != 0
-				and ast.strings.get(ast.lhs(pat_ast)) == "_"
+				and (
+					ast.lhs(pat_ast) == 0
+					or ast.strings.get(ast.lhs(pat_ast)) == "_"
+				)
 			)
 			is_neg_int := (
 				ptag == NK_UNARY
