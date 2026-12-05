@@ -309,10 +309,7 @@ fn build_shape(module MirModule, var b ShapeBuild, ty UInt32) Shape {
 		return s
 	}
 
-	if ty >= MIR_TY_RESULT_BASE {
-		s.name = add_name(b, "Result")
-		return s
-	}
+	if ty >= MIR_TY_RESULT_BASE { return result_shape(module, b, ty, s) }
 
 	if ty >= MIR_TY_FN_BASE {
 		s.kind = SK_FUNCTION
@@ -394,6 +391,59 @@ fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 		)
 	}
 
+	return s
+}
+
+fn result_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape {
+	var s = base.clone()
+	s.kind = SK_ALTERNATIVE
+	s.flags = 2
+	s.name = add_name(b, "Result")
+	s.extra = 0
+
+	ok_id := mir_result_ok(module, ty)
+	err_raw := mir_result_err(module, ty)
+	err_id := if err_raw == 0 { MIR_TY_STRING } else { err_raw }
+	offs := offsets_of(module, [MIR_TY_BOOL, slot_ty(ok_id), slot_ty(err_id)], 0)
+	has_ok := ok_id != MIR_TY_VOID
+	has_err := err_id != MIR_TY_VOID
+	ok_shape := if has_ok { shape_of(module, b, ok_id) } else { SHAPE_NONE }
+	err_shape := if has_err { shape_of(module, b, err_id) } else { SHAPE_NONE }
+	ok_cname := add_name(b, "ok")
+	err_cname := add_name(b, "error")
+	val_fname := if has_ok { add_name(b, "value") } else { SHAPE_NONE }
+	err_fname := if has_err { add_name(b, "error") } else { SHAPE_NONE }
+	s.first = b.members.length()
+	s.count = 2
+
+	ok_payload_at := s.first + 2
+	err_payload_at := ok_payload_at + if has_ok { 1 } else { 0 }
+	b.members.append(
+		Member(
+			ok_cname,
+			SHAPE_NONE,
+			0,
+			1,
+			ok_payload_at,
+			if has_ok { 1 } else { 0 },
+		)
+	)
+	b.members.append(
+		Member(
+			err_cname,
+			SHAPE_NONE,
+			0,
+			0,
+			err_payload_at,
+			if has_err { 1 } else { 0 },
+		)
+	)
+	if has_ok {
+		b.members.append(Member(val_fname, ok_shape, offs[1], 0, 0, 0))
+	}
+	if has_err {
+		b.members.append(Member(err_fname, err_shape, offs[2], 0, 0, 0))
+	}
 	return s
 }
 

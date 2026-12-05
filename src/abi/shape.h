@@ -59,6 +59,7 @@ typedef enum MsShapeKind {
 enum {
   MS_SHAPE_BOXED = 1u << 0,     /* the slot holds a pointer to a block with this shape's layout */
   MS_SHAPE_NULLABLE = 1u << 1,  /* OPTIONAL: none is eight zero bytes and the payload is the slot itself */
+  MS_SHAPE_BYTE_TAG = 1u << 1,  /* ALTERNATIVE: the tag is a single byte instead of an int64_t */
   MS_SHAPE_TEXT_FORM = 1u << 2, /* the shape's hooks supply the text form (its own `to_string`) */
   MS_SHAPE_JSON_FORM =
       1u << 3, /* the shape's hooks supply its JSON form (a JsonEncode, Url, Timestamp, ...) */
@@ -196,7 +197,9 @@ static inline const uint8_t *ms_shape_some(const MsShape *shape, const uint8_t *
 /* The case of an ALTERNATIVE value at `base` that its tag selects. */
 static inline const MsShapeMember *ms_shape_active_case(const MsShapeTable *table, const MsShape *shape,
                                                         const uint8_t *base) {
-  const int64_t tag = *(const int64_t *)(const void *)(base + shape->extra);
+  const int64_t tag = (shape->flags & MS_SHAPE_BYTE_TAG) != 0
+                          ? (int64_t)(*(const uint8_t *)(const void *)(base + shape->extra))
+                          : *(const int64_t *)(const void *)(base + shape->extra);
   for (uint32_t at = 0; at < shape->count; at++) {
     const MsShapeMember *candidate = ms_shape_member(table, shape->first + at);
     if ((int64_t)candidate->tag == tag) {
