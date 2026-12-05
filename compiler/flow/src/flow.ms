@@ -1473,18 +1473,22 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	// A return temporary transfers ownership across scope closes and is never a view.
 	if self.ret_temps.contains(into) { return false }
 
-	// A compiler temporary copies elements for sorting and the like: only a bare name
-	// (or an unwrapped bare name, e.g. a narrowed nullable scrutinee) is a view for it.
+	// A compiler temporary copies elements for sorting and the like: only a place
+	// (`x`, `r.f`, or an unwrapped place) is a view for it, not a bare list element.
 	if (
 		self.flow.temps[into.to_int()]
 		and vtag != HK_LOCAL_GET
+		and vtag != HK_FIELD_GET
 		and not (
 			(
 				vtag == HK_NULLABLE_UNWRAP
 				or vtag == HK_RES_UNWRAP_OK
 				or vtag == HK_RES_UNWRAP_ERR
 			)
-			and self.hir.tag(self.hir.lhs(value)) == HK_LOCAL_GET
+			and (
+				self.hir.tag(self.hir.lhs(value)) == HK_LOCAL_GET
+				or self.hir.tag(self.hir.lhs(value)) == HK_FIELD_GET
+			)
 		)
 	) { return false }
 

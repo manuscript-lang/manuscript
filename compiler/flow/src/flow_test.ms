@@ -1161,3 +1161,43 @@ test "calling a &-returning method on a field path binds as a view" {
 	s := local(hir, idx, "s")
 	expect_equal(flow.places.root(facts.alias[s.to_int()]), doc)?
 }
+
+test "inline list method on struct field views the field instead of owning it" {
+	hir := checked("""
+		type Blk {
+			insts List[Int]
+		}
+
+		fn tail_len(blk Blk) Int {
+			rest := blk.insts.slice(1, blk.insts.length())
+			if rest.is_ok() { return blk.insts.length() }
+			return 0
+		}
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	idx := hir.funcs.find_index(f => f.name == "tail_len") or -1
+	expect_true(idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	blk := local(hir, idx, "blk")
+	var found_slice_temp = false
+
+	for i in 0..hir.funcs[idx].local_names.length() {
+		if hir.funcs[idx].local_names[i].starts_with("__lsl_s_") {
+			found_slice_temp = true
+			expect_equal(flow.places.root(facts.alias[i]), blk)?
+		}
+	}
+
+	expect_true(found_slice_temp)?
+}
