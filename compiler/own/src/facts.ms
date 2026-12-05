@@ -83,6 +83,7 @@ export type FnOwnFacts {
 	// indices `>= locals` are field places `(place_parent[p], place_field[p])`.
 	place_parent List[UInt32] = []
 	place_field List[UInt32] = []
+	move_targets Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 }
 
 export type OwnResult {

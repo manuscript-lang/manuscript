@@ -59,6 +59,7 @@ export type DropPlan {
 	temp_field_moves Set[UInt32]
 	place_parent List[UInt32]
 	place_field List[UInt32]
+	move_targets Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 }
 
 // A local whose value this function frees: it owns its value (it is not a view of
@@ -591,21 +592,42 @@ export fn plan_drops(
 					and (facts.taken.get(event.node) or false)
 				)
 			)
+			move_place := if (
+				event.kind == FE_MOVE
+				and event.place.to_int() < flow.places.locals
+				and facts.soft[event.place.to_int()]
+				and facts.alias[event.place.to_int()] != event.place
+				and not flow.kept[
+					facts.alias[event.place.to_int()].to_int()
+				]
+			) {
+				facts.alias[event.place.to_int()]
+			} else {
+				event.place
+			}
+			move_root := flow.places.root(move_place).to_int()
 
-			if owners[local] and takes {
-				moved.append(event.place)
+			if owners[move_root] and takes {
+				moved.append(move_place)
 				moved_at.append(
 					if event.reader != HIR_NONE { event.reader } else { event.node }
 				)
 			}
 
-			step(flow, facts.taken, state, event)
+			step(flow, facts.taken, facts.alias, facts.soft, state, event)
 		}
 	}
 
-	move_nodes := (0..moved.length()).filter(
-		i => any_flagged_below(flow, flagged, moved[i])
-	).map(i => moved_at[i])
+	var move_nodes = List[UInt32]()
+	var move_targets = Map[UInt32, UInt32]()
+
+	for i in 0..moved.length() {
+		if any_flagged_below(flow, flagged, moved[i]) {
+			move_nodes.append(moved_at[i])
+			move_targets[moved_at[i]] = moved[i]
+		}
+	}
+
 	return DropPlan(
 		exit_drops: flag_sites(ends, place_parent, flagged),
 		overwrite_drops: flag_sites(sets, place_parent, flagged),
@@ -623,6 +645,7 @@ export fn plan_drops(
 		temp_field_moves: flow.temp_field_moves.clone(),
 		place_parent: place_parent,
 		place_field: place_field,
+		move_targets: move_targets,
 	)
 }
 

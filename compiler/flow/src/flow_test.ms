@@ -33,7 +33,7 @@ fn state_at_exit(flow Flow, place UInt32) UInt8 {
 		for event in flow.blocks[b].events {
 			if event.kind == FE_END and event.place == place { continue }
 
-			step(flow, facts.taken, state, event)
+			step(flow, facts.taken, facts.alias, facts.soft, state, event)
 		}
 
 		returns := flow.blocks[b].succs.contains(1)
