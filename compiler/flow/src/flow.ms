@@ -406,12 +406,18 @@ fn is_iface_or_opt_iface(hir HirModule, ty UInt32) Bool {
 	return is_struct_ty(t) and hir.structs[struct_idx(t)].is_iface
 }
 
+// A value copies only when it has plain data and owns no resource with a `close()`.
+fn Builder.copies(ty UInt32) Bool => (
+	type_copies(self.hir, ty)
+	and not type_has_close(self.hir, self.close_st, ty, 0)
+)
+
 // evaluated and its operands used the same way. Whether `id` makes a value of its own
 // (a call's result, a literal, a copy) rather than naming one that already has an
 // owner.
 fn var Builder.fresh(id UInt32) Bool {
 	tag := self.hir.tag(id)
-	if type_copies(self.hir, self.hir.ty(id)) { return false }
+	if self.copies(self.hir.ty(id)) { return false }
 
 	if tag == HK_CALL {
 		callee := self.hir.lhs(id).to_int()
@@ -524,7 +530,7 @@ fn Builder.lent_arg(id UInt32) Int {
 
 	for i in 0..self.hir.extra[ex].to_int() {
 		arg := self.hir.extra[ex + 1 + i]
-		if type_copies(self.hir, self.hir.ty(arg)) { continue }
+		if self.copies(self.hir.ty(arg)) { continue }
 
 		// Only a lender that hands the value back whole makes the result that value.
 		return if self.hir.ty(arg) == self.hir.ty(id) { i } else { -1 }
@@ -543,7 +549,7 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 		takes := (
 			use == USE_TAKE
 			and not self.cloned[id.to_int()]
-			and not type_copies(self.hir, self.hir.ty(id))
+			and not self.copies(self.hir.ty(id))
 		)
 		kind := if takes {
 			FE_MOVE
@@ -640,7 +646,7 @@ fn var Builder.captures_copy(id UInt32) Bool {
 
 	for i in 0..self.hir.extra[ex].to_int() {
 		cap := self.hir.extra[ex + 1 + i]
-		if not type_copies(self.hir, self.hir.ty(cap)) { return false }
+		if not self.copies(self.hir.ty(cap)) { return false }
 	}
 
 	return true
@@ -682,14 +688,14 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 				or self.func.param_modes[place.to_int()] != 1
 			)
 		)
-		if is_borrowed_param and not type_copies(self.hir, self.hir.ty(cap)) {
+		if is_borrowed_param and not self.copies(self.hir.ty(cap)) {
 			has_borrowed_param = true
 		}
 
 		is_fresh_cap := (
 			place == NO_PLACE
 			and self.hir.tag(cap) != HK_LOCAL_ADDR
-			and not type_copies(self.hir, self.hir.ty(cap))
+			and not self.copies(self.hir.ty(cap))
 		)
 		if is_fresh_cap { has_fresh_cap = true }
 
@@ -697,7 +703,7 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 			use == USE_TAKE
 			and place != NO_PLACE
 			and self.hir.tag(cap) == HK_LOCAL_GET
-			and not type_copies(self.hir, self.hir.ty(cap))
+			and not self.copies(self.hir.ty(cap))
 			and not is_borrowed_param
 		)
 
@@ -751,7 +757,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		if (
 			use == USE_TAKE
 			and not self.cloned[id.to_int()]
-			and not type_copies(self.hir, self.hir.ty(id))
+			and not self.copies(self.hir.ty(id))
 			and self.fresh_struct(lhs)
 		) {
 			self.flow.temp_field_moves.add(id)
@@ -900,7 +906,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	// `x or d`: the payload of `x` is taken when the whole is, and `d` runs only when
 	// `x` is empty.
 	if tag == HK_NULLABLE_OR {
-		takes := use == USE_TAKE and not type_copies(self.hir, self.hir.ty(id))
+		takes := use == USE_TAKE and not self.copies(self.hir.ty(id))
 		self.operand(lhs, if takes { USE_TAKE } else { USE_READ })
 		self.maybe(id, rhs, if takes { USE_TAKE } else { USE_READ })
 		return
@@ -952,7 +958,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			place != NO_PLACE
 			and self.temp_items.contains(self.flow.places.root(place))
 			and not self.cloned[rhs.to_int()]
-			and not type_copies(self.hir, self.hir.ty(rhs))
+			and not self.copies(self.hir.ty(rhs))
 		) {
 			self.emit(FE_COPY, NO_PLACE, id)
 		}
@@ -1079,12 +1085,14 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		if (
 			callee < self.hir.funcs.length()
 			and self.hir.funcs[callee].ret_borrow
-			and not type_copies(self.hir, self.hir.ty(id))
+			and not self.copies(self.hir.ty(id))
 			and self.lent_arg(id) < 0
 		) {
 			for i in 0..self.hir.extra[ex].to_int() {
 				arg := self.hir.extra[ex + 1 + i]
-				if type_copies(self.hir, self.hir.ty(arg)) { continue }
+				if self.copies(
+					self.hir.ty(arg)
+				) { continue }
 
 				if self.fresh(arg) { self.emit(FE_COPY, NO_PLACE, id) }
 				break
@@ -1664,7 +1672,7 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 			arg := self.hir.extra[ex + 1 + i]
 			held := borrows or (i < modes.length() and modes[i] == 2)
 
-			if at < 0 and held and not type_copies(self.hir, self.hir.ty(arg)) {
+			if at < 0 and held and not self.copies(self.hir.ty(arg)) {
 				p := self.view_place_of(arg)
 
 				if p != NO_PLACE {
@@ -1740,7 +1748,7 @@ fn var Builder.note_held_borrow(value, at UInt32) Void {
 
 	func := self.hir.funcs[callee]
 	if not func.ret_borrow { return }
-	if type_copies(self.hir, self.hir.ty(shown)) { return }
+	if self.copies(self.hir.ty(shown)) { return }
 
 	// A lender that hands a fresh value back whole gives its binder that value.
 	if self.fresh(shown) { return }
@@ -2147,6 +2155,7 @@ export fn build(
 		parts_kept[0] = true
 	}
 
+	close_st := close_structs(hir)
 	var b = Builder(
 		hir: hir,
 		func: func,
@@ -2154,7 +2163,14 @@ export fn build(
 			places_new(func.local_types.length()),
 			List[FlowBlock](),
 			List[UInt32](),
-			func.local_types.map(t => type_copies(hir, t)),
+			func.local_types.map(
+				t => type_copies(hir, t) and not type_has_close(
+					hir,
+					close_st,
+					t,
+					0,
+				)
+			),
 			func.local_mut.clone(),
 			kept,
 			parts_kept,
@@ -2178,7 +2194,7 @@ export fn build(
 		mutates: mutates.clone(),
 		closure_at: closure_at,
 		fn_takes: fn_takes.clone(),
-		close_st: close_structs(hir),
+		close_st: close_st,
 	)
 	for lid in b.close_of.values() {
 		b.closed_locals.add(lid)
