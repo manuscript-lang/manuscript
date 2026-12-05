@@ -1786,7 +1786,7 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	}
 
 	shield := (
-		sc_lid != null
+		(sc_lid != null or hir.discard_closes.contains(node))
 		and self.unwinding_fns.length() >= 5
 		and self.unwind_close_cont == MIR_NONE
 	)

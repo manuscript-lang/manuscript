@@ -1031,8 +1031,17 @@ fn var Checker.emit_discard_close(expr UInt32, move span Span) UInt32 {
 
 	if etag != HK_LOCAL_GET and not is_borrow_call and self.needs_close(ety) {
 		after := Span(span.file, span.end, span.end)
-		cl := self.emit_close_for_val(expr, ety, 0, false, after, 0)
-		if cl != HIR_NONE { return cl }
+		tag_n := self.hir.tags.length()
+		lid := self.declare_temp(f"__cl_{tag_n}", ety, true)
+		self.moved_locals[lid] = true
+
+		def_st := self.hir.add_node(HK_LOCAL_DEF, TY_VOID, lid, expr, span.clone())
+		cl := self.emit_close_for_val(HIR_NONE, ety, lid, true, after.clone(), 0)
+
+		if cl != HIR_NONE {
+			self.hir.discard_closes.add(cl)
+			return self.emit_block_expr(TY_VOID, [def_st, cl], after)
+		}
 	}
 
 	return self.hir.add_node(HK_EXPR_STMT, TY_VOID, expr, 0, span)
