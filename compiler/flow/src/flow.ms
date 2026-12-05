@@ -1702,11 +1702,17 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	// A closure body's capture local (`clid := __env.k`) always views `__env` and
 	// never takes ownership from it (the closure can run again).
 	capture := self.closure_at != HIR_NONE and self.flow.places.root(src) == 0
+	src_root := self.flow.places.root(src)
+	match_temp := src == src_root and self.flow.match_binds[src_root.to_int()]
 	kind := if (
 		entry
 		or boxed
 		or wrapped
-		or (unwrapped and not self.flow.mutable[into.to_int()])
+		or (
+			unwrapped
+			and not self.flow.mutable[into.to_int()]
+			and not match_temp
+		)
 		or capture
 	) {
 		FE_LOOK
