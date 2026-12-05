@@ -3275,6 +3275,7 @@ fn check_func_ownership(
 			checker.closure_at == HIR_NONE
 			and not checker.func.is_extern
 			and not checker.func.name.starts_with("__")
+			and not checker.func.name.contains("__M")
 		) {
 			for pi in 0..checker.func.param_names.length() {
 				if (

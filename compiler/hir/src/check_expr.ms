@@ -3610,7 +3610,32 @@ fn infer_generic_fn_call(
 
 		saved_diags := cx.hir.diags.length()
 		saved_cases := cx.unfixed_cases.length()
-		arg_h := check_expr(cx, call_ast, val_a)
+		var exp_arg = TY_ERROR
+
+		if not inferred.is_empty() {
+			saved_subst := cx.type_subst.clone()
+			saved_mod := cx.scope_mod
+			cx.type_subst = inferred.clone()
+			cx.scope_mod = mi
+
+			cand := resolve_type_node(cx, callee_ast, pt_node)
+			cx.type_subst = saved_subst
+			cx.scope_mod = saved_mod
+			if cand != TY_ERROR and not cx.has_error_ty(cand) {
+				exp_arg = cand
+			}
+		}
+
+		arg_h := if exp_arg != TY_ERROR {
+			coerce_expr(
+				cx,
+				check_expr_expected(cx, call_ast, val_a, exp_arg),
+				exp_arg,
+				call_ast.span(val_a).clone(),
+			)
+		} else {
+			check_expr(cx, call_ast, val_a)
+		}
 		aty := cx.hir.ty(arg_h)
 		if (
 			cx.hir.diags.length() > saved_diags

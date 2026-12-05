@@ -1622,6 +1622,14 @@ export fn check_moves(
 	if closure_at == HIR_NONE {
 		for i in 0..func.param_names.length() {
 			if not kept_params.contains(i) { continue }
+			if (
+				is_fn_ty(func.param_types[i])
+				and func.name.contains("__M")
+				and i < func.param_modes.length()
+				and func.param_modes[i] == 2
+			) {
+				continue
+			}
 
 			pname := func.param_names[i]
 			msg := if is_fn_ty(func.param_types[i]) {
