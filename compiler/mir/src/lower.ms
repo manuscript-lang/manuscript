@@ -5196,17 +5196,28 @@ type BranchVal {
 }
 
 fn branch_tail_node(hir HirModule, node UInt32) UInt32 {
-	if node == HIR_NONE or hir.tag(
-		node
-	) != HK_BLOCK { return node }
+	var cur = node
 
-	cnt := hir.rhs(node).to_int()
-	if cnt == 0 { return HIR_NONE }
+	if cur != HIR_NONE and hir.tag(cur) == HK_BLOCK {
+		cnt := hir.rhs(cur).to_int()
+		if cnt == 0 { return HIR_NONE }
 
-	last := hir.extra[hir.lhs(node).to_int() + cnt - 1]
-	if hir.tag(last) == HK_EXPR_STMT { return hir.lhs(last) }
+		cur = hir.extra[hir.lhs(cur).to_int() + cnt - 1]
+		if hir.tag(cur) == HK_EXPR_STMT { cur = hir.lhs(cur) }
+	}
 
-	return last
+	while (
+		cur != HIR_NONE
+		and (
+			hir.tag(cur) == HK_NULLABLE_WRAP
+			or hir.tag(cur) == HK_RES_OK
+			or hir.tag(cur) == HK_RES_ERR
+			or hir.tag(cur) == HK_IFACE_BOX
+		)
+	) {
+		cur = hir.lhs(cur)
+	}
+	return cur
 }
 
 fn var LowerFn.lower_branch_val(
