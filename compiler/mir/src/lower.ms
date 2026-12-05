@@ -4376,8 +4376,49 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		ln := self.func.emit(self.cur, MOP_LIST_LEN, TY_INT, lv, 0, span.clone())
 		z_idx := self.func.add_int(0)
 		z := self.func.emit(self.cur, MOP_ICONST, TY_INT, z_idx, 0, span.clone())
-		ge0 := self.func.emit(self.cur, MOP_CMP_GE, TY_BOOL, iv, z, span.clone())
-		lt := self.func.emit(self.cur, MOP_CMP_LT, TY_BOOL, iv, ln, span.clone())
+		idx_loc := self.func.add_local(TY_INT)
+		is_neg := self.func.emit(self.cur, MOP_CMP_LT, TY_BOOL, iv, z, span.clone())
+		neg_blk := self.func.new_block()
+		pos_blk := self.func.new_block()
+		chk_blk := self.func.new_block()
+		nex := self.func.push_extra(neg_blk)
+		_n2 := self.func.push_extra(pos_blk)
+		self.func.terminate(self.cur, MOP_BRIF, is_neg, nex, span.clone())
+		self.cur = neg_blk
+
+		adj := self.func.emit(self.cur, MOP_ADD_CHK, TY_INT, iv, ln, span.clone())
+		_sn := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			idx_loc,
+			adj,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, chk_blk, 0, span.clone())
+		self.cur = pos_blk
+
+		_sp := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			idx_loc,
+			iv,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, chk_blk, 0, span.clone())
+		self.cur = chk_blk
+
+		pos := self.func.emit(
+			self.cur,
+			MOP_LOCAL_LOAD,
+			TY_INT,
+			idx_loc,
+			0,
+			span.clone(),
+		)
+		ge0 := self.func.emit(self.cur, MOP_CMP_GE, TY_BOOL, pos, z, span.clone())
+		lt := self.func.emit(self.cur, MOP_CMP_LT, TY_BOOL, pos, ln, span.clone())
 		ok := self.func.emit(self.cur, MOP_AND, TY_BOOL, ge0, lt, span.clone())
 		res_loc := self.func.add_local(ty)
 		hit_blk := self.func.new_block()
@@ -4389,7 +4430,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		self.cur = hit_blk
 
 		ety := ty - MIR_TY_NULLABLE_BASE
-		ev := self.func.emit(self.cur, MOP_LIST_GET, ety, lv, iv, span.clone())
+		ev := self.func.emit(self.cur, MOP_LIST_GET, ety, lv, pos, span.clone())
 		wv := self.func.emit(self.cur, MOP_NULLABLE_WRAP, ty, ev, 0, span.clone())
 		_sh := self.func.emit(
 			self.cur,
