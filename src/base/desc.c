@@ -306,8 +306,8 @@ void ms_list_drop_desc(MsList *list, const MsTypeDesc *element) {
     return;
   }
   if (!ms_desc_drop_is_noop(element)) {
-    for (size_t i = 0; i < list->len; i++) {
-      ms_slot_drop(element, ms_list_slot(list, element, i));
+    for (size_t i = list->len; i > 0; i--) {
+      ms_slot_drop(element, ms_list_slot(list, element, i - 1));
     }
   }
   ms_list_free(list);
