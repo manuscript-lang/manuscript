@@ -886,7 +886,6 @@ fn var LowerFn.emit_drops_for(
 				run_closes
 				or (
 					not is_overwrite
-					and lid < self.func.param_count
 					and not self.closed_locals.contains(lid)
 				)
 			)
@@ -1644,13 +1643,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_LIST_SET {
-		ptr_v := self.lower_expr(hir, hir.lhs(node))
-		ex := hir.rhs(node).to_int()
-		iv := self.lower_expr(hir, hir.extra[ex])
-		vv := self.lower_expr(hir, hir.extra[ex + 1])
-		mex := self.func.push_extra(iv)
-		_v := self.func.push_extra(vv)
-		_s := self.func.emit(self.cur, MOP_LIST_SET, TY_VOID, ptr_v, mex, span)
+		self.emit_list_set_node(hir, node, span)
 		return
 	}
 
@@ -2418,6 +2411,38 @@ fn var LowerFn.emit_close_map_temp(
 
 	_dk := self.func.emit(self.cur, MOP_DROP, klty, ks_loc, MIR_NONE, span.clone())
 	_dm := self.func.emit(self.cur, MOP_DROP, ty, loc, MIR_NONE, span)
+}
+
+fn var LowerFn.emit_list_set_node(hir HirModule, node UInt32, move span Span) Void {
+	pv := self.lower_expr(hir, hir.lhs(node))
+	ex := hir.rhs(node).to_int()
+	iv := self.lower_expr(hir, hir.extra[ex])
+	vv := self.lower_expr(hir, hir.extra[ex + 1])
+	lty := hir.ty(hir.lhs(node))
+	ety := if lty >= MIR_TY_LIST_BASE and lty < MIR_TY_MAP_BASE {
+		hir.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+	} else {
+		TY_VOID
+	}
+	has_close := ety != TY_VOID and type_has_close(hir, self.close_fns, ety, 0)
+	mex := self.func.push_extra(iv)
+	_v := self.func.push_extra(vv)
+
+	if has_close {
+		old := self.func.emit(self.cur, MOP_LIST_SET, ety, pv, mex, span.clone())
+		old_loc := self.func.add_local(ety)
+		_os := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			old_loc,
+			old,
+			span.clone(),
+		)
+		self.emit_close_temp(hir, ety, old_loc, span, 0)
+	} else {
+		_s := self.func.emit(self.cur, MOP_LIST_SET, TY_VOID, pv, mex, span)
+	}
 }
 
 // Closes (and drops remaining unclosed storage of) a resource-containing temporary in
@@ -3538,18 +3563,44 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_LIST_REMOVE {
 		pv := self.lower_expr(hir, hir.lhs(node))
 		iv := self.lower_expr(hir, hir.rhs(node))
+		lty := hir.ty(hir.lhs(node))
+		ety := if lty >= MIR_TY_LIST_BASE and lty < MIR_TY_MAP_BASE {
+			hir.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+		} else {
+			TY_VOID
+		}
+
+		if ety != TY_VOID and type_has_close(hir, self.close_fns, ety, 0) {
+			old := self.func.emit(self.cur, MOP_LIST_REMOVE, ety, pv, iv, span.clone())
+			old_loc := self.func.add_local(ety)
+			_os := self.func.emit(
+				self.cur,
+				MOP_LOCAL_STORE,
+				TY_VOID,
+				old_loc,
+				old,
+				span.clone(),
+			)
+			self.emit_close_temp(hir, ety, old_loc, span, 0)
+			return MIR_NONE
+		}
+
 		return self.func.emit(self.cur, MOP_LIST_REMOVE, TY_VOID, pv, iv, span)
 	}
 
-	if tag == HK_LIST_SET or tag == HK_LIST_INSERT {
+	if tag == HK_LIST_SET {
+		self.emit_list_set_node(hir, node, span)
+		return MIR_NONE
+	}
+
+	if tag == HK_LIST_INSERT {
 		pv := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
 		iv := self.lower_expr(hir, hir.extra[ex])
 		vv := self.lower_expr(hir, hir.extra[ex + 1])
 		mex := self.func.push_extra(iv)
 		_v := self.func.push_extra(vv)
-		op := if tag == HK_LIST_INSERT { MOP_LIST_INSERT } else { MOP_LIST_SET }
-		return self.func.emit(self.cur, op, TY_VOID, pv, mex, span)
+		return self.func.emit(self.cur, MOP_LIST_INSERT, TY_VOID, pv, mex, span)
 	}
 
 	if tag == HK_LIST_REPEAT {
@@ -4171,8 +4222,16 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_IF {
 		cond_mark := self.pend_local.length()
 		cond := self.lower_expr(hir, hir.lhs(node))
+
 		if ty == TY_VOID {
 			self.drop_temps(hir, cond_mark, span.clone())
+			self.emit_drops_for(
+				hir,
+				hir.lhs(node),
+				false,
+				span.clone(),
+				run_closes: true,
+			)
 		}
 
 		ex := hir.rhs(node).to_int()

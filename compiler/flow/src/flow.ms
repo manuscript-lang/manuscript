@@ -1228,7 +1228,11 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	}
 
 	if tag == HK_IF {
+		cond_mark := self.stmt_value_temps.length()
 		self.operand(lhs, USE_READ)
+		if self.hir.ty(id) == TY_VOID {
+			self.release_stmt_temps(cond_mark, lhs)
+		}
 
 		ex := rhs.to_int()
 		then_block := self.new_block()
@@ -2510,6 +2514,62 @@ fn local_promise_calls(hir HirModule, func HirFunc) Set[UInt32] {
 	return out
 }
 
+// Collects local IDs that have an explicit scope-close statement inside `func`.
+fn func_closed_locals(
+	hir HirModule,
+	func HirFunc,
+	close_of Map[UInt32, UInt32],
+) Set[UInt32] {
+	var out = Set[UInt32]()
+	if func.body == HIR_NONE or close_of.is_empty() { return out }
+
+	var stack = [func.body]
+
+	while not stack.is_empty() {
+		id := stack.pop() or HIR_NONE
+		if id == HIR_NONE { continue }
+
+		cl := close_of.get(id)
+
+		if cl != null {
+			out.add(cl)
+			continue
+		}
+
+		tag := hir.tag(id)
+		lhs := hir.lhs(id)
+		rhs := hir.rhs(id)
+
+		if tag == HK_BLOCK {
+			ex := lhs.to_int()
+			cnt := rhs.to_int()
+			for i in 0..cnt { stack.append(hir.extra[ex + i]) }
+		} else if tag == HK_IF {
+			ex := rhs.to_int()
+			stack.append(hir.extra[ex])
+			stack.append(hir.extra[ex + 1])
+		} else if tag == HK_WHILE {
+			stack.append(rhs)
+		} else if tag == HK_FOR_LIST {
+			stack.append(hir.extra[rhs.to_int() + 1])
+		} else if tag == HK_FOR_RANGE {
+			stack.append(hir.extra[rhs.to_int() + 2])
+		} else if tag == HK_MATCH {
+			ex := rhs.to_int()
+			ac := hir.extra[ex].to_int()
+			var at = ex + 1
+
+			for _arm in 0..ac {
+				bc := hir.extra[at + 2].to_int()
+				stack.append(hir.extra[at + 3 + bc * 2])
+				at += 4 + bc * 2
+			}
+		}
+	}
+
+	return out
+}
+
 // The graph of `func`: block 0 is the entry, `EXIT_BLOCK` the return.
 export fn build(
 	hold hir HirModule,
@@ -2579,9 +2639,7 @@ export fn build(
 		close_st: close_st,
 		local_promises: local_promise_calls(hir, func),
 	)
-	for lid in b.close_of.values() {
-		b.closed_locals.add(lid)
-	}
+	b.closed_locals = func_closed_locals(hir, func, b.close_of)
 	void b.new_block()
 	void b.new_block()
 	b.cur = 0

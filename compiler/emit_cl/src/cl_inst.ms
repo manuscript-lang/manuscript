@@ -1293,6 +1293,9 @@ fn emit_list_op(
 			cx.vals[f.extra[ex].to_int()],
 			elem_ty,
 		)
+		if ty != MIR_TY_VOID {
+			cx.vals[i] = load_val(b, module, ty, ep, 0)
+		}
 		store_val(b, module, elem_ty, cx.vals[f.extra[ex + 1].to_int()], ep, 0)
 		return true
 	}
@@ -1468,6 +1471,28 @@ fn emit_list_op(
 	if op == MOP_LIST_REMOVE {
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
 		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+
+		if ty != MIR_TY_VOID {
+			taken := alloc_slot_addr(b, module, f.tys[a.to_int()])
+			fn_id := rt_declare(
+				rt,
+				"msrt_list_remove_take",
+				[CL_I64, CL_I64, CL_I64, CL_I64],
+				CL_NO_RET,
+			)
+			_r := ms_cl_call(
+				b,
+				fn_id,
+				[cx.vals[a.to_int()], ed, cx.vals[bv.to_int()], taken],
+				0,
+			)
+			dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, taken, 0)
+			cx.vals[i] = load_val(b, module, ty, dp, 0)
+
+			_fr := ms_cl_call(b, rt_free(rt), [dp], 0)
+			return true
+		}
+
 		fn_id := rt_declare(rt, "msrt_list_remove", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
 		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], ed, cx.vals[bv.to_int()]], 0)
 		return true
