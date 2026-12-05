@@ -5427,7 +5427,7 @@ fn lower_builtin_stub(hir HirModule, var mf MirFunc, enable_drops Bool) Bool {
 	sp := mf.span.clone()
 
 	if (
-		(base == "map_from_entries" or base.ends_with(".map_from_entries"))
+		(base == "map_from_entries" or base.ends_with("__map_from_entries"))
 		and mf.param_count == 1
 		and mf.local_types.length() >= 1
 	) {
