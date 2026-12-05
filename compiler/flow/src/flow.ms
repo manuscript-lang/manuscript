@@ -2002,7 +2002,17 @@ fn var Builder.stmt(id UInt32) Void {
 	self.stmt_body(id)
 
 	if simple {
-		if tag == HK_EXPR_STMT {
+		releases_all := (
+			tag == HK_EXPR_STMT
+			or (
+				(tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET)
+				and self.copies(
+					self.func.local_types[self.hir.lhs(id).to_int()]
+				)
+			)
+		)
+
+		if releases_all {
 			self.release_stmt_temps(temp_mark, id)
 		} else {
 			self.release_close_temps(temp_mark, id)
