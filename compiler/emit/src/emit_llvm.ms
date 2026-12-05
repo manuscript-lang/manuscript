@@ -2732,6 +2732,8 @@ fn emit_inst(
 				or av_op == MOP_MAP_ELEM_ADDR
 			) {
 				cargs.append(f"ptr %v{av}")
+			} else if f.tys[av.to_int()] == MIR_TY_VOID {
+				cargs.append("i8 0")
 			} else {
 				cargs.append(f"{llvm_ty(module, f.tys[av.to_int()])} %v{av}")
 			}
@@ -3283,8 +3285,16 @@ fn emit_inst(
 		while ai < argc {
 			arg_id := f.extra[ex + 1 + ai]
 			is_var := ai < callee.param_is_var.length() and callee.param_is_var[ai]
-			aty := if is_var { "ptr" } else { llvm_ty(module, f.tys[arg_id.to_int()]) }
-			arg_strs.append(f"{aty} %v{arg_id}")
+			arg_ty := f.tys[arg_id.to_int()]
+
+			if is_var {
+				arg_strs.append(f"ptr %v{arg_id}")
+			} else if arg_ty == MIR_TY_VOID {
+				arg_strs.append("i8 0")
+			} else {
+				arg_strs.append(f"{llvm_ty(module, arg_ty)} %v{arg_id}")
+			}
+
 			ai += 1
 		}
 
@@ -3931,7 +3941,7 @@ fn emit_func_with_dbg(
 		p => if p < f.param_is_var.length() and f.param_is_var[p] {
 			f"ptr %l{p}"
 		} else {
-			f"{llvm_ty(module, f.local_types[p])} %p{p}"
+			f"{field_ty(module, f.local_types[p])} %p{p}"
 		}
 	)
 	sp_id := dbg.alloc_sp(
@@ -3980,7 +3990,7 @@ fn emit_func_with_dbg(
 	for p in 0..f.param_count.to_int() {
 		if p < f.param_is_var.length() and f.param_is_var[p] { continue }
 
-		lines.append(f"  store {llvm_ty(module, f.local_types[p])} %p{p}, ptr %l{p}")
+		lines.append(f"  store {field_ty(module, f.local_types[p])} %p{p}, ptr %l{p}")
 	}
 
 	if (
