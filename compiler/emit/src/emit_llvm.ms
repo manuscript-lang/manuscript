@@ -5416,6 +5416,7 @@ fn emit_option_copy(module MirModule, ty UInt32, var lines List[String]) Void {
 fn emit_type_descs(module MirModule, var lines List[String]) Void {
 	var done = Set[UInt32]()
 	var start = 0
+	var need_slot_eq_hash = false
 
 	while start < lines.length() {
 		fresh := (start..lines.length()).map(at => lines[at].clone())
@@ -5428,8 +5429,15 @@ fn emit_type_descs(module MirModule, var lines List[String]) Void {
 			if done.contains(ty) { continue }
 
 			done.add(ty)
-			emit_type_desc(module, ty, lines)
+			if emit_type_desc(module, ty, lines) {
+				need_slot_eq_hash = true
+			}
 		}
+	}
+
+	if need_slot_eq_hash {
+		lines.append("declare i1 @ms_slot_equal(ptr, ptr, ptr)")
+		lines.append("declare i64 @ms_slot_hash(ptr, ptr)")
 	}
 }
 
@@ -5445,11 +5453,108 @@ fn leading_number(text String) UInt32 {
 	return (digits.parse_int() or 0).to_uint32() or 0
 }
 
-fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Void {
+fn emit_opt_eq_hash(module MirModule, ty UInt32, var lines List[String]) Bool {
+	inner := ty - MIR_TY_NULLABLE_BASE
+	boxed := is_boxed_opt(module, ty)
+	inner_desc := type_desc_sym(inner)
+	inner_lay := layout_of(module, inner)
+	al := if inner_lay.align > 1 { inner_lay.align } else { 1 }
+	payload_off := ((1 + al - 1) / al) * al
+	lines.append(f"define internal i8 @.eq_t.{ty}(ptr %a, ptr %b) \{")
+
+	if boxed {
+		lines.append("  %pa = load ptr, ptr %a")
+		lines.append("  %pb = load ptr, ptr %b")
+		lines.append("  %na = icmp eq ptr %pa, null")
+		lines.append("  %nb = icmp eq ptr %pb, null")
+		lines.append("  %both_null = and i1 %na, %nb")
+		lines.append("  br i1 %both_null, label %ret_true, label %chk_either")
+		lines.append("chk_either:")
+		lines.append("  %either_null = or i1 %na, %nb")
+		lines.append("  br i1 %either_null, label %ret_false, label %cmp_inner")
+		lines.append("cmp_inner:")
+		lines.append(
+			f"  %eq = call i1 @ms_slot_equal(ptr {inner_desc}, ptr %pa, ptr %pb)"
+		)
+		lines.append("  %eq8 = zext i1 %eq to i8")
+		lines.append("  ret i8 %eq8")
+		lines.append("ret_true:")
+		lines.append("  ret i8 1")
+		lines.append("ret_false:")
+		lines.append("  ret i8 0")
+	} else {
+		lines.append("  %ta = load i8, ptr %a")
+		lines.append("  %tb = load i8, ptr %b")
+		lines.append("  %ba = icmp ne i8 %ta, 0")
+		lines.append("  %bb = icmp ne i8 %tb, 0")
+		lines.append("  %same = icmp eq i1 %ba, %bb")
+		lines.append("  br i1 %same, label %same_tag, label %ret_false")
+		lines.append("same_tag:")
+		lines.append("  br i1 %ba, label %both_some, label %ret_true")
+		lines.append("both_some:")
+
+		if inner == MIR_TY_VOID {
+			lines.append("  ret i8 1")
+		} else {
+			lines.append(f"  %pa = getelementptr i8, ptr %a, i64 {payload_off}")
+			lines.append(f"  %pb = getelementptr i8, ptr %b, i64 {payload_off}")
+			lines.append(
+				f"  %eq = call i1 @ms_slot_equal(ptr {inner_desc}, ptr %pa, ptr %pb)"
+			)
+			lines.append("  %eq8 = zext i1 %eq to i8")
+			lines.append("  ret i8 %eq8")
+		}
+
+		lines.append("ret_true:")
+		lines.append("  ret i8 1")
+		lines.append("ret_false:")
+		lines.append("  ret i8 0")
+	}
+
+	lines.append("}")
+	lines.append(f"define internal i64 @.hash_t.{ty}(ptr %a) \{")
+
+	if boxed {
+		lines.append("  %p = load ptr, ptr %a")
+		lines.append("  %is_null = icmp eq ptr %p, null")
+		lines.append("  br i1 %is_null, label %ret_null, label %hash_some")
+		lines.append("hash_some:")
+		lines.append(f"  %h = call i64 @ms_slot_hash(ptr {inner_desc}, ptr %p)")
+		lines.append("  %m = xor i64 %h, -7046029254386353131")
+		lines.append("  ret i64 %m")
+		lines.append("ret_null:")
+		lines.append("  ret i64 0")
+	} else {
+		lines.append("  %t = load i8, ptr %a")
+		lines.append("  %is_some = icmp ne i8 %t, 0")
+		lines.append("  br i1 %is_some, label %hash_some, label %ret_null")
+		lines.append("hash_some:")
+
+		if inner == MIR_TY_VOID {
+			lines.append("  ret i64 1")
+		} else {
+			lines.append(f"  %p = getelementptr i8, ptr %a, i64 {payload_off}")
+			lines.append(f"  %h = call i64 @ms_slot_hash(ptr {inner_desc}, ptr %p)")
+			lines.append("  %m = xor i64 %h, -7046029254386353131")
+			lines.append("  ret i64 %m")
+		}
+
+		lines.append("ret_null:")
+		lines.append("  ret i64 0")
+	}
+
+	lines.append("}")
+	return boxed or inner != MIR_TY_VOID
+}
+
+fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Bool {
 	lay := layout_of(module, ty)
 	var drop = "ptr null"
 	var copy = "ptr null"
+	var eq = "ptr null"
+	var hash = "ptr null"
 	var kind = 6
+	var used_slot_rt = false
 
 	if type_needs_drop(module, ty) {
 		lines.append(f"define internal void @.drop_t.{ty}(ptr %slot) \{")
@@ -5477,9 +5582,16 @@ fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Void {
 		}
 	}
 
+	if ty >= MIR_TY_NULLABLE_BASE {
+		used_slot_rt = emit_opt_eq_hash(module, ty, lines)
+		eq = f"ptr @.eq_t.{ty}"
+		hash = f"ptr @.hash_t.{ty}"
+	}
+
 	lines.append(
-		f"@.desc_t.{ty} = private unnamed_addr constant %MsTypeDesc \{ i32 {lay.size}, i32 {lay.align}, i32 {kind}, i32 0, ptr null, ptr null, {drop}, {copy}, ptr null, ptr null \}"
+		f"@.desc_t.{ty} = private unnamed_addr constant %MsTypeDesc \{ i32 {lay.size}, i32 {lay.align}, i32 {kind}, i32 0, ptr null, ptr null, {drop}, {copy}, {eq}, {hash} \}"
 	)
+	return used_slot_rt
 }
 
 // Declarations of the LLVM intrinsics `emit_scalar_op` calls.
