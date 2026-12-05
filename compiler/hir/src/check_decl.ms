@@ -529,6 +529,9 @@ export fn check_ast_impl(ast Ast) HirModule {
 			and is_recv_move_flag(ast.extra[ast.rhs(decl_i).to_int() + 1])
 		)
 		cx.hir.funcs[i].recv_move = recv_is_move
+		cx.move_params = []
+
+		is_close_fn := cx.hir.funcs[i].name.ends_with("__close")
 
 		for p in 0..pcount {
 			pname := cx.hir.funcs[i].param_names[p].clone()
@@ -540,7 +543,17 @@ export fn check_ast_impl(ast Ast) HirModule {
 					and cx.hir.funcs[i].param_is_var[p]
 				)
 			)
-			_id := cx.declare_local(pname, ptype, pmut)
+			pid := cx.declare_local(pname, ptype, pmut)
+			p_move := (
+				(p == 0 and recv_is_move)
+				or (
+					p < cx.hir.funcs[i].param_modes.length()
+					and cx.hir.funcs[i].param_modes[p] == 1
+				)
+			)
+			if p_move and not (p == 0 and is_close_fn) {
+				cx.move_params.append(pid)
+			}
 		}
 
 		if not cx.hir.funcs[i].is_extern {
