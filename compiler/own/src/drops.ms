@@ -73,7 +73,7 @@ fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
 	fn_local := is_fn_ty(lty) and local >= func.param_names.length()
 	if (
 		(flow.copies[local] and not fn_local)
-		or (not iface and not fn_local and facts.alias[local].to_int() != local)
+		or (not iface and facts.alias[local].to_int() != local)
 	) {
 		return false
 	}
