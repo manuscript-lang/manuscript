@@ -238,7 +238,15 @@ export fn build_tables_blob(
 				NO_FILE
 			}
 		)
-		put_u32(blob, at + 20, line_of(module, f.span.file, f.span.start))
+		put_u32(
+			blob,
+			at + 20,
+			if f.tail_callee >= 0 {
+				0
+			} else {
+				line_of(module, f.span.file, f.span.start)
+			}
+		)
 
 		r := ranges[n]
 		smap := scope_maps[n]
@@ -282,15 +290,13 @@ export fn build_tables_blob(
 }
 
 // Whether `f` belongs in the Cranelift fault symbol table: excludes externs, empty
-// declarations, compiler-generated `__fnref_*`/`__bm_*` adapters, and stack-check
-// stubs (`tail_callee >= 0`). Because Cranelift records exact function sizes, omitting
-// these functions prevents them from appearing as frames without risking adjacent
-// functions absorbing their PCs.
+// declarations, and compiler-generated `__fnref_*`/`__bm_*` adapters. Stack-check
+// stubs (`tail_callee >= 0`) stay in the table with line 0 so deep recursion skips
+// them via `spend_step` instead of exhausting `MS_FRAMES_NATIVE_MAX`.
 export fn include_in_fault_tables(f MirFunc) Bool => (
 	not f.is_extern
 	and not f.blocks.is_empty()
 	and not is_trace_hidden_adapter(f.name)
-	and f.tail_callee < 0
 )
 
 // Declared before the entry wrapper that points at it, defined once every function is

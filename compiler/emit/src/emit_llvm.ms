@@ -3672,15 +3672,16 @@ fn var DebugMeta.alloc_sp(
 
 	// Compiler-generated adapters (`__fnref_*`, `__bm_*`) and stack-check stubs
 	// (`tail_callee >= 0`) are no frame of their own in a trace: the function they
-	// forward to is the one that ran. Without inlined callees, a size-0 sentinel
-	// prevents the preceding function's range from absorbing the wrapper while
-	// leaving it out of fault traces.
+	// forward to is the one that ran. Stack-check stubs can repeat thousands of
+	// times on the call stack, so they must match `ms_frames_find_function` with
+	// line 0 (`spend_step`) rather than counting against `MS_FRAMES_NATIVE_MAX`.
 	if is_hidden and not has_scopes {
+		stub_size := if is_stub { 1048576 } else { 0 }
 		(
 			self
 			.func_entries
 			.append(
-				f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 0, i32 0, i32 0, i32 0 \}"
+				f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 {stub_size}, i32 0, i32 0, i32 0 \}"
 			)
 		)
 		return 0
