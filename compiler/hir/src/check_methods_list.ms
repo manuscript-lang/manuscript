@@ -391,6 +391,16 @@ export fn emit_list_method(
 			span.clone(),
 		)
 		fb := coerce_expr(cx, args[1], ety, span.clone())
+
+		if cx.needs_close(ety) {
+			tag_n := cx.hir.tags.length()
+			d_id := cx.declare_compiler(f"__go_d_{tag_n}", ety, false)
+			d_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, d_id, fb, span.clone())
+			g_def := cx.hir.add_node(HK_LOCAL_GET, ety, d_id, 0, span.clone())
+			or_h := cx.hir.add_node(HK_NULLABLE_OR, ety, opt_h, g_def, span.clone())
+			return cx.emit_block_expr(ety, [d_def, or_h], span)
+		}
+
 		return cx.hir.add_node(HK_NULLABLE_OR, ety, opt_h, fb, span)
 	}
 

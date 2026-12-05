@@ -157,6 +157,16 @@ export fn emit_map_method(
 			kh,
 			span.clone(),
 		)
+
+		if cx.needs_close(vt) {
+			tag_n := cx.hir.tags.length()
+			d_id := cx.declare_compiler(f"__go_d_{tag_n}", vt, false)
+			d_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, d_id, fh, span.clone())
+			g_def := cx.hir.add_node(HK_LOCAL_GET, vt, d_id, 0, span.clone())
+			or_h := cx.hir.add_node(HK_NULLABLE_OR, vt, gh, g_def, span.clone())
+			return cx.emit_block_expr(vt, [d_def, or_h], span)
+		}
+
 		return cx.hir.add_node(HK_NULLABLE_OR, vt, gh, fh, span)
 	}
 
