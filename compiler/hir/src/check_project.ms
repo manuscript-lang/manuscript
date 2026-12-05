@@ -11,7 +11,8 @@ import (
 	check_expr,
 	instantiate_func,
 	report_unfixed_cases,
-	resolve_type_node from "./check_expr.ms",
+	resolve_type_node,
+	synthesize_pending_iface_boxes from "./check_expr.ms",
 	check_hir_fallthrough from "./check_fallthrough.ms",
 	report_finite_functions from "./check_finite.ms",
 	arguments, specialise_unused_generics from "./check_generic.ms",
@@ -1029,6 +1030,8 @@ fn check_project_hir_opts(
 			cx.hir.funcs[i].local_is_ptr = cx.local_is_ptr.clone()
 		}
 
+		synthesize_pending_iface_boxes(cx)
+		if head < cx.pending_funcs.length() { continue }
 		if specialised { break }
 
 		// What the program reaches is checked; now the generics nothing instantiates,

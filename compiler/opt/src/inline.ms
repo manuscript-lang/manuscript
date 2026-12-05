@@ -111,13 +111,18 @@ fn collect_iface_box_targets(
 	cty := f.tys[f.a[i].to_int()]
 	isid := f.b[i].to_int()
 	if isid >= module.structs.length() { return }
-	if cty < MIR_TY_STRUCT_BASE or cty >= MIR_TY_ENUM_BASE { return }
 
-	cs_idx := (cty - MIR_TY_STRUCT_BASE).to_int()
-	if cs_idx >= module.structs.length() { return }
-
-	cs_name := module.structs[cs_idx].name
 	iface := module.structs[isid]
+	has_struct := (
+		cty >= MIR_TY_STRUCT_BASE
+		and cty < MIR_TY_ENUM_BASE
+		and (cty - MIR_TY_STRUCT_BASE).to_int() < module.structs.length()
+	)
+	cs_name := if has_struct {
+		module.structs[(cty - MIR_TY_STRUCT_BASE).to_int()].name
+	} else {
+		""
+	}
 
 	for mi in 0..iface.iface_methods.length() {
 		mfi := iface.iface_methods[mi].to_int()
@@ -130,6 +135,15 @@ fn collect_iface_box_targets(
 			out.append(thunk.to_int())
 			continue
 		}
+
+		bi := by_name.get(f"__iface_bi_{cty}_{isid}_{mi}")
+
+		if bi != null {
+			out.append(bi)
+			continue
+		}
+
+		if not has_struct { continue }
 
 		mname := method_short_name(module.funcs[mfi].name)
 		target := by_name.get(f"{cs_name}__{mname}")

@@ -4,7 +4,11 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	declare_internal_sig, has_sret, same_abi_ty, type_layout from "./cl_abi.ms",
+	declare_internal_sig,
+	has_sret,
+	is_scalar_ty,
+	same_abi_ty,
+	type_layout from "./cl_abi.ms",
 	ClDataTable, emit_static_data from "./cl_data.ms",
 	CL_F32,
 	CL_F64,
@@ -58,6 +62,7 @@ import (
 	emit_inst,
 	emit_sort_thunk_bodies,
 	emit_term,
+	load_val,
 	store_val,
 	unwinding_address,
 	zero_val from "./cl_inst.ms",
@@ -251,9 +256,29 @@ fn emit_iface_thunks(
 					res := ms_cl_select(b, lt, ms_cl_iconst(b, CL_I64, -1), g1)
 					ms_cl_ret(b, [res])
 				}
-			} else if vt.cty >= MIR_TY_STRUCT_BASE and vt.cty < MIR_TY_ENUM_BASE {
-				cs_name := module.structs[(vt.cty - MIR_TY_STRUCT_BASE).to_int()].name
-				cfi := find_concrete_method(module, f"{cs_name}__{mname}")
+			} else {
+				var cfi = find_concrete_method(
+					module,
+					f"__iface_bi_{vt.cty}_{vt.isid}_{mi}",
+				)
+
+				if (
+					cfi < 0
+					and vt.cty >= MIR_TY_STRUCT_BASE
+					and vt.cty < MIR_TY_ENUM_BASE
+				) {
+					cs_name := (
+						module
+						.structs[
+							(
+								vt.cty
+								- MIR_TY_STRUCT_BASE
+							).to_int()
+						]
+						.name
+					)
+					cfi = find_concrete_method(module, f"{cs_name}__{mname}")
+				}
 
 				if cfi >= 0 {
 					cf := module.funcs[cfi]
@@ -265,7 +290,13 @@ fn emit_iface_thunks(
 						cargs.append(c_sret)
 					}
 
-					cargs.append(self_ptr)
+					c_is_var := not cf.param_is_var.is_empty() and cf.param_is_var[0]
+
+					if not c_is_var and is_scalar_ty(vt.cty) {
+						cargs.append(load_val(b, module, vt.cty, self_ptr, 0))
+					} else {
+						cargs.append(self_ptr)
+					}
 
 					for pi in 1..cf.param_count.to_int() {
 						cpty := cf.local_types[pi]
@@ -350,8 +381,6 @@ fn emit_iface_thunks(
 				} else {
 					emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
 				}
-			} else {
-				emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
 			}
 
 			ms_cl_seal_all(b)
