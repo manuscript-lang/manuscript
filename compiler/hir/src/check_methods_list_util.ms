@@ -341,16 +341,33 @@ export fn emit_list_slice_copy(
 		cx.list_elem(rty)
 	}
 	tag_n := cx.hir.tags.length()
-	src_id := cx.declare_compiler(f"__sl_s_{tag_n}", rty, false)
+	var stmts = List[UInt32]()
+	var src_id UInt32 = 0
+
+	if cx.hir.tag(recv_val) == HK_LOCAL_GET {
+		src_id = cx.hir.lhs(recv_val)
+	} else {
+		src_id = cx.declare_compiler(f"__sl_s_{tag_n}", rty, false)
+		stmts.append(
+			cx.hir.add_node(
+				HK_LOCAL_DEF,
+				TY_VOID,
+				src_id,
+				recv_val,
+				span.clone(),
+			)
+		)
+	}
+
 	out_id := cx.declare_compiler(f"__sl_o_{tag_n}", rty, true)
 	idx_id := cx.declare_compiler(f"__sl_i_{tag_n}", TY_INT, true)
 	end_id := cx.declare_compiler(f"__sl_e_{tag_n}", TY_INT, false)
-	d_src := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, src_id, recv_val, span.clone())
 	lex := cx.hir.push_extra(0)
 	empty_l := cx.hir.add_node(HK_LIST_LIT, rty, lex, 0, span.clone())
-	d_out := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, empty_l, span.clone())
-	d_idx := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, start_h, span.clone())
-	d_end := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, end_id, end_h, span.clone())
+	stmts.append(cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, out_id, empty_l, span.clone()))
+	stmts.append(cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, start_h, span.clone()))
+	stmts.append(cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, end_id, end_h, span.clone()))
+
 	g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 	g_e0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, end_id, 0, span.clone())
 	cond := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_e0, span.clone())
@@ -365,10 +382,11 @@ export fn emit_list_slice_copy(
 	inc := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i2, one, span.clone())
 	set_i := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
 	wbody := cx.emit_block_expr(TY_VOID, [app, set_i], span.clone())
-	wloop := cx.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone())
+	stmts.append(cx.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone()))
+
 	g_out := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
-	fin := cx.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone())
-	return cx.emit_block_expr(rty, [d_src, d_out, d_idx, d_end, wloop, fin], span)
+	stmts.append(cx.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone()))
+	return cx.emit_block_expr(rty, stmts, span)
 }
 
 export fn emit_clamp_index(var cx Checker, n_h, len_h UInt32, move span Span) UInt32 {
