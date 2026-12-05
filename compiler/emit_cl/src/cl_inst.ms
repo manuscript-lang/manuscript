@@ -2036,8 +2036,14 @@ fn emit_extern_call(
 		err_id := result_err_type(module, ty)
 		lay := type_layout(module, ty)
 		out := zero_val(b, module, ty)
-		if ok_id != MIR_TY_VOID {
-			cargs.append(ptr_add_const(b, out, lay.offsets[1]))
+		ok_is_opt := (ok_id >= MIR_TY_NULLABLE_BASE and ok_id < MIR_TY_RESULT_BASE)
+		ok_ptr := ptr_add_const(b, out, lay.offsets[1])
+
+		if ok_is_opt {
+			opt_lay := type_layout(module, ok_id)
+			cargs.append(ptr_add_const(b, ok_ptr, opt_lay.offsets[1]))
+		} else if ok_id != MIR_TY_VOID {
+			cargs.append(ok_ptr)
 		}
 
 		// A failed native fills the text slot of its failure record and answers a
@@ -2064,9 +2070,17 @@ fn emit_extern_call(
 
 		rets := call_native(b, module, rt, callee, callee_id, described, cargs, 1)
 
-		// C extern T! returns 0 == Ok
-		ok_b := ms_cl_icmp(b, CL_EQ, rets[0], ms_cl_iconst(b, CL_I8, 0))
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+		// C extern T! returns 0 == Ok; T?! also treats MS_STATUS_NONE (16) as Ok(None).
+		is_zero := ms_cl_icmp(b, CL_EQ, rets[0], ms_cl_iconst(b, CL_I8, 0))
+
+		if ok_is_opt {
+			is_none := ms_cl_icmp(b, CL_EQ, rets[0], ms_cl_iconst(b, CL_I8, 16))
+			ok_b := ms_cl_binary(b, CL_BOR, is_zero, is_none)
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, is_zero, ok_ptr, 0)
+		} else {
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, is_zero, out, 0)
+		}
 
 		if is_failure {
 			status_ptr := ptr_add_const(b, err_ptr, failure_lay.offsets[0])
