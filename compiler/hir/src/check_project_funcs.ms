@@ -673,6 +673,9 @@ export fn register_project_funcs(
 				rty := cx.resolve_type(iname)
 				if not is_struct_ty(rty) { continue }
 
+				saved_self := cx.type_subst.get("Self")
+				cx.type_subst["Self"] = rty
+
 				for m_i in 0..mc {
 					mdecl := mod.ast.extra[iex + 2 + m_i]
 					if mod.ast.tag(mdecl) != NK_FN_DECL { continue }
@@ -799,6 +802,12 @@ export fn register_project_funcs(
 							param_defaults: mpdefs,
 						)
 					)
+				}
+
+				if saved_self != null {
+					cx.type_subst["Self"] = saved_self
+				} else {
+					_old := cx.type_subst.remove("Self")
 				}
 
 				continue
