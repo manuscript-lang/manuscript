@@ -537,6 +537,8 @@ export fn emit_list_sort_body(
 	sex0 := cx.hir.push_extra(jp1)
 	_sv0 := cx.hir.push_extra(oj2)
 	set_shift := cx.hir.add_node(HK_LIST_SET, TY_VOID, optr0, sex0, span.clone())
+	cx.hir.raw_list_sets.add(set_shift)
+
 	g_j4 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 	one3 := cx.emit_int_lit(TY_INT, 1, span.clone())
 	jm1 := cx.hir.add_node(HK_SUB_CHECKED, TY_INT, g_j4, one3, span.clone())
@@ -551,6 +553,8 @@ export fn emit_list_sort_body(
 	sex1 := cx.hir.push_extra(jp1_f)
 	_sv1 := cx.hir.push_extra(g_key1)
 	set_key := cx.hir.add_node(HK_LIST_SET, TY_VOID, optr1, sex1, span.clone())
+	cx.hir.raw_list_sets.add(set_key)
+
 	g_i3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
 	one5 := cx.emit_int_lit(TY_INT, 1, span.clone())
 	ip1 := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i3, one5, span.clone())

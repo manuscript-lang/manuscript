@@ -3030,11 +3030,25 @@ fn var LowerFn.emit_list_set_node(hir HirModule, node UInt32, move span Span) Vo
 	} else {
 		TY_VOID
 	}
-	has_close := ety != TY_VOID and type_has_close(hir, self.close_fns, ety, 0)
+	is_raw := hir.raw_list_sets.contains(node)
+	has_close := (
+		not is_raw
+		and ety != TY_VOID
+		and type_has_close(hir, self.close_fns, ety, 0)
+	)
+	needs_drop := (
+		not is_raw
+		and self.drops_enabled
+		and (
+			ety == MIR_TY_STRING
+			or ety == MIR_TY_BYTES
+			or ety >= MIR_TY_STRUCT_BASE
+		)
+	)
 	mex := self.func.push_extra(iv)
 	_v := self.func.push_extra(vv)
 
-	if has_close {
+	if has_close or needs_drop {
 		old := self.func.emit(self.cur, MOP_LIST_SET, ety, pv, mex, span.clone())
 		old_loc := self.func.add_local(ety)
 		_os := self.func.emit(
@@ -3045,7 +3059,12 @@ fn var LowerFn.emit_list_set_node(hir HirModule, node UInt32, move span Span) Vo
 			old,
 			span.clone(),
 		)
-		self.emit_close_temp(hir, ety, old_loc, span, 0)
+
+		if has_close {
+			self.emit_close_temp(hir, ety, old_loc, span, 0)
+		} else {
+			_d := self.func.emit(self.cur, MOP_DROP, ety, old_loc, MIR_NONE, span)
+		}
 	} else {
 		_s := self.func.emit(self.cur, MOP_LIST_SET, TY_VOID, pv, mex, span)
 	}
