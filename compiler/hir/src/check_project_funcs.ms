@@ -845,9 +845,13 @@ export fn register_project_funcs(
 				recv_name.index_of("[") or recv_name.length(),
 			)
 			stem := if recv_id == 0 { raw_name.clone() } else { f"{recv_base.lower()}_{raw_name}" }
-			native_sym := if cx.has_native(
+			native_sym := if pcount > 0 and cx.has_native(f"msrt_{stem}_n") {
+				f"msrt_{stem}_n"
+			} else if cx.has_native(f"msrt_{stem}") {
 				f"msrt_{stem}"
-			) { f"msrt_{stem}" } else { f"msstd_{stem}" }
+			} else {
+				f"msstd_{stem}"
+			}
 			is_native_stub := (
 				mod.is_stdlib
 				and not is_extern_flag(flags)
