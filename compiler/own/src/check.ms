@@ -1018,7 +1018,11 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 			and owner < self.func.local_mut.length()
 			and self.func.local_mut[owner]
 		)
-		same_field_later := (self.field_last.get(f"{root}:{path}") or 0) > self.clock
+		same_field_later := (
+			not self.returning
+			and self.reassigning != root
+			and (self.field_last.get(f"{root}:{path}") or 0) > self.clock
+		)
 		if (is_var_owner and later) or same_field_later {
 			self.err(
 				id,

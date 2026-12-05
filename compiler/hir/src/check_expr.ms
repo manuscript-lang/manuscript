@@ -4792,19 +4792,6 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if cx.hir.tag(raw_rhs) == HK_LOCAL_GET and cx.needs_close(cx.hir.ty(raw_rhs)) {
 			cx.moved_locals[cx.hir.lhs(raw_rhs)] = true
 		}
-
-		if cx.needs_close(lty) and not cx.moved_locals.contains(id) {
-			tag_n := cx.hir.tags.length()
-			tmp_id := cx.declare_temp(f"__re_{tag_n}", lty, false)
-			cx.moved_locals[tmp_id] = true
-
-			d_tmp := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, tmp_id, rhs, span.clone())
-			close_old := cx.emit_close_for_local(id, span.clone())
-			g_tmp := cx.hir.add_node(HK_LOCAL_GET, lty, tmp_id, 0, span.clone())
-			set_n := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, id, g_tmp, span.clone())
-			return cx.emit_block_expr(TY_VOID, [d_tmp, close_old, set_n], span)
-		}
-
 		return cx.hir.add_node(HK_LOCAL_SET, TY_VOID, id, rhs, span)
 	}
 
@@ -4823,7 +4810,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			tty := cx.hir.ty(tptr)
 			rhs := coerce_expr(cx, raw_rhs, tty, span.clone())
 
-			if cx.needs_close(tty) {
+			if cx.needs_close(tty) and not is_tracked_field_ptr(cx, tptr) {
 				tag_n := cx.hir.tags.length()
 				tmp_id := cx.declare_temp(f"__re_{tag_n}", tty, false)
 				cx.moved_locals[tmp_id] = true
@@ -8771,6 +8758,23 @@ fn report_not_a_field(var cx Checker, ast Ast, member UInt32) Void {
 
 fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32 {
 	return lvalue_ptr_in(cx, ast, expr, expr, span)
+}
+
+fn is_tracked_field_ptr(cx Checker, id UInt32) Bool {
+	if id == HIR_NONE { return false }
+
+	tag := cx.hir.tag(id)
+	if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR { return true }
+	if (
+		tag == HK_FIELD_GET
+		or tag == HK_FIELD_ADDR
+		or tag == HK_NULLABLE_UNWRAP
+		or tag == HK_RES_UNWRAP_OK
+	) {
+		return is_tracked_field_ptr(cx, cx.hir.lhs(id))
+	}
+
+	return false
 }
 
 // The written place, as the source has it, for a message about changing it.
