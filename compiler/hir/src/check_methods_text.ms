@@ -486,39 +486,6 @@ export fn emit_str_method(
 		return cx.hir.add_node(HK_STR_CONCAT, TY_STRING, recv_val, other_h, span)
 	}
 
-	if (mname == "pad_start" or mname == "pad_end") and argc >= 1 {
-		tgt_h := args[0]
-		fill_h := if argc >= 2 {
-			args[1]
-		} else {
-			cx.emit_str_lit(" ", span.clone())
-		}
-		tag_n := cx.hir.tags.length()
-		s_id := cx.declare_compiler(f"__ps_{tag_n}", TY_STRING, false)
-		n_id := cx.declare_compiler(f"__pn_{tag_n}", TY_INT, false)
-		d_s := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, s_id, recv_val, span.clone())
-		gs0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, s_id, 0, span.clone())
-		slen := cx.hir.add_node(HK_STR_SCALAR_LEN, TY_INT, gs0, 0, span.clone())
-		need := cx.hir.add_node(HK_SUB_CHECKED, TY_INT, tgt_h, slen, span.clone())
-		d_n := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, n_id, need, span.clone())
-		gn0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, n_id, 0, span.clone())
-		z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
-		gt0 := cx.hir.add_node(HK_CMP_GT, TY_BOOL, gn0, z0, span.clone())
-		gn1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, n_id, 0, span.clone())
-		pad_s := cx.hir.add_node(HK_STR_REPEAT, TY_STRING, fill_h, gn1, span.clone())
-		gs1 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, s_id, 0, span.clone())
-		padded := if mname == "pad_start" {
-			cx.hir.add_node(HK_STR_CONCAT, TY_STRING, pad_s, gs1, span.clone())
-		} else {
-			cx.hir.add_node(HK_STR_CONCAT, TY_STRING, gs1, pad_s, span.clone())
-		}
-		gs2 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, s_id, 0, span.clone())
-		iex := cx.hir.push_extra(padded)
-		_e := cx.hir.push_extra(gs2)
-		res := cx.hir.add_node(HK_IF, TY_STRING, gt0, iex, span.clone())
-		return cx.emit_block_expr(TY_STRING, [d_s, d_n, res], span)
-	}
-
 	if (mname == "cut_prefix" or mname == "cut_suffix") and argc == 1 {
 		opt_ty := make_nullable_ty(TY_STRING)
 		tag_n := cx.hir.tags.length()
