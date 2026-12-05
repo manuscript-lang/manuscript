@@ -58,7 +58,7 @@ import (
 	ensure_decimal_ty from "./check_methods_num.ms",
 	emit_result_method from "./check_methods_result.ms",
 	emit_bytes_method, emit_str_method from "./check_methods_text.ms",
-	report_mismatch from "./check_mismatch.ms",
+	report_mismatch, shape_gap from "./check_mismatch.ms",
 	attach_operand_fix, bare_return_message from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
 	builtin_type_args,
@@ -9763,7 +9763,10 @@ fn resolve_call_args(
 				not cx.has_error_ty(aty)
 				and not cx.has_error_ty(pty)
 				and aty != pty
-				and not cx.iface_types.contains(pty)
+				and (
+					not cx.iface_types.contains(pty)
+					or shape_gap(cx, aty, pty) != null
+				)
 			) {
 				report_mismatch(
 					cx,

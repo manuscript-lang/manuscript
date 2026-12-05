@@ -167,6 +167,10 @@ export fn shape_gap(cx Checker, receiver, contract UInt32) String? {
 		}
 
 		have := cx.hir.funcs[found.to_int()]
+		if op.ret_borrow and not have.ret_borrow {
+			return f"{mname} must return a `&` result, as the interface does"
+		}
+
 		want_ret := bind_self(op.ret_type, contract, receiver)
 		var matches = (
 			have.param_types.length() == op.param_types.length()
