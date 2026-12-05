@@ -1184,6 +1184,254 @@ fn check_lambda(
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
+fn check_nested_fn_decl(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
+	fname := ast.strings.get(ast.lhs(node)).clone()
+	ex := ast.rhs(node).to_int()
+	pcount := ast.extra[ex + 2].to_int()
+	body_ast := ast.extra[ex + 3 + pcount * 2]
+	ret_node := read_fn_ret_node(ast, ex, pcount)
+	explicit_ret := if ret_node != AST_NONE {
+		resolve_type_node(cx, ast, ret_node)
+	} else {
+		TY_VOID
+	}
+	lam_ret_borrow := ret_is_borrow(ast, ex, pcount)
+	var pnames = List[String]()
+	var ptypes = List[UInt32]()
+	var pvars = List[Bool]()
+	var pmodes = List[UInt32]()
+	var pname_set = Map[String, Bool]()
+
+	for k in 0..pcount {
+		pn := ast.strings.get(ast.extra[ex + 3 + k * 2]).clone()
+		pt_node := read_fn_param_type_node(ast, ex, pcount, k)
+		pt := if pt_node != AST_NONE {
+			resolve_type_node(cx, ast, pt_node)
+		} else {
+			TY_ERROR
+		}
+		pnames.append(pn.clone())
+		ptypes.append(pt)
+		pvars.append(read_fn_param_var(ast, ex, pcount, k))
+		pmodes.append(ast.fn_param_mode(node, k))
+		pname_set[pn] = true
+	}
+
+	var referenced = Map[String, Bool]()
+	collect_ident_names(ast, body_ast, referenced)
+
+	var cap_names = List[String]()
+	var cap_types = List[UInt32]()
+	var cap_lids = List[UInt32]()
+	var cap_muts = List[Bool]()
+
+	for rname in referenced.keys() {
+		if pname_set.contains(
+			rname
+		) or rname == fname { continue }
+
+		lid := cx.local_read(rname)
+		if lid == null { continue }
+
+		li := lid.to_int()
+		if li >= cx.local_types.length() { continue }
+
+		cap_names.append(rname.clone())
+		cap_types.append(cx.local_types[li])
+		cap_lids.append(lid)
+		cap_muts.append(li < cx.local_mut.length() and cx.local_mut[li])
+	}
+
+	env_sid := cx.hir.structs.length().to_uint32() or 0
+	cx.hir.structs.append(
+		HirStruct(
+			env_sid,
+			f"__env_{env_sid}",
+			cap_names.clone(),
+			cap_types.clone(),
+		)
+	)
+	cx.struct_decl_nodes.append(AST_NONE)
+	cx.struct_mod_ids.append(0)
+	cx.struct_method_decls.append([])
+
+	env_ty := TY_STRUCT_BASE + env_sid
+	eex := cx.hir.push_extra(cap_lids.length().to_uint32() or 0)
+
+	for k in 0..cap_lids.length() {
+		gn := cx.hir.add_node(HK_LOCAL_GET, cap_types[k], cap_lids[k], 0, span.clone())
+		_ea := cx.hir.push_extra(gn)
+	}
+
+	env_init := cx.hir.add_node(HK_STRUCT_INIT, env_ty, env_sid, eex, span.clone())
+	saved_locals := cx.locals
+	saved_lnames := cx.local_names
+	saved_lsites := cx.local_sites
+	saved_ldepths := cx.local_depths
+	saved_ltypes := cx.local_types
+	saved_lmut := cx.local_mut
+	saved_ltemp := cx.local_temp
+	saved_lptr := cx.local_is_ptr
+	saved_narrowed := cx.narrowed
+	saved_scope_locals := cx.scope_locals
+	saved_moved := cx.moved_locals
+	saved_ret := cx.current_ret
+	saved_purity := cx.current_purity
+	saved_loop := cx.loop_depth
+	cx.locals = Map[String, UInt32]()
+	cx.local_names = []
+	cx.local_sites = []
+	cx.local_depths = []
+	cx.local_types = []
+	cx.local_mut = []
+	cx.local_temp = []
+	cx.local_is_ptr = []
+	cx.narrowed = Map[String, UInt32]()
+	cx.scope_locals = []
+	cx.moved_locals = Map[UInt32, Bool]()
+	cx.current_ret = explicit_ret
+	cx.current_purity = PURITY_TOTAL
+	cx.loop_depth = 0
+
+	var lam_pnames = ["__env"]
+	var lam_ptypes = [env_ty]
+	var lam_pvars = [true]
+	var lam_pmodes List[UInt32] = [0]
+	var lam_pdefs = [HIR_NONE]
+	_eid := cx.declare_temp("__env", env_ty, true)
+
+	for k in 0..pcount {
+		lam_pnames.append(pnames[k].clone())
+		lam_ptypes.append(ptypes[k])
+		lam_pvars.append(pvars[k])
+		lam_pmodes.append(pmodes[k])
+		lam_pdefs.append(HIR_NONE)
+
+		_pid := cx.declare_local(pnames[k].clone(), ptypes[k], pvars[k])
+	}
+
+	var pre_stmts = List[UInt32]()
+
+	for k in 0..cap_names.length() {
+		clid := cx.declare_local(cap_names[k].clone(), cap_types[k], cap_muts[k])
+		eg := cx.hir.add_node(HK_LOCAL_GET, env_ty, 0, 0, span.clone())
+		fg := cx.hir.add_node(
+			HK_FIELD_GET,
+			cap_types[k],
+			eg,
+			k.to_uint32() or 0,
+			span.clone(),
+		)
+		pre_stmts.append(cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, clid, fg, span.clone()))
+	}
+
+	var body_hir = HIR_NONE
+
+	if ast.tag(body_ast) == NK_BLOCK {
+		raw_blk := check_block(cx, ast, body_ast)
+
+		if pre_stmts.is_empty() {
+			body_hir = raw_blk
+		} else {
+			pre_stmts.append(raw_blk)
+
+			bex := cx.hir.extra.length().to_uint32() or 0
+			for st in pre_stmts {
+				_p := cx.hir.push_extra(st)
+			}
+			body_hir = cx.hir.add_node(
+				HK_BLOCK,
+				TY_VOID,
+				bex,
+				pre_stmts.length().to_uint32() or 0,
+				span.clone(),
+			)
+		}
+	} else {
+		ev := coerce_expr(
+			cx,
+			check_expr_expected(cx, ast, body_ast, explicit_ret),
+			explicit_ret,
+			span.clone(),
+		)
+		ret_s := if explicit_ret == TY_VOID {
+			cx.hir.add_node(HK_EXPR_STMT, TY_VOID, ev, 0, span.clone())
+		} else {
+			cx.hir.add_node(HK_RETURN, TY_VOID, ev, 0, span.clone())
+		}
+		pre_stmts.append(ret_s)
+
+		bex := cx.hir.extra.length().to_uint32() or 0
+		for st in pre_stmts { _p := cx.hir.push_extra(st) }
+		body_hir = cx.hir.add_node(
+			HK_BLOCK,
+			TY_VOID,
+			bex,
+			pre_stmts.length().to_uint32() or 0,
+			span.clone(),
+		)
+	}
+
+	lam_fid := cx.hir.funcs.length().to_uint32() or 0
+	cx.record_unwind_closes(lam_fid, span.clone())
+	cx.body_nodes.append(AST_NONE)
+	cx.body_mod_ids.append(0)
+	cx.fn_decl_nodes.append(AST_NONE)
+	cx.fn_substs.append(Map[String, UInt32]())
+	cx.hir.funcs.append(
+		HirFunc(
+			id: lam_fid,
+			name: f"__lam_{lam_fid}",
+			exported: false,
+			is_extern: false,
+			purity: cx.current_purity,
+			param_names: lam_pnames,
+			param_types: lam_ptypes,
+			ret_type: explicit_ret,
+			ret_borrow: lam_ret_borrow,
+			local_names: cx.local_names.clone(),
+			local_types: cx.local_types.clone(),
+			local_mut: cx.local_mut.clone(),
+			local_temp: cx.local_temp.clone(),
+			body: body_hir,
+			span: span.clone(),
+			param_is_var: lam_pvars,
+			param_modes: lam_pmodes,
+			param_defaults: lam_pdefs,
+			local_is_ptr: cx.local_is_ptr.clone(),
+		)
+	)
+	cx.locals = saved_locals
+	cx.local_names = saved_lnames
+	cx.local_sites = saved_lsites
+	cx.local_depths = saved_ldepths
+	cx.local_types = saved_ltypes
+	cx.local_mut = saved_lmut
+	cx.local_temp = saved_ltemp
+	cx.local_is_ptr = saved_lptr
+	cx.narrowed = saved_narrowed
+	cx.scope_locals = saved_scope_locals
+	cx.moved_locals = saved_moved
+	cx.current_ret = saved_ret
+	cx.current_purity = saved_purity
+	cx.loop_depth = saved_loop
+	if not cap_names.is_empty() {
+		cx.ensure_struct_close_fn(env_sid.to_int(), span.clone())
+	}
+
+	fn_ty := cx.intern_fn_ty_full(ptypes, pvars, pmodes, explicit_ret)
+	cl_h := cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, span.clone())
+
+	if not fname.is_empty() and fname != "_" {
+		id := cx.declare_local(fname, fn_ty, false)
+		cx.track_binding(id, ast.name_span(node))
+		cx.closure_funcs[f"{cx.current_fn}#{id}"] = lam_fid
+		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, cl_h, span)
+	}
+
+	return HIR_NONE
+}
+
 // Whether `fid` has a `var` parameter and a parameter default: a function value fills
 // defaults in a thunk that cannot also pass a changed parameter.
 fn changes_and_defaults(cx Checker, fid UInt32) Bool {
@@ -5306,14 +5554,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if tag == NK_FN_DECL {
-		fname := ast.strings.get(ast.lhs(node)).clone()
-
-		if not fname.is_empty() and fname != "_" {
-			id := cx.declare_local(fname, TY_VOID, false)
-			cx.track_binding(id, ast.name_span(node))
-		}
-
-		return HIR_NONE
+		return check_nested_fn_decl(cx, ast, node, span)
 	}
 
 	if tag == NK_EXPR_STMT or tag == NK_VOID_STMT {
@@ -10631,8 +10872,7 @@ fn check_call(
 				f_decl != AST_NONE
 				or fn_info.param_defaults.any(d => d != HIR_NONE)
 				or (
-					fn_info.name.starts_with("__bm_")
-					and fn_info.param_names.length() >= 2
+					fn_info.param_names.length() >= 2
 					and not fn_info.param_names[1].starts_with(
 						"__p"
 					)
