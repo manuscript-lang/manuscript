@@ -325,9 +325,16 @@ fn var Checker.intern_fn_ty_full(
 	pvars List[Bool],
 	pmodes List[UInt32],
 	ret UInt32,
+	ret_borrow Bool = false,
 ) UInt32 {
 	for i in 0..self.hir.fn_sig_rets.length() {
 		if self.hir.fn_sig_rets[i] != ret { continue }
+
+		rb_old := (
+			i < self.hir.fn_sig_ret_borrows.length()
+			and self.hir.fn_sig_ret_borrows[i]
+		)
+		if rb_old != ret_borrow { continue }
 
 		ps := self.hir.fn_sig_params[i]
 		pvs := self.hir.fn_sig_param_vars[i]
@@ -352,6 +359,7 @@ fn var Checker.intern_fn_ty_full(
 	self.hir.fn_sig_param_vars.append(pvars.clone())
 	self.hir.fn_sig_param_modes.append(pmodes.clone())
 	self.hir.fn_sig_rets.append(ret)
+	self.hir.fn_sig_ret_borrows.append(ret_borrow)
 	return TY_FN_BASE + idx
 }
 
