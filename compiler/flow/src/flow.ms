@@ -1253,20 +1253,26 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			can_bind := (
 				scrut != NO_PLACE
 				and scrut == scrut_root
-				and bc == 1
+				and bc >= 1
 				and not self.flow.kept[scrut_root.to_int()]
 				and not self.flow.parts_kept[scrut_root.to_int()]
 			)
 
 			for b in 0..bc {
 				bound := self.hir.extra[at + 3 + b * 2]
+				fidx := self.hir.extra[at + 3 + b * 2 + 1]
 				self.declare(bound)
 
 				if scrut != NO_PLACE and not self.flow.copies[bound.to_int()] {
 					if can_bind { self.flow.match_binds[bound.to_int()] = true }
 
+					src := if can_bind and bc > 1 {
+						self.flow.places.field_of(scrut, fidx)
+					} else {
+						scrut
+					}
 					kind := if can_bind { FE_BIND } else { FE_LOOK }
-					self.emit_view(kind, scrut, id, bound)
+					self.emit_view(kind, src, id, bound)
 				} else {
 					self.flow.copies[bound.to_int()] = true
 					self.emit(FE_DEF, bound, id)
