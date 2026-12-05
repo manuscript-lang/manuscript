@@ -5399,6 +5399,234 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 	return MIR_NONE
 }
 
+fn stub_extra2(var mf MirFunc, a, b UInt32) UInt32 {
+	ex := mf.push_extra(a)
+	_b := mf.push_extra(b)
+	return ex
+}
+
+fn emit_stub_copy(var mf MirFunc, bb, v, ty UInt32, move span Span) UInt32 {
+	if ty == MIR_TY_STRING {
+		return mf.emit(bb, MOP_STR_CLONE, ty, v, 0, span)
+	}
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		return mf.emit(bb, MOP_LIST_CLONE, ty, v, 0, span)
+	}
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_SET_BASE {
+		return mf.emit(bb, MOP_MAP_CLONE, ty, v, 0, span)
+	}
+	if ty >= MIR_TY_STRUCT_BASE or ty == MIR_TY_BYTES {
+		return mf.emit(bb, MOP_VALUE_COPY, ty, v, 0, span)
+	}
+
+	return v
+}
+
+fn lower_builtin_stub(hir HirModule, var mf MirFunc, enable_drops Bool) Bool {
+	base := mf.name.split("__M")[0]
+	sp := mf.span.clone()
+
+	if (
+		(base == "map_from_entries" or base.ends_with(".map_from_entries"))
+		and mf.param_count == 1
+		and mf.local_types.length() >= 1
+	) {
+		p0_ty := mf.local_types[0]
+		ret_ty := mf.ret_type
+		if (
+			p0_ty < MIR_TY_LIST_BASE
+			or p0_ty >= MIR_TY_MAP_BASE
+			or ret_ty < MIR_TY_MAP_BASE
+			or ret_ty >= MIR_TY_SET_BASE
+		) {
+			return false
+		}
+
+		li := (p0_ty - MIR_TY_LIST_BASE).to_int()
+		if li >= hir.list_elems.length() { return false }
+
+		entry_ty := hir.list_elems[li]
+		if entry_ty < MIR_TY_STRUCT_BASE or entry_ty >= MIR_TY_ENUM_BASE { return false }
+
+		si := (entry_ty - MIR_TY_STRUCT_BASE).to_int()
+		if si >= hir.structs.length() or hir.structs[si].field_types.length() < 2 {
+			return false
+		}
+
+		kt := hir.structs[si].field_types[0]
+		vt := hir.structs[si].field_types[1]
+		entry := mf.new_block()
+		cond_bb := mf.new_block()
+		body_bb := mf.new_block()
+		exit_bb := mf.new_block()
+		out_loc := mf.add_local(ret_ty)
+		idx_loc := mf.add_local(TY_INT)
+		len_loc := mf.add_local(TY_INT)
+		m0 := mf.emit(entry, MOP_MAP_NEW, ret_ty, 0, 0, sp.clone())
+		_so := mf.emit(entry, MOP_LOCAL_STORE, TY_VOID, out_loc, m0, sp.clone())
+		z0 := mf.emit(entry, MOP_ICONST, TY_INT, mf.add_int(0), 0, sp.clone())
+		_si := mf.emit(entry, MOP_LOCAL_STORE, TY_VOID, idx_loc, z0, sp.clone())
+		p0 := mf.emit(entry, MOP_LOCAL_LOAD, p0_ty, 0, 0, sp.clone())
+		ln := mf.emit(entry, MOP_LIST_LEN, TY_INT, p0, 0, sp.clone())
+		_sl := mf.emit(entry, MOP_LOCAL_STORE, TY_VOID, len_loc, ln, sp.clone())
+		mf.terminate(entry, MOP_JMP, cond_bb, 0, sp.clone())
+
+		iv := mf.emit(cond_bb, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, sp.clone())
+		lv := mf.emit(cond_bb, MOP_LOCAL_LOAD, TY_INT, len_loc, 0, sp.clone())
+		cmp := mf.emit(cond_bb, MOP_CMP_LT, TY_BOOL, iv, lv, sp.clone())
+		mf.terminate(
+			cond_bb,
+			MOP_BRIF,
+			cmp,
+			stub_extra2(mf, body_bb, exit_bb),
+			sp.clone(),
+		)
+
+		p0_b := mf.emit(body_bb, MOP_LOCAL_LOAD, p0_ty, 0, 0, sp.clone())
+		iv_b := mf.emit(body_bb, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, sp.clone())
+		ent := mf.emit(body_bb, MOP_LIST_GET, entry_ty, p0_b, iv_b, sp.clone())
+		k_raw := mf.emit(body_bb, MOP_FIELD_GET, kt, ent, 0, sp.clone())
+		v_raw := mf.emit(body_bb, MOP_FIELD_GET, vt, ent, 1, sp.clone())
+		k_cp := emit_stub_copy(mf, body_bb, k_raw, kt, sp.clone())
+		v_cp := emit_stub_copy(mf, body_bb, v_raw, vt, sp.clone())
+		optr := mf.emit(body_bb, MOP_LOCAL_ADDR, ret_ty, out_loc, 0, sp.clone())
+		_ms := mf.emit(
+			body_bb,
+			MOP_MAP_SET,
+			TY_VOID,
+			optr,
+			stub_extra2(mf, k_cp, v_cp),
+			sp.clone(),
+		)
+		one := mf.emit(body_bb, MOP_ICONST, TY_INT, mf.add_int(1), 0, sp.clone())
+		nxt := mf.emit(body_bb, MOP_ADD_CHK, TY_INT, iv_b, one, sp.clone())
+		_sn := mf.emit(body_bb, MOP_LOCAL_STORE, TY_VOID, idx_loc, nxt, sp.clone())
+		mf.terminate(body_bb, MOP_JMP, cond_bb, 0, sp.clone())
+
+		res := mf.emit(exit_bb, MOP_LOCAL_LOAD, ret_ty, out_loc, 0, sp.clone())
+		mf.terminate(exit_bb, MOP_RET, res, 0, sp)
+		mf.is_stub = false
+		return true
+	}
+
+	if (
+		base == "List__group_by"
+		and mf.param_count == 2
+		and mf.local_types.length() >= 2
+	) {
+		p0_ty := mf.local_types[0]
+		p1_ty := mf.local_types[1]
+		ret_ty := mf.ret_type
+		if (
+			p0_ty < MIR_TY_LIST_BASE
+			or p0_ty >= MIR_TY_MAP_BASE
+			or ret_ty < MIR_TY_MAP_BASE
+			or ret_ty >= MIR_TY_SET_BASE
+		) {
+			return false
+		}
+
+		li := (p0_ty - MIR_TY_LIST_BASE).to_int()
+		mi := (ret_ty - MIR_TY_MAP_BASE).to_int()
+		if li >= hir.list_elems.length() or mi >= hir.map_keys.length() { return false }
+
+		et := hir.list_elems[li]
+		kt := hir.map_keys[mi]
+		vt := hir.map_vals[mi]
+		entry := mf.new_block()
+		cond_bb := mf.new_block()
+		body_bb := mf.new_block()
+		hit_bb := mf.new_block()
+		miss_bb := mf.new_block()
+		step_bb := mf.new_block()
+		exit_bb := mf.new_block()
+		out_loc := mf.add_local(ret_ty)
+		idx_loc := mf.add_local(TY_INT)
+		len_loc := mf.add_local(TY_INT)
+		k_loc := mf.add_local(kt)
+		b_loc := mf.add_local(vt)
+		m0 := mf.emit(entry, MOP_MAP_NEW, ret_ty, 0, 0, sp.clone())
+		_so := mf.emit(entry, MOP_LOCAL_STORE, TY_VOID, out_loc, m0, sp.clone())
+		z0 := mf.emit(entry, MOP_ICONST, TY_INT, mf.add_int(0), 0, sp.clone())
+		_si := mf.emit(entry, MOP_LOCAL_STORE, TY_VOID, idx_loc, z0, sp.clone())
+		p0 := mf.emit(entry, MOP_LOCAL_LOAD, p0_ty, 0, 0, sp.clone())
+		ln := mf.emit(entry, MOP_LIST_LEN, TY_INT, p0, 0, sp.clone())
+		_sl := mf.emit(entry, MOP_LOCAL_STORE, TY_VOID, len_loc, ln, sp.clone())
+		mf.terminate(entry, MOP_JMP, cond_bb, 0, sp.clone())
+
+		iv := mf.emit(cond_bb, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, sp.clone())
+		lv := mf.emit(cond_bb, MOP_LOCAL_LOAD, TY_INT, len_loc, 0, sp.clone())
+		cmp := mf.emit(cond_bb, MOP_CMP_LT, TY_BOOL, iv, lv, sp.clone())
+		mf.terminate(
+			cond_bb,
+			MOP_BRIF,
+			cmp,
+			stub_extra2(mf, body_bb, exit_bb),
+			sp.clone(),
+		)
+
+		p0_b := mf.emit(body_bb, MOP_LOCAL_LOAD, p0_ty, 0, 0, sp.clone())
+		iv_b := mf.emit(body_bb, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, sp.clone())
+		item := mf.emit(body_bb, MOP_LIST_GET, et, p0_b, iv_b, sp.clone())
+		fn_v := mf.emit(body_bb, MOP_LOCAL_LOAD, p1_ty, 1, 0, sp.clone())
+		cex := mf.push_extra(1)
+		_ca := mf.push_extra(item)
+		kv := mf.emit(body_bb, MOP_INDIRECT_CALL, kt, fn_v, cex, sp.clone())
+		_sk := mf.emit(body_bb, MOP_LOCAL_STORE, TY_VOID, k_loc, kv, sp.clone())
+		out_v := mf.emit(body_bb, MOP_LOCAL_LOAD, ret_ty, out_loc, 0, sp.clone())
+		kv_h := mf.emit(body_bb, MOP_LOCAL_LOAD, kt, k_loc, 0, sp.clone())
+		has := mf.emit(body_bb, MOP_MAP_CONTAINS, TY_BOOL, out_v, kv_h, sp.clone())
+		mf.terminate(
+			body_bb,
+			MOP_BRIF,
+			has,
+			stub_extra2(mf, hit_bb, miss_bb),
+			sp.clone(),
+		)
+
+		item_cp1 := emit_stub_copy(mf, hit_bb, item, et, sp.clone())
+		optr1 := mf.emit(hit_bb, MOP_LOCAL_ADDR, ret_ty, out_loc, 0, sp.clone())
+		kv_1 := mf.emit(hit_bb, MOP_LOCAL_LOAD, kt, k_loc, 0, sp.clone())
+		bptr := mf.emit(hit_bb, MOP_MAP_ELEM_ADDR, vt, optr1, kv_1, sp.clone())
+		_ap1 := mf.emit(hit_bb, MOP_LIST_APPEND, TY_VOID, bptr, item_cp1, sp.clone())
+		if enable_drops {
+			_dk := mf.emit(hit_bb, MOP_DROP, kt, k_loc, MIR_NONE, sp.clone())
+		}
+		mf.terminate(hit_bb, MOP_JMP, step_bb, 0, sp.clone())
+
+		item_cp2 := emit_stub_copy(mf, miss_bb, item, et, sp.clone())
+		nl := mf.emit(miss_bb, MOP_LIST_NEW, vt, 0, 0, sp.clone())
+		_sb := mf.emit(miss_bb, MOP_LOCAL_STORE, TY_VOID, b_loc, nl, sp.clone())
+		bl_ptr := mf.emit(miss_bb, MOP_LOCAL_ADDR, vt, b_loc, 0, sp.clone())
+		_ap2 := mf.emit(miss_bb, MOP_LIST_APPEND, TY_VOID, bl_ptr, item_cp2, sp.clone())
+		optr2 := mf.emit(miss_bb, MOP_LOCAL_ADDR, ret_ty, out_loc, 0, sp.clone())
+		kv_2 := mf.emit(miss_bb, MOP_LOCAL_LOAD, kt, k_loc, 0, sp.clone())
+		bv := mf.emit(miss_bb, MOP_LOCAL_LOAD, vt, b_loc, 0, sp.clone())
+		_ms2 := mf.emit(
+			miss_bb,
+			MOP_MAP_SET,
+			TY_VOID,
+			optr2,
+			stub_extra2(mf, kv_2, bv),
+			sp.clone(),
+		)
+		mf.terminate(miss_bb, MOP_JMP, step_bb, 0, sp.clone())
+
+		iv_s := mf.emit(step_bb, MOP_LOCAL_LOAD, TY_INT, idx_loc, 0, sp.clone())
+		one := mf.emit(step_bb, MOP_ICONST, TY_INT, mf.add_int(1), 0, sp.clone())
+		nxt := mf.emit(step_bb, MOP_ADD_CHK, TY_INT, iv_s, one, sp.clone())
+		_sn := mf.emit(step_bb, MOP_LOCAL_STORE, TY_VOID, idx_loc, nxt, sp.clone())
+		mf.terminate(step_bb, MOP_JMP, cond_bb, 0, sp.clone())
+
+		res := mf.emit(exit_bb, MOP_LOCAL_LOAD, ret_ty, out_loc, 0, sp.clone())
+		mf.terminate(exit_bb, MOP_RET, res, 0, sp)
+		mf.is_stub = false
+		return true
+	}
+
+	return false
+}
+
 fn lower_one_func(
 	hir HirModule,
 	f HirFunc,
@@ -5428,6 +5656,7 @@ fn lower_one_func(
 	if f.is_extern or f.body == HIR_NONE { return mf }
 
 	mf.is_stub = hir.tags[f.body.to_int()] == HK_BLOCK and hir.b[f.body.to_int()] == 0
+	if mf.is_stub and lower_builtin_stub(hir, mf, enable_drops) { return mf }
 
 	entry := mf.new_block()
 	var lf = LowerFn(
