@@ -861,80 +861,87 @@ fn var LowerFn.emit_drops_for(
 	if sites == null { return }
 
 	for site in sites {
-		lid := site.local_id
-		is_field := (
-			lid.to_int() < self.place_parent.length()
-			and self.place_parent[lid.to_int()] != PLACE_NONE
+		self.emit_drop_site(
+			hir,
+			site,
+			is_overwrite,
+			span.clone(),
+			run_closes: run_closes,
 		)
-
-		if is_field {
-			self.emit_field_drop(hir, site, span.clone(), run_closes: run_closes)
-			continue
-		}
-
-		if lid.to_int() >= self.func.local_types.length() { continue }
-
-		lty := self.func.local_types[lid.to_int()]
-		fid := if site.conditional {
-			self.drop_flag_for(lid) or MIR_NONE
-		} else {
-			MIR_NONE
-		}
-
-		if (
-			(
-				run_closes
-				or (
-					not is_overwrite
-					and not self.closed_locals.contains(lid)
-				)
-			)
-			and type_has_close(hir, self.close_fns, lty, 0)
-		) {
-			cfid := self.close_fns.get(lty)
-
-			if cfid == null or hir.funcs[cfid.to_int()].name != self.func.name {
-				self.emit_guarded_close_temp(hir, lty, lid, fid, span.clone())
-				continue
-			}
-
-			if lty >= MIR_TY_STRUCT_BASE and lty < MIR_TY_ENUM_BASE {
-				if fid == MIR_NONE {
-					self.emit_close_struct_temp(hir, lty, lid, span.clone(), 0)
-				} else {
-					run_blk := self.func.new_block()
-					done_blk := self.func.new_block()
-					live := self.func.emit(
-						self.cur,
-						MOP_LOCAL_LOAD,
-						TY_BOOL,
-						fid,
-						0,
-						span.clone(),
-					)
-					bex := self.func.push_extra(run_blk)
-					_e := self.func.push_extra(done_blk)
-					self.func.terminate(self.cur, MOP_BRIF, live, bex, span.clone())
-					self.cur = run_blk
-					self.emit_close_struct_temp(hir, lty, lid, span.clone(), 0)
-					if not self.func.is_terminated(self.cur) {
-						self.func.terminate(
-							self.cur,
-							MOP_JMP,
-							done_blk,
-							0,
-							span.clone(),
-						)
-					}
-					self.cur = done_blk
-				}
-
-				continue
-			}
-		}
-
-		self.emit_local_drop(hir, lty, lid, fid, span.clone())
 	}
+}
+
+fn var LowerFn.emit_drop_site(
+	hir HirModule,
+	site DropSite,
+	is_overwrite Bool,
+	move span Span,
+	run_closes Bool = false,
+) Void {
+	lid := site.local_id
+	is_field := (
+		lid.to_int() < self.place_parent.length()
+		and self.place_parent[lid.to_int()] != PLACE_NONE
+	)
+
+	if is_field {
+		self.emit_field_drop(hir, site, span, run_closes: run_closes)
+		return
+	}
+
+	if lid.to_int() >= self.func.local_types.length() { return }
+
+	lty := self.func.local_types[lid.to_int()]
+	fid := if site.conditional {
+		self.drop_flag_for(lid) or MIR_NONE
+	} else {
+		MIR_NONE
+	}
+
+	if (
+		(
+			run_closes
+			or (not is_overwrite and not self.closed_locals.contains(lid))
+		)
+		and type_has_close(hir, self.close_fns, lty, 0)
+	) {
+		cfid := self.close_fns.get(lty)
+
+		if cfid == null or hir.funcs[cfid.to_int()].name != self.func.name {
+			self.emit_guarded_close_temp(hir, lty, lid, fid, span)
+			return
+		}
+
+		if lty >= MIR_TY_STRUCT_BASE and lty < MIR_TY_ENUM_BASE {
+			if fid == MIR_NONE {
+				self.emit_close_struct_temp(hir, lty, lid, span, 0)
+			} else {
+				run_blk := self.func.new_block()
+				done_blk := self.func.new_block()
+				live := self.func.emit(
+					self.cur,
+					MOP_LOCAL_LOAD,
+					TY_BOOL,
+					fid,
+					0,
+					span.clone(),
+				)
+				bex := self.func.push_extra(run_blk)
+				_e := self.func.push_extra(done_blk)
+				self.func.terminate(self.cur, MOP_BRIF, live, bex, span.clone())
+				self.cur = run_blk
+				self.emit_close_struct_temp(hir, lty, lid, span.clone(), 0)
+				if not self.func.is_terminated(self.cur) {
+					self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span.clone())
+				}
+				self.cur = done_blk
+			}
+
+			return
+		}
+	}
+
+	self.emit_local_drop(hir, lty, lid, fid, span)
 }
 
 // Emits the drop for local `lid` of type `lty` (guarded by `fid` when not `MIR_NONE`).
@@ -1445,15 +1452,40 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	if tag == HK_BLOCK {
 		ex := hir.lhs(node).to_int()
 		count := hir.rhs(node).to_int()
+		block_drops := if self.drops_enabled {
+			(self.exit_drops.get(node) or List[DropSite]()).clone()
+		} else {
+			List[DropSite]()
+		}
+		var drop_idx = 0
 
 		for i in 0..count {
 			if self.func.is_terminated(self.cur) { break }
 
-			self.lower_stmt(hir, hir.extra[ex + i])
+			st := hir.extra[ex + i]
+			sc_lid := self.scope_close_local.get(st)
+
+			if sc_lid != null {
+				while (
+					drop_idx < block_drops.length()
+					and self.place_root(
+						block_drops[drop_idx].local_id
+					) > sc_lid
+				) {
+					self.emit_drop_site(hir, block_drops[drop_idx], false, span.clone())
+					drop_idx += 1
+				}
+			}
+
+			self.lower_stmt(hir, st)
 		}
 
 		if not self.func.is_terminated(self.cur) {
-			self.emit_drops_for(hir, node, false, span.clone())
+			while drop_idx < block_drops.length() {
+				self.emit_drop_site(hir, block_drops[drop_idx], false, span.clone())
+				drop_idx += 1
+			}
+
 			self.emit_close_drops(hir, node, span)
 		}
 
