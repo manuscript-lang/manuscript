@@ -1442,6 +1442,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	if self.cloned[value.to_int()] { return false }
 
 	vtag := self.hir.tag(value)
+	if vtag == HK_INLINE_SCOPE {
+		return self.bind(into, self.hir.rhs(value), node)
+	}
 
 	// `if var v = place[key]? { .. }` lowers to `probe := place[key]` and `v := probe!`:
 	// the probe looks at the entry of the place and `v` at the probe.
