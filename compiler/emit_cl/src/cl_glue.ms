@@ -11,6 +11,7 @@ import (
 	CL_I64,
 	CL_I8,
 	CL_IADD,
+	CL_IREDUCE,
 	CL_NE,
 	CL_NOTRAP_ALIGNED,
 	ms_cl_binary,
@@ -18,6 +19,7 @@ import (
 	ms_cl_block_param,
 	ms_cl_brif,
 	ms_cl_call,
+	ms_cl_cast,
 	ms_cl_copy,
 	ms_cl_data_addr,
 	ms_cl_enter,
@@ -33,6 +35,7 @@ import (
 	ms_cl_seal_all,
 	ms_cl_store from "./cl_ffi.ms",
 	CL_NO_RET, ClRt, rt_declare, rt_free, rt_malloc from "./cl_rt.ms",
+	MIR_TY_BOOL,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FN_BASE,
 	MIR_TY_LIST_BASE,
@@ -463,6 +466,64 @@ export fn emit_cl_glue_funcs(
 			if ms_cl_fn_end(b) != 0 {
 				return f"cranelift copy glue for ty {ty} failed: {ms_cl_fn_error(b)}"
 			}
+		}
+	}
+
+	for ty in dt.tree_ctor_fns.keys() {
+		cfid := dt.tree_ctor_fns[ty]
+		en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
+		lay := type_layout(module, ty)
+		ms_cl_fn_begin(b, cfid)
+
+		ent := ms_cl_entry(b)
+		kind := ms_cl_block_param(b, ent, 0)
+		payload := ms_cl_block_param(b, ent, 1)
+		out := ms_cl_block_param(b, ent, 2)
+
+		// Zero-initialize `out` and write the 32-bit enum discriminant.
+		z8 := ms_cl_iconst(b, CL_I8, 0)
+		var zi UInt32 = 0
+
+		while zi < lay.size {
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, z8, ptr_at(b, out, zi), 0)
+			zi += 1
+		}
+
+		tag32 := ms_cl_cast(b, CL_IREDUCE, CL_I32, kind)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, tag32, out, 0)
+
+		done_blk := ms_cl_block_new(b)
+
+		for c in 1..6 {
+			case_blk := ms_cl_block_new(b)
+			next_blk := ms_cl_block_new(b)
+			cv := ms_cl_iconst(b, CL_I64, c)
+			eq := ms_cl_icmp(b, CL_EQ, kind, cv)
+			ms_cl_brif(b, eq, case_blk, empty, next_blk, empty)
+			ms_cl_enter(b, case_blk)
+
+			fty := en.flat_field_types[c - 1]
+			dst := ptr_at(b, out, lay.offsets[c])
+
+			if fty == MIR_TY_BOOL {
+				bv := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, payload, 0)
+				nz := ms_cl_icmp(b, CL_NE, bv, ms_cl_iconst(b, CL_I8, 0))
+				ms_cl_store(b, CL_NOTRAP_ALIGNED, nz, dst, 0)
+			} else {
+				fl := type_layout(module, fty)
+				ms_cl_copy(b, dst, payload, fl.size)
+			}
+
+			ms_cl_jump(b, done_blk, empty)
+			ms_cl_enter(b, next_blk)
+		}
+
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
+		ms_cl_ret(b, [ms_cl_iconst(b, CL_I64, 0)])
+		ms_cl_seal_all(b)
+		if ms_cl_fn_end(b) != 0 {
+			return f"cranelift json_tree_ctor for ty {ty} failed: {ms_cl_fn_error(b)}"
 		}
 	}
 

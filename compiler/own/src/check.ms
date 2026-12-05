@@ -382,11 +382,20 @@ fn OwnChecker.copies(ty UInt32) Bool {
 	if is_nullable_ty(ty) {
 		return self.copies(nullable_inner(ty))
 	}
-	if is_struct_ty(ty) and self.hir.structs[struct_idx(ty)].is_data { return true }
+
+	if is_struct_ty(ty) {
+		st := self.hir.structs[struct_idx(ty)]
+		if st.is_word { return false }
+
+		return st.is_data
+	}
 
 	if is_enum_ty(ty) {
 		en := self.hir.enums[enum_idx(ty)]
-		return en.is_data or en.flat_field_types.is_empty()
+		for ft in en.flat_field_types {
+			if not is_copy_type(ft) { return false }
+		}
+		return true
 	}
 
 	return is_copy_type(ty)

@@ -54,7 +54,10 @@ export fn type_copies(hir HirModule, ty UInt32) Bool {
 
 	if is_enum_ty(ty) {
 		en := hir.enums[enum_idx(ty)]
-		return en.is_data or en.flat_field_types.is_empty()
+		for ft in en.flat_field_types {
+			if not scalar_copies(ft) { return false }
+		}
+		return true
 	}
 
 	return scalar_copies(ty)
