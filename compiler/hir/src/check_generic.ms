@@ -46,10 +46,12 @@ fn type_variable(
 // What a type parameter stands for: the first primitive of its bound (or `Int` for
 // `Numeric`), else the first interface it must implement (its members are what the body
 // may use), else a type variable carrying whether it has `Data` or no bounds.
-fn argument(
+fn argument_with_extra(
 	var cx Checker,
 	ast Ast,
 	info TypeParamInfo,
+	extra_mi Int,
+	extra_bounds List[UInt32],
 	tparam_names Set[String],
 	mi Int,
 ) UInt32 {
@@ -73,6 +75,26 @@ fn argument(
 		if found != TY_ERROR and found < TY_STRUCT_BASE { return found }
 	}
 
+	if extra_mi >= 0 and extra_mi < cx.mod_asts.length() {
+		east := cx.mod_asts[extra_mi].clone()
+
+		for bound in extra_bounds {
+			bname := east.strings.get(east.lhs(bound))
+			if tparam_names.contains(bname) { continue }
+
+			has_valid_bound = true
+			if bname == "Numeric" { return TY_INT }
+
+			if bname == "Data" { has_data = true }
+			if not bound_names.contains(bname) {
+				bound_names.append(bname.clone())
+			}
+
+			found := resolve_type_node(cx, east, bound)
+			if found != TY_ERROR and found < TY_STRUCT_BASE { return found }
+		}
+	}
+
 	for bound in info.bounds {
 		bname := ast.strings.get(ast.lhs(bound))
 		if tparam_names.contains(bname) { continue }
@@ -81,6 +103,20 @@ fn argument(
 		if found != TY_ERROR and cx.iface_types.contains(
 			found
 		) { return found }
+	}
+
+	if extra_mi >= 0 and extra_mi < cx.mod_asts.length() {
+		east := cx.mod_asts[extra_mi].clone()
+
+		for bound in extra_bounds {
+			bname := east.strings.get(east.lhs(bound))
+			if tparam_names.contains(bname) { continue }
+
+			found := resolve_type_node(cx, east, bound)
+			if found != TY_ERROR and cx.iface_types.contains(
+				found
+			) { return found }
+		}
 	}
 
 	tv := type_variable(cx, info.name, mi, not has_valid_bound, is_data: has_data)
@@ -96,7 +132,59 @@ export fn arguments(var cx Checker, ast Ast, decl UInt32, mi Int) List[UInt32] {
 	for info in infos {
 		tparam_names.add(info.name.clone())
 	}
-	return infos.map(info => argument(cx, ast, info, tparam_names, mi))
+
+	var recv_mi = -1
+	var recv_infos List[TypeParamInfo] = []
+
+	if ast.tag(decl) == NK_FN_DECL {
+		ex := ast.rhs(decl).to_int()
+		pcount := ast.extra[ex + 2].to_int()
+		recv_idx := ex + 3 + pcount * 2 + 1
+
+		if recv_idx < ast.extra.length() and ast.extra[recv_idx] != 0 {
+			rname := ast.strings.get(ast.extra[recv_idx])
+			rbase := rname.slice(0, rname.index_of("[") or rname.length())
+			sid := cx.struct_id(rbase)
+
+			if (
+				sid != null
+				and sid.to_int() < cx.struct_decl_nodes.length()
+				and cx.struct_decl_nodes[sid.to_int()] != AST_NONE
+				and cx.struct_mod_ids[
+					sid.to_int()
+				] < cx.mod_asts.length()
+			) {
+				rmi := cx.struct_mod_ids[sid.to_int()]
+				recv_infos = cx.mod_asts[rmi].type_param_info(
+					cx.struct_decl_nodes[sid.to_int()]
+				)
+				recv_mi = rmi
+			}
+		}
+	}
+
+	var out = List[UInt32]()
+
+	for k in 0..infos.length() {
+		eb := if k < recv_infos.length() {
+			recv_infos[k].bounds.clone()
+		} else {
+			List[UInt32]()
+		}
+		out.append(
+			argument_with_extra(
+				cx,
+				ast,
+				infos[k],
+				recv_mi,
+				eb,
+				tparam_names,
+				mi,
+			)
+		)
+	}
+
+	return out
 }
 
 // Whether a function was made from a generic: its substitution names a type
@@ -163,7 +251,25 @@ export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 		}
 
 		recv := builtin_receiver(cx, ast, decl, args)
-		if recv != null { void instantiate_method(cx, fid.to_uint32() or 0, args, recv) }
+
+		if recv != null {
+			void instantiate_method(cx, fid.to_uint32() or 0, args, recv)
+		} else if ast.type_param_info(decl).any(i => not i.bounds.is_empty()) {
+			ex := ast.rhs(decl).to_int()
+			pcount := ast.extra[ex + 2].to_int()
+			recv_idx := ex + 3 + pcount * 2 + 1
+
+			if recv_idx < ast.extra.length() and ast.extra[recv_idx] != 0 {
+				rname := ast.strings.get(ast.extra[recv_idx])
+				rbase := rname.slice(0, rname.index_of("[") or rname.length())
+				sid := cx.struct_id(rbase)
+
+				if sid != null {
+					rty := instantiate_struct(cx, sid, args)
+					void instantiate_method(cx, fid.to_uint32() or 0, args, rty)
+				}
+			}
+		}
 	}
 
 	return (first..cx.hir.funcs.length()).map(fid => fid.to_uint32() or 0)

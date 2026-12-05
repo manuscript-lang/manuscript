@@ -42,6 +42,7 @@ import (
 	TY_VOID,
 	is_unsigned_int,
 	make_nullable_ty from "./types.ms",
+	AST_NONE from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -182,6 +183,9 @@ export fn ensure_decimal_ty(var cx Checker) UInt32 {
 			is_word: false,
 		)
 	)
+	cx.struct_decl_nodes.append(AST_NONE)
+	cx.struct_mod_ids.append(-1)
+	cx.struct_method_decls.append([])
 
 	dty := TY_STRUCT_BASE + sid
 	cx.intrinsic_type_ids["Decimal"] = dty

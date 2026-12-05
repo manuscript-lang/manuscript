@@ -4031,6 +4031,8 @@ export fn emit_llvm_ir(module MirModule) String {
 	)
 
 	for st in module.structs {
+		if st.is_iface { continue }
+
 		ftys := (0..st.field_types.length()).map(
 			fi => if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
 				"ptr"

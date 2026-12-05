@@ -1,6 +1,7 @@
 // Registers a project's functions, methods, and extern signatures.
 import (
 	resolve_type_node from "./check_expr.ms",
+	arguments from "./check_generic.ms",
 	iface_param_modes,
 	is_extern_flag,
 	is_recv_hold_flag,
@@ -926,6 +927,18 @@ export fn register_project_funcs(
 				pdefs.append(HIR_NONE)
 			}
 
+			saved_subst := cx.type_subst.clone()
+
+			if is_gen_fn and not mod.is_stdlib {
+				tparams := mod.ast.type_params(decl)
+				targs := arguments(cx, mod.ast, decl, mi)
+				for ti in 0..tparams.length() {
+					if ti < targs.length() {
+						cx.type_subst[tparams[ti].clone()] = targs[ti]
+					}
+				}
+			}
+
 			var seen_params = Set[String]()
 
 			for i in 0..pcount {
@@ -984,6 +997,7 @@ export fn register_project_funcs(
 			} else {
 				cx.resolve_type(ret_name)
 			}
+			cx.type_subst = saved_subst
 
 			if not mod.is_stdlib {
 				if ret_node != AST_NONE {

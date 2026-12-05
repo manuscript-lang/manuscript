@@ -375,6 +375,9 @@ fn var Checker.native_failure_ty() UInt32 {
 			[TY_UINT8, TY_STRING],
 		)
 	)
+	self.struct_decl_nodes.append(AST_NONE)
+	self.struct_mod_ids.append(-1)
+	self.struct_method_decls.append([])
 	self.hir.native_failure_ty = TY_STRUCT_BASE + sid
 	return self.hir.native_failure_ty
 }
