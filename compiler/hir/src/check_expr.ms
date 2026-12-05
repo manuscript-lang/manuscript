@@ -2449,6 +2449,7 @@ export fn instantiate_struct(
 			is_iface: base_st.is_iface,
 			generic_base: base_sid,
 			type_args: targs.clone(),
+			field_borrows: base_st.field_borrows.clone(),
 		)
 	)
 	cx.struct_decl_nodes.append(AST_NONE)
