@@ -1213,6 +1213,9 @@ export fn check_moves(
 						}
 					} else if (
 						not flow.copies[local]
+						and not is_fn_ty(
+							func.local_types[local]
+						)
 						and (
 							owner != whole
 							or flow.kept[local]
@@ -1477,6 +1480,10 @@ export fn check_moves(
 					and not (
 						hir.tag(event.node) != HK_CLOSURE
 						and hir.ty(event.node) == TY_BYTES
+					)
+					and not (
+						hir.tag(event.node) == HK_CLOSURE
+						and is_fn_ty(func.local_types[local])
 					)
 				) {
 					if hir.tag(event.node) == HK_CLOSURE {
