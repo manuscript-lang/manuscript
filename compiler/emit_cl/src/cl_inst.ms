@@ -873,7 +873,7 @@ fn emit_str_bytes_op(
 	if op == MOP_STR_SPLIT {
 		fn_id := rt_declare(
 			rt,
-			"msrt_string_split_view",
+			"msrt_string_split",
 			[CL_I64, CL_I64, CL_I64],
 			CL_NO_RET,
 		)

@@ -45,6 +45,7 @@ import (
 	MOP_STRUCT_INIT,
 	MOP_STR_LINE_AT,
 	MOP_STR_SCALAR_AT,
+	MOP_STR_SPLIT,
 	MOP_STR_SPLIT_FRAME,
 	MOP_WRAP_MUL,
 	MirEnum,
@@ -443,6 +444,29 @@ test "a read-only split keeps its pieces in the frame" {
 	)
 	expect_true(ir.contains("alloca [8 x %MsString]"))?
 	expect_true(ir.contains("call void @msrt_string_split_view_into("))?
+	expect_true(not ir.contains("call void @msrt_string_split("))?
+}
+
+test "split emits owning msrt_string_split" {
+	var f = mir_func_new(
+		"split_owned_demo",
+		false,
+		2,
+		[MIR_TY_STRING, MIR_TY_STRING],
+		MIR_TY_INT,
+	)
+	bb := f.new_block()
+	t := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 0, 0, span_none())
+	sep := f.emit(bb, MOP_LOCAL_LOAD, MIR_TY_STRING, 1, 0, span_none())
+	lty := MIR_TY_LIST_BASE
+	_l := f.emit(bb, MOP_STR_SPLIT, lty, t, sep, span_none())
+	z := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
+	f.terminate(bb, MOP_RET, z, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(funcs: [f], list_elems: [MIR_TY_STRING], uses_runtime: true)
+	)
+	expect_true(ir.contains("call void @msrt_string_split("))?
 	expect_true(not ir.contains("call void @msrt_string_split_view("))?
 }
 
