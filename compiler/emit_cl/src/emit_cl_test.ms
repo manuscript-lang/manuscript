@@ -751,3 +751,25 @@ test "Float32 literals round once directly to binary32 in Cranelift" {
 	expect_true(not obj_res.is_error())?
 	expect_true(obj_res.get().length() > 100)?
 }
+
+test "inline enum uses 8-byte discriminant layout matching LLVM and MsShape" {
+	mod := MirModule(
+		funcs: [],
+		enums: [
+			MirEnum(
+				name: "JsonLike",
+				flat_field_types: [MIR_TY_BOOL, MIR_TY_STRING],
+				case_flat_offsets: [0, 0, 1],
+				case_names: ["Null", "Bool", "Str"],
+				flat_field_names: ["b", "s"],
+			)
+		],
+	)
+	lay := type_layout(mod, MIR_TY_ENUM_BASE)
+	expect_equal(lay.align, 8)?
+	expect_equal(lay.size, 32)?
+	expect_equal(lay.offsets.length(), 3)?
+	expect_equal(lay.offsets[0], 0)?
+	expect_equal(lay.offsets[1], 8)?
+	expect_equal(lay.offsets[2], 16)?
+}

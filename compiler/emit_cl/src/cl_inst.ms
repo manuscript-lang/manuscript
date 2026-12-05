@@ -645,8 +645,8 @@ fn emit_checked_div_mod(b UInt64, var rt ClRt, op UInt8, ty, x, y UInt32) UInt32
 
 fn emit_cmp_op(b UInt64, var rt ClRt, op UInt8, op_ty, lhs, rhs UInt32) UInt32 {
 	if op_ty >= MIR_TY_ENUM_BASE and op_ty < MIR_TY_LIST_BASE {
-		lt := ms_cl_load_mem(b, CL_I32, CL_NOTRAP_ALIGNED, lhs, 0)
-		rt_tag := ms_cl_load_mem(b, CL_I32, CL_NOTRAP_ALIGNED, rhs, 0)
+		lt := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, lhs, 0)
+		rt_tag := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, rhs, 0)
 		cc := if op == MOP_CMP_EQ {
 			CL_EQ
 		} else if op == MOP_CMP_NE {
@@ -2026,8 +2026,7 @@ fn emit_extern_call(
 		} else if is_word_ty(module, pty) {
 			cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, av, 0))
 		} else if is_unit_enum(module, pty) {
-			tag32 := ms_cl_load_mem(b, CL_I32, CL_NOTRAP_ALIGNED, av, 0)
-			cargs.append(ms_cl_cast(b, CL_UEXTEND, CL_I64, tag32))
+			cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, av, 0))
 		} else if is_extern_direct(pty) {
 			cargs.append(av)
 		} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {
@@ -2870,7 +2869,7 @@ export fn emit_inst(
 			ms_cl_store(b, CL_NOTRAP_ALIGNED, blk, out, 0)
 		}
 
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I32, tag_idx), blk, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, tag_idx), blk, 0)
 
 		base_off := en.case_flat_offsets[tag_idx].to_int()
 
