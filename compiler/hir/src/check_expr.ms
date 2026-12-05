@@ -696,6 +696,7 @@ fn check_lambda(
 		and ast.extra[ex + 1 + pcount] == 1
 	)
 	var exp_params = List[UInt32]()
+	var exp_modes = List[UInt32]()
 	var exp_ret = TY_ERROR
 	var miscounted = false
 
@@ -713,6 +714,7 @@ fn check_lambda(
 			miscounted = true
 		} else {
 			exp_params = cx.hir.fn_sig_params[fi].clone()
+			exp_modes = cx.hir.fn_sig_param_modes[fi].clone()
 			exp_ret = cx.hir.fn_sig_rets[fi]
 		}
 	}
@@ -725,7 +727,15 @@ fn check_lambda(
 	for k in 0..pcount {
 		pflag := if var_at + k < ast.extra.length() { ast.extra[var_at + k] } else { 0 }
 		pvars.append(pflag % 2 == 1)
-		pmodes.append(pflag / 2)
+
+		pm := pflag / 2
+		pmodes.append(
+			if pm == 0 and k < exp_modes.length() {
+				exp_modes[k]
+			} else {
+				pm
+			}
+		)
 
 		var pt = TY_ERROR
 		var written_bad = false
@@ -1146,7 +1156,7 @@ fn check_lambda(
 		cx.ensure_struct_close_fn(env_sid.to_int(), span.clone())
 	}
 
-	fn_ty := cx.intern_fn_ty_vars(ptypes, pvars, sig_ret)
+	fn_ty := cx.intern_fn_ty_full(ptypes, pvars, pmodes, sig_ret)
 	return cx.hir.add_node(HK_CLOSURE, fn_ty, lam_fid, env_init, ast.span(node).clone())
 }
 
@@ -1206,7 +1216,12 @@ export fn fn_value(var cx Checker, fid UInt32, span Span) UInt32 {
 	sig_vars := (0..target.param_types.length()).map(
 		k => k < target.param_is_var.length() and target.param_is_var[k]
 	)
-	fn_ty := cx.intern_fn_ty_vars(target.param_types, sig_vars, target.ret_type)
+	fn_ty := cx.intern_fn_ty_full(
+		target.param_types,
+		sig_vars,
+		target.param_modes,
+		target.ret_type,
+	)
 	return cx.hir.add_node(HK_FN_VALUE, fn_ty, fid, 0, span.clone())
 }
 
@@ -1505,21 +1520,25 @@ fn try_bound_method(
 			var wpnames = ["__env"]
 			var wptypes = [env_ty]
 			var wpvars = [true]
+			var wpmodes List[UInt32] = [0]
 			var wpdefs = [HIR_NONE]
 			var wlnames = ["__env"]
 			var wltypes = [env_ty]
 			var wlmut = [true]
 			var sig_ptypes = List[UInt32]()
 			var sig_pvars = List[Bool]()
+			var sig_pmodes = List[UInt32]()
 			var call_args = [self_v]
 
 			for k in 1..mf.param_types.length() {
 				pt := mf.param_types[k]
 				pn := mf.param_names[k].clone()
 				pv := k < mf.param_is_var.length() and mf.param_is_var[k]
+				pm := if k < mf.param_modes.length() { mf.param_modes[k] } else { 0 }
 				wpnames.append(pn.clone())
 				wptypes.append(pt)
 				wpvars.append(pv)
+				wpmodes.append(pm)
 				wpdefs.append(
 					if k < mf.param_defaults.length() {
 						mf.param_defaults[k]
@@ -1532,6 +1551,7 @@ fn try_bound_method(
 				wlmut.append(pv)
 				sig_ptypes.append(pt)
 				sig_pvars.append(pv)
+				sig_pmodes.append(pm)
 
 				var hk_arg = HK_LOCAL_GET
 				if pv { hk_arg = HK_LOCAL_ADDR }
@@ -1623,11 +1643,17 @@ fn try_bound_method(
 					body: blk_h,
 					span: span.clone(),
 					param_is_var: wpvars,
+					param_modes: wpmodes,
 					param_defaults: wpdefs,
 				)
 			)
 
-			fn_ty := cx.intern_fn_ty_vars(sig_ptypes, sig_pvars, mf.ret_type)
+			fn_ty := cx.intern_fn_ty_full(
+				sig_ptypes,
+				sig_pvars,
+				sig_pmodes,
+				mf.ret_type,
+			)
 			return cx.hir.add_node(HK_CLOSURE, fn_ty, wfid, env_init, span)
 		}
 	}
@@ -3994,7 +4020,8 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 			TY_VOID
 		}
 		pvars := (0..pc).map(k => ast.extra[ex + 1 + pc + k] >= 4)
-		return cx.intern_fn_ty_vars(pts, pvars, rt)
+		pmodes := (0..pc).map(k => ast.extra[ex + 1 + pc + k] % 4)
+		return cx.intern_fn_ty_full(pts, pvars, pmodes, rt)
 	}
 
 	if ast.tag(ty_node) != NK_TYPE_REF { return TY_ERROR }
@@ -4212,11 +4239,7 @@ export fn check_block(
 	frame := cx.scope_locals.pop() or []
 	ends_early := (
 		not stmts.is_empty()
-		and (
-			cx.hir.tag(stmts[stmts.length() - 1]) == HK_RETURN
-			or cx.hir.tag(stmts[stmts.length() - 1]) == HK_BREAK
-			or cx.hir.tag(stmts[stmts.length() - 1]) == HK_CONTINUE
-		)
+		and hir_ends_early(cx, stmts[stmts.length() - 1])
 	)
 
 	if not ends_early and not frame.is_empty() {
@@ -4252,6 +4275,21 @@ export fn check_block(
 		stmts.length().to_uint32() or 0,
 		ast.span(node).clone(),
 	)
+}
+
+fn hir_ends_early(cx Checker, node UInt32) Bool {
+	if node == HIR_NONE { return false }
+
+	tag := cx.hir.tag(node)
+	if tag == HK_RETURN or tag == HK_BREAK or tag == HK_CONTINUE { return true }
+
+	if tag == HK_BLOCK {
+		ex := cx.hir.lhs(node).to_int()
+		count := cx.hir.rhs(node).to_int()
+		if count > 0 { return hir_ends_early(cx, cx.hir.extra[ex + count - 1]) }
+	}
+
+	return false
 }
 
 export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {

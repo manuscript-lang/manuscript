@@ -282,6 +282,7 @@ export type HirModule {
 	status_error_fn Int = -1
 	fn_sig_params List[List[UInt32]] = []
 	fn_sig_param_vars List[List[Bool]] = []
+	fn_sig_param_modes List[List[UInt32]] = []
 	fn_sig_rets List[UInt32] = []
 	// Operand nodes that an explicit `.clone()` returns unchanged: reading them copies
 	// the value instead of moving it.

@@ -137,6 +137,7 @@ import (
 	HirModule from "@hir/hir.ms",
 	TY_NEVER,
 	TY_VOID,
+	fn_ty_idx,
 	is_fn_ty,
 	is_nullable_ty,
 	is_struct_ty,
@@ -1111,8 +1112,26 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_INDIRECT_CALL {
 		ex := rhs.to_int()
 		self.operand(lhs, USE_READ)
-		self.operands(ex + 1, self.hir.extra[ex].to_int(), USE_READ)
-		for i in 0..self.hir.extra[ex].to_int() {
+
+		cty := self.hir.ty(lhs)
+		argc := self.hir.extra[ex].to_int()
+
+		if is_fn_ty(cty) {
+			fi := fn_ty_idx(cty)
+
+			for i in 0..argc {
+				takes := (
+					i < self.hir.fn_sig_param_modes[fi].length()
+					and self.hir.fn_sig_param_modes[fi][i] == 1
+				)
+				how := if takes { USE_TAKE } else { USE_READ }
+				self.operand(self.hir.extra[ex + 1 + i], how)
+			}
+		} else {
+			self.operands(ex + 1, argc, USE_READ)
+		}
+
+		for i in 0..argc {
 			self.run(self.hir.extra[ex + 1 + i])
 		}
 		self.run(lhs)

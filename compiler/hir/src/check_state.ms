@@ -314,9 +314,10 @@ fn var Checker.intern_promise_ty(inner UInt32) UInt32 {
 
 fn Checker.promise_inner(pty UInt32) UInt32 => self.hir.promise_inners[promise_idx(pty)]
 
-fn var Checker.intern_fn_ty_vars(
+fn var Checker.intern_fn_ty_full(
 	params List[UInt32],
 	pvars List[Bool],
+	pmodes List[UInt32],
 	ret UInt32,
 ) UInt32 {
 	for i in 0..self.hir.fn_sig_rets.length() {
@@ -324,6 +325,7 @@ fn var Checker.intern_fn_ty_vars(
 
 		ps := self.hir.fn_sig_params[i]
 		pvs := self.hir.fn_sig_param_vars[i]
+		pms := self.hir.fn_sig_param_modes[i]
 		if ps.length() != params.length() { continue }
 
 		var same = true
@@ -331,7 +333,9 @@ fn var Checker.intern_fn_ty_vars(
 		for k in 0..ps.length() {
 			pv_old := k < pvs.length() and pvs[k]
 			pv_new := k < pvars.length() and pvars[k]
-			if ps[k] != params[k] or pv_old != pv_new { same = false }
+			pm_old := if k < pms.length() { pms[k] } else { 0 }
+			pm_new := if k < pmodes.length() { pmodes[k] } else { 0 }
+			if ps[k] != params[k] or pv_old != pv_new or pm_old != pm_new { same = false }
 		}
 
 		if same { return TY_FN_BASE + (i.to_uint32() or 0) }
@@ -340,12 +344,21 @@ fn var Checker.intern_fn_ty_vars(
 	idx := self.hir.fn_sig_rets.length().to_uint32() or 0
 	self.hir.fn_sig_params.append(params.clone())
 	self.hir.fn_sig_param_vars.append(pvars.clone())
+	self.hir.fn_sig_param_modes.append(pmodes.clone())
 	self.hir.fn_sig_rets.append(ret)
 	return TY_FN_BASE + idx
 }
 
+fn var Checker.intern_fn_ty_vars(
+	params List[UInt32],
+	pvars List[Bool],
+	ret UInt32,
+) UInt32 {
+	return self.intern_fn_ty_full(params, pvars, [], ret)
+}
+
 fn var Checker.intern_fn_ty(params List[UInt32], ret UInt32) UInt32 {
-	return self.intern_fn_ty_vars(params, [], ret)
+	return self.intern_fn_ty_full(params, [], [], ret)
 }
 
 // The record a failed native answers (`status`, and the text it `said`); the runtime
