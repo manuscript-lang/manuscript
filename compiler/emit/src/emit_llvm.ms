@@ -268,6 +268,12 @@ fn emit_some(
 	}
 
 	lines.append(f"  {name}_h = insertvalue {oty} zeroinitializer, i1 true, 0")
+
+	if opt_ty == MIR_TY_NULLABLE_BASE + MIR_TY_VOID {
+		lines.append(f"  {name} = insertvalue {oty} {name}_h, i8 0, 1")
+		return
+	}
+
 	lines.append(f"  {name} = insertvalue {oty} {name}_h, {pty} {payload}, 1")
 }
 
