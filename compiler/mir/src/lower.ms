@@ -1284,6 +1284,10 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 			sc_lid.to_int() < self.func.local_is_ptr.length()
 			and self.func.local_is_ptr[sc_lid.to_int()]
 		)
+		and not (
+			sc_lid.to_int() < self.func.param_is_var.length()
+			and self.func.param_is_var[sc_lid.to_int()]
+		)
 	) {
 		return
 	}
