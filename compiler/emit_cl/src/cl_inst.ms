@@ -346,9 +346,11 @@ import (
 	is_scalar_binop,
 	is_scalar_unop from "@mir/mir.ms",
 	type_needs_drop from "@mir/needs_drop.ms",
+	is_json_tree from "@mir/shape_image.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,
 	NS_SHAPE,
+	NS_TREE_CTOR,
 	NS_VALUE_DESC from "@natives/native_sig_types.ms",
 )
 
@@ -1887,11 +1889,25 @@ fn emit_extern_call(
 	b := cx.b
 	callee := module.funcs[a.to_int()]
 	ex := bv.to_int()
-	argc := f.extra[ex].to_int()
+	var argc = f.extra[ex].to_int()
 	var cargs = List[UInt32]()
-	kinds := described_kinds(module, callee.name)
-	described := not kinds.is_empty()
-	callee_id := extern_id(module, rt, callee, described)
+	tree := (
+		ty >= MIR_TY_RESULT_BASE
+		and native_symbol(callee.name) == "msstd_json_decode"
+		and is_json_tree(module, result_ok_type(module, ty))
+	)
+	kinds := described_kinds(
+		module,
+		if tree { "msstd_json_parse_tree" } else { callee.name.clone() },
+	)
+	described := not tree and not kinds.is_empty()
+	callee_id := if tree {
+		dt.json_parse_tree_fn
+	} else {
+		extern_id(module, rt, callee, described)
+	}
+	if tree { argc -= 1 }
+
 	limit := described_count(kinds, ty)
 	var ki = 0
 	var has_addressed = false
@@ -1916,10 +1932,20 @@ fn emit_extern_call(
 			and (
 				kinds[ki] == NS_VALUE_DESC
 				or kinds[ki] == NS_SHAPE
+				or kinds[ki] == NS_TREE_CTOR
 				or is_collection_desc(kinds[ki])
 			)
 		) {
-			if kinds[ki] == NS_SHAPE {
+			if kinds[ki] == NS_TREE_CTOR {
+				cargs.append(
+					ms_cl_func_addr(
+						b,
+						dt.tree_ctor_fns[
+							result_ok_type(module, ty)
+						],
+					)
+				)
+			} else if kinds[ki] == NS_SHAPE {
 				st := if callee.param_count > 0 and kinds.contains(NS_ADDR_IN) {
 					callee.local_types[0]
 				} else {
@@ -1985,10 +2011,18 @@ fn emit_extern_call(
 		and (
 			kinds[ki] == NS_VALUE_DESC
 			or kinds[ki] == NS_SHAPE
+			or kinds[ki] == NS_TREE_CTOR
 			or is_collection_desc(kinds[ki])
 		)
 	) {
-		if kinds[ki] == NS_SHAPE {
+		if kinds[ki] == NS_TREE_CTOR {
+			cargs.append(
+				ms_cl_func_addr(
+					b,
+					dt.tree_ctor_fns[result_ok_type(module, ty)],
+				)
+			)
+		} else if kinds[ki] == NS_SHAPE {
 			st := if callee.param_count > 0 and kinds.contains(NS_ADDR_IN) {
 				callee.local_types[0]
 			} else {

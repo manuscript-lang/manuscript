@@ -9,6 +9,7 @@ import (
 	TY_ERROR_VAL, declare_thunk_sig, map_or_set_idx, type_layout from "./cl_abi.ms",
 	CL_EXT_NONE,
 	CL_I64,
+	CL_I8,
 	CL_IMPORT,
 	CL_LOCAL,
 	CL_RELOC_DATA,
@@ -82,6 +83,8 @@ export type ClDataTable {
 	vtables List[ClIfaceVtable]
 	vtable_map Map[String, UInt32]
 	shape_data Map[UInt32, UInt32]
+	tree_ctor_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	json_parse_tree_fn UInt32 = 0
 }
 
 fn int_to_u8(v Int) UInt8 {
@@ -910,6 +913,31 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 						h_raddends.append(0)
 					}
 				}
+
+				if sb.shapes[at].flags == 16 {
+					ct := sb.types[at]
+					var cfid = dt.tree_ctor_fns.get(ct) or 0
+
+					if not dt.tree_ctor_fns.contains(ct) {
+						csig := ms_cl_sig_new(c)
+						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+						ms_cl_sig_ret(c, csig, CL_I64, CL_EXT_NONE)
+						cfid = ms_cl_declare_func(
+							c,
+							f".json_tree_ctor.{ct}",
+							csig,
+							CL_LOCAL,
+						)
+						dt.tree_ctor_fns[ct] = cfid
+					}
+
+					h_roffs.append((at * 40 + 32).to_uint32() or 0)
+					h_rkinds.append(CL_RELOC_FUNC)
+					h_rtargets.append(cfid)
+					h_raddends.append(0)
+				}
 			}
 
 			hooks_len UInt32 := (sb.shapes.length() * 40).to_uint32() or 40
@@ -959,6 +987,28 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			)
 			dt.shape_data[st] = tbl_id
 		}
+	}
+
+	if not dt.tree_ctor_fns.is_empty() {
+		tsig := ms_cl_sig_new(c)
+		ms_cl_sig_param(c, tsig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, tsig, CL_I8, CL_EXT_NONE)
+		ms_cl_sig_param(c, tsig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, tsig, CL_I8, CL_EXT_NONE)
+		ms_cl_sig_param(c, tsig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, tsig, CL_I8, CL_EXT_NONE)
+		ms_cl_sig_param(c, tsig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, tsig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, tsig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, tsig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, tsig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_ret(c, tsig, CL_I8, CL_EXT_NONE)
+		dt.json_parse_tree_fn = ms_cl_declare_func(
+			c,
+			"msstd_json_parse_tree",
+			tsig,
+			CL_IMPORT,
+		)
 	}
 
 	return dt
