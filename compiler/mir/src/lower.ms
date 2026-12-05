@@ -3186,25 +3186,45 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			self.emit_drops_for(hir, node, false, span.clone())
 			self.emit_close_drops(hir, node, span.clone())
 
-			keep := self.pend_local.length() - last_mark
-			self.release_temps(hir, mark, keep, span)
+			var tail_borrows_temp = false
 
-			var kept_locals = List[UInt32]()
-			var kept_tys = List[UInt32]()
-			var kept_flags = List[UInt32]()
+			if count > 0 and ty != TY_VOID {
+				var tail_node = hir.extra[ex + count - 1]
+				if hir.tag(tail_node) == HK_EXPR_STMT {
+					tail_node = hir.lhs(tail_node)
+				}
 
-			for k in last_mark..self.pend_local.length() {
-				kept_locals.append(self.pend_local[k])
-				kept_tys.append(self.pend_ty[k])
-				kept_flags.append(self.pend_flag[k])
+				ttag := hir.tag(tail_node)
+
+				if ttag == HK_LOCAL_GET or ttag == HK_LOCAL_ADDR {
+					lid := hir.lhs(tail_node).to_int()
+					if (lid < self.owner_locals.length() and not self.owner_locals[lid]) {
+						tail_borrows_temp = true
+					}
+				}
 			}
 
-			self.forget_temps(mark)
+			if not tail_borrows_temp {
+				keep := self.pend_local.length() - last_mark
+				self.release_temps(hir, mark, keep, span)
 
-			for k in 0..kept_locals.length() {
-				self.pend_local.append(kept_locals[k])
-				self.pend_ty.append(kept_tys[k])
-				self.pend_flag.append(kept_flags[k])
+				var kept_locals = List[UInt32]()
+				var kept_tys = List[UInt32]()
+				var kept_flags = List[UInt32]()
+
+				for k in last_mark..self.pend_local.length() {
+					kept_locals.append(self.pend_local[k])
+					kept_tys.append(self.pend_ty[k])
+					kept_flags.append(self.pend_flag[k])
+				}
+
+				self.forget_temps(mark)
+
+				for k in 0..kept_locals.length() {
+					self.pend_local.append(kept_locals[k])
+					self.pend_ty.append(kept_tys[k])
+					self.pend_flag.append(kept_flags[k])
+				}
 			}
 		}
 
