@@ -1007,6 +1007,27 @@ export fn emit_binary_op(
 		return cx.hir.add_node(HK_MOD_CHECKED, TY_ERROR, lhs, rhs, span)
 	}
 
+	is_dur := (
+		operands_known
+		and lty == rty
+		and is_struct_ty(lty)
+		and declared_name(cx.hir.structs[struct_idx(lty)].name) == "Duration"
+	)
+
+	if is_dur and (op == BOP_ADD or op == BOP_SUB) {
+		dm := if op == BOP_ADD { "add" } else { "subtract" }
+		dfid := cx.lookup_method_fn(lty, dm)
+
+		if dfid != null {
+			cx.bump_purity(PURITY_PARTIAL)
+
+			cex := cx.hir.push_extra(2)
+			_a0 := cx.hir.push_extra(lhs)
+			_a1 := cx.hir.push_extra(rhs)
+			return cx.hir.add_node(HK_CALL, lty, dfid, cex, span)
+		}
+	}
+
 	is_num_var := (
 		is_struct_ty(lty)
 		and declared_name(cx.hir.structs[struct_idx(lty)].name) == "Numeric"
