@@ -321,6 +321,20 @@ fn is_word(module MirModule, ty UInt32) Bool {
 	return st.is_word and st.field_types.length() == 1
 }
 
+// A payload-less enum (`Stdio`, `DnsKind`, ...): natives take its discriminant as
+// `i64`.
+fn is_unit_enum(module MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_ENUM_BASE or ty >= MIR_TY_LIST_BASE { return false }
+
+	idx := (ty - MIR_TY_ENUM_BASE).to_int()
+	if idx >= module.enums.length() { return false }
+
+	return (
+		not module.enums[idx].boxed
+		and module.enums[idx].flat_field_types.is_empty()
+	)
+}
+
 // Parses a decimal float literal directly to IEEE 754 binary32 once (avoiding
 // binary64 -> binary32 double-rounding) and returns its 32-bit bit pattern.
 fn float32_literal_bits(text String) UInt32 {
@@ -2981,6 +2995,11 @@ fn emit_inst(
 						f"  %ew_{id}_{ai} = extractvalue {llvm_ty(module, pty)} %v{arg_id}, 0"
 					)
 					arg_strs.append(f"i64 %ew_{id}_{ai}")
+				} else if is_unit_enum(module, pty) {
+					lines.append(
+						f"  %ee_{id}_{ai} = extractvalue {llvm_ty(module, pty)} %v{arg_id}, 0"
+					)
+					arg_strs.append(f"i64 %ee_{id}_{ai}")
 				} else if is_extern_direct(pty) {
 					if pty == MIR_TY_BOOL {
 						lines.append(f"  %eb_{id}_{ai} = zext i1 %v{arg_id} to i8")
@@ -4440,7 +4459,7 @@ export fn emit_llvm_ir(module MirModule) String {
 					ptys.append("ptr")
 				} else if is_var {
 					ptys.append("ptr")
-				} else if is_word(module, pty) {
+				} else if is_word(module, pty) or is_unit_enum(module, pty) {
 					ptys.append("i64")
 				} else if is_extern_direct(pty) {
 					ptys.append(

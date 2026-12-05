@@ -19,6 +19,7 @@ import (
 	is_float_ty,
 	is_int_record,
 	is_scalar_ty,
+	is_unit_enum,
 	is_unsigned_ty,
 	is_word_ty,
 	map_or_set_idx,
@@ -1971,6 +1972,9 @@ fn emit_extern_call(
 			cargs.append(av)
 		} else if is_word_ty(module, pty) {
 			cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, av, 0))
+		} else if is_unit_enum(module, pty) {
+			tag32 := ms_cl_load_mem(b, CL_I32, CL_NOTRAP_ALIGNED, av, 0)
+			cargs.append(ms_cl_cast(b, CL_UEXTEND, CL_I64, tag32))
 		} else if is_extern_direct(pty) {
 			cargs.append(av)
 		} else if pty >= MIR_TY_NULLABLE_BASE and pty < MIR_TY_RESULT_BASE {

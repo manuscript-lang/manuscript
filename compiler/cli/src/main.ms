@@ -1093,6 +1093,33 @@ fn cmd_run_inner(options RunFlags) Int {
 		return 1
 	}
 
+	if not options.json {
+		started := spawn(
+			bin,
+			options.args.clone(),
+			SpawnOptions(
+				stdin: Stdio.Inherit,
+				stdout: Stdio.Inherit,
+				stderr: Stdio.Inherit,
+			),
+		)
+
+		if started.is_error() {
+			note(started.err().message)
+			return 1
+		}
+
+		var child = started.get()
+		waited := child.wait()
+
+		if waited.is_error() {
+			note(waited.err().message)
+			return 1
+		}
+
+		return waited.get()
+	}
+
 	run_res := run(bin, options.args.clone()).wait()
 
 	if run_res.is_error() {
@@ -1101,24 +1128,14 @@ fn cmd_run_inner(options RunFlags) Int {
 	}
 
 	res := run_res.get()
-	if options.json {
-		return say_run_json(
-			options.file,
-			res.exit_code,
-			res.stdout.decode_utf8() or "",
-			res.stderr.decode_utf8() or "",
-			"",
-			[],
-		)
-	}
-
-	if not res.stdout.is_empty() {
-		void stdout().write(res.stdout.decode_utf8() or "").get()
-	}
-	if not res.stderr.is_empty() {
-		void stderr().write(res.stderr.decode_utf8() or "").get()
-	}
-	return res.exit_code
+	return say_run_json(
+		options.file,
+		res.exit_code,
+		res.stdout.decode_utf8() or "",
+		res.stderr.decode_utf8() or "",
+		"",
+		[],
+	)
 }
 
 fn build_type_flag(fallback String) Flag {
