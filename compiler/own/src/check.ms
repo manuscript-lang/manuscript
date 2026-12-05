@@ -245,6 +245,26 @@ type OwnChecker {
 	active_loop_depths List[Int] = []
 	// Whether the current statement is followed by `break` or `return` in its block.
 	stmt_exits_break, stmt_exits_return Bool = false
+	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
+	view_vars Set[UInt32] = Set[UInt32]()
+}
+
+fn is_binary_check_tag(tag UInt8) Bool {
+	return (
+		tag == HK_ADD_CHECKED
+		or tag == HK_SUB_CHECKED
+		or tag == HK_MUL_CHECKED
+		or tag == HK_DIV_CHECKED
+		or tag == HK_MOD_CHECKED
+		or tag == HK_CMP_EQ
+		or tag == HK_CMP_NE
+		or tag == HK_CMP_LT
+		or tag == HK_CMP_LE
+		or tag == HK_CMP_GT
+		or tag == HK_CMP_GE
+		or tag == HK_AND
+		or tag == HK_OR
+	)
 }
 
 fn OwnChecker.is_owned_local(i Int) Bool {
@@ -2155,7 +2175,7 @@ fn OwnChecker.has_held_param() Bool {
 // A `var` is a value of its own: it cannot start as a part of something the caller
 // keeps, nor as a `&` result that points into an argument. Returns whether it
 // reported.
-fn var OwnChecker.var_takes(lid, rhs UInt32) Bool {
+fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 	if (
 		not self.func.local_mut[lid.to_int()]
 		or self.synthetic(lid.to_int())
@@ -2236,6 +2256,21 @@ fn var OwnChecker.var_takes(lid, rhs UInt32) Bool {
 		callee := self.hir.lhs(check_rhs).to_int()
 		if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow {
 			return false
+		}
+
+		// A `var` initialized directly from a `&`-returning call holds a view and may
+		// be reassigned to another `&`-returning call; unwrapping it (`or`) or
+		// assigning a
+		// `&` call into an owning `var` still requires `.clone()`.
+		if check_rhs == rhs {
+			if is_def {
+				self.view_vars.add(lid)
+				return false
+			}
+
+			if self.view_vars.contains(
+				lid
+			) { return false }
 		}
 
 		ex := self.hir.rhs(check_rhs).to_int()
@@ -2371,23 +2406,24 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
-	if (
-		tag == HK_ADD_CHECKED
-		or tag == HK_SUB_CHECKED
-		or tag == HK_MUL_CHECKED
-		or tag == HK_DIV_CHECKED
-		or tag == HK_MOD_CHECKED
-		or tag == HK_CMP_EQ
-		or tag == HK_CMP_NE
-		or tag == HK_CMP_LT
-		or tag == HK_CMP_LE
-		or tag == HK_CMP_GT
-		or tag == HK_CMP_GE
-		or tag == HK_AND
-		or tag == HK_OR
-	) {
-		self.check_expr(self.hir.lhs(id), false)
-		self.check_expr(self.hir.rhs(id), false)
+	if is_binary_check_tag(tag) {
+		var spine = List[UInt32]()
+		var cur = id
+
+		while cur != HIR_NONE and is_binary_check_tag(self.hir.tag(cur)) {
+			spine.append(cur)
+			cur = self.hir.lhs(cur)
+		}
+
+		if cur != HIR_NONE { self.check_expr(cur, false) }
+
+		var si = spine.length() - 1
+
+		while si >= 0 {
+			self.check_expr(self.hir.rhs(spine[si]), false)
+			si -= 1
+		}
+
 		return
 	}
 
@@ -2837,7 +2873,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		}
 		if self.bind_entry(lid, self.hir.rhs(id), id) { return }
 
-		if self.var_takes(lid, self.hir.rhs(id)) {
+		if self.var_takes(lid, self.hir.rhs(id), is_def: true) {
 			self.reported_held.add(id)
 			self.reported_held.add(self.hir.rhs(id))
 			self.check_expr(self.hir.rhs(id), false)

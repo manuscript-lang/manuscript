@@ -259,6 +259,8 @@ type Builder {
 	close_st Set[UInt32] = Set[UInt32]()
 	// Locals that have a scope-close statement in this function.
 	closed_locals Set[UInt32] = Set[UInt32]()
+	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
+	view_vars Set[UInt32] = Set[UInt32]()
 	// Nesting depth of value `HK_BLOCK` expressions currently being lowered.
 	value_block_depth Int = 0
 	// Compiler temp locals declared inside value `HK_BLOCK`s during the current
@@ -401,6 +403,22 @@ fn var Builder.place_of(id UInt32) UInt32 {
 	}
 
 	return NO_PLACE
+}
+
+fn is_arith_bin_tag(tag UInt8) Bool {
+	return (
+		tag == HK_ADD_CHECKED
+		or tag == HK_SUB_CHECKED
+		or tag == HK_MUL_CHECKED
+		or tag == HK_DIV_CHECKED
+		or tag == HK_MOD_CHECKED
+		or tag == HK_CMP_EQ
+		or tag == HK_CMP_NE
+		or tag == HK_CMP_LT
+		or tag == HK_CMP_LE
+		or tag == HK_CMP_GT
+		or tag == HK_CMP_GE
+	)
 }
 
 // Visits an operand: a named place is read, taken or changed, anything else is
@@ -843,19 +861,29 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	}
 
 	// Two operands, read.
+	if is_arith_bin_tag(tag) {
+		var spine = List[UInt32]()
+		var cur = id
+
+		while cur != HIR_NONE and is_arith_bin_tag(self.hir.tag(cur)) {
+			spine.append(cur)
+			cur = self.hir.lhs(cur)
+		}
+
+		if cur != HIR_NONE { self.operand(cur, USE_READ) }
+
+		var si = spine.length() - 1
+
+		while si >= 0 {
+			self.operand(self.hir.rhs(spine[si]), USE_READ)
+			si -= 1
+		}
+
+		return
+	}
+
 	if (
-		tag == HK_ADD_CHECKED
-		or tag == HK_SUB_CHECKED
-		or tag == HK_MUL_CHECKED
-		or tag == HK_DIV_CHECKED
-		or tag == HK_MOD_CHECKED
-		or tag == HK_CMP_EQ
-		or tag == HK_CMP_NE
-		or tag == HK_CMP_LT
-		or tag == HK_CMP_LE
-		or tag == HK_CMP_GT
-		or tag == HK_CMP_GE
-		or tag == HK_STR_CONCAT
+		tag == HK_STR_CONCAT
 		or tag == HK_STR_EQ
 		or tag == HK_STR_CONTAINS
 		or tag == HK_STR_STARTS_WITH
@@ -1464,6 +1492,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		}
 	}
 
+	// A return temporary transfers ownership across scope closes and is never a view.
+	if self.ret_temps.contains(into) { return false }
+
 	// `v := xs.first() or d` views the part of `xs` or a default its scope keeps.
 	if vtag == HK_NULLABLE_OR and not self.flow.mutable[into.to_int()] {
 		lhs := self.hir.lhs(value)
@@ -1511,9 +1542,6 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 			}
 		}
 	}
-
-	// A return temporary transfers ownership across scope closes and is never a view.
-	if self.ret_temps.contains(into) { return false }
 
 	// A compiler temporary copies elements for sorting and the like: only a place
 	// (`x`, `r.f`, or an unwrapped place) is a view for it, not a bare list element.
@@ -1966,6 +1994,17 @@ fn var Builder.stmt_body(id UInt32) Void {
 	if tag == HK_LOCAL_DEF {
 		self.declare(lhs)
 		self.note_closure(lhs, rhs)
+
+		if (
+			self.flow.mutable[lhs.to_int()]
+			and not self.flow.temps[lhs.to_int()]
+			and self.hir.tag(rhs) == HK_CALL
+			and self.bind(lhs, rhs, id)
+		) {
+			self.view_vars.add(lhs)
+			return
+		}
+
 		if self.flow.mutable[lhs.to_int()] and not self.flow.temps[lhs.to_int()] {
 			self.note_held_borrow(rhs, id)
 		}
@@ -2020,6 +2059,12 @@ fn var Builder.stmt_body(id UInt32) Void {
 	}
 
 	if tag == HK_LOCAL_SET {
+		if (
+			self.view_vars.contains(lhs)
+			and self.hir.tag(rhs) == HK_CALL
+			and self.bind(lhs, rhs, id)
+		) { return }
+
 		if not self.flow.temps[lhs.to_int()] { self.note_held_borrow(rhs, id) }
 
 		// A name assigned a bare name views it, as a binding does.
