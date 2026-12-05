@@ -134,6 +134,7 @@ import (
 	is_enum_ty,
 	is_fn_ty,
 	is_list_ty,
+	is_map_ty,
 	is_nullable_ty,
 	is_result_ty,
 	is_struct_ty,
@@ -1702,7 +1703,11 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 			)
 			bad = made and not held
 		}
-	} else if not bad and tag == HK_MAP_KEYS {
+	} else if (
+		not bad
+		and tag == HK_MAP_KEYS
+		and is_map_ty(self.hir.ty(self.hir.lhs(base)))
+	) {
 		bad = not self.copies(self.hir.ty(base))
 	} else if not bad and tag == HK_CALL {
 		callee := self.hir.lhs(base).to_int()
@@ -1784,7 +1789,7 @@ fn OwnChecker.native_view_op(node UInt32) String {
 	if tag == HK_STR_VIEW or tag == HK_BYTES_VIEW { return "view" }
 	if tag == HK_STR_SPLIT { return "split" }
 	if tag == HK_STR_LINES { return "lines" }
-	if tag == HK_MAP_KEYS { return "keys" }
+	if tag == HK_MAP_KEYS and is_map_ty(self.hir.ty(self.hir.lhs(node))) { return "keys" }
 	if tag == HK_MAP_VALUES { return "values" }
 
 	if tag == HK_BLOCK {

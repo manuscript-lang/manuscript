@@ -57,6 +57,7 @@ import (
 	TY_STRING,
 	is_fn_ty,
 	is_list_ty,
+	is_map_ty,
 	is_nullable_ty,
 	is_promise_ty,
 	is_struct_ty,
@@ -322,7 +323,7 @@ fn view_source_local(
 		or tag == HK_STR_VIEW_BYTES
 		or tag == HK_STR_SPLIT
 		or tag == HK_STR_LINES
-		or tag == HK_MAP_KEYS
+		or (tag == HK_MAP_KEYS and is_map_ty(hir.ty(hir.lhs(cur))))
 		or tag == HK_MAP_VALUES
 	) {
 		return unwrap_local(hir, hir.lhs(cur))
