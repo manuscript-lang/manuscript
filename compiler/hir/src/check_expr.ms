@@ -10002,16 +10002,13 @@ fn check_call(
 		}
 
 		if argc >= 1 {
-			arg0 := check_expr_expected(
-				cx,
-				ast,
-				ast.extra[ex + 1],
-				cx.intern_list_ty(TY_UINT8),
-			)
+			raw0 := ast.extra[ex + 1]
+			val0 := argument_value(ast, raw0)
+			arg0 := check_expr_expected(cx, ast, val0, cx.intern_list_ty(TY_UINT8))
 			aty := cx.hir.ty(arg0)
 
 			for k in 1..argc {
-				void check_expr(cx, ast, ast.extra[ex + 1 + k])
+				void check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1 + k]))
 				report_extra_argument(cx, ast.span(ast.extra[ex + 1 + k]).clone())
 			}
 
@@ -10022,10 +10019,14 @@ fn check_call(
 					""
 				}
 				cx.report(
-					ast.span(ast.extra[ex + 1]).clone(),
+					ast.span(raw0).clone(),
 					"MS3001",
 					f"expected List[UInt8] or List[Int], found {type_show(cx.hir, aty)} (in argument of Bytes){note}",
 				)
+				return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
+			}
+
+			if arg0 == HIR_NONE or aty == TY_ERROR {
 				return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
 			}
 
@@ -10045,8 +10046,8 @@ fn check_call(
 	}
 
 	if name == "ok_or" and argc == 2 {
-		opt_h := check_expr(cx, ast, ast.extra[ex + 1])
-		err_h := check_expr(cx, ast, ast.extra[ex + 2])
+		opt_h := check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1]))
+		err_h := check_expr(cx, ast, argument_value(ast, ast.extra[ex + 2]))
 		opt_ty := cx.hir.ty(opt_h)
 		inner := if is_nullable_ty(opt_ty) { nullable_inner(opt_ty) } else { opt_ty }
 		err_c := if is_result_ty(expected_ret) {
