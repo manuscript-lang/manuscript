@@ -359,6 +359,17 @@ type LowerFn {
 	place_field List[UInt32] = []
 	place_children List[List[UInt32]] = []
 	place_child_map Map[Int, UInt32] = Map[Int, UInt32]()
+	// Overwritten resources whose close is deferred to enclosing scope exit in LIFO
+	// order.
+	deferred_scopes List[List[DeferredClose]] = []
+	deferred_init_flags List[UInt32] = []
+	max_declared_lid UInt32 = 0
+	user_locals List[Bool] = []
+	loop_deferred_depths List[Int] = []
+}
+
+type DeferredClose {
+	loc, ty, flag, after_lid UInt32
 }
 
 PLACE_NONE UInt32 := 4294967295
@@ -685,10 +696,76 @@ fn var LowerFn.clear_move_flag(hir HirModule, node UInt32, move span Span) Void 
 	}
 }
 
+fn var LowerFn.defer_overwrite_close(ty, tmp, fid UInt32, move span Span) Void {
+	flag := self.func.add_local(TY_BOOL)
+	self.deferred_init_flags.append(flag)
+
+	val := if fid != MIR_NONE {
+		self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_BOOL, fid, 0, span.clone())
+	} else {
+		self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 1, 0, span.clone())
+	}
+	_sf := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, flag, val, span)
+	top := self.deferred_scopes.length() - 1
+	self.deferred_scopes[top].append(
+		DeferredClose(tmp, ty, flag, self.max_declared_lid)
+	)
+}
+
+fn var LowerFn.emit_deferred_close(
+	hir HirModule,
+	dc DeferredClose,
+	move span Span,
+) Void {
+	self.emit_guarded_close_temp(hir, dc.ty, dc.loc, dc.flag, span.clone())
+
+	z := self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 0, 0, span.clone())
+	_cl := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, dc.flag, z, span)
+}
+
+fn var LowerFn.drain_top_deferred(
+	hir HirModule,
+	min_after_lid UInt32,
+	move span Span,
+) Void {
+	if self.deferred_scopes.is_empty() { return }
+
+	top := self.deferred_scopes.length() - 1
+
+	while not self.deferred_scopes[top].is_empty() {
+		last := self.deferred_scopes[top].length() - 1
+		if self.deferred_scopes[top][last].after_lid < min_after_lid { break }
+
+		dc := self.deferred_scopes[top].pop() or DeferredClose(0, 0, 0, 0)
+		self.emit_deferred_close(hir, dc, span.clone())
+	}
+}
+
+fn var LowerFn.drain_deferred_down_to(
+	hir HirModule,
+	min_depth Int,
+	move span Span,
+) Void {
+	var si = self.deferred_scopes.length() - 1
+
+	while si >= min_depth {
+		var di = self.deferred_scopes[si].length() - 1
+
+		while di >= 0 {
+			dc := self.deferred_scopes[si][di]
+			self.emit_deferred_close(hir, dc, span.clone())
+			di -= 1
+		}
+
+		si -= 1
+	}
+}
+
 fn var LowerFn.emit_field_drop(
 	hir HirModule,
 	site DropSite,
 	move span Span,
+	is_overwrite,
 	run_closes Bool = false,
 ) Void {
 	var chain = List[UInt32]()
@@ -790,7 +867,11 @@ fn var LowerFn.emit_field_drop(
 		)
 
 		if run_closes and type_has_close(hir, self.close_fns, cur_ty, 0) {
-			self.emit_close_temp(hir, cur_ty, tmp, span.clone(), 0)
+			if is_overwrite and not self.deferred_scopes.is_empty() {
+				self.defer_overwrite_close(cur_ty, tmp, MIR_NONE, span.clone())
+			} else {
+				self.emit_close_temp(hir, cur_ty, tmp, span.clone(), 0)
+			}
 		} else {
 			_dr := self.func.emit(
 				self.cur,
@@ -889,7 +970,13 @@ fn var LowerFn.emit_drop_site(
 	)
 
 	if is_field {
-		self.emit_field_drop(hir, site, span, run_closes: run_closes)
+		self.emit_field_drop(
+			hir,
+			site,
+			span,
+			is_overwrite: is_overwrite,
+			run_closes: run_closes,
+		)
 		return
 	}
 
@@ -1295,7 +1382,9 @@ fn var LowerFn.lower_for_split(
 	)
 	self.loop_continues.append(step)
 	self.loop_exits.append(exit)
+	self.loop_deferred_depths.append(self.deferred_scopes.length())
 	self.lower_stmt(hir, body_h)
+	void self.loop_deferred_depths.pop()
 	void self.loop_continues.pop()
 	void self.loop_exits.pop()
 	if not self.func.is_terminated(self.cur) {
@@ -1462,6 +1551,8 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 			List[DropSite]()
 		}
 		var drop_idx = 0
+		var partial_moved_root = PLACE_NONE
+		self.deferred_scopes.append(List[DeferredClose]())
 
 		for i in 0..count {
 			if self.func.is_terminated(self.cur) { break }
@@ -1476,8 +1567,58 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 						block_drops[drop_idx].local_id
 					) > sc_lid
 				) {
-					self.emit_drop_site(hir, block_drops[drop_idx], false, span.clone())
+					ds := block_drops[drop_idx]
+					ds_is_field := (
+						ds.local_id.to_int() < self.place_parent.length()
+						and self.place_parent[
+							ds.local_id.to_int()
+						] != PLACE_NONE
+					)
+					if not ds_is_field {
+						self.drain_top_deferred(hir, ds.local_id, span.clone())
+					}
+					self.emit_drop_site(hir, ds, false, span.clone())
 					drop_idx += 1
+				}
+
+				if sc_lid != partial_moved_root {
+					var si = self.deferred_scopes.length() - 1
+
+					while si >= 0 {
+						var di = self.deferred_scopes[si].length() - 1
+
+						while di >= 0 {
+							dc := self.deferred_scopes[si][di]
+							if dc.after_lid >= sc_lid {
+								self.emit_deferred_close(hir, dc, span.clone())
+							}
+							di -= 1
+						}
+
+						si -= 1
+					}
+				}
+			}
+
+			if hir.tag(st) == HK_LOCAL_DEF {
+				var rhs = hir.rhs(st)
+				while (
+					rhs != HIR_NONE
+					and (
+						hir.tag(rhs) == HK_NULLABLE_WRAP
+						or hir.tag(rhs) == HK_RES_OK
+					)
+				) {
+					rhs = hir.lhs(rhs)
+				}
+
+				p := self.place_of_expr(hir, rhs)
+				if (
+					p != null
+					and p.to_int() < self.place_parent.length()
+					and self.place_parent[p.to_int()] != PLACE_NONE
+				) {
+					partial_moved_root = self.place_root(p)
 				}
 			}
 
@@ -1486,13 +1627,25 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 
 		if not self.func.is_terminated(self.cur) {
 			while drop_idx < block_drops.length() {
-				self.emit_drop_site(hir, block_drops[drop_idx], false, span.clone())
+				ds := block_drops[drop_idx]
+				ds_is_field := (
+					ds.local_id.to_int() < self.place_parent.length()
+					and self.place_parent[
+						ds.local_id.to_int()
+					] != PLACE_NONE
+				)
+				if not ds_is_field {
+					self.drain_top_deferred(hir, ds.local_id, span.clone())
+				}
+				self.emit_drop_site(hir, ds, false, span.clone())
 				drop_idx += 1
 			}
 
+			self.drain_top_deferred(hir, 0, span.clone())
 			self.emit_close_drops(hir, node, span)
 		}
 
+		void self.deferred_scopes.pop()
 		return
 	}
 
@@ -1512,7 +1665,58 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		}
 
 		self.release_temps(hir, 0, 0, span.clone())
-		self.emit_drops_for(hir, node, false, span.clone())
+
+		if self.drops_enabled {
+			ret_moved_place := if expr != HIR_NONE {
+				self.place_of_expr(hir, expr)
+			} else {
+				null
+			}
+			ret_moved_root := if ret_moved_place != null {
+				self.place_root(ret_moved_place or PLACE_NONE)
+			} else {
+				PLACE_NONE
+			}
+			ret_sites := self.exit_drops.get(node)
+
+			if ret_sites != null {
+				for site in ret_sites.clone() {
+					is_field := (
+						site.local_id.to_int() < self.place_parent.length()
+						and self.place_parent[
+							site.local_id.to_int()
+						] != PLACE_NONE
+					)
+					site_root := self.place_root(site.local_id)
+					is_moved_remainder := is_field and site_root == ret_moved_root
+
+					if not is_moved_remainder {
+						// Drain any deferred overwrites that happened after this local
+						// was declared, across all active scopes in LIFO order.
+						var si = self.deferred_scopes.length() - 1
+
+						while si >= 0 {
+							var di = self.deferred_scopes[si].length() - 1
+
+							while di >= 0 {
+								dc := self.deferred_scopes[si][di]
+								if dc.after_lid >= site_root {
+									self.emit_deferred_close(hir, dc, span.clone())
+								}
+								di -= 1
+							}
+
+							si -= 1
+						}
+					}
+
+					self.emit_drop_site(hir, site, false, span.clone())
+				}
+			}
+
+			self.drain_deferred_down_to(hir, 0, span.clone())
+		}
+
 		self.func.terminate(self.cur, MOP_RET, val, 0, span)
 		return
 	}
@@ -1523,8 +1727,15 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		var val = self.lower_expr(hir, rhs)
 		lty := self.func.local_types[local_id.to_int()]
 		val = self.own_iface_val(hir, rhs, val, lty, span.clone())
+
 		if tag == HK_LOCAL_SET {
 			self.emit_drops_for(hir, node, true, span.clone(), run_closes: true)
+		} else if (
+			local_id.to_int() < self.user_locals.length()
+			and self.user_locals[local_id.to_int()]
+			and local_id > self.max_declared_lid
+		) {
+			self.max_declared_lid = local_id
 		}
 
 		_s := self.func.emit(
@@ -1553,6 +1764,12 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_BREAK {
+		min_d := if self.loop_deferred_depths.is_empty() {
+			0
+		} else {
+			self.loop_deferred_depths[self.loop_deferred_depths.length() - 1]
+		}
+		self.drain_deferred_down_to(hir, min_d, span.clone())
 		self.emit_drops_for(hir, node, false, span.clone(), run_closes: true)
 
 		if not self.loop_exits.is_empty() {
@@ -1564,6 +1781,12 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_CONTINUE {
+		min_d := if self.loop_deferred_depths.is_empty() {
+			0
+		} else {
+			self.loop_deferred_depths[self.loop_deferred_depths.length() - 1]
+		}
+		self.drain_deferred_down_to(hir, min_d, span.clone())
 		self.emit_drops_for(hir, node, false, span.clone(), run_closes: true)
 
 		if not self.loop_continues.is_empty() {
@@ -1591,7 +1814,9 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		self.cur = body
 		self.loop_continues.append(head)
 		self.loop_exits.append(exit)
+		self.loop_deferred_depths.append(self.deferred_scopes.length())
 		self.lower_stmt(hir, hir.rhs(node))
+		void self.loop_deferred_depths.pop()
 		void self.loop_continues.pop()
 		void self.loop_exits.pop()
 		if not self.func.is_terminated(self.cur) {
@@ -1653,7 +1878,9 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		self.cur = body
 		self.loop_continues.append(step)
 		self.loop_exits.append(exit)
+		self.loop_deferred_depths.append(self.deferred_scopes.length())
 		self.lower_stmt(hir, hir.extra[ex + 2])
+		void self.loop_deferred_depths.pop()
 		void self.loop_continues.pop()
 		void self.loop_exits.pop()
 		if not self.func.is_terminated(self.cur) {
@@ -1817,7 +2044,9 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		)
 		self.loop_continues.append(step)
 		self.loop_exits.append(exit)
+		self.loop_deferred_depths.append(self.deferred_scopes.length())
 		self.lower_stmt(hir, body_h)
+		void self.loop_deferred_depths.pop()
 		void self.loop_continues.pop()
 		void self.loop_exits.pop()
 		if not self.func.is_terminated(self.cur) {
@@ -4955,7 +5184,23 @@ fn lower_one_func(
 		_s := lf.func.emit(lf.cur, MOP_LOCAL_STORE, TY_VOID, fid, init_v, span_none())
 	}
 
+	lf.max_declared_lid = f.param_names.length().to_uint32() or 0
+	lf.user_locals = f.local_names.map(n => not n.starts_with("__"))
 	lf.lower_stmt(hir, f.body)
+
+	if not lf.deferred_init_flags.is_empty() {
+		before := lf.func.blocks[0].insts.length()
+
+		for dfid in lf.deferred_init_flags {
+			z := lf.func.emit(0, MOP_BCONST, TY_BOOL, 0, 0, span_none())
+			_st := lf.func.emit(0, MOP_LOCAL_STORE, TY_VOID, dfid, z, span_none())
+		}
+
+		insts := lf.func.blocks[0].insts.clone()
+		var reordered = (before..insts.length()).map(k => insts[k])
+		reordered.extend((0..before).map(k => insts[k]))
+		lf.func.blocks[0].insts = reordered
+	}
 
 	if not lf.func.is_terminated(lf.cur) {
 		is_void_res := (
