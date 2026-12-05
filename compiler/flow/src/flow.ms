@@ -968,7 +968,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 	if tag == HK_OK_OR {
 		self.operand(lhs, USE_TAKE)
-		self.maybe(id, rhs, USE_TAKE)
+		self.operand(rhs, USE_TAKE)
 		return
 	}
 
