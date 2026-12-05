@@ -14,11 +14,13 @@ import (
 	HK_ADD_CHECKED,
 	HK_AND,
 	HK_BOOL_LIT,
+	HK_CALL,
 	HK_CMP_EQ,
 	HK_CMP_GE,
 	HK_CMP_GT,
 	HK_CMP_LT,
 	HK_EXPR_STMT,
+	HK_FN_VALUE,
 	HK_IF,
 	HK_LIST_APPEND,
 	HK_LIST_CLONE,
@@ -297,7 +299,26 @@ export fn emit_list_method(
 			g_out := cx.hir.add_node(HK_LOCAL_GET, rty, out_id, 0, span.clone())
 			fin := cx.hir.add_node(HK_EXPR_STMT, rty, g_out, 0, span.clone())
 			optr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
-			srt := cx.hir.add_node(HK_LIST_SORT, TY_VOID, optr, 0, span.clone())
+			ety := cx.list_elem(rty)
+			cmp_fid := cx.lookup_method_fn(ety, "compare")
+			var srt = HIR_NONE
+
+			if cmp_fid != null {
+				cx.pending_funcs.append(cmp_fid)
+
+				fn_ty := cx.intern_fn_ty([ety, ety], TY_INT)
+				cmp_v := cx.hir.add_node(HK_FN_VALUE, fn_ty, cmp_fid, 0, span.clone())
+				srt = cx.hir.add_node(
+					HK_LIST_SORT_CMP,
+					TY_VOID,
+					optr,
+					cmp_v,
+					span.clone(),
+				)
+			} else {
+				srt = cx.hir.add_node(HK_LIST_SORT, TY_VOID, optr, 0, span.clone())
+			}
+
 			return cx.emit_block_expr(rty, [d_out, srt, fin], span)
 		}
 
@@ -529,13 +550,32 @@ export fn emit_list_method(
 				span.clone(),
 			)
 		} else {
-			cmp_h = cx.hir.add_node(
-				if mname == "min" { HK_CMP_LT } else { HK_CMP_GT },
-				TY_BOOL,
-				g_e0,
-				g_b0,
-				span.clone(),
-			)
+			cmp_fid := cx.lookup_method_fn(ety, "compare")
+
+			if cmp_fid != null {
+				cx.pending_funcs.append(cmp_fid)
+
+				cex := cx.hir.push_extra(2)
+				_a0 := cx.hir.push_extra(g_e0)
+				_a1 := cx.hir.push_extra(g_b0)
+				cv := cx.hir.add_node(HK_CALL, TY_INT, cmp_fid, cex, span.clone())
+				z2 := cx.emit_int_lit(TY_INT, 0, span.clone())
+				cmp_h = cx.hir.add_node(
+					if mname == "min" { HK_CMP_LT } else { HK_CMP_GT },
+					TY_BOOL,
+					cv,
+					z2,
+					span.clone(),
+				)
+			} else {
+				cmp_h = cx.hir.add_node(
+					if mname == "min" { HK_CMP_LT } else { HK_CMP_GT },
+					TY_BOOL,
+					g_e0,
+					g_b0,
+					span.clone(),
+				)
+			}
 		}
 
 		g_e1 := cx.hir.add_node(HK_LOCAL_GET, ety, el_id, 0, span.clone())
