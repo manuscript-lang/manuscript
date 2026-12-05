@@ -834,8 +834,12 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	// A view into a fresh temporary (`(a + b).trim()`, `(a + b).view_bytes()`) must be
 	// copied before the temporary drops at statement end when the view is taken.
 	if tag == HK_STR_TRIM or tag == HK_STR_VIEW_BYTES {
+		tmark := self.stmt_value_temps.length()
 		self.operand(lhs, USE_READ)
-		if use == USE_TAKE and self.fresh(lhs) {
+		if (
+			use == USE_TAKE
+			and (self.fresh(lhs) or self.stmt_value_temps.length() > tmark)
+		) {
 			self.emit(FE_COPY, NO_PLACE, id)
 		}
 		return
@@ -1981,8 +1985,37 @@ fn var Builder.stmt(id UInt32) Void {
 	)
 	temp_mark := self.stmt_value_temps.length()
 	self.stmt_body(id)
+
 	if simple {
-		self.release_stmt_temps(temp_mark, id)
+		if tag == HK_EXPR_STMT {
+			self.release_stmt_temps(temp_mark, id)
+		} else {
+			var i = self.stmt_value_temps.length()
+
+			while i > temp_mark {
+				i -= 1
+
+				lid := self.stmt_value_temps[i]
+
+				if (
+					self.flow.has_close[lid.to_int()]
+					and not self.ended_temps.contains(lid)
+					and not self.viewed_locals.contains(lid)
+					and not self.ret_temps.contains(lid)
+				) {
+					self.ended_temps.add(lid)
+					self.emit(FE_END, lid, id)
+				}
+			}
+
+			while self.stmt_value_temps.length() > temp_mark {
+				void self.stmt_value_temps.pop()
+			}
+		}
+	} else if self.value_block_depth == 0 {
+		while self.stmt_value_temps.length() > temp_mark {
+			void self.stmt_value_temps.pop()
+		}
 	}
 }
 
