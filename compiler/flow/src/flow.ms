@@ -1250,7 +1250,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		cond_mark := self.stmt_value_temps.length()
 		self.operand(lhs, USE_READ)
 		if self.hir.ty(id) == TY_VOID {
-			self.release_stmt_temps(cond_mark, lhs)
+			self.release_close_temps(cond_mark, lhs)
 		}
 
 		ex := rhs.to_int()
@@ -1442,6 +1442,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	if self.cloned[value.to_int()] { return false }
 
 	vtag := self.hir.tag(value)
+	if vtag == HK_INLINE_SCOPE {
+		return self.bind(into, self.hir.rhs(value), node)
+	}
 
 	// `if var v = place[key]? { .. }` lowers to `probe := place[key]` and `v := probe!`:
 	// the probe looks at the entry of the place and `v` at the probe.
@@ -2002,35 +2005,49 @@ fn var Builder.stmt(id UInt32) Void {
 	self.stmt_body(id)
 
 	if simple {
-		if tag == HK_EXPR_STMT {
+		releases_all := (
+			tag == HK_EXPR_STMT
+			or (
+				(tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET)
+				and self.copies(
+					self.func.local_types[self.hir.lhs(id).to_int()]
+				)
+			)
+		)
+
+		if releases_all {
 			self.release_stmt_temps(temp_mark, id)
 		} else {
-			var i = self.stmt_value_temps.length()
-
-			while i > temp_mark {
-				i -= 1
-
-				lid := self.stmt_value_temps[i]
-
-				if (
-					self.flow.has_close[lid.to_int()]
-					and not self.ended_temps.contains(lid)
-					and not self.viewed_locals.contains(lid)
-					and not self.ret_temps.contains(lid)
-				) {
-					self.ended_temps.add(lid)
-					self.emit(FE_END, lid, id)
-				}
-			}
-
-			while self.stmt_value_temps.length() > temp_mark {
-				void self.stmt_value_temps.pop()
-			}
+			self.release_close_temps(temp_mark, id)
 		}
 	} else if self.value_block_depth == 0 {
 		while self.stmt_value_temps.length() > temp_mark {
 			void self.stmt_value_temps.pop()
 		}
+	}
+}
+
+fn var Builder.release_close_temps(mark Int, at UInt32) Void {
+	var i = self.stmt_value_temps.length()
+
+	while i > mark {
+		i -= 1
+
+		lid := self.stmt_value_temps[i]
+
+		if (
+			self.flow.has_close[lid.to_int()]
+			and not self.ended_temps.contains(lid)
+			and not self.viewed_locals.contains(lid)
+			and not self.ret_temps.contains(lid)
+		) {
+			self.ended_temps.add(lid)
+			self.emit(FE_END, lid, at)
+		}
+	}
+
+	while self.stmt_value_temps.length() > mark {
+		void self.stmt_value_temps.pop()
 	}
 }
 
