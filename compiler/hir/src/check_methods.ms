@@ -172,6 +172,8 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		if (
 			(
 				mname == "compare"
+				or mname == "min"
+				or mname == "max"
 				or mname == "count"
 				or mname == "repeat"
 				or mname == "contains"
@@ -192,6 +194,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 				mname == "replace_first"
 				or mname == "slice"
 				or mname == "replace"
+				or mname == "clamp"
 			)
 			and argc == 2
 		) {
@@ -289,6 +292,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 			or mname == "sum"
 			or mname == "min"
 			or mname == "max"
+			or mname == "clamp"
 			or mname == "keys"
 		) {
 			return true
@@ -452,6 +456,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		) {
 			return true
 		}
+		if mname == "clamp" and argc == 2 { return true }
 
 		return false
 	}
@@ -490,6 +495,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		) {
 			return true
 		}
+		if mname == "clamp" and argc == 2 { return true }
 
 		return false
 	}
