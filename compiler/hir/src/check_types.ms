@@ -184,7 +184,9 @@ export fn generic_arg_shape_mismatch(
 	if tname == "List" { return not is_list_ty(actual_ty) }
 	if tname == "Set" { return not is_set_ty(actual_ty) }
 	if tname == "Map" { return not is_map_ty(actual_ty) }
-	if tname == "Promise" { return not is_promise_ty(actual_ty) }
+	if tname == "Promise" {
+		return not is_promise_ty(actual_ty) and not is_struct_ty(actual_ty)
+	}
 	if tname == "Result" { return not is_result_ty(actual_ty) }
 
 	return false

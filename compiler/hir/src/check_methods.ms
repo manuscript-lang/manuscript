@@ -902,6 +902,8 @@ export fn emit_binary_op(
 					cex := cx.hir.push_extra(2)
 					_a0 := cx.hir.push_extra(lhs)
 					_a1 := cx.hir.push_extra(rhs)
+					cx.pending_funcs.append(cmp_fid)
+
 					call_h := cx.hir.add_node(
 						HK_CALL,
 						TY_INT,
