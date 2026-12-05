@@ -52,6 +52,21 @@ export fn module_scope(
 
 	for j in 0..graph.modules.length() {
 		if not graph.modules[j].is_stdlib { continue }
+
+		if graph.modules[j].path.ends_with("core/core.ms") {
+			for pname in [
+				"Equal", "Comparable", "Hashable", "Clonable", "Data", "Stringable",
+				"Closeable", "Writable", "Iterator"
+			] {
+				if scope.structs.get(pname) == null {
+					sid := mod_structs[j].get(pname)
+					if sid != null { scope.structs[pname.clone()] = sid }
+				}
+			}
+
+			continue
+		}
+
 		if not graph.modules[j].path.ends_with(
 			"collections/collections.ms"
 		) { continue }
