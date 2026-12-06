@@ -5,7 +5,15 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	cranelift_cgu_key, cranelift_common_key, tables_set_key from "./cache_keys.ms",
+	build_cgu_key_index,
+	cranelift_cgu_key,
+	cranelift_cgu_key_indexed,
+	cranelift_common_key,
+	llvm_object_key,
+	llvm_object_key_with_id,
+	resolve_lib_identity,
+	tables_set_key,
+	tables_set_key_with_id from "./cache_keys.ms",
 	build_cgu_plan from "@mir/cgu.ms",
 	MIR_TY_INT,
 	MOP_ADD_CHK,
@@ -154,4 +162,73 @@ test "cranelift_cgu_key is invariant under unrelated file edits and module reord
 		["a", "c"],
 	)
 	expect_true(ts1 != ts2)?
+}
+
+test "indexed and pre-resolved cache keys match baseline keys exactly" {
+	m1 := build_two_file_mir(false, 1, 41)
+	p1 := build_cgu_plan(m1, true)
+	lib_path := "/nonexistent/cl.so"
+	lib_id := resolve_lib_identity(lib_path)
+	var idx = build_cgu_key_index(m1, p1, lib_id)
+
+	for ci in 1..p1.cgus.length() {
+		direct := cranelift_cgu_key(
+			"cid",
+			lib_path,
+			"x86_64-unknown-linux-gnu",
+			m1,
+			p1,
+			p1.cgus[ci],
+			"/work",
+			m1.source_files,
+			[],
+		)
+		indexed := cranelift_cgu_key_indexed(
+			idx,
+			"cid",
+			"x86_64-unknown-linux-gnu",
+			m1,
+			p1,
+			p1.cgus[ci],
+			"/work",
+			m1.source_files,
+			[],
+		)
+		expect_equal(indexed, direct)?
+	}
+
+	expect_equal(
+		llvm_object_key_with_id(
+			"cid",
+			lib_id,
+			"x86_64-unknown-linux-gnu",
+			"default<O2>",
+			2,
+			"; ir",
+		),
+		llvm_object_key(
+			"cid",
+			lib_path,
+			"x86_64-unknown-linux-gnu",
+			"default<O2>",
+			2,
+			"; ir",
+		),
+	)?
+	expect_equal(
+		tables_set_key_with_id(
+			"cid",
+			lib_id,
+			"x86_64-unknown-linux-gnu",
+			"cl",
+			["a", "b"],
+		),
+		tables_set_key(
+			"cid",
+			lib_path,
+			"x86_64-unknown-linux-gnu",
+			"cl",
+			["a", "b"],
+		),
+	)?
 }

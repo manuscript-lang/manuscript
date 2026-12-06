@@ -168,9 +168,8 @@ fn check_type_ref_arg_bounds(var cx Checker, ast Ast, node UInt32) Void {
 	decl := cx.struct_decl_nodes[sid.to_int()]
 	if decl == AST_NONE { return }
 
-	target_ast := cx.mod_asts[cx.struct_mod_ids[sid.to_int()]].clone()
-	infos := target_ast.type_param_info(decl)
-	if infos.is_empty() { return }
+	smi := cx.struct_mod_ids[sid.to_int()]
+	if cx.mod_asts[smi].type_param_info(decl).is_empty() { return }
 
 	for k in 0..argc {
 		arg_node := ast.extra[ex + 2 + k]

@@ -4,7 +4,8 @@
 // Sound content-addressed 32-hex cache keys for ms1 LLVM Release and Cranelift Debug
 // objects (both single-unit and multi-CGU).
 import (
-	BytesBuilder from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	sha256 from "@std/crypto/crypto.ms",
 
 	CACHE_KEY_LEN, binary_id, sha256_hex_prefix from "@cache/binary_id.ms",
 	MirCgu,
@@ -64,7 +65,7 @@ fn push_i64(var b BytesBuilder, v Int) Void {
 }
 
 fn push_str(var b BytesBuilder, s String) Void {
-	raw := s.to_bytes()
+	raw := s.view_bytes()
 	push_u32(b, raw.length())
 	b.append_bytes(raw)
 }
@@ -90,11 +91,33 @@ fn push_str_list(var b BytesBuilder, xs List[String]) Void {
 	for x in xs { push_str(b, x) }
 }
 
-fn lib_identity(path String) String {
+export fn resolve_lib_identity(path String) String {
 	id := binary_id(path)
 	if id != null { return id }
 
-	return sha256_hex_prefix(path.to_bytes(), 16)
+	return sha256_hex_prefix(path.view_bytes(), 16)
+}
+
+fn lib_identity(path String) String => resolve_lib_identity(path)
+
+// Computes the 32-hex cache key for one LLVM object using a pre-resolved `llvm_lib_id`.
+export fn llvm_object_key_with_id(
+	compiler_id,
+	llvm_lib_id,
+	triple,
+	pipeline String,
+	opt_level Int,
+	ir String,
+) String {
+	var b = BytesBuilder()
+	push_str(b, "ms1-llvm-obj-v1")
+	push_str(b, compiler_id)
+	push_str(b, llvm_lib_id)
+	push_str(b, triple)
+	push_str(b, pipeline)
+	push_u32(b, opt_level)
+	push_str(b, ir)
+	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
 }
 
 // Computes the 32-hex cache key for one LLVM object compiled from `ir`.
@@ -105,15 +128,31 @@ export fn llvm_object_key(
 	pipeline String,
 	opt_level Int,
 	ir String,
+) String => llvm_object_key_with_id(
+	compiler_id,
+	lib_identity(llvm_lib),
+	triple,
+	pipeline,
+	opt_level,
+	ir,
+)
+
+// Computes the 32-hex cache key for the tiny ABI 4 `MsTableSet` aggregator object using
+// a pre-resolved `backend_lib_id`.
+export fn tables_set_key_with_id(
+	compiler_id,
+	backend_lib_id,
+	triple,
+	backend_tag String,
+	table_syms List[String],
 ) String {
 	var b = BytesBuilder()
-	push_str(b, "ms1-llvm-obj-v1")
+	push_str(b, "ms1-tables-set-v1")
 	push_str(b, compiler_id)
-	push_str(b, lib_identity(llvm_lib))
+	push_str(b, backend_lib_id)
 	push_str(b, triple)
-	push_str(b, pipeline)
-	push_u32(b, opt_level)
-	push_str(b, ir)
+	push_str(b, backend_tag)
+	push_str_list(b, table_syms)
 	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
 }
 
@@ -124,16 +163,13 @@ export fn tables_set_key(
 	triple,
 	backend_tag String,
 	table_syms List[String],
-) String {
-	var b = BytesBuilder()
-	push_str(b, "ms1-tables-set-v1")
-	push_str(b, compiler_id)
-	push_str(b, lib_identity(backend_lib))
-	push_str(b, triple)
-	push_str(b, backend_tag)
-	push_str_list(b, table_syms)
-	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
-}
+) String => tables_set_key_with_id(
+	compiler_id,
+	lib_identity(backend_lib),
+	triple,
+	backend_tag,
+	table_syms,
+)
 
 fn push_struct(var b BytesBuilder, st MirStruct) Void {
 	push_str(b, st.name)
@@ -289,29 +325,13 @@ export fn cranelift_object_key(
 	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
 }
 
-fn push_fn_sig_canon(
-	var b BytesBuilder,
-	mir MirModule,
-	plan MirCguPlan,
-	f MirFunc,
-) Void {
-	push_bool(b, f.is_extern)
-	b.append_uint32_le(f.param_count)
-	push_bool_list(b, f.param_is_var)
-	push_str(b, cgu_type_key(mir, plan, f.ret_type))
-	for p in 0..f.param_count.to_int() {
-		if p < f.local_types.length() {
-			push_str(b, cgu_type_key(mir, plan, f.local_types[p]))
-		}
-	}
-}
-
-// Computes the 32-hex cache key for the multi-CGU Cranelift `__ms_common` object.
-// Hashes type tables, canonical signatures, vtables, shapes, and extra descriptor sets
-// (without hashing function bodies) so pure body edits cache-hit `__ms_common`.
-export fn cranelift_common_key(
+// Computes the 32-hex cache key for the multi-CGU Cranelift `__ms_common` object using
+// a shared `CguKeyIndex`. Hashes type tables, canonical signatures, vtables, shapes,
+// and extra descriptor sets (without hashing function bodies) so pure body edits
+// cache-hit `__ms_common`.
+export fn cranelift_common_key_indexed(
+	var idx CguKeyIndex,
 	compiler_id,
-	cl_lib,
 	triple String,
 	mir MirModule,
 	plan MirCguPlan,
@@ -319,7 +339,7 @@ export fn cranelift_common_key(
 	var b = BytesBuilder()
 	push_str(b, "ms1-cl-common-v1")
 	push_str(b, compiler_id)
-	push_str(b, lib_identity(cl_lib))
+	push_str(b, idx.cl_lib_id)
 	push_str(b, triple)
 	push_bool(b, mir.uses_runtime)
 	push_i64(b, plan.main_idx)
@@ -362,7 +382,7 @@ export fn cranelift_common_key(
 		push_str(b, f.name)
 		push_str(b, plan.fn_symbols[i])
 		push_bool(b, f.blocks.is_empty())
-		push_fn_sig_canon(b, mir, plan, f)
+		push_fn_sig_indexed(b, idx, mir, plan, f)
 	}
 
 	// Hash the exact set of extra descriptors, vtables, and shape tables scanned from
@@ -470,26 +490,177 @@ export fn cranelift_common_key(
 	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
 }
 
+export fn cranelift_common_key(
+	compiler_id,
+	cl_lib,
+	triple String,
+	mir MirModule,
+	plan MirCguPlan,
+) String {
+	var idx = build_cgu_key_index(mir, plan, lib_identity(cl_lib))
+	return cranelift_common_key_indexed(idx, compiler_id, triple, mir, plan)
+}
+
 fn push_mapped_span(var b BytesBuilder, sp Span, file_map Map[Int, Int]) Void {
 	if sp.file == 0 and sp.start == 0 and sp.end == 0 {
-		push_i64(b, -1)
-		push_u32(b, 0)
-		push_u32(b, 0)
+		b.append_uint32_le(4294967295)
+		b.append_uint32_le(0)
+		b.append_uint32_le(0)
 		return
 	}
 
 	mapped := file_map.get(sp.file.to_int()) or -1
-	push_i64(b, mapped)
+	b.append_uint32_le(if mapped < 0 { 4294967295 } else { mapped.to_uint32() or 0 })
 	b.append_uint32_le(sp.start)
 	b.append_uint32_le(sp.end)
 }
 
+// Precomputed per-MirModule lookup tables shared across all worker CGUs so hashing
+// 300+ CGUs avoids re-reading `cl_lib`, re-hashing source texts, re-allocating
+// canonical type-key strings, and O(N^2) `MOP_IFACE_IS` scans. `file_source_hashes` is
+// keyed by file index, so a `CguKeyIndex` must not be reused across different
+// `file_sources` lists.
+export type CguKeyIndex {
+	cl_lib_id String
+	ty_keys Map[UInt32, Bytes] = Map[UInt32, Bytes]()
+	file_source_hashes Map[Int, Bytes] = Map[Int, Bytes]()
+	boxed_ifaces Set[Int] = Set[Int]()
+}
+
+fn iface_pair_key(cty, isid UInt32) Int => cty.to_int() * 4294967296 + isid.to_int()
+
+export fn build_cgu_key_index(
+	mir MirModule,
+	plan MirCguPlan,
+	cl_lib_id String,
+) CguKeyIndex {
+	var boxed = Set[Int]()
+
+	for mf in mir.funcs {
+		if mf.is_extern or mf.blocks.is_empty() { continue }
+
+		for mi in 0..mf.ops.length() {
+			if mf.ops[mi] == MOP_IFACE_BOX {
+				cty := mf.tys[mf.a[mi].to_int()]
+				isid := mf.b[mi]
+				boxed.add(iface_pair_key(cty, isid))
+			}
+		}
+	}
+
+	return CguKeyIndex(cl_lib_id: cl_lib_id.clone(), boxed_ifaces: boxed)
+}
+
+fn push_ty_key_indexed(
+	var b BytesBuilder,
+	var idx CguKeyIndex,
+	mir MirModule,
+	plan MirCguPlan,
+	ty UInt32,
+) Void {
+	cached := idx.ty_keys.get(ty)
+
+	if cached != null {
+		b.append_bytes(cached)
+		return
+	}
+
+	s := cgu_type_key(mir, plan, ty)
+	raw := s.view_bytes()
+	var entry = BytesBuilder()
+	push_u32(entry, raw.length())
+	entry.append_bytes(raw)
+
+	built := entry.build()
+	b.append_bytes(built)
+	idx.ty_keys[ty] = built
+}
+
+// Per-CGU local type interning: emits each distinct canonical type key once per CGU,
+// and a compact 5-byte local ID on every subsequent occurrence. Injective and
+// order-independent across unrelated module reorderings.
+fn push_ty_interned(
+	var b BytesBuilder,
+	var idx CguKeyIndex,
+	var local_tys Map[UInt32, UInt32],
+	mir MirModule,
+	plan MirCguPlan,
+	ty UInt32,
+) Void {
+	existing := local_tys.get(ty)
+
+	if existing != null {
+		b.append(0)
+		b.append_uint32_le(existing)
+		return
+	}
+
+	next_id := local_tys.length().to_uint32() or 0
+	local_tys[ty] = next_id
+	b.append(1)
+	push_ty_key_indexed(b, idx, mir, plan, ty)
+}
+
+fn push_fn_sig_indexed(
+	var b BytesBuilder,
+	var idx CguKeyIndex,
+	mir MirModule,
+	plan MirCguPlan,
+	f MirFunc,
+) Void {
+	push_bool(b, f.is_extern)
+	b.append_uint32_le(f.param_count)
+	push_bool_list(b, f.param_is_var)
+	push_ty_key_indexed(b, idx, mir, plan, f.ret_type)
+	for p in 0..f.param_count.to_int() {
+		if p < f.local_types.length() {
+			push_ty_key_indexed(b, idx, mir, plan, f.local_types[p])
+		}
+	}
+}
+
+fn push_fn_sig_interned(
+	var b BytesBuilder,
+	var idx CguKeyIndex,
+	var local_tys Map[UInt32, UInt32],
+	mir MirModule,
+	plan MirCguPlan,
+	f MirFunc,
+) Void {
+	push_bool(b, f.is_extern)
+	b.append_uint32_le(f.param_count)
+	push_bool_list(b, f.param_is_var)
+	push_ty_interned(b, idx, local_tys, mir, plan, f.ret_type)
+	for p in 0..f.param_count.to_int() {
+		if p < f.local_types.length() {
+			push_ty_interned(b, idx, local_tys, mir, plan, f.local_types[p])
+		}
+	}
+}
+
+fn push_file_source_hash(
+	var b BytesBuilder,
+	var idx CguKeyIndex,
+	gfi Int,
+	source String,
+) Void {
+	cached := idx.file_source_hashes.get(gfi)
+
+	if cached != null {
+		b.append_bytes(cached)
+		return
+	}
+
+	digest := sha256(source.view_bytes())
+	b.append_bytes(digest)
+	idx.file_source_hashes[gfi] = digest
+}
+
 // Computes the canonical, order-independent 32-hex cache key for one worker CGU object
-// emitted by `emit_cl_cgu`. Contains zero global function/file/type indices so edits or
-// reordering in unrelated files produce the exact same key.
-export fn cranelift_cgu_key(
+// emitted by `emit_cl_cgu`, using a shared `CguKeyIndex`.
+export fn cranelift_cgu_key_indexed(
+	var idx CguKeyIndex,
 	compiler_id,
-	cl_lib,
 	triple String,
 	mir MirModule,
 	plan MirCguPlan,
@@ -499,18 +670,20 @@ export fn cranelift_cgu_key(
 	file_sources List[String],
 ) String {
 	var b = BytesBuilder()
-	push_str(b, "ms1-cl-cgu-v1")
+	var local_tys = Map[UInt32, UInt32]()
+	push_str(b, "ms1-cl-cgu-v2")
 	push_str(b, compiler_id)
-	push_str(b, lib_identity(cl_lib))
+	push_str(b, idx.cl_lib_id)
 	push_str(b, triple)
 	push_bool(b, mir.uses_runtime)
 	push_str(b, dwarf_dir)
 	push_str(b, cgu.name)
 	push_str(b, cgu.table_symbol)
-	push_str(b, cgu_type_key(mir, plan, mir.error_struct_ty))
-	push_str(b, cgu_type_key(mir, plan, mir.native_failure_ty))
+	push_ty_interned(b, idx, local_tys, mir, plan, mir.error_struct_ty)
+	push_ty_interned(b, idx, local_tys, mir, plan, mir.native_failure_ty)
 
-	// Local files only (in canonical local order).
+	// Local files only (in canonical local order), hashing each file source once via
+	// its SHA-256 digest.
 	push_u32(b, cgu.local_files.length())
 
 	for gfi in cgu.local_files {
@@ -533,7 +706,7 @@ export fn cranelift_cgu_key(
 
 		if gfi < file_sources.length() and not file_sources[gfi].is_empty() {
 			push_bool(b, true)
-			push_str(b, file_sources[gfi])
+			push_file_source_hash(b, idx, gfi, file_sources[gfi])
 		} else {
 			push_bool(b, false)
 
@@ -557,7 +730,14 @@ export fn cranelift_cgu_key(
 		if st.is_iface {
 			push_u32(b, st.iface_methods.length())
 			for mi in st.iface_methods {
-				push_fn_sig_canon(b, mir, plan, mir.funcs[mi.to_int()])
+				push_fn_sig_interned(
+					b,
+					idx,
+					local_tys,
+					mir,
+					plan,
+					mir.funcs[mi.to_int()],
+				)
 			}
 		}
 	}
@@ -585,7 +765,7 @@ export fn cranelift_cgu_key(
 			push_str(b, plan.fn_symbols[cid])
 		}
 
-		push_fn_sig_canon(b, mir, plan, cf)
+		push_fn_sig_interned(b, idx, local_tys, mir, plan, cf)
 	}
 
 	// Owned functions (canonicalized bodies, zero global IDs).
@@ -606,13 +786,15 @@ export fn cranelift_cgu_key(
 		push_bool(b, f.is_stub)
 		push_bool(b, f.tail_callee >= 0)
 		push_bool(b, f_idx < mir.parks.length() and mir.parks[f_idx])
-		push_fn_sig_canon(b, mir, plan, f)
+		push_fn_sig_interned(b, idx, local_tys, mir, plan, f)
 		push_bool_list(b, f.local_is_ptr)
 		push_u32(b, f.local_types.length())
-		for lt in f.local_types { push_str(b, cgu_type_key(mir, plan, lt)) }
+		for lt in f.local_types {
+			push_ty_interned(b, idx, local_tys, mir, plan, lt)
+		}
 		push_u32(b, f.ops.length())
 		b.extend(f.ops)
-		for ty in f.tys { push_str(b, cgu_type_key(mir, plan, ty)) }
+		for ty in f.tys { push_ty_interned(b, idx, local_tys, mir, plan, ty) }
 
 		var skip_extra = Set[Int]()
 
@@ -652,7 +834,14 @@ export fn cranelift_cgu_key(
 				b.append_uint32_le(f.b[i])
 				push_str(b, cgu_fn_symbol_by_name(plan, "__env_free") or "")
 			} else if op == MOP_STRUCT_INIT {
-				push_str(b, cgu_type_key(mir, plan, MIR_TY_STRUCT_BASE + f.a[i]))
+				push_ty_interned(
+					b,
+					idx,
+					local_tys,
+					mir,
+					plan,
+					MIR_TY_STRUCT_BASE + f.a[i],
+				)
 				b.append_uint32_le(f.b[i])
 			} else if op == MOP_ENUM_INIT {
 				push_str(b, plan.enum_keys[f.a[i].to_int()])
@@ -665,27 +854,7 @@ export fn cranelift_cgu_key(
 
 				cty := f.b[i]
 				isid := f.tys[f.a[i].to_int()] - MIR_TY_STRUCT_BASE
-				var has_vt = false
-
-				for mf in mir.funcs {
-					if mf.is_extern or mf.blocks.is_empty() { continue }
-
-					for mi in 0..mf.ops.length() {
-						if (
-							mf.ops[mi] == MOP_IFACE_BOX
-							and mf.tys[
-								mf.a[mi].to_int()
-							] == cty
-							and mf.b[mi] == isid
-						) {
-							has_vt = true
-							break
-						}
-					}
-
-					if has_vt { break }
-				}
-
+				has_vt := idx.boxed_ifaces.contains(iface_pair_key(cty, isid))
 				push_bool(b, has_vt)
 				if has_vt {
 					push_str(b, cgu_vtable_sym(mir, plan, cty, isid))
@@ -694,13 +863,27 @@ export fn cranelift_cgu_key(
 				b.append_uint32_le(f.a[i])
 
 				isid := f.b[i].to_int()
-				push_str(b, cgu_type_key(mir, plan, MIR_TY_STRUCT_BASE + f.b[i]))
+				push_ty_interned(
+					b,
+					idx,
+					local_tys,
+					mir,
+					plan,
+					MIR_TY_STRUCT_BASE + f.b[i],
+				)
 				if isid >= 0 and isid < mir.structs.length() {
 					push_u32(b, mir.structs[isid].iface_methods.length())
 				}
 			} else if op == MOP_IFACE_SLOT_DROP {
 				b.append_uint32_le(f.a[i])
-				push_str(b, cgu_type_key(mir, plan, MIR_TY_STRUCT_BASE + f.b[i]))
+				push_ty_interned(
+					b,
+					idx,
+					local_tys,
+					mir,
+					plan,
+					MIR_TY_STRUCT_BASE + f.b[i],
+				)
 			} else if op == MOP_IFACE_CALL {
 				b.append_uint32_le(f.a[i])
 				b.append_uint32_le(f.b[i])
@@ -712,7 +895,14 @@ export fn cranelift_cgu_key(
 
 					mid := f.extra[ex + 1].to_int()
 					if mid >= 0 and mid < mir.funcs.length() {
-						push_fn_sig_canon(b, mir, plan, mir.funcs[mid])
+						push_fn_sig_interned(
+							b,
+							idx,
+							local_tys,
+							mir,
+							plan,
+							mir.funcs[mid],
+						)
 					}
 				}
 			} else if (
@@ -721,7 +911,7 @@ export fn cranelift_cgu_key(
 				or op == MOP_ENV_CLONE
 			) {
 				b.append_uint32_le(f.a[i])
-				push_str(b, cgu_type_key(mir, plan, f.b[i]))
+				push_ty_interned(b, idx, local_tys, mir, plan, f.b[i])
 			} else {
 				b.append_uint32_le(f.a[i])
 				b.append_uint32_le(f.b[i])
@@ -729,11 +919,48 @@ export fn cranelift_cgu_key(
 		}
 
 		push_u32(b, f.extra.length())
-		for ei in 0..f.extra.length() {
-			b.append_uint32_le(if skip_extra.contains(ei) { 0 } else { f.extra[ei] })
+
+		if skip_extra.is_empty() {
+			for ev in f.extra { b.append_uint32_le(ev) }
+		} else {
+			for ei in 0..f.extra.length() {
+				b.append_uint32_le(
+					if skip_extra.contains(ei) {
+						0
+					} else {
+						f.extra[ei]
+					}
+				)
+			}
 		}
+
 		push_u32(b, f.spans.length())
-		for sp in f.spans { push_mapped_span(b, sp, cgu.file_map) }
+
+		var last_file = -1
+		var last_mapped UInt32 = 4294967295
+
+		for sp in f.spans {
+			if sp.file == 0 and sp.start == 0 and sp.end == 0 {
+				b.append_uint32_le(4294967295)
+				b.append_uint32_le(0)
+				b.append_uint32_le(0)
+				continue
+			}
+
+			fi := sp.file.to_int()
+
+			if fi != last_file {
+				last_file = fi
+
+				m := cgu.file_map.get(fi) or -1
+				last_mapped = if m < 0 { 4294967295 } else { m.to_uint32() or 0 }
+			}
+
+			b.append_uint32_le(last_mapped)
+			b.append_uint32_le(sp.start)
+			b.append_uint32_le(sp.end)
+		}
+
 		push_mapped_span(b, f.span, cgu.file_map)
 		push_u32(b, f.ints.length())
 		for n in f.ints { push_i64(b, n) }
@@ -763,4 +990,31 @@ export fn cranelift_cgu_key(
 	}
 
 	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
+}
+
+// Computes the canonical, order-independent 32-hex cache key for one worker CGU object
+// emitted by `emit_cl_cgu`.
+export fn cranelift_cgu_key(
+	compiler_id,
+	cl_lib,
+	triple String,
+	mir MirModule,
+	plan MirCguPlan,
+	cgu MirCgu,
+	dwarf_dir String,
+	file_paths,
+	file_sources List[String],
+) String {
+	var idx = build_cgu_key_index(mir, plan, lib_identity(cl_lib))
+	return cranelift_cgu_key_indexed(
+		idx,
+		compiler_id,
+		triple,
+		mir,
+		plan,
+		cgu,
+		dwarf_dir,
+		file_paths,
+		file_sources,
+	)
 }

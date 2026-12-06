@@ -28,11 +28,15 @@ import (
 	host_tree, walk from "@std/os/tree.ms",
 	milliseconds, monotonic, now from "@std/time.ms",
 
-	cranelift_cgu_key,
-	cranelift_common_key,
+	CguKeyIndex,
+	build_cgu_key_index,
+	cranelift_cgu_key_indexed,
+	cranelift_common_key_indexed,
 	cranelift_object_key,
 	llvm_object_key,
-	tables_set_key from "./cache_keys.ms",
+	llvm_object_key_with_id,
+	resolve_lib_identity,
+	tables_set_key_with_id from "./cache_keys.ms",
 	check_command from "./check_command.ms",
 	CheckedInput,
 	build_times_enabled,
@@ -40,6 +44,7 @@ import (
 	check_input,
 	check_input_entry,
 	json_file_name,
+	load_input_cached,
 	render_input,
 	report_time_step from "./check_file.ms",
 	clean_command, resolve_cache_root from "./clean_command.ms",
@@ -116,7 +121,6 @@ import (
 	grow_module_strings, optimize_mir from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
-	load_project, load_project_with_tests from "@project/loader.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
 	parse from "@syntax/parser.ms",
 	JsonPos, render from "@tooling/json_document.ms",
@@ -248,6 +252,7 @@ type LoadedUnit {
 	file_paths List[String]
 	file_sources List[String]
 	own OwnResult? = null
+	mod_keys List[String] = []
 }
 
 // The unit to build from a clean check.
@@ -258,6 +263,7 @@ fn unit_of(move input CheckedInput) LoadedUnit {
 		dwarf_dir: input.dir.clone(),
 		file_paths: input.paths.clone(),
 		file_sources: input.sources.clone(),
+		mod_keys: input.mod_keys.clone(),
 	)
 }
 
@@ -288,7 +294,7 @@ fn load_unit_for(path String) LoadedUnit! {
 
 fn load_hir_for(path String, tests Bool) HirModule! {
 	if tests {
-		return ok(check_project_hir_tests(load_project_with_tests(path)?))
+		return ok(check_project_hir_tests(load_input_cached(path, true, false)?))
 	}
 
 	unit := load_unit_for(path)?
@@ -344,6 +350,17 @@ fn open_build_cache(path String) Cache {
 		mode,
 		cache_max_bytes_from_env(),
 	)
+}
+
+fn prune_build_cache(cache Cache, obj_keys, mod_keys List[String]) Void {
+	if mod_keys.is_empty() {
+		cache_prune(cache, obj_keys)
+		return
+	}
+
+	var keep = obj_keys.clone()
+	keep.extend(mod_keys)
+	cache_prune(cache, keep)
 }
 
 fn build_unit(
@@ -543,7 +560,7 @@ fn build_unit(
 					tuning,
 				)
 				report_time_step(report, "link", mark)
-				if linked.is_ok() { cache_prune(cache, [key]) }
+				if linked.is_ok() { prune_build_cache(cache, [key], unit.mod_keys) }
 				return linked
 			}
 
@@ -563,10 +580,22 @@ fn build_unit(
 		var tmp_objs = List[String]()
 		var hits = 0
 		var misses = 0
+		cl_lib_id := if use_cache { resolve_lib_identity(cl_lib) } else { "" }
+		var cgu_key_idx = if use_cache {
+			build_cgu_key_index(mir, plan, cl_lib_id)
+		} else {
+			CguKeyIndex(cl_lib_id: "")
+		}
 
 		// Unit 0: `__ms_common`
 		ckey := if use_cache {
-			cranelift_common_key(cache.compiler_id, cl_lib, triple, mir, plan)
+			cranelift_common_key_indexed(
+				cgu_key_idx,
+				cache.compiler_id,
+				triple,
+				mir,
+				plan,
+			)
 		} else {
 			""
 		}
@@ -636,9 +665,9 @@ fn build_unit(
 			}
 
 			k := if use_cache {
-				cranelift_cgu_key(
+				cranelift_cgu_key_indexed(
+					cgu_key_idx,
 					cache.compiler_id,
-					cl_lib,
 					triple,
 					mir,
 					plan,
@@ -724,7 +753,13 @@ fn build_unit(
 		// Final unit: ABI 4 `MsTableSet` aggregator
 		if mir.uses_runtime {
 			tkey := if use_cache {
-				tables_set_key(cache.compiler_id, cl_lib, triple, "cl", cl_table_syms)
+				tables_set_key_with_id(
+					cache.compiler_id,
+					cl_lib_id,
+					triple,
+					"cl",
+					cl_table_syms,
+				)
 			} else {
 				""
 			}
@@ -787,7 +822,9 @@ fn build_unit(
 		linked := link_object_files(obj_paths, output, lld_path, extra_libs, tuning)
 		cleanup_temp_objs(tmp_objs, tmp_dir)
 		report_time_step(report, "link", mark)
-		if linked.is_ok() and use_cache { cache_prune(cache, active_keys) }
+		if linked.is_ok() and use_cache {
+			prune_build_cache(cache, active_keys, unit.mod_keys)
+		}
 		return linked
 	}
 
@@ -846,7 +883,7 @@ fn build_unit(
 				tuning,
 			)
 			report_time_step(report, "link", mark)
-			if linked.is_ok() { cache_prune(cache, [key]) }
+			if linked.is_ok() { prune_build_cache(cache, [key], unit.mod_keys) }
 			return linked
 		}
 
@@ -864,11 +901,12 @@ fn build_unit(
 	has_tables_set := not outs.tables_set_ir.is_empty()
 	n_cgus := outs.cgu_irs.length()
 	n_units := n_cgus + (if has_tables_set { 1 } else { 0 })
+	llvm_lib_id := if use_cache { resolve_lib_identity(llvm_lib) } else { "" }
 	var keys = (0..n_cgus).map(
 		i => if use_cache {
-			llvm_object_key(
+			llvm_object_key_with_id(
 				cache.compiler_id,
-				llvm_lib,
+				llvm_lib_id,
 				triple,
 				"default<O3>",
 				3,
@@ -881,9 +919,9 @@ fn build_unit(
 	if has_tables_set {
 		keys.append(
 			if use_cache {
-				llvm_object_key(
+				llvm_object_key_with_id(
 					cache.compiler_id,
-					llvm_lib,
+					llvm_lib_id,
 					triple,
 					"",
 					0,
@@ -1018,7 +1056,9 @@ fn build_unit(
 	linked := link_object_files(obj_paths, output, lld_path, extra_libs, tuning)
 	cleanup_temp_objs(tmp_objs, tmp_dir)
 	report_time_step(report, "link", mark)
-	if linked.is_ok() and use_cache { cache_prune(cache, keys) }
+	if linked.is_ok() and use_cache {
+		prune_build_cache(cache, keys, unit.mod_keys)
+	}
 	return linked
 }
 
@@ -1240,7 +1280,7 @@ type RunFlags {
 }
 
 fn cmd_load(file String) Int {
-	graph_res := load_project(file)
+	graph_res := load_input_cached(file, false, build_times_enabled())
 
 	if graph_res.is_error() {
 		note(graph_res.err().message)
@@ -1283,7 +1323,7 @@ fn cmd_check_file(file String, json_mode, with_text Bool) Int {
 
 fn cmd_check(file String, json_mode, with_text Bool) Int {
 	if file.ends_with("ms.toml") and not json_mode {
-		graph_res := load_project(file)
+		graph_res := load_input_cached(file, false, build_times_enabled())
 
 		if graph_res.is_error() {
 			note(graph_res.err().message)
@@ -2205,7 +2245,7 @@ fn cmd_test(options TestOptions) Int {
 		return 2
 	}
 
-	graph_res := load_project_with_tests(options.file)
+	graph_res := load_input_cached(options.file, true, build_times_enabled())
 
 	if graph_res.is_error() {
 		note(graph_res.err().message)

@@ -2,8 +2,10 @@
 // ms: allow_effect std.console.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 
 // `ms1 map <file.ms|ms.toml> [--view v] [--entity name] [--depth n] [--format name] [-o file] [--json]`:
 // a view of the checked program as an outline, Mermaid or JSON

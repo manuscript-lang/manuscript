@@ -1,17 +1,17 @@
 # Incremental per-file compilation cache for C and self-hosted compilers
 
-* Status: **Stages 0–2 shipped; Stage 3 (`.msmod`) gated** (2026-12-06, verified at `74712911`; skeptical reviews applied across proposal and PRs #8296, #8300, #8305, #8316)
+* Status: **Stages 0–3 shipped in both C and Manuscript compilers** (2026-12-06; skeptical reviews applied across proposal and PRs #8296, #8300, #8305, #8316, #8321, #8323, #8325, and Stage 3b)
 * Authors: Antigravity
-* Implementation: Stages 0–2 landed in both C (`src/`, PR #8296 + PR #8300) and self-hosted Manuscript (`compiler/`, PR #8305 + PR #8316); Stage 3 (`.msmod` frontend cache) pending after measured warm-edit gate (`bench/perf/compile-time/results.md`)
+* Implementation: Stages 0–3 landed in both C (`src/`, PRs #8296, #8300, #8325) and self-hosted Manuscript (`compiler/`, PRs #8305, #8316, #8321, #8323, and Stage 3b `.msmod` + `ms1` build-speed fixes); results recorded in `bench/perf/compile-time/results.md`
 * Issue: #8021
 * Supersedes: `design/proposals/incremental-builds.md` (targeted the deleted Rust crates)
-* Direction: Implement in both C (`src/`) and Manuscript (`compiler/`) compilers; per-file (`.ms`) granularity everywhere (`build`/`run`/`test`/`bench`/`check`); workspace-local `.ms-cache/` (`MANUSCRIPT_CACHE_DIR` / OS user cache dir for standalone files outside any `ms.toml`); 1 `.o` per non-empty `.ms` file in Debug and Release; regular `.o` + gated binary `.msmod`; optimize for disk size and compile speed (owner direction, 2026-12-03 & 2026-12-06).
+* Direction: Implement in both C (`src/`) and Manuscript (`compiler/`) compilers; per-file (`.ms`) granularity everywhere (`build`/`run`/`test`/`bench`/`check`); workspace-local `.ms-cache/` (`MANUSCRIPT_CACHE_DIR` / OS user cache dir for standalone files outside any `ms.toml`); 1 `.o` per non-empty `.ms` file in Debug and Release; regular `.o` + binary `.msmod`; optimize for disk size and compile speed (owner direction, 2026-12-03 & 2026-12-06).
 
 ## Summary
 
 - Problem: Every edit rebuilds all files from scratch in both C `ms` and self-hosted `ms1`.
-- Change: Add a lock-free generation-scoped `.ms-cache/` store, `ms clean`, canonical symbols, and per-file `.o` caching across `src/` and `compiler/`.
-- Decision requested: Stages 0–2 approved and shipped in both compilers; Stage 3 (`.msmod`) now meets its gate (warm Debug rebuilds spend 65–76% of wall time in the frontend: 6.0 s in C `ms` on 122k lines, 8.96 s of 11.8 s in `ms1` on `compiler/cli`).
+- Change: Add a lock-free generation-scoped `.ms-cache/` store, `ms clean`, canonical symbols, per-file `.o` caching, and per-file `.msmod` frontend caching + LSP reuse across `src/` and `compiler/`.
+- Status: All stages shipped and verified in both compilers with `MS_CACHE=verify` byte-identical checks across all platforms.
 
 ## Motivation
 
