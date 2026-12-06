@@ -41,6 +41,7 @@ import (
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_MAP_CLEAR,
 	MOP_MAP_ELEM_ADDR,
 	MOP_NULLABLE_UNWRAP,
 	MOP_RET,
@@ -421,6 +422,40 @@ fn emit_drop_unclosed(
 				lp := f.emit(bb, MOP_LOCAL_ADDR, ty, lloc, 0, sp.clone())
 				_fr := f.emit(bb, MOP_LIST_FREE_RAW, MIR_TY_VOID, lp, 0, sp)
 				return bb
+			}
+		}
+	}
+
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_RESULT_BASE {
+		mi := (ty - MIR_TY_MAP_BASE).to_int()
+
+		if mi < module.map_vals.length() {
+			vt := module.map_vals[mi]
+
+			if type_has_move_close(module, vt, 0) {
+				var vlty UInt32 = MIR_TY_VOID
+
+				for li in 0..module.list_elems.length() {
+					if module.list_elems[li] == vt {
+						vlty = MIR_TY_LIST_BASE + (li.to_uint32() or 0)
+						break
+					}
+				}
+
+				if vlty != MIR_TY_VOID {
+					mloc := f.add_local(ty)
+					_sm := f.emit(
+						bb,
+						MOP_LOCAL_STORE,
+						MIR_TY_VOID,
+						mloc,
+						val,
+						sp.clone(),
+					)
+					mp := f.emit(bb, MOP_LOCAL_ADDR, ty, mloc, 0, sp.clone())
+					taken := f.emit(bb, MOP_MAP_CLEAR, vlty, mp, 0, sp.clone())
+					return emit_drop_unclosed(module, f, bb, vlty, taken, sp)
+				}
 			}
 		}
 	}

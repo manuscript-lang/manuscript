@@ -382,6 +382,8 @@ export fn emit_map_method(
 	if ptr_h == HIR_NONE { return HIR_NONE }
 
 	if (mname == "add" or mname == "set") and argc == 2 {
+		if cx.needs_close(vt) { _vl := cx.intern_list_ty(vt) }
+
 		kh := coerce_expr(cx, args[0], kt, span.clone())
 		vh := coerce_expr(cx, args[1], vt, span.clone())
 		hex := cx.hir.push_extra(kh)
@@ -442,10 +444,13 @@ export fn emit_map_method(
 	}
 
 	if mname == "clear" {
+		if cx.needs_close(vt) { _vl := cx.intern_list_ty(vt) }
 		return cx.hir.add_node(HK_MAP_CLEAR, TY_VOID, ptr_h, 0, span)
 	}
 
 	if mname == "remove" and argc == 1 {
+		if cx.needs_close(vt) { _vl := cx.intern_list_ty(vt) }
+
 		kh := coerce_expr(cx, args[0], kt, span.clone())
 		return cx.hir.add_node(HK_MAP_REMOVE, TY_VOID, ptr_h, kh, span)
 	}

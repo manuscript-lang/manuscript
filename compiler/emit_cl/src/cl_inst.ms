@@ -269,6 +269,7 @@ import (
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
 	MOP_LIST_SORT_CMP,
+	MOP_LIST_SPLICE,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -1687,6 +1688,55 @@ fn emit_list_op(
 		return true
 	}
 
+	if op == MOP_LIST_SPLICE {
+		ex := bv.to_int()
+		lty := f.tys[a.to_int()]
+		elem_ty := list_elem_ty(module, lty)
+		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
+		start_v := cx.vals[f.extra[ex].to_int()]
+		count_v := cx.vals[f.extra[ex + 1].to_int()]
+		repl_ptr := spill_to_ptr(b, module, lty, cx.vals[f.extra[ex + 2].to_int()])
+
+		if ty != MIR_TY_VOID {
+			out := zero_val(b, module, ty)
+			fn_id := rt_declare(
+				rt,
+				"msrt_list_splice_take",
+				[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+				CL_NO_RET,
+			)
+			_r := ms_cl_call(
+				b,
+				fn_id,
+				[
+					cx.vals[a.to_int()],
+					ed,
+					start_v,
+					count_v,
+					repl_ptr,
+					out,
+				],
+				0,
+			)
+			cx.vals[i] = out
+			return true
+		}
+
+		fn_id := rt_declare(
+			rt,
+			"msrt_list_splice",
+			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_NO_RET,
+		)
+		_r := ms_cl_call(
+			b,
+			fn_id,
+			[cx.vals[a.to_int()], ed, start_v, count_v, repl_ptr],
+			0,
+		)
+		return true
+	}
+
 	if op == MOP_LIST_REPEAT {
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
 		ed := ms_cl_data_addr(b, type_desc_data_id(dt, elem_ty))
@@ -1860,6 +1910,20 @@ fn emit_map_op(
 		ex := bv.to_int()
 		kp := spill_to_ptr(b, module, key_ty, cx.vals[f.extra[ex].to_int()])
 		vp := spill_to_ptr(b, module, val_ty, cx.vals[f.extra[ex + 1].to_int()])
+
+		if ty != MIR_TY_VOID {
+			out := zero_val(b, module, ty)
+			fn_id := rt_declare(
+				rt,
+				"msrt_map_add_take",
+				[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+				CL_NO_RET,
+			)
+			_r := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp, out], 0)
+			cx.vals[i] = out
+			return true
+		}
+
 		fn_id := rt_declare(
 			rt,
 			"msrt_map_add",
@@ -1923,6 +1987,19 @@ fn emit_map_op(
 	}
 
 	if op == MOP_MAP_CLEAR {
+		if ty != MIR_TY_VOID {
+			out := zero_val(b, module, ty)
+			fn_id := rt_declare(
+				rt,
+				"msrt_map_clear_take",
+				[CL_I64, CL_I64, CL_I64, CL_I64],
+				CL_NO_RET,
+			)
+			_r := ms_cl_call(b, fn_id, [mp, kd, vd, out], 0)
+			cx.vals[i] = out
+			return true
+		}
+
 		fn_id := rt_declare(rt, "msrt_map_clear", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
 		_r := ms_cl_call(b, fn_id, [mp, kd, vd], 0)
 		return true
@@ -1930,6 +2007,20 @@ fn emit_map_op(
 
 	if op == MOP_MAP_REMOVE {
 		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
+
+		if ty != MIR_TY_VOID {
+			out := zero_val(b, module, ty)
+			fn_id := rt_declare(
+				rt,
+				"msrt_map_remove_take",
+				[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
+				CL_NO_RET,
+			)
+			_r := ms_cl_call(b, fn_id, [mp, kd, vd, kp, out], 0)
+			cx.vals[i] = out
+			return true
+		}
+
 		fn_id := rt_declare(
 			rt,
 			"msrt_map_remove",
