@@ -7864,11 +7864,7 @@ fn check_member_call(
 	}
 
 	if is_struct_ty(rty) or is_enum_ty(rty) {
-		rname := if is_struct_ty(rty) {
-			cx.hir.structs[struct_idx(rty)].name.clone()
-		} else {
-			cx.hir.enums[enum_idx(rty)].name.clone()
-		}
+		rname := type_show(cx.hir, rty)
 
 		if cx.ambiguous_methods.contains(f"{rname}.{mname}") {
 			cx.report(
