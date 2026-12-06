@@ -67,7 +67,7 @@ fn owns_under(module MirModule, structs, enums List[Bool], ty UInt32) Bool {
 fn struct_owns(module MirModule, structs, enums List[Bool], si Int) Bool {
 	st := module.structs[si]
 	if st.is_iface { return true }
-	if st.is_word { return true }
+	if st.is_word { return not st.is_foreign }
 
 	for fi in 0..st.field_types.length() {
 		if struct_field_unowned(st, fi) { continue }

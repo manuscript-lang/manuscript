@@ -13,6 +13,7 @@ import (
 	MS_STACK_CELL_HDR,
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
+	C_EXT_SIGN, C_EXT_ZERO, c_ext from "@mir/c_call.ms",
 	collection_desc_type,
 	described_count,
 	described_kinds,
@@ -402,6 +403,15 @@ fn is_extern_direct(ty UInt32) Bool {
 		or ty == MIR_TY_BOOL
 		or (ty >= 3 and ty <= 13 and ty != MIR_TY_STRING)
 	)
+}
+
+// The LLVM attribute for the extension `c_ext` gives a C argument.
+fn ext_attr(ty UInt32) String {
+	ext := c_ext(ty)
+	if ext == C_EXT_ZERO { return " zeroext" }
+	if ext == C_EXT_SIGN { return " signext" }
+
+	return ""
 }
 
 fn int_bits(ty UInt32) Int {
@@ -3123,9 +3133,11 @@ fn emit_inst(
 				} else if is_extern_direct(pty) {
 					if pty == MIR_TY_BOOL {
 						lines.append(f"  %eb_{id}_{ai} = zext i1 %v{arg_id} to i8")
-						arg_strs.append(f"i8 %eb_{id}_{ai}")
+						arg_strs.append(f"i8{ext_attr(pty)} %eb_{id}_{ai}")
 					} else {
-						arg_strs.append(f"{llvm_ty(module, pty)} %v{arg_id}")
+						arg_strs.append(
+							f"{llvm_ty(module, pty)}{ext_attr(pty)} %v{arg_id}"
+						)
 					}
 				} else if pty >= MIR_TY_NULLABLE_BASE {
 					inner_id := pty - MIR_TY_NULLABLE_BASE
@@ -4608,6 +4620,11 @@ export fn emit_llvm_ir(module MirModule) String {
 						f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 16, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
 					)
 				}
+			} else if st.is_foreign {
+				// A C pointer: copied as plain bytes, never dropped.
+				lines.append(
+					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 8, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr {eq_sym}, ptr {hash_sym} \}"
+				)
 			} else if st.is_word {
 				lines.append(
 					f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 8, i32 8, i32 5, i32 0, ptr null, ptr null, ptr null, ptr null, ptr {eq_sym}, ptr {hash_sym} \}"
@@ -4826,9 +4843,9 @@ export fn emit_llvm_ir(module MirModule) String {
 				} else if is_extern_direct(pty) {
 					ptys.append(
 						if pty == MIR_TY_BOOL {
-							"i8"
+							f"i8{ext_attr(pty)}"
 						} else {
-							llvm_ty(module, pty)
+							f"{llvm_ty(module, pty)}{ext_attr(pty)}"
 						}
 					)
 				} else if pty >= MIR_TY_NULLABLE_BASE {

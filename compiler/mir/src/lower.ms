@@ -6704,6 +6704,7 @@ export fn lower_hir_with_own(
 			is_iface: s.is_iface,
 			iface_methods: s.iface_methods.clone(),
 			is_word: s.is_word,
+			is_foreign: s.is_foreign,
 			field_is_ptr: s.field_is_ptr.clone(),
 			field_looks: s.field_borrows.clone(),
 			close_fn: struct_close_fn_name(hir, s.id.to_int(), close_fns),

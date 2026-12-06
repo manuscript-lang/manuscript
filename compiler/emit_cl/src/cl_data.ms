@@ -663,6 +663,9 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				} else {
 					define_type_desc(c, did, 16, 8, 6, false, 0, false, 0)
 				}
+			} else if st.is_foreign {
+				// A C pointer: copied as plain bytes, never dropped.
+				define_type_desc(c, did, 8, 8, 6, false, 0, false, 0)
 			} else if st.is_word {
 				has_eq := st.eq_hook_fn != 0
 				eq_fid := declare_hook_fn(c, module, st.eq_hook_fn)

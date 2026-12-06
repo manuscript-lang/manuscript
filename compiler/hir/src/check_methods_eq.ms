@@ -821,8 +821,14 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 	return HIR_NONE
 }
 
+// A runtime word (BigInt, Decimal). A C pointer in an `extern type` the program
+// declares is not one: it compares, hashes and prints as the record holding its
+// address.
 export fn is_word_ty(cx Checker, ty UInt32) Bool {
-	return is_struct_ty(ty) and cx.hir.structs[struct_idx(ty)].is_word
+	if not is_struct_ty(ty) { return false }
+
+	st := cx.hir.structs[struct_idx(ty)]
+	return st.is_word and not st.is_foreign
 }
 
 fn hash_combine(var cx Checker, seed, next UInt32, move span Span) UInt32 {

@@ -164,6 +164,9 @@ export type HirStruct {
 	// A runtime object the program holds as one word it passes to the runtime as is
 	// (BigInt).
 	is_word, is_opaque Bool = false
+	// An `extern type` the program declares: a C pointer C owns, never dropped by
+	// Manuscript.
+	is_foreign Bool = false
 	iface_methods List[UInt32] = []
 	// For a monomorphized generic struct instance: the base template struct id
 	// (null when not an instance) and its concrete type arguments.
