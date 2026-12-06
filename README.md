@@ -153,7 +153,7 @@ irm https://manuscript-lang.github.io/manuscript/install.ps1 | iex
 Other ways to install:
 
 ```sh
-brew install manuscript-lang/manuscript/manuscript          # Homebrew (tap: packaging/homebrew)
+brew tap manuscript-lang/manuscript https://github.com/manuscript-lang/manuscript && brew install manuscript  # Homebrew
 docker run --rm ghcr.io/manuscript-lang/manuscript --version  # Docker image
 ```
 

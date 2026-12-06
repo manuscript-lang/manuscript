@@ -1,5 +1,5 @@
-# Homebrew formula template. Copy to Formula/manuscript.rb in the tap repository
-# (manuscript-lang/homebrew-manuscript) with `packaging/homebrew/render.sh <version>`.
+# Homebrew formula template. `packaging/homebrew/render.sh <version> > Formula/manuscript.rb`
+# fills in the release version and checksums; Formula/ in this repo is the tap.
 class Manuscript < Formula
   desc "Statically typed, natively compiled language"
   homepage "https://manuscript-lang.github.io/manuscript/"

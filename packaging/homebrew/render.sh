@@ -1,5 +1,5 @@
 #!/bin/sh
-# Writes the Homebrew formula for a release to stdout, with checksums read from the release's
+# Writes the Homebrew formula for a release to stdout (this repo's Formula/ is the tap), with checksums read from the release's
 # .sha256 files:  packaging/homebrew/render.sh 2026.12.0 > Formula/manuscript.rb
 set -eu
 version="${1:?usage: render.sh <release version>}"
