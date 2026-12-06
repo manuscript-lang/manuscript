@@ -14,8 +14,7 @@ export type List[T] {
 // are relative to the end.
 fn hold List[T].get_or(index Int, hold default T) &T {
 	count := self.length()
-	position := index
-	if index < 0 { position = count + index }
+	position := if index < 0 { count + index } else { index }
 	if position >= 0 and position < count { return self[position] }
 
 	return default

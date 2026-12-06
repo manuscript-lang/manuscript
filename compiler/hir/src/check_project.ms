@@ -213,6 +213,9 @@ fn check_bounds(var cx Checker, mod Module) Void {
 			}
 			var seen = Set[String]()
 			var def_subst = saved.clone()
+			if tag == NK_FN_DECL and mod.ast.extra[mod.ast.rhs(decl).to_int()] != 0 {
+				def_subst["Self"] = TY_INT
+			}
 
 			for idx in 0..infos.length() {
 				info := infos[idx]

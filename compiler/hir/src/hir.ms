@@ -246,7 +246,7 @@ export type HirFunc {
 	// The checker made this function for a runtime call (`msrt_panic`): no source
 	// declares it, and its span is the first call site. Tooling that lists declarations
 	// skips it.
-	synthetic Bool = false
+	synthetic, is_stdlib Bool = false
 	// A call never returns (the runtime's panic): control does not continue after it.
 	diverges Bool = false
 }

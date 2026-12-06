@@ -4472,7 +4472,18 @@ fn infer_generic_fn_call(
 		if bound != null {
 			targs.append(bound)
 		} else if k < infos.length() and infos[k].default != AST_NONE {
-			targs.append(resolve_in_module(cx, mi, callee_ast, infos[k].default))
+			saved_ts := cx.type_subst.clone()
+			for entry in inferred.entries() {
+				cx.type_subst[entry.key.clone()] = entry.value
+			}
+			if recv_ty != null {
+				cx.type_subst["Self"] = recv_ty
+			}
+
+			dt := resolve_in_module(cx, mi, callee_ast, infos[k].default)
+			cx.type_subst = saved_ts
+			inferred[tparams[k].clone()] = dt
+			targs.append(dt)
 		} else if call_span != null {
 			unbound.append(tparams[k].clone())
 			targs.append(TY_ERROR)
@@ -5470,6 +5481,20 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		if tag == NK_LET and cx.hir.tag(init) == HK_CLOSURE {
 			cx.closure_funcs[f"{cx.current_fn}#{id}"] = cx.hir.lhs(init)
 		}
+
+		if tag == NK_LET and cx.hir.tag(init) == HK_LOCAL_GET {
+			src_key := f"{cx.current_fn}#{cx.hir.lhs(init)}"
+			dst_key := f"{cx.current_fn}#{id}"
+			kc := cx.known_callees.get(src_key)
+			if kc != null { cx.known_callees[dst_key.clone()] = kc }
+
+			cf := cx.closure_funcs.get(src_key)
+			if cf != null { cx.closure_funcs[dst_key.clone()] = cf }
+			if cx.lenient_calls.contains(src_key) {
+				cx.lenient_calls[dst_key] = true
+			}
+		}
+
 		return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, init, span)
 	}
 
@@ -9636,7 +9661,7 @@ fn check_match_arms(
 		bty := branch_value_ty(cx.hir, body_hir)
 
 		if not discard_value {
-			if not has_res or res_ty == TY_NEVER {
+			if not has_res or res_ty == TY_NEVER or res_ty == TY_ANY {
 				if bty != TY_NEVER {
 					res_ty = bty
 					has_res = true
@@ -9647,18 +9672,21 @@ fn check_match_arms(
 			) {
 				res_ty = bty
 			} else if (
-				(
-					res_ty == TY_VOID
-					and bty != TY_VOID
-					and bty != TY_NEVER
-					and not cx.has_error_ty(bty)
+				bty != TY_ANY
+				and (
+					(
+						res_ty == TY_VOID
+						and bty != TY_VOID
+						and bty != TY_NEVER
+						and not cx.has_error_ty(bty)
+					)
+					or (
+						res_ty != TY_VOID
+						and bty == TY_VOID
+						and not cx.has_error_ty(res_ty)
+					)
+					or arms_disagree(res_ty, bty)
 				)
-				or (
-					res_ty != TY_VOID
-					and bty == TY_VOID
-					and not cx.has_error_ty(res_ty)
-				)
-				or arms_disagree(res_ty, bty)
 			) {
 				var arm_span = ast.span(body_ast).clone()
 
@@ -9796,6 +9824,41 @@ fn check_match_arms(
 	if is_enum_ty(res_ty) {
 		for body in arm_bodies {
 			retype_unfixed_case(cx, body, res_ty)
+		}
+	}
+
+	if is_list_ty(res_ty) or is_map_ty(res_ty) {
+		for body in arm_bodies {
+			var cur = body
+
+			if cx.hir.tag(cur) == HK_BLOCK and cx.hir.rhs(cur) > 0 {
+				last := (
+					cx
+					.hir
+					.extra[
+						cx.hir.lhs(cur).to_int() + cx.hir.rhs(
+							cur
+						).to_int() - 1
+					]
+				)
+				if cx.hir.ty(cur) == TY_ANY { cx.hir.tys[cur.to_int()] = res_ty }
+				cur = last
+			}
+
+			if cx.hir.tag(cur) == HK_EXPR_STMT {
+				if cx.hir.ty(cur) == TY_ANY { cx.hir.tys[cur.to_int()] = res_ty }
+				cur = cx.hir.lhs(cur)
+			}
+
+			if (
+				(
+					cx.hir.tag(cur) == HK_LIST_NEW
+					or cx.hir.tag(cur) == HK_MAP_NEW
+				)
+				and cx.hir.ty(cur) == TY_ANY
+			) {
+				cx.hir.tys[cur.to_int()] = res_ty
+			}
 		}
 	}
 

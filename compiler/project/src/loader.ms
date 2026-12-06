@@ -329,6 +329,15 @@ fn collect_manifest_seeds(
 	if exists(src_dir).get_or(false) {
 		collect_ms_files(src_dir, include_tests, seeds)?
 	}
+
+	if include_tests {
+		root_test := existing_canon(
+			normalize(join([manifest.root_dir.clone(), "test.ms"]))
+		)
+		if root_test != null and not seeds.contains(root_test) {
+			seeds.append(root_test)
+		}
+	}
 }
 
 fn topo_visit(
