@@ -1118,17 +1118,31 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			// (e.g. `promise` / `promise_when_idle`).
 			takes := i < modes.length() and modes[i] == 1
 			arg := self.hir.extra[ex + 1 + i]
-			fn_taken := (
-				not self.local_promises.contains(id)
-				and callee < self.fn_takes.length()
+			is_fn_taken := (
+				callee < self.fn_takes.length()
 				and i < self.fn_takes[callee].length()
 				and self.fn_takes[callee][i]
 			)
 
 			// A fresh value given to a lender becomes its result.
 			handed := i == self.lent_arg(id) and self.fresh(arg)
-			how := if takes or handed or fn_taken { USE_TAKE } else { USE_READ }
-			self.operand(arg, how)
+
+			if is_fn_taken and self.local_promises.contains(id) {
+				// A local promise borrows its closure's captures (`USE_READ`, not
+				// `owned_closures`), but the runtime task still owns and frees the
+				// closure shell itself — so do not emit `FE_TEMP` on a fresh
+				// `HK_CLOSURE`, and move a `HK_LOCAL_GET` closure temp.
+				if self.hir.tag(arg) == HK_CLOSURE {
+					self.capture(arg, USE_READ)
+				} else {
+					self.operand(arg, USE_TAKE)
+				}
+			} else {
+				fn_taken := not self.local_promises.contains(id) and is_fn_taken
+				how := if takes or handed or fn_taken { USE_TAKE } else { USE_READ }
+				self.operand(arg, how)
+			}
+
 			self.run(arg)
 		}
 
@@ -2505,6 +2519,7 @@ fn promise_captures_any(
 	pcall UInt32,
 	loop_locals Set[UInt32],
 	copies List[Bool],
+	closure_defs Map[UInt32, UInt32],
 ) Bool {
 	ex := hir.rhs(pcall).to_int()
 	if hir.extra[ex].to_int() == 0 { return false }
@@ -2513,6 +2528,12 @@ fn promise_captures_any(
 	while arg != HIR_NONE and hir.tag(arg) == HK_INLINE_SCOPE {
 		arg = hir.rhs(arg)
 	}
+
+	if arg != HIR_NONE and hir.tag(arg) == HK_LOCAL_GET {
+		init := closure_defs.get(hir.lhs(arg))
+		if init != null { arg = init }
+	}
+
 	if arg == HIR_NONE or hir.tag(
 		arg
 	) != HK_CLOSURE { return false }
@@ -2548,6 +2569,7 @@ fn mark_loop_captured_promises(
 	id UInt32,
 	loop_locals Set[UInt32],
 	copies List[Bool],
+	var closure_defs Map[UInt32, UInt32],
 	var bad Set[UInt32],
 ) Void {
 	if id == HIR_NONE { return }
@@ -2557,34 +2579,69 @@ fn mark_loop_captured_promises(
 	rhs := hir.rhs(id)
 
 	if tag == HK_WHILE {
-		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, closure_defs, bad)
 
 		var inner = loop_locals.clone()
 		collect_loop_declared_locals(hir, rhs, inner)
-		mark_loop_captured_promises(hir, rhs, inner, copies, bad)
+		mark_loop_captured_promises(hir, rhs, inner, copies, closure_defs, bad)
 		return
 	}
 
 	if tag == HK_FOR_LIST {
 		ex := rhs.to_int()
-		mark_loop_captured_promises(hir, hir.extra[ex], loop_locals, copies, bad)
+		mark_loop_captured_promises(
+			hir,
+			hir.extra[ex],
+			loop_locals,
+			copies,
+			closure_defs,
+			bad,
+		)
 
 		var inner = loop_locals.clone()
 		inner.add(lhs)
 		collect_loop_declared_locals(hir, hir.extra[ex + 1], inner)
-		mark_loop_captured_promises(hir, hir.extra[ex + 1], inner, copies, bad)
+		mark_loop_captured_promises(
+			hir,
+			hir.extra[ex + 1],
+			inner,
+			copies,
+			closure_defs,
+			bad,
+		)
 		return
 	}
 
 	if tag == HK_FOR_RANGE {
 		ex := rhs.to_int()
-		mark_loop_captured_promises(hir, hir.extra[ex], loop_locals, copies, bad)
-		mark_loop_captured_promises(hir, hir.extra[ex + 1], loop_locals, copies, bad)
+		mark_loop_captured_promises(
+			hir,
+			hir.extra[ex],
+			loop_locals,
+			copies,
+			closure_defs,
+			bad,
+		)
+		mark_loop_captured_promises(
+			hir,
+			hir.extra[ex + 1],
+			loop_locals,
+			copies,
+			closure_defs,
+			bad,
+		)
 
 		var inner = loop_locals.clone()
 		inner.add(lhs)
 		collect_loop_declared_locals(hir, hir.extra[ex + 2], inner)
-		mark_loop_captured_promises(hir, hir.extra[ex + 2], inner, copies, bad)
+		mark_loop_captured_promises(
+			hir,
+			hir.extra[ex + 2],
+			inner,
+			copies,
+			closure_defs,
+			bad,
+		)
 		return
 	}
 
@@ -2597,6 +2654,7 @@ fn mark_loop_captured_promises(
 				hir.extra[ex + i],
 				loop_locals,
 				copies,
+				closure_defs,
 				bad,
 			)
 		}
@@ -2604,16 +2662,30 @@ fn mark_loop_captured_promises(
 	}
 
 	if tag == HK_IF {
-		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, closure_defs, bad)
 
 		ex := rhs.to_int()
-		mark_loop_captured_promises(hir, hir.extra[ex], loop_locals, copies, bad)
-		mark_loop_captured_promises(hir, hir.extra[ex + 1], loop_locals, copies, bad)
+		mark_loop_captured_promises(
+			hir,
+			hir.extra[ex],
+			loop_locals,
+			copies,
+			closure_defs,
+			bad,
+		)
+		mark_loop_captured_promises(
+			hir,
+			hir.extra[ex + 1],
+			loop_locals,
+			copies,
+			closure_defs,
+			bad,
+		)
 		return
 	}
 
 	if tag == HK_MATCH {
-		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, closure_defs, bad)
 
 		ex := rhs.to_int()
 		ac := hir.extra[ex].to_int()
@@ -2626,6 +2698,7 @@ fn mark_loop_captured_promises(
 				hir.extra[at + 3 + bc * 2],
 				loop_locals,
 				copies,
+				closure_defs,
 				bad,
 			)
 			at += 4 + bc * 2
@@ -2638,7 +2711,13 @@ fn mark_loop_captured_promises(
 		if (
 			not loop_locals.is_empty()
 			and unwrap_promise_hk_call(hir, id) == id
-			and promise_captures_any(hir, id, loop_locals, copies)
+			and promise_captures_any(
+				hir,
+				id,
+				loop_locals,
+				copies,
+				closure_defs,
+			)
 		) {
 			bad.add(id)
 		}
@@ -2651,6 +2730,7 @@ fn mark_loop_captured_promises(
 				hir.extra[ex + 1 + i],
 				loop_locals,
 				copies,
+				closure_defs,
 				bad,
 			)
 		}
@@ -2667,6 +2747,7 @@ fn mark_loop_captured_promises(
 				hir.extra[first + 1 + i],
 				loop_locals,
 				copies,
+				closure_defs,
 				bad,
 			)
 		}
@@ -2682,6 +2763,7 @@ fn mark_loop_captured_promises(
 				hir.extra[ex + 1 + i],
 				loop_locals,
 				copies,
+				closure_defs,
 				bad,
 			)
 		}
@@ -2689,27 +2771,58 @@ fn mark_loop_captured_promises(
 	}
 
 	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET or tag == HK_INLINE_SCOPE {
-		mark_loop_captured_promises(hir, rhs, loop_locals, copies, bad)
+		if tag == HK_LOCAL_DEF and rhs != HIR_NONE {
+			var cur = rhs
+			while cur != HIR_NONE and hir.tag(cur) == HK_INLINE_SCOPE {
+				cur = hir.rhs(cur)
+			}
+			if cur != HIR_NONE and hir.tag(cur) == HK_CLOSURE {
+				closure_defs[lhs] = cur
+			}
+		}
+
+		mark_loop_captured_promises(hir, rhs, loop_locals, copies, closure_defs, bad)
 		return
 	}
 
 	if tag == HK_LIST_APPEND or tag == HK_PTR_STORE {
-		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
-		mark_loop_captured_promises(hir, rhs, loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, closure_defs, bad)
+		mark_loop_captured_promises(hir, rhs, loop_locals, copies, closure_defs, bad)
 		return
 	}
 
 	if tag == HK_FIELD_SET {
 		ex := rhs.to_int()
-		mark_loop_captured_promises(hir, hir.extra[ex + 1], loop_locals, copies, bad)
+		mark_loop_captured_promises(
+			hir,
+			hir.extra[ex + 1],
+			loop_locals,
+			copies,
+			closure_defs,
+			bad,
+		)
 		return
 	}
 
 	if tag == HK_MAP_SET {
 		ex := rhs.to_int()
-		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
-		mark_loop_captured_promises(hir, hir.extra[ex], loop_locals, copies, bad)
-		mark_loop_captured_promises(hir, hir.extra[ex + 1], loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, closure_defs, bad)
+		mark_loop_captured_promises(
+			hir,
+			hir.extra[ex],
+			loop_locals,
+			copies,
+			closure_defs,
+			bad,
+		)
+		mark_loop_captured_promises(
+			hir,
+			hir.extra[ex + 1],
+			loop_locals,
+			copies,
+			closure_defs,
+			bad,
+		)
 		return
 	}
 
@@ -2722,7 +2835,7 @@ fn mark_loop_captured_promises(
 		or tag == HK_RES_ERR
 		or tag == HK_IFACE_BOX
 	) {
-		mark_loop_captured_promises(hir, lhs, loop_locals, copies, bad)
+		mark_loop_captured_promises(hir, lhs, loop_locals, copies, closure_defs, bad)
 		return
 	}
 }
@@ -2731,8 +2844,16 @@ fn local_promise_calls(hir HirModule, func HirFunc, copies List[Bool]) Set[UInt3
 	var out = Set[UInt32]()
 	if func.body == HIR_NONE { return out }
 
+	var closure_defs = Map[UInt32, UInt32]()
 	var loop_captured = Set[UInt32]()
-	mark_loop_captured_promises(hir, func.body, Set[UInt32](), copies, loop_captured)
+	mark_loop_captured_promises(
+		hir,
+		func.body,
+		Set[UInt32](),
+		copies,
+		closure_defs,
+		loop_captured,
+	)
 
 	var promise_defs = Map[UInt32, UInt32]()
 	var promise_lists = Map[UInt32, List[UInt32]]()
