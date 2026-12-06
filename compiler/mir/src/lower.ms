@@ -369,6 +369,7 @@ type LowerFn {
 	max_declared_lid UInt32 = 0
 	user_locals List[Bool] = []
 	loop_deferred_depths List[Int] = []
+	unwind_block_cache Map[String, UInt32] = Map[String, UInt32]()
 }
 
 type DeferredClose {
@@ -484,22 +485,47 @@ fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UI
 	) or self.unwinding_fns.length() < 5 { return result }
 
 	set := self.func.emit(self.cur, MOP_UNWINDING, TY_BOOL, 0, 0, span.clone())
-	exit_blk := self.func.new_block()
 	go_on := self.func.new_block()
-	bex := self.func.push_extra(exit_blk)
-	_e := self.func.push_extra(go_on)
-	self.func.terminate(self.cur, MOP_BRIF, set, bex, span.clone())
-	self.cur = exit_blk
 
 	// Inside `close_at_unwind`, a faulting close must still run `shield_out` and let
 	// the outer unwind cascade close and drop every remaining live local.
 	if self.unwind_close_cont != MIR_NONE {
-		self.func.terminate(self.cur, MOP_JMP, self.unwind_close_cont, 0, span.clone())
+		bex := self.func.push_extra(self.unwind_close_cont)
+		_e := self.func.push_extra(go_on)
+		self.func.terminate(self.cur, MOP_BRIF, set, bex, span.clone())
 		self.cur = go_on
 		return result
 	}
 
 	sites := (self.unwind_drops.get(node) or List[DropSite]()).clone()
+	var cache_key = ""
+	for pi in 0..self.pend_local.length() {
+		cache_key += f"p{self.pend_local[pi]}:{self.pend_flag[pi]},"
+	}
+
+	for site in sites {
+		cflag := if site.conditional { 1 } else { 0 }
+		cache_key += f"s{site.local_id}:{cflag},"
+	}
+
+	cached := self.unwind_block_cache.get(cache_key)
+
+	if cached != null {
+		bex := self.func.push_extra(cached)
+		_e := self.func.push_extra(go_on)
+		self.func.terminate(self.cur, MOP_BRIF, set, bex, span.clone())
+		self.cur = go_on
+		return result
+	}
+
+	exit_blk := self.func.new_block()
+	self.unwind_block_cache[cache_key] = exit_blk
+
+	bex := self.func.push_extra(exit_blk)
+	_e := self.func.push_extra(go_on)
+	self.func.terminate(self.cur, MOP_BRIF, set, bex, span.clone())
+	self.cur = exit_blk
+
 	pause_fn := self.unwinding_fns[1]
 	resume_fn := self.unwinding_fns[2]
 	none_ex := self.func.push_extra(0)
@@ -516,26 +542,43 @@ fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UI
 		if not self.drops_enabled or lid.to_int() >= self.func.local_types.length() { continue }
 
 		lty := self.func.local_types[lid.to_int()]
-		cfid := self.close_fns.get(lty)
-
-		if cfid != null {
-			cf := hir.funcs[cfid.to_int()]
-			if (
-				not cf.name.starts_with("__struct_close_")
-				and (
-					cf.param_is_var.is_empty()
-					or not cf.param_is_var[0]
-				)
-			) {
-				continue
-			}
-		}
-
 		fid := if site.conditional {
 			self.drop_flags.get(lid) or MIR_NONE
 		} else {
 			MIR_NONE
 		}
+
+		if type_has_close(hir, self.close_fns, lty, 0) {
+			if not self.unwind_closes.contains(
+				lid
+			) { continue }
+			if hir_type_fully_moved_by_close(hir, self.close_fns, lty, 0) { continue }
+
+			if fid != MIR_NONE {
+				flag_v := self.func.emit(
+					self.cur,
+					MOP_LOCAL_LOAD,
+					TY_BOOL,
+					fid,
+					0,
+					span.clone(),
+				)
+				drop_blk := self.func.new_block()
+				skip_blk := self.func.new_block()
+				dbex := self.func.push_extra(drop_blk)
+				_de := self.func.push_extra(skip_blk)
+				self.func.terminate(self.cur, MOP_BRIF, flag_v, dbex, span.clone())
+				self.cur = drop_blk
+				self.emit_unclosed_drop_local(hir, lty, lid, span.clone(), 0)
+				self.func.terminate(self.cur, MOP_JMP, skip_blk, 0, span.clone())
+				self.cur = skip_blk
+			} else {
+				self.emit_unclosed_drop_local(hir, lty, lid, span.clone(), 0)
+			}
+
+			continue
+		}
+
 		_d := self.func.emit(self.cur, MOP_DROP, lty, lid, fid, span.clone())
 	}
 
@@ -566,7 +609,13 @@ fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UI
 // is closed only when its flag says it is still live.
 fn var LowerFn.close_at_unwind(hir HirModule, site DropSite, move span Span) Void {
 	stmt := self.unwind_closes.get(site.local_id)
-	if stmt == null { return }
+	lid_i := site.local_id.to_int()
+	has_temp_close := (
+		stmt == null
+		and lid_i < self.func.local_types.length()
+		and type_has_close(hir, self.close_fns, self.func.local_types[lid_i], 0)
+	)
+	if stmt == null and not has_temp_close { return }
 
 	shield_in := self.unwinding_fns[3]
 	shield_out := self.unwinding_fns[4]
@@ -594,7 +643,19 @@ fn var LowerFn.close_at_unwind(hir HirModule, site DropSite, move span Span) Voi
 	_i := self.func.emit(self.cur, MOP_CALL, TY_VOID, shield_in, none_ex, span.clone())
 	prev_cont := self.unwind_close_cont
 	self.unwind_close_cont = shield_out_blk
-	self.lower_stmt(hir, stmt)
+
+	if stmt != null {
+		self.lower_stmt(hir, stmt)
+	} else {
+		self.emit_close_temp(
+			hir,
+			self.func.local_types[lid_i],
+			site.local_id,
+			span.clone(),
+			0,
+		)
+	}
+
 	self.unwind_close_cont = prev_cont
 	if not self.func.is_terminated(self.cur) {
 		self.func.terminate(self.cur, MOP_JMP, shield_out_blk, 0, span.clone())
@@ -3107,9 +3168,28 @@ fn var LowerFn.emit_list_set_node(hir HirModule, node UInt32, move span Span) Vo
 	)
 	mex := self.func.push_extra(iv)
 	_v := self.func.push_extra(vv)
+	incoming_mark := self.pend_local.length()
+
+	if has_close or needs_drop {
+		v_loc := self.func.add_local(ety)
+		_vs := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			v_loc,
+			vv,
+			span.clone(),
+		)
+		self.pend_local.append(v_loc)
+		self.pend_ty.append(ety)
+		self.pend_flag.append(MIR_NONE)
+	}
 
 	if has_close or needs_drop {
 		old := self.func.emit(self.cur, MOP_LIST_SET, ety, pv, mex, span.clone())
+		_ac := self.after_call(hir, node, old, span.clone())
+		self.forget_temps(incoming_mark)
+
 		old_loc := self.func.add_local(ety)
 		_os := self.func.emit(
 			self.cur,
@@ -3126,7 +3206,8 @@ fn var LowerFn.emit_list_set_node(hir HirModule, node UInt32, move span Span) Vo
 			_d := self.func.emit(self.cur, MOP_DROP, ety, old_loc, MIR_NONE, span)
 		}
 	} else {
-		_s := self.func.emit(self.cur, MOP_LIST_SET, TY_VOID, pv, mex, span)
+		_s := self.func.emit(self.cur, MOP_LIST_SET, TY_VOID, pv, mex, span.clone())
+		_ac := self.after_call(hir, node, MIR_NONE, span)
 	}
 }
 
@@ -3637,8 +3718,14 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		rv := self.lower_expr(hir, hir.lhs(node))
 
 		// The error moves out of the result, so the result's own temporary stays out of
-		// the drops on the error path.
-		owned := if self.pend_local.length() > try_mark { 1 } else { 0 }
+		// the drops on the error path. Only skip the top pending temp when `lhs` itself
+		// registered one; earlier entries belong to sub-expression temporaries (such as
+		// borrowed call arguments) that must still close and drop on early error
+		// return.
+		owned := if (
+			self.temp_nodes.contains(hir.lhs(node))
+			and self.pend_local.length() > try_mark
+		) { 1 } else { 0 }
 		is_ok := self.func.emit(self.cur, MOP_RES_IS_OK, TY_BOOL, rv, 0, span.clone())
 		ok_blk := self.func.new_block()
 		err_blk := self.func.new_block()
@@ -3804,7 +3891,8 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		}
 
 		iv := self.lower_expr(hir, hir.rhs(node))
-		return self.func.emit(self.cur, MOP_LIST_GET, ty, lv, iv, span)
+		res := self.func.emit(self.cur, MOP_LIST_GET, ty, lv, iv, span.clone())
+		return self.after_call(hir, node, res, span)
 	}
 
 	if tag == HK_LIST_CLEAR {
@@ -4313,6 +4401,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 		if ety != TY_VOID and type_has_close(hir, self.close_fns, ety, 0) {
 			old := self.func.emit(self.cur, MOP_LIST_REMOVE, ety, pv, iv, span.clone())
+			_ac := self.after_call(hir, node, old, span.clone())
 			old_loc := self.func.add_local(ety)
 			_os := self.func.emit(
 				self.cur,
@@ -4326,7 +4415,8 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			return MIR_NONE
 		}
 
-		return self.func.emit(self.cur, MOP_LIST_REMOVE, TY_VOID, pv, iv, span)
+		res := self.func.emit(self.cur, MOP_LIST_REMOVE, TY_VOID, pv, iv, span.clone())
+		return self.after_call(hir, node, res, span)
 	}
 
 	if tag == HK_LIST_SET {
@@ -4339,9 +4429,44 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		ex := hir.rhs(node).to_int()
 		iv := self.lower_expr(hir, hir.extra[ex])
 		vv := self.lower_expr(hir, hir.extra[ex + 1])
+		lty := hir.ty(hir.lhs(node))
+		ety := if lty >= MIR_TY_LIST_BASE and lty < MIR_TY_MAP_BASE {
+			hir.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+		} else {
+			TY_VOID
+		}
+		has_close := ety != TY_VOID and type_has_close(hir, self.close_fns, ety, 0)
+		needs_drop := (
+			self.drops_enabled
+			and (
+				ety == MIR_TY_STRING
+				or ety == MIR_TY_BYTES
+				or ety >= MIR_TY_STRUCT_BASE
+			)
+		)
+		incoming_mark := self.pend_local.length()
+
+		if has_close or needs_drop {
+			v_loc := self.func.add_local(ety)
+			_vs := self.func.emit(
+				self.cur,
+				MOP_LOCAL_STORE,
+				TY_VOID,
+				v_loc,
+				vv,
+				span.clone(),
+			)
+			self.pend_local.append(v_loc)
+			self.pend_ty.append(ety)
+			self.pend_flag.append(MIR_NONE)
+		}
+
 		mex := self.func.push_extra(iv)
 		_v := self.func.push_extra(vv)
-		return self.func.emit(self.cur, MOP_LIST_INSERT, TY_VOID, pv, mex, span)
+		res := self.func.emit(self.cur, MOP_LIST_INSERT, TY_VOID, pv, mex, span.clone())
+		_ac := self.after_call(hir, node, res, span)
+		self.forget_temps(incoming_mark)
+		return res
 	}
 
 	if tag == HK_LIST_REPEAT {

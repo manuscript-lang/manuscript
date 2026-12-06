@@ -937,6 +937,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	) {
 		self.operand(lhs, USE_READ)
 		self.operand(rhs, USE_READ)
+		if tag == HK_LIST_GET { self.emit(FE_UNWIND, NO_PLACE, id) }
 		return
 	}
 
@@ -1011,6 +1012,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_LIST_REMOVE or tag == HK_MAP_REMOVE or tag == HK_LIST_SORT_CMP {
 		self.operand(lhs, USE_MUTATE)
 		self.operand(rhs, USE_READ)
+		if tag == HK_LIST_REMOVE { self.emit(FE_UNWIND, NO_PLACE, id) }
 		return
 	}
 
@@ -1060,11 +1062,15 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			and self.entry_views.contains(self.hir.lhs(put))
 		) {
 			self.operand(put, USE_READ)
+			if tag == HK_LIST_SET { self.emit(FE_UNWIND, NO_PLACE, id) }
 			return
 		}
 
 		self.operand(put, USE_TAKE)
 		self.operand(lhs, USE_MUTATE)
+		if tag == HK_LIST_SET or tag == HK_LIST_INSERT {
+			self.emit(FE_UNWIND, NO_PLACE, id)
+		}
 		return
 	}
 

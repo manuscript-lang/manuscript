@@ -444,22 +444,25 @@ fn emit_list_mutator(
 		ety := cx.list_elem(rty)
 		tag_n := cx.hir.tags.length()
 		idx_id := cx.declare_compiler(f"__lrp_i_{tag_n}", TY_INT, false)
+		val_id := cx.declare_compiler(f"__lrp_v_{tag_n}", ety, false)
 		old_id := cx.declare_compiler(f"__lrp_o_{tag_n}", ety, false)
 		d_idx := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, args[0], span.clone())
+		val_h := coerce_expr(cx, args[1], ety, span.clone())
+		d_val := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, val_id, val_h, span.clone())
 		g_l0 := list_read(cx, recv_local, recv_val, rty, span.clone())
 		g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 		old_v := cx.hir.add_node(HK_LIST_GET, ety, g_l0, g_i0, span.clone())
 		d_old := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, old_id, old_v, span.clone())
-		val_h := coerce_expr(cx, args[1], ety, span.clone())
 		g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		g_v1 := cx.hir.add_node(HK_LOCAL_GET, ety, val_id, 0, span.clone())
 		hex := cx.hir.push_extra(g_i1)
-		_v := cx.hir.push_extra(val_h)
+		_v := cx.hir.push_extra(g_v1)
 		set_h := cx.hir.add_node(HK_LIST_SET, TY_VOID, ptr_h, hex, span.clone())
 		cx.hir.raw_list_sets.add(set_h)
 
 		g_old := cx.hir.add_node(HK_LOCAL_GET, ety, old_id, 0, span.clone())
 		fin := cx.hir.add_node(HK_EXPR_STMT, ety, g_old, 0, span.clone())
-		return cx.emit_block_expr(ety, [d_idx, d_old, set_h, fin], span)
+		return cx.emit_block_expr(ety, [d_idx, d_val, d_old, set_h, fin], span)
 	}
 
 	if mname == "swap" and argc == 2 and has_place {

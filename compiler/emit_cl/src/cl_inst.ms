@@ -1260,6 +1260,69 @@ fn emit_list_op(
 
 	if op == MOP_LIST_GET {
 		elem_ty := ty
+
+		if rt.runtime and i + 1 < f.ops.length() and f.ops[i + 1] == MOP_UNWINDING {
+			list_ptr := cx.vals[a.to_int()]
+			idx_val := cx.vals[bv.to_int()]
+			len_v := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 8)
+			wrapped := ms_cl_binary(b, CL_IADD, idx_val, len_v)
+			outside := ms_cl_icmp(b, CL_UGE, idx_val, len_v)
+			still := ms_cl_icmp(b, CL_UGE, wrapped, len_v)
+			oob := ms_cl_binary(b, CL_BAND, outside, still)
+			empty List[UInt32] := []
+			trap_blk := ms_cl_block_new(b)
+			ok_blk := ms_cl_block_new(b)
+			done_blk := ms_cl_block_new(b)
+			r_cl_ty := if is_scalar_ty(elem_ty) { cl_scalar_ty(elem_ty) } else { CL_I64 }
+			res_param := ms_cl_block_param_add(b, done_blk, r_cl_ty)
+			ms_cl_brif(b, oob, trap_blk, empty, ok_blk, empty)
+			ms_cl_cold(b, trap_blk)
+			ms_cl_enter(b, trap_blk)
+
+			_p := ms_cl_call(
+				b,
+				rt_declare(
+					rt,
+					"msrt_post_index",
+					[CL_I64, CL_I64],
+					CL_NO_RET,
+				),
+				[idx_val, len_v],
+				0,
+			)
+			zv := zero_val(b, module, elem_ty)
+			ms_cl_jump(b, done_blk, [zv])
+			ms_cl_enter(b, ok_blk)
+
+			idx := ms_cl_select(b, outside, wrapped, idx_val)
+			data_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 0)
+			elem_sz := type_layout(module, elem_ty).size
+			ep := if elem_sz == 1 {
+				ms_cl_binary(b, CL_IADD, data_ptr, idx)
+			} else {
+				ms_cl_binary(
+					b,
+					CL_IADD,
+					data_ptr,
+					ms_cl_binary(
+						b,
+						CL_IMUL,
+						idx,
+						ms_cl_iconst(
+							b,
+							CL_I64,
+							elem_sz.to_int(),
+						),
+					),
+				)
+			}
+			lv := load_val(b, module, elem_ty, ep, 0)
+			ms_cl_jump(b, done_blk, [lv])
+			ms_cl_enter(b, done_blk)
+			cx.vals[i] = res_param
+			return true
+		}
+
 		ep := emit_list_elem_ptr(
 			b,
 			module,
@@ -1288,6 +1351,91 @@ fn emit_list_op(
 	if op == MOP_LIST_SET {
 		ex := bv.to_int()
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
+
+		if rt.runtime and i + 1 < f.ops.length() and f.ops[i + 1] == MOP_UNWINDING {
+			list_ptr := cx.vals[a.to_int()]
+			idx_val := cx.vals[f.extra[ex].to_int()]
+			val_v := cx.vals[f.extra[ex + 1].to_int()]
+			len_v := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 8)
+			wrapped := ms_cl_binary(b, CL_IADD, idx_val, len_v)
+			outside := ms_cl_icmp(b, CL_UGE, idx_val, len_v)
+			still := ms_cl_icmp(b, CL_UGE, wrapped, len_v)
+			oob := ms_cl_binary(b, CL_BAND, outside, still)
+			empty List[UInt32] := []
+			trap_blk := ms_cl_block_new(b)
+			ok_blk := ms_cl_block_new(b)
+			done_blk := ms_cl_block_new(b)
+			var res_param UInt32 = 0
+
+			if ty != MIR_TY_VOID {
+				r_cl_ty := if is_scalar_ty(ty) { cl_scalar_ty(ty) } else { CL_I64 }
+				res_param = ms_cl_block_param_add(b, done_blk, r_cl_ty)
+			}
+
+			ms_cl_brif(b, oob, trap_blk, empty, ok_blk, empty)
+			ms_cl_cold(b, trap_blk)
+			ms_cl_enter(b, trap_blk)
+
+			_p := ms_cl_call(
+				b,
+				rt_declare(
+					rt,
+					"msrt_post_index",
+					[CL_I64, CL_I64],
+					CL_NO_RET,
+				),
+				[idx_val, len_v],
+				0,
+			)
+
+			if ty != MIR_TY_VOID {
+				zv := zero_val(b, module, ty)
+				ms_cl_jump(b, done_blk, [zv])
+			} else {
+				ms_cl_jump(b, done_blk, empty)
+			}
+
+			ms_cl_enter(b, ok_blk)
+
+			idx := ms_cl_select(b, outside, wrapped, idx_val)
+			data_ptr := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, list_ptr, 0)
+			elem_sz := type_layout(module, elem_ty).size
+			ep := if elem_sz == 1 {
+				ms_cl_binary(b, CL_IADD, data_ptr, idx)
+			} else {
+				ms_cl_binary(
+					b,
+					CL_IADD,
+					data_ptr,
+					ms_cl_binary(
+						b,
+						CL_IMUL,
+						idx,
+						ms_cl_iconst(
+							b,
+							CL_I64,
+							elem_sz.to_int(),
+						),
+					),
+				)
+			}
+
+			if ty != MIR_TY_VOID {
+				old_v := load_val(b, module, ty, ep, 0)
+				store_val(b, module, elem_ty, val_v, ep, 0)
+				ms_cl_jump(b, done_blk, [old_v])
+			} else {
+				store_val(b, module, elem_ty, val_v, ep, 0)
+				ms_cl_jump(b, done_blk, empty)
+			}
+
+			ms_cl_enter(b, done_blk)
+			if ty != MIR_TY_VOID {
+				cx.vals[i] = res_param
+			}
+			return true
+		}
+
 		ep := emit_list_elem_ptr(
 			b,
 			module,
@@ -1490,9 +1638,25 @@ fn emit_list_op(
 				0,
 			)
 			dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, taken, 0)
-			cx.vals[i] = load_val(b, module, ty, dp, 0)
+			has_dp := ms_cl_icmp(b, CL_NE, dp, ms_cl_iconst(b, CL_I64, 0))
+			empty List[UInt32] := []
+			load_blk := ms_cl_block_new(b)
+			nil_blk := ms_cl_block_new(b)
+			done_blk := ms_cl_block_new(b)
+			r_cl_ty := if is_scalar_ty(ty) { cl_scalar_ty(ty) } else { CL_I64 }
+			res_param := ms_cl_block_param_add(b, done_blk, r_cl_ty)
+			ms_cl_brif(b, has_dp, load_blk, empty, nil_blk, empty)
+			ms_cl_enter(b, load_blk)
 
+			lv := load_val(b, module, ty, dp, 0)
 			_fr := ms_cl_call(b, rt_free(rt), [dp], 0)
+			ms_cl_jump(b, done_blk, [lv])
+			ms_cl_enter(b, nil_blk)
+
+			zv := zero_val(b, module, ty)
+			ms_cl_jump(b, done_blk, [zv])
+			ms_cl_enter(b, done_blk)
+			cx.vals[i] = res_param
 			return true
 		}
 

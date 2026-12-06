@@ -1058,6 +1058,7 @@ fn emit_index_check(
 	idx,
 	ln String,
 	var lines List[String],
+	fall_done Bool = false,
 ) Void {
 	lines.append(f"  %il{id} = icmp ult i64 {idx}, {ln}")
 	lines.append(f"  br i1 %il{id}, label %in{id}, label %wr{id}, !prof !{LIKELY_NODE}")
@@ -1073,7 +1074,12 @@ fn emit_index_check(
 		lines.append(
 			f"  notail call void @msrt_post_index(i64 {idx}, i64 {ln}) nomerge"
 		)
-		lines.append(leave_text(module, f))
+
+		if fall_done {
+			lines.append(f"  br label %done{id}")
+		} else {
+			lines.append(leave_text(module, f))
+		}
 	} else {
 		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
 		lines.append("  unreachable")
@@ -1092,6 +1098,7 @@ fn emit_list_op(
 	a,
 	b UInt32,
 	var lines List[String],
+	next_is_unwind Bool = false,
 ) Bool {
 	if op == MOP_LIST_NEW {
 		lines.append(f"  %v{id} = insertvalue %MsList zeroinitializer, i64 0, 1")
@@ -1167,12 +1174,25 @@ fn emit_list_op(
 	if op == MOP_LIST_GET {
 		ety := llvm_ty(module, ty)
 		lines.append(f"  %ln{id} = extractvalue %MsList %v{a}, 1")
-		emit_index_check(module, f, id, f"%v{b}", f"%ln{id}", lines)
+
+		fall := module.uses_runtime and next_is_unwind
+		emit_index_check(module, f, id, f"%v{b}", f"%ln{id}", lines, fall)
 		lines.append(f"  %dp{id} = extractvalue %MsList %v{a}, 0")
 		lines.append(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
 		)
-		lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
+
+		if fall {
+			lines.append(f"  %lv{id} = load {ety}, ptr %ep{id}")
+			lines.append(f"  br label %done{id}")
+			lines.append(f"done{id}:")
+			lines.append(
+				f"  %v{id} = phi {ety} [ zeroinitializer, %trap{id} ], [ %lv{id}, %ok{id} ]"
+			)
+		} else {
+			lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
+		}
+
 		return true
 	}
 
@@ -1196,15 +1216,33 @@ fn emit_list_op(
 		val_v := f.extra[ex + 1]
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
-		emit_index_check(module, f, id, f"%v{idx_v}", f"%ln{id}", lines)
+
+		fall := module.uses_runtime and next_is_unwind
+		emit_index_check(module, f, id, f"%v{idx_v}", f"%ln{id}", lines, fall)
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
 		)
-		if ty != MIR_TY_VOID {
-			lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
+
+		if fall {
+			if ty != MIR_TY_VOID {
+				lines.append(f"  %ov{id} = load {ety}, ptr %ep{id}")
+			}
+			lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
+			lines.append(f"  br label %done{id}")
+			lines.append(f"done{id}:")
+			if ty != MIR_TY_VOID {
+				lines.append(
+					f"  %v{id} = phi {ety} [ zeroinitializer, %trap{id} ], [ %ov{id}, %ok{id} ]"
+				)
+			}
+		} else {
+			if ty != MIR_TY_VOID {
+				lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
+			}
+			lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
 		}
-		lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
+
 		return true
 	}
 
@@ -1365,8 +1403,18 @@ fn emit_list_op(
 				f"  call void @msrt_list_remove_take(ptr %v{a}, ptr {ed}, i64 %v{b}, ptr %tk{id})"
 			)
 			lines.append(f"  %tp{id} = load ptr, ptr %tk{id}")
-			lines.append(f"  %v{id} = load {ety}, ptr %tp{id}")
+			lines.append(f"  %tn{id} = icmp ne ptr %tp{id}, null")
+			lines.append(f"  br i1 %tn{id}, label %rm_ok{id}, label %rm_nil{id}")
+			lines.append(f"rm_ok{id}:")
+			lines.append(f"  %rv{id} = load {ety}, ptr %tp{id}")
 			lines.append(f"  call void @{free_fn(module)}(ptr %tp{id})")
+			lines.append(f"  br label %rm_done{id}")
+			lines.append(f"rm_nil{id}:")
+			lines.append(f"  br label %rm_done{id}")
+			lines.append(f"rm_done{id}:")
+			lines.append(
+				f"  %v{id} = phi {ety} [ %rv{id}, %rm_ok{id} ], [ zeroinitializer, %rm_nil{id} ]"
+			)
 			return true
 		}
 
@@ -1754,6 +1802,7 @@ fn emit_inst(
 	f_idx Int,
 	id UInt32,
 	var lines List[String],
+	next_is_unwind Bool = false,
 ) Void {
 	i := id.to_int()
 	op := f.ops[i]
@@ -1767,7 +1816,7 @@ fn emit_inst(
 	}
 
 	if emit_str_op(f, op, id, a, b, lines) { return }
-	if emit_list_op(module, f, op, ty, id, a, b, lines) { return }
+	if emit_list_op(module, f, op, ty, id, a, b, lines, next_is_unwind) { return }
 	if emit_map_op(module, f, op, ty, id, a, b, lines) { return }
 
 	if op == MOP_FIELD_ADDR and is_boxed_opt(module, f.tys[a.to_int()]) {
@@ -4118,9 +4167,14 @@ fn emit_func_with_dbg(
 		var last_loc_line = -1
 		var last_loc_scope = -1
 
-		for id in blk.insts {
+		for ii in 0..blk.insts.length() {
+			id := blk.insts[ii]
+			next_is_unwind := (
+				ii + 1 < blk.insts.length()
+				and f.ops[blk.insts[ii + 1].to_int()] == MOP_UNWINDING
+			)
 			before := lines.length()
-			emit_inst(module, f, f_idx, id, lines)
+			emit_inst(module, f, f_idx, id, lines, next_is_unwind)
 
 			if sp_id != 0 {
 				var inner_scope = mir_scope_of(f, id).to_int()
