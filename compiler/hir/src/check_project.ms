@@ -511,7 +511,12 @@ fn check_all_defaults(
 					var uses_local = false
 
 					for ni in start_n..cx.hir.tags.length() {
-						if cx.hir.tags[ni] == HK_LOCAL_GET {
+						if (
+							cx.hir.tags[ni] == HK_LOCAL_GET
+							or cx.hir.tags[
+								ni
+							] == HK_LOCAL_ADDR
+						) {
 							uses_local = true
 							break
 						}

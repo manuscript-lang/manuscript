@@ -621,12 +621,27 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 			return cx.hir.add_node(HK_CALL, TY_STRING, own, cex, span)
 		}
 
-		sym := if cx.hir.structs[struct_idx(ety)].name == "Decimal" {
-			"msstd_decimal_to_string"
-		} else {
-			"msrt_bigint_to_string"
+		sname := cx.hir.structs[struct_idx(ety)].name.clone()
+		if sname == "Decimal" or sname.ends_with("__Decimal") {
+			return cx.extern_runtime_call(
+				"msstd_decimal_to_string",
+				[ety],
+				TY_STRING,
+				[eh],
+				span,
+			)
 		}
-		return cx.extern_runtime_call(sym, [ety], TY_STRING, [eh], span)
+		if sname == "BigInt" or sname.ends_with("__BigInt") {
+			return cx.extern_runtime_call(
+				"msrt_bigint_to_string",
+				[ety],
+				TY_STRING,
+				[eh],
+				span,
+			)
+		}
+
+		return cx.emit_str_lit(display_type_name(sname), span)
 	}
 
 	if ety == TY_UINT64 {

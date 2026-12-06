@@ -19,6 +19,7 @@ import (
 	HK_CMP_GE,
 	HK_CMP_GT,
 	HK_CMP_LT,
+	HK_CMP_NE,
 	HK_EXPR_STMT,
 	HK_FN_VALUE,
 	HK_IF,
@@ -41,6 +42,7 @@ import (
 	HK_NULL,
 	HK_NULLABLE_OR,
 	HK_NULLABLE_WRAP,
+	HK_OR,
 	HK_SUB_CHECKED,
 	HK_VALUE_CLONE,
 	HK_WHILE from "./hir.ms",
@@ -453,25 +455,23 @@ export fn emit_list_method(
 
 	if mname == "get_or" and argc == 2 {
 		ety := cx.list_elem(rty)
+		fb := coerce_expr(cx, args[1], ety, span.clone())
+		tag_n := cx.hir.tags.length()
+		i_id := cx.declare_compiler(f"__go_i_{tag_n}", TY_INT, false)
+		d_id := cx.declare_compiler(f"__go_d_{tag_n}", ety, false)
+		i_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, i_id, args[0], span.clone())
+		d_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, d_id, fb, span.clone())
+		g_idx := cx.hir.add_node(HK_LOCAL_GET, TY_INT, i_id, 0, span.clone())
 		opt_h := cx.hir.add_node(
 			HK_LIST_GET_OPT,
 			make_nullable_ty(ety),
 			recv_val,
-			args[0],
+			g_idx,
 			span.clone(),
 		)
-		fb := coerce_expr(cx, args[1], ety, span.clone())
-
-		if cx.needs_close(ety) {
-			tag_n := cx.hir.tags.length()
-			d_id := cx.declare_compiler(f"__go_d_{tag_n}", ety, false)
-			d_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, d_id, fb, span.clone())
-			g_def := cx.hir.add_node(HK_LOCAL_GET, ety, d_id, 0, span.clone())
-			or_h := cx.hir.add_node(HK_NULLABLE_OR, ety, opt_h, g_def, span.clone())
-			return cx.emit_block_expr(ety, [d_def, or_h], span)
-		}
-
-		return cx.hir.add_node(HK_NULLABLE_OR, ety, opt_h, fb, span)
+		g_def := cx.hir.add_node(HK_LOCAL_GET, ety, d_id, 0, span.clone())
+		or_h := cx.hir.add_node(HK_NULLABLE_OR, ety, opt_h, g_def, span.clone())
+		return cx.emit_block_expr(ety, [i_def, d_def, or_h], span)
 	}
 
 	if mname == "keys" {
@@ -616,6 +616,67 @@ export fn emit_list_method(
 					z2,
 					span.clone(),
 				)
+			} else if is_float_type(ety) {
+				raw_cmp := cx.hir.add_node(
+					if mname == "min" { HK_CMP_LT } else { HK_CMP_GT },
+					TY_BOOL,
+					g_e0,
+					g_b0,
+					span.clone(),
+				)
+				g_e_a := cx.hir.add_node(HK_LOCAL_GET, ety, el_id, 0, span.clone())
+				g_e_b := cx.hir.add_node(HK_LOCAL_GET, ety, el_id, 0, span.clone())
+				g_b_a := cx.hir.add_node(HK_LOCAL_GET, ety, best_id, 0, span.clone())
+				g_b_b := cx.hir.add_node(HK_LOCAL_GET, ety, best_id, 0, span.clone())
+				var nan_fix = HIR_NONE
+
+				if mname == "min" {
+					b_nan := cx.hir.add_node(
+						HK_CMP_NE,
+						TY_BOOL,
+						g_b_a,
+						g_b_b,
+						span.clone(),
+					)
+					e_ok := cx.hir.add_node(
+						HK_CMP_EQ,
+						TY_BOOL,
+						g_e_a,
+						g_e_b,
+						span.clone(),
+					)
+					nan_fix = cx.hir.add_node(
+						HK_AND,
+						TY_BOOL,
+						b_nan,
+						e_ok,
+						span.clone(),
+					)
+				} else {
+					e_nan := cx.hir.add_node(
+						HK_CMP_NE,
+						TY_BOOL,
+						g_e_a,
+						g_e_b,
+						span.clone(),
+					)
+					b_ok := cx.hir.add_node(
+						HK_CMP_EQ,
+						TY_BOOL,
+						g_b_a,
+						g_b_b,
+						span.clone(),
+					)
+					nan_fix = cx.hir.add_node(
+						HK_AND,
+						TY_BOOL,
+						e_nan,
+						b_ok,
+						span.clone(),
+					)
+				}
+
+				cmp_h = cx.hir.add_node(HK_OR, TY_BOOL, raw_cmp, nan_fix, span.clone())
 			} else {
 				cmp_h = cx.hir.add_node(
 					if mname == "min" { HK_CMP_LT } else { HK_CMP_GT },

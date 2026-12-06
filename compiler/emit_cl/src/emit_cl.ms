@@ -304,6 +304,15 @@ fn emit_iface_thunks(
 					cfi = find_concrete_method(module, f"{cs_name}__{mname}")
 				}
 
+				if (
+					cfi < 0
+					and vt.cty >= MIR_TY_ENUM_BASE
+					and vt.cty < MIR_TY_LIST_BASE
+				) {
+					ce_name := module.enums[(vt.cty - MIR_TY_ENUM_BASE).to_int()].name
+					cfi = find_concrete_method(module, f"{ce_name}__{mname}")
+				}
+
 				if cfi >= 0 {
 					cf := module.funcs[cfi]
 					var cargs = List[UInt32]()

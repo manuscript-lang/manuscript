@@ -44,6 +44,9 @@ import (
 	MOP_MAP_CLEAR,
 	MOP_MAP_ELEM_ADDR,
 	MOP_NULLABLE_UNWRAP,
+	MOP_RES_IS_OK,
+	MOP_RES_UNWRAP_ERR,
+	MOP_RES_UNWRAP_OK,
 	MOP_RET,
 	MirFunc,
 	MirModule,
@@ -523,6 +526,26 @@ fn type_has_close_hook(module MirModule, ty UInt32, depth Int) Bool {
 			if struct_field_unowned(st, fi) { continue }
 			if type_has_close_hook(module, st.field_types[fi], depth + 1) { return true }
 		}
+
+		return false
+	}
+
+	if ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_NULLABLE_BASE {
+		ri := (ty - MIR_TY_RESULT_BASE).to_int()
+		if ri >= module.result_oks.length() { return false }
+
+		return (
+			type_has_close_hook(module, module.result_oks[ri], depth + 1)
+			or type_has_close_hook(
+				module,
+				module.result_errs[ri],
+				depth + 1,
+			)
+		)
+	}
+
+	if ty >= MIR_TY_NULLABLE_BASE {
+		return type_has_close_hook(module, ty - MIR_TY_NULLABLE_BASE, depth + 1)
 	}
 
 	return false
@@ -540,6 +563,69 @@ fn emit_close_and_drop_val(
 	move sp Span,
 ) UInt32 {
 	var bb = bb_in
+
+	if (
+		ty >= MIR_TY_RESULT_BASE
+		and ty < MIR_TY_NULLABLE_BASE
+		and type_has_close_hook(module, ty, 0)
+	) {
+		ri := (ty - MIR_TY_RESULT_BASE).to_int()
+		ok_ty := module.result_oks[ri]
+		err_ty := module.result_errs[ri]
+		is_ok := f.emit(bb, MOP_RES_IS_OK, MIR_TY_BOOL, val, 0, sp.clone())
+		ok_bb := f.new_block()
+		err_bb := f.new_block()
+		done_bb := f.new_block()
+		bex := f.push_extra(ok_bb)
+		_eb := f.push_extra(err_bb)
+		f.terminate(bb, MOP_BRIF, is_ok, bex, sp.clone())
+
+		var ob = ok_bb
+
+		if (
+			ok_ty != MIR_TY_VOID
+			and (
+				type_has_close_hook(module, ok_ty, 0)
+				or type_needs_drop(module, ok_ty)
+			)
+		) {
+			ov := f.emit(ob, MOP_RES_UNWRAP_OK, ok_ty, val, 0, sp.clone())
+			ob = emit_close_and_drop_val(module, f, ob, ok_ty, ov, sp.clone())
+		}
+
+		f.terminate(ob, MOP_JMP, done_bb, 0, sp.clone())
+
+		var eb = err_bb
+
+		if (
+			err_ty != MIR_TY_VOID
+			and (
+				type_has_close_hook(module, err_ty, 0)
+				or type_needs_drop(module, err_ty)
+			)
+		) {
+			ev := f.emit(eb, MOP_RES_UNWRAP_ERR, err_ty, val, 0, sp.clone())
+			eb = emit_close_and_drop_val(module, f, eb, err_ty, ev, sp.clone())
+		}
+
+		f.terminate(eb, MOP_JMP, done_bb, 0, sp.clone())
+		return done_bb
+	}
+
+	if ty >= MIR_TY_NULLABLE_BASE and type_has_close_hook(module, ty, 0) {
+		inner := ty - MIR_TY_NULLABLE_BASE
+		has := f.emit(bb, MOP_IS_NOT_NULL, MIR_TY_BOOL, val, 0, sp.clone())
+		some_bb := f.new_block()
+		done_bb := f.new_block()
+		bex := f.push_extra(some_bb)
+		_eb := f.push_extra(done_bb)
+		f.terminate(bb, MOP_BRIF, has, bex, sp.clone())
+
+		uv := f.emit(some_bb, MOP_NULLABLE_UNWRAP, inner, val, 0, sp.clone())
+		sb := emit_close_and_drop_val(module, f, some_bb, inner, uv, sp.clone())
+		f.terminate(sb, MOP_JMP, done_bb, 0, sp.clone())
+		return done_bb
+	}
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
