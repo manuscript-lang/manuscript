@@ -272,11 +272,15 @@ void ms_check_bind_imports(MsCheckProgram *program, uint32_t module);
 
 
 
+struct MsCache;
+
 /* Options controlling how bundled standard modules are loaded and checked during ms_check_graph_with. */
 typedef struct MsCheckOptions {
   bool lazy_std;                  /* defer checking bundled standard bodies not reached by user code */
   bool all_std;                   /* eagerly check every bundled standard module */
   const struct MsStdCache *cache; /* reuse parsed standard modules; names must be layered over cache's names */
+  struct MsCache *mod_cache;      /* optional `.msmod` per-module body-check cache */
+  bool no_mod_cache;              /* disable `.msmod` reads and writes (e.g. editor recovery mode) */
 } MsCheckOptions;
 
 /* The entry point of the checker: checks every module of `graph` in order and leaves the diagnostics in
