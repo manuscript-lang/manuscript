@@ -6458,6 +6458,121 @@ fn func_uses_runtime(f MirFunc) Bool {
 }
 
 // A function with no parameters that returns the default value `expr` of a field.
+fn expr_has_free_local(hir HirModule, node UInt32, var defined Set[UInt32]) Bool {
+	if node == HIR_NONE { return false }
+
+	tag := hir.tag(node)
+	if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR {
+		return not defined.contains(hir.lhs(node))
+	}
+
+	if tag == HK_LOCAL_DEF {
+		if expr_has_free_local(hir, hir.rhs(node), defined) { return true }
+
+		defined.add(hir.lhs(node))
+		return false
+	}
+
+	if tag == HK_BLOCK {
+		ex := hir.lhs(node).to_int()
+		cnt := hir.rhs(node).to_int()
+		for i in 0..cnt {
+			if expr_has_free_local(hir, hir.extra[ex + i], defined) { return true }
+		}
+		return false
+	}
+
+	if tag == HK_EXPR_STMT or tag == HK_CLOSURE {
+		target := if tag == HK_CLOSURE {
+			hir.rhs(node)
+		} else {
+			hir.lhs(node)
+		}
+		return expr_has_free_local(hir, target, defined)
+	}
+
+	if tag == HK_CALL or tag == HK_STRUCT_INIT {
+		ex := hir.rhs(node).to_int()
+		cnt := hir.extra[ex].to_int()
+		for i in 0..cnt {
+			if expr_has_free_local(hir, hir.extra[ex + 1 + i], defined) { return true }
+		}
+		return false
+	}
+
+	if tag == HK_LIST_LIT {
+		ex := hir.lhs(node).to_int()
+		cnt := hir.rhs(node).to_int()
+		for i in 0..cnt {
+			if expr_has_free_local(hir, hir.extra[ex + i], defined) { return true }
+		}
+		return false
+	}
+
+	if (
+		tag == HK_ADD_CHECKED
+		or tag == HK_SUB_CHECKED
+		or tag == HK_MUL_CHECKED
+		or tag == HK_DIV_CHECKED
+		or tag == HK_MOD_CHECKED
+	) {
+		return (
+			expr_has_free_local(hir, hir.lhs(node), defined)
+			or expr_has_free_local(hir, hir.rhs(node), defined)
+		)
+	}
+
+	return false
+}
+
+fn collect_default_locals(hir HirModule, node UInt32, var ltypes List[UInt32]) Void {
+	if node == HIR_NONE { return }
+
+	tag := hir.tag(node)
+
+	if tag == HK_LOCAL_DEF {
+		lid := hir.lhs(node).to_int()
+		rhs := hir.rhs(node)
+		while ltypes.length() <= lid {
+			ltypes.append(TY_INT)
+		}
+		ltypes[lid] = hir.ty(rhs)
+		collect_default_locals(hir, rhs, ltypes)
+		return
+	}
+
+	if tag == HK_BLOCK {
+		ex := hir.lhs(node).to_int()
+		cnt := hir.rhs(node).to_int()
+		for i in 0..cnt {
+			collect_default_locals(hir, hir.extra[ex + i], ltypes)
+		}
+		return
+	}
+
+	if tag == HK_EXPR_STMT {
+		collect_default_locals(hir, hir.lhs(node), ltypes)
+		return
+	}
+
+	if tag == HK_CALL or tag == HK_STRUCT_INIT {
+		ex := hir.rhs(node).to_int()
+		cnt := hir.extra[ex].to_int()
+		for i in 0..cnt {
+			collect_default_locals(hir, hir.extra[ex + 1 + i], ltypes)
+		}
+		return
+	}
+
+	if tag == HK_LIST_LIT {
+		ex := hir.lhs(node).to_int()
+		cnt := hir.rhs(node).to_int()
+		for i in 0..cnt {
+			collect_default_locals(hir, hir.extra[ex + i], ltypes)
+		}
+	}
+}
+
 fn lower_default_func(
 	hir HirModule,
 	name String,
@@ -6465,7 +6580,10 @@ fn lower_default_func(
 	ret UInt32,
 	adapters Map[UInt32, UInt32],
 ) MirFunc {
-	var mf = mir_func_new(name.clone(), false, 0, [], ret)
+	var ltypes = List[UInt32]()
+	collect_default_locals(hir, expr, ltypes)
+
+	var mf = mir_func_new(name.clone(), false, 0, ltypes, ret)
 	entry := mf.new_block()
 	var lf = LowerFn(
 		mf,
@@ -6836,8 +6954,9 @@ export fn lower_hir_with_own(
 
 		for fi in 0..s.field_types.length() {
 			expr := if fi < s.field_defaults.length() { s.field_defaults[fi] } else { HIR_NONE }
+			var def_set = Set[UInt32]()
 
-			if expr == HIR_NONE {
+			if expr == HIR_NONE or expr_has_free_local(hir, expr, def_set) {
 				ids.append(0)
 				continue
 			}

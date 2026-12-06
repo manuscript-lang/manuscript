@@ -135,6 +135,7 @@ import (
 	HK_NOT,
 	HK_NULL,
 	HK_NULLABLE_UNWRAP,
+	HK_NULLABLE_WRAP,
 	HK_OK_OR,
 	HK_PRINT,
 	HK_PTR_STORE,
@@ -5823,6 +5824,79 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 					)
 					return HIR_NONE
 				}
+
+				if is_struct_ty(lty) {
+					set_fid := cx.lookup_method_fn(lty, "set")
+
+					if (
+						set_fid != null
+						and cx.hir.funcs[
+							set_fid.to_int()
+						].param_types.length() == 3
+						and not cx.hir.funcs[
+							set_fid.to_int()
+						].param_is_var.is_empty()
+						and cx.hir.funcs[
+							set_fid.to_int()
+						].param_is_var[0]
+					) {
+						cx.pending_funcs.append(set_fid)
+
+						kt := cx.hir.funcs[set_fid.to_int()].param_types[1]
+						vt := cx.hir.funcs[set_fid.to_int()].param_types[2]
+						vh := coerce_expr(cx, raw_rhs, vt, span.clone())
+						v_tid := cx.declare_temp(
+							f"__isv_{cx.hir.tags.length()}",
+							vt,
+							false,
+						)
+						v_def := cx.hir.add_node(
+							HK_LOCAL_DEF,
+							TY_VOID,
+							v_tid,
+							vh,
+							span.clone(),
+						)
+						kh := coerce_expr(
+							cx,
+							check_expr(
+								cx,
+								ast,
+								ast.rhs(target),
+							),
+							kt,
+							span.clone(),
+						)
+						v_get := cx.hir.add_node(
+							HK_LOCAL_GET,
+							vt,
+							v_tid,
+							0,
+							span.clone(),
+						)
+						cex := cx.hir.push_extra(3)
+						_a0 := cx.hir.push_extra(base_ptr)
+						_a1 := cx.hir.push_extra(kh)
+						_a2 := cx.hir.push_extra(v_get)
+						call_n := cx.hir.add_node(
+							HK_CALL,
+							cx.hir.funcs[
+								set_fid.to_int()
+							].ret_type,
+							set_fid,
+							cex,
+							span.clone(),
+						)
+						call_st := cx.hir.add_node(
+							HK_EXPR_STMT,
+							TY_VOID,
+							call_n,
+							0,
+							span.clone(),
+						)
+						return cx.emit_block_expr(TY_VOID, [v_def, call_st], span)
+					}
+				}
 			}
 
 			if cx.hir.diags.length() == diags_before {
@@ -9741,6 +9815,13 @@ fn check_match_arms(
 					has_res = true
 				}
 			} else if (
+				res_ty == TY_NULL
+				and bty != TY_NULL
+				and bty != TY_NEVER
+				and bty != TY_ANY
+			) {
+				res_ty = if is_nullable_ty(bty) { bty } else { make_nullable_ty(bty) }
+			} else if (
 				is_unfixed_enum(cx, res_ty)
 				and is_instance_of_enum(cx, bty, res_ty)
 			) {
@@ -9932,6 +10013,67 @@ fn check_match_arms(
 				and cx.hir.ty(cur) == TY_ANY
 			) {
 				cx.hir.tys[cur.to_int()] = res_ty
+			}
+		}
+	}
+
+	if is_nullable_ty(res_ty) {
+		inner_ty := nullable_inner(res_ty)
+
+		for body in arm_bodies {
+			bty := branch_value_ty(cx.hir, body)
+
+			if bty == TY_NULL {
+				if cx.hir.tag(body) == HK_NULL {
+					cx.hir.tys[body.to_int()] = res_ty
+				} else if (
+					cx.hir.tag(body) == HK_EXPR_STMT
+					and cx.hir.tag(cx.hir.lhs(body)) == HK_NULL
+				) {
+					cx.hir.tys[body.to_int()] = res_ty
+					cx.hir.tys[cx.hir.lhs(body).to_int()] = res_ty
+				}
+			} else if bty == inner_ty {
+				sp := cx.hir.spans[body.to_int()].clone()
+				var wrapped = HIR_NONE
+
+				if cx.hir.tag(body) == HK_EXPR_STMT {
+					w := cx.hir.add_node(
+						HK_NULLABLE_WRAP,
+						res_ty,
+						cx.hir.lhs(body),
+						0,
+						sp.clone(),
+					)
+					wrapped = cx.hir.add_node(HK_EXPR_STMT, res_ty, w, 0, sp)
+				} else {
+					wrapped = cx.hir.add_node(HK_NULLABLE_WRAP, res_ty, body, 0, sp)
+				}
+
+				var np_i = 0
+
+				while np_i + 3 < null_packed.length() {
+					bc := null_packed[np_i + 2].to_int()
+					body_pos := np_i + 3 + bc * 2
+					if body_pos < null_packed.length() and null_packed[body_pos] == body {
+						null_packed[body_pos] = wrapped
+					}
+					np_i = body_pos + 1
+				}
+
+				var op_i = 0
+
+				while op_i + 3 < other_packed.length() {
+					bc := other_packed[op_i + 2].to_int()
+					body_pos := op_i + 3 + bc * 2
+					if (
+						body_pos < other_packed.length()
+						and other_packed[body_pos] == body
+					) {
+						other_packed[body_pos] = wrapped
+					}
+					op_i = body_pos + 1
+				}
 			}
 		}
 	}

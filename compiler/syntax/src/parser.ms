@@ -2106,6 +2106,7 @@ type DestructItem {
 	index Int
 	is_list Bool
 	span Span
+	nested List[DestructItem] = []
 }
 
 fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
@@ -2136,24 +2137,10 @@ fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
 			or self.peek() == TK_LBRACE
 			or self.peek() == TK_LPAREN
 		) {
-			// Skip nested destructuring pattern gracefully.
+			sp := self.cur_span()
 			nk := self.peek()
-			nclose := if nk == TK_LBRACKET {
-				TK_RBRACKET
-			} else if nk == TK_LPAREN {
-				TK_RPAREN
-			} else {
-				TK_RBRACE
-			}
-			self.pos += 1
-
-			var d = 1
-
-			while d > 0 and self.peek() != TK_EOF {
-				if self.peek() == nk { d += 1 }
-				if self.peek() == nclose { d -= 1 }
-				self.pos += 1
-			}
+			sub := self.parse_destruct_pattern(nk)
+			items.append(DestructItem(0, 0, idx, is_list, sp, nested: sub))
 		} else if self.peek() == TK_UNDERSCORE {
 			sp := self.cur_span()
 			self.pos += 1
@@ -2173,18 +2160,23 @@ fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
 					bind_sp := self.cur_span()
 					bind_id := self.intern_advance()
 					items.append(DestructItem(first_id, bind_id, idx, false, bind_sp))
-				} else if self.peek() == TK_LBRACKET or self.peek() == TK_LBRACE {
+				} else if (
+					self.peek() == TK_LBRACKET
+					or self.peek() == TK_LBRACE
+					or self.peek() == TK_LPAREN
+				) {
 					nk := self.peek()
-					nclose := if nk == TK_LBRACKET { TK_RBRACKET } else { TK_RBRACE }
-					self.pos += 1
-
-					var d = 1
-
-					while d > 0 and self.peek() != TK_EOF {
-						if self.peek() == nk { d += 1 }
-						if self.peek() == nclose { d -= 1 }
-						self.pos += 1
-					}
+					sub := self.parse_destruct_pattern(nk)
+					items.append(
+						DestructItem(
+							first_id,
+							0,
+							idx,
+							false,
+							first_sp,
+							nested: sub,
+						)
+					)
 				}
 			} else {
 				items.append(DestructItem(first_id, first_id, idx, is_list, first_sp))
@@ -2218,13 +2210,8 @@ fn var Parser.emit_destruct_stmts(
 	var stmts = List[UInt32]()
 
 	for item in items {
-		if item.bind_id == 0 and not item.is_list { continue }
+		if item.bind_id == 0 and not item.is_list and item.nested.is_empty() { continue }
 
-		bind_id := if item.bind_id == 0 {
-			self.ast.strings.intern("_")
-		} else {
-			item.bind_id
-		}
 		tmp_ref := self.ast.add_node(NK_IDENT, tmp_id, 0, span.clone())
 		var rhs UInt32 = AST_NONE
 
@@ -2237,6 +2224,18 @@ fn var Parser.emit_destruct_stmts(
 		}
 
 		bind_sp := if use_item_span { item.span.clone() } else { span.clone() }
+
+		if not item.nested.is_empty() {
+			sub_blk := self.desugar_destruct_block(item.nested, rhs, bind_tag, bind_sp)
+			stmts.append(sub_blk)
+			continue
+		}
+
+		bind_id := if item.bind_id == 0 {
+			self.ast.strings.intern("_")
+		} else {
+			item.bind_id
+		}
 		stmts.append(self.ast.add_node(bind_tag, bind_id, rhs, bind_sp))
 	}
 
