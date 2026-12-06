@@ -226,6 +226,11 @@ void body_report_c_value(Body *body, MsPos pos, MsSpan name);
 /* A C pointer (`Ptr[T]`, an `extern type` the program declares) named as a constructor: only C makes one. */
 void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
 
+/* A C struct: an `extern type` with fields. Its fields must be C values or C structs, and it crosses an `extern fn` by
+ * value, laid out as C lays out its fields. */
+bool body_is_c_struct(const Body *body, MsTy ty);
+void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol);
+
 /* operands.c: operands that cannot work whatever their values. */
 void body_check_not(Body *body, const MsExpr *expr, MsTy operand);
 void body_check_literal_range(Body *body, const MsExpr *number, bool negated, MsTy ty);

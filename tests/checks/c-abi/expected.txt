@@ -1,0 +1,18 @@
+pair32 17 5 304
+pair64 1000000000007 -2 1000000000006998
+point 1.5 -2.25 12.75
+vec3 1.5 2.5 3.5 178.5
+mixed 42 0.5 420.5
+nested 9 -3 7 89707
+narrow -5 true -300 70000 -4860000
+late 8938
+late 8938
+squeeze 108915
+int_float -4 0.25 -39.75
+triple 1 -2 3 9803
+space 1 2 3.5 123.5
+late_space 1263.5
+double_int 2.5 -7 18
+tiny3 1 -2 3 9803
+handle 41007
+signed 1994700

@@ -27,6 +27,7 @@ import (
 	result_ok_type,
 	same_abi_ty,
 	type_layout from "./cl_abi.ms",
+	declare_c_sig, emit_c_call from "./cl_c_call.ms",
 	ClDataTable, shape_table_data_id, type_desc_data_id from "./cl_data.ms",
 	CL_BAND,
 	CL_BOR,
@@ -156,6 +157,7 @@ import (
 	MS_STACK_CELL_HDR,
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
+	c_sig_needed, is_c_struct from "@mir/c_call.ms",
 	collection_desc_type,
 	described_count,
 	described_kinds,
@@ -2147,7 +2149,11 @@ fn extern_id(module MirModule, var rt ClRt, callee MirFunc, described Bool) UInt
 	cached := rt.funcs.get(symbol)
 	if cached != null { return cached }
 
-	sig := declare_extern_sig(rt.c, module, callee)
+	sig := if c_sig_needed(module, callee) {
+		declare_c_sig(rt.c, module, callee)
+	} else {
+		declare_extern_sig(rt.c, module, callee)
+	}
 	fid := ms_cl_declare_func(rt.c, symbol, sig, CL_IMPORT)
 	rt.funcs[symbol] = fid
 	return fid
@@ -2212,6 +2218,27 @@ fn emit_extern_call(
 	callee := module.funcs[a.to_int()]
 	ex := bv.to_int()
 	var argc = f.extra[ex].to_int()
+
+	if c_sig_needed(module, callee) {
+		c_args := (0..argc).map(c_ai => cx.vals[f.extra[ex + 1 + c_ai].to_int()])
+		out := if is_c_struct(module, ty) or is_word_ty(module, ty) {
+			zero_val(b, module, ty)
+		} else {
+			0
+		}
+		v := emit_c_call(
+			b,
+			module,
+			callee,
+			extern_id(module, rt, callee, false),
+			c_args,
+			ty,
+			out,
+		)
+		cx.vals[i] = if out != 0 { out } else { v }
+		return
+	}
+
 	var cargs = List[UInt32]()
 	tree := (
 		mir_is_result(ty)

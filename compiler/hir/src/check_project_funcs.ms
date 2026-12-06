@@ -1,6 +1,13 @@
 // Registers a project's functions, methods, and extern signatures.
 import (
-	C_OP_NONE, c_op_of, is_c_module, is_c_pointer, is_stub_body from "./c_ops.ms",
+	C_OP_NONE,
+	c_op_of,
+	check_c_struct_bytes,
+	is_c_module,
+	is_c_pointer,
+	is_c_struct,
+	is_c_value,
+	is_stub_body from "./c_ops.ms",
 	resolve_type_node from "./check_expr.ms",
 	arguments, type_variable from "./check_generic.ms",
 	iface_param_modes,
@@ -430,7 +437,10 @@ fn crosses_element(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 }
 
 fn crosses_native(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+	// A C struct passes by value, as C passes a struct.
+	if is_c_struct(cx, ty) { return true }
 	if is_list_ty(ty) { return crosses_element(cx, graph, cx.list_elem(ty)) }
+
 	return crosses_element(cx, graph, ty)
 }
 
@@ -451,6 +461,83 @@ fn crosses_callback(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 		if not crosses_element(cx, graph, pty) { return false }
 	}
 	return true
+}
+
+// What C itself can take or return: a C value, a C struct, an opaque C type, or (as
+// a result) Void.
+fn c_type(cx Checker, graph ProjectGraph, ty UInt32) Bool {
+	return (
+		is_c_value(cx, ty)
+		or is_c_struct(cx, ty)
+		or is_user_extern(cx, graph, ty)
+		or ty == TY_VOID
+	)
+}
+
+// An extern that passes a C struct is a C function: every parameter and its result
+// are C types.
+fn check_c_function(
+	var cx Checker,
+	graph ProjectGraph,
+	ast Ast,
+	decl UInt32,
+	ex Int,
+	raw_name String,
+	file UInt32,
+	pnames List[String],
+	ptypes List[UInt32],
+	poff,
+	pcount Int,
+	ret_node,
+	ret_ty UInt32,
+) Void {
+	var any = is_c_struct(cx, ret_ty)
+	for i in 0..pcount {
+		any = any or is_c_struct(cx, ptypes[poff + i])
+	}
+	if not any { return }
+
+	lead := f"extern fn {raw_name} passes a C struct by value, so it is a C function, and its"
+	tail := "which C cannot take; a C function takes sized numbers, Int, Float, Bool, Ptr and C structs (extern types with fields)"
+
+	for i in 0..pcount {
+		ty := ptypes[poff + i]
+		pstart := ast.fn_param_start(decl, i)
+		check_c_struct_bytes(
+			cx,
+			raw_name,
+			f"passes parameter {pnames[poff + i]} as",
+			ty,
+			Span(file, pstart, pstart),
+		)
+		if ty == TY_ERROR or c_type(cx, graph, ty) { continue }
+
+		cx.report(
+			Span(file, pstart, pstart),
+			"MS3000",
+			f"{lead} parameter {pnames[poff + i]} has type {extern_type_name(cx.hir, ty)}, {tail}",
+		)
+	}
+
+	if ret_node != AST_NONE {
+		rstart := ast.span(ret_node).start
+		check_c_struct_bytes(
+			cx,
+			raw_name,
+			"returns",
+			ret_ty,
+			Span(file, rstart, rstart),
+		)
+	}
+
+	if ret_node != AST_NONE and ret_ty != TY_ERROR and not c_type(cx, graph, ret_ty) {
+		rstart := ast.span(ret_node).start
+		cx.report(
+			Span(file, rstart, rstart),
+			"MS3000",
+			f"{lead} result has type {extern_type_name(cx.hir, ret_ty)}, {tail}",
+		)
+	}
 }
 
 fn reportable_extern_error(cx Checker, err_ty UInt32) Bool {
@@ -514,7 +601,13 @@ fn check_extern_result(
 		ok_ty := cx.result_ok(ret_ty)
 		err_ty := cx.result_err(ret_ty)
 
-		if ok_ty != TY_VOID and not crosses_native(cx, graph, ok_ty) {
+		if (
+			ok_ty != TY_VOID
+			and (
+				not crosses_native(cx, graph, ok_ty)
+				or is_c_struct(cx, ok_ty)
+			)
+		) {
 			tname := extern_type_name(cx.hir, ok_ty)
 			cx.report(
 				span,
@@ -633,6 +726,22 @@ fn validate_extern_fn(
 			)
 		}
 	}
+
+	check_c_function(
+		cx,
+		graph,
+		mod.ast,
+		decl,
+		ex,
+		raw_name,
+		decl_span.file,
+		pnames,
+		ptypes,
+		poff,
+		pcount,
+		ret_node,
+		ret_ty,
+	)
 
 	if ret_node != AST_NONE {
 		rstart := mod.ast.span(ret_node).start

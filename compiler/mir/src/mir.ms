@@ -227,6 +227,8 @@ export type MirStruct {
 	is_word Bool = false
 	// A C pointer from an `extern type` the program declares: never dropped.
 	is_foreign Bool = false
+	// An `extern type` with fields: C lays it out and it crosses a C call by value.
+	c_struct Bool = false
 	// Fields stored as a pointer to a caller slot (non-escaping closure var captures).
 	field_is_ptr List[Bool] = []
 	// Fields that look at a value another owner holds (`&T`): never dropped or
@@ -291,6 +293,9 @@ export type MirFunc {
 	// A stdlib stub (`{ ... }`) the compiler has no lowering for: its body is empty, so
 	// a call that reaches it is an error (`reachable_stubs`).
 	is_stub Bool = false
+	// An extern the program declares: a C function, so a C struct
+	// (`MirStruct.c_struct`) passes by value as C passes it (`c_call.ms`).
+	c_abi Bool = false
 	param_is_var List[Bool] = []
 	// The values of each constant list a MOP_LIST_CONST_VIEW names.
 	list_consts List[List[Int]] = []
@@ -311,6 +316,9 @@ export type MirFunc {
 
 export type MirModule {
 	funcs List[MirFunc]
+	// The C ABI of the target (`C_ABI_*` in `c_call.ms`), which decides how a C struct
+	// crosses a call; the driver sets it from the target.
+	c_abi Int = 0
 	structs List[MirStruct] = []
 	uses_runtime Bool = false
 	enums List[MirEnum] = []

@@ -180,10 +180,11 @@ MsTypeParams ms_check_decl_type_params(const MsDecl *decl) {
   return (MsTypeParams){0};
 }
 
-static bool is_type_like(const MsDecl *decl, MsTyKind *kind) {
+/* A C struct (`ms_check_decl_is_c_struct`) is a record; any other `extern type` is native. */
+static bool is_type_like(const MsDecl *decl, bool c_struct, MsTyKind *kind) {
   switch ((MsDeclKind)decl->kind) {
   case MS_D_TYPE:
-    *kind = decl->u.type.external ? MS_TY_NATIVE : MS_TY_TYPE;
+    *kind = decl->u.type.external && !c_struct ? MS_TY_NATIVE : MS_TY_TYPE;
     return true;
   case MS_D_ENUM:
     *kind = MS_TY_ALTERNATIVE;
@@ -203,7 +204,7 @@ static bool is_type_like(const MsDecl *decl, MsTyKind *kind) {
 
 static MsSymbolKind symbol_kind(const MsDecl *decl) {
   MsTyKind unused = MS_TY_TYPE;
-  if (is_type_like(decl, &unused)) {
+  if (is_type_like(decl, false, &unused)) {
     return MS_SYMBOL_TYPE;
   }
   return decl->kind == MS_D_ALIAS ? MS_SYMBOL_ALIAS : MS_SYMBOL_FN;
@@ -316,21 +317,12 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
       ms_strbuild_append_text(&text, " cannot be generic; declare one extern type per native handle");
       ms_check_report(program, module, decl->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
     }
-    if (ms_check_is_user_module(program, module) && decl->kind == MS_D_TYPE && decl->u.type.external &&
-        decl->u.type.fields.len != 0) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "extern type ");
-      ms_strbuild_append(&text, ms_names_span(program->names, name));
-      ms_strbuild_append_text(&text, " has no fields; the native owns its payload, so remove the body and pair it with "
-                                     "private externs and methods");
-      ms_check_report(program, module, decl->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
-    }
     MsSymbol symbol = {.name = name, .id = ms_check_unique_id(program, "symbol"), .kind = symbol_kind(decl),
                        .native = decl->kind == MS_D_FN && decl->u.fn.external ? MS_NATIVE_EXTERN
                                                                                 : MS_NATIVE_SOURCE,
                        .module = module, .exported = decl->is_exported, .decl = decl};
     MsTyKind kind = MS_TY_TYPE;
-    if (is_type_like(decl, &kind)) {
+    if (is_type_like(decl, ms_check_decl_is_c_struct(decl), &kind)) {
       declare_nominal(program, &symbol, kind);
     }
     ms_symbol_list_push(&program->symbols, symbol);

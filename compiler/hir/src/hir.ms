@@ -173,6 +173,9 @@ export type HirStruct {
 	is_foreign Bool = false
 	// A `Ptr[T]` of @std/c.ms: an address, which copies like a number.
 	is_c_ptr Bool = false
+	// An `extern type` with fields: a C struct, laid out as C lays out its fields, that
+	// crosses an `extern fn` by value.
+	is_c_struct Bool = false
 	iface_methods List[UInt32] = []
 	// For a monomorphized generic struct instance: the base template struct id
 	// (null when not an instance) and its concrete type arguments.

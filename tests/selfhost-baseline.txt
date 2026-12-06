@@ -152,7 +152,6 @@ check diagnostics/types/extern-result-payload
 check diagnostics/types/extern-runtime-symbol
 check diagnostics/types/extern-signature-rejected
 check diagnostics/types/extern-type-generic
-check diagnostics/types/extern-type-with-fields
 check diagnostics/types/field-take-needs-refill
 check diagnostics/types/file-handle-moved-into-list
 check diagnostics/types/fix-method-without-parens

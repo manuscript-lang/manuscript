@@ -1,7 +1,17 @@
 import (
 	Checker from "./check_state.ms",
 	type_show from "./type_show.ms",
-	TY_BOOL, is_numeric_type, is_struct_ty, struct_idx from "./types.ms",
+	TY_BOOL,
+	TY_FLOAT32,
+	TY_INT16,
+	TY_INT32,
+	TY_INT8,
+	TY_UINT16,
+	TY_UINT32,
+	TY_UINT8,
+	is_numeric_type,
+	is_struct_ty,
+	struct_idx from "./types.ms",
 	Ast, NK_BLOCK from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	Span from "@syntax/span.ms",
@@ -101,5 +111,146 @@ export fn report_c_construct(var cx Checker, name String, move span Span) Void {
 		span,
 		"MS3000",
 		f"{name} is a C pointer and has no constructor: an extern returns it, and null_ptr[T]() is the null Ptr",
+	)
+}
+
+// An `extern type` with fields: a C struct.
+export fn is_c_struct(cx Checker, ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	sid := struct_idx(ty)
+	return (
+		sid >= 0
+		and sid < cx.hir.structs.length()
+		and cx.hir.structs[sid].is_c_struct
+	)
+}
+
+// Whether C struct `ty` holds a struct `target` by value through its fields at any
+// depth. A cycle that misses `target` belongs to another struct, which reports it.
+fn c_struct_holds(cx Checker, ty UInt32, target Int, within List[Int]) Bool {
+	if not is_c_struct(cx, ty) { return false }
+
+	sid := struct_idx(ty)
+	if sid == target { return true }
+	if within.contains(sid) { return false }
+
+	var deeper = within.clone()
+	deeper.append(sid)
+	for field in cx.hir.structs[sid].field_types {
+		if c_struct_holds(cx, field, target, deeper) { return true }
+	}
+	return false
+}
+
+// Where field `index` of the type declared by `decl` starts.
+fn field_span(ast Ast, decl UInt32, index Int, file UInt32) Span {
+	ex := ast.rhs(decl).to_int()
+	count := ast.extra[ex + 1].to_int()
+	start := ast.extra[ex + 2 + count * 3 + index]
+	name := ast.strings.get(ast.extra[ex + 2 + index * 3])
+	return Span(file, start, start + (name.length().to_uint32() or 0))
+}
+
+// Every field of a C struct the program declares is a C value or a C struct, and
+// no C struct holds itself.
+export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
+	for sid in 0..cx.struct_decl_nodes.length() {
+		mi := cx.struct_mod_ids[sid]
+
+		// `extern type X {}` declares no field: it is not a C struct, as for the C compiler.
+		if (
+			cx.hir.structs[sid].is_c_struct
+			and cx.hir.structs[sid].field_types.is_empty()
+		) {
+			cx.hir.structs[sid].is_c_struct = false
+			continue
+		}
+
+		if mi < 0 or not cx.hir.structs[sid].is_c_struct or graph.modules[mi].is_stdlib { continue }
+
+		st := cx.hir.structs[sid].clone()
+		ast := graph.modules[mi].ast
+		decl := cx.struct_decl_nodes[sid]
+		file := ast.span(decl).file
+		name := ast.strings.get(ast.lhs(decl)).clone()
+
+		for fi in 0..st.field_types.length() {
+			ft := st.field_types[fi]
+			fname := st.field_names[fi].clone()
+
+			if is_c_struct(cx, ft) and c_struct_holds(cx, ft, sid, []) {
+				cx.report(
+					field_span(ast, decl, fi, file),
+					"MS3000",
+					f"C struct {name} holds itself through field {fname}, so it would be infinitely large; hold the other struct through a Ptr",
+				)
+			} else if not is_c_value(cx, ft) and not is_c_struct(cx, ft) {
+				cx.report(
+					field_span(ast, decl, fi, file),
+					"MS3000",
+					f"field {fname} of C struct {name} has type {type_show(cx.hir, ft)}, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr and other C structs (extern types with fields)",
+				)
+			}
+		}
+	}
+}
+
+// The largest C struct that crosses by value. Up to 16 bytes every supported C ABI
+// passes a struct in registers or by the address of a copy; a bigger one needs
+// conventions (arm64's x8 result pointer, stack copies) that the back ends would have
+// to grow, so it goes through a Ptr.
+MAX_C_STRUCT_BYTES Int := 16
+
+fn c_scalar_bytes(ty UInt32) Int {
+	if ty == TY_BOOL or ty == TY_INT8 or ty == TY_UINT8 { return 1 }
+	if ty == TY_INT16 or ty == TY_UINT16 { return 2 }
+	if ty == TY_INT32 or ty == TY_UINT32 or ty == TY_FLOAT32 { return 4 }
+
+	return 8
+}
+
+// The C size of C value or C struct `ty` (`align` receives its alignment): each
+// field at its natural alignment in declaration order.
+fn c_size_into(cx Checker, ty UInt32, var align Int) Int {
+	if not is_c_struct(cx, ty) {
+		bytes := c_scalar_bytes(ty)
+		align = bytes
+		return bytes
+	}
+
+	var size = 0
+	align = 1
+
+	for field in cx.hir.structs[struct_idx(ty)].field_types {
+		var field_align = 1
+		bytes := c_size_into(cx, field, field_align)
+		size = (size + field_align - 1) / field_align * field_align + bytes
+		if field_align > align { align = field_align }
+	}
+
+	return (size + align - 1) / align * align
+}
+
+// Reports C struct `ty` passed or returned by value by extern `name` (`what`: its
+// "passes parameter p as" or "returns") when it is over MAX_C_STRUCT_BYTES.
+export fn check_c_struct_bytes(
+	var cx Checker,
+	name,
+	what String,
+	ty UInt32,
+	move span Span,
+) Void {
+	if not is_c_struct(cx, ty) { return }
+
+	var align = 1
+	bytes := c_size_into(cx, ty, align)
+	if bytes <= MAX_C_STRUCT_BYTES { return }
+
+	shown := type_show(cx.hir, ty)
+	cx.report(
+		span,
+		"MS3000",
+		f"extern fn {name} {what} C struct {shown} by value, but it is {bytes} bytes; a C struct crosses by value only up to {MAX_C_STRUCT_BYTES} bytes, and a bigger one goes through a Ptr[{shown}]",
 	)
 }

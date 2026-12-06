@@ -53,6 +53,25 @@ test "C pointers pass to C as is" {
 
 `p.read()`, `p.write(value)` and `p.at(index)` need a `T` C holds in memory: a sized number, `Int`, `Float`, `Bool` or another `Ptr`. `p.at(index)` is C's `p + index`. `null_ptr[T]()` is the null pointer, and `p.address()` is the address as a `UInt64`; nothing turns a number back into a pointer.
 
+An `extern type` with fields is a C struct: its fields are laid out as C lays them out, in declaration order, and it passes to and from C by value, as the platform's C calling convention says, up to 16 bytes; a bigger one goes through a `Ptr`. Its fields are sized numbers, `Int`, `Float`, `Bool`, `Ptr` and other C structs. C's `div` returns its `div_t` by value:
+
+<!-- manuscript-example: {"mode":"test"} -->
+```manuscript
+import expect_equal from "@std/test/test.ms"
+
+extern type DivResult {
+    quot, rem Int32
+}
+
+extern fn div(numerator, denominator Int32) DivResult
+
+test "a C struct crosses by value" {
+    result := div(17, 5)
+    expect_equal(result.quot, 3)?
+    expect_equal(result.rem, 2)?
+}
+```
+
 An extern has no body. It may be exported. It cannot be generic, take defaults or `var` parameters, or be a method.
 
 Pass `--link <file>` (repeatable) to `ms build`, `ms run`, `ms test`, or `ms bench` to link an object file or static library that defines `extern fn` symbols.

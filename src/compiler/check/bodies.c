@@ -690,6 +690,9 @@ static void declaration(Body *body, const MsDecl *decl) {
   case MS_D_TYPE:
     report_optionals_last(body, decl->u.type.fields, true);
     field_defaults(body, decl->u.type.fields, symbol_of(body, decl));
+    if (ms_check_decl_is_c_struct(decl)) {
+      body_check_c_struct(body, decl, symbol_of(body, decl));
+    }
     break;
   case MS_D_ENUM:
     for (uint32_t index = 0; index < decl->u.enumeration.cases.len; index++) {

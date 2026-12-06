@@ -5,6 +5,7 @@ import (
 	BytesBuilder from "@std/bytes.ms",
 	parse from "@std/data/json.ms",
 
+	c_declare, emit_c_call from "./emit_c_call.ms",
 	probe_definitions, probe_definitions_for, probe_sym from "./emit_probe.ms",
 	emit_sort_functions from "./emit_sort.ms",
 	EmitCtx,
@@ -32,7 +33,7 @@ import (
 	MS_STACK_CELL_HDR,
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
-	C_EXT_SIGN, C_EXT_ZERO, c_ext from "@mir/c_call.ms",
+	C_EXT_SIGN, C_EXT_ZERO, c_ext, c_sig_needed from "@mir/c_call.ms",
 	MirCgu, MirCguPlan, cgu_is_runtime_desc_sym, cgu_type_desc_sym from "@mir/cgu.ms",
 	collection_desc_type,
 	described_count,
@@ -3166,6 +3167,12 @@ fn emit_inst(
 		ex := b.to_int()
 		var argc = f.extra[ex].to_int()
 
+		if callee.is_extern and c_sig_needed(module, callee) {
+			c_args := (0..argc).map(c_ai => f.extra[ex + 1 + c_ai])
+			emit_c_call(ctx, module, callee, callee.name, c_args, id, ty, lines)
+			return
+		}
+
 		if callee.is_extern {
 			var arg_strs = List[String]()
 			var ai = 0
@@ -4890,6 +4897,11 @@ fn emit_extern_func_decl(
 	if declared.contains(symbol) or (kinds.is_empty() and f.name.contains("__")) { return }
 
 	declared[symbol.clone()] = true
+
+	if c_sig_needed(module, f) {
+		lines.append(c_declare(ctx, module, f, symbol))
+		return
+	}
 
 	var ptys = List[String]()
 	limit := described_count(kinds, f.ret_type)

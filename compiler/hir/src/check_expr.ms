@@ -3147,6 +3147,7 @@ export fn instantiate_struct(
 			is_word: base_st.is_word,
 			is_foreign: base_st.is_foreign,
 			is_c_ptr: base_st.is_c_ptr,
+			is_c_struct: base_st.is_c_struct,
 		)
 	)
 

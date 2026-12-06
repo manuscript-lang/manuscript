@@ -110,6 +110,7 @@ import (
 	link_tuning,
 	runtime_link_args from "@link/link.ms",
 	lsp_command from "@lsp/command.ms",
+	C_ABI_AAPCS64, C_ABI_APPLE_ARM64, C_ABI_SYSV, C_ABI_WIN64 from "@mir/c_call.ms",
 	MirCguPlan, build_cgu_plan, should_split_module from "@mir/cgu.ms",
 	insert_stack_checks from "@mir/depth.ms",
 	lower_hir_with_own from "@mir/lower.ms",
@@ -132,6 +133,17 @@ fn drops_enabled() Bool => (
 
 fn note(msg String) Void {
 	void stderr().write(f"{msg}\n").get()
+}
+
+// The C ABI of the host, which is the target: how a C struct crosses a call.
+fn host_c_abi() Int {
+	// Windows on arm64 passes non-variadic structs as AAPCS64 does.
+	if system_info().architecture == "arm64" {
+		return if os() == Os.Macos { C_ABI_APPLE_ARM64 } else { C_ABI_AAPCS64 }
+	}
+	if os() == Os.Windows { return C_ABI_WIN64 }
+
+	return C_ABI_SYSV
 }
 
 fn host_triple() String {
@@ -192,6 +204,7 @@ fn compile_to_object(
 	}
 
 	var mir = lower_hir_with_own(hir, own, drops_enabled())
+	mir.c_abi = host_c_abi()
 
 	if opt {
 		opt_res := optimize_mir(mir)
@@ -400,6 +413,7 @@ fn build_unit(
 
 	var mir = lower_hir_with_own(hir, own, drops_enabled())
 	report_time_step(report, "  lower", sub_mark)
+	mir.c_abi = host_c_abi()
 
 	// Before the optimizer, which would inline an empty body away.
 	stubs := reachable_stubs(mir)

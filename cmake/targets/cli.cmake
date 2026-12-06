@@ -33,6 +33,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     -DWORK=${CMAKE_BINARY_DIR}/src/cli/smoke-static -DTOOL_DIR=${MS_COMPILER_BIN} -P ${CMAKE_SOURCE_DIR}/cmake/SmokeRun.cmake)
 endif()
 
+# C structs passed to and returned from C functions by value, on both back ends (mir_c_abi.c).
+add_test(NAME c_abi_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DCC=${CMAKE_C_COMPILER}
+  -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/c-abi -DWORK=${CMAKE_BINARY_DIR}/src/cli/c-abi -P ${CMAKE_SOURCE_DIR}/cmake/CAbiRun.cmake)
+
 # A build whose LLVM library cannot load fails with a message naming the setting, not a crash (#6843).
 add_test(NAME missing_tool COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK=${CMAKE_BINARY_DIR}/src/cli/missing-tool
   -DPROGRAM=${CMAKE_SOURCE_DIR}/tools/repo-check.ms -P ${CMAKE_SOURCE_DIR}/cmake/MissingToolRun.cmake)
