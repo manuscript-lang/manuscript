@@ -7029,8 +7029,33 @@ fn check_builtin_method_call(
 			}
 		}
 
+		var exp_arg = TY_ERROR
+
+		if is_list_ty(rty) {
+			ety := cx.list_elem(rty)
+
+			if (
+				(
+					mname == "extend"
+					or mname == "append_all"
+					or mname == "concat"
+				)
+				and ai == 0
+			) {
+				exp_arg = rty
+			} else if mname == "splice" and ai == 2 {
+				exp_arg = rty
+			} else if (mname == "append" or mname == "prepend") and ai == 0 {
+				exp_arg = ety
+			} else if (mname == "insert" or mname == "set") and ai == 1 {
+				exp_arg = ety
+			}
+		}
+
 		ah := if exp_fn != TY_ERROR {
 			check_lambda(cx, ast, a_ast, exp_fn, span.clone())
+		} else if exp_arg != TY_ERROR {
+			check_expr_expected(cx, ast, a_ast, exp_arg)
 		} else {
 			check_expr(cx, ast, a_ast)
 		}

@@ -383,7 +383,7 @@ fn emit_list_mutator(
 	}
 
 	if (mname == "append_all" or mname == "extend") and argc == 1 {
-		other_h := args[0]
+		other_h := coerce_expr(cx, args[0], rty, span.clone())
 		return cx.hir.add_node(HK_LIST_EXTEND, TY_VOID, ptr_h, other_h, span)
 	}
 
