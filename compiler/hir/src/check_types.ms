@@ -807,7 +807,7 @@ export fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span)
 			)
 		)
 
-		if raw.starts_with("-") or (v < 0 and not high_u64) {
+		if raw.starts_with("-") or (v < 0 and not raw.is_empty() and not high_u64) {
 			cx.report(
 				span.clone(),
 				"MS3070",

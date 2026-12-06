@@ -1702,11 +1702,13 @@ fn var OwnChecker.check_ops_overlaps(
 	if ops.length() < 2 { return }
 
 	cmap := self.closure_map()
-	var writes = List[List[Int]]()
+	var held_writes = List[List[Int]]()
+	var passing_writes = List[List[Int]]()
 	var reads = List[Int]()
 
 	for op in ops {
-		var w = List[Int]()
+		var hw = List[Int]()
+		var pw = List[Int]()
 		var cl = HIR_NONE
 
 		if self.hir.tag(op) == HK_CLOSURE {
@@ -1718,7 +1720,7 @@ fn var OwnChecker.check_ops_overlaps(
 
 		if cl != HIR_NONE {
 			var visited = Set[UInt32]()
-			w = closure_mutated_locals(
+			hw = closure_mutated_locals(
 				self.hir,
 				cmap,
 				self.cf.mutates,
@@ -1726,14 +1728,18 @@ fn var OwnChecker.check_ops_overlaps(
 				cl,
 				visited,
 			)
+		} else if self.hir.tag(op) == HK_LOCAL_ADDR {
+			hw.append(self.hir.lhs(op).to_int())
 		} else {
-			self.collect_expr_writes(op, cmap, w)
+			self.collect_expr_writes(op, cmap, pw)
 		}
 
-		writes.append(w)
+		held_writes.append(hw)
+		passing_writes.append(pw)
 
-		r := if self.hir.tag(op) == HK_LOCAL_ADDR {
-			self.hir.lhs(op).to_int()
+		is_copy := self.copies(self.hir.ty(op))
+		r := if is_copy or self.hir.tag(op) == HK_LOCAL_ADDR {
+			-1
 		} else {
 			self.path_root(op)
 		}
@@ -1741,14 +1747,14 @@ fn var OwnChecker.check_ops_overlaps(
 	}
 
 	for i in 0..ops.length() {
-		if writes[i].is_empty() { continue }
+		if held_writes[i].is_empty() and passing_writes[i].is_empty() { continue }
 
 		for j in 0..ops.length() {
 			if i == j { continue }
 
 			var overlap = false
 
-			for w in writes[i] {
+			for w in held_writes[i] {
 				wr := if w >= 0 and w < self.root.length() { self.root[w] } else { w }
 
 				if reads[j] == wr and wr >= 0 {
@@ -1756,7 +1762,7 @@ fn var OwnChecker.check_ops_overlaps(
 					break
 				}
 
-				for wj in writes[j] {
+				for wj in held_writes[j] {
 					wjr := if wj >= 0 and wj < self.root.length() { self.root[wj] } else { wj }
 
 					if wr == wjr and wr >= 0 {
@@ -1766,6 +1772,17 @@ fn var OwnChecker.check_ops_overlaps(
 				}
 
 				if overlap { break }
+			}
+
+			if not overlap {
+				for w in passing_writes[i] {
+					wr := if w >= 0 and w < self.root.length() { self.root[w] } else { w }
+
+					if reads[j] == wr and wr >= 0 {
+						overlap = true
+						break
+					}
+				}
 			}
 
 			if not overlap { continue }

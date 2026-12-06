@@ -2214,8 +2214,13 @@ fn var Parser.emit_destruct_stmts(
 	var stmts = List[UInt32]()
 
 	for item in items {
-		if item.bind_id == 0 { continue }
+		if item.bind_id == 0 and not item.is_list { continue }
 
+		bind_id := if item.bind_id == 0 {
+			self.ast.strings.intern("_")
+		} else {
+			item.bind_id
+		}
 		tmp_ref := self.ast.add_node(NK_IDENT, tmp_id, 0, span.clone())
 		var rhs UInt32 = AST_NONE
 
@@ -2228,7 +2233,7 @@ fn var Parser.emit_destruct_stmts(
 		}
 
 		bind_sp := if use_item_span { item.span.clone() } else { span.clone() }
-		stmts.append(self.ast.add_node(bind_tag, item.bind_id, rhs, bind_sp))
+		stmts.append(self.ast.add_node(bind_tag, bind_id, rhs, bind_sp))
 	}
 
 	return stmts
