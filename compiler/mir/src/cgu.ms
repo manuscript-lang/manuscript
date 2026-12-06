@@ -1264,7 +1264,9 @@ export fn build_cgu_plan(module MirModule, multi Bool) MirCguPlan {
 		sym := f"ms_fn_{safe}_{hash12(sig_parts.join("|"))}"
 		pass1.append(sym.clone())
 		stems.append(safe)
-		counts[sym] = (counts.get(sym) or 0) + 1
+
+		prev := counts.get(sym) or 0
+		counts[sym] = prev + 1
 	}
 
 	// Pass 2: disambiguate any Pass-1 collisions with normalized body hashing.

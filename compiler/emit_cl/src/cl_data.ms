@@ -89,6 +89,10 @@ import (
 	NS_SHAPE, NS_TREE_CTOR from "@natives/native_sig_types.ms",
 )
 
+export type ClShapeDefault {
+	wrapper_fid, target_fid, field_ty UInt32
+}
+
 export type ClIfaceVtable {
 	cty, isid, data_id UInt32
 	thunk_ids List[UInt32]
@@ -110,6 +114,7 @@ export type ClDataTable {
 	vtables List[ClIfaceVtable]
 	vtable_map Map[String, UInt32]
 	shape_data Map[UInt32, UInt32]
+	shape_defaults List[ClShapeDefault] = []
 	tree_ctor_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	json_parse_tree_fn UInt32 = 0
 	eq_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
@@ -1212,6 +1217,41 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				h_raddends,
 			)
 
+			var d_roffs = List[UInt32]()
+			var d_rkinds = List[UInt32]()
+			var d_rtargets = List[UInt32]()
+			var d_raddends = List[Int]()
+			var has_defaults = false
+
+			for mi in 0..sb.members.length() {
+				thunk := sb.members[mi].thunk
+				if thunk == 0 { continue }
+
+				has_defaults = true
+
+				dsig := ms_cl_sig_new(c)
+				ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+				ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+
+				wfid := ms_cl_declare_func(
+					c,
+					f".shape_default.{st}.{mi}",
+					dsig,
+					CL_LOCAL,
+				)
+				dt.shape_defaults.append(
+					ClShapeDefault(
+						wfid,
+						(thunk - 1).to_uint32() or 0,
+						sb.types[sb.members[mi].shape],
+					)
+				)
+				d_roffs.append((mi * 8).to_uint32() or 0)
+				d_rkinds.append(CL_RELOC_FUNC)
+				d_rtargets.append(wfid)
+				d_raddends.append(0)
+			}
+
 			var t_roffs = List[UInt32]()
 			var t_rkinds = List[UInt32]()
 			var t_rtargets = List[UInt32]()
@@ -1224,6 +1264,31 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			t_rkinds.append(CL_RELOC_DATA)
 			t_rtargets.append(hooks_id)
 			t_raddends.append(0)
+
+			if has_defaults {
+				defs_id := ms_cl_declare_data(
+					c,
+					f".shape.defaults.{st}",
+					CL_LOCAL,
+					false,
+					false,
+				)
+				ms_cl_define_data(
+					c,
+					defs_id,
+					empty_bytes,
+					(sb.members.length() * 8).to_uint32() or 0,
+					8,
+					d_roffs,
+					d_rkinds,
+					d_rtargets,
+					d_raddends,
+				)
+				t_roffs.append(16)
+				t_rkinds.append(CL_RELOC_DATA)
+				t_rtargets.append(defs_id)
+				t_raddends.append(0)
+			}
 
 			tbl_id := ms_cl_declare_data(c, f".shape.{st}", CL_LOCAL, false, false)
 			ms_cl_define_data(
@@ -2113,6 +2178,41 @@ export fn emit_static_data_common(
 				h_raddends,
 			)
 
+			var d_roffs = List[UInt32]()
+			var d_rkinds = List[UInt32]()
+			var d_rtargets = List[UInt32]()
+			var d_raddends = List[Int]()
+			var has_defaults = false
+
+			for mi in 0..sb.members.length() {
+				thunk := sb.members[mi].thunk
+				if thunk == 0 { continue }
+
+				has_defaults = true
+
+				dsig := ms_cl_sig_new(c)
+				ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+				ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+
+				wfid := ms_cl_declare_func(
+					c,
+					f".shape_default.{st}.{mi}",
+					dsig,
+					CL_LOCAL,
+				)
+				dt.shape_defaults.append(
+					ClShapeDefault(
+						wfid,
+						(thunk - 1).to_uint32() or 0,
+						sb.types[sb.members[mi].shape],
+					)
+				)
+				d_roffs.append((mi * 8).to_uint32() or 0)
+				d_rkinds.append(CL_RELOC_FUNC)
+				d_rtargets.append(wfid)
+				d_raddends.append(0)
+			}
+
 			var t_roffs = List[UInt32]()
 			var t_rkinds = List[UInt32]()
 			var t_rtargets = List[UInt32]()
@@ -2125,6 +2225,31 @@ export fn emit_static_data_common(
 			t_rkinds.append(CL_RELOC_DATA)
 			t_rtargets.append(hooks_id)
 			t_raddends.append(0)
+
+			if has_defaults {
+				defs_id := ms_cl_declare_data(
+					c,
+					f".shape.defaults.{st}",
+					CL_LOCAL,
+					false,
+					false,
+				)
+				ms_cl_define_data(
+					c,
+					defs_id,
+					empty_bytes,
+					(sb.members.length() * 8).to_uint32() or 0,
+					8,
+					d_roffs,
+					d_rkinds,
+					d_rtargets,
+					d_raddends,
+				)
+				t_roffs.append(16)
+				t_rkinds.append(CL_RELOC_DATA)
+				t_rtargets.append(defs_id)
+				t_raddends.append(0)
+			}
 
 			tbl_id := ms_cl_declare_data(c, sh_sym, CL_EXPORT, false, false)
 			ms_cl_define_data(

@@ -819,6 +819,33 @@ export fn emit_cranelift_object_with_debug(
 		return error(Error(thunk_err))
 	}
 
+	for sd in dt.shape_defaults {
+		tfid := fn_ids[sd.target_fid.to_int()]
+		ms_cl_fn_begin(b, sd.wrapper_fid)
+
+		ent := ms_cl_entry(b)
+		out := ms_cl_block_param(b, ent, 0)
+		var empty = List[UInt32]()
+
+		if has_sret(sd.field_ty) {
+			var cargs = [out]
+			_r := ms_cl_call(b, tfid, cargs, 0)
+		} else {
+			vs := ms_cl_call(b, tfid, empty, 1)
+			store_val(b, module, sd.field_ty, out, 0, vs[0])
+		}
+
+		ms_cl_ret(b, empty)
+		ms_cl_seal_all(b)
+
+		if ms_cl_fn_end(b) != 0 {
+			err := ms_cl_fn_error(b)
+			ms_cl_fn_free(b)
+			ms_cl_free(c)
+			return error(Error(f"cranelift shape default wrapper failed: {err}"))
+		}
+	}
+
 	glue_err := emit_cl_glue_funcs(b, module, dt, rt)
 
 	if glue_err != null {
@@ -905,6 +932,33 @@ export fn emit_cl_common_cgu(library String, module MirModule, plan MirCguPlan) 
 		ms_cl_fn_free(b)
 		ms_cl_free(c)
 		return error(Error(thunk_err))
+	}
+
+	for sd in dt.shape_defaults {
+		tfid := fn_ids[sd.target_fid.to_int()]
+		ms_cl_fn_begin(b, sd.wrapper_fid)
+
+		ent := ms_cl_entry(b)
+		out := ms_cl_block_param(b, ent, 0)
+		var empty = List[UInt32]()
+
+		if has_sret(sd.field_ty) {
+			var cargs = [out]
+			_r := ms_cl_call(b, tfid, cargs, 0)
+		} else {
+			vs := ms_cl_call(b, tfid, empty, 1)
+			store_val(b, module, sd.field_ty, out, 0, vs[0])
+		}
+
+		ms_cl_ret(b, empty)
+		ms_cl_seal_all(b)
+
+		if ms_cl_fn_end(b) != 0 {
+			err := ms_cl_fn_error(b)
+			ms_cl_fn_free(b)
+			ms_cl_free(c)
+			return error(Error(f"cranelift shape default wrapper failed: {err}"))
+		}
 	}
 
 	glue_err := emit_cl_glue_funcs(b, module, dt, rt)
