@@ -150,12 +150,16 @@ export type WebSocketWire {
 	tls_require_client_certificate Bool
 	// The `compression` of the options.
 	compression Bool
-	// Whether `max_message_bytes` is set.
+	// True when the caller sets an explicit incoming-message byte limit; false leaves
+	// the default 16 MiB cap in effect.
 	max_message_bytes_present Bool
-	// The `max_message_bytes` value when set.
+	// Maximum incoming message size in bytes when `max_message_bytes_present` is true;
+	// ignored otherwise.
 	max_message_bytes Int
-	// Whether `timeout` is set.
+	// True when the caller sets an explicit handshake timeout; false waits without a
+	// deadline.
 	timeout_present Bool
-	// The `timeout` in nanoseconds when set.
+	// Handshake timeout in nanoseconds when `timeout_present` is true; ignored
+	// otherwise.
 	timeout Int
 }
