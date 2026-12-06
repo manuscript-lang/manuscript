@@ -1647,6 +1647,11 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 		return
 	}
 
+	if tag == HK_INLINE_SCOPE {
+		self.mark_taken_temps(rhs, use)
+		return
+	}
+
 	if (
 		tag == HK_NULLABLE_WRAP
 		or tag == HK_RES_OK
@@ -1654,6 +1659,50 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 		or tag == HK_IFACE_BOX
 	) {
 		self.mark_taken_temps(lhs, use)
+		return
+	}
+
+	if (
+		tag == HK_NULLABLE_UNWRAP
+		or tag == HK_RES_UNWRAP_OK
+		or tag == HK_RES_UNWRAP_ERR
+	) {
+		if use == USE_TAKE and not self.cloned[value.to_int()] {
+			self.mark_taken_temps(lhs, use)
+		}
+		return
+	}
+
+	if tag == HK_BLOCK {
+		count := rhs.to_int()
+
+		if count > 0 {
+			var last = self.hir.extra[lhs.to_int() + count - 1]
+			if self.hir.tag(last) == HK_EXPR_STMT {
+				last = self.hir.lhs(last)
+			}
+			self.mark_taken_temps(last, use)
+		}
+
+		return
+	}
+
+	if tag == HK_NULLABLE_OR {
+		if use == USE_TAKE {
+			self.mark_taken_temps(lhs, use)
+			self.mark_taken_temps(rhs, use)
+		}
+
+		return
+	}
+
+	if tag == HK_IF {
+		if use == USE_TAKE {
+			ex := rhs.to_int()
+			self.mark_taken_temps(self.hir.extra[ex], use)
+			self.mark_taken_temps(self.hir.extra[ex + 1], use)
+		}
+
 		return
 	}
 
