@@ -1791,7 +1791,13 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	// never takes ownership from it (the closure can run again).
 	capture := self.closure_at != HIR_NONE and self.flow.places.root(src) == 0
 	src_root := self.flow.places.root(src)
-	match_temp := src == src_root and self.flow.match_binds[src_root.to_int()]
+	temp_owner := (
+		src == src_root
+		and (
+			self.flow.match_binds[src_root.to_int()]
+			or self.flow.temps[src_root.to_int()]
+		)
+	)
 	kind := if (
 		entry
 		or boxed
@@ -1799,7 +1805,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		or (
 			unwrapped
 			and not self.flow.mutable[into.to_int()]
-			and not match_temp
+			and not temp_owner
 		)
 		or capture
 	) {
