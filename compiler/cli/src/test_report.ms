@@ -4,6 +4,7 @@
 // `ms1 test` prints from the runner's records, as src/cli/test_run.c and test_records.c
 // do.
 import (
+	Bytes from "@std/bytes.ms",
 	bit_and,
 	bit_xor,
 	shift_right_unsigned,
@@ -427,4 +428,37 @@ export fn unknown_test_report(message String) TestReport {
 		not_run: 0,
 		available: 0,
 	)
+}
+
+// Decodes the control lines (`MSTEST`, `MSFAULT`, `MSSTART`) from `MS_TEST_RESULTS`,
+// skipping the raw byte payloads of `MSOUT <key> <bytes>` records so binary test
+// stdout does not invalidate UTF-8 decoding of the rest of the file.
+export fn decode_test_records(raw Bytes) String {
+	var lines = List[String]()
+	n := raw.length()
+	var pos = 0
+
+	while pos < n {
+		var end = pos
+		while end < n and raw[end] != 10 { end += 1 }
+
+		chunk := raw.slice(pos, end)
+		line := if chunk.is_ok() { chunk.get().decode_utf8() or "" } else { "" }
+		pos = if end < n { end + 1 } else { n }
+
+		if line.starts_with("\u{0001}MSOUT ") {
+			parts := line.split(" ")
+
+			if parts.length() >= 3 {
+				sz := parts[2].parse_int() or 0
+				if sz > 0 { pos = if pos + sz + 1 <= n { pos + sz + 1 } else { n } }
+			}
+
+			continue
+		}
+
+		if not line.is_empty() { lines.append(line) }
+	}
+
+	return lines.join("\n")
 }

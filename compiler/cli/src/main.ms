@@ -56,6 +56,7 @@ import (
 	render_build,
 	render_run from "./report_json.ms",
 	TestOptions,
+	decode_test_records,
 	empty_report,
 	listing_report,
 	no_match_report,
@@ -1626,7 +1627,11 @@ fn cmd_test(options TestOptions) Int {
 
 		res := run_res.get()
 		recorded := read_file(records).wait()
-		run_text := if recorded.is_error() { "" } else { recorded.get().into_string() or "" }
+		run_text := if recorded.is_error() {
+			""
+		} else {
+			decode_test_records(recorded.get())
+		}
 		report := report_tests(
 			names,
 			selected,
