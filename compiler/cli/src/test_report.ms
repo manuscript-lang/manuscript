@@ -202,6 +202,9 @@ export fn report_tests(
 	fail_fast Bool,
 ) TestReport {
 	outcomes := parse_test_records(run_text, names.length())
+	started_file := parse_test_starts(run_text, names.length())
+	file_faults := parse_file_faults(run_text)
+	var consumed_faults = Set[Int]()
 	var passed = 0
 	var failed = 0
 	var skipped = 0
@@ -241,18 +244,45 @@ export fn report_tests(
 				lines.append(f"SKIP {name}")
 			}
 			entries.append(test_json(idx, name, outcome.nanos, "skipped", ""))
+		} else if outcome.status.is_empty() {
+			fidx := started_file[idx]
+
+			if fidx >= 0 and file_faults.contains(fidx) {
+				fmsg := file_faults[fidx]
+				failed += 1
+				consumed_faults.add(fidx)
+				lines.append(f"FAIL {name}: {fmsg}")
+				entries.append(
+					test_json(
+						idx,
+						name,
+						outcome.nanos,
+						"failed",
+						fmsg.clone(),
+					)
+				)
+			} else if not file_faults.is_empty() {
+				not_run += 1
+				entries.append(test_json(idx, name, 0, "not_run", ""))
+			} else {
+				failed += 1
+
+				why := "the test reported no result"
+				lines.append(f"FAIL {name}: {why}")
+				entries.append(test_json(idx, name, outcome.nanos, "failed", why))
+			}
 		} else {
 			failed += 1
-
-			why := if outcome.status.is_empty() { "the test reported no result" } else { failure }
-			lines.append(f"FAIL {name}: {why}")
-			entries.append(test_json(idx, name, outcome.nanos, "failed", why))
+			lines.append(f"FAIL {name}: {failure}")
+			entries.append(test_json(idx, name, outcome.nanos, "failed", failure))
 		}
 	}
 
-	for fault in test_faults(run_text) {
+	for entry in file_faults {
+		if consumed_faults.contains(entry.key) { continue }
+
 		failed += 1
-		lines.append(f"FAIL {fault}")
+		lines.append(f"FAIL {entry.value}")
 	}
 
 	var summary_line = f"{selected.length() - not_run} tests, {failed} failed"
@@ -339,9 +369,32 @@ fn parse_test_records(text String, count Int) List[TestOutcome] {
 	return outcomes
 }
 
-// The fault messages of files whose tests faulted.
-fn test_faults(text String) List[String] {
-	var faults = List[String]()
+// Maps each test index to the file index reported by `MSSTART <index> <file>`, or -1.
+fn parse_test_starts(text String, count Int) List[Int] {
+	var started = (0..count).map(_i => -1)
+	pieces := text.split("\u{1}")
+
+	for piece in pieces {
+		if not piece.starts_with(
+			"MSSTART "
+		) { continue }
+
+		head := piece.trim_end().split(" ")
+		if head.length() < 3 { continue }
+
+		index := head[1].parse_int() or (-1)
+		file := head[2].parse_int() or (-1)
+		if index >= 0 and index < count and file >= 0 {
+			started[index] = file
+		}
+	}
+
+	return started
+}
+
+// Maps each faulted file index from `MSFAULT <file>\x01<message>` to its fault message.
+fn parse_file_faults(text String) Map[Int, String] {
+	var faults = Map[Int, String]()
 	pieces := text.split("\u{1}")
 
 	for at in 0..pieces.length() {
@@ -349,7 +402,13 @@ fn test_faults(text String) List[String] {
 			"MSFAULT "
 		) or at + 1 >= pieces.length() { continue }
 
-		faults.append(pieces[at + 1].trim_end().replace("\u{2}", "\n"))
+		head := pieces[at].trim_end().split(" ")
+		if head.length() < 2 { continue }
+
+		file := head[1].parse_int() or (-1)
+		if file < 0 { continue }
+
+		faults[file] = pieces[at + 1].trim_end().replace("\u{2}", "\n")
 	}
 
 	return faults

@@ -21,6 +21,7 @@ import (
 	HK_LIST_REPEAT,
 	HK_LIST_SET,
 	HK_LIST_SORT_CMP,
+	HK_LIST_SPLICE,
 	HK_MAP_ELEM_ADDR,
 	HK_MAP_UPDATE,
 	HK_MOD_CHECKED,
@@ -88,6 +89,7 @@ fn faults_alone(tag UInt8) Bool {
 		or tag == HK_MAP_ELEM_ADDR
 		or tag == HK_LIST_INSERT
 		or tag == HK_LIST_REMOVE
+		or tag == HK_LIST_SPLICE
 		or tag == HK_LIST_SORT_CMP
 		or tag == HK_MAP_UPDATE
 		or tag == HK_STR_CONCAT

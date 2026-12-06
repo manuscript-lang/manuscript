@@ -52,6 +52,55 @@ import (
 	Span from "@syntax/span.ms",
 )
 
+export fn map_entry_struct_id(var cx Checker, rty UInt32) UInt32 {
+	kt := cx.map_key(rty)
+	vt := cx.map_val(rty)
+	me_sid := cx.struct_id("MapEntry")
+
+	if me_sid != null {
+		bi := me_sid.to_int()
+		targs := [kt, vt]
+		tkey := targs_key(targs)
+		cache_key := f"{bi}__{tkey}"
+		cached := cx.mono_structs.get(cache_key)
+		if cached != null { return cached }
+
+		esid := cx.hir.structs.length().to_uint32() or 0
+		mono_name := f"{cx.hir.structs[bi].name}__M{tkey}"
+		cx.mono_structs[cache_key] = esid
+		cx.hir.structs.append(
+			HirStruct(
+				esid,
+				mono_name,
+				["key", "value"],
+				targs.clone(),
+				generic_base: me_sid,
+				type_args: targs,
+			)
+		)
+		cx.struct_decl_nodes.append(AST_NONE)
+
+		mi := if bi < cx.struct_mod_ids.length() { cx.struct_mod_ids[bi] } else { -1 }
+		cx.struct_mod_ids.append(mi)
+		cx.struct_method_decls.append([])
+		return esid
+	}
+
+	ename := f"MapEntry_{map_idx(rty)}"
+	for si in 0..cx.hir.structs.length() {
+		if cx.hir.structs[si].name == ename {
+			return si.to_uint32() or 0
+		}
+	}
+
+	esid := cx.hir.structs.length().to_uint32() or 0
+	cx.hir.structs.append(HirStruct(esid, ename, ["key", "value"], [kt, vt]))
+	cx.struct_decl_nodes.append(AST_NONE)
+	cx.struct_mod_ids.append(-1)
+	cx.struct_method_decls.append([])
+	return esid
+}
+
 export fn emit_map_method(
 	var cx Checker,
 	recv_val,
@@ -89,64 +138,7 @@ export fn emit_map_method(
 	}
 
 	if mname == "entries" {
-		me_sid := cx.struct_id("MapEntry")
-
-		if me_sid != null {
-			bi := me_sid.to_int()
-			targs := [kt, vt]
-			tkey := targs_key(targs)
-			cache_key := f"{bi}__{tkey}"
-			var esid UInt32 = 0
-			cached := cx.mono_structs.get(cache_key)
-
-			if cached != null {
-				esid = cached
-			} else {
-				esid = cx.hir.structs.length().to_uint32() or 0
-
-				mono_name := f"{cx.hir.structs[bi].name}__M{tkey}"
-				cx.mono_structs[cache_key] = esid
-				cx.hir.structs.append(
-					HirStruct(
-						esid,
-						mono_name,
-						["key", "value"],
-						targs.clone(),
-						generic_base: me_sid,
-						type_args: targs,
-					)
-				)
-				cx.struct_decl_nodes.append(AST_NONE)
-
-				mi := if bi < cx.struct_mod_ids.length() { cx.struct_mod_ids[bi] } else { -1 }
-				cx.struct_mod_ids.append(mi)
-				cx.struct_method_decls.append([])
-			}
-
-			lt := cx.intern_list_ty(TY_STRUCT_BASE + esid)
-			return cx.hir.add_node(HK_MAP_ENTRIES, lt, recv_val, esid, span)
-		}
-
-		ename := f"MapEntry_{map_idx(rty)}"
-		var esid UInt32 = 0
-		var found_es = false
-
-		for si in 0..cx.hir.structs.length() {
-			if cx.hir.structs[si].name == ename {
-				esid = si.to_uint32() or 0
-				found_es = true
-				break
-			}
-		}
-
-		if not found_es {
-			esid = cx.hir.structs.length().to_uint32() or 0
-			cx.hir.structs.append(HirStruct(esid, ename, ["key", "value"], [kt, vt]))
-			cx.struct_decl_nodes.append(AST_NONE)
-			cx.struct_mod_ids.append(-1)
-			cx.struct_method_decls.append([])
-		}
-
+		esid := map_entry_struct_id(cx, rty)
 		lt := cx.intern_list_ty(TY_STRUCT_BASE + esid)
 		return cx.hir.add_node(HK_MAP_ENTRIES, lt, recv_val, esid, span)
 	}
@@ -390,6 +382,8 @@ export fn emit_map_method(
 	if ptr_h == HIR_NONE { return HIR_NONE }
 
 	if (mname == "add" or mname == "set") and argc == 2 {
+		if cx.needs_close(vt) { _vl := cx.intern_list_ty(vt) }
+
 		kh := coerce_expr(cx, args[0], kt, span.clone())
 		vh := coerce_expr(cx, args[1], vt, span.clone())
 		hex := cx.hir.push_extra(kh)
@@ -450,10 +444,13 @@ export fn emit_map_method(
 	}
 
 	if mname == "clear" {
+		if cx.needs_close(vt) { _vl := cx.intern_list_ty(vt) }
 		return cx.hir.add_node(HK_MAP_CLEAR, TY_VOID, ptr_h, 0, span)
 	}
 
 	if mname == "remove" and argc == 1 {
+		if cx.needs_close(vt) { _vl := cx.intern_list_ty(vt) }
+
 		kh := coerce_expr(cx, args[0], kt, span.clone())
 		return cx.hir.add_node(HK_MAP_REMOVE, TY_VOID, ptr_h, kh, span)
 	}

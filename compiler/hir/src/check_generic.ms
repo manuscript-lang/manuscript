@@ -6,6 +6,7 @@
 // or for the first primitive its bound lists. Only tooling asks for this: the
 // specialisations are never lowered.
 import (
+	cached_type_set from "./check_bounds.ms",
 	instantiate_func,
 	instantiate_method,
 	instantiate_struct,
@@ -13,11 +14,52 @@ import (
 	Checker from "./check_state.ms",
 	intern_set_ty from "./check_types.ms",
 	HirStruct from "./hir.ms",
-	TY_ERROR, TY_INT, TY_STRUCT_BASE from "./types.ms",
+	TY_BOOL,
+	TY_ERROR,
+	TY_FLOAT32,
+	TY_FLOAT64,
+	TY_INT,
+	TY_INT16,
+	TY_INT32,
+	TY_INT8,
+	TY_STRING,
+	TY_STRUCT_BASE,
+	TY_UINT16,
+	TY_UINT32,
+	TY_UINT64,
+	TY_UINT8 from "./types.ms",
 	AST_NONE, Ast, NK_FN_DECL, TypeParamInfo from "@syntax/ast.ms",
 )
 
-fn type_variable(
+fn primitive_type_by_name(name String) UInt32 {
+	if name == "Int" or name == "Int64" { return TY_INT }
+	if name == "Int8" { return TY_INT8 }
+	if name == "Int16" { return TY_INT16 }
+	if name == "Int32" { return TY_INT32 }
+	if name == "UInt8" { return TY_UINT8 }
+	if name == "UInt16" { return TY_UINT16 }
+	if name == "UInt32" { return TY_UINT32 }
+	if name == "UInt64" { return TY_UINT64 }
+	if name == "Float" or name == "Float64" { return TY_FLOAT64 }
+	if name == "Float32" { return TY_FLOAT32 }
+	if name == "Bool" { return TY_BOOL }
+	if name == "String" { return TY_STRING }
+
+	return TY_ERROR
+}
+
+fn type_set_first_primitive(var cx Checker, bname String) UInt32 {
+	members := cached_type_set(cx, bname)
+
+	for m in members {
+		pt := primitive_type_by_name(m)
+		if pt != TY_ERROR { return pt }
+	}
+
+	return TY_ERROR
+}
+
+export fn type_variable(
 	var cx Checker,
 	name String,
 	mi Int,
@@ -43,6 +85,14 @@ fn type_variable(
 	return TY_STRUCT_BASE + sid
 }
 
+fn is_builtin_contract_bound(name String) Bool => (
+	name == "Equal"
+	or name == "Comparable"
+	or name == "Hashable"
+	or name == "Clonable"
+	or name == "Data"
+)
+
 // What a type parameter stands for: the first primitive of its bound (or `Int` for
 // `Numeric`), else the first interface it must implement (its members are what the body
 // may use), else a type variable carrying whether it has `Data` or no bounds.
@@ -66,6 +116,9 @@ fn argument_with_extra(
 		has_valid_bound = true
 		if bname == "Numeric" { return TY_INT }
 
+		ts_prim := type_set_first_primitive(cx, bname)
+		if ts_prim != TY_ERROR { return ts_prim }
+
 		if bname == "Data" { has_data = true }
 		if not bound_names.contains(bname) {
 			bound_names.append(bname.clone())
@@ -85,6 +138,9 @@ fn argument_with_extra(
 			has_valid_bound = true
 			if bname == "Numeric" { return TY_INT }
 
+			ts_prim := type_set_first_primitive(cx, bname)
+			if ts_prim != TY_ERROR { return ts_prim }
+
 			if bname == "Data" { has_data = true }
 			if not bound_names.contains(bname) {
 				bound_names.append(bname.clone())
@@ -97,7 +153,9 @@ fn argument_with_extra(
 
 	for bound in info.bounds {
 		bname := ast.strings.get(ast.lhs(bound))
-		if tparam_names.contains(bname) { continue }
+		if tparam_names.contains(
+			bname
+		) or is_builtin_contract_bound(bname) { continue }
 
 		found := resolve_type_node(cx, ast, bound)
 		if found != TY_ERROR and cx.iface_types.contains(
@@ -110,7 +168,9 @@ fn argument_with_extra(
 
 		for bound in extra_bounds {
 			bname := east.strings.get(east.lhs(bound))
-			if tparam_names.contains(bname) { continue }
+			if tparam_names.contains(
+				bname
+			) or is_builtin_contract_bound(bname) { continue }
 
 			found := resolve_type_node(cx, east, bound)
 			if found != TY_ERROR and cx.iface_types.contains(
@@ -236,12 +296,12 @@ export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 	for fid in 0..cx.fn_decl_nodes.length() {
 		decl := cx.fn_decl_nodes[fid]
 		if decl == AST_NONE or cx.body_mod_ids[fid] != mi { continue }
-		if is_instance(cx.fn_substs[fid]) { continue }
 		if ast.tag(
 			decl
 		) != NK_FN_DECL or ast.type_params(
 			decl
 		).is_empty() { continue }
+		if ast.type_params(decl).all(tp => cx.fn_substs[fid].contains(tp)) { continue }
 
 		args := arguments(cx, ast, decl, mi)
 

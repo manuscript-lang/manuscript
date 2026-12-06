@@ -18,7 +18,7 @@ import (
 	FE_UNWIND,
 	Flow,
 	captures_changed from "@flow/flow.ms",
-	NO_PLACE from "@flow/places.ms",
+	NO_PLACE, Places from "@flow/places.ms",
 	HIR_NONE,
 	HK_BLOCK,
 	HK_BYTES_VIEW,
@@ -87,6 +87,39 @@ fn where_span(tables List[LineTable], span Span) String {
 
 // For a bound-method member expression (`xs.pop`), returns the span of the method
 // name after `.` so diagnostics point at `pop` rather than `xs`.
+fn place_text_name(hir HirModule, func HirFunc, places Places, place UInt32) String {
+	var fields = List[UInt32]()
+	var cur = place
+
+	while cur.to_int() >= places.locals {
+		fields.append(places.field[cur.to_int()])
+		cur = places.parent[cur.to_int()]
+	}
+
+	root := cur.to_int()
+	var out = func.local_names[root].clone()
+	var ty = func.local_types[root]
+	var i = fields.length() - 1
+
+	while i >= 0 {
+		fi := fields[i].to_int()
+
+		if is_struct_ty(ty) {
+			st := hir.structs[struct_idx(ty)]
+			if fi < st.field_names.length() {
+				out = f"{out}.{st.field_names[fi]}"
+			}
+			if fi < st.field_types.length() {
+				ty = st.field_types[fi]
+			}
+		}
+
+		i -= 1
+	}
+
+	return out
+}
+
 fn member_name_span(sources List[String], span Span) Span {
 	file := span.file.to_int()
 	if file >= sources.length() { return span.clone() }
@@ -293,6 +326,9 @@ fn view_source_local(
 			}
 			if inner == HIR_NONE {
 				inner = block_first_temp_init(hir, func, cur, "__ro_")
+			}
+			if inner == HIR_NONE {
+				inner = block_first_temp_init(hir, func, cur, "__rgo_r_")
 			}
 
 			if inner != HIR_NONE {
@@ -906,7 +942,47 @@ export fn check_moves(
 					add_view_borrow(viewed_by, src_root, lo)
 					view_bound[lo] = event.node
 				}
+
+				if hir.tag(rhs) == HK_CALL {
+					cfid := hir.lhs(rhs).to_int()
+
+					if (
+						cfid >= 0
+						and cfid < hir.funcs.length()
+						and hir.funcs[cfid].ret_borrow
+					) {
+						cex := hir.rhs(rhs).to_int()
+						cargc := hir.extra[cex].to_int()
+						cf := hir.funcs[cfid]
+
+						for ai in 0..cargc {
+							if ai >= cf.param_modes.length() or cf.param_modes[ai] != 2 {
+								continue
+							}
+
+							asrc := view_source_local(
+								hir,
+								func,
+								cloned,
+								hir.extra[cex + 1 + ai],
+								false,
+							)
+
+							if asrc >= 0 and asrc < locals and asrc != lo {
+								aroot := facts.alias[asrc].to_int()
+								add_view_borrow(viewed_by, aroot, lo)
+								view_bound[lo] = event.node
+							}
+						}
+					}
+				}
 			}
+		}
+	}
+
+	for cl in flow.escaping_closures {
+		if not promise_arg_nodes.contains(cl) {
+			escaping_closures.add(cl)
 		}
 	}
 
@@ -1339,11 +1415,21 @@ export fn check_moves(
 				}
 			}
 
-			if (taking or changing) and not flow.copies[local] {
+			is_record_destruct := (
+				event.kind == FE_BIND
+				and hir.tag(event.node) == HK_LOCAL_DEF
+				and is_struct_ty(func.local_types[local])
+				and event.into.to_int() < func.local_names.length()
+				and func.local_names[event.into.to_int()].starts_with(
+					"__ds_"
+				)
+			)
+
+			if (taking or changing or is_record_destruct) and not flow.copies[local] {
 				name := func.local_names[local]
 
 				if (
-					taking
+					(taking or is_record_destruct)
 					and event.place == whole
 					and closure_at == HIR_NONE
 					and local < func.param_is_var.length()
@@ -1404,18 +1490,32 @@ export fn check_moves(
 					and owner.to_int() == 0
 					and local != 0
 				) {
-					message := if hir.tag(event.node) == HK_CLOSURE {
-						f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead"
+					if hir.tag(event.node) == HK_CLOSURE {
+						esc_key := f"{event.node}:{local}"
+
+						if not reported_esc_cap.contains(esc_key) {
+							reported_esc_cap.add(esc_key)
+							diags.append(
+								Diagnostic(
+									"ownership",
+									hir.span(
+										event.node
+									).clone(),
+									f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead",
+								)
+							)
+						}
 					} else {
-						f"`{name}` is moved here but used again when the closure at {where(hir, tables, closure_at)} that captures it runs again; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed"
-					}
-					diags.append(
-						Diagnostic(
-							"ownership",
-							hir.span(event.node).clone(),
-							message,
+						diags.append(
+							Diagnostic(
+								"ownership",
+								hir.span(
+									event.node
+								).clone(),
+								f"`{name}` is moved here but used again when the closure at {where(hir, tables, closure_at)} that captures it runs again; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed",
+							)
 						)
-					)
+					}
 				} else if (
 					taking
 					and event.place == whole
@@ -1448,11 +1548,23 @@ export fn check_moves(
 						flow.kept[local]
 						and func.param_modes[local] == 2
 						and flow.returned.contains(event.node)
+						and hir.tag(
+							event.node
+						) != HK_NULLABLE_OR
 					)
 					and not (
 						(
 							facts.soft[local]
-							or flow.temps[owner.to_int()]
+							or (
+								flow.temps[
+									owner.to_int()
+								]
+								and not is_list_ty(
+									func.local_types[
+										owner.to_int()
+									]
+								)
+							)
 						)
 						and not flow.kept[local]
 						and not flow.mutable[local]
@@ -1505,7 +1617,7 @@ export fn check_moves(
 							message,
 						)
 					)
-				} else if owner == whole {
+				} else if owner == whole and not flow.temps[local] {
 					// A view of this value read later: the value cannot move or change.
 					for view in 0..locals {
 						if (
@@ -1537,12 +1649,25 @@ export fn check_moves(
 							hir.span(event.node).start
 						) { continue }
 
-						verb := if event.kind == FE_SET {
+						is_field_set := event.kind == FE_SET and event.place != whole
+						verb := if is_field_set {
+							"change"
+						} else if event.kind == FE_SET {
 							"reassign"
 						} else if taking {
 							"move"
 						} else {
 							"change"
+						}
+						target_name := if event.place != whole {
+							place_text_name(hir, func, flow.places, event.place)
+						} else {
+							name.clone()
+						}
+						diag_span := if is_field_set {
+							member_name_span(sources, hir.span(event.node))
+						} else {
+							hir.span(event.node).clone()
 						}
 						alias := func.local_names[view]
 						at := where_binding(
@@ -1556,10 +1681,8 @@ export fn check_moves(
 						diags.append(
 							Diagnostic(
 								"ownership",
-								hir.span(
-									event.node
-								).clone(),
-								f"cannot {verb} `{name}` while `{alias}` borrows it ({how}, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
+								diag_span,
+								f"cannot {verb} `{target_name}` while `{alias}` borrows it ({how}, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
 							)
 						)
 					}
@@ -1622,7 +1745,9 @@ export fn check_moves(
 		}
 	}
 
-	if closure_at == HIR_NONE {
+	if closure_at == HIR_NONE and not kept_params.is_empty() {
+		var sig_diags = List[Diagnostic]()
+
 		for i in 0..func.param_names.length() {
 			if not kept_params.contains(i) { continue }
 			if (
@@ -1640,13 +1765,18 @@ export fn check_moves(
 			} else {
 				f"the body keeps `{pname}`, so the signature must say so: write `move {pname} Type`, or keep `.clone()` of it"
 			}
-			diags.append(
+			sig_diags.append(
 				Diagnostic(
 					"ownership",
 					param_span(sources, func.span, pname),
 					msg,
 				)
 			)
+		}
+
+		if not sig_diags.is_empty() {
+			sig_diags.extend(diags)
+			diags = sig_diags
 		}
 	}
 

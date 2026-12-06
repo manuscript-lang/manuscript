@@ -2105,6 +2105,7 @@ type DestructItem {
 	field_id, bind_id UInt32
 	index Int
 	is_list Bool
+	span Span
 }
 
 fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
@@ -2156,6 +2157,7 @@ fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
 		} else if self.peek() == TK_UNDERSCORE {
 			self.pos += 1
 		} else if is_contextual_name(self.peek()) {
+			first_sp := self.cur_span()
 			first_id := self.intern_advance()
 
 			if not is_list and self.peek() == TK_COLON {
@@ -2164,8 +2166,9 @@ fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
 				if self.peek() == TK_UNDERSCORE {
 					self.pos += 1
 				} else if is_contextual_name(self.peek()) {
+					bind_sp := self.cur_span()
 					bind_id := self.intern_advance()
-					items.append(DestructItem(first_id, bind_id, idx, false))
+					items.append(DestructItem(first_id, bind_id, idx, false, bind_sp))
 				} else if self.peek() == TK_LBRACKET or self.peek() == TK_LBRACE {
 					nk := self.peek()
 					nclose := if nk == TK_LBRACKET { TK_RBRACKET } else { TK_RBRACE }
@@ -2180,7 +2183,7 @@ fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
 					}
 				}
 			} else {
-				items.append(DestructItem(first_id, first_id, idx, is_list))
+				items.append(DestructItem(first_id, first_id, idx, is_list, first_sp))
 			}
 		}
 
@@ -2206,12 +2209,18 @@ fn var Parser.emit_destruct_stmts(
 	items List[DestructItem],
 	bind_tag UInt8,
 	move span Span,
+	use_item_span Bool = true,
 ) List[UInt32] {
 	var stmts = List[UInt32]()
 
 	for item in items {
-		if item.bind_id == 0 { continue }
+		if item.bind_id == 0 and not item.is_list { continue }
 
+		bind_id := if item.bind_id == 0 {
+			self.ast.strings.intern("_")
+		} else {
+			item.bind_id
+		}
 		tmp_ref := self.ast.add_node(NK_IDENT, tmp_id, 0, span.clone())
 		var rhs UInt32 = AST_NONE
 
@@ -2223,7 +2232,8 @@ fn var Parser.emit_destruct_stmts(
 			rhs = self.ast.add_node(NK_MEMBER, tmp_ref, item.field_id, span.clone())
 		}
 
-		stmts.append(self.ast.add_node(bind_tag, item.bind_id, rhs, span.clone()))
+		bind_sp := if use_item_span { item.span.clone() } else { span.clone() }
+		stmts.append(self.ast.add_node(bind_tag, bind_id, rhs, bind_sp))
 	}
 
 	return stmts
@@ -2612,6 +2622,7 @@ fn var Parser.parse_stmt() UInt32 {
 				for_items,
 				NK_LET,
 				pat_span,
+				false,
 			)
 			bex := self.ast.lhs(body).to_int()
 			bcnt := self.ast.rhs(body).to_int()
@@ -4070,6 +4081,8 @@ fn var Parser.parse_fn_lambda() UInt32 {
 			pnames.append(self.intern_advance())
 			ptn.append(AST_NONE)
 			pv.append(0)
+			pd.append(AST_NONE)
+			pm.append(0)
 		} else {
 			self.parse_param_group(pnames, ptypes, ptn, pv, pd, pm, ps)
 		}

@@ -66,6 +66,7 @@ import (
 	HK_LIST_SET,
 	HK_LIST_SORT,
 	HK_LIST_SORT_CMP,
+	HK_LIST_SPLICE,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -211,6 +212,7 @@ export type Flow {
 	owned_boxes Set[UInt32] = Set[UInt32]()
 	// `HK_CLOSURE` nodes that own (and must drop/close) their captured fields.
 	owned_closures Set[UInt32] = Set[UInt32]()
+	escaping_closures Set[UInt32] = Set[UInt32]()
 	// `HK_FIELD_GET` nodes that move a non-copy field out of a fresh struct temporary
 	// (the remaining fields of the temporary are closed/dropped in place).
 	temp_field_moves Set[UInt32] = Set[UInt32]()
@@ -253,6 +255,7 @@ type Builder {
 	fn_takes List[List[Bool]] = []
 	// Compiler temps bound right before scope closes solely to be returned.
 	ret_temps Set[UInt32] = Set[UInt32]()
+	in_return, in_promise_arg Bool = false
 	// Loop item locals iterating over a temporary list whose elements are dropped with
 	// the loop.
 	temp_items Set[UInt32] = Set[UInt32]()
@@ -493,9 +496,25 @@ fn var Builder.fresh(id UInt32) Bool {
 		)
 	}
 
+	if tag == HK_INDIRECT_CALL {
+		cty := self.hir.ty(self.hir.lhs(id))
+		if not is_fn_ty(cty) { return true }
+
+		fi := fn_ty_idx(cty)
+		ret_b := (
+			fi < self.hir.fn_sig_ret_borrows.length()
+			and self.hir.fn_sig_ret_borrows[fi]
+		)
+		ret_t := if fi < self.hir.fn_sig_rets.length() {
+			self.hir.fn_sig_rets[fi]
+		} else {
+			self.hir.ty(id)
+		}
+		return not ret_b and not type_looks(self.hir, ret_t)
+	}
+
 	return (
-		tag == HK_INDIRECT_CALL
-		or tag == HK_IFACE_BOX
+		tag == HK_IFACE_BOX
 		or tag == HK_LIST_LIT
 		or tag == HK_LIST_NEW
 		or tag == HK_LIST_FILTER
@@ -525,6 +544,43 @@ fn var Builder.fresh(id UInt32) Bool {
 		or tag == HK_FLOAT_TO_STR
 		or tag == HK_OK_OR
 	)
+}
+
+// Whether `id` yields (or may yield on a branch) a fresh temporary that drops at
+// statement end, so a `ret_borrow` call borrowing from `id` must copy its result.
+fn var Builder.borrows_fresh(id UInt32) Bool {
+	if id == HIR_NONE { return false }
+	if self.fresh(id) { return true }
+
+	tag := self.hir.tag(id)
+	if tag == HK_NULLABLE_OR {
+		return (
+			self.borrows_fresh(self.hir.lhs(id))
+			or self.borrows_fresh(self.hir.rhs(id))
+		)
+	}
+	if tag == HK_TRY or tag == HK_EXPR_STMT {
+		return self.borrows_fresh(self.hir.lhs(id))
+	}
+	if tag == HK_INLINE_SCOPE {
+		return self.borrows_fresh(self.hir.rhs(id))
+	}
+
+	if tag == HK_IF {
+		ex := self.hir.rhs(id).to_int()
+		return (
+			self.borrows_fresh(self.hir.extra[ex])
+			or self.borrows_fresh(self.hir.extra[ex + 1])
+		)
+	}
+
+	if tag == HK_BLOCK and self.hir.rhs(id) > 0 {
+		ex := self.hir.lhs(id).to_int()
+		cnt := self.hir.rhs(id).to_int()
+		return self.borrows_fresh(self.hir.extra[ex + cnt - 1])
+	}
+
+	return false
 }
 
 // Whether `id` yields a fresh owned struct value whose individual fields can be moved
@@ -633,7 +689,13 @@ fn var Builder.maybe(node, body UInt32, use UInt8) Void {
 }
 
 // A loop whose condition is `head`: the body may run any number of times.
-fn var Builder.loop_over(body, node UInt32, item Int, source UInt32) Void {
+fn var Builder.loop_over(
+	body,
+	node UInt32,
+	item Int,
+	source UInt32,
+	always_view Bool = false,
+) Void {
 	head := self.new_block()
 	run := self.new_block()
 	after := self.new_block()
@@ -641,10 +703,17 @@ fn var Builder.loop_over(body, node UInt32, item Int, source UInt32) Void {
 	// The items of a list are views of it, or its owner's own when the loop is the
 	// list's last use (facts decide, reading what follows `after`).
 	if item >= 0 and not self.flow.copies[item] {
-		self.flow.item_after[item] = after
+		if not always_view {
+			self.flow.item_after[item] = after
+		}
 
 		if source != NO_PLACE {
-			self.emit_view(FE_BIND, source, node, item.to_uint32() or 0)
+			self.emit_view(
+				if always_view { FE_LOOK } else { FE_BIND },
+				source,
+				node,
+				item.to_uint32() or 0,
+			)
 		} else {
 			self.temp_items.add(item.to_uint32() or 0)
 		}
@@ -748,6 +817,7 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 
 		takes := (
 			eff_use == USE_TAKE
+			and not self.in_promise_arg
 			and place != NO_PLACE
 			and self.hir.tag(cap) == HK_LOCAL_GET
 			and not self.copies(self.hir.ty(cap))
@@ -763,6 +833,9 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 		}
 	}
 
+	if eff_use == USE_TAKE and not self.in_promise_arg {
+		self.flow.escaping_closures.add(id)
+	}
 	if (eff_use == USE_TAKE or has_fresh_cap) and not has_borrowed_param {
 		self.flow.owned_closures.add(id)
 	}
@@ -890,7 +963,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_RES_UNWRAP_ERR
 	) {
 		// A copy of the value takes nothing from its source.
-		kept := use == USE_TAKE and not self.cloned[id.to_int()]
+		is_unwrap := (
+			tag == HK_NULLABLE_UNWRAP
+			or tag == HK_RES_UNWRAP_OK
+			or tag == HK_RES_UNWRAP_ERR
+		)
+		kept := (
+			use == USE_TAKE
+			and not self.cloned[id.to_int()]
+			and not (is_unwrap and self.copies(self.hir.ty(id)))
+		)
 		if tag == HK_IFACE_BOX and kept { self.flow.owned_boxes.add(id) }
 		self.operand(lhs, if kept { USE_TAKE } else { USE_READ })
 		return
@@ -918,9 +1000,12 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
-	if tag == HK_MAP_GET {
+	if tag == HK_MAP_GET or tag == HK_LIST_GET_OPT or tag == HK_LIST_GET {
 		self.operand(lhs, USE_READ)
 		self.operand(rhs, USE_READ)
+		if tag == HK_LIST_GET {
+			self.emit(FE_UNWIND, NO_PLACE, id)
+		}
 		if use == USE_TAKE and not self.copies(self.hir.ty(id)) {
 			self.emit(FE_COPY, NO_PLACE, id)
 		}
@@ -934,11 +1019,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_STR_STARTS_WITH
 		or tag == HK_STR_ENDS_WITH
 		or tag == HK_STR_SCALAR_TEXT
-		or tag == HK_LIST_GET
 		or tag == HK_MAP_CONTAINS
 		or tag == HK_LIST_JOIN
 		or tag == HK_STR_SPLIT
-		or tag == HK_LIST_GET_OPT
 		or tag == HK_STR_LAST_INDEX_OF
 		or tag == HK_STR_REPEAT
 		or tag == HK_STR_INDEX_OF
@@ -948,7 +1031,6 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	) {
 		self.operand(lhs, USE_READ)
 		self.operand(rhs, USE_READ)
-		if tag == HK_LIST_GET { self.emit(FE_UNWIND, NO_PLACE, id) }
 		return
 	}
 
@@ -995,6 +1077,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	}
 
 	if tag == HK_PTR_STORE {
+		// Writing an entry view back to its own slot ends the borrow without moving it.
+		if (
+			self.hir.tag(rhs) == HK_LOCAL_GET
+			and self.entry_views.contains(self.hir.lhs(rhs))
+		) {
+			self.operand(rhs, USE_READ)
+			self.operand(lhs, USE_READ)
+			return
+		}
+
 		// A store through a named place replaces what was there.
 		self.operand(rhs, USE_TAKE)
 
@@ -1053,19 +1145,33 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		ex := rhs.to_int()
 		key := self.hir.extra[ex]
 
-		if tag != HK_MAP_SET {
-			self.operand(key, USE_READ)
-		} else if self.fresh(key) {
-			// A map keeps the key it is given: a fresh one is handed over.
-			self.operand(key, USE_TAKE)
-		} else {
-			// What already has an owner stays with it: the map keeps a copy.
-			self.operand(key, USE_READ)
-			self.emit(FE_COPY, NO_PLACE, id)
-		}
-
 		// Writing an entry view back to its own place ends the borrow, not breaks it.
 		put := self.hir.extra[ex + 1]
+
+		if tag == HK_MAP_SET {
+			if (
+				self.hir.tag(put) == HK_LOCAL_GET
+				and self.entry_views.contains(self.hir.lhs(put))
+			) {
+				self.operand(put, USE_READ)
+				self.operand(key, USE_READ)
+				return
+			}
+
+			self.operand(put, USE_TAKE)
+
+			if self.fresh(key) {
+				self.operand(key, USE_TAKE)
+			} else {
+				self.operand(key, USE_READ)
+				self.emit(FE_COPY, NO_PLACE, id)
+			}
+
+			self.operand(lhs, USE_MUTATE)
+			return
+		}
+
+		self.operand(key, USE_READ)
 
 		if (
 			tag != HK_LIST_INSERT
@@ -1091,6 +1197,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		self.operand(self.hir.extra[ex + 1], USE_TAKE)
 		self.operand(self.hir.extra[ex + 2], USE_READ)
 		self.operand(lhs, USE_MUTATE)
+		return
+	}
+
+	if tag == HK_LIST_SPLICE {
+		ex := rhs.to_int()
+		self.operand(self.hir.extra[ex], USE_READ)
+		self.operand(self.hir.extra[ex + 1], USE_READ)
+		self.operand(self.hir.extra[ex + 2], USE_TAKE)
+		self.operand(lhs, USE_MUTATE)
+		self.emit(FE_UNWIND, NO_PLACE, id)
 		return
 	}
 
@@ -1165,9 +1281,25 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 					self.operand(arg, USE_TAKE)
 				}
 			} else {
+				is_var := (
+					callee < self.hir.funcs.length()
+					and i < self.hir.funcs[
+						callee
+					].param_is_var.length()
+					and self.hir.funcs[callee].param_is_var[i]
+				)
 				fn_taken := not self.local_promises.contains(id) and is_fn_taken
-				how := if takes or handed or fn_taken { USE_TAKE } else { USE_READ }
+				how := if is_var {
+					USE_MUTATE
+				} else if takes or handed or fn_taken {
+					USE_TAKE
+				} else {
+					USE_READ
+				}
+				saved_promise := self.in_promise_arg
+				if fn_taken { self.in_promise_arg = true }
 				self.operand(arg, how)
+				self.in_promise_arg = saved_promise
 			}
 
 			self.run(arg)
@@ -1190,7 +1322,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 					self.hir.ty(arg)
 				) { continue }
 
-				if self.fresh(arg) { self.emit(FE_COPY, NO_PLACE, id) }
+				if self.borrows_fresh(arg) { self.emit(FE_COPY, NO_PLACE, id) }
 				break
 			}
 		}
@@ -1317,7 +1449,35 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_MATCH {
 		self.operand(lhs, USE_READ)
 
-		scrut := self.place_of(lhs)
+		var scrut = self.place_of(lhs)
+		var scrut_from_call = false
+
+		if scrut == NO_PLACE and self.hir.tag(lhs) == HK_CALL {
+			cfid := self.hir.lhs(lhs).to_int()
+
+			if cfid < self.hir.funcs.length() and self.hir.funcs[cfid].ret_borrow {
+				cex := self.hir.rhs(lhs).to_int()
+				ccount := self.hir.extra[cex].to_int()
+				cmodes := self.hir.funcs[cfid].param_modes.clone()
+				var has_hold = false
+				for cm in cmodes {
+					if cm == 2 { has_hold = true }
+				}
+
+				for ci in 0..ccount {
+					if not has_hold or (ci < cmodes.length() and cmodes[ci] == 2) {
+						p := self.view_place_of(self.hir.extra[cex + 1 + ci])
+
+						if p != NO_PLACE {
+							scrut = p
+							scrut_from_call = true
+							break
+						}
+					}
+				}
+			}
+		}
+
 		scrut_root := if scrut != NO_PLACE {
 			self.flow.places.root(scrut)
 		} else {
@@ -1346,6 +1506,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 		if (
 			has_real_bind
+			and not scrut_from_call
 			and scrut != NO_PLACE
 			and scrut == scrut_root
 			and self.flow.temps[scrut_root.to_int()]
@@ -1367,8 +1528,15 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 			// A pattern binding views a borrowed or still-used scrutinee, or takes
 			// ownership from a whole owned local scrutinee at its last use via FE_BIND.
+			scrut_ty := self.hir.ty(lhs)
+			scrut_is_iface := (
+				is_struct_ty(scrut_ty)
+				and self.hir.structs[struct_idx(scrut_ty)].is_iface
+			)
 			can_bind := (
-				scrut != NO_PLACE
+				not scrut_from_call
+				and not scrut_is_iface
+				and scrut != NO_PLACE
 				and scrut == scrut_root
 				and bc >= 1
 				and not self.flow.kept[scrut_root.to_int()]
@@ -1493,6 +1661,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 		// What the block declares stays live until the enclosing statement ends (or
 		// until the enclosing block ends if a surviving binding views it).
+		self.mark_taken_temps(value, use)
 		self.value_block_depth += 1
 		for i in 0..count - 1 {
 			self.stmt(self.hir.extra[lhs.to_int() + i])
@@ -1503,6 +1672,155 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	}
 
 	self.unknown(id)
+}
+
+fn var Builder.mark_taken_temp_arg(arg UInt32) Void {
+	var cur = arg
+
+	while cur != HIR_NONE {
+		ct := self.hir.tag(cur)
+
+		if (
+			ct == HK_NULLABLE_WRAP
+			or ct == HK_RES_OK
+			or ct == HK_RES_ERR
+			or ct == HK_IFACE_BOX
+		) {
+			cur = self.hir.lhs(cur)
+		} else if ct == HK_LOCAL_GET {
+			lid := self.hir.lhs(cur)
+			if self.flow.temps[lid.to_int()] {
+				self.ret_temps.add(lid)
+			}
+			return
+		} else {
+			return
+		}
+	}
+}
+
+fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
+	if value == HIR_NONE { return }
+
+	tag := self.hir.tag(value)
+	lhs := self.hir.lhs(value)
+	rhs := self.hir.rhs(value)
+
+	if tag == HK_LOCAL_GET {
+		if use == USE_TAKE { self.mark_taken_temp_arg(value) }
+		return
+	}
+
+	if tag == HK_INLINE_SCOPE {
+		self.mark_taken_temps(rhs, use)
+		return
+	}
+
+	if (
+		tag == HK_NULLABLE_WRAP
+		or tag == HK_RES_OK
+		or tag == HK_RES_ERR
+		or tag == HK_IFACE_BOX
+	) {
+		self.mark_taken_temps(lhs, use)
+		return
+	}
+
+	if (
+		tag == HK_NULLABLE_UNWRAP
+		or tag == HK_RES_UNWRAP_OK
+		or tag == HK_RES_UNWRAP_ERR
+	) {
+		if (
+			self.in_return
+			and use == USE_TAKE
+			and not self.cloned[value.to_int()]
+			and not self.copies(self.hir.ty(value))
+		) {
+			self.mark_taken_temps(lhs, use)
+		}
+		return
+	}
+
+	if tag == HK_BLOCK {
+		if not self.in_return { return }
+
+		count := rhs.to_int()
+
+		if count > 0 {
+			var last = self.hir.extra[lhs.to_int() + count - 1]
+			if self.hir.tag(last) == HK_EXPR_STMT {
+				last = self.hir.lhs(last)
+			}
+			self.mark_taken_temps(last, use)
+		}
+
+		return
+	}
+
+	if tag == HK_NULLABLE_OR {
+		if self.in_return and use == USE_TAKE {
+			self.mark_taken_temps(lhs, use)
+			self.mark_taken_temps(rhs, use)
+		}
+
+		return
+	}
+
+	if tag == HK_IF {
+		if self.in_return and use == USE_TAKE {
+			ex := rhs.to_int()
+			self.mark_taken_temps(self.hir.extra[ex], use)
+			self.mark_taken_temps(self.hir.extra[ex + 1], use)
+		}
+
+		return
+	}
+
+	if tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT {
+		ex := rhs.to_int()
+		first := if tag == HK_ENUM_INIT { ex + 1 } else { ex }
+		count := self.hir.extra[first].to_int()
+		sid := lhs.to_int()
+
+		for i in 0..count {
+			looked := (
+				tag == HK_STRUCT_INIT
+				and i < self.hir.structs[sid].field_borrows.length()
+				and self.hir.structs[sid].field_borrows[i]
+			)
+			if not looked {
+				self.mark_taken_temp_arg(self.hir.extra[first + 1 + i])
+			}
+		}
+
+		return
+	}
+
+	if tag == HK_LIST_LIT {
+		ex := lhs.to_int()
+		count := self.hir.extra[ex].to_int()
+		for i in 0..count {
+			self.mark_taken_temp_arg(self.hir.extra[ex + 1 + i])
+		}
+		return
+	}
+
+	if tag == HK_CALL {
+		fid := lhs.to_int()
+		if fid >= self.hir.funcs.length() { return }
+
+		ex := rhs.to_int()
+		count := self.hir.extra[ex].to_int()
+		for i in 0..count {
+			if (
+				i < self.hir.funcs[fid].param_modes.length()
+				and self.hir.funcs[fid].param_modes[i] == 1
+			) {
+				self.mark_taken_temp_arg(self.hir.extra[ex + 1 + i])
+			}
+		}
+	}
 }
 
 // `into := value` where `value` names a place and the type does not copy: the new name
@@ -1548,7 +1866,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	if self.flow.copies[into.to_int()] { return false }
 
 	// A record or call result that looks at an argument is a view whatever the name is.
-	if vtag == HK_STRUCT_INIT or vtag == HK_CALL {
+	if vtag == HK_STRUCT_INIT or vtag == HK_CALL or vtag == HK_INDIRECT_CALL {
 		return self.bind_looking(into, value, node)
 	}
 
@@ -1779,7 +2097,11 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	while true {
 		etag := self.hir.tag(entry_node)
 
-		if etag == HK_LIST_GET {
+		if (
+			etag == HK_LIST_GET
+			or etag == HK_LIST_ELEM_ADDR
+			or etag == HK_MAP_ELEM_ADDR
+		) {
 			entry = true
 			entry_node = self.hir.lhs(entry_node)
 			if self.place_of(entry_node) != NO_PLACE { break }
@@ -1842,28 +2164,56 @@ fn var Builder.view_place_of(node UInt32) UInt32 {
 	if direct != NO_PLACE { return direct }
 
 	var cur = node
-	var saw_list = false
+	var saw_proj = false
+	var block_defs = Map[UInt32, UInt32]()
 
 	while true {
 		tag := self.hir.tag(cur)
 
-		if tag == HK_LIST_GET {
-			saw_list = true
+		if tag == HK_BLOCK and self.hir.rhs(cur) > 0 {
+			bex := self.hir.lhs(cur).to_int()
+			bcnt := self.hir.rhs(cur).to_int()
+
+			for bi in 0..bcnt - 1 {
+				st := self.hir.extra[bex + bi]
+				if self.hir.tag(st) == HK_LOCAL_DEF {
+					block_defs[self.hir.lhs(st)] = self.hir.rhs(st)
+				}
+			}
+
+			cur = self.hir.extra[bex + bcnt - 1]
+		} else if tag == HK_EXPR_STMT {
+			cur = self.hir.lhs(cur)
+		} else if tag == HK_INLINE_SCOPE {
+			cur = self.hir.rhs(cur)
+		} else if tag == HK_LOCAL_GET {
+			init := block_defs.get(self.hir.lhs(cur))
+
+			if init != null {
+				cur = init
+			} else {
+				break
+			}
+		} else if tag == HK_LIST_GET {
+			saw_proj = true
 			cur = self.hir.lhs(cur)
 			if self.place_of(cur) != NO_PLACE { break }
 		} else if (
 			tag == HK_FIELD_GET
 			or tag == HK_NULLABLE_UNWRAP
+			or tag == HK_NULLABLE_WRAP
+			or tag == HK_IFACE_BOX
 			or tag == HK_RES_UNWRAP_OK
 			or tag == HK_RES_UNWRAP_ERR
 		) {
+			saw_proj = true
 			cur = self.hir.lhs(cur)
 		} else {
 			break
 		}
 	}
 
-	if saw_list { return self.place_of(cur) }
+	if saw_proj { return self.place_of(cur) }
 
 	return NO_PLACE
 }
@@ -1888,6 +2238,39 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 			arg := self.hir.extra[ex + 1 + i]
 
 			if at < 0 and i < looks.length() and looks[i] {
+				p := self.view_place_of(arg)
+
+				if p != NO_PLACE {
+					at = i
+					src = p
+				}
+			}
+		}
+	} else if self.hir.tag(value) == HK_INDIRECT_CALL {
+		cty := self.hir.ty(self.hir.lhs(value))
+		if not is_fn_ty(cty) { return false }
+
+		fi := fn_ty_idx(cty)
+		borrows := (
+			fi < self.hir.fn_sig_ret_borrows.length()
+			and self.hir.fn_sig_ret_borrows[fi]
+		)
+		ret_t := if fi < self.hir.fn_sig_rets.length() {
+			self.hir.fn_sig_rets[fi]
+		} else {
+			self.hir.ty(value)
+		}
+		if not borrows and not type_looks(self.hir, ret_t) { return false }
+
+		if fi < self.hir.fn_sig_param_modes.length() {
+			modes = self.hir.fn_sig_param_modes[fi].clone()
+		}
+
+		for i in 0..count {
+			arg := self.hir.extra[ex + 1 + i]
+			held := borrows or (i < modes.length() and modes[i] == 2)
+
+			if at < 0 and held and not self.copies(self.hir.ty(arg)) {
 				p := self.view_place_of(arg)
 
 				if p != NO_PLACE {
@@ -1922,18 +2305,26 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 
 	if at < 0 { return false }
 
+	if self.hir.tag(value) == HK_INDIRECT_CALL {
+		self.operand(self.hir.lhs(value), USE_READ)
+	}
+
 	for i in 0..count {
-		if i == at { continue }
+		arg := self.hir.extra[ex + 1 + i]
+
+		if i == at {
+			if self.hir.tag(arg) == HK_BLOCK {
+				self.operand(arg, USE_READ)
+			}
+			continue
+		}
 
 		takes := if self.hir.tag(value) == HK_STRUCT_INIT {
 			i >= looks.length() or not looks[i]
 		} else {
 			i < modes.length() and modes[i] == 1
 		}
-		self.operand(
-			self.hir.extra[ex + 1 + i],
-			if takes { USE_TAKE } else { USE_READ },
-		)
+		self.operand(arg, if takes { USE_TAKE } else { USE_READ })
 	}
 
 	self.emit_view(FE_LOOK, src, node, into)
@@ -2203,8 +2594,12 @@ fn var Builder.stmt_body(id UInt32) Void {
 
 			if self.hir.tag(last) == HK_RETURN {
 				rv := self.hir.lhs(last)
+
 				if self.hir.tag(rv) == HK_LOCAL_GET {
-					self.ret_temps.add(self.hir.lhs(rv))
+					lid := self.hir.lhs(rv)
+					if self.flow.temps[lid.to_int()] {
+						self.ret_temps.add(lid)
+					}
 				}
 			}
 		}
@@ -2405,7 +2800,10 @@ fn var Builder.stmt_body(id UInt32) Void {
 				self.expr(value, USE_READ)
 			}
 		} else {
+			saved_ret := self.in_return
+			self.in_return = not looks
 			self.operand(lhs, if looks { USE_READ } else { USE_TAKE })
+			self.in_return = saved_ret
 		}
 
 		self.end_scopes(0, id)
@@ -2442,12 +2840,20 @@ fn var Builder.stmt_body(id UInt32) Void {
 
 	if tag == HK_FOR_LIST {
 		ex := rhs.to_int()
-		self.operand(self.hir.extra[ex], USE_READ)
+		iter := self.hir.extra[ex]
+		self.operand(iter, USE_READ)
+
+		src_node := if self.hir.tag(iter) == HK_MAP_ENTRIES {
+			self.hir.lhs(iter)
+		} else {
+			iter
+		}
 		self.loop_over(
 			self.hir.extra[ex + 1],
 			id,
 			lhs.to_int(),
-			self.place_of(self.hir.extra[ex]),
+			self.place_of(src_node),
+			self.hir.tag(iter) == HK_MAP_ENTRIES,
 		)
 		return
 	}
@@ -2879,6 +3285,18 @@ fn mark_loop_captured_promises(
 	}
 
 	if tag == HK_CALL {
+		ex := rhs.to_int()
+		cnt := hir.extra[ex].to_int()
+		for i in 0..cnt {
+			mark_loop_captured_promises(
+				hir,
+				hir.extra[ex + 1 + i],
+				loop_locals,
+				copies,
+				closure_defs,
+				bad,
+			)
+		}
 		if (
 			not loop_locals.is_empty()
 			and unwrap_promise_hk_call(hir, id) == id
@@ -2891,19 +3309,6 @@ fn mark_loop_captured_promises(
 			)
 		) {
 			bad.add(id)
-		}
-
-		ex := rhs.to_int()
-		cnt := hir.extra[ex].to_int()
-		for i in 0..cnt {
-			mark_loop_captured_promises(
-				hir,
-				hir.extra[ex + 1 + i],
-				loop_locals,
-				copies,
-				closure_defs,
-				bad,
-			)
 		}
 		return
 	}

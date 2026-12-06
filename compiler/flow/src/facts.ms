@@ -428,17 +428,31 @@ fn resolve_views(flow Flow) Facts {
 	// prevents their own uses from poisoning liveness of their source in Pass 2.
 	for block in flow.blocks {
 		for event in block.events {
+			if event.kind != FE_BIND and event.kind != FE_LOOK { continue }
+
 			into_i := event.into.to_int()
+			src_root := flow.places.root(event.place)
 			if (
-				(event.kind != FE_BIND and event.kind != FE_LOOK)
-				or (
-					event.kind == FE_BIND
-					and (
-						flow.mutable[into_i]
-						or (
-							flow.temps[into_i]
-							and moved_local[into_i]
+				event.kind == FE_BIND
+				and (
+					flow.mutable[into_i]
+					or (flow.temps[into_i] and moved_local[into_i])
+					or (
+						(
+							(
+								flow.match_binds[into_i]
+								and event.place == src_root
+							)
+							or (
+								event.place != src_root
+								and into_i < flow.has_close.length()
+								and flow.has_close[
+									into_i
+								]
+							)
 						)
+						and flow.temps[src_root.to_int()]
+						and alias[src_root.to_int()] == src_root
 					)
 				)
 			) { continue }
@@ -537,10 +551,12 @@ fn resolve_views(flow Flow) Facts {
 					}
 				)
 			)
+			src_root := flow.places.root(event.place)
+			checked_place := if event.place == src_root { owner } else { event.place }
 			free := if refilled {
 				not used_before_set(flow, b, i, event.place)
 			} else {
-				next_use(flow, alias, first, b, i, event.place) == NO_USE
+				next_use(flow, alias, first, b, i, checked_place) == NO_USE
 			}
 
 			if can_take and free {

@@ -18,6 +18,7 @@ import (
 	native_repr_words,
 	native_reprs from "@natives/native_sigs.ms",
 	AST_NONE,
+	Ast,
 	NK_CONST_DECL,
 	NK_ENUM_DECL,
 	NK_EXTERN_TYPE,
@@ -338,7 +339,17 @@ export fn register_project_structs(
 					check_default_type_param_order(cx, mod.source, mod.ast, decl, 0)
 				}
 
-				aid := mod_aliases[mi].get(mod.ast.strings.get(mod.ast.lhs(decl)))
+				aname := mod.ast.strings.get(mod.ast.lhs(decl))
+
+				if mod.ast.is_union_type(mod.ast.rhs(decl)) {
+					var members = List[String]()
+					collect_union_member_names(mod.ast, mod.ast.rhs(decl), members)
+					if not members.is_empty() {
+						cx.type_sets[aname.clone()] = members
+					}
+				}
+
+				aid := mod_aliases[mi].get(aname)
 
 				if aid != null {
 					if not mod.is_stdlib and mod.ast.type_params(decl).is_empty() {
@@ -407,5 +418,20 @@ export fn register_project_structs(
 			cx.hir.structs[sid.to_int()].field_defaults = fdefs
 			cx.hir.structs[sid.to_int()].field_borrows = fborrows
 		}
+	}
+}
+
+fn collect_union_member_names(ast Ast, node UInt32, var out List[String]) Void {
+	if node == AST_NONE { return }
+
+	if ast.is_union_type(node) {
+		ex := ast.rhs(node).to_int()
+		collect_union_member_names(ast, ast.extra[ex], out)
+		collect_union_member_names(ast, ast.extra[ex + 1], out)
+		return
+	}
+
+	if ast.lhs(node) != 0 {
+		out.append(ast.strings.get(ast.lhs(node)).clone())
 	}
 }

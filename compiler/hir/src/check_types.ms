@@ -247,7 +247,7 @@ export fn infer_type_bindings(
 
 		for k in 0..parts.length() {
 			if concrete_part_differs(cx, pt_ast, parts[k], actuals[k], tparam_set) {
-				return false
+				return cx.has_error_ty(actual_ty)
 			}
 		}
 
@@ -328,7 +328,7 @@ export fn infer_type_bindings(
 	tname := pt_ast.strings.get(name_id).clone()
 
 	if tparam_set.contains(tname) {
-		if actual_ty == TY_ANY { return false }
+		if actual_ty == TY_ANY or actual_ty == TY_NEVER { return false }
 
 		existing := inferred.get(tname)
 
@@ -788,8 +788,26 @@ export fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span)
 
 	if expected == TY_UINT64 {
 		raw := raw_literal_text(cx, span)
+		clean := raw.replace("_", "")
+		high_u64 := (
+			not clean.is_empty()
+			and not clean.starts_with("-")
+			and (
+				clean.starts_with("0x")
+				or clean.starts_with("0X")
+				or clean.starts_with("0b")
+				or clean.starts_with("0B")
+				or clean.starts_with("0o")
+				or clean.starts_with("0O")
+				or clean.length() > 19
+				or (
+					clean.length() == 19
+					and clean >= "9223372036854775808"
+				)
+			)
+		)
 
-		if raw.starts_with("-") or v < 0 {
+		if raw.starts_with("-") or (v < 0 and not raw.is_empty() and not high_u64) {
 			cx.report(
 				span.clone(),
 				"MS3070",

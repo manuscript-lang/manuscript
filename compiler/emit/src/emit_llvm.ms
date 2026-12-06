@@ -130,6 +130,7 @@ import (
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
 	MOP_LIST_SORT_CMP,
+	MOP_LIST_SPLICE,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
@@ -1433,6 +1434,32 @@ fn emit_list_op(
 		return true
 	}
 
+	if op == MOP_LIST_SPLICE {
+		lty := f.tys[a.to_int()]
+		elem_ty := list_elem_ty(module, lty)
+		ed := type_desc_sym(elem_ty)
+		ex := b.to_int()
+		start_v := f.extra[ex]
+		count_v := f.extra[ex + 1]
+		repl_v := f.extra[ex + 2]
+		lines.append(f"  %lsr{id} = alloca %MsList")
+		lines.append(f"  store %MsList %v{repl_v}, ptr %lsr{id}")
+
+		if ty != MIR_TY_VOID {
+			lines.append(f"  %tk{id} = alloca %MsList")
+			lines.append(
+				f"  call void @msrt_list_splice_take(ptr %v{a}, ptr {ed}, i64 %v{start_v}, i64 %v{count_v}, ptr %lsr{id}, ptr %tk{id})"
+			)
+			lines.append(f"  %v{id} = load %MsList, ptr %tk{id}")
+			return true
+		}
+
+		lines.append(
+			f"  call void @msrt_list_splice(ptr %v{a}, ptr {ed}, i64 %v{start_v}, i64 %v{count_v}, ptr %lsr{id})"
+		)
+		return true
+	}
+
 	if op == MOP_LIST_INSERT {
 		lty := f.tys[a.to_int()]
 		elem_ty := list_elem_ty(module, lty)
@@ -1595,6 +1622,16 @@ fn emit_map_op(
 		lines.append(f"  store {kty} %v{kv}, ptr %mk{id}")
 		lines.append(f"  %mv{id} = alloca {vty}")
 		lines.append(f"  store {vty} %v{vv}, ptr %mv{id}")
+
+		if ty != MIR_TY_VOID {
+			lines.append(f"  %tk{id} = alloca %MsList")
+			lines.append(
+				f"  call void @msrt_map_add_take(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mv{id}, ptr %tk{id})"
+			)
+			lines.append(f"  %v{id} = load %MsList, ptr %tk{id}")
+			return true
+		}
+
 		lines.append(
 			f"  call void @msrt_map_add(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mv{id})"
 		)
@@ -1680,6 +1717,16 @@ fn emit_map_op(
 		mi := map_or_set_idx(f.tys[a.to_int()])
 		kd := type_desc_sym(module.map_keys[mi])
 		vd := type_desc_sym(module.map_vals[mi])
+
+		if ty != MIR_TY_VOID {
+			lines.append(f"  %tk{id} = alloca %MsList")
+			lines.append(
+				f"  call void @msrt_map_clear_take(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %tk{id})"
+			)
+			lines.append(f"  %v{id} = load %MsList, ptr %tk{id}")
+			return true
+		}
+
 		lines.append(f"  call void @msrt_map_clear(ptr %v{a}, ptr {kd}, ptr {vd})")
 		return true
 	}
@@ -1692,6 +1739,16 @@ fn emit_map_op(
 		vd := type_desc_sym(module.map_vals[mi])
 		lines.append(f"  %mk{id} = alloca {kty}")
 		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
+
+		if ty != MIR_TY_VOID {
+			lines.append(f"  %tk{id} = alloca %MsList")
+			lines.append(
+				f"  call void @msrt_map_remove_take(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %tk{id})"
+			)
+			lines.append(f"  %v{id} = load %MsList, ptr %tk{id}")
+			return true
+		}
+
 		lines.append(
 			f"  call void @msrt_map_remove(ptr %v{a}, ptr {kd}, ptr {vd}, ptr %mk{id})"
 		)
@@ -4477,6 +4534,10 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("declare void @msrt_list_extend(ptr, ptr, ptr)")
 		lines.append("declare void @msrt_list_remove(ptr, ptr, i64)")
 		lines.append("declare void @msrt_list_remove_take(ptr, ptr, i64, ptr)")
+		lines.append("declare void @msrt_list_splice(ptr, ptr, i64, i64, ptr)")
+		lines.append(
+			"declare void @msrt_list_splice_take(ptr, ptr, i64, i64, ptr, ptr)"
+		)
 		lines.append("declare void @msrt_list_insert(ptr, ptr, i64, ptr)")
 		lines.append("declare void @msrt_list_repeat(ptr, ptr, i64, ptr)")
 		lines.append("declare void @msrt_list_sort_ints(ptr, i64)")
@@ -4562,10 +4623,13 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("}")
 		lines.extend(probe_definitions(module))
 		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
+		lines.append("declare void @msrt_map_add_take(ptr, ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_clear(ptr, ptr, ptr)")
+		lines.append("declare void @msrt_map_clear_take(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_remove(ptr, ptr, ptr, ptr)")
+		lines.append("declare void @msrt_map_remove_take(ptr, ptr, ptr, ptr, ptr)")
 		lines.append("declare ptr @msrt_map_get_ptr(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_copy(ptr, ptr, ptr, ptr)")
 		lines.append("declare void @msrt_map_keys(ptr, ptr, ptr, ptr)")
@@ -4775,12 +4839,14 @@ export fn emit_llvm_ir(module MirModule) String {
 		"msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte", "msrt_bytes_view",
 		"ms_list_extend_grow", "ms_list_reserve", "msrt_list_join_fast",
 		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_remove_take", "msrt_list_insert", "msrt_list_repeat",
-		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
-		"msrt_map_get", "msrt_map_contains", "msrt_map_clear", "msrt_map_remove",
-		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
-		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_list_free_raw",
-		"msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
+		"msrt_list_remove_take", "msrt_list_splice", "msrt_list_splice_take",
+		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
+		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_add_take", "msrt_map_get",
+		"msrt_map_contains", "msrt_map_clear", "msrt_map_clear_take", "msrt_map_remove",
+		"msrt_map_remove_take", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
+		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
+		"msrt_list_free_raw", "msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy",
+		"msrt_slot_drop"
 	] {
 		declared[rt_sym] = true
 	}
@@ -5491,7 +5557,12 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 				MIR_TY_STRUCT_BASE + (si.to_uint32() or 0),
 			)
 		)
-		lines.append(f"define internal void @.drop_struct.{si}(ptr %slot) \{")
+		attrs := if rec {
+			" nounwind noinline \"frame-pointer\"=\"non-leaf\""
+		} else {
+			""
+		}
+		lines.append(f"define internal void @.drop_struct.{si}(ptr %slot){attrs} \{")
 		if rec {
 			emit_glue_drop_stack_check(f"@.drop_struct.{si}", "%slot", lines)
 		}
@@ -5513,7 +5584,9 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 
 		// A copy is bitwise except for what a field owns, which its own descriptor
 		// copies.
-		lines.append(f"define internal void @.copy_struct.{si}(ptr %src, ptr %dst) \{")
+		lines.append(
+			f"define internal void @.copy_struct.{si}(ptr %src, ptr %dst){attrs} \{"
+		)
 		if rec {
 			emit_glue_copy_stack_check(f"@.copy_struct_grow.{si}", lines)
 		}
@@ -5559,7 +5632,12 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 				MIR_TY_ENUM_BASE + (ei.to_uint32() or 0),
 			)
 		)
-		lines.append(f"define internal void @.drop_enum.{ei}(ptr %slot) \{")
+		eattrs := if erec {
+			" nounwind noinline \"frame-pointer\"=\"non-leaf\""
+		} else {
+			""
+		}
+		lines.append(f"define internal void @.drop_enum.{ei}(ptr %slot){eattrs} \{")
 		if erec {
 			emit_glue_drop_stack_check(f"@.drop_enum.{ei}", "%slot", lines)
 		}
@@ -5658,7 +5736,12 @@ fn emit_field_copy(ty UInt32, src, dst String, var lines List[String]) Void {
 // descriptors, and a boxed enum gets a block of its own.
 fn emit_enum_copy(module MirModule, ei Int, rec Bool, var lines List[String]) Void {
 	en := module.enums[ei]
-	lines.append(f"define internal void @.copy_enum.{ei}(ptr %src, ptr %dst) \{")
+	attrs := if rec {
+		" nounwind noinline \"frame-pointer\"=\"non-leaf\""
+	} else {
+		""
+	}
+	lines.append(f"define internal void @.copy_enum.{ei}(ptr %src, ptr %dst){attrs} \{")
 	if rec {
 		emit_glue_copy_stack_check(f"@.copy_enum_grow.{ei}", lines)
 	}

@@ -104,6 +104,53 @@ fn attach_fix_to_diag(move diag Diagnostic, graph ProjectGraph) Diagnostic {
 	if diag.has_fix { return diag }
 	if diag.fix_kind != 0 { return attach_rewrite_fix(diag, graph) }
 	if diag.phase == "parse" { return diag }
+
+	if diag.message.contains("String does not convert to Error implicitly") {
+		mid := diag.span.file.to_int()
+
+		if mid >= 0 and mid < graph.modules.length() {
+			raw := graph.modules[mid].source
+			lo := diag.span.start.to_int()
+			hi := diag.span.end.to_int()
+
+			if lo >= 0 and hi <= raw.length() and lo < hi {
+				var out = diag.clone()
+				out.has_fix = true
+				out.fix_span = out.span.clone()
+				out.fix_replacement = f"Error({raw.slice(lo, hi)})"
+				return out
+			}
+		}
+	}
+
+	if (
+		diag
+		.message
+		.contains(
+			"does not convert to String implicitly; interpolate it into text"
+		)
+	) {
+		mid := diag.span.file.to_int()
+
+		if mid >= 0 and mid < graph.modules.length() {
+			raw := graph.modules[mid].source
+			lo := diag.span.start.to_int()
+			hi := diag.span.end.to_int()
+
+			if lo >= 0 and hi <= raw.length() and lo < hi {
+				text := raw.slice(lo, hi)
+
+				if is_plain_text(text) {
+					var out = diag.clone()
+					out.has_fix = true
+					out.fix_span = out.span.clone()
+					out.fix_replacement = f"f\"\{{text}\}\""
+					return out
+				}
+			}
+		}
+	}
+
 	if (
 		diag.message.starts_with("unknown case ")
 		or diag.message.starts_with("module does not export ")

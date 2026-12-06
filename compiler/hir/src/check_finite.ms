@@ -183,6 +183,22 @@ fn head_of(name String, scope ModuleScope, owner Owner) String {
 	return name.clone()
 }
 
+fn expr_type_shape(ast Ast, node UInt32, scope ModuleScope, owner Owner) Shape {
+	if node == AST_NONE { return Shape("", []) }
+
+	tag := ast.tag(node)
+	if tag == NK_IDENT {
+		return Shape(head_of(ast.strings.get(ast.lhs(node)).clone(), scope, owner), [])
+	}
+
+	if tag == NK_INDEX and ast.tag(ast.lhs(node)) == NK_IDENT {
+		head := head_of(ast.strings.get(ast.lhs(ast.lhs(node))).clone(), scope, owner)
+		return Shape(head, [expr_type_shape(ast, ast.rhs(node), scope, owner)])
+	}
+
+	return shape_of(ast, node, scope, owner)
+}
+
 fn shown(shape Shape) String {
 	if shape.args.is_empty() { return shape.head.clone() }
 	return f"{shape.head}[{shape.args.map(a => shown(a)).join(",")}]"
@@ -757,6 +773,30 @@ fn scan_expr_mentions(
 	}
 
 	if tag == NK_ASSIGN or tag == NK_ASSIGN_TARGET or tag == NK_INDEX {
+		if tag == NK_INDEX and ast.tag(ast.lhs(expr)) == NK_IDENT {
+			cname := ast.strings.get(ast.lhs(ast.lhs(expr)))
+			idx := by_name.get(cname)
+
+			if idx != null {
+				walk.nodes[owner_id].mentions.append(
+					Mention(
+						sigs[idx].node_id,
+						[
+							expr_type_shape(
+								ast,
+								ast.rhs(expr),
+								scope,
+								owner,
+							)
+						],
+						ast.span(expr).clone(),
+						"",
+					)
+				)
+				return
+			}
+		}
+
 		if tag != NK_ASSIGN {
 			scan_expr_mentions(
 				walk,

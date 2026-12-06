@@ -19,6 +19,7 @@ import (
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
 	MOP_LIST_SORT_CMP,
+	MOP_LIST_SPLICE,
 	MOP_MAP_UPDATE,
 	MOP_PROMISE_WAIT,
 	MOP_TASK_GROW,
@@ -48,6 +49,7 @@ fn may_set_unwinding(f MirFunc, id Int, parks List[Bool]) Bool {
 		or op == MOP_LIST_REMOVE
 		or op == MOP_LIST_SORT
 		or op == MOP_LIST_SORT_CMP
+		or op == MOP_LIST_SPLICE
 		or op == MOP_MAP_UPDATE
 		or op == MOP_DROP
 		or op == MOP_TASK_GROW

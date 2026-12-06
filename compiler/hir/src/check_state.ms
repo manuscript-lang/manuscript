@@ -208,6 +208,7 @@ export type Checker {
 	// through it resolve to the function. Keyed by the function being checked and the
 	// local's id.
 	known_callees Map[String, UInt32] = Map[String, UInt32]()
+	active_defaults Set[String] = Set[String]()
 	closure_funcs Map[String, UInt32] = Map[String, UInt32]()
 	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
@@ -892,6 +893,7 @@ fn var Checker.emit_close_for_val(
 		kt := self.map_key(ty)
 		vt := self.map_val(ty)
 		klty := self.intern_list_ty(kt)
+		_vlty := self.intern_list_ty(vt)
 		tag_n := self.hir.tags.length()
 		ks_id := self.declare_temp(f"__cmk_{tag_n}", klty, false)
 		idx_id := self.declare_temp(f"__cmi_{tag_n}", TY_INT, true)
