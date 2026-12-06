@@ -609,7 +609,11 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 	if is_word_ty(cx, ety) {
 		own := cx.lookup_method_fn(ety, "to_string")
 
-		if own != null {
+		if (
+			own != null
+			and cx.hir.funcs[own.to_int()].param_types.length() == 1
+			and cx.hir.funcs[own.to_int()].ret_type == TY_STRING
+		) {
 			cx.pending_funcs.append(own)
 
 			cex := cx.hir.push_extra(1)
@@ -863,6 +867,67 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		)
 	}
 
+	if is_set_ty(ety) {
+		kt := set_elem(cx, ety)
+		klty := cx.intern_list_ty(kt)
+		tag_n := cx.hir.tags.length()
+		mp_id := cx.declare_compiler(f"__ss_{tag_n}", ety, false)
+		ks_id := cx.declare_compiler(f"__sk_{tag_n}", klty, false)
+		acc_id := cx.declare_compiler(f"__sa_{tag_n}", TY_STRING, true)
+		idx_id := cx.declare_compiler(f"__si_{tag_n}", TY_INT, true)
+		len_id := cx.declare_compiler(f"__sl_{tag_n}", TY_INT, false)
+		d_mp := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, mp_id, eh, span.clone())
+		g_m0 := cx.hir.add_node(HK_LOCAL_GET, ety, mp_id, 0, span.clone())
+		keys_h := cx.hir.add_node(HK_MAP_KEYS, klty, g_m0, 0, span.clone())
+		d_ks := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, ks_id, keys_h, span.clone())
+		open_s := cx.emit_str_lit("Set(", span.clone())
+		d_acc := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, acc_id, open_s, span.clone())
+		z0 := cx.emit_int_lit(TY_INT, 0, span.clone())
+		d_idx := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, idx_id, z0, span.clone())
+		g_k0 := cx.hir.add_node(HK_LOCAL_GET, klty, ks_id, 0, span.clone())
+		ln_h := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_k0, 0, span.clone())
+		d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln_h, span.clone())
+		g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		g_l0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
+		cond := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_l0, span.clone())
+		g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		z1 := cx.emit_int_lit(TY_INT, 0, span.clone())
+		gt0 := cx.hir.add_node(HK_CMP_GT, TY_BOOL, g_i1, z1, span.clone())
+		g_a0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, acc_id, 0, span.clone())
+		comma := cx.emit_str_lit(", ", span.clone())
+		a_com := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, g_a0, comma, span.clone())
+		s_com := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, acc_id, a_com, span.clone())
+		c_blk := cx.emit_block_expr(TY_VOID, [s_com], span.clone())
+		ie := cx.hir.push_extra(c_blk)
+		_e := cx.hir.push_extra(HIR_NONE)
+		if_com := cx.hir.add_node(HK_IF, TY_VOID, gt0, ie, span.clone())
+		g_k1 := cx.hir.add_node(HK_LOCAL_GET, klty, ks_id, 0, span.clone())
+		g_i2 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		key_v := cx.hir.add_node(HK_LIST_GET, kt, g_k1, g_i2, span.clone())
+		k_id := cx.declare_compiler(f"__skv_{tag_n}", kt, false)
+		d_kv := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, k_id, key_v, span.clone())
+		g_kv := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
+		ks_str := emit_to_string(cx, g_kv, kt, span.clone())
+		g_a1 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, acc_id, 0, span.clone())
+		a_el := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, g_a1, ks_str, span.clone())
+		s_acc := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, acc_id, a_el, span.clone())
+		g_i3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+		one := cx.emit_int_lit(TY_INT, 1, span.clone())
+		inc := cx.hir.add_node(HK_ADD_CHECKED, TY_INT, g_i3, one, span.clone())
+		s_idx := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
+		wb := cx.emit_block_expr(TY_VOID, [if_com, d_kv, s_acc, s_idx], span.clone())
+		wloop := cx.hir.add_node(HK_WHILE, TY_VOID, cond, wb, span.clone())
+		g_af := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, acc_id, 0, span.clone())
+		cl_s := cx.emit_str_lit(")", span.clone())
+		fin_s := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, g_af, cl_s, span.clone())
+		fin := cx.hir.add_node(HK_EXPR_STMT, TY_STRING, fin_s, 0, span.clone())
+		return cx.emit_block_expr(
+			TY_STRING,
+			[d_mp, d_ks, d_acc, d_idx, d_len, wloop, fin],
+			span,
+		)
+	}
+
 	if is_struct_ty(ety) {
 		st := cx.hir.structs[struct_idx(ety).to_int()].clone()
 		if st.is_iface {
@@ -878,8 +943,12 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		mkey := f"{st.name}__to_string"
 		mfid := cx.fn_id(mkey)
 
-		// Only a `to_string()` that answers a String is the text form.
-		if mfid != null and cx.hir.funcs[mfid.to_int()].ret_type == TY_STRING {
+		// Only a 0-arg `to_string()` that answers a String is the text form.
+		if (
+			mfid != null
+			and cx.hir.funcs[mfid.to_int()].param_types.length() == 1
+			and cx.hir.funcs[mfid.to_int()].ret_type == TY_STRING
+		) {
 			cx.pending_funcs.append(mfid)
 
 			cex := cx.hir.push_extra(1)
@@ -895,7 +964,11 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		mkey := f"{en.name}__to_string"
 		mfid := cx.fn_id(mkey)
 
-		if mfid != null {
+		if (
+			mfid != null
+			and cx.hir.funcs[mfid.to_int()].param_types.length() == 1
+			and cx.hir.funcs[mfid.to_int()].ret_type == TY_STRING
+		) {
 			cx.pending_funcs.append(mfid)
 
 			cex := cx.hir.push_extra(1)

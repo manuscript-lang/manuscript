@@ -322,6 +322,9 @@ export type HirModule {
 	// Internal HK_LIST_SET nodes (replace/swap/reverse/insert/sort) that move slots
 	// without owning/dropping the overwritten element.
 	raw_list_sets Set[UInt32] = Set[UInt32]()
+	// Internal HK_LIST_GET nodes paired with raw_list_sets that move slots out
+	// without copying the element.
+	raw_list_gets Set[UInt32] = Set[UInt32]()
 	source_files List[String] = []
 	source_line_starts List[List[UInt32]] = []
 	// The `file::name` of each test of a test build, by test index.

@@ -533,6 +533,8 @@ export fn emit_list_sort_body(
 	g_o3 := list_read(cx, out_id, recv_val, rty, span.clone())
 	g_j3 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, j_id, 0, span.clone())
 	oj2 := cx.hir.add_node(HK_LIST_GET, ety, g_o3, g_j3, span.clone())
+	cx.hir.raw_list_gets.add(oj2)
+
 	optr0 := list_place(cx, out_id, ptr_h, rty, span.clone())
 	sex0 := cx.hir.push_extra(jp1)
 	_sv0 := cx.hir.push_extra(oj2)
