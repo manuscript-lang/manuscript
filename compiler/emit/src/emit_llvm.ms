@@ -2267,7 +2267,11 @@ fn emit_inst(
 	if op == MOP_RES_OK {
 		rty := llvm_ty(module, ty)
 
-		if a == MIR_NONE or mir_result_ok(module, ty) == MIR_TY_VOID {
+		if (
+			a == MIR_NONE
+			or mir_result_ok(module, ty) == MIR_TY_VOID
+			or f.tys[a.to_int()] == MIR_TY_VOID
+		) {
 			lines.append(f"  %v{id} = insertvalue {rty} zeroinitializer, i1 true, 0")
 			return
 		}
