@@ -99,7 +99,17 @@ import (
 	MIR_TY_UINT64,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
+	MOP_BCONST,
+	MOP_DROP,
+	MOP_FCONST,
+	MOP_FIELD_GET,
+	MOP_FIELD_SET,
+	MOP_ICONST,
 	MOP_LIST_SORT_CMP,
+	MOP_LOCAL_ADDR,
+	MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE,
+	MOP_SCONST,
 	MOP_STR_SCALAR_AT,
 	MOP_UNWINDING,
 	MirFunc,
@@ -436,6 +446,70 @@ fn emit_iface_thunks(
 	return null
 }
 
+fn compute_borrow_loads(f MirFunc) List[Bool] {
+	n := f.ops.length()
+	var out = [false].repeated(n)
+	if n == 0 { return out }
+
+	var uses = [0].repeated(n)
+
+	for j in 0..n {
+		op := f.ops[j]
+
+		if (
+			op != MOP_LOCAL_LOAD
+			and op != MOP_LOCAL_ADDR
+			and op != MOP_LOCAL_STORE
+			and op != MOP_FIELD_SET
+			and op != MOP_DROP
+			and op != MOP_ICONST
+			and op != MOP_FCONST
+			and op != MOP_SCONST
+			and op != MOP_BCONST
+		) {
+			av := f.a[j].to_int()
+			if av < n { uses[av] += 1 }
+		}
+
+		if op != MOP_FIELD_GET {
+			bv := f.b[j].to_int()
+			if bv < n { uses[bv] += 1 }
+		}
+	}
+
+	for ev in f.extra {
+		ei := ev.to_int()
+		if ei < n { uses[ei] += 1 }
+	}
+
+	for blk in f.blocks {
+		if blk.insts.length() < 2 { continue }
+
+		for k in 0..(blk.insts.length() - 1) {
+			i := blk.insts[k].to_int()
+			next_i := blk.insts[k + 1].to_int()
+
+			if (
+				f.ops[i] == MOP_LOCAL_LOAD
+				and f.ops[next_i] == MOP_FIELD_GET
+				and f.a[next_i].to_int() == i
+				and uses[i] == 1
+			) {
+				lid := f.a[i].to_int()
+				if (
+					lid < f.local_types.length()
+					and f.local_types[lid] != MIR_TY_VOID
+					and not is_scalar_ty(f.local_types[lid])
+				) {
+					out[i] = true
+				}
+			}
+		}
+	}
+
+	return out
+}
+
 fn emit_cl_func(
 	b UInt64,
 	module MirModule,
@@ -454,13 +528,37 @@ fn emit_cl_func(
 	ret_sret := has_sret(f.ret_type)
 	sret_ptr UInt32 := if ret_sret { ms_cl_block_param(b, ent, 0) } else { 0 }
 	p_off UInt32 := if ret_sret { 1 } else { 0 }
+	var readonly_params = (0..f.local_types.length()).map(
+		l => (
+			l < f.param_count.to_int()
+			and not (l < f.param_is_var.length() and f.param_is_var[l])
+			and not (l < f.local_is_ptr.length() and f.local_is_ptr[l])
+			and f.local_types[l] != MIR_TY_VOID
+			and not is_scalar_ty(f.local_types[l])
+		)
+	)
+
+	for ii in 0..f.ops.length() {
+		op := f.ops[ii]
+
+		if (
+			op == MOP_LOCAL_STORE
+			or op == MOP_LOCAL_ADDR
+			or op == MOP_FIELD_SET
+			or op == MOP_DROP
+		) {
+			lid := f.a[ii].to_int()
+			if lid < readonly_params.length() { readonly_params[lid] = false }
+		}
+	}
+
 	var local_ptrs = List[UInt32]()
 
 	for l in 0..f.local_types.length() {
 		is_var := l < f.param_is_var.length() and f.param_is_var[l]
 		is_ptr := l < f.local_is_ptr.length() and f.local_is_ptr[l]
 
-		if is_var {
+		if is_var or readonly_params[l] {
 			local_ptrs.append(ms_cl_block_param(b, ent, p_off + (l.to_uint32() or 0)))
 		} else if is_ptr {
 			local_ptrs.append(alloc_slot_addr(b, module, MIR_TY_INT))
@@ -473,7 +571,7 @@ fn emit_cl_func(
 
 	for p in 0..f.param_count.to_int() {
 		is_var := p < f.param_is_var.length() and f.param_is_var[p]
-		if is_var or f.local_types[p] == MIR_TY_VOID { continue }
+		if is_var or readonly_params[p] or f.local_types[p] == MIR_TY_VOID { continue }
 
 		pv := ms_cl_block_param(b, ent, p_off + (p.to_uint32() or 0))
 		store_val(b, module, f.local_types[p], pv, local_ptrs[p], 0)
@@ -506,6 +604,8 @@ fn emit_cl_func(
 		vals: vals,
 		blks: blks,
 		fn_ids: fn_ids.clone(),
+		readonly_params: readonly_params,
+		borrow_load: compute_borrow_loads(f),
 	)
 
 	for b_idx in 0..f.blocks.length() {

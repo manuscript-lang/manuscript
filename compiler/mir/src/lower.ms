@@ -283,6 +283,7 @@ import (
 	PAT_INT,
 	PAT_NULL,
 	PAT_OK,
+	PAT_STR,
 	PAT_WILD,
 	UnwindClose from "@hir/hir.ms",
 	TY_BOOL,
@@ -5649,6 +5650,24 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 					TY_BOOL,
 					scrut_v,
 					cv,
+					span.clone(),
+				)
+			} else if pkind == PAT_STR {
+				sidx := self.func.add_string(hir.strings.get(pval).clone())
+				sv := self.func.emit(
+					self.cur,
+					MOP_SCONST,
+					TY_STRING,
+					sidx,
+					0,
+					span.clone(),
+				)
+				cond = self.func.emit(
+					self.cur,
+					MOP_STR_EQ,
+					TY_BOOL,
+					scrut_v,
+					sv,
 					span.clone(),
 				)
 			} else if pkind == PAT_NULL {

@@ -370,6 +370,8 @@ export type ClFnCx {
 	// The address of the running task's `unwinding` byte, made once in the entry block
 	// of a function that asks for it.
 	unwind_ptr UInt32 = 0
+	readonly_params List[Bool] = []
+	borrow_load List[Bool] = []
 }
 
 // The address of the running task's `unwinding` byte: the stack region's cell holds the
@@ -2721,11 +2723,22 @@ export fn emit_inst(
 		lty := f.local_types[lid]
 		if lty == MIR_TY_VOID { return }
 
+		if lid < cx.readonly_params.length() and cx.readonly_params[lid] {
+			cx.vals[i] = cx.local_ptrs[lid]
+			return
+		}
+
 		slot_ptr := if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
 			load_val(b, module, MIR_TY_INT, cx.local_ptrs[lid], 0)
 		} else {
 			cx.local_ptrs[lid]
 		}
+
+		if i < cx.borrow_load.length() and cx.borrow_load[i] {
+			cx.vals[i] = slot_ptr
+			return
+		}
+
 		cx.vals[i] = load_val(b, module, lty, slot_ptr, 0)
 		return
 	}
