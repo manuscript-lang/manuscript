@@ -61,9 +61,22 @@ export fn member_names(cx Checker, ty UInt32) List[String] {
 				if at != null {
 					mname = full.slice(at + 2, full.length())
 				}
-				if not names.contains(
-					mname
-				) { names.append(mname) }
+				if not names.contains(mname) {
+					names.append(mname)
+				}
+			}
+
+			bounds := cx.bounded_var_declared_bounds.get(ty)
+			if bounds != null {
+				for bname in bounds {
+					if cx.type_sets.contains(bname) {
+						for m in declared_on(cx, bname) {
+							if not names.contains(m) {
+								names.append(m.clone())
+							}
+						}
+					}
+				}
 			}
 		}
 	} else if is_enum_ty(ty) {
