@@ -251,6 +251,7 @@ type OwnChecker {
 	active_loop_nodes List[UInt32] = []
 	active_loop_depths List[Int] = []
 	active_loop_fields List[Int] = []
+	active_loop_items List[Int] = []
 	// Whether the current statement is followed by `break` or `return` in its block.
 	stmt_exits_break, stmt_exits_return Bool = false
 	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
@@ -745,7 +746,14 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 		ctag := self.hir.tag(cur)
 
 		if ctag == HK_MAP_ELEM_ADDR or ctag == HK_LIST_ELEM_ADDR {
-			place := self.path_root(self.hir.lhs(cur))
+			var container = self.hir.lhs(cur)
+
+			if self.hir.tag(container) == HK_LOCAL_GET {
+				init_c := self.block_local_init(rhs, self.hir.lhs(container))
+				if init_c != HIR_NONE { container = init_c }
+			}
+
+			place := self.path_root(container)
 
 			if place >= 0 and place < self.root.length() {
 				self.use_local(rhs, place.to_uint32() or 0, false)
@@ -978,17 +986,38 @@ fn var OwnChecker.check_loop_mutate(
 		) {
 			continue
 		}
+
 		if (
 			self.stmt_exits_break
 			and i < self.active_loop_depths.length()
 			and self.active_loop_depths[i] == self.loop_depths.length()
 		) {
-			continue
+			item_dead := (
+				i >= self.active_loop_items.length()
+				or self.active_loop_items[i] < 0
+				or self.active_loop_items[i] >= self.last_use.length()
+				or self.last_use[
+					self.active_loop_items[i]
+				] <= self.clock
+			)
+			if item_dead { continue }
 		}
 
 		verb := if is_assign { "reassign" } else { "change" }
 		at := where(self.hir, self.tables, self.active_loop_nodes[i])
-		name := self.func.local_names[idx]
+		var name = self.func.local_names[idx].clone()
+
+		if not is_assign {
+			shown_at := self.expr_text(at_node)
+			if (
+				not shown_at.is_empty()
+				and shown_at.contains("[")
+				and not shown_at.contains("=")
+			) {
+				name = shown_at
+			}
+		}
+
 		self.err(
 			at_node,
 			f"cannot {verb} `{name}` while the loop at {at} iterates it; apply the change after the loop, or loop over a `.clone()` of it",
@@ -2469,7 +2498,12 @@ fn var OwnChecker.check_view_kept(rhs UInt32, include_ret_borrow Bool = true) Bo
 				idx_node := self.hir.rhs(cur)
 				shown := if (
 					self.hir.tag(idx_node) == HK_INT_LIT
-					and self.hir.lhs(idx_node) == 0
+					and self.hir.lhs(
+						idx_node
+					).to_int() < self.hir.ints.length()
+					and self.hir.ints[
+						self.hir.lhs(idx_node).to_int()
+					] == 0
 				) {
 					"first"
 				} else if self.hir.tag(idx_node) == HK_SUB_CHECKED {
@@ -3204,15 +3238,20 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 					cur = self.hir.extra[bex + bcnt - 1]
 				}
 
-				if (
-					arg_blk != HIR_NONE
-					and (
-						self.hir.tag(cur) == HK_LOCAL_GET
-						or self.hir.tag(cur) == HK_LOCAL_ADDR
-					)
-				) {
-					init_n := self.block_local_init(arg_blk, self.hir.lhs(cur))
-					if init_n != HIR_NONE { cur = init_n }
+				if arg_blk != HIR_NONE {
+					ct := self.hir.tag(cur)
+
+					if ct == HK_LOCAL_GET or ct == HK_LOCAL_ADDR {
+						init_n := self.block_local_init(arg_blk, self.hir.lhs(cur))
+						if init_n != HIR_NONE { cur = init_n }
+					} else if ct == HK_MAP_ELEM_ADDR or ct == HK_LIST_ELEM_ADDR {
+						elhs := self.hir.lhs(cur)
+
+						if self.hir.tag(elhs) == HK_LOCAL_GET {
+							init_n := self.block_local_init(arg_blk, self.hir.lhs(elhs))
+							if init_n != HIR_NONE { cur = init_n }
+						}
+					}
 				}
 
 				lo := self.path_root(cur)
@@ -3713,7 +3752,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		void self.check_loop_mutate(idx, id, true)
 		self.reassigning = idx
 
-		if self.check_view_kept(self.hir.rhs(id), false) {
+		if self.check_view_kept(self.hir.rhs(id), self.synthetic(idx)) {
 			self.check_expr(self.hir.rhs(id), false)
 		} else if (
 			(
@@ -3866,6 +3905,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			self.active_loop_nodes.append(id)
 			self.active_loop_depths.append(self.loop_depths.length() + 1)
 			self.active_loop_fields.append(self.first_field_of(iter_target))
+			self.active_loop_items.append(item)
 		}
 
 		self.check_loop(self.hir.extra[ex + 1], item)
@@ -3875,6 +3915,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			void self.active_loop_nodes.pop()
 			void self.active_loop_depths.pop()
 			void self.active_loop_fields.pop()
+			void self.active_loop_items.pop()
 		}
 
 		self.ends[id] = self.clock

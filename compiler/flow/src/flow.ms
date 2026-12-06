@@ -1446,8 +1446,11 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	}
 
 	if tag == HK_TRY {
-		// An error leaves the function.
-		self.operand(lhs, use)
+		// An error leaves the function. When `lhs` is a fresh temporary, `?` consumes
+		// it (moving the ok payload or returning the error), so `lhs` must not also be
+		// dropped as a separate temporary.
+		lhs_use := if self.fresh(lhs) { USE_TAKE } else { use }
+		self.operand(lhs, lhs_use)
 
 		fail := self.new_block()
 		rest := self.new_block()
