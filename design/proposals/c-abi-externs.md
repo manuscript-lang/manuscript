@@ -143,6 +143,6 @@ Conformance on all six platforms: `strlen`, `fopen`/`fputs`/`fclose` with scope-
 
 1. Variadic C (`printf`) needs new syntax. Recommend: leave out; f-strings cover formatting.
 2. `errno` must be read right after the call. Recommend: a later stage where the compiler reads it after each user extern and `@std` exposes the last value.
-3. Bad text. Recommend: interior NUL in an argument is a fault naming the call and offset (the program built the string); a non-UTF-8 `char*` result becomes a `String` with U+FFFD replacements, (the rule `append_lossy` in `guide_pages.ms` uses).
+3. Bad text. Recommend: interior NUL in an argument is a fault naming the call and offset (the program built the string); a non-UTF-8 `char*` result becomes a `String` with U+FFFD replacements (the rule `append_lossy` in `guide_pages.ms` uses).
 4. C buffers (`List[Int32]`, `Bytes` as `T*`) and owned `char*` (`strdup`). Recommend: a follow-up once stages 1-3 land.
 5. Platform-dependent structs (`struct stat`, `long` fields). Recommend: out of scope; declare fixed-width fields per target.
