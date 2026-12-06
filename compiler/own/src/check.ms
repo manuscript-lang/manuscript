@@ -1770,8 +1770,26 @@ fn var OwnChecker.check_ops_overlaps(
 
 			if not overlap { continue }
 
-			raw_i := self.expr_text(ops[i])
-			raw_j := self.expr_text(ops[j])
+			raw_i := if (
+				self.hir.tag(ops[i]) == HK_CALL
+				and self.hir.lhs(
+					ops[i]
+				).to_int() < self.hir.funcs.length()
+			) {
+				f"{declared_name(self.hir.funcs[self.hir.lhs(ops[i]).to_int()].name)}(..)"
+			} else {
+				self.expr_text(ops[i])
+			}
+			raw_j := if (
+				self.hir.tag(ops[j]) == HK_CALL
+				and self.hir.lhs(
+					ops[j]
+				).to_int() < self.hir.funcs.length()
+			) {
+				f"{declared_name(self.hir.funcs[self.hir.lhs(ops[j]).to_int()].name)}(..)"
+			} else {
+				self.expr_text(ops[j])
+			}
 			i_is_cl := (
 				self.hir.tag(ops[i]) == HK_CLOSURE
 				and (
@@ -2917,8 +2935,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 				and self.hir.funcs[callee].param_is_var[i]
 			) {
 				var cur = arg
+				var arg_blk = HIR_NONE
 
 				while cur != HIR_NONE and self.hir.tag(cur) == HK_BLOCK {
+					arg_blk = cur
+
 					bex := self.hir.lhs(cur).to_int()
 					bcnt := self.hir.rhs(cur).to_int()
 					if bcnt == 0 { break }
@@ -2926,9 +2947,20 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 					cur = self.hir.extra[bex + bcnt - 1]
 				}
 
+				if (
+					arg_blk != HIR_NONE
+					and (
+						self.hir.tag(cur) == HK_LOCAL_GET
+						or self.hir.tag(cur) == HK_LOCAL_ADDR
+					)
+				) {
+					init_n := self.block_local_init(arg_blk, self.hir.lhs(cur))
+					if init_n != HIR_NONE { cur = init_n }
+				}
+
 				lo := self.path_root(cur)
 				if lo >= 0 {
-					void self.check_loop_mutate(lo, id, false)
+					void self.check_loop_mutate(lo, arg, false)
 				}
 			}
 
@@ -3016,7 +3048,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			self.stmt = outer
 		}
 
-		self.check_expr(key, true)
+		self.check_expr(key, false)
 		self.check_expr(put, not writes_back)
 		return
 	}

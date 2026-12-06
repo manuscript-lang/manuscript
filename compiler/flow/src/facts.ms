@@ -431,11 +431,29 @@ fn resolve_views(flow Flow) Facts {
 			if event.kind != FE_BIND and event.kind != FE_LOOK { continue }
 
 			into_i := event.into.to_int()
+			src_root := flow.places.root(event.place)
 			if (
 				event.kind == FE_BIND
 				and (
 					flow.mutable[into_i]
 					or (flow.temps[into_i] and moved_local[into_i])
+					or (
+						(
+							(
+								flow.match_binds[into_i]
+								and event.place == src_root
+							)
+							or (
+								event.place != src_root
+								and into_i < flow.has_close.length()
+								and flow.has_close[
+									into_i
+								]
+							)
+						)
+						and flow.temps[src_root.to_int()]
+						and alias[src_root.to_int()] == src_root
+					)
 				)
 			) { continue }
 
