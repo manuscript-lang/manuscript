@@ -117,7 +117,7 @@ int main(void) {
     mir_c_sig_free(&sig);
   }
 
-  /* Apple arm64 vs Linux AAPCS64: spilled non-HFA structs pack at natural alignment and size on Apple. */
+  /* Apple arm64 vs Linux AAPCS64: spilled non-HFA structs take 8-byte slots on both (Apple packs scalars & HFAs). */
   {
     const MirTy params[] = {MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT,
                             t_tiny3, t_three_short, t_triple, t_bytes16, t_pair64};
@@ -126,14 +126,12 @@ int main(void) {
     check_classify(&layouts, &def, MIR_CABI_APPLE_ARM64, &apple);
     check_classify(&layouts, &def, MIR_CABI_AAPCS64, &linux_sig);
 
-    CHECK(apple.params[8].memory && apple.params[8].nparts == 3 && apple.params[8].parts[0].kind == MIR_CPART_I8 &&
-          apple.params[8].parts[2].offset == 2);
-    CHECK(apple.params[9].memory && apple.params[9].nparts == 3 && apple.params[9].parts[0].kind == MIR_CPART_I16 &&
-          apple.params[9].parts[2].offset == 4);
-    CHECK(apple.params[10].memory && apple.params[10].nparts == 3 && apple.params[10].parts[0].kind == MIR_CPART_I32 &&
-          apple.params[10].parts[2].offset == 8);
-    CHECK(apple.params[11].memory && apple.params[11].nparts == 16 && apple.params[11].parts[0].kind == MIR_CPART_I8 &&
-          apple.params[11].parts[15].offset == 15);
+    CHECK(apple.params[8].memory && apple.params[8].nparts == 1 && apple.params[8].parts[0].kind == MIR_CPART_I64);
+    CHECK(apple.params[9].memory && apple.params[9].nparts == 1 && apple.params[9].parts[0].kind == MIR_CPART_I64);
+    CHECK(apple.params[10].memory && apple.params[10].nparts == 2 && apple.params[10].parts[0].kind == MIR_CPART_I64 &&
+          apple.params[10].parts[1].offset == 8);
+    CHECK(apple.params[11].memory && apple.params[11].nparts == 2 && apple.params[11].parts[0].kind == MIR_CPART_I64 &&
+          apple.params[11].parts[1].offset == 8);
     CHECK(apple.params[12].memory && apple.params[12].nparts == 2 && apple.params[12].parts[0].kind == MIR_CPART_I64 &&
           apple.params[12].parts[1].offset == 8);
 

@@ -94,20 +94,6 @@ static void to_memory(const Struct *s, MirCArg *arg) {
   }
 }
 
-/* On Apple arm64 a stack argument takes only its own size at its natural alignment, so a spilled non-HFA struct splits
- * into `size / align` parts of `align` bytes. */
-static void to_apple_memory(const Struct *s, MirCArg *arg) {
-  const uint32_t align = s->layout.align > 0 ? s->layout.align : 1;
-  const uint32_t count = s->layout.size / align;
-  const uint8_t kind = int_part(align);
-  arg->pass = MIR_CPASS_PARTS;
-  arg->memory = true;
-  arg->nparts = 0;
-  for (uint32_t index = 0; index < count && arg->nparts < MIR_C_MAX_PARTS; index++) {
-    arg->parts[arg->nparts++] = (MirCPart){kind, index * align};
-  }
-}
-
 /* System V x86-64: up to two eightbytes, each INTEGER when any integer leaf falls in it, else SSE. */
 static void sysv(const Struct *s, MirCArg *arg, Regs *regs, bool result) {
   const uint32_t count = (s->layout.size + 7) / 8;
@@ -184,11 +170,7 @@ static void aapcs64(const Struct *s, MirCArg *arg, Regs *regs, bool result, bool
   }
   if (count > regs->ints) {
     regs->ints = 0;
-    if (apple) {
-      to_apple_memory(s, arg);
-    } else {
-      to_memory(s, arg);
-    }
+    to_memory(s, arg);
     return;
   }
   take(regs, count, 0);

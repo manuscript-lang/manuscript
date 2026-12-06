@@ -210,18 +210,6 @@ fn to_memory(s CLayout, var arg CArg) Void {
 	arg.part_offsets = (0..words).map(eight => eight * 8)
 }
 
-// On Apple arm64 a stack argument takes only its own size at its natural alignment,
-// so a spilled non-HFA struct splits into `size / align` parts of `align` bytes.
-fn to_apple_memory(s CLayout, var arg CArg) Void {
-	align := if s.align > 0 { s.align } else { 1 }
-	count := s.size / align
-	kind := int_part(align)
-	arg.pass = C_PASS_PARTS
-	arg.memory = true
-	arg.parts = (0..count).map(unused => kind)
-	arg.part_offsets = (0..count).map(i => i * align)
-}
-
 // System V x86-64: up to two eightbytes, each INTEGER when any integer leaf falls in
 // it, else SSE.
 fn sysv(s CLayout, var arg CArg, var regs Regs, result Bool) Void {
@@ -303,9 +291,7 @@ fn aapcs64(s CLayout, var arg CArg, var regs Regs, result, apple Bool) Void {
 
 	if words > regs.ints {
 		regs.ints = 0
-
-		if apple { to_apple_memory(s, arg) } else { to_memory(s, arg) }
-
+		to_memory(s, arg)
 		return
 	}
 
