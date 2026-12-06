@@ -2175,10 +2175,13 @@ fn emit_inst(
 
 		for ai in 0..argc {
 			av := f.extra[ex + 3 + ai]
+			is_var := (1 + ai) < mf.param_is_var.length() and mf.param_is_var[1 + ai]
 			p_ty := llvm_ty(module, mf.local_types[1 + ai])
 			a_ty := llvm_ty(module, f.tys[av.to_int()])
 
-			if p_ty == a_ty {
+			if is_var {
+				cargs.append(f"ptr %v{av}")
+			} else if p_ty == a_ty {
 				cargs.append(f"{p_ty} %v{av}")
 			} else {
 				cargs.append(f"{p_ty} zeroinitializer")
