@@ -140,7 +140,9 @@ export fn emit_map_method(
 	if mname == "entries" {
 		esid := map_entry_struct_id(cx, rty)
 		lt := cx.intern_list_ty(TY_STRUCT_BASE + esid)
-		return cx.hir.add_node(HK_MAP_ENTRIES, lt, recv_val, esid, span)
+		n := cx.hir.add_node(HK_MAP_ENTRIES, lt, recv_val, esid, span)
+		cx.hir.cloned_nodes.append(n)
+		return n
 	}
 
 	argc := args.length()
