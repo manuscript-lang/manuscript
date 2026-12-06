@@ -187,6 +187,7 @@ export type Checker {
 	unfixed_cases List[UInt32] = []
 	// The runtime natives by name, read from the signature table on first use.
 	native_names Map[String, Bool] = Map[String, Bool]()
+	native_borrows Map[String, Bool] = Map[String, Bool]()
 	mono_funcs Map[String, UInt32] = Map[String, UInt32]()
 	scope_locals List[List[UInt32]] = []
 	move_params List[UInt32] = []
@@ -443,9 +444,17 @@ fn var Checker.has_native(name String) Bool {
 	if self.native_names.is_empty() {
 		for sig in native_sigs() {
 			self.native_names[sig.name.clone()] = true
+			if sig.borrows { self.native_borrows[sig.name.clone()] = true }
 		}
 	}
+
 	return self.native_names.contains(name)
+}
+
+// Whether the runtime native `name` returns a value borrowing from its argument.
+fn var Checker.is_native_borrows(name String) Bool {
+	_exists := self.has_native(name)
+	return self.native_borrows.contains(name)
 }
 
 // The function of the runtime symbol `sym`, made on first use: no source declares it,
@@ -474,6 +483,7 @@ fn var Checker.runtime_fn(
 	pnames := (0..ptypes.length()).map(k => f"p{k}")
 	pvars := ptypes.map(_t => false)
 	pdefs := ptypes.map(_t => HIR_NONE)
+	borrows := self.is_native_borrows(sym)
 	self.method_fns[key.clone()] = fid
 	self.body_nodes.append(AST_NONE)
 	self.body_mod_ids.append(0)
@@ -496,6 +506,7 @@ fn var Checker.runtime_fn(
 			span: span,
 			param_is_var: pvars,
 			param_defaults: pdefs,
+			ret_borrow: borrows,
 			synthetic: true,
 		)
 	)
