@@ -231,10 +231,16 @@ export fn emit_list_higher_order(
 		if mname == "find" or mname == "find_index" {
 			val_ty := if mname == "find" { ety } else { TY_INT }
 			opt_ty := make_nullable_ty(val_ty)
-			res_id := cx.declare_compiler(f"__lho_r_{tag_n}", opt_ty, true)
+			fidx_id := cx.declare_compiler(f"__lho_fi_{tag_n}", TY_INT, true)
 			fnd_id := cx.declare_compiler(f"__lho_d_{tag_n}", TY_BOOL, true)
-			nil_h := cx.hir.add_node(HK_NULL, opt_ty, 0, 0, span.clone())
-			d_res := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, res_id, nil_h, span.clone())
+			neg1 := cx.emit_int_lit(TY_INT, -1, span.clone())
+			d_fidx := cx.hir.add_node(
+				HK_LOCAL_DEF,
+				TY_VOID,
+				fidx_id,
+				neg1,
+				span.clone(),
+			)
 			bf := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span.clone())
 			d_fnd := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, fnd_id, bf, span.clone())
 			g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
@@ -253,16 +259,17 @@ export fn emit_list_higher_order(
 			cex := cx.hir.push_extra(1)
 			_a := cx.hir.push_extra(g_e0)
 			pred := cx.hir.add_node(HK_INDIRECT_CALL, TY_BOOL, g_f, cex, span.clone())
-			found_v := if mname == "find" {
-				cx.hir.add_node(HK_LOCAL_GET, ety, el_id, 0, span.clone())
-			} else {
-				cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
-			}
-			wrap := cx.hir.add_node(HK_NULLABLE_WRAP, opt_ty, found_v, 0, span.clone())
-			set_r := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, res_id, wrap, span.clone())
+			g_if := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+			set_fi := cx.hir.add_node(
+				HK_LOCAL_SET,
+				TY_VOID,
+				fidx_id,
+				g_if,
+				span.clone(),
+			)
 			bt := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
 			set_d := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, fnd_id, bt, span.clone())
-			tb := cx.emit_block_expr(TY_VOID, [set_r, set_d], span.clone())
+			tb := cx.emit_block_expr(TY_VOID, [set_fi, set_d], span.clone())
 			ie := cx.hir.push_extra(tb)
 			_el := cx.hir.push_extra(HIR_NONE)
 			if_h := cx.hir.add_node(HK_IF, TY_VOID, pred, ie, span.clone())
@@ -272,11 +279,31 @@ export fn emit_list_higher_order(
 			set_i := cx.hir.add_node(HK_LOCAL_SET, TY_VOID, idx_id, inc, span.clone())
 			wbody := cx.emit_block_expr(TY_VOID, [d_el, if_h, set_i], span.clone())
 			wloop := cx.hir.add_node(HK_WHILE, TY_VOID, cond, wbody, span.clone())
-			g_r1 := cx.hir.add_node(HK_LOCAL_GET, opt_ty, res_id, 0, span.clone())
-			fin := cx.hir.add_node(HK_EXPR_STMT, opt_ty, g_r1, 0, span.clone())
+			g_d1 := cx.hir.add_node(HK_LOCAL_GET, TY_BOOL, fnd_id, 0, span.clone())
+			g_fi := cx.hir.add_node(HK_LOCAL_GET, TY_INT, fidx_id, 0, span.clone())
+			g_s2 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+			hit_v := if mname == "find" {
+				cx.hir.add_node(HK_LIST_GET, ety, g_s2, g_fi, span.clone())
+			} else {
+				g_fi
+			}
+			hit_wrap := cx.hir.add_node(
+				HK_NULLABLE_WRAP,
+				opt_ty,
+				hit_v,
+				0,
+				span.clone(),
+			)
+			hit_blk := cx.emit_block_expr(opt_ty, [hit_wrap], span.clone())
+			nil_h := cx.hir.add_node(HK_NULL, opt_ty, 0, 0, span.clone())
+			miss_blk := cx.emit_block_expr(opt_ty, [nil_h], span.clone())
+			rex := cx.hir.push_extra(hit_blk)
+			_re := cx.hir.push_extra(miss_blk)
+			fin_if := cx.hir.add_node(HK_IF, opt_ty, g_d1, rex, span.clone())
+			fin := cx.hir.add_node(HK_EXPR_STMT, opt_ty, fin_if, 0, span.clone())
 			return cx.emit_block_expr(
 				opt_ty,
-				[d_src, d_fn, d_idx, d_len, d_res, d_fnd, wloop, fin],
+				[d_src, d_fn, d_idx, d_len, d_fidx, d_fnd, wloop, fin],
 				span,
 			)
 		}

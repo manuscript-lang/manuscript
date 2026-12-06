@@ -161,6 +161,7 @@ import (
 	PAT_BOOL,
 	PAT_ENUM,
 	PAT_ERR,
+	PAT_IFACE,
 	PAT_INT,
 	PAT_NULL,
 	PAT_OK,
@@ -1636,7 +1637,8 @@ fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
 		) {
 			return List[UInt32]()
 		}
-		if fname == "repeat" or fname == "scalar_at" { return [TY_INT] }
+		if fname == "repeat" { return [TY_INT] }
+		if fname == "scalar_at" { return [TY_INT, make_nullable_ty(TY_INT)] }
 		if fname == "slice" { return [TY_INT, TY_INT] }
 	}
 
@@ -2304,7 +2306,13 @@ fn try_bound_method(
 		wptypes.append(pt)
 		wpvars.append(false)
 		wpmodes.append(if k < b_pmodes.length() { b_pmodes[k] } else { 0 })
-		wpdefs.append(HIR_NONE)
+		wpdefs.append(
+			if tty == TY_STRING and fname == "scalar_at" and k == 1 {
+				cx.hir.add_node(HK_NULL, pt, 0, 0, span.clone())
+			} else {
+				HIR_NONE
+			}
+		)
 
 		pid := cx.declare_local(pn, pt, false)
 		b_args.append(cx.hir.add_node(HK_LOCAL_GET, pt, pid, 0, span.clone()))
@@ -9749,13 +9757,16 @@ fn check_match_arms(
 							}
 						}
 					} else if pargc == 1 {
+						cty := TY_STRUCT_BASE + sid
+						pkind = PAT_IFACE
+						pval = cty
+
 						bp := ast.extra[pex + 1]
 
 						if ast.tag(bp) == NK_IDENT and ast.lhs(bp) != 0 {
 							bname := ast.strings.get(ast.lhs(bp)).clone()
 
 							if bname != "_" {
-								cty := TY_STRUCT_BASE + sid
 								lid := cx.declare_local(bname, cty, false)
 								cx.track_binding(lid, ast.span(bp).clone())
 								bind_lids.append(lid)

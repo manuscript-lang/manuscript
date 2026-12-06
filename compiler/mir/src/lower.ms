@@ -47,7 +47,9 @@ import (
 	MOP_IFACE_BORROW,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_IFACE_IS,
 	MOP_IFACE_OWN,
+	MOP_IFACE_UNBOX,
 	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
@@ -291,6 +293,7 @@ import (
 	PAT_BOOL,
 	PAT_ENUM,
 	PAT_ERR,
+	PAT_IFACE,
 	PAT_INT,
 	PAT_NULL,
 	PAT_OK,
@@ -390,6 +393,7 @@ type LowerFn {
 	user_locals List[Bool] = []
 	loop_deferred_depths List[Int] = []
 	unwind_block_cache Map[String, UInt32] = Map[String, UInt32]()
+	close_err_loc, close_err_flag UInt32 = MIR_NONE
 }
 
 type DeferredClose {
@@ -2162,23 +2166,23 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 					self.emit_drop_site(hir, ds, false, span.clone())
 					drop_idx += 1
 				}
+			}
 
-				if sc_lid != partial_moved_root {
-					var si = self.deferred_scopes.length() - 1
+			if sc_lid != null and sc_lid != partial_moved_root {
+				var si = self.deferred_scopes.length() - 1
 
-					while si >= 0 {
-						var di = self.deferred_scopes[si].length() - 1
+				while si >= 0 {
+					var di = self.deferred_scopes[si].length() - 1
 
-						while di >= 0 {
-							dc := self.deferred_scopes[si][di]
-							if dc.after_lid >= sc_lid {
-								self.emit_deferred_close(hir, dc, span.clone())
-							}
-							di -= 1
+					while di >= 0 {
+						dc := self.deferred_scopes[si][di]
+						if dc.after_lid >= sc_lid {
+							self.emit_deferred_close(hir, dc, span.clone())
 						}
-
-						si -= 1
+						di -= 1
 					}
+
+					si -= 1
 				}
 			}
 
@@ -2299,7 +2303,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 			self.drain_deferred_down_to(hir, 0, span.clone())
 		}
 
-		self.func.terminate(self.cur, MOP_RET, val, 0, span)
+		self.emit_ret_with_close_err(val, span)
 		return
 	}
 
@@ -2654,7 +2658,19 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 	}
 
 	if tag == HK_EXPR_STMT {
-		_v := self.lower_expr(hir, hir.lhs(node))
+		expr := hir.lhs(node)
+		before := self.pend_local.length()
+		v := self.lower_expr(hir, expr)
+		if (
+			hir.close_temps.contains(expr)
+			and v != MIR_NONE
+			and not self.func.is_terminated(self.cur)
+			and self.record_close_result(hir, hir.ty(expr), v, span.clone())
+		) {
+			if self.pend_local.length() > before {
+				self.forget_temps(self.pend_local.length() - 1)
+			}
+		}
 		return
 	}
 
@@ -2841,6 +2857,171 @@ fn var LowerFn.forget_temps(mark Int) Void {
 	}
 }
 
+fn var LowerFn.ensure_close_err_slot(err_ty UInt32) Void {
+	if self.close_err_flag == MIR_NONE {
+		self.close_err_loc = self.func.add_local(err_ty)
+		self.close_err_flag = self.func.add_local(TY_BOOL)
+		self.deferred_init_flags.append(self.close_err_flag)
+	}
+}
+
+fn var LowerFn.record_close_result(
+	hir HirModule,
+	cret_ty,
+	cres UInt32,
+	move span Span,
+) Bool {
+	if (not mir_is_result(cret_ty) or not mir_is_result(self.func.ret_type)) {
+		return false
+	}
+
+	c_eri := (cret_ty - MIR_TY_RESULT_BASE).to_int()
+	f_eri := (self.func.ret_type - MIR_TY_RESULT_BASE).to_int()
+	if (
+		c_eri >= hir.result_errs.length()
+		or f_eri >= hir.result_errs.length()
+		or hir.result_errs[c_eri] != hir.result_errs[f_eri]
+	) {
+		return false
+	}
+
+	err_ty := hir.result_errs[f_eri]
+	self.ensure_close_err_slot(err_ty)
+
+	rloc := self.func.add_local(cret_ty)
+	_sr := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, rloc, cres, span.clone())
+	rval := self.func.emit(self.cur, MOP_LOCAL_LOAD, cret_ty, rloc, 0, span.clone())
+	is_ok := self.func.emit(self.cur, MOP_RES_IS_OK, TY_BOOL, rval, 0, span.clone())
+	ok_bb := self.func.new_block()
+	err_bb := self.func.new_block()
+	save_bb := self.func.new_block()
+	drop_bb := self.func.new_block()
+	done_bb := self.func.new_block()
+	bex := self.func.push_extra(ok_bb)
+	_be := self.func.push_extra(err_bb)
+	self.func.terminate(self.cur, MOP_BRIF, is_ok, bex, span.clone())
+	self.cur = ok_bb
+
+	_dok := self.func.emit(self.cur, MOP_DROP, cret_ty, rloc, MIR_NONE, span.clone())
+	self.func.terminate(self.cur, MOP_JMP, done_bb, 0, span.clone())
+	self.cur = err_bb
+
+	has_c := self.func.emit(
+		self.cur,
+		MOP_LOCAL_LOAD,
+		TY_BOOL,
+		self.close_err_flag,
+		0,
+		span.clone(),
+	)
+	cex := self.func.push_extra(drop_bb)
+	_cs := self.func.push_extra(save_bb)
+	self.func.terminate(self.cur, MOP_BRIF, has_c, cex, span.clone())
+	self.cur = save_bb
+
+	ev := self.func.emit(self.cur, MOP_RES_UNWRAP_ERR, err_ty, rval, 0, span.clone())
+	_se := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		self.close_err_loc,
+		ev,
+		span.clone(),
+	)
+	t_v := self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 1, 0, span.clone())
+	_sf := self.func.emit(
+		self.cur,
+		MOP_LOCAL_STORE,
+		TY_VOID,
+		self.close_err_flag,
+		t_v,
+		span.clone(),
+	)
+	self.func.terminate(self.cur, MOP_JMP, done_bb, 0, span.clone())
+	self.cur = drop_bb
+
+	_dd := self.func.emit(self.cur, MOP_DROP, cret_ty, rloc, MIR_NONE, span.clone())
+	self.func.terminate(self.cur, MOP_JMP, done_bb, 0, span.clone())
+	self.cur = done_bb
+	return true
+}
+
+fn var LowerFn.emit_ret_with_close_err(val UInt32, move span Span) Void {
+	if (
+		self.close_err_flag == MIR_NONE
+		or val == MIR_NONE
+		or not mir_is_result(self.func.ret_type)
+	) {
+		self.func.terminate(self.cur, MOP_RET, val, 0, span)
+		return
+	}
+
+	has_c := self.func.emit(
+		self.cur,
+		MOP_LOCAL_LOAD,
+		TY_BOOL,
+		self.close_err_flag,
+		0,
+		span.clone(),
+	)
+	has_err_bb := self.func.new_block()
+	no_err_bb := self.func.new_block()
+	bex := self.func.push_extra(has_err_bb)
+	_bn := self.func.push_extra(no_err_bb)
+	self.func.terminate(self.cur, MOP_BRIF, has_c, bex, span.clone())
+	self.cur = no_err_bb
+	self.func.terminate(self.cur, MOP_RET, val, 0, span.clone())
+	self.cur = has_err_bb
+
+	val_ok := self.func.emit(self.cur, MOP_RES_IS_OK, TY_BOOL, val, 0, span.clone())
+	ret_cerr_bb := self.func.new_block()
+	keep_err_bb := self.func.new_block()
+	vex := self.func.push_extra(ret_cerr_bb)
+	_vk := self.func.push_extra(keep_err_bb)
+	self.func.terminate(self.cur, MOP_BRIF, val_ok, vex, span.clone())
+	self.cur = ret_cerr_bb
+
+	vloc := self.func.add_local(self.func.ret_type)
+	_sv := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, vloc, val, span.clone())
+	_dv := self.func.emit(
+		self.cur,
+		MOP_DROP,
+		self.func.ret_type,
+		vloc,
+		MIR_NONE,
+		span.clone(),
+	)
+	err_ty := self.func.local_types[self.close_err_loc.to_int()]
+	err_v := self.func.emit(
+		self.cur,
+		MOP_LOCAL_LOAD,
+		err_ty,
+		self.close_err_loc,
+		0,
+		span.clone(),
+	)
+	res_e := self.func.emit(
+		self.cur,
+		MOP_RES_ERR,
+		self.func.ret_type,
+		err_v,
+		0,
+		span.clone(),
+	)
+	self.func.terminate(self.cur, MOP_RET, res_e, 0, span.clone())
+	self.cur = keep_err_bb
+
+	_dc := self.func.emit(
+		self.cur,
+		MOP_DROP,
+		err_ty,
+		self.close_err_loc,
+		MIR_NONE,
+		span.clone(),
+	)
+	self.func.terminate(self.cur, MOP_RET, val, 0, span)
+}
+
 fn var LowerFn.emit_close_direct_temp(
 	hir HirModule,
 	cfid,
@@ -2883,7 +3064,10 @@ fn var LowerFn.emit_close_direct_temp(
 		)
 	}
 
-	if cret_ty != TY_VOID {
+	if (
+		cret_ty != TY_VOID
+		and not self.record_close_result(hir, cret_ty, cres, span.clone())
+	) {
 		rloc := self.func.add_local(cret_ty)
 		_sr := self.func.emit(
 			self.cur,
@@ -3880,7 +4064,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		)
 		self.release_temps(hir, 0, owned, span.clone())
 		self.emit_drops_for(hir, node, false, span.clone(), run_closes: true)
-		self.func.terminate(self.cur, MOP_RET, er, 0, span.clone())
+		self.emit_ret_with_close_err(er, span.clone())
 		self.cur = ok_blk
 		if ty == TY_VOID { return MIR_NONE }
 
@@ -4888,6 +5072,119 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		// A text's scalar offset carries whether a default was written, as a third
 		// value.
 		if tag == HK_STR_SCALAR_AT {
+			if def_h != HIR_NONE and is_nullable_ty(hir.ty(def_h)) {
+				is_s := self.func.emit(
+					self.cur,
+					MOP_IS_NOT_NULL,
+					TY_BOOL,
+					p1,
+					0,
+					span.clone(),
+				)
+				def_loc := self.func.add_local(TY_INT)
+				has_loc := self.func.add_local(TY_INT)
+				some_blk := self.func.new_block()
+				none_blk := self.func.new_block()
+				join_blk := self.func.new_block()
+				bex := self.func.push_extra(some_blk)
+				_b2 := self.func.push_extra(none_blk)
+				self.func.terminate(self.cur, MOP_BRIF, is_s, bex, span.clone())
+				self.cur = some_blk
+
+				unw := self.func.emit(
+					self.cur,
+					MOP_NULLABLE_UNWRAP,
+					TY_INT,
+					p1,
+					0,
+					span.clone(),
+				)
+				_sd := self.func.emit(
+					self.cur,
+					MOP_LOCAL_STORE,
+					TY_VOID,
+					def_loc,
+					unw,
+					span.clone(),
+				)
+				one_idx := self.func.add_int(1)
+				one_v := self.func.emit(
+					self.cur,
+					MOP_ICONST,
+					TY_INT,
+					one_idx,
+					0,
+					span.clone(),
+				)
+				_sh := self.func.emit(
+					self.cur,
+					MOP_LOCAL_STORE,
+					TY_VOID,
+					has_loc,
+					one_v,
+					span.clone(),
+				)
+				self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span.clone())
+				self.cur = none_blk
+
+				zero_idx := self.func.add_int(0)
+				zero_v := self.func.emit(
+					self.cur,
+					MOP_ICONST,
+					TY_INT,
+					zero_idx,
+					0,
+					span.clone(),
+				)
+				_zd := self.func.emit(
+					self.cur,
+					MOP_LOCAL_STORE,
+					TY_VOID,
+					def_loc,
+					zero_v,
+					span.clone(),
+				)
+				_zh := self.func.emit(
+					self.cur,
+					MOP_LOCAL_STORE,
+					TY_VOID,
+					has_loc,
+					zero_v,
+					span.clone(),
+				)
+				self.func.terminate(self.cur, MOP_JMP, join_blk, 0, span.clone())
+				self.cur = join_blk
+
+				dv := self.func.emit(
+					self.cur,
+					MOP_LOCAL_LOAD,
+					TY_INT,
+					def_loc,
+					0,
+					span.clone(),
+				)
+				hv := self.func.emit(
+					self.cur,
+					MOP_LOCAL_LOAD,
+					TY_INT,
+					has_loc,
+					0,
+					span.clone(),
+				)
+				sex := self.func.push_extra(p0)
+				_sd2 := self.func.push_extra(dv)
+				_sh2 := self.func.push_extra(hv)
+				res := self.func.emit(
+					self.cur,
+					MOP_STR_SCALAR_AT,
+					ty,
+					av,
+					sex,
+					span.clone(),
+				)
+				return self.keep_copy(node, res, span)
+			}
+
 			has_idx := self.func.add_int(if def_h == HIR_NONE { 0 } else { 1 })
 			hv := self.func.emit(self.cur, MOP_ICONST, TY_INT, has_idx, 0, span.clone())
 			_h := self.func.push_extra(hv)
@@ -5937,6 +6234,15 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 					span.clone(),
 				)
 				cond = self.func.emit(self.cur, MOP_NOT, TY_BOOL, ok_v, 0, span.clone())
+			} else if pkind == PAT_IFACE {
+				cond = self.func.emit(
+					self.cur,
+					MOP_IFACE_IS,
+					TY_BOOL,
+					scrut_v,
+					pval,
+					span.clone(),
+				)
 			}
 
 			bex := self.func.push_extra(arm_blk)
@@ -5975,6 +6281,15 @@ fn var LowerFn.lower_match(hir HirModule, node, ty UInt32, move span Span) UInt3
 				ext_v = self.func.emit(
 					self.cur,
 					MOP_RES_UNWRAP_ERR,
+					lty,
+					scrut_v,
+					0,
+					span.clone(),
+				)
+			} else if pkind == PAT_IFACE {
+				ext_v = self.func.emit(
+					self.cur,
+					MOP_IFACE_UNBOX,
 					lty,
 					scrut_v,
 					0,
@@ -6426,6 +6741,29 @@ fn lower_one_func(
 
 	lf.max_declared_lid = f.param_names.length().to_uint32() or 0
 	lf.user_locals = f.local_names.map(n => not n.starts_with("__"))
+
+	if mir_is_result(f.ret_type) {
+		f_eri := (f.ret_type - MIR_TY_RESULT_BASE).to_int()
+
+		if f_eri < hir.result_errs.length() {
+			fn_err_ty := hir.result_errs[f_eri]
+
+			for cret_ty in close_ret_tys.values() {
+				if mir_is_result(cret_ty) {
+					c_eri := (cret_ty - MIR_TY_RESULT_BASE).to_int()
+
+					if (
+						c_eri < hir.result_errs.length()
+						and hir.result_errs[c_eri] == fn_err_ty
+					) {
+						lf.ensure_close_err_slot(fn_err_ty)
+						break
+					}
+				}
+			}
+		}
+	}
+
 	lf.lower_stmt(hir, f.body)
 
 	if not lf.deferred_init_flags.is_empty() {
@@ -6463,7 +6801,7 @@ fn lower_one_func(
 				0,
 				span_none(),
 			)
-			lf.func.terminate(lf.cur, MOP_RET, ok_v, 0, span_none())
+			lf.emit_ret_with_close_err(ok_v, span_none())
 		} else {
 			lf.func.terminate(lf.cur, MOP_RET, MIR_NONE, 0, span_none())
 		}
