@@ -972,9 +972,12 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
-	if tag == HK_MAP_GET {
+	if tag == HK_MAP_GET or tag == HK_LIST_GET_OPT or tag == HK_LIST_GET {
 		self.operand(lhs, USE_READ)
 		self.operand(rhs, USE_READ)
+		if tag == HK_LIST_GET {
+			self.emit(FE_UNWIND, NO_PLACE, id)
+		}
 		if use == USE_TAKE and not self.copies(self.hir.ty(id)) {
 			self.emit(FE_COPY, NO_PLACE, id)
 		}
@@ -988,11 +991,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_STR_STARTS_WITH
 		or tag == HK_STR_ENDS_WITH
 		or tag == HK_STR_SCALAR_TEXT
-		or tag == HK_LIST_GET
 		or tag == HK_MAP_CONTAINS
 		or tag == HK_LIST_JOIN
 		or tag == HK_STR_SPLIT
-		or tag == HK_LIST_GET_OPT
 		or tag == HK_STR_LAST_INDEX_OF
 		or tag == HK_STR_REPEAT
 		or tag == HK_STR_INDEX_OF
@@ -1002,7 +1003,6 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	) {
 		self.operand(lhs, USE_READ)
 		self.operand(rhs, USE_READ)
-		if tag == HK_LIST_GET { self.emit(FE_UNWIND, NO_PLACE, id) }
 		return
 	}
 
