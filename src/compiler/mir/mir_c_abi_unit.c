@@ -1,0 +1,169 @@
+/* Unit tests for mir_c_abi: C struct layout and classification across SysV x86-64, AAPCS64, Apple arm64 and Win64. */
+#include <stdio.h>
+
+#include "base/alloc.h"
+#include "compiler/mir/mir_c_abi.h"
+
+static int failures = 0;
+
+#define CHECK(cond)                                                                                          \
+  do {                                                                                                       \
+    if (!(cond)) {                                                                                           \
+      (void)fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond);                         \
+      failures++;                                                                                            \
+    }                                                                                                        \
+  } while (0)
+
+static MirTy add_c_struct(MirModule *m, const char *name, const MirTy *field_tys, uint32_t nfields) {
+  MirField *fields = ms_arena_alloc(&m->arena, sizeof(MirField) * nfields, _Alignof(MirField));
+  for (uint32_t i = 0; i < nfields; i++) {
+    char fname[16];
+    (void)snprintf(fname, sizeof fname, "f%u", i);
+    fields[i] = (MirField){.name = mir_name(m, ms_span_of_text(fname)), .ty = field_tys[i]};
+  }
+  const uint32_t id = (uint32_t)m->type_defs.len;
+  mir_type_def_list_push(&m->type_defs, (MirTypeDef){.name = mir_name(m, ms_span_of_text(name)),
+                                                     .fields = fields,
+                                                     .nfields = nfields,
+                                                     .c_struct = true});
+  return mir_ty_type(m, id);
+}
+
+static MirExtern make_extern(MirModule *m, const MirTy *param_tys, uint32_t nparams, MirTy ret) {
+  MirParam *params = nparams == 0 ? NULL : ms_arena_alloc(&m->arena, sizeof(MirParam) * nparams, _Alignof(MirParam));
+  for (uint32_t i = 0; i < nparams; i++) {
+    params[i] = (MirParam){.ty = param_tys[i], .mode = (uint8_t)MM_BORROW};
+  }
+  return (MirExtern){
+      .name = mir_name(m, ms_span_of_text("c_fn")), .params = params, .nparams = nparams, .ret = ret, .c_abi = true};
+}
+
+static void check_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, MirCSig *sig) {
+  sig->params = ms_alloc(sizeof(MirCArg) * (def->nparams + 1u));
+  CHECK(mir_c_classify(layouts, def, abi, sig));
+}
+
+int main(void) {
+  MirModule m;
+  mir_module_init(&m);
+
+  const MirTy t_pair32 = add_c_struct(&m, "Pair32", (MirTy[]){MIR_INT32, MIR_INT32}, 2);
+  const MirTy t_pair64 = add_c_struct(&m, "Pair64", (MirTy[]){MIR_INT, MIR_INT}, 2);
+  const MirTy t_point = add_c_struct(&m, "Point", (MirTy[]){MIR_FLOAT, MIR_FLOAT}, 2);
+  const MirTy t_vec3 = add_c_struct(&m, "Vec3", (MirTy[]){MIR_FLOAT32, MIR_FLOAT32, MIR_FLOAT32}, 3);
+  const MirTy t_vec4 = add_c_struct(&m, "Vec4", (MirTy[]){MIR_FLOAT32, MIR_FLOAT32, MIR_FLOAT32, MIR_FLOAT32}, 4);
+  const MirTy t_float_double = add_c_struct(&m, "FloatDouble", (MirTy[]){MIR_FLOAT32, MIR_FLOAT}, 2);
+  const MirTy t_one_float = add_c_struct(&m, "OneFloat", (MirTy[]){MIR_FLOAT32}, 1);
+  const MirTy t_tiny3 = add_c_struct(&m, "Tiny3", (MirTy[]){MIR_INT8, MIR_INT8, MIR_INT8}, 3);
+  const MirTy t_three_short = add_c_struct(&m, "ThreeShort", (MirTy[]){MIR_INT16, MIR_INT16, MIR_INT16}, 3);
+  const MirTy t_triple = add_c_struct(&m, "Triple", (MirTy[]){MIR_INT32, MIR_INT32, MIR_INT32}, 3);
+  const MirTy t_inner = add_c_struct(&m, "Inner", (MirTy[]){MIR_INT32, MIR_INT8}, 2);
+  const MirTy t_nested = add_c_struct(&m, "Nested", (MirTy[]){t_inner, MIR_INT8}, 2);
+  MirTy bytes16_fields[16];
+  for (uint32_t i = 0; i < 16; i++) {
+    bytes16_fields[i] = MIR_INT8;
+  }
+  const MirTy t_bytes16 = add_c_struct(&m, "Bytes16", bytes16_fields, 16);
+
+  MirLayouts layouts;
+  mir_layouts_init(&layouts, &m);
+
+  /* Layout checks. */
+  uint32_t offs[16];
+  MirMemLayout lay = mir_c_layout(&layouts, t_nested, offs);
+  CHECK(lay.size == 12 && lay.align == 4);
+  CHECK(offs[0] == 0 && offs[1] == 4 && offs[2] == 8);
+
+  lay = mir_c_layout(&layouts, t_float_double, offs);
+  CHECK(lay.size == 16 && lay.align == 8);
+  CHECK(offs[0] == 0 && offs[1] == 8);
+
+  lay = mir_c_layout(&layouts, t_bytes16, offs);
+  CHECK(lay.size == 16 && lay.align == 1);
+  for (uint32_t i = 0; i < 16; i++) {
+    CHECK(offs[i] == i);
+  }
+
+  /* System V x86-64: mixed eightbytes, float aggregates, register squeeze. */
+  {
+    const MirTy params[] = {t_float_double, t_vec4, t_tiny3, t_bytes16};
+    const MirExtern def = make_extern(&m, params, 4, t_one_float);
+    MirCSig sig;
+    check_classify(&layouts, &def, MIR_CABI_SYSV, &sig);
+    CHECK(sig.params[0].nparts == 2 && sig.params[0].parts[0].kind == MIR_CPART_F32 &&
+          sig.params[0].parts[1].kind == MIR_CPART_F64);
+    CHECK(sig.params[1].nparts == 2 && sig.params[1].parts[0].kind == MIR_CPART_F64 &&
+          sig.params[1].parts[1].kind == MIR_CPART_F64);
+    CHECK(sig.params[2].nparts == 1 && sig.params[2].parts[0].kind == MIR_CPART_I32);
+    CHECK(sig.params[3].nparts == 2 && sig.params[3].parts[0].kind == MIR_CPART_I64 &&
+          sig.params[3].parts[1].kind == MIR_CPART_I64);
+    CHECK(sig.ret.nparts == 1 && sig.ret.parts[0].kind == MIR_CPART_F32);
+    mir_c_sig_free(&sig);
+  }
+
+  /* AAPCS64: FloatDouble is NOT an HFA (f32 != f64); Vec4 IS an HFA of 4 floats. */
+  {
+    const MirTy params[] = {t_float_double, t_vec4};
+    const MirExtern def = make_extern(&m, params, 2, t_vec3);
+    MirCSig sig;
+    check_classify(&layouts, &def, MIR_CABI_AAPCS64, &sig);
+    CHECK(sig.params[0].nparts == 2 && sig.params[0].parts[0].kind == MIR_CPART_I64 &&
+          sig.params[0].parts[1].kind == MIR_CPART_I64);
+    CHECK(sig.params[1].nparts == 4);
+    for (uint32_t i = 0; i < 4; i++) {
+      CHECK(sig.params[1].parts[i].kind == MIR_CPART_F32 && sig.params[1].parts[i].offset == i * 4);
+    }
+    CHECK(sig.ret.nparts == 3 && sig.ret.parts[2].kind == MIR_CPART_F32 && sig.ret.parts[2].offset == 8);
+    mir_c_sig_free(&sig);
+  }
+
+  /* Apple arm64 vs Linux AAPCS64: spilled non-HFA structs pack at natural alignment and size on Apple. */
+  {
+    const MirTy params[] = {MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT,
+                            t_tiny3, t_three_short, t_triple, t_bytes16, t_pair64};
+    const MirExtern def = make_extern(&m, params, 13, MIR_VOID);
+    MirCSig apple, linux_sig;
+    check_classify(&layouts, &def, MIR_CABI_APPLE_ARM64, &apple);
+    check_classify(&layouts, &def, MIR_CABI_AAPCS64, &linux_sig);
+
+    CHECK(apple.params[8].memory && apple.params[8].nparts == 3 && apple.params[8].parts[0].kind == MIR_CPART_I8 &&
+          apple.params[8].parts[2].offset == 2);
+    CHECK(apple.params[9].memory && apple.params[9].nparts == 3 && apple.params[9].parts[0].kind == MIR_CPART_I16 &&
+          apple.params[9].parts[2].offset == 4);
+    CHECK(apple.params[10].memory && apple.params[10].nparts == 3 && apple.params[10].parts[0].kind == MIR_CPART_I32 &&
+          apple.params[10].parts[2].offset == 8);
+    CHECK(apple.params[11].memory && apple.params[11].nparts == 16 && apple.params[11].parts[0].kind == MIR_CPART_I8 &&
+          apple.params[11].parts[15].offset == 15);
+    CHECK(apple.params[12].memory && apple.params[12].nparts == 2 && apple.params[12].parts[0].kind == MIR_CPART_I64 &&
+          apple.params[12].parts[1].offset == 8);
+
+    CHECK(linux_sig.params[8].memory && linux_sig.params[8].nparts == 1 &&
+          linux_sig.params[8].parts[0].kind == MIR_CPART_I64);
+    CHECK(linux_sig.params[10].memory && linux_sig.params[10].nparts == 2 &&
+          linux_sig.params[10].parts[0].kind == MIR_CPART_I64);
+    CHECK(linux_sig.params[11].memory && linux_sig.params[11].nparts == 2 &&
+          linux_sig.params[11].parts[0].kind == MIR_CPART_I64);
+
+    mir_c_sig_free(&apple);
+    mir_c_sig_free(&linux_sig);
+  }
+
+  /* Win64: 1/2/4/8-byte structs pass as integers (including float structs); 3/6/12/16 pass by address / sret. */
+  {
+    const MirTy params[] = {t_one_float, t_pair32, t_tiny3, t_point, t_bytes16};
+    const MirExtern def = make_extern(&m, params, 5, t_triple);
+    MirCSig sig;
+    check_classify(&layouts, &def, MIR_CABI_WIN64, &sig);
+    CHECK(sig.params[0].pass == MIR_CPASS_PARTS && sig.params[0].parts[0].kind == MIR_CPART_I32);
+    CHECK(sig.params[1].pass == MIR_CPASS_PARTS && sig.params[1].parts[0].kind == MIR_CPART_I64);
+    CHECK(sig.params[2].pass == MIR_CPASS_ADDRESS);
+    CHECK(sig.params[3].pass == MIR_CPASS_ADDRESS);
+    CHECK(sig.params[4].pass == MIR_CPASS_ADDRESS);
+    CHECK(sig.ret.pass == MIR_CPASS_SRET);
+    mir_c_sig_free(&sig);
+  }
+
+  mir_layouts_free(&layouts);
+  mir_module_free(&m);
+  return failures == 0 ? 0 : 1;
+}

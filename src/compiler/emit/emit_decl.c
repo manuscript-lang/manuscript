@@ -55,7 +55,11 @@ static void declare_extern(EmitCx *cx, const MirExtern *def) {
   MsSpan result = emit_leaves(cx, def->ret);
   bool direct = emit_rt_direct(cx, def->ret);
   const bool option = emit_rt_scalar_option(cx, def->ret);
-  const char *type = option ? "i8" : (direct && result.len == 1 ? leaf_register_type(cx, def, result.ptr[0]) : "void");
+  const char *type = option ? "i8"
+                            : (direct && result.len == 1
+                                   ? (def->c_abi ? emit_leaf_kind(result.ptr[0])->mem
+                                                 : leaf_register_type(cx, def, result.ptr[0]))
+                                   : "void");
   ms_strbuild_printf(out, "declare %s ", type);
   emit_symbol(out, ms_names_span(&cx->module->names, def->name));
   ms_strbuild_append_byte(out, '(');
@@ -68,6 +72,11 @@ static void declare_extern(EmitCx *cx, const MirExtern *def) {
       continue;
     }
     MsSpan leaves = emit_leaves(cx, param_type);
+    if (def->c_abi && leaves.len == 1) {
+      ms_strbuild_printf(out, "%s%s", first ? "" : ", ", emit_c_scalar_param_type(leaves.ptr[0]));
+      first = false;
+      continue;
+    }
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
       ms_strbuild_printf(out, "%s%s", first ? "" : ", ", leaf_register_type(cx, def, leaves.ptr[leaf]));
       first = false;

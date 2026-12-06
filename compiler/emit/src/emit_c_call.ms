@@ -235,7 +235,9 @@ fn struct_args(
 	var lines List[String],
 ) List[String] {
 	area := f"%ca{tag}"
-	lines.append(f"  {area} = alloca [{c_area_bytes(arg)} x i8], align 16")
+	bytes := c_area_bytes(arg)
+	lines.append(f"  {area} = alloca [{bytes} x i8], align 16")
+	lines.append(f"  store [{bytes} x i8] zeroinitializer, ptr {area}, align 16")
 	store_c(ctx, module, pty, f"%v{arg_id}", area, tag, lines)
 	if arg.pass == C_PASS_ADDRESS { return [f"ptr {area}"] }
 

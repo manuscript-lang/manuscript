@@ -130,6 +130,9 @@ ms_library(ms_opt compiler/opt
 ms_executable(opt_unit compiler/opt SOURCES opt_fuse_unit.c LINK ms_opt ms_mir ms_base)
 add_test(NAME opt_fuse COMMAND opt_unit)
 
+ms_executable(mir_c_abi_unit compiler/mir SOURCES mir_c_abi_unit.c LINK ms_mir ms_base)
+add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
+
 ms_library(ms_lower compiler/lower
   SOURCES
     lower_types.c lower_scope.c lower_unwind.c lower_func.c lower_expr.c lower_temporary.c lower_stmt.c lower_var_scan.c lower_destructure.c lower_field.c lower_call.c lower_var_slot.c lower_native.c lower_c.c lower_native_update.c

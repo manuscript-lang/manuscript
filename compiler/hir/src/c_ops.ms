@@ -179,7 +179,13 @@ export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
 			ft := st.field_types[fi]
 			fname := st.field_names[fi].clone()
 
-			if is_c_struct(cx, ft) and c_struct_holds(cx, ft, sid, []) {
+			if fi < st.field_borrows.length() and st.field_borrows[fi] {
+				cx.report(
+					field_span(ast, decl, fi, file),
+					"MS3000",
+					f"field {fname} of C struct {name} borrows its value, which C cannot hold; store the value by copy or through a Ptr",
+				)
+			} else if is_c_struct(cx, ft) and c_struct_holds(cx, ft, sid, []) {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
@@ -211,20 +217,31 @@ fn c_scalar_bytes(ty UInt32) Int {
 }
 
 // The C size of C value or C struct `ty` (`align` receives its alignment): each
-// field at its natural alignment in declaration order.
-fn c_size_into(cx Checker, ty UInt32, var align Int) Int {
+// field at its natural alignment in declaration order. Returns null when a nested
+// C struct is cyclic or holds a non-C field (already reported by `check_c_structs`).
+fn c_size_into(cx Checker, ty UInt32, var align Int, within List[Int]) Int? {
 	if not is_c_struct(cx, ty) {
+		if not is_c_value(cx, ty) { return null }
+
 		bytes := c_scalar_bytes(ty)
 		align = bytes
 		return bytes
 	}
 
+	sid := struct_idx(ty)
+	if within.contains(sid) { return null }
+
+	var deeper = within.clone()
+	deeper.append(sid)
+
 	var size = 0
 	align = 1
 
-	for field in cx.hir.structs[struct_idx(ty)].field_types {
+	for field in cx.hir.structs[sid].field_types {
 		var field_align = 1
-		bytes := c_size_into(cx, field, field_align)
+		bytes := c_size_into(cx, field, field_align, deeper)
+		if bytes == null { return null }
+
 		size = (size + field_align - 1) / field_align * field_align + bytes
 		if field_align > align { align = field_align }
 	}
@@ -244,8 +261,8 @@ export fn check_c_struct_bytes(
 	if not is_c_struct(cx, ty) { return }
 
 	var align = 1
-	bytes := c_size_into(cx, ty, align)
-	if bytes <= MAX_C_STRUCT_BYTES { return }
+	bytes := c_size_into(cx, ty, align, [])
+	if bytes == null or bytes <= MAX_C_STRUCT_BYTES { return }
 
 	shown := type_show(cx.hir, ty)
 	cx.report(

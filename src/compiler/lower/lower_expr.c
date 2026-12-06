@@ -244,7 +244,7 @@ MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->vars[ref->local] != 0) {
     return mir_b_use_var(&fn->b, fn->vars[ref->local] - 1);
   }
-  if (ref != NULL && ref->kind == MS_REF_FUNCTION) {
+  if (ref != NULL && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_NATIVE)) {
     return fn_function_value(fn, expr, ref);
   }
   if (ref != NULL && ref->kind == MS_REF_CONSTANT) {

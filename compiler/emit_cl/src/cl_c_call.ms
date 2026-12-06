@@ -76,6 +76,7 @@ fn scalar_ty(module MirModule, ty UInt32) UInt32 {
 type Leaf {
 	offset Int
 	ty UInt32
+	is_bool Bool = false
 }
 
 // The leaves of C struct `ty` in field order, as `c_layout` lists their C offsets.
@@ -90,14 +91,19 @@ fn leaves_of(module MirModule, ty UInt32, base Int, var out List[Leaf]) Void {
 		if is_c_struct(module, fty) {
 			leaves_of(module, fty, at, out)
 		} else {
-			out.append(Leaf(at, scalar_ty(module, fty)))
+			out.append(Leaf(at, scalar_ty(module, fty), fty == MIR_TY_BOOL))
 		}
 	}
 }
 
 fn area(b UInt64, bytes Int) UInt32 {
 	slot := ms_cl_stack_slot(b, u32(bytes), 4)
-	return ms_cl_stack_addr(b, slot, 0)
+	addr := ms_cl_stack_addr(b, slot, 0)
+	zero := ms_cl_iconst(b, CL_I64, 0)
+	for off in 0..bytes / 8 {
+		ms_cl_store(b, CL_NOTRAP, zero, addr, i32(off * 8))
+	}
+	return addr
 }
 
 // Copies Manuscript struct `value` (an address) of type `ty` into C layout at `to`.
@@ -121,7 +127,10 @@ fn from_c(b UInt64, module MirModule, ty, from, value UInt32) Void {
 
 	for at in 0..leaves.length() {
 		leaf := leaves[at]
-		v := ms_cl_load_mem(b, leaf.ty, CL_NOTRAP, from, i32(layout.offsets[at]))
+		var v = ms_cl_load_mem(b, leaf.ty, CL_NOTRAP, from, i32(layout.offsets[at]))
+		if leaf.is_bool {
+			v = ms_cl_icmp(b, CL_NE, v, ms_cl_iconst(b, CL_I8, 0))
+		}
 		ms_cl_store(b, CL_NOTRAP, v, value, i32(leaf.offset))
 	}
 }

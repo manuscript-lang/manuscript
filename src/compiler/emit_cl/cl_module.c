@@ -62,6 +62,10 @@ static cl_sig extern_sig(ClCx *cx, const MirExtern *def) {
       continue;
     }
     MsSpan leaves = clx_leaves(cx, type);
+    if (def->c_abi && leaves.len == 1) {
+      clx_c_scalar_param(cl, sig, leaves.ptr[0]);
+      continue;
+    }
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
       cl_type t = clx_reg_type(leaves.ptr[leaf]);
       if (leaves.ptr[leaf] == MIR_LEAF_F32 && is_c) {
@@ -80,7 +84,7 @@ static cl_sig extern_sig(ClCx *cx, const MirExtern *def) {
     cl_sig_ret(cl, sig, CL_I8, CL_EXT_U);
   } else if (direct && result.len == 1) {
     const cl_type type = clx_rt_leaf_type(result.ptr[0], is_c);
-    cl_sig_ret(cl, sig, type, type == CL_I8 ? CL_EXT_U : CL_EXT_NONE);
+    cl_sig_ret(cl, sig, type, !def->c_abi && type == CL_I8 ? CL_EXT_U : CL_EXT_NONE);
   }
   return sig;
 }

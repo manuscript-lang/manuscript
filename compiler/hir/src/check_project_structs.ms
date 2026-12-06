@@ -170,6 +170,20 @@ export fn register_project_structs(
 				mangled := f"m{mi}__{sname}"
 				sid := cx.hir.structs.length().to_uint32() or 0
 				mod_structs[mi][sname.clone()] = sid
+
+				extern_type_has_fields := (
+					tag == NK_TYPE_DECL
+					and ast.is_extern_decl(decl)
+					and ast.extra[ast.rhs(decl).to_int() + 1] > 0
+				)
+				is_opaque_extern := (
+					tag == NK_EXTERN_TYPE
+					or (
+						tag == NK_TYPE_DECL
+						and ast.is_extern_decl(decl)
+						and not extern_type_has_fields
+					)
+				)
 				cx.hir.structs.append(
 					HirStruct(
 						sid,
@@ -182,11 +196,11 @@ export fn register_project_structs(
 						),
 						is_opaque: ast.is_opaque(decl),
 						// An `extern type` with fields is a C struct.
-						is_c_struct: tag == NK_TYPE_DECL and ast.is_extern_decl(decl),
+						is_c_struct: extern_type_has_fields,
 					)
 				)
 
-				if tag == NK_EXTERN_TYPE {
+				if is_opaque_extern {
 					// A user extern type is a C pointer: the standard library's
 					// layouts, looked up by name, do not apply to it.
 					words := if is_std { repr_words.get(sname) } else { null }
@@ -413,6 +427,8 @@ export fn register_project_structs(
 				fdefs.append(HIR_NONE)
 				fi += 1
 			}
+
+			if fc == 0 and mod.ast.is_extern_decl(decl) { continue }
 
 			cx.hir.structs[sid.to_int()].field_names = fnames
 			cx.hir.structs[sid.to_int()].field_types = ftypes

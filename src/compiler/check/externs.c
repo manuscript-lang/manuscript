@@ -178,19 +178,37 @@ static uint32_t c_scalar_bytes(const Body *body, MsTy ty) {
   return 8; /* Int, Int64, UInt64, Float, Float64 and Ptr */
 }
 
+/* The C structs a search has passed through, innermost first. */
+typedef struct Within {
+  const MsDef *def;
+  const struct Within *up;
+} Within;
+
 /* The C size of C value or C struct `ty` (`align` receives its alignment): each field at its natural alignment in
- * declaration order. */
-static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align) {
+ * declaration order. Returns 0 when a nested C struct is cyclic or holds a non-C field (already reported). */
+static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within *up) {
   if (!body_is_c_struct(body, ty)) {
+    if (!c_value(body, ty)) {
+      return 0;
+    }
     *align = c_scalar_bytes(body, ty);
     return *align;
   }
   const MsDef *def = body_def(body, ty);
+  for (const Within *at = up; at != NULL; at = at->up) {
+    if (at->def == def) {
+      return 0;
+    }
+  }
+  const Within here = {def, up};
   uint32_t size = 0;
   *align = 1;
   for (size_t index = 0; index < def->fields.len; index++) {
     uint32_t field_align = 1;
-    const uint32_t bytes = c_size(body, def->fields.ptr[index].ty, &field_align);
+    const uint32_t bytes = c_size(body, def->fields.ptr[index].ty, &field_align, &here);
+    if (bytes == 0) {
+      return 0;
+    }
     size = (size + field_align - 1) / field_align * field_align + bytes;
     *align = field_align > *align ? field_align : *align;
   }
@@ -204,8 +222,8 @@ static void check_c_struct_bytes(Body *body, MsPos pos, const MsFunc *func, MsTy
     return;
   }
   uint32_t align = 1;
-  const uint32_t bytes = c_size(body, ty, &align);
-  if (bytes <= MAX_C_STRUCT_BYTES) {
+  const uint32_t bytes = c_size(body, ty, &align, NULL);
+  if (bytes == 0 || bytes <= MAX_C_STRUCT_BYTES) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();
@@ -378,12 +396,6 @@ void body_check_c_construct(Body *body, MsPos pos, MsTy ty) {
   report(body, pos, text);
 }
 
-/* The C structs a search has passed through, innermost first. */
-typedef struct Within {
-  const MsDef *def;
-  const struct Within *up;
-} Within;
-
 /* Whether C struct `ty` holds a struct of `target` by value, through its fields at any depth. A cycle that does not
  * reach `target` belongs to another struct, which reports it itself. */
 static bool c_struct_holds(const Body *body, MsTy ty, const MsDef *target, const Within *up) {
@@ -414,7 +426,18 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
     return;
   }
   for (size_t index = 0; index < def->fields.len && index < decl->u.type.fields.len; index++) {
+    const MsParam *ast_field = decl->u.type.fields.ptr[index];
     const MsTy field = def->fields.ptr[index].ty;
+    if (ast_field->ty != NULL && ast_field->ty->is_ref) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "field ");
+      ms_strbuild_append(&text, ms_names_span(body->program->names, def->fields.ptr[index].name));
+      ms_strbuild_append_text(&text, " of C struct ");
+      ms_strbuild_append(&text, ms_names_span(body->program->names, decl->u.type.name));
+      ms_strbuild_append_text(&text, " borrows its value, which C cannot hold; store the value by copy or through a Ptr");
+      report(body, ast_field->pos, text);
+      continue;
+    }
     if (body_is_c_struct(body, field) && c_struct_holds(body, field, def, NULL)) {
       MsStrBuild text = ms_strbuild_new();
       ms_strbuild_append_text(&text, "C struct ");
@@ -422,7 +445,7 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
       ms_strbuild_append_text(&text, " holds itself through field ");
       ms_strbuild_append(&text, ms_names_span(body->program->names, def->fields.ptr[index].name));
       ms_strbuild_append_text(&text, ", so it would be infinitely large; hold the other struct through a Ptr");
-      report(body, decl->u.type.fields.ptr[index]->pos, text);
+      report(body, ast_field->pos, text);
       continue;
     }
     if (c_value(body, field) || body_is_c_struct(body, field)) {
@@ -437,6 +460,6 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
     type_name(body, &text, field);
     ms_strbuild_append_text(&text, ", which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr "
                                    "and other C structs (extern types with fields)");
-    report(body, decl->u.type.fields.ptr[index]->pos, text);
+    report(body, ast_field->pos, text);
   }
 }

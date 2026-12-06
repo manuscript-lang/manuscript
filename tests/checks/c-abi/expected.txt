@@ -16,3 +16,15 @@ double_int 2.5 -7 18
 tiny3 1 -2 3 9803
 handle 41007
 signed 1994700
+singles -7 -300 -70000 1.25 -3.5
+vec4 1 2 3 4.5 1234.5 1250
+float_double 1.5 -2.25 12.75
+int2byte 2 -3 4 19704
+float_pair 1.5 2.25 17.25
+three_short 1 -2 3 9803
+bytes16 -5 10 40
+late_non_hfa 25986
+many_narrow 228996
+bool_signed true false -5
+loop 10002000
+fnval 17 5 1705

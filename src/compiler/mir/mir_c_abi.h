@@ -37,7 +37,7 @@ typedef enum MirCPass {
   MIR_CPASS_SRET     /* a result written through a hidden pointer the caller passes */
 } MirCPass;
 
-enum { MIR_C_MAX_PARTS = 4 };
+enum { MIR_C_MAX_PARTS = 16 };
 
 typedef struct MirCArg {
   uint8_t pass; /* a MirCPass */

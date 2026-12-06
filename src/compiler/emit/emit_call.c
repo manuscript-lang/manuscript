@@ -509,7 +509,7 @@ static const char *widen_op(EmitWiden widen) {
  * the extension after it reads the low bits only. */
 void emit_widen_rt_result(EmitCx *cx, MirValue res, const EmitLeafKind *kind) {
   if (kind->widen == EMIT_BOOL) {
-    ms_strbuild_printf(cx->out, "  %%v%u = trunc i8 %%v%ur to i1\n", res, res);
+    ms_strbuild_printf(cx->out, "  %%v%u = icmp ne i8 %%v%ur, 0\n", res, res);
     return;
   }
   ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%ur to %s\n", res, widen_op(kind->widen), kind->mem, res,
@@ -575,8 +575,16 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   char area[48];
   bool is_c = emit_extern_is_c(cx, def);
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+    const MirTy param_ty = def->params[arg].ty;
+    if (def->c_abi && param_ty != MIR_PTR && emit_rt_direct(cx, param_ty)) {
+      const MsSpan leaves = emit_leaves(cx, param_ty);
+      if (leaves.len == 1) {
+        emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0);
+        continue;
+      }
+    }
     emit_arg_slot_name(cx, inst, area, 'p', block, index, arg);
-    emit_rt_argument(cx, &args, def->params[arg].ty, inst->args[arg], area, is_c);
+    emit_rt_argument(cx, &args, param_ty, inst->args[arg], area, is_c);
   }
   MsSpan result = emit_leaves(cx, def->ret);
   bool direct = emit_rt_direct(cx, def->ret);

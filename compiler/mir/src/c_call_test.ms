@@ -10,8 +10,10 @@ import (
 	C_EXT_ZERO,
 	C_PART_F32,
 	C_PART_F64,
+	C_PART_I16,
 	C_PART_I32,
 	C_PART_I64,
+	C_PART_I8,
 	C_PASS_ADDRESS,
 	C_PASS_SRET,
 	c_classify,
@@ -162,4 +164,37 @@ test "Win64 passes only 1, 2, 4 and 8 byte structs in a register" {
 	expect_equal(sig.params[1].pass, C_PASS_ADDRESS)?
 	expect_equal(sig.ret.pass, C_PASS_SRET)?
 	expect_equal(c_operand_order(sig), [0, 1])?
+}
+
+test "Apple arm64 packs spilled non-HFA structs at their natural alignment and size" {
+	var module = shapes()
+
+	// 3 bytes (align 1), 6 bytes (align 2), 12 bytes (align 4).
+	module.structs.append(c_struct("Tiny3", [MIR_TY_INT8, MIR_TY_INT8, MIR_TY_INT8]))
+	module.structs.append(
+		c_struct("ThreeShort", [MIR_TY_INT16, MIR_TY_INT16, MIR_TY_INT16])
+	)
+	module.structs.append(
+		c_struct("Triple", [MIR_TY_INT32, MIR_TY_INT32, MIR_TY_INT32])
+	)
+
+	var params = (0..8).map(unused => MIR_TY_INT)
+	params.append(MIR_TY_STRUCT_BASE + 5)
+	params.append(MIR_TY_STRUCT_BASE + 6)
+	params.append(MIR_TY_STRUCT_BASE + 7)
+
+	f := extern_fn(params, MIR_TY_VOID)
+	apple := c_classify(module, f, C_ABI_APPLE_ARM64)
+	expect_equal(apple.params[8].memory, true)?
+	expect_equal(apple.params[8].parts, [C_PART_I8, C_PART_I8, C_PART_I8])?
+	expect_equal(apple.params[8].part_offsets, [0, 1, 2])?
+	expect_equal(apple.params[9].parts, [C_PART_I16, C_PART_I16, C_PART_I16])?
+	expect_equal(apple.params[9].part_offsets, [0, 2, 4])?
+	expect_equal(apple.params[10].parts, [C_PART_I32, C_PART_I32, C_PART_I32])?
+	expect_equal(apple.params[10].part_offsets, [0, 4, 8])?
+
+	linux := c_classify(module, f, C_ABI_AAPCS64)
+	expect_equal(linux.params[8].parts, [C_PART_I64])?
+	expect_equal(linux.params[9].parts, [C_PART_I64])?
+	expect_equal(linux.params[10].parts, [C_PART_I64, C_PART_I64])?
 }
