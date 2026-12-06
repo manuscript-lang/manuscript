@@ -2241,6 +2241,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 		// A temporary the compiler made holds a value only to use it in place.
 		rtag := self.hir.tag(rhs)
 		var tail_rhs = rhs
+		var block_defs = Set[UInt32]()
 
 		while true {
 			tt := self.hir.tag(tail_rhs)
@@ -2250,6 +2251,14 @@ fn var Builder.stmt_body(id UInt32) Void {
 			} else if tt == HK_BLOCK and self.hir.rhs(tail_rhs) > 0 {
 				ex := self.hir.lhs(tail_rhs).to_int()
 				cnt := self.hir.rhs(tail_rhs).to_int()
+
+				for bi in 0..cnt - 1 {
+					st := self.hir.extra[ex + bi]
+					if self.hir.tag(st) == HK_LOCAL_DEF {
+						block_defs.add(self.hir.lhs(st))
+					}
+				}
+
 				tail_rhs = self.hir.extra[ex + cnt - 1]
 			} else if tt == HK_EXPR_STMT {
 				tail_rhs = self.hir.lhs(tail_rhs)
@@ -2258,10 +2267,41 @@ fn var Builder.stmt_body(id UInt32) Void {
 			}
 		}
 
+		var tail_from_block = false
+
+		if not block_defs.is_empty() {
+			var cur = tail_rhs
+
+			while true {
+				ct := self.hir.tag(cur)
+
+				if (
+					ct == HK_FIELD_GET
+					or ct == HK_LIST_GET
+					or ct == HK_LIST_GET_OPT
+					or ct == HK_MAP_GET
+					or ct == HK_ENUM_FIELD
+					or ct == HK_RES_UNWRAP_OK
+					or ct == HK_RES_UNWRAP_ERR
+					or ct == HK_NULLABLE_UNWRAP
+				) {
+					cur = self.hir.lhs(cur)
+				} else {
+					break
+				}
+			}
+
+			cp := self.place_of(cur)
+			if cp != NO_PLACE and block_defs.contains(self.flow.places.root(cp)) {
+				tail_from_block = true
+			}
+		}
+
 		ttag := self.hir.tag(tail_rhs)
 		temp_view := (
 			self.flow.temps[lhs.to_int()]
 			and not self.ret_temps.contains(lhs)
+			and not tail_from_block
 			and (
 				self.place_of(rhs) != NO_PLACE
 				or ttag == HK_FIELD_GET
