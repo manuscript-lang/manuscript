@@ -1,7 +1,7 @@
 // Registers a project's functions, methods, and extern signatures.
 import (
 	resolve_type_node from "./check_expr.ms",
-	arguments from "./check_generic.ms",
+	arguments, type_variable from "./check_generic.ms",
 	iface_param_modes,
 	is_extern_flag,
 	is_recv_hold_flag,
@@ -889,9 +889,12 @@ export fn register_project_funcs(
 					continue
 				}
 
-				rty := cx.resolve_type(recv_name)
+				var rty = cx.resolve_type(recv_name)
 
-				if not mod.is_stdlib and rty != TY_ERROR {
+				if rty == TY_ERROR and cx.type_sets.contains(recv_base) {
+					rty = type_variable(cx, "Self", mi, false)
+					cx.bounded_var_declared_bounds[rty] = [recv_base.clone()]
+				} else if not mod.is_stdlib and rty != TY_ERROR {
 					var home = -1
 
 					if is_struct_ty(rty) {
@@ -941,11 +944,37 @@ export fn register_project_funcs(
 			}
 
 			saved_subst := cx.type_subst.clone()
+			var bad_recv_tparams = List[Int]()
+			var bad_recv_names = List[String]()
 
 			if is_gen_fn and not mod.is_stdlib {
 				tparams := mod.ast.type_params(decl)
 				targs := arguments(cx, mod.ast, decl, mi)
+				recv_tpc := mod.ast.receiver_type_param_count(decl)
+				var expected_tp = List[String]()
+				if recv_id != 0 and not ptypes.is_empty() and ptypes[0] != TY_ERROR {
+					expected_tp = receiver_decl_tparams(cx, graph, ptypes[0])
+				}
+
 				for ti in 0..tparams.length() {
+					if (
+						ti < recv_tpc
+						and not expected_tp.is_empty()
+						and (
+							ti >= expected_tp.length()
+							or tparams[ti] != expected_tp[
+								ti
+							]
+						)
+					) {
+						if cx.resolve_type(tparams[ti]) == TY_ERROR {
+							bad_recv_tparams.append(ti)
+							bad_recv_names.append(tparams[ti].clone())
+						}
+
+						continue
+					}
+
 					if ti < targs.length() {
 						cx.type_subst[tparams[ti].clone()] = targs[ti]
 					}
@@ -984,7 +1013,12 @@ export fn register_project_funcs(
 
 				if not mod.is_stdlib {
 					if pt_node != AST_NONE {
-						check_signature_unknowns(cx, mod, decl, pt_node)
+						if bad_recv_tparams.is_empty() {
+							check_signature_unknowns(cx, mod, decl, pt_node)
+						} else {
+							check_type_node_unknowns(cx, mod.ast, pt_node)
+						}
+
 						check_type_node_value_types(cx, mod.ast, pt_node)
 					} else if (
 						pt == TY_ERROR
@@ -1010,11 +1044,15 @@ export fn register_project_funcs(
 			} else {
 				cx.resolve_type(ret_name)
 			}
-			cx.type_subst = saved_subst
 
 			if not mod.is_stdlib {
 				if ret_node != AST_NONE {
-					check_signature_unknowns(cx, mod, decl, ret_node)
+					if bad_recv_tparams.is_empty() {
+						check_signature_unknowns(cx, mod, decl, ret_node)
+					} else {
+						check_type_node_unknowns(cx, mod.ast, ret_node)
+					}
+
 					check_type_node_value_types(cx, mod.ast, ret_node)
 				} else if (
 					ret_ty == TY_ERROR
@@ -1024,6 +1062,22 @@ export fn register_project_funcs(
 					report_unknown_type(cx, mod.ast.span(decl).clone(), ret_name)
 				}
 
+				for bi in 0..bad_recv_tparams.length() {
+					report_unknown_type(
+						cx,
+						type_param_span_at(
+							mod.source,
+							mod.ast.span(decl).start,
+							mod.ast.span(decl).file,
+							bad_recv_tparams[bi],
+						),
+						bad_recv_names[bi],
+					)
+				}
+			}
+
+			cx.type_subst = saved_subst
+			if not mod.is_stdlib {
 				if is_extern_flag(flags) {
 					validate_extern_fn(
 						cx,

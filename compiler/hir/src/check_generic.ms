@@ -59,7 +59,7 @@ fn type_set_first_primitive(var cx Checker, bname String) UInt32 {
 	return TY_ERROR
 }
 
-fn type_variable(
+export fn type_variable(
 	var cx Checker,
 	name String,
 	mi Int,

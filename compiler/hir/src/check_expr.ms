@@ -4877,7 +4877,9 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		if alias_id != null and cx.type_subst.get(name) == null {
 			return resolve_alias_use(cx, ast, ty_node, alias_id)
 		}
-		if wrong_type_arity(cx, ast, ty_node, name) { return TY_ERROR }
+		if wrong_type_arity(cx, ast, ty_node, name) {
+			return cx.resolve_type(name)
+		}
 
 		tc := if ex + 1 < ast.extra.length() { ast.extra[ex + 1].to_int() } else { 0 }
 		e_id := cx.enum_id(name)
