@@ -33,7 +33,7 @@ extern fn fclose(file File) Int32
 C-style types live in `@std/c.ms`. An extern signature uses only them, sized numbers, records of them and extern types. Manuscript `String`, `List` and `Bytes` never cross; the program converts explicitly.
 
 ```manuscript
-import CChar, CInt, CLong, Ptr, c_text, text_at from "@std/c.ms"
+import CChar, CInt, CLong, Ptr, c_str, text_at from "@std/c.ms"
 
 extern type File
 
@@ -54,7 +54,7 @@ fn move File.close() Void! {
 }
 
 fn home() String? {
-	name := c_text("HOME")
+	name := c_str("HOME")
 	found := getenv(name.pointer())?
 	return text_at(found)
 }
@@ -76,9 +76,9 @@ An `extern fn` or `extern type` declared outside the standard library (`Module.i
 | --- | --- |
 | `CChar`, `CShort`, `CInt`, `CLong`, `CLongLong`, `CSize`, `CSSize` and unsigned forms | aliases of sized numbers, chosen per target by the checker (LP64 or LLP64; `CChar` signedness per target) |
 | `Ptr[T]` | a raw address: copies freely, never dropped, `null` allowed only as `Ptr[T]?` |
-| `CText` | an owned NUL-terminated copy of a String, freed by Manuscript (it allocated it) |
-| `c_text(text String) CText` | the copy; an interior NUL is an error naming its offset |
-| `fn hold CText.pointer() &Ptr[CChar]` | its address, borrowed from the `CText` |
+| `CStr` | an owned NUL-terminated copy of a String, freed by Manuscript (it allocated it) |
+| `c_str(text String) CStr` | the copy; an interior NUL is an error naming its offset |
+| `fn hold CStr.pointer() &Ptr[CChar]` | its address, borrowed from the `CStr` |
 | `text_at(p Ptr[CChar]) String?` | copies a C string; `null` if not UTF-8; C memory untouched |
 | `Ptr[T].read() T`, `Ptr[T].write(value T)`, `Ptr[T].at(index Int) Ptr[T]` | plain loads, stores and offsets, for `T` a number or C record |
 | `fn hold Bytes.pointer() &Ptr[UInt8]`, `fn hold List[T].pointer() &Ptr[T]` | element address for C buffers; `var` forms for writing |
@@ -135,7 +135,7 @@ Everything else (String, List, Bytes, Map, enums, closures) is rejected with a m
 | `compiler/hir` `check_project_funcs.ms` | table above; `is_user` flag | `hir_extern_test.ms` accept/reject |
 | `compiler/mir` `c_call.ms`, `lower.ms`, `needs_drop.ms` | classifier, conversions, no drop for user extern types | `c_call_test.ms` per target |
 | `compiler/emit`, `compiler/emit_cl` | user externs from `CSig` | `tests/lang/misc/extern-*.ms` on both backends |
-| `src/stdlib/c.ms` | aliases, `Ptr`, `CText`, `text_at` | conformance |
+| `src/stdlib/c.ms` | aliases, `Ptr`, `CStr`, `text_at` | conformance |
 | `documentation/.../native-functions.md`, wiki | table, ownership, limits | `make docs-check` |
 
 Conformance on all six platforms: `strlen`, `fopen`/`fclose` with scope-end close, `div`, `clock_gettime`/`timespec_get` with `CLong`, `getenv` returning null, `qsort`, `toupper(-1)`-style widening. Wider struct shapes: per-target `c_call_test.ms` cases checked against the published ABI documents.
@@ -150,13 +150,13 @@ Conformance on all six platforms: `strlen`, `fopen`/`fclose` with scope-end clos
 - Do nothing: number-only C functions and runtime-convention callbacks work; any C pointer in an extern type is freed by the runtime.
 - New `extern "C"` form: two kinds of extern to learn; rejected by the owner.
 - Per-backend classification: LLVM IR and Cranelift both leave struct classification to the frontend, so it would be written twice.
-- Map `String` to `char*` implicitly: hidden copies, and bad text needs a policy at every call; explicit `c_text`/`text_at` is one rule.
+- Map `String` to `char*` implicitly: hidden copies, and bad text needs a policy at every call; explicit `c_str`/`text_at` is one rule.
 
 ## Stages
 
 1. `is_user` rule; C aliases; no drop for user extern types; `move`/`hold`/`&`; widening; `T?` as nullable pointer. Gate: conformance on both backends.
 2. `c_call.ms`; records by value; `var` pointers. Gate: per-target unit tests, `div`.
-3. `@std/c.ms` (`Ptr`, `CText`, `text_at`, buffers); callbacks as function pointers. Gate: `fopen`, `getenv`, `qsort`.
+3. `@std/c.ms` (`Ptr`, `CStr`, `text_at`, buffers); callbacks as function pointers. Gate: `fopen`, `getenv`, `qsort`.
 
 ## Open questions
 
