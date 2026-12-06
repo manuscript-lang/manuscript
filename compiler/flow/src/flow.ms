@@ -817,6 +817,7 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 
 		takes := (
 			eff_use == USE_TAKE
+			and not self.in_promise_arg
 			and place != NO_PLACE
 			and self.hir.tag(cap) == HK_LOCAL_GET
 			and not self.copies(self.hir.ty(cap))

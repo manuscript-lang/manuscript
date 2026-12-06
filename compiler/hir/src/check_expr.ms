@@ -8734,6 +8734,34 @@ fn check_unary_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 // A name: a local, a constant, a function value, or an enum case.
 fn check_ident_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	name := ast.strings.get(ast.lhs(node)).clone()
+
+	if name == "__LINE__" {
+		file := span.file.to_int()
+		var line = 1
+
+		if file < cx.hir.source_line_starts.length() {
+			starts := cx.hir.source_line_starts[file]
+
+			for i in 0..starts.length() {
+				if starts[i] > span.start { break }
+
+				line = i + 1
+			}
+		}
+
+		return cx.emit_int_lit(TY_INT, line, span)
+	}
+
+	if name == "__FILE__" {
+		file := span.file.to_int()
+		path := if file < cx.hir.source_files.length() {
+			cx.hir.source_files[file].clone()
+		} else {
+			""
+		}
+		return cx.emit_str_lit(path, span)
+	}
+
 	found := cx.local_read(name)
 
 	if found == null {
