@@ -18,7 +18,7 @@ static void push_all(LinkJob *job, const char *const *items, size_t count) {
 static void push_common(LinkJob *job) {
   const LinkOptions *options = job->options;
   link_job_push(job, options->lld);
-  const char *const common[] = {"-flavor", "gnu", "--gc-sections", "--eh-frame-hdr", "-o"};
+  const char *const common[] = {"-flavor", "gnu", "--gc-sections", "--eh-frame-hdr", "--build-id=sha1", "-o"};
   push_all(job, common, MS_COUNT_OF(common));
   link_job_push(job, job->request->output);
   if (options->strip) {

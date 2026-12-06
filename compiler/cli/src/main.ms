@@ -24,8 +24,9 @@ import (
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
-	milliseconds, monotonic, now from "@std/time.ms",
+	Instant, milliseconds, monotonic, now from "@std/time.ms",
 
+	cranelift_object_key, llvm_object_key from "./cache_keys.ms",
 	check_command from "./check_command.ms",
 	CheckedInput,
 	check_file_report,
@@ -33,7 +34,7 @@ import (
 	check_input_entry,
 	json_file_name,
 	render_input from "./check_file.ms",
-	clean_command from "./clean_command.ms",
+	clean_command, resolve_cache_root from "./clean_command.ms",
 	explain_command, looks_like_code from "./explain_command.ms",
 	fmt_command from "./fmt_command.ms",
 	dev_command, search_command from "./guide_command.ms",
@@ -70,6 +71,16 @@ import (
 	usage_problem from "./usage.ms",
 	MS_VERSION from "./version.ms",
 	wait_for_change, watch_loop, watch_signature, watched_paths from "./watch.ms",
+	compiler_id from "@cache/binary_id.ms",
+	Cache,
+	CacheMode,
+	cache_lookup,
+	cache_max_bytes_from_env,
+	cache_mode_from_env,
+	cache_prune,
+	cache_store,
+	cache_verify_bytes,
+	open_cache from "@cache/cache.ms",
 	emit_llvm_ir from "@emit/emit_llvm.ms",
 	compile_llvm_ir from "@emit/llvm_ffi.ms",
 	emit_cranelift_object_with_debug from "@emit_cl/emit_cl.ms",
@@ -77,7 +88,10 @@ import (
 	check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
 	check_workspace from "@hir/workspace.ms",
-	link_objects, link_tuning, runtime_link_args from "@link/link.ms",
+	link_object_files,
+	link_objects,
+	link_tuning,
+	runtime_link_args from "@link/link.ms",
 	lsp_command from "@lsp/command.ms",
 	insert_stack_checks from "@mir/depth.ms",
 	lower_hir_with_own from "@mir/lower.ms",
@@ -86,6 +100,7 @@ import (
 	verify_mir from "@mir/verify.ms",
 	grow_module_strings, optimize_mir from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
+	OwnResult from "@own/facts.ms",
 	load_project, load_project_with_tests from "@project/loader.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
 	parse from "@syntax/parser.ms",
@@ -212,17 +227,38 @@ fn scratch_dir(prefix String) ScratchDir! {
 	return ok(ScratchDir(temporary_directory(prefix)?))
 }
 
+fn build_times_enabled() Bool {
+	env := environment().get_or(Map[String, String]())
+	raw := (env.get("MS_BUILD_TIMES") or "").trim()
+	return not raw.is_empty() and raw != "0"
+}
+
+fn report_time_step(enabled Bool, label String, var mark Instant) Void {
+	if not enabled { return }
+
+	now_mark := monotonic()
+	raw_ns := now_mark.difference(mark).nanos
+	elapsed_ns := if raw_ns < 0 { 0 } else { raw_ns }
+	tenths := elapsed_ns / 100000
+	whole := tenths / 10
+	frac := tenths % 10
+	note(f"ms build: {label} {whole}.{frac} ms")
+	mark = now_mark
+}
+
 type LoadedUnit {
 	hir HirModule
 	dwarf_dir String
 	file_paths List[String]
 	file_sources List[String]
+	own OwnResult? = null
 }
 
 // The unit to build from a clean check.
 fn unit_of(move input CheckedInput) LoadedUnit {
 	return LoadedUnit(
 		hir: (input.hir or panic("a clean check has facts")).clone(),
+		own: input.own.clone(),
 		dwarf_dir: input.dir.clone(),
 		file_paths: input.paths.clone(),
 		file_sources: input.sources.clone(),
@@ -265,7 +301,10 @@ fn load_hir_for(path String, tests Bool) HirModule! {
 
 // Builds `path` into the executable `output`; the error says why it could not.
 fn build_file(path, output, level String, link_libs List[String]) Void! {
+	report := build_times_enabled()
+	var mark = monotonic()
 	unit := load_unit_for(path)?
+	report_time_step(report, "frontend", mark)
 	return build_unit(unit, path, output, level, link_libs)
 }
 
@@ -297,6 +336,20 @@ fn runtime_directory(runtime String, static Bool) String {
 	return join([dirname(runtime), "runtime-static"])
 }
 
+fn open_build_cache(path String) Cache {
+	mode := cache_mode_from_env()
+	if mode == CacheMode.Off {
+		return open_cache("", "", CacheMode.Off, 0)
+	}
+
+	return open_cache(
+		resolve_cache_root(path),
+		compiler_id(MS_VERSION),
+		mode,
+		cache_max_bytes_from_env(),
+	)
+}
+
 fn build_unit(
 	unit LoadedUnit,
 	path,
@@ -304,6 +357,8 @@ fn build_unit(
 	level String,
 	link_libs List[String],
 ) Void! {
+	report := build_times_enabled()
+	var mark = monotonic()
 	hir := unit.hir
 	debug := level == "debug"
 	if not hir.diags.is_empty() {
@@ -316,7 +371,7 @@ fn build_unit(
 		)
 	}
 
-	own := check_ownership(hir)
+	own := unit.own.clone() or check_ownership(hir)
 	if not own.diags.is_empty() {
 		return error(
 			Error(
@@ -399,7 +454,14 @@ fn build_unit(
 		}
 	}
 
+	triple := host_triple()
+	tuning := link_tuning(level)
+
 	if debug {
+		report_time_step(report, "codegen", mark)
+
+		var cache = open_build_cache(path)
+		use_cache := cache.mode != CacheMode.Off
 		cl_lib := files.cranelift.clone()
 		if cl_lib == "" {
 			return error(
@@ -407,6 +469,33 @@ fn build_unit(
 					"the Cranelift library was not found; set MS_CRANELIFT or install ms1 under a prefix with lib/ms"
 				)
 			)
+		}
+
+		key := if use_cache {
+			cranelift_object_key(
+				cache.compiler_id,
+				cl_lib,
+				triple,
+				mir,
+				unit.dwarf_dir,
+				unit.file_paths,
+				unit.file_sources,
+			)
+		} else {
+			""
+		}
+
+		if cache.mode == CacheMode.On {
+			hit := cache_lookup(cache, key)
+
+			if hit != null {
+				if report { note("cache: 1 hit, 0 miss") }
+				report_time_step(report, "object", mark)
+
+				linked := link_object_files([hit], output, lld_path, extra_libs, tuning)
+				report_time_step(report, "link", mark)
+				return linked
+			}
 		}
 
 		obj_res := emit_cranelift_object_with_debug(
@@ -418,13 +507,31 @@ fn build_unit(
 		)
 		if obj_res.is_error() { return error(obj_res.err().clone()) }
 
-		return link_objects(
-			obj_res.get(),
-			output,
-			lld_path,
-			extra_libs,
-			link_tuning(level),
-		)
+		obj_bytes := obj_res.get()
+		if cache.mode == CacheMode.Verify {
+			cache_verify_bytes(cache, key, obj_bytes)?
+		}
+
+		stored := if use_cache { cache_store(cache, key, obj_bytes) } else { null }
+		if report and use_cache { note("cache: 0 hit, 1 miss") }
+		report_time_step(report, "object", mark)
+
+		if stored != null {
+			linked := link_object_files(
+				[stored.clone()],
+				output,
+				lld_path,
+				extra_libs,
+				tuning,
+			)
+			report_time_step(report, "link", mark)
+			if linked.is_ok() { cache_prune(cache, [key]) }
+			return linked
+		}
+
+		linked := link_objects(obj_bytes, output, lld_path, extra_libs, tuning)
+		report_time_step(report, "link", mark)
+		return linked
 	}
 
 	llvm_lib := files.llvm.clone()
@@ -437,10 +544,57 @@ fn build_unit(
 	}
 
 	ir := emit_llvm_ir(mir)
-	obj_res := compile_llvm_ir(llvm_lib, host_triple(), "default<O3>", 3, ir)
+	report_time_step(report, "codegen", mark)
+
+	var cache = open_build_cache(path)
+	use_cache := cache.mode != CacheMode.Off
+	key := if use_cache {
+		llvm_object_key(cache.compiler_id, llvm_lib, triple, "default<O3>", 3, ir)
+	} else {
+		""
+	}
+
+	if cache.mode == CacheMode.On {
+		hit := cache_lookup(cache, key)
+
+		if hit != null {
+			if report { note("cache: 1 hit, 0 miss") }
+			report_time_step(report, "object", mark)
+
+			linked := link_object_files([hit], output, lld_path, extra_libs, tuning)
+			report_time_step(report, "link", mark)
+			return linked
+		}
+	}
+
+	obj_res := compile_llvm_ir(llvm_lib, triple, "default<O3>", 3, ir)
 	if obj_res.is_error() { return error(obj_res.err().clone()) }
 
-	return link_objects(obj_res.get(), output, lld_path, extra_libs, link_tuning(level))
+	obj_bytes := obj_res.get()
+	if cache.mode == CacheMode.Verify {
+		cache_verify_bytes(cache, key, obj_bytes)?
+	}
+
+	stored := if use_cache { cache_store(cache, key, obj_bytes) } else { null }
+	if report and use_cache { note("cache: 0 hit, 1 miss") }
+	report_time_step(report, "object", mark)
+
+	if stored != null {
+		linked := link_object_files(
+			[stored.clone()],
+			output,
+			lld_path,
+			extra_libs,
+			tuning,
+		)
+		report_time_step(report, "link", mark)
+		if linked.is_ok() { cache_prune(cache, [key]) }
+		return linked
+	}
+
+	linked := link_objects(obj_bytes, output, lld_path, extra_libs, tuning)
+	report_time_step(report, "link", mark)
+	return linked
 }
 
 fn parse_dir(root String) Int {

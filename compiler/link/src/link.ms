@@ -9,7 +9,7 @@
 // (Linux amd64/arm64 glibc + static musl, macOS amd64/arm64, Windows amd64/arm64).
 // Mirrors src/compiler/link/{link,link_job,link_linux,link_macos,link_windows}.c.
 import (
-	Bytes from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 	canonicalize,
 	exists,
 	read_file,
@@ -135,6 +135,7 @@ export fn build_linux_args(
 		"gnu",
 		"--gc-sections",
 		"--eh-frame-hdr",
+		"--build-id=sha1",
 		"-o",
 		req.output.clone(),
 	]
@@ -186,6 +187,17 @@ export fn build_linux_args(
 	return args
 }
 
+// Checks whether all object inputs live in the same parent directory.
+export fn objects_single_dir(req LinkRequest) Bool {
+	first := directory_with_separator(req.object)
+	for input in req.inputs {
+		if input.ends_with(".o") and directory_with_separator(input) != first {
+			return false
+		}
+	}
+	return true
+}
+
 // Builds `lld` argument vector for macOS amd64/arm64 using generated TBD v4 SDK stubs.
 export fn build_macos_args(
 	options LinkOptions,
@@ -207,9 +219,19 @@ export fn build_macos_args(
 		"-dead_strip",
 		"-ignore_optimization_hints",
 	]
-	if options.strip { args.append("-x") }
-	args.append("-oso_prefix")
-	args.append(directory_with_separator(req.object))
+	if options.strip {
+		args.append("-x")
+	}
+
+	if objects_single_dir(req) {
+		oso := directory_with_separator(req.object)
+
+		if not oso.is_empty() {
+			args.append("-oso_prefix")
+			args.append(oso)
+		}
+	}
+
 	args.append("-o")
 	args.append(req.output.clone())
 	args.append(req.object.clone())
@@ -268,13 +290,73 @@ export fn build_windows_args(
 	return args
 }
 
-fn run_lld(lld String, args List[String], is_linux, musl Bool) Void! {
-	res := run(lld, args).wait()?
-	if res.exit_code == 0 { return ok(void) }
+// Quotes one argument for lld's response-file parser (Windows vs POSIX rules).
+export fn quote_rsp_arg(arg String, windows Bool) String {
+	raw := arg.to_bytes()
+	var out = BytesBuilder()
+	out.append(34)
 
-	var detail = res.stderr.decode_utf8() or ""
+	if windows {
+		var slashes = 0
+
+		for i in 0..raw.length() {
+			b := raw.get(i)
+
+			if b == 92 {
+				slashes += 1
+			} else if b == 34 {
+				for _s in 0..(slashes * 2 + 1) { out.append(92) }
+				out.append(34)
+				slashes = 0
+			} else {
+				for _s in 0..slashes { out.append(92) }
+				slashes = 0
+				out.append(b)
+			}
+		}
+
+		for _s in 0..(slashes * 2) { out.append(92) }
+	} else {
+		for i in 0..raw.length() {
+			b := raw.get(i)
+			if b == 34 or b == 92 {
+				out.append(92)
+			}
+			out.append(b)
+		}
+	}
+
+	out.append(34)
+	return out.build().decode_utf8() or arg.clone()
+}
+
+fn run_lld(lld String, args List[String], output String, is_linux, musl Bool) Void! {
+	var run_args = args.clone()
+	var rsp_path = ""
+	total_bytes := args.map(a => a.length() + 1).sum()
+
+	if args.length() > 64 or total_bytes > 8192 {
+		// Keep `-flavor <kind>` before `@rsp` so lld selects the right driver before
+		// expanding.
+		prefix := if args.length() >= 2 and args[0] == "-flavor" { 2 } else { 0 }
+		windows := os() == Os.Windows
+		rest := args.slice(prefix, args.length())?
+		lines := rest.map(a => quote_rsp_arg(a, windows))
+		rsp_path = f"{output}.link.rsp"
+		write_file(rsp_path, f"{lines.join("\n")}\n", replace: true).wait()?
+		run_args = args.slice(0, prefix)?.clone()
+		run_args.append(f"@{rsp_path}")
+	}
+
+	res := run(lld, run_args).wait()
+	if not rsp_path.is_empty() { void remove(rsp_path) }
+
+	out := res?
+	if out.exit_code == 0 { return ok(void) }
+
+	var detail = out.stderr.decode_utf8() or ""
 	if detail.is_empty() {
-		detail = res.stdout.decode_utf8() or "linker failed"
+		detail = out.stdout.decode_utf8() or "linker failed"
 	}
 	detail = f"the bundled linker failed: {detail.trim_end()}"
 
@@ -333,16 +415,17 @@ fn link_macos(options LinkOptions, req LinkRequest, arch String) Void! {
 		temporary: req.temporary,
 	)
 	args := build_macos_args(options, abs_req, arch, scratch)
-	linked := run_lld(options.lld, args, false, false)
+	linked := run_lld(options.lld, args, abs_out, false, false)
 	void remove(scratch, recursive: true)
 	if linked.is_error() { return error(linked.err().clone()) }
 
 	if symbols.debug and not req.temporary {
 		companion := f"{abs_out}.dSYM"
+		dsym_cwd := if objects_single_dir(abs_req) { dirname(abs_obj) } else { "/" }
 		dsym := run(
 			"dsymutil",
 			[abs_out.clone(), "-o", companion],
-			options: RunOptions(cwd: dirname(abs_obj)),
+			options: RunOptions(cwd: dsym_cwd),
 		).wait()
 
 		if dsym.is_ok() and dsym.get().exit_code != 0 {
@@ -354,7 +437,7 @@ fn link_macos(options LinkOptions, req LinkRequest, arch String) Void! {
 
 fn link_windows(options LinkOptions, req LinkRequest, arch String) Void! {
 	args := build_windows_args(options, req, arch)
-	run_lld(options.lld, args, false, false)?
+	run_lld(options.lld, args, req.output, false, false)?
 
 	if not exists(req.output).get_or(false) and not has_extension(req.output) {
 		suffixed := f"{req.output}.exe"
@@ -385,7 +468,7 @@ export fn link_executable(options LinkOptions, req LinkRequest) Void! {
 		""
 	}
 	args := build_linux_args(options, req, target_arch, stubs_dir)
-	return run_lld(options.lld, args, true, options.musl)
+	return run_lld(options.lld, args, req.output, true, options.musl)
 }
 
 // Reads `<runtime_dir>/archives` and returns runtime archive paths for `lld`.
@@ -499,20 +582,21 @@ fn has_glibc_compat(inputs List[String]) Bool {
 	return false
 }
 
-// Backwards-compatible wrapper called by `compiler/cli/src/main.ms`. `extra_libs` holds
-// the files to link, plus the `--static` marker that chooses musl.
-export fn link_objects(
-	obj Bytes,
+// Links one or more object files already on disk (such as cached `.o` entries) into
+// `output`.
+export fn link_object_files(
+	objects List[String],
 	output,
 	lld_path String,
 	extra_libs List[String],
 	tuning LinkTuning,
 ) Void! {
-	obj_path := f"{output}.o"
-	write_file(obj_path, obj, replace: true).wait()?
+	if objects.is_empty() {
+		return error(Error("link_object_files: at least one object file is required"))
+	}
 
 	var musl = false
-	var inputs = List[String]()
+	var inputs = objects.slice(1, objects.length())?.clone()
 
 	for item in extra_libs {
 		if item == "--static" {
@@ -540,7 +624,7 @@ export fn link_objects(
 		}
 	}
 
-	res := link_executable(
+	return link_executable(
 		LinkOptions(
 			lld: lld,
 			files: files_dir,
@@ -549,11 +633,26 @@ export fn link_objects(
 			musl: musl,
 		),
 		LinkRequest(
-			object: obj_path.clone(),
+			object: objects[0].clone(),
 			inputs: inputs,
 			output: output.clone(),
 		),
 	)
+}
+
+// Backwards-compatible wrapper called by `compiler/cli/src/main.ms`. `extra_libs` holds
+// the files to link, plus the `--static` marker that chooses musl.
+export fn link_objects(
+	obj Bytes,
+	output,
+	lld_path String,
+	extra_libs List[String],
+	tuning LinkTuning,
+) Void! {
+	obj_path := f"{output}.o"
+	write_file(obj_path, obj, replace: true).wait()?
+
+	res := link_object_files([obj_path.clone()], output, lld_path, extra_libs, tuning)
 	void remove(obj_path)
 	return res
 }
