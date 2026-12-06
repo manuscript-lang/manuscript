@@ -82,6 +82,8 @@ import (
 	MOP_CMP_LE,
 	MOP_CMP_LT,
 	MOP_CMP_NE,
+	MOP_C_LOAD,
+	MOP_C_STORE,
 	MOP_DIV_CHK,
 	MOP_DROP,
 	MOP_ENUM_FIELD,
@@ -1905,6 +1907,28 @@ fn emit_inst(
 	if op == MOP_PTR_STORE {
 		vty := llvm_ty(module, f.tys[b.to_int()])
 		lines.append(f"  store {vty} %v{b}, ptr %v{a}")
+		return
+	}
+
+	// A C value at an address a `Ptr` holds. A C `bool` is a byte: lowering reads it
+	// as `UInt8`.
+	if op == MOP_C_LOAD {
+		lines.append(f"  %ca{id} = inttoptr i64 %v{a} to ptr")
+		lines.append(f"  %v{id} = load {llvm_ty(module, ty)}, ptr %ca{id}")
+		return
+	}
+
+	if op == MOP_C_STORE {
+		vty := f.tys[b.to_int()]
+		lines.append(f"  %ca{id} = inttoptr i64 %v{a} to ptr")
+
+		if vty == MIR_TY_BOOL {
+			lines.append(f"  %cb{id} = zext i1 %v{b} to i8")
+			lines.append(f"  store i8 %cb{id}, ptr %ca{id}")
+		} else {
+			lines.append(f"  store {llvm_ty(module, vty)} %v{b}, ptr %ca{id}")
+		}
+
 		return
 	}
 
@@ -4476,7 +4500,11 @@ export fn emit_llvm_ir(module MirModule) String {
 
 	if not module.boxed_opts.is_empty() { any_boxed = true }
 
-	if any_boxed and not module.uses_runtime {
+	// The libc allocator, declared only for a program without the runtime: otherwise
+	// `malloc` and `free` are the program's own externs, if it declares them.
+	libc_allocator := any_boxed and not module.uses_runtime
+
+	if libc_allocator {
 		lines.append("declare ptr @malloc(i64)")  // allocator: the libc fallback of a program without the runtime
 		lines.append("declare void @free(ptr)")  // allocator: the libc fallback of a program without the runtime
 	}
@@ -4834,34 +4862,38 @@ export fn emit_llvm_ir(module MirModule) String {
 	var main_ret UInt32 = MIR_TY_VOID
 	var declared = Map[String, Bool]()
 	for rt_sym in [
-		"exit", "malloc", "msrt_alloc", "msrt_free", "msrt_start",
-		"msrt_post_int_overflow", "msrt_post_int_range", "msrt_post_index",
-		"msrt_post_div_zero", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
-		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_uint_to_string",
-		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
-		"msrt_string_append", "msrt_string_extend", "msrt_string_close",
-		"msrt_string_eq", "msrt_string_length", "msrt_string_is_empty",
-		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
-		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view",
-		"msrt_string_view_bytes", "msrt_string_to_bytes", "msrt_string_split",
-		"msrt_string_split_view_into", "msrt_string_split_at", "msrt_string_line_at",
-		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
-		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
-		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
-		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_copy",
-		"msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte", "msrt_bytes_view",
-		"ms_list_extend_grow", "ms_list_reserve", "msrt_list_join_fast",
-		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_remove_take", "msrt_list_splice", "msrt_list_splice_take",
-		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
-		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_add_take", "msrt_map_get",
-		"msrt_map_contains", "msrt_map_clear", "msrt_map_clear_take", "msrt_map_remove",
-		"msrt_map_remove_take", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
-		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
-		"msrt_list_free_raw", "msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy",
-		"msrt_slot_drop"
+		"exit", "msrt_alloc", "msrt_free", "msrt_start", "msrt_post_int_overflow",
+		"msrt_post_int_range", "msrt_post_index", "msrt_post_div_zero",
+		"msrt_post_rem_zero", "msrt_io_write_stdout_end", "msrt_io_write_stderr",
+		"msrt_int_to_string", "msrt_uint_to_string", "msrt_float_to_string",
+		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_append",
+		"msrt_string_extend", "msrt_string_close", "msrt_string_eq",
+		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
+		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
+		"msrt_string_slice", "msrt_string_view", "msrt_string_view_bytes",
+		"msrt_string_to_bytes", "msrt_string_split", "msrt_string_split_view_into",
+		"msrt_string_split_at", "msrt_string_line_at", "msrt_string_replace",
+		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
+		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
+		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
+		"msrt_string_lower", "msrt_bytes_copy", "msrt_bytes_decode_utf8",
+		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
+		"ms_list_reserve", "msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend",
+		"msrt_list_remove", "msrt_list_remove_take", "msrt_list_splice",
+		"msrt_list_splice_take", "msrt_list_insert", "msrt_list_repeat",
+		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
+		"msrt_map_add_take", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
+		"msrt_map_clear_take", "msrt_map_remove", "msrt_map_remove_take",
+		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
+		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_list_free_raw",
+		"msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
 	] {
 		declared[rt_sym] = true
+	}
+
+	if libc_allocator {
+		declared["malloc"] = true
+		declared["free"] = true
 	}
 
 	for f_idx in 0..module.funcs.length() {

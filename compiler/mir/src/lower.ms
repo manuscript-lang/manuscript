@@ -31,6 +31,8 @@ import (
 	MOP_CMP_LE,
 	MOP_CMP_LT,
 	MOP_CMP_NE,
+	MOP_C_LOAD,
+	MOP_C_STORE,
 	MOP_DIV_CHK,
 	MOP_DROP,
 	MOP_ENUM_FIELD,
@@ -134,6 +136,8 @@ import (
 	MOP_SUB_CHK,
 	MOP_UNWINDING,
 	MOP_VALUE_COPY,
+	MOP_WRAP_ADD,
+	MOP_WRAP_MUL,
 	MirEnum,
 	MirFunc,
 	MirModule,
@@ -145,6 +149,13 @@ import (
 	mir_scope_of from "./mir.ms",
 	mark_owners from "./needs_drop.ms",
 	is_float_scalar_op, scalar_op_table from "./scalar_ops.ms",
+	C_OP_ADDRESS,
+	C_OP_EQUALS,
+	C_OP_IS_NULL,
+	C_OP_NONE,
+	C_OP_NULL,
+	C_OP_READ,
+	C_OP_WRITE from "@hir/c_ops.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_AND,
@@ -287,10 +298,16 @@ import (
 	PAT_WILD,
 	UnwindClose from "@hir/hir.ms",
 	TY_BOOL,
+	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
+	TY_INT16,
 	TY_INT32,
+	TY_INT8,
 	TY_STRING,
+	TY_UINT16,
+	TY_UINT32,
+	TY_UINT64,
 	TY_UINT8,
 	TY_VOID,
 	is_nullable_ty,
@@ -480,6 +497,108 @@ fn var LowerFn.const_list_view(hir HirModule, node UInt32, move span Span) UInt3
 
 	id := self.func.add_list_const(values)
 	return self.func.emit(self.cur, MOP_LIST_CONST_VIEW, hir.ty(node), id, 0, span)
+}
+
+// The address a `Ptr[T]` holds: its one word.
+fn var LowerFn.c_address(ptr UInt32, move span Span) UInt32 {
+	return self.func.emit(self.cur, MOP_FIELD_GET, TY_INT, ptr, 0, span)
+}
+
+// A `Ptr` of type `ty` holding `address`.
+fn var LowerFn.c_pointer(ty, address UInt32, move span Span) UInt32 {
+	mex := self.func.push_extra(1)
+	_v := self.func.push_extra(address)
+	return self.func.emit(
+		self.cur,
+		MOP_STRUCT_INIT,
+		ty,
+		struct_idx(ty).to_uint32() or 0,
+		mex,
+		span,
+	)
+}
+
+fn var LowerFn.c_int(value Int, move span Span) UInt32 {
+	at := self.func.add_int(value)
+	return self.func.emit(self.cur, MOP_ICONST, TY_INT, at, 0, span)
+}
+
+// The operations of @std/c.ms (`c_ops.ms`), as instructions: a `Ptr` is one word
+// holding an address, and a read or write is one load or store of a C value.
+fn var LowerFn.lower_c_op(
+	hir HirModule,
+	op UInt8,
+	param_types,
+	vals List[UInt32],
+	ty UInt32,
+	move span Span,
+) UInt32 {
+	if op == C_OP_NULL {
+		return self.c_pointer(ty, self.c_int(0, span.clone()), span)
+	}
+
+	address := self.c_address(vals[0], span.clone())
+	if op == C_OP_ADDRESS {
+		return self.func.emit(self.cur, MOP_CAST, TY_UINT64, address, 0, span)
+	}
+
+	if op == C_OP_IS_NULL {
+		zero := self.c_int(0, span.clone())
+		return self.func.emit(self.cur, MOP_CMP_EQ, TY_BOOL, address, zero, span)
+	}
+
+	if op == C_OP_EQUALS {
+		other := self.c_address(vals[1], span.clone())
+		return self.func.emit(self.cur, MOP_CMP_EQ, TY_BOOL, address, other, span)
+	}
+
+	if op == C_OP_READ and ty != TY_BOOL {
+		return self.func.emit(self.cur, MOP_C_LOAD, ty, address, 0, span)
+	}
+
+	if op == C_OP_READ {
+		// A C `bool` is a byte, and any byte but 0 is true: the byte is read and
+		// compared, so a `Bool` stays 0 or 1.
+		byte := self.func.emit(self.cur, MOP_C_LOAD, TY_UINT8, address, 0, span.clone())
+		at := self.func.add_int(0)
+		zero := self.func.emit(self.cur, MOP_ICONST, TY_UINT8, at, 0, span.clone())
+		return self.func.emit(self.cur, MOP_CMP_NE, TY_BOOL, byte, zero, span)
+	}
+
+	if op == C_OP_WRITE {
+		return self.func.emit(self.cur, MOP_C_STORE, TY_VOID, address, vals[1], span)
+	}
+
+	// `at`: the address `index` elements on, as C's `p + index`.
+	pointee := hir.structs[struct_idx(param_types[0])].type_args[0]
+	size := self.c_int(c_value_size(pointee), span.clone())
+	offset := self.func.emit(
+		self.cur,
+		MOP_WRAP_MUL,
+		TY_INT,
+		vals[1],
+		size,
+		span.clone(),
+	)
+	moved := self.func.emit(
+		self.cur,
+		MOP_WRAP_ADD,
+		TY_INT,
+		address,
+		offset,
+		span.clone(),
+	)
+	return self.c_pointer(ty, moved, span)
+}
+
+// The bytes a C value takes in memory: a number's own width, one for `Bool`, a word
+// for a `Ptr`.
+fn c_value_size(ty UInt32) Int {
+	if ty == TY_INT8 or ty == TY_UINT8 or ty == TY_BOOL { return 1 }
+	if ty == TY_INT16 or ty == TY_UINT16 { return 2 }
+	if ty == TY_INT32 or ty == TY_UINT32 or ty == TY_FLOAT32 { return 4 }
+
+	return 8
 }
 
 fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UInt32 {
@@ -5292,6 +5411,17 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		}
 
 		raw_ty := hir.funcs[callee.to_int()].raw_ret_type
+		cop := hir.funcs[callee.to_int()].c_op
+		if cop != C_OP_NONE {
+			return self.lower_c_op(
+				hir,
+				cop,
+				hir.funcs[callee.to_int()].param_types,
+				vals,
+				ty,
+				span,
+			)
+		}
 
 		if raw_ty == 0 and self.scalar_fns.contains(callee) {
 			sop := self.scalar_fns[callee]

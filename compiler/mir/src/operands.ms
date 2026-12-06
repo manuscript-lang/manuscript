@@ -19,6 +19,8 @@ import (
 	MOP_CLOSURE_SLOT_DROP,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
+	MOP_C_LOAD,
+	MOP_C_STORE,
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
@@ -184,6 +186,7 @@ export fn is_unary_val_op(op UInt8) Bool {
 		or op == MOP_ENV_CLONE
 		or op == MOP_ENV_PAYLOAD
 		or op == MOP_FLOAT_TO_STR
+		or op == MOP_C_LOAD
 	)
 }
 
@@ -222,6 +225,7 @@ export fn is_binary_val_op(op UInt8) Bool {
 		or op == MOP_MAP_CONTAINS
 		or op == MOP_MAP_REMOVE
 		or op == MOP_PTR_STORE
+		or op == MOP_C_STORE
 		or op == MOP_IFACE_SLOT_COPY
 	)
 }

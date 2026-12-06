@@ -555,6 +555,11 @@ MirValue fn_shape(LowerFn *fn, MirTy ty);
 bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
 /* The runtime function of `operation` on `owner` called with `args`, or the value itself for a conversion to its own type. */
 MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret);
+/* The operations of @std/c.ms (lower_c.c): `Ptr[T]`'s methods and the bodiless functions of the module. */
+uint32_t fn_c_value_size(MirTy ty);
+bool fn_is_c_function(LowerFn *fn, MsSymbolId id);
+MirValue fn_c_function(LowerFn *fn, MsSymbolId id, MirTy ret);
+MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret);
 MirValue fn_builtin_call(LowerFn *fn, const MsCall *call, const MirValue *args, MirTy ret);
 /* The runtime function a bodiless standard-library function `id` is, called with `arg_count` arguments. */
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret);

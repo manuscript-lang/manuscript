@@ -166,9 +166,11 @@ export type HirStruct {
 	// A runtime object the program holds as one word it passes to the runtime as is
 	// (BigInt).
 	is_word, is_opaque Bool = false
-	// An `extern type` the program declares: a C pointer C owns, never dropped by
-	// Manuscript.
+	// An `extern type` the program declares, or a `Ptr[T]` of @std/c.ms: a C pointer
+	// C owns, never dropped by Manuscript.
 	is_foreign Bool = false
+	// A `Ptr[T]` of @std/c.ms: an address, which copies like a number.
+	is_c_ptr Bool = false
 	iface_methods List[UInt32] = []
 	// For a monomorphized generic struct instance: the base template struct id
 	// (null when not an instance) and its concrete type arguments.
@@ -249,6 +251,9 @@ export type HirFunc {
 	synthetic Bool = false
 	// A call never returns (the runtime's panic): control does not continue after it.
 	diverges Bool = false
+	// A bodiless operation of @std/c.ms (`c_ops.ms`): lowering writes each call as
+	// instructions. `C_OP_NONE` (0) for every other function.
+	c_op UInt8 = 0
 }
 
 // The checked type of a module-level constant or of a type alias's target, by the

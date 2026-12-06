@@ -220,9 +220,13 @@ static MirTy lower_inline(Lower *cx, MsTy ty, uint32_t size) {
   return mir_ty_type(cx->module, id);
 }
 
-/* Whether `ty` is an `extern type` the program declares (not the standard library's): a C pointer that C owns. */
-static bool user_extern_type(const Lower *cx, MsTy ty) {
+/* Whether `ty` is a C pointer that C owns: a `Ptr[T]` of @std/c.ms, or an `extern type` the program declares (not
+ * the standard library's). */
+static bool c_pointer_type(const Lower *cx, MsTy ty) {
   const MsTyRow *row = ms_ty_row(&cx->program->types, ty);
+  if (ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Ptr)) {
+    return true;
+  }
   if (row->def == 0) {
     return false;
   }
@@ -232,7 +236,7 @@ static bool user_extern_type(const Lower *cx, MsTy ty) {
 
 static MirTy lower_native(Lower *cx, MsTy ty) {
   const MsTyTable *table = &cx->program->types;
-  if (user_extern_type(cx, ty)) {
+  if (c_pointer_type(cx, ty)) {
     return MIR_PTR; /* a C pointer: passed as is, never dropped, since Manuscript did not allocate it */
   }
   const char *declared = ms_native_repr_find(ms_names_span(cx->program->names, ms_ty_row(table, ty)->name));

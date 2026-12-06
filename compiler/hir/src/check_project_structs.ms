@@ -1,5 +1,6 @@
 // Registers a project's struct and enum types.
 import (
+	is_c_module from "./c_ops.ms",
 	register_module_aliases from "./check_alias.ms",
 	eval_const_int from "./check_const.ms",
 	check_constants from "./check_constants.ms",
@@ -203,9 +204,14 @@ export fn register_project_structs(
 						cx.hir.structs[sid.to_int()].field_types = [TY_INT]
 						cx.hir.structs[sid.to_int()].is_word = true
 
-						// One the program declares is a C pointer: C owns it, so it is
-						// never dropped.
-						cx.hir.structs[sid.to_int()].is_foreign = not is_std
+						// One the program declares, and the standard library's C
+						// pointer `Ptr[T]` (@std/c.ms), is a C pointer: C owns it, so
+						// it is never dropped.
+						in_c := is_c_module(graph, mi)
+						cx.hir.structs[sid.to_int()].is_foreign = not is_std or in_c
+
+						// A `Ptr` is an address: it copies like a number.
+						cx.hir.structs[sid.to_int()].is_c_ptr = in_c
 					} else if words != null and words > 0 {
 						var fnames = List[String]()
 						var ftypes = List[UInt32]()

@@ -223,6 +223,8 @@ import (
 	MOP_CMP_LE,
 	MOP_CMP_LT,
 	MOP_CMP_NE,
+	MOP_C_LOAD,
+	MOP_C_STORE,
 	MOP_DIV_CHK,
 	MOP_DROP,
 	MOP_ENUM_FIELD,
@@ -2822,6 +2824,24 @@ export fn emit_inst(
 		return
 	}
 
+	// A C value at an address a `Ptr` holds: the address is the pointer.
+	if op == MOP_C_LOAD {
+		cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], 0)
+		return
+	}
+
+	if op == MOP_C_STORE {
+		store_val(
+			b,
+			module,
+			f.tys[bv.to_int()],
+			cx.vals[bv.to_int()],
+			cx.vals[a.to_int()],
+			0,
+		)
+		return
+	}
+
 	if op == MOP_NEG_CHK {
 		if is_float_ty(ty) {
 			cx.vals[i] = ms_cl_unary(b, CL_FNEG, cx.vals[a.to_int()])
@@ -3818,6 +3838,9 @@ fn emit_cl_drop(
 	lid,
 	flag_id UInt32,
 ) Void {
+	// A value that owns nothing (a number, a C pointer) has nothing to drop.
+	if not type_needs_drop(module, ty) { return }
+
 	slot := cx.local_ptrs[lid.to_int()]
 
 	if flag_id != MIR_NONE {

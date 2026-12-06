@@ -1,5 +1,6 @@
 // Registers a project's functions, methods, and extern signatures.
 import (
+	C_OP_NONE, c_op_of, is_c_module, is_c_pointer, is_stub_body from "./c_ops.ms",
 	resolve_type_node from "./check_expr.ms",
 	arguments, type_variable from "./check_generic.ms",
 	iface_param_modes,
@@ -45,7 +46,6 @@ import (
 	type_display from "./types.ms",
 	AST_NONE,
 	Ast,
-	NK_BLOCK,
 	NK_ENUM_DECL,
 	NK_EXTERN_TYPE,
 	NK_FN_DECL,
@@ -57,7 +57,7 @@ import (
 	Span from "@syntax/span.ms",
 )
 
-EXTERN_CROSSES String := "sized numbers, Bool, String, Bytes, extern types this program declares, and Lists of them"
+EXTERN_CROSSES String := "sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, and Lists of them"
 MAX_CALLBACK_PARAMS Int := 6
 MAX_FUNCTION_PARAMS Int := 32
 MAX_FUNCTION_TYPE_PARAMS Int := 16
@@ -424,6 +424,7 @@ fn crosses_element(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 		or ty == TY_BOOL
 		or ty == TY_STRING
 		or ty == TY_BYTES
+		or is_c_pointer(cx, ty)
 		or is_user_extern(cx, graph, ty)
 	)
 }
@@ -617,7 +618,7 @@ fn validate_extern_fn(
 			cx.report(
 				pspan,
 				"MS3000",
-				f"extern parameter {pn} has type {tp_name}, which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, extern types this program declares, Lists of them, and functions of them",
+				f"extern parameter {pn} has type {tp_name}, which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, Lists of them, and functions of them",
 			)
 		} else if (
 			ty != TY_ERROR
@@ -628,7 +629,7 @@ fn validate_extern_fn(
 			cx.report(
 				pspan,
 				"MS3000",
-				f"extern parameter {pn} has type {tname}, which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, extern types this program declares, Lists of them, and functions of them",
+				f"extern parameter {pn} has type {tname}, which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, Lists of them, and functions of them",
 			)
 		}
 	}
@@ -845,7 +846,17 @@ export fn register_project_funcs(
 				recv_name.index_of("[") or recv_name.length(),
 			)
 			stem := if recv_id == 0 { raw_name.clone() } else { f"{recv_base.lower()}_{raw_name}" }
-			native_sym := if pcount > 0 and cx.has_native(f"msrt_{stem}_n") {
+
+			// An operation of @std/c.ms (`Ptr[T].read`, `null_ptr`) is the compiler's
+			// own: lowering writes it as MIR instructions (`c_op_of`), never as a call.
+			c_op := if is_c_module(graph, mi) and is_stub_body(mod.ast, body_node) {
+				c_op_of(f"ms_c_{stem}")
+			} else {
+				C_OP_NONE
+			}
+			native_sym := if c_op != C_OP_NONE {
+				f"ms_c_{stem}"
+			} else if pcount > 0 and cx.has_native(f"msrt_{stem}_n") {
 				f"msrt_{stem}_n"
 			} else if cx.has_native(f"msrt_{stem}") {
 				f"msrt_{stem}"
@@ -855,9 +866,8 @@ export fn register_project_funcs(
 			is_native_stub := (
 				mod.is_stdlib
 				and not is_extern_flag(flags)
-				and mod.ast.tag(body_node) == NK_BLOCK
-				and mod.ast.rhs(body_node) == 0
-				and cx.has_native(native_sym)
+				and is_stub_body(mod.ast, body_node)
+				and (cx.has_native(native_sym) or c_op != C_OP_NONE)
 			)
 			is_ext := is_extern_flag(flags) or is_native_stub
 			var pnames = List[String]()
@@ -1116,6 +1126,7 @@ export fn register_project_funcs(
 					name: fn_name,
 					exported: (flags % 2) == 1,
 					is_extern: is_ext,
+					c_op: c_op,
 					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
 					param_names: pnames,
 					param_types: ptypes,

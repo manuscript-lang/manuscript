@@ -22,7 +22,36 @@ test "an extern calls the native symbol" {
 }
 ```
 
-An `extern type` declared in your program is a C pointer that C owns: it is passed to and from externs as is, and Manuscript never frees it. Release it by calling the C function that does, such as `fclose`.
+A C pointer is written `Ptr[T]`, from `@std/c.ms`. It copies like a number, may be null, and Manuscript never frees it: release C memory by calling the C function that does, such as `fclose` or `free`. An `extern type` declared in your program names a C struct whose layout only C knows, so it is used behind a `Ptr`.
+
+<!-- manuscript-example: {"mode":"test"} -->
+```manuscript
+import expect_equal, expect_false from "@std/test/test.ms"
+import Ptr from "@std/c.ms"
+
+extern type CFile
+
+extern fn tmpfile() Ptr[CFile]
+
+extern fn fclose(file Ptr[CFile]) Int32
+
+extern fn calloc(count, size UInt64) Ptr[Int32]
+
+extern fn free(memory Ptr[Int32]) Void
+
+test "C pointers pass to C as is" {
+    file := tmpfile()
+    expect_false(file.is_null())?
+    expect_equal(fclose(file), 0)?
+
+    numbers := calloc(2, 4)
+    numbers.at(1).write(7)
+    expect_equal(numbers.at(1).read(), 7)?
+    free(numbers)
+}
+```
+
+`p.read()`, `p.write(value)` and `p.at(index)` need a `T` C holds in memory: a sized number, `Int`, `Float`, `Bool` or another `Ptr`. `p.at(index)` is C's `p + index`. `null_ptr[T]()` is the null pointer, and `p.address()` is the address as a `UInt64`; nothing turns a number back into a pointer.
 
 An extern has no body. It may be exported. It cannot be generic, take defaults or `var` parameters, or be a method.
 

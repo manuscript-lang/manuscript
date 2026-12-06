@@ -1346,6 +1346,10 @@ fn Checker.find_field(sty UInt32, field_name String) Int {
 	if not is_struct_ty(sty) { return -1 }
 
 	st := self.hir.structs[struct_idx(sty)]
+
+	// A C pointer's one word is its address, not a field the program names.
+	if st.is_foreign { return -1 }
+
 	for i in 0..st.field_names.length() {
 		if st.field_names[i] == field_name { return i }
 	}

@@ -2,6 +2,12 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	C_OP_NONE,
+	c_op_of,
+	check_c_op_value,
+	is_c_pointer,
+	report_c_construct,
+	report_c_value from "./c_ops.ms",
 	alias_is_resolving,
 	begin_alias,
 	finish_alias,
@@ -227,6 +233,7 @@ import (
 	NK_CALL_EXPR,
 	NK_CONTINUE,
 	NK_EXPR_STMT,
+	NK_EXTERN_TYPE,
 	NK_FLOAT_LIT,
 	NK_FN_DECL,
 	NK_FOR,
@@ -1565,6 +1572,19 @@ export fn fn_value(var cx Checker, fid UInt32, span Span) UInt32 {
 	cx.note_status_call(fid)
 
 	target := cx.hir.funcs[fid.to_int()].clone()
+
+	if target.c_op != C_OP_NONE {
+		decl_ast := cx.mod_asts[cx.body_mod_ids[fi]].clone()
+		report_c_value(
+			cx,
+			decl_ast.strings.get(
+				decl_ast.lhs(cx.fn_decl_nodes[fi])
+			).clone(),
+			span.clone(),
+		)
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span.clone())
+	}
+
 	sig_vars := (0..target.param_types.length()).map(
 		k => k < target.param_is_var.length() and target.param_is_var[k]
 	)
@@ -1825,6 +1845,11 @@ fn try_bound_method(
 
 	if fid != null {
 		mf := cx.hir.funcs[fid.to_int()].clone()
+
+		if mf.c_op != C_OP_NONE {
+			report_c_value(cx, fname, bound_member_span(span.clone(), fname))
+			return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+		}
 
 		if mf.param_types.length() >= 1 {
 			cx.pending_funcs.append(fid)
@@ -3024,8 +3049,18 @@ export fn instantiate_struct(
 			generic_base: base_sid,
 			type_args: targs.clone(),
 			field_borrows: base_st.field_borrows.clone(),
+			// A C pointer (`Ptr[T]`) is one word whatever `T` is.
+			is_word: base_st.is_word,
+			is_foreign: base_st.is_foreign,
+			is_c_ptr: base_st.is_c_ptr,
 		)
 	)
+
+	if base_st.is_word {
+		cx.hir.structs[mono_sid.to_int()].field_names = base_st.field_names.clone()
+		cx.hir.structs[mono_sid.to_int()].field_types = base_st.field_types.clone()
+	}
+
 	cx.struct_decl_nodes.append(AST_NONE)
 	cx.struct_mod_ids.append(mi)
 	cx.struct_method_decls.append([])
@@ -3204,6 +3239,17 @@ export fn instantiate_struct(
 			targs,
 			new_subst,
 		)
+	} else if ast.tag(decl) == NK_EXTERN_TYPE {
+		// The operations of a generic extern type (`Ptr[T].read`) serve each instance.
+		mrefs := cx.struct_method_decls[bi].clone()
+		instantiate_type_methods(
+			cx,
+			mrefs,
+			TY_STRUCT_BASE + mono_sid,
+			mono_name,
+			targs,
+			new_subst,
+		)
 	}
 
 	cx.type_subst = saved_subst
@@ -3299,7 +3345,20 @@ fn instantiate_type_methods(
 		mflags := mast.extra[mex + 1]
 		mpcount := mast.extra[mex + 2].to_int()
 		mbody := mast.extra[mex + 3 + mpcount * 2]
-		is_ext := is_extern_flag(mflags)
+
+		// A bodiless operation of a C pointer is the compiler's own (`c_ops.ms`).
+		c_sym := f"ms_c_ptr_{raw_mname}"
+		c_op := if (
+			is_c_pointer(cx, rty)
+			and mast.tag(mbody) == NK_BLOCK
+			and mast.rhs(mbody) == 0
+		) {
+			c_op_of(c_sym)
+		} else {
+			C_OP_NONE
+		}
+		is_c_op := c_op != C_OP_NONE
+		is_ext := is_extern_flag(mflags) or is_c_op
 		var mpnames = ["self"]
 		var mptypes = [rty]
 		var mpvars = [is_recv_var_flag(mflags)]
@@ -3347,7 +3406,8 @@ fn instantiate_type_methods(
 		cx.hir.funcs.append(
 			HirFunc(
 				id: mid_fn,
-				name: mmangled,
+				name: if is_c_op { c_sym } else { mmangled },
+				c_op: c_op,
 				exported: (mflags % 2) == 1,
 				is_extern: is_ext,
 				purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
@@ -3601,6 +3661,7 @@ export fn instantiate_method(
 			name: if is_ext { base_name } else { f"{base_name}__M{tkey}" },
 			exported: (flags % 2) == 1,
 			is_extern: is_ext,
+			c_op: cx.hir.funcs[fi].c_op,
 			purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
 			param_names: pnames,
 			param_types: ptypes,
@@ -3767,6 +3828,12 @@ fn generic_fn_value(
 	cx.note_status_call(mono_fid)
 
 	target := cx.hir.funcs[mono_fid.to_int()].clone()
+
+	if target.c_op != C_OP_NONE {
+		report_c_value(cx, fname, span.clone())
+		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
+	}
+
 	sig_vars := (0..target.param_types.length()).map(
 		k => k < target.param_is_var.length() and target.param_is_var[k]
 	)
@@ -6870,6 +6937,8 @@ fn check_declared_method_call(
 	cx.pending_funcs.append(fid)
 
 	fn_info := cx.hir.funcs[fid.to_int()].clone()
+	check_c_op_value(cx, fn_info.c_op, rty, ast.name_span(ast.lhs(node)))
+
 	recv_is_var := (not fn_info.param_is_var.is_empty() and fn_info.param_is_var[0])
 
 	// A call result that owns a resource and is only borrowed by the method
@@ -8289,6 +8358,11 @@ fn check_type_apply_call(
 				f"{tname}[{targs.map(t => type_show(cx.hir, t)).join(", ")}]"
 			}
 			return interface_construction(cx, written, span)
+		}
+
+		if st.is_foreign {
+			report_c_construct(cx, tname, span.clone())
+			return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 		}
 
 		s_mod := if s_id.to_int() < cx.struct_mod_ids.length() {
@@ -11884,6 +11958,11 @@ fn check_call(
 				type_show(cx.hir, TY_STRUCT_BASE + target_sid),
 				span,
 			)
+		}
+
+		if st.is_foreign {
+			report_c_construct(cx, name, span.clone())
+			return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 		}
 
 		var s_mod = -1
