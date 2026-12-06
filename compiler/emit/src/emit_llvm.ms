@@ -215,6 +215,7 @@ import (
 	enum_needs_drop,
 	struct_field_unowned,
 	struct_needs_drop,
+	type_is_recursive,
 	type_needs_drop from "@mir/needs_drop.ms",
 	Layout,
 	boxed_case_size,
@@ -5417,12 +5418,66 @@ fn emit_drop_slot(
 	}
 }
 
+fn emit_glue_drop_stack_check(sym, arg String, var lines List[String]) Void {
+	emit_stack_region(lines)
+	lines.append(f"  %glc = add i64 %frg, {MS_STACK_REGION - MS_STACK_CELL_LIMIT}")
+	lines.append("  %glp = inttoptr i64 %glc to ptr")
+	lines.append("  %glv = load i64, ptr %glp")
+	lines.append("  %glm = add i64 %glv, 4096")
+	lines.append("  %glow = icmp ult i64 %fsp, %glm")
+	lines.append("  br i1 %glow, label %grow, label %gbody")
+	lines.append("grow:")
+	lines.append(f"  call void @msrt_task_grow(ptr {sym}, ptr {arg})")
+	lines.append("  ret void")
+	lines.append("gbody:")
+}
+
+fn emit_glue_copy_stack_check(shim_sym String, var lines List[String]) Void {
+	emit_stack_region(lines)
+	lines.append(f"  %glc = add i64 %frg, {MS_STACK_REGION - MS_STACK_CELL_LIMIT}")
+	lines.append("  %glp = inttoptr i64 %glc to ptr")
+	lines.append("  %glv = load i64, ptr %glp")
+	lines.append("  %glm = add i64 %glv, 4096")
+	lines.append("  %glow = icmp ult i64 %fsp, %glm")
+	lines.append("  br i1 %glow, label %grow, label %gbody")
+	lines.append("grow:")
+	lines.append("  %gargs = alloca { ptr, ptr }")
+	lines.append("  %gp0 = getelementptr { ptr, ptr }, ptr %gargs, i32 0, i32 0")
+	lines.append("  store ptr %src, ptr %gp0")
+	lines.append("  %gp1 = getelementptr { ptr, ptr }, ptr %gargs, i32 0, i32 1")
+	lines.append("  store ptr %dst, ptr %gp1")
+	lines.append(f"  call void @msrt_task_grow(ptr {shim_sym}, ptr %gargs)")
+	lines.append("  ret void")
+	lines.append("gbody:")
+}
+
+fn emit_glue_copy_shim(shim_sym, target_sym String, var lines List[String]) Void {
+	lines.append(f"define internal void {shim_sym}(ptr %gargs) \{")
+	lines.append("  %gp0 = getelementptr { ptr, ptr }, ptr %gargs, i32 0, i32 0")
+	lines.append("  %src = load ptr, ptr %gp0")
+	lines.append("  %gp1 = getelementptr { ptr, ptr }, ptr %gargs, i32 0, i32 1")
+	lines.append("  %dst = load ptr, ptr %gp1")
+	lines.append(f"  call void {target_sym}(ptr %src, ptr %dst)")
+	lines.append("  ret void")
+	lines.append("}")
+}
+
 fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 	for si in 0..module.structs.length() {
 		st := module.structs[si]
 		if st.is_iface or st.is_word or not struct_needs_drop(module, si) { continue }
 
+		rec := (
+			module.uses_runtime
+			and type_is_recursive(
+				module,
+				MIR_TY_STRUCT_BASE + (si.to_uint32() or 0),
+			)
+		)
 		lines.append(f"define internal void @.drop_struct.{si}(ptr %slot) \{")
+		if rec {
+			emit_glue_drop_stack_check(f"@.drop_struct.{si}", "%slot", lines)
+		}
 
 		for fi in 0..st.field_types.length() {
 			if struct_field_unowned(st, fi) { continue }
@@ -5442,6 +5497,9 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		// A copy is bitwise except for what a field owns, which its own descriptor
 		// copies.
 		lines.append(f"define internal void @.copy_struct.{si}(ptr %src, ptr %dst) \{")
+		if rec {
+			emit_glue_copy_stack_check(f"@.copy_struct_grow.{si}", lines)
+		}
 		lines.append(f"  %whole = load %struct.{st.name}, ptr %src")
 		lines.append(f"  store %struct.{st.name} %whole, ptr %dst")
 
@@ -5464,13 +5522,30 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 
 		lines.append("  ret void")
 		lines.append("}")
+		if rec {
+			emit_glue_copy_shim(
+				f"@.copy_struct_grow.{si}",
+				f"@.copy_struct.{si}",
+				lines,
+			)
+		}
 	}
 
 	for ei in 0..module.enums.length() {
 		if not enum_needs_drop(module, ei) { continue }
 
 		en := module.enums[ei]
+		erec := (
+			module.uses_runtime
+			and type_is_recursive(
+				module,
+				MIR_TY_ENUM_BASE + (ei.to_uint32() or 0),
+			)
+		)
 		lines.append(f"define internal void @.drop_enum.{ei}(ptr %slot) \{")
+		if erec {
+			emit_glue_drop_stack_check(f"@.drop_enum.{ei}", "%slot", lines)
+		}
 
 		// A boxed enum's slot holds the block's address, and dropping frees the block.
 		// A value that ends in another block of its own kind (a list-shaped tree) is
@@ -5551,7 +5626,7 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		lines.append("done:")
 		lines.append("  ret void")
 		lines.append("}")
-		emit_enum_copy(module, ei, lines)
+		emit_enum_copy(module, ei, erec, lines)
 	}
 }
 
@@ -5564,9 +5639,12 @@ fn emit_field_copy(ty UInt32, src, dst String, var lines List[String]) Void {
 
 // The copy of a value of enum `ei`: what its payloads own is copied by their
 // descriptors, and a boxed enum gets a block of its own.
-fn emit_enum_copy(module MirModule, ei Int, var lines List[String]) Void {
+fn emit_enum_copy(module MirModule, ei Int, rec Bool, var lines List[String]) Void {
 	en := module.enums[ei]
 	lines.append(f"define internal void @.copy_enum.{ei}(ptr %src, ptr %dst) \{")
+	if rec {
+		emit_glue_copy_stack_check(f"@.copy_enum_grow.{ei}", lines)
+	}
 
 	foffs := if en.boxed { boxed_field_offsets(module, en) } else { [] }
 	var from = "%src"
@@ -5649,6 +5727,9 @@ fn emit_enum_copy(module MirModule, ei Int, var lines List[String]) Void {
 	lines.append("done:")
 	lines.append("  ret void")
 	lines.append("}")
+	if rec {
+		emit_glue_copy_shim(f"@.copy_enum_grow.{ei}", f"@.copy_enum.{ei}", lines)
+	}
 }
 
 // The copy of a nullable or result value: the payload that is present is copied by its
