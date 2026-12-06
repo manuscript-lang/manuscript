@@ -14,8 +14,10 @@ import (
 	CL_I8,
 	CL_IADD,
 	CL_ISUB,
+	CL_LOCAL,
 	CL_NE,
 	CL_NOTRAP_ALIGNED,
+	CL_ULT,
 	ms_cl_binary,
 	ms_cl_block_new,
 	ms_cl_block_param,
@@ -24,11 +26,13 @@ import (
 	ms_cl_call_indirect,
 	ms_cl_copy,
 	ms_cl_data_addr,
+	ms_cl_declare_func,
 	ms_cl_enter,
 	ms_cl_entry,
 	ms_cl_fn_begin,
 	ms_cl_fn_end,
 	ms_cl_fn_error,
+	ms_cl_func_addr,
 	ms_cl_icmp,
 	ms_cl_iconst,
 	ms_cl_jump,
@@ -38,8 +42,12 @@ import (
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret,
+	ms_cl_sp,
+	ms_cl_stack_addr,
+	ms_cl_stack_slot,
 	ms_cl_store from "./cl_ffi.ms",
 	CL_NO_RET, ClRt, rt_declare, rt_free, rt_malloc from "./cl_rt.ms",
+	MS_STACK_CELL_LIMIT, MS_STACK_REGION from "@abi/abi.ms",
 	MIR_TY_BOOL,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FN_BASE,
@@ -52,7 +60,7 @@ import (
 	is_boxed_opt,
 	mir_result_err,
 	mir_result_ok from "@mir/mir.ms",
-	struct_field_unowned, type_needs_drop from "@mir/needs_drop.ms",
+	struct_field_unowned, type_is_recursive, type_needs_drop from "@mir/needs_drop.ms",
 )
 
 fn ptr_at(b UInt64, base, off UInt32) UInt32 {
@@ -462,6 +470,20 @@ fn emit_copy_body(
 	}
 }
 
+fn emit_cl_stack_low(b UInt64) UInt32 {
+	sp := ms_cl_sp(b)
+	region := ms_cl_binary(b, CL_BAND, sp, ms_cl_iconst(b, CL_I64, -MS_STACK_REGION))
+	laddr := ms_cl_binary(
+		b,
+		CL_IADD,
+		region,
+		ms_cl_iconst(b, CL_I64, MS_STACK_REGION - MS_STACK_CELL_LIMIT),
+	)
+	limit := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, laddr, 0)
+	near := ms_cl_binary(b, CL_IADD, limit, ms_cl_iconst(b, CL_I64, 4096))
+	return ms_cl_icmp(b, CL_ULT, sp, near)
+}
+
 export fn emit_cl_glue_funcs(
 	b UInt64,
 	module MirModule,
@@ -471,6 +493,7 @@ export fn emit_cl_glue_funcs(
 	empty List[UInt32] := []
 
 	for ty in dt.glue_tys {
+		rec := module.uses_runtime and type_is_recursive(module, ty)
 		dfid := dt.drop_fns.get(ty)
 
 		if dfid != null {
@@ -478,6 +501,20 @@ export fn emit_cl_glue_funcs(
 
 			ent := ms_cl_entry(b)
 			slot := ms_cl_block_param(b, ent, 0)
+
+			if rec {
+				low := emit_cl_stack_low(b)
+				grow_blk := ms_cl_block_new(b)
+				body_blk := ms_cl_block_new(b)
+				ms_cl_brif(b, low, grow_blk, empty, body_blk, empty)
+				ms_cl_enter(b, grow_blk)
+
+				grow_fn := rt_declare(rt, "msrt_task_grow", [CL_I64, CL_I64], CL_NO_RET)
+				_g := ms_cl_call(b, grow_fn, [ms_cl_func_addr(b, dfid), slot], 0)
+				ms_cl_ret(b, empty)
+				ms_cl_enter(b, body_blk)
+			}
+
 			emit_drop_body(b, module, dt, rt, ty, slot)
 			ms_cl_ret(b, empty)
 			ms_cl_seal_all(b)
@@ -489,16 +526,57 @@ export fn emit_cl_glue_funcs(
 		cfid := dt.copy_fns.get(ty)
 
 		if cfid != null {
+			var shim_fid UInt32 = 0
+
+			if rec {
+				gsig := ms_cl_sig_new(b)
+				ms_cl_sig_param(b, gsig, CL_I64, CL_EXT_NONE)
+				shim_fid = ms_cl_declare_func(b, f".copy_ty_grow.{ty}", gsig, CL_LOCAL)
+			}
+
 			ms_cl_fn_begin(b, cfid)
 
 			ent := ms_cl_entry(b)
 			src := ms_cl_block_param(b, ent, 0)
 			dst := ms_cl_block_param(b, ent, 1)
+
+			if rec {
+				low := emit_cl_stack_low(b)
+				grow_blk := ms_cl_block_new(b)
+				body_blk := ms_cl_block_new(b)
+				ms_cl_brif(b, low, grow_blk, empty, body_blk, empty)
+				ms_cl_enter(b, grow_blk)
+
+				args := ms_cl_stack_addr(b, ms_cl_stack_slot(b, 16, 3), 0)
+				ms_cl_store(b, CL_NOTRAP_ALIGNED, src, args, 0)
+				ms_cl_store(b, CL_NOTRAP_ALIGNED, dst, args, 8)
+
+				grow_fn := rt_declare(rt, "msrt_task_grow", [CL_I64, CL_I64], CL_NO_RET)
+				_g := ms_cl_call(b, grow_fn, [ms_cl_func_addr(b, shim_fid), args], 0)
+				ms_cl_ret(b, empty)
+				ms_cl_enter(b, body_blk)
+			}
+
 			emit_copy_body(b, module, dt, rt, ty, src, dst)
 			ms_cl_ret(b, empty)
 			ms_cl_seal_all(b)
 			if ms_cl_fn_end(b) != 0 {
 				return f"cranelift copy glue for ty {ty} failed: {ms_cl_fn_error(b)}"
+			}
+
+			if rec {
+				ms_cl_fn_begin(b, shim_fid)
+
+				sent := ms_cl_entry(b)
+				gargs := ms_cl_block_param(b, sent, 0)
+				gsrc := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, gargs, 0)
+				gdst := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, gargs, 8)
+				_c := ms_cl_call(b, cfid, [gsrc, gdst], 0)
+				ms_cl_ret(b, empty)
+				ms_cl_seal_all(b)
+				if ms_cl_fn_end(b) != 0 {
+					return f"cranelift copy grow shim for ty {ty} failed: {ms_cl_fn_error(b)}"
+				}
 			}
 		}
 	}

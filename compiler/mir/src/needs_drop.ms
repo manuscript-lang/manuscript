@@ -7,6 +7,7 @@ import (
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FN_BASE,
 	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
@@ -153,4 +154,79 @@ export fn struct_needs_drop(module MirModule, si Int) Bool {
 export fn enum_needs_drop(module MirModule, ei Int) Bool {
 	if ei < 0 or ei >= module.enums.length() { return false }
 	return type_needs_drop(module, MIR_TY_ENUM_BASE + (ei.to_uint32() or 0))
+}
+
+fn push_type_children(module MirModule, ty UInt32, var work List[UInt32]) Void {
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
+
+		if si >= 0 and si < module.structs.length() {
+			st := module.structs[si]
+
+			for fi in 0..st.field_types.length() {
+				if struct_field_unowned(st, fi) { continue }
+
+				work.append(st.field_types[fi])
+			}
+		}
+
+		return
+	}
+
+	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
+		ei := (ty - MIR_TY_ENUM_BASE).to_int()
+		if ei >= 0 and ei < module.enums.length() {
+			work.extend(module.enums[ei].flat_field_types)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		li := (ty - MIR_TY_LIST_BASE).to_int()
+		if li >= 0 and li < module.list_elems.length() {
+			work.append(module.list_elems[li])
+		}
+		return
+	}
+
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
+		mi := (ty - MIR_TY_MAP_BASE).to_int()
+		if mi >= 0 and mi < module.map_keys.length() {
+			work.append(module.map_keys[mi])
+		}
+		if mi >= 0 and mi < module.map_vals.length() {
+			work.append(module.map_vals[mi])
+		}
+		return
+	}
+
+	if ty >= MIR_TY_NULLABLE_BASE {
+		work.append(ty - MIR_TY_NULLABLE_BASE)
+		return
+	}
+
+	if ty >= MIR_TY_RESULT_BASE {
+		work.append(mir_result_ok(module, ty))
+		work.append(mir_result_err(module, ty))
+	}
+}
+
+// Whether `start_ty` reaches itself through owned fields, variants, collections,
+// optionals, or results. Recursive drop/copy glue needs stack-growth checks so deep
+// trees or linked chains do not overflow a promise task's stack segment.
+export fn type_is_recursive(module MirModule, start_ty UInt32) Bool {
+	var work = List[UInt32]()
+	var seen = Set[UInt32]()
+	push_type_children(module, start_ty, work)
+
+	while not work.is_empty() {
+		cur := work.pop() or 0
+		if cur == start_ty { return true }
+		if seen.contains(cur) { continue }
+
+		seen.add(cur)
+		push_type_children(module, cur, work)
+	}
+
+	return false
 }

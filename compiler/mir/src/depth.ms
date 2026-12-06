@@ -9,6 +9,7 @@ import (
 	frame_bound from "./frame.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
+	MIR_TY_ENUM_BASE,
 	MIR_TY_FN_BASE,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
@@ -32,6 +33,7 @@ import (
 	MirModule,
 	MirStruct,
 	mir_func_new from "./mir.ms",
+	enum_needs_drop, struct_needs_drop, type_is_recursive from "./needs_drop.ms",
 	Span, span_none from "@syntax/span.ms",
 )
 
@@ -404,6 +406,36 @@ export fn insert_stack_checks(var mod MirModule) Bool {
 
 		add_check(mod.funcs[fi], shim_id, frame, id32(bound), body_sp)
 		changed = true
+	}
+
+	if not mod.uses_runtime and not changed {
+		for si in 0..mod.structs.length() {
+			if (
+				struct_needs_drop(mod, si)
+				and type_is_recursive(
+					mod,
+					MIR_TY_STRUCT_BASE + id32(si),
+				)
+			) {
+				mod.uses_runtime = true
+				break
+			}
+		}
+
+		if not mod.uses_runtime {
+			for ei in 0..mod.enums.length() {
+				if (
+					enum_needs_drop(mod, ei)
+					and type_is_recursive(
+						mod,
+						MIR_TY_ENUM_BASE + id32(ei),
+					)
+				) {
+					mod.uses_runtime = true
+					break
+				}
+			}
+		}
 	}
 
 	if changed { mod.uses_runtime = true }
