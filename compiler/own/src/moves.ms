@@ -807,9 +807,6 @@ export fn check_moves(
 	for cl in flow.owned_closures {
 		escaping_closures.add(cl)
 	}
-	for cl in flow.escaping_closures {
-		escaping_closures.add(cl)
-	}
 
 	var promise_arg_nodes = Set[UInt32]()
 	var returned_promise_args = List[UInt32]()
@@ -980,6 +977,12 @@ export fn check_moves(
 					}
 				}
 			}
+		}
+	}
+
+	for cl in flow.escaping_closures {
+		if not promise_arg_nodes.contains(cl) {
+			escaping_closures.add(cl)
 		}
 	}
 
@@ -1540,7 +1543,10 @@ export fn check_moves(
 						) != HK_NULLABLE_OR
 					)
 					and not (
-						facts.soft[local]
+						(
+							facts.soft[local]
+							or flow.temps[owner.to_int()]
+						)
 						and not flow.kept[local]
 						and not flow.kept[owner.to_int()]
 						and not flow.mutable[local]

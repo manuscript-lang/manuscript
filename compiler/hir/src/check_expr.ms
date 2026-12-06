@@ -4153,6 +4153,7 @@ fn infer_generic_fn_call(
 	expected_ret UInt32 = TY_ERROR,
 	recv_ty UInt32? = null,
 	call_span Span? = null,
+	bounds_only Bool = false,
 ) UInt32? {
 	fi := base_fid.to_int()
 	if fi >= cx.fn_decl_nodes.length() { return base_fid }
@@ -4336,6 +4337,7 @@ fn infer_generic_fn_call(
 		if cx.has_error_ty(aty) {
 			if (
 				call_span != null
+				and not bounds_only
 				and is_fn_ty(aty)
 				and callee_ast.tag(pt_node) == NK_TYPE_FN
 				and infer_type_bindings(
@@ -4363,6 +4365,7 @@ fn infer_generic_fn_call(
 
 		if (
 			call_span != null
+			and not bounds_only
 			and generic_arg_shape_mismatch(
 				callee_ast,
 				pt_node,
@@ -4391,6 +4394,7 @@ fn infer_generic_fn_call(
 				inferred,
 			)
 			and call_span != null
+			and not bounds_only
 		) {
 			is_bare_num := (
 				(
@@ -4498,8 +4502,10 @@ fn infer_generic_fn_call(
 	// unknown, says nothing about the type arguments.
 	if (
 		call_span != null
+		and not bounds_only
 		and not unbound.is_empty()
 		and not arg_failed
+		and (not missing_required or argc == 0)
 		and cx.current_ret != TY_ERROR
 		and (expected_ret == TY_ERROR or not cx.has_error_ty(expected_ret))
 	) {
@@ -6748,6 +6754,7 @@ fn check_declared_method_call(
 		TY_ERROR,
 		rty,
 		span.clone(),
+		true,
 	)
 	if fid == null {
 		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
