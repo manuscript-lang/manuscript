@@ -3482,9 +3482,9 @@ fn local_promise_calls(
 
 				for li in 0..lcnt {
 					ep := unwrap_promise_hk_call(hir, hir.extra[lex + 1 + li])
-					if ep != HIR_NONE { calls.append(
-						ep
-					) }
+					if ep != HIR_NONE {
+						calls.append(ep)
+					}
 				}
 
 				if not calls.is_empty() { promise_lists[lhs] = calls }
