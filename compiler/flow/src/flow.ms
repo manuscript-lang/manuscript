@@ -1391,7 +1391,35 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_MATCH {
 		self.operand(lhs, USE_READ)
 
-		scrut := self.place_of(lhs)
+		var scrut = self.place_of(lhs)
+		var scrut_from_call = false
+
+		if scrut == NO_PLACE and self.hir.tag(lhs) == HK_CALL {
+			cfid := self.hir.lhs(lhs).to_int()
+
+			if cfid < self.hir.funcs.length() and self.hir.funcs[cfid].ret_borrow {
+				cex := self.hir.rhs(lhs).to_int()
+				ccount := self.hir.extra[cex].to_int()
+				cmodes := self.hir.funcs[cfid].param_modes.clone()
+				var has_hold = false
+				for cm in cmodes {
+					if cm == 2 { has_hold = true }
+				}
+
+				for ci in 0..ccount {
+					if not has_hold or (ci < cmodes.length() and cmodes[ci] == 2) {
+						p := self.view_place_of(self.hir.extra[cex + 1 + ci])
+
+						if p != NO_PLACE {
+							scrut = p
+							scrut_from_call = true
+							break
+						}
+					}
+				}
+			}
+		}
+
 		scrut_root := if scrut != NO_PLACE {
 			self.flow.places.root(scrut)
 		} else {
@@ -1420,6 +1448,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 		if (
 			has_real_bind
+			and not scrut_from_call
 			and scrut != NO_PLACE
 			and scrut == scrut_root
 			and self.flow.temps[scrut_root.to_int()]
@@ -1442,7 +1471,8 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			// A pattern binding views a borrowed or still-used scrutinee, or takes
 			// ownership from a whole owned local scrutinee at its last use via FE_BIND.
 			can_bind := (
-				scrut != NO_PLACE
+				not scrut_from_call
+				and scrut != NO_PLACE
 				and scrut == scrut_root
 				and bc >= 1
 				and not self.flow.kept[scrut_root.to_int()]
@@ -2047,6 +2077,8 @@ fn var Builder.view_place_of(node UInt32) UInt32 {
 		} else if (
 			tag == HK_FIELD_GET
 			or tag == HK_NULLABLE_UNWRAP
+			or tag == HK_NULLABLE_WRAP
+			or tag == HK_IFACE_BOX
 			or tag == HK_RES_UNWRAP_OK
 			or tag == HK_RES_UNWRAP_ERR
 		) {
