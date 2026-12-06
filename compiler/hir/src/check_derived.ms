@@ -122,7 +122,7 @@ export fn derived_call(
 	return cx.hir.add_node(HK_CALL, ret, fid, cex, span)
 }
 
-fn derive_fn(
+export fn derive_fn(
 	var cx Checker,
 	name String,
 	ty,

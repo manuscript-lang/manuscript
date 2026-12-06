@@ -20,6 +20,7 @@ import (
 	read_fn_param_type_node,
 	read_fn_ret_node from "./check_helpers.ms",
 	check_const_type_unknowns, check_decimal_imports from "./check_lit.ms",
+	synthesize_map_key_hooks from "./check_methods_eq.ms",
 	check_default_val from "./check_project_defaults.ms",
 	register_project_funcs from "./check_project_funcs.ms",
 	module_fn_scope from "./check_project_scope.ms",
@@ -1027,6 +1028,7 @@ fn check_project_hir_opts(
 			cx.hir.funcs[i].local_is_ptr = cx.local_is_ptr.clone()
 		}
 
+		synthesize_map_key_hooks(cx)
 		synthesize_pending_iface_boxes(cx)
 		if head < cx.pending_funcs.length() { continue }
 		if specialised { break }

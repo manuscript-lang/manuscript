@@ -1,6 +1,6 @@
 // Equality and to_string emission.
 import (
-	derived_call from "./check_derived.ms",
+	derive_fn, derived_call from "./check_derived.ms",
 	emit_int_method from "./check_methods_num.ms",
 	Checker from "./check_state.ms",
 	set_elem from "./check_types.ms",
@@ -404,7 +404,6 @@ fn enum_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 	while cidx >= 0 {
 		cname := en.case_names[cidx]
 		cfts := en.case_field_types[cidx]
-		base_off := en.case_flat_offsets[cidx].to_int()
 		var cs = HIR_NONE
 
 		if cfts.is_empty() {
@@ -413,15 +412,8 @@ fn enum_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 			cs = cx.emit_str_lit(f"{disp_name}.{cname}(", span.clone())
 
 			for fi in 0..cfts.length() {
-				if cfts.length() > 1 {
-					flat_i := base_off + fi
-					fname := if flat_i < en.flat_field_names.length() {
-						en.flat_field_names[flat_i].clone()
-					} else {
-						f"_{fi}"
-					}
-					prefix := if fi == 0 { f"{fname}: " } else { f", {fname}: " }
-					p_lit := cx.emit_str_lit(prefix, span.clone())
+				if fi > 0 {
+					p_lit := cx.emit_str_lit(", ", span.clone())
 					cs = cx.hir.add_node(
 						HK_STR_CONCAT,
 						TY_STRING,
@@ -442,7 +434,7 @@ fn enum_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 					),
 					span.clone(),
 				)
-				fstr := emit_to_string(cx, ef, cfts[fi], span.clone())
+				fstr := emit_nested_to_string(cx, ef, cfts[fi], span.clone())
 				if fstr != HIR_NONE {
 					cs = cx.hir.add_node(
 						HK_STR_CONCAT,
@@ -469,6 +461,26 @@ fn enum_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 	}
 
 	return acc
+}
+
+fn emit_nested_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 {
+	if ety == TY_STRING {
+		tag_n := cx.hir.tags.length()
+		sid := cx.declare_compiler(f"__ns_{tag_n}", TY_STRING, false)
+		d_s := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, sid, eh, span.clone())
+		g0 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, sid, 0, span.clone())
+		empty_lit := cx.emit_str_lit("", span.clone())
+		is_empty := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, g0, empty_lit, span.clone())
+		quoted := cx.emit_str_lit("\"\"", span.clone())
+		g1 := cx.hir.add_node(HK_LOCAL_GET, TY_STRING, sid, 0, span.clone())
+		iex := cx.hir.push_extra(quoted)
+		_e := cx.hir.push_extra(g1)
+		if_n := cx.hir.add_node(HK_IF, TY_STRING, is_empty, iex, span.clone())
+		fin := cx.hir.add_node(HK_EXPR_STMT, TY_STRING, if_n, 0, span.clone())
+		return cx.emit_block_expr(TY_STRING, [d_s, fin], span)
+	}
+
+	return emit_to_string(cx, eh, ety, span)
 }
 
 fn record_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
@@ -508,7 +520,7 @@ fn record_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 			fi.to_uint32() or 0,
 			span.clone(),
 		)
-		fstr := emit_to_string(cx, fval, st.field_types[fi], span.clone())
+		fstr := emit_nested_to_string(cx, fval, st.field_types[fi], span.clone())
 		if fstr != HIR_NONE {
 			acc = cx.hir.add_node(HK_STR_CONCAT, TY_STRING, acc, fstr, span.clone())
 		}
@@ -1039,4 +1051,135 @@ export fn emit_hash(var cx Checker, eh, ety UInt32, move span Span) UInt32 {
 	}
 
 	return cx.emit_int_lit(TY_INT, 0, span)
+}
+
+fn hash_struct_fields(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
+	st := cx.hir.structs[struct_idx(ety)].clone()
+	var acc = cx.emit_int_lit(TY_INT, 0, span.clone())
+
+	for fi in 0..st.field_types.length() {
+		g_r := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
+		fval := cx.hir.add_node(
+			HK_FIELD_GET,
+			st.field_types[fi],
+			g_r,
+			fi.to_uint32() or 0,
+			span.clone(),
+		)
+		fh := emit_hash(cx, fval, st.field_types[fi], span.clone())
+		acc = hash_combine(cx, acc, fh, span.clone())
+	}
+
+	return acc
+}
+
+fn hash_enum_cases(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
+	en := cx.hir.enums[enum_idx(ety)].clone()
+	var acc = cx.emit_int_lit(TY_INT, 0, span.clone())
+	var cidx = en.case_field_types.length() - 1
+
+	while cidx >= 0 {
+		cfts := en.case_field_types[cidx]
+		var ch = cx.emit_int_lit(TY_INT, cidx + 1, span.clone())
+
+		for fi in 0..cfts.length() {
+			g_e := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
+			ef := cx.hir.add_node(
+				HK_ENUM_FIELD,
+				cfts[fi],
+				g_e,
+				en.case_flat_offsets[cidx] + (fi.to_uint32() or 0),
+				span.clone(),
+			)
+			fh := emit_hash(cx, ef, cfts[fi], span.clone())
+			ch = hash_combine(cx, ch, fh, span.clone())
+		}
+
+		g_et := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
+		tag_v := cx.hir.add_node(HK_ENUM_TAG, TY_INT32, g_et, 0, span.clone())
+		c_lit := cx.emit_int_lit(TY_INT32, cidx, span.clone())
+		is_c := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, tag_v, c_lit, span.clone())
+		iex := cx.hir.push_extra(ch)
+		_e := cx.hir.push_extra(acc)
+		acc = cx.hir.add_node(HK_IF, TY_INT, is_c, iex, span.clone())
+		cidx -= 1
+	}
+
+	return acc
+}
+
+fn ensure_key_type_hooks(var cx Checker, ty UInt32, var seen Set[UInt32]) Void {
+	if seen.contains(ty) { return }
+
+	seen.add(ty)
+
+	if is_nullable_ty(ty) {
+		ensure_key_type_hooks(cx, nullable_inner(ty), seen)
+		return
+	}
+
+	if is_list_ty(ty) {
+		ensure_key_type_hooks(cx, cx.list_elem(ty), seen)
+		return
+	}
+
+	if is_result_ty(ty) {
+		ensure_key_type_hooks(cx, cx.result_ok(ty), seen)
+		ensure_key_type_hooks(cx, cx.result_err(ty), seen)
+		return
+	}
+
+	if is_struct_ty(ty) {
+		st := cx.hir.structs[struct_idx(ty)].clone()
+		if st.is_iface or st.is_opaque or is_word_ty(cx, ty) { return }
+
+		for fty in st.field_types {
+			ensure_key_type_hooks(cx, fty, seen)
+		}
+
+		sp := Span(0, 0, 0)
+		hname := f"{st.name}__hash"
+		if cx.fn_id(hname) == null and not cx.method_fns.contains(hname) {
+			_hf := derive_fn(
+				cx,
+				hname,
+				ty,
+				TY_INT,
+				["__k"],
+				hash_struct_fields,
+				sp.clone(),
+			)
+		}
+
+		ename := f"{st.name}__equals"
+		if cx.fn_id(ename) == null and not cx.method_fns.contains(ename) {
+			_ef := derive_fn(cx, ename, ty, TY_BOOL, ["__a", "__b"], equal_fields, sp)
+		}
+		return
+	}
+
+	if is_enum_ty(ty) {
+		en := cx.hir.enums[enum_idx(ty)].clone()
+		if en.is_opaque { return }
+
+		for cfts in en.case_field_types {
+			for fty in cfts {
+				ensure_key_type_hooks(cx, fty, seen)
+			}
+		}
+
+		sp := Span(0, 0, 0)
+		hname := f"{en.name}__hash"
+		if cx.fn_id(hname) == null and not cx.method_fns.contains(hname) {
+			_hf := derive_fn(cx, hname, ty, TY_INT, ["__k"], hash_enum_cases, sp)
+		}
+	}
+}
+
+export fn synthesize_map_key_hooks(var cx Checker) Void {
+	var seen = Set[UInt32]()
+	keys := cx.hir.map_keys.clone()
+	for kty in keys {
+		ensure_key_type_hooks(cx, kty, seen)
+	}
 }
