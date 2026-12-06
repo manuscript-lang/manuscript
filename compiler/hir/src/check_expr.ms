@@ -7850,7 +7850,16 @@ fn check_member_call(
 		if handled_check_list_map_filter_call != null { return handled_check_list_map_filter_call }
 	}
 
-	if is_builtin_method(rty, mname, argc_m) {
+	pnames_check := builtin_param_names(rty, mname)
+
+	if (
+		is_builtin_method(rty, mname, argc_m)
+		or (
+			not pnames_check.is_empty()
+			and argc_m > pnames_check.length()
+			and is_builtin_method(rty, mname, pnames_check.length())
+		)
+	) {
 		handled_check_builtin_method_call := check_builtin_method_call(
 			cx,
 			ast,
