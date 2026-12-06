@@ -1726,7 +1726,9 @@ export fn check_moves(
 		}
 	}
 
-	if closure_at == HIR_NONE {
+	if closure_at == HIR_NONE and not kept_params.is_empty() {
+		var sig_diags = List[Diagnostic]()
+
 		for i in 0..func.param_names.length() {
 			if not kept_params.contains(i) { continue }
 			if (
@@ -1744,13 +1746,18 @@ export fn check_moves(
 			} else {
 				f"the body keeps `{pname}`, so the signature must say so: write `move {pname} Type`, or keep `.clone()` of it"
 			}
-			diags.append(
+			sig_diags.append(
 				Diagnostic(
 					"ownership",
 					param_span(sources, func.span, pname),
 					msg,
 				)
 			)
+		}
+
+		if not sig_diags.is_empty() {
+			sig_diags.extend(diags)
+			diags = sig_diags
 		}
 	}
 
