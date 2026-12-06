@@ -966,9 +966,12 @@ export fn register_project_funcs(
 					expected_tp = receiver_decl_tparams(cx, graph, ptypes[0])
 				}
 
+				has_recv_pat := not mod.ast.receiver_args(decl).is_empty()
+
 				for ti in 0..tparams.length() {
 					if (
-						ti < recv_tpc
+						not has_recv_pat
+						and ti < recv_tpc
 						and not expected_tp.is_empty()
 						and (
 							ti >= expected_tp.length()
@@ -982,6 +985,16 @@ export fn register_project_funcs(
 							bad_recv_names.append(tparams[ti].clone())
 						}
 
+						continue
+					}
+
+					if (
+						has_recv_pat
+						and ti < recv_tpc
+						and cx.resolve_type(
+							tparams[ti]
+						) != TY_ERROR
+					) {
 						continue
 					}
 
@@ -1140,6 +1153,7 @@ export fn register_project_funcs(
 					param_is_var: pvars,
 					param_modes: pmodes,
 					param_defaults: pdefs,
+					is_stdlib: mod.is_stdlib,
 				)
 			)
 		}

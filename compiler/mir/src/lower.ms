@@ -6278,7 +6278,11 @@ fn lower_one_func(
 	mf.span = f.span.clone()
 	if f.is_extern or f.body == HIR_NONE { return mf }
 
-	mf.is_stub = hir.tags[f.body.to_int()] == HK_BLOCK and hir.b[f.body.to_int()] == 0
+	mf.is_stub = (
+		f.is_stdlib
+		and hir.tags[f.body.to_int()] == HK_BLOCK
+		and hir.b[f.body.to_int()] == 0
+	)
 	if mf.is_stub and lower_builtin_stub(hir, mf, enable_drops) { return mf }
 
 	entry := mf.new_block()

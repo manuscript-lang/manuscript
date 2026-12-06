@@ -1397,7 +1397,7 @@ fn emit_list_op(
 					[CL_I64, CL_I64, CL_I64],
 					CL_NO_RET,
 				),
-				[ms_cl_iconst(b, CL_I64, 0), idx_val, len_v],
+				[ms_cl_iconst(b, CL_I64, 2), idx_val, len_v],
 				0,
 			)
 

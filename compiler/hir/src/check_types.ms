@@ -330,7 +330,7 @@ export fn infer_type_bindings(
 	tname := pt_ast.strings.get(name_id).clone()
 
 	if tparam_set.contains(tname) {
-		if actual_ty == TY_ANY or actual_ty == TY_NEVER { return false }
+		if actual_ty == TY_ANY { return false }
 
 		existing := inferred.get(tname)
 
