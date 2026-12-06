@@ -1721,8 +1721,34 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 		callee_name = self.expr_text(self.hir.lhs(id))
 	} else {
 		callee := self.hir.lhs(id).to_int()
+
 		if callee < self.hir.funcs.length() {
-			callee_name = declared_name(self.hir.funcs[callee].name)
+			raw_fn := self.hir.funcs[callee].name
+			callee_name = declared_name(raw_fn)
+
+			if raw_fn.contains("__M") {
+				var base = raw_fn.clone()
+
+				while true {
+					last_sep := base.last_index_of("__")
+					if last_sep == null { break }
+
+					tail := base.slice(last_sep + 2, base.length())
+
+					if (
+						tail.starts_with("M")
+						and tail.slice(
+							1,
+							tail.length(),
+						).parse_int() != null
+					) {
+						base = base.slice(0, last_sep).clone()
+					} else {
+						callee_name = tail.clone()
+						break
+					}
+				}
+			}
 		}
 	}
 
@@ -1747,6 +1773,7 @@ fn var OwnChecker.check_ops_overlaps(
 	var held_writes = List[List[Int]]()
 	var passing_writes = List[List[Int]]()
 	var reads = List[Int]()
+	var all_reads = List[Int]()
 
 	for op in ops {
 		var hw = List[Int]()
@@ -1780,11 +1807,18 @@ fn var OwnChecker.check_ops_overlaps(
 		passing_writes.append(pw)
 
 		is_copy := self.copies(self.hir.ty(op))
-		r := if is_copy or self.hir.tag(op) == HK_LOCAL_ADDR {
-			-1
-		} else {
-			self.path_root(op)
-		}
+		ar := if self.hir.tag(
+			op
+		) == HK_LOCAL_ADDR { -1 } else { self.path_root(op) }
+		all_reads.append(
+			if ar >= 0 and ar < self.root.length() {
+				self.root[ar]
+			} else {
+				-1
+			}
+		)
+
+		r := if is_copy { -1 } else { ar }
 		reads.append(if r >= 0 and r < self.root.length() { self.root[r] } else { -1 })
 	}
 
@@ -1820,7 +1854,7 @@ fn var OwnChecker.check_ops_overlaps(
 				for w in passing_writes[i] {
 					wr := if w >= 0 and w < self.root.length() { self.root[w] } else { w }
 
-					if reads[j] == wr and wr >= 0 {
+					if all_reads[j] == wr and wr >= 0 {
 						overlap = true
 						break
 					}
@@ -1867,7 +1901,7 @@ fn var OwnChecker.check_ops_overlaps(
 			)
 			i_disp := if i_is_cl {
 				f"the closure at {where(self.hir, self.tables, ops[i])}"
-			} else if raw_i.is_empty() {
+			} else if raw_i.is_empty() or raw_i.contains("\n") {
 				"argument `this value`"
 			} else if is_indirect and i == 0 {
 				f"the called value `{raw_i}`"
@@ -1878,7 +1912,7 @@ fn var OwnChecker.check_ops_overlaps(
 			}
 			j_disp := if j_is_cl {
 				f"the closure at {where(self.hir, self.tables, ops[j])}"
-			} else if raw_j.is_empty() {
+			} else if raw_j.is_empty() or raw_j.contains("\n") {
 				"argument `this value`"
 			} else if is_indirect and j == 0 {
 				f"the called value `{raw_j}`"
@@ -3118,7 +3152,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			self.stmt = outer
 		}
 
-		self.check_expr(key, false)
+		self.check_expr(key, not writes_back)
 		self.check_expr(put, not writes_back)
 		return
 	}

@@ -791,6 +791,7 @@ fn scan_expr_mentions(
 						],
 						ast.span(expr).clone(),
 						"",
+						true,
 					)
 				)
 				return

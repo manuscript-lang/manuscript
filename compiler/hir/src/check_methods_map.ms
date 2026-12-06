@@ -283,13 +283,11 @@ export fn emit_map_method(
 					g_k0,
 					span.clone(),
 				)
-				val_arg = cx.hir.add_node(
-					HK_NULLABLE_UNWRAP,
-					vt,
-					v_opt,
-					0,
-					span.clone(),
-				)
+				val_arg = if is_nullable_ty(vt) {
+					v_opt
+				} else {
+					cx.hir.add_node(HK_NULLABLE_UNWRAP, vt, v_opt, 0, span.clone())
+				}
 			}
 
 			g_f := cx.hir.add_node(HK_LOCAL_GET, fty, fn_id, 0, span.clone())
@@ -342,7 +340,11 @@ export fn emit_map_method(
 			g_k0,
 			span.clone(),
 		)
-		vv := cx.hir.add_node(HK_NULLABLE_UNWRAP, vt, v_opt, 0, span.clone())
+		vv := if is_nullable_ty(vt) {
+			v_opt
+		} else {
+			cx.hir.add_node(HK_NULLABLE_UNWRAP, vt, v_opt, 0, span.clone())
+		}
 		g_f := cx.hir.add_node(HK_LOCAL_GET, fty, fn_id, 0, span.clone())
 		g_k1 := cx.hir.add_node(HK_LOCAL_GET, kt, k_id, 0, span.clone())
 		cex := cx.hir.push_extra(2)

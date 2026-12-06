@@ -1163,14 +1163,8 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				return
 			}
 
-			if self.fresh(key) {
-				self.operand(key, USE_TAKE)
-			} else {
-				self.operand(key, USE_READ)
-				self.emit(FE_COPY, NO_PLACE, id)
-			}
-
 			self.operand(put, USE_TAKE)
+			self.operand(key, USE_TAKE)
 			self.operand(lhs, USE_MUTATE)
 			return
 		}
@@ -1783,7 +1777,7 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 	}
 
 	if tag == HK_NULLABLE_OR {
-		if self.in_return and use == USE_TAKE {
+		if self.in_return and use == USE_TAKE and not self.copies(self.hir.ty(value)) {
 			self.mark_taken_temps(lhs, use)
 			self.mark_taken_temps(rhs, use)
 		}
