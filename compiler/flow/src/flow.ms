@@ -1540,6 +1540,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 		// What the block declares stays live until the enclosing statement ends (or
 		// until the enclosing block ends if a surviving binding views it).
+		self.mark_taken_temps(value, use)
 		self.value_block_depth += 1
 		for i in 0..count - 1 {
 			self.stmt(self.hir.extra[lhs.to_int() + i])
@@ -1550,6 +1551,99 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	}
 
 	self.unknown(id)
+}
+
+fn var Builder.mark_taken_temp_arg(arg UInt32) Void {
+	var cur = arg
+
+	while cur != HIR_NONE {
+		ct := self.hir.tag(cur)
+
+		if (
+			ct == HK_NULLABLE_WRAP
+			or ct == HK_RES_OK
+			or ct == HK_RES_ERR
+			or ct == HK_IFACE_BOX
+		) {
+			cur = self.hir.lhs(cur)
+		} else if ct == HK_LOCAL_GET {
+			lid := self.hir.lhs(cur)
+			if self.flow.temps[lid.to_int()] {
+				self.ret_temps.add(lid)
+			}
+			return
+		} else {
+			return
+		}
+	}
+}
+
+fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
+	if value == HIR_NONE { return }
+
+	tag := self.hir.tag(value)
+	lhs := self.hir.lhs(value)
+	rhs := self.hir.rhs(value)
+
+	if tag == HK_LOCAL_GET {
+		if use == USE_TAKE { self.mark_taken_temp_arg(value) }
+		return
+	}
+
+	if (
+		tag == HK_NULLABLE_WRAP
+		or tag == HK_RES_OK
+		or tag == HK_RES_ERR
+		or tag == HK_IFACE_BOX
+	) {
+		self.mark_taken_temps(lhs, use)
+		return
+	}
+
+	if tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT {
+		ex := rhs.to_int()
+		first := if tag == HK_ENUM_INIT { ex + 1 } else { ex }
+		count := self.hir.extra[first].to_int()
+		sid := lhs.to_int()
+
+		for i in 0..count {
+			looked := (
+				tag == HK_STRUCT_INIT
+				and i < self.hir.structs[sid].field_borrows.length()
+				and self.hir.structs[sid].field_borrows[i]
+			)
+			if not looked {
+				self.mark_taken_temp_arg(self.hir.extra[first + 1 + i])
+			}
+		}
+
+		return
+	}
+
+	if tag == HK_LIST_LIT {
+		ex := lhs.to_int()
+		count := self.hir.extra[ex].to_int()
+		for i in 0..count {
+			self.mark_taken_temp_arg(self.hir.extra[ex + 1 + i])
+		}
+		return
+	}
+
+	if tag == HK_CALL {
+		fid := lhs.to_int()
+		if fid >= self.hir.funcs.length() { return }
+
+		ex := rhs.to_int()
+		count := self.hir.extra[ex].to_int()
+		for i in 0..count {
+			if (
+				i < self.hir.funcs[fid].param_modes.length()
+				and self.hir.funcs[fid].param_modes[i] == 1
+			) {
+				self.mark_taken_temp_arg(self.hir.extra[ex + 1 + i])
+			}
+		}
+	}
 }
 
 // `into := value` where `value` names a place and the type does not copy: the new name
