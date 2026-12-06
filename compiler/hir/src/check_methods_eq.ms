@@ -373,17 +373,98 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 
 // The text of a record, TypeName(f0: v0, f1: v1), fields sorted by name: `p` holds the
 // parameter.
-fn record_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
-	st := cx.hir.structs[struct_idx(ety).to_int()].clone()
-	var disp_name = st.name.clone()
+fn display_type_name(name String) String {
+	var disp = name.clone()
 
-	if disp_name.starts_with("m") {
-		sep := disp_name.index_of("__")
+	if disp.starts_with("m") {
+		sep := disp.index_of("__")
 		if sep != null {
-			disp_name = disp_name.slice(sep + 2, disp_name.length())
+			disp = disp.slice(sep + 2, disp.length())
 		}
 	}
 
+	m_idx := disp.index_of("__M")
+	if m_idx != null {
+		disp = disp.slice(0, m_idx)
+	}
+	return disp
+}
+
+fn enum_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
+	en := cx.hir.enums[enum_idx(ety)].clone()
+	disp_name := display_type_name(en.name)
+	if en.is_opaque {
+		return cx.emit_str_lit(disp_name, span.clone())
+	}
+
+	var acc = cx.emit_str_lit("", span.clone())
+	var cidx = en.case_names.length() - 1
+
+	while cidx >= 0 {
+		cname := en.case_names[cidx]
+		cfts := en.case_field_types[cidx]
+		base_off := en.case_flat_offsets[cidx].to_int()
+		var cs = HIR_NONE
+
+		if cfts.is_empty() {
+			cs = cx.emit_str_lit(f"{disp_name}.{cname}", span.clone())
+		} else {
+			cs = cx.emit_str_lit(f"{disp_name}.{cname}(", span.clone())
+
+			for fi in 0..cfts.length() {
+				flat_i := base_off + fi
+				fname := if flat_i < en.flat_field_names.length() {
+					en.flat_field_names[flat_i]
+				} else {
+					f"_{fi}"
+				}
+				prefix := if fi == 0 { f"{fname}: " } else { f", {fname}: " }
+				p_lit := cx.emit_str_lit(prefix, span.clone())
+				cs = cx.hir.add_node(HK_STR_CONCAT, TY_STRING, cs, p_lit, span.clone())
+
+				g_e := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
+				ef := cx.hir.add_node(
+					HK_ENUM_FIELD,
+					cfts[fi],
+					g_e,
+					en.case_flat_offsets[cidx] + (
+						fi.to_uint32()
+						or 0
+					),
+					span.clone(),
+				)
+				fstr := emit_to_string(cx, ef, cfts[fi], span.clone())
+				if fstr != HIR_NONE {
+					cs = cx.hir.add_node(
+						HK_STR_CONCAT,
+						TY_STRING,
+						cs,
+						fstr,
+						span.clone(),
+					)
+				}
+			}
+
+			cl := cx.emit_str_lit(")", span.clone())
+			cs = cx.hir.add_node(HK_STR_CONCAT, TY_STRING, cs, cl, span.clone())
+		}
+
+		g_et := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
+		tag_v := cx.hir.add_node(HK_ENUM_TAG, TY_INT32, g_et, 0, span.clone())
+		c_lit := cx.emit_int_lit(TY_INT32, cidx, span.clone())
+		is_c := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, tag_v, c_lit, span.clone())
+		iex := cx.hir.push_extra(cs)
+		_e := cx.hir.push_extra(acc)
+		acc = cx.hir.add_node(HK_IF, TY_STRING, is_c, iex, span.clone())
+		cidx -= 1
+	}
+
+	return acc
+}
+
+fn record_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
+	st := cx.hir.structs[struct_idx(ety).to_int()].clone()
+	disp_name := display_type_name(st.name)
 	if st.is_opaque { return cx.emit_str_lit(disp_name, span.clone()) }
 
 	var order = (0..st.field_names.length()).map(fi => fi)
@@ -731,17 +812,10 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		}
 
 		if en.is_opaque {
-			var disp_name = en.name.clone()
-
-			if disp_name.starts_with("m") {
-				sep := disp_name.index_of("__")
-				if sep != null {
-					disp_name = disp_name.slice(sep + 2, disp_name.length())
-				}
-			}
-
-			return cx.emit_str_lit(disp_name, span)
+			return cx.emit_str_lit(display_type_name(en.name), span)
 		}
+
+		return derived_call(cx, "str", ety, TY_STRING, ["__e"], enum_text, [eh], span)
 	}
 
 	return HIR_NONE

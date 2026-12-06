@@ -2,6 +2,7 @@
 // and Cranelift emitters.
 
 import (
+	display_fn_name from "./display.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
@@ -29,8 +30,8 @@ import (
 	MirModule,
 	is_boxed_opt,
 	mir_result_err,
-	mir_result_ok
-) from "./mir.ms"
+	mir_result_ok from "./mir.ms",
+)
 
 export SK_VOID Int := 0
 export SK_BOOL Int := 1
@@ -350,7 +351,7 @@ fn build_shape(module MirModule, var b ShapeBuild, ty UInt32) Shape {
 fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape {
 	var s = base.clone()
 	st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()].clone()
-	s.name = add_name(b, st.name)
+	s.name = add_name(b, display_fn_name(st.name))
 	if st.is_iface { return s }
 
 	s.kind = SK_RECORD
@@ -461,7 +462,7 @@ fn alternative_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) 
 		s.value = enum_block_layout(module, en).size
 	}
 
-	s.name = add_name(b, en.name)
+	s.name = add_name(b, display_fn_name(en.name))
 
 	offs := if en.boxed {
 		boxed_field_offsets(module, en)
