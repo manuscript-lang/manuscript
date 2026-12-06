@@ -2190,7 +2190,7 @@ fn try_bound_method(
 				"a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
 			)
 			cx.hir.diags[cx.hir.diags.length() - 1].late = true
-			return HIR_NONE
+			return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
 		}
 	} else {
 		env_sid := cx.hir.structs.length().to_uint32() or 0
