@@ -43,7 +43,7 @@ export fn help_pages() List[HelpPage] {
 				"Long options that take values also accept --flag=value.",
 				"Run 'ms help <command>' or 'ms <command> --help' for usage and examples.",
 				"Builds link with the linker bundled in ms on every platform; no C compiler or SDK is needed.",
-				"MANUSCRIPT_CACHE_DIR selects the user cache for standalone run/test/profile artifacts."
+				"MANUSCRIPT_CACHE_DIR overrides the build cache directory for all projects and standalone files."
 			],
 		),
 		HelpPage(
@@ -249,8 +249,9 @@ export fn help_pages() List[HelpPage] {
 				"  --user      Remove the standalone user cache (MANUSCRIPT_CACHE_DIR or host cache directory)",
 				"  -h, --help  Show this help without removing files", "",
 				"Environment:",
-				"  MS_CACHE         off or 0 disables the cache; verify recompiles and checks byte equality",
-				"  MS_CACHE_MAX_MB  Maximum cache size in MiB before LRU pruning (default 512)",
+				"  MANUSCRIPT_CACHE_DIR  Override the cache directory for all projects and standalone files",
+				"  MS_CACHE              off or 0 disables the cache; verify recompiles and checks byte equality",
+				"  MS_CACHE_MAX_MB       Maximum cache size in MiB before LRU pruning (default 512)",
 				"", "Examples:", "  ms clean", "  ms clean path/to/ms.toml",
 				"  ms clean --user"
 			],

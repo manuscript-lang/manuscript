@@ -8,8 +8,9 @@ Options:
   -h, --help  Show this help without removing files
 
 Environment:
-  MS_CACHE         off or 0 disables the cache; verify recompiles and checks byte equality
-  MS_CACHE_MAX_MB  Maximum cache size in MiB before LRU pruning (default 512)
+  MANUSCRIPT_CACHE_DIR  Override the cache directory for all projects and standalone files
+  MS_CACHE              off or 0 disables the cache; verify recompiles and checks byte equality
+  MS_CACHE_MAX_MB       Maximum cache size in MiB before LRU pruning (default 512)
 
 Examples:
   ms clean

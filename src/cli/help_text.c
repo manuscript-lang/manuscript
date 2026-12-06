@@ -48,7 +48,7 @@ const MsHelpPage MS_HELP_PAGES[] = {
     "Long options that take values also accept --flag=value.\n"
     "Run 'ms help <command>' or 'ms <command> --help' for usage and examples.\n"
     "Builds link with the linker bundled in ms on every platform; no C compiler or SDK is needed.\n"
-    "MANUSCRIPT_CACHE_DIR selects the user cache for standalone run/test/profile artifacts.\n"},
+    "MANUSCRIPT_CACHE_DIR overrides the build cache directory for all projects and standalone files.\n"},
     {"check",
     "Usage: ms check [target...] [--only types|lint|fmt] [--json] [--deny-warnings] [--test]\n"
     "\n"
@@ -256,8 +256,9 @@ const MsHelpPage MS_HELP_PAGES[] = {
     "  -h, --help  Show this help without removing files\n"
     "\n"
     "Environment:\n"
-    "  MS_CACHE         off or 0 disables the cache; verify recompiles and checks byte equality\n"
-    "  MS_CACHE_MAX_MB  Maximum cache size in MiB before LRU pruning (default 512)\n"
+    "  MANUSCRIPT_CACHE_DIR  Override the cache directory for all projects and standalone files\n"
+    "  MS_CACHE              off or 0 disables the cache; verify recompiles and checks byte equality\n"
+    "  MS_CACHE_MAX_MB       Maximum cache size in MiB before LRU pruning (default 512)\n"
     "\n"
     "Examples:\n"
     "  ms clean\n"

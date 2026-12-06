@@ -26,7 +26,7 @@ One rule: **every cached artifact is a pure function of its canonical inputs (co
 
 ### 1. Lock-free, generation-scoped `.ms-cache/` layout (shared by C and Manuscript)
 
-Applies to every compilation command (`build`, `run`, `test`, `bench`, `profile`, and Stage 3 `check`). Stored under `<workspace-root>/.ms-cache/` (enclosing workspace/project `ms.toml`, gitignored, wiped by `ms clean`); standalone files outside any `ms.toml` use `MANUSCRIPT_CACHE_DIR` or the OS user cache directory (`$XDG_CACHE_HOME/manuscript/cache`, `~/Library/Caches/manuscript/cache`, `%LOCALAPPDATA%\manuscript\cache`). **No shared mutable `index.bin`** so concurrent builds (`ms lsp` + `ms build` + parallel tests) cannot lose updates or corrupt state:
+Applies to every compilation command (`build`, `run`, `test`, `bench`, `profile`, and Stage 3 `check`). By default stored under `<workspace-root>/.ms-cache/` (enclosing workspace/project `ms.toml`, gitignored, wiped by `ms clean`), with standalone files outside any `ms.toml` using the OS user cache directory (`$XDG_CACHE_HOME/manuscript/cache`, `~/Library/Caches/manuscript/cache`, `%LOCALAPPDATA%\manuscript\cache`). Setting `MANUSCRIPT_CACHE_DIR` overrides all project, workspace, and standalone cache roots to one shared directory (useful in CI / GitHub Actions caches across independent sub-projects). **No shared mutable `index.bin`** so concurrent builds (`ms lsp` + `ms build` + parallel tests) cannot lose updates or corrupt state:
 
 ```text
 .ms-cache/

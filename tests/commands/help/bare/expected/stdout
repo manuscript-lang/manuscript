@@ -41,4 +41,4 @@ Bare ms prints this help and exits successfully.
 Long options that take values also accept --flag=value.
 Run 'ms help <command>' or 'ms <command> --help' for usage and examples.
 Builds link with the linker bundled in ms on every platform; no C compiler or SDK is needed.
-MANUSCRIPT_CACHE_DIR selects the user cache for standalone run/test/profile artifacts.
+MANUSCRIPT_CACHE_DIR overrides the build cache directory for all projects and standalone files.
