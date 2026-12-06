@@ -1,6 +1,7 @@
 // Checks default values and synthesizes defaults for a type.
 import (
 	check_expr, check_expr_expected from "./check_expr.ms",
+	report_mismatch from "./check_mismatch.ms",
 	Checker from "./check_state.ms",
 	coerce_expr from "./check_types.ms",
 	HIR_NONE,
@@ -12,7 +13,6 @@ import (
 	HK_STRUCT_INIT,
 	HK_STR_LIT from "./hir.ms",
 	check_type_node_unknowns from "./resolve_diag.ms",
-	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_ERROR,
 	TY_STRING,
@@ -51,13 +51,12 @@ export fn check_default_val(
 			not cx.has_error_ty(vty)
 			and not cx.has_error_ty(target_ty)
 			and vty != target_ty
-			and not cx.iface_types.contains(target_ty)
-		) {
-			cx.report(
-				ast.span(def_node).clone(),
-				"MS3001",
-				f"expected {type_show(cx.hir, target_ty)}, found {type_show(cx.hir, vty)}",
+			and not (
+				cx.iface_types.contains(target_ty)
+				and not cx.is_free_type_variable(target_ty)
 			)
+		) {
+			report_mismatch(cx, ast, def_node, target_ty, vty, "")
 		}
 		return val
 	}

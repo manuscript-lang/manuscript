@@ -34,7 +34,7 @@ fn placed_compare(a, b Placed) Int {
 	if by_file != 0 { return by_file }
 	if a.rank != b.rank { return a.rank - b.rank }
 	if a.rank == 0 {
-		return a.diag.span.start.compare(b.diag.span.start)
+		return a.order - b.order
 	}
 	if a.rank == 2 {
 		return a.order - b.order

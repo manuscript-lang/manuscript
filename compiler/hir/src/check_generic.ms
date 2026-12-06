@@ -296,12 +296,12 @@ export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 	for fid in 0..cx.fn_decl_nodes.length() {
 		decl := cx.fn_decl_nodes[fid]
 		if decl == AST_NONE or cx.body_mod_ids[fid] != mi { continue }
-		if is_instance(cx.fn_substs[fid]) { continue }
 		if ast.tag(
 			decl
 		) != NK_FN_DECL or ast.type_params(
 			decl
 		).is_empty() { continue }
+		if ast.type_params(decl).all(tp => cx.fn_substs[fid].contains(tp)) { continue }
 
 		args := arguments(cx, ast, decl, mi)
 

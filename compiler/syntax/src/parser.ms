@@ -4070,6 +4070,8 @@ fn var Parser.parse_fn_lambda() UInt32 {
 			pnames.append(self.intern_advance())
 			ptn.append(AST_NONE)
 			pv.append(0)
+			pd.append(AST_NONE)
+			pm.append(0)
 		} else {
 			self.parse_param_group(pnames, ptypes, ptn, pv, pd, pm, ps)
 		}

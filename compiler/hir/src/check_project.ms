@@ -4,7 +4,6 @@ import (
 	check_default_type_arg_bounds,
 	check_empty_interface,
 	is_intrinsic_type_param,
-	report_unmet_type_arg_bounds,
 	type_param_span from "./check_bounds.ms",
 	caller_default_text,
 	check_block,
@@ -172,16 +171,10 @@ fn check_type_ref_arg_bounds(var cx Checker, ast Ast, node UInt32) Void {
 	infos := target_ast.type_param_info(decl)
 	if infos.is_empty() { return }
 
-	var targs = List[UInt32]()
-	var spans = List[Span]()
-
 	for k in 0..argc {
 		arg_node := ast.extra[ex + 2 + k]
-		targs.append(resolve_type_node(cx, ast, arg_node))
-		spans.append(ast.span(arg_node).clone())
+		void resolve_type_node(cx, ast, arg_node)
 	}
-
-	report_unmet_type_arg_bounds(cx, target_ast, infos, targs, spans)
 }
 
 // A type parameter's bound names an interface: not a type parameter of the same
@@ -376,8 +369,10 @@ fn check_const_values(var cx Checker, mod Module) Void {
 
 		value := mod.ast.extra[ex + 2]
 		rejected := rejected_as_constant(cx, mod.ast.span(decl).clone())
+
 		if rejected {
 			check_const_type_unknowns(cx, mod, value)
+			continue
 		}
 
 		// The type a constant without one has is inferred from its value, which is
@@ -632,7 +627,9 @@ fn check_all_defaults(
 				) == null
 			) {
 				saved_ret := cx.current_ret
+				saved_fn := cx.active_fn
 				cx.current_ret = cx.hir.funcs[fid].ret_type
+				cx.active_fn = fid
 
 				start_n := cx.hir.tags.length()
 				val := check_default_val(
@@ -644,6 +641,7 @@ fn check_all_defaults(
 					mod.ast.span(decl).clone(),
 				)
 				cx.current_ret = saved_ret
+				cx.active_fn = saved_fn
 
 				var lazy = false
 
@@ -930,10 +928,9 @@ fn check_project_hir_opts(
 			mod := graph.modules[mi]
 			if (
 				cx.fn_decl_nodes[i] != AST_NONE
-				and cx.fn_substs[i].is_empty()
-				and not mod.ast.type_params(
-					cx.fn_decl_nodes[i]
-				).is_empty()
+				and mod.ast.type_params(cx.fn_decl_nodes[i]).any(
+					tp => not cx.fn_substs[i].contains(tp)
+				)
 			) {
 				continue
 			}

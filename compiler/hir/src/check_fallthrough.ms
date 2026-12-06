@@ -23,7 +23,7 @@ import (
 	HK_WHILE,
 	HirModule from "./hir.ms",
 	type_show from "./type_show.ms",
-	TY_ERROR, TY_NEVER, TY_VOID, is_result_ty from "./types.ms",
+	TY_ERROR, TY_NEVER, TY_VOID, is_result_ty, result_idx from "./types.ms",
 	AST_NONE, Ast, NK_BLOCK from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
@@ -247,7 +247,13 @@ export fn check_hir_fallthrough(
 		}
 	}
 
-	ret := type_show(cx.hir, f.ret_type)
+	var ret = type_show(cx.hir, f.ret_type)
+
+	if is_result_ty(f.ret_type) {
+		ri := result_idx(f.ret_type)
+		ret = f"Result[{type_show(cx.hir, cx.hir.result_oks[ri])}, {type_show(cx.hir, cx.hir.result_errs[ri])}]"
+	}
+
 	cx.report(
 		fallthrough_at(cx, f.span),
 		"MS3000",

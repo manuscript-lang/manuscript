@@ -208,6 +208,7 @@ export type Checker {
 	// through it resolve to the function. Keyed by the function being checked and the
 	// local's id.
 	known_callees Map[String, UInt32] = Map[String, UInt32]()
+	active_defaults Set[String] = Set[String]()
 	closure_funcs Map[String, UInt32] = Map[String, UInt32]()
 	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
