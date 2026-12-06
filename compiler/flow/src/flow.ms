@@ -1535,6 +1535,66 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		return self.bind_looking(into, value, node)
 	}
 
+	if vtag == HK_BLOCK and self.hir.rhs(value) >= 2 {
+		bex := self.hir.lhs(value).to_int()
+		bcnt := self.hir.rhs(value).to_int()
+		var last = self.hir.extra[bex + bcnt - 1]
+		if self.hir.tag(last) == HK_EXPR_STMT { last = self.hir.lhs(last) }
+
+		if (
+			self.hir.tag(last) == HK_CALL
+			and self.hir.lhs(last).to_int() < self.hir.funcs.length()
+			and (
+				self.hir.funcs[self.hir.lhs(last).to_int()].ret_borrow
+				or type_looks(
+					self.hir,
+					self.hir.funcs[
+						self.hir.lhs(last).to_int()
+					].ret_type,
+				)
+			)
+		) {
+			var has_place = false
+			cex := self.hir.rhs(last).to_int()
+			ccnt := self.hir.extra[cex].to_int()
+			callee := self.hir.lhs(last).to_int()
+			borrows := self.hir.funcs[callee].ret_borrow
+
+			for i in 0..ccnt {
+				arg := self.hir.extra[cex + 1 + i]
+				held := (
+					borrows
+					or (
+						i < self.hir.funcs[
+							callee
+						].param_modes.length()
+						and self.hir.funcs[callee].param_modes[
+							i
+						] == 2
+					)
+				)
+
+				if (
+					held
+					and not self.copies(self.hir.ty(arg))
+					and self.view_place_of(arg) != NO_PLACE
+				) {
+					has_place = true
+					break
+				}
+			}
+
+			if has_place {
+				self.value_block_depth += 1
+				for bi in 0..bcnt - 1 {
+					self.stmt(self.hir.extra[bex + bi])
+				}
+				self.value_block_depth -= 1
+				return self.bind_looking(into, last, node)
+			}
+		}
+	}
+
 	if vtag == HK_TRY and self.hir.tag(self.hir.lhs(value)) == HK_CALL {
 		if self.bind_looking(into, self.hir.lhs(value), node) {
 			fail := self.new_block()

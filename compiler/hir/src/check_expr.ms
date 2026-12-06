@@ -6741,6 +6741,7 @@ fn check_declared_method_call(
 			recv_tag == HK_CALL
 			or recv_tag == HK_IFACE_CALL
 			or recv_tag == HK_INDIRECT_CALL
+			or recv_tag == HK_BLOCK
 		)
 		and cx.needs_close(rty)
 	)
