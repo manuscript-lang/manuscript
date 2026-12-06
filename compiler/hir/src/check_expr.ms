@@ -10271,10 +10271,11 @@ fn check_match_arms(
 			cx.keep_tail = false
 
 			bex := cx.hir.push_extra(st_h)
-			arm_blk_ty := if discard_value { TY_VOID } else { branch_value_ty(
-				cx.hir,
-				st_h,
-			) }
+			arm_blk_ty := if discard_value {
+				TY_VOID
+			} else {
+				branch_value_ty(cx.hir, st_h)
+			}
 			body_hir = cx.hir.add_node(
 				HK_BLOCK,
 				arm_blk_ty,

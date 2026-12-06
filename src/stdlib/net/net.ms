@@ -537,9 +537,7 @@ fn Network.web_socket(
 	subprotocols := options.subprotocols.clone()
 	max_msg := options.max_message_bytes
 	to := options.timeout
-	var timeout_ns = 0
-	if to != null { timeout_ns = to.nanos }
-
+	timeout_ns := (to or Duration(nanos: 0)).nanos
 	wire := WebSocketWire(
 		tls_server_name: options.tls.server_name.clone(),
 		tls_roots_pem: options.tls.roots_pem.clone(),
