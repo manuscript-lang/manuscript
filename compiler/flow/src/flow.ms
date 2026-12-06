@@ -2325,7 +2325,19 @@ fn var Builder.stmt_body(id UInt32) Void {
 			}
 		}
 
-		self.operand(lhs, if looks { USE_READ } else { USE_TAKE })
+		if looks and is_iface_or_opt_iface(self.hir, self.hir.ty(lhs)) {
+			// A `&Iface` / `&Iface?` return hands its freshly boxed interface shell
+			// to the caller, so do not mark the returned shell as `FE_TEMP`, while
+			// still reading (`USE_READ`) the concrete payload so it stays borrowed.
+			if self.place_of(value) != NO_PLACE {
+				self.operand(value, USE_READ)
+			} else {
+				self.expr(value, USE_READ)
+			}
+		} else {
+			self.operand(lhs, if looks { USE_READ } else { USE_TAKE })
+		}
+
 		self.end_scopes(0, id)
 		self.edge(self.cur, EXIT_BLOCK)
 		self.dead()
