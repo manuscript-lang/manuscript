@@ -788,8 +788,26 @@ export fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span)
 
 	if expected == TY_UINT64 {
 		raw := raw_literal_text(cx, span)
+		clean := raw.replace("_", "")
+		high_u64 := (
+			not clean.is_empty()
+			and not clean.starts_with("-")
+			and (
+				clean.starts_with("0x")
+				or clean.starts_with("0X")
+				or clean.starts_with("0b")
+				or clean.starts_with("0B")
+				or clean.starts_with("0o")
+				or clean.starts_with("0O")
+				or clean.length() > 19
+				or (
+					clean.length() == 19
+					and clean >= "9223372036854775808"
+				)
+			)
+		)
 
-		if raw.starts_with("-") or v < 0 {
+		if raw.starts_with("-") or (v < 0 and not high_u64) {
 			cx.report(
 				span.clone(),
 				"MS3070",
