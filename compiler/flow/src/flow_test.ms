@@ -1250,3 +1250,35 @@ test "promise in loop capturing non-copy loop local owns its closure" {
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.owned_closures.length(), 1)?
 }
+
+test "closure capturing a taken fn param is marked as owned_closures" {
+	hir := check_ast(parse(0, """
+		extern fn take_cb(cb fn() Int) Void
+
+		fn wrap(entry fn() Int) Void {
+			take_cb(() => entry())
+		}
+	"""))
+	expect_equal(hir.diags.length(), 0)?
+
+	wrap_idx := hir.funcs.find_index(f => f.name == "wrap") or -1
+	expect_true(wrap_idx >= 0)?
+
+	take_idx := hir.funcs.find_index(f => f.name == "take_cb") or -1
+	expect_true(take_idx >= 0)?
+
+	var fn_takes = hir.funcs.map(f => f.param_names.map(_p => false))
+	fn_takes[take_idx][0] = true
+	fn_takes[wrap_idx][0] = true
+
+	flow := build(
+		hir,
+		hir.funcs[wrap_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+		fn_takes: fn_takes,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+	expect_equal(flow.owned_closures.length(), 1)?
+}

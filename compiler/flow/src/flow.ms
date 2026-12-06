@@ -717,14 +717,22 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 			self.viewed_locals.add(self.flow.places.root(place))
 		}
 
+		pidx := place.to_int()
+		is_taken_fn_param := (
+			place != NO_PLACE
+			and self.func.id.to_int() < self.fn_takes.length()
+			and pidx < self.fn_takes[self.func.id.to_int()].length()
+			and self.fn_takes[self.func.id.to_int()][pidx]
+		)
 		is_borrowed_param := (
 			place != NO_PLACE
 			and self.hir.tag(cap) == HK_LOCAL_GET
-			and place.to_int() < self.func.param_names.length()
+			and pidx < self.func.param_names.length()
+			and not is_taken_fn_param
 			and (
 				self.func.param_modes.is_empty()
-				or place.to_int() >= self.func.param_modes.length()
-				or self.func.param_modes[place.to_int()] != 1
+				or pidx >= self.func.param_modes.length()
+				or self.func.param_modes[pidx] != 1
 			)
 		)
 		if is_borrowed_param and not self.copies(self.hir.ty(cap)) {
