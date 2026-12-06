@@ -220,8 +220,21 @@ static MirTy lower_inline(Lower *cx, MsTy ty, uint32_t size) {
   return mir_ty_type(cx->module, id);
 }
 
+/* Whether `ty` is an `extern type` the program declares (not the standard library's): a C pointer that C owns. */
+static bool user_extern_type(const Lower *cx, MsTy ty) {
+  const MsTyRow *row = ms_ty_row(&cx->program->types, ty);
+  if (row->def == 0) {
+    return false;
+  }
+  const MsDef *def = ms_defs_get(&cx->program->defs, row->def);
+  return def != NULL && ms_check_is_user_module(cx->program, cx->program->symbols.ptr[def->symbol].module);
+}
+
 static MirTy lower_native(Lower *cx, MsTy ty) {
   const MsTyTable *table = &cx->program->types;
+  if (user_extern_type(cx, ty)) {
+    return MIR_PTR; /* a C pointer: passed as is, never dropped, since Manuscript did not allocate it */
+  }
   const char *declared = ms_native_repr_find(ms_names_span(cx->program->names, ms_ty_row(table, ty)->name));
   const MsSpan repr = declared != NULL ? ms_span_of_text(declared) : (MsSpan){0};
   if (ms_span_is_text(repr, "bytes_buffer")) {

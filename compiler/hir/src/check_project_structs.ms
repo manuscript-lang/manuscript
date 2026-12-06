@@ -191,7 +191,9 @@ export fn register_project_structs(
 				)
 
 				if tag == NK_EXTERN_TYPE {
-					words := repr_words.get(sname)
+					// A user extern type is a C pointer: the standard library's
+					// layouts, looked up by name, do not apply to it.
+					words := if is_std { repr_words.get(sname) } else { null }
 
 					// An extern type with no `ms-repr` line is a runtime object handle:
 					// one word the runtime owns, passed to it by value.
@@ -200,6 +202,10 @@ export fn register_project_structs(
 						cx.hir.structs[sid.to_int()].field_names = ["word"]
 						cx.hir.structs[sid.to_int()].field_types = [TY_INT]
 						cx.hir.structs[sid.to_int()].is_word = true
+
+						// One the program declares is a C pointer: C owns it, so it is
+						// never dropped.
+						cx.hir.structs[sid.to_int()].is_foreign = not is_std
 					} else if words != null and words > 0 {
 						var fnames = List[String]()
 						var ftypes = List[UInt32]()

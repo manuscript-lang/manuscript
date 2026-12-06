@@ -3,6 +3,8 @@
 // C-ABI type layout engine and Cranelift function signature builders.
 import (
 	CL_EXT_NONE,
+	CL_EXT_S,
+	CL_EXT_U,
 	CL_F32,
 	CL_F64,
 	CL_I16,
@@ -12,6 +14,7 @@ import (
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret from "./cl_ffi.ms",
+	C_EXT_SIGN, C_EXT_ZERO, c_ext from "@mir/c_call.ms",
 	described_count,
 	described_kinds,
 	is_desc_kind,
@@ -487,6 +490,15 @@ fn declare_raw_nullable_params(c UInt64, sig, nty UInt32) Void {
 	}
 }
 
+// The Cranelift extension for the one `c_ext` gives a C argument.
+fn cl_ext(ty UInt32) UInt32 {
+	ext := c_ext(ty)
+	if ext == C_EXT_ZERO { return CL_EXT_U }
+	if ext == C_EXT_SIGN { return CL_EXT_S }
+
+	return CL_EXT_NONE
+}
+
 // Extern "C" / msrt_* / msstd_* signature matching emit_llvm.ms.
 export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 	sig := ms_cl_sig_new(c)
@@ -529,7 +541,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		} else if is_var {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		} else if is_extern_direct(pty) {
-			ms_cl_sig_param(c, sig, cl_scalar_ty(pty), CL_EXT_NONE)
+			ms_cl_sig_param(c, sig, cl_scalar_ty(pty), cl_ext(pty))
 		} else if pty >= MIR_TY_NULLABLE_BASE {
 			inner_id := pty - MIR_TY_NULLABLE_BASE
 

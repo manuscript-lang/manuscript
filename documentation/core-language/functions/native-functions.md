@@ -22,6 +22,8 @@ test "an extern calls the native symbol" {
 }
 ```
 
+An `extern type` declared in your program is a C pointer that C owns: it is passed to and from externs as is, and Manuscript never frees it. Release it by calling the C function that does, such as `fclose`.
+
 An extern has no body. It may be exported. It cannot be generic, take defaults or `var` parameters, or be a method.
 
 Pass `--link <file>` (repeatable) to `ms build`, `ms run`, `ms test`, or `ms bench` to link an object file or static library that defines `extern fn` symbols.
