@@ -136,6 +136,7 @@ export HK_LIST_SORT_CMP UInt8 := 133  // a=list_ptr_expr, b=compare_fn_expr (ty=
 export HK_LIST_INSERT UInt8 := 130  // a=list_ptr_expr, b=extra_idx -> [idx_expr, val_expr] (ty=TY_VOID)
 export HK_MAP_ELEM_ADDR UInt8 := 137  // a=map_ptr_expr, b=key_expr (ty=val_ty)
 export HK_INLINE_SCOPE UInt8 := 138  // a=inline_scope_idx, b=inner_expr (ty=inner_expr's ty)
+export HK_LIST_SPLICE UInt8 := 139  // a=list_ptr_expr, b=extra_idx -> [start_expr, count_expr, repl_expr] (ty=TY_VOID)
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1

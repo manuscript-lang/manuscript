@@ -892,6 +892,7 @@ fn var Checker.emit_close_for_val(
 		kt := self.map_key(ty)
 		vt := self.map_val(ty)
 		klty := self.intern_list_ty(kt)
+		_vlty := self.intern_list_ty(vt)
 		tag_n := self.hir.tags.length()
 		ks_id := self.declare_temp(f"__cmk_{tag_n}", klty, false)
 		idx_id := self.declare_temp(f"__cmi_{tag_n}", TY_INT, true)

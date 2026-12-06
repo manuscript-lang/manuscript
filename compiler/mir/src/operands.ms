@@ -55,6 +55,7 @@ import (
 	MOP_LIST_SET,
 	MOP_LIST_SORT,
 	MOP_LIST_SORT_CMP,
+	MOP_LIST_SPLICE,
 	MOP_LOCAL_STORE,
 	MOP_MAP_CLEAR,
 	MOP_MAP_CLONE,
@@ -227,7 +228,7 @@ export fn is_binary_val_op(op UInt8) Bool {
 
 // The map pointer in `a` and three operands in the extra table.
 export fn is_extra_triple_val_op(op UInt8) Bool {
-	return op == MOP_MAP_UPDATE or op == MOP_STR_SCALAR_AT
+	return op == MOP_MAP_UPDATE or op == MOP_STR_SCALAR_AT or op == MOP_LIST_SPLICE
 }
 
 export fn is_extra_pair_val_op(op UInt8) Bool {

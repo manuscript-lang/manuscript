@@ -29,6 +29,7 @@ import (
 	HK_LIST_SET,
 	HK_LIST_SORT,
 	HK_LIST_SORT_CMP,
+	HK_LIST_SPLICE,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -628,10 +629,18 @@ fn emit_list_mutator(
 		return emit_list_truncate(cx, recv_local, recv_val, ptr_h, rty, args[0], span)
 	}
 
-	if (
-		(mname == "splice" and argc == 3 or mname == "drain" and argc == 2)
-		and has_place
-	) {
+	if mname == "splice" and argc == 3 and has_place {
+		p := list_place(cx, recv_local, ptr_h, rty, span.clone())
+		sh := coerce_expr(cx, args[0], TY_INT, span.clone())
+		ch := coerce_expr(cx, args[1], TY_INT, span.clone())
+		rh := coerce_expr(cx, args[2], rty, span.clone())
+		hex := cx.hir.push_extra(sh)
+		_c := cx.hir.push_extra(ch)
+		_r := cx.hir.push_extra(rh)
+		return cx.hir.add_node(HK_LIST_SPLICE, TY_VOID, p, hex, span)
+	}
+
+	if mname == "drain" and argc == 2 and has_place {
 		tag_n := cx.hir.tags.length()
 		var eff_recv_val = recv_val
 		var eff_ptr_h = ptr_h

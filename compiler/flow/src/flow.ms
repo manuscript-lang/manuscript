@@ -66,6 +66,7 @@ import (
 	HK_LIST_SET,
 	HK_LIST_SORT,
 	HK_LIST_SORT_CMP,
+	HK_LIST_SPLICE,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
@@ -1138,6 +1139,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		self.operand(self.hir.extra[ex + 1], USE_TAKE)
 		self.operand(self.hir.extra[ex + 2], USE_READ)
 		self.operand(lhs, USE_MUTATE)
+		return
+	}
+
+	if tag == HK_LIST_SPLICE {
+		ex := rhs.to_int()
+		self.operand(self.hir.extra[ex], USE_READ)
+		self.operand(self.hir.extra[ex + 1], USE_READ)
+		self.operand(self.hir.extra[ex + 2], USE_TAKE)
+		self.operand(lhs, USE_MUTATE)
+		self.emit(FE_UNWIND, NO_PLACE, id)
 		return
 	}
 
