@@ -12,7 +12,7 @@ Implemented, 2026-11-16, on `main` at 15a1261b. Supersedes the closed #4207 (cac
 
 ## Problem
 
-Measured with an `LD_PRELOAD` counter on `clock_gettime` over 20k requests of `bench/perf/http-tail/server.ms` (no timeout set), outside the idle spin:
+Measured with an `LD_PRELOAD` counter on `clock_gettime` over 20k requests of `bench/perf/http-tail/server.mn` (no timeout set), outside the idle spin:
 
 - `Pending.started: Instant::now()` in `begin_request`: 1 per request. It is read only when a timeout is set (`exchange.rs`: `deadline`, `late`); otherwise it is dead.
 - `Reactor::with_date` reads `SystemTime::now()` on every response: 1 per request.

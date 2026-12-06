@@ -2,4 +2,4 @@ check
 --only
 lint
 --fix
-main.ms
+main.mn

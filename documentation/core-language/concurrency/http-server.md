@@ -7,15 +7,15 @@ weight = 3
 
 Use `serve` to run an HTTP handler, then test it with the same client APIs your application uses. This complete test starts a server on a free local port, makes one request and checks its response. The server closes when the test ends.
 
-Save as `server_test.ms` and run `ms test server_test.ms`:
+Save as `server_test.mn` and run `mn test server_test.mn`:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    fetch from "@std/net/fetch.ms",
-    buffered, text from "@std/net/http.ms",
-    serve from "@std/net/net.ms",
-    expect_equal from "@std/test/test.ms",
+    fetch from "@std/net/fetch.mn",
+    buffered, text from "@std/net/http.mn",
+    serve from "@std/net/net.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 test "serve a greeting" {
@@ -58,10 +58,10 @@ The accept loop is a promise. Each accepted connection becomes a promise of its 
 The handler, the router and everything they capture are built once and only read by every thread, so a handler cannot change shared state. State that changes across requests lives in one owner promise that handlers write to through a `pipe`:
 
 - A pipe's reader ends as soon as no writer is open. The function that starts the owner keeps one `gate` writer open until the server has closed, and each handler calls `writer()` for its own end ([pipes](streams.md#pipes)).
-- A pipe carries any value, so a request that needs an answer, or a client that wants pushes, sends the owner a record holding its own `WriteStream`. The owner keeps that writer and writes to it whenever it likes. A websocket or connection end belongs to its handler's thread, so the handler wraps it with `forward` from `@std/io/forward.ms` first: `forward(output)` returns a writer any thread may use, and a task on the handler's thread copies its writes to the real stream. Closing every writer the owner holds ends the clients' side.
+- A pipe carries any value, so a request that needs an answer, or a client that wants pushes, sends the owner a record holding its own `WriteStream`. The owner keeps that writer and writes to it whenever it likes. A websocket or connection end belongs to its handler's thread, so the handler wraps it with `forward` from `@std/io/forward.mn` first: `forward(output)` returns a writer any thread may use, and a task on the handler's thread copies its writes to the real stream. Closing every writer the owner holds ends the clients' side.
 
 A fault in a handler ends only that request, and the connection answers 500. Request-scoped writes through `HttpExchange` (`send`, `send_headers`, `read`, `close`) are `var fn`, since an exchange belongs to one handler.
 
 ## Testing routes without a socket
 
-Use `Router.call` to test routing and response behavior directly. Keep a loopback test like the one above for the network boundary. See the [router API](../../standard-library/reference/net/router.ms.md).
+Use `Router.call` to test routing and response behavior directly. Keep a loopback test like the one above for the network boundary. See the [router API](../../standard-library/reference/net/router.mn.md).

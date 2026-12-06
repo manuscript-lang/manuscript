@@ -1,6 +1,6 @@
 {
   "before": {
-    "regex_cardinality_bench.ms::regex.cardinality.named.whole.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.whole.hit": [
       49.70049463268684,
       40.157187647489316,
       37.89622639841689,
@@ -9,7 +9,7 @@
       37.977535104046176,
       47.263971498005866
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.whole.long_miss": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.whole.long_miss": [
       49.237111319501984,
       50.10940495602535,
       38.5975372619456,
@@ -18,7 +18,7 @@
       39.93025605800569,
       38.9220020121366
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.named.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.named.hit": [
       457.33670459138403,
       610.7167286362989,
       390.5442324486745,
@@ -27,7 +27,7 @@
       408.0737043448606,
       399.7054075672843
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.anonymous.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.anonymous.hit": [
       327.66984846701223,
       313.21195323299673,
       252.44091805254985,
@@ -36,7 +36,7 @@
       270.45005047393056,
       270.6244872173027
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.anonymous.long_miss": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.anonymous.long_miss": [
       158342.3896882494,
       166653.08923884513,
       157820.10668229777,
@@ -45,7 +45,7 @@
       163620.87692307692,
       156572.23821989528
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.late.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.late.hit": [
       2541.653038532267,
       2563.632072748268,
       2626.4863024265533,
@@ -54,7 +54,7 @@
       2698.3603043307003,
       2927.8256550467077
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.late.miss": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.late.miss": [
       159.89747202205416,
       141.324042595809,
       166.213318,
@@ -65,7 +65,7 @@
     ]
   },
   "after": {
-    "regex_cardinality_bench.ms::regex.cardinality.named.whole.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.whole.hit": [
       38.434455032601754,
       41.56936351000008,
       38.516689417333424,
@@ -74,7 +74,7 @@
       45.701923518355954,
       38.166610224157395
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.whole.long_miss": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.whole.long_miss": [
       38.460015406506386,
       62.283548193880335,
       38.1478526589143,
@@ -83,7 +83,7 @@
       44.64729604012909,
       41.05531938003675
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.named.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.named.hit": [
       409.02576779917996,
       402.2258194972519,
       472.5507428416577,
@@ -92,7 +92,7 @@
       397.31046089791045,
       382.1080331719818
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.anonymous.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.anonymous.hit": [
       48.25262696954111,
       49.07126690094705,
       51.48965970138974,
@@ -101,7 +101,7 @@
       47.274403863593015,
       47.753086900151885
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.anonymous.long_miss": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.anonymous.long_miss": [
       47.4555732359363,
       53.41021944766256,
       48.978493111943386,
@@ -110,7 +110,7 @@
       47.83014784303417,
       49.998056407515655
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.late.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.late.hit": [
       2542.6505362744106,
       2552.9745265841225,
       2346.994565106348,
@@ -119,7 +119,7 @@
       2316.3339150452994,
       2375.739756576958
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.late.miss": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.late.miss": [
       209.13965497920663,
       210.61188409750505,
       214.61822646765881,

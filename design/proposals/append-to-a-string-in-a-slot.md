@@ -2,7 +2,7 @@
 
 ## Summary
 
-- Problem: `b += f"line {i}\n"` in a loop is quadratic when `b` lives in a slot (a call that can fault is live while it is owned): 200,000 appends took 40 s and `bench/perf/suite/gen.ms` ran over 20 minutes.
+- Problem: `b += f"line {i}\n"` in a loop is quadratic when `b` lives in a slot (a call that can fault is live while it is owned): 200,000 appends took 40 s and `bench/perf/suite/gen.mn` ran over 20 minutes.
 - Change: a late `strfuse` run lifts the slot's `take` in front of the concat so the existing fusion grows the string in place; 200,000 appends take 9 ms.
 - Decision requested: none; behavior is unchanged.
 
@@ -36,6 +36,6 @@ The second run exposed `msrt_bytes_concat_grow` returning a view unchanged when 
 
 ## Measurement
 
-`gen.ms` at scale 1: over 20 minutes before (each of the five 20 MB files took about 6 minutes), 1.5 s after. A loop of f-string appends: 25k 168 ms, 50k 1 s, 100k 8 s, 200k 37 s before; 1, 1, 4 and 9 ms after.
+`gen.mn` at scale 1: over 20 minutes before (each of the five 20 MB files took about 6 minutes), 1.5 s after. A loop of f-string appends: 25k 168 ms, 50k 1 s, 100k 8 s, 200k 37 s before; 1, 1, 4 and 9 ms after.
 
 Instruction counts (callgrind, release `ms` from main against this change): `lz` unchanged (688.8M against 689.2M), `strings` -0.5% (1,703.3M against 1,694.0M), the guards within 1% in either direction. A first version of the change cost `strings` +2.7%: the stdlib's own short appends (`pad_start`'s filler, `replace`'s output) were concats of strings small enough to be inline, and an append of an inline receiver went through the owned-block machinery (a part array, a join, a free) for nothing. `msrt_string_append` now hands a receiver that owns no block straight to `msrt_string_concat`, and `msrt_string_append_parts` skips the zeroing and length sum on its copy path.

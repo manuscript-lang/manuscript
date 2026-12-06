@@ -26,7 +26,7 @@
 
 Memory has three properties: who frees it, whether it can change, and how long a use lasts. A signature can already say read, change and take. It cannot say "the result keeps using this argument", the one cell of the grid that crosses a call. The compiler guesses it from the body (`own/result_borrows.c`, `own/escapes.c`), and guessing fails exactly where the body is not visible.
 
-Measured at `54bac8d7` (temporary counters, `ms check` per file, deduplicated):
+Measured at `54bac8d7` (temporary counters, `mn check` per file, deduplicated):
 - Bodied stdlib functions: about 45 return a part of an argument; the corpus (tests, bench, tools, docs, examples) has 367 of 11,503.
 - Callback parameters the body keeps or holds (`escapes.c`): about 20 in the stdlib and 37 in the corpus.
 - Result `move`: 359 stdlib lines (318 body-less natives), 2 in the corpus. One word, `move`, means "ownership leaves" on parameters and "new value" on results.
@@ -48,7 +48,7 @@ fn mixed(p Person, fresh Bool) String {
 }
 ```
 
-`ms check` on `mixed`: `this function returns a reference into its arguments at 13:14 but a new value here; return .clone() of the part there, or build a new value on every path`. The diagnostic exists only because the signature cannot say what the function does.
+`mn check` on `mixed`: `this function returns a reference into its arguments at 13:14 but a new value here; return .clone() of the part there, or build a new value on every path`. The diagnostic exists only because the signature cannot say what the function does.
 
 ## Proposed solution
 
@@ -74,7 +74,7 @@ fn(hold List[Int]) &Int?                         // function types carry both
 
 ## Detailed design
 
-**Syntax.** `hold` sits where `move` and `var` sit (a following `[` makes it a name, as in `fn hold[T](slot Int)`): before a parameter name, after `fn` for a receiver (`fn hold List[T].first()`), before `fn` in an interface (`hold fn first() &T?`), before a parameter type in a function type. A lambda takes its modes from the expected function type. It is a word only when a name or type follows, so `hold[T](slot Int)` in `net/router.ms:927` still parses. `hold` cannot combine with `move`. `var` and `hold` stay independent: `fn var hold Cache.get(key String) &V?` changes the cache during the call and keeps it frozen exclusively while the result lives (the LRU case). Result `move` is deleted everywhere, including function types and lambdas (`parse_type.c:210`, `parse_primary.c:374`); `lower/lower_temp.c:58` reads the type instead.
+**Syntax.** `hold` sits where `move` and `var` sit (a following `[` makes it a name, as in `fn hold[T](slot Int)`): before a parameter name, after `fn` for a receiver (`fn hold List[T].first()`), before `fn` in an interface (`hold fn first() &T?`), before a parameter type in a function type. A lambda takes its modes from the expected function type. It is a word only when a name or type follows, so `hold[T](slot Int)` in `net/router.mn:927` still parses. `hold` cannot combine with `move`. `var` and `hold` stay independent: `fn var hold Cache.get(key String) &V?` changes the cache during the call and keeps it frozen exclusively while the result lives (the LRU case). Result `move` is deleted everywhere, including function types and lambdas (`parse_type.c:210`, `parse_primary.c:374`); `lower/lower_temp.c:58` reads the type instead.
 
 **Calls.** The checker reads only the callee's signature. Each `hold` argument is frozen (no change, reassignment or move) until the last use of the result. A look cannot be stored in an owned place, captured by an escaping closure, passed to `move`, or sent over a pipe. A `hold` argument that is a temporary lives to the end of the statement, so its result cannot outlive it (`references.md`: move the whole temporary or clone). Moving a part out of a held argument is an error. A `&String` is accepted where a read-only `String` parameter is; `List[&String]` is a different type from `List[String]` (pointers, not owned elements), so `.clone()` each element to convert. `&` normalizes: `&&T` is `&T`, and `&` of a scalar is an error (scalars copy). A temporary `hold` argument lives to the end of the statement; a `for` header or `match` scrutinee lives across the loop or match body, so `for s in make().split(",")` works and `x := make().first()` does not.
 
@@ -84,13 +84,13 @@ fn(hold List[Int]) &Int?                         // function types carry both
 - A `hold` parameter no `&` result component uses is a lint, unless the result is an opaque handle that declares it. `hold` is also allowed with no `&` in the result (`promise` keeps its callback; the result type is an opaque stdlib handle), and then only freezes. `hold` on a parameter whose type owns nothing (`Int`) is an error. `hold` on a bare type parameter always freezes; `List.map` stays `fn(T) U` and owned, so no result depends on an instantiation. `&T` is read-only unless the sole `hold` source is `var`; two `hold` sources of which one is `var` is an error.
 - A plain parameter is read-only. Storing, returning or capturing it in an escaping closure is an error whose fix is `move` (resource and generic parameters, #6900) or `.clone()`. `x or d` can return `d`, so `get_or` holds both.
 
-**Callbacks.** A function is not an owned value (owner, 2026-11-25), so a parameter of function type takes no `move`, no `hold`, and `&fn` does not exist; writing one is an error. Whether a closure owns its captures is decided from what the callee does with the function (`kept` and `held` in `escapes.c`, extended so a function parameter handed to a callee that holds it in a kept result is kept) and from the result's fate (`result_escapes`), as `promise.ms:260` documents: `return promise(fn: ...)` owns, a promise waited locally borrows. An extern function keeps every function it is handed. The inference stays for function types only; it never decides a result borrow.
+**Callbacks.** A function is not an owned value (owner, 2026-11-25), so a parameter of function type takes no `move`, no `hold`, and `&fn` does not exist; writing one is an error. Whether a closure owns its captures is decided from what the callee does with the function (`kept` and `held` in `escapes.c`, extended so a function parameter handed to a callee that holds it in a kept result is kept) and from the result's fate (`result_escapes`), as `promise.mn:260` documents: `return promise(fn: ...)` owns, a promise waited locally borrows. An extern function keeps every function it is handed. The inference stays for function types only; it never decides a result borrow.
 
 **Interfaces and function types.** Modes and `&` are written positionally and must match exactly, as `var` and `move` do today. A call through a function value or interface whose result type contains `&` uses the borrowed-result ABI, which `references.md:28,84` ("always owns its result") and the static `ret_borrowed` reads in `lower_closure.c` and `lower_call.c` currently exclude; both change, and `&Iface` results go through the existing interface-view wrapper (`owned-interface-views.md`). An implementation that computes a fresh value cannot meet an operation returning `&T`; it returns a clone through a wrapper. A call through either owns its result unless the type contains `&`. Using a `hold` function as a plain function value is rejected, as `relays.c` does today.
 
 **Lowering.** `ret_borrowed` is the type containing `&`, no longer derived from a body walk (`lower_func.c:345-362`). Combinations the ABI cannot honor (a `&` result with a `move` parameter, a `&T?` over a boxed Optional) are check errors, not silent copies; per-component looks in `Result[&T, Error]` need the result ABI to carry which component borrows, since `MS_RESULT_BORROWED` today means every path. Both are stage 2 work with fixtures. `lower_temp.c:58` and the gate below use the predicate "type contains `&`".
 
-**Natives.** A body-less declaration in `src/stdlib/*.ms` writes `hold` and `&` like any function; the name list `native_result_borrows` is deleted (done). The `@borrows` comments in `src/runtime/core/*.h` stay for extern functions, whose signatures cannot say it. The `"get"` accessor list in `ms_own_native_get` is a separate fact and stays.
+**Natives.** A body-less declaration in `src/stdlib/*.mn` writes `hold` and `&` like any function; the name list `native_result_borrows` is deleted (done). The `@borrows` comments in `src/runtime/core/*.h` stay for extern functions, whose signatures cannot say it. The `"get"` accessor list in `ms_own_native_get` is a separate fact and stays.
 
 **Borrow-pass gate.** `ms_own_borrows` runs only when the stdlib declares a result `move` (`borrows.c:733`); it becomes "the stdlib declares any `&` result", with a reject fixture proving it fires.
 
@@ -135,7 +135,7 @@ No speed claim: code already returning a borrow is unchanged. The gain is that t
 | `src/compiler/own/result_borrows.c`, `escapes.c` | check bodies against declared modes; delete inference | `ctest`, conformance |
 | `src/compiler/own/borrows.c` | rewrite the result-`move` gate | reject fixture |
 | `src/compiler/natives`, `lower` | drop `@borrows`; `ret_borrowed` from the signature | native table test, e2e |
-| `src/stdlib/*.ms`, tests, docs | `hold` and `&` on about 45 stdlib, an unmeasured number of natives and 367 other functions; `move` on about 57 callbacks; 361 result `move` removed | `make conform`, `docs-check` |
+| `src/stdlib/*.mn`, tests, docs | `hold` and `&` on about 45 stdlib, an unmeasured number of natives and 367 other functions; `move` on about 57 callbacks; 361 result `move` removed | `make conform`, `docs-check` |
 | `src/compiler/lower` | `ret_borrowed` and temp rules from the type; function-value and interface ABI | e2e, reject fixtures |
 | `documentation/core-language/types/references.md`, functions pages | rewrite "returns a borrow without any marker", "a type cannot hold a view", "always owns its result" | `docs-check` |
 | `src/tooling`, `src/lsp`, `extensions/agent-skill` | print and complete `hold` and `&` | existing tests |
@@ -164,7 +164,7 @@ Programs that return a part of an argument gain `hold` and `&`; result `move` is
 
 ## Open questions
 
-- The word `hold` (recommended) or `keep`; it is already a function name in `net/router.ms:927`, which still parses.
+- The word `hold` (recommended) or `keep`; it is already a function name in `net/router.mn:927`, which still parses.
 - `List.slice` borrows only for plain-data elements today (`result_borrows.c:465`), which no signature can say. Recommended: `hold` and `&` for plain-data slices, a separate copying method for owning elements.
 - `Result[&T, Error]` needs per-component borrow information in the result ABI; confirm the cost in stage 2 before stage 5.
 - Two sources needing different lifetimes (the only case `hold` cannot say): none found in the stdlib or corpus; labels would be added if one appears.

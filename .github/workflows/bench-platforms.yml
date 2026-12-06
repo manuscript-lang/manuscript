@@ -2,7 +2,7 @@ name: Platform benchmarks
 
 # Manual runs only: builds `ms` with the C build natively on each platform, prints the bench/perf/strappend
 # table (String append and List growth against Rust) and three rounds of bench/perf/json (against Node and
-# serde_json), and the file, spawn and pipe timings of bench/perf/tools/platform_io.ms, so that a runtime change
+# serde_json), and the file, spawn and pipe timings of bench/perf/tools/platform_io.mn, so that a runtime change
 # can be checked on Linux, macOS and Windows before and after merging.
 on:
   workflow_dispatch:
@@ -33,9 +33,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/toolchain
+      - run: make stage0
       - run: cmake --preset ci
+        working-directory: .artifacts/stage0
       - run: cmake --build --preset ci
+        working-directory: .artifacts/stage0
       - run: cmake --build --preset ci --target llvm-lib
+        working-directory: .artifacts/stage0
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
         with:
@@ -56,23 +60,32 @@ jobs:
             Windows) powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name" ;;
           esac
       - name: Run bench/perf/strappend
+        working-directory: .artifacts/stage0
         shell: bash
         run: |
           ms=.artifacts/build/ci/src/cli/ms
+          # The C binary in the copy of the tree reads the older source spelling.
+          ext=ms
           if [ "$RUNNER_OS" = Windows ]; then ms="$ms.exe"; fi
-          MS="$PWD/$ms" "$PWD/$ms" run bench/perf/tools/strappend.ms -- 5 | tee strappend-${{ matrix.name }}.txt
+          MS="$PWD/$ms" "$PWD/$ms" run bench/perf/tools/strappend.mn -- 5 | tee strappend-${{ matrix.name }}.txt
       - name: Run bench/perf/json
+        working-directory: .artifacts/stage0
         shell: bash
         run: |
           ms=.artifacts/build/ci/src/cli/ms
+          # The C binary in the copy of the tree reads the older source spelling.
+          ext=ms
           if [ "$RUNNER_OS" = Windows ]; then ms="$ms.exe"; fi
           for _ in 1 2 3; do
-            MS="$PWD/$ms" "$PWD/$ms" run bench/perf/tools/json_bench.ms
+            MS="$PWD/$ms" "$PWD/$ms" run bench/perf/tools/json_bench.$ext
           done | tee json-${{ matrix.name }}.txt
       - name: Run the Rust control for platform_io
+        working-directory: .artifacts/stage0
         shell: bash
         run: |
           ms=.artifacts/build/ci/src/cli/ms
+          # The C binary in the copy of the tree reads the older source spelling.
+          ext=ms
           if [ "$RUNNER_OS" = Windows ]; then ms="$ms.exe"; fi
           linker=()
           if [ -n "${RUSTC_LINKER:-}" ]; then
@@ -81,17 +94,20 @@ jobs:
           rustc -O "${linker[@]}" -o platform_io_rust bench/perf/platform_io/main.rs
           ./platform_io_rust 2000 "$PWD/$ms" | tee platform-io-rust-${{ matrix.name }}.txt
       - name: Run bench/perf/tools/platform_io
+        working-directory: .artifacts/stage0
         timeout-minutes: 5
         run: |
           ms=.artifacts/build/ci/src/cli/ms
+          # The C binary in the copy of the tree reads the older source spelling.
+          ext=ms
           if [ "$RUNNER_OS" = Windows ]; then ms="$ms.exe"; fi
-          MS="$PWD/$ms" "$PWD/$ms" run bench/perf/tools/platform_io.ms | tee platform-io-${{ matrix.name }}.txt
+          MS="$PWD/$ms" "$PWD/$ms" run bench/perf/tools/platform_io.$ext | tee platform-io-${{ matrix.name }}.txt
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: bench-${{ matrix.name }}
           path: |
-            strappend-${{ matrix.name }}.txt
-            json-${{ matrix.name }}.txt
-            platform-io-${{ matrix.name }}.txt
-            platform-io-rust-${{ matrix.name }}.txt
+            .artifacts/stage0/strappend-${{ matrix.name }}.txt
+            .artifacts/stage0/json-${{ matrix.name }}.txt
+            .artifacts/stage0/platform-io-${{ matrix.name }}.txt
+            .artifacts/stage0/platform-io-rust-${{ matrix.name }}.txt

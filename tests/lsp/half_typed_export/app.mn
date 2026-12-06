@@ -1,0 +1,5 @@
+import twice from "./lib.mn"
+
+fn main() Void {
+	print(twice(2))
+}

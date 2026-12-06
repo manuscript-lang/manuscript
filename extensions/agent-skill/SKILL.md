@@ -1,6 +1,6 @@
 ---
 name: manuscript
-description: Write, check, test, and revise idiomatic Manuscript programs. Use for .ms source, Manuscript APIs, ownership, errors, streams, and compiler diagnostics.
+description: Write, check, test, and revise idiomatic Manuscript programs. Use for .mn source, Manuscript APIs, ownership, errors, streams, and compiler diagnostics.
 ---
 
 # Write Manuscript
@@ -44,11 +44,11 @@ fn tally(lines List[String]) Map[String, Int] {
 - **Short forms:** `print(x)`, not `stdout().write`. `0..n`, `[0].repeated(n)`, `.map`, `.filter`, `.any`, `.all`, `.sum()`, `xs.extend(ys)` instead of loops that build or accumulate. `x := if c { a } else { b }`, `m.get_or(k, d)`, `xs[i]`, `s.is_empty()`, `a.max(b)`, `for _round in` for an unused name, `"""` for multi-line text.
 - **Failure:** `T!` for what can fail, `return ok(v)` / `return error(Error("what"))`, `?` to propagate, and in a test `f()?` to read a Result. `T?` when absence is normal. Do not write `call().get()` as a statement (it faults on error): use `call()?` (`main` may return `Void!`), or `void call()` to ignore the outcome.
 - **Waiting:** no `async`. A waiting call returns a Promise already running; start several, `wait_all` them. Streams are read with `for line in stream | lines`. Share state through one owner and a pipe.
-- **Tests:** `test "name" { ... }` blocks beside the code, run by `ms test`.
+- **Tests:** `test "name" { ... }` blocks beside the code, run by `mn test`.
 
 ## Syntax card
 
-A body is a `{ ... }` block, formatted with tabs by `ms fmt`; indentation carries no meaning. A module contains imports and declarations; `main` is its entry point. Fields belong inside `type`; methods sit beside it with implicit `self`; `fn var` permits receiver mutation, `fn hold` returns a borrow of the receiver, `fn move` takes it.
+A body is a `{ ... }` block, formatted with tabs by `mn fmt`; indentation carries no meaning. A module contains imports and declarations; `main` is its entry point. Fields belong inside `type`; methods sit beside it with implicit `self`; `fn var` permits receiver mutation, `fn hold` returns a borrow of the receiver, `fn move` takes it.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -82,12 +82,12 @@ fn main() Void! {
 - Functions: `fn f(x Int, n Int = 1) Int { ... }`, called `f(2, n: 3)`; labels are optional. A one-expression body is `=>`: `fn double(x Int) Int => x * 2`. Closures: `x => x + 1` where a callback type is known, `(a, b) => a + b`, typed `fn(n Int) Int => n * 2`; a longer body is `x => { ... }` with explicit `return`. Function types are `fn(Int) Int`. Generics: `fn id[T](x T) T`, bounds `[T Comparable]`, several `[T Hashable & Clonable]`.
 - Control: `if`/`else if`/`else`, `while`, `for x in xs { ... }`, `for i in 0..n { ... }` (excludes n), `break`, `continue`, `and or not`. Early exits: `if c { return x }`. Expression form: `if c { a } else { b }`.
 - Collections need no import: `[1, 2]`, `Map[String, Int]()`, `Set[Int]()`, `{"a": 1}`. `m.get(k)` is an Optional borrow; `m.get_or(k, d)` has a fallback. A List has no `get`: `xs[i]` is the element (negative counts from the end; out of range faults), `xs.get_or(i, d)` has a fallback. `xs.slice(a, b)` is a borrowed Result that is an error when `b` is past the end (no clamping); `String.slice(a, b)` is a plain String. `xs.first()`, `m.keys()`, `s.split(",")` borrow their receiver: use them in place or `.clone()` to keep them.
-- Imports: `import name from "./other.ms"` and `import sqrt from "@std/math/math.ms"`; `export` shares a declaration; `ms search <name>` prints a name's import line.
+- Imports: `import name from "./other.mn"` and `import sqrt from "@std/math/math.mn"`; `export` shares a declaration; `mn search <name>` prints a name's import line.
 - `enum Choice { ... }` with cases `Empty` and `Value(n Int)`, built `Choice.Value(2)`, matched with arms `Empty =>`, `Value(n) =>`, `_ =>`. Keep `match` flat: bind with an early exit, use `?`, or call a small helper.
 - Text: `"plain"` never interpolates (braces are literal), `f"total {n}"` interpolates, `r"\d+"` is raw, `"""` and `r"""` open multi-line text on the next line.
-- Effects: a function is pure unless a comment permits what it reaches. `main` and `test` may do anything; any other function that prints, reads a file, the clock or the network needs `// ms: allow_effect std.console.write` (`std.fs.read`, `std.fs.write`, `std.clock.read`, `std.net...`) above it, and so does each caller on the way. Lint reports a missing one as a warning that names the exact line.
+- Effects: a function is pure unless a comment permits what it reaches. `main` and `test` may do anything; any other function that prints, reads a file, the clock or the network needs `// mn: allow_effect std.console.write` (`std.fs.read`, `std.fs.write`, `std.clock.read`, `std.net...`) above it, and so does each caller on the way. Lint reports a missing one as a warning that names the exact line.
 - Iteration over your own data: a record with a `&` field (a *look*) and `fn var next() &T?` works in `for` with no copies. There is no stdlib cursor type; write the record when you need one.
-- Not in the language: no `~ & | ^ << >>` operators (`bit_and`, `bit_or`, `bit_not`, `shift_left`, `shift_right` from `@std/math/math.ms`); no `let`, no `assert` (import `expect_equal`, `expect_true` from `@std/test/test.ms`, call with `?`), no `x is Case` (use `match`), no static or constructor methods (write a free function `new_store()`), no `fn var` on a free function (use `var` on the parameter), no `export` on methods (they travel with the type), no tuples (a `type`), no references to functions (a function is not a value to borrow or move). An unused binding is an error: write `_name`. Closeable values clean up at scope end; there is no GC.
+- Not in the language: no `~ & | ^ << >>` operators (`bit_and`, `bit_or`, `bit_not`, `shift_left`, `shift_right` from `@std/math/math.mn`); no `let`, no `assert` (import `expect_equal`, `expect_true` from `@std/test/test.mn`, call with `?`), no `x is Case` (use `match`), no static or constructor methods (write a free function `new_store()`), no `fn var` on a free function (use `var` on the parameter), no `export` on methods (they travel with the type), no tuples (a `type`), no references to functions (a function is not a value to borrow or move). An unused binding is an error: write `_name`. Closeable values clean up at scope end; there is no GC.
 
 ## Compiler rules
 
@@ -101,11 +101,11 @@ Four rules cover most compiler errors; an error that names one is that rule.
 ## References by task
 
 - Start here: [Idioms](references/idioms.md) (thirteen complete programs), [Standard calls](references/standard-calls.md) (every prelude call, exact), [Standard modules](references/standard-modules.md) (which `@std` module exports which names, for imports).
-- Language: [Program structure](references/program-structure.md), [Projects, ms.toml and packages](references/projects-and-packages.md), [Values and control](references/values-and-control.md), [Types and functions](references/types-and-functions.md).
+- Language: [Program structure](references/program-structure.md), [Projects, mn.toml and packages](references/projects-and-packages.md), [Values and control](references/values-and-control.md), [Types and functions](references/types-and-functions.md).
 - Data and failure: [Collections and pipelines](references/collections-and-pipelines.md), [Errors and optionals](references/errors-and-optionals.md), [Ownership and cleanup](references/ownership-and-cleanup.md).
 - Concurrency and services: [Effects and concurrency](references/effects-and-concurrency.md), [Servers and state](references/servers-and-state.md).
 - Checking: [Validation](references/validation.md) (the `ms` commands, tests, a wrong/right table of habits from other languages).
 
 ## Commands
 
-`ms check <file.ms>` reports types, formatting and lint together; `--test` also runs the tests and `--deny-warnings` fails on lint warnings. `ms fmt` formats, `ms run main.ms -- in.json out.json` runs with arguments, `ms test` runs `test` blocks. `ms search <words>` prints signatures and import lines; `ms help <code>` explains a diagnostic code. Inside a project the target defaults to `./ms.toml`.
+`mn check <file.mn>` reports types, formatting and lint together; `--test` also runs the tests and `--deny-warnings` fails on lint warnings. `mn fmt` formats, `mn run main.mn -- in.json out.json` runs with arguments, `mn test` runs `test` blocks. `mn search <words>` prints signatures and import lines; `mn help <code>` explains a diagnostic code. Inside a project the target defaults to `./mn.toml`.

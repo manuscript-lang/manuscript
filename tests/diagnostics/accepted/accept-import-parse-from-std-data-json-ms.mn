@@ -1,0 +1,8 @@
+// conform: tags=diagnostics
+// conform: phase=check
+import parse from "@std/data/json.mn"
+
+fn answer(parse Int) Int {
+	return parse
+}
+// expect-exit: 0

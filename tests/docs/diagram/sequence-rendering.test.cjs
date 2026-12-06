@@ -7,11 +7,11 @@ const note = kind => [kind, kind, -1, []];
 function model(flows) {
   const e = flows.map((flow, i) => [0, 'fn', `f${i}`, 1, 0, [], '', 0,
     [], [], [], 0, flow, 1, 2, `f${i}`]);
-  const p = purePage({f: ['main.ms'], m: [[0, []]], e});
+  const p = purePage({f: ['main.mn'], m: [[0, []]], e});
   return {p, events: (depth = 3, all = false) => p.sequenceEvents(p.D.entities[0], depth, all).ev};
 }
-const msg = (from, to) => ({t: 'msg', from: `main.ms#fn#f${from}`, to: `main.ms#fn#f${to}`, label: `f${to}()`});
-const ret = (from, to) => ({t: 'ret', from: `main.ms#fn#f${from}`, to: `main.ms#fn#f${to}`});
+const msg = (from, to) => ({t: 'msg', from: `main.mn#fn#f${from}`, to: `main.mn#fn#f${to}`, label: `f${to}()`});
+const ret = (from, to) => ({t: 'ret', from: `main.mn#fn#f${from}`, to: `main.mn#fn#f${to}`});
 
 test('leaf and sibling calls each return before the next call', () => {
   const {events} = model([[call(1), call(2)], [], []]);
@@ -32,10 +32,10 @@ test('recursive and mutually recursive calls remain bounded and return', () => {
 
 test('callee notes retain a single return and native visibility stays optional', () => {
   const {events} = model([[call(1)], [note('branch'), note('native')]]);
-  const branch = {t: 'note', at: 'main.ms#fn#f1', dp: 0, label: 'branch'};
+  const branch = {t: 'note', at: 'main.mn#fn#f1', dp: 0, label: 'branch'};
   assert.deepEqual(events(), [msg(0, 1), branch, ret(1, 0)]);
   assert.deepEqual(events(3, true), [msg(0, 1), branch,
-    {t: 'msg', from: 'main.ms#fn#f1', to: 'stdlib', label: 'native'}, ret(1, 0)]);
+    {t: 'msg', from: 'main.mn#fn#f1', to: 'stdlib', label: 'native'}, ret(1, 0)]);
 });
 
 test('participant cap keeps calls balanced', () => {

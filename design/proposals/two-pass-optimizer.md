@@ -12,7 +12,7 @@ Proposal, 2026-11-24, checked against `eeedac8f`. After stage 0 landed (#6845) t
 
 ## Problem
 
-Measured on a 7-line program importing `@std/data/yaml.ms` (`ms emit --opt`, after #6834: 2.2G instructions):
+Measured on a 7-line program importing `@std/data/yaml.mn` (`ms emit --opt`, after #6834: 2.2G instructions):
 
 - MIR instructions after each stage: lowering 8.4K, after early simplify/copyelim/probe/inline 13.8K, after `fastpaths` 59.8K (4x, from inlining the view, bytes and string fast paths), after function passes 45.8K, final 49.6K.
 - Function passes ran 116, 62 and 38 functions in rounds 1 to 3. Wall time by pass over three rounds: simplify 118 ms, range 80 ms, copyelim 24 ms. A change by one pass makes the next walk the whole function again.
@@ -63,6 +63,6 @@ Ownership and range fit the two walks because both are dominator-ordered (range,
 2. Forward walk replacing simplify core and CSE (dominator-scoped); gate: perf suite instruction counts no worse than the latest `bench/perf` baseline.
 3. Range folded into the forward walk; gate: count of proofs lost against the fixpoint, each regained or justified.
 4. Backward walk; gate: conform, ownership tests.
-5. Bottom-up inlining, template-once expansion, delete `function_round`; gate: optimizer share of `ms build --build-type Debug` below 5%.
+5. Bottom-up inlining, template-once expansion, delete `function_round`; gate: optimizer share of `mn build --build-type Debug` below 5%.
 
 Each stage lands green as its own stacked PR. Target: function passes about 3x fewer instruction visits, optimizer about 4% of a Debug build (hypothesis; Stage 5 reports the measurement).

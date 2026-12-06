@@ -8,7 +8,7 @@ Both compiler binaries were built from the same Rust sources with `CARGO_PROFILE
 
 The same source calls the public `multipart_parts(from_bytes(...))` API. Input construction is outside the timer; each operation includes the owned input-body copy. Every run checks the returned part count, body sizes, a payload byte, and an exact total returned-byte count. `MS_THREADS=1` for both binaries. Seven alternating process pairs per case follow one warmup process per binary. Each process repeats the same case: twice for 1 MiB/1 KiB, once for 4 and 8 MiB/1 KiB, three times for 4 MiB/64 KiB, 100,000 times for the 128-byte control, 5,000 times for the 64 KiB control, and 1,000 times for 100 small parts.
 
-The reusable [benchmark cases](../mime_bench.ms) cover both fragmented sizes, the default 64 KiB source chunks, neighboring small/single-chunk/many-part controls, and limit rejection. Run `ms bench bench/perf/stdlib/mime_bench.ms --json --samples 7`; use an explicit baseline and candidate compiler and alternate their order. Raw samples, workload source, binary hashes, build logs and provenance stay outside the repository.
+The reusable [benchmark cases](../mime_bench.mn) cover both fragmented sizes, the default 64 KiB source chunks, neighboring small/single-chunk/many-part controls, and limit rejection. Run `mn bench bench/perf/stdlib/mime_bench.mn --json --samples 7`; use an explicit baseline and candidate compiler and alternate their order. Raw samples, workload source, binary hashes, build logs and provenance stay outside the repository.
 
 ## Results
 

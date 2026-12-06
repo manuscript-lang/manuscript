@@ -6,5 +6,5 @@ Decision: `Logger` (a concrete `type`, so ``info[F Data = Void](message String, 
 
 Because promises only read their captures and `Shared` is gone, one transport is never mutated concurrently. `Logger` is `Closeable`: `move fn close() Void!` moves and closes its own transport on every scope exit.
 
-Apply when: changing `Logger`, `Transport`, or `@std/log.ms`.
-Verify: `tests/lang/stdlib/log.ms` ("loggers on several threads never interleave").
+Apply when: changing `Logger`, `Transport`, or `@std/log.mn`.
+Verify: `tests/lang/stdlib/log.mn` ("loggers on several threads never interleave").

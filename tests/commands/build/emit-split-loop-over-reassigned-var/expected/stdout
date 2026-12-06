@@ -1,5 +1,5 @@
 module "main"
-file 0 "src/main.ms"
+file 0 "src/main.mn"
 extern @msrt_unwinding() -> bool leaf unwinding
 extern @msrt_unwinding_pause() -> void
 extern @msrt_unwinding_resume() -> void

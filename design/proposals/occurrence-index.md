@@ -8,7 +8,7 @@
 
 ## Status
 
-Implemented in stages on this branch, 2026-11-22. Direction (coordinator, relaying Chinmay): gaps are not acceptable, every command at parity; reuse a Manuscript index if one exists, otherwise build it. No Manuscript language-server port or index exists in this checkout (`src/ms` is empty, no `.ms` file implements one), so the index is C in the tooling layer, small and data-oriented.
+Implemented in stages on this branch, 2026-11-22. Direction (coordinator, relaying Chinmay): gaps are not acceptable, every command at parity; reuse a Manuscript index if one exists, otherwise build it. No Manuscript language-server port or index exists in this checkout (`src/ms` is empty, no `.mn` file implements one), so the index is C in the tooling layer, small and data-oriented.
 
 ## Problem
 
@@ -28,7 +28,7 @@ Entries are sorted by (file, offset, key) and de-duplicated on (file, offset, ke
 
 - Do nothing: leaves two commands short of parity, which the owner has ruled out.
 - Index the lowering instead of the syntax: lowering has no source positions for names.
-- Write it in Manuscript: the C driver cannot run `.ms` tooling yet (`src/ms` is empty), so this waits for that layer; the module is small and its data is flat arrays, so porting later is mechanical.
+- Write it in Manuscript: the C driver cannot run `.mn` tooling yet (`src/ms` is empty), so this waits for that layer; the module is small and its data is flat arrays, so porting later is mechanical.
 
 ## Testing
 

@@ -3,4 +3,4 @@ check
 lint
 --syntax
 guide.md
-fragment.ms
+fragment.mn

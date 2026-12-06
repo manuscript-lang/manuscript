@@ -11,7 +11,7 @@
       "tests": [
         {
           "index": 0,
-          "name": "many-arguments.ms::a constructor with many fields type checks",
+          "name": "many-arguments.mn::a constructor with many fields type checks",
           "status": "passed"
         }
       ],

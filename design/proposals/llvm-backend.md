@@ -21,7 +21,7 @@ The perf gaps on `bench/results.md` today (`for_list` 7x, `read_line` 10x vs Go)
 
 ## Proposal
 
-Add crate `ms-llvm`: lowers verified MIR to textual LLVM IR (`.ll`), compiles it with the system `clang` (`-O2`/`-O3`, `-c`) to an object, and hands the object to the existing linker driver. Selected by `ms build --backend llvm` (default `cranelift`).
+Add crate `ms-llvm`: lowers verified MIR to textual LLVM IR (`.ll`), compiles it with the system `clang` (`-O2`/`-O3`, `-c`) to an object, and hands the object to the existing linker driver. Selected by `mn build --backend llvm` (default `cranelift`).
 
 - No LLVM build-time dependency: no `inkwell`/`llvm-sys`, no LLVM in the `ms` binary or the Cargo lock, no license or size change. `clang` is needed only when the flag is used, and the driver already shells out to `cc`/`clang`.
 - Reuses `ms_clif::layout` (leaf flattening, memory layout) and the runtime ABI constants, so value representation and runtime calls cannot drift between backends. Stage 1 depends on `ms-clif` for these; moving layout into a shared crate is a follow-up only if it proves worth it.

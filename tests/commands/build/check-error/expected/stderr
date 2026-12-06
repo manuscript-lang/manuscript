@@ -1,4 +1,4 @@
-<DIR>/main.ms:2:14: type: expected Int, found String (in the initializer of 'x')
+<DIR>/main.mn:2:14: type: expected Int, found String (in the initializer of 'x')
    |
  2 |     x Int := "no"
    |              ^

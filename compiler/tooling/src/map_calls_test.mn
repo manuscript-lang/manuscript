@@ -1,0 +1,100 @@
+// mn: allow_effect std.fs.delete
+// mn: allow_effect std.fs.read
+// mn: allow_effect std.fs.write
+
+import (
+	canonicalize,
+	create_directory,
+	remove,
+	temporary_directory,
+	write_file from "@std/os/fs.mn",
+	dirname, join from "@std/os/path.mn",
+	expect_equal from "@std/test/test.mn",
+
+	map_project from "./map_calls.mn",
+	call_view from "./map_views.mn",
+	view_ascii from "./view_tree.mn",
+	check_project_hir_tests from "@hir/check_project.mn",
+	load_project_with_tests from "@project/loader.mn",
+)
+
+// The project calls (and, with `uses:`, the standard operations and constructors each
+// uses) as `mn map` draws them.
+test "draws the calls view of a checked project" {
+	path := canonicalize("../../tests/commands/map/diagram-ascii/input/mn.toml")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	model := map_project(graph, hir, dirname(path))
+	view := call_view(model, "calls", "", 3)
+	expect_equal(
+		view_ascii(view.root),
+		"CALLS VIEW\n|- main  [fn] src/main.mn:7\n|  |- parse_total  [fn] src/shapes.mn:20\n|  |  |- area  [fn] src/shapes.mn:9\n|  |  |- read_number  [fn] src/shapes.mn:13\n|  |  |  `- uses: Failure, Result[Int, Failure], String.clone, String.parse_int\n|  |  `- uses: Result[Int, Failure].get_or, Shape\n|  `- core.print  effects: std.console.write\n`- main total  [test] src/main.mn:13\n   |- parse_total  [fn] src/shapes.mn:20\n   |  |- area  [fn] src/shapes.mn:9\n   |  |- read_number  [fn] src/shapes.mn:13\n   |  |  `- uses: Failure, Result[Int, Failure], String.clone, String.parse_int\n   |  `- uses: Result[Int, Failure].get_or, Shape\n   `- test.expect_equal\n",
+	)?
+}
+
+test "draws the effects view: where each effect enters" {
+	path := canonicalize("../../tests/commands/map/diagram-effects/input/mn.toml")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	model := map_project(graph, hir, dirname(path))
+	view := call_view(model, "effects", "", 3)
+	expect_equal(
+		view_ascii(view.root),
+		"EFFECTS VIEW\n`- main  effects: std.console.write\n   `- core.print  effects: std.console.write\n",
+	)?
+}
+
+test "draws the errors view: who can fail and where ? passes errors up" {
+	path := canonicalize("../../tests/commands/map/diagram-errors/input/mn.toml")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	model := map_project(graph, hir, dirname(path))
+	view := call_view(model, "errors", "", 3)
+	expect_equal(
+		view_ascii(view.root),
+		"ERRORS VIEW\n|- main total  passes errors up with ? in 1 place\n`- read_number  can fail with Failure\n",
+	)?
+}
+
+// Effects describe what the program does when it runs: a function that prints has one,
+// a test that prints has none.
+test "a test carries no effects while a function that prints does" {
+	root := temporary_directory("ms-map-test-")?
+	write_file(
+		join([root.clone(), "mn.toml"]),
+		"[project]\nname = \"sample\"\nsource = \"./src\"\nentry = \"./src/main.mn\"\n",
+	).wait()?
+	create_directory(join([root.clone(), "src"]))?
+	write_file(
+		join([root.clone(), "src", "main.mn"]),
+		"fn main() Int {\n\tprint(\"hi\")\n\treturn 0\n}\n\ntest \"prints\" {\n\tmain()\n\tprint(\"in test\")\n}\n",
+	).wait()?
+
+	manifest := join([root.clone(), "mn.toml"])
+	graph := load_project_with_tests(manifest)?
+	hir := check_project_hir_tests(graph)
+	model := map_project(graph, hir, root.clone())
+	void remove(root, true)
+
+	for f in model.facts {
+		if f.kind == "fn" { expect_equal(f.effects, ["std.console.write"])? }
+		if f.kind == "test" { expect_equal(f.effects, [])? }
+	}
+
+	expect_equal(model.facts.length(), 2)?
+}
+
+// A function reaches what the standard functions it calls reach through their bodies
+// (`ReadStream.next` reads the clock to bound a read), and so does a function that
+// takes it as a value (`serve(handler: echo)`).
+test "effects follow standard bodies, methods and function references" {
+	path := canonicalize("../../examples/websocket-echo/mn.toml")?
+	graph := load_project_with_tests(path)?
+	hir := check_project_hir_tests(graph)
+	model := map_project(graph, hir, dirname(path))
+	view := call_view(model, "effects", "", 3)
+	expect_equal(
+		view_ascii(view.root),
+		"EFFECTS VIEW\n|- echo  effects: std.clock.read\n`- main  effects: std.clock.read, std.console.write, std.net.listen\n   |- core.print  effects: std.console.write\n   `- net.serve  effects: std.net.listen\n",
+	)?
+}

@@ -16,4 +16,4 @@ paths in their documented forms; output always uses `/` separators.
 Patterns are cleaned of `.` and empty segments (`./a`, `a//b`), with trailing `/` kept as a directories-only flag (links to directories count); relative patterns never match the root entry itself (`.*` lists only dotfiles).
 
 Apply when: changing filesystem glob traversal roots or relative result paths.
-Verify: `fs-glob-relative.ms` and `ctest --preset ci` (`relative_paths_keep_whole_components`, `glob_relative_roots_match_the_same_files_as_absolute_roots`, using an isolated child process cwd rather than mutating the test runner's cwd).
+Verify: `fs-glob-relative.mn` and `ctest --preset ci` (`relative_paths_keep_whole_components`, `glob_relative_roots_match_the_same_files_as_absolute_roots`, using an isolated child process cwd rather than mutating the test runner's cwd).

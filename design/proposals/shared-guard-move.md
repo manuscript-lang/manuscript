@@ -12,14 +12,14 @@ Status: **implemented** (2026-10-26, checked against `fe773726`). Direction (coo
 ## Problem
 
 - `close_call` (`crates/ms-lower/src/with.rs`) copied the guard before `var def close`, then dropped the copy.
-- `SharedGuard.close` (`stdlib/sync.ms`) ran `self.box.put(self.value)`, and `put` copied its borrowed argument.
+- `SharedGuard.close` (`stdlib/sync.mn`) ran `self.box.put(self.value)`, and `put` copied its borrowed argument.
 - `TaskGroup.results` forgot entries one at a time (`remove(0)`, a memmove of the whole registry each).
 - Non-goals: changing `lock` semantics, `Shared.get`, or `with` syntax.
 
 ## Design
 
 - `with` close (normal exit): for a `var def close` the binding's value is passed to `close` through its slot (a slotted `with var`) or moved into a temporary slot and moved back (no copy). The scope still drops what close leaves.
-- `Shared.put` (callable only from `@std/concurrency/sync.ms`) moves its argument bitwise. Its one caller, `SharedGuard.close`, clears `held` first.
+- `Shared.put` (callable only from `@std/concurrency/sync.mn`) moves its argument bitwise. Its one caller, `SharedGuard.close`, clears `held` first.
 - Glue for a record named `SharedGuard[..]` with fields `box, value, held`: drop and copy skip `value` when `held` is false. The cleanup-thunk copy in `close_call` is unchanged: it runs on faults and cancellation only.
 - `TaskGroup.results` collects the registry snapshot by index and drops the collected prefix once (`forget_first`).
 - Cancellation: unchanged. The guard's `with` cleanup closes it; a cancelled close leaves `held` set and the payload in the guard.
@@ -30,8 +30,8 @@ Status: **implemented** (2026-10-26, checked against `fe773726`). Direction (coo
 | --- | --- | --- |
 | `crates/ms-lower` `with.rs`, `sharedbuilder.rs` | close without copy; `put` moves | `shared-lock-large-payload`, existing `shared`, `tasks-*` |
 | `crates/ms-clif` `lower.rs` | closed-guard glue skips `value` | same |
-| `stdlib/tasks.ms` | `results` one pass | `shared-lock-large-payload` (20k tasks) |
-| `stdlib/sync.ms`, `ms-check`, docs | unchanged | n/a |
+| `stdlib/tasks.mn` | `results` one pass | `shared-lock-large-payload` (20k tasks) |
+| `stdlib/sync.mn`, `ms-check`, docs | unchanged | n/a |
 
 ## Alternatives
 

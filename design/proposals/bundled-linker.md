@@ -4,7 +4,7 @@ Status: **decided 2026-10-21** (owner direction: one bundled `lld` on every plat
 
 ## Problem
 
-`ms build` linked with the system C compiler driver (`cc`, `clang` on Windows). A machine without a C toolchain could not build any program.
+`mn build` linked with the system C compiler driver (`cc`, `clang` on Windows). A machine without a C toolchain could not build any program.
 
 ## Decision
 

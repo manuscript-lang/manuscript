@@ -12,8 +12,8 @@ Values that arrive over time travel on [streams](streams.md), which are pulled l
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    promise, wait_all from "@std/concurrency/promise.ms",
-    expect_equal from "@std/test/test.ms",
+    promise, wait_all from "@std/concurrency/promise.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 fn square(n Int) Int {
@@ -43,7 +43,7 @@ The test passes with the results in input order: `[9, 16]`. The two operations m
 
 Use a pipe to transfer owned values between promises without serializing them. Each writer owns its stream end, and one reader owns the receiving end; the [pipe example](streams.md#pipes) shows the lifetime of both.
 
-The terminal (raw mode and key events in `@std/io/io.ms`) belongs to the main thread: a promise on another thread that uses it faults with "only available on the main thread", so do terminal work in the main task and send it values.
+The terminal (raw mode and key events in `@std/io/io.mn`) belongs to the main thread: a promise on another thread that uses it faults with "only available on the main thread", so do terminal work in the main task and send it values.
 
 | Page | What you will learn |
 | --- | --- |
@@ -51,4 +51,4 @@ The terminal (raw mode and key events in `@std/io/io.ms`) belongs to the main th
 | [Streams and pipes](streams.md) | Read and write values over time, build pipelines, and pass values between promises. |
 | [HTTP server](http-server.md) | Serve on every core with one `serve` call. |
 
-For signatures and options, use the [promise](../../standard-library/reference/concurrency/promise.ms.md), [I/O](../../standard-library/reference/io/io.ms.md) and [network](../../standard-library/reference/net/net.ms.md) API pages.
+For signatures and options, use the [promise](../../standard-library/reference/concurrency/promise.mn.md), [I/O](../../standard-library/reference/io/io.mn.md) and [network](../../standard-library/reference/net/net.mn.md) API pages.

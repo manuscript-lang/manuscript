@@ -5,6 +5,6 @@
   "expected": {
     "exit_code": 134,
     "stdout": "5999\n5999\n1000\n80\n51\n",
-    "stderr": "Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt\n  at closure-passed-to-function-inlines.ms:25 in grow\n  at closure-passed-to-function-inlines.ms:40 in main\n"
+    "stderr": "Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt\n  at closure-passed-to-function-inlines.mn:25 in grow\n  at closure-passed-to-function-inlines.mn:40 in main\n"
   }
 }

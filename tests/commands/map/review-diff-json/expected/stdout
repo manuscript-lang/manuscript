@@ -34,7 +34,7 @@
           "perimeter",
           "added; reaches: + std.console.write",
           "3",
-          "src/shapes.ms:28",
+          "src/shapes.mn:28",
           "11"
         ],
         [
@@ -43,7 +43,7 @@
           "parse_total",
           "reaches: + std.console.write",
           "2",
-          "src/shapes.ms:20",
+          "src/shapes.mn:20",
           "13"
         ]
       ]
@@ -95,10 +95,10 @@
   ],
   "findings": [
     {
-      "id": "src/shapes.ms#fn#perimeter",
+      "id": "src/shapes.mn#fn#perimeter",
       "tier": "EFFECT+",
       "entity": "perimeter",
-      "where": "src/shapes.ms:28",
+      "where": "src/shapes.mn:28",
       "changes": [
         "added",
         "reaches: + std.console.write"
@@ -116,10 +116,10 @@
       "number": 1
     },
     {
-      "id": "src/shapes.ms#fn#parse_total",
+      "id": "src/shapes.mn#fn#parse_total",
       "tier": "EFFECT+",
       "entity": "parse_total",
-      "where": "src/shapes.ms:20",
+      "where": "src/shapes.mn:20",
       "changes": [
         "reaches: + std.console.write"
       ],

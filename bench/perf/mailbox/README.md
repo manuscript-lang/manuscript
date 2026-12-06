@@ -1,9 +1,9 @@
 # Scheduler mailbox traffic
 
-`main.ms` starts N short promise tasks from the main thread in rounds and waits for each, so every promise sends a start to a scheduler thread and an event back. It measures the cross-thread mail path (`sched.rs` `submit`, `post`, `take_events`, `next_pending`).
+`main.mn` starts N short promise tasks from the main thread in rounds and waits for each, so every promise sends a start to a scheduler thread and an event back. It measures the cross-thread mail path (`sched.rs` `submit`, `post`, `take_events`, `next_pending`).
 
 ```sh
-ms run bench/perf/mailbox/main.ms -- 100000 5 [window]
+mn run bench/perf/mailbox/main.mn -- 100000 5 [window]
 ```
 
 The `window` (default 64) is how many promises are in flight at once. Keep it small: with every promise alive at once each needs a fresh task stack (a guard `madvise` per promise), which hides the mail cost.

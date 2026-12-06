@@ -19,7 +19,7 @@ Status: **proposal** (2026-10-26, checked against `origin/main` after #1406). Di
       return keep(self.items)
   ```
 
-  fails `ms check` with `cannot move `self.items` out of `self`: only a whole variable can move; take an owned copy with `self.items.clone()`` (verified on `origin/main`).
+  fails `mn check` with `cannot move `self.items` out of `self`: only a whole variable can move; take an owned copy with `self.items.clone()`` (verified on `origin/main`).
 - The only way to give the payload back without a copy is therefore a runtime "already moved" state that the glue honors.
 - Non-goals: changing `lock` semantics, `with` syntax, or `Shared`.
 
@@ -39,7 +39,7 @@ Status: **proposal** (2026-10-26, checked against `origin/main` after #1406). Di
 | `crates/ms-check` contracts | `with` accepts an owned `close` | conformance fixture |
 | `crates/ms-lower` `with.rs` | pass the binding by move; thunk on unwind | existing `with` and `shared`/`tasks-*` fixtures |
 | `crates/ms-clif` `lower.rs` | delete `guard_held`/`copy_if` | same |
-| `stdlib/sync.ms` | drop `held`; plain move in `close` | `shared-lock-large-payload` |
+| `stdlib/sync.mn` | drop `held`; plain move in `close` | `shared-lock-large-payload` |
 | docs (`cleanup/closeable.md`) | owned close | `make docs` |
 
 ## Alternatives

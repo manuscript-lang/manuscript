@@ -14,4 +14,4 @@ Decision (Chinmay, 2026-11-09): code, examples, and docs use the shortest form t
 
 Apply when: writing examples, stdlib code, docs, or tests (leave `tests/checks/ownership-counts`, `bench/perf`, fuzz fixtures, and intentional verbose-form fixtures untouched).
 Evidence: `src/stdlib/`, `tests/lang/`.
-Verify: `ms fmt --check`, `make conform`, `make repo-check`.
+Verify: `mn fmt --check`, `make conform`, `make repo-check`.

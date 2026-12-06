@@ -1,4 +1,4 @@
 check
 --only
 types
-app/ms.toml
+app/mn.toml

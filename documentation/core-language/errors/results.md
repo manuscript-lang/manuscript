@@ -11,7 +11,7 @@ Return `ok(value: ...)` for success and `error(cause: ...)` for failure. Both ar
 
 ## Validate a value and show the outcome
 
-Save this as `quantity.ms` and run `ms run quantity.ms`:
+Save this as `quantity.mn` and run `mn run quantity.mn`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"Quantity: 3\nQuantity must be positive\n"} -->
 ```manuscript
@@ -48,7 +48,7 @@ Both calls return normally. The second returns an error value, and `show` choose
 
 ## Shorthand: `T!` and `T!E`
 
-`T!` is `Result[T, Error]` and `T!E` (with no space before `E`) is `Result[T, E]`, mirroring `T?` for optionals. Use `T!E` for a failure that is not an `Error`. `Result[T, E]` stays valid. `T!Error` says the same as `T!`, so `ms fmt` writes it as `T!`.
+`T!` is `Result[T, Error]` and `T!E` (with no space before `E`) is `Result[T, E]`, mirroring `T?` for optionals. Use `T!E` for a failure that is not an `Error`. `Result[T, E]` stays valid. `T!Error` says the same as `T!`, so `mn fmt` writes it as `T!`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -106,7 +106,7 @@ An `Error` fits most code. Use your own type as `E` when callers need typed payl
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import Decimal from "@std/math/decimal.ms"
+import Decimal from "@std/math/decimal.mn"
 
 enum DiscountError {
     InvalidPrice
@@ -131,7 +131,7 @@ The function validates inputs, returns an explicit error for each failure, and w
 
 This continues the declarations above:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.mn\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
 ```manuscript
 fn discount_message(price, percent Decimal) String {
     if value := discount(price, percent) {
@@ -161,7 +161,7 @@ This caller discards the cause. To use it, call `err()` after `is_error()`, or [
 
 This fragment uses `discount` above:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.mn\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
 ```manuscript
 price := discount(price: 20d, percent: 10d).get_or(0d)
 text := discount(price: 20d, percent: 10d).map(value => value.to_string())
@@ -175,7 +175,7 @@ Callbacks run sequentially in the caller's context; faults and cancellation prop
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-import Decimal from "@std/math/decimal.ms"
+import Decimal from "@std/math/decimal.mn"
 
 fn successful_price(outcome Result[Decimal, Error]) Decimal? {
     return outcome.to_optional()
@@ -188,7 +188,7 @@ To turn absence into an error, use [`ok_or`](../types/optionals.md#converting-ab
 
 A standalone call such as `discount(price: 20d, percent: 10d)` discards both outcomes, and the checker rejects it, including for `Result[Void, E]`. Handle it with `if v := x`, `?`, or return it. To ignore it deliberately, put `void` in front:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.mn\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
 ```manuscript
 void discount(price: 20d, percent: 10d)
 ```
@@ -199,7 +199,7 @@ The initializer still runs and the outcome is dropped unread. Several `void` sta
 
 `?` forwards the error type unchanged and never converts one. Translate a domain error with an ordinary function or `map_error`:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.mn\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
 ```manuscript
 fn discount_error(cause DiscountError) Error {
     return Error("discount failed", kind: "EINVAL")
@@ -210,6 +210,6 @@ fn discount_checked(price, percent Decimal) Decimal! {
 }
 ```
 
-Add context with `wrap_error(context, cause)` from `@std/core.ms`: `error(wrap_error("read config", cause))` reports `read config: <cause message>`, keeps the kind and details, and stores the original message in `details["cause"]`. `join_errors(errors)` combines several errors into one `Error` whose message holds theirs, one per line, with a `count` detail (none when the list is empty).
+Add context with `wrap_error(context, cause)` from `@std/core.mn`: `error(wrap_error("read config", cause))` reports `read config: <cause message>`, keeps the kind and details, and stores the original message in `details["cause"]`. `join_errors(errors)` combines several errors into one `Error` whose message holds theirs, one per line, with a `count` detail (none when the list is empty).
 
 Use [Optional](../types/optionals.md) for absence and [faults](faults.md) for broken invariants.

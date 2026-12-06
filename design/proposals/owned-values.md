@@ -22,7 +22,7 @@ Non-goals: changing scalar-indexed `length()`/indexing semantics; changing `Shar
 | `String` | 1 pointer to `StrObj {rc, drop, len, scalars, data, NUL}` | refcounted, shared (`ABI.md` §3) |
 | `Optional[String]` | nullable pointer, `KIND_SHARED` | refcounted |
 | `Queue[T]` | owned value (landed in #985) | owned, deep copy |
-| `Deque[T]` | Manuscript record over `List[Optional[T]]` (`stdlib/deque.ms`) | owned, independent copy |
+| `Deque[T]` | Manuscript record over `List[Optional[T]]` (`stdlib/deque.mn`) | owned, independent copy |
 
 So strings are the one ordinary-data type that still uses reference counting; `Queue` became an owned value in #985, so `Queue` and `Deque` copies are both independent. The lowering never emits retain (`grep retain crates/ms-lower/src` is empty): sharing of a string happens only inside `desc.copy` (`.clone()`) and inside runtime natives that return their input unchanged (`trimmed`, `retained` in `ms-rt/src/string.rs`, `ms-std-core`, `ms-std-net`).
 
@@ -67,8 +67,8 @@ Aggregates already cross the native ABI by pointer to the value (`*const VecVal`
 | `ms-lower` | string literals as constant triples; `Ty::STR` uses become multi-leaf; interpolation and concat build owned values; the new `StrView` type and `to_owned` insertion |
 | `ms-check` | lending marker for stdlib string methods; `OWNERSHIP.md` rule for view-to-owned |
 | `ms-mir` | `Str` multi-leaf in verifier/interpreter; `StrView`; optimizer rules that assume one-pointer strings (`copyelim`) |
-| `stdlib/*.ms`, `bindings.json` | no source change for owned operations; add lending annotations for view-returning operations |
-| `ms-std-*` crates and `ms-rt` (about 20 crates; `StrObj` appears in over 30 files; strings cross the native ABI as `i64` today) | signatures take `*const StrVal` and return via out pointer; `Optional[String]` results use flag plus out; C-string conversions explicit; `ms-std-core`, `json`, `regex`, `csv`, `fs`, `io`, `net`, `process`, `random`, `system`, `terminal`, `url`, `rt`; `stdlib/toml.ms` and `yaml.ms` need an audit of how they reach strings |
+| `stdlib/*.mn`, `bindings.json` | no source change for owned operations; add lending annotations for view-returning operations |
+| `ms-std-*` crates and `ms-rt` (about 20 crates; `StrObj` appears in over 30 files; strings cross the native ABI as `i64` today) | signatures take `*const StrVal` and return via out pointer; `Optional[String]` results use flag plus out; C-string conversions explicit; `ms-std-core`, `json`, `regex`, `csv`, `fs`, `io`, `net`, `process`, `random`, `system`, `terminal`, `url`, `rt`; `stdlib/toml.mn` and `yaml.mn` need an audit of how they reach strings |
 | MIR interpreter | `Val::Str(Rc<str>)` diverges from the native model and cannot catch ownership bugs; decide whether it models the three-leaf value or stays an oracle |
 
 ## 5. Alternatives considered
@@ -100,7 +100,7 @@ Gates for stage 3: no regression above noise on `competence`/`kernels`/`programs
 
 ## 8. Static copy budget (stage 1 data)
 
-`sh bench/perf/copy-report.sh target/release/ms <ms.toml>` counts `copy` instructions in the lowered MIR by type. On the benchmark programs: competence 11 copies (6 `str`, 1 `Item` record holding a string), kernels 8 (no strings), programs 7 (3 `opt<str>`, 1 `str`). Static counts are small, but the loop-resident ones decide the cost: the `strmap_10M` loop executes two `str` copies per iteration (`w := words.get(...)` copies the list element, then `m.add(w, ...)` copies it again to give the map an owned key), i.e. 20M retains today and 20M allocate-and-copy operations under unique ownership. The first is removable by binding the `let` as a lexical borrow (the ownership pass already classifies it so; lowering still copies); the second is semantically required (the map stores an owned key, as `entry(w.clone())` does in Rust). Dynamic counts are not yet measured.
+`sh bench/perf/copy-report.sh target/release/ms <mn.toml>` counts `copy` instructions in the lowered MIR by type. On the benchmark programs: competence 11 copies (6 `str`, 1 `Item` record holding a string), kernels 8 (no strings), programs 7 (3 `opt<str>`, 1 `str`). Static counts are small, but the loop-resident ones decide the cost: the `strmap_10M` loop executes two `str` copies per iteration (`w := words.get(...)` copies the list element, then `m.add(w, ...)` copies it again to give the map an owned key), i.e. 20M retains today and 20M allocate-and-copy operations under unique ownership. The first is removable by binding the `let` as a lexical borrow (the ownership pass already classifies it so; lowering still copies); the second is semantically required (the map stores an owned key, as `entry(w.clone())` does in Rust). Dynamic counts are not yet measured.
 
 ## 9. Decisions
 

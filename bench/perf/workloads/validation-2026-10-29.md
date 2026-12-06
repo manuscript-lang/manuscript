@@ -70,13 +70,13 @@ guide (`cargo xtask runtime`, then `cargo build --release --locked -p ms-cli`).
 Use a separate output directory, for example `.artifacts/release-config-controls`.
 For each of `c03-csv-group-sum` and `c05-calculator`, copy the three reference
 sources from `bench/agent/challenges/<name>/solutions/` into `<out>/<name>/`:
-Manuscript as `ms/src/main.ms`, Go as `go/main.go`, Rust as `rs/main.rs`; copy
-`bench/agent/templates/ms/ms.toml` into `ms/`. Build these exact binaries:
+Manuscript as `ms/src/main.mn`, Go as `go/main.go`, Rust as `rs/main.rs`; copy
+`bench/agent/templates/ms/mn.toml` into `ms/`. Build these exact binaries:
 
 ```sh
 # MS is an absolute path to the compiler; run each command in its language directory.
-"$MS" build ms.toml --build-type Release -o app
-"$MS" build ms.toml -o default-app
+"$MS" build mn.toml --build-type Release -o app
+"$MS" build mn.toml -o default-app
 go mod init x
 go build -buildvcs=false -o app .
 rustc -O -o app main.rs

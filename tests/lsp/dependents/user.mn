@@ -1,0 +1,5 @@
+import answer from "./shared.mn"
+
+fn main() Int {
+	return answer()
+}

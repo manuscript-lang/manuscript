@@ -8,7 +8,7 @@ const documentSelector = [
   { scheme: 'manuscript-stdlib', language: 'manuscript' },
 ];
 
-// The command line of a task: `check` and `lint` are the two steps of `ms check`, and `fmt` only checks.
+// The command line of a task: `check` and `lint` are the two steps of `mn check`, and `fmt` only checks.
 function taskArgs(operation, project) {
   if (operation === 'check') return ['check', '--only', 'types', project];
   if (operation === 'lint') return ['check', '--only', 'lint', project];
@@ -18,9 +18,9 @@ function taskArgs(operation, project) {
 
 async function activate(context) {
   const output = vscode.window.createOutputChannel('Manuscript', { log: true });
-  const watcher = vscode.workspace.createFileSystemWatcher('{**/*.ms,**/ms.toml}');
+  const watcher = vscode.workspace.createFileSystemWatcher('{**/*.mn,**/mn.toml}');
   context.subscriptions.push(output, watcher);
-  const serverPath = () => vscode.workspace.getConfiguration('manuscript').get('serverPath', 'ms');
+  const serverPath = () => vscode.workspace.getConfiguration('manuscript').get('serverPath', 'mn');
   let command = serverPath();
   const makeClient = () => new LanguageClient('manuscript', 'Manuscript', { command, args: ['lsp'] }, {
     documentSelector, synchronize: { fileEvents: watcher }, outputChannel: output,
@@ -80,7 +80,7 @@ async function activate(context) {
   if (vscode.tasks) context.subscriptions.push(vscode.tasks.registerTaskProvider('manuscript', {
     async provideTasks(token) {
       if (token?.isCancellationRequested) return [];
-      const manifests = await vscode.workspace.findFiles('**/ms.toml', '**/{node_modules,.git}/**', undefined, token);
+      const manifests = await vscode.workspace.findFiles('**/mn.toml', '**/{node_modules,.git}/**', undefined, token);
       if (token?.isCancellationRequested) return [];
       const tasks = [];
       for (const manifest of manifests) for (const operation of ['check', 'build', 'test', 'lint']) {

@@ -37,8 +37,8 @@ for line in file.reader() | lines | map(parse) {   // item is T; a failed next l
 | Component | Change | Test |
 | --- | --- | --- |
 | `ms-check` `stmts.rs`, `types.rs` | `for` over `ReadStream` (`Builtin::ReadStream`) | new checker tests: `break`, `try`, early return, a call expression held by the loop |
-| `stdlib/io/io.ms`, `streams.ms` | new core, stages, `Sink` renames | `tests/e2e/testdata/stdlib/stream-loops.ms` |
-| `stdlib/os/fs.ms`, `net/*.ms`, `os/process.ms`, `os/time.ms`, `data/*`, `crypto*`, `test/iotest.ms` | sinks `write`/`flush`, loops without `.wait()`, `Transform` over `List` | stdlib e2e fixtures |
+| `stdlib/io/io.mn`, `streams.mn` | new core, stages, `Sink` renames | `tests/e2e/testdata/stdlib/stream-loops.mn` |
+| `stdlib/os/fs.mn`, `net/*.mn`, `os/process.mn`, `os/time.mn`, `data/*`, `crypto*`, `test/iotest.mn` | sinks `write`/`flush`, loops without `.wait()`, `Transform` over `List` | stdlib e2e fixtures |
 | `ms-rt` `cells.rs`, `ms-lower` `natiface.rs`, `ms-check/src/stdlib.rs` | drop `msrt_cells_*` and the stream rows | `make conform` |
 | docs, `bench/`, `tests/`, `ms-repo-check/stream_names.rs`, wiki | `.wait()` and `put`/`drain` examples; supersede `stream-stages-pull-with-plain-calls` | `make repo-check`, `make docs` |
 
@@ -55,7 +55,7 @@ for line in file.reader() | lines | map(parse) {   // item is T; a failed next l
 User-level prototype of this shape on this checkout, 5 M items, ns per item: hand loop 1.6 to 2.6; 1 `map` 3.3 to 4.1; 3 `map` 9.5 to 11; `map` + `filter` 4.9 to 5.7. Dropping the `Result` changed nothing; assembly shows an indirect call and a write-back of the stage record per `next`. The ported stdlib measures `stream-map` 10 to 12, `stream-map3` 16 to 21, `stream-collect` 8 to 10, `stream-lines` 41 to 47 (see `bench/perf/streams/README.md`): about twice as fast as before, but short of the prototype because each stage still pays a `ReadStream` wrapper call and a closure call. Closing that gap is separate work.
 
 ## Risks
-- Migration size: 17 stdlib files, 104 files mention `ReadStream`, about 40 `.wait()` loops and 150 `.read()` uses. The port also found and fixed a lowering bug: an owned temporary held across a later `try` in the same call was copied instead of moved into a consumed parameter (`ms-lower` `call.rs`; fixture `owned-temp-before-try-argument.ms`).
+- Migration size: 17 stdlib files, 104 files mention `ReadStream`, about 40 `.wait()` loops and 150 `.read()` uses. The port also found and fixed a lowering bug: an owned temporary held across a later `try` in the same call was copied instead of moved into a consumed parameter (`ms-lower` `call.rs`; fixture `owned-temp-before-try-argument.mn`).
 - `for` requires a `Result`-returning function; `main() Unit` uses an explicit `next()` loop.
-- A waiting `write` waits above a high-water mark: pipe `capacity` (fixture `pipe.ms`) and 1 MiB for descriptors (checked by hand with a slow child process; no portable fixture).
+- A waiting `write` waits above a high-water mark: pipe `capacity` (fixture `pipe.mn`) and 1 MiB for descriptors (checked by hand with a slow child process; no portable fixture).
 - Close order and early exit need fixtures, and Linux, macOS and Windows stay at parity.

@@ -73,7 +73,7 @@ All four results are `7`. Arguments resolve left to right and labels do not rese
 - Arguments never skip a parameter because it has a default.
 - Values must be compatible with the parameter types under [type compatibility](../types/compatibility.md); labels never authorize conversions.
 
-`reduce(amount: amount, deduction: deduction)` binds the same as `reduce(amount, deduction)`. `ms fmt --drop-labels` removes `name: name` labels only when the call binds identically without them.
+`reduce(amount: amount, deduction: deduction)` binds the same as `reduce(amount, deduction)`. `mn fmt --drop-labels` removes `name: name` labels only when the call binds identically without them.
 
 The rule covers functions, generics, methods, library APIs, and constructors. A call through a function value, including a copy of a named function in a variable, is positional ([function values](function-values-and-closures.md)). A method's receiver is evaluated before its arguments and takes no positional slot. Constructor slots follow field declaration order. A zero-parameter function uses `()`. Function-type identity depends on ordered parameter types with their `var` markers and the result type; parameter names are not part of [type identity](function-values-and-closures.md).
 
@@ -142,7 +142,7 @@ A failed or nonreturning argument prevents later arguments and the call. Constru
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import panic from "@std/core.ms"
+import panic from "@std/core.mn"
 
 fn check_positive(value Int) Void {
     if not (value > 0) {

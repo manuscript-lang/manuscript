@@ -37,8 +37,8 @@ Proposal, 2026-10-28, checked against `origin/main` at `8f2c47fe9`. Direction (C
 | --- | --- | --- |
 | `ms-check` `classify.rs` | `List`/`Map`/`Set` class from elements | ownership accept/reject corpus |
 | `ms-check` `stmts.rs`, `walk.rs` | composite close fact, closable | same |
-| `ms-lower` `with.rs` | composite closer generation, `CloseKind` | `tests/e2e/testdata/stdlib/implicit-close-parts.ms` |
-| `stdlib/*.ms` | drop hand-written forwarding `close` bodies only where redundant (optional) | `make verify-full` |
+| `ms-lower` `with.rs` | composite closer generation, `CloseKind` | `tests/e2e/testdata/stdlib/implicit-close-parts.mn` |
+| `stdlib/*.mn` | drop hand-written forwarding `close` bodies only where redundant (optional) | `make verify-full` |
 | docs | `closeable.md`, `OWNERSHIP.md`: rules and order | docs checks |
 | `bench/perf/` | no-op evidence page | rerun, dated section |
 
@@ -46,7 +46,7 @@ Proposal, 2026-10-28, checked against `origin/main` at `8f2c47fe9`. Direction (C
 
 - Do nothing: user types and lists leak their `close()` bodies; hand-written forwarding stays the only way.
 - Runtime drop glue: complete, but runs suspending code from Rust drop paths.
-- `impl Closeable for List[T]` with a bound on `T` in `.ms`: elegant for lists but does not cover records, which need synthesis anyway.
+- `impl Closeable for List[T]` with a bound on `T` in `.mn`: elegant for lists but does not cover records, which need synthesis anyway.
 
 ## Risks
 
@@ -63,10 +63,10 @@ Proposal, 2026-10-28, checked against `origin/main` at `8f2c47fe9`. Direction (C
 
 ## Review changes (skeptical review, 2026-10-28)
 
-A reviewer ran the class change over about 4.6k corpus files (one file changes: `shared.ms:92`, `_held := [guard]`) and found these, all accepted:
+A reviewer ran the class change over about 4.6k corpus files (one file changes: `shared.mn:92`, `_held := [guard]`) and found these, all accepted:
 
 - **`derived_from_resource` exempts constructors.** Any call with a resource argument counts as "derived from" it, so `Holder(R(1))` is never registered. Constructors and list/map/set literals take ownership of their arguments, so they are no longer derivation; `group.spawn(..)` and reader wrappers stay.
-- **Order with `var def close`.** The own `close` runs first and may write back; the parts are then closed from the post-close value (the slot), like `close_replaced`. Whole-binding reassignment of a composite `var` closes the old composite (same path as `reassigns` in `implicit-close.ms`), and is tested. Field and element overwrite stay out of scope.
+- **Order with `var def close`.** The own `close` runs first and may write back; the parts are then closed from the post-close value (the slot), like `close_replaced`. Whole-binding reassignment of a composite `var` closes the old composite (same path as `reassigns` in `implicit-close.mn`), and is tested. Field and element overwrite stay out of scope.
 - **Idempotence.** Parts may see a second `close` after a forwarding hand-written one; `closeable.md` already requires idempotent close. The new tests use idempotent closes.
 - **`.clone()` of a Resource-class type is rejected** (today `R.clone()` is accepted and double-closes); `List[R].clone()` would otherwise join it.
 - **Generics.** An unconstrained `T` is `Move`, so a generic local `List[T]` is not registered even when instantiated with a resource; bound `T: Closeable` to opt in. Documented.

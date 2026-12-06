@@ -8,7 +8,7 @@
 
 ## Summary
 
-- Problem: `List[&T]` is only a spelling. `out.append(self.keys[c][at])` in `sorted.ms` clones each element; `SortedMap.keys()` copies 1000 keys as 1001 string clones although documented as views.
+- Problem: `List[&T]` is only a spelling. `out.append(self.keys[c][at])` in `sorted.mn` clones each element; `SortedMap.keys()` copies 1000 keys as 1001 string clones although documented as views.
 - Change: a list written `List[&T]` keeps shallow copies of its elements and never drops them. The checker is unchanged apart from tracking sources; lowering reads the written type.
 - Decision requested: the open questions at the end.
 
@@ -16,7 +16,7 @@
 
 - Measured (stats runtime, #6990): `for k in m.keys() { ... }` on a 1000-key `SortedMap[String, Int]` gives `string_clones=1001`; without the call, 1.
 - User code cannot build one: `out.append(xs[i])` into a `List[&String]` is rejected ("hidden copy, write `.clone()`"), and `.clone()` makes the list own a copy nothing frees correctly. Only runtime natives (`split`, `lines`, `chars`) return borrowed lists, and only because a `String` view has no capacity and is never freed.
-- Stdlib bodies skip the hidden-copy check, so `sorted.ms` compiles and copies silently.
+- Stdlib bodies skip the hidden-copy check, so `sorted.mn` compiles and copies silently.
 
 ## Proposed solution
 
@@ -56,7 +56,7 @@ An element of `List[&T]` has the layout of a `T` and is a bitwise copy of the ow
 | `src/compiler/check` | expose the written `&` of list args as a fact | check fixtures |
 | `src/compiler/lower` | declaration types to `borrowed` list type; append/insert/set without clone | run fixture, leak and valgrind runs |
 | `src/compiler/mir` | `borrowed` bit on the list type, `list.view` cast, glue drop frees buffer only | MIR verifier tests |
-| `src/stdlib/collections/sorted.ms` | keys/values/range/values build real borrowed lists | `string_clones` 1001 to 1 |
+| `src/stdlib/collections/sorted.mn` | keys/values/range/values build real borrowed lists | `string_clones` 1001 to 1 |
 | docs, wiki | `references.md`, wiki page | docs-check |
 
 ## Alternatives
@@ -67,7 +67,7 @@ An element of `List[&T]` has the layout of a `T` and is a bitwise copy of the ow
 
 ## Stages
 
-1. Spike behind tests: written `List[&T]` reaches lowering as a fact; MIR flag; append stores bitwise. Check: `sorted.ms` `keys()` shows 1 clone.
+1. Spike behind tests: written `List[&T]` reaches lowering as a fact; MIR flag; append stores bitwise. Check: `sorted.mn` `keys()` shows 1 clone.
 2. Ownership rules and rejection tests; `list.view` cast for read-only `List[T]` parameters.
 3. Move all four sorted APIs; docs and wiki; `split`, `lines`, `chars` use the same flag.
 

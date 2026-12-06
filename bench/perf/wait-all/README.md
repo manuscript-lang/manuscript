@@ -1,6 +1,6 @@
 # Pending promise fan-in
 
-`main.ms COUNT jitter|immediate [ordered]` creates COUNT promises, waits, and checks
+`main.mn COUNT jitter|immediate [ordered]` creates COUNT promises, waits, and checks
 both result count and input order. Jitter sleeps for `i % 5` milliseconds. Immediate
 work and small counts are neighboring-case controls. `ordered` retains the old
 list-order loop only as a performance control: it does **not** provide current
@@ -9,7 +9,7 @@ list-order loop only as a performance control: it does **not** provide current
 Build two revisions with the same compiler options, then alternate their binaries:
 
 ```sh
-MS_BACKEND=cranelift ms build bench/perf/wait-all/main.ms --build-type Release -o wait-all
+MS_BACKEND=cranelift mn build bench/perf/wait-all/main.mn --build-type Release -o wait-all
 MS_THREADS=4 ./wait-all 40000 jitter
 MS_THREADS=4 ./wait-all 16 jitter
 MS_THREADS=4 ./wait-all 40000 immediate
@@ -18,7 +18,7 @@ MS_THREADS=4 ./wait-all 40000 jitter ordered
 
 For runtime-only comparisons, build each revision with
 `cargo build --release --locked -p ms-native --features entry`, preserve the resulting
-`libms_native.a`, and set `MS_RT_LIB=/absolute/path/to/archive` for each `ms build`.
+`libms_native.a`, and set `MS_RT_LIB=/absolute/path/to/archive` for each `mn build`.
 The compiler must embed current stdlib declarations, including #2915's `wait_all`.
 Do not substitute a stale installed compiler. Run at least seven alternating pairs,
 check every exit status, and compare medians on one machine, not across hosts.

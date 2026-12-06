@@ -1,4 +1,4 @@
-  1. perimeter  (new effect)  src/shapes.ms:28
+  1. perimeter  (new effect)  src/shapes.mn:28
      New.
      Can now print (std.console.write) by calling core.print.
      3 functions call it, directly or through other calls.
@@ -7,7 +7,7 @@ WHY IT RANKS HERE
   score 11: added +1, effect_reach +6, reach(3) +4
 
 CALLED BY
-  parse_total  src/shapes.ms:20
+  parse_total  src/shapes.mn:20
 
 NEXT
-  ms map <project> --view flow --entity 'src/shapes.ms#fn#perimeter' --diff <diff>
+  mn map <project> --view flow --entity 'src/shapes.mn#fn#perimeter' --diff <diff>

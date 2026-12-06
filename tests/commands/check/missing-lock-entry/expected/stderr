@@ -1,4 +1,4 @@
-<DIR>/app/ms.toml:1:1: resolution: ms.lock has no copy of example.invalid/pkg for @dep = v1; run `ms install` to resolve and pin it
+<DIR>/app/mn.toml:1:1: resolution: mn.lock has no copy of example.invalid/pkg for @dep = v1; run `mn install` to resolve and pin it
    |
  1 | [project]
    | ^

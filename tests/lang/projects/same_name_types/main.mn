@@ -1,0 +1,7 @@
+import Box from "./a.mn"
+import make from "./c.mn"
+
+fn main() Void {
+	x Box := make()
+	print(x.v)
+}

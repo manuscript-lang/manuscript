@@ -31,7 +31,7 @@ Implemented, 2026-11-03. Direction: "spike on the most cosmetic way of writing c
 | --- | --- | --- |
 | `ms-syntax` lexer, formatter, partial parser, `doc` | `//`, `/* */`, diagnostics, doc extraction | `tests/comments.rs`, `doc::tests`, format corpus |
 | `ms-tooling`, `ms-lsp`, `ms-check` | doc extraction, editor tokens, import trivia | `ms-lsp` and `ms-tooling` tests |
-| `.ms`, `.src`, Markdown fences, Rust inline sources | `#` to `//` with a lexer-aware rewrite | `make verify-full` |
+| `.mn`, `.src`, Markdown fences, Rust inline sources | `#` to `//` with a lexer-aware rewrite | `make verify-full` |
 | VS Code grammar and language configuration, website highlighter | `//` line and `/* */` block scopes | `tests/docs/highlighting.test.cjs` |
 | `grammar.md`, `syntax.md`, `tour.md`, cheat sheet, wiki | rules and examples | `make docs-check` |
 

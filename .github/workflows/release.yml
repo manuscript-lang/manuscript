@@ -56,7 +56,10 @@ jobs:
           name="manuscript-${GITHUB_REF_NAME}-linux-amd64"
           tar -xzf "dist/$name.tar.gz" -C dist
           ms="$PWD/dist/$name/bin/ms"
-          MS="$ms" "$ms" run bench/perf/tools/listloops.ms -- 5 | tee listloops.txt
+          # The shipped C binary reads only the older spellings: run the benchmark from the generated copy of the tree.
+          make stage0
+          ext=ms
+          (cd .artifacts/stage0 && MS="$ms" "$ms" run bench/perf/tools/listloops.$ext -- 5) | tee listloops.txt
       - uses: actions/upload-artifact@v7
         with:
           name: listloops-${{ github.ref_name }}
@@ -108,7 +111,7 @@ jobs:
           set -eu
           make book BOOK_BASEURL="https://manuscript-lang.github.io/manuscript/versions/${RELEASE_TAG}/"
           archive="manuscript-docs-${RELEASE_TAG}.tar.gz"
-          tar -C .artifacts/book -czf "$archive" .
+          tar -C .artifacts/stage0/.artifacts/book -czf "$archive" .
           gh release upload "$RELEASE_TAG" "$archive" --clobber
 
   # The agent skill ships on its own, apart from `ms`: the skill files from the tagged source, packed

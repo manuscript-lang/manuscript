@@ -1,7 +1,7 @@
-Usage: ms <command> [arguments] [options]
-       ms help [command]
+Usage: mn <command> [arguments] [options]
+       mn help [command]
 
-Manuscript checks, builds, and runs .ms source and ms.toml projects.
+Manuscript checks, builds, and runs .mn source and mn.toml projects.
 
 Commands:
   check          Check types, formatting, and lint rules; --only picks one, --test adds the tests
@@ -13,9 +13,9 @@ Commands:
   clean          Remove the .ms-cache/ build cache for a workspace, project, or user cache
   map            Show a program's structure: call graph views, a project review, checked metadata
   init           Create a new project with a manifest, entry, test, .gitignore, and .gitattributes
-  install        Download the packages under [dependencies] and pin them in ms.lock
-  add            Add a git dependency to ms.toml and install it
-  remove         Remove a dependency from ms.toml and ms.lock
+  install        Download the packages under [dependencies] and pin them in mn.lock
+  add            Add a git dependency to mn.toml and install it
+  remove         Remove a dependency from mn.toml and mn.lock
   search         Find a project or standard-library symbol: definition, type, uses
   lsp            Serve the language server on stdin/stdout
   help           Show help for a command, or explain a diagnostic code
@@ -30,15 +30,15 @@ Native build levels:
   Default: Release
 
 Start with:
-  ms init hello
-  ms check
-  ms run ms.toml -- first second
+  mn init hello
+  mn check
+  mn run mn.toml -- first second
 
-Inside a project directory, commands that take a target default to ./ms.toml:
-  ms run -- first second
+Inside a project directory, commands that take a target default to ./mn.toml:
+  mn run -- first second
 
-Bare ms prints this help and exits successfully.
+Bare mn prints this help and exits successfully.
 Long options that take values also accept --flag=value.
-Run 'ms help <command>' or 'ms <command> --help' for usage and examples.
-Builds link with the linker bundled in ms on every platform; no C compiler or SDK is needed.
+Run 'mn help <command>' or 'ms <command> --help' for usage and examples.
+Builds link with the linker bundled in mn on every platform; no C compiler or SDK is needed.
 MANUSCRIPT_CACHE_DIR overrides the build cache directory for all projects and standalone files.

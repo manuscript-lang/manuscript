@@ -15,7 +15,7 @@ Do this before writing any section. A proposal that invents syntax or names with
 
 - Read `extensions/agent-skill/SKILL.md` and the relevant pages in `documentation/core-language/` (types, functions, control flow, errors, modules, cleanup) and `documentation/glossary.md`.
 - Read [architecture](../../documentation/contributing/architecture.md) for the pipeline, ABI, and recorded decisions, and `design/wiki/` for the domain (see `design/wiki/index.yml`).
-- Find existing idioms with `ms search <words>` and read the nearest `src/stdlib/*.ms` modules. Copy their naming, argument order, error handling, and ownership style.
+- Find existing idioms with `mn search <words>` and read the nearest `src/stdlib/*.mn` modules. Copy their naming, argument order, error handling, and ownership style.
 - Read `design/proposals/` for decisions already made (names, direction, rejected ideas). A past proposal is a record of decisions, not a source of syntax; verify anything it shows against the guide.
 - Never contradict a stated user decision (spelling, casing, names, scope). Quote the decision in Status; if the design needs to reverse one, put it in Open questions, do not assume.
 - Do not import syntax from other languages (guards, tuples, records, static methods, lowercase generics, and so on). If Manuscript lacks a construct, the design works without it or proposes it as its own explicit, justified language change.
@@ -30,7 +30,7 @@ Sections, matching [TEMPLATE.md](../../design/proposals/TEMPLATE.md). A small ch
 1. **Metadata**: `Status` (Proposed, Approved, Implemented, Rejected, or Withdrawn; date; commit checked; one-line skeptical review verdict), `Authors`, `Implementation` (PR link or "not yet implemented"), plus `Direction` when quoting an owner constraint.
 2. **Summary**: 3 bullets (≤ 50 words total): problem, change, decision requested.
 3. **Motivation** (or **Problem**): the observable failure or cost, with one minimal repro (≤ 10 lines) or measurement. Further cases get one bullet each, with a pointer to the test or fixture. Non-goals only if a reader would assume them.
-4. **Proposed solution & Detailed design**: the rule, stated once, in enough detail that someone who is not the author can implement it without asking (syntax/API `.ms` examples, ownership/error/cancellation/edge-case semantics, lowering/runtime, diagnostics/tooling, and a diagram only where lifetimes/layout/order matter).
+4. **Proposed solution & Detailed design**: the rule, stated once, in enough detail that someone who is not the author can implement it without asking (syntax/API `.mn` examples, ownership/error/cancellation/edge-case semantics, lowering/runtime, diagnostics/tooling, and a diagram only where lifetimes/layout/order matter).
 5. **Components touched**: a table of components that change, with the test for each.
 
    | Component | Change | Test |
@@ -53,9 +53,9 @@ Once implemented, cut the proposal to Summary, Status, and the decisions that ar
 
 ## Step 3: check the syntax
 
-Every `.ms` example must pass `ms check` against current main before the proposal is committed.
+Every `.mn` example must pass `mn check` against current main before the proposal is committed.
 
-- Build `ms` from main (`make build`), put each example in a scratch project, and run `ms check`.
+- Build `ms` from main (`make build`), put each example in a scratch project, and run `mn check`.
 - For APIs or syntax the proposal adds, check against stubs: write the declaration as a stdlib-style `fn` with a placeholder body so the call sites type-check. Mark only the stubbed lines.
 - A rejected example must fail with the quoted diagnostic. Paste real output, not recollection.
 - If an example needs syntax that does not check, it is a language change: say so in Summary and Open questions.

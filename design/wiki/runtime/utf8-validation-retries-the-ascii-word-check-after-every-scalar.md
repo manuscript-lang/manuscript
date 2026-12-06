@@ -7,4 +7,4 @@ Verified (2026-11-29, rejected experiments): two faster-looking paths for text c
 - `ascii_decode` as `decode_utf8` plus a scalar count was 3x faster on valid ASCII, but valid non-ASCII input then validated and copied the whole text before failing (512 KiB of accents: 39 ns to 3.3 ms).
 
 Apply when: speeding up `decode_utf8`, `ascii_decode` or another text check. Measure mostly-ASCII and dense non-ASCII inputs and the 23-program suite.
-Evidence: [utf8.h](../../../src/base/utf8.h), [encoding.ms](../../../src/stdlib/data/encoding.ms) `ascii_decode`.
+Evidence: [utf8.h](../../../src/base/utf8.h), [encoding.mn](../../../src/stdlib/data/encoding.mn) `ascii_decode`.

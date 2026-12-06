@@ -7,7 +7,7 @@ weight = 2
 
 `name := value` binds a name that cannot be reassigned; `var name = value` binds one that can.
 
-Save as `stock.ms` and run `ms run stock.ms`:
+Save as `stock.mn` and run `mn run stock.mn`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"2 of 3 left\n"} -->
 ```manuscript
@@ -65,7 +65,7 @@ print(f"{first_name} {second_name} {name} {customer_email}")
 
 ## Scope and shadowing
 
-- A local name cannot be declared twice in one scope, and a nested scope (a block, match arm, loop, or closure parameter) cannot reuse the name of an enclosing local or parameter: `ms check` rejects the shadowing binding. Rename one of them. A name starting with `_` is exempt.
+- A local name cannot be declared twice in one scope, and a nested scope (a block, match arm, loop, or closure parameter) cannot reuse the name of an enclosing local or parameter: `mn check` rejects the shadowing binding. Rename one of them. A name starting with `_` is exempt.
 - A local or match payload that is never read is an error (`local binding x is never read`); remove it or start the name with `_`. A `var` that is only assigned counts as unread, and unfinished code in the editor is not reported.
 - Every local needs an initial value. The name is visible only after its initializer.
 - Locals are visible in source order; module declaration signatures may refer forward.

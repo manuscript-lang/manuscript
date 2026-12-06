@@ -18,7 +18,7 @@ Every item below is verified against `08b82a8d`:
 - **1 ms creator self-stall & 200 µs steal clamp** (`src/runtime/core/worker.h:21`, `promise.c:779,820-822`): an idle creator with 1 queued promise waits `MS_WORKER_OWN_BEAT_NS` (1 ms) before `run_own()` on `MS_THREADS > 1`; `wait < look.rest_ns` clamps queued work up to 200 µs; `idle_work()` locks each victim twice (`ms_queue_steal` + `ms_queue_oldest`) and scans all 64 slots from index 0.
 - **Silent timeout cancel drop & `Spread` count leak** (`src/runtime/core/promise.c:508-534`, `promise_end.c:16-34`, `worker.c:98,148`): `send_work()` fakes `FLAG_QUEUED`, `promise_request_cancel()` ignores `FLAG_QUEUED`, and `assigned[]` increments forever without releasing in `work_ended()`.
 - **5 allocs / 3 mails / 3 OS wakeups per stolen promise** (`src/runtime/core/promise.c:202-216,650-713`): `taken_entry()` posts `MAIL_STARTED` (wakeup #1), `ms_promise_put()` allocates a block + `MAIL_DONE` (wakeup #2), and `send_ended()` posts `MAIL_ENDED` (wakeup #3).
-- **Cross-isolate task spawns & `wait_all` allocations** (`src/runtime/core/promise_remote.c:123-210`, `src/stdlib/concurrency/promise.ms:368-459`): `ms_remote_serve()` spawns a full task for every foreign read/probe/take/drop and `ms_remote_wait()` takes 2 mail round trips; `wait_all` allocates $N$ `Error("promise: not finished")` placeholders, calls yielding `.done()` on fresh heads, and reverses twice.
+- **Cross-isolate task spawns & `wait_all` allocations** (`src/runtime/core/promise_remote.c:123-210`, `src/stdlib/concurrency/promise.mn:368-459`): `ms_remote_serve()` spawns a full task for every foreign read/probe/take/drop and `ms_remote_wait()` takes 2 mail round trips; `wait_all` allocates $N$ `Error("promise: not finished")` placeholders, calls yielding `.done()` on fresh heads, and reverses twice.
 - **Remaining HTTP concurrency bugs** (`src/runtime/std/net_network.c:88-122`, `http_engine.c:373-393`, `http_serve_h2.c:348-370`, `http_serve_steal.c:86-105`, `net_conn.c:358-382`):
   - `net_network.c` `track()` calls `sweep()` -> `drop_object()` -> `ms_http_engine_free_client()` -> `ms_token_park()` while holding `uv_mutex_t network->lock` (OS-mutex self-deadlock on the same scheduler thread).
   - `http_engine.c` `submit_and_wait()` checks only `ms_isolate_self() != MS_NO_ISOLATE` (unsafe during teardown / mail drain), ignores `ms_token_new() == 0` (posting uninitialized `uv_sem_t`), and does not loop on `ms_token_park()` (stray wake could pop stack `Done`).
@@ -41,10 +41,10 @@ Every item below is verified against `08b82a8d`:
   - `ms_isolate_post_quiet()` skips `slot->wake()` unless `slot->want_cancel != 0` (Dekker-paired with `ms_isolate_want_cancel_add(+1)` + mail drain).
   - `Taken` embeds `MsMail mail` as its first member plus an inline 3-word result buffer (`small[3]`, `block`, `desc`, `has_result`, `small_result`, `failed`), attached to **`MsTask.taken`** (never `_Thread_local`). `ms_promise_put()` stores stolen results directly into `taken`, and `send_ended()` transfers ownership of `taken` via `&taken->mail` (`MAIL_ENDED`), preserving `FLAG_TIMED_OUT | FLAG_STOPPED` error precedence and freeing undelivered payloads in `discard_mail()`.
 
-### 2. Taskless remote ops & lean `wait_all` (`promise_remote.c`, `group.c`, `promise.ms`)
+### 2. Taskless remote ops & lean `wait_all` (`promise_remote.c`, `group.c`, `promise.mn`)
 
 - **Inline non-parking remote ops (`promise_remote.c`):** run provably non-parking ops (`ASK_OUTCOME`, `ASK_WATCH_OUTCOME`, `ASK_TAKE`, `ASK_LIMIT`, `ASK_REPORT`, `ASK_PROBE`, `ASK_GROUPED`, `ASK_DRAIN`, plus non-parking `ASK_CANCEL`/`ASK_ON_CANCEL`/`ASK_DROP`) directly in `ms_remote_serve()` without spawning a detached task. Combine outcome check and watch registration in `ASK_WATCH_OUTCOME` using a shielded `ask.token` and a separate unshielded `watch` token in `ask.argument`.
-- **Lean `wait_all` (`group.h`, `group.c`, `src/stdlib/concurrency/promise.ms`):** return `MS_RUN_DONE = 3` from `ms_promise_run_watched()` when already settled (skipping yielding `.done()` on fresh heads), store `List[Slot[T]?]` initialized to `null` (zero placeholder `Error` allocations), and build `results` in one pop pass + in-place `results.reverse()`.
+- **Lean `wait_all` (`group.h`, `group.c`, `src/stdlib/concurrency/promise.mn`):** return `MS_RUN_DONE = 3` from `ms_promise_run_watched()` when already settled (skipping yielding `.done()` on fresh heads), store `List[Slot[T]?]` initialized to `null` (zero placeholder `Error` allocations), and build `results` in one pop pass + in-place `results.reverse()`.
 
 ### 3. HTTP concurrency fixes & zero-copy stealing (`src/runtime/std/`)
 
@@ -63,7 +63,7 @@ Every item below is verified against `08b82a8d`:
 | Component | Change | Test |
 | --- | --- | --- |
 | `src/runtime/core/{queue,isolate,worker,task,scheduler,park,promise*}.*` | separate `tail` line, `oldest_out`, `ms_isolate_bound`, quiet `MAIL_STARTED` + `want_cancel`, `Taken` result folding, `own_beat`, spread accounting, `promise_request_cancel` | `core_unit`, `promise-*`, `make stress-sched`, `make cancel-sweep`, `make leak-check` |
-| `src/runtime/core/{promise_remote,group}.*`, `src/stdlib/concurrency/promise.ms` | inline non-parking remote ops + `ASK_WATCH_OUTCOME`, `MS_RUN_DONE`, `Slot[T]?` `wait_all` | `promise-semantics`, `promise-cross-thread`, `bench/perf/wait-all`, `bench/perf/mailbox` |
+| `src/runtime/core/{promise_remote,group}.*`, `src/stdlib/concurrency/promise.mn` | inline non-parking remote ops + `ASK_WATCH_OUTCOME`, `MS_RUN_DONE`, `Slot[T]?` `wait_all` | `promise-semantics`, `promise-cross-thread`, `bench/perf/wait-all`, `bench/perf/mailbox` |
 | `src/runtime/std/{net_network,http_engine,http_serve_h2,http_serve_conn,http_serve_steal,net_conn,net_core}.*` | unlocked `sweep()`, hardened `submit_and_wait()`, shielded `hand_over()`, `MsSpin`, zero-copy steal | `http-*`, `http-long-handler-does-not-hold-*`, `make leak-check` |
 
 ## Alternatives considered

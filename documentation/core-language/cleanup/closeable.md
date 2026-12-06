@@ -5,7 +5,7 @@ weight = 2
 
 # Implementing Closeable
 
-Implement `Closeable` when your type owns a resource that must be released at scope end. Import it from `@std/core.ms` to name or implement it. Scope-end cleanup checks the identity of this standard interface; an unrelated same-named interface does not qualify.
+Implement `Closeable` when your type owns a resource that must be released at scope end. Import it from `@std/core.mn` to name or implement it. Scope-end cleanup checks the identity of this standard interface; an unrelated same-named interface does not qualify.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -62,7 +62,7 @@ To close one part of a holder that stays in use (a connection's output side), ta
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import Closeable from "@std/core.ms"
+import Closeable from "@std/core.mn"
 
 type Gate {
     fails Bool

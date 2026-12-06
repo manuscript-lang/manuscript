@@ -1,4 +1,4 @@
-// Rust (tokio) port of main.ms: the same modes with tasks and channels. TOKIO_THREADS=1 uses the current-thread
+// Rust (tokio) port of main.mn: the same modes with tasks and channels. TOKIO_THREADS=1 uses the current-thread
 // runtime, anything else the multi-thread one with that many workers.
 use std::time::Instant;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

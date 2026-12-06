@@ -1,4 +1,4 @@
 check
 --only
 lint
-ms.toml
+mn.toml

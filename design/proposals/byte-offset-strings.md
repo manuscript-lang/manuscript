@@ -10,7 +10,7 @@ Status: proposal, 2026-11-14. Direction from Chinmay: "okay let's do rust style"
 
 ## Today
 
-- `documentation/core-language/basics/text-and-bytes.md` already says there is no `text[index]`, that `get` walks from the start, and points to `scalars(text)` (`@std/text.ms`) for constant-time stepping.
+- `documentation/core-language/basics/text-and-bytes.md` already says there is no `text[index]`, that `get` walks from the start, and points to `scalars(text)` (`@std/text.mn`) for constant-time stepping.
 - ASCII strings are O(1) through the `STR_ASCII` flag; only text with a non-ASCII scalar pays. Rust (`chars().nth`) has the same cost; Go and Rust slice by bytes.
 
 ## Design
@@ -34,14 +34,14 @@ Status: proposal, 2026-11-14. Direction from Chinmay: "okay let's do rust style"
 - `length()` becomes the one O(1) size name for text and `Bytes`; `is_empty` unchanged.
 
 - Regex matches and `Bytes.decode_utf8_range` already use byte offsets; this removes the one mismatch with `String` (stronger evidence than the benchmark).
-- `scalars(text)` copies through `to_bytes()` and `scalar_width` is private (`stdlib/text.ms`); make the width a public `Int` method so offset stepping needs no copy. Diagnostic columns (YAML `column:`) stay in scalars: compute them with `scalar_length()` of the line prefix.
+- `scalars(text)` copies through `to_bytes()` and `scalar_width` is private (`stdlib/text.mn`); make the width a public `Int` method so offset stepping needs no copy. Diagnostic columns (YAML `column:`) stay in scalars: compute them with `scalar_length()` of the line prefix.
 
 ## Components
 
 - `ms-rt/string.rs`, `utf8.rs`: `msrt_string_slice`, `view`, `index_of`, `last_index_of`, `scalar_at` take byte offsets; the scalar scans (`scalar_offset`, `advance`, `retreat`) lose their callers; `msrt_string_length` returns the byte length.
 - `ms-lower/native/method.rs:176` maps `length` to `scalar_len`: it becomes the `byte_length` field read; `scalar.rs`/`fuse.rs` code-point fusion keyed on `get` moves to `scalar_at`; `ms-check/hints.rs` and `stmts.rs:1583` hints that suggest `get` change.
 - `ms-lower/rtstr.rs`: inline `length` becomes a field read for every string, not only ASCII; byte slicing needs only a boundary test of two bytes.
-- `stdlib/core/intrinsics.ms`, `stdlib/core/string.ms`, `stdlib/text.ms` and every stdlib body that indexes text (`fields_by`, `title_word`, `find_char`, formatters, parsers).
+- `stdlib/core/intrinsics.mn`, `stdlib/core/string.mn`, `stdlib/text.mn` and every stdlib body that indexes text (`fields_by`, `title_word`, `find_char`, formatters, parsers).
 - Docs: `text-and-bytes.md`, generated reference, agent skill text; wiki page on text units.
 - Tests and fixtures: those that index non-ASCII text.
 

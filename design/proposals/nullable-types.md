@@ -13,7 +13,7 @@ Proposal, 2026-11-23, written from issue #5404 (Chinmay, 2026-11-21: "nullabilit
 ## Problem
 
 - Today `T?` is an invariant enum and `Int??` differs from `Int?` (`documentation/core-language/types/optionals.md`). A lookup returns the enum, so a borrowed payload needs a copy or a view, and a boxed optional cannot be a view.
-- `Int??` is almost never what a user wants. A scan of `tests`, `stdlib` and `examples` for a written `T??` finds 29 `.ms` files (13 under `e2e`, 16 `snippets` including `-fmt` copies; a raw `??` grep gives 35, an upper bound) and no type in `stdlib/` (`json.ms` matches only in doc comments); JSON encoding of `Int??` needed its own shape-table fix (#6526).
+- `Int??` is almost never what a user wants. A scan of `tests`, `stdlib` and `examples` for a written `T??` finds 29 `.mn` files (13 under `e2e`, 16 `snippets` including `-fmt` copies; a raw `??` grep gives 35, an upper bound) and no type in `stdlib/` (`json.mn` matches only in doc comments); JSON encoding of `Int??` needed its own shape-table fix (#6526).
 - `x.get_or(d)` is ambiguous when `T` has its own `get_or` (`Map.get_or(key, d)` on a `Map[K, V]?`), and `map` over a callback returning `U?` nests, which is why `and_then` exists.
 
 ## Design
@@ -43,7 +43,7 @@ fn main() Void {
 
 ## Stages
 
-1. **Collapse.** `Optional` is a prelude enum with one argument, not a type kind, and is built in several places (`parse_type.c` for `T?` and `Optional[...]`, `check/exprs.c`, `check/instantiate.c`, `lower/lower_func.c`; 56 `MS_BUILTIN_Optional` and 82 `MK_OPT` sites, many assuming one wrapped layer). First fold those into one helper; collapse where a type is instantiated, so `Optional[Int?]` and a generic `T = Int?` collapse too; then add the `T??` diagnostic. The helper, the collapse and the deletion of `nested_optional` in `mir_shape_table.c` are separate commits. Check: `ms check` of every `Int??` fixture; the nested-optional paths in lowering and the shape table (`nested_optional`, flagged optionals inside flagged optionals) are deleted once nothing builds them. Fixtures that assert two layers (`optional-arguments`, `generic-optional-callbacks`, `result-error-values`, `optional-methods`, `recursive-types`, the checker and compiler snippets) are rewritten to the collapsed meaning.
+1. **Collapse.** `Optional` is a prelude enum with one argument, not a type kind, and is built in several places (`parse_type.c` for `T?` and `Optional[...]`, `check/exprs.c`, `check/instantiate.c`, `lower/lower_func.c`; 56 `MS_BUILTIN_Optional` and 82 `MK_OPT` sites, many assuming one wrapped layer). First fold those into one helper; collapse where a type is instantiated, so `Optional[Int?]` and a generic `T = Int?` collapse too; then add the `T??` diagnostic. The helper, the collapse and the deletion of `nested_optional` in `mir_shape_table.c` are separate commits. Check: `mn check` of every `Int??` fixture; the nested-optional paths in lowering and the shape table (`nested_optional`, flagged optionals inside flagged optionals) are deleted once nothing builds them. Fixtures that assert two layers (`optional-arguments`, `generic-optional-callbacks`, `result-error-values`, `optional-methods`, `recursive-types`, the checker and compiler snippets) are rewritten to the collapsed meaning.
 2. **Rename `none` to `null`.** About 2,160 uses (issue count, `stdlib` 920, `tests` 1,101, `documentation` 141); one mechanical formatter pass in one commit. `null` stops being a rejected foreign word; `none` becomes the rejected word with a machine fix. `JsonValue.Null` is unrelated and stays.
 3. **No methods on a nullable.** `x or d` replaces `get_or`, `get_or_else` and `or_else`, and runs the right side only on `null`; `== null` replaces `is_some` and `is_none`; `if v := x`, `?` and `?.` replace `map` and `and_then`; `ok_or` becomes a prelude function. Each removed method keeps a diagnostic naming its replacement for one release. Upper-bound counts on `58e5a1a9`: `get_or` 1,199, `is_none` 301, `is_some` 197, `or_else` 91, `ok_or` 62.
 
@@ -52,9 +52,9 @@ fn main() Void {
 | Component | Change | Test |
 | --- | --- | --- |
 | `src/compiler/check` type construction | build `T?` through one constructor that collapses a nullable `T`; diagnostic for a written `T??` | conformance: `T??` fix, generic instance with nullable `T` |
-| `src/compiler/mir` shape table and layout | drop the nested flagged-optional case | `ms test` of json.ms and the optional fixtures |
+| `src/compiler/mir` shape table and layout | drop the nested flagged-optional case | `mn test` of json.mn and the optional fixtures |
 | `src/compiler/lower` | borrowed `T?` as a nullable place pointer (stage 3 follow-up) | existing e2e |
-| `stdlib/*.ms`, `documentation/` | stage 2 and 3 rewrites; `optionals.md` loses the enum and `Int??` paragraphs | `make docs`, conformance |
+| `stdlib/*.mn`, `documentation/` | stage 2 and 3 rewrites; `optionals.md` loses the enum and `Int??` paragraphs | `make docs`, conformance |
 
 ## Alternatives
 
@@ -65,7 +65,7 @@ fn main() Void {
 
 ## Risks
 
-- Behaviour change: a `none` stored in `Int??` becomes absent, and `Map[K, V?].get` no longer separates a missing key from a stored `null` (callers use `has`). Existing callers need an audit (`direct-collection-conversions.ms`, `collection-prelude.ms`); the fixtures that assert two layers change meaning, not just spelling.
+- Behaviour change: a `none` stored in `Int??` becomes absent, and `Map[K, V?].get` no longer separates a missing key from a stored `null` (callers use `has`). Existing callers need an audit (`direct-collection-conversions.mn`, `collection-prelude.mn`); the fixtures that assert two layers change meaning, not just spelling.
 - Stage 1 alone removes code (about 40 lines of nested flag handling) and a type; it delivers no measured speed or copy benefit. The borrowed-lookup benefit is stage 3 and lowering work. Stage 1 is therefore ordered with stage 3 in mind, not claimed as a win on its own.
 - Function-value adapters build nested optionals with special close and drop paths (#4211); collapse keeps them correct.
 

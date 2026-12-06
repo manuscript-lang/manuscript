@@ -1,0 +1,8 @@
+[project]
+name = "demo"
+source = "./src"
+entry = "./src/main.mn"
+
+[aliases]
+"@math" = "./src/math.mn"
+"@lib" = "./src/lib"

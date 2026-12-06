@@ -13,13 +13,13 @@ Implemented 2026-11-08 against `c6fef864`.
 ## Problem
 
 - `msrt_cancelled` leaves a task by a jump; `ms-mir/src/unwind.rs` registers cleanups per live owned value, and native code needs `rt::Parked` per local. A value neither covers leaks.
-- Measured 2026-11-08: 191 stdlib fixtures cancelled at up to 16 parks each (a first driver ran every test of the file at each park, 17,088 runs), no run left more live blocks than its uncancelled run; `http-hardening.ms` rerun per test at 24 parks, 28 runs, clean. One uncancelled 16 B leak in that file predates the sweep.
-- The sweep sees `ms-rt` blocks only. Rust-heap leaks in native code (what `Parked` covers) need `memory_usage().heap_used` fixtures such as `http-fault-leak.ms`.
+- Measured 2026-11-08: 191 stdlib fixtures cancelled at up to 16 parks each (a first driver ran every test of the file at each park, 17,088 runs), no run left more live blocks than its uncancelled run; `http-hardening.mn` rerun per test at 24 parks, 28 runs, clean. One uncancelled 16 B leak in that file predates the sweep.
+- The sweep sees `ms-rt` blocks only. Rust-heap leaks in native code (what `Parked` covers) need `memory_usage().heap_used` fixtures such as `http-fault-leak.mn`.
 
 ## Design
 
 - `ms-rt` feature `stats` only: `MS_CANCEL_AT_PARK=n` makes the n-th `msrt_task_wait_fd` or `msrt_token_park` return `WAIT_CANCELLED`, as a cancel of the parking task; `MS_PARK_COUNT=1` prints the park count at exit. Release builds compile the hook to `false`.
-- `tools/cancel-sweep.ms` reads each test's park count from one run, then reruns it with `--filter` at each park up to `SWEEP_MAX_PARKS` (default 64).
+- `tools/cancel-sweep.mn` reads each test's park count from one run, then reruns it with `--filter` at each park up to `SWEEP_MAX_PARKS` (default 64).
 - Parks on other scheduler threads are counted too; a test whose count varies between runs is swept at the counts it saw.
 
 ## Components touched
@@ -27,7 +27,7 @@ Implemented 2026-11-08 against `c6fef864`.
 | Component | Change | Test |
 | --- | --- | --- |
 | `crates/ms-rt/src/task.rs`, `start.rs` | park counter and injection (stats only) | `make cancel-sweep` |
-| `tools/cancel-sweep.ms`, `Makefile` | sweep driver, target | run on `stream-cancel.ms` |
+| `tools/cancel-sweep.mn`, `Makefile` | sweep driver, target | run on `stream-cancel.mn` |
 
 ## Alternatives
 

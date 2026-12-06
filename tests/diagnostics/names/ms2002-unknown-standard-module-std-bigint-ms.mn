@@ -1,0 +1,12 @@
+// conform: tags=diagnostics
+// conform: phase=check
+import (
+	from_int from "@std/bigint.mn",
+	Bytes, BytesBuilder from "@std/bytes.mn",
+	PriorityQueue, Queue from "@std/queues.mn",
+)
+
+fn compare(left Int, right Int) Int => left - right
+// expect-error: MS2002 4:5-4:13 unknown standard module @std/bigint.mn
+// expect-error: MS2002 6:5-6:18 unknown standard module @std/queues.mn; did you mean '@std/collections/queue.mn'?
+// expect-error: MS2002 6:20-6:25 unknown standard module @std/queues.mn; did you mean '@std/collections/queue.mn'?

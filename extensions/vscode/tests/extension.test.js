@@ -17,7 +17,7 @@ test('editor commands pass argument arrays, discover projects, and require trust
       getWorkspaceFolder: () => undefined, createFileSystemWatcher: () => dispose,
     },
     window: {
-      activeTextEditor: { document: { languageId: 'manuscript', uri: { fsPath: path.join(root, 'src/main.ms') }, save: async () => true } },
+      activeTextEditor: { document: { languageId: 'manuscript', uri: { fsPath: path.join(root, 'src/main.mn') }, save: async () => true } },
       createOutputChannel: (name, options) => ({
         ...dispose, append() {}, appendLine() {}, show() {},
         ...(options?.log ? {
@@ -51,7 +51,7 @@ test('editor commands pass argument arrays, discover projects, and require trust
         started = true;
       }
       async stop() { stopped = true; }
-      async sendRequest(method, params) { assert.equal(method, "manuscript/standardLibrarySource"); assert.equal(params.textDocument.uri, "manuscript-stdlib:/collections.ms"); return "export type List[T]:"; }
+      async sendRequest(method, params) { assert.equal(method, "manuscript/standardLibrarySource"); assert.equal(params.textDocument.uri, "manuscript-stdlib:/collections.mn"); return "export type List[T]:"; }
     } };
     if (name === 'node:child_process') return { execFile: (command, args, done) => { builds.push({ command, args }); done(null, '', ''); } };
     return original.call(this, name, ...args);
@@ -59,7 +59,7 @@ test('editor commands pass argument arrays, discover projects, and require trust
   let extension;
   try { extension = require('../extension'); } finally { Module._load = original; }
   try {
-    await fs.writeFile(path.join(root, 'ms.toml'), '[project]');
+    await fs.writeFile(path.join(root, 'mn.toml'), '[project]');
     await extension.activate({ subscriptions: [] });
     assert.equal(started, true);
     const expectedSelector = [
@@ -67,13 +67,13 @@ test('editor commands pass argument arrays, discover projects, and require trust
       { scheme: 'manuscript-stdlib', language: 'manuscript' },
     ];
     assert.deepEqual(clientOptions[0].documentSelector, expectedSelector);
-    assert.equal(await provider.provideTextDocumentContent({ toString: () => "manuscript-stdlib:/collections.ms" }), "export type List[T]:");
+    assert.equal(await provider.provideTextDocumentContent({ toString: () => "manuscript-stdlib:/collections.mn" }), "export type List[T]:");
     await commands.get('manuscript.restartServer')();
     assert.deepEqual(clientOptions[1].documentSelector, expectedSelector);
     assert.equal(logSubscriptions, 2);
     assert.equal(clientOptions[1].outputChannel, clientOptions[0].outputChannel);
     await commands.get('manuscript.profile')();
-    assert.deepEqual(terminals[0].shellArgs, ['run', '--profile', path.join(root, 'ms.toml'), '--out-dir', path.join(root, 'profile capture')]);
+    assert.deepEqual(terminals[0].shellArgs, ['run', '--profile', path.join(root, 'mn.toml'), '--out-dir', path.join(root, 'profile capture')]);
     assert.equal(terminals[0].shellPath, '/compiler path/ms');
     assert.equal(terminals[0].cwd, root);
     canceled = true;
@@ -135,7 +135,7 @@ function deferred() {
 function lifecycleFixture(options = {}) {
   const clients = [], commands = new Map(), watchers = [], requests = [], searches = [], tasks = [], logs = [];
   const disposable = { dispose() {} };
-  let provider, taskProvider, configurationChanged, serverPath = 'ms';
+  let provider, taskProvider, configurationChanged, serverPath = 'mn';
   const output = {
     ...disposable, logLevel: 3, trace() {}, debug() {}, info() {}, warn() {}, error() {},
     onDidChangeLogLevel: () => disposable, appendLine: message => logs.push(message), show() {},
@@ -184,7 +184,7 @@ function lifecycleFixture(options = {}) {
     extension, clients, watchers, requests, searches, tasks, logs,
     activate: () => extension.activate({ subscriptions: [], extensionPath: '' }),
     restart: () => commands.get('manuscript.restartServer')(),
-    content: (token) => provider.provideTextDocumentContent({ toString: () => 'manuscript-stdlib:/collections.ms' }, token),
+    content: (token) => provider.provideTextDocumentContent({ toString: () => 'manuscript-stdlib:/collections.mn' }, token),
     provideTasks: token => taskProvider.provideTasks(token),
     configure: value => { serverPath = value; configurationChanged({ affectsConfiguration: key => key === 'manuscript.serverPath' }); },
   };
@@ -195,13 +195,13 @@ test('watcher ignores unrelated TOML while covering Manuscript sources and manif
   await fixture.activate();
   try {
     const watched = file => fixture.watchers.some(pattern => path.matchesGlob(file, pattern));
-    for (const file of ['main.ms', 'src/main.ms', 'ms.toml', 'nested/project/ms.toml']) assert.ok(watched(file), file);
-    for (const file of ['config.toml', 'nested/Cargo.toml', 'src/main.go', 'nested/not-ms.toml']) assert.ok(!watched(file), file);
+    for (const file of ['main.mn', 'src/main.mn', 'mn.toml', 'nested/project/mn.toml']) assert.ok(watched(file), file);
+    for (const file of ['config.toml', 'nested/Cargo.toml', 'src/main.go', 'nested/not-mn.toml']) assert.ok(!watched(file), file);
   } finally { await fixture.extension.deactivate(); }
 });
 
 test('content and task providers propagate cancellation and stop canceled discovery', async () => {
-  const search = deferred(), manifests = Array.from({ length: 1000 }, (_, n) => ({ fsPath: `/project${n}/ms.toml` }));
+  const search = deferred(), manifests = Array.from({ length: 1000 }, (_, n) => ({ fsPath: `/project${n}/mn.toml` }));
   const token = { isCancellationRequested: false };
   const fixture = lifecycleFixture({ findFiles: () => search.promise });
   await fixture.activate();
@@ -226,7 +226,7 @@ test('content and task providers propagate cancellation and stop canceled discov
 test('task creation stops when cancellation arrives during enumeration', async () => {
   const token = { isCancellationRequested: false };
   const fixture = lifecycleFixture({
-    findFiles: () => [{ fsPath: '/project/ms.toml' }, { fsPath: '/other/ms.toml' }],
+    findFiles: () => [{ fsPath: '/project/mn.toml' }, { fsPath: '/other/mn.toml' }],
     taskCreated: () => { token.isCancellationRequested = true; },
   });
   await fixture.activate();

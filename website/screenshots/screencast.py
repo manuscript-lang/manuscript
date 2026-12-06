@@ -21,33 +21,33 @@ def bench_line(ls): return [l[len("BENCH "):].split(" (")[0] for l in ls if l.st
 SCENES = [
     dict(title="*Use-after-move?* Compile error.",
          sub="One owner per value. No GC, no refcounts, no surprises.",
-         src="own.ms", steps=[("ms run own.ms", first(1))], cut=";"),
+         src="own.mn", steps=[("mn run own.mn", first(1))], cut=";"),
     dict(title="*No GC pauses.* C-class speed.",
          sub="Run time vs C with bounds checks, six kernels (bench/perf, 2026-11-09).",
          chart=True),
     dict(title="*All cores.* Regular functions.",
          sub="No async, no await, no function coloring.",
          phases=[
-             dict(sub="One core: four jobs, one after another. User time equals real time.", src="seq.ms", hold=1800,
-                  steps=[("ms build seq.ms -o seq && time ./seq", clock)]),
-             dict(sub="Wrap each call in promise(fn: ...). Same fib, real time drops.", src="par.ms", hold=4600,
-                  steps=[("ms build par.ms -o par && time ./par", clock)]),
+             dict(sub="One core: four jobs, one after another. User time equals real time.", src="seq.mn", hold=1800,
+                  steps=[("mn build seq.mn -o seq && time ./seq", clock)]),
+             dict(sub="Wrap each call in promise(fn: ...). Same fib, real time drops.", src="par.mn", hold=4600,
+                  steps=[("mn build par.mn -o par && time ./par", clock)]),
          ]),
     dict(title="*Declare* effects. *Compiler checks* them.",
-         sub="Mark db.write once; ms check --only lint flags every caller that did not allow it.",
-         src="effects.ms", hold=3200,
-         steps=[("ms check --only lint effects.ms", first(1))], cut=";"),
+         sub="Mark db.write once; mn check --only lint flags every caller that did not allow it.",
+         src="effects.mn", hold=3200,
+         steps=[("mn check --only lint effects.mn", first(1))], cut=";"),
     dict(title="Compiler errors that *name the fix*.",
          sub="Cause and remedy in every diagnostic. --json for agents.",
-         src="fixme.ms", steps=[("ms check fixme.ms", first(1))]),
+         src="fixme.mn", steps=[("mn check fixme.mn", first(1))]),
     dict(title="A *complete toolchain*, in the box.",
          sub="test, fuzz, bench, profile: robust, performant programs, nothing to install.",
-         src="tb.ms",
-         steps=[("ms test tb.ms && ms bench tb.ms",
+         src="tb.mn",
+         steps=[("mn test tb.mn && mn bench tb.mn",
                  lambda ls: [l for l in ls if l.startswith("1 tests")] + bench_line(ls))], cut=" ("),
     dict(title="Including a *native profiler*.",
-         sub="ms run --profile: source attribution, pprof, folded stacks. Nothing to install.",
-         src="prof.ms", steps=[("ms run --profile prof.ms", lambda ls: ls[2:4])]),
+         sub="mn run --profile: source attribution, pprof, folded stacks. Nothing to install.",
+         src="prof.mn", steps=[("mn run --profile prof.mn", lambda ls: ls[2:4])]),
     dict(title="*Token-lean* syntax, *benchmark-driven*.",
          sub="Fewer tokens to write and read, and we measure it.",
          points=["Compact syntax: less to generate, less to read.",
@@ -55,7 +55,7 @@ SCENES = [
                  "Pass rate, tokens, turns and cost guide every change."]),
     dict(title="Can't read all that agent code? *Map it.*",
          sub="Call graph here; --format html writes an offline interactive code map.",
-         src=None, steps=[("ms map par.ms --format ascii", first(6))]),
+         src=None, steps=[("mn map par.mn --format ascii", first(6))]),
 ]
 # Time relative to C compiled with bounds checks (1.0 = same), from bench/perf/results-2026-11-09.md at 48b25d38: ms us / c-bounds us per kernel.
 KERNELS = [("sieve", 28410 / 28204), ("nbody", 9024 / 8942), ("life", 4958 / 37967), ("matmul", 9098 / 10188),
@@ -254,7 +254,7 @@ def main():
     ap.add_argument("--mp4", help="also write an H.264 MP4 (needs ffmpeg)")
     ap.add_argument("--width", type=int, default=1024, help="GIF width in pixels")
     a = ap.parse_args()
-    ms_dir = os.path.dirname(os.path.abspath(a.ms))
+    ms_dir = os.path.dirname(os.path.abspath(a.mn))
     work = tempfile.mkdtemp()
     try:
         for f in os.listdir(SRC):
@@ -323,7 +323,7 @@ def main():
                 durs[-1] += ph.get("hold", 2200)
                 prev = set(code)
         add(card_frame("outro", total - 1, total), 900)
-        cmd = "ms init hello"
+        cmd = "mn init hello"
         for k in range(2, len(cmd) + 1, 2):
             add(card_frame("outro", total - 1, total, cmd[:k]), 80)
         add(card_frame("outro", total - 1, total, cmd), 500)

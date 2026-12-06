@@ -5,7 +5,7 @@ weight = 4
 
 # Effects and permissions
 
-A function is pure unless a comment permits what it reaches. `ms check --only lint` reports a function that prints, reads a file, calls the network or reads the clock without that permission, and names the call that brings the effect in. Effects are comments, so the language has no extra syntax.
+A function is pure unless a comment permits what it reaches. `mn check --only lint` reports a function that prints, reads a file, calls the network or reads the clock without that permission, and names the call that brings the effect in. Effects are comments, so the language has no extra syntax.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -22,22 +22,22 @@ fn main() Void {
 ```
 
 ```text
-a.ms:2:5: warning MSL116: `total` reaches std.console.write: total -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
+a.mn:2:5: warning MSL116: `total` reaches std.console.write: total -> print; permit it with `// mn: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
 ```
 
 `main`, `test` and `fixture` may do anything, so `main` is not reported. `total` is: the `print` is a surprise in a function that only adds numbers.
 
 ## Permit what a function needs
 
-`// ms: allow_effect NAME` directly above a function permits it to reach that effect. Put the lines at the top of a file, ended by a blank line, to cover every function in the file. A function's own lines can only narrow its file's.
+`// mn: allow_effect NAME` directly above a function permits it to reach that effect. Put the lines at the top of a file, ended by a blank line, to cover every function in the file. A function's own lines can only narrow its file's.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-// ms: allow_effect std.fs.read
+// mn: allow_effect std.fs.read
 
 import (
-    Bytes from "@std/bytes.ms",
-    read_file from "@std/os/fs.ms",
+    Bytes from "@std/bytes.mn",
+    read_file from "@std/os/fs.mn",
 )
 
 fn load(path String) Bytes! {
@@ -74,7 +74,7 @@ type ConsoleLogger {
     prefix String
 }
 
-// ms: allow_effect std.console.write
+// mn: allow_effect std.console.write
 fn ConsoleLogger.info(message String) Void {
     print(f"{self.prefix}{message}")
 }
@@ -95,19 +95,19 @@ fn main() Void {
 
 ## Declare your own effect
 
-`// ms: effect NAME` says a function performs `NAME`. Callers see that name instead of what the body reaches, so a wrapper can hide how it works.
+`// mn: effect NAME` says a function performs `NAME`. Callers see that name instead of what the body reaches, so a wrapper can hide how it works.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import write_file from "@std/os/fs.ms"
+import write_file from "@std/os/fs.mn"
 
-// ms: effect db.write
-// ms: allow_effect std.fs.write
+// mn: effect db.write
+// mn: allow_effect std.fs.write
 fn save(order String) Void! {
     return write_file("orders.log", order).wait()
 }
 
-// ms: allow_effect db.*
+// mn: allow_effect db.*
 fn checkout(total Int) Void! {
     return save(f"order {total}")
 }
@@ -138,19 +138,19 @@ Standard-library functions declare what they let a caller do. Calls through a ha
 | `std.console.read`, `std.console.write` | standard input, output and error |
 | `std.system.read` | host facts such as the hostname and system roots |
 
-`ms search read_file` prints `effects: std.fs.read`, and hovering a function in the editor shows its effects, its permissions, or that it is pure.
+`mn search read_file` prints `effects: std.fs.read`, and hovering a function in the editor shows its effects, its permissions, or that it is pure.
 
 ## Seeing and reviewing effects
 
-- `ms check --only lint` reports `MSL116` for unpermitted effects (`--deny-warnings` makes it fail; `--fix` inserts the minimal `// ms: allow_effect` line above the function) and `MSL136` as an error for malformed or unknown `// ms:` directives and user `std.*` declarations.
+- `mn check --only lint` reports `MSL116` for unpermitted effects (`--deny-warnings` makes it fail; `--fix` inserts the minimal `// mn: allow_effect` line above the function) and `MSL136` as an error for malformed or unknown `// mn:` directives and user `std.*` declarations.
 - Hovering a function or method in the editor shows its effects, its permissions, or `effects: pure (ambient authority only)`.
-- `ms map --view review ms.toml --diff change.patch` lists new permissions and newly reached effects as "new effect" changes (`EFFECT+` in `--json`), permissions first. `--effect 'std.net.*'` keeps only the findings for one effect.
+- `mn map --view review mn.toml --diff change.patch` lists new permissions and newly reached effects as "new effect" changes (`EFFECT+` in `--json`), permissions first. `--effect 'std.net.*'` keeps only the findings for one effect.
 - [Understanding effects](../../developer-tooling/source/effects.md) describes the separate call-graph view.
 
 ## Rules and limits
 
 - **Defaults charge the caller:** an omitted parameter or field default expression is checked against the caller's permissions, not the callee's.
 - **Generics and implicit calls:** generic functions and methods charge the interface methods and `close` of their concrete type arguments; `==`/`!=`, `<`/`<=`/`>`/`>=`, `f"{x}"`, `for x in iter`, and scope-end `close` charge the concrete type's `equals`, `compare`, `to_string`, `next`, and `close` methods.
-- **Fetched packages:** a dependency package cannot exceed the effects declared in its `ms.toml`, even if its source writes `// ms: allow_effect *`.
-- **Foreign functions:** a user-declared `extern fn` carries the `ffi` effect by default unless it declares explicit `// ms: effect` lines, so foreign code is never treated as pure.
+- **Fetched packages:** a dependency package cannot exceed the effects declared in its `mn.toml`, even if its source writes `// mn: allow_effect *`.
+- **Foreign functions:** a user-declared `extern fn` carries the `ffi` effect by default unless it declares explicit `// mn: effect` lines, so foreign code is never treated as pure.
 - **Capabilities:** ambient-pure functions may call interface methods or function values handed to them; effects are not tracked through runtime values or checked while the program runs.

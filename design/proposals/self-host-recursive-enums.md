@@ -20,7 +20,7 @@ enum Tree {
 }
 ```
 
-`ms1 build bench/perf/kernels/ms/src/main.ms` fails: `identified structure type 'enum.m0__Tree' is recursive`. The kernels file has three such enums (`Tree`, `Op`, `Expr`). Any parser or interpreter written in Manuscript has one.
+`ms1 build bench/perf/kernels/ms/src/main.mn` fails: `identified structure type 'enum.m0__Tree' is recursive`. The kernels file has three such enums (`Tree`, `Op`, `Expr`). Any parser or interpreter written in Manuscript has one.
 
 ## Proposed solution
 
@@ -39,7 +39,7 @@ This is the C choice (`MIR_ALT_BOXED`, `MS_SHAPE_BOXED`). Moves stay pointer-siz
 
 ### 1. Which enums are boxed
 
-`MirEnum` gets `boxed Bool`. A new `compiler/mir/src/boxing.ms` sets it once, after lowering has built `module.enums`, with the C rule (`mir_boxing.c`):
+`MirEnum` gets `boxed Bool`. A new `compiler/mir/src/boxing.mn` sets it once, after lowering has built `module.enums`, with the C rule (`mir_boxing.c`):
 
 - An enum is boxed when it reaches itself by value through its case fields. The walk passes through records, optionals, results and other enums, and stops at lists, maps, strings, functions and interfaces (they hold their own storage).
 - Another boxed enum is one pointer, so the walk stops there. A provisional answer is stored while an enum is being decided so mutual recursion terminates, and a depth limit turns a pathological type into an error, not a hang.
@@ -47,7 +47,7 @@ This is the C choice (`MIR_ALT_BOXED`, `MS_SHAPE_BOXED`). Moves stay pointer-siz
 
 ### 2. LLVM emit (`compiler/emit`)
 
-- `llvm_ty` returns `ptr` for a boxed enum (`shape.ms`). Allocas, parameters, returns and aggregates built from it follow without change.
+- `llvm_ty` returns `ptr` for a boxed enum (`shape.mn`). Allocas, parameters, returns and aggregates built from it follow without change.
 - `MOP_ENUM_INIT`: `call ptr @malloc(sizeof %enum.T)`, store the tag and fields into the block, result is the pointer. A case without fields points at one static block per case (as C does), so building `Leaf` allocates nothing; drop skips the free for a static block (tag-only cases are never freed).
 - `MOP_ENUM_TAG` and `MOP_ENUM_FIELD`: `getelementptr` into the block and `load`. These three ops use `insertvalue` and `extractvalue` today, so they change; `llvm_ty` alone does not reach them. Enum compare and hash emission are checked too.
 - The block holds every case's fields, as the inline enum does (a flat struct, not a union).
@@ -55,7 +55,7 @@ This is the C choice (`MIR_ALT_BOXED`, `MS_SHAPE_BOXED`). Moves stay pointer-siz
 
 ### 3. Runtime shape and descriptors
 
-- `shape.ms` sets `MS_SHAPE_BOXED` on the shape of a boxed enum, `size` of the pointer (8), and `value` the size of the block, as `src/abi/shape.h` specifies. Equality, hashing, text and JSON then work through the existing runtime walkers.
+- `shape.mn` sets `MS_SHAPE_BOXED` on the shape of a boxed enum, `size` of the pointer (8), and `value` the size of the block, as `src/abi/shape.h` specifies. Equality, hashing, text and JSON then work through the existing runtime walkers.
 - `layout_of` for a boxed enum is 8 bytes, align 8.
 - The type descriptor of a boxed enum has pointer size: `@.desc_enum.N` computes its size from a `getelementptr` on `%enum` today and becomes 8.
 
@@ -67,7 +67,7 @@ Ownership facts do not change: `compiler/own` still sees an enum value; `MOP_DRO
 
 ### 5. Cranelift (`compiler/emit_cl`)
 
-Enum values are already pointers to stack memory there (`ENUM_INIT` fills a slot from `zero_val`; TAG and FIELD read through the pointer). A boxed enum differs in two places, and `store_val` and `load_val` must tell an enum value from an enum slot: `ENUM_INIT` allocates the block with `malloc` instead of a stack slot, and `type_layout` gives it a pointer-sized slot, so `store_val` and `load_val` copy the pointer and not the aggregate. `cl_abi.ms` passes it as one pointer.
+Enum values are already pointers to stack memory there (`ENUM_INIT` fills a slot from `zero_val`; TAG and FIELD read through the pointer). A boxed enum differs in two places, and `store_val` and `load_val` must tell an enum value from an enum slot: `ENUM_INIT` allocates the block with `malloc` instead of a stack slot, and `type_layout` gives it a pointer-sized slot, so `store_val` and `load_val` copy the pointer and not the aggregate. `cl_abi.mn` passes it as one pointer.
 
 ### 6. Edge cases
 
@@ -99,12 +99,12 @@ Not a performance change. Success is that `bench/perf/kernels` builds and prints
 - `compiler/mir` unit tests for the analysis: self-recursive, mutually recursive, recursion through an optional or record, and a non-recursive enum that stays inline.
 - Conformance `run` fixtures that build recursive enums (the conformance corpus already holds some) against `ms1`.
 - `bench/perf/kernels` and `bench/perf/competence` build and check their checksums, Release and Debug.
-- Leak check (`tools/leak-check.ms`) on a program that builds and drops a deep tree.
+- Leak check (`tools/leak-check.mn`) on a program that builds and drops a deep tree.
 
 ## Open questions
 
-- `opt/src/forward.ms` folds TAG and FIELD of ENUM_INIT. That stays valid while a boxed block is never mutated or aliased after init; enum fields are immutable here, and the optimizer must keep treating the init as an immutable aggregate.
+- `opt/src/forward.mn` folds TAG and FIELD of ENUM_INIT. That stays valid while a boxed block is never mutated or aliased after init; enum fields are immutable here, and the optimizer must keep treating the init as an immutable aggregate.
 
 ## Review
 
-A skeptical review (2026-12-03) found: the payloadless static block, iterative tail drop, the insertvalue sites, the Cranelift value/slot split, the descriptor size, and the optional and record gap. All are applied above. Tests also cover `emit_test.ms` and `shape_test.ms`.
+A skeptical review (2026-12-03) found: the payloadless static block, iterative tail drop, the insertvalue sites, the Cranelift value/slot split, the descriptor size, and the optional and record gap. All are applied above. Tests also cover `emit_test.mn` and `shape_test.mn`.

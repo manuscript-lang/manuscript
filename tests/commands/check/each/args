@@ -1,8 +1,8 @@
 check
 --only
 types
-main.ms
-other.ms
+main.mn
+other.mn
 --json
 --with-text
 --each

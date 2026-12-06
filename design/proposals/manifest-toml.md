@@ -1,9 +1,9 @@
-# ms.toml is TOML 1.0, and manifest values take the shape they mean
+# mn.toml is TOML 1.0, and manifest values take the shape they mean
 
 ## Summary
 
-- Problem: `ms.toml` is read by a line reader that accepts only `key = "string"`, so a list is written as one space-separated string and a dependency as `url#tag`.
-- Change: read `ms.toml` with a TOML 1.0 parser, and let each key take the shape that fits: effects are arrays, a dependency may be a table.
+- Problem: `mn.toml` is read by a line reader that accepts only `key = "string"`, so a list is written as one space-separated string and a dependency as `url#tag`.
+- Change: read `mn.toml` with a TOML 1.0 parser, and let each key take the shape that fits: effects are arrays, a dependency may be a table.
 - Decided by Chinmay: the parser is `toml_edit`; a dependency is a table `{ url = "...", tag = "v1" }` or `{ url = "...", sha = "<40 hex>" }`.
 
 ## Status
@@ -30,22 +30,22 @@ Built, 2026-11-15. Direction from Chinmay: accept the whole TOML spec, not only 
 | --- | --- | --- |
 | `crates/ms-driver/Cargo.toml` | `toml_edit` with `parse`, `display` | licenses inventory |
 | `crates/ms-driver/src/project/manifest.rs` | read the tree instead of lines | existing manifest tests unchanged in outcome |
-| `documentation/developer-tooling/builds/project-configuration.md` | say ms.toml is TOML 1.0 | doc check |
+| `documentation/developer-tooling/builds/project-configuration.md` | say mn.toml is TOML 1.0 | doc check |
 
 ## Test cases (apply to either parser)
 
 - Valid: bare, quoted and dotted keys; basic, literal, multi-line basic and multi-line literal strings with escapes (`é`, `\"`); integers (`1_000`, `0x1f`, `-0`); floats; booleans; offset, local date and time values; arrays that span lines with comments and a trailing comma; nested arrays; inline tables; `[a.b]` and `[[a]]` headers; CRLF line endings; a BOM; a comment on every kind of line.
 - Invalid, each with a line and column: duplicate key; redefining a table; a key after an inline table closes; a bare value; an unterminated string or array; a control character in a string; `01`; a trailing `.` in a float; a mixed `[` ... `]]`; a table header after a dotted key defined it.
 - Manifest level: an unknown table or key; a string where a list is expected (`effects = "x"` says "effects are a list of strings"); an array where a string is expected; `[dependencies]` with a branch name; a dependency table without `git`.
-- Compatibility: every `ms.toml` in this repository (examples, tests, conformance fixtures) reads to the same project as before.
-- Byte escapes: TOML strings are Unicode, so `\377` and a surrogate escape are errors, and `\xe9` means U+00E9. Non-UTF-8 file names cannot be written in `ms.toml` (the old reader could).
+- Compatibility: every `mn.toml` in this repository (examples, tests, conformance fixtures) reads to the same project as before.
+- Byte escapes: TOML strings are Unicode, so `\377` and a surrogate escape are errors, and `\xe9` means U+00E9. Non-UTF-8 file names cannot be written in `mn.toml` (the old reader could).
 
 ## Alternatives
 
-- Do nothing: each new shape needs another special case, and `ms.toml` is not TOML in practice, which surprises everyone who writes one.
+- Do nothing: each new shape needs another special case, and `mn.toml` is not TOML in practice, which surprises everyone who writes one.
 - An in-tree parser or linking the Manuscript parser in: no new crates, but a second parser to maintain, or a build step that compiles Manuscript into `ms`; Chinmay chose the crate.
 - Extend the line reader a piece at a time: arrays are done; inline tables and multi-line strings are next, and it never ends at the spec.
-- Call `@std/data/toml.ms` from the driver: the manifest is read before the compiler can run Manuscript.
+- Call `@std/data/toml.mn` from the driver: the manifest is read before the compiler can run Manuscript.
 
 ## Stages
 

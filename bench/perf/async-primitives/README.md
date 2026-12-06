@@ -13,7 +13,7 @@ A probe of the cost of one operation of the concurrency core, with Go and Rust (
 | `echo` | a round trip on a loopback TCP connection |
 
 ```sh
-ms build bench/perf/async-primitives/main.ms -o async && MS_THREADS=4 ./async inline 1000000
+mn build bench/perf/async-primitives/main.mn -o async && MS_THREADS=4 ./async inline 1000000
 (cd bench/perf/async-primitives/go && go build -o async-go . && GOMAXPROCS=4 ./async-go inline 1000000)
 (cd bench/perf/async-primitives/rust && cargo build --release && TOKIO_THREADS=4 target/release/async-primitives-rust inline 1000000)
 ```
@@ -99,7 +99,7 @@ The optimizer fuses the closure the standard library wraps around the work with 
 | `inline` | 204 / 215 | 186 / 180 | 33 |
 | `batch` | 173 / 173 | 143 / 154 | 26 |
 
-Instructions for `inline` at one thread: 2,402 to 2,169. Allocations per start and wait: 2 to 1 (`tests/checks/ownership-counts/promise_wrapper_closure.ms`).
+Instructions for `inline` at one thread: 2,402 to 2,169. Allocations per start and wait: 2 to 1 (`tests/checks/ownership-counts/promise_wrapper_closure.mn`).
 
 ### Later the same day: the start line is a constant
 

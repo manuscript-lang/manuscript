@@ -1,0 +1,5 @@
+import panic from "@std/core.mn"
+
+test "arithmetic" {
+	if not (2 + 3 == 5) { return panic(message: "arithmetic failed") }
+}

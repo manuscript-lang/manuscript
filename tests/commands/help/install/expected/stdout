@@ -1,6 +1,6 @@
-Usage: ms install [--update @name]... [ms.toml]
+Usage: mn install [--update @name]... [mn.toml]
 
-Download the packages under [dependencies] with git and pin them in ms.lock.
+Download the packages under [dependencies] with git and pin them in mn.lock.
 A version requirement picks the highest tag that satisfies every requirement of that
 repository in the whole graph, one copy for each compatible range (a new major is a
 separate copy). A lock entry that still satisfies them is kept, and it is downloaded

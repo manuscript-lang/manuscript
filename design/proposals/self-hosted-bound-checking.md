@@ -8,7 +8,7 @@
 ## Summary
 
 - Problem: ms1 never checks a type against a bound, so about 30 conformance cases C rejects pass or give a different error.
-- Change: one module, `compiler/hir/src/check_bounds.ms`, decides whether a type satisfies Equal, Comparable, Hashable, Clonable, Data, Numeric or an interface, and words the failure as C does; three call sites use it.
+- Change: one module, `compiler/hir/src/check_bounds.mn`, decides whether a type satisfies Equal, Comparable, Hashable, Clonable, Data, Numeric or an interface, and words the failure as C does; three call sites use it.
 - Decision requested: approve the module boundary, the three sites, and the stage order.
 
 ## Motivation
@@ -26,7 +26,7 @@ Conformance: 29 expected lines contain `satisfy` (`grep -rh satisfy tests/diagno
 
 ## Detailed design
 
-**The module.** `check_bounds.ms` imports only the checker state and type helpers. It exports `implements(cx, ty, bound) Bool` and `unsatisfied(cx, ty, bound, alternative) String`, kept apart: C's `ms_check_implements` and `ms_check_unsatisfied_message` (`implements.c`, `bounds.c`, `properties.c`).
+**The module.** `check_bounds.mn` imports only the checker state and type helpers. It exports `implements(cx, ty, bound) Bool` and `unsatisfied(cx, ty, bound, alternative) String`, kept apart: C's `ms_check_implements` and `ms_check_unsatisfied_message` (`implements.c`, `bounds.c`, `properties.c`).
 
 Rules, as C has them:
 
@@ -51,8 +51,8 @@ No memo at first. If a profile asks for one, it must be stamped by the method-ta
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/hir/src/check_bounds.ms` | new | `hir_test.ms` unit cases per bound |
-| `check_expr.ms`, `member_hint.ms` | call the module at the three sites | conformance `--phase check` |
+| `compiler/hir/src/check_bounds.mn` | new | `hir_test.mn` unit cases per bound |
+| `check_expr.mn`, `member_hint.mn` | call the module at the three sites | conformance `--phase check` |
 | `tests/selfhost-baseline.txt` | remove fixed lines | new-failures set stays empty |
 
 ## Alternatives considered
@@ -63,6 +63,6 @@ No memo at first. If a profile asks for one, it must be stamped by the method-ta
 
 ## Stages
 
-1. `check_bounds.ms` with Equal, Hashable, Clonable, Numeric; site 1 and site 3 for those. Check: `types/testdiagnosticfixes-5`, `testcollectionpreludeandshadowing-9`, `names/list-sum-strings`, `names/testlistparityrejectinvalidcontracts-1`, `types/clone-non-clonable-rejected`.
+1. `check_bounds.mn` with Equal, Hashable, Clonable, Numeric; site 1 and site 3 for those. Check: `types/testdiagnosticfixes-5`, `testcollectionpreludeandshadowing-9`, `names/list-sum-strings`, `names/testlistparityrejectinvalidcontracts-1`, `types/clone-non-clonable-rejected`.
 2. Comparable, Data and site 2. Check: `names/list-max-not-comparable`, `types/not-comparable`, `types/data-function`, `types/data-unbounded`, `types/diag-failed-bound-reported-once`.
 3. Site 4 and interface bounds. Check: `types/testdefaulttypeargumentrules-4`, `types/ms3000-int-does-not-satisfy-named-choose-a`. The shape-gap text of `types/shape-interface-mismatch` (MS3001) is a separate port of `ms_check_shape_gap`.

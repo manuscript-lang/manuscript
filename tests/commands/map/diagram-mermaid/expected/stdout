@@ -1,10 +1,10 @@
 flowchart TD
     n0["CALLS VIEW"]
-    n1["main  [fn] src/main.ms:7"]
-    n2["parse_total  [fn] src/shapes.ms:20"]
-    n3["area  [fn] src/shapes.ms:9"]
+    n1["main  [fn] src/main.mn:7"]
+    n2["parse_total  [fn] src/shapes.mn:20"]
+    n3["area  [fn] src/shapes.mn:9"]
     n2 --> n3
-    n4["read_number  [fn] src/shapes.ms:13"]
+    n4["read_number  [fn] src/shapes.mn:13"]
     n5["uses: Failure, Result[Int, Failure], String.clone, String.parse_int"]
     n4 --> n5
     n2 --> n4
@@ -14,11 +14,11 @@ flowchart TD
     n7["core.print  effects: std.console.write"]
     n1 --> n7
     n0 --> n1
-    n8["main total  [test] src/main.ms:13"]
-    n9["parse_total  [fn] src/shapes.ms:20"]
-    n10["area  [fn] src/shapes.ms:9"]
+    n8["main total  [test] src/main.mn:13"]
+    n9["parse_total  [fn] src/shapes.mn:20"]
+    n10["area  [fn] src/shapes.mn:9"]
     n9 --> n10
-    n11["read_number  [fn] src/shapes.ms:13"]
+    n11["read_number  [fn] src/shapes.mn:13"]
     n12["uses: Failure, Result[Int, Failure], String.clone, String.parse_int"]
     n11 --> n12
     n9 --> n11

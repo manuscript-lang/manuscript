@@ -7,5 +7,5 @@ Decision (Chinmay, 2026-11-15): `String.length()`, `slice`, `view`, `index_of`, 
 Reason: scalar-index caching goes stale and turns UTF-8 loops quadratic (`design/proposals/byte-offset-strings.md`).
 
 Apply when: working with `String` indexing, slicing, or UTF-8 iteration.
-Evidence: `src/stdlib/core/intrinsics.ms`, `design/proposals/byte-offset-strings.md`.
-Verify: non-ASCII `length()` and `index_of` return byte offsets; `String.get`/`take`/`drop` fail `ms check`.
+Evidence: `src/stdlib/core/intrinsics.mn`, `design/proposals/byte-offset-strings.md`.
+Verify: non-ASCII `length()` and `index_of` return byte offsets; `String.get`/`take`/`drop` fail `mn check`.

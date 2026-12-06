@@ -1,0 +1,37 @@
+// mn: allow_effect std.env.read
+// mn: allow_effect std.env.write
+// mn: allow_effect std.fs.delete
+// mn: allow_effect std.fs.read
+// mn: allow_effect std.fs.write
+
+import (
+	environment, set_environment from "@std/os/env.mn",
+	create_directory, remove, temporary_directory, write_file from "@std/os/fs.mn",
+	join, normalize from "@std/os/path.mn",
+	expect_equal from "@std/test/test.mn",
+
+	resolve_cache_root from "./clean_command.mn",
+)
+
+test "MANUSCRIPT_CACHE_DIR overrides project and workspace .ms-cache roots" {
+	prev := (
+		environment().get_or(Map[String, String]()).get("MANUSCRIPT_CACHE_DIR")
+		or ""
+	)
+	root := temporary_directory("ms-cache-root-")?
+	create_directory(join([root.clone(), "src"]))?
+
+	manifest := join([root.clone(), "mn.toml"])
+	write_file(manifest.clone(), "[project]\nname = \"app\"\nsource = \"src\"\n").wait()?
+
+	override := join([root.clone(), "shared-ci-cache"])
+	set_environment("MANUSCRIPT_CACHE_DIR", override.clone())?
+	expect_equal(resolve_cache_root(manifest.clone()), normalize(override))?
+	set_environment("MANUSCRIPT_CACHE_DIR", "")?
+	expect_equal(
+		resolve_cache_root(manifest.clone()),
+		join([normalize(root.clone()), ".ms-cache"]),
+	)?
+	void set_environment("MANUSCRIPT_CACHE_DIR", prev)
+	void remove(root, true)
+}

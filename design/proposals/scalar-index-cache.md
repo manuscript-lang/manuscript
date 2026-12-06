@@ -10,7 +10,7 @@ Status: proposal, 2026-11-14. Decision requested from Chinmay before any impleme
 
 ## Problem
 
-Measured at b308b8cf (`ms run /tmp/k/na.ms`, 188,890 scalars, 4 vCPU shared VM, one run):
+Measured at b308b8cf (`mn run /tmp/k/na.mn`, 188,890 scalars, 4 vCPU shared VM, one run):
 
 | Loop | Before word-skip | After word-skip |
 | --- | ---: | ---: |

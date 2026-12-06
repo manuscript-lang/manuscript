@@ -1,4 +1,4 @@
-// V8 baseline: same corpora, same measurement protocol as src/main.ms.
+// V8 baseline: same corpora, same measurement protocol as src/main.mn.
 const fs = require("fs");
 const names = process.argv.slice(2);
 const budgetNs = 1e9;

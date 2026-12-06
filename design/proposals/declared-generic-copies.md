@@ -62,7 +62,7 @@ fn first_two[T](xs: List[T]) List[T]:
 ## Evidence (measured 2026-10-31)
 
 - Experiment 1: part 1 alone (in `contracts.rs::clonable`). `make conform` passed 2401/2401 and `cargo test -p ms-check` passed. A generic `dup[T: Clonable]` over a closure, an interface value and `share(5)` ran correctly.
-- Experiment 2: every `note_copied` of a type parameter without `Clonable` was logged by `ms check` over all 5037 accepted `.ms` files.
+- Experiment 2: every `note_copied` of a type parameter without `Clonable` was logged by `mn check` over all 5037 accepted `.mn` files.
   - Exactly 24 distinct generic functions copy a type parameter.
   - In stdlib: `ListOrder.sorted`, `MapUpdate.update`, `Deque.push_front`/`push_back`, `tasks.group_end`, `process.spawn`, `net`/`processes` `serve`, `toml.locate`, `test/property.pairs`.
   - The rest are tests and bench sources.
@@ -72,7 +72,7 @@ fn first_two[T](xs: List[T]) List[T]:
 | Component | Change | Test |
 | --- | --- | --- |
 | `ms-check/src/contracts.rs` | `clonable`: not a resource | accept `clonable_function_interface_shared` |
-| `stdlib/collections.ms` | Copying methods move to `Clonable`-bounded interfaces | conformance corpus |
+| `stdlib/collections.mn` | Copying methods move to `Clonable`-bounded interfaces | conformance corpus |
 | `ms-check/src/ownership/walk.rs`, `modes.rs` | Remove the copy inference. The three implicit sites check `Clonable` locally | reject tests `generic_copy_*` and the #2011 tests, rewritten to the bound error |
 | 24 generic functions (stdlib, tests, bench) | Add `T: Clonable` | `make conform`, `make e2e`, `make verify` |
 | `ms-lower` | unchanged, apart from verifying native dispatch through interface implementations | e2e |

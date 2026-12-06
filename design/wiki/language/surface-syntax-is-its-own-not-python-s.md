@@ -8,4 +8,4 @@ The parser answers each Python word with a targeted diagnostic (`def`, `lambda`,
 
 Apply when: changing keywords, adding a construct that resembles a Python one, or writing examples and prompts. Do not reintroduce Python spellings to save tokens or to look familiar.
 Evidence: [grammar](../../../documentation/core-language/basics/grammar.md), [proposal](../../proposals/surface-syntax-distinct.md), `tests/diagnostics/` / `tests/lang/`.
-Verify: `ms check` on `def f() -> Int`, `lambda x => x`, `True`, `elif` each reports the targeted fix; the agent skill shows only Manuscript forms.
+Verify: `mn check` on `def f() -> Int`, `lambda x => x`, `True`, `elif` each reports the targeted fix; the agent skill shows only Manuscript forms.

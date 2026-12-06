@@ -14,9 +14,9 @@ An HTTP server and client in 12 lines. Each connection runs as its own promise a
 <!-- manuscript-example: {"mode":"run","stdout":"hello /orders\n"} -->
 ```manuscript
 import (
-    fetch from "@std/net/fetch.ms",
-    buffered, text from "@std/net/http.ms",
-    serve from "@std/net/net.ms",
+    fetch from "@std/net/fetch.mn",
+    buffered, text from "@std/net/http.mn",
+    serve from "@std/net/net.mn",
 )
 
 fn main() Void! {
@@ -41,7 +41,7 @@ fn main() Void {
     var names = List[String]()
     names.append(name)
     print(name)
-    // move.ms:4:18: type: `name` is moved here but used again at 5:11
+    // move.mn:4:18: type: `name` is moved here but used again at 5:11
 }
 ```
 
@@ -49,10 +49,10 @@ An effect must be permitted by every caller that reaches it:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import write_file from "@std/os/fs.ms"
+import write_file from "@std/os/fs.mn"
 
-// ms: effect db.write
-// ms: allow_effect std.fs.write
+// mn: effect db.write
+// mn: allow_effect std.fs.write
 fn save(order String) Void! {
     return write_file("orders.log", order).wait()
 }

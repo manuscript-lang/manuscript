@@ -1,6 +1,6 @@
 {
   "before": {
-    "regex_cardinality_bench.ms::regex.cardinality.whole.0": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.0": [
       32.813773748834855,
       34.44146778058924,
       32.52889646682371,
@@ -9,7 +9,7 @@
       47.83684265697802,
       33.36716057093407
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.1": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.1": [
       418.36455483449276,
       485.61576659404454,
       387.94558029382733,
@@ -18,7 +18,7 @@
       417.72159578476726,
       400.65433200604144
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.128": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.128": [
       41323.21996879875,
       53362.694228274966,
       40847.858035714286,
@@ -27,7 +27,7 @@
       43760.350035038544,
       40734.64513165952
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.2000": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.2000": [
       588519.6960784313,
       726877.25,
       611165.143678161,
@@ -36,7 +36,7 @@
       671148.9303482587,
       583662.2083333334
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.grouped.1": [
+    "regex_cardinality_bench.mn::regex.cardinality.grouped.1": [
       541.8713596247969,
       753.6004342855389,
       622.238282798256,
@@ -45,7 +45,7 @@
       611.3427486727744,
       602.4732062545996
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.grouped.2000": [
+    "regex_cardinality_bench.mn::regex.cardinality.grouped.2000": [
       893040.5757575758,
       1147513.189189189,
       893518.7074829933,
@@ -54,7 +54,7 @@
       887815.5220588235,
       831665.6791044776
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.long": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.long": [
       775221.1812865497,
       1043741.2416666667,
       778224.8979591837,
@@ -63,7 +63,7 @@
       749041.3459119496,
       788384.7517730496
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.empty_matches": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.empty_matches": [
       761.8432922825402,
       1066.534927396089,
       828.74687841253,
@@ -72,7 +72,7 @@
       845.776867441116,
       779.6289045138257
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.over_limit": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.over_limit": [
       246.43222283869667,
       341.1821279618351,
       283.23253960983857,
@@ -81,7 +81,7 @@
       245.21647953435973,
       285.4877704341752
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.first.whole.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.first.whole.hit": [
       276.24519680463624,
       350.1481521489083,
       310.8523468771749,
@@ -90,7 +90,7 @@
       246.98675555053387,
       250.0116832805383
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.first.whole.miss": [
+    "regex_cardinality_bench.mn::regex.cardinality.first.whole.miss": [
       51.99993939161492,
       67.18894360936831,
       56.5561650961141,
@@ -99,7 +99,7 @@
       50.248027392716914,
       51.00981380452789
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.first.grouped.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.first.grouped.hit": [
       387.4809156358261,
       496.93146656565256,
       406.58369334791934,
@@ -108,7 +108,7 @@
       375.4393764793821,
       374.48204461707735
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.first.whole.long": [
+    "regex_cardinality_bench.mn::regex.cardinality.first.whole.long": [
       394703.6401384083,
       522494.18859649124,
       417236.81111111114,
@@ -117,7 +117,7 @@
       387671.7878787879,
       384767.45
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.whole.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.whole.hit": [
       209.41869061547757,
       282.6794928065414,
       288.9426725149758,
@@ -126,7 +126,7 @@
       232.2591166944618,
       213.57856006623447
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.whole.long_miss": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.whole.long_miss": [
       159769.0726172466,
       186087.9275,
       235978.75253093362,
@@ -135,7 +135,7 @@
       171050.81623931625,
       153655.9
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.named.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.named.hit": [
       393.5040033892254,
       463.3498075565677,
       653.9854863663526,
@@ -146,7 +146,7 @@
     ]
   },
   "after": {
-    "regex_cardinality_bench.ms::regex.cardinality.whole.0": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.0": [
       34.21434018432361,
       34.3984050226769,
       33.41919720686727,
@@ -155,7 +155,7 @@
       33.50425552985494,
       38.454934520592545
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.1": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.1": [
       240.1816440747934,
       262.1980901546748,
       257.02353639783615,
@@ -164,7 +164,7 @@
       238.2705582074188,
       235.37838481601608
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.128": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.128": [
       23655.638059701494,
       33754.34733643189,
       23102.366393933346,
@@ -173,7 +173,7 @@
       24561.40363498675,
       31970.722208708343
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.2000": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.2000": [
       334904.81518151815,
       461208.6584158416,
       359646.1699507389,
@@ -182,7 +182,7 @@
       347360.3563218391,
       360648.7132352941
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.grouped.1": [
+    "regex_cardinality_bench.mn::regex.cardinality.grouped.1": [
       534.2599410252135,
       782.0232285542999,
       587.2160189549902,
@@ -191,7 +191,7 @@
       571.11009827977,
       1667.2716291485538
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.grouped.2000": [
+    "regex_cardinality_bench.mn::regex.cardinality.grouped.2000": [
       834322.6301369863,
       1441530.1341463414,
       979931.9523809524,
@@ -200,7 +200,7 @@
       831100.0854700855,
       974800.5266666666
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.long": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.long": [
       394703.13986013987,
       417783.7943262411,
       373953.2648648649,
@@ -209,7 +209,7 @@
       392509.4383954155,
       456660.60162601626
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.empty_matches": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.empty_matches": [
       588.8151026738301,
       671.7324648561124,
       513.885665996211,
@@ -218,7 +218,7 @@
       544.4713141018748,
       560.3460533361894
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.whole.over_limit": [
+    "regex_cardinality_bench.mn::regex.cardinality.whole.over_limit": [
       245.22492582197273,
       489.79772151702065,
       277.89106535111375,
@@ -227,7 +227,7 @@
       235.4585480873916,
       245.51367312675214
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.first.whole.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.first.whole.hit": [
       191.79592537679318,
       221.08576145444084,
       190.02367435036913,
@@ -236,7 +236,7 @@
       182.3568544618281,
       175.17648982706694
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.first.whole.miss": [
+    "regex_cardinality_bench.mn::regex.cardinality.first.whole.miss": [
       29.618987126456645,
       37.59860071606727,
       32.98592086348341,
@@ -245,7 +245,7 @@
       26.13121801658409,
       27.510320386059725
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.first.grouped.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.first.grouped.hit": [
       381.7374458061653,
       911.7643445536671,
       364.3107348334519,
@@ -254,7 +254,7 @@
       371.8901889662435,
       453.8986941391053
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.first.whole.long": [
+    "regex_cardinality_bench.mn::regex.cardinality.first.whole.long": [
       391921.30523255817,
       654371.1739130435,
       435100.25,
@@ -263,7 +263,7 @@
       374965.6472303207,
       398804.4454022989
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.whole.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.whole.hit": [
       46.95293576989619,
       42.27707976104787,
       45.23069655092324,
@@ -272,7 +272,7 @@
       40.88721118519599,
       34.98397981938998
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.whole.long_miss": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.whole.long_miss": [
       53.948392066054076,
       46.242837355011154,
       37.73020439531807,
@@ -281,7 +281,7 @@
       35.64465839967413,
       36.58463710060212
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.named.named.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.named.hit": [
       624.4803799038315,
       501.1973261677682,
       430.28459557749994,

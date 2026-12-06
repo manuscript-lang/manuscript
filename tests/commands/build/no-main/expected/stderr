@@ -1,4 +1,4 @@
-<DIR>/main.ms:1:1: type: entry must declare fn main; no main function is declared, so add 'fn main() Void { ... }'
+<DIR>/main.mn:1:1: type: entry must declare fn main; no main function is declared, so add 'fn main() Void { ... }'
    |
  1 | fn helper() Int {
    | ^

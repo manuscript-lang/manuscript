@@ -1,4 +1,0 @@
-[project]
-name = "hello"
-source = "./src"
-entry = "./src/main.ms"

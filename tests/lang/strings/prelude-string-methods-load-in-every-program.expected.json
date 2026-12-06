@@ -11,7 +11,7 @@
       "tests": [
         {
           "index": 0,
-          "name": "prelude-string-methods-load-in-every-program.ms::core String methods need no import",
+          "name": "prelude-string-methods-load-in-every-program.mn::core String methods need no import",
           "status": "passed"
         }
       ],

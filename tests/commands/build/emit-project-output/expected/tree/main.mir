@@ -1,7 +1,7 @@
 module "main"
-file 0 "src/main.ms"
-file 1 "@std/core.ms"
-file 2 "src/shapes.ms"
+file 0 "src/main.mn"
+file 1 "@std/core.mn"
+file 2 "src/shapes.mn"
 type Shape { width: int, height: int }
 alt Result[Int, Failure] { ok(value: int), error(cause: Failure) } result
 alt Failure { Bad(text: str) }

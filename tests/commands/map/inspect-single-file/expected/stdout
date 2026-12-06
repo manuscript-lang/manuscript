@@ -5,7 +5,7 @@
       "name": "x",
       "type": "Int",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 10,
         "end": 22,
         "line": 1,
@@ -17,19 +17,19 @@
   "build_id": "31aa2481880d7a3d4f85429a1a233d13f103e9c4b45f4893c657375f65345799",
   "sources": [
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "sha256": "9a7d46faae2ef13033c66a8d798d5ba0f1d2a0f1ded6d328aa721d339a3cb128"
     }
   ],
   "entities": [
     {
-      "id": "main.ms#fn#double",
+      "id": "main.mn#fn#double",
       "checker_id": "symbol1",
       "kind": "fn",
       "name": "double",
       "type": "fn(Int) Int",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 0,
         "end": 22,
         "line": 1,
@@ -38,13 +38,13 @@
       "exported": false
     },
     {
-      "id": "main.ms#fn#main",
+      "id": "main.mn#fn#main",
       "checker_id": "symbol2",
       "kind": "fn",
       "name": "main",
       "type": "fn() Void",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 40,
         "end": 56,
         "line": 5,
@@ -61,12 +61,12 @@
   ],
   "calls": [
     {
-      "id": "main.ms#call#58",
-      "owner": "main.ms#fn#main",
-      "target": "@std/core.ms#fn#print",
+      "id": "main.mn#call#58",
+      "owner": "main.mn#fn#main",
+      "target": "@std/core.mn#fn#print",
       "kind": "function",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 58,
         "end": 80,
         "line": 6,
@@ -74,12 +74,12 @@
       }
     },
     {
-      "id": "main.ms#call#67",
-      "owner": "main.ms#fn#main",
-      "target": "main.ms#fn#double",
+      "id": "main.mn#call#67",
+      "owner": "main.mn#fn#main",
+      "target": "main.mn#fn#double",
       "kind": "function",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 67,
         "end": 80,
         "line": 6,
@@ -89,14 +89,14 @@
   ],
   "statements": [
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "start": 24,
       "end": 36,
       "line": 2,
       "column": 5
     },
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "start": 58,
       "end": 80,
       "line": 6,

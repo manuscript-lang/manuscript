@@ -7,4 +7,4 @@ Decision: write-like operations that are not streams accept `String`; the raw fo
 
 Apply when: adding a socket, file, or HTTP write that is not a `WriteStream`.
 Evidence: commits f42b47f1 and cd1ab831.
-Verify: `stdout().write("text")` and `stdout_bytes().write(bytes)` both check (`ms check`).
+Verify: `stdout().write("text")` and `stdout_bytes().write(bytes)` both check (`mn check`).

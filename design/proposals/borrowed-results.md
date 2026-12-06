@@ -25,7 +25,7 @@ Verified (`ms emit` on the probe below at `0d405aac`):
 - `xs.first()` and `xs.last()` call `msrt_list_first`/`last`, which copy the element into an `Optional` slot.
 - `def name() -> ref String: return self.name` copies at `return` (`emit_return` always owns); the caller receives and later drops an allocation per call. MIR `Func.ret` has no result mode ("results are always owned", `crates/ms-mir/src/ir.rs`).
 
-Measured (callgrind, `scratchpad/probes/mapget`, 300K lookups per shape of an `Order` with two items): the `let found` and `if let` shapes spend 2 allocations and 2 frees per hit on the copy and run about 3x the instructions of the chain shape. Agent-written programs use the copying shapes (`bench/agent/challenges/c13-inventory-orders/solutions/ms/main.ms.ref`: `have := w.stock.get(it.sku)`).
+Measured (callgrind, `scratchpad/probes/mapget`, 300K lookups per shape of an `Order` with two items): the `let found` and `if let` shapes spend 2 allocations and 2 frees per hit on the copy and run about 3x the instructions of the chain shape. Agent-written programs use the copying shapes (`bench/agent/challenges/c13-inventory-orders/solutions/ms/main.mn.ref`: `have := w.stock.get(it.sku)`).
 
 - Found while checking the example: `return o.items.get(0).sku` from a `ref` function is rejected (`get` borrows its result from `o.items`; use it in place), while `return o.items[0].sku` is accepted. The checker's lending-call chain stops at a field read of a borrowed call result; tracked as a round-3 finding, outside this proposal.
 
@@ -68,9 +68,9 @@ fn first_sku(o Order) ref String {
 | --- | --- | --- |
 | `crates/ms-mir` (`ir.rs`, `verify.rs`, `builder.rs`, `interp.rs`, `opt/simplify.rs`, `opt/optparam.rs`) | `Op::OptView`; `Module::opt_is_boxed`; stage 2: `Func.ret_mode` | `opt_simplify` unit test for `opt.view`; verifier test that `opt.view` of a borrow is accepted and a drop of it rejected |
 | `crates/ms-clif` (`lower.rs`, `layout.rs`) | `OptView` codegen shares `OptSome`; layout uses the module boxing test | existing e2e |
-| `crates/ms-lower` (`stmt.rs`, `mapset.rs`, `alias.rs`, `func.rs`) | lent lowering of `let`/`if let` accessor reads, `if let` payloads, chain reads, `get_or`; stage 2 `emit_return` | new `tests/e2e/testdata/accept/borrowed-results.ms`; MIR shape test: no `msrt_map_get` in the probe |
+| `crates/ms-lower` (`stmt.rs`, `mapset.rs`, `alias.rs`, `func.rs`) | lent lowering of `let`/`if let` accessor reads, `if let` payloads, chain reads, `get_or`; stage 2 `emit_return` | new `tests/e2e/testdata/accept/borrowed-results.mn`; MIR shape test: no `msrt_map_get` in the probe |
 | `crates/ms-check` | unchanged (rules already exist) | existing conformance `ownership` fixtures |
-| `stdlib/*.ms`, `bindings.json`, `ms-rt` | unchanged | |
+| `stdlib/*.mn`, `bindings.json`, `ms-rt` | unchanged | |
 | `bench/perf/stdlib` | cases `map.get_let`, `map.get_if_let`, `map.get_chain`, `map.get_or` as the gate: `let` and `if let` within 1.2x of the chain shape (measured 26, 24, 29, 28 ns/op) | `make stdlib-bench BENCHFILTER=map.get` |
 | Docs | `crates/DESIGN.md` MIR section notes `opt.view` and the result mode | `make repo-check` |
 

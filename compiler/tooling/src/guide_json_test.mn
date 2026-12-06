@@ -1,0 +1,22 @@
+import (
+	expect_equal from "@std/test/test.mn",
+
+	StdSource, guide_build from "./guide.mn",
+	guide_snapshot from "./guide_json.mn",
+)
+
+test "prints the snapshot of one function as versioned JSON" {
+	source := """
+		// Adds one.
+		// mn: effect std.fs.read
+		export fn plus_one(n Int) Int {
+			return n + 1
+		}
+	"""
+	modules := guide_build([StdSource("math/plus.mn", source)])
+	text := guide_snapshot(modules.filter(m => m.path == "@std/math/plus.mn"))?
+	expect_equal(
+		text,
+		"{\n  \"format\": 2,\n  \"modules\": [\n    {\n      \"path\": \"@std/math/plus.mn\",\n      \"declarations\": [\n        {\n          \"name\": \"plus_one\",\n          \"kind\": \"fn\",\n          \"declaration\": \"fn plus_one(n Int) Int { ... }\\n\",\n          \"doc\": \"Adds one.\",\n          \"effects\": [\n            \"std.fs.read\"\n          ]\n        }\n      ]\n    }\n  ]\n}",
+	)?
+}

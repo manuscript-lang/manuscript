@@ -1,5 +1,5 @@
 FLOW VIEW: the steps of one function, in order
-`- main  [fn] src/main.ms:20
+`- main  [fn] src/main.mn:20
    |- call List[Int].append
    |- try call read
    |  |- if n < 0 {

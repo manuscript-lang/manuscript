@@ -72,10 +72,10 @@ domains:
       - "tests/lang/stdlib/**"
   - id: testing-and-conformance
     file: testing-and-conformance/index.md
-    topics: [test layers, conformance corpus, ms test, fuzzing, fixture migration]
+    topics: [test layers, conformance corpus, mn test, fuzzing, fixture migration]
     paths:
       - "tests/**"
-      - "tools/conform-run.ms"
+      - "tools/conform-run.mn"
   - id: benchmarks-and-performance
     file: benchmarks-and-performance/index.md
     topics: [performance benchmarks, methodology, profiling guide]

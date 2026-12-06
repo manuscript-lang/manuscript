@@ -2,7 +2,7 @@
 
 # A call not declared fresh pins its argument slots
 
-Verified 2026-11-16: a runtime call passes a by-value `String` or list by address, and an inline text keeps its bytes inside that value, so a view of it points into the argument's slot. Pinning that slot used to be opt-in (`@borrows`, one function had it), so `String.view`, the `trim` views and `Bytes.view` relied on the slot happening to survive. `mir_extern_pins_argument` now pins the slots of every call whose result holds a pointer (`needs_drop`) unless the function is declared `// ms: fresh`; a number or flag result never pins.
+Verified 2026-11-16: a runtime call passes a by-value `String` or list by address, and an inline text keeps its bytes inside that value, so a view of it points into the argument's slot. Pinning that slot used to be opt-in (`@borrows`, one function had it), so `String.view`, the `trim` views and `Bytes.view` relied on the slot happening to survive. `mir_extern_pins_argument` now pins the slots of every call whose result holds a pointer (`needs_drop`) unless the function is declared `// mn: fresh`; a number or flag result never pins.
 
 Cost measured on four programs (json, codecs, regex-search, image-codecs, `objdump` frame sizes): 0 to 0.5% more frame. Declaring `fresh` on a function that returns its own allocation is how a hot call gets its coloring back; never declare it for a result that can point into an argument.
 

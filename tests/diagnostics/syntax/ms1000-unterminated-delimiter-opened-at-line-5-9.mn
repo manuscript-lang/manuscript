@@ -1,0 +1,7 @@
+// conform: tags=diagnostics
+// conform: phase=check
+import Bytes from "@std/bytes.mn"
+import Regex from "@std/regex.mn"
+fn check(receiver { 
+}
+// expect-error: MS1000 8:1 unterminated delimiter '(' opened at line 5:9; add the matching ')' before the end of the file

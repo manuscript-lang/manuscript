@@ -1,5 +1,5 @@
-<DIR>/main.ms:1:8: warning MSL102: Import read_file is never used
+<DIR>/main.mn:1:8: warning MSL102: Import read_file is never used
    |
- 1 | import read_file from "@std/os/fs.ms"
+ 1 | import read_file from "@std/os/fs.mn"
    |        ^
 1 warning; failing because of --deny-warnings

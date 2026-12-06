@@ -6,11 +6,11 @@ ns per item for stream pipelines against the loops they replace: a list, a hand-
 
 ```sh
 cargo xtask runtime && cargo build --release --locked -p ms-cli
-target/release/ms build bench/perf/streams/main.ms -o /tmp/streams
+target/release/ms build bench/perf/streams/main.mn -o /tmp/streams
 /tmp/streams   # one line per case: name, ns per item, checksum
 ```
 
-Build one executable per revision with that revision's `ms` and the same `main.ms`, then run them alternately and take medians.
+Build one executable per revision with that revision's `ms` and the same `main.mn`, then run them alternately and take medians.
 
 ## 2026-11-03: Linux x86_64
 
@@ -64,7 +64,7 @@ Each stage costs about what `map` does (20 ns); `fold` is a plain consumer.
 
 ## 2026-11-06: Linux x86_64, one stream type, stages are `Source`s
 
-Same machine class (Intel Xeon @ 2.10 GHz, 4 vCPUs, release/LLVM). Before: `a0dbdcb2` (main), the 2026-11-05 section plus a same-day run of `stream-map`, `stream-map3`, `stream-collect` and `stream-lines` on that revision (21.6, 40.3, 18.8, 57.7). After: this change, three runs of the same `main.ms` (its loops now use `for x in stream`); all checksums equal. ns per item:
+Same machine class (Intel Xeon @ 2.10 GHz, 4 vCPUs, release/LLVM). Before: `a0dbdcb2` (main), the 2026-11-05 section plus a same-day run of `stream-map`, `stream-map3`, `stream-collect` and `stream-lines` on that revision (21.6, 40.3, 18.8, 57.7). After: this change, three runs of the same `main.mn` (its loops now use `for x in stream`); all checksums equal. ns per item:
 
 | case | before | after |
 | --- | ---: | ---: |

@@ -1,0 +1,19 @@
+import (
+	ClaudeCode from "./claude_code.mn",
+	Codex from "./codex.mn",
+	Harness from "./harness.mn",
+	Oracle from "./oracle.mn",
+	Pi from "./pi.mn",
+)
+
+export fn names() List[String] => ["claude_code", "codex", "oracle", "pi"]
+
+// The harness registered under `name`.
+export fn find(name String) Harness? {
+	if name == "claude_code" { return ClaudeCode() }
+	if name == "codex" { return Codex() }
+	if name == "oracle" { return Oracle() }
+	if name == "pi" { return Pi() }
+
+	return null
+}

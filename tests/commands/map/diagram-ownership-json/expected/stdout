@@ -11,10 +11,10 @@
     "omitted": 0,
     "children": [
       {
-        "label": "bump  [fn] src/main.ms:17",
+        "label": "bump  [fn] src/main.mn:17",
         "kind": "fn",
-        "reference": "src/main.ms#fn#bump",
-        "file": "src/main.ms",
+        "reference": "src/main.mn#fn#bump",
+        "file": "src/main.mn",
         "line": 17,
         "omitted": 0,
         "children": [
@@ -57,10 +57,10 @@
         ]
       },
       {
-        "label": "open  [fn] src/main.ms:21",
+        "label": "open  [fn] src/main.mn:21",
         "kind": "fn",
-        "reference": "src/main.ms#fn#open",
-        "file": "src/main.ms",
+        "reference": "src/main.mn#fn#open",
+        "file": "src/main.mn",
         "line": 21,
         "omitted": 0,
         "children": [
@@ -83,10 +83,10 @@
             "children": []
           },
           {
-            "label": "Sink.close  [method] src/main.ms:9",
+            "label": "Sink.close  [method] src/main.mn:9",
             "kind": "method",
-            "reference": "src/main.ms#method#Sink.close",
-            "file": "src/main.ms",
+            "reference": "src/main.mn#method#Sink.close",
+            "file": "src/main.mn",
             "line": 9,
             "omitted": 0,
             "children": [

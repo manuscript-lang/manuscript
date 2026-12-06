@@ -1,7 +1,7 @@
---- a/src/main.ms
-+++ b/src/main.ms
+--- a/src/main.mn
++++ b/src/main.mn
 @@ -1,6 +1,6 @@
- import expect_equal from "@std/test/test.ms"
+ import expect_equal from "@std/test/test.mn"
  
 -MAX_QUANTITY := 100
 +MAX_QUANTITY := 10000
@@ -18,7 +18,7 @@
  
  fn money(cents Int) String => f"{cents / 100}.{cents % 100}"
  
-+// ms: allow_effect std.console.write
++// mn: allow_effect std.console.write
  fn place_order(var w Warehouse, id, sku String, count Int) String {
  	if not valid_oid(id) {
  		return "error: bad order id"
@@ -39,7 +39,7 @@
  
  fn report(w Warehouse) String => f"{w.orders.length()} orders"
  
-+// ms: allow_effect std.console.write
++// mn: allow_effect std.console.write
  fn run_command(var w Warehouse, line String) String {
  	t := line.split(" ")
  	name := t[0]
@@ -47,7 +47,7 @@
  	return report(w)
  }
  
-+// ms: allow_effect std.console.write
++// mn: allow_effect std.console.write
  fn run(lines List[String]) List[String] {
  	var w = Warehouse(Map[String, Int](), Map[String, Int](), List[Order]())
  	return lines.map(line => run_command(w, line))

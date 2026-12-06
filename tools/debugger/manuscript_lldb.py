@@ -1,7 +1,7 @@
 """LLDB data formatters for Manuscript values.
 
 Load with `command script import tools/debugger/manuscript_lldb.py` (or from ~/.lldbinit).
-Programs built by `ms build` describe String, List[T], T?, records and enums as DWARF structs;
+Programs built by `mn build` describe String, List[T], T?, records and enums as DWARF structs;
 this prints them as the language shows them, in `frame variable`, `expression` and
 `memory read --type`. The decoding rules are in `manuscript_values.py`.
 """

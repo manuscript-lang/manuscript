@@ -5,13 +5,13 @@ weight = 8
 
 # Testing and shipping
 
-The invoice rules are the part where a mistake costs money, so they get tests. A `test` block sits in the same file as the code, and `ms test` runs it.
+The invoice rules are the part where a mistake costs money, so they get tests. A `test` block sits in the same file as the code, and `mn test` runs it.
 
 <!-- manuscript-example: {"mode":"test"} -->
-```manuscript {filename="totals.ms"}
+```manuscript {filename="totals.mn"}
 import (
-    check, ints, lists from "@std/test/property.ms",
-    expect_equal from "@std/test/test.ms",
+    check, ints, lists from "@std/test/property.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 fn shipping(subtotal Int) Int {
@@ -50,22 +50,22 @@ test "the order of items never changes the total" {
 3 tests, 0 failed
 ```
 
-Save it as `totals.ms` and run `ms test totals.ms`.
+Save it as `totals.mn` and run `mn test totals.mn`.
 
 ## What to notice
 
 - A test is a block with a name. `expect_equal(actual, expected)?` fails it on a mismatch and prints both values.
 - The third test is a property test. `check` generates up to 100 lists of prices, runs the rule on each, and if one fails it shrinks it to a small counterexample with a seed you can replay.
-- `ms test totals.ms --fuzz 30s` keeps generating fresh cases for 30 seconds per property, which turns the same test into a fuzzer.
+- `mn test totals.mn --fuzz 30s` keeps generating fresh cases for 30 seconds per property, which turns the same test into a fuzzer.
 
 ## Ship it
 
-`ms run` and `ms test` use fast Cranelift Debug builds; `ms build` defaults to an optimized LLVM Release executable that runs without Manuscript installed:
+`mn run` and `mn test` use fast Cranelift Debug builds; `mn build` defaults to an optimized LLVM Release executable that runs without Manuscript installed:
 
 ```sh
-ms build ms.toml
+mn build mn.toml
 ```
 
-`ms check --test` runs the checker, the formatter check, lint, and the tests and returns one exit code.
+`mn check --test` runs the checker, the formatter check, lint, and the tests and returns one exit code.
 
 **Next:** [Working with an agent](working-with-an-agent.md). **Exact rules:** [Testing and benchmarking](../developer-tooling/testing.md), [Build levels](../developer-tooling/builds/build-levels.md).

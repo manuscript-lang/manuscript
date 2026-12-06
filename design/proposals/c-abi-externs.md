@@ -8,7 +8,7 @@
 ## Summary
 
 - Problem: a user `extern fn` passes runtime values, frees C handles as runtime objects and cannot express structs, pointers, varargs, callbacks or errno.
-- Change: externs use the platform C ABI with C types from `@std/c.ms`; one MIR classifier serves both backends.
+- Change: externs use the platform C ABI with C types from `@std/c.mn`; one MIR classifier serves both backends.
 - Decision: approved; open questions answered with the recommendations below.
 
 ## Rules
@@ -20,7 +20,7 @@
 5. Reads and writes through a pointer are explicit and trust C: `p.get()`, `p.set(v)`, field places `p.f` (C's `p->f`; a field shadows a `Ptr` method), `p.list(n)`.
 6. `pointer_to(place)` and `.pointer()` may only be call arguments. Memory C keeps after the call is owned by `CMemory[T]`.
 7. Manuscript never frees memory C allocated; a wrapper's `fn move close` calls the C free function.
-8. One classifier (`mir_c_classify`, `compiler/mir/src/c_call.ms`) decides every crossing, in calls and in callbacks.
+8. One classifier (`mir_c_classify`, `compiler/mir/src/c_call.mn`) decides every crossing, in calls and in callbacks.
 
 ## Types that cross
 
@@ -37,7 +37,7 @@
 
 Anything else is rejected naming the fix. Literals and C aliases take the expected type.
 
-## `@std/c.ms`
+## `@std/c.mn`
 
 - `export opaque extern type Ptr[T] { address UInt64 }`; `equals`, `address`, `to_string` are Manuscript. `get`, `set`, field places and `list` are compiler ops. `read`, `write`, `at`, `is_null`, `null_ptr` are removed.
 - `CList[T]`: (pointer, length) value; `[i]` bounds-checked copy, `set`, `length()`, `for`, `pointer()`.
@@ -84,12 +84,12 @@ fn move Database.close() Void {
 - `os()` and `arch()` are constants. An `if` over constants is a constant; a type alias may be such an `if`. Every branch is checked; only the target's is compiled; an extern called only in another target's branch is never declared.
 - A picked alias exposes only fields every branch has with the same type.
 - `extern fn stat(...) CInt from "stat$INODE64"` gives a link name that is not a Manuscript name. `extern packed type` is a packed struct.
-- `@std/c/posix.ms` and `@std/c/win32.ms` ship checked layouts, flags and symbols.
+- `@std/c/posix.mn` and `@std/c/win32.mn` ship checked layouts, flags and symbols.
 
 ## Language changes outside C
 
 - Narrow a `var` optional when nothing writes or borrows it between the test and the use (the example above needs it).
-- `[link]` in `ms.toml`: `libraries`, `frameworks`, `paths`, per OS.
+- `[link]` in `mn.toml`: `libraries`, `frameworks`, `paths`, per OS.
 
 ## Lowering
 
@@ -104,7 +104,7 @@ fn move Database.close() Void {
 | `src/compiler/check`, `compiler/hir` | C function and struct rules, nullability, generics, varargs, `var` narrowing | `tests/diagnostics/types/c-*` |
 | `src/compiler/mir`, `compiler/mir` | layout, classifier, pointer ops, `CErrno`, callback entry | `tests/checks/c-abi` against a C file |
 | emitters (both compilers, both backends) | C calls and callbacks from the classifier | `c_abi_run` Debug and Release |
-| `src/stdlib/c.ms`, `c/posix.ms`, `c/win32.ms` | the API above | conformance, all six platforms |
+| `src/stdlib/c.mn`, `c/posix.mn`, `c/win32.mn` | the API above | conformance, all six platforms |
 
 ## Alternatives considered
 
@@ -118,5 +118,5 @@ fn move Database.close() Void {
 2. `Ptr` as an opaque struct, `Ptr[T]?`, `get`/`set`/field places, `CList`, `pointer_to`, `var` narrowing.
 3. C int aliases, `CStr`, strings, `CMemory`, generic `Ptr` externs, `Array[T, N]`.
 4. Varargs, `CFn` calls and `c_fn`, `CErrno`, `extern union`, `extern packed type`, link names, `[link]`.
-5. `os()`/`arch()` constants and picked aliases; `@std/c/posix.ms`, `@std/c/win32.ms`.
+5. `os()`/`arch()` constants and picked aliases; `@std/c/posix.mn`, `@std/c/win32.mn`.
 6. Runtime natives move onto C-ABI externs one stdlib module at a time; `compiler/natives/` is deleted. Gate: `bench/perf` within noise.

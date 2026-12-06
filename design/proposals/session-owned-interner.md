@@ -30,7 +30,7 @@ Measured by parsing: the stdlib (3,166 lines) interns 740 names (6 KB). 20,000 r
 
 4. The language server recycles its name table (drop caches and the library session, release the interner, start a new one) when it exceeds a bound (this PR).
 
-Each stage keeps `ms check`, `ms emit` and the conformance corpus byte-identical.
+Each stage keeps `mn check`, `ms emit` and the conformance corpus byte-identical.
 
 ## Alternatives
 

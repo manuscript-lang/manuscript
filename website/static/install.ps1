@@ -6,14 +6,14 @@
 # into `<prefix>\bin` and the runtime and linker files it needs into `<prefix>\lib\ms`, and adds
 # the bin directory to your user PATH. Settings, all optional:
 #   $env:MS_VERSION      a release such as 2026.12.0 (default: the latest release)
-#   $env:MS_INSTALL_DIR  the prefix (default: $HOME\.ms, so `ms.exe` is $HOME\.ms\bin\ms.exe)
+#   $env:MS_INSTALL_DIR  the prefix (default: $HOME\.mn, so `ms.exe` is $HOME\.mn\bin\ms.exe)
 #   $env:MS_RELEASE_URL  a directory URL that holds the archives (default: GitHub releases)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $repo = 'manuscript-lang/manuscript'
 $version = if ($env:MS_VERSION) { $env:MS_VERSION.TrimStart('v') } else { 'latest' }
-$prefix = if ($env:MS_INSTALL_DIR) { $env:MS_INSTALL_DIR } else { Join-Path $HOME '.ms' }
+$prefix = if ($env:MS_INSTALL_DIR) { $env:MS_INSTALL_DIR } else { Join-Path $HOME '.mn' }
 $dir = Join-Path $prefix 'bin'
 
 $arch = switch ($env:PROCESSOR_ARCHITECTURE) {

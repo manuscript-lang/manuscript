@@ -3,7 +3,7 @@
 ## Summary
 
 - Problem: a program cannot use a C library such as libuv. `ms_abi.h` today declares only a borrowed string view and one string constructor. A native cannot hand Manuscript a resource, call Manuscript back, run blocking work without stalling every task, or report error text.
-- Change: grow `ms_abi.h` into the complete, versioned contract for C shims. C code stays in C and Manuscript code stays in Manuscript: a binding is a shim written against this one header, plus typed `extern fn` declarations in `.ms`.
+- Change: grow `ms_abi.h` into the complete, versioned contract for C shims. C code stays in C and Manuscript code stays in Manuscript: a binding is a shim written against this one header, plus typed `extern fn` declarations in `.mn`.
 - The header has eleven groups: version, status codes, strings and bytes, values, lists, native objects, errors and faults, calls into Manuscript (same thread and any thread), blocking work and sockets, stop requests, and per-isolate state. The doc maps each use case to its entries.
 - Manuscript code stays memory safe: no pointers, no raw memory, no new syntax. Records, optionals and other compound types are converted in Manuscript wrappers, not in C.
 - Decided: the three open questions take their recommended answers (see Decisions). Chinmay approved the header on 2026-11-02 ("go"); stage 1 is implemented.
@@ -63,7 +63,7 @@
 
   ```text
   extern fn uv_timer_init(loop: Int, timer: Int) Int32
-  a.ms:1:48: type: extern result has type Int32, which cannot cross the native boundary; return Int, Float, Bool, String, Unit, or a Result of them
+  a.mn:1:48: type: extern result has type Int32, which cannot cross the native boundary; return Int, Float, Bool, String, Unit, or a Result of them
   ```
 
 - Verified: a native that blocks stalls every task on its isolate (ABI.md section 7).
@@ -226,7 +226,7 @@ void  ms_isolate_set(const void *key, void *value, void (*drop)(void *value));
 | Pass a path to a C API | `sqlite3_open(const char *)` | 3 (`ms_str_cstring`) |
 | Pass and return binary data | socket reads, compression | 3 (`ms_bytes`) |
 | Pass or return a list | argv, a batch of rows | 5 |
-| Own a native resource that closes at scope end | `sqlite3 *`, a libuv loop | 6, plus `impl Closeable` in `.ms` |
+| Own a native resource that closes at scope end | `sqlite3 *`, a libuv loop | 6, plus `impl Closeable` in `.mn` |
 | A resource the library releases later | `uv_close` | 6, plus the memory rule |
 | Report a failure with its code and text | `UV_EAGAIN`, `uv_strerror_r` | 7 (`code_out`, `message_out`) |
 | Library calls back on the same thread | libuv timer and read callbacks, `qsort` comparators, SQLite busy handler | 8 (`ms_call`) |
@@ -288,12 +288,12 @@ The checker accepts these in a user `extern fn`. Records, alternatives, maps, op
 
 ## Worked example: a libuv timer
 
-Manuscript side. It passes `ms check` against stubs: records stand in for the two `extern type`s and placeholder `fn`s for the externs, because today's checker rejects both.
+Manuscript side. It passes `mn check` against stubs: records stand in for the two `extern type`s and placeholder `fn`s for the externs, because today's checker rejects both.
 
 ```manuscript
-import Closeable from "@std/core.ms"
-import Shared, share from "@std/concurrency/shared.ms"
-import lock from "@std/concurrency/sync.ms"
+import Closeable from "@std/core.mn"
+import Shared, share from "@std/concurrency/shared.mn"
+import lock from "@std/concurrency/sync.mn"
 
 export extern type Loop
 export extern type Timer
@@ -454,7 +454,7 @@ void msuv_timer_close(ms_object *timer) { timer_drop(ms_payload(timer)); }
 | `crates/ms-clif/src/link` | Windows: embed `iphlpapi`, `psapi`, `ole32` for libuv | Windows libuv example links |
 | `documentation/core-language/functions/native-functions.md` | rewritten around the header | `make docs`, example checks |
 | `examples/libuv-timer` | the worked example | CI builds it against a pinned libuv |
-| parser, grammar, formatter, LSP, `stdlib/*.ms` | unchanged (no syntax) | |
+| parser, grammar, formatter, LSP, `stdlib/*.mn` | unchanged (no syntax) | |
 
 ## Alternatives
 

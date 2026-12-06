@@ -37,8 +37,8 @@ test('enum signatures preserve escaping and other declaration spellings', () => 
 test('checked CLI enum facts render bare cases and retain type relationships', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-enum-rendering-'));
   try {
-    fs.copyFileSync(path.join(__dirname, 'enum-rendering.ms'), path.join(dir, 'main.ms'));
-    const page = execFileSync(binary, ['diagram', 'main.ms', '--format', 'html'], {cwd: dir, encoding: 'utf8'});
+    fs.copyFileSync(path.join(__dirname, 'enum-rendering.mn'), path.join(dir, 'main.mn'));
+    const page = execFileSync(binary, ['diagram', 'main.mn', '--format', 'html'], {cwd: dir, encoding: 'utf8'});
     const data = embeddedData(page);
     const p = purePage(data, page);
     const choice = p.D.entities.find(e => e.name === 'Choice');

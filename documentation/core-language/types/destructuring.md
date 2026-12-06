@@ -9,7 +9,7 @@ Destructuring names parts of a value in one declaration: `[...]` for positions, 
 
 ## Positional bindings
 
-Save as `names.ms` and run `ms run names.ms`:
+Save as `names.mn` and run `mn run names.mn`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"Ada and Grace\n"} -->
 ```manuscript

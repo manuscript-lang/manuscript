@@ -2,8 +2,8 @@
 
 ## Summary
 
-- Problem: every `ms check` and `ms lint` type-checks and ownership-checks the body of every bundled standard function it loads, though the bundled library is fixed per binary and a program reaches a small part of it.
-- Change: every run (`check`, `lint`, `build`, `run`, `test`, `bench`, `inspect`, the language server) sets standard bodies aside and checks, and ownership-checks, only those a reference reaches, transitively. Reach includes what lowering calls without a written reference (below). `ms check <file> --std` loads every bundled module and checks every body, and the `std_full` test runs it.
+- Problem: every `mn check` and `ms lint` type-checks and ownership-checks the body of every bundled standard function it loads, though the bundled library is fixed per binary and a program reaches a small part of it.
+- Change: every run (`check`, `lint`, `build`, `run`, `test`, `bench`, `inspect`, the language server) sets standard bodies aside and checks, and ownership-checks, only those a reference reaches, transitively. Reach includes what lowering calls without a written reference (below). `mn check <file> --std` loads every bundled module and checks every body, and the `std_full` test runs it.
 - Decision requested: none; no language or output change.
 
 ## Status
@@ -16,7 +16,7 @@ Measured on a trivial `fn main() Void: return` (release build, callgrind instruc
 
 | Step | Before | After |
 | --- | --- | --- |
-| `ms check` | 152M instr, 38 ms | 60M instr, 15 ms |
+| `mn check` | 152M instr, 38 ms | 60M instr, 15 ms |
 | 60 e2e accept files, total | 9.79G instr | 4.0G instr |
 
 About 58% of the trivial-file cost was checking bodies of prelude and imported standard modules that no line of the program calls. A broken standard body still fails the build that produced the binary, through `std_full`.
@@ -47,7 +47,7 @@ Completeness is checked by running the whole corpus with lazy build: 663 run, 76
 
 ## Measured (build, debug)
 
-Callgrind instructions of `ms build a.ms --build-type Debug`, a program that writes one line (`ci` preset, one run):
+Callgrind instructions of `mn build a.mn --build-type Debug`, a program that writes one line (`ci` preset, one run):
 
 | Part | Eager | Lazy |
 | --- | --- | --- |
@@ -72,9 +72,9 @@ Measured (`ci` preset, callgrind instructions, one run, against main before this
 
 | Program | Before | After |
 | --- | --- | --- |
-| `ms check` of a one-line program | 80.0M | 70.5M |
+| `mn check` of a one-line program | 80.0M | 70.5M |
 | `ms emit` of it | 86.6M | 77.1M |
-| `ms check tools/conform-run.ms` | 185.6M | 172.6M |
+| `mn check tools/conform-run.mn` | 185.6M | 172.6M |
 
 `ms emit` output of all 2748 accept and stdlib e2e fixtures is identical to before.
 

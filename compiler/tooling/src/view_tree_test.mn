@@ -1,0 +1,57 @@
+import (
+	expect_equal from "@std/test/test.mn",
+
+	render from "./json_document.mn",
+	ModuleImports,
+	ViewNode,
+	modules_view,
+	view_ascii,
+	view_json,
+	view_leaf,
+	view_mermaid from "./view_tree.mn",
+)
+
+fn sample() List[ModuleImports] {
+	return [
+		ModuleImports("src/main.mn", ["./shapes.mn", "@std/test/test.mn"]),
+		ModuleImports("src/shapes.mn", []),
+	]
+}
+
+test "draws the modules view as an outline" {
+	view := modules_view(sample(), "")
+	expect_equal(
+		view_ascii(view.root),
+		"MODULES VIEW\n|- src/main.mn\n|  |- ./shapes.mn\n|  `- @std/test/test.mn\n`- src/shapes.mn\n",
+	)?
+}
+
+test "names the module it cannot find" {
+	view := modules_view(sample(), "src/nope.mn")
+	expect_equal(
+		view.error,
+		"no module named src/nope.mn; use a project-relative path such as src/main.mn",
+	)?
+}
+
+test "groups a run of standard calls into one uses line" {
+	var root = view_leaf("main")
+	root.kids.append(ViewNode(label: "print", kind: "external"))
+	root.kids.append(ViewNode(label: "read_line", kind: "external"))
+	root.kids.append(view_leaf("helper"))
+	expect_equal(view_ascii(root), "main\n|- uses: print, read_line\n`- helper\n")?
+}
+
+test "writes the mermaid flowchart and the json tree" {
+	view := modules_view([ModuleImports("a.mn", ["b.mn"])], "")
+	expect_equal(
+		view_mermaid(view.root),
+		"flowchart TD\n    n0[\"MODULES VIEW\"]\n    n1[\"a.mn\"]\n    n2[\"b.mn\"]\n    n1 --> n2\n    n0 --> n1\n",
+	)?
+
+	json := render(view_json(view_leaf("x")))
+	expect_equal(
+		json,
+		"{\n  \"label\": \"x\",\n  \"kind\": \"\",\n  \"reference\": \"\",\n  \"file\": \"\",\n  \"line\": 0,\n  \"omitted\": 0,\n  \"children\": []\n}",
+	)?
+}

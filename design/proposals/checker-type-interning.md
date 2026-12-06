@@ -2,9 +2,9 @@
 
 ## Summary
 
-- Problem: `ms check` spends 40% of its instructions in `Checker::implements`, a linear scan of every method per query, and 35% of the profile in hashing and malloc. Types are `Rc<Type>` trees compared and hashed structurally by `Name`.
+- Problem: `mn check` spends 40% of its instructions in `Checker::implements`, a linear scan of every method per query, and 35% of the profile in hashing and malloc. Types are `Rc<Type>` trees compared and hashed structurally by `Name`.
 - Change: stage 1 (done) indexed methods by contract. Stages 2 and 3 intern checker types as dense `TyId`s and replace the rendered-text keys with them; stage 4 replaces the name-dispatched structural properties with a dense table of property bits.
-- Decision requested: none (no language change). Output of `ms check`, `ms emit` and the conformance corpus stays byte-identical.
+- Decision requested: none (no language change). Output of `mn check`, `ms emit` and the conformance corpus stays byte-identical.
 
 ## Status
 
@@ -32,7 +32,7 @@ Stage 2 (lowering, this PR): `Cx` owns the `TyTable`. `tycache` becomes `Vec<Opt
 
 Stage 3 (checker, done): the checker builds `TyId`s from `unify`/`same` results where it keys types (`reported`, `seen`, `recursion.rs` ancestors, `stmts.rs:1119`), removing the other `type_key` users. Open hazard: `sub` clones variables to snapshot bounds, so a variable's identity is its `id`, not the clone; keys include `id` as today. Whether `RefCell`s can go after a one-pass declaration phase (audit item 27) is decided after this stage, not promised.
 
-Stage 4 (properties) is measured and held. `ms check` on the 122k-line workload (`bench/perf/compile-time/gen.py 40 25 10`, main at #2484, callgrind, release): 4.21G Ir total; `property_in` is 77M inclusive (1.8%), `property` 63M, `implements` 209M (5.0%) including its hash lookups. Removing `PropertyState` entirely would save under 2%, and the memo (`completed`) is what keeps shared-DAG types from going exponential (`type_graph_tests`).
+Stage 4 (properties) is measured and held. `mn check` on the 122k-line workload (`bench/perf/compile-time/gen.py 40 25 10`, main at #2484, callgrind, release): 4.21G Ir total; `property_in` is 77M inclusive (1.8%), `property` 63M, `implements` 209M (5.0%) including its hash lookups. Removing `PropertyState` entirely would save under 2%, and the memo (`completed`) is what keeps shared-DAG types from going exponential (`type_graph_tests`).
 - Done: `Property::of` and the property bound checks use the `Builtin` tag, not contract-name text.
 - Not possible as the audit wrote it: `Comparable` for primitives cannot come from `impl Comparable for Int` declarations because none exist in `stdlib/`, and `builtin_comparable` also drives `scalar_extension` (`contracts.rs:380`).
 - Held: dense bits per (`TyId`, visibility scope) from a bottom-up pass. Property answers depend on module-visible impls (`method_visible`), `bounds_satisfied`, the `Data` ancestor, and opposite cycle assumptions for `Equal` and `Hashable`. The gain is under 2% for a semantic rewrite of the checker's most delicate rule; without a measured benefit the do-nothing case wins. Reopen only if a profile ranks property queries on top.
@@ -55,4 +55,4 @@ Invariants: diagnostics, emitted MIR and generated names are byte-identical; no 
 
 ## Stages
 
-1. Done. 2. `TyTable` and lowering keys. 3. Checker keys. 4. Property bits (separate proposal). Each stage is one PR with auto-merge and full CI green; stage 3 also reports `ms check` Ir on the 122k-line workload. Helper and vtable keys are typed (`HelperKey`, `VtableKey` in `ms-lower/src/cx.rs`); a vtable's name in the module is still rendered from its key, so generated names are unchanged.
+1. Done. 2. `TyTable` and lowering keys. 3. Checker keys. 4. Property bits (separate proposal). Each stage is one PR with auto-merge and full CI green; stage 3 also reports `mn check` Ir on the 122k-line workload. Helper and vtable keys are typed (`HelperKey`, `VtableKey` in `ms-lower/src/cx.rs`); a vtable's name in the module is still rendered from its key, so generated names are unchanged.

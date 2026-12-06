@@ -1,4 +1,4 @@
 check
 --only
 lint
-src/main.ms
+src/main.mn

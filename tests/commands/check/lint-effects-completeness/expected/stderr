@@ -1,17 +1,17 @@
-<DIR>/main.ms:12:12: warning MSL116: `caller_uses_default` reaches std.console.write: caller_uses_default -> log_val -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
+<DIR>/main.mn:12:12: warning MSL116: `caller_uses_default` reaches std.console.write: caller_uses_default -> log_val -> print; permit it with `// mn: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
     |
  12 |     return takes_default()
     |            ^
-<DIR>/main.ms:20:5: warning MSL116: `Loud.equals` reaches std.console.write: Loud.equals -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
+<DIR>/main.mn:20:5: warning MSL116: `Loud.equals` reaches std.console.write: Loud.equals -> print; permit it with `// mn: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
     |
  20 |     print("eq")
     |     ^
-<DIR>/main.ms:25:14: warning MSL116: `compare_loud` reaches std.console.write: compare_loud -> Loud.equals -> print; permit it with `// ms: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
+<DIR>/main.mn:25:14: warning MSL116: `compare_loud` reaches std.console.write: compare_loud -> Loud.equals -> print; permit it with `// mn: allow_effect std.console.write`, move the call to the caller, or take a capability parameter
     |
  25 |     return a == b
     |              ^
-<DIR>/main.ms:31:12: warning MSL116: `call_native` reaches ffi: call_native -> native_probe; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
+<DIR>/main.mn:31:12: warning MSL116: `call_native` reaches ffi: call_native -> native_probe; permit it with `// mn: allow_effect ffi`, move the call to the caller, or take a capability parameter
     |
  31 |     return native_probe()
     |            ^
-4 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
+4 warnings; warnings do not fail mn check --only lint; pass --deny-warnings to fail on them

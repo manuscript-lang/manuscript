@@ -9,14 +9,14 @@ Read settings for a service from a JSON file, let environment variables override
 
 ## Load settings with defaults and overrides
 
-Save as `settings.ms`. The file supplies the defaults, `PORT` and `LOG_LEVEL` override it, and a missing file means the built-in defaults. Any other read failure, such as a directory or a permission error, stops startup.
+Save as `settings.mn`. The file supplies the defaults, `PORT` and `LOG_LEVEL` override it, and a missing file means the built-in defaults. Any other read failure, such as a directory or a permission error, stops startup.
 
 <!-- manuscript-example: {"mode":"run","stdout":"listening on 0.0.0.0:8080, level info\n","cases":[{"files":{"settings.json":"{\"host\":\"127.0.0.1\",\"port\":9000}"},"stdout":"listening on 127.0.0.1:9000, level info\n"},{"files":{"settings.json":"{\"port\":\"abc\"}"},"exit_code":1}]} -->
 ```manuscript
 import (
-    parse from "@std/data/json.ms",
-    environment from "@std/os/env.ms",
-    read_file from "@std/os/fs.ms",
+    parse from "@std/data/json.mn",
+    environment from "@std/os/env.mn",
+    read_file from "@std/os/fs.mn",
 )
 
 type Settings {
@@ -57,8 +57,8 @@ fn main() Void! {
 ```
 
 ```sh
-ms run settings.ms
-PORT=9001 ms run settings.ms
+mn run settings.mn
+PORT=9001 mn run settings.mn
 ```
 
 - Missing fields take the defaults declared on `Settings`; a field of the wrong type is an error that names it.

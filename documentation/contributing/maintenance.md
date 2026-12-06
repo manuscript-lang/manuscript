@@ -5,7 +5,7 @@ weight = 3
 
 # Maintain the repository
 
-Keep changes traceable from an observable example to implementation and checks. The [architecture guide](architecture.md) maps ownership; `make repo-check` enforces nested-match rules, `.ms` formatting, release pins, and workflow triggers. Change its rules only for an intentional reason, and explain it in the PR.
+Keep changes traceable from an observable example to implementation and checks. The [architecture guide](architecture.md) maps ownership; `make repo-check` enforces nested-match rules, `.mn` formatting, release pins, and workflow triggers. Change its rules only for an intentional reason, and explain it in the PR.
 
 ## Refresh pinned inputs
 
@@ -27,8 +27,8 @@ The public contracts are syntax, standard signatures, CLI flags and statuses, di
 - Versions are dates, `YYYY.MM.PATCH` with no leading zero on the month.
 - State the affected source or command and its migration in the PR.
 - A deprecation documents the replacement and removal release, and tests both.
-- Every removed or renamed spelling (syntax, method, module, flag) adds a snippet to `tests/checks/removed/` in the same change. It starts with `// removed: <old spelling>`, `// use: <text the error must contain>` and `// fix: <text the file holds after `ms check --only types --fix`>`.
-  - `make removed-check` fails unless `ms check` rejects the snippet with an error naming the replacement and `--fix` rewrites it so `ms check` passes. When the check fails, fix the diagnostic, not the snippet.
+- Every removed or renamed spelling (syntax, method, module, flag) adds a snippet to `tests/checks/removed/` in the same change. It starts with `// removed: <old spelling>`, `// use: <text the error must contain>` and `// fix: <text the file holds after `mn check --only types --fix`>`.
+  - `make removed-check` fails unless `mn check` rejects the snippet with an error naming the replacement and `--fix` rewrites it so `mn check` passes. When the check fails, fix the diagnostic, not the snippet.
   - A removal that no mechanical edit can carry writes `// fix: null: <why>`. Reviewers should question each one.
 - List breaking changes with their migration in the release notes. The user-facing list of frozen contracts is [what is frozen](../core-language/stability.md).
 - Explicit user-directed removals win; this policy does not restore retired APIs.

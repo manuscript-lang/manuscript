@@ -25,7 +25,7 @@ Implemented, 2026-10-26 (#1349, #1351, #1353, #1354). Proposed 2026-10-25 agains
 - `run_handlers` no longer calls `dispatch_conn`. For each ready connection it spawns a task in the server's scope whose body is today's `dispatch_conn` (h1 buffered, h1 streaming, and one h2 stream per call, since `h2_dispatch` already takes one stream). The reactor task only does I/O and timers and always owns the role.
 - Spawn: new `scope::spawn_native(scope, entry, arg, limit_ns)` in `ms-rt`: a Rust entry with the default stack size (`stack_bytes` 0, so the pool applies; `TASK_GROUP_STACK` is not pooled) and no `capture_frames`. The task is self-collecting: when it ends it leaves the scope's list and its record is freed, so a long-lived server does not accumulate one finished task per request (`msrt_scope_spawn` tasks stay until joined). Scope close still cancels and joins the live ones. `limit_ns` is the server timeout, so the runtime's existing kill timer cancels an overdue request; the guard reports `Outcome::Cancelled`, which already maps to 504. The post-hoc `late` check goes away.
 - Disconnect (PR 3): `detach` currently sets interest to none, so no hangup event reaches a busy connection. For buffered h1 requests (the body is already read) keep `Ev::HUP`-class interest while `Busy`, and on EOF/reset call `msrt_task_cancel(handle)` with the handle stored in `Phase::Busy`. Streaming exchanges read the connection themselves (`exchange.rs`), so they are cancelled by their existing socket errors, not by this reader. h2 already wakes handlers on connection close (`wake_waiters`).
-- Shield: `DrainShield` shields one task. Each request task enters `rt::shield()` for its duration when the server drains on stop (`grace` nonzero, `Reactor::drains`), so SIGINT/SIGTERM still lets in-flight requests finish within grace (`stdlib/http.ms` contract) instead of waking parked handlers with `WAIT_CANCELLED`.
+- Shield: `DrainShield` shields one task. Each request task enters `rt::shield()` for its duration when the server drains on stop (`grace` nonzero, `Reactor::drains`), so SIGINT/SIGTERM still lets in-flight requests finish within grace (`stdlib/http.mn` contract) instead of waking parked handlers with `WAIT_CANCELLED`.
 - Close and drain: `close_inner` waits for the scope within `grace`, then `scope::close` cancels what remains. `drained()` keeps counting connections; the `handlers` vector is replaced by "is the current task in this server's scope" for `CloseError::FromHandler` and `in_handler_of_network`.
 - Faults: unchanged. `guarded` (`msrt_guard_call`) still turns a handler fault into 500; the scope is contained, so a stray task fault cannot end the process either. Frame-owned values still leak on faults (#1325, owned by "Harden the HTTP server"; this change adds no new leak and reuses whatever fix lands there).
 - Stack pool: `STACK_POOL` in `ms-rt/src/task.rs` rises from 32 to 512 (pooled stacks are only those a burst already created; peak concurrency already reserved that address space, and nothing is released now that was not before at the 32 mark). The reactor spawns every ready request in a batch (up to 64 per `poll`) before any runs, so a pool of 32 overflows each batch and every task pays `mmap`+`mprotect`+two `munmap`.
@@ -49,10 +49,10 @@ Code removed: about 90 lines in `server.rs` (role, `PARKING`, `give_up_reactor_r
 | Component | Change | Test |
 | --- | --- | --- |
 | `ms-rt` `scope.rs`, `task.rs` | `spawn_native`; pool 512; remove prepark hook | scope unit test: native spawn honors limit and close |
-| `ms-std-net` `http/server.rs` | scope, spawn per request, delete handoff, cancel on disconnect, drain via scope | existing `handlers_run_concurrently`, `http-parked-pipeline.ms` (unchanged), new disconnect-cancel and timeout-cancel fixtures |
+| `ms-std-net` `http/server.rs` | scope, spawn per request, delete handoff, cancel on disconnect, drain via scope | existing `handlers_run_concurrently`, `http-parked-pipeline.mn` (unchanged), new disconnect-cancel and timeout-cancel fixtures |
 | `http/server/h2serve.rs`, `http/exchange.rs` | drop `enter_handler`/`leave_handler`; dispatch bodies run in the task | existing h2 and exchange tests |
 | `ffi/net.rs` | `in_handler_of_network` via scope membership | existing close-from-handler fixture |
-| `stdlib/*.ms`, docs | `Network.serve` docs: timeout now cancels the handler; disconnect cancels it | docs build |
+| `stdlib/*.mn`, docs | `Network.serve` docs: timeout now cancels the handler; disconnect cancels it | docs build |
 | Compiler, formatter, LSP | unchanged | |
 
 ## Alternatives
@@ -65,7 +65,7 @@ Code removed: about 90 lines in `server.rs` (role, `PARKING`, `give_up_reactor_r
 ## Staging and verification
 
 1. PR 1, `ms-rt`: `spawn_native`, pool 512, tests. Gate: `bench/perf/web` unchanged with the spike patch.
-2. PR 2, server: dispatch via scope tasks for h1 buffered, streaming and h2; delete the handoff and the prepark hook; drain through the scope. Gate: `make verify`, full `cicd.yml` dispatched on the branch (PRs run Linux only), web bench within noise of main, `http-parked-pipeline.ms` unmodified.
+2. PR 2, server: dispatch via scope tasks for h1 buffered, streaming and h2; delete the handoff and the prepark hook; drain through the scope. Gate: `make verify`, full `cicd.yml` dispatched on the branch (PRs run Linux only), web bench within noise of main, `http-parked-pipeline.mn` unmodified.
 3. PR 3, #1341: kill deadline on the request task, cancel on disconnect, docs, fixtures.
 4. Add a dated section to `bench/perf/results.md#web` with each measurement.
 

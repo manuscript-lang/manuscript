@@ -1,0 +1,8 @@
+// removed: @std/concurrency/flow.mn
+// use: @std/concurrency/resilience.mn
+// fix: import retry from "@std/concurrency/resilience.mn"
+import retry from "@std/concurrency/flow.mn"
+
+fn main() Int {
+	return 0
+}

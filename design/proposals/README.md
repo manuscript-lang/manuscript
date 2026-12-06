@@ -14,7 +14,7 @@ Bug fixes, internal refactors inside one layer, and docs need none. When unsure,
 ## How
 
 1. Copy `TEMPLATE.md` to `design/proposals/<kebab-name>.md`. Names are plain and say the change; no numbers.
-2. Ground it in the guide, stdlib, and past proposals; check every `.ms` example with `ms check`.
+2. Ground it in the guide, stdlib, and past proposals; check every `.mn` example with `mn check`.
 3. Open it in the implementing PR (never alone). A change that alters the language or user-visible behavior waits for the owner's decision in Status before it merges; other proposals go through the skeptical review in AGENTS.md.
 4. Keep Status current: Proposed, Approved, Implemented, Rejected, or Withdrawn, with the date and commit. Update in place; no changelog.
 5. Once implemented, cut it to Summary, Status, and the non-obvious decisions, and move durable lessons to [`design/wiki/`](../wiki/index.md).

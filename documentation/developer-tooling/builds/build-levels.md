@@ -5,9 +5,9 @@ weight = 2
 
 # Build levels
 
-`--build-type` sets native optimization and debugging information. `ms build` and `ms bench` default to an optimized `Release` executable emitted through LLVM. `ms run` and `ms test` default to `Debug`, which emits through Cranelift for fast edit/run builds. Pass `--build-type Release` to run or test optimized code.
+`--build-type` sets native optimization and debugging information. `mn build` and `mn bench` default to an optimized `Release` executable emitted through LLVM. `mn run` and `mn test` default to `Debug`, which emits through Cranelift for fast edit/run builds. Pass `--build-type Release` to run or test optimized code.
 
-Save this entrypoint as `main.ms`:
+Save this entrypoint as `main.mn`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"ready\n"} -->
 ```manuscript
@@ -19,9 +19,9 @@ fn main() Void {
 Choose a level when building or running it:
 
 ```sh
-ms build main.ms --build-type Release -o program
-ms build main.ms --build-type MinSizeRel -o small-program
-ms run main.ms --build-type Debug
+mn build main.mn --build-type Release -o program
+mn build main.mn --build-type MinSizeRel -o small-program
+mn run main.mn --build-type Debug
 ```
 
 The two builds report `Built program` and `Built small-program`. The debug run prints `ready`.
@@ -32,7 +32,7 @@ On Linux, the default executable runs on glibc 2.28 or newer. Use `--static` wit
 
 ## Levels
 
-`build`, `run`, `test`, `bench`, and `ms run --profile` accept case-insensitive CMake-style names:
+`build`, `run`, `test`, `bench`, and `mn run --profile` accept case-insensitive CMake-style names:
 
 | Level | Backend | Optimization | Symbol table |
 | --- | --- | --- | --- |
@@ -44,7 +44,7 @@ Every level links with `--gc-sections` (`-dead_strip` on macOS), which drops run
 
 ## Defaults and command behavior
 
-- The default is `Release` for `build`, `bench`, and `ms run --profile`, and `Debug` for `run` and `test`.
+- The default is `Release` for `build`, `bench`, and `mn run --profile`, and `Debug` for `run` and `test`.
 - Repeated build types, unknown levels, and build-type flags on source-only commands are rejected before compilation.
 - Flags after `--` go to the program.
 - `Debug` builds emit DWARF line tables, type descriptions, parameters, locals, and inlined frames; `Release` builds keep line tables and type descriptions, though optimization can reorder or remove operations. See [profiling and native debugging](../debugging/debugger-integration.md).

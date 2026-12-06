@@ -7,4 +7,4 @@ Verified: the map insert copied a 72-byte `JsonValue` slot through a `memcpy` ca
 
 Apply when: a map or list of records shows `memcpy` in a profile.
 Evidence: map slots.
-Verify: callgrind on `bench/perf/json` (`ms build bench/perf/json/ms.toml -o /tmp/jb`, then `valgrind --tool=callgrind /tmp/jb quick twitter:parse`).
+Verify: callgrind on `bench/perf/json` (`mn build bench/perf/json/mn.toml -o /tmp/jb`, then `valgrind --tool=callgrind /tmp/jb quick twitter:parse`).

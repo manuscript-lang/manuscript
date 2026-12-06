@@ -6,13 +6,13 @@ aliases = ["/learn/testing/"]
 
 # Testing and benchmarking
 
-A `test "name" { ... }` block runs under `ms test` and passes when it finishes normally. For timing, see [Benchmark your code](#benchmark-your-code). Assertions in `@std/test/test.ms` return `Result`s; `?` turns a failed check into the test's error. Faults (including `panic`) and timeouts also fail a test.
+A `test "name" { ... }` block runs under `mn test` and passes when it finishes normally. For timing, see [Benchmark your code](#benchmark-your-code). Assertions in `@std/test/test.mn` return `Result`s; `?` turns a failed check into the test's error. Faults (including `panic`) and timeouts also fail a test.
 
-Save this complete file as `test.ms`:
+Save this complete file as `test.mn`:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 fn add(a, b Int) Int {
     return a + b
@@ -28,7 +28,7 @@ test "zero is unchanged" {
 ```
 
 ```sh
-ms test test.ms
+mn test test.mn
 ```
 
 ```text
@@ -40,8 +40,8 @@ Output is quiet by default: failures and the summary. Add `--verbose` to print a
 Select one test or set a per-test deadline:
 
 ```sh
-ms test test.ms --filter addition
-ms test test.ms --timeout 10s
+mn test test.mn --filter addition
+mn test test.mn --timeout 10s
 ```
 
 With `--filter addition`, only the selected test runs:
@@ -50,31 +50,31 @@ With `--filter addition`, only the selected test runs:
 1 tests, 0 failed
 ```
 
-`expect_equal` works with numbers, text, collections, and `Equal` types. Change `3` to `4` to see `FAIL test.ms::addition: expected 4, got 3` and a nonzero exit. A tests file needs no `main`.
+`expect_equal` works with numbers, text, collections, and `Equal` types. Change `3` to `4` to see `FAIL test.mn::addition: expected 4, got 3` and a nonzero exit. A tests file needs no `main`.
 
 ## Run tests in a project
 
 ```sh
-ms test ms.toml
-ms test ms.toml --filter addition --timeout 10s
-ms test ms.toml --json
+mn test mn.toml
+mn test mn.toml --filter addition --timeout 10s
+mn test mn.toml --json
 ```
 
-- A manifest run discovers `test.ms` and `*_test.ms` files below the project root, plus tests in imports ([discovery rules](builds/project-configuration.md#commands-and-module-discovery)).
-- `ms test file.ms` runs that module and its imports only. `ms test a.ms b.ms` builds both into one executable and runs every test in one invocation.
+- A manifest run discovers `test.mn` and `*_test.mn` files below the project root, plus tests in imports ([discovery rules](builds/project-configuration.md#commands-and-module-discovery)).
+- `mn test file.mn` runs that module and its imports only. `mn test a.mn b.mn` builds both into one executable and runs every test in one invocation.
 - Tests run from the manifest's directory (or the file's, for a single file), so relative fixture paths are stable; see [build and test](../learn/getting-started.md#build-and-test).
-- Import app code with a relative path, e.g. `import add from "./src/math.ms"` ([modules](../core-language/modules/declarations.md)).
+- Import app code with a relative path, e.g. `import add from "./src/math.mn"` ([modules](../core-language/modules/declarations.md)).
 - `--filter` matches `module::name` substrings; `--timeout` bounds each test (default 60s, `0` disables).
 - A bare `expect_equal(...)` statement is a check error, because a discarded `Result` checks nothing: write `expect_equal(...)?`, or `void ...` to drop a returned value.
 - `--json` emits versioned per-test results, counts, diagnostics, and stdout; it cannot combine with `--watch` ([JSON contract](implementation.md#machine-readable-checks-and-tests)).
 
-For each standalone test example below, replace the contents of `test.ms` and run `ms test test.ms`. `expect_ok(...)?` checks success and keeps the payload:
+For each standalone test example below, replace the contents of `test.mn` and run `mn test test.mn`. `expect_ok(...)?` checks success and keeps the payload:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    parse from "@std/data/json.ms",
-    expect_equal, expect_error, expect_ok, expect_value from "@std/test/test.ms",
+    parse from "@std/data/json.mn",
+    expect_equal, expect_error, expect_ok, expect_value from "@std/test/test.mn",
 )
 
 test "typed JSON and Optional payloads" {
@@ -97,23 +97,23 @@ Tests can also propagate an `Error` with `?`. See [Results](../core-language/err
 
 ## Select and repeat
 
-With the opening `addition` and `zero is unchanged` tests saved in `test.ms`, list their exact names:
+With the opening `addition` and `zero is unchanged` tests saved in `test.mn`, list their exact names:
 
 ```sh
-ms test test.ms --list
+mn test test.mn --list
 ```
 
 ```text
-test.ms::addition
-test.ms::zero is unchanged
+test.mn::addition
+test.mn::zero is unchanged
 ```
 
 Run one named test, select names with a pattern, or repeat the suite in a seeded order:
 
 ```sh
-ms test test.ms --test 'test.ms::addition' --json
-ms test test.ms --match 'addition|zero' --exclude 'slow' --fail-fast
-ms test test.ms --repeat 10 --shuffle 42
+mn test test.mn --test 'test.mn::addition' --json
+mn test test.mn --match 'addition|zero' --exclude 'slow' --fail-fast
+mn test test.mn --repeat 10 --shuffle 42
 ```
 
 - Copy exact `module::name` identities from `--list`; repeat `--test` to select several.
@@ -127,13 +127,13 @@ ms test test.ms --repeat 10 --shuffle 42
 
 ## Property tests and fuzzing
 
-A property test checks a rule on many generated inputs instead of a few hand-picked ones. `check` in `@std/test/property.ms` takes a name, a generator, and a function that returns a `Result` like any assertion. It runs 100 cases by default.
+A property test checks a rule on many generated inputs instead of a few hand-picked ones. `check` in `@std/test/property.mn` takes a name, a generator, and a function that returns a `Result` like any assertion. It runs 100 cases by default.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    check, ints, lists from "@std/test/property.ms",
-    expect_equal from "@std/test/test.ms",
+    check, ints, lists from "@std/test/property.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 test "reversing twice restores a list" {
@@ -154,7 +154,7 @@ Test output:
 When a case fails, `check` shrinks the input to a small counterexample and fails the test with it and the case seed:
 
 ```text
-FAIL test.ms::small sums: property 'small sums' failed after 3 cases (case seed 2039066943738375196; rerun with --seed 2039066943738375196)
+FAIL test.mn::small sums: property 'small sums' failed after 3 cases (case seed 2039066943738375196; rerun with --seed 2039066943738375196)
 counterexample: [50]
 expected true, got false
 ```
@@ -165,12 +165,12 @@ expected true, got false
 - A generator value moves into the generator that uses it, so build a fresh `ints(...)` for each use rather than reusing one binding.
 - A `panic` inside a property counts as a failing case and shrinks like a returned error; each case runs under `expect_fault`.
 
-`ms test` controls property runs from the command line:
+`mn test` controls property runs from the command line:
 
 ```sh
-ms test ms.toml --runs 1000          # cases per property
-ms test ms.toml --seed 2039066943738375196   # replay a reported failure
-ms test ms.toml --fuzz 30s           # keep generating fresh cases for 30s per property
+mn test mn.toml --runs 1000          # cases per property
+mn test mn.toml --seed 2039066943738375196   # replay a reported failure
+mn test mn.toml --fuzz 30s           # keep generating fresh cases for 30s per property
 ```
 
 `--fuzz` replaces the case count with a time budget for each `check` call and prints the starting seed to standard error, so a fault that kills the process can still be replayed with `--seed`. It disables the default 60s `--timeout` unless you pass one. An explicit `seed:` argument to `check` overrides `--seed`. The [property-testing example](https://github.com/manuscript-lang/manuscript/tree/main/examples/property-testing) shows a project with several properties.
@@ -184,17 +184,17 @@ All assertions return `Result`, so use `?`:
 
 ## Golden files and misbehaving streams
 
-`expect_golden(path, actual)` in `@std/test/golden.ms` compares text with a file kept next to the test and names the first differing line on a mismatch. Run `MS_UPDATE_GOLDEN=1 ms test ...` to rewrite the files from the actual output, review the change in version control, then run again without it. `expect_golden_bytes` does the same for bytes.
+`expect_golden(path, actual)` in `@std/test/golden.mn` compares text with a file kept next to the test and names the first differing line on a mismatch. Run `MS_UPDATE_GOLDEN=1 mn test ...` to rewrite the files from the actual output, review the change in version control, then run again without it. `expect_golden_bytes` does the same for bytes.
 
-`@std/test/iotest.ms` wraps streams to test code that reads and writes: `one_byte(input)` trickles one byte per read, `fail_after(input, n, cause)` fails every read after `n` bytes, and `fail_writer_after(output, n, cause)` fails like a full disk. `check_reader(make, expected)` checks a `ReadStream` you wrote: whole reads, one-byte reads, a respected chunk size, and an end of input that stays ended.
+`@std/test/iotest.mn` wraps streams to test code that reads and writes: `one_byte(input)` trickles one byte per read, `fail_after(input, n, cause)` fails every read after `n` bytes, and `fail_writer_after(output, n, cause)` fails like a full disk. `check_reader(make, expected)` checks a `ReadStream` you wrote: whole reads, one-byte reads, a respected chunk size, and an end of input that stays ended.
 
 ## Benchmark your code
 
-A `bench "name" { ... }` block works like a `test` block, but `ms bench` times it instead of checking it. The body is one iteration; `ms bench` repeats it until a sample takes about 100ms (that calibration is also the warmup), takes ten samples, and reports the time per iteration. `ms test` skips bench blocks. Save this complete file as `bench.ms`:
+A `bench "name" { ... }` block works like a `test` block, but `mn bench` times it instead of checking it. The body is one iteration; `mn bench` repeats it until a sample takes about 100ms (that calibration is also the warmup), takes ten samples, and reports the time per iteration. `mn test` skips bench blocks. Save this complete file as `bench.mn`:
 
 <!-- manuscript-example: {"mode":"bench"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 fn sum_to(n Int) Int {
     var total = 0
@@ -210,12 +210,12 @@ bench "sum to one hundred" {
 ```
 
 ```sh
-ms bench bench.ms
-ms bench bench.ms --time 500ms --samples 20
-ms bench ms.toml --filter "sum" --json
+mn bench bench.mn
+mn bench bench.mn --time 500ms --samples 20
+mn bench mn.toml --filter "sum" --json
 ```
 
-- A project loads `bench.ms` and `*_bench.ms` files; a bench may also sit in any module the command loads. Benches take the same selection options as tests (`--filter`, `--match`, `--exclude`, `--bench`, `--list`, `--repeat`, `--fail-fast`, `--timeout`).
+- A project loads `bench.mn` and `*_bench.mn` files; a bench may also sit in any module the command loads. Benches take the same selection options as tests (`--filter`, `--match`, `--exclude`, `--bench`, `--list`, `--repeat`, `--fail-fast`, `--timeout`).
 - `--time` sets the target length of one sample, `--samples` the number of timed samples, and `--iterations` fixes the iteration count and skips calibration.
 - `bench "name" per 1000 { ... }` declares that one iteration performs 1000 operations (a loop over 1000 items, say); every statistic is then per operation.
 - The whole body is timed, and the harness keeps the body's last statement: end it with a bare value (or a call, with `?` for a fallible one) and the work cannot be removed. The compiler can still fold a body whose inputs are constants, so read inputs from the fixture.
@@ -223,18 +223,18 @@ ms bench ms.toml --filter "sum" --json
 - Each bench runs in its own process. A body that returns an error, faults, or exceeds `--timeout` (default 10 minutes) fails that bench and the exit status is 1. Standard output written by a bench is discarded.
 - `--json` adds `stats` to each entry of `benches`: `iterations`, `operations`, `samples`, and `min_ns`, `median_ns`, `mean_ns`, `max_ns`, `stddev_ns` in nanoseconds per operation (per iteration when `operations` is 1), and `cpu_ns`, the process CPU time (user plus kernel) per operation, which ignores time spent waiting for a CPU.
 - `--json` also reports the runtime's work per operation from one extra counted run: `allocations`, `allocated_bytes`, `list_copies`, `list_copy_bytes`, `string_clones` and `string_clone_bytes`. Unlike times, these do not depend on machine load or on the host, so they can gate a build.
-  - Save a run with `ms bench ms.toml --json > baseline.json`. Then `ms bench ms.toml --baseline baseline.json --fail-over 3` exits 1 and names each count that rose more than 3% (times are never compared).
+  - Save a run with `mn bench mn.toml --json > baseline.json`. Then `mn bench mn.toml --baseline baseline.json --fail-over 3` exits 1 and names each count that rose more than 3% (times are never compared).
   - Allocations count the calling thread and finished threads. Copies count the calling thread. Work done inside native runtime calls (such as crypto and regex) shows only as allocations and bytes, so also watch the time for those.
-  - `ms bench --ops` also counts the MIR operations your own code executes (`mir_ops` in `--json`, `MIR ops` in the text). The build carries a counter and runs each bench once. The count is the same on every platform and backend, so a project such as a database driver can gate on its own code without depending on the runtime.
+  - `mn bench --ops` also counts the MIR operations your own code executes (`mir_ops` in `--json`, `MIR ops` in the text). The build carries a counter and runs each bench once. The count is the same on every platform and backend, so a project such as a database driver can gate on its own code without depending on the runtime.
   - Times of an `--ops` run are not meaningful; run without `--ops` for times. `--baseline` compares `mir_ops` like the other counts.
-- Put the measured work in the body and the setup in the fixture. `ms bench` builds `Release` by default, which is what you want to measure.
+- Put the measured work in the body and the setup in the fixture. `mn bench` builds `Release` by default, which is what you want to measure.
 
 ## Profile application work
 
-Use `ms run --profile` on a runnable project with an exported `main`:
+Use `mn run --profile` on a runnable project with an exported `main`:
 
 ```sh
-ms run --profile ms.toml --out-dir capture --top 10
+mn run --profile mn.toml --out-dir capture --top 10
 ```
 
 This runs the application entry point, not its test blocks. Put the workload you want to measure in the application's execution path. `capture` must be a new directory; the sampling profile includes folded stacks, pprof data, and a text report. The default build type is `Release`. See [profiling and native debugging](debugging/debugger-integration.md) for output files and source-attribution limits.
@@ -245,7 +245,7 @@ Without `make_fixture`, no hooks run. Define `fn make_fixture() T` for a record 
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 type Counter {
     count Int
@@ -283,15 +283,15 @@ A file's tests share one fixture. `make_fixture` and `before_all` run once befor
 
 ## Run tests only on some platforms
 
-There is no platform attribute on `test` blocks. Skip at run time instead, comparing `os()` from `@std/os/system.ms` with an `Os` case (`Os.Linux`, `Os.Macos`, `Os.Windows`, or `Os.Other`). The file must still compile on every platform.
+There is no platform attribute on `test` blocks. Skip at run time instead, comparing `os()` from `@std/os/system.mn` with an `Os` case (`Os.Linux`, `Os.Macos`, `Os.Windows`, or `Os.Other`). The file must still compile on every platform.
 
 To skip a single test, call `skip` in its body:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    Os, os from "@std/os/system.ms",
-    skip from "@std/test/test.ms",
+    Os, os from "@std/os/system.mn",
+    skip from "@std/test/test.mn",
 )
 
 test "unix permission bits" {
@@ -307,8 +307,8 @@ To skip every test in a file, call `skip` from a fixture hook. `before_all` and 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    Os, os from "@std/os/system.ms",
-    skip from "@std/test/test.ms",
+    Os, os from "@std/os/system.mn",
+    skip from "@std/test/test.mn",
 )
 
 type WindowsOnly {
@@ -326,4 +326,4 @@ fn var WindowsOnly.before_all() Void! {
 }
 ```
 
-Skipped tests are counted in the `ms test` summary, so a platform that runs nothing stays visible.
+Skipped tests are counted in the `mn test` summary, so a platform that runs nothing stays visible.

@@ -7,7 +7,7 @@
 ## Summary
 
 - Problem: `compiler/own` and `compiler/lower` duplicate AST shape checks for bound method values, `var` entry views, and `if var` entry probes; 12 of 18 recent bug-bash fixes were `own`/`lower` disagreements that caused silent heap UAFs or MIR verifier ICEs.
-- Change: unify method-value capture queries in `own/callable.{h,c}`, unify entry-view/probe classification in `own/entry.{h,c}` (consumed by both `own` and `lower`), and extend `tools/ownership-fuzz.ms` in a follow-up PR.
+- Change: unify method-value capture queries in `own/callable.{h,c}`, unify entry-view/probe classification in `own/entry.{h,c}` (consumed by both `own` and `lower`), and extend `tools/ownership-fuzz.mn` in a follow-up PR.
 - Decision requested: none (no language, syntax, or user-visible diagnostic change).
 
 ## Motivation
@@ -16,7 +16,7 @@ During a bug bash on `main`, 12 separate memory-safety and ICE fixes traced to t
 
 - **Bound method values** (`xs.pop`, `xs.length`, `c.inc`, and generic `MS_E_APPLY`-wrapped methods) were checked independently in `escapes.c` (`is_method_value`, `unwrap_apply`, and lines 579–600), `overlaps.c` (`unwrap_apply`, `is_bound_method`, `bound_method_mutates`), `borrows_internal.h` (`ms_borrows_mutating_method`), `borrows.c:352`, `uses.c:370`, and `closers.c:493`. Each pass missed a subset, producing UAFs in #7375, #7391, #7393, and #7401.
 - **In-place entry views and probes** (`var b = xs[0]`, `var b = m["k"]`, `var b = m.get("k") or panic(...)`, `if var b = xs[0]?`, `if var b = m.get("k")`) were classified independently with four subtly different predicates in `own/borrows.c` (`probe_container`), `own/moves.c` (`enter_stmt`), `lower/lower_iflet.c` (`fn_probe_parts`), and `lower/lower_native.c` (`fn_entry_read_parts`). Disagreements produced silent heap UAF writes and MIR ICEs in #7404, #7407, and #7413, plus latent drift on narrowed containers (`MS_CONV_NARROW`) and `m.get(k) or fallback`.
-- `tools/ownership-fuzz.ms` ran 300+ seeds with 0 failures because it did not generate bound method values, `var` entry views, `if var` probes, interface views, or callback-triggered mutations.
+- `tools/ownership-fuzz.mn` ran 300+ seeds with 0 failures because it did not generate bound method values, `var` entry views, `if var` probes, interface views, or callback-triggered mutations.
 
 Non-goals: no new syntax, no new `MsFacts` columns, no MIR representation change, no change to accepted or rejected programs.
 
@@ -43,9 +43,9 @@ Add one shared classifier exported from `compiler/own` (which `compiler/lower` a
 
 `own/borrows.c`, `own/moves.c`, `lower/lower_iflet.c` (`fn_probe_parts`), and `lower/lower_native.c` (`fn_entry_read_parts`) all delegate to `own/entry.h`.
 
-### 3. Extended ownership fuzzer (`tools/ownership-fuzz.ms`, Stage 2 PR)
+### 3. Extended ownership fuzzer (`tools/ownership-fuzz.mn`, Stage 2 PR)
 
-Extend `tools/ownership-fuzz.ms` to generate bound method values (`xs.pop`, `xs.length`), `var` entry views (`var e = xs[0]`, `var e = m["k"]`), `if var` entry probes over `String` and `Int`, and interface views (`v Show := p`). Every accepted program runs in Debug and Release with the counting runtime.
+Extend `tools/ownership-fuzz.mn` to generate bound method values (`xs.pop`, `xs.length`), `var` entry views (`var e = xs[0]`, `var e = m["k"]`), `if var` entry probes over `String` and `Int`, and interface views (`v Show := p`). Every accepted program runs in Debug and Release with the counting runtime.
 
 ## Components touched
 
@@ -53,7 +53,7 @@ Extend `tools/ownership-fuzz.ms` to generate bound method values (`xs.pop`, `xs.
 | --- | --- | --- |
 | `src/compiler/own/callable.{h,c}` | unified callable/method-value helpers; delete duplicates in `escapes.c`, `overlaps.c`, `borrows_internal.h`, `borrows.c`, `uses.c`, `closers.c` | `conform --phase check`, `lint` |
 | `src/compiler/own/entry.{h,c}` | unified `ms_own_read_type`, `ms_own_call_never`, `ms_own_entry_read_parts`, `ms_own_probe_parts`; wire `borrows.c`, `moves.c`, `lower_iflet.c`, `lower_native.c`, `lower_call.c` | full `conform`, `ctest`, `lint` |
-| `tools/ownership-fuzz.ms` | generate bound method values, `var` entry views, `if var` probes, interface views (Stage 2) | `ms run tools/ownership-fuzz.ms -- 1 80` |
+| `tools/ownership-fuzz.mn` | generate bound method values, `var` entry views, `if var` probes, interface views (Stage 2) | `mn run tools/ownership-fuzz.mn -- 1 80` |
 
 ## Alternatives considered
 
@@ -64,4 +64,4 @@ Extend `tools/ownership-fuzz.ms` to generate bound method values (`xs.pop`, `xs.
 ## Stages
 
 1. Unify `own/callable.{h,c}` and `own/entry.{h,c}` across `own` and `lower` (`lint`, `repo-check`, `ctest`, full `conform`).
-2. Extend `tools/ownership-fuzz.ms` with the new construct classes and run multi-seed Debug+Release sweeps.
+2. Extend `tools/ownership-fuzz.mn` with the new construct classes and run multi-seed Debug+Release sweeps.

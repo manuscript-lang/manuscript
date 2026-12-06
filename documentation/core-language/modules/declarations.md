@@ -5,35 +5,35 @@ weight = 1
 
 # Imports and exports
 
-Each `.ms` file is a module with its own boundary. `export` makes a declaration available to other files; `import` brings in one exported declaration. The resolved file path identifies the module. There is no `module` declaration, wildcard import, or cyclic dependency.
+Each `.mn` file is a module with its own boundary. `export` makes a declaration available to other files; `import` brings in one exported declaration. The resolved file path identifies the module. There is no `module` declaration, wildcard import, or cyclic dependency.
 
 ## Names and declaration order
 
-Import several symbols with a nonempty comma-separated list on one line: `import Name, OtherName from "./module.ms"`. A single name (`import Name from "./module.ms"`) works the same way. To wrap across lines, parenthesize the list (`import (Name, OtherName) from "./module.ms"`); a trailing comma is allowed there. Braces are rejected, and duplicate names and collisions are errors.
+Import several symbols with a nonempty comma-separated list on one line: `import Name, OtherName from "./module.mn"`. A single name (`import Name from "./module.mn"`) works the same way. To wrap across lines, parenthesize the list (`import (Name, OtherName) from "./module.mn"`); a trailing comma is allowed there. Braces are rejected, and duplicate names and collisions are errors.
 
-`ms fmt` sorts the names. It writes a list that fits on one line bare, and wraps a wider list into the parenthesized form, one name per line.
+`mn fmt` sorts the names. It writes a list that fits on one line bare, and wraps a wider list into the parenthesized form, one name per line.
 
 One statement can import from several modules: parenthesize comma-separated `names from "path"` clauses.
 
 <!-- manuscript-example: {"mode":"fragment"} -->
 ```manuscript
 import (
-    Deque from "@std/collections/deque.ms",
-    Queue from "@std/collections/queue.ms",
-    PathParts from "@std/os/path.ms",
+    Deque from "@std/collections/deque.mn",
+    Queue from "@std/collections/queue.mn",
+    PathParts from "@std/os/path.mn",
 )
 ```
 
-A group means the same as the separate imports it replaces. Inside the parentheses, `from` after the names starts a clause; `)` after the names is the single-module form above. `ms fmt` merges consecutive imports into one group with one clause per module, names sorted. Clauses are ordered by path within three sections separated by a blank line: public `@std/` modules, `@std/internal/` modules, then everything else. A clause wider than 88 columns puts one name on each line, and a single clause that fits stays a bare import. An import with a comment is left as written.
+A group means the same as the separate imports it replaces. Inside the parentheses, `from` after the names starts a clause; `)` after the names is the single-module form above. `mn fmt` merges consecutive imports into one group with one clause per module, names sorted. Clauses are ordered by path within three sections separated by a blank line: public `@std/` modules, `@std/internal/` modules, then everything else. A clause wider than 88 columns puts one name on each line, and a single clause that fits stays a bare import. An import with a comment is left as written.
 
 Types, interfaces, functions, and imports share one module namespace. Duplicates, collisions between an import and a declaration, and overloads are rejected.
 
-Two modules that export the same name (for example `parse` in `@std/data/csv.ms` and `@std/data/toml.ms`) cannot both be imported under that name into one module. Rename an import with `as`; the new name is the only name this module sees for it:
+Two modules that export the same name (for example `parse` in `@std/data/csv.mn` and `@std/data/toml.mn`) cannot both be imported under that name into one module. Rename an import with `as`; the new name is the only name this module sees for it:
 
 <!-- manuscript-example: {"mode":"fragment"} -->
 ```manuscript
-import parse from "@std/data/csv.ms"
-import parse as parse_toml from "@std/data/toml.ms"
+import parse from "@std/data/csv.mn"
+import parse as parse_toml from "@std/data/toml.mn"
 ```
 
 `as` works in every import form (bare, parenthesized, and grouped clauses). The renamed name follows the same rules as any import name: it must not collide with another import, a declaration, or an intrinsic name.
@@ -73,7 +73,7 @@ A constant has no storage or initialization order; each use evaluates the initia
 
 ## A visible contract
 
-`src/domain/customers.ms` exports a nominal identifier type:
+`src/domain/customers.mn` exports a nominal identifier type:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -82,14 +82,14 @@ export type CustomerId {
 }
 ```
 
-`src/main.ms` imports it:
+`src/main.mn` imports it:
 
 <!-- manuscript-example: {"mode":"fragment"} -->
 ```manuscript
-import CustomerId from "./domain/customers.ms"
+import CustomerId from "./domain/customers.mn"
 ```
 
-Relative imports resolve from the importing file's directory. Paths include `.ms` and name a file exactly; there is no directory or extension lookup.
+Relative imports resolve from the importing file's directory. Paths include `.mn` and name a file exactly; there is no directory or extension lookup.
 
 ## Public signature closure
 
@@ -115,18 +115,18 @@ A method declared in its type's module is available wherever the type is used; a
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import Queue from "@std/collections/queue.ms"
+import Queue from "@std/collections/queue.mn"
 ```
 
-`@std` is always available, needs no `[aliases]` entry, and cannot be overridden. An import brings in only the named declaration, not the other types its signatures mention (`Result`, for example, comes from the prelude). Import each operation you call, such as `read_file` from `@std/os/fs.ms`.
+`@std` is always available, needs no `[aliases]` entry, and cannot be overridden. An import brings in only the named declaration, not the other types its signatures mention (`Result`, for example, comes from the prelude). Import each operation you call, such as `read_file` from `@std/os/fs.mn`.
 
 ## Optional aliases
 
-A project-root `ms.toml` can define file and directory aliases. With `@domain` mapped to `./src/domain` and `@customers` to `./src/domain/customers.ms`, either import selects the same type:
+A project-root `mn.toml` can define file and directory aliases. With `@domain` mapped to `./src/domain` and `@customers` to `./src/domain/customers.mn`, either import selects the same type:
 
 <!-- manuscript-example: {"mode":"fragment"} -->
 ```manuscript
-import CustomerId from "@domain/customers.ms"
+import CustomerId from "@domain/customers.mn"
 ```
 
 <!-- manuscript-example: {"mode":"fragment"} -->

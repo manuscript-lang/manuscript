@@ -56,7 +56,7 @@ One rule for calls, vtable thunks, closures and runtime natives:
 
 ## Alternatives
 
-- Do nothing: `var` methods, `List.append` and every mutating collection method stay broken; `fn var` is used throughout `stdlib/collections/collections.ms`.
+- Do nothing: `var` methods, `List.append` and every mutating collection method stay broken; `fn var` is used throughout `stdlib/collections/collections.mn`.
 - Value in, value out (the callee returns the new receiver next to its result): changes every signature and every vtable entry, and cannot express a native that writes through a pointer.
 - Heap box for every `var` local: allocates on the hot path; the Rust lowering rejected it for the same reason.
 

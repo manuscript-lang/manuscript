@@ -8,11 +8,11 @@
 
 ## Status
 
-Stages 1 and 2 implemented 2026-11-23 (`opt_fieldview.c`); a whole-field replacement (`type.get`, `move.out`, `drop`, `type.set` back to back) drops the old value and puts the new one where the field lies; stage 2 also handles a field lent to a call through a slot (the callee gets the field's address), a scalar edit of a record field (`flow.context.values -= 1` stores in place and drops the clone) and a call that only borrows the record (it gets a loaded copy). In `ms test` builds `flow_value` goes from 28.4 KB to 5.8 KB; proposal, 2026-11-23, checked against `e47e2b0d0b`. Review (skeptical subagent): revise; this text covers its findings (slot-parked chains, unwind of a half-updated record, spills, `MIR_E_OWNERSHIP` aliasing). The stdlib is frozen: no reshaping of `yaml.ms` (coordinator, 2026-11-23).
+Stages 1 and 2 implemented 2026-11-23 (`opt_fieldview.c`); a whole-field replacement (`type.get`, `move.out`, `drop`, `type.set` back to back) drops the old value and puts the new one where the field lies; stage 2 also handles a field lent to a call through a slot (the callee gets the field's address), a scalar edit of a record field (`flow.context.values -= 1` stores in place and drops the clone) and a call that only borrows the record (it gets a loaded copy). In `mn test` builds `flow_value` goes from 28.4 KB to 5.8 KB; proposal, 2026-11-23, checked against `e47e2b0d0b`. Review (skeptical subagent): revise; this text covers its findings (slot-parked chains, unwind of a half-updated record, spills, `MIR_E_OWNERSHIP` aliasing). The stdlib is frozen: no reshaping of `yaml.mn` (coordinator, 2026-11-23).
 
 ## Problem
 
-`ms build --build-type Debug` of a program calling `@std/data/yaml.ms` `parse`; frame objects of `quoted.body` (`MS_WIDE_LEAVES=4` IR, `opt default<O2>`, `llc -O2`):
+`mn build --build-type Debug` of a program calling `@std/data/yaml.mn` `parse`; frame objects of `quoted.body` (`MS_WIDE_LEAVES=4` IR, `opt default<O2>`, `llc -O2`):
 
 | Part | Count | Bytes |
 | --- | --- | --- |
@@ -42,13 +42,13 @@ Stages 1 and 2 implemented 2026-11-23 (`opt_fieldview.c`); a whole-field replace
 | `src/compiler/emit/emit_frame*.c`, `src/compiler/mir/mir_slot_scope.c` | share call temporaries by liveness | frames of yaml `quoted`, toml `string_value`; e2e sweep |
 | `src/compiler/opt/opt_simplify_mutate.c` | put-take forwarding across effects for a private slot | MIR fixture; e2e |
 | `src/compiler/opt/` new `opt_fieldview.c` | stage 2 rewrite | MIR fixtures; a fault and a cancel mid-chain keep a valid record |
-| `src/compiler/mir/mir_unwind_cells.c`, `mir_verify_own.c` | accept the rewritten forms | `ms check`, drop-count fixture |
+| `src/compiler/mir/mir_unwind_cells.c`, `mir_verify_own.c` | accept the rewritten forms | `mn check`, drop-count fixture |
 | `bench/perf/` | before/after yaml and toml parsers | dated result |
 
 ## Alternatives
 
 - Do nothing: Debug-only frames and the 20000-deep TOML test passes. Rejected by the owner's target.
-- Reshape `yaml.ms`: rejected (stdlib frozen; a source workaround for a compiler cost).
+- Reshape `yaml.mn`: rejected (stdlib frozen; a source workaround for a compiler cost).
 - Hold fewer values (`wide_leaves` tuning): measured, two cells are the minimum for a chain plus a callee result.
 - Copy-on-write records: a runtime representation change for a Debug frame problem.
 

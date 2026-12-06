@@ -1,4 +1,4 @@
-An example in the current syntax. `tools/example-check.ms` must accept it.
+An example in the current syntax. `tools/example-check.mn` must accept it.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

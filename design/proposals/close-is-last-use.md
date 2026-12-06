@@ -3,7 +3,7 @@
 ## Summary
 
 - `x.close(); x.read()` checks today and fails at runtime with the Closed error (#1537).
-- Proposed: an explicit `close()` on a resource binding is a consuming use. It must be the binding's last use, or `ms check` rejects the later use, the way a move is rejected today.
+- Proposed: an explicit `close()` on a resource binding is a consuming use. It must be the binding's last use, or `mn check` rejects the later use, the way a move is rejected today.
 - No new syntax, no lowering or runtime change. The checker reuses the last-use analysis that moves already use.
 - Cost: code that closes a binding and then uses it, or closes it twice, stops checking. About 13 stdlib tests exercise the runtime error on purpose and need another way to hold a second handle.
 - Decision: Chinmay asked for option 3 of #1537 (close is a rule of `Closeable`, no new keyword), pending a skeptical review.
@@ -14,7 +14,7 @@
 
 ## Problem
 
-- Verified: `file.close()` followed by `file.read()` passes `ms check`; `FileHandle.close` is documented as safe to call repeatedly, and later operations return `Closed` (`stdlib/fs.ms`).
+- Verified: `file.close()` followed by `file.read()` passes `mn check`; `FileHandle.close` is documented as safe to call repeatedly, and later operations return `Closed` (`stdlib/fs.mn`).
 - A pattern-match check on straight-line code misses `if c: file.close()` and loops. The ownership walker already answers "is this the last use of this binding on every path": `is_last` and `next_use` in `crates/ms-check/src/ownership/walk.rs`, which reject `` `x` is moved here but used again ``.
 - Non-goals: closing through fields, list elements, aliases or helper functions; typestate; changing `close` to a consuming receiver; changing runtime close idempotence.
 

@@ -57,7 +57,7 @@ No identifier character may follow a numeric token except the `d` suffix. Leadin
 
 - A block is `{`, statements, `}`. Every compound statement and every declaration body uses one, even for a single line: `if c { return 1 }`. A block is never empty, except that `...` stands for a runtime-bound body or a schema with no fields (see below). There is no `pass`.
 - A statement ends at the end of its line, or at the `}` that closes its block. Inside `()`, `[]` and a map's `{}`, newlines are suppressed. `;` and backslash continuation are rejected.
-- Indentation carries no meaning. [`ms fmt`](../../developer-tooling/source/formatting.md) indents each block four spaces (a tab per level on disk) and puts `{` at the end of the header line and `}` at the start of its own line. A block that fits on one line may stay on it.
+- Indentation carries no meaning. [`mn fmt`](../../developer-tooling/source/formatting.md) indents each block four spaces (a tab per level on disk) and puts `{` at the end of the header line and `}` at the start of its own line. A block that fits on one line may stay on it.
 - `else` follows the closing brace on the same line: `} else {` and `} else if c {`. A line that starts with `else` after a `}` line is accepted and joined by the formatter.
 - A line starting with `|`, or `.` not followed by a digit or `.`, continues the previous statement ([pipe flows](expressions.md#pipe-flows)).
 - A `{` opens a block unless it follows a token that expects an operand (`(`, `[`, `,`, `=`, `:=`, `:`, `return`, an operator, `in`) or its matching `}` is followed by `:=` or `=`; there it is a [map literal](../types/collections.md#map-literals) or a destructuring pattern. `=> {` is always a block, so a map returned from an arrow body is written in parentheses: `() => ({"a": 1})`. A block belongs to a declaration, `if`, `while`, `for`, match arm or closure; a bare `{ ... }` statement is not a scope.
@@ -124,7 +124,7 @@ TestDeclaration = "test", PlainStringLiteral, Block ;
 (* A test body behaves as if it returns Result[Void, Error]: completing, bare return, or `return` succeeds; a postfix `?` or return error(...) fails it. *)
 (* Only canonical TestHooks implementations may omit operations; missing hooks are no-ops. *)
 BenchDeclaration = "bench", PlainStringLiteral, [ "per", PositiveInteger ], Block ;
-(* `bench` is contextual: it starts a declaration only before a string literal. The body is one iteration (`per N` says it performs N operations, and `ms bench` then reports per operation), with a test body's result rules and no `fixture`; `ms bench` repeats and times it. *)
+(* `bench` is contextual: it starts a declaration only before a string literal. The body is one iteration (`per N` says it performs N operations, and `mn bench` then reports per operation), with a test body's result rules and no `fixture`; `mn bench` repeats and times it. *)
 Parameters    = Parameter, { ",", Parameter }, [ "," ] ;
 Parameter     = Name, { ",", Name }, Type ;
 (* `width, height Int` declares two names of one type; the default of `FunctionParameter` and `Field` applies to each. *)
@@ -212,7 +212,7 @@ fn positive(value Int) Bool {
 }
 ```
 
-- `else if` and `else` follow the closing brace on its line: `} else if c {`, `} else {`. One-line and multi-line blocks may mix; `ms fmt` writes every block of a chain the same way.
+- `else if` and `else` follow the closing brace on its line: `} else if c {`, `} else {`. One-line and multi-line blocks may mix; `mn fmt` writes every block of a chain the same way.
 - A match arm is `pattern => value` (or one statement) on one line, or `pattern => { ... }` with statements and then a value.
 - Match patterns use positional payloads, not labels. On an interface value, a pattern names a complete concrete type and one receiver binding, with a final wildcard ([pattern matching](../control-flow/pattern-matching.md)).
 - `match` is an expression even when discarded; loops are statements, and `if` is a statement. The conditional expression is `if c { a } else { b }`; the `else` is required and chains continue with `else if`. An arrow body may be one: `x => if x > 0 { 1 } else { 0 }`.

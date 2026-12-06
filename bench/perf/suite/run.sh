@@ -1,5 +1,5 @@
 #!/bin/sh
-# General benchmark suite: each program directory holds the same program as main.ms, main.rs, main.go and
+# General benchmark suite: each program directory holds the same program as main.mn, main.rs, main.go and
 # main.js (and main.c where a C control exists). Every sample's output must match the Rust output byte for byte.
 # Usage: MS=./target/release/ms sh bench/perf/suite/run.sh [samples] [program ...]
 # Table: minimum wall time in ms of N samples (process start, stdin and stdout included; compilation excluded)
@@ -12,21 +12,21 @@ samples=${1:-5}
 work=${BENCH_OUTPUT:-$(mktemp -d)}
 mkdir -p "$work"
 
-# name:input-file; "-" means the program takes no input. Inputs come from gen.ms.
+# name:input-file; "-" means the program takes no input. Inputs come from gen.mn.
 manifest=$(grep -v '^#' "$here/manifest.txt" | awk '{print $1":"$3}')
 if [ $# -gt 0 ]; then
   picked=""
   for p in "$@"; do picked="$picked $(echo "$manifest" | grep "^$p:" || { echo "unknown program $p" >&2; exit 1; })"; done
   manifest=$(echo $picked | tr ' ' '\n')
 fi
-if echo "$manifest" | grep -qv ':-$'; then "$MS" run "$here/gen.ms" -- "$work/input" "${SCALE:-1}"; fi
+if echo "$manifest" | grep -qv ':-$'; then "$MS" run "$here/gen.mn" -- "$work/input" "${SCALE:-1}"; fi
 
 have() { command -v "$1" >/dev/null 2>&1; }
 now() { date +%s%N; }
 printf '%-12s %8s %8s %8s %8s %8s %8s %8s %8s\n' program ms rust go node c ms/rust ms/go ms/node
 for t in $manifest; do
   name=${t%%:*}; input=${t#*:}; d=$here/$name
-  "$MS" build "$d/main.ms" -o "$work/${name}_ms" >/dev/null
+  "$MS" build "$d/main.mn" -o "$work/${name}_ms" >/dev/null
   [ -f "$d/main.rs" ] && rustc -O -o "$work/${name}_rust" "$d/main.rs"
   have go && [ -f "$d/main.go" ] && (cd "$d" && go build -o "$work/${name}_go" main.go)
   have gcc && [ -f "$d/main.c" ] && gcc -O2 -I"$here" -o "$work/${name}_c" "$d/main.c" -lm

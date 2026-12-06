@@ -1,0 +1,13 @@
+// mn: allow_effect db.write
+
+import write_file from "@std/os/fs.mn"
+
+// mn: effect db.write
+// mn: allow_effect std.fs.write
+fn save(order String) Void! {
+	return write_file("orders.log", order).wait()
+}
+
+fn audit(total Int) Void! {
+	return save(f"audit {total}")
+}

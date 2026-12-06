@@ -1,9 +1,9 @@
 # Promise fan-out and fork trees
 
-`main.ms` has two modes: `fan N K` waits for K promises that each run `fib(N)`; `tree N CUTOFF` computes `fib(N)` with one promise per call at or above CUTOFF (a fork at every level, the shape parallel code takes when grain size is not tuned). The lower the cutoff, the finer the grain.
+`main.mn` has two modes: `fan N K` waits for K promises that each run `fib(N)`; `tree N CUTOFF` computes `fib(N)` with one promise per call at or above CUTOFF (a fork at every level, the shape parallel code takes when grain size is not tuned). The lower the cutoff, the finer the grain.
 
 ```sh
-MS_THREADS=4 ms run bench/perf/promise-tree/main.ms -- tree 36 5
+MS_THREADS=4 mn run bench/perf/promise-tree/main.mn -- tree 36 5
 ```
 
 Serial `fib(36)` is 55 ms. Promises: cutoff 25 = 376, 15 = 46k, 10 = 514k, 5 = 5.7M.

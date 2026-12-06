@@ -35,5 +35,5 @@ Chinmay's design preferences for Manuscript:
 - Prefer methods over free functions (free functions only when no single receiver fits, composable with `|`). Keep stdlib functions with >3 parameters as an options `type`, three or fewer positional, and expose host services as module functions rather than ambient authority/getter handles.
 - Keep one-owner value memory (`var` for mutation, `.clone()` via `Clonable` for deep copies, `Closeable` scope-end cleanup, no cloning native resource handles), and keep closures strictly borrowing or compile-time erroring (never hidden-copying).
 - Keep lowering straightforward (`mir`, in-process LLVM for Release, Cranelift `emit_cl` for Debug, child `lld`, small C runtime) and target parity with checked C; validate perf gains by measurement before adding complexity.
-- Keep docs terse, single-home, Manuscript-only (no Node/JS/Go/Python/Rust comparison tables), and document every stdlib `type` with a class comment and example; keep `ms fmt` zero-config and keywords contextual where unambiguous (`continue` as a field).
-- Present design decisions with before/after `.ms` code examples showing both alternatives.
+- Keep docs terse, single-home, Manuscript-only (no Node/JS/Go/Python/Rust comparison tables), and document every stdlib `type` with a class comment and example; keep `mn fmt` zero-config and keywords contextual where unambiguous (`continue` as a field).
+- Present design decisions with before/after `.mn` code examples showing both alternatives.

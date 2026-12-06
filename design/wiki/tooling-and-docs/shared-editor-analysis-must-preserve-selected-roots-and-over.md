@@ -6,7 +6,7 @@ Verified: resolve the nearest manifest before sharing analysis. A standalone fil
 
 For source comparisons, a new unsaved file has the identity of its existing canonical parent plus its filename. Use the loader's `source_path` rules for this case: full-path canonicalization alone fails through directory links until the file is saved, losing hover and its open URI/version during rename. This comparison must not replace nearest-manifest selection or bypass root confinement, dangling-link rejection or conflicting-overlay checks.
 
-Native filename separators must survive URI generation. On Unix a backslash is a filename byte, so only Windows may normalize it to `/`; otherwise `a\b.ms` aliases `a/b.ms` before workspace analysis even selects a root. The URI separator regression checks native behavior and keeps Windows verbatim-path controls.
+Native filename separators must survive URI generation. On Unix a backslash is a filename byte, so only Windows may normalize it to `/`; otherwise `a\b.mn` aliases `a/b.mn` before workspace analysis even selects a root. The URI separator regression checks native behavior and keeps Windows verbatim-path controls.
 
 Generated import paths need Manuscript string escaping (quotes, backslashes and control characters; braces stay plain); generic JSON/TOML/Go quoting does not preserve source meaning. Omit paths the import grammar cannot express, rather than replacing a Unix filename backslash with a separator. Import hint regressions check generated paths by parsing them back.
 

@@ -5,7 +5,7 @@
 - Problem: `Iterator[T].next()` returns an owned `Optional[T]`, so a container that iterates through it must clone each item and needs `T: Clonable`. `Deque`, `Queue` and `PriorityQueue` have no `for` support at all; the only way to read them is `to_list()` (clones) or indexed `at`.
 - Change: one new standard interface `Indexed[T]` (`length()` and `at(index) ref Optional[T]`). `for x in c:` over an `Indexed` binds `x` as a shared borrow of the item. No new syntax, keyword or runtime entry point.
 - `Iterator[T]` stays for sources that produce values (`LineReader`, generators); borrowing is for containers that already hold the items.
-- Cost: one interface in `stdlib/indexed.ms`, one checker expansion (a sibling of `check_iterator_for`), `impl Indexed` on three containers, docs and tests. No MIR, lowering, runtime or ABI change.
+- Cost: one interface in `stdlib/indexed.mn`, one checker expansion (a sibling of `check_iterator_for`), `impl Indexed` on three containers, docs and tests. No MIR, lowering, runtime or ABI change.
 - Decision requested: approve `Indexed` as the borrowing protocol and the name.
 
 ## Status
@@ -47,7 +47,7 @@ for $i in 0..deque.length():
         use(item)
 ```
 
-- `item` is a shared borrow of `deque` ending at its last use, so the existing rules apply: the body cannot mutate `deque` while `item` is live, and `item` cannot be moved out or returned without `.clone()`. Verified: `reject/indexed-for-mutates-container.ms`.
+- `item` is a shared borrow of `deque` ending at its last use, so the existing rules apply: the body cannot mutate `deque` while `item` is live, and `item` cannot be moved out or returned without `.clone()`. Verified: `reject/indexed-for-mutates-container.mn`.
 - `length()` is read once. A body that mutates the container after the last use of `item` is allowed (unlike `List`, whose iterable stays frozen for the loop); a shortened container makes `at` return `none` and the step is skipped, never a fault.
 - A place is read where it stands, as fresh path nodes per use (ids must not repeat); a bare `let $c = place` would move the container. A non-place expression (`for x in make_deque():`) is held in a hidden `let`.
 - Order is the container's: `Deque` front to back, `Queue` oldest first, `PriorityQueue` heap-array order (not dequeue order; documented).
@@ -64,8 +64,8 @@ Implementations (all in Manuscript):
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/indexed.ms` | `Indexed[T]` interface (a new module: `core.ms` and `collections.ms` export lists are quoted by frozen diagnostics fixtures) | doc generation |
-| `stdlib/deque.ms`, `queue.ms` | `impl Indexed`, `Queue.at`, `PriorityQueue.at` | e2e: iterate, break, continue, empty |
+| `stdlib/indexed.mn` | `Indexed[T]` interface (a new module: `core.mn` and `collections.mn` export lists are quoted by frozen diagnostics fixtures) | doc generation |
+| `stdlib/deque.mn`, `queue.mn` | `impl Indexed`, `Queue.at`, `PriorityQueue.at` | e2e: iterate, break, continue, empty |
 | `crates/ms-check/src/stmts.rs` | `indexed_item`, expansion in `check_for`, diagnostic | accept/reject cases, borrow rejection |
 | `crates/ms-check/src/ownership` | unchanged: runs on the expansion | reject: mutate while borrowed |
 | `ms-lower`, MIR, codegen, `ms-rt` | unchanged | |
@@ -84,7 +84,7 @@ Implementations (all in Manuscript):
 ## Staging and verification
 
 - One stage: interface, checker expansion, three impls, tests, docs. Checks: `cargo nextest run --workspace`, `make conform`, clippy, fmt, `make repo-check`, `make docs`.
-- Go/no-go: `tests/e2e/testdata/stdlib/borrowing-iteration.ms` (including a `Deque` of function values, `break`, `continue`, nested loops) passes on all three platforms' CI.
+- Go/no-go: `tests/e2e/testdata/stdlib/borrowing-iteration.mn` (including a `Deque` of function values, `break`, `continue`, nested loops) passes on all three platforms' CI.
 
 ## Open questions
 

@@ -1,1 +1,1 @@
-ms add: name a repository URL: ms add <url> --version <requirement>
+mn add: name a repository URL: mn add <url> --version <requirement>

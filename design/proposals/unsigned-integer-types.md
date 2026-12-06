@@ -3,18 +3,18 @@
 ## Summary
 
 - Add `UInt8`, `UInt16`, `UInt32` and `UInt64`, extending [sized numeric types](sized-numeric-types.md), which left unsigned types out of scope and said `Bytes` wants `UInt8`.
-- Byte data is the motivating case: `Bytes.get`, `values()` and `append` use `Int` for a value that is 0 to 255, so `toml.ms` needs a `-1` end-of-input sentinel (about 31 `Bytes.get(..., default:)` sites in `stdlib/`: toml 20, yaml 6, jsonstream 2, streams 2, router 1; about 89 test files use `Bytes` get/values/append) and nothing stops `append(300)` until run time.
+- Byte data is the motivating case: `Bytes.get`, `values()` and `append` use `Int` for a value that is 0 to 255, so `toml.mn` needs a `-1` end-of-input sentinel (about 31 `Bytes.get(..., default:)` sites in `stdlib/`: toml 20, yaml 6, jsonstream 2, streams 2, router 1; about 89 test files use `Bytes` get/values/append) and nothing stops `append(300)` until run time.
 - **Cost:** four more primitives, a signedness bit in the layout and conversion tables, and unsigned MIR ops for `UInt64` only. `Int` and every existing program are unchanged; the `Bytes` migration in stage 3 is the only breaking stage.
 - No `Byte` alias. An alias would print as `UInt8` in diagnostics anyway (the prelude-alias idea is already rejected in the parent proposal), so `UInt8` is the one spelling.
 
 ## Status
 
-Implemented (stages 1 to 4). Deviations from the draft: `truncate_to_uintN()` was dropped (floats convert through `truncate_to_int()`); `Bytes` is plain `Bytes` over `UInt8` with no type parameter; the `toml.ms` sentinel became a `byte_at` helper returning `Optional[UInt8]`; `UInt64` add, subtract, multiply, divide, remainder, compare, formatting and `to_float` are runtime calls (and ordered `icmp` flips the sign bit) so no optimizer or backend pass needed unsigned ops. Draft written against `7da646f4`. Direction (Chinmay, 2026-10-27): "the right fix here is just to add unsigned types to the language", after #1546 (`Bytes.get` returning `UInt8`).
+Implemented (stages 1 to 4). Deviations from the draft: `truncate_to_uintN()` was dropped (floats convert through `truncate_to_int()`); `Bytes` is plain `Bytes` over `UInt8` with no type parameter; the `toml.mn` sentinel became a `byte_at` helper returning `Optional[UInt8]`; `UInt64` add, subtract, multiply, divide, remainder, compare, formatting and `to_float` are runtime calls (and ordered `icmp` flips the sign bit) so no optimizer or backend pass needed unsigned ops. Draft written against `7da646f4`. Direction (Chinmay, 2026-10-27): "the right fix here is just to add unsigned types to the language", after #1546 (`Bytes.get` returning `UInt8`).
 
 ## Problem
 
-- `Bytes.get(index, default: Optional[Int]) -> Int` returns 0 to 255 as an `Int`. `toml.ms:147-156,196,256,390` encodes "no byte" as `-1` because `Int` is the only type that holds both.
-- `bytes.ms` `uint8`, `uint16_*` and `uint32_*` return `Int` because no type spells "0 to 2^n - 1". `toml.ms` also compares bytes against untyped constants (`TAB := 9`, `b < 32`), which become `UInt8`.
+- `Bytes.get(index, default: Optional[Int]) -> Int` returns 0 to 255 as an `Int`. `toml.mn:147-156,196,256,390` encodes "no byte" as `-1` because `Int` is the only type that holds both.
+- `bytes.mn` `uint8`, `uint16_*` and `uint32_*` return `Int` because no type spells "0 to 2^n - 1". `toml.mn` also compares bytes against untyped constants (`TAB := 9`, `b < 32`), which become `UInt8`.
 - A `List[Int8]` holds -128 to 127, so packed bytes today need `Int8` plus manual `& 0xff`-style conversion, or 8 bytes per byte.
 
 ## Design
@@ -62,13 +62,13 @@ c := -first       // error: unary - is not defined for UInt8
 | `ms-lower` | `external.rs`, `eq.rs:323`, `cx.rs`, `expr.rs` tables; `rtcall.rs:116` shares the `int` prefix across widths, so `UInt64` gets its own (compare, to_string, radix, to_float, parse) | `make conform` |
 | `ms-clif`, LLVM | zero-extending loads, unsigned `icmp`/`udiv`/`urem`/overflow for `UInt64`, descriptors | e2e on Linux, macOS, Windows |
 | `ms-rt`, `ms-rt-abi` | descriptors (`cg.rs:412` routes sized ints to POD; `UInt64` needs an explicit decision), signed `msrt_int_compare` (`num.rs:486`) stays, unsigned compare/sort/hash, format and parse for `UInt64` | runtime unit tests, leak check |
-| `stdlib/*.ms`, `bindings.json` | `UIntNOperations` interfaces, `sum()` per list type, then `Bytes` migration | `make docs` |
+| `stdlib/*.mn`, `bindings.json` | `UIntNOperations` interfaces, `sum()` per list type, then `Bytes` migration | `make docs` |
 | `ms-tooling` guide (`guide/api.rs`), formatter, LSP, docs | type names, completion, `numbers-and-booleans.md` | LSP test, book check |
 
 ## Alternatives
 
 - **Do nothing.** Keeps `-1` sentinels and unchecked byte values; rejected by the owner.
-- **`UInt8` only.** Fixes the sentinel and `append(300)` and avoids every `UInt64` hazard. `UInt16`/`UInt32` have no consumer beyond `uint16/32_*` readers, which already work as `Int`; `UInt64` has no in-repo consumer (`bytes.ms` has `int64_*` only). Including them is a policy choice by the owner ("uints and other friends"), not evidence-driven; stage 2 (`UInt64`) is separately droppable.
+- **`UInt8` only.** Fixes the sentinel and `append(300)` and avoids every `UInt64` hazard. `UInt16`/`UInt32` have no consumer beyond `uint16/32_*` readers, which already work as `Int`; `UInt64` has no in-repo consumer (`bytes.mn` has `int64_*` only). Including them is a policy choice by the owner ("uints and other friends"), not evidence-driven; stage 2 (`UInt64`) is separately droppable.
 - **`UInt8`..`UInt32` only, no `UInt64`.** The 64-bit type is the one that needs new unsigned ops. It is staged last so it can be dropped if its cost exceeds its use. Recommendation: build it, because hashes and a future `uint64_le` reader want it; those would be new API.
 - **Wrapping `Byte` type.** Rejected; the language faults on overflow everywhere.
 
@@ -82,7 +82,7 @@ c := -first       // error: unary - is not defined for UInt8
 
 1. **`UInt8`, `UInt16`, `UInt32`.** Checker, MIR, lowering, layout with zero-extending loads, packed lists/records/optionals, contextual literals, conversions and receivers, `sum()`. Gate: `make conform`, runtime tests per width, packed `List[UInt8]` memory measurement.
 2. **`UInt64`.** Unsigned MIR ops, literal range, formatting/parse, compare/sort/hash, Cranelift and LLVM. Gate: values above `i64::MAX` through arithmetic, compare, sort, print, parse, `to_float` on both backends and all platforms.
-3. **`Bytes` and stdlib migration.** `get`, `values`, `append`, `with_value`, `index_of_byte`, `uint8/16/32` readers and `append_uint*` (`uint64` only if stage 2 lands), other `Bytes` users; replace the `toml.ms` `-1` sentinel with `Optional[UInt8]`; update tests. Gate: `make verify-full`.
+3. **`Bytes` and stdlib migration.** `get`, `values`, `append`, `with_value`, `index_of_byte`, `uint8/16/32` readers and `append_uint*` (`uint64` only if stage 2 lands), other `Bytes` users; replace the `toml.mn` `-1` sentinel with `Optional[UInt8]`; update tests. Gate: `make verify-full`.
 4. **Docs.** Numbers page, conversion table, generated reference.
 
 ## Open questions

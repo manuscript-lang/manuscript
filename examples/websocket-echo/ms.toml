@@ -1,4 +1,0 @@
-[project]
-name = "websocket-echo"
-source = "./src"
-entry = "./src/main.ms"

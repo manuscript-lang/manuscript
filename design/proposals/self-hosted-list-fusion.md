@@ -2,7 +2,7 @@
 
 * Status: **Implemented** (2026-12-03)
 * Authors: [Claude](https://claude.ai/code)
-* Implementation: `compiler/opt/src/fuse.ms`, one step of `optimize_mir`
+* Implementation: `compiler/opt/src/fuse.mn`, one step of `optimize_mir`
 * Direction: "pretty much all the output needs to be as fast as previous" (Chinmay, 2026-12-03). The C design is [fuse-list-loops](fuse-list-loops.md).
 
 ## Summary
@@ -59,6 +59,6 @@ Locals are memory in ms1's MIR, so a reader's carried values (`l13`, `l14`) need
 
 ## Testing
 
-- `tests/lang/lists/chain-fuses-into-one-loop.ms`: results of `map`/`filter`/`sum` chains (captures, empty source, a source built by a loop, a stage that prints keeps its staged order, a list read twice) against the C `ms` recording.
+- `tests/lang/lists/chain-fuses-into-one-loop.mn`: results of `map`/`filter`/`sum` chains (captures, empty source, a source built by a loop, a stage that prints keeps its staged order, a list read twice) against the C `ms` recording.
 - `closures_20M` (callgrind): 19.1M to 10.17M instructions, C 10.32M; the conformance run phase has the same failures with and without the pass.
 - Cases the match declines, by its conditions: a stage whose closures print (the fixture), a list read twice, a reader that leaves early, owned elements.

@@ -9,12 +9,12 @@ Route requests, read a typed JSON body, answer with JSON, and test the routes wi
 
 ## Define routes and test them
 
-Save as `api_test.ms` and run `ms test api_test.ms`. Each handler reads what it needs from the exchange and replies with a value; `json` encodes it and sets the content type. `Router.call` runs a request through the routes and returns the response, so the test needs no port.
+Save as `api_test.mn` and run `mn test api_test.mn`. Each handler reads what it needs from the exchange and replies with a value; `json` encodes it and sets the content type. `Router.call` runs a request through the routes and returns the response, so the test needs no port.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    parse from "@std/data/json.ms",
+    parse from "@std/data/json.mn",
     HttpExchange,
     HttpMethod,
     HttpRequest,
@@ -23,9 +23,9 @@ import (
     json,
     read_body,
     reply,
-    text from "@std/net/http.ms",
-    RouteParams, Router from "@std/net/router.ms",
-    expect_equal from "@std/test/test.ms",
+    text from "@std/net/http.mn",
+    RouteParams, Router from "@std/net/router.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 type Greeting {
@@ -107,7 +107,7 @@ Pass `api().handler()` to `serve` in `main()`. `wait()` returns when the server 
 
 <!-- manuscript-example: {"mode":"fragment"} -->
 ```manuscript
-import serve from "@std/net/net.ms"
+import serve from "@std/net/net.mn"
 
 fn main() Void! {
     server := serve("0.0.0.0:8080", api().handler())?
@@ -115,4 +115,4 @@ fn main() Void! {
 }
 ```
 
-Here `api` is the function from the test above. Add `access_log` and `request_id` middleware from `@std/net/router.ms` to log each request with its id.
+Here `api` is the function from the test above. Add `access_log` and `request_id` middleware from `@std/net/router.mn` to log each request with its id.

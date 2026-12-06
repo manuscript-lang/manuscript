@@ -1,0 +1,13 @@
+import (
+	parse, stringify from "@std/data/json.mn",
+
+	Approved, Mode, approve, safe from "./gate.mn",
+)
+
+fn Approved.extra() Int {
+	return 1
+}
+
+export fn main() Int {
+	return 0
+}

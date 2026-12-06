@@ -4,5 +4,5 @@ The checker kept the hint on `HK_LIST_NEW` but MIR lowering dropped it, so `disp
 
 - Lowering emits `MOP_LIST_NEW_CAP` (a = the unwrapped hint) instead of `MOP_LIST_NEW`; no hint keeps `MOP_LIST_NEW`.
 - Both backends clamp as C's `construct` does: below 0 reserves nothing, past 2^27 items is capped (the list grows on demand), then call `ms_list_reserve` on a zeroed list (LLVM: `llvm.smax`/`llvm.smin`; Cranelift: `smax`/`smin`).
-- `dispatch` generics: 0.186 s to 0.108 s (C 0.125 s). Fixtures: `tests/lang/lists/list-reserve-*.ms`.
+- `dispatch` generics: 0.186 s to 0.108 s (C 0.125 s). Fixtures: `tests/lang/lists/list-reserve-*.mn`.
 - Maps and sets ignore the hint, as in C.

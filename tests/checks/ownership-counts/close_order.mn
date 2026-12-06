@@ -1,0 +1,26 @@
+// expect-stdout: close 3
+// expect-stdout: close 2
+// expect-stdout: close 1
+// Fields close last-declared first; the record's own close would run before them.
+import (
+	Closeable from "@std/core.mn",
+	stdout from "@std/io/io.mn",
+)
+
+type Res {
+	id Int
+}
+
+fn move Res.close() Void! {
+	stdout().write(f"close {self.id}\n").get()
+}
+
+type Pair {
+	a, b Res
+}
+
+export fn main() Int {
+	p := Pair(a: Res(1), b: Res(2))
+	_c := Res(3)
+	return p.a.id - 1
+}

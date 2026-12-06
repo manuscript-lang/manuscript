@@ -1,0 +1,7 @@
+[project]
+name = "tooling-demo"
+source = "./src"
+entry = "./src/main.mn"
+
+[aliases]
+"@math" = "./src/math.mn"

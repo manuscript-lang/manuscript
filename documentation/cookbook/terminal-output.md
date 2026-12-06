@@ -9,13 +9,13 @@ Print aligned columns and color that turns itself off when the output is not a t
 
 ## Align columns
 
-Save as `report.ms`. A `Table` takes one alignment per column and pads every cell to the widest one, using display width, so wide characters line up.
+Save as `report.mn`. A `Table` takes one alignment per column and pads every cell to the widest one, using display width, so wide characters line up.
 
 `add` returns an error when a row has the wrong number of cells or a cell holds a control character. `render` returns the lines joined by `\n` with no final newline.
 
 <!-- manuscript-example: {"mode":"run","stdout":"service   ms\nsearch   340\nhome      12\n"} -->
 ```manuscript
-import Align, Table from "@std/cli/table.ms"
+import Align, Table from "@std/cli/table.mn"
 
 fn main() Void! {
     var table = Table(columns: [Align.Left, Align.Right])
@@ -32,7 +32,7 @@ fn main() Void! {
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import Color, Style, styled from "@std/cli/style.ms"
+import Color, Style, styled from "@std/cli/style.mn"
 
 fn main() Void {
     warn := Style(foreground: Color.Ansi(3), bold: true)
@@ -42,4 +42,4 @@ fn main() Void {
 
 - `Color` is `Default`, `Ansi(0..15)`, `Indexed(0..255)` or `Rgb(red, green, blue)`; a terminal with fewer colors gets the nearest one.
 - `strip_ansi`, `visible_width`, `wrap_text` and `truncate_text` work on text that already holds escape codes.
-- `terminal_capabilities()` in `@std/cli/terminal.ms` reports whether input and output are terminals and how many colors they support.
+- `terminal_capabilities()` in `@std/cli/terminal.mn` reports whether input and output are terminals and how many colors they support.

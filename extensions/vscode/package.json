@@ -33,7 +33,7 @@
           "Manuscript"
         ],
         "extensions": [
-          ".ms"
+          ".mn"
         ],
         "configuration": "./language-configuration.json"
       }
@@ -50,7 +50,7 @@
       "properties": {
         "manuscript.serverPath": {
           "type": "string",
-          "default": "ms",
+          "default": "mn",
           "description": "Path to the Manuscript compiler and language server."
         }
       }

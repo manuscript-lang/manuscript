@@ -1,0 +1,8 @@
+// conform: tags=diagnostics
+// conform: phase=check
+import TestHooks from "@std/test/test.mn"
+
+type State {
+	value Int
+}
+// expect-exit: 0

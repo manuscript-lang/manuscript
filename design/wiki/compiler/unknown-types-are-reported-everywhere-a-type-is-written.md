@@ -22,9 +22,9 @@ are not yet checked this way.
 
 ## Bytes needs its import
 
-`Bytes` is declared in `@std/bytes.ms` like any other standard type, so a module
+`Bytes` is declared in `@std/bytes.mn` like any other standard type, so a module
 that writes it without importing it gets `unknown type Bytes; add: import Bytes
-from "@std/bytes.ms"`. It is no longer in the always-known list of
+from "@std/bytes.mn"`. It is no longer in the always-known list of
 `is_known_type_name`.
 
 `Bytes(x)` takes a list of bytes or Ints (MS3001 otherwise, with a `.to_bytes()`

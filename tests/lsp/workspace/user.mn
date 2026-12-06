@@ -1,0 +1,6 @@
+import double from "./shapes.mn"
+
+fn main() Void {
+	total := double(4)
+	print(total)
+}

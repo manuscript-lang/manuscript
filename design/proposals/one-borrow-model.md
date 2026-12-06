@@ -32,8 +32,8 @@ Approved, 2026-10-25, checked against `7f0a4c39`. Stage 1 (binding markers) and 
 
 Binding markers do nothing today:
 
-- `match ref` is parsed and dropped (`ms-syntax/src/parser.rs:2091-2093`). All 11 marker uses in `stdlib/` and `tests/e2e` are `match ref` (`stdlib/json.ms`, `ref-lend-results.ms`).
-- `let ref` and `for ref` appear only in `ms-check` tests (`accept/ref_result.ms`, `accept/ref_loop_and_match.ms`). Their only effect is an extra rejection on an owned value (`walk.rs:970`, `walk.rs:1032`).
+- `match ref` is parsed and dropped (`ms-syntax/src/parser.rs:2091-2093`). All 11 marker uses in `stdlib/` and `tests/e2e` are `match ref` (`stdlib/json.mn`, `ref-lend-results.mn`).
+- `let ref` and `for ref` appear only in `ms-check` tests (`accept/ref_result.mn`, `accept/ref_loop_and_match.mn`). Their only effect is an extra rejection on an owned value (`walk.rs:970`, `walk.rs:1032`).
 - The conformance tag `aliasing` is unrelated. It marks old shared-mutation programs that value semantics rejects.
 
 ## Design
@@ -44,7 +44,7 @@ Bindings:
 
 - `x := place` is a shared borrow. `var x = place` is an exclusive borrow. A binding of a call or literal owns, as today.
 - `var y = f(b)` where `f` returns `ref` is an exclusive borrow of the call's borrowable arguments. This is today's behaviour, stated as one rule, not a getter special case.
-- Lowering limit (not a language rule): an exclusive borrow lowers as a place path, so `f` must return one field path of its argument. Other `ref` calls bound with `var` keep today's diagnostic (`reject/ref_result_two_paths_var.ms`).
+- Lowering limit (not a language rule): an exclusive borrow lowers as a place path, so `f` must return one field path of its argument. Other `ref` calls bound with `var` keep today's diagnostic (`reject/ref_result_two_paths_var.mn`).
 
 Results:
 
@@ -71,9 +71,9 @@ Checker facts for lowering:
 | --- | --- | --- |
 | `ms-syntax` | delete `by_ref` (`ast.rs:648,699`) and the marker branches (`parser.rs:1227-1245,1404-1418,2093`); later `ref` in `Callable` results | parser tests, formatter round trip |
 | `ms-check` ownership | delete marker rejections; one "every path lends" check; one binding-kind map; export `plain`; lender rule for interface operations | `tests/ownership` (two marker reject cases removed; `ref_impl_owns_under_ref` becomes reject) |
-| `ms-lower` | read the binding-kind map in `bind_local`/`bind`; lent instance for every `ref` function; thunks; closure lent instances | `ref-lend-results.ms`, getter fixtures |
+| `ms-lower` | read the binding-kind map in `bind_local`/`bind`; lent instance for every `ref` function; thunks; closure lent instances | `ref-lend-results.mn`, getter fixtures |
 | `ms-mir` | `MethodSig.ret_borrowed`; indirect-call result mode (stage 4) | verifier tests |
-| `stdlib/*.ms` | drop `match ref` in `json.ms`; `Error.message` owning; `ref` callbacks for `and_then` | `json-accessors.ms` |
+| `stdlib/*.mn` | drop `match ref` in `json.mn`; `Error.message` owning; `ref` callbacks for `and_then` | `json-accessors.mn` |
 | Docs | `references.md` and `OWNERSHIP.md` state one model; drop marker text (`references.md:15`, `loops.md:78`) | `make docs-check` |
 
 ## Alternatives
@@ -107,7 +107,7 @@ Each stage lands green on its own (`cargo test --workspace`, `make conform`, cli
 2. Every path of a `ref` function lends. Delete `lenders` and the `@std/` special case. Add reject cases for an owning path in a `ref` function and an e2e case for `return f(x)` where `f` takes an interface parameter, since an interface conversion makes a temporary copy.
 3. One binding-kind fact, plus `plain` exported per callable instead of `getters`. Lowering reads facts, not shapes.
 4. Interface operations follow the rule. `Error.message` becomes owning.
-5. `JsonValue.get_in` replaces the `and_then` lambda in the `json.ms` note; `ref` in function types is deferred (see Stage 5 decision).
+5. `JsonValue.get_in` replaces the `and_then` lambda in the `json.mn` note; `ref` in function types is deferred (see Stage 5 decision).
 
 ## Stage 5 decision
 

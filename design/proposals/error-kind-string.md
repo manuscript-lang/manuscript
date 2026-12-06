@@ -12,7 +12,7 @@ Approved 2026-11-04; kind made optional the same day. Owner: "make kind a string
 
 ## Problem
 
-`stdlib/core.ms` fixes 13 kinds. `Error("limit hit", kind: ...)` cannot name anything else, and a user package must overload `Other` and put its own tag in `message` or `details`.
+`stdlib/core.mn` fixes 13 kinds. `Error("limit hit", kind: ...)` cannot name anything else, and a user package must overload `Other` and put its own tag in `message` or `details`.
 
 ```ms
 // today: rejected, no such case
@@ -66,7 +66,7 @@ Mapping from the old cases (`status_table` rows keep their numbers):
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/*.ms` | `kind: ErrorCategory.X` becomes the code literal | `tests/e2e/testdata/stdlib/error-categories.ms` |
+| `stdlib/*.mn` | `kind: ErrorCategory.X` becomes the code literal | `tests/e2e/testdata/stdlib/error-categories.mn` |
 | `crates/ms-lower` (`rtcall.rs`, `httpserve.rs`, `json.rs`, `native.rs`) | build the `Error` with a string kind; compare strings | e2e fixtures, lower tests |
 | `crates/ms-check/src/stdlib.rs` | drop `ErrorCategory` from the prelude names | check tests |
 | `crates/ms-rt-abi`, `ms-std-*` | comments name codes | none |

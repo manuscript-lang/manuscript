@@ -8,11 +8,11 @@ weight = 5
 Files, sockets and processes need closing, even when the function leaves early because something failed. In Manuscript you do not write the close. A value that owns a resource closes it when its scope ends.
 
 <!-- manuscript-example: {"mode":"run","files":{"orders.csv":"id,customer,cents\n1,Sam,1250\n2,Ada,4000\n"},"stdout":"2 orders\n","cases":[{"files":{"orders.csv":""},"stdout":"","exit_code":1}]} -->
-```manuscript {filename="count.ms"}
+```manuscript {filename="count.mn"}
 import (
-    lines from "@std/io/steps.ms",
-    collect from "@std/io/streams.ms",
-    open from "@std/os/fs.ms",
+    lines from "@std/io/steps.mn",
+    collect from "@std/io/streams.mn",
+    open from "@std/os/fs.mn",
 )
 
 fn count_orders(path String) Int! {
@@ -49,7 +49,7 @@ Run it next to an `orders.csv` file containing a header and two rows. With an em
 
 Declare the binding with `var` and call `close()` when you are done reading but not yet done with the function. A second close is harmless:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import open from \"@std/os/fs.ms\"\n\nfn slow_work(head List[String]) Void {\n    return\n}","given":["path String"]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import open from \"@std/os/fs.mn\"\n\nfn slow_work(head List[String]) Void {\n    return\n}","given":["path String"]} -->
 ```manuscript
 var file = open(path)?
 head := file.read_lines(max_lines: 1)?
@@ -57,6 +57,6 @@ void file.close()
 slow_work(head)
 ```
 
-`close()` returns a `Result`, because closing can fail. Flush output before you close it so delivery errors reach you: `output.flush()?`. `ms check --only lint` warns when a scope-closed resource has an uncalled `flush`.
+`close()` returns a `Result`, because closing can fail. Flush output before you close it so delivery errors reach you: `output.flush()?`. `mn check --only lint` warns when a scope-closed resource has an uncalled `flush`.
 
 **Next:** [Doing things at once](doing-things-at-once.md). **Exact rules:** [Scope-end cleanup](../core-language/cleanup/scopes.md).

@@ -32,7 +32,7 @@ The frozen Rust runtime had the rule this proposal restores ([natives end a canc
 
 1. **A cancelled wait is a status.** `abi/status.h` gains `MS_STATUS_CANCELLED`. `ms_net_finish` and `ms_fail_finish_at` return it instead of jumping; so do the pool waits in `fs_job.c` and the terminal reads. Core waits answer `MS_WAITER_CANCELLED` (`promise.h`), since their answers are promise outcomes and indexes, not statuses.
 2. **Every frame returns.** A caller treats the status as it treats `MS_STATUS_TIMED_OUT` or `MS_STATUS_CLOSED`: free, close, return it. No new path is written; the error path already exists and already runs in tests.
-3. **One place ends the call.** Compiled code receives every `T!` native's failing status in `msstd_status_error` (`stdlib/core/core.ms`), which lowering already calls for every such extern. It calls `msrt_native_failed(status)`, which ends the call when the status is cancelled or the task has a stop pending, so a layer that rewrote the status cannot hide the cancel. The few entries that wait and return no status (`msrt_promise_wait`, `msrt_group_next`, `msrt_pipe_try`) call `ms_sched_cancel_return()` themselves.
+3. **One place ends the call.** Compiled code receives every `T!` native's failing status in `msstd_status_error` (`stdlib/core/core.mn`), which lowering already calls for every such extern. It calls `msrt_native_failed(status)`, which ends the call when the status is cancelled or the task has a stop pending, so a layer that rewrote the status cannot hide the cancel. The few entries that wait and return no status (`msrt_promise_wait`, `msrt_group_next`, `msrt_pipe_try`) call `ms_sched_cancel_return()` themselves.
 4. **C tasks see it too.** The server's connection loop and writer get the status from their read or write and return; their guard sees an ordinary return. A handler closure they call is compiled code under its own guard, as now.
 5. **Lint.** Under the directories listed in `NO_UNWIND` (`src/lint/rules.c`), `ms_cancelled()` is allowed only in `unwind.c`, `fault_abi.c` and `start.c`, and `ms_sched_cancel_return()` only inside a function named `msrt_*` or `msstd_*`. Stage 1 lists `runtime/core` and `runtime/entry`; stage 2 adds the rest of `runtime`.
 6. **Registrations go away.** Once a directory is under the rule, its `ms_cleanup_push` calls that exist only for cancel are deleted (most of the 19 in `runtime/std`; each is checked when its file is converted). Those that guard a call into compiled code, which can still fault, stay.
@@ -56,5 +56,5 @@ The back end is moving faults and cancels to ordinary returns (compiled code tes
 ## Testing
 
 - `ms_lint` fails on a planted `ms_cancelled()` in core and on `ms_sched_cancel_return()` in a helper.
-- `tools/cancel-sweep.ms` on the promise, pipe, HTTP and TLS fixtures: no leaking run, at one thread and the default.
-- `tools/leak-check.ms`, `ctest`, `conform`.
+- `tools/cancel-sweep.mn` on the promise, pipe, HTTP and TLS fixtures: no leaking run, at one thread and the default.
+- `tools/leak-check.mn`, `ctest`, `conform`.

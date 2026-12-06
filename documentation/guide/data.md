@@ -8,7 +8,7 @@ weight = 2
 Orders have a customer, an amount, and a status, and the status carries different details depending on what happened. Manuscript models that with a `type` and an `enum`.
 
 <!-- manuscript-example: {"mode":"run","stdout":"#1 Sam: waiting to ship\n#2 Ada: shipped, tracking ZX81\n#3 Sam: cancelled: out of stock\n#4 Lin: waiting to ship\n3 customers\nSam spent 4350 cents\n"} -->
-```manuscript {filename="orders.ms"}
+```manuscript {filename="orders.mn"}
 type Order {
     id Int
     customer String

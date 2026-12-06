@@ -15,4 +15,4 @@ Pick a starting point based on what you want to do first:
 - **[Developer tools](../developer-tooling/_index.md)**: commands, testing, fuzzing, benchmarking, profiling, code maps, and editor setup.
 - **[Language reference](../core-language/_index.md)** and **[API reference](../standard-library/reference/_index.md)**: exact rules and generated standard-library signatures.
 
-To look up a standard-library or project API from the terminal without opening the docs, run `ms search <words or symbol>` (for example `ms search json` or `ms search PromiseOptions`).
+To look up a standard-library or project API from the terminal without opening the docs, run `mn search <words or symbol>` (for example `mn search json` or `mn search PromiseOptions`).

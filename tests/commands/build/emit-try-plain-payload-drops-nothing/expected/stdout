@@ -1,6 +1,6 @@
 module "main"
-file 0 "src/main.ms"
-file 1 "@std/core.ms"
+file 0 "src/main.mn"
+file 1 "@std/core.mn"
 type Error { message: str, kind: opt<str>, details: Map<str, str> }
 alt Result[Void, Error] { ok(value: void), error(cause: Error) } result
 alt Result[Int, Error] { ok(value: int), error(cause: Error) } result

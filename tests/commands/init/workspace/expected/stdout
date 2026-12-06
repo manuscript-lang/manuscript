@@ -1,2 +1,2 @@
 Created project in demo
-Next: ms run demo/app/ms.toml; ms test runs every member from demo
+Next: mn run demo/app/mn.toml; mn test runs every member from demo

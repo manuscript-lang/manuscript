@@ -10,7 +10,7 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [Timed waits are a deadline with a meaning or an event, never a poll](timed-waits-are-deadlines-with-a-meaning-or-an-event.md): event-driven waits rather than polling loops.
 - [A busy queue must not poll descriptors on every task switch](a-busy-queue-must-not-poll-descriptors-on-every-task-switch.md): poll descriptors every `POLL_EVERY` (32) switches rather than every switch.
 - [A temporary `stdout()` stream must not flush on close](a-temporary-stdout-stream-must-not-flush-on-close.md): flush at exit, `flush()`, spawn, stderr, or fault, not on temporary close.
-- [Time zones come from one bundled database that `zone.ms` reads](time-zones-come-from-one-bundled-database-read-in-manuscript.md): `tzdata.bin` across Linux, macOS, and Windows; rebuild with `tools/tzdata/pack.c`.
+- [Time zones come from one bundled database that `zone.mn` reads](time-zones-come-from-one-bundled-database-read-in-manuscript.md): `tzdata.bin` across Linux, macOS, and Windows; rebuild with `tools/tzdata/pack.c`.
 - [Image codecs are pure Manuscript and allocate only after validating the header](image-codecs-are-pure-manuscript-and-allocate-after-validating.md): `@std/image` codecs validate headers and limits before allocating.
 - [BigInt power estimates do not prove a result fits](bigint-power-estimates-do-not-prove-a-result-fits.md): check exact size after estimating bounds.
 - [Linux programs link glibc unless `--static` is asked](linux-programs-link-glibc-unless-static-is-asked.md): glibc 2.28 stub linking by default; static musl only with `--static`.
@@ -20,7 +20,7 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [Waiting for many promises takes each one as it finishes](waiting-for-many-promises-takes-each-one-as-it-finishes.md): `wait_all` uses an internal wait group and sequence-ordered queue.
 - [Cross-thread promise cost is the sleep and wake, not the mail lock](cross-thread-promise-cost-is-the-sleep-and-wake-not-the-mail-lock.md): lock-free wake path plus short spin.
 - [Task stacks are 512 KiB slots in 256 MiB regions](task-stacks-are-512-kib-slots-in-256-mib-regions.md): guarded slots with segment growth up to 511 segments; no stack hibernation in C.
-- [A dying receiver is taken by a MIR pass after `lastuse`](a-dying-receiver-is-taken-by-a-mir-pass-after-lastuse.md): `// ms: takes_self` reuses dying string/bytes buffers.
+- [A dying receiver is taken by a MIR pass after `lastuse`](a-dying-receiver-is-taken-by-a-mir-pass-after-lastuse.md): `// mn: takes_self` reuses dying string/bytes buffers.
 - [Generic natives read and build values through a shape table, not per-type lowering](generic-natives-read-and-build-values-through-shape-tables.md): flat shape tables drive repr, JSON stringify, and decode.
 - [A runtime builder makes compiler-laid-out values through a thunk, not a copy of the layout](a-runtime-builder-makes-compiler-laid-out-values-through-a-t.md): untyped `parse` builds `JsonValue` directly.
 - [The cancel sweep cancels each test at every park](cancel-sweep-cancels-every-park.md): `make cancel-sweep` cancels at each park and checks for live blocks.
@@ -38,7 +38,7 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [Native constructor arguments need not be readable fields](native-constructor-arguments-need-not-be-readable-fields.md): `Bytes(values List[Int])` vs `values() List[Int]`.
 - [Native transformations need output implementation evidence](native-transformations-need-output-implementation-evidence.md): `Set.map` and `Map.map_keys` resolve output scope descriptors.
 - [Reactor progress must not depend on the scheduler going idle](reactor-progress-must-not-depend-on-the-scheduler-going-idle.md): service timers/I/O/posts at task switches without blocking.
-- [Resilience helpers live in `@std/concurrency/resilience.ms`](resilience-helpers-live-in-concurrency-resilience.md): plain `.ms` `retry`, `rate_limiter`, `CircuitBreaker`, `map_concurrent`, and `Throttle`.
+- [Resilience helpers live in `@std/concurrency/resilience.mn`](resilience-helpers-live-in-concurrency-resilience.md): plain `.mn` `retry`, `rate_limiter`, `CircuitBreaker`, `map_concurrent`, and `Throttle`.
 - [`main` skips plain frees at exit, and the stack limit lives in the region](main-exit-skips-plain-frees-and-the-stack-limit-lives-in-the-region.md): `msrt_exit_frees`, `STACK_LIMIT_CELL`, `@checks`/`@keeps`, and `make leak-check`.
 - [Small map slots are copied inline, not by `memcpy`](small-map-slots-are-copied-inline-not-by-memcpy.md): inline slot copies up to ten words.
 - [A promise is a queue entry until something must switch to it](a-promise-is-a-queue-entry-until-something-switches-to-it.md): queue-first scheduling, `UNITY_GROUP scheduling`, and `caller_frame()` sites.
@@ -46,7 +46,7 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [Runtime and stdlib change checklist](runtime-and-stdlib-change-checklist.md): C runtime, ABI, ownership, cancellation, and stdlib rules.
 - [File locks poll in Manuscript, and best-effort cleanup binds its Result](file-locks-poll-in-manuscript-and-cleanup-results-are-bound.md): `try_lock` polling and explicit cleanup binding.
 - [Exclusive tree copies reject the destination before traversal](exclusive-tree-copies-reject-before-traversal.md): reject conflicting destination before traversing source.
-- [Text helpers: String methods in `.ms`, conversions in `@std/text.ms`](text-helpers-live-in-string-ms-methods-and-a-text-module.md): `src/stdlib/core/string.ms`, `@std/text.ms`, quote/regex rules.
+- [Text helpers: String methods in `.mn`, conversions in `@std/text.mn`](text-helpers-live-in-string-ms-methods-and-a-text-module.md): `src/stdlib/core/string.mn`, `@std/text.mn`, quote/regex rules.
 - [A pipe carries resources by move](a-pipe-carries-resources-by-move.md): `Pipe[T]` requires no `Clonable` bound.
 - [Concurrency is promises and pipes only](concurrency-is-promises-and-pipes-only.md): promises, `Pipe`, `for x in stream`, and `serve`.
 - [Large write payloads take a pool permit before the copy](large-write-payloads-take-a-pool-permit-before-the-copy.md): `pool::admit` bounds in-flight large copies.
@@ -57,9 +57,9 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [A listener serves on its own thread unless connections are accepted unbound](a-listener-serves-on-its-own-thread-unless-connections-are-accepted-unbound.md): `accept_pending` + `Placement.Spread`.
 - [A pinned stream keeps every promise on its thread, so workers must spread](a-pinned-stream-keeps-every-promise-on-its-thread-so-workers-must-spread.md): `PromiseOptions(placement: Placement.Spread)`.
 - [Perf paths need a macOS and Windows equivalent](perf-paths-need-a-macos-and-windows-equivalent.md): functional parity across Linux, macOS, and Windows.
-- [ChaCha and BLAKE2 stay in Manuscript](chacha-and-blake2-stay-in-manuscript.md): keep in `.ms` and improve general compiler/runtime paths.
+- [ChaCha and BLAKE2 stay in Manuscript](chacha-and-blake2-stay-in-manuscript.md): keep in `.mn` and improve general compiler/runtime paths.
 - [The lock-free pipe lane is unused and enabling it gains nothing](the-lock-free-pipe-lane-is-unused-and-enabling-it-gains-nothing.md): `pipe()` uses the locked lane.
-- [An extern declared `T!` is a native with a u8 status and trailing out slots](an-extern-that-returns-a-result-is-a-u8-status-plus-out-slots.md): `status` + `// ms: status` mappings in `core.ms`.
+- [An extern declared `T!` is a native with a u8 status and trailing out slots](an-extern-that-returns-a-result-is-a-u8-status-plus-out-slots.md): `status` + `// mn: status` mappings in `core.mn`.
 - [The C runtime takes idle HTTP connections by claiming their finished read](c-runtime-takes-idle-connections-by-claiming-their-finished-read.md): move finished reads on stalled threads via `http_serve_steal.c`.
 - [A BigInt compares by value inside a list, a map or an optional](a-bigint-compares-by-value-inside-collections.md): descriptor/shape walk compares BigInt values.
 - [A rebind test takes its port from the kernel for the protocol it rebinds](a-test-that-rebinds-a-port-takes-one-from-the-kernel-per-protocol.md): allocate ephemeral ports per protocol.

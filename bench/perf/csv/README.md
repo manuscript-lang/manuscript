@@ -3,7 +3,7 @@
 `@std/csv` `parse` and `stringify` against the Rust `csv` crate on 5000 generated rows, best of 200 parses, each materializing every cell as an owned string. Two shapes: `quoted` (quoted and escaped cells) and `plain` (no quotes).
 
 ```sh
-MS=./target/release/ms ms run bench/perf/tools/cargo_vs_ms.ms -- csv
+MS=./target/release/ms mn run bench/perf/tools/cargo_vs_ms.mn -- csv
 ```
 
 Compare numbers only from the same machine.
@@ -34,7 +34,7 @@ Three runs each; ranges are best-of-200 per run.
 
 The programs also time `stringify` (`quoted-write`, `plain-write`: the parsed rows written back, best of 200). `stringify` built, per row, a list of encoded cells, a joined line and a second interpolated line before appending it, so every row allocated and copied its text three times. It now appends each cell and delimiter straight into the output builder and counts bytes as it goes; the output and the budget errors are unchanged.
 
-Built with `ms build` (Release) before and after the change, three runs each, best of 200 per run:
+Built with `mn build` (Release) before and after the change, three runs each, best of 200 per run:
 
 | Shape | Before | After | Rust csv |
 | --- | --- | --- | --- |

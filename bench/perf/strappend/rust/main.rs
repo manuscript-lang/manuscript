@@ -1,4 +1,4 @@
-// Same workloads as ../ms/src/main.ms: a about 1 MB String built from pieces of each size, best of 40 runs in microseconds.
+// Same workloads as ../ms/src/main.mn: a about 1 MB String built from pieces of each size, best of 40 runs in microseconds.
 use std::hint::black_box;
 use std::time::Instant;
 

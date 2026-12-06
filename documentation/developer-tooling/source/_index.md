@@ -7,6 +7,6 @@ weight = 5
 
 These tools work on source without linking or running an executable:
 
-- [Formatting](formatting.md): canonical layout with `ms fmt`.
+- [Formatting](formatting.md): canonical layout with `mn fmt`.
 - [Diagnostics](diagnostics.md): error codes, `<cause>; <fix>` messages, `--json`, and `--fix`.
 - [Understanding effects](effects.md): declare effects in comments and audit call chains.

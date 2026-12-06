@@ -1,0 +1,11 @@
+// conform: tags=diagnostics
+// conform: phase=check
+import (
+	Bytes from "@std/bytes.mn",
+	CompressionError, CompressionFormat, compress from "@std/compress.mn",
+)
+
+fn forward[T](item T) T => item
+// expect-error: MS2002 5:5-5:21 unknown standard module @std/compress.mn; did you mean '@std/math/complex.mn'?
+// expect-error: MS2002 5:23-5:40 unknown standard module @std/compress.mn; CompressionFormat is exported by another standard module, so write: import CompressionFormat from "@std/io/archive.mn"
+// expect-error: MS2002 5:42-5:50 unknown standard module @std/compress.mn; compress is exported by another standard module, so write: import compress from "@std/io/archive.mn"

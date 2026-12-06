@@ -35,7 +35,7 @@ Colored functions split libraries in two and push state-machine plumbing into si
 Every value has a concrete static type: `Int`, `String`, `List[T]`, `Map[K, V]`, nominal `type` records, tagged `enum`s, structural interfaces, generics, `T?`, and `T!`.
 
 <!-- manuscript-example: {"mode":"run","stdout":"1650 cents\n"} -->
-```manuscript {filename="shop.ms"}
+```manuscript {filename="shop.mn"}
 enum Item {
     Book(pages Int)
     Coffee(grams Int)
@@ -75,13 +75,13 @@ Omitting `any` and runtime reflection is deliberate. The compiler sees every typ
 
 - Compile-time typed JSON codecs (`parse[Config](text)?`, `stringify(config)`) generated per type.
 - Whole-program MIR specialization (in-place string append, zero-allocation `split` loops, inlined map probes, specialized sorts).
-- Deterministic static analysis for `ms map` (offline HTML call, type, ownership, and `--diff` explorer) and `ms map --view review --diff` (ranked contract, error-flow, effect, and resource-scope changes).
+- Deterministic static analysis for `mn map` (offline HTML call, type, ownership, and `--diff` explorer) and `mn map --view review --diff` (ranked contract, error-flow, effect, and resource-scope changes).
 
 ## 4. Effects in comments and capability-gated packages
 
-Effect type systems often add annotation noise to every generic callback. Manuscript puts effects in checked comments (`// ms: effect db.write`) so the language syntax stays small while `ms check --only lint` still flags every unapproved caller and prints the call chain (`audit -> save`).
+Effect type systems often add annotation noise to every generic callback. Manuscript puts effects in checked comments (`// mn: effect db.write`) so the language syntax stays small while `mn check --only lint` still flags every unapproved caller and prints the call chain (`audit -> save`).
 
-Third-party packages follow the same rule. Git dependencies are pinned by commit and content hash in `ms.lock`, run no install scripts, and declare the effects they reach in `ms.toml` (`[effects]`). If a newer version of a dependency starts touching the network or filesystem, the build fails until you explicitly allow it.
+Third-party packages follow the same rule. Git dependencies are pinned by commit and content hash in `mn.lock`, run no install scripts, and declare the effects they reach in `mn.toml` (`[effects]`). If a newer version of a dependency starts touching the network or filesystem, the build fails until you explicitly allow it.
 
 ## 5. One MIR, two backends, and honest status
 
@@ -91,8 +91,8 @@ The compiler is written in C and lowers every program through one shared interme
 Manuscript source -> HIR -> MIR -> Cranelift (Debug) | LLVM (Release)
 ```
 
-- **Debug (`ms run`, `ms test`)** always uses Cranelift. On a generated 123k-line project (1,001 files, ~12k functions, 4 cores), check and lowering take 2.3 s and a cold Debug build takes 5.9 s ([compile-time results](https://github.com/manuscript-lang/manuscript/blob/main/bench/perf/compile-time/results.md)).
-- **Release (`ms build`, `ms bench`)** uses LLVM. Across the whole-program suite, Release binaries average **0.90× Rust** (21 programs), **0.43× Go** (23 programs), and **1.06× C (`gcc -O2`)** (10 programs), with every output verified ([full results](https://github.com/manuscript-lang/manuscript/blob/main/bench/perf/results.md)).
+- **Debug (`mn run`, `mn test`)** always uses Cranelift. On a generated 123k-line project (1,001 files, ~12k functions, 4 cores), check and lowering take 2.3 s and a cold Debug build takes 5.9 s ([compile-time results](https://github.com/manuscript-lang/manuscript/blob/main/bench/perf/compile-time/results.md)).
+- **Release (`mn build`, `mn bench`)** uses LLVM. Across the whole-program suite, Release binaries average **0.90× Rust** (21 programs), **0.43× Go** (23 programs), and **1.06× C (`gcc -O2`)** (10 programs), with every output verified ([full results](https://github.com/manuscript-lang/manuscript/blob/main/bench/perf/results.md)).
 - **Standalone executables** link only `libc` and `libm` on Linux (glibc 2.28 floor), or `--static` produces a static musl binary.
 
 **What is still rough:** builds currently recompile the whole program (no incremental backend cache yet), a handful of text-heavy benchmarks (`grep`, `report`, `treegrep`) still sit at 1.2–1.35× Rust, and non-core standard-library APIs may still change.

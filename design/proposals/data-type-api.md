@@ -2,7 +2,7 @@
 
 ## Summary
 
-- An audit of the data types (`/mnt/project-files/review/data-types-audit-2026-10-25.md`) found the runtime close to Rust but the API uneven: `[]` works only on List, sorting always takes a comparator, `replace` means "first", `Result.or_else` unwraps while `Optional.or_else` does not, parsing is split between a method and `@std/math/math.ms`, free functions duplicate methods, and `JsonValue` has no accessors.
+- An audit of the data types (`/mnt/project-files/review/data-types-audit-2026-10-25.md`) found the runtime close to Rust but the API uneven: `[]` works only on List, sorting always takes a comparator, `replace` means "first", `Result.or_else` unwraps while `Optional.or_else` does not, parsing is split between a method and `@std/math/math.mn`, free functions duplicate methods, and `JsonValue` has no accessors.
 - Change: `m[k]`, `m[k] = v`, `bytes[i]`; `sorted()`/`sort()`/`sum()`/`min()`/`max()` on List; `replace` replaces all occurrences; `Result.map_error`, `get_or_else` on both Optional and Result; `String.parse_float`; remove duplicate math functions and `Set.entries`; `JsonValue` accessors written in Manuscript.
 - Cost: one checker/lowering rule for index targets, one stdlib migration (`replace`), docs and corpus updates. No new type or keyword.
 - Decision: Chinmay approved Map/Bytes indexing and the `replace` change on 2026-10-25 (card "Both"). Chinmay also delegated the remaining naming calls on 2026-10-25 ("feel free to fix issues that you think you have a better idea"), so `Result.or_else` is renamed to `get_or_else` here.
@@ -13,16 +13,16 @@ Proposal, 2026-10-25, checked against `bf26f78c`. Direction (Chinmay, 2026-10-25
 
 ## Problem
 
-Verified with `ms check` on `bf26f78c`:
+Verified with `mn check` on `bf26f78c`:
 
 - `m["a"]`: `type: indexing requires List[T]; read a Map entry with m.get(key)`. `m["b"] = 2`: `resolution: unknown or ambiguous member set on Map[String, Int]; 'm[key] = value' assigns only into a List`. `data[i]` on Bytes: `indexing requires List[T]; use the receiver's lookup method for other types`. `design/wiki/language/index.md` ("indexing returns the element") records `[]` for List, String and Bytes.
 - `[3, 1, 2].sorted()`: `missing argument compare: Callable[[Int, Int], Int]`. `xs.sum()`, `xs.max()`: unknown member. `math.max_of` needs `Comparable & Clonable` and is a free function (taste: methods first).
 - `String.replace(old, new, max_replacements)` replaces the first occurrence and is documented as a "transitional compatibility name"; `replace_first`, `replace_n`, `replace_all` are three more spellings. Python's `replace` replaces all, so agent code such as `line.replace(",", "")` handles one comma.
 - `Result.or_else(create: Callable[[E], T]) -> T` returns a payload; `Optional.or_else(create: Callable[[], Optional[T]]) -> Optional[T]` returns an alternative. `Result.map_error` does not exist (`unknown or ambiguous member map_error`).
-- `"12".parse_int() -> Optional[Int]` is a method; `parse_float(text) -> Result[Float, NumberError]` and `parse_int(text, radix)` are free functions in `@std/math/math.ms`.
-- `@std/math/math.ms` exports `abs`, `abs_int`, `sign`, `sign_int`, `to_float32`, each the same as a method on the receiver (`stdlib/intrinsics.ms`).
+- `"12".parse_int() -> Optional[Int]` is a method; `parse_float(text) -> Result[Float, NumberError]` and `parse_int(text, radix)` are free functions in `@std/math/math.mn`.
+- `@std/math/math.mn` exports `abs`, `abs_int`, `sign`, `sign_int`, `to_float32`, each the same as a method on the receiver (`stdlib/intrinsics.mn`).
 - `Set.entries() -> List[List[T]]` copies every element twice into a JavaScript shape; nothing in `stdlib/` or `tests/` calls it.
-- Reading `doc.user.name` from a `JsonValue` is one `match` per level (`stdlib/json.ms` has no `impl JsonValue`), which the nested-`match` rule forbids.
+- Reading `doc.user.name` from a `JsonValue` is one `match` per level (`stdlib/json.mn` has no `impl JsonValue`), which the nested-`match` rule forbids.
 - Non-goals: `s[i]` on String (scalar indexing is O(n) on non-ASCII text; `for c in s.chars()` is the fast spelling), slices by `[]`, a mutable byte buffer, `Optional.filter` (rejected before: diagnostic names `map`, `and_then`, `if let`), iterator protocols.
 
 ## Design
@@ -46,7 +46,7 @@ first := data[0]           // 104
 
 - `sorted(compare: Optional[Callable[[T, T], Int]] = none) -> List[T]`: without a comparator, `T` must be `Comparable` (Int, Float, String, user types with `impl Comparable`); the diagnostic for a non-Comparable element names the comparator form. `sort(compare: ... = none) -> Unit` sorts in place (`var def`). Natural Int order keeps the existing `msrt_list_sort_ints` fast path.
 - `sum() -> T` on `List[Int]` and `List[Float]` (and sized numerics); overflow faults as `+` does. `min()`/`max() -> Optional[T]` for `T: Comparable`; `none` on an empty list. `math.max_of`/`min_of` are removed in favor of the methods.
-- Bodies in Manuscript where the element type allows (`sum`, `min`, `max` as loops in `stdlib/collections.ms`); `sorted()` without a comparator lowers to the existing native sort with the built-in comparison.
+- Bodies in Manuscript where the element type allows (`sum`, `min`, `max` as loops in `stdlib/collections.mn`); `sorted()` without a comparator lowers to the existing native sort with the built-in comparison.
 
 ### `replace`
 
@@ -65,7 +65,7 @@ first := data[0]           // 104
 
 ### JsonValue accessors
 
-In `stdlib/json.ms`, written in Manuscript:
+In `stdlib/json.mn`, written in Manuscript:
 
 ```manuscript
 impl JsonValue {
@@ -94,11 +94,11 @@ impl JsonValue {
 | `crates/ms-check` | `[]` on Map and Bytes; `m[k] = v`, `m[k] op= v`; `sorted`/`sort` default comparator bound; new members | conformance accept/reject |
 | `crates/ms-lower` | index read/write on Map via `msrt_map_get_ptr`/`add`; Bytes read via `msrt_bytes_get`; natural-order sort | e2e |
 | `crates/ms-rt` | fault text for absent map key; `replace` natives renamed | unit tests |
-| `stdlib/collections.ms`, `intrinsics.ms`, `core.ms`, `math.ms`, `json.ms`, `string.ms`, `bindings.json` | declarations above | `tests/e2e/testdata/stdlib/*.ms` |
+| `stdlib/collections.mn`, `intrinsics.mn`, `core.mn`, `math.mn`, `json.mn`, `string.mn`, `bindings.json` | declarations above | `tests/e2e/testdata/stdlib/*.mn` |
 | formatter, LSP | unchanged (no new syntax) | existing |
 | `documentation/core-language/types/collections.md`, `basics/text-and-bytes.md`, `errors/results.md`, `types/optionals.md` | rules | `make docs-check`, `make book-check` |
 | `design/wiki/language/index.md`, `stdlib-design.md` | indexing and `or_else` entries updated | reference check |
-| `bench/agent/challenges/*/solutions/ms/main.ms.ref`, `tests` | `replace` migration | `make conform`, workloads run |
+| `bench/agent/challenges/*/solutions/ms/main.mn.ref`, `tests` | `replace` migration | `make conform`, workloads run |
 
 ## Alternatives
 

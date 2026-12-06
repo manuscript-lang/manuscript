@@ -5,11 +5,11 @@ weight = 1
 
 # Formatting
 
-Let `ms fmt` handle spacing and line wrapping so you can focus on the program. Use its check mode before sharing a change to find formatting drift without rewriting files.
+Let `mn fmt` handle spacing and line wrapping so you can focus on the program. Use its check mode before sharing a change to find formatting drift without rewriting files.
 
 ## Format one file
 
-Save this valid but unevenly spaced program as `format.ms`:
+Save this valid but unevenly spaced program as `format.mn`:
 
 ```text
 fn main() Void {
@@ -19,18 +19,18 @@ fn main() Void {
 ```
 
 ```sh
-ms fmt format.ms --check
+mn fmt format.mn --check
 ```
 
 ```text
-Formatting needed: format.ms; run ms fmt format.ms to rewrite it
+Formatting needed: format.mn; run mn fmt format.mn to rewrite it
 ```
 
 The check exits with status 1 and leaves the file unchanged. Apply the formatting, then check again:
 
 ```sh
-ms fmt format.ms
-ms fmt format.ms --check
+mn fmt format.mn
+mn fmt format.mn --check
 ```
 
 Both commands now succeed silently. The assignment becomes `total := 2 + 3`; running the program still prints `5`.
@@ -38,23 +38,23 @@ Both commands now succeed silently. The assignment becomes `total := 2 + 3`; run
 ## Format files or a project
 
 ```sh
-ms fmt file.ms
-ms fmt file.ms --check
-ms fmt ms.toml --check
-ms fmt ms.toml --check --json
-ms fmt src test.ms
-ms fmt src/*.ms --check
+mn fmt file.mn
+mn fmt file.mn --check
+mn fmt mn.toml --check
+mn fmt mn.toml --check --json
+mn fmt src test.mn
+mn fmt src/*.mn --check
 ```
 
 - Files are rewritten in place, keeping permissions. Invalid source gets diagnostics and is left unchanged; other files still format.
 - `--check` writes nothing, lists every file needing changes in path order, and returns 1 if any file needs changes or fails.
-- A manifest selects its entry, every `.ms` file below `source`, and `test.ms`/`*_test.ms`. A directory selects all `.ms` files recursively.
+- A manifest selects its entry, every `.mn` file below `source`, and `test.mn`/`*_test.mn`. A directory selects all `.mn` files recursively.
 - Discovery skips hidden, `vendor`, and `node_modules` directories and directory symlinks; file symlinks must stay in the root. Explicit files can select excluded paths. Overlaps format once; an empty directory succeeds.
 - Paths display relative to the invocation directory when inside it, otherwise absolute. See the [JSON contract](../implementation.md#machine-readable-checks-and-tests).
 
 ## Formatter contract
 
-Formatting preserves meaning and comments, indents with one tab per level and always writes LF endings on every platform, converting CRLF input (`ms fmt --check` reports a CRLF file as needing formatting), ends with a final newline, and is idempotent. Rules:
+Formatting preserves meaning and comments, indents with one tab per level and always writes LF endings on every platform, converting CRLF input (`mn fmt --check` reports a CRLF file as needing formatting), ends with a final newline, and is idempotent. Rules:
 
 - Keep token spellings; wrap only past 88 columns. Groups that fit stay on one line; wrapped lists pack simple elements into rows.
 - A paragraph of consecutive `//` prose lines with a line wider than 88 columns is refilled to 88. Lists, indented text, code fences, `ms:`/`manuscript:`/`conform:` lines and trailing comments are left as written.

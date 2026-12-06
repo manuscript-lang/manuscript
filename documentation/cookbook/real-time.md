@@ -9,14 +9,14 @@ Push data to a client as it happens. A WebSocket carries messages both ways; ser
 
 ## Echo over a WebSocket
 
-Save as `echo.ms`. The handler calls `upgrade` to turn the request into a `WebSocket`, which has an `input` stream to read and an `output` stream to write. `serve` with port 0 picks a free port, so this runs as one program with the client in the same process.
+Save as `echo.mn`. The handler calls `upgrade` to turn the request into a `WebSocket`, which has an `input` stream to read and an `output` stream to write. `serve` with port 0 picks a free port, so this runs as one program with the client in the same process.
 
 <!-- manuscript-example: {"mode":"run","stdout":"hello\n"} -->
 ```manuscript
 import (
-    HttpExchange from "@std/net/http.ms",
-    serve, web_socket from "@std/net/net.ms",
-    WebSocketKind, WebSocketMessage from "@std/net/websocket.ms",
+    HttpExchange from "@std/net/http.mn",
+    serve, web_socket from "@std/net/net.mn",
+    WebSocketKind, WebSocketMessage from "@std/net/websocket.mn",
 )
 
 fn echo(var exchange HttpExchange) Void! {
@@ -49,16 +49,16 @@ fn main() Void! {
 
 ## Stream events with SSE
 
-Save as `ticks.ms`. The server sends headers with `Content-Type: text/event-stream` and then writes events as blank-line-separated blocks. `sse_events` turns the response body into a stream of `SseEvent` values with `event`, `data`, `id` and `retry`, however the bytes were split.
+Save as `ticks.mn`. The server sends headers with `Content-Type: text/event-stream` and then writes events as blank-line-separated blocks. `sse_events` turns the response body into a stream of `SseEvent` values with `event`, `data`, `id` and `retry`, however the bytes were split.
 
 Destructure the response to take its body: a stream is a resource and cannot be moved out of a field.
 
 <!-- manuscript-example: {"mode":"run","stdout":"tick: 1\ntick: 2\n"} -->
 ```manuscript
 import (
-    HttpExchange, HttpMethod, headers from "@std/net/http.ms",
-    http_client, serve from "@std/net/net.ms",
-    sse_events from "@std/net/sse.ms",
+    HttpExchange, HttpMethod, headers from "@std/net/http.mn",
+    http_client, serve from "@std/net/net.mn",
+    sse_events from "@std/net/sse.mn",
 )
 
 fn ticker(var exchange HttpExchange) Void! {

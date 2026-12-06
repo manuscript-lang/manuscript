@@ -27,8 +27,8 @@ fn run() Void {
 
 `found` and `items` both close `Marker(1)` (`get_or` also ICEs while lowering with a resource `T`). Further cases, each a row of `make resource-matrix`:
 
-- `void client.fetch(..).with(..).wait()` (`tests/lang/stdlib/http2-cancelled-requests.ms`): the stream of `fetch` is never closed once `with` is borrowed.
-- `success(id).get().id` (`tests/lang/try-result/result-get-scalar-resource.ms`): the `Result` temporary must still close.
+- `void client.fetch(..).with(..).wait()` (`tests/lang/stdlib/http2-cancelled-requests.mn`): the stream of `fetch` is never closed once `with` is borrowed.
+- `success(id).get().id` (`tests/lang/try-result/result-get-scalar-resource.mn`): the `Result` temporary must still close.
 - `f := items.remove; f(0)`, `items.set`, `map.add` as method values leak the entry they drop.
 - `f := items.get_or; f(0, v)` and `held.get_or` (a `move` receiver) double close.
 
@@ -43,7 +43,7 @@ One rule: a call whose declared result is `&`/`hold` borrows from its argument w
 - `callee_consumes` (`lower_temp.c`) does not count `return self` of a `&` result as a consume: the caller still owns the argument and closes the temporary.
 - `temp_type` keeps skipping a temporary whose result may be kept past the statement (`fn->temps_keep`: a bind other than `_`, or a return, whose type holds a resource). A statement that discards the value, or yields a scalar, closes the temporary at its end. `fn_stmt_keeps_resource` computes the flag once per statement.
 - `bound_native_method` initializes the closing tables of the closure body (`fn_init_closing`) so the natives that drop what they take out (`remove`, `set`, `add`, `splice`, `clear`) close it, as a direct call does.
-- Checker, `stmt_bind` (`bodies.c`): `f := value.method` is an error when the method consumes a resource receiver or answers a `&` resource that is not clonable. The value can be called twice and has no second owner to give. The accepted fixture that encoded the unsound case moves to `tests/diagnostics/types/ms3000-a-method-value-cannot-hand-out-a-resource-twice.ms`.
+- Checker, `stmt_bind` (`bodies.c`): `f := value.method` is an error when the method consumes a resource receiver or answers a `&` resource that is not clonable. The value can be called twice and has no second owner to give. The accepted fixture that encoded the unsound case moves to `tests/diagnostics/types/ms3000-a-method-value-cannot-hand-out-a-resource-twice.mn`.
 
 ```ms
 fn run() Void {
@@ -59,7 +59,7 @@ Edge cases: a clonable `&` result (`&String`) still clones inside the closure, s
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `src/compiler/lower/lower_func.c`, `lower_scope.c`, `lower_stmt.c` | borrowed-view rule, last-use bind | `tests/lang/ownership/closer-only-view-results-close-once.ms`, `make resource-matrix` |
+| `src/compiler/lower/lower_func.c`, `lower_scope.c`, `lower_stmt.c` | borrowed-view rule, last-use bind | `tests/lang/ownership/closer-only-view-results-close-once.mn`, `make resource-matrix` |
 | `src/compiler/lower/lower_temp.c`, `lower_fn.h` | `callee_consumes`, `temps_keep` | `http2-cancelled-requests`, `result-get-scalar-resource`, `promise-semantics` |
 | `src/compiler/lower/lower_closure.c` | closing tables in a bound native body | same fixture (`remove`, `set`) |
 | `src/compiler/own/moves.c` | `ref_result` for instances | same fixture (`get_or`) |
@@ -68,7 +68,7 @@ Edge cases: a clonable `&` result (`&String`) still clones inside the closure, s
 ## Measured benefit
 
 - `make resource-matrix`: every operation, call form and argument form closes each resource once (11 failing rows before, none after).
-- Performance: the MIR of 84 of the 85 programs under `bench/perf/` is byte-identical before and after. The one that differs is `compile_time_incremental.ms`, a setup tool: it now closes a `TemporaryDirectory` it used to leak. No speed claim changes.
+- Performance: the MIR of 84 of the 85 programs under `bench/perf/` is byte-identical before and after. The one that differs is `compile_time_incremental.mn`, a setup tool: it now closes a `TemporaryDirectory` it used to leak. No speed claim changes.
 
 ## Alternatives
 

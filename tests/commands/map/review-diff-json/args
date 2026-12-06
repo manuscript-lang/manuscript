@@ -1,7 +1,7 @@
 map
 --view
 review
-ms.toml
+mn.toml
 --diff
 change.patch
 --json

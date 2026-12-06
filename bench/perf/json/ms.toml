@@ -1,4 +1,0 @@
-[project]
-name = "json-bench"
-source = "./src"
-entry = "./src/main.ms"

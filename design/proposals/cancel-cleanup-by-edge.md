@@ -24,7 +24,7 @@ Rejected as first written. Accepted: (1) the push counts below cover faults too,
 
 ## Problem
 
-Measured with a temporary counter in `unwind::run` (`ms test` of a stdlib fixture, release build):
+Measured with a temporary counter in `unwind::run` (`mn test` of a stdlib fixture, release build):
 
 | fixture | insts before | insts after | parking call sites | pushes | discards |
 | --- | --- | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ The leaks come from facts a registered bitwise copy cannot carry:
 
 - A field moved out and not yet refilled leaves a hole. `move.out` is an alias, so freeing the owner frees the field twice; the pass skips every call in the hole (`hole_step`). `FailingSink.write` leaked a slice this way.
 - A callee takes from the caller's `var` slot, parks, and puts back. Whether the callee or the caller frees the taken value is a cross-function fact (`slot_owned_params`).
-- A handle that is not an owner at all: `with_access_log` (`stdlib/net/router.ms`) holds an Int pipe handle from `new_slot` across `next(var exchange)` and frees it with `release_slot`. No pass can free that on cancel; the stdlib must make it a resource with a close. This is outside the exit design and is filed with #4222. Done 2026-11-18: the handle is a `SlotOwner` with `fn var close() Void!`.
+- A handle that is not an owner at all: `with_access_log` (`stdlib/net/router.mn`) holds an Int pipe handle from `new_slot` across `next(var exchange)` and frees it with `release_slot`. No pass can free that on cancel; the stdlib must make it a resource with a close. This is outside the exit design and is filed with #4222. Done 2026-11-18: the handle is a `SlotOwner` with `fn var close() Void!`.
 - A cover pushed on one exit of a `?` was counted for another.
 
 ## Design

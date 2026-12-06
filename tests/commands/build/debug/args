@@ -1,5 +1,5 @@
 build
-main.ms
+main.mn
 --build-type
 Debug
 -o

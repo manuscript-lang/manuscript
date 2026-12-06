@@ -1,7 +1,7 @@
-diff --git a/src/main.ms b/src/main.ms
+diff --git a/src/main.mn b/src/main.mn
 index 2c6273b..e329b9a 100644
---- a/src/main.ms
-+++ b/src/main.ms
+--- a/src/main.mn
++++ b/src/main.mn
 @@ -11,3 +11,6 @@ fn main() Int:
  
  test "main total":
@@ -9,10 +9,10 @@ index 2c6273b..e329b9a 100644
 +
 +test "more":
 +	expect_equal(1, 1)?
-diff --git a/src/shapes.ms b/src/shapes.ms
+diff --git a/src/shapes.mn b/src/shapes.mn
 index b174c4f..5475d62 100644
---- a/src/shapes.ms
-+++ b/src/shapes.ms
+--- a/src/shapes.mn
++++ b/src/shapes.mn
 @@ -6,7 +6,7 @@ enum Failure:
  	Bad(text: String)
  

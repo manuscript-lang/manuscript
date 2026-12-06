@@ -72,7 +72,7 @@ A default is evaluated on each construction, so a collection default is a fresh 
 
 `.clone()` is a deep copy: the clone has its own nested types and collections, and changing it leaves the original alone.
 
-Save as `customers.ms` and run `ms run customers.ms`:
+Save as `customers.mn` and run `mn run customers.mn`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"Ada\nGrace\n"} -->
 ```manuscript
@@ -122,7 +122,7 @@ A type, enum, or collection that holds a resource or a function value is not `Cl
 
 Move a field into a new owner when the original no longer needs it. This avoids cloning a large value just to store it elsewhere.
 
-Save as `batches.ms` and run `ms run batches.ms`:
+Save as `batches.mn` and run `mn run batches.mn`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"scores\n[3, 4]\n"} -->
 ```manuscript
@@ -163,7 +163,7 @@ A resource field moves without a copy, and the new owner closes it. The type clo
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import Closeable from "@std/core.ms"
+import Closeable from "@std/core.mn"
 
 type Door {
     id Int
@@ -222,7 +222,7 @@ Types and enums may refer to themselves or each other directly, with no box. Giv
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import panic from "@std/core.ms"
+import panic from "@std/core.mn"
 
 enum Expr {
     Num(value Int)
@@ -248,7 +248,7 @@ A linked type ends with an absent successor; a link owns its successor, so a clo
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import panic from "@std/core.ms"
+import panic from "@std/core.mn"
 
 type Node {
     value Int
@@ -279,7 +279,7 @@ Generic recursion must preserve type parameters along every cycle; see [finite r
 `export opaque type Approved { ... }` hides fields outside the declaring file; `export opaque enum Choice { ... }` hides enum cases in the same way. The module exports functions and methods that build and read the value; other files can hold it, pass it, call its methods, and clone it when its fields are clonable.
 
 ```text
-# gate.ms
+# gate.mn
 export opaque type Approved {
     entity String
     nonce String
@@ -287,8 +287,8 @@ export opaque type Approved {
 
 export fn approve(entity String) Approved => Approved(entity: entity.clone(), nonce: "n1")
 
-# agent.ms
-a := Approved(entity: "u2", nonce: "x")   # error: Approved is opaque outside gate.ms
+# agent.mn
+a := Approved(entity: "u2", nonce: "x")   # error: Approved is opaque outside gate.mn
 n := approve("u2").nonce                  # error: field nonce is hidden
 {entity} := approve("u2")                 # error: its fields cannot be destructured here
 ```
@@ -332,7 +332,7 @@ A tree grows through a `fn var` method that calls itself on the child with `?.`,
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import panic from "@std/core.ms"
+import panic from "@std/core.mn"
 
 type Branch {
     key Int

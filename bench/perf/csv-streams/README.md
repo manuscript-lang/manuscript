@@ -20,7 +20,7 @@ Rust 1.99.1, Release compiler and Release/Cranelift programs, CPU 0 pinned with
 `taskset`. Both programs link the same native archive. No compilation or other
 benchmark/test work ran during the five alternating process pairs.
 
-The [producer](probe.ms) builds inputs before timing. Every read checks the full
+The [producer](probe.mn) builds inputs before timing. Every read checks the full
 decoded cell, exactly one row and EOF; malformed controls require `EBADMSG`.
 The checksum consumes every payload length. Timings include source chunk copies,
 stream construction, result checking and destruction; they exclude input setup,
@@ -62,8 +62,8 @@ it as `ms-after`. The native archive is unchanged. Keep this producer identical
 for both compilers, and use a writable `XDG_CACHE_HOME` for both.
 
 ```sh
-MS_BACKEND=cranelift /absolute/ms-before build /absolute/probe.ms --build-type Release -o /tmp/csv-before
-MS_BACKEND=cranelift /absolute/ms-after build /absolute/probe.ms --build-type Release -o /tmp/csv-after
+MS_BACKEND=cranelift /absolute/ms-before build /absolute/probe.mn --build-type Release -o /tmp/csv-before
+MS_BACKEND=cranelift /absolute/ms-after build /absolute/probe.mn --build-type Release -o /tmp/csv-after
 taskset -c 0 /tmp/csv-before > /tmp/csv-before-0.csv
 taskset -c 0 /tmp/csv-after > /tmp/csv-after-0.csv
 ```
@@ -75,7 +75,7 @@ chunk bytes, input bytes, operations, sample index, elapsed nanoseconds and
 checksum. Discard sample zero for each case; divide nanoseconds by operations
 and take the median of the remaining values across processes.
 
-Functional regressions in `csv-rows.ms` cover long escaped Unicode/multiline
+Functional regressions in `csv-rows.mn` cover long escaped Unicode/multiline
 records, split CRLF/UTF-8, exact/exceeded budgets, interleaved empty chunks and
 continued reads after errors. The latter matters because `Through` permits a
 caller to keep reading: buffered suffixes and quote state must both advance

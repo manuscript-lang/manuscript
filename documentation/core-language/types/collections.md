@@ -80,7 +80,7 @@ Maps and sets iterate in insertion order, with a [for loop](../control-flow/loop
 
 `xs.entries()` pairs each element with its index, and `a.zip(b)` pairs two lists by position. Neither needs a nested index loop:
 
-Save as `pairs.ms` and run `ms run pairs.ms`:
+Save as `pairs.mn` and run `mn run pairs.mn`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"ann: 90\nbo: 72\n2\n2\n1\n"} -->
 ```manuscript
@@ -144,7 +144,7 @@ Some methods borrow instead: `slice` on a List (of any element type), and `keys(
 
 For bytes, `slice` copies and `view(start, end)` borrows a range; see [half-open slices](../basics/text-and-bytes.md#half-open-slices).
 
-Use `Queue` from `@std/collections/queue.ms` for first-in, first-out work (`enqueue`, `dequeue`, `peek`); `dequeue` is O(1). Use `Deque` when adding or removing at both ends. Both are owned values: declare them with `var` to mutate them, and use `.clone()` for an independent copy.
+Use `Queue` from `@std/collections/queue.mn` for first-in, first-out work (`enqueue`, `dequeue`, `peek`); `dequeue` is O(1). Use `Deque` when adding or removing at both ends. Both are owned values: declare them with `var` to mutate them, and use `.clone()` for an independent copy.
 
 Map `add_default` evaluates its argument and inserts only when the key is absent. `add_default_from` calls `create(key:)` once, only when the key is absent. Neither replaces an existing value or position. To leave the original map unchanged, bind `var copy = map.clone()` and call `copy.add_default(...)`.
 
@@ -154,11 +154,11 @@ Builder mutations return Void, and `build` returns the sealed result. `BytesBuil
 
 ## Other collections
 
-The standard library adds collections written in Manuscript. Each follows value ownership: use `.clone()` for an independent deep copy. Find exact signatures with `ms search <name>`.
+The standard library adds collections written in Manuscript. Each follows value ownership: use `.clone()` for an independent deep copy. Find exact signatures with `mn search <name>`.
 
 | Type | Use it for |
 | --- | --- |
-| `Queue[T]` (`@std/collections/queue.ms`, owned) | First-in, first-out work, optionally bounded; `PriorityQueue[T]` dequeues in `Comparable` order, smallest first, with FIFO ties |
+| `Queue[T]` (`@std/collections/queue.mn`, owned) | First-in, first-out work, optionally bounded; `PriorityQueue[T]` dequeues in `Comparable` order, smallest first, with FIFO ties |
 | `Deque[T]` | A queue with O(1) amortized push and pop at both ends and O(1) indexed reads, such as sliding windows |
 | `BitSet` | Dense sets of small non-negative integers (0 through 1073741823), one bit each |
 | `SortedMap[K, V]`, `SortedSet[T]` | Ascending key order with first, last, floor, ceiling, and range lookups; keys must be `Comparable` |
@@ -246,7 +246,7 @@ List `sorted()` returns a new list in ascending natural order, and `sort()` orde
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import panic from "@std/core.ms"
+import panic from "@std/core.mn"
 
 test "sorting and aggregates" {
     var scores = [3, 1, 2]
@@ -268,7 +268,7 @@ Set `union`, `intersection`, `difference`, and `symmetric_difference` (values in
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import panic from "@std/core.ms"
+import panic from "@std/core.mn"
 
 fn positives(values List[Int]) List[Int] {
     result := values.filter(value => value > 0)
@@ -325,4 +325,4 @@ All of these borrow the receiver while callbacks run; mutating or clearing that 
 
 ## Building data
 
-The [collection reference](../../standard-library/reference/collections/collections.ms.md) lists all methods and constructors. See [generics and bounds](generics.md) and [equality and hashing](equality-and-hashing.md) for key eligibility.
+The [collection reference](../../standard-library/reference/collections/collections.mn.md) lists all methods and constructors. See [generics and bounds](generics.md) and [equality and hashing](equality-and-hashing.md) for key eligibility.

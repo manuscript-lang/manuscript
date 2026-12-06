@@ -8,5 +8,5 @@ Decision (Chinmay, 2026-11-16): absence is `T?` (`null`), invalid external data 
 - `List.get` was removed (use `xs[i]` or `xs.get_or(i, fallback)`); `Deque`, `Queue`, and `PriorityQueue` provide `get(index)`.
 
 Apply when: designing any fallible read, lookup, or conversion.
-Evidence: [core.ms](../../../src/stdlib/core/core.ms), [collections rules](../../../documentation/core-language/types/collections.md).
-Verify: out-of-range `[]` faults; `get_or` returns fallback; `ms search unwrap` finds nothing.
+Evidence: [core.mn](../../../src/stdlib/core/core.mn), [collections rules](../../../documentation/core-language/types/collections.md).
+Verify: out-of-range `[]` faults; `get_or` returns fallback; `mn search unwrap` finds nothing.

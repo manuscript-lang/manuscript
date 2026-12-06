@@ -2,7 +2,7 @@
 
 ## Summary
 
-- Problem: Release `ms build` of one long `main` is quadratic (and in `optparam`, cubic): N=400 takes 5.9s, N=800 takes 19.4s; Debug and `ms check` stay fast.
+- Problem: Release `mn build` of one long `main` is quadratic (and in `optparam`, cubic): N=400 takes 5.9s, N=800 takes 19.4s; Debug and `mn check` stay fast.
 - Change: make `lastuse::candidate` and `optparam` cost proportional to the region they touch. No new IR, pass, flag, or language change.
 - Cost: two local rewrites inside existing passes (~150 lines touched), no pipeline change.
 - Decision requested: approve after skeptical review (AGENTS.md); no user-visible behavior changes.
@@ -16,7 +16,7 @@
 
 ## Problem
 
-- Repro (measured, Linux, release `ms` at `3cbaceb0`): the generator in the appendix; `ms build` Release: N=400 5.9s, N=800 19.4s (3.3x for 2x). `--build-type Debug` 0.4s at N=800.
+- Repro (measured, Linux, release `ms` at `3cbaceb0`): the generator in the appendix; `mn build` Release: N=400 5.9s, N=800 19.4s (3.3x for 2x). `--build-type Debug` 0.4s at N=800.
 - Profile on #1767 (gdb sampling, N=800): about 12s of 17.8s is in MIR passes: `lastuse::candidate` 6/14 samples, `optparam::split_one`/`apply` 7/14, one each `simplify::branches`, `copyelim::borrow_str_phis`.
 - Generated tests and tables are plausible agent output; one function with thousands of statements must not take minutes.
 - Non-goals: changing what either pass optimizes; touching LLVM/Cranelift stages (`opt` 3.5s and `llc` 2.4s at N=800 are linear in IR size).
@@ -77,7 +77,7 @@
 ```python
 import sys
 n = int(sys.argv[1])
-print('''from "@std/io/io.ms" import stdout
+print('''from "@std/io/io.mn" import stdout
 
 def show(o: Optional[Int]) -> String:
     if let v = o:

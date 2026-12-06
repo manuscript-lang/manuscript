@@ -58,6 +58,6 @@ runs:
     - uses: actions/cache/restore@v6
       with:
         path: |
-          .artifacts/build/ci/src/third_party/openssl_build*
-          .artifacts/build/ci/musl/src/third_party/openssl_build*
+          .artifacts/stage0/.artifacts/build/ci/src/third_party/openssl_build*
+          .artifacts/stage0/.artifacts/build/ci/musl/src/third_party/openssl_build*
         key: openssl-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/third_party/c-libs.lock', 'cmake/targets/openssl.cmake') }}

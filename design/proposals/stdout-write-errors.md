@@ -13,7 +13,7 @@ Implemented in this PR, 2026-11-14, checked against `bd90fccd`. Not a language c
 ## Problem
 
 ```manuscript
-import stdout from "@std/io/io.ms"
+import stdout from "@std/io/io.mn"
 
 fn main() Unit! {
     out := stdout()
@@ -42,7 +42,7 @@ fn main() Unit! {
 | `ms-rt/src/io.rs` | sticky error `stdout_error`, EPIPE excluded | `ms-cli/tests/stdout_errors.rs` |
 | `ms-rt/src/start.rs` | exit status 1 with a message | `ms-cli/tests/stdout_errors.rs` (a read-only file as stdout, every platform) |
 | `ms-std-io/src/lib.rs` | `msstd_io_stdout_status` | same test |
-| `stdlib/io/io.ms`, `stdlib/internal/promises.ms` | stdout `write` and `flush` return the failure | same test |
+| `stdlib/io/io.mn`, `stdlib/internal/promises.mn` | stdout `write` and `flush` return the failure | same test |
 | `documentation/core-language/cleanup/scopes.md` | state the rule | docs check |
 
 ## Alternatives

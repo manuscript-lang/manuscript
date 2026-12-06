@@ -1,7 +1,0 @@
-[project]
-name = "app"
-source = "./src"
-entry = "./src/main.ms"
-
-[dependencies]
-"@greeter" = { path = "../libs/greeter" }

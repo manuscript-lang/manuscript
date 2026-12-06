@@ -9,11 +9,11 @@ Write structured records, one JSON object per line, to standard output or a file
 
 ## Log structured records
 
-Save as `logs.ms`. Each record has a level, a message and optional fields of any data type. `child` binds fields that appear on every record from that logger.
+Save as `logs.mn`. Each record has a level, a message and optional fields of any data type. `child` binds fields that appear on every record from that logger.
 
 <!-- manuscript-example: {"mode":"run","stdout":"{\"level\":30,\"msg\":\"started\",\"data\":{\"port\":8080}}\n{\"level\":40,\"msg\":\"slow request\",\"context\":{\"request\":7},\"data\":{\"ms\":950}}\n"} -->
 ```manuscript
-import LoggerOptions, create, stdout_transport from "@std/log.ms"
+import LoggerOptions, create, stdout_transport from "@std/log.mn"
 
 type Started {
     port Int
@@ -39,7 +39,7 @@ fn main() Void! {
 ```
 
 ```sh
-ms run logs.ms
+mn run logs.mn
 ```
 
 - The default level is `Info`; `LoggerOptions(level: LogLevel.Debug)` lowers it. Records below the level are not encoded.
@@ -48,11 +48,11 @@ ms run logs.ms
 
 ## Write to a rotating file
 
-Save as `rotate.ms`. `rotating_file_transport(path, max_bytes, keep)` moves the file aside to `app.log.1`, `app.log.2` and so on once it would pass `max_bytes`, and keeps `keep` old files.
+Save as `rotate.mn`. `rotating_file_transport(path, max_bytes, keep)` moves the file aside to `app.log.1`, `app.log.2` and so on once it would pass `max_bytes`, and keeps `keep` old files.
 
 <!-- manuscript-example: {"mode":"run","stdout":"ok\n"} -->
 ```manuscript
-import LoggerOptions, create, rotating_file_transport from "@std/log.ms"
+import LoggerOptions, create, rotating_file_transport from "@std/log.mn"
 
 fn main() Void! {
     var log = create(

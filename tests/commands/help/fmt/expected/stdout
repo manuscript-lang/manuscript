@@ -1,4 +1,4 @@
-Usage: ms fmt <file.ms|directory|ms.toml>... [--check [--json]] [--drop-labels]
+Usage: mn fmt <file.mn|directory|mn.toml>... [--check [--json]] [--drop-labels]
 
 Format selected source files in place, preserving their file permissions.
 Directories are recursive; projects include all source modules and test files.
@@ -11,7 +11,7 @@ Options:
   -h, --help  Show this help without executing the command
 
 Examples:
-  ms fmt main.ms
-  ms fmt ms.toml --check
-  ms fmt src test.ms
-  ms fmt src/*.ms --check
+  mn fmt main.mn
+  mn fmt mn.toml --check
+  mn fmt src test.mn
+  mn fmt src/*.mn --check

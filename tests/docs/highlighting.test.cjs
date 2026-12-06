@@ -21,13 +21,13 @@ function assertScopes(source, expected) {
 }
 
 test('Manuscript examples receive keyword, type, function, string, and number tokens', () => {
-  const source = 'import arguments from "@std/os/env.ms"\nexport fn main() Int:\n    return 0\n';
+  const source = 'import arguments from "@std/os/env.mn"\nexport fn main() Int:\n    return 0\n';
   const tokens = tokenize(source);
   const has = (text, kind) => tokens.some(token => token.text === text && token.kind === kind);
   assert.ok(has('import', 'k'));
   assert.ok(has('Int', 'nc'));
   assert.ok(has('main', 'nf'));
-  assert.ok(has('"@std/os/env.ms"', 's'));
+  assert.ok(has('"@std/os/env.mn"', 's'));
   assert.ok(has('0', 'mi'));
   assert.equal(tokens.map(token => token.text).join(''), source);
 });
@@ -80,7 +80,7 @@ test('highlighting preserves Unicode, HTML-like strings, decimals, and scientifi
 
 test('from is a keyword only on import lines', () => {
   const keywords = source => tokenize(source).filter(token => token.kind === 'k').map(token => token.text);
-  assert.deepEqual(keywords('import a, b from "x.ms"\n'), ['import', 'from']);
+  assert.deepEqual(keywords('import a, b from "x.mn"\n'), ['import', 'from']);
   assert.deepEqual(keywords('from := 2\n'), []);
 });
 
@@ -102,8 +102,8 @@ test('all compiler keywords have scopes; contextual and retired words stay ident
     ['from', ''], ['as', ''], ['async', ''], ['await', ''], ['null', ''],
     ['def', ''], ['lambda', ''], ['elif', ''], ['case', ''],
   ]);
-  assertScopes('from := 1\nas := 2\nimport Name, value from "x.ms"\n', [
-    ['"x.ms"', 's'], ['import', 'k'], ['Name', 'nc'],
+  assertScopes('from := 1\nas := 2\nimport Name, value from "x.mn"\n', [
+    ['"x.mn"', 's'], ['import', 'k'], ['Name', 'nc'],
   ]);
 });
 
@@ -146,7 +146,7 @@ test('shared nested rules scope escapes, interpolation expressions and nested st
 });
 
 test('parser fixture covers declarations, implicit borrows, lambdas and patterns', () => {
-  const source = fs.readFileSync(path.join(__dirname, 'syntax.ms'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, 'syntax.mn'), 'utf8');
   assertScopes(source, [
     ['extern', 'k'], ['type', 'k'], ['Box', 'nc'], ['interface', 'k'], ['Reader', 'nc'],
     ['self', 'k'], ['var', 'k'], ['replace', 'nf'], ['identity', 'nf'],

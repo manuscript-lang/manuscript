@@ -15,7 +15,7 @@ The model has "moving out of a borrow is rejected" and "`x` cannot be reassigned
 
 | Site | Clone it pays |
 | --- | --- |
-| `stdlib/queue.ms` `Queue.dequeue` | `items.get(head).clone()` then `set(head, none)` |
+| `stdlib/queue.mn` `Queue.dequeue` | `items.get(head).clone()` then `set(head, none)` |
 | `Queue.enqueue` compaction | `live.append(items.get(index).clone())` per live item |
 | `PriorityQueue.enqueue` | `entry.clone()` for the append, then `shift` clones one entry per level |
 | `PriorityQueue.dequeue` | `top` clone, `last` clone, then `shift` clone per level |
@@ -26,7 +26,7 @@ Cost is not measured yet. For `PriorityQueue[String]` each sift level allocates 
 ## Design
 
 ```manuscript
-// Prelude, from @std/core.ms
+// Prelude, from @std/core.mn
 fn replace[T](var place T, value T) T { ... }
 fn swap[T](var a T, var b T) Unit { ... }
 
@@ -35,11 +35,11 @@ impl List[T] {
 }
 ```
 
-- `replace(var xs[i], none)` takes an `Optional` slot. `replace(var self.head, next)` moves a field. Both accept any place a `var` argument accepts today (`shift(var pts[i], dx)` is already in `lowering-element-places.ms`).
+- `replace(var xs[i], none)` takes an `Optional` slot. `replace(var self.head, next)` moves a field. Both accept any place a `var` argument accepts today (`shift(var pts[i], dx)` is already in `lowering-element-places.mn`).
 - Checker: a call is an exclusive borrow of each `var` place for the call and the existing overlap rule applies (`f(var a, a)` is rejected). So `swap(var self.a, var self.b)` checks (disjoint fields) and `swap(var xs[i], var xs[j])` is rejected exactly like `f(var xs, xs)`: indexes cannot be proven disjoint statically. `List.swap(i, j)` covers that case, as `slice::swap` does in Rust, with a bounds fault on invalid indexes.
 - The result of `replace` is an owned value; `swap` and `List.swap` return `Unit`. No new ownership class, no change to `exclusive`, `lenders` or `read_borrows`.
 - Lowering: a `var` parameter of a `Move`-class type is already passed as the address of the place. `replace` is a load of the old value into the result and a store of the new one; `swap` is two loads and two stores. Both can be MIR ops or small generic natives that only need the value size. Nothing needs a type descriptor, because no drop runs and no value is copied.
-- Declared in Manuscript source (`stdlib/core.ms`, `stdlib/collections.ms`). Library sugar stays in Manuscript: `def take[T](var slot: Optional[T]) -> Optional[T]: return replace(slot, none)`.
+- Declared in Manuscript source (`stdlib/core.mn`, `stdlib/collections.mn`). Library sugar stays in Manuscript: `def take[T](var slot: Optional[T]) -> Optional[T]: return replace(slot, none)`.
 
 Queue with the primitives (no clones):
 
@@ -78,7 +78,7 @@ Binary heap: `dequeue` does `self.heap.swap(0, last)`, `pop()`, then sifts with 
 
 1. `List.swap` (already underway in the PriorityQueue thread) and `replace` / `swap` with checker fixtures, lowering, e2e, docs in `references.md`, and generated reference pages.
 2. Convert `Queue` and `PriorityQueue` to the primitives; remove `shift` and the clones; rerun `bench/perf` and add a dated section.
-3. Audit other stdlib clone-then-overwrite patterns (`deque.ms`, `sorted.ms`) and convert them.
+3. Audit other stdlib clone-then-overwrite patterns (`deque.mn`, `sorted.mn`) and convert them.
 
 ## Review note
 

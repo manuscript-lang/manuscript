@@ -1,10 +1,10 @@
-Usage: ms lsp
+Usage: mn lsp
 
 Serve the language server over stdin/stdout until the client disconnects.
-Configure an LSP-capable editor to launch ms lsp. No file argument is needed.
+Configure an LSP-capable editor to launch mn lsp. No file argument is needed.
 
 Options:
   -h, --help  Show this help without executing the command
 
 Examples:
-  ms lsp
+  mn lsp

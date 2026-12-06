@@ -15,13 +15,13 @@
 
 Debug is the edit-run loop. The Rust implementation had a Cranelift Debug route (`ms-clif`) that the C rewrite dropped; its history is at `660429d4`.
 
-Measured on `d5b63adf0` (`make build`, linux/amd64, 4 cores) for a program that parses and prints a small YAML document through `@std/data/yaml.ms` (36,314 lines of MIR):
+Measured on `d5b63adf0` (`make build`, linux/amd64, 4 cores) for a program that parses and prints a small YAML document through `@std/data/yaml.mn` (36,314 lines of MIR):
 
 | Step | Wall | CPU |
 | --- | ---: | ---: |
 | `ms emit` (check, lower, MIR passes) | 0.10 s | 0.08 s |
-| `ms build --build-type Debug` | 1.61 s | 3.68 s |
-| `ms build --build-type Release` | 2.47 s | 7.12 s |
+| `mn build --build-type Debug` | 1.61 s | 3.68 s |
+| `mn build --build-type Release` | 2.47 s | 7.12 s |
 
 So about 94% of a Debug build is code generation and linking, and the front end is not worth tuning first. The Rust implementation had a Cranelift Debug route (`ms-clif`) that the C rewrite dropped; its history is at `660429d4`.
 
@@ -67,7 +67,7 @@ Debug build CPU is about 5x lower on the YAML program (Motivation). 157 fixtures
 | `cmake/FetchBundle.cmake`, `cranelift-lib.lock` | fetch and pin the library | fetch on both Linux arches in CI |
 | `compiler/link/cranelift_inproc.c` | load by path, bind the table | load and compile a one-function module |
 | `compiler/emit_cl` | MIR to Cranelift IR | conformance corpus on the Cranelift route, op by op |
-| `compiler/link/object.c`, `cli/pipeline.c` | choose the route; write the object directly | `ms run` and `ms build` on both routes |
+| `compiler/link/object.c`, `cli/pipeline.c` | choose the route; write the object directly | `mn run` and `mn build` on both routes |
 | `src/layers.txt` | `compiler/emit_cl: base abi compiler/check compiler/mir compiler/opt` | `ms_lint` |
 
 ## Compatibility

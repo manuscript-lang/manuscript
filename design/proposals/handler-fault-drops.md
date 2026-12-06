@@ -13,11 +13,11 @@ Status: proposal, 2026-10-26, checked against `d3bf43dd`. Tracks #1325. No langu
 ## Status
 
 - Proposal, 2026-10-26. Owner direction from #1325: "A fix needs the unwind pass to cover fault sites and drops to run for guarded faults, with the registration cost measured on `bench/perf/web`."
-- Supersedes the "accept the leak" policy documented on `Network.serve` (`stdlib/net.ms`) and in `design/proposals/taskgroup-request-scopes.md`.
+- Supersedes the "accept the leak" policy documented on `Network.serve` (`stdlib/net.mn`) and in `design/proposals/taskgroup-request-scopes.md`.
 
 ## Problem
 
-Measured on `d3bf43dd` with the fixture below (`tests/e2e/testdata/stdlib/http-fault-leak.ms`): 60 faulting requests grew `resident` by 61,308,928 bytes. `heap_used` stays flat, so the fixture reads `resident`.
+Measured on `d3bf43dd` with the fixture below (`tests/e2e/testdata/stdlib/http-fault-leak.mn`): 60 faulting requests grew `resident` by 61,308,928 bytes. `heap_used` stays flat, so the fixture reads `resident`.
 
 ```ms
 fn faulting(exchange: HttpExchange) Result[Unit, HttpError]:
@@ -61,9 +61,9 @@ Before/after for the repro: the handler's `big` is registered before `xs[...]`; 
 | `crates/ms-rt/src/fault.rs` | `UNWIND_DROPS = guard_active()` on a fault | covered by the e2e fixture |
 | `crates/ms-mir/src/unwind.rs` | fault sites, shared windows, loop hoisting | `crates/ms-mir/tests/unwind.rs` |
 | `crates/ms-std-net/src/ffi/handler.rs` | comment on `guarded` | none |
-| `stdlib/net.ms` `Network.serve` | drop the leak note | `make docs` |
+| `stdlib/net.mn` `Network.serve` | drop the leak note | `make docs` |
 | `design/proposals/taskgroup-request-scopes.md` | leak note closed | none |
-| `tests/e2e/testdata/stdlib/http-fault-leak.ms` | new leak fixture | itself |
+| `tests/e2e/testdata/stdlib/http-fault-leak.mn` | new leak fixture | itself |
 | parser, checker, lowering, codegen, formatter, lint, LSP, CLI | unchanged | none |
 
 ## Alternatives

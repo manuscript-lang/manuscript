@@ -1,6 +1,6 @@
-Usage: ms add <url> (--version <requirement> | --tag <tag> | --sha <commit>) [--as @name] [--allow]
+Usage: mn add <url> (--version <requirement> | --tag <tag> | --sha <commit>) [--as @name] [--allow]
 
-Add a git dependency to ms.toml and install it. The package name defaults to the
+Add a git dependency to mn.toml and install it. The package name defaults to the
 repository name without a leading ms- (https://github.com/acme/ms-pg.git is @pg).
 The package declares the effects it may use; ms prints them, and --allow writes
 them under [effects] so the project accepts them.
@@ -11,6 +11,6 @@ Options:
                   all requirements in a compatible range.
   --tag <tag>     Exactly this tag
   --sha <commit>  Exactly this full 40-digit commit
-  --as @name      The name imports use (@name/file.ms)
+  --as @name      The name imports use (@name/file.mn)
   --allow         Allow the effects the package declares
   -h, --help      Show this help

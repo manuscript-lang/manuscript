@@ -9,11 +9,11 @@ Test code that sends email, calls a service or reads the clock without touching 
 
 ## Replace a dependency with a fake
 
-Save as `notify_test.ms` and run `ms test notify_test.ms`. `notify_all` depends only on `Mailer`. The test's `FakeMailer` fails for the addresses it is given, so both the normal path and the error path run with no network.
+Save as `notify_test.mn` and run `mn test notify_test.mn`. `notify_all` depends only on `Mailer`. The test's `FakeMailer` fails for the addresses it is given, so both the normal path and the error path run with no network.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 interface Mailer {
     fn send(to, subject String) Void!
@@ -62,11 +62,11 @@ test "a failing mailbox is reported" {
 
 ## Control time
 
-Save as `clock_test.ms`. Pass the current time in instead of reading it inside the function, and the test can choose any moment.
+Save as `clock_test.mn`. Pass the current time in instead of reading it inside the function, and the test can choose any moment.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 fn is_expired(issued_at, now, lifetime Int) Bool {
     return now - issued_at >= lifetime
@@ -82,4 +82,4 @@ test "a token expires at the end of its lifetime" {
 1 tests, 0 failed
 ```
 
-Production code calls `now()` from `@std/time.ms` once, at the edge, and passes the result down.
+Production code calls `now()` from `@std/time.mn` once, at the edge, and passes the result down.

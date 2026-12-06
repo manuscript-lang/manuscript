@@ -1,4 +1,4 @@
-<DIR>/main.ms:1:1: parse: a byte-order mark is not allowed; save the file as UTF-8 without BOM
+<DIR>/main.mn:1:1: parse: a byte-order mark is not allowed; save the file as UTF-8 without BOM
    |
  1 | ﻿fn main() Void {
    | ^

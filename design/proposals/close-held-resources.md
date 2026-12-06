@@ -14,7 +14,7 @@ Proposal, 2026-10-27, checked against `origin/main` at `c69a68ed` (after #1731).
 
 ## Problem
 
-- Verified (`ms run`, repro in #1726): `h := open_handle("x")` prints `closed x` at scope end; `open_handle("t").id()`, `Holder(open_handle("f"))` and `[open_handle("e")]` print nothing, for both interface handles and `impl Closeable` types.
+- Verified (`mn run`, repro in #1726): `h := open_handle("x")` prints `closed x` at scope end; `open_handle("t").id()`, `Holder(open_handle("f"))` and `[open_handle("e")]` print nothing, for both interface handles and `impl Closeable` types.
 - Verified: native handles still release the OS resource in Rust `Drop` (`crates/ms-std-fs/src/stream.rs`). What is skipped is Manuscript `close()` code (loggers, stream wrappers).
 - Verified: `h2 := mk(5)` where `Holder` holds a resource but has no `close` reports ``call `h2.close()` `` advice that cannot be followed; `ho := Holder(R(3))` is silently never closed because `derived_from_resource` (`crates/ms-check/src/ownership/walk.rs`) exempts any call with a resource argument.
 - Verified: `List[T]` is always `Move` class (`classify.rs` `native`), so a list of resources is never a resource.
@@ -45,11 +45,11 @@ Proposal, 2026-10-27, checked against `origin/main` at `c69a68ed` (after #1731).
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/io.ms`, `crates/ms-std-fs` | standard streams: `close` flushes only | e2e: close then write still works |
+| `stdlib/io.mn`, `crates/ms-std-fs` | standard streams: `close` flushes only | e2e: close then write still works |
 | `crates/ms-check` classify, walk | constructor hole, diagnostic, composite class | ownership accept/reject corpus |
-| `crates/ms-lower` `stmt.rs`, `with.rs` | generated closer for composites | `tests/e2e/testdata/stdlib/implicit-close*.ms` |
+| `crates/ms-lower` `stmt.rs`, `with.rs` | generated closer for composites | `tests/e2e/testdata/stdlib/implicit-close*.mn` |
 | `crates/ms-clif`, `ms-rt` drop glue | unchanged | none |
-| `stdlib/*.ms`, tests | fix newly flagged holders | `make conform`, `cargo test --workspace` |
+| `stdlib/*.mn`, tests | fix newly flagged holders | `make conform`, `cargo test --workspace` |
 | docs (`closeable.md`, `OWNERSHIP.md`) | state the rules | docs checks |
 
 ## Alternatives

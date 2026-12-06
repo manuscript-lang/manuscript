@@ -9,14 +9,14 @@ React when files change: rebuild, reload a configuration, or process files dropp
 
 ## Wait for a change
 
-Save as `watch_test.ms` and run `ms test watch_test.ms`. `watch` returns a stream of `FileEvent` values, each with the `path` that changed and a `kind` of `"change"`, `"rename"` (which covers a file appearing or disappearing) or `"rescan"` (the event queue overflowed and events were lost, so look at the tree again). Reading with `next(timeout: ...)` fails instead of waiting forever when nothing happens.
+Save as `watch_test.mn` and run `mn test watch_test.mn`. `watch` returns a stream of `FileEvent` values, each with the `path` that changed and a `kind` of `"change"`, `"rename"` (which covers a file appearing or disappearing) or `"rescan"` (the event queue overflowed and events were lost, so look at the tree again). Reading with `next(timeout: ...)` fails instead of waiting forever when nothing happens.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    temporary, watch, write_file from "@std/os/fs.ms",
-    expect_equal from "@std/test/test.ms",
-    seconds from "@std/time.ms",
+    temporary, watch, write_file from "@std/os/fs.mn",
+    expect_equal from "@std/test/test.mn",
+    seconds from "@std/time.mn",
 )
 
 test "a new file is reported" {
@@ -37,15 +37,15 @@ test "a new file is reported" {
 
 ## Re-read a file when it changes
 
-Save as `reload.ms`. This program re-reads a file each time it changes and stops when the watched path is removed.
+Save as `reload.mn`. This program re-reads a file each time it changes and stops when the watched path is removed.
 
 Pass `recursive: true` to watch a whole tree. Pass `WatchOptions(interval: ...)` to poll instead of using operating-system events, for example on a network drive.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    arguments from "@std/os/env.ms",
-    read_file, watch from "@std/os/fs.ms",
+    arguments from "@std/os/env.mn",
+    read_file, watch from "@std/os/fs.mn",
 )
 
 fn main() Void! {
@@ -67,7 +67,7 @@ fn main() Void! {
 ```
 
 ```sh
-ms run reload.ms -- config.json
+mn run reload.mn -- config.json
 ```
 
 - A path removed before it is read is skipped, and the stream then ends.

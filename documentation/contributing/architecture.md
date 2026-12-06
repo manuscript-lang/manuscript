@@ -10,8 +10,8 @@ weight = 1
 ## Follow one compilation
 
 ```text
-.ms -> compiler/syntax   (lex, parse, syntax tree, format)
-    -> compiler/project  (ms.toml, aliases, import resolution, module graph)
+.mn -> compiler/syntax   (lex, parse, syntax tree, format)
+    -> compiler/project  (mn.toml, aliases, import resolution, module graph)
     -> compiler/check    (resolve, types, generics, contracts, effects, cleanup; typed HIR; diagnostics)
     -> compiler/own      (moves, borrows, mutation and drop facts)
     -> compiler/lower    (checked HIR and ownership facts to MIR, native standard calls)
@@ -22,8 +22,8 @@ weight = 1
 ```
 
 1. `cli/` validates options and picks a command; the command drives the stages below it.
-2. `compiler/project` reads `ms.toml` and `[aliases]`, resolves imports to canonical, root-confined paths (including editor overlays), follows imports, detects cycles and returns the modules in dependency order.
-3. `compiler/syntax` parses strictly, or with recovery for editor analysis. Standard declarations (`src/stdlib/*.ms`, embedded at build time) use the same parser.
+2. `compiler/project` reads `mn.toml` and `[aliases]`, resolves imports to canonical, root-confined paths (including editor overlays), follows imports, detects cycles and returns the modules in dependency order.
+3. `compiler/syntax` parses strictly, or with recovery for editor analysis. Standard declarations (`src/stdlib/*.mn`, embedded at build time) use the same parser.
 4. `compiler/check` loads standard declarations on first use. It resolves declarations, nominal types, bounds, implementations, control flow, captures, cleanup and effects; `compiler/own` adds ownership. The result keeps what lowering, docs and editors need.
 5. `check`, `map` and `search` stop after checking. Formatting uses only the syntax layer.
 6. `compiler/lower` turns checked HIR into MIR; `compiler/mir` and `compiler/opt` elaborate ownership, optimize and verify it. See [lowering](compiler/lowering/_index.md).
@@ -38,12 +38,12 @@ An include crosses layers only downward (`src/layers.txt`, enforced by `ms_lint`
 | `src/base`, `src/abi` | Safe wrappers, arena, strings, files, JSON; layouts, symbol names and fault kinds the compiler and runtime share |
 | `src/runtime` | The runtime: `core` (allocation, lists, maps, strings, faults, cancellation), `io`, `sys`, `std` (one file group per native standard module), `entry` |
 | `src/compiler` | `syntax`, `project`, `natives`, `check`, `own`, `lower`, `mir`, `opt`, `llvm`, `emit`, `emit_cl`, `link` |
-| `src/tooling` | Lint, inspect, review, diagram, `ms search`, docgen input, guide pages |
-| `src/lsp`, `src/cli` | The language server behind `ms lsp`; the `ms` binary and its commands |
+| `src/tooling` | Lint, inspect, review, diagram, `mn search`, docgen input, guide pages |
+| `src/lsp`, `src/cli` | The language server behind `mn lsp`; the `ms` binary and its commands |
 | `src/lint` | `ms_lint`: banned calls and layering |
 | `src/third_party` | Vendored libraries pinned by `c-libs.lock` |
 
-`src/stdlib/*.ms` holds the public standard declarations and names the native symbols with `extern fn`; it is the signature authority.
+`src/stdlib/*.mn` holds the public standard declarations and names the native symbols with `extern fn`; it is the signature authority.
 
 ## Keep shared behavior in one implementation
 
@@ -63,7 +63,7 @@ An include crosses layers only downward (`src/layers.txt`, enforced by `ms_lint`
 | `.artifacts/book/` | Ignored generated HTML, search data, and downloads |
 | `src/` | The C implementation; `src/abi/README.md` records layouts and symbols |
 | `extensions/agent-skill/` | The agent skill (`SKILL.md` and references) packed into `manuscript-skill.tar.gz` by `cmake/toolchain/package-skill.sh` |
-| `tools/` | Repository tools written in Manuscript (`ms run tools/<name>.ms`): conform, leak and count checks, repo-check, doctor |
+| `tools/` | Repository tools written in Manuscript (`mn run tools/<name>.mn`): conform, leak and count checks, repo-check, doctor |
 | `cmake/toolchain/` | Pinned lld, LLVM and Cranelift lockfiles (`lld.lock`, `llvm-lib.lock`, `cranelift-lib.lock`) and the glibc 2.28 symbol tables, read by the build before `ms` exists |
 | `tests/` | `conformance/` (the corpus), `docs/` (book checks), and fixtures for the language server, ownership counts and scaling |
 | `bench/` | `perf/` (kernels, workloads, JSON, web, workers, stdlib, each with a run script and dated results) and `agent/` (the agent benchmark; transcripts/results stay out of git) |
@@ -80,7 +80,7 @@ Fix generated output through its generator, never by editing HTML or copying sta
 | Change | Trace and validation |
 | --- | --- |
 | Syntax or type rules | Guide, `compiler/syntax`, `compiler/check`, `compiler/lower`, formatting and LSP, accepted/rejected fixtures |
-| Standard operation | `.ms` declaration, `compiler/lower` native call, `src/runtime/std` implementation, generated reference; test in a called test block |
+| Standard operation | `.mn` declaration, `compiler/lower` native call, `src/runtime/std` implementation, generated reference; test in a called test block |
 | Resource work | Checking, acquisition, cancellation, close; verify exit ordering |
 | Manifest, alias, or import | `compiler/project`, module graph, overlays; test equivalent paths, escapes, malformed input |
 | CLI command | `src/cli`, the layer it drives, status/output contract; failed checking preserves outputs |
@@ -92,4 +92,4 @@ Fix generated output through its generator, never by editing HTML or copying sta
 - C tests (`ctest`) cover narrow contracts. The conformance corpus in `tests/` checks program behavior through the built `ms`; declaration-only fixtures show acceptance, not execution.
 - `tests/docs` checks highlighting and published book pages.
 - Passing tests find regressions, not language completeness. See [development checks](development.md).
-- `make repo-check` enforces nested-match rules, `.ms` formatting, `ms check --only lint --deny-warnings`, standard-library syntax, release pins, workflow triggers, wiki indexes/links, and the license inventory.
+- `make repo-check` enforces nested-match rules, `.mn` formatting, `mn check --only lint --deny-warnings`, standard-library syntax, release pins, workflow triggers, wiki indexes/links, and the license inventory.

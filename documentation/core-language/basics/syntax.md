@@ -5,9 +5,9 @@ weight = 1
 
 # Source files
 
-A `.ms` file is a module. Top level holds imports, types, functions, constants, and tests. Executable statements and local `:=`/`var` bindings go inside a function or test. There is no `module` declaration or top-level initializer; a top-level `:=` is a [constant](../modules/declarations.md#constants).
+A `.mn` file is a module. Top level holds imports, types, functions, constants, and tests. Executable statements and local `:=`/`var` bindings go inside a function or test. There is no `module` declaration or top-level initializer; a top-level `:=` is a [constant](../modules/declarations.md#constants).
 
-`src/greeting.ms`:
+`src/greeting.mn`:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -26,7 +26,7 @@ export fn welcome(customer Customer) String {
 
 ## Blocks and layout
 
-Braces define blocks, and a statement ends at the end of its line. Indentation is for readers: `ms fmt` writes one tab per level. Semicolons and tabs between tokens are rejected.
+Braces define blocks, and a statement ends at the end of its line. Indentation is for readers: `mn fmt` writes one tab per level. Semicolons and tabs between tokens are rejected.
 
 Calls take positional arguments, optional labels, or both; an unlabeled argument is always positional. See [declarations and calls](../functions/declarations-and-calls.md).
 
@@ -84,9 +84,9 @@ A file's resolved path identifies its module. `export` makes a declaration visib
 
 <!-- manuscript-example: {"mode":"fragment"} -->
 ```manuscript
-import Customer from "./greeting.ms"
+import Customer from "./greeting.mn"
 ```
 
-Relative imports resolve from the importing file's directory. `ms.toml` configures the source directory, entry file, and import aliases; see [modules](../modules/_index.md) and [project configuration](../../developer-tooling/builds/project-configuration.md).
+Relative imports resolve from the importing file's directory. `mn.toml` configures the source directory, entry file, and import aliases; see [modules](../modules/_index.md) and [project configuration](../../developer-tooling/builds/project-configuration.md).
 
 Exact syntax is in the [grammar](grammar.md); precedence is in [expressions](expressions.md).

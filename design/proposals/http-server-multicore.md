@@ -5,12 +5,12 @@
 - Problem: `serve` runs on one thread. The only way onto more cores was `HttpServerOptions.shared` plus a hand-built `WorkerGroup`, which spread connections badly (measured below) and made every program own the worker plumbing. `shared` is removed (#1977).
 - Change: a server that serves on every core by default. One acceptor hands each accepted connection to the next serving isolate in round robin; each isolate runs the whole HTTP/TLS/handler stack as today, on its own scheduler, with its own handler built by a per-isolate `init`.
 - Model: shared-nothing isolates (`crates/DESIGN.md` decision 4), not M:N tasks over a shared heap. Handler state is per isolate; cross-core state goes over channels.
-- Cost: almost all Manuscript. The acceptor, round robin, worker group, options and stop are `stdlib/*.ms` on `Listener.accept` and channels. Rust adds four small general primitives: release/adopt a live `Connection` as a transferable token, `serve_connection` (the existing per-connection HTTP/1.1, HTTP/2 and TLS state machine, run on an accepted connection), spawning a worker with a function value, and accepting TLS on an already-accepted connection. No pick hook, accept-only mode or queue in Rust.
+- Cost: almost all Manuscript. The acceptor, round robin, worker group, options and stop are `stdlib/*.mn` on `Listener.accept` and channels. Rust adds four small general primitives: release/adopt a live `Connection` as a transferable token, `serve_connection` (the existing per-connection HTTP/1.1, HTTP/2 and TLS state machine, run on an accepted connection), spawning a worker with a function value, and accepting TLS on an already-accepted connection. No pick hook, accept-only mode or queue in Rust.
 - Decision requested: the API shape (Open questions 1 to 4).
 
 ## Status
 
-Proposal, revised 2026-10-30 after a skeptic review (verdict: revise; its corrections are folded in), checked against `f6755dfd`. Direction (Chinmay, 2026-10-30): "i see that's wrong ... we need to design it ground up" (about the `shared` listener); earlier: "does that mean server requests will fan out on all cores?" Direction (Chinmay, 2026-10-30): "let's do round robin"; "okay build the threads first" (processes later). Stage 1 and 2 built: `Listener.accept_raw`, `Network.serve_connections`, `HttpServer.adopt` (below), measured in `bench/perf/results.md#web` (2026-10-30). Stage 3 built: `serve_cores(listener, entry, cores)` and `serve_core(handler, options)` in `@std/net/net.ms`, on `WorkerGroup.spawn_many(entry, count)`. `spawn_many` needed one checker change: the worker start native borrows its entry (it copies the code pointer of a capture-free fn), so one entry can start several workers. A `cores` option on `serve` is a possible wrapper, not built.
+Proposal, revised 2026-10-30 after a skeptic review (verdict: revise; its corrections are folded in), checked against `f6755dfd`. Direction (Chinmay, 2026-10-30): "i see that's wrong ... we need to design it ground up" (about the `shared` listener); earlier: "does that mean server requests will fan out on all cores?" Direction (Chinmay, 2026-10-30): "let's do round robin"; "okay build the threads first" (processes later). Stage 1 and 2 built: `Listener.accept_raw`, `Network.serve_connections`, `HttpServer.adopt` (below), measured in `bench/perf/results.md#web` (2026-10-30). Stage 3 built: `serve_cores(listener, entry, cores)` and `serve_core(handler, options)` in `@std/net/net.mn`, on `WorkerGroup.spawn_many(entry, count)`. `spawn_many` needed one checker change: the worker start native borrows its entry (it copies the code pointer of a capture-free fn), so one entry can start several workers. A `cores` option on `serve` is a possible wrapper, not built.
 
 ## Problem
 
@@ -28,7 +28,7 @@ Proposal, revised 2026-10-30 after a skeptic review (verdict: revise; its correc
   | 64 | all at once | 600, 1000, 2800, 8400 |
 
   Whichever poller wakes first takes the connection, so one worker can end with most of the load while the others idle. Script: scratchpad `acc/` (Manuscript server with `shared: true`, `client.py`); rerun it in stage 1 as the acceptance test.
-- The handler cannot be replicated by the user without ceremony: a closure that captures state exists in one isolate only, so a program has to write a worker entry, a channel handshake and a start/stop protocol (`bench/perf/web/ms/src/main.ms` carried about 30 lines of it).
+- The handler cannot be replicated by the user without ceremony: a closure that captures state exists in one isolate only, so a program has to write a worker entry, a channel handshake and a start/stop protocol (`bench/perf/web/ms/src/main.mn` carried about 30 lines of it).
 - Non-goals: sharing mutable memory between cores; moving a request to another core after it was accepted; changing HTTP behavior, limits or TLS; making `fetch` multi-core.
 
 ## Design
@@ -54,7 +54,7 @@ The acceptor's isolate also serves (worker 0 is itself); with `cores: 1` nothing
 ### API
 
 ```manuscript
-import HttpServer, HttpServerOptions, serve_cores from "@std/net/http.ms"
+import HttpServer, HttpServerOptions, serve_cores from "@std/net/http.mn"
 
 // Named top-level, capture-free: runs once in each serving isolate and returns that isolate's handler.
 fn init(config AppConfig) fn(HttpExchange) Result[Unit, HttpError] {
@@ -66,8 +66,8 @@ fn init(config AppConfig) fn(HttpExchange) Result[Unit, HttpError] {
 started := serve_cores("127.0.0.1:8080", init, AppConfig(greeting: "hi"))
 ```
 
-- `Network.serve_cores[C: Data](address, init, config: C, options) Result[HttpServer, HttpError]` (spelling is Open question 1). It is a method of `Network`, like `serve` (`stdlib/net.ms:484`), so the caller's restrictions (`restrict`) decide whether it may listen. `config` crosses to each isolate as JSON, like a worker message. `init` crosses as its code pointer: `msrt_worker_start` (`ms-rt/src/worker.rs:316`) already hands a capture-free closure's code pointer to a thread of the same process, so no offset primitive is needed.
-- Gaps this closes: `WorkerGroup.spawn` takes `fn() Unit` (`workers.ms:221`) and the checker rule for a named top-level entry is written for that one parameter (`ms-check/src/calls.rs:514-540`). A stdlib worker entry cannot know the user's `init`, so a new extern starts a worker with a function value of the `init` type, and the same rule is generalized to check `init` at the `serve_cores` call: a lambda or captured value is rejected there.
+- `Network.serve_cores[C: Data](address, init, config: C, options) Result[HttpServer, HttpError]` (spelling is Open question 1). It is a method of `Network`, like `serve` (`stdlib/net.mn:484`), so the caller's restrictions (`restrict`) decide whether it may listen. `config` crosses to each isolate as JSON, like a worker message. `init` crosses as its code pointer: `msrt_worker_start` (`ms-rt/src/worker.rs:316`) already hands a capture-free closure's code pointer to a thread of the same process, so no offset primitive is needed.
+- Gaps this closes: `WorkerGroup.spawn` takes `fn() Unit` (`workers.mn:221`) and the checker rule for a named top-level entry is written for that one parameter (`ms-check/src/calls.rs:514-540`). A stdlib worker entry cannot know the user's `init`, so a new extern starts a worker with a function value of the `init` type, and the same rule is generalized to check `init` at the `serve_cores` call: a lambda or captured value is rejected there.
 - `HttpServerOptions` gains `cores: Optional[Int]`: none means the number of available cores; 1 serves on the calling isolate only. `max_requests` is the total, split evenly over isolates (rounded up). `grace`, `timeout`, `tls` apply per isolate unchanged; the TLS: `Arc<rustls::ServerConfig>` is `Send`, so one built config can likely be shared by every isolate (hypothesis, to verify in stage 2); otherwise each isolate rebuilds it from the PEM text in the options.
 - `serve` (closure handler) stays and runs on one isolate. A closure can carry any local state; it cannot be duplicated, so this is the documented single-core form, and `ms lint` can say so (Open question 2).
 - `HttpServer` keeps `address`, `wait`, `close`. `close` stops the acceptor, closes every isolate's server with the grace period, then joins the workers. A fault outside a handler in one isolate (a handler fault is a 500 as today) fails `wait` with that isolate's report and closes the others.
@@ -85,7 +85,7 @@ Today `Listener.accept` returns a `Connection` with `read` and `write`, and work
 
 TLS needs no separate primitive: the adopting server owns the rustls config and runs the handshake in `add_conn`, so it happens on the worker, not on the accepting core. `accept_raw` refuses a `listen_tls` listener.
 
-Not missing: the accept loop, round robin, worker lifecycle, `cores`/`max_requests` splitting, stop and drain, fault reporting (all `.ms`). Rewriting the HTTP codecs in Manuscript is not needed for multi-core and is out of scope; if wanted it is a separate proposal that would also drop `serve_connection`'s Rust body.
+Not missing: the accept loop, round robin, worker lifecycle, `cores`/`max_requests` splitting, stop and drain, fault reporting (all `.mn`). Rewriting the HTTP codecs in Manuscript is not needed for multi-core and is out of scope; if wanted it is a separate proposal that would also drop `serve_connection`'s Rust body.
 
 ### Semantics
 
@@ -99,13 +99,13 @@ Not missing: the accept loop, round robin, worker lifecycle, `cores`/`max_reques
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/net.ms`, `stdlib/http.ms` | `Network.serve_cores`, `cores` option, start/stop/join and fault reporting in Manuscript on `WorkerGroup` | e2e fixture: balance, stop, fault, restricted network |
-| `stdlib/workers.ms`, `crates/ms-rt/src/worker.rs` | start a worker with a function value and config bytes | worker fixture |
-| `stdlib/net.ms`, `crates/ms-std-net` (built) | `Listener.accept_raw`, `HttpServer.adopt` (ownership transfer behind an outstanding-handle set) | unit test, e2e fixture `serve-connections.ms`; a handle never adopted still leaks its socket (a token type with a drop is the follow-up) |
+| `stdlib/net.mn`, `stdlib/http.mn` | `Network.serve_cores`, `cores` option, start/stop/join and fault reporting in Manuscript on `WorkerGroup` | e2e fixture: balance, stop, fault, restricted network |
+| `stdlib/workers.mn`, `crates/ms-rt/src/worker.rs` | start a worker with a function value and config bytes | worker fixture |
+| `stdlib/net.mn`, `crates/ms-std-net` (built) | `Listener.accept_raw`, `HttpServer.adopt` (ownership transfer behind an outstanding-handle set) | unit test, e2e fixture `serve-connections.mn`; a handle never adopted still leaks its socket (a token type with a drop is the follow-up) |
 | `crates/ms-std-net` `http/server.rs` (built) | `Server::start_adopting`, `Server::adopt`; shared constructor | existing h1/h2/TLS tests unchanged |
 | `crates/ms-check` | generalize the named-top-level entry rule to `serve_cores`' `init` | reject fixture |
 | `bench/perf/web`, `ms-conform` fixtures | multi-core server, balance script as a fixture | all three OS in CI |
-| docs, `ms guide`, `VISION.md` | serving chapter; remove "Serving on several cores" (done in #1977) | `make docs-check` |
+| docs, `mn guide`, `VISION.md` | serving chapter; remove "Serving on several cores" (done in #1977) | `make docs-check` |
 | Syntax, lowering, formatter, LSP | unchanged | |
 
 ## Alternatives
@@ -132,7 +132,7 @@ Each stage lands green on the three platforms; no test is disabled per platform.
 
 ## Open questions
 
-1. Spelling. Recommendation: a separate `serve_cores`-style function now (keeps `serve` and its closure form working; the multi-core form is the one `ms guide` teaches). Alternative: make `serve` itself take the factory and drop the closure form (breaking, cleaner, one way to serve).
+1. Spelling. Recommendation: a separate `serve_cores`-style function now (keeps `serve` and its closure form working; the multi-core form is the one `mn guide` teaches). Alternative: make `serve` itself take the factory and drop the closure form (breaking, cleaner, one way to serve).
 2. Default. "All cores by default" holds for the factory form (`cores` none). A closure `serve` stays on one core. Recommendation: lint-warn on closure `serve` in server programs rather than silently threading.
 3. Network inside workers: `init` receives the caller's (possibly restricted) `Network`. Recommendation: pass it as the `config` companion so handlers keep the same limits; the unrestricted worker root is a pre-existing gap to file and fix separately.
 4. Shared server state. Recommendation: none in v1 beyond per-isolate state and a channel to an owner task; revisit with an atomic counter or concurrent map primitive only once a real program needs it.

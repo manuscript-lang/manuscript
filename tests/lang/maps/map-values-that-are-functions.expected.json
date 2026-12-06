@@ -11,22 +11,22 @@
       "tests": [
         {
           "index": 0,
-          "name": "map-values-that-are-functions.ms::function values in a String-keyed map are found by key",
+          "name": "map-values-that-are-functions.mn::function values in a String-keyed map are found by key",
           "status": "passed"
         },
         {
           "index": 1,
-          "name": "map-values-that-are-functions.ms::function values in an Int-keyed map are found by key",
+          "name": "map-values-that-are-functions.mn::function values in an Int-keyed map are found by key",
           "status": "passed"
         },
         {
           "index": 2,
-          "name": "map-values-that-are-functions.ms::nullable values keep their size in a map",
+          "name": "map-values-that-are-functions.mn::nullable values keep their size in a map",
           "status": "passed"
         },
         {
           "index": 3,
-          "name": "map-values-that-are-functions.ms::owning nullable values are found and dropped",
+          "name": "map-values-that-are-functions.mn::owning nullable values are found and dropped",
           "status": "passed"
         }
       ],

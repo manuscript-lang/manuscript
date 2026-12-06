@@ -8,7 +8,7 @@ weight = 4
 There is no garbage collector in Manuscript and no lifetime annotation to write. Instead every value has one owner, and the compiler tracks it. This chapter shows what that feels like with a cart of items.
 
 <!-- manuscript-example: {"mode":"run","stdout":"Sam has 2 items\nSam has 3 items\nSam has 4 items; archived: 3\n"} -->
-```manuscript {filename="cart.ms"}
+```manuscript {filename="cart.mn"}
 type Cart {
     owner String
     items List[String]
@@ -65,7 +65,7 @@ Leave out the `.clone()`:
 The compiler refuses, and its message says how to repair it:
 
 ```text
-cart.ms:11:13: type: `cart` is moved here but used again at 12:11; a value has one owner, so move it only at its last use, or pass `cart.clone()` if the original is still needed
+cart.mn:11:13: type: `cart` is moved here but used again at 12:11; a value has one owner, so move it only at its last use, or pass `cart.clone()` if the original is still needed
 ```
 
 Two repairs fit: clone, as above, or move the value at its last use and stop using the old name.

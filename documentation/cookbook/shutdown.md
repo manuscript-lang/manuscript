@@ -9,11 +9,11 @@ Finish the current work and release resources when the process is asked to stop 
 
 ## Wait for a stop signal
 
-Save as `stop.ms`. `watch_signals` turns signals into a stream of numbers. The program waits for the first one, and then leaves `main` normally, so every value in scope is cleaned up as on any other exit. The example prints `ready` once the signal is registered, so a supervisor or a test knows it is safe to send one.
+Save as `stop.mn`. `watch_signals` turns signals into a stream of numbers. The program waits for the first one, and then leaves `main` normally, so every value in scope is cleaned up as on any other exit. The example prints `ready` once the signal is registered, so a supervisor or a test knows it is safe to send one.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import watch_signals from "@std/os/process.ms"
+import watch_signals from "@std/os/process.mn"
 
 type Worker {
     name String
@@ -36,7 +36,7 @@ fn main() Void! {
 ```
 
 ```sh
-ms run stop.ms
+mn run stop.mn
 ```
 
 Press Ctrl-C and the output ends with:

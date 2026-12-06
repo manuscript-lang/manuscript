@@ -9,7 +9,7 @@ Build a program into a single executable, copy it to a server or into a containe
 
 ## Build the executable
 
-Save as `app.ms`.
+Save as `app.mn`.
 
 <!-- manuscript-example: {"mode":"run","stdout":"hello from a single file\n"} -->
 ```manuscript
@@ -21,7 +21,7 @@ fn main() Void {
 Build it for release, small and static, then run the result:
 
 ```sh
-ms build app.ms --build-type MinSizeRel --static -o app
+mn build app.mn --build-type MinSizeRel --static -o app
 ./app
 ```
 
@@ -38,13 +38,13 @@ hello from a single file
 
 ## Check before you ship
 
-`ms check --test` runs the checker, the format check, lint and the tests and returns one result:
+`mn check --test` runs the checker, the format check, lint and the tests and returns one result:
 
 ```sh
-ms check --test
+mn check --test
 ```
 
-The format check fails on any file `ms fmt` would change, so run `ms fmt` first.
+The format check fails on any file `mn fmt` would change, so run `mn fmt` first.
 
 ## Run it in a container
 

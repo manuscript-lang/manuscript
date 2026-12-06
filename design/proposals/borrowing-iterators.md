@@ -60,7 +60,7 @@ export interface Iterable[I]:
 
 - `for item in source:` over a type with `Iterator` is expanded as today (`next` in a `while`); over a type with `Iterable` it holds `source.iter()` in a hidden `var` and iterates that. `Iterator` wins when both exist.
 - `LineReader.next` keeps a one-slot field and lends it (the receiver is the origin, so the iterator is frozen while a line is live); a user `impl Iterator` must lend from its receiver or held origins (one-line migration: `ref`, store the item in a field).
-- `Deque`, `Queue`, `PriorityQueue` implement `Iterable`; `Indexed` and `@std/indexed.ms` are deleted.
+- `Deque`, `Queue`, `PriorityQueue` implement `Iterable`; `Indexed` and `@std/indexed.mn` are deleted.
 
 ## Components touched
 
@@ -71,7 +71,7 @@ export interface Iterable[I]:
 | `ms-check/ownership` | origins of a carrier construction, binding hold, `Slot::Held`, result-origin for carrier returns, escape rules | `tests/ownership/accept` and `reject` per rule |
 | `ms-check` stmts | `Iterable` expansion in `check_for`; `ref` `next` | e2e |
 | `ms-mir`, `ms-lower` | non-owning record field: construct, drop glue, verifier | MIR verifier tests, e2e under valgrind-style leak check (`make leak-check`) |
-| `stdlib/core.ms`, `deque.ms`, `queue.ms`, `io.ms` | `Iterator` ref, `Iterable`, container iterators, `LineReader` | existing e2e, conformance fixtures |
+| `stdlib/core.mn`, `deque.mn`, `queue.mn`, `io.mn` | `Iterator` ref, `Iterable`, container iterators, `LineReader` | existing e2e, conformance fixtures |
 | LSP, lint, docs | field `ref` hover and tokens, loops and references guides, `OWNERSHIP.md`, `one-borrow-model.md` update | snapshots, docs-check |
 
 ## Alternatives

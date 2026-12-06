@@ -1,0 +1,9 @@
+import (
+	expect_equal from "@std/test/test.mn",
+
+	greeting from "./src/lib.mn",
+)
+
+test "greeting" {
+	expect_equal(greeting("ms"), "Hello, ms")?
+}

@@ -26,7 +26,7 @@ fn sum(values List[Int]) Int {
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import panic from "@std/core.ms"
+import panic from "@std/core.mn"
 
 test "sum indexes" {
     var total = 0
@@ -45,7 +45,7 @@ Use `while` with a counter for other steps or computed exits:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import panic from "@std/core.ms"
+import panic from "@std/core.mn"
 
 test "five iterations" {
     var index = 0
@@ -71,8 +71,8 @@ Increment the counter before any `continue` that would skip its update.
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    range_by from "@std/collections/collections.ms",
-    expect_equal from "@std/test/test.ms",
+    range_by from "@std/collections/collections.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 test "sum even indexes" {
@@ -85,7 +85,7 @@ test "sum even indexes" {
 }
 ```
 
-`?` unwraps the range in a function or test whose error type is compatible; `get_or([])` supplies a fallback. Use `range_by` for steps; `..` has no step form. See the [`range_by` declaration](../../standard-library/reference/collections/collections.ms.md#range_by).
+`?` unwraps the range in a function or test whose error type is compatible; `get_or([])` supplies a fallback. Use `range_by` for steps; `..` has no step form. See the [`range_by` declaration](../../standard-library/reference/collections/collections.mn.md#range_by).
 
 ## Iterable types and binding
 
@@ -98,7 +98,7 @@ The iterable is evaluated once. Traversal borrows the collection for the loop bo
 | `Map[K, V]` | `MapEntry[K, V]` | Key insertion order |
 | `Iterator[T]` implementation | `T` | Order of `next()` results |
 
-`MapEntry[K, V]` is a record with `key K` and `value V`. Iterating needs no import; only constructing one does (`@std/collections/collections.ms`). It is a record rather than a positional pair, so destructure it with `{key, value}` rather than `[key, value]`. The entry is borrowed from the map, not copied.
+`MapEntry[K, V]` is a record with `key K` and `value V`. Iterating needs no import; only constructing one does (`@std/collections/collections.mn`). It is a record rather than a positional pair, so destructure it with `{key, value}` rather than `[key, value]`. The entry is borrowed from the map, not copied.
 
 `for e in m.entries()`, `m.values()` and `m.keys()` visit the map directly, without building a list, when the body does not change the map. When the body does change the map, the list is built first, so the loop sees the entries as they were.
 
@@ -126,7 +126,7 @@ A list or record pattern after `for` binds the same names as `:=` does with the 
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 test "destructure each element" {
     var total = 0
@@ -149,13 +149,13 @@ test "destructure each element" {
 
 ## Iterators
 
-A type that implements `Iterator[T]` from `@std/core.ms` is iterable. `for item in source { ... }` calls `source.next()` until it returns `null`, binding each `T` as the owned result of `next` (`var fn next() T?`). It behaves like `while true { ... }` with `if item := source.next() { ... } else { break }`, so `break`, `continue` and `return` work as in any loop.
+A type that implements `Iterator[T]` from `@std/core.mn` is iterable. `for item in source { ... }` calls `source.next()` until it returns `null`, binding each `T` as the owned result of `next` (`var fn next() T?`). It behaves like `while true { ... }` with `if item := source.next() { ... } else { break }`, so `break`, `continue` and `return` work as in any loop.
 
 A variable or field path is advanced in place and must be declared `var`; any other expression (a call, say) is held by the loop alone. After the loop, an in-place iterator keeps its final state, which is how `LineReader.error()` reports why reading stopped.
 
 <!-- manuscript-example: {"mode":"run","stdout":"3\n2\n1\n"} -->
 ```manuscript
-import Iterator from "@std/core.ms"
+import Iterator from "@std/core.mn"
 
 type Countdown {
     left Int
@@ -191,7 +191,7 @@ These containers are not iterable. Walk one by position with `length()` and `get
 
 <!-- manuscript-example: {"mode":"run","stdout":"11\n12\n"} -->
 ```manuscript
-import Deque from "@std/collections/deque.ms"
+import Deque from "@std/collections/deque.mn"
 
 fn main() Void {
     var steps = Deque[Int]()
@@ -234,4 +234,4 @@ Each of the three runs cleanup for the scopes it exits. Each iteration is its ow
 
 ## Cancellation
 
-A promise is cancelled at its next wait, so a loop that never waits is not stopped by cancellation or a timeout. Wait inside the loop, or return. Lint rule **MSL111** flags a `while true` loop in a module that imports `@std/concurrency/promise.ms` when its body neither waits nor exits.
+A promise is cancelled at its next wait, so a loop that never waits is not stopped by cancellation or a timeout. Wait inside the loop, or return. Lint rule **MSL111** flags a `while true` loop in a module that imports `@std/concurrency/promise.mn` when its body neither waits nor exits.

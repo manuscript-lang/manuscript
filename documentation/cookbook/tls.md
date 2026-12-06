@@ -11,16 +11,16 @@ For a local test, create a certificate and key with `openssl req -x509 -newkey e
 
 ## Serve HTTPS
 
-Save as `serve_tls.ms` and run `ms run serve_tls.ms -- server.pem server.key`. Giving `HttpServerOptions` a `tls` value serves HTTPS and negotiates HTTP/2 or HTTP/1.1.
+Save as `serve_tls.mn` and run `mn run serve_tls.mn -- server.pem server.key`. Giving `HttpServerOptions` a `tls` value serves HTTPS and negotiates HTTP/2 or HTTP/1.1.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    HttpExchange, HttpServerOptions, reply, text from "@std/net/http.ms",
-    serve from "@std/net/net.ms",
-    TlsOptions from "@std/net/tls.ms",
-    arguments from "@std/os/env.ms",
-    read_file from "@std/os/fs.ms",
+    HttpExchange, HttpServerOptions, reply, text from "@std/net/http.mn",
+    serve from "@std/net/net.mn",
+    TlsOptions from "@std/net/tls.mn",
+    arguments from "@std/os/env.mn",
+    read_file from "@std/os/fs.mn",
 )
 
 fn read_text(path String) String! {
@@ -45,16 +45,16 @@ fn main() Void! {
 
 ## Trust a private authority
 
-Save as `call_tls.ms` and run `ms run call_tls.ms -- server.pem` while the server runs. `roots_pem` replaces the system roots for this client, so only certificates that chain to it are accepted. The host name in the URL must match the certificate.
+Save as `call_tls.mn` and run `mn run call_tls.mn -- server.pem` while the server runs. `roots_pem` replaces the system roots for this client, so only certificates that chain to it are accepted. The host name in the URL must match the certificate.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    HttpClientOptions, HttpMethod, headers from "@std/net/http.ms",
-    http_client from "@std/net/net.ms",
-    TlsOptions from "@std/net/tls.ms",
-    arguments from "@std/os/env.ms",
-    read_file from "@std/os/fs.ms",
+    HttpClientOptions, HttpMethod, headers from "@std/net/http.mn",
+    http_client from "@std/net/net.mn",
+    TlsOptions from "@std/net/tls.mn",
+    arguments from "@std/os/env.mn",
+    read_file from "@std/os/fs.mn",
 )
 
 fn read_text(path String) String! {
@@ -72,15 +72,15 @@ fn main() Void! {
 
 ## Warn before a certificate expires
 
-Save as `expiry.ms`. `parse_certificates` reads every certificate in a PEM file; `not_after` is a `Timestamp`, and `difference` gives the time left as a `Duration`.
+Save as `expiry.mn`. `parse_certificates` reads every certificate in a PEM file; `not_after` is a `Timestamp`, and `difference` gives the time left as a `Duration`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    parse_certificates from "@std/net/tls.ms",
-    arguments from "@std/os/env.ms",
-    read_file from "@std/os/fs.ms",
-    now from "@std/time.ms",
+    parse_certificates from "@std/net/tls.mn",
+    arguments from "@std/os/env.mn",
+    read_file from "@std/os/fs.mn",
+    now from "@std/time.mn",
 )
 
 fn read_text(path String) String! {

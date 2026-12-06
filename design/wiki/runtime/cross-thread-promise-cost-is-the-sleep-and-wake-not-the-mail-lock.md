@@ -7,7 +7,7 @@ Spin (2026-11-16): the 20 us spin before every sleep cost a server thread more t
 
 Apply when: touching idle accounting in `src/runtime/core/isolate.c`, the scheduler wake in `sched.c`, or the reactor wait; a poster publishes its work, then unparks, then wakes if the target is flagged sleeping; a sleeper flags, then looks for work once more.
 Evidence: [`bench/perf/mailbox/README.md`](../../../bench/perf/mailbox/README.md).
-Verify: `ms run bench/perf/mailbox/main.ms -- 100000 5`; the remote-post promise fixtures never miss a sleeping scheduler.
+Verify: `mn run bench/perf/mailbox/main.mn -- 100000 5`; the remote-post promise fixtures never miss a sleeping scheduler.
 
 Pipes (2026-11-08): a pipe transfer between threads cost 5 to 10 times a same-thread one because every item took the one table lock of all pipes three times and, contended, each hand-over was a futex wait and wake. The table lock is now a spin lock (a few pointer moves under it) and a write answers `FULL` itself instead of a second `msrt_pipe_buffered` call; the same pipeline runs 0.075 s typically (was 0.14 s best, 0.5 to 1.4 s otherwise). Evidence: [`bench/perf/pipe-pipeline/README.md`](https://github.com/manuscript-lang/manuscript/blob/48b25d38/bench/perf/pipe-pipeline/README.md).
 

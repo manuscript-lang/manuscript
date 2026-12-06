@@ -35,4 +35,4 @@ A stable quicksort written in Manuscript (swaps only, ping-pong partition) took 
 
 Predicating every checked arm raised `guard-strcmp` by 12.2% instructions: its `n += 2` sat in a branch around one arm, well predicted, so the flag, select and guard were pure cost. Static cost cannot separate that from the sort partition (both arms compute); what does differ is shape. A branch around one arm usually guards a rare case; a choice between two computed arms is the data-dependent one. Predicated checks therefore apply only when both arms hold instructions; a triangle keeps its branch.
 
-Instruction counts (`tools/perf-counts.ms`, base against this change): `guard-image` +1.2% (inside the 3% bound), every other count within 0.05%, `guard-strcmp` unchanged. Sort partition at 1M records: 98 to about 88 ms.
+Instruction counts (`tools/perf-counts.mn`, base against this change): `guard-image` +1.2% (inside the 3% bound), every other count within 0.05%, `guard-strcmp` unchanged. Sort partition at 1M records: 98 to about 88 ms.

@@ -2,54 +2,54 @@
 
 ## Summary
 
-- Problem: a project is one `ms.toml` at one root; code cannot be split into packages inside one repository, and every `ms build` redoes all codegen after any edit.
-- Change: a root `ms.toml` with `[workspace] members`, path dependencies between members, one `ms.lock`; then a per-package object cache so an unchanged package is not recompiled.
+- Problem: a project is one `mn.toml` at one root; code cannot be split into packages inside one repository, and every `mn build` redoes all codegen after any edit.
+- Change: a root `mn.toml` with `[workspace] members`, path dependencies between members, one `mn.lock`; then a per-package object cache so an unchanged package is not recompiled.
 - Decision requested: approve the manifest shape (user-visible) and the staging; the object cache (stage 4) goes ahead only if its spike meets the gate below.
 
 ## Status
 
-Proposal, approved for stages 1 to 3 by the review lead and Chinmay, 2026-11-15; stage 1 built on `#4090`. Direction (Chinmay): "workspaces, and a way of organizing code and speeding up compile with packages". Builds on `design/proposals/packages.md` (git dependencies, effects) and the parked checking cache in `design/proposals/incremental-builds.md`. The packages thread owns the dependency table, `ms add/install/remove` and the resolver (`/mnt/project-files/packages/package-resolution.md`); this proposal adds to them and waits for manuscript#4090.
+Proposal, approved for stages 1 to 3 by the review lead and Chinmay, 2026-11-15; stage 1 built on `#4090`. Direction (Chinmay): "workspaces, and a way of organizing code and speeding up compile with packages". Builds on `design/proposals/packages.md` (git dependencies, effects) and the parked checking cache in `design/proposals/incremental-builds.md`. The packages thread owns the dependency table, `mn add/install/remove` and the resolver (`/mnt/project-files/packages/package-resolution.md`); this proposal adds to them and waits for manuscript#4090.
 
 ## Problem
 
 - `read_project` takes one manifest; `confinement_root` rejects imports that leave the project root, so a sibling directory cannot be a package.
-- A second `ms build` after a one-line edit repeats everything. Measured (release `ms`, `046790d5`, 4 cores, 40 directories x 25 files, 122k lines from the old compile-time generator, ported to current syntax, `MS_CACHE=off`):
+- A second `mn build` after a one-line edit repeats everything. Measured (release `ms`, `046790d5`, 4 cores, 40 directories x 25 files, 122k lines from the old compile-time generator, ported to current syntax, `MS_CACHE=off`):
 
 | Step | Time |
 | --- | --- |
-| `ms check` | 1.73 s |
-| `ms build --build-type Debug`, warm (check + lower 2.2 s, MIR optimize 0.2 s, Cranelift codegen 2.1 s, link 0.07 s) | 4.7 s |
-| `ms build` Release | 37.7 s |
+| `mn check` | 1.73 s |
+| `mn build --build-type Debug`, warm (check + lower 2.2 s, MIR optimize 0.2 s, Cranelift codegen 2.1 s, link 0.07 s) | 4.7 s |
+| `mn build` Release | 37.7 s |
 
 - The existing build cache (`crates/ms-build/src/cache.rs`) skips a no-change rebuild (0.02 s) but any edit invalidates all of it.
 
 ## Design
 
-**Manifest.** The root `ms.toml` lists members; each member has its own `ms.toml` with `[project]`.
+**Manifest.** The root `mn.toml` lists members; each member has its own `mn.toml` with `[project]`.
 
 ```toml
-# ms.toml at the repository root
+# mn.toml at the repository root
 [workspace]
 members = ["app", "libs/*"]
 ```
 
 ```toml
-# app/ms.toml
+# app/mn.toml
 [project]
 name = "app"
 source = "./src"
-entry = "./src/main.ms"
+entry = "./src/main.mn"
 
 [dependencies]
 "@util" = { path = "../libs/util" }
 "@pg" = { url = "https://github.com/acme/pg.git", tag = "v1" }
 ```
 
-- `members` are directories below the root; a trailing `/*` means every child directory holding an `ms.toml`. Nothing else (no `exclude`, no nested workspaces).
-- `path` is the fourth dependency form beside `tag`, `sha` and `version`: it must name a member, is never written to `ms.lock`, and is imported like any package (`@util/x.ms`). Confinement stays: a member's files and path targets lie inside the workspace root.
+- `members` are directories below the root; a trailing `/*` means every child directory holding an `mn.toml`. Nothing else (no `exclude`, no nested workspaces).
+- `path` is the fourth dependency form beside `tag`, `sha` and `version`: it must name a member, is never written to `mn.lock`, and is imported like any package (`@util/x.mn`). Confinement stays: a member's files and path targets lie inside the workspace root.
 - A member's own dependency names are private to it, as for fetched packages. Cycles between members are an error naming the cycle.
-- One `ms.lock` at the workspace root pins every git dependency of every member. The resolver takes all member manifests as roots and keys by resolved copy, so members that share a dependency share one copy.
-- Commands find the workspace by walking up from the member (or from `ms.toml` argument). `ms build|run|check|test|lint` inside a member act on it; at a root with no `[project]` they need `-p <name>` or `--workspace` (build each executable member, check/test/lint all). No default member.
+- One `mn.lock` at the workspace root pins every git dependency of every member. The resolver takes all member manifests as roots and keys by resolved copy, so members that share a dependency share one copy.
+- Commands find the workspace by walking up from the member (or from `mn.toml` argument). `mn build|run|check|test|lint` inside a member act on it; at a root with no `[project]` they need `-p <name>` or `--workspace` (build each executable member, check/test/lint all). No default member.
 
 **Effects.** Same rule as fetched packages: a member declares `effects` in `[project]`; an importing member must allow it under `[effects]`. One mechanism, no workspace exemption (open question 1).
 
@@ -83,8 +83,8 @@ entry = "./src/main.ms"
 
 ## Stages
 
-1. Workspace manifest, members, path dependencies, shared lock, commands; after the packages TOML PR and `ms add/install/remove` merge, with the resolver interface (a set of root manifests) agreed in writing with the packages thread. Gate: temp-workspace test on Linux, macOS, Windows CI.
-2. Docs, `ms init --workspace`, search_symbol, lint, diagram and LSP across members.
+1. Workspace manifest, members, path dependencies, shared lock, commands; after the packages TOML PR and `mn add/install/remove` merge, with the resolver interface (a set of root manifests) agreed in writing with the packages thread. Gate: temp-workspace test on Linux, macOS, Windows CI.
+2. Docs, `mn init --workspace`, search_symbol, lint, diagram and LSP across members.
 3. Content-stable symbol names and deterministic objects (own PR, reproducible builds): two builds of one source give identical objects.
 4. Object cache spike, built only if it passes: leaf-edit Debug rebuild at most 2.6 s on the workload, cold build and link at most 2% slower, byte-identical executable with the cache on, off and verify, and `MS_CACHE=verify` over the corpus in the nightly safety run, not on pull requests.
 5. Release (37.7 s) is the larger pain; not started here.

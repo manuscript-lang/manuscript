@@ -10,12 +10,12 @@ A `serve` handler runs on many threads and only reads what it captures, so it ca
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    promise from "@std/concurrency/promise.ms",
-    Pipe, ReadStream, pipe from "@std/io/io.ms",
-    fetch from "@std/net/fetch.ms",
-    HttpResponse, buffered, text from "@std/net/http.ms",
-    serve from "@std/net/net.ms",
-    expect_equal from "@std/test/test.ms",
+    promise from "@std/concurrency/promise.mn",
+    Pipe, ReadStream, pipe from "@std/io/io.mn",
+    fetch from "@std/net/fetch.mn",
+    HttpResponse, buffered, text from "@std/net/http.mn",
+    serve from "@std/net/net.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 // The one owner of the tally: it reads events until every writer has closed.

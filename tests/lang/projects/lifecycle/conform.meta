@@ -1,6 +1,6 @@
 // conform: tags=projects,testing,tier-stdlib
 // conform: phase=run
-// conform: entry=main.ms
+// conform: entry=main.mn
 // expect-exit: 0
 // expect-stdout: callable
 // expect-stdout: second

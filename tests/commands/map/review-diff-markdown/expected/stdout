@@ -7,7 +7,7 @@ In short: 2 functions can now print.
 
 ### 1. `perimeter` (new effect)
 
-src/shapes.ms:28
+src/shapes.mn:28
 
 - New.
 - Can now print (std.console.write) by calling core.print.

@@ -10,5 +10,5 @@ Decision (Chinmay, 2026-11-02): runtime objects have one owner and no reference 
 - **Close & fault safety:** A `Closeable` `move fn close() Void!` is idempotent across explicit close and scope exit; `List.set` and slot closes keep container/scratch storage valid across panics so guarded-task unwinds never double-close.
 
 Apply when: adding a lowering path that reads a moved local, closes a value, or emits `copy`/`clone` on an object or function type.
-Evidence: `src/compiler/own/moves.c`, `src/compiler/lower/lower_close.c`, `src/compiler/lower/lower_destructure.c`, [close-in-place fixture](../../../tests/lang/stdlib/close-in-place.ms), [resource_field_move fixture](../../../tests/checks/ownership-counts/resource_field_move.ms).
+Evidence: `src/compiler/own/moves.c`, `src/compiler/lower/lower_close.c`, `src/compiler/lower/lower_destructure.c`, [close-in-place fixture](../../../tests/lang/stdlib/close-in-place.mn), [resource_field_move fixture](../../../tests/checks/ownership-counts/resource_field_move.mn).
 Verify: `make leak-check`, `make count-check`, `make copy-check`, `make close-matrix`.

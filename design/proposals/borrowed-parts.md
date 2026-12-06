@@ -46,8 +46,8 @@ Before and after: a user `fn Deque.back() T?` and the built-in `List.last()` beh
 | Component | Change | Test |
 | --- | --- | --- |
 | `ms-check` ownership (`returns.rs`, `calls.rs`, `modes.rs`) | Delete `native_borrow_receiver`, `list_get`, `map_get`, `entry_get` and the name lists; read summaries and declarations only; `none` stops withdrawing | `crates/ms-check/tests/ownership/` cases from the table |
-| `stdlib/*.ms`, `stdlib/intrinsics.ms` | Bodies for `first`, `last`, `get`; declarations on body-less natives | stdlib fixtures, `make conform` |
-| `ms-lower` `borrow_shape.rs` | Key on the checker's `borrowed_reads` fact and the resolved symbol; choose shape only | `borrowed-container-reads.ms` |
+| `stdlib/*.mn`, `stdlib/intrinsics.mn` | Bodies for `first`, `last`, `get`; declarations on body-less natives | stdlib fixtures, `make conform` |
+| `ms-lower` `borrow_shape.rs` | Key on the checker's `borrowed_reads` fact and the resolved symbol; choose shape only | `borrowed-container-reads.mn` |
 | `ms-mir` `verify/types.rs`, `borrow_shape.rs` | Allow `opt.view` of a boxed payload as a pointer to the element; remove the copy fallback | `opt_lastuse.rs`, recursive-node fixture |
 | `documentation/core-language/types/references.md` | Replace the stdlib list with these rules | doc checks |
 

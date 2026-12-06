@@ -28,7 +28,7 @@ Linux x86-64 6.18.55, Intel Xeon Platinum 8573C, five exposed CPUs, four-CPU
 cgroup quota, 16 GiB memory limit. Rust 1.99.1 (`58cf8f9c3`, 2026-10-13),
 regex 1.13.1. Native libraries use Rust release optimization for
 `x86_64-unknown-linux-musl`. All generated programs explicitly select
-`MS_BACKEND=cranelift` and use `ms bench`'s default Release build type, which
+`MS_BACKEND=cranelift` and use `mn bench`'s default Release build type, which
 selects optimized MIR and Cranelift `speed`. There is no LLVM-backend comparison.
 
 One release compiler and identical source run against separate preserved native
@@ -36,7 +36,7 @@ archives and caches. Seven paired processes alternate before/after order. The in
 three timed samples per case; the predefined full recheck and focused comparisons
 take five. Each follows calibration. CPU 0 affinity is inherited
 by every producer. No local tests or builds run during timings. The in-program
-`@std/test/bench.ms` harness excludes compiler startup, program startup and input/regex
+`@std/test/bench.mn` harness excludes compiler startup, program startup and input/regex
 construction. The cached flag adds an allocation-free metadata scan during
 construction, stopping at the first name. Construction latency was not measured.
 
@@ -188,7 +188,7 @@ taskset -c 0 python3 bench/perf/compare_stdlib.py \
 
 For the initial narrower 16-case run or rejected name-scan experiment, use the
 retained benchmark/source snapshots and archive identities in the evidence
-folder. The final 20-case source is `regex_cardinality_bench.ms`. The external
+folder. The final 20-case source is `regex_cardinality_bench.mn`. The external
 allocation instructions include the complete harness and pinned standalone lock;
 that documented setup was built and all 72 trial rows per variant reproduced.
 

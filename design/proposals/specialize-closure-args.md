@@ -13,7 +13,7 @@ Implemented 2026-10-25; measured `list.callable_key` 1 ns/op vs `list.callable_k
 
 ## Problem
 
-- Measured at `e779cb18` with a `best(xs, key: Callable[[P], Int])` function over 100000 records (scratch bench, `ms run`, release):
+- Measured at `e779cb18` with a `best(xs, key: Callable[[P], Int])` function over 100000 records (scratch bench, `mn run`, release):
 
   | Variant | Time per call |
   | --- | --- |
@@ -24,7 +24,7 @@ Implemented 2026-10-25; measured `list.callable_key` 1 ns/op vs `list.callable_k
 - Cause (verified, `ms emit` of the program): the callee holds `copy %key; call.ind; drop` per element and carries the closure through loop block parameters. `inline_closures_in` (`crates/ms-mir/src/opt/inline.rs`) only resolves a `call.ind` whose callee value is the direct result of a `closure.new` in the same function, so it never fires inside `best`.
 - `inline_calls` does not help: a callee with a loop is inlined only when called from inside a loop and when it is under `BASE_THRESHOLD` (plus bonuses); real stdlib-style bodies exceed that, and raising it bloats every call site.
 - Precedent: `specialize_sort_thunks` already does this for one runtime sort thunk; the general mechanism replaces per-case special-casing (the Manuscript-bodied `sorted()` of #1302 needs one today).
-- Consumers: any Manuscript-bodied function taking a `Callable` (user code, `stdlib/streams.ms`, `stdlib/sorted.ms` `for_each`), and `min_by`/`max_by` from #1300 once moved to Manuscript (#1295).
+- Consumers: any Manuscript-bodied function taking a `Callable` (user code, `stdlib/streams.mn`, `stdlib/sorted.mn` `for_each`), and `min_by`/`max_by` from #1300 once moved to Manuscript (#1295).
 - Non-goals: closures that capture owned values, closure parameters that are consumed (`Own`), recursion through the closure parameter, interface (`call.method`) dispatch, and removing the sort-comparator special case from #1302 (not on main yet; follow up after it merges).
 
 ## Design
@@ -51,7 +51,7 @@ Before/after for `best` called with `lambda (p: P) -> Int: p.w * m`: the call be
 | Component | Change | Test |
 | --- | --- | --- |
 | `crates/ms-mir/src/opt/inline.rs` | `specialize_closure_args` step before `inline_calls`; alias-aware `inline_closures_in` and cleanup | `crates/ms-mir/tests/opt_inline.rs`: clone created and indirect call gone, loop-carried closure, captured value, two different lambdas, shared lambda reuses clone, owned capture left alone, recursion left alone, interpreter result equal before/after |
-| `bench/perf/stdlib/lists_bench.ms` | none for this change (no `max_by` on main yet); `bench/perf/` page gets a dated section with the scratch comparison | `make stdlib-bench` rerun |
+| `bench/perf/stdlib/lists_bench.mn` | none for this change (no `max_by` on main yet); `bench/perf/` page gets a dated section with the scratch comparison | `make stdlib-bench` rerun |
 | `ms-lower`, `ms-clif`, `ms-rt`, stdlib, formatter, LSP, docs | unchanged | `make conform`, e2e |
 
 ## Alternatives

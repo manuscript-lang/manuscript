@@ -15,18 +15,18 @@ Verdict: error. Sound.
 ## P2 CLI: config, files, network, one header per layer
 
 ```manuscript
-// src/main.ms
+// src/main.mn
 fn main() Unit! {                          // permitted everything
     cfg := try load("app.toml")
     try sync(cfg, host_tree(cfg.root))
 }
 
-// src/config.ms
-// ms: effect fs.read
+// src/config.mn
+// mn: effect fs.read
 fn load(path: String) Config! { ... }        // reaches fs.read: ok
 
-// src/sync.ms
-// ms: effect net.write
+// src/sync.mn
+// mn: effect net.write
 fn sync(cfg: Config, tree: FileTree) Unit! {
     for entry in try walk(tree) { try upload(cfg.url, try tree.read(entry.path, none)) }
 }
@@ -128,7 +128,7 @@ Verdict: both errors. Defaults must charge the caller, or a pure caller could hi
 
 ```manuscript
 fn price(item Item) Decimal {
-    info(f"pricing {item.id}")  // error: log.ms reaches console.write
+    info(f"pricing {item.id}")  // error: log.mn reaches console.write
 }
 ```
 Verdict: error, and every layer logs. Answer: `Logger` is an interface value made in `main` and passed down, so `price(log: Logger, item)` stays pure. Cost: a parameter per layer. Stage 0 counts how many functions log; if most do, the stdlib ships `Logger` first.
@@ -136,8 +136,8 @@ Verdict: error, and every layer logs. Answer: `Logger` is an interface value mad
 ## P10 Rooted tree in user code, no extra directive
 
 ```manuscript
-// src/rooted.ms
-// ms: effect fs.read
+// src/rooted.mn
+// mn: effect fs.read
 type RootedFs: root: String
 impl FileTree for RootedFs {
     fn read(path: String, max_bytes: Int?) Bytes! {
@@ -146,7 +146,7 @@ impl FileTree for RootedFs {
     fn children(...) ...
 }
 
-// src/report.ms
+// src/report.mn
 fn report(tree: FileTree) Text! {         // pure
     return try tree.read("a.txt", none)  // ok; read_file(...) here is an error
 }
@@ -183,7 +183,7 @@ Verdict: error. Rule added: implicit dispatch on a concrete type (`Equal`, `Hash
 ## P13 Sandboxed plugin
 
 ```manuscript
-// ms: effect fs.read
+// mn: effect fs.read
 fn run_plugin(input Bytes) Bytes! { ... }  // net.*, fs.write, process.* are errors
 ```
 Verdict: ok; a stdlib effect added later is denied until listed. Sound.

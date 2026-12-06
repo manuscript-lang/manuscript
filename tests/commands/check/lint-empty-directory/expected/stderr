@@ -1,1 +1,1 @@
-ms check --only lint: no .ms files found in docs
+mn check --only lint: no .mn files found in docs

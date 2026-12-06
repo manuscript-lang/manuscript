@@ -5,11 +5,11 @@
 - Problem: the checker and lowering decided behavior by spelling: native identity encoded in a
   string, diagnostics matched by message text, runtime facts by symbol prefix, primitives and time
   types by id text, `none`/`caller_site` by the name written.
-- Change: each fact is declared once (a resolution, a `Cause`, a runtime `// ms:` flag, a `Native`
+- Change: each fact is declared once (a resolution, a `Cause`, a runtime `// mn:` flag, a `Native`
   or `Builtin` tag) and every consumer reads it. Where a name must still be matched (the time
   types, `caller_site`, `core/panic`, the `Decimal` layout) it is matched in one place.
 - Decision requested: none; no syntax. Visible changes: a program's own `caller_site` or `none`
-  is no longer read as the library default, and a bad shift count panics from `math.ms`.
+  is no longer read as the library default, and a bad shift count panics from `math.mn`.
 
 ## Status
 
@@ -29,7 +29,7 @@ fn site(value: Int = caller_site()) Int:
 ```
 
 `site()` was lowered as the test library's call-site default, by name
-(`tests/e2e/testdata/accept/defaults-by-resolution.ms`).
+(`tests/e2e/testdata/accept/defaults-by-resolution.mn`).
 
 - Rewording a diagnostic changed which diagnostics were emitted: inference tested earlier
   messages with `starts_with("cannot infer ...")` and `message == "unknown binding X"`.
@@ -57,7 +57,7 @@ One rule: a fact is declared where the thing is defined, and every consumer read
 - `enum Native { Source, Contract, Extern { symbol, bundled }, Builtin(Name) }` on `Sym`,
   `Method` and `Info`. `bundled` is set when an embedded standard module declares the extern.
 - `Builtin` gains the primitive types and `Timestamp`, `Instant`, `Duration`; the primitive tag is
-  set when the type is made, the time tags when `@std/time.ms` registers its records.
+  set when the type is made, the time tags when `@std/time.mn` registers its records.
 - `Self` is `Builtin::SelfType`; derived `hash` requires `Builtin::Hashable`.
 
 ## Components touched
@@ -67,8 +67,8 @@ One rule: a fact is declared where the thing is defined, and every consumer read
 | `ms-syntax` diag | `Cause` on `Diagnostic` | checker golden diagnostics |
 | `ms-check` | `Native`, `Builtin` prims and time, `default_form`, causes, runtime facts from `rt_symbols.txt` | `cargo test -p ms-check`, conformance |
 | `ms-lower` | reads `Native`, `Builtin`, flags; `domain_of` and renames deleted | conformance run/test phases |
-| `ms-rt`, `ms-std-*` | `// ms:` flags and `//! ms: domain` | `cargo xtask symbols` diff |
-| `stdlib/*.ms` | shifts check their count in Manuscript; HTTP method passed as text | conformance |
+| `ms-rt`, `ms-std-*` | `// mn:` flags and `//! ms: domain` | `cargo xtask symbols` diff |
+| `stdlib/*.mn` | shifts check their count in Manuscript; HTTP method passed as text | conformance |
 | `xtask` | accepts the new flags | xtask tests |
 
 ## Alternatives

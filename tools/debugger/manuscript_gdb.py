@@ -1,7 +1,7 @@
 """GDB pretty-printers for Manuscript values.
 
 Load with `source tools/debugger/manuscript_gdb.py` (or from ~/.gdbinit). Programs built by
-`ms build` describe String, List[T], T?, records and enums as DWARF structs, so any value of
+`mn build` describe String, List[T], T?, records and enums as DWARF structs, so any value of
 those types, found through `print *(String*)$addr`, a struct member or a frame's memory, prints
 as the language shows it. Layout rules: `ms_rt_abi::StrVal` (strings), `ms_mir::layout`.
 """

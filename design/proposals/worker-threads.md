@@ -3,10 +3,10 @@
 ## Summary
 
 - Problem: a program uses one core. `TaskGroup` interleaves on one thread; CPU-bound work cannot scale.
-- Change: `WorkerGroup` in `@std/concurrency/workers.ms` runs a named top-level `def` on an OS thread with its own runtime state (an isolate: arena, scheduler, task tree, fault context, poller). Parent and worker talk over `Channel`s in both directions; the group joins or cancels workers at the end of `with`.
-- Transport: channel messages are JSON frames over an in-memory duplex byte pipe, written in Manuscript (`@std/io/channels.ms`, channels thread). No sockets for threads (sockets are for processes). Values are encoded, not moved between arenas.
-- Runtime (built, this branch): thread-local isolate state, one arena per isolate, per-task header blocks, per-isolate wake inboxes, worker spawn/cancel/join. Rust keeps only these primitives; `WorkerGroup`, `Worker` and the channel framing are `.ms`.
-- Decision requested: none outstanding for the runtime; the `.ms` surface waits on the channel API.
+- Change: `WorkerGroup` in `@std/concurrency/workers.mn` runs a named top-level `def` on an OS thread with its own runtime state (an isolate: arena, scheduler, task tree, fault context, poller). Parent and worker talk over `Channel`s in both directions; the group joins or cancels workers at the end of `with`.
+- Transport: channel messages are JSON frames over an in-memory duplex byte pipe, written in Manuscript (`@std/io/channels.mn`, channels thread). No sockets for threads (sockets are for processes). Values are encoded, not moved between arenas.
+- Runtime (built, this branch): thread-local isolate state, one arena per isolate, per-task header blocks, per-isolate wake inboxes, worker spawn/cancel/join. Rust keeps only these primitives; `WorkerGroup`, `Worker` and the channel framing are `.mn`.
+- Decision requested: none outstanding for the runtime; the `.mn` surface waits on the channel API.
 
 ## Status
 
@@ -14,7 +14,7 @@
 - Measured 2026-10-26 (Linux, 4 cores, 8 MiB body, local Python server, release build): 40 `fetch` calls take 0.52 s in one worker and 0.32 s across 2, 4 or 8 workers; the server, not the client, bounds the parallel runs. `fetch` works inside a worker; the old note that worker networking was unsafe is removed.
 - Direction (Chinmay, 2026-10-24): `worker_threads`-style model; separate proposals for threads and processes; dedicated group type; `Channel` uppercase; no user-facing "sendable" concept; Linux, macOS and Windows in every stage; 2 GiB default arena per worker; channels are bidirectional and in memory for tasks and workers (socketpair only for processes); majority of the work in Manuscript, small general Rust primitives.
 - Reversed since the first draft: raw-memory moves between arenas (replaced by JSON frames) and a result-returning `results()` (replaced by channels both ways).
-- Siblings: `design/proposals/taskgroup.md` (landed: `stdlib/tasks.ms`), `design/proposals/child-processes.md` (same group shape), channels (`design/proposals/channels.md`, PR #1185).
+- Siblings: `design/proposals/taskgroup.md` (landed: `stdlib/tasks.mn`), `design/proposals/child-processes.md` (same group shape), channels (`design/proposals/channels.md`, PR #1185).
 - Windows runtime paths (fiber header block via `msrt_isolate_hdr`, thread start) compile-checked only; CI is the first run.
 
 ## Problem
@@ -43,7 +43,7 @@
 ### Syntax and API (as built)
 
 ```manuscript
-import WorkerGroup, worker_channel from "@std/concurrency/workers.ms"
+import WorkerGroup, worker_channel from "@std/concurrency/workers.mn"
 
 fn hash_worker() Unit {
     var ch = worker_channel[String, Bytes]()
@@ -58,7 +58,7 @@ fn hash_all(chunks List[Bytes]) Result[List[String], WorkerError] {
 }
 ```
 
-- `WorkerGroup[In = Unit, Out = Unit]`: `Closeable`. `spawn(entry: Callable[[], Unit]) -> Result[Worker[In, Out], WorkerError]`. The starter's end is `worker.channel: Channel[In, Out]`; the worker takes the other with `worker_channel[Send, Receive]()` (`Channel` and `Transport` come from `@std/io/channels.ms`).
+- `WorkerGroup[In = Unit, Out = Unit]`: `Closeable`. `spawn(entry: Callable[[], Unit]) -> Result[Worker[In, Out], WorkerError]`. The starter's end is `worker.channel: Channel[In, Out]`; the worker takes the other with `worker_channel[Send, Receive]()` (`Channel` and `Transport` come from `@std/io/channels.mn`).
 - `entry` is a named top-level `def` with no parameters. The checker rejects anything else (lambda, local function, captured value) at the `spawn` call, because the entry crosses as a capture-free closure: the runtime copies its code pointer into a system block and rebuilds a closure in the worker's arena (one binary, so the pointer is valid in both). This replaces the earlier idea of passing the channel end as an entry parameter, which needed a generated typed thunk: `worker_channel` is an ordinary generic function, so no compiler support beyond the checker rule is needed.
 - `Worker.join()` closes the starter's end, waits, and returns `Result[Unit, WorkerError]` (`Faulted(report)`, `Cancelled`, `NotStarted`); later calls return the same outcome. `Worker.cancel()` raises the worker's cancel flag. Leaving `with` cancels, closes and joins every worker.
 - A fault in a worker does not end the program: it comes back from `join` as `Faulted(report)`. The group does not re-raise (decision changed from the first draft: the caller can choose, and a fault is data like a task's error).
@@ -104,11 +104,11 @@ flowchart LR
 | `crates/ms-rt` | `Process<T>` / `isolate_static!`, per-isolate arenas and remote free, header blocks, worker externs, token routing (done) | unit tests: remote free, worker run/fault/cancel; conform |
 | `crates/ms-clif`, LLVM path | header block via masked stack pointer (Windows: call) (done) | benchmark gate (`bench/perf`) |
 | `crates/ms-check` | named-def entry rule at `WorkerGroup.spawn` (done); JSON encodability is checked by `stringify`/`parse` at run time | `worker-entry-lambda` fixture |
-| `crates/ms-lower` / `ms-mir` | none: the entry is an ordinary capture-free closure | e2e `workers.ms` |
-| `stdlib/workers.ms` | `WorkerGroup`, `Worker`, `worker_channel`, `WorkerTransport` in Manuscript (done) | `make docs-check` |
+| `crates/ms-lower` / `ms-mir` | none: the entry is an ordinary capture-free closure | e2e `workers.mn` |
+| `stdlib/workers.mn` | `WorkerGroup`, `Worker`, `worker_channel`, `WorkerTransport` in Manuscript (done) | `make docs-check` |
 | `crates/ms-std-*` | statics classified; reactors per thread | per-crate tests |
 | `ms-syntax`, formatter, lint, LSP | unchanged (no syntax) | - |
-| Docs | core-language page, cheat sheet (`ms guide`), `crates/DESIGN.md` decision 4, `VISION.md`, `design/wiki/runtime/index.md` | `make repo-check`, `make book-check` |
+| Docs | core-language page, cheat sheet (`mn guide`), `crates/DESIGN.md` decision 4, `VISION.md`, `design/wiki/runtime/index.md` | `make repo-check`, `make book-check` |
 | Conformance | ordering, rejection, cancel, fault exit | `make conform` |
 
 ## Examples
@@ -154,7 +154,7 @@ flowchart LR
 1. Spike: done. Cranelift TLS is call-based; header blocks chosen; allocator TLS cost measured.
 2. Done: `Global<T>` split into `Process<T>` / `isolate_static!`; static audit for `ms-rt`.
 3. Done: per-isolate arenas with registry and remote free; per-isolate wake inboxes; header blocks with slot-aligned stacks; main as a task; worker spawn/cancel/join with unit tests (spawn, fault report, cancel, remote free).
-4. Done: checker rule (named-def entry), `WorkerGroup`/`Worker`/`worker_channel` in `stdlib/workers.ms`, `Global<T>` faults in a worker, conformance fixtures `workers.ms` and `worker-entry-lambda.ms`.
+4. Done: checker rule (named-def entry), `WorkerGroup`/`Worker`/`worker_channel` in `stdlib/workers.mn`, `Global<T>` faults in a worker, conformance fixtures `workers.mn` and `worker-entry-lambda.mn`.
 5. Done: in-memory duplex message pipe (`pipe.rs`) and the transport.
 6. Done on Linux: docs (`concurrency/workers.md`, `crates/DESIGN.md`, `VISION.md`, `design/wiki/runtime/index.md`), scaling (gate of 1.6x on two workers met). Open: green `make verify-full` on macOS and Windows.
 

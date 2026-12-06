@@ -18,4 +18,4 @@ An interface operation, an impl method and an inherent method may declare type p
 
 ## Evidence and alternatives
 
-Evidence: `max_by`/`min_by` move to `stdlib/lists.ms` (about 40 lines) and the Rust arm (about 100 lines) is deleted; e2e `list-predicates.ms` passes unchanged. Doing nothing leaves every method needing its own type parameter in Rust. Allowing generic operations through interface values would need per-instance method tables; not needed here and deferred.
+Evidence: `max_by`/`min_by` move to `stdlib/lists.mn` (about 40 lines) and the Rust arm (about 100 lines) is deleted; e2e `list-predicates.mn` passes unchanged. Doing nothing leaves every method needing its own type parameter in Rust. Allowing generic operations through interface values would need per-instance method tables; not needed here and deferred.

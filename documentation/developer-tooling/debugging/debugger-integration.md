@@ -5,15 +5,15 @@ weight = 1
 
 # Profiling and native debugging
 
-Use `ms run --profile` to find where a program spends CPU time. Build an unoptimized executable when you want to stop at a source line and follow execution with a native debugger. Start with the same input that reproduces the behavior you are investigating.
+Use `mn run --profile` to find where a program spends CPU time. Build an unoptimized executable when you want to stop at a source line and follow execution with a native debugger. Start with the same input that reproduces the behavior you are investigating.
 
 ## Prepare a repeatable workload
 
-Save this as `words.ms`. It splits a short line repeatedly and prints the number of words processed. The argument controls how much work to do:
+Save this as `words.mn`. It splits a short line repeatedly and prints the number of words processed. The argument controls how much work to do:
 
 <!-- manuscript-example: {"mode":"run","args":["2"],"stdout":"12\n"} -->
 ```manuscript
-import arguments from "@std/os/env.ms"
+import arguments from "@std/os/env.mn"
 
 fn count_words(text String) Int {
     return text.split(" ").length()
@@ -30,19 +30,19 @@ fn main() Void {
 ```
 
 ```sh
-ms run words.ms -- 2
+mn run words.mn -- 2
 ```
 
 ```text
 12
 ```
 
-For your own application, use its real entry point and representative data. `ms run --profile` runs `main`, not test or benchmark blocks.
+For your own application, use its real entry point and representative data. `mn run --profile` runs `main`, not test or benchmark blocks.
 
 ## Capture a profile {#profiling-with-ms-profile}
 
 ```sh
-ms run --profile words.ms --out-dir capture --top 10 -- 1000000
+mn run --profile words.mn --out-dir capture --top 10 -- 1000000
 ```
 
 The program prints `6000000`, followed by a summary of sampled functions and the bundle location. `capture` must be a new directory; choose another name for the next run. The default build is optimized `Release`, so you profile the code you would ship. Arguments after `--` reach the program, and the command returns the program's exit status.
@@ -74,7 +74,7 @@ The bundle keeps the executable and data for further investigation:
 CPU samples show where time goes, not who asks for memory. Add `--allocs` to also sample allocations:
 
 ```sh
-ms run --profile words.ms --out-dir capture --allocs
+mn run --profile words.mn --out-dir capture --allocs
 ```
 
 The report then lists the functions that allocate most, in allocations and bytes, and the bundle adds `allocs.txt`, `allocs.folded` (stacks weighted by allocation count) and `allocs.folded.bytes` (weighted by bytes). A sample is a stack walk on every 128th allocation (set `MS_PROFILE_ALLOC_PERIOD` to change it; `1` counts every allocation), so counts are scaled estimates. Only the program's main thread is sampled.
@@ -85,10 +85,10 @@ Use `--json` when another tool needs the versioned result instead of terminal pr
 
 ## Stop at a source line with LLDB
 
-Use an installed [LLDB](https://lldb.llvm.org/use/tutorial.html) and keep `words.ms` beside your working directory. Build without optimization so source stepping follows the program more closely:
+Use an installed [LLDB](https://lldb.llvm.org/use/tutorial.html) and keep `words.mn` beside your working directory. Build without optimization so source stepping follows the program more closely:
 
 ```sh
-ms build words.ms --build-type Debug -o words
+mn build words.mn --build-type Debug -o words
 ./words 2
 ```
 
@@ -106,7 +106,7 @@ lldb ./words
 At the LLDB prompt, set a file/line breakpoint on the return statement inside `count_words` (line 4 in the file above), confirm that it has a resolved location, then run a small input:
 
 ```text
-breakpoint set --file words.ms --line 4
+breakpoint set --file words.mn --line 4
 breakpoint list
 run 2
 ```
@@ -124,7 +124,7 @@ continue
 
 The final `continue` lets the program finish and print `12`. File/line breakpoints select your code directly; a breakpoint named `main` can instead select the native startup wrapper. Generated symbol names may have suffixes, so do not guess them from Manuscript declarations. If a breakpoint has no locations, check the filename and line against the source used for that build and rebuild after edits.
 
-With [GDB](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Sample-Session.html), start `gdb ./words`, then use `break words.ms:4`, `run 2`, `backtrace`, `list`, `finish`, `next`, `disable breakpoints`, and `continue` for the same workflow.
+With [GDB](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Sample-Session.html), start `gdb ./words`, then use `break words.mn:4`, `run 2`, `backtrace`, `list`, `finish`, `next`, `disable breakpoints`, and `continue` for the same workflow.
 
 ## What source information is available {#source-attribution}
 
@@ -155,6 +155,6 @@ expression -- *(struct Shape*)$sp
 
 On Windows, GDB and LLDB read the DWARF in the `.exe` and use the same helpers. Debuggers that need a PDB (Visual Studio, WinDbg) cannot read the type information, because the compiler does not emit a PDB. The decoding rules live in `tools/debugger/manuscript_values.py`, which `tools/debugger/test_values.py` tests without a debugger. In LLDB, name a list type with the script API (`frame variable`, `expression`), not a cast, since the name contains brackets.
 
-On macOS, keep the adjacent `words.dSYM` bundle with the executable. `ms build` creates it when `dsymutil` is available; without it the executable runs but source line lookup is unavailable. On Windows, name the output `words.exe` and use a debugger that can read DWARF. Linux keeps the line information in the executable itself.
+On macOS, keep the adjacent `words.dSYM` bundle with the executable. `mn build` creates it when `dsymutil` is available; without it the executable runs but source line lookup is unavailable. On Windows, name the output `words.exe` and use a debugger that can read DWARF. Linux keeps the line information in the executable itself.
 
 To investigate which functions can call each other before running, open an [interactive code map](../implementation.md#interactive-code-map). To compare an optimization with repeatable measurements, use [benchmarks](../testing.md#benchmark-your-code).

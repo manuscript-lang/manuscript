@@ -33,7 +33,7 @@ Verdict legend: ✅ works as proposed · ⚠️ works with a documented rule · 
 | `sockaddr_un.sun_path[108]` | fixed array in a struct | ❌ fixed arrays |
 | `errno` after any of the above | needed for nearly every call | ❌ must be in stage 1, not later |
 | glibc newer than 2.28 (`close_range`, `pidfd_*` wrappers) | stub table rejects | ⚠️ link error must say "newer than glibc 2.28"; `syscall` works around |
-| `pthread_create(..., fn, arg)` | fn runs on a new OS thread | ❌ crashes: compiled code masks the frame address to find its stack region (`emit_llvm.ms:452`) |
+| `pthread_create(..., fn, arg)` | fn runs on a new OS thread | ❌ crashes: compiled code masks the frame address to find its stack region (`emit_llvm.mn:452`) |
 
 ## macOS-specific
 
@@ -47,14 +47,14 @@ Verdict legend: ✅ works as proposed · ⚠️ works with a documented rule · 
 | CoreFoundation `CFStringCreateWithCString` / `CFRelease` | Create rule → owned extern type with `close` = `CFRelease`; Get rule → `&T` with `hold` | ✅ ownership modes fit refcounting well |
 | `kqueue` / `struct kevent` | fixed layout, `udata` pointer | ✅ |
 | `mach_absolute_time`, `mach_timebase_info(var info)` | plain | ✅ |
-| Linking Metal | `sdk_stubs.ms` writes stubs only for Security, CoreFoundation, SystemConfiguration | ❌ needs `-framework NAME` and stubs for any framework |
+| Linking Metal | `sdk_stubs.mn` writes stubs only for Security, CoreFoundation, SystemConfiguration | ❌ needs `-framework NAME` and stubs for any framework |
 | `dispatch_async` | block on another thread | ❌ foreign-thread callbacks |
 
 ## Windows-specific
 
 | Call | Finding | Verdict |
 | --- | --- | --- |
-| `CreateFileW` | UTF-16 paths | ⚠️ add `c_wstr` (`Ptr[UInt16]`) to `@std/c.ms` |
+| `CreateFileW` | UTF-16 paths | ⚠️ add `c_wstr` (`Ptr[UInt16]`) to `@std/c.mn` |
 | `GetLastError` | must be read right after the call, like errno | ❌ stage 1, same mechanism |
 | `HANDLE`, `CloseHandle` | extern type + `close` | ✅ |
 | `long` = 32-bit | `CLong` per target | ✅ |
@@ -86,7 +86,7 @@ Verdict legend: ✅ works as proposed · ⚠️ works with a documented rule · 
 | Fixed arrays (`sun_path[108]`) | `Array[T, N]` (language addition, flattened in shapes) |
 | Per-target layouts (`epoll_event`, `struct stat`) | `os()`/`arch()` folded at compile time; one record per target, picked by a branch; packed fields split |
 | Unions (`epoll_data`, `sockaddr`) | the member the program uses; one extern per variant passed; no casts |
-| Linking libraries and frameworks | `[link]` in `ms.toml`; macOS `-U` dynamic lookup plus install names; Windows import libraries written by the linker step |
+| Linking libraries and frameworks | `[link]` in `mn.toml`; macOS `-U` dynamic lookup plus install names; Windows import libraries written by the linker step |
 | Foreign-thread callbacks (pthreads, dispatch, Metal, audio) | `CFn` only from thread-free functions (inferred): no runtime, so any thread is safe |
 | Faults or cancellation through C frames | cannot happen: thread-free callbacks never fault into the runtime (overflow aborts) |
 | io_uring atomics | `Ptr` atomics |
@@ -111,6 +111,6 @@ Every rule was checked for something the compiler decides that the code does not
 | varargs default promotions | `Float32` silently becomes `double` | only promoted types allowed after `...` |
 | `os()` dropping branches | looked like an optimization that decides linking | stated language rule: `os()`/`arch()` are target constants; other branches are type-checked, not compiled |
 | macOS `-U` dynamic lookup, generated stubs | symbol bound to whatever library has it at run time | real SDK and import libraries; the linker binds and reports duplicates |
-| `.pointer()` borrow | unclear if copies escape | ordinary borrow; storing it is rejected today (verified with `ms check`); escaping needs `.clone()` |
+| `.pointer()` borrow | unclear if copies escape | ordinary borrow; storing it is rejected today (verified with `mn check`); escaping needs `.clone()` |
 
 Still decided by the compiler, on purpose, because the C ABI fixes them and the code cannot get them wrong: register and stack placement of arguments, narrow-int extension, hidden struct-return pointers, the LLVM adapter Cranelift uses for those, and how a `c_fn` callback is entered (no runtime; a fault aborts).

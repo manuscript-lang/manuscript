@@ -6,7 +6,7 @@ ns per call of a one-method interface in a 50 M iteration loop: a direct loop, a
 
 ```sh
 cargo xtask runtime && cargo build --release --locked -p ms-cli
-target/release/ms build bench/perf/iface/main.ms -o /tmp/iface
+target/release/ms build bench/perf/iface/main.mn -o /tmp/iface
 /tmp/iface   # one line per case: name, ns per call, checksum
 ```
 

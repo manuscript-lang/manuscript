@@ -5,7 +5,7 @@
 - Problem: "is this plain data?" was answered by three unrelated checks (`clonable`, `without_json_form`, `holds_resource`), none of which reached a generic `T`. A generic `show[T]` that calls `json.stringify` on a `FileHandle` checked clean and dropped the value at run time.
 - Change: one computed bound `Data`, derived like `Clonable` (nothing to implement, no marker syntax). `T` is `Data` unless some part of it is a resource, behavior, or runtime handle. `json.parse`/`stringify` and the message types of workers and processes take `T: Data`; `without_json_form` and the message checks in `check_shared_use` are deleted.
 - No negative marker: every exclusion already has a declaration site (`impl Closeable`, `extern type`, function and interface types).
-- Companion changes: functions stop being `Clonable` (a list of lambdas still works); natives declare `Data` in `stdlib/*.ms` with `impl Data for X:`; `Queue`, `Deque` and `PriorityQueue` stop requiring `Clonable` for what they never copy.
+- Companion changes: functions stop being `Clonable` (a list of lambdas still works); natives declare `Data` in `stdlib/*.mn` with `impl Data for X:`; `Queue`, `Deque` and `PriorityQueue` stop requiring `Clonable` for what they never copy.
 - Cost: one function in `ms-check`, one parser rule (`interface Name: ...`, standard library only), `T: Data` on stdlib declarations. No runtime, MIR, or ABI change.
 
 ## Status
@@ -17,7 +17,7 @@
 ## Problem
 
 - Resources are `Closeable`: `closeable()` and class `Resource` (`ownership/classify.rs`). `FileHandle`, `Connection`, `Listener`, `Process` and the rest are `impl Closeable`; `ReadStream`/`WriteStream` are interfaces declaring `close()`.
-- `without_json_form` ran only at three spawn sites, skipped type variables, and never asked about `Closeable`. `clonable` allowed functions against the `core.ms` doc. `json.parse[T]`/`stringify[T]` had no bound, and `ms-lower/src/json.rs` omitted a value with no JSON form silently.
+- `without_json_form` ran only at three spawn sites, skipped type variables, and never asked about `Closeable`. `clonable` allowed functions against the `core.mn` doc. `json.parse[T]`/`stringify[T]` had no bound, and `ms-lower/src/json.rs` omitted a value with no JSON form silently.
 - Non-goals: must-consume, effects, changing `Closeable`, transferring handles between processes, changing rendering (`"{x}"` stays total).
 
 ## Design
@@ -53,7 +53,7 @@
 - Functions are not `Clonable`. A function type does not record what a closure captured, so a copy could duplicate a resource. `List[fn() Int]` still builds, appends, iterates and calls; only `.clone()` on it is refused. `Queue` never cloned, so its bound is dropped; `PriorityQueue.peek` returns `ref Optional[T]` and drops `Clonable`; `Deque.pop_front`/`pop_back` move out with `List.replace`, and `to_list` (the one clone) moves to `interface DequeCopy[T: Clonable]`.
 - `SortedMap`, `SortedSet` and `SortedEntry` still require `Clonable` (they clone keys and values), so a sorted collection of functions no longer compiles; nothing uses one.
 - Natives declare `Data` next to their type: `impl Data for Bytes:`, and the same for `Decimal`, `BigInt`, `Duration`, `Timestamp`, `IpAddress`, `Cidr`. The Rust list of data natives is gone.
-- Fixtures that tested the old lenient behavior changed by design in `tests/e2e/testdata/stdlib/json.ms`: function and `Instant` fields, interface values, every `Map` and `Set`, `parse[fn() Int]` and a record with a function field are now compile errors (reject fixtures `data-*.ms`). `strict` and the `stringify` doc now describe only `Unit` and `none`.
+- Fixtures that tested the old lenient behavior changed by design in `tests/e2e/testdata/stdlib/json.mn`: function and `Instant` fields, interface values, every `Map` and `Set`, `parse[fn() Int]` and a record with a function field are now compile errors (reject fixtures `data-*.mn`). `strict` and the `stringify` doc now describe only `Unit` and `none`.
 
 ## Components touched
 
@@ -61,9 +61,9 @@
 | --- | --- | --- |
 | `ms-check/contracts.rs` | `data_blocker`, `Data` in `satisfies`/`implements`/`property_in`, `Kind::Function` not `Clonable`, marker-impl evidence, message | reject/accept e2e fixtures |
 | `ms-check/calls.rs` | delete `without_json_form`, `mentions_shared`, message checks; keep the `Shared.take` guard | existing worker/process fixtures |
-| `ms-check/checker.rs`, `stdlib.rs` | empty interface only in stdlib; marker impls skipped by the native binder | `reject/empty-interface.ms`, `reject/data-impl.ms` |
+| `ms-check/checker.rs`, `stdlib.rs` | empty interface only in stdlib; marker impls skipped by the native binder | `reject/empty-interface.mn`, `reject/data-impl.mn` |
 | `ms-syntax/parser.rs` | `interface Name: ...` | stdlib build |
-| `stdlib/*.ms` | `interface Data`, bounds, `impl Data for`, queue and deque | e2e suite |
+| `stdlib/*.mn` | `interface Data`, bounds, `impl Data for`, queue and deque | e2e suite |
 | `documentation/core-language/types/generics.md` | `Data` row | `make docs-check` |
 | `ms-lower`, MIR, codegen, `ms-rt`, formatter | unchanged | existing |
 
@@ -77,7 +77,7 @@
 
 ## Open questions
 
-1. Stage 3b is done: `contains`, `index_of`, `last_index_of`, `distinct`, `to_set`, and `join` are bounded interfaces in `stdlib/collections.ms` (`ListSearch`, `ListDistinct`, `ListToSet`, `ListJoin`), and the `receiver_requirements` table and `native_receiver_available` are gone. `join` is one interface implemented for `List[String]` and for `List[Int]`, as `ListFloat32Sum` is for `List[Float32]`. `to_set` also requires `Clonable`, as `MapUpdate` does. `distinct` keeps its `Equal` bound and its hashed runtime path through `extern fn msrt_list_distinct[T]`, which lowering routes like the old native method, so it stays at native speed.
-2. `Equal`/`Hashable`/`Clonable`/`Comparable` for natives declared in `.ms`: they have operations, so they need a bodyless declaration form first.
+1. Stage 3b is done: `contains`, `index_of`, `last_index_of`, `distinct`, `to_set`, and `join` are bounded interfaces in `stdlib/collections.mn` (`ListSearch`, `ListDistinct`, `ListToSet`, `ListJoin`), and the `receiver_requirements` table and `native_receiver_available` are gone. `join` is one interface implemented for `List[String]` and for `List[Int]`, as `ListFloat32Sum` is for `List[Float32]`. `to_set` also requires `Clonable`, as `MapUpdate` does. `distinct` keeps its `Equal` bound and its hashed runtime path through `extern fn msrt_list_distinct[T]`, which lowering routes like the old native method, so it stays at native speed.
+2. `Equal`/`Hashable`/`Clonable`/`Comparable` for natives declared in `.mn`: they have operations, so they need a bodyless declaration form first.
 3. A `JsonDecode` hook so a custom `JsonEncode` round-trips; until then row 8 trusts the codec.
 4. `opaque` types (#1853) are not `Data` once that lands: add the case to row 7 there.

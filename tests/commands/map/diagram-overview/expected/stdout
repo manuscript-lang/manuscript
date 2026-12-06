@@ -1,4 +1,4 @@
 OVERVIEW VIEW: modules, their effects, and how many calls cross between them
-src/main.ms  [entry]  1 fn, 1 test  effects: std.console.write
-  -> src/shapes.ms  (2 calls)
-src/shapes.ms  3 fn, 2 types  effects: none
+src/main.mn  [entry]  1 fn, 1 test  effects: std.console.write
+  -> src/shapes.mn  (2 calls)
+src/shapes.mn  3 fn, 2 types  effects: none

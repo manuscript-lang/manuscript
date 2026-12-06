@@ -7,7 +7,7 @@ weight = 2
 
 Store a function in a binding or pass it as an argument. Anonymous functions use `fn`; the type is `fn(T) U`. A closure borrows or owns the bindings it captures.
 
-Save as `callback.ms` and run `ms run callback.ms`:
+Save as `callback.mn` and run `mn run callback.mn`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"2\n"} -->
 ```manuscript
@@ -177,8 +177,8 @@ Open a resource inside the callback that uses it:
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    Bytes from "@std/bytes.ms",
-    open from "@std/os/fs.ms",
+    Bytes from "@std/bytes.mn",
+    open from "@std/os/fs.mn",
 )
 
 fn notes_reader(move path String) fn() Bytes! {

@@ -7,7 +7,7 @@ N=${1:-5}
 MS=${MS:-ms}
 D=$(dirname "$0")
 T=$(mktemp -d)
-"$MS" build "$D/sort.ms" -o "$T/ms" >/dev/null
+"$MS" build "$D/sort.mn" -o "$T/ms" >/dev/null
 rustc -O "$D/sort.rs" -o "$T/rs" 2>/dev/null
 i=0
 while [ "$i" -lt "$N" ]; do

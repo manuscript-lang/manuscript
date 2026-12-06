@@ -1,6 +1,6 @@
 # Self-hosting the Manuscript compiler and minimizing the C runtime
 
-* Status: **Approved (Stage 0 implemented)** (2026-12-01, checked at `b1495fa3` / `2026.12.0`; skeptical review findings applied; Stage 0 shims, `ms-bootstrap.lock`, `tools/gen-abi.ms`, and benchmarks verified)
+* Status: **Approved (Stage 0 implemented)** (2026-12-01, checked at `b1495fa3` / `2026.12.0`; skeptical review findings applied; Stage 0 shims, `ms-bootstrap.lock`, `tools/gen-abi.mn`, and benchmarks verified)
 * Authors: Antigravity
 * Implementation: `self-host/stage0-foundation` (Stage 0 PR)
 * Direction: Do not port C mistakes into Manuscript; bootstrap from `2026.12.0`; keep zero perf/memory regression; port the runtime into Manuscript to shrink the unverified C black box and prepare for formal verification (owner direction, 2026-11-30).
@@ -14,7 +14,7 @@
 ## Motivation
 
 - **Unverified C surface (measured at `2e0271a9`):** Compiler/tooling/LSP/CLI is **150,513 lines** (`compiler/` 117,134; `tooling/` 14,698; `lsp/` 6,740; `cli/` 11,941). `src/runtime/` is **67,723 lines** (`std/` 41,573; `core/` 19,884; `sys/` 2,909; `io/` 2,151; `entry/` 1,206), plus `base/` (8,621) and `abi/` (402).
-- **Verifiability gap (verified):** Every `extern fn` into `src/runtime/` is opaque to Manuscript's type, ownership, and effect checkers and to `ms map`. Over half of `src/runtime/` is pure protocol, codec, and algorithmic code (`http`/`h2` 8,091; `bignum`/`decimal` 4,524; `archive`/`compress` 2,327; `json` 2,284; `regex` 1,345; `string`/`unicode`/`sort`) that can be verified directly as Manuscript source.
+- **Verifiability gap (verified):** Every `extern fn` into `src/runtime/` is opaque to Manuscript's type, ownership, and effect checkers and to `mn map`. Over half of `src/runtime/` is pure protocol, codec, and algorithmic code (`http`/`h2` 8,091; `bignum`/`decimal` 4,524; `archive`/`compress` 2,327; `json` 2,284; `regex` 1,345; `string`/`unicode`/`sort`) that can be verified directly as Manuscript source.
 - **Opportunity to retire C compiler debt (verified):** Rewriting the compiler fixes raw-AST `own`/`lower` drift, whole-program recompilation, multi-round MIR passes, and comment-scraped native signatures instead of porting them verbatim.
 - **Non-goals:** Replacing in-process LLVM (`Release`), in-process Cranelift (`Debug`), or child-process `lld`; exposing `unsafe` or raw pointers in user Manuscript; retiring C `ms` before Stage 2 == Stage 3 parity on all six platforms.
 
@@ -24,7 +24,7 @@
 
 1. **Packed SoA typed HIR & MIR (no IR explosion):** C `check` annotates raw AST nodes in `MsFacts` (`src/compiler/check/program.h:61`), causing `own`/`lower` shape disagreements (12 of 18 recent bug-bash memory-safety/ICE fixes; `design/proposals/unified-own-facts.md:9`). Lower `check` directly into fixed-width packed SoA arrays (`tags: List[UInt8]`, `a`/`b: List[UInt32]`, contiguous `extra: List[UInt32]` side pool, cold `spans: List[Span]` — ~9–16 bytes/node, zero per-node heap allocations, O(1) random access, bulk-free drops).
 2. **CFG-backed ownership without `own`/`lower` drift:** Run move, borrow, look, and drop analysis on the canonical HIR/pre-elaboration CFG with explicit place operations instead of splitting AST `compiler/own` from MIR `mir_elab`.
-3. **Textual stdlib compiled on demand + incremental local cache:** Ship textual `src/stdlib/*.ms` (1.52 MiB) plus a tiny export index (matching `std_index_gen.c`) so `ms search`, `ms lsp`, and diagnostics always have exact source. Compile reached stdlib and user modules on demand into compact SoA HIR/MIR, with an optional local compiler-version-tagged binary cache (`ModuleSummary` + `MIR`) for incremental rebuilds and Z3 proof caching (canonical text printers stay for `--emit`, diffs, and debugging).
+3. **Textual stdlib compiled on demand + incremental local cache:** Ship textual `src/stdlib/*.mn` (1.52 MiB) plus a tiny export index (matching `std_index_gen.c`) so `mn search`, `mn lsp`, and diagnostics always have exact source. Compile reached stdlib and user modules on demand into compact SoA HIR/MIR, with an optional local compiler-version-tagged binary cache (`ModuleSummary` + `MIR`) for incremental rebuilds and Z3 proof caching (canonical text printers stay for `--emit`, diffs, and debugging).
 4. **Two-pass MIR optimizer over flat indexed MIR:** Build directly around one dominator-order forward pass, one backward liveness/ownership sweep, bottom-up inlining, and template-once fast paths with incremental use counts (`design/proposals/two-pass-optimizer.md:18-21`).
 5. **Single-source ABI & native-signature schema:** Replace CMake regex scraping of `ms-sig:`/`ms-op:`/`ms-repr:` comments (`cmake/EmbedNativeSigs.cmake`) and C-only `src/abi/*.h` with one schema generating C kernel headers and Manuscript tables.
 
@@ -45,10 +45,10 @@ Split `src/runtime/` (67,723 lines) into three tiers, shrinking unverified C fro
   - `src/compiler/emit_cl/cranelift_shim.{h,c}` (`ms_cranelift_shim`): `cl*`/`cl_fn*` cross as opaque `UInt64` handles (avoiding `extern type` `msrt_obj_release`), value handles as `UInt32`/`UInt64`, arrays as flat `List`/`Bytes`.
 - **Stdlib perf/memory APIs (verified on `main` at `b1495fa3`):** `#7520` and `#7521` already landed `List.clear`/`truncate`/`append_all`/`drain`, `Map.reserve`, `Set.reserve`, `Bytes.into_string`, `String.into_bytes`, and `BytesBuilder.reserve`/`clear`/`length`/`view`/`get`/`set`/`drain_string`; only `List.reserve` (backing `msrt_list_reserve` already exists in `src/runtime/core/list.h:46`) remains if needed.
 - **Stage 0 measurements (measured on Linux x86_64 with `v2026.11.0`):**
-  1. **50k-line (101-file) synthetic workspace:** `ms check --only types` 0.68 s / 65 MB RSS; `Debug` (Cranelift) 5.61 s / 280 MB RSS; `Release` (LLVM) 44.94 s / 1,134 MB RSS.
+  1. **50k-line (101-file) synthetic workspace:** `mn check --only types` 0.68 s / 65 MB RSS; `Debug` (Cranelift) 5.61 s / 280 MB RSS; `Release` (LLVM) 44.94 s / 1,134 MB RSS.
   2. **CLI link footprint (`ms_runtime` vs C `ms`):** 6.31 MB vs 5.59 MB binary; `--version` 15 ms / 9.4 MB RSS vs 3 ms / 9.4 MB RSS; **707 OpenSSL/curl symbols** still linked despite no `net`/`http`/`tls` import (track dead-stripping before cutover).
-  3. **End-to-end FFI shims:** Both `ms_llvm_shim` (single + 4× parallel `promise`, 520 B ELF) and `ms_cranelift_shim` (600 B ELF) verified live via `v2026.11.0` `ms build --link` in Debug and Release.
-  4. **ABI codegen (`tools/gen-abi.ms`):** Generates type-checked `abi.ms` (105 lines) and `native_sigs.ms` (918 lines) from `src/abi/*.h` and `src/runtime/**/*.h` with `--check` drift verification.
+  3. **End-to-end FFI shims:** Both `ms_llvm_shim` (single + 4× parallel `promise`, 520 B ELF) and `ms_cranelift_shim` (600 B ELF) verified live via `v2026.11.0` `mn build --link` in Debug and Release.
+  4. **ABI codegen (`tools/gen-abi.mn`):** Generates type-checked `abi.mn` (105 lines) and `native_sigs.mn` (918 lines) from `src/abi/*.h` and `src/runtime/**/*.h` with `--check` drift verification.
 
 ### 4. Lock-free parallel compilation pipeline
 
@@ -84,7 +84,7 @@ Stage 0 (pinned release ms) --builds--> Stage 1 (ms1) --builds--> Stage 2 (ms2) 
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `src/abi/`, `tools/gen-abi.ms`, `cmake/EmbedNativeSigs.cmake` | Unified ABI & native-sig schema generating C kernel headers + `.ms` tables + stdlib index | `ctest`, `repo-check` drift check |
+| `src/abi/`, `tools/gen-abi.mn`, `cmake/EmbedNativeSigs.cmake` | Unified ABI & native-sig schema generating C kernel headers + `.mn` tables + stdlib index | `ctest`, `repo-check` drift check |
 | `src/compiler/{llvm,emit_cl}` | Standalone `extern fn`-callable `llvm_shim.c` and `cranelift_shim.c` | C unit test + `--link` smoke test |
 | `compiler/` (new workspace) | Clean-slate Manuscript compiler (`syntax`..`cli` with typed HIR, summaries, two-pass `opt`) | Differential tests vs released `ms`; `conform`, `lsp_*`, `leak_check` |
 | `src/stdlib/`, `src/runtime/{std,core}` | Port Tier 1–2 runtime modules into verified Manuscript; shrink C to minimal micro-kernel | `conform`, `leak_check`, `bench/perf/` parity |
@@ -107,5 +107,5 @@ Stage 0 (pinned release ms) --builds--> Stage 1 (ms1) --builds--> Stage 2 (ms2) 
 ## Open questions
 
 1. **Runtime kernel boundary (Tier 3, after compiler cutover):** Should we (a) keep a ~8k–12k-line auditable C micro-kernel for raw memory, `List`/`Map`/`Set` backing stores, scheduler/stack-switch, fault unwind, and OS/OpenSSL/curl wrappers (no unsafe Manuscript dialect), or (b) add compiler-internal-only raw-memory/atomic intrinsics so `List`/`Map`/`Set` and scheduler logic also move to Manuscript (shrinking C to ~3k–5k lines of OS/stack-switch/C-lib glue)? *Recommendation:* Start with (a) in Stage 4 to eliminate ~85% of runtime C with zero language additions, then evaluate (b) once the compiler is self-hosted.
-2. **No-regression enforcement gate:** Hard gate on ≤ 1.0× C `ms` wall time and peak RSS on `conform` + 70k-line workspace builds, zero `bench/perf/` regression on every ported runtime module, and `--gc-sections` stripping unused OpenSSL/curl code from `ms`. Should we track peak RSS automatically in `tools/scaling-check.ms` / CI? *Recommendation:* Yes — add wall-time + peak-RSS baselines in Stage 0 before Stage 1 begins.
+2. **No-regression enforcement gate:** Hard gate on ≤ 1.0× C `ms` wall time and peak RSS on `conform` + 70k-line workspace builds, zero `bench/perf/` regression on every ported runtime module, and `--gc-sections` stripping unused OpenSSL/curl code from `ms`. Should we track peak RSS automatically in `tools/scaling-check.mn` / CI? *Recommendation:* Yes — add wall-time + peak-RSS baselines in Stage 0 before Stage 1 begins.
 3. **Post-cutover bootstrap chain:** Update `ms-bootstrap.lock` on each self-hosted release while keeping the final C release tagged in git history? *Recommendation:* Yes.

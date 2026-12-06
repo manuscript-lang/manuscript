@@ -8,7 +8,7 @@ weight = 3
 Order lines arrive as text such as `pen,2,150`. Some will be wrong: a missing field, a quantity of zero, a price that is not a number. These are not bugs in your program; they are input. A function that can fail says so in its return type.
 
 <!-- manuscript-example: {"mode":"run","stdout":"good: 1199\nbad: quantity must be positive: ink,0,899\nbroken: quantity is not a number: pen,two,150\n"} -->
-```manuscript {filename="lines.ms"}
+```manuscript {filename="lines.mn"}
 type Line {
     name String
     quantity, cents Int

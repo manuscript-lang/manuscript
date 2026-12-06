@@ -13,7 +13,7 @@
 
 ## Motivation
 
-Verified in `src/compiler/opt/opt_fuse.c` (and against `tests/checks/ownership-counts/chain_fusion.ms` MIR):
+Verified in `src/compiler/opt/opt_fuse.c` (and against `tests/checks/ownership-counts/chain_fusion.mn` MIR):
 - **Unchecked `c->leave` exits (`opt_fuse.c:137-202, 570`)**: `reader_body` populates `c->leave` and never inspects it. A reader `break` to `fu->exit` or early `return expr` passes `match`, and `leave_by_exit` (`570`) replaces `fu->acc[k]` in `c->leave` with `entry`'s non-dominating `MOP_Load`, miscompiling and failing `mv_use_ok` (`mir_verify.c:224`).
 - **Unchecked slot/list aliasing (`opt_fuse.c:102-118`)**: `order_free` accepts any `MOP_Load`, `MOP_Put`, `MOP_Take`, `MOP_ListPush`, or `MOP_Drop` without checking target slots/lists, reordering conflicting `var` or list accesses.
 - **Unchecked `entry` hoisting (`opt_fuse.c:90-98, 340-369`)**: `movable_setup` allows any `MOP_Put` (even on slots touched by `c->loop`) and any op with `(effects & ~MIR_E_ALLOC) == 0`, which includes `MM_MOVE`-consuming/owned-result ops (`MOP_TypeNew`, `MOP_AltNew`, `MOP_OptSome`, `MOP_ListLit`, `MOP_ClosureNew`, `MOP_IfaceNew`, `MOP_IfaceBorrow`).
@@ -30,7 +30,7 @@ No language, stdlib, or MIR representation change. `opt_fuse` keeps the owner-ap
 - Define `is_unwind_block(b, allowed_targets)` requiring:
   - Terminator branches only within `allowed_targets`, or is `MT_FAULT`, `MT_UNREACHABLE`, or `MT_RET` returning `MIR_NONE` or `MOP_Undef` (blocks normal early `return expr`).
   - Instructions are only `MOP_Undef`, `MOP_Forget`, `MOP_Drop`, `MOP_DropIf`, `MOP_Take`, `MOP_Load`, `MOP_IConst`, `MOP_BConst`, or `MOP_CallRt` to `msrt_unwinding_pause`/`msrt_unwinding_resume` (`MIR_E_IO` unwind hooks).
-- Require every `b` in `c->leave` to pass `is_unwind_block(b, &c->leave)` and contain no use of any `fu->acc[k]`, nor any use of `fu->list` outside `MOP_Drop(fu->list)` (allows shared unwind blocks reachable from both `c->body` and `fu->exit`, as in `chain_fusion.ms`, without undominated uses).
+- Require every `b` in `c->leave` to pass `is_unwind_block(b, &c->leave)` and contain no use of any `fu->acc[k]`, nor any use of `fu->list` outside `MOP_Drop(fu->list)` (allows shared unwind blocks reachable from both `c->body` and `fu->exit`, as in `chain_fusion.mn`, without undominated uses).
 - **Leak-freedom on reader fault**: when `c->leave` is non-empty, refuse if `c->loop` mutates any non-scalar `MOP_Slot` other than `fu->slot`, has any `MM_MOVE` block parameter on `fu->header`, or defines an owned value (`mir_owned_values`) that can be live across `fu->site` (defined before `fu->take_at` or in another loop block and used at or after `fu->put_at`, or carried along a back-edge).
 - Require builder fault-exit `take S; drop` blocks (`!in_loop`) to satisfy `is_unwind_block` over non-loop blocks (never an early `return`).
 
@@ -61,11 +61,11 @@ No language, stdlib, or MIR representation change. `opt_fuse` keeps the owner-ap
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `src/compiler/opt/opt_fuse.c` | Soundness fixes and relaxed builder/preheader matching | `opt_unit` + `chain_fusion.ms` + `.ms` regressions |
+| `src/compiler/opt/opt_fuse.c` | Soundness fixes and relaxed builder/preheader matching | `opt_unit` + `chain_fusion.mn` + `.mn` regressions |
 | `cmake/targets/compiler.cmake` | Register `opt_unit` unit test executable | `ctest --preset ci -R opt_unit` |
 | `design/wiki/benchmarks-and-performance/a-list-built-and-read-once-never-exists.md` | Document `c->leave` unwind and disjoint-slot invariants | `make repo-check` |
 
 ## Alternatives considered
 
 - **Do nothing**: leaves silent miscompilation bugs (`break`/`return` early exit, slot aliasing, `entry` hoisting, shared `counter + 1` deletion) in Release builds.
-- **Delete `opt_fuse`**: removes all fusion bugs, but `closures_20M` regresses 2x (46 ms vs 23 ms) and `tests/checks/ownership-counts/chain_fusion.ms` fails its `allocs=8` gate.
+- **Delete `opt_fuse`**: removes all fusion bugs, but `closures_20M` regresses 2x (46 ms vs 23 ms) and `tests/checks/ownership-counts/chain_fusion.mn` fails its `allocs=8` gate.

@@ -13,10 +13,10 @@ Proposal, 2026-11-12, checked against `fff26e41`. Evidence: [`bench/perf/structu
 ## Problem (measured)
 
 - Compiled code is not the gap. Kernels with no library calls run at 0.78x to 1.23x of overflow-checked Rust ([kernels](../../bench/perf/kernels/README.md), 2026-10-25); a byte-hash loop compiles to 6 instructions per byte with no runtime call.
-- Library-heavy programs are. `logstats`, `csvgroup`, `wordfreq` and `grep` run at 1.59x to 3.25x C (sorting is at parity). On 2 MB of input, code compiled from `.ms` is 3%, 8% and 17% of the instructions of `grep`, `logstats` and `csvgroup`; the rest is the native runtime, the allocator and libc.
+- Library-heavy programs are. `logstats`, `csvgroup`, `wordfreq` and `grep` run at 1.59x to 3.25x C (sorting is at parity). On 2 MB of input, code compiled from `.mn` is 3%, 8% and 17% of the instructions of `grep`, `logstats` and `csvgroup`; the rest is the native runtime, the allocator and libc.
 - Per-call cost: `msrt_split_next` is 109 instructions per piece; `ms_rt::string::find` is 38% of `grep`; `msrt_string_view`, a call that builds two words, is 21% of `wordfreq`. 828 runtime symbols are opaque to LLVM and 17 are inlined (`ms-rt-hot`).
 - Allocation follows the API: `logstats` allocates 4.3 times per line and `csvgroup` 5.4 times per row, where C allocates 9 times in total.
-- Fast paths are tied to a shape. `ms-lower` peeks at following statements through six fields (`crates/ms-lower/src/func.rs:193-238`, `stmt.rs:29`) and matches by name; the `split` view needs a parameter receiver read through `get`, so `f[5]` copies (`native/method.rs:106`, `mutation.rs:214`), and `suite/logstats/main.ms` itself takes the copying entry.
+- Fast paths are tied to a shape. `ms-lower` peeks at following statements through six fields (`crates/ms-lower/src/func.rs:193-238`, `stmt.rs:29`) and matches by name; the `split` view needs a parameter receiver read through `get`, so `f[5]` copies (`native/method.rs:106`, `mutation.rs:214`), and `suite/logstats/main.mn` itself takes the copying entry.
 
 | work | recognized shape | neighboring shape | cost |
 | --- | --- | --- | ---: |
@@ -37,13 +37,13 @@ Proposal, 2026-11-12, checked against `fff26e41`. Evidence: [`bench/perf/structu
 
 ### 1. Library algorithms as inlinable code
 
-- Rule: an operation that neither allocates nor touches runtime state is `.ms` source over inline `Bytes` and `List` reads, or an `ms-rt-hot` function when it needs SIMD (`memchr`). Collections then specialize per element type instead of dispatching on `TypeDesc`.
+- Rule: an operation that neither allocates nor touches runtime state is `.mn` source over inline `Bytes` and `List` reads, or an `ms-rt-hot` function when it needs SIMD (`memchr`). Collections then specialize per element type instead of dispatching on `TypeDesc`.
 - First family: `split`, `lines`, `fields_by`, `find`, `contains`, `scalar_at`, `view`, and `String` `length`, `starts_with` and `==` (24 to 37 instructions a call; a word scan is 2.3x C). A `for` over `split` becomes a plain loop over `memchr` results; the lookahead fields go with it.
 - Each method moves only with a before/after run and a compile-time check. `Map` and `Set` lookups follow the text family, not last: an `Int` key costs 85 to 95 instructions in an opaque call that derives the slot layout from descriptors each time, and `Set[Int]` membership is 5x C in wall time.
 
 ### 2. Derived results borrow or take their receiver
 
-- **Take**: when the receiver is a temporary or an owned value at its last use, the result reuses its storage. `decode_utf8` validates in place (the copy is 18 ms of the 62 ms `grep`, and every read-all program pays it); also `to_bytes`, `lower`, `upper`, `sorted`, `reversed`, `filter`. A take is a move of a dying value, so nothing is observable. The runtime function declares `// ms: takes:self`, beside the existing `takes:value`.
+- **Take**: when the receiver is a temporary or an owned value at its last use, the result reuses its storage. `decode_utf8` validates in place (the copy is 18 ms of the 62 ms `grep`, and every read-all program pays it); also `to_bytes`, `lower`, `upper`, `sorted`, `reversed`, `filter`. A take is a move of a dying value, so nothing is observable. The runtime function declares `// mn: takes:self`, beside the existing `takes:value`.
 - **Lend**: `chars`, `split`, `lines`, `Map.values`, `keys`, `entries` and `List.slice` return a borrow of the receiver under the rules `view` has today: the receiver stays unchanged while the result is used, and keeping the result needs `.clone()`.
 
 ```ms
@@ -60,7 +60,7 @@ fn keep(line: String) Row:
 
 - Under lending, `keep` is rejected with today's `view` diagnostic: `` `split` borrows `line`, which this position would keep; store `.clone()` of it, or use it in place ``.
 - A lent result is immutable; a `var` binding, a capture by an escaping closure or promise, or a join with an owned value needs `.clone()` (the existing mixed-path rule). It lowers as a view result (`Func.ret_view`), which `lastuse` and `copyelim` already respect.
-- The name list in `crates/ms-check/src/ownership/walk/returns.rs:962` is replaced by a `// ms: lends:self` flag.
+- The name list in `crates/ms-check/src/ownership/walk/returns.rs:962` is replaced by a `// mn: lends:self` flag.
 
 ### 3. Allocation shapes
 
@@ -79,18 +79,18 @@ Measured after the tracks above were started ([second pass](https://github.com/m
 
 | # | Opportunity | Measured | Change | Cost |
 | --- | --- | --- | --- | --- |
-| 4 | Exit frees every owned value | 25 to 33 ms of a 168 to 218 ms build-then-exit program | `main` skips drops of plain memory at process exit; resources still close | S |
+| 4 | Exit frees every owned value | 25 to 33 ms of a build-then-exit program that takes 168 to 218 milliseconds | `main` skips drops of plain memory at process exit; resources still close | S |
 | 5 | Nested element writes move the row out and back | LCS over `List[List[Int]]`: 30 instructions per cell against 12 | write through the place's address; tell LLVM an element store leaves list headers unchanged, so row loads and bounds checks hoist | M |
 | 6 | A file call inside concurrent work hops to a pool thread | `pargroup` 2.3x C; 4,707 `futex` and 1,505 `epoll_wait` calls for 2,000 files | keep the pool hop, which parks the task until the disk answers, and make it cheaper on every platform (one wake per file call, not three); where the OS can answer a cached read without blocking, try that first (Linux `preadv2` with `RWF_NOWAIT`, Windows overlapped `ReadFile` completing at once; macOS has no such call and keeps the hop) | M |
 | 7 | Stack check per recursive call | 5 of 20.7 instructions per `fib` call, two dependent loads | keep the limit one load away, or check once per recursion cycle | S |
 | 9 | A character is a `String` | tokenizer with `text.get(i) == "+"`: 11.5x C; 1.4x in compiled code once it works on code points | the compiler keeps a one-scalar `String` (`get`, a `chars()` element, a one-character literal) as its code point, so comparisons are integer compares; it becomes a `String` only where it is stored or passed | M |
-| 10 | Containers written in `.ms` cannot leave a slot empty | `Deque` stores `List[T?]` and calls `msrt_list_replace` per pop: 80 instructions per push and pop, BFS 4.9x C | one internal `@std` storage primitive with take and put by index, for `Deque`, `Queue`, `PriorityQueue` and the containers track 1 moves to source | S to M |
+| 10 | Containers written in `.mn` cannot leave a slot empty | `Deque` stores `List[T?]` and calls `msrt_list_replace` per pop: 80 instructions per push and pop, BFS 4.9x C | one internal `@std` storage primitive with take and put by index, for `Deque`, `Queue`, `PriorityQueue` and the containers track 1 moves to source | S to M |
 | 11 | A change through a boxed optional field reboxes the payload | 200k tree inserts through `self.left?.insert(key)`: 4.3M allocations, 15x C's instructions | pass the box's interior address to the `var` call, as item 5 does for list rows | S to M |
 | 12 | Each use of `m[k]` looks the key up again | `stats[k].count += 1` and two more field updates: a `contains` and nine lookups a pass, 1,671M instructions against 305M for one `update` call (C: 74M) | one lookup per compound assignment; reuse the slot address across statements while the map's shape is unchanged | S to M |
 | 8 | Checked `Int` loops do not vectorize | 2.7x to 3.5x unchecked C on an accumulate loop; equal to C with trapping adds | a vector body that tests overflow before storing and replays the block in scalar code to fault exactly | L |
 
 - 8 is the safety floor, not a defect: a flag tested once per loop pass was measured and gains nothing, and C with the same checks is 1.07x to 2.9x plain C on the kernels. Build it last.
-- Platforms: every number here is Linux x86-64. Tracks 1 to 3 and items 5, 8, 9 and 10 change the compiler and `.ms` library, so they apply on macOS and Windows alike; items 4, 6 and 7 touch OS-specific runtime code, so each fix is written for all three platforms; measuring on Linux is enough.
+- Platforms: every number here is Linux x86-64. Tracks 1 to 3 and items 5, 8, 9 and 10 change the compiler and `.mn` library, so they apply on macOS and Windows alike; items 4, 6 and 7 touch OS-specific runtime code, so each fix is written for all three platforms; measuring on Linux is enough.
 
 ## Components touched
 
@@ -98,8 +98,8 @@ Measured after the tracks above were started ([second pass](https://github.com/m
 | --- | --- | --- |
 | `crates/ms-rt` | take entries; `takes:self`, `lends:self` flags; borrowed-key insert | unit tests per entry; `count-check` allocation counts |
 | `crates/ms-check` | take at last use; lend rule from the flag, name list removed | accept and reject fixtures per bound, argument, stored and `var` result |
-| `crates/ms-lower` | lookahead fields and `only_read_in_place` deleted as each family moves | `shapes.ms` ratios |
-| `stdlib/*.ms`, `crates/ms-rt-hot` | the first family as source or inlined helpers | engineering suite before and after |
+| `crates/ms-lower` | lookahead fields and `only_read_in_place` deleted as each family moves | `shapes.mn` ratios |
+| `stdlib/*.mn`, `crates/ms-rt-hot` | the first family as source or inlined helpers | engineering suite before and after |
 
 ## Alternatives
 
@@ -111,7 +111,7 @@ Measured after the tracks above were started ([second pass](https://github.com/m
 ## Stages
 
 1. Take entry for `decode_utf8`, and borrowed-key insert. Gate: `grep` under 1.5x C; `logstats` and `wordfreq` allocation counts.
-2. Track 1 first family. Gate: `shapes.ms` `split` row under 1.5x of `index_of` and `view`; no suite slower; compile time within 5%.
+2. Track 1 first family. Gate: `shapes.mn` `split` row under 1.5x of `index_of` and `view`; no suite slower; compile time within 5%.
 3. Remaining take entries, then lending once the open question is answered. Gate: map and `chars` rows under 1.2x.
 4. Interface borrow and closure environment, each with its own measurement.
 

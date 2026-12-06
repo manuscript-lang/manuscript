@@ -1,6 +1,6 @@
 {
   "before": {
-    "regex_cardinality_bench.ms::regex.cardinality.grouped.1": [
+    "regex_cardinality_bench.mn::regex.cardinality.grouped.1": [
       609.5925912894581,
       965.4736570823582,
       836.8004920371502,
@@ -9,7 +9,7 @@
       608.2411448404173,
       700.5245990438284
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.grouped.2000": [
+    "regex_cardinality_bench.mn::regex.cardinality.grouped.2000": [
       837815.6616541353,
       1556386.794117647,
       1018638.6117647059,
@@ -20,7 +20,7 @@
     ]
   },
   "after": {
-    "regex_cardinality_bench.ms::regex.cardinality.grouped.1": [
+    "regex_cardinality_bench.mn::regex.cardinality.grouped.1": [
       610.9471372403043,
       638.9309133621712,
       671.1575015574078,
@@ -29,7 +29,7 @@
       609.346692220993,
       1088.2238231253164
     ],
-    "regex_cardinality_bench.ms::regex.cardinality.grouped.2000": [
+    "regex_cardinality_bench.mn::regex.cardinality.grouped.2000": [
       933851.8220338983,
       1127981.31,
       874085.46875,

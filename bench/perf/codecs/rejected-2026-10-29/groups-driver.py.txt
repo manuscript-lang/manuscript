@@ -15,5 +15,5 @@ for size,count,rounds in cases:
   pairs=[next(r[key] for r in selected if r['repeat']==i and r['label']=='groups')/next(r[key] for r in selected if r['repeat']==i and r['label']=='before') for i in range(9)]
   print(size,count,rounds,key,'before',round(statistics.median(b),3),'after',round(statistics.median(a),3),'ratio',round(statistics.median(a)/statistics.median(b),4),'paired',round(statistics.median(pairs),4),'range',tuple(round(x,3) for x in [min(b),max(b),min(a),max(a)]),flush=True)
  (root/'groups-samples.json').write_text(json.dumps(rows,indent=2)+'\n')
-paths=[root/'encode'/'before-cpu',root/'encode'/'groups-cpu',root/'encode'/'main-cpu.ms',root/'cpu.c',root/'cpu.o',root/'compare-cpu.py']
+paths=[root/'encode'/'before-cpu',root/'encode'/'groups-cpu',root/'encode'/'main-cpu.mn',root/'cpu.c',root/'cpu.o',root/'compare-cpu.py']
 (root/'groups-identities.json').write_text(json.dumps({str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},indent=2)+'\n')

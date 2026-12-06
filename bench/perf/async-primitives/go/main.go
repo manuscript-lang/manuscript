@@ -1,4 +1,4 @@
-// Go port of main.ms: the same modes with goroutines and channels.
+// Go port of main.mn: the same modes with goroutines and channels.
 package main
 
 import (

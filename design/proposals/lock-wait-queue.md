@@ -4,15 +4,15 @@ Status: **proposal** (2026-10-26, checked against `origin/main` at `91882327`). 
 
 ## Summary
 
-- `lock` (`stdlib/sync.ms`) polls with `sleep` while the box is taken, so n waiters cost n wake-ups per poll round (#1431: 100 tasks x 50 short sections, 11.3 s; 1.0 s with the #1432 backoff).
+- `lock` (`stdlib/sync.mn`) polls with `sleep` while the box is taken, so n waiters cost n wake-ups per poll round (#1431: 100 tasks x 50 short sections, 11.3 s; 1.0 s with the #1432 backoff).
 - Change: a waiter queues a runtime token under the box's identity and parks; `SharedGuard.close` wakes the first queued waiter after `put`.
-- Runtime adds one small keyed queue of tokens (about 40 lines in `ms-rt`); `Shared` gains `id()`. The queue discipline, cancellation hand-off and the `lock` loop stay in `stdlib/sync.ms`.
+- Runtime adds one small keyed queue of tokens (about 40 lines in `ms-rt`); `Shared` gains `id()`. The queue discipline, cancellation hand-off and the `lock` loop stay in `stdlib/sync.mn`.
 - Cost: one extra runtime call per guard release. The uncontended path does not enter the wait loop.
 - Decision requested: none beyond the coordinator's direction; no language or user-visible change.
 
 ## Problem
 
-- Measured on `origin/main` (release, Linux): `/tmp` probe `l1.ms`, 100 tasks x 50 `with var g = lock(box)` sections each holding a 20 us sleep: 11.3 s wall, 0.8 s CPU. The sections themselves need about 0.1 s.
+- Measured on `origin/main` (release, Linux): `/tmp` probe `l1.mn`, 100 tasks x 50 `with var g = lock(box)` sections each holding a 20 us sleep: 11.3 s wall, 0.8 s CPU. The sections themselves need about 0.1 s.
 - Every waiter wakes every poll interval whether or not the box was released, so wake-ups grow with waiters x time held.
 - The backoff in #1432 lowers the rate (1.0 s) but keeps polling, adds up to 1 ms latency to a released lock, and still burns wake-ups.
 - Non-goals: fairness guarantees, cross-isolate (worker) locking, changing `Shared` semantics or `lock`'s signature.
@@ -25,7 +25,7 @@ Status: **proposal** (2026-10-26, checked against `origin/main` at `91882327`). 
   - `msrt_waitq_remove(key: Int, token: Int) -> Int`: removes the token if still queued, returns 1 if it was.
   - Empty queues are removed from the map; `teardown` clears the map.
 - `Shared.id() -> Int` (native, internal like `take`/`put`): the box address. A queue entry lives only while a waiter holds the box through its parameter, so a freed box cannot leave a stale key.
-- `stdlib/sync.ms`:
+- `stdlib/sync.mn`:
 
   ```
   # A waiter's place in a box's queue; `close` only matters when the park was cut short.
@@ -66,8 +66,8 @@ Status: **proposal** (2026-10-26, checked against `origin/main` at `91882327`). 
 | Component | Change | Test |
 | --- | --- | --- |
 | `crates/ms-rt` | `waitq.rs`: push, wake, remove; cleared in `teardown` | unit tests: order, remove, wake after remove, empty map |
-| `crates/ms-lower` `sharedbuilder.rs`, `stdlib/shared.ms`, `crates/ms-check` | `Shared.id()` | `shared` conformance fixture |
-| `stdlib/sync.ms`, `stdlib/bindings.json` | `Ticket`, queue-based `lock`, wake in `close`; backoff removed | `shared-lock-contention`, `shared-lock-large-payload`, tasks fixtures, leak check |
+| `crates/ms-lower` `sharedbuilder.rs`, `stdlib/shared.mn`, `crates/ms-check` | `Shared.id()` | `shared` conformance fixture |
+| `stdlib/sync.mn`, `stdlib/bindings.json` | `Ticket`, queue-based `lock`, wake in `close`; backoff removed | `shared-lock-contention`, `shared-lock-large-payload`, tasks fixtures, leak check |
 | `ms-clif`, MIR, `ms-rt` task/token code | unchanged | n/a |
 | docs | `Shared.id` is internal like `take`/`put`; `lock` docs unchanged | `make docs` |
 
@@ -80,7 +80,7 @@ Status: **proposal** (2026-10-26, checked against `origin/main` at `91882327`). 
 
 ## Staging and verification
 
-- One change: runtime queue + `id` + `sync.ms`. Gates: `cargo test -p ms-rt`, `make conform`, `scripts/leak-check.sh` on shared and tasks fixtures, clippy.
+- One change: runtime queue + `id` + `sync.mn`. Gates: `cargo test -p ms-rt`, `make conform`, `scripts/leak-check.sh` on shared and tasks fixtures, clippy.
 - Added tests: a conformance fixture where a task holds a lock while parked and a second task locks (reported as deadlock), a cancelled waiter that was already chosen (the next waiter still gets the box), and a unit test for token reuse after cancel.
 - Review (independent, 2026-10-26): build with changes; the cascade above is fixed here. Its measurement (backoff at 1.04 s, ideal about 0.1 s) is why the bar below is the ideal, not the backoff.
 - Go/no-go: the 100 x 50 contention probe within 3x of the ideal (about 0.3 s) with fewer wake-ups than the backoff; `shared-lock-large-payload` (20k tasks) not slower than main; a lock/unlock microbenchmark (uncontended) within 10% of main.

@@ -11,11 +11,11 @@ Machine: 4 cores, Linux. ms built from current checkout (`make build`, release, 
 | --- | --- |
 | go build (cold cache) | 10.2 s (21.5 s CPU) |
 | go build, 1 file touched | 0.23 s |
-| ms check (parse + check) | 1.8 s |
-| ms build --emit mir (+ lower/MIR) | 2.9 s |
-| ms build --build-type Debug (Cranelift) | 10.5 s |
-| ms build, Cranelift release (MS_BACKEND=cranelift) | 12.3 s |
-| ms build, Release (LLVM) | 293 s (user 279 s: one thread) |
+| mn check (parse + check) | 1.8 s |
+| mn build --emit mir (+ lower/MIR) | 2.9 s |
+| mn build --build-type Debug (Cranelift) | 10.5 s |
+| mn build, Cranelift release (MS_BACKEND=cranelift) | 12.3 s |
+| mn build, Release (LLVM) | 293 s (user 279 s: one thread) |
 
 Release LLVM stage, run by hand on the emitted IR (78 MB, 1.93M lines): `opt default<O3>` 146 s, `llc -O3` 91 s, `opt default<O1>` 104 s.
 
@@ -23,7 +23,7 @@ Binary sizes: Go 8.4 MB, ms debug 14.7 MB, ms cranelift 11.2 MB.
 
 ## Bottlenecks
 1. Release = one monolithic LLVM module through one `opt` and one `llc` process, single-threaded: ~97% of the 293 s. 28x slower than Go cold; Cranelift release is on par with Go (12 s vs 10 s) but single-threaded (Go used 2.1x CPU).
-2. No incremental build: `ms build` again recompiles everything (Go's touch-one-file rebuild is 0.23 s). `.ms-cache` caches nothing at object level.
+2. No incremental build: `mn build` again recompiles everything (Go's touch-one-file rebuild is 0.23 s). `.ms-cache` caches nothing at object level.
 3. Front end is cheap (check 1.8 s, lowering +1.1 s). Debug/Cranelift backend + link ~7.6 s, also single-threaded.
 
 ## Proposed fixes (unimplemented)
@@ -37,11 +37,11 @@ Caveat: synthetic code; real programs with heavier generics/closures may shift f
 ## Priority
 Incremental builds first (per-module/function object cache keyed by content hash), then parallel LLVM partitioning and the rest.
 
-Reproduce: `bench/perf/tools/compile_time.ms` (set `SKIP_LLVM=1` to skip the 5-minute release step).
+Reproduce: `bench/perf/tools/compile_time.mn` (set `SKIP_LLVM=1` to skip the 5-minute release step).
 
 ## Contract-indexed `implements` (2026-11-02)
 
-Workload `gen.py 40 25 10` (122k lines; `@std/io/io.ms` import path), `ms check`, release, base `c30abc7d`, callgrind instruction counts, one machine, diagnostics output byte-identical.
+Workload `gen.py 40 25 10` (122k lines; `@std/io/io.mn` import path), `mn check`, release, base `c30abc7d`, callgrind instruction counts, one machine, diagnostics output byte-identical.
 
 | Build | Ir | wall |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ Workload `gen.py 40 25 10` (122k lines; `@std/io/io.ms` import path), `ms check`
 
 ## Parallel LLVM units (2026-11-03)
 
-Base `a460b7ef`, 4-core Linux VM, `ms build --build-type Release`, cold `.ms-cache`, one run each (noisy VM). Workload `bench/perf/tools/compile_time.ms` with `40 25 10` (122k lines) and `6 25 10` (18.6k lines).
+Base `a460b7ef`, 4-core Linux VM, `mn build --build-type Release`, cold `.ms-cache`, one run each (noisy VM). Workload `bench/perf/tools/compile_time.mn` with `40 25 10` (122k lines) and `6 25 10` (18.6k lines).
 
 | Workload | before | after | 
 | --- | --- | --- |
@@ -63,7 +63,7 @@ Same program output. `opt -time-trace` on the 122k-line IR (142 s of `opt`) show
 
 ## Pipelined Cranelift codegen (2026-11-03)
 
-Base `1ef45ec5`, 4-core Linux VM, `ms build --build-type Debug`, cold cache, workload `40 25 10` (122k lines), `MS_TIMINGS` "codegen done" (includes 0.25 s of MIR optimize), four alternating runs each.
+Base `1ef45ec5`, 4-core Linux VM, `mn build --build-type Debug`, cold cache, workload `40 25 10` (122k lines), `MS_TIMINGS` "codegen done" (includes 0.25 s of MIR optimize), four alternating runs each.
 
 | Build | codegen done |
 | --- | --- |
@@ -74,18 +74,18 @@ Before the change the loop (2.36 s) was lower 0.49 s, Cranelift compile 1.41 s w
 
 ## Rust added (2026-11-06)
 
-Base `f3a09110` plus the Rust generator in `bench/perf/tools/compile_time.ms`, 4-core Linux VM, `ms` Release build (`make build`), cold builds, one run each (noisy VM). Command: `ms run bench/perf/tools/compile_time.ms` (122k lines of Manuscript, 156k lines of Go, 151k lines of Rust; `SKIP_RUST=1` skips the Rust steps). All three binaries print the same result (15467800). Go 1.24.7, rustc 1.97.0.
+Base `f3a09110` plus the Rust generator in `bench/perf/tools/compile_time.mn`, 4-core Linux VM, `ms` Release build (`make build`), cold builds, one run each (noisy VM). Command: `mn run bench/perf/tools/compile_time.mn` (122k lines of Manuscript, 156k lines of Go, 151k lines of Rust; `SKIP_RUST=1` skips the Rust steps). All three binaries print the same result (15467800). Go 1.24.7, rustc 1.97.0.
 
 The Rust program is one crate with 40 modules of 25 files, the closest match for Go's 40 packages. Each Rust step starts with `target/` removed.
 
 | step | time |
 | --- | --- |
 | go build (cold) | 10.52 s |
-| ms check | 1.60 s |
-| ms build --emit mir | 2.40 s |
-| ms build Debug (Cranelift) | 4.82 s |
-| ms build Cranelift release | 7.20 s |
-| ms build Release (LLVM) | 43.81 s |
+| mn check | 1.60 s |
+| mn build --emit mir | 2.40 s |
+| mn build Debug (Cranelift) | 4.82 s |
+| mn build Cranelift release | 7.20 s |
+| mn build Release (LLVM) | 43.81 s |
 | cargo check | 16.80 s |
 | cargo build (debug) | 17.96 s |
 | cargo build --release | 30.48 s |

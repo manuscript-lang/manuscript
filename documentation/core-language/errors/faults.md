@@ -9,13 +9,13 @@ A programming fault means an assumption the code relies on has been broken. For 
 
 ## Invariant checks
 
-Check an invariant with `if` and `return`; import `panic` from `@std/core.ms` to raise a fault when it fails.
+Check an invariant with `if` and `return`; import `panic` from `@std/core.mn` to raise a fault when it fails.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    panic from "@std/core.ms",
-    Decimal from "@std/math/decimal.ms",
+    panic from "@std/core.mn",
+    Decimal from "@std/math/decimal.mn",
 )
 
 fn discount_validated(price, percent Decimal) Decimal {
@@ -38,7 +38,7 @@ The example treats nonpositive prices and percentages outside (0, 100) as faults
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-import panic from "@std/core.ms"
+import panic from "@std/core.mn"
 panic("Required invariant was violated.")
 ```
 
@@ -46,7 +46,7 @@ A fault aborts the current operation, after running cleanup.
 
 ## Faults the checker rejects
 
-When constant operands make a fault certain, `ms check` reports an error instead of leaving it for run time:
+When constant operands make a fault certain, `mn check` reports an error instead of leaving it for run time:
 
 - Integer `+ - * / %` over literals whose result leaves the operand type's range (`9223372036854775807 + 1`).
 - Integer `/` or `%` by a constant zero (`n / 0`, `n % (2 - 2)`).
@@ -59,7 +59,7 @@ Only literals and arithmetic over literals are folded. Values that arrive throug
 - Recursion is limited by stack size, not by a call count. A program and each of its tasks may use up to 256 MiB of stack, so small frames allow millions of nested calls. The task of a promise starts on 512 KiB, which keeps a million parked promises within a few gigabytes, and grows in 512 KiB steps as a recursion needs them.
   - When the stack runs out, the fault is `stack overflow: call depth limit exceeded (recursion too deep or stack frames too large); check the recursion for a missing base case, or iterate instead`, with the innermost source frames.
   - It unwinds and runs cleanup. In a test run, it fails the current test while other tests remain isolated.
-- `ms check --only lint` reports **MSL112** for a function that calls itself on every path, such as `fn f(n Int) Int => f(n - 1)`; a `return`, `?`, or fault before the call counts as a base case.
+- `mn check --only lint` reports **MSL112** for a function that calls itself on every path, such as `fn f(n Int) Int => f(n - 1)`; a `return`, `?`, or fault before the call counts as a base case.
 - A fault trace keeps its innermost 32 frames.
 - `==` and `!=` recurse through nested values and stop after 256 levels, answering unequal. They do not fault for depth. A cycle compares unequal.
 

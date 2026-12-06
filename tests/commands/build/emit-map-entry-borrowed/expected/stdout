@@ -1,6 +1,6 @@
 module "main"
-file 0 "src/main.ms"
-file 1 "@std/core.ms"
+file 0 "src/main.mn"
+file 1 "@std/core.mn"
 extern @msrt_map_new() -> Map<int, list<int>> pure fresh
 extern @msrt_map_add(ptr, ptr, ptr, ptr, move list<int>) -> void
 extern @msrt_unwinding() -> bool leaf unwinding

@@ -11,7 +11,7 @@
       "tests": [
         {
           "index": 0,
-          "name": "bigint-operators-and-text.ms::arithmetic and comparison",
+          "name": "bigint-operators-and-text.mn::arithmetic and comparison",
           "status": "passed"
         }
       ],

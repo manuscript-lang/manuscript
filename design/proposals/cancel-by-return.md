@@ -12,10 +12,10 @@ Proposal, 2026-11-08, checked against `main` at the merge of #3088. Stages 1 (di
 
 ## Problem
 
-`tools/cancel-sweep.ms` cancels each stdlib test at every park and compares Rust heap blocks with an uncancelled run (#3087). One deterministic leak remains:
+`tools/cancel-sweep.mn` cancels each stdlib test at every park and compares Rust heap blocks with an uncancelled run (#3087). One deterministic leak remains:
 
 ```
-ms run tools/cancel-sweep.ms -- tests/e2e/testdata/stdlib/http-fault-leak.ms
+mn run tools/cancel-sweep.mn -- tests/e2e/testdata/stdlib/http-fault-leak.mn
 heap: ... "a fetch cancelled by its timeout frees the request state its frames own" cancelled at park 4 ... 86 Rust heap blocks (uncancelled run: 85)
 ```
 
@@ -35,11 +35,11 @@ An allocation trace shows the extra blocks are locals of `Client::dial` (the res
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `ms-std-net/src/wait.rs`, `rt.rs` | `Result<Wait, Cancelled>`; drop `Parked` and `HeldIo` last | sweep on `http-fault-leak.ms`, `tasks-cancel-release.ms` |
+| `ms-std-net/src/wait.rs`, `rt.rs` | `Result<Wait, Cancelled>`; drop `Parked` and `HeldIo` last | sweep on `http-fault-leak.mn`, `tasks-cancel-release.mn` |
 | `ms-std-net` (`conn`, `net`, `tls`, `dns`, `http/*`) | propagate with `?` (about 48 wait calls and 31 cancel calls in `ms-std-net`, counted with `grep -rn 'wait_fd(\|wait_token(\|check_cancel\|rt::cancelled'`) | `cargo nextest -p ms-std-net`, `make cancel-sweep` |
 | `ms-std-net/src/error.rs`, `ffi/mod.rs` | `Cancelled` variants; `report`/`code` jump | sweep only: under `cfg(test)` `msrt_cancelled` already panics, so a unit test cannot show the leak |
 | `ms-std-process`, `ms-std-fs`, `ms-std-terminal`, `ms-rt/src/glue/pool.rs` | same pattern where the park can return a `Result`; others keep the jump | sweep on their fixtures |
-| `tools/cancel-sweep.ms` | `heap:` hits fail the sweep | `make cancel-sweep` |
+| `tools/cancel-sweep.mn` | `heap:` hits fail the sweep | `make cancel-sweep` |
 
 ## Alternatives
 
@@ -50,6 +50,6 @@ An allocation trace shows the extra blocks are locals of `Client::dial` (the res
 
 ## Stages
 
-1. (done for the dial path: `try_wait_fd`, `rt::Cancelled`, `ffi::report`/`code` jump; sweep on `http-fault-leak.ms` no longer shows the +1 block) `wait` returns `Result` and the error enums gain `Cancelled`; the FFI boundary jumps. Gate: `cargo nextest run --workspace`, `make conform`.
+1. (done for the dial path: `try_wait_fd`, `rt::Cancelled`, `ffi::report`/`code` jump; sweep on `http-fault-leak.mn` no longer shows the +1 block) `wait` returns `Result` and the error enums gain `Cancelled`; the FFI boundary jumps. Gate: `cargo nextest run --workspace`, `make conform`.
 2. (2a and 2b done: conn, tls, exchange, client, h2 client, DNS pool wait, wrappers deleted; server-side token parks keep the jump) Convert `ms-std-net` sites and delete the wrappers one by one. Gate: `make cancel-sweep` shows no `heap:` line.
 3. (done: process, `h2_wait`, fs, streams, terminal, server drain; Windows pipes, subprocess and signal waits, pool `run_shielded` and `admit` too; #3161) Gate: sweep on their fixtures.

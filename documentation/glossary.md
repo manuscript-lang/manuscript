@@ -11,7 +11,7 @@ Unfamiliar term? Follow its link for exact rules.
 | --- | --- |
 | [Binding](core-language/basics/bindings.md) | A name attached to a value. `:=` prevents reassignment; `var` allows a replacement value. |
 | [Scope](core-language/basics/bindings.md#scope-and-shadowing) | The part of a program where a name is visible. |
-| [Module](core-language/modules/declarations.md) | One `.ms` source file. It imports and exports individual declarations. |
+| [Module](core-language/modules/declarations.md) | One `.mn` source file. It imports and exports individual declarations. |
 | [Type](core-language/types/named-types.md) | A declared shape with named fields, such as a customer with a name and email. |
 | [Opaque type](core-language/types/named-types.md#opaque-types) | A type whose fields stay hidden outside the file that declares it; other files use the functions it exports. |
 | [Nominal type](core-language/types/named-types.md) | A type identified by its declaration. Two types with identical fields can still be different types. |
@@ -25,7 +25,7 @@ Unfamiliar term? Follow its link for exact rules.
 | [Result](core-language/errors/results.md) | Either a success value or an expected error value. Callers can handle or forward the error. |
 | [Optional](core-language/types/optionals.md) | Either a present value or `null`. Absence does not carry an error explanation. |
 | [Fault](core-language/errors/faults.md) | A programming failure, such as a violated invariant. It ends the current operation after cleanup. |
-| [Effect](core-language/functions/effects.md) | Something a function does beyond computing a value, such as printing, reading a file, or reading the clock. `// ms: allow_effect` permits one; a function with no such line is pure. See also [effects in developer tooling](developer-tooling/source/effects.md). |
+| [Effect](core-language/functions/effects.md) | Something a function does beyond computing a value, such as printing, reading a file, or reading the clock. `// mn: allow_effect` permits one; a function with no such line is pure. See also [effects in developer tooling](developer-tooling/source/effects.md). |
 | [Closure](core-language/functions/function-values-and-closures.md) | A function value that keeps the surrounding values it uses (its captures). |
 | [Owner](core-language/types/references.md) | The binding, field, or collection slot responsible for dropping a value. A move transfers that responsibility; replacing an owned value drops the old one. |
 | [Borrow](core-language/types/references.md#borrowing) | Access to a value another holder owns, without taking it: shared (`:=`, plain argument) or exclusive (`var`). It ends at its last use. |

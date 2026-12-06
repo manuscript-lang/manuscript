@@ -14,7 +14,7 @@ Element-wise loops over `List[T]` (`for i in 0..n: out[i] = ...`) in GFLOPS (one
 | `dot32` | a `Float32` dot product (a strict-order reduction) |
 | `wrap32` | a rolling sum over `UInt32` words wrapped at 32 bits with `bit_and(acc + word.to_int() * 31 + round, 0xFFFF_FFFF)`, four rounds (C twin: `uint32_t`) |
 
-Run `ms run bench/perf/tools/listloops.ms -- 7` (best of N). Compare only runs from the same machine.
+Run `mn run bench/perf/tools/listloops.mn -- 7` (best of N). Compare only runs from the same machine.
 
 ## Sums wrapped at 32 bits (2026-12-01)
 

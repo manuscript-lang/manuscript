@@ -3,7 +3,7 @@
 ## Summary
 
 - Problem: lowering picks the borrowing form of `split` by the method name (`"split"` in `native/method.rs`, `expr.rs`, `stmt.rs`) and by a parameter named `buf` of type `*mut SplitBuf` (`rtcall.rs`). The next lent native would add a fourth copy of each.
-- Change: a runtime function declares its borrowing twin in the `// ms:` comment above it (`view_of=`, `shared_view_of=`, `first_of=`, `iter_of=`). Lowering reads the declaration for any native; no method name appears. The frame buffer is one generic type, `FrameBuf<T, N>`, picked by type.
+- Change: a runtime function declares its borrowing twin in the `// mn:` comment above it (`view_of=`, `shared_view_of=`, `first_of=`, `iter_of=`). Lowering reads the declaration for any native; no method name appears. The frame buffer is one generic type, `FrameBuf<T, N>`, picked by type.
 - Decision requested: none (no language or user-visible change); stage 2 below needs a go-ahead on scope.
 
 ## Status

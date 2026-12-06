@@ -12,7 +12,7 @@ Proposal; stage 1 (gate, opt-in) in #2474; stage 2 begun: the six node-keyed boo
 
 ## Problem
 
-Measured (`e222a770`, `MS_COPY_TRACE` over 150 `tests/e2e/testdata/accept` fixtures run with `ms test`, stdlib included): 3,404 `owned()` copies emitted by lowering.
+Measured (`e222a770`, `MS_COPY_TRACE` over 150 `tests/e2e/testdata/accept` fixtures run with `mn test`, stdlib included): 3,404 `owned()` copies emitted by lowering.
 
 | Producer of the copied value | Copies | Meaning |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Top sites for the last row: `native_method_tail` (argument to an owning native p
 | `ms-check/src/ownership/walk.rs`, `checker.rs` | missing facts; later `NodeFacts` | `tests/ownership-counts` |
 | `ms-lower/src/cx.rs` | read `NodeFacts` | `make verify-full` |
 | `ms-mir/src/opt/copyelim.rs`, `mod.rs`, `lastuse.rs` | delete dead sub-passes | `crates/ms-mir/tests/opt_copyelim.rs` shrinks with them |
-| unchanged: runtime, stdlib `.ms`, codegen | | |
+| unchanged: runtime, stdlib `.mn`, codegen | | |
 
 ## Alternatives
 

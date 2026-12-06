@@ -32,7 +32,7 @@ Stage 1 is in progress.
 
 ## Problem
 
-Each repro below was run with `ms run` on a release build of `02ea1a1c`, and each is accepted by `ms check`. The excerpts leave out imports and helpers. The full programs are in the project files under `architecture/value-semantics-repros/`, and each stage adds them as tests.
+Each repro below was run with `mn run` on a release build of `02ea1a1c`, and each is accepted by `mn check`. The excerpts leave out imports and helpers. The full programs are in the project files under `architecture/value-semantics-repros/`, and each stage adds them as tests.
 
 ### P1. An escaping closure keeps a view past its source (use-after-free)
 
@@ -184,7 +184,7 @@ Expected diagnostics:
 | --- | --- | --- |
 | D3. `HttpHeaders` becomes an owned native: not `Copy`, dropped, cloned with the existing `msrt_http_headers_clone`, and mutators become `var fn` | P5 for headers; the native default `Copy` for this type | `var h = headers()` is needed to append |
 | D4. Native default class becomes `Move` | `classify.rs:76-78` fallback | Each `extern type` declares how it is duplicated; `Duration`, `Instant` and `Timestamp` become Manuscript records over `Int` |
-| D5. `ListBuilder`, `MapBuilder` and `SetBuilder` are removed in favor of `var List`, `var Map` and `var Set` | `sharedbuilder.rs` for collections; builder names in `effects.rs` | 59, 27 and 23 `.ms` files migrate |
+| D5. `ListBuilder`, `MapBuilder` and `SetBuilder` are removed in favor of `var List`, `var Map` and `var Set` | `sharedbuilder.rs` for collections; builder names in `effects.rs` | 59, 27 and 23 `.mn` files migrate |
 | D6. `StringBuilder` and `BytesBuilder` become owned values with `var fn append`, and `build` consumes `self` | Builder aliasing; the "sealed" fault becomes a use-after-move error | Builders are passed with `var` |
 | D7. `Shared` carve-outs (`get()` in-expression lending, `take`/`put` allowlist, worker-message name check) become guard borrows, module visibility and `Clonable` | Name checks for `Shared` | Decided in the `Lock[T]` work |
 
@@ -205,7 +205,7 @@ D6 performance requirements:
 | `ms-check/src/ownership/classify.rs` | D4 default `Move` | ownership accept/reject |
 | `ms-check/src/effects.rs`, `ms-lower/src/sharedbuilder.rs` | Builder names removed (D5, D6) | migrated builder fixtures |
 | `ms-mir/src/opt/strfuse.rs` | Still matches the append externs after D6 | `bench/perf/strappend` |
-| `stdlib/http.ms`, `string.ms`, `bytes.ms`, `collections.ms`, `time.ms` | D3 to D6 | stdlib conformance |
+| `stdlib/http.mn`, `string.mn`, `bytes.mn`, `collections.mn`, `time.mn` | D3 to D6 | stdlib conformance |
 | `OWNERSHIP.md`, `documentation/core-language/types/references.md` | Restated per stage | `make docs`, book check |
 | Parser, formatter, LSP | Unchanged; no syntax change | n/a |
 

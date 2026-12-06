@@ -5,7 +5,7 @@
       "name": "n",
       "type": "Int",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 10,
         "end": 15,
         "line": 2,
@@ -17,7 +17,7 @@
       "name": "self",
       "type": "P",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 24,
         "end": 48,
         "line": 5,
@@ -29,7 +29,7 @@
       "name": "xs",
       "type": "List[Int]",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 68,
         "end": 80,
         "line": 8,
@@ -41,7 +41,7 @@
       "name": "ys",
       "type": "List[Int]",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 86,
         "end": 102,
         "line": 9,
@@ -53,7 +53,7 @@
       "name": "p",
       "type": "P",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 128,
         "end": 137,
         "line": 11,
@@ -65,19 +65,19 @@
   "build_id": "d4a839ddcec722d1ea1a8e3207e0857cf93191a2b9b8f04f306c5078ff138dd2",
   "sources": [
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "sha256": "d997d161e6f7af01c12d9e62d1a93358095711e8ed06d01aa5a5a9e5b641b78a"
     }
   ],
   "entities": [
     {
-      "id": "main.ms#fn#main",
+      "id": "main.mn#fn#main",
       "checker_id": "symbol2",
       "kind": "fn",
       "name": "main",
       "type": "fn() Void",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 50,
         "end": 66,
         "line": 7,
@@ -92,11 +92,11 @@
       ]
     },
     {
-      "id": "main.ms#impl#19",
+      "id": "main.mn#impl#19",
       "kind": "impl",
       "name": "P",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 19,
         "end": 48,
         "line": 5,
@@ -105,13 +105,13 @@
       "exported": false
     },
     {
-      "id": "main.ms#method#24",
+      "id": "main.mn#method#24",
       "checker_id": "method457",
       "kind": "method",
       "name": "P.bump",
       "type": "fn() Int",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 24,
         "end": 48,
         "line": 5,
@@ -120,12 +120,12 @@
       "exported": false
     },
     {
-      "id": "main.ms#type#P",
+      "id": "main.mn#type#P",
       "checker_id": "symbol1",
       "kind": "type",
       "name": "P",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 0,
         "end": 8,
         "line": 1,
@@ -136,12 +136,12 @@
   ],
   "calls": [
     {
-      "id": "main.ms#call#107",
-      "owner": "main.ms#fn#main",
+      "id": "main.mn#call#107",
+      "owner": "main.mn#fn#main",
       "target": "List[Int].append",
       "kind": "operation",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 107,
         "end": 126,
         "line": 10,
@@ -149,12 +149,12 @@
       }
     },
     {
-      "id": "main.ms#call#117",
-      "owner": "main.ms#fn#main",
+      "id": "main.mn#call#117",
+      "owner": "main.mn#fn#main",
       "target": "List[Int].length",
       "kind": "operation",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 117,
         "end": 126,
         "line": 10,
@@ -162,12 +162,12 @@
       }
     },
     {
-      "id": "main.ms#call#133",
-      "owner": "main.ms#fn#main",
+      "id": "main.mn#call#133",
+      "owner": "main.mn#fn#main",
       "target": "P",
       "kind": "construct",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 133,
         "end": 137,
         "line": 11,
@@ -175,12 +175,12 @@
       }
     },
     {
-      "id": "main.ms#call#139",
-      "owner": "main.ms#fn#main",
-      "target": "@std/core.ms#fn#print",
+      "id": "main.mn#call#139",
+      "owner": "main.mn#fn#main",
+      "target": "@std/core.mn#fn#print",
       "kind": "function",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 139,
         "end": 159,
         "line": 12,
@@ -188,12 +188,12 @@
       }
     },
     {
-      "id": "main.ms#call#150",
-      "owner": "main.ms#fn#main",
-      "target": "main.ms#method#24",
+      "id": "main.mn#call#150",
+      "owner": "main.mn#fn#main",
+      "target": "main.mn#method#24",
       "kind": "operation",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 150,
         "end": 159,
         "line": 12,
@@ -201,12 +201,12 @@
       }
     },
     {
-      "id": "main.ms#call#161",
-      "owner": "main.ms#fn#main",
-      "target": "@std/core.ms#fn#print",
+      "id": "main.mn#call#161",
+      "owner": "main.mn#fn#main",
+      "target": "@std/core.mn#fn#print",
       "kind": "function",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 161,
         "end": 179,
         "line": 13,
@@ -214,12 +214,12 @@
       }
     },
     {
-      "id": "main.ms#call#171",
-      "owner": "main.ms#fn#main",
+      "id": "main.mn#call#171",
+      "owner": "main.mn#fn#main",
       "target": "String.upper",
       "kind": "operation",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 171,
         "end": 179,
         "line": 13,
@@ -227,12 +227,12 @@
       }
     },
     {
-      "id": "main.ms#call#91",
-      "owner": "main.ms#fn#main",
+      "id": "main.mn#call#91",
+      "owner": "main.mn#fn#main",
       "target": "List[Int]",
       "kind": "construct",
       "span": {
-        "file": "main.ms",
+        "file": "main.mn",
         "start": 91,
         "end": 102,
         "line": 9,
@@ -242,49 +242,49 @@
   ],
   "statements": [
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "start": 68,
       "end": 80,
       "line": 8,
       "column": 5
     },
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "start": 82,
       "end": 102,
       "line": 9,
       "column": 5
     },
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "start": 104,
       "end": 126,
       "line": 10,
       "column": 5
     },
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "start": 128,
       "end": 137,
       "line": 11,
       "column": 5
     },
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "start": 139,
       "end": 159,
       "line": 12,
       "column": 5
     },
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "start": 161,
       "end": 179,
       "line": 13,
       "column": 5
     },
     {
-      "file": "main.ms",
+      "file": "main.mn",
       "start": 38,
       "end": 48,
       "line": 5,

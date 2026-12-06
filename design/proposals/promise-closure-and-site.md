@@ -12,7 +12,7 @@ Proposal, 2026-11-23. Runtime entries are the tasks thread's (`src/runtime/core`
 
 ## Problem
 
-`promise` in `stdlib/concurrency/promise.ms` starts `fn: complete(id, entry())`. After inlining into the caller, `emit --opt` shows `closure.new @closure.3 %i` (the user's closure, 32 bytes) and `closure.new @closure.16 %id, %entry` (the wrapper, 40 bytes), and the LLVM IR has two `msrt_alloc` calls. A captured closure is a `MK_FN` leaf, one pointer word (`mir_closure_layout` in `mir_layout.c`), so the wrapper holds a pointer to a second heap object; nothing lays a captured closure inline today (the tasks thread assumed it did). Before this proposal's stdlib edit the wrapper was also built three times, once per `match` arm, each capturing the same user closure, which would have blocked a single-owner rule.
+`promise` in `stdlib/concurrency/promise.mn` starts `fn: complete(id, entry())`. After inlining into the caller, `emit --opt` shows `closure.new @closure.3 %i` (the user's closure, 32 bytes) and `closure.new @closure.16 %id, %entry` (the wrapper, 40 bytes), and the LLVM IR has two `msrt_alloc` calls. A captured closure is a `MK_FN` leaf, one pointer word (`mir_closure_layout` in `mir_layout.c`), so the wrapper holds a pointer to a second heap object; nothing lays a captured closure inline today (the tasks thread assumed it did). Before this proposal's stdlib edit the wrapper was also built three times, once per `match` arm, each capturing the same user closure, which would have blocked a single-owner rule.
 
 The site: the three start entries call `ms_fault_capture_frames` on every promise, but the frames are read only when the promise faults (`ms_frames_describe`, the `task started by:` line).
 
@@ -24,14 +24,14 @@ The site: the three start entries call `ms_fault_capture_frames` on every promis
 
 ## Order, after review
 
-1. Return-address site (tasks thread; no compiler change) and the bind-once edit in `promise.ms` (here). Re-measure instructions per promise and the wall time of a realistic fan-out (`bench/perf/async-primitives`, not only `inline`).
-2. Only if the remaining cost justifies it, embedded captures and runtime-owned storage. Open questions the review raised: per-function layout state so every `closure.new` of a function agrees; inner clone and drop glue in place (`mir_glue_closure.c`), including inner closers under cleanup push and shield; a `Spread` or remote start releases a slab cell on another thread (remote-free path); a cell leaks when an early `?` leaves between `msrt_promise_closure` and the start; a framed or borrowed user closure (`promise.ms` docs: captures read in place).
+1. Return-address site (tasks thread; no compiler change) and the bind-once edit in `promise.mn` (here). Re-measure instructions per promise and the wall time of a realistic fan-out (`bench/perf/async-primitives`, not only `inline`).
+2. Only if the remaining cost justifies it, embedded captures and runtime-owned storage. Open questions the review raised: per-function layout state so every `closure.new` of a function agrees; inner clone and drop glue in place (`mir_glue_closure.c`), including inner closers under cleanup push and shield; a `Spread` or remote start releases a slab cell on another thread (remote-free path); a cell leaks when an early `?` leaves between `msrt_promise_closure` and the start; a framed or borrowed user closure (`promise.mn` docs: captures read in place).
 
 ## Components touched
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/concurrency/promise.ms` | wrapper bound once | `async-primitives` `inline` instruction count, promise fixtures |
+| `stdlib/concurrency/promise.mn` | wrapper bound once | `async-primitives` `inline` instruction count, promise fixtures |
 | `mir/mir_layout.c`, `mir_glue_closure.c`, `emit/emit_closure.c`, `emit_call.c` | captured closure literal laid inline; closure built into runtime storage for externs marked so | `close-matrix`, promise fixtures, ownership-fuzz |
 | `runtime/core/promise*.c` (tasks thread) | start entries read their return address, fall back to the frame walk for `@std` frames | `promise-fault-started-line` (#6782) with and without inlining |
 | `runtime/core/promise*.c` (tasks thread) | `msrt_promise_closure`, site argument | their tests |

@@ -11,12 +11,12 @@
       "tests": [
         {
           "index": 0,
-          "name": "fault-in-hash-and-equals.ms::Map mutations abort without mutating when key hash or equals faults",
+          "name": "fault-in-hash-and-equals.mn::Map mutations abort without mutating when key hash or equals faults",
           "status": "passed"
         },
         {
           "index": 1,
-          "name": "fault-in-hash-and-equals.ms::Set mutations abort without mutating when key hash or equals faults",
+          "name": "fault-in-hash-and-equals.mn::Set mutations abort without mutating when key hash or equals faults",
           "status": "passed"
         }
       ],

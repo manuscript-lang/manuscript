@@ -58,7 +58,7 @@ jobs:
           cd "$RUNNER_TEMP"
           "$ms" init smoke-app
           cd smoke-app
-          test "$("$ms" run ms.toml -- first second | tr -d '\r')" = "Arguments: 2"
+          test "$("$ms" run mn.toml -- first second | tr -d '\r')" = "Arguments: 2"
           "$ms" test
           "$ms" build
           "$ms" check

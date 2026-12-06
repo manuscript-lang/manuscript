@@ -2,7 +2,7 @@
 
 * Status: **Implemented for `Int` and `String` keys** (2026-12-03). Sets follow.
 * Authors: Claude (Chinmay's self-hosting push)
-* Implementation: `compiler/emit/src/emit_probe.ms`, `compiler/emit/src/emit_llvm.ms`
+* Implementation: `compiler/emit/src/emit_probe.mn`, `compiler/emit/src/emit_llvm.mn`
 * Issue: #7826
 * Direction: Chinmay, "write idiomatic manuscript that's as fast as C"; "no raw memory or byte primitives in Manuscript" (`design/proposals/retire-ms-rt-hot.md`)
 
@@ -14,7 +14,7 @@
 
 ## Motivation
 
-Callgrind on `Map[Int, Int]`, 2 million `update` calls over 5003 keys (`wordfreq` in `bench/perf/kernels/ms/src/main.ms`):
+Callgrind on `Map[Int, Int]`, 2 million `update` calls over 5003 keys (`wordfreq` in `bench/perf/kernels/ms/src/main.mn`):
 
 | | instructions | per call |
 | --- | --- | --- |
@@ -49,4 +49,4 @@ User syntax, map semantics, iteration order, fault behavior, the C compiler, and
 
 ## Testing
 
-`tests/lang/maps/int-key-lookups-across-growth-and-removal.ms` (growth, removal, negative keys, six value shapes) and `string-key-lookups-across-lengths.ms` (keys of 0 to 100 bytes, in-word and heap strings), both checked against C `ms`; `emit_test.ms` checks the probe is used for `Int` and `String` keys and not for `Float` keys; `bench/perf/kernels` checksums equal C `ms`; the maps and sets fixtures under ms1 give the same results before and after.
+`tests/lang/maps/int-key-lookups-across-growth-and-removal.mn` (growth, removal, negative keys, six value shapes) and `string-key-lookups-across-lengths.mn` (keys of 0 to 100 bytes, in-word and heap strings), both checked against C `ms`; `emit_test.mn` checks the probe is used for `Int` and `String` keys and not for `Float` keys; `bench/perf/kernels` checksums equal C `ms`; the maps and sets fixtures under ms1 give the same results before and after.

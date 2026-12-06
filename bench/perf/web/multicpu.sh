@@ -2,7 +2,7 @@
 # Multi-CPU comparison of the Manuscript, C and hyper servers with the C load generator.
 # usage: multicpu.sh <ms-server> <c-server> <hyper-server> [seconds]
 # Each server is `server <port> <data-dir> <threads>`. Build them with
-#   (cd bench/perf/web/ms && ms build -o /tmp/ws_ms); cc -O2 -pthread -o /tmp/ws_c bench/perf/web/c/server.c
+#   (cd bench/perf/web/ms && mn build -o /tmp/ws_ms); cc -O2 -pthread -o /tmp/ws_c bench/perf/web/c/server.c
 #   (cd bench/perf/web/rust && cargo build --release); cc -O2 -o /tmp/loadc bench/perf/web/load/loadc.c -lpthread
 # Needs four CPUs. Rows: server on 1 CPU, on 2 CPUs (load on the other two), and on all four
 # with the load generator sharing them.

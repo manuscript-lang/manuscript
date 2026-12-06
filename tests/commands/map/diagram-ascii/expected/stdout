@@ -1,15 +1,15 @@
 CALLS VIEW: who each function calls; uses: lists standard and built-in calls
-|- main  [fn] src/main.ms:7
-|  |- parse_total  [fn] src/shapes.ms:20
-|  |  |- area  [fn] src/shapes.ms:9
-|  |  |- read_number  [fn] src/shapes.ms:13
+|- main  [fn] src/main.mn:7
+|  |- parse_total  [fn] src/shapes.mn:20
+|  |  |- area  [fn] src/shapes.mn:9
+|  |  |- read_number  [fn] src/shapes.mn:13
 |  |  |  `- uses: Failure, Result[Int, Failure], String.clone, String.parse_int
 |  |  `- uses: Result[Int, Failure].get_or, Shape
 |  `- core.print  effects: std.console.write
-`- main total  [test] src/main.ms:13
-   |- parse_total  [fn] src/shapes.ms:20
-   |  |- area  [fn] src/shapes.ms:9
-   |  |- read_number  [fn] src/shapes.ms:13
+`- main total  [test] src/main.mn:13
+   |- parse_total  [fn] src/shapes.mn:20
+   |  |- area  [fn] src/shapes.mn:9
+   |  |- read_number  [fn] src/shapes.mn:13
    |  |  `- uses: Failure, Result[Int, Failure], String.clone, String.parse_int
    |  `- uses: Result[Int, Failure].get_or, Shape
    `- test.expect_equal

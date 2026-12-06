@@ -1,4 +1,4 @@
-src/b.ms:2:12: type: expected Int, found String (in the return value)
+src/b.mn:2:12: type: expected Int, found String (in the return value)
    |
  2 |     return "x"
    |            ^

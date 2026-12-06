@@ -1,6 +1,6 @@
 # Source and conformance fixtures are byte-exact: diagnostic offsets and recorded output
 # assume LF, so Windows checkouts must not convert them.
-*.ms text eol=lf
+*.mn text eol=lf linguist-language=Manuscript
 *.toml text eol=lf
 tests/lang/** text eol=lf
 tests/diagnostics/** text eol=lf

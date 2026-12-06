@@ -6,20 +6,20 @@
       "severity": "warning",
       "message": "Import read_file is never used",
       "position": {
-        "file": "main.ms",
+        "file": "main.mn",
         "line": 1,
         "column": 8,
         "offset": 7
       },
       "fix": {
         "position": {
-          "file": "main.ms",
+          "file": "main.mn",
           "line": 1,
           "column": 1,
           "offset": 0
         },
         "end": {
-          "file": "main.ms",
+          "file": "main.mn",
           "line": 2,
           "column": 1,
           "offset": 38

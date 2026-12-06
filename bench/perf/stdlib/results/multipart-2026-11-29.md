@@ -1,6 +1,6 @@
 # multipart: a part is cut from views, copied once (2026-11-29, on `c8bfc2e2`)
 
-`make_part` copied each section three more times before keeping its body: `slice` past the transport padding, `slice` past the CRLF, then `slice(...).clone()` of the body (the `clone` copied the Result). The first two are now views and the body is one `view(...).clone()`. Release `ms`, `ms bench mime_bench.ms --samples 5`, bytes allocated per op:
+`make_part` copied each section three more times before keeping its body: `slice` past the transport padding, `slice` past the CRLF, then `slice(...).clone()` of the body (the `clone` copied the Result). The first two are now views and the body is one `view(...).clone()`. Release `ms`, `mn bench mime_bench.mn --samples 5`, bytes allocated per op:
 
 | case | before | after |
 |---|---:|---:|

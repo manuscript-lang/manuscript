@@ -4,7 +4,7 @@
 
 - Problem: code changes fast, mostly by agents. After a rename or removal the checker says "unknown name" and guesses the nearest spelling, which is wrong for renames. Nothing tells a library author whether an export change breaks consumers.
 - Change: two mechanisms, both compiler output an agent can loop on.
-  - **Retirement table:** a removed or renamed name gets a diagnostic that names the replacement and carries a `fix` for `ms check --fix`.
+  - **Retirement table:** a removed or renamed name gets a diagnostic that names the replacement and carries a `fix` for `mn check --fix`.
   - **`ms api` diff:** a committed snapshot of a library's exports; `ms verify` fails on a breaking change unless the version was bumped.
 - No editions, no new syntax, no manifest level key, no hot reload, no data-compat machinery.
 - Cost: one small table in `ms-check`, one `ms api` command, one optional `api.json`.
@@ -21,7 +21,7 @@
 
 Verified:
 
-- `ms check --fix` applies `fix` edits for misspellings and habits (`documentation/developer-tooling/source/diagnostics.md`). No fix encodes "renamed in release N".
+- `mn check --fix` applies `fix` edits for misspellings and habits (`documentation/developer-tooling/source/diagnostics.md`). No fix encodes "renamed in release N".
 - `documentation/contributing/maintenance.md` ("Public compatibility") requires deprecations to document the replacement and removal release and to test both. No tool checks it.
 - Third-party packages are unsupported (`project-configuration.md`), so the consumers that matter are in-repo projects and copied libraries.
 - `ms inspect` has symbols but no export-only view and no diff.
@@ -34,7 +34,7 @@ Non-goals: editions, hot reload, a package manager, compatibility shims.
 
 - When a stdlib export or language construct is renamed or removed, `ms-check` keeps one table entry: old name, replacement, release removed.
 - Diagnostic follows the existing shape: `'json.decode' was renamed to 'json.parse' in 0.4; use 'json.parse'`.
-- It carries a `fix` replacing the old name, so `ms check --fix` migrates it. Entries with no mechanical replacement are prose only.
+- It carries a `fix` replacing the old name, so `mn check --fix` migrates it. Entries with no mechanical replacement are prose only.
 - JSON adds optional `removed_in` beside `subcode`. Consumers already tolerate absent optional fields.
 - Entries are deleted after three minors; the name then falls back to the ordinary unknown-name error.
 - Each entry needs a conformance fixture (old spelling in, diagnostic and fix out), which satisfies the "tests both" rule.
@@ -42,7 +42,7 @@ Non-goals: editions, hot reload, a package manager, compatibility shims.
 
 ### 2. `ms api` and `ms verify`
 
-`ms api <ms.toml> [-o api.json]` writes the exported surface of a library project: per export, kind, parameters with defaults, result, record fields with defaults, alternative cases, interface operations, and whether the type is `opaque`. Output is sorted and LF, so it is identical on all platforms. It filters the checked metadata `ms inspect` already computes; public signature closure guarantees every type a signature names is in the surface.
+`ms api <mn.toml> [-o api.json]` writes the exported surface of a library project: per export, kind, parameters with defaults, result, record fields with defaults, alternative cases, interface operations, and whether the type is `opaque`. Output is sorted and LF, so it is identical on all platforms. It filters the checked metadata `ms inspect` already computes; public signature closure guarantees every type a signature names is in the surface.
 
 `ms api diff old.json new.json` classifies changes by Manuscript's own rules:
 
@@ -73,9 +73,9 @@ Non-goals: editions, hot reload, a package manager, compatibility shims.
 | --- | --- | --- |
 | `crates/ms-check` | retirement table, `removed_in` on diagnostics | conformance fixture per entry |
 | `crates/ms-cli` | `ms api`, `ms api diff`, `ms verify` hook | `snippets/cli/` fixtures |
-| `stdlib/*.ms` | diff classifier module | stdlib e2e fixture per table row |
+| `stdlib/*.mn` | diff classifier module | stdlib e2e fixture per table row |
 | `ms-syntax`, `ms-lower`, `ms-rt`, codegen, formatter | unchanged | n/a |
-| `ms.toml` | optional `version` in `[project]` | manifest accept and reject fixtures |
+| `mn.toml` | optional `version` in `[project]` | manifest accept and reject fixtures |
 | Docs, wiki | diagnostics page, `maintenance.md`, one wiki page | doc fences |
 
 ## Alternatives

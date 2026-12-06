@@ -1,0 +1,17 @@
+// conform: tags=diagnostics
+// conform: phase=check
+import (
+	ListBuilder from "@std/collections/collections.mn",
+	system from "@std/system.mn",
+)
+
+fn length(values List[Int]) Int {
+	return values.length()
+}
+
+fn os_name() String {
+	return system().info().os
+}
+// expect-error: MS2002 4:5-4:16 module does not export ListBuilder; @std/collections/collections.mn exports: List, ListEntry, Map, MapEntry, Numeric, Pair, Partition, RangeOptions, SearchResult, Set, filled, flatten, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/collections/collections.mn"'
+// expect-error: MS2002 5:5-5:11 unknown standard module @std/system.mn; did you mean '@std/os/system.mn'?
+// expect-error: MS2001 13:12 unknown binding system; host handle getters were removed: import the operation itself, e.g. read_file from "@std/os/fs.mn", connect from "@std/net/net.mn", run from "@std/os/process.mn", now from "@std/time.mn"

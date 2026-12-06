@@ -1,6 +1,6 @@
 {
   "before": {
-    "regex_cardinality_bench.ms::regex.cardinality.first.whole.long": [
+    "regex_cardinality_bench.mn::regex.cardinality.first.whole.long": [
       427319.41610738257,
       422341.8389261745,
       599815.3300970874,
@@ -11,7 +11,7 @@
     ]
   },
   "after": {
-    "regex_cardinality_bench.ms::regex.cardinality.first.whole.long": [
+    "regex_cardinality_bench.mn::regex.cardinality.first.whole.long": [
       422020.9579288026,
       419934.42372881353,
       406421.5495867769,

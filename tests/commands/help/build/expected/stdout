@@ -1,7 +1,7 @@
-Usage: ms build <file.ms|ms.toml> [--json] [-o output] [--build-type level] [--emit mir|ir [--opt] [--tests]]
+Usage: mn build <file.mn|mn.toml> [--json] [-o output] [--build-type level] [--emit mir|ir [--opt] [--tests]]
 
 Build an application exporting main() Int as a native executable.
-Builds link with the linker bundled in ms on every platform; no C compiler or SDK is needed.
+Builds link with the linker bundled in mn on every platform; no C compiler or SDK is needed.
 
 Options:
   -o, --output <path>  Executable path (default: ./program; ./program.exe on Windows)
@@ -17,8 +17,8 @@ Options:
   -h, --help  Show this help without executing the command
 
 Examples:
-  ms build ms.toml -o hello
-  ms build main.ms --build-type MinSizeRel
-  ms build main.ms --emit mir
-  ms build ms.toml --emit mir -o main.mir
-  ms build main.ms --emit ir --opt
+  mn build mn.toml -o hello
+  mn build main.mn --build-type MinSizeRel
+  mn build main.mn --emit mir
+  mn build mn.toml --emit mir -o main.mir
+  mn build main.mn --emit ir --opt

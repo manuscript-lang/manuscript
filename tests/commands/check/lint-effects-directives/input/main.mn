@@ -1,0 +1,14 @@
+// mn: allow_efect std.console.write
+fn typo() Void {
+	return
+}
+
+// mn: effect std.fake
+fn reserved() Void {
+	return
+}
+
+fn main() Void {
+	typo()
+	reserved()
+}

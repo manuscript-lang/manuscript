@@ -1,0 +1,13 @@
+import (
+	parse, stringify from "@std/data/json.mn",
+
+	Approved, Mode, approve, safe from "./gate.mn",
+)
+
+fn wrap[T](v T) String {
+	return stringify(v).get_or("")
+}
+
+export fn main() Int {
+	return wrap(approve("u")).length()
+}

@@ -25,7 +25,7 @@ Linux x86-64 6.18.55, Intel Xeon Platinum 8573C, five exposed CPUs, four-CPU
 cgroup quota, 16 GiB memory limit. Rust 1.99.1
 (`58cf8f9c3`, 2026-10-13); regex 1.13.1. `cargo xtask runtime` builds the static
 `x86_64-unknown-linux-musl` runtime with Rust release optimization. Generated
-programs explicitly use `MS_BACKEND=cranelift` with `ms bench`'s default Release
+programs explicitly use `MS_BACKEND=cranelift` with `mn bench`'s default Release
 profile: optimized MIR and Cranelift speed optimization. The empty build-type
 option selects Release in `crates/ms-cli/src/backend.rs`, and the engine maps it
 to `ms_build::Profile::Release`. These are not LLVM results.
@@ -34,7 +34,7 @@ backend setting establishes the identity here.
 
 Seven paired process runs alternate before/after order. Each run takes three
 timed samples per case after untimed setup and calibration/warmup. Measurement
-uses `@std/test/bench.ms` inside the generated executable, excluding compilation,
+uses `@std/test/bench.mn` inside the generated executable, excluding compilation,
 compiler startup, process startup, regex compilation, and input preparation.
 The driver is pinned to CPU 0; no other local builds or tests run during the
 comparison. These are warm measurements on a shared VM, not cold-cache results.

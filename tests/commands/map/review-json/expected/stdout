@@ -28,7 +28,7 @@
           "parse_total",
           "fn",
           "fn(List[String]) Int",
-          "src/shapes.ms:20"
+          "src/shapes.mn:20"
         ]
       ]
     },
@@ -45,13 +45,13 @@
           "main",
           "fn",
           "std.console.write",
-          "src/main.ms:7"
+          "src/main.mn:7"
         ],
         [
           "main total",
           "test",
           "none",
-          "src/main.ms:13"
+          "src/main.mn:13"
         ]
       ]
     },
@@ -79,8 +79,8 @@
     {
       "title": "DEPENDENCIES",
       "lines": [
-        "src/main.ms imports ./shapes.ms, @std/test/test.ms",
-        "src/shapes.ms imports nothing"
+        "src/main.mn imports ./shapes.mn, @std/test/test.mn",
+        "src/shapes.mn imports nothing"
       ]
     },
     {

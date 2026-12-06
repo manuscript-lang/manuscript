@@ -14,7 +14,7 @@ Implemented, 2026-10-30 (#2008), against `6a9ca18f`. Builds on [field-ownership-
 
 ## Problem
 
-Verified on `6a9ca18f` with `ms check`:
+Verified on `6a9ca18f` with `mn check`:
 
 ```manuscript
 type Room {
@@ -71,7 +71,7 @@ Rejected, with a remedy: a record with its own `close` ("`R` closes itself; move
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `crates/ms-check/src/ownership/walk.rs` | `partial_move` accepts `Class::Resource`; rejects only holders that declare `close`; records `resource_moves` | `tests/ownership/accept/partial_move_resource.ms`; reject cases for own `close`, `var`, used-again, closure, loop |
+| `crates/ms-check/src/ownership/walk.rs` | `partial_move` accepts `Class::Resource`; rejects only holders that declare `close`; records `resource_moves` | `tests/ownership/accept/partial_move_resource.mn`; reject cases for own `close`, `var`, used-again, closure, loop |
 | `crates/ms-check/src/ownership/mod.rs`, `lib.rs`, `checker.rs` | export `resource_moves` (member node to place) to the program | unit/e2e |
 | `crates/ms-lower` (`cx.rs`, `close.rs`, `expr.rs`, `func.rs`) | per-field entries and flags for a binding with moved resource fields; member expression emits `move.out` and discards the entry; scope end closes unmoved fields and releases the record | e2e fixtures, count harness |
 | `crates/ms-mir` | unchanged (`move.out`, `rec.release`, `drop.if` exist) | verifier runs on every fixture |
@@ -93,7 +93,7 @@ Drawbacks: one more entry on the cleanup stack per resource field for affected b
 ## Staging and verification
 
 1. Checker facts and acceptance plus lowering in one PR (the checker alone would produce a double close). Gate: `make verify`, `cargo nextest run --workspace`, `make count-check`, `make leak-check`.
-2. Fixtures (`tests/ownership-counts/resource_field_move*.ms`, each asserts the exact close sequence and zero live blocks in Debug and Release): move in a branch (both arms), loop with `break` after the move, early `return`, `try` exit before and after the move, nested field, two moved fields in either order, conditional move of one of two, whole move on one branch and partial on another, fault between entries (guarded task).
+2. Fixtures (`tests/ownership-counts/resource_field_move*.mn`, each asserts the exact close sequence and zero live blocks in Debug and Release): move in a branch (both arms), loop with `break` after the move, early `return`, `try` exit before and after the move, nested field, two moved fields in either order, conditional move of one of two, whole move on one branch and partial on another, fault between entries (guarded task).
 3. Go/no-go: any fixture closing a resource twice or not at all, or any leak, stops the change.
 
 ## Open questions

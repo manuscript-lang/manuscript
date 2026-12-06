@@ -1,9 +1,9 @@
-<DIR>/main.ms:8:5: warning MSL115: This promise is dropped as soon as it is made, which cancels it; bind it and call wait() on it, or pass it to wait_all
+<DIR>/main.mn:8:5: warning MSL115: This promise is dropped as soon as it is made, which cancels it; bind it and call wait() on it, or pass it to wait_all
    |
  8 |     promise(work)
    |     ^
-<DIR>/main.ms:10:11: MSL111: This loop never waits or exits, so other tasks cannot run and a timeout cannot stop it; wait inside the loop (sleep, or wait on a promise or a pipe), or return
+<DIR>/main.mn:10:11: MSL111: This loop never waits or exits, so other tasks cannot run and a timeout cannot stop it; wait inside the loop (sleep, or wait on a promise or a pipe), or return
     |
  10 |     while true {
     |           ^
-1 warning; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
+1 warning; warnings do not fail mn check --only lint; pass --deny-warnings to fail on them

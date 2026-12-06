@@ -5,11 +5,11 @@ weight = 2
 
 # Command-line programs
 
-Print output, read arguments and build a command with subcommands and flags. Each program is a complete `.ms` file: save it under the shown name and run the command from that directory ([getting started](../learn/getting-started.md)). `main` returns the exit status.
+Print output, read arguments and build a command with subcommands and flags. Each program is a complete `.mn` file: save it under the shown name and run the command from that directory ([getting started](../learn/getting-started.md)). `main` returns the exit status.
 
 ## Print a line
 
-Save as `hello.ms`. `print` is available without an import and adds a newline.
+Save as `hello.mn`. `print` is available without an import and adds a newline.
 
 <!-- manuscript-example: {"mode":"run","stdout":"Hello, Manuscript!\n"} -->
 ```manuscript
@@ -19,7 +19,7 @@ fn main() Void {
 ```
 
 ```sh
-ms run hello.ms
+mn run hello.mn
 ```
 
 ```text
@@ -30,13 +30,13 @@ Hello, Manuscript!
 
 ## Read command-line arguments
 
-Save as `args.ms`. `arguments()` excludes the executable; values after `--` reach your program.
+Save as `args.mn`. `arguments()` excludes the executable; values after `--` reach your program.
 
 <!-- manuscript-example: {"mode":"run","args":["Sam","Ada"],"stdout":"Hello, Sam!\nHello, Ada!\n","cases":[{"stdout":""}]} -->
 ```manuscript
 import (
-    stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    stdout from "@std/io/io.mn",
+    arguments from "@std/os/env.mn",
 )
 
 fn run() Result[Void, Error] {
@@ -52,7 +52,7 @@ fn main() Void! {
 ```
 
 ```sh
-ms run args.ms -- Sam Ada
+mn run args.mn -- Sam Ada
 ```
 
 ```text
@@ -62,14 +62,14 @@ Hello, Ada!
 
 ## Parse subcommands and flags
 
-Save as `tool.ms`. `@std/cli/command.ms` resolves nested commands, typed flags and positional arguments, writes `--help`, and hands your handler a value of a type you define: each field is filled from the flag or argument with the same name (`dry-run` fills `dry_run`). Usage errors print a message and exit with status 2.
+Save as `tool.mn`. `@std/cli/command.mn` resolves nested commands, typed flags and positional arguments, writes `--help`, and hands your handler a value of a type you define: each field is filled from the flag or argument with the same name (`dry-run` fills `dry_run`). Usage errors print a message and exit with status 2.
 
 <!-- manuscript-example: {"mode":"run","args":["hello","Ada","-n","2"],"stdout":"Hello, Ada!\nHello, Ada!\n"} -->
 ```manuscript
 import (
-    Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
-    stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    Arg, Command, Flag, FlagKind, command from "@std/cli/command.mn",
+    stdout from "@std/io/io.mn",
+    arguments from "@std/os/env.mn",
 )
 
 type Greeting {
@@ -100,7 +100,7 @@ fn main() Int {
 ```
 
 ```sh
-ms run tool.ms -- hello Ada -n 2
+mn run tool.mn -- hello Ada -n 2
 ```
 
 ```text
@@ -108,4 +108,4 @@ Hello, Ada!
 Hello, Ada!
 ```
 
-Run `ms run tool.ms -- hello --help` to see the command's arguments and flags.
+Run `mn run tool.mn -- hello --help` to see the command's arguments and flags.

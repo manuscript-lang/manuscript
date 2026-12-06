@@ -6,12 +6,12 @@
 - Decision requested: approve the rules, then a stage plan for the compiler, formatter and migration.
 
 ## Status
-Implemented 2026-11-24 in four stacked changes (colon-free types, arrows, braces, grouped names). Decisions from Chinmay in the thread: braces on every block, arrows for arms and closures, labels kept (decided 2026-11-24 after the skip-default discussion). Measured on five samples: +18% lines, +4% characters. Examples are hand-written (`examples-final.md`) and cannot pass `ms check` until the parser changes.
+Implemented 2026-11-24 in four stacked changes (colon-free types, arrows, braces, grouped names). Decisions from Chinmay in the thread: braces on every block, arrows for arms and closures, labels kept (decided 2026-11-24 after the skip-default discussion). Measured on five samples: +18% lines, +4% characters. Examples are hand-written (`examples-final.md`) and cannot pass `mn check` until the parser changes.
 
 ## Problem
 - Colon overload: `fn f(a: Int)` (type), `if x:` (block), `f(a: 1)` (label), `Circle(r): ...` (arm), `{k: v}` (map).
 - Layout is significant: `src/compiler/syntax/lex_layout.c` turns indentation into block tokens.
-- Verified scale: 6570 `.ms` files and 76 documentation pages with ```manuscript fences use the current syntax.
+- Verified scale: 6570 `.mn` files and 76 documentation pages with ```manuscript fences use the current syntax.
 
 ## Design
 Rules:
@@ -20,7 +20,7 @@ Rules:
 - `=>` introduces one expression: match arms (`Param(name) => name.clone()`), closures (`s => f(s)`, `(a, b) => a + b`, `() => 1`, `s => { ... }`) and one-expression functions (`fn f(x Int) Int => x + 1`). `return` is allowed as an arm expression, as today.
 - Typed closures keep `fn`: `fn(v Int) Int { return v - 1 }`.
 - Argument labels stay unchanged (`read_file(path, max_bytes: n)`, `Options(limit: 2)`); required parameters still come before defaulted ones. No `Name{ }` construction form and no `_` skipping.
-- Verified scale of labels today: about 11,000 label-like spots in 3,630 `.ms` files under `src/stdlib` and `tests` (upper bound, includes some map entries).
+- Verified scale of labels today: about 11,000 label-like spots in 3,630 `.mn` files under `src/stdlib` and `tests` (upper bound, includes some map entries).
 
 Ambiguities and resolutions:
 - Block `{` vs map literal: a map literal is an expression holding `key: value`; `{` after a header, `=>`, `else` or at statement start is a block. Needs parser tests, including empty `{}`.
@@ -37,7 +37,7 @@ Ambiguities and resolutions:
 | `src/compiler/syntax/lex_layout.c` | drop indentation blocks, add brace tokens | lexer unit tests |
 | `src/compiler/syntax/parse*.c` | typed names, bodies, arrows | parser fixtures, reject cases |
 | `src/compiler/syntax/format*.c` | print braces and arrows | formatter idempotence |
-| migration tool (old to new, once) | rewrite every `.ms` and Markdown fence; `name: Type` becomes `name Type` | `ms check` on all 6570 files |
+| migration tool (old to new, once) | rewrite every `.mn` and Markdown fence; `name: Type` becomes `name Type` | `mn check` on all 6570 files |
 | `src/stdlib/**`, `tests`, `examples`, `bench` | migrated by the tool | `make verify-full` |
 | `documentation/`, `extensions/agent-skill`, `VISION.md` | new examples | `docs-check` |
 | `src/lsp`, editor grammars | tokens, folding | LSP tests |

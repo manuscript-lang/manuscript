@@ -13,7 +13,7 @@
 
 ## Motivation
 
-C `ms check` rejects the program below. ms1 accepts it (`ms1 check --only types`), so the payload is read at the wrong type.
+C `mn check` rejects the program below. ms1 accepts it (`ms1 check --only types`), so the payload is read at the wrong type.
 
 ```ms
 enum Opt[T] {
@@ -42,7 +42,7 @@ Fixtures that fail for this reason (all in `tests/selfhost-baseline.txt`):
 
 ## Detailed design
 
-Reuse the struct mechanism: `instantiate_struct` (`compiler/hir/src/check_expr.ms`) with `cx.mono_structs`, `HirStruct.generic_base` and `type_args`.
+Reuse the struct mechanism: `instantiate_struct` (`compiler/hir/src/check_expr.mn`) with `cx.mono_structs`, `HirStruct.generic_base` and `type_args`.
 
 - **Declaration.** `HirEnum` gains `generic_base UInt32?` and `type_args List[UInt32]`. The checker records each enum's declaring AST node and module (`enum_decl_nodes`, `enum_mod_ids`), like `struct_decl_nodes`.
 - **Base enum.** A generic enum's own entry keeps its payload types as written (`T` unresolved) and is never a value's type once instantiated. A non-generic enum is unchanged.
@@ -54,22 +54,22 @@ Reuse the struct mechanism: `instantiate_struct` (`compiler/hir/src/check_expr.m
   3. Otherwise each payload's written type is matched with the argument's type (`infer_type_bindings`, already used for calls and receiver patterns).
   4. A parameter still unbound reports MS3080 `cannot infer the type arguments of Opt for this case; annotate the binding or write them, e.g. Opt[Int].None` at the case. The constructed node gets `TY_ERROR`.
 - **Patterns.** `Choice[String].Found(v)` is parsed (`parse_single_pattern` reads `[` type arguments after the first name) and names an instance. If it differs from the scrutinee's instance, MS3000 `pattern belongs to a different alternative; qualify arms with the matched type, Choice.<case>`. An unqualified `Choice.Found(v)` binds `v` at the scrutinee instance's payload type.
-- **Calls.** `infer_generic_fn_call` already binds `T` through `infer_type_bindings`. Once a parameter `Opt[T]` is an instance with `type_args`, binding follows `generic_base`/`type_args` exactly as for structs. The workaround that silences unbound-parameter reports (`check_expr.ms`, "generic enum arguments bind nothing yet") is deleted.
-- **Bookkeeping.** `instantiate_enum` mirrors `instantiate_struct`: it writes `mono_enums` before populating cases, saves and restores `cx.type_subst` and `cx.scope_mod`, and appends to the parallel lists (`enum_decl_nodes`, `enum_mod_ids`). `check_generic.ms` (which pre-instantiates structs) does the same for enums. `check_finite.ms` marks a non-finite generic enum in an `unbounded_enums` set, like `unbounded_structs`; such an enum stays uninstantiated.
-- **Base enum.** A bare `Opt` (no arguments) in a signature reports the existing arity error; the base id is never a value's type. Emitters, `shape.ms` and the ownership pass skip an enum with `type_params` and no `type_args`.
-- **Methods.** Method lookup (`check_project.ms`, `check_state.ms`, `check_methods.ms`) resolves an instance through `generic_base` to the base's methods and substitutes the parameters, as for struct instances.
-- **Consumers.** Each reads `enums[enum_idx(ty)]` and gets a populated instance: `check_exhaust.ms`, `check_state.ms`, `resolve_diag.ms`, `own/src/check.ms` (Copy versus move), `emit/shape.ms`, `emit_llvm.ms`, `emit_cl/*`, `mir/boxing.ms`, `mir/lower.ms`, `opt/forward.ms`, `tooling/map_ownership.ms`, `lsp/completion.ms`. Stage 1 audits each with `grep -rn "enum_idx\|enums\[" compiler` and fixes any that assumes one entry per declaration.
+- **Calls.** `infer_generic_fn_call` already binds `T` through `infer_type_bindings`. Once a parameter `Opt[T]` is an instance with `type_args`, binding follows `generic_base`/`type_args` exactly as for structs. The workaround that silences unbound-parameter reports (`check_expr.mn`, "generic enum arguments bind nothing yet") is deleted.
+- **Bookkeeping.** `instantiate_enum` mirrors `instantiate_struct`: it writes `mono_enums` before populating cases, saves and restores `cx.type_subst` and `cx.scope_mod`, and appends to the parallel lists (`enum_decl_nodes`, `enum_mod_ids`). `check_generic.mn` (which pre-instantiates structs) does the same for enums. `check_finite.mn` marks a non-finite generic enum in an `unbounded_enums` set, like `unbounded_structs`; such an enum stays uninstantiated.
+- **Base enum.** A bare `Opt` (no arguments) in a signature reports the existing arity error; the base id is never a value's type. Emitters, `shape.mn` and the ownership pass skip an enum with `type_params` and no `type_args`.
+- **Methods.** Method lookup (`check_project.mn`, `check_state.mn`, `check_methods.mn`) resolves an instance through `generic_base` to the base's methods and substitutes the parameters, as for struct instances.
+- **Consumers.** Each reads `enums[enum_idx(ty)]` and gets a populated instance: `check_exhaust.mn`, `check_state.mn`, `resolve_diag.mn`, `own/src/check.mn` (Copy versus move), `emit/shape.mn`, `emit_llvm.mn`, `emit_cl/*`, `mir/boxing.mn`, `mir/lower.mn`, `opt/forward.mn`, `tooling/map_ownership.mn`, `lsp/completion.mn`. Stage 1 audits each with `grep -rn "enum_idx\|enums\[" compiler` and fixes any that assumes one entry per declaration.
 - **Diagnostics.** `type_show` prints an instance as `Opt[String]` using `generic_base` and `type_args`, as it does for struct instances.
 
 ## Components touched
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/hir/src/hir.ms` | `HirEnum.generic_base`, `type_args` | `hir_test.ms` |
-| `compiler/hir/src/check_state.ms`, `check_project.ms`, `check_decl.ms` | record enum decl nodes; `mono_enums` | `hir_test.ms` |
-| `compiler/hir/src/check_expr.ms` | `instantiate_enum`, case inference, MS3080, MS3000 | the three fixtures above |
-| `compiler/syntax/src/parser.ms` | type arguments in a pattern | `parser_test.ms` |
-| `compiler/hir/src/type_show.ms`, `check_methods.ms`, `check_finite.ms`, `check_generic.ms` | print instance; methods; unbounded enums; pre-instantiate | `hir_test.ms` |
+| `compiler/hir/src/hir.mn` | `HirEnum.generic_base`, `type_args` | `hir_test.mn` |
+| `compiler/hir/src/check_state.mn`, `check_project.mn`, `check_decl.mn` | record enum decl nodes; `mono_enums` | `hir_test.mn` |
+| `compiler/hir/src/check_expr.mn` | `instantiate_enum`, case inference, MS3080, MS3000 | the three fixtures above |
+| `compiler/syntax/src/parser.mn` | type arguments in a pattern | `parser_test.mn` |
+| `compiler/hir/src/type_show.mn`, `check_methods.mn`, `check_finite.mn`, `check_generic.mn` | print instance; methods; unbounded enums; pre-instantiate | `hir_test.mn` |
 | backends, `own`, `mir`, `lsp` | skip base enums; audit | selfhost gate |
 
 ## Alternatives considered

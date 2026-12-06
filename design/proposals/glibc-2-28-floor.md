@@ -23,7 +23,7 @@ Measured on `611d00a3` (x86_64, host glibc 2.39): linking the whole runtime (`--
 So the language needs nothing newer than 2.28. The newer versions come from the host. Other effects:
 
 - The build is not reproducible: the output depends on the host's glibc.
-- `ms build` fails on a host without `libc.so.6` in the searched directories, which also rules out building in an Alpine container.
+- `mn build` fails on a host without `libc.so.6` in the searched directories, which also rules out building in an Alpine container.
 - On aarch64 the runtime defines and seeds `__stack_chk_guard` itself. glibc exports that symbol from `ld-linux-aarch64.so.1`, which we never link.
 
 ## Design
@@ -49,7 +49,7 @@ So the language needs nothing newer than 2.28. The newer versions come from the 
 - **aarch64 guard.** The `__stack_chk_guard` definition and its AT_RANDOM seeding are deleted. The loader stub exports the symbol at GLIBC_2.17, and the real loader seeds it.
 - **Errors.** A symbol missing from the table is an ordinary undefined-symbol error from lld. The advice now adds that programs link against glibc 2.28, and that `--static` avoids it. An object compiled on a new host can need newer symbols (`__isoc23_strtol`), and it fails at link, never at run time.
 - **Weak probes.** Rust std's weak references (`gettid`, `pidfd_spawnp`) stay unversioned and bind wherever the running glibc has them, so std's fast paths still work on new hosts.
-- **Check.** A CI step builds `tests/glibc-floor/floor.ms`, which exercises threads, the resolver, stat, spawning, entropy and libm. It rejects any strong binding above 2.28 and runs the program in `almalinux:8` (glibc 2.28) on both architectures. `--static` musl is unchanged.
+- **Check.** A CI step builds `tests/glibc-floor/floor.mn`, which exercises threads, the resolver, stat, spawning, entropy and libm. It rejects any strong binding above 2.28 and runs the program in `almalinux:8` (glibc 2.28) on both architectures. `--static` musl is unchanged.
 - **Cost accepted.** The pre-2.29 `exp`, `log` and `pow` are compatibility wrappers that run 2–20% slower on 2.39 (measured by the reviewer, 20M calls). A runtime-side math path can recover that later if a benchmark shows it matters.
 
 ## Components touched

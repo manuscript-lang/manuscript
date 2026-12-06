@@ -15,7 +15,7 @@ Owner direction: “we don’t want to cause regressions or perf slowdowns”.
 
 ## Problem
 
-- Measured: release `ms check` for 500/1000/2000 roots sharing a hub with the
+- Measured: release `mn check` for 500/1000/2000 roots sharing a hub with the
   same number of leaves takes median 121/202/524 ms (five trials, one warmup).
 - The same 2000-node-width graph with file permission takes 138 ms; roots
   calling the sink directly take 125 ms. Both controls retain the hub/leaves.

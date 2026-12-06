@@ -1,7 +1,7 @@
-diff --git a/stdlib/data/csv.ms b/stdlib/data/csv.ms
+diff --git a/stdlib/data/csv.mn b/stdlib/data/csv.mn
 index 4250ba316..df91de7db 100644
---- a/stdlib/data/csv.ms
-+++ b/stdlib/data/csv.ms
+--- a/stdlib/data/csv.mn
++++ b/stdlib/data/csv.mn
 @@ -257,2 +257,2 @@ impl Reader:
 -// `tail` holds the unfinished last record; `scanned` is how much of it has been searched, and `quoted`
 -// whether the scan ended inside a quoted cell.

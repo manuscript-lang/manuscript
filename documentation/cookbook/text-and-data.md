@@ -5,17 +5,17 @@ weight = 6
 
 # Numbers and JSON
 
-Parse integers and JSON, and read and write typed JSON. Each program is a complete `.ms` file: save it under the shown name and run the command from that directory ([getting started](../learn/getting-started.md)). `main` returns the exit status.
+Parse integers and JSON, and read and write typed JSON. Each program is a complete `.mn` file: save it under the shown name and run the command from that directory ([getting started](../learn/getting-started.md)). `main` returns the exit status.
 
 ## Parse an integer
 
-Save as `number.ms`. `parse_int()` returns an `Int?`.
+Save as `number.mn`. `parse_int()` returns an `Int?`.
 
 <!-- manuscript-example: {"mode":"run","args":["42"],"stdout":"42\n","cases":[{"args":["oops"],"exit_code":1}]} -->
 ```manuscript
 import (
-    stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    stdout from "@std/io/io.mn",
+    arguments from "@std/os/env.mn",
 )
 
 fn show(number Int) Result[Void, Error] {
@@ -31,7 +31,7 @@ fn main() Int {
 ```
 
 ```sh
-ms run number.ms -- 42
+mn run number.mn -- 42
 ```
 
 ```text
@@ -42,14 +42,14 @@ Use `x or default` for a default, or compare with `null` and take a failure path
 
 ## Parse JSON
 
-Save as `json.ms`. `parse[String]` errors on malformed JSON or another type.
+Save as `json.mn`. `parse[String]` errors on malformed JSON or another type.
 
 <!-- manuscript-example: {"mode":"run","args":["\"hello\""],"stdout":"hello\n","cases":[{"args":["{"],"exit_code":1},{"args":["42"],"exit_code":1}]} -->
 ```manuscript
 import (
-    parse from "@std/data/json.ms",
-    stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    parse from "@std/data/json.mn",
+    stdout from "@std/io/io.mn",
+    arguments from "@std/os/env.mn",
 )
 
 fn run() Result[Void, Error] {
@@ -64,7 +64,7 @@ fn main() Void! {
 ```
 
 ```sh
-ms run json.ms -- '"hello"'
+mn run json.mn -- '"hello"'
 ```
 
 ```text
@@ -77,14 +77,14 @@ Without a type, `parse` returns a `JsonValue` tree for unknown shapes.
 
 ## Read and write typed JSON
 
-Save as `config.ms`. Parse into a type directly and serialize it back. Use strict encoding so a value with no JSON representation fails instead of being silently omitted.
+Save as `config.mn`. Parse into a type directly and serialize it back. Use strict encoding so a value with no JSON representation fails instead of being silently omitted.
 
 <!-- manuscript-example: {"mode":"run","args":["{\"name\":\"Sam\"}"],"stdout":"{\"name\":\"Sam\",\"enabled\":true}\n","cases":[{"args":["{\"name\":\"Ada\",\"enabled\":false,\"extra\":1}"],"stdout":"{\"name\":\"Ada\",\"enabled\":false}\n"},{"args":["{}"],"exit_code":1},{"args":["{\"name\":42}"],"exit_code":1}]} -->
 ```manuscript
 import (
-    StringifyOptions, parse, stringify from "@std/data/json.ms",
-    stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
+    StringifyOptions, parse, stringify from "@std/data/json.mn",
+    stdout from "@std/io/io.mn",
+    arguments from "@std/os/env.mn",
 )
 
 type Config {
@@ -106,7 +106,7 @@ fn main() Void! {
 ```
 
 ```sh
-ms run config.ms -- '{"name":"Sam"}'
+mn run config.mn -- '{"name":"Sam"}'
 ```
 
 ```text

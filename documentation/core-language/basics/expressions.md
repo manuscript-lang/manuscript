@@ -74,7 +74,7 @@ MatchExpression = "match", Expression, ":", NEWLINE, INDENT,
 | `x \| f?` | `f(x)?`: propagate the step's error |
 | `x \| .m()?` | `x.m()?` |
 
-Save as `port.ms` and run `ms run port.ms`:
+Save as `port.mn` and run `mn run port.mn`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"8080\n"} -->
 ```manuscript
@@ -106,7 +106,7 @@ fn main() Int {
 - `x | f(...)` always inserts `x` as the first positional argument; it cannot apply a function that `f(...)` returns.
 - A trailing `?` on a step unwraps its result under the [propagation rules](../errors/propagation.md). Without `?`, a Result passes through unchanged. A flow may have several `?` steps.
 - `.member`, call, or index directly after a step applies to its result: `x | f(a: 1).size()` is `f(x, a: 1).size()`. A `.member` on the next line is not part of the step: use `x | .size()?` to propagate `x.size()`.
-- A line starting with `|` or `.` continues the statement; `ms fmt` indents it one level past the statement's first line.
+- A line starting with `|` or `.` continues the statement; `mn fmt` indents it one level past the statement's first line.
 
 ## Operand and result types
 
@@ -147,7 +147,7 @@ See [compatibility](../types/compatibility.md) and [error propagation](../errors
 
 ## Source location
 
-`__LINE__` is the `Int` line number of the token and `__FILE__` is the `String` name of the file being compiled; both are constants filled in at the use site, so inside a function they name where it is written, not where it is called. A local binding or declaration with either name shadows the constant. To report a caller's position, use a parameter default of `caller_site()` from `@std/test/test.ms` (`file:line:col`) or `caller_frame()` from `@std/concurrency/promise.ms` (`file:line in function`, the form a fault report shows) instead.
+`__LINE__` is the `Int` line number of the token and `__FILE__` is the `String` name of the file being compiled; both are constants filled in at the use site, so inside a function they name where it is written, not where it is called. A local binding or declaration with either name shadows the constant. To report a caller's position, use a parameter default of `caller_site()` from `@std/test/test.mn` (`file:line:col`) or `caller_frame()` from `@std/concurrency/promise.mn` (`file:line in function`, the form a fault report shows) instead.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

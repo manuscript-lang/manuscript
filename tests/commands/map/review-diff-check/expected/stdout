@@ -4,11 +4,11 @@ In short: 2 tests check less.
 
 Look here first
 
-  1. adds  (weaker check)  src/main.ms:11
+  1. adds  (weaker check)  src/main.mn:11
      Now skips itself, so it no longer checks anything when it runs.
      No longer calls test.expect_equal.
 
-  2. adds zero  (weaker check)  src/main.ms:15
+  2. adds zero  (weaker check)  src/main.mn:15
      Removed.
      Nothing checks what it checked any more.
 

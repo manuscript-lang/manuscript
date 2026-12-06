@@ -1,0 +1,5 @@
+import greeting from "@greeter/lib.mn"
+
+fn main() Void {
+	print(greeting("ms"))
+}

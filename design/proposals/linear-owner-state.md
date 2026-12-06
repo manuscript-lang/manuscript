@@ -2,7 +2,7 @@
 
 ## Summary
 
-- Compile time is quadratic in the owners live at once in one function (#4020): `ms build` of a function with N live list locals, each captured by a closure and followed by a branch, takes about 4x per doubling of N.
+- Compile time is quadratic in the owners live at once in one function (#4020): `mn build` of a function with N live list locals, each captured by a closure and followed by a branch, takes about 4x per doubling of N.
 - Stage 1 (landed with this file) stops `elaborate::merge` rebuilding equal states: 4.27G to 2.79G instructions at N = 960. The remaining quadratic cost is state copied between blocks, mostly in the verifier.
 - Stages 2 to 4 built: a persistent set for the verifier's live owners, and a persistent position map for `elaborate`'s ordered state once the profile showed it matters. Decision requested: none.
 
@@ -14,7 +14,7 @@ Proposal, 2026-11-15, main at 4580c1dfa. Stages 1 to 4 implemented. Skeptical re
 
 Shape (generated; N repetitions of the first three lines in `fn main`): `xs{i}: List[Int] := [i, 2]`, `run(fn: sink(xs{i}.length()))`, `if opaque(i) > 1000000: sink(1)`.
 
-| N | `ms build` before | after stage 1 | after stage 3 |
+| N | `mn build` before | after stage 1 | after stage 3 |
 | --- | --- | --- | --- |
 | 960 | 0.97 s | 0.70 s | 0.64 s |
 | 1920 | 2.38 s | 1.68 s | 1.30 s |
@@ -24,7 +24,7 @@ After stage 3, N = 960 is 2.36G instructions (2.79G after stage 1, 4.27G before)
 
 Per phase, inclusive instructions from N = 480 to 960 after stage 4 (a linear phase is 2.0x): `opt::optimize` 2.05x, `llvm::compile` 2.04x, `verify_module_with` 2.2x, `elaborate::run` 2.1x. `unwind::run` is not visible in the profile for this shape. Wall time is noisy on the shared machine (3840 owners: 2.8 to 3.7 s over runs); use instruction counts.
 
-`valgrind --tool=callgrind`, release `ms build`, N = 960 against 480, inclusive Ir after stage 1 (4.0x or more is quadratic):
+`valgrind --tool=callgrind`, release `mn build`, N = 960 against 480, inclusive Ir after stage 1 (4.0x or more is quadratic):
 
 - `verify::check_ownership` clones its live `BTreeSet<u32>` into each block's entry state and per edge, and drops them: about 14% of the run (`verify_module_with` is 17.6% in total).
 - `elaborate::State::push` copies the whole `Owners` when its `Rc` is shared with a block's stored entry state: 2,880 copies, 3.8%.
@@ -63,7 +63,7 @@ Rule: the verifier's live set is a persistent set, so an edge costs its changes,
 3. The verifier on `OwnerSet` (landed). Check: N-doubling table and a profile with no `BTreeSet` clones.
 4. `elaborate`'s `State` on two `PosMap`s (position to owner, value to position), a scope end removing its own owners, and block flag parameters looking only at owners that can have one (landed, replacing "avoid the push copy": the copy was the symptom). Check: same table, e2e corpus with leak counting (661/661).
 5. Profile `unwind` and `opt` (done above: both linear for the `main` shape). `elaborate::run` is now 2.1x.
-6. `unwind` in a `test` (#4190): the same body in `ms test` took 9.2 s and 1.4 GB at 3000 owners and was OOM-killed at 10000 (13.6 GB), 60% of it in `unwind::run`. Events and windows held a full owner `Vec` per faulting instruction, and `plan_flow` cloned the cleanup stack three times per block and pass. Now owner sets are `OwnerSet`s (shared trees, `diff` skips what two sets share) and a cleanup stack is a node of a shared-prefix tree (`Stacks`): copying is free, a common prefix is the common ancestor, and a cut is found from the dead owners through a persistent owner-to-depth map. 3000 owners: 3.3 s and 112 MB; 10000 owners: 311 MB. Check: e2e corpus with leak counting (661/661), `registers_each_of_many_live_owners_once`.
+6. `unwind` in a `test` (#4190): the same body in `mn test` took 9.2 s and 1.4 GB at 3000 owners and was OOM-killed at 10000 (13.6 GB), 60% of it in `unwind::run`. Events and windows held a full owner `Vec` per faulting instruction, and `plan_flow` cloned the cleanup stack three times per block and pass. Now owner sets are `OwnerSet`s (shared trees, `diff` skips what two sets share) and a cleanup stack is a node of a shared-prefix tree (`Stacks`): copying is free, a common prefix is the common ancestor, and a cut is found from the dead owners through a persistent owner-to-depth map. 3000 owners: 3.3 s and 112 MB; 10000 owners: 311 MB. Check: e2e corpus with leak counting (661/661), `registers_each_of_many_live_owners_once`.
 
 What stays superlinear in a test build is not ours: Cranelift's register allocator takes 3.3x per doubling (0.19, 0.62, 2.1 s at 1000, 2000, 4000 owners), and #4191 (a frame over a 512 KiB task slot) fails a test at about 5000 owners. The gate shapes `test_owners` and `test_branches` stay at one size until both are addressed.
 

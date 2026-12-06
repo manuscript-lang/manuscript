@@ -1,5 +1,5 @@
 # The performance suite: one line per group, `name | area | kind | command | results`. This file is the
-# index `ms run bench/perf/tools/perf.ms` reads (`make perf-list`, `make perf GROUP=<name>`).
+# index `mn run bench/perf/tools/perf.mn` reads (`make perf-list`, `make perf GROUP=<name>`).
 #   area     programs, kernels, operations, io, concurrency, compile or counts: `make perf GROUP=<area>`
 #            runs every timing group of the area
 #   kind     time = wall time or ns per operation, count = instruction or allocation counts,
@@ -10,25 +10,25 @@
 #            `../` reaches bench/). Add a dated section rather than editing old numbers.
 # Comparisons against C use checked C (overflow and bounds checks on). A group never moves
 # out of this file without its results page and its README entry moving with it.
-suite | programs | time | sh bench/perf/suite/run.sh {n} ;; ms run bench/perf/tools/workloads.ms -- {n} | results.md#suite, workloads/validation-2026-10-29.md
-kernels | kernels | time | ms run bench/perf/tools/kernels.ms -- kernels {n} ;; ms run bench/perf/tools/kernels.ms -- competence {n} | kernels/README.md, competence/README.md
-datastructures | operations | time | ms run bench/perf/tools/datastructures.ms -- {n} ;; ms run bench/perf/tools/programs.ms -- {n} | results.md#datastructures, programs/ms/ms.toml
+suite | programs | time | sh bench/perf/suite/run.sh {n} ;; mn run bench/perf/tools/workloads.mn -- {n} | results.md#suite, workloads/validation-2026-10-29.md
+kernels | kernels | time | mn run bench/perf/tools/kernels.mn -- kernels {n} ;; mn run bench/perf/tools/kernels.mn -- competence {n} | kernels/README.md, competence/README.md
+datastructures | operations | time | mn run bench/perf/tools/datastructures.mn -- {n} ;; mn run bench/perf/tools/programs.mn -- {n} | results.md#datastructures, programs/ms/mn.toml
 element-types | operations | time | sh bench/perf/element-types/run.sh {n} | element-types/README.md
 sort-shapes | operations | time | sh bench/perf/sort-shapes/run.sh {n} | sort-shapes/README.md
-stdlib | operations | time | ms run bench/perf/tools/stdlib_bench.ms -- {n} | stdlib/results
-json | io | time | ms run bench/perf/tools/json_bench.ms | results.md#json
-csv | io | time | ms run bench/perf/tools/cargo_vs_ms.ms -- csv | csv/README.md
-strappend | operations | time | ms run bench/perf/tools/strappend.ms -- {n} | strappend/README.md
-listloops | operations | time | ms run bench/perf/tools/listloops.ms -- {n} | listloops/README.md
-web | io | time | ms run bench/perf/tools/web_bench.ms -- run {n} | results.md#web
-tasks | concurrency | time | ms run bench/perf/tasks/main.ms -- 1000000 sleep | tasks/README.md
-mailbox | concurrency | time | ms run bench/perf/mailbox/main.ms -- 100000 {n} | mailbox/README.md
-promise-tree | concurrency | time | ms run bench/perf/promise-tree/main.ms -- tree 36 {n} | promise-tree/README.md
-platform-io | io | time | ms run bench/perf/tools/platform_io.ms | platform_io/main.rs
-compile-time | compile | time | ms run bench/perf/tools/compile_time.ms | compile-time/results.md
-language | kernels | time | ms run bench/perf/tools/language_benchmark.ms | language/calls.ms
-lists | kernels | time | ms run bench/perf/tools/lists_native.ms | lists/program.ms
-guards | counts | count | ms run tools/perf-counts.ms | counts.txt
+stdlib | operations | time | mn run bench/perf/tools/stdlib_bench.mn -- {n} | stdlib/results
+json | io | time | mn run bench/perf/tools/json_bench.mn | results.md#json
+csv | io | time | mn run bench/perf/tools/cargo_vs_ms.mn -- csv | csv/README.md
+strappend | operations | time | mn run bench/perf/tools/strappend.mn -- {n} | strappend/README.md
+listloops | operations | time | mn run bench/perf/tools/listloops.mn -- {n} | listloops/README.md
+web | io | time | mn run bench/perf/tools/web_bench.mn -- run {n} | results.md#web
+tasks | concurrency | time | mn run bench/perf/tasks/main.mn -- 1000000 sleep | tasks/README.md
+mailbox | concurrency | time | mn run bench/perf/mailbox/main.mn -- 100000 {n} | mailbox/README.md
+promise-tree | concurrency | time | mn run bench/perf/promise-tree/main.mn -- tree 36 {n} | promise-tree/README.md
+platform-io | io | time | mn run bench/perf/tools/platform_io.mn | platform_io/main.rs
+compile-time | compile | time | mn run bench/perf/tools/compile_time.mn | compile-time/results.md
+language | kernels | time | mn run bench/perf/tools/language_benchmark.mn | language/calls.mn
+lists | kernels | time | mn run bench/perf/tools/lists_native.mn | lists/program.mn
+guards | counts | count | mn run tools/perf-counts.mn | counts.txt
 codecs | io | probe | - | codecs/README.md
 csv-streams | io | probe | - | csv-streams/README.md
 streams | operations | probe | - | streams/README.md
@@ -37,4 +37,4 @@ async-primitives | concurrency | probe | - | async-primitives/README.md
 wait-all | concurrency | probe | - | wait-all/README.md
 llvm-release | compile | probe | - | llvm-release.md
 pure-utilities | operations | probe | - | pure-utilities/README.md
-lowering | compile | probe | - | lowering/program.ms
+lowering | compile | probe | - | lowering/program.mn

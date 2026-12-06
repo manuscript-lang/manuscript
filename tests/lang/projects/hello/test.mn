@@ -1,0 +1,5 @@
+import expect_equal from "@std/test/test.mn"
+
+test "getting started" {
+	(2 + 3) | expect_equal(expected: 5)?
+}

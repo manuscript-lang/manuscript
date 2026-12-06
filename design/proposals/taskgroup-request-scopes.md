@@ -23,15 +23,15 @@ A server wants one `TaskGroup` per request: the handler spawns children, waits, 
 - Siblings are unaffected. `results()` returns the first error in start order, as today.
 - Leak (fixed in #1325, `design/proposals/handler-fault-drops.md`): drop cleanups used to run only on cancellation unwinds, so values owned by the faulted task's frames leaked. A guarded fault now unwinds with drops.
 
-Alternatives considered: always-on (a discarded `result()`, as in `tasks-fault.ms`, would turn exit 67 into a silent exit 0); re-raise the child's fault in the parent at `result`/`results`/`wait` (structured-concurrency style: no flag, no new case, the server's guard turns it into a 500 unchanged; rejected because a fault raised inside `close` becomes a cleanup fault, siblings' results are lost, and the parent cannot choose to continue); a separate `try_spawn` (two spawn shapes, and group-level `results()` would need both).
+Alternatives considered: always-on (a discarded `result()`, as in `tasks-fault.mn`, would turn exit 67 into a silent exit 0); re-raise the child's fault in the parent at `result`/`results`/`wait` (structured-concurrency style: no flag, no new case, the server's guard turns it into a 500 unchanged; rejected because a fault raised inside `close` becomes a cleanup fault, siblings' results are lost, and the parent cannot choose to continue); a separate `try_spawn` (two spawn shapes, and group-level `results()` would need both).
 
-**Cancel query.** `@std/concurrency/tasks.ms`: `export def cancelled() -> Bool`, true once the current task was cancelled (closed group, timeout, program stop). One runtime symbol `msrt_task_cancel_requested() -> i64` reading the unshielded cancel flag (`unshielded_cancel_flag`), because the live flag reads 0 inside cleanups, exactly where a cancelled task wants to do minimal work; so it is also true inside cleanups. It is a plain query: it neither unwinds nor waits. Cooperative; a loop that never waits and never polls is still not stoppable, which the docs already say.
+**Cancel query.** `@std/concurrency/tasks.mn`: `export def cancelled() -> Bool`, true once the current task was cancelled (closed group, timeout, program stop). One runtime symbol `msrt_task_cancel_requested() -> i64` reading the unshielded cancel flag (`unshielded_cancel_flag`), because the live flag reads 0 inside cleanups, exactly where a cancelled task wants to do minimal work; so it is also true inside cleanups. It is a plain query: it neither unwinds nor waits. Cooperative; a loop that never waits and never polls is still not stoppable, which the docs already say.
 
 **Kill timer.** Unchanged. Tests pin that a group `timeout` cancels a child parked in a wait and that `cancelled()` is true inside it.
 
 ## Cost and benefit
 
-- Rust: about 40 lines in `scope.rs`/`task.rs` (a scope flag, outcome 4, one message slot, one query symbol). Manuscript: about 25 lines in `tasks.ms`. No compiler change (externs with `String` returns exist).
+- Rust: about 40 lines in `scope.rs`/`task.rs` (a scope flag, outcome 4, one message slot, one query symbol). Manuscript: about 25 lines in `tasks.mn`. No compiler change (externs with `String` returns exist).
 - Benefit: unblocks per-request scopes (HTTP Stage 2+), and any program that wants to isolate failing work, e.g. a batch where one bad item faults. Today the only isolation is a process or worker.
 - Do nothing: the server cannot offer per-request groups; users hand-roll `serve` handlers without concurrency.
 

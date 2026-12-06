@@ -17,26 +17,26 @@ after(() => fs.rmSync(fixture, { recursive: true, force: true }));
 // All filesystem names here are valid on Linux, macOS and Windows. Quotes and
 // angle brackets are covered separately as model inputs, without creating files.
 const collisionNames = ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf'];
-const ordinary = ['alpha/a.ms', 'alpha/child/b.ms', 'alphabet/c.ms', 'zeta/z.ms', 'root.ms'];
+const ordinary = ['alpha/a.mn', 'alpha/child/b.mn', 'alphabet/c.mn', 'zeta/z.mn', 'root.mn'];
 const collisions = collisionNames.flatMap(name => [
-  `${name}/top.ms`, `ordinary/${name}/nested.ms`, `${name}/${name}/deep.ms`,
+  `${name}/top.mn`, `ordinary/${name}/nested.mn`, `${name}/${name}/deep.mn`,
 ]);
-const escaped = ['space & apostrophe\'/é😀/file & name.ms'];
-const directories = Array.from({ length: 151 }, (_, i) => `large/d${String(i).padStart(3, '0')}/file.ms`);
-const files = Array.from({ length: 151 }, (_, i) => `many/f${String(i).padStart(3, '0')}.ms`);
+const escaped = ['space & apostrophe\'/é😀/file & name.mn'];
+const directories = Array.from({ length: 151 }, (_, i) => `large/d${String(i).padStart(3, '0')}/file.mn`);
+const files = Array.from({ length: 151 }, (_, i) => `many/f${String(i).padStart(3, '0')}.mn`);
 const names = [...ordinary, ...collisions, ...escaped, ...directories, ...files];
-fs.writeFileSync(path.join(fixture, 'ms.toml'), '[project]\nname = "html-directory-tree"\nsource = "."\nentry = "main.ms"\n');
+fs.writeFileSync(path.join(fixture, 'mn.toml'), '[project]\nname = "html-directory-tree"\nsource = "."\nentry = "main.mn"\n');
 for (const [i, name] of names.entries()) {
   const file = path.join(fixture, name);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `export fn value_${i}() Int:\n    return ${i}\n`);
 }
-fs.appendFileSync(path.join(fixture, 'alpha/a.ms'), '\ntest "ordinary test":\n    _n := 1\n\nbench "ordinary bench":\n    _n := 1\n');
-fs.writeFileSync(path.join(fixture, 'main.ms'), names.map((name, i) =>
+fs.appendFileSync(path.join(fixture, 'alpha/a.mn'), '\ntest "ordinary test":\n    _n := 1\n\nbench "ordinary bench":\n    _n := 1\n');
+fs.writeFileSync(path.join(fixture, 'main.mn'), names.map((name, i) =>
   `import value_${i} from ${JSON.stringify('./' + name)}`
 ).join('\n') + '\n\nexport fn main() Int:\n    return 0\n');
 const output = path.join(fixture, 'map.html');
-const generated = spawnSync(cli, ['diagram', 'ms.toml', '--format', 'html', '-o', output], {
+const generated = spawnSync(cli, ['diagram', 'mn.toml', '--format', 'html', '-o', output], {
   cwd: fixture, encoding: 'utf8', timeout: 120_000,
 });
 assert.ifError(generated.error);
@@ -104,7 +104,7 @@ test('emitted page contains the current complete production template', () => {
 
 test('CLI module paths preserve valid directory names and deterministic order', () => {
   const actual = modules.map(m => m.file);
-  assert.deepEqual(actual, [...names, 'main.ms'].sort());
+  assert.deepEqual(actual, [...names, 'main.mn'].sort());
   assert.equal(new Set(actual).size, actual.length);
   assert.ok(data.e.length >= names.length);
 });
@@ -113,22 +113,22 @@ test('ordinary directories retain nesting, sibling prefixes, files, and initial 
   const m = model(selected(ordinary));
   assert.deepEqual(allFiles(m.TREE), ordinary.slice().sort());
   assert.deepEqual(rows(m.render(), 'data-tg').filter(f => f.endsWith('/')), ['alpha/', 'alpha/child/', 'alphabet/', 'zeta/']);
-  assert.deepEqual(rows(m.render(), 'data-mod'), ['alpha/a.ms', 'alphabet/c.ms', 'zeta/z.ms', 'root.ms']);
+  assert.deepEqual(rows(m.render(), 'data-mod'), ['alpha/a.mn', 'alphabet/c.mn', 'zeta/z.mn', 'root.mn']);
   assert.equal(m.OPEN.has('alpha/child/'), false);
-  m.reveal('alpha/child/b.ms');
+  m.reveal('alpha/child/b.mn');
   assert.equal(m.OPEN.has('alpha/'), true);
   assert.equal(m.OPEN.has('alpha/child/'), true);
-  assert.ok(rows(m.render(), 'data-mod').includes('alpha/child/b.ms'));
+  assert.ok(rows(m.render(), 'data-mod').includes('alpha/child/b.mn'));
 });
 
 test('ordinary file expansion retains functions and grouped tests and benches', () => {
   const m = model(selected(ordinary));
-  m.reveal('alpha/a.ms');
+  m.reveal('alpha/a.mn');
   const collapsed = m.render();
   assert.ok(collapsed.includes('>value_0</div>'));
   assert.ok(collapsed.includes('tests and benches (2)'));
   assert.ok(!collapsed.includes('>ordinary test</div>'));
-  m.reveal('alpha/a.ms', true);
+  m.reveal('alpha/a.mn', true);
   const expanded = m.render();
   assert.ok(expanded.includes('>ordinary test</div>'));
   assert.ok(expanded.includes('>ordinary bench</div>'));
@@ -144,11 +144,11 @@ for (const name of collisionNames) {
     assert.equal(top.path, name + '/');
     assert.equal(top.dirs[name].path, `${name}/${name}/`);
     assert.equal(m.TREE.dirs.ordinary.dirs[name].path, `ordinary/${name}/`);
-    m.reveal(`${name}/${name}/deep.ms`);
-    m.reveal(`ordinary/${name}/nested.ms`);
+    m.reveal(`${name}/${name}/deep.mn`);
+    m.reveal(`ordinary/${name}/nested.mn`);
     const rendered = m.render();
-    assert.ok(rows(rendered, 'data-mod').includes(`${name}/${name}/deep.ms`));
-    assert.ok(rows(rendered, 'data-mod').includes(`ordinary/${name}/nested.ms`));
+    assert.ok(rows(rendered, 'data-mod').includes(`${name}/${name}/deep.mn`));
+    assert.ok(rows(rendered, 'data-mod').includes(`ordinary/${name}/nested.mn`));
   });
 }
 
@@ -156,8 +156,8 @@ test('mixed directory keys do not lose siblings or alter Object.prototype', () =
   const m = model(selected([...ordinary, ...collisions]));
   assert.deepEqual(allFiles(m.TREE), [...ordinary, ...collisions].sort());
   assert.equal(m.prototypeIntact(), true);
-  assert.equal(m.TREE.dirs.constructor.files[0], 'constructor/top.ms');
-  assert.equal(m.TREE.dirs.__proto__.files[0], '__proto__/top.ms');
+  assert.equal(m.TREE.dirs.constructor.files[0], 'constructor/top.mn');
+  assert.equal(m.TREE.dirs.__proto__.files[0], '__proto__/top.mn');
 });
 
 test('CLI Unicode and escaped names keep exact labels and attribute paths', () => {
@@ -166,18 +166,18 @@ test('CLI Unicode and escaped names keep exact labels and attribute paths', () =
   const rendered = m.render();
   assert.ok(rendered.includes('data-tg="space &amp; apostrophe\'/é😀/"'));
   assert.ok(rendered.includes('>space &amp; apostrophe\'/</div>'));
-  assert.ok(rendered.includes('data-mod="space &amp; apostrophe\'/é😀/file &amp; name.ms"'));
-  assert.ok(rendered.includes('>file &amp; name.ms</div>'));
+  assert.ok(rendered.includes('data-mod="space &amp; apostrophe\'/é😀/file &amp; name.mn"'));
+  assert.ok(rendered.includes('>file &amp; name.mn</div>'));
 });
 
 test('HTML-sensitive model names are escaped in labels and attributes', () => {
-  const file = 'constructor/a"<&>/file"<&>.ms';
+  const file = 'constructor/a"<&>/file"<&>.mn';
   const m = model([{ file }]);
   m.reveal(file);
   const rendered = m.render();
   assert.ok(rendered.includes('data-tg="constructor/a&quot;&lt;&amp;&gt;/"'));
   assert.ok(rendered.includes('>a&quot;&lt;&amp;&gt;/</div>'));
-  assert.ok(rendered.includes('data-mod="constructor/a&quot;&lt;&amp;&gt;/file&quot;&lt;&amp;&gt;.ms"'));
+  assert.ok(rendered.includes('data-mod="constructor/a&quot;&lt;&amp;&gt;/file&quot;&lt;&amp;&gt;.mn"'));
 });
 
 test('large CLI directory list retains all data and caps sorted visible children at 150', () => {
@@ -199,7 +199,7 @@ test('large CLI file list keeps original module order and existing file cap', ()
 });
 
 test('numeric and case-distinct keys sort naturally, so 2 comes before 10', () => {
-  const input = ['10/a.ms', '2/b.ms', 'A/c.ms', 'a/d.ms', 'constructor/e.ms'];
+  const input = ['10/a.mn', '2/b.mn', 'A/c.mn', 'a/d.mn', 'constructor/e.mn'];
   const m = model(input.map(file => ({ file })));
   assert.deepEqual(rows(m.render(), 'data-tg').filter(f => f.endsWith('/')), ['2/', '10/', 'a/', 'A/', 'constructor/']);
 });
@@ -207,10 +207,10 @@ test('numeric and case-distinct keys sort naturally, so 2 comes before 10', () =
 function standalone(name, declarations) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-html-entry-'));
   try {
-    fs.writeFileSync(path.join(dir, 'helper.ms'), 'export fn helper() Int:\n    return 1\n');
-    if (declarations) fs.writeFileSync(path.join(dir, 'other.ms'), 'export fn other() Int:\n    return 2\n');
-    fs.writeFileSync(path.join(dir, name), 'import helper from "./helper.ms"\n' + (declarations
-      ? 'import other from "./other.ms"\n\nexport fn first() Int:\n    return helper()\n\nexport fn second() Int:\n    return helper()\n\nexport fn third() Int:\n    return other()\n'
+    fs.writeFileSync(path.join(dir, 'helper.mn'), 'export fn helper() Int:\n    return 1\n');
+    if (declarations) fs.writeFileSync(path.join(dir, 'other.mn'), 'export fn other() Int:\n    return 2\n');
+    fs.writeFileSync(path.join(dir, name), 'import helper from "./helper.mn"\n' + (declarations
+      ? 'import other from "./other.mn"\n\nexport fn first() Int:\n    return helper()\n\nexport fn second() Int:\n    return helper()\n\nexport fn third() Int:\n    return other()\n'
       : ''));
     const generated = spawnSync(cli, ['diagram', name, '--format', 'html'], { cwd: dir, encoding: 'utf8', timeout: 120_000 });
     assert.ifError(generated.error);
@@ -220,8 +220,8 @@ function standalone(name, declarations) {
     assert.equal(generated.stdout.replace(raw, '__DATA__'), page, 'standalone output uses this checkout\'s complete template');
     const sourceData = JSON.parse(raw);
     const input = sourceData.m.map(m => ({ file: sourceData.f[m[0]], imports: m[1] }));
-    assert.deepEqual(input.map(m => m.file).sort(), (declarations ? [name, 'helper.ms', 'other.ms'] : [name, 'helper.ms']).sort());
-    assert.ok(sourceData.e.some(e => sourceData.f[e[0]] === 'helper.ms' && e[1] === 'fn'));
+    assert.deepEqual(input.map(m => m.file).sort(), (declarations ? [name, 'helper.mn', 'other.mn'] : [name, 'helper.mn']).sort());
+    assert.ok(sourceData.e.some(e => sourceData.f[e[0]] === 'helper.mn' && e[1] === 'fn'));
     if (process.env.MS_HTML_TEST_ARTIFACTS) {
       fs.writeFileSync(path.join(process.env.MS_HTML_TEST_ARTIFACTS, `entry-${name}-${declarations ? 'calls' : 'imports'}.html`), generated.stdout);
     }
@@ -236,13 +236,13 @@ for (const name of ['plain', ...collisionNames]) {
     const { sourceData, input } = standalone(name, true);
     const m = model(input, sourceData);
     assert.deepEqual([...m.byFile[name]].map(e => e.name).sort(), ['first', 'second', 'third']);
-    assert.deepEqual([...m.byFile['helper.ms']].map(e => e.name), ['helper']);
+    assert.deepEqual([...m.byFile['helper.mn']].map(e => e.name), ['helper']);
     const entryFunctions = m.D.entities.filter(e => e.file === name);
     assert.equal(entryFunctions.length, 3);
     assert.ok(entryFunctions.every(e => e.calls.length === 1));
-    assert.deepEqual([...entryFunctions].map(e => m.E[e.calls[0]].file).sort(), ['helper.ms', 'helper.ms', 'other.ms']);
+    assert.deepEqual([...entryFunctions].map(e => m.E[e.calls[0]].file).sort(), ['helper.mn', 'helper.mn', 'other.mn']);
     const overview = m.overview();
-    assert.deepEqual(rows(overview, 'data-id'), [name, 'helper.ms', 'other.ms']);
+    assert.deepEqual(rows(overview, 'data-id'), [name, 'helper.mn', 'other.mn']);
     assert.deepEqual(rows(overview, 'data-kind'), ['mod', 'mod', 'mod']);
     assert.equal((overview.match(/class="edge[ "]/g) || []).length, 2);
     assert.match(overview, /class="elabel"[^>]*>2<\/text>/);
@@ -254,7 +254,7 @@ for (const name of ['plain', ...collisionNames]) {
     assert.ok(m.render().includes(`data-mod="${name}"`));
     assert.ok(m.render().includes('>first</div>'));
     m.S.mod = name;
-    assert.deepEqual(rows(m.overview(), 'data-id').sort(), [...entryFunctions].map(e => e.key).concat('helper.ms', 'other.ms').sort());
+    assert.deepEqual(rows(m.overview(), 'data-id').sort(), [...entryFunctions].map(e => e.key).concat('helper.mn', 'other.mn').sort());
     assert.equal(m.prototypeIntact(), true);
   });
 
@@ -263,7 +263,7 @@ for (const name of ['plain', ...collisionNames]) {
     assert.equal(sourceData.e.filter(e => sourceData.f[e[0]] === name).length, 0);
     const m = model(input, sourceData);
     const overview = m.overview();
-    assert.deepEqual(rows(overview, 'data-id').sort(), [name, 'helper.ms'].sort());
+    assert.deepEqual(rows(overview, 'data-id').sort(), [name, 'helper.mn'].sort());
     assert.equal((overview.match(/class="edge[ "]/g) || []).length, 0);
     assert.equal(m.prototypeIntact(), true);
   });

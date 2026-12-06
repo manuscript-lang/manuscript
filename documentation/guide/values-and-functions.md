@@ -8,7 +8,7 @@ weight = 1
 A billing tool needs an invoice: add up the line items, add shipping unless the order is big enough, and print money like a person would. Here is the whole program.
 
 <!-- manuscript-example: {"mode":"run","stdout":"Subtotal: 45.50\nShipping: 0.00\nTotal: 45.50\nItems under 10.00 after discount: 1\n"} -->
-```manuscript {filename="invoice.ms"}
+```manuscript {filename="invoice.mn"}
 fn line_total(price Int, quantity Int = 1) Int {
     return price * quantity
 }
@@ -50,7 +50,7 @@ Total: 45.50
 Items under 10.00 after discount: 1
 ```
 
-Save it as `invoice.ms` and run `ms run invoice.ms`.
+Save it as `invoice.mn` and run `mn run invoice.mn`.
 
 ## What to notice
 

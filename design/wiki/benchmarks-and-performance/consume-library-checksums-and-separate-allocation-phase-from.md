@@ -2,11 +2,11 @@
 
 # Consume library checksums and separate allocation phase from local cost
 
-Verified: a returned checksum that the harness discards is not evidence that the work stayed observable. End each bench body with the result as its last statement (the harness keeps it) so the work stays observable, and reject missing, duplicate, failed, or changed cases and operation counts on every trial (`compare_stdlib.py` validates all stdlib cases from `ms bench --json`).
+Verified: a returned checksum that the harness discards is not evidence that the work stayed observable. End each bench body with the result as its last statement (the harness keeps it) so the work stays observable, and reject missing, duplicate, failed, or changed cases and operation counts on every trial (`compare_stdlib.py` validates all stdlib cases from `mn bench --json`).
 
 Apply when: retaining a benchmark win or diagnosing a nominal unrelated slowdown.
-Evidence: [stdlib validator](../../../bench/perf/tools/compare_stdlib.ms), [program measurements](../../../bench/perf/results.md#programs), [normalization attribution and rollback](https://github.com/manuscript-lang/manuscript/blob/48b25d38/bench/perf/string-normalization-rollback/README.md).
-Evidence: [kernel reporter](../../../bench/perf/tools/kernels_table.ms), [producer and evidence regressions](../../../bench/perf/tools/kernels_table_test.ms).
+Evidence: [stdlib validator](../../../bench/perf/tools/compare_stdlib.mn), [program measurements](../../../bench/perf/results.md#programs), [normalization attribution and rollback](https://github.com/manuscript-lang/manuscript/blob/48b25d38/bench/perf/string-normalization-rollback/README.md).
+Evidence: [kernel reporter](../../../bench/perf/tools/kernels_table.mn), [producer and evidence regressions](../../../bench/perf/tools/kernels_table_test.mn).
 Evidence: [isolated RSS helper](https://github.com/manuscript-lang/manuscript/tree/48b25d38/bench/perf/representative/rss.c), [measurement protocol](https://github.com/manuscript-lang/manuscript/blob/48b25d38/bench/perf/representative/README.md).
 Verify: balanced process order, identical tool flags and inputs, no simultaneous CPU work, raw samples plus source and binary hashes, and focused controls for regressions. Identical instructions can vary when relocated across alignment boundaries; preserve assembly and reject arbitrary padding or lucky-placement tuning.
 Verify: `python3 -m unittest discover -s bench/perf -p test_kernel_trials.py` exercises both actual shell runners with controlled producers and requires zero report output on failure.

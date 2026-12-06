@@ -5,6 +5,6 @@
   "expected": {
     "exit_code": 134,
     "stdout": "",
-    "stderr": "Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt\n  at fault-trace-through-inlined-calls.ms:6 in add\n  at fault-trace-through-inlined-calls.ms:10 in mid\n  at fault-trace-through-inlined-calls.ms:14 in down\n  at fault-trace-through-inlined-calls.ms:15 in down\n  ... previous frame repeated <COUNT> more times\n  at fault-trace-through-inlined-calls.ms:19 in main\n"
+    "stderr": "Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt\n  at fault-trace-through-inlined-calls.mn:6 in add\n  at fault-trace-through-inlined-calls.mn:10 in mid\n  at fault-trace-through-inlined-calls.mn:14 in down\n  at fault-trace-through-inlined-calls.mn:15 in down\n  ... previous frame repeated <COUNT> more times\n  at fault-trace-through-inlined-calls.mn:19 in main\n"
   }
 }

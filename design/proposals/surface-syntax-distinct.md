@@ -44,8 +44,8 @@ Implemented on `claude/project-thread-1z7efx`, 2026-10-28. Direction (Chinmay): 
 | `ms-syntax` token, lexer, parser, formatter | tokens `fn`/`unit`/`true`/`false`; one `fn` form; `import .. from`; arms without `case`; interpolating strings; foreign-word diagnostics | `tests/corpus.rs`, `nested_text.rs`, `lambda_hints.rs`, conformance |
 | `ms-check` | type display, hints, import fixes, `import` suggestions | `golden.rs`, `callable_identity.rs`, conformance |
 | `ms-lsp`, `extensions/vscode` | completion, snippets, import actions, interpolation context, TextMate grammar | `ms-lsp` snapshots, `extensions/vscode/tests`, `tests/docs/highlighting.test.cjs` |
-| `ms-tooling` | `ms guide`, API pages, mistakes list | `guide_pages.rs`, `docs-check` |
-| stdlib, tests, examples, bench, docs | converted by script, then `ms fmt` | `make verify`, `make conform`, `make e2e` |
+| `ms-tooling` | `mn guide`, API pages, mistakes list | `guide_pages.rs`, `docs-check` |
+| stdlib, tests, examples, bench, docs | converted by script, then `mn fmt` | `make verify`, `make conform`, `make e2e` |
 | `ms-mir`, `ms-clif`, `ms-lower` | unchanged (their text format is not source syntax) | n/a |
 
 ## Alternatives

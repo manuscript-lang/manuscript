@@ -4,7 +4,7 @@
 
 Test layers, conformance corpus, fuzzing, and fixtures.
 
-- [Choose the layer that can fail for the right reason](choose-the-layer-that-can-fail-for-the-right-reason.md): C tests, conformance corpus (`make conform`), and `tools/conform-run.ms`.
+- [Choose the layer that can fail for the right reason](choose-the-layer-that-can-fail-for-the-right-reason.md): C tests, conformance corpus (`make conform`), and `tools/conform-run.mn`.
 - [Expectations live in the test file, after the program](expectations-live-in-the-test-file-after-the-program.md): fixtures state expectations as trailing `// expect-` lines.
 - [Conformance expectations are frozen contracts](conformance-expectations-are-frozen-contracts.md): recorded corpus expectations in `tests/` (`tests/expect-fail.txt` empty).
 - [Corpus time is standard-library loads per process](corpus-time-is-standard-library-loads-per-process.md): stdlib load cost dominates single-file checks.
@@ -12,8 +12,8 @@ Test layers, conformance corpus, fuzzing, and fixtures.
 - [Group e2e tests by the standard-library module they compile](group-e2e-tests-by-the-stdlib-module-they-compile.md): group stdlib regressions to cut redundant Release compilation.
 - [Fixtures follow current idiom, except where they test the old form](fixtures-follow-current-idiom-except-where-they-test-the-old.md): keep fixtures idiomatic unless testing removed spellings.
 - [Format parsers run the published suites](format-parsers-run-the-published-suites.md): embed official format suites with shrinking expect-fail lists.
-- [Fuzz regressions become observable tests](fuzz-regressions-become-observable-tests.md): `tools/conform.ms` (`fuzz-gen`/`fuzz`) and `tools/ownership-fuzz.ms`; keep minimized repros as regression tests.
-- [Source tests return Result and run through `ms test`](source-tests-return-result-and-run-through-ms-test.md): use `@std/test/test.ms` Result assertions and pipes.
+- [Fuzz regressions become observable tests](fuzz-regressions-become-observable-tests.md): `tools/conform.mn` (`fuzz-gen`/`fuzz`) and `tools/ownership-fuzz.mn`; keep minimized repros as regression tests.
+- [Source tests return Result and run through `mn test`](source-tests-return-result-and-run-through-ms-test.md): use `@std/test/test.mn` Result assertions and pipes.
 - [Numeric tests use boundary values and an exact reference](numeric-tests-use-boundary-values-and-an-exact-reference.md): boundary values and `BigInt`/`BigRat` references.
 - [Scaling gate compares growth ratios, not wall time](scaling-gate-compares-growth-ratios-not-wall-time.md): `make scaling-check` checks algorithmic scaling at 1k/10k/100k.
 - [The resource matrix generates every operation, call form and argument form](resource-matrix-generates-every-operation-and-call-form.md): `make resource-matrix` (`nightly-safety.yml`) checks `made-N`/`closed-N` parity.

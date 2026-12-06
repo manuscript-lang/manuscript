@@ -7,7 +7,7 @@
 - New behavior it enables: `x := b.f`, `return b.f` and passing `b.f` to a consuming parameter move the field when `b` is an owned local or parameter and the use is the field's last. The other fields keep their exact cleanup.
 - Gate: a counting harness lands first (results, cleanup order and count, clones, allocations, copied bytes; Debug and Release). No stage may raise a count without a stated reason.
 - Cost: static analysis only. No syntax change. No runtime representation change in this stage (drop flags per moved field path already exist as `drop.if`).
-- Evidence of benefit is modest today: of 224 `.clone()` calls in `stdlib/`, none clones a field of an owned local or parameter at its last use (the field clones are `self.failure` in `io.ms:130`, `self.middleware` in `router.ms:216` and `entry.key` in `sorted.ms:352-387`, all of borrowed or `self` storage, which stay clones). The win is user-code ergonomics and a sound fact for stage 6; the harness measures it on fixtures, not on stdlib.
+- Evidence of benefit is modest today: of 224 `.clone()` calls in `stdlib/`, none clones a field of an owned local or parameter at its last use (the field clones are `self.failure` in `io.mn:130`, `self.middleware` in `router.mn:216` and `entry.key` in `sorted.mn:352-387`, all of borrowed or `self` storage, which stay clones). The win is user-code ergonomics and a sound fact for stage 6; the harness measures it on fixtures, not on stdlib.
 - Decisions requested (user-visible): (1) accept partial moves out of owned records at all, reversing the 2026-10-26 choice in [move-out-of-places](move-out-of-places.md) ("the checker needs no hole or partial-move tracking"), which chose list-only primitives because general holes were judged too costly; Chinmay's roadmap item 1 asks for this, and the harness is the evidence gate. (2) A partial move out of a parameter makes that parameter `Consume`, which breaks callers that reuse the argument.
 
 ## Status
@@ -16,7 +16,7 @@ Steps 1 to 3 implemented, 2026-10-30 (#1991 harness, #1997 per-place liveness an
 
 ## Problem
 
-Verified on `083edc8e` with `ms check`:
+Verified on `083edc8e` with `mn check`:
 
 ```manuscript
 type Big {
@@ -144,7 +144,7 @@ Branches: `if c: xs := b.items` leaves `b.items` **maybe**; any later read of `b
 
 ## Counting harness (lands first)
 
-- Programs: `tests/ownership-counts/*.ms`, small. Counters are read like `scripts/leak-check.sh` does: a runtime built with `ms-rt/stats` prints them to stderr at exit and a script (`scripts/count-check.sh`, `make count-check`) compares them with a `# expect-counts:` header. `# expect-mir:` is a compile-time text match with no execution, so this is a new convention, not the same one.
+- Programs: `tests/ownership-counts/*.mn`, small. Counters are read like `scripts/leak-check.sh` does: a runtime built with `ms-rt/stats` prints them to stderr at exit and a script (`scripts/count-check.sh`, `make count-check`) compares them with a `# expect-counts:` header. `# expect-mir:` is a compile-time text match with no execution, so this is a new convention, not the same one.
 - Counters: the `stats` feature already counts allocations and live blocks (`alloc.rs`). Clone-helper calls and bytes copied by clone/copy glue are new runtime work in step 1, counted in the glue helpers, not by allocation. Cleanup order and count are program-visible: each fixture's resource types print on `close`, and the fixture asserts the printed sequence.
 - Run twice: Debug (Cranelift) and Release (LLVM where the platform ships it).
 - Coverage: nested wrappers, captures, generic calls, partial moves, failure paths (`try` exit and fault between initialization steps), loops with conditional moves.
@@ -164,7 +164,7 @@ Branches: `if c: xs := b.items` leaves `b.items` **maybe**; any later read of `b
 | `crates/ms-tooling` (`lint/flush.rs`, `collect.rs`) | read the new table instead of `close_moves`/`implicit_closes` | lint and inspect tests |
 | `crates/ms-mir/src/opt` | unchanged (`lastuse` already treats drops as movable; verify it keeps field drops after moves in the harness) | harness |
 | parser, formatter, lint, LSP | unchanged (no syntax) | LSP diagnostic text covered by conformance |
-| `stdlib/*.ms` | convert `.clone()`-to-return idioms found by `ms search_symbol`/grep; no new API | `bench/perf` rerun, dated section |
+| `stdlib/*.mn` | convert `.clone()`-to-return idioms found by `ms search_symbol`/grep; no new API | `bench/perf` rerun, dated section |
 | documentation | ownership guide: moving a field out of an owned record | `make docs-check` |
 
 ## Alternatives

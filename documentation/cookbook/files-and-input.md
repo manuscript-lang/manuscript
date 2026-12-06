@@ -5,18 +5,18 @@ weight = 3
 
 # Files and standard input
 
-Read and write text files and process standard input line by line. Each program is a complete `.ms` file: save it under the shown name and run the command from that directory ([getting started](../learn/getting-started.md)). `main` returns the exit status.
+Read and write text files and process standard input line by line. Each program is a complete `.mn` file: save it under the shown name and run the command from that directory ([getting started](../learn/getting-started.md)). `main` returns the exit status.
 
 ## Read a UTF-8 text file
 
-Save as `read.ms`. `decode_utf8()` returns `null` for invalid UTF-8.
+Save as `read.mn`. `decode_utf8()` returns `null` for invalid UTF-8.
 
 <!-- manuscript-example: {"mode":"run","args":["notes.txt"],"files":{"notes.txt":"hello from a file\n"},"stdout":"hello from a file\n","cases":[{"args":["missing.txt"],"exit_code":1},{"exit_code":1}]} -->
 ```manuscript
 import (
-    stdout from "@std/io/io.ms",
-    arguments from "@std/os/env.ms",
-    read_file from "@std/os/fs.ms",
+    stdout from "@std/io/io.mn",
+    arguments from "@std/os/env.mn",
+    read_file from "@std/os/fs.mn",
 )
 
 fn run() Result[Void, Error] {
@@ -37,7 +37,7 @@ fn main() Void! {
 
 ```sh
 printf 'hello from a file\n' > notes.txt
-ms run read.ms -- notes.txt
+mn run read.mn -- notes.txt
 ```
 
 ```text
@@ -48,13 +48,13 @@ hello from a file
 
 ## Write a text file
 
-Save as `write.ms`. `replace: false` fails if the file exists.
+Save as `write.mn`. `replace: false` fails if the file exists.
 
 <!-- manuscript-example: {"mode":"run","args":["saved.txt"],"want_files":{"saved.txt":"saved notes\n"},"cases":[{"args":["saved.txt"],"files":{"saved.txt":"keep me"},"want_files":{"saved.txt":"keep me"},"exit_code":1},{"exit_code":1}]} -->
 ```manuscript
 import (
-    arguments from "@std/os/env.ms",
-    write_file from "@std/os/fs.ms",
+    arguments from "@std/os/env.mn",
+    write_file from "@std/os/fs.mn",
 )
 
 fn run() Result[Void, Error] {
@@ -68,7 +68,7 @@ fn main() Void! {
 ```
 
 ```sh
-ms run write.ms -- saved.txt
+mn run write.mn -- saved.txt
 cat saved.txt
 ```
 
@@ -80,13 +80,13 @@ The program succeeds silently; `cat` shows the saved content. Use `replace: true
 
 ## Read standard input line by line
 
-Save as `lines.ms`. `lines` wraps a byte stream as a stream of lines; `next()` returns the next line, or `null` at end of input.
+Save as `lines.mn`. `lines` wraps a byte stream as a stream of lines; `next()` returns the next line, or `null` at end of input.
 
 <!-- manuscript-example: {"mode":"run","stdin":"line one\n\nlast line","stdout":"line one\n\nlast line\n","cases":[{"stdout":""}]} -->
 ```manuscript
 import (
-    stdin, stdout from "@std/io/io.ms",
-    lines from "@std/io/steps.ms",
+    stdin, stdout from "@std/io/io.mn",
+    lines from "@std/io/steps.mn",
 )
 
 fn run() Result[Void, Error] {
@@ -108,7 +108,7 @@ fn main() Void! {
 ```
 
 ```sh
-printf 'line one\n\nlast line' | ms run lines.ms
+printf 'line one\n\nlast line' | mn run lines.mn
 ```
 
 ```text
@@ -121,22 +121,22 @@ An empty line is `""`, and the loop ends at end of input. Line endings (`\n` or 
 
 ## Find files by pattern
 
-Save as `find.ms`. `glob` walks a directory and returns the entries that match any include pattern, sorted by path. Each path is relative to the root and `/`-separated on every platform.
+Save as `find.mn`. `glob` walks a directory and returns the entries that match any include pattern, sorted by path. Each path is relative to the root and `/`-separated on every platform.
 
 `**` crosses directories. A pattern that ends in `/` matches directories only, as in a shell. `exclude` patterns skip an entry and do not enter a skipped directory, and `max_results` bounds a walk of an unknown tree.
 
-<!-- manuscript-example: {"mode":"run","stdout":"src/main.ms\nsrc/util/text.ms\nsrc\nsrc/util\n"} -->
+<!-- manuscript-example: {"mode":"run","stdout":"src/main.mn\nsrc/util/text.mn\nsrc\nsrc/util\n"} -->
 ```manuscript
-import GlobOptions, create_directory, glob, temporary, write_file from "@std/os/fs.ms"
+import GlobOptions, create_directory, glob, temporary, write_file from "@std/os/fs.mn"
 
 fn main() Void! {
     dir := temporary("glob-")?
     root := dir.path()
     create_directory(f"{root}/src/util", true)?
-    write_file(f"{root}/src/main.ms", "a").wait()?
-    write_file(f"{root}/src/util/text.ms", "b").wait()?
+    write_file(f"{root}/src/main.mn", "a").wait()?
+    write_file(f"{root}/src/util/text.mn", "b").wait()?
     write_file(f"{root}/notes.txt", "c").wait()?
-    for entry in glob(root, GlobOptions(patterns: ["**/*.ms"]))? {
+    for entry in glob(root, GlobOptions(patterns: ["**/*.mn"]))? {
         print(entry.path)
     }
     for entry in glob(root, GlobOptions(patterns: ["**/"]))? {

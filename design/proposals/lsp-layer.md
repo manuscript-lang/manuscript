@@ -31,4 +31,4 @@ the boundary cannot erode.
 
 ## Testing
 
-`ctest --preset ci`, `lint`, `conform`, `conform-commands`, `repo-check`; `lsp_session` replays an `ms lsp` session.
+`ctest --preset ci`, `lint`, `conform`, `conform-commands`, `repo-check`; `lsp_session` replays an `mn lsp` session.

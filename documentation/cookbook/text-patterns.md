@@ -9,13 +9,13 @@ Pull fields out of text with a regular expression, and take a URL apart.
 
 ## Count lines by a field
 
-Save as `levels.ms`. `compile` returns an error for a bad pattern, so a typo shows up at startup. `capture_named` returns the named groups of the first match, or an empty map when the line does not match, which makes skipping a bad line one check.
+Save as `levels.mn`. `compile` returns an error for a bad pattern, so a typo shows up at startup. `capture_named` returns the named groups of the first match, or an empty map when the line does not match, which makes skipping a bad line one check.
 
 A value read from the map is borrowed from it, so `.clone()` it before using it as a key in `counts`.
 
 <!-- manuscript-example: {"mode":"run","stdout":"INFO: 2\nWARN: 1\n"} -->
 ```manuscript
-import compile from "@std/regex.ms"
+import compile from "@std/regex.mn"
 
 fn main() Void! {
     line := compile("(?P<level>[A-Z]+) (?P<path>/\\S*) (?P<ms>[0-9]+)ms")?
@@ -43,11 +43,11 @@ fn main() Void! {
 
 ## Take a URL apart
 
-Save as `link.ms`. `parse` accepts an absolute URL and returns an error for anything else. The query stays encoded in the `Url`; `parse_query` decodes it into key and value entries, and `encode_component` escapes a value you are about to put in a URL.
+Save as `link.mn`. `parse` accepts an absolute URL and returns an error for anything else. The query stays encoded in the `Url`; `parse_query` decodes it into key and value entries, and `encode_component` escapes a value you are about to put in a URL.
 
 <!-- manuscript-example: {"mode":"run","stdout":"example.com 8443 /search top\nq=a b\npage=2\na%20b%26c\n"} -->
 ```manuscript
-import encode_component, parse, parse_query from "@std/net/url.ms"
+import encode_component, parse, parse_query from "@std/net/url.mn"
 
 fn main() Void! {
     link := parse("https://example.com:8443/search?q=a%20b&page=2#top")?
@@ -61,4 +61,4 @@ fn main() Void! {
 
 - `port` is `null` when the URL names none, so `or` supplies the scheme's default.
 - `resolve(base, reference)` turns a relative link into an absolute one, and `format` writes a `Url` back to text.
-- For the module API, run `ms search url`.
+- For the module API, run `mn search url`.

@@ -9,13 +9,13 @@ Call something that can fail, retry with growing waits, and stop calling it when
 
 ## Retry with backoff
 
-Save as `retry.ms`. `retry` calls the operation with the attempt number until it succeeds or the attempts run out. The wait doubles after each failure, up to `max_delay`. The optional third argument says which errors are worth retrying.
+Save as `retry.mn`. `retry` calls the operation with the attempt number until it succeeds or the attempts run out. The wait doubles after each failure, up to `max_delay`. The optional third argument says which errors are worth retrying.
 
 <!-- manuscript-example: {"mode":"run","stdout":"attempt 1\nattempt 2\nattempt 3\nsucceeded after 3 attempts\n"} -->
 ```manuscript
 import (
-    RetryPolicy, retry from "@std/concurrency/resilience.ms",
-    milliseconds from "@std/time.ms",
+    RetryPolicy, retry from "@std/concurrency/resilience.mn",
+    milliseconds from "@std/time.mn",
 )
 
 fn flaky(attempt Int) Int! {
@@ -35,7 +35,7 @@ fn main() Void! {
 ```
 
 ```sh
-ms run retry.ms
+mn run retry.mn
 ```
 
 - Only retry errors that can go away. Pass a function such as `e => e.kind == "EAGAIN"` as the third argument to retry those and return the rest at once.
@@ -44,13 +44,13 @@ ms run retry.ms
 
 ## Stop calling a failing dependency
 
-Save as `breaker.ms`. After `threshold` failures in a row the circuit opens, and calls fail at once with `Open` instead of waiting on a dependency that is down. After `cooldown`, one call is let through to test it.
+Save as `breaker.mn`. After `threshold` failures in a row the circuit opens, and calls fail at once with `Open` instead of waiting on a dependency that is down. After `cooldown`, one call is let through to test it.
 
 <!-- manuscript-example: {"mode":"run","stdout":"failed: down\nfailed: down\nopen: call skipped\n"} -->
 ```manuscript
 import (
-    CircuitBreaker, CircuitError from "@std/concurrency/resilience.ms",
-    seconds from "@std/time.ms",
+    CircuitBreaker, CircuitError from "@std/concurrency/resilience.mn",
+    seconds from "@std/time.mn",
 )
 
 fn down() Int! {

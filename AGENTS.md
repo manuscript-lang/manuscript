@@ -1,6 +1,6 @@
 # Repository guidance
 
-Manuscript is a statically typed, natively compiled language implemented in C (`src/`). The earlier Rust implementation was deleted (`660429d4` in git history). Source `.ms` files are parsed, checked, and compiled to native executables.
+Manuscript is a statically typed, natively compiled language implemented in C (`src/`). The earlier Rust implementation was deleted (`660429d4` in git history). Source `.mn` files are parsed, checked, and compiled to native executables.
 
 ## Start each session
 
@@ -8,7 +8,7 @@ Manuscript is a statically typed, natively compiled language implemented in C (`
 - Apply [language-design](skills/language-design/SKILL.md) (including its taste rules) for language, standard-library, runtime, compiler, or tooling design choices.
 - The user's latest explicit direction and current canonical design take precedence over remembered preferences. Historical proposals and assistant completion reports do not establish current behavior; verify against source, tests, and canonical guides.
 - Update [design/wiki/](design/wiki/index.md) in the same change whenever a correction, user decision, or verified failure would change future work ([protocol](design/wiki/README.md)): edit the closest page, keep it short, and delete superseded advice.
-- Find code and standard-library APIs with `ms search <name or words>` before reading files or guessing signatures; `ms search <module>` or `<module>.<Name>` shows a page. `curl -fsSL https://manuscript-lang.github.io/manuscript/install-skill.sh | sh` installs the agent skill (`extensions/agent-skill`).
+- Find code and standard-library APIs with `mn search <name or words>` before reading files or guessing signatures; `mn search <module>` or `<module>.<Name>` shows a page. `curl -fsSL https://manuscript-lang.github.io/manuscript/install-skill.sh | sh` installs the agent skill (`extensions/agent-skill`).
 
 ## Workflow skills
 
@@ -31,8 +31,9 @@ Domain checklists live in the wiki: read the [compiler](design/wiki/compiler/com
 
 ## Repository layout
 
-- Manuscript is implemented in C under `src/`, layered `base`, `abi`, `runtime`, `compiler/{syntax,project,natives,check,own,lower,mir,opt,llvm,emit,emit_cl,link}`, `tooling`, `lsp`, `cli`; includes cross layers only downward as `src/layers.txt` lists and `src/lint/` (`ms_lint`) enforces. Read [src/README.md](src/README.md) for the build (`make build`, or `cmake --preset ci && cmake --build --preset ci`; clang and Ninja) and conformance target. Lint caps every C file at 1000 lines. Fixtures are recorded from C `ms` (`ms run tools/conform-run.ms -- --record`); `git show 660429d4:<path>` reads deleted Rust history.
-- Standard-library declarations live in `src/stdlib/` (`*.ms`) and are embedded by the C build. Conformance fixtures live in `tests/`; `.msversion` holds the release version.
+- Manuscript is implemented in C under `src/`, layered `base`, `abi`, `runtime`, `compiler/{syntax,project,natives,check,own,lower,mir,opt,llvm,emit,emit_cl,link}`, `tooling`, `lsp`, `cli`; includes cross layers only downward as `src/layers.txt` lists and `src/lint/` (`ms_lint`) enforces. Read [src/README.md](src/README.md) for the build (`make build`, or `cmake --preset ci && cmake --build --preset ci`; clang and Ninja) and conformance target. Lint caps every C file at 1000 lines. Fixtures are recorded from C `ms` (`mn run tools/conform-run.mn -- --record`); `git show 660429d4:<path>` reads deleted Rust history.
+- Source spelling: Manuscript sources are `*.mn` with `mn.toml` manifests, `// mn:` directives and the `mn` command. The C compiler is the frozen bootstrap seed and reads only the older spelling, so every `make <target>` first writes a generated copy of the tree in that spelling to `.artifacts/stage0/` (`cmake/Stage0Tree.cmake`, exact in both directions; `make stage0-check` proves it), runs the C build and the C-driven checks there, and carries rewritten files back. The seed ships no new `.c`/`.h`; `GNUmakefile` is the entry point and `Makefile` runs inside the copy. Never write both spellings in one file (the check fails); to name the older spelling in prose, describe it in words. The first self-hosted stage is built from `make seed` (`compiler/` with only the names the C compiler reads changed), then `make bootstrap` runs ms1, ms2 and ms3 on the real `.mn` sources ([wiki](design/wiki/repository/the-c-compiler-builds-a-generated-copy-of-the-tree.md)).
+- Standard-library declarations live in `src/stdlib/` (`*.mn`) and are embedded by the C build. Conformance fixtures live in `tests/`; `.msversion` holds the release version.
 - Performance and agent evidence live in `bench/perf/` and `bench/agent/`. `bench/perf/` commits dated result pages naming revision and machine; rerun and add a dated section rather than editing old numbers. Agent-benchmark transcripts/results are not committed; documents may claim only that pass rates match Go, Rust, and TypeScript (never quote first-build rates).
 
 ## Shared guidance and checks

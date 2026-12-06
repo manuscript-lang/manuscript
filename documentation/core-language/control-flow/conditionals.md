@@ -7,7 +7,7 @@ weight = 1
 
 `if` runs a block when a `Bool` condition is true; `else` runs otherwise.
 
-Save this as `status.ms` and run `ms run status.ms`:
+Save this as `status.mn` and run `mn run status.mn`:
 
 <!-- manuscript-example: {"mode":"run","stdout":"Active\nInactive\n"} -->
 ```manuscript
@@ -114,7 +114,7 @@ This complete test updates an existing map entry:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 test "increment a visit count" {
     var counts = {"visits": 2}

@@ -13,7 +13,7 @@
 
 ## Problem
 
-- `stdlib/collections/collections.ms` holds `sum` for `Int`, `Float`, `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32` and `Float32`, plus nine one-method `ListXSum` interfaces. Bodies differ only in the type name.
+- `stdlib/collections/collections.mn` holds `sum` for `Int`, `Float`, `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32` and `Float32`, plus nine one-method `ListXSum` interfaces. Bodies differ only in the type name.
 - Today `T` is checked once as an opaque variable: `+` and the literal `0` on it are rejected, so the generic form cannot be written.
 
 ## Design
@@ -59,7 +59,7 @@ ys Rows := xs.clone()  // accepted, and Rows has every List[Row] method
 | --- | --- | --- |
 | `ms-check` | defer marked bodies to instantiation; call-site diagnostic; cache per `(method, T)` | conformance accept (all number types) and reject (`String`, record) cases |
 | `ms-lsp`, `ms-tooling` | availability of such methods on a receiver | tooling tests |
-| `stdlib/collections/collections.ms` | one `sum`; delete nine methods and interfaces | `list-aggregates` fixture |
+| `stdlib/collections/collections.mn` | one `sum`; delete nine methods and interfaces | `list-aggregates` fixture |
 | docs, wiki | generics page: new rule; stdlib-design lesson on element-bound ops | doc build |
 
 ## Alternatives

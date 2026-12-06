@@ -23,5 +23,5 @@ Decision (Chinmay, 2026-11-10): a `type` has one method per name (`fn Type.name`
 - Any own `fn move close() Void!` makes a `type` `Closeable` (called at scope end), so stream drivers closed through `ReadStream`/`WriteStream` must keep `close` idempotent.
 
 Apply when: changing interface views, generic matching, `src/compiler/check/implements.c`, or conversion diagnostics.
-Evidence: `tests/lang/interfaces/interface-views.ms`, `tests/lang/stdlib/shape-interfaces.ms`, `tests/lang/reject/shape-interface-mismatch.ms`, [receiver-methods](../../proposals/receiver-methods.md).
-Verify: `make conform` (`interface-views.ms`, `shape-interfaces.ms`, `stream-close-once.ms`).
+Evidence: `tests/lang/interfaces/interface-views.mn`, `tests/lang/stdlib/shape-interfaces.mn`, `tests/lang/reject/shape-interface-mismatch.mn`, [receiver-methods](../../proposals/receiver-methods.md).
+Verify: `make conform` (`interface-views.mn`, `shape-interfaces.mn`, `stream-close-once.mn`).

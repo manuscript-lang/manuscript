@@ -12,7 +12,7 @@ Proposal, 2026-11-16, checked against `a4f4a88f`. `lastuse` is already a MIR pas
 
 ## Problem
 
-- LLVM: `llvm_lifetimes::mark` classifies every `alloca` by scanning IR text. A pointer passed to a call is harmless unless the callee is one of four names (`RETAINS`). A runtime function whose result points into its argument is only known through the opt-in `// ms: borrows` flag; one function has it (`msrt_string_view_bytes`), six more are matched by name (`rtcall.rs`, `ViewResult`).
+- LLVM: `llvm_lifetimes::mark` classifies every `alloca` by scanning IR text. A pointer passed to a call is harmless unless the callee is one of four names (`RETAINS`). A runtime function whose result points into its argument is only known through the opt-in `// mn: borrows` flag; one function has it (`msrt_string_view_bytes`), six more are matched by name (`rtcall.rs`, `ViewResult`).
 - Cranelift: `slotshare::share` runs its own scan over `temps` with its own rules.
 - Repro of the class: `text.split(sep)` read in place writes its pieces into a slot; LLVM ended the slot at the block, the list still pointed into it, the first piece read `:` (#4284, fixed for split only by #4285). 40 corpus fixtures fail under `MS_POISON_SLOTS=1` on the commit before the fix, about 14 without it.
 - About 115 to 135 runtime functions (the count depends on how handle parameters are filtered) take a pointer and write a `String` or `VecVal` out-parameter without `@fresh`; most are fresh (concat, copy, crypto), but five views are unflagged and unlisted today: `msrt_string_view`, the three `trim_*_view`, `msrt_bytes_view`. A view of an inline text points into the argument's own slot.

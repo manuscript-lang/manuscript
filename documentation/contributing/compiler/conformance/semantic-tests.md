@@ -7,13 +7,13 @@ weight = 104
 
 A conformance test checks a rule by observing a program.
 
-Start with a small accepted program or a single rejected use. Place successful core-language examples under `tests/lang/` (`cl-*.ms` and related fixtures), and rejection cases under `tests/diagnostics/`. The conformance runner executes accepted files under the `test` phase (`ms test`) and records the diagnostics of rejected files under the `check` phase; add `// conform: phase=test` or `phase=check` and run `ms run tools/conform-run.ms -- --record --only-missing`. Use a test body when the regression depends on execution; a declaration alone only checks acceptance.
+Start with a small accepted program or a single rejected use. Place successful core-language examples under `tests/lang/` (`cl-*.mn` and related fixtures), and rejection cases under `tests/diagnostics/`. The conformance runner executes accepted files under the `test` phase (`mn test`) and records the diagnostics of rejected files under the `check` phase; add `// conform: phase=test` or `phase=check` and run `mn run tools/conform-run.mn -- --record --only-missing`. Use a test body when the regression depends on execution; a declaration alone only checks acceptance.
 
-For example, save this as `decrement.ms`. Tests use `test "name" { ... }` blocks and assertions from `@std/test/test.ms`. Propagate their `Result` with `?` so a failed assertion fails the test.
+For example, save this as `decrement.mn`. Tests use `test "name" { ... }` blocks and assertions from `@std/test/test.mn`. Propagate their `Result` with `?` so a failed assertion fails the test.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 test "checked decrement" {
     value := 3
@@ -24,14 +24,14 @@ test "checked decrement" {
 Run it with the compiler built from your checkout:
 
 ```sh
-.artifacts/build/ci/src/cli/ms test decrement.ms
+.artifacts/build/ci/src/cli/ms test decrement.mn
 ```
 
 ```text
 1 tests, 0 failed
 ```
 
-A test follows `Result[Void, Error]` return rules; normal completion succeeds. `ms test` runs every test file at once, each in its own promise in one process. See [testing](../../../developer-tooling/testing.md) for fixtures, selection and reporting.
+A test follows `Result[Void, Error]` return rules; normal completion succeeds. `mn test` runs every test file at once, each in its own promise in one process. See [testing](../../../developer-tooling/testing.md) for fixtures, selection and reporting.
 
 ## Required coverage
 

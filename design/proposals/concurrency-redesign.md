@@ -17,7 +17,7 @@ Every call that can wait starts its work immediately and returns a `Promise[T]`.
 
 ## Public API
 
-`@std/concurrency/promise.ms`
+`@std/concurrency/promise.mn`
 
 ```manuscript
 // Work that has started; its result arrives later.
@@ -37,7 +37,7 @@ export fn wait_all[T](promises: List[Promise[T]]) List[T]!   // results in order
 export fn wait_first[T](promises: List[Promise[T]]) T!       // the first result; the rest are cancelled
 ```
 
-`@std/io/io.ms` (the existing stream interfaces become generic; files, sockets and stdio are `[Bytes]`)
+`@std/io/io.mn` (the existing stream interfaces become generic; files, sockets and stdio are `[Bytes]`)
 
 ```manuscript
 export interface ReadStream[T] {
@@ -117,7 +117,7 @@ var server = try serve(":8080", router.handler())
 try server.wait()
 ```
 
-How it runs (in `net.ms`, apart from the native protocol code):
+How it runs (in `net.mn`, apart from the native protocol code):
 
 1. `serve` binds a plain TCP listener and runs an accept loop as a promise. Each accepted connection becomes `promise(fn: serve_connection(conn, handler, options))`, which the runtime places on the least busy thread, where it stays. The existing Rust connection code runs HTTP/1.1, HTTP/2 and the TLS handshake with `options.tls`, as `adopt` does today (`server.rs:725`).
 2. The handler, router and everything they capture are built once and only read by every thread (rule 5). Logger files and HTTP clients are runtime handles, safe to use from any thread.
@@ -127,7 +127,7 @@ How it runs (in `net.ms`, apart from the native protocol code):
 6. A handler fault ends only that request's promise. The handler could not write shared state, so nothing is half-written. The connection code answers 500, as today.
 7. State that changes across requests lives in an owner promise that handlers write to through a pipe.
 
-Platforms: an accepted socket is never registered with the accepting thread's poller before handoff. On Windows, mio's AFD polling can therefore register it on the core. `serve-cores.ms` already verifies the handoff in the full matrix for plain HTTP; the PR adds a fixture that runs TLS over several cores.
+Platforms: an accepted socket is never registered with the accepting thread's poller before handoff. On Windows, mio's AFD polling can therefore register it on the core. `serve-cores.mn` already verifies the handoff in the full matrix for plain HTTP; the PR adds a fixture that runs TLS over several cores.
 
 Tests in one process: `serve(":0", ...)` followed by `fetch(server.address()).wait()`. `Router.call` runs a handler directly.
 
@@ -153,7 +153,7 @@ Tests in one process: `serve(":0", ...)` followed by `fetch(server.address()).wa
 
 ## Deleted
 
-`TaskGroup`, `Task`, `TaskChannel`, `WorkerGroup`, `worker_channel`, `ProcessGroup` with the `ms-std-process` fork IPC (4k lines), `Channel`, `Transport`, `channel_reader`, `channel_writer`, `Shared`, `share`, `lock`, `SharedGuard`, `Once`, per-task timeouts, `contain_faults`, `serve_cores`, `serve_core`, `serve_connections`, and in the old flow.ms (now resilience.ms) `Cache`, `SingleFlight` and `Debounce`. By grep, `ProcessGroup`, `contain_faults`, `Once` and those three types are unused outside their own code and fixtures.
+`TaskGroup`, `Task`, `TaskChannel`, `WorkerGroup`, `worker_channel`, `ProcessGroup` with the `ms-std-process` fork IPC (4k lines), `Channel`, `Transport`, `channel_reader`, `channel_writer`, `Shared`, `share`, `lock`, `SharedGuard`, `Once`, per-task timeouts, `contain_faults`, `serve_cores`, `serve_core`, `serve_connections`, and in the old flow.mn (now resilience.mn) `Cache`, `SingleFlight` and `Debounce`. By grep, `ProcessGroup`, `contain_faults`, `Once` and those three types are unused outside their own code and fixtures.
 
 ## Migration
 
@@ -168,8 +168,8 @@ Tests in one process: `serve(":0", ...)` followed by `fetch(server.address()).wa
 | `ReadStream`, `read(max_bytes)`, `write(String)` | `ReadStream[Bytes]`, `read_chunk`, `write_text` (codemod, about 70 files) |
 | `serve` + `serve_cores` + `serve_core` + `serve_connections` | one `serve` |
 | `map_concurrent` over a `Shared` cursor | `limit` promises over stripes, merged by index |
-| `log.ms` `Shared` transports | each logger holds its own OS handle; rotation checks size with `fstat` |
-| `router.ms` `Shared` test state | `HttpExchange` writes become `var fn` |
+| `log.mn` `Shared` transports | each logger holds its own OS handle; rotation checks size with `fstat` |
+| `router.mn` `Shared` test state | `HttpExchange` writes become `var fn` |
 
 ## Implementation (one PR)
 
@@ -189,9 +189,9 @@ Tests in one process: `serve(":0", ...)` followed by `fetch(server.address()).wa
   - the declared lending of `promise` captures;
   - an unused-promise warning;
   - `ReadStream` is not iterable, with a message pointing to `.wait()`.
-- **Stdlib:** `promise.ms`, generic `io.ms`, `serve` in `net.ms`, plus `log.ms`, `router.ms` and `resilience.ms`. Delete everything listed above, along with its checker and lowering glue.
+- **Stdlib:** `promise.mn`, generic `io.mn`, `serve` in `net.mn`, plus `log.mn`, `router.mn` and `resilience.mn`. Delete everything listed above, along with its checker and lowering glue.
 - **Codemods:** the three rows marked codemod above.
-- **Docs:** the concurrency guides, `references.md:10,62`, and `ms guide`.
+- **Docs:** the concurrency guides, `references.md:10,62`, and `mn guide`.
 - **Checks:**
   - `make verify-full`, `make leak-check`, the full Linux/macOS/Windows matrix, and `conc_bench`;
   - `bench/perf/web` against its latest dated result, on one core and on all cores;
@@ -213,6 +213,6 @@ Tests in one process: `serve(":0", ...)` followed by `fetch(server.address()).wa
 7. `wait(timeout:)` on a CPU-bound promise takes effect at its next wait; documented, no back-edge polling.
 8. One heap for the whole process; values move between threads by pointer, never copied.
 9. Runtime objects lose their refcount; closures are owned. Internals built for the earlier concurrency are reworked in this PR.
-10. Size: the 1,270 `stdout().write(` sites no longer change; the remaining call sites (reads, `sleep`, `fetch`, stream loops) are re-counted at the start of implementation. The codemod edits the syntax tree, Markdown fences included. One PR, ordered as reviewable commits: heap and refcount rework with tests; promise runtime and checker rules; generic `io.ms`; mechanical codemod commits; multi-thread placement and `pipe`; `serve`; deletions; docs.
+10. Size: the 1,270 `stdout().write(` sites no longer change; the remaining call sites (reads, `sleep`, `fetch`, stream loops) are re-counted at the start of implementation. The codemod edits the syntax tree, Markdown fences included. One PR, ordered as reviewable commits: heap and refcount rework with tests; promise runtime and checker rules; generic `io.mn`; mechanical codemod commits; multi-thread placement and `pipe`; `serve`; deletions; docs.
 11. One `promise` for all work; the runtime picks the thread (replaces `worker` and the fresh isolate per worker). A started promise never migrates; migration is added only if measurements show starvation.
 

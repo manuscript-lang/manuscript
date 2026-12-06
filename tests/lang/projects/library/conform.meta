@@ -1,4 +1,4 @@
 // conform: tags=projects,testing,tier-io
 // conform: phase=check
-// conform: entry=main.ms
+// conform: entry=main.mn
 // expect-exit: 0

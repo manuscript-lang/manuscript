@@ -19,7 +19,7 @@ test('the published browser bundle highlights current syntax without changing te
   const script = [...html.matchAll(/<script\b[^>]*>/g)].map(match => attribute(match[0], 'src'))
     .find(src => src && /\/docs\.min\.[^/]+\.js$/.test(src));
   assert.ok(script, 'Load the fingerprinted documentation bundle');
-  const sources = [fs.readFileSync(path.join(__dirname, 'syntax.ms'), 'utf8')];
+  const sources = [fs.readFileSync(path.join(__dirname, 'syntax.mn'), 'utf8')];
   const classes = sources.map(() => new Set());
   const output = [];
   const codes = sources.map((textContent, index) => ({
@@ -67,14 +67,14 @@ test('published API downloads match the current generated reference', () => {
 function referenceRoute(file, markdown) {
   const urlPath = file.replaceAll('\\', '/');
   return markdown.match(/url = "\/standard-library\/reference\/([^"]+)"/)?.[1]
-    || urlPath.replace(/_index\.md$/, '').replace(/(?:\.ms)?\.md$/, '/');
+    || urlPath.replace(/_index\.md$/, '').replace(/(?:\.mn)?\.md$/, '/');
 }
 
 test('reference routes normalize Windows filenames without changing source paths', () => {
-  assert.equal(referenceRoute('concurrency\\promise.ms.md', ''), 'concurrency/promise/');
-  assert.equal(referenceRoute('concurrency/promise.ms.md', ''), 'concurrency/promise/');
+  assert.equal(referenceRoute('concurrency\\promise.mn.md', ''), 'concurrency/promise/');
+  assert.equal(referenceRoute('concurrency/promise.mn.md', ''), 'concurrency/promise/');
   assert.equal(referenceRoute('concurrency\\_index.md', 'url = "/standard-library/reference/tree/concurrency/"'), 'tree/concurrency/');
-  assert.equal(referenceRoute('crypto.ms.md', ''), 'crypto/');
+  assert.equal(referenceRoute('crypto.mn.md', ''), 'crypto/');
   assert.equal(referenceRoute('_index.md', ''), '');
 });
 
@@ -111,7 +111,7 @@ test('published API routes mirror source directories and preserve old routes', (
   }
   const promise = fs.readFileSync(path.join(output, 'concurrency/promise/index.html'), 'utf8');
   assert.ok(promise.includes('concurrency'));
-  assert.ok(promise.includes('promise.ms'));
+  assert.ok(promise.includes('promise.mn'));
 });
 
 test('rendered API signatures match source pages without synthetic contracts', () => {

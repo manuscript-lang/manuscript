@@ -2,7 +2,7 @@
 
 # Grouped imports cover several modules
 
-Decision (user request: writing `import` and `from` on every line is repetitive and token hungry): `import (A, B from "a.ms", C from "b.ms")` imports from several modules in one statement. `ms fmt` merges consecutive imports into one group, one clause per line; a lone import and an import with a trailing comment stay as written.
+Decision (user request: writing `import` and `from` on every line is repetitive and token hungry): `import (A, B from "a.mn", C from "b.mn")` imports from several modules in one statement. `mn fmt` merges consecutive imports into one group, one clause per line; a lone import and an import with a trailing comment stay as written.
 
 Apply when: changing import syntax, the formatter's import handling, or anything keyed on an import's source position.
 Evidence: [canonical rule](../../../documentation/core-language/modules/declarations.md#names-and-declaration-order); the `grouped-names` fixture under `tests/lang/`.

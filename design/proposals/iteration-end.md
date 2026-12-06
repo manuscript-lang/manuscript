@@ -19,10 +19,10 @@ fn var Blanks.next() Int?:
 
 `for x in Blanks()` must walk three items. With `T?` as the protocol type the second `null` ends the loop. Evidence:
 
-- 24 `fn var ....next()` implementations in `stdlib/` return `T?` or `T?!` (`io.ms`, `streams.ms`, `steps.ms`, `net/`, `os/`, `time.ms`, `cli/terminal.ms`, and others) plus three interface declarations, and 70 stdlib and fixture files call `.next()`.
+- 24 `fn var ....next()` implementations in `stdlib/` return `T?` or `T?!` (`io.mn`, `streams.mn`, `steps.mn`, `net/`, `os/`, `time.mn`, `cli/terminal.mn`, and others) plus three interface declarations, and 70 stdlib and fixture files call `.next()`.
 - `Iterator[T].next`, `ReadStream[T].next` and `pipe_next[T]` share the problem; `lower_for.c` reads the answer with `OptGet` and the payload type of the optional.
 - Only one fixture ever yielded a null item (`stream-resource-lifetime`'s nested-optional test, removed by nullable stage 1); no non-generic stdlib source does. Six sources are `T?` pass-throughs of unknown nullability (`Taker`, `Through`, `Mapped`, `Filtered`, `ListSource`, `PipeSource`).
-- The pipe runtime has the same hole: `pipe_next` (`io.ms:342`) reads `msrt_pipe_try[T]` and `msrt_promise_take[T]` as `T?`.
+- The pipe runtime has the same hole: `pipe_next` (`io.mn:342`) reads `msrt_pipe_try[T]` and `msrt_promise_take[T]` as `T?`.
 
 ## Design
 
@@ -53,14 +53,14 @@ Recommendation: B, in one step with no bridge. A bridge that reads `next() T?` a
 
 ### Adapters
 
-`Mapped`, `Filtered`, `Through` and `Taker` read `item := self.input.next()?` then `if value := item`; they become `match item:` with `item(value)` and `done` arms, or an early `done` return, kept flat (no nested `match`). `Through` also pops its buffer (`steps.ms:103`) and returns `item(x)` or `done`. `Taker` passes the input's `Next` through unchanged, which is where a null item used to break.
+`Mapped`, `Filtered`, `Through` and `Taker` read `item := self.input.next()?` then `if value := item`; they become `match item:` with `item(value)` and `done` arms, or an early `done` return, kept flat (no nested `match`). `Through` also pops its buffer (`steps.mn:103`) and returns `item(x)` or `done`. `Taker` passes the input's `Next` through unchanged, which is where a null item used to break.
 
 ## Components touched
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/core/core.ms`, `io/*.ms`, `net/`, `os/`, `time.ms`, `cli/` | `Next[T]` in prelude; 24 `next` implementations; `read_bounded` and `ReadStream.next(timeout)` return `Next[T]!` | each module's conformance fixture |
-| `stdlib/io/io.ms` pipes | `pipe_next` takes `Slot[T]` from `msrt_pipe_try` and `msrt_promise_take`, so a null item is not "empty"; `Pipe.receive` and `net/router.ms` follow | pipe fixture of `Int?` |
+| `stdlib/core/core.mn`, `io/*.mn`, `net/`, `os/`, `time.mn`, `cli/` | `Next[T]` in prelude; 24 `next` implementations; `read_bounded` and `ReadStream.next(timeout)` return `Next[T]!` | each module's conformance fixture |
+| `stdlib/io/io.mn` pipes | `pipe_next` takes `Slot[T]` from `msrt_pipe_try` and `msrt_promise_take`, so a null item is not "empty"; `Pipe.receive` and `net/router.mn` follow | pipe fixture of `Int?` |
 | `src/compiler/check/bodies.c` | `element_type` unwraps `Next[T]` and `Next[T]!` beside `Optional` and `Result`; the `next() T?` diagnostic | check fixtures |
 | `src/compiler/lower/lower_for.c` | tag test and payload read in the interface-dispatch and direct paths; the three item-ownership branches (`MK_ALT`, `fn_take_payload` with `fn_bind_closing`, `OptGet`) become one rule: the item moves out of `Next.item` and closes at the end of its round | closing-resource and stream fixtures |
 | `documentation/core-language/control-flow`, streams guide | the protocol and migration | `make docs` |

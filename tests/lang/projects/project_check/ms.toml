@@ -1,4 +1,0 @@
-[project]
-name = "project_check"
-source = "src"
-entry = "src/report.ms"

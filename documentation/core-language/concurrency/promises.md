@@ -7,13 +7,13 @@ weight = 1
 
 A `Promise[T]` represents an operation whose result is taken once with `wait()`. Calls such as `read_file(path)`, `write_file(path, ...)`, `fetch`, `connect`, `sleep`, `exec` and `Listener.accept` return one, and so does `promise(() => ...)` for your own function.
 
-Save this complete program as `read-config.ms` and run `ms run read-config.ms` in a directory containing `config.json`:
+Save this complete program as `read-config.mn` and run `mn run read-config.mn` in a directory containing `config.json`:
 
 <!-- manuscript-example: {"mode":"run","files":{"config.json":"{}"},"stdout":"2\n"} -->
 ```manuscript
 import (
-    PromiseOptions from "@std/concurrency/promise.ms",
-    read_file from "@std/os/fs.ms",
+    PromiseOptions from "@std/concurrency/promise.mn",
+    read_file from "@std/os/fs.mn",
 )
 
 fn main() Void! {

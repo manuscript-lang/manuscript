@@ -21,7 +21,7 @@ xs.for_each(fn var p: p.n = p.n + 1)
 ```
 
 - Rejected today: `expected fn(P) Unit, found fn(var P) Unit`.
-- `for_each` must stay callable on `let` and borrowed lists with read-only callbacks (19 call sites in 10 `.ms` files today).
+- `for_each` must stay callable on `let` and borrowed lists with read-only callbacks (19 call sites in 10 `.mn` files today).
 - #2528 made list natives borrow their receiver, so a callback that touches the receiver is rejected; there is no in-place update through a higher-order method.
 
 ## Design
@@ -34,7 +34,7 @@ xs.for_each(fn var p: p.n = p.n + 1)
 - Lowering reads the checker's per-call result, not the declaration. Today lowering treats a call as mutating from the declaration (`collection_mutation`, `effects.rs:13`; consumed at `call.rs:701`, `mutation.rs:292` and `:382`, `closure.rs:894` and `:1573`, `native.rs:1391`), so a `fn` receiver would take the plain-read path and could stay in registers. The walker therefore records `Fact::MutatesReceiver` on the call node when the rule fires, and one helper (`mutates_receiver(call)`) replaces the declaration test at those sites.
 - Natives with a `var` callback position pass the element address (`ListAddr`; map: the entry value pointer); the callee takes the value from the slot and puts the final value back, as for any `var` argument (`var_argument`, `restore_var_arguments`). A fault in the callback leaves what a faulting direct `var` call leaves (unwind closes the slot's owner). A reader argument is lowered without the #2725 adapter and called with values; the call site picks the variant from `function_source`, which the loop builder receives as a flag, so read-only `for_each` pays nothing (to be measured, stage 3).
 - Method values and dispatch: `f := xs.for_each` has no argument, so the rule cannot fire; a method value of a method with a `fn(var T)` callback over the receiver's elements is rejected ("call it directly, or pass a reader"). Contract dispatch uses declared modes only, so the rule does not apply through an interface (stated, not hidden). `T` is matched by `same`, so a function-typed `T` behaves like any other.
-- Source methods (SortedMap's `for_each` in `sorted.ms`) keep their body summary; they may declare `fn(var K, ...)` the same way once the rule is in.
+- Source methods (SortedMap's `for_each` in `sorted.mn`) keep their body summary; they may declare `fn(var K, ...)` the same way once the rule is in.
 
 ```ms
 xs.for_each(fn var p: p.n = p.n + 1)      // xs must be var: accepted
@@ -49,7 +49,7 @@ xs.for_each(fn var p: xs.append(p))       // rejected: overlaps the receiver bor
 | Component | Change | Test |
 | --- | --- | --- |
 | `ms-check` `ownership/modes.rs`, `walk.rs` | receiver `Mutate` from a changing callback argument; `Fact::MutatesReceiver`; reject method values | accept and reject fixtures above, plus capture-the-receiver and method-value rejects |
-| `stdlib/collections/collections.ms` | two declarations and doc comments | stdlib doc-example check |
+| `stdlib/collections/collections.mn` | two declarations and doc comments | stdlib doc-example check |
 | `ms-lower` `call.rs`, `mutation.rs`, `closure.rs`, `native.rs`, `iterate.rs` | read `Fact::MutatesReceiver`; pass the element address for a `var` position; reader path unchanged | accept: records, scalars, strings, map values, empty receiver, fault partway |
 | `documentation` | one paragraph under function values | `make docs-check` |
 

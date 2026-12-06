@@ -1,0 +1,6 @@
+import parse_total from "./shapes.mn"
+
+fn main() Int {
+	total := parse_total(["3", "4", "x"])
+	return total - 8
+}

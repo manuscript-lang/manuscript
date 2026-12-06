@@ -3,7 +3,7 @@
 ## Summary
 
 - Problem: a program uses one core, and cannot run Manuscript code in another long-lived process that it talks to with typed messages.
-- Change: `ProcessGroup` in `@std/os/processes.ms` starts a child process (a re-exec of the same binary) at a named top-level `def`. The child is a long-lived peer: the parent and child exchange typed messages in both directions over one bidirectional channel. Messages are JSON over a dedicated IPC channel (not stdio).
+- Change: `ProcessGroup` in `@std/os/processes.mn` starts a child process (a re-exec of the same binary) at a named top-level `def`. The child is a long-lived peer: the parent and child exchange typed messages in both directions over one bidirectional channel. Messages are JSON over a dedicated IPC channel (not stdio).
 - A `Process[In, Out]` is the typed sibling of `Subprocess`: same lifecycle (`wait`, `terminate`, `kill`, `close`), same `Stdio` choice per stream, plus `send`, `receive` and `close_input`. The child's entry takes the other end of the same channel. There is no result type and no `T` on the group.
 - `fork` is JS `child_process.fork`, not POSIX `fork(2)`: spawn the same binary, select an entry, connect a channel. No parent state is copied.
 - Cost: an entry table, a start-path hook, an IPC-backed channel endpoint in the runtime, and a stdlib module. No new compiler codecs, no change to runtime globals (unlike `design/proposals/worker-threads.md`).
@@ -14,7 +14,7 @@
 - Approved; stages 2 and 3 implemented. The built shape follows `design/proposals/channels.md` and supersedes the API and frame sections below where they differ:
   - `ProcessGroup[T, In = Unit, Out = Unit]`, `spawn(entry, stdin, stdout, stderr) -> Result[Process[T, In, Out], CommandError]`; the entry is `def f(ch: Channel[Out, In]) -> T` with no separate argument; `Process.channel` is the parent's end, `result()` gives `T` or `ProcessError` (`Exited(status)`, `Broken`), `close()` closes the channel, then stops and joins the child.
   - No entry table: `MS_ENTRY` carries the code and drop words of the runner closure and the entry it captures, as offsets from `msrt_start` (`crates/ms-rt/src/start.rs`). The checker requires the entry to name a top-level `def`, since only a closure without captures can be rebuilt.
-  - Frames are a 4-byte LE length, a kind byte (message, close, result) and a JSON body holding `{"value": ...}`, so `Unit` crosses (decoding restores an absent `Unit` member). Written in Manuscript in `stdlib/processes.ms`; Rust only makes the pipe and moves bytes (`crates/ms-std-process/src/fork.rs`, `ipc.rs`).
+  - Frames are a 4-byte LE length, a kind byte (message, close, result) and a JSON body holding `{"value": ...}`, so `Unit` crosses (decoding restores an absent `Unit` member). Written in Manuscript in `stdlib/processes.mn`; Rust only makes the pipe and moves bytes (`crates/ms-std-process/src/fork.rs`, `ipc.rs`).
   - The IPC pipe is a socketpair on Unix and an overlapped owner-only named pipe on Windows registered with the runtime poller, so neither polls. `Stdio.Pipe` gives the stream on `Process` (`stdin()`, `stdout()`, `stderr()`), as on `Subprocess`.
 - Direction (Chinmay, 2026-10-24): `worker_threads`-style model extended to processes, with fork; separate proposal from threads; all platforms in the first release; no "sendable" concept; JSON if raw memory cannot work; dedicated group type; IPC must not use stdio or a TCP port (JS style); child streams forwarded to the parent's and configurable independently; the design must be more coherent than Node; processes are long-lived and talk over channels, so a `Child[T]` result type is wrong; `Process` has `send` and `receive` directly rather than `to_child`/`from_child` fields; channels are bidirectional, so the entry takes one channel end rather than a `Receiver` and a `Sender` (bidirectional channels are a separate proposal).
 - Siblings: `design/proposals/taskgroup.md` (scope, channels), `design/proposals/worker-threads.md`, and the bidirectional channel proposal (separate thread). This proposal writes the child's end as `Channel[Send, Receive]` (sends `Send`, receives `Receive`); it adopts whatever spelling that proposal settles. The worker proposal still has a result-returning `WorkerGroup[T]`; the same objection (workers are long-lived too) probably applies there. Raised with the coordinator, not changed here.
@@ -26,7 +26,7 @@
 - Threads need per-isolate runtime state (`design/proposals/worker-threads.md`: 55 `Global<` uses, generated-code TLS). Processes need none of it.
 - A faulting child exits without touching the parent's heap; threads cannot offer that.
 - Typical uses are long-lived: a worker serving requests, a supervised helper, a pipeline stage. They need messages both ways, not a single return value.
-- Today `Commands.spawn` (`stdlib/process.ms:62`) starts a program for use with `with` (closing it kills the process group) and gives byte pipes. A user can re-exec `info().executable` with an `args()` marker and exchange `stringify`/`parse` text over stdio by hand. What they lack:
+- Today `Commands.spawn` (`stdlib/process.mn:62`) starts a program for use with `with` (closing it kills the process group) and gives byte pipes. A user can re-exec `info().executable` with an `args()` marker and exchange `stringify`/`parse` text over stdio by hand. What they lack:
   - a function item as the entry instead of a hand-written argv convention;
   - typed messages in both directions without writing framing, and without taking over the child's stdout;
   - one lifecycle shape shared with the other groups.
@@ -51,8 +51,8 @@
 ### Syntax and API
 
 ```manuscript
-import ProcessGroup from "@std/os/processes.ms"
-import Channel from "@std/concurrency/tasks.ms"
+import ProcessGroup from "@std/os/processes.mn"
+import Channel from "@std/concurrency/tasks.mn"
 
 type HashConfig {
     algorithm String
@@ -93,7 +93,7 @@ Illustrative: `digest` is a placeholder; `if let` is the documented unwrap (`doc
   - The entry returns when its work is done; returning is a normal exit (status 0).
 - `Process[In, Out]`:
   - `send(value: In)`, `receive() -> Optional[Out]`, `close_input()`: the parent's end of the channel, with the transport being the IPC connection. `close_input()` closes the parent-to-child direction; `close()` keeps its `Subprocess` meaning (stop the process).
-  - `wait(timeout: Optional[Duration] = none) -> Result[Int, CommandError]`: the exit status, as `Subprocess.wait` (`stdlib/process.ms:69`). A nonzero status is data.
+  - `wait(timeout: Optional[Duration] = none) -> Result[Int, CommandError]`: the exit status, as `Subprocess.wait` (`stdlib/process.mn:69`). A nonzero status is data.
   - `terminate()`, `kill()`, `close()`: as `Subprocess`.
 - `Stdio`: `Inherit` (default: the child gets the parent's descriptor, so logs go wherever the parent's go), `Null`, `Pipe` (returns the stream on `Process`, as `Subprocess` does).
 - Rejected at the call site (illustrative text): `spawn(lambda: serve(x), 1)` -> "process entry must be a named top-level def taking (Channel, argument); lambdas and captures cannot run in another process".
@@ -103,7 +103,7 @@ Illustrative: `digest` is a placeholder; `if let` is the documented unwrap (`doc
 
 - Start: the parent creates the IPC channel, then runs `info().executable` through `Commands.spawn`'s start path (`crates/ms-std-process/src/spawn.rs:61`) with env `MS_ENTRY=<index>` and `MS_IPC=<fd or pipe name>`; stdin, stdout and stderr follow the `Stdio` arguments.
 - Start hook: `msrt_start` (`crates/ms-rt/src/start.rs:263`) checks `MS_ENTRY` before `main`. If set, it clears both variables from the environment seen by user code, adopts the IPC endpoint, reads the argument frame, and runs the entry as the main task. User `print` and stdio are untouched.
-- Entry table: each `spawn` instantiation registers `(index, thunk)`. The thunk is generic Manuscript in `@std/os/processes.ms`: `parse[A]` the argument, bind the IPC-backed `Channel[Out, In]`, call the entry. Lowering instantiates generics per type argument list (`crates/ms-lower/src/lib.rs:4-5`), so the existing `stringify`/`parse` intrinsics (`ms-lower/src/native.rs:208`, `json.rs`) need no new codec code. The table is an index, not a hash: parent and child are one binary.
+- Entry table: each `spawn` instantiation registers `(index, thunk)`. The thunk is generic Manuscript in `@std/os/processes.mn`: `parse[A]` the argument, bind the IPC-backed `Channel[Out, In]`, call the entry. Lowering instantiates generics per type argument list (`crates/ms-lower/src/lib.rs:4-5`), so the existing `stringify`/`parse` intrinsics (`ms-lower/src/native.rs:208`, `json.rs`) need no new codec code. The table is an index, not a hash: parent and child are one binary.
 - IPC channel (JS style, as Node's `NODE_CHANNEL_FD`; no TCP port):
   - Unix (Linux and macOS): `socketpair(AF_UNIX, SOCK_STREAM)`; the parent keeps one end `CLOEXEC`, the other is `dup2`'d to a fixed descriptor in `pre_exec` (async-signal-safe, so sound in a multithreaded parent) and its number is `MS_IPC`. Both ends are nonblocking and wait in the existing poller (epoll, kqueue).
   - Windows: the parent creates a named pipe with a random name (`\\.\pipe\ms-ipc-<random>`, first-instance flag, DACL limited to the current user, one accepted connection) and puts the name in `MS_IPC`; the child opens it by name, so no handle inheritance or handle list is needed. The Windows poller waits on sockets only and counts other handles as ready at once (`poller.rs:210-215`), so pipe waits use the same slice polling `Subprocess` already uses: `PeekNamedPipe` in 2 ms slices (`crates/ms-std-process/src/plat/windows.rs:20`, `wait_io` at `:33`).
@@ -121,8 +121,8 @@ Illustrative: `digest` is a placeholder; `if let` is the documented unwrap (`doc
   - Strings, lists, maps and records hold heap pointers, and `Map`/`Set` carry a hash index, so only plain-bits values (`KIND_POD`, `crates/ms-rt-abi/src/lib.rs:343`) could be copied as bytes.
   - `TypeDesc` (`lib.rs:367`) has no field layout for records and alternatives (`KIND_CUSTOM`, `lib.rs:351`), so a binary codec is new compiler work.
   - Supported: records, alternatives, `Optional`, `Result`, `List`/`Set`/`Map`, `Bytes` (base64), `Int`, `BigInt`, `Decimal`.
-  - What JSON does with a no-form value (`stdlib/json.ms:~119-122`): a record field is omitted, a list element becomes `null`, a map value is omitted, a root returns `InvalidData`. A `Listener` in a record is rejected at the call site (decision 4).
-  - `JsonEncode.to_json` types encode custom but cannot decode (`json.ms:~88-90`), so they cannot cross.
+  - What JSON does with a no-form value (`stdlib/json.mn:~119-122`): a record field is omitted, a list element becomes `null`, a map value is omitted, a root returns `InvalidData`. A `Listener` in a record is rejected at the call site (decision 4).
+  - `JsonEncode.to_json` types encode custom but cannot decode (`json.mn:~88-90`), so they cannot cross.
   - Losses documented, not patched: `NaN` and infinities become `null`; `Map` keys limited to JSON's key types.
 - Stop:
   - `close()` (leaving the block, parent cancel, signal) closes the IPC connection. The child runtime treats connection EOF as cancellation of its main task, so shielded cleanups run; after a grace period (default 5 s) the child's process group is killed (`SIGKILL`, as `Subprocess.stop`, `command.rs:271-276`) and joined.
@@ -151,7 +151,7 @@ sequenceDiagram
 
 ### Platform parts
 
-- Executable path: `ProcessControl.info().executable` (`stdlib/process.ms:121`).
+- Executable path: `ProcessControl.info().executable` (`stdlib/process.mn:121`).
 - Windows job object: assigned after spawn today (`spawn.rs:118-125`), racy and without `KILL_ON_JOB_CLOSE`; must be assigned at creation and kill on close so grandchildren die with the child.
 
 ## Components touched
@@ -162,11 +162,11 @@ sequenceDiagram
 | `crates/ms-lower`, `ms-mir`, `ms-clif` | entry table: each `spawn` instantiation registers `(index, thunk)`; no new codecs | e2e fixture on 3 platforms |
 | `crates/ms-rt` | start hook for `MS_ENTRY`; IPC-backed channel end (a second transport for the bidirectional channel: parked-waiter token per direction, framing, close); connection-EOF cancel | cancel, EOF, backpressure, malformed-frame tests |
 | `crates/ms-std-process` | `spawn::start` gains env, per-stream inherit/null modes (today three pipe descriptors only, `spawn.rs:61`) and an extra inherited descriptor; socketpair with `pre_exec` on Unix, named pipe on Windows; job object at creation with `KILL_ON_JOB_CLOSE` | per-crate tests incl. Windows |
-| `stdlib/processes.ms`, `bindings.json` | `ProcessGroup`, `Process`, `Stdio`, entry thunk in Manuscript | `make docs`, extern parity |
-| `stdlib/process.ms` | unchanged in stage 3; sharing `Stdio` with `Commands.spawn` (decision 1) is its own stage | - |
+| `stdlib/processes.mn`, `bindings.json` | `ProcessGroup`, `Process`, `Stdio`, entry thunk in Manuscript | `make docs`, extern parity |
+| `stdlib/process.mn` | unchanged in stage 3; sharing `Stdio` with `Commands.spawn` (decision 1) is its own stage | - |
 | `crates/ms-std-json` | unchanged | round-trip tests for supported types |
 | `ms-syntax`, formatter, lint, LSP | unchanged (no syntax) | - |
-| Docs | core-language page, cheat sheet (`ms guide`), `crates/DESIGN.md` decision 4, `VISION.md`, `design/wiki/runtime/index.md`, `design/proposals/taskgroup.md` (drop `spawn_worker` string form and sendable text; line 65 still scopes processes in a `TaskGroup`) | `make repo-check`, `make book-check` |
+| Docs | core-language page, cheat sheet (`mn guide`), `crates/DESIGN.md` decision 4, `VISION.md`, `design/wiki/runtime/index.md`, `design/proposals/taskgroup.md` (drop `spawn_worker` string form and sendable text; line 65 still scopes processes in a `TaskGroup`) | `make repo-check`, `make book-check` |
 | Conformance | start, ping-pong, backpressure, close and EOF, cancel, child death as data, JSON edge values | `make conform` |
 
 ## Examples
@@ -211,14 +211,14 @@ sequenceDiagram
 
 ## Evidence and cost
 
-- Verified in source: `spawn::start` takes only three stdio descriptors and sets a process group (`spawn.rs:61-92`); `Subprocess.wait`, `terminate`, `kill`, `close` exist (`stdlib/process.ms:69`); pipes park on pidfd on Linux and poll in slices elsewhere (`command.rs:5-17`), including `PeekNamedPipe` on Windows (`plat/windows.rs:20`, `wait_io` at `:33`); the Windows poller waits on sockets only (`poller.rs:210-215`); `msrt_start` has no pre-`main` dispatch (`start.rs:263`); typed `stringify`/`parse` exist (`json.ms:78,153`) and generics are instantiated per type argument list (`ms-lower/src/lib.rs:4-5`); the executable path is exposed (`process.ms:121`); pull requests run Linux only, other platforms on main, merge groups and manual runs (`.github/workflows/cicd.yml:55-57`).
+- Verified in source: `spawn::start` takes only three stdio descriptors and sets a process group (`spawn.rs:61-92`); `Subprocess.wait`, `terminate`, `kill`, `close` exist (`stdlib/process.mn:69`); pipes park on pidfd on Linux and poll in slices elsewhere (`command.rs:5-17`), including `PeekNamedPipe` on Windows (`plat/windows.rs:20`, `wait_io` at `:33`); the Windows poller waits on sockets only (`poller.rs:210-215`); `msrt_start` has no pre-`main` dispatch (`start.rs:263`); typed `stringify`/`parse` exist (`json.mn:78,153`) and generics are instantiated per type argument list (`ms-lower/src/lib.rs:4-5`); the executable path is exposed (`process.mn:121`); pull requests run Linux only, other platforms on main, merge groups and manual runs (`.github/workflows/cicd.yml:55-57`).
 - Not measured: child start latency, message round-trip latency, JSON throughput over a socketpair and a named pipe, 2 ms slice latency on Windows.
 - Adds: one stdlib module, an entry table, one runtime start path, an IPC channel endpoint, one checker rule. Learner concepts: `ProcessGroup`, `Process`, `Stdio`.
 
 ## Staging and verification
 
 - Each stage is its own PR with auto-merge. Pull requests run Linux only; for any stage touching platform code, run the workflow by hand on the branch for macOS and Windows before merging.
-1. Measure with a throwaway spike branch (nothing merged to main; `@std/os/processes.ms` and `@std/concurrency/tasks.ms` do not exist yet, so this uses Rust micro-benchmarks and a hand-written `Commands.spawn` program): re-exec latency, JSON throughput for `List[Int]` and `Bytes`, and ping-pong round-trip latency through a socketpair (Unix) and a named pipe (Windows, manual run), against the manual recipe. Go/no-go (proposed, Chinmay confirms): start latency under 50 ms and round trip under 1 ms on Unix; otherwise document the recipe and stop.
+1. Measure with a throwaway spike branch (nothing merged to main; `@std/os/processes.mn` and `@std/concurrency/tasks.mn` do not exist yet, so this uses Rust micro-benchmarks and a hand-written `Commands.spawn` program): re-exec latency, JSON throughput for `List[Int]` and `Bytes`, and ping-pong round-trip latency through a socketpair (Unix) and a named pipe (Windows, manual run), against the manual recipe. Go/no-go (proposed, Chinmay confirms): start latency under 50 ms and round trip under 1 ms on Unix; otherwise document the recipe and stop.
 2. Platform prerequisites: job object at creation with `KILL_ON_JOB_CLOSE`; `spawn::start` env, per-stream `Stdio`, extra descriptor; socketpair and named pipe plumbing with tests.
 3. `ProcessGroup.spawn` and `Process`: entry table and start hook, IPC-backed channel endpoints, frames, argument, stop and orphan paths, death as data, diagnostics, docs and cheat sheet, conformance. Needs bidirectional channels and TaskGroup stage 4 landed.
 4. Extensions as demand shows: `Stdio.Pipe`, more than one channel (channel ends in arguments, a channel id in the frame), environment and working-directory overrides.

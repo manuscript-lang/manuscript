@@ -1,6 +1,6 @@
 {
   "before": {
-    "regex_cardinality_bench.ms::regex.cardinality.named.named.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.named.hit": [
       531.8324665351926,
       405.03560511883,
       465.4882052879561,
@@ -11,7 +11,7 @@
     ]
   },
   "after": {
-    "regex_cardinality_bench.ms::regex.cardinality.named.named.hit": [
+    "regex_cardinality_bench.mn::regex.cardinality.named.named.hit": [
       437.89825781522353,
       477.05013075902315,
       419.07784784650477,

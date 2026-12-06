@@ -5,7 +5,7 @@ weight = 4
 
 # Strings and bytes
 
-`String` is immutable, always valid UTF-8, and needs no import. `Bytes` is immutable raw data; import it from `@std/bytes.ms` to name the type.
+`String` is immutable, always valid UTF-8, and needs no import. `Bytes` is immutable raw data; import it from `@std/bytes.mn` to name the type.
 
 ## String literals
 
@@ -115,7 +115,7 @@ fn Money.to_string() String {
 
 ## Indexing and character boundaries
 
-There is no `text[index]`, and no integer scalar index into a String. Positions are **byte offsets**. `length()` is the byte count in constant time, and `slice`, `view`, `index_of`, `last_index_of`, and `scalar_at` all take byte offsets, so a position found by one can be passed to another. Walk characters with `for c in text.chars()` or the `scalars(text)` stream from `@std/text.ms`.
+There is no `text[index]`, and no integer scalar index into a String. Positions are **byte offsets**. `length()` is the byte count in constant time, and `slice`, `view`, `index_of`, `last_index_of`, and `scalar_at` all take byte offsets, so a position found by one can be passed to another. Walk characters with `for c in text.chars()` or the `scalars(text)` stream from `@std/text.mn`.
 
 Bytes, scalars, and graphemes differ: `"é"` is two UTF-8 bytes; `"e\u{301}"` is two scalars and may display as one grapheme. Grapheme indexing is unsupported.
 
@@ -142,7 +142,7 @@ All slice operations include `start` and exclude `end`. Let `n` be the receiver'
 
 `String.view_bytes()` borrows the UTF-8 bytes of the whole text as `Bytes` without copying, where `to_bytes()` copies them. It follows the same rule as `view`: the text must stay unchanged while the bytes are used, storing or returning them is rejected, and `.clone()` keeps an independent `Bytes`. The bytes of a temporary receiver are copied, because the temporary does not outlive the call.
 
-Equal bounds give an empty range. List and Bytes bounds are never clamped or swapped: `xs.slice(start: 0, end: n + 1)` is an `"ERANGE"` error, not a fault. `String.slice` clamps instead: `"aé🙂z".slice(start: -5, end: 7)` is `"🙂"`; `slice(start: 3, end: 1)` is `""`, `slice(start: 2, end: 7)` (inside `é`) is `"🙂"`, and `slice(start: 1, end: 12)` is `"é🙂z"`. See the [String](../../standard-library/reference/prelude.md#string), [collection](../../standard-library/reference/collections/collections.ms.md), and [Bytes](../../standard-library/reference/bytes.ms.md) references.
+Equal bounds give an empty range. List and Bytes bounds are never clamped or swapped: `xs.slice(start: 0, end: n + 1)` is an `"ERANGE"` error, not a fault. `String.slice` clamps instead: `"aé🙂z".slice(start: -5, end: 7)` is `"🙂"`; `slice(start: 3, end: 1)` is `""`, `slice(start: 2, end: 7)` (inside `é`) is `"🙂"`, and `slice(start: 1, end: 12)` is `"é🙂z"`. See the [String](../../standard-library/reference/prelude.md#string), [collection](../../standard-library/reference/collections/collections.mn.md), and [Bytes](../../standard-library/reference/bytes.mn.md) references.
 
 ## Replacing text
 
@@ -163,7 +163,7 @@ For example, `"draft draft".replace("draft", "ready")` produces `"ready ready"`,
 
 `to_bytes` encodes UTF-8. `Bytes.decode_utf8` succeeds exactly for valid UTF-8 and returns `null` otherwise. `get(index)`, `get_or(index, default)` and `data[index]` return the byte as `UInt8`; convert with `to_int()` for arithmetic. Negative indexes count from the end. `get` and `[]` fault when the index is out of range, while `get_or` returns its default. Bytes are immutable, so `data[i] = v` is rejected.
 
-`Bytes(values:)` copies its list, and `data.values()` (like the free function `values(data:)` in `@std/bytes.ms`) returns a fresh copy; editing either never changes the Bytes. `values` is a method, not a data field.
+`Bytes(values:)` copies its list, and `data.values()` (like the free function `values(data:)` in `@std/bytes.mn`) returns a fresh copy; editing either never changes the Bytes. `values` is a method, not a data field.
 
 `parse_int` accepts an optional ASCII `+` or `-` then one or more ASCII digits, in range. Leading zeros are fine; whitespace, separators, fractions, exponents, and trailing characters give `null`.
 
@@ -174,8 +174,8 @@ For example, `"draft draft".replace("draft", "ready")` produces `"ready ready"`,
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    Bytes from "@std/bytes.ms",
-    panic from "@std/core.ms",
+    Bytes from "@std/bytes.mn",
+    panic from "@std/core.mn",
 )
 
 test "explicit byte conversion" {
@@ -206,7 +206,7 @@ test "explicit byte conversion" {
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 fn row(name String, amount Float) String {
     return name.pad_end(8, " ") + amount.to_fixed(2).pad_start(8, " ")
@@ -226,8 +226,8 @@ test "padding and fixed digits" {
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    BytesBuilder from "@std/bytes.ms",
-    expect_equal from "@std/test/test.ms",
+    BytesBuilder from "@std/bytes.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 test "binary codecs" {

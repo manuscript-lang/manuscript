@@ -1,5 +1,5 @@
-fn copy (@std/os/fs.ms)
-import copy from "@std/os/fs.ms"
+fn copy (@std/os/fs.mn)
+import copy from "@std/os/fs.mn"
 Copies a file or, with `options.recursive`, a directory tree.
 By default an existing destination returns EEXIST; set `replace` to overwrite it. `options.filter` is called with each
 source and destination path and skips the entry when it returns False.
@@ -7,7 +7,7 @@ Entry and byte limits apply cumulatively across the whole copy.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-import CopyOptions, copy from "@std/os/fs.ms"
+import CopyOptions, copy from "@std/os/fs.mn"
 
 copy("a.txt", "b.txt", CopyOptions(replace: true))?
 ```

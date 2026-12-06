@@ -1,5 +1,5 @@
---- a/stdlib/csv.ms
-+++ b/stdlib/csv.ms
+--- a/stdlib/csv.mn
++++ b/stdlib/csv.mn
 @@ -228 +227,0 @@
 -    let delimiter = options.delimiter.scalar_values() [0]
 @@ -238 +237 @@

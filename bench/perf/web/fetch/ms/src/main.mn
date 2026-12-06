@@ -1,0 +1,43 @@
+import (
+	Promise, promise, wait_all from "@std/concurrency/promise.mn",
+	panic from "@std/core.mn",
+	stdout from "@std/io/io.mn",
+	FetcherOptions, fetcher from "@std/net/fetch.mn",
+	arguments from "@std/os/env.mn",
+	monotonic, nanoseconds from "@std/time.mn",
+)
+
+fn worker(url String, nanos Int) Int {
+	var f = fetcher(FetcherOptions(cookies: url.contains("/cookie"))).get()
+	started := monotonic()
+	var n = 0
+
+	while monotonic().difference(started).compare(nanoseconds(nanos)) < 0 {
+		if r := f.fetch(url).wait() {
+			n += r.body.length()
+			n -= r.body.length() - 1
+		} else {
+			return -1000000
+		}
+	}
+
+	void f.close()
+	return n
+}
+
+// Runs `conns` fetching promises; the runtime spreads them over its threads.
+fn main() Void {
+	args := arguments()
+	url := args[0]
+	conns := args[1].parse_int() or panic("called Optional.get() on null")
+	secs := args[2].parse_int() or panic("called Optional.get() on null")
+	var total = 0
+	var running List[Promise[Int]] = []
+	for i in 0..conns {
+		running.append(promise(() => ok(worker(url.clone(), secs * 1000000000))))
+	}
+	for r in wait_all(running).get() {
+		total += r
+	}
+	void stdout().write(f"req/s {total / secs}\n")
+}

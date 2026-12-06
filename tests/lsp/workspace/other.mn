@@ -1,0 +1,5 @@
+import double from "./shapes.mn"
+
+export fn quad(value Int) Int {
+	return double(double(value))
+}

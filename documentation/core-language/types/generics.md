@@ -31,7 +31,7 @@ Don't name a parameter `Error`; use `E`. `Error` is a type, not an interface or 
 
 Bounds are checked at every application. `Hashable` implies `Equal`, and `Data` and `Hashable` imply `Clonable`. Interface values gain no equality or hashing.
 
-`Equal` and `Hashable` are ordinary [interfaces](equality-and-hashing.md) from `@std/core.ms`, so they work as bounds, parameter types, and type arguments. Declarations, imports, and type parameters cannot redefine their prelude names.
+`Equal` and `Hashable` are ordinary [interfaces](equality-and-hashing.md) from `@std/core.mn`, so they work as bounds, parameter types, and type arguments. Declarations, imports, and type parameters cannot redefine their prelude names.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -55,7 +55,7 @@ fn use_view() Bool {
 ### Clonable and Data
 
 - **`Clonable`**: every type qualifies except a resource (`Closeable`), a type holding one, a native type without a `clone` of its own (`Regex`, `Pipe`), a function value, and any type holding one of those. Generic code that copies a value of `T` (`xs.take(1)`, `xs.concat(ys)`, keeping a borrowed argument) declares `T Clonable`.
-- **`Data`**: `json.parse`, `json.stringify`, and typed JSON stream codecs require it. Promises and pipes do not. Import it from `@std/core.ms`.
+- **`Data`**: `json.parse`, `json.stringify`, and typed JSON stream codecs require it. Promises and pipes do not. Import it from `@std/core.mn`.
   - Types and enums qualify when every part does; `Closeable` types never do.
   - Of the collections, `List` qualifies, and a `Map[String, T]` qualifies when `T` does (it is a JSON object). A `Set` or a `Map` with another key type never does.
   - `JsonValue` is declared `Data`, so a dynamic JSON object travels as one.
@@ -220,4 +220,4 @@ fn total[T Number](values List[T]) T {
 - Inside the body, `+`, `-`, `*`, `/` and comparisons work on a `T` whose members are all numeric, and the literal `0` is the zero of every member. Each instance keeps its own arithmetic: `Int8` overflow faults and `Float32` rounds to binary32.
 - A set cannot be the type of a value: `fn f(x Number)` is rejected with `Number is a type set, which constrains a type parameter and has no values`. A type outside the set is rejected where the argument is checked: `String is not a member of the type set Number`.
 - A method may be declared once on a type set declared in the same module. With `type Length = Meters | Feet`, `fn Length.double() Self { ... }` gives `Meters` and `Feet` each the method, with `Self` the receiving member. As for any receiver, the module may declare methods only on types it owns, and the members must be concrete types.
-- `@std/collections/collections.ms` exports `Numeric`, the integer and float types `List.sum` adds.
+- `@std/collections/collections.mn` exports `Numeric`, the integer and float types `List.sum` adds.

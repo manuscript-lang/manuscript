@@ -2,17 +2,17 @@
 
 ## Summary
 
-- Problem: every `ms check`, `run` and `build` runs the effect scan and the ownership analysis over every callable of every bundled source module the program imports, though only the few the program reaches matter. A hello program pays for 508 callables in 25 modules.
+- Problem: every `mn check`, `run` and `build` runs the effect scan and the ownership analysis over every callable of every bundled source module the program imports, though only the few the program reaches matter. A hello program pays for 508 callables in 25 modules.
 - Change: scan and analyze a bundled callable only when something asks for it: the effect scan from the project's own callables along their edges, the ownership analysis from lowering, which asks for each callable it lowers.
 - Decision requested: build it in two steps (effects, then ownership), in `ms-check` and `ms-lower`. No language or output change.
 
 ## Status
 
-Evidence measured 2026-11-14 on `main` a8deb279 (release `ms`, callgrind, `ms check` of a one-line `print` program). Implemented 2026-11-14: hello `ms check` 317.5M to 167.7M instructions, `tools/conform.ms` 846M to 363M (`bench/perf/compile`). Skeptical review: the independence claim holds; build with three changes (the lowering hook sits at the callee reads, effects scan every reached node before propagating, measure `ms build` and a larger program first); applied below.
+Evidence measured 2026-11-14 on `main` a8deb279 (release `ms`, callgrind, `mn check` of a one-line `print` program). Implemented 2026-11-14: hello `mn check` 317.5M to 167.7M instructions, `tools/conform.mn` 846M to 363M (`bench/perf/compile`). Skeptical review: the independence claim holds; build with three changes (the lowering hook sits at the callee reads, effects scan every reached node before propagating, measure `mn build` and a larger program first); applied below.
 
 ## Problem
 
-`ms check h.ms` (hello) takes 317.5M instructions (about 70 ms). Inclusive costs: `ensure_standard` 34% (parse and declarations of the eager modules), `ensure_source` 44% (checking the 15 source modules `print` reaches through `core.ms`), `Hir::ownership` 23%, `effects::Scan` 18%, `check_bodies` 13%, `malloc` and `free` about 22% of the total as self cost.
+`mn check h.mn` (hello) takes 317.5M instructions (about 70 ms). Inclusive costs: `ensure_standard` 34% (parse and declarations of the eager modules), `ensure_source` 44% (checking the 15 source modules `print` reaches through `core.mn`), `Hir::ownership` 23%, `effects::Scan` 18%, `check_bodies` 13%, `malloc` and `free` about 22% of the total as self cost.
 
 The two program-wide analyses have no reason to cover the whole library:
 
@@ -38,14 +38,14 @@ The standard library does not depend on the program, so a bundled callable's ana
 | `ms-check/src/ownership/mod.rs` | closure of reads; an engine that extends the tables | unit: extending one callable equals the whole-program result for it; a library cycle |
 | `ms-check/src/lib.rs`, `checker.rs` | the engine in `Program`, the option | existing |
 | `ms-lower/src/func.rs`, `cx.rs` | `Cx` owns the facts and extends them before a bundled callable | conformance corpus, both backends |
-| `bench/perf/compile` (new) | `ms check` and `ms build` of hello, instructions and median time | dated result |
+| `bench/perf/compile` (new) | `mn check` and `mn build` of hello, instructions and median time | dated result |
 
 ## Alternatives
 
 - Do nothing: every compile and every conformance fixture pays about 130M instructions for analyses nobody reads. CI cost scales with it (each fixture compiles its own program).
 - A persistent cache of the checked library on disk: the checker's results are a graph of reference-counted types, interned names and per-module fact tables; a snapshot needs a stable serialization of all of it, an invalidation key, and loading it is still proportional to the library. It also hides the same waste behind a cache the first run, a CI runner and a fresh install do not have.
 - Check and analyze library bodies lazily as well (the 13% in `check_bodies`, and parsing): a later step. It needs per-function type checking that lowering can trigger, which is a larger change than these two analyses.
-- Memoize the library analysis once per `Session`, as the checked library already is: it helps the language server and any harness that keeps a session, but the CLI makes a new session per process, so a single `ms build` pays in full. Demand-driven analysis helps both and needs no snapshot; a memo can still be added on top for sessions.
+- Memoize the library analysis once per `Session`, as the checked library already is: it helps the language server and any harness that keeps a session, but the CLI makes a new session per process, so a single `mn build` pays in full. Demand-driven analysis helps both and needs no snapshot; a memo can still be added on top for sessions.
 - Parallelize the analyses: the checker uses `Rc`, so it cannot cross threads without a rewrite, and the work would remain.
 
 ## Risks
@@ -56,4 +56,4 @@ The standard library does not depend on the program, so a bundled callable's ana
 
 ## Verification
 
-Measure `ms build` (Debug and Release) and a larger program before building, not only `ms check` of hello; the ceiling shrinks as lowering and code generation grow. `make conform` and `make conform-llvm` unchanged; the `ms-check` ownership and effects tests; before and after instruction counts of `ms check` and a release `ms build` of hello and of a larger program, against the baseline in `bench/perf/compile`.
+Measure `mn build` (Debug and Release) and a larger program before building, not only `mn check` of hello; the ceiling shrinks as lowering and code generation grow. `make conform` and `make conform-llvm` unchanged; the `ms-check` ownership and effects tests; before and after instruction counts of `mn check` and a release `mn build` of hello and of a larger program, against the baseline in `bench/perf/compile`.

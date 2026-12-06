@@ -1,5 +1,5 @@
 run
 --profile
-main.ms
+main.mn
 --build-type
 Fast

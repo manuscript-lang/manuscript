@@ -25,7 +25,7 @@ Measured on `c6fef864`: the `later_try`-style hold appears in `eval_args`, `nati
 
 ## Stage 3 findings
 
-Counting how often each `copyelim` sub-pass changes a module over the e2e and conformance corpora (453 and 3887 fixtures): `borrow_local_copies` 396, `move_dead_sources_across_blocks` 327, `move_dead_sources` 318, `borrow_str_phis` 215, `borrow_str_copies_across_blocks` 124, `run_func` 90, `unbox_dead_sources` 62, `unbox_dead_options` 5, `borrow_opt_str_reads` 1. Most still fire because they also elide the copy of a written `.clone()` whose source dies, which is an optimization, not a lowering hack. `borrow_opt_str_reads` (one firing, a refcount-era shape) is deleted. `make copy-check` failed on `tools/copy-check.ms:62` (`env` moved in a loop); fixed with `env.clone()`, and it now reports 0 lowering copies over 717 programs.
+Counting how often each `copyelim` sub-pass changes a module over the e2e and conformance corpora (453 and 3887 fixtures): `borrow_local_copies` 396, `move_dead_sources_across_blocks` 327, `move_dead_sources` 318, `borrow_str_phis` 215, `borrow_str_copies_across_blocks` 124, `run_func` 90, `unbox_dead_sources` 62, `unbox_dead_options` 5, `borrow_opt_str_reads` 1. Most still fire because they also elide the copy of a written `.clone()` whose source dies, which is an optimization, not a lowering hack. `borrow_opt_str_reads` (one firing, a refcount-era shape) is deleted. `make copy-check` failed on `tools/copy-check.mn:62` (`env` moved in a loop); fixed with `env.clone()`, and it now reports 0 lowering copies over 717 programs.
 
 ## Close failures and bounds checks (#3075, #3076)
 

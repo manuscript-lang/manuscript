@@ -9,9 +9,9 @@ A compiled language for code written by agents. No GC, no lifetimes, no `async`,
 <!-- manuscript-example: {"mode":"run","stdout":"hello /orders\n"} -->
 ```manuscript
 import (
-    fetch from "@std/net/fetch.ms",
-    buffered, text from "@std/net/http.ms",
-    serve from "@std/net/net.ms",
+    fetch from "@std/net/fetch.mn",
+    buffered, text from "@std/net/http.mn",
+    serve from "@std/net/net.mn",
 )
 
 fn main() Void! {
@@ -45,7 +45,7 @@ fn main() Void {
 ```
 
 ```text
-move.ms:4:18: type: `name` is moved here but used again at 5:11; a value has one owner, so move it only at its last use, or pass `name.clone()` if the original is still needed
+move.mn:4:18: type: `name` is moved here but used again at 5:11; a value has one owner, so move it only at its last use, or pass `name.clone()` if the original is still needed
    |
  4 |     names.append(name)
    |                  ^
@@ -69,7 +69,7 @@ move.ms:4:18: type: `name` is moved here but used again at 5:11; a value has one
 
 <!-- manuscript-example: {"mode":"run","stdout":"[one, two]\n"} -->
 ```manuscript
-import promise, wait_all from "@std/concurrency/promise.ms"
+import promise, wait_all from "@std/concurrency/promise.mn"
 
 fn main() Void! {
     first := promise(() => ok("one"))
@@ -86,11 +86,11 @@ fn main() Void! {
 
 The language, diagnostics and tools are tuned against how coding agents actually use them; on the [agent benchmark](bench/agent/), agents pass tasks in Manuscript at the same rate as in Go, Rust and TypeScript.
 
-- **No `any`, no runtime reflection.** Every type is statically visible; `@std/data/json.ms` generates typed codecs per type at compile time.
-- **Actionable diagnostics (`<cause>; <fix>`)**: catches typos and habits from other languages, emits `--json`, and applies mechanical repairs with `ms check --only types --fix` and `ms check --only lint --fix`.
-- **Bounded API lookup**: `ms search` returns only matching signatures, not a full manual.
-- **Comment-based effects**: mark `// ms: effect db.write` once; `ms check --only lint` flags every unapproved caller with its call chain. Git dependencies declare their allowed effects in `ms.toml` and fail the build if a newer version requests more.
-- **Visual and ranked review**: `ms map --format html` emits one offline HTML explorer (source, types, calls, ownership, `--diff` overlay); `ms map --view review --diff` ranks changed contracts, error flow, effects, and resource scopes.
+- **No `any`, no runtime reflection.** Every type is statically visible; `@std/data/json.mn` generates typed codecs per type at compile time.
+- **Actionable diagnostics (`<cause>; <fix>`)**: catches typos and habits from other languages, emits `--json`, and applies mechanical repairs with `mn check --only types --fix` and `mn check --only lint --fix`.
+- **Bounded API lookup**: `mn search` returns only matching signatures, not a full manual.
+- **Comment-based effects**: mark `// mn: effect db.write` once; `mn check --only lint` flags every unapproved caller with its call chain. Git dependencies declare their allowed effects in `mn.toml` and fail the build if a newer version requests more.
+- **Visual and ranked review**: `mn map --format html` emits one offline HTML explorer (source, types, calls, ownership, `--diff` overlay); `mn map --view review --diff` ranks changed contracts, error flow, effects, and resource scopes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/static/images/code-map-review-dark.png">
@@ -105,7 +105,7 @@ fn main() Void {
 ```
 
 ```text
-typo.ms:2:5: resolution: unknown binding prnt; did you mean 'print'?
+typo.mn:2:5: resolution: unknown binding prnt; did you mean 'print'?
    |
  2 |     prnt("hi")
    |     ^
@@ -114,10 +114,10 @@ typo.ms:2:5: resolution: unknown binding prnt; did you mean 'print'?
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import write_file from "@std/os/fs.ms"
+import write_file from "@std/os/fs.mn"
 
-// ms: effect db.write
-// ms: allow_effect std.fs.write
+// mn: effect db.write
+// mn: allow_effect std.fs.write
 fn save(order String) Void! {
     return write_file("orders.log", order).wait()
 }
@@ -127,23 +127,23 @@ fn audit(total Int) Void! {
 ```
 
 ```text
-effect.ms:9:12: warning MSL116: `audit` reaches db.write: audit -> save; permit it with `// ms: allow_effect db.write`, move the call to the caller, or take a capability parameter
+effect.mn:9:12: warning MSL116: `audit` reaches db.write: audit -> save; permit it with `// mn: allow_effect db.write`, move the call to the caller, or take a capability parameter
    |
  9 |     return save(f"{total}")
    |            ^
-1 warning; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
+1 warning; warnings do not fail mn check --only lint; pass --deny-warnings to fail on them
 ```
 
 ## One tool, batteries included
 
-- **Toolchain**: `ms check` · `ms fmt` · `ms test` (property tests & `--fuzz`) · `ms bench` · `ms run --profile` (source-attributed pprof & folded stacks) · `ms map` · `ms search` · `ms lsp` · `ms build`
+- **Toolchain**: `mn check` · `mn fmt` · `mn test` (property tests & `--fuzz`) · `mn bench` · `mn run --profile` (source-attributed pprof & folded stacks) · `mn map` · `mn search` · `mn lsp` · `mn build`
 - **Standard library**: HTTP/1.1, HTTP/2, WebSockets, TLS · typed JSON plus YAML, TOML, CSV, XML · crypto · regex · big integers & decimals · PNG/JPEG images · files, processes, git-pinned packages
 
 ## Get started
 
 ```sh
 curl -fsSL https://manuscript-lang.github.io/manuscript/install.sh | sh
-ms init hello && ms run hello
+mn init hello && mn run hello
 ```
 
 ```powershell

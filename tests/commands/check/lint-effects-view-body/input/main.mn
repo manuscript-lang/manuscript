@@ -1,0 +1,14 @@
+import (
+	Bytes from "@std/bytes.mn",
+	ReadStream from "@std/io/io.mn",
+	lines from "@std/io/steps.mn",
+	collect from "@std/io/streams.mn",
+)
+
+fn gather(move input ReadStream[Bytes]) List[String]! {
+	return collect(lines(input, null), null)
+}
+
+fn main() Int {
+	return 0
+}

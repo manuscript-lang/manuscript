@@ -8,7 +8,7 @@ weight = 7
 Orders can hold books and subscriptions, and the total should add up either without caring which is which. An `interface` names the behavior you need, and a type meets it by having methods that match.
 
 <!-- manuscript-example: {"mode":"run","stdout":"Cart: 6140 cents\nLargest: 9\n"} -->
-```manuscript {filename="catalog.ms"}
+```manuscript {filename="catalog.mn"}
 interface Priced {
     fn cents() Int
 }
@@ -78,11 +78,11 @@ Largest: 9
 
 ## Files are modules
 
-Each `.ms` file is a module and `export` marks what other files can import. Standard APIs come from `@std/...` and your own code from a relative path:
+Each `.mn` file is a module and `export` marks what other files can import. Standard APIs come from `@std/...` and your own code from a relative path:
 
 <!-- manuscript-example: {"mode":"fragment"} -->
 ```manuscript
-import line_total from "./pricing.ms"
+import line_total from "./pricing.mn"
 ```
 
 Everything else stays private to its file.

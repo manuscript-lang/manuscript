@@ -1,0 +1,8 @@
+// Public entry point for single-file AST -> packed SoA HIR type checking.
+import (
+	check_ast_impl from "./check_decl.mn",
+	HirModule from "./hir.mn",
+	Ast from "@syntax/ast.mn",
+)
+
+export fn check_ast(ast Ast) HirModule => check_ast_impl(ast)

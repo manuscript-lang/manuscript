@@ -1,4 +1,4 @@
-<DIR>/main.ms:2:11: parse: an immutable binding uses ':=' after its type: write 'x Type := value'; '=' binds only after 'var'
+<DIR>/main.mn:2:11: parse: an immutable binding uses ':=' after its type: write 'x Type := value'; '=' binds only after 'var'
    |
  2 |     x Int = "no"
    |           ^

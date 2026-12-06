@@ -1,10 +1,10 @@
 # Whole-program kernels
 
-`programs/` measures one operation per loop and several of its results come from proofs that fit those exact loops. These kernels are ordinary programs written the way a user would write them (no attempt to match a compiler proof), each compared with hand-written Go that uses a slice, struct or map directly. Every sample must report the same checksum. Reproduce with `MS=./target/release/ms GO=go ms run bench/perf/tools/kernels.ms -- kernels 5`; compare only runs from the same machine.
+`programs/` measures one operation per loop and several of its results come from proofs that fit those exact loops. These kernels are ordinary programs written the way a user would write them (no attempt to match a compiler proof), each compared with hand-written Go that uses a slice, struct or map directly. Every sample must report the same checksum. Reproduce with `MS=./target/release/ms GO=go mn run bench/perf/tools/kernels.mn -- kernels 5`; compare only runs from the same machine.
 
 The current runner reports the minimum of N rotating runs. It checks each producer's exit status and requires every kernel a version implements exactly once per successful trial (plain C has no map_count: a hand-rolled int64 table is not comparable with the general `Map`, so its cell is `n/a`), all requested versions, exactly N trials, nonnegative integer microseconds, and matching checksums before printing any comparison. `ABLATE=1` requires the four additional C variants too. A sub-two-microsecond time is displayed as `folded`, including zero from clock resolution. Build time and process startup are outside the kernels' internal timers. The shared reporter applies the same checks to `competence/` with its fourteen kernels. Run its regression tests without native toolchains with `python3 -m unittest discover -s bench/perf -p test_kernel_trials.py`.
 
-Record the source revision, machine, tool versions, build type and effective backend when publishing timings. `ms build` defaults to Release; a release-built compiler binary alone does not establish LLVM use. `MS_BACKEND=cranelift` opts out of LLVM, and unavailable LLVM tools can also cause a fallback. This validation change does not rerun or change the historical results below.
+Record the source revision, machine, tool versions, build type and effective backend when publishing timings. `mn build` defaults to Release; a release-built compiler binary alone does not establish LLVM use. `MS_BACKEND=cranelift` opts out of LLVM, and unavailable LLVM tools can also cause a fallback. This validation change does not rerun or change the historical results below.
 
 ## main at de7f94d1 after the list, string, probe and repeated fixes (2026-11-23)
 
@@ -61,11 +61,11 @@ linux/amd64, four shared vCPUs, Go 1.24.7, rustc 1.99.1, gcc `-O2`, `ms` Release
 | closures_20M | 36112 | 21011 | 31772 | 70003 | 131918 | 0.66x | 0.16x |
 | stencil_1000_20 | 44503 | 41876 | 38621 | 27345 | 63463 | 1.08x | 0.66x |
 
-The `c-ms` column pays a poll on every loop back edge, which the Manuscript backends do not, so it is slower than plain C by design. Gaps against checked Rust: the bytecode loop (1.40x) and the expression tree (1.25x). `ms build` with `MS_BACKEND=cranelift` runs these kernels 1.1x to 3x slower than LLVM (stencil 1.9x, vm 1.9x, by instruction count); Cranelift is not held to C parity.
+The `c-ms` column pays a poll on every loop back edge, which the Manuscript backends do not, so it is slower than plain C by design. Gaps against checked Rust: the bytecode loop (1.40x) and the expression tree (1.25x). `mn build` with `MS_BACKEND=cranelift` runs these kernels 1.1x to 3x slower than LLVM (stencil 1.9x, vm 1.9x, by instruction count); Cranelift is not held to C parity.
 
 ## main at b4b25a2b (2026-11-18)
 
-linux/amd64, four shared vCPUs, Go 1.24.7, rustc 1.99.1, gcc `-O2`, `ms` Release build with LLVM; minimum of 5 rotating runs, microseconds. `MS=./target/release/ms GO=go ms run bench/perf/tools/kernels.ms -- kernels 5`.
+linux/amd64, four shared vCPUs, Go 1.24.7, rustc 1.99.1, gcc `-O2`, `ms` Release build with LLVM; minimum of 5 rotating runs, microseconds. `MS=./target/release/ms GO=go mn run bench/perf/tools/kernels.mn -- kernels 5`.
 
 | kernel | go us | ms us | ms / go | rust us | rust-checked us | c us | c-ms us | ms / rust | ms / rust-checked |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|

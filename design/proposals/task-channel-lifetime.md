@@ -18,13 +18,13 @@
 
 ## Problem
 
-- Verified in `stdlib/tasks.ms`: `Task.result` removes its `Entry`; `TaskGroup.close` only closes remaining entries.
+- Verified in `stdlib/tasks.mn`: `Task.result` removes its `Entry`; `TaskGroup.close` only closes remaining entries.
 - Buffered and empty collected channels therefore receive values/EOF after group close instead of `ChannelError.Closed`.
 - A closed flag alone cannot promptly release unread values; retaining every collected channel restores #1218.
 
 ## Design
 
-- Add internal native `TaskChannels` and `TaskChannelLease` handles to `stdlib/tasks.ms`, using the existing reference-counted extern-type ABI. `TaskChannels` is exported because a public `TaskGroup` field cannot expose a private type; it has no public operations. The lease remains private.
+- Add internal native `TaskChannels` and `TaskChannelLease` handles to `stdlib/tasks.mn`, using the existing reference-counted extern-type ABI. `TaskChannels` is exported because a public `TaskGroup` field cannot expose a private type; it has no public operations. The lease remains private.
 - A group owns its tracker; each group-end transport retains a lease that owns a zero-argument closure calling existing `close_end(down, up)`.
 - The tracker contains an intrusive list of weak lease pointers. A lease strongly retains its tracker and unlinks before destruction; the tracker never retains leases or callbacks.
 - Collecting results still removes task entries. Dropping the last group-end handle immediately releases its lease, callback and otherwise unreferenced lane values.
@@ -40,7 +40,7 @@
 | --- | --- | --- |
 | `ms-rt/src/channel.rs` | Private tracker/lease handles and three native entry points | Unlink, callback/drop, reentry and bounded-live-node tests |
 | `ms-rt/SYMBOLS.md` | Register the entry-point ABI | Catalogue/source execution |
-| `stdlib/tasks.ms` | Carry leases on group ends; close tracker after scope retirement | Collected, uncollected, empty, buffered, cloned and late channels |
+| `stdlib/tasks.mn` | Carry leases on group ends; close tracker after scope retirement | Collected, uncollected, empty, buffered, cloned and late channels |
 | `documentation/core-language/concurrency/task-groups.md` | Clarify collected-channel lifetime | Existing and new source assertions |
 | Tests and runtime expert guidance | Pin the contract and its bounded implementation | Debug/Release, allocation probes, full checks |
 | Parser/checker/lowering/MIR/codegen, `ms-rt-abi`, other groups | Unchanged | Existing conformance |

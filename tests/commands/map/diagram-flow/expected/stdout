@@ -1,5 +1,5 @@
 FLOW VIEW: the steps of one function, in order
-`- parse_total  [fn] src/shapes.ms:20
+`- parse_total  [fn] src/shapes.mn:20
    |- for item in items {
    |  |- call read_number
    |  `- call Result[Int, Failure].get_or

@@ -6,7 +6,7 @@ Implemented (2026-11-12). Chinmay required one rule for every type: a method tha
 
 ## Summary
 
-- Problem: the checker and lowering decide which natives borrow a borrow of their receiver from a Rust name list (`ms-check/src/ownership/walk/returns.rs` `native_borrow_receiver`; `ms-lower/src/borrow_shape.rs`). A stdlib `.ms` body is not on the list, so `fn List[T].first() T?:` returns an owned value and breaks the contract.
+- Problem: the checker and lowering decide which natives borrow a borrow of their receiver from a Rust name list (`ms-check/src/ownership/walk/returns.rs` `native_borrow_receiver`; `ms-lower/src/borrow_shape.rs`). A stdlib `.mn` body is not on the list, so `fn List[T].first() T?:` returns an owned value and breaks the contract.
 - Change: derive "borrows" from the declaration instead of the name, so a stdlib body that returns a borrow of its receiver is treated like the native, then port `first` and `last`.
 - Decision requested: the boxed-optional rule (Design, last bullet).
 
@@ -24,7 +24,7 @@ Implemented (2026-11-12). Chinmay required one rule for every type: a method tha
 
 ## Components
 
-`ms-check` (`ownership/walk/returns.rs`, `calls.rs`, `exprs.rs`), `ms-lower` (`borrow_shape.rs`, `native/method.rs`), `ms-mir` (`ir`, `verify/types.rs`, `interp`), `ms-clif` (`lower.rs`), `stdlib/collections/collections.ms`, `ms-rt` (delete `msrt_list_first`/`last`), `rt_symbols.txt`.
+`ms-check` (`ownership/walk/returns.rs`, `calls.rs`, `exprs.rs`), `ms-lower` (`borrow_shape.rs`, `native/method.rs`), `ms-mir` (`ir`, `verify/types.rs`, `interp`), `ms-clif` (`lower.rs`), `stdlib/collections/collections.mn`, `ms-rt` (delete `msrt_list_first`/`last`), `rt_symbols.txt`.
 
 ## Gates
 

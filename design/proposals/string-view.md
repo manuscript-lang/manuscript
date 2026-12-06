@@ -40,9 +40,9 @@ fn count_a(text String) Int {
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/intrinsics.ms` | `String.view` declaration | `tests/e2e/testdata/stdlib/string-view.ms` |
+| `stdlib/intrinsics.mn` | `String.view` declaration | `tests/e2e/testdata/stdlib/string-view.mn` |
 | `crates/ms-rt/src/string.rs`, `rt_symbols.txt` | `msrt_string_view`, `scalar_range` | same, plus an out-of-range fault run |
-| `crates/ms-check/src/ownership/walk/{returns,calls}.rs` | `view` borrows for `String`; storing a view of a place is an error (also fixes a lowering crash for a stored `Bytes.view`) | `tests/e2e/testdata/reject/{return-string-view,string-view-source-changed,string-view-stored}.ms` |
+| `crates/ms-check/src/ownership/walk/{returns,calls}.rs` | `view` borrows for `String`; storing a view of a place is an error (also fixes a lowering crash for a stored `Bytes.view`) | `tests/e2e/testdata/reject/{return-string-view,string-view-source-changed,string-view-stored}.mn` |
 | `crates/ms-lower/src/native/method.rs` | `(Str, "view")` like `(Bytes, "view")` | stdlib test |
 | docs, goldens | `text-and-bytes.md`; member-count goldens 58 to 59 | `make docs-check`, golden tests |
 

@@ -12,12 +12,12 @@ Implemented 2026-11-23. Chinmay: "2.7KB is HUGE, what are we wasting this much s
 
 ## Problem
 
-Debug frames (`ms build --build-type Debug`, `llc -O2`) of the standard-library parsers, largest frame of any function:
+Debug frames (`mn build --build-type Debug`, `llc -O2`) of the standard-library parsers, largest frame of any function:
 
 | Program | Before | After |
 | --- | --- | --- |
-| `@std/data/toml.ms` parse | 1144 B (`materialize`) | 856 B (`string_value`) |
-| `@std/data/yaml.ms` parse | 3816 B (`flow_value`) | 3240 B (`flow_value`) |
+| `@std/data/toml.mn` parse | 1144 B (`materialize`) | 856 B (`string_value`) |
+| `@std/data/yaml.mn` parse | 3816 B (`flow_value`) | 3240 B (`flow_value`) |
 
 - `flow_value` holds `Flow` (66 leaves, 520 bytes) as SSA values: phis at every block parameter, a spill slot per leaf, a 520-byte `%X` copy for each call that takes one.
 - Registers are the wrong home for a value that is read a few leaves at a time and copied whole.
@@ -38,7 +38,7 @@ Debug frames (`ms build --build-type Debug`, `llc -O2`) of the standard-library 
 | `src/compiler/emit/emit_wide.c` | which values are held, per-instruction loads, edge copies | e2e fixtures at `MS_WIDE_LEAVES=4` and the default |
 | `src/compiler/emit/emit_call.c`, `emit_term.c`, `emit_func.c` | pass cells, edge blocks, per-instruction text | same |
 | `src/compiler/mir/mir_slot_scope.c` | `mir_cell_conflicts` replaces the one-block slot scope | same |
-| `src/cli/pipeline.c`, `backend.c` | `wide_leaves` option | `ms build` Debug |
+| `src/cli/pipeline.c`, `backend.c` | `wide_leaves` option | `mn build` Debug |
 
 ## Alternatives
 

@@ -8,5 +8,5 @@ Verified (2026-11-25): `Map.update(key, initial, change)` is lowered through `sr
 - When comparing against a C baseline, match `Map`'s ordering, resize behavior, and removal semantics (unordered presized tables overstate gaps).
 
 Apply when: a hot map idiom costs two lookups, or before adding a lowering fast path.
-Evidence: `src/compiler/lower/lower_map_entry.c`, `src/compiler/opt/opt_probe.c`, `tests/lang/stdlib/map-update-differential.ms`.
-Verify: `ms test tests/lang/stdlib/map-update-differential.ms`; compare one program per spelling, median of many runs.
+Evidence: `src/compiler/lower/lower_map_entry.c`, `src/compiler/opt/opt_probe.c`, `tests/lang/stdlib/map-update-differential.mn`.
+Verify: `mn test tests/lang/stdlib/map-update-differential.mn`; compare one program per spelling, median of many runs.

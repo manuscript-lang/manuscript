@@ -8,7 +8,7 @@
 
 ## Status
 
-Implemented 2026-11-04, checked against `a494979b`. Direction (Chinmay): "allow try, we can't litter the codebase with clone, it's fine to have special handling for result optional etc since they're first class language primitives"; "i didn't mean for copy, for lending, as long as it doesn't result in leaks"; "it can return a borrow without own for result and optional"; "this needs to work for result and optional and try, we need to make the language machinery work without copy"; "use the consistent terminology from ownership" (so: borrow and borrowing result). Skeptical review (subagent, 2026-11-04): the first design, a per-value ownership bit, would touch `Val.own`, `result_mode`, `lastuse`, `copyelim` and `inline`; replaced by the type-level mask below. Its counterexamples (`match g(v)`, `try g(v)`, `r := g(v)`, passing the result on, `get(default)` and `err()`, inlining, `copyelim`) each hit a verifier rule or a fixture while building; `tests/e2e/testdata/accept/borrowing-result-cases.ms` covers them with heap strings. Stdlib measurement before building: 0 of 86 error constructions in `@std/data/toml.ms` copied, so the benefit is `expect_ok`/`expect_some` payloads and user code more than that module.
+Implemented 2026-11-04, checked against `a494979b`. Direction (Chinmay): "allow try, we can't litter the codebase with clone, it's fine to have special handling for result optional etc since they're first class language primitives"; "i didn't mean for copy, for lending, as long as it doesn't result in leaks"; "it can return a borrow without own for result and optional"; "this needs to work for result and optional and try, we need to make the language machinery work without copy"; "use the consistent terminology from ownership" (so: borrow and borrowing result). Skeptical review (subagent, 2026-11-04): the first design, a per-value ownership bit, would touch `Val.own`, `result_mode`, `lastuse`, `copyelim` and `inline`; replaced by the type-level mask below. Its counterexamples (`match g(v)`, `try g(v)`, `r := g(v)`, passing the result on, `get(default)` and `err()`, inlining, `copyelim`) each hit a verifier rule or a fixture while building; `tests/e2e/testdata/accept/borrowing-result-cases.mn` covers them with heap strings. Stdlib measurement before building: 0 of 86 error constructions in `@std/data/toml.mn` copied, so the benefit is `expect_ok`/`expect_some` payloads and user code more than that module.
 
 ## Design
 
@@ -22,9 +22,9 @@ Implemented 2026-11-04, checked against `a494979b`. Direction (Chinmay): "allow 
 | --- | --- |
 | `g`, `try g(v)`, `match g(v)`, `r := g(v)`, `print(g(v))` with heap strings under valgrind | no invalid access, no leak; no `clone` in `g`, `relay`, `pass_on` (`ms emit`) |
 | `make conform`, `make e2e`, `make leak-check`, `make count-check`, `make copy-check`, crate tests | pass |
-| `xs.append(g(v))` | rejected with the existing borrow diagnostic (`tests/ownership/reject/borrowing_result_stored.ms`) |
+| `xs.append(g(v))` | rejected with the existing borrow diagnostic (`tests/ownership/reject/borrowing_result_stored.mn`) |
 
-A `match` on a local bound from a borrowing result binds each arm's payload in place (no copy; `scrutinee_lives` in lowering). A function that returns a borrowed `ok` and a new error (`expect_ok`) changed callers: `tests/e2e/testdata/stdlib/yaml.ms` now clones the child it reassigns into `root`, which the old copy hid.
+A `match` on a local bound from a borrowing result binds each arm's payload in place (no copy; `scrutinee_lives` in lowering). A function that returns a borrowed `ok` and a new error (`expect_ok`) changed callers: `tests/e2e/testdata/stdlib/yaml.mn` now clones the child it reassigns into `root`, which the old copy hid.
 
 ## Alternatives
 
@@ -36,4 +36,4 @@ A `match` on a local bound from a borrowing result binds each arm's payload in p
 ## Open questions
 
 - `Optional` has one payload case (`none` has none), so per-case ownership has nothing to split: a function whose paths return a borrowed `x?` and a new value copies the borrowed one, as before. When every path borrows, `opt.view` already lends. `owned_wrap` is deleted (#2540): its sites call `owned`, which the strict gate reports like any other store of a borrowed part. `try` of a named local the function owns moves its error out on the exit path (no copy).
-- Generic functions get one variant per instance; `ms check` passes for `wrap[T](value: T!String)`, but only `Result[String, Error]` and `Result[Int, Error]` instances ran.
+- Generic functions get one variant per instance; `mn check` passes for `wrap[T](value: T!String)`, but only `Result[String, Error]` and `Result[Int, Error]` instances ran.

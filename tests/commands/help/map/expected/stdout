@@ -1,4 +1,4 @@
-Usage: ms map <file.ms|ms.toml> [--view <view>] [--entity name] [--depth n] [--diff <file|->] [--format name] [-o output] [--json]
+Usage: mn map <file.mn|mn.toml> [--view <view>] [--entity name] [--depth n] [--diff <file|->] [--format name] [-o output] [--json]
 
 Show the structure of a checked program. Every view reads the same checked source; ms never runs git.
 --view picks the question:
@@ -40,15 +40,15 @@ Options:
   -h, --help  Show this help without executing the command
 
 Examples:
-  ms map main.ms
-  ms map ms.toml --format mermaid -o calls.mmd
-  ms map ms.toml --view effects --entity save
-  ms map ms.toml --view errors
-  ms map ms.toml --format html -o map.html
-  ms map ms.toml --view ownership --entity save
-  ms map ms.toml --view flow --entity save --diff change.patch
-  ms map ms.toml --view flow --entity save --json
-  ms map ms.toml --view review
-  git diff --no-renames main... | ms map ms.toml --view review --diff -
-  ms map ms.toml --view review --diff change.patch --explain 1
-  ms map ms.toml --view inspect -o inspection.json
+  mn map main.mn
+  mn map mn.toml --format mermaid -o calls.mmd
+  mn map mn.toml --view effects --entity save
+  mn map mn.toml --view errors
+  mn map mn.toml --format html -o map.html
+  mn map mn.toml --view ownership --entity save
+  mn map mn.toml --view flow --entity save --diff change.patch
+  mn map mn.toml --view flow --entity save --json
+  mn map mn.toml --view review
+  git diff --no-renames main... | mn map mn.toml --view review --diff -
+  mn map mn.toml --view review --diff change.patch --explain 1
+  mn map mn.toml --view inspect -o inspection.json

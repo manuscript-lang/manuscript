@@ -2,7 +2,7 @@
 
 * Status: **Approved** (2026-12-03, Chinmay; revision 3). Revision 1 chose runtime flags and scope stacks; revision 2 ran the dataflow over MIR. The plan (`self-hosting.md`, item 2) puts ownership and drops on one HIR control-flow graph (CFG) with explicit place operations, shared with `compiler/own`; this revision does that.
 * Authors: Claude, Antigravity
-* Implementation: in progress (replacing dead `compiler/mir/src/drops.ms`).
+* Implementation: in progress (replacing dead `compiler/mir/src/drops.mn`).
 * Supersedes / Extracted from: stage 2 of `self-hosting.md` (`leak_check` gate)
 
 ## Summary
@@ -46,9 +46,9 @@ Drops consume it; they do not add a second analysis. Interface:
 - **Views:** a binding that only views (the checker's `roots`) is a `Read` of its root, so the root stays live while the view is.
 - **Flags:** a flag local exists only for a place that is `Maybe` at a drop; each `Move` clears it, each `Def` sets it.
 - **Partial moves, closures, match bindings:** a `Move` of a field drops the other owned fields at that point; a closure that captures a place `Move`s it; a pattern binding views the scrutinee. Slice 1 treats unsure cases as `Move` (a leak, never an early free); slice 3 refines them.
-- **Lowering:** `lower.ms` reads `drops_at` and `edge_drops` and emits `MOP_DROP` plus flag stores. It has no scope stack and no move table of its own.
+- **Lowering:** `lower.mn` reads `drops_at` and `edge_drops` and emits `MOP_DROP` plus flag stores. It has no scope stack and no move table of its own.
 - **Resources:** a `close` the HIR marks as already done after a move is skipped; BigInt (#7738) joins the owned types in the type slice.
-- **Types:** slice 1 is String. Later slices add lists, maps, records, enums and BigInt through `shape.ms`: custom descriptors with drop and copy glue, so one drop call frees a whole value.
+- **Types:** slice 1 is String. Later slices add lists, maps, records, enums and BigInt through `shape.mn`: custom descriptors with drop and copy glue, so one drop call frees a whole value.
 - **Off switch:** `MS_DROPS=1` until the gate below passes; the Debug path keeps it off until `emit_cl` lowers `MOP_DROP`.
 
 ## Fit with the language
@@ -59,11 +59,11 @@ One owner per value; the drop runs once where the owner dies; `move` hands it on
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/flow` (ownership thread) | CFG, events, move-state and liveness facts | `flow_test.ms` |
-| `compiler/own` | diagnostics read flow facts (ownership thread) | `own_test.ms` |
-| `compiler/mir` | drop consumer: picks drop points and flags from flow facts, `lower.ms` emits them; the #7687 scope stack and seal are deleted | `mir_test.ms` |
-| `compiler/emit` | `MOP_DROP` with optional flag, glue and descriptors in later slices | `emit_test.ms`, ms1-built programs under valgrind |
-| `tools/leak-check.ms` | run the corpus with ms1-built programs | zero live blocks |
+| `compiler/flow` (ownership thread) | CFG, events, move-state and liveness facts | `flow_test.mn` |
+| `compiler/own` | diagnostics read flow facts (ownership thread) | `own_test.mn` |
+| `compiler/mir` | drop consumer: picks drop points and flags from flow facts, `lower.mn` emits them; the #7687 scope stack and seal are deleted | `mir_test.mn` |
+| `compiler/emit` | `MOP_DROP` with optional flag, glue and descriptors in later slices | `emit_test.mn`, ms1-built programs under valgrind |
+| `tools/leak-check.mn` | run the corpus with ms1-built programs | zero live blocks |
 
 ## Compatibility
 

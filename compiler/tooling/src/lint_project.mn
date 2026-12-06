@@ -1,0 +1,45 @@
+// The findings of `mn check --only lint` for a checked project: each project module's
+// source rules, typed rules and effect reach, ordered by position.
+import (
+	lint_project_effects from "./effects_project.mn",
+	lint_source from "./lint.mn",
+	LintFinding from "./lint_finding.mn",
+	lint_typed from "./lint_typed.mn",
+	type_indexes from "./lint_types.mn",
+	HirModule from "@hir/hir.mn",
+	Package from "@project/attach.mn",
+	ProjectGraph from "@syntax/graph.mn",
+)
+
+// The findings of one module of the graph.
+export type ModuleFindings {
+	module Int
+	findings List[LintFinding]
+}
+
+// The findings of every project (non-standard) module, in module order.
+// `packages` are the ones the project attached, whose manifests cap their effects.
+export fn lint_project(
+	graph ProjectGraph,
+	hir HirModule,
+	packages List[Package] = [],
+) List[ModuleFindings] {
+	indexes := type_indexes(hir)
+	reached := lint_project_effects(graph, hir, packages)
+	var all = List[ModuleFindings]()
+
+	for i in 0..graph.modules.length() {
+		module := graph.modules[i]
+		if module.is_stdlib { continue }
+
+		var findings = lint_source(module.path, module.source)
+		findings.extend(reached.filter(r => r.module == i).map(r => r.finding.clone()))
+		if i < indexes.length() {
+			findings.extend(lint_typed(module.source, indexes[i].clone()))
+		}
+		findings.sort((a, b) => a.start.to_int() - b.start.to_int())
+		all.append(ModuleFindings(i, findings))
+	}
+
+	return all
+}

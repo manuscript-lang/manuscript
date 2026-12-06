@@ -1,4 +1,4 @@
-# Instructions executed under callgrind by `make perf-counts`; refresh with `ms run tools/perf-counts.ms -- --update`.
+# Instructions executed under callgrind by `make perf-counts`; refresh with `mn run tools/perf-counts.mn -- --update`.
 interp 2851755249
 strings 1541226042
 lz 632466616

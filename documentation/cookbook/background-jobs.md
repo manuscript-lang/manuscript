@@ -9,11 +9,11 @@ Run work beside the main program: a bounded batch, a queue with a worker, and a 
 
 ## Process a batch with a concurrency limit
 
-Save as `batch.ms`. `map_concurrent` applies a function to every item with at most `limit` running at once and returns the results in order. The first failure cancels the rest.
+Save as `batch.mn`. `map_concurrent` applies a function to every item with at most `limit` running at once and returns the results in order. The first failure cancels the rest.
 
 <!-- manuscript-example: {"mode":"run","stdout":"[1, 4, 9, 16, 25, 36]\n"} -->
 ```manuscript
-import map_concurrent from "@std/concurrency/resilience.ms"
+import map_concurrent from "@std/concurrency/resilience.mn"
 
 fn square(n Int) Int {
     return n * n
@@ -27,13 +27,13 @@ fn main() Void! {
 
 ## Feed a worker through a queue
 
-Save as `worker.ms`. A pipe is the queue: the main program writes jobs, one worker promise reads them, and closing the writer tells the worker no more are coming. The worker returns its result, which `wait` collects.
+Save as `worker.mn`. A pipe is the queue: the main program writes jobs, one worker promise reads them, and closing the writer tells the worker no more are coming. The worker returns its result, which `wait` collects.
 
 <!-- manuscript-example: {"mode":"run","stdout":"processed 3 jobs, total 60\n"} -->
 ```manuscript
 import (
-    promise from "@std/concurrency/promise.ms",
-    ReadStream, pipe from "@std/io/io.ms",
+    promise from "@std/concurrency/promise.mn",
+    ReadStream, pipe from "@std/io/io.mn",
 )
 
 type Summary {
@@ -72,13 +72,13 @@ fn main() Void! {
 
 ## Repeat work on an interval
 
-Save as `tick.ms`. A promise can loop and `sleep` between rounds. `sleep` returns a promise, so `.wait()` pauses this task only. Cancelling the promise, by dropping it or when its owner ends, ends a sleep at once, so a long interval never delays shutdown.
+Save as `tick.mn`. A promise can loop and `sleep` between rounds. `sleep` returns a promise, so `.wait()` pauses this task only. Cancelling the promise, by dropping it or when its owner ends, ends a sleep at once, so a long interval never delays shutdown.
 
 <!-- manuscript-example: {"mode":"run","stdout":"tick 1\ntick 2\ntick 3\n"} -->
 ```manuscript
 import (
-    promise from "@std/concurrency/promise.ms",
-    milliseconds, sleep from "@std/time.ms",
+    promise from "@std/concurrency/promise.mn",
+    milliseconds, sleep from "@std/time.mn",
 )
 
 fn ticker(rounds Int) Void! {

@@ -9,7 +9,7 @@ Decode, change and encode PNG, JPEG, BMP and PPM images without a native library
 
 ## Build, encode, decode and resize
 
-Save as `picture.ms`. An `Image` is a width, a height, a color mode and one flat list of bytes, so `set_pixel` and `pixel` take `(x, y)` and an `Rgba`. `new_image` starts black. `Image.encode` returns the file bytes you write with `write_file`; `decode_image` detects the format from the bytes.
+Save as `picture.mn`. An `Image` is a width, a height, a color mode and one flat list of bytes, so `set_pixel` and `pixel` take `(x, y)` and an `Rgba`. `new_image` starts black. `Image.encode` returns the file bytes you write with `write_file`; `decode_image` detects the format from the bytes.
 
 <!-- manuscript-example: {"mode":"run","stdout":"4x2 -> 2x1\n255 0 0\n"} -->
 ```manuscript
@@ -19,7 +19,7 @@ import (
     Rgba,
     decode_image,
     new_image
-) from "@std/image/image.ms"
+) from "@std/image/image.mn"
 
 fn main() Void! {
     var picture = new_image(4, 2, ColorMode.Rgb)?

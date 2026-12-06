@@ -48,7 +48,7 @@ export type Error {
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/core.ms` and 40 stdlib files | `Error` record, `ErrorCategory`, domain types and `impl Error` removed | `tests/e2e/testdata/stdlib/error-categories.ms` |
+| `stdlib/core.mn` and 40 stdlib files | `Error` record, `ErrorCategory`, domain types and `impl Error` removed | `tests/e2e/testdata/stdlib/error-categories.mn` |
 | `ms-check` | prelude names, `try` identical-type rule, boundary machinery deleted | conformance `accept` and `reject` |
 | `ms-lower` | `Error` built from status; `category.rs`, `messages.rs` deleted | `crates/ms-build/tests/lower` |
 | tests, docs, wiki | migrated to `kind` and `details` | `make repo-check`, e2e, conform |

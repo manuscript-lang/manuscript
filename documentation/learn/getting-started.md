@@ -22,7 +22,7 @@ On Windows, in PowerShell:
 irm https://manuscript-lang.github.io/manuscript/install.ps1 | iex
 ```
 
-The script downloads the archive for your system, checks its SHA-256, and puts `ms` in `~/.local/bin` and the files it links programs with in `~/.local/lib/ms` (`%USERPROFILE%\.ms\bin` and `%USERPROFILE%\.ms\lib\ms` on Windows, which it adds to your user PATH). `MS_VERSION=2026.11.0` picks a release and `MS_INSTALL_DIR` picks the prefix that holds `bin` and `lib`. You can also extract a [release archive](https://github.com/manuscript-lang/manuscript/releases) yourself, or [build from source](../contributing/development.md) with `make build` for the latest development version.
+The script downloads the archive for your system, checks its SHA-256, and puts `ms` in `~/.local/bin` and the files it links programs with in `~/.local/lib/ms` (`%USERPROFILE%\.mn\bin` and `%USERPROFILE%\.mn\lib\ms` on Windows, which it adds to your user PATH). `MS_VERSION=2026.11.0` picks a release and `MS_INSTALL_DIR` picks the prefix that holds `bin` and `lib`. You can also extract a [release archive](https://github.com/manuscript-lang/manuscript/releases) yourself, or [build from source](../contributing/development.md) with `make build` for the latest development version.
 
 If `ms` is not found afterwards, add its directory to your `PATH`. For a manual archive that is the extracted `bin` directory; for a source build it is the checkout's `.artifacts/build/ci/src/cli` after `make build` (the release preset writes `.artifacts/build/release/src/cli`). Use the full path so it works from any directory. On Windows, the compiler is `ms.exe`. Open a new terminal if your `PATH` change needs it, then confirm:
 
@@ -33,26 +33,26 @@ ms --version
 From the directory where you want to keep your project, run:
 
 ```sh
-ms init my-app
+mn init my-app
 cd my-app
-ms run ms.toml -- first second
+mn run mn.toml -- first second
 ```
 
-`ms run` compiles `src/main.ms` and prints:
+`mn run` compiles `src/main.mn` and prints:
 
 ```text
 Arguments: 2
 ```
 
-Values after `--` are the program's arguments. `init` creates `ms.toml`, `src/main.ms`, a test file, a `.gitignore` and a `.gitattributes`. Run the remaining commands from `my-app`; there, `ms run -- first second`, `ms check` and `ms test` default to `ms.toml`.
+Values after `--` are the program's arguments. `init` creates `mn.toml`, `src/main.mn`, a test file, a `.gitignore` and a `.gitattributes`. Run the remaining commands from `my-app`; there, `mn run -- first second`, `mn check` and `mn test` default to `mn.toml`.
 
 ## 2. Read the code {#read-the-program}
 
-Open `src/main.ms`:
+Open `src/main.mn`:
 
 <!-- manuscript-example: {"mode":"run","args":["first","second"],"stdout":"Arguments: 2\n"} -->
-```manuscript {filename="src/main.ms"}
-import arguments from "@std/os/env.ms"
+```manuscript {filename="src/main.mn"}
+import arguments from "@std/os/env.mn"
 
 fn main() Void {
     print(f"Arguments: {arguments().length()}")
@@ -70,7 +70,7 @@ fn main() Void {
 
 Replace the `print` line with:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import arguments from \"@std/os/env.ms\"","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import arguments from \"@std/os/env.mn\"","given":[]} -->
 ```manuscript
 print(f"Hello! You passed {arguments().length()} arguments.")
 ```
@@ -78,7 +78,7 @@ print(f"Hello! You passed {arguments().length()} arguments.")
 Save the file and run the same command again:
 
 ```sh
-ms run ms.toml -- first second
+mn run mn.toml -- first second
 ```
 
 ```text
@@ -88,7 +88,7 @@ Hello! You passed 2 arguments.
 ## 4. Build something you can share {#build-and-test}
 
 ```sh
-ms build ms.toml -o hello
+mn build mn.toml -o hello
 ./hello first second
 ```
 
@@ -96,16 +96,16 @@ ms build ms.toml -o hello
 Hello! You passed 2 arguments.
 ```
 
-On Windows, use `ms build ms.toml -o hello.exe`, then `.\hello.exe first second`. It prints the same greeting and runs without `ms` installed. `ms build` emits an optimized Release executable via LLVM; `ms run` and `ms test` use fast Cranelift Debug builds (see [build levels](../developer-tooling/builds/build-levels.md)).
+On Windows, use `mn build mn.toml -o hello.exe`, then `.\hello.exe first second`. It prints the same greeting and runs without `ms` installed. `mn build` emits an optimized Release executable via LLVM; `mn run` and `mn test` use fast Cranelift Debug builds (see [build levels](../developer-tooling/builds/build-levels.md)).
 
 ## 5. Check and test your project {#create-your-own-project}
 
 Run the generated test and check your changes:
 
 ```sh
-ms check ms.toml
-ms fmt ms.toml
-ms test ms.toml
+mn check mn.toml
+mn fmt mn.toml
+mn test mn.toml
 ```
 
 For this generated project, the commands report:
@@ -117,15 +117,15 @@ lint   passed
 1 tests, 0 failed
 ```
 
-`fmt` succeeds silently. `check` finds type errors, unformatted source and lint findings without running, `fmt` formats, and `test` runs the generated test block. `ms check --test ms.toml` checks source, checks formatting without rewriting files, lints, and runs tests; `ms --help` lists all commands. See [project configuration](../developer-tooling/builds/project-configuration.md) when you need to change the entry point or add dependencies.
+`fmt` succeeds silently. `check` finds type errors, unformatted source and lint findings without running, `fmt` formats, and `test` runs the generated test block. `mn check --test mn.toml` checks source, checks formatting without rewriting files, lints, and runs tests; `ms --help` lists all commands. See [project configuration](../developer-tooling/builds/project-configuration.md) when you need to change the entry point or add dependencies.
 
 ## 6. Explore your program
 
 ```sh
-ms map ms.toml --format html -o code-map.html
+mn map mn.toml --format html -o code-map.html
 ```
 
-The command succeeds silently and writes `code-map.html`. Open it in a browser to follow calls, read the source, and inspect checked types offline. Re-run `ms map` after edits to refresh it, or pass `--diff` for a change overlay (see [interactive code map](../developer-tooling/implementation.md#interactive-code-map)).
+The command succeeds silently and writes `code-map.html`. Open it in a browser to follow calls, read the source, and inspect checked types offline. Re-run `mn map` after edits to refresh it, or pass `--diff` for a change overlay (see [interactive code map](../developer-tooling/implementation.md#interactive-code-map)).
 
 ## Compiler versions and setup
 

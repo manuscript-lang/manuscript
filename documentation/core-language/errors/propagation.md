@@ -9,7 +9,7 @@ A postfix `expression?` unwraps `ok`; on `error` it returns that error from the 
 
 The following continues the `discount` and `DiscountError` declarations in [expected failures](results.md):
 
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.mn\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}","given":[]} -->
 ```manuscript
 fn discounted_label(price, percent Decimal) Result[String, DiscountError] {
     value := discount(price, percent)?
@@ -29,11 +29,11 @@ fn discounted_label(price, percent Decimal) Result[String, DiscountError] {
 
 On `ok`, `value` holds the `Decimal`. On `error`, the function returns that error immediately. Success types may differ (decimal versus text); the error type is forwarded unchanged.
 
-`Result[Void, E]` can be propagated as a statement. Save this complete test as `ready_test.ms` and run `ms test ready_test.ms`:
+`Result[Void, E]` can be propagated as a statement. Save this complete test as `ready_test.mn` and run `mn test ready_test.mn`:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 fn prepare() Void! => ok()
 
@@ -59,7 +59,7 @@ Omitting `?` discards the Result, which the checker rejects. To ignore it delibe
 
 A trailing `?` on a pipe step in a [pipe flow](../basics/expressions.md#pipe-flows) applies these rules to that step. Given `fn label(value Decimal) String`, this equals `value := discount(...)?` then `label(value)`:
 
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}\n\nfn label(value Decimal) String {\n    return value.to_string()\n}","given":[]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.mn\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}\n\nfn label(value Decimal) String {\n    return value.to_string()\n}","given":[]} -->
 ```manuscript
 fn discounted_label(price, percent Decimal) Result[String, DiscountError] {
     return ok(discount(price, percent)? | label)

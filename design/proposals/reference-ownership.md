@@ -13,7 +13,7 @@ Implemented in the same PR (checker, lowering, MIR verifier, stdlib, docs); the 
 ## Problem
 
 - Measured (`bench/agent/results/trials-2026-10-31.jsonl`): Manuscript 8/20 first builds against Go 18, Rust 16, TypeScript 18. The diagnostic counts in #2147 come from transcripts that are not committed.
-- Verified with `ms check` and `ms run` built from `a0f61d32` (`make build`, scratch programs `d.ms`, `b.ms`, `c.ms`):
+- Verified with `mn check` and `mn run` built from `a0f61d32` (`make build`, scratch programs `d.mn`, `b.mn`, `c.mn`):
 
 ```manuscript
 var a = [1, 2]
@@ -100,8 +100,8 @@ Soundness (hypothesis until the gates below pass):
 | `ms-check` `ownership/walk.rs`, `modes.rs`, `mod.rs` | `bind`: name borrows, scalar `var` copies; `Summary.result` lending fixpoint; `pure_origins` for lending calls; mixed-path, `var`-of-multi-path and lost-change errors; `getter_borrows` filled | fixtures: `let_name_borrows`, `var_name_exclusive`, `lender_field`, `lender_element`, `lender_payload`, `lender_recursive`, `lender_mutual`, `lender_mixed_paths`, `lender_default_owns`, `lender_temporary_owns`, `lender_overlaps_var_argument`, `lender_loop_mutates_origin`, `lender_through_borrow`, `lambda_never_lends`, `var_of_two_path_lender`, `if_var_lost_change`, `if_var_close_is_not_lost` |
 | `ms-mir` `ir.rs`, `verify.rs`, `lastuse` | `Func.ret_borrowed`; verifier rule above; no drop of lent results | `verify` tests, `opt_lastuse.rs` |
 | `ms-lower` `func.rs` (`bind_local`), `stmt.rs`, `call.rs`, `alias.rs` | bind from `Ownership.borrows`, not op shapes (a `b := a` must not copy); lending instances return the words without ownership; `getter_borrows` substitution | `make count-check` pairs (`let_name_borrows` equals the no-binding program; `remove-ref.md` pairs return to their `ref` counts), `make leak-check` |
-| `stdlib/*.ms` | delete `.clone()` on returned parts; `Set[P]`/`Map[P, V]` inserts of plain records move or clone | stdlib e2e, `make conform` |
-| docs and wiki | `bindings.md`, `references.md`, `collections.md`, `grammar.md:24`, `OWNERSHIP.md`, `DESIGN.md` decision 1, `ms guide`; rewrite `design/wiki/language/ref-is-removed-...md`, update `design/wiki/compiler/lowering-lends-...md` | `make docs-check`, `make repo-check` |
+| `stdlib/*.mn` | delete `.clone()` on returned parts; `Set[P]`/`Map[P, V]` inserts of plain records move or clone | stdlib e2e, `make conform` |
+| docs and wiki | `bindings.md`, `references.md`, `collections.md`, `grammar.md:24`, `OWNERSHIP.md`, `DESIGN.md` decision 1, `mn guide`; rewrite `design/wiki/language/ref-is-removed-...md`, update `design/wiki/compiler/lowering-lends-...md` | `make docs-check`, `make repo-check` |
 
 ## Alternatives
 
@@ -113,13 +113,13 @@ Soundness (hypothesis until the gates below pass):
 
 ## One PR, in order
 
-Each step lands in the same PR; `make verify-full`, `bench/perf` against `bench/perf/baseline-2026-10-28.md` and `ms check` time on the stdlib are recorded in the PR before merge.
+Each step lands in the same PR; `make verify-full`, `bench/perf` against `bench/perf/baseline-2026-10-28.md` and `mn check` time on the stdlib are recorded in the PR before merge.
 
 1. Bindings: scalar `var` copies, name borrows (checker and `bind_local`), records never `Copy`; fixtures, docs.
 2. Lending results: fixpoint, `pure_origins`, freezes, mixed-path error, `ret_borrowed`, verifier rule, lowering of lent returns, stdlib `.clone()` sweep.
 3. `var xs = f(b)` by path substitution (`getter_borrows`), `var`-of-multi-path error.
-4. Lost-change error, diagnostic rewrite, `ms guide` example.
-5. Gates: ownership corpus with one fixture per use-after-free shape (above); conformance; `leak-check`; valgrind over the corpus run natively; differential Debug (Cranelift) versus Release (LLVM) run of the corpus comparing output and `count-check` allocations; a mutation run of `ms check` over the accept corpus (each accept program with one statement deleted) expecting no verifier failure; an adversarial review of lowering for dangling or double-dropped lent values; Haiku agent bench rerun with the first-build rate recorded in `bench/agent/results`.
+4. Lost-change error, diagnostic rewrite, `mn guide` example.
+5. Gates: ownership corpus with one fixture per use-after-free shape (above); conformance; `leak-check`; valgrind over the corpus run natively; differential Debug (Cranelift) versus Release (LLVM) run of the corpus comparing output and `count-check` allocations; a mutation run of `mn check` over the accept corpus (each accept program with one statement deleted) expecting no verifier failure; an adversarial review of lowering for dangling or double-dropped lent values; Haiku agent bench rerun with the first-build rate recorded in `bench/agent/results`.
 
 ## Open questions, resolved while implementing
 

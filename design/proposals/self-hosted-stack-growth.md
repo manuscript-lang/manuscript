@@ -8,7 +8,7 @@
 ## Summary
 
 - Problem: programs built by the self-hosted compiler overflow the stack on deep recursion in tasks, tests and promises; C's `depth.enter` protocol has no counterpart.
-- Change: one MIR pass, `compiler/mir/src/depth.ms`, plus two ops (`stack.low`, `task.grow`) that both backends lower.
+- Change: one MIR pass, `compiler/mir/src/depth.mn`, plus two ops (`stack.low`, `task.grow`) that both backends lower.
 - Decision requested: approve the frame-slot variant (below) instead of C's heap block.
 
 ## Motivation
@@ -48,10 +48,10 @@ No language change. Every function that can recurse starts with a stack check; b
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/mir/src/depth.ms`, `frame.ms` | the pass, the frame bound | `compiler/mir/src/depth_test.ms` |
-| `compiler/mir/src/mir.ms` | `stack.low`, `task.grow`, `MirBlock.cold` | `depth_test.ms` |
-| `compiler/emit/src/emit_llvm.ms`, `compiler/emit_cl/src/cl_inst.ms` | lower the two ops | `tests/lang/misc/stack-growth-signatures.ms` |
-| `compiler/cli/src/main.ms` | run the stage in every build | conformance run phase |
+| `compiler/mir/src/depth.mn`, `frame.mn` | the pass, the frame bound | `compiler/mir/src/depth_test.mn` |
+| `compiler/mir/src/mir.mn` | `stack.low`, `task.grow`, `MirBlock.cold` | `depth_test.mn` |
+| `compiler/emit/src/emit_llvm.mn`, `compiler/emit_cl/src/cl_inst.mn` | lower the two ops | `tests/lang/misc/stack-growth-signatures.mn` |
+| `compiler/cli/src/main.mn` | run the stage in every build | conformance run phase |
 
 ## Compatibility
 
@@ -65,5 +65,5 @@ Programs gain a check in recursive functions only. Fixtures that overflowed now 
 
 ## Future directions
 
-- Large frames (done in the follow-up PR): `frame.ms` bounds each frame (a word per value, every local's slot, by-address call copies); a function above 8 KiB is checked even when it cannot recurse, and above 16 KiB it becomes a small check that calls `<name>.body`, as in C.
+- Large frames (done in the follow-up PR): `frame.mn` bounds each frame (a word per value, every local's slot, by-address call copies); a function above 8 KiB is checked even when it cannot recurse, and above 16 KiB it becomes a small check that calls `<name>.body`, as in C.
 - Runtime callbacks (descriptor equality and hash glue) that recurse without a direct call.

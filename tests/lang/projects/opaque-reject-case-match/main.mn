@@ -1,0 +1,12 @@
+import (
+	parse, stringify from "@std/data/json.mn",
+
+	Approved, Mode, approve, safe from "./gate.mn",
+)
+
+export fn main() Int {
+	match safe() {
+		Safe => return 0
+		_ => return 1
+	}
+}

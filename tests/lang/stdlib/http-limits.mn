@@ -1,0 +1,102 @@
+// conform: tags=testing,tier-io
+// conform: phase=test
+import (
+	Bytes from "@std/bytes.mn",
+	panic from "@std/core.mn",
+	HttpClientOptions,
+	HttpMethod,
+	HttpRequest,
+	HttpResponse,
+	HttpServerOptions,
+	buffered,
+	headers from "@std/net/http.mn",
+	connect, http_client, serve from "@std/net/net.mn",
+	expect_equal, expect_error, expect_ok from "@std/test/test.mn",
+
+	recv, send from "./support/conn.mn",
+)
+
+fn ok_route(request HttpRequest) HttpResponse {
+	return HttpResponse(status: 200, headers: headers(), body: "ok".to_bytes())
+}
+
+fn large_header_route(request HttpRequest) HttpResponse {
+	var fields = headers()
+	_added := fields.append("X-Large", "b".repeat(150000))
+	return HttpResponse(status: 200, headers: fields, body: "ok".to_bytes())
+}
+
+test "serve caps the request header block" {
+	server := serve(address: "127.0.0.1:0", handler: buffered(ok_route)) | expect_ok?
+	var client = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
+	filler := "a".repeat(2000000)
+	head := f"GET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\nX: {filler}\r\n\r\n"
+
+	// The server may answer and close before the whole head is written.
+	_written := send(client, head)
+	reply := recv(client, 5.seconds()) | expect_ok?
+	text := (reply or panic("called Optional.get() on null")).decode_utf8() or ""
+	if not text.starts_with(
+		"HTTP/1.1 431"
+	) { return error(Error(f"oversized header block was not rejected: {text}")) }
+}
+
+test "serve timeout closes idle connections" {
+	handler := ok_route
+	server := (
+		serve(
+			address: "127.0.0.1:0",
+			handler: buffered(handler),
+			options: HttpServerOptions(timeout: 300.milliseconds()),
+		) | expect_ok?
+	)
+	var silent = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
+	closed := recv(silent, 3.seconds()) | expect_ok?
+	_data := closed
+	if _data != null { return error(Error("silent connection was answered")) }
+
+	silent.close()?
+
+	var reused = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
+	send(reused, "GET / HTTP/1.1\r\nHost: t\r\n\r\n") | expect_ok?
+
+	first := recv(reused, 2.seconds()) | expect_ok?
+	answered := first or Bytes([])
+	if answered.is_empty() { return error(Error("no response")) }
+
+	after := recv(reused, 3.seconds()) | expect_ok?
+	_data := after
+	if _data != null { return error(Error("idle keep-alive connection stayed open")) }
+}
+
+test "serve rejects a zero request timeout" {
+	failure := expect_error(
+		serve(
+			address: "127.0.0.1:0",
+			handler: buffered(ok_route),
+			options: HttpServerOptions(timeout: 0.seconds()),
+		)
+	)?
+	expect_equal(failure, Error("HTTP: invalid input", kind: "EINVAL"))?
+}
+
+test "client honors response headers above 100 KiB up to max_header_bytes" {
+	server := (
+		serve(
+			address: "127.0.0.1:0",
+			handler: buffered(large_header_route),
+		) | expect_ok?
+	)
+	url := f"http://{server.address()}/"
+	client := http_client() | expect_ok?
+	response := client.request(method: HttpMethod.Get, url: url) | expect_ok?
+	response.metadata.status | expect_equal(200)?
+
+	received := response.metadata.headers.get("X-Large") or ""
+	expect_equal(received.length(), 150000)?
+
+	capped := http_client(HttpClientOptions(max_header_bytes: 65536)) | expect_ok?
+	_rejected := expect_error(capped.request(method: HttpMethod.Get, url: url))?
+}
+// expect-exit: 0
+// expect-tests: passed=4 failed=0

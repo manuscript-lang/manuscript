@@ -2,8 +2,8 @@
 
 ## Summary
 
-- Problem: every `expect_*`/`assert_*` of `@std/test/test.ms` is lowered by hand in `crates/ms-lower/src/testing.rs` (about 420 lines) because three things cannot be written in `.ms`.
-- Change: three small primitives (`caller_site()`, `repr`, `catch_fault`) make the expectations ordinary `.ms` functions. Net about 200 of the 417 lines of `testing.rs` go; `fault_trap`, the error-record helpers and the three arms stay.
+- Problem: every `expect_*`/`assert_*` of `@std/test/test.mn` is lowered by hand in `crates/ms-lower/src/testing.rs` (about 420 lines) because three things cannot be written in `.mn`.
+- Change: three small primitives (`caller_site()`, `repr`, `catch_fault`) make the expectations ordinary `.mn` functions. Net about 200 of the 417 lines of `testing.rs` go; `fault_trap`, the error-record helpers and the three arms stay.
 - Decision requested: none beyond Chinmay's 2026-11-03 "yes on all three"; the mechanism for `caller_site()` is this proposal's choice.
 
 ## Status
@@ -12,8 +12,8 @@ Implemented, 2026-11-03, checked at `4095dad8`. Chinmay approved the three primi
 
 ## Problem
 
-- A failed expectation reports where it was called. `.ms` has no way to see the caller's position, so lowering stamps `details["site"]` (#2406).
-- `expect_equal[T: Equal]` prints both values. A `.ms` generic has no text form for an arbitrary `T`; lowering builds one per type with `repr_text`.
+- A failed expectation reports where it was called. `.mn` has no way to see the caller's position, so lowering stamps `details["site"]` (#2406).
+- `expect_equal[T: Equal]` prints both values. A `.mn` generic has no text form for an arbitrary `T`; lowering builds one per type with `repr_text`.
 - `expect_fault` and `skip` need a fault trap and the fault message; only lowering and the runtime have them.
 
 ## Design
@@ -29,19 +29,19 @@ export fn expect_true(actual: Bool, site: String = caller_site()) Unit!:
 - A wrapper that forwards its own `site` reports its caller, not itself.
 - Using `caller_site()` elsewhere faults at run time with "caller_site() is only valid as a parameter default" (its body); taking a function with such a default as a value is a lowering error. A checker diagnostic is not worth its code for one stdlib function.
 
-**`repr[T](value: T) String`**, exported from `@std/test/test.ms`: the debug text of any value, built by `repr_text` (`text.rs:540`, strings quoted, records and collections spelled out). It borrows `value` and keeps a lowering arm per type, like `expect_equal` today.
+**`repr[T](value: T) String`**, exported from `@std/test/test.mn`: the debug text of any value, built by `repr_text` (`text.rs:540`, strings quoted, records and collections spelled out). It borrows `value` and keeps a lowering arm per type, like `expect_equal` today.
 
-**`catch_fault(operation: fn() Unit) String?`**, exported from `@std/test/test.ms`: runs `operation` behind the platform fault trap and returns the fault message, or `none` when it returns normally. The operation is borrowed (as `fault_trap` does today, `testing.rs:308-351`). `skip` is a fault carrying `SKIP_MARKER`, so `catch_fault` re-raises a fault with that marker instead of returning it; cancellation propagates.
+**`catch_fault(operation: fn() Unit) String?`**, exported from `@std/test/test.mn`: runs `operation` behind the platform fault trap and returns the fault message, or `none` when it returns normally. The operation is borrowed (as `fault_trap` does today, `testing.rs:308-351`). `skip` is a fault carrying `SKIP_MARKER`, so `catch_fault` re-raises a fault with that marker instead of returning it; cancellation propagates.
 
-**Expectations in `.ms`**: `expect_equal` compares with `==` and reports `repr` of both; `expect_fault` calls `catch_fault`; `skip` is `panic(SKIP_MARKER + reason)` with the marker the runner already reads; `assert_*` forward to `expect_*` with the caller's `site`.
+**Expectations in `.mn`**: `expect_equal` compares with `==` and reports `repr` of both; `expect_fault` calls `catch_fault`; `skip` is `panic(SKIP_MARKER + reason)` with the marker the runner already reads; `assert_*` forward to `expect_*` with the caller's `site`.
 
 ## Components touched
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `crates/ms-check` | `TestHooks` found through `@std/test/test.ms` now that it is a source module | existing fixture conformance |
+| `crates/ms-check` | `TestHooks` found through `@std/test/test.mn` now that it is a source module | existing fixture conformance |
 | `crates/ms-lower` | evaluate `caller_site()` defaults at the call; keep `repr` and `catch_fault` arms; delete the `expect_*` arms | e2e testing fixtures |
-| `stdlib/test/test.ms` | bodies in `.ms`; new `repr`, `catch_fault` | existing `tests/e2e/testdata/stdlib/test*.ms` |
+| `stdlib/test/test.mn` | bodies in `.mn`; new `repr`, `catch_fault` | existing `tests/e2e/testdata/stdlib/test*.mn` |
 | `crates/ms-lsp`, docs | snapshot pins, generated API pages | `make docs-check` |
 
 `fixture.rs` and `runner.rs` are harness entry code (test discovery, cleanup stack) and stay.
@@ -55,8 +55,8 @@ export fn expect_true(actual: Bool, site: String = caller_site()) Unit!:
 
 ## Stages
 
-One PR: a module with any real body is a source module, so the `...` declarations cannot stay beside the `.ms` bodies. `caller_site()` default, the externs, the bodies and the deleted arms land together; `make conform` and the e2e fixtures gate it.
+One PR: a module with any real body is a source module, so the `...` declarations cannot stay beside the `.mn` bodies. `caller_site()` default, the externs, the bodies and the deleted arms land together; `make conform` and the e2e fixtures gate it.
 
 ## Open questions
 
-- Should `repr` live in the prelude (the Ruby spike asks for `dbg`)? Recommendation: keep it in `@std/test/test.ms` until that spike decides.
+- Should `repr` live in the prelude (the Ruby spike asks for `dbg`)? Recommendation: keep it in `@std/test/test.mn` until that spike decides.

@@ -6,7 +6,7 @@
     {
       "index": 0,
       "duration_ns": 14000000,
-      "name": "bench.ms::signatures",
+      "name": "bench.mn::signatures",
       "status": "passed",
       "stats": {
         "iterations": 1,
@@ -30,7 +30,7 @@
     {
       "index": 1,
       "duration_ns": 5000000,
-      "name": "bench.ms::regex find_all",
+      "name": "bench.mn::regex find_all",
       "status": "passed",
       "stats": {
         "iterations": 1,
@@ -54,7 +54,7 @@
     {
       "index": 2,
       "duration_ns": 100000000,
-      "name": "bench.ms::image codecs",
+      "name": "bench.mn::image codecs",
       "status": "passed",
       "stats": {
         "iterations": 1,
@@ -78,7 +78,7 @@
     {
       "index": 3,
       "duration_ns": 6000000,
-      "name": "bench.ms::fused chains",
+      "name": "bench.mn::fused chains",
       "status": "passed",
       "stats": {
         "iterations": 1,
@@ -102,7 +102,7 @@
     {
       "index": 4,
       "duration_ns": 7000000,
-      "name": "bench.ms::map probes and predicates",
+      "name": "bench.mn::map probes and predicates",
       "status": "passed",
       "stats": {
         "iterations": 1,
@@ -135,6 +135,6 @@
   },
   "completed": true,
   "exit_code": 0,
-  "stdout": "RUN bench.ms::signatures\nBENCH bench.ms::signatures: 5.847 ms/op median (min 5.847 ms, mean 5.847 ms, max 5.847 ms, stddev 0.000 ns; 1 iterations x 1 samples; cpu 5.850 ms/op; 446 MIR ops; 17 allocs, 913 bytes, 0 list copies, 0 string clones per op)\nRUN bench.ms::regex find_all\nBENCH bench.ms::regex find_all: 544.931 µs/op median (min 544.931 µs, mean 544.931 µs, max 544.931 µs, stddev 0.000 ns; 1 iterations x 1 samples; cpu 546.000 µs/op; 236082 MIR ops; 2036 allocs, 515148 bytes, 0 list copies, 0 string clones per op)\nRUN bench.ms::image codecs\nBENCH bench.ms::image codecs: 45.737 ms/op median (min 45.737 ms, mean 45.737 ms, max 45.737 ms, stddev 0.000 ns; 1 iterations x 1 samples; cpu 43.895 ms/op; 22314188 MIR ops; 2707 allocs, 2587793 bytes, 0 list copies, 0 string clones per op)\nRUN bench.ms::fused chains\nBENCH bench.ms::fused chains: 496.319 µs/op median (min 496.319 µs, mean 496.319 µs, max 496.319 µs, stddev 0.000 ns; 1 iterations x 1 samples; cpu 498.000 µs/op; 158589 MIR ops; 42 allocs, 562088 bytes, 0 list copies, 0 string clones per op)\nRUN bench.ms::map probes and predicates\nBENCH bench.ms::map probes and predicates: 1.745 ms/op median (min 1.745 ms, mean 1.745 ms, max 1.745 ms, stddev 0.000 ns; 1 iterations x 1 samples; cpu 1.747 ms/op; 1433844 MIR ops; 30 allocs, 610192 bytes, 0 list copies, 0 string clones per op)\n5 benches, 0 failed\n",
+  "stdout": "RUN bench.mn::signatures\nBENCH bench.mn::signatures: 5.847 ms/op median (min 5.847 ms, mean 5.847 ms, max 5.847 ms, stddev 0.000 ns; 1 iterations x 1 samples; cpu 5.850 ms/op; 446 MIR ops; 17 allocs, 913 bytes, 0 list copies, 0 string clones per op)\nRUN bench.mn::regex find_all\nBENCH bench.mn::regex find_all: 544.931 µs/op median (min 544.931 µs, mean 544.931 µs, max 544.931 µs, stddev 0.000 ns; 1 iterations x 1 samples; cpu 546.000 µs/op; 236082 MIR ops; 2036 allocs, 515148 bytes, 0 list copies, 0 string clones per op)\nRUN bench.mn::image codecs\nBENCH bench.mn::image codecs: 45.737 ms/op median (min 45.737 ms, mean 45.737 ms, max 45.737 ms, stddev 0.000 ns; 1 iterations x 1 samples; cpu 43.895 ms/op; 22314188 MIR ops; 2707 allocs, 2587793 bytes, 0 list copies, 0 string clones per op)\nRUN bench.mn::fused chains\nBENCH bench.mn::fused chains: 496.319 µs/op median (min 496.319 µs, mean 496.319 µs, max 496.319 µs, stddev 0.000 ns; 1 iterations x 1 samples; cpu 498.000 µs/op; 158589 MIR ops; 42 allocs, 562088 bytes, 0 list copies, 0 string clones per op)\nRUN bench.mn::map probes and predicates\nBENCH bench.mn::map probes and predicates: 1.745 ms/op median (min 1.745 ms, mean 1.745 ms, max 1.745 ms, stddev 0.000 ns; 1 iterations x 1 samples; cpu 1.747 ms/op; 1433844 MIR ops; 30 allocs, 610192 bytes, 0 list copies, 0 string clones per op)\n5 benches, 0 failed\n",
   "diagnostics": []
 }

@@ -1,4 +1,4 @@
-// serde_json baseline: same corpora and measurement protocol as src/main.ms and node.js.
+// serde_json baseline: same corpora and measurement protocol as src/main.mn and node.js.
 // `Value` is the counterpart of `JsonValue`: parse builds the tree, stringify writes it.
 use serde::Serialize;
 use serde_json::Value;

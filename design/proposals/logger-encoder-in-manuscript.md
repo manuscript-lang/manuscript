@@ -2,8 +2,8 @@
 
 ## Summary
 
-- Problem: `@std/log.ms` is a thin shell over the `ms-std-log` Rust crate through `stdlib/logcore.ms`; the crate only builds a JSON line the standard library can already build.
-- Change: build the record in `log.ms` with `JsonValue` and `stringify`, replace the native gate with a flag in the transport's own state, and delete the crate, `logcore.ms` and their symbols.
+- Problem: `@std/log.mn` is a thin shell over the `ms-std-log` Rust crate through `stdlib/logcore.mn`; the crate only builds a JSON line the standard library can already build.
+- Change: build the record in `log.mn` with `JsonValue` and `stringify`, replace the native gate with a flag in the transport's own state, and delete the crate, `logcore.mn` and their symbols.
 - Decision requested: none beyond the direction already given; this records why it is safe.
 
 ## Status
@@ -14,9 +14,9 @@ Implemented 2026-11-01 on top of `main` at `4c5998a0` (#2184). Direction: "I don
 
 Writing a record crossed into Rust four times: `new_state`, `child`, `line`, `line_json`, plus a `LogGate` object for a shut flag.
 
-- The Rust side re-parses the fields text with `ms_std_json`, merges maps and calls the same `stringify` the `.ms` side calls first (`crates/ms-std-log/src/lib.rs`, 214 lines).
-- Level numbering existed twice: an index 0 to 6 in `.ms` and Rust, and `(index + 1) * 10` written to the line.
-- The surface was 11 `msrt_logcore_*` symbols in `crates/ms-rt/SYMBOLS.md` and a 115-line `stdlib/logcore.ms` of one-line forwards.
+- The Rust side re-parses the fields text with `ms_std_json`, merges maps and calls the same `stringify` the `.mn` side calls first (`crates/ms-std-log/src/lib.rs`, 214 lines).
+- Level numbering existed twice: an index 0 to 6 in `.mn` and Rust, and `(index + 1) * 10` written to the line.
+- The surface was 11 `msrt_logcore_*` symbols in `crates/ms-rt/SYMBOLS.md` and a 115-line `stdlib/logcore.mn` of one-line forwards.
 
 ## Design
 
@@ -33,15 +33,15 @@ Writing a record crossed into Rust four times: `new_state`, `child`, `line`, `li
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/log.ms` | encoder, level numbers, gate flag | `tests/e2e/testdata/stdlib/log.ms` |
-| `stdlib/logcore.ms`, `stdlib/internal/logcore.ms` | deleted | `make docs-check` |
-| `crates/ms-std-log` | deleted with its 1752-line oracle | the unit tests in `log.ms` |
+| `stdlib/log.mn` | encoder, level numbers, gate flag | `tests/e2e/testdata/stdlib/log.mn` |
+| `stdlib/logcore.mn`, `stdlib/internal/logcore.mn` | deleted | `make docs-check` |
+| `crates/ms-std-log` | deleted with its 1752-line oracle | the unit tests in `log.mn` |
 | `crates/ms-native`, `Cargo.lock`, `crates/ms-rt/SYMBOLS.md` | drop the crate and 11 symbols | `ms-cli` `runtime_symbols` |
 
 ## Evidence
 
-- Format change (direction: attach the fields as data, no reparse): flat top-level fields became `data` and `context`. The 36-case table that pinned the old flat encoding was removed with the oracle it came from; `log.ms` tests pin the new layout, limits, escapes and every error.
-- Code removed: about 2400 lines (crate sources and oracle harness 411, oracle data 1752, `logcore.ms` plus its internal helper 116) for about 130 added lines of `.ms`.
+- Format change (direction: attach the fields as data, no reparse): flat top-level fields became `data` and `context`. The 36-case table that pinned the old flat encoding was removed with the oracle it came from; `log.mn` tests pin the new layout, limits, escapes and every error.
+- Code removed: about 2400 lines (crate sources and oracle harness 411, oracle data 1752, `logcore.mn` plus its internal helper 116) for about 130 added lines of `.mn`.
 - This is not a performance PR, so no `bench/perf` baseline was run.
 
 ## Alternatives

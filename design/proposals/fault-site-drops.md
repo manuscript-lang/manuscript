@@ -53,7 +53,7 @@ Release build, `sh bench/perf/web/run.sh 5`, same VM, ms rows only, req/s.
 | --- | --- | --- |
 | `crates/ms-rt/src/fault.rs` | `fault_vec` sets `UNWIND_DROPS` under a guard | unit test: a guarded fault runs a registered drop |
 | `crates/ms-mir/src/unwind.rs` | fault sites become registration sites, by the chosen scheme | MIR unit test; e2e RSS-bounded fault loop |
-| `crates/ms-std-net/src/ffi/handler.rs`, `stdlib/net.ms` | drop the leak note once fixed | `http-hardening.ms` |
+| `crates/ms-std-net/src/ffi/handler.rs`, `stdlib/net.mn` | drop the leak note once fixed | `http-hardening.mn` |
 | `bench/perf/web` | dated section with the cost | rerun |
 
 ## Alternatives

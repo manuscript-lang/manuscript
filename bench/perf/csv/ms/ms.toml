@@ -1,4 +1,0 @@
-[project]
-name = "csv-bench"
-source = "./src"
-entry = "./src/main.ms"

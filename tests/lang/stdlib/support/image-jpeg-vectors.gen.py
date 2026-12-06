@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Regenerates image-jpeg-vectors.ms: JPEG files written by Pillow/libjpeg (baseline, progressive,
+"""Regenerates image-jpeg-vectors.mn: JPEG files written by Pillow/libjpeg (baseline, progressive,
 every common subsampling, gray, CMYK) with libjpeg's own decoded pixels as the expected output.
-Run: python3 image-jpeg-vectors.gen.py > image-jpeg-vectors.ms"""
+Run: python3 image-jpeg-vectors.gen.py > image-jpeg-vectors.mn"""
 import io, math
 from PIL import Image
 

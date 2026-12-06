@@ -81,12 +81,12 @@ Slower than Rust by more than 5%: grep 1.35×, report 1.30×, treegrep 1.25×, w
 
 ### 2026-11-26, per-function MIR passes on every core (on `98dcbd11`)
 
-Release `ms` with and without the change, same 4 vCPU VM, wall time of `ms build`. The generated 123k-line project of `bench/perf/tools/compile_time_project.ms` (40 packages, 25 files, 10 functions) and `tools/conform-run.ms` (384 lines plus the standard library it reaches). `ms build --emit mir --opt` of the project, pinned to one core with `taskset`, against four cores: 4.8 s against 3.9 s; the optimized MIR is byte-identical on one and four cores.
+Release `ms` with and without the change, same 4 vCPU VM, wall time of `mn build`. The generated 123k-line project of `bench/perf/tools/compile_time_project.mn` (40 packages, 25 files, 10 functions) and `tools/conform-run.mn` (384 lines plus the standard library it reaches). `mn build --emit mir --opt` of the project, pinned to one core with `taskset`, against four cores: 4.8 s against 3.9 s; the optimized MIR is byte-identical on one and four cores.
 
 | build | before | after |
 |---|---:|---:|
 | Debug, 123k lines | 6.0 s | 5.5 s |
-| Release, `conform-run.ms` | 2.09 s | 1.85 s |
+| Release, `conform-run.mn` | 2.09 s | 1.85 s |
 
 Still serial in the optimizer on the project: module-wide inlining (190 ms), entry ranges (260 ms) and the unwind-thread pass (350 ms, which recomputes dominators once per threaded branch).
 
@@ -165,7 +165,7 @@ Rerun on `d85da123` (main after #4034, with #4008, #4009, #4010, #4012 and #4013
 
 ### 2026-11-15, regression check on `71487c98`
 
-Same-machine A/B: release `ms` built from `d4006e73` (2026-11-13 22:42 -0800, the commit of the 2026-11-14 baseline below) and from `71487c98` (main after #3996), both built and run in one session on this 4 vCPU Xeon 2.1 GHz VM, Manuscript column only, min of 5 (process start and I/O included, compile excluded). The 2026-11-14 tables below came from another session, so their absolute times are not compared; the speedups below are within this one session. `pargroup` did not build on `d4006e73` in this harness (it imports `resilience.ms`, renamed from `flow.ms` in #3959), so it has no base time.
+Same-machine A/B: release `ms` built from `d4006e73` (2026-11-13 22:42 -0800, the commit of the 2026-11-14 baseline below) and from `71487c98` (main after #3996), both built and run in one session on this 4 vCPU Xeon 2.1 GHz VM, Manuscript column only, min of 5 (process start and I/O included, compile excluded). The 2026-11-14 tables below came from another session, so their absolute times are not compared; the speedups below are within this one session. `pargroup` did not build on `d4006e73` in this harness (it imports `resilience.mn`, renamed from `flow.mn` in #3959), so it has no base time.
 
 | program | `d4006e73` | `71487c98` |
 |---|---:|---:|
@@ -344,7 +344,7 @@ Release builds use LLVM (bundled `opt`/`llc`, `-O3`). Manuscript is faster than 
 
 _Agent-style programs on stdin against go and rust. Run: `make perf GROUP=workloads`._
 
-Ordinary agent-style programs (the reference solutions of the small agent challenges in `bench/agent/challenges`) on about 3 MB of stdin each, built with `ms build` (Release, LLVM), `go build` and `rustc -O`. Outputs are compared byte for byte; the time is the best wall time of 3 runs in milliseconds. Reproduce with `MS=./target/release/ms sh bench/perf/workloads/run.sh 3`; compare only runs from one machine.
+Ordinary agent-style programs (the reference solutions of the small agent challenges in `bench/agent/challenges`) on about 3 MB of stdin each, built with `mn build` (Release, LLVM), `go build` and `rustc -O`. Outputs are compared byte for byte; the time is the best wall time of 3 runs in milliseconds. Reproduce with `MS=./target/release/ms sh bench/perf/workloads/run.sh 3`; compare only runs from one machine.
 
 The current runner checks every language's output in an untimed warm-up and every
 timed trial, rotates version order, and rejects any nonzero producer status or
@@ -459,11 +459,11 @@ Other cases that read 2x or worse against that baseline on 2026-11-07 and reprod
 
 ### 2026-11-07, a function returning `Map.get` borrows the entry
 
-`JsonValue.get` returned `values.get(key)` through `msrt_map_get`, which deep-copies the value: the checker treated `m.get(k)` returned from a function as a new value, though the stdlib documents the result as a borrow. A returned `m.get(k)` is now a borrow of the receiver (the lowering reads the entry with `msrt_map_get_ptr` and returns `opt.view`), as `xs.get(i)` already was. `json.navigate` 105 to 57 ns (`bench/perf/stdlib`, 5 samples). Callers that hold the result while changing the map now need `.clone()` (two sites in `stdlib/data/toml.ms`); fixture `map-get-result-borrows-map`.
+`JsonValue.get` returned `values.get(key)` through `msrt_map_get`, which deep-copies the value: the checker treated `m.get(k)` returned from a function as a new value, though the stdlib documents the result as a borrow. A returned `m.get(k)` is now a borrow of the receiver (the lowering reads the entry with `msrt_map_get_ptr` and returns `opt.view`), as `xs.get(i)` already was. `json.navigate` 105 to 57 ns (`bench/perf/stdlib`, 5 samples). Callers that hold the result while changing the map now need `.clone()` (two sites in `stdlib/data/toml.mn`); fixture `map-get-result-borrows-map`.
 
 ### 2026-11-07, round 9: compile time, peak memory, scaling probe (no change needed)
 
-- Compile time: a hello-world `ms build` is 0.12 s warm (debug and release). A cold cache costs 3 to 4 s, which is the one-time download of the pinned LLVM tools archive, not compilation.
+- Compile time: a hello-world `mn build` is 0.12 s warm (debug and release). A cold cache costs 3 to 4 s, which is the one-time download of the pinned LLVM tools archive, not compilation.
 - Peak RSS (`VmHWM`, ~3 MB stdin) of the ten workloads, ms / Go / Rust in MB: c03 3.0/6.1/5.0, c05 3.0/5.9/2.1, c09 3.0/6.4/4.1, c13 3.2/7.0/9.8, c14 3.0/22.5/2.2, c16 28.0/18.9/27.3, c18 3.1/6.9/16.4, c25 9.2/11.5/5.9, c36 14.8/6.7/10.9, c44 3.2/26.3/12.7. The largest ratio is c36 at 2.2x Go (14.8 MB).
 - Scaling probe (each operation at n, 4n and 16n): append, `sorted`, `Set`, `Map[Int, Int]`, `Map[String, Int]`, `split`/`join`, `replace`, string `+=`, indexing a built string and `json.parse` stay near-linear (`Map[String, Int]` at 1.6M keys 652 ms, 6.8x for 4x the keys from cache misses). `List.insert(0, x)` and `List.remove(0)` are O(n) memmoves, 10.7 s for 320k operations, as in Go and Rust; `Deque` is the queue.
 - 108 MB, 2M-line word count (split, `Map[String, Int]`): 0.78 s in ms against 1.35 s for Go.
@@ -518,7 +518,7 @@ Against the 2026-11-12 table: c03 2.62x to 1.75x, c14 1.63x to 1.15x, c36 1.79x 
 
 ### 2026-11-18, c16 reference holds the grid as `List[Int]` rows
 
-Chinmay approved the change (Manuscript has no character type). `c16-maze-bfs/solutions/ms/main.ms.ref` now keeps scalar values (`line.scalar_values()`; `#` 35, `.` 46, `S` 83, `E` 69) instead of one-character strings. Output is identical on both generated inputs. Shared 4 vCPU VM, release build, same input as the rows above, CPU time (user+sys), median of 9 alternating runs; instructions from callgrind.
+Chinmay approved the change (Manuscript has no character type). `c16-maze-bfs/solutions/ms/main.mn.ref` now keeps scalar values (`line.scalar_values()`; `#` 35, `.` 46, `S` 83, `E` 69) instead of one-character strings. Output is identical on both generated inputs. Shared 4 vCPU VM, release build, same input as the rows above, CPU time (user+sys), median of 9 alternating runs; instructions from callgrind.
 
 | Reference | CPU ms (median) | Instructions |
 | --- | --- | --- |
@@ -561,7 +561,7 @@ Revision `109651a9` with and without the change, Release build, same 4-CPU share
 
 ### 2026-11-23 (List.swap of plain elements in line)
 
-Revision: this branch on top of `1d810acacb`, Release build of the C port, 4-CPU shared VM; callgrind on 100k `PriorityQueue[Int]` enqueues and 100k dequeues (`bench/perf/datastructures/ms/src/main.ms` shape).
+Revision: this branch on top of `1d810acacb`, Release build of the C port, 4-CPU shared VM; callgrind on 100k `PriorityQueue[Int]` enqueues and 100k dequeues (`bench/perf/datastructures/ms/src/main.mn` shape).
 
 | Measure | Before | After |
 | --- | ---: | ---: |
@@ -573,7 +573,7 @@ The string pipeline (`string_build_split_join_replace`, 144M against Rust's 71M 
 
 ### 2026-11-23 (natives change a resource local in its closing slot)
 
-Revision: this branch on top of `f783550`, Release build of the C port, 4-CPU shared VM; before is the section below, after the median of three runs of `ms run bench/perf/datastructures/ms/src/main.ms`. Callgrind on 1M `BytesBuilder.append` calls.
+Revision: this branch on top of `f783550`, Release build of the C port, 4-CPU shared VM; before is the section below, after the median of three runs of `mn run bench/perf/datastructures/ms/src/main.mn`. Callgrind on 1M `BytesBuilder.append` calls.
 
 | Measure | Before | After |
 | --- | ---: | ---: |
@@ -589,7 +589,7 @@ A bodiless `var` method on a resource local (`bb.append(x)`) moved the value out
 
 ### 2026-11-23 (C runtime: inline list push, inline scheduler lookup, cleanup stack reuse)
 
-Revision: this branch on top of `17ecd65877`, Release build of the C port, 4-CPU shared VM; `ms run bench/perf/datastructures/ms/src/main.ms`, before from one run on main and after the median of three. Callgrind on 1M `BytesBuilder.append` calls.
+Revision: this branch on top of `17ecd65877`, Release build of the C port, 4-CPU shared VM; `mn run bench/perf/datastructures/ms/src/main.mn`, before from one run on main and after the median of three. Callgrind on 1M `BytesBuilder.append` calls.
 
 | Measure | Before | After |
 | --- | ---: | ---: |
@@ -615,7 +615,7 @@ Revision: this branch on top of `b6717db6`; callgrind on 1M iterations of two `p
 
 `List.prepend`, `insert` and `remove` on an owned list value lowered to `msrt_list_take`, `msrt_list_drop_n`, a list literal and two `msrt_list_concat` calls (three lists, every element copied twice); they now call `msrt_list_insert` and `msrt_list_remove` in place. 20,000 rounds of `remove(0)` and `prepend` on a 2,000-element `List[Int]`: 995M to 354M instructions, the rest being the tail shift itself.
 
-`List.swap` of an element that needs no drop (a plain record, an optional scalar) is two loads and two stores in line like a scalar, not a call to `msrt_list_swap`: 1M swaps of a two-field record, 79.4M to 8.4M instructions. Elements that own heap data still swap through the runtime. Grid BFS plus priority queue, `bench/perf/structural-gaps/queues.ms` on `68b859e5`: 1,380M instructions against C's 603M; the priority queue's `sift_down` and `sift_up` are 71% of it, so the remaining gap is there, not in `Deque`.
+`List.swap` of an element that needs no drop (a plain record, an optional scalar) is two loads and two stores in line like a scalar, not a call to `msrt_list_swap`: 1M swaps of a two-field record, 79.4M to 8.4M instructions. Elements that own heap data still swap through the runtime. Grid BFS plus priority queue, `bench/perf/structural-gaps/queues.mn` on `68b859e5`: 1,380M instructions against C's 603M; the priority queue's `sift_down` and `sift_up` are 71% of it, so the remaining gap is there, not in `Deque`.
 
 ### 2026-10-27 (PriorityQueue sift-down, second pass)
 
@@ -711,7 +711,7 @@ _Json parse and stringify against node. Run: `make perf GROUP=json`._
 
 ### 2026-11-29: the C writer scans eight bytes at a time and appends in line (on `742dee1d`)
 
-linux/amd64, four shared cores, Node v22.23.5, serde_json 1.x, `ms run bench/perf/tools/json_bench.ms`, MB/s. The C writer tested every byte of a string for an escape and sent every piece, a separator or a quote included, through a call into another file that reserved room. It now finds escapes with the scanner's own eight-byte search (`json_find_special`), appends in line while the reserved room lasts, and the shape walker checks the stack once per sixteen levels instead of at every value. Twitter stringify, 20 runs under callgrind: 368 M to 200 M instructions.
+linux/amd64, four shared cores, Node v22.23.5, serde_json 1.x, `mn run bench/perf/tools/json_bench.mn`, MB/s. The C writer tested every byte of a string for an escape and sent every piece, a separator or a quote included, through a call into another file that reserved room. It now finds escapes with the scanner's own eight-byte search (`json_find_special`), appends in line while the reserved room lasts, and the shape walker checks the stack once per sixteen levels instead of at every value. Twitter stringify, 20 runs under callgrind: 368 M to 200 M instructions.
 
 | document | stringify before | after | serde_json | Node |
 |---|---:|---:|---:|---:|
@@ -792,7 +792,7 @@ linux/amd64, four shared cores, Node v22.22.0, serde_json 1.x. Three runs of `sh
 | citm_catalog | 2483-2545 | 1508-1514 | 1736-1781 | 0.69-0.70x |
 | records | 738-793 | not measured | 626-666 | 0.80-0.87x |
 
-"Before" is the table above (main at 9f41921f, same machine class, so compare within a row only). Callgrind instructions for the stringify walker on citm (`ms build` then `valgrind --tool=callgrind --toggle-collect='*json_encode*' jb quick citm_catalog:stringify`, one warm-up and five runs): 77.4M → 61.1M.
+"Before" is the table above (main at 9f41921f, same machine class, so compare within a row only). Callgrind instructions for the stringify walker on citm (`mn build` then `valgrind --tool=callgrind --toggle-collect='*json_encode*' jb quick citm_catalog:stringify`, one warm-up and five runs): 77.4M → 61.1M.
 
 What changed, all in `Writer` and `ms_rt::scan`:
 
@@ -1142,7 +1142,7 @@ Two workers scale the CPU-bound `/top` row 2.3x and tiny requests 1.4x to 1.6x, 
 
 ### 2026-11-03, `serve` on promises
 
-`serve(address, handler, HttpServerOptions(cores: n))`: the accept loop is a promise and each connection is a promise the runtime places on a scheduler thread (`main.ms` takes `[threads]` as `cores`). Compared on the same machine, back to back, with the code before this change (`04b3acec`, `serve_cores` with `n` workers). Shared 4-CPU Linux VM (+/-10% between runs), `MS_THREADS=n`, server on CPUs 0-1 and load on 2-3 (n = 1, 2) or both sharing all four (n = 4), 64 keep-alive connections, 4 s per row, two rounds (`/user/42` only for n = 1, 2). Commands: `taskset` as in `run.sh`, load generator `bench/perf/web/load`.
+`serve(address, handler, HttpServerOptions(cores: n))`: the accept loop is a promise and each connection is a promise the runtime places on a scheduler thread (`main.mn` takes `[threads]` as `cores`). Compared on the same machine, back to back, with the code before this change (`04b3acec`, `serve_cores` with `n` workers). Shared 4-CPU Linux VM (+/-10% between runs), `MS_THREADS=n`, server on CPUs 0-1 and load on 2-3 (n = 1, 2) or both sharing all four (n = 4), 64 keep-alive connections, 4 s per row, two rounds (`/user/42` only for n = 1, 2). Commands: `taskset` as in `run.sh`, load generator `bench/perf/web/load`.
 
 | Threads | Row | Before | After |
 | ---: | --- | ---: | ---: |
@@ -1223,7 +1223,7 @@ Still 2x behind Go: what remains is miniz_oxide's inflate (a raw, non-wrapping `
 
 ### 2026-11-12, hand-written C ceiling and the per-switch poll
 
-`bench/perf/web/c/server.c` is an epoll HTTP/1.1 server in C (one loop per thread, `read` then `write` per request, `/health` and `/user/<id>` only); `web_bench.ms` builds it when `cc` is present and runs it for those two rows. Numbers below pin one server thread to CPU 0 and the load generator (`load/`) to CPUs 2-3, 64 keep-alive connections, 4 s, shared 4-CPU Linux VM (±10% between runs), three rounds for `/health`, two for `/user/42`. CPU per request is `utime + stime` from `/proc/<pid>/stat` over the run. With two server CPUs the Go load generator saturates near 185k req/s and cannot tell C from anything faster, so the one-CPU row is the comparison.
+`bench/perf/web/c/server.c` is an epoll HTTP/1.1 server in C (one loop per thread, `read` then `write` per request, `/health` and `/user/<id>` only); `web_bench.mn` builds it when `cc` is present and runs it for those two rows. Numbers below pin one server thread to CPU 0 and the load generator (`load/`) to CPUs 2-3, 64 keep-alive connections, 4 s, shared 4-CPU Linux VM (±10% between runs), three rounds for `/health`, two for `/user/42`. CPU per request is `utime + stime` from `/proc/<pid>/stat` over the run. With two server CPUs the Go load generator saturates near 185k req/s and cannot tell C from anything faster, so the one-CPU row is the comparison.
 
 | Server, `/health`, 1 CPU | req/s | user µs/req | system µs/req |
 | --- | ---: | ---: | ---: |

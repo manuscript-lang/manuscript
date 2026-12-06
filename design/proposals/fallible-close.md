@@ -21,7 +21,7 @@ Implemented 2026-10-31 (one `Closeable`; supersedes the `Result[Unit, Never]` an
 
 ## Problem
 
-- `Closeable.close()` returns `Unit` (`stdlib/core.ms`). An unexpected release failure is a cleanup fault; expected failures need a separate `flush()`/`commit()` the caller must remember (`documentation/core-language/cleanup/closeable.md`).
+- `Closeable.close()` returns `Unit` (`stdlib/core.mn`). An unexpected release failure is a cleanup fault; expected failures need a separate `flush()`/`commit()` the caller must remember (`documentation/core-language/cleanup/closeable.md`).
 - Forgetting that method loses data silently: the scope closes the file and the failure is invisible or kills the program.
 - Copying a resource (dup) can fail on descriptor limits or a closed handle; a total `clone()` can only fault or return a closed copy, both silent.
 - Non-goals: user `defer`; making `clone()` fallible for plain data.
@@ -40,7 +40,7 @@ Implemented 2026-10-31 (one `Closeable`; supersedes the `Result[Unit, Never]` an
 - Example of an accepted program:
 
 ```manuscript
-import FileHandle, open from "@std/os/fs.ms"
+import FileHandle, open from "@std/os/fs.mn"
 
 fn save(path String, text String) Result[Unit, Error] {
     var file = try open(path)
@@ -57,7 +57,7 @@ fn save(path String, text String) Result[Unit, Error] {
 - TLS is a separate type with no `clone`; locks, guards and groups have none.
 
 ```manuscript
-import FileHandle from "@std/os/fs.ms"
+import FileHandle from "@std/os/fs.mn"
 
 fn twice(file FileHandle) Result[List[FileHandle], Error] {
     copy := try file.clone()
@@ -69,10 +69,10 @@ fn twice(file FileHandle) Result[List[FileHandle], Error] {
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/core.ms` and ~24 `Closeable` impls | New `close` signature, bodies return the native result | e2e per module |
+| `stdlib/core.mn` and ~24 `Closeable` impls | New `close` signature, bodies return the native result | e2e per module |
 | `crates/ms-check` cleanup facts and `close_method` | Match the new signature; reject unclosable-in-context bindings | `tests/ownership` reject cases |
 | Lowering and MIR cleanup | Implicit close error feeds the function's return path | `crates/ms-mir/tests` |
-| `FileHandle`/`Connection` in `stdlib/fs.ms`, `net.ms` | Add `clone() Result[Self, Error]` via dup | e2e + `reject/clonable-handle.ms` |
+| `FileHandle`/`Connection` in `stdlib/fs.mn`, `net.mn` | Add `clone() Result[Self, Error]` via dup | e2e + `reject/clonable-handle.mn` |
 | Docs | `closeable.md`, `resource-release.md`, `exit-order.md`, `cleanup-faults.md` | `make repo-check` |
 
 ## Alternatives

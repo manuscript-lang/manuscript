@@ -19,7 +19,7 @@ Stage 1 prototype, 2026-10-27: parameters inferred Consume are owned at direct c
 
 ## Problem
 
-Measured on main with `ms build --build-type Release`.
+Measured on main with `mn build --build-type Release`.
 
 | Program | n = 10k / 20k / 40k | Rust |
 | --- | --- | --- |

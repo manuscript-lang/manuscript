@@ -1,4 +1,4 @@
-// Captures light and dark screenshots of an `ms map --format html` map for the documentation.
+// Captures light and dark screenshots of an `mn map --format html` map for the documentation.
 // Usage: node website/screenshots/capture.cjs <map.html> <name>=<symbol>:<tab>...
 // Each shot opens <symbol> with Ctrl K, opens <tab>, and writes
 // website/static/images/<name>.png (light) and <name>-dark.png.

@@ -12,7 +12,7 @@ Proposal, 2026-11-22, checked against `21ca3a16c9`.
 
 ## Problem
 
-- Verified with `ms emit` on `tests/lang/lists/borrow-whole-temporary.ms` after flipping the flag: `a value is copied ... while lowering id`, from `take_ownership` (`lower_expr.c`): a borrowed parameter used as a returned value is cloned.
+- Verified with `ms emit` on `tests/lang/lists/borrow-whole-temporary.mn` after flipping the flag: `a value is copied ... while lowering id`, from `take_ownership` (`lower_expr.c`): a borrowed parameter used as a returned value is cloned.
 - Sweep over all 1311 fixtures, first error per file: 468 in `take_ownership`'s final clone (456 are a borrowed parameter, 10 a local, 2 a member), 20 in `lower_list.c` list-literal elements, 7 closure captures, 5 natives, 3 statements.
 - The C port has no borrowing callable fact: `grep returns_borrow src` is empty. `own/borrows.c` infers a borrow per call for the borrow check (`borrows_from`) but nothing reaches lowering. MIR is ready: `ret_borrowed`, `mir_result_mode` (a call to a `ret_borrowed` function yields a borrow), the verifier rejecting an owned return from one, inlining.
 
@@ -28,7 +28,7 @@ Proposal, 2026-11-22, checked against `21ca3a16c9`.
 
 ## Risks and the gate
 
-- `ret_borrowed` has no producer in `src/` today (only consumers: `mir_analysis.c`, `mir_verify_own.c`, `mir_depth.c`, `opt_inline.c`); the Load/Store return path of `mir_depth` has never run on real output. Prototype first: set it on one function and run `borrow-whole-temporary.ms`.
+- `ret_borrowed` has no producer in `src/` today (only consumers: `mir_analysis.c`, `mir_verify_own.c`, `mir_depth.c`, `opt_inline.c`); the Load/Store return path of `mir_depth` has never run on real output. Prototype first: set it on one function and run `borrow-whole-temporary.mn`.
 - Caller side: `x := id(b)` becomes a borrow, so a later move or store of `x` is a checker error unless the source writes `.clone()`. Count how many of the 456 fixtures hit this before building more.
 - A borrow from a temporary moves a part out of the dying temporary; it needs field-granular drop support, which the prototype must show (the oracle's `owned_borrows` copies at the call).
 - Closures, interface views (`ret_view`) and function values never borrow (reference-ownership non-goals).
@@ -37,7 +37,7 @@ Proposal, 2026-11-22, checked against `21ca3a16c9`.
 
 - Do nothing: the flag stays off and lowering keeps copying siborrowedly, which the owner rule forbids.
 - A second, separate fixpoint in lowering: rejected, it can disagree with the checker.
-- Require `.clone()` at every `return b` of a borrowed parameter: contradicts the approved reference-ownership design and breaks code the oracle accepts (`borrow-whole-temporary.ms`).
+- Require `.clone()` at every `return b` of a borrowed parameter: contradicts the approved reference-ownership design and breaks code the oracle accepts (`borrow-whole-temporary.mn`).
 - Keep the clone and only hide it from the error: violates the rule.
 
 ## Touched components
@@ -46,4 +46,4 @@ Proposal, 2026-11-22, checked against `21ca3a16c9`.
 
 ## Testing
 
-Check, run and test sweeps against a same-main baseline (no new failures); the 456 fixtures stop failing at the flip; MIR verify stays clean (`ret: %v is owned, but this function borrows`). Fixtures: `borrow-whole-temporary.ms`, `borrowed-container-reads.ms`, `borrowed-helper-loop.ms`.
+Check, run and test sweeps against a same-main baseline (no new failures); the 456 fixtures stop failing at the flip; MIR verify stays clean (`ret: %v is owned, but this function borrows`). Fixtures: `borrow-whole-temporary.mn`, `borrowed-container-reads.mn`, `borrowed-helper-loop.mn`.

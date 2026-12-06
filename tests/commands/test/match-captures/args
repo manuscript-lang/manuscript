@@ -1,5 +1,5 @@
 test
-a_test.ms
+a_test.mn
 --list
 --match
 (alpha|beta) (one|two|three)

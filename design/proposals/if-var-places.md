@@ -14,7 +14,7 @@ Proposal, 2026-10-31, checked against `44a78a68`. Direction (Chinmay, 2026-10-30
 
 ## Problem
 
-- A `ref` result is not a stable place: `Iterator.next()` and `String.trim()` return `ref`, so "returns `ref`" cannot be the test (measured by reading `stdlib/*.ms`: 34 `ref` results, only the list/map accessors are element places).
+- A `ref` result is not a stable place: `Iterator.next()` and `String.trim()` return `ref`, so "returns `ref`" cannot be the test (measured by reading `stdlib/*.mn`: 34 `ref` results, only the list/map accessors are element places).
 - Marking projection methods in `stdlib/bindings.json` only moves the same list into data; lowering still needs a per-kind recipe (element index, last index, map entry address).
 - With `remove-ref.md`, a method returns an owned value, so a method result can never be written through. Write-through for `if var` must come from a place, not from a result type.
 - Non-goals: changing `var x = place`, shared `if let` payloads, or the exclusive-borrow checker.
@@ -43,7 +43,7 @@ fn bump(counts: var Map[String, Int], key: String) Unit:
 | `ms-syntax` | parse the presence-test place if the spelling needs it | parser test |
 | `ms-check` `ownership/walk.rs` | `mutable_payload` tests the place form, drops the name match | accept/reject conformance |
 | `ms-lower` `alias.rs` | `alias_accessor` takes an index place, not `(type, name)` | `if_var_evaluation` fixture |
-| `stdlib/*.ms` | unchanged | |
+| `stdlib/*.mn` | unchanged | |
 | docs, formatter, lint, LSP | `conditionals.md` sentence on supported methods replaced by the rule | `make docs`, `make repo-check` |
 
 ## Alternatives

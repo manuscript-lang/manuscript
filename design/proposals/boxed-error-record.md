@@ -8,18 +8,18 @@
 
 ## Status
 
-Implemented, 2026-11-04, on main e6c1e2b4. A skeptical review asked for the debug baseline above and flagged in-place `RecSet`; the implementation allocates a fresh block and frees the old one instead, so no block is written in place. After: `walk` with the error path is 0xa8 + 56 = 224 B release and 0x110 + 16 = 288 B debug (from 416 and 480). Conformance corpus, 380 e2e fixtures and the leak sweep (365 programs) pass. Part of the frame-size work started by the "million tasks" thread (141 B/frame LLVM, 390 B Cranelift on `million-tasks/frames.ms`).
+Implemented, 2026-11-04, on main e6c1e2b4. A skeptical review asked for the debug baseline above and flagged in-place `RecSet`; the implementation allocates a fresh block and frees the old one instead, so no block is written in place. After: `walk` with the error path is 0xa8 + 56 = 224 B release and 0x110 + 16 = 288 B debug (from 416 and 480). Conformance corpus, 380 e2e fixtures and the leak sweep (365 programs) pass. Part of the frame-size work started by the "million tasks" thread (141 B/frame LLVM, 390 B Cranelift on `million-tasks/frames.mn`).
 
 ## Problem
 
-Measured on this sandbox (x86_64 Linux, `objdump` of the frame of `walk`, the recursive tree walk of `frames.ms`: a string, a list, two recursive calls). `walk` returning `Int!` with a real `error(Error("neg"))` path:
+Measured on this sandbox (x86_64 Linux, `objdump` of the frame of `walk`, the recursive tree walk of `frames.mn`: a string, a list, two recursive calls). `walk` returning `Int!` with a real `error(Error("neg"))` path:
 
 | build | `walk` returns `Int` | `walk` returns `Int!`, error reachable |
 | --- | --- | --- |
 | LLVM release | 128 B (6 pushes + 0x48 + return address) | 416 B (0x168 locals) |
 | Cranelift debug | 192 B (0xb0 + 16) | 480 B (0x1d0 + 16); 400 B with the error path unreachable |
 
-(The shipped `frames.ms` shows 128 B in release only because LLVM proves its `Int!` never errs and drops the error path.)
+(The shipped `frames.mn` shows 128 B in release only because LLVM proves its `Int!` never errs and drops the error path.)
 
 - The park path is the same: `Promise.wait` returns `T!` and has a 0x2d8 (728 B) frame; `switch_away` 208 B, `msrt_token_park` 320 B, `msrt_promise_wait` 256 B. Resident stack per parked task is about 2.9 KB, and stage 1 hibernation copies exactly the used bytes.
 - Nothing in Rust reads an `Error` layout: values are built in MIR (`error_record`, `rtcall.rs`) and moved by `TypeDesc` glue (`msrt_promise_take[Error]`).
@@ -39,7 +39,7 @@ Measured on this sandbox (x86_64 Linux, `objdump` of the frame of `walk`, the re
 | --- | --- | --- |
 | `crates/ms-mir` `RecordDef`, parser | `indirect` field, default false | MIR round trip unchanged |
 | `crates/ms-lower/src/cx.rs` | set `indirect` for `Builtin::Error` | existing conformance corpus |
-| `crates/ms-clif` layout, lower | indirect record repr, six sites | a Rust test of `Result[Int, Error]` width; frame-size test on `frames.ms` variant |
+| `crates/ms-clif` layout, lower | indirect record repr, six sites | a Rust test of `Result[Int, Error]` width; frame-size test on `frames.mn` variant |
 | `bench/perf/` | dated page: frame bytes, recursion depth per MiB, `T!` call cost | before/after on this machine |
 | `design/wiki/compiler` | one page on the indirect record | |
 

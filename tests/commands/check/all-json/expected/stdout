@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "target": "ms.toml",
+  "target": "mn.toml",
   "ok": true,
   "steps": [
     {
@@ -22,11 +22,11 @@
         "format": 1,
         "files": [
           {
-            "path": "src/main.ms",
+            "path": "src/main.mn",
             "status": "clean"
           },
           {
-            "path": "src/shapes.ms",
+            "path": "src/shapes.mn",
             "status": "clean"
           }
         ],
@@ -46,7 +46,7 @@
             "severity": "warning",
             "message": "Total with `xs.sum()` or `xs.map(...).sum()` instead of a loop that adds",
             "position": {
-              "file": "src/shapes.ms",
+              "file": "src/shapes.mn",
               "line": 21,
               "column": 5,
               "offset": 338

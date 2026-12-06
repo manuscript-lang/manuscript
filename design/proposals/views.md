@@ -15,14 +15,14 @@ Stage 2 (interface views), 2026-11-01, on `04634b78`. Direction (Chinmay): "i se
 
 ## Problem
 
-Measured (`23477392`, the 70 `.clone()` lines #2199 added removed, debug `ms check` over the changed files): 59 rejections in four shapes.
+Measured (`23477392`, the 70 `.clone()` lines #2199 added removed, debug `mn check` over the changed files): 59 rejections in four shapes.
 
 | Shape | Sites | Example |
 | --- | --- | --- |
-| wrapped or converted on the way out, or at a binding: `ok(inner)`, `try visit(r)`, `return cause` as `Error`, `view: Counter = tally` | 25 | `tests/lang/lists/result-argument-inference.ms`, `try-result-payloads.ms`, `tests/e2e/testdata/projects/error_boundaries` |
-| lent path next to a new value | 16 | `stdlib/data/toml.ms:1071` `if bare: return key` / `return quote_text(key)` |
-| lent value stored or captured: `names.append(first_tag(..))`, `m.add(original, 1)`, `fn() Error: cause` | 15 | `map_add_scope/first.ms:15`, `core_parity/first.ms:54` |
-| interface implementation returning a lent value | 3 | `stdlib/collections/ordering.ms:196` `return lesser(self, other)` |
+| wrapped or converted on the way out, or at a binding: `ok(inner)`, `try visit(r)`, `return cause` as `Error`, `view: Counter = tally` | 25 | `tests/lang/lists/result-argument-inference.mn`, `try-result-payloads.mn`, `tests/e2e/testdata/projects/error_boundaries` |
+| lent path next to a new value | 16 | `stdlib/data/toml.mn:1071` `if bare: return key` / `return quote_text(key)` |
+| lent value stored or captured: `names.append(first_tag(..))`, `m.add(original, 1)`, `fn() Error: cause` | 15 | `map_add_scope/first.mn:15`, `core_parity/first.mn:54` |
+| interface implementation returning a lent value | 3 | `stdlib/collections/ordering.mn:196` `return lesser(self, other)` |
 
 ```manuscript
 fn named(r Row) String!Missing {
@@ -53,7 +53,7 @@ An interface value is `{data, vtable}`; `data` is a heap box of the payload's le
 
 - Lowering. `fit_ty` of a borrowed `Move`-class value emits `iface.lend`: an allocation and a bitwise store of the leaves, no copy of what they point at. A `ret_view` function returning a plain reference of interface type emits `iface.view`. `try` and `Result` widening take the error out of the source alternative (`alt.take`, `alt.release`) instead of copying and dropping it.
 - Checker. A conversion of a borrowed `Move`-class value on a return path makes the function a view lender (`Lend.view`, `Func.ret_view`): `lends` and `view` are both set, no path. The caller treats the result as a borrow of the arguments for holds, freezing and overlap (`pure_origins`) and as owned for dropping. A new value beside a view is fine (both owned); a plain reference beside one becomes a view when the result type is an interface and is an error otherwise. `e: Error = cause`, `r: Int! = error(cause)` and `e := first_error(cause)` bind view locals: the binding owns the box and borrows `cause`. Returning a view local by name, or handing it whole to a plain lender that is returned (`return relay(e)`), moves the box out (`view_moves`; lowering takes the local and skips its drop on that path). `e2 := e` at `e`'s last use hands the box to `e2`; with `e` used later, `e2` is a plain reference into `e`'s box and cannot leave the function. Storing a view local, capturing it in an escaping closure or `var`-binding one is rejected with a `.clone()` remedy.
-- Mutating interfaces. An interface with a `var fn` operation (`ReadStream`, `WriteStream`) is converted by copy, as before (`contract_mutates`, checked in `view_source` and `fit_ty`): natives such as `copy` call its operations on the box, and a write into a box of borrowed leaves would free the owner's value and leak the new one (`make leak-check` caught `io-generic-streams.ms` writing into a `Mem` sink through a view). A checked `var` call needs `var x: Sink` already, so only natives reach this.
+- Mutating interfaces. An interface with a `var fn` operation (`ReadStream`, `WriteStream`) is converted by copy, as before (`contract_mutates`, checked in `view_source` and `fit_ty`): natives such as `copy` call its operations on the box, and a write into a box of borrowed leaves would free the owner's value and leak the new one (`make leak-check` caught `io-generic-streams.mn` writing into a `Mem` sink through a view). A checked `var` call needs `var x: Sink` already, so only natives reach this.
 - Optimizer. `Module::result_views` names the instructions whose owned result may point into other registers (`iface.lend`, `iface.view`, calls to `ret_view` functions); `lastuse` keeps their sources alive and `copyelim` neither moves nor takes from a register tainted by one.
 
 | Before (`23477392`) | After |
@@ -67,16 +67,16 @@ An interface value is `{data, vtable}`; `data` is a heap box of the payload's le
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `crates/ms-check/src/ownership/{walk,mod}.rs`, `checker.rs`, `lib.rs` | `wrapped_lend`, `result_payload`, `try_return`, `plain_lent` withdrawal, `view_wraps` facts | `tests/ownership/accept/wrapped_borrows.ms`, `reject/wrapped_borrow_held.ms` |
+| `crates/ms-check/src/ownership/{walk,mod}.rs`, `checker.rs`, `lib.rs` | `wrapped_lend`, `result_payload`, `try_return`, `plain_lent` withdrawal, `view_wraps` facts | `tests/ownership/accept/wrapped_borrows.mn`, `reject/wrapped_borrow_held.mn` |
 | `crates/ms-mir` (`ir.rs`, `builder.rs`, `verify.rs`, `interp.rs`) | `Op::AltView` | `cargo test -p ms-mir`, verifier rule |
 | `crates/ms-clif/src/lower.rs` | `AltView` lowers like `AltNew` | `make count-check`, `make leak-check`, valgrind on the e2e fixture, Debug and Release |
-| `crates/ms-lower` (`cx.rs`, `expr.rs`, `call.rs`, `matching.rs`) | view ops where `view_wraps` says so | `tests/e2e/testdata/accept/wrapped-borrows.ms`, conformance `e2e/accept/wrapped-borrows` |
-| fixtures | 12 `.clone()` removed (`result-argument-inference.ms`, `try-result-payloads.ms`) | `make conform`, `make e2e` |
+| `crates/ms-lower` (`cx.rs`, `expr.rs`, `call.rs`, `matching.rs`) | view ops where `view_wraps` says so | `tests/e2e/testdata/accept/wrapped-borrows.mn`, conformance `e2e/accept/wrapped-borrows` |
+| fixtures | 12 `.clone()` removed (`result-argument-inference.mn`, `try-result-payloads.mn`) | `make conform`, `make e2e` |
 | `OWNERSHIP.md`, `crates/DESIGN.md`, `references.md`, wiki | the wrapping rule and what still clones | `make docs-check`, `make repo-check` |
 | `crates/ms-mir` (`ir.rs`, `builder.rs`, `verify.rs`, `interp.rs`, `opt/{copyelim,lastuse}.rs`) | `Op::IfaceLend`, `Op::IfaceView`, `Func.ret_view`, `result_views`, view taint | `cargo test -p ms-mir`, `make count-check` |
 | `crates/ms-clif/src/lower.rs` | tagged vtable word: drop by tag, masked dispatch, `iface.is` and copy | `make leak-check`, valgrind on the review programs, Debug and Release |
-| `crates/ms-check/src/ownership/{walk,mod,modes}.rs` | view lenders, view locals, view moves, rebinding rule | `tests/ownership/accept/interface_views.ms`, `reject/interface_view_held.ms` |
-| `crates/ms-lower` (`iface.rs`, `func.rs`, `expr.rs`, `stmt.rs`, `matching.rs`) | `iface.lend` in `fit_ty`, `iface.view` returns, `view_moves` takes, `alt.take` in `try` | `tests/e2e/testdata/accept/interface-views.ms`, conformance `e2e/accept/interface-views` |
+| `crates/ms-check/src/ownership/{walk,mod,modes}.rs` | view lenders, view locals, view moves, rebinding rule | `tests/ownership/accept/interface_views.mn`, `reject/interface_view_held.mn` |
+| `crates/ms-lower` (`iface.rs`, `func.rs`, `expr.rs`, `stmt.rs`, `matching.rs`) | `iface.lend` in `fit_ty`, `iface.view` returns, `view_moves` takes, `alt.take` in `try` | `tests/e2e/testdata/accept/interface-views.mn`, conformance `e2e/accept/interface-views` |
 
 ## Alternatives
 

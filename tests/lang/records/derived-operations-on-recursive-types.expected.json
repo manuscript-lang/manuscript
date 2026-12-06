@@ -11,12 +11,12 @@
       "tests": [
         {
           "index": 0,
-          "name": "derived-operations-on-recursive-types.ms::equality of a type nested past any fixed depth sees the last difference",
+          "name": "derived-operations-on-recursive-types.mn::equality of a type nested past any fixed depth sees the last difference",
           "status": "passed"
         },
         {
           "index": 1,
-          "name": "derived-operations-on-recursive-types.ms::text of a type nested past any fixed depth is complete",
+          "name": "derived-operations-on-recursive-types.mn::text of a type nested past any fixed depth is complete",
           "status": "passed"
         }
       ],

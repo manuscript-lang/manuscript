@@ -19,14 +19,14 @@ Today `ms1` already has the other half: `specialise_closure_args` gives a known 
 
 ## What changed after measuring
 
-Stage 1 is written as LLVM IR in `compiler/emit/src/emit_sort.ms`, not as MIR: the runtime's own merge sort (same steps, same comparison order) for one element type and one comparator, called directly. It needs no new MIR ops. Cranelift keeps the runtime sort (Debug only). Result on 1M records: 3.27 G to 2.24 G instructions, wall 347 to 323 ms against 215 ms for C `ms`. The comparator still is not inlined: its blocks have their address taken for the trace tables, so LLVM refuses, and C gets inlining from its MIR inliner and scopes. Stage 2 (inline the comparator, then quicksort for random data) therefore waits for `self-host-llvm-inlining.md`.
+Stage 1 is written as LLVM IR in `compiler/emit/src/emit_sort.mn`, not as MIR: the runtime's own merge sort (same steps, same comparison order) for one element type and one comparator, called directly. It needs no new MIR ops. Cranelift keeps the runtime sort (Debug only). Result on 1M records: 3.27 G to 2.24 G instructions, wall 347 to 323 ms against 215 ms for C `ms`. The comparator still is not inlined: its blocks have their address taken for the trace tables, so LLVM refuses, and C gets inlining from its MIR inliner and scopes. Stage 2 (inline the comparator, then quicksort for random data) therefore waits for `self-host-llvm-inlining.md`.
 
 ## Proposed solution
 
-- A new pass `compiler/opt/src/sortgen.ms` runs after inlining, beside `specialize_int_sorts`. For each `MOP_LIST_SORT_CMP` whose closure is built in the same function (the case `closure.ms` already finds), it builds, once per comparator function, a driftsort: `ins`, `run_merge`, `part`, `pivot`, `quick`, `merge sort` fallback and `top`, as MIR functions named `sort.<part>.<comparator>`. The call site then calls `top`.
+- A new pass `compiler/opt/src/sortgen.mn` runs after inlining, beside `specialize_int_sorts`. For each `MOP_LIST_SORT_CMP` whose closure is built in the same function (the case `closure.mn` already finds), it builds, once per comparator function, a driftsort: `ins`, `run_merge`, `part`, `pivot`, `quick`, `merge sort` fallback and `top`, as MIR functions named `sort.<part>.<comparator>`. The call site then calls `top`.
 - The algorithm is C's, so its behaviour is known: natural runs are found (descending ones reversed), neighbouring runs merge in a tree split near the middle, an unsorted stretch gets a stable quicksort that partitions through a scratch list, an element equal to its pivot ancestor gets its own partition, and recursion deeper than 2 log n falls back to merge sort. Stable, as the runtime's is.
 - Elements move as bits. The scratch list owns nothing, so a comparator that faults leaves scratch, not a second owner, in a partial state. Owned elements (strings, records) sort in a shadow list that is committed back when the sort ends, as C does.
-- The recognisers in `sort_order.ms` (plain `Int` order, `a - b`) stay first: they pick the runtime's integer sort.
+- The recognisers in `sort_order.mn` (plain `Int` order, `a - b`) stay first: they pick the runtime's integer sort.
 
 ## Detailed design
 
@@ -46,5 +46,5 @@ Stage 1 is written as LLVM IR in `compiler/emit/src/emit_sort.ms`, not as MIR: t
 
 - Unit tests in `compiler/opt` for the recogniser and the generated function shapes.
 - `tests/lang` fixtures: stability with equal keys, descending runs, many equal keys, one element, empty, owned elements (strings, records), a comparator that captures, a comparator that faults (no double drop).
-- Both backends; the 20k-record case in `sort-driftsort-shapes.ms` as the time guard.
+- Both backends; the 20k-record case in `sort-driftsort-shapes.mn` as the time guard.
 - Measure `sortrecords` and `wordfreq` against C `ms` with callgrind and median-of-7 wall time, and add a dated section to `bench/perf/results.md`.

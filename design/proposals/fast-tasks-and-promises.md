@@ -63,7 +63,7 @@ Targets, by `bench/perf/async-primitives` and callgrind: start plus wait at most
 - Trim only (inline `promise_row_of`, pool the token): measured ceiling is the 20% those functions cost; the stack per promise and the wake per start stay.
 - Stackless promises (compile `fn` bodies to state machines): removes stacks entirely, but it is a language and compiler change with function colouring; out of scope here.
 - Wake nobody at a start and let the creator wake helpers when it waits or parks: a creator that starts one promise and then computes would never get a helper (the #4112 regression).
-- Spin instead of a timed look: measured before at 660 ms of CPU for a 190 ms run (`bench/perf/small-promises`).
+- Spin instead of a timed look: measured before at 660 ms of CPU for a run that takes 190 milliseconds (`bench/perf/small-promises`).
 
 ## Stages
 

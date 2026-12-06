@@ -49,7 +49,7 @@ Targets, measured per request with callgrind, strace and context-switch counts, 
 | `src/runtime/std/net_conn.c`, `net_core.c` | read and write on the owner thread; loop thread keeps listen, DNS, TLS and pipes | `leak_check`, cancel and close fixtures |
 | `src/runtime/std/http_serve_*.c`, `http_exchange.c` | span-based request table, connection buffers, arena, single-write response | `http-*` fixtures, `bench/perf/web` |
 | `src/runtime/core/unwind.c`, `compiler/lower` | contiguous cleanup stack, inlined push and discard | compiler conformance, `ownership-fuzz` |
-| `stdlib/net/http.ms` | `serve_buffered` and the worker body only (internal; no exported change) | tutorial and stdlib example tests |
+| `stdlib/net/http.mn` | `serve_buffered` and the worker body only (internal; no exported change) | tutorial and stdlib example tests |
 
 ## Alternatives
 

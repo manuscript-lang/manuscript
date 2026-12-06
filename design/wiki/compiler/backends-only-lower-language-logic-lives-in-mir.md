@@ -8,6 +8,6 @@ Verified: the new instructions carry `Loc::NONE`, because a location on the grow
 
 Glue (2026-11-17): drop, clone, slot, block and closure functions are made by `compiler/mir/mir_glue*.c` (the glue pass and `mir_expand.c` repeat until nothing new is wanted, because closure bodies and expansions drop more types). Backends make only copies of bytes, plain lists, interfaces and nullable optionals, and cleanup thunks, and assert nothing else. A chain such as `Cons(head, tail)` is cloned by a loop (a recursive clone ran a 3M-node copy 60% slower). Anything that compiles hand-built MIR must run the whole glue-and-expand loop, not the expansion alone.
 
-Verified failure: a pass that stopped after making only closure functions broke release builds that only `tools/close-matrix.ms` ran (`closure_escape_*`). For a glue or lowering change run `make conform`, `make poison-check`, `make leak-check` and `make close-matrix` before merging.
+Verified failure: a pass that stopped after making only closure functions broke release builds that only `tools/close-matrix.mn` ran (`closure_escape_*`). For a glue or lowering change run `make conform`, `make poison-check`, `make leak-check` and `make close-matrix` before merging.
 
 Apply when: moving another backend-written protocol into MIR, or changing how recursive functions start.

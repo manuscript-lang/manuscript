@@ -3,7 +3,7 @@
 This focused runtime benchmark decodes `List[Bytes]` through typed JSON parsing. Each
 list has a configurable number of identical Base64 strings. Empty and small blobs
 expose per-value setup; larger blobs check scaling. The public
-`@std/data/encoding.ms` Base64 functions have source implementations; this benchmark
+`@std/data/encoding.mn` Base64 functions have source implementations; this benchmark
 measures the native decoder used by typed JSON, not that source decoder.
 
 The program builds inputs before starting its timer. Each timed iteration parses,
@@ -23,10 +23,10 @@ changes between the generated programs:
 
 ```sh
 MS_RT_LIB=/absolute/path/runtime-before.a target/release/ms build \
-  bench/perf/codecs/ms.toml --build-type Release -o /tmp/codecs-before
+  bench/perf/codecs/mn.toml --build-type Release -o /tmp/codecs-before
 MS_RT_LIB=/absolute/path/runtime-after.a target/release/ms build \
-  bench/perf/codecs/ms.toml --build-type Release -o /tmp/codecs-after
-ms run bench/perf/tools/codecs_compare.ms -- decode /tmp/codecs-before /tmp/codecs-after \
+  bench/perf/codecs/mn.toml --build-type Release -o /tmp/codecs-after
+mn run bench/perf/tools/codecs_compare.mn -- decode /tmp/codecs-before /tmp/codecs-after \
   /tmp/codecs-results --pairs 9
 ```
 

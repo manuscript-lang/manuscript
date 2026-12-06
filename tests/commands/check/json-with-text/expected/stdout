@@ -7,7 +7,7 @@
       "phase": "type",
       "message": "expected Int, found String (in the initializer of 'x')",
       "position": {
-        "file": "main.ms",
+        "file": "main.mn",
         "line": 2,
         "column": 14,
         "offset": 27
@@ -16,6 +16,6 @@
   ],
   "text": {
     "stdout": "",
-    "stderr": "<DIR>/main.ms:2:14: type: expected Int, found String (in the initializer of 'x')\n   |\n 2 |     x Int := \"no\"\n   |              ^\n1 error; fix them and re-run\n"
+    "stderr": "<DIR>/main.mn:2:14: type: expected Int, found String (in the initializer of 'x')\n   |\n 2 |     x Int := \"no\"\n   |              ^\n1 error; fix them and re-run\n"
   }
 }

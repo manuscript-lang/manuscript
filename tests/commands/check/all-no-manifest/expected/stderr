@@ -1,1 +1,1 @@
-ms check: . is a directory without an ms.toml; pass a .ms file or a project ms.toml, e.g. ms check ms.toml
+mn check: . is a directory without an mn.toml; pass a .mn file or a project mn.toml, e.g. mn check mn.toml

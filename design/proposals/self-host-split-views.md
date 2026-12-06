@@ -20,20 +20,20 @@
   - Soundness stays with the checker. The pass changes where the pieces live, not who may keep them.
 - Non-goals:
   - no language change and no change to `split`'s declaration;
-  - no new runtime function: the twins exist and `native_sigs.ms` declares them;
+  - no new runtime function: the twins exist and `native_sigs.mn` declares them;
   - the temporary-list drop leak (`line.split(" ")[0]` leaked its list) is the lead thread's area; this change does not touch it.
 
 ## Proposed design
 
 ### Stage 1: `split` is a view split
 
-- `MOP_STR_SPLIT` emits `msrt_string_split_view` in LLVM and Cranelift. The own checker binds a split bound to a local to the text it came from (`compiler/own/src/check.ms`, `HK_STR_SPLIT`), so a piece cannot outlive the text there.
+- `MOP_STR_SPLIT` emits `msrt_string_split_view` in LLVM and Cranelift. The own checker binds a split bound to a local to the text it came from (`compiler/own/src/check.mn`, `HK_STR_SPLIT`), so a piece cannot outlive the text there.
 - Dropping the list is unchanged: view pieces are flagged strings that own nothing, as in C.
 - Known gap, not widened by this change in valid programs: ms1's checker does not reject every use of a split that C rejects (a `split` returned without `hold` or `.clone()`, or appended to a longer-lived list). Such a program is invalid and C refuses it; the checker gap belongs to the checker threads.
 
 ### Stage 2: the `splitview` pass
 
-- `compiler/opt/src/splitview.ms`, run per function in `optimize_func_in_place`, before inlining. Inlined copies of a rewritten op keep their form: each gets its own buffer and its list still dies inside the callee body.
+- `compiler/opt/src/splitview.mn`, run per function in `optimize_func_in_place`, before inlining. Inlined copies of a rewritten op keep their form: each gets its own buffer and its list still dies inside the callee body.
 - It counts uses over the whole function: reads of a list value (`list.len`, `list.get`), every other use, the stores into each local, the loads from it, and the locals an op can change or let escape (`local.addr`, `list.append`, `list.set` and the like).
 - A split `S` is rewritten when none of its uses is "other":
   - `S` is stored nowhere and is read: `S` becomes `MOP_STR_SPLIT_FRAME`.
@@ -59,7 +59,7 @@
 
 ## Evidence and method
 
-- Inputs: `bench/perf/gen.ms`-style generated files (`access.log`, `records.txt`), the same for C and ms1.
+- Inputs: `bench/perf/gen.mn`-style generated files (`access.log`, `records.txt`), the same for C and ms1.
 - Each number is the best of three runs of a release build; outputs are compared with `cmp` against the C build's.
 - `callgrind` before the change showed ms1 in the copying `split_into` while C's build used `split_view_into` and `split_at`; after it, ms1 calls the same runtime functions as C for the shapes the pass rewrites.
 - Peak memory is unchanged by design: pieces were already freed per line; the saving is time.
@@ -75,6 +75,6 @@
 
 ## Tests
 
-- `compiler/emit/src/emit_test.ms`: the frame form calls `split_view_into` with an `[8 x %MsString]` buffer; it does not call `split_view`.
-- `tests/lang/strings/split-read-in-place-needs-no-heap-list.ms`: 0, 1, 2, 8, 9 pieces, a long text, a multi-byte separator, an empty separator over multi-byte text, a kept list, and 300 pieces.
+- `compiler/emit/src/emit_test.mn`: the frame form calls `split_view_into` with an `[8 x %MsString]` buffer; it does not call `split_view`.
+- `tests/lang/strings/split-read-in-place-needs-no-heap-list.mn`: 0, 1, 2, 8, 9 pieces, a long text, a multi-byte separator, an empty separator over multi-byte text, a kept list, and 300 pieces.
 - Wiki: `design/wiki/compiler/a-read-only-split-needs-no-heap-list.md`.

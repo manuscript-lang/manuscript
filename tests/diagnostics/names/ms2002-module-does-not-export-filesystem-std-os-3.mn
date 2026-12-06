@@ -1,0 +1,12 @@
+// conform: tags=diagnostics
+// conform: phase=check
+import filesystem from "@std/os/fs.mn"
+
+fn classify(path String) String {
+	match filesystem().stat(path: path, follow_links: true) {
+		error(NotFound) => return "missing"
+		ok(_) => return "exists"
+	}
+}
+// expect-error: MS2002 3:8-3:18 module does not export filesystem; @std/os/fs.mn exports: CloneMode, CopyOptions, Directory, DirectoryEntry, FileEvent, FileHandle, FileInfo, FileKind, FileSystemInfo, GlobOptions, OpenMode, OpenOptions, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/os/fs.mn"'
+// expect-error: MS2001 6:11 unknown binding filesystem; host handle getters were removed: import the operation itself, e.g. read_file from "@std/os/fs.mn", connect from "@std/net/net.mn", run from "@std/os/process.mn", now from "@std/time.mn"

@@ -63,7 +63,7 @@ Stage 4: `a?.b`.
 | `crates/ms-syntax` | `?.` postfix; match-arm binding; reject `some(` | parse, parse-error corpus |
 | `crates/ms-check` | default `none` for `T?`; reject qualified and `some`; chaining typing | conformance accept and reject |
 | `crates/ms-lower`, `ms-clif` | lower `?.` as a presence test and branch; no `some` case lookup | e2e fixtures |
-| `stdlib/*.ms`, `bindings.json` | drop `= none` and `some(` | stdlib fixtures |
+| `stdlib/*.mn`, `bindings.json` | drop `= none` and `some(` | stdlib fixtures |
 | `crates/ms-tooling` | retire MSL113; formatter; LSP completion | lint and snapshot tests |
 | docs, guide, VS Code grammar | rewrite optional chapter, add `?.` | docs-check |
 
@@ -76,7 +76,7 @@ Stage 4: `a?.b`.
 ## Staging and verification
 
 - Each stage lands green on `make verify`, conformance and e2e, with migrations done by script and expectations re-recorded.
-- Stage 3 is the largest; it needs a migration script that rewrites `some(x)` to `x` (or an annotation) and match arms, checked by `ms check` on every migrated file.
+- Stage 3 is the largest; it needs a migration script that rewrites `some(x)` to `x` (or an annotation) and match arms, checked by `mn check` on every migrated file.
 
 ## Open questions
 

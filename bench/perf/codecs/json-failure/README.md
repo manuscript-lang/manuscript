@@ -21,12 +21,12 @@ both generated programs and explicit absolute native archive paths:
 ```sh
 cc -O2 -std=c11 -Wall -Wextra -Werror -c bench/perf/codecs/json-failure/cpu.c -o /tmp/json-cpu.o
 MS_RT_LIB=/absolute/runtime-before.a target/release/ms build \
-  bench/perf/codecs/json-failure/ms.toml --build-type Release \
+  bench/perf/codecs/json-failure/mn.toml --build-type Release \
   --link /tmp/json-cpu.o -o /tmp/json-before
 MS_RT_LIB=/absolute/runtime-after.a target/release/ms build \
-  bench/perf/codecs/json-failure/ms.toml --build-type Release \
+  bench/perf/codecs/json-failure/mn.toml --build-type Release \
   --link /tmp/json-cpu.o -o /tmp/json-after
-ms run bench/perf/tools/codecs_compare.ms -- json-failure \
+mn run bench/perf/tools/codecs_compare.mn -- json-failure \
   /tmp/json-before /tmp/json-after /tmp/json-comparison --pairs 9
 ```
 

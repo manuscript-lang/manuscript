@@ -11,4 +11,4 @@ Verified: freeing huge structures at `main` exit is gated behind `msrt_exit_free
 
 Apply when: changing exit cleanup, `opt_exit_drops.c`, `STACK_LIMIT_CELL`, `@checks`/`@keeps` natives, or leak checks.
 Evidence: `src/compiler/opt/opt_exit_drops.c`, `src/runtime/entry/start.c`, `cmake/LeakCheck.cmake`.
-Verify: `ctest -R leak_check`, `make leak-check`, `tests/lang/stdlib/main-temporaries-free-at-statement-end.ms`.
+Verify: `ctest -R leak_check`, `make leak-check`, `tests/lang/stdlib/main-temporaries-free-at-statement-end.mn`.

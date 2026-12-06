@@ -85,7 +85,7 @@ jobs:
           cd "$RUNNER_TEMP"
           "$ms" init rehearsal-app
           cd rehearsal-app
-          test "$("$ms" run ms.toml -- first second | tr -d '\r')" = "Arguments: 2"
+          test "$("$ms" run mn.toml -- first second | tr -d '\r')" = "Arguments: 2"
           "$ms" test
 
       - name: Install the skill without the compiler
@@ -136,7 +136,7 @@ jobs:
           tag="$version"
           make book BOOK_BASEURL="https://manuscript-lang.github.io/manuscript/versions/$tag/"
           archive="manuscript-docs-$version.tar.gz"
-          tar -C .artifacts/book -czf "$archive" .
+          tar -C .artifacts/stage0/.artifacts/book -czf "$archive" .
           rm -rf site && mkdir -p "site/versions/$tag"
           tar -xzf "$archive" -C "site/versions/$tag"
           test -f "site/versions/$tag/index.html"

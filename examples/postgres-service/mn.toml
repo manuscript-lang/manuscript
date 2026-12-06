@@ -1,0 +1,10 @@
+[project]
+name = "postgres-service"
+source = "./src"
+entry = "./src/main.mn"
+
+[dependencies]
+"@pg" = { url = "https://github.com/manuscript-lang/ms-pg.git", sha = "3d9ba5c51b79679ba3281e89186512b5ae4e1ad4" }
+
+[effects]
+"@pg" = ["std.net.*", "std.clock.read", "std.random.read"]

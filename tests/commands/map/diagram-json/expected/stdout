@@ -11,35 +11,35 @@
     "omitted": 0,
     "children": [
       {
-        "label": "main  [fn] src/main.ms:7",
+        "label": "main  [fn] src/main.mn:7",
         "kind": "fn",
-        "reference": "src/main.ms#fn#main",
-        "file": "src/main.ms",
+        "reference": "src/main.mn#fn#main",
+        "file": "src/main.mn",
         "line": 7,
         "omitted": 0,
         "children": [
           {
-            "label": "parse_total  [fn] src/shapes.ms:20",
+            "label": "parse_total  [fn] src/shapes.mn:20",
             "kind": "fn",
-            "reference": "src/shapes.ms#fn#parse_total",
-            "file": "src/shapes.ms",
+            "reference": "src/shapes.mn#fn#parse_total",
+            "file": "src/shapes.mn",
             "line": 20,
             "omitted": 0,
             "children": [
               {
-                "label": "area  [fn] src/shapes.ms:9",
+                "label": "area  [fn] src/shapes.mn:9",
                 "kind": "fn",
-                "reference": "src/shapes.ms#fn#area",
-                "file": "src/shapes.ms",
+                "reference": "src/shapes.mn#fn#area",
+                "file": "src/shapes.mn",
                 "line": 9,
                 "omitted": 0,
                 "children": []
               },
               {
-                "label": "read_number  [fn] src/shapes.ms:13",
+                "label": "read_number  [fn] src/shapes.mn:13",
                 "kind": "fn",
-                "reference": "src/shapes.ms#fn#read_number",
-                "file": "src/shapes.ms",
+                "reference": "src/shapes.mn#fn#read_number",
+                "file": "src/shapes.mn",
                 "line": 13,
                 "omitted": 0,
                 "children": [
@@ -104,7 +104,7 @@
           {
             "label": "core.print  effects: std.console.write",
             "kind": "effect",
-            "reference": "@std/core.ms#fn#print",
+            "reference": "@std/core.mn#fn#print",
             "file": "",
             "line": 0,
             "omitted": 0,
@@ -113,35 +113,35 @@
         ]
       },
       {
-        "label": "main total  [test] src/main.ms:13",
+        "label": "main total  [test] src/main.mn:13",
         "kind": "test",
-        "reference": "src/main.ms#test#main total",
-        "file": "src/main.ms",
+        "reference": "src/main.mn#test#main total",
+        "file": "src/main.mn",
         "line": 13,
         "omitted": 0,
         "children": [
           {
-            "label": "parse_total  [fn] src/shapes.ms:20",
+            "label": "parse_total  [fn] src/shapes.mn:20",
             "kind": "fn",
-            "reference": "src/shapes.ms#fn#parse_total",
-            "file": "src/shapes.ms",
+            "reference": "src/shapes.mn#fn#parse_total",
+            "file": "src/shapes.mn",
             "line": 20,
             "omitted": 0,
             "children": [
               {
-                "label": "area  [fn] src/shapes.ms:9",
+                "label": "area  [fn] src/shapes.mn:9",
                 "kind": "fn",
-                "reference": "src/shapes.ms#fn#area",
-                "file": "src/shapes.ms",
+                "reference": "src/shapes.mn#fn#area",
+                "file": "src/shapes.mn",
                 "line": 9,
                 "omitted": 0,
                 "children": []
               },
               {
-                "label": "read_number  [fn] src/shapes.ms:13",
+                "label": "read_number  [fn] src/shapes.mn:13",
                 "kind": "fn",
-                "reference": "src/shapes.ms#fn#read_number",
-                "file": "src/shapes.ms",
+                "reference": "src/shapes.mn#fn#read_number",
+                "file": "src/shapes.mn",
                 "line": 13,
                 "omitted": 0,
                 "children": [
@@ -206,7 +206,7 @@
           {
             "label": "test.expect_equal",
             "kind": "external",
-            "reference": "@std/test/test.ms#fn#expect_equal",
+            "reference": "@std/test/test.mn#fn#expect_equal",
             "file": "",
             "line": 0,
             "omitted": 0,

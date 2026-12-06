@@ -9,7 +9,7 @@ Use `Int` for counts and indexes, `Float` for approximate measurements, and `Dec
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import Decimal from "@std/math/decimal.ms"
+import Decimal from "@std/math/decimal.mn"
 
 count := 3
 ratio := 0.5
@@ -17,7 +17,7 @@ price := 12.50d
 active := true
 ```
 
-Decimal literals need `import Decimal from "@std/math/decimal.ms"`.
+Decimal literals need `import Decimal from "@std/math/decimal.mn"`.
 
 Integer literals are `Int`, written in decimal, `0x` hexadecimal or `0b` binary. A fraction or exponent selects `Float`, and the `d` suffix selects `Decimal` (`1d` included). `_` separates digits (`1_000_000`, `0xFF_FF`, `0b1010_0101`, `3.141_592`). A hex or binary literal is a value, not a bit pattern, so `0xFFFF_FFFF_FFFF_FFFF` is out of range. See the [grammar](grammar.md#source-characters-and-tokens) for literal forms.
 
@@ -44,7 +44,7 @@ Integer literals are `Int`, written in decimal, `0x` hexadecimal or `0b` binary.
 - A `Float32` literal is rounded once, directly from its decimal text to binary32 (not through `Float`). So `x Float32 := 340282356779733661637539395458142568447.0` is the largest finite `Float32`, while the overflow midpoint `...448.0` is rejected.
 - The default types remain `Int`/`Int64` and `Float`/`Float64`; choose a sized type explicitly when storage or precision matters.
 
-<!-- manuscript-example: {"mode":"error","contains":"expected Float","context":"import Decimal from \"@std/math/decimal.ms\"","given":[]} -->
+<!-- manuscript-example: {"mode":"error","contains":"expected Float","context":"import Decimal from \"@std/math/decimal.mn\"","given":[]} -->
 ```manuscript
 fn literals() Void {
     smallest Int := -9223372036854775808
@@ -79,7 +79,7 @@ fn sized() Void {
 }
 ```
 
-`Float32` operations round once to binary32, so `0.1 + 0.2` is `0.3` for `Float32` and `0.30000000000000004` for `Float`. Typed JSON supports sized integers and `Float32`, preserving their range checks. List indexes and literal `match` subjects still use `Int`; convert a sized integer at those boundaries. See [numeric conversion](#numeric-conversion), [list indexing](../types/collections.md), [matching literals](../control-flow/pattern-matching.md#matching-literals), and the [JSON API](../../standard-library/reference/data/json.ms.md).
+`Float32` operations round once to binary32, so `0.1 + 0.2` is `0.3` for `Float32` and `0.30000000000000004` for `Float`. Typed JSON supports sized integers and `Float32`, preserving their range checks. List indexes and literal `match` subjects still use `Int`; convert a sized integer at those boundaries. See [numeric conversion](#numeric-conversion), [list indexing](../types/collections.md), [matching literals](../control-flow/pattern-matching.md#matching-literals), and the [JSON API](../../standard-library/reference/data/json.mn.md).
 
 ## Numeric conversion
 
@@ -90,7 +90,7 @@ fn sized() Void {
 | `Float` | `to_float32() Float32?` (null when a finite value exceeds the `Float32` range; rounding is silent), `truncate_to_int() Int?` |
 | `Float32` | `to_float64()`, `to_float()`, `truncate_to_int() Int?` |
 | `Decimal`, `BigInt` | `to_float() Float?` (null beyond the `Float` range); `truncate_to_int() Int?` |
-| `String` to `Decimal` | `parse_decimal(text) Decimal!` from `@std/math/decimal.ms`: sign, digits, optional fraction and exponent, exact or an `EINVAL` error (`String.parse_int()` and `parse_float` cover `Int` and `Float`) |
+| `String` to `Decimal` | `parse_decimal(text) Decimal!` from `@std/math/decimal.mn`: sign, digits, optional fraction and exponent, exact or an `EINVAL` error (`String.parse_int()` and `parse_float` cover `Int` and `Float`) |
 
 `to_intN()` returns the wider or equal type directly when every value fits (`Int8.to_int32()`) and an `Optional` of it otherwise (`Int32.to_int8()` is `null` for 70000).
 
@@ -110,7 +110,7 @@ Unsigned types follow the same rules with a lower bound of zero:
 
 - `abs()` returns the receiver's own type. `Int8` `-128` has no absolute value and faults like any overflow.
 - `sign()` on an integer returns `Int` (-1, 0 or 1). On a float it returns the receiver's type, with zeros and NaN unchanged.
-- `@std/math/math.ms` has no `abs`, `sign` or `to_float32` functions; the methods are the one spelling.
+- `@std/math/math.mn` has no `abs`, `sign` or `to_float32` functions; the methods are the one spelling.
 
 Every integer width, `Float`, `Float32` and `String` also have `a.min(b)`, `a.max(b)` and `a.clamp(low, high)`. They need no import and return the receiver's own type. Of equal values, the receiver is the result. `Float` orders NaN above every other value, and `clamp` with `low` greater than `high` is a programming fault. `math.min`, `math.max`, `List.min` and `List.max` accept any `Comparable` type, including `Decimal`, `BigInt` and the time types.
 
@@ -147,7 +147,7 @@ Every literal needs the `d` suffix to stay `Decimal`:
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-import Decimal from "@std/math/decimal.ms"
+import Decimal from "@std/math/decimal.mn"
 price := 100d
 percent := 15d
 discounted := price * (1d - percent / 100d)
@@ -157,11 +157,11 @@ Validate expected bad input with [expected failures](../errors/results.md); see 
 
 ### BigInt
 
-`BigInt` (from `@std/math/math.ms`) is an arbitrary-precision signed integer; it cannot overflow. It supports `+ - * / %`, unary `-`, and `< <= > >= == !=`. Both operands must be `BigInt`: `BigInt + Int` is a type error, so convert with `big_int_of_int(n)`. `/` truncates toward zero, `%` takes the sign of the dividend, and either by zero is a fault; `divide` and `remainder` return a `Result` instead. There are no bitwise operators; use `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_left`, and `shift_right`.
+`BigInt` (from `@std/math/math.mn`) is an arbitrary-precision signed integer; it cannot overflow. It supports `+ - * / %`, unary `-`, and `< <= > >= == !=`. Both operands must be `BigInt`: `BigInt + Int` is a type error, so convert with `big_int_of_int(n)`. `/` truncates toward zero, `%` takes the sign of the dividend, and either by zero is a fault; `divide` and `remainder` return a `Result` instead. There are no bitwise operators; use `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_left`, and `shift_right`.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
-import big_int_of_int from "@std/math/math.ms"
+import big_int_of_int from "@std/math/math.mn"
 
 big := big_int_of_int(2) * big_int_of_int(3) + big_int_of_int(1)
 ```
@@ -170,7 +170,7 @@ big := big_int_of_int(2) * big_int_of_int(3) + big_int_of_int(1)
 
 `round(places:)` yields a Decimal at a chosen scale; `to_fixed(digits:)` yields text with stable trailing zeros (`25.50d` shows as `"25.50"`). Both return `Result[..., Error]` with kind `"ERANGE"` or `"EINVAL"` and work on the exact value. Negative places round to tens, hundreds, and so on.
 
-The default `mode` is `RoundingMode.HalfEven`; import `RoundingMode` from `@std/math/decimal.ms` for others:
+The default `mode` is `RoundingMode.HalfEven`; import `RoundingMode` from `@std/math/decimal.mn` for others:
 
 | Mode | Rule | `2.5d` at zero places | `-2.5d` at zero places |
 | --- | --- | --- | --- |
@@ -183,13 +183,13 @@ The default `mode` is `RoundingMode.HalfEven`; import `RoundingMode` from `@std/
 - `round` accepts places -6144 to 6176, else `"EINVAL"`; `"ERANGE"` if the result is not exactly representable. It never re-rounds to 34 digits.
 - `to_fixed` accepts digits 0 to 6176, else `"EINVAL"`. It uses plain notation, keeps exactly the requested digits, and prints a rounded zero without a minus sign.
 
-Decimal imposes no currency policy; scaled Int cents also work. This example rounds tax before adding it. Run it with `ms test cents.ms`:
+Decimal imposes no currency policy; scaled Int cents also work. This example rounds tax before adding it. Run it with `mn test cents.mn`:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    Decimal from "@std/math/decimal.ms",
-    expect_equal from "@std/test/test.ms",
+    Decimal from "@std/math/decimal.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 fn amount_text() String! {
@@ -212,6 +212,6 @@ Booleans drive [if](../control-flow/conditionals.md) and [while](../control-flow
 
 ## Durations
 
-`500.milliseconds()`, `2.seconds()`, and `2.minutes()` are `Duration` values, built by methods of `Int`. A `Duration` is a signed 64-bit nanosecond count (`2.seconds()` is 2,000,000,000), and Duration arithmetic checks overflow. `@std/time.ms` also exports `nanoseconds`, `microseconds`, `milliseconds`, `seconds`, `minutes`, and `hours` as functions (`sleep(seconds(2))`); all take `Int` and fault when the nanosecond count overflows. Interpolating a `Duration` or calling `to_string()` gives human text such as `1m30.5s`, `250ms`, or `0s`.
+`500.milliseconds()`, `2.seconds()`, and `2.minutes()` are `Duration` values, built by methods of `Int`. A `Duration` is a signed 64-bit nanosecond count (`2.seconds()` is 2,000,000,000), and Duration arithmetic checks overflow. `@std/time.mn` also exports `nanoseconds`, `microseconds`, `milliseconds`, `seconds`, `minutes`, and `hours` as functions (`sleep(seconds(2))`); all take `Int` and fault when the nanosecond count overflows. Interpolating a `Duration` or calling `to_string()` gives human text such as `1m30.5s`, `250ms`, or `0s`.
 
-Use `monotonic()` from `@std/time.ms` to read an `Instant` for measuring elapsed time. An instant records a clock domain and a nanosecond tick; compare readings from the same domain, since crossing domains faults. Duration and Instant have no arithmetic operators: use `add`, `subtract`, `shift` and `difference`, which check overflow.
+Use `monotonic()` from `@std/time.mn` to read an `Instant` for measuring elapsed time. An instant records a clock domain and a nanosecond tick; compare readings from the same domain, since crossing domains faults. Duration and Instant have no arithmetic operators: use `add`, `subtract`, `shift` and `difference`, which check overflow.

@@ -1,4 +1,4 @@
-<DIR>/main.ms:2:12: parse: source must be valid UTF-8; re-save the file with UTF-8 encoding
+<DIR>/main.mn:2:12: parse: source must be valid UTF-8; re-save the file with UTF-8 encoding
    |
  2 |     print("� bad")
    |            ^

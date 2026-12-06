@@ -13,8 +13,8 @@ This function reads a file and closes its handle on every exit:
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    Bytes from "@std/bytes.ms",
-    open from "@std/os/fs.ms",
+    Bytes from "@std/bytes.mn",
+    open from "@std/os/fs.mn",
 )
 
 fn read_head(path String) Bytes?! {
@@ -45,7 +45,7 @@ A binding is closed unless something takes the resource from it. Returning it, p
 
 To close earlier than the end of the scope, call `close()`. `close` is a `move` method, so the call moves the binding: the scope end does not close it again, and a later use of the name is a use after move. Closing a file early is a common case; handle the `Result` with `?` or `void`.
 
-<!-- manuscript-example: {"mode":"fragment","context":"import open from \"@std/os/fs.ms\"\n\nfn slow_work(head List[String]) Void {\n    return\n}","given":["path String"]} -->
+<!-- manuscript-example: {"mode":"fragment","context":"import open from \"@std/os/fs.mn\"\n\nfn slow_work(head List[String]) Void {\n    return\n}","given":["path String"]} -->
 ```manuscript
 file := open(path)?
 head := file.read_lines(max_lines: 1)?
@@ -55,7 +55,7 @@ slow_work(head)
 
 `close` returns `Void!`, so a failed close is returned or faults rather than lost. Flush buffered streams first (`output.flush()?`) so delivery errors can be handled.
 
-`ms check --only lint` reports **MSL114** when a resource closed at scope end has an uncalled `flush` or `commit`. A `FileHandle` is not reported: its writes go straight to the OS, close does not need a flush, and `sync` (fsync) only adds durability. There are no enter or error-suppression hooks.
+`mn check --only lint` reports **MSL114** when a resource closed at scope end has an uncalled `flush` or `commit`. A `FileHandle` is not reported: its writes go straight to the OS, close does not need a flush, and `sync` (fsync) only adds durability. There are no enter or error-suppression hooks.
 
 ## Close a resource explicitly
 
@@ -65,7 +65,7 @@ Flush before closing when you need the destination to catch up or need to handle
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import WriteStream from "@std/io/io.ms"
+import WriteStream from "@std/io/io.mn"
 
 fn finish(move output WriteStream[String]) Void! {
     output.flush()?
@@ -100,11 +100,11 @@ Returning an owned resource transfers its cleanup duty to the caller: the exitin
 
 ## Observe the order
 
-Save as `cleanup.ms` and run `ms run cleanup.ms`. The small resource below prints when it closes:
+Save as `cleanup.mn` and run `mn run cleanup.mn`. The small resource below prints when it closes:
 
 <!-- manuscript-example: {"mode":"run","stdout":"work\nclose second\nclose first\n"} -->
 ```manuscript
-import Closeable from "@std/core.ms"
+import Closeable from "@std/core.mn"
 
 type Tracked {
     name String

@@ -458,9 +458,9 @@ Read commands from stdin, keep the state in one record, and give each command a 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    stdin from "@std/io/io.ms",
-    lines from "@std/io/steps.ms",
-    collect from "@std/io/streams.ms",
+    stdin from "@std/io/io.mn",
+    lines from "@std/io/steps.mn",
+    collect from "@std/io/streams.mn",
 )
 
 type Shop {
@@ -586,9 +586,9 @@ Standard input, files and sockets are streams. `stdin() | lines | collect(null)?
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    stdin from "@std/io/io.ms",
-    lines from "@std/io/steps.ms",
-    collect from "@std/io/streams.ms",
+    stdin from "@std/io/io.mn",
+    lines from "@std/io/steps.mn",
+    collect from "@std/io/streams.mn",
 )
 
 fn word_counts(text List[String]) Map[String, Int] {
@@ -618,9 +618,9 @@ fn main() Void! {
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    parse, stringify from "@std/data/json.ms",
-    arguments from "@std/os/env.ms",
-    read_file from "@std/os/fs.ms",
+    parse, stringify from "@std/data/json.mn",
+    arguments from "@std/os/env.mn",
+    read_file from "@std/os/fs.mn",
 )
 
 type Config {
@@ -629,7 +629,7 @@ type Config {
     tags List[String] = []
 }
 
-// ms: allow_effect std.fs.read
+// mn: allow_effect std.fs.read
 fn load(path String) Config! {
     bytes := read_file(path, max_bytes: 65536).wait()?
     text := ok_or(bytes.decode_utf8(), Error(f"{path} is not UTF-8", kind: "EBADMSG"))?
@@ -654,14 +654,14 @@ A value that owns a resource (a file, a socket) closes when its scope ends, on e
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    lines from "@std/io/steps.ms",
-    collect from "@std/io/streams.ms",
-    open from "@std/os/fs.ms",
+    lines from "@std/io/steps.mn",
+    collect from "@std/io/streams.mn",
+    open from "@std/os/fs.mn",
 )
 
-// ms: allow_effect std.fs.read
-// ms: allow_effect std.fs.write
-// ms: allow_effect std.clock.read
+// mn: allow_effect std.fs.read
+// mn: allow_effect std.fs.write
+// mn: allow_effect std.clock.read
 fn count_orders(path String) Int! {
     file := open(path)?
     rows := collect(file.reader()? | lines)?
@@ -685,15 +685,15 @@ A call that waits (reading a file, a request) returns a Promise that is already 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    wait_all from "@std/concurrency/promise.ms",
-    read_file from "@std/os/fs.ms",
+    wait_all from "@std/concurrency/promise.mn",
+    read_file from "@std/os/fs.mn",
 )
 
 fn count_rows(text String) Int {
     return text.split("\n").filter(line => not line.is_empty()).length()
 }
 
-// ms: allow_effect std.fs.read
+// mn: allow_effect std.fs.read
 fn run(paths List[String]) Int! {
     reads := paths.map(path => read_file(path))
     files := wait_all(reads)?
@@ -715,11 +715,11 @@ fn main() Void! {
 
 ## 13. Test next to the code
 
-A `test "name" { ... }` block sits in the same file and runs with `ms test`. Test the rules where a mistake costs something, with `expect_equal(actual, expected)?`.
+A `test "name" { ... }` block sits in the same file and runs with `mn test`. Test the rules where a mistake costs something, with `expect_equal(actual, expected)?`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 fn shipping(subtotal Int) Int {
     if subtotal >= 4000 {

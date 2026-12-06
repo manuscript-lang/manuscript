@@ -1,10 +1,10 @@
 # Validation
 
-`ms check <file.ms|ms.toml>` runs three steps: types, fmt and lint. `--test` also runs the tests; `--only types|fmt|lint` runs one step. Lint warnings (an unused import, a missing effect permission) pass unless `--deny-warnings` is given. `--fix` (with `--only types` or `--only lint`) applies machine repairs in place; `ms fmt` formats. `ms run app.ms -- args` runs a program, `ms test` runs `test` blocks, `ms bench` runs `bench` blocks. Inside a project the target defaults to `./ms.toml`. `ms help <code>` explains a diagnostic code; `--json` is for programs that parse the result.
+`mn check <file.mn|mn.toml>` runs three steps: types, fmt and lint. `--test` also runs the tests; `--only types|fmt|lint` runs one step. Lint warnings (an unused import, a missing effect permission) pass unless `--deny-warnings` is given. `--fix` (with `--only types` or `--only lint`) applies machine repairs in place; `mn fmt` formats. `mn run app.mn -- args` runs a program, `mn test` runs `test` blocks, `mn bench` runs `bench` blocks. Inside a project the target defaults to `./mn.toml`. `mn help <code>` explains a diagnostic code; `--json` is for programs that parse the result.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 fn twice(value Int) Int => value * 2
 
@@ -113,6 +113,6 @@ fn main() Void! {
 }
 ```
 
-`--fix` and `ms fmt` rewrite the file: several imports become one `import (` block listing `Name, Other from "path.ms",` entries, and a one-line `if c { ... }` body collapses to `if c { return x }`. Date-only values use `CalendarDate` (`calendar_date(y, m, d)?` and `parse_date("YYYY-MM-DD")?` from `@std/time.ms`). Effect names you will meet: `std.console.write`, `std.fs.read`, `std.fs.write`, `std.clock.read`, `std.env.read`.
+`--fix` and `mn fmt` rewrite the file: several imports become one `import (` block listing `Name, Other from "path.mn",` entries, and a one-line `if c { ... }` body collapses to `if c { return x }`. Date-only values use `CalendarDate` (`calendar_date(y, m, d)?` and `parse_date("YYYY-MM-DD")?` from `@std/time.mn`). Effect names you will meet: `std.console.write`, `std.fs.read`, `std.fs.write`, `std.clock.read`, `std.env.read`.
 
-Tests live in `test` blocks beside each module; the root `test.ms` from `ms init` is for cross-module checks. Compare whole strings in `expect_equal(actual, expected)?`: `expect_equal(out.contains(x), true)?` hides the output. Benchmarks are `bench "name" { ... }` blocks; the body is one iteration: end it with a bare value (or a call) so the work cannot be removed, and read inputs from a fixture (`fn make_fixture() T`, read as `fixture`) so constants are not folded. A test that needs a file uses `dir := temporary("prefix")?` from `@std/os/fs.ms` and `dir.path()`.
+Tests live in `test` blocks beside each module; the root `test.mn` from `mn init` is for cross-module checks. Compare whole strings in `expect_equal(actual, expected)?`: `expect_equal(out.contains(x), true)?` hides the output. Benchmarks are `bench "name" { ... }` blocks; the body is one iteration: end it with a bare value (or a call) so the work cannot be removed, and read inputs from a fixture (`fn make_fixture() T`, read as `fixture`) so constants are not folded. A test that needs a file uses `dir := temporary("prefix")?` from `@std/os/fs.mn` and `dir.path()`.

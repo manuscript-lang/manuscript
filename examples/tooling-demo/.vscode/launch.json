@@ -3,6 +3,6 @@
   "configurations": [{
     "type": "manuscript", "request": "launch",
     "name": "Manuscript source debugger",
-    "program": "${workspaceFolder}/ms.toml"
+    "program": "${workspaceFolder}/mn.toml"
   }]
 }

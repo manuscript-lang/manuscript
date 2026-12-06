@@ -1,6 +1,6 @@
 # net/url moved from C to Manuscript (2026-11-25)
 
-Change: the seven `msstd_url_*` natives (`runtime/std/url*.c`, 1,244 lines of C) became `stdlib/net/url.ms`. Proposal: [pure codecs in Manuscript](../../../design/proposals/pure-codecs-in-manuscript.md).
+Change: the seven `msstd_url_*` natives (`runtime/std/url*.c`, 1,244 lines of C) became `stdlib/net/url.mn`. Proposal: [pure codecs in Manuscript](../../../design/proposals/pure-codecs-in-manuscript.md).
 Baseline: `4ebec175`, built in a separate worktree. After: this branch. Same program, both builds from the same preset, same shared 4-core Linux x86-64 VM, no other build running, 15 alternating runs each, 100000 rounds over three URLs (`parse` of each, or `format` of each parsed URL). Wall time in ms for the whole run; min and median.
 
 | operation | before (C) min / median | after (Manuscript) min / median | ratio (min / median) |

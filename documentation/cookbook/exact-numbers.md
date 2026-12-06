@@ -9,13 +9,13 @@ weight = 10
 
 ## Numbers beyond Int
 
-Save as `big.ms`. `BigInt` never overflows. Both operands of an operator must be `BigInt`, so convert an `Int` with `big_int_of_int`. `BigRat` is an exact fraction in lowest terms: arithmetic uses named methods (`add`, `subtract`, `multiply`, `divide`), never rounds, and two equal values compare equal. `to_fixed(digits)` rounds only when you ask for text.
+Save as `big.mn`. `BigInt` never overflows. Both operands of an operator must be `BigInt`, so convert an `Int` with `big_int_of_int`. `BigRat` is an exact fraction in lowest terms: arithmetic uses named methods (`add`, `subtract`, `multiply`, `divide`), never rounds, and two equal values compare equal. `to_fixed(digits)` rounds only when you ask for text.
 
 <!-- manuscript-example: {"mode":"run","stdout":"15511210043330985984000000\n1\n0.30\n"} -->
 ```manuscript
 import (
-    parse_rat from "@std/math/big.ms",
-    BigInt, big_int_of_int from "@std/math/math.ms",
+    parse_rat from "@std/math/big.mn",
+    BigInt, big_int_of_int from "@std/math/math.mn",
 )
 
 fn factorial(n Int) BigInt {

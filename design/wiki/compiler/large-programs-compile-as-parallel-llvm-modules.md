@@ -11,9 +11,9 @@
 
 ## What is left is IR volume
 
-After the split, Release `ms test` time follows the LLVM input size, not the thread count (O2 against O3 and llc flags change nothing). Test bodies dominated it: each inlined `expect_equal` copied its failure path (about 350 IR lines per call), so a 534-line fixture produced 22 MB. A `test` block runs once, so lowering sets `MirFunc.runs_once` on it (not on `bench`) and the inliner uses the Debug threshold for call sites in it. Router test Release 5.4 s to 3.0 s, `json` 1.64 to 1.19 s, `fs` 2.17 to 1.07 s, Debug unchanged (Rust, Release: 3.07 s).
+After the split, Release `mn test` time follows the LLVM input size, not the thread count (O2 against O3 and llc flags change nothing). Test bodies dominated it: each inlined `expect_equal` copied its failure path (about 350 IR lines per call), so a 534-line fixture produced 22 MB. A `test` block runs once, so lowering sets `MirFunc.runs_once` on it (not on `bench`) and the inliner uses the Debug threshold for call sites in it. Router test Release 5.4 s to 3.0 s, `json` 1.64 to 1.19 s, `fs` 2.17 to 1.07 s, Debug unchanged (Rust, Release: 3.07 s).
 
-Module size: 64 KiB of function text per module (`UNIT_BYTES`), measured on 4 cores: `ms build` of `bench/perf/suite/jsonrt` Release 0.36 s to 0.22 s (Rust 0.25 s), Debug 0.28 s to 0.175 s; 32 KiB gained nothing more, and 256 KiB left such programs as one module.
+Module size: 64 KiB of function text per module (`UNIT_BYTES`), measured on 4 cores: `mn build` of `bench/perf/suite/jsonrt` Release 0.36 s to 0.22 s (Rust 0.25 s), Debug 0.28 s to 0.175 s; 32 KiB gained nothing more, and 256 KiB left such programs as one module.
 
 ## One huge function still compiles on one thread
 

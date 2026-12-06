@@ -12,7 +12,7 @@ Built, 2026-11-23: params and fresh locals in #6732, every `var` record in a cel
 
 ## Problem
 
-yaml parse, `ms test` build (task-starting programs, `ci` preset, `/tmp/h/frames.sh` over `objdump`), frames before:
+yaml parse, `mn test` build (task-starting programs, `ci` preset, `/tmp/h/frames.sh` over `objdump`), frames before:
 
 | Function | Before | After | What filled it |
 | --- | --- | --- | --- |

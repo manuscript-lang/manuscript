@@ -16,9 +16,9 @@ There is one stream type for memory and for waiting sources. A source that touch
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import (
-    Bytes from "@std/bytes.ms",
-    ReadStream from "@std/io/io.ms",
-    lines from "@std/io/steps.ms",
+    Bytes from "@std/bytes.mn",
+    ReadStream from "@std/io/io.mn",
+    lines from "@std/io/steps.mn",
 )
 
 fn count_errors(move input ReadStream[Bytes]) Int! {
@@ -45,7 +45,7 @@ fn count_errors(move input ReadStream[Bytes]) Int! {
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import WriteStream from "@std/io/io.ms"
+import WriteStream from "@std/io/io.mn"
 
 fn dump(rows List[String], var out WriteStream[String]) Void! {
     for row in rows {
@@ -57,16 +57,16 @@ fn dump(rows List[String], var out WriteStream[String]) Void! {
 
 ## Pipelines
 
-Each step in `@std/io/steps.ms` takes its input first and by move, so a pipeline is the `|` operator and a reusable pipeline is an ordinary function. A step pulls its input only inside its own `next`, so a slow consumer slows every step and the source, and nothing reads ahead:
+Each step in `@std/io/steps.mn` takes its input first and by move, so a pipeline is the `|` operator and a reusable pipeline is an ordinary function. A step pulls its input only inside its own `next`, so a slow consumer slows every step and the source, and nothing reads ahead:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    Bytes from "@std/bytes.ms",
-    ReadStream from "@std/io/io.ms",
-    filter, lines, map from "@std/io/steps.ms",
-    collect, from_bytes from "@std/io/streams.ms",
-    expect_equal from "@std/test/test.ms",
+    Bytes from "@std/bytes.mn",
+    ReadStream from "@std/io/io.mn",
+    filter, lines, map from "@std/io/steps.mn",
+    collect, from_bytes from "@std/io/streams.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 fn line_lengths(move input ReadStream[Bytes]) ReadStream[Int] {
@@ -104,14 +104,14 @@ To change a stream item by item with a step that may emit zero or more outputs, 
 
 A `Pipe[T]` is an in-memory stream between promises: any number of writers, one reader, values whole and in order.
 
-Save as `pipe_test.ms` and run `ms test pipe_test.ms`:
+Save as `pipe_test.mn` and run `mn test pipe_test.mn`:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
 import (
-    Promise, promise from "@std/concurrency/promise.ms",
-    WriteStream, pipe from "@std/io/io.ms",
-    expect_equal from "@std/test/test.ms",
+    Promise, promise from "@std/concurrency/promise.mn",
+    WriteStream, pipe from "@std/io/io.mn",
+    expect_equal from "@std/test/test.mn",
 )
 
 fn send_numbers(var out WriteStream[Int]) Void! {

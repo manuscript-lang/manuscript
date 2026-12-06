@@ -1,0 +1,1190 @@
+// mn: allow_effect ffi
+
+// Packed SoA MIR -> Cranelift native object emitter (Debug backend).
+import (
+	Bytes from "@std/bytes.mn",
+
+	declare_internal_sig,
+	has_sret,
+	is_scalar_ty,
+	same_abi_ty,
+	type_layout from "./cl_abi.mn",
+	ClDataTable,
+	emit_static_data,
+	emit_static_data_cgu,
+	emit_static_data_common from "./cl_data.mn",
+	CL_BAND,
+	CL_EQ,
+	CL_EXPORT,
+	CL_F32,
+	CL_F64,
+	CL_FGT,
+	CL_FLT,
+	CL_I16,
+	CL_I32,
+	CL_I64,
+	CL_I8,
+	CL_IMPORT,
+	CL_LOCAL,
+	CL_NOTRAP_ALIGNED,
+	CL_SGT,
+	CL_SLT,
+	CL_UGT,
+	CL_ULT,
+	ms_cl_binary,
+	ms_cl_block_new,
+	ms_cl_block_param,
+	ms_cl_brif,
+	ms_cl_call,
+	ms_cl_cold,
+	ms_cl_copy,
+	ms_cl_data_addr,
+	ms_cl_declare_data,
+	ms_cl_declare_func,
+	ms_cl_dwarf_dir,
+	ms_cl_dwarf_file,
+	ms_cl_enter,
+	ms_cl_entry,
+	ms_cl_error,
+	ms_cl_fcmp,
+	ms_cl_fill,
+	ms_cl_finish,
+	ms_cl_fn_begin,
+	ms_cl_fn_end,
+	ms_cl_fn_error,
+	ms_cl_fn_free,
+	ms_cl_fn_new,
+	ms_cl_free,
+	ms_cl_func_name,
+	ms_cl_icmp,
+	ms_cl_iconst,
+	ms_cl_jump,
+	ms_cl_last_error,
+	ms_cl_load,
+	ms_cl_load_mem,
+	ms_cl_new,
+	ms_cl_ret,
+	ms_cl_seal_all,
+	ms_cl_select from "./cl_ffi.mn",
+	emit_cl_glue_funcs from "./cl_glue.mn",
+	ClFnCx,
+	alloc_slot_addr,
+	emit_inst,
+	emit_sort_thunk_bodies,
+	emit_term,
+	load_val,
+	store_val,
+	unwinding_address,
+	zero_val from "./cl_inst.mn",
+	CL_NO_RET,
+	ClRt,
+	LineTable,
+	build_line_table,
+	cl_rt_new,
+	emit_cmp_str_body,
+	emit_entry_wrapper,
+	emit_native_closure_bodies,
+	emit_srcloc_span,
+	rt_declare,
+	sort_thunk from "./cl_rt.mn",
+	define_tables, define_tables_for from "./cl_tables.mn",
+	MirCguPlan, cgu_sort_cmp_sym from "@mir/cgu.mn",
+	display_fn_name from "@mir/display.mn",
+	MIR_TY_BOOL,
+	MIR_TY_BYTES,
+	MIR_TY_ENUM_BASE,
+	MIR_TY_FLOAT32,
+	MIR_TY_FLOAT64,
+	MIR_TY_INT,
+	MIR_TY_INT16,
+	MIR_TY_INT32,
+	MIR_TY_INT8,
+	MIR_TY_LIST_BASE,
+	MIR_TY_STRING,
+	MIR_TY_STRUCT_BASE,
+	MIR_TY_UINT16,
+	MIR_TY_UINT32,
+	MIR_TY_UINT64,
+	MIR_TY_UINT8,
+	MIR_TY_VOID,
+	MOP_BCONST,
+	MOP_DROP,
+	MOP_FCONST,
+	MOP_FIELD_GET,
+	MOP_FIELD_SET,
+	MOP_ICONST,
+	MOP_LIST_SORT_CMP,
+	MOP_LOCAL_ADDR,
+	MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE,
+	MOP_SCONST,
+	MOP_STR_SCALAR_AT,
+	MOP_UNWINDING,
+	MirFunc,
+	MirModule,
+	mir_scope_of from "@mir/mir.mn",
+)
+
+fn find_concrete_method(module MirModule, name String) Int {
+	for i in 0..module.funcs.length() {
+		f := module.funcs[i]
+		if f.name == name and not f.is_extern and not f.blocks.is_empty() {
+			return i
+		}
+	}
+
+	return -1
+}
+
+fn emit_thunk_return_zero(b UInt64, module MirModule, ret_type, sret_p UInt32) Void {
+	empty List[UInt32] := []
+
+	if ret_type == MIR_TY_VOID {
+		ms_cl_ret(b, empty)
+		return
+	}
+
+	if has_sret(ret_type) {
+		lay := type_layout(module, ret_type)
+		if lay.size > 0 { ms_cl_fill(b, sret_p, 0, lay.size) }
+		ms_cl_ret(b, empty)
+		return
+	}
+
+	ms_cl_ret(b, [zero_val(b, module, ret_type)])
+}
+
+fn emit_iface_thunks(
+	b UInt64,
+	module MirModule,
+	dt ClDataTable,
+	var rt ClRt,
+	fn_ids List[UInt32],
+) String? {
+	empty List[UInt32] := []
+
+	for vt in dt.vtables {
+		iface := module.structs[vt.isid.to_int()]
+
+		for mi in 0..vt.thunk_ids.length() {
+			mf := module.funcs[iface.iface_methods[mi].to_int()]
+			ms_cl_fn_begin(b, vt.thunk_ids[mi])
+
+			ent := ms_cl_entry(b)
+			ret_sret := has_sret(mf.ret_type)
+			sret_p UInt32 := if ret_sret { ms_cl_block_param(b, ent, 0) } else { 0 }
+			p_off UInt32 := if ret_sret { 1 } else { 0 }
+			self_ptr := ms_cl_block_param(b, ent, p_off)
+			sep := mf.name.last_index_of("__") or -1
+			mname := if sep >= 0 {
+				mf.name.slice(sep + 2, mf.name.length())
+			} else {
+				mf.name.clone()
+			}
+
+			if vt.cty == MIR_TY_BYTES and mname == "as_bytes" {
+				cfn := rt_declare(rt, "msrt_bytes_copy", [CL_I64, CL_I64], CL_NO_RET)
+				_r := ms_cl_call(b, cfn, [self_ptr, sret_p], 0)
+				ms_cl_ret(b, empty)
+			} else if vt.cty == MIR_TY_STRING and mname == "as_bytes" {
+				vfn := rt_declare(
+					rt,
+					"msrt_string_to_bytes",
+					[CL_I64, CL_I64],
+					CL_NO_RET,
+				)
+				_r := ms_cl_call(b, vfn, [self_ptr, sret_p], 0)
+				ms_cl_ret(b, empty)
+			} else if (
+				mname == "compare"
+				and mf.param_count == 2
+				and mf.ret_type == MIR_TY_INT
+				and mf.local_types[1] == MIR_TY_STRUCT_BASE + vt.isid
+				and (
+					vt.cty == MIR_TY_INT
+					or vt.cty == MIR_TY_INT8
+					or vt.cty == MIR_TY_INT16
+					or vt.cty == MIR_TY_INT32
+					or vt.cty == MIR_TY_UINT8
+					or vt.cty == MIR_TY_UINT16
+					or vt.cty == MIR_TY_UINT32
+					or vt.cty == MIR_TY_UINT64
+					or vt.cty == MIR_TY_BOOL
+					or vt.cty == MIR_TY_FLOAT32
+					or vt.cty == MIR_TY_FLOAT64
+					or vt.cty == MIR_TY_STRING
+				)
+			) {
+				other_iface_p := ms_cl_block_param(b, ent, p_off + 1)
+				other_ptr := ms_cl_load_mem(
+					b,
+					CL_I64,
+					CL_NOTRAP_ALIGNED,
+					other_iface_p,
+					0,
+				)
+
+				if vt.cty == MIR_TY_STRING {
+					cfn := rt_declare(
+						rt,
+						"msrt_string_compare",
+						[CL_I64, CL_I64],
+						CL_I64,
+					)
+					rets := ms_cl_call(b, cfn, [self_ptr, other_ptr], 1)
+					ms_cl_ret(b, rets)
+				} else if vt.cty == MIR_TY_FLOAT32 or vt.cty == MIR_TY_FLOAT64 {
+					fty := if vt.cty == MIR_TY_FLOAT32 { CL_F32 } else { CL_F64 }
+					va := ms_cl_load_mem(b, fty, CL_NOTRAP_ALIGNED, self_ptr, 0)
+					vb := ms_cl_load_mem(b, fty, CL_NOTRAP_ALIGNED, other_ptr, 0)
+					lt := ms_cl_fcmp(b, CL_FLT, va, vb)
+					gt := ms_cl_fcmp(b, CL_FGT, va, vb)
+					g1 := ms_cl_select(
+						b,
+						gt,
+						ms_cl_iconst(b, CL_I64, 1),
+						ms_cl_iconst(b, CL_I64, 0),
+					)
+					res := ms_cl_select(b, lt, ms_cl_iconst(b, CL_I64, -1), g1)
+					ms_cl_ret(b, [res])
+				} else {
+					ity := if (
+						vt.cty == MIR_TY_INT8
+						or vt.cty == MIR_TY_UINT8
+						or vt.cty == MIR_TY_BOOL
+					) {
+						CL_I8
+					} else if vt.cty == MIR_TY_INT16 or vt.cty == MIR_TY_UINT16 {
+						CL_I16
+					} else if vt.cty == MIR_TY_INT32 or vt.cty == MIR_TY_UINT32 {
+						CL_I32
+					} else {
+						CL_I64
+					}
+					is_signed := (
+						vt.cty == MIR_TY_INT
+						or vt.cty == MIR_TY_INT8
+						or vt.cty == MIR_TY_INT16
+						or vt.cty == MIR_TY_INT32
+					)
+					va := ms_cl_load_mem(b, ity, CL_NOTRAP_ALIGNED, self_ptr, 0)
+					vb := ms_cl_load_mem(b, ity, CL_NOTRAP_ALIGNED, other_ptr, 0)
+					lt := ms_cl_icmp(b, if is_signed { CL_SLT } else { CL_ULT }, va, vb)
+					gt := ms_cl_icmp(b, if is_signed { CL_SGT } else { CL_UGT }, va, vb)
+					g1 := ms_cl_select(
+						b,
+						gt,
+						ms_cl_iconst(b, CL_I64, 1),
+						ms_cl_iconst(b, CL_I64, 0),
+					)
+					res := ms_cl_select(b, lt, ms_cl_iconst(b, CL_I64, -1), g1)
+					ms_cl_ret(b, [res])
+				}
+			} else {
+				var cfi = find_concrete_method(
+					module,
+					f"__iface_bi_{vt.cty}_{vt.isid}_{mi}",
+				)
+
+				if (
+					cfi < 0
+					and vt.cty >= MIR_TY_STRUCT_BASE
+					and vt.cty < MIR_TY_ENUM_BASE
+				) {
+					cs_name := (
+						module
+						.structs[
+							(
+								vt.cty
+								- MIR_TY_STRUCT_BASE
+							).to_int()
+						]
+						.name
+					)
+					cfi = find_concrete_method(module, f"{cs_name}__{mname}")
+				}
+
+				if (
+					cfi < 0
+					and vt.cty >= MIR_TY_ENUM_BASE
+					and vt.cty < MIR_TY_LIST_BASE
+				) {
+					ce_name := module.enums[(vt.cty - MIR_TY_ENUM_BASE).to_int()].name
+					cfi = find_concrete_method(module, f"{ce_name}__{mname}")
+				}
+
+				if cfi >= 0 {
+					cf := module.funcs[cfi]
+					var cargs = List[UInt32]()
+					var c_sret UInt32 = 0
+
+					if has_sret(cf.ret_type) {
+						c_sret = alloc_slot_addr(b, module, cf.ret_type)
+						cargs.append(c_sret)
+					}
+
+					c_is_var := not cf.param_is_var.is_empty() and cf.param_is_var[0]
+
+					if not c_is_var and is_scalar_ty(vt.cty) {
+						cargs.append(load_val(b, module, vt.cty, self_ptr, 0))
+					} else {
+						cargs.append(self_ptr)
+					}
+
+					for pi in 1..cf.param_count.to_int() {
+						cpty := cf.local_types[pi]
+
+						if (
+							pi < mf.param_count.to_int()
+							and mf.local_types[
+								pi
+							] == MIR_TY_STRUCT_BASE + vt.isid
+							and cpty == vt.cty
+						) {
+							iface_p := ms_cl_block_param(
+								b,
+								ent,
+								p_off + (
+									pi.to_uint32()
+									or 0
+								),
+							)
+
+							if mname == "equals" and mf.ret_type == MIR_TY_BOOL {
+								other_vt_raw := ms_cl_load_mem(
+									b,
+									CL_I64,
+									CL_NOTRAP_ALIGNED,
+									iface_p,
+									8,
+								)
+								other_vt := ms_cl_binary(
+									b,
+									CL_BAND,
+									other_vt_raw,
+									ms_cl_iconst(
+										b,
+										CL_I64,
+										-2,
+									),
+								)
+								self_vt := ms_cl_data_addr(b, vt.data_id)
+								same_vt := ms_cl_icmp(b, CL_EQ, other_vt, self_vt)
+								ok_blk := ms_cl_block_new(b)
+								ne_blk := ms_cl_block_new(b)
+								ms_cl_brif(b, same_vt, ok_blk, empty, ne_blk, empty)
+								ms_cl_enter(b, ne_blk)
+								ms_cl_ret(b, [ms_cl_iconst(b, CL_I8, 0)])
+								ms_cl_enter(b, ok_blk)
+							}
+
+							other_ptr := ms_cl_load_mem(
+								b,
+								CL_I64,
+								CL_NOTRAP_ALIGNED,
+								iface_p,
+								0,
+							)
+							p_is_var := (
+								pi < cf.param_is_var.length()
+								and cf.param_is_var[pi]
+							)
+
+							if not p_is_var and is_scalar_ty(cpty) {
+								cargs.append(load_val(b, module, cpty, other_ptr, 0))
+							} else {
+								cargs.append(other_ptr)
+							}
+						} else if (
+							pi < mf.param_count.to_int()
+							and same_abi_ty(
+								module,
+								mf.local_types[pi],
+								cpty,
+							)
+						) {
+							cargs.append(
+								ms_cl_block_param(
+									b,
+									ent,
+									p_off + (
+										pi.to_uint32()
+										or 0
+									),
+								)
+							)
+						} else {
+							cargs.append(zero_val(b, module, cpty))
+						}
+					}
+
+					if has_sret(cf.ret_type) {
+						_r := ms_cl_call(b, fn_ids[cfi], cargs, 0)
+
+						if ret_sret and same_abi_ty(module, cf.ret_type, mf.ret_type) {
+							lay := type_layout(module, mf.ret_type)
+							if lay.size > 0 { ms_cl_copy(b, sret_p, c_sret, lay.size) }
+							ms_cl_ret(b, empty)
+						} else {
+							emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
+						}
+					} else if cf.ret_type == MIR_TY_VOID {
+						_r := ms_cl_call(b, fn_ids[cfi], cargs, 0)
+						emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
+					} else {
+						rets := ms_cl_call(b, fn_ids[cfi], cargs, 1)
+
+						if (
+							mf.ret_type != MIR_TY_VOID
+							and not ret_sret
+							and same_abi_ty(
+								module,
+								cf.ret_type,
+								mf.ret_type,
+							)
+						) {
+							ms_cl_ret(b, [rets[0]])
+						} else {
+							emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
+						}
+					}
+				} else {
+					emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
+				}
+			}
+
+			ms_cl_seal_all(b)
+			if ms_cl_fn_end(b) != 0 {
+				return f"cranelift thunk `{mf.name}` failed: {ms_cl_fn_error(b)}"
+			}
+		}
+	}
+
+	return null
+}
+
+fn compute_borrow_loads(f MirFunc) List[Bool] {
+	n := f.ops.length()
+	var out = [false].repeated(n)
+	if n == 0 { return out }
+
+	var uses = [0].repeated(n)
+
+	for j in 0..n {
+		op := f.ops[j]
+
+		if (
+			op != MOP_LOCAL_LOAD
+			and op != MOP_LOCAL_ADDR
+			and op != MOP_LOCAL_STORE
+			and op != MOP_FIELD_SET
+			and op != MOP_DROP
+			and op != MOP_ICONST
+			and op != MOP_FCONST
+			and op != MOP_SCONST
+			and op != MOP_BCONST
+		) {
+			av := f.a[j].to_int()
+			if av < n { uses[av] += 1 }
+		}
+
+		if op != MOP_FIELD_GET {
+			bv := f.b[j].to_int()
+			if bv < n { uses[bv] += 1 }
+		}
+	}
+
+	for ev in f.extra {
+		ei := ev.to_int()
+		if ei < n { uses[ei] += 1 }
+	}
+
+	for blk in f.blocks {
+		if blk.insts.length() < 2 { continue }
+
+		for k in 0..(blk.insts.length() - 1) {
+			i := blk.insts[k].to_int()
+			next_i := blk.insts[k + 1].to_int()
+
+			if (
+				f.ops[i] == MOP_LOCAL_LOAD
+				and f.ops[next_i] == MOP_FIELD_GET
+				and f.a[next_i].to_int() == i
+				and uses[i] == 1
+			) {
+				lid := f.a[i].to_int()
+				if (
+					lid < f.local_types.length()
+					and f.local_types[lid] != MIR_TY_VOID
+					and not is_scalar_ty(f.local_types[lid])
+				) {
+					out[i] = true
+				}
+			}
+		}
+	}
+
+	return out
+}
+
+fn emit_cl_func(
+	b UInt64,
+	module MirModule,
+	f MirFunc,
+	f_idx Int,
+	dt ClDataTable,
+	var rt ClRt,
+	fn_ids List[UInt32],
+	my_id UInt32,
+	tables List[LineTable],
+	use_file_map Bool = false,
+	file_map Map[Int, Int] = Map[Int, Int](),
+) String? {
+	ms_cl_fn_begin(b, my_id)
+
+	ent := ms_cl_entry(b)
+	empty List[UInt32] := []
+	ret_sret := has_sret(f.ret_type)
+	sret_ptr UInt32 := if ret_sret { ms_cl_block_param(b, ent, 0) } else { 0 }
+	p_off UInt32 := if ret_sret { 1 } else { 0 }
+	var readonly_params = (0..f.local_types.length()).map(
+		l => (
+			l < f.param_count.to_int()
+			and not (l < f.param_is_var.length() and f.param_is_var[l])
+			and not (l < f.local_is_ptr.length() and f.local_is_ptr[l])
+			and f.local_types[l] != MIR_TY_VOID
+			and not is_scalar_ty(f.local_types[l])
+		)
+	)
+
+	for ii in 0..f.ops.length() {
+		op := f.ops[ii]
+
+		if (
+			op == MOP_LOCAL_STORE
+			or op == MOP_LOCAL_ADDR
+			or op == MOP_FIELD_SET
+			or op == MOP_DROP
+		) {
+			lid := f.a[ii].to_int()
+			if lid < readonly_params.length() { readonly_params[lid] = false }
+		}
+	}
+
+	var local_ptrs = List[UInt32]()
+
+	for l in 0..f.local_types.length() {
+		is_var := l < f.param_is_var.length() and f.param_is_var[l]
+		is_ptr := l < f.local_is_ptr.length() and f.local_is_ptr[l]
+
+		if is_var or readonly_params[l] {
+			local_ptrs.append(ms_cl_block_param(b, ent, p_off + (l.to_uint32() or 0)))
+		} else if is_ptr {
+			local_ptrs.append(alloc_slot_addr(b, module, MIR_TY_INT))
+		} else if f.local_types[l] == MIR_TY_VOID {
+			local_ptrs.append(0)
+		} else {
+			local_ptrs.append(alloc_slot_addr(b, module, f.local_types[l]))
+		}
+	}
+
+	for p in 0..f.param_count.to_int() {
+		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+		if is_var or readonly_params[p] or f.local_types[p] == MIR_TY_VOID { continue }
+
+		pv := ms_cl_block_param(b, ent, p_off + (p.to_uint32() or 0))
+		store_val(b, module, f.local_types[p], pv, local_ptrs[p], 0)
+	}
+
+	blks := (0..f.blocks.length()).map(_i => ms_cl_block_new(b))
+	for bi in 0..f.blocks.length() {
+		if f.blocks[bi].cold { ms_cl_cold(b, blks[bi]) }
+	}
+
+	unwind_ptr UInt32 := if f.ops.contains(
+		MOP_UNWINDING
+	) or f.ops.contains(
+		MOP_STR_SCALAR_AT
+	) { unwinding_address(b) } else { 0 }
+	ms_cl_jump(b, blks[0], empty)
+
+	// The block a failed check leaves by: it returns an undefined value.
+	leave_blk := ms_cl_block_new(b)
+	ms_cl_cold(b, leave_blk)
+	rt.leave_blk = leave_blk
+
+	vals := [0.to_uint32() or 0].repeated(f.ops.length())
+	var cx = ClFnCx(
+		b: b,
+		unwind_ptr: unwind_ptr,
+		f_idx: f_idx,
+		sret_ptr: sret_ptr,
+		local_ptrs: local_ptrs,
+		vals: vals,
+		blks: blks,
+		fn_ids: fn_ids.clone(),
+		readonly_params: readonly_params,
+		borrow_load: compute_borrow_loads(f),
+	)
+
+	for b_idx in 0..f.blocks.length() {
+		ms_cl_enter(b, cx.blks[b_idx])
+
+		blk := f.blocks[b_idx]
+
+		for id in blk.insts {
+			idx := id.to_int()
+
+			if idx < f.spans.length() {
+				sp := f.spans[idx]
+				emit_srcloc_span(
+					b,
+					tables,
+					sp.file,
+					sp.start,
+					sp.end,
+					mir_scope_of(f, id),
+					use_file_map,
+					file_map,
+				)
+			}
+
+			emit_inst(module, f, cx, dt, rt, id)
+		}
+
+		t_idx := blk.term.to_int()
+
+		if t_idx < f.spans.length() {
+			sp := f.spans[t_idx]
+			emit_srcloc_span(
+				b,
+				tables,
+				sp.file,
+				sp.start,
+				sp.end,
+				mir_scope_of(f, blk.term),
+				use_file_map,
+				file_map,
+			)
+		}
+
+		emit_term(module, f, cx, blk.term)
+	}
+
+	ms_cl_enter(b, leave_blk)
+	emit_thunk_return_zero(b, module, f.ret_type, sret_ptr)
+	ms_cl_seal_all(b)
+	if ms_cl_fn_end(b) != 0 {
+		return f"cranelift fn `{f.name}` failed: {ms_cl_fn_error(b)}"
+	}
+
+	return null
+}
+
+export fn emit_cranelift_object(library String, module MirModule) Bytes! => (
+	emit_cranelift_object_with_debug(library, module, "", [], [])
+)
+
+export fn emit_cranelift_object_with_debug(
+	library String,
+	module MirModule,
+	dwarf_dir String,
+	file_paths,
+	file_sources List[String],
+) Bytes! {
+	if ms_cl_load(library) != 0 {
+		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
+	}
+
+	c := ms_cl_new("", ["opt_level"], ["speed"])
+	if c == 0 {
+		return error(Error(f"cranelift init failed: {ms_cl_error(0)}"))
+	}
+
+	if not dwarf_dir.is_empty() {
+		ms_cl_dwarf_dir(c, dwarf_dir)
+	}
+	for fi in 0..file_paths.length() {
+		if not file_paths[fi].is_empty() {
+			ms_cl_dwarf_file(c, fi.to_uint32() or 0, file_paths[fi])
+		}
+	}
+
+	var tables = file_sources.map(src => build_line_table(src))
+
+	for fi in tables.length()..module.source_files.length() {
+		if not module.source_files[fi].is_empty() {
+			ms_cl_dwarf_file(c, fi.to_uint32() or 0, module.source_files[fi])
+		}
+
+		if (
+			fi < module.source_line_starts.length()
+			and not module.source_line_starts[fi].is_empty()
+		) {
+			tables.append(LineTable(starts: module.source_line_starts[fi].clone()))
+		} else {
+			tables.append(LineTable(starts: [0]))
+		}
+	}
+
+	dt := emit_static_data(c, module)
+	var rt = cl_rt_new(c, module.uses_runtime)
+
+	// The compare thunks of lists sorted through a closure are local functions,
+	// declared with the other helpers before any code refers to them.
+	if module.funcs.any(f => f.ops.contains(MOP_LIST_SORT_CMP)) {
+		for et in module.list_elems {
+			if et != MIR_TY_VOID { _id := sort_thunk(rt, et) }
+		}
+	}
+
+	// Declare every function in the module
+	var fn_ids = List[UInt32]()
+	var main_idx = -1
+
+	// Two functions may share a source name (the same method of two instances); each
+	// still needs a symbol of its own.
+	var symbols = Set[String]()
+
+	for i in 0..module.funcs.length() {
+		f := module.funcs[i]
+
+		// A native is declared where it is first called, with the signature of that
+		// call.
+		if f.is_extern {
+			fn_ids.append(0)
+			continue
+		}
+
+		if f.blocks.is_empty() {
+			fn_ids.append(0)
+			continue
+		}
+
+		if f.name == "main" { main_idx = i }
+
+		sig := declare_internal_sig(c, module, f)
+		base := f"ms_fn_{f.name}"
+		symbol := if symbols.contains(base) { f"{base}.{i}" } else { base }
+		symbols.add(symbol.clone())
+
+		fid := ms_cl_declare_func(c, symbol, sig, CL_LOCAL)
+		ms_cl_func_name(c, fid, f.name)
+		fn_ids.append(fid)
+	}
+
+	b := ms_cl_fn_new(c)
+	cmp_err := emit_cmp_str_body(b, rt)
+
+	if cmp_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(cmp_err))
+	}
+
+	sort_err := emit_sort_thunk_bodies(b, module, rt)
+
+	if sort_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(sort_err))
+	}
+
+	closure_err := emit_native_closure_bodies(b, rt)
+
+	if closure_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(closure_err))
+	}
+
+	for i in 0..module.funcs.length() {
+		f := module.funcs[i]
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		err := emit_cl_func(b, module, f, i, dt, rt, fn_ids, fn_ids[i], tables)
+
+		if err != null {
+			ms_cl_fn_free(b)
+			ms_cl_free(c)
+			return error(Error(err))
+		}
+	}
+
+	thunk_err := emit_iface_thunks(b, module, dt, rt, fn_ids)
+
+	if thunk_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(thunk_err))
+	}
+
+	for sd in dt.shape_defaults {
+		tfid := fn_ids[sd.target_fid.to_int()]
+		ms_cl_fn_begin(b, sd.wrapper_fid)
+
+		ent := ms_cl_entry(b)
+		out := ms_cl_block_param(b, ent, 0)
+		rec := ms_cl_block_param(b, ent, 1)
+		var empty = List[UInt32]()
+
+		if has_sret(sd.field_ty) {
+			var cargs = [out, rec]
+			_r := ms_cl_call(b, tfid, cargs, 0)
+		} else {
+			var cargs = [rec]
+			vs := ms_cl_call(b, tfid, cargs, 1)
+			store_val(b, module, sd.field_ty, vs[0], out, 0)
+		}
+
+		ms_cl_ret(b, empty)
+		ms_cl_seal_all(b)
+
+		if ms_cl_fn_end(b) != 0 {
+			err := ms_cl_fn_error(b)
+			ms_cl_fn_free(b)
+			ms_cl_free(c)
+			return error(Error(f"cranelift shape default wrapper failed: {err}"))
+		}
+	}
+
+	glue_err := emit_cl_glue_funcs(b, module, dt, rt)
+
+	if glue_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(glue_err))
+	}
+
+	has_tables := main_idx >= 0 and module.uses_runtime
+	tables_id UInt32 := if has_tables {
+		ms_cl_declare_data(c, ".ms_tables", CL_LOCAL, false, false)
+	} else {
+		0
+	}
+
+	if main_idx >= 0 {
+		entry_err := emit_entry_wrapper(
+			c,
+			b,
+			module,
+			dt,
+			rt,
+			fn_ids[main_idx],
+			module.funcs[main_idx].ret_type,
+			tables_id,
+		)
+
+		if entry_err != null {
+			ms_cl_fn_free(b)
+			ms_cl_free(c)
+			return error(Error(entry_err))
+		}
+	}
+
+	ms_cl_fn_free(b)
+	if has_tables { define_tables(c, module, fn_ids, tables_id) }
+
+	obj := ms_cl_finish(c)
+
+	if obj.is_empty() {
+		err := ms_cl_error(c)
+		ms_cl_free(c)
+		return error(Error(f"cranelift finish failed: {err}"))
+	}
+
+	ms_cl_free(c)
+	return ok(obj)
+}
+
+// Loads the Cranelift shared library once on the calling thread so subsequent
+// parallel `emit_cl_cgu` workers share the loaded symbols without racing.
+export fn preload_cranelift(library String) Void! {
+	if ms_cl_load(library) != 0 {
+		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
+	}
+}
+
+// Emits the multi-CGU `__ms_common` object: exported descriptors, vtables, shape
+// tables, drop/copy/eq/hash glue, interface thunks, and the `main` / `ms_entry_thunk`
+// entry point.
+export fn emit_cl_common_cgu(library String, module MirModule, plan MirCguPlan) Bytes! {
+	if ms_cl_load(library) != 0 {
+		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
+	}
+
+	c := ms_cl_new("", ["opt_level", "threads"], ["speed", "1"])
+	if c == 0 {
+		return error(Error(f"cranelift init failed: {ms_cl_error(0)}"))
+	}
+
+	dt := emit_static_data_common(c, module, plan)
+	var rt = cl_rt_new(c, module.uses_runtime, false)
+	var fn_ids = List[UInt32]()
+
+	for i in 0..module.funcs.length() {
+		f := module.funcs[i]
+
+		if f.is_extern or f.blocks.is_empty() {
+			fn_ids.append(0)
+			continue
+		}
+
+		sig := declare_internal_sig(c, module, f)
+		fid := ms_cl_declare_func(c, plan.fn_symbols[i], sig, CL_IMPORT)
+		fn_ids.append(fid)
+	}
+
+	b := ms_cl_fn_new(c)
+	thunk_err := emit_iface_thunks(b, module, dt, rt, fn_ids)
+
+	if thunk_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(thunk_err))
+	}
+
+	for sd in dt.shape_defaults {
+		tfid := fn_ids[sd.target_fid.to_int()]
+		ms_cl_fn_begin(b, sd.wrapper_fid)
+
+		ent := ms_cl_entry(b)
+		out := ms_cl_block_param(b, ent, 0)
+		rec := ms_cl_block_param(b, ent, 1)
+		var empty = List[UInt32]()
+
+		if has_sret(sd.field_ty) {
+			var cargs = [out, rec]
+			_r := ms_cl_call(b, tfid, cargs, 0)
+		} else {
+			var cargs = [rec]
+			vs := ms_cl_call(b, tfid, cargs, 1)
+			store_val(b, module, sd.field_ty, vs[0], out, 0)
+		}
+
+		ms_cl_ret(b, empty)
+		ms_cl_seal_all(b)
+
+		if ms_cl_fn_end(b) != 0 {
+			err := ms_cl_fn_error(b)
+			ms_cl_fn_free(b)
+			ms_cl_free(c)
+			return error(Error(f"cranelift shape default wrapper failed: {err}"))
+		}
+	}
+
+	glue_err := emit_cl_glue_funcs(b, module, dt, rt)
+
+	if glue_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(glue_err))
+	}
+
+	if plan.main_idx >= 0 {
+		tables_id UInt32 := if module.uses_runtime {
+			ms_cl_declare_data(c, "ms_tables", CL_IMPORT, false, false)
+		} else {
+			0
+		}
+		entry_err := emit_entry_wrapper(
+			c,
+			b,
+			module,
+			dt,
+			rt,
+			fn_ids[plan.main_idx],
+			module.funcs[plan.main_idx].ret_type,
+			tables_id,
+		)
+
+		if entry_err != null {
+			ms_cl_fn_free(b)
+			ms_cl_free(c)
+			return error(Error(entry_err))
+		}
+	}
+
+	ms_cl_fn_free(b)
+
+	obj := ms_cl_finish(c)
+
+	if obj.is_empty() {
+		err := ms_cl_error(c)
+		ms_cl_free(c)
+		return error(Error(f"cranelift common cgu failed: {err}"))
+	}
+
+	ms_cl_free(c)
+	return ok(obj)
+}
+
+// Emits a single worker CGU (per-file or glue shard) object with CGU-local DWARF files,
+// exported canonical function symbols, and an exported `ms_tables_<cgu_id>` fault
+// table.
+export fn emit_cl_cgu(
+	library String,
+	module MirModule,
+	plan MirCguPlan,
+	cgu_idx Int,
+	dwarf_dir String,
+	file_paths,
+	file_sources List[String],
+) Bytes! {
+	if ms_cl_load(library) != 0 {
+		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
+	}
+
+	c := ms_cl_new("", ["opt_level", "threads"], ["speed", "1"])
+	if c == 0 {
+		return error(Error(f"cranelift init failed: {ms_cl_error(0)}"))
+	}
+
+	cgu := plan.cgus[cgu_idx]
+	if not dwarf_dir.is_empty() {
+		ms_cl_dwarf_dir(c, dwarf_dir)
+	}
+
+	var tables = (0..module.source_files.length()).map(_i => LineTable(starts: [0]))
+
+	for li in 0..cgu.local_files.length() {
+		gfi := cgu.local_files[li]
+		path := if gfi < file_paths.length() and not file_paths[gfi].is_empty() {
+			file_paths[gfi].clone()
+		} else if gfi < module.source_files.length() {
+			module.source_files[gfi].clone()
+		} else {
+			""
+		}
+		if not path.is_empty() {
+			ms_cl_dwarf_file(c, li.to_uint32() or 0, path)
+		}
+
+		if gfi < file_sources.length() and not file_sources[gfi].is_empty() {
+			tables[gfi] = build_line_table(file_sources[gfi])
+		} else if (
+			gfi < module.source_line_starts.length()
+			and not module.source_line_starts[gfi].is_empty()
+		) {
+			tables[gfi] = LineTable(starts: module.source_line_starts[gfi].clone())
+		}
+	}
+
+	dt := emit_static_data_cgu(c, module, plan, cgu)
+	var rt = cl_rt_new(c, module.uses_runtime)
+
+	for f_idx in cgu.func_indices {
+		f := module.funcs[f_idx]
+
+		for i in 0..f.ops.length() {
+			if f.ops[i] != MOP_LIST_SORT_CMP { continue }
+
+			lty := f.tys[f.a[i].to_int()]
+
+			if lty >= MIR_TY_LIST_BASE {
+				li := (lty - MIR_TY_LIST_BASE).to_int()
+
+				if (
+					li < module.list_elems.length()
+					and module.list_elems[li] != MIR_TY_VOID
+				) {
+					et := module.list_elems[li]
+					_id := sort_thunk(rt, et, cgu_sort_cmp_sym(module, plan, et))
+				}
+			}
+		}
+	}
+
+	var fn_ids = [0.to_uint32() or 0].repeated(module.funcs.length())
+
+	for f_idx in cgu.func_indices {
+		f := module.funcs[f_idx]
+		sig := declare_internal_sig(c, module, f)
+		fid := ms_cl_declare_func(c, plan.fn_symbols[f_idx], sig, CL_EXPORT)
+		dname := if f.display.is_empty() {
+			display_fn_name(f.name)
+		} else {
+			f.display.clone()
+		}
+		ms_cl_func_name(c, fid, dname)
+		fn_ids[f_idx] = fid
+	}
+
+	for cid in cgu.ref_funcs {
+		cf := module.funcs[cid]
+		if cf.is_extern or cf.blocks.is_empty() { continue }
+		if fn_ids[cid] != 0 { continue }
+
+		sig := declare_internal_sig(c, module, cf)
+		fn_ids[cid] = ms_cl_declare_func(c, plan.fn_symbols[cid], sig, CL_IMPORT)
+	}
+
+	b := ms_cl_fn_new(c)
+	cmp_err := emit_cmp_str_body(b, rt)
+
+	if cmp_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(cmp_err))
+	}
+
+	sort_err := emit_sort_thunk_bodies(b, module, rt)
+
+	if sort_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(sort_err))
+	}
+
+	closure_err := emit_native_closure_bodies(b, rt)
+
+	if closure_err != null {
+		ms_cl_fn_free(b)
+		ms_cl_free(c)
+		return error(Error(closure_err))
+	}
+
+	for f_idx in cgu.func_indices {
+		f := module.funcs[f_idx]
+		err := emit_cl_func(
+			b,
+			module,
+			f,
+			f_idx,
+			dt,
+			rt,
+			fn_ids,
+			fn_ids[f_idx],
+			tables,
+			true,
+			cgu.file_map,
+		)
+
+		if err != null {
+			ms_cl_fn_free(b)
+			ms_cl_free(c)
+			return error(Error(err))
+		}
+	}
+
+	tables_id UInt32 := if module.uses_runtime {
+		ms_cl_declare_data(c, cgu.table_symbol, CL_EXPORT, false, false)
+	} else {
+		0
+	}
+	ms_cl_fn_free(b)
+	if module.uses_runtime {
+		define_tables_for(c, module, cgu, fn_ids, tables_id)
+	}
+
+	obj := ms_cl_finish(c)
+
+	if obj.is_empty() {
+		err := ms_cl_error(c)
+		ms_cl_free(c)
+		return error(Error(f"cranelift cgu `{cgu.name}` failed: {err}"))
+	}
+
+	ms_cl_free(c)
+	return ok(obj)
+}

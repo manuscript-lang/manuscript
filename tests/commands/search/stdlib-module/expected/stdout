@@ -1,4 +1,4 @@
-@std/os/fs.ms: import Name from "@std/os/fs.ms"
+@std/os/fs.mn: import Name from "@std/os/fs.mn"
 alternative CloneMode // Whether a copy asks the filesystem to clone file data (copy-on-write) instead of
 type CopyOptions // Policies for recursive copies, including replacement, symlinks, and optional limits.
 opaque type Directory // An open directory that yields one child per read and must be closed.
@@ -42,5 +42,5 @@ fn temporary_root() Result[String, Error] { ... }
 fn truncate(path String, size Int) Result[Void, Error] { ... }
 fn watch(path String, recursive Bool = false, options WatchOptions = WatchOptions()) Result[ReadStream[FileEvent], Error] { ... }
 fn write_atomic(path String, data Writable) Promise[Void] { ... }
-... 1 more; narrow with `ms search <words>`
-Details: ms search fs.<Name>
+... 1 more; narrow with `mn search <words>`
+Details: mn search fs.<Name>

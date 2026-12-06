@@ -1,7 +1,7 @@
 {
   "json-failure/before": "2aa58fff21d55bb5e1436d794d738690b6b6a5c96970c3aeb910d3fad258c693",
   "json-failure/after": "17a45f828b07bc02a86bc1f4e02556b3ecd661e1aca1cef3601e603371a02520",
-  "json-failure/main.ms": "c584400add6cb5d03e3895b8a86f1b71b540f37c8828e1d89a1482568bb04da4",
+  "json-failure/main.mn": "c584400add6cb5d03e3895b8a86f1b71b540f37c8828e1d89a1482568bb04da4",
   "json-failure/compare.py": "5387ab1c2f5fdf11e6d566e543ca7bf5d49cd621ea523828e5ab9cc8f9c935ec",
   "cpu.c": "ebf00b9f1cfd23263e394acc84eb5e9d0d785b53cf33db3c80327f93b7de3a77",
   "cpu.o": "2190722f29dea8c55ccd52de7323abab5ccfd7dba58dc54685121b572eae0d37",

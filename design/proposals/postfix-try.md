@@ -12,11 +12,11 @@ Implemented 2026-11-10 in #3575. The owner approved option A for `?.`, reversing
 
 ## Problem
 
-Today `?` after a call is rejected on purpose (`ms check`, verified):
+Today `?` after a call is rejected on purpose (`mn check`, verified):
 
 ```
 a := parse(s)?
-a.ms:4:18: parse: expected end of statement, found '?'; '?' is not a postfix unwrap, '??' or 'c ? a : b': ...
+a.mn:4:18: parse: expected end of statement, found '?'; '?' is not a postfix unwrap, '??' or 'c ? a : b': ...
 ```
 
 The repo's own tests show the cost:
@@ -58,7 +58,7 @@ check(n)?
 | `crates/ms-syntax` (`parser.rs` `postfix`, `lexer.rs`, `format.rs`) | parse `?` link as `UnaryOp::Try`; replace the "not a postfix unwrap" message | parser accept and reject cases |
 | `crates/ms-check` | none: lowers to the existing `Try` | conformance fixture using `?` |
 | `documentation/core-language/{errors/propagation,basics/grammar,basics/expressions}.md` | grammar and precedence row | `make docs-check` |
-| `ms fmt` | no space before `?` | formatter round trip |
+| `mn fmt` | no space before `?` | formatter round trip |
 | stdlib, tests, docs, fixtures | parser-driven rewrite of every `try` | `make verify`, e2e, conformance |
 
 ## Alternatives

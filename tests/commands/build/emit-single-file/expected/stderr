@@ -1,4 +1,4 @@
-<DIR>/src/shapes.ms:1:1: type: entry must declare fn main; no main function is declared, so add 'fn main() Void { ... }'
+<DIR>/src/shapes.mn:1:1: type: entry must declare fn main; no main function is declared, so add 'fn main() Void { ... }'
    |
  1 | type Shape {
    | ^

@@ -21,7 +21,7 @@ result := try job.wait(timeout: seconds(5))
 - The limit starts when `wait` is called, not when work starts (`msrt_promise_wait`, `crates/ms-rt/src/promise.rs:909`).
 - A promise that is polled with `done()`, or whose waiter is itself waiting, has no deadline.
 - Cancel is only reachable by dropping the promise or the host-level flag (signals, shutdown). A caller cannot say "stop all of these when the user hits Cancel".
-- About 45 `wait(timeout:)` call sites exist: stdlib (`net/http.ms`, `net/net.ms`, `io/io.ms`, `os/process.ms`), tests, docs, cheat sheet.
+- About 45 `wait(timeout:)` call sites exist: stdlib (`net/http.mn`, `net/net.mn`, `io/io.mn`, `os/process.mn`), tests, docs, cheat sheet.
 
 ## Design
 
@@ -76,10 +76,10 @@ stop.cancel()                          // a ends: wait reports Cancelled
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/concurrency/promise.ms` | `PromiseOptions`, `Cancel`, `Signal`, `with`; drop `timeout` from `wait` | e2e `promise-semantics.ms`: timeout without waiter, cancel before start, cancel mid-wait, source drop |
+| `stdlib/concurrency/promise.mn` | `PromiseOptions`, `Cancel`, `Signal`, `with`; drop `timeout` from `wait` | e2e `promise-semantics.mn`: timeout without waiter, cancel before start, cancel mid-wait, source drop |
 | `crates/ms-rt/src/promise.rs` | `deadline` column, timer entry, signal table, `msrt_promise_set_limits`, `msrt_cancel_*` | Rust unit tests next to `a_timeout_cancels_the_work_and_drop_joins_it` |
-| `stdlib/internal/promises.ms` | new extern declarations | `ms check` stdlib |
-| `stdlib/net`, `io`, `os/process.ms`, tests, docs, cheat sheet | migrate ~45 `wait(timeout:)` sites | existing suites, `make verify` |
+| `stdlib/internal/promises.mn` | new extern declarations | `mn check` stdlib |
+| `stdlib/net`, `io`, `os/process.mn`, tests, docs, cheat sheet | migrate ~45 `wait(timeout:)` sites | existing suites, `make verify` |
 | Wiki (runtime) | record deadline-at-construction and signal-slot rules | n/a |
 
 ## Alternatives

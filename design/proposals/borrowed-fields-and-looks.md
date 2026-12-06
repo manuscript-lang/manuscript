@@ -14,7 +14,7 @@
 
 ## Motivation
 
-`Iterator[T]` (`src/stdlib/core/core.ms:244`) documents `next` as lending: "the item is a borrow ... an iterator over a container borrows from the container instead". Its signature `var fn next() T?` says nothing of the kind, and `loops.md:152` says the item is owned. After the signature stages a signature is the whole contract, so the interface has no way to state what its comment promises, and a user type has no type to write for the state that does the lending.
+`Iterator[T]` (`src/stdlib/core/core.mn:244`) documents `next` as lending: "the item is a borrow ... an iterator over a container borrows from the container instead". Its signature `var fn next() T?` says nothing of the kind, and `loops.md:152` says the item is owned. After the signature stages a signature is the whole contract, so the interface has no way to state what its comment promises, and a user type has no type to write for the state that does the lending.
 
 ```manuscript
 // rejected today: a field owns its value (references.md)
@@ -26,7 +26,7 @@ type Cursor {
 
 - A user iterator over a container that returns a part of it with `T?` compiles and, hypothesis (unverified), copies each item at the return: `fn var Walk.next() String? { return self.items.first() }` type-checks in a scratch project.
 - No stdlib type implements `Iterator`; `List`, `Set` and `Map` already borrow in `for` (`borrowing-iteration.md`). `LineReader` and `Deque` iteration exist only in old designs and are not ported.
-- `Map.keys` is `&List[T]` (a borrowed list, `collections.ms`); `split` is `List[&String]` (a list of looks, `intrinsics.ms:114`). Only the second needs `&` as a type argument today.
+- `Map.keys` is `&List[T]` (a borrowed list, `collections.mn`); `split` is `List[&String]` (a list of looks, `intrinsics.mn:114`). Only the second needs `&` as a type argument today.
 - Non-goals: lifetime names, `&` in `Rc`, `Pool` or task state, a pointer to a single field, a lending iterator whose item borrows the iterator (a reader that owns its line): that needs `hold self` and cannot advance while an item lives, so it stays owned.
 
 ## Proposed solution
@@ -80,7 +80,7 @@ fn var Cursor[T].next() &T?                        // an item looks at the list,
 - Nested look (`Cursor[Cursor[Int]]`) has the union of its sources.
 - A `var` look (`var items &List[T]`) is not allowed in this proposal: a look reads its source.
 
-**Diagnostics and tooling.** `` `cursor` looks at `names`; clone the item or keep `names` alive `` ; `ms fmt` prints `&T` with no space; the LSP shows a look's sources on hover; the agent skill gains one page.
+**Diagnostics and tooling.** `` `cursor` looks at `names`; clone the item or keep `names` alive `` ; `mn fmt` prints `&T` with no space; the LSP shows a look's sources on hover; the agent skill gains one page.
 
 ## Fit with the language
 
@@ -101,7 +101,7 @@ Hypothesis: iterating `Iterator[String]` over a list clones every string today; 
 | `src/compiler/check` | look types, sources, record construction ties | reject fixtures per escape |
 | `src/compiler/own` | freeze sources of a look, `hold` on a look | borrow fixtures |
 | `src/compiler/lower`, `mir` | pointer fields, no copy at construction, skip glue | e2e, leak check |
-| `src/stdlib/*.ms` | `Cursor`, `iter()`, a stdlib iterator | conformance |
+| `src/stdlib/*.mn` | `Cursor`, `iter()`, a stdlib iterator | conformance |
 | `documentation/core-language/types/references.md`, `control-flow/loops.md` | replace "a type cannot hold a view of another variable"; iterators section | `docs-check` |
 
 ## Compatibility

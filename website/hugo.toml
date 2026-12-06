@@ -46,7 +46,7 @@ disableKinds = ['taxonomy', 'term', 'RSS']
   source = '../extensions/vscode/syntaxes/manuscript.tmLanguage.json'
   target = 'assets/manuscript-grammar.json'
 
-# Library guides and references are generated from the pinned .ms sources.
+# Library guides and references are generated from the pinned .mn sources.
 [[module.mounts]]
   source = '../documentation'
   target = 'content'

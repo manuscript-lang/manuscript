@@ -10,5 +10,5 @@ Streams follow the same model ([stream redesign](../../proposals/stream-redesign
 - `fn var` methods cannot run inside a promise; loggers on each thread own duplicated transports (`Transport.duplicate`).
 
 Apply when: designing or porting concurrent code, streams, or tests.
-Evidence: [promise.ms](../../../src/stdlib/concurrency/promise.ms), [promise-semantics.ms](../../../tests/lang/stdlib/promise-semantics.ms), [concurrency guide](../../../documentation/core-language/concurrency/_index.md).
-Verify: `ms test tests/lang/ownership/implicit-close-shielded.ms`.
+Evidence: [promise.mn](../../../src/stdlib/concurrency/promise.mn), [promise-semantics.mn](../../../tests/lang/stdlib/promise-semantics.mn), [concurrency guide](../../../documentation/core-language/concurrency/_index.md).
+Verify: `mn test tests/lang/ownership/implicit-close-shielded.mn`.

@@ -5,7 +5,7 @@
 - Problem: `fn left_of(p: Pair) Big: p.left.clone()` deep-copies `p.left` even when the caller's `p` is dead after the call, because the callee reads `p` borrowed and the caller then drops it.
 - Change: infer a third parameter use, clone-source, and lower such a parameter as owned at direct calls whose argument is at its last use. The callee's `rec.get; copy; drop p` is then moved by `copyelim::take_record_fields` (#1993).
 - Cost: one more inferred mode and an owned entry for those functions; a caller that is not at the last use pays a whole-value copy instead of a field copy unless the rule below applies.
-- Decision requested: build stage 1 (last-use callers only) and gate it on `tests/ownership-counts/dead_record_field.ms`.
+- Decision requested: build stage 1 (last-use callers only) and gate it on `tests/ownership-counts/dead_record_field.mn`.
 
 ## Status
 
@@ -20,7 +20,7 @@ Skeptical review, 2026-10-30: **revise, do not build as written.** Objections to
 
 ## Problem
 
-- Measured (`sh scripts/count-check.sh`, `tests/ownership-counts/dead_record_field.ms`): Debug allocs=5 / 680 bytes, Release allocs=4 / 656 bytes. The clone of `p.left` is one of them.
+- Measured (`sh scripts/count-check.sh`, `tests/ownership-counts/dead_record_field.mn`): Debug allocs=5 / 680 bytes, Release allocs=4 / 656 bytes. The clone of `p.left` is one of them.
 - Verified: in-function moves work after #1993; `a_field_cloned_out_of_a_dying_record_is_moved_not_copied` and `move-field-from-dead-record` cover a record that dies in the same function after inlining.
 - Verified: a read-only parameter is `ParamMode::Borrow` (`crates/ms-check/src/ownership/walk.rs`), so lowering never gives the callee ownership and the clone cannot become a move.
 - Non-goals: closures, interface calls and natives (borrowed signature stays), `ref` results, return-slot construction and buffer reuse (separate proposals).
@@ -38,7 +38,7 @@ Skeptical review, 2026-10-30: **revise, do not build as written.** Objections to
 | Component | Change | Test |
 | --- | --- | --- |
 | `ms-check` ownership | clone-source parameter fact | unit test on `facts.parameters` |
-| `ms-lower` calls | owned entry for clone-source at last-use callers | `dead_record_field.ms` counts drop |
+| `ms-lower` calls | owned entry for clone-source at last-use callers | `dead_record_field.mn` counts drop |
 | `ms-mir` copyelim | unchanged (#1993) | existing |
 | docs `OWNERSHIP.md` | name the fact | doc check |
 

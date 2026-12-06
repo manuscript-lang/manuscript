@@ -56,7 +56,7 @@ Non-goals: no new syntax, no lifetime names, no change to `src/layers.txt` (`too
 - **Checker changes:**
   - `taken.c:160, 184`: remove the `MS_TY_FUNCTION` exemption so `move` is accepted on function-typed parameters and bodies that store/return a non-`move` function parameter are diagnosed.
   - `escapes.c`: `keeps()` checks `MS_PARAM_MOVE` on function-typed arguments uniformly for both named and unknown (`MS_REF_LOCAL`, `MS_REF_PARAM`, `MS_REF_NONE`) callees; a closure passed to a `move` position becomes `MS_USE_MOVE` (owning its captures).
-  - `src/stdlib/net/router.ms:574-585` stays unchanged and borrowing with zero copies because `middleware[at]` takes a plain (non-`move`) continuation.
+  - `src/stdlib/net/router.mn:574-585` stays unchanged and borrowing with zero copies because `middleware[at]` takes a plain (non-`move`) continuation.
 
 ### 3. `MsLiveness` query hook for `borrows_judge.c` (Stage 3)
 
@@ -82,13 +82,13 @@ Non-goals: no new syntax, no lifetime names, no change to `src/layers.txt` (`too
 ## Compatibility
 
 - Stages 1 and 3 reject only unsound programs (silent dangling views/UAFs) and preserve all valid stdlib and conformance fixtures.
-- Stage 2 requires `move` on function-typed parameters whose bodies store or return the callback (e.g., `promise`, combinators storing callbacks); synchronous callbacks such as `src/stdlib/net/router.ms:574-585` stay unchanged.
+- Stage 2 requires `move` on function-typed parameters whose bodies store or return the callback (e.g., `promise`, combinators storing callbacks); synchronous callbacks such as `src/stdlib/net/router.mn:574-585` stay unchanged.
 
 ## Alternatives considered
 
 - **Do nothing:** leaves `leak_closure` UAF, silent fixpoint truncation, `if var`/destructuring/`Closeable` look-store bypasses, and duplicated byte-offset CFG logic.
-- **Conservative unknown callees without `move` on `fn`:** breaks `src/stdlib/net/router.ms:574-585` and synchronous higher-order callbacks.
-- **Move borrow/look checks to `compiler/mir`:** violates `src/layers.txt` (`tooling`/`lsp` do not lower to MIR) and delays diagnostics past `ms check`.
+- **Conservative unknown callees without `move` on `fn`:** breaks `src/stdlib/net/router.mn:574-585` and synchronous higher-order callbacks.
+- **Move borrow/look checks to `compiler/mir`:** violates `src/layers.txt` (`tooling`/`lsp` do not lower to MIR) and delays diagnostics past `mn check`.
 
 ## Stages
 

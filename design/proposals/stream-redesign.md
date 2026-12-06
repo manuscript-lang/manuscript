@@ -11,7 +11,7 @@ A stream is anything that produces or accepts values over time and can wait. The
 1. **About 15 shapes for "the next value".** `ReadStream.read(max_bytes)`, `Iterator` plus an `error()` side channel (`LineReader`, `Scanner`), `next() T!` (`SignalStream`, `FileWatcher` returning `List[FileEvent]`), `Directory.read`, free `next_event(var reader)` (SSE), `RawTerminal.next_event`, `WebSocket.receive`, `DatagramSocket.receive`, a blocking `Iterator` (`Ticker`), push decoders (`SseDecoder.feed`, `JsonDecoder.feed`), `Channel`/`Transport`, log `Transport`, `File`/`Files`, `ResponseBody`, `HttpExchange.read`. None compose with each other.
 2. **Real streams don't implement the interface.** `Connection`, `ResponseBody`, `HttpExchange`, `WebSocket` and `FileHandle` each have their own `read`/`write`/`write_bytes`, with a `timeout` argument per call; `FileHandle` also has `reader()`/`writer()` adapters on top.
 3. **Two writes everywhere.** `write(String)` and `write_bytes(Bytes)` on `WriteStream`, `Connection`, `HttpExchange`, `FileHandle`, log `Transport`.
-4. **Line reading lives in four places.** Rust `Stream::read_buffered_line` with a stdin stash (`ms-std-fs/src/stream.rs:402-490`), the compiler's MIR loop for `read_all`/`copy`/`read_line` over any stream (`ms-lower/src/streamloop.rs`, 371 lines) with its accumulator (`ms-std-io/src/accumulate.rs`, 214), and in Manuscript `LineReader`, `BufferedReader` and `Scanner` (`buffered.ms`, 453 lines), each with its own buffer.
+4. **Line reading lives in four places.** Rust `Stream::read_buffered_line` with a stdin stash (`ms-std-fs/src/stream.rs:402-490`), the compiler's MIR loop for `read_all`/`copy`/`read_line` over any stream (`ms-lower/src/streamloop.rs`, 371 lines) with its accumulator (`ms-std-io/src/accumulate.rs`, 214), and in Manuscript `LineReader`, `BufferedReader` and `Scanner` (`buffered.mn`, 453 lines), each with its own buffer.
 5. **Natives call back into Manuscript streams.** `compress_stream`, `decompress_stream` and HTTP request bodies take a `ReadStream` that Rust calls through the `ReadSource` closure ABI (`ffi/native.rs:998`). Under the new model a Manuscript `read` can wait, and native code cannot.
 6. **Ownership is prose.** "Closing the result closes `input`", "the caller owns `sink`", "keep it in a `var` binding". The one-owner model already says this when an adapter takes its input by move.
 7. **Chunk size is on every call.** `read(max_bytes)` mixes a buffering choice into the stream contract.
@@ -28,7 +28,7 @@ A stream is anything that produces or accepts values over time and can wait. The
 
 ## Public API (the whole of it)
 
-`@std/io/io.ms`
+`@std/io/io.mn`
 
 ```manuscript
 export opaque type ReadStream[T]                 # one owner; dropping it closes it
@@ -65,7 +65,7 @@ export fn stdout_bytes() WriteStream[Bytes]      # same buffer as stdout()
 export fn pipe[T](capacity: Int) Pipe[T]         # unchanged from the concurrency proposal
 ```
 
-`@std/io/streams.ms` (Manuscript; every function takes its input first and by move, so each one is a `|` step)
+`@std/io/streams.mn` (Manuscript; every function takes its input first and by move, so each one is a `|` step)
 
 ```manuscript
 export fn from_list[T](items List[T]) ReadStream[T]
@@ -157,21 +157,21 @@ fn proxy(var client: Connection, var upstream: Connection) Unit! {
 
 Four rules, written into the runtime checklist and checked by `ms-repo-check` from declarations, not name lists:
 
-1. **Anything that yields values over time and can wait returns a `ReadStream[T]`**, and anything that accepts them is a `WriteStream[T]` (the table below). No exported type has its own `next`, `receive`, `read`, `feed` or `write_bytes`; repo-check rejects an exported method with one of those names outside `io.ms`.
+1. **Anything that yields values over time and can wait returns a `ReadStream[T]`**, and anything that accepts them is a `WriteStream[T]` (the table below). No exported type has its own `next`, `receive`, `read`, `feed` or `write_bytes`; repo-check rejects an exported method with one of those names outside `io.mn`.
 2. **Functions that take a stream take it first and by move**, so each one is a `|` step and ownership is in the signature. Consumers end a flow (`digest`, `copy`, `Logger`, `render_to`); adapters return a new stream.
 3. **A format offers values and one stream step.** It keeps `parse(Bytes)`/`stringify(value)` for whole values and adds a stream step only where input can be large or unbounded, built on a private `Transform`: `json_reader`/`json_writer` (NDJSON), `csv_rows`/`csv_writer`, `sse_events`, `compress`/`decompress`, `base64_encode`/`base64_decode`, `hex_encode`, and `crc32`/`crc64`/`digest` as consumers. TOML, YAML, XML, semver, JWT and PEM stay value-only.
 4. **`Iterator` is for sequences that never wait** (`List`, `Map`, string scalars, ranges), and `ReadStream` is for everything that can. `from_list` and `collect` bridge them. A `for` over a stream without `.wait()` is a checker error pointing at `.wait()` (concurrency proposal).
 
 | Module | Gains |
 | --- | --- |
-| `data/csv.ms` | `csv_rows(input: ReadStream[Bytes], options) ReadStream[List[String]!]`, `csv_writer(output: WriteStream[Bytes]) WriteStream[List[String]]` |
-| `data/json.ms` (absorbs `jsonstream.ms`) | `json_reader[T]`, `json_writer[T]` |
-| `data/encoding.ms` | `base64_encode`, `base64_decode`, `hex_encode`, `hex_decode` as steps |
-| `data/checksum.ms`, `crypto.ms` | `crc32(input)`, `crc64(input)`, `digest(input, algorithm)` consumers |
-| `io/archive.ms` | `compress`, `decompress`; `tar_entries(input) ReadStream[ArchiveEntry]` for archives too big for memory |
-| `text/template.ms` | `render_to(template, values, output: WriteStream[String])` |
-| `log.ms` | `create(output: WriteStream[String], …)` |
-| `net/mime.ms` | `multipart_parts(body) ReadStream[Part]` for uploads |
+| `data/csv.mn` | `csv_rows(input: ReadStream[Bytes], options) ReadStream[List[String]!]`, `csv_writer(output: WriteStream[Bytes]) WriteStream[List[String]]` |
+| `data/json.mn` (absorbs `jsonstream.mn`) | `json_reader[T]`, `json_writer[T]` |
+| `data/encoding.mn` | `base64_encode`, `base64_decode`, `hex_encode`, `hex_decode` as steps |
+| `data/checksum.mn`, `crypto.mn` | `crc32(input)`, `crc64(input)`, `digest(input, algorithm)` consumers |
+| `io/archive.mn` | `compress`, `decompress`; `tar_entries(input) ReadStream[ArchiveEntry]` for archives too big for memory |
+| `text/template.mn` | `render_to(template, values, output: WriteStream[String])` |
+| `log.mn` | `create(output: WriteStream[String], …)` |
+| `net/mime.mn` | `multipart_parts(body) ReadStream[Part]` for uploads |
 
 ## How each stream maps
 
@@ -179,7 +179,7 @@ Four rules, written into the runtime checklist and checked by `ms-repo-check` fr
 | --- | --- |
 | `Connection.read/write/write_bytes(…, timeout)`, `shutdown_write` | `Connection` record with `input: ReadStream[Bytes]`, `output: WriteStream[Bytes]`, `info`; timeouts via `.wait(timeout:)`; dropping `output` is `shutdown_write` |
 | `FileHandle.read/write/write_bytes/append_file*/read_lines` | `reader()`/`writer()` only; positional `read_at`/`write_at` stay and return promises |
-| `File`, `Files` (io.ms) | deleted; `fs.open` |
+| `File`, `Files` (io.mn) | deleted; `fs.open` |
 | `HttpExchange.read`, `send_headers`, `write`, `write_bytes` | `body: ReadStream[Bytes]`; `var fn respond(status, headers) WriteStream[Bytes]` (no writes before headers); `send` stays |
 | `ResponseBody`, `request_stream`, `Fetcher.stream`, request body `ReadStream` | `ClientResponse.body: ReadStream[Bytes]`; uploads write to a `WriteStream[Bytes]` the request returns |
 | `WebSocket.receive/send/send_bytes/ping` | `input: ReadStream[WebSocketMessage]`, `output: WriteStream[WebSocketMessage]`; ping is a message kind |
@@ -190,11 +190,11 @@ Four rules, written into the runtime checklist and checked by `ms-repo-check` fr
 | `SseReader`, `next_event`, `body_stream`, `SseDecoder`, `JsonDecoder` | `sse_events`, `json_reader` |
 | `compress_stream`, `decompress_stream` (Rust calls back into the stream) | `compress`/`decompress`: a private transform over a Rust push primitive `feed(Bytes) Bytes!`/`finish() Bytes!` |
 | `LineReader`, `Scanner`, `ScanMode`, `ScanStep`, `read_line`, `read_lines`, `BufferedReader` | `lines`, `split`, `map`; anything else is a `Transform` |
-| `BufferedWriter`, `tee`, `multi_writer`, `map_writer`, `take`, `concat`, `read_chunk` | deleted (no stdlib users; only e2e fixtures such as `tests/e2e/testdata/stdlib/streams.ms`; `read_chunk` is only in the concurrency text) |
+| `BufferedWriter`, `tee`, `multi_writer`, `map_writer`, `take`, `concat`, `read_chunk` | deleted (no stdlib users; only e2e fixtures such as `tests/e2e/testdata/stdlib/streams.mn`; `read_chunk` is only in the concurrency text) |
 | `section(file, offset, length)` | `file.reader_at(offset, length)` |
 | `channel_reader`/`channel_writer`, `Channel`, `Transport` | `pipe[T]` (already in the concurrency PR) |
 | log `Transport`, `stream_transport`, rotating transport | `Logger` writes to a `WriteStream[String]`; rotation stays inside the logger (concurrency PR: `fstat` on its own handle) |
-| `digest(stream, algorithm)` | stays in `crypto.ms`, over `ReadStream[Bytes]` |
+| `digest(stream, algorithm)` | stays in `crypto.mn`, over `ReadStream[Bytes]` |
 | `Hasher`, `Crc64`, `MapHash` | unchanged: they never wait, so they are not streams |
 
 ## Internal model
@@ -228,7 +228,7 @@ Every Rust special case for streams goes; what remains is listed under "Rust tha
 | `ms-std-net` connection, WebSocket and datagram natives | `write`/`write_bytes` pairs, per-call `timeout` arguments, `ping`, `shutdown_write` entry points | one `write(Bytes)`; timeouts are `wait(timeout:)`; ping is a message; half-close is closing `output` |
 | `ms-std-process` signals, `ms-std-fs` watcher, `ms-std-terminal` events, `time` ticker | each one's own `next`/`close` natives and lowering rows | each is a native stream in the table, read through the one `read` path |
 
-About 2,000 lines of Rust are deleted (1,900 counted in the rows above, plus the per-type natives in the last two rows, which will be counted when the work starts). About 500 lines of Manuscript are added: `streams.ms`, `lines`, the transforms and the codec wrappers.
+About 2,000 lines of Rust are deleted (1,900 counted in the rows above, plus the per-type natives in the last two rows, which will be counted when the work starts). About 500 lines of Manuscript are added: `streams.mn`, `lines`, the transforms and the codec wrappers.
 
 ## Rust that stays
 
@@ -244,7 +244,7 @@ The native stream table: open, read, write, flush and close for each fd, socket,
 
 ## Size
 
-The public surface goes from about 45 stream names across 15 shapes to 24. Deleted: `buffered.ms` (453 lines), `channels.ms`, most of `streams.ms`, `streamloop.rs` (371), `accumulate.rs` (214), the `ReadSource` ABI, the Rust line reader and stdin stash, `SseReader` and both public decoders, `File`/`Files`, log `Transport`. Call sites re-counted at the start; by grep over `.ms`, `.md` and `.rs` at review time: `.receive(` 187, `read_line(` 94, `read_all(` 86, `.write_bytes(` 49, `next_event(` 34 (`lines(` is noisy); the first count of the thread was lower, so recount with a pinned scope before the codemod. Codemod as in the concurrency PR.
+The public surface goes from about 45 stream names across 15 shapes to 24. Deleted: `buffered.mn` (453 lines), `channels.mn`, most of `streams.mn`, `streamloop.rs` (371), `accumulate.rs` (214), the `ReadSource` ABI, the Rust line reader and stdin stash, `SseReader` and both public decoders, `File`/`Files`, log `Transport`. Call sites re-counted at the start; by grep over `.mn`, `.md` and `.rs` at review time: `.receive(` 187, `read_line(` 94, `read_all(` 86, `.write_bytes(` 49, `next_event(` 34 (`lines(` is noisy); the first count of the thread was lower, so recount with a pinned scope before the codemod. Codemod as in the concurrency PR.
 
 ## Alternatives considered
 
@@ -266,8 +266,8 @@ The public surface goes from about 45 stream names across 15 shapes to 24. Delet
 
 ## Work split
 
-1. **Core** (first, on top of the concurrency branch): this proposal into `design/proposals/`, with a skeptical review; opaque stream types and the native stream table; `Source`, `Transform`, `through` and its fusing; `streams.ms`; stdio, files and processes; the Rust deletions in the compiler and runtime; the line benchmark. It pushes the `io.ms` API early so the other two can start.
+1. **Core** (first, on top of the concurrency branch): this proposal into `design/proposals/`, with a skeptical review; opaque stream types and the native stream table; `Source`, `Transform`, `through` and its fusing; `streams.mn`; stdio, files and processes; the Rust deletions in the compiler and runtime; the line benchmark. It pushes the `io.mn` API early so the other two can start.
 2. **Network and devices**: `Connection`, TLS, WebSocket, datagrams, HTTP exchange and client bodies, signals, file watcher, terminal events, ticker, and their native cleanup, including the same-thread placement rule.
-3. **Formats and consumers**: JSON (absorbs `jsonstream.ms`), CSV, SSE, encoding, compression and tar, multipart, template `render_to`, log, checksum and digest, and the `ms-repo-check` rule.
+3. **Formats and consumers**: JSON (absorbs `jsonstream.mn`), CSV, SSE, encoding, compression and tar, multipart, template `render_to`, log, checksum and digest, and the `ms-repo-check` rule.
 
-Threads 2 and 3 branch from the core branch once its `io.ms` API is pushed. The three PRs merge in order: core, then the other two. Each PR includes its own codemod of call sites.
+Threads 2 and 3 branch from the core branch once its `io.mn` API is pushed. The three PRs merge in order: core, then the other two. Each PR includes its own codemod of call sites.

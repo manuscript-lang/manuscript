@@ -8,7 +8,7 @@ the scheduler's idle rounds hibernated them. The report reads `/proc/self/status
 Linux only; the tasks are portable.
 
 ```sh
-ms run bench/perf/tasks/main.ms -- 1000000 sleep
+mn run bench/perf/tasks/main.mn -- 1000000 sleep
 ```
 
 ## 2026-11-04: 512 KiB slots in 256 MiB regions, idle hibernation
@@ -41,9 +41,9 @@ Before this change (256 MiB slots, `mprotect` guards, two mappings per task) the
 `vm.max_map_count` near 32k tasks (#2483), so there is no same-machine 1M baseline to compare
 with; at 100k the old layout would not start.
 
-## 2026-11-04: stack growth (`growth.ms`, release LLVM, x86-64 sandbox, 4 cores)
+## 2026-11-04: stack growth (`growth.mn`, release LLVM, x86-64 sandbox, 4 cores)
 
-A task starts on one 512 KiB slot and grows by guarded segments. `growth.ms` times a loop of
+A task starts on one 512 KiB slot and grows by guarded segments. `growth.mn` times a loop of
 20,000 calls of `depth(3400)`, each of which crosses the first slot's boundary and comes back,
 against the same loop with `depth(3000)` (no crossing) and both on the main task (256 MiB, never
 grows), then a 900,000-frame recursion.

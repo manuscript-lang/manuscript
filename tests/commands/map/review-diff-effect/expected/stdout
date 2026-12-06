@@ -5,7 +5,7 @@ Showing only changes that reach or permit std.*.
 
 Look here first
 
-  1. perimeter  (new effect)  src/shapes.ms:28
+  1. perimeter  (new effect)  src/shapes.mn:28
      New.
      Can now print (std.console.write) by calling core.print.
      3 functions call it, directly or through other calls.

@@ -5,7 +5,7 @@ weight = 8
 
 # Equality and hashing
 
-Value comparison, ordering, and map/set lookup are governed by three prelude interfaces from `@std/core.ms`:
+Value comparison, ordering, and map/set lookup are governed by three prelude interfaces from `@std/core.mn`:
 
 - `Equal`: values can be compared with `==` and `!=`. Two values of the same type are equal when all their fields are equal, even if they are different objects.
 - `Hashable`: a value yields a lookup code, used for map keys and set elements, which must also be `Equal`. The hash finds the entry, and equality resolves collisions.

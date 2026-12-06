@@ -10,4 +10,4 @@ Verified: formatter, navigation, outline, and semantic-token work must stay boun
 
 Apply when: changing formatting, hover, navigation, outline, references, or semantic tokens.
 Evidence: `src/compiler/syntax/format*.c`, `src/lsp/`, commit `48b25d38` historical formatter/LSP bench runs.
-Verify: `ctest --preset ci` (`tests/lsp/`), `ms fmt --check`, and large-file latency controls (LF/CRLF, UTF-8/emoji).
+Verify: `ctest --preset ci` (`tests/lsp/`), `mn fmt --check`, and large-file latency controls (LF/CRLF, UTF-8/emoji).

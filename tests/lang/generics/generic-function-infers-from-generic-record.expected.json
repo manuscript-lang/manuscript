@@ -11,7 +11,7 @@
       "tests": [
         {
           "index": 0,
-          "name": "generic-function-infers-from-generic-record.ms::infers the type argument of a record argument",
+          "name": "generic-function-infers-from-generic-record.mn::infers the type argument of a record argument",
           "status": "passed"
         }
       ],

@@ -2,7 +2,7 @@
 
 One suite of whole programs, the kind a general-purpose language gets used for, each written once per language and compared on wall time. It replaces the separate `engineering/` directory and adds programs for the areas that had no coverage.
 
-Each program lives in its own directory with the same program as `main.ms` (Manuscript, written in the one-owner style), `main.rs` (Rust, `std` only), `main.go`, `main.js` (Node) and, for the text tasks, `main.c`. A missing language shows as `-`. Every sample's output is compared byte for byte with the Rust output (Go where Rust has no standard-library equivalent: `regex`, `jsonrt`).
+Each program lives in its own directory with the same program as `main.mn` (Manuscript, written in the one-owner style), `main.rs` (Rust, `std` only), `main.go`, `main.js` (Node) and, for the text tasks, `main.c`. A missing language shows as `-`. Every sample's output is compared byte for byte with the Rust output (Go where Rust has no standard-library equivalent: `regex`, `jsonrt`).
 
 ```sh
 MS=./target/release/ms sh bench/perf/suite/run.sh 5            # every program, min of 5
@@ -32,4 +32,4 @@ Times are the minimum wall time in ms of N samples with process start and output
 
 Not covered here, with their own suites: HTTP server and client ([`../web/`](../web)), parked-task memory ([`../tasks/`](../tasks)), numeric and data-structure kernels ([`../kernels/`](../kernels)), per-operation standard-library cost ([`../stdlib/`](../stdlib)). Older engineering-task results are in [`results/engineering-history.md`](results/engineering-history.md).
 
-`gen.ms` writes the deterministic inputs for the stdin and file programs. `common.h` is the C control's insertion-ordered table.
+`gen.mn` writes the deterministic inputs for the stdin and file programs. `common.h` is the C control's insertion-ordered table.

@@ -14,5 +14,5 @@ for size,rounds,shape in cases:
   b=[r[key] for r in selected if r['repeat']>=0 and r['label']=='before'];a=[r[key] for r in selected if r['repeat']>=0 and r['label']=='after'];pairs=[next(r[key] for r in selected if r['repeat']==i and r['label']=='after')/next(r[key] for r in selected if r['repeat']==i and r['label']=='before') for i in range(9)]
   print(size,rounds,shape,key,'before',round(statistics.median(b),3),'after',round(statistics.median(a),3),'ratio',round(statistics.median(a)/statistics.median(b),5),'paired',round(statistics.median(pairs),5),'range',tuple(round(x,3) for x in [min(b),max(b),min(a),max(a)]),flush=True)
  (folder/'samples.json').write_text(json.dumps(rows,indent=2)+'\n')
-paths=[folder/'before',folder/'after',folder/'main.ms',folder/'compare.py',root/'cpu.c',root/'cpu.o',root/'runtime-before.a',root/'runtime-json-failure.a',root/'ms-baseline']
+paths=[folder/'before',folder/'after',folder/'main.mn',folder/'compare.py',root/'cpu.c',root/'cpu.o',root/'runtime-before.a',root/'runtime-json-failure.a',root/'ms-baseline']
 (folder/'identities.json').write_text(json.dumps({str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},indent=2)+'\n')

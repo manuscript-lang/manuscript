@@ -1,6 +1,6 @@
-diff --git a/src/shapes.ms b/src/shapes.ms
---- a/src/shapes.ms
-+++ b/src/shapes.ms
+diff --git a/src/shapes.mn b/src/shapes.mn
+--- a/src/shapes.mn
++++ b/src/shapes.mn
 @@ -22,5 +22,10 @@ export fn parse_total(items List[String]) Int {
  	for item in items {
  		total += read_number(item).get_or(0)

@@ -18,7 +18,7 @@ Logger stage merged 2026-11-02 (#2364). Channel stage implemented 2026-11-02 aga
 
 ## Design
 
-- `TaskChannel[In, Out]` (`stdlib/concurrency/tasks.ms`) is the former `TaskTransport` made public, with concrete `send`, `receive` and `close`. `send(value: In)` moves `value`; the `Clonable` bounds on `TaskGroup`, `Entry` and `spawn` are gone.
+- `TaskChannel[In, Out]` (`stdlib/concurrency/tasks.mn`) is the former `TaskTransport` made public, with concrete `send`, `receive` and `close`. `send(value: In)` moves `value`; the `Clonable` bounds on `TaskGroup`, `Entry` and `spawn` are gone.
 - Task entries take `TaskChannel[Out, In]` and `Task.channel` is a `TaskChannel[In, Out]`. `Channel` and `Transport` remain for workers and processes.
 - `as_channel(end)` views an end as a `Channel` for `channel_reader` and `channel_writer`. The view copies sent values, so it requires `Clonable` payloads.
 - A private `EndGuard` closes the task's own end on every exit, replacing the `Closeable` the old transport carried.
@@ -28,7 +28,7 @@ Logger stage merged 2026-11-02 (#2364). Channel stage implemented 2026-11-02 aga
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `stdlib/concurrency/tasks.ms` | `TaskChannel`, `as_channel`, `EndGuard`, no `Clonable` bounds | `tests/e2e/testdata/stdlib/task-channel-resource.ms`: a `Door` is received and closed once |
+| `stdlib/concurrency/tasks.mn` | `TaskChannel`, `as_channel`, `EndGuard`, no `Clonable` bounds | `tests/e2e/testdata/stdlib/task-channel-resource.mn`: a `Door` is received and closed once |
 | task tests and docs | `Channel[` becomes `TaskChannel[` | existing task-channel fixtures |
 
 ## Alternatives

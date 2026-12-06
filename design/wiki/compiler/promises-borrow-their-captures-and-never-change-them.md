@@ -9,4 +9,4 @@ Verified: a call to a source function returning `Promise` with a closure starts 
 
 Apply when: changing closure/promise capture ownership, `Promise` parameters, or scope-end cleanup.
 Evidence: `src/compiler/own/`, `tests/checks/ownership-counts/`, `tests/lang/` (`promise*` fixtures).
-Verify: returning a promise capturing a local without moving or cloning fails `ms check`; `make leak-check` passes.
+Verify: returning a promise capturing a local without moving or cloning fails `mn check`; `make leak-check` passes.

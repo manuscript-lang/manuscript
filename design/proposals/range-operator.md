@@ -3,7 +3,7 @@
 ## Summary
 
 - `for i in range(0, n)` needs an import line and a call; `for i in 0..n` is shorter and removes the import.
-- Add `a..b` as an exclusive Int range expression that means exactly `range(a, b)` from `@std/collections/collections.ms`.
+- Add `a..b` as an exclusive Int range expression that means exactly `range(a, b)` from `@std/collections/collections.mn`.
 - No new type, keyword, step syntax, or runtime entry point; the existing counter-loop lowering applies unchanged.
 - Decision requested: approve exclusive `..`, expression-wide use, and no step or inclusive form.
 
@@ -13,7 +13,7 @@ Proposal, 2026-10-24, checked against `main`. Direction: "lets add support for 0
 
 ## Problem
 
-- Counting needs `from "@std/collections/collections.ms" import range` plus `range(0, n)`. Verified: without the import, `ms check` reports `unknown binding range; add: from "@std/collections/collections.ms" import range`.
+- Counting needs `from "@std/collections/collections.mn" import range` plus `range(0, n)`. Verified: without the import, `mn check` reports `unknown binding range; add: from "@std/collections/collections.mn" import range`.
 - `0..5` is rejected today: `parse: Manuscript has no '..' range; to count, \`for i in range(0, 10):\` ...` (`crates/ms-syntax/src/parser.rs`).
 - `documentation/core-language/control-flow/loops.md` states "no range syntax" and that `for index in 0..5:` is unsupported.
 - Non-goals: steps, descending ranges, inclusive ranges, lazy range values, iteration protocols.
@@ -32,7 +32,7 @@ Proposal, 2026-10-24, checked against `main`. Direction: "lets add support for 0
 Intended examples (checked after implementation):
 
 ```manuscript
-import stdout from "@std/io/io.ms"
+import stdout from "@std/io/io.mn"
 
 fn main() Unit {
     var total = 0
@@ -43,7 +43,7 @@ fn main() Unit {
 }
 ```
 
-Verified today on `main`: `for i in 0..5:` fails with the `no '..' range` parse error above; the `range(0, 5)` form passes `ms check` once `print` is replaced by `stdout().write`.
+Verified today on `main`: `for i in 0..5:` fails with the `no '..' range` parse error above; the `range(0, 5)` form passes `mn check` once `print` is replaced by `stdout().write`.
 
 ## Components touched
 
@@ -54,9 +54,9 @@ Verified today on `main`: `for i in 0..5:` fails with the `no '..' range` parse 
 | `crates/ms-check` | resolve `..` to `collections.range`, Int bounds | conformance accept and reject |
 | `crates/ms-lower` | unchanged (range call recognized as today) | e2e counter-loop and value fixtures |
 | `crates/ms-mir`, `ms-clif`, `ms-rt` | unchanged | none |
-| `stdlib/collections.ms` | doc comment on `range` mentions `a..b` | `make docs` freshness |
+| `stdlib/collections.mn` | doc comment on `range` mentions `a..b` | `make docs` freshness |
 | `crates/ms-lsp`, VS Code grammar | tokenize/hover `..` | LSP token test |
-| `documentation/core-language/control-flow/loops.md`, `ms guide` (`crates/ms-tooling/data/cheatsheet.md`) | teach `0..n`, drop "unsupported" | book/example checks |
+| `documentation/core-language/control-flow/loops.md`, `mn guide` (`crates/ms-tooling/data/cheatsheet.md`) | teach `0..n`, drop "unsupported" | book/example checks |
 
 ## Alternatives
 

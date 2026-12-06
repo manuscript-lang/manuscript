@@ -1,4 +1,4 @@
 build
 --emit
 mir
-src/main.ms
+src/main.mn

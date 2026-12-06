@@ -53,8 +53,8 @@ Build each pinned native archive in its own worktree using `cargo xtask runtime`
 Use one compiler for both MS producers, overriding `MS_RT_LIB` for each archive:
 
 ```sh
-MS_RT_LIB=/absolute/before.a /absolute/ms build bench/perf/pure-utilities/path.ms --build-type Release -o /tmp/path-before
-MS_RT_LIB=/absolute/after.a /absolute/ms build bench/perf/pure-utilities/path.ms --build-type Release -o /tmp/path-after
+MS_RT_LIB=/absolute/before.a /absolute/ms build bench/perf/pure-utilities/path.mn --build-type Release -o /tmp/path-before
+MS_RT_LIB=/absolute/after.a /absolute/ms build bench/perf/pure-utilities/path.mn --build-type Release -o /tmp/path-after
 cargo build --release --locked --manifest-path bench/perf/pure-utilities/rust/Cargo.toml
 python3 bench/perf/pure-utilities/repeat.py --kind path \
   --producer before=/tmp/path-before --producer after=/tmp/path-after \
@@ -63,7 +63,7 @@ python3 bench/perf/pure-utilities/repeat.py --kind path \
 python3 bench/perf/pure-utilities/validate.py /tmp/path.jsonl
 ```
 
-Use `url.ms`, `--kind url` and `::url-rust` for URL cases. Optional
+Use `url.mn`, `--kind url` and `::url-rust` for URL cases. Optional
 `::path-native`/`::url-native` modes directly exercise the same native libraries.
 Run the validator on any plain or gzipped retained JSONL; it checks complete
 trial sets, balanced positions, exact fields/errors/checksums and every summary.

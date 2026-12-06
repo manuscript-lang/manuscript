@@ -1,1 +1,1 @@
-ms check --only types: no .ms files found in docs
+mn check --only types: no .mn files found in docs

@@ -1,7 +1,7 @@
 module "main"
-file 0 "src/main.ms"
-file 1 "@std/core.ms"
-file 2 "@std/collections/collections.ms"
+file 0 "src/main.mn"
+file 1 "@std/core.mn"
+file 2 "@std/collections/collections.mn"
 extern @msrt_unwinding() -> bool leaf unwinding
 extern @msrt_unwinding_pause() -> void
 extern @msrt_unwinding_resume() -> void

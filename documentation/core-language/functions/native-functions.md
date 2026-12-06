@@ -9,7 +9,7 @@ weight = 3
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 extern fn llabs(value Int) Int
 
@@ -22,12 +22,12 @@ test "an extern calls the native symbol" {
 }
 ```
 
-A C pointer is written `Ptr[T]`, from `@std/c.ms`. It copies like a number, may be null, and Manuscript never frees it: release C memory by calling the C function that does, such as `fclose` or `free`. An `extern type` declared in your program names a C struct whose layout only C knows, so it is used behind a `Ptr`.
+A C pointer is written `Ptr[T]`, from `@std/c.mn`. It copies like a number, may be null, and Manuscript never frees it: release C memory by calling the C function that does, such as `fclose` or `free`. An `extern type` declared in your program names a C struct whose layout only C knows, so it is used behind a `Ptr`.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal, expect_false from "@std/test/test.ms"
-import Ptr from "@std/c.ms"
+import expect_equal, expect_false from "@std/test/test.mn"
+import Ptr from "@std/c.mn"
 
 extern type CFile
 
@@ -57,7 +57,7 @@ An `extern type` with fields is a C struct: its fields are laid out as C lays th
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal from "@std/test/test.ms"
+import expect_equal from "@std/test/test.mn"
 
 extern type DivResult {
     quot, rem Int32
@@ -74,4 +74,4 @@ test "a C struct crosses by value" {
 
 An extern has no body. It may be exported. It cannot be generic, take defaults or `var` parameters, or be a method.
 
-Pass `--link <file>` (repeatable) to `ms build`, `ms run`, `ms test`, or `ms bench` to link an object file or static library that defines `extern fn` symbols.
+Pass `--link <file>` (repeatable) to `mn build`, `mn run`, `mn test`, or `mn bench` to link an object file or static library that defines `extern fn` symbols.

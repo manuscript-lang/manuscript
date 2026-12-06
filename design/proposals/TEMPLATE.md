@@ -26,16 +26,16 @@
 
 ## Proposed solution
 
-<!-- The idea in the user's terms: one or two short `.ms` before/after examples that
-     pass `ms check`, and why this beats the workaround. Not comprehensive. -->
+<!-- The idea in the user's terms: one or two short `.mn` before/after examples that
+     pass `mn check`, and why this beats the workaround. Not comprehensive. -->
 
 ## Detailed design
 
 <!-- Enough for someone who is not the author to implement it without asking.
      Cover each that applies, as a subsection or bullet:
-     - Syntax: grammar additions, with accepted and rejected `.ms` examples
-       (`ms check` output pasted, including exact diagnostics and their mechanical fixes).
-     - API: full stdlib declarations with doc comments, as they will appear in `src/stdlib/*.ms`.
+     - Syntax: grammar additions, with accepted and rejected `.mn` examples
+       (`mn check` output pasted, including exact diagnostics and their mechanical fixes).
+     - API: full stdlib declarations with doc comments, as they will appear in `src/stdlib/*.mn`.
      - Semantics: typing rules, ownership and moves, borrows, errors, cancellation,
        resource closing, concurrency, and evaluation order.
      - Edge cases: empty, nested, generic, shadowed, and error paths, one bullet each.

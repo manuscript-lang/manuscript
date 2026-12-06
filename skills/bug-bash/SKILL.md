@@ -8,7 +8,7 @@ description: Probe one Manuscript area for real bugs, then fix them with regress
 Scope is one area (type checker, formatter, a stdlib module, a backend). Read [manuscript-change](../manuscript-change/SKILL.md) and the area's wiki checklist first.
 
 1. **List open work.** Search open issues and PRs for the area so nothing is duplicated.
-2. **Probe.** Write small `.ms` programs against current `main`, aimed at newer features and their boundaries (generics, interfaces, ownership, `?`, `T!`, `Clonable`, `Closeable`, cancellation). Check `ms` output, diagnostics, formatter round-trips, and native execution. Compare against the documented rule, not against what the implementation happens to do.
+2. **Probe.** Write small `.mn` programs against current `main`, aimed at newer features and their boundaries (generics, interfaces, ownership, `?`, `T!`, `Clonable`, `Closeable`, cancellation). Check `ms` output, diagnostics, formatter round-trips, and native execution. Compare against the documented rule, not against what the implementation happens to do.
 3. **Triage each finding.** Wrong behavior or a misleading diagnostic: fix it. Design questions or large work: file an issue with [create-issue](../create-issue/SKILL.md), including the smallest repro. Do not guess at a language change; the user decides those.
 4. **Fix with a regression test** at the layer that fails for the right reason ([wiki](../../design/wiki/testing-and-conformance/index.md)). A global change (for example how a type prints) can break frozen conformance fixtures: run `make conform` before pushing.
 5. **Check correctness against references.** Compare results with published test vectors or a reference library (Python is fine for answers, never for timings) on a Debug and a Release build. The same failure gives the same error kind on every platform (for example a missing program is ENOENT, a non-executable file EACCES).
@@ -18,7 +18,7 @@ Scope is one area (type checker, formatter, a stdlib module, a backend). Read [m
 
 ## Working practices
 
-- **Cancel sweep.** For a change that adds a park, cleanup or close, run `ms run tools/cancel-sweep.ms -- <fixture>` (also with `--build-type Release`). Read the [wiki page](../../design/wiki/runtime/cancel-sweep-cancels-every-park.md) for how to read its results.
+- **Cancel sweep.** For a change that adds a park, cleanup or close, run `mn run tools/cancel-sweep.mn -- <fixture>` (also with `--build-type Release`). Read the [wiki page](../../design/wiki/runtime/cancel-sweep-cancels-every-park.md) for how to read its results.
 - **Run the docs.** Run and type-check every documentation sample, README sample, cookbook recipe and stdlib doc example against current `main`. Wrong claims and real behavior bugs surfaced this way; fix the prose and the behavior, and keep every fence marked so CI checks it.
 - **Ship the fix.** Do not stop at findings: fix, test and merge, then probe again until a round finds nothing new.
 - **Consolidate.** When many sites need the same patch, the layering is wrong: merge the duplicated logic (for example place handling) into one place so the change stays small.

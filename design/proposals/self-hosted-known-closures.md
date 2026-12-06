@@ -2,7 +2,7 @@
 
 * Status: **Proposed** (2026-12-03)
 * Authors: [Claude](https://claude.ai/code)
-* Implementation: the same-function case (#7877, `compiler/opt/src/closure.ms`, `unwind.ms`), then closures passed to a function
+* Implementation: the same-function case (#7877, `compiler/opt/src/closure.mn`, `unwind.mn`), then closures passed to a function
 * Direction: "the new compiler needs to be better organized and structured than c compiler" and "pretty much all the output needs to be as fast as previous" (Chinmay, 2026-12-03)
 
 ## Summary
@@ -18,11 +18,11 @@
 
 ## Detailed design
 
-- **Known closure** (`closure.ms`): a local that is not a parameter, never has its address taken, and has exactly one store, of a `closure` instruction, always holds that closure. The language gives such a local one initialising store that reaches each load, so the load needs no dominance proof. A call whose callee is a load of that local, or the `closure` itself, is rewritten in place to a direct `call` of the lifted function.
+- **Known closure** (`closure.mn`): a local that is not a parameter, never has its address taken, and has exactly one store, of a `closure` instruction, always holds that closure. The language gives such a local one initialising store that reaches each load, so the load needs no dominance proof. A call whose callee is a load of that local, or the `closure` itself, is rewritten in place to a direct `call` of the lifted function.
 - **Arguments**: the environment first when the closure has one, then the call's arguments. The rewrite is made only when the body takes exactly those, by count and type. The body takes its environment as a `var` parameter (by address), so the pass stores the environment in a fresh local and passes its address.
-- **Inliner** (`inline.ms`): a `var` parameter whose argument is the address of a caller local is that local in the inlined body, as the pointer was in the call (`var_args_alias`, a local map in `clone_inst_into`). Locals the callee holds by pointer keep that flag in the caller. A `closure` instruction is now an edge of the call graph, so the lifted body is processed before its creator.
+- **Inliner** (`inline.mn`): a `var` parameter whose argument is the address of a caller local is that local in the inlined body, as the pointer was in the call (`var_args_alias`, a local map in `clone_inst_into`). Locals the callee holds by pointer keep that flag in the caller. A `closure` instruction is now an edge of the call graph, so the lifted body is processed before its creator.
 - **Backends**: a pointer-backed local takes the address of a local as its target, as it takes a borrowed field: the optimizer folds a read of that field into the address (`is_borrowed_field_get`, both emitters).
-- **Unwinding tests** (`unwind.ms`, run after inlining): a test is the constant false when no call that may park or fault ran since the last test, on any path to it. Checked operations in this function's own code do not count: their trap leaves the function. Calls count by `MirModule.parks`, which the lowering takes from the ownership facts (`OwnResult.parks`); an unknown callee, an indirect call and any op not plainly local count too. This is `opt_unwind_sites.c`.
+- **Unwinding tests** (`unwind.mn`, run after inlining): a test is the constant false when no call that may park or fault ran since the last test, on any path to it. Checked operations in this function's own code do not count: their trap leaves the function. Calls count by `MirModule.parks`, which the lowering takes from the ownership facts (`OwnResult.parks`); an unknown callee, an indirect call and any op not plainly local count too. This is `opt_unwind_sites.c`.
 - **Stack-check wrapper**: a function whose frame is large moves to `<name>.body` behind a check named `<name>`. Inlining closures makes more frames large, so more functions split, and a fault trace then showed `main.body` and `main`. The check now calls its body as a tail call (`MirFunc.tail_callee`, `musttail` for values the registers carry), and the body shows under the check's name.
 - **Closure passed to a function** (`specialise_closure_args`, before the call graph is built): a direct call that passes a known closure to a function that only calls that parameter (every read of it is the callee of a call, and it is never stored, addressed or dropped) gets a private copy of the function. In the copy the parameter holds the closure's environment (by address, as the body takes it), and each call of it is a direct call of the body, which then inlines. The copy is made once per function, parameter, body and environment type, at most 1500 instructions, and shows in fault traces under the original's name. This is what a sort generic over its comparator needs.
 - **Not here**: loop fusion (`map`/`filter`/`sum` without the lists in between) and a closure that the callee passes on.
@@ -39,6 +39,6 @@
 
 ## Testing
 
-- `tests/lang/closures/known-closure-called-directly.ms`: captures, a captured `var` written through, a plain closure, a closure in a loop; recorded with C `ms`.
+- `tests/lang/closures/known-closure-called-directly.mn`: captures, a captured `var` written through, a plain closure, a closure in a loop; recorded with C `ms`.
 - The run phase, before and after; fault trace fixtures (`seed-0049` shows the wrapper).
 - Callgrind instruction counts for `closures`, `fib`, and the other kernels.

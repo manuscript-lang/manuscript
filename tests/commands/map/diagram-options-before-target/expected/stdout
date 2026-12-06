@@ -1,6 +1,6 @@
 flowchart TD
     n0["CALLS VIEW"]
-    n1["main  [fn] src/main.ms:3"]
+    n1["main  [fn] src/main.mn:3"]
     n2["core.print  effects: std.console.write"]
     n1 --> n2
     n3["env.arguments  effects: std.env.read"]

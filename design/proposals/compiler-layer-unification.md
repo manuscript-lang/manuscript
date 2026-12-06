@@ -56,4 +56,4 @@
 ## Stages
 
 1. **PR 1 (`arch/backend-layer-cleanup`):** Backend boundary cleanup (`compiler/llvm`, `mir_tables`, `emit`, `emit_cl`, `link`), gated by `ctest --preset ci`, `lint`, `conform`, and `ci.yml` (`platforms: all`).
-2. **PR 2 (`arch/unify-compiler-pipelines`):** Frontend check+own and MIR emit pipeline deduplication, `MsStdCache` reuse in `ms check`, and `project_internal.h` cleanup, gated by `ctest --preset ci`, `lint`, `repo-check`, `docs-check`, `conform`, and `count-check`.
+2. **PR 2 (`arch/unify-compiler-pipelines`):** Frontend check+own and MIR emit pipeline deduplication, `MsStdCache` reuse in `mn check`, and `project_internal.h` cleanup, gated by `ctest --preset ci`, `lint`, `repo-check`, `docs-check`, `conform`, and `count-check`.

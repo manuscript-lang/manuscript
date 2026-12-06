@@ -1,7 +1,7 @@
 # Hexadecimal, Base32 and ASCII85 moved from C to Manuscript (2026-11-25)
 
-Change: the hexadecimal, Base32 and ASCII85 natives in `runtime/std/encoding.c` (about 280 lines of C and six `msstd_encoding_*` externs) became Manuscript in `stdlib/data/encoding.ms`. Base64 stays in C: the runtime itself calls it (the WebSocket handshake, JSON bytes, PEM), so a Manuscript copy would leave two implementations of one behavior. Proposal: [pure codecs in Manuscript](../../../design/proposals/pure-codecs-in-manuscript.md), stage 3.
-Baseline: `aef8a7f7`. After: this branch. Same program (`bench.ms`: 40 rounds of encode plus decode over 256 KiB of pseudo-random bytes), same preset, same shared 4-core Linux x86-64 VM, no other build running, 15 alternating runs. Wall time in ms for the whole run, which includes about 8 ms of setup common to both.
+Change: the hexadecimal, Base32 and ASCII85 natives in `runtime/std/encoding.c` (about 280 lines of C and six `msstd_encoding_*` externs) became Manuscript in `stdlib/data/encoding.mn`. Base64 stays in C: the runtime itself calls it (the WebSocket handshake, JSON bytes, PEM), so a Manuscript copy would leave two implementations of one behavior. Proposal: [pure codecs in Manuscript](../../../design/proposals/pure-codecs-in-manuscript.md), stage 3.
+Baseline: `aef8a7f7`. After: this branch. Same program (`bench.mn`: 40 rounds of encode plus decode over 256 KiB of pseudo-random bytes), same preset, same shared 4-core Linux x86-64 VM, no other build running, 15 alternating runs. Wall time in ms for the whole run, which includes about 8 ms of setup common to both.
 
 | codec | before (C) min / median | after (Manuscript) min / median | ratio |
 | --- | --- | --- | --- |

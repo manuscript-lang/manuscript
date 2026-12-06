@@ -12,15 +12,15 @@ const binary = process.env.MS_BIN
   : path.resolve(root, '.artifacts/build/ci/src/cli', process.platform === 'win32' ? 'ms.exe' : 'ms');
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-html-ownership-'));
 after(() => fs.rmSync(fixture, {recursive: true, force: true}));
-fs.copyFileSync(path.join(__dirname, 'ownership-modes.ms'), path.join(fixture, 'main.ms'));
-const run = args => execFileSync(binary, ['diagram', 'main.ms', ...args], {cwd: fixture, encoding: 'utf8'});
+fs.copyFileSync(path.join(__dirname, 'ownership-modes.mn'), path.join(fixture, 'main.mn'));
+const run = args => execFileSync(binary, ['diagram', 'main.mn', ...args], {cwd: fixture, encoding: 'utf8'});
 const page = run(['--format', 'html']);
 const data = embeddedData(page);
 const p = purePage(data, page);
 const artifactDir = process.env.MS_HTML_TEST_ARTIFACTS;
 if (artifactDir) {
   fs.mkdirSync(artifactDir, {recursive: true});
-  fs.copyFileSync(path.join(fixture, 'main.ms'), path.join(artifactDir, 'ownership-main.ms'));
+  fs.copyFileSync(path.join(fixture, 'main.mn'), path.join(artifactDir, 'ownership-main.mn'));
   fs.writeFileSync(path.join(artifactDir, 'ownership.html'), page);
   fs.writeFileSync(path.join(artifactDir, 'ownership-data.json'), JSON.stringify(data, null, 2));
 }
