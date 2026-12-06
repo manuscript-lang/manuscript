@@ -6511,6 +6511,14 @@ fn check_if_expr(
 		bmut := ast.tag(cond_ast) == NK_VAR
 		rhs_ast := ast.rhs(cond_ast)
 		entry := check_entry_probe(cx, ast, rhs_ast, bmut, span.clone())
+		if bmut and not entry.valid {
+			cx.report(
+				ast.span(cond_ast).clone(),
+				"MS3000",
+				"if var borrows an entry written as place[key]? or map.get(key)",
+			)
+		}
+
 		val_h := if entry.valid {
 			entry.probe
 		} else {
@@ -9466,6 +9474,20 @@ fn check_match_arms(
 								}
 							}
 						}
+					} else if pargc == 1 {
+						bp := ast.extra[pex + 1]
+
+						if ast.tag(bp) == NK_IDENT and ast.lhs(bp) != 0 {
+							bname := ast.strings.get(ast.lhs(bp)).clone()
+
+							if bname != "_" {
+								cty := TY_STRUCT_BASE + sid
+								lid := cx.declare_local(bname, cty, false)
+								cx.track_binding(lid, ast.span(bp).clone())
+								bind_lids.append(lid)
+								bind_fidxs.append(0)
+							}
+						}
 					}
 				}
 			} else if cx.iface_types.contains(scrut_ty) {
@@ -10030,8 +10052,8 @@ fn report_immutable_change_text(var cx Checker, ast Ast, place, root, lid UInt32
 	}
 	is_param := (
 		cx.active_fn >= 0
-		and not cx.in_lambda
 		and lid.to_int() < cx.hir.funcs[cx.active_fn].param_names.length()
+		and cx.hir.funcs[cx.active_fn].param_names[lid.to_int()] == vname
 	)
 
 	if is_param {
