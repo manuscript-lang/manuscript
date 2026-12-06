@@ -74,7 +74,7 @@ libraries = ["objc"]
 
 ### One rule for "user extern"
 
-An extern declared outside the standard library (`Module.is_stdlib`, as `is_user_extern` at `check_project_funcs.ms:395`). The checker sets `is_user` on the function and struct; both emitters read that flag. Stdlib externs keep the runtime convention.
+An extern declared outside the standard library (`Module.is_stdlib`, as `is_user_extern` at `check_project_funcs.ms:395`). The checker sets `is_user` on the function and struct; both emitters read that flag. Stdlib externs keep the table convention until stage 5 moves them, after which the flag goes away.
 
 ### `@std/c.ms`
 
@@ -121,6 +121,32 @@ Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, pl
 - A pointer C keeps (`stdin`, `sqlite3_db_handle`) is stored in a type without `close`, or held as a bare `Ptr`.
 - User `extern type` gets no drop glue and cannot be a value, so the runtime never frees C memory.
 - `.pointer()` and `pointer_to` return `&Ptr`, an ordinary borrow: storing it in a record or returning it is rejected (verified: "`x` is a view of another value, not an owner, and cannot be moved here"), and escaping it takes an explicit `.clone()`. Once given to C, nothing tracks it.
+
+### Runtime calls use the same ABI
+
+Goal (Chinmay, 2026-12-06): "we should be able to replace runtime calls with this abi". Today 755 runtime natives go through a separate convention: a generated table (`compiler/natives/`, 19 `NS_*` kinds) that `mir/described.ms`, `emit_llvm.ms`, `emit_cl` and `own/park.ms` read. Each kind becomes something written in the stdlib:
+
+```manuscript
+extern fn msrt_list_reverse(list Ptr[MsList], elem Ptr[TypeDesc]) Void
+
+fn var List[T].reverse() Void {
+	msrt_list_reverse(pointer_to(self).cast[MsList](), type_desc[T]())
+}
+```
+
+| Today (table kind) | With this ABI |
+| --- | --- |
+| `NS_VALUE`, `NS_OUT_SCALAR` | number parameter; `Ptr[T]` out-parameter from `pointer_to` |
+| `NS_STR_IN`/`MUT`, `NS_VEC_*`, `NS_MAP_*`, `NS_ADDR_*` | `Ptr[MsString]`, `Ptr[MsList]`, `Ptr[MsMap]` (`extern type` views of the frozen headers), from `pointer_to(var xs).cast[MsList]()`; externs stay non-generic |
+| `NS_ELEM_DESC`, `NS_KEY_DESC`, `NS_VAL_DESC`, `NS_VALUE_DESC` | `type_desc[T]() Ptr[TypeDesc]`, the descriptor the compiler already emits, passed explicitly |
+| `NS_SHAPE`, `NS_TREE_CTOR` | `shape_of[T]() Ptr[Shape]`, passed explicitly |
+| `NS_ERR_SLOT`, `status`, `status_words`, `domain` | the C `UInt8` status is the result; the stdlib body turns it into `Error` with an ordinary function |
+| `NS_CMP_FN` and closures the runtime calls | `task_fn(f) TaskFn[F]`: a closure as the runtime's `{code, env}` pair, for C that calls back on the calling task only (hypothesis: matches the runtime closure layout; verify in stage 5) |
+| `method`, `borrows`, `keeps` | the stdlib wrapper's own signature (`hold`, `move`, `&`) |
+| `leaf` (no unwinding test) | every extern call is followed by the unwinding-byte test (one load and branch, never taken for plain C); measured before the switch |
+| `inline_op` fast paths | Manuscript bodies over `extern type` views of the frozen headers (`List` is `{data, length, capacity}`, `layout.h`), inlined by the optimizer; each replaced op is benchmarked against today |
+
+The `// ms-sig:` lines in `src/runtime/**/*.h` stay the source: `tools/gen-abi.ms` emits C-ABI `extern fn` declarations into `src/stdlib/internal/` instead of `NativeSig` tables. When the last module moves, `compiler/natives/`, both `described.ms` and the `is_extern_direct` branches are deleted; every extern, runtime or not, goes through `CSig`.
 
 ### Per-OS code is ordinary code
 
@@ -170,13 +196,14 @@ Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, pl
 | `compiler/emit`, `compiler/emit_cl` | user externs from `CSig`; Cranelift adapters | conformance on both backends |
 | `compiler/project`, `compiler/link` | `[link]` in `ms.toml`; library and SDK paths | link tests per OS |
 | `src/stdlib/c.ms`, `src/stdlib/os/system.ms` | the table; `arch()` | conformance |
+| `tools/gen-abi.ms`, `src/stdlib/**`, `compiler/natives`, `own/park.ms` | runtime calls as C-ABI externs; table deleted | conformance, `bench/perf` |
 
 Conformance, all six platforms: sqlite3 open/close/step, `open` with `O_CREAT`, `div`, `getenv`, `qsort` with `CFn`, `pthread_create` signalling a pipe, `CErrno` after a failed `open`; macOS `objc_msgSend` to `NSProcessInfo` and the Metal device name; Linux `epoll`; Windows `CreateFileW` and `GetLastError`.
 
 ## Compatibility
 
 - User externs no longer accept String, List, Bytes, plain `fn`, `T!E` or an `extern type` by value (it becomes `Ptr[T]`). The repo has one user extern (`bench/perf/codecs/json-failure/main.ms`, `Int` result): unaffected.
-- Stdlib externs, the runtime and C files: unchanged.
+- Runtime and C files: unchanged. Stdlib externs keep the table convention until stage 5 moves them.
 
 ## Alternatives considered
 
@@ -191,6 +218,7 @@ Conformance, all six platforms: sqlite3 open/close/step, `open` with `O_CREAT`, 
 2. `c_call.ms` and Cranelift adapters; `extern type` structs, varargs, `os()`/`arch()` constants. Gate: per-target tests, `open`, `div`, `epoll`.
 3. `@std/c.ms`, `c_fn` with the thread-free check, `[link]`. Gate: sqlite3, `qsort`, `objc_msgSend`, `pthread_create`.
 4. `extern` globals, `Array[T, N]`. Gate: `sockaddr_un`, Metal, Win32.
+5. Runtime natives move to C-ABI externs one stdlib module at a time (`type_desc`, `shape_of`, `task_fn`); then the native table, `described.ms` and the per-backend native branches are deleted. Gate per module: conformance plus `bench/perf` within noise of the dated baseline.
 
 ## Open questions
 
