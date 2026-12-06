@@ -10412,6 +10412,28 @@ fn mutable_index_elem_ty(cx Checker, ast Ast, expr UInt32) UInt32 {
 	return TY_ERROR
 }
 
+fn is_untyped_num_expr(ast Ast, node UInt32) Bool {
+	if node == AST_NONE { return false }
+
+	t := ast.tag(node)
+	if t == NK_INT_LIT or t == NK_FLOAT_LIT { return true }
+	if t == NK_UNARY { return is_untyped_num_expr(ast, ast.rhs(node)) }
+
+	if t == NK_BINARY {
+		bop := ast.lhs(node)
+
+		if bop >= BOP_ADD and bop <= BOP_MOD {
+			bex := ast.rhs(node).to_int()
+			return (
+				is_untyped_num_expr(ast, ast.extra[bex])
+				and is_untyped_num_expr(ast, ast.extra[bex + 1])
+			)
+		}
+	}
+
+	return false
+}
+
 fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	op := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
@@ -10419,6 +10441,7 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	rhs_ast := ast.extra[ex + 1]
 	var lhs_raw = HIR_NONE
 	var rhs_raw = HIR_NONE
+	is_num_op := ((op >= BOP_ADD and op <= BOP_MOD) or op == BOP_EQ or op == BOP_NE)
 
 	if (
 		(
@@ -10440,6 +10463,9 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 	} else {
 		lhs_raw = check_expr(cx, ast, lhs_ast)
 	}
+
+	lty0 := cx.hir.ty(lhs_raw)
+	lhs_sized := (is_int_type(lty0) and lty0 != TY_INT) or lty0 == TY_FLOAT32
 
 	if op == BOP_AND {
 		saved_n := cx.narrowed.clone()
@@ -10469,14 +10495,31 @@ fn check_binary(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 		cx.narrowed = saved_n
 	} else if (
 		(op == BOP_EQ or op == BOP_NE)
-		and is_list_ty(cx.hir.ty(lhs_raw))
+		and is_list_ty(lty0)
 		and ast.tag(rhs_ast) == NK_LIST_LIT
 	) {
-		rhs_raw = check_expr_expected(cx, ast, rhs_ast, cx.hir.ty(lhs_raw))
+		rhs_raw = check_expr_expected(cx, ast, rhs_ast, lty0)
+	} else if is_num_op and lhs_sized and is_untyped_num_expr(ast, rhs_ast) {
+		rhs_raw = coerce_expr(
+			cx,
+			check_expr_expected(cx, ast, rhs_ast, lty0),
+			lty0,
+			ast.span(rhs_ast).clone(),
+		)
 	} else {
 		rhs_raw = check_expr(cx, ast, rhs_ast)
 	}
 
+	rty0 := cx.hir.ty(rhs_raw)
+	rhs_sized := (is_int_type(rty0) and rty0 != TY_INT) or rty0 == TY_FLOAT32
+	if is_num_op and rhs_sized and lty0 != rty0 and is_untyped_num_expr(ast, lhs_ast) {
+		lhs_raw = coerce_expr(
+			cx,
+			check_expr_expected(cx, ast, lhs_ast, rty0),
+			rty0,
+			ast.span(lhs_ast).clone(),
+		)
+	}
 	if op == BOP_RANGE {
 		check_range_operands(cx, ast, lhs_ast, rhs_ast, lhs_raw, rhs_raw)
 	}

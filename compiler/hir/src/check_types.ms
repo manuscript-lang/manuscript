@@ -1039,6 +1039,17 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 		return cx.hir.add_node(HK_INT_LIT, expected, cx.hir.lhs(node), 0, lit_span)
 	}
 
+	if (
+		cx.hir.tag(node) == HK_INT_LIT
+		and is_float_type(expected)
+		and not cx.type_subst.is_empty()
+	) {
+		v := cx.hir.ints[cx.hir.lhs(node).to_int()]
+		lit_span := cx.hir.spans[node.to_int()].clone()
+		sid := cx.hir.strings.intern(f"{v}.0")
+		return cx.hir.add_node(HK_FLOAT_LIT, expected, sid, 0, lit_span)
+	}
+
 	if cx.hir.tag(node) == HK_FLOAT_LIT and is_float_type(expected) {
 		if expected == TY_FLOAT32 {
 			check_float32_lit_range(cx, cx.hir.strings.get(cx.hir.lhs(node)), span)
