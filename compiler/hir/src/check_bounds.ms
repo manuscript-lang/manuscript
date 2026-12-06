@@ -318,7 +318,7 @@ export fn not_hashable(var cx Checker, ty UInt32, alternative String) String {
 	return f"{lead}{alternative}"
 }
 
-fn cached_type_set(var cx Checker, name String) List[String] {
+export fn cached_type_set(var cx Checker, name String) List[String] {
 	found := cx.type_sets.get(name)
 	if found != null { return found.clone() }
 
@@ -378,7 +378,10 @@ export fn satisfies(var cx Checker, ty UInt32, bound String) Bool {
 		return not is_fn_ty(ty) and not holds_function(cx, ty)
 	}
 
-	if bound == "Numeric" { return in_type_set(cx, ty, "Numeric") }
+	ts_members := cached_type_set(cx, bound)
+	if not ts_members.is_empty() {
+		return ts_members.contains(type_show(cx.hir, ty))
+	}
 
 	if bound == "Comparable" {
 		if is_bound_iface(cx, ty, "Comparable") { return true }
@@ -457,10 +460,11 @@ fn holds_function(var cx Checker, ty UInt32) Bool {
 // C's words for a type that does not meet `bound`.
 export fn unsatisfied(var cx Checker, ty UInt32, bound, alternative String) String {
 	shown := type_show(cx.hir, ty)
+	ts_members := cached_type_set(cx, bound)
 
-	if bound == "Numeric" {
-		members := cached_type_set(cx, "Numeric").join(", ")
-		return f"{shown} is not a member of the type set Numeric; its members are {members}"
+	if not ts_members.is_empty() {
+		members := ts_members.join(", ")
+		return f"{shown} is not a member of the type set {bound}; its members are {members}"
 	}
 
 	if bound == "Hashable" { return not_hashable(cx, ty, alternative) }

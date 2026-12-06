@@ -4352,11 +4352,24 @@ fn infer_generic_fn_call(
 			)
 			and call_span != null
 		) {
-			cx.report(
-				call_ast.span(raw_a).clone(),
-				"MS3080",
-				"conflicting generic inference; arguments imply different types for one type parameter, so make them the same type or give type arguments explicitly, e.g. f[Int](...)",
+			is_bare_num := (
+				(
+					call_ast.tag(val_a) == NK_INT_LIT
+					or call_ast.tag(val_a) == NK_FLOAT_LIT
+				)
+				and callee_ast.tag(pt_node) == NK_TYPE_REF
+				and callee_ast.lhs(pt_node) != 0
+				and tparam_set.contains(
+					callee_ast.strings.get(callee_ast.lhs(pt_node))
+				)
 			)
+			if not is_bare_num {
+				cx.report(
+					call_ast.span(raw_a).clone(),
+					"MS3080",
+					"conflicting generic inference; arguments imply different types for one type parameter, so make them the same type or give type arguments explicitly, e.g. f[Int](...)",
+				)
+			}
 		}
 	}
 
@@ -4484,7 +4497,7 @@ fn infer_generic_fn_call(
 	if call_span != null {
 		cx.call_span = call_span.clone()
 		if report_unmet_type_bounds(cx, callee_ast, infos, targs, call_span.clone()) {
-			return base_fid
+			return HIR_NONE
 		}
 	}
 
@@ -6668,6 +6681,10 @@ fn check_declared_method_call(
 	// A method with type parameters of its own (`fn T.m[U]`) is checked
 	// once per instance, with `U` inferred from the arguments.
 	fid := infer_generic_fn_call(cx, found, ast, ast.rhs(node).to_int(), TY_ERROR, rty)
+	if fid == HIR_NONE {
+		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+	}
+
 	f_mod := if fid.to_int() < cx.body_mod_ids.length() {
 		cx.body_mod_ids[fid.to_int()]
 	} else {
@@ -11904,6 +11921,10 @@ fn check_call(
 	}
 
 	fn_id := infer_generic_fn_call(cx, found, ast, ex, expected_ret, null, span.clone())
+	if fn_id == HIR_NONE {
+		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+	}
+
 	cx.pending_funcs.append(fn_id)
 
 	fn_info := cx.hir.funcs[fn_id.to_int()].clone()
