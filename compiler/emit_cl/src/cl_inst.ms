@@ -227,6 +227,7 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_ENV_CLONE,
 	MOP_ENV_PAYLOAD,
 	MOP_FABS,
 	MOP_FCEIL,
@@ -3219,6 +3220,33 @@ export fn emit_inst(
 		return
 	}
 
+	if op == MOP_ENV_CLONE {
+		ety := bv
+		lay := type_layout(module, ety)
+		total := 16 + lay.size.to_int()
+		src_obj := cx.vals[a.to_int()]
+		new_obj := ms_cl_call(b, rt_malloc(rt), [ms_cl_iconst(b, CL_I64, total)], 1)[0]
+		cf := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src_obj, 0)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, cf, new_obj, 0)
+
+		df := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src_obj, 8)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, df, new_obj, 8)
+
+		src_ep := ptr_add_const(b, src_obj, 16)
+		dst_ep := ptr_add_const(b, new_obj, 16)
+
+		if type_needs_drop(module, ety) and module.uses_runtime {
+			desc := ms_cl_data_addr(b, type_desc_data_id(dt, ety))
+			cfn := rt_declare(rt, "msrt_slot_copy", [CL_I64, CL_I64, CL_I64], CL_NO_RET)
+			_r := ms_cl_call(b, cfn, [desc, src_ep, dst_ep], 0)
+		} else if lay.size > 0 {
+			ms_cl_copy(b, dst_ep, src_ep, lay.size)
+		}
+
+		cx.vals[i] = new_obj
+		return
+	}
+
 	if op == MOP_ENV_PAYLOAD {
 		ep := ptr_add_const(b, cx.vals[a.to_int()], 16)
 		cx.vals[i] = load_val(b, module, ty, ep, 0)
@@ -3287,7 +3315,21 @@ export fn emit_inst(
 			lay := type_layout(module, ety)
 			total := 16 + lay.size.to_int()
 			obj := ms_cl_call(b, rt_malloc(rt), [ms_cl_iconst(b, CL_I64, total)], 1)[0]
-			ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), obj, 0)
+			cname := f"__env_clone_{ety}"
+			var caddr = ms_cl_iconst(b, CL_I64, 0)
+
+			for fi in 0..module.funcs.length() {
+				if (
+					module.funcs[fi].name == cname
+					and not module.funcs[fi].is_extern
+					and not module.funcs[fi].blocks.is_empty()
+				) {
+					caddr = ms_cl_func_addr(b, cx.fn_ids[fi])
+					break
+				}
+			}
+
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, caddr, obj, 0)
 
 			dname := f"__env_drop_{ety}"
 			var daddr = ms_cl_iconst(b, CL_I64, 0)
@@ -3339,6 +3381,9 @@ export fn emit_inst(
 				break
 			}
 		}
+
+		clone_slot := ms_cl_binary(b, CL_ISUB, ep, ms_cl_iconst(b, CL_I64, 17))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), clone_slot, 0)
 
 		drop_slot := ms_cl_binary(b, CL_ISUB, ep, ms_cl_iconst(b, CL_I64, 9))
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, faddr, drop_slot, 0)

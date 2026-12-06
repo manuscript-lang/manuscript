@@ -24,6 +24,7 @@ import (
 	MOP_CLOSURE_SLOT_DROP,
 	MOP_CMP_LT,
 	MOP_DROP,
+	MOP_ENV_CLONE,
 	MOP_ENV_PAYLOAD,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
@@ -603,6 +604,18 @@ fn make_closure_env_drop(module MirModule, env_ty UInt32) MirFunc {
 	return f
 }
 
+fn make_closure_env_clone(env_ty UInt32) MirFunc {
+	sp := span_none()
+	var f = mir_func_new(f"__env_clone_{env_ty}", true, 1, [MIR_TY_INT], MIR_TY_INT)
+	f.param_is_var = [true]
+
+	bb := f.new_block()
+	obj := f.emit(bb, MOP_LOCAL_ADDR, MIR_TY_INT, 0, 0, sp.clone())
+	res := f.emit(bb, MOP_ENV_CLONE, MIR_TY_INT, obj, env_ty, sp.clone())
+	f.terminate(bb, MOP_RET, res, 0, sp)
+	return f
+}
+
 export fn synthesize_drop_glue(var module MirModule) Void {
 	var extra = List[MirFunc]()
 
@@ -643,6 +656,7 @@ export fn synthesize_drop_glue(var module MirModule) Void {
 					if not env_tys.contains(ety) {
 						env_tys.add(ety)
 						extra.append(make_closure_env_drop(module, ety))
+						extra.append(make_closure_env_clone(ety))
 					}
 				}
 			}

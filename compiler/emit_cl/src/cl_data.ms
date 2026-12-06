@@ -47,8 +47,10 @@ import (
 	MIR_TY_UINT64,
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
+	MOP_BOX_COPY_DEEP,
 	MOP_CALL,
 	MOP_DROP,
+	MOP_ENV_CLONE,
 	MOP_IFACE_BOX,
 	MOP_VALUE_COPY,
 	MirModule from "@mir/mir.ms",
@@ -828,10 +830,13 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				MIR_TY_PROMISE_BASE + (pi.to_uint32() or 0),
 			)
 		}
+
 		for f in module.funcs {
 			for i in 0..f.ops.length() {
 				if f.ops[i] == MOP_DROP or f.ops[i] == MOP_VALUE_COPY {
 					ensure_extra_desc(c, module, dt, f.tys[i])
+				} else if (f.ops[i] == MOP_ENV_CLONE or f.ops[i] == MOP_BOX_COPY_DEEP) {
+					ensure_extra_desc(c, module, dt, f.b[i])
 				}
 			}
 		}

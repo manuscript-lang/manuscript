@@ -9,9 +9,11 @@ import (
 	CL_BOR,
 	CL_BXOR,
 	CL_EQ,
+	CL_EXT_NONE,
 	CL_I64,
 	CL_I8,
 	CL_IADD,
+	CL_ISUB,
 	CL_NE,
 	CL_NOTRAP_ALIGNED,
 	ms_cl_binary,
@@ -19,6 +21,7 @@ import (
 	ms_cl_block_param,
 	ms_cl_brif,
 	ms_cl_call,
+	ms_cl_call_indirect,
 	ms_cl_copy,
 	ms_cl_data_addr,
 	ms_cl_enter,
@@ -32,6 +35,9 @@ import (
 	ms_cl_load_mem,
 	ms_cl_ret,
 	ms_cl_seal_all,
+	ms_cl_sig_new,
+	ms_cl_sig_param,
+	ms_cl_sig_ret,
 	ms_cl_store from "./cl_ffi.ms",
 	CL_NO_RET, ClRt, rt_declare, rt_free, rt_malloc from "./cl_rt.ms",
 	MIR_TY_BOOL,
@@ -239,8 +245,36 @@ fn emit_copy_body(
 
 	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE {
 		ep := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 8)
+		eb := ms_cl_binary(b, CL_BAND, ep, ms_cl_iconst(b, CL_I64, 1))
+		eh := ms_cl_icmp(b, CL_NE, eb, ms_cl_iconst(b, CL_I64, 0))
+		chk_blk := ms_cl_block_new(b)
+		clone_blk := ms_cl_block_new(b)
+		shallow_blk := ms_cl_block_new(b)
+		done_blk := ms_cl_block_new(b)
+		ms_cl_brif(b, eh, chk_blk, empty, shallow_blk, empty)
+		ms_cl_enter(b, chk_blk)
+
+		obj := ms_cl_binary(b, CL_ISUB, ep, ms_cl_iconst(b, CL_I64, 17))
+		cf := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, obj, 0)
+		ch := ms_cl_icmp(b, CL_NE, cf, ms_cl_iconst(b, CL_I64, 0))
+		ms_cl_brif(b, ch, clone_blk, empty, shallow_blk, empty)
+		ms_cl_enter(b, clone_blk)
+
+		sig := ms_cl_sig_new(rt.c)
+		ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_ret(rt.c, sig, CL_I64, CL_EXT_NONE)
+
+		new_obj := ms_cl_call_indirect(b, sig, cf, [obj], 1)[0]
+		new_ep := ms_cl_binary(b, CL_IADD, new_obj, ms_cl_iconst(b, CL_I64, 16))
+		tagged := ms_cl_binary(b, CL_BOR, new_ep, ms_cl_iconst(b, CL_I64, 1))
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, tagged, dst, 8)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, shallow_blk)
+
 		ec := ms_cl_binary(b, CL_BAND, ep, ms_cl_iconst(b, CL_I64, -2))
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, ec, dst, 8)
+		ms_cl_jump(b, done_blk, empty)
+		ms_cl_enter(b, done_blk)
 		return
 	}
 

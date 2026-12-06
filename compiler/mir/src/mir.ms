@@ -206,6 +206,7 @@ export MOP_BOX_COPY_SHALLOW UInt8 := 152  // a=src_ptr, b=concrete_ty (ty=MIR_TY
 export MOP_ENV_PAYLOAD UInt8 := 153  // a=obj_ptr, b=0 (ty=env_ty): load closure env struct at obj_ptr + 16
 export MOP_CLOSURE_BORROW UInt8 := 154  // a=closure_val, b=0 (ty=fn_ty): set env MsObj.drop to __env_free (borrowed captures)
 export MOP_LIST_FREE_RAW UInt8 := 155  // a=list_ptr_val, b=0 (ty=MIR_TY_VOID): free list backing buffer without dropping elements
+export MOP_ENV_CLONE UInt8 := 156  // a=obj_ptr, b=env_ty (ty=MIR_TY_INT): allocate and deep-copy heap closure env MsObj
 
 export type MirStruct {
 	name String
