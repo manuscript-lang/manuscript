@@ -1198,7 +1198,11 @@ export fn check_moves(
 	// return or escaping closure.
 	if closure_at == HIR_NONE {
 		for ret_node in flow.returned {
-			rlo := unwrap_local(hir, ret_node)
+			rlo := if hir.tag(ret_node) == HK_NULLABLE_OR {
+				unwrap_local(hir, hir.lhs(ret_node))
+			} else {
+				unwrap_local(hir, ret_node)
+			}
 
 			if (
 				rlo >= 0

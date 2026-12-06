@@ -3651,12 +3651,24 @@ fn type_node_has_tvar(ast Ast, node UInt32, subst Map[String, UInt32]) Bool {
 	tag := ast.tag(node)
 
 	if tag == NK_TYPE_REF {
-		name := ast.strings.get(ast.lhs(node))
-		if subst.contains(name) { return true }
-
+		name_id := ast.lhs(node)
 		ex := ast.rhs(node).to_int()
 
-		if ex + 1 < ast.extra.length() {
+		if name_id == 0 and ex + 1 < ast.extra.length() {
+			if type_node_has_tvar(ast, ast.extra[ex + 1], subst) { return true }
+			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
+				return type_node_has_tvar(ast, ast.extra[ex + 2], subst)
+			}
+
+			return false
+		}
+
+		if name_id == 0 { return false }
+		if subst.contains(
+			ast.strings.get(name_id)
+		) { return true }
+
+		if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
 			ac := ast.extra[ex + 1].to_int()
 			for i in 0..ac {
 				if type_node_has_tvar(ast, ast.extra[ex + 2 + i], subst) { return true }
@@ -10410,7 +10422,11 @@ fn check_match_arms(
 			}
 		}
 
-		if cx.hir.diags.length() > body_diag_mark {
+		if (
+			ast.tag(body_ast) != NK_BLOCK
+			and ast.tag(body_ast) != NK_RETURN
+			and cx.hir.diags.length() > body_diag_mark
+		) {
 			for di in body_diag_mark..cx.hir.diags.length() {
 				deferred_arm_body_diags.append(cx.hir.diags[di].clone())
 			}

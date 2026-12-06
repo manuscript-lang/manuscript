@@ -668,11 +668,9 @@ export fn analyze(flow Flow) Facts {
 
 		for p in flow.extra_looks[k] {
 			o := owner_of(facts.alias, flow.places.root(p))
-			if not owners.contains(
-				o
-			) { owners.append(
-				o
-			) }
+			if not owners.contains(o) {
+				owners.append(o)
+			}
 		}
 
 		if not owners.is_empty() { facts.extra_aliases[k] = owners }

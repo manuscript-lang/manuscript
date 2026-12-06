@@ -521,12 +521,8 @@ fn check_all_defaults(
 								ni
 							] == HK_LOCAL_ADDR
 						) {
-							lid := cx.hir.a[ni].to_int()
-
-							if lid < 1 or lid > fi {
-								uses_local = true
-								break
-							}
+							uses_local = true
+							break
 						}
 					}
 
