@@ -452,7 +452,12 @@ export fn is_promise_call(hir HirModule, node UInt32) Bool {
 // Peels desugaring wrappers (`HK_BLOCK` from named/default args, `HK_PROMISE_WAIT`,
 // `HK_TRY`, `HK_EXPR_STMT`) around a `promise(...)` call, returning the `HK_CALL` node
 // or `HIR_NONE`.
-fn collect_nested_promise_args(hir HirModule, node UInt32, var out Set[UInt32]) Void {
+fn collect_nested_promise_args(
+	hir HirModule,
+	node UInt32,
+	var local_inits Map[UInt32, UInt32],
+	var out Set[UInt32],
+) Void {
 	if node == HIR_NONE { return }
 
 	if is_promise_call(hir, node) {
@@ -460,8 +465,18 @@ fn collect_nested_promise_args(hir HirModule, node UInt32, var out Set[UInt32]) 
 
 		if hir.extra[ex].to_int() > 0 {
 			arg0 := hir.extra[ex + 1]
+			inner := unwrap_block_tail(hir, arg0)
 			out.add(arg0)
-			out.add(unwrap_block_tail(hir, arg0))
+			out.add(inner)
+
+			if hir.tag(inner) == HK_LOCAL_GET {
+				init_n := local_inits.get(hir.lhs(inner))
+
+				if init_n != null {
+					out.add(init_n)
+					out.add(unwrap_block_tail(hir, init_n))
+				}
+			}
 		}
 
 		return
@@ -473,13 +488,16 @@ fn collect_nested_promise_args(hir HirModule, node UInt32, var out Set[UInt32]) 
 		ex := hir.lhs(node).to_int()
 		cnt := hir.rhs(node).to_int()
 		for i in 0..cnt {
-			collect_nested_promise_args(hir, hir.extra[ex + i], out)
+			collect_nested_promise_args(hir, hir.extra[ex + i], local_inits, out)
 		}
 		return
 	}
 
 	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
-		collect_nested_promise_args(hir, hir.rhs(node), out)
+		if tag == HK_LOCAL_DEF {
+			local_inits[hir.lhs(node)] = hir.rhs(node)
+		}
+		collect_nested_promise_args(hir, hir.rhs(node), local_inits, out)
 		return
 	}
 
@@ -489,7 +507,7 @@ fn collect_nested_promise_args(hir HirModule, node UInt32, var out Set[UInt32]) 
 		or tag == HK_PROMISE_WAIT
 		or tag == HK_TRY
 	) {
-		collect_nested_promise_args(hir, hir.lhs(node), out)
+		collect_nested_promise_args(hir, hir.lhs(node), local_inits, out)
 		return
 	}
 
@@ -497,55 +515,65 @@ fn collect_nested_promise_args(hir HirModule, node UInt32, var out Set[UInt32]) 
 		ex := hir.rhs(node).to_int()
 		cnt := hir.extra[ex].to_int()
 		for i in 0..cnt {
-			collect_nested_promise_args(hir, hir.extra[ex + 1 + i], out)
+			collect_nested_promise_args(hir, hir.extra[ex + 1 + i], local_inits, out)
 		}
 		return
 	}
 
 	if tag == HK_LIST_LIT {
 		ex := hir.lhs(node).to_int()
-		cnt := hir.rhs(node).to_int()
+		cnt := hir.extra[ex].to_int()
 		for i in 0..cnt {
-			collect_nested_promise_args(hir, hir.extra[ex + i], out)
+			collect_nested_promise_args(hir, hir.extra[ex + 1 + i], local_inits, out)
 		}
 		return
 	}
 
-	if tag == HK_LIST_APPEND or tag == HK_WHILE or tag == HK_NULLABLE_OR {
-		collect_nested_promise_args(hir, hir.lhs(node), out)
-		collect_nested_promise_args(hir, hir.rhs(node), out)
+	if tag == HK_LIST_APPEND {
+		collect_nested_promise_args(hir, hir.rhs(node), local_inits, out)
+		return
+	}
+
+	if tag == HK_WHILE or tag == HK_NULLABLE_OR {
+		collect_nested_promise_args(hir, hir.lhs(node), local_inits, out)
+		collect_nested_promise_args(hir, hir.rhs(node), local_inits, out)
 		return
 	}
 
 	if tag == HK_IF {
-		collect_nested_promise_args(hir, hir.lhs(node), out)
+		collect_nested_promise_args(hir, hir.lhs(node), local_inits, out)
 
 		ex := hir.rhs(node).to_int()
-		collect_nested_promise_args(hir, hir.extra[ex], out)
-		collect_nested_promise_args(hir, hir.extra[ex + 1], out)
+		collect_nested_promise_args(hir, hir.extra[ex], local_inits, out)
+		collect_nested_promise_args(hir, hir.extra[ex + 1], local_inits, out)
 		return
 	}
 
 	if tag == HK_FOR_LIST {
 		ex := hir.rhs(node).to_int()
-		collect_nested_promise_args(hir, hir.extra[ex], out)
-		collect_nested_promise_args(hir, hir.extra[ex + 1], out)
+		collect_nested_promise_args(hir, hir.extra[ex], local_inits, out)
+		collect_nested_promise_args(hir, hir.extra[ex + 1], local_inits, out)
 		return
 	}
 
 	if tag == HK_FOR_RANGE {
 		ex := hir.rhs(node).to_int()
-		collect_nested_promise_args(hir, hir.extra[ex + 2], out)
+		collect_nested_promise_args(hir, hir.extra[ex + 2], local_inits, out)
 		return
 	}
 
 	if tag == HK_MATCH {
-		collect_nested_promise_args(hir, hir.lhs(node), out)
+		collect_nested_promise_args(hir, hir.lhs(node), local_inits, out)
 
 		ex := hir.rhs(node).to_int()
 		ac := hir.extra[ex].to_int()
 		for i in 0..ac {
-			collect_nested_promise_args(hir, hir.extra[ex + 1 + i * 3 + 2], out)
+			collect_nested_promise_args(
+				hir,
+				hir.extra[ex + 1 + i * 3 + 2],
+				local_inits,
+				out,
+			)
 		}
 	}
 }
@@ -960,7 +988,8 @@ export fn check_moves(
 		}
 	}
 
-	collect_nested_promise_args(hir, func.body, promise_arg_nodes)
+	var promise_local_inits = Map[UInt32, UInt32]()
+	collect_nested_promise_args(hir, func.body, promise_local_inits, promise_arg_nodes)
 
 	for ret_node in flow.returned {
 		cand := unwrap_promise_call(hir, ret_node)
@@ -1832,8 +1861,16 @@ export fn check_moves(
 								).to_int()
 							].name.starts_with("__bm_")
 						)
+						is_local_promise_arg := (
+							promise_arg_nodes.contains(
+								event.node
+							)
+							and not returned_promise_args.contains(
+								event.node
+							)
+						)
 
-						if is_bm {
+						if is_bm or is_local_promise_arg {
 							back_step(flow, facts.alias, row, event)
 							continue
 						}

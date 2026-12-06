@@ -2496,7 +2496,12 @@ fn emit_internal_call(
 
 	for ai in 0..argc {
 		arg_id := f.extra[ex + 1 + ai]
-		cargs.append(cx.vals[arg_id.to_int()])
+
+		if arg_id == MIR_NONE or f.tys[arg_id.to_int()] == MIR_TY_VOID {
+			cargs.append(ms_cl_iconst(b, CL_I64, 0))
+		} else {
+			cargs.append(cx.vals[arg_id.to_int()])
+		}
 	}
 
 	if has_sret(callee.ret_type) {

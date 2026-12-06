@@ -2175,10 +2175,13 @@ fn emit_inst(
 
 		for ai in 0..argc {
 			av := f.extra[ex + 3 + ai]
+			is_var := (1 + ai) < mf.param_is_var.length() and mf.param_is_var[1 + ai]
 			p_ty := llvm_ty(module, mf.local_types[1 + ai])
 			a_ty := llvm_ty(module, f.tys[av.to_int()])
 
-			if p_ty == a_ty {
+			if is_var {
+				cargs.append(f"ptr %v{av}")
+			} else if p_ty == a_ty {
 				cargs.append(f"{p_ty} %v{av}")
 			} else {
 				cargs.append(f"{p_ty} zeroinitializer")
@@ -2690,7 +2693,13 @@ fn emit_inst(
 			return
 		}
 
-		lines.append(f"  store {lty} %v{b}, ptr %l{a}")
+		if is_borrowed_field_get(module, f, b) {
+			lines.append(f"  %ld{id} = load {lty}, ptr %v{b}")
+			lines.append(f"  store {lty} %ld{id}, ptr %l{a}")
+		} else {
+			lines.append(f"  store {lty} %v{b}, ptr %l{a}")
+		}
+
 		return
 	}
 
@@ -3524,7 +3533,7 @@ fn emit_inst(
 
 			if is_var {
 				arg_strs.append(f"ptr %v{arg_id}")
-			} else if arg_ty == MIR_TY_VOID {
+			} else if arg_id == MIR_NONE or arg_ty == MIR_TY_VOID {
 				arg_strs.append("i8 0")
 			} else {
 				arg_strs.append(f"{llvm_ty(module, arg_ty)} %v{arg_id}")
