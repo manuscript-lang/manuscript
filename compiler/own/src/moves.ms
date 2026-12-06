@@ -1832,8 +1832,16 @@ export fn check_moves(
 								).to_int()
 							].name.starts_with("__bm_")
 						)
+						is_local_promise_arg := (
+							promise_arg_nodes.contains(
+								event.node
+							)
+							and not returned_promise_args.contains(
+								event.node
+							)
+						)
 
-						if is_bm {
+						if is_bm or is_local_promise_arg {
 							back_step(flow, facts.alias, row, event)
 							continue
 						}

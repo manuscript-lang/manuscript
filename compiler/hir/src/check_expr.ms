@@ -7080,7 +7080,7 @@ fn check_declared_method_call(
 
 		if rtag == HK_LOCAL_GET or rtag == HK_LOCAL_ADDR {
 			cx.locals["self"] = cx.hir.lhs(recv_arg)
-		} else if recv_def == HIR_NONE {
+		} else if recv_def == HIR_NONE and not recv_is_var {
 			temp_id := cx.declare_temp(f"__recv_{cx.hir.tags.length()}", rty, false)
 			recv_def = cx.hir.add_node(
 				HK_LOCAL_DEF,

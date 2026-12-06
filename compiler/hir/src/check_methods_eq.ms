@@ -87,6 +87,51 @@ fn equal_fields(var cx Checker, ty UInt32, p List[UInt32], span Span) UInt32 {
 	return acc
 }
 
+fn equal_enum_cases(var cx Checker, ty UInt32, p List[UInt32], span Span) UInt32 {
+	en := cx.hir.enums[enum_idx(ty)].clone()
+	ga0 := cx.hir.add_node(HK_LOCAL_GET, ty, p[0], 0, span.clone())
+	gb0 := cx.hir.add_node(HK_LOCAL_GET, ty, p[1], 0, span.clone())
+	ta := cx.hir.add_node(HK_ENUM_TAG, TY_INT32, ga0, 0, span.clone())
+	tb := cx.hir.add_node(HK_ENUM_TAG, TY_INT32, gb0, 0, span.clone())
+	same_tag := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, ta, tb, span.clone())
+	var payload_eq = cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
+	var cidx = en.case_field_types.length() - 1
+
+	while cidx >= 0 {
+		cfts := en.case_field_types[cidx]
+
+		if not cfts.is_empty() {
+			var ceq = HIR_NONE
+
+			for fi in 0..cfts.length() {
+				ga := cx.hir.add_node(HK_LOCAL_GET, ty, p[0], 0, span.clone())
+				gb := cx.hir.add_node(HK_LOCAL_GET, ty, p[1], 0, span.clone())
+				off := en.case_flat_offsets[cidx] + (fi.to_uint32() or 0)
+				fa := cx.hir.add_node(HK_ENUM_FIELD, cfts[fi], ga, off, span.clone())
+				fb := cx.hir.add_node(HK_ENUM_FIELD, cfts[fi], gb, off, span.clone())
+				feq := emit_equal(cx, fa, fb, cfts[fi], span.clone())
+				ceq = if ceq == HIR_NONE {
+					feq
+				} else {
+					cx.hir.add_node(HK_AND, TY_BOOL, ceq, feq, span.clone())
+				}
+			}
+
+			ga_t := cx.hir.add_node(HK_LOCAL_GET, ty, p[0], 0, span.clone())
+			tag_v := cx.hir.add_node(HK_ENUM_TAG, TY_INT32, ga_t, 0, span.clone())
+			c_lit := cx.emit_int_lit(TY_INT32, cidx, span.clone())
+			is_c := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, tag_v, c_lit, span.clone())
+			iex := cx.hir.push_extra(ceq)
+			_e := cx.hir.push_extra(payload_eq)
+			payload_eq = cx.hir.add_node(HK_IF, TY_BOOL, is_c, iex, span.clone())
+		}
+
+		cidx -= 1
+	}
+
+	return cx.hir.add_node(HK_AND, TY_BOOL, same_tag, payload_eq, span.clone())
+}
+
 export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32 {
 	// A type that declares its own `equals` compares through it.
 	if is_struct_ty(ty) or is_enum_ty(ty) {
@@ -223,9 +268,24 @@ export fn emit_equal(var cx Checker, lhs, rhs, ty UInt32, move span Span) UInt32
 	}
 
 	if is_enum_ty(ty) {
-		ta := cx.hir.add_node(HK_ENUM_TAG, TY_INT32, lhs, 0, span.clone())
-		tb := cx.hir.add_node(HK_ENUM_TAG, TY_INT32, rhs, 0, span.clone())
-		return cx.hir.add_node(HK_CMP_EQ, TY_BOOL, ta, tb, span)
+		en := cx.hir.enums[enum_idx(ty)].clone()
+
+		if en.flat_field_types.is_empty() {
+			ta := cx.hir.add_node(HK_ENUM_TAG, TY_INT32, lhs, 0, span.clone())
+			tb := cx.hir.add_node(HK_ENUM_TAG, TY_INT32, rhs, 0, span.clone())
+			return cx.hir.add_node(HK_CMP_EQ, TY_BOOL, ta, tb, span)
+		}
+
+		return derived_call(
+			cx,
+			"eq",
+			ty,
+			TY_BOOL,
+			["__a", "__b"],
+			equal_enum_cases,
+			[lhs, rhs],
+			span,
+		)
 	}
 
 	if is_result_ty(ty) {
@@ -1171,7 +1231,30 @@ fn ensure_key_type_hooks(var cx Checker, ty UInt32, var seen Set[UInt32]) Void {
 		sp := Span(0, 0, 0)
 		hname := f"{en.name}__hash"
 		if cx.fn_id(hname) == null and not cx.method_fns.contains(hname) {
-			_hf := derive_fn(cx, hname, ty, TY_INT, ["__k"], hash_enum_cases, sp)
+			_hf := derive_fn(
+				cx,
+				hname,
+				ty,
+				TY_INT,
+				["__k"],
+				hash_enum_cases,
+				sp.clone(),
+			)
+		}
+
+		if not en.flat_field_types.is_empty() {
+			ename := f"{en.name}__equals"
+			if cx.fn_id(ename) == null and not cx.method_fns.contains(ename) {
+				_ef := derive_fn(
+					cx,
+					ename,
+					ty,
+					TY_BOOL,
+					["__a", "__b"],
+					equal_enum_cases,
+					sp,
+				)
+			}
 		}
 	}
 }

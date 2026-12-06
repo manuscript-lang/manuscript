@@ -5708,15 +5708,46 @@ fn var LowerFn.lower_branch_val(
 	node UInt32,
 ) UInt32 => self.lower_branch_val_info(hir, node).val
 
+fn branch_tail_is_temp(hir HirModule, temp_nodes Set[UInt32], node UInt32) Bool {
+	var cur = node
+
+	if cur != HIR_NONE and hir.tag(cur) == HK_BLOCK {
+		cnt := hir.rhs(cur).to_int()
+		if cnt == 0 { return false }
+
+		cur = hir.extra[hir.lhs(cur).to_int() + cnt - 1]
+		if hir.tag(cur) == HK_EXPR_STMT { cur = hir.lhs(cur) }
+	}
+
+	while cur != HIR_NONE {
+		if temp_nodes.contains(
+			cur
+		) or hir.tag(cur) == HK_IF { return true }
+
+		t := hir.tag(cur)
+
+		if (
+			t == HK_NULLABLE_WRAP
+			or t == HK_RES_OK
+			or t == HK_RES_ERR
+			or t == HK_IFACE_BOX
+		) {
+			cur = hir.lhs(cur)
+		} else {
+			break
+		}
+	}
+
+	return false
+}
+
 fn var LowerFn.lower_branch_val_info(hir HirModule, node UInt32) BranchVal {
 	mark := self.pend_local.length()
 	v := self.lower_branch_body(hir, node)
-	tail := branch_tail_node(hir, node)
 	kept := (
 		self.drops_enabled
 		and self.pend_local.length() > mark
-		and tail != HIR_NONE
-		and (self.temp_nodes.contains(tail) or hir.tag(tail) == HK_IF)
+		and branch_tail_is_temp(hir, self.temp_nodes, node)
 	)
 	if not self.func.is_terminated(self.cur) {
 		self.release_temps(hir, mark, if kept { 1 } else { 0 }, hir.span(node).clone())
