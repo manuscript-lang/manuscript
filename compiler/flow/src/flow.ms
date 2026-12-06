@@ -962,7 +962,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_RES_UNWRAP_ERR
 	) {
 		// A copy of the value takes nothing from its source.
-		kept := use == USE_TAKE and not self.cloned[id.to_int()]
+		is_unwrap := (
+			tag == HK_NULLABLE_UNWRAP
+			or tag == HK_RES_UNWRAP_OK
+			or tag == HK_RES_UNWRAP_ERR
+		)
+		kept := (
+			use == USE_TAKE
+			and not self.cloned[id.to_int()]
+			and not (is_unwrap and self.copies(self.hir.ty(id)))
+		)
 		if tag == HK_IFACE_BOX and kept { self.flow.owned_boxes.add(id) }
 		self.operand(lhs, if kept { USE_TAKE } else { USE_READ })
 		return
@@ -1149,7 +1158,14 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			}
 
 			self.operand(put, USE_TAKE)
-			self.operand(key, USE_TAKE)
+
+			if self.fresh(key) {
+				self.operand(key, USE_TAKE)
+			} else {
+				self.operand(key, USE_READ)
+				self.emit(FE_COPY, NO_PLACE, id)
+			}
+
 			self.operand(lhs, USE_MUTATE)
 			return
 		}

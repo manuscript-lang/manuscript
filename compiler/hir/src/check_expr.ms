@@ -10123,10 +10123,7 @@ fn report_immutable_change_text(var cx Checker, ast Ast, place, root, lid UInt32
 
 		if lid.to_int() < pnames.length() and pnames[lid.to_int()] == vname {
 			param_idx = lid.to_int()
-		} else if (
-			cx.let_fix_spans.get(lid) == null
-			and not cx.hir.funcs[cx.active_fn].local_names.is_empty()
-		) {
+		} else if cx.let_fix_spans.get(lid) == null {
 			for pi in 0..pnames.length() {
 				if pnames[pi] == vname {
 					param_idx = pi
