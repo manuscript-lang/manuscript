@@ -10,7 +10,9 @@ import (
 
 	check_project_hir from "@hir/check_project.ms",
 	check_ownership from "@own/check.ms",
-	collect_graph_diags, load_project_overlay from "@project/loader.ms",
+	StdParseCache,
+	collect_graph_diags,
+	load_project_overlay_cached from "@project/loader.ms",
 	classify_diag, normalize_diag_phase from "@syntax/diag.ms",
 	lex from "@syntax/lexer.ms",
 	TK_FSTRING, TK_RSTRING, TK_STRING from "@syntax/token.ms",
@@ -25,6 +27,15 @@ export type Finding {
 	code, message String
 	severity Int = 1
 	source String = "manuscript"
+}
+
+// Findings for one open document together with the transitive file paths loaded to
+// check it, so unchanged documents whose dependency graph was not touched can skip
+// re-analysis.
+export type AnalysisResult {
+	findings List[Finding]
+	deps Set[String]
+	has_graph_diags Bool
 }
 
 // The path a document is keyed by: what the project loader makes of it.
@@ -73,17 +84,32 @@ fn finding_end(source String, offset Int) Int {
 	return offset
 }
 
-// The findings of the document at `path` (whose text is `overlay[path]`).
-export fn analyze(path String, overlay Map[String, String]) List[Finding] {
+// The findings and transitive dependencies of the document at `path`, reusing
+// `std_cache` for disk-backed `@std/*` modules.
+export fn analyze_cached(
+	path String,
+	overlay Map[String, String],
+	var std_cache StdParseCache,
+) AnalysisResult {
 	var out = List[Finding]()
-	loaded := load_project_overlay(path, overlay)
-	if loaded.is_error() { return out }
+	var deps = Set[String]()
+	loaded := load_project_overlay_cached(path, overlay, std_cache)
+	if loaded.is_error() {
+		return AnalysisResult(findings: out, deps: deps, has_graph_diags: true)
+	}
 
 	graph := loaded.get()
+	for m in graph.modules {
+		deps.add(m.path.clone())
+	}
+
 	id := graph.path_to_id.get(path)
-	if id == null { return out }
+	if id == null {
+		return AnalysisResult(findings: out, deps: deps, has_graph_diags: true)
+	}
 
 	var diags = collect_graph_diags(graph)
+	has_graph_diags := not diags.is_empty()
 
 	if diags.is_empty() {
 		hir := check_project_hir(graph)
@@ -135,5 +161,11 @@ export fn analyze(path String, overlay Map[String, String]) List[Finding] {
 		)
 	}
 
-	return out
+	return AnalysisResult(findings: out, deps: deps, has_graph_diags: has_graph_diags)
+}
+
+// The findings of the document at `path` (whose text is `overlay[path]`).
+export fn analyze(path String, overlay Map[String, String]) List[Finding] {
+	var unused = StdParseCache()
+	return analyze_cached(path, overlay, unused).findings
 }

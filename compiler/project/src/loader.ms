@@ -40,19 +40,92 @@ fn fail_parse(id UInt32, move path, msg String) ParsedFile! => ok(
 	ParsedFile(id: id, path: path, source: "", ast: ast_new(), read_error: msg)
 )
 
-fn parse_file_worker(
-	id UInt32,
-	move path String,
-	overlay Map[String, String],
-) ParsedFile! {
-	open := overlay.get(path)
-	if open != null {
+export type ParsedStd {
+	source String
+	ast Ast
+}
+
+// Session-scoped cache of parsed `@std/*` modules (keyed by canonical path), avoiding
+// repeated disk reads and parsing across LSP requests.
+export type StdParseCache {
+	entries Map[String, ParsedStd] = Map[String, ParsedStd]()
+}
+
+fn retag_ast_file(var ast Ast, file_id UInt32) Void {
+	for i in 1..ast.spans.length() {
+		ast.spans[i].file = file_id
+	}
+
+	for i in 0..ast.diags.length() {
+		ast.diags[i].span.file = file_id
+		if ast.diags[i].has_fix {
+			ast.diags[i].fix_span.file = file_id
+		}
+		for j in 0..ast.diags[i].notes.length() {
+			ast.diags[i].notes[j].span.file = file_id
+		}
+	}
+
+	if not ast.name_spans.is_empty() {
+		var updated = Map[UInt32, Span]()
+		for entry in ast.name_spans.entries() {
+			updated.add(entry.key, Span(file_id, entry.value.start, entry.value.end))
+		}
+		ast.name_spans = updated
+	}
+
+	if not ast.let_head_spans.is_empty() {
+		var updated = Map[UInt32, Span]()
+		for entry in ast.let_head_spans.entries() {
+			updated.add(entry.key, Span(file_id, entry.value.start, entry.value.end))
+		}
+		ast.let_head_spans = updated
+	}
+}
+
+fn load_cached_std_file(path String, id UInt32, std_cache StdParseCache) ParsedFile {
+	hit := std_cache.entries.get(path)
+	if hit == null {
+		return ParsedFile(
+			id: id,
+			path: path.clone(),
+			source: "",
+			ast: parse(id, ""),
+			read_error: "",
+		)
+	}
+
+	var ast = hit.ast.clone()
+	retag_ast_file(ast, id)
+	return ParsedFile(
+		id: id,
+		path: path.clone(),
+		source: hit.source.clone(),
+		ast: ast,
+		read_error: "",
+	)
+}
+
+fn module_from_parsed(move pf ParsedFile, is_std Bool) Module {
+	return Module(
+		id: pf.id,
+		path: pf.path.clone(),
+		source: pf.source.clone(),
+		ast: pf.ast,
+		deps: List[UInt32](),
+		spec_to_dep: Map[String, UInt32](),
+		is_stdlib: is_std,
+	)
+}
+
+fn parse_file_worker(id UInt32, move path String, open_text String?) ParsedFile! {
+	if open_text != null {
 		return ok(
 			ParsedFile(
 				id: id,
-				path: path.clone(),
-				source: open.clone(),
-				ast: parse(id, open),
+				path: path,
+				source: open_text.clone(),
+				ast: parse(id, open_text),
 				read_error: "",
 			)
 		)
@@ -378,15 +451,15 @@ export fn attached_packages(target_path String) List[Package] {
 	return attached.get().packages.clone()
 }
 
-export fn load_project(target_path String) ProjectGraph! => load_project_opts(
-	target_path,
-	false,
-	Map[String, String](),
-)
+export fn load_project(target_path String) ProjectGraph! {
+	var unused = StdParseCache()
+	return load_project_opts(target_path, false, Map[String, String](), unused, false)
+}
 
-export fn load_project_with_tests(
-	target_path String
-) ProjectGraph! => load_project_opts(target_path, true, Map[String, String]())
+export fn load_project_with_tests(target_path String) ProjectGraph! {
+	var unused = StdParseCache()
+	return load_project_opts(target_path, true, Map[String, String](), unused, false)
+}
 
 // Loads the project as `load_project` does, but a file named in `overlay` (by canonical
 // path) takes its text from there instead of the disk: the unsaved documents of an
@@ -394,12 +467,36 @@ export fn load_project_with_tests(
 export fn load_project_overlay(
 	target_path String,
 	overlay Map[String, String],
-) ProjectGraph! => load_project_opts(target_path, false, overlay)
+) ProjectGraph! {
+	var unused = StdParseCache()
+	return load_project_opts(target_path, false, overlay, unused, false)
+}
+
+// Like `load_project_overlay`, reusing and populating `std_cache` for disk-backed
+// `@std/*` modules so repeated LSP analyses do not re-read or re-parse the standard
+// library.
+export fn load_project_overlay_cached(
+	target_path String,
+	overlay Map[String, String],
+	var std_cache StdParseCache,
+) ProjectGraph! => load_project_opts(target_path, false, overlay, std_cache, true)
+
+fn is_under_stdlib(path, stdlib_root String) Bool {
+	if stdlib_root.is_empty() or not path.starts_with(
+		stdlib_root
+	) { return false }
+	if path.length() == stdlib_root.length() { return true }
+
+	sep := path.view_bytes().get(stdlib_root.length()).to_int()
+	return sep == 47 or sep == 92
+}
 
 fn load_project_opts(
 	target_path String,
 	include_tests Bool,
 	overlay Map[String, String],
+	var std_cache StdParseCache,
+	use_std_cache Bool,
 ) ProjectGraph! {
 	canon := canonicalize(target_path).get_or(normalize(target_path))
 	var seeds = List[String]()
@@ -457,30 +554,63 @@ fn load_project_opts(
 
 	while not wave.is_empty() {
 		var tasks = List[Promise[ParsedFile]]()
+		var slot_task = List[Int]()
+		var task_cacheable = List[Bool]()
 
 		for p in wave {
 			id := path_to_id.get(p) or 0
-			p_copy := p.clone()
-			var overlay_copy = overlay.clone()
 			embed_src := state.embed_sources.get(p)
-			if embed_src != null {
-				overlay_copy.add(p.clone(), embed_src.clone())
+			overlay_src := overlay.get(p)
+			open_text String? := if embed_src != null {
+				embed_src.clone()
+			} else if overlay_src != null {
+				overlay_src.clone()
+			} else {
+				null
 			}
+			cacheable := (
+				use_std_cache
+				and open_text == null
+				and is_under_stdlib(p, stdlib_root)
+			)
+
+			if cacheable and std_cache.entries.get(p) != null {
+				slot_task.append(-1)
+				continue
+			}
+
+			p_copy := p.clone()
+			slot_task.append(tasks.length())
 			tasks.append(
 				promise(
 					() => parse_file_worker(
 						id,
 						p_copy.clone(),
-						overlay_copy.clone(),
+						if open_text != null { open_text.clone() } else { null },
 					)
 				)
 			)
+			task_cacheable.append(cacheable)
 		}
 
 		var next_wave = List[String]()
 
-		for task in tasks {
-			pf := task.wait()?
+		for wi in 0..wave.length() {
+			ti := slot_task[wi]
+			pf := if ti >= 0 {
+				tasks[ti].wait()?
+			} else {
+				load_cached_std_file(wave[wi], path_to_id.get(wave[wi]) or 0, std_cache)
+			}
+			if ti >= 0 and task_cacheable[ti] and pf.read_error.is_empty() {
+				std_cache.entries.add(
+					pf.path.clone(),
+					ParsedStd(
+						source: pf.source.clone(),
+						ast: pf.ast.clone(),
+					),
+				)
+			}
 			if not pf.read_error.is_empty() {
 				diags.append(pf.read_error.clone())
 			}
@@ -542,17 +672,7 @@ fn load_project_opts(
 				}
 			}
 
-			modules.append(
-				Module(
-					id: pf.id,
-					path: pf.path.clone(),
-					source: pf.source.clone(),
-					ast: pf.ast,
-					deps: List[UInt32](),
-					spec_to_dep: Map[String, UInt32](),
-					is_stdlib: is_std,
-				)
-			)
+			modules.append(module_from_parsed(pf, is_std))
 			raw_deps.append(deps)
 			raw_specs.append(specs)
 		}

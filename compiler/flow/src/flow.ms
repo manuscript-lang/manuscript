@@ -233,20 +233,41 @@ type Loop {
 	brk, cont, scopes Int
 }
 
+// Whole-program read-only tables shared across every function's CFG build in one
+// ownership check, avoiding O(functions * hir_nodes) per-function copies and rebuilds.
+export type FlowContext {
+	cloned List[Bool]
+	closes List[Bool]
+	close_of Map[UInt32, UInt32]
+	fn_takes List[List[Bool]]
+	close_st Set[UInt32]
+}
+
+export fn flow_context_new(
+	hir HirModule,
+	move cloned List[Bool],
+	fn_takes List[List[Bool]] = [],
+) FlowContext {
+	return FlowContext(
+		cloned: cloned,
+		closes: closes_of(hir),
+		close_of: close_map(hir),
+		fn_takes: fn_takes.clone(),
+		close_st: close_structs(hir),
+	)
+}
+
 type Builder {
 	hir &HirModule
 	func &HirFunc
+	ctx &FlowContext
+	// What each closure function changes of its captures, by function.
+	mutates &Map[UInt32, List[UInt32]]
 	flow Flow
 	cur Int
 	// The locals each open scope declares, innermost last.
 	scopes List[List[UInt32]]
 	loops List[Loop]
-	cloned List[Bool]
-	closes List[Bool]
-	// The local each scope-close statement closes, by node.
-	close_of Map[UInt32, UInt32]
-	// What each closure function changes of its captures, by function.
-	mutates Map[UInt32, List[UInt32]]
 	// The closure this function is the body of.
 	closure_at UInt32
 	// The statement being built: a change is reported at its start.
@@ -255,17 +276,12 @@ type Builder {
 	entry_views List[UInt32] = []
 	// The closure each local holds.
 	closure_of Map[UInt32, UInt32] = Map[UInt32, UInt32]()
-	// Per callee and parameter: whether a `fn`-typed parameter transfers ownership.
-	fn_takes List[List[Bool]] = []
 	// Compiler temps bound right before scope closes solely to be returned.
 	ret_temps Set[UInt32] = Set[UInt32]()
 	in_return, in_promise_arg Bool = false
 	// Loop item locals iterating over a temporary list whose elements are dropped with
 	// the loop.
 	temp_items Set[UInt32] = Set[UInt32]()
-	// Struct IDs with a `close()` method, used to distinguish borrowed resource map
-	// views from owned cloned map values.
-	close_st Set[UInt32] = Set[UInt32]()
 	// Locals that have a scope-close statement in this function.
 	closed_locals Set[UInt32] = Set[UInt32]()
 	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
@@ -445,7 +461,7 @@ fn is_iface_or_opt_iface(hir HirModule, ty UInt32) Bool {
 // A value copies only when it has plain data and owns no resource with a `close()`.
 fn Builder.copies(ty UInt32) Bool => (
 	type_copies(self.hir, ty)
-	and not type_has_close(self.hir, self.close_st, ty, 0)
+	and not type_has_close(self.hir, self.ctx.close_st, ty, 0)
 )
 
 // evaluated and its operands used the same way. Whether `id` makes a value of its own
@@ -484,7 +500,7 @@ fn var Builder.fresh(id UInt32) Bool {
 	if tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT {
 		return not type_looks(self.hir, self.hir.ty(id))
 	}
-	if tag == HK_RES_ERR { return not self.cloned[id.to_int()] }
+	if tag == HK_RES_ERR { return not self.ctx.cloned[id.to_int()] }
 
 	if tag == HK_CLOSURE {
 		env := self.hir.rhs(id)
@@ -597,7 +613,7 @@ fn var Builder.borrows_fresh(id UInt32) Bool {
 fn var Builder.fresh_struct(id UInt32) Bool {
 	ty := self.hir.ty(id)
 	if not is_struct_ty(ty) { return false }
-	if self.close_st.contains(
+	if self.ctx.close_st.contains(
 		ty
 	) { return false }
 	if self.fresh(id) { return true }
@@ -648,7 +664,7 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 		// A field path reads the record through it; only the path itself is taken.
 		takes := (
 			use == USE_TAKE
-			and not self.cloned[id.to_int()]
+			and not self.ctx.cloned[id.to_int()]
 			and not self.copies(self.hir.ty(id))
 		)
 		kind := if takes {
@@ -799,9 +815,9 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 		pidx := place.to_int()
 		is_taken_fn_param := (
 			place != NO_PLACE
-			and self.func.id.to_int() < self.fn_takes.length()
-			and pidx < self.fn_takes[self.func.id.to_int()].length()
-			and self.fn_takes[self.func.id.to_int()][pidx]
+			and self.func.id.to_int() < self.ctx.fn_takes.length()
+			and pidx < self.ctx.fn_takes[self.func.id.to_int()].length()
+			and self.ctx.fn_takes[self.func.id.to_int()][pidx]
 		)
 		is_borrowed_param := (
 			place != NO_PLACE
@@ -891,7 +907,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_FIELD_GET {
 		if (
 			use == USE_TAKE
-			and not self.cloned[id.to_int()]
+			and not self.ctx.cloned[id.to_int()]
 			and not self.copies(self.hir.ty(id))
 			and self.fresh_struct(lhs)
 		) {
@@ -962,7 +978,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 	if tag == HK_RES_ERR {
 		// An error value is always owned by the Result, even inside a `&T!` lender.
-		kept := not self.cloned[id.to_int()]
+		kept := not self.ctx.cloned[id.to_int()]
 		self.operand(lhs, if kept { USE_TAKE } else { USE_READ })
 		return
 	}
@@ -985,7 +1001,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		)
 		kept := (
 			use == USE_TAKE
-			and not self.cloned[id.to_int()]
+			and not self.ctx.cloned[id.to_int()]
 			and not (is_unwrap and self.copies(self.hir.ty(id)))
 		)
 		if tag == HK_IFACE_BOX and kept { self.flow.owned_boxes.add(id) }
@@ -1145,7 +1161,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		if (
 			place != NO_PLACE
 			and self.temp_items.contains(self.flow.places.root(place))
-			and not self.cloned[rhs.to_int()]
+			and not self.ctx.cloned[rhs.to_int()]
 			and not self.copies(self.hir.ty(rhs))
 		) {
 			self.emit(FE_COPY, NO_PLACE, id)
@@ -1281,9 +1297,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			takes := i < modes.length() and modes[i] == 1
 			arg := self.hir.extra[ex + 1 + i]
 			is_fn_taken := (
-				callee < self.fn_takes.length()
-				and i < self.fn_takes[callee].length()
-				and self.fn_takes[callee][i]
+				callee < self.ctx.fn_takes.length()
+				and i < self.ctx.fn_takes[callee].length()
+				and self.ctx.fn_takes[callee][i]
 			)
 
 			// A fresh value given to a lender becomes its result.
@@ -1678,7 +1694,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		if (
 			last != HIR_NONE
 			and self.hir.tag(last) == HK_EXPR_STMT
-			and not self.closes[last.to_int()]
+			and not self.ctx.closes[last.to_int()]
 		) {
 			value = self.hir.lhs(last)
 		}
@@ -1774,7 +1790,7 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 		if (
 			self.in_return
 			and use == USE_TAKE
-			and not self.cloned[value.to_int()]
+			and not self.ctx.cloned[value.to_int()]
 			and not self.copies(self.hir.ty(value))
 		) {
 			self.mark_taken_temps(lhs, use)
@@ -1867,7 +1883,7 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 // views the place (or, for a `var` at the place's last use, takes it); which one is
 // decided from liveness in `facts.ms`.
 fn var Builder.bind(into, value, node UInt32) Bool {
-	if self.cloned[value.to_int()] { return false }
+	if self.ctx.cloned[value.to_int()] { return false }
 
 	vtag := self.hir.tag(value)
 	if vtag == HK_INLINE_SCOPE {
@@ -2157,7 +2173,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 		wrapped = true
 		shown = self.hir.lhs(shown)
-		if self.cloned[shown.to_int()] { return false }
+		if self.ctx.cloned[shown.to_int()] { return false }
 	}
 
 	// An interface value is a view of what it wraps.
@@ -2166,7 +2182,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	if self.hir.tag(shown) == HK_IFACE_BOX {
 		boxed = true
 		shown = self.hir.lhs(shown)
-		if self.cloned[shown.to_int()] { return false }
+		if self.ctx.cloned[shown.to_int()] { return false }
 	}
 
 	// The payload of a result or narrowed optional is viewed through its owner.
@@ -2179,7 +2195,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	) {
 		unwrapped = self.hir.tag(shown) == HK_NULLABLE_UNWRAP
 		shown = self.hir.lhs(shown)
-		if self.cloned[shown.to_int()] { return false }
+		if self.ctx.cloned[shown.to_int()] { return false }
 	}
 
 	// An entry of a list, nested to any depth through fields or list indexing
@@ -2464,7 +2480,7 @@ fn var Builder.note_held_borrow(value, at UInt32) Void {
 		}
 	}
 
-	if self.hir.tag(shown) != HK_CALL or self.cloned[shown.to_int()] { return }
+	if self.hir.tag(shown) != HK_CALL or self.ctx.cloned[shown.to_int()] { return }
 
 	callee := self.hir.lhs(shown).to_int()
 	if callee >= self.hir.funcs.length() { return }
@@ -2677,7 +2693,7 @@ fn var Builder.release_close_temps(mark Int, at UInt32) Void {
 fn var Builder.stmt_body(id UInt32) Void {
 	// The scope's close of a resource: not a use of the value, and skipped when the
 	// value was handed on.
-	closing := self.close_of.get(id)
+	closing := self.ctx.close_of.get(id)
 
 	if closing != null {
 		self.emit(FE_CLOSE, closing, id)
@@ -3923,14 +3939,13 @@ fn func_closed_locals(
 	return out
 }
 
-// The graph of `func`: block 0 is the entry, `EXIT_BLOCK` the return.
-export fn build(
-	hold hir HirModule,
-	hold func HirFunc,
-	move cloned List[Bool],
-	hold mutates Map[UInt32, List[UInt32]],
+// The graph of `func` using a precomputed whole-program `FlowContext`.
+export fn build_with_context(
+	hir HirModule,
+	func HirFunc,
+	ctx FlowContext,
+	mutates Map[UInt32, List[UInt32]],
 	closure_at UInt32,
-	fn_takes List[List[Bool]] = [],
 ) Flow {
 	var kept = (0..func.local_types.length()).map(i => is_kept_param(func, i))
 	var parts_kept = (0..func.local_types.length()).map(i => keeps_parts(func, i))
@@ -3947,20 +3962,19 @@ export fn build(
 		parts_kept[0] = true
 	}
 
-	close_st := close_structs(hir)
 	var b = Builder(
 		hir: hir,
 		func: func,
+		ctx: ctx,
+		mutates: mutates,
 		flow: Flow(
 			places_new(func.local_types.length()),
 			List[FlowBlock](),
 			List[UInt32](),
 			func.local_types.map(
-				t => type_copies(hir, t) and not type_has_close(
-					hir,
-					close_st,
-					t,
-					0,
+				t => (
+					type_copies(hir, t)
+					and not type_has_close(hir, ctx.close_st, t, 0)
 				)
 			),
 			func.local_mut.clone(),
@@ -3977,24 +3991,18 @@ export fn build(
 			func.local_types.map(t => -1),
 			func.local_types.map(t => -1),
 			has_close: func.local_types.map(
-				t => type_has_close(hir, close_st, t, 0)
+				t => type_has_close(hir, ctx.close_st, t, 0)
 			),
 		),
 		cur: 0,
 		scopes: List[List[UInt32]](),
 		loops: List[Loop](),
-		cloned: cloned,
-		closes: closes_of(hir),
-		close_of: close_map(hir),
-		mutates: mutates.clone(),
 		closure_at: closure_at,
-		fn_takes: fn_takes.clone(),
-		close_st: close_st,
 	)
 	var lp_closures = Set[UInt32]()
 	b.local_promises = local_promise_calls(hir, func, b.flow.copies, lp_closures)
 	b.local_promise_closures = lp_closures
-	b.closed_locals = func_closed_locals(hir, func, b.close_of)
+	b.closed_locals = func_closed_locals(hir, func, ctx.close_of)
 	void b.new_block()
 	void b.new_block()
 	b.cur = 0
@@ -4010,6 +4018,19 @@ export fn build(
 	b.close_scope(func.body)
 	b.edge(b.cur, EXIT_BLOCK)
 	return b.finish()
+}
+
+// The graph of `func`: block 0 is the entry, `EXIT_BLOCK` the return.
+export fn build(
+	hir HirModule,
+	func HirFunc,
+	move cloned List[Bool],
+	mutates Map[UInt32, List[UInt32]],
+	closure_at UInt32,
+	fn_takes List[List[Bool]] = [],
+) Flow {
+	ctx := flow_context_new(hir, cloned, fn_takes)
+	return build_with_context(hir, func, ctx, mutates, closure_at)
 }
 
 // The nodes an explicit `.clone()` copies, by node: reading one copies the value.

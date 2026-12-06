@@ -1,3 +1,5 @@
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
@@ -74,6 +76,8 @@ fn package_display(packages List[Package], path String) String? {
 
 // One run over `targets`: the type errors of an input that does not check, else the
 // lint findings of its user modules.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn lint_run(

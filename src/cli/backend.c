@@ -6,6 +6,7 @@
 #include <stdatomic.h>
 
 #include "base/alloc.h"
+#include "base/clock.h"
 #include "base/env.h"
 #include "cli/cache_keys.h"
 #include "compiler/emit/emit.h"
@@ -255,10 +256,14 @@ static void append_report_advice(MsStrBuild *why) {
 
 /* Runs the stages after lowering into a scratch buffer so a failure there is labelled as a compiler bug. */
 static bool compile_stages(MirModule *module, const BackendOptions *options, MirGlue *glue, MirData *data,
-                           BackendProgram *kept, MsStrBuild *single_ir, MsStrBuild *why) {
+                           BackendProgram *kept, MsStrBuild *single_ir, bool report, int64_t *mark, MsStrBuild *why) {
   MsStrBuild detail = ms_strbuild_new();
-  bool ok = run_passes(module, options, glue, data, &detail) &&
-            emit_program(module, data, glue, kept, options, single_ir, &detail);
+  bool ok = run_passes(module, options, glue, data, &detail);
+  ms_build_time_step(report, "  opt", mark);
+  if (ok) {
+    ok = emit_program(module, data, glue, kept, options, single_ir, &detail);
+    ms_build_time_step(report, "  emit", mark);
+  }
   if (!ok) {
     ms_strbuild_append_text(why, INTERNAL_PREFIX);
     ms_strbuild_append(why, ms_strbuild_span(&detail));
@@ -270,9 +275,12 @@ static bool compile_stages(MirModule *module, const BackendOptions *options, Mir
 
 static bool compile(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options, MirModule *module,
                     BackendProgram *kept, MsStrBuild *single_ir, MsStrBuild *why) {
+  const bool report = ms_build_times_enabled();
+  int64_t mark = ms_clock_ns();
   MirGlue glue = {0};
   MirData data = {0};
   bool ok = lower_module(program, entry_module, options->tests, options->bench, module, why);
+  ms_build_time_step(report, "  lower", &mark);
   if (!ok) {
     /* A lowering failure is a program error, unless the lowerer labelled it internal. */
     const MsSpan text = ms_strbuild_span(why);
@@ -281,7 +289,7 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
       append_report_advice(why);
     }
   }
-  ok = ok && compile_stages(module, options, &glue, &data, kept, single_ir, why);
+  ok = ok && compile_stages(module, options, &glue, &data, kept, single_ir, report, &mark, why);
   mir_data_free(&data);
   mir_glue_free(&glue);
   return ok;

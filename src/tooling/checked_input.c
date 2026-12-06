@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 
+#include "base/clock.h"
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
@@ -114,6 +115,9 @@ bool ms_checked_input_load(MsArena *arena, MsCheckedInput *checked, MsSpan filen
 
 bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan filename, MsInputTarget target,
                                 const MsLoadOptions *extra) {
+  const bool report = ms_build_times_enabled();
+  int64_t total_mark = ms_clock_ns();
+  int64_t mark = total_mark;
   const struct MsStdCache *cache = checked->all_std ? NULL : checked->std_cache;
   if (cache != NULL) {
     ms_names_init_over(&checked->names, ms_std_cache_names(cache));
@@ -123,6 +127,7 @@ bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan 
   MsLoadOptions load = *extra;
   load.tests = load.tests || target == MS_INPUT_TESTS;
   ms_project_load(arena, &checked->names, filename, &load, &checked->graph);
+  ms_build_time_step(report, "  load", &mark);
   const MsGraph *graph = &checked->graph;
   if (target == MS_INPUT_PROGRAM && graph->project_root.len > 0 && graph->library && graph->diagnostic_count == 0) {
     library_failure(arena, graph, &checked->findings);
@@ -138,7 +143,10 @@ bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan 
       .cache = cache,
   };
   ms_check_graph_with(&checked->program, &checked->names, graph, &check_options);
+  ms_build_time_step(report, "  check", &mark);
   ms_own_check(&checked->program);
+  ms_build_time_step(report, "  own", &mark);
+  ms_build_time_step(report, "frontend", &total_mark);
   checked->checked = true;
   finding_add_check(&checked->program, &checked->names, &checked->findings);
   checked->entry = ms_entry_module(&checked->program, graph);

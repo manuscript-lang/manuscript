@@ -2,7 +2,16 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	ST_LIVE, ST_MAYBE, ST_MOVED, analyze, step from "./facts.ms",
-	FE_COPY, FE_DEF, FE_END, FE_MOVE, FE_TEMP, Flow, build, cloned_of from "./flow.ms",
+	FE_COPY,
+	FE_DEF,
+	FE_END,
+	FE_MOVE,
+	FE_TEMP,
+	Flow,
+	build,
+	build_with_context,
+	cloned_of,
+	flow_context_new from "./flow.ms",
 	check_ast from "@hir/check.ms",
 	HIR_NONE, HK_LIST_APPEND, HirModule from "@hir/hir.ms",
 	parse from "@syntax/parser.ms",
@@ -1323,4 +1332,54 @@ test "loop-captured promise closure hoisted into arg block temp is owned" {
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.owned_closures.length(), 1)?
+}
+
+test "flow_context_new and build_with_context match build across multiple functions" {
+	hir := checked("""
+		type Handle {
+			id Int
+		}
+
+		fn move Handle.close() Void {
+			return
+		}
+
+		fn consume(move text String) Int => text.length()
+
+		fn use_handle() Int {
+			h := Handle(1)
+			s := "hi"
+			t := s.clone()
+			return h.id + consume(t)
+		}
+
+		fn main() Int => use_handle()
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	mutates := Map[UInt32, List[UInt32]]()
+	fn_takes := hir.funcs.map(f => f.param_names.map(_p => false))
+	ctx := flow_context_new(hir, cloned_of(hir), fn_takes)
+
+	for func in hir.funcs {
+		direct := build(
+			hir,
+			func,
+			cloned_of(hir),
+			mutates,
+			HIR_NONE,
+			fn_takes: fn_takes,
+		)
+		shared := build_with_context(hir, func, ctx, mutates, HIR_NONE)
+		expect_equal(shared.blocks.length(), direct.blocks.length())?
+		expect_equal(shared.copies, direct.copies)?
+		expect_equal(shared.has_close, direct.has_close)?
+		expect_equal(shared.unhandled.length(), direct.unhandled.length())?
+		for bi in 0..direct.blocks.length() {
+			expect_equal(
+				shared.blocks[bi].events.map(e => e.kind),
+				direct.blocks[bi].events.map(e => e.kind),
+			)?
+		}
+	}
 }

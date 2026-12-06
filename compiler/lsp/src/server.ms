@@ -8,7 +8,7 @@ import (
 	JsonValue, parse from "@std/data/json.ms",
 
 	code_actions from "./actions.ms",
-	Finding, analyze, canonical_path from "./analysis.ms",
+	Finding, analyze_cached, canonical_path from "./analysis.ms",
 	completion from "./completion.ms",
 	Fold, folding_ranges from "./folding.ms",
 	inlay_hints, type_definition from "./hints.ms",
@@ -45,6 +45,7 @@ import (
 	Position, Range, apply_edit, line_starts, position_at from "./text.ms",
 	is_standard_library, standard_module, uri_to_path from "./uri.ms",
 	Open, workspace_symbols from "./workspace.ms",
+	StdParseCache from "@project/loader.ms",
 	build_line_table from "@syntax/diag.ms",
 	format_source from "@tooling/fmt.ms",
 )
@@ -78,6 +79,8 @@ export type Doc {
 	version Int
 	published String = ""
 	dirty Bool = true
+	deps Set[String] = Set[String]()
+	has_graph_diags Bool = true
 }
 
 export type Server {
@@ -86,6 +89,9 @@ export type Server {
 	docs Map[String, Doc] = Map[String, Doc]()
 	unpublished Bool = false
 	std StdIndex = StdIndex()
+	std_cache StdParseCache = StdParseCache()
+	changed_files Set[String] = Set[String]()
+	everything_changed Bool = true
 	// The client takes snippets in completion items.
 	snippets Bool = false
 	// The workspace folders the client named.
@@ -303,12 +309,21 @@ fn Server.overlay() Map[String, String] {
 	return out
 }
 
-// The diagnostics of `doc`; a bundled module has none.
-fn diagnostics_of(doc Doc, overlay Map[String, String]) List[Diagnostic] {
-	if is_standard_library(doc.uri) { return [] }
+fn var Server.mark_changed(path String) Void {
+	self.changed_files.add(path.clone())
+	void self.std_cache.entries.remove(path)
+	if not path.ends_with(".ms") {
+		self.everything_changed = true
+	}
+}
 
-	starts := line_starts(doc.text)
-	return analyze(doc.path, overlay).map(f => diagnostic_of(doc.text, starts, f))
+fn doc_affected(doc Doc, changed Set[String]) Bool {
+	if doc.has_graph_diags or doc.deps.is_empty() { return true }
+
+	for path in changed.values() {
+		if doc.deps.contains(path) { return true }
+	}
+	return false
 }
 
 // Publishes the diagnostics of every open document whose set changed, in URI order.
@@ -324,28 +339,50 @@ fn var Server.publish(var out Outcome) Void {
 	for uri in uris {
 		doc := self.docs.get(uri)
 		if doc == null { continue }
+		if not doc.dirty and is_standard_library(doc.uri) { continue }
+		if (
+			not doc.dirty
+			and not self.everything_changed
+			and not doc_affected(doc, self.changed_files)
+		) {
+			continue
+		}
 
-		found := diagnostics_of(doc, overlay)
+		var found = List[Diagnostic]()
+		var next_deps = doc.deps.clone()
+		var next_graph_diags = false
+
+		if not is_standard_library(doc.uri) {
+			starts := line_starts(doc.text)
+			res := analyze_cached(doc.path, overlay, self.std_cache)
+			found = res.findings.map(f => diagnostic_of(doc.text, starts, f))
+			next_deps = res.deps
+			next_graph_diags = res.has_graph_diags
+		}
+
 		json := encode(found)
-
 		if doc.dirty or json != doc.published {
 			out.messages.append(publish_message(doc.uri, doc.version, found.clone()))
-			updated.append(
-				Doc(
-					uri: doc.uri.clone(),
-					path: doc.path.clone(),
-					text: doc.text.clone(),
-					version: doc.version,
-					published: json,
-					dirty: false,
-				)
-			)
 		}
+		updated.append(
+			Doc(
+				uri: doc.uri.clone(),
+				path: doc.path.clone(),
+				text: doc.text.clone(),
+				version: doc.version,
+				published: json,
+				dirty: false,
+				deps: next_deps,
+				has_graph_diags: next_graph_diags,
+			)
+		)
 	}
 
 	for doc in updated {
 		self.docs.add(doc.uri.clone(), doc)
 	}
+	self.changed_files = Set[String]()
+	self.everything_changed = false
 }
 
 // didOpen and didChange: stores the text. Returns false for parameters that do not fit.
@@ -385,14 +422,11 @@ fn var Server.sync(open Bool, params JsonValue) Bool {
 		text := text_of(member(document, "text"))
 		if text == null { return false }
 
+		canon := canonical_path(path)
+		self.mark_changed(canon)
 		self.docs.add(
 			uri.clone(),
-			Doc(
-				uri: uri.clone(),
-				path: canonical_path(path),
-				text: text,
-				version: version,
-			),
+			Doc(uri: uri.clone(), path: canon, text: text, version: version),
 		)
 		return true
 	}
@@ -418,15 +452,19 @@ fn var Server.sync(open Bool, params JsonValue) Bool {
 		_ => return true
 	}
 
-	self.docs.add(
-		uri.clone(),
-		Doc(
-			uri: uri.clone(),
-			path: old.path.clone(),
-			text: text,
-			version: version,
-		),
+	old_path := old.path.clone()
+	next_doc := Doc(
+		uri: uri.clone(),
+		path: old_path.clone(),
+		text: text,
+		version: version,
+		published: old.published.clone(),
+		dirty: true,
+		deps: old.deps.clone(),
+		has_graph_diags: old.has_graph_diags,
 	)
+	self.mark_changed(old_path)
+	self.docs.add(uri.clone(), next_doc)
 	return true
 }
 
@@ -900,6 +938,13 @@ fn var Server.handle(body String, next String?) Outcome {
 		uri := document_uri(params)
 
 		if uri != null {
+			closed := self.docs.get(uri)
+
+			if closed != null {
+				closed_path := closed.path.clone()
+				self.mark_changed(closed_path)
+			}
+
 			void self.docs.remove(uri)
 			self.publish(out)
 			out.messages.append(publish_message(uri, null, []))
