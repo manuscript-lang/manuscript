@@ -2124,6 +2124,20 @@ fn try_bound_method(
 			return HIR_NONE
 		}
 
+		is_res_unsafe := (
+			cx.hir.funcs[declared.to_int()].recv_move
+			or cx.hir.funcs[declared.to_int()].ret_borrow
+		)
+
+		if is_res_unsafe and cx.needs_close(tty) {
+			cx.report(
+				bound_member_span(span, fname),
+				"MS3000",
+				"a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly",
+			)
+			return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
+		}
+
 		return try_bound_method(cx, ast, target_ast, target, tty, fname, span, declared)
 	}
 
