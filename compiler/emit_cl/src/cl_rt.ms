@@ -306,6 +306,7 @@ export FAULT_RANGE Int := 1
 export FAULT_DIV_ZERO Int := 2
 export FAULT_REM_ZERO Int := 3
 export FAULT_INDEX Int := 4
+export FAULT_DIV_OVERFLOW Int := 5
 
 // The fault of a failed check: with the runtime, it names the failure and ends the
 // program as the Release build does; without one, it exits. `x` and `y` are the index
@@ -325,7 +326,19 @@ export fn emit_fault_here(b UInt64, var rt ClRt, kind Int, x, y UInt32) Void {
 		return
 	}
 
-	if kind == FAULT_INDEX {
+	if kind == FAULT_DIV_OVERFLOW {
+		_r := ms_cl_call(
+			b,
+			rt_declare(
+				rt,
+				"msrt_post_div_overflow",
+				[CL_I64, CL_I64],
+				CL_NO_RET,
+			),
+			[x, y],
+			0,
+		)
+	} else if kind == FAULT_INDEX {
 		_r := ms_cl_call(
 			b,
 			rt_declare(rt, "msrt_post_index", [CL_I64, CL_I64], CL_NO_RET),

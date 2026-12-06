@@ -27,21 +27,29 @@ import (
 	HK_CLOSURE,
 	HK_EXPR_STMT,
 	HK_FIELD_GET,
+	HK_FOR_LIST,
+	HK_FOR_RANGE,
+	HK_IF,
 	HK_INDIRECT_CALL,
+	HK_LIST_APPEND,
 	HK_LIST_CLONE,
 	HK_LIST_GET,
 	HK_LIST_GET_OPT,
+	HK_LIST_LIT,
 	HK_LOCAL_ADDR,
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
+	HK_LOCAL_SET,
 	HK_MAP_CLONE,
 	HK_MAP_GET,
 	HK_MAP_KEYS,
 	HK_MAP_VALUES,
+	HK_MATCH,
 	HK_NULLABLE_OR,
 	HK_NULLABLE_UNWRAP,
 	HK_PROMISE_WAIT,
 	HK_RES_UNWRAP_OK,
+	HK_RETURN,
 	HK_STRUCT_INIT,
 	HK_STR_CLONE,
 	HK_STR_LINES,
@@ -50,6 +58,7 @@ import (
 	HK_STR_VIEW,
 	HK_STR_VIEW_BYTES,
 	HK_TRY,
+	HK_WHILE,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
 	declared_name from "@hir/type_show.ms",
@@ -443,6 +452,104 @@ export fn is_promise_call(hir HirModule, node UInt32) Bool {
 // Peels desugaring wrappers (`HK_BLOCK` from named/default args, `HK_PROMISE_WAIT`,
 // `HK_TRY`, `HK_EXPR_STMT`) around a `promise(...)` call, returning the `HK_CALL` node
 // or `HIR_NONE`.
+fn collect_nested_promise_args(hir HirModule, node UInt32, var out Set[UInt32]) Void {
+	if node == HIR_NONE { return }
+
+	if is_promise_call(hir, node) {
+		ex := hir.rhs(node).to_int()
+
+		if hir.extra[ex].to_int() > 0 {
+			arg0 := hir.extra[ex + 1]
+			out.add(arg0)
+			out.add(unwrap_block_tail(hir, arg0))
+		}
+
+		return
+	}
+
+	tag := hir.tag(node)
+
+	if tag == HK_BLOCK {
+		ex := hir.lhs(node).to_int()
+		cnt := hir.rhs(node).to_int()
+		for i in 0..cnt {
+			collect_nested_promise_args(hir, hir.extra[ex + i], out)
+		}
+		return
+	}
+
+	if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
+		collect_nested_promise_args(hir, hir.rhs(node), out)
+		return
+	}
+
+	if (
+		tag == HK_EXPR_STMT
+		or tag == HK_RETURN
+		or tag == HK_PROMISE_WAIT
+		or tag == HK_TRY
+	) {
+		collect_nested_promise_args(hir, hir.lhs(node), out)
+		return
+	}
+
+	if tag == HK_CALL or tag == HK_STRUCT_INIT {
+		ex := hir.rhs(node).to_int()
+		cnt := hir.extra[ex].to_int()
+		for i in 0..cnt {
+			collect_nested_promise_args(hir, hir.extra[ex + 1 + i], out)
+		}
+		return
+	}
+
+	if tag == HK_LIST_LIT {
+		ex := hir.lhs(node).to_int()
+		cnt := hir.rhs(node).to_int()
+		for i in 0..cnt {
+			collect_nested_promise_args(hir, hir.extra[ex + i], out)
+		}
+		return
+	}
+
+	if tag == HK_LIST_APPEND or tag == HK_WHILE or tag == HK_NULLABLE_OR {
+		collect_nested_promise_args(hir, hir.lhs(node), out)
+		collect_nested_promise_args(hir, hir.rhs(node), out)
+		return
+	}
+
+	if tag == HK_IF {
+		collect_nested_promise_args(hir, hir.lhs(node), out)
+
+		ex := hir.rhs(node).to_int()
+		collect_nested_promise_args(hir, hir.extra[ex], out)
+		collect_nested_promise_args(hir, hir.extra[ex + 1], out)
+		return
+	}
+
+	if tag == HK_FOR_LIST {
+		ex := hir.rhs(node).to_int()
+		collect_nested_promise_args(hir, hir.extra[ex], out)
+		collect_nested_promise_args(hir, hir.extra[ex + 1], out)
+		return
+	}
+
+	if tag == HK_FOR_RANGE {
+		ex := hir.rhs(node).to_int()
+		collect_nested_promise_args(hir, hir.extra[ex + 2], out)
+		return
+	}
+
+	if tag == HK_MATCH {
+		collect_nested_promise_args(hir, hir.lhs(node), out)
+
+		ex := hir.rhs(node).to_int()
+		ac := hir.extra[ex].to_int()
+		for i in 0..ac {
+			collect_nested_promise_args(hir, hir.extra[ex + 1 + i * 3 + 2], out)
+		}
+	}
+}
+
 fn unwrap_promise_call(hir HirModule, node UInt32) UInt32 {
 	var cur = node
 	var steps = 0
@@ -852,6 +959,8 @@ export fn check_moves(
 			}
 		}
 	}
+
+	collect_nested_promise_args(hir, func.body, promise_arg_nodes)
 
 	for ret_node in flow.returned {
 		cand := unwrap_promise_call(hir, ret_node)
@@ -1427,9 +1536,29 @@ export fn check_moves(
 
 			if (taking or changing or is_record_destruct) and not flow.copies[local] {
 				name := func.local_names[local]
+				var refilled_in_block = false
+
+				if (
+					taking
+					and event.place == whole
+					and local < func.param_is_var.length()
+					and func.param_is_var[local]
+				) {
+					for k in (e + 1)..flow.blocks[b].events.length() {
+						nev := flow.blocks[b].events[k]
+
+						if nev.place == whole {
+							if nev.kind == FE_SET {
+								refilled_in_block = true
+							}
+							break
+						}
+					}
+				}
 
 				if (
 					(taking or is_record_destruct)
+					and not refilled_in_block
 					and event.place == whole
 					and closure_at == HIR_NONE
 					and local < func.param_is_var.length()

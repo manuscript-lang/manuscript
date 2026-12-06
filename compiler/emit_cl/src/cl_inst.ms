@@ -139,6 +139,7 @@ import (
 	ms_cl_unary from "./cl_ffi.ms",
 	CL_NO_RET,
 	ClRt,
+	FAULT_DIV_OVERFLOW,
 	FAULT_DIV_ZERO,
 	FAULT_INDEX,
 	FAULT_OVERFLOW,
@@ -627,7 +628,14 @@ fn emit_checked_div_mod(b UInt64, var rt ClRt, op UInt8, ty, x, y UInt32) UInt32
 		}
 		is_min := ms_cl_icmp(b, CL_EQ, x, ms_cl_iconst(b, cty, min_v))
 		ovf := ms_cl_binary(b, CL_BAND, is_min, is_m1)
-		emit_bounds_trap(b, rt, ovf, FAULT_OVERFLOW, 0, 0)
+		emit_bounds_trap(
+			b,
+			rt,
+			ovf,
+			FAULT_DIV_OVERFLOW,
+			widen_to_i64(b, ty, x),
+			widen_to_i64(b, ty, y),
+		)
 		return ms_cl_binary(b, CL_SDIV, x, y)
 	}
 
@@ -1383,11 +1391,11 @@ fn emit_list_op(
 				b,
 				rt_declare(
 					rt,
-					"msrt_post_index",
-					[CL_I64, CL_I64],
+					"msrt_post_list_index",
+					[CL_I64, CL_I64, CL_I64],
 					CL_NO_RET,
 				),
-				[idx_val, len_v],
+				[ms_cl_iconst(b, CL_I64, 0), idx_val, len_v],
 				0,
 			)
 
