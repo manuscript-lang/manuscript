@@ -527,6 +527,43 @@ fn var Builder.fresh(id UInt32) Bool {
 	)
 }
 
+// Whether `id` yields (or may yield on a branch) a fresh temporary that drops at
+// statement end, so a `ret_borrow` call borrowing from `id` must copy its result.
+fn var Builder.borrows_fresh(id UInt32) Bool {
+	if id == HIR_NONE { return false }
+	if self.fresh(id) { return true }
+
+	tag := self.hir.tag(id)
+	if tag == HK_NULLABLE_OR {
+		return (
+			self.borrows_fresh(self.hir.lhs(id))
+			or self.borrows_fresh(self.hir.rhs(id))
+		)
+	}
+	if tag == HK_TRY or tag == HK_EXPR_STMT {
+		return self.borrows_fresh(self.hir.lhs(id))
+	}
+	if tag == HK_INLINE_SCOPE {
+		return self.borrows_fresh(self.hir.rhs(id))
+	}
+
+	if tag == HK_IF {
+		ex := self.hir.rhs(id).to_int()
+		return (
+			self.borrows_fresh(self.hir.extra[ex])
+			or self.borrows_fresh(self.hir.extra[ex + 1])
+		)
+	}
+
+	if tag == HK_BLOCK and self.hir.rhs(id) > 0 {
+		ex := self.hir.lhs(id).to_int()
+		cnt := self.hir.rhs(id).to_int()
+		return self.borrows_fresh(self.hir.extra[ex + cnt - 1])
+	}
+
+	return false
+}
+
 // Whether `id` yields a fresh owned struct value whose individual fields can be moved
 // out without violating a direct `close` method on the struct itself.
 fn var Builder.fresh_struct(id UInt32) Bool {
@@ -1190,7 +1227,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 					self.hir.ty(arg)
 				) { continue }
 
-				if self.fresh(arg) { self.emit(FE_COPY, NO_PLACE, id) }
+				if self.borrows_fresh(arg) { self.emit(FE_COPY, NO_PLACE, id) }
 				break
 			}
 		}
@@ -1842,13 +1879,38 @@ fn var Builder.view_place_of(node UInt32) UInt32 {
 	if direct != NO_PLACE { return direct }
 
 	var cur = node
-	var saw_list = false
+	var saw_proj = false
+	var block_defs = Map[UInt32, UInt32]()
 
 	while true {
 		tag := self.hir.tag(cur)
 
-		if tag == HK_LIST_GET {
-			saw_list = true
+		if tag == HK_BLOCK and self.hir.rhs(cur) > 0 {
+			bex := self.hir.lhs(cur).to_int()
+			bcnt := self.hir.rhs(cur).to_int()
+
+			for bi in 0..bcnt - 1 {
+				st := self.hir.extra[bex + bi]
+				if self.hir.tag(st) == HK_LOCAL_DEF {
+					block_defs[self.hir.lhs(st)] = self.hir.rhs(st)
+				}
+			}
+
+			cur = self.hir.extra[bex + bcnt - 1]
+		} else if tag == HK_EXPR_STMT {
+			cur = self.hir.lhs(cur)
+		} else if tag == HK_INLINE_SCOPE {
+			cur = self.hir.rhs(cur)
+		} else if tag == HK_LOCAL_GET {
+			init := block_defs.get(self.hir.lhs(cur))
+
+			if init != null {
+				cur = init
+			} else {
+				break
+			}
+		} else if tag == HK_LIST_GET {
+			saw_proj = true
 			cur = self.hir.lhs(cur)
 			if self.place_of(cur) != NO_PLACE { break }
 		} else if (
@@ -1857,13 +1919,14 @@ fn var Builder.view_place_of(node UInt32) UInt32 {
 			or tag == HK_RES_UNWRAP_OK
 			or tag == HK_RES_UNWRAP_ERR
 		) {
+			saw_proj = true
 			cur = self.hir.lhs(cur)
 		} else {
 			break
 		}
 	}
 
-	if saw_list { return self.place_of(cur) }
+	if saw_proj { return self.place_of(cur) }
 
 	return NO_PLACE
 }
@@ -1923,17 +1986,21 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 	if at < 0 { return false }
 
 	for i in 0..count {
-		if i == at { continue }
+		arg := self.hir.extra[ex + 1 + i]
+
+		if i == at {
+			if self.hir.tag(arg) == HK_BLOCK {
+				self.operand(arg, USE_READ)
+			}
+			continue
+		}
 
 		takes := if self.hir.tag(value) == HK_STRUCT_INIT {
 			i >= looks.length() or not looks[i]
 		} else {
 			i < modes.length() and modes[i] == 1
 		}
-		self.operand(
-			self.hir.extra[ex + 1 + i],
-			if takes { USE_TAKE } else { USE_READ },
-		)
+		self.operand(arg, if takes { USE_TAKE } else { USE_READ })
 	}
 
 	self.emit_view(FE_LOOK, src, node, into)
