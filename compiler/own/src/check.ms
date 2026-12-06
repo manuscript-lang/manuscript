@@ -136,12 +136,13 @@ import (
 	is_map_ty,
 	is_nullable_ty,
 	is_result_ty,
+	is_set_ty,
 	is_struct_ty,
 	list_idx,
 	nullable_inner,
 	struct_idx from "@hir/types.ms",
 	LineTable from "@syntax/diag.ms",
-	Diagnostic from "@syntax/span.ms",
+	Diagnostic, Span from "@syntax/span.ms",
 )
 
 type ClosureFacts {
@@ -247,6 +248,7 @@ type OwnChecker {
 	stmt_exits_break, stmt_exits_return Bool = false
 	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
 	view_vars Set[UInt32] = Set[UInt32]()
+	borrowed_return_node, owned_return_node UInt32 = HIR_NONE
 }
 
 fn is_binary_check_tag(tag UInt8) Bool {
@@ -1709,12 +1711,16 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 				and self.def_at[root] != HIR_NONE
 				and self.made_here(self.hir.rhs(self.def_at[root]))
 			)
-			bad = made and not held
+			non_held_param := (root < self.func.param_names.length() and not held)
+			bad = (made or non_held_param) and not held
 		}
 	} else if (
 		not bad
 		and tag == HK_MAP_KEYS
-		and is_map_ty(self.hir.ty(self.hir.lhs(base)))
+		and (
+			is_map_ty(self.hir.ty(self.hir.lhs(base)))
+			or is_set_ty(self.hir.ty(self.hir.lhs(base)))
+		)
 	) {
 		bad = not self.copies(self.hir.ty(base))
 	} else if not bad and tag == HK_CALL {
@@ -1732,6 +1738,8 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 			)
 			and not self.copies(self.hir.ty(base))
 		)
+	} else if not bad and self.made_here(base) and not self.copies(self.hir.ty(base)) {
+		bad = true
 	} else if not bad {
 		return
 	}
@@ -2087,9 +2095,12 @@ fn var OwnChecker.result_part(value UInt32) Void {
 		break
 	}
 
-	if self.hir.tag(
-		base
-	) != HK_LOCAL_GET { return }
+	if self.hir.tag(base) != HK_LOCAL_GET {
+		if self.owned_return_node == HIR_NONE and self.made_here(value) {
+			self.owned_return_node = value
+		}
+		return
+	}
 
 	local := self.hir.lhs(base).to_int()
 	if local >= self.root.length() { return }
@@ -2106,19 +2117,20 @@ fn var OwnChecker.result_part(value UInt32) Void {
 		return
 	}
 
-	if root >= self.func.param_names.length() or root >= self.func.param_modes.length() { return }
+	if root >= self.func.param_names.length() or root >= self.func.param_modes.length() {
+		if self.owned_return_node == HIR_NONE {
+			self.owned_return_node = value
+		}
+		return
+	}
 
 	mode := self.func.param_modes[root]
 
 	if mode == 2 {
 		self.reported_result = true
-		self.diags.append(
-			Diagnostic(
-				phase: "ownership",
-				span: self.func.span.clone(),
-				message: "the result is a part of a `hold` argument but its type is an owned value; write `&` before the result type to return the part, or return a `.clone()`",
-			)
-		)
+		if self.borrowed_return_node == HIR_NONE {
+			self.borrowed_return_node = value
+		}
 		return
 	}
 
@@ -2776,6 +2788,92 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
+	if tag == HK_MATCH {
+		scrut := self.hir.lhs(id)
+		self.check_expr(scrut, false)
+
+		scrut_root := self.path_root(scrut)
+		ex := self.hir.rhs(id).to_int()
+		arm_count := self.hir.extra[ex].to_int()
+		before := self.state.clone()
+		root_before := self.root.clone()
+		var joined_state = List[UInt8]()
+		var any_reachable = false
+		var at = ex + 1
+
+		for _arm in 0..arm_count {
+			bc := self.hir.extra[at + 2].to_int()
+			body := self.hir.extra[at + 3 + bc * 2]
+			self.state = before.clone()
+			self.root = root_before.clone()
+			self.unreachable = false
+
+			for b in 0..bc {
+				lid := self.hir.extra[at + 3 + b * 2].to_int()
+
+				if lid >= 0 and lid < self.state.length() {
+					self.state[lid] = OWN_LIVE
+					self.scope[lid] = self.depth + 1
+					self.def_at[lid] = id
+
+					if scrut_root >= 0 and scrut_root < self.root.length() {
+						self.views[lid] = true
+						self.root[lid] = self.root[scrut_root]
+					}
+				}
+			}
+
+			if self.hir.tag(body) == HK_BLOCK {
+				bex := self.hir.lhs(body).to_int()
+				bcnt := self.hir.rhs(body).to_int()
+				self.depth += 1
+
+				for si in 0..bcnt {
+					st := self.hir.extra[bex + si]
+
+					if si == bcnt - 1 and move_target {
+						self.check_expr(st, true)
+					} else {
+						self.check_stmt(st)
+					}
+				}
+
+				self.depth -= 1
+			} else {
+				self.check_expr(body, move_target)
+			}
+
+			if not self.unreachable {
+				if not any_reachable {
+					joined_state = self.state.clone()
+					any_reachable = true
+				} else {
+					for i in 0..joined_state.length() {
+						joined := join_state(joined_state[i], self.state[i])
+						joined_state[i] = joined
+						if joined == OWN_MAYBE_MOVED {
+							self.needs_drop_flag[i] = true
+						}
+					}
+				}
+			}
+
+			at += 4 + bc * 2
+		}
+
+		self.root = root_before
+
+		if any_reachable {
+			self.state = joined_state
+			self.unreachable = false
+		} else {
+			self.state = before
+			self.unreachable = true
+		}
+
+		return
+	}
+
 	if tag == HK_BLOCK {
 		self.check_block(id)
 	}
@@ -3308,10 +3406,39 @@ fn check_func_ownership(
 			and not checker.func.name.starts_with("__")
 		) {
 			checker.reported_result = true
+
+			var ref_sp = checker.func.span.clone()
+
+			if checker.func.name.contains("__M") {
+				fidx := ref_sp.file.to_int()
+
+				if fidx < sources.length() {
+					src := sources[fidx]
+					var p = ref_sp.start.to_int()
+					lim := if ref_sp.end.to_int() < src.length() {
+						ref_sp.end.to_int()
+					} else {
+						src.length()
+					}
+					while (
+						p < lim
+						and src.as_bytes()[p] != 46
+						and src.as_bytes()[p] != 40
+					) {
+						p += 1
+					}
+
+					if p < lim and src.as_bytes()[p] == 46 {
+						ms_start := (p + 1).to_uint32() or ref_sp.start
+						ref_sp = Span(ref_sp.file, ms_start, ref_sp.end)
+					}
+				}
+			}
+
 			checker.diags.append(
 				Diagnostic(
 					phase: "ownership",
-					span: checker.func.span.clone(),
+					span: ref_sp,
 					message: "a `&` result points into an argument; mark that argument `hold`, or return an owned value",
 				)
 			)
@@ -3346,6 +3473,24 @@ fn check_func_ownership(
 		}
 
 		checker.check_block(checker.func.body)
+
+		if checker.borrowed_return_node != HIR_NONE {
+			if checker.owned_return_node != HIR_NONE {
+				at := where(hir, tables, checker.borrowed_return_node)
+				checker.err(
+					checker.owned_return_node,
+					f"this function returns a reference into its arguments at {at} but a new value here; return a clone on the reference path, or return a reference on every path",
+				)
+			} else {
+				checker.diags.append(
+					Diagnostic(
+						phase: "ownership",
+						span: checker.func.span.clone(),
+						message: "the result is a part of a `hold` argument but its type is an owned value; write `&` before the result type to return the part, or return a `.clone()`",
+					)
+				)
+			}
+		}
 
 		if pass == 0 {
 			last_use = checker.seen.clone()
