@@ -1,8 +1,8 @@
 # Incremental per-file compilation cache for C and self-hosted compilers
 
-* Status: **Approved (Stages 0–2)** (2026-12-06, checked at `9e94ea4b`; skeptical review applied: dropped `index.bin`, fixed `may_park`/`purity`/`boxing` soundness, shim thread-safety, macOS `dsymutil`/Mach-O, `internal` small-program fast path, sharded `mono` CGUs, and `tables_set.o`; updated to cover both C `src/` and self-hosted `compiler/` per owner direction, 2026-12-06)
+* Status: **Stages 0–2 shipped; Stage 3 (`.msmod`) gated** (2026-12-06, verified at `74712911`; skeptical reviews applied across proposal and PRs #8296, #8300, #8305, #8316)
 * Authors: Antigravity
-* Implementation: in progress (PR 1: `src/base/cache`, `ms clean`, C `.o` cache)
+* Implementation: Stages 0–2 landed in both C (`src/`, PR #8296 + PR #8300) and self-hosted Manuscript (`compiler/`, PR #8305 + PR #8316); Stage 3 (`.msmod` frontend cache) pending after measured warm-edit gate (`bench/perf/compile-time/results.md`)
 * Issue: #8021
 * Supersedes: `design/proposals/incremental-builds.md` (targeted the deleted Rust crates)
 * Direction: Implement in both C (`src/`) and Manuscript (`compiler/`) compilers; per-file (`.ms`) granularity everywhere (`build`/`run`/`test`/`bench`/`check`); workspace-local `.ms-cache/` (`MANUSCRIPT_CACHE_DIR` / OS user cache dir for standalone files outside any `ms.toml`); 1 `.o` per non-empty `.ms` file in Debug and Release; regular `.o` + gated binary `.msmod`; optimize for disk size and compile speed (owner direction, 2026-12-03 & 2026-12-06).
@@ -11,7 +11,7 @@
 
 - Problem: Every edit rebuilds all files from scratch in both C `ms` and self-hosted `ms1`.
 - Change: Add a lock-free generation-scoped `.ms-cache/` store, `ms clean`, canonical symbols, and per-file `.o` caching across `src/` and `compiler/`.
-- Decision requested: Approved (2026-12-03 & 2026-12-06); ship C and Manuscript `.o` caches first, then gate `.msmod` on measurements.
+- Decision requested: Stages 0–2 approved and shipped in both compilers; Stage 3 (`.msmod`) now meets its gate (warm Debug rebuilds spend 65–76% of wall time in the frontend: 6.0 s in C `ms` on 122k lines, 8.96 s of 11.8 s in `ms1` on `compiler/cli`).
 
 ## Motivation
 

@@ -33,7 +33,7 @@ type Edit {
 }
 
 fn header(p, f, k Int) String {
-	return f"export fn w_{p}_{f}_{k}(x Int) Int:\n    var acc = x\n"
+	return f"export fn w_{p}_{f}_{k}(x Int) Int \{\n    var acc = x\n"
 }
 
 fn edits() List[Edit] {
@@ -44,16 +44,10 @@ fn edits() List[Edit] {
 		Edit(
 			"change a constant",
 			leaf.clone(),
-			header(
-				20,
-				10,
-				0,
-			) + "    for i in 0..10:\n        if i % 2 == 0:\n            acc += i * 3",
-			header(
-				20,
-				10,
-				0,
-			) + "    for i in 0..10:\n        if i % 2 == 0:\n            acc += i * 5",
+			header(20, 10, 0)
+			+ "    for i in 0..10 {\n        if i % 2 == 0 {\n            acc += i * 3",
+			header(20, 10, 0)
+			+ "    for i in 0..10 {\n        if i % 2 == 0 {\n            acc += i * 5",
 		),
 		Edit(
 			"add a statement",
@@ -66,7 +60,7 @@ fn edits() List[Edit] {
 			leaf.clone(),
 			header(20, 10, 0),
 			header(20, 10, 0) + "    acc += extra_fn(acc)\n",
-			"\nexport fn extra_fn(x Int) Int:\n    return x + 1\n",
+			"\nexport fn extra_fn(x Int) Int {\n    return x + 1\n}\n",
 		),
 		Edit(
 			"edit a shared module",
