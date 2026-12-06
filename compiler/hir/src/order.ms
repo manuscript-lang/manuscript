@@ -57,7 +57,7 @@ fn place(diag Diagnostic, order Int, bodies List[UInt32]) Placed {
 		return Placed(diag.clone(), 0, 0, false, order)
 	}
 
-	ends := diag.message.starts_with("reachable fallthrough")
+	ends := (diag.message.starts_with("reachable fallthrough") or diag.code == "MS3021")
 	var at = 0
 	var decl = 0
 
@@ -67,7 +67,14 @@ fn place(diag Diagnostic, order Int, bodies List[UInt32]) Placed {
 			and diag.span.start <= bodies[at + 2]
 			and (diag.span.start >= bodies[at + 1] or ends)
 		) {
-			return Placed(diag.clone(), 1, decl, ends, order)
+			is_end := (
+				diag.message.starts_with("reachable fallthrough")
+				or (
+					diag.code == "MS3021"
+					and diag.span.start < bodies[at + 1]
+				)
+			)
+			return Placed(diag.clone(), 1, decl, is_end, order)
 		}
 
 		at += 3

@@ -1194,7 +1194,8 @@ export fn check_moves(
 		}
 	}
 
-	// Track non-`move` function-typed parameters kept by return or escaping closure.
+	// Track non-`move` function-typed (or non-copy `or`-unwrapped) parameters kept by
+	// return or escaping closure.
 	if closure_at == HIR_NONE {
 		for ret_node in flow.returned {
 			rlo := unwrap_local(hir, ret_node)
@@ -1202,7 +1203,29 @@ export fn check_moves(
 			if (
 				rlo >= 0
 				and rlo < func.param_names.length()
-				and is_fn_ty(func.param_types[rlo])
+				and (
+					is_fn_ty(func.param_types[rlo])
+					or (
+						hir.tag(ret_node) == HK_NULLABLE_OR
+						and hir.tag(
+							hir.lhs(ret_node)
+						) == HK_LOCAL_GET
+						and not flow.copies[rlo]
+						and (
+							(
+								rlo < func.param_has_typevar.length()
+								and func.param_has_typevar[
+									rlo
+								]
+							)
+							or is_resource_ty(
+								hir,
+								resources,
+								func.param_types[rlo],
+							)
+						)
+					)
+				)
 			) {
 				is_var := rlo < func.param_is_var.length() and func.param_is_var[rlo]
 				mode := if rlo < func.param_modes.length() { func.param_modes[rlo] } else { 0 }
@@ -1763,6 +1786,7 @@ export fn check_moves(
 							)
 						)
 						and not flow.kept[local]
+						and not flow.kept[owner.to_int()]
 						and not flow.mutable[local]
 						and last_name(
 							flow,
@@ -1770,6 +1794,17 @@ export fn check_moves(
 							row,
 							owner,
 							whole,
+						)
+					)
+					and not (
+						owner == whole
+						and flow.kept[local]
+						and local < func.param_has_typevar.length()
+						and func.param_has_typevar[local]
+						and not is_resource_ty(
+							hir,
+							resources,
+							func.local_types[local],
 						)
 					)
 					and not reported_try.contains(event.node)
@@ -1816,11 +1851,22 @@ export fn check_moves(
 				} else if owner == whole and not flow.temps[local] {
 					// A view of this value read later: the value cannot move or change.
 					for view in 0..locals {
+						extra_borrows := (
+							facts.extra_aliases.contains(
+								view
+							)
+							and facts.extra_aliases[
+								view
+							].contains(local.to_uint32() or 0)
+						)
 						if (
 							view == local
-							or facts.alias[
-								view
-							].to_int() != local
+							or (
+								facts.alias[
+									view
+								].to_int() != local
+								and not extra_borrows
+							)
 							or flow.temps[view]
 						) { continue }
 						if row[places + view] == NO_USE { continue }

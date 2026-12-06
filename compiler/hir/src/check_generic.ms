@@ -332,5 +332,31 @@ export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 		}
 	}
 
+	// Also check type-set methods (`fn Length.size()`) once against their abstract
+	// `Self` receiver so diagnostics name `Self` rather than a concrete member.
+	for fid in 0..cx.fn_decl_nodes.length() {
+		decl := cx.fn_decl_nodes[fid]
+		if decl == AST_NONE or cx.body_mod_ids[fid] != mi { continue }
+		if cx.body_nodes[fid] != AST_NONE { continue }
+		if ast.tag(
+			decl
+		) != NK_FN_DECL { continue }
+		if cx.hir.funcs[fid].param_types.is_empty() { continue }
+		if not cx.bounded_var_declared_bounds.contains(
+			cx.hir.funcs[fid].param_types[0]
+		) { continue }
+
+		ex := ast.rhs(decl).to_int()
+		pcount := ast.extra[ex + 2].to_int()
+		body_node := ast.extra[ex + 3 + pcount * 2]
+		if body_node == AST_NONE { continue }
+
+		cx.hir.funcs.append(cx.hir.funcs[fid].clone())
+		cx.body_nodes.append(body_node)
+		cx.body_mod_ids.append(mi)
+		cx.fn_decl_nodes.append(decl)
+		cx.fn_substs.append(cx.fn_substs[fid].clone())
+	}
+
 	return (first..cx.hir.funcs.length()).map(fid => fid.to_uint32() or 0)
 }

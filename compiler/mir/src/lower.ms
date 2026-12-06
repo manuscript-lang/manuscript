@@ -7006,12 +7006,12 @@ fn lower_one_func(
 		ltypes,
 		f.ret_type,
 	)
-	mf.is_extern = f.is_extern
+	mf.is_extern = f.is_extern or f.is_abstract
 	mf.c_abi = f.is_extern and not f.is_stdlib
 	mf.param_is_var = f.param_is_var.clone()
 	mf.local_is_ptr = f.local_is_ptr.clone()
 	mf.span = f.span.clone()
-	if f.is_extern or f.body == HIR_NONE { return mf }
+	if f.is_extern or f.is_abstract or f.body == HIR_NONE { return mf }
 
 	mf.is_stub = (
 		f.is_stdlib
