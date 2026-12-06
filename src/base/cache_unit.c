@@ -202,6 +202,32 @@ static void test_mod_bucket_and_lru_prune(MsSpan tmp) {
   ms_strbuild_free(&root);
 }
 
+static void test_resolve_root_override(MsSpan tmp) {
+  MsStrBuild override_dir = ms_strbuild_new();
+  ms_path_append_joined(&override_dir, tmp, ms_span_of_text("shared-ci-cache"));
+  const MsSpan ov_span = ms_strbuild_span(&override_dir);
+  char *cstr = ms_alloc(ov_span.len + 1);
+  for (size_t i = 0; i < ov_span.len; i++) cstr[i] = (char)ov_span.ptr[i];
+  cstr[ov_span.len] = '\0';
+
+  check(uv_os_setenv("MANUSCRIPT_CACHE_DIR", cstr) == 0, "setenv MANUSCRIPT_CACHE_DIR");
+  MsStrBuild resolved = ms_strbuild_new();
+  ms_cache_resolve_root(tmp, &resolved);
+  check(ms_span_equal(ms_strbuild_span(&resolved), ov_span), "MANUSCRIPT_CACHE_DIR overrides project_root");
+  ms_strbuild_free(&resolved);
+
+  check(uv_os_unsetenv("MANUSCRIPT_CACHE_DIR") == 0, "unsetenv MANUSCRIPT_CACHE_DIR");
+  MsStrBuild local = ms_strbuild_new();
+  ms_cache_resolve_root(tmp, &local);
+  MsStrBuild expected_local = ms_strbuild_new();
+  ms_path_append_joined(&expected_local, tmp, ms_span_of_text(".ms-cache"));
+  check(ms_span_equal(ms_strbuild_span(&local), ms_strbuild_span(&expected_local)), "unset restores project .ms-cache");
+  ms_strbuild_free(&expected_local);
+  ms_strbuild_free(&local);
+  ms_free(cstr);
+  ms_strbuild_free(&override_dir);
+}
+
 int main(void) {
   MsString base = ms_temp_dir();
   MsString tmp = ms_string_empty();
@@ -212,6 +238,7 @@ int main(void) {
   test_store_lookup_verify_corrupt(ms_string_span(&tmp));
   test_generation_and_lru_prune(ms_string_span(&tmp));
   test_mod_bucket_and_lru_prune(ms_string_span(&tmp));
+  test_resolve_root_override(ms_string_span(&tmp));
 
   ms_path_remove_tree(ms_string_span(&tmp));
   ms_string_release(&tmp);

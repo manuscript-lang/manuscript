@@ -45,7 +45,8 @@ uint64_t ms_cache_max_bytes_from_env(void);
 /* Appends the standalone user cache directory (`MANUSCRIPT_CACHE_DIR`, else host cache dir) to `out`. */
 void ms_cache_user_dir(MsStrBuild *out);
 
-/* Appends `<project_root>/.ms-cache` when `project_root` is non-empty, else `ms_cache_user_dir`. */
+/* Appends `MANUSCRIPT_CACHE_DIR` when set, else `<project_root>/.ms-cache` when `project_root` is non-empty, else
+ * `ms_cache_user_dir`. */
 void ms_cache_resolve_root(MsSpan project_root, MsStrBuild *out);
 
 /* Reads the embedded build ID of a native binary (ELF `.note.gnu.build-id`, Mach-O `LC_UUID`, or PE RSDS GUID),

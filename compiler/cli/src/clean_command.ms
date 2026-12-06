@@ -102,8 +102,13 @@ fn find_workspace_root(manifest_path String) String {
 	return proj_dir
 }
 
-// Resolves `.ms-cache` for the enclosing workspace/project, else standalone user cache.
+// Resolves `MANUSCRIPT_CACHE_DIR` when set, else `.ms-cache` for the enclosing
+// workspace/project, else standalone user cache.
 export fn resolve_cache_root(target_path String) String {
+	env := environment().get_or(Map[String, String]())
+	override := env.get("MANUSCRIPT_CACHE_DIR") or ""
+	if not override.is_empty() { return normalize(override) }
+
 	cwd := working_directory().get_or(".")
 	var start = if target_path.is_empty() {
 		cwd.clone()

@@ -357,6 +357,13 @@ void ms_cache_user_dir(MsStrBuild *out) {
 }
 
 void ms_cache_resolve_root(MsSpan project_root, MsStrBuild *out) {
+  MsString env = ms_string_empty();
+  if (ms_env_get("MANUSCRIPT_CACHE_DIR", &env) && ms_string_span(&env).len > 0) {
+    append_normalized_path(out, ms_string_span(&env));
+    ms_string_release(&env);
+    return;
+  }
+  ms_string_release(&env);
   if (project_root.len > 0) {
     ms_path_append_joined(out, project_root, ms_span_of_text(".ms-cache"));
     return;
