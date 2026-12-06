@@ -392,12 +392,12 @@ fn manifest_for_file(file_path String, var state LoadState) Manifest? {
 	attached := state.manifests.get(mpath)
 	if attached != null { return attached.clone() }
 
-	loaded := load_manifest(mpath)
-	if loaded.is_error() { return null }
+	if m := load_manifest(mpath) {
+		state.manifests.add(mpath, m.clone())
+		return m
+	}
 
-	m := loaded.get()
-	state.manifests.add(mpath, m.clone())
-	return m
+	return null
 }
 
 fn resolve_import_spec(

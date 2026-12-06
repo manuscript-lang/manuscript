@@ -604,20 +604,21 @@ export fn binary_id_from_bytes(data Bytes) String {
 export fn binary_id(path String) String? {
 	if path.is_empty() { return null }
 
-	handle_res := open(path, OpenMode.Read)
-	if handle_res.is_error() { return null }
-
-	h := handle_res.get()
-	hdr := read_chunk(h, 0, 256)
 	var embedded Bytes? = null
 
-	if hdr != null {
-		embedded = elf_build_id_from_handle(h, hdr)
-		if embedded == null { embedded = macho_build_id_from_handle(h, hdr) }
-		if embedded == null { embedded = pe_build_id_from_handle(h, hdr) }
-	}
+	if h := open(path, OpenMode.Read) {
+		hdr := read_chunk(h, 0, 256)
 
-	void h.close()
+		if hdr != null {
+			embedded = elf_build_id_from_handle(h, hdr)
+			if embedded == null { embedded = macho_build_id_from_handle(h, hdr) }
+			if embedded == null { embedded = pe_build_id_from_handle(h, hdr) }
+		}
+
+		void h.close()
+	} else {
+		return null
+	}
 
 	found := embedded
 	if found != null { return sha256_hex_prefix(found, CACHE_ID_LEN) }
