@@ -10050,10 +10050,30 @@ fn check_match_arms(
 					wrapped = cx.hir.add_node(HK_NULLABLE_WRAP, res_ty, body, 0, sp)
 				}
 
-				null_packed = null_packed.map(v => if v == body { wrapped } else { v })
-				other_packed = other_packed.map(
-					v => if v == body { wrapped } else { v }
-				)
+				var np_i = 0
+
+				while np_i + 3 < null_packed.length() {
+					bc := null_packed[np_i + 2].to_int()
+					body_pos := np_i + 3 + bc * 2
+					if body_pos < null_packed.length() and null_packed[body_pos] == body {
+						null_packed[body_pos] = wrapped
+					}
+					np_i = body_pos + 1
+				}
+
+				var op_i = 0
+
+				while op_i + 3 < other_packed.length() {
+					bc := other_packed[op_i + 2].to_int()
+					body_pos := op_i + 3 + bc * 2
+					if (
+						body_pos < other_packed.length()
+						and other_packed[body_pos] == body
+					) {
+						other_packed[body_pos] = wrapped
+					}
+					op_i = body_pos + 1
+				}
 			}
 		}
 	}
