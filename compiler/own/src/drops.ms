@@ -671,19 +671,15 @@ export fn plan_drops(
 					and (facts.taken.get(event.node) or false)
 				)
 			)
-			aliased_owner := if event.place.to_int() < flow.places.locals {
-				owner_of(facts.alias, event.place)
-			} else {
-				event.place
-			}
+			place_root := flow.places.root(event.place)
+			aliased_owner := owner_of(facts.alias, place_root)
 			move_place := if (
 				takes
-				and event.place.to_int() < flow.places.locals
 				and (
 					event.kind != FE_MOVE
-					or facts.soft[event.place.to_int()]
+					or facts.soft[place_root.to_int()]
 				)
-				and aliased_owner != event.place
+				and aliased_owner != place_root
 				and not flow.kept[aliased_owner.to_int()]
 			) {
 				aliased_owner

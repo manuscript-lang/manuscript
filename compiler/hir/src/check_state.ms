@@ -257,6 +257,8 @@ export type Checker {
 	// Span of the enclosing lambda and captured outer params already reported on it.
 	lambda_span Span = span_none()
 	lambda_param_reported Set[Int] = Set[Int]()
+	// Explicit binding spans for match pattern locals.
+	local_spans Map[UInt32, Span] = Map[UInt32, Span]()
 }
 
 export fn checker_new() Checker => Checker(

@@ -438,7 +438,7 @@ export fn shape_table_ir_ctx(
 		lines.append(
 			f"define internal void @.shape_default.{stem}.{mi}(ptr %out, ptr %rec) \{"
 		)
-		lines.append(f"  %v = call {fty} {fn_sym}()")
+		lines.append(f"  %v = call {fty} {fn_sym}(ptr %rec)")
 		lines.append(f"  store {fty} %v, ptr %out")
 		lines.append("  ret void")
 		lines.append("}")

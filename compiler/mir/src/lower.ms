@@ -1987,7 +1987,7 @@ fn var LowerFn.lower_for_split(
 
 // A statement; a scope's close of a resource that was handed on is not lowered, and one
 // that runs only while its owner still holds the value is guarded by the owner's flag.
-fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
+fn var LowerFn.lower_stmt(hir HirModule, node UInt32, keep_temps Bool = false) Void {
 	if node == HIR_NONE or self.func.is_terminated(
 		self.cur
 	) { return }
@@ -2031,7 +2031,7 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 		if shield {
 			self.lower_shielded_stmt(hir, node, hir.span(node).clone())
 		} else {
-			self.lower_stmt_node(hir, node)
+			self.lower_stmt_node(hir, node, keep_temps)
 		}
 
 		return
@@ -2049,7 +2049,7 @@ fn var LowerFn.lower_stmt(hir HirModule, node UInt32) Void {
 	if shield {
 		self.lower_shielded_stmt(hir, node, span.clone())
 	} else {
-		self.lower_stmt_node(hir, node)
+		self.lower_stmt_node(hir, node, keep_temps)
 	}
 
 	if not self.func.is_terminated(self.cur) {
@@ -2155,7 +2155,11 @@ fn var LowerFn.emit_owned_for_cleanup(
 	_fr := self.func.emit(self.cur, MOP_LIST_FREE_RAW, TY_VOID, lp, 0, span)
 }
 
-fn var LowerFn.lower_stmt_node(hir HirModule, node UInt32) Void {
+fn var LowerFn.lower_stmt_node(
+	hir HirModule,
+	node UInt32,
+	keep_temps Bool = false,
+) Void {
 	mark := self.pend_local.length()
 	saved_span := self.stmt_span.clone()
 
@@ -2171,7 +2175,9 @@ fn var LowerFn.lower_stmt_node(hir HirModule, node UInt32) Void {
 
 	if node != HIR_NONE {
 		span := hir.span(node).clone()
-		self.drop_temps(hir, mark, span.clone())
+		if not keep_temps {
+			self.drop_temps(hir, mark, span.clone())
+		}
 
 		tag := hir.tag(node)
 		if (
@@ -3926,7 +3932,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 				last_mark = self.pend_local.length()
 				last = self.lower_expr(hir, st)
 			} else {
-				self.lower_stmt_body(hir, st)
+				self.lower_stmt(hir, st, keep_temps: true)
 				last_mark = self.pend_local.length()
 			}
 		}
@@ -3946,8 +3952,15 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 				while true {
 					ut := hir.tag(tail_node)
 
-					if (
-						ut == HK_RES_UNWRAP_OK
+					if ut == HK_INLINE_SCOPE {
+						tail_node = hir.rhs(tail_node)
+					} else if ut == HK_BLOCK and hir.rhs(tail_node) > 0 {
+						bex := hir.lhs(tail_node).to_int()
+						bcnt := hir.rhs(tail_node).to_int()
+						tail_node = hir.extra[bex + bcnt - 1]
+					} else if (
+						ut == HK_EXPR_STMT
+						or ut == HK_RES_UNWRAP_OK
 						or ut == HK_RES_UNWRAP_ERR
 						or ut == HK_NULLABLE_UNWRAP
 						or ut == HK_FIELD_GET
@@ -7322,13 +7335,19 @@ fn lower_default_func(
 	hir HirModule,
 	name String,
 	expr,
-	ret UInt32,
+	ret,
+	struct_ty UInt32,
+	earlier_tys List[UInt32],
 	adapters Map[UInt32, UInt32],
 ) MirFunc {
 	var ltypes = List[UInt32]()
+	ltypes.append(struct_ty)
+	ltypes.extend(earlier_tys)
 	collect_default_locals(hir, expr, ltypes)
 
-	var mf = mir_func_new(name.clone(), false, 0, ltypes, ret)
+	var mf = mir_func_new(name.clone(), false, 1, ltypes, ret)
+	mf.param_is_var = [true]
+
 	entry := mf.new_block()
 	var lf = LowerFn(
 		mf,
@@ -7337,6 +7356,30 @@ fn lower_default_func(
 		List[UInt32](),
 		adapters: adapters.clone(),
 	)
+
+	if not earlier_tys.is_empty() {
+		rec_v := lf.func.emit(lf.cur, MOP_LOCAL_LOAD, struct_ty, 0, 0, span_none())
+
+		for k in 0..earlier_tys.length() {
+			fv := lf.func.emit(
+				lf.cur,
+				MOP_FIELD_GET,
+				earlier_tys[k],
+				rec_v,
+				k.to_uint32() or 0,
+				span_none(),
+			)
+			_st := lf.func.emit(
+				lf.cur,
+				MOP_LOCAL_STORE,
+				TY_VOID,
+				(k + 1).to_uint32() or 0,
+				fv,
+				span_none(),
+			)
+		}
+	}
+
 	val := lf.lower_expr(hir, expr)
 	lf.func.terminate(
 		lf.cur,
@@ -7630,14 +7673,7 @@ export fn lower_hir_with_own(
 	int_list_ty := MIR_TY_LIST_BASE + (int_list_idx.to_uint32() or 0)
 	var fn_by_name = Map[String, UInt32]()
 	for f in hir.funcs {
-		if (
-			(not f.param_modes.is_empty() and f.param_modes[0] == 1)
-			or (
-				f.name.ends_with("__close")
-				and not f.param_is_var.is_empty()
-				and f.param_is_var[0]
-			)
-		) {
+		if not f.param_modes.is_empty() and f.param_modes[0] == 1 {
 			fn_by_name[f.name.clone()] = f.id
 		}
 	}
@@ -7700,18 +7736,24 @@ export fn lower_hir_with_own(
 		for fi in 0..s.field_types.length() {
 			expr := if fi < s.field_defaults.length() { s.field_defaults[fi] } else { HIR_NONE }
 			var def_set = Set[UInt32]()
+			for k in 0..fi {
+				def_set.add((k + 1).to_uint32() or 0)
+			}
 
 			if expr == HIR_NONE or expr_has_free_local(hir, expr, def_set) {
 				ids.append(0)
 				continue
 			}
 
+			earlier_tys := (0..fi).map(k => s.field_types[k])
 			funcs.append(
 				lower_default_func(
 					hir,
 					f"__default_{si}_{fi}",
 					expr,
 					s.field_types[fi],
+					MIR_TY_STRUCT_BASE + (si.to_uint32() or 0),
+					earlier_tys,
 					adapters,
 				)
 			)

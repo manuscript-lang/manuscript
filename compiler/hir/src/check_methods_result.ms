@@ -248,15 +248,18 @@ export fn emit_result_method(
 	if mname == "or_else" and args.length() == 1 {
 		err_ty := cx.result_err(rty)
 		fn_h := args[0]
+		fty := cx.hir.ty(fn_h)
 		tag_n := cx.hir.tags.length()
 		r_id := cx.declare_compiler(f"__roe_{tag_n}", rty, false)
 		d_r := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, r_id, recv_val, span.clone())
+		f_id := cx.declare_temp(f"__roef_{tag_n}", fty, false)
+		d_f := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, f_id, fn_h, span.clone())
+		g_f := cx.hir.add_node(HK_LOCAL_GET, fty, f_id, 0, span.clone())
 		g_r0 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		g_r1 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		g_r2 := cx.hir.add_node(HK_LOCAL_GET, rty, r_id, 0, span.clone())
 		cond := cx.hir.add_node(HK_RES_IS_OK, TY_BOOL, g_r0, 0, span.clone())
 		err_v := cx.hir.add_node(HK_RES_UNWRAP_ERR, err_ty, g_r2, 0, span.clone())
-		fty := cx.hir.ty(fn_h)
 		argc_f := if is_fn_ty(fty) {
 			cx.hir.fn_sig_params[fn_ty_idx(fty)].length()
 		} else {
@@ -265,11 +268,11 @@ export fn emit_result_method(
 		cex := cx.hir.push_extra(argc_f.to_uint32() or 0)
 		if argc_f >= 1 { _a := cx.hir.push_extra(err_v) }
 
-		alt_r := cx.hir.add_node(HK_INDIRECT_CALL, rty, fn_h, cex, span.clone())
+		alt_r := cx.hir.add_node(HK_INDIRECT_CALL, rty, g_f, cex, span.clone())
 		iex := cx.hir.push_extra(g_r1)
 		_e := cx.hir.push_extra(alt_r)
 		if_h := cx.hir.add_node(HK_IF, rty, cond, iex, span.clone())
-		return cx.emit_block_expr(rty, [d_r, if_h], span)
+		return cx.emit_block_expr(rty, [d_r, d_f, if_h], span)
 	}
 
 	return HIR_NONE

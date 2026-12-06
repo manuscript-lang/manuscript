@@ -825,13 +825,15 @@ export fn emit_cranelift_object_with_debug(
 
 		ent := ms_cl_entry(b)
 		out := ms_cl_block_param(b, ent, 0)
+		rec := ms_cl_block_param(b, ent, 1)
 		var empty = List[UInt32]()
 
 		if has_sret(sd.field_ty) {
-			var cargs = [out]
+			var cargs = [out, rec]
 			_r := ms_cl_call(b, tfid, cargs, 0)
 		} else {
-			vs := ms_cl_call(b, tfid, empty, 1)
+			var cargs = [rec]
+			vs := ms_cl_call(b, tfid, cargs, 1)
 			store_val(b, module, sd.field_ty, vs[0], out, 0)
 		}
 
@@ -948,13 +950,15 @@ export fn emit_cl_common_cgu(library String, module MirModule, plan MirCguPlan) 
 
 		ent := ms_cl_entry(b)
 		out := ms_cl_block_param(b, ent, 0)
+		rec := ms_cl_block_param(b, ent, 1)
 		var empty = List[UInt32]()
 
 		if has_sret(sd.field_ty) {
-			var cargs = [out]
+			var cargs = [out, rec]
 			_r := ms_cl_call(b, tfid, cargs, 0)
 		} else {
-			vs := ms_cl_call(b, tfid, empty, 1)
+			var cargs = [rec]
+			vs := ms_cl_call(b, tfid, cargs, 1)
 			store_val(b, module, sd.field_ty, vs[0], out, 0)
 		}
 

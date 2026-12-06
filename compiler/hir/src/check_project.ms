@@ -48,7 +48,7 @@ import (
 	report_constructor_reuse,
 	report_intrinsic_reuse,
 	report_prelude_reuse from "./resolve_prelude.ms",
-	TY_BOOL, TY_ERROR, TY_INT, TY_STRING, TY_VOID from "./types.ms",
+	TY_BOOL, TY_ERROR, TY_INT, TY_STRING, TY_STRUCT_BASE, TY_VOID from "./types.ms",
 	AST_NONE,
 	Ast,
 	NK_CONST_DECL,
@@ -480,6 +480,9 @@ fn check_all_defaults(
 			cx.narrowed.clear()
 			cx.scope_locals.clear()
 			cx.moved_locals.clear()
+			if not is_gen {
+				_rec_lid := cx.declare_local("__rec", TY_STRUCT_BASE + sid, true)
+			}
 
 			var fi = 0
 
@@ -516,8 +519,12 @@ fn check_all_defaults(
 								ni
 							] == HK_LOCAL_ADDR
 						) {
-							uses_local = true
-							break
+							lid := cx.hir.a[ni].to_int()
+
+							if lid < 1 or lid > fi {
+								uses_local = true
+								break
+							}
 						}
 					}
 
@@ -957,6 +964,7 @@ fn check_project_hir_opts(
 			cx.local_temp.clear()
 			cx.local_is_ptr.clear()
 			cx.let_fix_spans.clear()
+			cx.local_spans.clear()
 			cx.scope_locals.clear()
 			cx.moved_locals.clear()
 			cx.current_ret = cx.hir.funcs[i].ret_type
@@ -1030,6 +1038,7 @@ fn check_project_hir_opts(
 			}
 			cx.hir.funcs[i].purity = cx.current_purity
 			cx.hir.funcs[i].local_names = cx.local_names.clone()
+			cx.hir.funcs[i].local_spans = cx.local_spans.clone()
 			cx.hir.funcs[i].local_types = cx.local_types.clone()
 			cx.hir.funcs[i].local_mut = cx.local_mut.clone()
 			cx.hir.funcs[i].local_temp = cx.local_temp.clone()

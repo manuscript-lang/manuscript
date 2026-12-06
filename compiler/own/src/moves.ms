@@ -171,6 +171,25 @@ fn where_binding(
 	return f"{at.line}:{at.column}"
 }
 
+fn where_local_span(
+	hir HirModule,
+	func HirFunc,
+	tables List[LineTable],
+	sources List[String],
+	local Int,
+	node UInt32,
+	is_mut Bool,
+) String {
+	vsp := func.local_spans.get(local.to_uint32() or 0)
+
+	if vsp != null and vsp.file.to_int() < tables.length() {
+		lc := tables[vsp.file.to_int()].line_col(vsp.start)
+		return f"{lc.line}:{lc.column}"
+	}
+
+	return where_binding(hir, tables, sources, node, is_mut)
+}
+
 // Walks field/index/unwrap accesses down to the base local expression for clearer
 // use-after-move positions (`gate` in `gate.name`).
 fn base_use_node(hir HirModule, node UInt32) UInt32 {
@@ -1101,13 +1120,15 @@ export fn check_moves(
 						is_promise_local.add(lo)
 					}
 				}
-			} else if not flow.temps[lo] and facts.alias[lo].to_int() == lo {
-				src := view_source_local(hir, func, cloned, rhs, flow.mutable[lo])
+			} else if not flow.temps[lo] {
+				if facts.alias[lo].to_int() == lo {
+					src := view_source_local(hir, func, cloned, rhs, flow.mutable[lo])
 
-				if src >= 0 and src < locals and src != lo {
-					src_root := facts.alias[src].to_int()
-					add_view_borrow(viewed_by, src_root, lo)
-					view_bound[lo] = event.node
+					if src >= 0 and src < locals and src != lo {
+						src_root := facts.alias[src].to_int()
+						add_view_borrow(viewed_by, src_root, lo)
+						view_bound[lo] = event.node
+					}
 				}
 
 				if hir.tag(rhs) == HK_CALL {
@@ -1121,6 +1142,7 @@ export fn check_moves(
 						cex := hir.rhs(rhs).to_int()
 						cargc := hir.extra[cex].to_int()
 						cf := hir.funcs[cfid]
+						primary := facts.alias[lo].to_int()
 
 						for ai in 0..cargc {
 							if ai >= cf.param_modes.length() or cf.param_modes[ai] != 2 {
@@ -1137,6 +1159,8 @@ export fn check_moves(
 
 							if asrc >= 0 and asrc < locals and asrc != lo {
 								aroot := facts.alias[asrc].to_int()
+								if aroot == primary { continue }
+
 								add_view_borrow(viewed_by, aroot, lo)
 								view_bound[lo] = event.node
 							}
@@ -1564,10 +1588,12 @@ export fn check_moves(
 
 					alias := func.local_names[viewer]
 					bnode := view_bound.get(viewer) or facts.bound[viewer]
-					at := where_binding(
+					at := where_local_span(
 						hir,
+						func,
 						tables,
 						sources,
+						viewer,
 						bnode,
 						flow.mutable[viewer],
 					)
@@ -1840,10 +1866,12 @@ export fn check_moves(
 							hir.span(event.node).clone()
 						}
 						alias := func.local_names[view]
-						at := where_binding(
+						at := where_local_span(
 							hir,
+							func,
 							tables,
 							sources,
+							view,
 							facts.bound[view],
 							flow.mutable[view],
 						)
