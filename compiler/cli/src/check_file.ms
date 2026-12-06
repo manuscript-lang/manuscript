@@ -20,6 +20,7 @@ import (
 	nullable_inner,
 	result_idx from "@hir/types.ms",
 	check_ownership from "@own/check.ms",
+	OwnResult from "@own/facts.ms",
 	Package from "@project/attach.ms",
 	attached_packages,
 	collect_graph_diags,
@@ -301,6 +302,9 @@ export type CheckedInput {
 	// The checker's facts; null when the project graph's own diagnostics stopped the
 	// check.
 	hir HirModule?
+	// Ownership analysis facts computed alongside `hir` when checking succeeded
+	// cleanly.
+	own OwnResult?
 	// The graph `hir` was made from and the packages attached to it, for the passes
 	// that read both (lint); null with `hir`.
 	graph ProjectGraph?
@@ -597,6 +601,8 @@ fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedIn
 			)
 			input.diags.extend(own.diags)
 		}
+
+		input.own = own
 	}
 
 	if input.diags.is_empty() {

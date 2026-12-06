@@ -18,6 +18,8 @@ import (
 	build_windows_args,
 	format_link_advice,
 	link_tuning,
+	objects_single_dir,
+	quote_rsp_arg,
 	runtime_link_args from "./link.ms",
 	collect_macho_symbols, new_macho_symbols from "./macho.ms",
 	write_sdk_stubs from "./sdk_stubs.ms",
@@ -173,6 +175,7 @@ test "linux amd64 and arm64 glibc and musl lld args" {
 	expect_equal(args_amd64[1], "gnu")?
 	expect_true(list_contains(args_amd64, "--gc-sections"))?
 	expect_true(list_contains(args_amd64, "--eh-frame-hdr"))?
+	expect_true(list_contains(args_amd64, "--build-id=sha1"))?
 	expect_true(list_contains(args_amd64, "--strip-all"))?
 	expect_true(list_contains(args_amd64, "-O0"))?
 	expect_true(list_contains(args_amd64, "/lib64/ld-linux-x86-64.so.2"))?
@@ -464,4 +467,35 @@ test "build types choose the linker tuning" {
 	expect_false(link_tuning("release").strip)?
 	expect_true(link_tuning("minsizerel").strip)?
 	expect_false(link_tuning("minsizerel").quick)?
+}
+
+test "quote_rsp_arg escapes POSIX and Windows paths" {
+	expect_equal(quote_rsp_arg("/tmp/my app/a.o", false), "\"/tmp/my app/a.o\"")?
+	expect_equal(quote_rsp_arg("a\"b\\c", false), "\"a\\\"b\\\\c\"")?
+	expect_equal(
+		quote_rsp_arg("C:\\Program Files\\ms\\a.o", true),
+		"\"C:\\Program Files\\ms\\a.o\"",
+	)?
+	expect_equal(quote_rsp_arg("C:\\dir\\", true), "\"C:\\dir\\\\\"")?
+	expect_equal(quote_rsp_arg("a\\\"b", true), "\"a\\\\\\\"b\"")?
+}
+
+test "objects_single_dir and multi-dir macOS args omit -oso_prefix" {
+	same_dir := LinkRequest(
+		object: "/cache/ab/11.o",
+		inputs: ["/cache/ab/22.o", "/rt/libms_runtime.a"],
+		output: "/work/app",
+	)
+	expect_true(objects_single_dir(same_dir))?
+
+	multi_dir := LinkRequest(
+		object: "/cache/ab/11.o",
+		inputs: ["/cache/cd/22.o", "/rt/libms_runtime.a"],
+		output: "/work/app",
+	)
+	expect_false(objects_single_dir(multi_dir))?
+
+	opts := LinkOptions(lld: "/ms/bin/lld", files: "/ms/files")
+	args := build_macos_args(opts, multi_dir, "arm64", "/tmp/sdk")
+	expect_false(list_contains(args, "-oso_prefix"))?
 }

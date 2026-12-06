@@ -1,0 +1,4 @@
+[project]
+name = "compiler-cache"
+source = "src"
+effects = ["std.clock.read", "std.env.read", "std.fs.delete", "std.fs.read", "std.fs.write", "std.process.read"]

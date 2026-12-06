@@ -6,6 +6,7 @@ effects = ["ffi", "std.clock.read", "std.console.read", "std.console.write", "st
 
 [dependencies]
 "@abi" = { path = "../abi" }
+"@cache" = { path = "../cache" }
 "@syntax" = { path = "../syntax" }
 "@project" = { path = "../project" }
 "@hir" = { path = "../hir" }
@@ -19,6 +20,7 @@ effects = ["ffi", "std.clock.read", "std.console.read", "std.console.write", "st
 "@lsp" = { path = "../lsp" }
 
 [effects]
+"@cache" = ["std.clock.read", "std.env.read", "std.fs.delete", "std.fs.read", "std.fs.write", "std.process.read"]
 "@tooling" = ["std.env.read", "std.fs.read"]
 "@lsp" = ["std.env.read", "std.fs.read"]
 "@project" = ["std.env.read", "std.fs.read"]
