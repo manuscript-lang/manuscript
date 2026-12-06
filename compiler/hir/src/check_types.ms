@@ -247,7 +247,7 @@ export fn infer_type_bindings(
 
 		for k in 0..parts.length() {
 			if concrete_part_differs(cx, pt_ast, parts[k], actuals[k], tparam_set) {
-				return true
+				return false
 			}
 		}
 
@@ -783,13 +783,13 @@ fn cancel_i64_range_diag(var cx Checker, lit_span Span) Void {
 	}
 }
 
-fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span) Void {
+export fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span) Void {
 	if expected == TY_INT { return }
 
 	if expected == TY_UINT64 {
 		raw := raw_literal_text(cx, span)
 
-		if raw.starts_with("-") or (raw.is_empty() and v < 0) {
+		if raw.starts_with("-") or v < 0 {
 			cx.report(
 				span.clone(),
 				"MS3070",
@@ -840,7 +840,7 @@ fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span) Void {
 	}
 }
 
-fn check_float32_lit_range(var cx Checker, text String, span Span) Void {
+export fn check_float32_lit_range(var cx Checker, text String, span Span) Void {
 	parsed := text.replace("_", "").parse_float()
 	if (
 		parsed == null

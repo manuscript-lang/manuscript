@@ -62,6 +62,8 @@ import (
 	attach_operand_fix, bare_return_message from "./check_operand_diag.ms",
 	Checker, MethodDeclRef from "./check_state.ms",
 	builtin_type_args,
+	check_float32_lit_range,
+	check_int_lit_range,
 	coerce_expr,
 	generic_arg_shape_mismatch,
 	infer_type_bindings,
@@ -8480,11 +8482,12 @@ fn check_unary_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 
 	if op == UOP_NEG and ast.tag(ast.rhs(node)) == NK_INT_LIT {
 		v := ast.ints[ast.lhs(ast.rhs(node)).to_int()]
+		lit_span := ast.span(ast.rhs(node)).clone()
 		if v == -9223372036854775807 - 1 {
-			return cx.emit_int_lit(TY_INT, v, span)
+			return cx.emit_int_lit(TY_INT, v, lit_span)
 		}
 
-		return cx.emit_int_lit(TY_INT, -v, span)
+		return cx.emit_int_lit(TY_INT, -v, lit_span)
 	}
 
 	operand := check_expr(cx, ast, ast.rhs(node))
@@ -10561,6 +10564,8 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 		ftxt := ast.strings.get(ast.lhs(node)).clone()
 
 		if not ftxt.ends_with("d") and not ftxt.ends_with("D") {
+			check_float32_lit_range(cx, ftxt, ast.span(node))
+
 			sid := cx.hir.strings.intern(ftxt)
 			return cx.hir.add_node(
 				HK_FLOAT_LIT,
@@ -10574,6 +10579,8 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 
 	if expected == TY_UINT64 and ast.tag(node) == NK_INT_LIT {
 		val := ast.ints[ast.lhs(node).to_int()]
+		check_int_lit_range(cx, val, TY_UINT64, ast.span(node))
+
 		id := cx.hir.add_int(val)
 		return cx.hir.add_node(HK_INT_LIT, TY_UINT64, id, 0, ast.span(node).clone())
 	}
