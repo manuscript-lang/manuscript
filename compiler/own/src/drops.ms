@@ -6,7 +6,7 @@
 // prove (a field moved out of a record) is left alone, which leaks and never frees
 // early.
 import (
-	DropSite, is_copy_type from "./facts.ms",
+	DropSite, FnOwnFacts, is_copy_type from "./facts.ms",
 	Facts, ST_LIVE, ST_MAYBE, ST_MOVED, ST_UNINIT, owner_of, step from "@flow/facts.ms",
 	FE_BIND,
 	FE_CLOSE,
@@ -34,34 +34,6 @@ import (
 	nullable_inner,
 	struct_idx from "@hir/types.ms",
 )
-
-// What the lowering needs to place the drops of one function.
-export type DropPlan {
-	exit_drops List[DropSite]
-	overwrite_drops List[DropSite]
-	// What a call that may park closes when its task is cancelled there, and the calls.
-	unwind_drops List[DropSite]
-	unwind_nodes List[UInt32]
-	// The fresh values used in place, which die with the statement that makes them.
-	temp_nodes List[UInt32]
-	// The nodes whose consumer keeps a copy of a value that stays with its owner.
-	copy_nodes List[UInt32]
-	needs_drop_flag List[Bool]
-	// The nodes that read a flagged owner and hand it on: each clears the flag.
-	move_nodes List[UInt32]
-	owner_locals List[Bool]
-	// Scope-close statements that must not run because the resource was moved, and
-	// those that run only while its owner still holds it (by statement, the owner's
-	// local).
-	skip_closes List[UInt32]
-	cond_closes Map[UInt32, UInt32]
-	owned_boxes Set[UInt32]
-	owned_closures Set[UInt32]
-	temp_field_moves Set[UInt32]
-	place_parent List[UInt32]
-	place_field List[UInt32]
-	move_targets Map[UInt32, UInt32] = Map[UInt32, UInt32]()
-}
 
 // A local whose value this function frees: it owns its value (it is not a view of
 // another owner, and not a loop name), and a parameter only when taken with `move`.
@@ -515,7 +487,7 @@ export fn plan_drops(
 	flow Flow,
 	facts Facts,
 	parks List[Bool],
-) DropPlan {
+) FnOwnFacts {
 	locals := flow.places.locals
 	owners := (0..locals).map(l => owns(hir, func, flow, facts, l))
 	var ends = List[DropSite]()
@@ -536,6 +508,7 @@ export fn plan_drops(
 
 	for b in 0..flow.blocks.length() {
 		if not facts.reachable[b] { continue }
+		if flow.blocks[b].events.is_empty() { continue }
 
 		var state = facts.entry[b].clone()
 
@@ -709,21 +682,22 @@ export fn plan_drops(
 		}
 	}
 
-	return DropPlan(
+	return FnOwnFacts(
+		fn_id: func.id,
 		exit_drops: flag_sites(ends, place_parent, flagged),
 		overwrite_drops: flag_sites(sets, place_parent, flagged),
 		unwind_drops: flag_sites(unwinds, place_parent, flagged),
 		unwind_nodes: unwind_nodes,
 		temp_nodes: temps,
 		copy_nodes: copies,
-		needs_drop_flag: flagged,
-		move_nodes: move_nodes,
-		owner_locals: owners,
-		skip_closes: skips,
-		cond_closes: conds,
 		owned_boxes: flow.owned_boxes.clone(),
 		owned_closures: flow.owned_closures.clone(),
 		temp_field_moves: flow.temp_field_moves.clone(),
+		needs_drop_flag: flagged,
+		move_nodes: move_nodes,
+		skip_closes: skips,
+		cond_closes: conds,
+		owner_locals: owners,
 		place_parent: place_parent,
 		place_field: place_field,
 		move_targets: move_targets,
