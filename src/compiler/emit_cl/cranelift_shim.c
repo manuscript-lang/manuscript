@@ -1,6 +1,8 @@
 /* Owns the Manuscript `extern fn` C ABI bridge over `cranelift_inproc.c` and `cranelift.h` (see cranelift_shim.h). */
 #include "compiler/emit_cl/cranelift_shim.h"
 
+#include <string.h>
+
 #include "base/alloc.h"
 #include "base/ostext.h"
 #include "base/strbuild.h"
@@ -173,6 +175,7 @@ uint32_t ms_cl_data_addr(uint64_t f, uint32_t data) { return cl_data_addr(as_fn(
 void ms_cl_call(uint64_t f, uint32_t func, const MsList *args, uint32_t nrets, MsList *rets_out) {
   *rets_out = (MsList){0};
   cl_val *rets = nrets > 0 ? (cl_val *)ms_list_extend(rets_out, sizeof(uint32_t), nrets) : NULL;
+  if (rets) memset(rets, 0, sizeof(uint32_t) * nrets);
   cl_call(as_fn(f), (cl_func){func}, (const cl_val *)(const void *)args->ptr, (uint32_t)args->len, rets);
 }
 
@@ -180,6 +183,7 @@ void ms_cl_call_indirect(uint64_t f, uint32_t sig, uint32_t callee, const MsList
                          MsList *rets_out) {
   *rets_out = (MsList){0};
   cl_val *rets = nrets > 0 ? (cl_val *)ms_list_extend(rets_out, sizeof(uint32_t), nrets) : NULL;
+  if (rets) memset(rets, 0, sizeof(uint32_t) * nrets);
   cl_call_indirect(as_fn(f), (cl_sig){sig}, (cl_val){callee}, (const cl_val *)(const void *)args->ptr,
                    (uint32_t)args->len, rets);
 }

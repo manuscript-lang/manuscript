@@ -245,9 +245,11 @@ import (
 	MOP_IFACE_BORROW,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_IFACE_IS,
 	MOP_IFACE_OWN,
 	MOP_IFACE_SLOT_COPY,
 	MOP_IFACE_SLOT_DROP,
+	MOP_IFACE_UNBOX,
 	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
@@ -3334,6 +3336,31 @@ export fn emit_inst(
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, p, fp, 0)
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, vt, fp, 8)
 		cx.vals[i] = fp
+		return
+	}
+
+	if op == MOP_IFACE_IS {
+		scrut_ty := f.tys[a.to_int()]
+		isid := scrut_ty - MIR_TY_STRUCT_BASE
+		vid := dt.vtable_map.get(f"{bv}_{isid}")
+
+		if vid == null {
+			cx.vals[i] = ms_cl_iconst(b, CL_I8, 0)
+		} else {
+			src := cx.vals[a.to_int()]
+			vt_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 8)
+			vt := ms_cl_binary(b, CL_BAND, vt_raw, ms_cl_iconst(b, CL_I64, -2))
+			exp := ms_cl_data_addr(b, vid)
+			cx.vals[i] = ms_cl_icmp(b, CL_EQ, vt, exp)
+		}
+
+		return
+	}
+
+	if op == MOP_IFACE_UNBOX {
+		src := cx.vals[a.to_int()]
+		dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 0)
+		cx.vals[i] = load_val(b, module, ty, dp, 0)
 		return
 	}
 

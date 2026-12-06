@@ -105,9 +105,11 @@ import (
 	MOP_IFACE_BORROW,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_IFACE_IS,
 	MOP_IFACE_OWN,
 	MOP_IFACE_SLOT_COPY,
 	MOP_IFACE_SLOT_DROP,
+	MOP_IFACE_UNBOX,
 	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
@@ -1955,6 +1957,30 @@ fn emit_inst(
 		return
 	}
 
+	if op == MOP_IFACE_IS {
+		scrut_ty := f.tys[a.to_int()]
+		isid := scrut_ty - MIR_TY_STRUCT_BASE
+
+		if has_boxed_vtable(module, b, isid) {
+			lines.append(f"  %iiv_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+			lines.append(f"  %iii_{id} = ptrtoint ptr %iiv_{id} to i64")
+			lines.append(f"  %iim_{id} = and i64 %iii_{id}, -2")
+			lines.append(f"  %iip_{id} = inttoptr i64 %iim_{id} to ptr")
+			lines.append(f"  %v{id} = icmp eq ptr %iip_{id}, @.vtable.{b}.{isid}")
+		} else {
+			lines.append(f"  %v{id} = add i1 false, false")
+		}
+
+		return
+	}
+
+	if op == MOP_IFACE_UNBOX {
+		cty_s := llvm_ty(module, ty)
+		lines.append(f"  %iud_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
+		lines.append(f"  %v{id} = load {cty_s}, ptr %iud_{id}")
+		return
+	}
+
 	if op == MOP_IFACE_BORROW {
 		lines.append(f"  %ibd_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
 		lines.append(f"  %ibv_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
@@ -3667,6 +3693,24 @@ fn has_mir_func(module MirModule, name String) Bool {
 	for f in module.funcs {
 		if f.name == name and not f.is_extern and not f.blocks.is_empty() { return true }
 	}
+	return false
+}
+
+fn has_boxed_vtable(module MirModule, cty, isid UInt32) Bool {
+	for f in module.funcs {
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		for i in 0..f.ops.length() {
+			if (
+				f.ops[i] == MOP_IFACE_BOX
+				and f.tys[f.a[i].to_int()] == cty
+				and f.b[i] == isid
+			) {
+				return true
+			}
+		}
+	}
+
 	return false
 }
 

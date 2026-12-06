@@ -146,6 +146,7 @@ export PAT_ENUM UInt32 := 4
 export PAT_OK UInt32 := 5
 export PAT_ERR UInt32 := 6
 export PAT_STR UInt32 := 7
+export PAT_IFACE UInt32 := 8
 
 export type HirStruct {
 	id UInt32
