@@ -77,6 +77,7 @@ import (
 	HK_MAP_CLEAR,
 	HK_MAP_CLONE,
 	HK_MAP_CONTAINS,
+	HK_MAP_ENTRIES,
 	HK_MAP_GET,
 	HK_MAP_KEYS,
 	HK_MAP_LEN,
@@ -1346,8 +1347,26 @@ fn var OwnChecker.check_promise_mutations(id UInt32) Void {
 	ex := self.hir.rhs(id).to_int()
 	if self.hir.extra[ex].to_int() == 0 { return }
 
-	arg0 := self.hir.extra[ex + 1]
-	if self.hir.tag(arg0) != HK_CLOSURE { return }
+	var arg0 = self.hir.extra[ex + 1]
+
+	while arg0 != HIR_NONE and self.hir.tag(arg0) == HK_BLOCK {
+		bex := self.hir.lhs(arg0).to_int()
+		bcnt := self.hir.rhs(arg0).to_int()
+		if bcnt == 0 { break }
+
+		arg0 = self.hir.extra[bex + bcnt - 1]
+	}
+
+	if arg0 != HIR_NONE and self.hir.tag(arg0) == HK_LOCAL_GET {
+		lo := self.hir.lhs(arg0).to_int()
+		if lo >= 0 and lo < self.closure_of.length() and self.closure_of[lo] != HIR_NONE {
+			arg0 = self.closure_of[lo]
+		}
+	}
+
+	if arg0 == HIR_NONE or self.hir.tag(
+		arg0
+	) != HK_CLOSURE { return }
 
 	fid := self.hir.lhs(arg0)
 	if not self.cf.changes.contains(fid) { return }
@@ -1596,6 +1615,7 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 		if (
 			t == HK_FIELD_GET
 			or t == HK_LIST_GET
+			or t == HK_LIST_GET_OPT
 			or t == HK_MAP_GET
 			or t == HK_NULLABLE_UNWRAP
 			or t == HK_NULLABLE_WRAP
@@ -1899,6 +1919,9 @@ fn OwnChecker.unwrap_view_expr(node UInt32) UInt32 {
 			}
 			if inner == HIR_NONE {
 				inner = self.block_first_temp_init(cur, "__ro_")
+			}
+			if inner == HIR_NONE {
+				inner = self.block_first_temp_init(cur, "__rgo_r_")
 			}
 
 			if inner != HIR_NONE {
@@ -3035,7 +3058,6 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 
 		if (
 			self.closure_at == HIR_NONE
-			and not self.is_ref_result()
 			and is_lent_collection_op(self.native_view_op(vnode))
 			and self.check_view_kept(value)
 		) {
@@ -3079,7 +3101,10 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		iter_view := self.unwrap_view_expr(iter_expr)
 		iter_target := if iter_view != HIR_NONE {
 			self.native_view_src(iter_view)
-		} else if self.hir.tag(iter_expr) == HK_MAP_GET {
+		} else if (
+			self.hir.tag(iter_expr) == HK_MAP_GET
+			or self.hir.tag(iter_expr) == HK_MAP_ENTRIES
+		) {
 			self.hir.lhs(iter_expr)
 		} else {
 			iter_expr
@@ -3093,7 +3118,22 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 				or 0
 			)
 		)
-		self.views[item] = listed >= 0 and (self.views[self.root[listed]] or later)
+		outer_loop := (
+			listed >= 0
+			and not self.loop_depths.is_empty()
+			and self.scope[self.root[listed]] <= self.loop_depths[
+				self.loop_depths.length() - 1
+			]
+		)
+		self.views[item] = (
+			listed >= 0
+			and (
+				self.views[self.root[listed]]
+				or later
+				or outer_loop
+				or self.hir.tag(iter_expr) == HK_MAP_ENTRIES
+			)
+		)
 		self.scope[item] = self.depth + 1
 		self.def_at[item] = id
 		self.item_of_local[item] = listed >= 0
