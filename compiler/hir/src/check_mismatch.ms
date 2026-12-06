@@ -4,7 +4,7 @@
 import (
 	mark_fix from "./check_operand_diag.ms",
 	Checker from "./check_state.ms",
-	type_show from "./type_show.ms",
+	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_ERROR,
 	TY_ERROR_VAL,
@@ -49,7 +49,7 @@ fn is_error_struct(cx Checker, ty UInt32) Bool {
 	return (
 		sid >= 0
 		and sid < cx.hir.structs.length()
-		and cx.hir.structs[sid].name == "Error"
+		and declared_name(cx.hir.structs[sid].name) == "Error"
 	)
 }
 
