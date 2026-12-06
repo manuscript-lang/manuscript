@@ -381,6 +381,8 @@ export type ClFnCx {
 	unwind_ptr UInt32 = 0
 	readonly_params List[Bool] = []
 	borrow_load List[Bool] = []
+	sret_dst Map[Int, Int] = Map[Int, Int]()
+	skip_store Set[Int] = Set[Int]()
 }
 
 // The address of the running task's `unwinding` byte: the stack region's cell holds the
@@ -2522,7 +2524,14 @@ fn emit_internal_call(
 	var sret UInt32 = 0
 
 	if has_sret(callee.ret_type) {
-		sret = alloc_slot_addr(b, module, callee.ret_type)
+		dst_lid := cx.sret_dst.get(i)
+
+		if dst_lid != null {
+			sret = cx.local_ptrs[dst_lid]
+		} else {
+			sret = alloc_slot_addr(b, module, callee.ret_type)
+		}
+
 		cargs.append(sret)
 	}
 
@@ -2791,6 +2800,8 @@ export fn emit_inst(
 	}
 
 	if op == MOP_LOCAL_STORE {
+		if cx.skip_store.contains(i) { return }
+
 		lid := a.to_int()
 		lty := f.local_types[lid]
 		if lty == MIR_TY_VOID or bv == MIR_NONE { return }
