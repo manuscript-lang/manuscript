@@ -2186,8 +2186,9 @@ fn append_raw_nullable_arg(
 	if is_extern_direct(inner_id) {
 		iv := load_val(b, module, inner_id, ptr, lay.offsets[1])
 		cargs.append(iv)
-	} else if is_int_record(module, inner_id) {
-		// A record of one `Int` (`Duration?`) passes that `Int`.
+	} else if is_int_record(module, inner_id) or is_unit_enum(module, inner_id) {
+		// A record of one `Int` (`Duration?`) or unit enum (`RoundingMode?`) passes
+		// that `Int`.
 		word := ptr_add_const(b, ptr, lay.offsets[1])
 		cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, word, 0))
 	} else {
@@ -2318,7 +2319,7 @@ fn emit_extern_call(
 			cargs.append(av)
 		} else if is_word_ty(module, pty) {
 			cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, av, 0))
-		} else if is_unit_enum(module, pty) {
+		} else if is_unit_enum(module, pty) or is_int_record(module, pty) {
 			cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, av, 0))
 		} else if is_extern_direct(pty) {
 			cargs.append(av)

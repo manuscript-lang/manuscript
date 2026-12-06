@@ -328,7 +328,9 @@ fn raw_pair_types(ctx EmitCtx, module MirModule, pty UInt32) List[String] {
 			}
 		]
 	}
-	if is_int_record(module, inner) { return ["i8", "i64"] }
+	if is_int_record(module, inner) or is_unit_enum(module, inner) {
+		return ["i8", "i64"]
+	}
 
 	return ["i8", "ptr"]
 }
@@ -3311,7 +3313,7 @@ fn emit_inst(
 						f"  %ew_{id}_{ai} = extractvalue {llvm_ty_ctx(ctx, module, pty)} %v{arg_id}, 0"
 					)
 					arg_strs.append(f"i64 %ew_{id}_{ai}")
-				} else if is_unit_enum(module, pty) {
+				} else if is_unit_enum(module, pty) or is_int_record(module, pty) {
 					lines.append(
 						f"  %ee_{id}_{ai} = extractvalue {llvm_ty_ctx(ctx, module, pty)} %v{arg_id}, 0"
 					)
@@ -3381,7 +3383,13 @@ fn emit_inst(
 									f"{llvm_ty_ctx(ctx, module, inner_id)} %ev_{id}_{ai}"
 								)
 							}
-						} else if is_int_record(module, inner_id) {
+						} else if (
+							is_int_record(module, inner_id)
+							or is_unit_enum(
+								module,
+								inner_id,
+							)
+						) {
 							// A record of one `Int` (`Duration?`) passes that `Int`.
 							lines.append(
 								f"  %evw_{id}_{ai} = extractvalue {llvm_ty_ctx(ctx, module, inner_id)} %ev_{id}_{ai}, 0"
@@ -4870,7 +4878,11 @@ fn emit_extern_func_decl(
 			ptys.append("ptr")
 		} else if is_var {
 			ptys.append("ptr")
-		} else if is_word(module, pty) or is_unit_enum(module, pty) {
+		} else if (
+			is_word(module, pty)
+			or is_unit_enum(module, pty)
+			or is_int_record(module, pty)
+		) {
 			ptys.append("i64")
 		} else if is_extern_direct(pty) {
 			ptys.append(
@@ -4896,7 +4908,10 @@ fn emit_extern_func_decl(
 							llvm_ty_ctx(ctx, module, inner_id)
 						}
 					)
-				} else if is_int_record(module, inner_id) {
+				} else if (
+					is_int_record(module, inner_id)
+					or is_unit_enum(module, inner_id)
+				) {
 					ptys.append("i64")
 				} else {
 					ptys.append("ptr")

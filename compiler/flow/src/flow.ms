@@ -478,6 +478,9 @@ fn var Builder.fresh(id UInt32) Bool {
 	if tag == HK_INLINE_SCOPE {
 		return self.fresh(self.hir.rhs(id))
 	}
+	if tag == HK_TRY {
+		return self.fresh(self.hir.lhs(id))
+	}
 	if tag == HK_STRUCT_INIT or tag == HK_ENUM_INIT {
 		return not type_looks(self.hir, self.hir.ty(id))
 	}
@@ -2956,18 +2959,27 @@ fn var Builder.stmt_body(id UInt32) Void {
 	if tag == HK_FOR_LIST {
 		ex := rhs.to_int()
 		iter := self.hir.extra[ex]
-		self.operand(iter, USE_READ)
-
 		src_node := if self.hir.tag(iter) == HK_MAP_ENTRIES {
 			self.hir.lhs(iter)
 		} else {
 			iter
 		}
+		source := self.place_of(src_node)
+		iter_use := if (
+			source == NO_PLACE
+			and not self.flow.copies[lhs.to_int()]
+			and self.hir.tag(iter) != HK_MAP_ENTRIES
+		) {
+			USE_TAKE
+		} else {
+			USE_READ
+		}
+		self.operand(iter, iter_use)
 		self.loop_over(
 			self.hir.extra[ex + 1],
 			id,
 			lhs.to_int(),
-			self.place_of(src_node),
+			source,
 			self.hir.tag(iter) == HK_MAP_ENTRIES,
 		)
 		return

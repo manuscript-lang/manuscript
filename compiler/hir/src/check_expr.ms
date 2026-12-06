@@ -3467,6 +3467,9 @@ fn instantiate_type_methods(
 		cx.body_mod_ids.append(mref.mod_id)
 		cx.fn_decl_nodes.append(mdecl)
 		cx.fn_substs.append(msubst.clone())
+		if raw_mname == "close" {
+			cx.pending_funcs.append(mid_fn)
+		}
 		cx.hir.funcs.append(
 			HirFunc(
 				id: mid_fn,
@@ -3782,6 +3785,7 @@ export fn instantiate_method(
 			param_is_var: pvars,
 			param_modes: pmodes,
 			param_defaults: pdefs,
+			is_stdlib: cx.hir.funcs[fi].is_stdlib,
 		)
 	)
 	cx.type_subst = saved_subst
@@ -12607,8 +12611,15 @@ fn check_call(
 		return cx.hir.add_node(HK_OK_OR, res_ty, opt_h, err_c, span)
 	}
 
+	sub_self := if name == "Self" {
+		cx.type_subst.get("Self")
+	} else {
+		null
+	}
 	s_id := if cx.struct_id(name) != null {
 		cx.struct_id(name)
+	} else if sub_self != null and is_struct_ty(sub_self) {
+		(sub_self or 0) - TY_STRUCT_BASE
 	} else if name == "Error" {
 		cx.error_ty() - TY_STRUCT_BASE
 	} else {
