@@ -157,6 +157,7 @@ import (
 	PAT_INT,
 	PAT_NULL,
 	PAT_OK,
+	PAT_STR,
 	PAT_WILD,
 	PURITY_EFFECTFUL,
 	PURITY_PARTIAL,
@@ -9209,6 +9210,14 @@ fn check_match_arms(
 		} else if ptag == NK_BOOL_LIT {
 			pkind = PAT_BOOL
 			pval = ast.lhs(pat_ast)
+		} else if ptag == NK_STR_LIT {
+			pkind = PAT_STR
+
+			raw_s := ast.strings.get(ast.lhs(pat_ast))
+			text := if ast.rhs(
+				pat_ast
+			) == 1 { raw_s.clone() } else { unescape_str(raw_s) }
+			pval = cx.hir.strings.intern(text)
 		} else if ptag == NK_NULL_LIT {
 			pkind = PAT_NULL
 		} else if (
