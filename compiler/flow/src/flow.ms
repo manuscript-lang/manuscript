@@ -536,6 +536,9 @@ fn var Builder.fresh_struct(id UInt32) Bool {
 		ty
 	) { return false }
 	if self.fresh(id) { return true }
+	if self.hir.tag(id) == HK_TRY {
+		return self.fresh(self.hir.lhs(id))
+	}
 	if self.hir.tag(id) == HK_FIELD_GET {
 		return self.fresh_struct(self.hir.lhs(id))
 	}
