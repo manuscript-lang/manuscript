@@ -6458,6 +6458,54 @@ fn func_uses_runtime(f MirFunc) Bool {
 }
 
 // A function with no parameters that returns the default value `expr` of a field.
+fn collect_default_locals(hir HirModule, node UInt32, var ltypes List[UInt32]) Void {
+	if node == HIR_NONE { return }
+
+	tag := hir.tag(node)
+
+	if tag == HK_LOCAL_DEF {
+		lid := hir.lhs(node).to_int()
+		rhs := hir.rhs(node)
+		while ltypes.length() <= lid {
+			ltypes.append(TY_INT)
+		}
+		ltypes[lid] = hir.ty(rhs)
+		collect_default_locals(hir, rhs, ltypes)
+		return
+	}
+
+	if tag == HK_BLOCK {
+		ex := hir.lhs(node).to_int()
+		cnt := hir.rhs(node).to_int()
+		for i in 0..cnt {
+			collect_default_locals(hir, hir.extra[ex + i], ltypes)
+		}
+		return
+	}
+
+	if tag == HK_EXPR_STMT {
+		collect_default_locals(hir, hir.lhs(node), ltypes)
+		return
+	}
+
+	if tag == HK_CALL or tag == HK_STRUCT_INIT {
+		ex := hir.rhs(node).to_int()
+		cnt := hir.extra[ex].to_int()
+		for i in 0..cnt {
+			collect_default_locals(hir, hir.extra[ex + 1 + i], ltypes)
+		}
+		return
+	}
+
+	if tag == HK_LIST_LIT {
+		ex := hir.lhs(node).to_int()
+		cnt := hir.rhs(node).to_int()
+		for i in 0..cnt {
+			collect_default_locals(hir, hir.extra[ex + i], ltypes)
+		}
+	}
+}
+
 fn lower_default_func(
 	hir HirModule,
 	name String,
@@ -6465,7 +6513,10 @@ fn lower_default_func(
 	ret UInt32,
 	adapters Map[UInt32, UInt32],
 ) MirFunc {
-	var mf = mir_func_new(name.clone(), false, 0, [], ret)
+	var ltypes = List[UInt32]()
+	collect_default_locals(hir, expr, ltypes)
+
+	var mf = mir_func_new(name.clone(), false, 0, ltypes, ret)
 	entry := mf.new_block()
 	var lf = LowerFn(
 		mf,
