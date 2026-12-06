@@ -10373,8 +10373,6 @@ fn check_match_arms(
 			}
 		}
 
-		arm_bodies.append(body_hir)
-
 		if bare_bind_def != HIR_NONE {
 			wex := cx.hir.push_extra(bare_bind_def)
 			_wb := cx.hir.push_extra(body_hir)
@@ -10386,6 +10384,8 @@ fn check_match_arms(
 				ast.span(body_ast).clone(),
 			)
 		}
+
+		arm_bodies.append(body_hir)
 
 		if is_nullable_ty(scrut_ty) and pkind == PAT_NULL {
 			null_packed.append(pkind)
@@ -10460,14 +10460,29 @@ fn check_match_arms(
 			bty := branch_value_ty(cx.hir, body)
 
 			if bty == TY_NULL {
-				if cx.hir.tag(body) == HK_NULL {
-					cx.hir.tys[body.to_int()] = res_ty
+				var cur = body
+
+				if cx.hir.tag(cur) == HK_BLOCK and cx.hir.rhs(cur) > 0 {
+					cx.hir.tys[cur.to_int()] = res_ty
+					cur = (
+						cx
+						.hir
+						.extra[
+							cx.hir.lhs(
+								cur
+							).to_int() + cx.hir.rhs(cur).to_int() - 1
+						]
+					)
+				}
+
+				if cx.hir.tag(cur) == HK_NULL {
+					cx.hir.tys[cur.to_int()] = res_ty
 				} else if (
-					cx.hir.tag(body) == HK_EXPR_STMT
-					and cx.hir.tag(cx.hir.lhs(body)) == HK_NULL
+					cx.hir.tag(cur) == HK_EXPR_STMT
+					and cx.hir.tag(cx.hir.lhs(cur)) == HK_NULL
 				) {
-					cx.hir.tys[body.to_int()] = res_ty
-					cx.hir.tys[cx.hir.lhs(body).to_int()] = res_ty
+					cx.hir.tys[cur.to_int()] = res_ty
+					cx.hir.tys[cx.hir.lhs(cur).to_int()] = res_ty
 				}
 			} else if bty == inner_ty {
 				sp := cx.hir.spans[body.to_int()].clone()

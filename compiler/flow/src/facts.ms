@@ -493,12 +493,14 @@ fn resolve_views(flow Flow) Facts {
 
 			into := event.into.to_int()
 			mutable := flow.mutable[into]
-			owner := owner_of(alias, flow.places.root(event.place))
+			src_root := flow.places.root(event.place)
+			owner := owner_of(alias, src_root)
 			whole := event.place == owner
 			refilled := refilled_after(flow, filled, b, i, event.place)
 			after := flow.item_after[into]
 			can_take := (
 				alias[owner.to_int()] == owner
+				and (src_root == owner or soft[src_root.to_int()])
 				and (
 					not flow.kept[owner.to_int()]
 					or (refilled and not whole)

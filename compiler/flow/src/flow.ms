@@ -1018,7 +1018,11 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		if tag == HK_LIST_GET {
 			self.emit(FE_UNWIND, NO_PLACE, id)
 		}
-		if use == USE_TAKE and not self.copies(self.hir.ty(id)) {
+		if (
+			use == USE_TAKE
+			and not self.copies(self.hir.ty(id))
+			and not self.hir.raw_list_gets.contains(id)
+		) {
 			self.emit(FE_COPY, NO_PLACE, id)
 		}
 		return
