@@ -1,7 +1,11 @@
-/* cli/backend.c: lowering, the MIR passes, the optimiser and the emitter, in order, over one in-memory
- * module. */
+/* cli/backend.c: lowering, the MIR passes, the optimiser, per-file CGU partitioning, and emission. */
+#define _POSIX_C_SOURCE 200809L
+
 #include "cli/backend.h"
 
+#include <stdatomic.h>
+
+#include "base/alloc.h"
 #include "base/env.h"
 #include "cli/cache_keys.h"
 #include "compiler/emit/emit.h"
@@ -11,6 +15,9 @@
 #include "compiler/mir/mir_pipeline.h"
 #include "compiler/mir/mir_print.h"
 #include "compiler/opt/opt.h"
+
+/* Last: on Windows uv.h brings in windows.h, whose MK_ALT macro would break the MIR header. */
+#include <uv.h>
 
 static bool lower_module(MsCheckProgram *program, uint32_t entry_module, bool tests, bool bench, MirModule *module,
                          MsStrBuild *why) {
@@ -36,74 +43,205 @@ static bool run_passes(MirModule *module, const BackendOptions *options, MirGlue
   return true;
 }
 
-static bool emit_cranelift_cached(MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
-                                  const BackendOptions *options, MsStrBuild *why) {
+typedef struct ClPool {
+  const MirModule *module;
+  const MirData *data;
+  const MirGlue *glue;
+  const MirCguPlan *plan;
+  const ClOptions *cl;
+  const MsSpan *table_symbols;
+  BackendUnit *units;
+  const uint32_t *miss_units;
+  MsStrBuild *whys;
+  bool *oks;
+  uint32_t miss_count;
+  atomic_uint_fast32_t next;
+} ClPool;
+
+static void run_cl_worker(void *arg) {
+  ClPool *pool = arg;
+  for (;;) {
+    const uint32_t idx = (uint32_t)atomic_fetch_add_explicit(&pool->next, 1, memory_order_relaxed);
+    if (idx >= pool->miss_count) {
+      return;
+    }
+    const uint32_t u = pool->miss_units[idx];
+    if (u < pool->plan->ncgus) {
+      pool->oks[idx] = clx_emit_cgu(pool->module, pool->data, pool->glue, &pool->plan->cgus[u], pool->plan->multi,
+                                    pool->cl, &pool->units[u].object, &pool->whys[idx]);
+    } else {
+      pool->oks[idx] = clx_emit_tables_set(pool->table_symbols, pool->plan->ncgus, &pool->units[u].object,
+                                           &pool->whys[idx]);
+    }
+  }
+}
+
+static bool emit_cranelift_cgus(MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
+                                const BackendOptions *options, MsStrBuild *why) {
+  const bool single_unit = options->units == 1;
+  mir_cgu_plan_build(module, data, glue, &kept->tables, single_unit, &kept->plan);
+  const bool multi = kept->plan.multi;
+  const uint32_t ncgus = kept->plan.ncgus;
+  const uint32_t total = ncgus + (multi ? 1u : 0u);
+  kept->units = ms_alloc_zeroed((size_t)total * sizeof *kept->units);
+  kept->nunits = total;
+  for (uint32_t u = 0; u < total; u++) {
+    kept->units[u].ir = ms_strbuild_new();
+    kept->units[u].object = ms_strbuild_new();
+    kept->units[u].cached_object = ms_string_empty();
+  }
+
+  MsSpan *table_symbols = NULL;
+  if (multi) {
+    table_symbols = ms_alloc((size_t)ncgus * sizeof *table_symbols);
+    for (uint32_t u = 0; u < ncgus; u++) {
+      table_symbols[u] = kept->plan.cgus[u].table_symbol;
+    }
+  }
+
   const ClOptions cl = {.export_all = true, .places = true, .tables = &kept->tables};
   MsCache *cache = options->cache;
   const bool use_cache = cache != NULL && cache->mode != MS_CACHE_OFF;
-  MsSpan key_span = ms_span_of(NULL, 0);
-  if (use_cache) {
-    ms_cli_cl_module_key(ms_string_span(&cache->compiler_id), options->cranelift, emit_host_triple(),
-                         module, data, glue, &cl, kept->cache_key);
-    key_span = ms_span_of(kept->cache_key, MS_CACHE_KEY_LEN);
-    if (cache->mode == MS_CACHE_ON) {
-      MsStrBuild cached_path = ms_strbuild_new();
-      if (ms_cache_lookup(cache, key_span, &cached_path)) {
-        kept->cached_object = ms_strbuild_finish(&cached_path);
-        kept->native = true;
-        kept->cache_hit = true;
-        return true;
+  const MsSpan triple = emit_host_triple();
+
+  uint32_t *miss_units = ms_alloc((size_t)total * sizeof *miss_units);
+  uint32_t miss_count = 0;
+  for (uint32_t u = 0; u < total; u++) {
+    BackendUnit *unit = &kept->units[u];
+    if (use_cache) {
+      if (u < ncgus) {
+        ms_cli_cl_cgu_key(ms_string_span(&cache->compiler_id), options->cranelift, triple, module, data, glue,
+                          &kept->plan.cgus[u], multi, &cl, unit->cache_key);
+      } else {
+        ms_cli_tables_set_key(ms_string_span(&cache->compiler_id), options->cranelift, triple, "cl", table_symbols,
+                              ncgus, unit->cache_key);
       }
-      ms_strbuild_free(&cached_path);
+      unit->has_key = true;
+      if (cache->mode == MS_CACHE_ON) {
+        MsStrBuild cached_path = ms_strbuild_new();
+        if (ms_cache_lookup(cache, ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN), &cached_path)) {
+          unit->cached_object = ms_strbuild_finish(&cached_path);
+          unit->cache_hit = true;
+          continue;
+        }
+        ms_strbuild_free(&cached_path);
+      }
+    }
+    miss_units[miss_count++] = u;
+  }
+
+  bool ok = true;
+  if (miss_count > 0) {
+    ok = cranelift_load(options->cranelift, why);
+    if (ok) {
+      MsStrBuild *whys = ms_alloc((size_t)miss_count * sizeof *whys);
+      bool *oks = ms_alloc_zeroed((size_t)miss_count * sizeof *oks);
+      for (uint32_t i = 0; i < miss_count; i++) {
+        whys[i] = ms_strbuild_new();
+      }
+      ClPool pool = {.module = module, .data = data, .glue = glue, .plan = &kept->plan, .cl = &cl,
+                     .table_symbols = table_symbols, .units = kept->units, .miss_units = miss_units,
+                     .whys = whys, .oks = oks, .miss_count = miss_count, .next = 0};
+      unsigned cores = uv_available_parallelism();
+      if (cores < 1) cores = 1;
+      const uint32_t workers = miss_count < cores ? miss_count : cores;
+      enum { CL_THREAD_STACK_BYTES = 8 << 20 };
+      const uv_thread_options_t stack = {.flags = UV_THREAD_HAS_STACK_SIZE, .stack_size = CL_THREAD_STACK_BYTES};
+      uv_thread_t *threads = workers > 1 ? ms_alloc((size_t)(workers - 1) * sizeof *threads) : NULL;
+      bool *started = workers > 1 ? ms_alloc_zeroed((size_t)(workers - 1) * sizeof *started) : NULL;
+      for (uint32_t w = 1; w < workers; w++) {
+        started[w - 1] = uv_thread_create_ex(&threads[w - 1], &stack, run_cl_worker, &pool) == 0;
+      }
+      run_cl_worker(&pool);
+      for (uint32_t w = 1; w < workers; w++) {
+        if (started[w - 1]) {
+          (void)uv_thread_join(&threads[w - 1]);
+        }
+      }
+      ms_free(started);
+      ms_free(threads);
+
+      for (uint32_t i = 0; i < miss_count; i++) {
+        if (!oks[i]) {
+          if (ok) {
+            ok = false;
+            ms_strbuild_append(why, ms_strbuild_span(&whys[i]));
+          }
+        }
+        ms_strbuild_free(&whys[i]);
+      }
+      ms_free(oks);
+      ms_free(whys);
+    }
+    for (uint32_t i = 0; ok && use_cache && i < miss_count; i++) {
+      BackendUnit *unit = &kept->units[miss_units[i]];
+      const MsSpan key_span = ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN);
+      const MsSpan bytes = ms_strbuild_span(&unit->object);
+      if (cache->mode == MS_CACHE_VERIFY && !ms_cache_verify_bytes(cache, key_span, bytes, why)) {
+        ok = false;
+        break;
+      }
+      if (cache->writable) {
+        MsStrBuild stored_path = ms_strbuild_new();
+        if (ms_cache_store(cache, key_span, bytes, &stored_path)) {
+          unit->cached_object = ms_strbuild_finish(&stored_path);
+          unit->cache_stored = true;
+          ms_strbuild_clear(&unit->object);
+        } else {
+          ms_strbuild_free(&stored_path);
+        }
+      }
     }
   }
-  kept->object = ms_strbuild_new();
-  kept->native = cranelift_load(options->cranelift, why) && clx_emit_module(module, data, glue, &cl, &kept->object, why);
-  if (!kept->native) {
-    ms_strbuild_free(&kept->object);
-    kept->object = ms_strbuild_new();
-    return false;
-  }
-  if (use_cache && cache->mode == MS_CACHE_VERIFY) {
-    if (!ms_cache_verify_bytes(cache, key_span, ms_strbuild_span(&kept->object), why)) {
-      ms_strbuild_free(&kept->object);
-      kept->object = ms_strbuild_new();
-      kept->native = false;
-      return false;
-    }
-  }
-  if (use_cache && cache->writable) {
-    MsStrBuild stored_path = ms_strbuild_new();
-    if (ms_cache_store(cache, key_span, ms_strbuild_span(&kept->object), &stored_path)) {
-      kept->cached_object = ms_strbuild_finish(&stored_path);
-      kept->cache_stored = true;
-    } else {
-      ms_strbuild_free(&stored_path);
-    }
-  }
-  return true;
+
+  ms_free(miss_units);
+  ms_free(table_symbols);
+  kept->native = ok;
+  return ok;
 }
 
 /* With `kept`, the fault tables are wanted: the table info is read before the functions are renamed and every
- * instruction carries its source place; functions stay internal, so LLVM may specialize them. */
-static bool emit_program(MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
-                         const BackendOptions *options, MsStrBuild *ir, uint32_t *units, MsStrBuild *why) {
+ * instruction carries its source place; single-unit builds keep functions internal so LLVM may specialize them. */
+static bool emit_program(MirModule *module, MirData *data, const MirGlue *glue, BackendProgram *kept,
+                         const BackendOptions *options, MsStrBuild *single_ir, MsStrBuild *why) {
   if (kept != NULL) {
     mir_table_info(&kept->arena, module, &kept->tables);
   }
   mir_name_symbols(module);
-  if (options->cranelift.len != 0 && kept != NULL && !kept->native) {
-    /* Cranelift writes the whole object; a program it cannot lower is an error, never an LLVM build. */
-    return emit_cranelift_cached(module, data, glue, kept, options, why);
+  mir_data_name_symbols(module, data);
+  if (kept == NULL) {
+    const EmitOptions emit = {.places = false, .wide_leaves = options->wide_leaves, .wide_hide = options->wide_hide,
+                              .poison_slots = options->poison_slots, .units = 1, .unit_bytes = 0};
+    uint32_t units = 1;
+    if (!emit_module(module, data, glue, &emit, single_ir, &units, why)) {
+      return false;
+    }
+    emit_entry_main(module, false, single_ir);
+    return true;
   }
-  const EmitOptions emit = {.places = kept != NULL,
-                          .wide_leaves = options->wide_leaves, .wide_hide = options->wide_hide,
-                          .poison_slots = options->poison_slots, .units = options->units,
-                          .unit_bytes = options->unit_bytes};
-  if (!emit_module(module, data, glue, &emit, ir, units, why)) {
-    return false;
+  if (options->cranelift.len != 0) {
+    /* Cranelift writes the objects; a program it cannot lower is an error, never an LLVM build. */
+    return emit_cranelift_cgus(module, data, glue, kept, options, why);
   }
-  emit_entry_main(module, kept != NULL, ir);
+  const EmitOptions emit = {.places = true,
+                            .wide_leaves = options->wide_leaves, .wide_hide = options->wide_hide,
+                            .poison_slots = options->poison_slots, .units = options->units,
+                            .unit_bytes = options->unit_bytes};
+  const bool single_unit = !emit_should_split_llvm(module, &emit);
+  mir_cgu_plan_build(module, data, glue, &kept->tables, single_unit, &kept->plan);
+  const uint32_t ncgus = kept->plan.ncgus;
+  kept->units = ms_alloc_zeroed((size_t)ncgus * sizeof *kept->units);
+  kept->nunits = ncgus;
+  for (uint32_t u = 0; u < ncgus; u++) {
+    kept->units[u].ir = ms_strbuild_new();
+    kept->units[u].object = ms_strbuild_new();
+    kept->units[u].cached_object = ms_string_empty();
+  }
+  for (uint32_t u = 0; u < ncgus; u++) {
+    if (!emit_cgu(module, data, glue, &kept->plan.cgus[u], kept->plan.multi, &emit, &kept->units[u].ir, why)) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -117,10 +255,10 @@ static void append_report_advice(MsStrBuild *why) {
 
 /* Runs the stages after lowering into a scratch buffer so a failure there is labelled as a compiler bug. */
 static bool compile_stages(MirModule *module, const BackendOptions *options, MirGlue *glue, MirData *data,
-                           BackendProgram *kept, MsStrBuild *ir, uint32_t *units, MsStrBuild *why) {
+                           BackendProgram *kept, MsStrBuild *single_ir, MsStrBuild *why) {
   MsStrBuild detail = ms_strbuild_new();
   bool ok = run_passes(module, options, glue, data, &detail) &&
-            emit_program(module, data, glue, kept, options, ir, units, &detail);
+            emit_program(module, data, glue, kept, options, single_ir, &detail);
   if (!ok) {
     ms_strbuild_append_text(why, INTERNAL_PREFIX);
     ms_strbuild_append(why, ms_strbuild_span(&detail));
@@ -131,7 +269,7 @@ static bool compile_stages(MirModule *module, const BackendOptions *options, Mir
 }
 
 static bool compile(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options, MirModule *module,
-                    BackendProgram *kept, MsStrBuild *ir, uint32_t *units, MsStrBuild *why) {
+                    BackendProgram *kept, MsStrBuild *single_ir, MsStrBuild *why) {
   MirGlue glue = {0};
   MirData data = {0};
   bool ok = lower_module(program, entry_module, options->tests, options->bench, module, why);
@@ -143,7 +281,7 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
       append_report_advice(why);
     }
   }
-  ok = ok && compile_stages(module, options, &glue, &data, kept, ir, units, why);
+  ok = ok && compile_stages(module, options, &glue, &data, kept, single_ir, why);
   mir_data_free(&data);
   mir_glue_free(&glue);
   return ok;
@@ -176,32 +314,37 @@ bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const Backend
                    MsStrBuild *why) {
   MirModule module;
   mir_module_init(&module);
-  uint32_t units = 1;
-  BackendOptions one = *options; /* `ir` is one builder */
+  BackendOptions one = *options;
   one.units = 1;
-  const bool ok = compile(program, entry_module, &one, &module, NULL, ir, &units, why);
+  const bool ok = compile(program, entry_module, &one, &module, NULL, ir, why);
   mir_module_free(&module);
   return ok;
 }
 
 bool ms_backend_compile(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options,
-                        MsStrBuild *ir, uint32_t *units, BackendProgram *out, MsStrBuild *why) {
+                        BackendProgram *out, MsStrBuild *why) {
   mir_module_init(&out->module);
   out->arena = ms_arena_new();
   out->tables = (MirTableInfo){0};
-  out->object = ms_strbuild_new();
-  out->cached_object = ms_string_empty();
-  __builtin_memset(out->cache_key, 0, sizeof out->cache_key);
+  out->plan = (MirCguPlan){0};
+  out->units = NULL;
+  out->nunits = 0;
   out->native = false;
-  out->cache_hit = false;
-  out->cache_stored = false;
-  *units = 1;
-  return compile(program, entry_module, options, &out->module, out, ir, units, why);
+  return compile(program, entry_module, options, &out->module, out, NULL, why);
 }
 
 void ms_backend_program_free(BackendProgram *program) {
-  ms_strbuild_free(&program->object);
-  ms_string_release(&program->cached_object);
+  for (uint32_t u = 0; u < program->nunits; u++) {
+    ms_strbuild_free(&program->units[u].ir);
+    ms_strbuild_free(&program->units[u].object);
+    ms_string_release(&program->units[u].cached_object);
+  }
+  ms_free(program->units);
+  program->units = NULL;
+  program->nunits = 0;
+  if (program->plan.cgus != NULL) {
+    mir_cgu_plan_free(&program->plan);
+  }
   mir_module_free(&program->module);
   ms_arena_free(&program->arena);
 }

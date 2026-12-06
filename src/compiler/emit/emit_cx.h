@@ -12,6 +12,7 @@
 #include "base/strbuild.h"
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_analysis.h"
+#include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
 #include "compiler/mir/mir_glue.h"
 #include "compiler/mir/mir_layout.h"
@@ -42,6 +43,8 @@ typedef struct EmitCx {
   MirLayouts *layouts;     /* borrowed */
   const MirData *data;     /* borrowed: the static data; NULL when the module has none */
   const MirGlue *glue;     /* borrowed: the helper functions glue made; NULL when none */
+  const MirCgu *cgu;       /* optional: non-NULL when emitting a single self-contained CGU */
+  bool multi;              /* non-exported functions use `hidden` linkage so other CGUs can call them */
   uint32_t next;           /* counter for generated register names */
   const char *why;         /* the reason an instruction cannot be written; static text */
   const bool *framed;      /* per value: a closure object kept in the frame; NULL when none */

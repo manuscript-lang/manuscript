@@ -2,9 +2,18 @@
  * functions the emitter calls itself, and the LLVM intrinsics. */
 #include "compiler/emit/emit_decl.h"
 
-/* The extern the module declares as `name`, or MIR_NONE. */
+/* The extern the module (or active CGU) declares as `name`, or MIR_NONE. */
 static uint32_t extern_named(const EmitCx *cx, const char *name) {
   MsSpan wanted = ms_span_of_text(name);
+  if (cx->cgu != NULL) {
+    for (uint32_t i = 0; i < cx->cgu->nref_externs; i++) {
+      const uint32_t index = cx->cgu->ref_externs[i];
+      if (ms_span_equal(ms_names_span(&cx->module->names, cx->module->externs.ptr[index].name), wanted)) {
+        return index;
+      }
+    }
+    return MIR_NONE;
+  }
   for (uint32_t index = 0; index < cx->module->externs.len; index++) {
     if (ms_span_equal(ms_names_span(&cx->module->names, cx->module->externs.ptr[index].name), wanted)) {
       return index;
@@ -69,6 +78,20 @@ static void declare_extern(EmitCx *cx, const MirExtern *def) {
 
 static void declare_externs(EmitCx *cx) {
   const MirModule *module = cx->module;
+  if (cx->cgu != NULL) {
+    for (uint32_t i = 0; i < cx->cgu->nref_externs; i++) {
+      const uint32_t index = cx->cgu->ref_externs[i];
+      const MirExtern *def = &module->externs.ptr[index];
+      bool listed = false;
+      for (uint32_t earlier = 0; earlier < i && !listed; earlier++) {
+        listed = module->externs.ptr[cx->cgu->ref_externs[earlier]].name == def->name;
+      }
+      if (!listed) {
+        declare_extern(cx, def);
+      }
+    }
+    return;
+  }
   for (uint32_t index = 0; index < module->externs.len; index++) {
     const MirExtern *def = &module->externs.ptr[index];
     bool listed = false; /* the module keeps one entry per signature, so a name may be listed twice */

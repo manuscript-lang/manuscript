@@ -49,6 +49,11 @@ typedef struct MirTables {
 void mir_fault_tables(MsArena *arena, const MirModule *module, const MirFuncTable *funcs, uint32_t nfuncs,
                       const MirScope *scopes, uint32_t nscopes, MirTables *out);
 
+/* Same as mir_fault_tables, using an explicit unit-local `files` array instead of `module->files`. */
+void mir_fault_tables_files(MsArena *arena, const MirModule *module, const MsSpan *files, size_t nfiles,
+                            const MirFuncTable *funcs, uint32_t nfuncs, const MirScope *scopes, uint32_t nscopes,
+                            MirTables *out);
+
 /* The symbol of the entry function once renamed; the user's `main` cannot keep its own name, which the C entry
  * point takes. */
 #define MIR_ENTRY_SYMBOL "ms_entry"

@@ -11,6 +11,7 @@
 
 #include "compiler/emit_cl/cranelift_inproc.h"
 #include "compiler/mir/mir.h"
+#include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
 #include "compiler/mir/mir_tables.h"
 #include "compiler/mir/mir_glue.h"
@@ -25,6 +26,8 @@ typedef struct ClModule {
   const MirModule *module;
   const MirData *data;
   const MirGlue *glue;
+  const MirCgu *cgu;
+  bool multi;
   MirLayouts *layouts;
   cl *cl;
   cl_func *funcs;     /* per MIR function */
@@ -152,7 +155,7 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled);
 
 /* ---- static data (cl_data.c) ---- */
 
-/* Declares and defines every data symbol of the module's MirData. */
+/* Declares and defines every data symbol of the module's MirData (or imports only referenced data for a CGU). */
 void clx_define_data(ClModule *mod);
 void clx_free_data(ClModule *mod);
 bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled);
@@ -161,7 +164,7 @@ cl_val clx_ref_address(ClCx *cx, MirRef ref);
 
 /* ---- fault tables (cl_tables.c) ---- */
 
-/* Waits for the functions and defines `tables_data` as the fault tables of the module. */
+/* Waits for the functions and defines `tables_data` as the fault tables of the module or CGU. */
 bool clx_define_tables(ClModule *mod, const MirTableInfo *info, cl_data tables_data, MsStrBuild *why);
 
 /* ---- the module (cl_module.c) ---- */

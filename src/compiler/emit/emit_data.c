@@ -150,6 +150,15 @@ void emit_define_data(EmitCx *cx, bool define) {
   for (size_t index = 0; index < MS_COUNT_OF(runtime_descs); index++) {
     declare_runtime_symbol(cx, ms_span_of_text(runtime_descs[index]));
   }
+  if (cx->cgu != NULL && !define) {
+    for (uint32_t i = 0; i < cx->cgu->nref_data; i++) {
+      const MirDataSym *sym = &data->syms.ptr[cx->cgu->ref_data[i]];
+      emit_symbol(cx->out, sym->name);
+      ms_strbuild_printf(cx->out, " = external hidden %s [%u x i8], align %u\n", sym->writable ? "global" : "constant",
+                         sym->size, sym->align);
+    }
+    return;
+  }
   for (uint32_t sym = 0; sym < data->syms.len; sym++) {
     for (uint32_t reloc = 0; reloc < data->syms.ptr[sym].nrelocs; reloc++) {
       MirRef ref = data->syms.ptr[sym].relocs[reloc].to;

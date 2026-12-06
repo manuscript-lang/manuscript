@@ -47,7 +47,7 @@ typedef struct Api {
   LLVM_FUNCTIONS(X)
 #undef X
   void (*init[5])(void); /* the host target's TargetInfo, Target, TargetMC, AsmPrinter and AsmParser */
-  bool ready;
+  atomic_bool ready;
 } Api;
 
 static Api api;
@@ -69,7 +69,7 @@ static void fatal_error(const char *message) {
 }
 
 static bool load(MsSpan path, MsStrBuild *why) {
-  if (api.ready) {
+  if (atomic_load_explicit(&api.ready, memory_order_acquire)) {
     return true;
   }
   static MsDylib library; /* stays loaded: the process compiles one program */
@@ -110,7 +110,7 @@ static bool load(MsSpan path, MsStrBuild *why) {
   const char *const options[] = {"ms", "-align-loops=32"};
   api.LLVMParseCommandLineOptions(2, options, NULL);
 #endif
-  api.ready = true;
+  atomic_store_explicit(&api.ready, true, memory_order_release);
   return true;
 }
 

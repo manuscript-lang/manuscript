@@ -585,7 +585,9 @@ static int build_and_profile(Profile *profile, MsCheckedInput *checked) {
     return invocation->json ? ms_checked_input_report_json(checked) : ms_checked_input_report(checked);
   }
   MsSpan error = {0};
-  const MsLinkRequest request = {.program = &checked->program, .entry = checked->entry, .build_type = invocation->build_type,
+  const MsLinkRequest request = {.program = &checked->program, .entry = checked->entry,
+                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry),
+                                 .build_type = invocation->build_type,
                                  .output = profile->program, .link = invocation->link.ptr, .link_count = invocation->link.len,
                                  .static_libc = invocation->static_libc};
   if (!ms_pipeline_link(&request, &error)) {

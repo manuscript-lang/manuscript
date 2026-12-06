@@ -9,6 +9,7 @@
 
 #include "base/strbuild.h"
 #include "compiler/mir/mir.h"
+#include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
 #include "compiler/mir/mir_glue.h"
 #include "compiler/mir/mir_tables.h"
@@ -23,5 +24,12 @@ typedef struct ClOptions {
  * could not be lowered or the library refused; `why` then lists one `name: reason` line per function. */
 bool clx_emit_module(const MirModule *module, const MirData *data, const MirGlue *glue, const ClOptions *options,
                     MsStrBuild *object, MsStrBuild *why);
+
+/* Lowers one self-contained CGU `cgu` (using `"threads"="1"` when `multi` is true) into `object`. */
+bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,
+                  const ClOptions *options, MsStrBuild *object, MsStrBuild *why);
+
+/* Emits a tiny object file defining `ms_tables` (`MsTableSet` ABI 4) referencing every CGU table symbol. */
+bool clx_emit_tables_set(const MsSpan *table_symbols, uint32_t count, MsStrBuild *object, MsStrBuild *why);
 
 #endif

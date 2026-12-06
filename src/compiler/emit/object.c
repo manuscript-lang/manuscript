@@ -84,9 +84,11 @@ static bool inproc_finish(const ObjectOptions *options, MsSpan triple, MsSpan ob
   MsArena arena = ms_arena_new();
   MsStrBuild text = ms_strbuild_new();
   MsStrBuild wrapped = ms_strbuild_new();
-  bool ok = link_asm_tables(&arena, options->module, options->tables,
-                            ms_span_of((const uint8_t *)code->data, code->size), options->unit,
-                            options->units, &text, why);
+  const MsSpan asm_span = ms_span_of((const uint8_t *)code->data, code->size);
+  bool ok = options->cgu != NULL
+                ? link_asm_tables_cgu(&arena, options->module, options->cgu, options->tables, asm_span, &text, why)
+                : link_asm_tables(&arena, options->module, options->tables, asm_span, options->unit, options->units,
+                                  &text, why);
   LlvmBuffer second = {0};
   if (ok) {
     wrap_assembly(triple, ms_strbuild_span(&text), &wrapped);
@@ -115,5 +117,24 @@ bool link_generate(const ObjectOptions *options, MsSpan ir, MsSpan object, Objec
 bool link_finish(const ObjectOptions *options, MsSpan object, ObjectCode *code, MsStrBuild *why) {
   const bool ok = options->tables == NULL || inproc_finish(options, emit_host_triple(), object, code, why);
   link_discard(code);
+  return ok;
+}
+
+bool link_emit_tables_set(MsSpan llvm, const MsSpan *table_symbols, uint32_t count, MsSpan object, MsStrBuild *why) {
+  const MsSpan triple = emit_host_triple();
+  if (triple.len == 0) {
+    ms_strbuild_append_text(why, "native builds are not supported on this host");
+    return false;
+  }
+  MsStrBuild asm_text = ms_strbuild_new();
+  MsStrBuild wrapped = ms_strbuild_new();
+  link_asm_tables_set(table_symbols, count, &asm_text);
+  wrap_assembly(triple, ms_strbuild_span(&asm_text), &wrapped);
+  LlvmSettings plain = {.library = llvm, .triple = triple, .codegen_level = 0, .fast_codegen = true};
+  LlvmBuffer buf = {0};
+  const bool ok = llvm_compile(&plain, ms_strbuild_span(&wrapped), &buf, why) && write_object(object, &buf, why);
+  llvm_buffer_free(&buf);
+  ms_strbuild_free(&wrapped);
+  ms_strbuild_free(&asm_text);
   return ok;
 }

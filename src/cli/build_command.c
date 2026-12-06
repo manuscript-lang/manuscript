@@ -140,6 +140,7 @@ static int link_program(const BuildReport *report, MsCheckedInput *checked) {
   const MsInvocation *invocation = report->invocation;
   MsSpan error = {0};
   const MsLinkRequest request = {.program = &checked->program, .entry = checked->entry,
+                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry),
                                  .build_type = invocation->build_type, .output = report->output,
                                  .link = invocation->link.ptr, .link_count = invocation->link.len,
                                  .static_libc = invocation->static_libc};

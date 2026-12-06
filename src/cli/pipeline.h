@@ -6,12 +6,14 @@
 #include "base/strbuild.h"
 #include "cli/backend.h"
 #include "compiler/check/program.h"
+#include "compiler/project/project.h"
 
 typedef enum MsBuildType { MS_BUILD_DEBUG, MS_BUILD_RELEASE, MS_BUILD_MINSIZEREL } MsBuildType;
 
 typedef struct MsLinkRequest {
   MsCheckProgram *program; /* checked, without diagnostics */
   uint32_t entry;          /* the module declaring `main` */
+  MsSpan source_path;      /* real OS path of project root or entry file, for workspace-local `.ms-cache/` */
   MsBuildType build_type;
   MsSpan output;           /* the executable to write */
   const MsSpan *link;      /* extra files to link after the runtime */
@@ -22,6 +24,22 @@ typedef struct MsLinkRequest {
   bool temporary;          /* the executable is run once and discarded (`run`, `test`, `bench`), so nothing debugs it */
   bool count_ops;          /* count executed MIR operations (`MS_COUNT_OPS=1` asks for it too) */
 } MsLinkRequest;
+
+static inline MsSpan ms_pipeline_source_path(const MsGraph *graph, uint32_t entry) {
+  if (graph == NULL) {
+    return ms_span_of(NULL, 0);
+  }
+  if (graph->project_root.len != 0) {
+    return graph->project_root;
+  }
+  if (entry < graph->count) {
+    return graph->modules[entry].path;
+  }
+  if (graph->count > 0) {
+    return graph->modules[0].path;
+  }
+  return ms_span_of(NULL, 0);
+}
 
 /* Builds the executable. On failure returns false and `error` (valid until the next call) says what failed.
  *

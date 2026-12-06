@@ -1,11 +1,32 @@
-# End-to-end check of the `.o` build cache and `ms clean` across both Release (LLVM) and Debug (Cranelift):
-# cold miss -> warm hit -> MS_CACHE=verify byte match -> MS_CACHE=off -> ms clean.
+# End-to-end check of the per-file `.o` build cache and `ms clean` across both Release (LLVM) and Debug (Cranelift):
+# single-file + multi-file cold miss -> warm hit -> 1-file edit hitting unaffected CGUs -> MS_CACHE=verify ->
+# multi-CGU fault trace -> MS_CACHE=off -> ms clean.
 cmake_minimum_required(VERSION 3.25)
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}/src")
 file(WRITE "${WORK}/ms.toml" "[project]\nname = \"cache_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
+file(WRITE "${WORK}/src/a.ms"
+  "export fn compute_a(n Int) Int {\n  if n <= 1 { return n }\n  return compute_a(n - 1) + compute_a(n - 2)\n}\n")
+file(WRITE "${WORK}/src/b.ms"
+  "export fn extra_b(k Int) String {\n  if k <= 0 { return \"initial long string literal in b.ms for cache test\" }\n  return extra_b(k - 1)\n}\n\n"
+  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 7 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
+  "export fn explode(x Int) Int {\n  if x < 0 { return explode(x + 1) }\n  xs := [1, 2, 3]\n  return xs[x]\n}\n")
+file(WRITE "${WORK}/src/c.ms"
+  "export fn compute_c(n Int) Int {\n  if n <= 0 { return 11 }\n  return compute_c(n - 1) + n * 3\n}\n")
 file(WRITE "${WORK}/src/main.ms"
-  "fn fib(n Int) Int {\n    if n <= 1 { return n }\n    return fib(n - 1) + fib(n - 2)\n}\n\nfn main() Int {\n    return fib(6)\n}\n")
+  "import compute_a from \"./a.ms\"\n"
+  "import compute_b, explode from \"./b.ms\"\n"
+  "import compute_c from \"./c.ms\"\n"
+  "import arguments from \"@std/os/env.ms\"\n\n"
+  "fn main() Void {\n"
+  "  a := compute_a(10)\n"
+  "  b := compute_b(5)\n"
+  "  c := compute_c(5)\n"
+  "  if arguments().length() > 0 {\n"
+  "    print(f\"{explode(99)}\")\n"
+  "  }\n"
+  "  print(f\"{a},{b},{c}\")\n"
+  "}\n")
 
 if(WIN32)
   set(separator ";")
@@ -36,50 +57,93 @@ function(run_checked label)
   set(LAST_ERR "${err}" PARENT_SCOPE)
 endfunction()
 
-# 1. Release (LLVM): cold miss -> warm hit -> verify -> run executable.
+function(check_fault_trace label binary)
+  execute_process(COMMAND "${binary}" boom WORKING_DIRECTORY "${WORK}" RESULT_VARIABLE status
+    OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  if(status EQUAL 0)
+    message(FATAL_ERROR "${label}: expected fault exit status, got 0")
+  endif()
+  set(combined "${out}${err}")
+  if(NOT combined MATCHES "src[/\\\\]b\\.ms:" OR NOT combined MATCHES "in explode" OR NOT combined MATCHES "in main")
+    message(FATAL_ERROR "${label}: expected multi-CGU fault trace naming src/b.ms, explode, and main; got:\n${combined}")
+  endif()
+endfunction()
+
+# 1. Debug (Cranelift per-file CGUs): cold miss -> warm hit -> 1-file edit hits unaffected CGUs -> verify -> fault trace.
 set(ENV{MS_CACHE} "on")
-run_checked("release cold" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel1${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: 0 hit, [1-9][0-9]* miss")
-  message(FATAL_ERROR "expected cold Release miss, got stderr:\n${LAST_ERR}")
+unset(ENV{MS_UNITS})
+run_checked("debug cold" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg1${exe_suffix}")
+if(NOT LAST_ERR MATCHES "cache: 0 hit, [2-9][0-9]* miss")
+  message(FATAL_ERROR "expected multi-CGU cold Debug miss, got stderr:\n${LAST_ERR}")
 endif()
 if(NOT EXISTS "${WORK}/.ms-cache")
   message(FATAL_ERROR "expected workspace-local ${WORK}/.ms-cache to exist after cold build")
 endif()
 
-run_checked("release warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel2${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: [1-9][0-9]* hit, 0 miss")
-  message(FATAL_ERROR "expected warm Release hit, got stderr:\n${LAST_ERR}")
-endif()
-
-set(ENV{MS_CACHE} "verify")
-run_checked("release verify" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel3${exe_suffix}")
-
-execute_process(COMMAND "${WORK}/rel2${exe_suffix}" RESULT_VARIABLE prog_status)
-if(NOT prog_status EQUAL 8)
-  message(FATAL_ERROR "warm Release binary exited with ${prog_status}, expected 8")
-endif()
-
-# 2. Debug (Cranelift): cold miss -> warm hit -> verify -> run executable.
-set(ENV{MS_CACHE} "on")
-run_checked("debug cold" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg1${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: 0 hit, 1 miss")
-  message(FATAL_ERROR "expected cold Debug miss, got stderr:\n${LAST_ERR}")
-endif()
-
 run_checked("debug warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg2${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: 1 hit, 0 miss")
-  message(FATAL_ERROR "expected warm Debug hit, got stderr:\n${LAST_ERR}")
+if(NOT LAST_ERR MATCHES "cache: [2-9][0-9]* hit, 0 miss")
+  message(FATAL_ERROR "expected multi-CGU warm Debug hit, got stderr:\n${LAST_ERR}")
+endif()
+
+run_checked("debug run" "${WORK}/dbg2${exe_suffix}")
+if(NOT LAST_OUT MATCHES "55,37,56")
+  message(FATAL_ERROR "warm Debug binary printed '${LAST_OUT}', expected '55,37,56'")
+endif()
+check_fault_trace("debug fault trace" "${WORK}/dbg2${exe_suffix}")
+
+# Edit only b.ms (new long string literal + return value): unaffected CGUs (a.ms, c.ms, main.ms, tables_set) must hit!
+file(WRITE "${WORK}/src/b.ms"
+  "export fn extra_b(k Int) String {\n  if k <= 0 { return \"edited long string literal in b.ms shifting data ids\" }\n  return extra_b(k - 1)\n}\n\n"
+  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 8 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
+  "export fn explode(x Int) Int {\n  if x < 0 { return explode(x + 1) }\n  xs := [1, 2, 3]\n  return xs[x]\n}\n")
+run_checked("debug 1-file edit" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg3${exe_suffix}")
+if(NOT LAST_ERR MATCHES "cache: [3-9][0-9]* hit, [1-9][0-9]* miss")
+  message(FATAL_ERROR "expected partial per-file Debug hit after editing b.ms, got stderr:\n${LAST_ERR}")
+endif()
+run_checked("debug edited run" "${WORK}/dbg3${exe_suffix}")
+if(NOT LAST_OUT MATCHES "55,38,56")
+  message(FATAL_ERROR "edited Debug binary printed '${LAST_OUT}', expected '55,38,56'")
 endif()
 
 set(ENV{MS_CACHE} "verify")
-run_checked("debug verify" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg3${exe_suffix}")
+run_checked("debug verify" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg4${exe_suffix}")
 
-execute_process(COMMAND "${WORK}/dbg2${exe_suffix}" RESULT_VARIABLE prog_status)
-if(NOT prog_status EQUAL 8)
-  message(FATAL_ERROR "warm Debug binary exited with ${prog_status}, expected 8")
+# 2. Release (LLVM per-file CGUs with MS_UNITS=2): cold miss -> warm hit -> 1-file edit hits unaffected CGUs -> verify -> fault trace.
+set(ENV{MS_CACHE} "on")
+set(ENV{MS_UNITS} "2")
+run_checked("release cold" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel1${exe_suffix}")
+if(NOT LAST_ERR MATCHES "cache: 0 hit, [2-9][0-9]* miss")
+  message(FATAL_ERROR "expected multi-CGU cold Release miss, got stderr:\n${LAST_ERR}")
 endif()
+
+run_checked("release warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel2${exe_suffix}")
+if(NOT LAST_ERR MATCHES "cache: [2-9][0-9]* hit, 0 miss")
+  message(FATAL_ERROR "expected multi-CGU warm Release hit, got stderr:\n${LAST_ERR}")
+endif()
+run_checked("release run" "${WORK}/rel2${exe_suffix}")
+if(NOT LAST_OUT MATCHES "55,38,56")
+  message(FATAL_ERROR "warm Release binary printed '${LAST_OUT}', expected '55,38,56'")
+endif()
+check_fault_trace("release fault trace" "${WORK}/rel2${exe_suffix}")
+
+file(WRITE "${WORK}/src/b.ms"
+  "export fn extra_b(k Int) String {\n  if k <= 0 { return \"second edited long string literal in b.ms for release check\" }\n  return extra_b(k - 1)\n}\n\n"
+  "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 9 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
+  "export fn explode(x Int) Int {\n  if x < 0 { return explode(x + 1) }\n  xs := [1, 2, 3]\n  return xs[x]\n}\n")
+run_checked("release 1-file edit" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel3${exe_suffix}")
+if(NOT LAST_ERR MATCHES "cache: [3-9][0-9]* hit, [1-9][0-9]* miss")
+  message(FATAL_ERROR "expected partial per-file Release hit after editing b.ms, got stderr:\n${LAST_ERR}")
+endif()
+run_checked("release edited run" "${WORK}/rel3${exe_suffix}")
+if(NOT LAST_OUT MATCHES "55,39,56")
+  message(FATAL_ERROR "edited Release binary printed '${LAST_OUT}', expected '55,39,56'")
+endif()
+
+set(ENV{MS_CACHE} "verify")
+run_checked("release verify" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel4${exe_suffix}")
 
 # 3. MS_CACHE=off bypasses cache cleanly.
+unset(ENV{MS_UNITS})
 set(ENV{MS_CACHE} "off")
 run_checked("cache off" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/off${exe_suffix}")
 if(LAST_ERR MATCHES "cache:")
