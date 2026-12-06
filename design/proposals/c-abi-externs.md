@@ -1,6 +1,6 @@
 # `extern fn` speaks the C ABI
 
-* Status: **Proposed** (2026-12-06, checked against `8f20a406`). Skeptical review: direction sound; fixed one user-extern rule, record-field limits, view dangling (views cut), test structs, existing callbacks, thread stealing; stages 3-4 cut to copied strings.
+* Status: **Proposed** (2026-12-06, checked against `8f20a406`; revised for C-style types per Chinmay: "we can have c style types, we don’t need to make everything work"). Examples type-check against stubs of `@std/c.ms`. Skeptical review: direction sound; fixed one user-extern rule, record-field limits, view dangling (views cut), test structs, existing callbacks, thread stealing; stages 3-4 cut to copied strings.
 * Authors: Claude for [Chinmay](https://github.com/chinmaymk)
 * Implementation: not yet implemented
 * Direction: "just make existing extern work with c, including struct abi"; "the only thing we need to worry about is not freeing memory that c calls allocate"; "we have move hold etc" (Chinmay, 2026-12-05).
@@ -8,7 +8,7 @@
 ## Summary
 
 - Problem: a user `extern fn` passes runtime values (`MsString*`, closure pairs), frees C handles as runtime objects, and leaves small ints unwidened, so most C functions cannot be called.
-- Change: a user extern uses the platform C ABI; `move`, `var`, `hold` and `&` say who owns each pointer; one classifier in MIR serves LLVM and Cranelift. No new syntax.
+- Change: a user extern uses the platform C ABI and only C-style types from `@std/c.ms` (`CInt`, `Ptr[T]`, C records); `move`, `var`, `hold`, `&` say who owns each pointer; one MIR classifier serves both backends.
 - Decision requested: the ownership mapping and the open questions.
 
 ## Motivation
@@ -30,30 +30,38 @@ extern fn fclose(file File) Int32
 
 ## Proposed solution
 
+C-style types live in `@std/c.ms`. An extern signature uses only them, sized numbers, records of them and extern types. Manuscript `String`, `List` and `Bytes` never cross; the program converts explicitly.
+
 ```manuscript
+import CChar, CInt, CLong, Ptr, c_text, text_at from "@std/c.ms"
+
 extern type File
 
-extern fn fopen(path, mode String) File?
+extern fn fopen(path, mode Ptr[CChar]) File?
 
-extern fn fputs(text String, file File) Int32
+extern fn fclose(move file File) CInt
 
-extern fn fclose(move file File) Int32
+extern fn getenv(name Ptr[CChar]) Ptr[CChar]?
+
+type TimeSpec {
+	seconds, nanos CLong
+}
+
+extern fn clock_gettime(clock CInt, var now TimeSpec) CInt
 
 fn move File.close() Void! {
 	if fclose(self) != 0 { return error(Error("fclose failed")) }
 }
 
-type Div {
-	quot, rem Int32
+fn home() String? {
+	name := c_text("HOME")
+	found := getenv(name.pointer())?
+	return text_at(found)
 }
-
-extern fn div(numerator, denominator Int32) Div
-
-extern fn sqlite3_db_handle(hold statement Statement) &Database
 ```
 
 - `File` has `close`, so it is `Closeable`: scope end calls `fclose` once; a use after `fclose` is a use after move.
-- `div` returns a C struct by value; `sqlite3_db_handle` returns a handle borrowed from `statement`, never closed.
+- `CLong` is 64-bit on Linux and macOS and 32-bit on Windows, so `TimeSpec` is right on every target without per-platform declarations.
 - Manuscript never frees memory C allocated. Calls already carry the `ffi` effect (lint MSL116).
 
 ## Detailed design
@@ -62,41 +70,51 @@ extern fn sqlite3_db_handle(hold statement Statement) &Database
 
 An `extern fn` or `extern type` declared outside the standard library (`Module.is_stdlib`, as `is_user_extern` in `check_project_funcs.ms:395` already does). The checker sets `is_user` on the HIR/MIR function and struct; both emitters read that flag instead of `described_kinds(...).is_empty()`. Stdlib externs keep the runtime convention (the C runtime is frozen).
 
+### `@std/c.ms`
+
+| Name | Meaning |
+| --- | --- |
+| `CChar`, `CShort`, `CInt`, `CLong`, `CLongLong`, `CSize`, `CSSize` and unsigned forms | aliases of sized numbers, chosen per target by the checker (LP64 or LLP64; `CChar` signedness per target) |
+| `Ptr[T]` | a raw address: copies freely, never dropped, `null` allowed only as `Ptr[T]?` |
+| `CText` | an owned NUL-terminated copy of a String, freed by Manuscript (it allocated it) |
+| `c_text(text String) CText` | the copy; an interior NUL is an error naming its offset |
+| `fn hold CText.pointer() &Ptr[CChar]` | its address, borrowed from the `CText` |
+| `text_at(p Ptr[CChar]) String?` | copies a C string; `null` if not UTF-8; C memory untouched |
+| `Ptr[T].read() T`, `Ptr[T].write(value T)`, `Ptr[T].at(index Int) Ptr[T]` | plain loads, stores and offsets, for `T` a number or C record |
+| `fn hold Bytes.pointer() &Ptr[UInt8]`, `fn hold List[T].pointer() &Ptr[T]` | element address for C buffers; `var` forms for writing |
+
+Only `Ptr`'s three methods and the per-target aliases need compiler support (MIR loads, stores, `getelementptr`); the rest is Manuscript code.
+
 ### Types that cross
 
 | Manuscript | C |
 | --- | --- |
-| `Int8`..`Int64`, `UInt8`..`UInt64`, `Float32`, `Float` | same width; narrow ints sign/zero-extended per target |
+| sized numbers, C aliases | same width; narrow ints sign/zero-extended per target |
 | `Bool` | `_Bool`, zero-extended |
-| unit `enum` (parameter or result only) | `int32_t` discriminant |
-| `extern type T`, `T?` | opaque pointer; `null` is `NULL` |
-| record of numbers, Bool, extern types, nested such records | `struct` by value |
+| `Ptr[T]`, `Ptr[T]?` | `T*`; `null` is `NULL` |
+| `extern type T`, `T?` | opaque pointer |
+| record of the above, nested | `struct` by value |
 | `var` number or record | `T*`, exclusive borrow for the call |
-| `String` parameter | `const char*`, NUL-terminated copy for the call |
-| `String` / `String?` result | `const char*`, copied; C memory untouched |
-| `fn(...) R` of crossing types | function pointer; top-level functions only |
+| `fn(...) R` of the above | function pointer; top-level functions only |
 
-Rejected with the current message (listing these types): Map, Set, Bytes, List, String fields, enum or Optional fields in records, payload enums, closures with captures.
+Everything else (String, List, Bytes, Map, enums, closures) is rejected with a message naming the `@std/c.ms` conversion.
 
 ### Ownership, with existing modes
 
 - Plain parameter: borrowed for the call. C must not free or keep it.
-- `move` parameter: C takes it (`fclose`, `free`, `sqlite3_finalize`); the caller's name is dead.
+- `move` parameter: C takes it (`fclose`, `free`); the caller's name is dead.
 - `var` parameter: C may write through the pointer (out-parameters).
 - Extern type result: the program owns it. With `fn move T.close()` it closes at scope end; without one, scope end does nothing. User extern types get no drop glue and no clone.
-- `&T` result with a `hold` argument: borrowed from that argument; never closed, and the owner stays alive and unchanged while it is used.
-- Docs warn: a handle C still owns (`stdin`, a cached pointer) must be declared `&`, or `close` will run on it.
-- Callback parameter: plain means C calls it during the call only (`qsort`). Only top-level functions pass, so nothing dangles. `move` callbacks (`atexit`) are rejected: they can run after the runtime ends.
-
-### Text at the boundary
-
-- A String argument with an interior NUL, or a `char*` that is not UTF-8: Open question 3.
+- `&T` result with a `hold` argument: borrowed from that argument; never closed.
+- `Ptr[T]` carries no ownership: C memory behind it is C's to free (`extern fn free(p Ptr[CChar]) Void`). A `Ptr` from `.pointer()` is a `&` borrow, so it cannot outlive its owner in Manuscript code; the checker cannot see whether C keeps it.
+- Docs warn: a handle C still owns (`stdin`) must be declared `&`, or `close` will run on it.
+- Callback parameter: plain means C calls it during the call only (`qsort`). Only top-level functions pass. `move` callbacks (`atexit`) are rejected: they can run after the runtime ends.
 
 ### Lowering: one classifier in MIR
 
 - New `compiler/mir/src/c_call.ms`: `classify(module, target, sig) CSig`. `CSig` lists each argument's parts (`int`/`float`/`ptr`, bits, extension) plus `sret`, `byval` and stack copies, for SysV x86-64, AAPCS64 (Linux and Apple), and Win64.
 - MIR lowering takes the target (os, arch), which it does not know today.
-- Conversions around the call are plain MIR: a NUL-terminated temporary for a String, `null` to `NULL`, `strlen` plus a copy for a `char*` result.
+- No hidden conversions: `T?` of a pointer is one word with `null` as `NULL`; everything else crosses as written.
 - `emit_llvm.ms` and `emit_cl` declare and call user externs from `CSig` alone; their `is_extern_direct`/`raw_pair_types` branches stay for runtime natives.
 
 ### Limits, documented (the runtime is frozen)
@@ -117,13 +135,14 @@ Rejected with the current message (listing these types): Map, Set, Bytes, List, 
 | `compiler/hir` `check_project_funcs.ms` | table above; `is_user` flag | `hir_extern_test.ms` accept/reject |
 | `compiler/mir` `c_call.ms`, `lower.ms`, `needs_drop.ms` | classifier, conversions, no drop for user extern types | `c_call_test.ms` per target |
 | `compiler/emit`, `compiler/emit_cl` | user externs from `CSig` | `tests/lang/misc/extern-*.ms` on both backends |
+| `src/stdlib/c.ms` | aliases, `Ptr`, `CText`, `text_at` | conformance |
 | `documentation/.../native-functions.md`, wiki | table, ownership, limits | `make docs-check` |
 
-Conformance on all six platforms: `strlen`, `fopen`/`fputs`/`fclose` with scope-end close, `div`, `getenv` returning null, `qsort`, `toupper(-1)`-style widening. Wider struct shapes: per-target `c_call_test.ms` cases checked against the published ABI documents.
+Conformance on all six platforms: `strlen`, `fopen`/`fclose` with scope-end close, `div`, `clock_gettime`/`timespec_get` with `CLong`, `getenv` returning null, `qsort`, `toupper(-1)`-style widening. Wider struct shapes: per-target `c_call_test.ms` cases checked against the published ABI documents.
 
 ## Compatibility
 
-- User extern String parameters and results change from runtime headers to `char*`; callbacks from runtime closures to function pointers; user `T!E` results and List/Bytes parameters are removed. The repo has one user extern (`bench/perf/codecs/json-failure/main.ms`, `Int` result), unaffected.
+- User externs no longer accept String, List, Bytes or `T!E`; callbacks become function pointers. The repo has one user extern (`bench/perf/codecs/json-failure/main.ms`, `Int` result), unaffected.
 - Stdlib externs, the runtime and C files: unchanged.
 
 ## Alternatives considered
@@ -131,18 +150,16 @@ Conformance on all six platforms: `strlen`, `fopen`/`fputs`/`fclose` with scope-
 - Do nothing: number-only C functions and runtime-convention callbacks work; any C pointer in an extern type is freed by the runtime.
 - New `extern "C"` form: two kinds of extern to learn; rejected by the owner.
 - Per-backend classification: LLVM IR and Cranelift both leave struct classification to the frontend, so it would be written twice.
-- `&String` views of C text (zero copy): a `hold` borrow does not stop plain calls such as `sqlite3_step` from freeing the bytes; cut.
+- Map `String` to `char*` implicitly: hidden copies, and bad text needs a policy at every call; explicit `c_text`/`text_at` is one rule.
 
 ## Stages
 
-1. `is_user` rule; no drop for user extern types; `move`/`hold`/`&`; widening; enum as `int32`; `T?` as nullable pointer. Gate: conformance on both backends.
+1. `is_user` rule; C aliases; no drop for user extern types; `move`/`hold`/`&`; widening; `T?` as nullable pointer. Gate: conformance on both backends.
 2. `c_call.ms`; records by value; `var` pointers. Gate: per-target unit tests, `div`.
-3. Copied `char*` strings; callbacks as function pointers. Gate: `fopen`, `getenv`, `qsort`.
+3. `@std/c.ms` (`Ptr`, `CText`, `text_at`, buffers); callbacks as function pointers. Gate: `fopen`, `getenv`, `qsort`.
 
 ## Open questions
 
 1. Variadic C (`printf`) needs new syntax. Recommend: leave out; f-strings cover formatting.
-2. `errno` must be read right after the call. Recommend: a later stage where the compiler reads it after each user extern and `@std` exposes the last value.
-3. Bad text. Recommend: interior NUL in an argument is a fault naming the call and offset (the program built the string); a non-UTF-8 `char*` result becomes a `String` with U+FFFD replacements (the rule `append_lossy` in `guide_pages.ms` uses).
-4. C buffers (`List[Int32]`, `Bytes` as `T*`) and owned `char*` (`strdup`). Recommend: a follow-up once stages 1-3 land.
-5. Platform-dependent structs (`struct stat`, `long` fields). Recommend: out of scope; declare fixed-width fields per target.
+2. `errno` must be read right after the call. Recommend: a later stage where the compiler reads it after each user extern and `@std/c.ms` exposes the last value.
+3. Name `Ptr[T]` (vs `CPtr[T]`). Recommend `Ptr`: short and plain; it is only reachable through `@std/c.ms`.
