@@ -33,7 +33,11 @@ import (
 	MirModule,
 	MirStruct,
 	mir_func_new from "./mir.ms",
-	enum_needs_drop, struct_needs_drop, type_is_recursive from "./needs_drop.ms",
+	enum_needs_drop,
+	mark_owners,
+	owners_marked,
+	struct_needs_drop,
+	type_is_recursive from "./needs_drop.ms",
 	Span, span_none from "@syntax/span.ms",
 )
 
@@ -407,6 +411,8 @@ export fn insert_stack_checks(var mod MirModule) Bool {
 		add_check(mod.funcs[fi], shim_id, frame, id32(bound), body_sp)
 		changed = true
 	}
+
+	if not owners_marked(mod) { mark_owners(mod) }
 
 	if not mod.uses_runtime and not changed {
 		for si in 0..mod.structs.length() {

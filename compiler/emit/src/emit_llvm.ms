@@ -4692,6 +4692,43 @@ fn emit_llvm_prelude_decls(uses_runtime Bool, var lines List[String]) Void {
 	lines.append("@msrt_desc_float32 = external constant %MsTypeDesc")
 }
 
+// Emits only the prelude type definitions and referenced `@symbol` declarations for a
+// multi-CGU unit so per-file units do not repeat ~130 unused runtime `declare`s.
+fn emit_llvm_prelude_decls_for(
+	uses_runtime Bool,
+	body String,
+	var lines List[String],
+) Void {
+	var all = List[String]()
+	emit_llvm_prelude_decls(uses_runtime, all)
+
+	for line in all {
+		if line.starts_with("%") {
+			lines.append(line.clone())
+			continue
+		}
+
+		at := line.index_of("@")
+
+		if at == null {
+			lines.append(line.clone())
+			continue
+		}
+
+		rest := line.slice(at, line.length())
+		paren := rest.index_of("(")
+		space := rest.index_of(" ")
+		var end = rest.length()
+		if paren != null and paren < end { end = paren }
+		if space != null and space < end { end = space }
+
+		sym := rest.slice(0, end)
+		if body.contains(sym) {
+			lines.append(line.clone())
+		}
+	}
+}
+
 fn emit_native_closure_helpers(body String, always Bool, var lines List[String]) Void {
 	if (
 		not always
@@ -5807,8 +5844,22 @@ fn emit_worker_cgu_ir(
 	drop_syms := scan_prefixed_syms(scan_text, "@ms_drop_")
 	fn_syms := scan_prefixed_syms(scan_text, "@ms_fn_")
 	eu_syms := scan_prefixed_syms(scan_text, "@.enum_unit.")
+	var native_closure_lines = List[String]()
+	if module.uses_runtime {
+		emit_native_closure_helpers(scan_text, false, native_closure_lines)
+	}
+
 	var lines = List[String]()
-	emit_llvm_prelude_decls(module.uses_runtime, lines)
+
+	if native_closure_lines.is_empty() {
+		emit_llvm_prelude_decls_for(module.uses_runtime, scan_text, lines)
+	} else {
+		emit_llvm_prelude_decls_for(
+			module.uses_runtime,
+			f"{scan_text}\n{native_closure_lines.join("\n")}",
+			lines,
+		)
+	}
 
 	worker_libc_alloc := (
 		not module.uses_runtime
@@ -5913,9 +5964,7 @@ fn emit_worker_cgu_ir(
 		}
 	}
 
-	if module.uses_runtime {
-		emit_native_closure_helpers(scan_text, false, lines)
-	}
+	lines.extend(native_closure_lines)
 	lines.append("")
 	lines.extend(body_lines)
 	lines.extend(helper_lines)
@@ -6372,7 +6421,7 @@ fn emit_common_cgu_ir(
 
 	common_text := common_body.join("\n")
 	var lines = List[String]()
-	emit_llvm_prelude_decls(module.uses_runtime, lines)
+	emit_llvm_prelude_decls_for(module.uses_runtime, common_text, lines)
 
 	common_libc_alloc := (
 		not module.uses_runtime

@@ -13,6 +13,7 @@ import (
 	prune_unwind_tests from "./unwind.ms",
 	MIR_NONE,
 	MIR_TY_ENUM_BASE,
+	MIR_TY_LIST_BASE,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
 	MOP_BRIF,
@@ -118,8 +119,15 @@ fn collect_iface_box_targets(
 		and cty < MIR_TY_ENUM_BASE
 		and (cty - MIR_TY_STRUCT_BASE).to_int() < module.structs.length()
 	)
+	has_enum := (
+		cty >= MIR_TY_ENUM_BASE
+		and cty < MIR_TY_LIST_BASE
+		and (cty - MIR_TY_ENUM_BASE).to_int() < module.enums.length()
+	)
 	cs_name := if has_struct {
-		module.structs[(cty - MIR_TY_STRUCT_BASE).to_int()].name
+		module.structs[(cty - MIR_TY_STRUCT_BASE).to_int()].name.clone()
+	} else if has_enum {
+		module.enums[(cty - MIR_TY_ENUM_BASE).to_int()].name.clone()
 	} else {
 		""
 	}
@@ -143,7 +151,7 @@ fn collect_iface_box_targets(
 			continue
 		}
 
-		if not has_struct { continue }
+		if not has_struct and not has_enum { continue }
 
 		mname := method_short_name(module.funcs[mfi].name)
 		target := by_name.get(f"{cs_name}__{mname}")
@@ -792,16 +800,41 @@ export fn inline_module(var module MirModule) Void {
 	}
 }
 
+// Whether `name` is a module-mangled symbol (`m<digits>__...`) from multi-file project
+// checking. When an executable has `main`, unreachable module-mangled exports can be
+// pruned while unmangled entry exports and `__`-prefixed runtime glue remain roots.
+fn is_mangled_module_fn(name String) Bool {
+	if not name.starts_with("m") { return false }
+
+	sep := name.index_of("__")
+	if sep == null or sep <= 1 { return false }
+
+	digits := name.slice(1, sep).view_bytes()
+
+	for i in 0..digits.length() {
+		b := digits.get(i).to_int()
+		if b < 48 or b > 57 { return false }
+	}
+
+	return true
+}
+
 export fn prune_dead_funcs(var module MirModule) Void {
 	n := module.funcs.length()
 	if n == 0 { return }
 
 	var has_entry = false
+	var has_main = false
 
 	for f in module.funcs {
-		if f.exported or f.name == "main" {
+		if f.name == "main" {
+			has_main = true
 			has_entry = true
 			break
+		}
+
+		if f.exported {
+			has_entry = true
 		}
 	}
 
@@ -812,8 +845,16 @@ export fn prune_dead_funcs(var module MirModule) Void {
 
 	for fi in 0..n {
 		f := module.funcs[fi]
+		is_root := (
+			f.name == "main"
+			or f.is_extern
+			or (
+				f.exported
+				and (not has_main or not is_mangled_module_fn(f.name))
+			)
+		)
 
-		if f.exported or f.is_extern or f.name == "main" {
+		if is_root {
 			if not is_live[fi] {
 				is_live[fi] = true
 				queue.append(fi)
@@ -874,6 +915,11 @@ export fn prune_dead_funcs(var module MirModule) Void {
 
 		f := module.funcs[fi]
 		if f.is_extern or f.blocks.is_empty() { continue }
+
+		if f.tail_callee >= 0 and f.tail_callee < n and not is_live[f.tail_callee] {
+			is_live[f.tail_callee] = true
+			queue.append(f.tail_callee)
+		}
 
 		for blk in f.blocks {
 			for id in blk.insts {
