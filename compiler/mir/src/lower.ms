@@ -1988,13 +1988,29 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		var partial_moved_root = PLACE_NONE
 		self.deferred_scopes.append(List[DeferredClose]())
 
+		var close_tail_start = count
+
+		while close_tail_start > 0 {
+			prev_st := hir.extra[ex + close_tail_start - 1]
+			prev_lid := self.scope_close_local.get(prev_st)
+			if prev_lid == null { break }
+
+			if close_tail_start < count {
+				next_st := hir.extra[ex + close_tail_start]
+				next_lid := self.scope_close_local.get(next_st)
+				if next_lid != null and prev_lid < next_lid { break }
+			}
+
+			close_tail_start -= 1
+		}
+
 		for i in 0..count {
 			if self.func.is_terminated(self.cur) { break }
 
 			st := hir.extra[ex + i]
 			sc_lid := self.scope_close_local.get(st)
 
-			if sc_lid != null {
+			if sc_lid != null and i >= close_tail_start {
 				while (
 					drop_idx < block_drops.length()
 					and self.place_root(
