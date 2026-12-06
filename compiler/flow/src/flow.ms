@@ -2229,19 +2229,38 @@ fn var Builder.stmt_body(id UInt32) Void {
 		//
 		// A temporary the compiler made holds a value only to use it in place.
 		rtag := self.hir.tag(rhs)
+		var tail_rhs = rhs
+
+		while true {
+			tt := self.hir.tag(tail_rhs)
+
+			if tt == HK_INLINE_SCOPE {
+				tail_rhs = self.hir.rhs(tail_rhs)
+			} else if tt == HK_BLOCK and self.hir.rhs(tail_rhs) > 0 {
+				ex := self.hir.lhs(tail_rhs).to_int()
+				cnt := self.hir.rhs(tail_rhs).to_int()
+				tail_rhs = self.hir.extra[ex + cnt - 1]
+			} else if tt == HK_EXPR_STMT {
+				tail_rhs = self.hir.lhs(tail_rhs)
+			} else {
+				break
+			}
+		}
+
+		ttag := self.hir.tag(tail_rhs)
 		temp_view := (
 			self.flow.temps[lhs.to_int()]
 			and not self.ret_temps.contains(lhs)
 			and (
 				self.place_of(rhs) != NO_PLACE
-				or rtag == HK_FIELD_GET
-				or rtag == HK_LIST_GET
-				or rtag == HK_LIST_GET_OPT
-				or rtag == HK_MAP_GET
-				or rtag == HK_ENUM_FIELD
-				or rtag == HK_RES_UNWRAP_OK
-				or rtag == HK_RES_UNWRAP_ERR
-				or rtag == HK_NULLABLE_UNWRAP
+				or ttag == HK_FIELD_GET
+				or ttag == HK_LIST_GET
+				or ttag == HK_LIST_GET_OPT
+				or ttag == HK_MAP_GET
+				or ttag == HK_ENUM_FIELD
+				or ttag == HK_RES_UNWRAP_OK
+				or ttag == HK_RES_UNWRAP_ERR
+				or ttag == HK_NULLABLE_UNWRAP
 				or rtag == HK_NULLABLE_WRAP
 			)
 		)
