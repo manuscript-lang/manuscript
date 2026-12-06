@@ -434,6 +434,7 @@ fn var Builder.place_of(id UInt32) UInt32 {
 		tag == HK_NULLABLE_UNWRAP
 		or tag == HK_RES_UNWRAP_OK
 		or tag == HK_RES_UNWRAP_ERR
+		or (tag == HK_NULLABLE_OR and self.hir.ty(self.hir.rhs(id)) == TY_NEVER)
 	) {
 		return self.place_of(self.hir.lhs(id))
 	}
@@ -1617,6 +1618,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				and scrut != NO_PLACE
 				and scrut == scrut_root
 				and bc >= 1
+				and not self.flow.copies[scrut_root.to_int()]
 				and not self.flow.kept[scrut_root.to_int()]
 				and not self.flow.parts_kept[scrut_root.to_int()]
 			)
@@ -2175,7 +2177,11 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 			if at != NO_PLACE {
 				self.maybe(or_node, self.hir.rhs(or_node), USE_READ)
-				self.emit_view(FE_LOOK, at, node, into)
+
+				kind := if at == self.flow.places.root(
+					at
+				) { FE_BIND } else { FE_LOOK }
+				self.emit_view(kind, at, node, into)
 				return true
 			}
 		}
@@ -2874,7 +2880,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 		temp_view := (
 			self.flow.temps[lhs.to_int()]
 			and not self.ret_temps.contains(lhs)
-			and not tail_from_block
+			and (not tail_from_block or self.read_block_depth > 0)
 			and (
 				self.place_of(rhs) != NO_PLACE
 				or ttag == HK_FIELD_GET

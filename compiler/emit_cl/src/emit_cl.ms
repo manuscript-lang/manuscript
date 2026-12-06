@@ -108,7 +108,10 @@ import (
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MOP_BCONST,
+	MOP_CALL,
 	MOP_DROP,
+	MOP_ENUM_FIELD,
+	MOP_ENUM_TAG,
 	MOP_FCONST,
 	MOP_FIELD_GET,
 	MOP_FIELD_SET,
@@ -117,6 +120,14 @@ import (
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_NULLABLE_UNWRAP,
+	MOP_NULLABLE_WRAP,
+	MOP_RES_ERR,
+	MOP_RES_IS_OK,
+	MOP_RES_OK,
+	MOP_RES_UNWRAP_ERR,
+	MOP_RES_UNWRAP_OK,
+	MOP_RET,
 	MOP_SCONST,
 	MOP_STR_SCALAR_AT,
 	MOP_UNWINDING,
@@ -500,31 +511,160 @@ fn compute_borrow_loads(f MirFunc) List[Bool] {
 	}
 
 	for blk in f.blocks {
-		if blk.insts.length() < 2 { continue }
+		if blk.insts.length() >= 2 {
+			for k in 0..(blk.insts.length() - 1) {
+				i := blk.insts[k].to_int()
+				next_i := blk.insts[k + 1].to_int()
+				if f.ops[i] != MOP_LOCAL_LOAD or uses[i] != 1 { continue }
 
-		for k in 0..(blk.insts.length() - 1) {
-			i := blk.insts[k].to_int()
-			next_i := blk.insts[k + 1].to_int()
+				nop := f.ops[next_i]
+				consumes_a := (
+					(
+						nop == MOP_FIELD_GET
+						or nop == MOP_RES_IS_OK
+						or nop == MOP_RES_UNWRAP_OK
+						or nop == MOP_RES_UNWRAP_ERR
+						or nop == MOP_NULLABLE_UNWRAP
+						or nop == MOP_ENUM_TAG
+						or nop == MOP_ENUM_FIELD
+						or nop == MOP_RES_OK
+						or nop == MOP_RES_ERR
+						or nop == MOP_NULLABLE_WRAP
+					)
+					and f.a[next_i].to_int() == i
+				)
+				consumes_store := (
+					nop == MOP_LOCAL_STORE
+					and f.b[next_i].to_int() == i
+					and f.a[next_i] != f.a[i]
+				)
+
+				if consumes_a or consumes_store {
+					lid := f.a[i].to_int()
+					if (
+						lid < f.local_types.length()
+						and f.local_types[lid] != MIR_TY_VOID
+						and not is_scalar_ty(f.local_types[lid])
+					) {
+						out[i] = true
+					}
+				}
+			}
+		}
+
+		if (
+			not blk.insts.is_empty()
+			and blk.term.to_int() < n
+			and f.ops[blk.term.to_int()] == MOP_RET
+		) {
+			last_i := blk.insts[blk.insts.length() - 1].to_int()
 
 			if (
-				f.ops[i] == MOP_LOCAL_LOAD
-				and f.ops[next_i] == MOP_FIELD_GET
-				and f.a[next_i].to_int() == i
-				and uses[i] == 1
+				f.ops[last_i] == MOP_LOCAL_LOAD
+				and uses[last_i] == 1
+				and f.a[blk.term.to_int()].to_int() == last_i
 			) {
-				lid := f.a[i].to_int()
+				lid := f.a[last_i].to_int()
 				if (
 					lid < f.local_types.length()
 					and f.local_types[lid] != MIR_TY_VOID
 					and not is_scalar_ty(f.local_types[lid])
 				) {
-					out[i] = true
+					out[last_i] = true
 				}
 			}
 		}
 	}
 
 	return out
+}
+
+fn compute_sret_elision(
+	module MirModule,
+	f MirFunc,
+	readonly_params List[Bool],
+	var sret_dst Map[Int, Int],
+	var skip_store Set[Int],
+) Void {
+	n := f.ops.length()
+	if n == 0 { return }
+
+	var uses = [0].repeated(n)
+
+	for j in 0..n {
+		op := f.ops[j]
+
+		if (
+			op != MOP_LOCAL_LOAD
+			and op != MOP_LOCAL_ADDR
+			and op != MOP_LOCAL_STORE
+			and op != MOP_FIELD_SET
+			and op != MOP_DROP
+			and op != MOP_ICONST
+			and op != MOP_FCONST
+			and op != MOP_SCONST
+			and op != MOP_BCONST
+		) {
+			av := f.a[j].to_int()
+			if av < n { uses[av] += 1 }
+		}
+
+		if op != MOP_FIELD_GET {
+			bv := f.b[j].to_int()
+			if bv < n { uses[bv] += 1 }
+		}
+	}
+
+	for ev in f.extra {
+		ei := ev.to_int()
+		if ei < n { uses[ei] += 1 }
+	}
+
+	for blk in f.blocks {
+		if blk.insts.length() < 2 { continue }
+
+		for k in 0..(blk.insts.length() - 1) {
+			i := blk.insts[k].to_int()
+			next_i := blk.insts[k + 1].to_int()
+			if f.ops[i] != MOP_CALL or uses[i] != 1 { continue }
+			if f.ops[next_i] != MOP_LOCAL_STORE or f.b[next_i].to_int() != i { continue }
+
+			callee_i := f.a[i].to_int()
+			if callee_i >= module.funcs.length() { continue }
+			if not has_sret(module.funcs[callee_i].ret_type) { continue }
+
+			dst_lid := f.a[next_i].to_int()
+			if dst_lid >= f.local_types.length() { continue }
+			if dst_lid < f.local_is_ptr.length() and f.local_is_ptr[dst_lid] { continue }
+			if dst_lid < f.param_is_var.length() and f.param_is_var[dst_lid] { continue }
+			if dst_lid < readonly_params.length() and readonly_params[dst_lid] { continue }
+
+			ex := f.b[i].to_int()
+			argc := f.extra[ex].to_int()
+			var aliases_dst = false
+
+			for ai in 0..argc {
+				arg_id := f.extra[ex + 1 + ai].to_int()
+
+				if (
+					arg_id < n
+					and (
+						f.ops[arg_id] == MOP_LOCAL_ADDR
+						or f.ops[arg_id] == MOP_LOCAL_LOAD
+					)
+					and f.a[arg_id].to_int() == dst_lid
+				) {
+					aliases_dst = true
+					break
+				}
+			}
+
+			if not aliases_dst {
+				sret_dst[i] = dst_lid
+				skip_store.add(next_i)
+			}
+		}
+	}
 }
 
 fn emit_cl_func(
@@ -613,6 +753,10 @@ fn emit_cl_func(
 	ms_cl_cold(b, leave_blk)
 	rt.leave_blk = leave_blk
 
+	var sret_dst = Map[Int, Int]()
+	var skip_store = Set[Int]()
+	compute_sret_elision(module, f, readonly_params, sret_dst, skip_store)
+
 	vals := [0.to_uint32() or 0].repeated(f.ops.length())
 	var cx = ClFnCx(
 		b: b,
@@ -625,6 +769,8 @@ fn emit_cl_func(
 		fn_ids: fn_ids.clone(),
 		readonly_params: readonly_params,
 		borrow_load: compute_borrow_loads(f),
+		sret_dst: sret_dst,
+		skip_store: skip_store,
 	)
 
 	for b_idx in 0..f.blocks.length() {

@@ -356,13 +356,13 @@ fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 	s.name = add_name(b, display_fn_name(st.name))
 	if st.is_iface { return s }
 
-	if st.is_word {
-		s.kind = SK_BIGINT
+	if display_fn_name(st.name) == "Decimal" {
+		s.kind = SK_DECIMAL
 		return s
 	}
 
-	if display_fn_name(st.name) == "Decimal" {
-		s.kind = SK_DECIMAL
+	if st.is_word {
+		s.kind = SK_BIGINT
 		return s
 	}
 
