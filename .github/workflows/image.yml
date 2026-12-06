@@ -1,0 +1,52 @@
+name: Docker image
+
+# Publishes ghcr.io/manuscript-lang/manuscript for linux/amd64 and linux/arm64 from a release's
+# archives (packaging/docker/Dockerfile). It runs after the release's archives are attached.
+on:
+  workflow_run:
+    workflows: ['Manuscript distributions']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release to publish, such as 2026.12.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build and push
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Resolve the release
+        id: v
+        env:
+          INPUT: ${{ inputs.version }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: echo "version=${INPUT:-$HEAD_BRANCH}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build, smoke-test and push
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/manuscript
+        run: |
+          set -eu
+          docker buildx build -f packaging/docker/Dockerfile --build-arg "VERSION=$VERSION" \
+            --platform linux/amd64 --load -t "$IMAGE:smoke" .
+          docker run --rm "$IMAGE:smoke" --version | grep -F "$VERSION"
+          docker buildx build -f packaging/docker/Dockerfile --build-arg "VERSION=$VERSION" \
+            --platform linux/amd64,linux/arm64 --push -t "$IMAGE:$VERSION" -t "$IMAGE:latest" .

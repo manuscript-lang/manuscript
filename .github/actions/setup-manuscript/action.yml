@@ -1,0 +1,45 @@
+name: Set up Manuscript
+description: Install the Manuscript compiler from a GitHub release and put it on PATH.
+branding:
+  icon: download
+  color: blue
+
+inputs:
+  version:
+    description: A release such as 2026.12.0, or `latest`.
+    default: latest
+
+outputs:
+  version:
+    description: The installed version string the compiler reports.
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    # The install scripts are the single owner of the download, checksum and layout, so the action
+    # runs the copy that ships next to it. It always matches the release the action is pinned to.
+    - name: Install
+      id: install
+      shell: bash
+      env:
+        MS_VERSION: ${{ inputs.version == 'latest' && '' || inputs.version }}
+        MS_INSTALL_DIR: ${{ runner.temp }}/manuscript
+        ACTION_ROOT: ${{ github.action_path }}/../../..
+        # The compiler's command name. This and the two scripts are the only places that name it.
+        MS_COMMAND: ms
+      run: |
+        set -eu
+        if [ "$RUNNER_OS" = Windows ]; then
+          export MS_VERSION MS_INSTALL_DIR="$(cygpath -w "$MS_INSTALL_DIR")"
+          powershell -NoProfile -File "$(cygpath -w "$ACTION_ROOT/website/static/install.ps1")"
+          bin="$MS_INSTALL_DIR\\bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          exe="$bin\\$MS_COMMAND.exe"
+        else
+          sh "$ACTION_ROOT/website/static/install.sh"
+          bin="$MS_INSTALL_DIR/bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          exe="$bin/$MS_COMMAND"
+        fi
+        echo "version=$("$exe" --version)" >> "$GITHUB_OUTPUT"

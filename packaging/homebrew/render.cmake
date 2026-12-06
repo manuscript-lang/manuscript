@@ -1,0 +1,22 @@
+# Writes the Homebrew formula for a release (this repo's Formula/ is the tap), with checksums read
+# from the release's .sha256 files:
+#   cmake -DVERSION=2026.12.0 -P packaging/homebrew/render.cmake   (writes Formula/manuscript.rb)
+if(NOT VERSION)
+  message(FATAL_ERROR "pass -DVERSION=<release version>")
+endif()
+set(base "https://github.com/manuscript-lang/manuscript/releases/download/${VERSION}")
+foreach(target darwin-arm64 darwin-amd64 linux-arm64 linux-amd64)
+  set(file "${CMAKE_CURRENT_LIST_DIR}/../../.artifacts/${target}.sha256")
+  file(DOWNLOAD "${base}/manuscript-${VERSION}-${target}.tar.gz.sha256" "${file}" STATUS status)
+  list(GET status 0 code)
+  if(NOT code EQUAL 0)
+    message(FATAL_ERROR "cannot download the ${target} checksum: ${status}")
+  endif()
+  file(READ "${file}" text)
+  string(REGEX MATCH "^[0-9a-f]+" sum "${text}")
+  string(TOUPPER "${target}" key)
+  string(REPLACE "-" "_" key "${key}")
+  set(SHA_${key} "${sum}")
+endforeach()
+configure_file("${CMAKE_CURRENT_LIST_DIR}/manuscript.rb"
+  "${CMAKE_CURRENT_LIST_DIR}/../../Formula/manuscript.rb" @ONLY NEWLINE_STYLE UNIX)
