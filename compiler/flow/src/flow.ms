@@ -2879,6 +2879,18 @@ fn mark_loop_captured_promises(
 	}
 
 	if tag == HK_CALL {
+		ex := rhs.to_int()
+		cnt := hir.extra[ex].to_int()
+		for i in 0..cnt {
+			mark_loop_captured_promises(
+				hir,
+				hir.extra[ex + 1 + i],
+				loop_locals,
+				copies,
+				closure_defs,
+				bad,
+			)
+		}
 		if (
 			not loop_locals.is_empty()
 			and unwrap_promise_hk_call(hir, id) == id
@@ -2891,19 +2903,6 @@ fn mark_loop_captured_promises(
 			)
 		) {
 			bad.add(id)
-		}
-
-		ex := rhs.to_int()
-		cnt := hir.extra[ex].to_int()
-		for i in 0..cnt {
-			mark_loop_captured_promises(
-				hir,
-				hir.extra[ex + 1 + i],
-				loop_locals,
-				copies,
-				closure_defs,
-				bad,
-			)
 		}
 		return
 	}

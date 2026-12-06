@@ -1282,3 +1282,45 @@ test "closure capturing a taken fn param is marked as owned_closures" {
 	expect_equal(flow.unhandled.length(), 0)?
 	expect_equal(flow.owned_closures.length(), 1)?
 }
+
+test "loop-captured promise closure hoisted into arg block temp is owned" {
+	hir := check_ast(parse(0, """
+		type Promise {
+			id Int
+		}
+
+		fn spawn(entry fn() String, opt Int = 0) Promise {
+			return Promise(id: opt)
+		}
+
+		fn main() Void {
+			wave := ["a", "b"]
+			var tasks = List[Promise]()
+			for p in wave {
+				p_copy := p.clone()
+				tasks.append(spawn(() => p_copy.clone()))
+			}
+		}
+	"""))
+	expect_equal(hir.diags.length(), 0)?
+
+	main_idx := hir.funcs.find_index(f => f.name == "main") or -1
+	expect_true(main_idx >= 0)?
+
+	spawn_idx := hir.funcs.find_index(f => f.name == "spawn") or -1
+	expect_true(spawn_idx >= 0)?
+
+	var fn_takes = hir.funcs.map(f => f.param_names.map(_p => false))
+	fn_takes[spawn_idx][0] = true
+
+	flow := build(
+		hir,
+		hir.funcs[main_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+		fn_takes: fn_takes,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+	expect_equal(flow.owned_closures.length(), 1)?
+}
