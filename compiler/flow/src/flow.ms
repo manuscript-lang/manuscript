@@ -255,7 +255,7 @@ type Builder {
 	fn_takes List[List[Bool]] = []
 	// Compiler temps bound right before scope closes solely to be returned.
 	ret_temps Set[UInt32] = Set[UInt32]()
-	in_promise_arg Bool = false
+	in_return, in_promise_arg Bool = false
 	// Loop item locals iterating over a temporary list whose elements are dropped with
 	// the loop.
 	temp_items Set[UInt32] = Set[UInt32]()
@@ -1149,14 +1149,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			}
 
 			self.operand(put, USE_TAKE)
-
-			if self.fresh(key) {
-				self.operand(key, USE_TAKE)
-			} else {
-				self.operand(key, USE_READ)
-				self.emit(FE_COPY, NO_PLACE, id)
-			}
-
+			self.operand(key, USE_TAKE)
 			self.operand(lhs, USE_MUTATE)
 			return
 		}
@@ -1721,13 +1714,20 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 		or tag == HK_RES_UNWRAP_OK
 		or tag == HK_RES_UNWRAP_ERR
 	) {
-		if use == USE_TAKE and not self.cloned[value.to_int()] {
+		if (
+			self.in_return
+			and use == USE_TAKE
+			and not self.cloned[value.to_int()]
+			and not self.copies(self.hir.ty(value))
+		) {
 			self.mark_taken_temps(lhs, use)
 		}
 		return
 	}
 
 	if tag == HK_BLOCK {
+		if not self.in_return { return }
+
 		count := rhs.to_int()
 
 		if count > 0 {
@@ -1742,7 +1742,7 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 	}
 
 	if tag == HK_NULLABLE_OR {
-		if use == USE_TAKE {
+		if self.in_return and use == USE_TAKE {
 			self.mark_taken_temps(lhs, use)
 			self.mark_taken_temps(rhs, use)
 		}
@@ -1751,7 +1751,7 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 	}
 
 	if tag == HK_IF {
-		if use == USE_TAKE {
+		if self.in_return and use == USE_TAKE {
 			ex := rhs.to_int()
 			self.mark_taken_temps(self.hir.extra[ex], use)
 			self.mark_taken_temps(self.hir.extra[ex + 1], use)
@@ -2783,7 +2783,10 @@ fn var Builder.stmt_body(id UInt32) Void {
 				self.expr(value, USE_READ)
 			}
 		} else {
+			saved_ret := self.in_return
+			self.in_return = not looks
 			self.operand(lhs, if looks { USE_READ } else { USE_TAKE })
+			self.in_return = saved_ret
 		}
 
 		self.end_scopes(0, id)

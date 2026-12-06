@@ -10116,16 +10116,30 @@ fn report_immutable_change_text(var cx Checker, ast Ast, place, root, lid UInt32
 	} else {
 		ast.span(root).clone()
 	}
-	is_param := (
-		cx.active_fn >= 0
-		and lid.to_int() < cx.hir.funcs[cx.active_fn].param_names.length()
-		and cx.hir.funcs[cx.active_fn].param_names[lid.to_int()] == vname
-	)
+	var param_idx = -1
 
-	if is_param {
+	if cx.active_fn >= 0 {
+		pnames := cx.hir.funcs[cx.active_fn].param_names
+
+		if lid.to_int() < pnames.length() and pnames[lid.to_int()] == vname {
+			param_idx = lid.to_int()
+		} else if (
+			cx.let_fix_spans.get(lid) == null
+			and not cx.hir.funcs[cx.active_fn].local_names.is_empty()
+		) {
+			for pi in 0..pnames.length() {
+				if pnames[pi] == vname {
+					param_idx = pi
+					break
+				}
+			}
+		}
+	}
+
+	if param_idx >= 0 {
 		decl := cx.fn_decl_nodes[cx.active_fn]
 		decl_at := cx.mod_asts[cx.body_mod_ids[cx.active_fn]].span(decl).clone()
-		is_recv := vname == "self" and lid == 0
+		is_recv := vname == "self" and param_idx == 0
 		var message = f"cannot change `{shown}`: parameter `{vname}` is not declared var; write `var {vname} <Type>` in the signature"
 
 		// `var ` goes before the parameter's name, or after `fn ` for a receiver.
@@ -10137,7 +10151,7 @@ fn report_immutable_change_text(var cx Checker, ast Ast, place, root, lid UInt32
 			recv := if cx.hir.funcs[cx.active_fn].param_names[0] == "self" { 1 } else { 0 }
 			offset = cx.mod_asts[cx.body_mod_ids[cx.active_fn]].fn_param_start(
 				decl,
-				lid.to_int() - recv,
+				param_idx - recv,
 			)
 		}
 

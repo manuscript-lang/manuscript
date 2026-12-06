@@ -253,6 +253,7 @@ type OwnChecker {
 	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
 	view_vars Set[UInt32] = Set[UInt32]()
 	borrowed_return_node, owned_return_node UInt32 = HIR_NONE
+	extra_roots Map[Int, List[Int]] = Map[Int, List[Int]]()
 }
 
 fn is_binary_check_tag(tag UInt8) Bool {
@@ -343,7 +344,15 @@ fn where(hir HirModule, tables List[LineTable], node UInt32) String {
 // changed it.
 fn var OwnChecker.break_views(owner, except Int, node UInt32, by_move Bool) Void {
 	for i in 0..self.root.length() {
-		if self.root[i] != owner or i == owner or i == except { continue }
+		if i == owner or i == except { continue }
+
+		if self.root[i] != owner {
+			extras := self.extra_roots.get(i)
+			if extras == null or not extras.contains(
+				owner
+			) { continue }
+		}
+
 		if self.broken[i] != HIR_NONE { continue }
 
 		self.broken[i] = node
@@ -478,16 +487,28 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 		}
 
 		held_modes := self.hir.funcs[callee].param_modes
+		var extra = List[Int]()
 
 		for i in 0..argc {
 			arg := self.hir.extra[ex + 1 + i]
 			pr := self.path_root(arg)
 			held := borrows or (i < held_modes.length() and held_modes[i] == 2)
 
-			if pr >= 0 and held and source < 0 and not self.copies(self.hir.ty(arg)) {
-				source = pr
-				at = i
+			if pr >= 0 and held and not self.copies(self.hir.ty(arg)) {
+				if source < 0 {
+					source = pr
+					at = i
+				} else if pr < self.root.length() {
+					er := self.root[pr]
+					if er != self.root[source] and not extra.contains(er) {
+						extra.append(er)
+					}
+				}
 			}
+		}
+
+		if not extra.is_empty() {
+			self.extra_roots[lid.to_int()] = extra
 		}
 	}
 
@@ -1477,7 +1498,17 @@ fn var OwnChecker.check_bound_method_callback(id UInt32) Void {
 	recv_root := self.root[recv_lo]
 	recv_name := self.func.local_names[recv_lo].clone()
 	callee_name := self.func.local_names[callee_lo].clone()
-	at := where(self.hir, self.tables, bm)
+	bm_sp := self.hir.span(bm)
+	bm_txt := self.expr_text(bm)
+	dot_idx := bm_txt.last_index_of(".")
+	var at = where(self.hir, self.tables, bm)
+
+	if dot_idx != null and bm_sp.file.to_int() < self.tables.length() {
+		off32 := (dot_idx + 1).to_uint32() or 0
+		lc := self.tables[bm_sp.file.to_int()].line_col(bm_sp.start + off32)
+		at = f"{lc.line}:{lc.column}"
+	}
+
 	ex := self.hir.rhs(id).to_int()
 	ac := self.hir.extra[ex].to_int()
 
@@ -1635,7 +1666,6 @@ fn OwnChecker.collect_expr_writes(
 fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 	ex := self.hir.rhs(id).to_int()
 	ac := self.hir.extra[ex].to_int()
-	cmap := self.closure_map()
 	var ops = List[UInt32]()
 	if is_indirect { ops.append(self.hir.lhs(id)) }
 	for i in 0..ac {
@@ -1643,6 +1673,35 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 	}
 	if ops.length() < 2 { return }
 
+	var callee_name = ""
+
+	if is_indirect {
+		callee_name = self.expr_text(self.hir.lhs(id))
+	} else {
+		callee := self.hir.lhs(id).to_int()
+		if callee < self.hir.funcs.length() {
+			callee_name = declared_name(self.hir.funcs[callee].name)
+		}
+	}
+
+	is_method := (
+		not is_indirect
+		and self.hir.lhs(id).to_int() < self.hir.funcs.length()
+		and self.hir.funcs[self.hir.lhs(id).to_int()].name.contains("__M")
+	)
+	self.check_ops_overlaps(id, ops, callee_name, is_indirect, is_method)
+}
+
+fn var OwnChecker.check_ops_overlaps(
+	id UInt32,
+	ops List[UInt32],
+	callee_name String,
+	is_indirect,
+	is_method Bool,
+) Void {
+	if ops.length() < 2 { return }
+
+	cmap := self.closure_map()
 	var writes = List[List[Int]]()
 	var reads = List[Int]()
 
@@ -1679,17 +1738,6 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 			self.path_root(op)
 		}
 		reads.append(if r >= 0 and r < self.root.length() { self.root[r] } else { -1 })
-	}
-
-	var callee_name = ""
-
-	if is_indirect {
-		callee_name = self.expr_text(self.hir.lhs(id))
-	} else {
-		callee := self.hir.lhs(id).to_int()
-		if callee < self.hir.funcs.length() {
-			callee_name = declared_name(self.hir.funcs[callee].name)
-		}
 	}
 
 	for i in 0..ops.length() {
@@ -1746,11 +1794,7 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 				"argument `this value`"
 			} else if is_indirect and i == 0 {
 				f"the called value `{raw_i}`"
-			} else if not is_indirect and i == 0 and self.hir.lhs(
-				id
-			).to_int() < self.hir.funcs.length() and self.hir.funcs[
-				self.hir.lhs(id).to_int()
-			].name.contains("__M") {
+			} else if is_method and i == 0 {
 				f"the receiver `{raw_i}`"
 			} else {
 				f"argument `{raw_i}`"
@@ -1761,11 +1805,7 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 				"argument `this value`"
 			} else if is_indirect and j == 0 {
 				f"the called value `{raw_j}`"
-			} else if not is_indirect and j == 0 and self.hir.lhs(
-				id
-			).to_int() < self.hir.funcs.length() and self.hir.funcs[
-				self.hir.lhs(id).to_int()
-			].name.contains("__M") {
+			} else if is_method and j == 0 {
 				f"the receiver `{raw_j}`"
 			} else {
 				f"argument `{raw_j}`"
@@ -2870,13 +2910,26 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 		for i in 0..ac {
 			arg := self.hir.extra[ex + 1 + i]
+
 			if (
 				callee < self.hir.funcs.length()
 				and i < self.hir.funcs[callee].param_is_var.length()
 				and self.hir.funcs[callee].param_is_var[i]
-				and self.hir.tag(arg) == HK_LOCAL_ADDR
 			) {
-				void self.check_loop_mutate(self.hir.lhs(arg).to_int(), id, false)
+				var cur = arg
+
+				while cur != HIR_NONE and self.hir.tag(cur) == HK_BLOCK {
+					bex := self.hir.lhs(cur).to_int()
+					bcnt := self.hir.rhs(cur).to_int()
+					if bcnt == 0 { break }
+
+					cur = self.hir.extra[bex + bcnt - 1]
+				}
+
+				lo := self.path_root(cur)
+				if lo >= 0 {
+					void self.check_loop_mutate(lo, id, false)
+				}
 			}
 
 			// An argument is borrowed unless its parameter is declared `move`.
@@ -2946,12 +2999,14 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 	if tag == HK_MAP_SET {
 		ex := self.hir.rhs(id).to_int()
+		key := self.hir.extra[ex]
 		put := self.hir.extra[ex + 1]
 		writes_back := (
 			self.hir.tag(put) == HK_LOCAL_GET
 			and self.hir.lhs(put).to_int() < self.mutable.length()
 			and self.mutable[self.hir.lhs(put).to_int()]
 		)
+		self.check_ops_overlaps(id, [key, put], "[]=", false, false)
 
 		if not writes_back {
 			// An element assignment is its own statement wherever it is nested.
@@ -2961,7 +3016,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			self.stmt = outer
 		}
 
-		self.check_expr(self.hir.extra[ex], false)
+		self.check_expr(key, true)
 		self.check_expr(put, not writes_back)
 		return
 	}
