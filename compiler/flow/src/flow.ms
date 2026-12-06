@@ -895,11 +895,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
+	if tag == HK_PRINT {
+		self.operand(lhs, USE_READ)
+		if rhs != 0 { self.operand(rhs, USE_READ) }
+		return
+	}
+
 	// One operand, read.
 	if (
 		tag == HK_NEG_CHECKED
 		or tag == HK_NOT
-		or tag == HK_PRINT
 		or tag == HK_CAST
 		or tag == HK_IS_NOT_NULL
 		or tag == HK_ENUM_TAG

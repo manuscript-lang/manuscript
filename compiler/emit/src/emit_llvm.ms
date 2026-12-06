@@ -2586,7 +2586,19 @@ fn emit_inst(
 	if op == MOP_PRINT_STR {
 		lines.append(f"  %ps{id} = alloca %MsString")
 		lines.append(f"  store %MsString %v{a}, ptr %ps{id}")
-		lines.append(f"  call void @msrt_io_write_stdout_end(ptr %ps{id}, ptr @.ms_nl)")
+
+		if b != 0 {
+			lines.append(f"  %pe{id} = alloca %MsString")
+			lines.append(f"  store %MsString %v{b}, ptr %pe{id}")
+			lines.append(
+				f"  call void @msrt_io_write_stdout_end(ptr %ps{id}, ptr %pe{id})"
+			)
+		} else {
+			lines.append(
+				f"  call void @msrt_io_write_stdout_end(ptr %ps{id}, ptr @.ms_nl)"
+			)
+		}
+
 		return
 	}
 

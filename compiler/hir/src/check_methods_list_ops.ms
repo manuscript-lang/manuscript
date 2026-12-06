@@ -90,12 +90,28 @@ export fn emit_list_higher_order(
 		d_len := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, len_id, ln, span.clone())
 
 		if mname == "for_each" {
+			cb_is_var := (
+				is_fn_ty(fty)
+				and fn_ty_idx(fty) < cx.hir.fn_sig_param_vars.length()
+				and not cx.hir.fn_sig_param_vars[
+					fn_ty_idx(fty)
+				].is_empty()
+				and cx.hir.fn_sig_param_vars[fn_ty_idx(fty)][0]
+			)
 			g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
 			g_l0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, len_id, 0, span.clone())
 			cond := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g_i0, g_l0, span.clone())
-			g_s1 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
 			g_i1 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
-			el := cx.hir.add_node(HK_LIST_GET, ety, g_s1, g_i1, span.clone())
+			var el = HIR_NONE
+
+			if cb_is_var {
+				g_sa := cx.hir.add_node(HK_LOCAL_ADDR, rty, src_id, 0, span.clone())
+				el = cx.hir.add_node(HK_LIST_ELEM_ADDR, ety, g_sa, g_i1, span.clone())
+			} else {
+				g_s1 := cx.hir.add_node(HK_LOCAL_GET, rty, src_id, 0, span.clone())
+				el = cx.hir.add_node(HK_LIST_GET, ety, g_s1, g_i1, span.clone())
+			}
+
 			g_f := cx.hir.add_node(HK_LOCAL_GET, fty, fn_id, 0, span.clone())
 			cex := cx.hir.push_extra(1)
 			_a := cx.hir.push_extra(el)

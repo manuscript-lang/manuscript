@@ -3005,8 +3005,12 @@ export fn emit_inst(
 
 	if op == MOP_PRINT_STR {
 		fn_id := rt_declare(rt, "msrt_io_write_stdout_end", [CL_I64, CL_I64], CL_NO_RET)
-		nl := ms_cl_data_addr(b, dt.nl_str_id)
-		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], nl], 0)
+		end_ptr := if bv != 0 {
+			cx.vals[bv.to_int()]
+		} else {
+			ms_cl_data_addr(b, dt.nl_str_id)
+		}
+		_r := ms_cl_call(b, fn_id, [cx.vals[a.to_int()], end_ptr], 0)
 		return
 	}
 

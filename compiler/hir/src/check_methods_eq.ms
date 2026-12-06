@@ -412,15 +412,23 @@ fn enum_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 			cs = cx.emit_str_lit(f"{disp_name}.{cname}(", span.clone())
 
 			for fi in 0..cfts.length() {
-				flat_i := base_off + fi
-				fname := if flat_i < en.flat_field_names.length() {
-					en.flat_field_names[flat_i].clone()
-				} else {
-					f"_{fi}"
+				if cfts.length() > 1 {
+					flat_i := base_off + fi
+					fname := if flat_i < en.flat_field_names.length() {
+						en.flat_field_names[flat_i].clone()
+					} else {
+						f"_{fi}"
+					}
+					prefix := if fi == 0 { f"{fname}: " } else { f", {fname}: " }
+					p_lit := cx.emit_str_lit(prefix, span.clone())
+					cs = cx.hir.add_node(
+						HK_STR_CONCAT,
+						TY_STRING,
+						cs,
+						p_lit,
+						span.clone(),
+					)
 				}
-				prefix := if fi == 0 { f"{fname}: " } else { f", {fname}: " }
-				p_lit := cx.emit_str_lit(prefix, span.clone())
-				cs = cx.hir.add_node(HK_STR_CONCAT, TY_STRING, cs, p_lit, span.clone())
 
 				g_e := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
 				ef := cx.hir.add_node(
