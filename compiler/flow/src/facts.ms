@@ -83,12 +83,11 @@ export fn step(
 	} else if event.kind == FE_MOVE {
 		set_below(flow, state, event.place, ST_MOVED)
 
-		if event.place.to_int() < flow.places.locals {
-			local := event.place.to_int()
-			owner := owner_of(alias, event.place)
-			if (owner != event.place and soft[local] and not flow.kept[owner.to_int()]) {
-				set_below(flow, state, owner, ST_MOVED)
-			}
+		root := flow.places.root(event.place)
+		local := root.to_int()
+		owner := owner_of(alias, root)
+		if (owner != root and soft[local] and not flow.kept[owner.to_int()]) {
+			set_below(flow, state, owner, ST_MOVED)
 		}
 	} else if event.kind == FE_END {
 		set_below(flow, state, event.place, ST_UNINIT)

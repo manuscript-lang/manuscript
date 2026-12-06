@@ -345,6 +345,14 @@ fn where(hir HirModule, tables List[LineTable], node UInt32) String {
 	return f"{at.line}:{at.column}"
 }
 
+fn where_span(tables List[LineTable], span Span) String {
+	file := span.file.to_int()
+	if file >= tables.length() { return "" }
+
+	at := tables[file].line_col(span.start)
+	return f"{at.line}:{at.column}"
+}
+
 // The views of `owner` (other than `except`) cannot be read after `node` moved or
 // changed it.
 fn var OwnChecker.break_views(owner, except Int, node UInt32, by_move Bool) Void {
@@ -679,7 +687,9 @@ fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 			).start
 		) {
 			name := self.func.local_names[owner]
-			at := where(self.hir, self.tables, self.def_at[owner])
+			osp := self.func.local_spans.get(owner.to_uint32() or 0)
+			var at = where(self.hir, self.tables, self.def_at[owner])
+			if osp != null { at = where_span(self.tables, osp) }
 			self.err(
 				node,
 				f"this stores a value that looks at `{name}` (bound at {at}) in a `Closeable` value declared earlier in the same block, so `{name}` would drop before `close()` runs; declare `{name}` before the `Closeable` holder, or store `.clone()` of the part you need",
@@ -705,7 +715,9 @@ fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 	if not kept or self.def_at[owner] == HIR_NONE { return }
 
 	name := self.func.local_names[owner]
-	at := where(self.hir, self.tables, self.def_at[owner])
+	osp := self.func.local_spans.get(owner.to_uint32() or 0)
+	var at = where(self.hir, self.tables, self.def_at[owner])
+	if osp != null { at = where_span(self.tables, osp) }
 	self.err(
 		node,
 		f"this stores a value that looks at `{name}` (bound at {at}) in a place that is used after `{name}` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need",
@@ -1473,8 +1485,15 @@ fn OwnChecker.call_short_text(id UInt32) String {
 
 	if tag == HK_STRUCT_INIT {
 		si := struct_idx(self.hir.ty(id))
+
 		if si < self.hir.structs.length() {
-			return f"{self.hir.structs[si].name}(..)"
+			sname := self.hir.structs[si].name
+			sep := sname.last_index_of("__")
+			var short = sname.clone()
+			if sep != null {
+				short = sname.slice(sep + 2, sname.length())
+			}
+			return f"{short}(..)"
 		}
 	}
 
@@ -1483,7 +1502,7 @@ fn OwnChecker.call_short_text(id UInt32) String {
 
 		if callee < self.hir.funcs.length() {
 			fname := self.hir.funcs[callee].name
-			sep := fname.index_of("__")
+			sep := fname.last_index_of("__")
 			ex := self.hir.rhs(id).to_int()
 			argc := self.hir.extra[ex].to_int()
 
@@ -3367,7 +3386,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 				if lo >= 0 {
 					void self.check_loop_mutate(
 						lo,
-						arg,
+						cur,
 						false,
 						self.first_field_of(cur),
 					)

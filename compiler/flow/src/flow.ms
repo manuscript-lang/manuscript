@@ -1547,6 +1547,15 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			}
 		}
 
+		if scrut == NO_PLACE {
+			vp := self.view_place_of(lhs)
+
+			if vp != NO_PLACE {
+				scrut = vp
+				scrut_from_call = true
+			}
+		}
+
 		scrut_root := if scrut != NO_PLACE {
 			self.flow.places.root(scrut)
 		} else {
@@ -2046,7 +2055,15 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 					if src != NO_PLACE {
 						src_root := self.flow.places.root(src)
 
-						if src != src_root or self.flow.kept[src_root.to_int()] {
+						if (
+							src != src_root
+							or self.flow.kept[
+								src_root.to_int()
+							]
+							or not self.flow.temps[
+								src_root.to_int()
+							]
+						) {
 							self.value_block_depth += 1
 							self.read_block_depth += 1
 							for bi in 0..bcnt {
@@ -2955,10 +2972,10 @@ fn var Builder.stmt_body(id UInt32) Void {
 			}
 		}
 
-		if looks and is_iface_or_opt_iface(self.hir, self.hir.ty(lhs)) {
-			// A `&Iface` / `&Iface?` return hands its freshly boxed interface shell
-			// to the caller, so do not mark the returned shell as `FE_TEMP`, while
-			// still reading (`USE_READ`) the concrete payload so it stays borrowed.
+		if looks {
+			// A `&` return hands its value (or freshly boxed interface shell) to the
+			// caller, so do not mark the returned expression as `FE_TEMP`, while still
+			// reading (`USE_READ`) its payload so it stays borrowed.
 			if self.place_of(value) != NO_PLACE {
 				self.operand(value, USE_READ)
 			} else {

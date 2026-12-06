@@ -239,6 +239,9 @@ export type HirFunc {
 	// Locals the compiler made for itself (a scrutinee, a loop counter, a return slot):
 	// no name in the program refers to them. Empty means none.
 	local_temp List[Bool] = []
+	// Explicit binding spans for locals whose HIR def node is a parent construct (e.g.
+	// match pattern bindings).
+	local_spans Map[UInt32, Span] = Map[UInt32, Span]()
 	// An extern: the `// ms: words NUMBER TEXT` header lines of the file that declares
 	// it, one per line, which word a failed status differently from the usual.
 	status_words String = ""

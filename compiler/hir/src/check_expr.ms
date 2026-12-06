@@ -7613,7 +7613,7 @@ fn check_builtin_method_call(
 
 	if need_ptr and (ptr_h == HIR_NONE or sort_by) {
 		tag_n := cx.hir.tags.length()
-		tmp_id := cx.declare_compiler(f"__tmp_mut_{tag_n}", rty, true)
+		tmp_id := cx.declare_temp(f"__tmp_mut_{tag_n}", rty, true)
 		tmp_def = cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, tmp_id, recv_val, span.clone())
 		ptr_h = cx.hir.add_node(HK_LOCAL_ADDR, rty, tmp_id, 0, span.clone())
 		recv_local = tmp_id
@@ -10144,6 +10144,7 @@ fn check_match_arms(
 						bname := ast.strings.get(ast.lhs(bp)).clone()
 						lid := cx.declare_local(bname, bty, false)
 						cx.track_binding(lid, ast.span(bp).clone())
+						cx.local_spans[lid] = ast.span(bp).clone()
 						bind_lids.append(lid)
 						bind_fidxs.append(0)
 					}
@@ -10197,6 +10198,7 @@ fn check_match_arms(
 							if not is_nested_case {
 								cx.track_binding(lid, ast.span(bp).clone())
 							}
+							cx.local_spans[lid] = ast.span(pat_ast).clone()
 							bind_lids.append(lid)
 							bind_fidxs.append(base_off + (k.to_uint32() or 0))
 						}

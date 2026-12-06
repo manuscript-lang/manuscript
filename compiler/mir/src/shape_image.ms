@@ -46,6 +46,8 @@ export SK_SET Int := 9
 export SK_OPTIONAL Int := 10
 export SK_RECORD Int := 11
 export SK_ALTERNATIVE Int := 12
+export SK_BIGINT Int := 13
+export SK_DECIMAL Int := 14
 export SK_OPAQUE Int := 15
 export SK_FUNCTION Int := 16
 export SHAPE_NONE Int := 4294967295
@@ -354,6 +356,16 @@ fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 	s.name = add_name(b, display_fn_name(st.name))
 	if st.is_iface { return s }
 
+	if st.is_word {
+		s.kind = SK_BIGINT
+		return s
+	}
+
+	if display_fn_name(st.name) == "Decimal" {
+		s.kind = SK_DECIMAL
+		return s
+	}
+
 	s.kind = SK_RECORD
 	if st.text_hook_fn != 0 { s.flags += 4 }
 	if st.json_hook_fn != 0 { s.flags += 8 }
@@ -413,7 +425,7 @@ fn result_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 	ok_cname := add_name(b, "ok")
 	err_cname := add_name(b, "error")
 	val_fname := if has_ok { add_name(b, "value") } else { SHAPE_NONE }
-	err_fname := if has_err { add_name(b, "error") } else { SHAPE_NONE }
+	err_fname := if has_err { add_name(b, "cause") } else { SHAPE_NONE }
 	s.first = b.members.length()
 	s.count = 2
 
