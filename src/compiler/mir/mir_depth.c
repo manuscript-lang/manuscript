@@ -198,7 +198,12 @@ static void dp_expand(MirModule *m, MirLayouts *lay, uint32_t fi, int64_t bound,
   const MirBlock grow = mir_new_block(f);
   const MirBlock cont = mir_new_block(f);
   MirBlockData *cb = &f->blocks.ptr[cont];
+  MirLoc entry_loc = MIR_LOC_NONE;
   for (uint32_t i = 1; i < entry.insts.len; i++) {
+    if (mir_loc_none(entry_loc) && !mir_loc_none(entry.insts.ptr[i].loc) &&
+      entry.insts.ptr[i].loc.line != 0) {
+      entry_loc = entry.insts.ptr[i].loc;
+    }
     mir_inst_list_push(&cb->insts, entry.insts.ptr[i]);
   }
   cb->term = entry.term;
@@ -207,6 +212,7 @@ static void dp_expand(MirModule *m, MirLayouts *lay, uint32_t fi, int64_t bound,
   f->blocks.ptr[0].params = entry.params;
   DpEmit e = {.m = m, .f = f, .block = 0};
   const MirValue low = dp_op(&e, MOP_StackNear, NULL, 0, mir_imm_int(bound), true, MIR_BOOL);
+  f->blocks.ptr[0].insts.ptr[0].loc = entry_loc;
   f->blocks.ptr[0].term = (MirTerm){.kind = MT_CONDBR, .value = low, .a = {.block = grow}, .b = {.block = cont}};
   f->blocks.ptr[0].term_loc = MIR_LOC_NONE;
   /* The rare path: the backends lay it out of line. */
