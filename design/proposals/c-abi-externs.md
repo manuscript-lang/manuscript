@@ -1,14 +1,14 @@
 # `extern fn` speaks the C ABI
 
-* Status: **Proposed** (2026-12-06, checked against `8f20a406`). Revision 4: pressure-tested against sqlite, zlib, curl, OpenSSL, epoll, io_uring, pthreads, Metal (`objc_msgSend`), CoreFoundation, kqueue, Win32 and COM ([pressure test](c-abi-externs-pressure-test.md)); examples need the proposed extern rules (varargs, `var` handles), so they do not check on main yet; two skeptical reviews applied (frozen Cranelift shim, optional layout, callback threads, faults through C, linking).
+* Status: **Proposed** (2026-12-06, checked against `8f20a406`). Revision 4: pressure-tested against sqlite, zlib, curl, OpenSSL, epoll, io_uring, pthreads, Metal (`objc_msgSend`), CoreFoundation, kqueue, Win32 and COM ([pressure test](c-abi-externs-pressure-test.md)); examples need the proposed extern rules (varargs, `Ptr`), so they do not check on main yet; two skeptical reviews applied (frozen Cranelift shim, optional layout, callback threads, faults through C, linking).
 * Authors: Claude for [Chinmay](https://github.com/chinmaymk)
 * Implementation: not yet implemented
-* Direction (Chinmay, 2026-12-05): "just make existing extern work with c, including struct abi"; "the only thing we need to worry about is not freeing memory that c calls allocate"; "we have move hold etc"; "we can have c style types"; "just call it cstr"; "do most natural thing for manuscript, we already have os detection, we don't need comments".
+* Direction (Chinmay, 2026-12-05): "just make existing extern work with c, including struct abi"; "the only thing we need to worry about is not freeing memory that c calls allocate"; "we have move hold etc"; "we can have c style types"; "just call it cstr"; "do most natural thing for manuscript, we already have os detection, we don't need comments"; "if it's a ptr it should say so in code".
 
 ## Summary
 
 - Problem: a user `extern fn` passes runtime values, frees C handles as runtime objects and leaves small ints unwidened; varargs, structs, function pointers, errno, callbacks and library linking are missing.
-- Change: user externs use the platform C ABI with C-style types from `@std/c.ms`; ownership is `move`/`var`/`hold`/`&`; per-OS code is plain `os()`/`arch()` branches; libraries are named in `ms.toml`; one MIR classifier serves both backends.
+- Change: user externs use the platform C ABI with C-style types from `@std/c.ms`; every pointer is an explicit `Ptr`; ownership lives in ordinary types with `close`; per-OS code is plain `os()`/`arch()` branches; libraries are named in `ms.toml`; one MIR classifier serves both backends.
 - Decision requested: `...` varargs, `Array[T, N]`, `extern NAME Type` globals.
 
 ## Motivation
@@ -31,16 +31,26 @@ extern fn fclose(file File) Int32
 ## Proposed solution
 
 ```manuscript
-import CChar, CInt, CUInt, Ptr, c_errno, c_str, text_at from "@std/c.ms"
+import CChar, CInt, CUInt, Ptr, null_ptr, pointer_to from "@std/c.ms"
 
-extern type Db
+extern type Sqlite3
 
-extern fn sqlite3_open(path Ptr[CChar], var db Db?) CInt
+extern fn sqlite3_open(path Ptr[CChar], db Ptr[Ptr[Sqlite3]]) CInt
 
-extern fn sqlite3_close(move db Db) CInt
+extern fn sqlite3_close(db Ptr[Sqlite3]) CInt
 
-fn move Db.close() Void! {
-	if sqlite3_close(self) != 0 { return error(Error("sqlite3_close failed")) }
+type Database {
+	raw Ptr[Sqlite3]
+}
+
+fn move Database.close() Void! {
+	if sqlite3_close(self.raw) != 0 { return error(Error("sqlite3_close failed")) }
+}
+
+fn open_database(path Ptr[CChar]) Database! {
+	var raw = null_ptr[Sqlite3]()
+	if sqlite3_open(path, pointer_to(raw)) != 0 { return error(Error("sqlite3_open failed")) }
+	return ok(Database(raw))
 }
 
 extern fn open(path Ptr[CChar], flags CInt, ... mode CUInt) CInt
@@ -55,7 +65,9 @@ frameworks = ["Metal", "Foundation"]
 libraries = ["objc"]
 ```
 
-- `Db` has `close`, so it is `Closeable`: scope end closes it once; a use after close is a use after move.
+- An extern signature is exactly the C signature: every pointer is written `Ptr[...]`, out-parameters included. The compiler converts nothing.
+- `extern type Sqlite3` names an opaque C struct; it is only ever used behind `Ptr`.
+- Ownership lives in ordinary Manuscript types: `Database` owns the pointer, and its `close` makes it `Closeable`, so scope end closes it once and a use after close is a use after move.
 - Manuscript never frees memory C allocated. Calls carry the existing `ffi` effect (lint MSL116).
 
 ## Detailed design
@@ -89,20 +101,17 @@ An extern declared outside the standard library (`Module.is_stdlib`, as `is_user
 | --- | --- |
 | sized numbers, C aliases | same width; narrow ints extended per target |
 | `Bool` | `_Bool` (declare `CInt` for C `int` flags) |
-| `Ptr[T]`, `CFn[F]`, `extern type T` | pointer |
-| `extern type T?` (parameter or result only) | pointer; `NULL` is `null`, converted at the call |
-| record whose fields are the above (not `T?`), `Array[T, N]` fields | `struct` by value, C layout |
-| `var` number, record, `Ptr`, `extern type T?` | `T*` through a temporary copied back after the call |
+| `Ptr[T]` (`T` a C type or `extern type`), `CFn[F]` | pointer; may be null, checked with `.is_null()` |
+| record whose fields are the above, `Array[T, N]` fields | `struct` by value, C layout |
 
-Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, plain `fn` types, `?` fields, `long double`, `__int128`, bitfields, SIMD vectors. Unions: a record of the largest member, other views through `Ptr.cast`. Packed structs: split fields to keep natural alignment (`epoll_event` on x86-64: `events UInt32, data_low, data_high UInt32`).
+Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, plain `fn` types, `Optional`, `var`/`move`/`hold` parameters, an `extern type` by value, `long double`, `__int128`, bitfields, SIMD vectors. Unions: a record of the largest member, other views through `Ptr.cast`. Packed structs: split fields to keep natural alignment (`epoll_event` on x86-64: `events UInt32, data_low, data_high UInt32`).
 
-### Ownership, with existing modes
+### Ownership lives in Manuscript types
 
-- Plain parameter: borrowed for the call. `move`: C takes it; the name is dead. `var`: C writes through the pointer.
-- A `var` handle argument is an assignment: its old value closes before the call, as reassigning an owning `var` does today.
-- Extern type result: owned. With `fn move T.close()` it closes at scope end; without, nothing happens. No drop glue, no clone.
-- `&T` result with a `hold` argument: borrowed handle, never closed (CoreFoundation get rule).
-- Docs: a handle C still owns (`stdin`) must be `&`, or `close` runs on it.
+- An extern is a plain C call: no modes, no conversions, no ownership. `Ptr` is raw and copies freely.
+- A pointer C hands over is owned by the Manuscript type that stores it. A type with `fn move T.close()` is `Closeable`: scope end calls the C free function once; `move`, borrows and use-after-close checks then work as for any resource.
+- A pointer C keeps (`stdin`, `sqlite3_db_handle`) is stored in a type without `close`, or held as a bare `Ptr`.
+- User `extern type` gets no drop glue and cannot be a value, so the runtime never frees C memory.
 - `.pointer()` and `pointer_to` return `&Ptr`: in Manuscript code the pointer, and any record built from it, borrows its owner, so `c_str(s)?.pointer()` on a temporary is rejected by the existing temporary-borrow rule. Once given to C, nothing tracks it.
 
 ### Per-OS code is ordinary code
@@ -159,7 +168,7 @@ Conformance, all six platforms: sqlite3 open/close/step, `open` with `O_CREAT`, 
 
 ## Compatibility
 
-- User externs no longer accept String, List, Bytes, plain `fn` or `T!E`. The repo has one user extern (`bench/perf/codecs/json-failure/main.ms`, `Int` result): unaffected.
+- User externs no longer accept String, List, Bytes, plain `fn`, `T!E` or an `extern type` by value (it becomes `Ptr[T]`). The repo has one user extern (`bench/perf/codecs/json-failure/main.ms`, `Int` result): unaffected.
 - Stdlib externs, the runtime and C files: unchanged.
 
 ## Alternatives considered
@@ -171,8 +180,8 @@ Conformance, all six platforms: sqlite3 open/close/step, `open` with `O_CREAT`, 
 
 ## Stages
 
-1. `is_user`; aliases; no drop for user extern types; ownership modes; widening; nullable handles; `c_errno`. Gate: conformance, both backends.
-2. `c_call.ms` and Cranelift adapters; records, `var`, varargs, `os()`/`arch()` folding. Gate: per-target tests, `open`, `div`, `epoll`.
+1. `is_user`; aliases; `Ptr` and opaque `extern type`; no drop for user extern types; widening; `c_errno`. Gate: conformance, both backends.
+2. `c_call.ms` and Cranelift adapters; records, varargs, `os()`/`arch()` folding. Gate: per-target tests, `open`, `div`, `epoll`.
 3. `@std/c.ms`, `CFn` with thread-free inference, `[link]`. Gate: sqlite3, `qsort`, `objc_msgSend`, `pthread_create`.
 4. `extern` globals, `Array[T, N]`. Gate: `sockaddr_un`, Metal, Win32.
 
