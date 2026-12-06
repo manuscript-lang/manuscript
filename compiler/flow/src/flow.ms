@@ -143,6 +143,7 @@ import (
 	is_fn_ty,
 	is_nullable_ty,
 	is_promise_ty,
+	is_result_ty,
 	is_struct_ty,
 	nullable_inner,
 	struct_idx from "@hir/types.ms",
@@ -817,7 +818,6 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 
 		takes := (
 			eff_use == USE_TAKE
-			and not self.in_promise_arg
 			and place != NO_PLACE
 			and self.hir.tag(cap) == HK_LOCAL_GET
 			and not self.copies(self.hir.ty(cap))
@@ -1413,6 +1413,19 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		self.edge(self.cur, fail)
 		self.edge(self.cur, rest)
 		self.cur = fail
+
+		if use != USE_TAKE and is_result_ty(self.hir.ty(lhs)) {
+			p := self.place_of(lhs)
+			if (
+				p != NO_PLACE
+				and p == self.flow.places.root(p)
+				and not self.flow.kept[p.to_int()]
+				and not self.flow.copies[p.to_int()]
+			) {
+				self.emit(FE_MOVE, p, id)
+			}
+		}
+
 		self.end_scopes(0, id)
 		self.edge(self.cur, EXIT_BLOCK)
 		self.cur = rest

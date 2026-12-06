@@ -1609,10 +1609,11 @@ fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
 			or fname == "to_string"
 			or fname == "to_bytes"
 			or fname == "parse_int"
+			or fname == "chars"
 		) {
 			return List[UInt32]()
 		}
-		if fname == "repeat" { return [TY_INT] }
+		if fname == "repeat" or fname == "scalar_at" { return [TY_INT] }
 		if fname == "slice" { return [TY_INT, TY_INT] }
 	}
 
@@ -2076,6 +2077,8 @@ fn try_bound_method(
 				or fname == "remove"
 				or fname == "set"
 				or fname == "splice"
+				or fname == "replace"
+				or fname == "swap"
 			)
 		)
 		or (
@@ -2160,8 +2163,10 @@ fn try_bound_method(
 		[TY_STRING]
 	} else if fname == "append" {
 		[cx.list_elem(tty)]
-	} else if fname == "insert" or fname == "set" {
+	} else if fname == "insert" or fname == "set" or fname == "replace" {
 		[TY_INT, cx.list_elem(tty)]
+	} else if fname == "swap" {
+		[TY_INT, TY_INT]
 	} else if fname == "remove" {
 		[TY_INT]
 	} else if fname == "splice" {
@@ -2180,7 +2185,7 @@ fn try_bound_method(
 			b_pmodes = []
 		} else if fname == "append" {
 			b_pmodes = [1]
-		} else if fname == "insert" or fname == "set" {
+		} else if fname == "insert" or fname == "set" or fname == "replace" {
 			b_pmodes = [0, 1]
 		} else if fname == "splice" {
 			b_pmodes = [0, 0, 1]
