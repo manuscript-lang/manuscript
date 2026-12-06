@@ -5402,15 +5402,32 @@ export fn emit_llvm_ir(module MirModule) String {
 			"@.desc_i32 = private unnamed_addr constant %MsTypeDesc { i32 4, i32 4, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
 		)
 
+		var shape_eq_hash = List[UInt32]()
+
 		for si in 0..module.structs.length() {
 			st := module.structs[si]
+			sty := MIR_TY_STRUCT_BASE + (si.to_uint32() or 0)
+			needs_shape_eh := (
+				not st.is_iface
+				and not st.is_foreign
+				and (st.is_word or struct_needs_drop(module, si))
+				and (st.eq_hook_fn == 0 or st.hash_hook_fn == 0)
+			)
+			if needs_shape_eh {
+				shape_eq_hash.append(sty)
+			}
+
 			eq_sym := if st.eq_hook_fn != 0 {
 				f"@ms_fn_{module.funcs[st.eq_hook_fn.to_int() - 1].name}"
+			} else if needs_shape_eh {
+				f"@.eq_ty.{sty}"
 			} else {
 				"null"
 			}
 			hash_sym := if st.hash_hook_fn != 0 {
 				f"@ms_fn_{module.funcs[st.hash_hook_fn.to_int() - 1].name}"
+			} else if needs_shape_eh {
+				f"@.hash_ty.{sty}"
 			} else {
 				"null"
 			}
@@ -5450,24 +5467,38 @@ export fn emit_llvm_ir(module MirModule) String {
 
 		for ei in 0..module.enums.length() {
 			en := module.enums[ei]
+			ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
 			ename := en.name
 			esize := if en.boxed {
 				"8"
 			} else {
 				f"ptrtoint (ptr getelementptr (%enum.{ename}, ptr null, i32 1) to i32)"
 			}
+			needs_drop := enum_needs_drop(module, ei)
+			needs_shape_eh := (
+				needs_drop
+				and (en.eq_hook_fn == 0 or en.hash_hook_fn == 0)
+			)
+			if needs_shape_eh {
+				shape_eq_hash.append(ety)
+			}
+
 			eq_sym := if en.eq_hook_fn != 0 {
 				f"@ms_fn_{module.funcs[en.eq_hook_fn.to_int() - 1].name}"
+			} else if needs_shape_eh {
+				f"@.eq_ty.{ety}"
 			} else {
 				"null"
 			}
 			hash_sym := if en.hash_hook_fn != 0 {
 				f"@ms_fn_{module.funcs[en.hash_hook_fn.to_int() - 1].name}"
+			} else if needs_shape_eh {
+				f"@.hash_ty.{ety}"
 			} else {
 				"null"
 			}
 
-			if enum_needs_drop(module, ei) {
+			if needs_drop {
 				lines.append(
 					f"@.desc_enum.{ei} = private unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 10, i32 0, ptr null, ptr null, ptr @.drop_enum.{ei}, ptr @.copy_enum.{ei}, ptr {eq_sym}, ptr {hash_sym} \}"
 				)
@@ -5512,6 +5543,12 @@ export fn emit_llvm_ir(module MirModule) String {
 			}
 		}
 
+		for ty in shape_eq_hash {
+			if not shape_types.contains(
+				ty
+			) { shape_types.append(ty) }
+		}
+
 		var opt_descs = Map[UInt32, Layout]()
 		var ctors = Map[UInt32, Bool]()
 		for st in shape_types {
@@ -5521,6 +5558,25 @@ export fn emit_llvm_ir(module MirModule) String {
 			lines.append(
 				"declare i8 @msstd_json_parse_tree(ptr, i8, i64, i8, i64, i8, i64, ptr, ptr, ptr, ptr)"
 			)
+		}
+
+		if not shape_eq_hash.is_empty() {
+			lines.append("declare i8 @msstd_value_equals(ptr, ptr, ptr)")
+			lines.append("declare i64 @msstd_value_hash(ptr, ptr)")
+
+			for ty in shape_eq_hash {
+				sh := ctx_shape_sym(ctx, module, ty)
+				lines.append(f"define private i8 @.eq_ty.{ty}(ptr %a, ptr %b) \{")
+				lines.append(
+					f"  %r = call i8 @msstd_value_equals(ptr {sh}, ptr %a, ptr %b)"
+				)
+				lines.append("  ret i8 %r")
+				lines.append("}")
+				lines.append(f"define private i64 @.hash_ty.{ty}(ptr %a) \{")
+				lines.append(f"  %r = call i64 @msstd_value_hash(ptr {sh}, ptr %a)")
+				lines.append("  ret i64 %r")
+				lines.append("}")
+			}
 		}
 
 		for ot in opt_descs.keys() {
@@ -6196,20 +6252,37 @@ fn emit_common_cgu_ir(
 			}
 		)
 
+		var shape_eq_hash = List[UInt32]()
+
 		for si in s_order {
 			st := module.structs[si]
+			sty := MIR_TY_STRUCT_BASE + (si.to_uint32() or 0)
 			td_raw := s_syms[si]
 			if defined_tds.contains(td_raw) { continue }
 
 			defined_tds.add(td_raw.clone())
 
+			needs_shape_eh := (
+				not st.is_iface
+				and not st.is_foreign
+				and (st.is_word or struct_needs_drop(module, si))
+				and (st.eq_hook_fn == 0 or st.hash_hook_fn == 0)
+			)
+			if needs_shape_eh {
+				shape_eq_hash.append(sty)
+			}
+
 			eq_sym := if st.eq_hook_fn != 0 {
 				ctx_fn_sym(ctx, module, st.eq_hook_fn.to_int() - 1)
+			} else if needs_shape_eh {
+				f"@.eq_ty.{sty}"
 			} else {
 				"null"
 			}
 			hash_sym := if st.hash_hook_fn != 0 {
 				ctx_fn_sym(ctx, module, st.hash_hook_fn.to_int() - 1)
+			} else if needs_shape_eh {
+				f"@.hash_ty.{sty}"
 			} else {
 				"null"
 			}
@@ -6269,6 +6342,7 @@ fn emit_common_cgu_ir(
 
 		for ei in e_order {
 			en := module.enums[ei]
+			ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
 			td_raw := e_syms[ei]
 			if defined_tds.contains(td_raw) { continue }
 
@@ -6280,18 +6354,31 @@ fn emit_common_cgu_ir(
 			} else {
 				f"ptrtoint (ptr getelementptr (%enum.{ename}, ptr null, i32 1) to i32)"
 			}
+			needs_drop := enum_needs_drop(module, ei)
+			needs_shape_eh := (
+				needs_drop
+				and (en.eq_hook_fn == 0 or en.hash_hook_fn == 0)
+			)
+			if needs_shape_eh {
+				shape_eq_hash.append(ety)
+			}
+
 			eq_sym := if en.eq_hook_fn != 0 {
 				ctx_fn_sym(ctx, module, en.eq_hook_fn.to_int() - 1)
+			} else if needs_shape_eh {
+				f"@.eq_ty.{ety}"
 			} else {
 				"null"
 			}
 			hash_sym := if en.hash_hook_fn != 0 {
 				ctx_fn_sym(ctx, module, en.hash_hook_fn.to_int() - 1)
+			} else if needs_shape_eh {
+				f"@.hash_ty.{ety}"
 			} else {
 				"null"
 			}
 
-			if enum_needs_drop(module, ei) {
+			if needs_drop {
 				common_body.append(
 					f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 10, i32 0, ptr null, ptr null, ptr {ctx_drop_enum_sym(ctx, ei)}, ptr @.copy_enum.{ename}, ptr {eq_sym}, ptr {hash_sym} \}"
 				)
@@ -6382,6 +6469,15 @@ fn emit_common_cgu_ir(
 			}
 		}
 
+		for ty in shape_eq_hash {
+			ssym := ctx_shape_sym(ctx, module, ty)
+
+			if not seen_shapes.contains(ssym) {
+				seen_shapes.add(ssym)
+				shape_types.append(ty)
+			}
+		}
+
 		shape_types.sort(
 			(a, b) => {
 				sa := ctx_shape_sym(ctx, module, a)
@@ -6394,6 +6490,27 @@ fn emit_common_cgu_ir(
 		var ctors = Map[UInt32, Bool]()
 		for st in shape_types {
 			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, common_body)
+		}
+
+		if not shape_eq_hash.is_empty() {
+			common_body.append("declare i8 @msstd_value_equals(ptr, ptr, ptr)")
+			common_body.append("declare i64 @msstd_value_hash(ptr, ptr)")
+
+			for ty in shape_eq_hash {
+				sh := ctx_shape_sym(ctx, module, ty)
+				common_body.append(f"define private i8 @.eq_ty.{ty}(ptr %a, ptr %b) \{")
+				common_body.append(
+					f"  %r = call i8 @msstd_value_equals(ptr {sh}, ptr %a, ptr %b)"
+				)
+				common_body.append("  ret i8 %r")
+				common_body.append("}")
+				common_body.append(f"define private i64 @.hash_ty.{ty}(ptr %a) \{")
+				common_body.append(
+					f"  %r = call i64 @msstd_value_hash(ptr {sh}, ptr %a)"
+				)
+				common_body.append("  ret i64 %r")
+				common_body.append("}")
+			}
 		}
 
 		var seen_jtc = Set[String]()
