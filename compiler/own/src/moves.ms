@@ -1404,18 +1404,32 @@ export fn check_moves(
 					and owner.to_int() == 0
 					and local != 0
 				) {
-					message := if hir.tag(event.node) == HK_CLOSURE {
-						f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead"
+					if hir.tag(event.node) == HK_CLOSURE {
+						esc_key := f"{event.node}:{local}"
+
+						if not reported_esc_cap.contains(esc_key) {
+							reported_esc_cap.add(esc_key)
+							diags.append(
+								Diagnostic(
+									"ownership",
+									hir.span(
+										event.node
+									).clone(),
+									f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead",
+								)
+							)
+						}
 					} else {
-						f"`{name}` is moved here but used again when the closure at {where(hir, tables, closure_at)} that captures it runs again; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed"
-					}
-					diags.append(
-						Diagnostic(
-							"ownership",
-							hir.span(event.node).clone(),
-							message,
+						diags.append(
+							Diagnostic(
+								"ownership",
+								hir.span(
+									event.node
+								).clone(),
+								f"`{name}` is moved here but used again when the closure at {where(hir, tables, closure_at)} that captures it runs again; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed",
+							)
 						)
-					)
+					}
 				} else if (
 					taking
 					and event.place == whole

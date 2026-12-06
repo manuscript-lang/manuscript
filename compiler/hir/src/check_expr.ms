@@ -6110,11 +6110,20 @@ fn check_try_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	if rty != TY_ERROR and not is_result_ty(rty) {
-		cx.report(
-			try_span.clone(),
-			"MS3000",
-			f"'?' requires a Result or an Optional, found {type_show(cx.hir, rty)}; apply '?' to a value of type Result[T, E] or T?",
-		)
+		if ast.tag(inner_ast) == NK_INDEX {
+			cx.report(
+				try_span.clone(),
+				"MS3000",
+				"`?` after an index is only written as `if var name = place[key]?`, where it borrows the entry in place",
+			)
+		} else {
+			cx.report(
+				try_span.clone(),
+				"MS3000",
+				f"'?' requires a Result or an Optional, found {type_show(cx.hir, rty)}; apply '?' to a value of type Result[T, E] or T?",
+			)
+		}
+
 		return cx.hir.add_node(HK_TRY, TY_ERROR, rv, 0, try_span)
 	}
 
