@@ -1548,7 +1548,6 @@ export fn check_moves(
 							or flow.temps[owner.to_int()]
 						)
 						and not flow.kept[local]
-						and not flow.kept[owner.to_int()]
 						and not flow.mutable[local]
 						and last_name(
 							flow,

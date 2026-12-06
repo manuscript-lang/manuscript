@@ -1260,6 +1260,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				fn_taken := not self.local_promises.contains(id) and is_fn_taken
 				how := if takes or handed or fn_taken { USE_TAKE } else { USE_READ }
 				self.operand(arg, how)
+				if fn_taken and self.hir.tag(arg) == HK_CLOSURE {
+					void self.flow.escaping_closures.remove(arg)
+				}
 			}
 
 			self.run(arg)
