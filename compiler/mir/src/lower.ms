@@ -6624,6 +6624,7 @@ export fn lower_hir_with_own(
 		}
 	)
 
+	fn_param_counts := hir.fn_sig_params.map(ps => ps.length())
 	var module = MirModule(
 		funcs: funcs,
 		structs: structs,
@@ -6642,6 +6643,7 @@ export fn lower_hir_with_own(
 		source_line_starts: hir.source_line_starts.clone(),
 		parks: own.parks.clone(),
 		fn_arg_is_word: fn_arg_is_word,
+		fn_param_counts: fn_param_counts,
 	)
 	boxed := boxed_enums(module)
 	for i in 0..boxed.length() {

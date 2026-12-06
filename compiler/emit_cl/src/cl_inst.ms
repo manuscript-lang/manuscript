@@ -1847,6 +1847,47 @@ fn emit_native_closure(
 	return obj
 }
 
+fn emit_native_opt_closure(
+	b UInt64,
+	module MirModule,
+	rt ClRt,
+	opt_ptr,
+	opt_ty,
+	inner_ty UInt32,
+) UInt32 {
+	lay := type_layout(module, opt_ty)
+	has := ms_cl_load_mem(b, CL_I8, CL_NOTRAP_ALIGNED, opt_ptr, 0)
+	slot := ms_cl_stack_slot(b, 40, 3)
+	obj := ms_cl_stack_addr(b, slot, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), obj, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), obj, 8)
+
+	fn_idx := (inner_ty - MIR_TY_FN_BASE).to_int()
+	argc := if fn_idx < module.fn_param_counts.length() {
+		module.fn_param_counts[fn_idx]
+	} else {
+		1
+	}
+	run_id := if argc == 2 {
+		rt.closure_run_pair_id
+	} else if argc == 4 {
+		rt.closure_run_entry_id
+	} else {
+		rt.closure_run_id
+	}
+	run := ms_cl_func_addr(b, run_id)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, run, obj, 16)
+	ms_cl_copy(
+		b,
+		ptr_add_const(b, obj, 24),
+		ptr_add_const(b, opt_ptr, lay.offsets[1]),
+		16,
+	)
+
+	is_some := ms_cl_icmp(b, CL_NE, has, ms_cl_iconst(b, CL_I8, 0))
+	return ms_cl_select(b, is_some, obj, ms_cl_iconst(b, CL_I64, 0))
+}
+
 // The import of a native, declared where it is first called with the signature of that
 // call. Every instance of a generic native is the one runtime function.
 fn extern_id(module MirModule, var rt ClRt, callee MirFunc, described Bool) UInt32 {
@@ -2031,7 +2072,13 @@ fn emit_extern_call(
 		} else if is_extern_direct(pty) {
 			cargs.append(av)
 		} else if pty >= MIR_TY_NULLABLE_BASE {
-			append_raw_nullable_arg(b, module, pty, av, cargs)
+			inner_id := pty - MIR_TY_NULLABLE_BASE
+
+			if inner_id >= MIR_TY_FN_BASE and inner_id < MIR_TY_RESULT_BASE {
+				cargs.append(emit_native_opt_closure(b, module, rt, av, pty, inner_id))
+			} else {
+				append_raw_nullable_arg(b, module, pty, av, cargs)
+			}
 		} else {
 			cargs.append(av)
 		}

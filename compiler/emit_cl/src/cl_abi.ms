@@ -531,7 +531,13 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 		} else if is_extern_direct(pty) {
 			ms_cl_sig_param(c, sig, cl_scalar_ty(pty), CL_EXT_NONE)
 		} else if pty >= MIR_TY_NULLABLE_BASE {
-			declare_raw_nullable_params(c, sig, pty)
+			inner_id := pty - MIR_TY_NULLABLE_BASE
+
+			if inner_id >= MIR_TY_FN_BASE and inner_id < MIR_TY_RESULT_BASE {
+				ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+			} else {
+				declare_raw_nullable_params(c, sig, pty)
+			}
 		} else {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		}
