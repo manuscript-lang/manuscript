@@ -1,4 +1,5 @@
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 
@@ -11,7 +12,10 @@ import (
 	join from "@std/os/path.ms",
 	expect_contains, expect_equal, expect_true from "@std/test/test.ms",
 
-	load_project, load_project_overlay from "./loader.ms",
+	StdParseCache,
+	load_project,
+	load_project_overlay,
+	load_project_overlay_cached from "./loader.ms",
 	load_manifest from "./manifest.ms",
 )
 
@@ -60,5 +64,74 @@ test "missing project entry in ms.toml reports path does not exist at entry valu
 		graph.problems[0].message,
 		"this path comes from ms.toml, so create it or correct the value there",
 	)?
+	void remove(root, true)
+}
+
+test "StdParseCache reuses parsed stdlib ASTs and retags file IDs" {
+	root := temporary_directory("ms-std-cache-")?
+	a := join([root.clone(), "a.ms"])
+	b := join([root.clone(), "b.ms"])
+	c := join([root.clone(), "c.ms"])
+	write_file(
+		a.clone(),
+		"import Bytes from \"@std/bytes.ms\"\nfn main() Int => Bytes.empty().length()\n",
+	).wait()?
+	write_file(
+		b.clone(),
+		"import join from \"@std/os/path.ms\"\nimport Bytes from \"@std/bytes.ms\"\nfn f() Int => join([\"a\"]).length() + Bytes.empty().length()\n",
+	).wait()?
+	write_file(c.clone(), "import f from \"./b.ms\"\nfn main() Int => f()\n").wait()?
+
+	var cache = StdParseCache()
+	g1 := load_project_overlay_cached(a, Map[String, String](), cache)?
+	expect_equal(g1.diags.length(), 0)?
+	expect_true(cache.entries.length() >= 1)?
+
+	var bytes_path = ""
+	var bytes_id_1 UInt32 = 0
+
+	for m in g1.modules {
+		if m.is_stdlib and m.path.ends_with("bytes.ms") {
+			bytes_path = m.path.clone()
+			bytes_id_1 = m.id
+		}
+	}
+
+	expect_true(not bytes_path.is_empty())?
+
+	// Loading c puts @std/bytes.ms at a different module ID than in g1; verify every
+	// non-sentinel span in the cached stdlib AST is retagged to the new module ID.
+	g2 := load_project_overlay_cached(c, Map[String, String](), cache)?
+	expect_equal(g2.diags.length(), 0)?
+
+	var checked_std = 0
+	var bytes_id_2 = bytes_id_1
+
+	for m in g2.modules {
+		if not m.is_stdlib { continue }
+
+		checked_std += 1
+		if m.path == bytes_path { bytes_id_2 = m.id }
+		for i in 1..m.ast.spans.length() {
+			expect_equal(m.ast.spans[i].file, m.id)?
+		}
+		for entry in m.ast.name_spans.entries() {
+			expect_equal(entry.value.file, m.id)?
+		}
+		for entry in m.ast.let_head_spans.entries() {
+			expect_equal(entry.value.file, m.id)?
+		}
+	}
+
+	expect_true(checked_std >= 2)?
+	expect_true(bytes_id_2 != bytes_id_1)?
+
+	// An overlay for a cached stdlib path must take precedence over StdParseCache.
+	var ov = Map[String, String]()
+	ov.add(bytes_path.clone(), "export fn custom_overlay() Int => 7\n")
+
+	g3 := load_project_overlay_cached(a, ov, cache)?
+	bytes_mod := g3.modules[(g3.path_to_id.get(bytes_path) or 0).to_int()]
+	expect_equal(bytes_mod.source, "export fn custom_overlay() Int => 7\n")?
 	void remove(root, true)
 }

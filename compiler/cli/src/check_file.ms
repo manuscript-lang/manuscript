@@ -1,9 +1,11 @@
 // Checks one input and renders its diagnostics as text or format-1 JSON, as
 // `ms check --only types` does.
 import (
-	working_directory from "@std/os/env.ms",
+	stderr from "@std/io/io.ms",
+	environment, working_directory from "@std/os/env.ms",
 	exists, read_file from "@std/os/fs.ms",
 	dirname, is_absolute, join from "@std/os/path.ms",
+	Instant, monotonic from "@std/time.ms",
 
 	JsonDiag, diagnostics_document from "./report_json.ms",
 	check_project_hir,
@@ -442,8 +444,35 @@ fn require_entry_main(
 	return Diagnostic("type", span, f"entry must declare fn main; {problem}")
 }
 
+// `MS_BUILD_TIMES` set to anything other than `0` prints per-phase durations to stderr.
+// ms: allow_effect std.env.read
+export fn build_times_enabled() Bool {
+	env := environment().get_or(Map[String, String]())
+	raw := (env.get("MS_BUILD_TIMES") or "").trim()
+	return not raw.is_empty() and raw != "0"
+}
+
+// Prints the elapsed time since `mark` under `label` when `enabled`, and advances
+// `mark`.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+export fn report_time_step(enabled Bool, label String, var mark Instant) Void {
+	if not enabled { return }
+
+	now_mark := monotonic()
+	raw_ns := now_mark.difference(mark).nanos
+	elapsed_ns := if raw_ns < 0 { 0 } else { raw_ns }
+	tenths := elapsed_ns / 100000
+	whole := tenths / 10
+	frac := tenths % 10
+	void stderr().write(f"ms build: {label} {whole}.{frac} ms\n").get()
+	mark = now_mark
+}
+
 // Loads `file` and runs the checks once: the graph's own diagnostics, else the checker
 // and the ownership pass. `all_std` also checks every bundled standard-library body.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn check_input(file String, all_std Bool) CheckedInput => check_input_tests(
@@ -454,6 +483,8 @@ export fn check_input(file String, all_std Bool) CheckedInput => check_input_tes
 
 // As `check_input_tests(file, false, false)`, and requires the entry module to declare
 // a usable `fn main()` (for `ms build`, `ms run`, and `ms profile`).
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
@@ -465,15 +496,21 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 
 // As `check_input`; `tests` also loads and checks the discovered tests of a manifest.
 // `ms build` and `ms run` of a manifest pass false: their program is the entry alone.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
 	check_input_with_entry(file, all_std, tests, false)
 )
 
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedInput {
+	report := build_times_enabled()
+	var mark = monotonic()
 	manifest := file.ends_with("ms.toml")
 	found := exists(file.clone())
 
@@ -488,6 +525,7 @@ fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedIn
 
 	missing := not found.get()
 	graph_res := load_input(file, manifest and tests, missing)
+	report_time_step(report, "  load", mark)
 
 	if graph_res.is_error() {
 		msg := if missing {
@@ -587,10 +625,12 @@ fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedIn
 	} else {
 		check_project_hir(graph)
 	}
+	report_time_step(report, "  check", mark)
 	input.diags = hir.diags.clone()
 
 	if not input.diags.any(d => not d.late) {
 		own := check_ownership(hir, tables, input.sources)
+		report_time_step(report, "  own", mark)
 
 		if not own.diags.is_empty() {
 			input.diags = input.diags.filter(
@@ -616,6 +656,8 @@ fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedIn
 	return input
 }
 
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn check_file_report(
@@ -625,6 +667,8 @@ export fn check_file_report(
 ) CheckReport => check_file_report_std(file, json_mode, with_text, false)
 
 // As `check_file_report`; `all_std` also checks every bundled standard-library body.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn check_file_report_std(

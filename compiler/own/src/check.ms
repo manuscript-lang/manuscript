@@ -22,7 +22,7 @@ import (
 	parking_funcs from "./park.ms",
 	type_copies from "@flow/copies.ms",
 	analyze from "@flow/facts.ms",
-	ENV_SELF, build from "@flow/flow.ms",
+	ENV_SELF, FlowContext, build_with_context, flow_context_new from "@flow/flow.ms",
 	taken_fn_params from "@hir/check_state.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
@@ -4009,7 +4009,7 @@ fn check_func_ownership(
 	var cf ClosureFacts,
 	captured_vars Set[UInt32],
 	parks List[Bool],
-	fn_takes List[List[Bool]],
+	flow_ctx FlowContext,
 ) FnOwnFacts {
 	if func.is_extern {
 		return FnOwnFacts(func.id, [], [], [])
@@ -4212,7 +4212,7 @@ fn check_func_ownership(
 	}
 
 	closure_at := closures.get(func.id) or HIR_NONE
-	flow := build(hir, func, cloned.clone(), cf.mutates, closure_at, fn_takes)
+	flow := build_with_context(hir, func, flow_ctx, cf.mutates, closure_at)
 	graph := analyze(flow)
 	moved := check_moves(
 		hir,
@@ -4445,15 +4445,12 @@ export fn check_ownership(
 		cloned[node.to_int()] = true
 	}
 
-	var resources = hir.structs.map(st => false)
-
-	for i in 0..hir.structs.length() {
-		close := f"{hir.structs[i].name}__close"
-		for f in hir.funcs {
-			if f.name == close { resources[i] = true }
-		}
+	var fn_names = Set[String]()
+	for f in hir.funcs {
+		fn_names.add(f.name.clone())
 	}
 
+	var resources = hir.structs.map(st => fn_names.contains(f"{st.name}__close"))
 	var closures = Map[UInt32, UInt32]()
 	for i in 0..hir.tags.length() {
 		if hir.tags[i] == HK_CLOSURE {
@@ -4465,6 +4462,7 @@ export fn check_ownership(
 	captured_vars_by_fn := collect_captured_vars(hir)
 	parks := parking_funcs(hir)
 	fn_takes := taken_fn_params(hir)
+	flow_ctx := flow_context_new(hir, cloned, fn_takes)
 
 	for _pass in 0..2 {
 		for f in hir.funcs {
@@ -4477,13 +4475,13 @@ export fn check_ownership(
 				scratch,
 				tables,
 				sources,
-				cloned,
+				flow_ctx.cloned,
 				closures,
 				resources,
 				cf,
 				captured_vars_by_fn.get(f.id) or Set[UInt32](),
 				parks,
-				fn_takes,
+				flow_ctx,
 			)
 		}
 	}
@@ -4497,13 +4495,13 @@ export fn check_ownership(
 				fn_diags,
 				tables,
 				sources,
-				cloned,
+				flow_ctx.cloned,
 				closures,
 				resources,
 				cf,
 				captured_vars_by_fn.get(f.id) or Set[UInt32](),
 				parks,
-				fn_takes,
+				flow_ctx,
 			)
 		)
 		fn_diags.sort(

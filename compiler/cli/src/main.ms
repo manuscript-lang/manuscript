@@ -26,7 +26,7 @@ import (
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, metrics, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
-	Instant, milliseconds, monotonic, now from "@std/time.ms",
+	milliseconds, monotonic, now from "@std/time.ms",
 
 	cranelift_cgu_key,
 	cranelift_common_key,
@@ -35,11 +35,13 @@ import (
 	tables_set_key from "./cache_keys.ms",
 	check_command from "./check_command.ms",
 	CheckedInput,
+	build_times_enabled,
 	check_file_report,
 	check_input,
 	check_input_entry,
 	json_file_name,
-	render_input from "./check_file.ms",
+	render_input,
+	report_time_step from "./check_file.ms",
 	clean_command, resolve_cache_root from "./clean_command.ms",
 	explain_command, looks_like_code from "./explain_command.ms",
 	fmt_command from "./fmt_command.ms",
@@ -240,25 +242,6 @@ fn scratch_dir(prefix String) ScratchDir! {
 	return ok(ScratchDir(temporary_directory(prefix)?))
 }
 
-fn build_times_enabled() Bool {
-	env := environment().get_or(Map[String, String]())
-	raw := (env.get("MS_BUILD_TIMES") or "").trim()
-	return not raw.is_empty() and raw != "0"
-}
-
-fn report_time_step(enabled Bool, label String, var mark Instant) Void {
-	if not enabled { return }
-
-	now_mark := monotonic()
-	raw_ns := now_mark.difference(mark).nanos
-	elapsed_ns := if raw_ns < 0 { 0 } else { raw_ns }
-	tenths := elapsed_ns / 100000
-	whole := tenths / 10
-	frac := tenths % 10
-	note(f"ms build: {label} {whole}.{frac} ms")
-	mark = now_mark
-}
-
 type LoadedUnit {
 	hir HirModule
 	dwarf_dir String
@@ -372,6 +355,7 @@ fn build_unit(
 ) Void! {
 	report := build_times_enabled()
 	var mark = monotonic()
+	var sub_mark = mark.clone()
 	hir := unit.hir
 	debug := level == "debug"
 	if not hir.diags.is_empty() {
@@ -395,7 +379,10 @@ fn build_unit(
 		)
 	}
 
+	sub_mark = monotonic()
+
 	var mir = lower_hir_with_own(hir, own, drops_enabled())
+	report_time_step(report, "  lower", sub_mark)
 
 	// Before the optimizer, which would inline an empty body away.
 	stubs := reachable_stubs(mir)
@@ -421,9 +408,12 @@ fn build_unit(
 		grow_module_strings(mir)
 	}
 
+	report_time_step(report, "  opt", sub_mark)
+
 	// A stage of every build, not an optimization: Debug skips the optimizer.
 	_checked := insert_stack_checks(mir)
 	verrs := verify_mir(mir)
+	report_time_step(report, "  verify", sub_mark)
 	if not verrs.is_empty() {
 		return error(
 			Error(
