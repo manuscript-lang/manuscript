@@ -807,9 +807,6 @@ export fn check_moves(
 	for cl in flow.owned_closures {
 		escaping_closures.add(cl)
 	}
-	for cl in flow.escaping_closures {
-		escaping_closures.add(cl)
-	}
 
 	var promise_arg_nodes = Set[UInt32]()
 	var returned_promise_args = List[UInt32]()
@@ -980,6 +977,12 @@ export fn check_moves(
 					}
 				}
 			}
+		}
+	}
+
+	for cl in flow.escaping_closures {
+		if not promise_arg_nodes.contains(cl) {
+			escaping_closures.add(cl)
 		}
 	}
 
