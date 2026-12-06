@@ -412,8 +412,10 @@ fn fold_inst(
 	var f MirFunc,
 	enums List[MirEnum],
 	id UInt32,
+	cur_blk Int,
 	addr_taken List[Bool],
 	var last_store List[UInt32],
+	var last_store_blk List[Int],
 	var ints,
 	bools Map[UInt32, Int],
 	var subst List[UInt32],
@@ -436,8 +438,9 @@ fn fold_inst(
 			and f.tys[rb.to_int()] == f.local_types[loc]
 		) {
 			last_store[loc] = rb
+			last_store_blk[loc] = cur_blk
 		} else if loc < last_store.length() {
-			last_store[loc] = MIR_NONE
+			last_store_blk[loc] = -1
 		}
 
 		return
@@ -445,7 +448,7 @@ fn fold_inst(
 
 	if op == MOP_FIELD_SET {
 		loc := la.to_int()
-		if loc < last_store.length() { last_store[loc] = MIR_NONE }
+		if loc < last_store.length() { last_store_blk[loc] = -1 }
 		return
 	}
 
@@ -453,12 +456,13 @@ fn fold_inst(
 		loc := la.to_int()
 
 		if loc < addr_taken.length() and not addr_taken[loc] {
-			sv := last_store[loc]
+			sv := if last_store_blk[loc] == cur_blk { last_store[loc] } else { MIR_NONE }
 
 			if sv != MIR_NONE and f.tys[sv.to_int()] == f.tys[i] {
 				set_subst(subst, id, sv)
 			} else if f.tys[i] == f.local_types[loc] {
 				last_store[loc] = id
+				last_store_blk[loc] = cur_blk
 			}
 		}
 
@@ -560,12 +564,23 @@ export fn forward_fold(var f MirFunc, enums List[MirEnum]) Void {
 	var subst = f.ops.map(o => MIR_NONE)
 	var ints = Map[UInt32, Int]()
 	var bools = Map[UInt32, Int]()
+	var last_store = f.local_types.map(t => MIR_NONE)
+	var last_store_blk = f.local_types.map(t => -1)
 
 	for b in 0..f.blocks.length() {
-		var last_store = f.local_types.map(t => MIR_NONE)
-		insts := f.blocks[b].insts.clone()
-		for id in insts {
-			fold_inst(f, enums, id, addr_taken, last_store, ints, bools, subst)
+		for k in 0..f.blocks[b].insts.length() {
+			fold_inst(
+				f,
+				enums,
+				f.blocks[b].insts[k],
+				b,
+				addr_taken,
+				last_store,
+				last_store_blk,
+				ints,
+				bools,
+				subst,
+			)
 		}
 
 		term := f.blocks[b].term
@@ -599,9 +614,8 @@ export fn forward_fold(var f MirFunc, enums List[MirEnum]) Void {
 
 	if any_subst {
 		for b in 0..f.blocks.length() {
-			b_insts := f.blocks[b].insts.clone()
-			for id in b_insts {
-				rewrite_inst_operands(f, id, subst)
+			for k in 0..f.blocks[b].insts.length() {
+				rewrite_inst_operands(f, f.blocks[b].insts[k], subst)
 			}
 			if f.blocks[b].term != MIR_NONE {
 				rewrite_inst_operands(f, f.blocks[b].term, subst)
