@@ -46,6 +46,7 @@ import (
 	HK_ENUM_TAG,
 	HK_EXPR_STMT,
 	HK_FIELD_GET,
+	HK_FIELD_SET,
 	HK_FLOAT_TO_STR,
 	HK_FOR_LIST,
 	HK_FOR_RANGE,
@@ -1436,6 +1437,98 @@ fn var OwnChecker.check_bound_method_callback(id UInt32) Void {
 // A mutating closure or bound method value holds the places it mutates for the duration
 // of a call: passing it alongside (or calling it with) an overlapping operand is an
 // error.
+fn OwnChecker.collect_expr_writes(
+	node UInt32,
+	cmap Map[Int, UInt32],
+	var out List[Int],
+) Void {
+	if node == HIR_NONE { return }
+
+	tag := self.hir.tag(node)
+	lhs := self.hir.lhs(node)
+	rhs := self.hir.rhs(node)
+
+	if tag == HK_LOCAL_ADDR {
+		out.append(lhs.to_int())
+		return
+	}
+
+	if tag == HK_LOCAL_SET or tag == HK_FIELD_SET {
+		out.append(lhs.to_int())
+		self.collect_expr_writes(rhs, cmap, out)
+		return
+	}
+
+	if tag == HK_CLOSURE {
+		var visited = Set[UInt32]()
+		out.extend(
+			closure_mutated_locals(
+				self.hir,
+				cmap,
+				self.cf.mutates,
+				self.cf.calls_env,
+				node,
+				visited,
+			)
+		)
+		return
+	}
+
+	if tag == HK_CALL or tag == HK_INDIRECT_CALL {
+		if tag == HK_INDIRECT_CALL {
+			self.collect_expr_writes(lhs, cmap, out)
+
+			lo := unwrap_local(self.hir, lhs)
+
+			if lo >= 0 and cmap.contains(lo) {
+				var visited = Set[UInt32]()
+				out.extend(
+					closure_mutated_locals(
+						self.hir,
+						cmap,
+						self.cf.mutates,
+						self.cf.calls_env,
+						cmap[lo],
+						visited,
+					)
+				)
+			}
+		}
+
+		ex := rhs.to_int()
+		ac := self.hir.extra[ex].to_int()
+		for k in 0..ac {
+			self.collect_expr_writes(self.hir.extra[ex + 1 + k], cmap, out)
+		}
+		return
+	}
+
+	if tag == HK_BLOCK {
+		ex := lhs.to_int()
+		cnt := rhs.to_int()
+		for k in 0..cnt {
+			self.collect_expr_writes(self.hir.extra[ex + k], cmap, out)
+		}
+		return
+	}
+
+	if tag == HK_LOCAL_DEF or tag == HK_EXPR_STMT {
+		self.collect_expr_writes(if tag == HK_LOCAL_DEF { rhs } else { lhs }, cmap, out)
+		return
+	}
+
+	if (
+		tag == HK_LIST_APPEND
+		or tag == HK_LIST_EXTEND
+		or tag == HK_LIST_CLEAR
+		or tag == HK_LIST_POP
+	) {
+		self.collect_expr_writes(lhs, cmap, out)
+		self.collect_expr_writes(rhs, cmap, out)
+		return
+	}
+}
+
 fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 	ex := self.hir.rhs(id).to_int()
 	ac := self.hir.extra[ex].to_int()
@@ -1471,11 +1564,17 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 				cl,
 				visited,
 			)
+		} else {
+			self.collect_expr_writes(op, cmap, w)
 		}
 
 		writes.append(w)
 
-		r := self.path_root(op)
+		r := if self.hir.tag(op) == HK_LOCAL_ADDR {
+			self.hir.lhs(op).to_int()
+		} else {
+			self.path_root(op)
+		}
 		reads.append(if r >= 0 and r < self.root.length() { self.root[r] } else { -1 })
 	}
 
@@ -1520,8 +1619,16 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 
 			if not overlap { continue }
 
-			i_text := self.expr_text(ops[i])
-			j_text := self.expr_text(ops[j])
+			i_text := if self.hir.tag(ops[i]) == HK_CLOSURE {
+				f"the closure at {where(self.hir, self.tables, ops[i])}"
+			} else {
+				self.expr_text(ops[i])
+			}
+			j_text := if self.hir.tag(ops[j]) == HK_CLOSURE {
+				f"the closure at {where(self.hir, self.tables, ops[j])}"
+			} else {
+				self.expr_text(ops[j])
+			}
 			if i_text.is_empty() or j_text.is_empty() { continue }
 
 			role := if is_indirect and i == 0 { "the called value" } else { "argument" }
@@ -2606,9 +2713,19 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		}
 
 		for i in 0..ac {
+			arg := self.hir.extra[ex + 1 + i]
+			if (
+				callee < self.hir.funcs.length()
+				and i < self.hir.funcs[callee].param_is_var.length()
+				and self.hir.funcs[callee].param_is_var[i]
+				and self.hir.tag(arg) == HK_LOCAL_ADDR
+			) {
+				void self.check_loop_mutate(self.hir.lhs(arg).to_int(), id, false)
+			}
+
 			// An argument is borrowed unless its parameter is declared `move`.
 			takes := i < modes.length() and modes[i] == 1
-			self.check_expr(self.hir.extra[ex + 1 + i], takes)
+			self.check_expr(arg, takes)
 		}
 
 		return
