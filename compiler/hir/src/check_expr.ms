@@ -3105,6 +3105,8 @@ export fn instantiate_struct(
 		saved_ldepths := cx.local_depths
 		saved_ltypes := cx.local_types
 		saved_lmut := cx.local_mut
+		saved_ltemp := cx.local_temp
+		saved_lptr := cx.local_is_ptr
 		saved_narrowed := cx.narrowed
 		saved_scope_locals := cx.scope_locals
 		saved_moved := cx.moved_locals
@@ -3114,6 +3116,8 @@ export fn instantiate_struct(
 		cx.local_depths = []
 		cx.local_types = []
 		cx.local_mut = []
+		cx.local_temp = []
+		cx.local_is_ptr = []
 		cx.narrowed = Map[String, UInt32]()
 		cx.scope_locals = []
 		cx.moved_locals = Map[UInt32, Bool]()
@@ -3155,6 +3159,8 @@ export fn instantiate_struct(
 		cx.local_depths = saved_ldepths
 		cx.local_types = saved_ltypes
 		cx.local_mut = saved_lmut
+		cx.local_temp = saved_ltemp
+		cx.local_is_ptr = saved_lptr
 		cx.narrowed = saved_narrowed
 		cx.scope_locals = saved_scope_locals
 		cx.moved_locals = saved_moved
