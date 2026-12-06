@@ -280,7 +280,6 @@ fn fix_target_span(ast Ast, target UInt32) Span {
 	while (
 		ast.tag(cur) == NK_MEMBER
 		or ast.tag(cur) == NK_INDEX
-		or ast.tag(cur) == NK_CALL
 		or ast.tag(cur) == NK_CALL_EXPR
 	) {
 		lhs := ast.lhs(cur)

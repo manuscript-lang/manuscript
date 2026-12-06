@@ -452,6 +452,8 @@ fn Ast.import_paths() List[String] {
 fn Ast.lambda_has_default(node UInt32) Bool {
 	ex := self.lhs(node).to_int()
 	pc := self.extra[ex].to_int()
+	if self.extra[ex + 2] != 1 { return false }
+
 	at := ex + 4 * pc + 3
 	if at + pc > self.extra.length() { return false }
 

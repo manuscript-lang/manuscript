@@ -2417,6 +2417,7 @@ fn emit_indirect_call(
 	argc := ast.extra[ex].to_int()
 	var args = List[UInt32]()
 	var pos_count = 0
+	var rejected_labels = Set[String]()
 	sig_str := ptypes.map(pt => type_show(cx.hir, pt)).join(", ")
 
 	for k in 0..argc {
@@ -2424,6 +2425,7 @@ fn emit_indirect_call(
 
 		if ast.tag(raw_a) == NK_NAMED_ARG {
 			lbl := ast.strings.get(ast.lhs(raw_a)).clone()
+			rejected_labels.add(lbl.clone())
 			cx.report(
 				ast.span(raw_a).clone(),
 				"MS3004",
@@ -2466,7 +2468,24 @@ fn emit_indirect_call(
 		pos_count += 1
 	}
 
+	known_fid := if cx.hir.tag(callee_h) == HK_LOCAL_GET {
+		cx.known_callees.get(f"{cx.current_fn}#{cx.hir.lhs(callee_h)}")
+	} else {
+		null
+	}
+
 	for k in pos_count..(if lenient { 0 } else { ptypes.length() }) {
+		if (
+			known_fid != null
+			and known_fid.to_int() < cx.hir.funcs.length()
+			and k < cx.hir.funcs[known_fid.to_int()].param_names.length()
+			and rejected_labels.contains(
+				cx.hir.funcs[known_fid.to_int()].param_names[k]
+			)
+		) {
+			continue
+		}
+
 		report_missing_positional(
 			cx,
 			span.clone(),
@@ -4481,7 +4500,6 @@ fn infer_generic_fn_call(
 		call_span != null
 		and not unbound.is_empty()
 		and not arg_failed
-		and not missing_required
 		and cx.current_ret != TY_ERROR
 		and (expected_ret == TY_ERROR or not cx.has_error_ty(expected_ret))
 	) {
@@ -4513,6 +4531,8 @@ fn infer_generic_fn_call(
 				call_span.clone(),
 			)
 		}
+
+		if missing_required { return null }
 	}
 
 	if call_span != null {
@@ -6712,7 +6732,15 @@ fn check_declared_method_call(
 ) UInt32 {
 	// A method with type parameters of its own (`fn T.m[U]`) is checked
 	// once per instance, with `U` inferred from the arguments.
-	fid := infer_generic_fn_call(cx, found, ast, ast.rhs(node).to_int(), TY_ERROR, rty)
+	fid := infer_generic_fn_call(
+		cx,
+		found,
+		ast,
+		ast.rhs(node).to_int(),
+		TY_ERROR,
+		rty,
+		span.clone(),
+	)
 	if fid == null {
 		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 	}
@@ -10898,6 +10926,11 @@ fn eval_lazy_default(
 
 	if fd_node == AST_NONE { return HIR_NONE }
 
+	def_key := f"{decl_mod_id}:{decl_node}:{slot_idx}"
+	if cx.active_defaults.contains(def_key) { return HIR_NONE }
+
+	cx.active_defaults.add(def_key.clone())
+
 	// The default names things as its own module does, not as the caller's.
 	saved_mod := cx.scope_mod
 	if decl_mod_id < cx.scopes.length() { cx.scope_mod = decl_mod_id }
@@ -10913,6 +10946,7 @@ fn eval_lazy_default(
 	}
 
 	cx.scope_mod = saved_mod
+	void cx.active_defaults.remove(def_key)
 	return val_h
 }
 
