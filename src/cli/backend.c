@@ -3,6 +3,7 @@
 #include "cli/backend.h"
 
 #include "base/env.h"
+#include "cli/cache_keys.h"
 #include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/emit_cl/cranelift_inproc.h"
@@ -35,6 +36,54 @@ static bool run_passes(MirModule *module, const BackendOptions *options, MirGlue
   return true;
 }
 
+static bool emit_cranelift_cached(MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
+                                  const BackendOptions *options, MsStrBuild *why) {
+  const ClOptions cl = {.export_all = true, .places = true, .tables = &kept->tables};
+  MsCache *cache = options->cache;
+  const bool use_cache = cache != NULL && cache->mode != MS_CACHE_OFF;
+  MsSpan key_span = ms_span_of(NULL, 0);
+  if (use_cache) {
+    ms_cli_cl_module_key(ms_string_span(&cache->compiler_id), options->cranelift, emit_host_triple(),
+                         module, data, glue, &cl, kept->cache_key);
+    key_span = ms_span_of(kept->cache_key, MS_CACHE_KEY_LEN);
+    if (cache->mode == MS_CACHE_ON) {
+      MsStrBuild cached_path = ms_strbuild_new();
+      if (ms_cache_lookup(cache, key_span, &cached_path)) {
+        kept->cached_object = ms_strbuild_finish(&cached_path);
+        kept->native = true;
+        kept->cache_hit = true;
+        return true;
+      }
+      ms_strbuild_free(&cached_path);
+    }
+  }
+  kept->object = ms_strbuild_new();
+  kept->native = cranelift_load(options->cranelift, why) && clx_emit_module(module, data, glue, &cl, &kept->object, why);
+  if (!kept->native) {
+    ms_strbuild_free(&kept->object);
+    kept->object = ms_strbuild_new();
+    return false;
+  }
+  if (use_cache && cache->mode == MS_CACHE_VERIFY) {
+    if (!ms_cache_verify_bytes(cache, key_span, ms_strbuild_span(&kept->object), why)) {
+      ms_strbuild_free(&kept->object);
+      kept->object = ms_strbuild_new();
+      kept->native = false;
+      return false;
+    }
+  }
+  if (use_cache && cache->writable) {
+    MsStrBuild stored_path = ms_strbuild_new();
+    if (ms_cache_store(cache, key_span, ms_strbuild_span(&kept->object), &stored_path)) {
+      kept->cached_object = ms_strbuild_finish(&stored_path);
+      kept->cache_stored = true;
+    } else {
+      ms_strbuild_free(&stored_path);
+    }
+  }
+  return true;
+}
+
 /* With `kept`, the fault tables are wanted: the table info is read before the functions are renamed and every
  * instruction carries its source place; functions stay internal, so LLVM may specialize them. */
 static bool emit_program(MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
@@ -45,14 +94,7 @@ static bool emit_program(MirModule *module, const MirData *data, const MirGlue *
   mir_name_symbols(module);
   if (options->cranelift.len != 0 && kept != NULL && !kept->native) {
     /* Cranelift writes the whole object; a program it cannot lower is an error, never an LLVM build. */
-    kept->object = ms_strbuild_new();
-    const ClOptions cl = {.export_all = true, .places = true, .tables = &kept->tables};
-    kept->native = cranelift_load(options->cranelift, why) && clx_emit_module(module, data, glue, &cl, &kept->object, why);
-    if (!kept->native) {
-      ms_strbuild_free(&kept->object);
-      return false;
-    }
-    return true;
+    return emit_cranelift_cached(module, data, glue, kept, options, why);
   }
   const EmitOptions emit = {.places = kept != NULL,
                           .wide_leaves = options->wide_leaves, .wide_hide = options->wide_hide,
@@ -148,13 +190,18 @@ bool ms_backend_compile(MsCheckProgram *program, uint32_t entry_module, const Ba
   out->arena = ms_arena_new();
   out->tables = (MirTableInfo){0};
   out->object = ms_strbuild_new();
+  out->cached_object = ms_string_empty();
+  __builtin_memset(out->cache_key, 0, sizeof out->cache_key);
   out->native = false;
+  out->cache_hit = false;
+  out->cache_stored = false;
   *units = 1;
   return compile(program, entry_module, options, &out->module, out, ir, units, why);
 }
 
 void ms_backend_program_free(BackendProgram *program) {
   ms_strbuild_free(&program->object);
+  ms_string_release(&program->cached_object);
   mir_module_free(&program->module);
   ms_arena_free(&program->arena);
 }

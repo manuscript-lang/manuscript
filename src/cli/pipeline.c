@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "base/cache.h"
 #include "base/clock.h"
 #include "base/env.h"
 #include "base/file.h"
@@ -15,12 +16,18 @@
 #include "compiler/llvm/llvm_inproc.h"
 #include "compiler/emit/object.h"
 #include "cli/backend.h"
+#include "cli/cache_keys.h"
+#include "cli/clean_command.h"
 #include "cli/install_layout.h"
 #include "compiler/emit/emit.h"
 #include "ms_runtime_paths.h"
 
 /* Last: on Windows uv.h brings in windows.h, whose MK_ALT macro would break the MIR header. */
 #include <uv.h>
+
+#ifndef MS_VERSION
+#define MS_VERSION "unknown"
+#endif
 
 #if defined(_WIN32)
 enum { LIST_SEPARATOR = ';' };
@@ -127,6 +134,7 @@ typedef struct UnitJob {
   MsSpan object;
   ObjectCode code;
   MsStrBuild why;
+  uint32_t unit_index;
   bool ok;
 } UnitJob;
 
@@ -144,6 +152,9 @@ enum { THREAD_STACK_BYTES = 8 << 20 };
 
 /* Runs `phase` on every job at once (the first on this thread) and returns when all are done. */
 static void run_phase(UnitJob *jobs, uint32_t units, void (*phase)(void *)) {
+  if (units == 0) {
+    return;
+  }
   uv_thread_t threads[EMIT_MAX_UNITS];
   bool started[EMIT_MAX_UNITS] = {false};
   for (uint32_t unit = 1; unit < units; unit++) {
@@ -186,11 +197,58 @@ static void unit_limits(BackendOptions *backend) {
   backend->unit_bytes = UNIT_BYTES;
 }
 
-/* The objects of the program's modules, compiled at once: module `unit` goes to `objects[unit]`. */
+static bool ensure_scratch(MsSpan output, MsString *scratch, MsSpan *error) {
+  if (ms_string_span(scratch).len != 0) {
+    return true;
+  }
+  return ms_dir_make_temp(scratch_parent(output), ms_span_of_text(".ms-build-"), scratch) ||
+         fail(error, "cannot make a scratch directory beside the output", ms_span_of(NULL, 0));
+}
+
+/* The objects of the program's modules, compiled at once on misses: module `unit` goes to `objects[unit]`. */
 static bool make_objects(const MsLinkRequest *request, const BackendProgram *program, const MsStrBuild *irs,
-                         uint32_t units, MsSpan llvm,
-                         const MsStrBuild *objects, MsSpan *error) {
+                         uint32_t units, MsSpan llvm, MsCache *cache, MsString *scratch, MsStrBuild *objects,
+                         uint8_t keep_keys[EMIT_MAX_UNITS][MS_CACHE_KEY_LEN], uint32_t *keep_count,
+                         uint32_t *hits, uint32_t *misses, bool *any_stored, MsSpan *error) {
   const bool debug = request->build_type == MS_BUILD_DEBUG;
+  const bool use_cache = cache != NULL && cache->mode != MS_CACHE_OFF;
+  const MsSpan triple = emit_host_triple();
+  uint8_t unit_keys[EMIT_MAX_UNITS][MS_CACHE_KEY_LEN];
+  UnitJob jobs[EMIT_MAX_UNITS];
+  uint32_t miss_count = 0;
+  for (uint32_t unit = 0; unit < units; unit++) {
+    const ObjectOptions opts = {.llvm = llvm, .speed = true, .debug = debug, .vectorize = !debug,
+                                .module = &program->module, .tables = &program->tables, .unit = unit, .units = units};
+    const MsSpan ir_span = ms_strbuild_span(&irs[unit]);
+    if (use_cache) {
+      ms_cli_llvm_unit_key(ms_string_span(&cache->compiler_id), llvm, triple, &opts, ir_span, unit_keys[unit]);
+      if (cache->mode == MS_CACHE_ON) {
+        MsStrBuild cached_path = ms_strbuild_new();
+        if (ms_cache_lookup(cache, ms_span_of(unit_keys[unit], MS_CACHE_KEY_LEN), &cached_path)) {
+          ms_strbuild_clear(&objects[unit]);
+          ms_strbuild_append(&objects[unit], ms_strbuild_span(&cached_path));
+          ms_strbuild_free(&cached_path);
+          __builtin_memcpy(keep_keys[(*keep_count)++], unit_keys[unit], MS_CACHE_KEY_LEN);
+          (*hits)++;
+          continue;
+        }
+        ms_strbuild_free(&cached_path);
+      }
+    }
+    if (!ensure_scratch(request->output, scratch, error)) {
+      return false;
+    }
+    char name[32];
+    snprintf(name, sizeof name, units > 1 ? "program.%u.o" : "program.o", unit);
+    ms_strbuild_clear(&objects[unit]);
+    ms_path_append_joined(&objects[unit], ms_string_span(scratch), ms_span_of_text(name));
+    jobs[miss_count++] = (UnitJob){.options = opts, .ir = ir_span, .object = ms_strbuild_span(&objects[unit]),
+                                   .why = ms_strbuild_new(), .unit_index = unit};
+    (*misses)++;
+  }
+  if (miss_count == 0) {
+    return true;
+  }
   MsStrBuild load_why = ms_strbuild_new();
   const bool loaded = llvm_load(llvm, &load_why);
   if (!loaded) {
@@ -198,43 +256,68 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
   }
   ms_strbuild_free(&load_why);
   if (!loaded) {
+    for (uint32_t j = 0; j < miss_count; j++) {
+      ms_strbuild_free(&jobs[j].why);
+    }
     return false;
-  }
-  UnitJob jobs[EMIT_MAX_UNITS];
-  for (uint32_t unit = 0; unit < units; unit++) {
-    jobs[unit] = (UnitJob){.options = {.llvm = llvm, .speed = true,
-                                      .debug = debug, .vectorize = !debug, .module = &program->module,
-                                      .tables = &program->tables, .unit = unit, .units = units},
-                           .ir = ms_strbuild_span(&irs[unit]), .object = ms_strbuild_span(&objects[unit]),
-                           .why = ms_strbuild_new()};
   }
   /* LLVM's code generator reads process-wide options that differ between the phases, so no module starts the second
    * phase before all have finished the first. */
-  run_phase(jobs, units, generate_unit);
+  run_phase(jobs, miss_count, generate_unit);
   bool generated = true;
-  for (uint32_t unit = 0; unit < units; unit++) {
-    generated = generated && jobs[unit].ok;
+  for (uint32_t j = 0; j < miss_count; j++) {
+    generated = generated && jobs[j].ok;
   }
   if (generated) {
-    run_phase(jobs, units, finish_unit);
+    run_phase(jobs, miss_count, finish_unit);
   } else {
-    for (uint32_t unit = 0; unit < units; unit++) {
-      link_discard(&jobs[unit].code); /* the assembly of the modules that did generate */
+    for (uint32_t j = 0; j < miss_count; j++) {
+      link_discard(&jobs[j].code); /* the assembly of the modules that did generate */
     }
   }
   bool ok = true;
   MsSpan failure = ms_span_of(NULL, 0);
-  for (uint32_t unit = 0; unit < units; unit++) {
-    if (!jobs[unit].ok && ok) {
+  for (uint32_t j = 0; j < miss_count; j++) {
+    if (!jobs[j].ok && ok) {
       ok = false;
-      failure = ms_strbuild_span(&jobs[unit].why);
+      failure = ms_strbuild_span(&jobs[j].why);
     }
   }
   if (!ok) {
     (void)fail(error, "", failure);
   }
-  for (uint32_t unit = 0; unit < units; unit++) {
-    ms_strbuild_free(&jobs[unit].why);
+  for (uint32_t j = 0; ok && use_cache && j < miss_count; j++) {
+    const uint32_t unit = jobs[j].unit_index;
+    const MsSpan key_span = ms_span_of(unit_keys[unit], MS_CACHE_KEY_LEN);
+    MsBytes fresh = {0};
+    if (!ms_file_read(jobs[j].object, &fresh)) {
+      if (cache->mode == MS_CACHE_VERIFY) {
+        ok = fail(error, "MS_CACHE=verify: cannot read freshly compiled object ", jobs[j].object);
+      }
+      continue;
+    }
+    const MsSpan bytes = ms_bytes_span(&fresh);
+    if (cache->mode == MS_CACHE_VERIFY) {
+      MsStrBuild verify_why = ms_strbuild_new();
+      if (!ms_cache_verify_bytes(cache, key_span, bytes, &verify_why)) {
+        ok = fail(error, "", ms_strbuild_span(&verify_why));
+      }
+      ms_strbuild_free(&verify_why);
+    }
+    if (ok && cache->writable) {
+      MsStrBuild stored_path = ms_strbuild_new();
+      if (ms_cache_store(cache, key_span, bytes, &stored_path)) {
+        ms_strbuild_clear(&objects[unit]);
+        ms_strbuild_append(&objects[unit], ms_strbuild_span(&stored_path));
+        __builtin_memcpy(keep_keys[(*keep_count)++], unit_keys[unit], MS_CACHE_KEY_LEN);
+        *any_stored = true;
+      }
+      ms_strbuild_free(&stored_path);
+    }
+    ms_bytes_free(&fresh);
+  }
+  for (uint32_t j = 0; j < miss_count; j++) {
+    ms_strbuild_free(&jobs[j].why);
   }
   return ok;
 }
@@ -279,13 +362,33 @@ BackendOptions ms_pipeline_backend_options(const MsLinkRequest *request) {
                           .cranelift = request->build_type == MS_BUILD_DEBUG ? cranelift_library() : ms_span_of(NULL, 0)};
 }
 
+static void open_pipeline_cache(const MsLinkRequest *request, MsCache *cache) {
+  const MsCacheMode mode = ms_cache_mode_from_env();
+  if (mode == MS_CACHE_OFF) {
+    *cache = (MsCache){.mode = MS_CACHE_OFF};
+    return;
+  }
+  MsSpan entry_file = ms_span_of(NULL, 0);
+  if (request->program != NULL && request->entry < request->program->modules.len) {
+    entry_file = ms_names_span(request->program->names, request->program->modules.ptr[request->entry].file);
+  }
+  MsStrBuild cache_root = ms_strbuild_new();
+  ms_cli_cache_root(entry_file, &cache_root);
+  const MsSpan compiler_id = ms_cache_compiler_id(ms_span_of_text(MS_VERSION));
+  ms_cache_open(cache, ms_strbuild_span(&cache_root), compiler_id, mode, ms_cache_max_bytes_from_env());
+  ms_strbuild_free(&cache_root);
+}
+
 bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   const bool report = ms_build_times_enabled();
   int64_t mark = ms_clock_ns();
+  MsCache cache = {0};
+  open_pipeline_cache(request, &cache);
   MsStrBuild ir[EMIT_MAX_UNITS] = {ms_strbuild_new()};
   uint32_t units = 1;
   MsStrBuild why = ms_strbuild_new();
   BackendOptions backend = ms_pipeline_backend_options(request);
+  backend.cache = &cache;
   unit_limits(&backend);
   BackendProgram program;
   bool ok = ms_backend_compile(request->program, request->entry, &backend, ir, &units, &program, &why) ||
@@ -321,33 +424,50 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   const MsSpan lld = setting("MS_LLD", lld_fallback, &lld_storage);
   const MsSpan files = setting("MS_FILES", files_fallback, &files_storage);
   const MsSpan runtime = setting("MS_RUNTIME", runtime_fallback, &runtime_storage);
-  if (ok && !ms_dir_make_temp(scratch_parent(request->output), ms_span_of_text(".ms-build-"), &scratch)) {
-    ok = fail(error, "cannot make a scratch directory beside the output", ms_span_of(NULL, 0));
-  }
   MsStrBuild object[EMIT_MAX_UNITS];
   for (uint32_t unit = 0; unit < units; unit++) {
     object[unit] = ms_strbuild_new();
-    char name[32];
-    snprintf(name, sizeof name, units > 1 ? "program.%u.o" : "program.o", unit);
-    if (ok) {
-      ms_path_append_joined(&object[unit], ms_string_span(&scratch), ms_span_of_text(name));
-    }
   }
+  uint8_t keep_keys[EMIT_MAX_UNITS][MS_CACHE_KEY_LEN];
+  uint32_t keep_count = 0;
+  uint32_t cache_hits = 0;
+  uint32_t cache_misses = 0;
+  bool any_stored = false;
+  if (ok && program.native) {
+    if (program.cache_hit) {
+      cache_hits = 1;
+      __builtin_memcpy(keep_keys[keep_count++], program.cache_key, MS_CACHE_KEY_LEN);
+    } else if (cache.mode != MS_CACHE_OFF) {
+      cache_misses = 1;
+    }
+    if (program.cache_stored) {
+      __builtin_memcpy(keep_keys[keep_count++], program.cache_key, MS_CACHE_KEY_LEN);
+      any_stored = true;
+    }
+    if (ms_string_span(&program.cached_object).len != 0) {
+      ms_strbuild_append(&object[0], ms_string_span(&program.cached_object));
+    } else {
+      ok = ensure_scratch(request->output, &scratch, error);
+      if (ok) {
+        ms_path_append_joined(&object[0], ms_string_span(&scratch), ms_span_of_text("program.o"));
+        ok = ms_file_write(ms_strbuild_span(&object[0]), ms_strbuild_span(&program.object)) ||
+             fail(error, "cannot write the object file", ms_span_of(NULL, 0));
+      }
+    }
+  } else if (ok) {
+    ok = make_objects(request, &program, ir, units, llvm, &cache, &scratch, object, keep_keys, &keep_count,
+                      &cache_hits, &cache_misses, &any_stored, error);
+  }
+  if (ok && report && cache.mode != MS_CACHE_OFF) {
+    (void)fprintf(stderr, "cache: %u hit, %u miss\n", cache_hits, cache_misses);
+  }
+  ms_build_time_step(report, "object", &mark);
   MsSpanList inputs = {0};
   for (uint32_t unit = 1; ok && unit < units; unit++) {
     ms_span_list_push(&inputs, ms_strbuild_span(&object[unit]));
   }
   if (ok) {
     collect_inputs(request, runtime, &inputs);
-  }
-  if (ok && program.native) {
-    ok = ms_file_write(ms_strbuild_span(&object[0]), ms_strbuild_span(&program.object)) ||
-         fail(error, "cannot write the object file", ms_span_of(NULL, 0));
-  } else if (ok) {
-    ok = make_objects(request, &program, ir, units, llvm, object, error);
-  }
-  ms_build_time_step(report, "object", &mark);
-  if (ok) {
     const LinkOptions link = {.lld = lld, .llvm = llvm, .files = files, .strip = request->build_type == MS_BUILD_MINSIZEREL,
                               .quick = request->build_type == MS_BUILD_DEBUG,
                               .musl = request->static_libc};
@@ -359,6 +479,13 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   }
   ms_span_list_free(&inputs);
   ms_build_time_step(report, "link", &mark);
+  if (ok && any_stored) {
+    MsSpan keep_spans[EMIT_MAX_UNITS];
+    for (uint32_t i = 0; i < keep_count; i++) {
+      keep_spans[i] = ms_span_of(keep_keys[i], MS_CACHE_KEY_LEN);
+    }
+    ms_cache_prune(&cache, keep_spans, keep_count);
+  }
   if (ms_string_span(&scratch).len != 0) {
     ms_path_remove_tree(ms_string_span(&scratch));
   }
@@ -380,5 +507,6 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   for (uint32_t unit = 0; unit < units; unit++) {
     ms_strbuild_free(&ir[unit]);
   }
+  ms_cache_close(&cache);
   return ok;
 }

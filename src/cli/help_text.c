@@ -17,6 +17,7 @@ const MsHelpPage MS_HELP_PAGES[] = {
     "  run            Build and run an application; --profile captures a sampling profile\n"
     "  test           Execute test blocks, including imported modules\n"
     "  bench          Run and time bench blocks, including imported modules\n"
+    "  clean          Remove the .ms-cache/ build cache for a workspace, project, or user cache\n"
     "  map            Show a program's structure: call graph views, a project review, checked metadata\n"
     "  init           Create a new project with a manifest, entry, test, .gitignore, and .gitattributes\n"
     "  install        Download the packages under [dependencies] and pin them in ms.lock\n"
@@ -244,6 +245,24 @@ const MsHelpPage MS_HELP_PAGES[] = {
     "  ms bench ms.toml --filter \"parse\" --time 500ms\n"
     "  ms bench ms.toml --json --samples 20 > bench.json\n"
     "  ms bench ms.toml --baseline bench.json --fail-over 3\n"},
+    {"clean",
+    "Usage: ms clean [path] [--user]\n"
+    "\n"
+    "Remove the compiled-artifact cache (.ms-cache/) for the enclosing workspace or project,\n"
+    "or the standalone user cache when run outside a project or with --user.\n"
+    "\n"
+    "Options:\n"
+    "  --user      Remove the standalone user cache (MANUSCRIPT_CACHE_DIR or host cache directory)\n"
+    "  -h, --help  Show this help without removing files\n"
+    "\n"
+    "Environment:\n"
+    "  MS_CACHE         off or 0 disables the cache; verify recompiles and checks byte equality\n"
+    "  MS_CACHE_MAX_MB  Maximum cache size in MiB before LRU pruning (default 512)\n"
+    "\n"
+    "Examples:\n"
+    "  ms clean\n"
+    "  ms clean path/to/ms.toml\n"
+    "  ms clean --user\n"},
     {"map",
     "Usage: ms map <file.ms|ms.toml> [--view <view>] [--entity name] [--depth n] [--diff <file|->] [--format name] [-o output] [--json]\n"
     "\n"

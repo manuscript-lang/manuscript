@@ -69,20 +69,57 @@ static void finish(uint32_t state[8], const uint8_t *tail, size_t tail_len, uint
   }
 }
 
-void ms_sha256_hex(MsSpan data, uint8_t out[MS_SHA256_HEX_LEN]) {
-  uint32_t state[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-                       0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-  size_t offset = 0;
-  for (; offset + 64 <= data.len; offset += 64) {
-    compress(state, data.ptr + offset);
+void ms_sha256_init(MsSha256 *ctx) {
+  static const uint32_t initial[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+  for (size_t i = 0; i < 8; i++) {
+    ctx->state[i] = initial[i];
   }
-  finish(state, data.ptr + offset, data.len - offset, data.len);
+  ctx->buffered = 0;
+  ctx->total = 0;
+}
+
+void ms_sha256_update(MsSha256 *ctx, MsSpan data) {
+  if (data.len == 0) {
+    return;
+  }
+  ctx->total += data.len;
+  size_t offset = 0;
+  if (ctx->buffered > 0) {
+    const size_t need = 64 - ctx->buffered;
+    const size_t take = data.len < need ? data.len : need;
+    __builtin_memcpy(ctx->block + ctx->buffered, data.ptr, take);
+    ctx->buffered += take;
+    offset += take;
+    if (ctx->buffered == 64) {
+      compress(ctx->state, ctx->block);
+      ctx->buffered = 0;
+    }
+  }
+  for (; offset + 64 <= data.len; offset += 64) {
+    compress(ctx->state, data.ptr + offset);
+  }
+  if (offset < data.len) {
+    ctx->buffered = data.len - offset;
+    __builtin_memcpy(ctx->block, data.ptr + offset, ctx->buffered);
+  }
+}
+
+void ms_sha256_finish_hex(MsSha256 *ctx, uint8_t out[MS_SHA256_HEX_LEN]) {
+  finish(ctx->state, ctx->block, ctx->buffered, ctx->total);
   static const char digits[] = "0123456789abcdef";
   for (size_t i = 0; i < 8; i++) {
     for (size_t j = 0; j < 4; j++) {
-      const uint8_t byte = (uint8_t)(state[i] >> (24 - 8 * j));
+      const uint8_t byte = (uint8_t)(ctx->state[i] >> (24 - 8 * j));
       out[i * 8 + j * 2] = (uint8_t)digits[byte >> 4];
       out[i * 8 + j * 2 + 1] = (uint8_t)digits[byte & 15];
     }
   }
+}
+
+void ms_sha256_hex(MsSpan data, uint8_t out[MS_SHA256_HEX_LEN]) {
+  MsSha256 ctx;
+  ms_sha256_init(&ctx);
+  ms_sha256_update(&ctx, data);
+  ms_sha256_finish_hex(&ctx, out);
 }

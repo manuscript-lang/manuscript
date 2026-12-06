@@ -1,0 +1,17 @@
+Usage: ms clean [path] [--user]
+
+Remove the compiled-artifact cache (.ms-cache/) for the enclosing workspace or project,
+or the standalone user cache when run outside a project or with --user.
+
+Options:
+  --user      Remove the standalone user cache (MANUSCRIPT_CACHE_DIR or host cache directory)
+  -h, --help  Show this help without removing files
+
+Environment:
+  MS_CACHE         off or 0 disables the cache; verify recompiles and checks byte equality
+  MS_CACHE_MAX_MB  Maximum cache size in MiB before LRU pruning (default 512)
+
+Examples:
+  ms clean
+  ms clean path/to/ms.toml
+  ms clean --user
