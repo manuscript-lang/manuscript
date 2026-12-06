@@ -494,9 +494,25 @@ fn var Builder.fresh(id UInt32) Bool {
 		)
 	}
 
+	if tag == HK_INDIRECT_CALL {
+		cty := self.hir.ty(self.hir.lhs(id))
+		if not is_fn_ty(cty) { return true }
+
+		fi := fn_ty_idx(cty)
+		ret_b := (
+			fi < self.hir.fn_sig_ret_borrows.length()
+			and self.hir.fn_sig_ret_borrows[fi]
+		)
+		ret_t := if fi < self.hir.fn_sig_rets.length() {
+			self.hir.fn_sig_rets[fi]
+		} else {
+			self.hir.ty(id)
+		}
+		return not ret_b and not type_looks(self.hir, ret_t)
+	}
+
 	return (
-		tag == HK_INDIRECT_CALL
-		or tag == HK_IFACE_BOX
+		tag == HK_IFACE_BOX
 		or tag == HK_LIST_LIT
 		or tag == HK_LIST_NEW
 		or tag == HK_LIST_FILTER
@@ -1606,7 +1622,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	if self.flow.copies[into.to_int()] { return false }
 
 	// A record or call result that looks at an argument is a view whatever the name is.
-	if vtag == HK_STRUCT_INIT or vtag == HK_CALL {
+	if vtag == HK_STRUCT_INIT or vtag == HK_CALL or vtag == HK_INDIRECT_CALL {
 		return self.bind_looking(into, value, node)
 	}
 
@@ -1980,6 +1996,39 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 				}
 			}
 		}
+	} else if self.hir.tag(value) == HK_INDIRECT_CALL {
+		cty := self.hir.ty(self.hir.lhs(value))
+		if not is_fn_ty(cty) { return false }
+
+		fi := fn_ty_idx(cty)
+		borrows := (
+			fi < self.hir.fn_sig_ret_borrows.length()
+			and self.hir.fn_sig_ret_borrows[fi]
+		)
+		ret_t := if fi < self.hir.fn_sig_rets.length() {
+			self.hir.fn_sig_rets[fi]
+		} else {
+			self.hir.ty(value)
+		}
+		if not borrows and not type_looks(self.hir, ret_t) { return false }
+
+		if fi < self.hir.fn_sig_param_modes.length() {
+			modes = self.hir.fn_sig_param_modes[fi].clone()
+		}
+
+		for i in 0..count {
+			arg := self.hir.extra[ex + 1 + i]
+			held := borrows or (i < modes.length() and modes[i] == 2)
+
+			if at < 0 and held and not self.copies(self.hir.ty(arg)) {
+				p := self.view_place_of(arg)
+
+				if p != NO_PLACE {
+					at = i
+					src = p
+				}
+			}
+		}
 	} else {
 		callee := self.hir.lhs(value).to_int()
 		if callee >= self.hir.funcs.length() { return false }
@@ -2005,6 +2054,10 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 	}
 
 	if at < 0 { return false }
+
+	if self.hir.tag(value) == HK_INDIRECT_CALL {
+		self.operand(self.hir.lhs(value), USE_READ)
+	}
 
 	for i in 0..count {
 		arg := self.hir.extra[ex + 1 + i]
