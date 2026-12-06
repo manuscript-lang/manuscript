@@ -40,6 +40,7 @@ import (
 	HK_IF,
 	HK_IFACE_BOX,
 	HK_IFACE_CALL,
+	HK_IFACE_TO_STRING,
 	HK_INDIRECT_CALL,
 	HK_INLINE_SCOPE,
 	HK_INT_LIT,
@@ -542,6 +543,7 @@ fn var Builder.fresh(id UInt32) Bool {
 		or tag == HK_MAP_VALUES
 		or tag == HK_MAP_ENTRIES
 		or tag == HK_INT_TO_STR
+		or tag == HK_IFACE_TO_STRING
 		or tag == HK_FLOAT_TO_STR
 		or tag == HK_OK_OR
 	)
@@ -914,6 +916,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_STR_IS_EMPTY
 		or tag == HK_STR_CLONE
 		or tag == HK_INT_TO_STR
+		or tag == HK_IFACE_TO_STRING
 		or tag == HK_LIST_LEN
 		or tag == HK_LIST_CLONE
 		or tag == HK_VALUE_CLONE
@@ -3469,9 +3472,24 @@ fn local_promise_calls(
 
 		if tag == HK_LOCAL_DEF {
 			pcall := unwrap_promise_hk_call(hir, rhs)
+
 			if pcall != HIR_NONE {
 				promise_defs[lhs] = pcall
+			} else if rhs != HIR_NONE and hir.tag(rhs) == HK_LIST_LIT {
+				lex := hir.lhs(rhs).to_int()
+				lcnt := hir.extra[lex].to_int()
+				var calls = (promise_lists.get(lhs) or List[UInt32]()).clone()
+
+				for li in 0..lcnt {
+					ep := unwrap_promise_hk_call(hir, hir.extra[lex + 1 + li])
+					if ep != HIR_NONE { calls.append(
+						ep
+					) }
+				}
+
+				if not calls.is_empty() { promise_lists[lhs] = calls }
 			}
+
 			stack.append(rhs)
 			continue
 		}
@@ -3658,6 +3676,25 @@ fn local_promise_calls(
 					and i < hir.funcs[callee].param_modes.length()
 					and hir.funcs[callee].param_modes[i] == 1
 				)
+
+				if i == 0 and is_wait and a != HIR_NONE {
+					ap := unwrap_promise_hk_call(hir, a)
+
+					if ap != HIR_NONE and not loop_captured.contains(ap) {
+						out.add(ap)
+					} else if hir.tag(a) == HK_LIST_LIT {
+						lex := hir.lhs(a).to_int()
+						lcnt := hir.extra[lex].to_int()
+
+						for li in 0..lcnt {
+							ep := unwrap_promise_hk_call(hir, hir.extra[lex + 1 + li])
+							if ep != HIR_NONE and not loop_captured.contains(ep) {
+								out.add(ep)
+							}
+						}
+					}
+				}
+
 				if takes and not (i == 0 and is_wait) {
 					mark_local_if_get(hir, a, escaped)
 				}

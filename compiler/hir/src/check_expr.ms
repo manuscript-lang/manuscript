@@ -6412,7 +6412,19 @@ fn check_ok_builtin(
 		return cx.hir.add_node(HK_RES_OK, rty, HIR_NONE, 0, span)
 	}
 
-	arg0 := check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1]))
+	exp_ok := if is_result_ty(expected_res) {
+		cx.result_ok(expected_res)
+	} else if is_result_ty(cx.current_ret) {
+		cx.result_ok(cx.current_ret)
+	} else {
+		TY_VOID
+	}
+	arg0_ast := argument_value(ast, ast.extra[ex + 1])
+	arg0 := if exp_ok != TY_VOID {
+		check_expr_expected(cx, ast, arg0_ast, exp_ok)
+	} else {
+		check_expr(cx, ast, arg0_ast)
+	}
 	arg_ty := cx.hir.ty(arg0)
 
 	// With no expected type, the function's own result type stands only when the
@@ -12814,6 +12826,89 @@ export fn synthesize_pending_iface_boxes(var cx Checker) Void {
 		isid := cx.pending_iface_boxes[pos + 1]
 		pos += 2
 		if isid.to_int() >= cx.hir.structs.length() { continue }
+
+		tname := f"__itext_{ety}"
+
+		if cx.fn_id(tname) == null {
+			saved_locals := cx.locals
+			saved_lnames := cx.local_names
+			saved_lsites := cx.local_sites
+			saved_ldepths := cx.local_depths
+			saved_ltypes := cx.local_types
+			saved_lmut := cx.local_mut
+			saved_ltemp := cx.local_temp
+			saved_lptr := cx.local_is_ptr
+			saved_narrowed := cx.narrowed
+			saved_scope_locals := cx.scope_locals
+			saved_moved := cx.moved_locals
+			saved_ret := cx.current_ret
+			saved_purity := cx.current_purity
+			saved_loop := cx.loop_depth
+			cx.locals = Map[String, UInt32]()
+			cx.local_names = []
+			cx.local_sites = []
+			cx.local_depths = []
+			cx.local_types = []
+			cx.local_mut = []
+			cx.local_temp = []
+			cx.local_is_ptr = []
+			cx.narrowed = Map[String, UInt32]()
+			cx.scope_locals = []
+			cx.moved_locals = Map[UInt32, Bool]()
+			cx.current_ret = TY_STRING
+			cx.current_purity = PURITY_TOTAL
+			cx.loop_depth = 0
+
+			_sid := cx.declare_local("__self", ety, true)
+			sp0 := Span(0, 0, 0)
+			self_g := cx.hir.add_node(HK_LOCAL_GET, ety, 0, 0, sp0.clone())
+			str_h := emit_to_string(cx, self_g, ety, sp0.clone())
+			ret_h := cx.hir.add_node(HK_RETURN, TY_VOID, str_h, 0, sp0.clone())
+			bex := cx.hir.push_extra(ret_h)
+			blk_h := cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 1, sp0.clone())
+			tfid := cx.hir.funcs.length().to_uint32() or 0
+			cx.body_nodes.append(AST_NONE)
+			cx.body_mod_ids.append(0)
+			cx.fn_decl_nodes.append(AST_NONE)
+			cx.fn_substs.append(Map[String, UInt32]())
+			cx.method_fns[tname.clone()] = tfid
+			cx.hir.funcs.append(
+				HirFunc(
+					id: tfid,
+					name: tname,
+					exported: true,
+					is_extern: false,
+					purity: PURITY_TOTAL,
+					param_names: ["__self"],
+					param_types: [ety],
+					ret_type: TY_STRING,
+					local_names: cx.local_names.clone(),
+					local_types: cx.local_types.clone(),
+					local_mut: cx.local_mut.clone(),
+					local_temp: cx.local_temp.clone(),
+					body: blk_h,
+					span: sp0,
+					param_is_var: [true],
+					param_modes: [0],
+					param_defaults: [HIR_NONE],
+					local_is_ptr: cx.local_is_ptr.clone(),
+				)
+			)
+			cx.locals = saved_locals
+			cx.local_names = saved_lnames
+			cx.local_sites = saved_lsites
+			cx.local_depths = saved_ldepths
+			cx.local_types = saved_ltypes
+			cx.local_mut = saved_lmut
+			cx.local_temp = saved_ltemp
+			cx.local_is_ptr = saved_lptr
+			cx.narrowed = saved_narrowed
+			cx.scope_locals = saved_scope_locals
+			cx.moved_locals = saved_moved
+			cx.current_ret = saved_ret
+			cx.current_purity = saved_purity
+			cx.loop_depth = saved_loop
+		}
 
 		imethods := cx.hir.structs[isid.to_int()].iface_methods.clone()
 

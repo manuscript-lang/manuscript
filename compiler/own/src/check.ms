@@ -53,6 +53,7 @@ import (
 	HK_FOR_RANGE,
 	HK_IF,
 	HK_IFACE_BOX,
+	HK_IFACE_TO_STRING,
 	HK_INDIRECT_CALL,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
@@ -2908,6 +2909,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		or tag == HK_STR_CLONE
 		or tag == HK_STR_VIEW_BYTES
 		or tag == HK_INT_TO_STR
+		or tag == HK_IFACE_TO_STRING
 		or tag == HK_LIST_LEN
 		or tag == HK_LIST_CLONE
 		or tag == HK_CAST

@@ -49,6 +49,7 @@ import (
 	MOP_IFACE_CALL,
 	MOP_IFACE_IS,
 	MOP_IFACE_OWN,
+	MOP_IFACE_TO_STRING,
 	MOP_IFACE_UNBOX,
 	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
@@ -193,6 +194,7 @@ import (
 	HK_IF,
 	HK_IFACE_BOX,
 	HK_IFACE_CALL,
+	HK_IFACE_TO_STRING,
 	HK_INDIRECT_CALL,
 	HK_INLINE_SCOPE,
 	HK_INT_LIT,
@@ -4253,6 +4255,18 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		return self.func.emit(self.cur, op, ty, lv, rv, span)
 	}
 
+	if tag == HK_IFACE_TO_STRING {
+		iv := self.lower_expr(hir, hir.lhs(node))
+		return self.func.emit(
+			self.cur,
+			MOP_IFACE_TO_STRING,
+			ty,
+			iv,
+			hir.rhs(node),
+			span,
+		)
+	}
+
 	if (
 		tag == HK_STR_LEN
 		or tag == HK_STR_IS_EMPTY
@@ -5788,12 +5802,81 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		sid := hir.lhs(node)
 		ex := hir.rhs(node).to_int()
 		fc := hir.extra[ex].to_int()
+		st := hir.structs[sid.to_int()]
 		var vals = List[UInt32]()
+		var field_flags = List[UInt32]()
 		var fi = 0
 
 		while fi < fc {
-			vals.append(self.lower_expr(hir, hir.extra[ex + 1 + fi]))
+			fnode := hir.extra[ex + 1 + fi]
+			fv := self.lower_expr(hir, fnode)
+			vals.append(fv)
+
+			if (
+				self.drops_enabled
+				and not self.func.is_terminated(self.cur)
+				and fv != MIR_NONE
+				and fi + 1 < fc
+				and not (
+					fi < st.field_borrows.length()
+					and st.field_borrows[fi]
+				)
+				and not (
+					fi < st.field_is_ptr.length()
+					and st.field_is_ptr[fi]
+				)
+			) {
+				fty := hir.ty(fnode)
+
+				if type_has_close(hir, self.close_fns, fty, 0) {
+					tloc := self.func.add_local(fty)
+					tflag := self.func.add_local(TY_BOOL)
+					self.deferred_init_flags.append(tflag)
+
+					_st := self.func.emit(
+						self.cur,
+						MOP_LOCAL_STORE,
+						TY_VOID,
+						tloc,
+						fv,
+						span.clone(),
+					)
+					tv := self.func.emit(
+						self.cur,
+						MOP_BCONST,
+						TY_BOOL,
+						1,
+						0,
+						span.clone(),
+					)
+					_sf := self.func.emit(
+						self.cur,
+						MOP_LOCAL_STORE,
+						TY_VOID,
+						tflag,
+						tv,
+						span.clone(),
+					)
+					self.pend_local.append(tloc)
+					self.pend_ty.append(fty)
+					self.pend_flag.append(tflag)
+					field_flags.append(tflag)
+				}
+			}
+
 			fi += 1
+		}
+
+		for ff in field_flags {
+			fv0 := self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 0, 0, span.clone())
+			_cf := self.func.emit(
+				self.cur,
+				MOP_LOCAL_STORE,
+				TY_VOID,
+				ff,
+				fv0,
+				span.clone(),
+			)
 		}
 
 		mex := self.func.push_extra(vals.length().to_uint32() or 0)
