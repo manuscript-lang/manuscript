@@ -266,6 +266,8 @@ type Builder {
 	// `promise(...)` HK_CALL nodes bound to a local that does not escape this function:
 	// their closure borrows its captures until awaited instead of moving them.
 	local_promises Set[UInt32] = Set[UInt32]()
+	// `HK_CLOSURE` nodes passed as the entry of a local promise (including via `wrap_arg_pre` temps).
+	local_promise_closures Set[UInt32] = Set[UInt32]()
 	// Nesting depth of value `HK_BLOCK` expressions currently being lowered.
 	value_block_depth Int = 0
 	// Compiler temp locals declared inside value `HK_BLOCK`s during the current
@@ -693,8 +695,12 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 	rhs := self.hir.rhs(id)
 	if rhs == HIR_NONE { return }
 
+	eff_use := if self.local_promise_closures.contains(
+		id
+	) { USE_READ } else { use }
+
 	if self.hir.tag(rhs) != HK_STRUCT_INIT {
-		if use == USE_TAKE {
+		if eff_use == USE_TAKE {
 			self.flow.owned_closures.add(id)
 		}
 		self.operand(rhs, USE_READ)
@@ -734,7 +740,7 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 		if is_fresh_cap { has_fresh_cap = true }
 
 		takes := (
-			use == USE_TAKE
+			eff_use == USE_TAKE
 			and place != NO_PLACE
 			and self.hir.tag(cap) == HK_LOCAL_GET
 			and not self.copies(self.hir.ty(cap))
@@ -750,7 +756,7 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 		}
 	}
 
-	if (use == USE_TAKE or has_fresh_cap) and not has_borrowed_param {
+	if (eff_use == USE_TAKE or has_fresh_cap) and not has_borrowed_param {
 		self.flow.owned_closures.add(id)
 	}
 }
@@ -2840,7 +2846,12 @@ fn mark_loop_captured_promises(
 	}
 }
 
-fn local_promise_calls(hir HirModule, func HirFunc, copies List[Bool]) Set[UInt32] {
+fn local_promise_calls(
+	hir HirModule,
+	func HirFunc,
+	copies List[Bool],
+	var local_closures Set[UInt32],
+) Set[UInt32] {
 	var out = Set[UInt32]()
 	if func.body == HIR_NONE { return out }
 
@@ -3099,6 +3110,25 @@ fn local_promise_calls(hir HirModule, func HirFunc, copies List[Bool]) Set[UInt3
 		}
 	}
 
+	for pcall in out {
+		ex := hir.rhs(pcall).to_int()
+		if hir.extra[ex].to_int() == 0 { continue }
+
+		var arg = hir.extra[ex + 1]
+		while arg != HIR_NONE and hir.tag(arg) == HK_INLINE_SCOPE {
+			arg = hir.rhs(arg)
+		}
+
+		if arg != HIR_NONE and hir.tag(arg) == HK_LOCAL_GET {
+			init := closure_defs.get(hir.lhs(arg))
+			if init != null { arg = init }
+		}
+
+		if arg != HIR_NONE and hir.tag(arg) == HK_CLOSURE {
+			local_closures.add(arg)
+		}
+	}
+
 	return out
 }
 
@@ -3226,7 +3256,9 @@ export fn build(
 		fn_takes: fn_takes.clone(),
 		close_st: close_st,
 	)
-	b.local_promises = local_promise_calls(hir, func, b.flow.copies)
+	var lp_closures = Set[UInt32]()
+	b.local_promises = local_promise_calls(hir, func, b.flow.copies, lp_closures)
+	b.local_promise_closures = lp_closures
 	b.closed_locals = func_closed_locals(hir, func, b.close_of)
 	void b.new_block()
 	void b.new_block()
