@@ -2613,7 +2613,13 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 				return true
 			}
 
-			if self.views[src] or self.root[src] != src {
+			if (
+				self.views[src]
+				or (
+					self.root[src] != src
+					and not self.synthetic(self.root[src])
+				)
+			) {
 				if no_clone {
 					self.err(
 						check_rhs,

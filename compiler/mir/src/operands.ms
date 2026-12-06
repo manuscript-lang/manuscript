@@ -330,6 +330,7 @@ export fn operands_of(f MirFunc, id UInt32) List[UInt32] {
 
 	if is_unary_val_op(op) {
 		out.append(la)
+		if op == MOP_PRINT_STR and rb != 0 { out.append(rb) }
 		return out
 	}
 

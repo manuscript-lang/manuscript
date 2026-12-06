@@ -2155,7 +2155,11 @@ fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
 				self.pos += 1
 			}
 		} else if self.peek() == TK_UNDERSCORE {
+			sp := self.cur_span()
 			self.pos += 1
+			if is_list {
+				items.append(DestructItem(0, 0, idx, true, sp))
+			}
 		} else if is_contextual_name(self.peek()) {
 			first_sp := self.cur_span()
 			first_id := self.intern_advance()

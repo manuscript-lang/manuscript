@@ -1610,6 +1610,8 @@ fn bound_builtin_params(tty UInt32, fname String) List[UInt32]? {
 			or fname == "to_bytes"
 			or fname == "parse_int"
 			or fname == "chars"
+			or fname == "lines"
+			or fname == "reverse"
 		) {
 			return List[UInt32]()
 		}
@@ -10003,11 +10005,26 @@ fn check_entry_probe(
 		return none
 	}
 
-	key_h := coerce_expr(cx, check_expr(cx, ast, key_ast), kt, span.clone())
+	is_map := is_map_ty(bty)
+	var key_h = coerce_expr(cx, check_expr(cx, ast, key_ast), kt, span.clone())
+
+	if not is_map {
+		raw_loc := cx.declare_temp("__if_idx", kt, false)
+		raw_def := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, raw_loc, key_h, span.clone())
+		g0 := cx.hir.add_node(HK_LOCAL_GET, kt, raw_loc, 0, span.clone())
+		g1 := cx.hir.add_node(HK_LOCAL_GET, kt, raw_loc, 0, span.clone())
+		zero := cx.emit_int_lit(TY_INT, 0, span.clone())
+		oob := cx.emit_int_lit(TY_INT, 9223372036854775807, span.clone())
+		is_neg := cx.hir.add_node(HK_CMP_LT, TY_BOOL, g0, zero, span.clone())
+		iex := cx.hir.push_extra(oob)
+		_ie := cx.hir.push_extra(g1)
+		clamped := cx.hir.add_node(HK_IF, kt, is_neg, iex, span.clone())
+		key_h = cx.emit_block_expr(kt, [raw_def, clamped], span.clone())
+	}
+
 	key_loc := cx.declare_temp("__if_key", kt, false)
 	key_def := cx.hir.add_node(HK_LOCAL_DEF, kt, key_loc, key_h, span.clone())
 	key_get := cx.hir.add_node(HK_LOCAL_GET, kt, key_loc, 0, span.clone())
-	is_map := is_map_ty(bty)
 	vty := if is_map {
 		cx.map_val(bty)
 	} else {
@@ -11604,12 +11621,18 @@ fn check_call(
 	argc := ast.extra[ex].to_int()
 
 	if name == "print" {
-		if argc != 1 {
+		if argc != 1 and argc != 2 {
 			cx.report(span.clone(), "MS3000", "print expects 1 argument")
 			return cx.hir.add_node(HK_PRINT, TY_VOID, HIR_NONE, 0, span)
 		}
 
-		arg0 := check_expr(cx, ast, ast.extra[ex + 1])
+		arg0_ast := ast.extra[ex + 1]
+		arg0_val := if ast.tag(arg0_ast) == NK_NAMED_ARG {
+			ast.rhs(arg0_ast)
+		} else {
+			arg0_ast
+		}
+		arg0 := check_expr(cx, ast, arg0_val)
 		aty := cx.hir.ty(arg0)
 		var str_arg = arg0
 
@@ -11618,8 +11641,25 @@ fn check_call(
 			if s != HIR_NONE { str_arg = s }
 		}
 
+		var end_arg UInt32 = 0
+
+		if argc == 2 {
+			arg1_ast := ast.extra[ex + 2]
+			arg1_val := if ast.tag(arg1_ast) == NK_NAMED_ARG {
+				ast.rhs(arg1_ast)
+			} else {
+				arg1_ast
+			}
+			end_arg = coerce_expr(
+				cx,
+				check_expr(cx, ast, arg1_val),
+				TY_STRING,
+				span.clone(),
+			)
+		}
+
 		cx.bump_purity(PURITY_EFFECTFUL)
-		return cx.hir.add_node(HK_PRINT, TY_VOID, str_arg, 0, span)
+		return cx.hir.add_node(HK_PRINT, TY_VOID, str_arg, end_arg, span)
 	}
 
 	if (

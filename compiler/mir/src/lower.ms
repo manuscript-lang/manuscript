@@ -5165,10 +5165,16 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	if tag == HK_PRINT {
 		arg_node := hir.lhs(node)
 		arg_val := self.lower_expr(hir, arg_node)
+		end_node := hir.rhs(node)
+		end_val := if end_node != 0 {
+			self.lower_expr(hir, end_node)
+		} else {
+			0
+		}
 		op := if hir.ty(
 			arg_node
 		) == TY_STRING { MOP_PRINT_STR } else { MOP_PRINT_INT }
-		return self.func.emit(self.cur, op, TY_VOID, arg_val, 0, span)
+		return self.func.emit(self.cur, op, TY_VOID, arg_val, end_val, span)
 	}
 
 	if tag == HK_STRUCT_INIT {

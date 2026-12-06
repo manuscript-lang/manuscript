@@ -860,11 +860,7 @@ export fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span)
 
 export fn check_float32_lit_range(var cx Checker, text String, span Span) Void {
 	parsed := text.replace("_", "").parse_float()
-	if (
-		parsed == null
-		or parsed > 3.4028234663852886e38
-		or parsed < -3.4028234663852886e38
-	) {
+	if parsed == null or parsed.to_float32() == null {
 		cx.report(
 			span.clone(),
 			"MS3070",
