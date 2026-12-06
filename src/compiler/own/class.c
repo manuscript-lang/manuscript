@@ -75,7 +75,7 @@ static MsClass variable_class(MsClassifier *classifier, MsTy ty) {
 static MsClass class_in(MsClassifier *classifier, MsTy ty);
 
 /* A native: a collection holds its elements, so it is a Resource when they are and Move otherwise. A
- * Decimal is a plain word unless held in a collection. */
+ * Decimal or a C pointer (`Ptr`) is a plain word unless held in a collection. */
 static MsClass native_class(MsClassifier *classifier, MsTy ty) {
   const MsTyTable *table = &classifier->program->types;
   bool held = false;
@@ -83,7 +83,7 @@ static MsClass native_class(MsClassifier *classifier, MsTy ty) {
     if (is_closeable(classifier, current)) {
       return MS_CLASS_RESOURCE;
     }
-    if (ms_ty_is(table, current, MS_BUILTIN_Decimal)) {
+    if (ms_ty_is(table, current, MS_BUILTIN_Decimal) || ms_ty_is(table, current, MS_BUILTIN_Ptr)) {
       return held ? MS_CLASS_MOVE : MS_CLASS_COPY;
     }
     const size_t element_at = ms_ty_is(table, current, MS_BUILTIN_Map) ? 1 : 0;

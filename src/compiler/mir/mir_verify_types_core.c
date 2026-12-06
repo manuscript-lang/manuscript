@@ -74,8 +74,9 @@ static const char *mvt_conv(const MvtCx *c) {
   MirTy from = mvt_t(c, 0);
   bool ints = c->has_res && mvt_is_int(c, from) && mvt_is_int(c, c->res);
   bool floats = c->has_res && mvt_is_float(c, from) && mvt_is_float(c, c->res);
-  return mvt_want(ints || floats,
-          "conv takes an int or float and yields another type of the same kind");
+  bool address = c->has_res && from == MIR_PTR && c->res == MIR_UINT64; /* a C pointer's address; never back */
+  return mvt_want(ints || floats || address,
+          "conv takes an int or float and yields another type of the same kind, or a pointer and yields its UInt64 address");
 }
 
 static const char *mvt_inarrow_opt(const MvtCx *c) {

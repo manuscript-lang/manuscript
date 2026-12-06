@@ -1,6 +1,6 @@
-// Which types copy: scalars, data records, and enums whose cases carry nothing. The one
-// rule the ownership walk and drop placement both ask; a copy is never moved or
-// dropped.
+// Which types copy: scalars, data records, C pointers, and enums whose cases carry
+// nothing. The one rule the ownership walk and drop placement both ask; a copy is
+// never moved or dropped.
 import (
 	HirModule from "@hir/hir.ms",
 	TY_BOOL,
@@ -48,7 +48,11 @@ fn type_copies_depth(hir HirModule, ty UInt32, depth Int) Bool {
 
 	if is_struct_ty(ty) {
 		st := hir.structs[struct_idx(ty)]
-		if st.is_word or st.is_iface { return false }
+		if st.is_iface { return false }
+
+		// A runtime object held as one word moves; a C pointer (`Ptr`) is an address
+		// and copies.
+		if st.is_word { return st.is_c_ptr }
 		if st.is_data { return true }
 		if st.field_borrows.any(b => b) { return false }
 		if st.field_types.is_empty() { return true }

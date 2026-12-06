@@ -81,10 +81,10 @@ An extern declared outside the standard library (`Module.is_stdlib`, as `is_user
 | Name | Meaning |
 | --- | --- |
 | `CChar`, `CShort`, `CInt`, `CLong`, `CLongLong`, `CSize`, `CSSize`, `CUInt`, ... | distinct number types (not aliases) whose width and sign follow the target; converted only with `.to_int()`, `CLong.from(...)!` and friends, so code that type-checks on one target type-checks on all |
-| `Ptr[T]` | raw address; copies; never dropped; may be null (`.is_null()`, `null_ptr[T]()`) |
+| `Ptr[T]` | raw address; copies; never dropped; may be null (`.is_null()`, `null_ptr[T]()`); no constructor; `.address() UInt64` with no way back; its operations are instructions, so they are called, never taken as function values |
 | `.read() T`, `.write(value T)`, `.at(index Int) Ptr[T]` | load, store, offset by elements; `T` a C type. There is no cast: a pointer's type never changes |
 | `.load_acquire()`, `.store_release(v)`, `.fetch_add(v)` on integer `Ptr` | atomics (io_uring rings, flags shared with C threads) |
-| `pointer_to(var place T) &Ptr[T]` | address of a C-typed local, field or extern global |
+| `pointer_to(var place T) &Ptr[T]` | address of a C-typed local, field or extern global; written only as an argument of the call that uses it, because a `var` place is lent through a slot for one call (found implementing stage 1b) |
 | `fn hold Bytes.pointer() &Ptr[UInt8]`, `fn hold List[T].pointer() &Ptr[T]`, `var` forms | element address for C buffers, `T` a C type; empty is null |
 | `CStr`, `c_str(text String) CStr!`, `fn hold CStr.pointer() &Ptr[CChar]` | owned NUL-terminated copy; an interior NUL is an error naming the offset |
 | `text_at(p Ptr[CChar]) String!` | copies a C string; null or not UTF-8 is an error; C memory untouched |

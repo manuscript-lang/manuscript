@@ -661,6 +661,9 @@ MirValue fn_builtin_call(LowerFn *fn, const MsCall *call, const MirValue *args, 
 }
 
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret) {
+  if (fn_is_c_function(fn, id)) {
+    return fn_c_function(fn, id, ret);
+  }
   const MsSymbol *symbol = &fn->cx->program->symbols.ptr[id];
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_append_text(&text, "msrt_");
@@ -871,6 +874,10 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   }
   const MsSpan operation = declared != NULL ? ms_names_span(fn->cx->program->names, declared->source->func.name)
                                             : ms_names_span(fn->cx->program->names, callee->u.member.name);
+  const MsTy read = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee->u.member.left), fn->subst.vars, fn->subst.args, fn->subst.count);
+  if (ms_ty_is(declared_types, read, MS_BUILTIN_Ptr)) {
+    return fn_ptr_operation(fn, read, operation, args, call->arg_count, ret); /* a C pointer's own instructions */
+  }
   /* A copy is the language's own `clone`, which the optimizer sees through (a copy of a last use becomes a move). */
   if (call->arg_count == 1 && ret == mir_b_ty(&fn->b, args[0]) && ms_span_is_text(operation, "clone") &&
       mir_needs_drop(fn->cx->module, ret)) {

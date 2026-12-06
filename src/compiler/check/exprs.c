@@ -251,6 +251,9 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     if (ref.kind == MS_REF_CONSTANT) {
       return body_constant_type(body, symbol);
     }
+    if (body_is_c_function(body, symbol) && !body->quiet && body_reports(body)) {
+      body_report_c_value(body, expr->pos, ms_names_span(body->program->names, name));
+    }
     const MsTy value = generic_as_value(body, symbol, expected);
     uint32_t home = 0;
     const MsParams *declared = symbol->kind == MS_SYMBOL_FN ? body_function_params(body, expr, value, &home) : NULL;
@@ -458,6 +461,10 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (found.len != 0) {
     ty = body_bound_method_type(body, &found.ptr[0], receiver);
     body_set_ref(body, expr->id, body_method_ref(&found.ptr[0], receiver));
+    if (ms_ty_is(&body->program->types, receiver, MS_BUILTIN_Ptr) && body_method_ref(&found.ptr[0], receiver).kind == MS_REF_NATIVE &&
+        !body->quiet && body_reports(body)) {
+      body_report_c_value(body, expr->pos, ms_names_span(body->program->names, expr->u.member.name));
+    }
     if (found.ptr[0].entry != NULL && found.ptr[0].entry->source->mutating && !body->quiet && body_reports(body)) {
       const MsExpr *root = expr->u.member.left; /* a temporary receiver has no variable to share */
       const MsLocal *home = root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
@@ -632,6 +639,9 @@ static bool explicit_function_value(Body *body, const MsExpr *expr, MsTy *ty) {
   MsTyList args = {0};
   for (uint32_t index = 0; index < expr->u.apply.types.len; index++) {
     ms_ty_list_push(&args, resolver_type(&body->resolver, expr->u.apply.types.ptr[index]));
+  }
+  if (body_is_c_function(body, symbol) && !body->quiet && body_reports(body)) {
+    body_report_c_value(body, expr->pos, ms_names_span(body->program->names, symbol->name));
   }
   const MsRef ref = body_symbol_ref(body, symbol);
   body_set_ref(body, expr->u.apply.left->id, ref);

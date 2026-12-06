@@ -106,6 +106,9 @@ fn data_walk(var cx Checker, ty UInt32, path String, seen List[UInt32]) DataBloc
 			)
 		}
 
+		if st.is_foreign {
+			return blocker(ty, "a C pointer", "send the values it points at", path)
+		}
 		if st.is_opaque {
 			return blocker(
 				ty,

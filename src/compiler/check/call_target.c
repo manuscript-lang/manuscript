@@ -250,6 +250,9 @@ static bool name_target(Body *body, const MsExpr *callee, MsTy expected, Target 
   }
   if (symbol != NULL) {
     body_set_ref(body, callee->id, body_symbol_ref(body, symbol));
+    if (symbol->kind == MS_SYMBOL_TYPE) {
+      body_check_c_construct(body, callee->pos, symbol->ty);
+    }
     return symbol_target(body, symbol, target);
   }
   MsTy owner = MS_TY_NONE;
@@ -331,6 +334,7 @@ static bool method_target(Body *body, const MsExpr *callee, MsTy receiver, Targe
     target->sig = match->ty;
     target->receiver = callee->u.member.left;
     target->ref = body_method_ref(match, receiver);
+    body_check_ptr_access(body, callee, receiver);
     if (match->entry != NULL) {
       target->ast = &match->entry->source->func.params;
       target->ast_module = match->entry->module;

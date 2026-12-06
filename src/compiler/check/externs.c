@@ -1,11 +1,11 @@
 /* compiler/check/externs.c: the signature of a user `extern fn`, which crosses the native ABI.
  *
- * Parameters and results are sized numbers, Bool, String, Bytes, `extern type`s the program declares and Lists of
- * them; a parameter may also be a function of those, and a result a Result whose error is a code/message
+ * Parameters and results are sized numbers, Bool, String, Bytes, C pointers (`Ptr[T]` of @std/c.ms), `extern type`s
+ * the program declares and Lists of them; a parameter may also be a function of those, and a result a Result whose error is a code/message
  * alternative. */
 #include "compiler/check/body.h"
 
-static const char *const CROSSES = "sized numbers, Bool, String, Bytes, extern types this program declares, and Lists of them";
+static const char *const CROSSES = "sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, and Lists of them";
 static const size_t MAX_CALLBACK_PARAMS = 6;
 
 /* An `extern type` declared outside the standard library. */
@@ -16,11 +16,12 @@ static bool user_extern(const Body *body, MsTy ty) {
          ms_check_is_user_module(body->program, body->program->symbols.ptr[def->symbol].module);
 }
 
-static bool crosses_element(const Body *body, MsTy ty) {
-  static const char *const SCALARS[] = {"Int",    "Int8",   "Int16",  "Int32",   "Int64", "UInt8", "UInt16",
-                                        "UInt32", "UInt64", "Float",  "Float32", "Bool",  "String"};
+/* A value C holds in memory: a sized number, Int, Float, Bool or a C pointer. */
+static bool c_value(const Body *body, MsTy ty) {
+  static const char *const SCALARS[] = {"Int",    "Int8",   "Int16", "Int32",   "Int64", "UInt8",
+                                        "UInt16", "UInt32", "UInt64", "Float", "Float32", "Float64", "Bool"};
   const MsTyTable *types = &body->program->types;
-  if (ms_ty_is(types, ty, MS_BUILTIN_Bytes) || user_extern(body, ty)) {
+  if (ms_ty_is(types, ty, MS_BUILTIN_Ptr)) {
     return true;
   }
   const MsSpan name = ms_names_span(body->program->names, ms_ty_row(types, ty)->id);
@@ -30,6 +31,12 @@ static bool crosses_element(const Body *body, MsTy ty) {
     }
   }
   return false;
+}
+
+static bool crosses_element(const Body *body, MsTy ty) {
+  const MsTyTable *types = &body->program->types;
+  return c_value(body, ty) || ms_ty_is(types, ty, MS_BUILTIN_String) || ms_ty_is(types, ty, MS_BUILTIN_Bytes) ||
+         user_extern(body, ty);
 }
 
 static bool crosses_native(const Body *body, MsTy ty) {
@@ -173,7 +180,7 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
       ms_strbuild_append_text(&text, " has type ");
       type_name(body, &text, ty);
       ms_strbuild_append_text(&text, ", which cannot cross the native boundary; an extern takes sized numbers, Bool, "
-                                     "String, Bytes, extern types this program declares, Lists of them, and functions of "
+                                     "String, Bytes, Ptr, extern types this program declares, Lists of them, and functions of "
                                      "them");
       report(body, param->pos, text);
     } else {
@@ -184,4 +191,57 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
   if (func->result != NULL && result != MS_TY_NONE && !holds_invalid(types, result, 6)) {
     check_result(body, func, result);
   }
+}
+
+void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
+  const MsTyTable *types = &body->program->types;
+  if (!ms_ty_is(types, receiver, MS_BUILTIN_Ptr) || ms_ty_arg_count(types, receiver) != 1) {
+    return;
+  }
+  const MsSpan operation = ms_names_span(body->program->names, callee->u.member.name);
+  const MsTy element = ms_ty_args(types, receiver)[0];
+  if ((!ms_span_is_text(operation, "read") && !ms_span_is_text(operation, "write") && !ms_span_is_text(operation, "at")) ||
+      c_value(body, element)) {
+    return;
+  }
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append_text(&text, "Ptr.");
+  ms_strbuild_append(&text, operation);
+  ms_strbuild_append_text(&text, " needs a pointer to a value C holds in memory (a sized number, Int, Float, Bool or "
+                                 "Ptr), but ");
+  ms_ty_show(&text, body->program->names, types, receiver);
+  ms_strbuild_append_text(&text, " points at ");
+  ms_ty_show(&text, body->program->names, types, element);
+  report(body, callee->pos, text);
+}
+
+void body_report_c_value(Body *body, MsPos pos, MsSpan name) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append_text(&text, "`");
+  ms_strbuild_append(&text, name);
+  ms_strbuild_append_text(&text, "` is an operation of @std/c.ms that compiles to machine instructions, not a function "
+                                 "value; call it, or call it inside a closure");
+  report(body, pos, text);
+}
+
+bool body_is_c_function(const Body *body, const MsSymbol *symbol) {
+  const MsCheckProgram *program = body->program;
+  return symbol->kind == MS_SYMBOL_FN && symbol->decl != NULL && symbol->decl->kind == MS_D_FN &&
+         symbol->decl->u.fn.bodiless &&
+         ms_span_is_text(ms_names_span(program->names, program->modules.ptr[symbol->module].id), "@std/c.ms");
+}
+
+void body_check_c_construct(Body *body, MsPos pos, MsTy ty) {
+  const MsDef *def = body_def(body, ty);
+  const bool c_pointer = ms_ty_is(&body->program->types, ty, MS_BUILTIN_Ptr) ||
+                         (def != NULL && ms_ty_kind(&body->program->types, ty) == MS_TY_NATIVE &&
+                          ms_check_is_user_module(body->program, body->program->symbols.ptr[def->symbol].module));
+  if (!c_pointer || body->quiet || !body_reports(body)) {
+    return;
+  }
+  MsStrBuild text = ms_strbuild_new();
+  type_name(body, &text, ty);
+  ms_strbuild_append_text(&text, " is a C pointer and has no constructor: an extern returns it, and null_ptr[T]() is "
+                                 "the null Ptr");
+  report(body, pos, text);
 }
