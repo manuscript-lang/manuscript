@@ -397,6 +397,12 @@ fn load_project_opts(
 
 	if canon.ends_with("ms.toml") {
 		collect_manifest_seeds(load_manifest(canon)?, include_tests, seeds)?
+	} else if exists(join([canon.clone(), "ms.toml"])).get_or(false) {
+		collect_manifest_seeds(
+			load_manifest(join([canon.clone(), "ms.toml"]))?,
+			include_tests,
+			seeds,
+		)?
 	} else {
 		seeds.append(canon.clone())
 	}
