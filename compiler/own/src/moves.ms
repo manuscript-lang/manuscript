@@ -522,14 +522,19 @@ fn collect_nested_promise_args(
 
 	if tag == HK_LIST_LIT {
 		ex := hir.lhs(node).to_int()
-		cnt := hir.rhs(node).to_int()
+		cnt := hir.extra[ex].to_int()
 		for i in 0..cnt {
-			collect_nested_promise_args(hir, hir.extra[ex + i], local_inits, out)
+			collect_nested_promise_args(hir, hir.extra[ex + 1 + i], local_inits, out)
 		}
 		return
 	}
 
-	if tag == HK_LIST_APPEND or tag == HK_WHILE or tag == HK_NULLABLE_OR {
+	if tag == HK_LIST_APPEND {
+		collect_nested_promise_args(hir, hir.rhs(node), local_inits, out)
+		return
+	}
+
+	if tag == HK_WHILE or tag == HK_NULLABLE_OR {
 		collect_nested_promise_args(hir, hir.lhs(node), local_inits, out)
 		collect_nested_promise_args(hir, hir.rhs(node), local_inits, out)
 		return
