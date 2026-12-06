@@ -3860,7 +3860,8 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 		iv := self.lower_expr(hir, hir.rhs(node))
 		res := self.func.emit(self.cur, MOP_LIST_GET, ty, lv, iv, span.clone())
-		return self.after_call(hir, node, res, span)
+		out := self.after_call(hir, node, res, span.clone())
+		return self.keep_copy(node, out, span)
 	}
 
 	if tag == HK_LIST_CLEAR {
@@ -4801,7 +4802,8 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 		ety := ty - MIR_TY_NULLABLE_BASE
 		ev := self.func.emit(self.cur, MOP_LIST_GET, ety, lv, pos, span.clone())
-		wv := self.func.emit(self.cur, MOP_NULLABLE_WRAP, ty, ev, 0, span.clone())
+		ev_out := self.keep_copy(node, ev, span.clone())
+		wv := self.func.emit(self.cur, MOP_NULLABLE_WRAP, ty, ev_out, 0, span.clone())
 		_sh := self.func.emit(
 			self.cur,
 			MOP_LOCAL_STORE,
