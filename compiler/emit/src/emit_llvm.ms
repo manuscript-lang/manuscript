@@ -3744,28 +3744,45 @@ fn find_concrete_method(module MirModule, name String) Int {
 // Every `alloca` of a function body moves to its entry block, where LLVM can promote
 // it to a register and where a loop does not grow the stack with each pass.
 fn hoist_allocas(var lines List[String], at, from Int) Void {
-	var hoisted = List[String]()
-	var kept = List[String]()
+	n := lines.length()
+	var alloca_idx = List[Int]()
 
-	for k in from..lines.length() {
-		ln := lines[k].clone()
-
+	for k in from..n {
+		ln := lines[k]
 		if ln.starts_with("  %") and ln.contains(" = alloca ") {
-			hoisted.append(ln)
-		} else {
-			kept.append(ln)
+			alloca_idx.append(k)
 		}
 	}
 
-	if hoisted.is_empty() { return }
+	h := alloca_idx.length()
+	if h == 0 { return }
 
+	hoisted := alloca_idx.map(k => lines[k].clone())
 	middle := (at..from).map(k => lines[k].clone())
-	while lines.length() > at {
-		_d := lines.pop()
+
+	// Move non-alloca body lines right into `[from + h .. n)`, leaving lines past the
+	// last alloca untouched in place.
+	var write = n - 1
+	var ai = h - 1
+	var k = n - 1
+
+	while k >= from {
+		if ai >= 0 and k == alloca_idx[ai] {
+			ai -= 1
+		} else {
+			if write != k { lines[write] = lines[k].clone() }
+			write -= 1
+		}
+
+		k -= 1
 	}
-	lines.extend(hoisted)
-	lines.extend(middle)
-	lines.extend(kept)
+
+	for mi in 0..middle.length() {
+		lines[at + h + mi] = middle[mi].clone()
+	}
+	for hi in 0..h {
+		lines[at + hi] = hoisted[hi].clone()
+	}
 }
 
 fn has_mir_func(module MirModule, name String) Bool {
@@ -4117,6 +4134,7 @@ type DebugMeta {
 	site_seq Int
 	use_file_map Bool = false
 	file_map Map[Int, Int] = Map[Int, Int]()
+	file_str_offs Map[Int, UInt32] = Map[Int, UInt32]()
 }
 
 fn span_line(module MirModule, file_id, offset UInt32) Int {
@@ -4153,6 +4171,15 @@ fn var DebugMeta.intern_str(text String) UInt32 {
 	self.str_bytes.append(llvm_escape_bytes(text))
 	self.str_bytes.append("\\00")
 	self.str_len += text.length() + 1
+	return off
+}
+
+fn var DebugMeta.intern_source_file(module MirModule, fi Int) UInt32 {
+	cached := self.file_str_offs.get(fi)
+	if cached != null { return cached }
+
+	off := self.intern_str(display_source_file(module.source_files[fi]))
+	self.file_str_offs[fi] = off
 	return off
 }
 
@@ -4456,88 +4483,111 @@ fn emit_func_with_dbg(
 			emit_inst(ctx, module, f, str_idx, id, lines, next_is_unwind)
 
 			if sp_id != 0 {
-				var inner_scope = mir_scope_of(f, id).to_int()
-				var sp = f.spans[id.to_int()].clone()
-				var steps = 0
-
-				while (
-					inner_scope > 0
-					and inner_scope <= f.scopes.length()
-					and steps < f.scopes.length()
-					and is_trace_hidden_adapter(
-						f.scopes[inner_scope - 1].name
-					)
-				) {
-					sp = f.scopes[inner_scope - 1].call.clone()
-					inner_scope = f.scopes[inner_scope - 1].parent.to_int()
-					steps += 1
-				}
-
-				line_scope := if inner_scope >= 0 and inner_scope < scope_map.length() {
-					scope_map[inner_scope]
-				} else {
-					0
-				}
-				synthetic := (
-					is_synthetic_span(sp.file, sp.start, sp.end)
-					or (line_scope == 0 and in_adapter)
-				)
-				line := if synthetic { 0 } else { span_line(module, sp.file, sp.start) }
-				fi := sp.file.to_int()
-				file_off := if (
-					not synthetic
-					and fi >= 0
-					and fi < module.source_files.length()
-				) {
-					dbg.intern_str(display_source_file(module.source_files[fi]))
-				} else {
-					4294967295
-				}
-				sfx := dbg.loc_suffix(sp_id, line)
-				var has_call = false
-				var trap_lbl = ""
+				var any_call = false
 
 				for k in before..lines.length() {
-					ln := lines[k].clone()
-					if ln == f"trap{id}:" or ln == f"sa_slow{id}:" {
-						trap_lbl = ln.slice(0, ln.length() - 1)
-					}
-
-					if is_call_line(ln) {
-						lines[k] = f"{ln}{sfx}"
-						if is_non_intrinsic_call(ln) { has_call = true }
+					if is_call_line(lines[k]) {
+						any_call = true
+						break
 					}
 				}
 
-				if has_call {
-					if not trap_lbl.is_empty() {
-						dbg.add_line(
-							f"  %MsLineEntry \{ ptr blockaddress({fn_sym}, %{trap_lbl}), i32 {line}, i32 {file_off} \}",
-							line_scope,
+				if any_call {
+					var inner_scope = mir_scope_of(f, id).to_int()
+					var sp = f.spans[id.to_int()].clone()
+					var steps = 0
+
+					while (
+						inner_scope > 0
+						and inner_scope <= f.scopes.length()
+						and steps < f.scopes.length()
+						and is_trace_hidden_adapter(
+							f.scopes[inner_scope - 1].name
 						)
-					} else if (
-						file_off != last_loc_file
-						or line != last_loc_line
-						or line_scope != last_loc_scope
 					) {
-						last_loc_file = file_off
-						last_loc_line = line
-						last_loc_scope = line_scope
+						sp = f.scopes[inner_scope - 1].call.clone()
+						inner_scope = f.scopes[inner_scope - 1].parent.to_int()
+						steps += 1
+					}
 
-						site := dbg.site_seq
-						dbg.site_seq += 1
-
-						tail := (before..lines.length()).map(k => lines[k].clone())
-						while lines.length() > before {
-							_d := lines.pop()
-						}
-						lines.append(f"  br label %ms_loc_{site}")
-						lines.append(f"ms_loc_{site}:")
-						lines.append_all(tail)
-						dbg.add_line(
-							f"  %MsLineEntry \{ ptr blockaddress({fn_sym}, %ms_loc_{site}), i32 {line}, i32 {file_off} \}",
-							line_scope,
+					line_scope := if inner_scope >= 0 and inner_scope < scope_map.length() {
+						scope_map[inner_scope]
+					} else {
+						0
+					}
+					synthetic := (
+						is_synthetic_span(
+							sp.file,
+							sp.start,
+							sp.end,
 						)
+						or (line_scope == 0 and in_adapter)
+					)
+					line := if synthetic {
+						0
+					} else {
+						span_line(module, sp.file, sp.start)
+					}
+					sfx := dbg.loc_suffix(sp_id, line)
+					var has_call = false
+					var trap_lbl = ""
+
+					for k in before..lines.length() {
+						if lines[k].ends_with(":") {
+							ln := lines[k]
+							if ln == f"trap{id}:" or ln == f"sa_slow{id}:" {
+								trap_lbl = ln.slice(0, ln.length() - 1)
+							}
+							continue
+						}
+
+						if is_call_line(lines[k]) {
+							if is_non_intrinsic_call(lines[k]) { has_call = true }
+							lines[k] = f"{lines[k]}{sfx}"
+						}
+					}
+
+					if has_call {
+						fi := sp.file.to_int()
+						file_off := if (
+							not synthetic
+							and fi >= 0
+							and fi < module.source_files.length()
+						) {
+							dbg.intern_source_file(module, fi)
+						} else {
+							4294967295
+						}
+
+						if not trap_lbl.is_empty() {
+							dbg.add_line(
+								f"  %MsLineEntry \{ ptr blockaddress({fn_sym}, %{trap_lbl}), i32 {line}, i32 {file_off} \}",
+								line_scope,
+							)
+						} else if (
+							file_off != last_loc_file
+							or line != last_loc_line
+							or line_scope != last_loc_scope
+						) {
+							last_loc_file = file_off
+							last_loc_line = line
+							last_loc_scope = line_scope
+
+							site := dbg.site_seq
+							dbg.site_seq += 1
+
+							tail := (before..lines.length()).map(k => lines[k].clone())
+							while lines.length() > before {
+								_d := lines.pop()
+							}
+							lines.append(f"  br label %ms_loc_{site}")
+							lines.append(f"ms_loc_{site}:")
+							lines.append_all(tail)
+							dbg.add_line(
+								f"  %MsLineEntry \{ ptr blockaddress({fn_sym}, %ms_loc_{site}), i32 {line}, i32 {file_off} \}",
+								line_scope,
+							)
+						}
 					}
 				}
 			}
@@ -4705,53 +4755,71 @@ fn emit_llvm_prelude_decls(uses_runtime Bool, var lines List[String]) Void {
 	lines.append("@msrt_desc_float32 = external constant %MsTypeDesc")
 }
 
-// Emits only the prelude type definitions and referenced `@symbol` declarations for a
-// multi-CGU unit so per-file units do not repeat ~130 unused runtime `declare`s.
-fn emit_llvm_prelude_decls_for(
-	uses_runtime Bool,
-	body String,
-	var lines List[String],
-) Void {
+type PreludeEntry {
+	sym, line String
+}
+
+// Precomputes the prelude type definitions and `(bare_sym, decl_line)` pairs once per
+// multi-CGU compilation so each CGU emits referenced declarations in O(1) per entry.
+fn build_prelude_table(uses_runtime Bool) List[PreludeEntry] {
 	var all = List[String]()
 	emit_llvm_prelude_decls(uses_runtime, all)
 
+	var table = List[PreludeEntry]()
+
 	for line in all {
 		if line.starts_with("%") {
-			lines.append(line.clone())
+			table.append(PreludeEntry("", line.clone()))
 			continue
 		}
 
 		at := line.index_of("@")
 
 		if at == null {
-			lines.append(line.clone())
+			table.append(PreludeEntry("", line.clone()))
 			continue
 		}
 
-		rest := line.slice(at, line.length())
+		rest := line.slice(at + 1, line.length())
 		paren := rest.index_of("(")
 		space := rest.index_of(" ")
 		var end = rest.length()
 		if paren != null and paren < end { end = paren }
 		if space != null and space < end { end = space }
+		table.append(PreludeEntry(rest.slice(0, end), line.clone()))
+	}
 
-		sym := rest.slice(0, end)
-		if body.contains(sym) {
-			lines.append(line.clone())
+	return table
+}
+
+// Emits only the prelude type definitions and referenced `@symbol` declarations for a
+// multi-CGU unit so per-file units do not repeat ~130 unused runtime `declare`s.
+fn emit_llvm_prelude_decls_from_syms(
+	table List[PreludeEntry],
+	syms IrSymIndex,
+	var lines List[String],
+) Void {
+	for entry in table {
+		if entry.sym.is_empty() or syms.all.contains(entry.sym) {
+			lines.append(entry.line.clone())
 		}
 	}
 }
 
-fn emit_native_closure_helpers(body String, always Bool, var lines List[String]) Void {
+fn emit_native_closure_helpers(
+	syms IrSymIndex,
+	always Bool,
+	var lines List[String],
+) Void {
 	if (
 		not always
-		and not body.contains("@.ms_native_closure_")
-		and not body.contains("@.ms_cmp_str")
+		and not syms.has_native_closure
+		and not syms.all.contains(".ms_cmp_str")
 	) {
 		return
 	}
 
-	if always or body.contains("@.ms_native_closure_drop") {
+	if always or syms.all.contains(".ms_native_closure_drop") {
 		lines.append("define internal void @.ms_native_closure_drop(ptr %obj) {")
 		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
 		lines.append("  %ep = load ptr, ptr %epp")
@@ -4770,11 +4838,7 @@ fn emit_native_closure_helpers(body String, always Bool, var lines List[String])
 		lines.append("}")
 	}
 
-	if (
-		always
-		or body.contains("@.ms_native_closure_run,")
-		or body.contains("@.ms_native_closure_run ")
-	) {
+	if always or syms.all.contains(".ms_native_closure_run") {
 		lines.append("define internal i64 @.ms_native_closure_run(ptr %obj, i64 %id) {")
 		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
 		lines.append("  %fp = load ptr, ptr %fpp")
@@ -4788,7 +4852,7 @@ fn emit_native_closure_helpers(body String, always Bool, var lines List[String])
 		lines.append("}")
 	}
 
-	if always or body.contains("@.ms_native_closure_run_pair") {
+	if always or syms.all.contains(".ms_native_closure_run_pair") {
 		lines.append(
 			"define internal i8 @.ms_native_closure_run_pair(ptr %obj, i64 %a0, i64 %a1, i64 %b0, i64 %b1) {"
 		)
@@ -4811,7 +4875,7 @@ fn emit_native_closure_helpers(body String, always Bool, var lines List[String])
 		lines.append("}")
 	}
 
-	if always or body.contains("@.ms_native_closure_run_entry") {
+	if always or syms.all.contains(".ms_native_closure_run_entry") {
 		lines.append(
 			"define internal i8 @.ms_native_closure_run_entry(ptr %obj, i64 %a0, i64 %a1, i64 %b0, i64 %b1, i8 %dir, i8 %link) {"
 		)
@@ -4838,7 +4902,7 @@ fn emit_native_closure_helpers(body String, always Bool, var lines List[String])
 		lines.append("}")
 	}
 
-	if always or body.contains("@.ms_cmp_str") {
+	if always or syms.all.contains(".ms_cmp_str") {
 		lines.append("define internal i64 @.ms_cmp_str(ptr %env, ptr %a, ptr %b) {")
 		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
 		lines.append("  ret i64 %r")
@@ -4885,6 +4949,7 @@ fn emit_extern_func_decl(
 	ctx EmitCtx,
 	module MirModule,
 	f MirFunc,
+	base_declared Map[String, Bool],
 	var declared Map[String, Bool],
 	var lines List[String],
 ) Void {
@@ -4894,7 +4959,11 @@ fn emit_extern_func_decl(
 	} else {
 		native_symbol(f.name)
 	}
-	if declared.contains(symbol) or (kinds.is_empty() and f.name.contains("__")) { return }
+	if (
+		base_declared.contains(symbol)
+		or declared.contains(symbol)
+		or (kinds.is_empty() and f.name.contains("__"))
+	) { return }
 
 	declared[symbol.clone()] = true
 
@@ -5321,7 +5390,7 @@ export fn emit_llvm_ir(module MirModule) String {
 			"@.ms_err_prefix = private unnamed_addr constant [7 x i8] c\"error: \""
 		)
 		lines.append("@.ms_err_nl = private unnamed_addr constant [1 x i8] c\"\\0A\"")
-		emit_native_closure_helpers("", true, lines)
+		emit_native_closure_helpers(IrSymIndex(), true, lines)
 		lines.extend(probe_definitions(module))
 		lines.append(
 			"@.desc_i8 = private unnamed_addr constant %MsTypeDesc { i32 1, i32 1, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
@@ -5494,7 +5563,8 @@ export fn emit_llvm_ir(module MirModule) String {
 
 	var has_main = false
 	var main_ret UInt32 = MIR_TY_VOID
-	var declared = runtime_declared_set()
+	base_declared := runtime_declared_set()
+	var declared = Map[String, Bool]()
 
 	if libc_allocator {
 		declared["malloc"] = true
@@ -5505,7 +5575,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		f := module.funcs[f_idx]
 
 		if f.is_extern {
-			emit_extern_func_decl(ctx, module, f, declared, lines)
+			emit_extern_func_decl(ctx, module, f, base_declared, declared, lines)
 			continue
 		}
 
@@ -5526,9 +5596,10 @@ export fn emit_llvm_ir(module MirModule) String {
 	if module.uses_runtime {
 		emit_type_descs(ctx, module, lines)
 
-		body := lines.join("\n")
-		emit_scalar_cmps(body, lines)
-		emit_sort_thunks(ctx, module, body, lines)
+		var syms = IrSymIndex()
+		syms.scan_lines(lines, 0)
+		emit_scalar_cmps(syms, lines)
+		emit_sort_thunks(ctx, module, syms, lines)
 		emit_generated_sorts(ctx, module, (0..module.funcs.length()).map(i => i), lines)
 	}
 
@@ -5581,27 +5652,86 @@ fn is_llvm_sym_byte(b Int) Bool {
 	)
 }
 
-// Extracts unique LLVM symbol names (without leading `@`) starting with `prefix`
-// (which includes the leading `@`), returned in sorted order.
-fn scan_prefixed_syms(text, prefix String) List[String] {
-	if not text.contains(prefix) { return [] }
+// Single-pass index of `@symbol` tokens referenced across emitted LLVM IR lines,
+// bucketed by prefix so each CGU avoids repeated whole-IR joins, splits, and scans.
+type IrSymIndex {
+	all Set[String] = Set[String]()
+	arg_syms Set[String] = Set[String]()
+	td Set[String] = Set[String]()
+	vt Set[String] = Set[String]()
+	sh Set[String] = Set[String]()
+	jtc Set[String] = Set[String]()
+	drop Set[String] = Set[String]()
+	fn_syms Set[String] = Set[String]()
+	eu Set[String] = Set[String]()
+	has_cmp, has_sortcmp, has_native_closure Bool = false
+}
 
-	stem := prefix.slice(1, prefix.length())
-	parts := text.split(prefix)
-	var found = Set[String]()
+fn var IrSymIndex.scan_line(ln String) Void {
+	raw := ln.view_bytes()
+	n := raw.length()
+	var i = 0
 
-	for pi in 1..parts.length() {
-		raw := parts[pi].view_bytes()
-		var end = 0
-		while end < raw.length() and is_llvm_sym_byte(raw.get(end).to_int()) {
+	while i < n {
+		at := raw.index_of_byte(64, i)
+		if at == null { return }
+
+		start := at + 1
+		var end = start
+		while end < n and is_llvm_sym_byte(raw.get(end).to_int()) {
 			end += 1
 		}
-		if end > 0 {
-			found.add(f"{stem}{parts[pi].slice(0, end)}")
-		}
-	}
 
-	var out = found.values()
+		if end > start {
+			sym := ln.slice(start, end)
+			b0 := raw.get(start).to_int()
+			if b0 == 46 and end < n and raw.get(end).to_int() == 44 {
+				self.arg_syms.add(sym.clone())
+			}
+
+			if not self.all.contains(sym) {
+				self.all.add(sym.clone())
+
+				if b0 == 109 {
+					if sym.starts_with("ms_fn_") and sym.length() > 6 {
+						self.fn_syms.add(sym)
+					} else if sym.starts_with("ms_td_") and sym.length() > 6 {
+						self.td.add(sym)
+					} else if sym.starts_with("ms_drop_") and sym.length() > 8 {
+						self.drop.add(sym)
+					} else if sym.starts_with("ms_vt_") and sym.length() > 6 {
+						self.vt.add(sym)
+					} else if sym.starts_with("ms_sh_") and sym.length() > 6 {
+						self.sh.add(sym)
+					} else if sym.starts_with("ms_jtc_") and sym.length() > 7 {
+						self.jtc.add(sym)
+					}
+				} else if b0 == 46 {
+					if sym.starts_with(".enum_unit.") and sym.length() > 11 {
+						self.eu.add(sym)
+					} else if sym.starts_with(".ms_cmp_") {
+						self.has_cmp = true
+					} else if sym.starts_with(".sortcmp.") {
+						self.has_sortcmp = true
+					} else if sym.starts_with(".ms_native_closure_") {
+						self.has_native_closure = true
+					}
+				}
+			}
+		}
+
+		i = end
+	}
+}
+
+fn var IrSymIndex.scan_lines(lines List[String], from Int) Void {
+	for k in from..lines.length() {
+		self.scan_line(lines[k])
+	}
+}
+
+fn sorted_set(s Set[String]) List[String] {
+	var out = s.values()
 	out.sort((a, b) => a.compare(b))
 	return out
 }
@@ -5807,6 +5937,8 @@ fn emit_worker_cgu_ir(
 	plan MirCguPlan,
 	cgu MirCgu,
 	sym_to_fidx Map[String, Int],
+	prelude_table List[PreludeEntry],
+	base_declared Map[String, Bool],
 	dbg_on Bool,
 	var all_referenced_tds Set[String],
 ) String {
@@ -5843,50 +5975,49 @@ fn emit_worker_cgu_ir(
 		)
 	}
 
+	var syms = IrSymIndex()
+	syms.scan_lines(body_lines, 0)
+
 	var helper_lines = List[String]()
 
 	if module.uses_runtime {
-		pre_body := body_lines.join("\n")
-		emit_scalar_cmps(pre_body, helper_lines)
-		emit_sort_thunks(ctx, module, pre_body, helper_lines)
+		emit_scalar_cmps(syms, helper_lines)
+		emit_sort_thunks(ctx, module, syms, helper_lines)
 		emit_generated_sorts(ctx, module, cgu.func_indices, helper_lines)
-		helper_lines.extend(probe_definitions_for(module, cgu.func_indices))
+		helper_lines.append_all(probe_definitions_for(module, cgu.func_indices))
 	}
 
-	scan_text := f"{body_lines.join("\n")}\n{helper_lines.join("\n")}"
-	td_syms := scan_prefixed_syms(scan_text, "@ms_td_")
+	if not helper_lines.is_empty() {
+		syms.scan_lines(helper_lines, 0)
+	}
+
+	td_syms := sorted_set(syms.td)
 	for s in td_syms {
 		all_referenced_tds.add(s.clone())
 	}
 
-	vt_syms := scan_prefixed_syms(scan_text, "@ms_vt_")
-	sh_syms := scan_prefixed_syms(scan_text, "@ms_sh_")
-	jtc_syms := scan_prefixed_syms(scan_text, "@ms_jtc_")
-	drop_syms := scan_prefixed_syms(scan_text, "@ms_drop_")
-	fn_syms := scan_prefixed_syms(scan_text, "@ms_fn_")
-	eu_syms := scan_prefixed_syms(scan_text, "@.enum_unit.")
+	vt_syms := sorted_set(syms.vt)
+	sh_syms := sorted_set(syms.sh)
+	jtc_syms := sorted_set(syms.jtc)
+	drop_syms := sorted_set(syms.drop)
+	fn_syms := sorted_set(syms.fn_syms)
+	eu_syms := sorted_set(syms.eu)
 	var native_closure_lines = List[String]()
 	if module.uses_runtime {
-		emit_native_closure_helpers(scan_text, false, native_closure_lines)
+		emit_native_closure_helpers(syms, false, native_closure_lines)
+	}
+	if not native_closure_lines.is_empty() {
+		syms.scan_lines(native_closure_lines, 0)
 	}
 
 	var lines = List[String]()
-
-	if native_closure_lines.is_empty() {
-		emit_llvm_prelude_decls_for(module.uses_runtime, scan_text, lines)
-	} else {
-		emit_llvm_prelude_decls_for(
-			module.uses_runtime,
-			f"{scan_text}\n{native_closure_lines.join("\n")}",
-			lines,
-		)
-	}
+	emit_llvm_prelude_decls_from_syms(prelude_table, syms, lines)
 
 	worker_libc_alloc := (
 		not module.uses_runtime
 		and (
-			scan_text.contains(f"@{alloc_fn(module)}(")
-			or scan_text.contains(f"@{free_fn(module)}(")
+			syms.all.contains(alloc_fn(module))
+			or syms.all.contains(free_fn(module))
 		)
 	)
 
@@ -5909,7 +6040,7 @@ fn emit_worker_cgu_ir(
 	}
 
 	if module.uses_runtime {
-		if scan_text.contains("@.ms_nl") {
+		if syms.all.contains(".ms_nl") {
 			lines.append(
 				"@.ms_nl_bytes = private unnamed_addr constant [1 x i8] c\"\\0A\""
 			)
@@ -5953,7 +6084,7 @@ fn emit_worker_cgu_ir(
 	for jtc in jtc_syms {
 		lines.append(f"declare i64 @{jtc}(i64, ptr, ptr)")
 	}
-	if scan_text.contains("@msstd_json_parse_tree(") {
+	if syms.all.contains("msstd_json_parse_tree") {
 		lines.append(
 			"declare i8 @msstd_json_parse_tree(ptr, i8, i64, i8, i64, i8, i64, ptr, ptr, ptr, ptr)"
 		)
@@ -5962,7 +6093,7 @@ fn emit_worker_cgu_ir(
 		lines.append(f"declare void @{ds}(ptr)")
 	}
 
-	var declared = runtime_declared_set()
+	var declared = Map[String, Bool]()
 
 	if worker_libc_alloc {
 		declared["malloc"] = true
@@ -5972,7 +6103,7 @@ fn emit_worker_cgu_ir(
 	for cid in cgu.ref_funcs {
 		cf := module.funcs[cid]
 		if cf.is_extern {
-			emit_extern_func_decl(ctx, module, cf, declared, lines)
+			emit_extern_func_decl(ctx, module, cf, base_declared, declared, lines)
 		}
 	}
 
@@ -5985,10 +6116,10 @@ fn emit_worker_cgu_ir(
 		}
 	}
 
-	lines.extend(native_closure_lines)
+	lines.append_all(native_closure_lines)
 	lines.append("")
-	lines.extend(body_lines)
-	lines.extend(helper_lines)
+	lines.append_all(body_lines)
+	lines.append_all(helper_lines)
 	if dbg_on {
 		emit_debug_tables_and_cu(
 			module,
@@ -6011,6 +6142,7 @@ fn emit_common_cgu_ir(
 	plan MirCguPlan,
 	common_cgu MirCgu,
 	sym_to_fidx Map[String, Int],
+	prelude_table List[PreludeEntry],
 	all_referenced_tds Set[String],
 	dbg_on Bool,
 ) String {
@@ -6318,12 +6450,18 @@ fn emit_common_cgu_ir(
 		register_td_candidate(module, plan, MIR_TY_VOID, sym_to_ty, visited)
 
 		for f in module.funcs {
-			register_td_candidate(module, plan, f.ret_type, sym_to_ty, visited)
+			if f.ret_type >= MIR_TY_STRUCT_BASE {
+				register_td_candidate(module, plan, f.ret_type, sym_to_ty, visited)
+			}
 			for lt in f.local_types {
-				register_td_candidate(module, plan, lt, sym_to_ty, visited)
+				if lt >= MIR_TY_STRUCT_BASE {
+					register_td_candidate(module, plan, lt, sym_to_ty, visited)
+				}
 			}
 			for ty in f.tys {
-				register_td_candidate(module, plan, ty, sym_to_ty, visited)
+				if ty >= MIR_TY_STRUCT_BASE {
+					register_td_candidate(module, plan, ty, sym_to_ty, visited)
+				}
 			}
 
 			for i in 0..f.ops.length() {
@@ -6333,7 +6471,9 @@ fn emit_common_cgu_ir(
 					or op == MOP_BOX_COPY_SHALLOW
 					or op == MOP_ENV_CLONE
 				) {
-					register_td_candidate(module, plan, f.b[i], sym_to_ty, visited)
+					if f.b[i] >= MIR_TY_STRUCT_BASE {
+						register_td_candidate(module, plan, f.b[i], sym_to_ty, visited)
+					}
 				}
 			}
 		}
@@ -6364,7 +6504,10 @@ fn emit_common_cgu_ir(
 			}
 		}
 
-		for s in scan_prefixed_syms(common_body.join("\n"), "@ms_td_") {
+		var common_td_syms = IrSymIndex()
+		common_td_syms.scan_lines(common_body, 0)
+
+		for s in sorted_set(common_td_syms.td) {
 			if not defined_tds.contains(s) and not queued.contains(s) {
 				queued.add(s.clone())
 				pending.append(s.clone())
@@ -6391,9 +6534,10 @@ fn emit_common_cgu_ir(
 				need_slot_eq_hash = true
 			}
 
-			fresh := (before..common_body.length()).map(k => common_body[k].clone())
+			var fresh_syms = IrSymIndex()
+			fresh_syms.scan_lines(common_body, before)
 
-			for ns in scan_prefixed_syms(fresh.join("\n"), "@ms_td_") {
+			for ns in sorted_set(fresh_syms.td) {
 				if not defined_tds.contains(ns) and not queued.contains(ns) {
 					queued.add(ns.clone())
 					pending.append(ns)
@@ -6440,15 +6584,17 @@ fn emit_common_cgu_ir(
 		}
 	}
 
-	common_text := common_body.join("\n")
+	var common_syms = IrSymIndex()
+	common_syms.scan_lines(common_body, 0)
+
 	var lines = List[String]()
-	emit_llvm_prelude_decls_for(module.uses_runtime, common_text, lines)
+	emit_llvm_prelude_decls_from_syms(prelude_table, common_syms, lines)
 
 	common_libc_alloc := (
 		not module.uses_runtime
 		and (
-			common_text.contains(f"@{alloc_fn(module)}(")
-			or common_text.contains(f"@{free_fn(module)}(")
+			common_syms.all.contains(alloc_fn(module))
+			or common_syms.all.contains(free_fn(module))
 		)
 	)
 
@@ -6477,7 +6623,7 @@ fn emit_common_cgu_ir(
 
 	emit_cgu_type_defs(ctx, module, all_s, all_e, lines)
 
-	for sym in scan_prefixed_syms(common_text, "@ms_fn_") {
+	for sym in sorted_set(common_syms.fn_syms) {
 		f_idx := sym_to_fidx.get(sym)
 		if f_idx != null {
 			emit_mir_func_decl(ctx, module, f_idx, lines)
@@ -6485,7 +6631,7 @@ fn emit_common_cgu_ir(
 	}
 
 	lines.append("")
-	lines.extend(common_body)
+	lines.append_all(common_body)
 	if dbg_on {
 		emit_debug_tables_and_cu(
 			module,
@@ -6514,6 +6660,8 @@ export fn emit_llvm_cgus(module MirModule, plan MirCguPlan) LlvmCguOutputs {
 
 	ctx := emit_ctx_multi(plan)
 	dbg_on := module.uses_runtime and not module.source_files.is_empty()
+	prelude_table := build_prelude_table(module.uses_runtime)
+	base_declared := runtime_declared_set()
 	var sym_to_fidx = Map[String, Int]()
 
 	for i in 0..plan.fn_symbols.length() {
@@ -6524,28 +6672,32 @@ export fn emit_llvm_cgus(module MirModule, plan MirCguPlan) LlvmCguOutputs {
 	}
 
 	var all_referenced_tds = Set[String]()
-	worker_irs := (1..plan.cgus.length()).map(
-		ci => emit_worker_cgu_ir(
-			ctx,
-			module,
-			plan,
-			plan.cgus[ci],
-			sym_to_fidx,
-			dbg_on,
-			all_referenced_tds,
+	var cgu_irs = [""]
+	for ci in 1..plan.cgus.length() {
+		cgu_irs.append(
+			emit_worker_cgu_ir(
+				ctx,
+				module,
+				plan,
+				plan.cgus[ci],
+				sym_to_fidx,
+				prelude_table,
+				base_declared,
+				dbg_on,
+				all_referenced_tds,
+			)
 		)
-	)
-	common_ir := emit_common_cgu_ir(
+	}
+	cgu_irs[0] = emit_common_cgu_ir(
 		ctx,
 		module,
 		plan,
 		plan.cgus[0],
 		sym_to_fidx,
+		prelude_table,
 		all_referenced_tds,
 		dbg_on,
 	)
-	var cgu_irs = [common_ir]
-	cgu_irs.extend(worker_irs)
 	if not dbg_on {
 		return LlvmCguOutputs(cgu_irs: cgu_irs, tables_set_ir: "", table_symbols: [])
 	}
@@ -6610,16 +6762,18 @@ fn scalar_cmp_sym(et UInt32) String {
 }
 
 fn emit_int_cmp(
-	body String,
+	syms IrSymIndex,
 	var lines List[String],
-	sym,
+	bare_sym,
 	ty,
 	lt_op,
 	gt_op String,
 ) Void {
-	if not refers_to(body, sym) { return }
+	if not syms.arg_syms.contains(
+		bare_sym
+	) { return }
 
-	lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
+	lines.append(f"define internal i64 @{bare_sym}(ptr %env, ptr %a, ptr %b) \{")
 	lines.append(f"  %va = load {ty}, ptr %a")
 	lines.append(f"  %vb = load {ty}, ptr %b")
 	lines.append(f"  %lt = icmp {lt_op} {ty} %va, %vb")
@@ -6631,10 +6785,12 @@ fn emit_int_cmp(
 	lines.append("}")
 }
 
-fn emit_float_cmp(body String, var lines List[String], sym, ty String) Void {
-	if not refers_to(body, sym) { return }
+fn emit_float_cmp(syms IrSymIndex, var lines List[String], bare_sym, ty String) Void {
+	if not syms.arg_syms.contains(
+		bare_sym
+	) { return }
 
-	lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
+	lines.append(f"define internal i64 @{bare_sym}(ptr %env, ptr %a, ptr %b) \{")
 	lines.append(f"  %va = load {ty}, ptr %a")
 	lines.append(f"  %vb = load {ty}, ptr %b")
 	lines.append(f"  %lt = fcmp olt {ty} %va, %vb")
@@ -6703,10 +6859,10 @@ fn emit_generated_sorts(
 fn emit_sort_thunks(
 	ctx EmitCtx,
 	module MirModule,
-	body String,
+	syms IrSymIndex,
 	var lines List[String],
 ) Void {
-	if not body.contains("@.sortcmp.") { return }
+	if not syms.has_sortcmp { return }
 
 	var done = Set[String]()
 
@@ -6714,9 +6870,12 @@ fn emit_sort_thunks(
 		if et == MIR_TY_VOID { continue }
 
 		sym := ctx_sort_cmp_sym(ctx, module, et)
-		if done.contains(sym) or not refers_to(body, sym) { continue }
+		bare := sym.slice(1, sym.length())
+		if done.contains(
+			bare
+		) or not syms.arg_syms.contains(bare) { continue }
 
-		done.add(sym.clone())
+		done.add(bare)
 
 		ety := llvm_ty_ctx(ctx, module, et)
 		lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
@@ -6735,23 +6894,18 @@ fn emit_sort_thunks(
 }
 
 // A helper is defined only when the code above refers to it.
-fn emit_scalar_cmps(body String, var lines List[String]) Void {
-	if not body.contains("@.ms_cmp_") { return }
+fn emit_scalar_cmps(syms IrSymIndex, var lines List[String]) Void {
+	if not syms.has_cmp { return }
 
-	emit_int_cmp(body, lines, "@.ms_cmp_i8", "i8", "slt", "sgt")
-	emit_int_cmp(body, lines, "@.ms_cmp_i16", "i16", "slt", "sgt")
-	emit_int_cmp(body, lines, "@.ms_cmp_i32", "i32", "slt", "sgt")
-	emit_int_cmp(body, lines, "@.ms_cmp_u8", "i8", "ult", "ugt")
-	emit_int_cmp(body, lines, "@.ms_cmp_u16", "i16", "ult", "ugt")
-	emit_int_cmp(body, lines, "@.ms_cmp_u32", "i32", "ult", "ugt")
-	emit_int_cmp(body, lines, "@.ms_cmp_u64", "i64", "ult", "ugt")
-	emit_float_cmp(body, lines, "@.ms_cmp_f32", "float")
-	emit_float_cmp(body, lines, "@.ms_cmp_f64", "double")
-}
-
-// True when `body` passes `sym` as an argument.
-fn refers_to(body, sym String) Bool {
-	return body.contains(f"{sym},")
+	emit_int_cmp(syms, lines, ".ms_cmp_i8", "i8", "slt", "sgt")
+	emit_int_cmp(syms, lines, ".ms_cmp_i16", "i16", "slt", "sgt")
+	emit_int_cmp(syms, lines, ".ms_cmp_i32", "i32", "slt", "sgt")
+	emit_int_cmp(syms, lines, ".ms_cmp_u8", "i8", "ult", "ugt")
+	emit_int_cmp(syms, lines, ".ms_cmp_u16", "i16", "ult", "ugt")
+	emit_int_cmp(syms, lines, ".ms_cmp_u32", "i32", "ult", "ugt")
+	emit_int_cmp(syms, lines, ".ms_cmp_u64", "i64", "ult", "ugt")
+	emit_float_cmp(syms, lines, ".ms_cmp_f32", "float")
+	emit_float_cmp(syms, lines, ".ms_cmp_f64", "double")
 }
 
 fn emit_drop_slot(
