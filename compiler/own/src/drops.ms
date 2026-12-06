@@ -78,7 +78,12 @@ fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
 	) {
 		return false
 	}
-	if flow.item_after[local] >= 0 { return false }
+	if (
+		flow.item_after[local] >= 0
+		and flow.temp_items.contains(local.to_uint32() or 0)
+	) {
+		return false
+	}
 
 	if local < func.param_names.length() {
 		if local < func.param_is_var.length() and func.param_is_var[local] { return false }
