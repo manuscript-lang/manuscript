@@ -151,6 +151,100 @@ export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Vo
 	}
 }
 
+// Replaces every operand equal to `old_id` on instruction `id` with `new_id` without
+// allocating a function-wide substitution table.
+export fn replace_inst_operand(var f MirFunc, id, old_id, new_id UInt32) Void {
+	if id == MIR_NONE or old_id == MIR_NONE { return }
+
+	i := id.to_int()
+	op := f.ops[i]
+
+	if op == MOP_LOCAL_STORE or op == MOP_CLOSURE {
+		if f.b[i] == old_id { f.b[i] = new_id }
+		return
+	}
+
+	if op == MOP_FIELD_SET {
+		ex := f.b[i].to_int()
+		if f.extra[ex + 1] == old_id { f.extra[ex + 1] = new_id }
+		return
+	}
+
+	if is_extra_triple_val_op(op) {
+		if f.a[i] == old_id { f.a[i] = new_id }
+
+		ex := f.b[i].to_int()
+		for k in 0..3 {
+			if f.extra[ex + k] == old_id { f.extra[ex + k] = new_id }
+		}
+		return
+	}
+
+	if is_extra_pair_val_op(op) {
+		if f.a[i] == old_id { f.a[i] = new_id }
+
+		ex := f.b[i].to_int()
+		if f.extra[ex] == old_id { f.extra[ex] = new_id }
+		if f.extra[ex + 1] == old_id { f.extra[ex + 1] = new_id }
+		return
+	}
+
+	if (
+		op == MOP_CALL
+		or op == MOP_STRUCT_INIT
+		or op == MOP_STR_JOIN
+		or op == MOP_STR_JOIN_GROW
+	) {
+		ex := f.b[i].to_int()
+		argc := f.extra[ex].to_int()
+		for k in 0..argc {
+			if f.extra[ex + 1 + k] == old_id { f.extra[ex + 1 + k] = new_id }
+		}
+		return
+	}
+
+	if op == MOP_INDIRECT_CALL {
+		if f.a[i] == old_id { f.a[i] = new_id }
+
+		ex := f.b[i].to_int()
+		argc := f.extra[ex].to_int()
+		for k in 0..argc {
+			if f.extra[ex + 1 + k] == old_id { f.extra[ex + 1 + k] = new_id }
+		}
+		return
+	}
+
+	if op == MOP_IFACE_CALL {
+		if f.a[i] == old_id { f.a[i] = new_id }
+
+		ex := f.b[i].to_int()
+		argc := f.extra[ex + 2].to_int()
+		for k in 0..argc {
+			if f.extra[ex + 3 + k] == old_id { f.extra[ex + 3 + k] = new_id }
+		}
+		return
+	}
+
+	if op == MOP_ENUM_INIT {
+		ex := f.b[i].to_int()
+		argc := f.extra[ex + 1].to_int()
+		for k in 0..argc {
+			if f.extra[ex + 2 + k] == old_id { f.extra[ex + 2 + k] = new_id }
+		}
+		return
+	}
+
+	if is_unary_val_op(op) {
+		if f.a[i] == old_id { f.a[i] = new_id }
+		return
+	}
+
+	if is_binary_val_op(op) {
+		if f.a[i] == old_id { f.a[i] = new_id }
+		if f.b[i] == old_id { f.b[i] = new_id }
+	}
+}
+
 fn remap_val(inst_map List[UInt32], id UInt32) UInt32 {
 	if id == MIR_NONE { return MIR_NONE }
 	return inst_map[id.to_int()]

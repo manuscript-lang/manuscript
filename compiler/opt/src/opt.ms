@@ -15,7 +15,8 @@ import (
 	MirEnum, MirFunc, MirModule, mir_func_new from "@mir/mir.ms",
 )
 
-OPT_BATCH_SIZE Int := 16
+OPT_MIN_PARALLEL Int := 16
+OPT_MAX_WORKERS Int := 8
 
 type IndexedFunc {
 	idx Int
@@ -64,7 +65,7 @@ export fn optimize_mir(mir MirModule) MirModule! {
 	)
 	var out = List[MirFunc]()
 
-	if work_indices.length() < OPT_BATCH_SIZE {
+	if work_indices.length() < OPT_MIN_PARALLEL {
 		out = mir.funcs.clone()
 		for idx in work_indices {
 			optimize_func_in_place(out[idx], mir.enums)
@@ -78,23 +79,25 @@ export fn optimize_mir(mir MirModule) MirModule! {
 			}
 		}
 
+		workers := if work_indices.length() < OPT_MAX_WORKERS {
+			work_indices.length()
+		} else {
+			OPT_MAX_WORKERS
+		}
 		var tasks = List[Promise[List[IndexedFunc]]]()
-		var pos = 0
 
-		while pos < work_indices.length() {
-			var end = pos + OPT_BATCH_SIZE
-			if end > work_indices.length() { end = work_indices.length() }
-
+		for w in 0..workers {
 			var batch = List[IndexedFunc]()
+			var k = w
 
-			for k in pos..end {
+			while k < work_indices.length() {
 				fi := work_indices[k]
 				batch.append(IndexedFunc(fi, mir.funcs[fi].clone()))
+				k += workers
 			}
 
 			enums_copy := mir.enums.clone()
 			tasks.append(promise(() => optimize_batch(batch, enums_copy)))
-			pos = end
 		}
 
 		for task in tasks {
