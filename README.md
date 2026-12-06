@@ -150,6 +150,17 @@ ms init hello && ms run hello
 irm https://manuscript-lang.github.io/manuscript/install.ps1 | iex
 ```
 
+Other ways to install:
+
+```sh
+brew install manuscript-lang/manuscript/manuscript          # Homebrew (tap: packaging/homebrew)
+docker run --rm ghcr.io/manuscript-lang/manuscript --version  # Docker image
+```
+
+```yaml
+- uses: manuscript-lang/manuscript/.github/actions/setup-manuscript@2026.12.0  # GitHub Actions
+```
+
 Agent skill (installs standalone, no compiler required):
 
 ```sh
