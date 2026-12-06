@@ -220,6 +220,8 @@ export type Flow {
 	temp_field_moves Set[UInt32] = Set[UInt32]()
 	// By local: its type has a `close()` method (directly or transitively).
 	has_close List[Bool] = []
+	// Loop item locals iterating over a temporary (non-local) list.
+	temp_items Set[UInt32] = Set[UInt32]()
 }
 
 // The block control reaches by returning; it has no events.
@@ -719,6 +721,7 @@ fn var Builder.loop_over(
 			)
 		} else {
 			self.temp_items.add(item.to_uint32() or 0)
+			self.flow.temp_items.add(item.to_uint32() or 0)
 		}
 	}
 

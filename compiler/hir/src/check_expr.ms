@@ -137,6 +137,7 @@ import (
 	HK_NULLABLE_UNWRAP,
 	HK_NULLABLE_WRAP,
 	HK_OK_OR,
+	HK_OR,
 	HK_PRINT,
 	HK_PTR_STORE,
 	HK_RANGE_MAP,
@@ -812,19 +813,55 @@ fn check_lambda(
 
 	if has_types {
 		def_base := ex + 3 + 4 * pcount
+		saved_def_locals := cx.locals.clone()
+		var param_def_lids = Map[UInt32, Bool]()
 
 		for k in 0..pcount {
 			if def_base + k < ast.extra.length() {
 				d_ast := ast.extra[def_base + k]
 
 				if d_ast != AST_NONE and d_ast.to_int() < ast.tags.length() {
-					pdefs.append(check_expr_expected(cx, ast, d_ast, ptypes[k]))
+					start_n := cx.hir.tags.length()
+					var val = check_expr_expected(cx, ast, d_ast, ptypes[k])
+
+					for ni in start_n..cx.hir.tags.length() {
+						if (
+							cx.hir.tags[ni] == HK_LOCAL_GET
+							and param_def_lids.contains(
+								cx.hir.a[ni]
+							)
+						) {
+							val = HIR_NONE
+							break
+						}
+					}
+
+					pdefs.append(val)
+
+					if pnames[k] != "_" {
+						tlid := cx.declare_temp(
+							f"__lamdef_{pnames[k]}",
+							ptypes[k],
+							false,
+						)
+						cx.locals[pnames[k].clone()] = tlid
+						param_def_lids[tlid] = true
+					}
+
 					continue
 				}
 			}
 
+			if pnames[k] != "_" {
+				tlid := cx.declare_temp(f"__lamdef_{pnames[k]}", ptypes[k], false)
+				cx.locals[pnames[k].clone()] = tlid
+				param_def_lids[tlid] = true
+			}
+
 			pdefs.append(HIR_NONE)
 		}
+
+		cx.locals = saved_def_locals
 	}
 
 	var ann_ret = exp_ret
@@ -1210,8 +1247,8 @@ fn check_lambda(
 	lam_name := f"__lam_{lam_fid}"
 	cx.record_unwind_closes(lam_fid, span.clone())
 	cx.body_nodes.append(AST_NONE)
-	cx.body_mod_ids.append(0)
-	cx.fn_decl_nodes.append(AST_NONE)
+	cx.body_mod_ids.append(cx.scope_mod)
+	cx.fn_decl_nodes.append(node)
 	cx.fn_substs.append(Map[String, UInt32]())
 
 	sig_ret := if actual_ret == TY_VOID and ptypes.any(t => t == TY_ERROR) {
@@ -3304,6 +3341,17 @@ fn instantiate_type_methods(
 			if matched == null { continue }
 
 			msubst = matched
+
+			for ri in 0..mast.receiver_type_param_count(mdecl) {
+				if ri >= mrecv.length() { break }
+
+				rname := mrecv[ri].clone()
+
+				if not msubst.contains(rname) {
+					known := cx.resolve_type(rname)
+					if known != TY_ERROR { msubst[rname] = known }
+				}
+			}
 		}
 
 		for ri in 0..(
@@ -3322,6 +3370,8 @@ fn instantiate_type_methods(
 				msubst[rname] = targs[ri]
 			} else if known != targs[ri] {
 				serves = false
+			} else {
+				msubst[rname] = known
 			}
 		}
 
@@ -3573,23 +3623,66 @@ export fn instantiate_method(
 	cached := cx.mono_funcs.get(cache_key)
 	if cached != null { return cached }
 
-	var new_subst = Map[String, UInt32]()
-	var k = 0
+	var new_subst = if fi < cx.fn_substs.length() {
+		cx.fn_substs[fi].clone()
+	} else {
+		Map[String, UInt32]()
+	}
+	if recv_ty != null { new_subst["Self"] = recv_ty }
 
-	while k < tparams.length() and k < targs.length() {
-		new_subst[tparams[k].clone()] = targs[k]
-		k += 1
+	r_count := ast.receiver_type_param_count(decl)
+	var recv_bound = r_count > 0 and r_count <= tparams.length()
+
+	if recv_bound {
+		for rk in 0..r_count {
+			if not new_subst.contains(tparams[rk]) {
+				recv_bound = false
+				break
+			}
+		}
 	}
 
-	if expands_active_instance(cx, decl, mi, tparams, new_subst) {
-		report_expanding_application(cx, cx.call_span.clone())
-		return base_fid
+	start_k := if recv_bound and targs.length() <= tparams.length() - r_count {
+		r_count
+	} else {
+		0
+	}
+	var k = 0
+
+	while start_k + k < tparams.length() and k < targs.length() {
+		new_subst[tparams[start_k + k].clone()] = targs[k]
+		k += 1
 	}
 
 	saved_subst := cx.type_subst
 	saved_mod := cx.scope_mod
 	cx.type_subst = new_subst.clone()
 	if mi < cx.scopes.length() { cx.scope_mod = mi }
+
+	infos := ast.type_param_info(decl)
+
+	for di in 0..tparams.length() {
+		if new_subst.contains(
+			tparams[di]
+		) { continue }
+		if di >= infos.length() or infos[di].default == AST_NONE { continue }
+
+		cx.type_subst = new_subst.clone()
+
+		dt := resolve_type_node(cx, ast, infos[di].default)
+
+		if dt != TY_ERROR {
+			new_subst[tparams[di].clone()] = dt
+			cx.type_subst[tparams[di].clone()] = dt
+		}
+	}
+
+	if expands_active_instance(cx, decl, mi, tparams, new_subst) {
+		cx.type_subst = saved_subst
+		cx.scope_mod = saved_mod
+		report_expanding_application(cx, cx.call_span.clone())
+		return base_fid
+	}
 
 	ex := ast.rhs(decl).to_int()
 	ret_name := ast.strings.get(ast.extra[ex]).clone()
@@ -5477,30 +5570,269 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if tag == NK_LET or tag == NK_VAR {
 		name := ast.strings.get(ast.lhs(node)).clone()
 
-		// `var x = xs[i]` and `var x = m[k]` borrow non-scalar entries in place.
-		if (tag == NK_VAR and name != "_" and ast.tag(ast.rhs(node)) == NK_INDEX) {
-			elem_ty := mutable_index_elem_ty(cx, ast, ast.rhs(node))
+		// `var x = xs[i]`, `var x = m[k]`, and `var x = m.get(k) or <diverging>`
+		// borrow non-scalar entries in place.
+		if tag == NK_VAR and name != "_" {
+			rhs_n := ast.rhs(node)
+			var borrow_ptr = HIR_NONE
 
-			if (
-				elem_ty != TY_ERROR
-				and elem_ty != TY_VOID
-				and elem_ty != TY_BOOL
-				and not is_int_type(elem_ty)
-				and not is_float_type(elem_ty)
-			) {
-				ptr_h := check_lvalue_ptr(cx, ast, ast.rhs(node), span.clone())
-
-				if ptr_h != HIR_NONE {
-					cx.check_shadow(name, cx.block_depth(), span.clone(), true)
-
-					id := cx.declare_local(name, cx.hir.ty(ptr_h), true)
-					cx.mark_local_ptr(id)
-					cx.track_binding(id, span.clone())
-
-					head := ast.let_head_spans.get(node)
-					if head != null { cx.let_fix_spans[id] = head.clone() }
-					return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, ptr_h, span)
+			if ast.tag(rhs_n) == NK_INDEX {
+				elem_ty := mutable_index_elem_ty(cx, ast, rhs_n)
+				if (
+					elem_ty != TY_ERROR
+					and elem_ty != TY_VOID
+					and elem_ty != TY_BOOL
+					and not is_int_type(elem_ty)
+					and not is_float_type(elem_ty)
+				) {
+					borrow_ptr = check_lvalue_ptr(cx, ast, rhs_n, span.clone())
 				}
+			} else if (ast.tag(rhs_n) == NK_BINARY and ast.lhs(rhs_n) == BOP_OR) {
+				bex := ast.rhs(rhs_n).to_int()
+				or_lhs := ast.extra[bex]
+				or_rhs := ast.extra[bex + 1]
+
+				if (
+					(
+						ast.tag(or_lhs) == NK_CALL
+						or ast.tag(or_lhs) == NK_CALL_EXPR
+					)
+					and ast.tag(ast.lhs(or_lhs)) == NK_MEMBER
+					and ast.strings.get(
+						ast.rhs(ast.lhs(or_lhs))
+					) == "get"
+					and ast.extra[ast.rhs(or_lhs).to_int()] == 1
+					and is_diverging_or_rhs(ast, or_rhs)
+				) {
+					recv_ast := ast.lhs(ast.lhs(or_lhs))
+					arg0_ast := ast.extra[ast.rhs(or_lhs).to_int() + 1]
+					base_ty := mutable_index_elem_ty(cx, ast, recv_ast)
+					elem_ty := if is_map_ty(base_ty) {
+						cx.map_val(base_ty)
+					} else if is_list_ty(base_ty) {
+						cx.list_elem(base_ty)
+					} else {
+						TY_ERROR
+					}
+
+					if (
+						elem_ty != TY_ERROR
+						and elem_ty != TY_VOID
+						and elem_ty != TY_BOOL
+						and not is_int_type(elem_ty)
+						and not is_float_type(elem_ty)
+					) {
+						base_ptr := check_lvalue_ptr(cx, ast, recv_ast, span.clone())
+
+						if base_ptr != HIR_NONE and is_map_ty(base_ty) {
+							kt := cx.map_key(base_ty)
+							vt := cx.map_val(base_ty)
+							raw_k := check_expr_expected(cx, ast, arg0_ast, kt)
+							idx_h := coerce_expr(cx, raw_k, kt, span.clone())
+							mp_id := cx.declare_temp("__mp_b", base_ty, true)
+							cx.mark_local_ptr(mp_id)
+
+							k_id := cx.declare_temp("__mk_b", kt, false)
+							d_mp := cx.hir.add_node(
+								HK_LOCAL_DEF,
+								TY_VOID,
+								mp_id,
+								base_ptr,
+								span.clone(),
+							)
+							d_k := cx.hir.add_node(
+								HK_LOCAL_DEF,
+								TY_VOID,
+								k_id,
+								idx_h,
+								span.clone(),
+							)
+							g_m0 := cx.hir.add_node(
+								HK_LOCAL_GET,
+								base_ty,
+								mp_id,
+								0,
+								span.clone(),
+							)
+							g_k0 := cx.hir.add_node(
+								HK_LOCAL_GET,
+								kt,
+								k_id,
+								0,
+								span.clone(),
+							)
+							has_k := cx.hir.add_node(
+								HK_MAP_CONTAINS,
+								TY_BOOL,
+								g_m0,
+								g_k0,
+								span.clone(),
+							)
+							miss := cx.hir.add_node(
+								HK_NOT,
+								TY_BOOL,
+								has_k,
+								0,
+								span.clone(),
+							)
+							or_rhs_h := check_expr(cx, ast, or_rhs)
+							iex := cx.hir.push_extra(or_rhs_h)
+							_ie := cx.hir.push_extra(HIR_NONE)
+							chk := cx.hir.add_node(
+								HK_IF,
+								TY_VOID,
+								miss,
+								iex,
+								span.clone(),
+							)
+							g_mp := cx.hir.add_node(
+								HK_LOCAL_ADDR,
+								base_ty,
+								mp_id,
+								0,
+								span.clone(),
+							)
+							g_k2 := cx.hir.add_node(
+								HK_LOCAL_GET,
+								kt,
+								k_id,
+								0,
+								span.clone(),
+							)
+							elem := cx.hir.add_node(
+								HK_MAP_ELEM_ADDR,
+								vt,
+								g_mp,
+								g_k2,
+								span.clone(),
+							)
+							borrow_ptr = cx.emit_block_expr(
+								vt,
+								[d_mp, d_k, chk, elem],
+								span.clone(),
+							)
+						} else if base_ptr != HIR_NONE and is_list_ty(base_ty) {
+							ety := cx.list_elem(base_ty)
+							idx_h := check_expr_expected(cx, ast, arg0_ast, TY_INT)
+							lp_id := cx.declare_temp("__lp_b", base_ty, true)
+							cx.mark_local_ptr(lp_id)
+
+							i_id := cx.declare_temp("__li_b", TY_INT, false)
+							d_lp := cx.hir.add_node(
+								HK_LOCAL_DEF,
+								TY_VOID,
+								lp_id,
+								base_ptr,
+								span.clone(),
+							)
+							d_i := cx.hir.add_node(
+								HK_LOCAL_DEF,
+								TY_VOID,
+								i_id,
+								idx_h,
+								span.clone(),
+							)
+							g_l0 := cx.hir.add_node(
+								HK_LOCAL_GET,
+								base_ty,
+								lp_id,
+								0,
+								span.clone(),
+							)
+							len_h := cx.hir.add_node(
+								HK_LIST_LEN,
+								TY_INT,
+								g_l0,
+								0,
+								span.clone(),
+							)
+							g_i0 := cx.hir.add_node(
+								HK_LOCAL_GET,
+								TY_INT,
+								i_id,
+								0,
+								span.clone(),
+							)
+							zero_h := cx.emit_int_lit(TY_INT, 0, span.clone())
+							lt_z := cx.hir.add_node(
+								HK_CMP_LT,
+								TY_BOOL,
+								g_i0,
+								zero_h,
+								span.clone(),
+							)
+							g_i1 := cx.hir.add_node(
+								HK_LOCAL_GET,
+								TY_INT,
+								i_id,
+								0,
+								span.clone(),
+							)
+							ge_l := cx.hir.add_node(
+								HK_CMP_GE,
+								TY_BOOL,
+								g_i1,
+								len_h,
+								span.clone(),
+							)
+							oob := cx.hir.add_node(
+								HK_OR,
+								TY_BOOL,
+								lt_z,
+								ge_l,
+								span.clone(),
+							)
+							or_rhs_h := check_expr(cx, ast, or_rhs)
+							iex := cx.hir.push_extra(or_rhs_h)
+							_ie := cx.hir.push_extra(HIR_NONE)
+							chk := cx.hir.add_node(
+								HK_IF,
+								TY_VOID,
+								oob,
+								iex,
+								span.clone(),
+							)
+							g_lp := cx.hir.add_node(
+								HK_LOCAL_ADDR,
+								base_ty,
+								lp_id,
+								0,
+								span.clone(),
+							)
+							g_i2 := cx.hir.add_node(
+								HK_LOCAL_GET,
+								TY_INT,
+								i_id,
+								0,
+								span.clone(),
+							)
+							elem := cx.hir.add_node(
+								HK_LIST_ELEM_ADDR,
+								ety,
+								g_lp,
+								g_i2,
+								span.clone(),
+							)
+							borrow_ptr = cx.emit_block_expr(
+								ety,
+								[d_lp, d_i, chk, elem],
+								span.clone(),
+							)
+						}
+					}
+				}
+			}
+
+			if borrow_ptr != HIR_NONE {
+				cx.check_shadow(name, cx.block_depth(), span.clone(), true)
+
+				id := cx.declare_local(name, cx.hir.ty(borrow_ptr), true)
+				cx.mark_local_ptr(id)
+				cx.track_binding(id, span.clone())
+
+				head := ast.let_head_spans.get(node)
+				if head != null { cx.let_fix_spans[id] = head.clone() }
+				return cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, id, borrow_ptr, span)
 			}
 		}
 
@@ -8206,20 +8538,67 @@ fn check_member_call(
 	}
 
 	found := cx.lookup_method_fn(rty, mname)
+
 	if found != null {
-		return check_declared_method_call(
-			cx,
-			ast,
-			node,
-			recv_ast,
-			recv_val,
-			rty,
-			mname,
-			ex_m,
-			argc_m,
-			found,
-			span,
-		)
+		var fallback_builtin_to_string = false
+
+		if mname == "to_string" and argc_m == 0 and not cx.iface_types.contains(rty) {
+			fi := found.to_int()
+			f_info := cx.hir.funcs[fi]
+
+			if f_info.param_names.length() > 1 {
+				has_def := (
+					f_info.param_defaults.length() > 1
+					and f_info.param_defaults[1] != HIR_NONE
+				)
+				var has_ast_def = false
+
+				if (
+					not has_def
+					and fi < cx.fn_decl_nodes.length()
+					and cx.fn_decl_nodes[fi] != AST_NONE
+					and cx.body_mod_ids[fi] < cx.mod_asts.length()
+				) {
+					d_ast := cx.mod_asts[cx.body_mod_ids[fi]]
+					dn := cx.fn_decl_nodes[fi]
+
+					if d_ast.tag(dn) == NK_FN_DECL {
+						dex := d_ast.rhs(dn).to_int()
+						pc := d_ast.extra[dex + 2].to_int()
+						if pc > 0 {
+							has_ast_def = (
+								read_fn_param_default(
+									d_ast,
+									dex,
+									pc,
+									0,
+								) != AST_NONE
+							)
+						}
+					}
+				}
+
+				if not has_def and not has_ast_def {
+					fallback_builtin_to_string = true
+				}
+			}
+		}
+
+		if not fallback_builtin_to_string {
+			return check_declared_method_call(
+				cx,
+				ast,
+				node,
+				recv_ast,
+				recv_val,
+				rty,
+				mname,
+				ex_m,
+				argc_m,
+				found,
+				span,
+			)
+		}
 	}
 
 	if mname == "clone" and not cx.is_free_type_variable(rty) {
@@ -10714,6 +11093,32 @@ fn mutable_index_elem_ty(cx Checker, ast Ast, expr UInt32) UInt32 {
 	return TY_ERROR
 }
 
+fn is_diverging_or_rhs(ast Ast, expr UInt32) Bool {
+	t := ast.tag(expr)
+	if t == NK_RETURN or t == NK_BREAK or t == NK_CONTINUE { return true }
+
+	if t == NK_CALL {
+		cname := ast.strings.get(ast.lhs(expr))
+		if cname == "panic" or cname == "abort" or cname == "unreachable" { return true }
+	}
+
+	if t == NK_CALL_EXPR and ast.tag(ast.lhs(expr)) == NK_IDENT {
+		cname := ast.strings.get(ast.lhs(ast.lhs(expr)))
+		if cname == "panic" or cname == "abort" or cname == "unreachable" { return true }
+	}
+
+	if t == NK_BLOCK {
+		cnt := ast.rhs(expr).to_int()
+
+		if cnt > 0 {
+			last := ast.extra[ast.lhs(expr).to_int() + cnt - 1]
+			return is_diverging_or_rhs(ast, last)
+		}
+	}
+
+	return false
+}
+
 fn is_untyped_num_expr(ast Ast, node UInt32) Bool {
 	if node == AST_NONE { return false }
 
@@ -11406,6 +11811,19 @@ fn eval_lazy_default(
 		if slot_idx < 0 or slot_idx >= fc { return HIR_NONE }
 
 		fd_node = d_ast.extra[dex + 2 + slot_idx * 3 + 2]
+	} else if d_ast.tag(decl_node) == NK_LAMBDA {
+		dex := d_ast.lhs(decl_node).to_int()
+		pcount := d_ast.extra[dex].to_int()
+		has_types := (
+			dex + 1 + pcount < d_ast.extra.length()
+			and d_ast.extra[dex + 1 + pcount] == 1
+		)
+		if not has_types or slot_idx < 0 or slot_idx >= pcount { return HIR_NONE }
+
+		def_idx := dex + 3 + 4 * pcount + slot_idx
+		if def_idx >= d_ast.extra.length() { return HIR_NONE }
+
+		fd_node = d_ast.extra[def_idx]
 	} else {
 		if d_ast.tag(
 			decl_node
