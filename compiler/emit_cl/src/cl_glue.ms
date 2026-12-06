@@ -4,7 +4,7 @@
 // (structs, enums, boxed enums, nullables, boxed optionals, and results).
 import (
 	enum_block_layout, is_boxed_enum, type_layout from "./cl_abi.ms",
-	ClDataTable, type_desc_data_id from "./cl_data.ms",
+	ClDataTable, shape_table_data_id, type_desc_data_id from "./cl_data.ms",
 	CL_BAND,
 	CL_BOR,
 	CL_BXOR,
@@ -785,6 +785,49 @@ export fn emit_cl_glue_funcs(
 			ms_cl_seal_all(b)
 			if ms_cl_fn_end(b) != 0 {
 				return f"cranelift hash glue for ty {ty} failed: {ms_cl_fn_error(b)}"
+			}
+		}
+	}
+
+	for ty in dt.shape_eq_hash_tys {
+		tbl_id := shape_table_data_id(dt, ty)
+		efid := dt.eq_fns.get(ty)
+
+		if efid != null {
+			ms_cl_fn_begin(b, efid)
+
+			ent := ms_cl_entry(b)
+			pa := ms_cl_block_param(b, ent, 0)
+			pb := ms_cl_block_param(b, ent, 1)
+			tbl := ms_cl_data_addr(b, tbl_id)
+			fn_eq := rt_declare(
+				rt,
+				"msstd_value_equals",
+				[CL_I64, CL_I64, CL_I64],
+				CL_I8,
+			)
+			res := ms_cl_call(b, fn_eq, [tbl, pa, pb], 1)
+			ms_cl_ret(b, res)
+			ms_cl_seal_all(b)
+			if ms_cl_fn_end(b) != 0 {
+				return f"cranelift shape eq glue for ty {ty} failed: {ms_cl_fn_error(b)}"
+			}
+		}
+
+		hfid := dt.hash_fns.get(ty)
+
+		if hfid != null {
+			ms_cl_fn_begin(b, hfid)
+
+			ent := ms_cl_entry(b)
+			pa := ms_cl_block_param(b, ent, 0)
+			tbl := ms_cl_data_addr(b, tbl_id)
+			fn_h := rt_declare(rt, "msstd_value_hash", [CL_I64, CL_I64], CL_I64)
+			res := ms_cl_call(b, fn_h, [tbl, pa], 1)
+			ms_cl_ret(b, res)
+			ms_cl_seal_all(b)
+			if ms_cl_fn_end(b) != 0 {
+				return f"cranelift shape hash glue for ty {ty} failed: {ms_cl_fn_error(b)}"
 			}
 		}
 	}

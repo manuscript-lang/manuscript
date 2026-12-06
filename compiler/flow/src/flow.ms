@@ -2892,7 +2892,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 				or ttag == HK_RES_UNWRAP_ERR
 				or ttag == HK_NULLABLE_UNWRAP
 				or rtag == HK_NULLABLE_WRAP
-				or self.read_block_depth > 0
+				or (self.read_block_depth > 0 and not self.fresh(rhs))
 			)
 		)
 

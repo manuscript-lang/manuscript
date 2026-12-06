@@ -120,6 +120,7 @@ export type ClDataTable {
 	eq_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	hash_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	opt_eq_hash_tys List[UInt32] = []
+	shape_eq_hash_tys List[UInt32] = []
 }
 
 fn int_to_u8(v Int) UInt8 {
@@ -395,6 +396,25 @@ fn register_opt_eq_hash_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
 	dt.eq_fns[ty] = efid
 	dt.hash_fns[ty] = hfid
 	dt.opt_eq_hash_tys.append(ty)
+}
+
+fn register_shape_eq_hash_fns(c UInt64, var dt ClDataTable, ty UInt32) Void {
+	if dt.eq_fns.contains(ty) { return }
+
+	esig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, esig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(c, esig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_ret(c, esig, CL_I8, CL_EXT_NONE)
+
+	efid := ms_cl_declare_func(c, f".eq_ty.{ty}", esig, CL_LOCAL)
+	hsig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, hsig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_ret(c, hsig, CL_I64, CL_EXT_NONE)
+
+	hfid := ms_cl_declare_func(c, f".hash_ty.{ty}", hsig, CL_LOCAL)
+	dt.eq_fns[ty] = efid
+	dt.hash_fns[ty] = hfid
+	dt.shape_eq_hash_tys.append(ty)
 }
 
 fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) Void {
@@ -691,10 +711,21 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				// A C pointer: copied as plain bytes, never dropped.
 				define_type_desc(c, did, 8, 8, 6, false, 0, false, 0)
 			} else if st.is_word {
-				has_eq := st.eq_hook_fn != 0
-				eq_fid := declare_hook_fn(c, module, st.eq_hook_fn)
-				has_hash := st.hash_hook_fn != 0
-				hash_fid := declare_hook_fn(c, module, st.hash_hook_fn)
+				sty := MIR_TY_STRUCT_BASE + (si.to_uint32() or 0)
+				if st.eq_hook_fn == 0 or st.hash_hook_fn == 0 {
+					register_shape_eq_hash_fns(c, dt, sty)
+				}
+
+				eq_fid := if st.eq_hook_fn != 0 {
+					declare_hook_fn(c, module, st.eq_hook_fn)
+				} else {
+					dt.eq_fns.get(sty) or 0
+				}
+				hash_fid := if st.hash_hook_fn != 0 {
+					declare_hook_fn(c, module, st.hash_hook_fn)
+				} else {
+					dt.hash_fns.get(sty) or 0
+				}
 				define_type_desc_glue(
 					c,
 					did,
@@ -709,9 +740,9 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 					0,
 					false,
 					0,
-					has_eq,
+					true,
 					eq_fid,
-					has_hash,
+					true,
 					hash_fid,
 				)
 			} else {
@@ -723,9 +754,22 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				if struct_needs_drop(module, si) {
 					sty := MIR_TY_STRUCT_BASE + (si.to_uint32() or 0)
 					register_glue_fns(c, dt, sty)
+					if not has_eq or not has_hash {
+						register_shape_eq_hash_fns(c, dt, sty)
+					}
 
 					dfid := dt.drop_fns.get(sty) or 0
 					cfid := dt.copy_fns.get(sty) or 0
+					efid := if has_eq {
+						eq_fid
+					} else {
+						dt.eq_fns.get(sty) or 0
+					}
+					hfid := if has_hash {
+						hash_fid
+					} else {
+						dt.hash_fns.get(sty) or 0
+					}
 					define_type_desc_glue(
 						c,
 						did,
@@ -740,10 +784,10 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 						dfid,
 						true,
 						cfid,
-						has_eq,
-						eq_fid,
-						has_hash,
-						hash_fid,
+						true,
+						efid,
+						true,
+						hfid,
 					)
 				} else {
 					define_type_desc_glue(
@@ -783,9 +827,22 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 
 			if enum_needs_drop(module, ei) {
 				register_glue_fns(c, dt, ety)
+				if not has_eq or not has_hash {
+					register_shape_eq_hash_fns(c, dt, ety)
+				}
 
 				dfid := dt.drop_fns.get(ety) or 0
 				cfid := dt.copy_fns.get(ety) or 0
+				efid := if has_eq {
+					eq_fid
+				} else {
+					dt.eq_fns.get(ety) or 0
+				}
+				hfid := if has_hash {
+					hash_fid
+				} else {
+					dt.hash_fns.get(ety) or 0
+				}
 				define_type_desc_glue(
 					c,
 					did,
@@ -800,10 +857,10 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 					dfid,
 					true,
 					cfid,
-					has_eq,
-					eq_fid,
-					has_hash,
-					hash_fid,
+					true,
+					efid,
+					true,
+					hfid,
 				)
 			} else {
 				define_type_desc_glue(
@@ -1072,7 +1129,9 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 	}
 
 	// Shape tables for `NS_SHAPE` extern calls (`msstd_json_stringify`,
-	// `msstd_json_decode`).
+	// `msstd_json_decode`) and shape-based `MsTypeDesc.eq`/`hash` thunks.
+	var shape_tys = List[UInt32]()
+
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
 
@@ -1093,217 +1152,201 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			} else {
 				described_type(module, false, MIR_TY_VOID, f.tys[i])
 			}
-			if dt.shape_data.contains(st) { continue }
-
-			var sb = ShapeBuild()
-			root := shape_of(module, sb, st)
-			img_ints := image_bytes(sb, root)
-			img_raw := img_ints.map(v => int_to_u8(v))
-			img_id := ms_cl_declare_data(
-				c,
-				f".shape.image.{st}",
-				CL_LOCAL,
-				false,
-				false,
-			)
-			img_len := img_raw.length().to_uint32() or 0
-			ms_cl_define_data(
-				c,
-				img_id,
-				Bytes(img_raw),
-				img_len,
-				8,
-				empty_u32,
-				empty_u32,
-				empty_u32,
-				empty_i64,
-			)
-
-			var h_roffs = List[UInt32]()
-			var h_rkinds = List[UInt32]()
-			var h_rtargets = List[UInt32]()
-			var h_raddends = List[Int]()
-
-			for at in 0..sb.shapes.length() {
-				t := sb.types[at]
-
-				if wants_descriptor(sb, at) and not is_scalar_kind(sb.shapes[at].kind) {
-					if t >= MIR_TY_NULLABLE_BASE {
-						ensure_extra_desc(c, module, dt, t)
-						h_roffs.append((at * 40).to_uint32() or 0)
-						h_rkinds.append(CL_RELOC_DATA)
-						h_rtargets.append(type_desc_data_id(dt, t))
-						h_raddends.append(0)
-					} else if (
-						sb.shapes[at].kind == SK_LIST
-						or sb.shapes[at].kind == SK_MAP
-						or sb.shapes[at].kind == SK_SET
-						or sb.shapes[at].kind == SK_RECORD
-						or sb.shapes[at].kind == SK_ALTERNATIVE
-					) {
-						h_roffs.append((at * 40).to_uint32() or 0)
-						h_rkinds.append(CL_RELOC_DATA)
-						h_rtargets.append(type_desc_data_id(dt, t))
-						h_raddends.append(0)
-					}
-				}
-
-				th := shape_text_hook(module, t)
-
-				if th != 0 {
-					tf := module.funcs[th.to_int() - 1]
-					tsig := declare_internal_sig(c, module, tf)
-					tfid := ms_cl_declare_func(c, f"ms_fn_{tf.name}", tsig, CL_LOCAL)
-					h_roffs.append((at * 40 + 8).to_uint32() or 0)
-					h_rkinds.append(CL_RELOC_FUNC)
-					h_rtargets.append(tfid)
-					h_raddends.append(0)
-				}
-
-				jh := shape_json_hook(module, t)
-
-				if jh != 0 {
-					jf := module.funcs[jh.to_int() - 1]
-					jsig := declare_internal_sig(c, module, jf)
-					jfid := ms_cl_declare_func(c, f"ms_fn_{jf.name}", jsig, CL_LOCAL)
-					h_roffs.append((at * 40 + 16).to_uint32() or 0)
-					h_rkinds.append(CL_RELOC_FUNC)
-					h_rtargets.append(jfid)
-					h_raddends.append(0)
-				}
-
-				if (sb.shapes[at].flags / 16) % 2 == 1 {
-					var cfid = dt.tree_ctor_fns.get(t) or 0
-
-					if not dt.tree_ctor_fns.contains(t) {
-						csig := ms_cl_sig_new(c)
-						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
-						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
-						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
-						ms_cl_sig_ret(c, csig, CL_I64, CL_EXT_NONE)
-						cfid = ms_cl_declare_func(
-							c,
-							f".json_tree_ctor.{t}",
-							csig,
-							CL_LOCAL,
-						)
-						dt.tree_ctor_fns[t] = cfid
-					}
-
-					h_roffs.append((at * 40 + 32).to_uint32() or 0)
-					h_rkinds.append(CL_RELOC_FUNC)
-					h_rtargets.append(cfid)
-					h_raddends.append(0)
-				}
-			}
-
-			hooks_len UInt32 := (sb.shapes.length() * 40).to_uint32() or 40
-			hooks_id := ms_cl_declare_data(
-				c,
-				f".shape.hooks.{st}",
-				CL_LOCAL,
-				false,
-				false,
-			)
-			ms_cl_define_data(
-				c,
-				hooks_id,
-				empty_bytes,
-				hooks_len,
-				8,
-				h_roffs,
-				h_rkinds,
-				h_rtargets,
-				h_raddends,
-			)
-
-			var d_roffs = List[UInt32]()
-			var d_rkinds = List[UInt32]()
-			var d_rtargets = List[UInt32]()
-			var d_raddends = List[Int]()
-			var has_defaults = false
-
-			for mi in 0..sb.members.length() {
-				thunk := sb.members[mi].thunk
-				if thunk == 0 { continue }
-
-				has_defaults = true
-
-				dsig := ms_cl_sig_new(c)
-				ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
-				ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
-
-				wfid := ms_cl_declare_func(
-					c,
-					f".shape_default.{st}.{mi}",
-					dsig,
-					CL_LOCAL,
-				)
-				dt.shape_defaults.append(
-					ClShapeDefault(
-						wfid,
-						(thunk - 1).to_uint32() or 0,
-						sb.types[sb.members[mi].shape],
-					)
-				)
-				d_roffs.append((mi * 8).to_uint32() or 0)
-				d_rkinds.append(CL_RELOC_FUNC)
-				d_rtargets.append(wfid)
-				d_raddends.append(0)
-			}
-
-			var t_roffs = List[UInt32]()
-			var t_rkinds = List[UInt32]()
-			var t_rtargets = List[UInt32]()
-			var t_raddends = List[Int]()
-			t_roffs.append(0)
-			t_rkinds.append(CL_RELOC_DATA)
-			t_rtargets.append(img_id)
-			t_raddends.append(0)
-			t_roffs.append(8)
-			t_rkinds.append(CL_RELOC_DATA)
-			t_rtargets.append(hooks_id)
-			t_raddends.append(0)
-
-			if has_defaults {
-				defs_id := ms_cl_declare_data(
-					c,
-					f".shape.defaults.{st}",
-					CL_LOCAL,
-					false,
-					false,
-				)
-				ms_cl_define_data(
-					c,
-					defs_id,
-					empty_bytes,
-					(sb.members.length() * 8).to_uint32() or 0,
-					8,
-					d_roffs,
-					d_rkinds,
-					d_rtargets,
-					d_raddends,
-				)
-				t_roffs.append(16)
-				t_rkinds.append(CL_RELOC_DATA)
-				t_rtargets.append(defs_id)
-				t_raddends.append(0)
-			}
-
-			tbl_id := ms_cl_declare_data(c, f".shape.{st}", CL_LOCAL, false, false)
-			ms_cl_define_data(
-				c,
-				tbl_id,
-				empty_bytes,
-				24,
-				8,
-				t_roffs,
-				t_rkinds,
-				t_rtargets,
-				t_raddends,
-			)
-			dt.shape_data[st] = tbl_id
+			shape_tys.append(st)
 		}
+	}
+
+	shape_tys.extend(dt.shape_eq_hash_tys)
+
+	for st in shape_tys {
+		if dt.shape_data.contains(st) { continue }
+
+		var sb = ShapeBuild()
+		root := shape_of(module, sb, st)
+		img_ints := image_bytes(sb, root)
+		img_raw := img_ints.map(v => int_to_u8(v))
+		img_id := ms_cl_declare_data(c, f".shape.image.{st}", CL_LOCAL, false, false)
+		img_len := img_raw.length().to_uint32() or 0
+		ms_cl_define_data(
+			c,
+			img_id,
+			Bytes(img_raw),
+			img_len,
+			8,
+			empty_u32,
+			empty_u32,
+			empty_u32,
+			empty_i64,
+		)
+
+		var h_roffs = List[UInt32]()
+		var h_rkinds = List[UInt32]()
+		var h_rtargets = List[UInt32]()
+		var h_raddends = List[Int]()
+
+		for at in 0..sb.shapes.length() {
+			t := sb.types[at]
+
+			if wants_descriptor(sb, at) and not is_scalar_kind(sb.shapes[at].kind) {
+				if t >= MIR_TY_NULLABLE_BASE {
+					ensure_extra_desc(c, module, dt, t)
+					h_roffs.append((at * 40).to_uint32() or 0)
+					h_rkinds.append(CL_RELOC_DATA)
+					h_rtargets.append(type_desc_data_id(dt, t))
+					h_raddends.append(0)
+				} else if (
+					sb.shapes[at].kind == SK_LIST
+					or sb.shapes[at].kind == SK_MAP
+					or sb.shapes[at].kind == SK_SET
+					or sb.shapes[at].kind == SK_RECORD
+					or sb.shapes[at].kind == SK_ALTERNATIVE
+				) {
+					h_roffs.append((at * 40).to_uint32() or 0)
+					h_rkinds.append(CL_RELOC_DATA)
+					h_rtargets.append(type_desc_data_id(dt, t))
+					h_raddends.append(0)
+				}
+			}
+
+			th := shape_text_hook(module, t)
+
+			if th != 0 {
+				tf := module.funcs[th.to_int() - 1]
+				tsig := declare_internal_sig(c, module, tf)
+				tfid := ms_cl_declare_func(c, f"ms_fn_{tf.name}", tsig, CL_LOCAL)
+				h_roffs.append((at * 40 + 8).to_uint32() or 0)
+				h_rkinds.append(CL_RELOC_FUNC)
+				h_rtargets.append(tfid)
+				h_raddends.append(0)
+			}
+
+			jh := shape_json_hook(module, t)
+
+			if jh != 0 {
+				jf := module.funcs[jh.to_int() - 1]
+				jsig := declare_internal_sig(c, module, jf)
+				jfid := ms_cl_declare_func(c, f"ms_fn_{jf.name}", jsig, CL_LOCAL)
+				h_roffs.append((at * 40 + 16).to_uint32() or 0)
+				h_rkinds.append(CL_RELOC_FUNC)
+				h_rtargets.append(jfid)
+				h_raddends.append(0)
+			}
+
+			if (sb.shapes[at].flags / 16) % 2 == 1 {
+				var cfid = dt.tree_ctor_fns.get(t) or 0
+
+				if not dt.tree_ctor_fns.contains(t) {
+					csig := ms_cl_sig_new(c)
+					ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+					ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+					ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+					ms_cl_sig_ret(c, csig, CL_I64, CL_EXT_NONE)
+					cfid = ms_cl_declare_func(c, f".json_tree_ctor.{t}", csig, CL_LOCAL)
+					dt.tree_ctor_fns[t] = cfid
+				}
+
+				h_roffs.append((at * 40 + 32).to_uint32() or 0)
+				h_rkinds.append(CL_RELOC_FUNC)
+				h_rtargets.append(cfid)
+				h_raddends.append(0)
+			}
+		}
+
+		hooks_len UInt32 := (sb.shapes.length() * 40).to_uint32() or 40
+		hooks_id := ms_cl_declare_data(c, f".shape.hooks.{st}", CL_LOCAL, false, false)
+		ms_cl_define_data(
+			c,
+			hooks_id,
+			empty_bytes,
+			hooks_len,
+			8,
+			h_roffs,
+			h_rkinds,
+			h_rtargets,
+			h_raddends,
+		)
+
+		var d_roffs = List[UInt32]()
+		var d_rkinds = List[UInt32]()
+		var d_rtargets = List[UInt32]()
+		var d_raddends = List[Int]()
+		var has_defaults = false
+
+		for mi in 0..sb.members.length() {
+			thunk := sb.members[mi].thunk
+			if thunk == 0 { continue }
+
+			has_defaults = true
+
+			dsig := ms_cl_sig_new(c)
+			ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+			ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+
+			wfid := ms_cl_declare_func(c, f".shape_default.{st}.{mi}", dsig, CL_LOCAL)
+			dt.shape_defaults.append(
+				ClShapeDefault(
+					wfid,
+					(thunk - 1).to_uint32() or 0,
+					sb.types[sb.members[mi].shape],
+				)
+			)
+			d_roffs.append((mi * 8).to_uint32() or 0)
+			d_rkinds.append(CL_RELOC_FUNC)
+			d_rtargets.append(wfid)
+			d_raddends.append(0)
+		}
+
+		var t_roffs = List[UInt32]()
+		var t_rkinds = List[UInt32]()
+		var t_rtargets = List[UInt32]()
+		var t_raddends = List[Int]()
+		t_roffs.append(0)
+		t_rkinds.append(CL_RELOC_DATA)
+		t_rtargets.append(img_id)
+		t_raddends.append(0)
+		t_roffs.append(8)
+		t_rkinds.append(CL_RELOC_DATA)
+		t_rtargets.append(hooks_id)
+		t_raddends.append(0)
+
+		if has_defaults {
+			defs_id := ms_cl_declare_data(
+				c,
+				f".shape.defaults.{st}",
+				CL_LOCAL,
+				false,
+				false,
+			)
+			ms_cl_define_data(
+				c,
+				defs_id,
+				empty_bytes,
+				(sb.members.length() * 8).to_uint32() or 0,
+				8,
+				d_roffs,
+				d_rkinds,
+				d_rtargets,
+				d_raddends,
+			)
+			t_roffs.append(16)
+			t_rkinds.append(CL_RELOC_DATA)
+			t_rtargets.append(defs_id)
+			t_raddends.append(0)
+		}
+
+		tbl_id := ms_cl_declare_data(c, f".shape.{st}", CL_LOCAL, false, false)
+		ms_cl_define_data(
+			c,
+			tbl_id,
+			empty_bytes,
+			24,
+			8,
+			t_roffs,
+			t_rkinds,
+			t_rtargets,
+			t_raddends,
+		)
+		dt.shape_data[st] = tbl_id
 	}
 
 	if not dt.tree_ctor_fns.is_empty() {
@@ -1688,10 +1731,20 @@ export fn emit_static_data_common(
 			} else if st.is_foreign {
 				define_type_desc(c, did, 8, 8, 6, false, 0, false, 0)
 			} else if st.is_word {
-				has_eq := st.eq_hook_fn != 0
-				eq_fid := declare_import_hook_fn(c, module, plan, st.eq_hook_fn)
-				has_hash := st.hash_hook_fn != 0
-				hash_fid := declare_import_hook_fn(c, module, plan, st.hash_hook_fn)
+				if st.eq_hook_fn == 0 or st.hash_hook_fn == 0 {
+					register_shape_eq_hash_fns(c, dt, sty)
+				}
+
+				eq_fid := if st.eq_hook_fn != 0 {
+					declare_import_hook_fn(c, module, plan, st.eq_hook_fn)
+				} else {
+					dt.eq_fns.get(sty) or 0
+				}
+				hash_fid := if st.hash_hook_fn != 0 {
+					declare_import_hook_fn(c, module, plan, st.hash_hook_fn)
+				} else {
+					dt.hash_fns.get(sty) or 0
+				}
 				define_type_desc_glue(
 					c,
 					did,
@@ -1706,9 +1759,9 @@ export fn emit_static_data_common(
 					0,
 					false,
 					0,
-					has_eq,
+					true,
 					eq_fid,
-					has_hash,
+					true,
 					hash_fid,
 				)
 			} else {
@@ -1719,9 +1772,22 @@ export fn emit_static_data_common(
 
 				if struct_needs_drop(module, si) {
 					register_glue_fns(c, dt, sty)
+					if not has_eq or not has_hash {
+						register_shape_eq_hash_fns(c, dt, sty)
+					}
 
 					dfid := dt.drop_fns.get(sty) or 0
 					cfid := dt.copy_fns.get(sty) or 0
+					efid := if has_eq {
+						eq_fid
+					} else {
+						dt.eq_fns.get(sty) or 0
+					}
+					hfid := if has_hash {
+						hash_fid
+					} else {
+						dt.hash_fns.get(sty) or 0
+					}
 					define_type_desc_glue(
 						c,
 						did,
@@ -1736,10 +1802,10 @@ export fn emit_static_data_common(
 						dfid,
 						true,
 						cfid,
-						has_eq,
-						eq_fid,
-						has_hash,
-						hash_fid,
+						true,
+						efid,
+						true,
+						hfid,
 					)
 				} else {
 					define_type_desc_glue(
@@ -1788,9 +1854,22 @@ export fn emit_static_data_common(
 
 			if enum_needs_drop(module, ei) {
 				register_glue_fns(c, dt, ety)
+				if not has_eq or not has_hash {
+					register_shape_eq_hash_fns(c, dt, ety)
+				}
 
 				dfid := dt.drop_fns.get(ety) or 0
 				cfid := dt.copy_fns.get(ety) or 0
+				efid := if has_eq {
+					eq_fid
+				} else {
+					dt.eq_fns.get(ety) or 0
+				}
+				hfid := if has_hash {
+					hash_fid
+				} else {
+					dt.hash_fns.get(ety) or 0
+				}
 				define_type_desc_glue(
 					c,
 					did,
@@ -1805,10 +1884,10 @@ export fn emit_static_data_common(
 					dfid,
 					true,
 					cfid,
-					has_eq,
-					eq_fid,
-					has_hash,
-					hash_fid,
+					true,
+					efid,
+					true,
+					hfid,
 				)
 			} else {
 				define_type_desc_glue(
@@ -2031,7 +2110,8 @@ export fn emit_static_data_common(
 		}
 	}
 
-	var seen_sh = Set[String]()
+	var seen_sh = Map[String, UInt32]()
+	var shape_tys = List[UInt32]()
 
 	for f in module.funcs {
 		if f.is_extern or f.blocks.is_empty() { continue }
@@ -2053,218 +2133,211 @@ export fn emit_static_data_common(
 			} else {
 				described_type(module, false, MIR_TY_VOID, f.tys[i])
 			}
-			sh_sym := cgu_shape_sym(module, plan, st)
-			if seen_sh.contains(sh_sym) { continue }
-
-			seen_sh.add(sh_sym.clone())
-
-			var sb = ShapeBuild()
-			root := shape_of(module, sb, st)
-			img_ints := image_bytes(sb, root)
-			img_raw := img_ints.map(v => int_to_u8(v))
-			img_id := ms_cl_declare_data(
-				c,
-				f".shape.image.{st}",
-				CL_LOCAL,
-				false,
-				false,
-			)
-			img_len := img_raw.length().to_uint32() or 0
-			ms_cl_define_data(
-				c,
-				img_id,
-				Bytes(img_raw),
-				img_len,
-				8,
-				empty_u32,
-				empty_u32,
-				empty_u32,
-				empty_i64,
-			)
-
-			var h_roffs = List[UInt32]()
-			var h_rkinds = List[UInt32]()
-			var h_rtargets = List[UInt32]()
-			var h_raddends = List[Int]()
-
-			for at in 0..sb.shapes.length() {
-				t := sb.types[at]
-
-				if wants_descriptor(sb, at) and not is_scalar_kind(sb.shapes[at].kind) {
-					if t >= MIR_TY_NULLABLE_BASE {
-						ensure_extra_desc_common(c, module, plan, dt, defined_tds, t)
-						h_roffs.append((at * 40).to_uint32() or 0)
-						h_rkinds.append(CL_RELOC_DATA)
-						h_rtargets.append(type_desc_data_id(dt, t))
-						h_raddends.append(0)
-					} else if (
-						sb.shapes[at].kind == SK_LIST
-						or sb.shapes[at].kind == SK_MAP
-						or sb.shapes[at].kind == SK_SET
-						or sb.shapes[at].kind == SK_RECORD
-						or sb.shapes[at].kind == SK_ALTERNATIVE
-					) {
-						h_roffs.append((at * 40).to_uint32() or 0)
-						h_rkinds.append(CL_RELOC_DATA)
-						h_rtargets.append(type_desc_data_id(dt, t))
-						h_raddends.append(0)
-					}
-				}
-
-				th := shape_text_hook(module, t)
-
-				if th != 0 {
-					idx := th.to_int() - 1
-					tf := module.funcs[idx]
-					tsig := declare_internal_sig(c, module, tf)
-					tfid := ms_cl_declare_func(c, plan.fn_symbols[idx], tsig, CL_IMPORT)
-					h_roffs.append((at * 40 + 8).to_uint32() or 0)
-					h_rkinds.append(CL_RELOC_FUNC)
-					h_rtargets.append(tfid)
-					h_raddends.append(0)
-				}
-
-				jh := shape_json_hook(module, t)
-
-				if jh != 0 {
-					idx := jh.to_int() - 1
-					jf := module.funcs[idx]
-					jsig := declare_internal_sig(c, module, jf)
-					jfid := ms_cl_declare_func(c, plan.fn_symbols[idx], jsig, CL_IMPORT)
-					h_roffs.append((at * 40 + 16).to_uint32() or 0)
-					h_rkinds.append(CL_RELOC_FUNC)
-					h_rtargets.append(jfid)
-					h_raddends.append(0)
-				}
-
-				if (sb.shapes[at].flags / 16) % 2 == 1 {
-					jsym := cgu_tree_ctor_sym(module, plan, t)
-					var cfid = dt.tree_ctor_fns.get(t) or 0
-
-					if not dt.tree_ctor_fns.contains(t) {
-						csig := ms_cl_sig_new(c)
-						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
-						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
-						ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
-						ms_cl_sig_ret(c, csig, CL_I64, CL_EXT_NONE)
-						cfid = ms_cl_declare_func(c, jsym, csig, CL_EXPORT)
-						dt.tree_ctor_fns[t] = cfid
-					}
-
-					h_roffs.append((at * 40 + 32).to_uint32() or 0)
-					h_rkinds.append(CL_RELOC_FUNC)
-					h_rtargets.append(cfid)
-					h_raddends.append(0)
-				}
-			}
-
-			hooks_len UInt32 := (sb.shapes.length() * 40).to_uint32() or 40
-			hooks_id := ms_cl_declare_data(
-				c,
-				f".shape.hooks.{st}",
-				CL_LOCAL,
-				false,
-				false,
-			)
-			ms_cl_define_data(
-				c,
-				hooks_id,
-				empty_bytes,
-				hooks_len,
-				8,
-				h_roffs,
-				h_rkinds,
-				h_rtargets,
-				h_raddends,
-			)
-
-			var d_roffs = List[UInt32]()
-			var d_rkinds = List[UInt32]()
-			var d_rtargets = List[UInt32]()
-			var d_raddends = List[Int]()
-			var has_defaults = false
-
-			for mi in 0..sb.members.length() {
-				thunk := sb.members[mi].thunk
-				if thunk == 0 { continue }
-
-				has_defaults = true
-
-				dsig := ms_cl_sig_new(c)
-				ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
-				ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
-
-				wfid := ms_cl_declare_func(
-					c,
-					f".shape_default.{st}.{mi}",
-					dsig,
-					CL_LOCAL,
-				)
-				dt.shape_defaults.append(
-					ClShapeDefault(
-						wfid,
-						(thunk - 1).to_uint32() or 0,
-						sb.types[sb.members[mi].shape],
-					)
-				)
-				d_roffs.append((mi * 8).to_uint32() or 0)
-				d_rkinds.append(CL_RELOC_FUNC)
-				d_rtargets.append(wfid)
-				d_raddends.append(0)
-			}
-
-			var t_roffs = List[UInt32]()
-			var t_rkinds = List[UInt32]()
-			var t_rtargets = List[UInt32]()
-			var t_raddends = List[Int]()
-			t_roffs.append(0)
-			t_rkinds.append(CL_RELOC_DATA)
-			t_rtargets.append(img_id)
-			t_raddends.append(0)
-			t_roffs.append(8)
-			t_rkinds.append(CL_RELOC_DATA)
-			t_rtargets.append(hooks_id)
-			t_raddends.append(0)
-
-			if has_defaults {
-				defs_id := ms_cl_declare_data(
-					c,
-					f".shape.defaults.{st}",
-					CL_LOCAL,
-					false,
-					false,
-				)
-				ms_cl_define_data(
-					c,
-					defs_id,
-					empty_bytes,
-					(sb.members.length() * 8).to_uint32() or 0,
-					8,
-					d_roffs,
-					d_rkinds,
-					d_rtargets,
-					d_raddends,
-				)
-				t_roffs.append(16)
-				t_rkinds.append(CL_RELOC_DATA)
-				t_rtargets.append(defs_id)
-				t_raddends.append(0)
-			}
-
-			tbl_id := ms_cl_declare_data(c, sh_sym, CL_EXPORT, false, false)
-			ms_cl_define_data(
-				c,
-				tbl_id,
-				empty_bytes,
-				24,
-				8,
-				t_roffs,
-				t_rkinds,
-				t_rtargets,
-				t_raddends,
-			)
-			dt.shape_data[st] = tbl_id
+			shape_tys.append(st)
 		}
+	}
+
+	shape_tys.extend(dt.shape_eq_hash_tys)
+
+	for st in shape_tys {
+		sh_sym := cgu_shape_sym(module, plan, st)
+		existing_sh := seen_sh.get(sh_sym)
+
+		if existing_sh != null {
+			dt.shape_data[st] = existing_sh
+			continue
+		}
+
+		var sb = ShapeBuild()
+		root := shape_of(module, sb, st)
+		img_ints := image_bytes(sb, root)
+		img_raw := img_ints.map(v => int_to_u8(v))
+		img_id := ms_cl_declare_data(c, f".shape.image.{st}", CL_LOCAL, false, false)
+		img_len := img_raw.length().to_uint32() or 0
+		ms_cl_define_data(
+			c,
+			img_id,
+			Bytes(img_raw),
+			img_len,
+			8,
+			empty_u32,
+			empty_u32,
+			empty_u32,
+			empty_i64,
+		)
+
+		var h_roffs = List[UInt32]()
+		var h_rkinds = List[UInt32]()
+		var h_rtargets = List[UInt32]()
+		var h_raddends = List[Int]()
+
+		for at in 0..sb.shapes.length() {
+			t := sb.types[at]
+
+			if wants_descriptor(sb, at) and not is_scalar_kind(sb.shapes[at].kind) {
+				if t >= MIR_TY_NULLABLE_BASE {
+					ensure_extra_desc_common(c, module, plan, dt, defined_tds, t)
+					h_roffs.append((at * 40).to_uint32() or 0)
+					h_rkinds.append(CL_RELOC_DATA)
+					h_rtargets.append(type_desc_data_id(dt, t))
+					h_raddends.append(0)
+				} else if (
+					sb.shapes[at].kind == SK_LIST
+					or sb.shapes[at].kind == SK_MAP
+					or sb.shapes[at].kind == SK_SET
+					or sb.shapes[at].kind == SK_RECORD
+					or sb.shapes[at].kind == SK_ALTERNATIVE
+				) {
+					h_roffs.append((at * 40).to_uint32() or 0)
+					h_rkinds.append(CL_RELOC_DATA)
+					h_rtargets.append(type_desc_data_id(dt, t))
+					h_raddends.append(0)
+				}
+			}
+
+			th := shape_text_hook(module, t)
+
+			if th != 0 {
+				idx := th.to_int() - 1
+				tf := module.funcs[idx]
+				tsig := declare_internal_sig(c, module, tf)
+				tfid := ms_cl_declare_func(c, plan.fn_symbols[idx], tsig, CL_IMPORT)
+				h_roffs.append((at * 40 + 8).to_uint32() or 0)
+				h_rkinds.append(CL_RELOC_FUNC)
+				h_rtargets.append(tfid)
+				h_raddends.append(0)
+			}
+
+			jh := shape_json_hook(module, t)
+
+			if jh != 0 {
+				idx := jh.to_int() - 1
+				jf := module.funcs[idx]
+				jsig := declare_internal_sig(c, module, jf)
+				jfid := ms_cl_declare_func(c, plan.fn_symbols[idx], jsig, CL_IMPORT)
+				h_roffs.append((at * 40 + 16).to_uint32() or 0)
+				h_rkinds.append(CL_RELOC_FUNC)
+				h_rtargets.append(jfid)
+				h_raddends.append(0)
+			}
+
+			if (sb.shapes[at].flags / 16) % 2 == 1 {
+				jsym := cgu_tree_ctor_sym(module, plan, t)
+				var cfid = dt.tree_ctor_fns.get(t) or 0
+
+				if not dt.tree_ctor_fns.contains(t) {
+					csig := ms_cl_sig_new(c)
+					ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+					ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+					ms_cl_sig_param(c, csig, CL_I64, CL_EXT_NONE)
+					ms_cl_sig_ret(c, csig, CL_I64, CL_EXT_NONE)
+					cfid = ms_cl_declare_func(c, jsym, csig, CL_EXPORT)
+					dt.tree_ctor_fns[t] = cfid
+				}
+
+				h_roffs.append((at * 40 + 32).to_uint32() or 0)
+				h_rkinds.append(CL_RELOC_FUNC)
+				h_rtargets.append(cfid)
+				h_raddends.append(0)
+			}
+		}
+
+		hooks_len UInt32 := (sb.shapes.length() * 40).to_uint32() or 40
+		hooks_id := ms_cl_declare_data(c, f".shape.hooks.{st}", CL_LOCAL, false, false)
+		ms_cl_define_data(
+			c,
+			hooks_id,
+			empty_bytes,
+			hooks_len,
+			8,
+			h_roffs,
+			h_rkinds,
+			h_rtargets,
+			h_raddends,
+		)
+
+		var d_roffs = List[UInt32]()
+		var d_rkinds = List[UInt32]()
+		var d_rtargets = List[UInt32]()
+		var d_raddends = List[Int]()
+		var has_defaults = false
+
+		for mi in 0..sb.members.length() {
+			thunk := sb.members[mi].thunk
+			if thunk == 0 { continue }
+
+			has_defaults = true
+
+			dsig := ms_cl_sig_new(c)
+			ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+			ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+
+			wfid := ms_cl_declare_func(c, f".shape_default.{st}.{mi}", dsig, CL_LOCAL)
+			dt.shape_defaults.append(
+				ClShapeDefault(
+					wfid,
+					(thunk - 1).to_uint32() or 0,
+					sb.types[sb.members[mi].shape],
+				)
+			)
+			d_roffs.append((mi * 8).to_uint32() or 0)
+			d_rkinds.append(CL_RELOC_FUNC)
+			d_rtargets.append(wfid)
+			d_raddends.append(0)
+		}
+
+		var t_roffs = List[UInt32]()
+		var t_rkinds = List[UInt32]()
+		var t_rtargets = List[UInt32]()
+		var t_raddends = List[Int]()
+		t_roffs.append(0)
+		t_rkinds.append(CL_RELOC_DATA)
+		t_rtargets.append(img_id)
+		t_raddends.append(0)
+		t_roffs.append(8)
+		t_rkinds.append(CL_RELOC_DATA)
+		t_rtargets.append(hooks_id)
+		t_raddends.append(0)
+
+		if has_defaults {
+			defs_id := ms_cl_declare_data(
+				c,
+				f".shape.defaults.{st}",
+				CL_LOCAL,
+				false,
+				false,
+			)
+			ms_cl_define_data(
+				c,
+				defs_id,
+				empty_bytes,
+				(sb.members.length() * 8).to_uint32() or 0,
+				8,
+				d_roffs,
+				d_rkinds,
+				d_rtargets,
+				d_raddends,
+			)
+			t_roffs.append(16)
+			t_rkinds.append(CL_RELOC_DATA)
+			t_rtargets.append(defs_id)
+			t_raddends.append(0)
+		}
+
+		tbl_id := ms_cl_declare_data(c, sh_sym, CL_EXPORT, false, false)
+		ms_cl_define_data(
+			c,
+			tbl_id,
+			empty_bytes,
+			24,
+			8,
+			t_roffs,
+			t_rkinds,
+			t_rtargets,
+			t_raddends,
+		)
+		seen_sh[sh_sym.clone()] = tbl_id
+		dt.shape_data[st] = tbl_id
 	}
 
 	var seen_jtc = Set[String]()

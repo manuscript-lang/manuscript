@@ -383,6 +383,7 @@ export type ClFnCx {
 	borrow_load List[Bool] = []
 	sret_dst Map[Int, Int] = Map[Int, Int]()
 	skip_store Set[Int] = Set[Int]()
+	ssa_slots Map[Int, UInt32] = Map[Int, UInt32]()
 }
 
 // The address of the running task's `unwinding` byte: the stack region's cell holds the
@@ -421,6 +422,22 @@ export fn zero_val(b UInt64, module MirModule, ty UInt32) UInt32 {
 	lay := type_layout(module, ty)
 	if lay.size > 0 { ms_cl_fill(b, addr, 0, lay.size) }
 	return addr
+}
+
+fn alloc_dest_zero(cx ClFnCx, b UInt64, module MirModule, i Int, ty UInt32) UInt32 {
+	dst_lid := cx.sret_dst.get(i) or -2
+	out := if dst_lid == -1 {
+		cx.sret_ptr
+	} else if dst_lid >= 0 {
+		cx.local_ptrs[dst_lid]
+	} else if cx.ssa_slots.contains(i) {
+		cx.ssa_slots.get(i) or 0
+	} else {
+		alloc_slot_addr(b, module, ty)
+	}
+	lay := type_layout(module, ty)
+	if lay.size > 0 { ms_cl_fill(b, out, 0, lay.size) }
+	return out
 }
 
 fn ptr_add_const(b UInt64, ptr, off UInt32) UInt32 {
@@ -2525,9 +2542,12 @@ fn emit_internal_call(
 
 	if has_sret(callee.ret_type) {
 		dst_lid := cx.sret_dst.get(i)
+		pooled := cx.ssa_slots.get(i)
 
 		if dst_lid != null {
-			sret = cx.local_ptrs[dst_lid]
+			sret = if dst_lid == -1 { cx.sret_ptr } else { cx.local_ptrs[dst_lid] }
+		} else if pooled != null {
+			sret = pooled
 		} else {
 			sret = alloc_slot_addr(b, module, callee.ret_type)
 		}
@@ -3106,7 +3126,7 @@ export fn emit_inst(
 	if op == MOP_STRUCT_INIT {
 		st := module.structs[a.to_int()]
 		lay := type_layout(module, ty)
-		out := zero_val(b, module, ty)
+		out := alloc_dest_zero(cx, b, module, i, ty)
 		ex := bv.to_int()
 		fc := f.extra[ex].to_int()
 
@@ -3184,7 +3204,7 @@ export fn emit_inst(
 	}
 
 	if op == MOP_NULLABLE_WRAP and is_boxed_opt(module, ty) {
-		out := zero_val(b, module, ty)
+		out := alloc_dest_zero(cx, b, module, i, ty)
 		store_boxed_some(b, module, rt, ty, cx.vals[a.to_int()], out)
 		cx.vals[i] = out
 		return
@@ -3192,7 +3212,7 @@ export fn emit_inst(
 
 	if op == MOP_NULLABLE_WRAP {
 		lay := type_layout(module, ty)
-		out := zero_val(b, module, ty)
+		out := alloc_dest_zero(cx, b, module, i, ty)
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
 
 		inner_ty := ty - MIR_TY_NULLABLE_BASE
@@ -3227,7 +3247,7 @@ export fn emit_inst(
 	if op == MOP_ENUM_INIT {
 		en := module.enums[a.to_int()]
 		lay := enum_block_layout(module, en)
-		out := zero_val(b, module, ty)
+		out := alloc_dest_zero(cx, b, module, i, ty)
 		ex := bv.to_int()
 		tag_idx := f.extra[ex].to_int()
 		argc := f.extra[ex + 1].to_int()
@@ -3306,7 +3326,7 @@ export fn emit_inst(
 
 	if op == MOP_RES_OK {
 		lay := type_layout(module, ty)
-		out := zero_val(b, module, ty)
+		out := alloc_dest_zero(cx, b, module, i, ty)
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
 
 		ok_id := result_ok_type(module, ty)
@@ -3329,7 +3349,7 @@ export fn emit_inst(
 		}
 
 		lay := type_layout(module, ty)
-		out := zero_val(b, module, ty)
+		out := alloc_dest_zero(cx, b, module, i, ty)
 		err_id := result_err_type(module, ty)
 		if a != MIR_NONE and err_id != MIR_TY_VOID {
 			store_val(b, module, err_id, cx.vals[a.to_int()], out, lay.offsets[2])
@@ -3895,14 +3915,16 @@ export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void
 
 		if has_sret(f.ret_type) {
 			if valid {
-				store_val(
-					b,
-					module,
-					f.ret_type,
-					cx.vals[rv_id.to_int()],
-					cx.sret_ptr,
-					0,
-				)
+				if (cx.sret_dst.get(rv_id.to_int()) or -2) != -1 {
+					store_val(
+						b,
+						module,
+						f.ret_type,
+						cx.vals[rv_id.to_int()],
+						cx.sret_ptr,
+						0,
+					)
+				}
 			} else {
 				lay := type_layout(module, f.ret_type)
 				if lay.size > 0 { ms_cl_fill(b, cx.sret_ptr, 0, lay.size) }

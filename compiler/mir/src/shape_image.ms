@@ -356,6 +356,9 @@ fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 	s.name = add_name(b, display_fn_name(st.name))
 	if st.is_iface { return s }
 
+	if st.text_hook_fn != 0 { s.flags += 4 }
+	if st.json_hook_fn != 0 { s.flags += 8 }
+
 	if display_fn_name(st.name) == "Decimal" {
 		s.kind = SK_DECIMAL
 		return s
@@ -367,8 +370,6 @@ fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 	}
 
 	s.kind = SK_RECORD
-	if st.text_hook_fn != 0 { s.flags += 4 }
-	if st.json_hook_fn != 0 { s.flags += 8 }
 
 	offs := offsets_of(module, st.field_types.map(t => slot_ty(t)), 0)
 	var kids = List[Int]()
