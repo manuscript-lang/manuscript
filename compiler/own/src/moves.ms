@@ -775,7 +775,7 @@ export type ClosureChange {
 	env_field, node UInt32
 }
 
-fn capture_changes(flow Flow) List[ClosureChange] {
+export fn capture_changes(flow Flow) List[ClosureChange] {
 	var out = List[ClosureChange]()
 
 	for block in flow.blocks {
@@ -798,7 +798,7 @@ fn capture_changes(flow Flow) List[ClosureChange] {
 	return out
 }
 
-fn captures_called(hir HirModule, flow Flow) List[UInt32] {
+export fn captures_called(hir HirModule, flow Flow) List[UInt32] {
 	var out = List[UInt32]()
 
 	for block in flow.blocks {
@@ -1357,16 +1357,60 @@ export fn check_moves(
 	var reported_esc_cap = Set[String]()
 	var reported_view_borrow = Set[String]()
 
+	// Precompute owner -> non-temp view locals once so each move/mutate event only
+	// checks actual views of `local` instead of scanning `0..locals`.
+	var views_of = Map[Int, List[Int]]()
+
+	for view in 0..locals {
+		if flow.temps[view] { continue }
+
+		primary := facts.alias[view].to_int()
+		if primary != view { add_view_borrow(views_of, primary, view) }
+
+		if facts.extra_aliases.contains(view) {
+			for o in facts.extra_aliases[view] {
+				oi := o.to_int()
+				if oi != view { add_view_borrow(views_of, oi, view) }
+			}
+		}
+	}
+
+	has_cap_unwind := not captured_by.is_empty() and not closure_of.is_empty()
+	has_esc_method := not escaped_locals.is_empty() and not is_method_val.is_empty()
+	has_esc_cap := not escaping_cap_closure.is_empty()
+
 	for b in 0..flow.blocks.length() {
 		if not facts.reachable[b] { continue }
 
+		events := flow.blocks[b].events
+		if events.is_empty() { continue }
+
+		var needs_check = false
+
+		for ev in events {
+			if (
+				ev.kind == FE_MOVE
+				or ev.kind == FE_MUTATE
+				or ev.kind == FE_SET
+				or ev.kind == FE_BIND
+				or (ev.kind == FE_UNWIND and has_cap_unwind)
+				or (ev.kind == FE_DEF and has_esc_method)
+				or (ev.kind == FE_READ and has_esc_cap)
+			) {
+				needs_check = true
+				break
+			}
+		}
+
+		if not needs_check { continue }
+
 		var row = live_out(flow, facts.live_in, b)
-		var e = flow.blocks[b].events.length()
+		var e = events.length()
 
 		while e > 0 {
 			e -= 1
 
-			event := flow.blocks[b].events[e]
+			event := events[e]
 
 			if event.kind == FE_UNWIND {
 				if event.node != HIR_NONE and hir.tag(event.node) == HK_INDIRECT_CALL {
@@ -1854,145 +1898,140 @@ export fn check_moves(
 					)
 				} else if owner == whole and not flow.temps[local] {
 					// A view of this value read later: the value cannot move or change.
-					for view in 0..locals {
-						extra_borrows := (
-							facts.extra_aliases.contains(
-								view
-							)
-							and facts.extra_aliases[
-								view
-							].contains(local.to_uint32() or 0)
-						)
-						if (
-							view == local
-							or (
-								facts.alias[
-									view
-								].to_int() != local
-								and not extra_borrows
-							)
-							or flow.temps[view]
-						) { continue }
-						if row[places + view] == NO_USE { continue }
+					if views_of.contains(local) {
+						for view in views_of[local] {
+							if row[places + view] == NO_USE { continue }
 
-						// A view of one field survives a change of another.
-						at := facts.source[view]
-						if (
-							at != NO_PLACE
-							and flow.places.root(
-								at
-							) == whole
-							and not flow.places.within(
-								at,
-								event.place,
-							)
-							and not flow.places.within(
-								event.place,
-								at,
-							)
-						) { continue }
-						if reported_loop_mut.contains(
-							hir.span(event.node).start
-						) { continue }
-
-						is_field_set := event.kind == FE_SET and event.place != whole
-						verb := if is_field_set {
-							"change"
-						} else if event.kind == FE_SET {
-							"reassign"
-						} else if taking {
-							"move"
-						} else {
-							"change"
-						}
-						target_name := if event.place != whole {
-							place_text_name(hir, func, flow.places, event.place)
-						} else {
-							name.clone()
-						}
-						diag_span := if is_field_set {
-							member_name_span(sources, hir.span(event.node))
-						} else {
-							hir.span(event.node).clone()
-						}
-						alias := func.local_names[view]
-						at := where_local_span(
-							hir,
-							func,
-							tables,
-							sources,
-							view,
-							facts.bound[view],
-							flow.mutable[view],
-						)
-						how := if flow.mutable[view] { "mutable borrow" } else { "binding of a part of it" }
-						diags.append(
-							Diagnostic(
-								"ownership",
-								diag_span,
-								f"cannot {verb} `{target_name}` while `{alias}` borrows it ({how}, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
-							)
-						)
-					}
-
-					used := overlap_use(flow, row, event.place)
-
-					if taking and event.place == whole and used != NO_USE {
-						is_bm := (
-							hir.tag(
-								event.node
-							) == HK_CLOSURE
-							and hir.lhs(
-								event.node
-							).to_int() < hir.funcs.length()
-							and hir.funcs[
-								hir.lhs(
-									event.node
-								).to_int()
-							].name.starts_with("__bm_")
-						)
-						is_local_promise_arg := (
-							promise_arg_nodes.contains(
-								event.node
-							)
-							and not returned_promise_args.contains(
-								event.node
-							)
-						)
-
-						if is_bm or is_local_promise_arg {
-							back_step(flow, facts.alias, row, event)
-							continue
-						}
-
-						pos := where(hir, tables, base_use_node(hir, used))
-						later := if used == event.node {
-							" on the next loop iteration"
-						} else if pos.is_empty() {
-							""
-						} else {
-							f" at {pos}"
-						}
-						message := if hir.tag(event.node) == HK_CLOSURE {
-							f"this closure outlives the statement, so it takes `{name}` with it, but `{name}` is used again{later}; capture `{name}.clone()` to keep the original"
-						} else if is_resource_ty(
-							hir,
-							resources,
-							func.local_types[local],
-						) {
-							f"`{name}` is moved here but used again{later}; a resource has one owner and cannot be cloned, so move it only at its last use, or pass it where it is only read"
-						} else {
-							f"`{name}` is moved here but used again{later}; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed"
-						}
-						diags.append(
-							Diagnostic(
-								"ownership",
+							// A view of one field survives a change of another.
+							at := facts.source[view]
+							if (
+								at != NO_PLACE
+								and flow.places.root(
+									at
+								) == whole
+								and not flow.places.within(
+									at,
+									event.place,
+								)
+								and not flow.places.within(
+									event.place,
+									at,
+								)
+							) { continue }
+							if reported_loop_mut.contains(
 								hir.span(
 									event.node
-								).clone(),
-								message,
+								).start
+							) { continue }
+
+							is_field_set := (
+								event.kind == FE_SET
+								and event.place != whole
 							)
-						)
+							verb := if is_field_set {
+								"change"
+							} else if event.kind == FE_SET {
+								"reassign"
+							} else if taking {
+								"move"
+							} else {
+								"change"
+							}
+							target_name := if event.place != whole {
+								place_text_name(hir, func, flow.places, event.place)
+							} else {
+								name.clone()
+							}
+							diag_span := if is_field_set {
+								member_name_span(sources, hir.span(event.node))
+							} else {
+								hir.span(event.node).clone()
+							}
+							alias := func.local_names[view]
+							at := where_local_span(
+								hir,
+								func,
+								tables,
+								sources,
+								view,
+								facts.bound[view],
+								flow.mutable[view],
+							)
+							how := if flow.mutable[view] {
+								"mutable borrow"
+							} else {
+								"binding of a part of it"
+							}
+							diags.append(
+								Diagnostic(
+									"ownership",
+									diag_span,
+									f"cannot {verb} `{target_name}` while `{alias}` borrows it ({how}, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
+								)
+							)
+						}
+					}
+
+					if taking and event.place == whole {
+						used := overlap_use(flow, row, event.place)
+
+						if used != NO_USE {
+							is_bm := (
+								hir.tag(
+									event.node
+								) == HK_CLOSURE
+								and hir.lhs(
+									event.node
+								).to_int() < hir.funcs.length()
+								and hir.funcs[
+									hir.lhs(
+										event.node
+									).to_int()
+								].name.starts_with("__bm_")
+							)
+							is_local_promise_arg := (
+								promise_arg_nodes.contains(
+									event.node
+								)
+								and not returned_promise_args.contains(
+									event.node
+								)
+							)
+
+							if is_bm or is_local_promise_arg {
+								back_step(flow, facts.alias, row, event)
+								continue
+							}
+
+							pos := where(hir, tables, base_use_node(hir, used))
+							later := if used == event.node {
+								" on the next loop iteration"
+							} else if pos.is_empty() {
+								""
+							} else {
+								f" at {pos}"
+							}
+							message := if hir.tag(event.node) == HK_CLOSURE {
+								f"this closure outlives the statement, so it takes `{name}` with it, but `{name}` is used again{later}; capture `{name}.clone()` to keep the original"
+							} else if is_resource_ty(
+								hir,
+								resources,
+								func.local_types[local],
+							) {
+								f"`{name}` is moved here but used again{later}; a resource has one owner and cannot be cloned, so move it only at its last use, or pass it where it is only read"
+							} else {
+								f"`{name}` is moved here but used again{later}; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed"
+							}
+							diags.append(
+								Diagnostic(
+									"ownership",
+									hir.span(
+										event.node
+									).clone(),
+									message,
+								)
+							)
+						}
 					}
 				}
 			}
