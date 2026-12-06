@@ -510,6 +510,44 @@ static uint32_t lower_native_closure(Lower *cx, MirTy fn_ty, MsSymbolId id) {
   return slot;
 }
 
+/* A user `extern fn` used as a value: a closure with no captures whose body calls the C function. */
+static uint32_t lower_extern_closure(Lower *cx, MirTy fn_ty, MsSymbolId id) {
+  const MsSymbol *symbol = &cx->program->symbols.ptr[id];
+  const uint32_t slot = lower_closure_func(cx, fn_ty, NULL, 0);
+  const MirFunc reserved = cx->module->funcs.ptr[slot];
+  LowerFn fn = {.cx = cx,
+                .facts = &cx->program->modules.ptr[symbol->module].facts,
+                .module_index = symbol->module,
+                .file = lower_file(cx, symbol->module),
+                .ret = reserved.ret};
+  mir_b_init(&fn.b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
+  fn.b.func.kind = MFK_CLOSURE;
+  fn.b.func.loc = (MirLoc){fn.file, 0, 0, 0};
+  (void)fn_scope_begin(&fn);
+  MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
+  mir_b_params(&fn.b, values, reserved.nparams);
+  const uint32_t argc = reserved.nparams - 1;
+  MirParam *mir_params = argc == 0 ? NULL : MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, argc);
+  for (uint32_t i = 0; i < argc; i++) {
+    mir_params[i] = (MirParam){.ty = reserved.params[i + 1].ty, .mode = (uint8_t)MM_BORROW};
+  }
+  const MirExtern def = {.name = mir_name(cx->module, ms_names_span(cx->program->names, symbol->name)),
+                         .params = mir_params,
+                         .nparams = argc,
+                         .ret = reserved.ret,
+                         .c_abi = ms_check_is_user_module(cx->program, symbol->module)};
+  const uint32_t ext = mir_extern_intern(cx->module, &def);
+  const MirValue result = mir_b_call_rt(&fn.b, ext, values + 1, argc);
+  fn_scope_unwind(&fn, 0);
+  mir_b_ret(&fn.b, reserved.ret == MIR_VOID ? MIR_NONE : result);
+  MirFunc built;
+  if (fn.failed || !mir_b_into_func(&fn.b, &built)) {
+    return MIR_NONE;
+  }
+  closure_install(cx, slot, built);
+  return slot;
+}
+
 /* A module function used as a value: a closure with no captures whose body calls it. */
 MirValue fn_function_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   Lower *cx = fn->cx;
@@ -521,11 +559,27 @@ MirValue fn_function_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   }
   const MirTyData *data = mir_ty_data(cx->module, fn_ty);
   const MsSymbolId id = fn_symbol_at(cx, ref->decl);
-  if (data->kind != MK_FN || id == 0 || cx->program->symbols.ptr[id].native != MS_NATIVE_SOURCE) {
+  if (data->kind != MK_FN || id == 0) {
     (void)fn_fail(fn, "this function cannot be used as a value yet");
     return MIR_NONE;
   }
   const MsSymbol *named = &cx->program->symbols.ptr[id];
+  if (named->native == MS_NATIVE_EXTERN) {
+    if (!ms_check_is_user_module(cx->program, named->module)) {
+      (void)fn_fail(fn, "this function cannot be used as a value yet");
+      return MIR_NONE;
+    }
+    const uint32_t ext = lower_extern_closure(cx, fn_ty, id);
+    if (ext == MIR_NONE) {
+      (void)fn_fail(fn, "a function value could not be built");
+      return MIR_NONE;
+    }
+    return fn_emit(fn, MOP_ClosureNew, NULL, 0, (MirImm){.tag = MI_FUNC, .a = ext}, fn_ty);
+  }
+  if (named->native != MS_NATIVE_SOURCE) {
+    (void)fn_fail(fn, "this function cannot be used as a value yet");
+    return MIR_NONE;
+  }
   if (named->decl != NULL && named->decl->kind == MS_D_FN && named->decl->u.fn.bodiless) {
     const uint32_t native = lower_native_closure(cx, fn_ty, id);
     if (native == MIR_NONE) {

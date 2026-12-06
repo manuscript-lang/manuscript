@@ -10,6 +10,55 @@ uint32_t emit_c_slot_bytes(EmitCx *cx, const MirExtern *def, uint32_t param) {
   return mir_c_slot_bytes(cx->layouts, def, param);
 }
 
+const char *emit_c_scalar_param_type(MirLeaf leaf) {
+  switch (leaf) {
+  case MIR_LEAF_N8:
+    return "i8 signext";
+  case MIR_LEAF_U8:
+  case MIR_LEAF_I8:
+    return "i8 zeroext";
+  case MIR_LEAF_N16:
+    return "i16 signext";
+  case MIR_LEAF_U16:
+    return "i16 zeroext";
+  case MIR_LEAF_N32:
+  case MIR_LEAF_U32:
+    return "i32";
+  case MIR_LEAF_F32:
+    return "float";
+  case MIR_LEAF_F64:
+    return "double";
+  default:
+    return "i64";
+  }
+}
+
+void emit_c_scalar_argument(EmitCx *cx, MsStrBuild *args, MirLeaf leaf, MirValue value, uint32_t leaf_idx) {
+  const char *separator = ms_strbuild_length(args) > 0 ? ", " : "";
+  const char *param_ty = emit_c_scalar_param_type(leaf);
+  if (leaf == MIR_LEAF_I64 || leaf == MIR_LEAF_F64) {
+    ms_strbuild_printf(args, "%s%s ", separator, param_ty);
+    emit_name(cx, args, value, leaf_idx);
+    return;
+  }
+  const uint32_t number = cx->next++;
+  if (leaf == MIR_LEAF_I8) {
+    ms_strbuild_printf(cx->out, "  %%ca%u = zext i1 ", number);
+    emit_name(cx, cx->out, value, leaf_idx);
+    ms_strbuild_append_text(cx->out, " to i8\n");
+  } else if (leaf == MIR_LEAF_F32) {
+    ms_strbuild_printf(cx->out, "  %%ca%u = fptrunc double ", number);
+    emit_name(cx, cx->out, value, leaf_idx);
+    ms_strbuild_append_text(cx->out, " to float\n");
+  } else {
+    const char *mem = emit_leaf_kind(leaf)->mem;
+    ms_strbuild_printf(cx->out, "  %%ca%u = trunc i64 ", number);
+    emit_name(cx, cx->out, value, leaf_idx);
+    ms_strbuild_printf(cx->out, " to %s\n", mem);
+  }
+  ms_strbuild_printf(args, "%s%s %%ca%u", separator, param_ty, number);
+}
+
 static const char *part_type(uint8_t kind) {
   static const char *const TYPES[] = {"i8", "i16", "i32", "i64", "float", "double"};
   return TYPES[kind];
@@ -94,10 +143,7 @@ bool emit_c_declare(EmitCx *cx, const MirExtern *def) {
     }
     const MirTy type = def->params[param].ty;
     const MsSpan leaves = emit_leaves(cx, type);
-    /* as emit_rt_argument passes it: the register type, a Float32 as a C float */
-    const char *reg = type == MIR_PTR || leaves.len == 0  ? "ptr"
-                      : leaves.ptr[0] == MIR_LEAF_F32 ? "float"
-                                                        : emit_leaf_type(leaves.ptr[0]);
+    const char *reg = type == MIR_PTR || leaves.len == 0 ? "ptr" : emit_c_scalar_param_type(leaves.ptr[0]);
     ms_strbuild_printf(out, "%s%s", first ? "" : ", ", reg);
     first = false;
   }
@@ -113,9 +159,10 @@ bool emit_c_declare(EmitCx *cx, const MirExtern *def) {
   return true;
 }
 
-/* Copies the leaves of `value` into its C layout at `area`: from its held cell when it lives in memory, else from its
- * registers. */
-static void store_c(EmitCx *cx, MirValue value, const char *area) {
+/* Copies the leaves of `value` into its C layout at `area`, zeroing padding and tail bytes first: from its held cell
+ * when it lives in memory, else from its registers. */
+static void store_c(EmitCx *cx, MirValue value, const char *area, uint32_t area_bytes) {
+  ms_strbuild_printf(cx->out, "  store [%u x i8] zeroinitializer, ptr %s, align 8\n", area_bytes, area);
   const MsSpan leaves = emit_value_leaves(cx, value);
   uint32_t *offsets = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
   (void)mir_c_layout(cx->layouts, emit_value_type(cx, value), offsets);
@@ -139,7 +186,8 @@ static void store_c(EmitCx *cx, MirValue value, const char *area) {
   ms_free(offsets);
 }
 
-/* Reads the result `value` from its C layout at `area`: into its held cell, or into its registers. */
+/* Reads the result `value` from its C layout at `area`: into its held cell, or into its registers. C `_Bool` bytes are
+ * normalized with `!= 0`. */
 static void load_c(EmitCx *cx, MirValue value, const char *area) {
   const MsSpan leaves = emit_value_leaves(cx, value);
   uint32_t *offsets = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
@@ -153,12 +201,28 @@ static void load_c(EmitCx *cx, MirValue value, const char *area) {
       const uint32_t number = cx->next++;
       ms_strbuild_printf(cx->out, "  %%cl%u = load %s, ptr %s\n", number, mem, source.text);
       const EmitAddr target = emit_address(cx, cell, to[leaf]);
-      ms_strbuild_printf(cx->out, "  store %s %%cl%u, ptr %s\n", mem, number, target.text);
+      if (leaves.ptr[leaf] == MIR_LEAF_I8) {
+        const uint32_t cmp = cx->next++;
+        const uint32_t norm = cx->next++;
+        ms_strbuild_printf(cx->out, "  %%cl%u = icmp ne i8 %%cl%u, 0\n  %%cl%u = zext i1 %%cl%u to i8\n"
+                                    "  store i8 %%cl%u, ptr %s\n",
+                           cmp, number, norm, cmp, norm, target.text);
+      } else {
+        ms_strbuild_printf(cx->out, "  store %s %%cl%u, ptr %s\n", mem, number, target.text);
+      }
     }
     ms_free(to);
   } else {
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-      emit_load_leaf(cx, leaves.ptr[leaf], value, leaf, emit_address(cx, area, offsets[leaf]));
+      const EmitAddr source = emit_address(cx, area, offsets[leaf]);
+      if (leaves.ptr[leaf] == MIR_LEAF_I8) {
+        const uint32_t number = cx->next++;
+        ms_strbuild_printf(cx->out, "  %%cl%u = load i8, ptr %s\n  ", number, source.text);
+        emit_name(cx, cx->out, value, leaf);
+        ms_strbuild_printf(cx->out, " = icmp ne i8 %%cl%u, 0\n", number);
+      } else {
+        emit_load_leaf(cx, leaves.ptr[leaf], value, leaf, source);
+      }
     }
   }
   ms_free(offsets);
@@ -229,10 +293,16 @@ bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_t index
     }
     emit_arg_slot_name(cx, inst, area, 'p', block, index, arg);
     if (sig.params[arg].pass == MIR_CPASS_PLAIN) {
-      emit_rt_argument(cx, &args, def->params[arg].ty, inst->args[arg], area, true);
+      const MirTy type = def->params[arg].ty;
+      const MsSpan leaves = emit_leaves(cx, type);
+      if (type == MIR_PTR || leaves.len == 0) {
+        emit_rt_argument(cx, &args, type, inst->args[arg], area, true);
+      } else {
+        emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0);
+      }
       continue;
     }
-    store_c(cx, inst->args[arg], area);
+    store_c(cx, inst->args[arg], area, mir_c_area_bytes(&sig.params[arg]));
     struct_argument(cx, &args, &sig.params[arg], area);
   }
   const uint32_t number = cx->next++;

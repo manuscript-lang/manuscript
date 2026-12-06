@@ -10,6 +10,56 @@ uint32_t clx_c_slot_bytes(ClCx *cx, const MirExtern *def, uint32_t param) {
   return mir_c_slot_bytes(cx->layouts, def, param);
 }
 
+void clx_c_scalar_param(cl *cl, cl_sig sig, MirLeaf leaf) {
+  switch (leaf) {
+  case MIR_LEAF_N8:
+    cl_sig_param(cl, sig, CL_I8, CL_EXT_S);
+    return;
+  case MIR_LEAF_U8:
+  case MIR_LEAF_I8:
+    cl_sig_param(cl, sig, CL_I8, CL_EXT_U);
+    return;
+  case MIR_LEAF_N16:
+    cl_sig_param(cl, sig, CL_I16, CL_EXT_S);
+    return;
+  case MIR_LEAF_U16:
+    cl_sig_param(cl, sig, CL_I16, CL_EXT_U);
+    return;
+  case MIR_LEAF_N32:
+  case MIR_LEAF_U32:
+    cl_sig_param(cl, sig, CL_I32, CL_EXT_NONE);
+    return;
+  case MIR_LEAF_F32:
+    cl_sig_param(cl, sig, CL_F32, CL_EXT_NONE);
+    return;
+  case MIR_LEAF_F64:
+    cl_sig_param(cl, sig, CL_F64, CL_EXT_NONE);
+    return;
+  default:
+    cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
+    return;
+  }
+}
+
+cl_val clx_c_scalar_arg(ClCx *cx, MirLeaf leaf, cl_val v) {
+  cl_fn *f = cx->fb;
+  switch (leaf) {
+  case MIR_LEAF_N8:
+  case MIR_LEAF_U8:
+    return cl_cast(f, CL_IREDUCE, CL_I8, v);
+  case MIR_LEAF_N16:
+  case MIR_LEAF_U16:
+    return cl_cast(f, CL_IREDUCE, CL_I16, v);
+  case MIR_LEAF_N32:
+  case MIR_LEAF_U32:
+    return cl_cast(f, CL_IREDUCE, CL_I32, v);
+  case MIR_LEAF_F32:
+    return cl_cast(f, CL_FDEMOTE, CL_F32, v);
+  default:
+    return v;
+  }
+}
+
 static cl_type part_type(uint8_t kind) {
   static const cl_type TYPES[] = {CL_I8, CL_I16, CL_I32, CL_I64, CL_F32, CL_F64};
   return TYPES[kind];
@@ -49,12 +99,11 @@ bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out) {
     case MIR_CPASS_PLAIN: {
       const MirTy type = def->params[param].ty;
       const MsSpan leaves = clx_leaves(cx, type);
-      /* As every other C call: an integer in a whole register, already extended as its type says. */
-      cl_type t = type == MIR_PTR || leaves.len == 0 ? CL_I64 : clx_reg_type(leaves.ptr[0]);
-      if (type != MIR_PTR && leaves.len == 1 && leaves.ptr[0] == MIR_LEAF_F32) {
-        t = CL_F32;
+      if (type == MIR_PTR || leaves.len == 0) {
+        cl_sig_param(cl, *out, CL_I64, CL_EXT_NONE);
+      } else {
+        clx_c_scalar_param(cl, *out, leaves.ptr[0]);
       }
-      cl_sig_param(cl, *out, t, CL_EXT_NONE);
       break;
     }
     }
@@ -67,7 +116,7 @@ bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out) {
     const MsSpan result = clx_leaves(cx, def->ret);
     if (result.len == 1) {
       const cl_type t = clx_rt_leaf_type(result.ptr[0], true);
-      cl_sig_ret(cl, *out, t, t == CL_I8 ? CL_EXT_U : CL_EXT_NONE);
+      cl_sig_ret(cl, *out, t, CL_EXT_NONE);
     }
   }
   ms_free(order);
@@ -86,6 +135,7 @@ static uint32_t *c_offsets(ClCx *cx, MirValue value) {
 /* Appends to `args` what a struct classified as `arg` passes, its C copy written at `slot` first. */
 static void struct_argument(ClCx *cx, const MirCArg *arg, MirValue value, cl_val slot, cl_val *args, uint32_t *count) {
   cl_fn *f = cx->fb;
+  cl_fill(f, slot, 0, mir_c_area_bytes(arg));
   const MsSpan leaves = clx_value_leaves(cx, value);
   uint32_t *offsets = c_offsets(cx, value);
   for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
@@ -147,8 +197,8 @@ bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done) {
     const MirTy type = def->params[arg].ty;
     const MsSpan leaves = clx_leaves(cx, type);
     cl_val v = clx_get(cx, inst->args[arg], 0);
-    if (type != MIR_PTR && leaves.len == 1 && leaves.ptr[0] == MIR_LEAF_F32) {
-      v = cl_cast(f, CL_FDEMOTE, CL_F32, v); /* a C function takes a float */
+    if (type != MIR_PTR && leaves.len == 1) {
+      v = clx_c_scalar_arg(cx, leaves.ptr[0], v);
     }
     args[count++] = v;
   }
@@ -164,7 +214,12 @@ bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done) {
     const MsSpan leaves = clx_value_leaves(cx, inst->res);
     uint32_t *offsets = c_offsets(cx, inst->res);
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-      clx_load_leaf(cx, leaves.ptr[leaf], inst->res, leaf, area, (int32_t)offsets[leaf]);
+      if (leaves.ptr[leaf] == MIR_LEAF_I8) {
+        cl_val raw = cl_load(f, CL_I8, CL_NOTRAP, area, (int32_t)offsets[leaf]);
+        clx_set(cx, inst->res, leaf, cl_icmp(f, CL_NE, raw, cl_iconst(f, CL_I8, 0)));
+      } else {
+        clx_load_leaf(cx, leaves.ptr[leaf], inst->res, leaf, area, (int32_t)offsets[leaf]);
+      }
     }
     ms_free(offsets);
   } else if (sig.ret.pass == MIR_CPASS_PLAIN && inst->res != MIR_NONE && clx_leaves(cx, def->ret).len == 1) {

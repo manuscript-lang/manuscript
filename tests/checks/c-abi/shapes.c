@@ -71,3 +71,74 @@ double double_int_fold(DoubleInt v) { return v.d * 10 + v.n; }
 DoubleInt double_int_make(double d, int n) { DoubleInt v = {d, n}; return v; }
 i64 tiny3_fold(Tiny3 v) { return v.a * 10000 + v.b * 100 + v.c; }
 Tiny3 tiny3_make(signed char a, signed char b, signed char c) { Tiny3 v = {a, b, c}; return v; }
+
+/* Single-field structs (1, 2, 4, 8 bytes), 4-float HFA, non-HFA FloatDouble, Int2Byte, FloatPair, ThreeShort, Bytes16. */
+typedef struct { signed char a; } OneByte;
+typedef struct { short a; } OneShort;
+typedef struct { int a; } OneInt;
+typedef struct { float x; } OneFloat;
+typedef struct { double x; } OneDouble;
+typedef struct { float x, y, z, w; } Vec4;
+typedef struct { float a; double b; } FloatDouble;
+typedef struct { int a, b; signed char c; } Int2Byte;
+typedef struct { float a, b; } FloatPair;
+typedef struct { short a, b, c; } ThreeShort;
+typedef struct {
+  signed char b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15;
+} Bytes16;
+
+OneByte one_byte_make(signed char a) { OneByte v = {a}; return v; }
+i64 one_byte_fold(OneByte v) { return v.a; }
+OneShort one_short_make(short a) { OneShort v = {a}; return v; }
+i64 one_short_fold(OneShort v) { return v.a; }
+OneInt one_int_make(int a) { OneInt v = {a}; return v; }
+i64 one_int_fold(OneInt v) { return v.a; }
+OneFloat one_float_make(float x) { OneFloat v = {x}; return v; }
+double one_float_fold(OneFloat v) { return v.x; }
+OneDouble one_double_make(double x) { OneDouble v = {x}; return v; }
+double one_double_fold(OneDouble v) { return v.x; }
+
+Vec4 vec4_make(float x, float y, float z, float w) { Vec4 v = {x, y, z, w}; return v; }
+double vec4_fold(Vec4 v) { return (double)(v.x * 1000 + v.y * 100 + v.z * 10 + v.w); }
+double late_vec4(double a, double b, double c, double d, double e, Vec4 v, float tail) {
+  return a + b + c + d + e + v.x * 1000 + v.y * 100 + v.z * 10 + v.w + tail;
+}
+
+FloatDouble float_double_make(float a, double b) { FloatDouble v = {a, b}; return v; }
+double float_double_fold(FloatDouble v) { return (double)v.a * 10 + v.b; }
+Int2Byte int2byte_make(int a, int b, signed char c) { Int2Byte v = {a, b, c}; return v; }
+i64 int2byte_fold(Int2Byte v) { return v.a * 10000 + v.b * 100 + v.c; }
+FloatPair float_pair_make(float a, float b) { FloatPair v = {a, b}; return v; }
+double float_pair_fold(FloatPair v) { return (double)(v.a * 10 + v.b); }
+ThreeShort three_short_make(short a, short b, short c) { ThreeShort v = {a, b, c}; return v; }
+i64 three_short_fold(ThreeShort v) { return v.a * 10000 + v.b * 100 + v.c; }
+
+Bytes16 bytes16_make(signed char base) {
+  Bytes16 v = {base, (signed char)(base + 1), (signed char)(base + 2), (signed char)(base + 3),
+               (signed char)(base + 4), (signed char)(base + 5), (signed char)(base + 6), (signed char)(base + 7),
+               (signed char)(base + 8), (signed char)(base + 9), (signed char)(base + 10), (signed char)(base + 11),
+               (signed char)(base + 12), (signed char)(base + 13), (signed char)(base + 14), (signed char)(base + 15)};
+  return v;
+}
+i64 bytes16_fold(Bytes16 v) {
+  return v.b0 + v.b1 + v.b2 + v.b3 + v.b4 + v.b5 + v.b6 + v.b7 + v.b8 + v.b9 + v.b10 + v.b11 + v.b12 + v.b13 + v.b14 +
+         v.b15;
+}
+
+/* Spilled non-HFA structs of align 1, 2, 4, 1 followed by narrow stack scalars (exercises Apple arm64 packed stack). */
+i64 late_non_hfa(i64 a0, i64 a1, i64 a2, i64 a3, i64 a4, i64 a5, i64 a6, i64 a7,
+                 Tiny3 t3, ThreeShort ts, Triple tr, Bytes16 b16, signed char c, short s, int n, _Bool flag) {
+  return a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + tiny3_fold(t3) + three_short_fold(ts) + triple_fold(tr) +
+         bytes16_fold(b16) + c * 1000 + s * 10 + n + (flag ? 1 : 0);
+}
+
+/* Non-struct C function spilling narrow scalars past 8 integer registers. */
+i64 many_narrow(i64 a0, i64 a1, i64 a2, i64 a3, i64 a4, i64 a5, i64 a6, i64 a7,
+                signed char c, unsigned char uc, short s, unsigned short us, int n, unsigned int un, _Bool flag,
+                float f) {
+  return a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + c + uc + s + us + n + (i64)un + (flag ? 100000 : 0) + (i64)(f * 10);
+}
+
+/* Bool parameter beside a struct, Bool return value, and signed byte return value. */
+_Bool bool_beside(Pair32 v, _Bool flag) { return flag && (v.quot + v.rem > 0); }
+signed char signed_byte_ret(signed char x) { return (signed char)(-x); }

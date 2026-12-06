@@ -136,6 +136,140 @@ extern fn handle_fold(value Handle) Int64
 
 extern fn signed_beside(value Pair64, x Int8, y Int16) Int64
 
+extern type OneByte {
+	a Int8
+}
+
+extern type OneShort {
+	a Int16
+}
+
+extern type OneInt {
+	a Int32
+}
+
+extern type OneFloat {
+	x Float32
+}
+
+extern type OneDouble {
+	x Float
+}
+
+extern type Vec4 {
+	x, y, z, w Float32
+}
+
+extern type FloatDouble {
+	a Float32
+	b Float
+}
+
+extern type Int2Byte {
+	a, b Int32
+	c Int8
+}
+
+extern type FloatPair {
+	a, b Float32
+}
+
+extern type ThreeShort {
+	a, b, c Int16
+}
+
+extern type Bytes16 {
+	b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15 Int8
+}
+
+extern fn one_byte_make(a Int8) OneByte
+
+extern fn one_byte_fold(value OneByte) Int64
+
+extern fn one_short_make(a Int16) OneShort
+
+extern fn one_short_fold(value OneShort) Int64
+
+extern fn one_int_make(a Int32) OneInt
+
+extern fn one_int_fold(value OneInt) Int64
+
+extern fn one_float_make(x Float32) OneFloat
+
+extern fn one_float_fold(value OneFloat) Float
+
+extern fn one_double_make(x Float) OneDouble
+
+extern fn one_double_fold(value OneDouble) Float
+
+extern fn vec4_make(x, y, z, w Float32) Vec4
+
+extern fn vec4_fold(value Vec4) Float
+
+extern fn late_vec4(a, b, c, d, e Float, value Vec4, tail Float32) Float
+
+extern fn float_double_make(a Float32, b Float) FloatDouble
+
+extern fn float_double_fold(value FloatDouble) Float
+
+extern fn int2byte_make(a, b Int32, c Int8) Int2Byte
+
+extern fn int2byte_fold(value Int2Byte) Int64
+
+extern fn float_pair_make(a, b Float32) FloatPair
+
+extern fn float_pair_fold(value FloatPair) Float
+
+extern fn three_short_make(a, b, c Int16) ThreeShort
+
+extern fn three_short_fold(value ThreeShort) Int64
+
+extern fn bytes16_make(base Int8) Bytes16
+
+extern fn bytes16_fold(value Bytes16) Int64
+
+extern fn late_non_hfa(
+	a0,
+	a1,
+	a2,
+	a3,
+	a4,
+	a5,
+	a6,
+	a7 Int64,
+	t3 Tiny3,
+	ts ThreeShort,
+	tr Triple,
+	b16 Bytes16,
+	c Int8,
+	s Int16,
+	n Int32,
+	flag Bool,
+) Int64
+
+extern fn many_narrow(
+	a0,
+	a1,
+	a2,
+	a3,
+	a4,
+	a5,
+	a6,
+	a7 Int64,
+	c Int8,
+	uc UInt8,
+	s Int16,
+	us UInt16,
+	n Int32,
+	un UInt32,
+	flag Bool,
+	f Float32,
+) Int64
+
+extern fn bool_beside(value Pair32, flag Bool) Bool
+
+extern fn signed_byte_ret(x Int8) Int8
+
 fn main() Void {
 	p := pair32_make(17, 5)
 	print(f"pair32 {p.quot} {p.rem} {pair32_fold(Pair32(quot: 3, rem: 4))}")
@@ -182,4 +316,56 @@ fn main() Void {
 	print(f"tiny3 {t3.a} {t3.b} {t3.c} {tiny3_fold(t3)}")
 	print(f"handle {handle_fold(handle_make(7))}")
 	print(f"signed {signed_beside(Pair64(a: 2, b: 0), -5, -300)}")
+
+	ob := one_byte_make(-7)
+	os := one_short_make(-300)
+	oi := one_int_make(-70000)
+	of := one_float_make(1.25)
+	od := one_double_make(-3.5)
+	print(
+		f"singles {one_byte_fold(ob)} {one_short_fold(os)} {one_int_fold(oi)} {one_float_fold(of)} {one_double_fold(od)}"
+	)
+
+	v4 := vec4_make(1.0, 2.0, 3.0, 4.5)
+	print(
+		f"vec4 {v4.x} {v4.y} {v4.z} {v4.w} {vec4_fold(v4)} {late_vec4(1.0, 2.0, 3.0, 4.0, 5.0, v4, 0.5)}"
+	)
+
+	fd := float_double_make(1.5, -2.25)
+	print(f"float_double {fd.a} {fd.b} {float_double_fold(fd)}")
+
+	i2b := int2byte_make(2, -3, 4)
+	print(f"int2byte {i2b.a} {i2b.b} {i2b.c} {int2byte_fold(i2b)}")
+
+	fp := float_pair_make(1.5, 2.25)
+	print(f"float_pair {fp.a} {fp.b} {float_pair_fold(fp)}")
+
+	ts := three_short_make(1, -2, 3)
+	print(f"three_short {ts.a} {ts.b} {ts.c} {three_short_fold(ts)}")
+
+	b16 := bytes16_make(-5)
+	print(f"bytes16 {b16.b0} {b16.b15} {bytes16_fold(b16)}")
+	print(
+		f"late_non_hfa {late_non_hfa(1, 2, 3, 4, 5, 6, 7, 8, tiny3_make(1, -2, 3), three_short_make(1, -2, 3), triple_make(1, -2, 3), bytes16_make(-5), -4, -20, 700, true)}"
+	)
+	print(
+		f"many_narrow {many_narrow(1, 2, 3, 4, 5, 6, 7, 8, -5, 250, -300, 60000, -1000, 70000, true, 1.5)}"
+	)
+	print(
+		f"bool_signed {bool_beside(Pair32(quot: 3, rem: 4), true)} {bool_beside(Pair32(quot: 3, rem: 4), false)} {signed_byte_ret(5)}"
+	)
+
+	var loop_sum Int64 = 0
+
+	for k in 0..1000 {
+		void pair32_make(1, 2)
+		loop_sum += tiny3_fold(tiny3_make(1, 0, (k % 5).to_int8() or 0))
+	}
+
+	print(f"loop {loop_sum}")
+
+	mk := pair32_make
+	fld := pair32_fold
+	fv := mk(17, 5)
+	print(f"fnval {fv.quot} {fv.rem} {fld(fv)}")
 }

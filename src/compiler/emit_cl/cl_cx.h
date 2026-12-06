@@ -133,6 +133,10 @@ cl_val clx_widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c);
 /* The bytes the copy of argument `param` (UINT32_MAX: the result) of C function `def` needs in C layout, or 0 when it is
  * not a C struct. */
 uint32_t clx_c_slot_bytes(ClCx *cx, const MirExtern *def, uint32_t param);
+/* Adds scalar leaf `leaf` to Cranelift signature `sig` at its C width with sign/zero extension. */
+void clx_c_scalar_param(cl *cl, cl_sig sig, MirLeaf leaf);
+/* Converts register value `v` of scalar leaf `leaf` to its C width for a C call argument. */
+cl_val clx_c_scalar_arg(ClCx *cx, MirLeaf leaf, cl_val v);
 /* The signature of C function `def` when it passes a struct (true), else false. */
 bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out);
 /* A call of the C function `inst` names when it passes a struct; `*done` is false (nothing built) otherwise. */

@@ -245,6 +245,8 @@ static cl_val unwinding_address(ClCx *cx) {
 cl_val clx_widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c) {
   cl_fn *f = cx->fb;
   switch (leaf) {
+  case MIR_LEAF_I8:
+    return cl_icmp(f, CL_NE, raw, cl_iconst(f, CL_I8, 0));
   case MIR_LEAF_N8:
   case MIR_LEAF_N16:
   case MIR_LEAF_N32:
@@ -323,6 +325,10 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
       continue;
     }
     MsSpan leaves = clx_leaves(cx, type);
+    if (def->c_abi && leaves.len == 1) {
+      args[count++] = clx_c_scalar_arg(cx, leaves.ptr[0], clx_get(cx, inst->args[arg], 0));
+      continue;
+    }
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
       cl_val v = clx_get(cx, inst->args[arg], leaf);
       if (leaves.ptr[leaf] == MIR_LEAF_F32 && is_c) {

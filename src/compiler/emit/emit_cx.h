@@ -166,6 +166,10 @@ void emit_widen_rt_result(EmitCx *cx, MirValue res, const EmitLeafKind *kind);
 /* The bytes a C struct argument (or result) of extern `def` needs for its copy in C layout, 0 for none. `param` is the
  * argument's index, or UINT32_MAX for the result. */
 uint32_t emit_c_slot_bytes(EmitCx *cx, const MirExtern *def, uint32_t param);
+/* The LLVM parameter type (and signext/zeroext attribute) a C function takes for scalar leaf `leaf`. */
+const char *emit_c_scalar_param_type(MirLeaf leaf);
+/* Appends scalar leaf `leaf` of `value` as a C argument at its own C width with signext/zeroext. */
+void emit_c_scalar_argument(EmitCx *cx, MsStrBuild *args, MirLeaf leaf, MirValue value, uint32_t leaf_idx);
 /* `declare` for C function `def` when it passes a struct (true), else false. */
 bool emit_c_declare(EmitCx *cx, const MirExtern *def);
 /* A call of C function `inst` names when it passes a struct; `*done` is false (nothing written) otherwise. */
