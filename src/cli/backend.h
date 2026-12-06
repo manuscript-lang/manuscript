@@ -1,10 +1,11 @@
-/* cli/backend.h: the back end as one call: a checked program in, LLVM IR text out. */
+/* cli/backend.h: the back end as one call: a checked program in, per-file CGUs (LLVM IR or Cranelift objects) out. */
 #ifndef MS_CLI_BACKEND_H
 #define MS_CLI_BACKEND_H
 
 #include "base/cache.h"
 #include "base/strbuild.h"
 #include "compiler/check/program.h"
+#include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_tables.h"
 
 typedef struct BackendOptions {
@@ -18,34 +19,41 @@ typedef struct BackendOptions {
   uint32_t wide_leaves; /* a value of more leaves than this lives in a stack cell; 0 for never */
   bool wide_hide;       /* keep those cells out of LLVM's reach (volatile leaf loads): Debug frames, not optimization */
   bool poison_slots;    /* EmitOptions.poison_slots */
-  uint32_t units;       /* EmitOptions.units: the most modules ms_backend_compile writes; 0 for one */
+  uint32_t units;       /* 0: auto-split; 1: force single-unit; >=2: force per-file CGU split */
   size_t unit_bytes;    /* EmitOptions.unit_bytes */
-  MsSpan cranelift;     /* the Cranelift library to write the object with (Debug), empty when LLVM writes it (Release) */
+  MsSpan cranelift;     /* the Cranelift library to write objects with (Debug), empty when LLVM writes them (Release) */
   MsCache *cache;       /* optional .o cache handle for native Debug builds (NULL to bypass) */
 } BackendOptions;
 
-/* A compiled program kept for the fault tables: the renamed module and what the tables need to know of it. */
+/* One compiled CGU (or the synthetic `tables_set.o` when `native && plan.multi`). */
+typedef struct BackendUnit {
+  MsStrBuild ir;          /* LLVM IR text when `!native` */
+  MsStrBuild object;      /* raw object bytes when `native` and not stored/hit in cache */
+  MsString cached_object; /* path of cached object on disk when `native` hit or stored it */
+  uint8_t cache_key[MS_CACHE_KEY_LEN];
+  bool has_key;
+  bool cache_hit;
+  bool cache_stored;
+} BackendUnit;
+
+/* A compiled program kept for the fault tables and object generation. */
 typedef struct BackendProgram {
   MirModule module;
   MsArena arena;
   MirTableInfo tables;
-  MsStrBuild object; /* the finished object file when Cranelift wrote it; `ir` is then empty */
-  MsString cached_object; /* path of the cached object on disk when Cranelift hit or stored it */
-  uint8_t cache_key[MS_CACHE_KEY_LEN];
+  MirCguPlan plan;
+  BackendUnit *units; /* length `nunits` (`plan.ncgus`, plus 1 for `tables_set.o` when `native && plan.multi`) */
+  uint32_t nunits;
   bool native;
-  bool cache_hit;
-  bool cache_stored;
 } BackendProgram;
 
-/* As ms_backend_ir, with the entry point and source places the fault tables need; `out` then holds the module the
- * link step reads them from, and is released with ms_backend_program_free. `ir` is an array of EMIT_MAX_UNITS new
- * builders: with `options->units` above 1 a big program is written as several modules (see emit_module), and
- * `*units` says how many; module 0 has the entry point. */
+/* Lowers, optimizes, partitions into per-file CGUs, and emits either Cranelift Debug objects (with caching)
+ * or per-CGU LLVM IR text into `out`. Release `out` with `ms_backend_program_free`. */
 bool ms_backend_compile(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options,
-                        MsStrBuild *ir, uint32_t *units, BackendProgram *out, MsStrBuild *why);
+                        BackendProgram *out, MsStrBuild *why);
 void ms_backend_program_free(BackendProgram *program);
 
-/* Lowers the program from the `main` of module `entry_module`, runs the MIR passes and emits LLVM IR text
+/* Lowers the program from the `main` of module `entry_module`, runs the MIR passes and emits single-unit LLVM IR text
  * for the program, with the C entry point, into `ir`. On failure returns false and `why` says what failed. */
 bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options, MsStrBuild *ir,
                    MsStrBuild *why);

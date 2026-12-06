@@ -7,6 +7,7 @@
 
 #include "base/strbuild.h"
 #include "compiler/mir/mir.h"
+#include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
 
 typedef struct EmitOptions {
@@ -34,6 +35,15 @@ bool emit_host_windows(void);
  * `why` then lists one `name: reason` line per function. */
 bool emit_module(const MirModule *module, const MirData *data, const MirGlue *glue, const EmitOptions *options,
                  MsStrBuild *out, uint32_t *units, MsStrBuild *why);
+
+/* True when a multi-file LLVM program is large enough to split into per-file CGUs (above ~128 KiB of function IR);
+ * smaller programs keep a single `internal`-linkage unit so LLVM IPSCCP specialization stays intact. */
+bool emit_should_split_llvm(const MirModule *module, const EmitOptions *options);
+
+/* Writes one self-contained LLVM IR unit for `cgu` into `out` (with unit-local debug metadata, only referenced
+ * declarations/data, and C `main` when `cgu->defines_main`). */
+bool emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,
+              const EmitOptions *options, MsStrBuild *out, MsStrBuild *why);
 
 /* Appends the C `main(argc, argv)` that hands the entry function to the runtime (`msrt_start`). With `tables`
  * the runtime gets `@ms_tables`, the block the asm tables step appends to the assembly; without it, null and

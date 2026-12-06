@@ -165,3 +165,115 @@ bool emit_module(const MirModule *module, const MirData *data, const MirGlue *gl
   ms_free(spans);
   return ok;
 }
+
+/* ~128 KiB of LLVM function IR corresponds to roughly 900 MIR instructions. */
+enum { SPLIT_MIR_INST_THRESHOLD = 900 };
+
+bool emit_should_split_llvm(const MirModule *module, const EmitOptions *options) {
+  if (options->units == 1) {
+    return false;
+  }
+  if (options->units >= 2 && options->unit_bytes == 0) {
+    return true;
+  }
+  size_t insts = 0;
+  for (size_t fi = 0; fi < module->funcs.len; fi++) {
+    const MirFunc *fn = &module->funcs.ptr[fi];
+    for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+      insts += fn->blocks.ptr[bi].insts.len;
+      if (insts >= SPLIT_MIR_INST_THRESHOLD) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static MsSpan cgu_source_name(const MirCgu *cgu) {
+  if (cgu->nfiles > 0) {
+    const MsSpan name = cgu->files[0];
+    for (size_t at = name.len; at > 0; at--) {
+      if (name.ptr[at - 1] == '/' || name.ptr[at - 1] == '\\') {
+        return ms_span_of(name.ptr + at, name.len - at);
+      }
+    }
+    return name;
+  }
+  return cgu->tag.len > 0 ? cgu->tag : ms_span_of_text("ms");
+}
+
+bool emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,
+              const EmitOptions *options, MsStrBuild *out, MsStrBuild *why) {
+#ifdef EMIT_TRIPLE
+  ms_strbuild_printf(out, "target triple = \"%s\"\n", EMIT_TRIPLE);
+#endif
+  MirLayouts layouts;
+  mir_layouts_init(&layouts, module);
+  EmitCx cx = {0};
+  cx.module = module;
+  cx.out = out;
+  cx.layouts = &layouts;
+  cx.data = data;
+  cx.glue = glue;
+  cx.cgu = multi ? cgu : NULL;
+  cx.multi = multi;
+  cx.wide_leaves = options->wide_leaves;
+  cx.wide_hide = options->wide_hide;
+  cx.poison_slots = options->poison_slots;
+
+  EmitDebug debug;
+  uint32_t total_scopes = 0;
+  for (uint32_t li = 0; li < cgu->nfuncs; li++) {
+    total_scopes += (uint32_t)module->funcs.ptr[cgu->funcs[li]].scopes.len;
+  }
+  if (options->places) {
+    emit_debug_init(&debug);
+    cx.debug = &debug;
+  }
+  EmitHints hints;
+  emit_hints_init(&hints, module);
+  uint32_t scope_base = 0;
+  bool ok = true;
+  for (uint32_t li = 0; li < cgu->nfuncs; li++) {
+    const uint32_t gfi = cgu->funcs[li];
+    cx.func = &module->funcs.ptr[gfi];
+    cx.why = NULL;
+    cx.next = 0;
+    cx.body_line = 0;
+    cx.scope_base = scope_base;
+    cx.body_scope = total_scopes + li + 1;
+    cx.pure = emit_hint_pure(&cx, &hints, gfi);
+    scope_base += (uint32_t)cx.func->scopes.len;
+    if (emit_function(&cx, gfi)) {
+      continue;
+    }
+    ms_strbuild_append(why, ms_names_span(&module->names, cx.func->name));
+    ms_strbuild_printf(why, ": %s\n", cx.why != NULL ? cx.why : "unsupported");
+    ok = false;
+  }
+  cx.func = NULL;
+  if (ok && multi) {
+    for (uint32_t ri = 0; ri < cgu->nref_funcs; ri++) {
+      const uint32_t gfi = cgu->ref_funcs[ri];
+      cx.pure = emit_hint_pure(&cx, &hints, gfi);
+      emit_function_decl(&cx, gfi);
+    }
+  }
+  emit_hints_free(&hints);
+  if (ok) {
+    emit_define_data(&cx, cgu->defines_data);
+    emit_declarations(&cx);
+    write_tbaa(cx.out);
+    if (options->places) {
+      emit_debug_finish(&cx, multi ? cgu_source_name(cgu) : source_name(module));
+    }
+    if (cgu->defines_main) {
+      emit_entry_main(module, options->places, out);
+    }
+  }
+  mir_layouts_free(&layouts);
+  if (options->places) {
+    emit_debug_free(&debug);
+  }
+  return ok;
+}

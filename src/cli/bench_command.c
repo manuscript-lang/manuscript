@@ -390,6 +390,7 @@ static int build_and_run(Run *run, const MsTestOptions *options, MsSpan input, i
   run->executable = ms_message_format(arena, MS_TEMP_PROGRAM, run->folder, (MsSpan){0});
   const MsInvocation *invocation = run->invocation;
   const MsLinkRequest request = {.program = &run->checked->program, .entry = run->checked->entry,
+                                 .source_path = ms_pipeline_source_path(&run->checked->graph, run->checked->entry),
                                  .build_type = invocation->build_type, .output = run->executable,
                                  .link = invocation->link.ptr, .link_count = invocation->link.len,
                                  .static_libc = invocation->static_libc, .temporary = true, .tests = true, .bench = true,

@@ -141,7 +141,7 @@ static void write_blob(const AsmScan *scan, const MirTables *tables, const Slots
  * scope of its own, called from the place of the range before it, so a trace shows the caller too. The new scopes
  * follow `info->scopes`. */
 static void attribute_inlined_bodies(MsArena *arena, AsmScan *scan, const MirTableInfo *info, MirTableInfo *out) {
-  const uint32_t first_body = info->nscopes - (uint32_t)scan->module->funcs.len + 1;
+  const uint32_t first_body = info->nscopes - scan->nfuncs + 1;
   MirScope *scopes = MS_ARENA_NEW_ARRAY(arena, MirScope, (size_t)info->nscopes + scan->ranges.len + 1);
   for (uint32_t index = 0; index < info->nscopes; index++) {
     scopes[index] = info->scopes[index];
@@ -172,37 +172,71 @@ static void attribute_inlined_bodies(MsArena *arena, AsmScan *scan, const MirTab
   *out = (MirTableInfo){.display = info->display, .scopes = scopes, .nscopes = total};
 }
 
-bool link_asm_tables(MsArena *arena, const MirModule *module, const MirTableInfo *info, MsSpan assembly,
-                     uint32_t unit, uint32_t units, MsStrBuild *out, MsStrBuild *why) {
+static bool emit_asm_tables(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
+                            MsSpan assembly, uint32_t unit, uint32_t units, MsStrBuild *out, MsStrBuild *why) {
   AsmScan scan;
-  asm_scan_init(&scan, arena, asm_host_format(), module, info);
+  asm_scan_init_cgu(&scan, arena, asm_host_format(), module, cgu, info);
   bool ok = asm_scan(&scan, assembly, why);
   MirTableInfo grown = *info;
   if (ok) {
     attribute_inlined_bodies(arena, &scan, info, &grown);
     uint32_t count = (uint32_t)scan.order.len;
-    MirFuncTable *funcs = MS_ARENA_NEW_ARRAY(arena, MirFuncTable, count);
+    MirFuncTable *funcs = MS_ARENA_NEW_ARRAY(arena, MirFuncTable, (size_t)count + 1);
     for (uint32_t index = 0; index < count; index++) {
-      uint32_t func = scan.order.ptr[index];
-      const AsmFunc *found = &scan.funcs[func];
-      funcs[index] = (MirFuncTable){.name = info->display[func],
-                                    .file = module->funcs.ptr[func].loc.file,
-                                    .line = module->funcs.ptr[func].loc.line,
+      uint32_t li = scan.order.ptr[index];
+      uint32_t gfi = cgu != NULL ? cgu->funcs[li] : li;
+      const AsmFunc *found = &scan.funcs[li];
+      const uint32_t raw_file = module->funcs.ptr[gfi].loc.file;
+      const uint32_t file = (cgu != NULL && raw_file < module->files.len) ? cgu->file_map[raw_file] : raw_file;
+      funcs[index] = (MirFuncTable){.name = info->display[li],
+                                    .file = file,
+                                    .line = module->funcs.ptr[gfi].loc.line,
                                     .ranges = scan.ranges.ptr + found->first,
                                     .nranges = found->count};
     }
+    const MsSpan *file_list = cgu != NULL ? cgu->files : module->files.ptr;
+    const size_t nfiles = cgu != NULL ? cgu->nfiles : module->files.len;
     MirTables tables;
-    mir_fault_tables(arena, module, funcs, count, grown.scopes, grown.nscopes, &tables);
+    mir_fault_tables_files(arena, module, file_list, nfiles, funcs, count, grown.scopes, grown.nscopes, &tables);
     Slots slots = make_slots(arena, &tables);
-    char symbol[40];
-    table_symbol(scan.format, units, unit, symbol, sizeof symbol);
+    char symbol[64];
+    if (cgu != NULL) {
+      const char *underscore = scan.format == ASM_MACHO ? "_" : "";
+      snprintf(symbol, sizeof symbol, "%s%.*s", underscore, (int)cgu->table_symbol.len,
+               (const char *)cgu->table_symbol.ptr);
+    } else {
+      table_symbol(scan.format, units, unit, symbol, sizeof symbol);
+    }
     ms_strbuild_append(out, ms_strbuild_span(&scan.out));
     write_section(scan.format, symbol, out);
     write_blob(&scan, &tables, &slots, scan.order.ptr, symbol, out);
-    if (unit == 0 && units > 1) {
+    if (cgu == NULL && unit == 0 && units > 1) {
       write_set(scan.format, units, out);
     }
   }
   asm_scan_free(&scan);
   return ok;
+}
+
+bool link_asm_tables(MsArena *arena, const MirModule *module, const MirTableInfo *info, MsSpan assembly,
+                     uint32_t unit, uint32_t units, MsStrBuild *out, MsStrBuild *why) {
+  return emit_asm_tables(arena, module, NULL, info, assembly, unit, units, out, why);
+}
+
+bool link_asm_tables_cgu(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
+                         MsSpan assembly, MsStrBuild *out, MsStrBuild *why) {
+  return emit_asm_tables(arena, module, cgu, info, assembly, 0, 1, out, why);
+}
+
+void link_asm_tables_set(const MsSpan *table_symbols, uint32_t count, MsStrBuild *out) {
+  const AsmFormat format = asm_host_format();
+  const char *underscore = format == ASM_MACHO ? "_" : "";
+  char symbol[40];
+  snprintf(symbol, sizeof symbol, "%sms_tables", underscore);
+  write_section(format, symbol, out);
+  ms_strbuild_printf(out, "\t.long\t%u\n\t.long\t%u\n", TABLES_SET_VERSION, count);
+  for (uint32_t i = 0; i < count; i++) {
+    ms_strbuild_printf(out, "\t.quad\t%s%.*s\n", underscore, (int)table_symbols[i].len,
+                       (const char *)table_symbols[i].ptr);
+  }
 }

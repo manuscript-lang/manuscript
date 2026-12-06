@@ -38,8 +38,8 @@ typedef struct TableLayout {
 } TableLayout;
 
 typedef struct TableCx {
-  const MirModule *module;
   const uint32_t *files;
+  size_t nfiles;
   uint8_t *blob;
   TableLayout layout;
 } TableCx;
@@ -48,7 +48,7 @@ static void put_scopes(const TableCx *cx, const MirScope *scopes, uint32_t nscop
   for (uint32_t index = 0; index < nscopes; index++) {
     const size_t at = cx->layout.scopes_at + (size_t)index * TABLE_SCOPE;
     put_u32(cx->blob, at, names[index]);
-    put_u32(cx->blob, at + 4, file_offset(cx->files, cx->module->files.len, scopes[index].file));
+    put_u32(cx->blob, at + 4, file_offset(cx->files, cx->nfiles, scopes[index].file));
     put_u32(cx->blob, at + 8, scopes[index].parent);
     put_u32(cx->blob, at + 12, scopes[index].call_line);
   }
@@ -65,13 +65,13 @@ static void put_functions(const TableCx *cx, const MirFuncTable *funcs, uint32_t
     out->pcs[npc++] = (MirTablePc){at, index, 0};
     put_u32(cx->blob, at + 8, func->size);
     put_u32(cx->blob, at + 12, names[index]);
-    put_u32(cx->blob, at + 16, file_offset(cx->files, cx->module->files.len, func->file));
+    put_u32(cx->blob, at + 16, file_offset(cx->files, cx->nfiles, func->file));
     put_u32(cx->blob, at + 20, func->line);
     for (uint32_t range = 0; range < func->nranges; range++) {
       const MirCodeRange *entry = &func->ranges[range];
       out->pcs[npc++] = (MirTablePc){line_at, index, entry->off};
       put_u32(cx->blob, line_at + 8, entry->line);
-      put_u32(cx->blob, line_at + 12, file_offset(cx->files, cx->module->files.len, entry->file));
+      put_u32(cx->blob, line_at + 12, file_offset(cx->files, cx->nfiles, entry->file));
       put_u32(cx->blob, cx->layout.line_scopes_at + (line_at - cx->layout.lines_at) / TABLE_LINE * 4,
               entry->scope);
       line_at += TABLE_LINE;
@@ -80,14 +80,14 @@ static void put_functions(const TableCx *cx, const MirFuncTable *funcs, uint32_t
 }
 
 /* The offsets of the files', functions' and scopes' names in the strings block. */
-static void intern_names(MsArena *arena, const MirModule *module, const MirFuncTable *funcs, uint32_t nfuncs,
-                         const MirScope *scopes, uint32_t nscopes, MsStrBuild *strings, uint32_t **files,
-                         uint32_t **names, uint32_t **scope_names) {
-  *files = MS_ARENA_NEW_ARRAY(arena, uint32_t, module->files.len);
-  *names = MS_ARENA_NEW_ARRAY(arena, uint32_t, nfuncs);
-  *scope_names = MS_ARENA_NEW_ARRAY(arena, uint32_t, nscopes);
-  for (size_t index = 0; index < module->files.len; index++) {
-    (*files)[index] = intern(strings, module->files.ptr[index]);
+static void intern_names(MsArena *arena, const MirModule *module, const MsSpan *file_list, size_t nfiles,
+                         const MirFuncTable *funcs, uint32_t nfuncs, const MirScope *scopes, uint32_t nscopes,
+                         MsStrBuild *strings, uint32_t **files, uint32_t **names, uint32_t **scope_names) {
+  *files = MS_ARENA_NEW_ARRAY(arena, uint32_t, nfiles + 1);
+  *names = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nfuncs + 1);
+  *scope_names = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nscopes + 1);
+  for (size_t index = 0; index < nfiles; index++) {
+    (*files)[index] = intern(strings, file_list[index]);
   }
   for (uint32_t index = 0; index < nfuncs; index++) {
     (*names)[index] = intern(strings, funcs[index].name);
@@ -97,11 +97,12 @@ static void intern_names(MsArena *arena, const MirModule *module, const MirFuncT
   }
 }
 
-void mir_fault_tables(MsArena *arena, const MirModule *module, const MirFuncTable *funcs, uint32_t nfuncs,
-                      const MirScope *scopes, uint32_t nscopes, MirTables *out) {
+void mir_fault_tables_files(MsArena *arena, const MirModule *module, const MsSpan *file_list, size_t nfiles,
+                            const MirFuncTable *funcs, uint32_t nfuncs, const MirScope *scopes, uint32_t nscopes,
+                            MirTables *out) {
   MsStrBuild strings = ms_strbuild_new();
   uint32_t *files = NULL, *names = NULL, *scope_names = NULL;
-  intern_names(arena, module, funcs, nfuncs, scopes, nscopes, &strings, &files, &names, &scope_names);
+  intern_names(arena, module, file_list, nfiles, funcs, nfuncs, scopes, nscopes, &strings, &files, &names, &scope_names);
   size_t nlines = 0;
   for (uint32_t index = 0; index < nfuncs; index++) {
     nlines += funcs[index].nranges;
@@ -114,7 +115,7 @@ void mir_fault_tables(MsArena *arena, const MirModule *module, const MirFuncTabl
   const size_t text = ms_strbuild_length(&strings);
   out->size = layout.strings_at + text;
   out->blob = MS_ARENA_NEW_ARRAY(arena, uint8_t, out->size);
-  const TableCx cx = {.module = module, .files = files, .blob = out->blob, .layout = layout};
+  const TableCx cx = {.files = files, .nfiles = nfiles, .blob = out->blob, .layout = layout};
   put_u32(out->blob, 0, TABLE_ABI_VERSION);
   put_u64(out->blob, 16, nfuncs);
   put_u64(out->blob, 32, nlines);
@@ -134,6 +135,11 @@ void mir_fault_tables(MsArena *arena, const MirModule *module, const MirFuncTabl
                                                         {64, layout.scopes_at}};
   __builtin_memcpy(out->pointers, pointers, sizeof pointers);
   ms_strbuild_free(&strings);
+}
+
+void mir_fault_tables(MsArena *arena, const MirModule *module, const MirFuncTable *funcs, uint32_t nfuncs,
+                      const MirScope *scopes, uint32_t nscopes, MirTables *out) {
+  mir_fault_tables_files(arena, module, module->files.ptr, module->files.len, funcs, nfuncs, scopes, nscopes, out);
 }
 
 void mir_table_info(MsArena *arena, const MirModule *module, MirTableInfo *out) {
@@ -159,25 +165,6 @@ void mir_table_info(MsArena *arena, const MirModule *module, MirTableInfo *out) 
     base += (uint32_t)func->scopes.len;
     out->scopes[inlined + index] = (MirScope){.name = shown, .file = func->loc.file, .parent = 0, .call_line = 0};
   }
-}
-
-void mir_name_symbols(MirModule *module) {
-  MsStrBuild text = ms_strbuild_new();
-  for (uint32_t index = 0; index < module->funcs.len; index++) {
-    MirFunc *func = &module->funcs.ptr[index];
-    if (func->display == MS_NAME_EMPTY) {
-      func->display = func->name; /* the source name survives for the debugger */
-    }
-    if (index == module->entry) {
-      func->name = mir_name(module, ms_span_of_text(MIR_ENTRY_SYMBOL));
-    } else if (func->linkage != ML_EXPORT) {
-      ms_strbuild_clear(&text);
-      ms_strbuild_append(&text, ms_names_span(&module->names, func->name));
-      ms_strbuild_printf(&text, ".%u", index);
-      func->name = mir_name(module, ms_strbuild_span(&text));
-    }
-  }
-  ms_strbuild_free(&text);
 }
 
 /* DWARF base type encodings. */

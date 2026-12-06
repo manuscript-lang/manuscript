@@ -30,4 +30,7 @@ void emit_drop_dead_definitions(MsStrBuild *body);
 /* Writes function `index` of the module; false with `cx->why` set when it cannot. */
 bool emit_function(EmitCx *cx, uint32_t index);
 
+/* Writes an external `declare` for function `index` (used by per-file CGUs for cross-CGU calls). */
+void emit_function_decl(EmitCx *cx, uint32_t index);
+
 #endif

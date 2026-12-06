@@ -267,7 +267,7 @@ static void emit_header(EmitCx *cx, uint32_t index, uint32_t subprogram) {
   MsStrBuild *out = cx->out;
   bool exported = func->linkage == ML_EXPORT || cx->module->entry == index;
   MsSpan result = emit_leaves(cx, func->ret);
-  ms_strbuild_printf(out, "define %s%s ", exported ? "" : "internal ",
+  ms_strbuild_printf(out, "define %s%s ", exported ? "" : (cx->multi ? "hidden " : "internal "),
                      result.len == 1 ? emit_leaf_type(result.ptr[0]) : "void");
   emit_function_symbol(cx, index);
   ms_strbuild_append_byte(out, '(');
@@ -309,6 +309,40 @@ static void emit_header(EmitCx *cx, uint32_t index, uint32_t subprogram) {
     ms_strbuild_printf(out, " !dbg !%u", subprogram);
   }
   ms_strbuild_append_text(out, " {\n");
+}
+
+void emit_function_decl(EmitCx *cx, uint32_t index) {
+  const MirFunc *func = &cx->module->funcs.ptr[index];
+  MsStrBuild *out = cx->out;
+  const bool exported = func->linkage == ML_EXPORT || cx->module->entry == index;
+  const MsSpan result = emit_leaves(cx, func->ret);
+  ms_strbuild_printf(out, "declare %s%s ", exported ? "" : "hidden ",
+                     result.len == 1 ? emit_leaf_type(result.ptr[0]) : "void");
+  emit_function_symbol(cx, index);
+  ms_strbuild_append_byte(out, '(');
+  bool first = true;
+  if (result.len > 1) {
+    ms_strbuild_append_text(out, "ptr");
+    first = false;
+  }
+  for (uint32_t param = 0; param < func->nparams; param++) {
+    if (emit_is_indirect(cx, func->params[param].ty)) {
+      ms_strbuild_printf(out, "%sptr nonnull readonly nocapture align 8 dereferenceable(%u)",
+                         first ? "" : ", ", emit_slot_bytes(cx, func->params[param].ty));
+      first = false;
+      continue;
+    }
+    const MsSpan leaves = emit_leaves(cx, func->params[param].ty);
+    for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
+      ms_strbuild_printf(out, "%s%s", first ? "" : ", ", emit_leaf_type(leaves.ptr[leaf]));
+      first = false;
+    }
+  }
+  ms_strbuild_append_text(out, ") nounwind");
+  if (cx->pure) {
+    ms_strbuild_append_text(out, " willreturn nofree nosync memory(none)");
+  }
+  ms_strbuild_append_byte(out, '\n');
 }
 
 /* The pieces each block splits into: its checked operations each end one, and the last piece is what the

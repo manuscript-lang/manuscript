@@ -5,22 +5,30 @@ const char *asm_local_prefix(AsmFormat format) {
   return format == ASM_MACHO ? "L" : ".L";
 }
 
-void asm_scan_init(AsmScan *scan, MsArena *arena, AsmFormat format, const MirModule *module,
-                   const MirTableInfo *info) {
-  *scan = (AsmScan){.format = format, .module = module, .info = info, .arena = arena, .current = UINT32_MAX};
+void asm_scan_init_cgu(AsmScan *scan, MsArena *arena, AsmFormat format, const MirModule *module,
+                       const MirCgu *cgu, const MirTableInfo *info) {
+  const uint32_t count = cgu != NULL ? cgu->nfuncs : (uint32_t)module->funcs.len;
+  *scan = (AsmScan){.format = format, .module = module, .cgu = cgu, .info = info, .nfuncs = count,
+                    .arena = arena, .current = UINT32_MAX};
   scan->out = ms_strbuild_new();
   scan->next_label = 1;
   ms_names_init(&scan->symbols);
-  uint32_t count = (uint32_t)module->funcs.len;
-  scan->funcs = MS_ARENA_NEW_ARRAY(arena, AsmFunc, count);
-  for (uint32_t index = 0; index < count; index++) {
-    (void)ms_names_intern(&scan->symbols, ms_names_span(&module->names, module->funcs.ptr[index].name));
+  scan->funcs = MS_ARENA_NEW_ARRAY(arena, AsmFunc, (size_t)count + 1);
+  for (uint32_t li = 0; li < count; li++) {
+    const uint32_t gfi = cgu != NULL ? cgu->funcs[li] : li;
+    (void)ms_names_intern(&scan->symbols, ms_names_span(&module->names, module->funcs.ptr[gfi].name));
   }
-  scan->by_symbol = MS_ARENA_NEW_ARRAY(arena, uint32_t, ms_names_count(&scan->symbols));
-  for (uint32_t index = 0; index < count; index++) {
-    MsName name = ms_names_intern(&scan->symbols, ms_names_span(&module->names, module->funcs.ptr[index].name));
-    scan->by_symbol[name] = index + 1;
+  scan->by_symbol = MS_ARENA_NEW_ARRAY(arena, uint32_t, ms_names_count(&scan->symbols) + 1);
+  for (uint32_t li = 0; li < count; li++) {
+    const uint32_t gfi = cgu != NULL ? cgu->funcs[li] : li;
+    MsName name = ms_names_intern(&scan->symbols, ms_names_span(&module->names, module->funcs.ptr[gfi].name));
+    scan->by_symbol[name] = li + 1;
   }
+}
+
+void asm_scan_init(AsmScan *scan, MsArena *arena, AsmFormat format, const MirModule *module,
+                   const MirTableInfo *info) {
+  asm_scan_init_cgu(scan, arena, format, module, NULL, info);
 }
 
 void asm_scan_free(AsmScan *scan) {
@@ -63,9 +71,10 @@ static void start_function(AsmScan *scan, uint32_t index, MsSpan exact) {
   func->first = (uint32_t)scan->ranges.len;
   scan->current = index;
   asm_order_list_push(&scan->order, index);
+  const uint32_t gfi = scan->cgu != NULL ? scan->cgu->funcs[index] : index;
   /* The start of the function is a range of its own until a `.loc` says otherwise. */
   uint32_t label = scan->next_label++;
-  asm_range_list_push(&scan->ranges, (MirCodeRange){label, MIR_NONE, scan->module->funcs.ptr[index].loc.line, 0});
+  asm_range_list_push(&scan->ranges, (MirCodeRange){label, MIR_NONE, scan->module->funcs.ptr[gfi].loc.line, 0});
   func->count = 1;
   func->fresh = true;
   ms_strbuild_printf(&scan->out, "%sms_loc_%u:\n", asm_local_prefix(scan->format), label);
@@ -108,9 +117,8 @@ static void place_loc(AsmScan *scan, MsSpan line, size_t at, uint32_t want) {
   uint32_t source_line = numbers[want - 2];
   uint32_t column = numbers[want - 1];
   AsmFunc *func = &scan->funcs[scan->current];
-  uint32_t funcs = (uint32_t)scan->module->funcs.len;
   /* The column is a scope number; the function's own body is scope 0 of the tables. */
-  uint32_t body = scan->info->nscopes - funcs + scan->current + 1;
+  uint32_t body = scan->info->nscopes - scan->nfuncs + scan->current + 1;
   uint32_t scope = column == body ? 0 : column;
   MirCodeRange *last = &scan->ranges.ptr[func->first + func->count - 1];
   if (last->line == source_line && last->scope == scope) {

@@ -37,11 +37,23 @@ static cl_reloc reloc_of(ClModule *mod, const MirReloc *reloc) {
 
 void clx_define_data(ClModule *mod) {
   const MirData *data = mod->data;
+  const MirCgu *cgu = mod->cgu;
+  const bool defines = cgu == NULL || cgu->defines_data;
   MsStrBuild text = ms_strbuild_new();
-  mod->syms = ms_alloc((data->syms.len + 1) * sizeof(cl_data));
+  mod->syms = ms_alloc_zeroed((data->syms.len + 1) * sizeof(cl_data));
+  if (!defines) {
+    for (uint32_t i = 0; i < cgu->nref_data; i++) {
+      const uint32_t index = cgu->ref_data[i];
+      const MirDataSym *sym = &data->syms.ptr[index];
+      mod->syms[index] = cl_declare_data(mod->cl, clx_c_name(&text, sym->name), CL_IMPORT, sym->writable ? 1 : 0, 0);
+    }
+    ms_strbuild_free(&text);
+    return;
+  }
+  const cl_linkage linkage = mod->multi ? CL_EXPORT : CL_LOCAL;
   for (uint32_t index = 0; index < data->syms.len; index++) {
     const MirDataSym *sym = &data->syms.ptr[index];
-    mod->syms[index] = cl_declare_data(mod->cl, clx_c_name(&text, sym->name), CL_LOCAL, sym->writable ? 1 : 0, 0);
+    mod->syms[index] = cl_declare_data(mod->cl, clx_c_name(&text, sym->name), linkage, sym->writable ? 1 : 0, 0);
   }
   for (uint32_t index = 0; index < data->syms.len; index++) {
     const MirDataSym *sym = &data->syms.ptr[index];

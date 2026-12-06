@@ -65,6 +65,9 @@ typedef struct MirData {
 void mir_data_build(MirModule *module, const MirGlue *glue, MirData *out);
 void mir_data_free(MirData *data);
 
+/* Replaces sequential static-data symbol names with content-hashed canonical names; call after mir_name_symbols. */
+void mir_data_name_symbols(MirModule *module, MirData *data);
+
 /* The data symbol of the unit block of case `case_index` of boxed alternative `alt`, or MIR_NONE. */
 uint32_t mir_data_unit(const MirData *data, uint32_t alt, uint32_t case_index);
 

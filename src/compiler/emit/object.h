@@ -3,6 +3,7 @@
 #define MS_COMPILER_EMIT_OBJECT_H
 
 #include "base/strbuild.h"
+#include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_tables.h"
 
 typedef struct ObjectOptions {
@@ -12,6 +13,7 @@ typedef struct ObjectOptions {
   bool vectorize;   /* with `speed`: allow LLVM's loop and SLP vectorizers */
   bool verify;      /* check the IR after every pass */
   const MirModule *module;        /* with `tables`: the renamed module (mir_name_symbols) */
+  const MirCgu *cgu;              /* optional: non-NULL for a self-contained per-file CGU */
   const MirTableInfo *tables;     /* NULL for no fault tables; the program then needs emit_entry_main(tables=true) */
   uint32_t unit, units;           /* this is module `unit` of a program written as `units` modules (see emit_module) */
 } ObjectOptions;
@@ -33,5 +35,9 @@ void link_discard(ObjectCode *code);
 MS_NODISCARD MS_NONNULL bool link_generate(const ObjectOptions *options, MsSpan ir, MsSpan object, ObjectCode *code,
                                            MsStrBuild *why);
 MS_NODISCARD MS_NONNULL bool link_finish(const ObjectOptions *options, MsSpan object, ObjectCode *code, MsStrBuild *why);
+
+/* Assembles a tiny object file defining `ms_tables` (`MsTableSet` ABI 4) referencing every CGU's table symbol. */
+MS_NODISCARD MS_NONNULL bool link_emit_tables_set(MsSpan llvm, const MsSpan *table_symbols, uint32_t count,
+                                                  MsSpan object, MsStrBuild *why);
 
 #endif
