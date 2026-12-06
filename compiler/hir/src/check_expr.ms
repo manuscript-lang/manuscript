@@ -51,7 +51,7 @@ import (
 	needs_lvalue_ptr from "./check_methods.ms",
 	emit_equal, emit_hash, emit_to_string, is_word_ty from "./check_methods_eq.ms",
 	emit_list_method from "./check_methods_list.ms",
-	emit_map_method, emit_set_method from "./check_methods_map.ms",
+	emit_map_method, emit_set_method, map_entry_struct_id from "./check_methods_map.ms",
 	emit_bool_method,
 	emit_float_method,
 	emit_int_method,
@@ -202,7 +202,6 @@ import (
 	is_struct_ty,
 	is_unsigned_int,
 	make_nullable_ty,
-	map_idx,
 	nullable_inner,
 	struct_idx from "./types.ms",
 	AST_NONE,
@@ -5783,35 +5782,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		if is_map_ty(ity) {
-			kt := cx.map_key(ity)
-			vt := cx.map_val(ity)
-			ename := f"MapEntry_{map_idx(ity)}"
-			var esid UInt32 = 0
-			var found_es = false
-
-			for si in 0..cx.hir.structs.length() {
-				if cx.hir.structs[si].name == ename {
-					esid = si.to_uint32() or 0
-					found_es = true
-					break
-				}
-			}
-
-			if not found_es {
-				esid = cx.hir.structs.length().to_uint32() or 0
-				cx.hir.structs.append(
-					HirStruct(
-						esid,
-						ename,
-						["key", "value"],
-						[kt, vt],
-					)
-				)
-				cx.struct_decl_nodes.append(AST_NONE)
-				cx.struct_mod_ids.append(-1)
-				cx.struct_method_decls.append([])
-			}
-
+			esid := map_entry_struct_id(cx, ity)
 			ety := TY_STRUCT_BASE + esid
 			lt := cx.intern_list_ty(ety)
 			entries_h := cx.hir.add_node(HK_MAP_ENTRIES, lt, iter_h, esid, span.clone())
