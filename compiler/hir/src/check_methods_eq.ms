@@ -20,6 +20,7 @@ import (
 	HK_FIELD_GET,
 	HK_FLOAT_TO_STR,
 	HK_IF,
+	HK_IFACE_TO_STRING,
 	HK_INT_TO_STR,
 	HK_IS_NOT_NULL,
 	HK_LIST_GET,
@@ -864,6 +865,16 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 
 	if is_struct_ty(ety) {
 		st := cx.hir.structs[struct_idx(ety).to_int()].clone()
+		if st.is_iface {
+			return cx.hir.add_node(
+				HK_IFACE_TO_STRING,
+				TY_STRING,
+				eh,
+				struct_idx(ety).to_uint32() or 0,
+				span,
+			)
+		}
+
 		mkey := f"{st.name}__to_string"
 		mfid := cx.fn_id(mkey)
 

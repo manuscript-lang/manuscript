@@ -109,6 +109,7 @@ import (
 	MOP_IFACE_OWN,
 	MOP_IFACE_SLOT_COPY,
 	MOP_IFACE_SLOT_DROP,
+	MOP_IFACE_TO_STRING,
 	MOP_IFACE_UNBOX,
 	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
@@ -1978,6 +1979,22 @@ fn emit_inst(
 		cty_s := llvm_ty(module, ty)
 		lines.append(f"  %iud_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
 		lines.append(f"  %v{id} = load {cty_s}, ptr %iud_{id}")
+		return
+	}
+
+	if op == MOP_IFACE_TO_STRING {
+		isid := b.to_int()
+		nm := module.structs[isid].iface_methods.length()
+		lines.append(f"  %itd_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
+		lines.append(f"  %itv_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
+		lines.append(f"  %iti_{id} = ptrtoint ptr %itv_{id} to i64")
+		lines.append(f"  %itm_{id} = and i64 %iti_{id}, -2")
+		lines.append(f"  %itp_{id} = inttoptr i64 %itm_{id} to ptr")
+		lines.append(
+			f"  %its_{id} = getelementptr inbounds ptr, ptr %itp_{id}, i64 {nm + 3}"
+		)
+		lines.append(f"  %itf_{id} = load ptr, ptr %its_{id}")
+		lines.append(f"  %v{id} = call %MsString %itf_{id}(ptr %itd_{id})")
 		return
 	}
 
@@ -3985,6 +4002,15 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 			vt_entries.append(
 				if has_mir_func(module, bcopy_fn) {
 					f"ptr @ms_fn_{bcopy_fn}"
+				} else {
+					"ptr null"
+				}
+			)
+
+			text_fn := f"__itext_{cty}"
+			vt_entries.append(
+				if has_mir_func(module, text_fn) {
+					f"ptr @ms_fn_{text_fn}"
 				} else {
 					"ptr null"
 				}

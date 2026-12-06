@@ -1013,7 +1013,17 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				raddends.append(0)
 			}
 
-			vlen UInt32 := ((nm + 3) * 8).to_uint32() or 24
+			text_name := f"__itext_{cty}"
+
+			if has_mir_func(module, text_name) {
+				tfid := declare_local_void2(c, f"ms_fn_{text_name}")
+				roffs.append(((nm + 3) * 8).to_uint32() or 0)
+				rkinds.append(CL_RELOC_FUNC)
+				rtargets.append(tfid)
+				raddends.append(0)
+			}
+
+			vlen UInt32 := ((nm + 4) * 8).to_uint32() or 32
 			vid := ms_cl_declare_data(
 				c,
 				f".vtable.{cty}.{isid}",

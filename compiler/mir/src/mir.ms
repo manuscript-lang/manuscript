@@ -212,6 +212,7 @@ export MOP_C_LOAD UInt8 := 158  // a=address_val (Int), b=0 (ty=T): the C value 
 export MOP_C_STORE UInt8 := 159  // a=address_val (Int), b=val_id (ty=MIR_TY_VOID): stores the C value at the address
 export MOP_IFACE_IS UInt8 := 160  // a=iface_val, b=concrete_ty (ty=MIR_TY_BOOL): test whether boxed vtable matches concrete_ty
 export MOP_IFACE_UNBOX UInt8 := 161  // a=iface_val, b=0 (ty=concrete_ty): load concrete_ty value from iface data_ptr
+export MOP_IFACE_TO_STRING UInt8 := 162  // a=iface_val, b=iface_struct_id (ty=MIR_TY_STRING): dynamic to_string via vtable slot nm+3
 
 export type MirStruct {
 	name String

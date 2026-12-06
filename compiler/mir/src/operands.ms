@@ -37,6 +37,7 @@ import (
 	MOP_IFACE_OWN,
 	MOP_IFACE_SLOT_COPY,
 	MOP_IFACE_SLOT_DROP,
+	MOP_IFACE_TO_STRING,
 	MOP_IFACE_UNBOX,
 	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
@@ -180,6 +181,7 @@ export fn is_unary_val_op(op UInt8) Bool {
 		or op == MOP_IFACE_OWN
 		or op == MOP_IFACE_IS
 		or op == MOP_IFACE_UNBOX
+		or op == MOP_IFACE_TO_STRING
 		or op == MOP_IFACE_SLOT_DROP
 		or op == MOP_CLOSURE_BORROW
 		or op == MOP_CLOSURE_SLOT_DROP

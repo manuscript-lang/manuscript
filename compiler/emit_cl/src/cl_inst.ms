@@ -249,6 +249,7 @@ import (
 	MOP_IFACE_OWN,
 	MOP_IFACE_SLOT_COPY,
 	MOP_IFACE_SLOT_DROP,
+	MOP_IFACE_TO_STRING,
 	MOP_IFACE_UNBOX,
 	MOP_INDIRECT_CALL,
 	MOP_INT_TO_STR,
@@ -3361,6 +3362,29 @@ export fn emit_inst(
 		src := cx.vals[a.to_int()]
 		dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 0)
 		cx.vals[i] = load_val(b, module, ty, dp, 0)
+		return
+	}
+
+	if op == MOP_IFACE_TO_STRING {
+		isid := bv.to_int()
+		nm := module.structs[isid].iface_methods.length()
+		src := cx.vals[a.to_int()]
+		dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 0)
+		vt_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 8)
+		vt := ms_cl_binary(b, CL_BAND, vt_raw, ms_cl_iconst(b, CL_I64, -2))
+		tfn := ms_cl_load_mem(
+			b,
+			CL_I64,
+			CL_NOTRAP_ALIGNED,
+			vt,
+			((nm + 3) * 8).to_int32() or 0,
+		)
+		sret := alloc_slot_addr(b, module, MIR_TY_STRING)
+		sig := ms_cl_sig_new(rt.c)
+		ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
+		void ms_cl_call_indirect(b, sig, tfn, [sret, dp], 0)
+		cx.vals[i] = sret
 		return
 	}
 
