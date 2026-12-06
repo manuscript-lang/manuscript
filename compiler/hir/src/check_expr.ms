@@ -2903,6 +2903,45 @@ fn collect_enum_method_decls(
 	return out
 }
 
+fn fill_default_type_args(var cx Checker, s_id UInt32, var targs List[UInt32]) Bool {
+	bi := s_id.to_int()
+	if bi >= cx.struct_decl_nodes.length() { return true }
+
+	decl := cx.struct_decl_nodes[bi]
+	s_mi := cx.struct_mod_ids[bi]
+	if decl == AST_NONE or s_mi < 0 or s_mi >= cx.mod_asts.length() { return true }
+
+	s_ast := cx.mod_asts[s_mi].clone()
+	s_infos := s_ast.type_param_info(decl)
+	if targs.length() >= s_infos.length() { return true }
+
+	prev_mod := cx.scope_mod
+	prev_subst := cx.type_subst.clone()
+	if s_mi < cx.scopes.length() { cx.scope_mod = s_mi }
+
+	var subst = prev_subst.clone()
+	for j in 0..targs.length() {
+		subst[s_infos[j].name.clone()] = targs[j]
+	}
+
+	var all_ok = true
+
+	for k in targs.length()..s_infos.length() {
+		if s_infos[k].default != AST_NONE {
+			cx.type_subst = subst.clone()
+
+			dt := resolve_type_node(cx, s_ast, s_infos[k].default)
+			if dt == TY_ERROR { all_ok = false }
+			targs.append(dt)
+			subst[s_infos[k].name.clone()] = dt
+		}
+	}
+
+	cx.type_subst = prev_subst
+	cx.scope_mod = prev_mod
+	return all_ok
+}
+
 export fn instantiate_struct(
 	var cx Checker,
 	base_sid UInt32,
@@ -4902,19 +4941,7 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 				}
 
 				if tc < s_infos.length() and s_mi >= 0 {
-					s_ast := cx.mod_asts[s_mi].clone()
-					prev_mod := cx.scope_mod
-					if s_mi < cx.scopes.length() { cx.scope_mod = s_mi }
-
-					for k in tc..s_infos.length() {
-						if s_infos[k].default != AST_NONE {
-							dt := resolve_type_node(cx, s_ast, s_infos[k].default)
-							if dt == TY_ERROR { all_ok = false }
-							targs.append(dt)
-						}
-					}
-
-					cx.scope_mod = prev_mod
+					if not fill_default_type_args(cx, s_id, targs) { all_ok = false }
 				}
 
 				if all_ok and not targs.is_empty() {
@@ -8098,6 +8125,10 @@ fn check_type_apply_call(
 	s_id := cx.struct_id(tname)
 
 	if s_id != null {
+		if all_ok and not fill_default_type_args(cx, s_id, targs) {
+			all_ok = false
+		}
+
 		mono_ty := if all_ok {
 			instantiate_struct(cx, s_id, targs)
 		} else {

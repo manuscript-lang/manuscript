@@ -3,7 +3,7 @@ import (
 	hashable, not_hashable from "./check_bounds.ms",
 	emit_list_method from "./check_methods_list.ms",
 	Checker from "./check_state.ms",
-	coerce_expr, intern_set_ty, set_elem from "./check_types.ms",
+	coerce_expr, intern_set_ty, set_elem, targs_key from "./check_types.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
 	HK_AND,
@@ -89,6 +89,44 @@ export fn emit_map_method(
 	}
 
 	if mname == "entries" {
+		me_sid := cx.struct_id("MapEntry")
+
+		if me_sid != null {
+			bi := me_sid.to_int()
+			targs := [kt, vt]
+			tkey := targs_key(targs)
+			cache_key := f"{bi}__{tkey}"
+			var esid UInt32 = 0
+			cached := cx.mono_structs.get(cache_key)
+
+			if cached != null {
+				esid = cached
+			} else {
+				esid = cx.hir.structs.length().to_uint32() or 0
+
+				mono_name := f"{cx.hir.structs[bi].name}__M{tkey}"
+				cx.mono_structs[cache_key] = esid
+				cx.hir.structs.append(
+					HirStruct(
+						esid,
+						mono_name,
+						["key", "value"],
+						targs.clone(),
+						generic_base: me_sid,
+						type_args: targs,
+					)
+				)
+				cx.struct_decl_nodes.append(AST_NONE)
+
+				mi := if bi < cx.struct_mod_ids.length() { cx.struct_mod_ids[bi] } else { -1 }
+				cx.struct_mod_ids.append(mi)
+				cx.struct_method_decls.append([])
+			}
+
+			lt := cx.intern_list_ty(TY_STRUCT_BASE + esid)
+			return cx.hir.add_node(HK_MAP_ENTRIES, lt, recv_val, esid, span)
+		}
+
 		ename := f"MapEntry_{map_idx(rty)}"
 		var esid UInt32 = 0
 		var found_es = false
