@@ -165,12 +165,13 @@ fn emit_iface_thunks(
 			}
 
 			if vt.cty == MIR_TY_BYTES and mname == "as_bytes" {
-				ms_cl_copy(b, sret_p, self_ptr, 24)
+				cfn := rt_declare(rt, "msrt_bytes_copy", [CL_I64, CL_I64], CL_NO_RET)
+				_r := ms_cl_call(b, cfn, [self_ptr, sret_p], 0)
 				ms_cl_ret(b, empty)
 			} else if vt.cty == MIR_TY_STRING and mname == "as_bytes" {
 				vfn := rt_declare(
 					rt,
-					"msrt_string_view_bytes",
+					"msrt_string_to_bytes",
 					[CL_I64, CL_I64],
 					CL_NO_RET,
 				)
