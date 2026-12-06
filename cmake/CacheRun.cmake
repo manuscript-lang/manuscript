@@ -76,6 +76,9 @@ run_checked("debug cold" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o
 if(NOT LAST_ERR MATCHES "cache: 0 hit, [2-9][0-9]* miss")
   message(FATAL_ERROR "expected multi-CGU cold Debug miss, got stderr:\n${LAST_ERR}")
 endif()
+if(NOT LAST_ERR MATCHES "mod cache: 0 hit, 4 miss")
+  message(FATAL_ERROR "expected cold mod cache (0 hit, 4 miss), got stderr:\n${LAST_ERR}")
+endif()
 if(NOT EXISTS "${WORK}/.ms-cache")
   message(FATAL_ERROR "expected workspace-local ${WORK}/.ms-cache to exist after cold build")
 endif()
@@ -84,6 +87,9 @@ run_checked("debug warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o
 if(NOT LAST_ERR MATCHES "cache: [2-9][0-9]* hit, 0 miss")
   message(FATAL_ERROR "expected multi-CGU warm Debug hit, got stderr:\n${LAST_ERR}")
 endif()
+if(NOT LAST_ERR MATCHES "mod cache: 4 hit, 0 miss")
+  message(FATAL_ERROR "expected warm mod cache (4 hit, 0 miss), got stderr:\n${LAST_ERR}")
+endif()
 
 run_checked("debug run" "${WORK}/dbg2${exe_suffix}")
 if(NOT LAST_OUT MATCHES "55,37,56")
@@ -91,7 +97,8 @@ if(NOT LAST_OUT MATCHES "55,37,56")
 endif()
 check_fault_trace("debug fault trace" "${WORK}/dbg2${exe_suffix}")
 
-# Edit only b.ms (new long string literal + return value): unaffected CGUs (a.ms, c.ms, main.ms, tables_set) must hit!
+# Edit only b.ms (new long string literal + return value): unaffected CGUs (a.ms, c.ms, main.ms, tables_set) must hit,
+# AND early cutoff must keep a.ms, c.ms, and main.ms hitting `.msmod` (3 hit, 1 miss)!
 file(WRITE "${WORK}/src/b.ms"
   "export fn extra_b(k Int) String {\n  if k <= 0 { return \"edited long string literal in b.ms shifting data ids\" }\n  return extra_b(k - 1)\n}\n\n"
   "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 8 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
@@ -99,6 +106,9 @@ file(WRITE "${WORK}/src/b.ms"
 run_checked("debug 1-file edit" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg3${exe_suffix}")
 if(NOT LAST_ERR MATCHES "cache: [3-9][0-9]* hit, [1-9][0-9]* miss")
   message(FATAL_ERROR "expected partial per-file Debug hit after editing b.ms, got stderr:\n${LAST_ERR}")
+endif()
+if(NOT LAST_ERR MATCHES "mod cache: 3 hit, 1 miss")
+  message(FATAL_ERROR "expected mod cache early cutoff (3 hit, 1 miss) after body-only edit, got stderr:\n${LAST_ERR}")
 endif()
 run_checked("debug edited run" "${WORK}/dbg3${exe_suffix}")
 if(NOT LAST_OUT MATCHES "55,38,56")
@@ -141,6 +151,62 @@ endif()
 
 set(ENV{MS_CACHE} "verify")
 run_checked("release verify" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel4${exe_suffix}")
+
+# 2b. Corrupt `.msmod` files cleanly fall back to live check and heal the cache; signature edits invalidate downstream.
+set(ENV{MS_CACHE} "on")
+unset(ENV{MS_UNITS})
+file(GLOB_RECURSE mod_files "${WORK}/.ms-cache/*.msmod")
+if(NOT mod_files)
+  message(FATAL_ERROR "expected .msmod files under ${WORK}/.ms-cache")
+endif()
+foreach(mf IN LISTS mod_files)
+  file(WRITE "${mf}" "CORRUPT_MSMD_BYTES")
+endforeach()
+run_checked("corrupt msmod recovery" "${MS_C}" check --only types "${WORK}/ms.toml")
+if(NOT LAST_ERR MATCHES "mod cache: 0 hit, 4 miss")
+  message(FATAL_ERROR "expected corrupt .msmod to miss and fall back (0 hit, 4 miss), got stderr:\n${LAST_ERR}")
+endif()
+run_checked("healed msmod warm" "${MS_C}" check --only types "${WORK}/ms.toml")
+if(NOT LAST_ERR MATCHES "mod cache: 4 hit, 0 miss")
+  message(FATAL_ERROR "expected healed .msmod to hit (4 hit, 0 miss), got stderr:\n${LAST_ERR}")
+endif()
+
+# Signature change in c.ms (adds a default parameter) must invalidate program_api_hash for all modules.
+file(WRITE "${WORK}/src/c.ms"
+  "export BONUS Int := 1\n\n"
+  "export interface Stepper {\n  fn step() Void\n}\n\n"
+  "export fn compute_c(n Int, bonus Int = 0) Int {\n  if n <= 0 { return 11 + bonus }\n  return compute_c(n - 1, bonus: bonus) + n * 3\n}\n")
+run_checked("signature change invalidation" "${MS_C}" check --only types "${WORK}/ms.toml")
+if(NOT LAST_ERR MATCHES "mod cache: 0 hit, 4 miss")
+  message(FATAL_ERROR "expected signature change to invalidate mod cache (0 hit, 4 miss), got stderr:\n${LAST_ERR}")
+endif()
+
+# Editing only a constant's type annotation (`Int` -> `Int32`) must invalidate downstream.
+file(WRITE "${WORK}/src/c.ms"
+  "export BONUS Int32 := 1\n\n"
+  "export interface Stepper {\n  fn step() Void\n}\n\n"
+  "export fn compute_c(n Int, bonus Int = 0) Int {\n  if n <= 0 { return 11 + bonus }\n  return compute_c(n - 1, bonus: bonus) + n * 3\n}\n")
+run_checked("const type annotation invalidation" "${MS_C}" check --only types "${WORK}/ms.toml")
+if(NOT LAST_ERR MATCHES "mod cache: 0 hit, 4 miss")
+  message(FATAL_ERROR "expected const type annotation edit to invalidate mod cache (0 hit, 4 miss), got stderr:\n${LAST_ERR}")
+endif()
+
+# Editing only an interface operation's receiver modifier (`fn` -> `var fn`) must invalidate downstream.
+file(WRITE "${WORK}/src/c.ms"
+  "export BONUS Int32 := 1\n\n"
+  "export interface Stepper {\n  var fn step() Void\n}\n\n"
+  "export fn compute_c(n Int, bonus Int = 0) Int {\n  if n <= 0 { return 11 + bonus }\n  return compute_c(n - 1, bonus: bonus) + n * 3\n}\n")
+run_checked("interface receiver flag invalidation" "${MS_C}" check --only types "${WORK}/ms.toml")
+if(NOT LAST_ERR MATCHES "mod cache: 0 hit, 4 miss")
+  message(FATAL_ERROR "expected interface receiver-flag edit to invalidate mod cache (0 hit, 4 miss), got stderr:\n${LAST_ERR}")
+endif()
+
+set(ENV{MS_CACHE} "verify")
+run_checked("mod cache verify after edits" "${MS_C}" check --only types "${WORK}/ms.toml")
+
+# Restore c.ms for clean/off tests below.
+file(WRITE "${WORK}/src/c.ms"
+  "export fn compute_c(n Int) Int {\n  if n <= 0 { return 11 }\n  return compute_c(n - 1) + n * 3\n}\n")
 
 # 3. MS_CACHE=off bypasses cache cleanly.
 unset(ENV{MS_UNITS})

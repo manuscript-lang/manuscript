@@ -150,6 +150,58 @@ static void test_generation_and_lru_prune(MsSpan tmp) {
   ms_strbuild_free(&root);
 }
 
+static void test_mod_bucket_and_lru_prune(MsSpan tmp) {
+  MsStrBuild root = ms_strbuild_new();
+  ms_path_append_joined(&root, tmp, ms_span_of_text("mod-cache"));
+  MsCache cache;
+  ms_cache_open(&cache, ms_strbuild_span(&root), ms_span_of_text("0123456789abcdef"), MS_CACHE_ON, 100);
+
+  uint8_t k1[MS_CACHE_KEY_LEN], k2[MS_CACHE_KEY_LEN], k3[MS_CACHE_KEY_LEN];
+  ms_cache_key_hex(ms_span_of_text("mod-1"), k1);
+  ms_cache_key_hex(ms_span_of_text("mod-2"), k2);
+  ms_cache_key_hex(ms_span_of_text("mod-3"), k3);
+
+  const MsSpan blob = ms_span_of_text("MSMD0123456789012345678901234567890123456789012345"); /* 50 bytes */
+  MsStrBuild got = ms_strbuild_new();
+  check(!ms_cache_mod_lookup(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &got), "mod miss before store");
+  check(ms_cache_mod_store(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), blob), "mod store k1");
+  check(ms_cache_mod_lookup(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &got), "mod hit after store");
+  check(ms_span_equal(ms_strbuild_span(&got), blob), "mod bytes roundtrip");
+  ms_strbuild_free(&got);
+
+  /* VERIFY mode matches identical bytes and flags mismatch on changed bytes. */
+  MsCache verify_cache;
+  ms_cache_open(&verify_cache, ms_strbuild_span(&root), ms_span_of_text("0123456789abcdef"), MS_CACHE_VERIFY, 100);
+  MsStrBuild why = ms_strbuild_new();
+  check(ms_cache_mod_verify_bytes(&verify_cache, ms_span_of(k1, MS_CACHE_KEY_LEN), blob, &why), "mod verify match");
+  check(!ms_cache_mod_verify_bytes(&verify_cache, ms_span_of(k1, MS_CACHE_KEY_LEN), ms_span_of_text("other"), &why),
+        "mod verify mismatch");
+  check(ms_strbuild_length(&why) > 0, "mod verify mismatch explains why");
+  ms_strbuild_free(&why);
+  ms_cache_close(&verify_cache);
+
+  /* LRU prune sweeps mod/ bucket down to 80% while preserving kept keys. */
+  check(ms_cache_mod_store(&cache, ms_span_of(k2, MS_CACHE_KEY_LEN), blob), "mod store k2");
+  check(ms_cache_mod_store(&cache, ms_span_of(k3, MS_CACHE_KEY_LEN), blob), "mod store k3");
+  MsStrBuild p1 = ms_strbuild_new(), p2 = ms_strbuild_new(), p3 = ms_strbuild_new();
+  ms_cache_mod_path(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &p1);
+  ms_cache_mod_path(&cache, ms_span_of(k2, MS_CACHE_KEY_LEN), &p2);
+  ms_cache_mod_path(&cache, ms_span_of(k3, MS_CACHE_KEY_LEN), &p3);
+  set_mtime(ms_strbuild_span(&p1), 1700000100.0);
+  set_mtime(ms_strbuild_span(&p2), 1700000200.0);
+  set_mtime(ms_strbuild_span(&p3), 1700000050.0);
+  const MsSpan keep[] = {ms_span_of(k3, MS_CACHE_KEY_LEN)};
+  ms_cache_prune(&cache, keep, 1);
+  check(!ms_file_is_regular(ms_strbuild_span(&p1)), "mod oldest unkept evicted");
+  check(!ms_file_is_regular(ms_strbuild_span(&p2)), "mod second unkept evicted");
+  check(ms_file_is_regular(ms_strbuild_span(&p3)), "mod kept survives");
+  ms_strbuild_free(&p1);
+  ms_strbuild_free(&p2);
+  ms_strbuild_free(&p3);
+  ms_cache_close(&cache);
+  ms_strbuild_free(&root);
+}
+
 int main(void) {
   MsString base = ms_temp_dir();
   MsString tmp = ms_string_empty();
@@ -159,6 +211,7 @@ int main(void) {
   test_binary_id_and_keys(ms_string_span(&tmp));
   test_store_lookup_verify_corrupt(ms_string_span(&tmp));
   test_generation_and_lru_prune(ms_string_span(&tmp));
+  test_mod_bucket_and_lru_prune(ms_string_span(&tmp));
 
   ms_path_remove_tree(ms_string_span(&tmp));
   ms_string_release(&tmp);

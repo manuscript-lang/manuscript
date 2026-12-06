@@ -8,14 +8,17 @@
 #include "compiler/check/methods.h"
 #include "compiler/check/mutate.h"
 #include "compiler/check/lazy_std.h"
+#include "compiler/check/mod_cache.h"
 #include "compiler/check/std_cache.h"
 #include "compiler/check/names.h"
 #include "compiler/check/returns.h"
 #include "compiler/check/shadow.h"
 #include "compiler/check/program.h"
 
-static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *graph, bool lazy_std, bool all_std,
-                        const MsStdCache *cache) {
+static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *graph, const MsCheckOptions *opts) {
+  const bool lazy_std = opts->lazy_std;
+  const bool all_std = opts->all_std;
+  const MsStdCache *cache = opts->cache;
   ms_check_program_init(program, names);
   program->std_cache = cache;
   program->all_std = all_std;
@@ -101,12 +104,27 @@ static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *
     program->stage = MS_STAGE_DECLARATIONS;
   }
   program->stage = MS_STAGE_WALK;
+  MsModCache mod_cache;
+  ms_mod_cache_begin(&mod_cache, program, opts->mod_cache, opts->no_mod_cache);
   if (lazy_std) {
     ms_check_defer_std_bodies(program);
   }
   for (uint32_t index = 0; index < program->modules.len; index++) {
+    if (index < program->user_modules && ms_mod_cache_try_load(&mod_cache, program, index)) {
+      continue;
+    }
+    const size_t bindings_from = program->bindings.len;
+    const size_t type_refs_from = program->type_refs.len;
+    const size_t pending_bounds_from = program->pending_bounds.len;
+    const size_t diags_from = program->diagnostics.len;
+    const size_t ownership_from = program->ownership.len;
     ms_check_bodies(program, index, index < program->user_modules ? graph->modules[index].source : (MsSpan){0});
+    if (index < program->user_modules) {
+      ms_mod_cache_save(&mod_cache, program, index, bindings_from, type_refs_from, pending_bounds_from, diags_from,
+                        ownership_from);
+    }
   }
+  ms_mod_cache_end(&mod_cache);
   if (lazy_std) {
     ms_check_restore_reached(program);
   }
@@ -133,5 +151,5 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
                          const MsCheckOptions *options) {
   const MsCheckOptions none = {0};
   const MsCheckOptions *opts = options != NULL ? options : &none;
-  check_graph(program, names, graph, opts->lazy_std, opts->all_std, opts->cache);
+  check_graph(program, names, graph, opts);
 }

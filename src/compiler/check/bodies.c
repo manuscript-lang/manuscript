@@ -677,6 +677,13 @@ static void declaration(Body *body, const MsDecl *decl) {
     if (declared != MS_TY_NONE && value != MS_TY_NONE && !rejected) {
       body_check_assignable(body, decl->u.konst.value, value, declared, (MsSpan){0});
     }
+    const MsSymbol *sym = symbol_of(body, decl);
+    if (sym != NULL && sym->ty == MS_TY_NONE) {
+      const MsTy inferred = declared != MS_TY_NONE ? declared : value;
+      if (inferred != MS_TY_NONE) {
+        body->program->symbols.ptr[sym - body->program->symbols.ptr].ty = inferred;
+      }
+    }
     body_report_decimal_literals(body, decl->u.konst.value);
     break;
   }

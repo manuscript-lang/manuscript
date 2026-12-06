@@ -107,7 +107,7 @@ ms_library(ms_check compiler/check
     imports.c resolve.c signatures.c methods.c implements.c properties.c bounds.c instantiate.c typevars.c types.c
     type_ops.c facts.c bodies.c exprs.c exprs_ops.c conversions.c calls.c call_target.c call_report.c type_members.c match.c
     mismatch.c native.c operands.c nullable_methods.c narrow.c members.c drop_labels.c test_fixture.c recursion.c order.c exprs_mismatch.c
-    try_check.c opaque.c externs.c
+    try_check.c opaque.c externs.c mod_cache.c mod_encode.c mod_decode.c
   LINK ms_base ms_syntax ms_project)
 
 ms_library(ms_own compiler/own
