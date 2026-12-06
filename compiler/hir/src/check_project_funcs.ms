@@ -376,9 +376,9 @@ fn check_same_module_method(
 	} else {
 		for prev in prevs {
 			if forms_overlap(cx, mod.ast, decl, prev) {
-				ns := mod.ast.name_span(decl)
+				ns := method_name_start(mod.source, mod.ast.name_span(decl).start)
 				cx.report(
-					Span(ns.file, ns.start, ns.start),
+					Span(mod.ast.span(decl).file, ns, ns),
 					"MS3010",
 					f"duplicate or overlapping implementation of {raw_name} on {recv_base}: another receiver form of the same type could match the same application",
 				)
