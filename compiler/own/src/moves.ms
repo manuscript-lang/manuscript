@@ -1415,11 +1415,21 @@ export fn check_moves(
 				}
 			}
 
-			if (taking or changing) and not flow.copies[local] {
+			is_record_destruct := (
+				event.kind == FE_BIND
+				and hir.tag(event.node) == HK_LOCAL_DEF
+				and is_struct_ty(func.local_types[local])
+				and event.into.to_int() < func.local_names.length()
+				and func.local_names[event.into.to_int()].starts_with(
+					"__ds_"
+				)
+			)
+
+			if (taking or changing or is_record_destruct) and not flow.copies[local] {
 				name := func.local_names[local]
 
 				if (
-					taking
+					(taking or is_record_destruct)
 					and event.place == whole
 					and closure_at == HIR_NONE
 					and local < func.param_is_var.length()
@@ -1545,7 +1555,16 @@ export fn check_moves(
 					and not (
 						(
 							facts.soft[local]
-							or flow.temps[owner.to_int()]
+							or (
+								flow.temps[
+									owner.to_int()
+								]
+								and not is_list_ty(
+									func.local_types[
+										owner.to_int()
+									]
+								)
+							)
 						)
 						and not flow.kept[local]
 						and not flow.mutable[local]
@@ -1640,7 +1659,7 @@ export fn check_moves(
 						} else {
 							"change"
 						}
-						target_name := if is_field_set {
+						target_name := if event.place != whole {
 							place_text_name(hir, func, flow.places, event.place)
 						} else {
 							name.clone()

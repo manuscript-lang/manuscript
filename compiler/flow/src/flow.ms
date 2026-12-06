@@ -255,6 +255,7 @@ type Builder {
 	fn_takes List[List[Bool]] = []
 	// Compiler temps bound right before scope closes solely to be returned.
 	ret_temps Set[UInt32] = Set[UInt32]()
+	in_promise_arg Bool = false
 	// Loop item locals iterating over a temporary list whose elements are dropped with
 	// the loop.
 	temp_items Set[UInt32] = Set[UInt32]()
@@ -688,7 +689,13 @@ fn var Builder.maybe(node, body UInt32, use UInt8) Void {
 }
 
 // A loop whose condition is `head`: the body may run any number of times.
-fn var Builder.loop_over(body, node UInt32, item Int, source UInt32) Void {
+fn var Builder.loop_over(
+	body,
+	node UInt32,
+	item Int,
+	source UInt32,
+	always_view Bool = false,
+) Void {
 	head := self.new_block()
 	run := self.new_block()
 	after := self.new_block()
@@ -696,10 +703,17 @@ fn var Builder.loop_over(body, node UInt32, item Int, source UInt32) Void {
 	// The items of a list are views of it, or its owner's own when the loop is the
 	// list's last use (facts decide, reading what follows `after`).
 	if item >= 0 and not self.flow.copies[item] {
-		self.flow.item_after[item] = after
+		if not always_view {
+			self.flow.item_after[item] = after
+		}
 
 		if source != NO_PLACE {
-			self.emit_view(FE_BIND, source, node, item.to_uint32() or 0)
+			self.emit_view(
+				if always_view { FE_LOOK } else { FE_BIND },
+				source,
+				node,
+				item.to_uint32() or 0,
+			)
 		} else {
 			self.temp_items.add(item.to_uint32() or 0)
 		}
@@ -818,7 +832,7 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 		}
 	}
 
-	if eff_use == USE_TAKE {
+	if eff_use == USE_TAKE and not self.in_promise_arg {
 		self.flow.escaping_closures.add(id)
 	}
 	if (eff_use == USE_TAKE or has_fresh_cap) and not has_borrowed_param {
@@ -1272,10 +1286,10 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				} else {
 					USE_READ
 				}
+				saved_promise := self.in_promise_arg
+				if fn_taken { self.in_promise_arg = true }
 				self.operand(arg, how)
-				if fn_taken and self.hir.tag(arg) == HK_CLOSURE {
-					void self.flow.escaping_closures.remove(arg)
-				}
+				self.in_promise_arg = saved_promise
 			}
 
 			self.run(arg)
@@ -1504,8 +1518,14 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 			// A pattern binding views a borrowed or still-used scrutinee, or takes
 			// ownership from a whole owned local scrutinee at its last use via FE_BIND.
+			scrut_ty := self.hir.ty(lhs)
+			scrut_is_iface := (
+				is_struct_ty(scrut_ty)
+				and self.hir.structs[struct_idx(scrut_ty)].is_iface
+			)
 			can_bind := (
 				not scrut_from_call
+				and not scrut_is_iface
 				and scrut != NO_PLACE
 				and scrut == scrut_root
 				and bc >= 1
@@ -2067,9 +2087,6 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		) {
 			entry = true
 			entry_node = self.hir.lhs(entry_node)
-			if self.hir.tag(entry_node) == HK_LOCAL_ADDR {
-				entry_node = self.hir.lhs(entry_node)
-			}
 			if self.place_of(entry_node) != NO_PLACE { break }
 		} else if (
 			etag == HK_FIELD_GET
@@ -2816,6 +2833,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 			id,
 			lhs.to_int(),
 			self.place_of(src_node),
+			self.hir.tag(iter) == HK_MAP_ENTRIES,
 		)
 		return
 	}

@@ -45,6 +45,7 @@ import (
 	HK_ENUM_INIT,
 	HK_ENUM_TAG,
 	HK_EXPR_STMT,
+	HK_FIELD_ADDR,
 	HK_FIELD_GET,
 	HK_FIELD_SET,
 	HK_FLOAT_TO_STR,
@@ -59,6 +60,7 @@ import (
 	HK_LIST_APPEND,
 	HK_LIST_CLEAR,
 	HK_LIST_CLONE,
+	HK_LIST_ELEM_ADDR,
 	HK_LIST_EXTEND,
 	HK_LIST_GET,
 	HK_LIST_GET_OPT,
@@ -78,6 +80,7 @@ import (
 	HK_MAP_CLEAR,
 	HK_MAP_CLONE,
 	HK_MAP_CONTAINS,
+	HK_MAP_ELEM_ADDR,
 	HK_MAP_ENTRIES,
 	HK_MAP_GET,
 	HK_MAP_KEYS,
@@ -551,6 +554,10 @@ fn OwnChecker.looked_owner(value UInt32) Int {
 					if r < self.item_src.length() and self.item_src[r] >= 0 {
 						r = self.item_src[r]
 					}
+					if self.synthetic(r) and not self.synthetic(pr) {
+						return pr
+					}
+
 					return r
 				}
 			}
@@ -631,7 +638,28 @@ fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 	if owner < 0 or owner >= self.scope.length() or self.item_of_local[owner] { return }
 
 	held := self.root[place.to_int()]
-	if self.scope[owner] <= self.scope[held] { return }
+
+	if self.scope[owner] == self.scope[held] {
+		if (
+			self.holds_resource(self.func.local_types[held])
+			and self.def_at[held] != HIR_NONE
+			and self.def_at[owner] != HIR_NONE
+			and self.hir.span(self.def_at[held]).start < self.hir.span(
+				self.def_at[owner]
+			).start
+		) {
+			name := self.func.local_names[owner]
+			at := where(self.hir, self.tables, self.def_at[owner])
+			self.err(
+				node,
+				f"this stores a value that looks at `{name}` (bound at {at}) in a `Closeable` value declared earlier in the same block, so `{name}` would drop before `close()` runs; declare `{name}` before the `Closeable` holder, or store `.clone()` of the part you need",
+			)
+		}
+
+		return
+	}
+
+	if self.scope[owner] < self.scope[held] { return }
 
 	kept := (
 		held < self.func.param_names.length()
@@ -963,10 +991,17 @@ fn OwnChecker.path_text(id UInt32) String {
 // The local a field path starts at, or -1.
 fn OwnChecker.path_root(id UInt32) Int {
 	tag := self.hir.tag(id)
-	if tag == HK_LOCAL_GET {
+	if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR {
 		return self.hir.lhs(id).to_int()
 	}
-	if tag == HK_FIELD_GET or tag == HK_LIST_GET or tag == HK_NULLABLE_UNWRAP {
+	if (
+		tag == HK_FIELD_GET
+		or tag == HK_FIELD_ADDR
+		or tag == HK_LIST_GET
+		or tag == HK_LIST_ELEM_ADDR
+		or tag == HK_MAP_ELEM_ADDR
+		or tag == HK_NULLABLE_UNWRAP
+	) {
 		return self.path_root(self.hir.lhs(id))
 	}
 
@@ -1286,11 +1321,39 @@ fn var OwnChecker.trim_of_temporary(id UInt32) Void {
 }
 
 // Whether `ty` is (or wraps in a nullable) a resource type with a `close` method.
-fn OwnChecker.holds_resource(ty UInt32) Bool {
+fn OwnChecker.holds_resource_depth(ty UInt32, depth Int) Bool {
+	if depth > 16 { return false }
 	if is_nullable_ty(ty) {
-		return self.holds_resource(nullable_inner(ty))
+		return self.holds_resource_depth(nullable_inner(ty), depth + 1)
 	}
-	return is_struct_ty(ty) and self.resources[struct_idx(ty)]
+	if is_list_ty(ty) {
+		return self.holds_resource_depth(self.hir.list_elems[list_idx(ty)], depth + 1)
+	}
+
+	if is_struct_ty(ty) {
+		si := struct_idx(ty)
+		if self.resources[si] { return true }
+
+		st := self.hir.structs[si]
+		if st.is_iface or st.is_word { return false }
+
+		for fi in 0..st.field_types.length() {
+			if fi < st.field_borrows.length() and st.field_borrows[fi] { continue }
+			if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] { continue }
+			if self.holds_resource_depth(
+				st.field_types[fi],
+				depth + 1,
+			) { return true }
+		}
+
+		return false
+	}
+
+	return false
+}
+
+fn OwnChecker.holds_resource(ty UInt32) Bool {
+	return self.holds_resource_depth(ty, 0)
 }
 
 // Source text of an expression node, falling back to `path_text`.
@@ -1661,8 +1724,22 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 
 			raw_i := self.expr_text(ops[i])
 			raw_j := self.expr_text(ops[j])
-			i_is_cl := self.hir.tag(ops[i]) == HK_CLOSURE
-			j_is_cl := self.hir.tag(ops[j]) == HK_CLOSURE
+			i_is_cl := (
+				self.hir.tag(ops[i]) == HK_CLOSURE
+				and (
+					raw_i.is_empty()
+					or raw_i.starts_with("fn")
+					or raw_i.contains("=>")
+				)
+			)
+			j_is_cl := (
+				self.hir.tag(ops[j]) == HK_CLOSURE
+				and (
+					raw_j.is_empty()
+					or raw_j.starts_with("fn")
+					or raw_j.contains("=>")
+				)
+			)
 			i_disp := if i_is_cl {
 				f"the closure at {where(self.hir, self.tables, ops[i])}"
 			} else if raw_i.is_empty() {
@@ -2840,6 +2917,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 	if tag == HK_PTR_STORE {
 		self.change(self.hir.lhs(id), id)
+
+		p := self.path_root(self.hir.lhs(id))
+		if p >= 0 {
+			self.stores_look(p.to_uint32() or 0, self.hir.rhs(id), id)
+		}
 		void self.check_view_kept(self.hir.rhs(id))
 		self.check_expr(self.hir.rhs(id), true)
 		return
