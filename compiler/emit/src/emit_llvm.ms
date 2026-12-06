@@ -2677,6 +2677,7 @@ fn emit_inst(
 			lines.append(f"  %df{id} = load i1, ptr %l{b}")
 			lines.append(f"  br i1 %df{id}, label %dr{id}, label %dd{id}")
 			lines.append(f"dr{id}:")
+			lines.append(f"  store i1 0, ptr %l{b}")
 			emit_drop_slot(module, ty, f"%l{a}", f"d{id}", lines)
 			lines.append(f"  br label %dd{id}")
 			lines.append(f"dd{id}:")
