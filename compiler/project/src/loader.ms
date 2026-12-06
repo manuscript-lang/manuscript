@@ -5,9 +5,12 @@
 // Discovers imports in waves, parses each wave concurrently via lock-free `promise`
 // workers, and computes a deterministic post-order topological ordering.
 import (
+	BytesBuilder from "@std/bytes.ms",
 	Promise, promise from "@std/concurrency/promise.ms",
+	sha256 from "@std/crypto/crypto.ms",
+	bit_and, shift_right from "@std/math/math.ms",
 	working_directory from "@std/os/env.ms",
-	canonicalize, exists, list, read_file from "@std/os/fs.ms",
+	canonicalize, exists, list, read_file, stat from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
 
 	Package, attach_packages, verify_file from "./attach.ms",
@@ -17,6 +20,7 @@ import (
 	find_stdlib_root, resolve_stdlib_import from "./stdlib.ms",
 	native_intrinsic_modules from "@natives/native_sigs.ms",
 	Ast, NK_IMPORT_DECL, NK_MEMBER, ast_new from "@syntax/ast.ms",
+	decode_ast from "@syntax/ast_codec.ms",
 	ManifestProblem, Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
 	Diagnostic, Span from "@syntax/span.ms",
@@ -27,6 +31,49 @@ type ParsedFile {
 	path, source String
 	ast Ast
 	read_error String
+	cache_key String = ""
+	from_cache Bool = false
+}
+
+export type ModCacheConfig {
+	mod_dir, compiler_id String = ""
+	read_enabled Bool = false
+}
+
+export type ModCacheLog {
+	hits Int = 0
+	hit_keys List[String] = []
+	miss_keys List[String] = []
+	miss_mod_indices List[Int] = []
+	all_keys List[String] = []
+}
+
+fn hex_nibble(n Int) UInt8 {
+	if n < 10 { return (48 + n).to_uint8() or 48 }
+	return (87 + n).to_uint8() or 97
+}
+
+// Content-addressed 32-hex `.msmod` key for one file's parsed `Ast`.
+export fn ast_mod_cache_key(compiler_id, source String) String {
+	var b = BytesBuilder()
+	b.append_bytes("ms1-ast-v1".view_bytes())
+	b.append(0)
+
+	cid_raw := compiler_id.view_bytes()
+	b.append_uint32_le(cid_raw.length().to_uint32() or 0)
+	b.append_bytes(cid_raw)
+	b.append_bytes(source.view_bytes())
+
+	digest := sha256(b.build())
+	var hex = BytesBuilder()
+
+	for i in 0..16 {
+		byte := digest.get(i).to_int()
+		hex.append(hex_nibble(shift_right(byte, 4)))
+		hex.append(hex_nibble(bit_and(byte, 15)))
+	}
+
+	return hex.build().decode_utf8() or ""
 }
 
 fn existing_canon(path String) String? {
@@ -118,7 +165,30 @@ fn module_from_parsed(move pf ParsedFile, is_std Bool) Module {
 	)
 }
 
-fn parse_file_worker(id UInt32, move path String, open_text String?) ParsedFile! {
+fn try_read_cached_ast(mod_dir, key String, id UInt32) Ast? {
+	if key.length() < 2 { return null }
+
+	mod_path := join([mod_dir.clone(), key.view(0, 2).clone(), f"{key}.msmod"])
+	info_res := stat(mod_path, follow_links: false)
+	if info_res.is_error() { return null }
+
+	info := info_res.get()
+	if not info.is_file() or info.size <= 0 { return null }
+
+	cached_res := read_file(mod_path).wait()
+	if cached_res.is_error() { return null }
+
+	return decode_ast(cached_res.get(), id)
+}
+
+fn parse_file_worker(
+	id UInt32,
+	move path String,
+	open_text String?,
+	mod_dir,
+	compiler_id String,
+	read_enabled Bool,
+) ParsedFile! {
 	if open_text != null {
 		return ok(
 			ParsedFile(
@@ -145,8 +215,41 @@ fn parse_file_worker(id UInt32, move path String, open_text String?) ParsedFile!
 		return fail_parse(id, path, msg)
 	}
 
+	key := if not mod_dir.is_empty() and not compiler_id.is_empty() {
+		ast_mod_cache_key(compiler_id, text)
+	} else {
+		""
+	}
+
+	if read_enabled {
+		decoded := try_read_cached_ast(mod_dir, key, id)
+		if decoded != null {
+			return ok(
+				ParsedFile(
+					id: id,
+					path: path,
+					source: text,
+					ast: decoded,
+					read_error: "",
+					cache_key: key,
+					from_cache: true,
+				)
+			)
+		}
+	}
+
 	ast := parse(id, text)
-	return ok(ParsedFile(id: id, path: path, source: text, ast: ast, read_error: ""))
+	return ok(
+		ParsedFile(
+			id: id,
+			path: path,
+			source: text,
+			ast: ast,
+			read_error: "",
+			cache_key: key,
+			from_cache: false,
+		)
+	)
 }
 
 fn collect_ms_files(dir_path String, include_tests Bool, var out List[String]) Void! {
@@ -453,12 +556,50 @@ export fn attached_packages(target_path String) List[Package] {
 
 export fn load_project(target_path String) ProjectGraph! {
 	var unused = StdParseCache()
-	return load_project_opts(target_path, false, Map[String, String](), unused, false)
+	var unused_log = ModCacheLog()
+	return load_project_opts(
+		target_path,
+		false,
+		Map[String, String](),
+		unused,
+		false,
+		ModCacheConfig(),
+		unused_log,
+	)
 }
 
 export fn load_project_with_tests(target_path String) ProjectGraph! {
 	var unused = StdParseCache()
-	return load_project_opts(target_path, true, Map[String, String](), unused, false)
+	var unused_log = ModCacheLog()
+	return load_project_opts(
+		target_path,
+		true,
+		Map[String, String](),
+		unused,
+		false,
+		ModCacheConfig(),
+		unused_log,
+	)
+}
+
+// Loads a project reusing decoded `.msmod` ASTs from `mod_cfg.mod_dir` when available
+// and recording hits/misses in `mod_log` for the caller to verify, store, and prune.
+export fn load_project_cached(
+	target_path String,
+	include_tests Bool,
+	mod_cfg ModCacheConfig,
+	var mod_log ModCacheLog,
+) ProjectGraph! {
+	var unused = StdParseCache()
+	return load_project_opts(
+		target_path,
+		include_tests,
+		Map[String, String](),
+		unused,
+		false,
+		mod_cfg,
+		mod_log,
+	)
 }
 
 // Loads the project as `load_project` does, but a file named in `overlay` (by canonical
@@ -469,7 +610,16 @@ export fn load_project_overlay(
 	overlay Map[String, String],
 ) ProjectGraph! {
 	var unused = StdParseCache()
-	return load_project_opts(target_path, false, overlay, unused, false)
+	var unused_log = ModCacheLog()
+	return load_project_opts(
+		target_path,
+		false,
+		overlay,
+		unused,
+		false,
+		ModCacheConfig(),
+		unused_log,
+	)
 }
 
 // Like `load_project_overlay`, reusing and populating `std_cache` for disk-backed
@@ -479,7 +629,18 @@ export fn load_project_overlay_cached(
 	target_path String,
 	overlay Map[String, String],
 	var std_cache StdParseCache,
-) ProjectGraph! => load_project_opts(target_path, false, overlay, std_cache, true)
+) ProjectGraph! {
+	var unused_log = ModCacheLog()
+	return load_project_opts(
+		target_path,
+		false,
+		overlay,
+		std_cache,
+		true,
+		ModCacheConfig(),
+		unused_log,
+	)
+}
 
 fn is_under_stdlib(path, stdlib_root String) Bool {
 	if stdlib_root.is_empty() or not path.starts_with(
@@ -497,6 +658,8 @@ fn load_project_opts(
 	overlay Map[String, String],
 	var std_cache StdParseCache,
 	use_std_cache Bool,
+	mod_cfg ModCacheConfig,
+	var mod_log ModCacheLog,
 ) ProjectGraph! {
 	canon := canonicalize(target_path).get_or(normalize(target_path))
 	var seeds = List[String]()
@@ -580,6 +743,9 @@ fn load_project_opts(
 			}
 
 			p_copy := p.clone()
+			mc_dir := mod_cfg.mod_dir.clone()
+			mc_cid := mod_cfg.compiler_id.clone()
+			mc_read := mod_cfg.read_enabled
 			slot_task.append(tasks.length())
 			tasks.append(
 				promise(
@@ -587,6 +753,9 @@ fn load_project_opts(
 						id,
 						p_copy.clone(),
 						if open_text != null { open_text.clone() } else { null },
+						mc_dir.clone(),
+						mc_cid.clone(),
+						mc_read,
 					)
 				)
 			)
@@ -669,6 +838,20 @@ fn load_project_opts(
 						)
 						next_wave.append(target)
 					}
+				}
+			}
+
+			mod_idx := modules.length()
+
+			if not pf.cache_key.is_empty() and pf.read_error.is_empty() {
+				mod_log.all_keys.append(pf.cache_key.clone())
+
+				if pf.from_cache {
+					mod_log.hits += 1
+					mod_log.hit_keys.append(pf.cache_key.clone())
+				} else {
+					mod_log.miss_keys.append(pf.cache_key.clone())
+					mod_log.miss_mod_indices.append(mod_idx)
 				}
 			}
 

@@ -19,6 +19,10 @@ import (
 	binary_id, binary_id_from_bytes, sha256_hex_prefix from "./binary_id.ms",
 	CacheMode,
 	cache_lookup,
+	cache_mod_lookup,
+	cache_mod_path,
+	cache_mod_store,
+	cache_mod_verify_bytes,
 	cache_object_path,
 	cache_prune,
 	cache_store,
@@ -382,5 +386,50 @@ test "elf64 macho64 fat macho and pe32+ build id extraction" {
 	pe_path := join([tmp.clone(), "test.exe"])
 	write_file(pe_path, pe_multi, replace: true).wait()?
 	expect_equal(binary_id(pe_path) or "", pe_expected)?
+	void remove(tmp, recursive: true)
+}
+
+test "cache mod bucket store lookup verify and combined obj/mod LRU prune" {
+	tmp := temporary_directory("ms-cache-mod-")?
+	var cache = open_cache(tmp, "0123456789abcdef", CacheMode.On, 150)
+
+	// Opening the cache creates gen_dir lazily (no empty obj/ directory yet).
+	expect_true(not exists(cache.obj_dir).get_or(true))?
+
+	mk := sha256_hex_prefix("mod-a".to_bytes(), 32)
+	expect_true(cache_mod_lookup(cache, mk) == null)?
+	expect_true(not cache_mod_store(cache, mk, "".to_bytes()))?
+
+	chunk := "01234567890123456789012345678901234567890123456789012345678901234567890123456789".to_bytes()
+	expect_true(cache_mod_store(cache, mk, chunk))?
+	expect_true(not exists(cache.obj_dir).get_or(true))?
+
+	hit := cache_mod_lookup(cache, mk)
+	expect_true(hit != null and hit == chunk)?
+
+	vcache := open_cache(tmp, "0123456789abcdef", CacheMode.Verify, 150)
+	expect_true(cache_mod_verify_bytes(vcache, mk, chunk).is_ok())?
+	expect_true(cache_mod_verify_bytes(vcache, mk, "different".to_bytes()).is_error())?
+
+	// Combined LRU prune across mod/ and obj/: 3 x 80 = 240 > 150 (target 120). mk
+	// (mod, oldest, unpinned), ok1 (obj, middle, pinned), mk2 (mod, newest, unpinned).
+	ok1 := sha256_hex_prefix("obj-1".to_bytes(), 32)
+	mk2 := sha256_hex_prefix("mod-b".to_bytes(), 32)
+	p_obj := cache_store(cache, ok1, chunk) or ""
+	expect_true(not p_obj.is_empty())?
+	expect_true(cache_mod_store(cache, mk2, chunk))?
+
+	p_mk := cache_mod_path(cache, mk)
+	p_mk2 := cache_mod_path(cache, mk2)
+	t1 := timestamp(1000, 0)?
+	t2 := timestamp(2000, 0)?
+	t3 := timestamp(3000, 0)?
+	void set_times(p_mk, t1, t1)
+	void set_times(p_obj, t2, t2)
+	void set_times(p_mk2, t3, t3)
+	cache_prune(cache, [ok1.clone()])
+	expect_true(not exists(p_mk).get_or(true))?
+	expect_true(exists(p_obj).get_or(false))?
+	expect_true(not exists(p_mk2).get_or(true))?
 	void remove(tmp, recursive: true)
 }

@@ -7,7 +7,18 @@ import (
 	dirname, is_absolute, join from "@std/os/path.ms",
 	Instant, monotonic from "@std/time.ms",
 
+	resolve_cache_root from "./clean_command.ms",
 	JsonDiag, diagnostics_document from "./report_json.ms",
+	MS_VERSION from "./version.ms",
+	compiler_id from "@cache/binary_id.ms",
+	CacheMode,
+	cache_max_bytes_from_env,
+	cache_mod_store,
+	cache_mod_touch,
+	cache_mod_verify_bytes,
+	cache_mode_from_env,
+	cache_prune,
+	open_cache from "@cache/cache.ms",
 	check_project_hir,
 	check_project_hir_std,
 	check_project_hir_tests from "@hir/check_project.ms",
@@ -24,9 +35,12 @@ import (
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
 	Package from "@project/attach.ms",
+	ModCacheConfig,
+	ModCacheLog,
 	attached_packages,
 	collect_graph_diags,
 	load_project,
+	load_project_cached,
 	load_project_overlay,
 	load_project_with_tests from "@project/loader.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
@@ -36,6 +50,7 @@ import (
 	NK_INTERFACE_DECL,
 	NK_TYPE_ALIAS,
 	NK_TYPE_DECL from "@syntax/ast.ms",
+	encode_ast from "@syntax/ast_codec.ms",
 	LineCol,
 	LineTable,
 	build_line_table,
@@ -158,15 +173,140 @@ export type CheckReport {
 	files List[CheckedFile] = []
 }
 
+// Loads a project reusing `.msmod` AST cache entries from `.ms-cache`, refreshing hit
+// mtimes, verifying on `MS_CACHE=verify`, storing unique misses atomically, and
+// optionally pruning when misses are written.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+export fn load_input_cached_with_keys(
+	file String,
+	include_tests,
+	report_times,
+	prune Bool,
+	var active_mod_keys List[String],
+) ProjectGraph! {
+	mode := cache_mode_from_env()
+
+	if mode == CacheMode.Off {
+		if include_tests { return load_project_with_tests(file) }
+		return load_project(file)
+	}
+
+	var cache = open_cache(
+		resolve_cache_root(file),
+		compiler_id(MS_VERSION),
+		mode,
+		cache_max_bytes_from_env(),
+	)
+
+	if cache.mode == CacheMode.Off {
+		if include_tests { return load_project_with_tests(file) }
+		return load_project(file)
+	}
+
+	mod_cfg := ModCacheConfig(
+		mod_dir: cache.mod_dir.clone(),
+		compiler_id: cache.compiler_id.clone(),
+		read_enabled: mode == CacheMode.On,
+	)
+	var mod_log = ModCacheLog()
+	graph := load_project_cached(file, include_tests, mod_cfg, mod_log)?
+
+	if cache.writable and not mod_log.hit_keys.is_empty() {
+		var touched = Set[String]()
+
+		for hk in mod_log.hit_keys {
+			if touched.contains(hk) { continue }
+
+			touched.add(hk.clone())
+			cache_mod_touch(cache, hk)
+		}
+	}
+
+	if not mod_log.miss_keys.is_empty() {
+		var handled = Set[String]()
+
+		for i in 0..mod_log.miss_keys.length() {
+			k := mod_log.miss_keys[i]
+			if handled.contains(k) { continue }
+
+			handled.add(k.clone())
+
+			mi := mod_log.miss_mod_indices[i]
+			encoded := encode_ast(graph.modules[mi].ast)
+			if mode == CacheMode.Verify {
+				cache_mod_verify_bytes(cache, k, encoded)?
+			}
+			if cache.writable {
+				void cache_mod_store(cache, k, encoded)
+			}
+		}
+
+		if prune and cache.writable {
+			cache_prune(cache, mod_log.all_keys)
+		}
+	}
+
+	active_mod_keys.extend(mod_log.all_keys)
+	if report_times and (mod_log.hits > 0 or not mod_log.miss_keys.is_empty()) {
+		void (
+			stderr()
+			.write(
+				f"mod cache: {mod_log.hits} hit, {mod_log.miss_keys.length()} miss\n"
+			)
+			.get()
+		)
+	}
+	return ok(graph)
+}
+
+// Loads a project reusing `.msmod` AST cache entries and prunes on misses.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+export fn load_input_cached(
+	file String,
+	include_tests,
+	report_times Bool,
+) ProjectGraph! {
+	var unused = List[String]()
+	return load_input_cached_with_keys(file, include_tests, report_times, true, unused)
+}
+
 // The project graph of an input; an input that does not exist is an error without a
 // read.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
-fn load_input(file String, manifest, missing Bool) ProjectGraph! {
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+fn load_input(
+	file String,
+	manifest,
+	missing,
+	report_times,
+	prune Bool,
+	var active_mod_keys List[String],
+) ProjectGraph! {
 	if missing { return error(Error("file not found")) }
-	if manifest { return load_project_with_tests(file) }
-
-	return load_project(file)
+	return load_input_cached_with_keys(
+		file,
+		manifest,
+		report_times,
+		prune,
+		active_mod_keys,
+	)
 }
 
 // A project graph and what the checker made of it.
@@ -202,13 +342,20 @@ export fn load_checked_overlay(
 	)
 }
 
-// Loads and checks an input for the passes that read the checker's facts (lint rules
-// that need types, `ms map`). A manifest brings its tests along when `tests` is true.
+// Loads and checks an input for read-only inspection passes (`ms search`, `ms map`)
+// without creating or pruning `.ms-cache/`. A manifest brings its tests along when
+// `tests` is true.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn load_checked(file String, tests Bool) CheckedProject! {
 	manifest := file.ends_with("ms.toml") and tests
-	graph := load_input(file, manifest, not exists(file.clone())?)?
+	if not exists(file.clone())? { return error(Error("file not found")) }
+
+	graph := if manifest {
+		load_project_with_tests(file)?
+	} else {
+		load_project(file)?
+	}
 	hir := if manifest {
 		check_project_hir_tests(graph.clone())
 	} else {
@@ -312,6 +459,9 @@ export type CheckedInput {
 	graph ProjectGraph?
 	packages List[Package] = []
 	diags List[Diagnostic] = []
+	// Active `.msmod` cache keys loaded for this input so `build_unit` pins them
+	// alongside `.o` keys during combined LRU pruning.
+	mod_keys List[String] = []
 }
 
 // Whether the check found something to report.
@@ -474,7 +624,10 @@ export fn report_time_step(enabled Bool, label String, var mark Instant) Void {
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 export fn check_input(file String, all_std Bool) CheckedInput => check_input_tests(
 	file,
 	all_std,
@@ -486,7 +639,10 @@ export fn check_input(file String, all_std Bool) CheckedInput => check_input_tes
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 	file,
 	false,
@@ -499,7 +655,10 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
 	check_input_with_entry(file, all_std, tests, false)
 )
@@ -507,7 +666,10 @@ export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedInput {
 	report := build_times_enabled()
 	var mark = monotonic()
@@ -524,7 +686,15 @@ fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedIn
 	}
 
 	missing := not found.get()
-	graph_res := load_input(file, manifest and tests, missing)
+	var active_mod_keys = List[String]()
+	graph_res := load_input(
+		file,
+		manifest and tests,
+		missing,
+		report,
+		not need_main,
+		active_mod_keys,
+	)
 	report_time_step(report, "  load", mark)
 
 	if graph_res.is_error() {
@@ -592,6 +762,7 @@ fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedIn
 	}
 
 	var input = CheckedInput(file.clone(), manifest, null)
+	input.mod_keys = active_mod_keys
 	input.paths = [""].repeated(max_id + 1)
 	input.sources = [""].repeated(max_id + 1)
 	input.stdlib = [false].repeated(max_id + 1)
@@ -659,7 +830,10 @@ fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedIn
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 export fn check_file_report(
 	file String,
 	json_mode,
@@ -670,7 +844,10 @@ export fn check_file_report(
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 export fn check_file_report_std(
 	file String,
 	json_mode,

@@ -1,8 +1,10 @@
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 
 // The lint pass of `ms1 check`: the findings of every user module of an input that
 // checks, as text or format-1 JSON, and `--fix` rounds over the edits the checker and
@@ -79,7 +81,10 @@ fn package_display(packages List[Package], path String) String? {
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 export fn lint_run(
 	targets List[String],
 	json,

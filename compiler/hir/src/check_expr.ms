@@ -2880,8 +2880,7 @@ fn enum_case_instance(
 	mi := cx.enum_mod_ids.get(eid) or 0
 	if decl == AST_NONE or mi >= cx.mod_asts.length() { return base_ty }
 
-	mast := cx.mod_asts[mi].clone()
-	tparams := mast.type_params(decl)
+	tparams := cx.mod_asts[mi].type_params(decl)
 	if tparams.is_empty() { return base_ty }
 
 	if is_enum_ty(expected) {
@@ -2889,6 +2888,7 @@ fn enum_case_instance(
 		if g != null and g == eid { return expected }
 	}
 
+	mast := cx.mod_asts[mi].clone()
 	var open_names = Map[String, Bool]()
 	for tp in tparams {
 		open_names[tp.clone()] = true
@@ -2935,14 +2935,14 @@ export fn instantiate_enum(var cx Checker, base_eid UInt32, targs List[UInt32]) 
 	mi := cx.enum_mod_ids.get(base_eid) or 0
 	if decl == AST_NONE or mi >= cx.mod_asts.length() { return base_ty }
 
-	ast := cx.mod_asts[mi].clone()
-	tparams := ast.type_params(decl)
+	tparams := cx.mod_asts[mi].type_params(decl)
 	if tparams.is_empty() or targs.is_empty() { return base_ty }
 
 	cache_key := f"{base_eid}__{targs_key(targs)}"
 	cached := cx.mono_enums.get(cache_key)
 	if cached != null { return TY_ENUM_BASE + cached }
 
+	ast := cx.mod_asts[mi].clone()
 	base_en := cx.hir.enums[base_eid.to_int()].clone()
 	eid := cx.hir.enums.length().to_uint32() or 0
 	mono_name := f"{base_en.name}__M{targs_key(targs)}"
@@ -3029,10 +3029,10 @@ fn fill_default_type_args(var cx Checker, s_id UInt32, var targs List[UInt32]) B
 	s_mi := cx.struct_mod_ids[bi]
 	if decl == AST_NONE or s_mi < 0 or s_mi >= cx.mod_asts.length() { return true }
 
-	s_ast := cx.mod_asts[s_mi].clone()
-	s_infos := s_ast.type_param_info(decl)
+	s_infos := cx.mod_asts[s_mi].type_param_info(decl)
 	if targs.length() >= s_infos.length() { return true }
 
+	s_ast := cx.mod_asts[s_mi].clone()
 	prev_mod := cx.scope_mod
 	prev_subst := cx.type_subst.clone()
 	if s_mi < cx.scopes.length() { cx.scope_mod = s_mi }
@@ -3074,8 +3074,7 @@ export fn instantiate_struct(
 		return (TY_STRUCT_BASE + base_sid)
 	}
 
-	ast := cx.mod_asts[mi].clone()
-	tparams := ast.type_params(decl)
+	tparams := cx.mod_asts[mi].type_params(decl)
 	if tparams.is_empty() or targs.is_empty() { return TY_STRUCT_BASE + base_sid }
 	if cx.unbounded_structs.contains(
 		base_sid
@@ -3086,6 +3085,7 @@ export fn instantiate_struct(
 	cached := cx.mono_structs.get(cache_key)
 	if cached != null { return TY_STRUCT_BASE + cached }
 
+	ast := cx.mod_asts[mi].clone()
 	base_st := cx.hir.structs[bi].clone()
 	mono_sid := cx.hir.structs.length().to_uint32() or 0
 	mono_name := f"{base_st.name}__M{tkey}"
@@ -3622,8 +3622,7 @@ export fn instantiate_method(
 	mi := cx.body_mod_ids[fi]
 	if decl == AST_NONE or mi >= cx.mod_asts.length() { return base_fid }
 
-	ast := cx.mod_asts[mi].clone()
-	tparams := ast.type_params(decl)
+	tparams := cx.mod_asts[mi].type_params(decl)
 	if tparams.is_empty() or targs.is_empty() { return base_fid }
 
 	tkey := targs_key(targs)
@@ -3631,6 +3630,7 @@ export fn instantiate_method(
 	cached := cx.mono_funcs.get(cache_key)
 	if cached != null { return cached }
 
+	ast := cx.mod_asts[mi].clone()
 	var new_subst = if fi < cx.fn_substs.length() {
 		cx.fn_substs[fi].clone()
 	} else {
@@ -4349,8 +4349,7 @@ fn infer_generic_fn_call(
 	mi := cx.body_mod_ids[fi]
 	if mi >= cx.mod_asts.length() { return base_fid }
 
-	callee_ast := cx.mod_asts[mi].clone()
-	tparams := callee_ast.type_params(decl)
+	tparams := cx.mod_asts[mi].type_params(decl)
 	if tparams.is_empty() { return base_fid }
 
 	// A method of a generic type is already an instance: its parameters are bound.
@@ -4362,7 +4361,9 @@ fn infer_generic_fn_call(
 			tp => (
 				cx.fn_substs[fi].contains(tp)
 				or (
-					not callee_ast.receiver_args(decl).is_empty()
+					not cx.mod_asts[mi].receiver_args(
+						decl
+					).is_empty()
 					and cx.resolve_type(tp) != TY_ERROR
 				)
 			)
@@ -4371,6 +4372,7 @@ fn infer_generic_fn_call(
 		return base_fid
 	}
 
+	callee_ast := cx.mod_asts[mi].clone()
 	var tparam_set = Map[String, Bool]()
 	for tp in tparams {
 		tparam_set[tp.clone()] = true
@@ -4765,12 +4767,12 @@ fn infer_generic_struct(
 	mi := cx.struct_mod_ids[bi]
 	if decl == AST_NONE or mi >= cx.mod_asts.length() { return base_sid }
 
-	decl_ast := cx.mod_asts[mi].clone()
-	tparams := decl_ast.type_params(decl)
-	if tparams.is_empty() or decl_ast.tag(
+	tparams := cx.mod_asts[mi].type_params(decl)
+	if tparams.is_empty() or cx.mod_asts[mi].tag(
 		decl
 	) != NK_TYPE_DECL { return base_sid }
 
+	decl_ast := cx.mod_asts[mi].clone()
 	var tparam_set = Map[String, Bool]()
 	for tp in tparams {
 		tparam_set[tp.clone()] = true
@@ -8963,15 +8965,18 @@ fn check_type_apply_call(
 			mi := cx.body_mod_ids[f_id.to_int()]
 
 			if decl != AST_NONE and mi < cx.mod_asts.length() {
-				callee_ast := cx.mod_asts[mi].clone()
-				infos := callee_ast.type_param_info(decl)
-				void report_unmet_type_bounds(
-					cx,
-					callee_ast,
-					infos,
-					targs,
-					span.clone(),
-				)
+				infos := cx.mod_asts[mi].type_param_info(decl)
+
+				if infos.any(info => not info.bounds.is_empty()) {
+					callee_ast := cx.mod_asts[mi].clone()
+					void report_unmet_type_bounds(
+						cx,
+						callee_ast,
+						infos,
+						targs,
+						span.clone(),
+					)
+				}
 			}
 		}
 
@@ -11853,46 +11858,46 @@ fn eval_lazy_default(
 		return HIR_NONE
 	}
 
-	d_ast := cx.mod_asts[decl_mod_id].clone()
 	var fd_node = AST_NONE
 
 	if is_struct {
-		if d_ast.tag(
+		if cx.mod_asts[decl_mod_id].tag(
 			decl_node
 		) != NK_TYPE_DECL { return HIR_NONE }
 
-		dex := d_ast.rhs(decl_node).to_int()
-		fc := d_ast.extra[dex + 1].to_int()
+		dex := cx.mod_asts[decl_mod_id].rhs(decl_node).to_int()
+		fc := cx.mod_asts[decl_mod_id].extra[dex + 1].to_int()
 		if slot_idx < 0 or slot_idx >= fc { return HIR_NONE }
 
-		fd_node = d_ast.extra[dex + 2 + slot_idx * 3 + 2]
-	} else if d_ast.tag(decl_node) == NK_LAMBDA {
-		dex := d_ast.lhs(decl_node).to_int()
-		pcount := d_ast.extra[dex].to_int()
+		fd_node = cx.mod_asts[decl_mod_id].extra[dex + 2 + slot_idx * 3 + 2]
+	} else if cx.mod_asts[decl_mod_id].tag(decl_node) == NK_LAMBDA {
+		dex := cx.mod_asts[decl_mod_id].lhs(decl_node).to_int()
+		pcount := cx.mod_asts[decl_mod_id].extra[dex].to_int()
 		has_types := (
-			dex + 1 + pcount < d_ast.extra.length()
-			and d_ast.extra[dex + 1 + pcount] == 1
+			dex + 1 + pcount < cx.mod_asts[decl_mod_id].extra.length()
+			and cx.mod_asts[decl_mod_id].extra[dex + 1 + pcount] == 1
 		)
 		if not has_types or slot_idx < 0 or slot_idx >= pcount { return HIR_NONE }
 
 		def_idx := dex + 3 + 4 * pcount + slot_idx
-		if def_idx >= d_ast.extra.length() { return HIR_NONE }
+		if def_idx >= cx.mod_asts[decl_mod_id].extra.length() { return HIR_NONE }
 
-		fd_node = d_ast.extra[def_idx]
+		fd_node = cx.mod_asts[decl_mod_id].extra[def_idx]
 	} else {
-		if d_ast.tag(
+		if cx.mod_asts[decl_mod_id].tag(
 			decl_node
 		) != NK_FN_DECL { return HIR_NONE }
 
-		dex := d_ast.rhs(decl_node).to_int()
-		pcount := d_ast.extra[dex + 2].to_int()
+		dex := cx.mod_asts[decl_mod_id].rhs(decl_node).to_int()
+		pcount := cx.mod_asts[decl_mod_id].extra[dex + 2].to_int()
 		if slot_idx < 0 or slot_idx >= pcount { return HIR_NONE }
 
-		fd_node = read_fn_param_default(d_ast, dex, pcount, slot_idx)
+		fd_node = read_fn_param_default(cx.mod_asts[decl_mod_id], dex, pcount, slot_idx)
 	}
 
 	if fd_node == AST_NONE { return HIR_NONE }
 
+	d_ast := cx.mod_asts[decl_mod_id].clone()
 	def_key := f"{decl_mod_id}:{decl_node}:{slot_idx}"
 	if cx.active_defaults.contains(def_key) {
 		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)

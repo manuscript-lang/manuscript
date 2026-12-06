@@ -2,6 +2,21 @@
 
 Script: `ms run bench/perf/tools/compile_time_incremental.ms` (generated project: 1,001 files, 122,957 lines, about 12,000 functions; each scenario edits one file, builds, restores it). 4 cores, Linux, one run per cell, so treat differences under 0.5 s as noise.
 
+## 2026-12-06, Stage 3 (`.msmod` frontend cache + `ms1` build-speed fixes, PRs #8321, #8323, #8325, Stage 3b)
+
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, `compiler/cli/ms.toml` (~164k lines, 286–287 user modules, 309–343 total modules/CGUs):
+
+| Compiler & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses & disk size |
+| --- | --- | --- | --- |
+| C `ms` `check` | `MS_CACHE=off` | 562.7 ms | uncached |
+| C `ms` `check` | Warm `.msmod` (PR #8325) | 426.4 ms (`MS_CACHE=verify` 286/286 byte-identical) | `mod/` 5.7 MiB (compact ULEB128/delta) |
+| `ms1` `check --only types` | `MS_CACHE=off` | `load` 320.2 ms, `check` 975.5 ms (down from 1,996 ms), `own` 2,367.1 ms | uncached |
+| `ms1` `check --only types` | Warm `.msmod` | `load` 169.7 ms (1.9× faster), `check` 988.0 ms, `own` 2,428.6 ms | `mod cache: 343 hit, 0 miss`; `mod/` 7.8 MiB |
+| `ms1` Debug (`ms1 -> ms2`) | Cold (after #8321 + #8323 + Stage 3b) | 15.8 s (`load` 421 ms, `check` 965 ms, `own` 2.37 s, `codegen` 1.02 s, `object` 10.83 s, `link` 0.25 s) | `mod 0/336`, `obj 0/309` |
+| `ms1` Debug (`ms1 -> ms2`) | Warm (after Stage 3b) | 5.27 s (`load` 159 ms, `check` 989 ms, `own` 2.37 s, `codegen` 1.01 s, `object` 492 ms, `link` 0.22 s) | `mod 336/0`, `obj 309/0`; `MS_CACHE=verify` 100% byte-identical |
+
+Compared to the Stage 2 `ms1` Debug baseline on the same VM (`77.8 s` cold / `11.8 s` warm), parallel Cranelift CGUs + `FlowContext` sharing + deferring `cx.mod_asts[mi].clone()` past fast paths + per-file `.msmod` AST caching + `CguKeyIndex` local type interning and per-file source hashing cut `ms1` Debug builds **4.9× cold** (77.8 s -> 15.8 s) and **2.2× warm** (11.8 s -> 5.27 s), with `load` dropping 2.0× (320 ms -> 159 ms), `check` dropping >2.0× (1,996 ms -> 965 ms), and warm `object` dropping 3.9× (1,909 ms -> 492 ms). On a 151-file project (`163` CGUs), warm `ms1` Debug builds complete in 157 ms (`load` 26.8 ms, `object` 13.8 ms).
+
 ## 2026-12-06, `74712911` (Stages 1–2: per-file CGUs and `.ms-cache/` `.o` cache in C `ms` and `ms1`)
 
 2-core Intel Xeon 2.30 GHz Linux amd64 VM, one run per cell.
