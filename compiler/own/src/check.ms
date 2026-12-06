@@ -257,6 +257,7 @@ type OwnChecker {
 	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
 	view_vars Set[UInt32] = Set[UInt32]()
 	borrowed_return_node, owned_return_node UInt32 = HIR_NONE
+	borrowed_return_is_hold Bool = false
 	extra_roots Map[Int, List[Int]] = Map[Int, List[Int]]()
 }
 
@@ -514,6 +515,9 @@ fn var OwnChecker.bind_looking(lid, rhs, stmt UInt32) Bool {
 		if not extra.is_empty() {
 			self.extra_roots[lid.to_int()] = extra
 		}
+		if source < 0 and borrows and argc >= 1 {
+			self.note_part_of_closing_temporary(rhs, callee, self.hir.extra[ex + 1])
+		}
 	}
 
 	if source < 0 or source >= self.root.length() { return false }
@@ -748,7 +752,10 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 		if ctag == HK_MAP_ELEM_ADDR or ctag == HK_LIST_ELEM_ADDR {
 			var container = self.hir.lhs(cur)
 
-			if self.hir.tag(container) == HK_LOCAL_GET {
+			if (
+				self.hir.tag(container) == HK_LOCAL_GET
+				or self.hir.tag(container) == HK_LOCAL_ADDR
+			) {
 				init_c := self.block_local_init(rhs, self.hir.lhs(container))
 				if init_c != HIR_NONE { container = init_c }
 			}
@@ -1455,6 +1462,65 @@ fn var OwnChecker.trim_of_temporary(id UInt32) Void {
 	self.err(
 		id,
 		f"`{text}` borrows a temporary value that is gone when this statement ends; store `.clone()` of it",
+	)
+}
+
+fn OwnChecker.call_short_text(id UInt32) String {
+	tag := self.hir.tag(id)
+	if tag == HK_LOCAL_GET {
+		return self.func.local_names[self.hir.lhs(id).to_int()].clone()
+	}
+
+	if tag == HK_STRUCT_INIT {
+		si := struct_idx(self.hir.ty(id))
+		if si < self.hir.structs.length() {
+			return f"{self.hir.structs[si].name}(..)"
+		}
+	}
+
+	if tag == HK_CALL {
+		callee := self.hir.lhs(id).to_int()
+
+		if callee < self.hir.funcs.length() {
+			fname := self.hir.funcs[callee].name
+			sep := fname.index_of("__")
+			ex := self.hir.rhs(id).to_int()
+			argc := self.hir.extra[ex].to_int()
+
+			if sep != null and argc >= 1 {
+				recv := self.call_short_text(self.hir.extra[ex + 1])
+				mname := fname.slice(sep + 2, fname.length())
+				if not recv.is_empty() { return f"{recv}.{mname}(..)" }
+			}
+
+			return f"{fname}(..)"
+		}
+	}
+
+	return self.expr_text(id)
+}
+
+fn var OwnChecker.note_part_of_closing_temporary(
+	call UInt32,
+	callee Int,
+	recv UInt32,
+) Void {
+	if self.path_root(recv) >= 0 { return }
+
+	owner_ty := self.hir.ty(recv)
+	part_ty := self.hir.ty(call)
+	if part_ty == owner_ty or not is_struct_ty(owner_ty) { return }
+
+	osi := struct_idx(owner_ty)
+	if osi >= self.resources.length() or not self.resources[osi] { return }
+	if not self.holds_resource(part_ty) { return }
+
+	text := self.call_short_text(call)
+	if text.is_empty() { return }
+
+	self.err(
+		call,
+		f"`{text}` borrows a part of a temporary that closes when this statement ends; bind the owner first and borrow from it",
 	)
 }
 
@@ -2246,11 +2312,41 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 
 	if not bad { return }
 
+	var ref_sp = self.func.span.clone()
+
+	if (
+		(
+			not self.func.param_names.is_empty()
+			and self.func.param_names[0] == "self"
+		)
+		or declared_name(self.func.name).contains("__")
+	) {
+		fidx := ref_sp.file.to_int()
+
+		if fidx < self.sources.length() {
+			src := self.sources[fidx]
+			var p = ref_sp.start.to_int()
+			lim := if ref_sp.end.to_int() < src.length() {
+				ref_sp.end.to_int()
+			} else {
+				src.length()
+			}
+			while (p < lim and src.as_bytes()[p] != 46 and src.as_bytes()[p] != 40) {
+				p += 1
+			}
+
+			if p < lim and src.as_bytes()[p] == 46 {
+				ms_start := (p + 1).to_uint32() or ref_sp.start
+				ref_sp = Span(ref_sp.file, ms_start, ref_sp.end)
+			}
+		}
+	}
+
 	self.reported_result = true
 	self.diags.append(
 		Diagnostic(
 			phase: "ownership",
-			span: self.func.span.clone(),
+			span: ref_sp,
 			message: "a `&` result must be a part of a `hold` argument, but this body returns a new value; remove the `&` or return a part of the held argument",
 		)
 	)
@@ -2411,6 +2507,7 @@ fn OwnChecker.unwrap_view_expr(node UInt32) UInt32 {
 			or tag == HK_NULLABLE_UNWRAP
 			or tag == HK_NULLABLE_WRAP
 			or tag == HK_RES_UNWRAP_OK
+			or tag == HK_EXPR_STMT
 		) {
 			cur = self.hir.lhs(cur)
 			continue
@@ -2735,7 +2832,12 @@ fn var OwnChecker.result_part(value UInt32) Void {
 		if self.borrowed_return_node == HIR_NONE {
 			self.borrowed_return_node = value
 		}
+		self.borrowed_return_is_hold = true
 		return
+	}
+
+	if mode == 0 and parts > 0 and self.borrowed_return_node == HIR_NONE {
+		self.borrowed_return_node = value
 	}
 
 	// Plain field and element paths are reported where they are handed on.
@@ -3247,7 +3349,14 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 					} else if ct == HK_MAP_ELEM_ADDR or ct == HK_LIST_ELEM_ADDR {
 						elhs := self.hir.lhs(cur)
 
-						if self.hir.tag(elhs) == HK_LOCAL_GET {
+						if (
+							self.hir.tag(
+								elhs
+							) == HK_LOCAL_GET
+							or self.hir.tag(
+								elhs
+							) == HK_LOCAL_ADDR
+						) {
 							init_n := self.block_local_init(arg_blk, self.hir.lhs(elhs))
 							if init_n != HIR_NONE { cur = init_n }
 						}
@@ -3557,7 +3666,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	}
 
 	if tag == HK_BLOCK {
-		self.check_block(id)
+		self.check_block(id, move_target)
 	}
 }
 
@@ -3604,7 +3713,7 @@ fn var OwnChecker.check_loop(body UInt32, item Int) Void {
 	}
 }
 
-fn var OwnChecker.check_block(block_id UInt32) Void {
+fn var OwnChecker.check_block(block_id UInt32, move_last Bool = false) Void {
 	if block_id == HIR_NONE { return }
 
 	ex := self.hir.lhs(block_id).to_int()
@@ -3625,7 +3734,14 @@ fn var OwnChecker.check_block(block_id UInt32) Void {
 
 		self.stmt_exits_break = prev_brk or has_brk
 		self.stmt_exits_return = prev_ret or has_ret
-		self.check_stmt(self.hir.extra[ex + i])
+
+		st := self.hir.extra[ex + i]
+
+		if move_last and i == count - 1 and self.hir.tag(st) == HK_MATCH {
+			self.check_expr(st, true)
+		} else {
+			self.check_stmt(st)
+		}
 	}
 
 	self.stmt_exits_break = prev_brk
@@ -4226,7 +4342,7 @@ fn check_func_ownership(
 					checker.owned_return_node,
 					f"this function returns a reference into its arguments at {at} but a new value here; return `.clone()` of the part there, or build a new value on every path",
 				)
-			} else {
+			} else if checker.borrowed_return_is_hold {
 				checker.diags.append(
 					Diagnostic(
 						phase: "ownership",

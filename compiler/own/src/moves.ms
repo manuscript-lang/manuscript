@@ -1602,6 +1602,9 @@ export fn check_moves(
 					and local < func.param_is_var.length()
 					and func.param_is_var[local]
 					and not is_fn_ty(func.local_types[local])
+					and not flow.self_assign_moves.contains(
+						event.node
+					)
 				) {
 					rep_node := if (
 						event.kind == FE_BIND

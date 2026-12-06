@@ -165,6 +165,7 @@ import (
 	is_raw_record,
 	kind_span,
 	native_symbol,
+	result_has_out_slot,
 	result_in_place,
 	shape_addr_in_param from "@mir/described.ms",
 	MIR_NONE,
@@ -2408,7 +2409,7 @@ fn emit_extern_call(
 		if ok_is_opt {
 			opt_lay := type_layout(module, ok_id)
 			cargs.append(ptr_add_const(b, ok_ptr, opt_lay.offsets[1]))
-		} else if ok_id != MIR_TY_VOID {
+		} else if ok_id != MIR_TY_VOID or result_has_out_slot(kinds) {
 			cargs.append(ok_ptr)
 		}
 

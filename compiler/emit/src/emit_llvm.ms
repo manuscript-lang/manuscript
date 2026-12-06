@@ -42,6 +42,7 @@ import (
 	is_raw_record,
 	kind_span,
 	native_symbol,
+	result_has_out_slot,
 	result_in_place,
 	shape_addr_in_param from "@mir/described.ms",
 	display_fn_name,
@@ -3477,6 +3478,11 @@ fn emit_inst(
 				lines.append(f"  store %MsString zeroinitializer, ptr %ee_{id}")
 
 				if ok_id == MIR_TY_VOID {
+					if result_has_out_slot(kinds) {
+						lines.append(f"  %ev_out_{id} = alloca i8")
+						arg_strs.append(f"ptr %ev_out_{id}")
+					}
+
 					arg_strs.append(f"ptr %ee_{id}")
 					lines.append(
 						f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
@@ -4978,7 +4984,10 @@ fn emit_extern_func_decl(
 		rty_s = "i64"
 	} else if mir_is_result(f.ret_type) {
 		rty_s = "i8"
-		if mir_result_ok(module, f.ret_type) != MIR_TY_VOID {
+		if (
+			mir_result_ok(module, f.ret_type) != MIR_TY_VOID
+			or result_has_out_slot(kinds)
+		) {
 			ptys.append("ptr")
 		}
 		if not result_in_place(kinds) {

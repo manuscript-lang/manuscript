@@ -956,6 +956,7 @@ fn check_project_hir_opts(
 			cx.local_mut.clear()
 			cx.local_temp.clear()
 			cx.local_is_ptr.clear()
+			cx.let_fix_spans.clear()
 			cx.scope_locals.clear()
 			cx.moved_locals.clear()
 			cx.current_ret = cx.hir.funcs[i].ret_type

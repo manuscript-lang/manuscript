@@ -254,6 +254,9 @@ export type Checker {
 	const_active Map[String, Bool] = Map[String, Bool]()
 	// Declared bound names for each synthetic bounded type variable (`[T Hashable]`).
 	bounded_var_declared_bounds Map[UInt32, List[String]] = Map[UInt32, List[String]]()
+	// Span of the enclosing lambda and captured outer params already reported on it.
+	lambda_span Span = span_none()
+	lambda_param_reported Set[Int] = Set[Int]()
 }
 
 export fn checker_new() Checker => Checker(
