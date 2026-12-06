@@ -1949,6 +1949,7 @@ fn mark_fn_param_if_local(
 	hir HirModule,
 	node UInt32,
 	param_types List[UInt32],
+	local_closures Map[UInt32, UInt32],
 	var taken List[Bool],
 ) Bool {
 	if node == HIR_NONE { return false }
@@ -1957,13 +1958,20 @@ fn mark_fn_param_if_local(
 
 	if tag == HK_LOCAL_GET {
 		lid := hir.lhs(node).to_int()
-		if lid < 0 or lid >= param_types.length() or not is_fn_ty(param_types[lid]) {
-			return false
-		}
-		if taken[lid] { return false }
 
-		taken[lid] = true
-		return true
+		if lid >= 0 and lid < param_types.length() and is_fn_ty(param_types[lid]) {
+			if taken[lid] { return false }
+
+			taken[lid] = true
+			return true
+		}
+
+		cl := local_closures.get(hir.lhs(node))
+		if cl != null {
+			return mark_fn_param_if_local(hir, cl, param_types, local_closures, taken)
+		}
+
+		return false
 	}
 
 	if tag == HK_CLOSURE {
@@ -1976,7 +1984,13 @@ fn mark_fn_param_if_local(
 		fc := hir.extra[ex].to_int()
 		var changed = false
 		for k in 0..fc {
-			if mark_fn_param_if_local(hir, hir.extra[ex + 1 + k], param_types, taken) {
+			if mark_fn_param_if_local(
+				hir,
+				hir.extra[ex + 1 + k],
+				param_types,
+				local_closures,
+				taken,
+			) {
 				changed = true
 			}
 		}
@@ -1996,6 +2010,7 @@ fn scan_taken_fn_params(
 	if root == HIR_NONE { return false }
 
 	var changed = false
+	var local_closures = Map[UInt32, UInt32]()
 	var stack = [root]
 
 	while not stack.is_empty() {
@@ -2008,18 +2023,30 @@ fn scan_taken_fn_params(
 
 		if tag == HK_BLOCK {
 			ex := a.to_int()
-			for k in 0..b.to_int() {
+			var k = b.to_int() - 1
+
+			while k >= 0 {
 				stack.append(hir.extra[ex + k])
+				k -= 1
 			}
 		} else if tag == HK_EXPR_STMT {
 			stack.append(a)
 		} else if tag == HK_LOCAL_DEF or tag == HK_LOCAL_SET {
-			if b != HIR_NONE and hir.tag(b) == HK_CLOSURE {
-				if mark_fn_param_if_local(hir, b, param_types, taken) { changed = true }
+			if b != HIR_NONE {
+				var cur = b
+				while cur != HIR_NONE and hir.tag(cur) == HK_INLINE_SCOPE {
+					cur = hir.rhs(cur)
+				}
+				if cur != HIR_NONE and hir.tag(cur) == HK_CLOSURE {
+					local_closures[a] = cur
+				}
 			}
+
 			stack.append(b)
 		} else if tag == HK_RETURN {
-			if mark_fn_param_if_local(hir, a, param_types, taken) { changed = true }
+			if mark_fn_param_if_local(hir, a, param_types, local_closures, taken) {
+				changed = true
+			}
 			stack.append(a)
 		} else if tag == HK_IF {
 			ex := b.to_int()
@@ -2058,7 +2085,9 @@ fn scan_taken_fn_params(
 			or tag == HK_NULLABLE_WRAP
 			or tag == HK_IFACE_BOX
 		) {
-			if mark_fn_param_if_local(hir, a, param_types, taken) { changed = true }
+			if mark_fn_param_if_local(hir, a, param_types, local_closures, taken) {
+				changed = true
+			}
 			stack.append(a)
 		} else if tag == HK_CLOSURE {
 			// Captures of a closure only escape when the closure itself is in an
@@ -2070,7 +2099,7 @@ fn scan_taken_fn_params(
 
 			for k in 0..fc {
 				arg := hir.extra[ex + 1 + k]
-				if mark_fn_param_if_local(hir, arg, param_types, taken) {
+				if mark_fn_param_if_local(hir, arg, param_types, local_closures, taken) {
 					changed = true
 				}
 				stack.append(arg)
@@ -2081,7 +2110,7 @@ fn scan_taken_fn_params(
 
 			for k in 0..ec {
 				arg := hir.extra[ex + 1 + k]
-				if mark_fn_param_if_local(hir, arg, param_types, taken) {
+				if mark_fn_param_if_local(hir, arg, param_types, local_closures, taken) {
 					changed = true
 				}
 				stack.append(arg)
@@ -2092,7 +2121,7 @@ fn scan_taken_fn_params(
 
 			for k in 0..fc {
 				arg := hir.extra[ex + 2 + k]
-				if mark_fn_param_if_local(hir, arg, param_types, taken) {
+				if mark_fn_param_if_local(hir, arg, param_types, local_closures, taken) {
 					changed = true
 				}
 				stack.append(arg)
@@ -2142,7 +2171,13 @@ fn scan_taken_fn_params(
 					and k < all_taken[cid].length()
 					and all_taken[cid][k]
 				) {
-					if mark_fn_param_if_local(hir, arg, param_types, taken) {
+					if mark_fn_param_if_local(
+						hir,
+						arg,
+						param_types,
+						local_closures,
+						taken,
+					) {
 						changed = true
 					}
 				}
