@@ -10,6 +10,8 @@ import (
 	same_abi_ty,
 	type_layout from "./cl_abi.ms",
 	ClDataTable, emit_static_data from "./cl_data.ms",
+	CL_BAND,
+	CL_EQ,
 	CL_F32,
 	CL_F64,
 	CL_FGT,
@@ -24,11 +26,14 @@ import (
 	CL_SLT,
 	CL_UGT,
 	CL_ULT,
+	ms_cl_binary,
 	ms_cl_block_new,
 	ms_cl_block_param,
+	ms_cl_brif,
 	ms_cl_call,
 	ms_cl_cold,
 	ms_cl_copy,
+	ms_cl_data_addr,
 	ms_cl_declare_data,
 	ms_cl_declare_func,
 	ms_cl_dwarf_dir,
@@ -334,15 +339,52 @@ fn emit_iface_thunks(
 									or 0
 								),
 							)
-							cargs.append(
-								ms_cl_load_mem(
+
+							if mname == "equals" and mf.ret_type == MIR_TY_BOOL {
+								other_vt_raw := ms_cl_load_mem(
 									b,
 									CL_I64,
 									CL_NOTRAP_ALIGNED,
 									iface_p,
-									0,
+									8,
 								)
+								other_vt := ms_cl_binary(
+									b,
+									CL_BAND,
+									other_vt_raw,
+									ms_cl_iconst(
+										b,
+										CL_I64,
+										-2,
+									),
+								)
+								self_vt := ms_cl_data_addr(b, vt.data_id)
+								same_vt := ms_cl_icmp(b, CL_EQ, other_vt, self_vt)
+								ok_blk := ms_cl_block_new(b)
+								ne_blk := ms_cl_block_new(b)
+								ms_cl_brif(b, same_vt, ok_blk, empty, ne_blk, empty)
+								ms_cl_enter(b, ne_blk)
+								ms_cl_ret(b, [ms_cl_iconst(b, CL_I8, 0)])
+								ms_cl_enter(b, ok_blk)
+							}
+
+							other_ptr := ms_cl_load_mem(
+								b,
+								CL_I64,
+								CL_NOTRAP_ALIGNED,
+								iface_p,
+								0,
 							)
+							p_is_var := (
+								pi < cf.param_is_var.length()
+								and cf.param_is_var[pi]
+							)
+
+							if not p_is_var and is_scalar_ty(cpty) {
+								cargs.append(load_val(b, module, cpty, other_ptr, 0))
+							} else {
+								cargs.append(other_ptr)
+							}
 						} else {
 							cargs.append(zero_val(b, module, cpty))
 						}
