@@ -2209,6 +2209,7 @@ fn var Parser.emit_destruct_stmts(
 	items List[DestructItem],
 	bind_tag UInt8,
 	move span Span,
+	use_item_span Bool = true,
 ) List[UInt32] {
 	var stmts = List[UInt32]()
 
@@ -2226,7 +2227,8 @@ fn var Parser.emit_destruct_stmts(
 			rhs = self.ast.add_node(NK_MEMBER, tmp_ref, item.field_id, span.clone())
 		}
 
-		stmts.append(self.ast.add_node(bind_tag, item.bind_id, rhs, item.span.clone()))
+		bind_sp := if use_item_span { item.span.clone() } else { span.clone() }
+		stmts.append(self.ast.add_node(bind_tag, item.bind_id, rhs, bind_sp))
 	}
 
 	return stmts
@@ -2615,6 +2617,7 @@ fn var Parser.parse_stmt() UInt32 {
 				for_items,
 				NK_LET,
 				pat_span,
+				false,
 			)
 			bex := self.ast.lhs(body).to_int()
 			bcnt := self.ast.rhs(body).to_int()

@@ -1540,7 +1540,10 @@ export fn check_moves(
 						) != HK_NULLABLE_OR
 					)
 					and not (
-						facts.soft[local]
+						(
+							facts.soft[local]
+							or flow.temps[owner.to_int()]
+						)
 						and not flow.kept[local]
 						and not flow.kept[owner.to_int()]
 						and not flow.mutable[local]
