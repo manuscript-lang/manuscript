@@ -139,8 +139,6 @@ fn resolve_module_fixture(
 	}
 
 	ret := f.ret_type
-	if ret == TY_ERROR { return null }
-
 	saved_mod := cx.scope_mod
 	cx.scope_mod = mi
 

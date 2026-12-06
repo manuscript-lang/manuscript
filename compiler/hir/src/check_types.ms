@@ -247,7 +247,7 @@ export fn infer_type_bindings(
 
 		for k in 0..parts.length() {
 			if concrete_part_differs(cx, pt_ast, parts[k], actuals[k], tparam_set) {
-				return false
+				return cx.has_error_ty(actual_ty)
 			}
 		}
 

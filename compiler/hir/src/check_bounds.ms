@@ -507,6 +507,76 @@ export fn unmet_member_bound(
 	member String,
 	argc Int,
 ) String? {
+	if is_struct_ty(recv) {
+		sid := struct_idx(recv)
+
+		if sid < cx.hir.structs.length() {
+			base_id := cx.hir.structs[sid].generic_base
+			targs := cx.hir.structs[sid].type_args.clone()
+
+			if base_id != null and not targs.is_empty() {
+				base_ty := (
+					cx.hir.structs[base_id.to_int()].id
+					+ (recv - (sid.to_uint32() or 0))
+				)
+				fid := cx.lookup_method_fn(base_ty, member)
+
+				if fid != null {
+					fi := fid.to_int()
+
+					if fi < cx.fn_decl_nodes.length() and fi < cx.body_mod_ids.length() {
+						decl := cx.fn_decl_nodes[fi]
+						mi := cx.body_mod_ids[fi]
+
+						if decl != AST_NONE and mi < cx.mod_asts.length() {
+							var b_idxs = List[Int]()
+							var b_names = List[String]()
+							infos := cx.mod_asts[mi].type_param_info(decl)
+
+							for ti in 0..infos.length() {
+								if ti >= targs.length() { break }
+
+								for bnode in infos[ti].bounds {
+									b_idxs.append(ti)
+									b_names.append(
+										cx.mod_asts[
+											mi
+										].strings.get(
+											cx.mod_asts[
+												mi
+											].lhs(bnode)
+										).clone()
+									)
+								}
+							}
+
+							for bi in 0..b_idxs.length() {
+								elem := targs[b_idxs[bi]]
+								bname := b_names[bi].clone()
+
+								if not satisfies(cx, elem, bname) {
+									shown := type_show(cx.hir, elem)
+									wanted := if bname == "Numeric" {
+										f"Numeric[{cached_type_set(cx, "Numeric").join(", ")}]"
+									} else {
+										bname.clone()
+									}
+									if cx.is_free_type_variable(elem) {
+										return f"; {member} requires {shown} to be {wanted}; declare {shown} {wanted} on the enclosing function"
+									}
+
+									return f"; {member} requires {shown} to be {wanted}; {unsatisfied(cx, elem, bname, "use a type that implements it")}"
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return null
+	}
+
 	if not is_list_ty(recv) { return null }
 
 	if not cx.member_bounds_read {
