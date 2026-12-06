@@ -2,6 +2,36 @@
 
 Script: `ms run bench/perf/tools/compile_time_incremental.ms` (generated project: 1,001 files, 122,957 lines, about 12,000 functions; each scenario edits one file, builds, restores it). 4 cores, Linux, one run per cell, so treat differences under 0.5 s as noise.
 
+## 2026-12-06, `74712911` (Stages 1–2: per-file CGUs and `.ms-cache/` `.o` cache in C `ms` and `ms1`)
+
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, one run per cell.
+
+Generated 1,001-file / 122,957-line project (`ms run bench/perf/tools/compile_time_incremental.ms`, C `ms`):
+
+| Scenario | Debug | Release |
+| --- | --- | --- |
+| Cold | 9.12 s | 57.46 s |
+| No change | 6.03 s | 7.51 s |
+| Change a constant | 6.05 s | 7.60 s |
+| Add a statement | 6.22 s | 7.97 s |
+| Add a function | 6.28 s | 8.01 s |
+| Edit a shared module | 6.09 s | 7.91 s |
+
+Self-hosted compiler (`compiler/cli/ms.toml`, ~164k lines, 284 modules, 289–311 CGUs; Release C `ms` cache size on disk: 54 MiB):
+
+| Compiler & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses |
+| --- | --- | --- | --- |
+| C `ms` Release | Cold | 251.40 s (`codegen` 32.8 s, `object` 216.3 s, `link` 0.23 s) | 0 hit, 289 miss |
+| C `ms` Release | Warm | 32.95 s (`codegen` 28.7 s, `object` 2.02 s, `link` 0.19 s) | 289 hit, 0 miss |
+| C `ms` Release | 1-file edit (`clean_command.ms`) | 59.36 s (`codegen` 29.2 s, `object` 27.8 s, `link` 0.20 s) | 287 hit, 2 miss |
+| `ms1` Debug | Cold | 77.8 s (`frontend` 8.81 s, `codegen` 0.89 s, `object` 67.9 s, `link` 0.18 s) | 0 hit, 311 miss |
+| `ms1` Debug | Warm | 11.8 s (`frontend` 8.96 s, `codegen` 0.89 s, `object` 1.78 s, `link` 0.17 s) | 311 hit, 0 miss |
+| `ms1` Release | Single-unit baseline (`#8305`) | 515.3 s (`frontend` 9.42 s, `codegen` 79.6 s, `object` 425.8 s, `link` 0.41 s) | 0 hit, 1 miss |
+| `ms1` Release | Multi-CGU cold (`#8316`) | 244.4 s (`frontend` 8.98 s, `codegen` 75.5 s, `object` 159.7 s, `link` 0.18 s) | 0 hit, 310 miss |
+| `ms1` Release | Multi-CGU warm (`#8316`) | 85.2 s (`frontend` 8.90 s, `codegen` 75.6 s, `object` 0.61 s, `link` 0.15 s) | 310 hit, 0 miss |
+
+Release object compilation drops 7.2×–7.7× end-to-end on the 122k-line incremental benchmark (57.5 s to 7.5–8.0 s across all single-file edits), 2.67× cold and 264× warm on `ms1` Release `object`, and 38× warm on `ms1` Debug `object`. Warm rebuild time is now dominated by frontend checking/lowering in Debug (6.0 s in C `ms`, 8.96 s = 76% in `ms1`) and by LLVM IR text generation in `ms1` Release (75.6 s).
+
 ## 2026-11-30, 500k lines, cold builds
 
 Script: `ms run bench/perf/tools/compile_time.ms -- 130 25 10` (`SKIP_RUST=1`), base `dbcf32ef84`, 4-core Linux VM, one run per cell. Generated project: 3,250 files, 498,187 lines of Manuscript (508,539 of Go); both print 13398128. Each package has a driver that `main` calls twice, so no single function absorbs the program.
