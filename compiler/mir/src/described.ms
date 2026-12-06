@@ -74,6 +74,10 @@ export fn is_desc_kind(kind Int) Bool {
 	return kind == NS_VALUE_DESC or kind == NS_SHAPE or is_collection_desc(kind)
 }
 
+export fn has_shape_kind(kinds List[Int]) Bool => kinds.contains(NS_SHAPE)
+
+export fn has_tree_ctor_kind(kinds List[Int]) Bool => kinds.contains(NS_TREE_CTOR)
+
 // The 0-based MIR parameter index corresponding to `NS_ADDR_IN` in a described native's
 // `kinds` list (skipping synthetic descriptor/shape/tree-ctor args), or -1 if absent.
 export fn shape_addr_in_param(kinds List[Int]) Int {

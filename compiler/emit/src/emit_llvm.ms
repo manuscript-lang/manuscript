@@ -5,15 +5,35 @@ import (
 	BytesBuilder from "@std/bytes.ms",
 	parse from "@std/data/json.ms",
 
-	probe_definitions, probe_sym from "./emit_probe.ms",
+	probe_definitions, probe_definitions_for, probe_sym from "./emit_probe.ms",
 	emit_sort_functions from "./emit_sort.ms",
-	llvm_ty, map_or_set_idx, shape_table_ir, type_desc_sym from "./shape.ms",
+	EmitCtx,
+	ctx_drop_enum_sym,
+	ctx_drop_struct_sym,
+	ctx_enum_name,
+	ctx_enum_unit_sym,
+	ctx_fn_sym,
+	ctx_fn_sym_by_name,
+	ctx_shape_sym,
+	ctx_sort_cmp_sym,
+	ctx_sort_key,
+	ctx_struct_name,
+	ctx_tree_ctor_sym,
+	ctx_type_desc_sym,
+	ctx_vtable_sym,
+	emit_ctx_multi,
+	emit_ctx_single,
+	llvm_ty_ctx,
+	map_or_set_idx,
+	shape_table_ir_ctx,
+	tree_ctor_ir from "./shape.ms",
 	MS_EXIT_ABORT,
 	MS_HDR_UNWINDING,
 	MS_STACK_CELL_HDR,
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
 	C_EXT_SIGN, C_EXT_ZERO, c_ext from "@mir/c_call.ms",
+	MirCgu, MirCguPlan, cgu_is_runtime_desc_sym, cgu_type_desc_sym from "@mir/cgu.ms",
 	collection_desc_type,
 	described_count,
 	described_kinds,
@@ -43,6 +63,7 @@ import (
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
+	MIR_TY_SET_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
@@ -260,6 +281,7 @@ fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
 // The optional `name` of type `opt_ty` that holds `payload` (an LLVM value of type
 // `pty`). A boxed optional is the address of a heap block holding the payload.
 fn emit_some(
+	ctx EmitCtx,
 	module MirModule,
 	opt_ty UInt32,
 	pty,
@@ -267,7 +289,7 @@ fn emit_some(
 	name String,
 	var lines List[String],
 ) Void {
-	oty := llvm_ty(module, opt_ty)
+	oty := llvm_ty_ctx(ctx, module, opt_ty)
 
 	if is_boxed_opt(module, opt_ty) {
 		size := layout_of(module, opt_ty - MIR_TY_NULLABLE_BASE).size
@@ -288,16 +310,23 @@ fn emit_some(
 	lines.append(f"  {name} = insertvalue {oty} {name}_h, {pty} {payload}, 1")
 }
 
-fn field_ty(module MirModule, ty UInt32) String {
+fn field_ty(ctx EmitCtx, module MirModule, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "i8" }
-	return llvm_ty(module, ty)
+	return llvm_ty_ctx(ctx, module, ty)
 }
 
 // The `(has, value)` LLVM parameter types of one optional.
-fn raw_pair_types(module MirModule, pty UInt32) List[String] {
+fn raw_pair_types(ctx EmitCtx, module MirModule, pty UInt32) List[String] {
 	inner := pty - MIR_TY_NULLABLE_BASE
 	if is_extern_direct(inner) {
-		return ["i8", if inner == MIR_TY_BOOL { "i8" } else { llvm_ty(module, inner) }]
+		return [
+			"i8",
+			if inner == MIR_TY_BOOL {
+				"i8"
+			} else {
+				llvm_ty_ctx(ctx, module, inner)
+			}
+		]
 	}
 	if is_int_record(module, inner) { return ["i8", "i64"] }
 
@@ -481,9 +510,9 @@ fn emit_unwinding_address(var lines List[String]) Void {
 // The instruction that leaves the function from a trap path: the fault is posted, so
 // the function returns an undefined value and its caller, which tests `unwinding` after
 // the call, leaves too.
-fn leave_text(module MirModule, f MirFunc) String {
+fn leave_text(ctx EmitCtx, module MirModule, f MirFunc) String {
 	if f.ret_type == MIR_TY_VOID { return "  ret void" }
-	return f"  ret {llvm_ty(module, f.ret_type)} zeroinitializer"
+	return f"  ret {llvm_ty_ctx(ctx, module, f.ret_type)} zeroinitializer"
 }
 
 fn emit_checked_binop(
@@ -1069,6 +1098,7 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 // and one still outside the list faults. Leaves `%ri<id>` the index to use and the
 // access's `ok<id>` block open. `idx` is the index operand, `ln` the list's length.
 fn emit_index_check(
+	ctx EmitCtx,
 	module MirModule,
 	f MirFunc,
 	id UInt32,
@@ -1095,7 +1125,7 @@ fn emit_index_check(
 		if fall_done {
 			lines.append(f"  br label %done{id}")
 		} else {
-			lines.append(leave_text(module, f))
+			lines.append(leave_text(ctx, module, f))
 		}
 	} else {
 		lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
@@ -1107,6 +1137,7 @@ fn emit_index_check(
 }
 
 fn emit_list_op(
+	ctx EmitCtx,
 	module MirModule,
 	f MirFunc,
 	op UInt8,
@@ -1125,7 +1156,7 @@ fn emit_list_op(
 	if op == MOP_LIST_NEW_CAP {
 		// A reserve is a hint: below 0 it reserves nothing, past 2^27 items it is
 		// capped.
-		ety := llvm_ty(module, list_elem_ty(module, ty))
+		ety := llvm_ty_ctx(ctx, module, list_elem_ty(module, ty))
 		lines.append(
 			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
 		)
@@ -1147,7 +1178,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_APPEND {
 		lty := f.tys[a.to_int()]
-		ety := llvm_ty(module, list_elem_ty(module, lty))
+		ety := llvm_ty_ctx(ctx, module, list_elem_ty(module, lty))
 		lines.append(
 			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
 		)
@@ -1189,11 +1220,11 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_GET {
-		ety := llvm_ty(module, ty)
+		ety := llvm_ty_ctx(ctx, module, ty)
 		lines.append(f"  %ln{id} = extractvalue %MsList %v{a}, 1")
 
 		fall := module.uses_runtime and next_is_unwind
-		emit_index_check(module, f, id, f"%v{b}", f"%ln{id}", lines, fall)
+		emit_index_check(ctx, module, f, id, f"%v{b}", f"%ln{id}", lines, fall)
 		lines.append(f"  %dp{id} = extractvalue %MsList %v{a}, 0")
 		lines.append(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
@@ -1214,10 +1245,10 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_ELEM_ADDR {
-		ety := llvm_ty(module, ty)
+		ety := llvm_ty_ctx(ctx, module, ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
-		emit_index_check(module, f, id, f"%v{b}", f"%ln{id}", lines)
+		emit_index_check(ctx, module, f, id, f"%v{b}", f"%ln{id}", lines)
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(
 			f"  %v{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
@@ -1227,7 +1258,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_SET {
 		lty := f.tys[a.to_int()]
-		ety := llvm_ty(module, list_elem_ty(module, lty))
+		ety := llvm_ty_ctx(ctx, module, list_elem_ty(module, lty))
 		ex := b.to_int()
 		idx_v := f.extra[ex]
 		val_v := f.extra[ex + 1]
@@ -1235,7 +1266,7 @@ fn emit_list_op(
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
 
 		fall := module.uses_runtime and next_is_unwind
-		emit_index_check(module, f, id, f"%v{idx_v}", f"%ln{id}", lines, fall)
+		emit_index_check(ctx, module, f, id, f"%v{idx_v}", f"%ln{id}", lines, fall)
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
@@ -1272,12 +1303,12 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_POP {
-		oty := llvm_ty(module, ty)
+		oty := llvm_ty_ctx(ctx, module, ty)
 
 		// A list of optionals pops an optional: the element is the answer, as an
 		// optional of an optional is the optional itself.
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
-		ety := llvm_ty(module, elem_ty)
+		ety := llvm_ty_ctx(ctx, module, elem_ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
 		lines.append(f"  %em{id} = icmp eq i64 %ln{id}, 0")
@@ -1301,7 +1332,7 @@ fn emit_list_op(
 		if elem_ty == ty {
 			lines.append(f"  store {oty} %ev{id}, ptr %pr{id}")
 		} else {
-			emit_some(module, ty, ety, f"%ev{id}", f"%p1_{id}", lines)
+			emit_some(ctx, module, ty, ety, f"%ev{id}", f"%p1_{id}", lines)
 			lines.append(f"  store {oty} %p1_{id}, ptr %pr{id}")
 		}
 
@@ -1313,7 +1344,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_JOIN {
 		lty := f.tys[a.to_int()]
-		ed := type_desc_sym(list_elem_ty(module, lty))
+		ed := ctx_type_desc_sym(ctx, module, list_elem_ty(module, lty))
 		lines.append(f"  %la{id} = alloca %MsList")
 		lines.append(f"  store %MsList %v{a}, ptr %la{id}")
 		lines.append(f"  %sb{id} = alloca %MsString")
@@ -1327,14 +1358,14 @@ fn emit_list_op(
 	}
 
 	if op == MOP_VALUE_COPY {
-		vty := llvm_ty(module, ty)
+		vty := llvm_ty_ctx(ctx, module, ty)
 		lines.append(f"  %ca{id} = alloca {vty}")
 		lines.append(f"  store {vty} %v{a}, ptr %ca{id}")
 		lines.append(f"  %co{id} = alloca {vty}")
 
 		if type_needs_drop(module, ty) {
 			lines.append(
-				f"  call void @msrt_slot_copy(ptr {type_desc_sym(ty)}, ptr %ca{id}, ptr %co{id})"
+				f"  call void @msrt_slot_copy(ptr {ctx_type_desc_sym(ctx, module, ty)}, ptr %ca{id}, ptr %co{id})"
 			)
 		} else {
 			lines.append(f"  store {vty} %v{a}, ptr %co{id}")
@@ -1345,7 +1376,7 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_CLONE {
-		ed := type_desc_sym(list_elem_ty(module, ty))
+		ed := ctx_type_desc_sym(ctx, module, list_elem_ty(module, ty))
 		lines.append(f"  %la{id} = alloca %MsList")
 		lines.append(f"  store %MsList %v{a}, ptr %la{id}")
 		lines.append(f"  %lo{id} = alloca %MsList")
@@ -1356,7 +1387,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_EXTEND {
 		lty := f.tys[a.to_int()]
-		ed := type_desc_sym(list_elem_ty(module, lty))
+		ed := ctx_type_desc_sym(ctx, module, list_elem_ty(module, lty))
 		lines.append(f"  %lb{id} = alloca %MsList")
 		lines.append(f"  store %MsList %v{b}, ptr %lb{id}")
 		lines.append(f"  call void @msrt_list_extend(ptr %v{a}, ptr {ed}, ptr %lb{id})")
@@ -1369,7 +1400,7 @@ fn emit_list_op(
 		cmp := scalar_cmp_sym(et)
 
 		if not cmp.is_empty() {
-			ed := type_desc_sym(et)
+			ed := ctx_type_desc_sym(ctx, module, et)
 			lines.append(
 				f"  call void @msrt_list_sort_in_place(ptr %v{a}, ptr {ed}, ptr {cmp}, ptr null)"
 			)
@@ -1389,21 +1420,21 @@ fn emit_list_op(
 		lines.append(f"  %scem{id} = and i64 %scei{id}, -2")
 		lines.append(f"  %sce{id} = inttoptr i64 %scem{id} to ptr")
 		lines.append(
-			f"  call void @.sort.{et}.{f.a[b.to_int()]}(ptr %v{a}, ptr %sce{id})"
+			f"  call void @.sort.{ctx_sort_key(ctx, module, et, f.a[b.to_int()].to_int())}(ptr %v{a}, ptr %sce{id})"
 		)
 		return true
 	}
 
 	if op == MOP_LIST_SORT_CMP {
 		et := list_elem_ty(module, f.tys[a.to_int()])
-		ed := type_desc_sym(et)
+		ed := ctx_type_desc_sym(ctx, module, et)
 
 		// The runtime sort calls `@.sortcmp.T(closure, a, b)`, which loads the two
 		// elements and calls the compare closure.
 		lines.append(f"  %sc{id} = alloca \{ ptr, ptr \}")
 		lines.append(f"  store \{ ptr, ptr \} %v{b}, ptr %sc{id}")
 		lines.append(
-			f"  call void @msrt_list_sort_in_place(ptr %v{a}, ptr {ed}, ptr @.sortcmp.{et}, ptr %sc{id})"
+			f"  call void @msrt_list_sort_in_place(ptr %v{a}, ptr {ed}, ptr {ctx_sort_cmp_sym(ctx, module, et)}, ptr %sc{id})"
 		)
 		return true
 	}
@@ -1411,10 +1442,10 @@ fn emit_list_op(
 	if op == MOP_LIST_REMOVE {
 		lty := f.tys[a.to_int()]
 		elem_ty := list_elem_ty(module, lty)
-		ed := type_desc_sym(elem_ty)
+		ed := ctx_type_desc_sym(ctx, module, elem_ty)
 
 		if ty != MIR_TY_VOID {
-			ety := llvm_ty(module, ty)
+			ety := llvm_ty_ctx(ctx, module, ty)
 			lines.append(f"  %tk{id} = alloca %MsList")
 			lines.append(
 				f"  call void @msrt_list_remove_take(ptr %v{a}, ptr {ed}, i64 %v{b}, ptr %tk{id})"
@@ -1442,7 +1473,7 @@ fn emit_list_op(
 	if op == MOP_LIST_SPLICE {
 		lty := f.tys[a.to_int()]
 		elem_ty := list_elem_ty(module, lty)
-		ed := type_desc_sym(elem_ty)
+		ed := ctx_type_desc_sym(ctx, module, elem_ty)
 		ex := b.to_int()
 		start_v := f.extra[ex]
 		count_v := f.extra[ex + 1]
@@ -1468,8 +1499,8 @@ fn emit_list_op(
 	if op == MOP_LIST_INSERT {
 		lty := f.tys[a.to_int()]
 		elem_ty := list_elem_ty(module, lty)
-		ed := type_desc_sym(elem_ty)
-		ety := llvm_ty(module, elem_ty)
+		ed := ctx_type_desc_sym(ctx, module, elem_ty)
+		ety := llvm_ty_ctx(ctx, module, elem_ty)
 		ex := b.to_int()
 		idx_v := f.extra[ex]
 		val_v := f.extra[ex + 1]
@@ -1482,7 +1513,7 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_REPEAT {
-		ed := type_desc_sym(list_elem_ty(module, ty))
+		ed := ctx_type_desc_sym(ctx, module, list_elem_ty(module, ty))
 		lines.append(f"  %la{id} = alloca %MsList")
 		lines.append(f"  store %MsList %v{a}, ptr %la{id}")
 		lines.append(f"  %lo{id} = alloca %MsList")
@@ -1497,6 +1528,7 @@ fn emit_list_op(
 }
 
 fn emit_map_op(
+	ctx EmitCtx,
 	module MirModule,
 	f MirFunc,
 	op UInt8,
@@ -1520,9 +1552,9 @@ fn emit_map_op(
 		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
 		vt := module.map_vals[mi]
-		kty := llvm_ty(module, kt)
-		kd := type_desc_sym(kt)
-		vd := type_desc_sym(vt)
+		kty := llvm_ty_ctx(ctx, module, kt)
+		kd := ctx_type_desc_sym(ctx, module, kt)
+		vd := ctx_type_desc_sym(ctx, module, vt)
 		lines.append(f"  %mk{id} = alloca {kty}")
 		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
 
@@ -1543,10 +1575,10 @@ fn emit_map_op(
 		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
 		vt := module.map_vals[mi]
-		kty := llvm_ty(module, kt)
-		vty := llvm_ty(module, vt)
-		kd := type_desc_sym(kt)
-		vd := type_desc_sym(vt)
+		kty := llvm_ty_ctx(ctx, module, kt)
+		vty := llvm_ty_ctx(ctx, module, vt)
+		kd := ctx_type_desc_sym(ctx, module, kt)
+		vd := ctx_type_desc_sym(ctx, module, vt)
 		ex := b.to_int()
 		kv := f.extra[ex]
 		iv := f.extra[ex + 1]
@@ -1616,10 +1648,10 @@ fn emit_map_op(
 		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
 		vt := module.map_vals[mi]
-		kty := llvm_ty(module, kt)
-		vty := llvm_ty(module, vt)
-		kd := type_desc_sym(kt)
-		vd := type_desc_sym(vt)
+		kty := llvm_ty_ctx(ctx, module, kt)
+		vty := llvm_ty_ctx(ctx, module, vt)
+		kd := ctx_type_desc_sym(ctx, module, kt)
+		vd := ctx_type_desc_sym(ctx, module, vt)
 		ex := b.to_int()
 		kv := f.extra[ex]
 		vv := f.extra[ex + 1]
@@ -1647,11 +1679,11 @@ fn emit_map_op(
 		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
 		vt := module.map_vals[mi]
-		kty := llvm_ty(module, kt)
-		vty := llvm_ty(module, vt)
-		oty := llvm_ty(module, ty)
-		kd := type_desc_sym(kt)
-		vd := type_desc_sym(vt)
+		kty := llvm_ty_ctx(ctx, module, kt)
+		vty := llvm_ty_ctx(ctx, module, vt)
+		oty := llvm_ty_ctx(ctx, module, ty)
+		kd := ctx_type_desc_sym(ctx, module, kt)
+		vd := ctx_type_desc_sym(ctx, module, vt)
 		lines.append(f"  %ma{id} = alloca %MsMap")
 		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
 
@@ -1678,7 +1710,7 @@ fn emit_map_op(
 		if vt == ty {
 			lines.append(f"  store {oty} %mv{id}, ptr %mr{id}")
 		} else {
-			emit_some(module, ty, vty, f"%mv{id}", f"%m1_{id}", lines)
+			emit_some(ctx, module, ty, vty, f"%mv{id}", f"%m1_{id}", lines)
 			lines.append(f"  store {oty} %m1_{id}, ptr %mr{id}")
 		}
 
@@ -1695,9 +1727,9 @@ fn emit_map_op(
 		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
 		vt := module.map_vals[mi]
-		kty := llvm_ty(module, kt)
-		kd := type_desc_sym(kt)
-		vd := type_desc_sym(vt)
+		kty := llvm_ty_ctx(ctx, module, kt)
+		kd := ctx_type_desc_sym(ctx, module, kt)
+		vd := ctx_type_desc_sym(ctx, module, vt)
 		lines.append(f"  %ma{id} = alloca %MsMap")
 		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
 
@@ -1720,8 +1752,8 @@ fn emit_map_op(
 
 	if op == MOP_MAP_CLEAR {
 		mi := map_or_set_idx(f.tys[a.to_int()])
-		kd := type_desc_sym(module.map_keys[mi])
-		vd := type_desc_sym(module.map_vals[mi])
+		kd := ctx_type_desc_sym(ctx, module, module.map_keys[mi])
+		vd := ctx_type_desc_sym(ctx, module, module.map_vals[mi])
 
 		if ty != MIR_TY_VOID {
 			lines.append(f"  %tk{id} = alloca %MsList")
@@ -1739,9 +1771,9 @@ fn emit_map_op(
 	if op == MOP_MAP_REMOVE {
 		mi := map_or_set_idx(f.tys[a.to_int()])
 		kt := module.map_keys[mi]
-		kty := llvm_ty(module, kt)
-		kd := type_desc_sym(kt)
-		vd := type_desc_sym(module.map_vals[mi])
+		kty := llvm_ty_ctx(ctx, module, kt)
+		kd := ctx_type_desc_sym(ctx, module, kt)
+		vd := ctx_type_desc_sym(ctx, module, module.map_vals[mi])
 		lines.append(f"  %mk{id} = alloca {kty}")
 		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
 
@@ -1762,8 +1794,8 @@ fn emit_map_op(
 
 	if op == MOP_MAP_CLONE {
 		mi := map_or_set_idx(ty)
-		kd := type_desc_sym(module.map_keys[mi])
-		vd := type_desc_sym(module.map_vals[mi])
+		kd := ctx_type_desc_sym(ctx, module, module.map_keys[mi])
+		vd := ctx_type_desc_sym(ctx, module, module.map_vals[mi])
 		lines.append(f"  %ma{id} = alloca %MsMap")
 		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
 		lines.append(f"  %mo{id} = alloca %MsMap")
@@ -1776,8 +1808,8 @@ fn emit_map_op(
 
 	if op == MOP_MAP_KEYS or op == MOP_MAP_VALUES {
 		mi := map_or_set_idx(f.tys[a.to_int()])
-		kd := type_desc_sym(module.map_keys[mi])
-		vd := type_desc_sym(module.map_vals[mi])
+		kd := ctx_type_desc_sym(ctx, module, module.map_keys[mi])
+		vd := ctx_type_desc_sym(ctx, module, module.map_vals[mi])
 		sym := if op == MOP_MAP_KEYS { "msrt_map_keys" } else { "msrt_map_values" }
 		lines.append(f"  %ma{id} = alloca %MsMap")
 		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
@@ -1795,6 +1827,7 @@ fn emit_map_op(
 // `String.scalar_at`: an in-range ASCII byte is read in line; the runtime answers the rest
 // and posts the fault of an offset that starts no scalar when no default is written.
 fn emit_scalar_at(
+	ctx EmitCtx,
 	module MirModule,
 	f MirFunc,
 	id,
@@ -1862,7 +1895,7 @@ fn emit_scalar_at(
 	lines.append(f"  %auf{id} = icmp ne i8 %aub{id}, 0")
 	lines.append(f"  br i1 %auf{id}, label %sa_leave{id}, label %sa_done{id}")
 	lines.append(f"sa_leave{id}:")
-	lines.append(leave_text(module, f))
+	lines.append(leave_text(ctx, module, f))
 	lines.append(f"sa_done{id}:")
 	lines.append(
 		f"  %v{id} = phi i64 [ %abyte{id}, %sa_join{id} ], [ %acall{id}, %sa_slow{id} ]"
@@ -1870,6 +1903,7 @@ fn emit_scalar_at(
 }
 
 fn emit_inst(
+	ctx EmitCtx,
 	module MirModule,
 	f MirFunc,
 	f_idx Int,
@@ -1884,13 +1918,13 @@ fn emit_inst(
 	b := f.b[i]
 
 	if op == MOP_STR_SCALAR_AT {
-		emit_scalar_at(module, f, id, a, b, lines)
+		emit_scalar_at(ctx, module, f, id, a, b, lines)
 		return
 	}
 
 	if emit_str_op(f, op, id, a, b, lines) { return }
-	if emit_list_op(module, f, op, ty, id, a, b, lines, next_is_unwind) { return }
-	if emit_map_op(module, f, op, ty, id, a, b, lines) { return }
+	if emit_list_op(ctx, module, f, op, ty, id, a, b, lines, next_is_unwind) { return }
+	if emit_map_op(ctx, module, f, op, ty, id, a, b, lines) { return }
 
 	if op == MOP_FIELD_ADDR and is_boxed_opt(module, f.tys[a.to_int()]) {
 		// The payload of a boxed optional lies in its block: the slot holds the
@@ -1900,7 +1934,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_FIELD_ADDR {
-		sty := llvm_ty(module, f.tys[a.to_int()])
+		sty := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 		lines.append(
 			f"  %v{id} = getelementptr inbounds {sty}, ptr %v{a}, i32 0, i32 {b}"
 		)
@@ -1908,7 +1942,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_PTR_STORE {
-		vty := llvm_ty(module, f.tys[b.to_int()])
+		vty := llvm_ty_ctx(ctx, module, f.tys[b.to_int()])
 		lines.append(f"  store {vty} %v{b}, ptr %v{a}")
 		return
 	}
@@ -1917,7 +1951,7 @@ fn emit_inst(
 	// as `UInt8`.
 	if op == MOP_C_LOAD {
 		lines.append(f"  %ca{id} = inttoptr i64 %v{a} to ptr")
-		lines.append(f"  %v{id} = load {llvm_ty(module, ty)}, ptr %ca{id}")
+		lines.append(f"  %v{id} = load {llvm_ty_ctx(ctx, module, ty)}, ptr %ca{id}")
 		return
 	}
 
@@ -1929,21 +1963,21 @@ fn emit_inst(
 			lines.append(f"  %cb{id} = zext i1 %v{b} to i8")
 			lines.append(f"  store i8 %cb{id}, ptr %ca{id}")
 		} else {
-			lines.append(f"  store {llvm_ty(module, vty)} %v{b}, ptr %ca{id}")
+			lines.append(f"  store {llvm_ty_ctx(ctx, module, vty)} %v{b}, ptr %ca{id}")
 		}
 
 		return
 	}
 
 	if op == MOP_PROMISE_WAIT {
-		rty := llvm_ty(module, ty)
+		rty := llvm_ty_ctx(ctx, module, ty)
 		lines.append(f"  %v{id} = select i1 true, {rty} %v{a}, {rty} %v{a}")
 		return
 	}
 
 	if op == MOP_IFACE_BOX {
 		cty_id := f.tys[a.to_int()]
-		cty_s := llvm_ty(module, cty_id)
+		cty_s := llvm_ty_ctx(ctx, module, cty_id)
 		lines.append(
 			f"  %isz{id} = ptrtoint ptr getelementptr ({cty_s}, ptr null, i32 1) to i64"
 		)
@@ -1953,7 +1987,7 @@ fn emit_inst(
 			f"  %if0_{id} = insertvalue \{ ptr, ptr \} zeroinitializer, ptr %ibx{id}, 0"
 		)
 		lines.append(
-			f"  %v{id} = insertvalue \{ ptr, ptr \} %if0_{id}, ptr @.vtable.{cty_id}.{b}, 1"
+			f"  %v{id} = insertvalue \{ ptr, ptr \} %if0_{id}, ptr {ctx_vtable_sym(ctx, module, cty_id, b)}, 1"
 		)
 		return
 	}
@@ -1967,7 +2001,9 @@ fn emit_inst(
 			lines.append(f"  %iii_{id} = ptrtoint ptr %iiv_{id} to i64")
 			lines.append(f"  %iim_{id} = and i64 %iii_{id}, -2")
 			lines.append(f"  %iip_{id} = inttoptr i64 %iim_{id} to ptr")
-			lines.append(f"  %v{id} = icmp eq ptr %iip_{id}, @.vtable.{b}.{isid}")
+			lines.append(
+				f"  %v{id} = icmp eq ptr %iip_{id}, {ctx_vtable_sym(ctx, module, b, isid)}"
+			)
 		} else {
 			lines.append(f"  %v{id} = add i1 false, false")
 		}
@@ -1976,7 +2012,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_IFACE_UNBOX {
-		cty_s := llvm_ty(module, ty)
+		cty_s := llvm_ty_ctx(ctx, module, ty)
 		lines.append(f"  %iud_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
 		lines.append(f"  %v{id} = load {cty_s}, ptr %iud_{id}")
 		return
@@ -2136,7 +2172,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_BOX_COPY_DEEP or op == MOP_BOX_COPY_SHALLOW {
-		cty_s := llvm_ty(module, b)
+		cty_s := llvm_ty_ctx(ctx, module, b)
 		lines.append(
 			f"  %bcs_{id} = ptrtoint ptr getelementptr ({cty_s}, ptr null, i32 1) to i64"
 		)
@@ -2150,7 +2186,7 @@ fn emit_inst(
 			and module.uses_runtime
 		) {
 			lines.append(
-				f"  call void @msrt_slot_copy(ptr {type_desc_sym(b)}, ptr %v{a}, ptr %bcp_{id})"
+				f"  call void @msrt_slot_copy(ptr {ctx_type_desc_sym(ctx, module, b)}, ptr %v{a}, ptr %bcp_{id})"
 			)
 		} else {
 			lines.append(f"  %bcv_{id} = load {cty_s}, ptr %v{a}")
@@ -2162,7 +2198,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_ENV_CLONE {
-		ety_s := llvm_ty(module, b)
+		ety_s := llvm_ty_ctx(ctx, module, b)
 		lines.append(
 			f"  %ecs_{id} = ptrtoint ptr getelementptr ({ety_s}, ptr null, i32 1) to i64"
 		)
@@ -2179,7 +2215,7 @@ fn emit_inst(
 
 		if type_needs_drop(module, b) and module.uses_runtime {
 			lines.append(
-				f"  call void @msrt_slot_copy(ptr {type_desc_sym(b)}, ptr %ecsp_{id}, ptr %ecdp_{id})"
+				f"  call void @msrt_slot_copy(ptr {ctx_type_desc_sym(ctx, module, b)}, ptr %ecsp_{id}, ptr %ecdp_{id})"
 			)
 		} else {
 			lines.append(f"  %ecv_{id} = load {ety_s}, ptr %ecsp_{id}")
@@ -2191,7 +2227,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_ENV_PAYLOAD {
-		ety_s := llvm_ty(module, ty)
+		ety_s := llvm_ty_ctx(ctx, module, ty)
 		lines.append(f"  %epp_{id} = getelementptr i8, ptr %v{a}, i64 16")
 		lines.append(f"  %v{id} = load {ety_s}, ptr %epp_{id}")
 		return
@@ -2203,7 +2239,7 @@ fn emit_inst(
 		fid := f.extra[ex + 1]
 		argc := f.extra[ex + 2].to_int()
 		mf := module.funcs[fid.to_int()]
-		rty_s := llvm_ty(module, mf.ret_type)
+		rty_s := llvm_ty_ctx(ctx, module, mf.ret_type)
 		lines.append(f"  %id_{id} = extractvalue \{ ptr, ptr \} %v{a}, 0")
 		lines.append(f"  %iv_raw_{id} = extractvalue \{ ptr, ptr \} %v{a}, 1")
 		lines.append(f"  %ivi_{id} = ptrtoint ptr %iv_raw_{id} to i64")
@@ -2219,8 +2255,8 @@ fn emit_inst(
 		for ai in 0..argc {
 			av := f.extra[ex + 3 + ai]
 			is_var := (1 + ai) < mf.param_is_var.length() and mf.param_is_var[1 + ai]
-			p_ty := llvm_ty(module, mf.local_types[1 + ai])
-			a_ty := llvm_ty(module, f.tys[av.to_int()])
+			p_ty := llvm_ty_ctx(ctx, module, mf.local_types[1 + ai])
+			a_ty := llvm_ty_ctx(ctx, module, f.tys[av.to_int()])
 
 			if is_var {
 				cargs.append(f"ptr %v{av}")
@@ -2251,7 +2287,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_ICONST {
-		ity := llvm_ty(module, ty)
+		ity := llvm_ty_ctx(ctx, module, ty)
 
 		if (
 			ty == MIR_TY_BYTES
@@ -2276,8 +2312,8 @@ fn emit_inst(
 
 	if op == MOP_CAST {
 		src_ty := f.tys[a.to_int()]
-		s_llvm := llvm_ty(module, src_ty)
-		d_llvm := llvm_ty(module, ty)
+		s_llvm := llvm_ty_ctx(ctx, module, src_ty)
+		d_llvm := llvm_ty_ctx(ctx, module, ty)
 
 		if s_llvm == d_llvm {
 			lines.append(f"  %v{id} = freeze {d_llvm} %v{a}")
@@ -2332,7 +2368,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_NULL {
-		oty := llvm_ty(module, ty)
+		oty := llvm_ty_ctx(ctx, module, ty)
 
 		if is_boxed_opt(module, ty) {
 			lines.append(f"  %v{id} = select i1 true, ptr null, ptr null")
@@ -2344,13 +2380,13 @@ fn emit_inst(
 	}
 
 	if op == MOP_NULLABLE_WRAP {
-		ity := llvm_ty(module, f.tys[a.to_int()])
-		emit_some(module, ty, ity, f"%v{a}", f"%v{id}", lines)
+		ity := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
+		emit_some(ctx, module, ty, ity, f"%v{a}", f"%v{id}", lines)
 		return
 	}
 
 	if op == MOP_IS_NOT_NULL {
-		oty := llvm_ty(module, f.tys[a.to_int()])
+		oty := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 
 		if is_boxed_opt(module, f.tys[a.to_int()]) {
 			lines.append(f"  %v{id} = icmp ne ptr %v{a}, null")
@@ -2362,10 +2398,10 @@ fn emit_inst(
 	}
 
 	if op == MOP_NULLABLE_UNWRAP {
-		oty := llvm_ty(module, f.tys[a.to_int()])
+		oty := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 
 		if is_boxed_opt(module, f.tys[a.to_int()]) {
-			lines.append(f"  %v{id} = load {llvm_ty(module, ty)}, ptr %v{a}")
+			lines.append(f"  %v{id} = load {llvm_ty_ctx(ctx, module, ty)}, ptr %v{a}")
 			return
 		}
 
@@ -2375,7 +2411,7 @@ fn emit_inst(
 
 	if op == MOP_ENUM_INIT {
 		en := module.enums[a.to_int()]
-		ety := f"%enum.{en.name}"
+		ety := f"%enum.{ctx_enum_name(ctx, module, a.to_int())}"
 		ex := b.to_int()
 		tag_idx := f.extra[ex]
 		argc := f.extra[ex + 1].to_int()
@@ -2385,7 +2421,7 @@ fn emit_inst(
 		// without fields is one static block, so building it allocates nothing.
 		if en.boxed and argc == 0 {
 			lines.append(
-				f"  %v{id} = getelementptr i8, ptr @.enum_unit.{a}.{tag_idx}, i64 0"
+				f"  %v{id} = getelementptr i8, ptr {ctx_enum_unit_sym(ctx, a.to_int(), tag_idx.to_int())}, i64 0"
 			)
 			return
 		}
@@ -2398,7 +2434,7 @@ fn emit_inst(
 
 			for fi in 0..argc {
 				flat_i := base_off + fi
-				fty := llvm_ty(module, en.flat_field_types[flat_i])
+				fty := llvm_ty_ctx(ctx, module, en.flat_field_types[flat_i])
 				lines.append(
 					f"  %ei_{id}_p{fi} = getelementptr i8, ptr %v{id}, i64 {offs[flat_i]}"
 				)
@@ -2427,7 +2463,7 @@ fn emit_inst(
 		while fi < argc {
 			val_id := f.extra[ex + 2 + fi]
 			flat_i := base_off + fi
-			fty := llvm_ty(module, en.flat_field_types[flat_i])
+			fty := llvm_ty_ctx(ctx, module, en.flat_field_types[flat_i])
 			dst := if fi + 1 == argc { f"%ei_{id}_agg" } else { f"%ei_{id}_{fi}" }
 			lines.append(
 				f"  {dst} = insertvalue {ety} {cur}, {fty} %v{val_id}, {flat_i + 1}"
@@ -2444,17 +2480,17 @@ fn emit_inst(
 
 	if op == MOP_ENUM_TAG {
 		if is_boxed_enum(module, f.tys[a.to_int()]) {
-			en_name := (
-				module
-				.enums[(f.tys[a.to_int()] - MIR_TY_ENUM_BASE).to_int()]
-				.name
+			en_name := ctx_enum_name(
+				ctx,
+				module,
+				(f.tys[a.to_int()] - MIR_TY_ENUM_BASE).to_int(),
 			)
 			lines.append(
 				f"  %etp_{id} = getelementptr %enum.{en_name}, ptr %v{a}, i32 0, i32 0"
 			)
 			lines.append(f"  %et_{id} = load i64, ptr %etp_{id}")
 		} else {
-			ety := llvm_ty(module, f.tys[a.to_int()])
+			ety := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 			lines.append(f"  %et_{id} = extractvalue {ety} %v{a}, 0")
 		}
 
@@ -2472,9 +2508,11 @@ fn emit_inst(
 			en := module.enums[(f.tys[a.to_int()] - MIR_TY_ENUM_BASE).to_int()]
 			off := boxed_field_offsets(module, en)[b.to_int()]
 			lines.append(f"  %efp_{id} = getelementptr i8, ptr %v{a}, i64 {off}")
-			lines.append(f"  %v{id} = load {llvm_ty(module, ty)}, ptr %efp_{id}")
+			lines.append(
+				f"  %v{id} = load {llvm_ty_ctx(ctx, module, ty)}, ptr %efp_{id}"
+			)
 		} else {
-			ety := llvm_ty(module, f.tys[a.to_int()])
+			ety := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 			lines.append(f"  %v{id} = extractvalue {ety} %v{a}, {b.to_int() + 1}")
 		}
 
@@ -2482,7 +2520,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_RES_OK {
-		rty := llvm_ty(module, ty)
+		rty := llvm_ty_ctx(ctx, module, ty)
 
 		if (
 			a == MIR_NONE
@@ -2493,17 +2531,17 @@ fn emit_inst(
 			return
 		}
 
-		ok_t := llvm_ty(module, f.tys[a.to_int()])
+		ok_t := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 		lines.append(f"  %ro_{id} = insertvalue {rty} zeroinitializer, i1 true, 0")
 		lines.append(f"  %v{id} = insertvalue {rty} %ro_{id}, {ok_t} %v{a}, 1")
 		return
 	}
 
 	if op == MOP_RES_ERR {
-		rty := llvm_ty(module, ty)
+		rty := llvm_ty_ctx(ctx, module, ty)
 
 		if not mir_is_result(ty) {
-			aty := llvm_ty(module, f.tys[a.to_int()])
+			aty := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 
 			if aty == rty {
 				lines.append(f"  %v{id} = select i1 true, {rty} %v{a}, {rty} %v{a}")
@@ -2520,7 +2558,7 @@ fn emit_inst(
 		} else if err_id == 0 {
 			"%MsString"
 		} else {
-			llvm_ty(module, err_id)
+			llvm_ty_ctx(ctx, module, err_id)
 		}
 		lines.append(f"  %re_{id} = insertvalue {rty} zeroinitializer, i1 false, 0")
 
@@ -2534,19 +2572,19 @@ fn emit_inst(
 	}
 
 	if op == MOP_RES_IS_OK {
-		rty := llvm_ty(module, f.tys[a.to_int()])
+		rty := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 		lines.append(f"  %v{id} = extractvalue {rty} %v{a}, 0")
 		return
 	}
 
 	if op == MOP_RES_UNWRAP_OK {
-		rty := llvm_ty(module, f.tys[a.to_int()])
+		rty := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 		lines.append(f"  %v{id} = extractvalue {rty} %v{a}, 1")
 		return
 	}
 
 	if op == MOP_RES_UNWRAP_ERR {
-		rty := llvm_ty(module, f.tys[a.to_int()])
+		rty := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 		lines.append(f"  %v{id} = extractvalue {rty} %v{a}, 2")
 		return
 	}
@@ -2596,7 +2634,7 @@ fn emit_inst(
 
 	if op == MOP_STRUCT_INIT {
 		st := module.structs[a.to_int()]
-		sty := f"%struct.{st.name}"
+		sty := f"%struct.{ctx_struct_name(ctx, module, a.to_int())}"
 		ex := b.to_int()
 		fc := f.extra[ex].to_int()
 		var cur = "undef"
@@ -2607,7 +2645,7 @@ fn emit_inst(
 			fty := if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
 				"ptr"
 			} else {
-				field_ty(module, st.field_types[fi])
+				field_ty(ctx, module, st.field_types[fi])
 			}
 			dst := if fi + 1 == fc { f"%v{id}" } else { f"%si_{id}_{fi}" }
 			fval := if st.field_types[fi] == MIR_TY_VOID { "0" } else { f"%v{val_id}" }
@@ -2625,20 +2663,20 @@ fn emit_inst(
 	if op == MOP_FIELD_GET {
 		if ty == MIR_TY_VOID { return }
 
-		sty := llvm_ty(module, f.tys[a.to_int()])
+		sty := llvm_ty_ctx(ctx, module, f.tys[a.to_int()])
 		lines.append(f"  %v{id} = extractvalue {sty} %v{a}, {b}")
 		return
 	}
 
 	if op == MOP_FIELD_SET {
 		lid := a.to_int()
-		sty := llvm_ty(module, f.local_types[lid])
+		sty := llvm_ty_ctx(ctx, module, f.local_types[lid])
 		ex := b.to_int()
 		fidx := f.extra[ex]
 		val_id := f.extra[ex + 1]
 		if f.tys[val_id.to_int()] == MIR_TY_VOID { return }
 
-		fty := llvm_ty(module, f.tys[val_id.to_int()])
+		fty := llvm_ty_ctx(ctx, module, f.tys[val_id.to_int()])
 		var base_ptr = f"%l{a}"
 
 		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
@@ -2693,7 +2731,7 @@ fn emit_inst(
 		if ty == MIR_TY_VOID { return }
 
 		lid := a.to_int()
-		lty := llvm_ty(module, f.local_types[lid])
+		lty := llvm_ty_ctx(ctx, module, f.local_types[lid])
 
 		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
 			lines.append(f"  %lp{id} = load ptr, ptr %l{a}")
@@ -2721,8 +2759,8 @@ fn emit_inst(
 		if b == MIR_NONE or f.tys[b.to_int()] == MIR_TY_VOID { return }
 
 		lid := a.to_int()
-		lty := llvm_ty(module, f.local_types[lid])
-		vty := llvm_ty(module, f.tys[b.to_int()])
+		lty := llvm_ty_ctx(ctx, module, f.local_types[lid])
+		vty := llvm_ty_ctx(ctx, module, f.tys[b.to_int()])
 		if vty != lty { return }
 
 		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
@@ -2754,18 +2792,18 @@ fn emit_inst(
 			lines.append(f"  br i1 %df{id}, label %dr{id}, label %dd{id}")
 			lines.append(f"dr{id}:")
 			lines.append(f"  store i1 0, ptr %l{b}")
-			emit_drop_slot(module, ty, f"%l{a}", f"d{id}", lines)
+			emit_drop_slot(ctx, module, ty, f"%l{a}", f"d{id}", lines)
 			lines.append(f"  br label %dd{id}")
 			lines.append(f"dd{id}:")
 		} else {
-			emit_drop_slot(module, ty, f"%l{a}", f"d{id}", lines)
+			emit_drop_slot(ctx, module, ty, f"%l{a}", f"d{id}", lines)
 		}
 
 		return
 	}
 
 	if op == MOP_NEG_CHK {
-		ity := llvm_ty(module, ty)
+		ity := llvm_ty_ctx(ctx, module, ty)
 
 		if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
 			lines.append(f"  %v{id} = fneg {ity} %v{a}")
@@ -2787,7 +2825,7 @@ fn emit_inst(
 				"msrt_post_int_range"
 			}
 			lines.append(f"  notail call void @{ffn}() nomerge")
-			lines.append(leave_text(module, f))
+			lines.append(leave_text(ctx, module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
 			lines.append("  unreachable")
@@ -2874,11 +2912,11 @@ fn emit_inst(
 	}
 
 	if op == MOP_CLOSURE {
-		fn_name := module.funcs[a.to_int()].name
+		fn_sym := ctx_fn_sym(ctx, module, a.to_int())
 
 		if b == MIR_NONE {
 			lines.append(
-				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr @ms_fn_{fn_name}, 0"
+				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr {fn_sym}, 0"
 			)
 			lines.append(f"  %v{id} = insertvalue \{ ptr, ptr \} %c0_{id}, ptr null, 1")
 		} else if (
@@ -2888,23 +2926,23 @@ fn emit_inst(
 			or f.ops[b.to_int()] == MOP_MAP_ELEM_ADDR
 		) {
 			lines.append(
-				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr @ms_fn_{fn_name}, 0"
+				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr {fn_sym}, 0"
 			)
 			lines.append(
 				f"  %v{id} = insertvalue \{ ptr, ptr \} %c0_{id}, ptr %v{b}, 1"
 			)
 		} else {
 			env_tid := f.tys[b.to_int()]
-			env_ty := llvm_ty(module, env_tid)
+			env_ty := llvm_ty_ctx(ctx, module, env_tid)
 			clone_name := f"__env_clone_{env_tid}"
-			clone_sym := if has_mir_func(module, clone_name) {
-				f"@ms_fn_{clone_name}"
+			clone_sym := if ctx_has_mir_func(ctx, module, clone_name) {
+				ctx_fn_sym_by_name(ctx, clone_name)
 			} else {
 				"null"
 			}
 			drop_name := f"__env_drop_{env_tid}"
-			drop_sym := if has_mir_func(module, drop_name) {
-				f"@ms_fn_{drop_name}"
+			drop_sym := if ctx_has_mir_func(ctx, module, drop_name) {
+				ctx_fn_sym_by_name(ctx, drop_name)
 			} else {
 				"null"
 			}
@@ -2921,7 +2959,7 @@ fn emit_inst(
 			lines.append(f"  %cpt_{id} = or i64 %cpi_{id}, 1")
 			lines.append(f"  %cpp_{id} = inttoptr i64 %cpt_{id} to ptr")
 			lines.append(
-				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr @ms_fn_{fn_name}, 0"
+				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr {fn_sym}, 0"
 			)
 			lines.append(
 				f"  %v{id} = insertvalue \{ ptr, ptr \} %c0_{id}, ptr %cpp_{id}, 1"
@@ -2932,8 +2970,8 @@ fn emit_inst(
 	}
 
 	if op == MOP_CLOSURE_BORROW {
-		free_sym := if has_mir_func(module, "__env_free") {
-			"@ms_fn___env_free"
+		free_sym := if ctx_has_mir_func(ctx, module, "__env_free") {
+			ctx_fn_sym_by_name(ctx, "__env_free")
 		} else {
 			"null"
 		}
@@ -2980,7 +3018,7 @@ fn emit_inst(
 			} else if f.tys[av.to_int()] == MIR_TY_VOID {
 				cargs.append("i8 0")
 			} else {
-				cargs.append(f"{llvm_ty(module, f.tys[av.to_int()])} %v{av}")
+				cargs.append(f"{llvm_ty_ctx(ctx, module, f.tys[av.to_int()])} %v{av}")
 			}
 		}
 
@@ -2988,7 +3026,7 @@ fn emit_inst(
 			lines.append(f"  call void %fp_{id}({cargs.join(", ")})")
 		} else {
 			lines.append(
-				f"  %v{id} = call {llvm_ty(module, ty)} %fp_{id}({cargs.join(", ")})"
+				f"  %v{id} = call {llvm_ty_ctx(ctx, module, ty)} %fp_{id}({cargs.join(", ")})"
 			)
 		}
 
@@ -3001,29 +3039,29 @@ fn emit_inst(
 	}
 
 	if op == MOP_ADD {
-		lines.append(f"  %v{id} = add nsw {llvm_ty(module, ty)} %v{a}, %v{b}")
+		lines.append(f"  %v{id} = add nsw {llvm_ty_ctx(ctx, module, ty)} %v{a}, %v{b}")
 		return
 	}
 
 	if op == MOP_SUB {
-		lines.append(f"  %v{id} = sub nsw {llvm_ty(module, ty)} %v{a}, %v{b}")
+		lines.append(f"  %v{id} = sub nsw {llvm_ty_ctx(ctx, module, ty)} %v{a}, %v{b}")
 		return
 	}
 
 	if op == MOP_MUL {
-		lines.append(f"  %v{id} = mul nsw {llvm_ty(module, ty)} %v{a}, %v{b}")
+		lines.append(f"  %v{id} = mul nsw {llvm_ty_ctx(ctx, module, ty)} %v{a}, %v{b}")
 		return
 	}
 
 	if op == MOP_ADD_CHK {
 		if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
-			lines.append(f"  %v{id} = fadd {llvm_ty(module, ty)} %v{a}, %v{b}")
+			lines.append(f"  %v{id} = fadd {llvm_ty_ctx(ctx, module, ty)} %v{a}, %v{b}")
 			return
 		}
 
 		emit_checked_binop(
 			module.uses_runtime,
-			leave_text(module, f),
+			leave_text(ctx, module, f),
 			"add",
 			ty,
 			id,
@@ -3036,13 +3074,13 @@ fn emit_inst(
 
 	if op == MOP_SUB_CHK {
 		if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
-			lines.append(f"  %v{id} = fsub {llvm_ty(module, ty)} %v{a}, %v{b}")
+			lines.append(f"  %v{id} = fsub {llvm_ty_ctx(ctx, module, ty)} %v{a}, %v{b}")
 			return
 		}
 
 		emit_checked_binop(
 			module.uses_runtime,
-			leave_text(module, f),
+			leave_text(ctx, module, f),
 			"sub",
 			ty,
 			id,
@@ -3055,13 +3093,13 @@ fn emit_inst(
 
 	if op == MOP_MUL_CHK {
 		if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
-			lines.append(f"  %v{id} = fmul {llvm_ty(module, ty)} %v{a}, %v{b}")
+			lines.append(f"  %v{id} = fmul {llvm_ty_ctx(ctx, module, ty)} %v{a}, %v{b}")
 			return
 		}
 
 		emit_checked_binop(
 			module.uses_runtime,
-			leave_text(module, f),
+			leave_text(ctx, module, f),
 			"mul",
 			ty,
 			id,
@@ -3073,7 +3111,7 @@ fn emit_inst(
 	}
 
 	if op == MOP_DIV_CHK or op == MOP_MOD_CHK {
-		ity := llvm_ty(module, ty)
+		ity := llvm_ty_ctx(ctx, module, ty)
 
 		if ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64 {
 			fop := if op == MOP_DIV_CHK { "fdiv" } else { "frem" }
@@ -3092,7 +3130,7 @@ fn emit_inst(
 				"msrt_post_rem_zero"
 			}
 			lines.append(f"  notail call void @{fn_dz}() nomerge")
-			lines.append(leave_text(module, f))
+			lines.append(leave_text(ctx, module, f))
 		} else {
 			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
 			lines.append("  unreachable")
@@ -3176,11 +3214,11 @@ fn emit_inst(
 				) {
 					arg_strs.append(
 						if kinds[ki] == NS_SHAPE {
-							f"ptr @.shape.{shape_type_of(module, callee, ty)}"
+							f"ptr {ctx_shape_sym(ctx, module, shape_type_of(module, callee, ty))}"
 						} else if is_collection_desc(kinds[ki]) {
-							f"ptr {type_desc_sym(collection_desc_type(module, kinds[ki], coll_ty))}"
+							f"ptr {ctx_type_desc_sym(ctx, module, collection_desc_type(module, kinds[ki], coll_ty))}"
 						} else {
-							f"ptr {type_desc_sym(described_type(module, has_addressed, addressed, ty))}"
+							f"ptr {ctx_type_desc_sym(ctx, module, described_type(module, has_addressed, addressed, ty))}"
 						}
 					)
 					ki += 1
@@ -3201,11 +3239,11 @@ fn emit_inst(
 
 				if raw_record {
 					st := module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()]
-					sty := llvm_ty(module, pty)
+					sty := llvm_ty_ctx(ctx, module, pty)
 
 					for fi in 0..st.field_types.length() {
 						fty := st.field_types[fi]
-						oty := llvm_ty(module, fty)
+						oty := llvm_ty_ctx(ctx, module, fty)
 						lines.append(
 							f"  %rf_{id}_{ai}_{fi} = extractvalue {sty} %v{arg_id}, {fi}"
 						)
@@ -3221,14 +3259,16 @@ fn emit_inst(
 						arg_strs.append(f"i8 %rz_{id}_{ai}_{fi}")
 
 						inner := fty - MIR_TY_NULLABLE_BASE
-						arg_strs.append(f"{llvm_ty(module, inner)} %rv_{id}_{ai}_{fi}")
+						arg_strs.append(
+							f"{llvm_ty_ctx(ctx, module, inner)} %rv_{id}_{ai}_{fi}"
+						)
 					}
 				} else if (
 					pty >= MIR_TY_FN_BASE
 					and pty < MIR_TY_RESULT_BASE
 					and not is_var
 				) {
-					cty := llvm_ty(module, pty)
+					cty := llvm_ty_ctx(ctx, module, pty)
 					lines.append(
 						f"  %nc_{id}_{ai} = call ptr @{alloc_fn(module)}(i64 40)"
 					)
@@ -3258,7 +3298,7 @@ fn emit_inst(
 					has_addressed = true
 					addressed = pty
 				} else if by_address {
-					aty := llvm_ty(module, pty)
+					aty := llvm_ty_ctx(ctx, module, pty)
 					lines.append(f"  %ea_{id}_{ai} = alloca {aty}")
 					lines.append(f"  store {aty} %v{arg_id}, ptr %ea_{id}_{ai}")
 					arg_strs.append(f"ptr %ea_{id}_{ai}")
@@ -3268,12 +3308,12 @@ fn emit_inst(
 					arg_strs.append(f"ptr %v{arg_id}")
 				} else if is_word(module, pty) {
 					lines.append(
-						f"  %ew_{id}_{ai} = extractvalue {llvm_ty(module, pty)} %v{arg_id}, 0"
+						f"  %ew_{id}_{ai} = extractvalue {llvm_ty_ctx(ctx, module, pty)} %v{arg_id}, 0"
 					)
 					arg_strs.append(f"i64 %ew_{id}_{ai}")
 				} else if is_unit_enum(module, pty) {
 					lines.append(
-						f"  %ee_{id}_{ai} = extractvalue {llvm_ty(module, pty)} %v{arg_id}, 0"
+						f"  %ee_{id}_{ai} = extractvalue {llvm_ty_ctx(ctx, module, pty)} %v{arg_id}, 0"
 					)
 					arg_strs.append(f"i64 %ee_{id}_{ai}")
 				} else if is_extern_direct(pty) {
@@ -3282,12 +3322,12 @@ fn emit_inst(
 						arg_strs.append(f"i8{ext_attr(pty)} %eb_{id}_{ai}")
 					} else {
 						arg_strs.append(
-							f"{llvm_ty(module, pty)}{ext_attr(pty)} %v{arg_id}"
+							f"{llvm_ty_ctx(ctx, module, pty)}{ext_attr(pty)} %v{arg_id}"
 						)
 					}
 				} else if pty >= MIR_TY_NULLABLE_BASE {
 					inner_id := pty - MIR_TY_NULLABLE_BASE
-					oty := llvm_ty(module, pty)
+					oty := llvm_ty_ctx(ctx, module, pty)
 					lines.append(f"  %ehb_{id}_{ai} = extractvalue {oty} %v{arg_id}, 0")
 					lines.append(f"  %ev_{id}_{ai} = extractvalue {oty} %v{arg_id}, 1")
 
@@ -3305,7 +3345,7 @@ fn emit_inst(
 						} else {
 							"@.ms_native_closure_run"
 						}
-						cty := llvm_ty(module, inner_id)
+						cty := llvm_ty_ctx(ctx, module, inner_id)
 						lines.append(f"  %nco_{id}_{ai} = alloca [40 x i8], align 8")
 						lines.append(f"  store ptr null, ptr %nco_{id}_{ai}")
 						lines.append(
@@ -3338,17 +3378,17 @@ fn emit_inst(
 								arg_strs.append(f"i8 %evb_{id}_{ai}")
 							} else {
 								arg_strs.append(
-									f"{llvm_ty(module, inner_id)} %ev_{id}_{ai}"
+									f"{llvm_ty_ctx(ctx, module, inner_id)} %ev_{id}_{ai}"
 								)
 							}
 						} else if is_int_record(module, inner_id) {
 							// A record of one `Int` (`Duration?`) passes that `Int`.
 							lines.append(
-								f"  %evw_{id}_{ai} = extractvalue {llvm_ty(module, inner_id)} %ev_{id}_{ai}, 0"
+								f"  %evw_{id}_{ai} = extractvalue {llvm_ty_ctx(ctx, module, inner_id)} %ev_{id}_{ai}, 0"
 							)
 							arg_strs.append(f"i64 %evw_{id}_{ai}")
 						} else {
-							ity := llvm_ty(module, inner_id)
+							ity := llvm_ty_ctx(ctx, module, inner_id)
 							lines.append(f"  %eva_{id}_{ai} = alloca {ity}")
 							lines.append(
 								f"  store {ity} %ev_{id}_{ai}, ptr %eva_{id}_{ai}"
@@ -3357,7 +3397,7 @@ fn emit_inst(
 						}
 					}
 				} else {
-					aty := llvm_ty(module, pty)
+					aty := llvm_ty_ctx(ctx, module, pty)
 					lines.append(f"  %ea_{id}_{ai} = alloca {aty}")
 					lines.append(f"  store {aty} %v{arg_id}, ptr %ea_{id}_{ai}")
 					arg_strs.append(f"ptr %ea_{id}_{ai}")
@@ -3377,13 +3417,13 @@ fn emit_inst(
 			) {
 				arg_strs.append(
 					if is_collection_desc(kinds[ki]) {
-						f"ptr {type_desc_sym(collection_desc_type(module, kinds[ki], coll_ty))}"
+						f"ptr {ctx_type_desc_sym(ctx, module, collection_desc_type(module, kinds[ki], coll_ty))}"
 					} else if kinds[ki] == NS_TREE_CTOR {
-						f"ptr @.json_tree_ctor.{mir_result_ok(module, ty)}"
+						f"ptr {ctx_tree_ctor_sym(ctx, module, mir_result_ok(module, ty))}"
 					} else if kinds[ki] == NS_SHAPE {
-						f"ptr @.shape.{shape_type_of(module, callee, ty)}"
+						f"ptr {ctx_shape_sym(ctx, module, shape_type_of(module, callee, ty))}"
 					} else {
-						f"ptr {type_desc_sym(described_type(module, has_addressed, addressed, ty))}"
+						f"ptr {ctx_type_desc_sym(ctx, module, described_type(module, has_addressed, addressed, ty))}"
 					}
 				)
 				ki += 1
@@ -3399,7 +3439,7 @@ fn emit_inst(
 					lines.append(f"  %v{id} = icmp ne i8 %er_{id}, 0")
 				} else {
 					lines.append(
-						f"  %v{id} = call {llvm_ty(module, ty)} @{callee_name}({arg_strs.join(", ")})"
+						f"  %v{id} = call {llvm_ty_ctx(ctx, module, ty)} @{callee_name}({arg_strs.join(", ")})"
 					)
 				}
 			} else if is_word(module, ty) {
@@ -3407,7 +3447,7 @@ fn emit_inst(
 					f"  %ew_{id} = call i64 @{callee_name}({arg_strs.join(", ")})"
 				)
 				lines.append(
-					f"  %v{id} = insertvalue {llvm_ty(module, ty)} undef, i64 %ew_{id}, 0"
+					f"  %v{id} = insertvalue {llvm_ty_ctx(ctx, module, ty)} undef, i64 %ew_{id}, 0"
 				)
 			} else if mir_is_result(ty) {
 				ok_id := mir_result_ok(module, ty)
@@ -3420,11 +3460,11 @@ fn emit_inst(
 					and err_id == module.native_failure_ty
 				)
 				err_llty := if use_err_struct {
-					llvm_ty(module, err_id)
+					llvm_ty_ctx(ctx, module, err_id)
 				} else {
 					"%MsString"
 				}
-				rty := llvm_ty(module, ty)
+				rty := llvm_ty_ctx(ctx, module, ty)
 				lines.append(f"  %ee_{id} = alloca %MsString")
 				lines.append(f"  store %MsString zeroinitializer, ptr %ee_{id}")
 
@@ -3456,8 +3496,8 @@ fn emit_inst(
 					}
 				} else if ok_id >= MIR_TY_NULLABLE_BASE {
 					inner_id := ok_id - MIR_TY_NULLABLE_BASE
-					inner_ty := llvm_ty(module, inner_id)
-					ok_ty := llvm_ty(module, ok_id)
+					inner_ty := llvm_ty_ctx(ctx, module, inner_id)
+					ok_ty := llvm_ty_ctx(ctx, module, ok_id)
 					lines.append(f"  %eo_{id} = alloca {inner_ty}")
 					lines.append(f"  store {inner_ty} zeroinitializer, ptr %eo_{id}")
 					arg_strs.append(f"ptr %eo_{id}")
@@ -3501,7 +3541,7 @@ fn emit_inst(
 						)
 					}
 				} else {
-					ok_ty := llvm_ty(module, ok_id)
+					ok_ty := llvm_ty_ctx(ctx, module, ok_id)
 					lines.append(f"  %eo_{id} = alloca {ok_ty}")
 					lines.append(f"  store {ok_ty} zeroinitializer, ptr %eo_{id}")
 					arg_strs.append(f"ptr %eo_{id}")
@@ -3538,8 +3578,8 @@ fn emit_inst(
 					}
 				}
 			} else if ty >= MIR_TY_NULLABLE_BASE {
-				inner_ty := llvm_ty(module, ty - MIR_TY_NULLABLE_BASE)
-				oty := llvm_ty(module, ty)
+				inner_ty := llvm_ty_ctx(ctx, module, ty - MIR_TY_NULLABLE_BASE)
+				oty := llvm_ty_ctx(ctx, module, ty)
 				lines.append(f"  %eo_{id} = alloca {inner_ty}")
 				lines.append(f"  store {inner_ty} zeroinitializer, ptr %eo_{id}")
 				arg_strs.append(f"ptr %eo_{id}")
@@ -3555,7 +3595,7 @@ fn emit_inst(
 					f"  %v{id} = insertvalue {oty} %e0_{id}, {inner_ty} %ev_{id}, 1"
 				)
 			} else {
-				rty := llvm_ty(module, ty)
+				rty := llvm_ty_ctx(ctx, module, ty)
 				lines.append(f"  %eo_{id} = alloca {rty}")
 				lines.append(f"  store {rty} zeroinitializer, ptr %eo_{id}")
 				arg_strs.append(f"ptr %eo_{id}")
@@ -3579,7 +3619,7 @@ fn emit_inst(
 			} else if arg_id == MIR_NONE or arg_ty == MIR_TY_VOID {
 				arg_strs.append("i8 0")
 			} else {
-				arg_strs.append(f"{llvm_ty(module, arg_ty)} %v{arg_id}")
+				arg_strs.append(f"{llvm_ty_ctx(ctx, module, arg_ty)} %v{arg_id}")
 			}
 
 			ai += 1
@@ -3599,12 +3639,13 @@ fn emit_inst(
 			)
 		)
 		kind := if reuse { "musttail call" } else { "call" }
+		callee_sym := ctx_fn_sym(ctx, module, a.to_int())
 
 		if ty == MIR_TY_VOID {
-			lines.append(f"  {kind} void @ms_fn_{callee.name}({joined})")
+			lines.append(f"  {kind} void {callee_sym}({joined})")
 		} else {
 			lines.append(
-				f"  %v{id} = {kind} {llvm_ty(module, ty)} @ms_fn_{callee.name}({joined})"
+				f"  %v{id} = {kind} {llvm_ty_ctx(ctx, module, ty)} {callee_sym}({joined})"
 			)
 		}
 
@@ -3626,7 +3667,7 @@ fn emit_inst(
 	} else {
 		if uns { "uge" } else { "sge" }
 	}
-	op_ty := llvm_ty(module, op_ty_id)
+	op_ty := llvm_ty_ctx(ctx, module, op_ty_id)
 
 	if op_ty_id >= MIR_TY_ENUM_BASE and op_ty_id < MIR_TY_LIST_BASE {
 		lines.append(f"  %et0_{id} = extractvalue {op_ty} %v{a}, 0")
@@ -3731,7 +3772,12 @@ fn has_boxed_vtable(module MirModule, cty, isid UInt32) Bool {
 	return false
 }
 
-fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
+fn ctx_has_mir_func(ctx EmitCtx, module MirModule, name String) Bool {
+	if ctx.multi { return ctx.plan.fn_name_to_idx.contains(name) }
+	return has_mir_func(module, name)
+}
+
+fn emit_iface_vtables(ctx EmitCtx, module MirModule, var lines List[String]) Void {
 	var seen = Map[String, Bool]()
 
 	for f in module.funcs {
@@ -3742,10 +3788,10 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 
 			cty := f.tys[f.a[i].to_int()]
 			isid := f.b[i]
-			key := f"{cty}_{isid}"
+			key := ctx_vtable_sym(ctx, module, cty, isid)
 			if seen.contains(key) { continue }
 
-			seen[key] = true
+			seen[key.clone()] = true
 
 			iface := module.structs[isid.to_int()]
 			var vt_entries = List[String]()
@@ -3754,18 +3800,25 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 				built := module.vtable_thunks.get(f"{cty}.{isid}.{mi}")
 
 				if built != null {
-					vt_entries.append(f"ptr @ms_fn_{module.funcs[built.to_int()].name}")
+					vt_entries.append(f"ptr {ctx_fn_sym(ctx, module, built.to_int())}")
 					continue
 				}
 
 				mf := module.funcs[iface.iface_methods[mi].to_int()]
-				rty_s := llvm_ty(module, mf.ret_type)
-				tsym := f"@.thunk.{cty}.{isid}.{mi}"
+				rty_s := llvm_ty_ctx(ctx, module, mf.ret_type)
+				vt_stem := if ctx.multi {
+					key.slice(1, key.length())
+				} else {
+					f"{cty}.{isid}"
+				}
+				tsym := f"@.thunk.{vt_stem}.{mi}"
 				vt_entries.append(f"ptr {tsym}")
 
 				var pdecls = ["ptr %self"]
 				for pi in 1..mf.param_count.to_int() {
-					pdecls.append(f"{llvm_ty(module, mf.local_types[pi])} %p{pi}")
+					pdecls.append(
+						f"{llvm_ty_ctx(ctx, module, mf.local_types[pi])} %p{pi}"
+					)
 				}
 				lines.append(f"define internal {rty_s} {tsym}({pdecls.join(", ")}) \{")
 
@@ -3839,7 +3892,7 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 							or cty == MIR_TY_INT16
 							or cty == MIR_TY_INT32
 						) { "sgt" } else { "ugt" }
-						it := llvm_ty(module, cty)
+						it := llvm_ty_ctx(ctx, module, cty)
 						lines.append(f"  %a = load {it}, ptr %self")
 						lines.append(f"  %b = load {it}, ptr %op")
 						lines.append(f"  %lt = icmp {lt_op} {it} %a, %b")
@@ -3879,13 +3932,13 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 						if c_is_var {
 							cargs.append("ptr %self")
 						} else {
-							cs_ty := llvm_ty(module, cty)
+							cs_ty := llvm_ty_ctx(ctx, module, cty)
 							lines.append(f"  %sv = load {cs_ty}, ptr %self")
 							cargs.append(f"{cs_ty} %sv")
 						}
 
 						for pi in 1..cf.param_count.to_int() {
-							cpt := llvm_ty(module, cf.local_types[pi])
+							cpt := llvm_ty_ctx(ctx, module, cf.local_types[pi])
 							p_is_var := (
 								pi < cf.param_is_var.length()
 								and cf.param_is_var[pi]
@@ -3893,7 +3946,8 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 
 							if (
 								pi < mf.param_count.to_int()
-								and llvm_ty(
+								and llvm_ty_ctx(
+									ctx,
 									module,
 									mf.local_types[
 										pi
@@ -3922,7 +3976,7 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 										f"  %ovp{pi} = inttoptr i64 %ovm{pi} to ptr"
 									)
 									lines.append(
-										f"  %oveq{pi} = icmp eq ptr %ovp{pi}, @.vtable.{cty}.{isid}"
+										f"  %oveq{pi} = icmp eq ptr %ovp{pi}, {ctx_vtable_sym(ctx, module, cty, isid)}"
 									)
 									lines.append(
 										f"  br i1 %oveq{pi}, label %eq_ok_{pi}, label %eq_ne_{pi}"
@@ -3947,11 +4001,11 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 							}
 						}
 
-						crty := llvm_ty(module, cf.ret_type)
+						crty := llvm_ty_ctx(ctx, module, cf.ret_type)
 
 						if cf.ret_type == MIR_TY_VOID {
 							lines.append(
-								f"  call void @ms_fn_{cf.name}({cargs.join(", ")})"
+								f"  call void {ctx_fn_sym(ctx, module, cfi)}({cargs.join(", ")})"
 							)
 
 							if mf.ret_type == MIR_TY_VOID {
@@ -3961,7 +4015,7 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 							}
 						} else {
 							lines.append(
-								f"  %r = call {crty} @ms_fn_{cf.name}({cargs.join(", ")})"
+								f"  %r = call {crty} {ctx_fn_sym(ctx, module, cfi)}({cargs.join(", ")})"
 							)
 
 							if mf.ret_type == MIR_TY_VOID {
@@ -3987,21 +4041,21 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 			bcopy_fn := f"__ibcopy_{cty}"
 			vt_entries.append(
 				if has_mir_func(module, drop_fn) {
-					f"ptr @ms_fn_{drop_fn}"
+					f"ptr {ctx_fn_sym_by_name(ctx, drop_fn)}"
 				} else {
 					"ptr null"
 				}
 			)
 			vt_entries.append(
 				if has_mir_func(module, copy_fn) {
-					f"ptr @ms_fn_{copy_fn}"
+					f"ptr {ctx_fn_sym_by_name(ctx, copy_fn)}"
 				} else {
 					"ptr null"
 				}
 			)
 			vt_entries.append(
 				if has_mir_func(module, bcopy_fn) {
-					f"ptr @ms_fn_{bcopy_fn}"
+					f"ptr {ctx_fn_sym_by_name(ctx, bcopy_fn)}"
 				} else {
 					"ptr null"
 				}
@@ -4009,14 +4063,17 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 
 			text_fn := f"__itext_{cty}"
 			vt_entries.append(
-				if has_mir_func(module, text_fn) {
-					f"ptr @ms_fn_{text_fn}"
+				if ctx_has_mir_func(ctx, module, text_fn) {
+					f"ptr {ctx_fn_sym_by_name(ctx, text_fn)}"
 				} else {
 					"ptr null"
 				}
 			)
+
+			vt_sym := ctx_vtable_sym(ctx, module, cty, isid)
+			vt_link := if ctx.multi { "" } else { "private " }
 			lines.append(
-				f"@.vtable.{cty}.{isid} = private unnamed_addr constant [{vt_entries.length()} x ptr] [{vt_entries.join(", ")}]"
+				f"{vt_sym} = {vt_link}unnamed_addr constant [{vt_entries.length()} x ptr] [{vt_entries.join(", ")}]"
 			)
 		}
 	}
@@ -4037,6 +4094,8 @@ type DebugMeta {
 	// The inlined callees of every function (`MsScopeEntry`), numbered from 1.
 	scope_entries List[String]
 	site_seq Int
+	use_file_map Bool = false
+	file_map Map[Int, Int] = Map[Int, Int]()
 }
 
 fn span_line(module MirModule, file_id, offset UInt32) Int {
@@ -4115,6 +4174,7 @@ fn is_synthetic_span(
 fn var DebugMeta.alloc_sp(
 	module MirModule,
 	name,
+	fn_sym,
 	shown String,
 	file_id,
 	offset UInt32,
@@ -4136,7 +4196,7 @@ fn var DebugMeta.alloc_sp(
 			self
 			.func_entries
 			.append(
-				f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 {stub_size}, i32 0, i32 0, i32 0 \}"
+				f"  %MsFuncEntry \{ ptr {fn_sym}, i32 {stub_size}, i32 0, i32 0, i32 0 \}"
 			)
 		)
 		return 0
@@ -4146,11 +4206,15 @@ fn var DebugMeta.alloc_sp(
 	self.next_id += 1
 
 	fi := file_id.to_int()
-	fmd := if fi >= 0 and fi < module.source_files.length() {
-		5 + fi
-	} else {
-		1
+	var fmd = 1
+
+	if self.use_file_map {
+		mapped := self.file_map.get(fi)
+		if mapped != null { fmd = 5 + mapped }
+	} else if fi >= 0 and fi < module.source_files.length() {
+		fmd = 5 + fi
 	}
+
 	line := if is_hidden { 0 } else { span_line(module, file_id, offset) }
 	dname := if is_hidden { "" } else { display_fn_name(shown) }
 	fname := if fi >= 0 and fi < module.source_files.length() {
@@ -4164,7 +4228,7 @@ fn var DebugMeta.alloc_sp(
 		self
 		.func_entries
 		.append(
-			f"  %MsFuncEntry \{ ptr @ms_fn_{name}, i32 1048576, i32 {name_off}, i32 {file_off}, i32 {line} \}"
+			f"  %MsFuncEntry \{ ptr {fn_sym}, i32 1048576, i32 {name_off}, i32 {file_off}, i32 {line} \}"
 		)
 	)
 	(
@@ -4269,9 +4333,11 @@ fn var DebugMeta.add_line(move entry String, scope Int) Void {
 }
 
 fn emit_func_with_dbg(
+	ctx EmitCtx,
 	module MirModule,
 	f MirFunc,
-	f_idx Int,
+	f_idx,
+	str_idx Int,
 	var dbg DebugMeta,
 	var lines List[String],
 ) Void {
@@ -4279,12 +4345,14 @@ fn emit_func_with_dbg(
 		p => if p < f.param_is_var.length() and f.param_is_var[p] {
 			f"ptr %l{p}"
 		} else {
-			f"{field_ty(module, f.local_types[p])} %p{p}"
+			f"{field_ty(ctx, module, f.local_types[p])} %p{p}"
 		}
 	)
+	fn_sym := ctx_fn_sym(ctx, module, f_idx)
 	sp_id := dbg.alloc_sp(
 		module,
 		f.name,
+		fn_sym,
 		if f.display.is_empty() { f.name.clone() } else { f.display.clone() },
 		f.span.file,
 		f.span.start,
@@ -4305,11 +4373,11 @@ fn emit_func_with_dbg(
 
 	// A field default is only reached through a shape table, so LLVM drops it when none
 	// names it.
-	linkage := if f.name.starts_with(
+	linkage := if not ctx.multi and f.name.starts_with(
 		"__default_"
 	) { "internal " } else { "" }
 	lines.append(
-		f"define {linkage}{llvm_ty(module, f.ret_type)} @ms_fn_{f.name}({params.join(", ")}){fp_attr}{sp_sfx} \{"
+		f"define {linkage}{llvm_ty_ctx(ctx, module, f.ret_type)} {fn_sym}({params.join(", ")}){fp_attr}{sp_sfx} \{"
 	)
 	lines.append("entry:")
 
@@ -4319,7 +4387,7 @@ fn emit_func_with_dbg(
 		if l < f.local_is_ptr.length() and f.local_is_ptr[l] {
 			lines.append(f"  %l{l} = alloca ptr")
 		} else {
-			lines.append(f"  %l{l} = alloca {field_ty(module, f.local_types[l])}")
+			lines.append(f"  %l{l} = alloca {field_ty(ctx, module, f.local_types[l])}")
 		}
 	}
 
@@ -4328,7 +4396,9 @@ fn emit_func_with_dbg(
 	for p in 0..f.param_count.to_int() {
 		if p < f.param_is_var.length() and f.param_is_var[p] { continue }
 
-		lines.append(f"  store {field_ty(module, f.local_types[p])} %p{p}, ptr %l{p}")
+		lines.append(
+			f"  store {field_ty(ctx, module, f.local_types[p])} %p{p}, ptr %l{p}"
+		)
 	}
 
 	if (
@@ -4362,7 +4432,7 @@ fn emit_func_with_dbg(
 				and f.ops[blk.insts[ii + 1].to_int()] == MOP_UNWINDING
 			)
 			before := lines.length()
-			emit_inst(module, f, f_idx, id, lines, next_is_unwind)
+			emit_inst(ctx, module, f, str_idx, id, lines, next_is_unwind)
 
 			if sp_id != 0 {
 				var inner_scope = mir_scope_of(f, id).to_int()
@@ -4421,7 +4491,7 @@ fn emit_func_with_dbg(
 				if has_call {
 					if not trap_lbl.is_empty() {
 						dbg.add_line(
-							f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %{trap_lbl}), i32 {line}, i32 {file_off} \}",
+							f"  %MsLineEntry \{ ptr blockaddress({fn_sym}, %{trap_lbl}), i32 {line}, i32 {file_off} \}",
 							line_scope,
 						)
 					} else if (
@@ -4444,7 +4514,7 @@ fn emit_func_with_dbg(
 						lines.append(f"ms_loc_{site}:")
 						lines.append_all(tail)
 						dbg.add_line(
-							f"  %MsLineEntry \{ ptr blockaddress(@ms_fn_{f.name}, %ms_loc_{site}), i32 {line}, i32 {file_off} \}",
+							f"  %MsLineEntry \{ ptr blockaddress({fn_sym}, %ms_loc_{site}), i32 {line}, i32 {file_off} \}",
 							line_scope,
 						)
 					}
@@ -4471,10 +4541,12 @@ fn emit_func_with_dbg(
 			if f.ret_type == MIR_TY_VOID {
 				lines.append("  ret void")
 			} else if f.a[t] == MIR_NONE {
-				lines.append(f"  ret {llvm_ty(module, f.ret_type)} zeroinitializer")
+				lines.append(
+					f"  ret {llvm_ty_ctx(ctx, module, f.ret_type)} zeroinitializer"
+				)
 			} else {
-				rty := llvm_ty(module, f.ret_type)
-				vty := llvm_ty(module, f.tys[f.a[t].to_int()])
+				rty := llvm_ty_ctx(ctx, module, f.ret_type)
+				vty := llvm_ty_ctx(ctx, module, f.tys[f.a[t].to_int()])
 
 				if vty == rty {
 					lines.append(f"  ret {rty} %v{f.a[t]}")
@@ -4492,23 +4564,7 @@ fn emit_func_with_dbg(
 	lines.append("")
 }
 
-export fn emit_llvm_ir(module MirModule) String {
-	dbg_on := module.uses_runtime and not module.source_files.is_empty()
-	var dbg = DebugMeta(
-		enabled: dbg_on,
-		next_id: (5 + module.source_files.length()).to_uint32() or 5,
-		nodes: [],
-		loc_cache: Map[String, UInt32](),
-		str_offsets: Map[String, UInt32](),
-		str_bytes: [],
-		str_len: 0,
-		func_entries: [],
-		line_entries: [],
-		line_scopes: [],
-		scope_entries: [],
-		site_seq: 0,
-	)
-	var lines = List[String]()
+fn emit_llvm_prelude_decls(uses_runtime Bool, var lines List[String]) Void {
 	lines.append("declare void @exit(i32) noreturn")
 	lines.append("declare ptr @llvm.frameaddress.p0(i32)")
 	lines.append("declare i64 @llvm.smax.i64(i64, i64)")
@@ -4531,6 +4587,605 @@ export fn emit_llvm_ir(module MirModule) String {
 	lines.append(
 		"%MsTypeDesc = type { i32, i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr }"
 	)
+	if not uses_runtime { return }
+
+	lines.append("declare ptr @msrt_alloc(i64)")
+	lines.append("declare void @msrt_free(ptr)")
+	lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
+	lines.append("declare void @msrt_post_int_overflow() noduplicate")
+	lines.append("declare void @msrt_post_int_range() noduplicate")
+	lines.append("declare void @msrt_post_index(i64, i64) noduplicate")
+	lines.append("declare void @msrt_post_div_zero() noduplicate")
+	lines.append("declare void @msrt_post_rem_zero() noduplicate")
+	lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
+	lines.append("declare void @msrt_io_write_stderr(ptr)")
+	lines.append("declare void @msrt_int_to_string(i64, ptr)")
+	lines.append("declare void @msrt_uint_to_string(i64, ptr)")
+	lines.append("declare void @msrt_float_to_string(double, ptr)")
+	lines.append("declare void @msrt_float32_to_string(double, ptr)")
+	lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
+	lines.append("declare void @msrt_string_append(ptr, ptr, ptr)")
+	lines.append("declare ptr @msrt_string_extend(ptr, i64)")
+	lines.append("declare void @msrt_string_close(ptr)")
+	lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
+	lines.append("declare i64 @msrt_string_hash(ptr)")
+	lines.append("declare i64 @msrt_int_format(i64, ptr)")
+	lines.append("declare ptr @msrt_string_open(i64, ptr)")
+	lines.append("declare ptr @msrt_string_write(ptr, ptr)")
+	lines.append("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
+	lines.append("declare i64 @msrt_string_length(ptr)")
+	lines.append("declare void @msrt_string_scalar_text(ptr, i64, ptr)")
+	lines.append("declare i8 @msrt_string_is_empty(ptr)")
+	lines.append("declare void @msrt_string_clone(ptr, ptr)")
+	lines.append("declare i8 @msrt_string_contains(ptr, ptr)")
+	lines.append("declare i8 @msrt_string_starts_with(ptr, ptr)")
+	lines.append("declare i8 @msrt_string_ends_with(ptr, ptr)")
+	lines.append("declare void @msrt_string_slice(ptr, i64, i64, ptr)")
+	lines.append("declare void @msrt_string_view(ptr, i64, i64, ptr)")
+	lines.append("declare void @msrt_string_view_bytes(ptr, ptr)")
+	lines.append("declare void @msrt_string_to_bytes(ptr, ptr)")
+	lines.append("declare void @msrt_string_split(ptr, ptr, ptr)")
+	lines.append("declare void @msrt_string_split_view_into(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_string_split_at(ptr, ptr, i64, ptr)")
+	lines.append("declare void @msrt_string_line_at(ptr, i64, ptr, ptr)")
+	lines.append("declare void @msrt_string_replace(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_string_trim(ptr, ptr)")
+	lines.append("declare i8 @msrt_string_parse_int(ptr, ptr)")
+	lines.append("declare void @msrt_string_lines(ptr, ptr)")
+	lines.append("declare i64 @msrt_string_scalar_at(ptr, i64, i8, i64)")
+	lines.append("declare i8 @msrt_string_last_index_of(ptr, ptr, ptr)")
+	lines.append("declare void @msrt_string_repeat(ptr, i64, ptr)")
+	lines.append("declare i64 @msrt_string_compare(ptr, ptr)")
+	lines.append("declare i64 @msrt_string_scalar_length(ptr)")
+	lines.append("declare i8 @msrt_string_index_of(ptr, ptr, ptr)")
+	lines.append("declare void @msrt_string_lower(ptr, ptr)")
+	lines.append("declare void @msrt_bytes_copy(ptr, ptr)")
+	lines.append("declare i8 @msrt_bytes_decode_utf8(ptr, ptr)")
+	lines.append("declare i8 @msrt_bytes_index_of_byte(ptr, i64, i64, ptr)")
+	lines.append("declare void @msrt_bytes_view(ptr, i64, i64, ptr)")
+	lines.append("declare ptr @ms_list_extend_grow(ptr, i64, i64)")
+	lines.append("declare void @ms_list_reserve(ptr, i64, i64)")
+	lines.append("declare i8 @msrt_list_join_fast(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_list_copy(ptr, ptr, ptr)")
+	lines.append("declare void @msrt_list_extend(ptr, ptr, ptr)")
+	lines.append("declare void @msrt_list_remove(ptr, ptr, i64)")
+	lines.append("declare void @msrt_list_remove_take(ptr, ptr, i64, ptr)")
+	lines.append("declare void @msrt_list_splice(ptr, ptr, i64, i64, ptr)")
+	lines.append("declare void @msrt_list_splice_take(ptr, ptr, i64, i64, ptr, ptr)")
+	lines.append("declare void @msrt_list_insert(ptr, ptr, i64, ptr)")
+	lines.append("declare void @msrt_list_repeat(ptr, ptr, i64, ptr)")
+	lines.append("declare void @msrt_list_sort_ints(ptr, i64)")
+	lines.append("declare void @msrt_list_sort_in_place(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_map_add_take(ptr, ptr, ptr, ptr, ptr, ptr)")
+	lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
+	lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_map_clear(ptr, ptr, ptr)")
+	lines.append("declare void @msrt_map_clear_take(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_map_remove(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_map_remove_take(ptr, ptr, ptr, ptr, ptr)")
+	lines.append("declare ptr @msrt_map_get_ptr(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_map_copy(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_map_keys(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_map_values(ptr, ptr, ptr, ptr)")
+	lines.append("declare void @msrt_string_free(ptr)")
+	lines.append("declare void @msrt_bytes_drop(ptr)")
+	lines.append("declare void @msrt_list_drop(ptr, ptr)")
+	lines.append("declare void @msrt_list_free_raw(ptr)")
+	lines.append("declare void @msrt_map_drop(ptr, ptr, ptr)")
+	lines.append("declare void @msrt_obj_drop(ptr)")
+	lines.append("declare void @msrt_slot_copy(ptr, ptr, ptr)")
+	lines.append("declare void @msrt_slot_drop(ptr, ptr)")
+	lines.append("@msrt_desc_int = external constant %MsTypeDesc")
+	lines.append("@msrt_desc_bool = external constant %MsTypeDesc")
+	lines.append("@msrt_desc_string = external constant %MsTypeDesc")
+	lines.append("@msrt_desc_bytes = external constant %MsTypeDesc")
+	lines.append("@msrt_desc_float = external constant %MsTypeDesc")
+	lines.append("@msrt_desc_float32 = external constant %MsTypeDesc")
+}
+
+fn emit_native_closure_helpers(body String, always Bool, var lines List[String]) Void {
+	if (
+		not always
+		and not body.contains("@.ms_native_closure_")
+		and not body.contains("@.ms_cmp_str")
+	) {
+		return
+	}
+
+	if always or body.contains("@.ms_native_closure_drop") {
+		lines.append("define internal void @.ms_native_closure_drop(ptr %obj) {")
+		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
+		lines.append("  %ep = load ptr, ptr %epp")
+		lines.append("  %epi = ptrtoint ptr %ep to i64")
+		lines.append("  %eb = and i64 %epi, 1")
+		lines.append("  %eh = icmp ne i64 %eb, 0")
+		lines.append("  br i1 %eh, label %drop_env, label %done")
+		lines.append("drop_env:")
+		lines.append("  %eo = sub i64 %epi, 17")
+		lines.append("  %eop = inttoptr i64 %eo to ptr")
+		lines.append("  call void @msrt_obj_drop(ptr %eop)")
+		lines.append("  br label %done")
+		lines.append("done:")
+		lines.append("  call void @msrt_free(ptr %obj)")
+		lines.append("  ret void")
+		lines.append("}")
+	}
+
+	if (
+		always
+		or body.contains("@.ms_native_closure_run,")
+		or body.contains("@.ms_native_closure_run ")
+	) {
+		lines.append("define internal i64 @.ms_native_closure_run(ptr %obj, i64 %id) {")
+		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
+		lines.append("  %fp = load ptr, ptr %fpp")
+		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
+		lines.append("  %ep_raw = load ptr, ptr %epp")
+		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
+		lines.append("  %epm = and i64 %epi, -2")
+		lines.append("  %ep = inttoptr i64 %epm to ptr")
+		lines.append("  %r = call i64 %fp(ptr %ep, i64 %id)")
+		lines.append("  ret i64 %r")
+		lines.append("}")
+	}
+
+	if always or body.contains("@.ms_native_closure_run_pair") {
+		lines.append(
+			"define internal i8 @.ms_native_closure_run_pair(ptr %obj, i64 %a0, i64 %a1, i64 %b0, i64 %b1) {"
+		)
+		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
+		lines.append("  %fp = load ptr, ptr %fpp")
+		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
+		lines.append("  %ep_raw = load ptr, ptr %epp")
+		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
+		lines.append("  %epm = and i64 %epi, -2")
+		lines.append("  %ep = inttoptr i64 %epm to ptr")
+		lines.append("  %ap = inttoptr i64 %a0 to ptr")
+		lines.append("  %as0 = insertvalue %MsString undef, ptr %ap, 0")
+		lines.append("  %as = insertvalue %MsString %as0, i64 %a1, 1")
+		lines.append("  %bp = inttoptr i64 %b0 to ptr")
+		lines.append("  %bs0 = insertvalue %MsString undef, ptr %bp, 0")
+		lines.append("  %bs = insertvalue %MsString %bs0, i64 %b1, 1")
+		lines.append("  %r = call i1 %fp(ptr %ep, %MsString %as, %MsString %bs)")
+		lines.append("  %rb = zext i1 %r to i8")
+		lines.append("  ret i8 %rb")
+		lines.append("}")
+	}
+
+	if always or body.contains("@.ms_native_closure_run_entry") {
+		lines.append(
+			"define internal i8 @.ms_native_closure_run_entry(ptr %obj, i64 %a0, i64 %a1, i64 %b0, i64 %b1, i8 %dir, i8 %link) {"
+		)
+		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
+		lines.append("  %fp = load ptr, ptr %fpp")
+		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
+		lines.append("  %ep_raw = load ptr, ptr %epp")
+		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
+		lines.append("  %epm = and i64 %epi, -2")
+		lines.append("  %ep = inttoptr i64 %epm to ptr")
+		lines.append("  %ap = inttoptr i64 %a0 to ptr")
+		lines.append("  %as0 = insertvalue %MsString undef, ptr %ap, 0")
+		lines.append("  %as = insertvalue %MsString %as0, i64 %a1, 1")
+		lines.append("  %bp = inttoptr i64 %b0 to ptr")
+		lines.append("  %bs0 = insertvalue %MsString undef, ptr %bp, 0")
+		lines.append("  %bs = insertvalue %MsString %bs0, i64 %b1, 1")
+		lines.append("  %db = icmp ne i8 %dir, 0")
+		lines.append("  %lb = icmp ne i8 %link, 0")
+		lines.append(
+			"  %r = call i1 %fp(ptr %ep, %MsString %as, %MsString %bs, i1 %db, i1 %lb)"
+		)
+		lines.append("  %rb = zext i1 %r to i8")
+		lines.append("  ret i8 %rb")
+		lines.append("}")
+	}
+
+	if always or body.contains("@.ms_cmp_str") {
+		lines.append("define internal i64 @.ms_cmp_str(ptr %env, ptr %a, ptr %b) {")
+		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
+		lines.append("  ret i64 %r")
+		lines.append("}")
+	}
+}
+
+fn runtime_declared_set() Map[String, Bool] {
+	var declared = Map[String, Bool]()
+	for rt_sym in [
+		"exit", "msrt_alloc", "msrt_free", "msrt_start", "msrt_post_int_overflow",
+		"msrt_post_int_range", "msrt_post_index", "msrt_post_div_zero",
+		"msrt_post_rem_zero", "msrt_io_write_stdout_end", "msrt_io_write_stderr",
+		"msrt_int_to_string", "msrt_uint_to_string", "msrt_float_to_string",
+		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_append",
+		"msrt_string_extend", "msrt_string_close", "msrt_string_eq", "msrt_string_hash",
+		"msrt_string_length", "msrt_string_scalar_text", "msrt_string_is_empty",
+		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
+		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view",
+		"msrt_string_view_bytes", "msrt_string_to_bytes", "msrt_string_split",
+		"msrt_string_split_view_into", "msrt_string_split_at", "msrt_string_line_at",
+		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
+		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
+		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
+		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_copy",
+		"msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte", "msrt_bytes_view",
+		"ms_list_extend_grow", "ms_list_reserve", "msrt_list_join_fast",
+		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
+		"msrt_list_remove_take", "msrt_list_splice", "msrt_list_splice_take",
+		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
+		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_add_take", "msrt_map_get",
+		"msrt_map_contains", "msrt_map_clear", "msrt_map_clear_take", "msrt_map_remove",
+		"msrt_map_remove_take", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
+		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
+		"msrt_list_free_raw", "msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy",
+		"msrt_slot_drop"
+	] {
+		declared[rt_sym] = true
+	}
+	return declared
+}
+
+fn emit_extern_func_decl(
+	ctx EmitCtx,
+	module MirModule,
+	f MirFunc,
+	var declared Map[String, Bool],
+	var lines List[String],
+) Void {
+	kinds := described_kinds(module, f.name)
+	symbol := if kinds.is_empty() {
+		f.name.clone()
+	} else {
+		native_symbol(f.name)
+	}
+	if declared.contains(symbol) or (kinds.is_empty() and f.name.contains("__")) { return }
+
+	declared[symbol.clone()] = true
+
+	var ptys = List[String]()
+	limit := described_count(kinds, f.ret_type)
+	var ki = 0
+
+	for p in 0..f.param_count.to_int() {
+		pty := f.local_types[p]
+		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+
+		while (ki < limit and (kinds[ki] == NS_VALUE_DESC or kinds[ki] == NS_SHAPE)) {
+			ptys.append("ptr")
+			ki += 1
+		}
+
+		raw_record := is_raw_record(kinds, ki, limit, pty)
+		span := kind_span(module, kinds, ki, limit, pty)
+		by_address := (
+			ki < limit
+			and (kinds[ki] == NS_ADDR_MUT or kinds[ki] == NS_ADDR_IN)
+		)
+		ki += span
+
+		if raw_record {
+			st := module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()]
+			for fty in st.field_types {
+				ptys.extend(raw_pair_types(ctx, module, fty))
+			}
+		} else if by_address {
+			ptys.append("ptr")
+		} else if is_var {
+			ptys.append("ptr")
+		} else if is_word(module, pty) or is_unit_enum(module, pty) {
+			ptys.append("i64")
+		} else if is_extern_direct(pty) {
+			ptys.append(
+				if pty == MIR_TY_BOOL {
+					f"i8{ext_attr(pty)}"
+				} else {
+					f"{llvm_ty_ctx(ctx, module, pty)}{ext_attr(pty)}"
+				}
+			)
+		} else if pty >= MIR_TY_NULLABLE_BASE {
+			inner_id := pty - MIR_TY_NULLABLE_BASE
+
+			if inner_id >= MIR_TY_FN_BASE and inner_id < MIR_TY_RESULT_BASE {
+				ptys.append("ptr")
+			} else {
+				ptys.append("i8")
+
+				if is_extern_direct(inner_id) {
+					ptys.append(
+						if inner_id == MIR_TY_BOOL {
+							"i8"
+						} else {
+							llvm_ty_ctx(ctx, module, inner_id)
+						}
+					)
+				} else if is_int_record(module, inner_id) {
+					ptys.append("i64")
+				} else {
+					ptys.append("ptr")
+				}
+			}
+		} else {
+			ptys.append("ptr")
+		}
+	}
+
+	while ki < limit and (kinds[ki] == NS_VALUE_DESC or kinds[ki] == NS_SHAPE) {
+		ptys.append("ptr")
+		ki += 1
+	}
+
+	var rty_s = "void"
+
+	if f.ret_type == MIR_TY_VOID {
+		rty_s = "void"
+	} else if is_extern_direct(f.ret_type) {
+		rty_s = if f.ret_type == MIR_TY_BOOL {
+			"i8"
+		} else {
+			llvm_ty_ctx(ctx, module, f.ret_type)
+		}
+	} else if is_word(module, f.ret_type) {
+		rty_s = "i64"
+	} else if mir_is_result(f.ret_type) {
+		rty_s = "i8"
+		if mir_result_ok(module, f.ret_type) != MIR_TY_VOID {
+			ptys.append("ptr")
+		}
+		if not result_in_place(kinds) {
+			ptys.append("ptr")
+		}
+	} else if f.ret_type >= MIR_TY_NULLABLE_BASE {
+		rty_s = "i8"
+		ptys.append("ptr")
+	} else {
+		rty_s = "void"
+		ptys.append("ptr")
+	}
+
+	lines.append(f"declare {rty_s} @{symbol}({ptys.join(", ")})")
+}
+
+fn emit_mir_func_decl(
+	ctx EmitCtx,
+	module MirModule,
+	f_idx Int,
+	var lines List[String],
+) Void {
+	f := module.funcs[f_idx]
+	params := (0..f.param_count.to_int()).map(
+		p => if p < f.param_is_var.length() and f.param_is_var[p] {
+			"ptr"
+		} else {
+			field_ty(ctx, module, f.local_types[p])
+		}
+	)
+	lines.append(
+		f"declare {llvm_ty_ctx(ctx, module, f.ret_type)} {ctx_fn_sym(ctx, module, f_idx)}({params.join(", ")})"
+	)
+}
+
+fn emit_entry_point(
+	ctx EmitCtx,
+	module MirModule,
+	main_ret UInt32,
+	dbg_on Bool,
+	var lines List[String],
+) Void {
+	if module.uses_runtime {
+		lines.append("define internal i64 @ms_entry_thunk() {")
+
+		if main_ret == MIR_TY_VOID {
+			lines.append("  call void @ms_fn_main()")
+			lines.append("  ret i64 0")
+		} else if mir_is_result(main_ret) {
+			rty := llvm_ty_ctx(ctx, module, main_ret)
+			ok_id := mir_result_ok(module, main_ret)
+			err_id := mir_result_err(module, main_ret)
+			lines.append(f"  %r = call {rty} @ms_fn_main()")
+			lines.append(f"  %ok = extractvalue {rty} %r, 0")
+			lines.append("  br i1 %ok, label %main_ok, label %main_err")
+			lines.append("main_ok:")
+
+			if ok_id == MIR_TY_VOID {
+				lines.append("  ret i64 0")
+			} else if ok_id >= MIR_TY_NULLABLE_BASE {
+				nty := llvm_ty_ctx(ctx, module, ok_id)
+				lines.append(f"  %nv = extractvalue {rty} %r, 1")
+				lines.append(f"  %has = extractvalue {nty} %nv, 0")
+				lines.append(f"  %val = extractvalue {nty} %nv, 1")
+				lines.append("  %sel = select i1 %has, i64 %val, i64 0")
+				lines.append("  ret i64 %sel")
+			} else {
+				lines.append(f"  %val = extractvalue {rty} %r, 1")
+				lines.append("  ret i64 %val")
+			}
+
+			lines.append("main_err:")
+			lines.append(f"  %err = extractvalue {rty} %r, 2")
+			lines.append("  %pp = alloca %MsString")
+			lines.append("  %ep = alloca %MsString")
+			lines.append("  %np = alloca %MsString")
+			lines.append(
+				f"  store %MsString \{ ptr @.ms_err_prefix, i64 {STATIC_STR_TAG + 7} \}, ptr %pp"
+			)
+
+			if module.error_struct_ty != 0 and err_id == module.error_struct_ty {
+				lines.append(
+					f"  %emsg = extractvalue {llvm_ty_ctx(ctx, module, err_id)} %err, 0"
+				)
+				lines.append("  store %MsString %emsg, ptr %ep")
+			} else if err_id == MIR_TY_STRING {
+				lines.append("  store %MsString %err, ptr %ep")
+			} else {
+				lines.append("  store %MsString zeroinitializer, ptr %ep")
+			}
+
+			lines.append(
+				f"  store %MsString \{ ptr @.ms_err_nl, i64 {STATIC_STR_TAG + 1} \}, ptr %np"
+			)
+			lines.append("  call void @msrt_io_write_stderr(ptr %pp)")
+			lines.append("  call void @msrt_io_write_stderr(ptr %ep)")
+			lines.append("  call void @msrt_io_write_stderr(ptr %np)")
+			lines.append("  ret i64 1")
+		} else if main_ret >= MIR_TY_NULLABLE_BASE {
+			nty := llvm_ty_ctx(ctx, module, main_ret)
+			lines.append(f"  %nv = call {nty} @ms_fn_main()")
+			lines.append(f"  %has = extractvalue {nty} %nv, 0")
+			lines.append(f"  %val = extractvalue {nty} %nv, 1")
+			lines.append("  %sel = select i1 %has, i64 %val, i64 0")
+			lines.append("  ret i64 %sel")
+		} else {
+			lines.append("  %r = call i64 @ms_fn_main()")
+			lines.append("  ret i64 %r")
+		}
+
+		lines.append("}")
+		lines.append("")
+
+		tbl_ptr := if dbg_on { "@ms_tables" } else { "null" }
+		lines.append("define i32 @main(i32 %argc, ptr %argv) {")
+		lines.append(
+			f"  %code = call i32 @msrt_start(ptr @ms_entry_thunk, ptr {tbl_ptr}, i32 %argc, ptr %argv)"
+		)
+		lines.append("  ret i32 %code")
+		lines.append("}")
+		return
+	}
+
+	lines.append("define i32 @main(i32 %argc, ptr %argv) {")
+
+	if main_ret == MIR_TY_VOID {
+		lines.append("  call void @ms_fn_main()")
+		lines.append("  ret i32 0")
+	} else if main_ret >= MIR_TY_NULLABLE_BASE {
+		nty := llvm_ty_ctx(ctx, module, main_ret)
+		lines.append(f"  %nv = call {nty} @ms_fn_main()")
+		lines.append(f"  %has = extractvalue {nty} %nv, 0")
+		lines.append(f"  %val = extractvalue {nty} %nv, 1")
+		lines.append("  %sel = select i1 %has, i64 %val, i64 0")
+		lines.append("  %code = trunc i64 %sel to i32")
+		lines.append("  ret i32 %code")
+	} else {
+		lines.append("  %r = call i64 @ms_fn_main()")
+		lines.append("  %code = trunc i64 %r to i32")
+		lines.append("  ret i32 %code")
+	}
+
+	lines.append("}")
+}
+
+fn emit_debug_tables_and_cu(
+	module MirModule,
+	var dbg DebugMeta,
+	table_sym String,
+	emit_single_set Bool,
+	local_files List[Int],
+	fallback_cu_file String,
+	var lines List[String],
+) Void {
+	if dbg.str_len == 0 {
+		_z := dbg.intern_str("")
+	}
+	lines.append("")
+	lines.append("%MsFuncEntry = type { ptr, i32, i32, i32, i32 }")
+	lines.append("%MsLineEntry = type { ptr, i32, i32 }")
+	lines.append(
+		"%MsTables = type { i32, i32, ptr, i64, ptr, i64, ptr, i64, ptr, ptr, i64 }"
+	)
+	lines.append(
+		f"@.ms_tbl_strs = private constant [{dbg.str_len} x i8] c\"{dbg.str_bytes.join("")}\""
+	)
+
+	nf := dbg.func_entries.length()
+	nl := dbg.line_entries.length()
+	var f_ptr = "null"
+
+	if nf > 0 {
+		lines.append(
+			f"@.ms_tbl_funcs = private constant [{nf} x %MsFuncEntry] [\n{dbg.func_entries.join(",\n")}\n]"
+		)
+		f_ptr = "@.ms_tbl_funcs"
+	}
+
+	var l_ptr = "null"
+
+	if nl > 0 {
+		lines.append(
+			f"@.ms_tbl_lines = private constant [{nl} x %MsLineEntry] [\n{dbg.line_entries.join(",\n")}\n]"
+		)
+		l_ptr = "@.ms_tbl_lines"
+	}
+
+	// ABI 3 adds the inlined callees; a unit with none keeps ABI 2.
+	ns := dbg.scope_entries.length()
+	var abi = 2
+	var ls_ptr = "null"
+	var sc_ptr = "null"
+
+	if ns > 0 {
+		abi = 3
+		lines.append("%MsScopeEntry = type { i32, i32, i32, i32 }")
+		lines.append(
+			f"@.ms_tbl_lscopes = private constant [{nl} x i32] [{dbg.line_scopes.map(k => f"i32 {k}").join(", ")}]"
+		)
+		lines.append(
+			f"@.ms_tbl_scopes = private constant [{ns} x %MsScopeEntry] [\n{dbg.scope_entries.join(",\n")}\n]"
+		)
+		ls_ptr = "@.ms_tbl_lscopes"
+		sc_ptr = "@.ms_tbl_scopes"
+	}
+
+	tlink := if emit_single_set { "private " } else { "" }
+	lines.append(
+		f"{table_sym} = {tlink}constant %MsTables \{ i32 {abi}, i32 0, ptr {f_ptr}, i64 {nf}, ptr {l_ptr}, i64 {nl}, ptr @.ms_tbl_strs, i64 {dbg.str_len}, ptr {ls_ptr}, ptr {sc_ptr}, i64 {ns} \}"
+	)
+	if emit_single_set {
+		lines.append(
+			f"@ms_tables = private constant \{ i32, i32, [1 x ptr] \} \{ i32 4, i32 1, [1 x ptr] [ ptr {table_sym} ] \}"
+		)
+	}
+	lines.append("")
+	lines.append("!llvm.dbg.cu = !{!0}")
+	lines.append("!llvm.module.flags = !{!2}")
+	lines.append(
+		"!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: \"ms\", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug)"
+	)
+
+	f0 := if not local_files.is_empty() {
+		dbg_quote(module.source_files[local_files[0]])
+	} else {
+		dbg_quote(fallback_cu_file)
+	}
+	lines.append(f"!1 = !DIFile(filename: \"{f0}\", directory: \"\")")
+	lines.append("!2 = !{i32 2, !\"Debug Info Version\", i32 3}")
+	lines.append("!3 = !{}")
+	lines.append("!4 = !DISubroutineType(types: !3)")
+
+	for li in 0..local_files.length() {
+		fp := dbg_quote(module.source_files[local_files[li]])
+		lines.append(f"!{5 + li} = !DIFile(filename: \"{fp}\", directory: \"\")")
+	}
+
+	lines.append_all(dbg.nodes.clone())
+}
+
+export fn emit_llvm_ir(module MirModule) String {
+	ctx := emit_ctx_single()
+	dbg_on := module.uses_runtime and not module.source_files.is_empty()
+	var dbg = DebugMeta(
+		enabled: dbg_on,
+		next_id: (5 + module.source_files.length()).to_uint32() or 5,
+		nodes: [],
+		loc_cache: Map[String, UInt32](),
+		str_offsets: Map[String, UInt32](),
+		str_bytes: [],
+		str_len: 0,
+		func_entries: [],
+		line_entries: [],
+		line_scopes: [],
+		scope_entries: [],
+		site_seq: 0,
+	)
+	var lines = List[String]()
+	emit_llvm_prelude_decls(module.uses_runtime, lines)
 
 	for st in module.structs {
 		if st.is_iface { continue }
@@ -4539,7 +5194,7 @@ export fn emit_llvm_ir(module MirModule) String {
 			fi => if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
 				"ptr"
 			} else {
-				field_ty(module, st.field_types[fi])
+				field_ty(ctx, module, st.field_types[fi])
 			}
 		)
 		lines.append(f"%struct.{st.name} = type \{ {ftys.join(", ")} \}")
@@ -4548,7 +5203,7 @@ export fn emit_llvm_ir(module MirModule) String {
 	for en in module.enums {
 		var parts = ["i64"]
 		for ft in en.flat_field_types {
-			parts.append(llvm_ty(module, ft))
+			parts.append(llvm_ty_ctx(ctx, module, ft))
 		}
 		lines.append(f"%enum.{en.name} = type \{ {parts.join(", ")} \}")
 	}
@@ -4589,185 +5244,12 @@ export fn emit_llvm_ir(module MirModule) String {
 	}
 
 	if module.uses_runtime {
-		lines.append("declare ptr @msrt_alloc(i64)")
-		lines.append("declare void @msrt_free(ptr)")
-		lines.append("declare i32 @msrt_start(ptr, ptr, i32, ptr)")
-		lines.append("declare void @msrt_post_int_overflow() noduplicate")
-		lines.append("declare void @msrt_post_int_range() noduplicate")
-		lines.append("declare void @msrt_post_index(i64, i64) noduplicate")
-		lines.append("declare void @msrt_post_div_zero() noduplicate")
-		lines.append("declare void @msrt_post_rem_zero() noduplicate")
-		lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
-		lines.append("declare void @msrt_io_write_stderr(ptr)")
 		lines.append(
 			"@.ms_err_prefix = private unnamed_addr constant [7 x i8] c\"error: \""
 		)
 		lines.append("@.ms_err_nl = private unnamed_addr constant [1 x i8] c\"\\0A\"")
-		lines.append("declare void @msrt_int_to_string(i64, ptr)")
-		lines.append("declare void @msrt_uint_to_string(i64, ptr)")
-		lines.append("declare void @msrt_float_to_string(double, ptr)")
-		lines.append("declare void @msrt_float32_to_string(double, ptr)")
-		lines.append("declare void @msrt_string_concat(ptr, ptr, ptr)")
-		lines.append("declare void @msrt_string_append(ptr, ptr, ptr)")
-		lines.append("declare ptr @msrt_string_extend(ptr, i64)")
-		lines.append("declare void @msrt_string_close(ptr)")
-		lines.append("declare i8 @msrt_string_eq(ptr, ptr)")
-		lines.append("declare i64 @msrt_string_hash(ptr)")
-		lines.append("declare i64 @msrt_int_format(i64, ptr)")
-		lines.append("declare ptr @msrt_string_open(i64, ptr)")
-		lines.append("declare ptr @msrt_string_write(ptr, ptr)")
-		lines.append("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
-		lines.append("declare i64 @msrt_string_length(ptr)")
-		lines.append("declare void @msrt_string_scalar_text(ptr, i64, ptr)")
-		lines.append("declare i8 @msrt_string_is_empty(ptr)")
-		lines.append("declare void @msrt_string_clone(ptr, ptr)")
-		lines.append("declare i8 @msrt_string_contains(ptr, ptr)")
-		lines.append("declare i8 @msrt_string_starts_with(ptr, ptr)")
-		lines.append("declare i8 @msrt_string_ends_with(ptr, ptr)")
-		lines.append("declare void @msrt_string_slice(ptr, i64, i64, ptr)")
-		lines.append("declare void @msrt_string_view(ptr, i64, i64, ptr)")
-		lines.append("declare void @msrt_string_view_bytes(ptr, ptr)")
-		lines.append("declare void @msrt_string_to_bytes(ptr, ptr)")
-		lines.append("declare void @msrt_string_split(ptr, ptr, ptr)")
-		lines.append("declare void @msrt_string_split_view_into(ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_string_split_at(ptr, ptr, i64, ptr)")
-		lines.append("declare void @msrt_string_line_at(ptr, i64, ptr, ptr)")
-		lines.append("declare void @msrt_string_replace(ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_string_trim(ptr, ptr)")
-		lines.append("declare i8 @msrt_string_parse_int(ptr, ptr)")
-		lines.append("declare void @msrt_string_lines(ptr, ptr)")
-		lines.append("declare i64 @msrt_string_scalar_at(ptr, i64, i8, i64)")
-		lines.append("declare i8 @msrt_string_last_index_of(ptr, ptr, ptr)")
-		lines.append("declare void @msrt_string_repeat(ptr, i64, ptr)")
-		lines.append("declare i64 @msrt_string_compare(ptr, ptr)")
-		lines.append("declare i64 @msrt_string_scalar_length(ptr)")
-		lines.append("declare i8 @msrt_string_index_of(ptr, ptr, ptr)")
-		lines.append("declare void @msrt_string_lower(ptr, ptr)")
-		lines.append("declare void @msrt_bytes_copy(ptr, ptr)")
-		lines.append("declare i8 @msrt_bytes_decode_utf8(ptr, ptr)")
-		lines.append("declare i8 @msrt_bytes_index_of_byte(ptr, i64, i64, ptr)")
-		lines.append("declare void @msrt_bytes_view(ptr, i64, i64, ptr)")
-		lines.append("declare ptr @ms_list_extend_grow(ptr, i64, i64)")
-		lines.append("declare void @ms_list_reserve(ptr, i64, i64)")
-		lines.append("declare i8 @msrt_list_join_fast(ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_list_copy(ptr, ptr, ptr)")
-		lines.append("declare void @msrt_list_extend(ptr, ptr, ptr)")
-		lines.append("declare void @msrt_list_remove(ptr, ptr, i64)")
-		lines.append("declare void @msrt_list_remove_take(ptr, ptr, i64, ptr)")
-		lines.append("declare void @msrt_list_splice(ptr, ptr, i64, i64, ptr)")
-		lines.append(
-			"declare void @msrt_list_splice_take(ptr, ptr, i64, i64, ptr, ptr)"
-		)
-		lines.append("declare void @msrt_list_insert(ptr, ptr, i64, ptr)")
-		lines.append("declare void @msrt_list_repeat(ptr, ptr, i64, ptr)")
-		lines.append("declare void @msrt_list_sort_ints(ptr, i64)")
-		lines.append("declare void @msrt_list_sort_in_place(ptr, ptr, ptr, ptr)")
-
-		// A closure the runtime runs (a promise's work): a 16-byte object header, the
-		// code the runtime calls with the closure and the promise id, then the closure
-		// pair.
-		lines.append("define internal void @.ms_native_closure_drop(ptr %obj) {")
-		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
-		lines.append("  %ep = load ptr, ptr %epp")
-		lines.append("  %epi = ptrtoint ptr %ep to i64")
-		lines.append("  %eb = and i64 %epi, 1")
-		lines.append("  %eh = icmp ne i64 %eb, 0")
-		lines.append("  br i1 %eh, label %drop_env, label %done")
-		lines.append("drop_env:")
-		lines.append("  %eo = sub i64 %epi, 17")
-		lines.append("  %eop = inttoptr i64 %eo to ptr")
-		lines.append("  call void @msrt_obj_drop(ptr %eop)")
-		lines.append("  br label %done")
-		lines.append("done:")
-		lines.append("  call void @msrt_free(ptr %obj)")
-		lines.append("  ret void")
-		lines.append("}")
-		lines.append("define internal i64 @.ms_native_closure_run(ptr %obj, i64 %id) {")
-		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
-		lines.append("  %fp = load ptr, ptr %fpp")
-		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
-		lines.append("  %ep_raw = load ptr, ptr %epp")
-		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
-		lines.append("  %epm = and i64 %epi, -2")
-		lines.append("  %ep = inttoptr i64 %epm to ptr")
-		lines.append("  %r = call i64 %fp(ptr %ep, i64 %id)")
-		lines.append("  ret i64 %r")
-		lines.append("}")
-		lines.append(
-			"define internal i8 @.ms_native_closure_run_pair(ptr %obj, i64 %a0, i64 %a1, i64 %b0, i64 %b1) {"
-		)
-		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
-		lines.append("  %fp = load ptr, ptr %fpp")
-		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
-		lines.append("  %ep_raw = load ptr, ptr %epp")
-		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
-		lines.append("  %epm = and i64 %epi, -2")
-		lines.append("  %ep = inttoptr i64 %epm to ptr")
-		lines.append("  %ap = inttoptr i64 %a0 to ptr")
-		lines.append("  %as0 = insertvalue %MsString undef, ptr %ap, 0")
-		lines.append("  %as = insertvalue %MsString %as0, i64 %a1, 1")
-		lines.append("  %bp = inttoptr i64 %b0 to ptr")
-		lines.append("  %bs0 = insertvalue %MsString undef, ptr %bp, 0")
-		lines.append("  %bs = insertvalue %MsString %bs0, i64 %b1, 1")
-		lines.append("  %r = call i1 %fp(ptr %ep, %MsString %as, %MsString %bs)")
-		lines.append("  %rb = zext i1 %r to i8")
-		lines.append("  ret i8 %rb")
-		lines.append("}")
-		lines.append(
-			"define internal i8 @.ms_native_closure_run_entry(ptr %obj, i64 %a0, i64 %a1, i64 %b0, i64 %b1, i8 %dir, i8 %link) {"
-		)
-		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
-		lines.append("  %fp = load ptr, ptr %fpp")
-		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
-		lines.append("  %ep_raw = load ptr, ptr %epp")
-		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
-		lines.append("  %epm = and i64 %epi, -2")
-		lines.append("  %ep = inttoptr i64 %epm to ptr")
-		lines.append("  %ap = inttoptr i64 %a0 to ptr")
-		lines.append("  %as0 = insertvalue %MsString undef, ptr %ap, 0")
-		lines.append("  %as = insertvalue %MsString %as0, i64 %a1, 1")
-		lines.append("  %bp = inttoptr i64 %b0 to ptr")
-		lines.append("  %bs0 = insertvalue %MsString undef, ptr %bp, 0")
-		lines.append("  %bs = insertvalue %MsString %bs0, i64 %b1, 1")
-		lines.append("  %db = icmp ne i8 %dir, 0")
-		lines.append("  %lb = icmp ne i8 %link, 0")
-		lines.append(
-			"  %r = call i1 %fp(ptr %ep, %MsString %as, %MsString %bs, i1 %db, i1 %lb)"
-		)
-		lines.append("  %rb = zext i1 %r to i8")
-		lines.append("  ret i8 %rb")
-		lines.append("}")
-		lines.append("define internal i64 @.ms_cmp_str(ptr %env, ptr %a, ptr %b) {")
-		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
-		lines.append("  ret i64 %r")
-		lines.append("}")
+		emit_native_closure_helpers("", true, lines)
 		lines.extend(probe_definitions(module))
-		lines.append("declare void @msrt_map_add(ptr, ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_map_add_take(ptr, ptr, ptr, ptr, ptr, ptr)")
-		lines.append("declare i8 @msrt_map_get(ptr, ptr, ptr, ptr, ptr)")
-		lines.append("declare i8 @msrt_map_contains(ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_map_clear(ptr, ptr, ptr)")
-		lines.append("declare void @msrt_map_clear_take(ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_map_remove(ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_map_remove_take(ptr, ptr, ptr, ptr, ptr)")
-		lines.append("declare ptr @msrt_map_get_ptr(ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_map_copy(ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_map_keys(ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_map_values(ptr, ptr, ptr, ptr)")
-		lines.append("declare void @msrt_string_free(ptr)")
-		lines.append("declare void @msrt_bytes_drop(ptr)")
-		lines.append("declare void @msrt_list_drop(ptr, ptr)")
-		lines.append("declare void @msrt_list_free_raw(ptr)")
-		lines.append("declare void @msrt_map_drop(ptr, ptr, ptr)")
-		lines.append("declare void @msrt_obj_drop(ptr)")
-		lines.append("declare void @msrt_slot_copy(ptr, ptr, ptr)")
-		lines.append("declare void @msrt_slot_drop(ptr, ptr)")
-		lines.append("@msrt_desc_int = external constant %MsTypeDesc")
-		lines.append("@msrt_desc_bool = external constant %MsTypeDesc")
-		lines.append("@msrt_desc_string = external constant %MsTypeDesc")
-		lines.append("@msrt_desc_bytes = external constant %MsTypeDesc")
-		lines.append("@msrt_desc_float = external constant %MsTypeDesc")
-		lines.append("@msrt_desc_float32 = external constant %MsTypeDesc")
 		lines.append(
 			"@.desc_i8 = private unnamed_addr constant %MsTypeDesc { i32 1, i32 1, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
 		)
@@ -4854,18 +5336,18 @@ export fn emit_llvm_ir(module MirModule) String {
 			}
 		}
 
-		emit_drop_glue_funcs(module, lines)
+		emit_drop_glue_funcs(ctx, module, lines)
 
 		for li in 0..module.list_elems.length() {
-			ed := type_desc_sym(module.list_elems[li])
+			ed := ctx_type_desc_sym(ctx, module, module.list_elems[li])
 			lines.append(
 				f"@.desc_list.{li} = private unnamed_addr constant %MsTypeDesc \{ i32 24, i32 8, i32 7, i32 0, ptr {ed}, ptr null, ptr null, ptr null, ptr null, ptr null \}"
 			)
 		}
 
 		for mi in 0..module.map_keys.length() {
-			kd := type_desc_sym(module.map_keys[mi])
-			vd := type_desc_sym(module.map_vals[mi])
+			kd := ctx_type_desc_sym(ctx, module, module.map_keys[mi])
+			vd := ctx_type_desc_sym(ctx, module, module.map_vals[mi])
 			lines.append(
 				f"@.desc_map.{mi} = private unnamed_addr constant %MsTypeDesc \{ i32 56, i32 8, i32 8, i32 0, ptr {kd}, ptr {vd}, ptr null, ptr null, ptr null, ptr null \}"
 			)
@@ -4891,7 +5373,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		var opt_descs = Map[UInt32, Layout]()
 		var ctors = Map[UInt32, Bool]()
 		for st in shape_types {
-			shape_table_ir(module, st, opt_descs, ctors, lines)
+			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, lines)
 		}
 		if not ctors.is_empty() {
 			lines.append(
@@ -4934,41 +5416,12 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 	}
 
-	emit_iface_vtables(module, lines)
+	emit_iface_vtables(ctx, module, lines)
 	lines.append("")
 
 	var has_main = false
 	var main_ret UInt32 = MIR_TY_VOID
-	var declared = Map[String, Bool]()
-	for rt_sym in [
-		"exit", "msrt_alloc", "msrt_free", "msrt_start", "msrt_post_int_overflow",
-		"msrt_post_int_range", "msrt_post_index", "msrt_post_div_zero",
-		"msrt_post_rem_zero", "msrt_io_write_stdout_end", "msrt_io_write_stderr",
-		"msrt_int_to_string", "msrt_uint_to_string", "msrt_float_to_string",
-		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_append",
-		"msrt_string_extend", "msrt_string_close", "msrt_string_eq",
-		"msrt_string_length", "msrt_string_is_empty", "msrt_string_clone",
-		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
-		"msrt_string_slice", "msrt_string_view", "msrt_string_view_bytes",
-		"msrt_string_to_bytes", "msrt_string_split", "msrt_string_split_view_into",
-		"msrt_string_split_at", "msrt_string_line_at", "msrt_string_replace",
-		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
-		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
-		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
-		"msrt_string_lower", "msrt_bytes_copy", "msrt_bytes_decode_utf8",
-		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
-		"ms_list_reserve", "msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend",
-		"msrt_list_remove", "msrt_list_remove_take", "msrt_list_splice",
-		"msrt_list_splice_take", "msrt_list_insert", "msrt_list_repeat",
-		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
-		"msrt_map_add_take", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
-		"msrt_map_clear_take", "msrt_map_remove", "msrt_map_remove_take",
-		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
-		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_list_free_raw",
-		"msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
-	] {
-		declared[rt_sym] = true
-	}
+	var declared = runtime_declared_set()
 
 	if libc_allocator {
 		declared["malloc"] = true
@@ -4979,124 +5432,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		f := module.funcs[f_idx]
 
 		if f.is_extern {
-			kinds := described_kinds(module, f.name)
-			symbol := if kinds.is_empty() {
-				f.name.clone()
-			} else {
-				native_symbol(f.name)
-			}
-			if declared.contains(symbol) or (kinds.is_empty() and f.name.contains("__")) { continue }
-
-			declared[symbol.clone()] = true
-
-			var ptys = List[String]()
-			limit := described_count(kinds, f.ret_type)
-			var ki = 0
-
-			for p in 0..f.param_count.to_int() {
-				pty := f.local_types[p]
-				is_var := p < f.param_is_var.length() and f.param_is_var[p]
-
-				while (
-					ki < limit
-					and (
-						kinds[ki] == NS_VALUE_DESC
-						or kinds[ki] == NS_SHAPE
-					)
-				) {
-					ptys.append("ptr")
-					ki += 1
-				}
-
-				raw_record := is_raw_record(kinds, ki, limit, pty)
-				span := kind_span(module, kinds, ki, limit, pty)
-				by_address := (
-					ki < limit
-					and (
-						kinds[ki] == NS_ADDR_MUT
-						or kinds[ki] == NS_ADDR_IN
-					)
-				)
-				ki += span
-
-				if raw_record {
-					st := module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()]
-					for fty in st.field_types {
-						ptys.extend(raw_pair_types(module, fty))
-					}
-				} else if by_address {
-					ptys.append("ptr")
-				} else if is_var {
-					ptys.append("ptr")
-				} else if is_word(module, pty) or is_unit_enum(module, pty) {
-					ptys.append("i64")
-				} else if is_extern_direct(pty) {
-					ptys.append(
-						if pty == MIR_TY_BOOL {
-							f"i8{ext_attr(pty)}"
-						} else {
-							f"{llvm_ty(module, pty)}{ext_attr(pty)}"
-						}
-					)
-				} else if pty >= MIR_TY_NULLABLE_BASE {
-					inner_id := pty - MIR_TY_NULLABLE_BASE
-
-					if inner_id >= MIR_TY_FN_BASE and inner_id < MIR_TY_RESULT_BASE {
-						ptys.append("ptr")
-					} else {
-						ptys.append("i8")
-
-						if is_extern_direct(inner_id) {
-							ptys.append(
-								if inner_id == MIR_TY_BOOL {
-									"i8"
-								} else {
-									llvm_ty(module, inner_id)
-								}
-							)
-						} else if is_int_record(module, inner_id) {
-							ptys.append("i64")
-						} else {
-							ptys.append("ptr")
-						}
-					}
-				} else {
-					ptys.append("ptr")
-				}
-			}
-
-			while ki < limit and (kinds[ki] == NS_VALUE_DESC or kinds[ki] == NS_SHAPE) {
-				ptys.append("ptr")
-				ki += 1
-			}
-
-			var rty_s = "void"
-
-			if f.ret_type == MIR_TY_VOID {
-				rty_s = "void"
-			} else if is_extern_direct(f.ret_type) {
-				rty_s = if f.ret_type == MIR_TY_BOOL {
-					"i8"
-				} else {
-					llvm_ty(module, f.ret_type)
-				}
-			} else if is_word(module, f.ret_type) {
-				rty_s = "i64"
-			} else if mir_is_result(f.ret_type) {
-				rty_s = "i8"
-				if mir_result_ok(module, f.ret_type) != MIR_TY_VOID {
-					ptys.append("ptr")
-				}
-				if not result_in_place(kinds) { ptys.append("ptr") }
-			} else if (f.ret_type >= MIR_TY_NULLABLE_BASE) {
-				rty_s = "i8"
-				ptys.append("ptr")
-			} else {
-				rty_s = "void"
-				ptys.append("ptr")
-			}
-
-			lines.append(f"declare {rty_s} @{symbol}({ptys.join(", ")})")
+			emit_extern_func_decl(ctx, module, f, declared, lines)
 			continue
 		}
 
@@ -5107,119 +5443,20 @@ export fn emit_llvm_ir(module MirModule) String {
 			main_ret = f.ret_type
 		}
 
-		emit_func_with_dbg(module, f, f_idx, dbg, lines)
+		emit_func_with_dbg(ctx, module, f, f_idx, f_idx, dbg, lines)
 	}
 
 	if has_main {
-		if module.uses_runtime {
-			lines.append("define internal i64 @ms_entry_thunk() {")
-
-			if main_ret == MIR_TY_VOID {
-				lines.append("  call void @ms_fn_main()")
-				lines.append("  ret i64 0")
-			} else if mir_is_result(main_ret) {
-				rty := llvm_ty(module, main_ret)
-				ok_id := mir_result_ok(module, main_ret)
-				err_id := mir_result_err(module, main_ret)
-				lines.append(f"  %r = call {rty} @ms_fn_main()")
-				lines.append(f"  %ok = extractvalue {rty} %r, 0")
-				lines.append("  br i1 %ok, label %main_ok, label %main_err")
-				lines.append("main_ok:")
-
-				if ok_id == MIR_TY_VOID {
-					lines.append("  ret i64 0")
-				} else if ok_id >= MIR_TY_NULLABLE_BASE {
-					nty := llvm_ty(module, ok_id)
-					lines.append(f"  %nv = extractvalue {rty} %r, 1")
-					lines.append(f"  %has = extractvalue {nty} %nv, 0")
-					lines.append(f"  %val = extractvalue {nty} %nv, 1")
-					lines.append("  %sel = select i1 %has, i64 %val, i64 0")
-					lines.append("  ret i64 %sel")
-				} else {
-					lines.append(f"  %val = extractvalue {rty} %r, 1")
-					lines.append("  ret i64 %val")
-				}
-
-				lines.append("main_err:")
-				lines.append(f"  %err = extractvalue {rty} %r, 2")
-				lines.append("  %pp = alloca %MsString")
-				lines.append("  %ep = alloca %MsString")
-				lines.append("  %np = alloca %MsString")
-				lines.append(
-					f"  store %MsString \{ ptr @.ms_err_prefix, i64 {STATIC_STR_TAG + 7} \}, ptr %pp"
-				)
-
-				if module.error_struct_ty != 0 and err_id == module.error_struct_ty {
-					lines.append(
-						f"  %emsg = extractvalue {llvm_ty(module, err_id)} %err, 0"
-					)
-					lines.append("  store %MsString %emsg, ptr %ep")
-				} else if err_id == MIR_TY_STRING {
-					lines.append("  store %MsString %err, ptr %ep")
-				} else {
-					lines.append("  store %MsString zeroinitializer, ptr %ep")
-				}
-
-				lines.append(
-					f"  store %MsString \{ ptr @.ms_err_nl, i64 {STATIC_STR_TAG + 1} \}, ptr %np"
-				)
-				lines.append("  call void @msrt_io_write_stderr(ptr %pp)")
-				lines.append("  call void @msrt_io_write_stderr(ptr %ep)")
-				lines.append("  call void @msrt_io_write_stderr(ptr %np)")
-				lines.append("  ret i64 1")
-			} else if main_ret >= MIR_TY_NULLABLE_BASE {
-				nty := llvm_ty(module, main_ret)
-				lines.append(f"  %nv = call {nty} @ms_fn_main()")
-				lines.append(f"  %has = extractvalue {nty} %nv, 0")
-				lines.append(f"  %val = extractvalue {nty} %nv, 1")
-				lines.append("  %sel = select i1 %has, i64 %val, i64 0")
-				lines.append("  ret i64 %sel")
-			} else {
-				lines.append("  %r = call i64 @ms_fn_main()")
-				lines.append("  ret i64 %r")
-			}
-
-			lines.append("}")
-			lines.append("")
-
-			tbl_ptr := if dbg.enabled { "@ms_tables" } else { "null" }
-			lines.append("define i32 @main(i32 %argc, ptr %argv) {")
-			lines.append(
-				f"  %code = call i32 @msrt_start(ptr @ms_entry_thunk, ptr {tbl_ptr}, i32 %argc, ptr %argv)"
-			)
-			lines.append("  ret i32 %code")
-			lines.append("}")
-		} else {
-			lines.append("define i32 @main(i32 %argc, ptr %argv) {")
-
-			if main_ret == MIR_TY_VOID {
-				lines.append("  call void @ms_fn_main()")
-				lines.append("  ret i32 0")
-			} else if main_ret >= MIR_TY_NULLABLE_BASE {
-				nty := llvm_ty(module, main_ret)
-				lines.append(f"  %nv = call {nty} @ms_fn_main()")
-				lines.append(f"  %has = extractvalue {nty} %nv, 0")
-				lines.append(f"  %val = extractvalue {nty} %nv, 1")
-				lines.append("  %sel = select i1 %has, i64 %val, i64 0")
-				lines.append("  %code = trunc i64 %sel to i32")
-				lines.append("  ret i32 %code")
-			} else {
-				lines.append("  %r = call i64 @ms_fn_main()")
-				lines.append("  %code = trunc i64 %r to i32")
-				lines.append("  ret i32 %code")
-			}
-
-			lines.append("}")
-		}
+		emit_entry_point(ctx, module, main_ret, dbg.enabled, lines)
 	}
 
 	if module.uses_runtime {
-		emit_type_descs(module, lines)
+		emit_type_descs(ctx, module, lines)
 
 		body := lines.join("\n")
 		emit_scalar_cmps(body, lines)
-		emit_sort_thunks(module, body, lines)
-		emit_generated_sorts(module, lines)
+		emit_sort_thunks(ctx, module, body, lines)
+		emit_generated_sorts(ctx, module, (0..module.funcs.length()).map(i => i), lines)
 	}
 
 	if dbg.enabled {
@@ -5238,89 +5475,1015 @@ export fn emit_llvm_ir(module MirModule) String {
 			)
 		}
 
-		if dbg.str_len == 0 {
-			_z := dbg.intern_str("")
-		}
-		lines.append("")
-		lines.append("%MsFuncEntry = type { ptr, i32, i32, i32, i32 }")
-		lines.append("%MsLineEntry = type { ptr, i32, i32 }")
-		lines.append(
-			"%MsTables = type { i32, i32, ptr, i64, ptr, i64, ptr, i64, ptr, ptr, i64 }"
+		emit_debug_tables_and_cu(
+			module,
+			dbg,
+			"@.ms_tables_unit",
+			true,
+			(0..module.source_files.length()).map(i => i),
+			"",
+			lines,
 		)
-		lines.append(
-			f"@.ms_tbl_strs = private constant [{dbg.str_len} x i8] c\"{dbg.str_bytes.join("")}\""
-		)
-
-		nf := dbg.func_entries.length()
-		nl := dbg.line_entries.length()
-		var f_ptr = "null"
-
-		if nf > 0 {
-			lines.append(
-				f"@.ms_tbl_funcs = private constant [{nf} x %MsFuncEntry] [\n{dbg.func_entries.join(",\n")}\n]"
-			)
-			f_ptr = "@.ms_tbl_funcs"
-		}
-
-		var l_ptr = "null"
-
-		if nl > 0 {
-			lines.append(
-				f"@.ms_tbl_lines = private constant [{nl} x %MsLineEntry] [\n{dbg.line_entries.join(",\n")}\n]"
-			)
-			l_ptr = "@.ms_tbl_lines"
-		}
-
-		// ABI 3 adds the inlined callees; a program with none keeps ABI 2.
-		ns := dbg.scope_entries.length()
-		var abi = 2
-		var ls_ptr = "null"
-		var sc_ptr = "null"
-
-		if ns > 0 {
-			abi = 3
-			lines.append("%MsScopeEntry = type { i32, i32, i32, i32 }")
-			lines.append(
-				f"@.ms_tbl_lscopes = private constant [{nl} x i32] [{dbg.line_scopes.map(k => f"i32 {k}").join(", ")}]"
-			)
-			lines.append(
-				f"@.ms_tbl_scopes = private constant [{ns} x %MsScopeEntry] [\n{dbg.scope_entries.join(",\n")}\n]"
-			)
-			ls_ptr = "@.ms_tbl_lscopes"
-			sc_ptr = "@.ms_tbl_scopes"
-		}
-
-		lines.append(
-			f"@.ms_tables_unit = private constant %MsTables \{ i32 {abi}, i32 0, ptr {f_ptr}, i64 {nf}, ptr {l_ptr}, i64 {nl}, ptr @.ms_tbl_strs, i64 {dbg.str_len}, ptr {ls_ptr}, ptr {sc_ptr}, i64 {ns} \}"
-		)
-		lines.append(
-			"@ms_tables = private constant { i32, i32, [1 x ptr] } { i32 4, i32 1, [1 x ptr] [ ptr @.ms_tables_unit ] }"
-		)
-		lines.append("")
-		lines.append("!llvm.dbg.cu = !{!0}")
-		lines.append("!llvm.module.flags = !{!2}")
-		lines.append(
-			"!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: \"ms\", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug)"
-		)
-
-		f0 := dbg_quote(module.source_files[0])
-		lines.append(f"!1 = !DIFile(filename: \"{f0}\", directory: \"\")")
-		lines.append("!2 = !{i32 2, !\"Debug Info Version\", i32 3}")
-		lines.append("!3 = !{}")
-		lines.append("!4 = !DISubroutineType(types: !3)")
-
-		for fi in 0..module.source_files.length() {
-			fp := dbg_quote(module.source_files[fi])
-			lines.append(f"!{5 + fi} = !DIFile(filename: \"{fp}\", directory: \"\")")
-		}
-
-		lines.append_all(dbg.nodes.clone())
 	}
 
 	// The node a header-pointer load names as invariant.
 	lines.append(f"!{INVARIANT_NODE} = !\{\}")
 	lines.append(f"!{LIKELY_NODE} = !\{!\"branch_weights\", i32 2000, i32 1\}")
 	return lines.join("\n")
+}
+
+export type LlvmCguOutputs {
+	cgu_irs List[String]
+	tables_set_ir String
+	table_symbols List[String]
+}
+
+fn is_llvm_sym_byte(b Int) Bool {
+	return (
+		(b >= 97 and b <= 122)
+		or (b >= 65 and b <= 90)
+		or (b >= 48 and b <= 57)
+		or b == 95
+		or b == 46
+	)
+}
+
+// Extracts unique LLVM symbol names (without leading `@`) starting with `prefix`
+// (which includes the leading `@`), returned in sorted order.
+fn scan_prefixed_syms(text, prefix String) List[String] {
+	if not text.contains(prefix) { return [] }
+
+	stem := prefix.slice(1, prefix.length())
+	parts := text.split(prefix)
+	var found = Set[String]()
+
+	for pi in 1..parts.length() {
+		raw := parts[pi].view_bytes()
+		var end = 0
+		while end < raw.length() and is_llvm_sym_byte(raw.get(end).to_int()) {
+			end += 1
+		}
+		if end > 0 {
+			found.add(f"{stem}{parts[pi].slice(0, end)}")
+		}
+	}
+
+	var out = found.values()
+	out.sort((a, b) => a.compare(b))
+	return out
+}
+
+fn register_td_candidate(
+	module MirModule,
+	plan MirCguPlan,
+	ty UInt32,
+	var sym_to_ty Map[String, UInt32],
+	var visited Set[UInt32],
+) Void {
+	if visited.contains(ty) { return }
+
+	visited.add(ty)
+
+	sym := cgu_type_desc_sym(module, plan, ty)
+	if not cgu_is_runtime_desc_sym(sym) and not sym_to_ty.contains(sym) {
+		sym_to_ty[sym] = ty
+	}
+
+	if ty >= MIR_TY_NULLABLE_BASE {
+		register_td_candidate(
+			module,
+			plan,
+			ty - MIR_TY_NULLABLE_BASE,
+			sym_to_ty,
+			visited,
+		)
+		return
+	}
+
+	if mir_is_result(ty) {
+		register_td_candidate(
+			module,
+			plan,
+			mir_result_ok(module, ty),
+			sym_to_ty,
+			visited,
+		)
+		register_td_candidate(
+			module,
+			plan,
+			mir_result_err(module, ty),
+			sym_to_ty,
+			visited,
+		)
+		return
+	}
+
+	if ty >= MIR_TY_FN_BASE { return }
+
+	if ty >= MIR_TY_PROMISE_BASE {
+		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
+		if idx < module.promise_inners.length() {
+			register_td_candidate(
+				module,
+				plan,
+				module.promise_inners[idx],
+				sym_to_ty,
+				visited,
+			)
+		}
+		if module.error_struct_ty != 0 {
+			register_td_candidate(
+				module,
+				plan,
+				module.error_struct_ty,
+				sym_to_ty,
+				visited,
+			)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_SET_BASE {
+		idx := (ty - MIR_TY_SET_BASE).to_int()
+		if idx < module.map_keys.length() {
+			register_td_candidate(
+				module,
+				plan,
+				module.map_keys[idx],
+				sym_to_ty,
+				visited,
+			)
+		}
+		if idx < module.map_vals.length() {
+			register_td_candidate(
+				module,
+				plan,
+				module.map_vals[idx],
+				sym_to_ty,
+				visited,
+			)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_MAP_BASE {
+		idx := (ty - MIR_TY_MAP_BASE).to_int()
+		if idx < module.map_keys.length() {
+			register_td_candidate(
+				module,
+				plan,
+				module.map_keys[idx],
+				sym_to_ty,
+				visited,
+			)
+		}
+		if idx < module.map_vals.length() {
+			register_td_candidate(
+				module,
+				plan,
+				module.map_vals[idx],
+				sym_to_ty,
+				visited,
+			)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_LIST_BASE {
+		idx := (ty - MIR_TY_LIST_BASE).to_int()
+		if idx < module.list_elems.length() {
+			register_td_candidate(
+				module,
+				plan,
+				module.list_elems[idx],
+				sym_to_ty,
+				visited,
+			)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_ENUM_BASE {
+		ei := (ty - MIR_TY_ENUM_BASE).to_int()
+		if ei >= 0 and ei < module.enums.length() {
+			for ft in module.enums[ei].flat_field_types {
+				register_td_candidate(module, plan, ft, sym_to_ty, visited)
+			}
+		}
+		return
+	}
+
+	if ty >= MIR_TY_STRUCT_BASE {
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
+		if si >= 0 and si < module.structs.length() {
+			for ft in module.structs[si].field_types {
+				register_td_candidate(module, plan, ft, sym_to_ty, visited)
+			}
+		}
+	}
+}
+
+fn emit_cgu_type_defs(
+	ctx EmitCtx,
+	module MirModule,
+	struct_indices,
+	enum_indices List[Int],
+	var lines List[String],
+) Void {
+	var seen_s = Set[String]()
+
+	for si in struct_indices {
+		st := module.structs[si]
+		if st.is_iface { continue }
+
+		sname := ctx_struct_name(ctx, module, si)
+		if seen_s.contains(sname) { continue }
+
+		seen_s.add(sname.clone())
+
+		ftys := (0..st.field_types.length()).map(
+			fi => if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
+				"ptr"
+			} else {
+				field_ty(ctx, module, st.field_types[fi])
+			}
+		)
+		lines.append(f"%struct.{sname} = type \{ {ftys.join(", ")} \}")
+	}
+
+	var seen_e = Set[String]()
+
+	for ei in enum_indices {
+		en := module.enums[ei]
+		ename := ctx_enum_name(ctx, module, ei)
+		if seen_e.contains(ename) { continue }
+
+		seen_e.add(ename.clone())
+
+		var parts = ["i64"]
+		for ft in en.flat_field_types {
+			parts.append(llvm_ty_ctx(ctx, module, ft))
+		}
+		lines.append(f"%enum.{ename} = type \{ {parts.join(", ")} \}")
+	}
+}
+
+fn emit_worker_cgu_ir(
+	ctx EmitCtx,
+	module MirModule,
+	plan MirCguPlan,
+	cgu MirCgu,
+	sym_to_fidx Map[String, Int],
+	dbg_on Bool,
+	var all_referenced_tds Set[String],
+) String {
+	var dbg = DebugMeta(
+		enabled: dbg_on,
+		next_id: (5 + cgu.local_files.length()).to_uint32() or 5,
+		nodes: [],
+		loc_cache: Map[String, UInt32](),
+		str_offsets: Map[String, UInt32](),
+		str_bytes: [],
+		str_len: 0,
+		func_entries: [],
+		line_entries: [],
+		line_scopes: [],
+		scope_entries: [],
+		site_seq: 0,
+		use_file_map: true,
+		file_map: cgu.file_map.clone(),
+	)
+	var owned_syms = Set[String]()
+	var body_lines = List[String]()
+
+	for local_i in 0..cgu.func_indices.length() {
+		f_idx := cgu.func_indices[local_i]
+		owned_syms.add(plan.fn_symbols[f_idx].clone())
+		emit_func_with_dbg(
+			ctx,
+			module,
+			module.funcs[f_idx],
+			f_idx,
+			local_i,
+			dbg,
+			body_lines,
+		)
+	}
+
+	var helper_lines = List[String]()
+
+	if module.uses_runtime {
+		pre_body := body_lines.join("\n")
+		emit_scalar_cmps(pre_body, helper_lines)
+		emit_sort_thunks(ctx, module, pre_body, helper_lines)
+		emit_generated_sorts(ctx, module, cgu.func_indices, helper_lines)
+		helper_lines.extend(probe_definitions_for(module, cgu.func_indices))
+	}
+
+	scan_text := f"{body_lines.join("\n")}\n{helper_lines.join("\n")}"
+	td_syms := scan_prefixed_syms(scan_text, "@ms_td_")
+	for s in td_syms {
+		all_referenced_tds.add(s.clone())
+	}
+
+	vt_syms := scan_prefixed_syms(scan_text, "@ms_vt_")
+	sh_syms := scan_prefixed_syms(scan_text, "@ms_sh_")
+	jtc_syms := scan_prefixed_syms(scan_text, "@ms_jtc_")
+	drop_syms := scan_prefixed_syms(scan_text, "@ms_drop_")
+	fn_syms := scan_prefixed_syms(scan_text, "@ms_fn_")
+	eu_syms := scan_prefixed_syms(scan_text, "@.enum_unit.")
+	var lines = List[String]()
+	emit_llvm_prelude_decls(module.uses_runtime, lines)
+
+	worker_libc_alloc := (
+		not module.uses_runtime
+		and (
+			scan_text.contains(f"@{alloc_fn(module)}(")
+			or scan_text.contains(f"@{free_fn(module)}(")
+		)
+	)
+
+	if worker_libc_alloc {
+		lines.append("declare ptr @malloc(i64)")  // allocator: the libc fallback of a program without the runtime
+		lines.append("declare void @free(ptr)")  // allocator: the libc fallback of a program without the runtime
+	}
+
+	emit_cgu_type_defs(ctx, module, cgu.used_structs, cgu.used_enums, lines)
+
+	for eu in eu_syms {
+		dot := eu.last_index_of(".") or -1
+
+		if dot >= 0 {
+			ci_s := eu.slice(dot + 1, eu.length())
+			lines.append(
+				f"@{eu} = private unnamed_addr constant \{ i64 \} \{ i64 {ci_s} \}"
+			)
+		}
+	}
+
+	if module.uses_runtime {
+		if scan_text.contains("@.ms_nl") {
+			lines.append(
+				"@.ms_nl_bytes = private unnamed_addr constant [1 x i8] c\"\\0A\""
+			)
+			lines.append(
+				f"@.ms_nl = private unnamed_addr constant %MsString \{ ptr @.ms_nl_bytes, i64 {STATIC_STR_TAG + 1} \}"
+			)
+		}
+
+		for local_i in 0..cgu.func_indices.length() {
+			f := module.funcs[cgu.func_indices[local_i]]
+
+			for s_idx in 0..f.strings.length() {
+				s := f.strings[s_idx]
+				n := s.view_bytes().length()
+				if n <= 15 { continue }
+
+				esc := llvm_escape_bytes(s)
+				lines.append(
+					f"@.str.{local_i}.{s_idx} = private unnamed_addr constant [{n} x i8] c\"{esc}\""
+				)
+			}
+
+			for k in 0..f.list_consts.length() {
+				items := f.list_consts[k].map(v => f"i64 {v}").join(", ")
+				lines.append(
+					f"@.lc.{local_i}.{k} = private unnamed_addr constant [{f.list_consts[k].length()} x i64] [{items}]"
+				)
+			}
+		}
+	}
+
+	for td in td_syms {
+		lines.append(f"@{td} = external constant %MsTypeDesc")
+	}
+	for vt in vt_syms {
+		lines.append(f"@{vt} = external constant i8")
+	}
+	for sh in sh_syms {
+		lines.append(f"@{sh} = external constant i8")
+	}
+	for jtc in jtc_syms {
+		lines.append(f"declare i64 @{jtc}(i64, ptr, ptr)")
+	}
+	if scan_text.contains("@msstd_json_parse_tree(") {
+		lines.append(
+			"declare i8 @msstd_json_parse_tree(ptr, i8, i64, i8, i64, i8, i64, ptr, ptr, ptr, ptr)"
+		)
+	}
+	for ds in drop_syms {
+		lines.append(f"declare void @{ds}(ptr)")
+	}
+
+	var declared = runtime_declared_set()
+
+	if worker_libc_alloc {
+		declared["malloc"] = true
+		declared["free"] = true
+	}
+
+	for cid in cgu.ref_funcs {
+		cf := module.funcs[cid]
+		if cf.is_extern {
+			emit_extern_func_decl(ctx, module, cf, declared, lines)
+		}
+	}
+
+	for sym in fn_syms {
+		if owned_syms.contains(sym) { continue }
+
+		f_idx := sym_to_fidx.get(sym)
+		if f_idx != null {
+			emit_mir_func_decl(ctx, module, f_idx, lines)
+		}
+	}
+
+	if module.uses_runtime {
+		emit_native_closure_helpers(scan_text, false, lines)
+	}
+	lines.append("")
+	lines.extend(body_lines)
+	lines.extend(helper_lines)
+	if dbg_on {
+		emit_debug_tables_and_cu(
+			module,
+			dbg,
+			f"@{cgu.table_symbol}",
+			false,
+			cgu.local_files,
+			cgu.name,
+			lines,
+		)
+	}
+	lines.append(f"!{INVARIANT_NODE} = !\{\}")
+	lines.append(f"!{LIKELY_NODE} = !\{!\"branch_weights\", i32 2000, i32 1\}")
+	return lines.join("\n")
+}
+
+fn emit_common_cgu_ir(
+	ctx EmitCtx,
+	module MirModule,
+	plan MirCguPlan,
+	common_cgu MirCgu,
+	sym_to_fidx Map[String, Int],
+	all_referenced_tds Set[String],
+	dbg_on Bool,
+) String {
+	var dbg = DebugMeta(
+		enabled: dbg_on,
+		next_id: 5,
+		nodes: [],
+		loc_cache: Map[String, UInt32](),
+		str_offsets: Map[String, UInt32](),
+		str_bytes: [],
+		str_len: 0,
+		func_entries: [],
+		line_entries: [],
+		line_scopes: [],
+		scope_entries: [],
+		site_seq: 0,
+		use_file_map: true,
+		file_map: Map[Int, Int](),
+	)
+	var common_body = List[String]()
+	var defined_tds = Set[String]()
+	var opt_descs = Map[UInt32, Layout]()
+
+	if module.uses_runtime {
+		common_body.append(
+			"@ms_td_i8 = unnamed_addr constant %MsTypeDesc { i32 1, i32 1, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
+		)
+		common_body.append(
+			"@ms_td_i16 = unnamed_addr constant %MsTypeDesc { i32 2, i32 2, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
+		)
+		common_body.append(
+			"@ms_td_i32 = unnamed_addr constant %MsTypeDesc { i32 4, i32 4, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null }"
+		)
+		defined_tds.add("ms_td_i8")
+		defined_tds.add("ms_td_i16")
+		defined_tds.add("ms_td_i32")
+
+		s_syms := (0..module.structs.length()).map(
+			i => cgu_type_desc_sym(
+				module,
+				plan,
+				MIR_TY_STRUCT_BASE + (i.to_uint32() or 0),
+			)
+		)
+		var s_order = (0..module.structs.length()).map(i => i)
+
+		s_order.sort(
+			(a, b) => {
+				cmp := s_syms[a].compare(s_syms[b])
+				if cmp != 0 { return cmp } return a - b
+			}
+		)
+
+		for si in s_order {
+			st := module.structs[si]
+			td_raw := s_syms[si]
+			if defined_tds.contains(td_raw) { continue }
+
+			defined_tds.add(td_raw.clone())
+
+			eq_sym := if st.eq_hook_fn != 0 {
+				ctx_fn_sym(ctx, module, st.eq_hook_fn.to_int() - 1)
+			} else {
+				"null"
+			}
+			hash_sym := if st.hash_hook_fn != 0 {
+				ctx_fn_sym(ctx, module, st.hash_hook_fn.to_int() - 1)
+			} else {
+				"null"
+			}
+
+			if st.is_iface {
+				idrop := f"__iface_drop_{si}"
+				icopy := f"__iface_copy_{si}"
+
+				if (
+					plan.fn_name_to_idx.contains(idrop)
+					and plan.fn_name_to_idx.contains(icopy)
+				) {
+					common_body.append(
+						f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 16, i32 8, i32 10, i32 0, ptr null, ptr null, ptr {ctx_fn_sym_by_name(ctx, idrop)}, ptr {ctx_fn_sym_by_name(ctx, icopy)}, ptr null, ptr null \}"
+					)
+				} else {
+					common_body.append(
+						f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 16, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+					)
+				}
+			} else if st.is_foreign {
+				common_body.append(
+					f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 8, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr {eq_sym}, ptr {hash_sym} \}"
+				)
+			} else if st.is_word {
+				common_body.append(
+					f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 8, i32 8, i32 5, i32 0, ptr null, ptr null, ptr null, ptr null, ptr {eq_sym}, ptr {hash_sym} \}"
+				)
+			} else if struct_needs_drop(module, si) {
+				sname := ctx_struct_name(ctx, module, si)
+				common_body.append(
+					f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{sname}, ptr null, i32 1) to i32), i32 8, i32 10, i32 0, ptr null, ptr null, ptr {ctx_drop_struct_sym(ctx, si)}, ptr @.copy_struct.{sname}, ptr {eq_sym}, ptr {hash_sym} \}"
+				)
+			} else {
+				sname := ctx_struct_name(ctx, module, si)
+				common_body.append(
+					f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 ptrtoint (ptr getelementptr (%struct.{sname}, ptr null, i32 1) to i32), i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr {eq_sym}, ptr {hash_sym} \}"
+				)
+			}
+		}
+
+		e_syms := (0..module.enums.length()).map(
+			i => cgu_type_desc_sym(
+				module,
+				plan,
+				MIR_TY_ENUM_BASE + (i.to_uint32() or 0),
+			)
+		)
+		var e_order = (0..module.enums.length()).map(i => i)
+
+		e_order.sort(
+			(a, b) => {
+				cmp := e_syms[a].compare(e_syms[b])
+				if cmp != 0 { return cmp } return a - b
+			}
+		)
+
+		for ei in e_order {
+			en := module.enums[ei]
+			td_raw := e_syms[ei]
+			if defined_tds.contains(td_raw) { continue }
+
+			defined_tds.add(td_raw.clone())
+
+			ename := ctx_enum_name(ctx, module, ei)
+			esize := if en.boxed {
+				"8"
+			} else {
+				f"ptrtoint (ptr getelementptr (%enum.{ename}, ptr null, i32 1) to i32)"
+			}
+			eq_sym := if en.eq_hook_fn != 0 {
+				ctx_fn_sym(ctx, module, en.eq_hook_fn.to_int() - 1)
+			} else {
+				"null"
+			}
+			hash_sym := if en.hash_hook_fn != 0 {
+				ctx_fn_sym(ctx, module, en.hash_hook_fn.to_int() - 1)
+			} else {
+				"null"
+			}
+
+			if enum_needs_drop(module, ei) {
+				common_body.append(
+					f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 10, i32 0, ptr null, ptr null, ptr {ctx_drop_enum_sym(ctx, ei)}, ptr @.copy_enum.{ename}, ptr {eq_sym}, ptr {hash_sym} \}"
+				)
+			} else {
+				common_body.append(
+					f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 {esize}, i32 8, i32 6, i32 0, ptr null, ptr null, ptr null, ptr null, ptr {eq_sym}, ptr {hash_sym} \}"
+				)
+			}
+		}
+
+		emit_drop_glue_funcs(ctx, module, common_body)
+
+		l_syms := (0..module.list_elems.length()).map(
+			i => cgu_type_desc_sym(
+				module,
+				plan,
+				MIR_TY_LIST_BASE + (i.to_uint32() or 0),
+			)
+		)
+		var l_order = (0..module.list_elems.length()).map(i => i)
+
+		l_order.sort(
+			(a, b) => {
+				cmp := l_syms[a].compare(l_syms[b])
+				if cmp != 0 { return cmp } return a - b
+			}
+		)
+
+		for li in l_order {
+			td_raw := l_syms[li]
+			if defined_tds.contains(td_raw) { continue }
+
+			defined_tds.add(td_raw.clone())
+
+			ed := ctx_type_desc_sym(ctx, module, module.list_elems[li])
+			common_body.append(
+				f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 24, i32 8, i32 7, i32 0, ptr {ed}, ptr null, ptr null, ptr null, ptr null, ptr null \}"
+			)
+		}
+
+		m_syms := (0..module.map_keys.length()).map(
+			i => cgu_type_desc_sym(
+				module,
+				plan,
+				MIR_TY_MAP_BASE + (i.to_uint32() or 0),
+			)
+		)
+		var m_order = (0..module.map_keys.length()).map(i => i)
+
+		m_order.sort(
+			(a, b) => {
+				cmp := m_syms[a].compare(m_syms[b])
+				if cmp != 0 { return cmp } return a - b
+			}
+		)
+
+		for mi in m_order {
+			td_raw := m_syms[mi]
+			if defined_tds.contains(td_raw) { continue }
+
+			defined_tds.add(td_raw.clone())
+
+			kd := ctx_type_desc_sym(ctx, module, module.map_keys[mi])
+			vd := ctx_type_desc_sym(ctx, module, module.map_vals[mi])
+			common_body.append(
+				f"@{td_raw} = unnamed_addr constant %MsTypeDesc \{ i32 56, i32 8, i32 8, i32 0, ptr {kd}, ptr {vd}, ptr null, ptr null, ptr null, ptr null \}"
+			)
+		}
+
+		var shape_types = List[UInt32]()
+		var seen_shapes = Set[String]()
+
+		for sf in module.funcs {
+			for si in 0..sf.ops.length() {
+				if sf.ops[si] != MOP_CALL { continue }
+
+				callee := module.funcs[sf.a[si].to_int()]
+				if not callee.is_extern { continue }
+				if not takes_shape(described_kinds(module, callee.name)) { continue }
+
+				st := shape_type_of(module, callee, sf.tys[si])
+				ssym := ctx_shape_sym(ctx, module, st)
+
+				if not seen_shapes.contains(ssym) {
+					seen_shapes.add(ssym)
+					shape_types.append(st)
+				}
+			}
+		}
+
+		shape_types.sort(
+			(a, b) => {
+				sa := ctx_shape_sym(ctx, module, a)
+				sb := ctx_shape_sym(ctx, module, b)
+				cmp := sa.compare(sb)
+				if cmp != 0 { return cmp } return a.to_int() - b.to_int()
+			}
+		)
+
+		var ctors = Map[UInt32, Bool]()
+		for st in shape_types {
+			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, common_body)
+		}
+
+		var seen_jtc = Set[String]()
+		for ct in ctors.keys() {
+			seen_jtc.add(ctx_tree_ctor_sym(ctx, module, ct))
+		}
+
+		for sf in module.funcs {
+			for si in 0..sf.ops.length() {
+				if sf.ops[si] != MOP_CALL { continue }
+
+				callee := module.funcs[sf.a[si].to_int()]
+				if not callee.is_extern { continue }
+
+				kinds := described_kinds(module, callee.name)
+				is_tree := (
+					mir_is_result(sf.tys[si])
+					and native_symbol(
+						callee.name
+					) == "msstd_json_decode"
+					and is_json_tree(
+						module,
+						mir_result_ok(module, sf.tys[si]),
+					)
+				)
+				if not is_tree and not kinds.contains(
+					NS_TREE_CTOR
+				) { continue }
+
+				t := mir_result_ok(module, sf.tys[si])
+				jsym := ctx_tree_ctor_sym(ctx, module, t)
+				if seen_jtc.contains(jsym) { continue }
+
+				seen_jtc.add(jsym)
+				ctors[t] = true
+				tree_ctor_ir(module, t, ctx, common_body)
+			}
+		}
+
+		if not ctors.is_empty() {
+			common_body.append(
+				"declare i8 @msstd_json_parse_tree(ptr, i8, i64, i8, i64, i8, i64, ptr, ptr, ptr, ptr)"
+			)
+		}
+	}
+
+	emit_iface_vtables(ctx, module, common_body)
+
+	if module.uses_runtime {
+		// Index every candidate type so worklist-driven `@ms_td_*` definitions cover
+		// nullables, results, functions, promises, and void.
+		var sym_to_ty = Map[String, UInt32]()
+		var visited = Set[UInt32]()
+		register_td_candidate(module, plan, MIR_TY_VOID, sym_to_ty, visited)
+
+		for f in module.funcs {
+			register_td_candidate(module, plan, f.ret_type, sym_to_ty, visited)
+			for lt in f.local_types {
+				register_td_candidate(module, plan, lt, sym_to_ty, visited)
+			}
+			for ty in f.tys {
+				register_td_candidate(module, plan, ty, sym_to_ty, visited)
+			}
+
+			for i in 0..f.ops.length() {
+				op := f.ops[i]
+				if (
+					op == MOP_BOX_COPY_DEEP
+					or op == MOP_BOX_COPY_SHALLOW
+					or op == MOP_ENV_CLONE
+				) {
+					register_td_candidate(module, plan, f.b[i], sym_to_ty, visited)
+				}
+			}
+		}
+
+		for et in module.list_elems {
+			register_td_candidate(module, plan, et, sym_to_ty, visited)
+		}
+		for kt in module.map_keys {
+			register_td_candidate(module, plan, kt, sym_to_ty, visited)
+		}
+		for vt in module.map_vals {
+			register_td_candidate(module, plan, vt, sym_to_ty, visited)
+		}
+		for pt in module.promise_inners {
+			register_td_candidate(module, plan, pt, sym_to_ty, visited)
+		}
+		for ot in opt_descs.keys() {
+			register_td_candidate(module, plan, ot, sym_to_ty, visited)
+		}
+
+		var pending = List[String]()
+		var queued = Set[String]()
+
+		for s in all_referenced_tds.values() {
+			if not defined_tds.contains(s) and not queued.contains(s) {
+				queued.add(s.clone())
+				pending.append(s.clone())
+			}
+		}
+
+		for s in scan_prefixed_syms(common_body.join("\n"), "@ms_td_") {
+			if not defined_tds.contains(s) and not queued.contains(s) {
+				queued.add(s.clone())
+				pending.append(s.clone())
+			}
+		}
+
+		pending.sort((a, b) => a.compare(b))
+
+		var need_slot_eq_hash = false
+		var pi = 0
+
+		while pi < pending.length() {
+			sym := pending[pi]
+			pi += 1
+			if defined_tds.contains(sym) { continue }
+
+			defined_tds.add(sym.clone())
+
+			ty := sym_to_ty.get(sym)
+			if ty == null { continue }
+
+			before := common_body.length()
+			if emit_type_desc_named(ctx, module, ty, f"@{sym}", true, common_body) {
+				need_slot_eq_hash = true
+			}
+
+			fresh := (before..common_body.length()).map(k => common_body[k].clone())
+
+			for ns in scan_prefixed_syms(fresh.join("\n"), "@ms_td_") {
+				if not defined_tds.contains(ns) and not queued.contains(ns) {
+					queued.add(ns.clone())
+					pending.append(ns)
+				}
+			}
+		}
+
+		if need_slot_eq_hash {
+			common_body.append("declare i1 @ms_slot_equal(ptr, ptr, ptr)")
+			common_body.append("declare i64 @ms_slot_hash(ptr, ptr)")
+		}
+	}
+
+	if plan.main_idx >= 0 {
+		main_ret := module.funcs[plan.main_idx].ret_type
+		if module.uses_runtime and dbg_on {
+			common_body.append("@ms_tables = external constant i8")
+		}
+
+		if module.uses_runtime and mir_is_result(main_ret) {
+			common_body.append(
+				"@.ms_err_prefix = private unnamed_addr constant [7 x i8] c\"error: \""
+			)
+			common_body.append(
+				"@.ms_err_nl = private unnamed_addr constant [1 x i8] c\"\\0A\""
+			)
+		}
+
+		emit_entry_point(ctx, module, main_ret, dbg_on, common_body)
+
+		if dbg_on {
+			(
+				dbg
+				.func_entries
+				.append(
+					"  %MsFuncEntry { ptr @ms_entry_thunk, i32 0, i32 0, i32 0, i32 0 }"
+				)
+			)
+			(
+				dbg.func_entries.append(
+					"  %MsFuncEntry { ptr @main, i32 0, i32 0, i32 0, i32 0 }"
+				)
+			)
+		}
+	}
+
+	common_text := common_body.join("\n")
+	var lines = List[String]()
+	emit_llvm_prelude_decls(module.uses_runtime, lines)
+
+	common_libc_alloc := (
+		not module.uses_runtime
+		and (
+			common_text.contains(f"@{alloc_fn(module)}(")
+			or common_text.contains(f"@{free_fn(module)}(")
+		)
+	)
+
+	if common_libc_alloc {
+		lines.append("declare ptr @malloc(i64)")  // allocator: the libc fallback of a program without the runtime
+		lines.append("declare void @free(ptr)")  // allocator: the libc fallback of a program without the runtime
+	}
+
+	var all_s = (0..module.structs.length()).map(i => i)
+
+	all_s.sort(
+		(a, b) => {
+			cmp := plan.struct_ir_names[a].compare(plan.struct_ir_names[b])
+			if cmp != 0 { return cmp } return a - b
+		}
+	)
+
+	var all_e = (0..module.enums.length()).map(i => i)
+
+	all_e.sort(
+		(a, b) => {
+			cmp := plan.enum_ir_names[a].compare(plan.enum_ir_names[b])
+			if cmp != 0 { return cmp } return a - b
+		}
+	)
+
+	emit_cgu_type_defs(ctx, module, all_s, all_e, lines)
+
+	for sym in scan_prefixed_syms(common_text, "@ms_fn_") {
+		f_idx := sym_to_fidx.get(sym)
+		if f_idx != null {
+			emit_mir_func_decl(ctx, module, f_idx, lines)
+		}
+	}
+
+	lines.append("")
+	lines.extend(common_body)
+	if dbg_on {
+		emit_debug_tables_and_cu(
+			module,
+			dbg,
+			f"@{common_cgu.table_symbol}",
+			false,
+			[],
+			"__ms_common",
+			lines,
+		)
+	}
+	lines.append(f"!{INVARIANT_NODE} = !\{\}")
+	lines.append(f"!{LIKELY_NODE} = !\{!\"branch_weights\", i32 2000, i32 1\}")
+	return lines.join("\n")
+}
+
+// Emits LLVM IR for every CGU in `plan` plus the ABI 4 `@ms_tables` aggregator unit.
+export fn emit_llvm_cgus(module MirModule, plan MirCguPlan) LlvmCguOutputs {
+	if not plan.multi or plan.cgus.length() <= 1 {
+		return LlvmCguOutputs(
+			cgu_irs: [emit_llvm_ir(module)],
+			tables_set_ir: "",
+			table_symbols: [],
+		)
+	}
+
+	ctx := emit_ctx_multi(plan)
+	dbg_on := module.uses_runtime and not module.source_files.is_empty()
+	var sym_to_fidx = Map[String, Int]()
+
+	for i in 0..plan.fn_symbols.length() {
+		sym := plan.fn_symbols[i]
+		if not sym.is_empty() and not sym_to_fidx.contains(sym) {
+			sym_to_fidx[sym.clone()] = i
+		}
+	}
+
+	var all_referenced_tds = Set[String]()
+	worker_irs := (1..plan.cgus.length()).map(
+		ci => emit_worker_cgu_ir(
+			ctx,
+			module,
+			plan,
+			plan.cgus[ci],
+			sym_to_fidx,
+			dbg_on,
+			all_referenced_tds,
+		)
+	)
+	common_ir := emit_common_cgu_ir(
+		ctx,
+		module,
+		plan,
+		plan.cgus[0],
+		sym_to_fidx,
+		all_referenced_tds,
+		dbg_on,
+	)
+	var cgu_irs = [common_ir]
+	cgu_irs.extend(worker_irs)
+	if not dbg_on {
+		return LlvmCguOutputs(cgu_irs: cgu_irs, tables_set_ir: "", table_symbols: [])
+	}
+
+	var table_syms = List[String]()
+	var ts_lines = List[String]()
+	var ptrs = List[String]()
+
+	for cgu in plan.cgus {
+		table_syms.append(cgu.table_symbol.clone())
+		ts_lines.append(f"@{cgu.table_symbol} = external constant i8")
+		ptrs.append(f"ptr @{cgu.table_symbol}")
+	}
+
+	n := table_syms.length()
+	ts_lines.append(
+		f"@ms_tables = constant \{ i32, i32, [{n} x ptr] \} \{ i32 4, i32 {n}, [{n} x ptr] [ {ptrs.join(", ")} ] \}"
+	)
+	return LlvmCguOutputs(
+		cgu_irs: cgu_irs,
+		tables_set_ir: ts_lines.join("\n"),
+		table_symbols: table_syms,
+	)
 }
 
 fn inline_str_const(s String) String {
@@ -5406,10 +6569,16 @@ fn emit_float_cmp(body String, var lines List[String], sym, ty String) Void {
 
 // The sort of each (element type, comparator code) a `list.sort_cmp` of a closure built
 // in the same function asks for.
-fn emit_generated_sorts(module MirModule, var lines List[String]) Void {
+fn emit_generated_sorts(
+	ctx EmitCtx,
+	module MirModule,
+	func_indices List[Int],
+	var lines List[String],
+) Void {
 	var done = Set[String]()
 
-	for f in module.funcs {
+	for fi in func_indices {
+		f := module.funcs[fi]
 		if f.is_extern or f.blocks.is_empty() { continue }
 
 		for blk in f.blocks {
@@ -5421,8 +6590,8 @@ fn emit_generated_sorts(module MirModule, var lines List[String]) Void {
 				if f.ops[cv] != MOP_CLOSURE { continue }
 
 				et := list_elem_ty(module, f.tys[f.a[i].to_int()])
-				g := f.a[cv]
-				k := f"{et}.{g}"
+				g := f.a[cv].to_int()
+				k := ctx_sort_key(ctx, module, et, g)
 				if done.contains(k) { continue }
 
 				done.add(k.clone())
@@ -5432,8 +6601,8 @@ fn emit_generated_sorts(module MirModule, var lines List[String]) Void {
 				emit_unwinding_address(prelude)
 				emit_sort_functions(
 					k,
-					llvm_ty(module, et),
-					f"@ms_fn_{module.funcs[g.to_int()].name}",
+					llvm_ty_ctx(ctx, module, et),
+					ctx_fn_sym(ctx, module, g),
 					prelude,
 					alloc_fn(module),
 					free_fn(module),
@@ -5446,17 +6615,26 @@ fn emit_generated_sorts(module MirModule, var lines List[String]) Void {
 
 // For each list element type, the function the runtime sort calls with the compare
 // closure: it loads the two elements and calls `compare(a, b)`.
-fn emit_sort_thunks(module MirModule, body String, var lines List[String]) Void {
-	var done = Set[UInt32]()
+fn emit_sort_thunks(
+	ctx EmitCtx,
+	module MirModule,
+	body String,
+	var lines List[String],
+) Void {
+	if not body.contains("@.sortcmp.") { return }
+
+	var done = Set[String]()
 
 	for et in module.list_elems {
-		if et == MIR_TY_VOID or done.contains(et) { continue }
-		if not refers_to(body, f"@.sortcmp.{et}") { continue }
+		if et == MIR_TY_VOID { continue }
 
-		done.add(et)
+		sym := ctx_sort_cmp_sym(ctx, module, et)
+		if done.contains(sym) or not refers_to(body, sym) { continue }
 
-		ety := llvm_ty(module, et)
-		lines.append(f"define internal i64 @.sortcmp.{et}(ptr %env, ptr %a, ptr %b) \{")
+		done.add(sym.clone())
+
+		ety := llvm_ty_ctx(ctx, module, et)
+		lines.append(f"define internal i64 {sym}(ptr %env, ptr %a, ptr %b) \{")
 		lines.append("  %fp = load ptr, ptr %env")
 		lines.append("  %epp = getelementptr i8, ptr %env, i64 8")
 		lines.append("  %ep_raw = load ptr, ptr %epp")
@@ -5473,6 +6651,8 @@ fn emit_sort_thunks(module MirModule, body String, var lines List[String]) Void 
 
 // A helper is defined only when the code above refers to it.
 fn emit_scalar_cmps(body String, var lines List[String]) Void {
+	if not body.contains("@.ms_cmp_") { return }
+
 	emit_int_cmp(body, lines, "@.ms_cmp_i8", "i8", "slt", "sgt")
 	emit_int_cmp(body, lines, "@.ms_cmp_i16", "i16", "slt", "sgt")
 	emit_int_cmp(body, lines, "@.ms_cmp_i32", "i32", "slt", "sgt")
@@ -5490,6 +6670,7 @@ fn refers_to(body, sym String) Bool {
 }
 
 fn emit_drop_slot(
+	ctx EmitCtx,
 	module MirModule,
 	ty UInt32,
 	ptr_expr,
@@ -5507,15 +6688,15 @@ fn emit_drop_slot(
 	}
 
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
-		ed := type_desc_sym(list_elem_ty(module, ty))
+		ed := ctx_type_desc_sym(ctx, module, list_elem_ty(module, ty))
 		lines.append(f"  call void @msrt_list_drop(ptr {ptr_expr}, ptr {ed})")
 		return
 	}
 
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_PROMISE_BASE {
 		mi := map_or_set_idx(ty)
-		kd := type_desc_sym(module.map_keys[mi])
-		vd := type_desc_sym(module.map_vals[mi])
+		kd := ctx_type_desc_sym(ctx, module, module.map_keys[mi])
+		vd := ctx_type_desc_sym(ctx, module, module.map_vals[mi])
 		lines.append(f"  call void @msrt_map_drop(ptr {ptr_expr}, ptr {kd}, ptr {vd})")
 		return
 	}
@@ -5526,8 +6707,10 @@ fn emit_drop_slot(
 
 		if st.is_iface {
 			idrop := f"__iface_drop_{si}"
-			if has_mir_func(module, idrop) {
-				lines.append(f"  call void @ms_fn_{idrop}(ptr {ptr_expr})")
+			if ctx_has_mir_func(ctx, module, idrop) {
+				lines.append(
+					f"  call void {ctx_fn_sym_by_name(ctx, idrop)}(ptr {ptr_expr})"
+				)
 			}
 		} else if st.is_word {
 			lines.append(f"  %dw_{uid} = load ptr, ptr {ptr_expr}")
@@ -5538,15 +6721,17 @@ fn emit_drop_slot(
 			lines.append(f"  br label %dwd_{uid}")
 			lines.append(f"dwd_{uid}:")
 		} else if struct_needs_drop(module, si) {
-			lines.append(f"  call void @.drop_struct.{si}(ptr {ptr_expr})")
+			lines.append(f"  call void {ctx_drop_struct_sym(ctx, si)}(ptr {ptr_expr})")
 		}
 
 		return
 	}
 
 	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE {
-		if has_mir_func(module, "__fn_slot_drop") {
-			lines.append(f"  call void @ms_fn___fn_slot_drop(ptr {ptr_expr})")
+		if ctx_has_mir_func(ctx, module, "__fn_slot_drop") {
+			lines.append(
+				f"  call void {ctx_fn_sym_by_name(ctx, "__fn_slot_drop")}(ptr {ptr_expr})"
+			)
 		}
 		return
 	}
@@ -5554,7 +6739,7 @@ fn emit_drop_slot(
 	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
 		if enum_needs_drop(module, ei) {
-			lines.append(f"  call void @.drop_enum.{ei}(ptr {ptr_expr})")
+			lines.append(f"  call void {ctx_drop_enum_sym(ctx, ei)}(ptr {ptr_expr})")
 		}
 		return
 	}
@@ -5571,20 +6756,20 @@ fn emit_drop_slot(
 			lines.append(f"  %nz_{uid} = icmp ne ptr %nb_{uid}, null")
 			lines.append(f"  br i1 %nz_{uid}, label %nr_{uid}, label %nd_{uid}")
 			lines.append(f"nr_{uid}:")
-			emit_drop_slot(module, inner, f"%nb_{uid}", f"{uid}_n", lines)
+			emit_drop_slot(ctx, module, inner, f"%nb_{uid}", f"{uid}_n", lines)
 			lines.append(f"  call void @{free_fn(module)}(ptr %nb_{uid})")
 			lines.append(f"  br label %nd_{uid}")
 			lines.append(f"nd_{uid}:")
 			return
 		}
 
-		nt := llvm_ty(module, ty)
+		nt := llvm_ty_ctx(ctx, module, ty)
 		lines.append(f"  %nt_{uid} = getelementptr {nt}, ptr {ptr_expr}, i32 0, i32 0")
 		lines.append(f"  %nh_{uid} = load i1, ptr %nt_{uid}")
 		lines.append(f"  br i1 %nh_{uid}, label %nr_{uid}, label %nd_{uid}")
 		lines.append(f"nr_{uid}:")
 		lines.append(f"  %nv_{uid} = getelementptr {nt}, ptr {ptr_expr}, i32 0, i32 1")
-		emit_drop_slot(module, inner, f"%nv_{uid}", f"{uid}_n", lines)
+		emit_drop_slot(ctx, module, inner, f"%nv_{uid}", f"{uid}_n", lines)
 		lines.append(f"  br label %nd_{uid}")
 		lines.append(f"nd_{uid}:")
 		return
@@ -5597,7 +6782,7 @@ fn emit_drop_slot(
 		err_d := type_needs_drop(module, err_ty)
 		if not ok_d and not err_d { return }
 
-		rt := llvm_ty(module, ty)
+		rt := llvm_ty_ctx(ctx, module, ty)
 		lines.append(f"  %rt_{uid} = getelementptr {rt}, ptr {ptr_expr}, i32 0, i32 0")
 		lines.append(f"  %ro_{uid} = load i1, ptr %rt_{uid}")
 		lines.append(f"  br i1 %ro_{uid}, label %rok_{uid}, label %rer_{uid}")
@@ -5607,7 +6792,7 @@ fn emit_drop_slot(
 			lines.append(
 				f"  %rv_{uid} = getelementptr {rt}, ptr {ptr_expr}, i32 0, i32 1"
 			)
-			emit_drop_slot(module, ok_ty, f"%rv_{uid}", f"{uid}_ok", lines)
+			emit_drop_slot(ctx, module, ok_ty, f"%rv_{uid}", f"{uid}_ok", lines)
 		}
 
 		lines.append(f"  br label %rd_{uid}")
@@ -5617,7 +6802,7 @@ fn emit_drop_slot(
 			lines.append(
 				f"  %re_{uid} = getelementptr {rt}, ptr {ptr_expr}, i32 0, i32 2"
 			)
-			emit_drop_slot(module, err_ty, f"%re_{uid}", f"{uid}_er", lines)
+			emit_drop_slot(ctx, module, err_ty, f"%re_{uid}", f"{uid}_er", lines)
 		}
 
 		lines.append(f"  br label %rd_{uid}")
@@ -5669,11 +6854,34 @@ fn emit_glue_copy_shim(shim_sym, target_sym String, var lines List[String]) Void
 	lines.append("}")
 }
 
-fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
-	for si in 0..module.structs.length() {
+fn emit_drop_glue_funcs(ctx EmitCtx, module MirModule, var lines List[String]) Void {
+	var emitted_drops = Set[String]()
+	var emitted_copies = Set[String]()
+	var s_order = (0..module.structs.length()).map(i => i)
+
+	if ctx.multi {
+		s_names := (0..module.structs.length()).map(
+			i => ctx_struct_name(ctx, module, i)
+		)
+
+		s_order.sort(
+			(a, b) => {
+				cmp := s_names[a].compare(s_names[b])
+				if cmp != 0 { return cmp } return a - b
+			}
+		)
+	}
+
+	for si in s_order {
 		st := module.structs[si]
 		if st.is_iface or st.is_word or not struct_needs_drop(module, si) { continue }
 
+		sname := ctx_struct_name(ctx, module, si)
+		dsym := ctx_drop_struct_sym(ctx, si)
+		cstem := if ctx.multi { sname.clone() } else { f"{si}" }
+		csym := f"@.copy_struct.{cstem}"
+		cgrow := f"@.copy_struct_grow.{cstem}"
+		dlink := if ctx.multi { "" } else { "internal " }
 		rec := (
 			module.uses_runtime
 			and type_is_recursive(
@@ -5686,69 +6894,84 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		} else {
 			""
 		}
-		lines.append(f"define internal void @.drop_struct.{si}(ptr %slot){attrs} \{")
-		if rec {
-			emit_glue_drop_stack_check(f"@.drop_struct.{si}", "%slot", lines)
+
+		if not emitted_drops.contains(dsym) {
+			emitted_drops.add(dsym.clone())
+			lines.append(f"define {dlink}void {dsym}(ptr %slot){attrs} \{")
+			if rec {
+				emit_glue_drop_stack_check(dsym, "%slot", lines)
+			}
+
+			for fi in 0..st.field_types.length() {
+				if struct_field_unowned(st, fi) { continue }
+
+				ft := st.field_types[fi]
+				if not type_needs_drop(module, ft) { continue }
+
+				lines.append(
+					f"  %f{fi} = getelementptr %struct.{sname}, ptr %slot, i32 0, i32 {fi}"
+				)
+				emit_drop_slot(ctx, module, ft, f"%f{fi}", f"s_{cstem}_{fi}", lines)
+			}
+
+			lines.append("  ret void")
+			lines.append("}")
 		}
 
-		for fi in 0..st.field_types.length() {
-			if struct_field_unowned(st, fi) { continue }
+		if not emitted_copies.contains(csym) {
+			emitted_copies.add(csym.clone())
+			lines.append(f"define internal void {csym}(ptr %src, ptr %dst){attrs} \{")
+			if rec {
+				emit_glue_copy_stack_check(cgrow, lines)
+			}
+			lines.append(f"  %whole = load %struct.{sname}, ptr %src")
+			lines.append(f"  store %struct.{sname} %whole, ptr %dst")
 
-			ft := st.field_types[fi]
-			if not type_needs_drop(module, ft) { continue }
+			for fi in 0..st.field_types.length() {
+				if struct_field_unowned(st, fi) { continue }
 
-			lines.append(
-				f"  %f{fi} = getelementptr %struct.{st.name}, ptr %slot, i32 0, i32 {fi}"
-			)
-			emit_drop_slot(module, ft, f"%f{fi}", f"s{si}_{fi}", lines)
-		}
+				ft := st.field_types[fi]
+				if not type_needs_drop(module, ft) { continue }
 
-		lines.append("  ret void")
-		lines.append("}")
+				lines.append(
+					f"  %cs{fi} = getelementptr %struct.{sname}, ptr %src, i32 0, i32 {fi}"
+				)
+				lines.append(
+					f"  %cd{fi} = getelementptr %struct.{sname}, ptr %dst, i32 0, i32 {fi}"
+				)
+				lines.append(
+					f"  call void @msrt_slot_copy(ptr {ctx_type_desc_sym(ctx, module, ft)}, ptr %cs{fi}, ptr %cd{fi})"
+				)
+			}
 
-		// A copy is bitwise except for what a field owns, which its own descriptor
-		// copies.
-		lines.append(
-			f"define internal void @.copy_struct.{si}(ptr %src, ptr %dst){attrs} \{"
-		)
-		if rec {
-			emit_glue_copy_stack_check(f"@.copy_struct_grow.{si}", lines)
-		}
-		lines.append(f"  %whole = load %struct.{st.name}, ptr %src")
-		lines.append(f"  store %struct.{st.name} %whole, ptr %dst")
-
-		for fi in 0..st.field_types.length() {
-			if struct_field_unowned(st, fi) { continue }
-
-			ft := st.field_types[fi]
-			if not type_needs_drop(module, ft) { continue }
-
-			lines.append(
-				f"  %cs{fi} = getelementptr %struct.{st.name}, ptr %src, i32 0, i32 {fi}"
-			)
-			lines.append(
-				f"  %cd{fi} = getelementptr %struct.{st.name}, ptr %dst, i32 0, i32 {fi}"
-			)
-			lines.append(
-				f"  call void @msrt_slot_copy(ptr {type_desc_sym(ft)}, ptr %cs{fi}, ptr %cd{fi})"
-			)
-		}
-
-		lines.append("  ret void")
-		lines.append("}")
-		if rec {
-			emit_glue_copy_shim(
-				f"@.copy_struct_grow.{si}",
-				f"@.copy_struct.{si}",
-				lines,
-			)
+			lines.append("  ret void")
+			lines.append("}")
+			if rec {
+				emit_glue_copy_shim(cgrow, csym, lines)
+			}
 		}
 	}
 
-	for ei in 0..module.enums.length() {
+	var e_order = (0..module.enums.length()).map(i => i)
+
+	if ctx.multi {
+		e_names := (0..module.enums.length()).map(i => ctx_enum_name(ctx, module, i))
+
+		e_order.sort(
+			(a, b) => {
+				cmp := e_names[a].compare(e_names[b])
+				if cmp != 0 { return cmp } return a - b
+			}
+		)
+	}
+
+	for ei in e_order {
 		if not enum_needs_drop(module, ei) { continue }
 
 		en := module.enums[ei]
+		ename := ctx_enum_name(ctx, module, ei)
+		edsym := ctx_drop_enum_sym(ctx, ei)
+		edlink := if ctx.multi { "" } else { "internal " }
 		erec := (
 			module.uses_runtime
 			and type_is_recursive(
@@ -5761,113 +6984,144 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 		} else {
 			""
 		}
-		lines.append(f"define internal void @.drop_enum.{ei}(ptr %slot){eattrs} \{")
-		if erec {
-			emit_glue_drop_stack_check(f"@.drop_enum.{ei}", "%slot", lines)
-		}
 
-		// A boxed enum's slot holds the block's address, and dropping frees the block.
-		// A value that ends in another block of its own kind (a list-shaped tree) is
-		// dropped in a loop along that last field, so its depth does not use the stack.
-		var base = "%slot"
-		foffs := if en.boxed { boxed_field_offsets(module, en) } else { [] }
-
-		if en.boxed {
-			lines.append("  %cur = alloca ptr")
-			lines.append("  %first = load ptr, ptr %slot")
-			lines.append("  store ptr %first, ptr %cur")
-			lines.append("  br label %loop")
-			lines.append("loop:")
-			lines.append("  %blk = load ptr, ptr %cur")
-			lines.append("  %isnull = icmp eq ptr %blk, null")
-			lines.append("  br i1 %isnull, label %done, label %live")
-			lines.append("live:")
-			base = "%blk"
-		}
-
-		lines.append(f"  %tp = getelementptr %enum.{en.name}, ptr {base}, i32 0, i32 0")
-		lines.append("  %tag = load i32, ptr %tp")
-		lines.append("  switch i32 %tag, label %done [")
-		for ci in 0..en.case_names.length() {
-			lines.append(f"    i32 {ci}, label %c{ci}")
-		}
-		lines.append("  ]")
-
-		for ci in 0..en.case_names.length() {
-			lines.append(f"c{ci}:")
-
-			start := en.case_flat_offsets[ci].to_int()
-			end := if ci + 1 < en.case_flat_offsets.length() {
-				en.case_flat_offsets[ci + 1].to_int()
-			} else {
-				en.flat_field_types.length()
-			}
-			ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
-			tail := if en.boxed and end > start and en.flat_field_types[end - 1] == ety {
-				end - 1
-			} else {
-				-1
+		if not emitted_drops.contains(edsym) {
+			emitted_drops.add(edsym.clone())
+			lines.append(f"define {edlink}void {edsym}(ptr %slot){eattrs} \{")
+			if erec {
+				emit_glue_drop_stack_check(edsym, "%slot", lines)
 			}
 
-			for fi in start..end {
-				ft := en.flat_field_types[fi]
-				if fi == tail or not type_needs_drop(module, ft) { continue }
+			// A boxed enum's slot holds the block's address, and dropping frees the
+			// block. A value that ends in another block of its own kind (a list-shaped
+			// tree) is dropped in a loop along that last field, so its depth does not
+			// use the stack.
+			var base = "%slot"
+			foffs := if en.boxed { boxed_field_offsets(module, en) } else { [] }
 
-				if en.boxed {
-					lines.append(
-						f"  %ef{fi} = getelementptr i8, ptr {base}, i64 {foffs[fi]}"
-					)
+			if en.boxed {
+				lines.append("  %cur = alloca ptr")
+				lines.append("  %first = load ptr, ptr %slot")
+				lines.append("  store ptr %first, ptr %cur")
+				lines.append("  br label %loop")
+				lines.append("loop:")
+				lines.append("  %blk = load ptr, ptr %cur")
+				lines.append("  %isnull = icmp eq ptr %blk, null")
+				lines.append("  br i1 %isnull, label %done, label %live")
+				lines.append("live:")
+				base = "%blk"
+			}
+
+			lines.append(
+				f"  %tp = getelementptr %enum.{ename}, ptr {base}, i32 0, i32 0"
+			)
+			lines.append("  %tag = load i32, ptr %tp")
+			lines.append("  switch i32 %tag, label %done [")
+			for ci in 0..en.case_names.length() {
+				lines.append(f"    i32 {ci}, label %c{ci}")
+			}
+			lines.append("  ]")
+
+			for ci in 0..en.case_names.length() {
+				lines.append(f"c{ci}:")
+
+				start := en.case_flat_offsets[ci].to_int()
+				end := if ci + 1 < en.case_flat_offsets.length() {
+					en.case_flat_offsets[ci + 1].to_int()
 				} else {
-					lines.append(
-						f"  %ef{fi} = getelementptr %enum.{en.name}, ptr {base}, i32 0, i32 {fi + 1}"
-					)
+					en.flat_field_types.length()
+				}
+				ety := MIR_TY_ENUM_BASE + (ei.to_uint32() or 0)
+				tail := if en.boxed and end > start and en.flat_field_types[end - 1] == ety {
+					end - 1
+				} else {
+					-1
 				}
 
-				emit_drop_slot(module, ft, f"%ef{fi}", f"e{ei}_{fi}", lines)
+				for fi in start..end {
+					ft := en.flat_field_types[fi]
+					if fi == tail or not type_needs_drop(module, ft) { continue }
+
+					if en.boxed {
+						lines.append(
+							f"  %ef{fi} = getelementptr i8, ptr {base}, i64 {foffs[fi]}"
+						)
+					} else {
+						lines.append(
+							f"  %ef{fi} = getelementptr %enum.{ename}, ptr {base}, i32 0, i32 {fi + 1}"
+						)
+					}
+
+					emit_drop_slot(ctx, module, ft, f"%ef{fi}", f"e{ei}_{fi}", lines)
+				}
+
+				if tail >= 0 {
+					lines.append(
+						f"  %tl{ci} = getelementptr i8, ptr {base}, i64 {foffs[tail]}"
+					)
+					lines.append(f"  %nx{ci} = load ptr, ptr %tl{ci}")
+					lines.append(f"  store ptr %nx{ci}, ptr %cur")
+					lines.append(f"  call void @{free_fn(module)}(ptr {base})")
+					lines.append("  br label %loop")
+				} else if en.boxed and end > start {
+					lines.append(f"  call void @{free_fn(module)}(ptr {base})")
+					lines.append("  br label %done")
+				} else {
+					lines.append("  br label %done")
+				}
 			}
 
-			if tail >= 0 {
-				lines.append(
-					f"  %tl{ci} = getelementptr i8, ptr {base}, i64 {foffs[tail]}"
-				)
-				lines.append(f"  %nx{ci} = load ptr, ptr %tl{ci}")
-				lines.append(f"  store ptr %nx{ci}, ptr %cur")
-				lines.append(f"  call void @{free_fn(module)}(ptr {base})")
-				lines.append("  br label %loop")
-			} else if en.boxed and end > start {
-				lines.append(f"  call void @{free_fn(module)}(ptr {base})")
-				lines.append("  br label %done")
-			} else {
-				lines.append("  br label %done")
-			}
+			lines.append("done:")
+			lines.append("  ret void")
+			lines.append("}")
 		}
 
-		lines.append("done:")
-		lines.append("  ret void")
-		lines.append("}")
-		emit_enum_copy(module, ei, erec, lines)
+		ecstem := if ctx.multi { ename.clone() } else { f"{ei}" }
+		ecsym := f"@.copy_enum.{ecstem}"
+
+		if not emitted_copies.contains(ecsym) {
+			emitted_copies.add(ecsym.clone())
+			emit_enum_copy(ctx, module, ei, erec, lines)
+		}
 	}
 }
 
 // Copies the field in `src` of type `ty` into `dst` through the type's own descriptor.
-fn emit_field_copy(ty UInt32, src, dst String, var lines List[String]) Void {
+fn emit_field_copy(
+	ctx EmitCtx,
+	module MirModule,
+	ty UInt32,
+	src,
+	dst String,
+	var lines List[String],
+) Void {
 	lines.append(
-		f"  call void @msrt_slot_copy(ptr {type_desc_sym(ty)}, ptr {src}, ptr {dst})"
+		f"  call void @msrt_slot_copy(ptr {ctx_type_desc_sym(ctx, module, ty)}, ptr {src}, ptr {dst})"
 	)
 }
 
 // The copy of a value of enum `ei`: what its payloads own is copied by their
 // descriptors, and a boxed enum gets a block of its own.
-fn emit_enum_copy(module MirModule, ei Int, rec Bool, var lines List[String]) Void {
+fn emit_enum_copy(
+	ctx EmitCtx,
+	module MirModule,
+	ei Int,
+	rec Bool,
+	var lines List[String],
+) Void {
 	en := module.enums[ei]
+	ename := ctx_enum_name(ctx, module, ei)
+	ecstem := if ctx.multi { ename.clone() } else { f"{ei}" }
+	ecsym := f"@.copy_enum.{ecstem}"
+	ecgrow := f"@.copy_enum_grow.{ecstem}"
 	attrs := if rec {
 		" nounwind noinline \"frame-pointer\"=\"non-leaf\""
 	} else {
 		""
 	}
-	lines.append(f"define internal void @.copy_enum.{ei}(ptr %src, ptr %dst){attrs} \{")
+	lines.append(f"define internal void {ecsym}(ptr %src, ptr %dst){attrs} \{")
 	if rec {
-		emit_glue_copy_stack_check(f"@.copy_enum_grow.{ei}", lines)
+		emit_glue_copy_stack_check(ecgrow, lines)
 	}
 
 	foffs := if en.boxed { boxed_field_offsets(module, en) } else { [] }
@@ -5884,11 +7138,11 @@ fn emit_enum_copy(module MirModule, ei Int, rec Bool, var lines List[String]) Vo
 		lines.append("live:")
 		from = "%first"
 	} else {
-		lines.append(f"  %whole = load %enum.{en.name}, ptr %src")
-		lines.append(f"  store %enum.{en.name} %whole, ptr %dst")
+		lines.append(f"  %whole = load %enum.{ename}, ptr %src")
+		lines.append(f"  store %enum.{ename} %whole, ptr %dst")
 	}
 
-	lines.append(f"  %tp = getelementptr %enum.{en.name}, ptr {from}, i32 0, i32 0")
+	lines.append(f"  %tp = getelementptr %enum.{ename}, ptr {from}, i32 0, i32 0")
 	lines.append("  %tag = load i32, ptr %tp")
 	lines.append("  switch i32 %tag, label %done [")
 	for ci in 0..en.case_names.length() {
@@ -5935,14 +7189,14 @@ fn emit_enum_copy(module MirModule, ei Int, rec Bool, var lines List[String]) Vo
 				lines.append(f"  %cd{fi} = getelementptr i8, ptr {to}, i64 {foffs[fi]}")
 			} else {
 				lines.append(
-					f"  %cs{fi} = getelementptr %enum.{en.name}, ptr {from}, i32 0, i32 {fi + 1}"
+					f"  %cs{fi} = getelementptr %enum.{ename}, ptr {from}, i32 0, i32 {fi + 1}"
 				)
 				lines.append(
-					f"  %cd{fi} = getelementptr %enum.{en.name}, ptr {to}, i32 0, i32 {fi + 1}"
+					f"  %cd{fi} = getelementptr %enum.{ename}, ptr {to}, i32 0, i32 {fi + 1}"
 				)
 			}
 
-			emit_field_copy(ft, f"%cs{fi}", f"%cd{fi}", lines)
+			emit_field_copy(ctx, module, ft, f"%cs{fi}", f"%cd{fi}", lines)
 		}
 
 		lines.append("  br label %done")
@@ -5952,14 +7206,20 @@ fn emit_enum_copy(module MirModule, ei Int, rec Bool, var lines List[String]) Vo
 	lines.append("  ret void")
 	lines.append("}")
 	if rec {
-		emit_glue_copy_shim(f"@.copy_enum_grow.{ei}", f"@.copy_enum.{ei}", lines)
+		emit_glue_copy_shim(ecgrow, ecsym, lines)
 	}
 }
 
 // The copy of a nullable or result value: the payload that is present is copied by its
 // descriptor.
-fn emit_option_copy(module MirModule, ty UInt32, var lines List[String]) Void {
-	lines.append(f"define internal void @.copy_t.{ty}(ptr %src, ptr %dst) \{")
+fn emit_option_copy(
+	ctx EmitCtx,
+	module MirModule,
+	ty UInt32,
+	tstem String,
+	var lines List[String],
+) Void {
+	lines.append(f"define internal void @.copy_t.{tstem}(ptr %src, ptr %dst) \{")
 
 	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
@@ -5974,14 +7234,14 @@ fn emit_option_copy(module MirModule, ty UInt32, var lines List[String]) Void {
 			lines.append("  ret void")
 			lines.append("live:")
 			lines.append(f"  %nb = call ptr @{alloc_fn(module)}(i64 {size})")
-			emit_field_copy(inner, "%blk", "%nb", lines)
+			emit_field_copy(ctx, module, inner, "%blk", "%nb", lines)
 			lines.append("  store ptr %nb, ptr %dst")
 			lines.append("  ret void")
 			lines.append("}")
 			return
 		}
 
-		nt := llvm_ty(module, ty)
+		nt := llvm_ty_ctx(ctx, module, ty)
 		lines.append(f"  %whole = load {nt}, ptr %src")
 		lines.append(f"  store {nt} %whole, ptr %dst")
 		lines.append(f"  %ft = getelementptr {nt}, ptr %src, i32 0, i32 0")
@@ -5990,7 +7250,7 @@ fn emit_option_copy(module MirModule, ty UInt32, var lines List[String]) Void {
 		lines.append("some:")
 		lines.append(f"  %vs = getelementptr {nt}, ptr %src, i32 0, i32 1")
 		lines.append(f"  %vd = getelementptr {nt}, ptr %dst, i32 0, i32 1")
-		emit_field_copy(inner, "%vs", "%vd", lines)
+		emit_field_copy(ctx, module, inner, "%vs", "%vd", lines)
 		lines.append("  br label %done")
 		lines.append("done:")
 		lines.append("  ret void")
@@ -6000,7 +7260,7 @@ fn emit_option_copy(module MirModule, ty UInt32, var lines List[String]) Void {
 
 	ok_ty := mir_result_ok(module, ty)
 	err_ty := mir_result_err(module, ty)
-	rt := llvm_ty(module, ty)
+	rt := llvm_ty_ctx(ctx, module, ty)
 	lines.append(f"  %whole = load {rt}, ptr %src")
 	lines.append(f"  store {rt} %whole, ptr %dst")
 	lines.append(f"  %ft = getelementptr {rt}, ptr %src, i32 0, i32 0")
@@ -6011,7 +7271,7 @@ fn emit_option_copy(module MirModule, ty UInt32, var lines List[String]) Void {
 	if type_needs_drop(module, ok_ty) {
 		lines.append(f"  %os = getelementptr {rt}, ptr %src, i32 0, i32 1")
 		lines.append(f"  %od = getelementptr {rt}, ptr %dst, i32 0, i32 1")
-		emit_field_copy(ok_ty, "%os", "%od", lines)
+		emit_field_copy(ctx, module, ok_ty, "%os", "%od", lines)
 	}
 
 	lines.append("  br label %done")
@@ -6020,7 +7280,7 @@ fn emit_option_copy(module MirModule, ty UInt32, var lines List[String]) Void {
 	if type_needs_drop(module, err_ty) {
 		lines.append(f"  %es = getelementptr {rt}, ptr %src, i32 0, i32 2")
 		lines.append(f"  %ed = getelementptr {rt}, ptr %dst, i32 0, i32 2")
-		emit_field_copy(err_ty, "%es", "%ed", lines)
+		emit_field_copy(ctx, module, err_ty, "%es", "%ed", lines)
 	}
 
 	lines.append("  br label %done")
@@ -6032,7 +7292,7 @@ fn emit_option_copy(module MirModule, ty UInt32, var lines List[String]) Void {
 // Defines the `@.desc_t.N` descriptors the code names: the types `type_desc_sym` has no
 // fixed descriptor for. The runtime lays maps, lists and sets out from these, so each
 // holds the type's true size, alignment and drop.
-fn emit_type_descs(module MirModule, var lines List[String]) Void {
+fn emit_type_descs(ctx EmitCtx, module MirModule, var lines List[String]) Void {
 	var done = Set[UInt32]()
 	var start = 0
 	var need_slot_eq_hash = false
@@ -6048,7 +7308,7 @@ fn emit_type_descs(module MirModule, var lines List[String]) Void {
 			if done.contains(ty) { continue }
 
 			done.add(ty)
-			if emit_type_desc(module, ty, lines) {
+			if emit_type_desc(ctx, module, ty, lines) {
 				need_slot_eq_hash = true
 			}
 		}
@@ -6072,14 +7332,20 @@ fn leading_number(text String) UInt32 {
 	return (digits.parse_int() or 0).to_uint32() or 0
 }
 
-fn emit_opt_eq_hash(module MirModule, ty UInt32, var lines List[String]) Bool {
+fn emit_opt_eq_hash(
+	ctx EmitCtx,
+	module MirModule,
+	ty UInt32,
+	tstem String,
+	var lines List[String],
+) Bool {
 	inner := ty - MIR_TY_NULLABLE_BASE
 	boxed := is_boxed_opt(module, ty)
-	inner_desc := type_desc_sym(inner)
+	inner_desc := ctx_type_desc_sym(ctx, module, inner)
 	inner_lay := layout_of(module, inner)
 	al := if inner_lay.align > 1 { inner_lay.align } else { 1 }
 	payload_off := ((1 + al - 1) / al) * al
-	lines.append(f"define internal i8 @.eq_t.{ty}(ptr %a, ptr %b) \{")
+	lines.append(f"define internal i8 @.eq_t.{tstem}(ptr %a, ptr %b) \{")
 
 	if boxed {
 		lines.append("  %pa = load ptr, ptr %a")
@@ -6131,7 +7397,7 @@ fn emit_opt_eq_hash(module MirModule, ty UInt32, var lines List[String]) Bool {
 	}
 
 	lines.append("}")
-	lines.append(f"define internal i64 @.hash_t.{ty}(ptr %a) \{")
+	lines.append(f"define internal i64 @.hash_t.{tstem}(ptr %a) \{")
 
 	if boxed {
 		lines.append("  %p = load ptr, ptr %a")
@@ -6166,8 +7432,20 @@ fn emit_opt_eq_hash(module MirModule, ty UInt32, var lines List[String]) Bool {
 	return boxed or inner != MIR_TY_VOID
 }
 
-fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Bool {
+fn emit_type_desc_named(
+	ctx EmitCtx,
+	module MirModule,
+	ty UInt32,
+	sym String,
+	external Bool,
+	var lines List[String],
+) Bool {
 	lay := layout_of(module, ty)
+	tstem := if external {
+		sym.slice(1, sym.length())
+	} else {
+		f"{ty}"
+	}
 	var drop = "ptr null"
 	var copy = "ptr null"
 	var eq = "ptr null"
@@ -6176,18 +7454,20 @@ fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Bool {
 	var used_slot_rt = false
 
 	if type_needs_drop(module, ty) {
-		lines.append(f"define internal void @.drop_t.{ty}(ptr %slot) \{")
-		emit_drop_slot(module, ty, "%slot", f"t{ty}", lines)
+		lines.append(f"define internal void @.drop_t.{tstem}(ptr %slot) \{")
+		emit_drop_slot(ctx, module, ty, "%slot", f"t_{tstem}", lines)
 		lines.append("  ret void")
 		lines.append("}")
-		drop = f"ptr @.drop_t.{ty}"
+		drop = f"ptr @.drop_t.{tstem}"
 		kind = 10
 
 		if ty >= MIR_TY_RESULT_BASE {
-			emit_option_copy(module, ty, lines)
-			copy = f"ptr @.copy_t.{ty}"
+			emit_option_copy(ctx, module, ty, tstem, lines)
+			copy = f"ptr @.copy_t.{tstem}"
 		} else if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE {
-			lines.append(f"define internal void @.copy_t.{ty}(ptr %src, ptr %dst) \{")
+			lines.append(
+				f"define internal void @.copy_t.{tstem}(ptr %src, ptr %dst) \{"
+			)
 			lines.append("  %fp = load i64, ptr %src")
 			lines.append("  store i64 %fp, ptr %dst")
 			lines.append("  %es = getelementptr i8, ptr %src, i64 8")
@@ -6213,20 +7493,30 @@ fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Bool {
 			lines.append("  store i64 %ec, ptr %ed")
 			lines.append("  ret void")
 			lines.append("}")
-			copy = f"ptr @.copy_t.{ty}"
+			copy = f"ptr @.copy_t.{tstem}"
 		}
 	}
 
 	if ty >= MIR_TY_NULLABLE_BASE {
-		used_slot_rt = emit_opt_eq_hash(module, ty, lines)
-		eq = f"ptr @.eq_t.{ty}"
-		hash = f"ptr @.hash_t.{ty}"
+		used_slot_rt = emit_opt_eq_hash(ctx, module, ty, tstem, lines)
+		eq = f"ptr @.eq_t.{tstem}"
+		hash = f"ptr @.hash_t.{tstem}"
 	}
 
+	linkage := if external { "" } else { "private " }
 	lines.append(
-		f"@.desc_t.{ty} = private unnamed_addr constant %MsTypeDesc \{ i32 {lay.size}, i32 {lay.align}, i32 {kind}, i32 0, ptr null, ptr null, {drop}, {copy}, {eq}, {hash} \}"
+		f"{sym} = {linkage}unnamed_addr constant %MsTypeDesc \{ i32 {lay.size}, i32 {lay.align}, i32 {kind}, i32 0, ptr null, ptr null, {drop}, {copy}, {eq}, {hash} \}"
 	)
 	return used_slot_rt
+}
+
+fn emit_type_desc(
+	ctx EmitCtx,
+	module MirModule,
+	ty UInt32,
+	var lines List[String],
+) Bool {
+	return emit_type_desc_named(ctx, module, ty, f"@.desc_t.{ty}", false, lines)
 }
 
 // Declarations of the LLVM intrinsics `emit_scalar_op` calls.

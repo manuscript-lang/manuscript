@@ -114,7 +114,7 @@ export fn rt_declare(var rt ClRt, name String, params List[UInt32], ret UInt32) 
 
 // The function the runtime sort calls to compare two elements of type `ty` through a
 // compare closure; its body is `emit_sort_thunk_bodies`.
-export fn sort_thunk(var rt ClRt, ty UInt32) UInt32 {
+export fn sort_thunk(var rt ClRt, ty UInt32, sym_override String = "") UInt32 {
 	found := rt.sort_thunks.get(ty)
 	if found != null { return found }
 
@@ -124,12 +124,13 @@ export fn sort_thunk(var rt ClRt, ty UInt32) UInt32 {
 	ms_cl_sig_param(rt.c, sig, CL_I64, CL_EXT_NONE)
 	ms_cl_sig_ret(rt.c, sig, CL_I64, CL_EXT_NONE)
 
-	fid := ms_cl_declare_func(rt.c, f".sortcmp.{ty}", sig, CL_LOCAL)
+	sym := if sym_override.is_empty() { f".sortcmp.{ty}" } else { sym_override.clone() }
+	fid := ms_cl_declare_func(rt.c, sym, sig, CL_LOCAL)
 	rt.sort_thunks[ty] = fid
 	return fid
 }
 
-export fn cl_rt_new(c UInt64, uses_runtime Bool) ClRt {
+export fn cl_rt_new(c UInt64, uses_runtime Bool, declare_helpers Bool = true) ClRt {
 	var rt = ClRt(
 		c: c,
 		funcs: Map[String, UInt32](),
@@ -143,7 +144,7 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool) ClRt {
 	)
 	rt.exit_id = rt_declare(rt, "exit", [CL_I32], CL_NO_RET)
 
-	if uses_runtime {
+	if uses_runtime and declare_helpers {
 		sig := ms_cl_sig_new(c)
 		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
@@ -385,6 +386,8 @@ export fn emit_srcloc_span(
 	start,
 	end UInt32,
 	scope UInt32 = 0,
+	use_file_map Bool = false,
+	file_map Map[Int, Int] = Map[Int, Int](),
 ) Void {
 	if file == 0 and start == 0 and end == 0 {
 		ms_cl_srcloc(b, 4294967295, 0, 0)
@@ -396,6 +399,19 @@ export fn emit_srcloc_span(
 	if fi >= tables.length() or tables[fi].starts.is_empty() {
 		ms_cl_srcloc(b, 4294967295, 0, 0)
 		return
+	}
+
+	var out_file = file
+
+	if use_file_map {
+		mapped := file_map.get(fi)
+
+		if mapped == null {
+			ms_cl_srcloc(b, 4294967295, 0, 0)
+			return
+		}
+
+		out_file = mapped.to_uint32() or 0
 	}
 
 	starts := tables[fi].starts
@@ -413,7 +429,7 @@ export fn emit_srcloc_span(
 	}
 
 	line := (lo + 1).to_uint32() or 1
-	ms_cl_srcloc(b, file, line, scope)
+	ms_cl_srcloc(b, out_file, line, scope)
 }
 
 export fn emit_cmp_str_body(b UInt64, var rt ClRt) String? {

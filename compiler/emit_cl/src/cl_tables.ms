@@ -7,12 +7,22 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	CL_EXPORT,
+	CL_IMPORT,
 	CL_RELOC_DATA,
 	CL_RELOC_FUNC,
+	ms_cl_declare_data,
 	ms_cl_define_data,
+	ms_cl_error,
+	ms_cl_finish,
+	ms_cl_free,
 	ms_cl_func_info,
 	ms_cl_func_ranges,
+	ms_cl_last_error,
+	ms_cl_load,
+	ms_cl_new,
 	ms_cl_wait from "./cl_ffi.ms",
+	MirCgu from "@mir/cgu.ms",
 	display_fn_name,
 	display_source_file,
 	is_trace_hidden_adapter from "@mir/display.ms",
@@ -80,16 +90,28 @@ export type ClTablesBlob {
 	addends List[Int]
 }
 
-export fn build_tables_blob(
+export fn build_tables_blob_for(
 	module MirModule,
 	defined List[Int],
 	fn_ids List[UInt32],
 	data_id UInt32,
 	sizes List[Int],
 	ranges List[List[UInt32]],
+	use_file_map Bool,
+	local_files List[Int],
+	file_map Map[Int, Int],
 ) ClTablesBlob {
 	var strings = List[UInt8]()
-	files := module.source_files.map(p => intern(strings, display_source_file(p)))
+	files := if use_file_map {
+		local_files.map(
+			gfi => intern(
+				strings,
+				display_source_file(module.source_files[gfi]),
+			)
+		)
+	} else {
+		module.source_files.map(p => intern(strings, display_source_file(p)))
+	}
 	var names = List[Int]()
 	var nlines = 0
 	var scope_entries = List[ScopeEntry]()
@@ -139,7 +161,15 @@ export fn build_tables_blob(
 
 			name_off := intern(strings, display_fn_name(sc.name))
 			fi := sc.file.to_int()
-			file_off := if fi >= 0 and fi < files.length() { files[fi] } else { NO_FILE }
+			var file_off = NO_FILE
+
+			if use_file_map {
+				lfi := file_map.get(fi)
+				if lfi != null and lfi < files.length() { file_off = files[lfi] }
+			} else if fi >= 0 and fi < files.length() {
+				file_off = files[fi]
+			}
+
 			mapped_parent := if parent >= 0 and parent < smap.length() {
 				smap[parent]
 			} else {
@@ -229,15 +259,18 @@ export fn build_tables_blob(
 		addends.append(0)
 		put_u32(blob, at + 8, sizes[n])
 		put_u32(blob, at + 12, names[n])
-		put_u32(
-			blob,
-			at + 16,
-			if f.span.file.to_int() < files.length() {
-				files[f.span.file.to_int()]
-			} else {
-				NO_FILE
-			}
-		)
+
+		var fn_file_off = NO_FILE
+		gfi := f.span.file.to_int()
+
+		if use_file_map {
+			lfi := file_map.get(gfi)
+			if lfi != null and lfi < files.length() { fn_file_off = files[lfi] }
+		} else if gfi < files.length() {
+			fn_file_off = files[gfi]
+		}
+
+		put_u32(blob, at + 16, fn_file_off)
 		put_u32(
 			blob,
 			at + 20,
@@ -289,6 +322,25 @@ export fn build_tables_blob(
 	return ClTablesBlob(blob, offs, kinds, targets, addends)
 }
 
+export fn build_tables_blob(
+	module MirModule,
+	defined List[Int],
+	fn_ids List[UInt32],
+	data_id UInt32,
+	sizes List[Int],
+	ranges List[List[UInt32]],
+) ClTablesBlob => build_tables_blob_for(
+	module,
+	defined,
+	fn_ids,
+	data_id,
+	sizes,
+	ranges,
+	false,
+	[],
+	Map[Int, Int](),
+)
+
 // Whether `f` belongs in the Cranelift fault symbol table: excludes externs, empty
 // declarations, and compiler-generated `__fnref_*`/`__bm_*` adapters. Stack-check
 // stubs (`tail_callee >= 0`) stay in the table with line 0 so deep recursion skips
@@ -333,4 +385,104 @@ export fn define_tables(
 		built.targets,
 		built.addends,
 	)
+}
+
+// Defines the exported per-CGU `MsTables` blob using CGU-local file indices.
+export fn define_tables_for(
+	c UInt64,
+	module MirModule,
+	cgu MirCgu,
+	fn_ids List[UInt32],
+	data_id UInt32,
+) Void {
+	_w := ms_cl_wait(c)
+	defined := cgu.func_indices.filter(i => include_in_fault_tables(module.funcs[i]))
+	var sizes = List[Int]()
+	var ranges = List[List[UInt32]]()
+
+	for i in defined {
+		info := ms_cl_func_info(c, fn_ids[i])
+		sizes.append(info[1].to_int() or 0)
+		ranges.append(ms_cl_func_ranges(c, fn_ids[i]))
+	}
+
+	built := build_tables_blob_for(
+		module,
+		defined,
+		fn_ids,
+		data_id,
+		sizes,
+		ranges,
+		true,
+		cgu.local_files,
+		cgu.file_map,
+	)
+	size := built.blob.length().to_uint32() or 0
+	ms_cl_define_data(
+		c,
+		data_id,
+		Bytes(built.blob),
+		size,
+		8,
+		built.offs,
+		built.kinds,
+		built.targets,
+		built.addends,
+	)
+}
+
+// Emits a tiny object file exporting `ms_tables` (ABI 4 `MsTableSet`) referencing
+// every CGU's exported `ms_tables_<cgu_id>` symbol.
+export fn emit_cl_tables_set(library String, table_syms List[String]) Bytes! {
+	if ms_cl_load(library) != 0 {
+		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
+	}
+
+	c := ms_cl_new("", ["opt_level", "threads"], ["none", "1"])
+	if c == 0 {
+		return error(Error(f"cranelift init failed: {ms_cl_error(0)}"))
+	}
+
+	set_id := ms_cl_declare_data(c, "ms_tables", CL_EXPORT, false, false)
+	count := table_syms.length()
+	blob_size := 8 + count * 8
+	var blob = [0.to_uint8() or 0].repeated(blob_size)
+	put_u32(blob, 0, 4)
+	put_u32(blob, 4, count)
+
+	var offs = List[UInt32]()
+	var kinds = List[UInt32]()
+	var targets = List[UInt32]()
+	var addends = List[Int]()
+
+	for i in 0..count {
+		item := ms_cl_declare_data(c, table_syms[i], CL_IMPORT, false, false)
+		offs.append((8 + i * 8).to_uint32() or 0)
+		kinds.append(CL_RELOC_DATA)
+		targets.append(item)
+		addends.append(0)
+	}
+
+	ms_cl_define_data(
+		c,
+		set_id,
+		Bytes(blob),
+		blob_size.to_uint32() or 0,
+		8,
+		offs,
+		kinds,
+		targets,
+		addends,
+	)
+
+	obj := ms_cl_finish(c)
+
+	if obj.is_empty() {
+		err := ms_cl_error(c)
+		ms_cl_free(c)
+		return error(Error(f"cranelift tables_set failed: {err}"))
+	}
+
+	ms_cl_free(c)
+	return ok(obj)
 }

@@ -275,12 +275,14 @@ fn probe_str_define(sym String) List[String] {
 	return out
 }
 
-// The definitions of every probe the module's lookups call.
-export fn probe_definitions(module MirModule) List[String] {
-	var seen = Map[String, Bool]()
-	var out = List[String]()
+// The definitions of every probe called by the functions at `func_indices`, sorted by
+// probe symbol name for deterministic CGU output.
+export fn probe_definitions_for(module MirModule, func_indices List[Int]) List[String] {
+	var seen = Set[String]()
 
-	for f in module.funcs {
+	for fi in func_indices {
+		f := module.funcs[fi]
+
 		for i in 0..f.ops.length() {
 			op := f.ops[i]
 			if (
@@ -291,12 +293,21 @@ export fn probe_definitions(module MirModule) List[String] {
 			) { continue }
 
 			sym := probe_sym(module, f.tys[f.a[i].to_int()])
-			if sym.is_empty() or seen.contains(sym) { continue }
-
-			seen[sym.clone()] = true
-			out.extend(probe_define(sym))
+			if not sym.is_empty() { seen.add(sym) }
 		}
 	}
 
+	var syms = seen.values()
+	syms.sort((a, b) => a.compare(b))
+
+	var out = List[String]()
+	for sym in syms {
+		out.extend(probe_define(sym))
+	}
 	return out
 }
+
+// The definitions of every probe the module's lookups call.
+export fn probe_definitions(module MirModule) List[String] => (
+	probe_definitions_for(module, (0..module.funcs.length()).map(i => i))
+)

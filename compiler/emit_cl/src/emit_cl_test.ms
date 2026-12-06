@@ -31,7 +31,12 @@ import (
 	ms_cl_load,
 	ms_cl_new from "./cl_ffi.ms",
 	build_line_table from "./cl_rt.ms",
-	emit_cranelift_object, emit_cranelift_object_with_debug from "./emit_cl.ms",
+	emit_cl_tables_set from "./cl_tables.ms",
+	emit_cl_cgu,
+	emit_cl_common_cgu,
+	emit_cranelift_object,
+	emit_cranelift_object_with_debug from "./emit_cl.ms",
+	build_cgu_plan from "@mir/cgu.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -772,4 +777,99 @@ test "inline enum uses 8-byte discriminant layout matching LLVM and MsShape" {
 	expect_equal(lay.offsets[0], 0)?
 	expect_equal(lay.offsets[1], 8)?
 	expect_equal(lay.offsets[2], 16)?
+}
+
+test "emit_cl_cgu keeps unaffected per-file object byte-identical across edits and reordering" {
+	env := environment().get_or(Map[String, String]())
+	cl_lib := (
+		env.get("MS_CRANELIFT")
+		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+	)
+	if cl_lib == "" { return }
+
+	fn build_two_file(swap Bool, b_val Int) MirModule {
+		fa_idx := if swap { 1 } else { 0 }
+		fb_idx := if swap { 0 } else { 1 }
+		files := if swap { ["src/b.ms", "src/a.ms"] } else { ["src/a.ms", "src/b.ms"] }
+		var fa = mir_func_new(f"m{fa_idx}__helper", false, 1, [MIR_TY_INT], MIR_TY_INT)
+		var spa = fa.spans[0].clone()
+		spa.file = fa_idx.to_uint32() or 0
+		spa.start = 0
+		spa.end = 10
+		fa.span = spa.clone()
+
+		abb := fa.new_block()
+		p0 := fa.emit(abb, MOP_LOCAL_LOAD, MIR_TY_INT, 0, 0, spa.clone())
+		c1 := fa.emit(abb, MOP_ICONST, MIR_TY_INT, fa.add_int(1), 0, spa.clone())
+		sum := fa.emit(abb, MOP_ADD_CHK, MIR_TY_INT, p0, c1, spa.clone())
+		fa.terminate(abb, MOP_RET, sum, 0, spa.clone())
+
+		var fb = mir_func_new(f"m{fb_idx}__entry_b", false, 0, [], MIR_TY_INT)
+		var spb = fb.spans[0].clone()
+		spb.file = fb_idx.to_uint32() or 0
+		spb.start = 0
+		spb.end = 10
+		fb.span = spb.clone()
+
+		bbb := fb.new_block()
+		bv := fb.emit(bbb, MOP_ICONST, MIR_TY_INT, fb.add_int(b_val), 0, spb.clone())
+		ex := fb.push_extra(1)
+		_ea := fb.push_extra(bv)
+		callee_idx := if swap { 1 } else { 0 }
+		res := fb.emit(
+			bbb,
+			MOP_CALL,
+			MIR_TY_INT,
+			callee_idx.to_uint32() or 0,
+			ex,
+			spb.clone(),
+		)
+		fb.terminate(bbb, MOP_RET, res, 0, spb.clone())
+
+		var fm = mir_func_new("main", false, 0, [], MIR_TY_INT)
+		var spm = fm.spans[0].clone()
+		spm.file = fb_idx.to_uint32() or 0
+		spm.start = 12
+		spm.end = 20
+		fm.span = spm.clone()
+
+		mbb := fm.new_block()
+		mex := fm.push_extra(0)
+		b_idx := if swap { 0 } else { 1 }
+		mv := fm.emit(
+			mbb,
+			MOP_CALL,
+			MIR_TY_INT,
+			b_idx.to_uint32() or 0,
+			mex,
+			spm.clone(),
+		)
+		fm.terminate(mbb, MOP_RET, mv, 0, spm.clone())
+
+		funcs := if swap { [fb, fa, fm] } else { [fa, fb, fm] }
+		return MirModule(
+			funcs: funcs,
+			uses_runtime: true,
+			source_files: files,
+			source_line_starts: [[0, 12], [0, 12]],
+		)
+	}
+
+	m1 := build_two_file(false, 41)
+	p1 := build_cgu_plan(m1, true)
+	m2 := build_two_file(true, 99)
+	p2 := build_cgu_plan(m2, true)
+	common1 := emit_cl_common_cgu(cl_lib, m1, p1)?
+	cgu_a1 := emit_cl_cgu(cl_lib, m1, p1, 1, "/tmp", m1.source_files, [])?
+	cgu_b1 := emit_cl_cgu(cl_lib, m1, p1, 2, "/tmp", m1.source_files, [])?
+	tset1 := emit_cl_tables_set(
+		cl_lib,
+		[p1.cgus[1].table_symbol.clone(), p1.cgus[2].table_symbol.clone()],
+	)?
+	cgu_a2 := emit_cl_cgu(cl_lib, m2, p2, 1, "/tmp", m2.source_files, [])?
+	expect_true(common1.length() > 100)?
+	expect_true(cgu_a1.length() > 100)?
+	expect_true(cgu_b1.length() > 100)?
+	expect_true(tset1.length() > 64)?
+	expect_true(cgu_a1 == cgu_a2)?
 }

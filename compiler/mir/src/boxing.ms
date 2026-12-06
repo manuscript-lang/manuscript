@@ -76,12 +76,41 @@ fn var Walk.reaches(module MirModule, ty UInt32) Bool {
 	return false
 }
 
-// For each enum of `module`, whether it contains itself by value. Linear in the type
-// graph for each enum, and decided once.
+// Resolves any leading `m<mi>__` module-index prefix to `<source_file>::<rest>` so
+// boxing decisions are independent of module load order.
+fn canonical_type_sort_key(module MirModule, name String) String {
+	if name.starts_with("m") {
+		sep := name.index_of("__")
+
+		if sep != null and sep > 1 {
+			mi := name.slice(1, sep).parse_int()
+
+			if mi != null and mi >= 0 and mi < module.source_files.length() {
+				rest := name.slice(sep + 2, name.length())
+				return f"{module.source_files[mi]}::{rest}"
+			}
+		}
+	}
+
+	return name.clone()
+}
+
+// For each enum of `module`, whether it contains itself by value. Decided in canonical
+// alphabetical order so mutually recursive enums break on the same edge regardless of
+// declaration or module order.
 export fn boxed_enums(module MirModule) List[Bool] {
 	var boxed = module.enums.map(_e => false)
+	var order = (0..module.enums.length()).map(i => i)
+	keys := module.enums.map(e => canonical_type_sort_key(module, e.name))
 
-	for idx in 0..module.enums.length() {
+	order.sort(
+		(a, b) => {
+			cmp := keys[a].compare(keys[b])
+			if cmp != 0 { return cmp } return a - b
+		}
+	)
+
+	for idx in order {
 		var walk = Walk(
 			target: idx,
 			boxed: boxed.clone(),
@@ -167,18 +196,38 @@ fn opt_contains_itself(module MirModule, inner UInt32, decided List[UInt32]) Boo
 }
 
 // The inner types whose optional contains itself by value, tried structs first and then
-// enums, in order. When two optionals reach each other, the first one tried is boxed.
+// enums, in canonical alphabetical order. When two optionals reach each other, the
+// first in canonical order is boxed regardless of declaration or module order.
 export fn boxed_opts(module MirModule) List[UInt32] {
 	var decided = List[UInt32]()
+	var sorder = (0..module.structs.length()).map(i => i)
+	skeys := module.structs.map(s => canonical_type_sort_key(module, s.name))
 
-	for idx in 0..module.structs.length() {
+	sorder.sort(
+		(a, b) => {
+			cmp := skeys[a].compare(skeys[b])
+			if cmp != 0 { return cmp } return a - b
+		}
+	)
+
+	for idx in sorder {
 		inner := MIR_TY_STRUCT_BASE + (idx.to_uint32() or 0)
 		if opt_contains_itself(module, inner, decided) {
 			decided.append(inner)
 		}
 	}
 
-	for idx in 0..module.enums.length() {
+	var eorder = (0..module.enums.length()).map(i => i)
+	ekeys := module.enums.map(e => canonical_type_sort_key(module, e.name))
+
+	eorder.sort(
+		(a, b) => {
+			cmp := ekeys[a].compare(ekeys[b])
+			if cmp != 0 { return cmp } return a - b
+		}
+	)
+
+	for idx in eorder {
 		inner := MIR_TY_ENUM_BASE + (idx.to_uint32() or 0)
 		if opt_contains_itself(module, inner, decided) {
 			decided.append(inner)

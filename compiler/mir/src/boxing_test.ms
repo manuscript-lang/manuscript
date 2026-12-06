@@ -27,7 +27,7 @@ test "an optional that contains itself is boxed" {
 }
 
 // Two records that hold each other's optional: one of the two optionals is boxed, the
-// first tried, so the pair has a finite size.
+// first in canonical alphabetical order, regardless of declaration order.
 test "a cycle through two records boxes one optional" {
 	a := MIR_TY_STRUCT_BASE
 	b := MIR_TY_STRUCT_BASE + 1
@@ -37,4 +37,12 @@ test "a cycle through two records boxes one optional" {
 		record("B", [MIR_TY_NULLABLE_BASE + a]),
 	]
 	expect_equal(boxed_opts(module), [a])?
+
+	// Reversed declaration order still boxes "A" (now at index 1).
+	var rev = MirModule(funcs: [])
+	rev.structs = [
+		record("B", [MIR_TY_NULLABLE_BASE + b]),
+		record("A", [MIR_TY_NULLABLE_BASE + a]),
+	]
+	expect_equal(boxed_opts(rev), [b])?
 }

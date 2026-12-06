@@ -18,6 +18,17 @@ export extern fn ms_llvm_shim_compile(
 	ir Bytes,
 ) Bytes
 
+export extern fn ms_llvm_shim_compile_batch(
+	library,
+	triple,
+	pipeline String,
+	codegen_level Int,
+	fast_codegen,
+	vectorize,
+	verify Bool,
+	irs List[Bytes],
+) List[Bytes]
+
 export extern fn ms_llvm_shim_error() String
 
 export fn compile_llvm_ir(
@@ -47,4 +58,34 @@ export fn compile_llvm_ir(
 	}
 
 	return ok(obj)
+}
+
+export fn compile_llvm_ir_batch(
+	library,
+	triple,
+	pipeline String,
+	codegen_level Int,
+	irs List[String],
+) List[Bytes]! {
+	if irs.is_empty() { return ok([]) }
+	if ms_llvm_shim_load(library) != 0 {
+		return error(Error(f"llvm load failed: {ms_llvm_shim_error()}"))
+	}
+
+	raw := irs.map(s => s.to_bytes())
+	objs := ms_llvm_shim_compile_batch(
+		library,
+		triple,
+		pipeline,
+		codegen_level,
+		false,
+		codegen_level >= 2,
+		false,
+		raw,
+	)
+	if objs.length() != irs.length() {
+		return error(Error(f"llvm batch compile failed: {ms_llvm_shim_error()}"))
+	}
+
+	return ok(objs)
 }
