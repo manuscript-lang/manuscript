@@ -4204,11 +4204,17 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		return self.func.emit(self.cur, MOP_MAP_UPDATE, TY_VOID, ptr_v, mex, span)
 	}
 
-	if tag == HK_MAP_GET or tag == HK_MAP_CONTAINS {
+	if tag == HK_MAP_GET {
 		mv := self.lower_expr(hir, hir.lhs(node))
 		kv := self.lower_expr(hir, hir.rhs(node))
-		op := if tag == HK_MAP_GET { MOP_MAP_GET } else { MOP_MAP_CONTAINS }
-		return self.func.emit(self.cur, op, ty, mv, kv, span)
+		res := self.func.emit(self.cur, MOP_MAP_GET, ty, mv, kv, span.clone())
+		return self.keep_copy(node, res, span)
+	}
+
+	if tag == HK_MAP_CONTAINS {
+		mv := self.lower_expr(hir, hir.lhs(node))
+		kv := self.lower_expr(hir, hir.rhs(node))
+		return self.func.emit(self.cur, MOP_MAP_CONTAINS, ty, mv, kv, span)
 	}
 
 	if (

@@ -301,7 +301,7 @@ test "zero-local function has reachable entry block and records FE_TEMP" {
 	expect_true(temps >= 1)?
 }
 
-test "allocating map get and list filter emit FE_TEMP when read" {
+test "borrowed map get skips FE_TEMP while list literal and list filter emit FE_TEMP when read" {
 	hir := checked("""
 		fn run(m Map[String, List[Int]], xs List[String]) Int {
 			a := (m.get("k") or []).length()
@@ -324,7 +324,7 @@ test "allocating map get and list filter emit FE_TEMP when read" {
 			if e.kind == FE_TEMP { temps += 1 }
 		}
 	}
-	expect_true(temps >= 3)?
+	expect_true(temps >= 2)?
 }
 
 test "nullable wrap of a field is a view while fresh and mutable bindings own" {
@@ -502,7 +502,7 @@ test "binding a capturing closure to a local does not emit FE_TEMP" {
 	expect_equal(temps, 0)?
 }
 
-test "Map.get binding and nullable-or own their cloned value instead of aliasing the map" {
+test "Map.get binding and nullable-or alias the map as views" {
 	hir := checked("""
 		fn run() Int {
 			var m = Map[String, String]()
@@ -524,13 +524,14 @@ test "Map.get binding and nullable-or own their cloned value instead of aliasing
 	)
 	expect_equal(flow.unhandled.length(), 0)?
 
+	m_idx := hir.funcs[run_idx].local_names.find_index(n => n == "m") or -1
 	got_idx := hir.funcs[run_idx].local_names.find_index(n => n == "got") or -1
 	a_idx := hir.funcs[run_idx].local_names.find_index(n => n == "a") or -1
-	expect_true(got_idx >= 0 and a_idx >= 0)?
+	expect_true(m_idx >= 0 and got_idx >= 0 and a_idx >= 0)?
 
 	facts := analyze(flow)
-	expect_equal(facts.alias[got_idx].to_int(), got_idx)?
-	expect_equal(facts.alias[a_idx].to_int(), a_idx)?
+	expect_equal(facts.alias[got_idx].to_int(), m_idx)?
+	expect_equal(facts.alias[a_idx].to_int(), m_idx)?
 }
 
 test "owned interface box and capturing closure populate owned_boxes and owned_closures" {

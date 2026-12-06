@@ -5,7 +5,7 @@ import (
 	BytesBuilder from "@std/bytes.ms",
 	parse from "@std/data/json.ms",
 
-	is_plain_scalar, probe_definitions, probe_sym from "./emit_probe.ms",
+	probe_definitions, probe_sym from "./emit_probe.ms",
 	emit_sort_functions from "./emit_sort.ms",
 	llvm_ty, map_or_set_idx, shape_table_ir, type_desc_sym from "./shape.ms",
 	MS_EXIT_ABORT,
@@ -1553,25 +1553,21 @@ fn emit_map_op(
 		lines.append(f"  %ma{id} = alloca %MsMap")
 		lines.append(f"  store %MsMap %v{a}, ptr %ma{id}")
 
-		probe := if is_plain_scalar(vt) { probe_sym(module, f.tys[a.to_int()]) } else { "" }
-		var found_from = f"%mo{id}"
+		probe := probe_sym(module, f.tys[a.to_int()])
+		lines.append(f"  %mk{id} = alloca {kty}")
+		lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
 
 		if probe.is_empty() {
-			lines.append(f"  %mk{id} = alloca {kty}")
-			lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
-			lines.append(f"  %mo{id} = alloca {vty}")
 			lines.append(
-				f"  %mf{id} = call i8 @msrt_map_get(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mk{id}, ptr %mo{id})"
+				f"  %mq{id} = call ptr @msrt_map_get_ptr(ptr %ma{id}, ptr {kd}, ptr {vd}, ptr %mk{id})"
 			)
-			lines.append(f"  %mb{id} = icmp ne i8 %mf{id}, 0")
 		} else {
-			lines.append(f"  %mk{id} = alloca {kty}")
-			lines.append(f"  store {kty} %v{b}, ptr %mk{id}")
 			lines.append(f"  %mq{id} = call ptr {probe}(ptr %ma{id}, ptr %mk{id})")
-			lines.append(f"  %mb{id} = icmp ne ptr %mq{id}, null")
-			found_from = f"%mq{id}"
 		}
 
+		lines.append(f"  %mb{id} = icmp ne ptr %mq{id}, null")
+
+		found_from := f"%mq{id}"
 		lines.append(f"  %mr{id} = alloca {oty}")
 		lines.append(f"  br i1 %mb{id}, label %mg_hit{id}, label %mg_miss{id}")
 		lines.append(f"mg_hit{id}:")
