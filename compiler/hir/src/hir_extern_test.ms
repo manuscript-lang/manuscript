@@ -29,7 +29,7 @@ fn check_single(src String) HirModule {
 	return check_project_hir(graph)
 }
 
-test "rejects generic extern type and extern type with fields" {
+test "rejects a generic extern type and accepts a C struct" {
 	hir_gen := check_single("extern type Handle[T]\n")
 	expect_equal(hir_gen.diags.length(), 1)?
 	expect_equal(hir_gen.diags[0].code, "MS3000")?
@@ -39,14 +39,8 @@ test "rejects generic extern type and extern type with fields" {
 	)?
 	expect_equal(hir_gen.diags[0].span.start, 0)?
 
-	hir_fields := check_single("extern type Handle {\n\tsize Int\n}\n")
-	expect_equal(hir_fields.diags.length(), 1)?
-	expect_equal(hir_fields.diags[0].code, "MS3000")?
-	expect_equal(
-		hir_fields.diags[0].message,
-		"extern type Handle has no fields; the native owns its payload, so remove the body and pair it with private externs and methods",
-	)?
-	expect_equal(hir_fields.diags[0].span.start, 0)?
+	hir_fields := check_single("extern type Pair {\n\tsize Int\n}\n")
+	expect_equal(hir_fields.diags.length(), 0)?
 }
 
 test "rejects reserved msrt_ and msstd_ extern symbols" {

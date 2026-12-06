@@ -304,7 +304,8 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret)
                          .params = mir_params,
                          .nparams = count,
                          .ret = ret,
-                         .role = (uint8_t)(sig != NULL && sig->keeps ? MR_KEEPS_SLOT : MR_NONE)};
+                         .role = (uint8_t)(sig != NULL && sig->keeps ? MR_KEEPS_SLOT : MR_NONE),
+                         .c_abi = ms_check_is_user_module(fn->cx->program, symbol->module)};
   return mir_extern_intern(fn->cx->module, &def);
 }
 

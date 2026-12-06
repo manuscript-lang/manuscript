@@ -152,6 +152,24 @@ bool emit_rt_direct(EmitCx *cx, MirTy type);
 bool emit_rt_scalar_option(EmitCx *cx, MirTy type);
 /* Whether extern `def` is a function of a C library (not the runtime's own, which takes a Float32 as a double). */
 bool emit_extern_is_c(const EmitCx *cx, const MirExtern *def);
+/* The name of the frame slot of argument `arg` of a call (`%p…` copies, `%x…` addresses), shared when calls share. */
+void emit_arg_slot_name(const EmitCx *cx, const MirInst *inst, char out[static 48], char prefix, uint32_t block,
+                        uint32_t index, uint32_t arg);
+/* Appends one argument of a runtime call: the leaves of `value` when `type` passes directly, else the address of the
+ * copy written to `area`. `c_float` passes a Float32 as a C `float`. */
+void emit_rt_argument(EmitCx *cx, MsStrBuild *args, MirTy type, MirValue value, const char *area, bool c_float);
+/* Widens the narrow result `%v<res>r` of a runtime call into `%v<res>`. */
+void emit_widen_rt_result(EmitCx *cx, MirValue res, const EmitLeafKind *kind);
+
+/* ---- calls of C functions that pass structs by value (emit_c_call.c) ---- */
+
+/* The bytes a C struct argument (or result) of extern `def` needs for its copy in C layout, 0 for none. `param` is the
+ * argument's index, or UINT32_MAX for the result. */
+uint32_t emit_c_slot_bytes(EmitCx *cx, const MirExtern *def, uint32_t param);
+/* `declare` for C function `def` when it passes a struct (true), else false. */
+bool emit_c_declare(EmitCx *cx, const MirExtern *def);
+/* A call of C function `inst` names when it passes a struct; `*done` is false (nothing written) otherwise. */
+bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_t index, bool *done);
 /* `typedesc`, `str`, `global.get`, `global.set`: the operations that name static data. */
 bool emit_data_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled);
 /* One definition per data symbol (`define`), or a declaration of it where another module defines it, preceded by a

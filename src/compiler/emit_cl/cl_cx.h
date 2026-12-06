@@ -121,6 +121,22 @@ bool clx_call_op(ClCx *cx, const MirInst *inst, bool *handled);
 void clx_frame_areas(ClCx *cx);
 /* The type a runtime function takes or returns a leaf in. */
 cl_type clx_rt_leaf_type(MirLeaf leaf, bool is_c);
+/* The shared result area, made when first needed. */
+cl_val clx_result_area(ClCx *cx);
+/* The copy slot of argument `arg` of a call: the shared one for its position, or a new one of `bytes`. */
+cl_val clx_arg_slot(ClCx *cx, const MirInst *inst, uint32_t arg, uint32_t bytes);
+/* Widens the narrow register `raw` a runtime or C function returned for `leaf`. */
+cl_val clx_widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c);
+
+/* ---- calls of C functions that pass structs by value (cl_c_call.c) ---- */
+
+/* The bytes the copy of argument `param` (UINT32_MAX: the result) of C function `def` needs in C layout, or 0 when it is
+ * not a C struct. */
+uint32_t clx_c_slot_bytes(ClCx *cx, const MirExtern *def, uint32_t param);
+/* The signature of C function `def` when it passes a struct (true), else false. */
+bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out);
+/* A call of the C function `inst` names when it passes a struct; `*done` is false (nothing built) otherwise. */
+bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done);
 
 /* Ends the current block with a check: when `condition` (an i8) holds the program calls fault function `post` with the
  * i64 `args` and leaves by the exit of the instruction being lowered, or ends when it has none; otherwise it

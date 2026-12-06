@@ -1,7 +1,7 @@
 ms_library(ms_mir compiler/mir
   SOURCES
     mir_pipeline.c mir_verify.c mir_verify_own.c mir_verify_types.c mir_verify_types_core.c mir_verify_types_data.c
-    mir_verify_types_ops.c mir_count_ops.c mir_depth.c
+    mir_verify_types_ops.c mir_count_ops.c mir_depth.c mir_c_abi.c
     mir_elab.c mir_elab_implicit.c mir_elab_state.c mir_elab_tags.c mir_elab_emit.c mir_elab_edge.c mir_elab_block.c mir_elab_chain.c
     mir_elab_close.c mir_hash.c mir_persist.c mir_print.c mir_print_func.c mir_print_ty.c mir_lower_ops.c
     mir_lower_ops_blocks.c mir_expand.c mir_expand_owned.c mir_tables.c mir_data.c mir_desc_glue.c mir_json_tree.c
@@ -70,7 +70,7 @@ ms_library(ms_llvm_shim compiler/llvm
 
 ms_library(ms_emit compiler/emit
   SOURCES
-    emit_leaf.c emit_memory.c emit_scalar.c emit_call.c emit_checked.c emit_record.c emit_term.c emit_narrow.c emit_func.c emit.c
+    emit_leaf.c emit_memory.c emit_scalar.c emit_call.c emit_c_call.c emit_checked.c emit_record.c emit_term.c emit_narrow.c emit_func.c emit.c
     emit_decl.c emit_entry.c emit_data.c emit_option.c emit_list.c emit_string.c emit_closure.c emit_iface.c
     emit_task.c emit_debug.c emit_units.c emit_hints.c emit_copies.c emit_dead.c emit_wide.c
     object.c asm_scan.c asm_tables.c
@@ -78,7 +78,7 @@ ms_library(ms_emit compiler/emit
 
 ms_library(ms_emit_cl compiler/emit_cl
   SOURCES
-    cranelift_inproc.c cl_leaf.c cl_mem.c cl_scalar.c cl_checked.c cl_call.c cl_branch.c cl_record.c cl_data.c cl_option.c cl_list.c cl_string.c cl_closure.c cl_iface.c cl_tables.c cl_func.c cl_module.c
+    cranelift_inproc.c cl_leaf.c cl_mem.c cl_scalar.c cl_checked.c cl_call.c cl_c_call.c cl_branch.c cl_record.c cl_data.c cl_option.c cl_list.c cl_string.c cl_closure.c cl_iface.c cl_tables.c cl_func.c cl_module.c
   LINK ms_mir ms_base)
 
 ms_library(ms_cranelift_shim compiler/emit_cl

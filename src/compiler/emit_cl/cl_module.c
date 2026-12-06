@@ -48,6 +48,10 @@ static cl_sig function_sig(ClCx *cx, const MirFunc *func) {
  * trailing result pointer when the result is not a scalar. */
 static cl_sig extern_sig(ClCx *cx, const MirExtern *def) {
   cl *cl = cx->mod->cl;
+  cl_sig c_sig;
+  if (clx_c_sig(cx, def, &c_sig)) {
+    return c_sig;
+  }
   const bool is_c = !ms_span_starts_with_text(ms_names_span(&cx->module->names, def->name), "msrt_") &&
                     !ms_span_starts_with_text(ms_names_span(&cx->module->names, def->name), "msstd_");
   cl_sig sig = cl_sig_new(cl);

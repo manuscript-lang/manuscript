@@ -112,6 +112,7 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     }
   }
   cx->module->type_defs.ptr[id].opaque = ms_check_def_opaque(cx->program, def);
+  cx->module->type_defs.ptr[id].c_struct = ms_check_decl_is_c_struct(decl);
   cx->module->type_defs.ptr[id].fields = fields;
   cx->module->type_defs.ptr[id].nfields = (uint32_t)def->fields.len;
   return result;

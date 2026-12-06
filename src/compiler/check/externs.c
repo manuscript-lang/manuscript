@@ -33,6 +33,15 @@ static bool c_value(const Body *body, MsTy ty) {
   return false;
 }
 
+bool body_is_c_struct(const Body *body, MsTy ty) {
+  const MsDef *def = body_def(body, ty);
+  if (def == NULL || ms_ty_kind(&body->program->types, ty) != MS_TY_TYPE) {
+    return false;
+  }
+  const MsSymbol *symbol = &body->program->symbols.ptr[def->symbol];
+  return ms_check_decl_is_c_struct(symbol->decl);
+}
+
 static bool crosses_element(const Body *body, MsTy ty) {
   const MsTyTable *types = &body->program->types;
   return c_value(body, ty) || ms_ty_is(types, ty, MS_BUILTIN_String) || ms_ty_is(types, ty, MS_BUILTIN_Bytes) ||
@@ -41,6 +50,9 @@ static bool crosses_element(const Body *body, MsTy ty) {
 
 static bool crosses_native(const Body *body, MsTy ty) {
   const MsTyTable *types = &body->program->types;
+  if (body_is_c_struct(body, ty)) {
+    return true; /* by value, as C passes a struct; a List of them is not a C type */
+  }
   if (ms_ty_is(types, ty, MS_BUILTIN_List) && ms_ty_arg_count(types, ty) == 1) {
     return crosses_element(body, ms_ty_args(types, ty)[0]);
   }
@@ -99,7 +111,7 @@ static void check_result(Body *body, const MsFunc *func, MsTy result) {
     const MsTy ok = ms_ty_args(types, result)[0];
     const MsTy error = ms_ty_args(types, result)[1];
     MsStrBuild text = ms_strbuild_new();
-    if (!ms_ty_is(types, ok, MS_BUILTIN_Void) && !crosses_native(body, ok)) {
+    if (!ms_ty_is(types, ok, MS_BUILTIN_Void) && (!crosses_native(body, ok) || body_is_c_struct(body, ok))) {
       ms_strbuild_append_text(&text, "extern Result value has type ");
       type_name(body, &text, ok);
       ms_strbuild_printf(&text, ", which cannot cross the native boundary; an extern Result holds %s, or Void", CROSSES);
@@ -121,6 +133,125 @@ static void check_result(Body *body, const MsFunc *func, MsTy result) {
     ms_strbuild_printf(&text, ", which cannot cross the native boundary; an extern returns %s, Void, or a Result of one",
                        CROSSES);
     report(body, pos, text);
+  }
+}
+
+/* What C itself can take or return: a C value, a C struct, an opaque C type, or (as a result) Void. */
+static bool c_type(const Body *body, MsTy ty) {
+  return c_value(body, ty) || body_is_c_struct(body, ty) || user_extern(body, ty) ||
+         ms_ty_is(&body->program->types, ty, MS_BUILTIN_Void);
+}
+
+static void report_not_c(Body *body, MsPos pos, const MsFunc *func, MsTy ty, const char *what, MsSpan name) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append_text(&text, "extern fn ");
+  ms_strbuild_append(&text, ms_names_span(body->program->names, func->name));
+  ms_strbuild_printf(&text, " passes a C struct by value, so it is a C function, and its %s", what);
+  if (name.len != 0) {
+    ms_strbuild_append_byte(&text, ' ');
+    ms_strbuild_append(&text, name);
+  }
+  ms_strbuild_append_text(&text, " has type ");
+  type_name(body, &text, ty);
+  ms_strbuild_append_text(&text, ", which C cannot take; a C function takes sized numbers, Int, Float, Bool, Ptr and C "
+                                 "structs (extern types with fields)");
+  report(body, pos, text);
+}
+
+/* The largest C struct that crosses by value. Up to 16 bytes every supported C ABI passes a struct in registers or by
+ * the address of a copy; a bigger one needs conventions (arm64's x8 result pointer, stack copies) that the back ends
+ * would have to grow, so it goes through a Ptr. */
+static const uint32_t MAX_C_STRUCT_BYTES = 16;
+
+static uint32_t c_scalar_bytes(const Body *body, MsTy ty) {
+  static const struct {
+    const char *name;
+    uint32_t bytes;
+  } NARROW[] = {{"Bool", 1},  {"Int8", 1},   {"UInt8", 1},  {"Int16", 2},
+                {"UInt16", 2}, {"Int32", 4}, {"UInt32", 4}, {"Float32", 4}};
+  const MsSpan name = ms_names_span(body->program->names, ms_ty_row(&body->program->types, ty)->id);
+  for (size_t index = 0; index < MS_COUNT_OF(NARROW); index++) {
+    if (ms_span_is_text(name, NARROW[index].name)) {
+      return NARROW[index].bytes;
+    }
+  }
+  return 8; /* Int, Int64, UInt64, Float, Float64 and Ptr */
+}
+
+/* The C size of C value or C struct `ty` (`align` receives its alignment): each field at its natural alignment in
+ * declaration order. */
+static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align) {
+  if (!body_is_c_struct(body, ty)) {
+    *align = c_scalar_bytes(body, ty);
+    return *align;
+  }
+  const MsDef *def = body_def(body, ty);
+  uint32_t size = 0;
+  *align = 1;
+  for (size_t index = 0; index < def->fields.len; index++) {
+    uint32_t field_align = 1;
+    const uint32_t bytes = c_size(body, def->fields.ptr[index].ty, &field_align);
+    size = (size + field_align - 1) / field_align * field_align + bytes;
+    *align = field_align > *align ? field_align : *align;
+  }
+  return (size + *align - 1) / *align * *align;
+}
+
+/* Reports C struct `ty` passed or returned by value (`what`: "passes parameter", named `name`, or "returns") when it
+ * is over 16 bytes. */
+static void check_c_struct_bytes(Body *body, MsPos pos, const MsFunc *func, MsTy ty, const char *what, MsSpan name) {
+  if (ty == MS_TY_NONE || !body_is_c_struct(body, ty)) {
+    return;
+  }
+  uint32_t align = 1;
+  const uint32_t bytes = c_size(body, ty, &align);
+  if (bytes <= MAX_C_STRUCT_BYTES) {
+    return;
+  }
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append_text(&text, "extern fn ");
+  ms_strbuild_append(&text, ms_names_span(body->program->names, func->name));
+  ms_strbuild_printf(&text, " %s", what);
+  if (name.len != 0) {
+    ms_strbuild_append_byte(&text, ' ');
+    ms_strbuild_append(&text, name);
+    ms_strbuild_append_text(&text, " as");
+  }
+  ms_strbuild_append_text(&text, " C struct ");
+  type_name(body, &text, ty);
+  ms_strbuild_printf(&text, " by value, but it is %u bytes; a C struct crosses by value only up to %u bytes, and a bigger "
+                            "one goes through a Ptr[", bytes, MAX_C_STRUCT_BYTES);
+  type_name(body, &text, ty);
+  ms_strbuild_append_byte(&text, ']');
+  report(body, pos, text);
+}
+
+/* An extern that passes a C struct is a C function: every parameter and its result are C types. */
+static void check_c_function(Body *body, const MsFunc *func, MsTy fn_ty) {
+  const MsTyTable *types = &body->program->types;
+  const size_t count = ms_ty_param_count(types, fn_ty);
+  const MsTy result = ms_ty_row(types, fn_ty)->result;
+  bool any = result != MS_TY_NONE && body_is_c_struct(body, result);
+  for (size_t index = 0; index < count && !any; index++) {
+    any = body_is_c_struct(body, ms_ty_params(types, fn_ty)[index].ty);
+  }
+  if (!any) {
+    return;
+  }
+  for (uint32_t index = 0; index < func->params.len && index < count; index++) {
+    const MsTy ty = ms_ty_params(types, fn_ty)[index].ty;
+    check_c_struct_bytes(body, func->params.ptr[index]->pos, func, ty, "passes parameter",
+                         ms_names_span(body->program->names, func->params.ptr[index]->name));
+    if (ty != MS_TY_NONE && !c_type(body, ty)) {
+      report_not_c(body, func->params.ptr[index]->pos, func, ty, "parameter",
+                   ms_names_span(body->program->names, func->params.ptr[index]->name));
+    }
+  }
+  if (func->result != NULL) {
+    check_c_struct_bytes(body, func->result->pos, func, result, "returns", (MsSpan){0});
+  }
+  if (func->result != NULL && result != MS_TY_NONE && !c_type(body, result)) {
+    report_not_c(body, func->result->pos, func, result, "result", (MsSpan){0});
   }
 }
 
@@ -191,6 +322,7 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
   if (func->result != NULL && result != MS_TY_NONE && !holds_invalid(types, result, 6)) {
     check_result(body, func, result);
   }
+  check_c_function(body, func, fn_ty);
 }
 
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
@@ -244,4 +376,67 @@ void body_check_c_construct(Body *body, MsPos pos, MsTy ty) {
   ms_strbuild_append_text(&text, " is a C pointer and has no constructor: an extern returns it, and null_ptr[T]() is "
                                  "the null Ptr");
   report(body, pos, text);
+}
+
+/* The C structs a search has passed through, innermost first. */
+typedef struct Within {
+  const MsDef *def;
+  const struct Within *up;
+} Within;
+
+/* Whether C struct `ty` holds a struct of `target` by value, through its fields at any depth. A cycle that does not
+ * reach `target` belongs to another struct, which reports it itself. */
+static bool c_struct_holds(const Body *body, MsTy ty, const MsDef *target, const Within *up) {
+  const MsDef *def = body_def(body, ty);
+  if (def == NULL || !body_is_c_struct(body, ty)) {
+    return false;
+  }
+  if (def == target) {
+    return true;
+  }
+  for (const Within *at = up; at != NULL; at = at->up) {
+    if (at->def == def) {
+      return false;
+    }
+  }
+  const Within here = {def, up};
+  for (size_t index = 0; index < def->fields.len; index++) {
+    if (c_struct_holds(body, def->fields.ptr[index].ty, target, &here)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol) {
+  const MsDef *def = symbol != NULL && symbol->ty != MS_TY_NONE ? body_def(body, symbol->ty) : NULL;
+  if (def == NULL || body->quiet || !body_reports(body)) {
+    return;
+  }
+  for (size_t index = 0; index < def->fields.len && index < decl->u.type.fields.len; index++) {
+    const MsTy field = def->fields.ptr[index].ty;
+    if (body_is_c_struct(body, field) && c_struct_holds(body, field, def, NULL)) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "C struct ");
+      ms_strbuild_append(&text, ms_names_span(body->program->names, decl->u.type.name));
+      ms_strbuild_append_text(&text, " holds itself through field ");
+      ms_strbuild_append(&text, ms_names_span(body->program->names, def->fields.ptr[index].name));
+      ms_strbuild_append_text(&text, ", so it would be infinitely large; hold the other struct through a Ptr");
+      report(body, decl->u.type.fields.ptr[index]->pos, text);
+      continue;
+    }
+    if (c_value(body, field) || body_is_c_struct(body, field)) {
+      continue;
+    }
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append_text(&text, "field ");
+    ms_strbuild_append(&text, ms_names_span(body->program->names, def->fields.ptr[index].name));
+    ms_strbuild_append_text(&text, " of C struct ");
+    ms_strbuild_append(&text, ms_names_span(body->program->names, decl->u.type.name));
+    ms_strbuild_append_text(&text, " has type ");
+    type_name(body, &text, field);
+    ms_strbuild_append_text(&text, ", which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr "
+                                   "and other C structs (extern types with fields)");
+    report(body, decl->u.type.fields.ptr[index]->pos, text);
+  }
 }

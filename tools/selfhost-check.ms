@@ -33,7 +33,7 @@ import (
 	dirname, join from "@std/os/path.ms",
 	run from "@std/os/process.ms",
 
-	note, run_program, tool_ms from "./lib.ms",
+	env, note, run_program, tool_ms from "./lib.ms",
 )
 
 BASELINE String := "tests/selfhost-baseline.txt"
@@ -179,11 +179,31 @@ fn failures(ms, ms1 String, pass Pass) List[String] {
 	)
 }
 
+// Whether ms1 passes C structs by value as C does, with both backends: the
+// tests/checks/c-abi program against its C file, as `c_abi_run` checks the C ms.
+fn c_abi_passes(root, ms1 String) Bool {
+	status := run_program(
+		"cmake",
+		[
+			f"-DMS_C={ms1}", f"-DCC={env("CC", "cc")}",
+			f"-DSOURCE={root}/tests/checks/c-abi",
+			f"-DWORK={root}/.artifacts/selfhost/c-abi", "-P",
+			f"{root}/cmake/CAbiRun.cmake"
+		],
+	)
+	return status == 0
+}
+
 fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root)
 	ms1 := build_ms1(root, ms)
 	if ms1.is_empty() { return 1 }
+
+	if not c_abi_passes(root, ms1) {
+		note("ms1 passes C structs differently from C: see tests/checks/c-abi")
+		return 1
+	}
 
 	var failing = List[String]()
 	for pass in passes() {

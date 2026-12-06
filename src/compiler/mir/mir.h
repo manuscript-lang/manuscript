@@ -361,6 +361,7 @@ typedef struct MirTypeDef {
   bool opaque;   /* declared `opaque`: its text is the type name only */
   bool native;   /* an extern type the runtime reads and writes by address (`@repr=inline<N>`): words, no fields to name */
   bool decimal;  /* the standard `Decimal`: its shape is a number written and read as digits */
+  bool c_struct; /* an `extern type` with fields: C lays it out and it crosses a C call by value (mir_c_abi.h) */
   uint32_t text_fn1; /* 1 + the function `fn(slot, out)` that writes the type's own `to_string` text, for its shape; 0 for none */
   uint32_t json_fn1; /* 1 + the function `fn(slot, writer) -> u8` that writes its own `to_json` document; 0 for none */
 } MirTypeDef;
@@ -441,6 +442,7 @@ typedef struct MirExtern {
   MirTy ret;
   bool noreturn, pure, fresh, leaf, reads;
   bool views; /* `@borrows`: a result of its first argument's type is a view of it and owns nothing */
+  bool c_abi; /* a C function the program declares: a record of C values passes by value as a C struct (mir_c_abi.h) */
   uint8_t role; /* a MirRole */
   uint8_t twin; /* a MirTwin */
 } MirExtern;

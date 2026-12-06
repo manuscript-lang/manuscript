@@ -491,7 +491,7 @@ fn declare_raw_nullable_params(c UInt64, sig, nty UInt32) Void {
 }
 
 // The Cranelift extension for the one `c_ext` gives a C argument.
-fn cl_ext(ty UInt32) UInt32 {
+export fn cl_ext(ty UInt32) UInt32 {
 	ext := c_ext(ty)
 	if ext == C_EXT_ZERO { return CL_EXT_U }
 	if ext == C_EXT_SIGN { return CL_EXT_S }

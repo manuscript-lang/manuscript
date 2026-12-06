@@ -59,11 +59,15 @@ static void scan_call(ClCx *cx, const MirInst *inst, uint32_t *shared, uint32_t 
   if ((MirOp)inst->op == MOP_CallRt) {
     const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
     for (uint32_t arg = 0; arg < inst->nargs; arg++) {
-      if (!rt_direct(cx, def->params[arg].ty) && share && arg < CLX_SHARED_ARGS) {
-        note(&shared[arg], clx_slot_bytes(cx, def->params[arg].ty));
+      const uint32_t c_bytes = clx_c_slot_bytes(cx, def, arg); /* a C struct's copy in C layout */
+      if ((c_bytes != 0 || !rt_direct(cx, def->params[arg].ty)) && share && arg < CLX_SHARED_ARGS) {
+        note(&shared[arg], c_bytes != 0 ? c_bytes : clx_slot_bytes(cx, def->params[arg].ty));
       }
     }
-    if (!rt_direct(cx, def->ret)) {
+    const uint32_t c_result = clx_c_slot_bytes(cx, def, UINT32_MAX);
+    if (c_result != 0) {
+      note(area, c_result);
+    } else if (!rt_direct(cx, def->ret)) {
       note(area, clx_slot_bytes(cx, def->ret));
     } else if (rt_scalar_option(cx, def->ret)) {
       note(area, 8);
@@ -112,7 +116,7 @@ static cl_val shared_slot(ClCx *cx, uint32_t arg) {
   return cl_stack_addr(cx->fb, cx->shared[arg], 0);
 }
 
-static cl_val result_area(ClCx *cx) {
+cl_val clx_result_area(ClCx *cx) {
   if (!cx->area_made) {
     cx->area_made = true;
     cx->area = cl_stack_slot(cx->fb, cx->area_bytes, 3);
@@ -121,7 +125,7 @@ static cl_val result_area(ClCx *cx) {
 }
 
 /* The slot for argument `arg` of the call: the shared one for its position, or a new one. */
-static cl_val arg_slot(ClCx *cx, const MirInst *inst, uint32_t arg, uint32_t bytes) {
+cl_val clx_arg_slot(ClCx *cx, const MirInst *inst, uint32_t arg, uint32_t bytes) {
   if (arg < CLX_SHARED_ARGS && temps_shared(cx, inst)) {
     return shared_slot(cx, arg);
   }
@@ -174,7 +178,7 @@ static void call_function(ClCx *cx, const MirInst *inst, const cl_val *code, con
   const uint32_t result_leaves = inst->res == MIR_NONE ? 0 : (uint32_t)clx_value_leaves(cx, inst->res).len;
   cl_val area = {0};
   if (result_leaves > 1) {
-    area = result_area(cx);
+    area = clx_result_area(cx);
     args[count++] = area;
   }
   if (lead != NULL) {
@@ -183,7 +187,7 @@ static void call_function(ClCx *cx, const MirInst *inst, const cl_val *code, con
   for (uint32_t arg = lead != NULL ? 1 : 0; arg < inst->nargs; arg++) {
     const MirTy type = clx_value_type(cx, inst->args[arg]);
     if (clx_is_indirect(cx, type)) {
-      cl_val slot = arg_slot(cx, inst, arg, clx_slot_bytes(cx, type));
+      cl_val slot = clx_arg_slot(cx, inst, arg, clx_slot_bytes(cx, type));
       clx_leaves_at(cx, inst->args[arg], slot, false);
       args[count++] = slot;
       continue;
@@ -238,7 +242,7 @@ static cl_val unwinding_address(ClCx *cx) {
 }
 
 /* The leaf `leaf` of a runtime call's result, as it arrives, widened to its register. */
-static cl_val widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c) {
+cl_val clx_widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c) {
   cl_fn *f = cx->fb;
   switch (leaf) {
   case MIR_LEAF_N8:
@@ -287,6 +291,11 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
     clx_set(cx, inst->res, 0, cl_icmp(f, CL_NE, flag, clx_const(cx, 0)));
     return true;
   }
+  bool done = false;
+  const bool ok = clx_c_call(cx, inst, &done);
+  if (done) {
+    return ok;
+  }
   const bool is_c = extern_is_c(cx, def);
   MsSpan result = clx_leaves(cx, def->ret);
   const bool direct = rt_direct(cx, def->ret);
@@ -304,7 +313,7 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
     const MirTy type = def->params[arg].ty;
     if (!rt_direct(cx, type)) {
-      cl_val slot = arg_slot(cx, inst, arg, clx_slot_bytes(cx, type));
+      cl_val slot = clx_arg_slot(cx, inst, arg, clx_slot_bytes(cx, type));
       clx_leaves_at(cx, inst->args[arg], slot, false);
       args[count++] = slot;
       continue;
@@ -324,7 +333,7 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
   }
   cl_val area = {0};
   if (!direct || option) {
-    area = result_area(cx);
+    area = clx_result_area(cx);
     args[count++] = area;
   }
   cl_val ret[1];
@@ -338,7 +347,7 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
     return true;
   }
   if (direct && result.len == 1 && inst->res != MIR_NONE) {
-    clx_set(cx, inst->res, 0, widen_result(cx, result.ptr[0], ret[0], extern_is_c(cx, &cx->module->externs.ptr[inst->imm.a])));
+    clx_set(cx, inst->res, 0, clx_widen_result(cx, result.ptr[0], ret[0], extern_is_c(cx, &cx->module->externs.ptr[inst->imm.a])));
   } else if (!direct && inst->res != MIR_NONE) {
     clx_leaves_at(cx, inst->res, area, true);
   }

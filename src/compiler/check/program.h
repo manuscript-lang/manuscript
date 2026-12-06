@@ -190,6 +190,12 @@ static inline bool ms_check_is_user_module(const MsCheckProgram *program, uint32
   return module < program->user_modules && program->modules.ptr[module].id == program->modules.ptr[module].file;
 }
 
+/* Whether `decl` declares a C struct: an `extern type` with fields. It is a record whose fields C lays out in
+ * declaration order, and it crosses an `extern fn` by value; an `extern type` without fields is an opaque C type. */
+static inline bool ms_check_decl_is_c_struct(const MsDecl *decl) {
+  return decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.external && decl->u.type.fields.len != 0;
+}
+
 void ms_check_program_init(MsCheckProgram *program, MsNames *names);
 void ms_check_program_free(MsCheckProgram *program);
 

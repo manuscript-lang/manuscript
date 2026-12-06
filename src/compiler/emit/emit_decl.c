@@ -48,6 +48,9 @@ static const char *leaf_register_type(EmitCx *cx, const MirExtern *def, MirLeaf 
 /* One `declare` for the runtime function `def`, in the signature `call_runtime` calls it with. A function that
  * never returns says so, so the code after a call of it is unreachable. */
 static void declare_extern(EmitCx *cx, const MirExtern *def) {
+  if (emit_c_declare(cx, def)) {
+    return;
+  }
   MsStrBuild *out = cx->out;
   MsSpan result = emit_leaves(cx, def->ret);
   bool direct = emit_rt_direct(cx, def->ret);

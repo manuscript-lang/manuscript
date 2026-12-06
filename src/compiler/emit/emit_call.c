@@ -62,7 +62,7 @@ static bool temps_shared(const EmitCx *cx, const MirInst *inst) {
   return mir_ty_data(cx->module, result)->kind == MK_VOID || mir_is_scalar(cx->module, result);
 }
 
-static void arg_slot_name(const EmitCx *cx, const MirInst *inst, char out[static 48], char prefix, uint32_t block,
+void emit_arg_slot_name(const EmitCx *cx, const MirInst *inst, char out[static 48], char prefix, uint32_t block,
                           uint32_t index, uint32_t arg) {
   const bool shared = arg < SHARED_ARGS && temps_shared(cx, inst);
   slot_name(out, prefix, shared ? 0 : block, shared ? 0 : index, arg);
@@ -92,17 +92,22 @@ static void frame_rt_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint3
   const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
   const bool share = temps_shared(cx, inst);
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
-    if (emit_rt_direct(cx, def->params[arg].ty) || emit_wide_held(cx, inst->args[arg])) {
+    const uint32_t c_bytes = emit_c_slot_bytes(cx, def, arg); /* a C struct's copy in C layout */
+    if (c_bytes == 0 && (emit_rt_direct(cx, def->params[arg].ty) || emit_wide_held(cx, inst->args[arg]))) {
       continue;
     }
-    const uint32_t bytes = emit_slot_bytes(cx, def->params[arg].ty);
+    const uint32_t slot = emit_slot_bytes(cx, def->params[arg].ty);
+    const uint32_t bytes = c_bytes > slot ? c_bytes : slot;
     if (share && arg < SHARED_ARGS) {
       shared[arg] = bytes > shared[arg] ? bytes : shared[arg];
     } else {
       ms_strbuild_printf(cx->out, "  %%p%u_%u_%u = alloca [%u x i8], align 8\n", block, index, arg, bytes);
     }
   }
-  if (!emit_rt_direct(cx, def->ret)) {
+  const uint32_t c_result = emit_c_slot_bytes(cx, def, UINT32_MAX);
+  if (c_result != 0) {
+    note_result_area(area, c_result); /* the C struct result in C layout, read leaf by leaf after the call */
+  } else if (!emit_rt_direct(cx, def->ret)) {
     if (inst->res == MIR_NONE || !emit_wide_held(cx, inst->res)) {
       note_result_area(area, emit_slot_bytes(cx, def->ret));
     }
@@ -379,7 +384,7 @@ static void call_arguments(EmitCx *cx, const MirInst *inst, const char *result_a
     if (emit_is_indirect(cx, type)) {
       char slot[48];
       if (!emit_wide_address(cx, inst->args[arg], slot, sizeof slot)) {
-        arg_slot_name(cx, inst, slot, 'x', block, index, arg);
+        emit_arg_slot_name(cx, inst, slot, 'x', block, index, arg);
       }
       ms_strbuild_printf(out, "%sptr %s", first ? "" : ", ", slot);
       first = false;
@@ -399,7 +404,7 @@ static void spill_arguments(EmitCx *cx, const MirInst *inst, uint32_t block, uin
   char slot[48];
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
     if (emit_is_indirect(cx, emit_value_type(cx, inst->args[arg])) && !emit_wide_held(cx, inst->args[arg])) {
-      arg_slot_name(cx, inst, slot, 'x', block, index, arg);
+      emit_arg_slot_name(cx, inst, slot, 'x', block, index, arg);
       emit_store_value(cx, inst->args[arg], slot);
     }
   }
@@ -449,7 +454,7 @@ bool emit_extern_is_c(const EmitCx *cx, const MirExtern *def) {
 
 /* Appends one argument of a runtime call to `args`: the leaves of `value` when `type` passes directly, else
  * the address of a stack copy that is written first. */
-static void rt_argument(EmitCx *cx, MsStrBuild *args, MirTy type, MirValue value, const char *area,
+void emit_rt_argument(EmitCx *cx, MsStrBuild *args, MirTy type, MirValue value, const char *area,
                         bool c_float) {
   const char *separator = ms_strbuild_length(args) > 0 ? ", " : "";
   if (!emit_rt_direct(cx, type)) {
@@ -502,7 +507,7 @@ static const char *widen_op(EmitWiden widen) {
 /* The result of a runtime call that returns a narrow type: the C function leaves the bits above it as they
  * are (the AAPCS64 does not make a callee extend its result), so the call carries no extension attribute and
  * the extension after it reads the low bits only. */
-static void widen_rt_result(EmitCx *cx, MirValue res, const EmitLeafKind *kind) {
+void emit_widen_rt_result(EmitCx *cx, MirValue res, const EmitLeafKind *kind) {
   if (kind->widen == EMIT_BOOL) {
     ms_strbuild_printf(cx->out, "  %%v%u = trunc i8 %%v%ur to i1\n", res, res);
     return;
@@ -561,12 +566,17 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
     unwinding_test(cx, inst);
     return true;
   }
+  bool done = false;
+  const bool ok = emit_c_call(cx, inst, block, index, &done);
+  if (done) {
+    return ok;
+  }
   MsStrBuild args = ms_strbuild_new();
   char area[48];
   bool is_c = emit_extern_is_c(cx, def);
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
-    arg_slot_name(cx, inst, area, 'p', block, index, arg);
-    rt_argument(cx, &args, def->params[arg].ty, inst->args[arg], area, is_c);
+    emit_arg_slot_name(cx, inst, area, 'p', block, index, arg);
+    emit_rt_argument(cx, &args, def->params[arg].ty, inst->args[arg], area, is_c);
   }
   MsSpan result = emit_leaves(cx, def->ret);
   bool direct = emit_rt_direct(cx, def->ret);
@@ -610,7 +620,7 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
                           def->role == MR_POSTS_FAULT;
   ms_strbuild_append_text(cx->out, ends_block ? ") nomerge\n" : ")\n");
   if (narrow) {
-    widen_rt_result(cx, inst->res, kind);
+    emit_widen_rt_result(cx, inst->res, kind);
   }
   if (!direct && inst->res != MIR_NONE && !held) {
     emit_leaves_at(cx, inst->res, area, true);
@@ -638,7 +648,7 @@ static bool call_string_clone(EmitCx *cx, const MirInst *inst, const EmitSite *s
   *site->part += 1;
   const uint32_t next_part = *site->part;
   char area[48];
-  arg_slot_name(cx, inst, area, 'p', site->block, site->index, 0);
+  emit_arg_slot_name(cx, inst, area, 'p', site->block, site->index, 0);
   ms_strbuild_printf(out,
                      "  %%sc%ut = lshr i64 %%v%u.1, %d\n"
                      "  %%sc%ud = sub i64 %%sc%ut, 1\n"

@@ -1,6 +1,6 @@
 // Registers a project's struct and enum types.
 import (
-	is_c_module from "./c_ops.ms",
+	check_c_structs, is_c_module from "./c_ops.ms",
 	register_module_aliases from "./check_alias.ms",
 	eval_const_int from "./check_const.ms",
 	check_constants from "./check_constants.ms",
@@ -165,13 +165,6 @@ export fn register_project_structs(
 							f"extern type {sname} cannot be generic; declare one extern type per native handle",
 						)
 					}
-					if tag == NK_TYPE_DECL and ast.extra[ast.rhs(decl).to_int() + 1] > 0 {
-						cx.report(
-							sp,
-							"MS3000",
-							f"extern type {sname} has no fields; the native owns its payload, so remove the body and pair it with private externs and methods",
-						)
-					}
 				}
 
 				mangled := f"m{mi}__{sname}"
@@ -188,6 +181,8 @@ export fn register_project_structs(
 							sname
 						),
 						is_opaque: ast.is_opaque(decl),
+						// An `extern type` with fields is a C struct.
+						is_c_struct: tag == NK_TYPE_DECL and ast.is_extern_decl(decl),
 					)
 				)
 
@@ -425,6 +420,8 @@ export fn register_project_structs(
 			cx.hir.structs[sid.to_int()].field_borrows = fborrows
 		}
 	}
+
+	check_c_structs(cx, graph)
 }
 
 fn collect_union_member_names(ast Ast, node UInt32, var out List[String]) Void {
