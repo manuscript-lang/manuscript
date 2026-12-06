@@ -440,6 +440,7 @@ fn resolve_views(flow Flow) Facts {
 					or (
 						event.place == src_root
 						and flow.temps[src_root.to_int()]
+						and alias[src_root.to_int()] == src_root
 					)
 				)
 			) { continue }
@@ -543,6 +544,7 @@ fn resolve_views(flow Flow) Facts {
 			} else {
 				next_use(flow, alias, first, b, i, event.place) == NO_USE
 			}
+			src_root := flow.places.root(event.place)
 
 			if can_take and free {
 				taken[event.node] = true
@@ -560,13 +562,17 @@ fn resolve_views(flow Flow) Facts {
 						)
 					)
 					or (flow.temps[into] and moved_local[into])
-					or (whole and flow.temps[owner.to_int()])
+					or (
+						event.place == src_root
+						and flow.temps[src_root.to_int()]
+					)
 				)
 				and owner != event.into
 			) {
 				alias[into] = owner
 				bound[into] = event.node
 				source[into] = event.place
+				if not soft[src_root.to_int()] { soft[into] = false }
 			}
 		}
 	}
