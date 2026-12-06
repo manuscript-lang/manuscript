@@ -13,6 +13,10 @@ import (
 	MOP_IFACE_CALL,
 	MOP_INDIRECT_CALL,
 	MOP_JMP,
+	MOP_LIST_GET,
+	MOP_LIST_INSERT,
+	MOP_LIST_REMOVE,
+	MOP_LIST_SET,
 	MOP_LIST_SORT,
 	MOP_LIST_SORT_CMP,
 	MOP_MAP_UPDATE,
@@ -23,10 +27,9 @@ import (
 ) from "@mir/mir.ms"
 
 // Whether running instruction `id` can leave the byte set for the instructions after
-// it: only a park delivers a cancel. A call does when its callee may park; an indirect
-// or interface call has no known callee; and an operation that runs a callback, drops a
-// value through its glue, or waits does too. Every other operation, a checked one or an
-// index included, faults by leaving the function at once and never parks.
+// it: a call whose callee may park/fault, an indirect or interface call, an operation
+// that runs a callback or drops a value through its glue, a bounds-checked list access
+// or mutator that posts a fault and falls through to `after_call`, or a wait.
 fn may_set_unwinding(f MirFunc, id Int, parks List[Bool]) Bool {
 	op := f.ops[id]
 
@@ -39,6 +42,10 @@ fn may_set_unwinding(f MirFunc, id Int, parks List[Bool]) Bool {
 		op == MOP_INDIRECT_CALL
 		or op == MOP_IFACE_CALL
 		or op == MOP_PROMISE_WAIT
+		or op == MOP_LIST_GET
+		or op == MOP_LIST_SET
+		or op == MOP_LIST_INSERT
+		or op == MOP_LIST_REMOVE
 		or op == MOP_LIST_SORT
 		or op == MOP_LIST_SORT_CMP
 		or op == MOP_MAP_UPDATE
