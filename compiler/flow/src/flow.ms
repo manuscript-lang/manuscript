@@ -2396,6 +2396,11 @@ fn unwrap_promise_hk_call(hir HirModule, node UInt32) UInt32 {
 			continue
 		}
 
+		if tag == HK_INLINE_SCOPE {
+			cur = hir.rhs(cur)
+			continue
+		}
+
 		if tag == HK_BLOCK {
 			cnt := hir.rhs(cur).to_int()
 			if cnt <= 0 { return HIR_NONE }
@@ -2520,6 +2525,46 @@ fn collect_loop_declared_locals(hir HirModule, root UInt32, var out Set[UInt32])
 	}
 }
 
+fn resolve_promise_closure_arg(
+	hir HirModule,
+	pcall UInt32,
+	closure_defs Map[UInt32, UInt32],
+) UInt32 {
+	ex := hir.rhs(pcall).to_int()
+	if hir.extra[ex].to_int() == 0 { return HIR_NONE }
+
+	var arg = hir.extra[ex + 1]
+	var steps = 0
+
+	while arg != HIR_NONE and steps < 16 {
+		steps += 1
+
+		atag := hir.tag(arg)
+
+		if atag == HK_INLINE_SCOPE {
+			arg = hir.rhs(arg)
+		} else if atag == HK_EXPR_STMT {
+			arg = hir.lhs(arg)
+		} else if atag == HK_BLOCK {
+			cnt := hir.rhs(arg).to_int()
+			if cnt <= 0 { break }
+
+			arg = hir.extra[hir.lhs(arg).to_int() + cnt - 1]
+		} else if atag == HK_LOCAL_GET {
+			init := closure_defs.get(hir.lhs(arg))
+			if init == null { break }
+
+			arg = init
+		} else {
+			break
+		}
+	}
+
+	if arg != HIR_NONE and hir.tag(arg) == HK_CLOSURE { return arg }
+
+	return HIR_NONE
+}
+
 fn promise_captures_any(
 	hir HirModule,
 	pcall UInt32,
@@ -2527,22 +2572,8 @@ fn promise_captures_any(
 	copies List[Bool],
 	closure_defs Map[UInt32, UInt32],
 ) Bool {
-	ex := hir.rhs(pcall).to_int()
-	if hir.extra[ex].to_int() == 0 { return false }
-
-	var arg = hir.extra[ex + 1]
-	while arg != HIR_NONE and hir.tag(arg) == HK_INLINE_SCOPE {
-		arg = hir.rhs(arg)
-	}
-
-	if arg != HIR_NONE and hir.tag(arg) == HK_LOCAL_GET {
-		init := closure_defs.get(hir.lhs(arg))
-		if init != null { arg = init }
-	}
-
-	if arg == HIR_NONE or hir.tag(
-		arg
-	) != HK_CLOSURE { return false }
+	arg := resolve_promise_closure_arg(hir, pcall, closure_defs)
+	if arg == HIR_NONE { return false }
 
 	env := hir.rhs(arg)
 	if env == HIR_NONE or hir.tag(
@@ -2894,6 +2925,11 @@ fn local_promise_calls(
 			continue
 		}
 
+		if tag == HK_INLINE_SCOPE {
+			stack.append(rhs)
+			continue
+		}
+
 		if tag == HK_BLOCK {
 			ex := lhs.to_int()
 			cnt := rhs.to_int()
@@ -3039,17 +3075,22 @@ fn local_promise_calls(
 			ex := rhs.to_int()
 			cnt := hir.extra[ex].to_int()
 			callee := lhs.to_int()
+			cname := if callee < hir.funcs.length() {
+				hir.funcs[callee].name.clone()
+			} else {
+				""
+			}
 			is_wait := (
 				callee < hir.funcs.length()
 				and (
-					hir.funcs[callee].name.ends_with("__wait")
-					or hir.funcs[callee].name.ends_with("__close")
-					or hir.funcs[callee].name.ends_with(".wait")
-					or hir.funcs[callee].name.contains("__wait_all")
-					or hir.funcs[callee].name.contains("__wait_any")
-					or hir.funcs[callee].name.contains(
-						"__wait_first"
-					)
+					cname.ends_with("__wait")
+					or cname.contains("__wait__M")
+					or cname.ends_with("__close")
+					or cname.contains("__close__M")
+					or cname.ends_with(".wait")
+					or cname.contains("__wait_all")
+					or cname.contains("__wait_any")
+					or cname.contains("__wait_first")
 				)
 			)
 
@@ -3111,20 +3152,8 @@ fn local_promise_calls(
 	}
 
 	for pcall in out {
-		ex := hir.rhs(pcall).to_int()
-		if hir.extra[ex].to_int() == 0 { continue }
-
-		var arg = hir.extra[ex + 1]
-		while arg != HIR_NONE and hir.tag(arg) == HK_INLINE_SCOPE {
-			arg = hir.rhs(arg)
-		}
-
-		if arg != HIR_NONE and hir.tag(arg) == HK_LOCAL_GET {
-			init := closure_defs.get(hir.lhs(arg))
-			if init != null { arg = init }
-		}
-
-		if arg != HIR_NONE and hir.tag(arg) == HK_CLOSURE {
+		arg := resolve_promise_closure_arg(hir, pcall, closure_defs)
+		if arg != HIR_NONE {
 			local_closures.add(arg)
 		}
 	}
