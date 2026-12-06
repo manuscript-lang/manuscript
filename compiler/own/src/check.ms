@@ -3259,7 +3259,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 								sr
 							] > self.clock
 						)
-						if self.views[sr] or scrut_later {
+						if self.views[sr] or (scrut_later and not self.synthetic(sr)) {
 							self.views[lid] = true
 						}
 						self.root[lid] = sr
