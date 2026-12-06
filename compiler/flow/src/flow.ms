@@ -703,11 +703,11 @@ fn var Builder.loop_over(
 
 	// The items of a list are views of it, or its owner's own when the loop is the
 	// list's last use (facts decide, reading what follows `after`).
-	if item >= 0 and not self.flow.copies[item] {
-		if not always_view {
-			self.flow.item_after[item] = after
-		}
+	if item >= 0 {
+		self.flow.item_after[item] = after
+	}
 
+	if item >= 0 and not self.flow.copies[item] {
 		if source != NO_PLACE {
 			self.emit_view(
 				if always_view { FE_LOOK } else { FE_BIND },
