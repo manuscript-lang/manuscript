@@ -8043,7 +8043,16 @@ fn check_member_call(
 		return emit_equal(cx, recv_val, other_h, rty, span)
 	}
 
-	report_unknown_member(cx, span.clone(), rty, mname)
+	unmet := (
+		unmet_member_bound(
+			cx,
+			rty,
+			mname,
+			ast.extra[ast.rhs(node).to_int()].to_int(),
+		)
+		or ""
+	)
+	report_unknown_member(cx, span.clone(), rty, mname, unmet: unmet)
 	if is_nullable_ty(rty) and mname == "ok_or" {
 		attach_ok_or_fix(
 			cx,
