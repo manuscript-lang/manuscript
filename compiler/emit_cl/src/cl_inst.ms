@@ -1705,61 +1705,41 @@ fn emit_map_op(
 		return true
 	}
 
-	if op == MOP_MAP_GET and val_ty == ty {
-		// A map of optionals answers an optional: the value is written as it is, and an
-		// absent key leaves the zero optional.
+	if op == MOP_MAP_GET {
 		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
 		out := zero_val(b, module, ty)
-		fn_id := rt_declare(
+		probe := rt_declare(
 			rt,
-			"msrt_map_get",
-			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
-			CL_I8,
+			"msrt_map_get_ptr",
+			[CL_I64, CL_I64, CL_I64, CL_I64],
+			CL_I64,
 		)
-		_found := ms_cl_call(b, fn_id, [mp, kd, vd, kp, out], 1)
-		cx.vals[i] = out
-		return true
-	}
-
-	if op == MOP_MAP_GET and is_boxed_opt(module, ty) {
-		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
-		inner := ty - MIR_TY_NULLABLE_BASE
-		out := zero_val(b, module, ty)
-		vp := alloc_slot_addr(b, module, inner)
-		fn_id := rt_declare(
-			rt,
-			"msrt_map_get",
-			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
-			CL_I8,
-		)
-		rets := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp], 1)
-		ok_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
+		ptr := ms_cl_call(b, probe, [mp, kd, vd, kp], 1)[0]
+		ok_b := ms_cl_icmp(b, CL_NE, ptr, ms_cl_iconst(b, CL_I64, 0))
 		empty List[UInt32] := []
 		some_blk := ms_cl_block_new(b)
 		done_blk := ms_cl_block_new(b)
 		ms_cl_brif(b, ok_b, some_blk, empty, done_blk, empty)
 		ms_cl_enter(b, some_blk)
-		store_boxed_some(b, module, rt, ty, load_val(b, module, inner, vp, 0), out)
+
+		if val_ty == ty {
+			vsz := type_layout(module, ty).size
+			if vsz > 0 { ms_cl_copy(b, out, ptr, vsz) }
+		} else if is_boxed_opt(module, ty) {
+			inner := ty - MIR_TY_NULLABLE_BASE
+			store_boxed_some(b, module, rt, ty, load_val(b, module, inner, ptr, 0), out)
+		} else {
+			lay := type_layout(module, ty)
+			ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 1), out, 0)
+
+			vsz := type_layout(module, val_ty).size
+			if vsz > 0 {
+				ms_cl_copy(b, ptr_add_const(b, out, lay.offsets[1]), ptr, vsz)
+			}
+		}
+
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
-		cx.vals[i] = out
-		return true
-	}
-
-	if op == MOP_MAP_GET {
-		kp := spill_to_ptr(b, module, key_ty, cx.vals[bv.to_int()])
-		lay := type_layout(module, ty)
-		out := zero_val(b, module, ty)
-		vp := ptr_add_const(b, out, lay.offsets[1])
-		fn_id := rt_declare(
-			rt,
-			"msrt_map_get",
-			[CL_I64, CL_I64, CL_I64, CL_I64, CL_I64],
-			CL_I8,
-		)
-		rets := ms_cl_call(b, fn_id, [mp, kd, vd, kp, vp], 1)
-		ok_b := ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
-		ms_cl_store(b, CL_NOTRAP_ALIGNED, ok_b, out, 0)
 		cx.vals[i] = out
 		return true
 	}

@@ -493,10 +493,6 @@ fn var Builder.fresh(id UInt32) Bool {
 		)
 	}
 
-	if tag == HK_MAP_GET {
-		return not type_has_close(self.hir, self.close_st, self.hir.ty(id), 0)
-	}
-
 	return (
 		tag == HK_INDIRECT_CALL
 		or tag == HK_IFACE_BOX
@@ -911,6 +907,15 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
+	if tag == HK_MAP_GET {
+		self.operand(lhs, USE_READ)
+		self.operand(rhs, USE_READ)
+		if use == USE_TAKE and not self.copies(self.hir.ty(id)) {
+			self.emit(FE_COPY, NO_PLACE, id)
+		}
+		return
+	}
+
 	if (
 		tag == HK_STR_CONCAT
 		or tag == HK_STR_EQ
@@ -919,7 +924,6 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		or tag == HK_STR_ENDS_WITH
 		or tag == HK_STR_SCALAR_TEXT
 		or tag == HK_LIST_GET
-		or tag == HK_MAP_GET
 		or tag == HK_MAP_CONTAINS
 		or tag == HK_LIST_JOIN
 		or tag == HK_STR_SPLIT
@@ -1545,22 +1549,8 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		}
 	}
 
-	// `v := xs.first()` views an entry of the collection.
-	// `HK_MAP_GET` lowers to `MOP_MAP_GET`, which clones cloneable values into an owned
-	// heap copy, but shallow-copies uncloneable resources that the map still owns and
-	// closes.
-	is_view_get := (
-		vtag == HK_LIST_GET_OPT
-		or (
-			vtag == HK_MAP_GET
-			and type_has_close(
-				self.hir,
-				self.close_st,
-				self.hir.ty(value),
-				0,
-			)
-		)
-	)
+	// `v := xs.first()` and `v := m.get(k)` view an entry of the collection.
+	is_view_get := vtag == HK_LIST_GET_OPT or vtag == HK_MAP_GET
 
 	if not self.flow.mutable[into.to_int()] and is_view_get {
 		at := self.place_of(self.hir.lhs(value))
@@ -1610,18 +1600,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 			return true
 		}
 
-		is_view_or := (
-			ltag == HK_LIST_GET_OPT
-			or (
-				ltag == HK_MAP_GET
-				and type_has_close(
-					self.hir,
-					self.close_st,
-					self.hir.ty(lhs),
-					0,
-				)
-			)
-		)
+		is_view_or := ltag == HK_LIST_GET_OPT or ltag == HK_MAP_GET
 
 		if is_view_or {
 			at := self.place_of(self.hir.lhs(lhs))
@@ -2186,6 +2165,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 				or rtag == HK_FIELD_GET
 				or rtag == HK_LIST_GET
 				or rtag == HK_LIST_GET_OPT
+				or rtag == HK_MAP_GET
 				or rtag == HK_ENUM_FIELD
 				or rtag == HK_RES_UNWRAP_OK
 				or rtag == HK_RES_UNWRAP_ERR
