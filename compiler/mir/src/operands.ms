@@ -22,6 +22,7 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_ENV_CLONE,
 	MOP_ENV_PAYLOAD,
 	MOP_FIELD_ADDR,
 	MOP_FIELD_GET,
@@ -179,6 +180,7 @@ export fn is_unary_val_op(op UInt8) Bool {
 		or op == MOP_LIST_FREE_RAW
 		or op == MOP_BOX_COPY_DEEP
 		or op == MOP_BOX_COPY_SHALLOW
+		or op == MOP_ENV_CLONE
 		or op == MOP_ENV_PAYLOAD
 		or op == MOP_FLOAT_TO_STR
 	)

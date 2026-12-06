@@ -86,6 +86,7 @@ import (
 	MOP_ENUM_FIELD,
 	MOP_ENUM_INIT,
 	MOP_ENUM_TAG,
+	MOP_ENV_CLONE,
 	MOP_ENV_PAYLOAD,
 	MOP_FABS,
 	MOP_FCEIL,
@@ -1976,6 +1977,35 @@ fn emit_inst(
 		return
 	}
 
+	if op == MOP_ENV_CLONE {
+		ety_s := llvm_ty(module, b)
+		lines.append(
+			f"  %ecs_{id} = ptrtoint ptr getelementptr ({ety_s}, ptr null, i32 1) to i64"
+		)
+		lines.append(f"  %ect_{id} = add i64 %ecs_{id}, 16")
+		lines.append(f"  %ecn_{id} = call ptr @{alloc_fn(module)}(i64 %ect_{id})")
+		lines.append(f"  %ecc_{id} = load ptr, ptr %v{a}")
+		lines.append(f"  store ptr %ecc_{id}, ptr %ecn_{id}")
+		lines.append(f"  %ecds_{id} = getelementptr i8, ptr %v{a}, i64 8")
+		lines.append(f"  %ecd_{id} = load ptr, ptr %ecds_{id}")
+		lines.append(f"  %ecdd_{id} = getelementptr i8, ptr %ecn_{id}, i64 8")
+		lines.append(f"  store ptr %ecd_{id}, ptr %ecdd_{id}")
+		lines.append(f"  %ecsp_{id} = getelementptr i8, ptr %v{a}, i64 16")
+		lines.append(f"  %ecdp_{id} = getelementptr i8, ptr %ecn_{id}, i64 16")
+
+		if type_needs_drop(module, b) and module.uses_runtime {
+			lines.append(
+				f"  call void @msrt_slot_copy(ptr {type_desc_sym(b)}, ptr %ecsp_{id}, ptr %ecdp_{id})"
+			)
+		} else {
+			lines.append(f"  %ecv_{id} = load {ety_s}, ptr %ecsp_{id}")
+			lines.append(f"  store {ety_s} %ecv_{id}, ptr %ecdp_{id}")
+		}
+
+		lines.append(f"  %v{id} = ptrtoint ptr %ecn_{id} to i64")
+		return
+	}
+
 	if op == MOP_ENV_PAYLOAD {
 		ety_s := llvm_ty(module, ty)
 		lines.append(f"  %epp_{id} = getelementptr i8, ptr %v{a}, i64 16")
@@ -2656,6 +2686,12 @@ fn emit_inst(
 		} else {
 			env_tid := f.tys[b.to_int()]
 			env_ty := llvm_ty(module, env_tid)
+			clone_name := f"__env_clone_{env_tid}"
+			clone_sym := if has_mir_func(module, clone_name) {
+				f"@ms_fn_{clone_name}"
+			} else {
+				"null"
+			}
 			drop_name := f"__env_drop_{env_tid}"
 			drop_sym := if has_mir_func(module, drop_name) {
 				f"@ms_fn_{drop_name}"
@@ -2666,7 +2702,7 @@ fn emit_inst(
 			lines.append(f"  %csz0_{id} = ptrtoint ptr %cs_{id} to i64")
 			lines.append(f"  %csz_{id} = add i64 %csz0_{id}, 16")
 			lines.append(f"  %cobj_{id} = call ptr @{alloc_fn(module)}(i64 %csz_{id})")
-			lines.append(f"  store ptr null, ptr %cobj_{id}")
+			lines.append(f"  store ptr {clone_sym}, ptr %cobj_{id}")
 			lines.append(f"  %cd_{id} = getelementptr i8, ptr %cobj_{id}, i64 8")
 			lines.append(f"  store ptr {drop_sym}, ptr %cd_{id}")
 			lines.append(f"  %cp_{id} = getelementptr i8, ptr %cobj_{id}, i64 16")
@@ -2697,6 +2733,9 @@ fn emit_inst(
 		lines.append(f"  %cbh_{id} = icmp ne i64 %cbb_{id}, 0")
 		lines.append(f"  br i1 %cbh_{id}, label %cb_set_{id}, label %cb_done_{id}")
 		lines.append(f"cb_set_{id}:")
+		lines.append(f"  %cbc_{id} = sub i64 %cbi_{id}, 17")
+		lines.append(f"  %cbcp_{id} = inttoptr i64 %cbc_{id} to ptr")
+		lines.append(f"  store ptr null, ptr %cbcp_{id}")
 		lines.append(f"  %cbd_{id} = sub i64 %cbi_{id}, 9")
 		lines.append(f"  %cbdp_{id} = inttoptr i64 %cbd_{id} to ptr")
 		lines.append(f"  store ptr {free_sym}, ptr %cbdp_{id}")
@@ -5785,8 +5824,24 @@ fn emit_type_desc(module MirModule, ty UInt32, var lines List[String]) Bool {
 			lines.append("  store i64 %fp, ptr %dst")
 			lines.append("  %es = getelementptr i8, ptr %src, i64 8")
 			lines.append("  %ep = load i64, ptr %es")
-			lines.append("  %ec = and i64 %ep, -2")
 			lines.append("  %ed = getelementptr i8, ptr %dst, i64 8")
+			lines.append("  %eb = and i64 %ep, 1")
+			lines.append("  %eh = icmp ne i64 %eb, 0")
+			lines.append("  br i1 %eh, label %chk, label %shallow")
+			lines.append("chk:")
+			lines.append("  %oi = sub i64 %ep, 17")
+			lines.append("  %op = inttoptr i64 %oi to ptr")
+			lines.append("  %cf = load ptr, ptr %op")
+			lines.append("  %ch = icmp ne ptr %cf, null")
+			lines.append("  br i1 %ch, label %clone, label %shallow")
+			lines.append("clone:")
+			lines.append("  %no = call i64 %cf(ptr %op)")
+			lines.append("  %ne = add i64 %no, 16")
+			lines.append("  %nt = or i64 %ne, 1")
+			lines.append("  store i64 %nt, ptr %ed")
+			lines.append("  ret void")
+			lines.append("shallow:")
+			lines.append("  %ec = and i64 %ep, -2")
 			lines.append("  store i64 %ec, ptr %ed")
 			lines.append("  ret void")
 			lines.append("}")
