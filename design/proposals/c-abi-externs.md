@@ -82,9 +82,8 @@ An extern declared outside the standard library (`Module.is_stdlib`, as `is_user
 | --- | --- |
 | `CChar`, `CShort`, `CInt`, `CLong`, `CLongLong`, `CSize`, `CSSize`, `CUInt`, ... | distinct number types (not aliases) whose width and sign follow the target; converted only with `.to_int()`, `CLong.from(...)!` and friends, so code that type-checks on one target type-checks on all |
 | `Ptr[T]` | raw address; copies; never dropped; may be null (`.is_null()`, `null_ptr[T]()`) |
-| `.read() T`, `.write(value T)`, `.at(index Int) Ptr[T]`, `.cast[U]() Ptr[U]` | load, store, offset by elements, reinterpret; `T` a C type |
+| `.read() T`, `.write(value T)`, `.at(index Int) Ptr[T]` | load, store, offset by elements; `T` a C type. There is no cast: a pointer's type never changes |
 | `.load_acquire()`, `.store_release(v)`, `.fetch_add(v)` on integer `Ptr` | atomics (io_uring rings, flags shared with C threads) |
-| `address[T](value Int) Ptr[T]`, `Ptr[T].to_int() Int` | sentinels (`SQLITE_TRANSIENT` is `-1`); user-data indexes |
 | `pointer_to(var place T) &Ptr[T]` | address of a C-typed local, field or extern global |
 | `fn hold Bytes.pointer() &Ptr[UInt8]`, `fn hold List[T].pointer() &Ptr[T]`, `var` forms | element address for C buffers, `T` a C type; empty is null |
 | `CStr`, `c_str(text String) CStr!`, `fn hold CStr.pointer() &Ptr[CChar]` | owned NUL-terminated copy; an interior NUL is an error naming the offset |
@@ -101,15 +100,16 @@ An extern declared outside the standard library (`Module.is_stdlib`, as `is_user
 | --- | --- |
 | sized numbers, C number types | same width; narrow ints extended per target |
 | `Bool` | `_Bool` (declare `CInt` for C `int` flags) |
-| `Ptr[T]` (`T` a C type or `extern type`), `CFn[F]` | pointer; may be null, checked with `.is_null()` |
+| `Ptr[T]` (any `T`; read and write only for C types), `CFn[F]` | pointer; may be null, checked with `.is_null()` |
 | `extern type T { fields }` of the above, `Array[T, N]` fields | `struct` by value, fields in declaration order with C alignment; never reordered |
 | `CErrno[T]`, `CLastError[T]` (result only) | `T`, plus the error read after the call |
 
-Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, plain `fn` types, `Optional`, `var`/`move`/`hold` parameters, an `extern type` by value, `long double`, `__int128`, bitfields, SIMD vectors. Unions: a record of the largest member, other views through `Ptr.cast`. Packed structs: split fields to keep natural alignment (`epoll_event` on x86-64: `events UInt32, data_low, data_high UInt32`).
+Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, plain `fn` types, `Optional`, `var`/`move`/`hold` parameters, an `extern type` by value, `long double`, `__int128`, bitfields, SIMD vectors. Unions: one `extern type` per member, and one extern declaration per variant the code passes (`bind` with `Ptr[SockaddrIn]` or `Ptr[SockaddrIn6]`, renamed on import); a union field inside a struct is the member the program uses (`epoll_data` as `UInt64`). Integers in pointer slots (`SQLITE_TRANSIENT` is `-1`, `void* user_data` indexes): declare that parameter `CIntPtr`, in the extern and in the callback type. Packed structs: split fields to keep natural alignment (`epoll_event` on x86-64: `events UInt32, data_low, data_high UInt32`).
 
 ### Language additions
 
 - `extern type T { fields }`: a C struct (today an extern type with fields is rejected). Plain `type` records never cross, so a Manuscript record's layout stays free to change.
+- A generic extern is allowed when every type parameter appears only under `Ptr` (or `TypeDesc`, `CFn`), since C sees one pointer whatever `T` is: `extern fn qsort[T](base Ptr[T], count, size CSize, compare CFn[fn(Ptr[T], Ptr[T]) CInt]) Void`. This replaces `void*` and every cast.
 - Varargs: `... name Type` after the fixed parameters, one fixed type per variadic position. Only promoted types are allowed there (`CInt`, `CLong`, `CDouble`, `Ptr`); `Float32`, `Int8`, `Bool` are rejected, so C's default promotions are written, not implied. Another combination is another declaration (renamed on import).
 - `extern NAME Type`: a C global (`stderr`, `environ`, `_NSConcreteGlobalBlock`); reading it loads the symbol; `pointer_to(NAME)` is its address.
 - `Array[T, N]`: `N` a literal or constant; inline, fixed length, bounds-checked indexing, iterable, `.pointer()`; `Clonable` when `T` is.
@@ -127,24 +127,24 @@ Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, pl
 Goal (Chinmay, 2026-12-06): "we should be able to replace runtime calls with this abi". Today 755 runtime natives go through a separate convention: a generated table (`compiler/natives/`, 19 `NS_*` kinds) that `mir/described.ms`, `emit_llvm.ms`, `emit_cl` and `own/park.ms` read. Each kind becomes something written in the stdlib:
 
 ```manuscript
-extern fn msrt_list_reverse(list Ptr[MsList], elem Ptr[TypeDesc]) Void
+extern fn msrt_list_reverse[T](list Ptr[List[T]], elem Ptr[TypeDesc[T]]) Void
 
 fn var List[T].reverse() Void {
-	msrt_list_reverse(pointer_to(self).cast[MsList](), type_desc[T]())
+	msrt_list_reverse(pointer_to(self), type_desc[T]())
 }
 ```
 
 | Today (table kind) | With this ABI |
 | --- | --- |
 | `NS_VALUE`, `NS_OUT_SCALAR` | number parameter; `Ptr[T]` out-parameter from `pointer_to` |
-| `NS_STR_IN`/`MUT`, `NS_VEC_*`, `NS_MAP_*`, `NS_ADDR_*` | `Ptr[MsString]`, `Ptr[MsList]`, `Ptr[MsMap]` (`extern type` views of the frozen headers), from `pointer_to(var xs).cast[MsList]()`; externs stay non-generic |
-| `NS_ELEM_DESC`, `NS_KEY_DESC`, `NS_VAL_DESC`, `NS_VALUE_DESC` | `type_desc[T]() Ptr[TypeDesc]`, the descriptor the compiler already emits, passed explicitly |
-| `NS_SHAPE`, `NS_TREE_CTOR` | `shape_of[T]() Ptr[Shape]`, passed explicitly |
+| `NS_STR_IN`/`MUT`, `NS_VEC_*`, `NS_MAP_*`, `NS_ADDR_*` | `Ptr[String]`, `Ptr[List[T]]`, `Ptr[Map[K, V]]` from `pointer_to(var place)`; the extern is generic in `T` (allowed when type parameters appear only under `Ptr`) |
+| `NS_ELEM_DESC`, `NS_KEY_DESC`, `NS_VAL_DESC`, `NS_VALUE_DESC` | `type_desc[T]() Ptr[TypeDesc[T]]`, the descriptor the compiler already emits, typed by `T` so the wrong one does not check |
+| `NS_SHAPE`, `NS_TREE_CTOR` | `shape_of[T]() Ptr[Shape[T]]`, typed the same way |
 | `NS_ERR_SLOT`, `status`, `status_words`, `domain` | the C `UInt8` status is the result; the stdlib body turns it into `Error` with an ordinary function |
 | `NS_CMP_FN` and closures the runtime calls | `task_fn(f) TaskFn[F]`: a closure as the runtime's `{code, env}` pair, for C that calls back on the calling task only (hypothesis: matches the runtime closure layout; verify in stage 5) |
 | `method`, `borrows`, `keeps` | the stdlib wrapper's own signature (`hold`, `move`, `&`) |
 | `leaf` (no unwinding test) | every extern call is followed by the unwinding-byte test (one load and branch, never taken for plain C); measured before the switch |
-| `inline_op` fast paths | Manuscript bodies over `extern type` views of the frozen headers (`List` is `{data, length, capacity}`, `layout.h`), inlined by the optimizer; each replaced op is benchmarked against today |
+| `inline_op` fast paths | the stdlib declares `List`, `String`, `Map` as `extern type`s whose fields are their frozen C headers (`List[T] { data Ptr[T], length, capacity Int }`, `layout.h`), so fast paths are Manuscript bodies reading fields, inlined by the optimizer; each replaced op is benchmarked against today |
 
 The `// ms-sig:` lines in `src/runtime/**/*.h` stay the source: `tools/gen-abi.ms` emits C-ABI `extern fn` declarations into `src/stdlib/internal/` instead of `NativeSig` tables. When the last module moves, `compiler/natives/`, both `described.ms` and the `is_extern_direct` branches are deleted; every extern, runtime or not, goes through `CSig`.
 

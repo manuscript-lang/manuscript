@@ -85,7 +85,7 @@ Verdict legend: ✅ works as proposed · ⚠️ works with a documented rule · 
 | C function pointers (vtables, `zalloc`, `dlsym`) | `CFn[F]`, one word, callable, allowed in records |
 | Fixed arrays (`sun_path[108]`) | `Array[T, N]` (language addition, flattened in shapes) |
 | Per-target layouts (`epoll_event`, `struct stat`) | `os()`/`arch()` folded at compile time; one record per target, picked by a branch; packed fields split |
-| Unions (`epoll_data`) | record of the largest member, other views via `Ptr.cast` |
+| Unions (`epoll_data`, `sockaddr`) | the member the program uses; one extern per variant passed; no casts |
 | Linking libraries and frameworks | `[link]` in `ms.toml`; macOS `-U` dynamic lookup plus install names; Windows import libraries written by the linker step |
 | Foreign-thread callbacks (pthreads, dispatch, Metal, audio) | `CFn` only from thread-free functions (inferred): no runtime, so any thread is safe |
 | Faults or cancellation through C frames | cannot happen: thread-free callbacks never fault into the runtime (overflow aborts) |
@@ -106,6 +106,7 @@ Every rule was checked for something the compiler decides that the code does not
 | `CLong` etc. as aliases | `CLong + Int` compiles on Linux, fails on Windows | distinct number types with explicit conversions |
 | any record whose fields fit is a C struct | a Manuscript record silently gets a frozen ABI | only `extern type T { fields }` is a C struct |
 | `c_errno()` reads "the last call in this function" | depends on position; easy to read the wrong call | `CErrno[T]` result type on the extern: value and errno come back together |
+| `Ptr.cast`, `void*`, int-to-pointer | any pointer could become any other | gone: generic externs with `T` only under `Ptr` (`qsort[T]`), `CIntPtr` for integer slots |
 | plain function coerced to `CFn` | hidden thunk | `c_fn(compare)`; called with `.call(...)` |
 | varargs default promotions | `Float32` silently becomes `double` | only promoted types allowed after `...` |
 | `os()` dropping branches | looked like an optimization that decides linking | stated language rule: `os()`/`arch()` are target constants; other branches are type-checked, not compiled |
