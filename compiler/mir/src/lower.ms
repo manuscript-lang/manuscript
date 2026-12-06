@@ -393,7 +393,7 @@ type LowerFn {
 	user_locals List[Bool] = []
 	loop_deferred_depths List[Int] = []
 	unwind_block_cache Map[String, UInt32] = Map[String, UInt32]()
-	close_err_loc, close_err_flag UInt32 = MIR_NONE
+	close_err_loc, close_err_flag, incompat_close_err_flag UInt32 = MIR_NONE
 }
 
 type DeferredClose {
@@ -2228,7 +2228,49 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 			}
 
 			self.drain_top_deferred(hir, 0, span.clone())
-			self.emit_close_drops(hir, node, span)
+			self.emit_close_drops(hir, node, span.clone())
+
+			if (
+				self.close_err_flag != MIR_NONE
+				and self.deferred_scopes.length() > 1
+				and not self.func.is_terminated(self.cur)
+			) {
+				has_c := self.func.emit(
+					self.cur,
+					MOP_LOCAL_LOAD,
+					TY_BOOL,
+					self.close_err_flag,
+					0,
+					span.clone(),
+				)
+				cerr_bb := self.func.new_block()
+				cont_bb := self.func.new_block()
+				cex := self.func.push_extra(cerr_bb)
+				_cc := self.func.push_extra(cont_bb)
+				self.func.terminate(self.cur, MOP_BRIF, has_c, cex, span.clone())
+				self.cur = cerr_bb
+				self.drain_deferred_down_to(hir, 0, span.clone())
+
+				err_ty := self.func.local_types[self.close_err_loc.to_int()]
+				err_v := self.func.emit(
+					self.cur,
+					MOP_LOCAL_LOAD,
+					err_ty,
+					self.close_err_loc,
+					0,
+					span.clone(),
+				)
+				res_e := self.func.emit(
+					self.cur,
+					MOP_RES_ERR,
+					self.func.ret_type,
+					err_v,
+					0,
+					span.clone(),
+				)
+				self.func.terminate(self.cur, MOP_RET, res_e, 0, span)
+				self.cur = cont_bb
+			}
 		}
 
 		void self.deferred_scopes.pop()
@@ -2865,6 +2907,13 @@ fn var LowerFn.ensure_close_err_slot(err_ty UInt32) Void {
 	}
 }
 
+fn var LowerFn.ensure_incompat_close_err_slot() Void {
+	if self.incompat_close_err_flag == MIR_NONE {
+		self.incompat_close_err_flag = self.func.add_local(TY_BOOL)
+		self.deferred_init_flags.append(self.incompat_close_err_flag)
+	}
+}
+
 fn var LowerFn.record_close_result(
 	hir HirModule,
 	cret_ty,
@@ -2877,12 +2926,45 @@ fn var LowerFn.record_close_result(
 
 	c_eri := (cret_ty - MIR_TY_RESULT_BASE).to_int()
 	f_eri := (self.func.ret_type - MIR_TY_RESULT_BASE).to_int()
-	if (
-		c_eri >= hir.result_errs.length()
-		or f_eri >= hir.result_errs.length()
-		or hir.result_errs[c_eri] != hir.result_errs[f_eri]
-	) {
+	if c_eri >= hir.result_errs.length() or f_eri >= hir.result_errs.length() {
 		return false
+	}
+
+	if hir.result_errs[c_eri] != hir.result_errs[f_eri] {
+		self.ensure_incompat_close_err_slot()
+
+		rloc := self.func.add_local(cret_ty)
+		_sr := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			rloc,
+			cres,
+			span.clone(),
+		)
+		rval := self.func.emit(self.cur, MOP_LOCAL_LOAD, cret_ty, rloc, 0, span.clone())
+		is_ok := self.func.emit(self.cur, MOP_RES_IS_OK, TY_BOOL, rval, 0, span.clone())
+		done_bb := self.func.new_block()
+		err_bb := self.func.new_block()
+		bex := self.func.push_extra(done_bb)
+		_be := self.func.push_extra(err_bb)
+		self.func.terminate(self.cur, MOP_BRIF, is_ok, bex, span.clone())
+		self.cur = err_bb
+
+		t_v := self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 1, 0, span.clone())
+		_sf := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			self.incompat_close_err_flag,
+			t_v,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, done_bb, 0, span.clone())
+		self.cur = done_bb
+
+		_dr := self.func.emit(self.cur, MOP_DROP, cret_ty, rloc, MIR_NONE, span)
+		return true
 	}
 
 	err_ty := hir.result_errs[f_eri]
@@ -2948,10 +3030,80 @@ fn var LowerFn.record_close_result(
 
 fn var LowerFn.emit_ret_with_close_err(val UInt32, move span Span) Void {
 	if (
-		self.close_err_flag == MIR_NONE
+		(
+			self.close_err_flag == MIR_NONE
+			and self.incompat_close_err_flag == MIR_NONE
+		)
 		or val == MIR_NONE
 		or not mir_is_result(self.func.ret_type)
 	) {
+		self.func.terminate(self.cur, MOP_RET, val, 0, span)
+		return
+	}
+
+	if self.incompat_close_err_flag != MIR_NONE and self.panic_fn != MIR_NONE {
+		has_inc := self.func.emit(
+			self.cur,
+			MOP_LOCAL_LOAD,
+			TY_BOOL,
+			self.incompat_close_err_flag,
+			0,
+			span.clone(),
+		)
+		inc_bb := self.func.new_block()
+		after_inc_bb := self.func.new_block()
+		iex := self.func.push_extra(inc_bb)
+		_ia := self.func.push_extra(after_inc_bb)
+		self.func.terminate(self.cur, MOP_BRIF, has_inc, iex, span.clone())
+		self.cur = inc_bb
+
+		vok := self.func.emit(self.cur, MOP_RES_IS_OK, TY_BOOL, val, 0, span.clone())
+		fault_bb := self.func.new_block()
+		fex := self.func.push_extra(fault_bb)
+		_fa := self.func.push_extra(after_inc_bb)
+		self.func.terminate(self.cur, MOP_BRIF, vok, fex, span.clone())
+		self.cur = fault_bb
+
+		vloc := self.func.add_local(self.func.ret_type)
+		_sv := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			vloc,
+			val,
+			span.clone(),
+		)
+		_dv := self.func.emit(
+			self.cur,
+			MOP_DROP,
+			self.func.ret_type,
+			vloc,
+			MIR_NONE,
+			span.clone(),
+		)
+		msg_idx := (
+			self
+			.func
+			.add_string(
+				"a resource could not be closed: its close returned an error"
+			)
+		)
+		msg := self.func.emit(self.cur, MOP_SCONST, TY_STRING, msg_idx, 0, span.clone())
+		pex := self.func.push_extra(1)
+		_pa := self.func.push_extra(msg)
+		_pc := self.func.emit(
+			self.cur,
+			MOP_CALL,
+			TY_VOID,
+			self.panic_fn,
+			pex,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, after_inc_bb, 0, span.clone())
+		self.cur = after_inc_bb
+	}
+
+	if self.close_err_flag == MIR_NONE {
 		self.func.terminate(self.cur, MOP_RET, val, 0, span)
 		return
 	}
@@ -6752,12 +6904,12 @@ fn lower_one_func(
 				if mir_is_result(cret_ty) {
 					c_eri := (cret_ty - MIR_TY_RESULT_BASE).to_int()
 
-					if (
-						c_eri < hir.result_errs.length()
-						and hir.result_errs[c_eri] == fn_err_ty
-					) {
-						lf.ensure_close_err_slot(fn_err_ty)
-						break
+					if c_eri < hir.result_errs.length() {
+						if hir.result_errs[c_eri] == fn_err_ty {
+							lf.ensure_close_err_slot(fn_err_ty)
+						} else {
+							lf.ensure_incompat_close_err_slot()
+						}
 					}
 				}
 			}

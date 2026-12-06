@@ -434,13 +434,13 @@ export fn is_bound_method(hir HirModule, closure_node UInt32) Bool {
 	return fid < hir.funcs.length() and hir.funcs[fid].name.starts_with("__bm_")
 }
 
-fn is_promise_type(hir HirModule, ty UInt32) Bool => (
-	is_promise_ty(ty)
-	or (
-		is_struct_ty(ty)
-		and declared_name(hir.structs[struct_idx(ty)].name) == "Promise"
-	)
-)
+fn is_promise_type(hir HirModule, ty UInt32) Bool {
+	if is_promise_ty(ty) { return true }
+	if not is_struct_ty(ty) { return false }
+
+	dn := declared_name(hir.structs[struct_idx(ty)].name)
+	return dn == "Promise" or dn.starts_with("Promise[") or dn.starts_with("Promise__")
+}
 
 export fn is_promise_call(hir HirModule, node UInt32) Bool {
 	if node == HIR_NONE or hir.tag(
@@ -462,20 +462,28 @@ fn collect_nested_promise_args(
 
 	if is_promise_call(hir, node) {
 		ex := hir.rhs(node).to_int()
+		argc := hir.extra[ex].to_int()
+		for i in 0..argc {
+			collect_nested_promise_args(hir, hir.extra[ex + 1 + i], local_inits, out)
+		}
 
-		if hir.extra[ex].to_int() > 0 {
+		if argc > 0 {
 			arg0 := hir.extra[ex + 1]
-			inner := unwrap_block_tail(hir, arg0)
+			var cur = unwrap_block_tail(hir, arg0)
 			out.add(arg0)
-			out.add(inner)
+			out.add(cur)
 
-			if hir.tag(inner) == HK_LOCAL_GET {
-				init_n := local_inits.get(hir.lhs(inner))
+			var steps = 0
 
-				if init_n != null {
-					out.add(init_n)
-					out.add(unwrap_block_tail(hir, init_n))
-				}
+			while hir.tag(cur) == HK_LOCAL_GET and steps < 8 {
+				steps += 1
+
+				init_n := local_inits.get(hir.lhs(cur))
+				if init_n == null { break }
+
+				out.add(init_n)
+				cur = unwrap_block_tail(hir, init_n)
+				out.add(cur)
 			}
 		}
 
@@ -945,6 +953,8 @@ export fn check_moves(
 
 	var promise_arg_nodes = Set[UInt32]()
 	var returned_promise_args = List[UInt32]()
+	var promise_local_inits = Map[UInt32, UInt32]()
+	collect_nested_promise_args(hir, func.body, promise_local_inits, promise_arg_nodes)
 
 	for block in flow.blocks {
 		for event in block.events {
@@ -977,19 +987,31 @@ export fn check_moves(
 					inner := unwrap_block_tail(hir, arg0)
 					promise_arg_nodes.add(arg0)
 					promise_arg_nodes.add(inner)
+
 					if (
 						flow.returned.contains(event.node)
 						or flow.returned.contains(cand)
 					) {
 						returned_promise_args.append(inner)
+
+						if hir.tag(inner) == HK_LOCAL_GET {
+							init_n := promise_local_inits.get(hir.lhs(inner))
+
+							if init_n != null {
+								returned_promise_args.append(init_n)
+								returned_promise_args.append(
+									unwrap_block_tail(
+										hir,
+										init_n,
+									)
+								)
+							}
+						}
 					}
 				}
 			}
 		}
 	}
-
-	var promise_local_inits = Map[UInt32, UInt32]()
-	collect_nested_promise_args(hir, func.body, promise_local_inits, promise_arg_nodes)
 
 	for ret_node in flow.returned {
 		cand := unwrap_promise_call(hir, ret_node)
@@ -1003,6 +1025,15 @@ export fn check_moves(
 				promise_arg_nodes.add(arg0)
 				promise_arg_nodes.add(inner)
 				returned_promise_args.append(inner)
+
+				if hir.tag(inner) == HK_LOCAL_GET {
+					init_n := promise_local_inits.get(hir.lhs(inner))
+
+					if init_n != null {
+						returned_promise_args.append(init_n)
+						returned_promise_args.append(unwrap_block_tail(hir, init_n))
+					}
+				}
 			}
 		}
 	}
