@@ -136,6 +136,7 @@ import (
 	HirModule from "@hir/hir.ms",
 	declared_name from "@hir/type_show.ms",
 	TY_BYTES,
+	TY_NEVER,
 	TY_STRING,
 	is_fn_ty,
 	is_list_ty,
@@ -259,6 +260,7 @@ type OwnChecker {
 	borrowed_return_node, owned_return_node UInt32 = HIR_NONE
 	borrowed_return_is_hold Bool = false
 	extra_roots Map[Int, List[Int]] = Map[Int, List[Int]]()
+	move_diags List[Diagnostic] = []
 }
 
 fn is_binary_check_tag(tag UInt8) Bool {
@@ -327,6 +329,16 @@ fn OwnChecker.live_drops(node UInt32, min_depth Int) List[DropSite] {
 
 fn var OwnChecker.err(node UInt32, move msg String) Void {
 	self.diags.append(
+		Diagnostic(
+			phase: "ownership",
+			span: self.hir.span(node).clone(),
+			message: msg,
+		)
+	)
+}
+
+fn var OwnChecker.move_err(node UInt32, move msg String) Void {
+	self.move_diags.append(
 		Diagnostic(
 			phase: "ownership",
 			span: self.hir.span(node).clone(),
@@ -740,6 +752,7 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 		and self.func.local_is_ptr[lid.to_int()]
 	) {
 		var cur = rhs
+		var blk = HIR_NONE
 
 		for _step in 0..8 {
 			ct := self.hir.tag(cur)
@@ -750,6 +763,8 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 			}
 
 			if ct == HK_BLOCK and self.hir.rhs(cur) > 0 {
+				blk = cur
+
 				bex := self.hir.lhs(cur).to_int()
 				bcnt := self.hir.rhs(cur).to_int()
 				cur = self.hir.extra[bex + bcnt - 1]
@@ -768,7 +783,7 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 				self.hir.tag(container) == HK_LOCAL_GET
 				or self.hir.tag(container) == HK_LOCAL_ADDR
 			) {
-				init_c := self.block_local_init(rhs, self.hir.lhs(container))
+				init_c := self.block_local_init(blk, self.hir.lhs(container))
 				if init_c != HIR_NONE { container = init_c }
 			}
 
@@ -891,7 +906,11 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 
 	if (
 		tag != HK_LOCAL_GET
-		and not (places and (tag == HK_FIELD_GET or tag == HK_LIST_GET))
+		and not (
+			places
+			and not self.func.local_mut[lid.to_int()]
+			and (tag == HK_FIELD_GET or tag == HK_LIST_GET)
+		)
 	) {
 		return false
 	}
@@ -1027,7 +1046,10 @@ fn var OwnChecker.check_loop_mutate(
 		var name = self.func.local_names[idx].clone()
 
 		if not is_assign {
-			shown_at := self.expr_text(at_node)
+			var shown_at = self.expr_text(at_node)
+			while shown_at.ends_with(")") and not shown_at.contains("(") {
+				shown_at = shown_at.slice(0, shown_at.length() - 1)
+			}
 			if (
 				not shown_at.is_empty()
 				and shown_at.contains("[")
@@ -1191,7 +1213,7 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	if path.is_empty() { return }
 
 	if self.hir.tag(id) == HK_FIELD_GET and self.looks_at(id) {
-		self.err(
+		self.move_err(
 			id,
 			f"`{path}` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; write `{path}.clone()` to copy it",
 		)
@@ -1218,6 +1240,32 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 			or (self.field_last.get(f"{root}:{path}") or 0) > self.clock
 		)
 	)
+	var element = false
+	var step_n = id
+
+	while step_n != HIR_NONE {
+		st := self.hir.tag(step_n)
+
+		if st == HK_LIST_GET {
+			element = true
+			break
+		}
+
+		if st == HK_FIELD_GET {
+			step_n = self.hir.lhs(step_n)
+			continue
+		}
+
+		break
+	}
+
+	if resource and element {
+		self.move_err(
+			id,
+			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place, or take it out with `pop`",
+		)
+		return
+	}
 
 	if resource and not viewed {
 		is_move_param := (
@@ -1238,7 +1286,7 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 			and (self.field_last.get(f"{root}:{path}") or 0) > self.clock
 		)
 		if (is_var_owner and later) or same_field_later {
-			self.err(
+			self.move_err(
 				id,
 				f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place, or use the field at the last use of the record to move it",
 			)
@@ -1247,7 +1295,7 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	}
 
 	if not viewed and later and owner == root {
-		self.err(
+		self.move_err(
 			id,
 			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would get a hidden copy; write `{path}.clone()` to copy it, or use the field at the last use of the record to move it",
 		)
@@ -1257,14 +1305,14 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	if not viewed { return }
 
 	if resource {
-		self.err(
+		self.move_err(
 			id,
 			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place",
 		)
 		return
 	}
 
-	self.err(
+	self.move_err(
 		id,
 		f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would get a hidden copy; write `{path}.clone()` to copy it",
 	)
@@ -2373,6 +2421,10 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 
 // The initializer of `local` inside `block`, or HIR_NONE.
 fn OwnChecker.block_local_init(block, local UInt32) UInt32 {
+	if block == HIR_NONE or self.hir.tag(
+		block
+	) != HK_BLOCK { return HIR_NONE }
+
 	ex := self.hir.lhs(block).to_int()
 	count := self.hir.rhs(block).to_int()
 
@@ -2520,9 +2572,17 @@ fn OwnChecker.unwrap_view_expr(node UInt32) UInt32 {
 			}
 		}
 
+		if tag == HK_NULLABLE_OR {
+			if self.hir.ty(
+				self.hir.rhs(cur)
+			) == TY_NEVER { break }
+
+			cur = self.hir.lhs(cur)
+			continue
+		}
+
 		if (
-			tag == HK_NULLABLE_OR
-			or tag == HK_TRY
+			tag == HK_TRY
 			or tag == HK_NULLABLE_UNWRAP
 			or tag == HK_NULLABLE_WRAP
 			or tag == HK_RES_UNWRAP_OK
@@ -2825,7 +2885,12 @@ fn var OwnChecker.result_part(value UInt32) Void {
 	local := self.hir.lhs(base).to_int()
 	if local >= self.root.length() { return }
 
-	root := self.root[local]
+	var root = self.root[local]
+
+	while root < self.item_src.length() and self.item_src[root] >= 0 {
+		root = self.item_src[root]
+		parts += 1
+	}
 
 	if top == HK_STR_TRIM and root >= self.func.param_names.length() {
 		name := self.func.local_names[root]
@@ -2987,12 +3052,12 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 				and not is_fn_ty(self.func.param_types[src])
 			) {
 				if no_clone {
-					self.err(
+					self.move_err(
 						check_rhs,
 						f"`var {vname}` cannot take `{sname}`: the caller keeps it, and a `var` is a value of its own; it has no `.clone()`, so use `{sname}` in place, or take it with a `move` parameter",
 					)
 				} else {
-					self.err(
+					self.move_err(
 						check_rhs,
 						f"`var {vname}` cannot take `{sname}`: the caller keeps it, and a `var` is a value of its own; copy it with `{sname}.clone()`, or change it in place through `{sname}`",
 					)
@@ -3009,12 +3074,12 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 				)
 			) {
 				if no_clone {
-					self.err(
+					self.move_err(
 						check_rhs,
 						f"`var {vname}` cannot take `{sname}`: it is borrowed, and a `var` is a value of its own; it has no `.clone()`, so use `{sname}` in place",
 					)
 				} else {
-					self.err(
+					self.move_err(
 						check_rhs,
 						f"`var {vname}` cannot take `{sname}`: it is borrowed, and a `var` is a value of its own; copy it with `{sname}.clone()`",
 					)
@@ -3022,6 +3087,31 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 
 				return true
 			}
+		}
+
+		return false
+	}
+
+	if tag == HK_LIST_GET_OPT and not self.cloned[check_rhs.to_int()] {
+		if check_rhs == rhs {
+			if is_def {
+				self.view_vars.add(lid)
+				return false
+			}
+
+			if self.view_vars.contains(
+				lid
+			) { return false }
+		}
+
+		recv := self.hir.lhs(check_rhs)
+
+		if self.path_root(recv) >= 0 and not self.copies(self.hir.ty(recv)) {
+			self.err(
+				check_rhs,
+				f"`first` returns a reference into `{self.path_text(recv)}`, which this position would keep; store `.clone()` of it, or use it in place",
+			)
+			return true
 		}
 
 		return false
@@ -3082,17 +3172,17 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 		and self.func.local_mut[root]
 		and self.holds_resource(self.hir.ty(rhs))
 	) {
-		self.err(
+		self.move_err(
 			rhs,
 			f"`var {self.func.local_names[lid.to_int()]}` cannot take the resource `{path}`: it would leave `{self.func.local_names[root]}` with a hole; use it in place, or take it with `part := {path}` and refill `{path} = ...` in the next statement",
 		)
 		return true
 	}
 
-	if root >= self.func.param_names.length() { return false }
+	if tag != HK_FIELD_GET or root >= self.func.param_names.length() { return false }
 	if root < self.func.param_modes.length() and self.func.param_modes[root] == 1 { return false }
 
-	self.err(
+	self.move_err(
 		rhs,
 		f"`var {self.func.local_names[lid.to_int()]}` cannot take `{path}`: the caller keeps it, and a `var` is a value of its own; copy it with `{path}.clone()`, or change it in place through `{self.func.local_names[root]}`",
 	)
@@ -3394,7 +3484,91 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 			}
 
 			// An argument is borrowed unless its parameter is declared `move`.
-			takes := i < modes.length() and modes[i] == 1
+			var takes = i < modes.length() and modes[i] == 1
+
+			if (
+				i == 0
+				and callee < self.hir.funcs.length()
+				and self.hir.funcs[callee].recv_move
+				and (
+					self.hir.tag(arg) == HK_FIELD_GET
+					or self.hir.tag(arg) == HK_LIST_GET
+				)
+				and self.holds_resource(self.hir.ty(arg))
+			) {
+				mroot := self.path_root(arg)
+				var is_elem = false
+				var s_cur = arg
+				var psteps = List[String]()
+
+				while s_cur != HIR_NONE {
+					st := self.hir.tag(s_cur)
+
+					if st == HK_LIST_GET {
+						is_elem = true
+						psteps.append("[..]")
+						s_cur = self.hir.lhs(s_cur)
+						continue
+					}
+
+					if st == HK_FIELD_GET {
+						sty := self.hir.ty(self.hir.lhs(s_cur))
+						fidx := self.hir.rhs(s_cur).to_int()
+
+						if is_struct_ty(sty) {
+							sdef := self.hir.structs[struct_idx(sty)]
+							if fidx < sdef.field_names.length() {
+								psteps.append(f".{sdef.field_names[fidx]}")
+							}
+						}
+
+						s_cur = self.hir.lhs(s_cur)
+						continue
+					}
+
+					break
+				}
+
+				is_move_root := (
+					(mroot == 0 and self.func.recv_move)
+					or (
+						mroot >= 0
+						and mroot < self.func.param_modes.length()
+						and self.func.param_modes[mroot] == 1
+					)
+				)
+				is_var_root := (
+					not is_move_root
+					and mroot >= 0
+					and mroot < self.func.local_mut.length()
+					and self.func.local_mut[mroot]
+				)
+
+				if (
+					mroot >= 0
+					and not self.synthetic(mroot)
+					and (is_elem or is_var_root)
+				) {
+					rname := self.func.local_names[mroot]
+					var place = rname.clone()
+					var pi = psteps.length() - 1
+
+					while pi >= 0 {
+						place += psteps[pi]
+						pi -= 1
+					}
+
+					self.move_diags.append(
+						Diagnostic(
+							"ownership",
+							self.hir.span(arg).clone(),
+							f"cannot move the resource `{place}` out of `{rname}`: a resource cannot be cloned, and it leaves `{rname}` only when `{rname}` is a local binding or a parameter and no type on the path has a `close` of its own; use `{place}` in place, move the whole `{rname}`, or take it with `part := {place}` and refill `{place} = ...` in the next statement",
+						)
+					)
+					takes = false
+				}
+			}
+
 			if takes { void self.check_view_kept(arg) }
 			self.check_expr(arg, takes)
 		}
@@ -3733,6 +3907,66 @@ fn var OwnChecker.check_loop(body UInt32, item Int) Void {
 }
 
 fn var OwnChecker.check_block(block_id UInt32, move_last Bool = false) Void {
+	if self.hir.rhs(block_id) >= 2 {
+		bex0 := self.hir.lhs(block_id).to_int()
+		s0 := self.hir.extra[bex0]
+		s1 := self.hir.extra[bex0 + 1]
+
+		if self.hir.tag(s0) == HK_LOCAL_DEF and self.hir.tag(s1) == HK_LOCAL_DEF {
+			l0 := self.hir.lhs(s0).to_int()
+			l1 := self.hir.lhs(s1).to_int()
+
+			if (
+				l0 < self.func.local_names.length()
+				and l1 < self.func.local_names.length()
+				and self.func.local_names[l0].starts_with("__lho_s_")
+				and self.func.local_names[l1].starts_with("__lho_f_")
+			) {
+				recv_val := self.hir.rhs(s0)
+				fn_h := self.hir.rhs(s1)
+				recv_root := self.path_root(recv_val)
+
+				if recv_root >= 0 and recv_root < self.root.length() {
+					var cmap = Map[Int, UInt32]()
+					for ci in 0..self.closure_of.length() {
+						if self.closure_of[ci] != HIR_NONE {
+							cmap[ci] = self.closure_of[ci]
+						}
+					}
+
+					var cl = HIR_NONE
+
+					if self.hir.tag(fn_h) == HK_CLOSURE {
+						cl = fn_h
+					} else {
+						lo := unwrap_local(self.hir, fn_h)
+						if lo >= 0 and cmap.contains(lo) {
+							cl = cmap[lo]
+						}
+					}
+
+					if cl != HIR_NONE {
+						var visited = Set[UInt32]()
+						hw := closure_mutated_locals(
+							self.hir,
+							cmap,
+							self.cf.mutates,
+							self.cf.calls_env,
+							cl,
+							visited,
+						)
+						if hw.contains(self.root[recv_root]) {
+							self.err(
+								block_id,
+								f"the receiver `{self.path_text(recv_val)}` of `for_each` is moved or changed in place but overlaps the closure at {where(self.hir, self.tables, fn_h)}; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first",
+							)
+						}
+					}
+				}
+			}
+		}
+	}
+
 	if block_id == HIR_NONE { return }
 
 	ex := self.hir.lhs(block_id).to_int()
@@ -3859,7 +4093,42 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 				or self.synthetic(lid.to_int())
 			)
 		}
-		if is_ret { self.returning = true }
+
+		if is_ret {
+			if (
+				self.closure_at == HIR_NONE
+				and self.hir.tag(rhs) == HK_BLOCK
+				and self.block_first_temp_init(
+					rhs,
+					"__go_i_",
+				) != HIR_NONE
+				and self.holds_resource(self.hir.ty(rhs))
+				and self.hir.rhs(rhs) > 0
+			) {
+				bex := self.hir.lhs(rhs).to_int()
+				bcnt := self.hir.rhs(rhs).to_int()
+				var last = self.hir.extra[bex + bcnt - 1]
+				if self.hir.tag(last) == HK_EXPR_STMT {
+					last = self.hir.lhs(last)
+				}
+
+				if (
+					self.hir.tag(last) == HK_NULLABLE_OR
+					and self.hir.tag(
+						self.hir.lhs(last)
+					) == HK_LIST_GET_OPT
+				) {
+					recv_text := self.path_text(self.hir.lhs(self.hir.lhs(last)))
+					self.err(
+						rhs,
+						f"`{recv_text}.get_or(..)` reads an element that `{recv_text}` keeps, and this position would close it a second time; use it in place",
+					)
+				}
+			}
+
+			self.returning = true
+		}
+
 		self.check_expr(rhs, not looks)
 		if is_ret { self.returning = false }
 		self.root[lid.to_int()] = lid.to_int()
@@ -3949,8 +4218,59 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		// other result is a new owner.
 		value := self.hir.lhs(id)
 		vnode := self.unwrap_view_expr(value)
+		vtag := self.hir.tag(value)
+		vty := self.hir.ty(value)
 
 		if (
+			self.closure_at == HIR_NONE
+			and vtag == HK_MAP_GET
+			and self.holds_resource(vty)
+		) {
+			recv_text := self.path_text(self.hir.lhs(value))
+			self.err(
+				value,
+				f"`{recv_text}.get(..)` reads an element that `{recv_text}` keeps, and this position would close it a second time; use it in place",
+			)
+			self.reported_result = true
+		} else if (
+			self.closure_at == HIR_NONE
+			and vtag == HK_BLOCK
+			and self.block_first_temp_init(value, "__go_i_") != HIR_NONE
+			and self.holds_resource(vty)
+			and self.hir.rhs(value) > 0
+		) {
+			bex := self.hir.lhs(value).to_int()
+			bcnt := self.hir.rhs(value).to_int()
+			var last = self.hir.extra[bex + bcnt - 1]
+			if self.hir.tag(last) == HK_EXPR_STMT {
+				last = self.hir.lhs(last)
+			}
+
+			if (
+				self.hir.tag(last) == HK_NULLABLE_OR
+				and self.hir.tag(self.hir.lhs(last)) == HK_LIST_GET_OPT
+			) {
+				recv_text := self.path_text(self.hir.lhs(self.hir.lhs(last)))
+				self.err(
+					value,
+					f"`{recv_text}.get_or(..)` reads an element that `{recv_text}` keeps, and this position would close it a second time; use it in place",
+				)
+				self.reported_result = true
+			}
+		} else if (
+			self.closure_at == HIR_NONE
+			and vtag == HK_NULLABLE_OR
+			and self.hir.tag(self.hir.lhs(value)) == HK_FIELD_GET
+			and not self.copies(vty)
+			and (self.holds_resource(vty) or self.is_iface(vty))
+		) {
+			path := self.path_text(self.hir.lhs(value))
+			self.err(
+				value,
+				f"cannot move `{path} or ..` out: it is read in place from `{path}`, which keeps it; it has one owner and no `clone`, so use it in place or move `{path}` itself",
+			)
+			self.reported_result = true
+		} else if (
 			self.closure_at == HIR_NONE
 			and is_lent_collection_op(self.native_view_op(vnode))
 			and self.check_view_kept(value)
@@ -4176,7 +4496,8 @@ fn own_checker_new(
 fn check_func_ownership(
 	hir HirModule,
 	func HirFunc,
-	var diags List[Diagnostic],
+	var diags,
+	move_diags List[Diagnostic],
 	tables List[LineTable],
 	sources List[String],
 	cloned List[Bool],
@@ -4187,7 +4508,10 @@ fn check_func_ownership(
 	parks List[Bool],
 	flow_ctx FlowContext,
 ) FnOwnFacts {
-	if func.is_extern {
+	if (
+		func.is_extern
+		or (func.local_types.is_empty() and not func.param_types.is_empty())
+	) {
 		return FnOwnFacts(func.id, [], [], [])
 	}
 
@@ -4337,7 +4661,7 @@ fn check_func_ownership(
 					and is_fn_ty(checker.func.param_types[pi])
 				) {
 					pname := checker.func.param_names[pi]
-					checker.diags.append(
+					checker.move_diags.append(
 						Diagnostic(
 							phase: "ownership",
 							span: param_span(
@@ -4385,6 +4709,7 @@ fn check_func_ownership(
 		reported_held = checker.reported_held.clone()
 		reported_loop_mut = checker.reported_loop_mut.clone()
 		diags.extend(checker.diags)
+		move_diags.extend(checker.move_diags)
 	}
 
 	closure_at := closures.get(func.id) or HIR_NONE
@@ -4407,7 +4732,7 @@ fn check_func_ownership(
 		sources,
 		reported_loop_mut,
 	)
-	diags.extend(moved.diags)
+	move_diags.extend(moved.diags)
 
 	plan := plan_drops(hir, func, flow, graph, parks)
 
@@ -4645,10 +4970,12 @@ export fn check_ownership(
 			if not closures.contains(f.id) { continue }
 
 			var scratch = List[Diagnostic]()
+			var scratch_m = List[Diagnostic]()
 			_f := check_func_ownership(
 				hir,
 				f,
 				scratch,
+				scratch_m,
 				tables,
 				sources,
 				flow_ctx.cloned,
@@ -4662,13 +4989,20 @@ export fn check_ownership(
 		}
 	}
 
+	var all_borrow_diags = List[Diagnostic]()
+	var all_move_diags = List[Diagnostic]()
+	var abs_borrow_diags = List[Diagnostic]()
+	var abs_move_diags = List[Diagnostic]()
+
 	for f in hir.funcs {
-		var fn_diags = List[Diagnostic]()
+		var fn_borrow = List[Diagnostic]()
+		var fn_move = List[Diagnostic]()
 		funcs.append(
 			check_func_ownership(
 				hir,
 				f,
-				fn_diags,
+				fn_borrow,
+				fn_move,
 				tables,
 				sources,
 				flow_ctx.cloned,
@@ -4680,15 +5014,42 @@ export fn check_ownership(
 				flow_ctx,
 			)
 		)
-		fn_diags.sort(
+		fn_move.sort(
 			(a, b) => if a.span.file != b.span.file {
 				a.span.file.to_int() - b.span.file.to_int()
 			} else {
 				a.span.start.to_int() - b.span.start.to_int()
 			}
 		)
-		diags.extend(fn_diags)
+
+		if f.is_abstract {
+			abs_borrow_diags.extend(fn_borrow)
+			abs_move_diags.extend(fn_move)
+		} else {
+			all_borrow_diags.extend(fn_borrow)
+			all_move_diags.extend(fn_move)
+		}
 	}
 
+	if not abs_borrow_diags.is_empty() or not abs_move_diags.is_empty() {
+		var abs_keys = Set[String]()
+		for dg in abs_borrow_diags {
+			abs_keys.add(f"{dg.span.file}:{dg.span.start}")
+		}
+		for dg in abs_move_diags {
+			abs_keys.add(f"{dg.span.file}:{dg.span.start}")
+		}
+		all_borrow_diags = all_borrow_diags.filter(
+			dg => not abs_keys.contains(f"{dg.span.file}:{dg.span.start}")
+		)
+		all_move_diags = all_move_diags.filter(
+			dg => not abs_keys.contains(f"{dg.span.file}:{dg.span.start}")
+		)
+		all_borrow_diags.extend(abs_borrow_diags)
+		all_move_diags.extend(abs_move_diags)
+	}
+
+	diags.extend(all_borrow_diags)
+	diags.extend(all_move_diags)
 	return OwnResult(funcs: funcs, diags: diags, parks: parks)
 }

@@ -60,6 +60,9 @@ export type Facts {
 	// For each block and owner: the node of the earliest use after the block starts,
 	// or NO_USE.
 	live_in List[List[UInt32]]
+	// Additional owners borrowed by a view local (e.g. a call with multiple `hold`
+	// args).
+	extra_aliases Map[Int, List[UInt32]] = Map[Int, List[UInt32]]()
 }
 
 fn set_below(flow Flow, var state List[UInt8], place UInt32, to UInt8) Void {
@@ -659,5 +662,19 @@ export fn analyze(flow Flow) Facts {
 	facts.entry = entry
 	facts.reachable = reachable
 	facts.live_in = liveness(flow, facts.alias)
+
+	for k in flow.extra_looks.keys() {
+		var owners = List[UInt32]()
+
+		for p in flow.extra_looks[k] {
+			o := owner_of(facts.alias, flow.places.root(p))
+			if not owners.contains(o) {
+				owners.append(o)
+			}
+		}
+
+		if not owners.is_empty() { facts.extra_aliases[k] = owners }
+	}
+
 	return facts
 }

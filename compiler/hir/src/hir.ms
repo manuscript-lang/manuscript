@@ -262,6 +262,11 @@ export type HirFunc {
 	// A bodiless operation of @std/c.ms (`c_ops.ms`): lowering writes each call as
 	// instructions. `C_OP_NONE` (0) for every other function.
 	c_op UInt8 = 0
+	// By parameter: true when the generic template's declared type mentions a type
+	// parameter.
+	param_has_typevar List[Bool] = []
+	// True for abstract generic specializations retained for ownership checking.
+	is_abstract Bool = false
 }
 
 // The checked type of a module-level constant or of a type alias's target, by the

@@ -3,7 +3,6 @@ import (
 	check_c_structs, is_c_module from "./c_ops.ms",
 	register_module_aliases from "./check_alias.ms",
 	eval_const_int from "./check_const.ms",
-	check_constants from "./check_constants.ms",
 	check_alias_decl, populate_enum_cases, resolve_type_node from "./check_expr.ms",
 	report_finite_types from "./check_finite.ms",
 	module_scope from "./check_project_scope.ms",
@@ -105,7 +104,6 @@ export fn register_project_structs(
 		ast := graph.modules[mi].ast
 		is_std := graph.modules[mi].is_stdlib
 		cx.hir.diags.append_all(ast.diags.clone())
-		check_constants(cx, ast)
 
 		for decl in ast.decls {
 			tag := ast.tag(decl)

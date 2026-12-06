@@ -225,6 +225,9 @@ export type Flow {
 	// `FE_MOVE` nodes on a `var` parameter occurring in the RHS of an assignment to
 	// that same parameter (`x = f(x)`).
 	self_assign_moves Set[UInt32] = Set[UInt32]()
+	// Additional held argument places borrowed by a call's `&` result binding, keyed by
+	// local index.
+	extra_looks Map[Int, List[UInt32]] = Map[Int, List[UInt32]]()
 }
 
 // The block control reaches by returning; it has no events.
@@ -2014,6 +2017,32 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 			}
 		}
 
+		// `var entry = m.get("a") or panic(...)` lowers to `HK_BLOCK [ ..., HK_MAP_ELEM_ADDR(__mp, __mk) ]`.
+		ltag := self.hir.tag(last)
+
+		if (
+			(ltag == HK_MAP_ELEM_ADDR or ltag == HK_LIST_ELEM_ADDR)
+			and (
+				self.hir.tag(self.hir.lhs(last)) == HK_LOCAL_ADDR
+				or self.hir.tag(self.hir.lhs(last)) == HK_LOCAL_GET
+			)
+		) {
+			init := self.block_init(value, self.hir.lhs(self.hir.lhs(last)))
+			src := self.place_of(init)
+
+			if src != NO_PLACE {
+				self.value_block_depth += 1
+				self.read_block_depth += 1
+				for bi in 0..bcnt - 1 {
+					self.stmt(self.hir.extra[bex + bi])
+				}
+				self.read_block_depth -= 1
+				self.value_block_depth -= 1
+				self.emit_view(FE_LOOK, src, node, into)
+				return true
+			}
+		}
+
 		// `r.get()` on a `&Result` view lowers to `HK_BLOCK [ HK_LOCAL_DEF(tmp, r),
 		// HK_INLINE_SCOPE(..., HK_BLOCK [ chk, HK_RES_UNWRAP_OK(tmp) ]) ]`.
 		if not self.flow.mutable[into.to_int()] {
@@ -2444,18 +2473,33 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 
 		modes = self.hir.funcs[callee].param_modes.clone()
 
+		has_hold := modes.any(m => m == 2)
+		var extras = List[UInt32]()
+
 		for i in 0..count {
 			arg := self.hir.extra[ex + 1 + i]
-			held := borrows or (i < modes.length() and modes[i] == 2)
+			held := if has_hold {
+				i < modes.length() and modes[i] == 2
+			} else {
+				borrows
+			}
 
-			if at < 0 and held and not self.copies(self.hir.ty(arg)) {
+			if held and not self.copies(self.hir.ty(arg)) {
 				p := self.view_place_of(arg)
 
 				if p != NO_PLACE {
-					at = i
-					src = p
+					if at < 0 {
+						at = i
+						src = p
+					} else {
+						extras.append(p)
+					}
 				}
 			}
+		}
+
+		if not extras.is_empty() {
+			self.flow.extra_looks[into.to_int()] = extras.clone()
 		}
 	}
 

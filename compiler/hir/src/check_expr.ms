@@ -272,7 +272,7 @@ import (
 	UOP_POS,
 	dedent_multiline from "@syntax/ast.ms",
 	parse_expr_source from "@syntax/parser.ms",
-	Span from "@syntax/span.ms",
+	Diagnostic, Span from "@syntax/span.ms",
 )
 
 // The index of the `}` that closes the interpolation whose `{` is at `open`, or the
@@ -3645,6 +3645,51 @@ fn report_expanding_application(var cx Checker, move at Span) Void {
 	)
 }
 
+fn type_node_has_tvar(ast Ast, node UInt32, subst Map[String, UInt32]) Bool {
+	if node == AST_NONE { return false }
+
+	tag := ast.tag(node)
+
+	if tag == NK_TYPE_REF {
+		name_id := ast.lhs(node)
+		ex := ast.rhs(node).to_int()
+
+		if name_id == 0 and ex + 1 < ast.extra.length() {
+			if type_node_has_tvar(ast, ast.extra[ex + 1], subst) { return true }
+			if ast.extra[ex] == 3 and ex + 2 < ast.extra.length() {
+				return type_node_has_tvar(ast, ast.extra[ex + 2], subst)
+			}
+
+			return false
+		}
+
+		if name_id == 0 { return false }
+		if subst.contains(
+			ast.strings.get(name_id)
+		) { return true }
+
+		if ex + 1 < ast.extra.length() and ast.extra[ex + 1] > 0 {
+			ac := ast.extra[ex + 1].to_int()
+			for i in 0..ac {
+				if type_node_has_tvar(ast, ast.extra[ex + 2 + i], subst) { return true }
+			}
+		}
+
+		return false
+	}
+
+	if tag == NK_TYPE_FN {
+		ex := ast.lhs(node).to_int()
+		pc := ast.extra[ex].to_int()
+		for i in 0..pc {
+			if type_node_has_tvar(ast, ast.extra[ex + 1 + i], subst) { return true }
+		}
+		return type_node_has_tvar(ast, ast.rhs(node), subst)
+	}
+
+	return false
+}
+
 export fn instantiate_func(
 	var cx Checker,
 	base_fid UInt32,
@@ -3758,6 +3803,8 @@ export fn instantiate_method(
 		eff_recv = cx.hir.funcs[fi].param_types[0]
 	}
 
+	var p_has_tvar = List[Bool]()
+
 	if eff_recv != null {
 		pnames.append("self")
 		ptypes.append(eff_recv or 0)
@@ -3772,6 +3819,7 @@ export fn instantiate_method(
 			}
 		)
 		pdefs.append(HIR_NONE)
+		p_has_tvar.append(false)
 	}
 
 	for pi in 0..pcount {
@@ -3787,6 +3835,13 @@ export fn instantiate_method(
 		ptypes.append(pt)
 		pvars.append(read_fn_param_var(ast, ex, pcount, pi))
 		pmodes.append(ast.fn_param_mode(decl, pi))
+		p_has_tvar.append(
+			new_subst.contains(pt_name) or type_node_has_tvar(
+				ast,
+				pt_node,
+				new_subst,
+			)
+		)
 
 		// A default is checked at each call, in the scope of the module that declares
 		// it.
@@ -3830,6 +3885,7 @@ export fn instantiate_method(
 			param_modes: pmodes,
 			param_defaults: pdefs,
 			is_stdlib: cx.hir.funcs[fi].is_stdlib,
+			param_has_typevar: p_has_tvar,
 		)
 	)
 	cx.type_subst = saved_subst
@@ -9906,6 +9962,7 @@ fn check_match_arms(
 	var has_res = false
 	var arm_bodies = List[UInt32]()
 	var bad_arm = false
+	var deferred_arm_body_diags = List[Diagnostic]()
 
 	for ai in 0..arm_count {
 		pat_ast := ast.extra[ex + 1 + ai * 2]
@@ -10268,6 +10325,7 @@ fn check_match_arms(
 			}
 		}
 
+		body_diag_mark := cx.hir.diags.length()
 		var body_hir = HIR_NONE
 
 		if ast.tag(body_ast) == NK_BLOCK {
@@ -10362,6 +10420,17 @@ fn check_match_arms(
 					f"expected {type_show(cx.hir, res_ty)}, found {type_show(cx.hir, bty)}",
 				)
 			}
+		}
+
+		if (
+			ast.tag(body_ast) != NK_BLOCK
+			and ast.tag(body_ast) != NK_RETURN
+			and cx.hir.diags.length() > body_diag_mark
+		) {
+			for di in body_diag_mark..cx.hir.diags.length() {
+				deferred_arm_body_diags.append(cx.hir.diags[di].clone())
+			}
+			cx.hir.diags.truncate(body_diag_mark)
 		}
 
 		if not arm_frame.is_empty() and not hir_ends_early(cx, body_hir) {
@@ -10601,6 +10670,7 @@ fn check_match_arms(
 		_p := cx.hir.push_extra(v)
 	}
 	if not bad_arm { check_match_exhaustiveness(cx, ast, scrut_ty, node, span.clone()) }
+	cx.hir.diags.append_all(deferred_arm_body_diags)
 
 	match_h := cx.hir.add_node(HK_MATCH, res_ty, scrut_ref, hir_ex, span.clone())
 	bex := cx.hir.push_extra(scrut_def)
@@ -11396,7 +11466,7 @@ fn check_var_expr(
 	label String,
 	move span Span,
 ) UInt32 {
-	ptr_h := check_lvalue_ptr(cx, ast, arg_ast, span.clone())
+	ptr_h := check_lvalue_ptr(cx, ast, arg_ast, ast.span(arg_ast).clone())
 
 	if ptr_h == HIR_NONE {
 		atag := ast.tag(arg_ast)

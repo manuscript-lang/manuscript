@@ -1280,21 +1280,13 @@ export fn report_finite_functions(var cx Checker, user List[Bool]) Void {
 	found := check_finite_functions(cx.mod_asts, cx.scopes, user)
 
 	for f in found.findings {
-		var exists = false
-
-		for d in cx.hir.diags {
-			if (
+		cx.hir.diags = cx.hir.diags.filter(
+			d => not (
 				d.span.file == f.span.file
 				and d.span.start == f.span.start
 				and d.code == "MS3040"
-			) {
-				exists = true
-				break
-			}
-		}
-
-		if not exists {
-			cx.report(f.span.clone(), "MS3040", f.message.clone())
-		}
+			)
+		)
+		cx.report(f.span.clone(), "MS3040", f.message.clone())
 	}
 }
