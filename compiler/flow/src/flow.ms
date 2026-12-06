@@ -222,6 +222,9 @@ export type Flow {
 	has_close List[Bool] = []
 	// Loop item locals iterating over a temporary (non-local) list.
 	temp_items Set[UInt32] = Set[UInt32]()
+	// `FE_MOVE` nodes on a `var` parameter occurring in the RHS of an assignment to
+	// that same parameter (`x = f(x)`).
+	self_assign_moves Set[UInt32] = Set[UInt32]()
 }
 
 // The block control reaches by returning; it has no events.
@@ -301,6 +304,8 @@ type Builder {
 	viewed_locals Set[UInt32] = Set[UInt32]()
 	// Locals already ended (at statement end or by an inner `close_scope`).
 	ended_temps Set[UInt32] = Set[UInt32]()
+	// Local currently being assigned in `HK_LOCAL_SET`, or -1.
+	assigning_local Int = -1
 }
 
 fn var Builder.new_block() Int {
@@ -309,6 +314,13 @@ fn var Builder.new_block() Int {
 }
 
 fn var Builder.emit(kind UInt8, place, node UInt32) Void {
+	if (
+		kind == FE_MOVE
+		and self.assigning_local >= 0
+		and place == (self.assigning_local.to_uint32() or 0)
+	) {
+		self.flow.self_assign_moves.add(node)
+	}
 	self.flow.blocks[self.cur].events.append(Event(kind, place, node))
 }
 
@@ -1708,7 +1720,10 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				self.hir.ty(id) != TY_VOID
 				or self.hir.tag(last) == HK_EXPR_STMT
 			)
-			and self.hir.ty(value) != TY_VOID
+			and (
+				self.hir.ty(value) != TY_VOID
+				or self.hir.tag(value) == HK_BLOCK
+			)
 		)
 
 		if not valued {
@@ -2901,7 +2916,10 @@ fn var Builder.stmt_body(id UInt32) Void {
 			id,
 		) { return }
 
+		prev_assigning := self.assigning_local
+		self.assigning_local = lhs.to_int()
 		self.operand(rhs, USE_TAKE)
+		self.assigning_local = prev_assigning
 		self.emit(FE_SET, lhs, id)
 		return
 	}
@@ -3954,8 +3972,12 @@ export fn build_with_context(
 	mutates Map[UInt32, List[UInt32]],
 	closure_at UInt32,
 ) Flow {
-	var kept = (0..func.local_types.length()).map(i => is_kept_param(func, i))
-	var parts_kept = (0..func.local_types.length()).map(i => keeps_parts(func, i))
+	var kept = (0..func.local_types.length()).map(
+		i => closure_at == HIR_NONE and is_kept_param(func, i)
+	)
+	var parts_kept = (0..func.local_types.length()).map(
+		i => closure_at == HIR_NONE and keeps_parts(func, i)
+	)
 
 	// Inside a closure body, parameter 0 (`__env`) holds the closure's captures and
 	// is kept by the closure across calls.

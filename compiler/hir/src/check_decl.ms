@@ -510,6 +510,7 @@ export fn check_ast_impl(ast Ast) HirModule {
 		cx.local_mut.clear()
 		cx.local_temp.clear()
 		cx.local_is_ptr.clear()
+		cx.let_fix_spans.clear()
 		cx.scope_locals.clear()
 		cx.moved_locals.clear()
 		cx.type_subst = cx.fn_substs[i].clone()

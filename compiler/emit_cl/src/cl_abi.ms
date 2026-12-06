@@ -20,6 +20,7 @@ import (
 	is_desc_kind,
 	is_raw_record,
 	kind_span,
+	result_has_out_slot,
 	result_in_place from "@mir/described.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
@@ -576,7 +577,7 @@ export fn declare_extern_sig(c UInt64, module MirModule, f MirFunc) UInt32 {
 
 	if mir_is_result(f.ret_type) {
 		ok_id := result_ok_type(module, f.ret_type)
-		if ok_id != MIR_TY_VOID {
+		if ok_id != MIR_TY_VOID or result_has_out_slot(kinds) {
 			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
 		}
 		if not result_in_place(kinds) {

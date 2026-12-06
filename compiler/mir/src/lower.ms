@@ -3346,10 +3346,7 @@ fn var LowerFn.emit_close_direct_temp(
 		)
 	}
 
-	if (
-		cret_ty != TY_VOID
-		and not self.record_close_result(hir, cret_ty, cres, span.clone())
-	) {
+	if cret_ty != TY_VOID {
 		rloc := self.func.add_local(cret_ty)
 		_sr := self.func.emit(
 			self.cur,
@@ -3362,7 +3359,6 @@ fn var LowerFn.emit_close_direct_temp(
 
 		if (
 			mir_is_result(cret_ty)
-			and not mir_is_result(self.func.ret_type)
 			and self.panic_fn != MIR_NONE
 			and self.unwind_close_cont == MIR_NONE
 		) {
@@ -3945,6 +3941,22 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 				var tail_node = hir.extra[ex + count - 1]
 				if hir.tag(tail_node) == HK_EXPR_STMT {
 					tail_node = hir.lhs(tail_node)
+				}
+
+				while true {
+					ut := hir.tag(tail_node)
+
+					if (
+						ut == HK_RES_UNWRAP_OK
+						or ut == HK_RES_UNWRAP_ERR
+						or ut == HK_NULLABLE_UNWRAP
+						or ut == HK_FIELD_GET
+						or ut == HK_ENUM_FIELD
+					) {
+						tail_node = hir.lhs(tail_node)
+					} else {
+						break
+					}
 				}
 
 				ttag := hir.tag(tail_node)

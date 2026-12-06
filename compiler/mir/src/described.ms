@@ -53,6 +53,16 @@ export fn described_count(kinds List[Int], ret UInt32) Int {
 	return n
 }
 
+// Whether a described `T!` native always expects an out-slot pointer before its error
+// slot (even when `T` is `Void`, as in `msstd_json_decode`).
+export fn result_has_out_slot(kinds List[Int]) Bool {
+	var n = kinds.length()
+	if n == 0 { return false }
+
+	if kinds[n - 1] == NS_ERR_SLOT { n -= 1 }
+	return n > 0 and kinds[n - 1] == NS_ADDR_MUT
+}
+
 // The type a generic native's descriptor stands for: the last value passed by address,
 // else the payload of its optional or result.
 export fn described_type(

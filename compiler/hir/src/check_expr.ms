@@ -822,7 +822,17 @@ fn check_lambda(
 
 				if d_ast != AST_NONE and d_ast.to_int() < ast.tags.length() {
 					start_n := cx.hir.tags.length()
-					var val = check_expr_expected(cx, ast, d_ast, ptypes[k])
+					var val = coerce_expr(
+						cx,
+						check_expr_expected(
+							cx,
+							ast,
+							d_ast,
+							ptypes[k],
+						),
+						ptypes[k],
+						ast.span(d_ast).clone(),
+					)
 
 					for ni in start_n..cx.hir.tags.length() {
 						if (
@@ -972,7 +982,13 @@ fn check_lambda(
 	saved_loop := cx.loop_depth
 	saved_infer := cx.inferring_ret
 	saved_in_lambda := cx.in_lambda
+	saved_lambda_span := cx.lambda_span.clone()
+	saved_lambda_param_reported := cx.lambda_param_reported
+	saved_let_fix_spans := cx.let_fix_spans
 	cx.in_lambda = true
+	cx.lambda_span = ast.span(node).clone()
+	cx.lambda_param_reported = Set[Int]()
+	cx.let_fix_spans = Map[UInt32, Span]()
 	cx.locals = Map[String, UInt32]()
 	cx.local_names = []
 	cx.local_sites = []
@@ -1295,6 +1311,9 @@ fn check_lambda(
 	cx.current_ret = saved_ret
 	cx.inferring_ret = saved_infer
 	cx.in_lambda = saved_in_lambda
+	cx.lambda_span = saved_lambda_span
+	cx.lambda_param_reported = saved_lambda_param_reported
+	cx.let_fix_spans = saved_let_fix_spans
 	cx.current_purity = saved_purity
 	cx.loop_depth = saved_loop
 	cx.closure_funcs = saved_closure_funcs
@@ -1404,6 +1423,8 @@ fn check_nested_fn_decl(var cx Checker, ast Ast, node UInt32, move span Span) UI
 	saved_ret := cx.current_ret
 	saved_purity := cx.current_purity
 	saved_loop := cx.loop_depth
+	saved_let_fix_spans := cx.let_fix_spans
+	cx.let_fix_spans = Map[UInt32, Span]()
 	cx.locals = Map[String, UInt32]()
 	cx.local_names = []
 	cx.local_sites = []
@@ -1541,6 +1562,7 @@ fn check_nested_fn_decl(var cx Checker, ast Ast, node UInt32, move span Span) UI
 	cx.current_ret = saved_ret
 	cx.current_purity = saved_purity
 	cx.loop_depth = saved_loop
+	cx.let_fix_spans = saved_let_fix_spans
 	if not cap_names.is_empty() {
 		cx.ensure_struct_close_fn(env_sid.to_int(), span.clone())
 	}
@@ -1892,6 +1914,27 @@ fn try_bound_method(
 		}
 
 		if mf.param_types.length() >= 1 {
+			consuming := not mf.param_modes.is_empty() and mf.param_modes[0] == 1
+			holding := not mf.param_modes.is_empty() and mf.param_modes[0] == 2
+			hands_out := (
+				(
+					consuming
+					and cx.needs_close(tty)
+					and unmet_clone(cx, tty) != null
+				)
+				or (
+					holding
+					and cx.needs_close(mf.ret_type)
+					and unmet_clone(cx, mf.ret_type) != null
+				)
+			)
+			if hands_out {
+				cx.report(
+					bound_member_span(span.clone(), fname),
+					"MS3000",
+					"a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly",
+				)
+			}
 			cx.pending_funcs.append(fid)
 
 			self_is_var := not mf.param_is_var.is_empty() and mf.param_is_var[0]
@@ -3933,6 +3976,8 @@ fn generic_fn_value(
 
 	f_id := cx.fn_id(fname)
 	if f_id == null { return HIR_NONE }
+
+	cx.call_span = span.clone()
 
 	mono_fid := instantiate_func(cx, f_id, targs)
 	cx.pending_funcs.append(mono_fid)
@@ -10226,9 +10271,13 @@ fn check_match_arms(
 			cx.keep_tail = false
 
 			bex := cx.hir.push_extra(st_h)
+			arm_blk_ty := if discard_value { TY_VOID } else { branch_value_ty(
+				cx.hir,
+				st_h,
+			) }
 			body_hir = cx.hir.add_node(
 				HK_BLOCK,
-				TY_VOID,
+				arm_blk_ty,
 				bex,
 				1,
 				ast.span(body_ast).clone(),
@@ -10945,6 +10994,24 @@ fn report_immutable_change_text(var cx Checker, ast Ast, place, root, lid UInt32
 			Span(decl_at.file, offset, offset),
 			"var ",
 		)
+
+		if (
+			cx.in_lambda
+			and not is_recv
+			and not cx.lambda_param_reported.contains(param_idx)
+		) {
+			cx.lambda_param_reported.add(param_idx)
+
+			cap_msg := f"cannot change `{vname}`: parameter `{vname}` is not declared var; write `var {vname} <Type>` in the signature"
+			cx.report_with_fix(
+				cx.lambda_span.clone(),
+				"MS3000",
+				cap_msg,
+				Span(decl_at.file, offset, offset),
+				"var ",
+			)
+		}
+
 		return
 	}
 

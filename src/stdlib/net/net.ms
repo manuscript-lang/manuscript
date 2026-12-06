@@ -535,11 +535,23 @@ fn Network.web_socket(
 	options WebSocketOptions = WebSocketOptions(),
 ) WebSocket! {
 	subprotocols := options.subprotocols.clone()
+	max_msg := options.max_message_bytes
+	to := options.timeout
+	var timeout_ns = 0
+	if to != null { timeout_ns = to.nanos }
+
 	wire := WebSocketWire(
-		max_message_bytes: options.max_message_bytes,
-		timeout: options.timeout.clone(),
-		tls: options.tls.clone(),
+		tls_server_name: options.tls.server_name.clone(),
+		tls_roots_pem: options.tls.roots_pem.clone(),
+		tls_certificate_pem: options.tls.certificate_pem.clone(),
+		tls_private_key_pem: options.tls.private_key_pem.clone(),
+		tls_alpn: options.tls.alpn.clone(),
+		tls_require_client_certificate: options.tls.require_client_certificate,
 		compression: options.compression,
+		max_message_bytes_present: max_msg != null,
+		max_message_bytes: max_msg or 0,
+		timeout_present: to != null,
+		timeout: timeout_ns,
 	)
 	return ok(
 		web_socket_from(

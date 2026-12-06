@@ -112,7 +112,7 @@ export fn frame_bound(module MirModule, f MirFunc) Int {
 		for id in blk.insts {
 			i := id.to_int()
 			if f.tys[i] != MIR_TY_VOID {
-				bytes += WORD + sizes.of(module, f.tys[i])
+				bytes += WORD
 			}
 
 			op := f.ops[i]

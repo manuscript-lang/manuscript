@@ -133,14 +133,29 @@ export type WebSocketOptions {
 	compression Bool = false
 }
 
-// The part of `WebSocketOptions` the native handshake reads, in the native layout.
+// The part of `WebSocketOptions` the native handshake reads, in the native layout
+// (`MsWebSocketOptionsWire` in `src/runtime/std/ws_dial.h`).
 export type WebSocketWire {
-	// The `tls` of the options.
-	tls TlsOptions
+	// The `tls.server_name` of the options.
+	tls_server_name String
+	// The `tls.roots_pem` of the options.
+	tls_roots_pem String
+	// The `tls.certificate_pem` of the options.
+	tls_certificate_pem String
+	// The `tls.private_key_pem` of the options.
+	tls_private_key_pem String
+	// The `tls.alpn` of the options.
+	tls_alpn List[String]
+	// The `tls.require_client_certificate` of the options.
+	tls_require_client_certificate Bool
 	// The `compression` of the options.
 	compression Bool
-	// The `max_message_bytes` of the options.
-	max_message_bytes Int?
-	// The `timeout` of the options.
-	timeout Duration?
+	// Whether `max_message_bytes` is set.
+	max_message_bytes_present Bool
+	// The `max_message_bytes` value when set.
+	max_message_bytes Int
+	// Whether `timeout` is set.
+	timeout_present Bool
+	// The `timeout` in nanoseconds when set.
+	timeout Int
 }
