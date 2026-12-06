@@ -308,24 +308,6 @@ fn emit_iface_thunks(
 
 						if (
 							pi < mf.param_count.to_int()
-							and same_abi_ty(
-								module,
-								mf.local_types[pi],
-								cpty,
-							)
-						) {
-							cargs.append(
-								ms_cl_block_param(
-									b,
-									ent,
-									p_off + (
-										pi.to_uint32()
-										or 0
-									),
-								)
-							)
-						} else if (
-							pi < mf.param_count.to_int()
 							and mf.local_types[
 								pi
 							] == MIR_TY_STRUCT_BASE + vt.isid
@@ -385,6 +367,24 @@ fn emit_iface_thunks(
 							} else {
 								cargs.append(other_ptr)
 							}
+						} else if (
+							pi < mf.param_count.to_int()
+							and same_abi_ty(
+								module,
+								mf.local_types[pi],
+								cpty,
+							)
+						) {
+							cargs.append(
+								ms_cl_block_param(
+									b,
+									ent,
+									p_off + (
+										pi.to_uint32()
+										or 0
+									),
+								)
+							)
 						} else {
 							cargs.append(zero_val(b, module, cpty))
 						}
