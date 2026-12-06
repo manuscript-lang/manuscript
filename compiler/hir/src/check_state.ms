@@ -210,6 +210,7 @@ export type Checker {
 	known_callees Map[String, UInt32] = Map[String, UInt32]()
 	active_defaults Set[String] = Set[String]()
 	closure_funcs Map[String, UInt32] = Map[String, UInt32]()
+	bound_self_local Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
 	// Inside a lambda body: its result is not the enclosing function's.

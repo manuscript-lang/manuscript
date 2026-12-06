@@ -2017,6 +2017,9 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 					or self.holds_look(
 						self.hir.funcs[callee].ret_type
 					)
+					or self.hir.funcs[callee].param_modes.any(
+						m => m == 2
+					)
 				)
 			) {
 				ex := self.hir.rhs(base).to_int()
