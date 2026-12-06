@@ -377,8 +377,17 @@ export fn emit_str_method(
 		return cx.hir.add_node(HK_STR_SLICE, TY_STRING, recv_val, hex, span)
 	}
 
-	if mname == "view_bytes" or mname == "to_bytes" or mname == "as_bytes" {
+	if mname == "view_bytes" {
 		return cx.hir.add_node(HK_STR_VIEW_BYTES, TY_BYTES, recv_val, 0, span)
+	}
+	if mname == "to_bytes" or mname == "as_bytes" {
+		return cx.extern_runtime_call(
+			"msrt_string_to_bytes",
+			[TY_STRING],
+			TY_BYTES,
+			[recv_val],
+			span,
+		)
 	}
 
 	if mname == "lines" {
