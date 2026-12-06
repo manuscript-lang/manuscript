@@ -339,6 +339,7 @@ export type MirModule {
 	// By function type index (`ty - MIR_TY_FN_BASE`): whether parameter 0 is a word
 	// struct (passed by pointer in Cranelift, as an i64 word from the C runtime).
 	fn_arg_is_word List[Bool] = []
+	fn_param_counts List[Int] = []
 }
 
 export fn mir_is_opt(ty UInt32) Bool => ty >= MIR_TY_NULLABLE_BASE

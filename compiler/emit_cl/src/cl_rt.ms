@@ -86,6 +86,7 @@ export type ClRt {
 	exit_id, cmp_str_id UInt32
 	has_cmp_str, runtime Bool
 	closure_drop_id, closure_run_id, closure_run_word_id UInt32
+	closure_run_pair_id, closure_run_entry_id UInt32 = 0
 	scalar_cmps Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	// The compare thunk of each list element type sorted by a closure, by type.
 	sort_thunks Map[UInt32, UInt32] = Map[UInt32, UInt32]()
@@ -230,6 +231,36 @@ export fn cl_rt_new(c UInt64, uses_runtime Bool) ClRt {
 			c,
 			".ms_native_closure_run_word",
 			run_word_sig,
+			CL_LOCAL,
+		)
+
+		run_pair_sig := ms_cl_sig_new(c)
+		ms_cl_sig_param(c, run_pair_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_pair_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_pair_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_pair_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_pair_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_ret(c, run_pair_sig, CL_I8, CL_EXT_NONE)
+		rt.closure_run_pair_id = ms_cl_declare_func(
+			c,
+			".ms_native_closure_run_pair",
+			run_pair_sig,
+			CL_LOCAL,
+		)
+
+		run_entry_sig := ms_cl_sig_new(c)
+		ms_cl_sig_param(c, run_entry_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_entry_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_entry_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_entry_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_entry_sig, CL_I64, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_entry_sig, CL_I8, CL_EXT_NONE)
+		ms_cl_sig_param(c, run_entry_sig, CL_I8, CL_EXT_NONE)
+		ms_cl_sig_ret(c, run_entry_sig, CL_I8, CL_EXT_NONE)
+		rt.closure_run_entry_id = ms_cl_declare_func(
+			c,
+			".ms_native_closure_run_entry",
+			run_entry_sig,
 			CL_LOCAL,
 		)
 	}
@@ -537,6 +568,78 @@ export fn emit_native_closure_bodies(b UInt64, var rt ClRt) String? {
 	ms_cl_seal_all(b)
 	if ms_cl_fn_end(b) != 0 {
 		return f"cranelift helper `.ms_native_closure_run_word` failed: {ms_cl_fn_error(b)}"
+	}
+
+	ms_cl_fn_begin(b, rt.closure_run_pair_id)
+
+	pent := ms_cl_entry(b)
+	pobj := ms_cl_block_param(b, pent, 0)
+	pa0 := ms_cl_block_param(b, pent, 1)
+	pa1 := ms_cl_block_param(b, pent, 2)
+	pb0 := ms_cl_block_param(b, pent, 3)
+	pb1 := ms_cl_block_param(b, pent, 4)
+	pcode := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, pobj, 24)
+	penv_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, pobj, 32)
+	penv := ms_cl_binary(b, CL_BAND, penv_raw, ms_cl_iconst(b, CL_I64, -2))
+	paslot := ms_cl_stack_slot(b, 16, 3)
+	paaddr := ms_cl_stack_addr(b, paslot, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, pa0, paaddr, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, pa1, paaddr, 8)
+
+	pbslot := ms_cl_stack_slot(b, 16, 3)
+	pbaddr := ms_cl_stack_addr(b, pbslot, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, pb0, pbaddr, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, pb1, pbaddr, 8)
+
+	psig := ms_cl_sig_new(rt.c)
+	ms_cl_sig_param(rt.c, psig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, psig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, psig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_ret(rt.c, psig, CL_I8, CL_EXT_NONE)
+
+	prets := ms_cl_call_indirect(b, psig, pcode, [penv, paaddr, pbaddr], 1)
+	ms_cl_ret(b, [prets[0]])
+	ms_cl_seal_all(b)
+	if ms_cl_fn_end(b) != 0 {
+		return f"cranelift helper `.ms_native_closure_run_pair` failed: {ms_cl_fn_error(b)}"
+	}
+
+	ms_cl_fn_begin(b, rt.closure_run_entry_id)
+
+	eent := ms_cl_entry(b)
+	eobj := ms_cl_block_param(b, eent, 0)
+	ea0 := ms_cl_block_param(b, eent, 1)
+	ea1 := ms_cl_block_param(b, eent, 2)
+	eb0 := ms_cl_block_param(b, eent, 3)
+	eb1 := ms_cl_block_param(b, eent, 4)
+	edir := ms_cl_block_param(b, eent, 5)
+	elink := ms_cl_block_param(b, eent, 6)
+	ecode := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, eobj, 24)
+	eenv_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, eobj, 32)
+	eenv := ms_cl_binary(b, CL_BAND, eenv_raw, ms_cl_iconst(b, CL_I64, -2))
+	easlot := ms_cl_stack_slot(b, 16, 3)
+	eaaddr := ms_cl_stack_addr(b, easlot, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, ea0, eaaddr, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, ea1, eaaddr, 8)
+
+	ebslot := ms_cl_stack_slot(b, 16, 3)
+	ebaddr := ms_cl_stack_addr(b, ebslot, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, eb0, ebaddr, 0)
+	ms_cl_store(b, CL_NOTRAP_ALIGNED, eb1, ebaddr, 8)
+
+	esig := ms_cl_sig_new(rt.c)
+	ms_cl_sig_param(rt.c, esig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, esig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, esig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, esig, CL_I8, CL_EXT_NONE)
+	ms_cl_sig_param(rt.c, esig, CL_I8, CL_EXT_NONE)
+	ms_cl_sig_ret(rt.c, esig, CL_I8, CL_EXT_NONE)
+
+	erets := ms_cl_call_indirect(b, esig, ecode, [eenv, eaaddr, ebaddr, edir, elink], 1)
+	ms_cl_ret(b, [erets[0]])
+	ms_cl_seal_all(b)
+	if ms_cl_fn_end(b) != 0 {
+		return f"cranelift helper `.ms_native_closure_run_entry` failed: {ms_cl_fn_error(b)}"
 	}
 
 	return null

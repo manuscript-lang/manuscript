@@ -3042,32 +3042,72 @@ fn emit_inst(
 					inner_id := pty - MIR_TY_NULLABLE_BASE
 					oty := llvm_ty(module, pty)
 					lines.append(f"  %ehb_{id}_{ai} = extractvalue {oty} %v{arg_id}, 0")
-					lines.append(f"  %eh_{id}_{ai} = zext i1 %ehb_{id}_{ai} to i8")
 					lines.append(f"  %ev_{id}_{ai} = extractvalue {oty} %v{arg_id}, 1")
-					arg_strs.append(f"i8 %eh_{id}_{ai}")
 
-					if is_extern_direct(inner_id) {
-						if inner_id == MIR_TY_BOOL {
-							lines.append(
-								f"  %evb_{id}_{ai} = zext i1 %ev_{id}_{ai} to i8"
-							)
-							arg_strs.append(f"i8 %evb_{id}_{ai}")
+					if inner_id >= MIR_TY_FN_BASE and inner_id < MIR_TY_RESULT_BASE {
+						fn_idx := (inner_id - MIR_TY_FN_BASE).to_int()
+						fargc := if fn_idx < module.fn_param_counts.length() {
+							module.fn_param_counts[fn_idx]
 						} else {
-							arg_strs.append(
-								f"{llvm_ty(module, inner_id)} %ev_{id}_{ai}"
-							)
+							1
 						}
-					} else if is_int_record(module, inner_id) {
-						// A record of one `Int` (`Duration?`) passes that `Int`.
+						thunk := if fargc == 2 {
+							"@.ms_native_closure_run_pair"
+						} else if fargc == 4 {
+							"@.ms_native_closure_run_entry"
+						} else {
+							"@.ms_native_closure_run"
+						}
+						cty := llvm_ty(module, inner_id)
+						lines.append(f"  %nco_{id}_{ai} = alloca [40 x i8], align 8")
+						lines.append(f"  store ptr null, ptr %nco_{id}_{ai}")
 						lines.append(
-							f"  %evw_{id}_{ai} = extractvalue {llvm_ty(module, inner_id)} %ev_{id}_{ai}, 0"
+							f"  %ncod_{id}_{ai} = getelementptr i8, ptr %nco_{id}_{ai}, i64 8"
 						)
-						arg_strs.append(f"i64 %evw_{id}_{ai}")
+						lines.append(f"  store ptr null, ptr %ncod_{id}_{ai}")
+						lines.append(
+							f"  %ncoc_{id}_{ai} = getelementptr i8, ptr %nco_{id}_{ai}, i64 16"
+						)
+						lines.append(f"  store ptr {thunk}, ptr %ncoc_{id}_{ai}")
+						lines.append(
+							f"  %ncop_{id}_{ai} = getelementptr i8, ptr %nco_{id}_{ai}, i64 24"
+						)
+						lines.append(
+							f"  store {cty} %ev_{id}_{ai}, ptr %ncop_{id}_{ai}"
+						)
+						lines.append(
+							f"  %ncos_{id}_{ai} = select i1 %ehb_{id}_{ai}, ptr %nco_{id}_{ai}, ptr null"
+						)
+						arg_strs.append(f"ptr %ncos_{id}_{ai}")
 					} else {
-						ity := llvm_ty(module, inner_id)
-						lines.append(f"  %eva_{id}_{ai} = alloca {ity}")
-						lines.append(f"  store {ity} %ev_{id}_{ai}, ptr %eva_{id}_{ai}")
-						arg_strs.append(f"ptr %eva_{id}_{ai}")
+						lines.append(f"  %eh_{id}_{ai} = zext i1 %ehb_{id}_{ai} to i8")
+						arg_strs.append(f"i8 %eh_{id}_{ai}")
+
+						if is_extern_direct(inner_id) {
+							if inner_id == MIR_TY_BOOL {
+								lines.append(
+									f"  %evb_{id}_{ai} = zext i1 %ev_{id}_{ai} to i8"
+								)
+								arg_strs.append(f"i8 %evb_{id}_{ai}")
+							} else {
+								arg_strs.append(
+									f"{llvm_ty(module, inner_id)} %ev_{id}_{ai}"
+								)
+							}
+						} else if is_int_record(module, inner_id) {
+							// A record of one `Int` (`Duration?`) passes that `Int`.
+							lines.append(
+								f"  %evw_{id}_{ai} = extractvalue {llvm_ty(module, inner_id)} %ev_{id}_{ai}, 0"
+							)
+							arg_strs.append(f"i64 %evw_{id}_{ai}")
+						} else {
+							ity := llvm_ty(module, inner_id)
+							lines.append(f"  %eva_{id}_{ai} = alloca {ity}")
+							lines.append(
+								f"  store {ity} %ev_{id}_{ai}, ptr %eva_{id}_{ai}"
+							)
+							arg_strs.append(f"ptr %eva_{id}_{ai}")
+						}
 					}
 				} else {
 					aty := llvm_ty(module, pty)
@@ -4362,6 +4402,50 @@ export fn emit_llvm_ir(module MirModule) String {
 		lines.append("  %r = call i64 %fp(ptr %ep, i64 %id)")
 		lines.append("  ret i64 %r")
 		lines.append("}")
+		lines.append(
+			"define internal i8 @.ms_native_closure_run_pair(ptr %obj, i64 %a0, i64 %a1, i64 %b0, i64 %b1) {"
+		)
+		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
+		lines.append("  %fp = load ptr, ptr %fpp")
+		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
+		lines.append("  %ep_raw = load ptr, ptr %epp")
+		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
+		lines.append("  %epm = and i64 %epi, -2")
+		lines.append("  %ep = inttoptr i64 %epm to ptr")
+		lines.append("  %ap = inttoptr i64 %a0 to ptr")
+		lines.append("  %as0 = insertvalue %MsString undef, ptr %ap, 0")
+		lines.append("  %as = insertvalue %MsString %as0, i64 %a1, 1")
+		lines.append("  %bp = inttoptr i64 %b0 to ptr")
+		lines.append("  %bs0 = insertvalue %MsString undef, ptr %bp, 0")
+		lines.append("  %bs = insertvalue %MsString %bs0, i64 %b1, 1")
+		lines.append("  %r = call i1 %fp(ptr %ep, %MsString %as, %MsString %bs)")
+		lines.append("  %rb = zext i1 %r to i8")
+		lines.append("  ret i8 %rb")
+		lines.append("}")
+		lines.append(
+			"define internal i8 @.ms_native_closure_run_entry(ptr %obj, i64 %a0, i64 %a1, i64 %b0, i64 %b1, i8 %dir, i8 %link) {"
+		)
+		lines.append("  %fpp = getelementptr i8, ptr %obj, i64 24")
+		lines.append("  %fp = load ptr, ptr %fpp")
+		lines.append("  %epp = getelementptr i8, ptr %obj, i64 32")
+		lines.append("  %ep_raw = load ptr, ptr %epp")
+		lines.append("  %epi = ptrtoint ptr %ep_raw to i64")
+		lines.append("  %epm = and i64 %epi, -2")
+		lines.append("  %ep = inttoptr i64 %epm to ptr")
+		lines.append("  %ap = inttoptr i64 %a0 to ptr")
+		lines.append("  %as0 = insertvalue %MsString undef, ptr %ap, 0")
+		lines.append("  %as = insertvalue %MsString %as0, i64 %a1, 1")
+		lines.append("  %bp = inttoptr i64 %b0 to ptr")
+		lines.append("  %bs0 = insertvalue %MsString undef, ptr %bp, 0")
+		lines.append("  %bs = insertvalue %MsString %bs0, i64 %b1, 1")
+		lines.append("  %db = icmp ne i8 %dir, 0")
+		lines.append("  %lb = icmp ne i8 %link, 0")
+		lines.append(
+			"  %r = call i1 %fp(ptr %ep, %MsString %as, %MsString %bs, i1 %db, i1 %lb)"
+		)
+		lines.append("  %rb = zext i1 %r to i8")
+		lines.append("  ret i8 %rb")
+		lines.append("}")
 		lines.append("define internal i64 @.ms_cmp_str(ptr %env, ptr %a, ptr %b) {")
 		lines.append("  %r = call i64 @msrt_string_compare(ptr %a, ptr %b)")
 		lines.append("  ret i64 %r")
@@ -4650,20 +4734,25 @@ export fn emit_llvm_ir(module MirModule) String {
 					)
 				} else if pty >= MIR_TY_NULLABLE_BASE {
 					inner_id := pty - MIR_TY_NULLABLE_BASE
-					ptys.append("i8")
 
-					if is_extern_direct(inner_id) {
-						ptys.append(
-							if inner_id == MIR_TY_BOOL {
-								"i8"
-							} else {
-								llvm_ty(module, inner_id)
-							}
-						)
-					} else if is_int_record(module, inner_id) {
-						ptys.append("i64")
-					} else {
+					if inner_id >= MIR_TY_FN_BASE and inner_id < MIR_TY_RESULT_BASE {
 						ptys.append("ptr")
+					} else {
+						ptys.append("i8")
+
+						if is_extern_direct(inner_id) {
+							ptys.append(
+								if inner_id == MIR_TY_BOOL {
+									"i8"
+								} else {
+									llvm_ty(module, inner_id)
+								}
+							)
+						} else if is_int_record(module, inner_id) {
+							ptys.append("i64")
+						} else {
+							ptys.append("ptr")
+						}
 					}
 				} else {
 					ptys.append("ptr")
