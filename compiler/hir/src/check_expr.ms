@@ -4133,7 +4133,7 @@ fn infer_generic_fn_call(
 	expected_ret UInt32 = TY_ERROR,
 	recv_ty UInt32? = null,
 	call_span Span? = null,
-) UInt32 {
+) UInt32? {
 	fi := base_fid.to_int()
 	if fi >= cx.fn_decl_nodes.length() { return base_fid }
 
@@ -4517,7 +4517,7 @@ fn infer_generic_fn_call(
 	if call_span != null {
 		cx.call_span = call_span.clone()
 		if report_unmet_type_bounds(cx, callee_ast, infos, targs, call_span.clone()) {
-			return HIR_NONE
+			return null
 		}
 	}
 
@@ -6710,7 +6710,7 @@ fn check_declared_method_call(
 	// A method with type parameters of its own (`fn T.m[U]`) is checked
 	// once per instance, with `U` inferred from the arguments.
 	fid := infer_generic_fn_call(cx, found, ast, ast.rhs(node).to_int(), TY_ERROR, rty)
-	if fid == HIR_NONE {
+	if fid == null {
 		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 	}
 
@@ -11955,7 +11955,7 @@ fn check_call(
 	}
 
 	fn_id := infer_generic_fn_call(cx, found, ast, ex, expected_ret, null, span.clone())
-	if fn_id == HIR_NONE {
+	if fn_id == null {
 		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 	}
 
