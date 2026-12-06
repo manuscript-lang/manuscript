@@ -3813,12 +3813,14 @@ fn emit_cl_drop(
 	slot := cx.local_ptrs[lid.to_int()]
 
 	if flag_id != MIR_NONE {
-		fv := load_val(b, module, MIR_TY_BOOL, cx.local_ptrs[flag_id.to_int()], 0)
+		flag_ptr := cx.local_ptrs[flag_id.to_int()]
+		fv := load_val(b, module, MIR_TY_BOOL, flag_ptr, 0)
 		run_blk := ms_cl_block_new(b)
 		done_blk := ms_cl_block_new(b)
 		empty := List[UInt32]()
 		ms_cl_brif(b, fv, run_blk, empty, done_blk, empty)
 		ms_cl_enter(b, run_blk)
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I8, 0), flag_ptr, 0)
 		emit_cl_drop_slot(b, module, dt, rt, ty, slot)
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)

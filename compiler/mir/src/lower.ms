@@ -989,6 +989,9 @@ fn var LowerFn.emit_guarded_close_temp(
 	_e := self.func.push_extra(done_blk)
 	self.func.terminate(self.cur, MOP_BRIF, live, bex, span.clone())
 	self.cur = run_blk
+
+	f0 := self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 0, 0, span.clone())
+	_cf := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, fid, f0, span.clone())
 	self.emit_close_temp(hir, ty, loc, span.clone(), 0)
 	if not self.func.is_terminated(self.cur) {
 		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span)
@@ -1088,6 +1091,16 @@ fn var LowerFn.emit_drop_site(
 				_e := self.func.push_extra(done_blk)
 				self.func.terminate(self.cur, MOP_BRIF, live, bex, span.clone())
 				self.cur = run_blk
+
+				f0 := self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 0, 0, span.clone())
+				_cf := self.func.emit(
+					self.cur,
+					MOP_LOCAL_STORE,
+					TY_VOID,
+					fid,
+					f0,
+					span.clone(),
+				)
 				self.emit_close_struct_temp(hir, lty, lid, span.clone(), 0)
 				if not self.func.is_terminated(self.cur) {
 					self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span.clone())
@@ -3277,6 +3290,16 @@ fn var LowerFn.release_temps(hir HirModule, mark, keep Int, move span Span) Void
 			_e := self.func.push_extra(done_blk)
 			self.func.terminate(self.cur, MOP_BRIF, live, bex, span.clone())
 			self.cur = run_blk
+
+			f0 := self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 0, 0, span.clone())
+			_cf := self.func.emit(
+				self.cur,
+				MOP_LOCAL_STORE,
+				TY_VOID,
+				flag,
+				f0,
+				span.clone(),
+			)
 		}
 
 		self.emit_close_temp(hir, ty, loc, span.clone(), 0)

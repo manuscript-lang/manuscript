@@ -51,6 +51,7 @@ import (
 	enum_idx,
 	is_enum_ty,
 	is_float_type,
+	is_fn_ty,
 	is_int_type,
 	is_list_ty,
 	is_map_ty,
@@ -824,6 +825,10 @@ export fn emit_to_string(var cx Checker, eh, ety UInt32, move span Span) UInt32 
 		}
 
 		return derived_call(cx, "str", ety, TY_STRING, ["__e"], enum_text, [eh], span)
+	}
+
+	if is_fn_ty(ety) {
+		return cx.emit_str_lit("[function]", span)
 	}
 
 	return HIR_NONE

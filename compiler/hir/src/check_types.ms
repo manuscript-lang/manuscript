@@ -1,5 +1,7 @@
 // Generic type-argument inference and HIR expression coercion.
 import (
+	parse from "@std/data/json.ms",
+
 	bounded_var_bounds, is_bounded_type_var from "./check_bounds.ms",
 	Checker from "./check_state.ms",
 	HIR_NONE,
@@ -859,8 +861,13 @@ export fn check_int_lit_range(var cx Checker, v Int, expected UInt32, span Span)
 }
 
 export fn check_float32_lit_range(var cx Checker, text String, span Span) Void {
-	parsed := text.replace("_", "").parse_float()
-	if parsed == null or parsed.to_float32() == null {
+	var clean = text.replace("_", "")
+	if clean.starts_with("+") {
+		clean = clean.slice(1, clean.length())
+	}
+
+	parsed := parse[Float32](clean)
+	if parsed.is_error() or not parsed.get().is_finite() {
 		cx.report(
 			span.clone(),
 			"MS3070",
@@ -894,8 +901,8 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 		and expected == TY_FLOAT32
 		and cx.hir.tag(node) == HK_FLOAT_LIT
 	) {
-		check_float32_lit_range(cx, cx.hir.strings.get(cx.hir.lhs(node)), span)
-		return cx.hir.add_node(HK_CAST, TY_FLOAT32, node, 0, span)
+		check_float32_lit_range(cx, cx.hir.strings.get(cx.hir.lhs(node)), span.clone())
+		return cx.hir.add_node(HK_FLOAT_LIT, TY_FLOAT32, cx.hir.lhs(node), 0, span)
 	}
 
 	if cx.iface_types.contains(expected) {

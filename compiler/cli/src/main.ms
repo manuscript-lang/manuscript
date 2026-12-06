@@ -1663,7 +1663,9 @@ fn cmd_test(options TestOptions) Int {
 		if res.exit_code < 0 or res.exit_code > 125 {
 			void remove(bin)
 			void remove(records)
-			exit(res.exit_code.to_uint32() or 1)
+
+			code := if res.exit_code < 0 { 128 - res.exit_code } else { res.exit_code }
+			exit(code.to_uint32() or 1)
 		}
 	}
 
