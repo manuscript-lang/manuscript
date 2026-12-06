@@ -832,7 +832,7 @@ export fn emit_cranelift_object_with_debug(
 			_r := ms_cl_call(b, tfid, cargs, 0)
 		} else {
 			vs := ms_cl_call(b, tfid, empty, 1)
-			store_val(b, module, sd.field_ty, out, 0, vs[0])
+			store_val(b, module, sd.field_ty, vs[0], out, 0)
 		}
 
 		ms_cl_ret(b, empty)
@@ -955,7 +955,7 @@ export fn emit_cl_common_cgu(library String, module MirModule, plan MirCguPlan) 
 			_r := ms_cl_call(b, tfid, cargs, 0)
 		} else {
 			vs := ms_cl_call(b, tfid, empty, 1)
-			store_val(b, module, sd.field_ty, out, 0, vs[0])
+			store_val(b, module, sd.field_ty, vs[0], out, 0)
 		}
 
 		ms_cl_ret(b, empty)
