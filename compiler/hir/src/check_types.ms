@@ -589,6 +589,36 @@ fn implements_iface(var cx Checker, actual, expected UInt32) Bool {
 	if cx.iface_types.contains(actual) {
 		return ops.is_empty()
 	}
+
+	ename := declared_name(exp_st.name)
+	if ename == "Equal" {
+		return not is_fn_ty(actual)
+	}
+	if (
+		ename == "Comparable"
+		and (
+			is_int_type(actual)
+			or is_float_type(actual)
+			or actual == TY_STRING
+			or actual == TY_BOOL
+		)
+	) {
+		return true
+	}
+	if ename == "Clonable" {
+		return not cx.needs_close(actual)
+	}
+	if (
+		ename == "Stringable"
+		and (
+			is_int_type(actual)
+			or is_float_type(actual)
+			or actual == TY_STRING
+			or actual == TY_BOOL
+		)
+	) {
+		return true
+	}
 	if ops.is_empty() { return true }
 
 	for fid in ops {
