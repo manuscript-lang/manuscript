@@ -3603,6 +3603,28 @@ fn emit_iface_vtables(module MirModule, var lines List[String]) Void {
 									pi
 								] == cty
 							) {
+								if mname == "equals" and mf.ret_type == MIR_TY_BOOL {
+									lines.append(
+										f"  %ovt{pi} = extractvalue \{ ptr, ptr \} %p{pi}, 1"
+									)
+									lines.append(
+										f"  %ovi{pi} = ptrtoint ptr %ovt{pi} to i64"
+									)
+									lines.append(f"  %ovm{pi} = and i64 %ovi{pi}, -2")
+									lines.append(
+										f"  %ovp{pi} = inttoptr i64 %ovm{pi} to ptr"
+									)
+									lines.append(
+										f"  %oveq{pi} = icmp eq ptr %ovp{pi}, @.vtable.{cty}.{isid}"
+									)
+									lines.append(
+										f"  br i1 %oveq{pi}, label %eq_ok_{pi}, label %eq_ne_{pi}"
+									)
+									lines.append(f"eq_ne_{pi}:")
+									lines.append("  ret i1 false")
+									lines.append(f"eq_ok_{pi}:")
+								}
+
 								lines.append(
 									f"  %od{pi} = extractvalue \{ ptr, ptr \} %p{pi}, 0"
 								)
