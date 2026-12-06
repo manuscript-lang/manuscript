@@ -17,13 +17,14 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Arg, Command, Flag, FlagKind, UsageStyle, command from "@std/cli/command.ms",
+	Promise, promise from "@std/concurrency/promise.ms",
 	panic from "@std/core.ms",
 	stderr, stdout from "@std/io/io.ms",
 	arguments, environment, working_directory from "@std/os/env.ms",
 	exists, read_file, remove, temporary_directory, write_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
-	Os, os, system_info from "@std/os/system.ms",
+	Os, metrics, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
 	Instant, milliseconds, monotonic, now from "@std/time.ms",
 
@@ -91,7 +92,8 @@ import (
 	emit_cl_tables_set from "@emit_cl/cl_tables.ms",
 	emit_cl_cgu,
 	emit_cl_common_cgu,
-	emit_cranelift_object_with_debug from "@emit_cl/emit_cl.ms",
+	emit_cranelift_object_with_debug,
+	preload_cranelift from "@emit_cl/emit_cl.ms",
 	check_ast from "@hir/check.ms",
 	check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
@@ -101,12 +103,14 @@ import (
 	link_tuning,
 	runtime_link_args from "@link/link.ms",
 	lsp_command from "@lsp/command.ms",
-	build_cgu_plan, should_split_module from "@mir/cgu.ms",
+	MirCguPlan, build_cgu_plan, should_split_module from "@mir/cgu.ms",
 	insert_stack_checks from "@mir/depth.ms",
 	lower_hir_with_own from "@mir/lower.ms",
+	MirModule from "@mir/mir.ms",
 	print_mir from "@mir/print.ms",
 	reachable_stubs from "@mir/stubs.ms",
 	verify_mir from "@mir/verify.ms",
+	prune_dead_funcs from "@opt/inline.ms",
 	grow_module_strings, optimize_mir from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
@@ -413,6 +417,7 @@ fn build_unit(
 
 		mir = opt_res.get()
 	} else {
+		prune_dead_funcs(mir)
 		grow_module_strings(mir)
 	}
 
@@ -621,14 +626,18 @@ fn build_unit(
 					return error(tp_res.err().clone())
 				}
 
-				tp := tp_res.get()
+				tp := tp_res.get().clone()
 				tmp_objs.append(tp.clone())
 				obj_paths.append(tp)
 			}
 		}
 
-		// Units 1..N: glue shards and per-file CGUs
+		// Units 1..N: glue shards and per-file CGUs (cache-probe first, then compile
+		// misses in parallel across bounded worker batches).
 		var cl_table_syms = List[String]()
+		var miss_ci = List[Int]()
+		var miss_slots = List[Int]()
+		var miss_keys = List[String]()
 
 		for ci in 1..plan.cgus.length() {
 			cgu := plan.cgus[ci]
@@ -664,48 +673,61 @@ fn build_unit(
 			}
 
 			misses += 1
+			miss_slots.append(obj_paths.length())
+			obj_paths.append("")
+			miss_ci.append(ci)
+			miss_keys.append(k)
+		}
 
-			o_res := emit_cl_cgu(
+		if not miss_ci.is_empty() {
+			objs_res := compile_cl_cgu_misses(
 				cl_lib,
 				mir,
 				plan,
-				ci,
+				miss_ci,
 				unit.dwarf_dir,
 				unit.file_paths,
 				unit.file_sources,
 			)
 
-			if o_res.is_error() {
+			if objs_res.is_error() {
 				cleanup_temp_objs(tmp_objs, tmp_dir)
-				return error(o_res.err().clone())
+				return error(objs_res.err().clone())
 			}
 
-			o_bytes := o_res.get()
+			miss_objs := objs_res.get()
 
-			if cache.mode == CacheMode.Verify {
-				v := cache_verify_bytes(cache, k, o_bytes)
+			for mi in 0..miss_ci.length() {
+				o_bytes := miss_objs[mi]
+				k := miss_keys[mi]
+				slot := miss_slots[mi]
+				ci := miss_ci[mi]
 
-				if v.is_error() {
-					cleanup_temp_objs(tmp_objs, tmp_dir)
-					return v
-				}
-			}
+				if cache.mode == CacheMode.Verify {
+					v := cache_verify_bytes(cache, k, o_bytes)
 
-			stored := if use_cache { cache_store(cache, k, o_bytes) } else { null }
-
-			if stored != null {
-				obj_paths.append(stored)
-			} else {
-				tp_res := write_temp_obj(tmp_dir, ci, o_bytes)
-
-				if tp_res.is_error() {
-					cleanup_temp_objs(tmp_objs, tmp_dir)
-					return error(tp_res.err().clone())
+					if v.is_error() {
+						cleanup_temp_objs(tmp_objs, tmp_dir)
+						return v
+					}
 				}
 
-				tp := tp_res.get()
-				tmp_objs.append(tp.clone())
-				obj_paths.append(tp)
+				stored := if use_cache { cache_store(cache, k, o_bytes) } else { null }
+
+				if stored != null {
+					obj_paths[slot] = stored
+				} else {
+					tp_res := write_temp_obj(tmp_dir, ci, o_bytes)
+
+					if tp_res.is_error() {
+						cleanup_temp_objs(tmp_objs, tmp_dir)
+						return error(tp_res.err().clone())
+					}
+
+					tp := tp_res.get().clone()
+					tmp_objs.append(tp.clone())
+					obj_paths[slot] = tp
+				}
 			}
 		}
 
@@ -762,7 +784,7 @@ fn build_unit(
 						return error(tp_res.err().clone())
 					}
 
-					tp := tp_res.get()
+					tp := tp_res.get().clone()
 					tmp_objs.append(tp.clone())
 					obj_paths.append(tp)
 				}
@@ -849,32 +871,47 @@ fn build_unit(
 
 	var cache = open_build_cache(path)
 	use_cache := cache.mode != CacheMode.Off
-	var all_irs = outs.cgu_irs.clone()
-	if not outs.tables_set_ir.is_empty() {
-		all_irs.append(outs.tables_set_ir.clone())
-	}
-
-	n_units := all_irs.length()
-	keys := if use_cache {
-		all_irs.map(
-			unit_ir => llvm_object_key(
+	has_tables_set := not outs.tables_set_ir.is_empty()
+	n_cgus := outs.cgu_irs.length()
+	n_units := n_cgus + (if has_tables_set { 1 } else { 0 })
+	var keys = (0..n_cgus).map(
+		i => if use_cache {
+			llvm_object_key(
 				cache.compiler_id,
 				llvm_lib,
 				triple,
 				"default<O3>",
 				3,
-				unit_ir,
+				outs.cgu_irs[i],
 			)
+		} else {
+			""
+		}
+	)
+	if has_tables_set {
+		keys.append(
+			if use_cache {
+				llvm_object_key(
+					cache.compiler_id,
+					llvm_lib,
+					triple,
+					"",
+					0,
+					outs.tables_set_ir,
+				)
+			} else {
+				""
+			}
 		)
-	} else {
-		(0..n_units).map(_i => "")
 	}
+
 	var obj_paths = (0..n_units).map(_i => "")
 	var miss_indices = List[Int]()
 	var miss_irs = List[String]()
 	var hits = 0
+	var tables_miss = false
 
-	for i in 0..n_units {
+	for i in 0..n_cgus {
 		if cache.mode == CacheMode.On {
 			hit := cache_lookup(cache, keys[i])
 
@@ -886,7 +923,23 @@ fn build_unit(
 		}
 
 		miss_indices.append(i)
-		miss_irs.append(all_irs[i].clone())
+		miss_irs.append(outs.cgu_irs[i].clone())
+	}
+
+	if has_tables_set {
+		t_idx := n_cgus
+		t_hit := if cache.mode == CacheMode.On {
+			cache_lookup(cache, keys[t_idx])
+		} else {
+			null
+		}
+
+		if t_hit != null {
+			hits += 1
+			obj_paths[t_idx] = t_hit
+		} else {
+			tables_miss = true
+		}
 	}
 
 	var tmp_dir = ""
@@ -923,16 +976,53 @@ fn build_unit(
 					return error(tp_res.err().clone())
 				}
 
-				tp := tp_res.get()
+				tp := tp_res.get().clone()
 				tmp_objs.append(tp.clone())
 				obj_paths[idx] = tp
 			}
 		}
 	}
 
-	if report and use_cache {
-		note(f"cache: {hits} hit, {miss_indices.length()} miss")
+	if tables_miss {
+		t_idx := n_cgus
+		t_res := compile_llvm_ir(llvm_lib, triple, "", 0, outs.tables_set_ir)
+
+		if t_res.is_error() {
+			cleanup_temp_objs(tmp_objs, tmp_dir)
+			return error(t_res.err().clone())
+		}
+
+		t_bytes := t_res.get()
+
+		if cache.mode == CacheMode.Verify {
+			v := cache_verify_bytes(cache, keys[t_idx], t_bytes)
+
+			if v.is_error() {
+				cleanup_temp_objs(tmp_objs, tmp_dir)
+				return v
+			}
+		}
+
+		stored := if use_cache { cache_store(cache, keys[t_idx], t_bytes) } else { null }
+
+		if stored != null {
+			obj_paths[t_idx] = stored
+		} else {
+			tp_res := write_temp_obj(tmp_dir, t_idx, t_bytes)
+
+			if tp_res.is_error() {
+				cleanup_temp_objs(tmp_objs, tmp_dir)
+				return error(tp_res.err().clone())
+			}
+
+			tp := tp_res.get().clone()
+			tmp_objs.append(tp.clone())
+			obj_paths[t_idx] = tp
+		}
 	}
+
+	total_misses := miss_indices.length() + (if tables_miss { 1 } else { 0 })
+	if report and use_cache { note(f"cache: {hits} hit, {total_misses} miss") }
 	report_time_step(report, "object", mark)
 
 	linked := link_object_files(obj_paths, output, lld_path, extra_libs, tuning)
@@ -940,6 +1030,128 @@ fn build_unit(
 	report_time_step(report, "link", mark)
 	if linked.is_ok() and use_cache { cache_prune(cache, keys) }
 	return linked
+}
+
+type ClMissItem {
+	pos Int
+	obj Bytes
+}
+
+fn compile_cl_cgu_worker_batch(
+	cl_lib String,
+	mir MirModule,
+	plan MirCguPlan,
+	positions,
+	cgu_indices List[Int],
+	dwarf_dir String,
+	file_paths,
+	file_sources List[String],
+) List[ClMissItem]! {
+	var out = List[ClMissItem]()
+
+	for k in 0..positions.length() {
+		obj := emit_cl_cgu(
+			cl_lib,
+			mir,
+			plan,
+			cgu_indices[k],
+			dwarf_dir,
+			file_paths,
+			file_sources,
+		)?
+		out.append(ClMissItem(pos: positions[k], obj: obj))
+	}
+
+	return ok(out)
+}
+
+fn compile_cl_cgu_misses(
+	cl_lib String,
+	mir MirModule,
+	plan MirCguPlan,
+	miss_ci List[Int],
+	dwarf_dir String,
+	file_paths,
+	file_sources List[String],
+) List[Bytes]! {
+	n := miss_ci.length()
+	m_res := metrics()
+	var workers = if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+	if workers < 1 { workers = 1 }
+	if workers > 8 { workers = 8 }
+	if workers > n { workers = n }
+
+	if workers <= 1 or n < 4 {
+		var out = List[Bytes]()
+
+		for ci in miss_ci {
+			obj := emit_cl_cgu(
+				cl_lib,
+				mir,
+				plan,
+				ci,
+				dwarf_dir,
+				file_paths,
+				file_sources,
+			)?
+			out.append(obj)
+		}
+
+		return ok(out)
+	}
+
+	// Load libcranelift once on the calling thread before spawning parallel workers.
+	preload_cranelift(cl_lib)?
+
+	var tasks = List[Promise[List[ClMissItem]]]()
+
+	for w in 0..workers {
+		var w_pos = List[Int]()
+		var w_ci = List[Int]()
+		var i = w
+
+		while i < n {
+			w_pos.append(i)
+			w_ci.append(miss_ci[i])
+			i += workers
+		}
+
+		if w_pos.is_empty() { continue }
+
+		lib_c := cl_lib.clone()
+		mir_c := mir.clone()
+		plan_c := plan.clone()
+		ddir_c := dwarf_dir.clone()
+		fp_c := file_paths.clone()
+		fs_c := file_sources.clone()
+		tasks.append(
+			promise(
+				() => compile_cl_cgu_worker_batch(
+					lib_c,
+					mir_c,
+					plan_c,
+					w_pos,
+					w_ci,
+					ddir_c,
+					fp_c,
+					fs_c,
+				)
+			)
+		)
+	}
+
+	var results = (0..n).map(_i => Bytes())
+
+	for task in tasks {
+		done := task.wait()?
+
+		for item in done {
+			pos := item.pos
+			results[pos] = item.obj
+		}
+	}
+
+	return ok(results)
 }
 
 fn write_temp_obj(var tmp_dir String, idx Int, data Bytes) String! {

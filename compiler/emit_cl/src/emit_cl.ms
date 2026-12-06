@@ -868,6 +868,14 @@ export fn emit_cranelift_object_with_debug(
 	return ok(obj)
 }
 
+// Loads the Cranelift shared library once on the calling thread so subsequent
+// parallel `emit_cl_cgu` workers share the loaded symbols without racing.
+export fn preload_cranelift(library String) Void! {
+	if ms_cl_load(library) != 0 {
+		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
+	}
+}
+
 // Emits the multi-CGU `__ms_common` object: exported descriptors, vtables, shape
 // tables, drop/copy/eq/hash glue, interface thunks, and the `main` / `ms_entry_thunk`
 // entry point.
@@ -876,7 +884,7 @@ export fn emit_cl_common_cgu(library String, module MirModule, plan MirCguPlan) 
 		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
 	}
 
-	c := ms_cl_new("", ["opt_level"], ["speed"])
+	c := ms_cl_new("", ["opt_level", "threads"], ["speed", "1"])
 	if c == 0 {
 		return error(Error(f"cranelift init failed: {ms_cl_error(0)}"))
 	}
@@ -969,7 +977,7 @@ export fn emit_cl_cgu(
 		return error(Error(f"cranelift load failed: {ms_cl_last_error()}"))
 	}
 
-	c := ms_cl_new("", ["opt_level"], ["speed"])
+	c := ms_cl_new("", ["opt_level", "threads"], ["speed", "1"])
 	if c == 0 {
 		return error(Error(f"cranelift init failed: {ms_cl_error(0)}"))
 	}

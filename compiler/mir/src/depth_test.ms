@@ -179,3 +179,19 @@ test "a boxed optional is one word wherever it is held" {
 	// One word for the pointer, one for the function's constant.
 	expect_equal(frame_bound(mir, mir.funcs[0]), 16)?
 }
+
+test "insert_stack_checks keeps owners_marked true after appending frame structs" {
+	var fields = [MIR_TY_INT].repeated(3000)
+	fields.append(MIR_TY_STRING)
+
+	var mir = MirModule(
+		funcs: [forwarding("wide", MIR_TY_STRUCT_BASE, 0)],
+		structs: [MirStruct(name: "Wide", field_types: fields)],
+		owns_structs: [true],
+	)
+	expect_true(insert_stack_checks(mir))?
+	expect_true(mir.structs.length() > 1)?
+	expect_equal(mir.owns_structs.length(), mir.structs.length())?
+	expect_equal(mir.owns_enums.length(), mir.enums.length())?
+	expect_true(mir.owns_structs[1])?
+}
