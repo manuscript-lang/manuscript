@@ -414,7 +414,7 @@ fn enum_text(var cx Checker, ety UInt32, p List[UInt32], span Span) UInt32 {
 			for fi in 0..cfts.length() {
 				flat_i := base_off + fi
 				fname := if flat_i < en.flat_field_names.length() {
-					en.flat_field_names[flat_i]
+					en.flat_field_names[flat_i].clone()
 				} else {
 					f"_{fi}"
 				}
