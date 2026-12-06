@@ -42,25 +42,36 @@ fn scalar_copies(ty UInt32) Bool {
 	return ty == TY_FLOAT32 or ty == TY_FLOAT64
 }
 
-export fn type_copies(hir HirModule, ty UInt32) Bool {
-	if is_nullable_ty(ty) { return type_copies(hir, nullable_inner(ty)) }
+fn type_copies_depth(hir HirModule, ty UInt32, depth Int) Bool {
+	if depth > 16 { return false }
+	if is_nullable_ty(ty) { return type_copies_depth(hir, nullable_inner(ty), depth + 1) }
 
 	if is_struct_ty(ty) {
 		st := hir.structs[struct_idx(ty)]
-		if st.is_word { return false }
+		if st.is_word or st.is_iface { return false }
+		if st.is_data { return true }
+		if st.field_borrows.any(b => b) { return false }
+		if st.field_types.is_empty() { return true }
 
-		return st.is_data
+		for ft in st.field_types {
+			if not type_copies_depth(hir, ft, depth + 1) { return false }
+		}
+		return true
 	}
 
 	if is_enum_ty(ty) {
 		en := hir.enums[enum_idx(ty)]
 		for ft in en.flat_field_types {
-			if not scalar_copies(ft) { return false }
+			if not type_copies_depth(hir, ft, depth + 1) { return false }
 		}
 		return true
 	}
 
 	return scalar_copies(ty)
+}
+
+export fn type_copies(hir HirModule, ty UInt32) Bool {
+	return type_copies_depth(hir, ty, 0)
 }
 
 // A type that holds a `&` field (or a list of them): a value of it looks at what it was

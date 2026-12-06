@@ -10,7 +10,6 @@ import (
 	OWN_MOVED,
 	OWN_UNINIT,
 	OwnResult,
-	is_copy_type,
 	join_state,
 	param_span from "./facts.ms",
 	ClosureChange,
@@ -21,6 +20,7 @@ import (
 	is_promise_call,
 	unwrap_local from "./moves.ms",
 	parking_funcs from "./park.ms",
+	type_copies from "@flow/copies.ms",
 	analyze from "@flow/facts.ms",
 	ENV_SELF, build from "@flow/flow.ms",
 	taken_fn_params from "@hir/check_state.ms",
@@ -130,8 +130,6 @@ import (
 	declared_name from "@hir/type_show.ms",
 	TY_BYTES,
 	TY_STRING,
-	enum_idx,
-	is_enum_ty,
 	is_fn_ty,
 	is_list_ty,
 	is_map_ty,
@@ -380,26 +378,7 @@ fn OwnChecker.is_iface(ty UInt32) Bool => (
 
 // Scalars, and enums whose cases carry nothing, copy.
 fn OwnChecker.copies(ty UInt32) Bool {
-	if is_nullable_ty(ty) {
-		return self.copies(nullable_inner(ty))
-	}
-
-	if is_struct_ty(ty) {
-		st := self.hir.structs[struct_idx(ty)]
-		if st.is_word { return false }
-
-		return st.is_data
-	}
-
-	if is_enum_ty(ty) {
-		en := self.hir.enums[enum_idx(ty)]
-		for ft in en.flat_field_types {
-			if not is_copy_type(ft) { return false }
-		}
-		return true
-	}
-
-	return is_copy_type(ty)
+	return type_copies(self.hir, ty) and not self.holds_resource(ty)
 }
 
 // Whether the value `owner` names is still used after now under another name than
