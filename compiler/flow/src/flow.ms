@@ -2010,15 +2010,19 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 					src := self.view_place_of(init)
 
 					if src != NO_PLACE {
-						self.value_block_depth += 1
-						self.read_block_depth += 1
-						for bi in 0..bcnt {
-							self.stmt(self.hir.extra[bex + bi])
+						src_root := self.flow.places.root(src)
+
+						if src != src_root or self.flow.kept[src_root.to_int()] {
+							self.value_block_depth += 1
+							self.read_block_depth += 1
+							for bi in 0..bcnt {
+								self.stmt(self.hir.extra[bex + bi])
+							}
+							self.read_block_depth -= 1
+							self.value_block_depth -= 1
+							self.emit_view(FE_LOOK, src, node, into)
+							return true
 						}
-						self.read_block_depth -= 1
-						self.value_block_depth -= 1
-						self.emit_view(FE_BIND, src, node, into)
-						return true
 					}
 				}
 			}

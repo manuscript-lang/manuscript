@@ -4489,11 +4489,12 @@ export fn check_ownership(
 	}
 
 	for f in hir.funcs {
+		var fn_diags = List[Diagnostic]()
 		funcs.append(
 			check_func_ownership(
 				hir,
 				f,
-				diags,
+				fn_diags,
 				tables,
 				sources,
 				cloned,
@@ -4505,6 +4506,15 @@ export fn check_ownership(
 				fn_takes,
 			)
 		)
+		fn_diags.sort(
+			(a, b) => if a.span.file != b.span.file {
+				a.span.file.to_int() - b.span.file.to_int()
+			} else {
+				a.span.start.to_int() - b.span.start.to_int()
+			}
+		)
+		diags.extend(fn_diags)
 	}
+
 	return OwnResult(funcs: funcs, diags: diags, parks: parks)
 }

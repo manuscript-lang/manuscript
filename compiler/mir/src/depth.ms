@@ -398,16 +398,17 @@ export fn insert_stack_checks(var mod MirModule) Bool {
 		if not (recursive[fi] or calls_indirectly(f) or bound > LARGE_FRAME) { continue }
 
 		frame := frame_struct(mod, f, made)
-		shim_id := id32(mod.funcs.length())
-		mod.funcs.append(make_shim(f, fi, frame))
-
 		body_sp := if bound > STUB_FRAME { span_none() } else { first_body_span(f) }
+		var target_fi = fi
 
 		if bound > STUB_FRAME {
 			stub := split_body(mod, f)
+			target_fi = stub.tail_callee
 			mod.funcs[fi] = stub
 		}
 
+		shim_id := id32(mod.funcs.length())
+		mod.funcs.append(make_shim(f, target_fi, frame))
 		add_check(mod.funcs[fi], shim_id, frame, id32(bound), body_sp)
 		changed = true
 	}
