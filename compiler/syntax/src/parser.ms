@@ -2105,6 +2105,7 @@ type DestructItem {
 	field_id, bind_id UInt32
 	index Int
 	is_list Bool
+	span Span
 }
 
 fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
@@ -2156,6 +2157,7 @@ fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
 		} else if self.peek() == TK_UNDERSCORE {
 			self.pos += 1
 		} else if is_contextual_name(self.peek()) {
+			first_sp := self.cur_span()
 			first_id := self.intern_advance()
 
 			if not is_list and self.peek() == TK_COLON {
@@ -2164,8 +2166,9 @@ fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
 				if self.peek() == TK_UNDERSCORE {
 					self.pos += 1
 				} else if is_contextual_name(self.peek()) {
+					bind_sp := self.cur_span()
 					bind_id := self.intern_advance()
-					items.append(DestructItem(first_id, bind_id, idx, false))
+					items.append(DestructItem(first_id, bind_id, idx, false, bind_sp))
 				} else if self.peek() == TK_LBRACKET or self.peek() == TK_LBRACE {
 					nk := self.peek()
 					nclose := if nk == TK_LBRACKET { TK_RBRACKET } else { TK_RBRACE }
@@ -2180,7 +2183,7 @@ fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
 					}
 				}
 			} else {
-				items.append(DestructItem(first_id, first_id, idx, is_list))
+				items.append(DestructItem(first_id, first_id, idx, is_list, first_sp))
 			}
 		}
 
@@ -2223,7 +2226,7 @@ fn var Parser.emit_destruct_stmts(
 			rhs = self.ast.add_node(NK_MEMBER, tmp_ref, item.field_id, span.clone())
 		}
 
-		stmts.append(self.ast.add_node(bind_tag, item.bind_id, rhs, span.clone()))
+		stmts.append(self.ast.add_node(bind_tag, item.bind_id, rhs, item.span.clone()))
 	}
 
 	return stmts

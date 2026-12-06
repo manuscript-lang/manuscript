@@ -212,6 +212,7 @@ export type Flow {
 	owned_boxes Set[UInt32] = Set[UInt32]()
 	// `HK_CLOSURE` nodes that own (and must drop/close) their captured fields.
 	owned_closures Set[UInt32] = Set[UInt32]()
+	escaping_closures Set[UInt32] = Set[UInt32]()
 	// `HK_FIELD_GET` nodes that move a non-copy field out of a fresh struct temporary
 	// (the remaining fields of the temporary are closed/dropped in place).
 	temp_field_moves Set[UInt32] = Set[UInt32]()
@@ -817,6 +818,9 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 		}
 	}
 
+	if eff_use == USE_TAKE {
+		self.flow.escaping_closures.add(id)
+	}
 	if (eff_use == USE_TAKE or has_fresh_cap) and not has_borrowed_param {
 		self.flow.owned_closures.add(id)
 	}
@@ -1117,19 +1121,33 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		ex := rhs.to_int()
 		key := self.hir.extra[ex]
 
-		if tag != HK_MAP_SET {
-			self.operand(key, USE_READ)
-		} else if self.fresh(key) {
-			// A map keeps the key it is given: a fresh one is handed over.
-			self.operand(key, USE_TAKE)
-		} else {
-			// What already has an owner stays with it: the map keeps a copy.
-			self.operand(key, USE_READ)
-			self.emit(FE_COPY, NO_PLACE, id)
-		}
-
 		// Writing an entry view back to its own place ends the borrow, not breaks it.
 		put := self.hir.extra[ex + 1]
+
+		if tag == HK_MAP_SET {
+			if (
+				self.hir.tag(put) == HK_LOCAL_GET
+				and self.entry_views.contains(self.hir.lhs(put))
+			) {
+				self.operand(put, USE_READ)
+				self.operand(key, USE_READ)
+				return
+			}
+
+			self.operand(put, USE_TAKE)
+
+			if self.fresh(key) {
+				self.operand(key, USE_TAKE)
+			} else {
+				self.operand(key, USE_READ)
+				self.emit(FE_COPY, NO_PLACE, id)
+			}
+
+			self.operand(lhs, USE_MUTATE)
+			return
+		}
+
+		self.operand(key, USE_READ)
 
 		if (
 			tag != HK_LIST_INSERT
@@ -2026,9 +2044,16 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	while true {
 		etag := self.hir.tag(entry_node)
 
-		if etag == HK_LIST_GET {
+		if (
+			etag == HK_LIST_GET
+			or etag == HK_LIST_ELEM_ADDR
+			or etag == HK_MAP_ELEM_ADDR
+		) {
 			entry = true
 			entry_node = self.hir.lhs(entry_node)
+			if self.hir.tag(entry_node) == HK_LOCAL_ADDR {
+				entry_node = self.hir.lhs(entry_node)
+			}
 			if self.place_of(entry_node) != NO_PLACE { break }
 		} else if (
 			etag == HK_FIELD_GET
@@ -2519,8 +2544,12 @@ fn var Builder.stmt_body(id UInt32) Void {
 
 			if self.hir.tag(last) == HK_RETURN {
 				rv := self.hir.lhs(last)
+
 				if self.hir.tag(rv) == HK_LOCAL_GET {
-					self.ret_temps.add(self.hir.lhs(rv))
+					lid := self.hir.lhs(rv)
+					if self.flow.temps[lid.to_int()] {
+						self.ret_temps.add(lid)
+					}
 				}
 			}
 		}
@@ -2758,12 +2787,19 @@ fn var Builder.stmt_body(id UInt32) Void {
 
 	if tag == HK_FOR_LIST {
 		ex := rhs.to_int()
-		self.operand(self.hir.extra[ex], USE_READ)
+		iter := self.hir.extra[ex]
+		self.operand(iter, USE_READ)
+
+		src_node := if self.hir.tag(iter) == HK_MAP_ENTRIES {
+			self.hir.lhs(iter)
+		} else {
+			iter
+		}
 		self.loop_over(
 			self.hir.extra[ex + 1],
 			id,
 			lhs.to_int(),
-			self.place_of(self.hir.extra[ex]),
+			self.place_of(src_node),
 		)
 		return
 	}
