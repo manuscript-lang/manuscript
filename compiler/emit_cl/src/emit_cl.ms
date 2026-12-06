@@ -657,6 +657,7 @@ fn compute_sret_elision(
 				if op == MOP_CALL {
 					callee_i := f.a[i].to_int()
 					if callee_i >= module.funcs.length() { continue }
+					if module.funcs[callee_i].is_extern { continue }
 					if not has_sret(module.funcs[callee_i].ret_type) { continue }
 					if not same_abi_ty(
 						module,
