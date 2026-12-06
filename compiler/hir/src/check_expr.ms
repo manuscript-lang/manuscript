@@ -9839,10 +9839,9 @@ fn entry_writeback(
 		span.clone(),
 	)
 	val_get := cx.hir.add_node(HK_LOCAL_GET, inner_ty, b_loc, 0, span.clone())
-	ex := cx.hir.push_extra(key_get)
-	_v := cx.hir.push_extra(val_get)
-	op := if entry.is_map { HK_MAP_SET } else { HK_LIST_SET }
-	return cx.hir.add_node(op, TY_VOID, base_ptr, ex, span)
+	addr_op := if entry.is_map { HK_MAP_ELEM_ADDR } else { HK_LIST_ELEM_ADDR }
+	elem := cx.hir.add_node(addr_op, inner_ty, base_ptr, key_get, span.clone())
+	return cx.hir.add_node(HK_PTR_STORE, TY_VOID, elem, val_get, span)
 }
 
 // `if opt == null { return }`: what postfix `?` does when the optional is absent. The

@@ -1032,6 +1032,16 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	}
 
 	if tag == HK_PTR_STORE {
+		// Writing an entry view back to its own slot ends the borrow without moving it.
+		if (
+			self.hir.tag(rhs) == HK_LOCAL_GET
+			and self.entry_views.contains(self.hir.lhs(rhs))
+		) {
+			self.operand(rhs, USE_READ)
+			self.operand(lhs, USE_READ)
+			return
+		}
+
 		// A store through a named place replaces what was there.
 		self.operand(rhs, USE_TAKE)
 
