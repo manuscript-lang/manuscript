@@ -1163,8 +1163,6 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				return
 			}
 
-			self.operand(put, USE_TAKE)
-
 			if self.fresh(key) {
 				self.operand(key, USE_TAKE)
 			} else {
@@ -1172,6 +1170,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				self.emit(FE_COPY, NO_PLACE, id)
 			}
 
+			self.operand(put, USE_TAKE)
 			self.operand(lhs, USE_MUTATE)
 			return
 		}
@@ -1259,6 +1258,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		} else {
 			List[UInt32]()
 		}
+		var var_args = List[UInt32]()
 
 		for i in 0..count {
 			// An argument is borrowed unless its parameter is declared `move`,
@@ -1294,22 +1294,28 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 					and self.hir.funcs[callee].param_is_var[i]
 				)
 				fn_taken := not self.local_promises.contains(id) and is_fn_taken
-				how := if is_var {
-					USE_MUTATE
-				} else if takes or handed or fn_taken {
-					USE_TAKE
+
+				if is_var {
+					var_args.append(arg)
 				} else {
-					USE_READ
+					how := if takes or handed or fn_taken {
+						USE_TAKE
+					} else {
+						USE_READ
+					}
+					saved_promise := self.in_promise_arg
+					if fn_taken { self.in_promise_arg = true }
+					self.operand(arg, how)
+					self.in_promise_arg = saved_promise
 				}
-				saved_promise := self.in_promise_arg
-				if fn_taken { self.in_promise_arg = true }
-				self.operand(arg, how)
-				self.in_promise_arg = saved_promise
 			}
 
 			self.run(arg)
 		}
 
+		for va in var_args {
+			self.operand(va, USE_MUTATE)
+		}
 		self.emit(FE_UNWIND, NO_PLACE, id)
 
 		// A lender returning a sub-part of a fresh temporary (e.g.

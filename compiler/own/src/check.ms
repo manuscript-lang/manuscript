@@ -248,6 +248,7 @@ type OwnChecker {
 	active_loops List[Int] = []
 	active_loop_nodes List[UInt32] = []
 	active_loop_depths List[Int] = []
+	active_loop_fields List[Int] = []
 	// Whether the current statement is followed by `break` or `return` in its block.
 	stmt_exits_break, stmt_exits_return Bool = false
 	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
@@ -878,11 +879,44 @@ fn var OwnChecker.note_env_field(lid, rhs UInt32) Void {
 	self.env_field[lid.to_int()] = self.hir.rhs(rhs).to_int()
 }
 
+fn OwnChecker.first_field_of(node UInt32) Int {
+	var cur = node
+	var field = -1
+
+	while cur != HIR_NONE {
+		tag := self.hir.tag(cur)
+
+		if tag == HK_FIELD_GET or tag == HK_FIELD_ADDR {
+			field = self.hir.rhs(cur).to_int()
+			cur = self.hir.lhs(cur)
+		} else if (
+			tag == HK_LIST_GET
+			or tag == HK_LIST_ELEM_ADDR
+			or tag == HK_MAP_ELEM_ADDR
+			or tag == HK_NULLABLE_UNWRAP
+			or tag == HK_RES_UNWRAP_OK
+		) {
+			cur = self.hir.lhs(cur)
+		} else if tag == HK_LOCAL_GET or tag == HK_LOCAL_ADDR {
+			return field
+		} else {
+			return -1
+		}
+	}
+
+	return -1
+}
+
 // Reports a change or reassignment to a collection currently iterated by an enclosing
 // `for`.
-fn var OwnChecker.check_loop_mutate(idx Int, at_node UInt32, is_assign Bool) Bool {
+fn var OwnChecker.check_loop_mutate(
+	idx Int,
+	at_node UInt32,
+	is_assign Bool,
+	mut_field Int = -1,
+) Bool {
 	if idx < 0 or idx >= self.root.length() { return false }
-	if self.stmt_exits_return { return false }
+	if self.stmt_exits_return or self.returning { return false }
 
 	owner := self.root[idx]
 	var i = self.active_loops.length()
@@ -890,6 +924,14 @@ fn var OwnChecker.check_loop_mutate(idx Int, at_node UInt32, is_assign Bool) Boo
 	while i > 0 {
 		i -= 1
 		if self.active_loops[i] != owner { continue }
+		if (
+			mut_field >= 0
+			and i < self.active_loop_fields.length()
+			and self.active_loop_fields[i] >= 0
+			and self.active_loop_fields[i] != mut_field
+		) {
+			continue
+		}
 		if (
 			self.stmt_exits_break
 			and i < self.active_loop_depths.length()
@@ -2983,7 +3025,12 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 				lo := self.path_root(cur)
 				if lo >= 0 {
-					void self.check_loop_mutate(lo, arg, false)
+					void self.check_loop_mutate(
+						lo,
+						arg,
+						false,
+						self.first_field_of(cur),
+					)
 				}
 			}
 
@@ -3619,6 +3666,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			self.active_loops.append(self.root[listed])
 			self.active_loop_nodes.append(id)
 			self.active_loop_depths.append(self.loop_depths.length() + 1)
+			self.active_loop_fields.append(self.first_field_of(iter_target))
 		}
 
 		self.check_loop(self.hir.extra[ex + 1], item)
@@ -3627,6 +3675,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			void self.active_loops.pop()
 			void self.active_loop_nodes.pop()
 			void self.active_loop_depths.pop()
+			void self.active_loop_fields.pop()
 		}
 
 		self.ends[id] = self.clock
