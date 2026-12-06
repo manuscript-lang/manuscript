@@ -3946,6 +3946,9 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		scope_id := self.func.scopes.length().to_uint32() or 0
 		self.cur_scope = scope_id
 
+		saved_stmt_span := self.stmt_span.clone()
+		self.stmt_span = span_none()
+
 		start_inst := self.func.ops.length()
 		v := self.lower_expr(hir, hir.rhs(node))
 		end_inst := self.func.ops.length()
@@ -3957,6 +3960,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			}
 		}
 
+		self.stmt_span = saved_stmt_span
 		self.cur_scope = prev
 		return v
 	}

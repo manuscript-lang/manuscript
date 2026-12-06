@@ -397,7 +397,7 @@ export fn insert_stack_checks(var mod MirModule) Bool {
 		shim_id := id32(mod.funcs.length())
 		mod.funcs.append(make_shim(f, fi, frame))
 
-		body_sp := first_body_span(f)
+		body_sp := if bound > STUB_FRAME { span_none() } else { first_body_span(f) }
 
 		if bound > STUB_FRAME {
 			stub := split_body(mod, f)
