@@ -111,7 +111,10 @@ export fn frame_bound(module MirModule, f MirFunc) Int {
 	for blk in f.blocks {
 		for id in blk.insts {
 			i := id.to_int()
-			if f.tys[i] != MIR_TY_VOID { bytes += WORD }
+			if f.tys[i] != MIR_TY_VOID { bytes += sizes.of(
+				module,
+				f.tys[i],
+			) }
 
 			op := f.ops[i]
 			if op != MOP_CALL and op != MOP_INDIRECT_CALL and op != MOP_IFACE_CALL { continue }
