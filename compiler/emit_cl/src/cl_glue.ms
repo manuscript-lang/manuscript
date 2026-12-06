@@ -529,9 +529,14 @@ export fn emit_cl_glue_funcs(
 			var shim_fid UInt32 = 0
 
 			if rec {
-				gsig := ms_cl_sig_new(b)
-				ms_cl_sig_param(b, gsig, CL_I64, CL_EXT_NONE)
-				shim_fid = ms_cl_declare_func(b, f".copy_ty_grow.{ty}", gsig, CL_LOCAL)
+				gsig := ms_cl_sig_new(rt.c)
+				ms_cl_sig_param(rt.c, gsig, CL_I64, CL_EXT_NONE)
+				shim_fid = ms_cl_declare_func(
+					rt.c,
+					f".copy_ty_grow.{ty}",
+					gsig,
+					CL_LOCAL,
+				)
 			}
 
 			ms_cl_fn_begin(b, cfid)
