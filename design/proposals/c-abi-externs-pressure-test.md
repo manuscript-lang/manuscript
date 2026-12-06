@@ -94,3 +94,22 @@ Verdict legend: ✅ works as proposed · ⚠️ works with a documented rule · 
 | Cranelift cannot express `sret`, stack structs, `al` (frozen shim) | LLVM adapter per such signature, from the same classifier |
 
 Still out of scope: AppKit UI on the process main thread (needs runtime change), COM methods returning structs, SIMD by value, `long double`, bitfields.
+
+## Revision 5: explicitness audit
+
+Every rule was checked for something the compiler decides that the code does not say.
+
+| Was implicit | Problem | Now explicit |
+| --- | --- | --- |
+| `Db?` ↔ NULL, `var db` temporaries | hidden conversion and copy-back | gone: every pointer is `Ptr[...]`, out-params are `Ptr[Ptr[T]]` with `pointer_to(raw)` |
+| `move`/`hold` on externs | ownership hidden in the call | gone: ownership lives in a normal type with `close` |
+| `CLong` etc. as aliases | `CLong + Int` compiles on Linux, fails on Windows | distinct number types with explicit conversions |
+| any record whose fields fit is a C struct | a Manuscript record silently gets a frozen ABI | only `extern type T { fields }` is a C struct |
+| `c_errno()` reads "the last call in this function" | depends on position; easy to read the wrong call | `CErrno[T]` result type on the extern: value and errno come back together |
+| plain function coerced to `CFn` | hidden thunk | `c_fn(compare)`; called with `.call(...)` |
+| varargs default promotions | `Float32` silently becomes `double` | only promoted types allowed after `...` |
+| `os()` dropping branches | looked like an optimization that decides linking | stated language rule: `os()`/`arch()` are target constants; other branches are type-checked, not compiled |
+| macOS `-U` dynamic lookup, generated stubs | symbol bound to whatever library has it at run time | real SDK and import libraries; the linker binds and reports duplicates |
+| `.pointer()` borrow | unclear if copies escape | ordinary borrow; storing it is rejected today (verified with `ms check`); escaping needs `.clone()` |
+
+Still decided by the compiler, on purpose, because the C ABI fixes them and the code cannot get them wrong: register and stack placement of arguments, narrow-int extension, hidden struct-return pointers, the LLVM adapter Cranelift uses for those, and how a `c_fn` callback is entered (no runtime; a fault aborts).

@@ -1,6 +1,6 @@
 # `extern fn` speaks the C ABI
 
-* Status: **Proposed** (2026-12-06, checked against `8f20a406`). Revision 4: pressure-tested against sqlite, zlib, curl, OpenSSL, epoll, io_uring, pthreads, Metal (`objc_msgSend`), CoreFoundation, kqueue, Win32 and COM ([pressure test](c-abi-externs-pressure-test.md)); examples need the proposed extern rules (varargs, `Ptr`), so they do not check on main yet; two skeptical reviews applied (frozen Cranelift shim, optional layout, callback threads, faults through C, linking).
+* Status: **Proposed** (2026-12-06, checked against `8f20a406`). Revision 5 (explicitness audit: no aliases, no implicit errno, no implicit struct layout, no implicit callback coercion, no linker stubs). Pressure-tested against sqlite, zlib, curl, OpenSSL, epoll, io_uring, pthreads, Metal (`objc_msgSend`), CoreFoundation, kqueue, Win32 and COM ([pressure test](c-abi-externs-pressure-test.md)); examples need the proposed extern rules (varargs, `Ptr`), so they do not check on main yet; two skeptical reviews applied (frozen Cranelift shim, optional layout, callback threads, faults through C, linking).
 * Authors: Claude for [Chinmay](https://github.com/chinmaymk)
 * Implementation: not yet implemented
 * Direction (Chinmay, 2026-12-05): "just make existing extern work with c, including struct abi"; "the only thing we need to worry about is not freeing memory that c calls allocate"; "we have move hold etc"; "we can have c style types"; "just call it cstr"; "do most natural thing for manuscript, we already have os detection, we don't need comments"; "if it's a ptr it should say so in code".
@@ -80,7 +80,7 @@ An extern declared outside the standard library (`Module.is_stdlib`, as `is_user
 
 | Name | Meaning |
 | --- | --- |
-| `CChar`, `CShort`, `CInt`, `CLong`, `CLongLong`, `CSize`, `CSSize`, `CUInt`, ... | aliases of sized numbers, per target (LP64 or LLP64; `CChar` sign per target) |
+| `CChar`, `CShort`, `CInt`, `CLong`, `CLongLong`, `CSize`, `CSSize`, `CUInt`, ... | distinct number types (not aliases) whose width and sign follow the target; converted only with `.to_int()`, `CLong.from(...)!` and friends, so code that type-checks on one target type-checks on all |
 | `Ptr[T]` | raw address; copies; never dropped; may be null (`.is_null()`, `null_ptr[T]()`) |
 | `.read() T`, `.write(value T)`, `.at(index Int) Ptr[T]`, `.cast[U]() Ptr[U]` | load, store, offset by elements, reinterpret; `T` a C type |
 | `.load_acquire()`, `.store_release(v)`, `.fetch_add(v)` on integer `Ptr` | atomics (io_uring rings, flags shared with C threads) |
@@ -90,21 +90,29 @@ An extern declared outside the standard library (`Module.is_stdlib`, as `is_user
 | `CStr`, `c_str(text String) CStr!`, `fn hold CStr.pointer() &Ptr[CChar]` | owned NUL-terminated copy; an interior NUL is an error naming the offset |
 | `text_at(p Ptr[CChar]) String!` | copies a C string; null or not UTF-8 is an error; C memory untouched |
 | `CWStr`, `c_wstr`, `wide_text_at` | UTF-16 forms for Windows `W` APIs |
-| `CFn[F]` | C function pointer of function type `F`; one word; callable like a function |
-| `c_errno() CInt`, `c_last_error() UInt32` | `errno` / Windows `GetLastError` saved after the last user extern call in this function |
+| `CFn[F]`, `c_fn(f) CFn[F]` | C function pointer of function type `F`, made explicitly from a top-level function; called with `.call(...)` |
+| `CErrno[T]` (`.value T`, `.errno CInt`), `CLastError[T]` (`.value`, `.code UInt32`) | written as an extern's result type: the call returns C's result together with `errno` / `GetLastError` read right after it |
 
-`@std/os/system.ms` gains `arch() Arch` beside `os() Os`. Compiler support: aliases, `Ptr` methods, `pointer_to`, `CFn`, `c_errno`, and folding `os()`/`arch()`; the rest is Manuscript code.
+`@std/os/system.ms` gains `arch() Arch` beside `os() Os`. Compiler support: the C number types, `Ptr` methods, `pointer_to`, `CFn`, `CErrno`/`CLastError`, and `os()`/`arch()` as constants; the rest is Manuscript code.
 
 ### Types that cross
 
 | Manuscript | C |
 | --- | --- |
-| sized numbers, C aliases | same width; narrow ints extended per target |
+| sized numbers, C number types | same width; narrow ints extended per target |
 | `Bool` | `_Bool` (declare `CInt` for C `int` flags) |
 | `Ptr[T]` (`T` a C type or `extern type`), `CFn[F]` | pointer; may be null, checked with `.is_null()` |
-| record whose fields are the above, `Array[T, N]` fields | `struct` by value, C layout |
+| `extern type T { fields }` of the above, `Array[T, N]` fields | `struct` by value, fields in declaration order with C alignment; never reordered |
+| `CErrno[T]`, `CLastError[T]` (result only) | `T`, plus the error read after the call |
 
 Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, plain `fn` types, `Optional`, `var`/`move`/`hold` parameters, an `extern type` by value, `long double`, `__int128`, bitfields, SIMD vectors. Unions: a record of the largest member, other views through `Ptr.cast`. Packed structs: split fields to keep natural alignment (`epoll_event` on x86-64: `events UInt32, data_low, data_high UInt32`).
+
+### Language additions
+
+- `extern type T { fields }`: a C struct (today an extern type with fields is rejected). Plain `type` records never cross, so a Manuscript record's layout stays free to change.
+- Varargs: `... name Type` after the fixed parameters, one fixed type per variadic position. Only promoted types are allowed there (`CInt`, `CLong`, `CDouble`, `Ptr`); `Float32`, `Int8`, `Bool` are rejected, so C's default promotions are written, not implied. Another combination is another declaration (renamed on import).
+- `extern NAME Type`: a C global (`stderr`, `environ`, `_NSConcreteGlobalBlock`); reading it loads the symbol; `pointer_to(NAME)` is its address.
+- `Array[T, N]`: `N` a literal or constant; inline, fixed length, bounds-checked indexing, iterable, `.pointer()`; `Clonable` when `T` is.
 
 ### Ownership lives in Manuscript types
 
@@ -112,11 +120,11 @@ Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, pl
 - A pointer C hands over is owned by the Manuscript type that stores it. A type with `fn move T.close()` is `Closeable`: scope end calls the C free function once; `move`, borrows and use-after-close checks then work as for any resource.
 - A pointer C keeps (`stdin`, `sqlite3_db_handle`) is stored in a type without `close`, or held as a bare `Ptr`.
 - User `extern type` gets no drop glue and cannot be a value, so the runtime never frees C memory.
-- `.pointer()` and `pointer_to` return `&Ptr`: in Manuscript code the pointer, and any record built from it, borrows its owner, so `c_str(s)?.pointer()` on a temporary is rejected by the existing temporary-borrow rule. Once given to C, nothing tracks it.
+- `.pointer()` and `pointer_to` return `&Ptr`, an ordinary borrow: storing it in a record or returning it is rejected (verified: "`x` is a view of another value, not an owner, and cannot be moved here"), and escaping it takes an explicit `.clone()`. Once given to C, nothing tracks it.
 
 ### Per-OS code is ordinary code
 
-- The compiler folds `os()` and `arch()` to the target's values, so `if os() == Os.Linux { ... }` drops the other branches before lowering; an extern used only in a dropped branch is never declared or linked.
+- `os()` and `arch()` are constants of the target being built. A branch on them (`if os() == Os.Linux { ... }`) is type-checked for every target but compiled only for the one it names; an extern called only in another target's branch is never declared or linked. This is a language rule, written in the docs, not an optimization.
 - A struct that differs per target is two records and two externs, picked by a branch.
 - One C symbol with several signatures (`objc_msgSend`, `fcntl` forms) is one `extern fn` per module, renamed on import: `import objc_msgSend as send_size from "./objc/size.ms"`. The emitters declare the symbol once and call it with each signature.
 - `ms check --target all` checks every target's branches.
@@ -125,19 +133,18 @@ Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, pl
 
 - `[link]` and `[link.linux|macos|windows]` list `libraries`, `frameworks` (macOS) and `paths`. A package's list applies to the externs it declares.
 - Linux: `-l` and `-L` for user libraries with `--allow-shlib-undefined`; the glibc 2.28 floor covers only the program's own references.
-- macOS: each listed library or framework is loaded by install name (stub when no SDK is present); user extern symbols use `-U` (dynamic lookup), so `objc_msgSend` resolves in `libobjc` without a per-symbol table.
-- Windows: an import library is written for each listed DLL with the package's extern symbols, as `glibc_table.ms` writes ELF stubs.
+- macOS: listed libraries and frameworks resolve against the real SDK (`[link.macos] sdk`, else `xcrun`); Windows: against real import libraries on `paths`. The linker binds each symbol to the library that defines it and reports duplicates; no generated stubs, no dynamic lookup.
 
 ### Callbacks and threads
 
-- `CFn[F]` is made from a top-level function that the checker infers to be thread-free: its body uses only C types, `Ptr`, `CFn` calls, user externs and other thread-free functions (inferred like effects). It compiles without the stack-region prologue and without runtime calls; overflow and division by zero call C `abort` after writing the site; it saves and restores `errno`.
+- `c_fn(f)` makes a `CFn[F]` from a top-level function that the checker verifies is thread-free: its body uses only C types, `Ptr`, `CFn` calls, user externs and other thread-free functions (inferred like effects). It compiles without the stack-region prologue and without runtime calls; a fault in it reports and aborts (134) without unwinding through C frames; it saves and restores `errno`.
 - So a callback runs on any thread (qsort, sqlite, pthreads, dispatch, Metal handlers, audio) and never faults, parks or is cancelled through C frames. It returns results through C memory; Manuscript reads them after the call, or waits on a C primitive inside `promise(...)` for foreign threads.
 - A function that is not thread-free cannot become a `CFn`: "compare uses String, which needs the runtime; C may call it on any thread. Use C types and Ptr, and return results through memory".
 - A promise stays on the thread it started on; code outside `promise` stays on its thread. `main` runs on a runtime thread, not the process main thread (`entry/start.c:349`), so AppKit UI is out of scope; Metal compute is not affected.
 
 ### errno
 
-- The compiler stores `errno` (and `GetLastError` on Windows) into a frame slot immediately after the call instruction, before drops and closes, only in functions that call `c_errno()`/`c_last_error()`. Using either with no earlier extern call in the function is a checker error.
+- Only an extern declared with a `CErrno[T]` or `CLastError[T]` result reads the error, immediately after the call instruction: `extern fn open(path Ptr[CChar], flags CInt) CErrno[CInt]`, then `r := open(p, f)` and `if r.value < 0 { ... r.errno ... }`. Nothing is read anywhere else.
 - Windows: Manuscript links ucrt; a DLL built against another CRT has its own `errno`. Documented.
 
 ### Lowering
@@ -158,13 +165,13 @@ Rejected, naming the `@std/c.ms` conversion: String, List, Bytes, Map, enums, pl
 | Component | Change | Test |
 | --- | --- | --- |
 | `compiler/syntax` | `...` parameters, `extern NAME Type`, `Array[T, N]` | parser tests |
-| `compiler/hir` | crossing table, `is_user`, thread-free inference, `os()`/`arch()` folding, `c_errno` rule | `hir_extern_test.ms` |
+| `compiler/hir` | crossing table, `is_user`, thread-free check, `os()`/`arch()` constants, `CErrno` | `hir_extern_test.ms` |
 | `compiler/mir` `c_call.ms`, `lower.ms`, `needs_drop.ms` | classifier, thunks, `Ptr` ops, errno save | `c_call_test.ms` per target |
 | `compiler/emit`, `compiler/emit_cl` | user externs from `CSig`; Cranelift adapters | conformance on both backends |
-| `compiler/project`, `compiler/link` | `[link]` in `ms.toml`; `-U`, import libraries | link tests per OS |
+| `compiler/project`, `compiler/link` | `[link]` in `ms.toml`; library and SDK paths | link tests per OS |
 | `src/stdlib/c.ms`, `src/stdlib/os/system.ms` | the table; `arch()` | conformance |
 
-Conformance, all six platforms: sqlite3 open/close/step, `open` with `O_CREAT`, `div`, `getenv`, `qsort` with `CFn`, `pthread_create` signalling a pipe, `c_errno` after a failed `open`; macOS `objc_msgSend` to `NSProcessInfo` and the Metal device name; Linux `epoll`; Windows `CreateFileW` and `GetLastError`.
+Conformance, all six platforms: sqlite3 open/close/step, `open` with `O_CREAT`, `div`, `getenv`, `qsort` with `CFn`, `pthread_create` signalling a pipe, `CErrno` after a failed `open`; macOS `objc_msgSend` to `NSProcessInfo` and the Metal device name; Linux `epoll`; Windows `CreateFileW` and `GetLastError`.
 
 ## Compatibility
 
@@ -180,9 +187,9 @@ Conformance, all six platforms: sqlite3 open/close/step, `open` with `O_CREAT`, 
 
 ## Stages
 
-1. `is_user`; aliases; `Ptr` and opaque `extern type`; no drop for user extern types; widening; `c_errno`. Gate: conformance, both backends.
-2. `c_call.ms` and Cranelift adapters; records, varargs, `os()`/`arch()` folding. Gate: per-target tests, `open`, `div`, `epoll`.
-3. `@std/c.ms`, `CFn` with thread-free inference, `[link]`. Gate: sqlite3, `qsort`, `objc_msgSend`, `pthread_create`.
+1. `is_user`; aliases; `Ptr` and opaque `extern type`; no drop for user extern types; widening; `CErrno`. Gate: conformance, both backends.
+2. `c_call.ms` and Cranelift adapters; `extern type` structs, varargs, `os()`/`arch()` constants. Gate: per-target tests, `open`, `div`, `epoll`.
+3. `@std/c.ms`, `c_fn` with the thread-free check, `[link]`. Gate: sqlite3, `qsort`, `objc_msgSend`, `pthread_create`.
 4. `extern` globals, `Array[T, N]`. Gate: `sockaddr_un`, Metal, Win32.
 
 ## Open questions
