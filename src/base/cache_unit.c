@@ -1,0 +1,166 @@
+/* Unit tests for base/cache.h: key hashing, build IDs, store/lookup, verify, corrupt entries,
+ * generation pruning, and LRU budget eviction. */
+#define _POSIX_C_SOURCE 200809L
+
+#include "base/cache.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <uv.h>
+
+#include "base/alloc.h"
+#include "base/file.h"
+#include "base/path.h"
+#include "base/process.h"
+
+static void check(bool condition, const char *what) {
+  if (!condition) {
+    (void)fprintf(stderr, "cache_unit failed: %s\n", what);
+    exit(1);
+  }
+}
+
+static void set_mtime(MsSpan path, double sec) {
+  MsString copy = ms_string_from_span(path);
+  char *cstr = ms_alloc(path.len + 1);
+  for (size_t i = 0; i < path.len; i++) cstr[i] = (char)path.ptr[i];
+  cstr[path.len] = '\0';
+  uv_fs_t req;
+  (void)uv_fs_utime(NULL, &req, cstr, sec, sec, NULL);
+  uv_fs_req_cleanup(&req);
+  ms_free(cstr);
+  ms_string_release(&copy);
+}
+
+static void test_binary_id_and_keys(MsSpan tmp) {
+  MsString exe = ms_string_empty();
+  check(ms_process_executable(&exe), "process executable");
+  uint8_t id1[MS_CACHE_ID_LEN];
+  uint8_t id2[MS_CACHE_ID_LEN];
+  check(ms_cache_binary_id(ms_string_span(&exe), id1), "binary_id on self");
+  check(ms_cache_binary_id(ms_string_span(&exe), id2), "binary_id repeat");
+  check(ms_span_equal(ms_span_of(id1, MS_CACHE_ID_LEN), ms_span_of(id2, MS_CACHE_ID_LEN)), "binary_id deterministic");
+  ms_string_release(&exe);
+
+  /* Plain non-binary file falls back to SHA-256. */
+  MsStrBuild plain = ms_strbuild_new();
+  ms_path_append_joined(&plain, tmp, ms_span_of_text("plain.bin"));
+  check(ms_file_write(ms_strbuild_span(&plain), ms_span_of_text("hello-cache")), "write plain");
+  uint8_t pid[MS_CACHE_ID_LEN];
+  check(ms_cache_binary_id(ms_strbuild_span(&plain), pid), "binary_id fallback");
+  ms_strbuild_free(&plain);
+
+  uint8_t k1[MS_CACHE_KEY_LEN], k2[MS_CACHE_KEY_LEN];
+  ms_cache_key_hex(ms_span_of_text("input-a"), k1);
+  ms_cache_key_hex(ms_span_of_text("input-b"), k2);
+  check(!ms_span_equal(ms_span_of(k1, MS_CACHE_KEY_LEN), ms_span_of(k2, MS_CACHE_KEY_LEN)), "distinct keys");
+}
+
+static void test_store_lookup_verify_corrupt(MsSpan tmp) {
+  MsStrBuild root = ms_strbuild_new();
+  ms_path_append_joined(&root, tmp, ms_span_of_text("store-test"));
+  MsCache cache;
+  ms_cache_open(&cache, ms_strbuild_span(&root), ms_span_of_text("0123456789abcdef"), MS_CACHE_ON, 1024 * 1024);
+  check(cache.writable, "cache writable");
+
+  uint8_t key[MS_CACHE_KEY_LEN];
+  ms_cache_key_hex(ms_span_of_text("unit-1"), key);
+  const MsSpan key_span = ms_span_of(key, MS_CACHE_KEY_LEN);
+
+  MsStrBuild out = ms_strbuild_new();
+  check(!ms_cache_lookup(&cache, key_span, &out), "miss before store");
+  check(ms_cache_store(&cache, key_span, ms_span_of_text("OBJBYTES1234"), &out), "store ok");
+  MsStrBuild found = ms_strbuild_new();
+  check(ms_cache_lookup(&cache, key_span, &found), "hit after store");
+  check(ms_span_equal(ms_strbuild_span(&out), ms_strbuild_span(&found)), "stored path equals lookup path");
+
+  /* Verify mode: match passes, mismatch fails. */
+  MsCache vcache;
+  ms_cache_open(&vcache, ms_strbuild_span(&root), ms_span_of_text("0123456789abcdef"), MS_CACHE_VERIFY, 1024 * 1024);
+  MsStrBuild why = ms_strbuild_new();
+  check(ms_cache_verify_bytes(&vcache, key_span, ms_span_of_text("OBJBYTES1234"), &why), "verify match");
+  check(!ms_cache_verify_bytes(&vcache, key_span, ms_span_of_text("DIFFERENT"), &why), "verify mismatch fails");
+  check(ms_strbuild_length(&why) > 0, "verify mismatch explains why");
+  ms_strbuild_free(&why);
+  ms_cache_close(&vcache);
+
+  /* Truncated (0-byte) entry counts as miss. */
+  check(ms_file_write(ms_strbuild_span(&found), ms_span_of(NULL, 0)), "truncate entry");
+  MsStrBuild again = ms_strbuild_new();
+  check(!ms_cache_lookup(&cache, key_span, &again), "empty entry is a miss");
+  ms_strbuild_free(&again);
+  ms_strbuild_free(&found);
+  ms_strbuild_free(&out);
+  ms_cache_close(&cache);
+
+  bool existed = false;
+  check(ms_cache_clean(ms_strbuild_span(&root), &existed) && existed, "clean removes root");
+  check(ms_cache_clean(ms_strbuild_span(&root), &existed) && !existed, "second clean reports absent");
+  ms_strbuild_free(&root);
+}
+
+static void test_generation_and_lru_prune(MsSpan tmp) {
+  MsStrBuild root = ms_strbuild_new();
+  ms_path_append_joined(&root, tmp, ms_span_of_text("prune-test"));
+  const char *const old_gens[] = {"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "cccccccccccccccc"};
+  for (size_t i = 0; i < 3; i++) {
+    MsStrBuild gdir = ms_strbuild_new();
+    ms_path_append_joined(&gdir, ms_strbuild_span(&root), ms_span_of_text(old_gens[i]));
+    check(ms_dir_make_all(ms_strbuild_span(&gdir)), "mkdir old gen");
+    set_mtime(ms_strbuild_span(&gdir), 1700000000.0 + (double)i * 100.0);
+    ms_strbuild_free(&gdir);
+  }
+
+  MsCache cache;
+  ms_cache_open(&cache, ms_strbuild_span(&root), ms_span_of_text("dddddddddddddddd"), MS_CACHE_ON, 100);
+  uint8_t k1[MS_CACHE_KEY_LEN], k2[MS_CACHE_KEY_LEN], k3[MS_CACHE_KEY_LEN];
+  ms_cache_key_hex(ms_span_of_text("old"), k1);
+  ms_cache_key_hex(ms_span_of_text("mid"), k2);
+  ms_cache_key_hex(ms_span_of_text("keep"), k3);
+  const MsSpan blob = ms_span_of_text("01234567890123456789012345678901234567890123456789"); /* 50 bytes */
+  MsStrBuild p1 = ms_strbuild_new(), p2 = ms_strbuild_new(), p3 = ms_strbuild_new();
+  check(ms_cache_store(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), blob, &p1), "store k1");
+  check(ms_cache_store(&cache, ms_span_of(k2, MS_CACHE_KEY_LEN), blob, &p2), "store k2");
+  check(ms_cache_store(&cache, ms_span_of(k3, MS_CACHE_KEY_LEN), blob, &p3), "store k3");
+  set_mtime(ms_strbuild_span(&p1), 1700000100.0);
+  set_mtime(ms_strbuild_span(&p2), 1700000200.0);
+  set_mtime(ms_strbuild_span(&p3), 1700000050.0); /* oldest mtime, but kept as active key */
+
+  const MsSpan keep[] = {ms_span_of(k3, MS_CACHE_KEY_LEN)};
+  ms_cache_prune(&cache, keep, 1);
+
+  /* Generations: oldest two (a, b) pruned; newest other (c) + active (d) kept. */
+  MsStrBuild ga = ms_strbuild_new(), gc = ms_strbuild_new();
+  ms_path_append_joined(&ga, ms_strbuild_span(&root), ms_span_of_text("aaaaaaaaaaaaaaaa"));
+  ms_path_append_joined(&gc, ms_strbuild_span(&root), ms_span_of_text("cccccccccccccccc"));
+  check(!ms_dir_exists(ms_strbuild_span(&ga)), "oldest gen pruned");
+  check(ms_dir_exists(ms_strbuild_span(&gc)), "latest prior gen kept");
+  ms_strbuild_free(&ga);
+  ms_strbuild_free(&gc);
+
+  /* LRU: total 150 > 100 -> target 80 -> k1 and k2 evicted, active k3 survives. */
+  check(!ms_file_is_regular(ms_strbuild_span(&p1)), "oldest unkept evicted");
+  check(!ms_file_is_regular(ms_strbuild_span(&p2)), "second unkept evicted down to 80%");
+  check(ms_file_is_regular(ms_strbuild_span(&p3)), "active kept key survives");
+
+  ms_strbuild_free(&p1);
+  ms_strbuild_free(&p2);
+  ms_strbuild_free(&p3);
+  ms_cache_close(&cache);
+  ms_strbuild_free(&root);
+}
+
+int main(void) {
+  MsString base = ms_temp_dir();
+  MsString tmp = ms_string_empty();
+  check(ms_dir_make_temp(ms_string_span(&base), ms_span_of_text("ms-cache-unit-"), &tmp), "make temp dir");
+  ms_string_release(&base);
+
+  test_binary_id_and_keys(ms_string_span(&tmp));
+  test_store_lookup_verify_corrupt(ms_string_span(&tmp));
+  test_generation_and_lru_prune(ms_string_span(&tmp));
+
+  ms_path_remove_tree(ms_string_span(&tmp));
+  ms_string_release(&tmp);
+  return 0;
+}

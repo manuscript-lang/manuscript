@@ -10,6 +10,7 @@ Commands:
   run            Build and run an application; --profile captures a sampling profile
   test           Execute test blocks, including imported modules
   bench          Run and time bench blocks, including imported modules
+  clean          Remove the .ms-cache/ build cache for a workspace, project, or user cache
   map            Show a program's structure: call graph views, a project review, checked metadata
   init           Create a new project with a manifest, entry, test, .gitignore, and .gitattributes
   install        Download the packages under [dependencies] and pin them in ms.lock

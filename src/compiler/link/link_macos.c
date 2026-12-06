@@ -100,6 +100,19 @@ static MsSpan directory_with_separator(MsSpan path) {
   return parent.len == 0 ? parent : ms_span_of(parent.ptr, parent.len + 1);
 }
 
+/* Whether every `.o` input shares `dir` as its parent directory. */
+static bool objects_share_dir(const LinkRequest *request, MsSpan dir) {
+  for (size_t index = 0; index < request->input_count; index++) {
+    const MsSpan ext = ms_path_ext(request->inputs[index]);
+    if (!ms_span_is_text(ext, ".o")) continue;
+    MsString abs = absolute(request->inputs[index]);
+    const bool same = ms_span_equal(ms_path_parent(ms_string_span(&abs)), dir);
+    ms_string_release(&abs);
+    if (!same) return false;
+  }
+  return true;
+}
+
 bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
   if (!stage_stubs(job, why)) {
     return false;
@@ -107,8 +120,10 @@ bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
   push_head(job);
   MsString object = absolute(job->request->object);
   MsString output = absolute(job->request->output);
-  link_job_push_text(job, "-oso_prefix");
-  link_job_push(job, directory_with_separator(ms_string_span(&object)));
+  if (objects_share_dir(job->request, ms_path_parent(ms_string_span(&object)))) {
+    link_job_push_text(job, "-oso_prefix");
+    link_job_push(job, directory_with_separator(ms_string_span(&object)));
+  }
   link_job_push_text(job, "-o");
   link_job_push(job, ms_string_span(&output));
   link_job_push(job, ms_string_span(&object));
@@ -143,9 +158,11 @@ static bool make_companion(LinkJob *job, MsStrBuild *why) {
   ms_strbuild_append(&log, ms_string_span(&output));
   ms_strbuild_append_text(&log, ".dsym.log");
   MsString log_path = ms_strbuild_finish(&log);
+  const MsSpan obj_dir = ms_path_parent(ms_string_span(&object));
+  const MsSpan cwd = objects_share_dir(job->request, obj_dir) ? obj_dir : ms_span_of_text("/");
   MsSpan argv[] = {ms_span_of_text("dsymutil"), ms_string_span(&output), ms_span_of_text("-o"),
                    ms_string_span(&companion_path)};
-  MsProcessSpec spec = {.argv = argv, .argc = MS_COUNT_OF(argv), .directory = ms_path_parent(ms_string_span(&object)),
+  MsProcessSpec spec = {.argv = argv, .argc = MS_COUNT_OF(argv), .directory = cwd,
                         .log_path = ms_string_span(&log_path)};
   bool ok = ms_process_run_logged(ms_span_of_text("dsymutil"), &spec, why);
   ms_path_remove(ms_string_span(&log_path));

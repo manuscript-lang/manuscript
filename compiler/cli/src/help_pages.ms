@@ -22,6 +22,7 @@ export fn help_pages() List[HelpPage] {
 				"  run            Build and run an application; --profile captures a sampling profile",
 				"  test           Execute test blocks, including imported modules",
 				"  bench          Run and time bench blocks, including imported modules",
+				"  clean          Remove the .ms-cache/ build cache for a workspace, project, or user cache",
 				"  map            Show a program's structure: call graph views, a project review, checked metadata",
 				"  init           Create a new project with a manifest, entry, test, .gitignore, and .gitattributes",
 				"  install        Download the packages under [dependencies] and pin them in ms.lock",
@@ -236,6 +237,22 @@ export fn help_pages() List[HelpPage] {
 				"  ms bench ms.toml --filter \"parse\" --time 500ms",
 				"  ms bench ms.toml --json --samples 20 > bench.json",
 				"  ms bench ms.toml --baseline bench.json --fail-over 3"
+			],
+		),
+		HelpPage(
+			"clean",
+			[
+				"Usage: ms clean [path] [--user]", "",
+				"Remove the compiled-artifact cache (.ms-cache/) for the enclosing workspace or project,",
+				"or the standalone user cache when run outside a project or with --user.",
+				"", "Options:",
+				"  --user      Remove the standalone user cache (MANUSCRIPT_CACHE_DIR or host cache directory)",
+				"  -h, --help  Show this help without removing files", "",
+				"Environment:",
+				"  MS_CACHE         off or 0 disables the cache; verify recompiles and checks byte equality",
+				"  MS_CACHE_MAX_MB  Maximum cache size in MiB before LRU pruning (default 512)",
+				"", "Examples:", "  ms clean", "  ms clean path/to/ms.toml",
+				"  ms clean --user"
 			],
 		),
 		HelpPage(

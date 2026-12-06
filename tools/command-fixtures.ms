@@ -78,6 +78,12 @@ fn tree_of(root, dir String, ignored List[String]) Map[String, String] {
 		// executable with debug info; the recorded Linux runs have none.
 		if found.path.contains(".dSYM/") { continue }
 
+		// Native builds write content-addressed objects under `.ms-cache/`,
+		// keyed by compiler build ID and host triple.
+		if found.path.starts_with(
+			".ms-cache/"
+		) or found.path.contains("/.ms-cache/") { continue }
+
 		files.add(
 			found.path.clone(),
 			normalize(text_of(read_file(path).wait().get()), dir),

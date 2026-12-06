@@ -2,6 +2,7 @@
 #ifndef MS_CLI_BACKEND_H
 #define MS_CLI_BACKEND_H
 
+#include "base/cache.h"
 #include "base/strbuild.h"
 #include "compiler/check/program.h"
 #include "compiler/mir/mir_tables.h"
@@ -20,6 +21,7 @@ typedef struct BackendOptions {
   uint32_t units;       /* EmitOptions.units: the most modules ms_backend_compile writes; 0 for one */
   size_t unit_bytes;    /* EmitOptions.unit_bytes */
   MsSpan cranelift;     /* the Cranelift library to write the object with (Debug), empty when LLVM writes it (Release) */
+  MsCache *cache;       /* optional .o cache handle for native Debug builds (NULL to bypass) */
 } BackendOptions;
 
 /* A compiled program kept for the fault tables: the renamed module and what the tables need to know of it. */
@@ -28,7 +30,11 @@ typedef struct BackendProgram {
   MsArena arena;
   MirTableInfo tables;
   MsStrBuild object; /* the finished object file when Cranelift wrote it; `ir` is then empty */
+  MsString cached_object; /* path of the cached object on disk when Cranelift hit or stored it */
+  uint8_t cache_key[MS_CACHE_KEY_LEN];
   bool native;
+  bool cache_hit;
+  bool cache_stored;
 } BackendProgram;
 
 /* As ms_backend_ir, with the entry point and source places the fault tables need; `out` then holds the module the
