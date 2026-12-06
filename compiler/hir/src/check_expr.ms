@@ -2438,7 +2438,12 @@ fn emit_indirect_call(
 				span.clone(),
 			)
 		} else {
-			ah = coerce_expr(cx, check_expr(cx, ast, raw_a), pty, span.clone())
+			ah = coerce_expr(
+				cx,
+				check_expr_expected(cx, ast, raw_a, pty),
+				pty,
+				span.clone(),
+			)
 		}
 
 		args.append(ah)
