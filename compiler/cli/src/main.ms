@@ -15,6 +15,7 @@
 
 // `ms1`: self-hosted Manuscript compiler CLI (Stage 1a vertical slice).
 import (
+	Bytes from "@std/bytes.ms",
 	Arg, Command, Flag, FlagKind, UsageStyle, command from "@std/cli/command.ms",
 	panic from "@std/core.ms",
 	stderr, stdout from "@std/io/io.ms",
@@ -26,7 +27,11 @@ import (
 	host_tree, walk from "@std/os/tree.ms",
 	Instant, milliseconds, monotonic, now from "@std/time.ms",
 
-	cranelift_object_key, llvm_object_key from "./cache_keys.ms",
+	cranelift_cgu_key,
+	cranelift_common_key,
+	cranelift_object_key,
+	llvm_object_key,
+	tables_set_key from "./cache_keys.ms",
 	check_command from "./check_command.ms",
 	CheckedInput,
 	check_file_report,
@@ -81,8 +86,11 @@ import (
 	cache_store,
 	cache_verify_bytes,
 	open_cache from "@cache/cache.ms",
-	emit_llvm_ir from "@emit/emit_llvm.ms",
-	compile_llvm_ir from "@emit/llvm_ffi.ms",
+	emit_llvm_cgus, emit_llvm_ir from "@emit/emit_llvm.ms",
+	compile_llvm_ir, compile_llvm_ir_batch from "@emit/llvm_ffi.ms",
+	emit_cl_tables_set from "@emit_cl/cl_tables.ms",
+	emit_cl_cgu,
+	emit_cl_common_cgu,
 	emit_cranelift_object_with_debug from "@emit_cl/emit_cl.ms",
 	check_ast from "@hir/check.ms",
 	check_project_hir_tests from "@hir/check_project.ms",
@@ -93,6 +101,7 @@ import (
 	link_tuning,
 	runtime_link_args from "@link/link.ms",
 	lsp_command from "@lsp/command.ms",
+	build_cgu_plan, should_split_module from "@mir/cgu.ms",
 	insert_stack_checks from "@mir/depth.ms",
 	lower_hir_with_own from "@mir/lower.ms",
 	print_mir from "@mir/print.ms",
@@ -456,12 +465,15 @@ fn build_unit(
 
 	triple := host_triple()
 	tuning := link_tuning(level)
+	force_split := (
+		(
+			environment().get_or(Map[String, String]()).get("MS_CGU_SPLIT")
+			or ""
+		) == "1"
+	)
+	multi := should_split_module(mir, not debug, force_split)
 
 	if debug {
-		report_time_step(report, "codegen", mark)
-
-		var cache = open_build_cache(path)
-		use_cache := cache.mode != CacheMode.Off
 		cl_lib := files.cranelift.clone()
 		if cl_lib == "" {
 			return error(
@@ -471,16 +483,319 @@ fn build_unit(
 			)
 		}
 
-		key := if use_cache {
-			cranelift_object_key(
-				cache.compiler_id,
+		if not multi {
+			report_time_step(report, "codegen", mark)
+
+			var cache = open_build_cache(path)
+			use_cache := cache.mode != CacheMode.Off
+			key := if use_cache {
+				cranelift_object_key(
+					cache.compiler_id,
+					cl_lib,
+					triple,
+					mir,
+					unit.dwarf_dir,
+					unit.file_paths,
+					unit.file_sources,
+				)
+			} else {
+				""
+			}
+
+			if cache.mode == CacheMode.On {
+				hit := cache_lookup(cache, key)
+
+				if hit != null {
+					if report { note("cache: 1 hit, 0 miss") }
+					report_time_step(report, "object", mark)
+
+					linked := link_object_files(
+						[hit],
+						output,
+						lld_path,
+						extra_libs,
+						tuning,
+					)
+					report_time_step(report, "link", mark)
+					return linked
+				}
+			}
+
+			obj_res := emit_cranelift_object_with_debug(
 				cl_lib,
-				triple,
 				mir,
 				unit.dwarf_dir,
 				unit.file_paths,
 				unit.file_sources,
 			)
+			if obj_res.is_error() { return error(obj_res.err().clone()) }
+
+			obj_bytes := obj_res.get()
+			if cache.mode == CacheMode.Verify {
+				cache_verify_bytes(cache, key, obj_bytes)?
+			}
+
+			stored := if use_cache { cache_store(cache, key, obj_bytes) } else { null }
+			if report and use_cache { note("cache: 0 hit, 1 miss") }
+			report_time_step(report, "object", mark)
+
+			if stored != null {
+				linked := link_object_files(
+					[stored.clone()],
+					output,
+					lld_path,
+					extra_libs,
+					tuning,
+				)
+				report_time_step(report, "link", mark)
+				if linked.is_ok() { cache_prune(cache, [key]) }
+				return linked
+			}
+
+			linked := link_objects(obj_bytes, output, lld_path, extra_libs, tuning)
+			report_time_step(report, "link", mark)
+			return linked
+		}
+
+		plan := build_cgu_plan(mir, true)
+		report_time_step(report, "codegen", mark)
+
+		var cache = open_build_cache(path)
+		use_cache := cache.mode != CacheMode.Off
+		var obj_paths = List[String]()
+		var active_keys = List[String]()
+		var tmp_dir = ""
+		var tmp_objs = List[String]()
+		var hits = 0
+		var misses = 0
+
+		// Unit 0: `__ms_common`
+		ckey := if use_cache {
+			cranelift_common_key(cache.compiler_id, cl_lib, triple, mir, plan)
+		} else {
+			""
+		}
+		if use_cache {
+			active_keys.append(ckey.clone())
+		}
+
+		c_hit := if cache.mode == CacheMode.On {
+			cache_lookup(cache, ckey)
+		} else {
+			null
+		}
+
+		if c_hit != null {
+			hits += 1
+			obj_paths.append(c_hit)
+		} else {
+			misses += 1
+
+			c_res := emit_cl_common_cgu(cl_lib, mir, plan)
+
+			if c_res.is_error() {
+				cleanup_temp_objs(tmp_objs, tmp_dir)
+				return error(c_res.err().clone())
+			}
+
+			c_bytes := c_res.get()
+
+			if cache.mode == CacheMode.Verify {
+				v := cache_verify_bytes(cache, ckey, c_bytes)
+
+				if v.is_error() {
+					cleanup_temp_objs(tmp_objs, tmp_dir)
+					return v
+				}
+			}
+
+			stored := if use_cache { cache_store(cache, ckey, c_bytes) } else { null }
+
+			if stored != null {
+				obj_paths.append(stored)
+			} else {
+				tp_res := write_temp_obj(tmp_dir, 0, c_bytes)
+
+				if tp_res.is_error() {
+					cleanup_temp_objs(tmp_objs, tmp_dir)
+					return error(tp_res.err().clone())
+				}
+
+				tp := tp_res.get()
+				tmp_objs.append(tp.clone())
+				obj_paths.append(tp)
+			}
+		}
+
+		// Units 1..N: glue shards and per-file CGUs
+		var cl_table_syms = List[String]()
+
+		for ci in 1..plan.cgus.length() {
+			cgu := plan.cgus[ci]
+			if mir.uses_runtime {
+				cl_table_syms.append(cgu.table_symbol.clone())
+			}
+
+			k := if use_cache {
+				cranelift_cgu_key(
+					cache.compiler_id,
+					cl_lib,
+					triple,
+					mir,
+					plan,
+					cgu,
+					unit.dwarf_dir,
+					unit.file_paths,
+					unit.file_sources,
+				)
+			} else {
+				""
+			}
+			if use_cache {
+				active_keys.append(k.clone())
+			}
+
+			hit := if cache.mode == CacheMode.On { cache_lookup(cache, k) } else { null }
+
+			if hit != null {
+				hits += 1
+				obj_paths.append(hit)
+				continue
+			}
+
+			misses += 1
+
+			o_res := emit_cl_cgu(
+				cl_lib,
+				mir,
+				plan,
+				ci,
+				unit.dwarf_dir,
+				unit.file_paths,
+				unit.file_sources,
+			)
+
+			if o_res.is_error() {
+				cleanup_temp_objs(tmp_objs, tmp_dir)
+				return error(o_res.err().clone())
+			}
+
+			o_bytes := o_res.get()
+
+			if cache.mode == CacheMode.Verify {
+				v := cache_verify_bytes(cache, k, o_bytes)
+
+				if v.is_error() {
+					cleanup_temp_objs(tmp_objs, tmp_dir)
+					return v
+				}
+			}
+
+			stored := if use_cache { cache_store(cache, k, o_bytes) } else { null }
+
+			if stored != null {
+				obj_paths.append(stored)
+			} else {
+				tp_res := write_temp_obj(tmp_dir, ci, o_bytes)
+
+				if tp_res.is_error() {
+					cleanup_temp_objs(tmp_objs, tmp_dir)
+					return error(tp_res.err().clone())
+				}
+
+				tp := tp_res.get()
+				tmp_objs.append(tp.clone())
+				obj_paths.append(tp)
+			}
+		}
+
+		// Final unit: ABI 4 `MsTableSet` aggregator
+		if mir.uses_runtime {
+			tkey := if use_cache {
+				tables_set_key(cache.compiler_id, cl_lib, triple, "cl", cl_table_syms)
+			} else {
+				""
+			}
+			if use_cache {
+				active_keys.append(tkey.clone())
+			}
+
+			t_hit := if cache.mode == CacheMode.On {
+				cache_lookup(cache, tkey)
+			} else {
+				null
+			}
+
+			if t_hit != null {
+				hits += 1
+				obj_paths.append(t_hit)
+			} else {
+				misses += 1
+
+				t_res := emit_cl_tables_set(cl_lib, cl_table_syms)
+
+				if t_res.is_error() {
+					cleanup_temp_objs(tmp_objs, tmp_dir)
+					return error(t_res.err().clone())
+				}
+
+				t_bytes := t_res.get()
+
+				if cache.mode == CacheMode.Verify {
+					v := cache_verify_bytes(cache, tkey, t_bytes)
+
+					if v.is_error() {
+						cleanup_temp_objs(tmp_objs, tmp_dir)
+						return v
+					}
+				}
+
+				stored := if use_cache { cache_store(cache, tkey, t_bytes) } else { null }
+
+				if stored != null {
+					obj_paths.append(stored)
+				} else {
+					tp_res := write_temp_obj(tmp_dir, plan.cgus.length(), t_bytes)
+
+					if tp_res.is_error() {
+						cleanup_temp_objs(tmp_objs, tmp_dir)
+						return error(tp_res.err().clone())
+					}
+
+					tp := tp_res.get()
+					tmp_objs.append(tp.clone())
+					obj_paths.append(tp)
+				}
+			}
+		}
+
+		if report and use_cache { note(f"cache: {hits} hit, {misses} miss") }
+		report_time_step(report, "object", mark)
+
+		linked := link_object_files(obj_paths, output, lld_path, extra_libs, tuning)
+		cleanup_temp_objs(tmp_objs, tmp_dir)
+		report_time_step(report, "link", mark)
+		if linked.is_ok() and use_cache { cache_prune(cache, active_keys) }
+		return linked
+	}
+
+	llvm_lib := files.llvm.clone()
+	if llvm_lib == "" {
+		return error(
+			Error(
+				"the LLVM library was not found; set MS_LLVM or install ms1 under a prefix with lib/ms"
+			)
+		)
+	}
+
+	if not multi {
+		ir := emit_llvm_ir(mir)
+		report_time_step(report, "codegen", mark)
+
+		var cache = open_build_cache(path)
+		use_cache := cache.mode != CacheMode.Off
+		key := if use_cache {
+			llvm_object_key(cache.compiler_id, llvm_lib, triple, "default<O3>", 3, ir)
 		} else {
 			""
 		}
@@ -498,13 +813,7 @@ fn build_unit(
 			}
 		}
 
-		obj_res := emit_cranelift_object_with_debug(
-			cl_lib,
-			mir,
-			unit.dwarf_dir,
-			unit.file_paths,
-			unit.file_sources,
-		)
+		obj_res := compile_llvm_ir(llvm_lib, triple, "default<O3>", 3, ir)
 		if obj_res.is_error() { return error(obj_res.err().clone()) }
 
 		obj_bytes := obj_res.get()
@@ -534,67 +843,125 @@ fn build_unit(
 		return linked
 	}
 
-	llvm_lib := files.llvm.clone()
-	if llvm_lib == "" {
-		return error(
-			Error(
-				"the LLVM library was not found; set MS_LLVM or install ms1 under a prefix with lib/ms"
-			)
-		)
-	}
-
-	ir := emit_llvm_ir(mir)
+	plan := build_cgu_plan(mir, true)
+	outs := emit_llvm_cgus(mir, plan)
 	report_time_step(report, "codegen", mark)
 
 	var cache = open_build_cache(path)
 	use_cache := cache.mode != CacheMode.Off
-	key := if use_cache {
-		llvm_object_key(cache.compiler_id, llvm_lib, triple, "default<O3>", 3, ir)
-	} else {
-		""
+	var all_irs = outs.cgu_irs.clone()
+	if not outs.tables_set_ir.is_empty() {
+		all_irs.append(outs.tables_set_ir.clone())
 	}
 
-	if cache.mode == CacheMode.On {
-		hit := cache_lookup(cache, key)
+	n_units := all_irs.length()
+	keys := if use_cache {
+		all_irs.map(
+			unit_ir => llvm_object_key(
+				cache.compiler_id,
+				llvm_lib,
+				triple,
+				"default<O3>",
+				3,
+				unit_ir,
+			)
+		)
+	} else {
+		(0..n_units).map(_i => "")
+	}
+	var obj_paths = (0..n_units).map(_i => "")
+	var miss_indices = List[Int]()
+	var miss_irs = List[String]()
+	var hits = 0
 
-		if hit != null {
-			if report { note("cache: 1 hit, 0 miss") }
-			report_time_step(report, "object", mark)
+	for i in 0..n_units {
+		if cache.mode == CacheMode.On {
+			hit := cache_lookup(cache, keys[i])
 
-			linked := link_object_files([hit], output, lld_path, extra_libs, tuning)
-			report_time_step(report, "link", mark)
-			return linked
+			if hit != null {
+				hits += 1
+				obj_paths[i] = hit
+				continue
+			}
+		}
+
+		miss_indices.append(i)
+		miss_irs.append(all_irs[i].clone())
+	}
+
+	var tmp_dir = ""
+	var tmp_objs = List[String]()
+
+	if not miss_irs.is_empty() {
+		batch_res := compile_llvm_ir_batch(llvm_lib, triple, "default<O3>", 3, miss_irs)
+		if batch_res.is_error() { return error(batch_res.err().clone()) }
+
+		batch_objs := batch_res.get()
+
+		for mi in 0..miss_indices.length() {
+			idx := miss_indices[mi]
+			obj_bytes := batch_objs[mi]
+
+			if cache.mode == CacheMode.Verify {
+				v := cache_verify_bytes(cache, keys[idx], obj_bytes)
+
+				if v.is_error() {
+					cleanup_temp_objs(tmp_objs, tmp_dir)
+					return v
+				}
+			}
+
+			stored := if use_cache { cache_store(cache, keys[idx], obj_bytes) } else { null }
+
+			if stored != null {
+				obj_paths[idx] = stored
+			} else {
+				tp_res := write_temp_obj(tmp_dir, idx, obj_bytes)
+
+				if tp_res.is_error() {
+					cleanup_temp_objs(tmp_objs, tmp_dir)
+					return error(tp_res.err().clone())
+				}
+
+				tp := tp_res.get()
+				tmp_objs.append(tp.clone())
+				obj_paths[idx] = tp
+			}
 		}
 	}
 
-	obj_res := compile_llvm_ir(llvm_lib, triple, "default<O3>", 3, ir)
-	if obj_res.is_error() { return error(obj_res.err().clone()) }
-
-	obj_bytes := obj_res.get()
-	if cache.mode == CacheMode.Verify {
-		cache_verify_bytes(cache, key, obj_bytes)?
+	if report and use_cache {
+		note(f"cache: {hits} hit, {miss_indices.length()} miss")
 	}
-
-	stored := if use_cache { cache_store(cache, key, obj_bytes) } else { null }
-	if report and use_cache { note("cache: 0 hit, 1 miss") }
 	report_time_step(report, "object", mark)
 
-	if stored != null {
-		linked := link_object_files(
-			[stored.clone()],
-			output,
-			lld_path,
-			extra_libs,
-			tuning,
-		)
-		report_time_step(report, "link", mark)
-		if linked.is_ok() { cache_prune(cache, [key]) }
-		return linked
+	linked := link_object_files(obj_paths, output, lld_path, extra_libs, tuning)
+	cleanup_temp_objs(tmp_objs, tmp_dir)
+	report_time_step(report, "link", mark)
+	if linked.is_ok() and use_cache { cache_prune(cache, keys) }
+	return linked
+}
+
+fn write_temp_obj(var tmp_dir String, idx Int, data Bytes) String! {
+	if tmp_dir.is_empty() {
+		d := temporary_directory("ms1-objs-")
+		if d.is_error() {
+			return error(Error(f"failed to create temp dir: {d.err().message}"))
+		}
+
+		tmp_dir = d.get()
 	}
 
-	linked := link_objects(obj_bytes, output, lld_path, extra_libs, tuning)
-	report_time_step(report, "link", mark)
-	return linked
+	p := join([tmp_dir.clone(), f"cgu-{idx}.o"])
+	w := write_file(p, data).wait()
+	if w.is_error() { return error(Error(f"failed to write {p}: {w.err().message}")) }
+
+	return ok(p)
+}
+
+fn cleanup_temp_objs(paths List[String], tmp_dir String) Void {
+	for p in paths { void remove(p) }
+	if not tmp_dir.is_empty() { void remove(tmp_dir, recursive: true) }
 }
 
 fn parse_dir(root String) Int {

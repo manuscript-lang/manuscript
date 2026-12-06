@@ -1,7 +1,8 @@
 import (
 	expect_true from "@std/test/test.ms",
 
-	emit_llvm_ir from "./emit_llvm.ms",
+	emit_llvm_cgus, emit_llvm_ir from "./emit_llvm.ms",
+	build_cgu_plan from "@mir/cgu.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_ENUM_BASE,
@@ -1001,4 +1002,96 @@ test "untags closure env pointers in MOP_MAP_UPDATE and MOP_LIST_SORT_CMP" {
 	expect_true(ir.contains("= and i64 %mepi"))?
 	expect_true(ir.contains("= and i64 %scei"))?
 	expect_true(ir.contains("= and i64 %epi, -2"))?
+}
+
+test "emit_llvm_cgus keeps unaffected per-file IR byte-identical across edits and reordering" {
+	fn build_two_file(swap Bool, b_val Int) MirModule {
+		fa_idx := if swap { 1 } else { 0 }
+		fb_idx := if swap { 0 } else { 1 }
+		files := if swap { ["src/b.ms", "src/a.ms"] } else { ["src/a.ms", "src/b.ms"] }
+		a_prefix := f"m{fa_idx}__"
+		b_prefix := f"m{fb_idx}__"
+		var fa = mir_func_new(f"{a_prefix}helper", false, 1, [MIR_TY_INT], MIR_TY_INT)
+		fa.span = Span(file: fa_idx.to_uint32() or 0, start: 0, end: 10)
+
+		abb := fa.new_block()
+		p0 := fa.emit(abb, MOP_LOCAL_LOAD, MIR_TY_INT, 0, 0, fa.span.clone())
+		c1 := fa.emit(abb, MOP_ICONST, MIR_TY_INT, fa.add_int(1), 0, fa.span.clone())
+		sum := fa.emit(abb, MOP_ADD_CHK, MIR_TY_INT, p0, c1, fa.span.clone())
+		fa.terminate(abb, MOP_RET, sum, 0, fa.span.clone())
+
+		var fb = mir_func_new(f"{b_prefix}entry_b", false, 0, [], MIR_TY_INT)
+		fb.span = Span(file: fb_idx.to_uint32() or 0, start: 0, end: 10)
+
+		bbb := fb.new_block()
+		bv := fb.emit(
+			bbb,
+			MOP_ICONST,
+			MIR_TY_INT,
+			fb.add_int(b_val),
+			0,
+			fb.span.clone(),
+		)
+		ex := fb.push_extra(1)
+		_ea := fb.push_extra(bv)
+		callee_idx := if swap { 1 } else { 0 }
+		res := fb.emit(
+			bbb,
+			MOP_CALL,
+			MIR_TY_INT,
+			callee_idx.to_uint32() or 0,
+			ex,
+			fb.span.clone(),
+		)
+		fb.terminate(bbb, MOP_RET, res, 0, fb.span.clone())
+
+		var fm = mir_func_new("main", false, 0, [], MIR_TY_INT)
+		fm.span = Span(file: fb_idx.to_uint32() or 0, start: 12, end: 20)
+
+		mbb := fm.new_block()
+		mex := fm.push_extra(0)
+		b_idx := if swap { 0 } else { 1 }
+		mv := fm.emit(
+			mbb,
+			MOP_CALL,
+			MIR_TY_INT,
+			b_idx.to_uint32() or 0,
+			mex,
+			fm.span.clone(),
+		)
+		fm.terminate(mbb, MOP_RET, mv, 0, fm.span.clone())
+
+		funcs := if swap { [fb, fa, fm] } else { [fa, fb, fm] }
+		return MirModule(
+			funcs: funcs,
+			uses_runtime: true,
+			source_files: files,
+			source_line_starts: [[0, 12], [0, 12]],
+		)
+	}
+
+	m1 := build_two_file(false, 41)
+	p1 := build_cgu_plan(m1, true)
+	o1 := emit_llvm_cgus(m1, p1)
+	m2 := build_two_file(true, 99)
+	p2 := build_cgu_plan(m2, true)
+	o2 := emit_llvm_cgus(m2, p2)
+	expect_true(p1.cgus.length() == 3)?
+	expect_true(p2.cgus.length() == 3)?
+	expect_true(o1.cgu_irs.length() == 3)?
+	expect_true(o1.table_symbols.length() == 3)?
+	expect_true(
+		o1.tables_set_ir.contains(
+			"@ms_tables = constant { i32, i32, [3 x ptr] } { i32 4, i32 3,"
+		)
+	)?
+
+	// CGU 1 is `src/a.ms` (sorted alphabetically) in both plans, and its LLVM IR
+	// must be byte-for-byte identical despite editing `src/b.ms` and swapping order.
+	expect_true(p1.cgus[1].name == "src/a.ms")?
+	expect_true(p2.cgus[1].name == "src/a.ms")?
+	expect_true(o1.cgu_irs[1] == o2.cgu_irs[1])?
+	expect_true(o1.cgu_irs[2] != o2.cgu_irs[2])?
+	expect_true(o1.cgu_irs[0].contains("@ms_tables = external constant i8"))?
+	expect_true(o1.cgu_irs[0].contains("define i32 @main("))?
 }

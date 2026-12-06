@@ -3,6 +3,17 @@
 // this emitter gives the type in LLVM, so the runtime reads and builds ms1 values in
 // place. See design/proposals/self-host-shape-tables.md.
 import (
+	MirCguPlan,
+	cgu_drop_enum_sym,
+	cgu_drop_struct_sym,
+	cgu_enum_unit_sym,
+	cgu_fn_symbol_by_name,
+	cgu_shape_sym,
+	cgu_sort_cmp_sym,
+	cgu_tree_ctor_sym,
+	cgu_type_desc_sym,
+	cgu_vtable_sym,
+	empty_cgu_plan from "@mir/cgu.ms",
 	MIR_TY_BOOL,
 	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
@@ -46,6 +57,113 @@ import (
 	wants_descriptor from "@mir/shape_image.ms",
 )
 
+// Symbol naming context: single-unit mode uses legacy module-private names; multi-CGU
+// mode uses order-independent canonical names from `MirCguPlan`.
+// `plan` is non-optional so helpers borrow `ctx.plan` directly without cloning it on
+// every lookup.
+export type EmitCtx {
+	multi Bool
+	plan MirCguPlan
+}
+
+export fn emit_ctx_single() EmitCtx => EmitCtx(multi: false, plan: empty_cgu_plan())
+
+export fn emit_ctx_multi(plan MirCguPlan) EmitCtx => EmitCtx(
+	multi: true,
+	plan: MirCguPlan(
+		multi: plan.multi,
+		cgus: [],
+		fn_symbols: plan.fn_symbols.clone(),
+		fn_name_to_idx: plan.fn_name_to_idx.clone(),
+		struct_keys: plan.struct_keys.clone(),
+		enum_keys: plan.enum_keys.clone(),
+		struct_ir_names: plan.struct_ir_names.clone(),
+		enum_ir_names: plan.enum_ir_names.clone(),
+		main_idx: plan.main_idx,
+	),
+)
+
+export fn ctx_struct_name(ctx EmitCtx, module MirModule, si Int) String {
+	if ctx.multi and si >= 0 and si < ctx.plan.struct_ir_names.length() {
+		return ctx.plan.struct_ir_names[si].clone()
+	}
+	return module.structs[si].name.clone()
+}
+
+export fn ctx_enum_name(ctx EmitCtx, module MirModule, ei Int) String {
+	if ctx.multi and ei >= 0 and ei < ctx.plan.enum_ir_names.length() {
+		return ctx.plan.enum_ir_names[ei].clone()
+	}
+	return module.enums[ei].name.clone()
+}
+
+export fn ctx_fn_sym(ctx EmitCtx, module MirModule, f_idx Int) String {
+	if ctx.multi and f_idx >= 0 and f_idx < ctx.plan.fn_symbols.length() {
+		sym := ctx.plan.fn_symbols[f_idx]
+		if not sym.is_empty() { return f"@{sym}" }
+	}
+
+	return f"@ms_fn_{module.funcs[f_idx].name}"
+}
+
+export fn ctx_fn_sym_by_name(ctx EmitCtx, name String) String {
+	if ctx.multi {
+		found := cgu_fn_symbol_by_name(ctx.plan, name)
+		if found != null and not found.is_empty() { return f"@{found}" }
+	}
+
+	return f"@ms_fn_{name}"
+}
+
+export fn ctx_vtable_sym(ctx EmitCtx, module MirModule, cty, isid UInt32) String {
+	if ctx.multi { return f"@{cgu_vtable_sym(module, ctx.plan, cty, isid)}" }
+	return f"@.vtable.{cty}.{isid}"
+}
+
+export fn ctx_shape_sym(ctx EmitCtx, module MirModule, st UInt32) String {
+	if ctx.multi { return f"@{cgu_shape_sym(module, ctx.plan, st)}" }
+	return f"@.shape.{st}"
+}
+
+export fn ctx_enum_unit_sym(ctx EmitCtx, ei, ci Int) String {
+	if ctx.multi { return f"@{cgu_enum_unit_sym(ctx.plan, ei, ci)}" }
+	return f"@.enum_unit.{ei}.{ci}"
+}
+
+export fn ctx_sort_cmp_sym(ctx EmitCtx, module MirModule, et UInt32) String {
+	if ctx.multi { return f"@{cgu_sort_cmp_sym(module, ctx.plan, et)}" }
+	return f"@.sortcmp.{et}"
+}
+
+export fn ctx_sort_key(ctx EmitCtx, module MirModule, et UInt32, g_idx Int) String {
+	if ctx.multi {
+		sc := cgu_sort_cmp_sym(module, ctx.plan, et)
+		eh := if sc.length() > 9 {
+			sc.slice(9, sc.length())
+		} else {
+			f"{et}"
+		}
+		gsym := if g_idx >= 0 and g_idx < ctx.plan.fn_symbols.length() {
+			ctx.plan.fn_symbols[g_idx].clone()
+		} else {
+			f"{g_idx}"
+		}
+		return f"{eh}.{gsym}"
+	}
+
+	return f"{et}.{g_idx}"
+}
+
+export fn ctx_drop_struct_sym(ctx EmitCtx, si Int) String {
+	if ctx.multi { return f"@{cgu_drop_struct_sym(ctx.plan, si)}" }
+	return f"@.drop_struct.{si}"
+}
+
+export fn ctx_drop_enum_sym(ctx EmitCtx, ei Int) String {
+	if ctx.multi { return f"@{cgu_drop_enum_sym(ctx.plan, ei)}" }
+	return f"@.drop_enum.{ei}"
+}
+
 export fn map_or_set_idx(ty UInt32) Int {
 	if ty >= MIR_TY_SET_BASE and ty < MIR_TY_PROMISE_BASE {
 		return (ty - MIR_TY_SET_BASE).to_int()
@@ -81,14 +199,30 @@ export fn type_desc_sym(ty UInt32) String {
 	return f"@.desc_t.{ty}"
 }
 
-// `@.json_tree_ctor.N`: moves the payload the runtime parsed into the case `kind` of the
-// value at `out`.
-fn tree_ctor_ir(module MirModule, ty UInt32, var lines List[String]) Void {
-	en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
-	ety := f"%enum.{en.name}"
-	lines.append(
-		f"define internal i64 @.json_tree_ctor.{ty}(i64 %kind, ptr %payload, ptr %out) \{"
-	)
+export fn ctx_type_desc_sym(ctx EmitCtx, module MirModule, ty UInt32) String {
+	if ctx.multi { return f"@{cgu_type_desc_sym(module, ctx.plan, ty)}" }
+	return type_desc_sym(ty)
+}
+
+export fn ctx_tree_ctor_sym(ctx EmitCtx, module MirModule, ty UInt32) String {
+	if ctx.multi { return f"@{cgu_tree_ctor_sym(module, ctx.plan, ty)}" }
+	return f"@.json_tree_ctor.{ty}"
+}
+
+// `@.json_tree_ctor.N` (or canonical `@ms_jtc_<hash>` in multi-CGU): moves the payload
+// the runtime parsed into the case `kind` of the value at `out`.
+export fn tree_ctor_ir(
+	module MirModule,
+	ty UInt32,
+	ctx EmitCtx,
+	var lines List[String],
+) Void {
+	ei := (ty - MIR_TY_ENUM_BASE).to_int()
+	en := module.enums[ei]
+	ety := f"%enum.{ctx_enum_name(ctx, module, ei)}"
+	linkage := if ctx.multi { "" } else { "internal " }
+	sym := ctx_tree_ctor_sym(ctx, module, ty)
+	lines.append(f"define {linkage}i64 {sym}(i64 %kind, ptr %payload, ptr %out) \{")
 
 	targets := (0..6).map(c => f"i64 {c}, label %c{c}")
 	lines.append(f"  switch i64 %kind, label %c0 [{targets.join(" ")}]")
@@ -127,24 +261,24 @@ fn tree_ctor_ir(module MirModule, ty UInt32, var lines List[String]) Void {
 	lines.append("}")
 }
 
-export fn llvm_ty(module MirModule, ty UInt32) String {
+export fn llvm_ty_ctx(ctx EmitCtx, module MirModule, ty UInt32) String {
 	if is_boxed_opt(module, ty) { return "ptr" }
 
 	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
-		return f"\{ i1, {if inner == MIR_TY_VOID { "i8" } else { llvm_ty(module, inner) }} \}"
+		return f"\{ i1, {if inner == MIR_TY_VOID { "i8" } else { llvm_ty_ctx(ctx, module, inner) }} \}"
 	}
 
 	if ty >= MIR_TY_RESULT_BASE {
 		ok_id := mir_result_ok(module, ty)
 		err_id := mir_result_err(module, ty)
-		ok_t := if ok_id == MIR_TY_VOID { "i8" } else { llvm_ty(module, ok_id) }
+		ok_t := if ok_id == MIR_TY_VOID { "i8" } else { llvm_ty_ctx(ctx, module, ok_id) }
 		err_t := if err_id == MIR_TY_VOID {
 			"i8"
 		} else if err_id == 0 {
 			"%MsString"
 		} else {
-			llvm_ty(module, err_id)
+			llvm_ty_ctx(ctx, module, err_id)
 		}
 		return f"\{ i1, {ok_t}, {err_t} \}"
 	}
@@ -153,9 +287,9 @@ export fn llvm_ty(module MirModule, ty UInt32) String {
 
 	if ty >= MIR_TY_PROMISE_BASE {
 		inner := module.promise_inners[(ty - MIR_TY_PROMISE_BASE).to_int()]
-		ok_t := if inner == MIR_TY_VOID { "i8" } else { llvm_ty(module, inner) }
+		ok_t := if inner == MIR_TY_VOID { "i8" } else { llvm_ty_ctx(ctx, module, inner) }
 		err_t := if module.error_struct_ty != 0 {
-			llvm_ty(module, module.error_struct_ty)
+			llvm_ty_ctx(ctx, module, module.error_struct_ty)
 		} else {
 			"%MsString"
 		}
@@ -166,8 +300,9 @@ export fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty >= MIR_TY_LIST_BASE { return "%MsList" }
 
 	if ty >= MIR_TY_ENUM_BASE {
-		en := module.enums[(ty - MIR_TY_ENUM_BASE).to_int()]
-		return if en.boxed { "ptr" } else { f"%enum.{en.name}" }
+		ei := (ty - MIR_TY_ENUM_BASE).to_int()
+		en := module.enums[ei]
+		return if en.boxed { "ptr" } else { f"%enum.{ctx_enum_name(ctx, module, ei)}" }
 	}
 
 	if ty == MIR_TY_VOID { return "void" }
@@ -181,14 +316,21 @@ export fn llvm_ty(module MirModule, ty UInt32) String {
 	if ty == MIR_TY_FLOAT64 { return "double" }
 
 	if ty >= MIR_TY_STRUCT_BASE {
-		st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
+		st := module.structs[si]
 		if st.is_iface { return "{ ptr, ptr }" }
 
-		return f"%struct.{st.name}"
+		return f"%struct.{ctx_struct_name(ctx, module, si)}"
 	}
 
 	return "i64"
 }
+
+export fn llvm_ty(module MirModule, ty UInt32) String => llvm_ty_ctx(
+	emit_ctx_single(),
+	module,
+	ty,
+)
 
 fn bytes_literal(bytes List[Int]) String {
 	digits := "0123456789ABCDEF"
@@ -198,10 +340,11 @@ fn bytes_literal(bytes List[Int]) String {
 	return parts.join("")
 }
 
-// The module-level IR of the shape table `@.shape.{ty}`: the image, the descriptor
-// hooks, and the table. `opts` collects
-// nullable descriptors (`@.desc_opt.N`) that the caller emits once.
-export fn shape_table_ir(
+// The module-level IR of the shape table for `ty`: the image, the descriptor hooks, and
+// the table. In multi-CGU mode, emits with external linkage under `ctx_shape_sym` and
+// uses canonical `ctx_type_desc_sym` for all descriptors.
+export fn shape_table_ir_ctx(
+	ctx EmitCtx,
 	module MirModule,
 	ty UInt32,
 	var opts Map[UInt32, Layout],
@@ -211,8 +354,14 @@ export fn shape_table_ir(
 	var b = ShapeBuild()
 	root := shape_of(module, b, ty)
 	bytes := image_bytes(b, root)
+	tbl_sym := ctx_shape_sym(ctx, module, ty)
+	stem := if ctx.multi {
+		tbl_sym.slice(1, tbl_sym.length())
+	} else {
+		f"{ty}"
+	}
 	lines.append(
-		f"@.shape.image.{ty} = private unnamed_addr constant [{bytes.length()} x i8] c\"{bytes_literal(bytes)}\", align 8"
+		f"@.shape.image.{stem} = private unnamed_addr constant [{bytes.length()} x i8] c\"{bytes_literal(bytes)}\", align 8"
 	)
 
 	var entries = List[String]()
@@ -225,7 +374,11 @@ export fn shape_table_ir(
 
 			if t >= MIR_TY_NULLABLE_BASE {
 				opts[t] = layout_of(module, t)
-				sym = f"@.desc_opt.{t}"
+				sym = if ctx.multi {
+					ctx_type_desc_sym(ctx, module, t)
+				} else {
+					f"@.desc_opt.{t}"
+				}
 			} else if (
 				b.shapes[at].kind == SK_LIST
 				or b.shapes[at].kind == SK_MAP
@@ -233,7 +386,7 @@ export fn shape_table_ir(
 				or b.shapes[at].kind == SK_RECORD
 				or b.shapes[at].kind == SK_ALTERNATIVE
 			) {
-				sym = type_desc_sym(t)
+				sym = ctx_type_desc_sym(ctx, module, t)
 			}
 		}
 
@@ -241,17 +394,17 @@ export fn shape_table_ir(
 		th := shape_text_hook(module, t)
 		jh := shape_json_hook(module, t)
 		text_sym := if th != 0 {
-			f"@ms_fn_{module.funcs[th.to_int() - 1].name}"
+			ctx_fn_sym(ctx, module, th.to_int() - 1)
 		} else {
 			"null"
 		}
 		json_sym := if jh != 0 {
-			f"@ms_fn_{module.funcs[jh.to_int() - 1].name}"
+			ctx_fn_sym(ctx, module, jh.to_int() - 1)
 		} else {
 			"null"
 		}
 		ctor := if (b.shapes[at].flags / 16) % 2 == 1 {
-			f"@.json_tree_ctor.{t}"
+			ctx_tree_ctor_sym(ctx, module, t)
 		} else {
 			"null"
 		}
@@ -261,12 +414,12 @@ export fn shape_table_ir(
 
 		if ctor != "null" and not ctors.contains(t) {
 			ctors[t] = true
-			tree_ctor_ir(module, t, lines)
+			tree_ctor_ir(module, t, ctx, lines)
 		}
 	}
 
 	lines.append(
-		f"@.shape.hooks.{ty} = private unnamed_addr constant [{entries.length()} x [5 x ptr]] [{entries.join(", ")}]"
+		f"@.shape.hooks.{stem} = private unnamed_addr constant [{entries.length()} x [5 x ptr]] [{entries.join(", ")}]"
 	)
 
 	var defaults = "null"
@@ -280,26 +433,35 @@ export fn shape_table_ir(
 			continue
 		}
 
-		fn_name := module.funcs[thunk - 1].name
-		fty := llvm_ty(module, b.types[b.members[mi].shape])
+		fn_sym := ctx_fn_sym(ctx, module, thunk - 1)
+		fty := llvm_ty_ctx(ctx, module, b.types[b.members[mi].shape])
 		lines.append(
-			f"define internal void @.shape_default.{ty}.{mi}(ptr %out, ptr %rec) \{"
+			f"define internal void @.shape_default.{stem}.{mi}(ptr %out, ptr %rec) \{"
 		)
-		lines.append(f"  %v = call {fty} @ms_fn_{fn_name}()")
+		lines.append(f"  %v = call {fty} {fn_sym}()")
 		lines.append(f"  store {fty} %v, ptr %out")
 		lines.append("  ret void")
 		lines.append("}")
-		slots.append(f"ptr @.shape_default.{ty}.{mi}")
+		slots.append(f"ptr @.shape_default.{stem}.{mi}")
 	}
 
 	if slots.any(sl => sl != "ptr null") {
-		defaults = f"@.shape.defaults.{ty}"
+		defaults = f"@.shape.defaults.{stem}"
 		lines.append(
-			f"@.shape.defaults.{ty} = private unnamed_addr constant [{slots.length()} x ptr] [{slots.join(", ")}]"
+			f"@.shape.defaults.{stem} = private unnamed_addr constant [{slots.length()} x ptr] [{slots.join(", ")}]"
 		)
 	}
 
+	linkage := if ctx.multi { "" } else { "private " }
 	lines.append(
-		f"@.shape.{ty} = private unnamed_addr constant \{ ptr, ptr, ptr \} \{ ptr @.shape.image.{ty}, ptr @.shape.hooks.{ty}, ptr {defaults} \}"
+		f"{tbl_sym} = {linkage}unnamed_addr constant \{ ptr, ptr, ptr \} \{ ptr @.shape.image.{stem}, ptr @.shape.hooks.{stem}, ptr {defaults} \}"
 	)
 }
+
+export fn shape_table_ir(
+	module MirModule,
+	ty UInt32,
+	var opts Map[UInt32, Layout],
+	var ctors Map[UInt32, Bool],
+	var lines List[String],
+) Void => shape_table_ir_ctx(emit_ctx_single(), module, ty, opts, ctors, lines)
