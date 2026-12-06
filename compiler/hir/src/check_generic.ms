@@ -43,6 +43,14 @@ fn type_variable(
 	return TY_STRUCT_BASE + sid
 }
 
+fn is_builtin_contract_bound(name String) Bool => (
+	name == "Equal"
+	or name == "Comparable"
+	or name == "Hashable"
+	or name == "Clonable"
+	or name == "Data"
+)
+
 // What a type parameter stands for: the first primitive of its bound (or `Int` for
 // `Numeric`), else the first interface it must implement (its members are what the body
 // may use), else a type variable carrying whether it has `Data` or no bounds.
@@ -97,7 +105,9 @@ fn argument_with_extra(
 
 	for bound in info.bounds {
 		bname := ast.strings.get(ast.lhs(bound))
-		if tparam_names.contains(bname) { continue }
+		if tparam_names.contains(
+			bname
+		) or is_builtin_contract_bound(bname) { continue }
 
 		found := resolve_type_node(cx, ast, bound)
 		if found != TY_ERROR and cx.iface_types.contains(
@@ -110,7 +120,9 @@ fn argument_with_extra(
 
 		for bound in extra_bounds {
 			bname := east.strings.get(east.lhs(bound))
-			if tparam_names.contains(bname) { continue }
+			if tparam_names.contains(
+				bname
+			) or is_builtin_contract_bound(bname) { continue }
 
 			found := resolve_type_node(cx, east, bound)
 			if found != TY_ERROR and cx.iface_types.contains(
