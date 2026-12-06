@@ -6483,9 +6483,11 @@ fn expr_has_free_local(hir HirModule, node UInt32, var defined Set[UInt32]) Bool
 	}
 
 	if tag == HK_EXPR_STMT or tag == HK_CLOSURE {
-		target := if tag == HK_CLOSURE { hir.rhs(
-			node
-		) } else { hir.lhs(node) }
+		target := if tag == HK_CLOSURE {
+			hir.rhs(node)
+		} else {
+			hir.lhs(node)
+		}
 		return expr_has_free_local(hir, target, defined)
 	}
 
