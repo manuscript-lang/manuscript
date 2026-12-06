@@ -6517,11 +6517,55 @@ fn check_if_expr(
 		bmut := ast.tag(cond_ast) == NK_VAR
 		rhs_ast := ast.rhs(cond_ast)
 		entry := check_entry_probe(cx, ast, rhs_ast, bmut, span.clone())
-		if bmut and not entry.valid {
+
+		if (
+			bmut
+			and not entry.valid
+			and (
+				ast.tag(rhs_ast) == NK_IDENT
+				or ast.tag(rhs_ast) == NK_MEMBER
+			)
+		) {
+			rhs_sp := ast.span(rhs_ast)
+			rhs_text := if (
+				rhs_sp.file.to_int() < cx.sources.length()
+				and rhs_sp.end.to_int() <= cx.sources[
+					rhs_sp.file.to_int()
+				].length()
+			) {
+				cx.sources[rhs_sp.file.to_int()].slice(
+					rhs_sp.start.to_int(),
+					rhs_sp.end.to_int(),
+				).clone()
+			} else {
+				"value"
+			}
+			c_sp := ast.span(cond_ast)
+			var b_start = c_sp.start
+
+			if c_sp.file.to_int() < cx.sources.length() {
+				src := cx.sources[c_sp.file.to_int()]
+				var p = c_sp.start.to_int()
+
+				if p + 3 <= src.length() and src.slice(p, p + 3) == "var" {
+					p += 3
+					while (
+						p < src.length()
+						and (
+							src.as_bytes()[p] == 32
+							or src.as_bytes()[p] == 9
+						)
+					) {
+						p += 1
+					}
+					b_start = p.to_uint32() or c_sp.start
+				}
+			}
+
 			cx.report(
-				ast.span(cond_ast).clone(),
+				Span(c_sp.file, b_start, c_sp.end),
 				"MS3000",
-				"if var borrows an entry written as place[key]? or map.get(key)",
+				f"`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `{rhs_text}` is not one; read the payload by testing `if value != null \{ ... \}`, then use `var copy = x.clone()` for an independent mutable copy, or write the changed value back",
 			)
 		}
 
@@ -7234,6 +7278,21 @@ fn check_builtin_method_call(
 		)
 		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 	} else if is_list_ty(rty) {
+		if mname == "for_each" and margs.length() == 1 {
+			fty := cx.hir.ty(margs[0])
+
+			if is_fn_ty(fty) {
+				fi := fn_ty_idx(fty)
+				if (
+					fi < cx.hir.fn_sig_param_vars.length()
+					and not cx.hir.fn_sig_param_vars[fi].is_empty()
+					and cx.hir.fn_sig_param_vars[fi][0]
+				) {
+					ptr_h = check_lvalue_ptr(cx, ast, recv_ast, span.clone())
+				}
+			}
+		}
+
 		builtin_res = emit_list_method(
 			cx,
 			recv_val,
@@ -10956,7 +11015,9 @@ fn eval_lazy_default(
 	if fd_node == AST_NONE { return HIR_NONE }
 
 	def_key := f"{decl_mod_id}:{decl_node}:{slot_idx}"
-	if cx.active_defaults.contains(def_key) { return HIR_NONE }
+	if cx.active_defaults.contains(def_key) {
+		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+	}
 
 	cx.active_defaults.add(def_key.clone())
 

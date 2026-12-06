@@ -1257,8 +1257,21 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 					self.operand(arg, USE_TAKE)
 				}
 			} else {
+				is_var := (
+					callee < self.hir.funcs.length()
+					and i < self.hir.funcs[
+						callee
+					].param_is_var.length()
+					and self.hir.funcs[callee].param_is_var[i]
+				)
 				fn_taken := not self.local_promises.contains(id) and is_fn_taken
-				how := if takes or handed or fn_taken { USE_TAKE } else { USE_READ }
+				how := if is_var {
+					USE_MUTATE
+				} else if takes or handed or fn_taken {
+					USE_TAKE
+				} else {
+					USE_READ
+				}
 				self.operand(arg, how)
 				if fn_taken and self.hir.tag(arg) == HK_CLOSURE {
 					void self.flow.escaping_closures.remove(arg)

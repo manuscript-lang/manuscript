@@ -1330,8 +1330,11 @@ fn var OwnChecker.check_promise_mutations(id UInt32) Void {
 	if self.hir.extra[ex].to_int() == 0 { return }
 
 	var arg0 = self.hir.extra[ex + 1]
+	var arg_blk = HIR_NONE
 
 	while arg0 != HIR_NONE and self.hir.tag(arg0) == HK_BLOCK {
+		arg_blk = arg0
+
 		bex := self.hir.lhs(arg0).to_int()
 		bcnt := self.hir.rhs(arg0).to_int()
 		if bcnt == 0 { break }
@@ -1340,9 +1343,20 @@ fn var OwnChecker.check_promise_mutations(id UInt32) Void {
 	}
 
 	if arg0 != HIR_NONE and self.hir.tag(arg0) == HK_LOCAL_GET {
-		lo := self.hir.lhs(arg0).to_int()
-		if lo >= 0 and lo < self.closure_of.length() and self.closure_of[lo] != HIR_NONE {
-			arg0 = self.closure_of[lo]
+		if arg_blk != HIR_NONE {
+			init_n := self.block_local_init(arg_blk, self.hir.lhs(arg0))
+			if init_n != HIR_NONE { arg0 = init_n }
+		}
+
+		if self.hir.tag(arg0) == HK_LOCAL_GET {
+			lo := self.hir.lhs(arg0).to_int()
+			if (
+				lo >= 0
+				and lo < self.closure_of.length()
+				and self.closure_of[lo] != HIR_NONE
+			) {
+				arg0 = self.closure_of[lo]
+			}
 		}
 	}
 
@@ -1503,6 +1517,32 @@ fn OwnChecker.collect_expr_writes(
 		return
 	}
 
+	if tag == HK_IF {
+		self.collect_expr_writes(lhs, cmap, out)
+
+		ex := rhs.to_int()
+		self.collect_expr_writes(self.hir.extra[ex], cmap, out)
+		self.collect_expr_writes(self.hir.extra[ex + 1], cmap, out)
+		return
+	}
+
+	if tag == HK_MATCH {
+		self.collect_expr_writes(lhs, cmap, out)
+
+		ex := rhs.to_int()
+		arm_count := self.hir.extra[ex].to_int()
+		var at = ex + 1
+
+		for _arm in 0..arm_count {
+			bc := self.hir.extra[at + 2].to_int()
+			body := self.hir.extra[at + 3 + bc * 2]
+			self.collect_expr_writes(body, cmap, out)
+			at += 4 + bc * 2
+		}
+
+		return
+	}
+
 	if tag == HK_BLOCK {
 		ex := lhs.to_int()
 		cnt := rhs.to_int()
@@ -1619,22 +1659,43 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 
 			if not overlap { continue }
 
-			i_text := if self.hir.tag(ops[i]) == HK_CLOSURE {
+			raw_i := self.expr_text(ops[i])
+			raw_j := self.expr_text(ops[j])
+			i_is_cl := self.hir.tag(ops[i]) == HK_CLOSURE
+			j_is_cl := self.hir.tag(ops[j]) == HK_CLOSURE
+			i_disp := if i_is_cl {
 				f"the closure at {where(self.hir, self.tables, ops[i])}"
+			} else if raw_i.is_empty() {
+				"argument `this value`"
+			} else if is_indirect and i == 0 {
+				f"the called value `{raw_i}`"
+			} else if not is_indirect and i == 0 and self.hir.lhs(
+				id
+			).to_int() < self.hir.funcs.length() and self.hir.funcs[
+				self.hir.lhs(id).to_int()
+			].name.contains("__M") {
+				f"the receiver `{raw_i}`"
 			} else {
-				self.expr_text(ops[i])
+				f"argument `{raw_i}`"
 			}
-			j_text := if self.hir.tag(ops[j]) == HK_CLOSURE {
+			j_disp := if j_is_cl {
 				f"the closure at {where(self.hir, self.tables, ops[j])}"
+			} else if raw_j.is_empty() {
+				"argument `this value`"
+			} else if is_indirect and j == 0 {
+				f"the called value `{raw_j}`"
+			} else if not is_indirect and j == 0 and self.hir.lhs(
+				id
+			).to_int() < self.hir.funcs.length() and self.hir.funcs[
+				self.hir.lhs(id).to_int()
+			].name.contains("__M") {
+				f"the receiver `{raw_j}`"
 			} else {
-				self.expr_text(ops[j])
+				f"argument `{raw_j}`"
 			}
-			if i_text.is_empty() or j_text.is_empty() { continue }
-
-			role := if is_indirect and i == 0 { "the called value" } else { "argument" }
 			self.err(
 				id,
-				f"{role} `{i_text}` of `{callee_name}` is moved or changed in place but overlaps argument `{j_text}`; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first",
+				f"{i_disp} of `{callee_name}` is moved or changed in place but overlaps {j_disp}; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first",
 			)
 			return
 		}
@@ -1819,7 +1880,20 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 				and self.made_here(self.hir.rhs(self.def_at[root]))
 			)
 			non_held_param := (root < self.func.param_names.length() and not held)
-			bad = (made or non_held_param) and not held
+
+			if non_held_param {
+				self.reported_result = true
+				self.diags.append(
+					Diagnostic(
+						phase: "ownership",
+						span: self.func.span.clone(),
+						message: f"the result is a part of `{self.func.param_names[root]}`, so the signature must say `hold` for it; write `hold` before it, or return a `.clone()`",
+					)
+				)
+				return
+			}
+
+			bad = made and not held
 		}
 	} else if (
 		not bad
@@ -1845,7 +1919,12 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 			)
 			and not self.copies(self.hir.ty(base))
 		)
-	} else if not bad and self.made_here(base) and not self.copies(self.hir.ty(base)) {
+	} else if (
+		not bad
+		and self.made_here(base)
+		and not self.copies(self.hir.ty(base))
+		and not self.holds_look(self.hir.ty(base))
+	) {
 		bad = true
 	} else if not bad {
 		return
@@ -2934,8 +3013,17 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 					self.def_at[lid] = id
 
 					if scrut_root >= 0 and scrut_root < self.root.length() {
-						self.views[lid] = true
-						self.root[lid] = self.root[scrut_root]
+						sr := self.root[scrut_root]
+						scrut_later := (
+							sr < self.last_use.length()
+							and self.last_use[
+								sr
+							] > self.clock
+						)
+						if self.views[sr] or scrut_later {
+							self.views[lid] = true
+						}
+						self.root[lid] = sr
 					}
 				}
 			}
@@ -3483,7 +3571,54 @@ fn check_func_ownership(
 	parks List[Bool],
 	fn_takes List[List[Bool]],
 ) FnOwnFacts {
-	if func.is_extern or func.body == HIR_NONE {
+	if func.is_extern {
+		return FnOwnFacts(func.id, [], [], [])
+	}
+
+	if func.body == HIR_NONE {
+		if (
+			func.ret_borrow
+			and not func.name.starts_with("__")
+			and not func.param_modes.any(m => m == 2)
+			and not func.param_is_var.any(v => v)
+		) {
+			var ref_sp = func.span.clone()
+
+			if func.name.contains("__M") {
+				fidx := ref_sp.file.to_int()
+
+				if fidx < sources.length() {
+					src := sources[fidx]
+					var p = ref_sp.start.to_int()
+					lim := if ref_sp.end.to_int() < src.length() {
+						ref_sp.end.to_int()
+					} else {
+						src.length()
+					}
+					while (
+						p < lim
+						and src.as_bytes()[p] != 46
+						and src.as_bytes()[p] != 40
+					) {
+						p += 1
+					}
+
+					if p < lim and src.as_bytes()[p] == 46 {
+						ms_start := (p + 1).to_uint32() or ref_sp.start
+						ref_sp = Span(ref_sp.file, ms_start, ref_sp.end)
+					}
+				}
+			}
+
+			diags.append(
+				Diagnostic(
+					phase: "ownership",
+					span: ref_sp,
+					message: "a `&` result points into an argument; mark that argument `hold`, or return an owned value",
+				)
+			)
+		}
+
 		return FnOwnFacts(func.id, [], [], [])
 	}
 
@@ -3596,7 +3731,7 @@ fn check_func_ownership(
 				at := where(hir, tables, checker.borrowed_return_node)
 				checker.err(
 					checker.owned_return_node,
-					f"this function returns a reference into its arguments at {at} but a new value here; return a clone on the reference path, or return a reference on every path",
+					f"this function returns a reference into its arguments at {at} but a new value here; return `.clone()` of the part there, or build a new value on every path",
 				)
 			} else {
 				checker.diags.append(
