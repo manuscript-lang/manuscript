@@ -12862,7 +12862,11 @@ export fn synthesize_pending_iface_boxes(var cx Checker) Void {
 			_sid := cx.declare_local("__self", ety, true)
 			sp0 := Span(0, 0, 0)
 			self_g := cx.hir.add_node(HK_LOCAL_GET, ety, 0, 0, sp0.clone())
-			str_h := emit_to_string(cx, self_g, ety, sp0.clone())
+			str_h := if ety == TY_STRING {
+				cx.hir.add_node(HK_STR_CLONE, TY_STRING, self_g, 0, sp0.clone())
+			} else {
+				emit_to_string(cx, self_g, ety, sp0.clone())
+			}
 			ret_h := cx.hir.add_node(HK_RETURN, TY_VOID, str_h, 0, sp0.clone())
 			bex := cx.hir.push_extra(ret_h)
 			blk_h := cx.hir.add_node(HK_BLOCK, TY_VOID, bex, 1, sp0.clone())
