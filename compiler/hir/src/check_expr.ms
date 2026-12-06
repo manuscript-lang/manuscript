@@ -5258,10 +5258,11 @@ export fn check_block(
 
 	if ast.tag(node) != NK_BLOCK {
 		sp := ast.span(node).clone()
+		ret_ty := cx.current_ret
 		val := coerce_expr(
 			cx,
-			check_expr_expected(cx, ast, node, cx.current_ret),
-			cx.current_ret,
+			check_expr_expected(cx, ast, node, ret_ty),
+			ret_ty,
 			sp.clone(),
 		)
 		skip_lid := if cx.hir.tag(val) == HK_LOCAL_GET {
@@ -5578,10 +5579,11 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			inferred := cx.hir.ty(expr)
 			if not cx.has_error_ty(inferred) { cx.current_ret = inferred }
 		} else {
+			ret_ty := cx.current_ret
 			expr = coerce_expr(
 				cx,
-				check_expr_expected(cx, ast, expr_node, cx.current_ret),
-				cx.current_ret,
+				check_expr_expected(cx, ast, expr_node, ret_ty),
+				ret_ty,
 				span.clone(),
 			)
 		}

@@ -1177,8 +1177,14 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				return
 			}
 
-			self.operand(put, USE_TAKE)
-			self.operand(key, USE_TAKE)
+			if (self.hir.tag(key) == HK_LOCAL_GET and self.hir.tag(put) != HK_LOCAL_GET) {
+				self.operand(put, USE_TAKE)
+				self.operand(key, USE_TAKE)
+			} else {
+				self.operand(key, USE_TAKE)
+				self.operand(put, USE_TAKE)
+			}
+
 			self.operand(lhs, USE_MUTATE)
 			return
 		}
@@ -2011,7 +2017,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 						}
 						self.read_block_depth -= 1
 						self.value_block_depth -= 1
-						self.emit_view(FE_LOOK, src, node, into)
+						self.emit_view(FE_BIND, src, node, into)
 						return true
 					}
 				}

@@ -53,17 +53,21 @@ fn place(diag Diagnostic, order Int, bodies List[UInt32]) Placed {
 	if diag.code == "MS3040" {
 		return Placed(diag.clone(), 2, 0, false, order)
 	}
+	if diag.code == "MS3070" and diag.message.starts_with("a constant takes") {
+		return Placed(diag.clone(), 0, 0, false, order)
+	}
 
 	ends := diag.message.starts_with("reachable fallthrough")
 	var at = 0
 	var decl = 0
 
 	while at + 2 < bodies.length() {
-		if bodies[at] == diag.span.file and diag.span.start <= bodies[at + 2] {
-			if diag.span.start >= bodies[at + 1] or ends {
-				return Placed(diag.clone(), 1, decl, ends, order)
-			}
-			return Placed(diag.clone(), 0, 0, false, order)
+		if (
+			bodies[at] == diag.span.file
+			and diag.span.start <= bodies[at + 2]
+			and (diag.span.start >= bodies[at + 1] or ends)
+		) {
+			return Placed(diag.clone(), 1, decl, ends, order)
 		}
 
 		at += 3

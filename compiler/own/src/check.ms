@@ -55,6 +55,7 @@ import (
 	HK_IFACE_BOX,
 	HK_IFACE_TO_STRING,
 	HK_INDIRECT_CALL,
+	HK_INLINE_SCOPE,
 	HK_INT_LIT,
 	HK_INT_TO_STR,
 	HK_IS_NOT_NULL,
@@ -660,14 +661,15 @@ fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 	owner := self.looked_owner(value)
 	if owner < 0 or owner >= self.scope.length() or self.item_of_local[owner] { return }
 
-	held := self.root[place.to_int()]
+	target := place.to_int()
+	held := self.root[target]
 
-	if self.scope[owner] == self.scope[held] {
+	if self.scope[owner] == self.scope[target] {
 		if (
-			self.holds_resource(self.func.local_types[held])
-			and self.def_at[held] != HIR_NONE
+			self.holds_resource(self.func.local_types[target])
+			and self.def_at[target] != HIR_NONE
 			and self.def_at[owner] != HIR_NONE
-			and self.hir.span(self.def_at[held]).start < self.hir.span(
+			and self.hir.span(self.def_at[target]).start < self.hir.span(
 				self.def_at[owner]
 			).start
 		) {
@@ -682,6 +684,7 @@ fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 		return
 	}
 
+	if self.scope[owner] == self.scope[held] { return }
 	if self.scope[owner] < self.scope[held] { return }
 
 	kept := (
@@ -713,6 +716,48 @@ fn var OwnChecker.bind_entry(lid, rhs, stmt UInt32) Bool {
 
 		self.probe_of[lid.to_int()] = self.path_root(self.hir.lhs(rhs))
 		return false
+	}
+
+	if (
+		lid.to_int() < self.func.local_is_ptr.length()
+		and self.func.local_is_ptr[lid.to_int()]
+	) {
+		var cur = rhs
+
+		for _step in 0..8 {
+			ct := self.hir.tag(cur)
+
+			if ct == HK_INLINE_SCOPE {
+				cur = self.hir.rhs(cur)
+				continue
+			}
+
+			if ct == HK_BLOCK and self.hir.rhs(cur) > 0 {
+				bex := self.hir.lhs(cur).to_int()
+				bcnt := self.hir.rhs(cur).to_int()
+				cur = self.hir.extra[bex + bcnt - 1]
+				continue
+			}
+
+			break
+		}
+
+		ctag := self.hir.tag(cur)
+
+		if ctag == HK_MAP_ELEM_ADDR or ctag == HK_LIST_ELEM_ADDR {
+			place := self.path_root(self.hir.lhs(cur))
+
+			if place >= 0 and place < self.root.length() {
+				self.use_local(rhs, place.to_uint32() or 0, false)
+				self.root[lid.to_int()] = self.root[place]
+				self.mutable[lid.to_int()] = true
+				self.views[lid.to_int()] = true
+				self.bound_at[lid.to_int()] = stmt
+				self.broken[lid.to_int()] = HIR_NONE
+				self.state[lid.to_int()] = OWN_LIVE
+				return true
+			}
+		}
 	}
 
 	if self.hir.tag(
@@ -1717,6 +1762,7 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 	if ops.length() < 2 { return }
 
 	var callee_name = ""
+	var is_method = false
 
 	if is_indirect {
 		callee_name = self.expr_text(self.hir.lhs(id))
@@ -1724,10 +1770,18 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 		callee := self.hir.lhs(id).to_int()
 
 		if callee < self.hir.funcs.length() {
-			raw_fn := self.hir.funcs[callee].name
+			cf := self.hir.funcs[callee]
+			raw_fn := cf.name
 			callee_name = declared_name(raw_fn)
+			is_method = (
+				(
+					cf.param_names.length() > 0
+					and cf.param_names[0] == "self"
+				)
+				or callee_name.contains("__")
+			)
 
-			if raw_fn.contains("__M") {
+			if is_method {
 				var base = raw_fn.clone()
 
 				while true {
@@ -1753,11 +1807,6 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 		}
 	}
 
-	is_method := (
-		not is_indirect
-		and self.hir.lhs(id).to_int() < self.hir.funcs.length()
-		and self.hir.funcs[self.hir.lhs(id).to_int()].name.contains("__M")
-	)
 	self.check_ops_overlaps(id, ops, callee_name, is_indirect, is_method)
 }
 
@@ -2111,7 +2160,11 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 				and self.def_at[root] != HIR_NONE
 				and self.made_here(self.hir.rhs(self.def_at[root]))
 			)
-			non_held_param := (root < self.func.param_names.length() and not held)
+			non_held_param := (
+				root < self.func.param_names.length()
+				and not held
+				and not self.copies(self.func.param_types[root])
+			)
 
 			if non_held_param {
 				self.reported_result = true
@@ -2302,6 +2355,26 @@ fn OwnChecker.unwrap_view_expr(node UInt32) UInt32 {
 		).is_empty() { return cur }
 
 		tag := self.hir.tag(cur)
+		if tag == HK_LIST_GET_OPT { return cur }
+
+		if tag == HK_CALL {
+			callee := self.hir.lhs(cur).to_int()
+
+			if callee < self.hir.funcs.length() {
+				if self.hir.funcs[callee].ret_borrow { return cur }
+
+				cname := declared_name(self.hir.funcs[callee].name)
+
+				if cname == "get_or" or cname == "or_else" or cname == "get" {
+					ex := self.hir.rhs(cur).to_int()
+
+					if self.hir.extra[ex].to_int() > 0 {
+						cur = self.hir.extra[ex + 1]
+						continue
+					}
+				}
+			}
+		}
 
 		if (
 			tag == HK_NULLABLE_OR
@@ -2335,37 +2408,116 @@ fn OwnChecker.unwrap_view_expr(node UInt32) UInt32 {
 			}
 		}
 
-		if tag == HK_CALL {
-			callee := self.hir.lhs(cur).to_int()
-
-			if callee < self.hir.funcs.length() {
-				cname := declared_name(self.hir.funcs[callee].name)
-
-				if cname == "get_or" or cname == "or_else" or cname == "get" {
-					ex := self.hir.rhs(cur).to_int()
-
-					if self.hir.extra[ex].to_int() > 0 {
-						cur = self.hir.extra[ex + 1]
-						continue
-					}
-				}
-			}
-		}
-
 		break
 	}
 
 	return HIR_NONE
 }
 
+fn callee_short_name(cf HirFunc) String {
+	raw_fn := cf.name
+	var shown = declared_name(raw_fn)
+	is_method := (
+		(cf.param_names.length() > 0 and cf.param_names[0] == "self")
+		or shown.contains("__")
+	)
+
+	if is_method {
+		var base = raw_fn.clone()
+
+		while true {
+			last_sep := base.last_index_of("__")
+			if last_sep == null { break }
+
+			tail := base.slice(last_sep + 2, base.length())
+
+			if (
+				tail.starts_with("M")
+				and tail.slice(1, tail.length()).parse_int() != null
+			) {
+				base = base.slice(0, last_sep).clone()
+			} else {
+				shown = tail.clone()
+				break
+			}
+		}
+	}
+
+	return shown
+}
+
 // Checks whether `rhs` (possibly unwrapped through `get_or`, `or_else`, `get`, `?`,
-// or `or`) is a native view being kept in an owning position.
-fn var OwnChecker.check_view_kept(rhs UInt32) Bool {
+// or `or`) is a native view or `&`-returning call being kept in an owning position.
+fn var OwnChecker.check_view_kept(rhs UInt32, include_ret_borrow Bool = true) Bool {
 	if rhs == HIR_NONE or self.cloned[rhs.to_int()] { return false }
 
 	cur := self.unwrap_view_expr(rhs)
+	if cur == HIR_NONE { return false }
+
 	op := self.native_view_op(cur)
-	if op.is_empty() { return false }
+
+	if op.is_empty() {
+		if (
+			include_ret_borrow
+			and self.hir.tag(cur) == HK_LIST_GET_OPT
+			and not self.cloned[cur.to_int()]
+			and not self.copies(self.hir.ty(cur))
+		) {
+			recv := self.hir.lhs(cur)
+
+			if self.path_root(recv) >= 0 {
+				idx_node := self.hir.rhs(cur)
+				shown := if (
+					self.hir.tag(idx_node) == HK_INT_LIT
+					and self.hir.lhs(idx_node) == 0
+				) {
+					"first"
+				} else if self.hir.tag(idx_node) == HK_SUB_CHECKED {
+					"last"
+				} else {
+					"get"
+				}
+				self.err(
+					cur,
+					f"`{shown}` returns a reference into `{self.path_text(recv)}`, which this position would keep; store `.clone()` of it, or use it in place",
+				)
+				self.reported_held.add(rhs)
+				self.reported_held.add(cur)
+				return true
+			}
+		}
+
+		if (
+			include_ret_borrow
+			and self.hir.tag(cur) == HK_CALL
+			and not self.cloned[cur.to_int()]
+		) {
+			callee := self.hir.lhs(cur).to_int()
+
+			if callee < self.hir.funcs.length() and self.hir.funcs[callee].ret_borrow {
+				cf := self.hir.funcs[callee]
+				ex := self.hir.rhs(cur).to_int()
+
+				for i in 0..self.hir.extra[ex].to_int() {
+					arg := self.hir.extra[ex + 1 + i]
+					if self.path_root(arg) < 0 or self.copies(
+						self.hir.ty(arg)
+					) { continue }
+
+					shown := callee_short_name(cf)
+					self.err(
+						cur,
+						f"`{shown}` returns a reference into `{self.path_text(arg)}`, which this position would keep; store `.clone()` of it, or use it in place",
+					)
+					self.reported_held.add(rhs)
+					self.reported_held.add(cur)
+					return true
+				}
+			}
+		}
+
+		return false
+	}
 
 	src := self.native_view_src(cur)
 
@@ -2645,7 +2797,8 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 		return false
 	}
 	if self.check_view_kept(
-		rhs
+		rhs,
+		false,
 	) { return true }
 
 	check_rhs := if self.hir.tag(rhs) == HK_NULLABLE_OR {
@@ -3075,6 +3228,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 			// An argument is borrowed unless its parameter is declared `move`.
 			takes := i < modes.length() and modes[i] == 1
+			if takes { void self.check_view_kept(arg) }
 			self.check_expr(arg, takes)
 		}
 
@@ -3315,13 +3469,19 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 					st := self.hir.extra[bex + si]
 
 					if si == bcnt - 1 and move_target {
-						self.check_expr(st, true)
+						if not self.check_view_kept(st) {
+							self.check_expr(st, true)
+						} else {
+							self.check_expr(st, false)
+						}
 					} else {
 						self.check_stmt(st)
 					}
 				}
 
 				self.depth -= 1
+			} else if move_target and self.check_view_kept(body) {
+				self.check_expr(body, false)
 			} else {
 				self.check_expr(body, move_target)
 			}
@@ -3553,7 +3713,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 		void self.check_loop_mutate(idx, id, true)
 		self.reassigning = idx
 
-		if self.check_view_kept(self.hir.rhs(id)) {
+		if self.check_view_kept(self.hir.rhs(id), false) {
 			self.check_expr(self.hir.rhs(id), false)
 		} else if (
 			(
@@ -3864,7 +4024,13 @@ fn check_func_ownership(
 		) {
 			var ref_sp = func.span.clone()
 
-			if func.name.contains("__M") {
+			if (
+				(
+					not func.param_names.is_empty()
+					and func.param_names[0] == "self"
+				)
+				or declared_name(func.name).contains("__")
+			) {
 				fidx := ref_sp.file.to_int()
 
 				if fidx < sources.length() {
@@ -3941,7 +4107,13 @@ fn check_func_ownership(
 
 			var ref_sp = checker.func.span.clone()
 
-			if checker.func.name.contains("__M") {
+			if (
+				(
+					not checker.func.param_names.is_empty()
+					and checker.func.param_names[0] == "self"
+				)
+				or declared_name(checker.func.name).contains("__")
+			) {
 				fidx := ref_sp.file.to_int()
 
 				if fidx < sources.length() {

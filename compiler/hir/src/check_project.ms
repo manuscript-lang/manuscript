@@ -1183,6 +1183,23 @@ fn check_project_hir_opts(
 			bodies.append(at.start)
 			bodies.append(stop)
 		}
+
+		for decl in mod.ast.decls {
+			if mod.ast.tag(
+				decl
+			) != NK_CONST_DECL { continue }
+
+			ex := mod.ast.rhs(decl).to_int()
+			if mod.ast.extra[ex + 1] == AST_NONE { continue }
+
+			body := mod.ast.extra[ex + 2]
+			if body == AST_NONE { continue }
+
+			at := mod.ast.span(body)
+			bodies.append(at.file)
+			bodies.append(at.start)
+			bodies.append(mod.ast.span(decl).end)
+		}
 	}
 
 	is_std := graph.modules.map(m => m.is_stdlib)

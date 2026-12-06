@@ -1594,29 +1594,9 @@ export fn check_moves(
 
 			if (taking or changing or is_record_destruct) and not flow.copies[local] {
 				name := func.local_names[local]
-				var refilled_in_block = false
-
-				if (
-					taking
-					and event.place == whole
-					and local < func.param_is_var.length()
-					and func.param_is_var[local]
-				) {
-					for k in (e + 1)..flow.blocks[b].events.length() {
-						nev := flow.blocks[b].events[k]
-
-						if nev.place == whole {
-							if nev.kind == FE_SET {
-								refilled_in_block = true
-							}
-							break
-						}
-					}
-				}
 
 				if (
 					(taking or is_record_destruct)
-					and not refilled_in_block
 					and event.place == whole
 					and closure_at == HIR_NONE
 					and local < func.param_is_var.length()
