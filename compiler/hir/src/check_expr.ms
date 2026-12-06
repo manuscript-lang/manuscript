@@ -2084,6 +2084,11 @@ fn try_bound_method(
 			cx.body_mod_ids.append(src_mod)
 			cx.fn_decl_nodes.append(src_decl)
 			cx.fn_substs.append(Map[String, UInt32]())
+
+			ttag_b := cx.hir.tag(target)
+			if ttag_b == HK_LOCAL_GET or ttag_b == HK_LOCAL_ADDR {
+				cx.bound_self_local[wfid] = cx.hir.lhs(target)
+			}
 			cx.hir.funcs.append(
 				HirFunc(
 					id: wfid,
@@ -5314,17 +5319,15 @@ export fn check_block(
 	}
 
 	frame := cx.scope_locals.pop() or []
-	ends_early := (
-		not stmts.is_empty()
-		and hir_ends_early(cx, stmts[stmts.length() - 1])
-	)
+	ends_early := stmts.any(s => hir_ends_early(cx, s))
+	var closes = List[UInt32]()
 
 	if not ends_early and not frame.is_empty() {
 		var fi = frame.length() - 1
 
 		while fi >= 0 {
 			cs := cx.emit_close_for_local(frame[fi], ast.span(node).clone())
-			if cs != HIR_NONE { stmts.append(cs) }
+			if cs != HIR_NONE { closes.append(cs) }
 			fi -= 1
 		}
 	}
@@ -5334,8 +5337,39 @@ export fn check_block(
 
 		while mi >= 0 {
 			cs := cx.emit_close_for_local(cx.move_params[mi], ast.span(node).clone())
-			if cs != HIR_NONE { stmts.append(cs) }
+			if cs != HIR_NONE { closes.append(cs) }
 			mi -= 1
+		}
+	}
+
+	if not closes.is_empty() {
+		if value_branch and not stmts.is_empty() {
+			last_s := stmts[stmts.length() - 1]
+			bty := if cx.hir.tag(last_s) == HK_EXPR_STMT {
+				cx.hir.ty(cx.hir.lhs(last_s))
+			} else {
+				branch_value_ty(cx.hir, last_s)
+			}
+
+			if bty != TY_VOID and bty != TY_NEVER and bty != TY_ERROR {
+				val_e := if cx.hir.tag(last_s) == HK_EXPR_STMT {
+					cx.hir.lhs(last_s)
+				} else {
+					last_s
+				}
+				vsp := ast.span(node).clone()
+				vloc := cx.declare_temp(f"__bv_{cx.hir.tags.length()}", bty, false)
+				vdef := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, vloc, val_e, vsp.clone())
+				vget := cx.hir.add_node(HK_LOCAL_GET, bty, vloc, 0, vsp.clone())
+				vret := cx.hir.add_node(HK_EXPR_STMT, TY_VOID, vget, 0, vsp)
+				stmts[stmts.length() - 1] = vdef
+				stmts.extend(closes)
+				stmts.append(vret)
+			} else {
+				stmts.extend(closes)
+			}
+		} else {
+			stmts.extend(closes)
 		}
 	}
 
@@ -12722,6 +12756,10 @@ fn check_call(
 				and fn_info.param_names.length() >= 1
 				and fn_info.param_names[0] == "__env"
 			) {
+				saved_bm_locals := cx.locals.clone()
+				bself := cx.bound_self_local.get(cfid)
+				if bself != null { cx.locals["self"] = bself }
+
 				res := resolve_call_args(
 					cx,
 					ast,
@@ -12737,6 +12775,8 @@ fn check_call(
 					f_decl,
 					false,
 				)
+				cx.locals = saved_bm_locals
+
 				resolved := res.args
 				hir_ex := cx.hir.push_extra(resolved.length().to_uint32() or 0)
 				for a in resolved {

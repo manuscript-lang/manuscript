@@ -40,7 +40,6 @@ import (
 	HK_LOCAL_DEF,
 	HK_LOCAL_GET,
 	HK_LOCAL_SET,
-	HK_MAP_CLONE,
 	HK_MAP_GET,
 	HK_MAP_KEYS,
 	HK_MAP_VALUES,
@@ -51,7 +50,6 @@ import (
 	HK_RES_UNWRAP_OK,
 	HK_RETURN,
 	HK_STRUCT_INIT,
-	HK_STR_CLONE,
 	HK_STR_LINES,
 	HK_STR_SPLIT,
 	HK_STR_TRIM,
@@ -743,7 +741,7 @@ export fn closure_captures(hir HirModule, closure_node UInt32) List[UInt32] {
 
 		if bm and i == 0 {
 			ctag := hir.tag(cap)
-			if ctag == HK_LIST_CLONE or ctag == HK_MAP_CLONE or ctag == HK_STR_CLONE {
+			if ctag == HK_LIST_CLONE and not hir.cloned_nodes.any(cn => cn == cap) {
 				cap = hir.lhs(cap)
 			}
 		}

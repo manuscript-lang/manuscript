@@ -1125,7 +1125,7 @@ export fn register_project_funcs(
 			if recv_id != 0 {
 				cx.method_fns[mangled.clone()] = id
 			} else {
-				mod_fns[mi][raw_name] = id
+				mod_fns[mi][raw_name.clone()] = id
 			}
 
 			cx.body_nodes.append(body_node)
@@ -1141,8 +1141,8 @@ export fn register_project_funcs(
 					is_extern: is_ext,
 					c_op: c_op,
 					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
-					param_names: pnames,
-					param_types: ptypes,
+					param_names: pnames.clone(),
+					param_types: ptypes.clone(),
 					ret_type: ret_ty,
 					ret_borrow: ret_is_borrow(mod.ast, ex, pcount),
 					local_names: [],
@@ -1150,12 +1150,114 @@ export fn register_project_funcs(
 					local_mut: [],
 					body: HIR_NONE,
 					span: mod.ast.span(decl).clone(),
-					param_is_var: pvars,
-					param_modes: pmodes,
-					param_defaults: pdefs,
+					param_is_var: pvars.clone(),
+					param_modes: pmodes.clone(),
+					param_defaults: pdefs.clone(),
 					is_stdlib: mod.is_stdlib,
 				)
 			)
+
+			// A method declared on a type set (`type Length = Meters | Feet`) is
+			// expanded onto each concrete member type with `Self` bound to that member.
+			if recv_id != 0 and cx.type_sets.contains(recv_base) {
+				cx.body_nodes[id.to_int()] = AST_NONE
+
+				var ts_queue = List[String]()
+				ts_queue.append(recv_base.clone())
+
+				var ts_seen = Set[String]()
+				var ts_members = List[String]()
+
+				while not ts_queue.is_empty() {
+					cur_ts := ts_queue.pop() or ""
+					if ts_seen.contains(cur_ts) { continue }
+
+					ts_seen.add(cur_ts.clone())
+
+					sub := cx.type_sets.get(cur_ts)
+
+					if sub != null {
+						ts_queue.extend(sub.clone())
+					} else {
+						ts_members.append(cur_ts)
+					}
+				}
+
+				for m_name in ts_members {
+					m_rty := cx.resolve_type(m_name)
+					if m_rty == TY_ERROR { continue }
+
+					var m_subst = Map[String, UInt32]()
+					m_subst["Self"] = m_rty
+					cx.type_subst = m_subst.clone()
+
+					var m_ptypes = [m_rty]
+
+					for pi in 0..pcount {
+						pt_name := mod.ast.strings.get(
+							mod.ast.extra[ex + 4 + pi * 2]
+						).clone()
+						pt_node := read_fn_param_type_node(mod.ast, ex, pcount, pi)
+						m_pt := if pt_node != AST_NONE {
+							resolve_type_node(cx, mod.ast, pt_node)
+						} else {
+							cx.resolve_type(pt_name)
+						}
+						m_ptypes.append(m_pt)
+					}
+
+					m_ret_ty := if ret_node != AST_NONE {
+						resolve_type_node(cx, mod.ast, ret_node)
+					} else {
+						cx.resolve_type(ret_name)
+					}
+					m_sname := if is_struct_ty(m_rty) {
+						cx.hir.structs[struct_idx(m_rty)].name.clone()
+					} else if is_enum_ty(m_rty) {
+						cx.hir.enums[enum_idx(m_rty)].name.clone()
+					} else {
+						m_name.clone()
+					}
+					m_mangled := f"{m_sname}__{raw_name}"
+					m_fn_name := m_mangled.clone()
+					m_id := cx.hir.funcs.length().to_uint32() or 0
+					cx.method_fns[m_mangled.clone()] = m_id
+					cx.body_nodes.append(body_node)
+					cx.body_mod_ids.append(mi)
+					cx.fn_decl_nodes.append(decl)
+					cx.fn_substs.append(m_subst)
+					cx.type_subst = Map[String, UInt32]()
+					cx.hir.funcs.append(
+						HirFunc(
+							id: m_id,
+							name: m_fn_name,
+							exported: (flags % 2) == 1,
+							is_extern: is_ext,
+							c_op: c_op,
+							purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
+							param_names: pnames.clone(),
+							param_types: m_ptypes,
+							ret_type: m_ret_ty,
+							ret_borrow: ret_is_borrow(
+								mod.ast,
+								ex,
+								pcount,
+							),
+							local_names: [],
+							local_types: [],
+							local_mut: [],
+							body: HIR_NONE,
+							span: mod.ast.span(
+								decl
+							).clone(),
+							param_is_var: pvars.clone(),
+							param_modes: pmodes.clone(),
+							param_defaults: pdefs.clone(),
+							is_stdlib: mod.is_stdlib,
+						)
+					)
+				}
+			}
 		}
 	}
 }

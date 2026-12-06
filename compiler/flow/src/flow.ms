@@ -273,6 +273,7 @@ type Builder {
 	// `promise(...)` HK_CALL nodes bound to a local that does not escape this function:
 	// their closure borrows its captures until awaited instead of moving them.
 	local_promises Set[UInt32] = Set[UInt32]()
+	read_block_depth Int = 0
 	// `HK_CLOSURE` nodes passed as the entry of a local promise (including via `wrap_arg_pre` temps).
 	local_promise_closures Set[UInt32] = Set[UInt32]()
 	// Nesting depth of value `HK_BLOCK` expressions currently being lowered.
@@ -1687,10 +1688,12 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		// until the enclosing block ends if a surviving binding views it).
 		self.mark_taken_temps(value, use)
 		self.value_block_depth += 1
+		if use == USE_READ { self.read_block_depth += 1 }
 		for i in 0..count - 1 {
 			self.stmt(self.hir.extra[lhs.to_int() + i])
 		}
 		self.operand(value, use)
+		if use == USE_READ { self.read_block_depth -= 1 }
 		self.value_block_depth -= 1
 		return
 	}
@@ -1950,6 +1953,61 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 				}
 				self.value_block_depth -= 1
 				return self.bind_looking(into, last, node)
+			}
+		}
+
+		// `r.get()` on a `&Result` view lowers to `HK_BLOCK [ HK_LOCAL_DEF(tmp, r),
+		// HK_INLINE_SCOPE(..., HK_BLOCK [ chk, HK_RES_UNWRAP_OK(tmp) ]) ]`.
+		if not self.flow.mutable[into.to_int()] {
+			var unwrap_n = last
+
+			for _step in 0..8 {
+				ut := self.hir.tag(unwrap_n)
+
+				if ut == HK_INLINE_SCOPE {
+					unwrap_n = self.hir.rhs(unwrap_n)
+					continue
+				}
+
+				if ut == HK_EXPR_STMT {
+					unwrap_n = self.hir.lhs(unwrap_n)
+					continue
+				}
+
+				if ut == HK_BLOCK and self.hir.rhs(unwrap_n) > 0 {
+					ubex := self.hir.lhs(unwrap_n).to_int()
+					ubcnt := self.hir.rhs(unwrap_n).to_int()
+					unwrap_n = self.hir.extra[ubex + ubcnt - 1]
+					continue
+				}
+
+				break
+			}
+
+			utag := self.hir.tag(unwrap_n)
+
+			if (
+				(utag == HK_RES_UNWRAP_OK or utag == HK_RES_UNWRAP_ERR)
+				and self.hir.tag(self.hir.lhs(unwrap_n)) == HK_LOCAL_GET
+			) {
+				tmp_lid := self.hir.lhs(self.hir.lhs(unwrap_n))
+				init := self.block_init(value, tmp_lid)
+
+				if init != HIR_NONE {
+					src := self.view_place_of(init)
+
+					if src != NO_PLACE {
+						self.value_block_depth += 1
+						self.read_block_depth += 1
+						for bi in 0..bcnt {
+							self.stmt(self.hir.extra[bex + bi])
+						}
+						self.read_block_depth -= 1
+						self.value_block_depth -= 1
+						self.emit_view(FE_LOOK, src, node, into)
+						return true
+					}
+				}
 			}
 		}
 	}
@@ -2397,13 +2455,33 @@ fn var Builder.note_held_borrow(value, at UInt32) Void {
 
 	callee := self.hir.lhs(shown).to_int()
 	if callee >= self.hir.funcs.length() { return }
-
-	func := self.hir.funcs[callee]
-	if not func.ret_borrow { return }
+	if not self.hir.funcs[callee].ret_borrow { return }
 	if self.copies(self.hir.ty(shown)) { return }
 
 	// A lender that hands a fresh value back whole gives its binder that value.
 	if self.fresh(shown) { return }
+
+	modes := self.hir.funcs[callee].param_modes.clone()
+	cex := self.hir.rhs(shown).to_int()
+	ccnt := self.hir.extra[cex].to_int()
+	has_hold_param := modes.any(m => m == 2)
+	var borrows_place = false
+
+	for ai in 0..ccnt {
+		arg := self.hir.extra[cex + 1 + ai]
+		is_held := if has_hold_param {
+			ai < modes.length() and modes[ai] == 2
+		} else {
+			not self.copies(self.hir.ty(arg))
+		}
+
+		if is_held and self.view_place_of(arg) != NO_PLACE {
+			borrows_place = true
+			break
+		}
+	}
+
+	if not borrows_place { return }
 
 	self.flow.held_borrows.append(at)
 }
@@ -2652,7 +2730,15 @@ fn var Builder.stmt_body(id UInt32) Void {
 		if self.flow.mutable[lhs.to_int()] and not self.flow.temps[lhs.to_int()] {
 			self.note_held_borrow(rhs, id)
 		}
-		if self.bind(lhs, rhs, id) { return }
+		if (
+			not (
+				self.read_block_depth > 0
+				and self.flow.temps[lhs.to_int()]
+			)
+			and self.bind(lhs, rhs, id)
+		) {
+			return
+		}
 
 		// A closure kept in a name looks at what it captures; the captures are handed
 		// on when the name is.
@@ -2732,6 +2818,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 				or ttag == HK_RES_UNWRAP_ERR
 				or ttag == HK_NULLABLE_UNWRAP
 				or rtag == HK_NULLABLE_WRAP
+				or self.read_block_depth > 0
 			)
 		)
 
