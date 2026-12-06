@@ -5474,7 +5474,12 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 				MIR_TY_STRUCT_BASE + (si.to_uint32() or 0),
 			)
 		)
-		lines.append(f"define internal void @.drop_struct.{si}(ptr %slot) \{")
+		attrs := if rec {
+			" nounwind noinline \"frame-pointer\"=\"non-leaf\""
+		} else {
+			""
+		}
+		lines.append(f"define internal void @.drop_struct.{si}(ptr %slot){attrs} \{")
 		if rec {
 			emit_glue_drop_stack_check(f"@.drop_struct.{si}", "%slot", lines)
 		}
@@ -5496,7 +5501,9 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 
 		// A copy is bitwise except for what a field owns, which its own descriptor
 		// copies.
-		lines.append(f"define internal void @.copy_struct.{si}(ptr %src, ptr %dst) \{")
+		lines.append(
+			f"define internal void @.copy_struct.{si}(ptr %src, ptr %dst){attrs} \{"
+		)
 		if rec {
 			emit_glue_copy_stack_check(f"@.copy_struct_grow.{si}", lines)
 		}
@@ -5542,7 +5549,12 @@ fn emit_drop_glue_funcs(module MirModule, var lines List[String]) Void {
 				MIR_TY_ENUM_BASE + (ei.to_uint32() or 0),
 			)
 		)
-		lines.append(f"define internal void @.drop_enum.{ei}(ptr %slot) \{")
+		eattrs := if erec {
+			" nounwind noinline \"frame-pointer\"=\"non-leaf\""
+		} else {
+			""
+		}
+		lines.append(f"define internal void @.drop_enum.{ei}(ptr %slot){eattrs} \{")
 		if erec {
 			emit_glue_drop_stack_check(f"@.drop_enum.{ei}", "%slot", lines)
 		}
@@ -5641,7 +5653,12 @@ fn emit_field_copy(ty UInt32, src, dst String, var lines List[String]) Void {
 // descriptors, and a boxed enum gets a block of its own.
 fn emit_enum_copy(module MirModule, ei Int, rec Bool, var lines List[String]) Void {
 	en := module.enums[ei]
-	lines.append(f"define internal void @.copy_enum.{ei}(ptr %src, ptr %dst) \{")
+	attrs := if rec {
+		" nounwind noinline \"frame-pointer\"=\"non-leaf\""
+	} else {
+		""
+	}
+	lines.append(f"define internal void @.copy_enum.{ei}(ptr %src, ptr %dst){attrs} \{")
 	if rec {
 		emit_glue_copy_stack_check(f"@.copy_enum_grow.{ei}", lines)
 	}
