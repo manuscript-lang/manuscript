@@ -281,7 +281,7 @@ static void add_exports(Completer *c, MsSpan text, MsSpan path, bool bundled, co
 }
 
 /* The bundled modules a user may import: not the internal ones, and not the two that hold only prelude names. */
-static bool public_module(MsSpan name) { return !ms_span_starts_with_text(name, "internal/"); }
+static bool public_module(MsSpan name) { return ms_std_source_listed(name); }
 
 static bool has_public_export(MsSpan name, MsSpan text) {
   MsArena arena = ms_arena_new();

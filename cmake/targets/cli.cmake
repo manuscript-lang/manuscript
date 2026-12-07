@@ -122,6 +122,12 @@ add_test(NAME fuzz_syntax COMMAND ms run ${CMAKE_SOURCE_DIR}/tools/fuzz-syntax-s
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(fuzz_syntax PROPERTIES ENVIRONMENT "MS=$<TARGET_FILE:ms>")
 
+# Loading shared libraries at run time (@std/c/dl.ms): a `CFn` from `Ptr.to_fn`, called with LLVM (Release) and Cranelift (Debug).
+foreach(build_type Release Debug)
+  add_test(NAME dl_${build_type} COMMAND ms test ${CMAKE_SOURCE_DIR}/tests/checks/dl/dl_test.ms --build-type ${build_type}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+endforeach()
+
 # The embedded-example check (docs-check) accepts a current example and rejects one in a removed syntax.
 add_test(NAME example_check_accepts_current COMMAND ms run ${CMAKE_SOURCE_DIR}/tools/example-check.ms -- tests/checks/examples/current.md
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

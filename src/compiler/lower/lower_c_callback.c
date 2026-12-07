@@ -148,6 +148,7 @@ MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr) {
   }
   MirParam *params = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, (size_t)count + 1);
   MirValue *args = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, (size_t)count + 1);
+  const uint32_t cwb_mark = fn->nc_writebacks; /* what C writes through a `pointer_to` argument goes back after the call */
   params[0] = (MirParam){MIR_PTR, MM_BORROW};
   args[0] = fn_expr(fn, callee, LW_BORROW);
   if (args[0] == MIR_NONE) {
@@ -159,6 +160,7 @@ MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr) {
     params[index + 1] = (MirParam){fn_type(fn, param), MM_BORROW};
     args[index + 1] = fn_expr(fn, expr->u.call.args.ptr[index].value, LW_BORROW);
     if (args[index + 1] == MIR_NONE) {
+      fn->nc_writebacks = cwb_mark;
       return MIR_NONE;
     }
   }
@@ -171,5 +173,6 @@ MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr) {
                          .c_abi = true,
                          .indirect = true};
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  return mir_b_call_rt(&fn->b, mir_extern_intern(fn->cx->module, &def), args, count + 1);
+  const MirValue answer = mir_b_call_rt(&fn->b, mir_extern_intern(fn->cx->module, &def), args, count + 1);
+  return fn_c_writebacks_finish(fn, cwb_mark) ? answer : MIR_NONE;
 }

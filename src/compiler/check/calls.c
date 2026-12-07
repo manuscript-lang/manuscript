@@ -370,7 +370,7 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
     const uint32_t uninferred = body->uninferred;
     body->defer_uninferred = open; /* a case only the other arguments or the result can type waits for them */
     const MsExpr *c_ptr_before = body->c_ptr_arg;
-    body->c_ptr_arg = body_c_ptr_arg_root(body, target->ref, arg->value);
+    body->c_ptr_arg = body_c_ptr_arg_root(body, target->ref, arg->value, target->c_fn);
     arg_tys[index] = open || by_hint ? body_expr(body, arg->value, literal || bare ? MS_TY_NONE : wanted)
                          : body_expect(body, arg->value, wanted, ms_strbuild_span(&context));
     body->c_ptr_arg = c_ptr_before;

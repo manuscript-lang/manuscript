@@ -46,6 +46,29 @@ MsSpan ms_project_error_text(MsArena *arena, const MsProjectError *error) {
   return ms_message_take_builder(arena, &text);
 }
 
+/* Whether `name` is `<module>_<suffix>.ms` for a suffix an import tries on some target (`_posix`, `_linux`, `_windows_arm64`):
+ * a variant of `<module>.ms` that one target loads in its place. */
+static bool is_target_variant(MsSpan name) {
+  static const char *const SUFFIXES[] = {"posix", "linux", "macos", "windows", "linux_amd64", "linux_arm64", "macos_amd64",
+                                         "macos_arm64", "windows_amd64", "windows_arm64"};
+  if (!ms_span_ends_with(name, ms_span_of_text(".ms"))) {
+    return false;
+  }
+  const MsSpan stem = ms_span_of(name.ptr, name.len - 3);
+  for (size_t at = 0; at < MS_COUNT_OF(SUFFIXES); at++) {
+    const MsSpan suffix = ms_span_of_text(SUFFIXES[at]);
+    if (stem.len > suffix.len + 1 && stem.ptr[stem.len - suffix.len - 1] == '_' &&
+        ms_span_equal(ms_span_of(stem.ptr + stem.len - suffix.len, suffix.len), suffix)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ms_std_source_listed(MsSpan name) {
+  return !ms_span_starts_with_text(name, "internal/") && !is_target_variant(name);
+}
+
 bool ms_std_source_find(MsSpan name, MsStdSource *out) {
   size_t count = 0;
   const MsStdSource *sources = ms_std_sources(&count);

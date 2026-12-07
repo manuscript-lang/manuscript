@@ -63,6 +63,10 @@ const MsStdSource *ms_std_sources(size_t *count);
 /* The bundled file named `name` (without the `@std/` prefix), or false. */
 MS_NODISCARD bool ms_std_source_find(MsSpan name, MsStdSource *out);
 
+/* Whether a listing (`ms search`, the editor's import list) shows the bundled file `name`: not an internal file, and not a
+ * variant that one target loads in place of another file (`dl_impl_posix.ms`). */
+MS_NODISCARD bool ms_std_source_listed(MsSpan name);
+
 /* The file-name suffixes an import tries for this target, in order: `<os>_<arch>`, `<os>`, then `posix` on Linux and macOS.
  * Fills `suffixes` and returns how many. */
 size_t ms_target_suffixes(const char *suffixes[3]);

@@ -5,10 +5,6 @@ prelude      Bool, Clonable +27
 bytes        Bytes, BytesBuilder +2
 c            CChar, CErrno, CFn +27
 dl           Library, open_library +1
-dl_impl_posix sys_close, sys_open +1
-dl_impl_windows sys_close, sys_open +1
-posix_linux  CLOCK_MONOTONIC +4
-posix_macos  CLOCK_MONOTONIC +4
 win32        FileTime +2
 command      Arg, Command, Flag +5
 screen       Screen, screen
