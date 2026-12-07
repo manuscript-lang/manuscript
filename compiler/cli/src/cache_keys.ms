@@ -5,7 +5,6 @@
 // objects (both single-unit and multi-CGU).
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	sha256 from "@std/crypto/crypto.ms",
 
 	display_source_file from "@abi/source_path.ms",
 	CACHE_KEY_LEN, binary_id, sha256_hex_prefix from "@cache/binary_id.ms",
@@ -702,6 +701,14 @@ fn mir_line(mir MirModule, fi Int, offset UInt32) Int {
 	return line_in(mir.source_line_starts[fi], offset)
 }
 
+// The line the emitter writes for a span: its table's, for a file the CGU owns.
+fn emit_table_line(idx CguKeyIndex, mir MirModule, fi, mapped Int, offset UInt32) Int {
+	table := idx.emit_starts.get(fi)
+	if mapped >= 0 and table != null { return line_in(table, offset) }
+
+	return mir_line(mir, fi, offset)
+}
+
 // A span reaches object code only as a line: `emit_srcloc_span`, `span_line` and the
 // fault tables' `line_of` all turn its start into a line. Hashing the line (not the
 // byte offsets or the file text) keeps a comment, a longer line or an edit elsewhere in
@@ -724,10 +731,8 @@ fn push_span_lines(
 	mapped := file_map.get(fi) or -1
 	b.append_uint32_le(if mapped < 0 { 4294967295 } else { mapped.to_uint32() or 0 })
 
-	table := idx.emit_starts.get(fi)
 	global_line := mir_line(mir, fi, sp.start)
-	var emit_line = global_line
-	if mapped >= 0 and table != null { emit_line = line_in(table, sp.start) }
+	emit_line := emit_table_line(idx, mir, fi, mapped, sp.start)
 	b.append_uint32_le(emit_line.to_uint32() or 0)
 	b.append_uint32_le(global_line.to_uint32() or 0)
 }
