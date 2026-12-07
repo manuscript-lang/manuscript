@@ -217,6 +217,7 @@ import (
 	make_nullable_ty,
 	nullable_inner,
 	struct_idx from "./types.ms",
+	display_source_file from "@abi/source_path.ms",
 	AST_NONE,
 	Ast,
 	BOP_ADD,
@@ -11979,29 +11980,11 @@ export fn caller_default_text(
 		line_start = starts[i].to_int()
 	}
 
-	path := caller_display_file(cx.hir.source_files[file])
+	path := display_source_file(cx.hir.source_files[file])
 	if is_frame { return f"{path}:{line} in {caller_display_fn(cx.current_fn)}" }
 
 	col := span.start.to_int() - line_start + 1
 	return f"{path}:{line}:{col}"
-}
-
-fn caller_display_file(path String) String {
-	if path.starts_with("@std/") { return path.clone() }
-
-	bs := path.as_bytes()
-	var last = -1
-
-	for i in 0..bs.length() {
-		b := bs[i]
-		if b == 47 or b == 92 { last = i }
-	}
-
-	if last >= 0 and last + 1 < bs.length() {
-		return path.slice(last + 1, bs.length()).clone()
-	}
-
-	return path.clone()
 }
 
 fn caller_display_fn(name String) String {

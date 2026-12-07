@@ -7015,6 +7015,7 @@ fn lower_one_func(
 	mf.param_is_var = f.param_is_var.clone()
 	mf.local_is_ptr = f.local_is_ptr.clone()
 	mf.span = f.span.clone()
+	mf.display = f.display.clone()
 
 	if f.is_extern or f.is_abstract or f.body == HIR_NONE {
 		funcs.append(mf)

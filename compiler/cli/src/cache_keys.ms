@@ -7,6 +7,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	sha256 from "@std/crypto/crypto.ms",
 
+	display_source_file from "@abi/source_path.ms",
 	CACHE_KEY_LEN, binary_id, sha256_hex_prefix from "@cache/binary_id.ms",
 	is_hex_name from "@cache/cache.ms",
 	MirCgu,
@@ -22,9 +23,7 @@ import (
 	has_tree_ctor_kind,
 	native_symbol,
 	shape_addr_in_param from "@mir/described.ms",
-	display_fn_name,
-	display_source_file,
-	is_trace_hidden_adapter from "@mir/display.ms",
+	display_fn_name, is_trace_hidden_adapter from "@mir/display.ms",
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,

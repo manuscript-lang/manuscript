@@ -22,10 +22,9 @@ import (
 	ms_cl_load,
 	ms_cl_new,
 	ms_cl_wait from "./cl_ffi.ms",
+	display_source_file from "@abi/source_path.ms",
 	MirCgu from "@mir/cgu.ms",
-	display_fn_name,
-	display_source_file,
-	is_trace_hidden_adapter from "@mir/display.ms",
+	display_fn_name, is_trace_hidden_adapter from "@mir/display.ms",
 	MirFunc, MirModule from "@mir/mir.ms",
 )
 

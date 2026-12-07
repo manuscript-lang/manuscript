@@ -1,11 +1,9 @@
 import (
 	expect_equal from "@std/test/test.ms",
 
-	display_fn_name,
-	display_source_file,
-	is_trace_hidden_adapter,
-	name_closures from "./display.ms",
+	display_fn_name, is_trace_hidden_adapter, name_closures from "./display.ms",
 	MIR_TY_INT, MOP_CLOSURE, MOP_RET, MirFunc, mir_func_new from "./mir.ms",
+	display_source_file from "@abi/source_path.ms",
 	span_none from "@syntax/span.ms",
 )
 

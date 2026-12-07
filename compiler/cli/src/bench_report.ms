@@ -374,6 +374,11 @@ export fn compare_baseline(
 	return BaselineCheck(lines, regressed)
 }
 
-export fn unknown_bench_problem(message String) JsonDiag {
-	return JsonDiag("MST001", "execution", message.clone(), JsonPos("", 0, 0, 0))
+export fn unknown_bench_problem(message, phase, file String) JsonDiag {
+	at := if file.is_empty() {
+		JsonPos("", 0, 0, 0)
+	} else {
+		JsonPos(file.clone(), 1, 1, 0)
+	}
+	return JsonDiag("MST001", phase.clone(), message.clone(), at)
 }

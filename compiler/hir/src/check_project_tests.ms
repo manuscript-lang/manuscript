@@ -727,6 +727,7 @@ export fn register_tests(
 					span: mod.ast.span(decl).clone(),
 					param_is_var: pvars,
 					param_defaults: pdefs,
+					display: if is_bench { f"bench {tname}" } else { f"test {tname}" },
 				)
 			)
 

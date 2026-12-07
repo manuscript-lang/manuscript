@@ -435,6 +435,15 @@ fn parse_file_faults(text String) Map[Int, String] {
 	return faults
 }
 
+// The message of the first fault a run recorded (`MSFAULT`), or null: what `ms bench`
+// says of a bench that faulted before it reported statistics. A bench runs in a process
+// of its own, so there is one faulting file at most.
+export fn first_fault(raw Bytes) String? {
+	faults := parse_file_faults(decode_test_records(raw))
+	for entry in faults { return entry.value.clone() }
+	return null
+}
+
 // The result of a run that has no tests to run: the note, then the empty count.
 export fn empty_report(available Int) TestReport {
 	note := "no test blocks found: add test blocks to test.ms or *_test.ms files in the project, or pass a .ms file\n"

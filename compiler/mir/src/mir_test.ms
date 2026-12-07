@@ -1,11 +1,11 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	display_source_file from "./display.ms",
 	lower_hir, lower_hir_with_own from "./lower.ms",
 	MOP_CALL, MOP_DROP, MOP_ICONST, MOP_LIST_FREE_RAW, MOP_LOCAL_ADDR from "./mir.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
+	display_source_file from "@abi/source_path.ms",
 	check_ast from "@hir/check.ms",
 	check_ownership from "@own/check.ms",
 	parse from "@syntax/parser.ms",

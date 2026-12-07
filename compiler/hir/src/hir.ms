@@ -232,6 +232,9 @@ export type HirFunc {
 	body UInt32
 	span Span
 	param_is_var List[Bool] = []
+	// What a fault trace calls this function when its name is made up: `test adds`,
+	// `bench sort`. Empty means the name.
+	display String = ""
 	// How each parameter takes its argument: 0 borrow, 1 `move`, 2 `hold`; empty means
 	// all borrow.
 	param_modes List[UInt32] = []

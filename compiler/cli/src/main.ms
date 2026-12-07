@@ -104,6 +104,7 @@ import (
 	TestOptions,
 	decode_test_records,
 	empty_report,
+	first_fault,
 	listing_report,
 	no_match_report,
 	option_problem,
@@ -2947,7 +2948,7 @@ fn cmd_bench(options BenchOptions) Int {
 		repeat: 1,
 		exit_code: 1,
 		nanos: 0,
-		source_root: root,
+		source_root: root.clone(),
 		reason: "",
 		output: "",
 		listed: false,
@@ -2965,7 +2966,9 @@ fn cmd_bench(options BenchOptions) Int {
 	if picked.is_error() {
 		note(picked.err().message)
 		report.reason = "no_match"
-		report.problems = [unknown_bench_problem(picked.err().message)]
+		report.problems = [unknown_bench_problem(picked.err().message, "execution", "")]
+		report.repeat = 0
+		report.available = 0
 		if options.json { print(report.json()) }
 		return 1
 	}
@@ -3015,10 +3018,8 @@ fn cmd_bench(options BenchOptions) Int {
 	}
 
 	tmp_res := scratch_dir("ms1-bench-")
-
 	if tmp_res.is_error() {
-		note(tmp_res.err().message)
-		return 1
+		return failed_bench_early(options, root, "execution", tmp_res.err().message)
 	}
 
 	folder := tmp_res.get()
@@ -3034,10 +3035,8 @@ fn cmd_bench(options BenchOptions) Int {
 		link_inputs(options.link, options.static),
 		"",
 	)
-
 	if built.is_error() {
-		note(built.err().message)
-		return 1
+		return failed_bench_early(options, root, "build", built.err().message)
 	}
 
 	started := monotonic()
@@ -3060,7 +3059,7 @@ fn cmd_bench(options BenchOptions) Int {
 				continue
 			}
 
-			out = f"{out}RUN {names[planned]}\n"
+			say_line(options, out, f"RUN {names[planned]}\n")
 
 			began := monotonic()
 			outcome := run_one_bench(
@@ -3075,7 +3074,11 @@ fn cmd_bench(options BenchOptions) Int {
 
 			if outcome.measured {
 				stats := outcome.stats or panic("a measured bench has statistics")
-				out = f"{out}BENCH {names[planned]}: {describe_stats(stats)}\n"
+				say_line(
+					options,
+					out,
+					f"BENCH {names[planned]}: {describe_stats(stats)}\n",
+				)
 				report.rows.append(
 					BenchRun(
 						index,
@@ -3088,7 +3091,7 @@ fn cmd_bench(options BenchOptions) Int {
 				)
 			} else {
 				failed += 1
-				out = f"{out}FAIL {names[planned]}: {outcome.message}\n"
+				say_line(options, out, f"FAIL {names[planned]}: {outcome.message}\n")
 				report.rows.append(
 					BenchRun(
 						index,
@@ -3112,20 +3115,21 @@ fn cmd_bench(options BenchOptions) Int {
 
 	var not_run = 0
 	for row in report.rows { if row.status == "not_run" { not_run += 1 } }
-	out = f"{out}{report.rows.length() - not_run} benches, {failed} failed"
-	if not_run > 0 { out = f"{out}, {not_run} not run" }
-	out = f"{out}\n"
+
+	var summary = f"{report.rows.length() - not_run} benches, {failed} failed"
+	if not_run > 0 { summary = f"{summary}, {not_run} not run" }
+	say_line(options, out, f"{summary}\n")
 
 	var status = if failed > 0 { 1 } else { 0 }
 
 	if status == 0 and not options.baseline.is_empty() {
 		compared := compare_baseline(report.rows, earlier, fail_over_of(options) or 3.0)
-		for line in compared.lines { out = f"{out}{line}\n" }
+		for line in compared.lines { say_line(options, out, f"{line}\n") }
 		if compared.regressed { status = 1 }
 	}
 
 	report.completed = true
-	return say_bench(options, report, out, status)
+	return say_bench(options, report, if options.json { out } else { "" }, status)
 }
 
 // A bench input that does not check: the diagnostics as text, or in the JSON document.
@@ -3153,6 +3157,46 @@ fn failed_bench_check(options BenchOptions, checked CheckedInput, root String) I
 		).json()
 	)
 	return 1
+}
+
+// A run that stopped before any bench ran, in `phase` ("build" or "execution"): the
+// message on standard error, and in the JSON document as its one diagnostic.
+fn failed_bench_early(options BenchOptions, root, phase, message String) Int {
+	note(message)
+	if options.json {
+		print(
+			BenchReport(
+				rows: [],
+				available: 0,
+				repeat: 0,
+				exit_code: 1,
+				nanos: 0,
+				source_root: root.clone(),
+				reason: f"{phase}_error",
+				output: "",
+				listed: false,
+				completed: false,
+				problems: [
+					unknown_bench_problem(
+						message,
+						phase,
+						options.file,
+					)
+				],
+			).json()
+		)
+	}
+	return 1
+}
+
+// One line of a run: printed as it happens, or kept for the JSON document.
+fn say_line(options BenchOptions, var out String, line String) Void {
+	if options.json {
+		out = f"{out}{line}"
+		return
+	}
+
+	void stdout().write(line.clone()).get()
 }
 
 // Prints what a bench run wrote, as text or as its JSON document.
@@ -3255,8 +3299,10 @@ fn run_one_bench(
 	var stats JsonValue? = null
 	if recorded.is_ok() { stats = measurement(recorded.get()) }
 	void remove(records)
+
 	if stats == null {
-		return BenchOutcome(false, "the bench reported no statistics", null)
+		fault := if recorded.is_ok() { first_fault(recorded.get()) } else { null }
+		return BenchOutcome(false, fault or "the bench reported no statistics", null)
 	}
 
 	return BenchOutcome(true, "", stats)
