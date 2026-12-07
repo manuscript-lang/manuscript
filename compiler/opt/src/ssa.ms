@@ -316,6 +316,23 @@ fn rename(
 		for c in kids[b] { stack.append([c, -1]) }
 	}
 
+	// A block nothing reaches still jumps into blocks that take parameters: it passes
+	// zeros.
+	for b in 0..nb {
+		term := f.blocks[b].term
+		if idom[b] >= 0 or term == MIR_NONE { continue }
+
+		targets := term_targets(f, term)
+
+		for e in 0..targets.length() {
+			t := targets[e].to_int()
+			if phi_locals[t].is_empty() { continue }
+
+			args := phi_locals[t].map(l => zero_of(f, zeros, made, f.local_types[l]))
+			f.set_edge_args(term, e, args)
+		}
+	}
+
 	for b in 0..nb {
 		if idom[b] < 0 { continue }
 
