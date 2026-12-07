@@ -706,7 +706,25 @@ fn var Parser.parse_type_atom() UInt32 {
 		len_idx := self.pos
 		_ok := self.expect(TK_INT, "integer array length")
 		len_text := self.tok_text(len_idx).replace("_", "")
-		len_val := (len_text.parse_int() or 0).to_uint32() or 0
+		len_bytes := len_text.to_bytes()
+		var all_digits = len_bytes.length() > 0
+
+		for i in 0..len_bytes.length() {
+			b := len_bytes.get(i)
+			if b < 48 or b > 57 { all_digits = false }
+		}
+
+		parsed_len := len_text.parse_int()
+		var len_val UInt32 = 0
+
+		if not all_digits {
+			self.error("fixed-size array length must be a decimal integer")
+		} else if parsed_len == null or parsed_len > 1000000 {
+			self.error("fixed-size array length exceeds maximum (1000000)")
+		} else {
+			len_val = parsed_len.to_uint32() or 0
+		}
+
 		_rb := self.expect(TK_RBRACKET, "`]`")
 		elem := self.parse_type_atom()
 		node = self.ast.add_node(

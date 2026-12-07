@@ -1397,7 +1397,27 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_ELEM_ADDR {
+		base_ty := f.tys[a.to_int()]
 		elem_ty := ty
+
+		if is_c_struct(module, base_ty) {
+			arr_len := (
+				module
+				.structs[(base_ty - MIR_TY_STRUCT_BASE).to_int()]
+				.field_types
+				.length()
+			)
+			len_v := ms_cl_iconst(b, CL_I64, arr_len)
+			idx_v := cx.vals[bv.to_int()]
+			oob := ms_cl_icmp(b, CL_UGE, idx_v, len_v)
+			emit_bounds_trap(b, rt, oob, FAULT_INDEX, idx_v, len_v)
+
+			elem_sz := type_layout(module, elem_ty).size.to_int()
+			off := ms_cl_binary(b, CL_IMUL, idx_v, ms_cl_iconst(b, CL_I64, elem_sz))
+			cx.vals[i] = ms_cl_binary(b, CL_IADD, cx.vals[a.to_int()], off)
+			return true
+		}
+
 		cx.vals[i] = emit_list_elem_ptr(
 			b,
 			module,

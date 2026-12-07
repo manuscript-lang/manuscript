@@ -37,14 +37,11 @@ static MsTy ptr_pointee(const MsTyTable *types, MsTy ty) {
   return is_raw_ptr(types, ty) ? ms_ty_args(types, ty)[0] : MS_TY_NONE;
 }
 
-/* A value C holds in memory: a sized number, Int, Float, Bool or a C pointer (`Ptr`/`ConstPtr`, optional or not). */
-static bool c_value(const Body *body, MsTy ty) {
+/* A scalar C value (sized number, Int, Float, Bool). */
+static bool c_scalar_value(const Body *body, MsTy ty) {
   static const char *const SCALARS[] = {"Int",    "Int8",   "Int16", "Int32",   "Int64", "UInt8",
                                         "UInt16", "UInt32", "UInt64", "Float", "Float32", "Float64", "Bool"};
   const MsTyTable *types = &body->program->types;
-  if (is_raw_ptr(types, ty) || is_nullable_ptr(types, ty)) {
-    return true;
-  }
   const MsSpan name = ms_names_span(body->program->names, ms_ty_row(types, ty)->id);
   for (size_t index = 0; index < MS_COUNT_OF(SCALARS); index++) {
     if (ms_span_is_text(name, SCALARS[index])) {
@@ -52,6 +49,47 @@ static bool c_value(const Body *body, MsTy ty) {
     }
   }
   return false;
+}
+
+/* Whether `ty` is a valid pointee behind `Ptr[T]` / `ConstPtr[T]`. */
+static bool c_ptr_target_ok(const Body *body, MsTy ty, uint32_t depth) {
+  if (depth > 16 || ty == MS_TY_NONE) {
+    return false;
+  }
+  const MsTyTable *types = &body->program->types;
+  if (ms_ty_is_invalid(types, ty) || ms_ty_kind(types, ty) == MS_TY_VARIABLE) {
+    return true;
+  }
+  if (is_raw_ptr(types, ty) || is_nullable_ptr(types, ty)) {
+    return c_ptr_target_ok(body, ptr_pointee(types, ty), depth + 1);
+  }
+  return c_scalar_value(body, ty) || body_is_c_struct(body, ty) || user_extern(body, ty) ||
+         ms_ty_is(types, ty, MS_BUILTIN_Void);
+}
+
+/* Whether a C pointer contains any nested non-null `Ptr[U]` / `ConstPtr[U]` at any depth. */
+static bool has_nested_nonnull_ptr(const MsTyTable *types, MsTy ty, uint32_t depth) {
+  if (depth > 16 || ty == MS_TY_NONE) {
+    return false;
+  }
+  const MsTy inner = ptr_pointee(types, ty);
+  if (inner == MS_TY_NONE) {
+    return false;
+  }
+  if (is_raw_ptr(types, inner)) {
+    return true;
+  }
+  return has_nested_nonnull_ptr(types, inner, depth + 1);
+}
+
+/* A value C holds in memory: a sized number, Int, Float, Bool or a C pointer (`Ptr`/`ConstPtr`, optional or not)
+ * pointing at a valid C type. */
+static bool c_value(const Body *body, MsTy ty) {
+  const MsTyTable *types = &body->program->types;
+  if (is_raw_ptr(types, ty) || is_nullable_ptr(types, ty)) {
+    return c_ptr_target_ok(body, ptr_pointee(types, ty), 0);
+  }
+  return c_scalar_value(body, ty);
 }
 
 bool body_is_c_struct(const Body *body, MsTy ty) {
@@ -107,7 +145,12 @@ static void report(Body *body, MsPos pos, MsStrBuild text) {
 }
 
 static void type_name(Body *body, MsStrBuild *out, MsTy ty) {
-  ms_strbuild_append(out, ms_names_span(body->program->names, ms_ty_row(&body->program->types, ty)->name));
+  const MsTyTable *types = &body->program->types;
+  if (is_raw_ptr(types, ty) || is_nullable_ptr(types, ty)) {
+    ms_ty_show(out, body->program->names, types, ty);
+    return;
+  }
+  ms_strbuild_append(out, ms_names_span(body->program->names, ms_ty_row(types, ty)->name));
 }
 
 /* Whether every case of the error alternative carries nothing, `code: Int`, `message: String`, or both. */
@@ -133,15 +176,23 @@ static bool reportable_error(Body *body, MsTy error) {
 
 static void check_nested_ptr(Body *body, MsPos pos, MsTy ty) {
   const MsTyTable *types = &body->program->types;
-  const MsTy inner = ptr_pointee(types, ty);
-  if (inner != MS_TY_NONE && is_raw_ptr(types, inner)) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "nested C pointer ");
-    ms_ty_show(&text, body->program->names, types, ty);
-    ms_strbuild_append_text(&text, " must be nullable; write ");
-    ms_ty_show(&text, body->program->names, types, inner);
-    ms_strbuild_append_text(&text, "? inside the pointer");
-    report(body, pos, text);
+  MsTy cur = ty;
+  for (uint32_t depth = 0; depth < 16; depth++) {
+    const MsTy inner = ptr_pointee(types, cur);
+    if (inner == MS_TY_NONE) {
+      return;
+    }
+    if (is_raw_ptr(types, inner)) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "nested C pointer ");
+      ms_ty_show(&text, body->program->names, types, ty);
+      ms_strbuild_append_text(&text, " must be nullable; write ");
+      ms_ty_show(&text, body->program->names, types, inner);
+      ms_strbuild_append_text(&text, "? inside the pointer");
+      report(body, pos, text);
+      return;
+    }
+    cur = inner;
   }
 }
 
@@ -366,7 +417,13 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
       ms_strbuild_append(&text, param_name);
       ms_strbuild_append_text(&text, " cannot be var; a native borrows its arguments");
       report(body, param->pos, text);
-    } else if (param->def != NULL && !ms_ty_is(types, ty, MS_BUILTIN_Nullable)) { /* a nullable's own default is implicit: its type is what fails */
+    } else if ((param->moving && (ty == MS_TY_NONE || ms_ty_kind(types, ty) != MS_TY_FUNCTION)) || param->holding) {
+      ms_strbuild_append_text(&text, "extern parameter ");
+      ms_strbuild_append(&text, param_name);
+      ms_strbuild_append_text(&text, param->moving ? " cannot be move; a native borrows its arguments"
+                                                   : " cannot be hold; a native borrows its arguments");
+      report(body, param->pos, text);
+    } else if (param->def != NULL && !param->implied_default) {
       ms_strbuild_append_text(&text, "extern parameter ");
       ms_strbuild_append(&text, param_name);
       ms_strbuild_append_text(&text, " cannot have a default; the native symbol takes every argument");
@@ -410,7 +467,8 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
 
 static bool c_pointee_ok(const Body *body, MsTy element) {
   const MsTyTable *types = &body->program->types;
-  return (c_value(body, element) && !is_raw_ptr(types, element)) || body_is_c_struct(body, element);
+  return (c_value(body, element) && !is_raw_ptr(types, element) && !has_nested_nonnull_ptr(types, element, 0)) ||
+         body_is_c_struct(body, element);
 }
 
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
@@ -579,7 +637,8 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
   if (is_list && arg_count >= 1 && ms_ty_is(types, arg_tys[0], MS_BUILTIN_List) &&
       ms_ty_arg_count(types, arg_tys[0]) == 1) {
     const MsTy elem = ms_ty_args(types, arg_tys[0])[0];
-    if (!holds_invalid(types, elem, 4) && (!c_value(body, elem) || is_raw_ptr(types, elem))) {
+    if (!holds_invalid(types, elem, 4) &&
+        (!c_value(body, elem) || is_raw_ptr(types, elem) || has_nested_nonnull_ptr(types, elem, 0))) {
       MsStrBuild text = ms_strbuild_new();
       ms_strbuild_append_text(&text, "`list_ptr` needs a List of C values (sized number, Int, Float, Bool, or nullable Ptr/ConstPtr), not ");
       ms_ty_show(&text, body->program->names, types, elem);
@@ -613,7 +672,7 @@ void body_check_c_construct(Body *body, MsPos pos, MsTy ty) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();
-  type_name(body, &text, ty);
+  ms_strbuild_append(&text, ms_names_span(body->program->names, ms_ty_row(&body->program->types, ty)->name));
   ms_strbuild_append_text(&text, " is a C pointer and has no constructor: an extern returns it, and null is a Ptr[T]?");
   report(body, pos, text);
 }
@@ -699,6 +758,35 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
   }
   (void)body_expr(body, callee->u.member.left, MS_TY_NONE);
   if (is_set) {
+    if (body_reports(body) && !body->quiet) {
+      const MsExpr *root = callee->u.member.left;
+      MsExpr *container = NULL;
+      MsExpr *key = NULL;
+      while (root != NULL) {
+        if (root->kind == MS_E_MEMBER) {
+          root = root->u.member.left;
+        } else if (ms_expr_index(root, &container, &key)) {
+          root = container;
+        } else {
+          break;
+        }
+      }
+      const MsLocal *local = root != NULL && root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
+      if (local == NULL || !local->is_var) {
+        MsStrBuild text = ms_strbuild_new();
+        if (local != NULL) {
+          const MsSpan lname = ms_names_span(body->program->names, local->name);
+          ms_strbuild_append_text(&text, "cannot assign through immutable binding ");
+          ms_strbuild_append(&text, lname);
+          ms_strbuild_append_text(&text, "; declare it with 'var ");
+          ms_strbuild_append(&text, lname);
+          ms_strbuild_append_text(&text, " = ...'");
+        } else {
+          ms_strbuild_append_text(&text, "cannot assign to element of a non-mutable fixed-size array");
+        }
+        report(body, call->pos, text);
+      }
+    }
     if (call->u.call.args.len >= 2) {
       (void)body_expect(body, call->u.call.args.ptr[0].value, body_primitive(body, MS_BUILTIN_Int), (MsSpan){0});
       (void)body_expect(body, call->u.call.args.ptr[1].value, elem, (MsSpan){0});
