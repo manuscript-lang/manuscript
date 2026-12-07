@@ -7827,6 +7827,7 @@ fn lower_one_func(
 
 	shared_back := lf.shared
 	lf.shared = LowerShared()
+	lf.func.owner_locals = lf.owner_locals.clone()
 
 	out_fn := lf.func
 	lf.func = mir_func_new("", false, 0, [], 0)

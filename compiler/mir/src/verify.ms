@@ -5,6 +5,7 @@ import (
 	MOP_BLOCK_PARAM,
 	MOP_BRIF,
 	MOP_CALL,
+	MOP_DROP,
 	MOP_JMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -43,6 +44,26 @@ export fn verify_mir(module MirModule) List[String] {
 		}
 
 		loc_count := f.local_types.length()
+
+		for b_idx in 0..blk_count {
+			for inst in f.blocks[b_idx].insts {
+				if f.ops[inst.to_int()] != MOP_DROP { continue }
+
+				lid := f.a[inst.to_int()].to_int()
+
+				// An assignment to a `var` parameter drops the value it overwrites.
+				is_var_param := lid < f.param_is_var.length() and f.param_is_var[lid]
+				if (
+					lid < f.owner_locals.length()
+					and not f.owner_locals[lid]
+					and not is_var_param
+				) {
+					errors.append(
+						f"{f.name}: bb{b_idx} drops local {lid}, which is a view or a copy and owns nothing"
+					)
+				}
+			}
+		}
 
 		for b_idx in 0..blk_count {
 			blk := f.blocks[b_idx]
