@@ -23,12 +23,12 @@ typedef struct MsArchiveEntry {
 
 /* ms-sig: msstd_archive_pack(entries: *const VecVal, format: i64, has_max: HasRaw, max: i64, out: *mut
  * VecVal)
- * -> u8 @domain=archive */
+ * -> u8 */
 uint8_t msstd_archive_pack(const MsBytes *entries, int64_t format, uint8_t has_max, int64_t max,
                            MsBytes *out);
 /* ms-sig: msstd_archive_unpack(data: *const VecVal, format: i64, has_entries: HasRaw,
  * max_entries: i64, has_entry_bytes: HasRaw, max_entry_bytes: i64, has_total: HasRaw, max_total_bytes: i64, out: *mut
- * VecVal) -> u8 @domain=archive */
+ * VecVal) -> u8 */
 uint8_t msstd_archive_unpack(const MsBytes *data, int64_t format,
                              uint8_t has_entries, int64_t max_entries, uint8_t has_entry_bytes,
                              int64_t max_entry_bytes, uint8_t has_total, int64_t max_total_bytes,

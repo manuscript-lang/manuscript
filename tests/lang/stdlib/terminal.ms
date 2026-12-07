@@ -20,7 +20,7 @@ test "redirected streams report no terminal and refuse raw mode" {
 			return fail("raw mode on redirected input")
 		}
 		error(cause) => {
-			expect_equal(cause, Error("terminal: not a terminal", kind: "ENOTTY"))?
+			expect_equal(cause, Error("not a terminal", kind: "ENOTTY"))?
 		}
 	}
 }

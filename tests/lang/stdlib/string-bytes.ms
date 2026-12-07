@@ -38,10 +38,10 @@ test "repeat is plain text and clamps nonpositive counts" {
 	expect_equal("a,,b".split(","), ["a", "", "b"])?
 	expect_equal(" \té \n".trim(), "é")?
 
-	invalid String! := error(Error("string: invalid input", kind: "EINVAL"))
+	invalid String! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal("a".normalize("invalid"), invalid)?
 
-	scalar_error String! := error(Error("string: invalid input", kind: "EINVAL"))
+	scalar_error String! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(from_scalars([55296]), scalar_error)?
 }
 
@@ -54,7 +54,7 @@ test "bytes copy slice search and UTF8 validation" {
 	expect_equal(data.slice(1, 3).get(), Bytes([1, 255]))?
 	expect_equal(data.slice(-3, -1).get(), Bytes([1, 255]))?
 
-	byte_range Bytes! := error(Error("binary: value out of range", kind: "ERANGE"))
+	byte_range Bytes! := error(Error("value out of range", kind: "ERANGE"))
 	expect_equal(data.slice(1, 10), byte_range)?
 	expect_equal(data.slice(-10, 2), byte_range)?
 	expect_equal(data.reversed(), Bytes([1, 255, 1, 0]))?
@@ -255,7 +255,7 @@ test "list slice errors name the values that failed" {
 	cause := r.err()
 	expect_equal(
 		cause.message.starts_with(
-			"collection: value out of range: slice(1, 10) of a list with 3 items"
+			"value out of range: slice(1, 10) of a list with 3 items"
 		),
 		true,
 	)?

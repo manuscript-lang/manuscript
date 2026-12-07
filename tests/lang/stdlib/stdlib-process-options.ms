@@ -53,7 +53,7 @@ test "spawn accepts cwd and env and reports the peak resident set after wait" {
 }
 
 test "bad cwd and variable names are rejected" {
-	invalid CommandOutput! := error(Error("process: invalid input", kind: "EINVAL"))
+	invalid CommandOutput! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(
 		run(shell(), print_cwd(), RunOptions(env: {"A=B": "x"})).wait(),
 		invalid,
@@ -61,10 +61,7 @@ test "bad cwd and variable names are rejected" {
 
 	missing := run(shell(), print_cwd(), RunOptions(cwd: "/definitely/not/here")).wait().err()
 	expect_equal(missing.kind, "ENOENT")?
-	expect_equal(
-		missing.message,
-		"process: not found: working directory /definitely/not/here",
-	)?
+	expect_equal(missing.message, "not found: working directory /definitely/not/here")?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

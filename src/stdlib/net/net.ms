@@ -132,7 +132,7 @@ fn ConnectionInfo.tls_info() TlsInfo! {
 	info := self.tls
 	if info != null { return ok(info.clone()) }
 
-	return error(Error("network: invalid input", kind: "EINVAL"))
+	return error(Error("invalid input", kind: "EINVAL"))
 }
 
 /*
@@ -192,7 +192,7 @@ export fn start_tls(
 	timeout Duration? = null,
 ) Connection! {
 	if options.server_name.is_empty() {
-		return error(Error("network: invalid input", kind: "EINVAL"))
+		return error(Error("invalid input", kind: "EINVAL"))
 	}
 
 	upgraded := msstd_net_connection_start_tls(plain.native, options, timeout)?
@@ -357,7 +357,7 @@ fn move PendingConnection.close() Void! {
 // Turns the pending connection into a `Connection` owned by the calling thread.
 // Adopting twice returns EBADF.
 fn var PendingConnection.adopt() Connection! {
-	if self.raw < 0 { return error(Error("network: closed", kind: "EBADF")) }
+	if self.raw < 0 { return error(Error("closed", kind: "EBADF")) }
 
 	raw := self.raw
 	self.raw = -1
@@ -405,7 +405,7 @@ fn Network.connect(
 
 	if options != null {
 		if options.server_name.is_empty() {
-			return error(Error("network: invalid input", kind: "EINVAL"))
+			return error(Error("invalid input", kind: "EINVAL"))
 		}
 		return ok(
 			connection(

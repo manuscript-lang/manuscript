@@ -442,7 +442,7 @@ int64_t msrt_pipe_new(int64_t capacity) {
   const size_t index = registry_take();
   PipeCell *cell = index == SIZE_MAX ? NULL : cell_at(index);
   if (cell == NULL) {
-    fault_text("pipe: too many pipes are open at once");
+    fault_text("too many pipes are open at once");
     return 0;
   }
   ms_spin_lock(&cell->lock);
@@ -537,7 +537,7 @@ int64_t msrt_pipe_read(int64_t pipe) {
   }
   if (atomic_load_explicit(&cell->waiting, memory_order_acquire) != 0) {
     cell_unlock(cell);
-    fault_text("pipe: a read is already waiting");
+    fault_text("a read is already waiting");
     ms_promise_io_done(id); /* a posted fault: the caller leaves, and the promise ends empty */
     return id;
   }

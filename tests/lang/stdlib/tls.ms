@@ -59,7 +59,7 @@ test "TLS certificate parsing verification hostname and expiration" {
 			)
 		)?
 	)
-	failed Void! := error(Error("TLS: authentication failed", kind: "EAUTH"))
+	failed Void! := error(Error("authentication failed", kind: "EAUTH"))
 	expect_false(
 		(
 			verify_certificates(
@@ -85,12 +85,10 @@ test "TLS certificate parsing verification hostname and expiration" {
 }
 
 test "TLS rejects malformed PEM and certificate budgets" {
-	invalid List[CertificateInfo]! := error(Error("TLS: invalid data", kind: "EBADMSG"))
+	invalid List[CertificateInfo]! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(parse_certificates(pem: "not PEM"), invalid)?
 
-	limited List[CertificateInfo]! := error(
-		Error("TLS: limit exceeded", kind: "EOVERFLOW")
-	)
+	limited List[CertificateInfo]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(parse_certificates(pem: certificate(), max_certificates: 0), limited)?
 }
 

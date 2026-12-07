@@ -28,14 +28,14 @@ test "encoding known vectors and exact output limits" {
 test "encoding rejects malformed data and invalid budgets" {
 	for text in ["Zh==", "Zg=", "Zg==\n", "_w=="] {
 		actual := base64_decode(text, url_safe: false)
-		expected Bytes! := error(Error("encoding: invalid data", kind: "EBADMSG"))
+		expected Bytes! := error(Error("invalid data", kind: "EBADMSG"))
 		expect_equal(actual, expected)?
 	}
 
-	limited Bytes! := error(Error("encoding: limit exceeded", kind: "EOVERFLOW"))
+	limited Bytes! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(hex_decode("00ff", 1), limited)?
 
-	invalid Bytes! := error(Error("encoding: invalid input", kind: "EINVAL"))
+	invalid Bytes! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(hex_decode("", -1), invalid)?
 }
 
@@ -45,12 +45,12 @@ test "UTF-16 encodes surrogate pairs in either byte order" {
 	expect_equal(utf16_decode(Bytes([97, 0, 172, 32, 61, 216, 0, 222]))?, "a€😀")?
 	expect_equal(utf16_decode(Bytes([0, 97]), little_endian: false)?, "a")?
 
-	invalid String! := error(Error("encoding: invalid data", kind: "EBADMSG"))
+	invalid String! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(utf16_decode(Bytes([97])), invalid)?
 	expect_equal(utf16_decode(Bytes([61, 216])), invalid)?
 	expect_equal(utf16_decode(Bytes([0, 222])), invalid)?
 
-	limited String! := error(Error("encoding: limit exceeded", kind: "EOVERFLOW"))
+	limited String! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(utf16_decode(Bytes([172, 32]), max_bytes: 2), limited)?
 }
 
@@ -58,13 +58,13 @@ test "Latin-1 and ASCII are strict single-byte encodings" {
 	expect_equal(latin1_encode("é")?, Bytes([233]))?
 	expect_equal(latin1_decode(Bytes([233, 65])), "éA")?
 
-	invalid_encode Bytes! := error(Error("encoding: invalid data", kind: "EBADMSG"))
+	invalid_encode Bytes! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(latin1_encode("€"), invalid_encode)?
 	expect_equal(ascii_encode("Hi")?, Bytes([72, 105]))?
 	expect_equal(ascii_encode("é"), invalid_encode)?
 	expect_equal(ascii_decode(Bytes([72, 105]))?, "Hi")?
 
-	invalid_decode String! := error(Error("encoding: invalid data", kind: "EBADMSG"))
+	invalid_decode String! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(ascii_decode(Bytes([200])), invalid_decode)?
 }
 // expect-exit: 0

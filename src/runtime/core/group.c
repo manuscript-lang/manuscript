@@ -64,7 +64,7 @@ static Group *find_group(int64_t id) {
 static Group *group_of(int64_t id) {
   Group *const group = find_group(id);
   if (group == NULL) {
-    fail("promise: no such wait group");
+    fail("no such wait group");
   }
   return group;
 }
@@ -226,7 +226,7 @@ int64_t ms_group_next(int64_t group_id) {
     }
     const uint64_t token = ms_token_new(group->elsewhere != 0 ? MS_TOKEN_REMOTE : 0);
     if (token == 0) {
-      fail("promise: out of wait tokens");
+      fail("out of wait tokens");
       return 0;
     }
     group->token = token;

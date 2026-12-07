@@ -139,11 +139,11 @@ fn Zone.offset_for_local(local Int) Int {
 }
 
 fn bad_zone() Error {
-	return Error("time: invalid zone data", kind: "EBADMSG")
+	return Error("invalid zone data", kind: "EBADMSG")
 }
 
 fn unknown_zone() Error {
-	return Error("time: unknown zone", kind: "EINVAL")
+	return Error("unknown zone", kind: "EINVAL")
 }
 
 // Division and remainder that round toward negative infinity.

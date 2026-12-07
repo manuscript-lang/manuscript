@@ -188,7 +188,7 @@ fn host_windows() Bool {
 }
 
 fn invalid_input() Error {
-	return Error("path: invalid input", kind: "EINVAL")
+	return Error("invalid input", kind: "EINVAL")
 }
 
 fn is_letter(text String) Bool {

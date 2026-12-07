@@ -204,16 +204,12 @@ fn nanos(limit Duration?) Int {
 // Internal: the error that a `wait` reports when it produced no result, from the
 // runtime outcome code of the promise `id`.
 fn outcome(id, code Int) Error {
-	if code == 2 { return Error("promise: timed out", kind: "ETIMEDOUT") }
-	if code == 3 { return Error("promise: cancelled", kind: "ECANCELED") }
-	if code == 4 { return Error("promise: the result was already taken", kind: "EBADF") }
+	if code == 2 { return Error("timed out", kind: "ETIMEDOUT") }
+	if code == 3 { return Error("cancelled", kind: "ECANCELED") }
+	if code == 4 { return Error("the result was already taken", kind: "EBADF") }
 
 	report := msrt_promise_fault_report(id)
-	return Error(
-		"promise: fault: " + report,
-		kind: "EIO",
-		details: {"report": report.clone()},
-	)
+	return Error("fault: " + report, kind: "EIO", details: {"report": report.clone()})
 }
 
 // Internal: applies `options` to the promise `id`.
@@ -346,7 +342,7 @@ fn first_failure[T](
 		}
 	}
 
-	return Error("promise: cancelled")
+	return Error("cancelled")
 }
 
 // Internal: the results of `msrt_promise_run_watched`: nothing ran, a promise ran, or
@@ -456,7 +452,7 @@ export fn wait_all[T](move promises List[Promise[T]]) List[T]! {
 // error.
 export fn wait_first[T](move promises List[Promise[T]]) T! {
 	var pending = promises
-	if pending.is_empty() { return error(Error("promise: nothing to wait for")) }
+	if pending.is_empty() { return error(Error("nothing to wait for")) }
 
 	var ids = pending.map(p => p.id)
 	which := msrt_promise_wait_any(ids, -1)

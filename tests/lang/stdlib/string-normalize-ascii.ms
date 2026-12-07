@@ -15,23 +15,17 @@ test "ASCII normalization is identical under every form and byte budget" {
 			if length > 0 {
 				expect_equal(
 					text.normalize(form, length - 1).err(),
-					Error(
-						"string: limit exceeded",
-						kind: "EOVERFLOW",
-					),
+					Error("limit exceeded", kind: "EOVERFLOW"),
 				)?
 				expect_equal(
 					text.normalize(form, 0).err(),
-					Error(
-						"string: limit exceeded",
-						kind: "EOVERFLOW",
-					),
+					Error("limit exceeded", kind: "EOVERFLOW"),
 				)?
 			}
 
 			expect_equal(
 				text.normalize(form, -1).err(),
-				Error("string: invalid input", kind: "EINVAL"),
+				Error("invalid input", kind: "EINVAL"),
 			)?
 		}
 	}

@@ -108,12 +108,12 @@ test "timestamp methods and expected range failures" {
 	maximum := timestamp(253402300799, 999999999)?
 	shifted := maximum.shift(nanoseconds(1))
 	expect_false(shifted.is_ok())?
-	expect_equal(shifted.err(), Error("time: value out of range", kind: "ERANGE"))?
+	expect_equal(shifted.err(), Error("value out of range", kind: "ERANGE"))?
 
 	minimum := timestamp(-62135596800, 0)?
 	difference := maximum.difference(minimum)
 	expect_false(difference.is_ok())?
-	expect_equal(difference.err(), Error("time: value out of range", kind: "ERANGE"))?
+	expect_equal(difference.err(), Error("value out of range", kind: "ERANGE"))?
 	expect_equal(maximum.compare(minimum), 1)?
 
 	now := now()

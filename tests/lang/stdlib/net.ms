@@ -38,9 +38,7 @@ test "TCP loopback writes reads half close and EOF" {
 	client.output.write("hello".to_bytes())?
 	client.output.flush()?
 	expect_equal(
-		(within(server.input, 2.seconds())?) or panic(
-			"called get() on null"
-		),
+		(within(server.input, 2.seconds())?) or panic("called get() on null"),
 		"hello".to_bytes(),
 	)?
 	expect_equal(server.info.peer_address, client.info.local_address)?
@@ -89,9 +87,7 @@ test "closing the input leaves the output open and closing both ends the connect
 	client.output.write("still open".to_bytes())?
 	client.output.flush()?
 	expect_equal(
-		(within(server.input, 2.seconds())?) or panic(
-			"called get() on null"
-		),
+		(within(server.input, 2.seconds())?) or panic("called get() on null"),
 		"still open".to_bytes(),
 	)?
 
@@ -109,13 +105,10 @@ test "host names resolve whatever their case" {
 }
 
 test "an empty Unix socket path is invalid input" {
-	expect_equal(
-		expect_error(listen_unix(""))?,
-		Error("network: invalid input", kind: "EINVAL"),
-	)?
+	expect_equal(expect_error(listen_unix(""))?, Error("invalid input", kind: "EINVAL"))?
 	expect_equal(
 		expect_error(connect_unix("", timeout: 1.seconds()).wait())?,
-		Error("network: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 }
 
@@ -124,10 +117,7 @@ test "UDP loopback preserves datagram data and sender" {
 	var sender = bind_datagram("127.0.0.1:0")?
 	sender.output.write(Datagram("packet".to_bytes(), receiver.address.clone()))?
 
-	packet := (
-		(within(receiver.input, 2.seconds())?)
-		or panic("called get() on null")
-	)
+	packet := ((within(receiver.input, 2.seconds())?) or panic("called get() on null"))
 	expect_false(
 		(packet.data != "packet".to_bytes() or packet.address != sender.address)
 	)?
@@ -140,7 +130,7 @@ test "network restriction denies admission and close rejects acquisitions" {
 	expect_false(
 		(
 			(expect_error(scoped.listen("127.0.0.1:0"))?) != Error(
-				"network: permission denied",
+				"permission denied",
 				kind: "EACCES",
 			)
 		)
@@ -156,7 +146,7 @@ test "network restriction denies admission and close rejects acquisitions" {
 						timeout: 1.seconds(),
 					)
 				)?
-			) != Error("network: resource is closed", kind: "EBADF")
+			) != Error("resource is closed", kind: "EBADF")
 		)
 	)?
 }
@@ -172,7 +162,7 @@ test "typed addresses preserve normalization and reject zones" {
 fn expect_ip_error(input String) Void! {
 	expect_equal(
 		(expect_error(parse_ip(input))?),
-		Error("network: invalid data", kind: "EBADMSG"),
+		Error("invalid data", kind: "EBADMSG"),
 	)?
 }
 
@@ -220,10 +210,7 @@ test "a promise reads a connection it owns" {
 // Answers one DNS query with a single MX record: preference 10, exchange
 // mail.example.test.
 fn answer_mx(var served DatagramSocket) Int! {
-	query := (
-		(within(served.input, 2.seconds())?)
-		or panic("called get() on null")
-	)
+	query := ((within(served.input, 2.seconds())?) or panic("called get() on null"))
 	question := (query.data.slice(12, query.data.length())).get_or(Bytes([]))
 	header := Bytes(
 		[query.data.get(0), query.data.get(1), 129, 128, 0, 1, 0, 1, 0, 0, 0, 0]
@@ -279,9 +266,7 @@ test "an empty host listens on every interface, with or without IPv6" {
 	client.output.write("hi".to_bytes())?
 	client.output.flush()?
 	expect_equal(
-		(within(server.input, 2.seconds())?) or panic(
-			"called get() on null"
-		),
+		(within(server.input, 2.seconds())?) or panic("called get() on null"),
 		"hi".to_bytes(),
 	)?
 	listener.close()?

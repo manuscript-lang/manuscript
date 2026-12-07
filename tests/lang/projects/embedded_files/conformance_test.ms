@@ -34,7 +34,7 @@ test "missing embedded files report NotFound" {
 	(
 		expect_equal(
 			expect_error(files().read("nope.txt", null))?,
-			Error("filesystem: file or directory not found", kind: "ENOENT"),
+			Error("file or directory not found", kind: "ENOENT"),
 		)?
 	)
 }
@@ -44,19 +44,19 @@ test "embedded trees respect read limits and directories" {
 	(
 		expect_equal(
 			expect_error(tree.read("data.bin", 10))?,
-			Error("filesystem: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(tree.read("nested", null))?,
-			Error("filesystem: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(tree.children("hello.txt", null))?,
-			Error("filesystem: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 }

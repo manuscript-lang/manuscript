@@ -16,7 +16,7 @@ type ClosedFile {
 }
 
 fn ClosedFile.read(max_bytes Int?) Bytes?! {
-	return error(Error("I/O: resource is closed", kind: "EBADF"))
+	return error(Error("resource is closed", kind: "EBADF"))
 }
 
 fn ClosedFile.close() Void {
@@ -28,7 +28,7 @@ test "contract-valued cleanup" {
 	file := opened
 	read := file.read(1)
 	expect_false(read.is_ok())?
-	expect_equal(read.err(), Error("I/O: resource is closed", kind: "EBADF"))?
+	expect_equal(read.err(), Error("resource is closed", kind: "EBADF"))?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

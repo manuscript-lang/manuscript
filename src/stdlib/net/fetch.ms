@@ -188,7 +188,7 @@ fn drain(move body RawResponse, options FetchOptions, started Instant) FetchResp
 	metadata := open.metadata()
 	whole := open.read_all().map_error(cause => read_failure(cause, options, started))?
 	if limit_exceeded(whole.length(), options.max_response_bytes) {
-		return error(Error("HTTP: limit exceeded", kind: "EOVERFLOW"))
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
 	return ok(FetchResponse(head: metadata, body: whole))
@@ -198,7 +198,7 @@ fn drain(move body RawResponse, options FetchOptions, started Instant) FetchResp
 // passed.
 fn read_failure(cause Error, options FetchOptions, started Instant) Error {
 	if expired(started, options.timeout) {
-		return Error("HTTP: operation timed out", kind: "ETIMEDOUT")
+		return Error("operation timed out", kind: "ETIMEDOUT")
 	}
 	return cause.clone()
 }

@@ -795,7 +795,7 @@ fn BigInt.pow_mod(exponent, modulus BigInt) BigInt! {
 // modulus 1 gives zero. Variable-time; unsuitable for secret operands.
 fn BigInt.inverse_mod(modulus BigInt) BigInt?! {
 	if modulus.sign() <= 0 {
-		return error(Error("big integer: invalid input", kind: "EINVAL"))
+		return error(Error("invalid input", kind: "EINVAL"))
 	}
 	return ok(msstd_bigint_inverse_mod(self, modulus))
 }
@@ -974,7 +974,7 @@ export fn parse_big_int(text String, radix Int = 10, max_digits Int? = null) Big
 // Returns n! for a non-negative n; a negative n returns EINVAL. Work and result size
 // grow quickly with n.
 export fn factorial(n Int) BigInt! {
-	if n < 0 { return error(Error("big integer: invalid input", kind: "EINVAL")) }
+	if n < 0 { return error(Error("invalid input", kind: "EINVAL")) }
 	if n < 2 { return ok(msstd_bigint_from_int(1)) }
 
 	return ok(range_product(2, n))
@@ -999,7 +999,7 @@ fn range_product(low, high Int) BigInt {
 // negative n or k returns EINVAL.
 export fn binomial(n, k Int) BigInt! {
 	if n < 0 or k < 0 {
-		return error(Error("big integer: invalid input", kind: "EINVAL"))
+		return error(Error("invalid input", kind: "EINVAL"))
 	}
 	if k > n { return ok(msstd_bigint_from_int(0)) }
 
@@ -1123,7 +1123,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 	one := msstd_bigint_from_int(1)
 	two := msstd_bigint_from_int(2)
 	if modulus.compare(msstd_bigint_from_int(3)) < 0 or bigint_is_even(modulus) {
-		return error(Error("big integer: invalid input", kind: "EINVAL"))
+		return error(Error("invalid input", kind: "EINVAL"))
 	}
 
 	var target = value % modulus
@@ -1164,7 +1164,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 
 			// A prime gives only +1 or -1 here; any other value proves compositeness.
 			if criterion.compare(one) != 0 {
-				return error(Error("big integer: invalid input", kind: "EINVAL"))
+				return error(Error("invalid input", kind: "EINVAL"))
 			}
 
 			non_residue += one
@@ -1185,7 +1185,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 			}
 
 			if i == 0 or i >= m {
-				return error(Error("big integer: invalid input", kind: "EINVAL"))
+				return error(Error("invalid input", kind: "EINVAL"))
 			}
 
 			b := bigint_square_times(c, m - i - 1, modulus)
@@ -1197,7 +1197,7 @@ fn bigint_mod_sqrt(value, modulus BigInt) BigInt?! {
 	}
 
 	if (root * root % modulus).compare(target) != 0 {
-		return error(Error("big integer: invalid input", kind: "EINVAL"))
+		return error(Error("invalid input", kind: "EINVAL"))
 	}
 
 	return ok(root)

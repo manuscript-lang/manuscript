@@ -58,17 +58,15 @@ test "typed compression preserves bytes limits and errors" {
 			expect_equal((decompress(encoded, format)?), data)?
 			expect_equal((decompress(encoded, format, data.length())?), data)?
 
-			limited Bytes! := error(
-				Error("compression: limit exceeded", kind: "EOVERFLOW")
-			)
+			limited Bytes! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 			expect_equal(decompress(encoded, format, data.length() - 1), limited)?
 		}
 
-		invalid Bytes! := error(Error("compression: invalid input", kind: "EINVAL"))
+		invalid Bytes! := error(Error("invalid input", kind: "EINVAL"))
 		expect_equal(compress(data, format, CompressOptions(level: -1)), invalid)?
 		expect_equal(compress(data, format, CompressOptions(max_bytes: -1)), invalid)?
 
-		zero Bytes! := error(Error("compression: limit exceeded", kind: "EOVERFLOW"))
+		zero Bytes! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 		expect_equal(compress(data, format, CompressOptions(max_bytes: 0)), zero)?
 	}
 
@@ -76,7 +74,7 @@ test "typed compression preserves bytes limits and errors" {
 	decoder := decompress
 	expect_equal((decoder(encoded, CompressionFormat.Gzip)?), data)?
 
-	malformed Bytes! := error(Error("compression: invalid data", kind: "EBADMSG"))
+	malformed Bytes! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(decompress(data, CompressionFormat.Gzip), malformed)?
 }
 
@@ -88,12 +86,10 @@ test "typed archives retain entry limits and validation" {
 		expect_equal((unpack(encoded, format)?), entries)?
 		expect_equal((unpack(encoded, format, ArchiveOptions())?), entries)?
 
-		limited List[ArchiveEntry]! := error(
-			Error("archive: limit exceeded", kind: "EOVERFLOW")
-		)
+		limited List[ArchiveEntry]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 		expect_equal(unpack(encoded, format, ArchiveOptions(max_entries: 0)), limited)?
 
-		invalid Bytes! := error(Error("archive: invalid input", kind: "EINVAL"))
+		invalid Bytes! := error(Error("invalid input", kind: "EINVAL"))
 		expect_equal(
 			pack([ArchiveEntry("../escape", "".to_bytes(), false)], format),
 			invalid,

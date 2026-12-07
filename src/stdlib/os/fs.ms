@@ -788,11 +788,11 @@ fn move WritePermit.close() Void! {
 }
 
 fn already_exists() Error {
-	return Error("filesystem: already exists", kind: "EEXIST")
+	return Error("already exists", kind: "EEXIST")
 }
 
 fn invalid_input() Error {
-	return Error("filesystem: invalid input", kind: "EINVAL")
+	return Error("invalid input", kind: "EINVAL")
 }
 
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`

@@ -547,7 +547,7 @@ MS_NODISCARD static bool append_reason(JsonBuffer *out, const JsonNode *node, ui
 /* `JSON: invalid data: at $.items[0].count: expected Int, found string` for the recorded rejection under
  * `root`, else `JSON: invalid data`. */
 void msstd_json_mismatch_text(const void *d, uint32_t root, MsString *out) {
-  static const char plain[] = "JSON: invalid data";
+  static const char plain[] = "invalid data";
   const JsonDoc *doc = d;
   const Mismatch *record = &doc->mismatch;
   JsonBuffer text = {.limit = MS_STRING_MAX_LENGTH};

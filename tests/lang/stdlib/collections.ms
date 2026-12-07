@@ -180,7 +180,7 @@ test "for over range counts without a list" {
 }
 
 test "huge sizes return LimitExceeded instead of exhausting memory" {
-	limited List[Int]! := error(Error("collection: limit exceeded", kind: "EOVERFLOW"))
+	limited List[Int]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(filled(1, 9223372036854775807), limited)?
 	expect_equal(filled(1, 4611686018427387904, 9223372036854775807), limited)?
 }

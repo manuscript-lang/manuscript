@@ -9,7 +9,7 @@ import (
 interface ListMutation {
 	var fn reverse() Void
 	fn reversed() List[Int]
-	var fn set(index Int, value Int) Void
+	var fn set(index, value Int) Void
 	var fn remove(index Int) Void
 	var fn append(value Int) Void
 }
@@ -26,7 +26,7 @@ fn ListAdapter.reversed() List[Int] {
 	return self.items.reversed()
 }
 
-fn var ListAdapter.set(index Int, value Int) Void {
+fn var ListAdapter.set(index, value Int) Void {
 	self.items.set(index, value)
 }
 
@@ -61,14 +61,14 @@ fn SetAdapter.values() List[Int] {
 }
 
 interface RegexReplacement {
-	fn replace_all(text String, replacement String, max_bytes Int?) String!
+	fn replace_all(text, replacement String, max_bytes Int?) String!
 }
 
 type RegexAdapter {
 	pattern Regex
 }
 
-fn RegexAdapter.replace_all(text String, replacement String, max_bytes Int?) String! {
+fn RegexAdapter.replace_all(text, replacement String, max_bytes Int?) String! {
 	return self.pattern.replace_all(text, replacement, max_bytes)
 }
 
@@ -128,14 +128,14 @@ test "set names mutate in place keep order and no-op membership" {
 }
 
 interface FirstReplacement {
-	fn replace_first(old String, new String) String
+	fn replace_first(old, new String) String
 }
 
 type TextAdapter {
 	text String
 }
 
-fn TextAdapter.replace_first(old String, new String) String {
+fn TextAdapter.replace_first(old, new String) String {
 	return self.text.replace_first(old, new)
 }
 
@@ -191,10 +191,8 @@ test "regex replace_all preserves literal text and exact output budgets" {
 	expect_equal((all(replacement: "$1", "aa")?), "$1$1")?
 	expect_equal((pattern.replace_all("aa", "é", 4)?), "éé")?
 
-	limited String! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
-	)
-	invalid String! := error(Error("regular expression: invalid input", kind: "EINVAL"))
+	limited String! := error(Error("limit exceeded", kind: "EOVERFLOW"))
+	invalid String! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(pattern.replace_all("aa", "é", 3), limited)?
 	expect_equal(all("a", "", -1), invalid)?
 	expect_equal((all("a", "", 0)?), "")?

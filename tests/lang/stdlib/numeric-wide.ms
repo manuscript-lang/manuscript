@@ -108,8 +108,8 @@ test "wide division distinguishes invalid divisor and quotient overflow" {
 	expect_equal(division.quotient, largest)?
 	expect_equal(division.remainder, 2)?
 
-	invalid WordDivision! := error(Error("number: invalid input", kind: "EINVAL"))
-	overflow WordDivision! := error(Error("number: value out of range", kind: "ERANGE"))
+	invalid WordDivision! := error(Error("invalid input", kind: "EINVAL"))
+	overflow WordDivision! := error(Error("value out of range", kind: "ERANGE"))
 	expect_equal(divide_wide(0, 0, 0), invalid)?
 	expect_equal(divide_wide(largest, largest, 0), invalid)?
 	expect_equal(divide_wide(3, 0, 3), overflow)?
@@ -117,7 +117,7 @@ test "wide division distinguishes invalid divisor and quotient overflow" {
 	expect_equal((remainder_wide(3, 5, 3)?), 2)?
 	expect_equal((remainder_wide(largest, largest, largest)?), 0)?
 
-	invalid_remainder UInt64! := error(Error("number: invalid input", kind: "EINVAL"))
+	invalid_remainder UInt64! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(remainder_wide(largest, largest, 0), invalid_remainder)?
 }
 
@@ -261,7 +261,7 @@ test "modular inverse distinguishes absence invalid modulus and the unit modulus
 		)
 	}
 
-	invalid BigInt?! := error(Error("big integer: invalid input", kind: "EINVAL"))
+	invalid BigInt?! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(big_int_of_int(2).inverse_mod(big_int_of_int(0)), invalid)?
 	expect_equal(big_int_of_int(2).inverse_mod(big_int_of_int(-7)), invalid)?
 }

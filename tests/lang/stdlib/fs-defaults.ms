@@ -18,7 +18,7 @@ import (
 fn expect_limit(outcome Void!) Void! {
 	cause := expect_error(outcome)?
 	expect_equal(cause.kind, "EOVERFLOW")?
-	if not cause.message.starts_with("filesystem: limit exceeded") {
+	if not cause.message.starts_with("limit exceeded") {
 		return error(Error(f"wrong limit message: {cause.message}"))
 	}
 }
@@ -168,7 +168,7 @@ test "filesystem tree copies default to no replacement with distinct budgets" {
 		)?
 	)
 
-	invalid Void! := error(Error("filesystem: invalid input", kind: "EINVAL"))
+	invalid Void! := error(Error("invalid input", kind: "EINVAL"))
 	(
 		expect_equal(
 			copy(

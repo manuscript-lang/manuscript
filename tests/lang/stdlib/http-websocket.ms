@@ -133,7 +133,7 @@ test "HTTP buffered and streaming clients call a Manuscript handler" {
 	expect_true((expect_ok(body.body.next())?) == null)?
 	client.close()?
 
-	_limited Void! := error(Error("HTTP: limit exceeded", kind: "EOVERFLOW"))
+	_limited Void! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 
 	match request(
 		method: HttpMethod.Get,
@@ -146,7 +146,7 @@ test "HTTP buffered and streaming clients call a Manuscript handler" {
 	) {
 		ok(_) => return fail("HTTP output budget ignored")
 		error(cause) => {
-			expect_equal(cause, Error("network: limit exceeded", kind: "EOVERFLOW"))?
+			expect_equal(cause, Error("limit exceeded", kind: "EOVERFLOW"))?
 		}
 	}
 }
@@ -315,7 +315,7 @@ test "HTTP requests reject an empty method" {
 	) {
 		ok(_) => return fail("empty method accepted")
 		error(cause) => {
-			expect_equal(cause, Error("network: invalid input", kind: "EINVAL"))?
+			expect_equal(cause, Error("invalid input", kind: "EINVAL"))?
 		}
 	}
 }

@@ -55,7 +55,7 @@ test "process environment reflects live changes" {
 }
 
 test "subprocess validation returns expected domain errors" {
-	invalid CommandOutput! := error(Error("process: invalid input", kind: "EINVAL"))
+	invalid CommandOutput! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(run("", [], RunOptions(input: "".to_bytes())).wait(), invalid)?
 
 	missing := run(
@@ -66,7 +66,7 @@ test "subprocess validation returns expected domain errors" {
 	expect_equal(missing.err().kind, "ENOENT")?
 	expect_equal(
 		missing.err().message,
-		"process: not found: manuscript-nonexistent-command-stdlib",
+		"not found: manuscript-nonexistent-command-stdlib",
 	)?
 }
 

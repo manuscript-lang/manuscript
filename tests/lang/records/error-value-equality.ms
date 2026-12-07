@@ -28,9 +28,11 @@ test "a set compares by contents, whatever its order" {
 	var left = Set[Int]()
 	left.add(1)
 	left.add(2)
+
 	var same = Set[Int]()
 	same.add(2)
 	same.add(1)
+
 	var other = Set[Int]()
 	other.add(1)
 	expect_true(left == same)?
@@ -52,7 +54,7 @@ test "results hold errors that compare by message, kind and details" {
 
 test "a failed native names its subject in the message" {
 	failed := parse_int("+", 10)
-	expect_equal(failed.err().message, "number: invalid data")?
+	expect_equal(failed.err().message, "invalid data")?
 	expect_equal(failed.err().kind, "EBADMSG")?
 }
 // expect-exit: 0

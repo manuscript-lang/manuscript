@@ -168,7 +168,7 @@ bool ms_child_spawn(MsChild *child, const MsCommand *command, const int64_t mode
     stdio[stream] = (uv_stdio_container_t){.flags = UV_IGNORE};
     if (modes[stream] == MS_STDIO_PIPE) {
       if (!make_pipe(stream, parent_flags, &parent[stream], &theirs[stream])) {
-        ms_fail_text(fail, "pipe: system call failed");
+        ms_fail_text(fail, "system call failed");
       }
       stdio[stream] = (uv_stdio_container_t){.flags = UV_INHERIT_FD, .data.fd = theirs[stream]};
     } else if (modes[stream] == MS_STDIO_INHERIT) {

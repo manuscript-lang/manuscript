@@ -36,11 +36,7 @@ test "one_byte returns single bytes" {
 }
 
 test "fail_after delivers a prefix and then fails" {
-	var input = fail_after(
-		source(),
-		4,
-		Error("I/O: service unavailable", kind: "EAGAIN"),
-	)
+	var input = fail_after(source(), 4, Error("service unavailable", kind: "EAGAIN"))
 	all := read_all(input, null)
 	expect_true(all.is_error())?
 }
@@ -52,7 +48,7 @@ test "fail_writer_after writes the prefix that fits and then fails" {
 	var out = fail_writer_after(
 		expect_ok(file.writer())?,
 		3,
-		Error("I/O: service unavailable", kind: "EAGAIN"),
+		Error("service unavailable", kind: "EAGAIN"),
 	)
 	expect_ok(out.write("ab".to_bytes()))?
 	expect_true(out.write("cdef".to_bytes()).is_error())?

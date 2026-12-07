@@ -166,7 +166,7 @@ test "cancel ends unfinished work and wait reports Cancelled" {
 
 	reason := expect_error(slow.wait())?
 	expect_equal(reason.kind, "ECANCELED")?
-	expect_equal(reason.message, "promise: cancelled")?
+	expect_equal(reason.message, "cancelled")?
 }
 
 test "one Cancel switch cancels every promise made with its signal" {
@@ -179,11 +179,11 @@ test "one Cancel switch cancels every promise made with its signal" {
 
 	for p in [a, b] {
 		reason := expect_error(p.wait())?
-		expect_equal(reason.message, "promise: cancelled")?
+		expect_equal(reason.message, "cancelled")?
 	}
 
 	reason := expect_error(slept.wait())?
-	expect_equal(reason.message, "promise: cancelled")?
+	expect_equal(reason.message, "cancelled")?
 }
 
 test "a promise made with a signal that already fired is cancelled at once" {
@@ -192,7 +192,7 @@ test "a promise made with a signal that already fired is cancelled at once" {
 
 	late := promise(() => ok(forever()), options: PromiseOptions(cancel: stop.signal()))
 	reason := expect_error(late.wait())?
-	expect_equal(reason.message, "promise: cancelled")?
+	expect_equal(reason.message, "cancelled")?
 }
 
 test "a signal reports whether its switch fired, and a finished promise keeps its result" {

@@ -10,13 +10,13 @@ import (
 test "integer division retains signed boundary and remainder rules" {
 	minimum := -9223372036854775808
 	expect_false(minimum / 1 != minimum or minimum % -1 != 0)?
-	expect_false(-7 / 2 != -3 or - 7 % 3 != -1)?
+	expect_false(-7 / 2 != -3 or -7 % 3 != -1)?
 	expect_false(7 / -2 != -3 or 7 % -3 != 1)?
 	expect_false(0 / minimum != 0 or 1 / minimum != 0)?
 	expect_equal(1d / -1d, -1d)?
 	expect_false((1.0 / 0.0).is_finite() or not (0.0 / 0.0).is_nan())?
 
-	invalid BigInt! := error(Error("big integer: invalid input", kind: "EINVAL"))
+	invalid BigInt! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(big_int_of_int(1).divide(big_int_of_int(0)), invalid)?
 	expect_equal(big_int_of_int(1).remainder(big_int_of_int(0)), invalid)?
 }

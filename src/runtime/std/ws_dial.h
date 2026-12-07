@@ -29,7 +29,7 @@ typedef enum MsResponseHead { MS_RESPONSE_PARTIAL, MS_RESPONSE_COMPLETE, MS_RESP
 
 /* ms-sig: msstd_net_network_web_socket(handle net: *const ObjCell<NetH>, address: *const StrVal, handle
  * headers: *const ObjCell<HeadersH>, subprotocols: *const VecVal, opts: *const WebSocketOptionsWire, out:
- * *mut *mut ObjCell<SocketH>, err: ErrSlot) -> u8 @domain=network */
+ * *mut *mut ObjCell<SocketH>, err: ErrSlot) -> u8 */
 uint8_t msstd_net_network_web_socket(const MsObj *net, const MsString *address, const MsObj *headers,
                                      const MsList *subprotocols, const MsWebSocketOptionsWire *options,
                                      MsObj **out, MsString *err);

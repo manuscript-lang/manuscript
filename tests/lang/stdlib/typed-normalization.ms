@@ -47,20 +47,14 @@ test "typed normalization keeps UTF-8 byte budgets and domain errors" {
 	expect_equal(form.normalize("", 0).get(), "")?
 	expect_equal(
 		form.normalize("é", 1).err(),
-		Error("string: limit exceeded", kind: "EOVERFLOW"),
+		Error("limit exceeded", kind: "EOVERFLOW"),
 	)?
 	expect_equal(
 		form.normalize("x", 0).err(),
-		Error("string: limit exceeded", kind: "EOVERFLOW"),
+		Error("limit exceeded", kind: "EOVERFLOW"),
 	)?
-	expect_equal(
-		form.normalize("", -1).err(),
-		Error("string: invalid input", kind: "EINVAL"),
-	)?
-	expect_equal(
-		"x".normalize("nfc").err(),
-		Error("string: invalid input", kind: "EINVAL"),
-	)?
+	expect_equal(form.normalize("", -1).err(), Error("invalid input", kind: "EINVAL"))?
+	expect_equal("x".normalize("nfc").err(), Error("invalid input", kind: "EINVAL"))?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

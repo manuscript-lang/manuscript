@@ -36,7 +36,7 @@ test "module dirname and basename_without follow the host dialect" {
 }
 
 test "glob matching rejects NUL in the path as it does in the pattern" {
-	invalid Bool! := error(Error("path: invalid input", kind: "EINVAL"))
+	invalid Bool! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(posix().matches_glob("a\u{0}b", "*"), invalid)?
 	expect_equal(posix().matches_glob("ab", "*\u{0}"), invalid)?
 }
@@ -54,7 +54,7 @@ test "POSIX resolution preserves resets separators and all input validation" {
 	expect_equal((paths.resolve("/base/", ["/reset/", "", ""])?), "/reset")?
 	expect_equal((paths.resolve("/base", ["a\\b"])?), "/base/a\\b")?
 
-	invalid String! := error(Error("path: invalid input", kind: "EINVAL"))
+	invalid String! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(paths.resolve("relative", ["/absolute"]), invalid)?
 	expect_equal(paths.resolve("/bad\u{0}", ["/absolute"]), invalid)?
 	expect_equal(paths.resolve("/base", ["bad\u{0}", "/absolute"]), invalid)?

@@ -385,7 +385,7 @@ fn var JsonReading[T].complete() T! {
 	text := bytes.decode_utf8()
 	if text != null { return parse[T](text, self.options) }
 
-	return error(Error("JSON: invalid data", kind: "EBADMSG"))
+	return error(Error("invalid data", kind: "EBADMSG"))
 }
 
 // Consumes one byte and reports whether it finished a value.
@@ -393,7 +393,7 @@ fn var JsonReading[T].scan(byte UInt8) Bool! {
 	if self.mode == 0 {
 		if is_space(byte) { return ok(false) }
 		if not starts_value(byte) {
-			return error(Error("JSON: invalid data", kind: "EBADMSG"))
+			return error(Error("invalid data", kind: "EBADMSG"))
 		}
 
 		self.mode = 3
@@ -410,7 +410,7 @@ fn var JsonReading[T].scan(byte UInt8) Bool! {
 
 	self.size += 1
 	if limit >= 0 and self.size > limit {
-		return error(Error("JSON: limit exceeded", kind: "EOVERFLOW"))
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
 	self.pending.append(byte)
@@ -436,7 +436,7 @@ fn var JsonReading[T].scan(byte UInt8) Bool! {
 	if byte == 123 or byte == 91 {
 		self.depth += 1
 		if self.depth > (self.options.max_depth or self.depth) {
-			return error(Error("JSON: limit exceeded", kind: "EOVERFLOW"))
+			return error(Error("limit exceeded", kind: "EOVERFLOW"))
 		}
 
 		return ok(false)
@@ -460,7 +460,7 @@ fn var JsonReading[T].advance(byte UInt8) T?! {
 }
 
 fn var JsonReading[T].step(move value Bytes, var out List[T]) Void! {
-	if self.finished { return error(Error("JSON: invalid input", kind: "EINVAL")) }
+	if self.finished { return error(Error("invalid input", kind: "EINVAL")) }
 
 	failure := self.failure
 	if failure != null { return error(failure.clone()) }
@@ -477,7 +477,7 @@ fn var JsonReading[T].step(move value Bytes, var out List[T]) Void! {
 }
 
 fn var JsonReading[T].finish(var out List[T]) Void! {
-	if self.finished { return error(Error("JSON: invalid input", kind: "EINVAL")) }
+	if self.finished { return error(Error("invalid input", kind: "EINVAL")) }
 
 	failure := self.failure
 	if failure != null { return error(failure.clone()) }
@@ -485,7 +485,7 @@ fn var JsonReading[T].finish(var out List[T]) Void! {
 	self.finished = true
 	if self.mode == 0 { return ok() }
 	if self.mode != 3 {
-		return self.fail(Error("JSON: invalid data", kind: "EBADMSG"))
+		return self.fail(Error("invalid data", kind: "EBADMSG"))
 	}
 
 	completed := self.complete()
@@ -519,7 +519,7 @@ fn invalid_limits(options JsonOptions) Error? {
 		or (options.max_depth or 0) < 0
 		or (options.max_values or 0) < 0
 	) {
-		return Error("JSON: invalid options", kind: "EINVAL")
+		return Error("invalid options", kind: "EINVAL")
 	}
 	return null
 }

@@ -589,7 +589,7 @@ fn append_utf8_scalar(var out BytesBuilder, scalar Int) Void {
 // decoded text longer than `max_bytes` UTF-8 bytes returns `EOVERFLOW`.
 export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) String! {
 	limit := budget(max_bytes)
-	if limit < 0 { return error(Error("encoding: invalid input", kind: "EINVAL")) }
+	if limit < 0 { return error(Error("invalid input", kind: "EINVAL")) }
 
 	total_bytes := data.length()
 	if total_bytes % 2 != 0 { return error(encoding_invalid_data()) }
@@ -622,7 +622,7 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) St
 
 		size += utf8_length(scalar)
 		if size > limit {
-			return error(Error("encoding: limit exceeded", kind: "EOVERFLOW"))
+			return error(Error("limit exceeded", kind: "EOVERFLOW"))
 		}
 
 		if not reserved {
@@ -722,15 +722,15 @@ fn is_negative(max_bytes Int?) Bool {
 }
 
 fn invalid_input[T]() T! {
-	return error(Error("encoding: invalid input", kind: "EINVAL"))
+	return error(Error("invalid input", kind: "EINVAL"))
 }
 
 fn invalid_data[T]() T! {
-	return error(Error("encoding: invalid data", kind: "EBADMSG"))
+	return error(Error("invalid data", kind: "EBADMSG"))
 }
 
 fn limit_exceeded[T]() T! {
-	return error(Error("encoding: limit exceeded", kind: "EOVERFLOW"))
+	return error(Error("limit exceeded", kind: "EOVERFLOW"))
 }
 
 BASE32_SYMBOLS List[UInt8] := [
@@ -814,5 +814,5 @@ ASCII85_VALUES List[Int] := [
 ]
 
 fn encoding_invalid_data() Error {
-	return Error("encoding: invalid data", kind: "EBADMSG")
+	return Error("invalid data", kind: "EBADMSG")
 }

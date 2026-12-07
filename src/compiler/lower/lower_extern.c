@@ -303,9 +303,8 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
     const MirValue empty = string_literal(fn, "");
     said = mir_b_emit(&fn->b, MOP_Clone, &empty, 1, (MirImm){0}, MIR_STR); /* an owned one: the callee takes it */
   }
-  const char *domain_text = sig->domain != NULL ? sig->domain : "runtime";
-  const MirValue error_args[4] = {status, string_literal(fn, domain_text), said, status_words_text(fn, module)};
-  const MirValue error = mir_b_call(&fn->b, error_function, error_args, 4); /* `said` is a `move` parameter: the callee owns it */
+  const MirValue error_args[3] = {status, said, status_words_text(fn, module)};
+  const MirValue error = mir_b_call(&fn->b, error_function, error_args, 3); /* `said` is a `move` parameter: the callee owns it */
   const MirValue failure = build_result(fn, alt, 1, error, ret);
   mir_b_br(&fn->b, join, &failure, 1);
   mir_b_seal_block(&fn->b, join);

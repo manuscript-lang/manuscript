@@ -62,11 +62,11 @@ test "process usage records report this process" {
 test "set_identity and set_groups validate input and apply or refuse" {
 	expect_process_error(
 		set_identity(kind: IdentityKind.Uid, id: -1),
-		Error("process: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 	expect_process_error(
 		set_groups(groups: [-1]),
-		Error("process: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 
 	info := process_info()?
@@ -75,11 +75,11 @@ test "set_identity and set_groups validate input and apply or refuse" {
 		// Windows has no ids.
 		expect_process_error(
 			set_identity(kind: IdentityKind.Uid, id: 0),
-			Error("process: operation not supported", kind: "ENOTSUP"),
+			Error("operation not supported", kind: "ENOTSUP"),
 		)?
 		expect_process_error(
 			set_groups(groups: [0]),
-			Error("process: operation not supported", kind: "ENOTSUP"),
+			Error("operation not supported", kind: "ENOTSUP"),
 		)?
 	} else {
 		// Setting the identity it already has changes nothing and needs no privilege.
@@ -95,7 +95,7 @@ test "set_identity and set_groups validate input and apply or refuse" {
 		} else {
 			expect_process_error(
 				set_groups(groups: groups),
-				Error("process: permission denied", kind: "EACCES"),
+				Error("permission denied", kind: "EACCES"),
 			)?
 		}
 	}
@@ -112,17 +112,11 @@ test "replace rejects invalid programs before leaving this process" {
 
 	if info.uid < 0 {
 		// Windows has no exec.
-		expect_process_error(
-			empty,
-			Error("process: operation not supported", kind: "ENOTSUP"),
-		)?
-		expect_process_error(
-			missing,
-			Error("process: operation not supported", kind: "ENOTSUP"),
-		)?
+		expect_process_error(empty, Error("operation not supported", kind: "ENOTSUP"))?
+		expect_process_error(missing, Error("operation not supported", kind: "ENOTSUP"))?
 	} else {
-		expect_process_error(empty, Error("process: invalid input", kind: "EINVAL"))?
-		expect_process_error(missing, Error("process: not found", kind: "ENOENT"))?
+		expect_process_error(empty, Error("invalid input", kind: "EINVAL"))?
+		expect_process_error(missing, Error("not found", kind: "ENOENT"))?
 	}
 }
 
@@ -132,7 +126,7 @@ test "stat_filesystem describes the filesystem under a path" {
 	expect_false(info.blocks_available > info.blocks_free)?
 	expect_fs_error(
 		stat_filesystem(path: "/definitely/not/a/path"),
-		Error("filesystem: file or directory not found", kind: "ENOENT"),
+		Error("file or directory not found", kind: "ENOENT"),
 	)?
 }
 
@@ -178,7 +172,7 @@ test "native watcher max_entries counts the paths under the root" {
 			recursive: true,
 			options: WatchOptions(max_entries: 1),
 		),
-		Error("filesystem: limit exceeded", kind: "EOVERFLOW"),
+		Error("limit exceeded", kind: "EOVERFLOW"),
 	)?
 
 	var w = watch(
@@ -197,7 +191,7 @@ test "polling options reject native-only settings" {
 			path: t.path(),
 			options: WatchOptions(interval: milliseconds(20), max_events: 4),
 		),
-		Error("filesystem: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 	expect_fs_error(
 		watch(
@@ -207,11 +201,11 @@ test "polling options reject native-only settings" {
 				overflow: "ignore",
 			),
 		),
-		Error("filesystem: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 	expect_fs_error(
 		watch(path: t.path(), options: WatchOptions(overflow: "bogus")),
-		Error("filesystem: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 
 	var w = watch(path: t.path(), options: polled)?

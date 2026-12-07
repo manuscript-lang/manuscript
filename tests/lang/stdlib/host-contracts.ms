@@ -10,7 +10,7 @@ import (
 
 test "closed normalization forms reject spelling changes with their domain errors" {
 	data := "text".to_bytes()
-	normalization_error String! := error(Error("string: invalid input", kind: "EINVAL"))
+	normalization_error String! := error(Error("invalid input", kind: "EINVAL"))
 	for form in ["nfc", "NFC ", ""] {
 		expect_equal("text".normalize(form), normalization_error)?
 	}
@@ -39,7 +39,7 @@ test "closed normalization forms reject spelling changes with their domain error
 		}
 	}
 
-	level_error Bytes! := error(Error("compression: invalid input", kind: "EINVAL"))
+	level_error Bytes! := error(Error("invalid input", kind: "EINVAL"))
 	for level in [-1, 10] {
 		expect_equal(
 			compress(
@@ -125,7 +125,7 @@ test "full byte counts positions EOF and stream aliases retain their contracts" 
 	missing := f"{temporary.path()}/missing"
 	absent := expect_error(open(missing, OpenMode.Read, OpenOptions(permissions: 384)))?
 	expect_equal(absent.kind, "ENOENT")?
-	expect_equal(absent.message, f"filesystem: file or directory not found: {missing}")?
+	expect_equal(absent.message, f"file or directory not found: {missing}")?
 }
 
 test "a handle keeps its own position across append writes, seeks and reads" {

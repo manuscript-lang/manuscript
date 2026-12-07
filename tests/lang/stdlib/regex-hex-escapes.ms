@@ -9,7 +9,7 @@ test "regex hexadecimal escapes reject signed numbers" {
 	for pattern in ["\\x+1", "\\x{+41}", "[\\x+1]", "[\\x{+41}]"] {
 		cause := compile(pattern).err()
 		expect_equal(cause.kind, "EBADMSG")?
-		expect_contains(cause.message, "regular expression: invalid data: ")?
+		expect_contains(cause.message, "invalid data: ")?
 	}
 }
 

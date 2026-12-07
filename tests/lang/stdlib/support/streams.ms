@@ -17,7 +17,7 @@ type ClosedSource {
 }
 
 fn var ClosedSource.next() Bytes?! {
-	return error(Error("I/O: resource is closed", kind: "EBADF"))
+	return error(Error("resource is closed", kind: "EBADF"))
 }
 
 fn move ClosedSource.close() Void! {

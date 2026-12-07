@@ -222,7 +222,7 @@ An offset outside 0 <= at <= length() returns `ERANGE`; input that ends before t
 */
 fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 	if at < 0 or at > self.length() {
-		return error(Error("binary: invalid varint offset", kind: "ERANGE"))
+		return error(Error("invalid varint offset", kind: "ERANGE"))
 	}
 
 	remaining := self.length() - at
@@ -230,12 +230,12 @@ fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 
 	for i in 0..10 {
 		if i >= remaining {
-			return error(Error("binary: incomplete varint", kind: "EBADMSG"))
+			return error(Error("incomplete varint", kind: "EBADMSG"))
 		}
 
 		byte := self.get(at + i).to_int()
 		if i == 9 and byte > 1 {
-			return error(Error("binary: varint overflows 64 bits", kind: "ERANGE"))
+			return error(Error("varint overflows 64 bits", kind: "ERANGE"))
 		}
 
 		word = msrt_bits_bit_or(
@@ -245,7 +245,7 @@ fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 		if byte < 128 { return ok(VarintRead(unsigned_word(word), at + i + 1)) }
 	}
 
-	return error(Error("binary: varint overflows 64 bits", kind: "ERANGE"))
+	return error(Error("varint overflows 64 bits", kind: "ERANGE"))
 }
 
 // Reads a signed 64-bit zigzag integer: the encoded values 0, 1, 2, 3 decode to 0,
@@ -495,7 +495,7 @@ fn unsigned_word(raw Int) UInt64 {
 // Reads the full word and preserves its unsigned upper half.
 fn read_uint64(data Bytes, at Int, little Bool) UInt64! {
 	if at < 0 or at > data.length() - 8 {
-		return error(Error("binary: out of range", kind: "ERANGE"))
+		return error(Error("out of range", kind: "ERANGE"))
 	}
 	return ok(unsigned_word(msrt_bytes_read_word(data, at, 8, little)?))
 }

@@ -23,7 +23,7 @@ extern fn msstd_random_os_u64() Int!
 export extern fn msstd_random_v7_next(millis, seed Int) Int
 
 export fn invalid_input() Error {
-	return Error("random: invalid input", kind: "EINVAL")
+	return Error("invalid input", kind: "EINVAL")
 }
 
 // Returns an unbiased integer from `min` up to `min + width`, where `width` is the
