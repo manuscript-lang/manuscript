@@ -182,7 +182,7 @@ export MOP_STR_VIEW UInt8 := 137  // a=str_val, b=extra_idx -> [start_val, end_v
 export MOP_STR_SPLIT_FRAME UInt8 := 135  // a=str_val, b=sep_val (ty=List[String]): a split whose pieces go to a frame buffer when few
 // A block parameter: one of the first instructions of a block, defined by the edge that
 // entered it (`edge_args_of`). a=index among the block's parameters, ty=its type.
-export MOP_BLOCK_PARAM UInt8 := 163
+export MOP_BLOCK_PARAM UInt8 := 166
 
 // Whether `op` is a scalar operation on two operands (`MOP_BIT_AND` through
 // `MOP_WRAP_MUL`).
