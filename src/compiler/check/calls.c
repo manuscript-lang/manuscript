@@ -6,6 +6,7 @@
  * arguments come from ms_check_instantiate. The MsCall fact lists one argument per parameter, the receiver
  * first for a method: written, defaulted, or omitted. */
 #include "compiler/check/call_internal.h"
+#include "compiler/check/externs_shared.h"
 #include "compiler/syntax/walk.h"
 
 #include <string.h>
@@ -109,6 +110,10 @@ static void result_hint(Body *body, const Target *target, MsTy expected, MsTy *h
   if (expected != MS_TY_NONE && result != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Nullable) &&
       ms_ty_arg_count(types, expected) == 1 && !ms_ty_is(types, result, MS_BUILTIN_Nullable)) {
     expected = ms_ty_args(types, expected)[0]; /* a value wrapped as an optional is typed as its payload */
+  }
+  if (body->c_call_arg && expected != MS_TY_NONE && externs_is_raw_ptr(types, expected) &&
+      ms_ty_is(types, ms_ty_args(types, expected)[0], MS_BUILTIN_Void)) {
+    return; /* a C `void*` parameter takes a pointer to anything: it says nothing about the pointee */
   }
   if (expected == MS_TY_NONE || ms_ty_is_invalid(types, expected) || count == 0 || count > 16 || result == MS_TY_NONE ||
       !ms_ty_has_variable(types, result) || body_has_foreign_variable(body, expected)) {
@@ -362,10 +367,13 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
     const uint32_t uninferred = body->uninferred;
     body->defer_uninferred = open; /* a case only the other arguments or the result can type waits for them */
     const MsExpr *c_ptr_before = body->c_ptr_arg;
+    const bool c_call_before = body->c_call_arg;
+    body->c_call_arg = body_is_c_call(body, target->ref, target->c_fn);
     body->c_ptr_arg = body_c_ptr_arg_root(body, target->ref, arg->value, target->c_fn);
     arg_tys[index] = open || by_hint ? body_expr(body, arg->value, literal || bare ? MS_TY_NONE : wanted)
                          : body_expect(body, arg->value, wanted, ms_strbuild_span(&context));
     body->c_ptr_arg = c_ptr_before;
+    body->c_call_arg = c_call_before;
     body->quiet = quiet_before;
     body->defer_uninferred = defer_before;
     waited[index] = body->uninferred != uninferred;

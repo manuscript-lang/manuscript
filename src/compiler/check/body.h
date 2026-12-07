@@ -76,6 +76,7 @@ typedef struct Body {
   const MsExpr *returned_expr; /* the return that gave `returned` */
   MsTy returned; /* the first returned value's type while the result is still unknown (lambdas) */
   uint8_t const_depth; /* recursion guard when inferring an unannotated module constant's type */
+  bool c_call_arg; /* checking an argument of an extern fn or `CFn` call: a pointer may stand for C's `void*` */
   const MsExpr *c_ptr_arg; /* root call allowed to be pointer_to/const_pointer_to/bytes_ptr/list_ptr in current extern arg */
 } Body;
 
@@ -227,8 +228,10 @@ struct Target;
 void body_extend_variadic(Body *body, const MsExpr *call, struct Target *target);
 /* A `Ptr[T]`/`ConstPtr[T]` get, set or step (`at`) needs a C value or C struct (externs.c). */
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver);
-/* The root call inside an `extern fn` argument (peeling chained `.at`/`.cast`/`.as_const`), and call checks for
- * @std/c.ms operations (`pointer_to`, `const_pointer_to`, `bytes_ptr`, `list_ptr`, `cast`). */
+/* The root call inside an `extern fn` argument (peeling chained `.at`/`.as_const`), and call checks for
+ * @std/c.ms operations (`pointer_to`, `const_pointer_to`, `bytes_ptr`, `list_ptr`). */
+bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected); /* C's `void*` rule */
+bool body_is_c_call(const Body *body, MsRef ref, bool c_fn); /* the callee reads its arguments as C does */
 const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr, bool c_fn);
 void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,
                        const MsTy *type_args, size_t type_arg_count);

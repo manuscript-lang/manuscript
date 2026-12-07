@@ -67,10 +67,6 @@ fn Ptr[T].write(value T) Void { ... }
 // ms: effect ffi
 fn Ptr[T].at(index Int) Ptr[T] { ... }
 
-// Reinterprets this pointer as a mutable pointer to `U` (`U` is a C type or `Void`).
-// ms: effect ffi
-fn Ptr[T].cast[U]() Ptr[U] { ... }
-
 // Reinterprets this address as a C function pointer with signature `F`, as C casts the
 // `void*` that `dlsym` returns. The caller vouches that a function of that signature
 // lives at the address; a wrong `F` is undefined, as in C. Calling the result checks
@@ -101,10 +97,6 @@ fn ConstPtr[T].read() T { ... }
 // ms: effect ffi
 fn ConstPtr[T].at(index Int) ConstPtr[T] { ... }
 
-// Reinterprets this read-only pointer as a read-only pointer to `U`.
-// ms: effect ffi
-fn ConstPtr[T].cast[U]() ConstPtr[U] { ... }
-
 // Reports whether both pointers hold the same address.
 fn ConstPtr[T].equals(other ConstPtr[T]) Bool { ... }
 
@@ -119,15 +111,14 @@ fn ConstPtr[T].to_string() String {
 // Copies bytes from a NUL-terminated C string up to (excluding) the first `0` byte.
 // ms: effect ffi
 fn ConstPtr[CChar].to_bytes() Bytes {
-	bytes := self.cast[UInt8]()
 	var out = BytesBuilder()
 	var i = 0
 
 	while true {
-		b := bytes.at(i).read()
+		b := self.at(i).read()
 		if b == 0 { break }
 
-		out.append(b)
+		out.append(((b.to_int() + 256) % 256).to_uint8() or 0)
 		i += 1
 	}
 
@@ -329,6 +320,8 @@ extern fn calloc(count, size UInt64) Ptr[Void]?
 
 extern fn free(ptr Ptr[Void]) Void
 
+extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], size UInt64) Ptr[Void]?
+
 // An owned, zero-initialized C heap buffer of `T` elements. Single-owner,
 // non-`Clonable`, and freed automatically when closed or dropped.
 export type CMemory[T] {
@@ -379,16 +372,16 @@ fn CMemory[T].to_bytes() Bytes {
 
 	if p != null and self.len > 0 {
 		total := self.len * c_size[T]()
-		src := p.as_const().cast[UInt8]()
-		var out = BytesBuilder()
+		var copy List[UInt8] = []
 		var i = 0
 
 		while i < total {
-			out.append(src.at(i).read())
+			copy.append(0)
 			i += 1
 		}
 
-		return out.build()
+		void memcpy(list_ptr(copy), p, total.to_uint64() or 0)
+		return Bytes(copy)
 	}
 
 	return Bytes()
@@ -403,7 +396,7 @@ fn CMemory[T].pointer() Ptr[T] { ... }
 fn move CMemory[T].close() Void {
 	p := self.raw
 	if p != null {
-		free(p.cast[Void]())
+		free(p)
 	}
 }
 
@@ -422,7 +415,8 @@ export fn c_memory[T](count Int) CMemory[T]! {
 		return error(Error("c_memory: out of memory"))
 	}
 
-	return ok(CMemory[T](count, mem.cast[T]()))
+	typed Ptr[T] := mem
+	return ok(CMemory[T](count, typed))
 }
 
 // The return value of an `extern fn` together with the C `errno` captured

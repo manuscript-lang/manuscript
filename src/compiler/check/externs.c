@@ -520,19 +520,24 @@ static bool is_ptr_chain_method(const Body *body, const MsExpr *callee) {
     return false;
   }
   const MsSpan name = ms_names_span(body->program->names, callee->u.member.name);
-  return ms_span_is_text(name, "at") || ms_span_is_text(name, "cast") || ms_span_is_text(name, "as_const");
+  return ms_span_is_text(name, "at") || ms_span_is_text(name, "as_const");
+}
+
+bool body_is_c_call(const Body *body, MsRef ref, bool c_fn) {
+  if (c_fn) { /* a call through a `CFn` reads its arguments as an `extern fn` call does */
+    return true;
+  }
+  if (ref.kind != MS_REF_NATIVE) {
+    return false;
+  }
+  const MsSymbol *sym = symbol_for_decl(body, ref.decl);
+  return sym != NULL && sym->kind == MS_SYMBOL_FN && sym->decl != NULL && sym->decl->kind == MS_D_FN &&
+         sym->decl->u.fn.external;
 }
 
 const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr, bool c_fn) {
-  if (!c_fn) { /* a call through a `CFn` reads its arguments as an `extern fn` call does */
-    if (ref.kind != MS_REF_NATIVE) {
-      return NULL;
-    }
-    const MsSymbol *sym = symbol_for_decl(body, ref.decl);
-    if (sym == NULL || sym->kind != MS_SYMBOL_FN || sym->decl == NULL || sym->decl->kind != MS_D_FN ||
-        !sym->decl->u.fn.external) {
-      return NULL;
-    }
+  if (!body_is_c_call(body, ref, c_fn)) {
+    return NULL;
   }
   const MsExpr *cur = expr;
   while (cur != NULL && cur->kind == MS_E_CALL && is_ptr_chain_method(body, cur->u.call.callee)) {
@@ -543,11 +548,6 @@ const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *exp
     cur = mc->u.member.left;
   }
   return cur != NULL && cur->kind == MS_E_CALL ? cur : NULL;
-}
-
-static bool is_c_cast_target(const Body *body, MsTy ty) {
-  const MsTyTable *types = &body->program->types;
-  return c_pointee_ok(body, ty) || user_extern(body, ty) || ms_ty_is(types, ty, MS_BUILTIN_Void);
 }
 
 static bool is_c_module_type(const Body *body, MsTy ty, const char *name) {
@@ -714,22 +714,6 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
     return;
   }
   if (ref.owner != MS_TY_NONE && externs_is_raw_ptr(types, ref.owner) && externs_is_raw_ptr(types, result)) {
-    const MsExpr *callee = expr->u.call.callee;
-    if (callee->kind == MS_E_APPLY) {
-      callee = callee->u.apply.left;
-    }
-    if (callee->kind == MS_E_MEMBER &&
-        ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "cast")) {
-      const MsTy target_ty = ms_ty_args(types, result)[0];
-      if (!holds_invalid(types, target_ty, 4) && ms_ty_kind(types, target_ty) != MS_TY_VARIABLE &&
-          !is_c_cast_target(body, target_ty)) {
-        MsStrBuild text = ms_strbuild_new();
-        ms_strbuild_append_text(&text, "pointer cast target ");
-        ms_ty_show(&text, body->program->names, types, target_ty);
-        ms_strbuild_append_text(&text, " is not a C type (expected a C value, C struct, opaque extern type, or Void)");
-        externs_report(body, expr->pos, text);
-      }
-    }
     return;
   }
   if (ref.owner != MS_TY_NONE &&

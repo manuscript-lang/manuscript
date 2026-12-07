@@ -6,11 +6,11 @@
     |
  18 |     return msrt_bytes_from_ptr(p, 4)
     |            ^
-<DIR>/main.ms:22:10: warning MSL116: `helper_mem` reaches ffi: helper_mem -> c_memory -> Ptr.cast; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
+<DIR>/main.ms:22:10: warning MSL116: `helper_mem` reaches ffi: helper_mem -> c_memory -> calloc; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
     |
  22 |     void c_memory[UInt8](16)
     |          ^
-<DIR>/main.ms:30:10: warning MSL116: `main` reaches ffi: main -> c_memory -> Ptr.cast; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
+<DIR>/main.ms:30:10: warning MSL116: `main` reaches ffi: main -> c_memory -> calloc; permit it with `// ms: allow_effect ffi`, move the call to the caller, or take a capability parameter
     |
  30 |     void c_memory[UInt8](16)
     |          ^

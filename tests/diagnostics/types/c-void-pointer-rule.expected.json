@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Ptr[Int32], found Ptr[Int] (in argument 'p' of takes_int)",
+        "position": {
+          "file": "c-void-pointer-rule.ms",
+          "line": 15,
+          "column": 15,
+          "offset": 360
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Ptr[Void], found ConstPtr[Int32] (in argument 'p' of takes_void)",
+        "position": {
+          "file": "c-void-pointer-rule.ms",
+          "line": 16,
+          "column": 16,
+          "offset": 375
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Ptr[Void], found Ptr[Int32] (in the initializer of 'v')",
+        "position": {
+          "file": "c-void-pointer-rule.ms",
+          "line": 18,
+          "column": 20,
+          "offset": 395
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/c-void-pointer-rule.ms:15:15: type: expected Ptr[Int32], found Ptr[Int] (in argument 'p' of takes_int)\n    |\n 15 |     takes_int(b)\n    |               ^\n<DIR>/c-void-pointer-rule.ms:16:16: type: expected Ptr[Void], found ConstPtr[Int32] (in argument 'p' of takes_void)\n    |\n 16 |     takes_void(c)\n    |                ^\n<DIR>/c-void-pointer-rule.ms:18:20: type: expected Ptr[Void], found Ptr[Int32] (in the initializer of 'v')\n    |\n 18 |     v Ptr[Void] := a\n    |                    ^\n3 errors; fix them and re-run\n"
+    }
+  }
+}

@@ -63,3 +63,4 @@ Syntax, types, imports, removals, and language decisions.
 - [A `Char` type is deferred until after the release](a-char-type-is-deferred-until-after-the-release.md): characters remain `Int` until after release.
 - [`?` has one meaning, follows lexical scope, and grants no access](question-mark-has-one-meaning-and-grants-no-access.md): `?` returns lexically and inherits binding access.
 - [A signature states how each parameter is treated](a-signature-states-how-each-parameter-is-treated.md): `move`, `hold`, and `&T` are explicit on signatures.
+- [There is no pointer cast](there-is-no-pointer-cast-c-void-pointer-rule-instead.md): `.cast[U]()` is gone; extern calls take any pointer for `void*`, and `Ptr[Void]` converts to `Ptr[T]`.
