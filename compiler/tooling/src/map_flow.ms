@@ -1,12 +1,7 @@
 // The steps of one callable, in order: its calls, branches, loops, matches, closures,
 // scopes that close a resource, and exits (src/tooling/flow.c).
 import (
-	TypeIndex,
-	callee_at,
-	closer_types,
-	tag_at,
-	type_at,
-	type_indexes from "./lint_types.ms",
+	callee_of_node, closer_types, tag_of_node, type_of_node from "./lint_types.ms",
 	children from "./lint_walk.ms",
 	MapModel, written_name from "./map_facts.ms",
 	ViewNode from "./view_tree.ms",
@@ -38,7 +33,7 @@ import (
 type Flow {
 	ast Ast
 	source, file String
-	index TypeIndex
+	file_id UInt32
 	hir HirModule
 	paths List[String]
 	closers Set[String]
@@ -109,8 +104,7 @@ fn base_name(ty String) String {
 }
 
 fn type_of(flow Flow, id UInt32) String {
-	span := flow.ast.span(id)
-	return type_at(flow.index, span.start, span.end)
+	return type_of_node(flow.hir, flow.file_id, id)
 }
 
 // The type of a method's receiver as written: a Result keeps the error type its
@@ -119,8 +113,7 @@ fn receiver_type(flow Flow, id UInt32) String {
 	shown := type_of(flow, id)
 	if not shown.ends_with("!") { return shown }
 
-	span := flow.ast.span(id)
-	target := callee_at(flow.index, span.start, span.end)
+	target := callee_of_node(flow.hir, flow.file_id, id)
 	if target == null { return shown }
 
 	func := flow.hir.funcs[target.to_int()]
@@ -135,11 +128,10 @@ fn receiver_type(flow Flow, id UInt32) String {
 fn call_step(flow Flow, id UInt32) ViewNode? {
 	ast := flow.ast
 	tag := ast.tag(id)
-	span := ast.span(id)
 	callee := ast.lhs(id)
 	member := tag == NK_CALL_EXPR and ast.tag(callee) == NK_MEMBER
 	method := if member { name_of(flow, ast.rhs(callee)) } else { "" }
-	target := callee_at(flow.index, span.start, span.end)
+	target := callee_of_node(flow.hir, flow.file_id, id)
 
 	if target != null {
 		func := flow.hir.funcs[target.to_int()]
@@ -181,7 +173,7 @@ fn call_step(flow Flow, id UInt32) ViewNode? {
 	if name.is_empty() or name.to_bytes()[0] < 97 { return null }
 
 	// A name that holds a function value.
-	if tag_at(flow.index, span.start, span.end) != HK_INDIRECT_CALL { return null }
+	if tag_of_node(flow.hir, flow.file_id, id) != HK_INDIRECT_CALL { return null }
 
 	return ViewNode(label: "call indirect", kind: "native")
 }
@@ -466,7 +458,6 @@ export fn attach_flow(
 	hir HirModule,
 	paths List[String],
 ) Void {
-	indexes := type_indexes(hir)
 	closers := closer_types(hir)
 	var keys = Map[String, String]()
 	var results = Map[String, String]()
@@ -482,7 +473,7 @@ export fn attach_flow(
 		graph.modules[0].ast.clone(),
 		"",
 		"",
-		TypeIndex(Map[Int, String]()),
+		0,
 		hir.clone(),
 		paths.clone(),
 		closers.clone(),
@@ -491,13 +482,13 @@ export fn attach_flow(
 	)
 
 	for m in 0..graph.modules.length() {
-		if paths[m].is_empty() or m >= indexes.length() { continue }
+		if paths[m].is_empty() { continue }
 
 		module := graph.modules[m]
 		flow.ast = module.ast.clone()
 		flow.source = module.source.clone()
 		flow.file = paths[m].clone()
-		flow.index = indexes[m].clone()
+		flow.file_id = module.id
 
 		for i in 0..model.facts.length() {
 			if (

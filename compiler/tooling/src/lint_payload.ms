@@ -3,7 +3,7 @@
 import (
 	LintFinding, lint_finding from "./lint_finding.ms",
 	Scan, name_of, start_of from "./lint_scan.ms",
-	TypeIndex from "./lint_types.ms",
+	TypeMeta from "./lint_types.ms",
 	NK_CALL_EXPR,
 	NK_ENUM_DECL,
 	NK_IDENT,
@@ -15,7 +15,7 @@ import (
 )
 
 // The type names written or imported by the module, then the case names of its enums.
-fn visible_names(scan Scan, index TypeIndex) Set[String] {
+fn visible_names(scan Scan, index TypeMeta) Set[String] {
 	ast := scan.ast
 	var types = Set[String]()
 
@@ -68,7 +68,7 @@ fn arm_name(scan Scan, pattern UInt32) String {
 
 // Whether payload `slot` of arm `arm` of an `ty` scrutinee is a type with a case
 // `name`.
-fn payload_has_case(index TypeIndex, ty, arm, name String, slot Int) Bool {
+fn payload_has_case(index TypeMeta, ty, arm, name String, slot Int) Bool {
 	if (ty.ends_with("!") and arm == "ok") or (ty.ends_with("?") and arm == "some") {
 		inner := ty.slice(0, ty.length() - 1)
 		return slot == 0 and (index.cases.get(inner) or []).contains(name)
@@ -90,7 +90,7 @@ fn payload_has_case(index TypeIndex, ty, arm, name String, slot Int) Bool {
 // Every capitalized binding of match `id` whose name is a type or a case.
 export fn shadowed_payloads(
 	scan Scan,
-	index TypeIndex,
+	index TypeMeta,
 	id UInt32,
 	scrutinee String,
 	var findings List[LintFinding],

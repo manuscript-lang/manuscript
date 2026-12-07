@@ -9628,6 +9628,14 @@ fn check_list_lit(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 }
 
 export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
+	hid := check_expr_inner(cx, ast, node)
+	if hid != HIR_NONE and node != AST_NONE {
+		cx.hir.record_ast_node(ast.span(node).file, node, hid)
+	}
+	return hid
+}
+
+fn check_expr_inner(var cx Checker, ast Ast, node UInt32) UInt32 {
 	if node == AST_NONE { return HIR_NONE }
 
 	tag := ast.tag(node)
