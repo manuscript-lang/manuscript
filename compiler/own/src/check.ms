@@ -2,6 +2,8 @@
 // Enforces Manuscript's one-owner model (use-after-move, loop-carried move,
 // branch-conditional drop flags, and overwrite drops on `var` reassignment).
 import (
+	Promise, promise from "@std/concurrency/promise.ms",
+
 	plan_drops from "./drops.ms",
 	FnOwnFacts,
 	OWN_LIVE,
@@ -4440,7 +4442,7 @@ fn check_func_ownership(
 	cloned List[Bool],
 	closures Map[UInt32, UInt32],
 	resources List[Bool],
-	var cf ClosureFacts,
+	cf ClosureFacts,
 	captured_vars Set[UInt32],
 	parks List[Bool],
 	flow_ctx FlowContext,
@@ -4676,13 +4678,6 @@ fn check_func_ownership(
 	if not moved.diags.is_empty() {
 		move_diags.extend(moved.diags)
 	}
-
-	if closure_at != HIR_NONE {
-		cf.mutates[func.id] = moved.changed.clone()
-		cf.calls_env[func.id] = moved.calls_env.clone()
-		cf.changes[func.id] = moved.changes.clone()
-	}
-
 	return plan_drops(hir, func, flow, graph, parks)
 }
 
@@ -4855,13 +4850,176 @@ fn mark_closure_owners(
 	}
 }
 
+OWN_MAX_WORKERS Int := 8
+OWN_MIN_PARALLEL Int := 32
+
+fn u32_list_eq(a, b List[UInt32]) Bool {
+	if a.length() != b.length() { return false }
+
+	for i in 0..a.length() {
+		if a[i] != b[i] { return false }
+	}
+	return true
+}
+
+type IndexedDiag {
+	idx, ord Int
+	diag Diagnostic
+}
+
+type OwnBatchResult {
+	indices List[Int]
+	funcs List[FnOwnFacts]
+	borrow_diags List[IndexedDiag]
+	move_diags List[IndexedDiag]
+	abs_borrow_diags List[IndexedDiag]
+	abs_move_diags List[IndexedDiag]
+}
+
+fn append_indexed_diags(
+	fi Int,
+	move src List[Diagnostic],
+	var dst List[IndexedDiag],
+) Void {
+	for i in 0..src.length() {
+		dst.append(IndexedDiag(idx: fi, ord: i, diag: src[i].clone()))
+	}
+}
+
+fn sort_and_collect_diags(move items List[IndexedDiag], var out List[Diagnostic]) Void {
+	if items.is_empty() { return }
+
+	var sorted = items
+	if sorted.length() > 1 {
+		sorted.sort(
+			(
+				a,
+				b,
+			) => if a.idx != b.idx { a.idx - b.idx } else { a.ord - b.ord }
+		)
+	}
+	for item in sorted {
+		out.append(item.diag.clone())
+	}
+}
+
+fn check_own_batch(
+	hir HirModule,
+	tables List[LineTable],
+	sources List[String],
+	closures Map[UInt32, UInt32],
+	resources List[Bool],
+	cf ClosureFacts,
+	captured_vars_by_fn Map[UInt32, Set[UInt32]],
+	parks List[Bool],
+	flow_ctx FlowContext,
+	start,
+	stride Int,
+) OwnBatchResult {
+	n := hir.funcs.length()
+	cap := (n - start + stride - 1) / stride
+	var indices = List[Int](reserve: cap)
+	var funcs = List[FnOwnFacts](reserve: cap)
+	var borrow_diags = List[IndexedDiag]()
+	var move_diags = List[IndexedDiag]()
+	var abs_borrow_diags = List[IndexedDiag]()
+	var abs_move_diags = List[IndexedDiag]()
+	var fi = start
+
+	while fi < n {
+		f := hir.funcs[fi]
+		var fn_borrow = List[Diagnostic]()
+		var fn_move = List[Diagnostic]()
+		facts := check_func_ownership(
+			hir,
+			f,
+			fn_borrow,
+			fn_move,
+			tables,
+			sources,
+			flow_ctx.cloned,
+			closures,
+			resources,
+			cf,
+			captured_vars_by_fn.get(f.id) or Set[UInt32](),
+			parks,
+			flow_ctx,
+		)
+		if fn_move.length() > 1 {
+			fn_move.sort(
+				(a, b) => if a.span.file != b.span.file {
+					a.span.file.to_int() - b.span.file.to_int()
+				} else {
+					a.span.start.to_int() - b.span.start.to_int()
+				}
+			)
+		}
+		indices.append(fi)
+		funcs.append(facts)
+
+		if f.is_abstract {
+			if not fn_borrow.is_empty() {
+				append_indexed_diags(fi, fn_borrow, abs_borrow_diags)
+			}
+			if not fn_move.is_empty() {
+				append_indexed_diags(fi, fn_move, abs_move_diags)
+			}
+		} else {
+			if not fn_borrow.is_empty() {
+				append_indexed_diags(fi, fn_borrow, borrow_diags)
+			}
+			if not fn_move.is_empty() {
+				append_indexed_diags(fi, fn_move, move_diags)
+			}
+		}
+
+		fi += stride
+	}
+
+	return OwnBatchResult(
+		indices: indices,
+		funcs: funcs,
+		borrow_diags: borrow_diags,
+		move_diags: move_diags,
+		abs_borrow_diags: abs_borrow_diags,
+		abs_move_diags: abs_move_diags,
+	)
+}
+
+fn merge_own_batch(
+	var batch OwnBatchResult,
+	var funcs List[FnOwnFacts],
+	var borrow_diags,
+	move_diags,
+	abs_borrow_diags,
+	abs_move_diags List[IndexedDiag],
+) Void {
+	for k in 0..batch.indices.length() {
+		fi := batch.indices[k]
+		funcs[fi] = batch.funcs.replace(k, FnOwnFacts(0, [], [], []))
+	}
+
+	if not batch.borrow_diags.is_empty() {
+		borrow_diags.extend(batch.borrow_diags)
+	}
+	if not batch.move_diags.is_empty() {
+		move_diags.extend(batch.move_diags)
+	}
+	if not batch.abs_borrow_diags.is_empty() {
+		abs_borrow_diags.extend(batch.abs_borrow_diags)
+	}
+	if not batch.abs_move_diags.is_empty() {
+		abs_move_diags.extend(batch.abs_move_diags)
+	}
+}
+
 // `tables` are the line tables of the modules, by file; messages that name a position need them.
 export fn check_ownership(
 	hir HirModule,
 	tables List[LineTable] = [],
 	sources List[String] = [],
+	max_workers Int = 1,
 ) OwnResult {
-	var funcs = List[FnOwnFacts]()
 	var diags = List[Diagnostic]()
 	var cloned = hir.tags.map(t => false)
 	for node in hir.cloned_nodes {
@@ -4886,11 +5044,11 @@ export fn check_ownership(
 	parks := parking_funcs(hir)
 	fn_takes := taken_fn_params(hir)
 	flow_ctx := flow_context_new(hir, cloned, fn_takes)
+	var closure_indices = List[Int]()
 
-	for _pass in 0..2 {
-		var any_mutated = false
-
-		for f in hir.funcs {
+	if not closures.is_empty() {
+		for fi in 0..hir.funcs.length() {
+			f := hir.funcs[fi]
 			if not closures.contains(f.id) { continue }
 			if (
 				f.is_extern
@@ -4903,59 +5061,189 @@ export fn check_ownership(
 				continue
 			}
 
-			flow := build_with_context(hir, f, flow_ctx, cf.mutates, closures[f.id])
-			changed := captures_changed(flow)
-			if not changed.is_empty() { any_mutated = true }
-			cf.mutates[f.id] = changed
-			cf.calls_env[f.id] = captures_called(hir, flow)
-			cf.changes[f.id] = capture_changes(flow)
+			closure_indices.append(fi)
 		}
-
-		if not any_mutated { break }
 	}
 
+	if not closure_indices.is_empty() {
+		for _pass in 0..(closure_indices.length() + 1) {
+			var any_changed = false
+
+			for fi in closure_indices {
+				f := hir.funcs[fi]
+				flow := build_with_context(hir, f, flow_ctx, cf.mutates, closures[f.id])
+				changed := captures_changed(flow)
+				prev := cf.mutates.get(f.id)
+				if (
+					(prev == null and not changed.is_empty())
+					or (
+						prev != null
+						and not u32_list_eq(prev, changed)
+					)
+				) {
+					any_changed = true
+				}
+				cf.mutates[f.id] = changed
+				cf.calls_env[f.id] = captures_called(hir, flow)
+				cf.changes[f.id] = capture_changes(flow)
+			}
+
+			if not any_changed { break }
+		}
+	}
+
+	n_funcs := hir.funcs.length()
+	var workers = max_workers
+	if workers < 1 { workers = 1 }
+	if workers > OWN_MAX_WORKERS { workers = OWN_MAX_WORKERS }
+
+	worker_cap := n_funcs / 16
+	if workers > worker_cap { workers = worker_cap }
+
+	var funcs = List[FnOwnFacts]()
 	var all_borrow_diags = List[Diagnostic]()
 	var all_move_diags = List[Diagnostic]()
 	var abs_borrow_diags = List[Diagnostic]()
 	var abs_move_diags = List[Diagnostic]()
 
-	for f in hir.funcs {
-		var fn_borrow = List[Diagnostic]()
-		var fn_move = List[Diagnostic]()
-		funcs.append(
-			check_func_ownership(
-				hir,
-				f,
-				fn_borrow,
-				fn_move,
-				tables,
-				sources,
-				flow_ctx.cloned,
-				closures,
-				resources,
-				cf,
-				captured_vars_by_fn.get(f.id) or Set[UInt32](),
-				parks,
-				flow_ctx,
+	if workers <= 1 or n_funcs < OWN_MIN_PARALLEL {
+		for f in hir.funcs {
+			var fn_borrow = List[Diagnostic]()
+			var fn_move = List[Diagnostic]()
+			funcs.append(
+				check_func_ownership(
+					hir,
+					f,
+					fn_borrow,
+					fn_move,
+					tables,
+					sources,
+					flow_ctx.cloned,
+					closures,
+					resources,
+					cf,
+					captured_vars_by_fn.get(f.id) or Set[UInt32](),
+					parks,
+					flow_ctx,
+				)
 			)
-		)
-		if fn_move.length() > 1 {
-			fn_move.sort(
-				(a, b) => if a.span.file != b.span.file {
-					a.span.file.to_int() - b.span.file.to_int()
-				} else {
-					a.span.start.to_int() - b.span.start.to_int()
-				}
+			if fn_move.length() > 1 {
+				fn_move.sort(
+					(a, b) => if a.span.file != b.span.file {
+						a.span.file.to_int() - b.span.file.to_int()
+					} else {
+						a.span.start.to_int() - b.span.start.to_int()
+					}
+				)
+			}
+
+			if f.is_abstract {
+				abs_borrow_diags.append_all(fn_borrow)
+				abs_move_diags.append_all(fn_move)
+			} else {
+				all_borrow_diags.append_all(fn_borrow)
+				all_move_diags.append_all(fn_move)
+			}
+		}
+	} else {
+		var tasks = List[Promise[OwnBatchResult]]()
+
+		// Spawn `workers - 1` background batches and run batch 0 directly on the
+		// calling thread without cloning shared state.
+		for w in 1..workers {
+			hir_c := hir.clone()
+			tables_c := tables.clone()
+			sources_c := sources.clone()
+			closures_c := closures.clone()
+			resources_c := resources.clone()
+			cf_c := cf.clone()
+			cap_c := captured_vars_by_fn.clone()
+			parks_c := parks.clone()
+			fctx_c := flow_ctx.clone()
+			stride := workers
+			start := w
+			tasks.append(
+				promise(
+					() => ok(
+						check_own_batch(
+							hir_c,
+							tables_c,
+							sources_c,
+							closures_c,
+							resources_c,
+							cf_c,
+							cap_c,
+							parks_c,
+							fctx_c,
+							start,
+							stride,
+						)
+					)
+				)
 			)
 		}
 
-		if f.is_abstract {
-			abs_borrow_diags.append_all(fn_borrow)
-			abs_move_diags.append_all(fn_move)
-		} else {
-			all_borrow_diags.append_all(fn_borrow)
-			all_move_diags.append_all(fn_move)
+		var local_done = check_own_batch(
+			hir,
+			tables,
+			sources,
+			closures,
+			resources,
+			cf,
+			captured_vars_by_fn,
+			parks,
+			flow_ctx,
+			0,
+			workers,
+		)
+		funcs = (0..n_funcs).map(i => FnOwnFacts(i.to_uint32() or 0, [], [], []))
+
+		var idx_borrow = List[IndexedDiag]()
+		var idx_move = List[IndexedDiag]()
+		var idx_abs_borrow = List[IndexedDiag]()
+		var idx_abs_move = List[IndexedDiag]()
+		merge_own_batch(
+			local_done,
+			funcs,
+			idx_borrow,
+			idx_move,
+			idx_abs_borrow,
+			idx_abs_move,
+		)
+
+		for wi in 0..tasks.length() {
+			waited := tasks[wi].wait()
+			var batch_done = if waited.is_ok() {
+				waited.get()
+			} else {
+				check_own_batch(
+					hir,
+					tables,
+					sources,
+					closures,
+					resources,
+					cf,
+					captured_vars_by_fn,
+					parks,
+					flow_ctx,
+					wi + 1,
+					workers,
+				)
+			}
+			merge_own_batch(
+				batch_done,
+				funcs,
+				idx_borrow,
+				idx_move,
+				idx_abs_borrow,
+				idx_abs_move,
+			)
 		}
+
+		sort_and_collect_diags(idx_borrow, all_borrow_diags)
+		sort_and_collect_diags(idx_move, all_move_diags)
+		sort_and_collect_diags(idx_abs_borrow, abs_borrow_diags)
+		sort_and_collect_diags(idx_abs_move, abs_move_diags)
 	}
 
 	if not abs_borrow_diags.is_empty() or not abs_move_diags.is_empty() {
