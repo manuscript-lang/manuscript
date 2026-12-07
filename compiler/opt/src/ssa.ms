@@ -414,7 +414,7 @@ fn rename(
 // Removes the block parameters nothing reads, and those every edge fills with one
 // value (or with the parameter itself), until none is left.
 fn prune_params(var f MirFunc) Void {
-	var changed = remove_dead_params(f)
+	var changed = true
 
 	while changed {
 		changed = prune_pass(f)
