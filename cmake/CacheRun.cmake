@@ -226,14 +226,14 @@ if(NOT LAST_ERR MATCHES "mod cache: 4 hit, 0 miss")
   message(FATAL_ERROR "expected healed .msmod to hit (4 hit, 0 miss), got stderr:\n${LAST_ERR}")
 endif()
 
-# Signature change in c.ms (adds a default parameter) must invalidate program_api_hash for all modules.
+# Signature change in c.ms (adds a default parameter) must invalidate the modules that import c.ms (main.ms) and no others: a.ms and b.ms do not read it.
 file(WRITE "${WORK}/src/c.ms"
   "export BONUS Int := 1\n\n"
   "export interface Stepper {\n  fn step() Void\n}\n\n"
   "export fn compute_c(n Int, bonus Int = 0) Int {\n  if n <= 0 { return 11 + bonus }\n  return compute_c(n - 1, bonus: bonus) + n * 3\n}\n")
 run_checked("signature change invalidation" "${MS_C}" check --only types "${WORK}/ms.toml")
-if(NOT LAST_ERR MATCHES "mod cache: 0 hit, 4 miss")
-  message(FATAL_ERROR "expected signature change to invalidate mod cache (0 hit, 4 miss), got stderr:\n${LAST_ERR}")
+if(NOT LAST_ERR MATCHES "mod cache: 2 hit, 2 miss")
+  message(FATAL_ERROR "expected signature change to invalidate mod cache (2 hit, 2 miss: c.ms and its importer main.ms), got stderr:\n${LAST_ERR}")
 endif()
 
 # Editing only a constant's type annotation (`Int` -> `Int32`) must invalidate downstream.
@@ -242,8 +242,8 @@ file(WRITE "${WORK}/src/c.ms"
   "export interface Stepper {\n  fn step() Void\n}\n\n"
   "export fn compute_c(n Int, bonus Int = 0) Int {\n  if n <= 0 { return 11 + bonus }\n  return compute_c(n - 1, bonus: bonus) + n * 3\n}\n")
 run_checked("const type annotation invalidation" "${MS_C}" check --only types "${WORK}/ms.toml")
-if(NOT LAST_ERR MATCHES "mod cache: 0 hit, 4 miss")
-  message(FATAL_ERROR "expected const type annotation edit to invalidate mod cache (0 hit, 4 miss), got stderr:\n${LAST_ERR}")
+if(NOT LAST_ERR MATCHES "mod cache: 2 hit, 2 miss")
+  message(FATAL_ERROR "expected const type annotation edit to invalidate mod cache (2 hit, 2 miss: c.ms and its importer main.ms), got stderr:\n${LAST_ERR}")
 endif()
 
 # Editing only an interface operation's receiver modifier (`fn` -> `var fn`) must invalidate downstream.
@@ -252,8 +252,32 @@ file(WRITE "${WORK}/src/c.ms"
   "export interface Stepper {\n  var fn step() Void\n}\n\n"
   "export fn compute_c(n Int, bonus Int = 0) Int {\n  if n <= 0 { return 11 + bonus }\n  return compute_c(n - 1, bonus: bonus) + n * 3\n}\n")
 run_checked("interface receiver flag invalidation" "${MS_C}" check --only types "${WORK}/ms.toml")
-if(NOT LAST_ERR MATCHES "mod cache: 0 hit, 4 miss")
-  message(FATAL_ERROR "expected interface receiver-flag edit to invalidate mod cache (0 hit, 4 miss), got stderr:\n${LAST_ERR}")
+if(NOT LAST_ERR MATCHES "mod cache: 2 hit, 2 miss")
+  message(FATAL_ERROR "expected interface receiver-flag edit to invalidate mod cache (2 hit, 2 miss: c.ms and its importer main.ms), got stderr:\n${LAST_ERR}")
+endif()
+
+# A private function added to c.ms changes no API: only c.ms itself is checked again, main.ms (its importer) hits.
+file(READ "${WORK}/src/c.ms" c_text)
+file(WRITE "${WORK}/src/c.ms" "${c_text}\nfn private_probe() Int {\n  return 1\n}\n")
+run_checked("private function keeps importers cached" "${MS_C}" check --only types "${WORK}/ms.toml")
+if(NOT LAST_ERR MATCHES "mod cache: 3 hit, 1 miss")
+  message(FATAL_ERROR "expected a private function to leave the importer cached (3 hit, 1 miss), got stderr:\n${LAST_ERR}")
+endif()
+
+# An exported constant's type comes from its initializer, which may name a private constant: editing the private one
+# must re-check the importer (a stale hit would replay "X is Int" and hide the new type error).
+set(CONST_WORK "${WORK}/const_probe")
+file(MAKE_DIRECTORY "${CONST_WORK}/src")
+file(WRITE "${CONST_WORK}/ms.toml" "[project]\nname = \"const_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
+file(WRITE "${CONST_WORK}/src/b.ms" "PRIV := 1\nexport X := PRIV\n")
+file(WRITE "${CONST_WORK}/src/main.ms"
+  "import X from \"./b.ms\"\nfn f() Int { return X }\nfn main() Void { print(f\"{f()}\") }\n")
+run_checked("private constant warm" "${MS_C}" check --only types "${CONST_WORK}/ms.toml")
+file(WRITE "${CONST_WORK}/src/b.ms" "PRIV := \"s\"\nexport X := PRIV\n")
+execute_process(COMMAND "${MS_C}" check --only types "${CONST_WORK}/ms.toml" WORKING_DIRECTORY "${CONST_WORK}"
+  RESULT_VARIABLE const_status OUTPUT_VARIABLE const_out ERROR_VARIABLE const_err)
+if(const_status EQUAL 0)
+  message(FATAL_ERROR "expected a type error after a private constant changed type under an exported constant, got success (stale mod cache hit)\n${const_out}${const_err}")
 endif()
 
 set(ENV{MS_CACHE} "verify")
