@@ -44,7 +44,7 @@ The C prototype of a native follows from its declared parameter and result types
 - The runtime layouts are the ones `src/abi/layout.h` and `shape.h` already fix. They get `extern type` mirrors in `@std/c.ms` so both the checker and a Manuscript-side caller see them.
 - Whole-value shape tables (`NS_SHAPE`) become the same descriptor rule: a generic parameter that is read through its shape adds one shape pointer.
 - The domain a failure names (`@domain=filesystem`, 412 entries) is the only error text lowering supplies today. It moves into the Manuscript wrapper, which passes it to `msstd_status_error` (`src/stdlib/core/core.ms`).
-- No marks. One convention replaces `@borrows`, `@keeps`, `@checks`, `@leaf` and the `*_MUT` kinds: every pointer parameter is a borrow for the length of the call; a consumed value is passed by the existing `move`; a written parameter is the receiver or the out pointer (the last pointer); a result owns its memory unless its declared type is a view type (`String` view, `Bytes` view), which the existing view rules already track; a native never keeps an argument and never blocks on the scheduler unless declared `async`. Where a native breaks the convention, the native changes, not the compiler.
+- No marks, and no new syntax: the declaration already says what the marks said, with modes and types the language has (`hold`, `var`, `move`, `&T`; `msrt_string_fields` is already `hold text String` returning `List[&String]`). Audit of all 34 marked natives: `@borrows` (7: `string_view`, `bytes_view`, `string_fields`, `string_lines`, `string_split_first`, `string_view_bytes`, `bytesbuilder_view`) become a `&T` result; `@keeps` (3: `list_remove`, `list_remove_take`, `list_truncate`) and `NS_*_MUT` become a `var` first parameter; `@leaf` (19) is the default for an extern with no `!` result, since such a native neither parks nor faults; `@checks` (1, `list_insert`) becomes a plain call in the Manuscript wrapper before the move; `@inline` (4) and `@twin` (1) are lowering of named builtin operations, chosen by the method binding. Pointer parameters are borrows for the call, and a native never keeps an argument.
 - The prototype in the C header stays the source of truth for C. A generated check compares it with the prototype derived from the declaration and fails the build on a mismatch, replacing today's hand-kept pairing.
 - Builtin methods (`msrt_list_pop`, `msrt_list_set`, `msrt_list_insert` and the other 171 `msrt_list/map/set/string/bytes` natives; 98 `msrt_` externs are declared today against 290 sigs) have no `extern fn`: `ms_native_sig_find_method` binds them by type and operation. Each gets an `extern fn` declaration in `src/stdlib`, and the method binding names that declaration. This is the largest part of the work and is why stage 4 is split by module.
 - Inline operations (`@inline=list_pop`, `list_append`, `list_set` in `lower_native_list.c`) are not C calls, as `ms-op` natives are not. They stay as lowering of a named operation, selected by the builtin-method binding of the declaration, never by a symbol-name compare. The generic call path must not replace them: it would cost speed.
@@ -73,7 +73,7 @@ The C prototype of a native follows from its declared parameter and result types
 ## Stages
 
 1. Scalar natives with no flags (34): done, PR 8499, merged.
-2. Fix the convention above and audit every current mark against it: list each native that breaks it, and fix the native. Gates all stages below.
+2. Re-declare the 34 marked natives with the modes above and make lowering read modes instead of flags, measuring each of `bench/perf/` before and after; a native that cannot be written this way is fixed, not the compiler. Gates all stages below.
 3. Add layout mirrors and the derived-prototype check for the `msstd_` natives and the 98 declared `msrt_` ones, table still in place; the check must agree with every such `ms-sig`. This proves the rules before lowering changes.
 4. Declare the undeclared `msrt_` builtin methods as `extern fn` (about 190), extend the check to them.
 5. Switch status natives and error strings (domain into the wrapper), then the value natives, one module group per PR, measuring each.
@@ -83,5 +83,5 @@ Each stage keeps instruction counts equal or lower on `bench/perf/` plus a list-
 
 ## Open questions
 
-- Does dropping `@borrows`, `@keeps` and `@leaf` lose speed? Recommendation: measure in stage 2 on `bench/perf/` with the marks still honored versus ignored; where a mark changes code, the cause is a native that breaks the convention, so fix the native.
+- Does reading `&T`, `var` and the no-`!` leaf default lose speed against the flags? Recommendation: measure in stage 2; they carry the same facts, so none is expected.
 - `@inline` (3) may be leftover. Recommendation: audit in stage 3 and drop what no longer changes code.
