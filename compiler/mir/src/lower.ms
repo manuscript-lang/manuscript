@@ -7743,7 +7743,10 @@ fn lower_one_func(
 		ltypes,
 		mf_ret,
 	)
-	mf.is_extern = f.is_extern or f.is_abstract
+
+	// An operation of @std/c.ms is lowered to instructions at each call, so it names no
+	// symbol to declare: it stays a function without blocks, which the emitters skip.
+	mf.is_extern = (f.is_extern or f.is_abstract) and f.c_op == C_OP_NONE
 	mf.c_abi = f.is_c_abi
 	mf.variadic = f.is_variadic or f.variadic_fixed >= 0
 	mf.nfixed = if f.variadic_fixed >= 0 { f.variadic_fixed } else { f.param_types.length() }

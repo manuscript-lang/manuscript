@@ -16,6 +16,9 @@ import (
 	expect_contains, expect_equal, expect_error, expect_true from "@std/test/test.ms",
 )
 
+type Compare = CFn[fn(ConstPtr[CInt], ConstPtr[CInt]) CInt]
+type Sort = fn(Ptr[CInt], CSize, CSize, Compare) Void
+
 // A system library with `cos`, `strlen` and `qsort`'s company, by the name the host's
 // loader knows.
 fn math_library() String {
@@ -69,14 +72,7 @@ test "the running program is a library" {
 
 test "a looked-up function takes a Manuscript callback" {
 	lib := open_library(math_library())?
-	qsort := lib.symbol[
-		fn(
-			Ptr[CInt],
-			CSize,
-			CSize,
-			CFn[fn(ConstPtr[CInt], ConstPtr[CInt]) CInt],
-		) Void
-	]("qsort")?
+	qsort := lib.symbol[Sort]("qsort")?
 	var mem = c_memory[CInt](3)?
 	mem.set(0, 3)
 	mem.set(1, 1)

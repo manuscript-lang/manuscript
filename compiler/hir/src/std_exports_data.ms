@@ -4,7 +4,8 @@
 // module: `@std/<mod>\tT:<type>\tV:<value>...`, in sorted path order.
 export STD_EXPORT_ROWS String := r"""
 @std/bytes.ms	T:Bytes	V:join	T:BytesBuilder	T:VarintRead
-@std/c.ms	T:CChar	T:CErrno	T:CInt	T:CIntPtr	T:CLastError	T:CLong	T:CLongLong	T:CMemory	T:CShort	T:CSize	T:CSSize	T:CStr	T:CUInt	T:CULong	T:CULongLong	T:CUShort	T:CWStr	T:ConstPtr	T:Ptr	V:bytes_ptr	V:c_align	V:c_memory	V:c_size	V:c_str	V:c_wstr	V:const_pointer_to	V:list_ptr	V:pointer_to
+@std/c.ms	T:CInt	T:CUInt	T:CShort	T:CUShort	T:CLongLong	T:CULongLong	T:CSize	T:CSSize	T:CIntPtr	T:CLong	T:CULong	T:CChar	T:Ptr	T:ConstPtr	T:CFn	V:c_fn	V:c_size	V:c_align	V:pointer_to	V:const_pointer_to	V:bytes_ptr	V:list_ptr	T:CStr	V:c_str	T:CWStr	V:c_wstr	T:CMemory	V:c_memory	T:CErrno	T:CLastError
+@std/c/dl.ms	T:Library	V:open_library	V:open_program
 @std/cli/command.ms	T:FlagKind	T:Flag	T:Arg	T:Matches	T:UsageStyle	T:Command	T:Parsed	V:command
 @std/cli/screen.ms	T:Screen	V:screen
 @std/cli/style.ms	T:Color	T:Style	V:style_start	V:paint	V:styled	V:strip_ansi	V:visible_width	V:wrap_text	V:truncate_text

@@ -1341,9 +1341,18 @@ export fn register_project_funcs(
 					exported: (flags % 2) == 1,
 					is_extern: is_ext,
 					c_op: c_op,
+					// An extern of a standard module is the runtime's own (`msrt_`,
+					// `msstd_`) and takes the native convention; any other symbol is
+					// C's, as in a program.
 					is_c_abi: is_extern_flag(flags) and (
 						not mod.is_stdlib
 						or is_c_module(graph, mi)
+						or not (
+							raw_name.starts_with("msrt_")
+							or raw_name.starts_with(
+								"msstd_"
+							)
+						)
 					),
 					is_variadic: is_extern_flag(
 						flags

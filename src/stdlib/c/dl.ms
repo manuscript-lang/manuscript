@@ -6,8 +6,7 @@
 // is.
 import (
 	CFn, Ptr from "@std/c.ms",
-
-	sys_close, sys_open, sys_symbol from "./dl_sys.ms",
+	sys_close, sys_open, sys_symbol from "@std/c/dl_impl.ms",
 )
 
 // A loaded shared library. Single-owner and non-`Clonable`: closing it unloads the
@@ -15,18 +14,6 @@ import (
 export type Library {
 	// The loader's handle for this library.
 	handle Ptr[Void]
-}
-
-// Loads the shared library at `path`. A bare name such as `libm.so.6` is searched by
-// the system loader; the error carries the loader's own message.
-export fn open_library(path String) Library! {
-	return ok(Library(sys_open(path)?))
-}
-
-// The running program and the libraries it already loaded (`dlopen(NULL)`; the program
-// itself on Windows).
-export fn open_program() Library! {
-	return ok(Library(sys_open(null)?))
 }
 
 // The function named `name` in this library, as a C function pointer of signature `F`.
@@ -39,4 +26,16 @@ fn Library.symbol[F](name String) CFn[F]! {
 // Unloads this library once every reference to it is gone.
 fn move Library.close() Void {
 	sys_close(self.handle)
+}
+
+// Loads the shared library at `path`. A bare name such as `libm.so.6` is searched by
+// the system loader; the error carries the loader's own message.
+export fn open_library(path String) Library! {
+	return ok(Library(sys_open(path)?))
+}
+
+// The running program and the libraries it already loaded (`dlopen(NULL)`; the program
+// itself on Windows).
+export fn open_program() Library! {
+	return ok(Library(sys_open(null)?))
 }

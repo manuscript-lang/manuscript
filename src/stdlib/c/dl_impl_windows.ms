@@ -1,16 +1,7 @@
 // ms: allow_effect ffi
 
 // Loading shared libraries on Windows: `LoadLibraryW`, `GetProcAddress`, `FreeLibrary`.
-import (
-	CChar,
-	CInt,
-	CLastError,
-	ConstPtr,
-	Ptr,
-	c_str,
-	c_wstr,
-	pointer_to
-) from "@std/c.ms"
+import CLastError, ConstPtr, Ptr, c_str, c_wstr, pointer_to from "@std/c.ms"
 
 extern fn LoadLibraryW(path ConstPtr[UInt16]) CLastError[Ptr[Void]?]
 
@@ -18,11 +9,11 @@ extern fn GetModuleHandleExW(
 	flags UInt32,
 	name ConstPtr[UInt16]?,
 	out Ptr[Ptr[Void]?],
-) CInt
+) Int32
 
-extern fn GetProcAddress(handle Ptr[Void], name ConstPtr[CChar]) CLastError[Ptr[Void]?]
+extern fn GetProcAddress(handle Ptr[Void], name ConstPtr[Int8]) CLastError[Ptr[Void]?]
 
-extern fn FreeLibrary(handle Ptr[Void]) CInt
+extern fn FreeLibrary(handle Ptr[Void]) Int32
 
 // Opens the library at `path`, or the running program itself when `path` is `null`.
 export fn sys_open(path String?) Ptr[Void]! {
@@ -30,11 +21,12 @@ export fn sys_open(path String?) Ptr[Void]! {
 		// Flag 0 takes a reference, so `sys_close` balances it.
 		var handle Ptr[Void]? = null
 		status := GetModuleHandleExW(0, null, pointer_to(handle))
-		if status == 0 or handle == null { return error(
-			Error("cannot open the running program")
-		) }
+		program := handle
+		if status == 0 or program == null {
+			return error(Error("cannot open the running program"))
+		}
 
-		return ok(handle)
+		return ok(program)
 	}
 
 	name := c_wstr(path)?
