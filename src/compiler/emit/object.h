@@ -8,14 +8,12 @@
 
 typedef struct ObjectOptions {
   MsSpan llvm;      /* the shared libLLVM to compile with, loaded by llvm_load */
-  bool speed;       /* optimize: -O3, or -O2 with `debug`; otherwise the IR goes straight to the code generator at -O0 */
-  bool debug;       /* with `speed`: a Debug build, which uses -O2 */
+  bool speed;       /* optimize: -O3; otherwise the IR goes straight to the code generator at -O0 */
   bool vectorize;   /* with `speed`: allow LLVM's loop and SLP vectorizers */
   bool verify;      /* check the IR after every pass */
   const MirModule *module;        /* with `tables`: the renamed module (mir_name_symbols) */
-  const MirCgu *cgu;              /* optional: non-NULL for a self-contained per-file CGU */
+  const MirCgu *cgu;              /* self-contained per-file CGU */
   const MirTableInfo *tables;     /* NULL for no fault tables; the program then needs emit_entry_main(tables=true) */
-  uint32_t unit, units;           /* this is module `unit` of a program written as `units` modules (see emit_module) */
 } ObjectOptions;
 
 /* What phase one of a module leaves for phase two: the assembly it generated. */

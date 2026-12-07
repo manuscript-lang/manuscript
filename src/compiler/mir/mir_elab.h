@@ -45,7 +45,6 @@ typedef struct ElNode {
   int64_t scope;          /* the scope that owns it */
   const struct ElNode *next;
   bool uniform;           /* it and every older node belong to one scope */
-  bool bad;               /* this owner or an older one cannot be dropped by a shared chain */
   MirBlock block;         /* the block of the shared chain that drops it and everything older, once made */
 } ElNode;
 
@@ -76,12 +75,11 @@ typedef struct ElCx {
   const MirFunc *f;      /* the function being walked (its stand-in is in the module) */
   uint32_t nvalues0;     /* values the function had before the pass */
   int64_t *tag_scope;    /* per value: the scope that owns it, -1 when untagged */
-  int64_t *tag_kind;     /* the owner's kind (0 drop, 1 close, k >= 2 slot closed by k - 2) */
+  int64_t *tag_kind;     /* the owner's kind (0 drop, k >= 2 slot closed by k - 2) */
   MirIdList *owners;     /* per scope: the values it owns, in tag order */
   int64_t *parent;       /* per scope; -1 for the root */
   bool *has_parent;
   uint32_t nscopes;
-  uint32_t close;        /* the module's `close` function or MIR_NONE */
   uint32_t shield_enter, shield_exit; /* extern ids or MIR_NONE */
   MirHash param_owned;   /* values that are owning block parameters */
   MirHash disown_moves;  /* flagged owners: they stay tracked as moved once an op consumes them */

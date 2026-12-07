@@ -14,7 +14,7 @@
 MS_NONNULL void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_path, MsSpan triple,
                                         const MirModule *module, const MirData *data, const MirGlue *glue,
                                         const MirCgu *cgu, bool multi, const EmitOptions *emit_opts,
-                                        bool opt_speed, bool opt_debug, bool opt_vectorize, bool opt_verify,
+                                        bool opt_speed, bool opt_vectorize, bool opt_verify,
                                         const uint8_t *func_pure, MsSpan module_source_name,
                                         uint8_t out_key[MS_CACHE_KEY_LEN]);
 
@@ -42,7 +42,6 @@ typedef struct MsLinkKeyOptions {
   bool bench;
   bool count_ops;
   uint32_t wide_leaves;
-  bool wide_hide;
   bool poison_slots;
   uint32_t units;
   uint64_t unit_bytes;

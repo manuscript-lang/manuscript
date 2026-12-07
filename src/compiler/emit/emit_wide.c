@@ -358,7 +358,6 @@ void emit_wide_loads(EmitCx *cx) {
     return;
   }
   plan->loading = true;
-  cx->volatile_loads = cx->wide_hide;
   for (uint32_t index = 0; index < plan->ntouched; index++) {
     const MirValue value = plan->touched[index];
     MsSpan leaves = emit_value_leaves(cx, value);
@@ -376,7 +375,6 @@ void emit_wide_loads(EmitCx *cx) {
     ms_free(offsets);
   }
   plan->loading = false;
-  cx->volatile_loads = false;
   plan->ntouched = 0;
 }
 

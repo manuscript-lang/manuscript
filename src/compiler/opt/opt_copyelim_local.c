@@ -96,11 +96,10 @@ static uint32_t cpe_unstable(const CpeLocal *l, uint32_t b, uint32_t k) {
 static CpeLocal cpe_local(MsArena *arena, const MirModule *m, const MirFunc *f) {
   CpeLocal l = {m, f, cpe_operand_uses(arena, f), cpe_defs(arena, f), mir_use_counts(arena, f), NULL,
         MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->blocks.len + 1), NULL};
-  uint32_t total = 0, most = 0;
+  uint32_t total = 0;
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     l.unstable_base[b] = total;
     total += f->blocks.ptr[b].insts.len + 1;
-    most = f->blocks.ptr[b].insts.len > most ? (uint32_t)f->blocks.ptr[b].insts.len : most;
   }
   l.unstable = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)total + 1);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
@@ -123,7 +122,6 @@ static CpeLocal cpe_local(MsArena *arena, const MirModule *m, const MirFunc *f) 
     }
   }
   l.modes = MS_ARENA_NEW_ARRAY(arena, MirMode, (size_t)widest + 1);
-  (void)most;
   return l;
 }
 

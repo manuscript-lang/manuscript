@@ -437,7 +437,6 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   cx->low = NULL;
   cx->pool = NULL;
   cx->cell_bytes = NULL;
-  cx->cell_escape = NULL;
   cx->ncells = 0;
   emit_wide_end(cx);
   return ok;

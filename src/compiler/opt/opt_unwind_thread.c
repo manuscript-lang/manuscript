@@ -14,7 +14,7 @@
 #include "compiler/opt/opt_util.h"
 #include "base/safe.h"
 
-enum { UT_ROUNDS = 256, UT_CHAIN = 8 };
+enum { UT_CHAIN = 8 };
 
 /* Whether `in` may run code that posts: a call, a drop or clone that closes, a check (a refused allocation ends the
  * process instead). */

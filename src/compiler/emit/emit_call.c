@@ -144,7 +144,6 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
   const MirFunc *func = cx->func;
   cx->ncells = 0;
   cx->cell_bytes = NULL;
-  cx->cell_escape = NULL;
   const size_t count = func->values.len + 1;
   uint32_t *pool = MS_ARENA_NEW_ARRAY(arena, uint32_t, count);
   for (size_t value = 0; value < count; value++) {
@@ -158,17 +157,14 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
       return NULL;
     }
     uint32_t *sizes = MS_ARENA_NEW_ARRAY(arena, uint32_t, count);
-    bool *escape = MS_ARENA_NEW_ARRAY(arena, bool, count);
     uint32_t ncells = 0;
     for (uint32_t value = 0; value < func->values.len; value++) {
       if (held[value]) {
         pool[value] = ncells;
-        sizes[ncells] = emit_slot_bytes(cx, func->values.ptr[value]);
-        escape[ncells++] = true;
+        sizes[ncells++] = emit_slot_bytes(cx, func->values.ptr[value]);
       }
     }
     cx->cell_bytes = sizes;
-    cx->cell_escape = escape;
     cx->ncells = ncells;
     return ncells != 0 ? pool : NULL;
   }
@@ -209,7 +205,6 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
     }
   }
   uint32_t *cell_bytes = NULL;
-  bool *cell_escape = NULL;
   bool *cell_promotable = NULL; /* by cell: its occupants are promotable (a cell never mixes the two kinds) */
   uint64_t *cell_rows = NULL; /* by cell: the objects some occupant conflicts with */
   uint32_t ncells = 0;
@@ -229,14 +224,12 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
     }
     if (chosen == UINT32_MAX) {
       cell_bytes = ms_realloc(cell_bytes, (ncells + 1) * sizeof(uint32_t));
-      cell_escape = ms_realloc(cell_escape, (ncells + 1) * sizeof(bool));
       cell_promotable = ms_realloc(cell_promotable, (ncells + 1) * sizeof(bool));
       cell_rows = ms_realloc(cell_rows, ((size_t)ncells + 1) * map.words * sizeof(uint64_t));
       for (uint32_t word = 0; word < map.words; word++) {
         cell_rows[(size_t)ncells * map.words + word] = 0;
       }
       cell_bytes[ncells] = 0;
-      cell_escape[ncells] = false;
       cell_promotable[ncells] = map.promotable[object];
       chosen = ncells++;
     }
@@ -245,17 +238,13 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
       cell_rows[(size_t)chosen * map.words + word] |= conflict[word];
     }
     cell_bytes[chosen] = bytes[object] > cell_bytes[chosen] ? bytes[object] : cell_bytes[chosen];
-    cell_escape[chosen] = cell_escape[chosen] || (held != NULL && held[map.value[object]]);
     pool[map.value[object]] = chosen;
   }
   uint32_t *sizes = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)ncells + 1);
-  bool *escape = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)ncells + 1);
   for (uint32_t cell = 0; cell < ncells; cell++) {
     sizes[cell] = cell_bytes[cell];
-    escape[cell] = cell_escape[cell];
   }
   ms_free(cell_bytes);
-  ms_free(cell_escape);
   ms_free(cell_promotable);
   ms_free(cell_rows);
   if (cx->poison_slots && map.ndeaths != 0) {
@@ -285,7 +274,6 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
     cx->npoison = nfills;
   }
   cx->cell_bytes = sizes;
-  cx->cell_escape = escape;
   cx->ncells = ncells;
   return ncells != 0 ? pool : NULL;
 }
@@ -346,10 +334,6 @@ void emit_frame_slots(EmitCx *cx) {
       ms_strbuild_printf(cx->out, "  %%cell%u = getelementptr i8, ptr %%sret, i64 0\n", cell);
     } else {
       ms_strbuild_printf(cx->out, "  %%cell%u = alloca [%u x i8], align 8\n", cell, cx->cell_bytes[cell]);
-    }
-    if (cx->cell_escape[cell] && cx->wide_hide) {
-      /* An empty `asm` takes the address, so LLVM keeps the cell in memory instead of promoting it to registers. */
-      ms_strbuild_printf(cx->out, "  call void asm sideeffect \"\", \"r,~{memory}\"(ptr %%cell%u)\n", cell);
     }
   }
   emit_wide_alias_cells(cx);

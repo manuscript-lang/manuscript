@@ -7,7 +7,7 @@ const char *asm_local_prefix(AsmFormat format) {
 
 void asm_scan_init_cgu(AsmScan *scan, MsArena *arena, AsmFormat format, const MirModule *module,
                        const MirCgu *cgu, const MirTableInfo *info) {
-  const uint32_t count = cgu != NULL ? cgu->nfuncs : (uint32_t)module->funcs.len;
+  const uint32_t count = cgu->nfuncs;
   *scan = (AsmScan){.format = format, .module = module, .cgu = cgu, .info = info, .nfuncs = count,
                     .arena = arena, .current = UINT32_MAX};
   scan->out = ms_strbuild_new();
@@ -15,20 +15,15 @@ void asm_scan_init_cgu(AsmScan *scan, MsArena *arena, AsmFormat format, const Mi
   ms_names_init(&scan->symbols);
   scan->funcs = MS_ARENA_NEW_ARRAY(arena, AsmFunc, (size_t)count + 1);
   for (uint32_t li = 0; li < count; li++) {
-    const uint32_t gfi = cgu != NULL ? cgu->funcs[li] : li;
+    const uint32_t gfi = cgu->funcs[li];
     (void)ms_names_intern(&scan->symbols, ms_names_span(&module->names, module->funcs.ptr[gfi].name));
   }
   scan->by_symbol = MS_ARENA_NEW_ARRAY(arena, uint32_t, ms_names_count(&scan->symbols) + 1);
   for (uint32_t li = 0; li < count; li++) {
-    const uint32_t gfi = cgu != NULL ? cgu->funcs[li] : li;
+    const uint32_t gfi = cgu->funcs[li];
     MsName name = ms_names_intern(&scan->symbols, ms_names_span(&module->names, module->funcs.ptr[gfi].name));
     scan->by_symbol[name] = li + 1;
   }
-}
-
-void asm_scan_init(AsmScan *scan, MsArena *arena, AsmFormat format, const MirModule *module,
-                   const MirTableInfo *info) {
-  asm_scan_init_cgu(scan, arena, format, module, NULL, info);
 }
 
 void asm_scan_free(AsmScan *scan) {
@@ -71,7 +66,7 @@ static void start_function(AsmScan *scan, uint32_t index, MsSpan exact) {
   func->first = (uint32_t)scan->ranges.len;
   scan->current = index;
   asm_order_list_push(&scan->order, index);
-  const uint32_t gfi = scan->cgu != NULL ? scan->cgu->funcs[index] : index;
+  const uint32_t gfi = scan->cgu->funcs[index];
   /* The start of the function is a range of its own until a `.loc` says otherwise. */
   uint32_t label = scan->next_label++;
   asm_range_list_push(&scan->ranges, (MirCodeRange){label, MIR_NONE, scan->module->funcs.ptr[gfi].loc.line, 0});

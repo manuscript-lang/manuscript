@@ -752,7 +752,7 @@ void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_path, MsSpan triple,
 void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_path, MsSpan triple,
                              const MirModule *module, const MirData *data, const MirGlue *glue,
                              const MirCgu *cgu, bool multi, const EmitOptions *emit_opts,
-                             bool opt_speed, bool opt_debug, bool opt_vectorize, bool opt_verify,
+                             bool opt_speed, bool opt_vectorize, bool opt_verify,
                              const uint8_t *func_pure, MsSpan module_source_name,
                              uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
@@ -765,10 +765,8 @@ void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_path, MsSpan triple
   hash_bool(&ctx, multi);
   hash_bool(&ctx, emit_opts->places);
   hash_u32(&ctx, emit_opts->wide_leaves);
-  hash_bool(&ctx, emit_opts->wide_hide);
   hash_bool(&ctx, emit_opts->poison_slots);
   hash_bool(&ctx, opt_speed);
-  hash_bool(&ctx, opt_debug);
   hash_bool(&ctx, opt_vectorize);
   hash_bool(&ctx, opt_verify);
   hash_span(&ctx, cgu->table_symbol);
@@ -797,7 +795,6 @@ void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_C
   hash_bool(&ctx, opts->bench);
   hash_bool(&ctx, opts->count_ops);
   hash_u32(&ctx, opts->wide_leaves);
-  hash_bool(&ctx, opts->wide_hide);
   hash_bool(&ctx, opts->poison_slots);
   hash_u32(&ctx, opts->units);
   hash_u64(&ctx, opts->unit_bytes);

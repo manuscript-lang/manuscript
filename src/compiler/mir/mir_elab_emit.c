@@ -63,16 +63,14 @@ bool em_flag_of(const MirHash *map, MirValue key, MirValue *out) {
 
 /* ---- closers ---- */
 
-/* The function that closes `value`: the module's `close` for kind 1 (it returns the failure code), else the
- * owner's own function, `fn(borrow T) -> unit`, named by kind - 2. */
+/* The function that closes `value`: the owner's own slot-close function (`kind - 2`). */
 bool em_closer(ElEm *em, MirValue value, uint32_t *close) {
   const int64_t kind = em->cx->tag_kind[value];
-  if (kind != 1) {
-    *close = (uint32_t)(kind - 2);
-    return true;
+  if (kind < 2) {
+    return el_fail(em->cx, "a closing owner needs a `close` function");
   }
-  *close = em->cx->close;
-  return *close != MIR_NONE || el_fail(em->cx, "a closing owner needs a `close` function");
+  *close = (uint32_t)(kind - 2);
+  return true;
 }
 
 /* The refilled owner holds a value again. */

@@ -102,7 +102,7 @@ void ms_json_diag(MsStrBuild *out, MsSpan file, const char *phase, const MsDiag 
   ms_json_string(out, ms_span_of_text(family));
   if (kind != NULL) {
     ms_strbuild_append_text(out, ",\n      \"subcode\": ");
-    ms_json_string(out, ms_span_of_text(kind->info.code));
+    ms_json_string(out, ms_span_of_text(kind->code));
   }
   ms_strbuild_append_text(out, ",\n      \"phase\": ");
   ms_json_string(out, ms_span_of_text(phase));

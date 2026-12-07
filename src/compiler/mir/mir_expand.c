@@ -55,8 +55,6 @@ typedef struct Expander {
   MirBlockList faults;
   uint32_t fault_base; /* the number of the first fault block: after every block built in order */
   uint32_t next;       /* the number of the next continuation block of the current block */
-  const MirBlockData *old; /* the block being rebuilt, and the position of the instruction in it */
-  uint32_t at;
   uint32_t post_index; /* `msrt_post_index`, interned on first use */
   MirIdList joined;                 /* the `fault.site` results the flag of a join block stands for */
   MsArena scratch;                  /* per-function temporary tables */
@@ -595,11 +593,9 @@ static uint32_t block_continuations(Expander *e, const MirBlockData *block, bool
 
 /* Rebuilds the instructions of block `old` into `cur` and any continuation blocks it needs. */
 static void expand_block(Expander *e, MirBlockData *old, MirBlockData *cur) {
-  e->old = old;
   index_block_sites(e, old);
   for (size_t index = 0; index < old->insts.len; index++) {
     const MirInst *inst = &old->insts.ptr[index];
-    e->at = (uint32_t)index;
     if (inst->op == MOP_FaultSite) {
       bool joined = false;
       for (size_t k = 0; k < e->joined.len; k++) {

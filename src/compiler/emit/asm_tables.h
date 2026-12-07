@@ -10,14 +10,9 @@
 
 #include "compiler/emit/asm_scan.h"
 
-/* Rewrites `assembly` into `out` and appends the tables. `module` is renamed (mir_name_symbols) and `info`
- * was made before that. A function LLVM removed, or one that is not in this assembly, is left out of the tables.
- * A program of several modules (`units` above 1) gives each its own tables, named by `unit`, and module 0 also
- * defines `ms_tables` as the set of them (MsTableSet in the runtime's frames.h). */
-bool link_asm_tables(MsArena *arena, const MirModule *module, const MirTableInfo *info, MsSpan assembly,
-                     uint32_t unit, uint32_t units, MsStrBuild *out, MsStrBuild *why);
-
-/* Same for one self-contained CGU `cgu` (its table symbol is `cgu->table_symbol`; does not emit `MsTableSet`). */
+/* Rewrites `assembly` into `out` and appends the tables for one self-contained CGU `cgu` (its table symbol is
+ * `cgu->table_symbol`; does not emit `MsTableSet`). `module` is renamed (mir_name_symbols) and `info` was made
+ * before that. A function LLVM removed, or one that is not in this assembly, is left out of the tables. */
 bool link_asm_tables_cgu(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
                          MsSpan assembly, MsStrBuild *out, MsStrBuild *why);
 
