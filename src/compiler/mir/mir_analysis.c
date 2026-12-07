@@ -237,56 +237,46 @@ void mir_term_each_value(const MirTerm *term, MirValueFn visit, void *context) {
 
 /* ---- control flow ---- */
 
-/* Calls `visit(context, from, to)` once per distinct edge, in block order. Edges out of one block arrive
- * together, so a repeat of the previous source is the only duplicate. */
-typedef void (*EdgeFn)(void *context, MirBlock from, MirBlock to);
-
-static void each_edge(const MirFunc *func, MirBlock *last, EdgeFn visit, void *context) {
+MirPreds mir_preds(MsArena *arena, const MirFunc *func) {
   const uint32_t count = block_count(func);
-  for (uint32_t index = 0; index < count; index++) {
-    last[index] = MIR_NONE;
+  if (count == 1 && mir_term_ntargets(&func->blocks.ptr[0].term) == 0) {
+    uint32_t *start = MS_ARENA_NEW_ARRAY(arena, uint32_t, 2);
+    MirBlock *list = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, 1);
+    return (MirPreds){start, list};
   }
+  uint32_t *start = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)count + 1);
+  MirBlock *last = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, (size_t)count + 1);
+  __builtin_memset(last, 0xFF, (size_t)count * sizeof *last);
   for (uint32_t from = 0; from < count; from++) {
     const MirTerm *term = &func->blocks.ptr[from].term;
-    for (uint32_t index = 0; index < mir_term_ntargets(term); index++) {
+    const uint32_t ntargets = mir_term_ntargets(term);
+    for (uint32_t index = 0; index < ntargets; index++) {
       const MirBlock to = mir_term_target_const(term, index)->block;
       if (last[to] != from) {
         last[to] = from;
-        visit(context, from, to);
+        start[to + 1]++;
       }
     }
   }
-}
-
-typedef struct PredFill {
-  uint32_t *start;
-  uint32_t *fill;
-  MirBlock *list;
-} PredFill;
-
-static void count_edge(void *context, MirBlock from, MirBlock to) {
-  (void)from;
-  ((PredFill *)context)->start[to + 1]++;
-}
-
-static void store_edge(void *context, MirBlock from, MirBlock to) {
-  PredFill *fill = context;
-  fill->list[fill->fill[to]++] = from;
-}
-
-MirPreds mir_preds(MsArena *arena, const MirFunc *func) {
-  const uint32_t count = block_count(func);
-  PredFill fill = {MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)count + 1),
-                   MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)count + 1), NULL};
-  MirBlock *last = MS_ARENA_NEW_ARRAY(arena, MirBlock, (size_t)count + 1);
-  each_edge(func, last, count_edge, &fill);
   for (uint32_t index = 0; index < count; index++) {
-    fill.start[index + 1] += fill.start[index];
+    start[index + 1] += start[index];
   }
-  __builtin_memcpy(fill.fill, fill.start, sizeof(uint32_t) * ((size_t)count + 1));
-  fill.list = MS_ARENA_NEW_ARRAY(arena, MirBlock, (size_t)fill.start[count] + 1);
-  each_edge(func, last, store_edge, &fill);
-  return (MirPreds){fill.start, fill.list};
+  uint32_t *fill = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)count + 1);
+  __builtin_memcpy(fill, start, sizeof(uint32_t) * ((size_t)count + 1));
+  MirBlock *list = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, (size_t)start[count] + 1);
+  __builtin_memset(last, 0xFF, (size_t)count * sizeof *last);
+  for (uint32_t from = 0; from < count; from++) {
+    const MirTerm *term = &func->blocks.ptr[from].term;
+    const uint32_t ntargets = mir_term_ntargets(term);
+    for (uint32_t index = 0; index < ntargets; index++) {
+      const MirBlock to = mir_term_target_const(term, index)->block;
+      if (last[to] != from) {
+        last[to] = from;
+        list[fill[to]++] = from;
+      }
+    }
+  }
+  return (MirPreds){start, list};
 }
 
 /* The most entries the post-order walk's stack can hold: every edge pushes once, plus the entry and a closing
@@ -313,10 +303,16 @@ static void reverse_blocks(MirBlock *post, size_t count) {
 
 uint32_t mir_rpo(MsArena *arena, const MirFunc *func, MirBlock **order) {
   const uint32_t blocks = block_count(func);
+  if (blocks == 1) {
+    MirBlock *post = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, 2);
+    post[0] = 0;
+    *order = post;
+    return 1;
+  }
   bool *seen = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)blocks + 1);
-  MirBlock *post = MS_ARENA_NEW_ARRAY(arena, MirBlock, (size_t)blocks + 1);
+  MirBlock *post = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, (size_t)blocks + 1);
   /* One flat stack of entries; the high bit marks a block being closed rather than opened. */
-  uint32_t *stack = MS_ARENA_NEW_ARRAY(arena, uint32_t, rpo_stack_bound(func) + 1);
+  uint32_t *stack = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, rpo_stack_bound(func) + 1);
   size_t top = 0;
   size_t count = 0;
   stack[top++] = 0;
@@ -333,8 +329,12 @@ uint32_t mir_rpo(MsArena *arena, const MirFunc *func, MirBlock **order) {
     seen[block] = true;
     stack[top++] = block | (UINT32_C(1) << 31);
     const MirTerm *term = &func->blocks.ptr[block].term;
-    for (uint32_t index = 0; index < mir_term_ntargets(term); index++) {
-      stack[top++] = mir_term_target_const(term, index)->block;
+    const uint32_t ntargets = mir_term_ntargets(term);
+    for (uint32_t index = 0; index < ntargets; index++) {
+      const MirBlock to = mir_term_target_const(term, index)->block;
+      if (!seen[to]) {
+        stack[top++] = to;
+      }
     }
   }
   reverse_blocks(post, count);
@@ -382,27 +382,30 @@ MirBlock *mir_dominators(MsArena *arena, const MirFunc *func, const MirBlock *or
   (void)order;
   (void)count;
   const uint32_t blocks = block_count(func);
-  MirBlock *idom = MS_ARENA_NEW_ARRAY(arena, MirBlock, (size_t)blocks + 1);
-  for (uint32_t index = 0; index < blocks; index++) {
-    idom[index] = MIR_NONE;
-  }
   if (blocks == 0) {
+    return MS_ARENA_NEW_ARRAY(arena, MirBlock, 1);
+  }
+  if (blocks == 1) {
+    MirBlock *idom = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, 2);
+    idom[0] = 0;
     return idom;
   }
   const size_t n = (size_t)blocks + 1;
-  uint32_t *dfn = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);        /* block -> depth-first number, MIR_NONE if unreached */
-  MirBlock *vertex = MS_ARENA_NEW_ARRAY(arena, MirBlock, n);     /* number -> block */
-  uint32_t *parent = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);     /* number -> number of the tree parent */
-  uint32_t *next_edge = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);  /* number -> next successor to visit */
-  DomWork w = {.semi = MS_ARENA_NEW_ARRAY(arena, uint32_t, n), .label = MS_ARENA_NEW_ARRAY(arena, uint32_t, n),
-               .ancestor = MS_ARENA_NEW_ARRAY(arena, uint32_t, n), .stack = MS_ARENA_NEW_ARRAY(arena, uint32_t, n)};
-  uint32_t *bucket = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);     /* semidominator number -> first vertex in its bucket */
-  uint32_t *bucket_next = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);
-  uint32_t *dom = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);        /* number -> number of its immediate dominator */
-  for (uint32_t index = 0; index < blocks; index++) {
-    dfn[index] = MIR_NONE;
-    bucket[index] = MIR_NONE;
-  }
+  MirBlock *idom = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, n);
+  __builtin_memset(idom, 0xFF, (size_t)blocks * sizeof *idom);
+  uint32_t *dfn = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);        /* block -> depth-first number, MIR_NONE if unreached */
+  MirBlock *vertex = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, n);     /* number -> block */
+  uint32_t *parent = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);     /* number -> number of the tree parent */
+  uint32_t *next_edge = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);  /* number -> next successor to visit */
+  DomWork w = {.semi = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
+               .label = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
+               .ancestor = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
+               .stack = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n)};
+  uint32_t *bucket = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);     /* semidominator number -> first vertex in its bucket */
+  uint32_t *bucket_next = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);
+  uint32_t *dom = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);        /* number -> number of its immediate dominator */
+  __builtin_memset(dfn, 0xFF, (size_t)blocks * sizeof *dfn);
+  __builtin_memset(bucket, 0xFF, (size_t)blocks * sizeof *bucket);
   uint32_t reached = 0;
   dfn[0] = 0;
   vertex[0] = 0;
@@ -450,6 +453,7 @@ MirBlock *mir_dominators(MsArena *arena, const MirFunc *func, const MirBlock *or
     }
     bucket[parent[i]] = MIR_NONE;
   }
+  dom[0] = 0;
   for (uint32_t i = 1; i < reached; i++) {
     if (dom[i] != w.semi[i]) {
       dom[i] = dom[dom[i]];
@@ -465,7 +469,7 @@ MirDomTree mir_dom_tree(MsArena *arena, const MirFunc *func, const MirBlock *ord
   const size_t n = func->blocks.len;
   uint32_t *pre = MS_ARENA_NEW_ARRAY(arena, uint32_t, n + 1);
   uint32_t *size = MS_ARENA_NEW_ARRAY(arena, uint32_t, n + 1);
-  uint32_t *next = MS_ARENA_NEW_ARRAY(arena, uint32_t, n + 1);
+  uint32_t *next = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n + 1);
   for (uint32_t i = 0; i < reachable; i++) {
     size[order[i]] = 1;
   }
@@ -494,20 +498,27 @@ uint32_t mir_inst_count(const MirFunc *func) {
   return count;
 }
 
-static void count_use(void *context, MirValue value) {
-  ((uint32_t *)context)[value]++;
-}
-
 uint32_t *mir_use_counts(MsArena *arena, const MirFunc *func) {
   uint32_t *uses = MS_ARENA_NEW_ARRAY(arena, uint32_t, func->values.len + 1);
   for (size_t block = 0; block < func->blocks.len; block++) {
     const MirBlockData *data = &func->blocks.ptr[block];
     for (size_t inst = 0; inst < data->insts.len; inst++) {
-      for (uint32_t arg = 0; arg < data->insts.ptr[inst].nargs; arg++) {
-        uses[data->insts.ptr[inst].args[arg]]++;
+      const MirInst *in = &data->insts.ptr[inst];
+      for (uint32_t arg = 0; arg < in->nargs; arg++) {
+        uses[in->args[arg]]++;
       }
     }
-    mir_term_each_value(&data->term, count_use, uses);
+    const MirTerm *term = &data->term;
+    if (term_has_value(term)) {
+      uses[term->value]++;
+    }
+    const uint32_t ntargets = mir_term_ntargets(term);
+    for (uint32_t index = 0; index < ntargets; index++) {
+      const MirTarget *target = mir_term_target_const(term, index);
+      for (uint32_t arg = 0; arg < target->nargs; arg++) {
+        uses[target->args[arg]]++;
+      }
+    }
   }
   return uses;
 }
