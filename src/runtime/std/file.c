@@ -784,10 +784,11 @@ static void write_lines(MsSpan data, bool terminated, MsList *out) {
   }
 }
 
-uint8_t msstd_fs_file_read_lines(MsObj *handle, int64_t max_bytes, int64_t max_lines, MsList *out, MsString *err) {
+uint8_t msstd_fs_file_read_lines(MsObj *handle, uint8_t has_max_bytes, int64_t max_bytes, uint8_t has_max_lines,
+                                 int64_t max_lines, MsList *out, MsString *err) {
   MsFail fail = ms_fail_new();
   MsBytes data = {0};
-  if (max_bytes < 0 || max_lines < 0) {
+  if (!ms_fs_limit(has_max_bytes, max_bytes, &max_bytes) || !ms_fs_limit(has_max_lines, max_lines, &max_lines)) {
     ms_fail_status(&fail, MS_STATUS_INVALID_INPUT);
   } else if (read_to_end(stream_of(handle), max_bytes, &data, &fail)) {
     const MsSpan text = ms_bytes_span(&data);
