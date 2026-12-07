@@ -4,9 +4,100 @@
 
 #include "base/alloc.h"
 #include "base/fatal.h"
+#include "compiler/mir/mir_analysis.h"
+#include "compiler/mir/mir_pass.h"
 
 bool clx_is_wide(const ClCx *cx, MirValue value) {
   return cx->cells != NULL && cx->cells[value].wide;
+}
+
+/* A wide value an instruction makes and only later instructions of the same block read has a cell that is dead after
+ * its last reader; a pool shares the slots (Cranelift does not color stack slots, so frames would add up). */
+static void note_use(ClCx *cx, MirValue value, uint32_t block, uint32_t at) {
+  ClCell *cell = &cx->cells[value];
+  if (!cell->wide) {
+    return;
+  }
+  if (cell->def_block != block + 1) {
+    cell->local = false;
+  } else if (at > cell->last_use) {
+    cell->last_use = at;
+  }
+}
+
+static void plan_locals(ClCx *cx) {
+  const MirFunc *func = cx->func;
+  for (uint32_t block = 0; block < func->blocks.len; block++) {
+    const MirBlockData *data = &func->blocks.ptr[block];
+    for (uint32_t index = 0; index < data->insts.len; index++) {
+      const MirValue res = data->insts.ptr[index].res;
+      if (res != MIR_NONE && cx->cells[res].wide) {
+        cx->cells[res].local = true;
+        cx->cells[res].def_block = block + 1;
+        cx->cells[res].last_use = index;
+      }
+    }
+  }
+  for (uint32_t block = 0; block < func->blocks.len; block++) {
+    const MirBlockData *data = &func->blocks.ptr[block];
+    for (uint32_t index = 0; index < data->insts.len; index++) {
+      const MirInst *inst = &data->insts.ptr[index];
+      for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+        note_use(cx, inst->args[arg], block, index);
+      }
+    }
+    const MirTerm *term = &data->term;
+    const uint32_t end = (uint32_t)data->insts.len;
+    if (term->value != MIR_NONE) {
+      note_use(cx, term->value, block, end);
+    }
+    for (uint32_t target = 0; target < mir_term_ntargets(term); target++) {
+      const MirTarget *edge = mir_term_target_const(term, target);
+      for (uint32_t arg = 0; arg < edge->nargs; arg++) {
+        note_use(cx, edge->args[arg], block, end);
+      }
+    }
+  }
+}
+
+void clx_cell_define(ClCx *cx, MirValue value) {
+  ClCell *cell = &cx->cells[value];
+  const uint32_t bytes = cell->bytes < 8 ? 8 : cell->bytes;
+  uint32_t at = 0;
+  while (at < cx->npool && (cx->pool[at].busy || cx->pool[at].bytes != bytes)) {
+    at++;
+  }
+  if (at == cx->npool) {
+    if (cx->npool == cx->cap_pool) {
+      cx->cap_pool = cx->cap_pool == 0 ? 8 : cx->cap_pool * 2;
+      cx->pool = ms_realloc(cx->pool, cx->cap_pool * sizeof *cx->pool);
+    }
+    cx->pool[cx->npool++] = (struct ClPooled){.slot = cl_stack_slot(cx->fb, bytes, 3), .bytes = bytes};
+  }
+  cx->pool[at].busy = true;
+  cell->slot = cx->pool[at].slot;
+  cell->is_slot = true;
+  cell->made = true;
+}
+
+void clx_cells_release(ClCx *cx, const MirInst *inst, uint32_t index) {
+  for (uint32_t arg = 0; arg <= inst->nargs; arg++) {
+    const MirValue value = arg < inst->nargs ? inst->args[arg] : inst->res;
+    if (value == MIR_NONE || !cx->cells[value].wide || !cx->cells[value].local || cx->cells[value].last_use != index) {
+      continue;
+    }
+    for (uint32_t at = 0; at < cx->npool; at++) {
+      if (cx->pool[at].slot.id == cx->cells[value].slot.id) {
+        cx->pool[at].busy = false;
+      }
+    }
+  }
+}
+
+void clx_cells_release_all(ClCx *cx) {
+  for (uint32_t at = 0; at < cx->npool; at++) {
+    cx->pool[at].busy = false;
+  }
 }
 
 void clx_plan_cells(ClCx *cx) {
@@ -30,6 +121,7 @@ void clx_plan_cells(ClCx *cx) {
     cells[value].wide = true;
   }
   cx->cells = cells;
+  plan_locals(cx);
 }
 
 void clx_free_cells(ClCx *cx) {
@@ -40,6 +132,9 @@ void clx_free_cells(ClCx *cx) {
     ms_free(cx->cells);
     cx->cells = NULL;
   }
+  ms_free(cx->pool);
+  cx->pool = NULL;
+  cx->npool = cx->cap_pool = 0;
   ms_free(cx->temps);
   cx->temps = NULL;
   cx->ntemps = cx->cap_temps = cx->temps_used = 0;

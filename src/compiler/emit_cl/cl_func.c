@@ -258,6 +258,9 @@ static bool lower_block(ClCx *cx, uint32_t block, uint32_t body) {
   const MirBlockData *data = &cx->func->blocks.ptr[block];
   cx->cur = cx->blocks[block];
   cl_enter(cx->fb, cx->cur);
+  if (cx->cells != NULL) {
+    clx_cells_release_all(cx);
+  }
   for (uint32_t param = 0; param < data->params.len && block != 0; param++) {
     const MirValue value = data->params.ptr[param].value;
     if (clx_is_wide(cx, value)) {
@@ -271,8 +274,14 @@ static bool lower_block(ClCx *cx, uint32_t block, uint32_t body) {
     if (cx->places) {
       set_place(cx, inst->loc, body);
     }
+    if (cx->cells != NULL && inst->res != MIR_NONE && cx->cells[inst->res].local) {
+      clx_cell_define(cx, inst->res);
+    }
     if (!lower_instruction(cx, inst)) {
       return false;
+    }
+    if (cx->cells != NULL) {
+      clx_cells_release(cx, inst, index);
     }
   }
   cx->cur_block = block;

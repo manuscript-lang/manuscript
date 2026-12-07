@@ -67,6 +67,8 @@ typedef struct ClCell {
   bool has_incoming;
   uint32_t *offsets;   /* byte offset of each leaf in the cell */
   uint32_t bytes;      /* size of the cell */
+  bool local;          /* made by an instruction and read only by later ones of its block: its slot is pooled */
+  uint32_t def_block, last_use; /* when `local`: the block, and the last instruction (or terminator) reading it */
 } ClCell;
 
 typedef struct ClCx {
@@ -81,6 +83,8 @@ typedef struct ClCx {
   ClCell *cells;        /* per value of `func` */
   struct ClTemp { cl_slot slot; uint32_t bytes; } *temps; /* the copies a jump passes by address, reused by jumps */
   uint32_t ntemps, cap_temps, temps_used;
+  struct ClPooled { cl_slot slot; uint32_t bytes; bool busy; } *pool; /* slots of local cells, reused after their last read */
+  uint32_t npool, cap_pool;
   cl_val *regs;         /* the leaves of every value, one after another; see `first` */
   uint32_t *first;         /* per value: index of its first leaf in `regs` */
   cl_block *blocks;     /* per MIR block */
@@ -140,6 +144,11 @@ void clx_copy_cell_bytes(ClCx *cx, MirValue value, cl_val base, bool load);
 void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count);
 /* Leaves [from, from+count) of `dst` become zero. */
 void clx_zero_run(ClCx *cx, MirValue dst, uint32_t from, uint32_t count);
+/* Takes a pooled slot for local wide value `value` when its defining instruction starts, and gives back the slots of
+ * the values whose last reader is instruction `index` of its block, or all of them when a block starts. */
+void clx_cell_define(ClCx *cx, MirValue value);
+void clx_cells_release(ClCx *cx, const MirInst *inst, uint32_t index);
+void clx_cells_release_all(ClCx *cx);
 /* The plan of the function's values: which live in cells. */
 void clx_plan_cells(ClCx *cx);
 void clx_free_cells(ClCx *cx);
