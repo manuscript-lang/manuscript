@@ -44,15 +44,6 @@ check diagnostics/types/c-pointer-non-null-boundary
 check diagnostics/types/c-pointer-read-needs-c-value
 check diagnostics/types/c-stage3-checks
 check diagnostics/types/c-struct-field-not-c-value
-commands check/lint-effects-view-body
-commands help/bad-command
-commands help/bare
-commands help/build-flag
-commands help/check
-commands help/flag
-commands help/run
-commands help/test
-commands help/top
 parse format/foreign-multi-binding
 parse format/foreign-try-block
 run lang/ownership/partial-field-move-closes-rest
