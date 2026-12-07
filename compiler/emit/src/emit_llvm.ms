@@ -3182,13 +3182,58 @@ fn emit_closure_arith_op(
 
 		lines.append(f"ok{id}:")
 
-		uns := is_unsigned(ty)
-		inst := if op == MOP_DIV_CHK {
-			if uns { "udiv" } else { "sdiv" }
-		} else {
-			if uns { "urem" } else { "srem" }
+		if is_unsigned(ty) {
+			inst := if op == MOP_DIV_CHK { "udiv" } else { "urem" }
+			lines.append(f"  %v{id} = {inst} {ity} %v{a}, %v{b}")
+			return true
 		}
-		lines.append(f"  %v{id} = {inst} {ity} %v{a}, %v{b}")
+
+		// A signed divisor of -1 needs care: `MIN / -1` does not fit and `MIN % -1`
+		// traps in the hardware, though the remainder is defined as 0.
+		lines.append(f"  %m1_{id} = icmp eq {ity} %v{b}, -1")
+
+		if op == MOP_MOD_CHK {
+			lines.append(f"  %rd_{id} = select i1 %m1_{id}, {ity} 1, {ity} %v{b}")
+			lines.append(f"  %rr_{id} = srem {ity} %v{a}, %rd_{id}")
+			lines.append(f"  %v{id} = select i1 %m1_{id}, {ity} 0, {ity} %rr_{id}")
+			return true
+		}
+
+		bits := int_bits(ty)
+		min_v := if bits == 64 {
+			"-9223372036854775808"
+		} else if bits == 32 {
+			"-2147483648"
+		} else if bits == 16 {
+			"-32768"
+		} else {
+			"-128"
+		}
+		lines.append(f"  %mn_{id} = icmp eq {ity} %v{a}, {min_v}")
+		lines.append(f"  %ov_{id} = and i1 %m1_{id}, %mn_{id}")
+		lines.append(f"  br i1 %ov_{id}, label %ovf{id}, label %dv{id}")
+		lines.append(f"ovf{id}:")
+
+		if module.uses_runtime {
+			if bits == 64 {
+				lines.append(f"  %wa_{id} = add i64 %v{a}, 0")
+				lines.append(f"  %wb_{id} = add i64 %v{b}, 0")
+			} else {
+				lines.append(f"  %wa_{id} = sext {ity} %v{a} to i64")
+				lines.append(f"  %wb_{id} = sext {ity} %v{b} to i64")
+			}
+
+			lines.append(
+				f"  notail call void @msrt_post_div_overflow(i64 %wa_{id}, i64 %wb_{id}) nomerge"
+			)
+			lines.append(leave_text(ctx, module, f))
+		} else {
+			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
+		}
+
+		lines.append(f"dv{id}:")
+		lines.append(f"  %v{id} = sdiv {ity} %v{a}, %v{b}")
 		return true
 	}
 
@@ -4848,6 +4893,7 @@ fn emit_llvm_prelude_decls(uses_runtime Bool, var lines List[String]) Void {
 	lines.append("declare void @msrt_post_int_range() noduplicate")
 	lines.append("declare void @msrt_post_index(i64, i64) noduplicate")
 	lines.append("declare void @msrt_post_div_zero() noduplicate")
+	lines.append("declare void @msrt_post_div_overflow(i64, i64) noduplicate")
 	lines.append("declare void @msrt_post_rem_zero() noduplicate")
 	lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
 	lines.append("declare void @msrt_io_write_stderr(ptr)")
@@ -5096,30 +5142,30 @@ fn runtime_declared_set() Map[String, Bool] {
 	for rt_sym in [
 		"exit", "msrt_alloc", "msrt_free", "msrt_start", "msrt_post_int_overflow",
 		"msrt_post_int_range", "msrt_post_index", "msrt_post_div_zero",
-		"msrt_post_rem_zero", "msrt_io_write_stdout_end", "msrt_io_write_stderr",
-		"msrt_int_to_string", "msrt_uint_to_string", "msrt_float_to_string",
-		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_append",
-		"msrt_string_extend", "msrt_string_close", "msrt_string_eq", "msrt_string_hash",
-		"msrt_string_length", "msrt_string_scalar_text", "msrt_string_is_empty",
-		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
-		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view",
-		"msrt_string_view_bytes", "msrt_string_to_bytes", "msrt_string_split",
-		"msrt_string_split_view_into", "msrt_string_split_at", "msrt_string_line_at",
-		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
-		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
-		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
-		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_copy",
-		"msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte", "msrt_bytes_view",
-		"ms_list_extend_grow", "ms_list_reserve", "msrt_list_join_fast",
-		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_remove_take", "msrt_list_splice", "msrt_list_splice_take",
-		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
-		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_add_take", "msrt_map_get",
-		"msrt_map_contains", "msrt_map_clear", "msrt_map_clear_take", "msrt_map_remove",
-		"msrt_map_remove_take", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
-		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
-		"msrt_list_free_raw", "msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy",
-		"msrt_slot_drop"
+		"msrt_post_div_overflow", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
+		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_uint_to_string",
+		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
+		"msrt_string_append", "msrt_string_extend", "msrt_string_close",
+		"msrt_string_eq", "msrt_string_hash", "msrt_string_length",
+		"msrt_string_scalar_text", "msrt_string_is_empty", "msrt_string_clone",
+		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
+		"msrt_string_slice", "msrt_string_view", "msrt_string_view_bytes",
+		"msrt_string_to_bytes", "msrt_string_split", "msrt_string_split_view_into",
+		"msrt_string_split_at", "msrt_string_line_at", "msrt_string_replace",
+		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
+		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
+		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
+		"msrt_string_lower", "msrt_bytes_copy", "msrt_bytes_decode_utf8",
+		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
+		"ms_list_reserve", "msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend",
+		"msrt_list_remove", "msrt_list_remove_take", "msrt_list_splice",
+		"msrt_list_splice_take", "msrt_list_insert", "msrt_list_repeat",
+		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
+		"msrt_map_add_take", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
+		"msrt_map_clear_take", "msrt_map_remove", "msrt_map_remove_take",
+		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
+		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_list_free_raw",
+		"msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
 	] {
 		declared[rt_sym] = true
 	}

@@ -3957,7 +3957,8 @@ export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void
 
 		if has_sret(f.ret_type) {
 			if valid {
-				if (cx.sret_dst.get(rv_id.to_int()) or -2) != -1 {
+				dst_lid := cx.sret_dst.get(rv_id.to_int()) or -2
+				if dst_lid != -1 {
 					store_val(
 						b,
 						module,
