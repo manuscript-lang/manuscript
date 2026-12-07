@@ -983,6 +983,7 @@ fn finish_loaded_graph(
 
 // Adds the ownership facts and diagnostics to `input` when the checker found nothing
 // that stops the analysis.
+// ms: allow_effect std.system.read
 fn attach_ownership(var input CheckedInput, hir HirModule) Void {
 	if input.diags.any(d => d.late == false) { return }
 
@@ -1003,6 +1004,7 @@ fn attach_ownership(var input CheckedInput, hir HirModule) Void {
 
 // The check of a test graph whose facts `hir` already holds: its diagnostics, and the
 // ownership facts when it has none that stop the analysis.
+// ms: allow_effect std.system.read
 export fn check_test_facts(
 	file String,
 	graph ProjectGraph,
