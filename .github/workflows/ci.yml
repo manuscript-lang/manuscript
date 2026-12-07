@@ -96,6 +96,15 @@ jobs:
       # platform the build job runs on main (about 10 minutes).
       - if: ${{ !cancelled() && env.PR != 'true' }}
         run: cmake --build --preset ci --target bootstrap
+      # A failed fixed point keeps the stage binaries so the differing bytes can be inspected.
+      - if: ${{ failure() && env.PR != 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bootstrap-stages-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            .artifacts/bootstrap-stage/ms2*
+            .artifacts/bootstrap-stage/ms3*
+          retention-days: 3
       - if: always()
         uses: ./.github/actions/save-caches
 
