@@ -524,10 +524,11 @@ bool opt_lastuse_func(MirModule *m, MirFunc *f) {
   return changed;
 }
 
+static bool lastuse_step(MirModule *view, MirFunc *f, void *context) {
+  (void)context;
+  return opt_lastuse_func(view, f);
+}
+
 bool opt_lastuse(MirModule *m) {
-  bool changed = false;
-  for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
-    changed |= opt_lastuse_func(m, &m->funcs.ptr[fi]);
-  }
-  return changed;
+  return opt_for_each_func(m, lastuse_step, NULL);
 }
