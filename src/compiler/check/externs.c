@@ -639,6 +639,46 @@ void body_extend_variadic(Body *body, const MsExpr *call, Target *target) {
   ms_ty_param_list_free(&params);
 }
 
+/* `c_fn(f)`: C calls `f` through a bare address, so `f` is a top-level function (a closure has captures C has no
+ * place to keep) whose parameters and result are values C can pass. */
+static void check_c_fn_target(Body *body, const MsExpr *expr, const MsTy *arg_tys, size_t arg_count) {
+  const MsTyTable *types = &body->program->types;
+  if (arg_count < 1 || expr->u.call.args.len < 1 || arg_tys[0] == MS_TY_NONE || holds_invalid(types, arg_tys[0], 4)) {
+    return;
+  }
+  const MsExpr *value = expr->u.call.args.ptr[0].value;
+  const MsSymbol *symbol = value->kind == MS_E_NAME && body_find_local(body, value->u.sym) == NULL
+                               ? body_find_symbol(body, value->u.sym)
+                               : NULL;
+  if (symbol == NULL || symbol->decl == NULL || symbol->decl->kind != MS_D_FN ||
+      ms_ty_kind(types, arg_tys[0]) != MS_TY_FUNCTION) {
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append_text(&text, "`c_fn` needs a top-level function; C has no place to keep a closure's captures, so pass "
+                                   "state through a `Ptr[Void]` argument");
+    report(body, expr->pos, text);
+    return;
+  }
+  const MsTyParam *params = ms_ty_params(types, arg_tys[0]);
+  for (size_t index = 0; index < ms_ty_param_count(types, arg_tys[0]); index++) {
+    if (!holds_invalid(types, params[index].ty, 4) && !c_value(body, params[index].ty)) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "`c_fn` parameter type ");
+      ms_ty_show(&text, body->program->names, types, params[index].ty);
+      ms_strbuild_append_text(&text, " is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)");
+      report(body, expr->pos, text);
+    }
+  }
+  const MsTy result = ms_ty_result(types, arg_tys[0]);
+  if (result != MS_TY_NONE && !holds_invalid(types, result, 4) && !ms_ty_is(types, result, MS_BUILTIN_Void) &&
+      !c_value(body, result)) {
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append_text(&text, "`c_fn` result type ");
+    ms_ty_show(&text, body->program->names, types, result);
+    ms_strbuild_append_text(&text, " is not a C value (a number, `Bool`, `Ptr`, `ConstPtr`, or `Void`)");
+    report(body, expr->pos, text);
+  }
+}
+
 void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,
                        const MsTy *type_args, size_t type_arg_count) {
   if (body->quiet || !body_reports(body) ||
@@ -717,6 +757,10 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
       ms_ty_show(&text, body->program->names, types, type_args[0]);
       report(body, expr->pos, text);
     }
+    return;
+  }
+  if (ms_span_is_text(name, "c_fn")) {
+    check_c_fn_target(body, expr, arg_tys, arg_count);
     return;
   }
   if (!body_is_c_function(body, sym)) {

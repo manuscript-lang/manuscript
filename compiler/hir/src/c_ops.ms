@@ -1,7 +1,7 @@
 import (
-	HK_FN_VALUE from "./hir.ms",
 	eval_const_int from "./check_const.ms",
 	Checker from "./check_state.ms",
+	HK_FN_VALUE from "./hir.ms",
 	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_ERROR,
