@@ -47,9 +47,7 @@ check diagnostics/types/c-struct-field-not-c-value
 parse format/foreign-multi-binding
 parse format/foreign-try-block
 run lang/ownership/partial-field-move-closes-rest
-run lang/ownership/temporary-field-over-32-fields
 run-debug lang/ownership/partial-field-move-closes-rest
-run-debug lang/ownership/temporary-field-over-32-fields
 test lang/lists/contextual-generics
 test lang/misc/c-fixed-array
 test-debug lang/misc/c-fixed-array
