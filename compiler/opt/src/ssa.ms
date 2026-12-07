@@ -5,6 +5,7 @@
 // dominance frontier of the stores, then the parameters nothing needs are removed.
 import (
 	count_inst_uses, resolve_subst, substitute_operands from "./ops.ms",
+	split_records from "./sroa.ms",
 	build_cfg from "@mir/cfg.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -465,9 +466,11 @@ fn remove_param(var f MirFunc, b, k Int, edges List[List[Int]]) Void {
 	}
 }
 
-// Promotes the scalar locals of every function.
+// Splits the record locals of every function into field locals, then promotes the
+// scalar locals.
 export fn promote_module_locals(var mir MirModule) Void {
 	for idx in 0..mir.funcs.length() {
+		split_records(mir.funcs[idx], mir)
 		promote_locals(mir.funcs[idx])
 	}
 }
