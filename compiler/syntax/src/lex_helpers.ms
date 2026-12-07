@@ -1,6 +1,6 @@
 // Lexer UTF-8 decoding, rune quoting, and character-hint helpers
 // (port of src/compiler/syntax/lex_scan.c and lex_layout.c).
-import Bytes from "@std/bytes.ms"
+import Bytes, BytesBuilder from "@std/bytes.ms"
 
 export NO_BITWISE_HINT String := "there are no bitwise operators; call bit_and, bit_or, bit_xor, bit_not, shift_left or shift_right from @std/math/math.ms"
 export COMMENT_CR String := "lone carriage returns are not allowed in comments; use line endings of LF or CRLF"
@@ -217,4 +217,30 @@ export fn quote_rune_at(bytes Bytes, source String, i Int) String {
 	}
 
 	return "'\\u{fffd}'"
+}
+
+export INVALID_UTF8 String := "source must be valid UTF-8; re-save the file with UTF-8 encoding"
+
+// `s` with every invalid UTF-8 byte replaced by U+FFFD, by the rules `utf8_invalid_at`
+// applies.
+export fn lossy_utf8(s Bytes) String {
+	var out = BytesBuilder()
+	var at = 0
+	n := s.length()
+
+	while at < n {
+		rest := s.slice(at, n).get()
+		bad := utf8_invalid_at(rest)
+		out.append_bytes(rest.slice(0, bad).get())
+		at += bad
+
+		if bad < rest.length() {
+			out.append(239)
+			out.append(191)
+			out.append(189)
+			at += 1
+		}
+	}
+
+	return out.build().into_string() or ""
 }

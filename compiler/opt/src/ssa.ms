@@ -4,7 +4,7 @@
 // disagree takes it as a block parameter. Semi-pruned placement at the iterated
 // dominance frontier of the stores, then the parameters nothing needs are removed.
 import (
-	count_inst_uses, resolve_subst, substitute_operands from "./ops.ms",
+	count_inst_uses, mark_live, resolve_subst, substitute_operands from "./ops.ms",
 	record_info, split_records from "./sroa.ms",
 	build_cfg from "@mir/cfg.ms",
 	MIR_NONE,
@@ -13,18 +13,22 @@ import (
 	MIR_TY_FLOAT64,
 	MOP_BCONST,
 	MOP_BLOCK_PARAM,
+	MOP_BRIF,
 	MOP_DROP,
 	MOP_FCONST,
 	MOP_ICONST,
+	MOP_JMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MirBlock,
 	MirFunc,
 	MirModule,
 	block_param_count,
 	edge_args_of,
 	is_register_ty,
 	term_targets from "@mir/mir.ms",
+	operands_of from "@mir/operands.ms",
 	span_none from "@syntax/span.ms",
 )
 
@@ -150,6 +154,36 @@ fn zero_of(
 	return id
 }
 
+// Gives the function an entry block nothing branches to: a loop back to the first block
+// moves that block's body to a new block, and the entry jumps there.
+fn isolate_entry(var f MirFunc) Void {
+	var looped = false
+	for blk in f.blocks {
+		if term_targets(f, blk.term).contains(
+			0
+		) { looped = true }
+	}
+	if not looped { return }
+
+	moved := f.new_block()
+	f.blocks[moved.to_int()] = f.blocks[0].clone()
+	f.blocks[0] = MirBlock([], MIR_NONE)
+
+	for blk in f.blocks {
+		if blk.term == MIR_NONE { continue }
+
+		i := blk.term.to_int()
+		if f.ops[i] == MOP_JMP and f.a[i] == 0 { f.a[i] = moved }
+		if f.ops[i] != MOP_BRIF { continue }
+
+		ex := f.b[i].to_int()
+		if f.extra[ex] == 0 { f.extra[ex] = moved }
+		if f.extra[ex + 1] == 0 { f.extra[ex + 1] = moved }
+	}
+
+	f.terminate(0, MOP_JMP, moved, 0, span_none())
+}
+
 // Promotes the scalar locals of `f`.
 export fn promote_locals(var f MirFunc) Void {
 	if f.blocks.is_empty() or f.is_extern { return }
@@ -157,14 +191,10 @@ export fn promote_locals(var f MirFunc) Void {
 	ok := promotable(f)
 	if not ok.contains(true) { return }
 
+	isolate_entry(f)
+
 	n := f.local_types.length()
 	cfg := build_cfg(f)
-
-	// The pass numbers its own block parameters and needs an entry block nothing
-	// branches to; a function already in SSA form, or one that loops to its entry,
-	// keeps its slots.
-	if not cfg.preds[0].is_empty() or not f.edge_args.is_empty() { return }
-
 	uses := find_uses(f, ok, cfg.order)
 	df := frontiers(cfg.preds, cfg.idom)
 
@@ -206,7 +236,10 @@ export fn promote_locals(var f MirFunc) Void {
 				b.to_uint32() or 0,
 				MOP_BLOCK_PARAM,
 				f.local_types[phi_locals[b][k]],
-				k.to_uint32() or 0,
+				(
+					block_param_count(f, b.to_uint32() or 0)
+					+ k
+				).to_uint32() or 0,
 				0,
 				span_none(),
 			)
@@ -293,7 +326,7 @@ fn rename(
 			)
 
 			if not is_local or not ok[f.a[i].to_int()] {
-				if op != MOP_BLOCK_PARAM { kept[b].append(id) }
+				kept[b].append(id)
 				continue
 			}
 
@@ -321,12 +354,15 @@ fn rename(
 			t := targets[e].to_int()
 			if phi_locals[t].is_empty() { continue }
 
-			args := phi_locals[t].map(
-				l => if cur[l] != MIR_NONE {
-					cur[l]
-				} else {
-					zero_of(f, zeros, made, f.local_types[l])
-				}
+			var args = edge_args_of(f, term, e)
+			args.extend(
+				phi_locals[t].map(
+					l => if cur[l] != MIR_NONE {
+						cur[l]
+					} else {
+						zero_of(f, zeros, made, f.local_types[l])
+					}
+				)
 			)
 			f.set_edge_args(term, e, args)
 		}
@@ -346,7 +382,12 @@ fn rename(
 			t := targets[e].to_int()
 			if phi_locals[t].is_empty() { continue }
 
-			args := phi_locals[t].map(l => zero_of(f, zeros, made, f.local_types[l]))
+			var args = edge_args_of(f, term, e)
+			args.extend(
+				phi_locals[t].map(
+					l => zero_of(f, zeros, made, f.local_types[l])
+				)
+			)
 			f.set_edge_args(term, e, args)
 		}
 	}
@@ -354,14 +395,16 @@ fn rename(
 	for b in 0..nb {
 		if idom[b] < 0 { continue }
 
-		var head = phi_val[b].clone()
+		// Existing parameters stay first, then the new ones, then the rest.
+		var head = kept[b].filter(id => f.ops[id.to_int()] == MOP_BLOCK_PARAM)
+		head.extend(phi_val[b])
 
 		if b == 0 {
-			head = made.clone()
+			head.extend(made)
 			head.extend(entry_loads)
 		}
 
-		head.extend(kept[b])
+		head.extend(kept[b].filter(id => f.ops[id.to_int()] != MOP_BLOCK_PARAM))
 		f.blocks[b].insts = head
 	}
 
@@ -372,9 +415,83 @@ fn rename(
 // value (or with the parameter itself), until none is left.
 fn prune_params(var f MirFunc) Void {
 	var changed = true
+
 	while changed {
 		changed = prune_pass(f)
+		if remove_dead_params(f) { changed = true }
 	}
+}
+
+// Removes the block parameters no instruction reads, directly or through the parameters
+// it feeds: a value that only travels around a loop is dead, whatever number of
+// parameters it passes through.
+fn remove_dead_params(var f MirFunc) Bool {
+	nb := f.blocks.length()
+	var live = [false].repeated(f.ops.length())
+	var work = List[UInt32]()
+	var home = [-1].repeated(f.ops.length())
+	for b in 0..nb {
+		for id in f.blocks[b].insts {
+			if f.ops[id.to_int()] == MOP_BLOCK_PARAM { home[id.to_int()] = b }
+		}
+	}
+
+	// Every operand that is not an edge argument is a real use.
+	for b in 0..nb {
+		for id in f.blocks[b].insts {
+			if f.ops[id.to_int()] == MOP_BLOCK_PARAM { continue }
+
+			for v in operands_of(f, id) { mark_live(v, live, work) }
+		}
+
+		term := f.blocks[b].term
+		if term == MIR_NONE { continue }
+
+		skip := edge_args_of(f, term, 0).length() + edge_args_of(f, term, 1).length()
+		ops := operands_of(f, term)
+		for k in skip..ops.length() { mark_live(ops[k], live, work) }
+	}
+
+	// A live parameter makes live the argument every edge passes for it.
+	var incoming = (0..nb).map(_b => List[List[Int]]())
+
+	for b in 0..nb {
+		term := f.blocks[b].term
+		targets := term_targets(f, term)
+		for e in 0..targets.length() {
+			incoming[targets[e].to_int()].append([term.to_int(), e])
+		}
+	}
+
+	while not work.is_empty() {
+		id := work.pop() or MIR_NONE
+		if f.ops[id.to_int()] != MOP_BLOCK_PARAM { continue }
+
+		k := f.a[id.to_int()].to_int()
+		blk := home[id.to_int()]
+
+		for edge in incoming[blk] {
+			args := edge_args_of(f, edge[0].to_uint32() or 0, edge[1])
+			if k < args.length() { mark_live(args[k], live, work) }
+		}
+	}
+
+	var changed = false
+
+	for b in 1..nb {
+		var k = block_param_count(f, b.to_uint32() or 0) - 1
+
+		while k >= 0 {
+			if not live[f.blocks[b].insts[k].to_int()] {
+				remove_param(f, b, k, incoming[b])
+				changed = true
+			}
+
+			k -= 1
+		}
+	}
+
+	return changed
 }
 
 fn prune_pass(var f MirFunc) Bool {

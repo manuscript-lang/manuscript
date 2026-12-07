@@ -9,6 +9,7 @@ import (
 	range_elide_func from "./range.ms",
 	specialize_int_sorts from "./sort_order.ms",
 	view_splits from "./splitview.ms",
+	promote_module_locals from "./ssa.ms",
 	grow_strings from "./strgrow.ms",
 	fuse_string_joins from "./strjoin.ms",
 	add_iface_thunks, drop_uninlined_thunks from "./thunks.ms",
@@ -134,6 +135,18 @@ export fn optimize_mir_in_place(
 	specialize_int_sorts(mir)
 	drop_uninlined_thunks(mir)
 	prune_dead_funcs(mir)
+
+	// The passes above read locals as memory; from here the scalar locals are values,
+	// and forwarding and dead-code removal clean up what that exposes. A pass moves
+	// above this line once it reads values.
+	promote_module_locals(mir)
+
+	for idx in 0..mir.funcs.length() {
+		if mir.funcs[idx].is_extern or mir.funcs[idx].blocks.is_empty() { continue }
+
+		forward_fold(mir.funcs[idx], mir.enums)
+		dead_code_sweep(mir.funcs[idx])
+	}
 }
 
 export fn optimize_mir(mir MirModule) MirModule! {

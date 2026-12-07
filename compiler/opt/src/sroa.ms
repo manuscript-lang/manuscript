@@ -3,6 +3,7 @@
 // and when every use of its local is a whole load, a whole store, or a field read or
 // write through the local's address. Any other use leaves the local a slot.
 import (
+	substitute_operands from "./ops.ms",
 	MIR_NONE,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_STRUCT_BASE,
@@ -218,6 +219,37 @@ fn rewrite(var f MirFunc, m MirModule, plan Plan) Void {
 		}
 	}
 
+	// A whole load that only field reads use needs no record: each field read takes the
+	// field's value at the load. Any other use of it rebuilds the record.
+	var other = [0].repeated(f.ops.length())
+	var readers = Map[Int, List[UInt32]]()
+
+	for blk in f.blocks {
+		var insts = blk.insts.clone()
+		if blk.term != MIR_NONE { insts.append(blk.term) }
+
+		for id in insts {
+			ops := operands_of(f, id)
+
+			for k in 0..ops.length() {
+				v := ops[k].to_int()
+				if f.ops[v] != MOP_LOCAL_LOAD or f.a[v].to_int() >= n { continue }
+				if not plan.ok[f.a[v].to_int()] { continue }
+
+				if f.ops[id.to_int()] == MOP_FIELD_GET and k == 0 {
+					var rs = (readers.get(v) or []).clone()
+					rs.append(id)
+					readers[v] = rs
+				} else {
+					other[v] += 1
+				}
+			}
+		}
+	}
+
+	var subst = f.ops.map(_o => MIR_NONE)
+	var dead = Set[Int]()
+
 	for b in 0..f.blocks.length() {
 		var out = List[UInt32]()
 
@@ -251,8 +283,24 @@ fn rewrite(var f MirFunc, m MirModule, plan Plan) Void {
 			}
 
 			if op == MOP_LOCAL_LOAD and a < n and plan.ok[a] {
-				load_whole(f, out, field_local[a], i)
-				out.append(id)
+				if other[i] > 0 {
+					load_whole(f, out, field_local[a], i)
+					out.append(id)
+				} else {
+					read_fields(
+						f,
+						out,
+						field_local[a],
+						(
+							readers.get(id.to_int())
+							or []
+						).clone(),
+						subst,
+						dead,
+						i,
+					)
+				}
+
 				continue
 			}
 
@@ -260,6 +308,45 @@ fn rewrite(var f MirFunc, m MirModule, plan Plan) Void {
 		}
 
 		f.blocks[b].insts = out
+	}
+
+	for b in 0..f.blocks.length() {
+		f.blocks[b].insts = f.blocks[b].insts.filter(
+			id => not dead.contains(id.to_int())
+		)
+	}
+	while subst.length() < f.ops.length() {
+		subst.append(MIR_NONE)
+	}
+	substitute_operands(f, subst)
+}
+
+// Replaces the field reads of the whole load `i` by loads of the field locals, made
+// where the whole load was so each read sees the value the record had then.
+fn read_fields(
+	var f MirFunc,
+	var out List[UInt32],
+	fields,
+	readers List[UInt32],
+	var subst List[UInt32],
+	var dead Set[Int],
+	i Int,
+) Void {
+	var made = Map[UInt32, UInt32]()
+
+	for r in readers {
+		field := f.b[r.to_int()]
+		var value = made.get(field) or MIR_NONE
+
+		if value == MIR_NONE {
+			fl := fields[field.to_int()]
+			ty := f.local_types[fl.to_int()]
+			value = make(f, out, MOP_LOCAL_LOAD, ty, fl, 0, i.to_uint32() or 0)
+			made[field] = value
+		}
+
+		subst[r.to_int()] = value
+		dead.add(r.to_int())
 	}
 }
 

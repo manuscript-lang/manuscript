@@ -447,6 +447,9 @@ export fn check_ast_impl(ast Ast) HirModule {
 				}
 			}
 
+			if not lazy and val.to_int() >= start_n {
+				cx.hir.default_first[val] = start_n.to_uint32() or 0
+			}
 			pdefs.append(if lazy { HIR_NONE } else { val })
 		}
 
