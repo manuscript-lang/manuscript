@@ -5876,7 +5876,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 				"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
 			)
 			ity = TY_ERROR
-		} else if all_results_empty_literal(ast, rhs_ast) {
+		} else {
 			report_empty_literal_results(cx, ast, rhs_ast)
 		}
 
@@ -6100,6 +6100,11 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		if ast.tag(target) == NK_INDEX {
 			base_ptr := check_lvalue_ptr(cx, ast, ast.lhs(target), span.clone())
+
+			if base_ptr == HIR_NONE and ast.tag(ast.lhs(target)) == NK_INDEX {
+				nested := assign_nested_c_array(cx, ast, target, raw_rhs, span.clone())
+				if nested != HIR_NONE { return nested }
+			}
 
 			if base_ptr != HIR_NONE {
 				lty := cx.hir.ty(base_ptr)
@@ -7917,6 +7922,14 @@ fn check_builtin_method_call(
 
 // A call of `map` or `filter` on a list: the lambda takes its parameter type from the
 // element.
+// The element type a `map` result must have when its target is a list: the lambda
+// body is checked against it, so a generic call in the body takes its type arguments
+// from the target.
+fn mapped_elem_hint(cx Checker, mname String, expected UInt32) UInt32 {
+	if mname != "map" or not is_list_ty(expected) { return TY_ERROR }
+	return cx.list_elem(expected)
+}
+
 fn check_list_map_filter_call(
 	var cx Checker,
 	ast Ast,
@@ -7928,6 +7941,7 @@ fn check_list_map_filter_call(
 	ex_m,
 	argc_m Int,
 	move span Span,
+	expected UInt32 = TY_ERROR,
 ) UInt32? {
 	raw_lam := ast.extra[ex_m + 1]
 	lam := if ast.tag(raw_lam) == NK_NAMED_ARG {
@@ -7943,6 +7957,7 @@ fn check_list_map_filter_call(
 	) {
 		pname := ast.strings.get(ast.extra[ast.lhs(lam).to_int() + 1]).clone()
 		ety := cx.list_elem(rty)
+		want_ret := mapped_elem_hint(cx, mname, expected)
 		saved := cx.locals.clone()
 		saved_ret := cx.current_ret
 		saved_in_lam := cx.in_lambda
@@ -7951,7 +7966,7 @@ fn check_list_map_filter_call(
 
 		body_start := cx.hir.tags.length()
 		item_loc := cx.declare_local(pname, ety, false)
-		body_h := check_expr(cx, ast, ast.rhs(lam))
+		body_h := check_expr_expected(cx, ast, ast.rhs(lam), want_ret)
 		check_lambda_pending_tries(cx, body_start, cx.hir.ty(body_h))
 		cx.current_ret = saved_ret
 		cx.in_lambda = saved_in_lam
@@ -7978,7 +7993,7 @@ fn check_list_map_filter_call(
 
 	if ast.tag(lam) == NK_LAMBDA {
 		ety := cx.list_elem(rty)
-		var exp_ret = TY_ERROR
+		var exp_ret = mapped_elem_hint(cx, mname, expected)
 		if mname == "filter" { exp_ret = TY_BOOL }
 
 		exp_fn := cx.intern_fn_ty([ety], exp_ret)
@@ -8096,6 +8111,7 @@ fn check_member_call(
 	node,
 	callee UInt32,
 	move span Span,
+	expected UInt32 = TY_ERROR,
 ) UInt32 {
 	var recv_ast = ast.lhs(callee)
 	mname := ast.strings.get(ast.rhs(callee)).clone()
@@ -8466,6 +8482,7 @@ fn check_member_call(
 			ex_m,
 			argc_m,
 			span.clone(),
+			expected,
 		)
 		if handled_check_list_map_filter_call != null { return handled_check_list_map_filter_call }
 	}
@@ -8986,7 +9003,13 @@ fn check_type_apply_call(
 }
 
 // A call of a written callee: a type application, a method, or a function value.
-fn check_call_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
+fn check_call_expr(
+	var cx Checker,
+	ast Ast,
+	node UInt32,
+	move span Span,
+	expected UInt32 = TY_ERROR,
+) UInt32 {
 	callee := ast.lhs(node)
 
 	if ast.tag(callee) == NK_TYPE_APPLY and ast.tag(ast.lhs(callee)) == NK_IDENT {
@@ -9049,14 +9072,14 @@ fn check_call_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 
 					or is_map_ty(rty)
 					or is_set_ty(rty)
 				) {
-					return check_member_call(cx, ast, node, member, span)
+					return check_member_call(cx, ast, node, member, span, expected)
 				}
 			}
 		}
 	}
 
 	if ast.tag(callee) == NK_MEMBER {
-		return check_member_call(cx, ast, node, callee, span)
+		return check_member_call(cx, ast, node, callee, span, expected)
 	}
 
 	callee_h := check_expr(cx, ast, callee)
@@ -11141,47 +11164,8 @@ fn mutable_index_elem_ty(cx Checker, ast Ast, expr UInt32) UInt32 {
 
 // An empty list or map that is a result of the `match` or `if` an unannotated binding
 // starts from has no type of its own: `xs := match n { 0 => [] ... }` needs an
-// annotation as much as `xs := []` does.
-// Whether every value `expr` can produce is an empty list or map literal, so nothing
-// in it fixes the element type (`if c { [] } else { [] }`). A branch with a typed
-// value gives the empty one its type.
-fn all_results_empty_literal(ast Ast, expr UInt32) Bool {
-	tag := ast.tag(expr)
-	if tag == NK_LIST_LIT or tag == NK_MAP_LIT { return ast.rhs(
-		expr
-	) == 0 }
-	if tag == NK_EXPR_STMT { return all_results_empty_literal(ast, ast.lhs(expr)) }
-
-	if tag == NK_IF {
-		ex := ast.rhs(expr).to_int()
-		return (
-			all_results_empty_literal(ast, ast.extra[ex])
-			and all_results_empty_literal(ast, ast.extra[ex + 1])
-		)
-	}
-
-	if tag == NK_BLOCK {
-		cnt := ast.rhs(expr).to_int()
-		if cnt == 0 { return false }
-
-		return all_results_empty_literal(
-			ast,
-			ast.extra[ast.lhs(expr).to_int() + cnt - 1],
-		)
-	}
-
-	if tag != NK_MATCH { return false }
-
-	ex := ast.rhs(expr).to_int()
-	arm_count := ast.extra[ex].to_int()
-	for ai in 0..arm_count {
-		if not all_results_empty_literal(ast, ast.extra[ex + 1 + ai * 2 + 1]) {
-			return false
-		}
-	}
-	return arm_count > 0
-}
-
+// annotation as much as `xs := []` does. The first result fixes the type, so only an
+// empty first result is reported; a later empty one takes the type the first has.
 fn report_empty_literal_results(var cx Checker, ast Ast, expr UInt32) Void {
 	tag := ast.tag(expr)
 
@@ -11209,9 +11193,7 @@ fn report_empty_literal_results(var cx Checker, ast Ast, expr UInt32) Void {
 	}
 
 	if tag == NK_IF {
-		ex := ast.rhs(expr).to_int()
-		report_empty_literal_results(cx, ast, ast.extra[ex])
-		report_empty_literal_results(cx, ast, ast.extra[ex + 1])
+		report_empty_literal_results(cx, ast, ast.extra[ast.rhs(expr).to_int()])
 		return
 	}
 
@@ -11230,9 +11212,8 @@ fn report_empty_literal_results(var cx Checker, ast Ast, expr UInt32) Void {
 	if tag != NK_MATCH { return }
 
 	ex := ast.rhs(expr).to_int()
-	arm_count := ast.extra[ex].to_int()
-	for ai in 0..arm_count {
-		report_empty_literal_results(cx, ast, ast.extra[ex + 1 + ai * 2 + 1])
+	if ast.extra[ex] > 0 {
+		report_empty_literal_results(cx, ast, ast.extra[ex + 2])
 	}
 }
 
@@ -11631,6 +11612,9 @@ fn check_expr_expected_inner(var cx Checker, ast Ast, node, expected UInt32) UIn
 	}
 	if ast.tag(node) == NK_LAMBDA and is_fn_context(expected) {
 		return check_lambda(cx, ast, node, expected, ast.span(node).clone())
+	}
+	if ast.tag(node) == NK_CALL_EXPR and is_list_ty(expected) {
+		return check_call_expr(cx, ast, node, ast.span(node).clone(), expected)
 	}
 	if ast.tag(node) == NK_MAP_LIT and is_map_ty(expected) {
 		return check_map_lit(cx, ast, node, expected, ast.span(node).clone())
@@ -13257,6 +13241,63 @@ fn emit_bytes_index(var cx Checker, target, idx UInt32, move span Span) UInt32 {
 	g_b1 := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, b_id, 0, span.clone())
 	got := cx.hir.add_node(HK_LIST_GET, TY_UINT8, g_b1, adj, span.clone())
 	return cx.emit_block_expr(TY_UINT8, [d_b, d_i, d_l, got], span)
+}
+
+// `a[i][j] = v` where `a[i]` is itself a fixed array of a C struct: the row has no
+// address of its own, so copy it out, set the element, and store the row back. The
+// outer index is evaluated once.
+fn assign_nested_c_array(
+	var cx Checker,
+	ast Ast,
+	target,
+	raw_rhs UInt32,
+	move span Span,
+) UInt32 {
+	row_ast := ast.lhs(target)
+	outer_ptr := check_lvalue_ptr(cx, ast, ast.lhs(row_ast), span.clone())
+	if outer_ptr == HIR_NONE { return HIR_NONE }
+
+	outer_ty := cx.hir.ty(outer_ptr)
+	if not is_c_array(cx, outer_ty) { return HIR_NONE }
+
+	row_ty := cx.hir.structs[struct_idx(outer_ty)].c_array_elem
+	if not is_c_array(cx, row_ty) { return HIR_NONE }
+
+	elem_ty := cx.hir.structs[struct_idx(row_ty)].c_array_elem
+	tag_n := cx.hir.tags.length()
+	row_idx_h := check_expr(cx, ast, ast.rhs(row_ast))
+	row_idx_id := cx.declare_compiler(f"__nca_i_{tag_n}", cx.hir.ty(row_idx_h), false)
+	d_idx := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, row_idx_id, row_idx_h, span.clone())
+	g_idx_read := cx.hir.add_node(
+		HK_LOCAL_GET,
+		cx.hir.ty(row_idx_h),
+		row_idx_id,
+		0,
+		span.clone(),
+	)
+	read_at := checked_index(cx, ast, ast.rhs(row_ast), g_idx_read)
+	outer_val := check_expr(cx, ast, ast.lhs(row_ast))
+	row_val := cx.hir.add_node(HK_LIST_GET, row_ty, outer_val, read_at, span.clone())
+	row_id := cx.declare_compiler(f"__nca_r_{tag_n}", row_ty, true)
+	d_row := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, row_id, row_val, span.clone())
+	row_addr := cx.hir.add_node(HK_LOCAL_ADDR, row_ty, row_id, 0, span.clone())
+	col_h := check_expr(cx, ast, ast.rhs(target))
+	rhs := coerce_expr(cx, raw_rhs, elem_ty, span.clone())
+	set_ex := cx.hir.push_extra(col_h)
+	_set_v := cx.hir.push_extra(rhs)
+	set_col := cx.hir.add_node(HK_LIST_SET, TY_VOID, row_addr, set_ex, span.clone())
+	g_idx_write := cx.hir.add_node(
+		HK_LOCAL_GET,
+		cx.hir.ty(row_idx_h),
+		row_idx_id,
+		0,
+		span.clone(),
+	)
+	g_row := cx.hir.add_node(HK_LOCAL_GET, row_ty, row_id, 0, span.clone())
+	back_ex := cx.hir.push_extra(g_idx_write)
+	_back_v := cx.hir.push_extra(g_row)
+	set_row := cx.hir.add_node(HK_LIST_SET, TY_VOID, outer_ptr, back_ex, span.clone())
+	return cx.emit_block_expr(TY_VOID, [d_idx, d_row, set_col, set_row], span)
 }
 
 fn check_index_value(

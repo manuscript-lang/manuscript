@@ -4,6 +4,3 @@ parse format/foreign-multi-binding
 parse format/foreign-try-block
 run lang/ownership/partial-field-move-closes-rest
 run-debug lang/ownership/partial-field-move-closes-rest
-test lang/lists/contextual-generics
-test lang/misc/c-fixed-array
-test-debug lang/misc/c-fixed-array
