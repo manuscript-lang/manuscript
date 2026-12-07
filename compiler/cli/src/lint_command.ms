@@ -5,6 +5,7 @@
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 
 // The lint pass of `ms1 check`: the findings of every user module of an input that
 // checks, as text or format-1 JSON, and `--fix` rounds over the edits the checker and
@@ -85,6 +86,7 @@ fn package_display(packages List[Package], path String) String? {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 export fn lint_run(
 	targets List[String],
 	json,
