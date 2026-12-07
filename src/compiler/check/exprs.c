@@ -6,7 +6,7 @@
  * reporting it is the job of the unknown-binding pass. */
 #include "compiler/check/body.h"
 #include "compiler/check/methods.h"
-#include "compiler/check/suggest.h"
+#include "compiler/check/check_internal.h"
 
 static MsName intern(const Body *body, const char *text) {
   return ms_names_intern(body->program->names, ms_span_of_text(text));
@@ -117,13 +117,8 @@ bool body_find_case(Body *body, MsName name, MsTy expected, const MsPos *at, MsT
   ms_symbol_list_free(&seen);
   (void)expected;
   if (matches > 1 && at != NULL && !body->quiet && body_reports(body)) {
-    MsStrBuild text = ms_strbuild_new();
-    const MsSpan written = ms_names_span(program->names, name);
-    ms_strbuild_append_text(&text, "ambiguous alternative case ");
-    ms_strbuild_append(&text, written);
-    ms_strbuild_append_text(&text, "; qualify it with its type, e.g. Type.");
-    ms_strbuild_append(&text, written);
-    ms_check_report(program, body->module, *at, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+    ms_check_reportf(program, body->module, *at, MS_CHECK_RESOLUTION,
+                     "ambiguous alternative case %N; qualify it with its type, e.g. Type.%N", name, name);
   }
   return matches == 1;
 }
@@ -205,16 +200,9 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsLocal *local = body_find_any_local(body, name);
   if (local != NULL && local->rejected) {
     if (!body->quiet && body_reports(body) && !ms_check_release(body->program, body->module, expr->pos.offset, ms_span_of_text("unknown binding "))) {
-      MsStrBuild text = ms_strbuild_new();
-      const MsSpan written = ms_names_span(body->program->names, name);
-      ms_strbuild_append_text(&text, "unknown binding ");
-      ms_strbuild_append(&text, written);
-      ms_strbuild_append_text(&text, "; declare it with '");
-      ms_strbuild_append(&text, written);
-      ms_strbuild_append_text(&text, " := ...' before use, define 'fn ");
-      ms_strbuild_append(&text, written);
-      ms_strbuild_append_text(&text, "(...) T { ... }', or import it from a module");
-      ms_check_report(body->program, body->module, expr->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_RESOLUTION,
+                       "unknown binding %N; declare it with '%N := ...' before use, define 'fn %N(...) T { ... }', or import it from a module",
+                       name, name, name);
     }
     return MS_TY_NONE;
   }
@@ -226,11 +214,8 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (symbol != NULL && symbol->kind == MS_SYMBOL_TYPE) {
     /* a type's name is read only as a callee or before a `.`: alone it builds nothing */
     if (!body->quiet && body_reports(body)) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "type name requires a constructor call; write ");
-      ms_strbuild_append(&text, ms_names_span(body->program->names, name));
-      ms_strbuild_append_text(&text, "(field: value, ...) to build a value");
-      ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "type name requires a constructor call; write %N(field: value, ...) to build a value", name);
     }
     body_set_ref(body, expr->id, body_symbol_ref(body, symbol));
     return MS_TY_NONE;
@@ -240,11 +225,9 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     body_set_ref(body, expr->id, ref);
     if (ref.kind != MS_REF_CONSTANT && symbol->kind == MS_SYMBOL_FN && symbol->var_count != 0 && expected == MS_TY_NONE) {
       if (!body->quiet && body_reports(body)) {
-        MsStrBuild text = ms_strbuild_new();
-        ms_strbuild_append_text(&text, "a generic function value requires explicit specialization; write ");
-        ms_strbuild_append(&text, ms_names_span(body->program->names, name));
-        ms_strbuild_append_text(&text, "[Type] or call it with arguments");
-        ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                         "a generic function value requires explicit specialization; write %N[Type] or call it with arguments",
+                         name);
       }
       return MS_TY_NONE;
     }
@@ -265,13 +248,9 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     }
     if (changes && defaults) { /* a function value fills defaults in a thunk that cannot also pass a changed parameter */
       if (!body->quiet && body_reports(body)) {
-        MsStrBuild text = ms_strbuild_new();
-        const MsSpan written = ms_names_span(body->program->names, name);
-        ms_strbuild_append(&text, written);
-        ms_strbuild_append_text(&text, " has both a var parameter and a parameter default, so it cannot be a function value; call ");
-        ms_strbuild_append(&text, written);
-        ms_strbuild_append_text(&text, " from a closure that supplies the default");
-        ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                         "%N has both a var parameter and a parameter default, so it cannot be a function value; call %N from a closure that supplies the default",
+                         name, name);
       }
       return MS_TY_NONE;
     }
@@ -280,10 +259,8 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsSpan text = ms_names_span(body->program->names, name);
   if (ms_builtin_primitive(text) != MS_BUILTIN_NONE) { /* a primitive type's name alone builds nothing */
     if (!body->quiet && body_reports(body)) {
-      MsStrBuild message = ms_strbuild_new();
-      ms_strbuild_append(&message, text);
-      ms_strbuild_append_text(&message, " is a type name, not a value; write a value of the type instead");
-      ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&message));
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "%S is a type name, not a value; write a value of the type instead", text);
     }
     return MS_TY_NONE;
   }
@@ -294,8 +271,8 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     return body_primitive(body, MS_BUILTIN_String);
   }
   if (ms_span_is_text(text, "fixture") && !body->quiet) {
-    ms_check_report(body->program, body->module, expr->pos, MS_CHECK_RESOLUTION,
-                    ms_string_from_span(ms_span_of_text("fixture is available only in tests with a local make_fixture factory; declare fn make_fixture() returning a concrete TestHooks implementer in this file")));
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_RESOLUTION,
+                     "fixture is available only in tests with a local make_fixture factory; declare fn make_fixture() returning a concrete TestHooks implementer in this file");
     return MS_TY_NONE;
   }
   MsTy owner = MS_TY_NONE;
@@ -369,9 +346,7 @@ static bool type_member(Body *body, const MsExpr *expr, MsTy expected, MsTy *ty)
   if (kase != NULL) {
     if (kase->fields.len == 0) {
       MsStrBuild what = ms_strbuild_new();
-      ms_strbuild_append_text(&what, "case ");
-      ms_strbuild_append(&what, ms_names_span(body->program->names, expr->u.member.name));
-      ms_strbuild_append_text(&what, " cannot be built here");
+      ms_check_appendf(body->program, &what, "case %N cannot be built here", expr->u.member.name);
       (void)body_opaque_denied(body, expr->pos, owner, ms_strbuild_span(&what));
       ms_strbuild_free(&what);
     }
@@ -444,9 +419,7 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (body_field(body, receiver, expr->u.member.name, &ty, &index)) {
     if (ms_ty_kind(&body->program->types, receiver) == MS_TY_TYPE) {
       MsStrBuild what = ms_strbuild_new();
-      ms_strbuild_append_text(&what, "field ");
-      ms_strbuild_append(&what, ms_names_span(body->program->names, expr->u.member.name));
-      ms_strbuild_append_text(&what, " is hidden");
+      ms_check_appendf(body->program, &what, "field %N is hidden", expr->u.member.name);
       (void)body_opaque_denied(body, expr->pos, receiver, ms_strbuild_span(&what));
       ms_strbuild_free(&what);
     }
@@ -531,10 +504,10 @@ void body_report_empty_literal(Body *body, const MsExpr *expr) {
       return; /* an annotation that did not resolve is why nothing fixes the type */
     }
   }
-  const bool list = expr->kind == MS_E_LIST;
-  ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE,
-                  ms_string_from_span(ms_span_of_text(list ? "cannot infer list element type; add an annotation, e.g. xs List[Int] := []"
-                                                           : "cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}")));
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
+                   expr->kind == MS_E_LIST
+                       ? "cannot infer list element type; add an annotation, e.g. xs List[Int] := []"
+                       : "cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}");
 }
 
 static MsTy list_entry(Body *body, const MsExpr *list, uint32_t index, MsTy element, bool defer) {
@@ -748,13 +721,12 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   }
   if (receiver != MS_TY_NONE && !ms_ty_is_invalid(types, receiver) && body_reports(body) &&
       !body->quiet) {
-    ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE,
-                    ms_string_from_span(ms_span_of_text(
-                        ms_ty_is(types, receiver, MS_BUILTIN_String)
-                            ? "indexing a String by integer is not supported; use for c in s.chars(), s.scalar_at(offset, "
-                              "default) at a byte offset, or s.slice(start, end)"
-                            : "indexing requires List[T], Map[K, V] or Bytes; use the receiver's lookup method for other "
-                              "types")));
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
+                     ms_ty_is(types, receiver, MS_BUILTIN_String)
+                         ? "indexing a String by integer is not supported; use for c in s.chars(), s.scalar_at(offset, "
+                           "default) at a byte offset, or s.slice(start, end)"
+                         : "indexing requires List[T], Map[K, V] or Bytes; use the receiver's lookup method for other "
+                           "types");
   }
   return MS_TY_NONE;
 }
@@ -806,12 +778,10 @@ static void report_uninferred_callback(Body *body, const MsParam *param) {
   if (!body_reports(body) || body->quiet) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "cannot infer callback parameter ");
-  ms_strbuild_append(&text, ms_names_span(body->program->names, param->name));
-  ms_strbuild_append_text(&text, "; provide a type or a known function context: a closure bound to a variable has none, "
-                                 "so write the parameter types and result, as in `fn(n Int) Int => n * 2`");
-  ms_check_report(body->program, body->module, param->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(body->program, body->module, param->pos, MS_CHECK_TYPE,
+                   "cannot infer callback parameter %N; provide a type or a known function context: a closure bound to a variable has none, "
+                   "so write the parameter types and result, as in `fn(n Int) Int => n * 2`",
+                   param->name);
 }
 
 /* A lambda: parameters typed from the written annotation or the expected function type; the result is the
@@ -827,11 +797,10 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (shaped && ms_ty_param_count(types, expected) != expr->u.lambda.params.len) {
     if (body_reports(body) && !body->quiet) {
       const size_t want = ms_ty_param_count(types, expected);
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_printf(&text, "callback parameter count does not match its context; the context expects %zu parameter%s, "
-                                "found %zu, so write exactly the parameters its context declares",
-                         want, want == 1 ? "" : "s", (size_t)expr->u.lambda.params.len);
-      ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "callback parameter count does not match its context; the context expects %zu parameter%s, "
+                       "found %zu, so write exactly the parameters its context declares",
+                       want, want == 1 ? "" : "s", (size_t)expr->u.lambda.params.len);
     }
     shaped = false; /* the count error explains why nothing can be inferred */
     miscounted = true;
@@ -842,11 +811,8 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     const MsParam *param = expr->u.lambda.params.ptr[index];
     for (uint32_t before = 0; !body->quiet && body_reports(body) && before < index; before++) {
       if (expr->u.lambda.params.ptr[before]->name == param->name) {
-        MsStrBuild text = ms_strbuild_new();
-        ms_strbuild_append_text(&text, "duplicate parameter or field ");
-        ms_strbuild_append(&text, ms_names_span(body->program->names, param->name));
-        ms_strbuild_append_text(&text, "; each name may appear once, so rename one");
-        ms_check_report(body->program, body->module, param->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+        ms_check_reportf(body->program, body->module, param->pos, MS_CHECK_TYPE,
+                         "duplicate parameter or field %N; each name may appear once, so rename one", param->name);
         break;
       }
     }

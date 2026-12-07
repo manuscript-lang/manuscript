@@ -52,11 +52,7 @@ static void pending_add(Pending *pending, uint64_t key, size_t entry) {
 }
 
 static void report(const Context *context, MsPos pos, const char *prefix, MsName name, const char *suffix) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, prefix);
-  ms_strbuild_append(&text, ms_names_span(context->program->names, name));
-  ms_strbuild_append_text(&text, suffix);
-  ms_check_report(context->program, context->module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(context->program, context->module, pos, MS_CHECK_TYPE, "%s%N%s", prefix, name, suffix);
 }
 
 void ms_methods_free(MsMethodList *methods) {
@@ -138,8 +134,8 @@ static MsSymbolId receiver_symbol(Context *context, const MsDecl *decl, bool *pr
     /* The module declares a type of that name, but it reuses a prelude name and is not entered: the methods of one
      * receiver form merge into a block, and the block is reported once. */
     if (!receiver_reported(program, context->module, decl, receiver->name)) {
-      ms_check_report(context->program, context->module, decl->pos, MS_CHECK_TYPE,
-                      ms_string_from_span(ms_span_of_text("implementation receiver must be nominal source data; declare methods on a type or enum you declare, such as 'fn Point.show() String { ... }', not on built-in or function types")));
+      ms_check_reportf(context->program, context->module, decl->pos, MS_CHECK_TYPE,
+                       "implementation receiver must be nominal source data; declare methods on a type or enum you declare, such as 'fn Point.show() String { ... }', not on built-in or function types");
     }
     return 0;
   }
@@ -382,17 +378,13 @@ static void add_methods(Context *context, const MsDecl *decl, MsTy receiver) {
     if (relation == FORM_SAME) {
       report(context, method->pos, "duplicate operation ", method->func.name, "; rename or remove one of them");
     } else if (relation == FORM_OVERLAP) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "duplicate or overlapping implementation of ");
-      ms_strbuild_append(&text, ms_names_span(program->names, method->func.name));
-      ms_strbuild_append_text(&text, " on ");
-      ms_strbuild_append(&text, ms_names_span(program->names, ms_ty_row(&program->types, receiver)->name));
-      ms_strbuild_append_text(&text, ": another receiver form of the same type could match the same application");
-      ms_check_report(program, context->module, method->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_reportf(program, context->module, method->pos, MS_CHECK_TYPE,
+                       "duplicate or overlapping implementation of %N on %N: another receiver form of the same type could match the same application",
+                       method->func.name, ms_ty_row(&program->types, receiver)->name);
     }
     if (context->open.len + own.len > MAX_METHOD_VARIABLES && context->resolver.report) {
-      ms_check_report(program, context->module, method->pos, MS_CHECK_TYPE,
-                      ms_string_static(ms_span_of_text("a method takes at most 16 type parameters, its receiver's included; group related ones into a record type")));
+      ms_check_reportf(program, context->module, method->pos, MS_CHECK_TYPE,
+                       "a method takes at most 16 type parameters, its receiver's included; group related ones into a record type");
     }
     MsMethodEntry entry = {.name = method->func.name, .receiver = receiver, .ty = signature,
                            .module = context->module, .source = method};
@@ -494,23 +486,21 @@ static void add_block(Context *context, const MsDecl *decl) {
     receiver = resolver_type(resolver, decl->u.impl.receiver);
   } else {
     const MsSymbol *symbol = &program->symbols.ptr[id];
-    MsStrBuild text = ms_strbuild_new();
     if (symbol->def != 0 && ms_defs_get(&program->defs, symbol->def)->kind == MS_TY_CONTRACT) {
-      ms_strbuild_append(&text, ms_names_span(program->names, symbol->name));
-      ms_strbuild_append_text(&text, " is an interface; a method belongs to a type, and a type whose methods match the interface satisfies it");
-    } else if (decl->u.impl.receiver->args.len != symbol->var_count) {
-      ms_strbuild_append_text(&text, "a method of ");
-      ms_strbuild_append(&text, ms_names_span(program->names, symbol->name));
-      ms_strbuild_append_text(&text, " names one receiver argument per type parameter, as in 'fn ");
-      ms_strbuild_append(&text, ms_names_span(program->names, symbol->name));
+      ms_check_reportf(program, context->module, decl->pos, MS_CHECK_TYPE,
+                       "%N is an interface; a method belongs to a type, and a type whose methods match the interface satisfies it",
+                       symbol->name);
+      return;
+    }
+    if (decl->u.impl.receiver->args.len != symbol->var_count) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_check_appendf(program, &text, "a method of %N names one receiver argument per type parameter, as in 'fn %N",
+                       symbol->name, symbol->name);
       append_parameter_names(context, symbol, &text);
       ms_strbuild_append_text(&text, ".name()'");
-    }
-    if (ms_strbuild_length(&text) > 0) {
       ms_check_report(program, context->module, decl->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
       return;
     }
-    ms_strbuild_free(&text);
     enter_form_variables(context, symbol, decl);
     receiver_start = program->diagnostics.len;
     receiver = resolver_type(resolver, decl->u.impl.receiver);

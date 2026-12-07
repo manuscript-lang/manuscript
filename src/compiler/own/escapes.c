@@ -1,10 +1,7 @@
 /* compiler/own/escapes.c: which closures escape (see escapes.h). */
-#include "compiler/own/escapes.h"
+#include "compiler/own/own_internal.h"
 
 #include "base/map.h"
-#include "compiler/own/bind.h"
-#include "compiler/own/callable.h"
-#include "compiler/own/expr_text.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
 
@@ -290,13 +287,11 @@ typedef struct Bound {
 
 MS_LIST_DEFINE(BoundList, bound_list, Bound)
 
-MS_LIST_DEFINE(LambdaList, lambda_list, const MsExpr *)
-
 MS_LIST_DEFINE(CallBindList, call_bind_list, Bound)
 
 /* A loop body: what it declares dies with each round, so a promise made in it that captures one cannot borrow it. */
 typedef struct Loop {
-  MsBindingList declared;
+  MsBindIdList declared;
   LambdaList lambdas;
 } Loop;
 MS_LIST_DEFINE(LoopList, loop_list, Loop)
@@ -313,11 +308,11 @@ typedef struct Pass {
 static void loop_stmt(void *ctx, const MsStmt *stmt) {
   Loop *loop = ctx;
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME) {
-    ms_binding_list_push(&loop->declared, stmt->u.bind.pattern->id);
+    ms_bind_id_list_push(&loop->declared, stmt->u.bind.pattern->id);
   } else if (stmt->kind == MS_S_FOR) {
-    ms_binding_list_push(&loop->declared, stmt->id);
+    ms_bind_id_list_push(&loop->declared, stmt->id);
   } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.binding->kind == MS_P_NAME) {
-    ms_binding_list_push(&loop->declared, stmt->u.branch.binding->id);
+    ms_bind_id_list_push(&loop->declared, stmt->u.branch.binding->id);
   }
 }
 
@@ -335,7 +330,7 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
     const MsStmts body = stmt->kind == MS_S_WHILE ? stmt->u.loop.body : stmt->u.each.body;
     ms_walk_block(&(MsVisitor){.ctx = &loop, .stmt = loop_stmt, .expr = loop_expr}, body);
     if (stmt->kind == MS_S_FOR) {
-      ms_binding_list_push(&loop.declared, stmt->id); /* the loop variable is made for each round too */
+      ms_bind_id_list_push(&loop.declared, stmt->id); /* the loop variable is made for each round too */
     }
     loop_list_push(&pass->loops, loop);
   }
@@ -370,7 +365,7 @@ static void scan_expr(void *ctx, const MsExpr *expr) {
 /* Whether a lambda made in a loop captures a binding the loop declares: it is gone when the next round starts. */
 static bool captures_loop_local(const MsFacts *facts, const Pass *pass, const MsExpr *lambda) {
   bool found = false;
-  MsBindingList captures = ms_bind_captures(facts, lambda);
+  MsBindIdList captures = ms_bind_captures(facts, lambda);
   for (size_t at = 0; !found && at < pass->loops.len; at++) {
     const Loop *loop = &pass->loops.ptr[at];
     bool inside = false;
@@ -383,7 +378,7 @@ static bool captures_loop_local(const MsFacts *facts, const Pass *pass, const Ms
       }
     }
   }
-  ms_binding_list_free(&captures);
+  ms_bind_id_list_free(&captures);
   return found;
 }
 
@@ -481,14 +476,14 @@ static void settle(Escapes *pass, uint32_t module, Pass *scan) {
         }
         continue;
       }
-      MsBindingList captures = ms_bind_captures(facts, closure);
+      MsBindIdList captures = ms_bind_captures(facts, closure);
       for (size_t index = 0; index < captures.len; index++) {
         if (captures.ptr[index] < facts->node_count) {
           state->bad[captures.ptr[index]] = 1;
           state->held[captures.ptr[index]] = 1;
         }
       }
-      ms_binding_list_free(&captures);
+      ms_bind_id_list_free(&captures);
     }
     for (size_t at = 0; at < state->ties.len; at++) { /* a name the callee holds in a result that is kept is kept */
       uint32_t binding = 0;
@@ -582,13 +577,9 @@ static void report_kept_fn_params(const Escapes *pass, uint32_t module) {
       if (!kept && !(held && !callable->returns_promise)) {
         continue;
       }
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "the body keeps `");
-      ms_strbuild_append(&text, ms_names_span(pass->program->names, param->name));
-      ms_strbuild_append_text(&text, "`, so the signature must say so: write `move ");
-      ms_strbuild_append(&text, ms_names_span(pass->program->names, param->name));
-      ms_strbuild_append_text(&text, " fn(...) Type`");
-      ms_check_report(pass->program, module, param->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_own_reportf(pass->program, module, param->pos,
+                     "the body keeps `%N`, so the signature must say so: write `move %N fn(...) Type`",
+                     param->name, param->name);
     }
   }
 }
@@ -646,13 +637,10 @@ void ms_own_escapes(MsCheckProgram *program) {
       if (!escapes || !ms_own_method_mutates(program, facts, expr, false)) {
         continue;
       }
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "this method value changes `");
-      ms_own_expr_text(&text, program->names, expr->u.member.left);
-      ms_strbuild_append_text(&text, "`, so it cannot be returned, stored or passed to a moving parameter; keep it local, or write a closure that returns a new value instead of changing `");
-      ms_own_expr_text(&text, program->names, expr->u.member.left);
-      ms_strbuild_append_text(&text, "`");
-      ms_check_report(program, (uint32_t)module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_own_reportf(program, (uint32_t)module, expr->pos,
+                     "this method value changes `%E`, so it cannot be returned, stored or passed to a moving parameter; keep "
+                     "it local, or write a closure that returns a new value instead of changing `%E`",
+                     expr->u.member.left, expr->u.member.left);
     }
   }
   for (size_t module = 0; module < count; module++) {
@@ -664,7 +652,7 @@ void ms_own_escapes(MsCheckProgram *program) {
     bound_list_free(&scans[module].bound);
     lambda_list_free(&scans[module].lambdas);
     for (size_t at = 0; at < scans[module].loops.len; at++) {
-      ms_binding_list_free(&scans[module].loops.ptr[at].declared);
+      ms_bind_id_list_free(&scans[module].loops.ptr[at].declared);
       lambda_list_free(&scans[module].loops.ptr[at].lambdas);
     }
     loop_list_free(&scans[module].loops);

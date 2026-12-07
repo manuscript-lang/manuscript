@@ -1,5 +1,5 @@
 /* compiler/check/mod_cache_hash.c: AST hashing of default expressions and constant initializers for `.msmod` keys. */
-#include "compiler/check/mod_cache_hash.h"
+#include "compiler/check/check_internal.h"
 
 /* ---- AST hashing for default expressions and constant initializers ---- */
 

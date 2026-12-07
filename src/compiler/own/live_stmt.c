@@ -1,5 +1,5 @@
 /* compiler/own/live_stmt.c: the statement half of the liveness walk, with loops and the entry point. */
-#include "compiler/own/live_pass.h"
+#include "compiler/own/own_internal.h"
 
 #include <stdlib.h>
 

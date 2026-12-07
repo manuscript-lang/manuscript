@@ -1,5 +1,5 @@
 /* compiler/check/shadow.c: see shadow.h. */
-#include "compiler/check/shadow.h"
+#include "compiler/check/check_internal.h"
 
 #include "compiler/check/scope_walk.h"
 
@@ -26,12 +26,9 @@ static void declared(void *context, const MsBinding *binding, const MsBindingLis
   if (!outer) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "binding ");
-  ms_strbuild_append(&text, name);
-  ms_strbuild_append_text(&text, " shadows an outer binding of the same name; rename one of them, or assign to the "
-                                 "outer 'var'");
-  ms_check_report(pass->program, pass->module, binding->decl, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(pass->program, pass->module, binding->decl, MS_CHECK_TYPE,
+                   "binding %S shadows an outer binding of the same name; rename one of them, or assign to the outer 'var'",
+                   name);
   pass->program->diagnostics.ptr[pass->program->diagnostics.len - 1].anchor = binding->anchor;
 }
 

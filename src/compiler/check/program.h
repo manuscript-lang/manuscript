@@ -10,6 +10,8 @@
 #ifndef MS_COMPILER_CHECK_PROGRAM_H
 #define MS_COMPILER_CHECK_PROGRAM_H
 
+#include <stdarg.h>
+
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/map.h"
@@ -211,6 +213,13 @@ uint32_t ms_check_add_module(MsCheckProgram *program, MsName file, const MsModul
 /* Records a diagnostic at `pos` of `module`. */
 void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
                      MsString message);
+typedef bool (*MsCheckFmtExt)(MsStrBuild *out, const MsCheckProgram *program, char verb, va_list *ap);
+/* Appends formatted diagnostic text (%s, %S, %N, %T, %u, %d, %zu, %llu, %%). */
+void ms_check_appendf_va(const MsCheckProgram *program, MsStrBuild *out, MsCheckFmtExt ext, const char *fmt,
+                         va_list *ap);
+void ms_check_appendf(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...);
+void ms_check_reportf(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
+                      const char *fmt, ...);
 
 /* Gives the last diagnostic the end of its range. */
 void ms_check_attach_end(MsCheckProgram *program, MsPos end);

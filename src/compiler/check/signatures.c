@@ -16,8 +16,8 @@ static void resolve_bounds(Resolver *resolver, const MsSymbol *symbol) {
   if (resolver->report && symbol->kind == MS_SYMBOL_FN && symbol->var_count > MAX_FUNCTION_TYPE_PARAMS &&
       params.len > 0) {
     const uint32_t at = params.len > MAX_FUNCTION_TYPE_PARAMS ? MAX_FUNCTION_TYPE_PARAMS : params.len - 1;
-    ms_check_report(program, resolver->module, params.ptr[at]->pos, MS_CHECK_TYPE,
-                    ms_string_static(ms_span_of_text("a function takes at most 16 type parameters; group related ones into a record type")));
+    ms_check_reportf(program, resolver->module, params.ptr[at]->pos, MS_CHECK_TYPE,
+                     "a function takes at most 16 type parameters; group related ones into a record type");
   }
   const size_t scope = resolver->names.len - (params.len < symbol->var_count ? params.len : symbol->var_count);
   bool defaulted = false;
@@ -33,14 +33,9 @@ static void resolve_bounds(Resolver *resolver, const MsSymbol *symbol) {
     }
     if (params.ptr[index]->def == NULL) {
       if (defaulted && resolver->report) {
-        MsStrBuild text = ms_strbuild_new();
-        const MsSpan name = ms_names_span(program->names, params.ptr[index]->name);
-        ms_strbuild_append_text(&text, "type parameter ");
-        ms_strbuild_append(&text, name);
-        ms_strbuild_append_text(&text, " needs a default because an earlier parameter has one; give ");
-        ms_strbuild_append(&text, name);
-        ms_strbuild_append_text(&text, " a default or move it before the defaulted parameters");
-        ms_check_report(program, resolver->module, params.ptr[index]->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+        ms_check_reportf(program, resolver->module, params.ptr[index]->pos, MS_CHECK_TYPE,
+                         "type parameter %N needs a default because an earlier parameter has one; give %N a default or move it before the defaulted parameters",
+                         params.ptr[index]->name, params.ptr[index]->name);
       }
       continue;
     }
@@ -136,8 +131,8 @@ static void resolve_interface(Resolver *resolver, MsDef *def, const MsDecl *decl
     }
     const MsTy ty = resolver_function(resolver, method->func.params, method->func.result);
     if (self_misplaced(resolver->program, &method->func)) {
-      ms_check_report(resolver->program, resolver->module, method->pos, MS_CHECK_TYPE,
-                      ms_string_from_span(ms_span_of_text("Self can only be a whole parameter or result type of an interface operation; write 'other: Self', not 'List[Self]'")));
+      ms_check_reportf(resolver->program, resolver->module, method->pos, MS_CHECK_TYPE,
+                       "Self can only be a whole parameter or result type of an interface operation; write 'other: Self', not 'List[Self]'");
     }
     ms_name_list_truncate(&resolver->names, mark);
     ms_ty_list_truncate(&resolver->types, mark);
@@ -187,11 +182,9 @@ void resolver_resolve_alias(Resolver *resolver, MsSymbol *symbol) {
     return;
   }
   if (symbol->alias_state == 1) { /* reached again through its own target */
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "type alias ");
-    ms_strbuild_append(&text, ms_names_span(program->names, decl->u.alias.name));
-    ms_strbuild_append_text(&text, " refers to itself; an alias names another type, so break the cycle with a type or enum");
-    ms_check_report(program, resolver->module, decl->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+    ms_check_reportf(program, resolver->module, decl->pos, MS_CHECK_RESOLUTION,
+                     "type alias %N refers to itself; an alias names another type, so break the cycle with a type or enum",
+                     decl->u.alias.name);
     return;
   }
   symbol->alias_state = 1;

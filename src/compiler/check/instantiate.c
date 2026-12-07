@@ -1,5 +1,5 @@
 /* compiler/check/instantiate.c: type argument inference for generic calls. */
-#include "compiler/check/instantiate.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/body.h"
 #include "compiler/check/program.h"
 
@@ -155,12 +155,10 @@ void ms_check_missing_message(MsCheckProgram *program, MsSpan name, const MsTy *
   MsStrBuild text = ms_strbuild_new();
   const char *noun = missing == 1 ? "argument" : "arguments";
   const char *each = missing == 1 ? "an explicit type for" : "explicit types for";
-  ms_strbuild_printf(&text, "cannot infer type %s %.*s for %.*s; write %.*s[%.*s](...) with %s %.*s; call "
-                            "arguments and the expected result must determine every type parameter",
-                     noun, (int)ms_strbuild_length(&list), (const char *)ms_strbuild_span(&list).ptr,
-                     (int)name.len, (const char *)name.ptr, (int)name.len, (const char *)name.ptr,
-                     (int)ms_strbuild_length(&parts), (const char *)ms_strbuild_span(&parts).ptr, each,
-                     (int)ms_strbuild_length(&list), (const char *)ms_strbuild_span(&list).ptr);
+  ms_check_appendf(program, &text,
+                   "cannot infer type %s %S for %S; write %S[%S](...) with %s %S; call "
+                   "arguments and the expected result must determine every type parameter",
+                   noun, ms_strbuild_span(&list), name, name, ms_strbuild_span(&parts), each, ms_strbuild_span(&list));
   ms_strbuild_free(&list);
   ms_strbuild_free(&parts);
   (void)fail(out, &text);
@@ -183,10 +181,9 @@ static bool infer(MsCheckProgram *program, MsTy callee, const MsTy *variables, s
   if (nexplicit > nvars) {
     MsStrBuild text = ms_strbuild_new();
     if (nvars == 0) {
-      ms_strbuild_append_text(&text, "nongeneric function cannot take type arguments; remove the [...] after ");
-      ms_strbuild_append(&text, name);
+      ms_check_appendf(program, &text, "nongeneric function cannot take type arguments; remove the [...] after %S", name);
     } else {
-      ms_strbuild_printf(&text, "generic arity mismatch; expected %zu type arguments, found %zu", nvars, nexplicit);
+      ms_check_appendf(program, &text, "generic arity mismatch; expected %zu type arguments, found %zu", nvars, nexplicit);
     }
     return fail(out, &text);
   }

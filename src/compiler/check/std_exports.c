@@ -1,5 +1,5 @@
 /* compiler/check/std_exports.c: which bundled standard module exports a name (see std_exports.h). */
-#include "compiler/check/std_exports.h"
+#include "compiler/check/check_internal.h"
 
 #include <stdatomic.h>
 

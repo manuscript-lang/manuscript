@@ -1,5 +1,5 @@
 /* compiler/own/fresh.c: whether an expression makes a value of its own (see fresh.h). */
-#include "compiler/own/fresh.h"
+#include "compiler/own/own_internal.h"
 
 static bool arms_fresh(const MsFacts *facts, const MsExpr *match);
 

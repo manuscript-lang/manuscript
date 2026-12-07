@@ -1,5 +1,5 @@
 /* compiler/check/import_fix.c: removing a binding from an import statement (see import_fix.h). */
-#include "compiler/check/import_fix.h"
+#include "compiler/check/check_internal.h"
 #include "base/chars.h"
 
 #include "base/strbuild.h"

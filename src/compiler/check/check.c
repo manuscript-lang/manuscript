@@ -1,18 +1,9 @@
 /* compiler/check/check.c: the checker's entry point; runs the passes over a module graph in order. */
-#include "compiler/check/fallthrough.h"
-#include "compiler/check/message_fixes.h"
-#include "compiler/check/order.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/body.h"
-#include "compiler/check/constants.h"
-#include "compiler/check/exports.h"
 #include "compiler/check/methods.h"
-#include "compiler/check/mutate.h"
-#include "compiler/check/lazy_std.h"
-#include "compiler/check/mod_cache.h"
 #include "compiler/check/std_cache.h"
 #include "compiler/check/names.h"
-#include "compiler/check/returns.h"
-#include "compiler/check/shadow.h"
 #include "compiler/check/program.h"
 
 static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *graph, const MsCheckOptions *opts) {

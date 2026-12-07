@@ -1,9 +1,7 @@
 /* compiler/check/names_hint.c: the unknown-name diagnostic and its hints (see names_hint.h). */
-#include "compiler/check/names_hint.h"
+#include "compiler/check/check_internal.h"
 
 #include "base/chars.h"
-#include "compiler/check/names_habit.h"
-#include "compiler/check/std_exports.h"
 
 typedef struct Hint {
   MsStrBuild text;     /* after the "unknown binding NAME" part, starting with "; " */
@@ -180,17 +178,9 @@ static void lookup_hint(MsCheckProgram *program, uint32_t module, MsName name, c
   }
   MsStrBuild module_path = ms_strbuild_new();
   if (ms_std_exporter(program, text, false, &module_path)) {
-    ms_strbuild_append_text(&hint->text, "; add: import ");
-    ms_strbuild_append(&hint->text, text);
-    ms_strbuild_append_text(&hint->text, " from \"");
-    ms_strbuild_append(&hint->text, ms_strbuild_span(&module_path));
-    ms_strbuild_append_text(&hint->text, "\"");
+    ms_check_appendf(program, &hint->text, "; add: import %S from \"%S\"", text, ms_strbuild_span(&module_path));
     hint->import = true;
-    ms_strbuild_append_text(&hint->statement, "import ");
-    ms_strbuild_append(&hint->statement, text);
-    ms_strbuild_append_text(&hint->statement, " from \"");
-    ms_strbuild_append(&hint->statement, ms_strbuild_span(&module_path));
-    ms_strbuild_append_text(&hint->statement, "\"\n");
+    ms_check_appendf(program, &hint->statement, "import %S from \"%S\"\n", text, ms_strbuild_span(&module_path));
     ms_strbuild_free(&module_path);
     return;
   }
@@ -199,14 +189,13 @@ static void lookup_hint(MsCheckProgram *program, uint32_t module, MsName name, c
   collect_value_names(program, module, scope, &candidates);
   MsSpan near_name = {0};
   if (closest(text, &candidates, &near_name)) {
-    ms_strbuild_append_text(&hint->text, "; did you mean '");
-    ms_strbuild_append(&hint->text, near_name);
-    ms_strbuild_append_text(&hint->text, "'?");
+    ms_check_appendf(program, &hint->text, "; did you mean '%S'?", near_name);
     ms_strbuild_append(&hint->near_edit, near_name);
     hint->near = true;
   } else {
-    ms_strbuild_printf(&hint->text, "; declare it with '%.*s := ...' before use, define 'fn %.*s(...) T { ... }', or import it from a module",
-                       (int)text.len, (const char *)text.ptr, (int)text.len, (const char *)text.ptr);
+    ms_check_appendf(program, &hint->text,
+                     "; declare it with '%S := ...' before use, define 'fn %S(...) T { ... }', or import it from a module",
+                     text, text);
   }
   span_list_free(&candidates);
 }
@@ -234,17 +223,13 @@ void ms_unknown_name_report(MsCheckProgram *program, uint32_t module, MsPos pos,
   if (keyword_hint(text, has_self, &hint)) {
     /* nothing more */
   } else if (ms_name_habit(text, &habit, &hint.edit)) {
-    ms_strbuild_append_text(&hint.text, "; ");
-    ms_strbuild_append(&hint.text, ms_strbuild_span(&habit));
+    ms_check_appendf(program, &hint.text, "; %S", ms_strbuild_span(&habit));
   } else {
     lookup_hint(program, module, name, scope, site, &hint);
   }
   ms_strbuild_free(&habit);
-  MsStrBuild message = ms_strbuild_new();
-  ms_strbuild_append_text(&message, "unknown binding ");
-  ms_strbuild_append(&message, text);
-  ms_strbuild_append(&message, ms_strbuild_span(&hint.text));
-  ms_check_report(program, module, pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&message));
+  ms_check_reportf(program, module, pos, MS_CHECK_RESOLUTION,
+                   "unknown binding %S%S", text, ms_strbuild_span(&hint.text));
   attach_edit(program, pos, text, &hint);
   free_hint(&hint);
 }

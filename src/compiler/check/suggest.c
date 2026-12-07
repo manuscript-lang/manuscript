@@ -1,5 +1,5 @@
 /* compiler/check/suggest.c: near-miss suggestions and name lists (see suggest.h). */
-#include "compiler/check/suggest.h"
+#include "compiler/check/check_internal.h"
 
 #include "base/sort.h"
 

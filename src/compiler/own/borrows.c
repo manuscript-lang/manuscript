@@ -1,20 +1,15 @@
 /* compiler/own/borrows.c: a source changed while a binding borrowing it is still used (see borrows.h). */
 #include "compiler/own/look_fields.h"
 #include "compiler/own/result_borrows.h"
-#include "compiler/own/borrows.h"
+#include "compiler/own/own_internal.h"
 
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
-#include "compiler/own/bind.h"
-#include "compiler/own/callable.h"
 #include "compiler/own/class.h"
 #include "compiler/own/entry.h"
-#include "compiler/own/expr_text.h"
 #include "compiler/own/taken.h"
-#include "compiler/own/uses.h"
 #include "compiler/syntax/walk.h"
 
-#include "compiler/own/borrows_internal.h"
 
 
 /* The function-wide binding id of the local or parameter `node` names (matching ms_bind_of / MsLiveness). */
@@ -207,13 +202,13 @@ static void kept_closures(const Borrows *pass, const MsExpr *call, LambdaList *o
 
 typedef struct Captured {
   Borrows *pass;
-  MsBindingList captures;
+  MsBindIdList captures;
   const MsStmt *stmt;
   uint32_t binding;
   MsPos at;
   uint32_t after;
   bool local; /* a closure that stays in the function borrows every capture; a kept one only what owns memory */
-  MsBindingList done;
+  MsBindIdList done;
 } Captured;
 
 static void tie_capture(void *ctx, const MsExpr *expr) {
@@ -221,13 +216,13 @@ static void tie_capture(void *ctx, const MsExpr *expr) {
   uint32_t decl = 0;
   uint32_t root = 0;
   if (expr->kind != MS_E_NAME || !ms_bind_of(scan->pass->facts, expr->id, &decl) ||
-      !ms_binding_list_contains(&scan->captures, decl) || ms_binding_list_contains(&scan->done, decl) ||
+      !ms_bind_id_list_contains(&scan->captures, decl) || ms_bind_id_list_contains(&scan->done, decl) ||
       !local_of(scan->pass->facts, expr->id, &root) ||
       (!scan->local && (!ms_class_owns_memory(scan->pass->facts, scan->pass->classes, expr) ||
                         ms_check_holds_resource(scan->pass->program, ms_facts_type(scan->pass->facts, expr->id))))) {
     return; /* a resource the promise takes at its last use is its own: only a plain value stays borrowed */
   }
-  ms_binding_list_push(&scan->done, decl);
+  ms_bind_id_list_push(&scan->done, decl);
   push_borrow(scan->pass, (Borrow){.binding = scan->binding, .name = scan->stmt->u.bind.pattern->u.name, .at = scan->at,
                                    .after = scan->after, .root = root, .place = expr, .captured = true}, false);
 }
@@ -259,8 +254,8 @@ static void note_kept_captures(Borrows *pass, const MsStmt *stmt) {
     Captured scan = {.pass = pass, .captures = ms_bind_captures(pass->facts, closures.ptr[index]), .stmt = stmt,
                      .binding = binding, .at = pattern->pos, .after = stmt->u.bind.value->end.offset, .local = local};
     ms_walk_expr(&(MsVisitor){.ctx = &scan, .expr = tie_capture}, closures.ptr[index]);
-    ms_binding_list_free(&scan.captures);
-    ms_binding_list_free(&scan.done);
+    ms_bind_id_list_free(&scan.captures);
+    ms_bind_id_list_free(&scan.done);
   }
   lambda_list_free(&closures);
 }
@@ -443,12 +438,12 @@ static const MsExpr *captured_by_open_closure(const Borrows *pass, const MsExpr 
   if (pass->outer == NULL || !ms_bind_of(pass->facts, name->id, &binding)) {
     return NULL;
   }
-  MsBindingList captures = ms_bind_captures(pass->facts, pass->outer);
+  MsBindIdList captures = ms_bind_captures(pass->facts, pass->outer);
   bool captured = false;
   for (size_t index = 0; index < captures.len && !captured; index++) {
     captured = captures.ptr[index] == binding;
   }
-  ms_binding_list_free(&captures);
+  ms_bind_id_list_free(&captures);
   return captured ? pass->outer : NULL;
 }
 
@@ -514,11 +509,8 @@ static void note_keep(Borrows *pass, const MsExpr *kept) {
     keep_list_push(&pass->keeps, keep);
   } else if (call != NULL && ms_own_declared_ref_result(pass->program, &ms_facts_call(pass->facts, call->id)->callee) &&
              borrows_temporary(pass, call)) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "`");
-    ms_own_expr_text(&text, pass->program->names, call);
-    ms_strbuild_append_text(&text, "` borrows a temporary value that is gone when this statement ends; store `.clone()` of it");
-    ms_check_report(pass->program, pass->module, call->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_own_reportf(pass->program, pass->module, call->pos,
+                   "`%E` borrows a temporary value that is gone when this statement ends; store `.clone()` of it", call);
   }
 }
 
@@ -613,22 +605,21 @@ static bool returned_view(const Borrows *pass, const MsExpr *value, MsName *loca
  * still holds. False when the value is none of those. */
 bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *text) {
   MsName local = 0;
-  const MsNames *names = pass->program->names;
   const MsTy ty = ms_facts_type(pass->facts, value->id);
   const MsNativeGet get = ty == MS_TY_NONE ? MS_NATIVE_GET_NONE : ms_own_native_get(pass->program, pass->facts, value);
   if (!pass->ref_result && returned_view(pass, value, &local)) { /* a `&` result may be a view: result borrows check it */
-    const MsSpan name = ms_names_span(names, local);
+    const MsSpan name = ms_names_span(pass->program->names, local);
     const char *kind = ms_ty_is(&pass->program->types, ty, MS_BUILTIN_Bytes) ? "Bytes" : "String";
-    ms_strbuild_printf(text, "cannot return a view of `%.*s`: a returned `%s` is owned and a view only borrows `%.*s`; copy it with `.clone()` after the view",
-                       (int)name.len, name.ptr, kind, (int)name.len, name.ptr);
+    ms_own_appendf(pass->program, text,
+                   "cannot return a view of `%S`: a returned `%s` is owned and a view only borrows `%S`; copy it with `.clone()` after the view",
+                   name, kind, name);
     return true;
   }
   if (!pass->ref_result && value->kind == MS_E_CALL && value->u.call.callee->kind == MS_E_MEMBER &&
       (ms_ty_is(&pass->program->types, ty, MS_BUILTIN_Bytes) || ms_ty_is(&pass->program->types, ty, MS_BUILTIN_String)) &&
       ms_own_declared_ref_result(pass->program, &ms_facts_call(pass->facts, value->id)->callee) && borrows_temporary(pass, value)) {
-    ms_strbuild_append_text(text, "`");
-    ms_own_expr_text(text, names, value);
-    ms_strbuild_append_text(text, "` borrows a temporary value that is gone when this function returns; return `.clone()` of it");
+    ms_own_appendf(pass->program, text,
+                   "`%E` borrows a temporary value that is gone when this function returns; return `.clone()` of it", value);
     return true;
   }
   /* `xs.get_or(i, d)`: a method that answers a reference into its receiver reads an element as `get` does */
@@ -636,11 +627,9 @@ bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild
                         ms_own_declared_ref_result(pass->program, &ms_facts_call(pass->facts, value->id)->callee);
   const MsExpr *receiver = get == MS_NATIVE_GET_NONE && !ref_read ? NULL : value->u.call.callee->u.member.left;
   if ((get == MS_NATIVE_GET_LIST || get == MS_NATIVE_GET_MAP || ref_read) && ms_check_holds_resource(pass->program, ty)) {
-    ms_strbuild_append_text(text, "`");
-    ms_own_expr_text(text, names, value);
-    ms_strbuild_append_text(text, "` reads an element that `");
-    ms_own_expr_text(text, names, receiver);
-    ms_strbuild_append_text(text, "` keeps, and this position would close it a second time; use it in place");
+    ms_own_appendf(pass->program, text,
+                   "`%E` reads an element that `%E` keeps, and this position would close it a second time; use it in place",
+                   value, receiver);
     return true;
   }
   const bool nullable_or = value->kind == MS_E_BINARY && value->op == MS_B_OR &&
@@ -650,13 +639,9 @@ bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild
   }
   if ((get == MS_NATIVE_GET_PAYLOAD || nullable_or) && receiver->kind == MS_E_MEMBER &&
       ms_class_of(pass->classes, ty) != MS_CLASS_COPY && !ms_check_property(pass->program, ty, MS_PROPERTY_CLONABLE)) {
-    ms_strbuild_append_text(text, "cannot move `");
-    ms_own_expr_text(text, names, nullable_or ? receiver : value);
-    ms_strbuild_append_text(text, nullable_or ? " or ..` out: it is read in place from `" : "` out: it is read in place from `");
-    ms_own_expr_text(text, names, receiver);
-    ms_strbuild_append_text(text, "`, which keeps it; it has one owner and no `clone`, so use it in place or move `");
-    ms_own_expr_text(text, names, receiver);
-    ms_strbuild_append_text(text, "` itself");
+    ms_own_appendf(pass->program, text,
+                   "cannot move `%E%s` out: it is read in place from `%E`, which keeps it; it has one owner and no `clone`, so use it in place or move `%E` itself",
+                   nullable_or ? receiver : value, nullable_or ? " or .." : "", receiver, receiver);
     return true;
   }
   return false;
@@ -732,11 +717,9 @@ static void note_part_of_closing_temporary(Borrows *pass, const MsStmt *stmt) {
       !ms_check_holds_resource(pass->program, part) || ms_check_property(pass->program, part, MS_PROPERTY_CLONABLE)) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "`");
-  ms_own_expr_text(&text, pass->program->names, call);
-  ms_strbuild_append_text(&text, "` borrows a part of a temporary that closes when this statement ends; bind the owner first and borrow from it");
-  ms_check_report(pass->program, pass->module, call->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_own_reportf(pass->program, pass->module, call->pos,
+                 "`%E` borrows a part of a temporary that closes when this statement ends; bind the owner first and borrow from it",
+                 call);
 }
 
 static void note_if_bind(Borrows *pass, const MsStmt *stmt) {

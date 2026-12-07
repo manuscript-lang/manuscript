@@ -2,7 +2,7 @@
  * check. */
 #include "base/sort.h"
 #include "compiler/check/effects_directives.h"
-#include "compiler/check/effects_graph.h"
+#include "compiler/check/check_internal.h"
 
 /* The distinct declared effect names of all nodes, sorted. */
 static uint32_t collect_names(const MsReachNode *nodes, uint32_t count, MsArena *arena, const MsSpan **names) {

@@ -1,14 +1,12 @@
 /* compiler/own/uses.c: fills the `uses` fact column (see uses.h). */
 #include "compiler/own/look_fields.h"
-#include "compiler/own/uses.h"
+#include "compiler/own/own_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
-#include "compiler/own/bind.h"
-#include "compiler/own/callable.h"
 #include "compiler/own/class.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/own/taken.h"
@@ -45,12 +43,12 @@ typedef struct Uses {
   MsParams params; /* the callable being marked */
   MsStmts body;
   uint64_t moving; /* the parameters of the callable being marked that it owns, by index */
-  MsBindingList cand_locals, cand_nodes; /* `x := y` binds of a local `y` that nothing has read or assigned since */
-  MsBindingList swapped; /* the reads that bind a local assigned while the binding lives (`old := a; a = b`) */
+  MsBindIdList cand_locals, cand_nodes; /* `x := y` binds of a local `y` that nothing has read or assigned since */
+  MsBindIdList swapped; /* the reads that bind a local assigned while the binding lives (`old := a; a = b`) */
   PlaceCandList cand_places; /* `x := a.f` binds of a field place that nothing has read or assigned since */
   PlaceCandList pending_places; /* binds whose place was assigned: swapped once the bound name is read again */
-  MsBindingList moved; /* the locals a name moves in the callable being marked */
-  MsBindingList arms; /* the arms of the module's matches: what an arm binds is a view of the scrutinee */
+  MsBindIdList moved; /* the locals a name moves in the callable being marked */
+  MsBindIdList arms; /* the arms of the module's matches: what an arm binds is a view of the scrutinee */
   uint32_t assigned; /* the local the statement being marked assigns, or UINT32_MAX: its old value dies with the assignment */
 } Uses;
 
@@ -162,8 +160,8 @@ static bool moves_out_of_borrowed_result(const Uses *pass, const MsExpr *expr) {
   if (owner_ref != NULL && owner_ref->kind == MS_REF_LOCAL && owner_ref->local == pass->assigned) {
     return false;
   }
-  ms_check_report(pass->program, pass->module, expr->pos, MS_CHECK_TYPE,
-                  ms_string_from_span(ms_span_of_text("this field belongs to a borrowed call result, which keeps owning it; end it with `.clone()` to take a copy")));
+  ms_own_reportf(pass->program, pass->module, expr->pos,
+                 "this field belongs to a borrowed call result, which keeps owning it; end it with `.clone()` to take a copy");
   return true;
 }
 
@@ -303,9 +301,9 @@ static void visit_call(Uses *pass, const MsExpr *call) {
   if (is_clone(pass, call)) {
     const MsExpr *receiver = callee->u.member.left;
     if (pass->report && ms_own_look_record(pass->program, ms_facts_type(pass->facts, receiver->id))) {
-      ms_check_report(pass->program, pass->module, call->pos, MS_CHECK_TYPE,
-                      ms_string_from_span(ms_span_of_text("a value with a `&` field looks at another value, so it has no copy of its own; "
-                                                          "clone the part you need, such as its items")));
+      ms_own_reportf(pass->program, pass->module, call->pos,
+                     "a value with a `&` field looks at another value, so it has no copy of its own; "
+                     "clone the part you need, such as its items");
     }
     if ((receiver->kind == MS_E_NAME || receiver->kind == MS_E_MEMBER) && place_root(pass, receiver)) {
       pass->facts->uses[receiver->id] = MS_USE_CLONE;
@@ -494,7 +492,7 @@ static void note_pattern_views(Uses *pass, const MsPattern *pattern) {
   if (pattern->kind == MS_P_NAME) {
     const MsRef *ref = ms_facts_ref(pass->facts, pattern->id);
     if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-      ms_binding_list_push(&pass->arms, ref->local);
+      ms_bind_id_list_push(&pass->arms, ref->local);
     }
     return;
   }
@@ -544,7 +542,7 @@ static void borrow_expr(void *ctx, const MsExpr *expr) {
     const MsArm *one = expr->u.match.arms.ptr[arm];
     const MsRef *bound = ms_facts_ref(pass->facts, one->id);
     for (uint32_t at = 0; bound != NULL && bound->kind == MS_REF_CASE && at < one->bindings.len; at++) {
-      ms_binding_list_push(&pass->arms, bound->local + at);
+      ms_bind_id_list_push(&pass->arms, bound->local + at);
     }
   }
 }
@@ -555,7 +553,7 @@ static void note_moved_names(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
   const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(pass->facts, expr->id) : NULL;
   if (ref != NULL && ref->kind == MS_REF_LOCAL && pass->facts->uses[expr->id] == MS_USE_MOVE) {
-    ms_binding_list_push(&pass->moved, ref->local);
+    ms_bind_id_list_push(&pass->moved, ref->local);
   }
 }
 
@@ -612,8 +610,8 @@ static void note_swap_stmt(void *ctx, const MsStmt *stmt) {
     const MsExpr *source_name = bound_local_source(pass, stmt->u.bind.value);
     const MsRef *source = source_name == NULL ? NULL : ms_facts_ref(pass->facts, source_name->id);
     if (swap_key(source) != UINT32_MAX) {
-      ms_binding_list_push(&pass->cand_locals, swap_key(source));
-      ms_binding_list_push(&pass->cand_nodes, source_name->id);
+      ms_bind_id_list_push(&pass->cand_locals, swap_key(source));
+      ms_bind_id_list_push(&pass->cand_nodes, source_name->id);
     }
     return;
   }
@@ -633,7 +631,7 @@ static void note_swap_stmt(void *ctx, const MsStmt *stmt) {
   const MsRef *target = ms_facts_ref(pass->facts, stmt->id);
   for (size_t index = 0; swap_key(target) != UINT32_MAX && index < pass->cand_locals.len; index++) {
     if (pass->cand_locals.ptr[index] == swap_key(target)) {
-      ms_binding_list_push(&pass->swapped, pass->cand_nodes.ptr[index]);
+      ms_bind_id_list_push(&pass->swapped, pass->cand_nodes.ptr[index]);
       pass->cand_locals.ptr[index] = UINT32_MAX;
     }
   }
@@ -650,7 +648,7 @@ static void note_swap_expr(void *ctx, const MsExpr *expr) {
   const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(pass->facts, expr->id) : NULL;
   for (size_t at = 0; swap_key(ref) != UINT32_MAX && at < pass->pending_places.len; at++) {
     if (pass->pending_places.ptr[at].expr != NULL && pass->pending_places.ptr[at].key == swap_key(ref)) {
-      ms_binding_list_push(&pass->swapped, pass->pending_places.ptr[at].expr->id);
+      ms_bind_id_list_push(&pass->swapped, pass->pending_places.ptr[at].expr->id);
       pass->pending_places.ptr[at].expr = NULL;
     }
   }
@@ -852,11 +850,11 @@ static void run_uses(MsCheckProgram *program, MsClassifier *classes, bool report
       continue;
     }
     mark_module(&pass, program->modules.ptr[module].tree);
-    ms_binding_list_free(&pass.arms);
-    ms_binding_list_free(&pass.moved);
-    ms_binding_list_free(&pass.cand_locals);
-    ms_binding_list_free(&pass.cand_nodes);
-    ms_binding_list_free(&pass.swapped);
+    ms_bind_id_list_free(&pass.arms);
+    ms_bind_id_list_free(&pass.moved);
+    ms_bind_id_list_free(&pass.cand_locals);
+    ms_bind_id_list_free(&pass.cand_nodes);
+    ms_bind_id_list_free(&pass.swapped);
     place_cand_list_free(&pass.cand_places);
     place_cand_list_free(&pass.pending_places);
   }
