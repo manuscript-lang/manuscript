@@ -6,6 +6,5 @@ entry = "src/main.ms"
 [link]
 files = ["native/greet.o"]
 
-# Another OS's table is checked for its shape but its files are not looked up here.
-[link.windows]
-files = ["native/greet-windows.lib"]
+# cmake/CLinkRun.cmake appends a table for the OS running the test (naming native/extra.o) and a table for another OS (naming
+# a file that does not exist): the first is linked, the second is checked for its shape but its files are not looked up.
