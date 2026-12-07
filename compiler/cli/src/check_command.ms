@@ -6,6 +6,7 @@
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 // ms: allow_effect std.process.run
+// ms: allow_effect std.system.read
 
 // `ms1 check [--only types|lint|fmt] [--json] [--deny-warnings] [target...]`. Without `--only` one target runs the types
 // and fmt steps and reports them together, as src/cli/check_command.c does. Not yet

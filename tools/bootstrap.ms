@@ -9,6 +9,7 @@
 // Reproducible Stage 0 -> ms1 -> ms2 -> ms3 bootstrap driver with SHA-256
 // byte-identity fixed-point verification, per-stage timing and peak RSS.
 import (
+	Bytes from "@std/bytes.ms",
 	Flag, FlagKind, command from "@std/cli/command.ms",
 	Align, Table from "@std/cli/table.ms",
 	sha256 from "@std/crypto/crypto.ms",
@@ -278,10 +279,38 @@ fn emit_report(report BootstrapReport, as_json Bool) Void! {
 			note(
 				f"FIXED POINT MISMATCH:\n"
 				+ f"  ms2: {ms2.size_bytes} bytes  sha256={ms2.sha256}\n"
-				+ f"  ms3: {ms3.size_bytes} bytes  sha256={ms3.sha256}"
+				+ f"  ms3: {ms3.size_bytes} bytes  sha256={ms3.sha256}\n"
+				+ differing_ranges(ms2.output, ms3.output)
 			)
 		}
 	}
+}
+
+// Lists the first byte ranges where two stage binaries differ, so a mismatch
+// names the sections that are not reproducible.
+fn differing_ranges(left, right String) String {
+	a := read_file(left).wait().get_or(Bytes([]))
+	b := read_file(right).wait().get_or(Bytes([]))
+	n := if a.length() < b.length() { a.length() } else { b.length() }
+	var text = f"  differing ranges (first 16 of the first {n} bytes):"
+	var found = 0
+	var i = 0
+
+	while i < n and found < 16 {
+		if a.get(i) == b.get(i) {
+			i += 1
+			continue
+		}
+
+		start := i
+		while i < n and a.get(
+			i
+		) != b.get(i) { i += 1 }
+		text += f"\n    {start}..{i} ({i - start} bytes)"
+		found += 1
+	}
+
+	return text
 }
 
 fn validate_options(options BootstrapOptions) Void! {

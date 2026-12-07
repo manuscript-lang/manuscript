@@ -2,7 +2,14 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	lower_hir, lower_hir_with_own from "./lower.ms",
-	MOP_CALL, MOP_DROP, MOP_ICONST, MOP_LIST_FREE_RAW, MOP_LOCAL_ADDR from "./mir.ms",
+	MIR_TY_RESULT_BASE,
+	MIR_TY_STRING,
+	MOP_CALL,
+	MOP_DROP,
+	MOP_ICONST,
+	MOP_LIST_FREE_RAW,
+	MOP_LOCAL_ADDR,
+	MOP_RES_UNWRAP_ERR from "./mir.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
 	display_source_file from "@abi/source_path.ms",
@@ -321,4 +328,127 @@ test "map resource temporaries use valid iconst indices" {
 			expect_true(rf.a[i].to_int() < rf.ints.length())?
 		}
 	}
+}
+
+test "borrowed List of interface for-loop does not free list raw" {
+	src := """
+		interface Greeter {
+			fn tag() Int
+		}
+
+		type Item {
+			id Int
+		}
+
+		fn Item.tag() Int => self.id
+
+		fn sum_tags(items List[Greeter]) Int {
+			var total = 0
+			for g in items {
+				total += g.tag()
+			}
+			return total
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	fn_id := mir.funcs.find_index(f => f.name == "sum_tags") or -1
+	expect_true(fn_id >= 0)?
+
+	rf := mir.funcs[fn_id]
+	var free_raws = 0
+	for i in 0..rf.ops.length() {
+		if rf.ops[i] == MOP_LIST_FREE_RAW { free_raws += 1 }
+	}
+	expect_equal(free_raws, 0)?
+}
+
+test "owned for-loop frees remaining elements on try error exit" {
+	src := """
+		fn check(s String) Int! => ok(s.length())
+
+		fn sum_all(move items List[String]) Int! {
+			var total = 0
+			for s in items {
+				total += check(s)?
+			}
+			return ok(total)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	fn_id := mir.funcs.find_index(f => f.name == "sum_all") or -1
+	expect_true(fn_id >= 0)?
+
+	rf := mir.funcs[fn_id]
+	var free_raws = 0
+	for i in 0..rf.ops.length() {
+		if rf.ops[i] == MOP_LIST_FREE_RAW { free_raws += 1 }
+	}
+	expect_true(free_raws >= 2)?
+}
+
+test "borrowed-ok Result temporary and local drop only the Err payload in MIR" {
+	src := """
+		type Box {
+			names List[String]
+		}
+
+		fn hold Box.pick(i Int) &String! {
+			if i >= self.names.length() { return error(Error("oob")) }
+			return ok(self.names[i])
+		}
+
+		fn run(b Box) Bool {
+			a := b.pick(7).is_error()
+			r := b.pick(0)
+			return a or r.is_error()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	fn_id := mir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(fn_id >= 0)?
+
+	rf := mir.funcs[fn_id]
+	var err_unwraps = 0
+	var err_drops = 0
+	var res_or_str_drops = 0
+
+	for i in 0..rf.ops.length() {
+		if rf.ops[i] == MOP_RES_UNWRAP_ERR { err_unwraps += 1 }
+
+		if rf.ops[i] == MOP_DROP {
+			if rf.tys[i] >= MIR_TY_RESULT_BASE or rf.tys[i] == MIR_TY_STRING {
+				res_or_str_drops += 1
+			} else {
+				err_drops += 1
+			}
+		}
+	}
+
+	expect_equal(err_unwraps, 2)?
+	expect_equal(err_drops, 2)?
+	expect_equal(res_or_str_drops, 0)?
 }

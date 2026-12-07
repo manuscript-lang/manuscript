@@ -1,6 +1,7 @@
 /* compiler/lower/lower_call.c: calls to module functions (with their type arguments and default arguments)
  * and to runtime functions declared `extern fn`. */
 #include "compiler/lower/lower_fn.h"
+#include "compiler/syntax/parse.h"
 #include "compiler/own/entry.h"
 #include "compiler/natives/native_sigs.h"
 #include "compiler/own/look_fields.h"
@@ -109,6 +110,9 @@ static MirValue arg_default(LowerFn *fn, const MsCall *call, const MsCallArg *ar
                             MirValue *pending) {
   const MsTyTable *types = &fn->cx->program->types;
   const MsTyParam *param = declared_param(types, call, index);
+  if (arg->node.node == 0 && fn_c_array_info(fn, param->ty, NULL, NULL)) {
+    return fn_c_array_zero(fn, fn_type(fn, param->ty));
+  }
   const bool outer_has_self = fn->default_has_self; /* an ordinary call inside a method value's default */
   const LowerOuterEnv caller = fn_env_capture(fn);
   fn->default_has_self = false;
@@ -140,9 +144,12 @@ static MirValue arg_missing(LowerFn *fn, const MsExpr *expr, const MsCall *call,
   return value;
 }
 
-/* An omittable parameter the call leaves out: `none` of its type. */
+/* An omittable parameter the call leaves out: `none` of its type, or zero-initialized `[N]T`. */
 static MirValue arg_omitted(LowerFn *fn, const MsCall *call, uint32_t index) {
   const MsTyParam *param = declared_param(&fn->cx->program->types, call, index);
+  if (fn_c_array_info(fn, param->ty, NULL, NULL)) {
+    return fn_c_array_zero(fn, fn_type(fn, param->ty));
+  }
   MirTy ty = fn_type(fn, param->ty);
   if ((param->flags & MS_PARAM_LIFTED) != 0 && ty != MIR_VOID && mir_ty_data(fn->cx->module, ty)->kind != MK_OPT) {
     ty = mir_ty_opt(fn->cx->module, ty); /* an omittable parameter is passed as an optional */
@@ -305,7 +312,10 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret)
                          .nparams = count,
                          .ret = ret,
                          .role = (uint8_t)(sig != NULL && sig->keeps ? MR_KEEPS_SLOT : MR_NONE),
-                         .c_abi = ms_check_is_user_module(fn->cx->program, symbol->module)};
+                         .c_abi = ms_check_is_user_module(fn->cx->program, symbol->module) ||
+                                  ms_span_is_text(ms_names_span(fn->cx->program->names,
+                                                                fn->cx->program->modules.ptr[symbol->module].id),
+                                                  "@std/c.ms")};
   return mir_extern_intern(fn->cx->module, &def);
 }
 
@@ -687,6 +697,33 @@ typedef struct CallBufs {
 static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
   MirValue *held = bufs->held;
   const MsCall *call = fn_find_call(fn->facts, expr->id);
+  if (call == NULL && expr->u.call.callee->kind == MS_E_MEMBER) {
+    const MsSpan mname = ms_names_span(fn->cx->program->names, expr->u.call.callee->u.member.name);
+    uint32_t c_len = 0;
+    MsTy c_elem = MS_TY_NONE;
+    if (fn_c_array_info(fn, fn_read_type(fn, expr->u.call.callee->u.member.left), &c_len, &c_elem)) {
+      if (ms_span_is_text(mname, "length")) {
+        if (fn_expr(fn, expr->u.call.callee->u.member.left, LW_BORROW) == MIR_NONE) {
+          return MIR_NONE;
+        }
+        return mir_b_iconst(&fn->b, (int64_t)c_len);
+      }
+      if (ms_span_is_text(mname, MS_INDEX_SET) && expr->u.call.args.len == 2) {
+        const MsExpr *target_arr = expr->u.call.callee->u.member.left;
+        const MirValue arr = fn_expr(fn, target_arr, LW_BORROW);
+        const MirValue idx = arr == MIR_NONE ? MIR_NONE : fn_expr(fn, expr->u.call.args.ptr[0].value, LW_BORROW);
+        const MirValue val = idx == MIR_NONE ? MIR_NONE : fn_expr(fn, expr->u.call.args.ptr[1].value, LW_BORROW);
+        if (val == MIR_NONE) {
+          return MIR_NONE;
+        }
+        const MirValue updated = fn_c_array_set(fn, arr, idx, val, mir_b_ty(&fn->b, arr), c_len, fn_type(fn, c_elem));
+        if (updated == MIR_NONE || !fn_put_place(fn, target_arr, updated)) {
+          return MIR_NONE;
+        }
+        return MIR_NONE;
+      }
+    }
+  }
   if (call == NULL && expr->u.call.callee->kind == MS_E_NAME &&
       ms_span_is_text(ms_names_span(fn->cx->program->names, expr->u.call.callee->u.sym), "Self")) {
     return construct_self(fn, expr);

@@ -4174,11 +4174,17 @@ fn emit_iface_vtables(ctx EmitCtx, module MirModule, var lines List[String]) Voi
 						}
 
 						crty := llvm_ty_ctx(ctx, module, cf.ret_type)
+						frees_box := not c_is_var and cf.recv_move
 
 						if cf.ret_type == MIR_TY_VOID {
 							lines.append(
 								f"  call void {ctx_fn_sym(ctx, module, cfi)}({cargs.join(", ")})"
 							)
+							if frees_box {
+								lines.append(
+									f"  call void @{free_fn(module)}(ptr %self)"
+								)
+							}
 
 							if mf.ret_type == MIR_TY_VOID {
 								lines.append("  ret void")
@@ -4189,6 +4195,11 @@ fn emit_iface_vtables(ctx EmitCtx, module MirModule, var lines List[String]) Voi
 							lines.append(
 								f"  %r = call {crty} {ctx_fn_sym(ctx, module, cfi)}({cargs.join(", ")})"
 							)
+							if frees_box {
+								lines.append(
+									f"  call void @{free_fn(module)}(ptr %self)"
+								)
+							}
 
 							if mf.ret_type == MIR_TY_VOID {
 								lines.append("  ret void")
@@ -7069,7 +7080,7 @@ fn emit_common_cgu_ir(
 			}
 		}
 
-		var opt_keys = opt_descs.keys()
+		var opt_keys = opt_descs.keys().clone()
 		opt_keys.sort((a, b) => a.to_int() - b.to_int())
 		for ot in opt_keys {
 			register_td_candidate(module, plan, ot, sym_to_ty, visited)
@@ -7599,7 +7610,7 @@ fn emit_drop_slot(
 					f"  call void {ctx_fn_sym_by_name(ctx, idrop)}(ptr {ptr_expr})"
 				)
 			}
-		} else if st.is_word {
+		} else if st.is_word and not st.is_foreign {
 			lines.append(f"  %dw_{uid} = load ptr, ptr {ptr_expr}")
 			lines.append(f"  %dn_{uid} = icmp ne ptr %dw_{uid}, null")
 			lines.append(f"  br i1 %dn_{uid}, label %dwr_{uid}, label %dwd_{uid}")

@@ -589,6 +589,11 @@ static void use_call(Builder *b, const MsExpr *expr, MsTy ty) {
     return;
   }
   const MsExpr *callee = expr->u.call.callee;
+  if (callee->kind == MS_E_APPLY && callee->u.apply.left->kind == MS_E_MEMBER &&
+      (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_NATIVE ||
+       call->callee.kind == MS_REF_OPERATION)) {
+    use_member(b, callee->u.apply.left, &call->callee, call->callee_ty, false);
+  }
   if (call->callee.kind == MS_REF_CASE) {
     const MsSymbolId parent = ms_occ_type_symbol(b, call->callee.owner);
     const MsExpr *written = peel_apply(callee);

@@ -44,6 +44,11 @@ export C_OP_POINTER_TO UInt8 := 10
 export C_OP_CONST_POINTER_TO UInt8 := 11
 export C_OP_BYTES_PTR UInt8 := 12
 export C_OP_LIST_PTR UInt8 := 13
+export C_OP_SIZE UInt8 := 14
+export C_OP_ALIGN UInt8 := 15
+export C_OP_CSTR_PTR UInt8 := 16
+export C_OP_CWSTR_PTR UInt8 := 17
+export C_OP_CMEM_PTR UInt8 := 18
 
 // The operation a bodiless declaration of @std/c.ms stands for, by its symbol, or
 // `C_OP_NONE`.
@@ -59,6 +64,11 @@ export fn c_op_of(name String) UInt8 {
 	if name == "ms_c_const_pointer_to" { return C_OP_CONST_POINTER_TO }
 	if name == "ms_c_bytes_ptr" { return C_OP_BYTES_PTR }
 	if name == "ms_c_list_ptr" { return C_OP_LIST_PTR }
+	if name == "ms_c_c_size" { return C_OP_SIZE }
+	if name == "ms_c_c_align" { return C_OP_ALIGN }
+	if name == "ms_c_cstr_pointer" { return C_OP_CSTR_PTR }
+	if name == "ms_c_cwstr_pointer" { return C_OP_CWSTR_PTR }
+	if name == "ms_c_cmemory_pointer" { return C_OP_CMEM_PTR }
 
 	return C_OP_NONE
 }
@@ -141,8 +151,8 @@ fn is_opaque_extern(cx Checker, ty UInt32) Bool {
 }
 
 // Unwraps `.at(...)`, `.cast[U]()`, `.as_const()` chains on an extern call argument to
-// find the root `NK_CALL` allowed to be
-// `pointer_to`/`const_pointer_to`/`bytes_ptr`/`list_ptr`.
+// find the root `NK_CALL` or `.pointer()` `NK_CALL_EXPR` allowed in extern arg
+// position.
 export fn c_ptr_arg_root(ast Ast, node UInt32) UInt32 {
 	var cur = node
 
@@ -154,6 +164,7 @@ export fn c_ptr_arg_root(ast Ast, node UInt32) UInt32 {
 		if ast.tag(callee) != NK_MEMBER { break }
 
 		mname := ast.strings.get(ast.rhs(callee))
+		if mname == "pointer" { return cur }
 		if mname != "at" and mname != "cast" and mname != "as_const" { break }
 
 		cur = ast.lhs(callee)
@@ -163,14 +174,26 @@ export fn c_ptr_arg_root(ast Ast, node UInt32) UInt32 {
 }
 
 // Reports a `Ptr[T]`/`ConstPtr[T]` read, write, step (`at`), or `cast[U]` whose `T`/`U`
-// C does not support.
+// C does not support, or `.pointer()` outside a direct extern call argument.
 export fn check_c_op_value(
 	var cx Checker,
 	op UInt8,
+	call_node,
 	rty,
 	ret_ty UInt32,
 	move span Span,
 ) Void {
+	if op == C_OP_CSTR_PTR or op == C_OP_CWSTR_PTR or op == C_OP_CMEM_PTR {
+		if call_node != cx.c_ptr_arg {
+			cx.report(
+				span,
+				"MS3000",
+				"`.pointer()` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps",
+			)
+		}
+		return
+	}
+
 	if op == C_OP_CAST and is_c_pointer(cx, ret_ty) {
 		targs := cx.hir.structs[struct_idx(ret_ty)].type_args
 
@@ -206,14 +229,32 @@ export fn check_c_op_value(
 }
 
 // Checks call-argument-only `@std/c.ms` helpers (`pointer_to`, `const_pointer_to`,
-// `bytes_ptr`, `list_ptr`).
+// `bytes_ptr`, `list_ptr`) and type-argument helpers (`c_size`, `c_align`).
 export fn check_c_fn_call(
 	var cx Checker,
 	op UInt8,
-	call_node UInt32,
+	call_node,
+	c_type_arg UInt32,
 	args List[UInt32],
 	move span Span,
 ) Void {
+	if op == C_OP_SIZE or op == C_OP_ALIGN {
+		if (
+			c_type_arg != 0
+			and c_type_arg != TY_ERROR
+			and not is_c_pointee(cx, c_type_arg)
+		) {
+			name := if op == C_OP_SIZE { "c_size" } else { "c_align" }
+			cx.report(
+				span,
+				"MS3000",
+				f"`{name}` needs a C value or C struct, not {type_show(cx.hir, c_type_arg)}",
+			)
+		}
+
+		return
+	}
+
 	is_ptr_to := op == C_OP_POINTER_TO or op == C_OP_CONST_POINTER_TO
 	is_bytes := op == C_OP_BYTES_PTR
 	is_list := op == C_OP_LIST_PTR
@@ -321,6 +362,18 @@ fn field_span(ast Ast, decl UInt32, index Int, file UInt32) Span {
 	return Span(file, start, start + (name.length().to_uint32() or 0))
 }
 
+// Whether `ty` is a fixed-size C inline array `[N]T`.
+export fn is_c_array(cx Checker, ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	sid := struct_idx(ty)
+	return (
+		sid >= 0
+		and sid < cx.hir.structs.length()
+		and cx.hir.structs[sid].c_array_len > 0
+	)
+}
+
 // Every field of a C struct the program declares is a C value or a C struct, and
 // no C struct holds itself. Pointer fields must be nullable (`Ptr[T]?`/`ConstPtr[T]?`).
 export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
@@ -346,6 +399,11 @@ export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
 
 		for fi in 0..st.field_types.length() {
 			ft := st.field_types[fi]
+			var checked_ft = ft
+			while is_c_array(cx, checked_ft) {
+				checked_ft = cx.hir.structs[struct_idx(checked_ft)].c_array_elem
+			}
+
 			fname := st.field_names[fi].clone()
 
 			if fi < st.field_borrows.length() and st.field_borrows[fi] {
@@ -360,23 +418,23 @@ export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
 					"MS3000",
 					f"C struct {name} holds itself through field {fname}, so it would be infinitely large; hold the other struct through a Ptr",
 				)
-			} else if is_c_pointer(cx, ft) {
+			} else if is_c_pointer(cx, checked_ft) {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
-					f"field {fname} of C struct {name} has non-null pointer type {type_show(cx.hir, ft)}; C struct fields may be NULL, so write {type_show(cx.hir, ft)}?",
+					f"field {fname} of C struct {name} has non-null pointer type {type_show(cx.hir, checked_ft)}; C struct fields may be NULL, so write {type_show(cx.hir, checked_ft)}?",
 				)
-			} else if has_non_null_nested_ptr(cx, ft) {
+			} else if has_non_null_nested_ptr(cx, checked_ft) {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
-					f"field {fname} of C struct {name} points at a non-null pointer in {type_show(cx.hir, ft)}; C can write NULL through it, so make the inner pointer nullable",
+					f"field {fname} of C struct {name} points at a non-null pointer in {type_show(cx.hir, checked_ft)}; C can write NULL through it, so make the inner pointer nullable",
 				)
-			} else if not is_c_value(cx, ft) and not is_c_struct(cx, ft) {
+			} else if not is_c_value(cx, checked_ft) and not is_c_struct(cx, checked_ft) {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
-					f"field {fname} of C struct {name} has type {type_show(cx.hir, ft)}, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr? and other C structs (extern types with fields)",
+					f"field {fname} of C struct {name} has type {type_show(cx.hir, checked_ft)}, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr? and other C structs (extern types with fields)",
 				)
 			}
 		}
@@ -414,6 +472,17 @@ fn c_size_into(cx Checker, ty UInt32, var align Int, within List[Int]) Int? {
 
 	var deeper = within.clone()
 	deeper.append(sid)
+
+	st := cx.hir.structs[sid]
+
+	if st.c_array_len > 0 {
+		var elem_align = 1
+		elem_bytes := c_size_into(cx, st.c_array_elem, elem_align, deeper)
+		if elem_bytes == null { return null }
+
+		align = elem_align
+		return elem_bytes * st.c_array_len.to_int()
+	}
 
 	var size = 0
 	align = 1

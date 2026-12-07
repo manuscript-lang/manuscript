@@ -39,37 +39,6 @@ import (
 	native_sigs from "@natives/native_sigs.ms",
 )
 
-// The functions and nodes of `hir` by their outermost holder: every instance of a
-// generic function and every closure answers to the function that holds its source.
-type Holders {
-	node, func List[Int]
-}
-
-fn holders(hir HirModule) Holders {
-	var files = hir.source_files.length()
-	for f in hir.funcs {
-		if f.span.file.to_int() >= files { files = f.span.file.to_int() + 1 }
-	}
-
-	roots := roots_by_file(hir, files)
-	return Holders(
-		(0..hir.tags.length()).map(
-			n => root_at(
-				roots,
-				hir.spans[n].file.to_int(),
-				hir.spans[n].start.to_int(),
-			)
-		),
-		hir.funcs.map(
-			f => if f.is_extern {
-				-1
-			} else {
-				root_at(roots, f.span.file.to_int(), f.span.start.to_int())
-			}
-		),
-	)
-}
-
 // The HIR nodes that fault or invoke an unknown callback on their own: a checked
 // operation, an index, a bounds-checked view or scalar access, a string or list builder
 // past its size limit, or a higher-order sort/update callback posts a fault or parks
@@ -117,10 +86,45 @@ export fn parking_funcs(hir HirModule) List[Bool] {
 	}
 
 	var parks = hir.funcs.map(f => f.is_extern and parking_natives.contains(f.name))
-	held := holders(hir)
-	holder := held.node
+	var files = hir.source_files.length()
+	for f in hir.funcs {
+		if f.span.file.to_int() >= files { files = f.span.file.to_int() + 1 }
+	}
+
+	roots := roots_by_file(hir, files)
+	func_holder := hir.funcs.map(
+		f => if f.is_extern {
+			-1
+		} else {
+			root_at(roots, f.span.file.to_int(), f.span.start.to_int())
+		}
+	)
+	var call_holders = List[Int]()
+	var call_callees = List[Int]()
+
 	for n in 1..hir.tags.length() {
-		if faults_alone(hir.tags[n]) and holder[n] >= 0 { parks[holder[n]] = true }
+		tag := hir.tags[n]
+
+		if faults_alone(tag) or tag == HK_INDIRECT_CALL or tag == HK_IFACE_CALL {
+			h := root_at(roots, hir.spans[n].file.to_int(), hir.spans[n].start.to_int())
+			if h >= 0 { parks[h] = true }
+			continue
+		}
+
+		if tag == HK_CALL {
+			h := root_at(roots, hir.spans[n].file.to_int(), hir.spans[n].start.to_int())
+			if h < 0 or parks[h] { continue }
+
+			callee := hir.a[n].to_int()
+			callee_root := func_holder[callee]
+
+			if parks[callee] or (callee_root >= 0 and parks[callee_root]) {
+				parks[h] = true
+			} else {
+				call_holders.append(h)
+				call_callees.append(callee)
+			}
+		}
 	}
 
 	var changed = true
@@ -128,31 +132,21 @@ export fn parking_funcs(hir HirModule) List[Bool] {
 	while changed {
 		changed = false
 
-		for n in 1..hir.tags.length() {
-			tag := hir.tags[n]
-			if tag != HK_CALL and tag != HK_INDIRECT_CALL and tag != HK_IFACE_CALL { continue }
-			if holder[n] < 0 or parks[holder[n]] { continue }
+		for i in 0..call_holders.length() {
+			h := call_holders[i]
+			if parks[h] { continue }
 
-			unknown := tag != HK_CALL
-			callee := hir.a[n].to_int()
-			known := (
-				not unknown
-				and (
-					parks[callee]
-					or held.func[callee] >= 0 and parks[
-						held.func[callee]
-					]
-				)
-			)
+			callee := call_callees[i]
+			callee_root := func_holder[callee]
 
-			if unknown or known {
-				parks[holder[n]] = true
+			if parks[callee] or (callee_root >= 0 and parks[callee_root]) {
+				parks[h] = true
 				changed = true
 			}
 		}
 	}
 
 	return (0..parks.length()).map(
-		f => parks[f] or held.func[f] >= 0 and parks[held.func[f]]
+		f => parks[f] or (func_holder[f] >= 0 and parks[func_holder[f]])
 	)
 }

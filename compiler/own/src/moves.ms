@@ -16,8 +16,7 @@ import (
 	FE_SET,
 	FE_TEMP,
 	FE_UNWIND,
-	Flow,
-	captures_changed from "@flow/flow.ms",
+	Flow from "@flow/flow.ms",
 	NO_PLACE, Places from "@flow/places.ms",
 	HIR_NONE,
 	HK_BLOCK,
@@ -932,12 +931,6 @@ fn report_capture_conflict(
 
 export type Moves {
 	diags List[Diagnostic]
-	// For a closure body: the environment fields running it changes.
-	changed List[UInt32]
-	// For a closure body: the mutation sites of captured environment fields.
-	changes List[ClosureChange] = []
-	// For a closure body: the environment fields it calls as closures.
-	calls_env List[UInt32] = []
 }
 
 export fn check_moves(
@@ -2111,10 +2104,5 @@ export fn check_moves(
 		)
 	}
 
-	return Moves(
-		diags: diags,
-		changed: captures_changed(flow),
-		changes: capture_changes(flow),
-		calls_env: captures_called(hir, flow),
-	)
+	return Moves(diags: diags)
 }

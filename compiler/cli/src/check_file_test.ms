@@ -5,6 +5,7 @@
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 
 import (
 	create_directory, remove, temporary_directory, write_file from "@std/os/fs.ms",

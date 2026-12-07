@@ -1,5 +1,6 @@
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
+	is_c_module from "./c_ops.ms",
 	resolved_alias from "./check_alias.ms",
 	check_default_type_arg_bounds,
 	check_empty_interface,
@@ -748,6 +749,7 @@ fn check_project_hir_opts(
 ) HirModule {
 	var cx = checker_new()
 	cx.source_root = graph.source_root.clone()
+	cx.c_char_unsigned = graph.c_char_unsigned
 	cx.stdlib_sources = graph.stdlib_sources.clone()
 
 	for m in graph.modules {
@@ -768,10 +770,19 @@ fn check_project_hir_opts(
 	cx.mod_asts = graph.modules.map(m => m.ast.clone())
 	cx.hir.source_files = graph.modules.map(m => m.path.clone())
 	cx.hir.source_line_starts = graph.modules.map(m => compute_line_starts(m.source))
+	cx.hir.ast_nodes = graph.modules.map(
+		m => if m.is_stdlib {
+			List[UInt32]()
+		} else {
+			(0..m.ast.tags.length()).map(_i => HIR_NONE)
+		}
+	)
+	cx.hir.ast_decls = graph.modules.map(_m => Map[UInt32, UInt32]())
 	cx.sources = graph.modules.map(m => if m.is_stdlib { "" } else { m.source.clone() })
 
 	for mi in 0..graph.modules.length() {
 		mod := graph.modules[mi]
+		if is_c_module(graph, mi) { cx.c_mod_id = mi }
 		if mod.is_stdlib { continue }
 
 		check_module_imports(cx, graph, mi)

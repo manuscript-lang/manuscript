@@ -38,12 +38,15 @@ static void emit_type_sites(Builder *b, const TypeSites *sites) {
                             (MsWrittenType){.module = b->module, .offset = site->offset, .ty = resolved, .named = site->named});
     }
     MsSymbolId symbol = site->named ? ms_occ_type_symbol(b, resolved) : 0;
-    if (symbol == 0 && site->named && ms_ty_is(&b->program->types, resolved, MS_BUILTIN_TypeSet)) {
-      /* A set of types (`type Ordered = Int | String`) has no definition of its own: the alias declares it. */
+    if (symbol == 0 && site->named) {
+      /* A type alias to a TypeSet or primitive (`type CChar = Int8`) has no nominal def: the alias declares it. */
       const MsModuleInfo *info = &b->program->modules.ptr[b->module];
       const MsSymbolId *found = ms_scope_get(&info->scope, site->name);
       found = found != NULL ? found : ms_scope_get(&info->imports, site->name);
-      symbol = found != NULL ? *found : 0;
+      if (found != NULL && b->program->symbols.ptr[*found].decl != NULL &&
+          b->program->symbols.ptr[*found].decl->kind == MS_D_ALIAS) {
+        symbol = *found;
+      }
     }
     /* `Self` in an interface is the contract's marker, not a mention of the interface. */
     if (symbol != 0 && ms_span_is_text(ms_occ_name_text(b, site->name), "Self") && b->program->symbols.ptr[symbol].decl != NULL &&
@@ -409,6 +412,24 @@ void ms_occ_declare_type_parameters(Builder *b, uint32_t module) {
     if (ty == MS_TY_NONE) {
       const MsTy *known = offset_types_get(&first, site->declared);
       ty = known == NULL ? MS_TY_NONE : *known;
+    }
+    if (ty == MS_TY_NONE) {
+      for (size_t s = 1; s < b->program->symbols.len; s++) {
+        const MsSymbol *sym = &b->program->symbols.ptr[s];
+        if (sym->module != module || sym->decl == NULL || sym->decl->kind != MS_D_FN) {
+          continue;
+        }
+        const MsTypeParams tps = sym->decl->u.fn.type_params;
+        for (uint32_t k = 0; k < tps.len && k < sym->var_count; k++) {
+          if (tps.ptr[k]->pos.offset == site->declared) {
+            ty = b->program->symbol_vars.ptr[sym->var_at + k];
+            break;
+          }
+        }
+        if (ty != MS_TY_NONE) {
+          break;
+        }
+      }
     }
     ms_occ_add(b, ms_message_format(b->arena, "binding:typeparam:%S:%u", ms_occ_module_file(b, module), site->declared), ms_occ_name_text(b, site->name),
         module, site->offset, site->declaration, false, ty, 0, false);

@@ -43,16 +43,25 @@ fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
 
 	lty := func.local_types[local]
 	iface := is_struct_ty(lty) and hir.structs[struct_idx(lty)].is_iface
+	lid := local.to_uint32() or 0
+	owns_view_storage := (
+		iface
+		or flow.owns_self.contains(lid)
+		or flow.err_only_locals.contains(lid)
+	)
 	fn_local := is_fn_ty(lty) and local >= func.param_names.length()
 	if (
 		(flow.copies[local] and not fn_local)
-		or (not iface and facts.alias[local].to_int() != local)
+		or (not owns_view_storage and facts.alias[local].to_int() != local)
 	) {
 		return false
 	}
 	if (
 		flow.item_after[local] >= 0
-		and flow.temp_items.contains(local.to_uint32() or 0)
+		and (
+			flow.temp_items.contains(local.to_uint32() or 0)
+			or facts.alias[local].to_int() != local
+		)
 	) {
 		return false
 	}
@@ -701,6 +710,8 @@ export fn plan_drops(
 		place_parent: place_parent,
 		place_field: place_field,
 		move_targets: move_targets,
+		err_only_temps: flow.err_only_temps.clone(),
+		err_only_locals: flow.err_only_locals.clone(),
 	)
 }
 

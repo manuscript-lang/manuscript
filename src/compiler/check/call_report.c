@@ -136,6 +136,9 @@ bool body_param_omittable(const Body *body, const MsParam *param) {
     return true;
   }
   const MsTypeRef *ty = param->ty;
+  if (ty != NULL && ty->kind == MS_TYPE_ARRAY) {
+    return true;
+  }
   return ty != NULL && ty->kind == MS_TYPE_NAMED && ty->args.len == 1 &&
          ms_span_is_text(ms_names_span(body->program->names, ty->name), "Nullable");
 }

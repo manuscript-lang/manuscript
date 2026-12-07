@@ -5,6 +5,7 @@
 // loop) instead of copying it every time. A join whose first part is such an `s` grows
 // it the same way (design/wiki/compiler/a-dying-string-grows-in-place.md).
 import (
+	count_inst_uses from "./ops.ms",
 	successors from "./unwind.ms",
 	MIR_NONE,
 	MIR_TY_STRING,
@@ -25,7 +26,6 @@ import (
 	MOP_STR_JOIN,
 	MOP_STR_JOIN_GROW,
 	MirFunc from "@mir/mir.ms",
-	operands_of from "@mir/operands.ms",
 )
 
 // Whether `op` names a local in `a`.
@@ -125,6 +125,17 @@ fn untouched_between(f MirFunc, fwd, back List[List[Int]], bv, pv, bj, p, l Int)
 // Lets every concatenation and join of `f` that is the last use of its first string
 // take it. Answers whether it changed anything.
 export fn grow_strings(var f MirFunc) Bool {
+	var has_str = false
+
+	for op in f.ops {
+		if op == MOP_STR_CONCAT or op == MOP_STR_JOIN {
+			has_str = true
+			break
+		}
+	}
+
+	if not has_str { return false }
+
 	var uses = f.ops.map(o => 0)
 	var block_of = f.ops.map(o => 0)
 	var pos_of = f.ops.map(o => 0)
@@ -145,14 +156,10 @@ export fn grow_strings(var f MirFunc) Bool {
 			id := blk.insts[k]
 			block_of[id.to_int()] = b
 			pos_of[id.to_int()] = k
-			for x in operands_of(f, id) {
-				if x != MIR_NONE { uses[x.to_int()] = uses[x.to_int()] + 1 }
-			}
+			count_inst_uses(f, id, uses)
 		}
 
-		for x in operands_of(f, blk.term) {
-			if x != MIR_NONE { uses[x.to_int()] = uses[x.to_int()] + 1 }
-		}
+		count_inst_uses(f, blk.term, uses)
 	}
 
 	var changed = false

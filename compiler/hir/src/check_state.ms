@@ -256,9 +256,15 @@ export type Checker {
 	type_sets Map[String, List[String]] = Map[String, List[String]]()
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
-	// Root AST call allowed to be pointer_to/const_pointer_to/bytes_ptr/list_ptr in
-	// current extern arg.
+	// Root AST call allowed to be
+	// pointer_to/const_pointer_to/bytes_ptr/list_ptr/pointer in current extern arg.
 	c_ptr_arg UInt32 = AST_NONE
+	// Module index of `@std/c.ms`, or -1 when not loaded.
+	c_mod_id Int = -1
+	// True when the target's C `char` is unsigned (Linux arm64).
+	c_char_unsigned Bool = false
+	// True while resolving fields of an `extern type` (allows `[N]T`).
+	allow_c_array Bool = false
 	// `name :=` of each immutable local, for the fix on an assignment to it.
 	let_fix_spans Map[UInt32, Span] = Map[UInt32, Span]()
 	// The constants whose values are being checked, so a cycle is not followed.

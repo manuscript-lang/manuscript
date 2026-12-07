@@ -13,7 +13,7 @@ import (
 	cloned_of,
 	flow_context_new from "./flow.ms",
 	check_ast from "@hir/check.ms",
-	HIR_NONE, HK_LIST_APPEND, HirModule from "@hir/hir.ms",
+	HIR_NONE, HK_IFACE_BOX, HK_LIST_APPEND, HK_LIST_LIT, HirModule from "@hir/hir.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -1382,4 +1382,231 @@ test "flow_context_new and build_with_context match build across multiple functi
 			)?
 		}
 	}
+}
+
+test "a field moved out of a narrowed name leaves its owner" {
+	hir := checked("""
+	type M {
+		root_dir String
+	}
+
+	fn mk(n Int) M? {
+		return M(root_dir: f"/a/long/path/{n}")
+	}
+
+	fn find(n Int) String {
+		loaded := mk(n)
+		if loaded != null {
+			m := loaded
+			return m.root_dir
+		}
+		return "none".clone()
+	}
+""")
+	fi := 1
+	flow := build(
+		hir,
+		hir.funcs[fi],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	m := local(hir, fi, "m")
+	loaded := local(hir, fi, "loaded")
+	expect_equal(facts.alias[m.to_int()], loaded)?
+	expect_true(facts.soft[m.to_int()])?
+}
+
+test "a field moved out of a name bound by get() leaves its owner" {
+	hir := checked("""
+	type M {
+		root_dir String
+	}
+
+	fn mk(move r String) M! {
+		return ok(M(root_dir: r))
+	}
+
+	fn find(n Int) String {
+		loaded := mk(f"/a/long/path/{n}")
+		m := loaded.get()
+		return m.root_dir
+	}
+""")
+	fi := 1
+	flow := build(
+		hir,
+		hir.funcs[fi],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	m := local(hir, fi, "m")
+	loaded := local(hir, fi, "loaded")
+	expect_equal(facts.alias[m.to_int()], loaded)?
+	expect_true(facts.soft[m.to_int()])?
+}
+
+test "temporary list for-loop emits FE_TEMP on the iterable list" {
+	hir := checked("""
+		fn run(flag Bool) Void {
+			s := "hello".clone()
+			if flag {
+				for item in [s] {
+					void item.length()
+				}
+			}
+		}
+	""")
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[run_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	var temp_lists = 0
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP and hir.tag(e.node) == HK_LIST_LIT {
+				temp_lists += 1
+			}
+		}
+	}
+	expect_equal(temp_lists, 1)?
+}
+
+test "binding a hold interface call emits FE_TEMP on the boxed receiver" {
+	hir := checked("""
+		interface Source {
+			hold fn items() &List[String]
+		}
+
+		type Bag {
+			names List[String]
+		}
+
+		fn hold Bag.items() &List[String] {
+			return self.names
+		}
+
+		fn first(hold s Source) &String {
+			return s.items()[0]
+		}
+
+		fn run() Int {
+			b := Bag(["a", "b"])
+			s := first(b)
+			return s.length()
+		}
+	""")
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[run_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	var temp_boxes = 0
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_TEMP and hir.tag(e.node) == HK_IFACE_BOX {
+				temp_boxes += 1
+			}
+		}
+	}
+	expect_equal(temp_boxes, 1)?
+}
+
+test "value-returned looking container marks owns_self while still aliasing its source" {
+	hir := checked("""
+		type Ref {
+			name &String
+		}
+
+		fn refs(hold names List[String]) List[Ref] {
+			var out = List[Ref]()
+			for i in 0..names.length() {
+				out.append(Ref(names[i]))
+			}
+			return out
+		}
+
+		fn run() Int {
+			names := ["abc", "def"]
+			rs := refs(names)
+			return rs[0].name.length()
+		}
+	""")
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[run_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	rs := local(hir, run_idx, "rs")
+	names := local(hir, run_idx, "names")
+	facts := analyze(flow)
+	expect_equal(facts.alias[rs.to_int()], names)?
+	expect_true(flow.owns_self.contains(rs))?
+}
+
+test "borrowed-ok Result temporary and local track err_only drops while ? consumes it" {
+	hir := checked("""
+		type Box {
+			names List[String]
+		}
+
+		fn hold Box.pick(i Int) &String! {
+			if i >= self.names.length() { return error(Error("oob")) }
+			return ok(self.names[i])
+		}
+
+		fn run(b Box) Int! {
+			void b.pick(7).is_error()
+			r := b.pick(0)
+			void r.is_error()
+			s := b.pick(0)?
+			return ok(s.length())
+		}
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[run_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	r := local(hir, run_idx, "r")
+	expect_equal(flow.err_only_temps.length(), 1)?
+	expect_true(flow.err_only_locals.contains(r))?
 }

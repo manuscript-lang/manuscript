@@ -223,7 +223,8 @@ void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver);
 /* The root call inside an `extern fn` argument (peeling chained `.at`/`.cast`/`.as_const`), and call checks for
  * @std/c.ms operations (`pointer_to`, `const_pointer_to`, `bytes_ptr`, `list_ptr`, `cast`). */
 const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr);
-void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count);
+void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,
+                       const MsTy *type_args, size_t type_arg_count);
 /* A bodiless function of @std/c.ms (`pointer_to`, ...), and the error for naming one, or a bodiless `Ptr` operation,
  * as a value: they compile to instructions and have no function to point at. */
 bool body_is_c_function(const Body *body, const MsSymbol *symbol);
@@ -235,6 +236,9 @@ void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
  * value, laid out as C lays out its fields. */
 bool body_is_c_struct(const Body *body, MsTy ty);
 void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol);
+bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem);
+MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected);
+bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result);
 
 /* operands.c: operands that cannot work whatever their values. */
 void body_check_not(Body *body, const MsExpr *expr, MsTy operand);

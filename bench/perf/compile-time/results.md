@@ -2,6 +2,34 @@
 
 Script: `ms run bench/perf/tools/compile_time_incremental.ms` (generated project: 1,001 files, 122,957 lines, about 12,000 functions; each scenario edits one file, builds, restores it). 4 cores, Linux, one run per cell, so treat differences under 0.5 s as noise.
 
+## 2026-12-06, Stage 4b-2b (parallel `compiler/own`, lazy `parking_funcs`, and frozen closure facts)
+
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `33f0b60d`, self-hosted `ms1` (Release binary). Measured on the 164k-line self-hosted compiler (`compiler/cli/ms.toml`, 277 user / 334 total modules, 5 alternating warm-`.msmod` runs):
+
+| Workload & mode | Scenario | `own` phase (`MS_BUILD_TIMES=1`, 5-run median) | Notes |
+| --- | --- | --- | --- |
+| `compiler/cli/ms.toml` (164k lines, 334 modules) `ms1 check --only types` | Before (Stage 4b-2a, sequential `own`) | `1,415.0 ms` (`1394.7, 1395.6, 1415.0, 1419.5, 1474.0`) | 2 vCPUs |
+| `compiler/cli/ms.toml` `ms1 check --only types` | After (Stage 4b-2b, parallel `own` + lazy `parking_funcs` + frozen `cf`) | **`1,136.4 ms`** (`1107.5, 1108.4, 1136.4, 1201.5, 1224.1`) | **19.7% faster** on 2 vCPUs; scales up to 8 workers |
+
+Precomputing closure capture facts (`cf.mutates`, `cf.calls_env`, `cf.changes`) to fixpoint before the function loop removes redundant per-function `captures_changed`/`capture_changes`/`captures_called` work in `check_moves` and makes `check_func_ownership` read-only on shared state, allowing deterministic strided parallel batching across `min(available_parallelism, 8)` workers (batch 0 in place on the calling thread, `workers - 1` `Promise` workers, exact `0..n_funcs` reassembly). Replacing `parking_funcs`'s full-HIR `holders` scan with lazy `root_at` lookups and a pre-filtered call-edge list eliminates ~85% of binary searches and full-HIR fixpoint scans. Verified with `own_parallel_test.ms` (64+ functions, 4 workers, move/borrow/generic-abstract/closure diagnostics + `FnOwnFacts` parity) and `MS_CACHE=verify` on 100-file Release & Debug builds.
+
+## 2026-12-06, Stage 4b-2a (`compiler/opt` in-place parallel pass, O(N) deferred inlining, fast opcode bailouts, zero-alloc operand walks)
+
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `b60647aa`, self-hosted `ms1` (Release binary). Measured on the 164k-line self-hosted compiler (`compiler/cli/ms.toml`, 325 total modules, 283 Release / 298 Debug CGUs) and the 100-file Release/Debug synthetic project:
+
+| Workload & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses |
+| --- | --- | --- | --- |
+| `compiler/cli/ms.toml` (164k lines, 325 modules) Release | Cold | 293.0 s (`load` 166 ms, `check` 936 ms, `own` 1,039 ms, `lower` 343 ms, **`opt` 2,010 ms**, `verify` 145 ms, **`codegen` 5,396 ms**, `object` 285.0 s, `link` 246 ms) | `mod 325/0`, `obj 0/283` |
+| `compiler/cli/ms.toml` Release | Warm `.mslink` | **0.48 s** (`load` 210 ms, `link-cache` 32 ms, `link` 236 ms) | `mod 325/0`, `link cache: hit (283 objs)` |
+| `compiler/cli/ms.toml` Release | 1-file body edit (`clean_command.ms`) | **16.3 s** (`load` 197 ms, `frontend` 2,146 ms, `lower` 341 ms, **`opt` 1,920 ms**, `codegen` 3,344 ms, `object` 10.64 s, `link` 240 ms) | `mod 324/1`, `obj 280/3` |
+| `compiler/cli/ms.toml` Debug | Cold | 14.7 s (`load` 437 ms, `check` 936 ms, `own` 1,027 ms, `lower` 350 ms, `opt` 50 ms, `codegen` 769 ms, `object` 11.18 s, `link` 298 ms) | `mod 0/325`, `obj 0/298` |
+| `compiler/cli/ms.toml` Debug | Warm `.mslink` | **0.50 s** (`load` 207 ms, `link-cache` 32 ms, `link` 261 ms) | `mod 325/0`, `link cache: hit (298 objs)` |
+| `compiler/cli/ms.toml` Debug | 1-file body edit (`clean_command.ms`) | **3.88 s** (`frontend` 2,240 ms, `codegen` 773 ms, `object` 564 ms, `link` 300 ms) | `mod 324/1`, `obj 296/2` |
+| 100-file project Release | Cold | 1.14 s (`load` 25 ms, `frontend` 46 ms, `lower` 3.3 ms, **`opt` 10.1 ms**, `codegen` 44 ms, `object` 969 ms, `link` 80 ms) | `mod 0/100`, `obj 0/79`; `MS_CACHE=verify` passed |
+| 100-file project Debug | Cold | 0.34 s (`load` 19 ms, `frontend` 38 ms, `codegen` 7.3 ms, `object` 219 ms, `link` 79 ms) | `mod 100/0`, `obj 0/109`; `MS_CACHE=verify` passed |
+
+Compared to the Stage 4a `compiler/cli/ms.toml` baseline on the same VM (`opt` 2,634 ms, `codegen` 6,328 ms) — even after upstream fixpoint range analysis landed in the meantime — `optimize_mir_in_place` (zero `MirModule` clones, batch 0 in place on the calling thread, early `prune_dead_funcs`), O(N) deferred inlining substitution with cached `live_insts`, fast opcode presence bailouts in `strjoin`/`strgrow`/`splitview`/`fuse`/`range`, single-pass `range` when `loop_caps` is empty, and zero-allocation `mark_inst_operands`/`count_inst_uses` cut `ms1` Release `opt` by **24–27%** (`2,634 ms -> 1,920–2,010 ms`, >11× faster than C `ms`'s `22.4 s` on the same compiler). Combined with Stage 4a/4b-1 caching, a 1-file body edit on the 164k-line compiler runs in **3.88 s Debug** and **16.3 s Release** (`280/283` `.o` hits, 18× faster than cold), and zero-edit warm `.mslink` builds complete in **0.48 s Release / 0.50 s Debug**.
+
 ## 2026-12-06, Stage 4b-1 (MIR-keyed Release CGU cache + parallel LLVM IR emission in `ms1`)
 
 2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `bb4592c6`, self-hosted `ms1` (Release binary). Multi-file synthetic projects exercising interfaces (`MOP_IFACE_BOX`, `MOP_IFACE_IS`, `MOP_IFACE_CALL`) and `List.sort`:

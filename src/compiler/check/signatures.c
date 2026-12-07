@@ -156,9 +156,13 @@ static void resolve_symbol(Resolver *resolver, MsSymbol *symbol) {
   case MS_D_FN:
     symbol->ty = resolver_function(resolver, decl->u.fn.params, decl->u.fn.result);
     break;
-  case MS_D_TYPE:
+  case MS_D_TYPE: {
+    const bool prev_arr = resolver->allow_c_array;
+    resolver->allow_c_array = decl->u.type.external;
     resolver_params(resolver, decl->u.type.fields, &def->fields);
+    resolver->allow_c_array = prev_arr;
     break;
+  }
   case MS_D_ENUM:
     resolve_enum(resolver, def, decl);
     break;
@@ -198,6 +202,22 @@ void resolver_resolve_alias(Resolver *resolver, MsSymbol *symbol) {
     const bool allowed = resolver->allow_type_set;
     resolver->allow_type_set = true;
     symbol->ty = resolver_type(resolver, decl->u.alias.targets.ptr[0]);
+    if (ms_span_is_text(ms_names_span(program->names, program->modules.ptr[symbol->module].id), "@std/c.ms")) {
+      const MsSpan aname = ms_names_span(program->names, decl->u.alias.name);
+#if defined(_WIN32)
+      if (ms_span_is_text(aname, "CLong")) {
+        symbol->ty = resolver_primitive(program, MS_BUILTIN_Int32);
+      } else if (ms_span_is_text(aname, "CULong")) {
+        symbol->ty = resolver_primitive(program, MS_BUILTIN_UInt32);
+      }
+#endif
+#if defined(__linux__) && defined(__aarch64__)
+      if (ms_span_is_text(aname, "CChar")) {
+        symbol->ty = resolver_primitive(program, MS_BUILTIN_UInt8);
+      }
+#endif
+      (void)aname;
+    }
     resolver->allow_type_set = allowed;
     ms_name_list_truncate(&resolver->names, mark);
     ms_ty_list_truncate(&resolver->types, mark);
