@@ -3594,6 +3594,8 @@ export fn emit_inst(
 			_r := ms_cl_call_indirect(b, sig, dfp, [env_obj], 0)
 		}
 
+		// The slot is left empty so that a second drop of it frees nothing.
+		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), slot, 8)
 		ms_cl_jump(b, done_blk, empty)
 		ms_cl_enter(b, done_blk)
 		return

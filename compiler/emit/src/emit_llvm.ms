@@ -2164,6 +2164,9 @@ fn emit_inst(
 			lines.append(f"  call void %csdf_{id}(ptr %csop_{id})")
 		}
 
+		// The slot is left empty so that a second drop of it (a loop variable dropped
+		// at the end of each pass and again when the loop ends) frees nothing.
+		lines.append(f"  store ptr null, ptr %cse_{id}")
 		lines.append(f"  br label %cs_done_{id}")
 		lines.append(f"cs_done_{id}:")
 		return
