@@ -40,7 +40,7 @@ Budgets (hand-written C lines, estimates). No row drops a command, a backend, th
 | syntax | 14.6k | 4k | one grammar table drives parser, formatter, LSP |
 | check + own | 31.7k | 12k | ownership computed once as facts on the typed tree (`unified-own-facts.md`) |
 | lower + mir | 36.7k | 10k | about 40 core instruction kinds instead of 149; records, options, strings, lists lower in one place |
-| opt | 22.1k | 4k | keep what LLVM cannot know; fast paths become `inline` stdlib functions |
+| opt | 22.1k | 4k | keep what LLVM cannot know; fast paths stay generated MIR on one shared scaffold |
 | backends | 12.8k | 5k | one builder interface of about 40 primitives; op semantics written once |
 | link, project, base, cli | 38k | 12k | one cache store and serializer |
 | tooling, lsp, lint | 21.6k | 2k C | compiler exposes tree and facts as data; tools in Manuscript |
@@ -50,7 +50,7 @@ Stages, each lands green with the perf gate:
 
 0. **Gate (this PR).** `MS_OPT_OFF=<step,...|all>` skips named steps (`opt_pipeline.c`, `opt_util.c`; function passes `optparam simplify copyelim range ifconv twins`; inside steps `sortgen strfuse appendfast viewfast bytesfast strfast`). `MS_OPT_VERIFY=1` verifies the module after every module step (not yet after per-function rounds) and names the step that broke it. Regeneration of the table above: build each suite program with each switch, compare callgrind totals.
 1. **One driver.** Walk the call graph bottom-up once so a function is optimized after its callees are final (`two-pass-optimizer.md`). One direct-call graph updated in place replaces the 11 rebuilds the caching thread measured. Gate: no suite program above +0.5% instructions; ms1 optimize time down.
-2. **Fast paths as inline stdlib functions.** One at a time, replace `strfuse`, `strfast`, `viewfast`, `bytesfast`, `appendfast`, `splitview`, `probe` with `inline` Manuscript or MIR-template functions the inliner expands. Gate: the row above must match to within 0.5% before the old pass is deleted.
+2. **Fast paths stay generated MIR** (owner direction, `design/wiki/compiler/runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md`: no raw memory or byte primitives in Manuscript). Only the scaffolding the seven passes repeat (role lookup, `inline(always)` function creation, call-site rewrite) moves into `opt_build`. Expect about 20% of those 2.5k lines, not the 3 to 5k first estimated. Gate: instruction counts equal on every row above.
 3. **Measure the four passes the suite does not exercise** (`twins`, `ifconv`, `opt_thread`, `opt_copyelim_takes`) on the programs where they change the binary; delete one only if its instruction count does not rise.
 4. **Core MIR and one builder interface** for both backends; **one ownership-facts pass**.
 5. **Tools and runtime pieces to Manuscript**, last, each with `bench/perf` parity.
