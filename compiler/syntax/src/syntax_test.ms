@@ -6,7 +6,9 @@ import (
 	NK_FN_DECL,
 	NK_IMPORT_DECL,
 	NK_INTERFACE_DECL,
-	NK_TYPE_DECL from "./ast.ms",
+	NK_TYPE_DECL,
+	NK_TYPE_FN,
+	NK_TYPE_REF from "./ast.ms",
 	LineCol,
 	build_line_table,
 	classify_diag,
@@ -897,4 +899,34 @@ test "fixture is not a top-level declaration and cannot be assigned directly" {
 
 	field_assign := parse(0, "test \"t\" {\n\tfixture.value = 1\n}\n")
 	expect_equal(field_assign.diags.length(), 0)?
+}
+
+test "type node spans end at the last token of the type" {
+	src := "type U = Int | String\nfn f(count Int, xs List[String], opt Int?, res Int!Err, cb fn(Int) String) Int {\n\treturn count\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+
+	var spans = List[String]()
+
+	for i in 0..ast.tags.length() {
+		tag := ast.tags[i]
+
+		if tag == NK_TYPE_REF or tag == NK_TYPE_FN {
+			sp := ast.spans[i]
+			spans.append(src.slice(sp.start.to_int(), sp.end.to_int()))
+		}
+	}
+
+	expect_true(spans.contains("Int | String"))?
+	expect_true(spans.contains("List[String]"))?
+	expect_true(spans.contains("Int?"))?
+	expect_true(spans.contains("Int!Err"))?
+	expect_true(spans.contains("fn(Int) String"))?
+
+	for text in spans {
+		expect_true(not text.ends_with(")"))?
+		expect_true(not text.ends_with(","))?
+		expect_true(not text.ends_with("{"))?
+		expect_true(not text.ends_with(" "))?
+	}
 }
