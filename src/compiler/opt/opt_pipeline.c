@@ -2,6 +2,10 @@
  * rounds read the module as it was before the round and only the results are stored afterwards, so a function
  * never sees another's half-optimised body, which keeps the output independent of the order functions are
  * visited. */
+#include <stdio.h>
+
+#include "base/env.h"
+#include "base/fatal.h"
 #include "compiler/mir/mir_pass.h"
 #include "compiler/mir/mir_verify.h"
 #include "compiler/opt/opt_inline.h"
@@ -33,6 +37,10 @@ static const uint32_t func_pass_enabled_by[FP_COUNT] = {
 };
 
 static bool run_func_pass(MirModule *m, MirFunc *f, FuncPass pass) {
+  static const char *const names[FP_COUNT] = {"optparam", "simplify", "copyelim", "range", "ifconv", "twins"};
+  if (opt_pass_off(names[pass])) {
+    return false;
+  }
   switch (pass) {
   case FP_OPTPARAM: return opt_optparam_func(m, f);
   case FP_SIMPLIFY: return opt_simplify_func(m, f);
@@ -82,12 +90,17 @@ static void function_passes(MirModule *m) {
   (void)opt_for_each_func(m, function_step, NULL);
 }
 
-typedef bool (*OptStep)(MirModule *m);
+typedef bool (*OptRun)(MirModule *m);
+typedef struct OptStep {
+  const char *name;
+  OptRun run;
+} OptStep;
+#define STEP(fn) {#fn, fn}
 
 /* The in-place append becomes an inlinable fast path, so inline its `inline(always)` helper. */
 static bool strfuse_step(MirModule *m) {
-  bool changed = opt_strfuse(m);
-  if (opt_appendfast(m)) {
+  bool changed = !opt_pass_off("strfuse") && opt_strfuse(m);
+  if (!opt_pass_off("appendfast") && opt_appendfast(m)) {
     changed |= opt_inline_always(m);
   }
   return changed;
@@ -95,9 +108,9 @@ static bool strfuse_step(MirModule *m) {
 
 /* The runtime fast paths are `inline(always)` helpers, so inline only those helpers. */
 static bool fastpaths_step(MirModule *m) {
-  bool changed = opt_viewfast(m);
-  changed |= opt_bytesfast(m);
-  changed |= opt_strfast(m);
+  bool changed = !opt_pass_off("viewfast") && opt_viewfast(m);
+  changed |= !opt_pass_off("bytesfast") && opt_bytesfast(m);
+  changed |= !opt_pass_off("strfast") && opt_strfast(m);
   return changed && opt_inline_always(m);
 }
 
@@ -122,40 +135,70 @@ static bool probe_step(MirModule *m) {
 }
 
 static const OptStep early_steps[] = {
-    opt_unwind_sites,
-    opt_simplify,
-    opt_copyelim,
-    opt_inline,
-    probe_step,
-    opt_splitview,
-    opt_unwind_sites, /* again: an inlined call that never parked leaves its test dead */
-    opt_unwind_thread,
-    strfuse_step,
+    STEP(opt_unwind_sites),
+    STEP(opt_simplify),
+    STEP(opt_copyelim),
+    STEP(opt_inline),
+    STEP(probe_step),
+    STEP(opt_splitview),
+    STEP(opt_unwind_sites), /* again: an inlined call that never parked leaves its test dead */
+    STEP(opt_unwind_thread),
+    STEP(strfuse_step),
 };
 
 static const OptStep late_steps[] = {
-    opt_fieldload,
-    strfuse_step, /* the simplified bodies hold `take`/`drop` of a variable's slot, which the early run does not see */
-    opt_fuse_step,
-    opt_lastuse, /* before exit_drops: a drop it has not moved yet would be gated, and lastuse leaves a conditional drop alone */
-    opt_copyelim, /* drops hoisted into the same block as their clone (e.g. after fusion) can now be elided */
-    opt_exit_drops,
-    opt_unwind_pairs,
-    opt_thread,
-    opt_bytetake,
-    opt_copyelim_takes,
-    opt_simplify,
-    fastpaths_step, /* with no cleanup: LLVM cleans the expansion, and the passes above never walk it */
-    opt_unwind_tails, /* after the passes that inline an exit's closing work into each branch; LLVM cleans up the forwarding blocks it leaves */
+    STEP(opt_fieldload),
+    STEP(strfuse_step), /* the simplified bodies hold `take`/`drop` of a variable's slot, which the early run does not see */
+    STEP(opt_fuse_step),
+    STEP(opt_lastuse), /* before exit_drops: a drop it has not moved yet would be gated, and lastuse leaves a conditional drop alone */
+    STEP(opt_copyelim), /* drops hoisted into the same block as their clone (e.g. after fusion) can now be elided */
+    STEP(opt_exit_drops),
+    STEP(opt_unwind_pairs),
+    STEP(opt_thread),
+    STEP(opt_bytetake),
+    STEP(opt_copyelim_takes),
+    STEP(opt_simplify),
+    STEP(fastpaths_step), /* with no cleanup: LLVM cleans the expansion, and the passes above never walk it */
+    STEP(opt_unwind_tails), /* after the passes that inline an exit's closing work into each branch; LLVM cleans up the forwarding blocks it leaves */
 };
+
+/* Debug aid: with `MS_OPT_VERIFY` set, the module is verified after every step, so a pass that breaks it is named
+ * where it ran instead of in whatever consumes the module later. */
+static bool verify_each_step;
+
+static void verify_after(MirModule *m, const char *step) {
+  MirVerifyErrors errors = {0};
+  if (mir_verify_module(m, false, &errors)) {
+    mir_verify_errors_free(&errors);
+    return;
+  }
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_printf(&text, "module does not verify after the `%s` step:\n", step);
+  for (size_t index = 0; index < errors.errors.len; index++) {
+    mir_verify_error_text(&errors.errors.ptr[index], &text);
+    ms_strbuild_append_byte(&text, '\n');
+  }
+  const MsSpan report = ms_strbuild_span(&text);
+  (void)fwrite(report.ptr, 1, report.len, stderr);
+  ms_fatal(MS_FATAL_INVARIANT, "the optimiser broke the module");
+}
 
 static void run_steps(MirModule *m, const OptStep *steps, size_t count) {
   for (size_t i = 0; i < count; i++) {
-    (void)steps[i](m);
+    if (opt_pass_off(steps[i].name)) {
+      continue;
+    }
+    (void)steps[i].run(m);
+    if (verify_each_step) {
+      verify_after(m, steps[i].name);
+    }
   }
 }
 
 bool mir_optimize(MirModule *m, bool compact, bool verify, MsStrBuild *error) {
+  opt_pass_off_load();
+  MsString verify_value;
+  verify_each_step = ms_env_get("MS_OPT_VERIFY", &verify_value);
   m->drops_cached = true;
   m->inline_base = compact ? OPT_INLINE_COMPACT_THRESHOLD : OPT_INLINE_BASE_THRESHOLD;
   run_steps(m, early_steps, sizeof early_steps / sizeof early_steps[0]);
