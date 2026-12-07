@@ -23,8 +23,20 @@ typedef struct Relays {
   const MsExpr *applied; /* the name of the type application just entered, which checks as a whole */
   MsBindingList views;   /* locals bound to a borrowed part of a parameter: they borrow it too */
   ErrorMemoList *memo;   /* shared across modules: memoized callee_may_hold_error results */
+  uint64_t moving;       /* parameters (and `fn move` receiver 0) owned by the callable */
   bool ref_result;       /* the callable being walked answers a `&` result: a borrowed error leaves as a borrow */
 } Relays;
+
+static uint64_t moving_mask(const MsFacts *facts, MsParams params, bool consuming) {
+  uint64_t moving = consuming ? UINT64_C(1) : 0; /* the receiver of a consuming method is parameter 0 */
+  for (uint32_t at = 0; at < params.len; at++) {
+    const MsRef *ref = ms_facts_ref(facts, params.ptr[at]->id);
+    if (params.ptr[at]->moving && ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 64) {
+      moving |= UINT64_C(1) << ref->local;
+    }
+  }
+  return moving;
+}
 
 static bool owns_memory(const Relays *pass, MsTy ty) {
   return ty != MS_TY_NONE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY;
@@ -49,7 +61,7 @@ static bool is_borrowed_param_place(const Relays *pass, const MsExpr *place) {
     }
     return false;
   }
-  return ref->kind == MS_REF_PARAM && ms_facts_use(pass->facts, root->id) == MS_USE_BORROW;
+  return ref->kind == MS_REF_PARAM && !(ref->local < 64 && (pass->moving >> ref->local & 1u) != 0);
 }
 
 /* A name, a field or an element: storage that keeps its value after the call, whoever owns it. A borrowed error in
@@ -275,6 +287,7 @@ void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
       }
       if (decl->kind == MS_D_FN) {
         pass.ref_result = ms_own_result_is_borrowed(program, module, decl->id);
+        pass.moving = moving_mask(pass.facts, decl->u.fn.params, false);
         ms_walk_callable(&visitor, decl->u.fn.params, decl->u.fn.body);
       } else if (decl->kind == MS_D_IMPL) {
         for (uint32_t at = 0; at < decl->u.impl.methods.len; at++) {
@@ -283,12 +296,14 @@ void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
             continue;
           }
           pass.ref_result = ms_own_result_is_borrowed(program, module, method->id);
+          pass.moving = moving_mask(pass.facts, method->func.params, method->consuming);
           ms_walk_callable(&visitor, method->func.params, method->func.body);
         }
       } else {
         ms_walk_decl(&visitor, decl);
       }
       pass.ref_result = false;
+      pass.moving = 0;
     }
     ms_binding_list_free(&pass.views);
   }

@@ -1648,3 +1648,23 @@ test "a fresh struct temporary is judged by its own close method, not by another
 	)
 	expect_equal(flow.temp_field_moves.length(), 1)?
 }
+
+test "mutable compiler temporary in a read value block is not marked copy" {
+	hir := checked("""
+		fn run(xs List[Int]) Void {
+			void f"{xs}"
+		}
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	func := hir.funcs[run_idx]
+	flow := build(hir, func, cloned_of(hir), Map[UInt32, List[UInt32]](), HIR_NONE)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	acc := func.local_names.find_index(n => n.starts_with("__la_")) or -1
+	expect_true(acc >= 0)?
+	expect_equal(flow.copies[acc], false)?
+}
