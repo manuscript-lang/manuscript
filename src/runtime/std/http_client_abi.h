@@ -54,10 +54,7 @@ void msstd_http_body_close(const MsObj *b);
 /* ms-sig: msstd_http_body_metadata(handle b: *const ObjCell<BodyH>, out: *mut MetadataWire) */
 void msstd_http_body_metadata(const MsObj *b, MsHttpMetadataOut *out);
 /* The end of the body is MS_STATUS_NONE. */
-/* ms-sig: msstd_http_body_read(handle b: *const ObjCell<BodyH>, has_max: HasRaw, max: i64, out: *mut VecVal,
- * err: ErrSlot) -> u8 */
 uint8_t msstd_http_body_read(const MsObj *b, uint8_t has_max, int64_t max, MsBytes *out, MsString *err);
-/* ms-sig: msstd_http_body_read_all(handle b: *const ObjCell<BodyH>, out: *mut VecVal, err: ErrSlot) -> u8 */
 uint8_t msstd_http_body_read_all(const MsObj *b, MsBytes *out, MsString *err);
 
 #endif

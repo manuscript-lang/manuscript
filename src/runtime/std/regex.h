@@ -12,7 +12,6 @@
 
 /* On success *out is a new handle object the caller owns; on failure *err, when not null, is an owned
  * message. */
-/* ms-sig: msstd_regex_compile(pattern: *const StrVal, out: *mut *mut ObjCell<Regex>, err: ErrSlot) -> u8 */
 uint8_t msstd_regex_compile(const MsString *pattern, void **out, MsString *err);
 /* A match that reaches an engine limit reads as no match: the result is a plain Bool. */
 /* ms-sig: msstd_regex_matches(handle re: *const ObjCell<Regex>, text: *const StrVal) -> u8 @method=Regex.matches @end */

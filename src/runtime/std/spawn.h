@@ -19,17 +19,14 @@ int64_t msstd_process_subprocess_stream_id(MsObj *handle, int64_t which);
 int64_t msstd_process_subprocess_max_resident(MsObj *handle);
 /* ms-sig: msstd_process_subprocess_pid(handle h: *mut ObjCell<Child>) -> i64 */
 int64_t msstd_process_subprocess_pid(MsObj *handle);
-/* ms-sig: msstd_process_subprocess_signal(handle h: *mut ObjCell<Child>, signal: i64, err: ErrSlot) -> u8 */
 uint8_t msstd_process_subprocess_signal(MsObj *handle, int64_t signal, MsString *err);
 /* Kills the group, joins the child and closes the pipes not yet handed to the table. Idempotent. */
 /* ms-sig: msstd_process_subprocess_close(handle h: *mut ObjCell<Child>) */
 void msstd_process_subprocess_close(MsObj *handle);
 /* Waits for the exit, or MS_STATUS_TIMED_OUT when `timeout_ns` passes first (the child keeps running). */
-/* ms-sig: msstd_process_subprocess_wait(handle h: *mut ObjCell<Child>, has_timeout: HasRaw, timeout_ns: i64, out: *mut i64, err: ErrSlot) -> u8 */
 uint8_t msstd_process_subprocess_wait(MsObj *handle, uint8_t has_timeout, int64_t timeout_ns, int64_t *out,
                                       MsString *err);
 /* Replaces the process image; returns only on failure. The environment is exactly the given variables. */
-/* ms-sig: msstd_process_replace(program: *const StrVal, arguments: *const VecVal, env_names: *const VecVal, env_values: *const VecVal, err: ErrSlot) -> u8 */
 uint8_t msstd_process_replace(const MsString *program, const MsList *arguments, const MsList *env_names,
                               const MsList *env_values, MsString *err);
 

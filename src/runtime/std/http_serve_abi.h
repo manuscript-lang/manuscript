@@ -48,11 +48,7 @@ uint8_t msstd_http_serving_new(const MsString *address, const MsHttpServerOption
 MsObj *msstd_http_serving_spec(const MsObj *serving);
 /* ms-sig: msstd_http_serving_address(handle s: *const ObjCell<ServingH>, out: *mut StrVal) */
 void msstd_http_serving_address(const MsObj *serving, MsString *out);
-/* ms-sig: msstd_http_serving_accept(handle s: *const ObjCell<ServingH>, out: *mut *mut ObjCell<AcceptedH>, err:
- * ErrSlot) -> u8 */
 uint8_t msstd_http_serving_accept(const MsObj *serving, MsObj **out, MsString *err);
-/* ms-sig: msstd_http_serving_worker(handle s: *const ObjCell<SpecH>, out: *mut *mut ObjCell<WorkerH>, err:
- * ErrSlot) -> u8 */
 uint8_t msstd_http_serving_worker(const MsObj *spec, MsObj **out, MsString *err);
 /* ms-sig: msstd_http_worker_adopt(handle w: *const ObjCell<WorkerH>, handle a: *const ObjCell<AcceptedH>) */
 void msstd_http_worker_adopt(const MsObj *worker, const MsObj *accepted);
@@ -74,8 +70,6 @@ void msstd_http_exchange_path(const MsObj *exchange, MsString *out);
 void msstd_http_exchange_protocol(const MsObj *exchange, MsString *out);
 /* ms-sig: msstd_http_exchange_query(handle x: *const ObjCell<ExchH>, out: *mut StrVal) */
 void msstd_http_exchange_query(const MsObj *exchange, MsString *out);
-/* ms-sig: msstd_http_exchange_read(handle x: *const ObjCell<ExchH>, has_max: HasRaw, max: i64, out: *mut
- * VecVal, err: ErrSlot) -> u8 */
 uint8_t msstd_http_exchange_read(const MsObj *exchange, uint8_t has_max, int64_t max, MsBytes *out,
                                  MsString *err);
 /* ms-sig: msstd_http_exchange_send_headers(handle x: *const ObjCell<ExchH>, status: i64, handle headers:
@@ -86,15 +80,9 @@ uint8_t msstd_http_exchange_send_headers(const MsObj *exchange, int64_t status, 
  * ObjCell<HeadersH>, body: *const VecVal, err: ErrSlot) -> u8 */
 uint8_t msstd_http_exchange_send(const MsObj *exchange, int64_t status, const MsObj *headers,
                                  const MsBytes *body, MsString *err);
-/* ms-sig: msstd_http_exchange_write(handle x: *const ObjCell<ExchH>, data: *const StrVal, err: ErrSlot) -> u8 */
 uint8_t msstd_http_exchange_write(const MsObj *exchange, const MsString *data, MsString *err);
-/* ms-sig: msstd_http_exchange_write_bytes(handle x: *const ObjCell<ExchH>, data: *const VecVal, err: ErrSlot)
- * -> u8 */
 uint8_t msstd_http_exchange_write_bytes(const MsObj *exchange, const MsBytes *data, MsString *err);
 
-/* ms-sig: msstd_http_exchange_upgrade(handle x: *const ObjCell<ExchH>, origins: *const VecVal, subprotocols:
- * *const VecVal, has_max: HasRaw, max: i64, out: *mut *mut ObjCell<SocketH>, err: ErrSlot) -> u8
- */
 uint8_t msstd_http_exchange_upgrade(const MsObj *exchange, const MsList *origins, const MsList *subprotocols,
                                     uint8_t has_max, int64_t max, MsObj **out, MsString *err);
 
