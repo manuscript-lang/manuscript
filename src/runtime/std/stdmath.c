@@ -14,81 +14,18 @@ typedef unsigned __int128 WideWord;
 
 /* ---- functions of one Float ---- */
 
-double msstd_math_acos(double v) {
-  return acos(v);
-}
-double msstd_math_acosh(double v) {
-  return acosh(v);
-}
-double msstd_math_asin(double v) {
-  return asin(v);
-}
-double msstd_math_asinh(double v) {
-  return asinh(v);
-}
-double msstd_math_atan(double v) {
-  return atan(v);
-}
-double msstd_math_atanh(double v) {
-  return atanh(v);
-}
-double msstd_math_cbrt(double v) {
-  return cbrt(v);
-}
 double msstd_math_ceil(double v) {
   return ceil(v);
-}
-double msstd_math_cos(double v) {
-  return cos(v);
-}
-double msstd_math_cosh(double v) {
-  return cosh(v);
-}
-double msstd_math_exp(double v) {
-  return exp(v);
-}
-double msstd_math_exp2(double v) {
-  return exp2(v);
-}
-double msstd_math_expm1(double v) {
-  return expm1(v);
 }
 double msstd_math_floor(double v) {
   return floor(v);
 }
-double msstd_math_log(double v) {
-  return log(v);
-}
-double msstd_math_log10(double v) {
-  return log10(v);
-}
-double msstd_math_log1p(double v) {
-  return log1p(v);
-}
-double msstd_math_log2(double v) {
-  return log2(v);
-}
-double msstd_math_sin(double v) {
-  return sin(v);
-}
-double msstd_math_sinh(double v) {
-  return sinh(v);
-}
 double msstd_math_sqrt(double v) {
   return sqrt(v);
-}
-double msstd_math_tan(double v) {
-  return tan(v);
-}
-double msstd_math_tanh(double v) {
-  return tanh(v);
 }
 double msstd_math_truncate(double v) {
   return trunc(v);
 }
-double msstd_math_round_to_even(double v) {
-  return rint(v);
-} /* ties to even in the default rounding mode */
 
 /* Ties toward positive infinity, signed zero kept: `round(-0.2)` is -0. */
 double msstd_math_round(double v) {
@@ -100,34 +37,6 @@ double msstd_math_round(double v) {
     rounded += 1.0;
   }
   return rounded == 0.0 ? copysign(0.0, v) : rounded;
-}
-
-/* ---- functions of two or three Floats ---- */
-
-double msstd_math_atan2(double y, double x) {
-  return atan2(y, x);
-}
-double msstd_math_copy_sign(double value, double sign) {
-  return copysign(value, sign);
-}
-double msstd_math_fma(double left, double right, double addend) {
-  return fma(left, right, addend);
-}
-double msstd_math_hypot(double left, double right) {
-  return hypot(left, right);
-}
-double msstd_math_ieee_remainder(double left, double right) {
-  return remainder(left, right);
-}
-double msstd_math_next_after(double value, double toward) {
-  return nextafter(value, toward);
-}
-double msstd_math_pow(double base, double exponent) {
-  return pow(base, exponent);
-}
-/* `Math.remainder` is C `fmod`, not the IEEE remainder. */
-double msstd_math_remainder(double left, double right) {
-  return fmod(left, right);
 }
 
 /* A beyond-int exponent overflows or underflows every nonzero finite value, so clamping keeps every result.
