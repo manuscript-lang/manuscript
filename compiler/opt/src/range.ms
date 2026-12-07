@@ -318,18 +318,11 @@ export fn range_elide_func(var f MirFunc) Void {
 		}
 	}
 
-	var block_stores = List[List[Int]]()
-
-	for blk in f.blocks {
-		var locs = List[Int]()
-		for id in blk.insts {
-			if f.ops[id.to_int()] == MOP_LOCAL_STORE {
-				locs.append(f.a[id.to_int()].to_int())
-			}
-		}
-		block_stores.append(locs)
-	}
-
+	block_stores := f.blocks.map(
+		blk => blk.insts.filter(
+			id => f.ops[id.to_int()] == MOP_LOCAL_STORE
+		).map(id => f.a[id.to_int()].to_int())
+	)
 	var vals = (0..nvals).map(_i => iv_top())
 	var loc_ivs = (0..nlocs).map(_i => iv_top())
 	single_pred := build_single_pred(f)
@@ -359,13 +352,11 @@ export fn range_elide_func(var f MirFunc) Void {
 
 				if not ref_done[p] { continue }
 
-				var refs = List[EdgeRefine]()
-				for r in blk_ref[p] {
-					if not block_stores[p].contains(r.loc.to_int()) { refs.append(
-						r.clone()
-					) }
-				}
-
+				var refs = blk_ref[p].filter(
+					r => not block_stores[p].contains(
+						r.loc.to_int()
+					)
+				)
 				edge := edge_refinement(f, p, bi, nlocs, addr_taken, vals)
 				if edge != null { refs.append(edge) }
 				blk_ref[bi] = refs
