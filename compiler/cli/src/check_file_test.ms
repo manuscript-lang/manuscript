@@ -18,7 +18,10 @@ import (
 	load_graph_for_build,
 	render_input from "./check_file.ms",
 	CacheMode, cache_mod_path, cache_mod_store, open_cache from "@cache/cache.ms",
-	ModCacheConfig, ModCacheLog, load_project_cached from "@project/loader.ms",
+	ModCacheConfig,
+	ModCacheLog,
+	hydrate_deferred_asts,
+	load_project_cached from "@project/loader.ms",
 	encode_ast from "@syntax/ast_codec.ms",
 )
 
@@ -181,5 +184,129 @@ test "load_graph_for_build separates clean graph load from type checking and sur
 	loaded_bad := load_graph_for_build(bad_import, false, false)
 	expect_true(loaded_bad.early != null)?
 	expect_true(loaded_bad.graph == null)?
+	void remove(root, true)
+}
+
+test "deferred .msmod v3 loading skips AST decode on warm hits and hydrates in parallel or on cycle" {
+	root := temporary_directory("ms-defer-ast-")?
+	src_dir := join([root.clone(), "src"])
+	create_directory(src_dir.clone(), recursive: true)?
+
+	manifest := join([root.clone(), "ms.toml"])
+	write_file(
+		manifest.clone(),
+		"[project]\nname = \"defer_demo\"\nsource = \"src\"\nentry = \"src/main.ms\"\n",
+	).wait()?
+
+	var imports = List[String]()
+	var calls = List[String]()
+
+	for i in 0..9 {
+		mod_path := join([src_dir.clone(), f"m{i}.ms"])
+		write_file(mod_path, f"export fn f{i}() Int => {i}\n").wait()?
+		imports.append(f"import f{i} from \"./m{i}.ms\"")
+		calls.append(f"f{i}()")
+	}
+
+	main_path := join([src_dir.clone(), "main.ms"])
+	write_file(
+		main_path.clone(),
+		f"{imports.join("\n")}\nexport fn main() Void \{\n\t_sum := {calls.join(" + ")}\n\}\n",
+	).wait()?
+
+	var cache = open_cache(
+		join([root.clone(), ".ms-cache"]),
+		"testcid000000002",
+		CacheMode.On,
+		0,
+	)
+	cfg := ModCacheConfig(
+		mod_dir: cache.mod_dir.clone(),
+		compiler_id: cache.compiler_id.clone(),
+		read_enabled: true,
+		defer_ast_decode: true,
+	)
+
+	// Cold load: all misses, `deferred_raw` must be empty (zero deferred hits).
+	var cold_log = ModCacheLog()
+	cold_graph := load_project_cached(manifest.clone(), false, cfg.clone(), cold_log)?
+	expect_equal(cold_log.hits, 0)?
+	expect_true(cold_log.deferred_raw.is_empty())?
+
+	for i in 0..cold_log.miss_keys.length() {
+		mi := cold_log.miss_mod_indices[i]
+		expect_true(
+			cache_mod_store(
+				cache,
+				cold_log.miss_keys[i].clone(),
+				encode_ast(
+					cold_graph.modules[mi].ast,
+					cold_log.miss_intrinsic_specs[i],
+				),
+			)
+		)?
+	}
+
+	// Warm load with `defer_ast_decode: true`: 100% hits, ASTs stay empty until
+	// hydrated.
+	var warm_log = ModCacheLog()
+	var warm_graph = load_project_cached(manifest.clone(), false, cfg, warm_log)?
+	expect_equal(warm_log.hits, cold_log.miss_keys.length())?
+	expect_equal(warm_log.miss_keys.length(), 0)?
+	expect_equal(warm_log.deferred_raw.length(), warm_graph.modules.length())?
+	expect_equal(warm_graph.modules[0].ast.decls.length(), 0)?
+
+	// Parallel hydration (>= 8 deferred modules) restores all ASTs and clears raw
+	// buffers.
+	hydrated := hydrate_deferred_asts(
+		warm_graph,
+		warm_log.deferred_raw,
+		warm_log.deferred_headers,
+		4,
+	)
+	expect_true(hydrated)?
+	expect_true(warm_log.deferred_raw.is_empty())?
+	expect_equal(
+		warm_graph.modules[0].ast.decls.length(),
+		cold_graph.modules[0].ast.decls.length(),
+	)?
+
+	// End-to-end `load_graph_for_build` + `check_loaded_graph` + cycle detection.
+	loaded_cold := load_graph_for_build(manifest.clone(), false, false)
+	expect_true(loaded_cold.early == null)?
+	expect_true(loaded_cold.graph != null)?
+
+	loaded_warm := load_graph_for_build(manifest.clone(), false, false)
+	expect_true(loaded_warm.early == null)?
+	expect_true(loaded_warm.graph != null)?
+	if loaded_cold.wrote_mods {
+		expect_true(not loaded_warm.deferred_raw.is_empty())?
+	}
+
+	checked := check_loaded_graph(loaded_warm, false, false, true)
+	expect_true(not checked.failed())?
+
+	// Introduce an import cycle and verify warm load hydrates and reports exact cycle
+	// text.
+	m0_path := join([src_dir.clone(), "m0.ms"])
+	write_file(
+		m0_path,
+		"import main from \"./main.ms\"\nexport fn f0() Int => 0\n",
+		replace: true,
+	).wait()?
+
+	cyc1 := load_graph_for_build(manifest.clone(), false, false)
+	expect_true(cyc1.early != null)?
+
+	cyc2 := load_graph_for_build(manifest.clone(), false, false)
+	expect_true(cyc2.early != null)?
+
+	cyc2_early := cyc2.early
+
+	if cyc2_early != null {
+		rep := render_input(cyc2_early, false, false)
+		expect_contains(rep.err, "cyclic module dependency")?
+	}
+
 	void remove(root, true)
 }

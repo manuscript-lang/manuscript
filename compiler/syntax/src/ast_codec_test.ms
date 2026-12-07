@@ -1,9 +1,15 @@
 import (
 	BytesBuilder from "@std/bytes.ms",
+	sha256 from "@std/crypto/crypto.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	ast_new from "./ast.ms",
-	decode_ast, encode_ast from "./ast_codec.ms",
+	AST_CODEC_VERSION,
+	decode_ast,
+	decode_ast_header,
+	decode_ast_verified,
+	decode_ast_with_header,
+	encode_ast from "./ast_codec.ms",
 	parse from "./parser.ms",
 	DiagNote, Diagnostic, FIX_CALL, Span from "./span.ms",
 )
@@ -155,5 +161,117 @@ test "ast_codec keeps the bench blocks and their per counts" {
 		expect_equal(decoded.bench_decls, ast.bench_decls)?
 		expect_equal(decoded.bench_per, ast.bench_per)?
 		expect_equal(decoded.ints[decoded.bench_per[0].to_int()], 7)?
+	}
+}
+
+test "ast_codec v3 header preserves verbatim imports, intrinsics, has_diags, and rejects stale or malformed headers" {
+	src := "import A from \"./a.ms\"\nimport B from \"./a.ms\"\nimport C from \"./c.ms\"\nexport fn main() Void { return }\n"
+	ast := parse(0, src)
+	encoded := encode_ast(ast, ["@std/math/decimal.ms"])
+	hdr := decode_ast_header(encoded)
+	expect_true(hdr != null)?
+
+	if hdr != null {
+		expect_equal(hdr.has_diags, false)?
+		expect_equal(hdr.import_paths, ["./a.ms", "./a.ms", "./c.ms"])?
+		expect_equal(hdr.intrinsic_specs, ["@std/math/decimal.ms"])?
+		expect_true(hdr.body_offset > 11)?
+
+		body := decode_ast_verified(encoded, 5, hdr)
+		expect_true(body != null)?
+
+		if body != null {
+			expect_equal(body.import_paths(), hdr.import_paths)?
+			expect_equal(body.decls.length(), ast.decls.length())?
+		}
+	}
+
+	full := decode_ast_with_header(encoded, 5)
+	expect_true(full != null)?
+
+	// Diagnostic AST sets has_diags = true.
+	var bad = ast_new()
+	bad.diags.append(Diagnostic("parse", Span(0, 1, 2), "bad"))
+
+	bad_bytes := encode_ast(bad)
+	bad_hdr := decode_ast_header(bad_bytes)
+	expect_true(bad_hdr != null)?
+	if bad_hdr != null { expect_equal(bad_hdr.has_diags, true)? }
+
+	// Stale v2 payload with valid SHA-256 trailer is rejected cleanly.
+	var v2 = BytesBuilder()
+	v2.append_bytes("MSMA".view_bytes())
+	v2.append_uint32_le(2)
+	v2.append(0)
+	v2.append(0)
+	v2.append(0)
+	v2.append(1)
+
+	v2_payload := v2.build()
+	v2_sum := sha256(v2_payload)
+	var v2_full = BytesBuilder()
+	v2_full.append_bytes(v2_payload)
+	v2_full.append_bytes(v2_sum.view(0, 8))
+	expect_true(decode_ast_header(v2_full.build()) == null)?
+
+	// Invalid has_diags byte (> 1) with valid SHA-256 trailer is rejected.
+	var bad_flag = BytesBuilder()
+	bad_flag.append_bytes("MSMA".view_bytes())
+	bad_flag.append_uint32_le(AST_CODEC_VERSION)
+	bad_flag.append(2)
+	bad_flag.append(0)
+	bad_flag.append(0)
+	bad_flag.append(1)
+
+	bf_payload := bad_flag.build()
+	bf_sum := sha256(bf_payload)
+	var bf_full = BytesBuilder()
+	bf_full.append_bytes(bf_payload)
+	bf_full.append_bytes(bf_sum.view(0, 8))
+	expect_true(decode_ast_header(bf_full.build()) == null)?
+
+	// Huge import_paths count with valid SHA-256 trailer is rejected without OOM.
+	var huge_imp = BytesBuilder()
+	huge_imp.append_bytes("MSMA".view_bytes())
+	huge_imp.append_uint32_le(AST_CODEC_VERSION)
+	huge_imp.append(0)
+	huge_imp.append(255)
+	huge_imp.append(255)
+	huge_imp.append(255)
+	huge_imp.append(255)
+	huge_imp.append(15)
+
+	hi_payload := huge_imp.build()
+	hi_sum := sha256(hi_payload)
+	var hi_full = BytesBuilder()
+	hi_full.append_bytes(hi_payload)
+	hi_full.append_bytes(hi_sum.view(0, 8))
+	expect_true(decode_ast_header(hi_full.build()) == null)?
+
+	// Body-less v3 payload (header ends right at payload_len) is rejected.
+	var bodyless = BytesBuilder()
+	bodyless.append_bytes("MSMA".view_bytes())
+	bodyless.append_uint32_le(AST_CODEC_VERSION)
+	bodyless.append(0)
+	bodyless.append(1)
+	bodyless.append(0)
+	bodyless.append(0)
+
+	bl_payload := bodyless.build()
+	bl_sum := sha256(bl_payload)
+	var bl_full = BytesBuilder()
+	bl_full.append_bytes(bl_payload)
+	bl_full.append_bytes(bl_sum.view(0, 8))
+	expect_true(decode_ast_header(bl_full.build()) == null)?
+
+	// Mismatched has_diags or out-of-range body_offset fails decode_ast_verified.
+	if hdr != null {
+		var wrong_flag = hdr.clone()
+		wrong_flag.has_diags = true
+		expect_true(decode_ast_verified(encoded, 5, wrong_flag) == null)?
+
+		var bad_off = hdr.clone()
+		bad_off.body_offset = encoded.length()
+		expect_true(decode_ast_verified(encoded, 5, bad_off) == null)?
 	}
 }
