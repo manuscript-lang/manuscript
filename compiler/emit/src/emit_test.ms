@@ -30,6 +30,7 @@ import (
 	MOP_FIELD_GET,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
+	MOP_IFACE_IS,
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_GET,
 	MOP_LIST_NEW_CAP,
@@ -1183,4 +1184,49 @@ test "block parameters become phis that name the block each edge leaves from" {
 	expect_true(ir.contains("= phi i64 [ %v"))?
 	expect_true(ir.contains("%bb0 ]"))?
 	expect_true(ir.contains("%bb2 ]"))?
+}
+
+test "emit_llvm_ir indexes boxed vtables across many MOP_IFACE_IS checks" {
+	iface_ty := MIR_TY_STRUCT_BASE + 0
+	a_ty := MIR_TY_STRUCT_BASE + 1
+	b_ty := MIR_TY_STRUCT_BASE + 2
+	var iface_tag = mir_func_new("Show__tag", false, 1, [iface_ty], MIR_TY_INT)
+	iface_tag.is_extern = true
+
+	var a_tag = mir_func_new("A__tag", false, 1, [a_ty], MIR_TY_INT)
+	ab := a_tag.new_block()
+	a0 := a_tag.emit(ab, MOP_ICONST, MIR_TY_INT, a_tag.add_int(1), 0, span_none())
+	a_tag.terminate(ab, MOP_RET, a0, 0, span_none())
+
+	var f = mir_func_new("check_many", true, 1, [a_ty], MIR_TY_INT)
+	bb := f.new_block()
+	av := f.emit(bb, MOP_LOCAL_LOAD, a_ty, 0, 0, span_none())
+	boxed := f.emit(bb, MOP_IFACE_BOX, iface_ty, av, 0, span_none())
+
+	for _i in 0..200 {
+		_is_a := f.emit(bb, MOP_IFACE_IS, MIR_TY_BOOL, boxed, a_ty, span_none())
+		_is_b := f.emit(bb, MOP_IFACE_IS, MIR_TY_BOOL, boxed, b_ty, span_none())
+	}
+
+	ret0 := f.emit(bb, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, span_none())
+	f.terminate(bb, MOP_RET, ret0, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [iface_tag, a_tag, f],
+			structs: [
+				MirStruct(
+					name: "Show",
+					field_types: [],
+					is_iface: true,
+					iface_methods: [0],
+				),
+				MirStruct(name: "A", field_types: [MIR_TY_INT]),
+				MirStruct(name: "B", field_types: [MIR_TY_INT]),
+			],
+			uses_runtime: true,
+		)
+	)
+	expect_true(ir.contains(f", @.vtable.{a_ty}.0"))?
+	expect_true(ir.contains(" = add i1 false, false"))?
 }

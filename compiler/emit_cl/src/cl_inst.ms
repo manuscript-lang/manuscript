@@ -3775,35 +3775,21 @@ export fn emit_inst(
 			total := 16 + lay.size.to_int()
 			obj := ms_cl_call(b, rt_malloc(rt), [ms_cl_iconst(b, CL_I64, total)], 1)[0]
 			cname := f"__env_clone_{ety}"
-			var caddr = ms_cl_iconst(b, CL_I64, 0)
-
-			for fi in 0..module.funcs.length() {
-				if (
-					module.funcs[fi].name == cname
-					and not module.funcs[fi].is_extern
-					and not module.funcs[fi].blocks.is_empty()
-				) {
-					caddr = ms_cl_func_addr(b, cx.fn_ids[fi])
-					break
-				}
+			cfi := dt.fn_name_to_idx.get(cname) or -1
+			caddr := if cfi >= 0 {
+				ms_cl_func_addr(b, cx.fn_ids[cfi])
+			} else {
+				ms_cl_iconst(b, CL_I64, 0)
 			}
-
 			ms_cl_store(b, CL_NOTRAP_ALIGNED, caddr, obj, 0)
 
 			dname := f"__env_drop_{ety}"
-			var daddr = ms_cl_iconst(b, CL_I64, 0)
-
-			for fi in 0..module.funcs.length() {
-				if (
-					module.funcs[fi].name == dname
-					and not module.funcs[fi].is_extern
-					and not module.funcs[fi].blocks.is_empty()
-				) {
-					daddr = ms_cl_func_addr(b, cx.fn_ids[fi])
-					break
-				}
+			dfi := dt.fn_name_to_idx.get(dname) or -1
+			daddr := if dfi >= 0 {
+				ms_cl_func_addr(b, cx.fn_ids[dfi])
+			} else {
+				ms_cl_iconst(b, CL_I64, 0)
 			}
-
 			ms_cl_store(b, CL_NOTRAP_ALIGNED, daddr, obj, 8)
 
 			ep := ptr_add_const(b, obj, 16)
@@ -3828,19 +3814,12 @@ export fn emit_inst(
 		ms_cl_brif(b, eh, set_blk, empty, done_blk, empty)
 		ms_cl_enter(b, set_blk)
 
-		var faddr = ms_cl_iconst(b, CL_I64, 0)
-
-		for fi in 0..module.funcs.length() {
-			if (
-				module.funcs[fi].name == "__env_free"
-				and not module.funcs[fi].is_extern
-				and not module.funcs[fi].blocks.is_empty()
-			) {
-				faddr = ms_cl_func_addr(b, cx.fn_ids[fi])
-				break
-			}
+		ffi := dt.fn_name_to_idx.get("__env_free") or -1
+		faddr := if ffi >= 0 {
+			ms_cl_func_addr(b, cx.fn_ids[ffi])
+		} else {
+			ms_cl_iconst(b, CL_I64, 0)
 		}
-
 		clone_slot := ms_cl_binary(b, CL_ISUB, ep, ms_cl_iconst(b, CL_I64, 17))
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), clone_slot, 0)
 
