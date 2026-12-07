@@ -241,10 +241,7 @@ static inline MS_ALWAYS_INLINE bool scan_number(MsSpan text, size_t *pos) {
   return true;
 }
 
-bool json_number_valid(MsSpan text) {
-  size_t pos = 0;
-  return scan_number(text, &pos) && pos == text.len;
-}
+/* `json_number_valid` is static inline in json_internal.h. */
 
 /* The value of the four hex digits at text[at..at + 4]. */
 static bool hex4(MsSpan text, size_t at, uint32_t *value) {
