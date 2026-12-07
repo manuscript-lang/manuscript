@@ -8,12 +8,12 @@ import (
 
 fn verify_url() Void! {
 	url := parse(text: "https://EXAMPLE.COM/a%2Fb?q=x#frag")?
-	(url.format()?) | expect_equal("https://example.com/a%2Fb?q=x#frag")?
+	expect_equal(url.format()?, "https://example.com/a%2Fb?q=x#frag")?
 
 	next := url.resolve(reference: "../next")?
-	(next.format()?) | expect_equal("https://example.com/next")?
-	encode_component(text: "a+b/@") | expect_equal("a%2Bb%2F%40")?
-	(decode_component(text: "%C3%A9")?) | expect_equal("é")?
+	expect_equal(next.format()?, "https://example.com/next")?
+	expect_equal(encode_component(text: "a+b/@"), "a%2Bb%2F%40")?
+	expect_equal(decode_component(text: "%C3%A9")?, "é")?
 }
 
 test "URLs preserve escaped path structure" {

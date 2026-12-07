@@ -10,7 +10,7 @@ import (
 	view_splits from "./splitview.ms",
 	grow_strings from "./strgrow.ms",
 	fuse_string_joins from "./strjoin.ms",
-	prune_unwind_tests from "./unwind.ms",
+	Unwind, prune_unwind_tests, unwind_facts from "./unwind.ms",
 	MIR_NONE,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_LIST_BASE,
@@ -32,6 +32,7 @@ import (
 	MirFunc,
 	MirModule,
 	MirScope,
+	edge_args_of,
 	is_iface_thunk,
 	mir_func_new,
 	mir_scope_of from "@mir/mir.ms",
@@ -42,6 +43,25 @@ INLINE_BASE_THRESHOLD Int := 60
 INLINE_SINGLE_CALLER_THRESHOLD Int := 400
 INLINE_GROWTH_FACTOR Int := 4
 INLINE_GROWTH_SLACK Int := 200
+
+// The values the edges of the callee's terminator `cterm` pass, under the caller's ids,
+// onto the terminator of `dst_blk`.
+fn copy_edge_args(
+	var caller MirFunc,
+	dst_blk UInt32,
+	callee MirFunc,
+	cterm UInt32,
+	inst_map List[UInt32],
+) Void {
+	term := caller.blocks[dst_blk.to_int()].term
+
+	for edge in 0..2 {
+		args := edge_args_of(callee, cterm, edge)
+		if args.is_empty() { continue }
+
+		caller.set_edge_args(term, edge, args.map(v => inst_map[v.to_int()]))
+	}
+}
 
 fn count_live_insts(f MirFunc) Int => f.blocks.map(b => b.insts.length()).sum()
 
@@ -667,6 +687,7 @@ fn inline_call_at(
 
 		if top == MOP_JMP {
 			caller.terminate(dst_blk, MOP_JMP, blk_base + callee.a[cti], 0, tspan)
+			copy_edge_args(caller, dst_blk, callee, cterm, inst_map)
 		} else if top == MOP_BRIF {
 			var cond = MIR_NONE
 			if callee.a[cti] != MIR_NONE { cond = inst_map[callee.a[cti].to_int()] }
@@ -677,6 +698,7 @@ fn inline_call_at(
 			nex := caller.push_extra(t1)
 			caller.push_extra(t2)
 			caller.terminate(dst_blk, MOP_BRIF, cond, nex, tspan)
+			copy_edge_args(caller, dst_blk, callee, cterm, inst_map)
 		} else if top == MOP_RET {
 			var rval = MIR_NONE
 			if callee.a[cti] != MIR_NONE { rval = inst_map[callee.a[cti].to_int()] }
@@ -691,8 +713,18 @@ fn inline_call_at(
 				)
 			}
 
-			target := if callee.blocks[cb].leaves and leave_to != MIR_NONE { leave_to } else { cont_blk }
+			leaves := callee.blocks[cb].leaves and leave_to != MIR_NONE
+			target := if leaves { leave_to } else { cont_blk }
 			caller.terminate(dst_blk, MOP_JMP, target, 0, tspan)
+
+			// A leave exit passes what the call's own unwinding edge passes.
+			if leaves {
+				caller.set_edge_args(
+					caller.blocks[dst_blk.to_int()].term,
+					0,
+					edge_args_of(caller, orig_term, 0),
+				)
+			}
 		}
 	}
 
@@ -722,9 +754,9 @@ fn inline_call_at(
 
 // Fuses the list pipelines of `f`. The range facts come first: an access proven in
 // range has no unwinding test, and the plain loop shapes fusion matches need none.
-fn fuse_pipelines(var f MirFunc, parks List[Bool], enums List[MirEnum]) Void {
-	range_elide_func(f)
-	void prune_unwind_tests(f, parks)
+fn fuse_pipelines(var f MirFunc, uw Unwind, enums List[MirEnum]) Void {
+	range_elide_func(f, uw)
+	void prune_unwind_tests(f, uw)
 
 	if fuse_lists(f, enums) {
 		forward_fold(f, enums)
@@ -739,7 +771,7 @@ export fn inline_module(var module MirModule) Void {
 	scc := compute_tarjan_sccs(cg.edges)
 	var unrolled = [false].repeated(module.funcs.length())
 	var live_insts = module.funcs.map(f => count_live_insts(f))
-	parks := module.parks.clone()
+	uw := unwind_facts(module)
 
 	for fi in scc.order {
 		if module.funcs[fi].is_extern or module.funcs[fi].blocks.is_empty() { continue }
@@ -819,10 +851,10 @@ export fn inline_module(var module MirModule) Void {
 
 		// A list pipeline lowered in place brings in no call, so a function that
 		// inlined nothing fuses too.
-		if not did_inline { fuse_pipelines(module.funcs[fi], parks, module.enums) }
+		if not did_inline { fuse_pipelines(module.funcs[fi], uw, module.enums) }
 
 		if did_inline {
-			void prune_unwind_tests(module.funcs[fi], parks)
+			void prune_unwind_tests(module.funcs[fi], uw)
 
 			// Two quick passes: pass 1 folds constants + merges spliced entry/exit
 			// blocks, pass 2 forwards parameter/return stores across the newly merged
@@ -831,14 +863,14 @@ export fn inline_module(var module MirModule) Void {
 			dead_code_sweep(module.funcs[fi])
 			forward_fold(module.funcs[fi], module.enums)
 			dead_code_sweep(module.funcs[fi])
-			fuse_pipelines(module.funcs[fi], parks, module.enums)
+			fuse_pipelines(module.funcs[fi], uw, module.enums)
 
 			// What the callee's code exposes in this function: a join chain, a string
 			// that can grow in place, a split that can be a view, a proven range.
 			if fuse_string_joins(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
 			grow_strings(module.funcs[fi])
 			if view_splits(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
-			range_elide_func(module.funcs[fi])
+			range_elide_func(module.funcs[fi], uw)
 			live_insts[fi] = count_live_insts(module.funcs[fi])
 		}
 	}

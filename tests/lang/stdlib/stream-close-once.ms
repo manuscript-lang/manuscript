@@ -34,7 +34,7 @@ fn closes(log String) String {
 }
 
 test "a read stream closes its source once" {
-	dir := temporary("stream-close-") | expect_ok?
+	dir := expect_ok(temporary("stream-close-"))?
 	log := f"{dir.path()}/r.log"
 	void append_file(log, "").wait()
 
@@ -44,7 +44,7 @@ test "a read stream closes its source once" {
 }
 
 test "a write stream closes its sink once" {
-	dir := temporary("stream-close-") | expect_ok?
+	dir := expect_ok(temporary("stream-close-"))?
 	log := f"{dir.path()}/w.log"
 	void append_file(log, "").wait()
 

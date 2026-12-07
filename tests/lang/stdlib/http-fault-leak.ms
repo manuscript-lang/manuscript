@@ -21,11 +21,11 @@ fn faulting(var exchange HttpExchange) Void! {
 }
 
 test "a faulting handler releases the values its frames own" {
-	server := serve(address: "127.0.0.1:0", handler: faulting) | expect_ok?
-	before := (memory_usage() | expect_ok?).resident
+	server := expect_ok(serve(address: "127.0.0.1:0", handler: faulting))?
+	before := (expect_ok(memory_usage())?).resident
 
 	for i in 0..100 {
-		var client = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
+		var client = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
 		send(client, "GET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n")?
 
 		reply_bytes := recv(client, 3.seconds())?
@@ -36,7 +36,7 @@ test "a faulting handler releases the values its frames own" {
 	// Each leaked fault kept 1 MB, so 100 faults would grow the process by 100 MB; the
 	// allocator keeps some freed blocks resident (about 21 MB on Linux arm64), which is
 	// not growth.
-	grown := (memory_usage() | expect_ok?).resident - before
+	grown := (expect_ok(memory_usage())?).resident - before
 	if grown > 45000000 { return error(Error(f"resident memory grew {grown} bytes")) }
 }
 
@@ -62,7 +62,7 @@ test "a fetch cancelled by its timeout releases its read buffer" {
 		void fetch(url).with(options: PromiseOptions(timeout: 1.milliseconds())).wait()
 	}
 
-	before := (memory_usage() | expect_ok?).resident
+	before := (expect_ok(memory_usage())?).resident
 
 	for i in 0..300 {
 		timed_out := fetch(url).with(
@@ -73,7 +73,7 @@ test "a fetch cancelled by its timeout releases its read buffer" {
 
 	// Each cancelled read leaked a 64 KiB buffer, so 300 fetches grew the process by
 	// about 19 MB.
-	grown := (memory_usage() | expect_ok?).resident - before
+	grown := (expect_ok(memory_usage())?).resident - before
 	if grown > 8000000 { return error(Error(f"resident memory grew {grown} bytes")) }
 }
 
@@ -93,7 +93,7 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 	var least = 0
 
 	for round in 0..3 {
-		before := (memory_usage() | expect_ok?).heap_used
+		before := (expect_ok(memory_usage())?).heap_used
 
 		for i in 0..2000 {
 			timed_out := fetch(url).with(
@@ -104,7 +104,7 @@ test "a fetch cancelled by its timeout frees the request state its frames own" {
 
 		// The method, URLs, header vectors and pool key leaked about 340 bytes per
 		// cancelled fetch.
-		grown := (memory_usage() | expect_ok?).heap_used - before
+		grown := (expect_ok(memory_usage())?).heap_used - before
 		if round == 0 or grown < least {
 			least = grown
 		}
@@ -134,7 +134,7 @@ test "a fetch cancelled while it waits for the response frees the cancellation e
 	var least = 0
 
 	for round in 0..3 {
-		before := (memory_usage() | expect_ok?).heap_used
+		before := (expect_ok(memory_usage())?).heap_used
 
 		for i in 0..150 {
 			timed_out := fetch(url).with(
@@ -146,7 +146,7 @@ test "a fetch cancelled while it waits for the response frees the cancellation e
 		// The error a cancelled read returns is dropped before the boundary jumps into
 		// the runtime's cancellation; keeping it leaked its text on every cancelled
 		// call.
-		grown := (memory_usage() | expect_ok?).heap_used - before
+		grown := (expect_ok(memory_usage())?).heap_used - before
 		if round == 0 or grown < least {
 			least = grown
 		}

@@ -13,7 +13,7 @@ import (
 
 test "UTF8 validity checks the complete buffer without replacement" {
 	for data in [Bytes([]), "aé🙂e\u{301}\u{0}".to_bytes(), Bytes([239, 191, 189])] {
-		is_valid(data) | expect_equal(true)?
+		expect_equal(is_valid(data), true)?
 	}
 	for data in [
 		Bytes([97, 255]),
@@ -23,14 +23,14 @@ test "UTF8 validity checks the complete buffer without replacement" {
 		Bytes([237, 160, 128]),
 		Bytes([244, 144, 128, 128]),
 	] {
-		is_valid(data) | expect_equal(false)?
+		expect_equal(is_valid(data), false)?
 	}
 }
 
-fn expect_scalar(actual Utf8Scalar!Utf8Error, value Int, width Int) Void! {
-	decoded := actual.clone() | expect_ok?
-	decoded.scalar | expect_equal(value)?
-	return decoded.width | expect_equal(width)
+fn expect_scalar(actual Utf8Scalar!Utf8Error, value, width Int) Void! {
+	decoded := expect_ok(actual.clone())?
+	expect_equal(decoded.scalar, value)?
+	return expect_equal(decoded.width, width)
 }
 
 test "UTF8 decodes exact scalar boundaries and widths" {
@@ -38,35 +38,31 @@ test "UTF8 decodes exact scalar boundaries and widths" {
 	widths := [1, 1, 2, 2, 3, 3, 3, 3, 3, 4, 4]
 
 	for index in 0..values.length() {
-		bytes := from_scalars([values[index]]) | expect_ok?
-		decode_first(bytes.to_bytes()) | expect_scalar(values[index], widths[index])?
-		decode_last(bytes.to_bytes()) | expect_scalar(values[index], widths[index])?
+		bytes := expect_ok(from_scalars([values[index]]))?
+		expect_scalar(decode_first(bytes.to_bytes()), values[index], widths[index])?
+		expect_scalar(decode_last(bytes.to_bytes()), values[index], widths[index])?
 	}
 }
 
 test "UTF8 offsets count bytes and leave adjacent malformed bytes alone" {
 	data := "aé🙂e\u{301}".to_bytes()
-	decode_first(data, 1) | expect_scalar(233, 2)?
-	decode_first(data, 3) | expect_scalar(128578, 4)?
-	decode_last(data, 3) | expect_scalar(233, 2)?
-	decode_last(data, 7) | expect_scalar(128578, 4)?
-	decode_last(data, null) | expect_scalar(769, 2)?
-	decode_first(Bytes([97, 255])) | expect_scalar(97, 1)?
-	decode_first(Bytes([97, 226, 130])) | expect_scalar(97, 1)?
-	decode_first(Bytes([194, 162, 255])) | expect_scalar(162, 2)?
-	decode_last(Bytes([255, 194, 162])) | expect_scalar(162, 2)?
-	decode_last("🙂é".to_bytes()) | expect_scalar(233, 2)?
-	decode_first(Bytes([239, 191, 189])) | expect_scalar(65533, 3)?
+	expect_scalar(decode_first(data, 1), 233, 2)?
+	expect_scalar(decode_first(data, 3), 128578, 4)?
+	expect_scalar(decode_last(data, 3), 233, 2)?
+	expect_scalar(decode_last(data, 7), 128578, 4)?
+	expect_scalar(decode_last(data, null), 769, 2)?
+	expect_scalar(decode_first(Bytes([97, 255])), 97, 1)?
+	expect_scalar(decode_first(Bytes([97, 226, 130])), 97, 1)?
+	expect_scalar(decode_first(Bytes([194, 162, 255])), 162, 2)?
+	expect_scalar(decode_last(Bytes([255, 194, 162])), 162, 2)?
+	expect_scalar(decode_last("🙂é".to_bytes()), 233, 2)?
+	expect_scalar(decode_first(Bytes([239, 191, 189])), 65533, 3)?
 }
 
 test "UTF8 distinguishes incomplete prefixes from malformed encodings" {
 	for data in [Bytes([]), Bytes([194]), Bytes([226, 130]), Bytes([240, 144, 128])] {
-		(
-			decode_first(data)
-			| expect_error?
-			| expect_equal(Utf8Error.Incomplete)?
-		)
-		(decode_last(data) | expect_error? | expect_equal(Utf8Error.Incomplete)?)
+		(expect_equal(expect_error(decode_first(data))?, Utf8Error.Incomplete)?)
+		(expect_equal(expect_error(decode_last(data))?, Utf8Error.Incomplete)?)
 	}
 
 	for data in [
@@ -79,38 +75,34 @@ test "UTF8 distinguishes incomplete prefixes from malformed encodings" {
 		Bytes([245, 128, 128, 128]),
 		Bytes([255]),
 	] {
-		(
-			decode_first(data)
-			| expect_error?
-			| expect_equal(Utf8Error.InvalidData)?
-		)
-		(decode_last(data) | expect_error? | expect_equal(Utf8Error.InvalidData)?)
+		(expect_equal(expect_error(decode_first(data))?, Utf8Error.InvalidData)?)
+		(expect_equal(expect_error(decode_last(data))?, Utf8Error.InvalidData)?)
 	}
 
 	(
-		decode_last(Bytes([194, 162, 128]))
-		| expect_error?
-		| expect_equal(Utf8Error.InvalidData)?
-	)
-	(
-		decode_first("🙂".to_bytes(), 1) | expect_error? | expect_equal(
-			Utf8Error.InvalidData
+		expect_equal(
+			expect_error(decode_last(Bytes([194, 162, 128])))?,
+			Utf8Error.InvalidData,
 		)?
 	)
 	(
-		decode_last("🙂".to_bytes(), 3) | expect_error? | expect_equal(
-			Utf8Error.Incomplete
+		expect_equal(
+			expect_error(decode_first("🙂".to_bytes(), 1))?,
+			Utf8Error.InvalidData,
+		)?
+	)
+	(expect_equal(expect_error(decode_last("🙂".to_bytes(), 3))?, Utf8Error.Incomplete)?)
+	(
+		expect_equal(
+			expect_error(decode_last(Bytes([255, 226, 130])))?,
+			Utf8Error.Incomplete,
 		)?
 	)
 	(
-		decode_last(Bytes([255, 226, 130])) | expect_error? | expect_equal(
-			Utf8Error.Incomplete
+		expect_equal(
+			expect_error(decode_first(Bytes([240, 128, 128, 128])))?,
+			Utf8Error.InvalidData,
 		)?
-	)
-	(
-		decode_first(
-			Bytes([240, 128, 128, 128])
-		) | expect_error? | expect_equal(Utf8Error.InvalidData)?
 	)
 }
 
@@ -125,23 +117,26 @@ test "UTF8 rejects invalid offsets without negative index wrapping" {
 			_ignored := decode_last(data, offset)
 		}
 		(
-			expect_fault(first_fault)
-			| expect_ok?
-			| expect_contains("utf8.decode_first: at")?
+			expect_contains(
+				expect_ok(expect_fault(first_fault))?,
+				"utf8.decode_first: at",
+			)?
 		)
 		(
-			expect_fault(last_fault) | expect_ok? | expect_contains(
-				"utf8.decode_last: end"
+			expect_contains(
+				expect_ok(expect_fault(last_fault))?,
+				"utf8.decode_last: end",
 			)?
 		)
 	}
 
 	(
-		decode_first(data, data.length())
-		| expect_error?
-		| expect_equal(Utf8Error.Incomplete)?
+		expect_equal(
+			expect_error(decode_first(data, data.length()))?,
+			Utf8Error.Incomplete,
+		)?
 	)
-	(decode_last(data, 0) | expect_error? | expect_equal(Utf8Error.Incomplete)?)
+	(expect_equal(expect_error(decode_last(data, 0))?, Utf8Error.Incomplete)?)
 }
 
 test "UTF8 supports forward and reverse walks without normalization" {
@@ -150,34 +145,34 @@ test "UTF8 supports forward and reverse walks without normalization" {
 	var position = 0
 
 	while position < data.length() {
-		decoded := decode_first(data, position) | expect_ok?
+		decoded := expect_ok(decode_first(data, position))?
 		forward.append(decoded.scalar)
 		position += decoded.width
 	}
 
-	forward | expect_equal([233, 128578, 101, 769, 0])?
+	expect_equal(forward, [233, 128578, 101, 769, 0])?
 
 	var backward = List[Int]()
 
 	while position > 0 {
-		decoded := decode_last(data, position) | expect_ok?
+		decoded := expect_ok(decode_last(data, position))?
 		backward.append(decoded.scalar)
 		position -= decoded.width
 	}
 
-	backward | expect_equal([0, 769, 101, 128578, 233])?
+	expect_equal(backward, [0, 769, 101, 128578, 233])?
 
 	first := decode_first
 	last := decode_last
-	first(data, 0) | expect_scalar(233, 2)?
-	last(data, null) | expect_scalar(0, 1)?
+	expect_scalar(first(data, 0), 233, 2)?
+	expect_scalar(last(data, null), 0, 1)?
 }
 
 test "UTF8 selects a bounded prefix or suffix in large inputs" {
 	fill := "x".repeat(262144)
 	data := "🙂".concat(fill).concat("é").to_bytes()
-	decode_first(data) | expect_scalar(128578, 4)?
-	decode_last(data) | expect_scalar(233, 2)?
+	expect_scalar(decode_first(data), 128578, 4)?
+	expect_scalar(decode_last(data), 233, 2)?
 }
 // expect-exit: 0
 // expect-tests: passed=7 failed=0

@@ -5,7 +5,7 @@ weight = 2
 
 # Error propagation with ?
 
-A postfix `expression?` unwraps `ok`; on `error` it returns that error from the enclosing function, which must return a compatible `Result`. Because it is written after the call, nested calls and pipe steps need no leading keyword.
+A postfix `expression?` unwraps `ok`; on `error` it returns that error from the enclosing function, which must return a compatible `Result`. Because it is written after the call, nested calls need no leading keyword.
 
 The following continues the `discount` and `DiscountError` declarations in [expected failures](results.md):
 
@@ -54,17 +54,6 @@ test "prepare before returning a label" {
 Standalone `call()?` requires a `Void` success. Otherwise bind it (`name := call()?`) or `return call()?`.
 
 Omitting `?` discards the Result, which the checker rejects. To ignore it deliberately, use [`void`](results.md#discarding-a-result).
-
-## Propagation in a pipe flow
-
-A trailing `?` on a pipe step in a [pipe flow](../basics/expressions.md#pipe-flows) applies these rules to that step. Given `fn label(value Decimal) String`, this equals `value := discount(...)?` then `label(value)`:
-
-<!-- manuscript-example: {"mode":"fragment","context":"import Decimal from \"@std/math/decimal.ms\"\n\ntype DiscountError {\n    reason String\n}\n\nfn discount(price Decimal, percent Decimal) Result[Decimal, DiscountError] {\n    return ok(price)\n}\n\nfn label(value Decimal) String {\n    return value.to_string()\n}","given":[]} -->
-```manuscript
-fn discounted_label(price, percent Decimal) Result[String, DiscountError] {
-    return ok(discount(price, percent)? | label)
-}
-```
 
 ## Error compatibility
 

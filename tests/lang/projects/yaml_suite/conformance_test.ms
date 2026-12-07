@@ -112,6 +112,6 @@ test "the official YAML suite agrees with the parser except for the listed cases
 	print(
 		f"{cases.length()} cases, {expected.length()} not passing, {by_design} unsupported by design"
 	)
-	cases.length() | expect_equal(cases.length())?
-	failing | expect_equal(expected)?
+	expect_equal(cases.length(), cases.length())?
+	expect_equal(failing, expected)?
 }

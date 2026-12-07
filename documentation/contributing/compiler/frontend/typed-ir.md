@@ -12,7 +12,6 @@ Read checked module state from the checker's HIR structs (`src/compiler/check/ch
 | Types, bounds, resolved operations | Preserve contract identity and generic implementation choice; select representations |
 | Argument names and parameters | Keep resolved labels, parameter mapping, and written evaluation order |
 | Lists | Keep element types |
-| Destructuring | Keep shapes, field bindings, extraction order |
 | Closure environments | Record borrowed or owned captures and receiver places |
 | Resource bindings and cleanup scopes | Resolve `close()` and unwind exited scopes |
 | Effects and host boundaries | Derive host/service relationships and diagrams |

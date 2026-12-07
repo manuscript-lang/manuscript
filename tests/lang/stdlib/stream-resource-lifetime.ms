@@ -24,8 +24,7 @@ fn move Token.close() Void! {
 
 type Tokens {
 	log String
-	at Int = 0
-	fail_at Int = 0
+	at, fail_at Int = 0
 }
 
 fn var Tokens.next() Token?! {
@@ -64,14 +63,14 @@ fn wait_one(move input ReadStream[Token]) Void! {
 }
 
 test "direct read keeps resource open through the body and closes once" {
-	dir := temporary("resource-read-") | expect_ok?
+	dir := expect_ok(temporary("resource-read-"))?
 	log := f"{dir.path()}/events"
 	read_one(ReadStream[Token](Tokens(log.clone())))?
 	expect_equal(events(log), "body 1\nclose 1\n")?
 }
 
 test "iterator keeps resource open through the body and closes once" {
-	dir := temporary("resource-wait-") | expect_ok?
+	dir := expect_ok(temporary("resource-wait-"))?
 	log := f"{dir.path()}/events"
 	wait_one(ReadStream[Token](Tokens(log.clone())))?
 	expect_equal(events(log), "body 1\nclose 1\n")?
@@ -116,7 +115,7 @@ fn walk(log String, action Int) Void! {
 }
 
 test "exhaustion and continue close each item after its body" {
-	dir := temporary("resource-exhaust-") | expect_ok?
+	dir := expect_ok(temporary("resource-exhaust-"))?
 
 	for action in [0, 4] {
 		log := f"{dir.path()}/{action}"
@@ -126,7 +125,7 @@ test "exhaustion and continue close each item after its body" {
 }
 
 test "break return and error close the current item once" {
-	dir := temporary("resource-exit-") | expect_ok?
+	dir := expect_ok(temporary("resource-exit-"))?
 
 	for action in [1, 2, 3] {
 		log := f"{dir.path()}/{action}"
@@ -137,7 +136,7 @@ test "break return and error close the current item once" {
 }
 
 test "explicit item close and stream close preserve each item owner" {
-	dir := temporary("resource-close-") | expect_ok?
+	dir := expect_ok(temporary("resource-close-"))?
 	item_closed := f"{dir.path()}/5"
 	walk(item_closed, 5)?
 	expect_equal(events(item_closed), "body 1\nclose 1\nbody 2\nclose 2\n")?
@@ -158,14 +157,14 @@ fn source_error(log String, fail_at Int) Void! {
 }
 
 test "a source error relays through try after closing earlier items" {
-	dir := temporary("resource-error-") | expect_ok?
+	dir := expect_ok(temporary("resource-error-"))?
 	first := f"{dir.path()}/first"
-	reason := source_error(first, 1) | expect_error?
+	reason := expect_error(source_error(first, 1))?
 	expect_equal(reason.kind, "EIO")?
 	expect_equal(events(first), "")?
 
 	later := f"{dir.path()}/later"
-	later_reason := source_error(later, 2) | expect_error?
+	later_reason := expect_error(source_error(later, 2))?
 	expect_equal(later_reason.kind, "EIO")?
 	expect_equal(events(later), "body 1\nclose 1\n")?
 }
@@ -181,7 +180,7 @@ fn direct_next(log String) Void! {
 }
 
 test "calling Waiting next directly transfers the item" {
-	dir := temporary("resource-next-") | expect_ok?
+	dir := expect_ok(temporary("resource-next-"))?
 	log := f"{dir.path()}/events"
 	direct_next(log)?
 	expect_equal(events(log), "body 1\nclose 1\n")?
@@ -206,7 +205,7 @@ fn plain(log String) Void! {
 }
 
 test "a custom Iterator transfers each freshly produced resource" {
-	dir := temporary("resource-plain-") | expect_ok?
+	dir := expect_ok(temporary("resource-plain-"))?
 	log := f"{dir.path()}/events"
 	plain(log)?
 	expect_equal(events(log), "body 1\nclose 1\nbody 2\nclose 2\n")?
@@ -239,7 +238,7 @@ fn result_payload(log String) Void! {
 }
 
 test "a nested result payload transfers its resource" {
-	dir := temporary("resource-result-") | expect_ok?
+	dir := expect_ok(temporary("resource-result-"))?
 	log := f"{dir.path()}/events"
 	result_payload(log)?
 	expect_equal(events(log), "body 1\nclose 1\n")?
@@ -247,7 +246,7 @@ test "a nested result payload transfers its resource" {
 
 // Wait for the exact acquisition/body event before cancelling; the deadline bounds a
 // failed handshake.
-fn wait_for_event(log String, expected String) Void! {
+fn wait_for_event(log, expected String) Void! {
 	for attempt in 0..1000 {
 		if events(log).contains(
 			expected
@@ -270,13 +269,13 @@ fn wait_cancelled(log String) Void! {
 }
 
 test "cancelling an active body closes the delivered item once" {
-	dir := temporary("resource-body-cancel-") | expect_ok?
+	dir := expect_ok(temporary("resource-body-cancel-"))?
 	log := f"{dir.path()}/events"
 	work := promise(() => wait_cancelled(log))
 	wait_for_event(log, "body 1\n")?
 	work.cancel()
 
-	reason := work.wait() | expect_error?
+	reason := expect_error(work.wait())?
 	expect_equal(reason.kind, "ECANCELED")?
 	expect_equal(events(log), "body 1\nclose 1\n")?
 }
@@ -306,13 +305,13 @@ fn next_cancelled(log String) Void! {
 }
 
 test "cancelling a source step closes its undelivered item once" {
-	dir := temporary("resource-next-cancel-") | expect_ok?
+	dir := expect_ok(temporary("resource-next-cancel-"))?
 	log := f"{dir.path()}/events"
 	work := promise(() => next_cancelled(log))
 	wait_for_event(log, "ready\n")?
 	work.cancel()
 
-	reason := work.wait() | expect_error?
+	reason := expect_error(work.wait())?
 	expect_equal(reason.kind, "ECANCELED")?
 	expect_equal(events(log), "ready\nclose 1\n")?
 }
@@ -333,7 +332,7 @@ fn resume_after_break(log String) Void! {
 }
 
 test "breaking returns the source so its next resource can be read" {
-	dir := temporary("resource-resume-") | expect_ok?
+	dir := expect_ok(temporary("resource-resume-"))?
 	log := f"{dir.path()}/events"
 	resume_after_break(log)?
 	expect_equal(events(log), "body 1\nclose 1\nbody 2\nclose 2\n")?

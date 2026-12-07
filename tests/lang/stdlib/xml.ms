@@ -9,15 +9,15 @@ import (
 
 // A malformed document is EBADMSG with a position and a reason.
 fn expect_malformed(result XmlNode!) Void! {
-	cause := result | expect_error?
+	cause := expect_error(result)?
 	expect_equal(cause.kind, "EBADMSG")?
 	expect_true(cause.details.contains("line") and cause.details.contains("column"))?
 	expect_true(cause.details.contains("reason"))?
 }
 
 // A malformed document fails at this line and column with this reason.
-fn expect_error_at(text String, line Int, column Int, reason String) Void! {
-	cause := parse(text) | expect_error?
+fn expect_error_at(text String, line, column Int, reason String) Void! {
+	cause := expect_error(parse(text))?
 	expect_equal(cause.kind, "EBADMSG")?
 	expect_equal(cause.details["line"], line.to_string())?
 	expect_equal(cause.details["column"], column.to_string())?
@@ -416,10 +416,7 @@ test "delimiter scans preserve empty spans Unicode and partial terminators" {
 	expect_equal(doc.text(), text)?
 
 	attribute := parse(f"<a k='{text}'/>").get()
-	expect_equal(
-		attribute.attribute("k") or panic("called get() on null"),
-		text,
-	)?
+	expect_equal(attribute.attribute("k") or panic("called get() on null"), text)?
 	for source in ["<a><!--x--", "<a><![CDATA[]]", "<a k='x", "<?p x?"] {
 		expect_equal(parse(source).err().kind, "EBADMSG")?
 	}

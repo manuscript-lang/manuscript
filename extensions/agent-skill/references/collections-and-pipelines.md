@@ -7,10 +7,7 @@ Prelude constructors: `[1, 2]`, `{"a": 1}`, `List[Int](reserve: 8)`, `Map[String
 fn main() Int {
     values := [1, 2, 3, 4]
     total := (
-        values
-        | .filter(x => x > 2)
-        | .map(x => x * 2)
-        | .sum()
+        values.filter(x => x > 2).map(x => x * 2).sum()
     )
     var counts = Map[String, Int]()
     counts["total"] = total

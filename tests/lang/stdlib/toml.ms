@@ -21,50 +21,47 @@ fn items(value TomlValue) List[TomlValue]! {
 	}
 }
 
-fn limits(bytes Int?, depth Int?, values Int?) TomlOptions {
+fn limits(bytes, depth, values Int?) TomlOptions {
 	return TomlOptions(max_bytes: bytes, max_depth: depth, max_values: values)
 }
 
 test "TOML scalars quoted keys comments exact integers and dates" {
 	source := "title = \"é🙂 # text\" # comment\n'' = 'literal\\n'\nbool = true\nlarge = 9007199254740993\nhex = 0xDEAD_BEEF\noct = 0o755\nbin = 0b1010\nfloat = -1_2.5e+2\ndate = 2024-02-29\ntime = 07:32:00.123\nstamp = 1979-05-27 07:32:00-07:00\n"
-	root := (
-		parse(text: source)
-		| expect_ok?
-		| entries?
-	)
-	(root["title"] | expect_equal(TomlValue.StringValue("é🙂 # text"))?)
-	root[""] | expect_equal(TomlValue.StringValue("literal\\n"))?
-	root["large"] | expect_equal(TomlValue.IntValue(9007199254740993))?
-	root["hex"] | expect_equal(TomlValue.IntValue(3735928559))?
-	root["oct"] | expect_equal(TomlValue.IntValue(493))?
-	root["bin"] | expect_equal(TomlValue.IntValue(10))?
-	root["float"] | expect_equal(TomlValue.FloatValue(-1250.0))?
+	root := (entries(expect_ok(parse(text: source))?)?)
+	(expect_equal(root["title"], TomlValue.StringValue("é🙂 # text"))?)
+	expect_equal(root[""], TomlValue.StringValue("literal\\n"))?
+	expect_equal(root["large"], TomlValue.IntValue(9007199254740993))?
+	expect_equal(root["hex"], TomlValue.IntValue(3735928559))?
+	expect_equal(root["oct"], TomlValue.IntValue(493))?
+	expect_equal(root["bin"], TomlValue.IntValue(10))?
+	expect_equal(root["float"], TomlValue.FloatValue(-1250.0))?
 	expect_false(
 		(root["stamp"] != TomlValue.DateTimeValue("1979-05-27 07:32:00-07:00"))
 	)?
-	root["date"] | expect_equal(TomlValue.DateTimeValue("2024-02-29"))?
-	root["time"] | expect_equal(TomlValue.DateTimeValue("07:32:00.123"))?
+	expect_equal(root["date"], TomlValue.DateTimeValue("2024-02-29"))?
+	expect_equal(root["time"], TomlValue.DateTimeValue("07:32:00.123"))?
 }
 
 test "TOML multiline strings Unicode escapes arrays and inline tables" {
 	root := (
 		entries(
 			(
-				parse(
-					text: "basic = \"\"\"\nhello \\\n    world\\u0021\"\"\"\nliteral = '''\nraw\\text\nnext'''\narray = [1, # first\n true, {name = 'Ada', meta.age = 37},]\n"
-				)
-				| expect_ok?
+				expect_ok(
+					parse(
+						text: "basic = \"\"\"\nhello \\\n    world\\u0021\"\"\"\nliteral = '''\nraw\\text\nnext'''\narray = [1, # first\n true, {name = 'Ada', meta.age = 37},]\n"
+					)
+				)?
 			)
 		)?
 	)
-	root["basic"] | expect_equal(TomlValue.StringValue("hello world!"))?
-	root["literal"] | expect_equal(TomlValue.StringValue("raw\\text\nnext"))?
+	expect_equal(root["basic"], TomlValue.StringValue("hello world!"))?
+	expect_equal(root["literal"], TomlValue.StringValue("raw\\text\nnext"))?
 
 	array := (items(root.get("array") or panic("called get() on null"))?)
-	array.length() | expect_equal(3)?
+	expect_equal(array.length(), 3)?
 
 	person := (entries(array[2].clone())?)
-	person["name"] | expect_equal(TomlValue.StringValue("Ada"))?
+	expect_equal(person["name"], TomlValue.StringValue("Ada"))?
 	expect_false(
 		(
 			(
@@ -83,11 +80,7 @@ test "TOML multiline strings Unicode escapes arrays and inline tables" {
 
 test "TOML implicit parents dotted keys and arrays of tables" {
 	text := "[owner.details]\nname = 'Ada'\n[owner]\nactive = true\n[[products]]\nname = 'Hammer'\n[products.meta]\nstock = 3\n[[products]]\nname = 'Nail'\n[[products.variants]]\nsize = 1\n[[products.variants]]\nsize = 2\n"
-	root := (
-		parse(text: text)
-		| expect_ok?
-		| entries?
-	)
+	root := (entries(expect_ok(parse(text: text))?)?)
 	owner := (entries(root.get("owner") or panic("called get() on null"))?)
 	expect_false(
 		(
@@ -105,7 +98,7 @@ test "TOML implicit parents dotted keys and arrays of tables" {
 	)?
 
 	products := (items(root.get("products") or panic("called get() on null"))?)
-	products.length() | expect_equal(2)?
+	expect_equal(products.length(), 2)?
 	expect_false(
 		(
 			(
@@ -122,37 +115,38 @@ test "TOML implicit parents dotted keys and arrays of tables" {
 		)
 	)?
 	(
-		(
-			items(
-				(
-					entries(
-						products.last() or panic(
-							"called get() on null"
-						)
-					)?
-				)["variants"]
-			)?
-		).length()
-		| expect_equal(2)?
+		expect_equal(
+			(
+				items(
+					(
+						entries(
+							products.last() or panic(
+								"called get() on null"
+							)
+						)?
+					)["variants"]
+				)?
+			).length(),
+			2,
+		)?
 	)
 
-	dotted := (
-		parse(text: "a.b.c = 1\na.b.d = 2\n")
-		| expect_ok?
-		| entries?
-	)
+	dotted := (entries(expect_ok(parse(text: "a.b.c = 1\na.b.d = 2\n"))?)?)
 	(
-		(
-			entries(
-				(
-					entries(
-						dotted.get("a") or panic(
-							"called get() on null"
-						)
-					)?
-				).get("b") or panic("called get() on null")
-			)?
-		).length() | expect_equal(2)?
+		expect_equal(
+			(
+				entries(
+					(
+						entries(
+							dotted.get("a") or panic(
+								"called get() on null"
+							)
+						)?
+					).get("b") or panic("called get() on null")
+				)?
+			).length(),
+			2,
+		)?
 	)
 }
 
@@ -162,16 +156,12 @@ test "TOML parses a long array of tables in order" {
 		source += f"[[items]]\nid = {i}\n"
 	}
 
-	root := (
-		parse(text: source)
-		| expect_ok?
-		| entries?
-	)
+	root := (entries(expect_ok(parse(text: source))?)?)
 	rows := items(root.get("items") or panic("called get() on null"))?
-	rows.length() | expect_equal(30000)?
+	expect_equal(rows.length(), 30000)?
 
 	last := entries(rows[29999].clone())?
-	last["id"] | expect_equal(TomlValue.IntValue(29999))?
+	expect_equal(last["id"], TomlValue.IntValue(29999))?
 }
 
 test "TOML dotted extensions define existing implicit parents" {
@@ -182,31 +172,23 @@ test "TOML dotted extensions define existing implicit parents" {
 		"[[items]]\n[items.a.b.c]\n[items.a]\nb.d=2\n[items.a.b]"
 	] {
 		result := parse(text)
-		result.is_error() | expect_true?
-		result.err().kind | expect_equal("EBADMSG")?
+		expect_true(result.is_error())?
+		expect_equal(result.err().kind, "EBADMSG")?
 	}
 }
 
 test "TOML dotted extensions keep sibling assignments and child headers valid" {
 	source := "[a.b.c]\nx=1\n[a]\nb.d=2\nb.e=3\n[a.b.f]\ny=4"
 	expected := "[a.b]\nd=2\ne=3\n[a.b.c]\nx=1\n[a.b.f]\ny=4"
-	parsed := parse(source) | expect_ok?
-	parsed | expect_equal(parse(expected) | expect_ok?)?
-	(
-		parse(stringify(parsed) | expect_ok?)
-		| expect_ok?
-		| expect_equal(parsed)?
-	)
+	parsed := expect_ok(parse(source))?
+	expect_equal(parsed, expect_ok(parse(expected))?)?
+	(expect_equal(expect_ok(parse(expect_ok(stringify(parsed))?))?, parsed)?)
 }
 
 test "TOML untouched implicit parents can still receive table headers" {
 	source := "[a.b.c]\nx=1\n[a.b]\ny=2\n[a]\nz=3"
 	expected := "[a]\nz=3\n[a.b]\ny=2\n[a.b.c]\nx=1"
-	(
-		parse(source)
-		| expect_ok?
-		| expect_equal(parse(expected) | expect_ok?)?
-	)
+	(expect_equal(expect_ok(parse(source))?, expect_ok(parse(expected))?)?)
 }
 
 test "TOML rejects malformed data redefinitions and closed inline tables" {
@@ -222,21 +204,24 @@ test "TOML rejects malformed data redefinitions and closed inline tables" {
 			error(cause) => cause
 		}
 
-		cause.kind | expect_equal("EBADMSG")?
+		expect_equal(cause.kind, "EBADMSG")?
 		(
-			(
-				cause.details["line"].parse_int()
-				or panic("called get() on null")
-			) < 1
-			| expect_false?
+			expect_false(
+				(
+					cause.details["line"].parse_int()
+					or panic("called get() on null")
+				) < 1
+			)?
 		)
 		(
-			(
-				cause.details["column"].parse_int()
-				or panic("called get() on null")
-			) < 1 | expect_false?
+			expect_false(
+				(
+					cause.details["column"].parse_int()
+					or panic("called get() on null")
+				) < 1
+			)?
 		)
-		((cause.message.starts_with("TOML ")) | expect_true?)
+		(expect_true(cause.message.starts_with("TOML "))?)
 	}
 }
 
@@ -276,10 +261,13 @@ test "TOML optional limits include implicit tables and zero" {
 		)
 	)?
 	(
-		parse(
-			text: "",
-			options: limits(bytes: null, depth: null, values: 0),
-		) | expect_equal(limited)?
+		expect_equal(
+			parse(
+				text: "",
+				options: limits(bytes: null, depth: null, values: 0),
+			),
+			limited,
+		)?
 	)
 	expect_false(
 		(
@@ -303,36 +291,37 @@ test "TOML nonfinite floats CRLF and repeated separators" {
 	root := (
 		entries(
 			(
-				parse(
-					text: "positive=inf\r\nnegative=-inf\r\nnan=+nan\r\ninteger=1_000_000\r\n"
-				)
-				| expect_ok?
+				expect_ok(
+					parse(
+						text: "positive=inf\r\nnegative=-inf\r\nnan=+nan\r\ninteger=1_000_000\r\n"
+					)
+				)?
 			)
 		)?
 	)
 
 	match root["positive"] {
 		FloatValue(number) => {
-			((number.is_finite() or number < 0.0) | expect_false?)
+			(expect_false(number.is_finite() or number < 0.0)?)
 		}
 		_ => return fail("expected float")
 	}
 
 	match root["negative"] {
 		FloatValue(number) => {
-			((number.is_finite() or number > 0.0) | expect_false?)
+			(expect_false(number.is_finite() or number > 0.0)?)
 		}
 		_ => return fail("expected float")
 	}
 
 	match root["nan"] {
 		FloatValue(number) => {
-			((number.is_nan()) | expect_true?)
+			(expect_true(number.is_nan())?)
 		}
 		_ => return fail("expected float")
 	}
 
-	root["integer"] | expect_equal(TomlValue.IntValue(1000000))?
+	expect_equal(root["integer"], TomlValue.IntValue(1000000))?
 }
 
 fn failure(text String) String {
@@ -344,35 +333,32 @@ fn failure(text String) String {
 
 test "TOML errors report the offending line and column" {
 	(
-		failure("x = 1\ny = \"a\u{1}b\"") | expect_equal(
-			"TOML 2:7: invalid control character"
+		expect_equal(
+			failure("x = 1\ny = \"a\u{1}b\""),
+			"TOML 2:7: invalid control character",
 		)?
 	)
-	failure("x = 1\ny = 2\rz = 3") | expect_equal("TOML 2:6: bare carriage return")?
-	failure("x = 1\n\u{0}") | expect_equal("TOML 2:1: invalid control character")?
-	failure("a = 1\u{0}") | expect_equal("TOML 1:6: invalid control character")?
-	failure("y = True") | expect_equal("TOML 1:5: invalid value")?
-	failure("y = yes") | expect_equal("TOML 1:5: invalid value")?
-	failure("y = abc") | expect_equal("TOML 1:5: invalid value")?
-	failure("x = 1\ny = 1e") | expect_equal("TOML 2:5: invalid exponent")?
+	expect_equal(failure("x = 1\ny = 2\rz = 3"), "TOML 2:6: bare carriage return")?
+	expect_equal(failure("x = 1\n\u{0}"), "TOML 2:1: invalid control character")?
+	expect_equal(failure("a = 1\u{0}"), "TOML 1:6: invalid control character")?
+	expect_equal(failure("y = True"), "TOML 1:5: invalid value")?
+	expect_equal(failure("y = yes"), "TOML 1:5: invalid value")?
+	expect_equal(failure("y = abc"), "TOML 1:5: invalid value")?
+	expect_equal(failure("x = 1\ny = 1e"), "TOML 2:5: invalid exponent")?
 }
 
 test "TOML option fields default to none or the depth and value guards" {
 	limited TomlValue! := error(Error("TOML limit exceeded", kind: "EOVERFLOW"))
-	parse(text: "a=1", options: TomlOptions(max_bytes: 2)) | expect_equal(limited)?
-	parse(text: "a=1", options: TomlOptions()) | expect_equal(parse(text: "a=1"))?
+	expect_equal(parse(text: "a=1", options: TomlOptions(max_bytes: 2)), limited)?
+	expect_equal(parse(text: "a=1", options: TomlOptions()), parse(text: "a=1"))?
 }
 
 test "TOML stringify round trips scalars tables and arrays of tables" {
 	source := "title = \"é🙂 \\\"q\\\" \\t tab\\u0001\"\nint = -42\nfloat = 3.0\nbig = 1e+21\nflag = true\ndate = 1979-05-27\nmixed = [1, \"two\", [3.5], {a = 1}]\nempty = []\n\"odd key\" = 1\n\n[server]\nhost = \"h\"\n\n[server.limits]\nmax = 5\n\n[[products]]\nname = \"a\"\n\n[[products]]\nname = \"b\"\n[products.tags]\nx = 1\n"
-	parsed := (parse(text: source) | expect_ok?)
-	text := (stringify(value: parsed) | expect_ok?)
-	(parse(text: text) | expect_ok? | expect_equal(parsed)?)
-	(
-		stringify(
-			value: (parse(text: text) | expect_ok?)
-		) | expect_ok? | expect_equal(text)?
-	)
+	parsed := (expect_ok(parse(text: source))?)
+	text := (expect_ok(stringify(value: parsed))?)
+	(expect_equal(expect_ok(parse(text: text))?, parsed)?)
+	(expect_equal(expect_ok(stringify(value: (expect_ok(parse(text: text))?)))?, text)?)
 
 	// Classification must keep empty and mixed arrays inline, including a
 	// non-table after a table prefix. Only nonempty all-table arrays get headers.
@@ -396,14 +382,14 @@ test "TOML stringify round trips scalars tables and arrays of tables" {
 test "TOML stringify requires a table root and honors max_bytes" {
 	wrong String! := error(Error("invalid TOML input", kind: "EINVAL"))
 	limited String! := error(Error("TOML limit exceeded", kind: "EOVERFLOW"))
-	stringify(value: TomlValue.IntValue(1)) | expect_equal(wrong)?
+	expect_equal(stringify(value: TomlValue.IntValue(1)), wrong)?
 
-	root := (parse(text: "a = 1") | expect_ok?)
-	stringify(value: root, max_bytes: 3) | expect_equal(limited)?
+	root := (expect_ok(parse(text: "a = 1"))?)
+	expect_equal(stringify(value: root, max_bytes: 3), limited)?
 
 	exact String! := ok("a = 1\n")
-	stringify(value: root, max_bytes: 6) | expect_equal(exact)?
-	stringify(value: root, max_bytes: -1) | expect_equal(wrong)?
+	expect_equal(stringify(value: root, max_bytes: 6), exact)?
+	expect_equal(stringify(value: root, max_bytes: -1), wrong)?
 }
 
 fn repeated(text String, count Int) String {
@@ -419,13 +405,13 @@ fn repeated(text String, count Int) String {
 test "TOML long strings parse and stringify in linear time" {
 	long := repeated(text: "x\\n", count: 150000)
 	expected := repeated(text: "x\n", count: 150000)
-	root := (parse(text: f"a = \"{long}\"\nb = '''{expected}'''") | expect_ok?)
+	root := (expect_ok(parse(text: f"a = \"{long}\"\nb = '''{expected}'''"))?)
 	table := (entries(root.clone())?)
-	table["a"] | expect_equal(TomlValue.StringValue(expected.clone()))?
-	table["b"] | expect_equal(TomlValue.StringValue(expected))?
+	expect_equal(table["a"], TomlValue.StringValue(expected.clone()))?
+	expect_equal(table["b"], TomlValue.StringValue(expected))?
 
-	text := (stringify(value: root) | expect_ok?)
-	(parse(text: text) | expect_ok? | expect_equal(root)?)
+	text := (expect_ok(stringify(value: root))?)
+	(expect_equal(expect_ok(parse(text: text))?, root)?)
 }
 
 test "TOML stringify rejects invalid date-time text" {

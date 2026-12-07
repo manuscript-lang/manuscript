@@ -29,11 +29,11 @@ fn positive(value Int) Bool {
 	return value > 0
 }
 
-fn sum(accumulator Int, value Int) Int {
+fn sum(accumulator, value Int) Int {
 	return accumulator + value
 }
 
-fn compare(left Int, right Int) Int {
+fn compare(left, right Int) Int {
 	if left < right {
 		return -1
 	}
@@ -48,43 +48,41 @@ fn verify_json() Void! {
 	limits := JsonOptions(max_bytes: 1024, max_depth: 8, max_values: 32)
 	value := parse(text: "{\"large\":9007199254740993,\"ok\":true}", options: limits)?
 	(
-		(
+		expect_false(
 			not (
 				stringify(
 					value: value,
 					options: StringifyOptions(max_bytes: 1024),
 				)? == "{\"large\":9007199254740993,\"ok\":true}"
 			)
-		)
-		| expect_false?
+		)?
 	)
 }
 
 fn verify_encoding() Void! {
 	bytes := hex_decode(text: "00ff42", max_bytes: 3)?
-	hex_encode(data: bytes) | expect_equal("00ff42")?
+	expect_equal(hex_encode(data: bytes), "00ff42")?
 	(
-		(
+		expect_false(
 			not (
 				hex_encode(
 					data: sha256(data: "abc".to_bytes())
 				) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 			)
-		)
-		| expect_false?
+		)?
 	)
 }
 
 fn verify_url() Void! {
 	query := parse_query(text: "a=1&a=2&space=hello+world", max_entries: 3)?
-	query.length() | expect_equal(3)?
-	format_query(entries: query) | expect_equal("a=1&a=2&space=hello+world")?
+	expect_equal(query.length(), 3)?
+	expect_equal(format_query(entries: query), "a=1&a=2&space=hello+world")?
 }
 
 fn verify_binary() Void! {
 	var out = BytesBuilder()
 	out.append_int16_be(-32768)
-	(out.build().int16_be(0)?).to_int() | expect_equal(-32768)?
+	expect_equal((out.build().int16_be(0)?).to_int(), -32768)?
 }
 
 fn verify_compression() Void! {
@@ -94,7 +92,7 @@ fn verify_compression() Void! {
 		options: CompressOptions(level: 6, max_bytes: 256),
 	)?
 	(
-		(
+		expect_false(
 			not (
 				decompress(
 					data: compressed,
@@ -102,8 +100,7 @@ fn verify_compression() Void! {
 					max_bytes: 17,
 				)? == "hello hello hello".to_bytes()
 			)
-		)
-		| expect_false?
+		)?
 	)
 }
 
@@ -117,7 +114,7 @@ fn verify_archive() Void! {
 	]
 	archive := pack(entries: entries, format: ArchiveFormat.Zip, max_bytes: 1024)?
 	(
-		(
+		expect_false(
 			not (
 				unpack(
 					data: archive,
@@ -129,8 +126,7 @@ fn verify_archive() Void! {
 					),
 				)? == entries
 			)
-		)
-		| expect_false?
+		)?
 	)
 }
 
@@ -188,47 +184,48 @@ test "expanded packages run through compiler" {
 			return fail(message: "archive failed")
 		}
 	}
-	("a,,b").split(separator: ",") | expect_equal(["a", "", "b"])?
-	("é🙂").scalar_length() | expect_equal(2)?
-	("é").scalar_values() | expect_equal([233])?
+
+	expect_equal(("a,,b").split(separator: ","), ["a", "", "b"])?
+	expect_equal(("é🙂").scalar_length(), 2)?
+	expect_equal(("é").scalar_values(), [233])?
 
 	text_success String! := ok("é")
-	from_scalars(values: [233]) | expect_equal(text_success)?
-	sqrt(value: 9.0) | expect_equal(3.0)?
-	round(value: 2.5) | expect_equal(3.0)?
-	([1, 2]).map(transform: twice) | expect_equal([2, 4])?
-	([-1, 3, 0, 2]).filter(predicate: positive) | expect_equal([3, 2])?
-	([1, 2, 3]).fold(initial: 0, step: sum) | expect_equal(6)?
-	([3, 1, 2]).sorted(compare: compare) | expect_equal([1, 2, 3])?
+	expect_equal(from_scalars(values: [233]), text_success)?
+	expect_equal(sqrt(value: 9.0), 3.0)?
+	expect_equal(round(value: 2.5), 3.0)?
+	expect_equal(([1, 2]).map(transform: twice), [2, 4])?
+	expect_equal(([-1, 3, 0, 2]).filter(predicate: positive), [3, 2])?
+	expect_equal(([1, 2, 3]).fold(initial: 0, step: sum), 6)?
+	expect_equal(([3, 1, 2]).sorted(compare: compare), [1, 2, 3])?
 
 	var flipped = [1, 2]
 	flipped.reverse()
-	flipped | expect_equal([2, 1])?
+	expect_equal(flipped, [2, 1])?
 }
 
 test "malformed and bounded inputs return errors" {
 	failure1 Bytes! := error(Error("encoding: invalid data", kind: "EBADMSG"))
 	(
-		base64_decode(
-			text: "Zh==",
-			url_safe: false,
-			max_bytes: 10,
-		) | expect_equal(failure1)?
+		expect_equal(
+			base64_decode(text: "Zh==", url_safe: false, max_bytes: 10),
+			failure1,
+		)?
 	)
 
 	failure2 Bytes! := error(Error("encoding: limit exceeded", kind: "EOVERFLOW"))
-	hex_decode(text: "abcd", max_bytes: 1) | expect_equal(failure2)?
+	expect_equal(hex_decode(text: "abcd", max_bytes: 1), failure2)?
 
 	limits := JsonOptions(max_bytes: 100, max_depth: 2, max_values: 10)
 	failure3 := parse(text: "{\"a\":1,\"a\":2}", options: limits)
 	(
-		failure3.err().message | expect_equal(
-			"JSON: invalid data: line 1, column 14: duplicate object key"
+		expect_equal(
+			failure3.err().message,
+			"JSON: invalid data: line 1, column 14: duplicate object key",
 		)?
 	)
 
 	failure4 JsonValue! := error(Error("JSON: limit exceeded", kind: "EOVERFLOW"))
-	parse(text: "[[[]]]", options: limits) | expect_equal(failure4)?
+	expect_equal(parse(text: "[[[]]]", options: limits), failure4)?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

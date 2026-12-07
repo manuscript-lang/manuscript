@@ -9,8 +9,7 @@ import (
 type Door {
 	id Int
 	log String
-	closed Bool = false
-	fail Bool = false
+	closed, fail Bool = false
 }
 
 fn move Door.close() Void! {
@@ -27,7 +26,7 @@ fn replace(move log String) Void {
 }
 
 test "replacement stays owned while the discarded entry closes" {
-	tmp := temporary("replacement-close-") | expect_ok?
+	tmp := expect_ok(temporary("replacement-close-"))?
 	log := f"{tmp.path()}/log"
 	message := expect_fault(() => replace(log.clone()))?
 	expect_contains(message, "a resource could not be closed")?
@@ -43,7 +42,7 @@ fn replace_in_map(move log String) Void {
 }
 
 test "map replacement keeps the incoming entry owned while the old one closes" {
-	tmp := temporary("replacement-close-map-") | expect_ok?
+	tmp := expect_ok(temporary("replacement-close-map-"))?
 	log := f"{tmp.path()}/log"
 	message := expect_fault(() => replace_in_map(log.clone()))?
 	expect_contains(message, "a resource could not be closed")?

@@ -151,24 +151,29 @@ export fn ints(low, high Int) Gen[Int] {
 
 fn ints_draw(move s Source, low, high Int) Drawn[Int] {
 	if low >= 0 {
-		{value, source} := draw(s, high - low)
-		return Drawn(low + value, source)
+		drawn := draw(s, high - low)
+		value := drawn.value
+		return Drawn(low + value, drawn.source)
 	}
 
 	if high <= 0 {
-		{value, source} := draw(s, high - low)
-		return Drawn(high - value, source)
+		drawn2 := draw(s, high - low)
+		value := drawn2.value
+		return Drawn(high - value, drawn2.source)
 	}
 
-	{value: sign, source: middle} := draw(s, 1)
+	drawn3 := draw(s, 1)
+	sign := drawn3.value
 
 	if sign == 0 {
-		{value, source} := draw(middle, high)
-		return Drawn(value, source)
+		drawn4 := draw(drawn3.source, high)
+		value := drawn4.value
+		return Drawn(value, drawn4.source)
 	}
 
-	{value, source} := draw(middle, 0 - low)
-	return Drawn(0 - value, source)
+	drawn5 := draw(drawn3.source, 0 - low)
+	value := drawn5.value
+	return Drawn(0 - value, drawn5.source)
 }
 
 // Generates `true` and `false`, shrinking toward `false`.
@@ -177,8 +182,9 @@ export fn bools() Gen[Bool] {
 }
 
 fn bool_draw(move s Source) Drawn[Bool] {
-	{value, source} := draw(s, 1)
-	return Drawn(value == 1, source)
+	drawn := draw(s, 1)
+	value := drawn.value
+	return Drawn(value == 1, drawn.source)
 }
 
 // Generates floats from `low` through `high` at 2^-53 resolution, shrinking toward
@@ -188,16 +194,17 @@ export fn floats(low, high Float) Gen[Float] {
 }
 
 fn float_draw(move s Source, low, high Float) Drawn[Float] {
-	{value, source} := draw(s, 9007199254740992)
+	drawn := draw(s, 9007199254740992)
+	value := drawn.value
 	fraction := value.to_float() / 9007199254740992.0
 	span := high - low
 	if span - span != 0.0 {
 		// The span overflows: weigh the ends instead of scaling the distance between
 		// them.
-		return Drawn(low * (1.0 - fraction) + high * fraction, source)
+		return Drawn(low * (1.0 - fraction) + high * fraction, drawn.source)
 	}
 
-	return Drawn(low + span * fraction, source)
+	return Drawn(low + span * fraction, drawn.source)
 }
 
 // Always generates a copy of `value`, consuming no draws, so it never shrinks.
@@ -213,8 +220,9 @@ export fn element_of[T Clonable](values List[T]) Gen[T] {
 }
 
 fn element_draw[T Clonable](values List[T], move s Source) Drawn[T] {
-	{value, source} := draw(s, values.length() - 1)
-	return Drawn(values[value].clone(), source)
+	drawn := draw(s, values.length() - 1)
+	value := drawn.value
+	return Drawn(values[value].clone(), drawn.source)
 }
 
 // Generates by picking one of `gens`, shrinking toward the first. `gens` must not be
@@ -225,18 +233,19 @@ export fn one_of[T](gens List[Gen[T]]) Gen[T] {
 }
 
 fn one_draw[T](gens List[Gen[T]], move s Source) Drawn[T] {
-	{value, source} := draw(s, gens.length() - 1)
-	return gens[value].make(source)
+	drawn := draw(s, gens.length() - 1)
+	value := drawn.value
+	return gens[value].make(drawn.source)
 }
 
 fn map_draw[A, B](gen Gen[A], transform fn(A) B, move s Source) Drawn[B] {
-	{value, source} := gen.make(s)
-	return Drawn(transform(value), source)
+	drawn := gen.make(s)
+	return Drawn(transform(drawn.value), drawn.source)
 }
 
 fn flat_map_draw[A, B](gen Gen[A], next fn(A) Gen[B], move s Source) Drawn[B] {
-	{value, source} := gen.make(s)
-	return next(value).make(source)
+	drawn := gen.make(s)
+	return next(drawn.value).make(drawn.source)
 }
 
 fn filter_draw[T](gen Gen[T], keep fn(T) Bool, move s Source) Drawn[T] {
@@ -244,17 +253,17 @@ fn filter_draw[T](gen Gen[T], keep fn(T) Bool, move s Source) Drawn[T] {
 	var tries = 0
 
 	while true {
-		{value, source} := gen.make(cursor)
+		drawn := gen.make(cursor)
 		tries += 1
-		if keep(value) { return Drawn(value, source) }
+		if keep(drawn.value) { return Drawn(drawn.value, drawn.source) }
 
 		if tries >= 50 {
-			var rejected = source
+			var rejected = drawn.source
 			rejected.invalid = true
-			return Drawn(value, rejected)
+			return Drawn(drawn.value, rejected)
 		}
 
-		cursor = source
+		cursor = drawn.source
 	}
 }
 
@@ -264,9 +273,12 @@ fn zip_draw[A, B, C](
 	combine fn(A, B) C,
 	move s Source
 ) Drawn[C] {
-	{value: a, source: middle} := first.make(s)
-	{value: b, source} := second.make(middle)
-	return Drawn(combine(a, b), source)
+	drawn := first.make(s)
+
+	// The first value is read after the second draw, so the source it left is copied
+	// rather than moved out of `drawn`.
+	drawn2 := second.make(drawn.source.clone())
+	return Drawn(combine(drawn.value, drawn2.value), drawn2.source)
 }
 
 // Generates a value or `null`, shrinking toward `null`.
@@ -275,11 +287,12 @@ export fn optionals[T](move gen Gen[T]) Gen[T?] {
 }
 
 fn optional_draw[T](gen Gen[T], move s Source) Drawn[T?] {
-	{value: flag, source: middle} := draw(s, 3)
-	if flag == 0 { return Drawn(null, middle) }
+	drawn := draw(s, 3)
+	flag := drawn.value
+	if flag == 0 { return Drawn(null, drawn.source) }
 
-	{value, source} := gen.make(middle)
-	return Drawn(value, source)
+	drawn2 := gen.make(drawn.source)
+	return Drawn(drawn2.value, drawn2.source)
 }
 
 // Generates lists of `min_length` through `max_length` elements, shrinking toward fewer
@@ -297,24 +310,25 @@ fn list_draw[T](gen Gen[T], min_length, max_length Int, move s Source) Drawn[Lis
 	var cursor = s
 
 	while items.length() < min_length {
-		{value, source} := gen.make(cursor)
-		items.append(value)
-		cursor = source
+		drawn := gen.make(cursor)
+		items.append(drawn.value)
+		cursor = drawn.source
 	}
 
 	// Each further element is preceded by a continue flag so that deleting an element's
 	// draws removes the element.
 	while items.length() < max_length {
-		{value: flag, source: middle} := draw(cursor, 3)
+		drawn2 := draw(cursor, 3)
+		flag := drawn2.value
 
 		if flag == 0 {
-			cursor = middle
+			cursor = drawn2.source
 			break
 		}
 
-		{value, source} := gen.make(middle)
-		items.append(value)
-		cursor = source
+		drawn3 := gen.make(drawn2.source)
+		items.append(drawn3.value)
+		cursor = drawn3.source
 	}
 
 	return Drawn(items, cursor)
@@ -378,8 +392,9 @@ type Outcome {
 }
 
 fn run_case[T](gen Gen[T], property fn(T) Void!, move s Source) Outcome {
-	{value, source} := gen.make(s)
-	if source.invalid { return Outcome(source, null) }
+	drawn := gen.make(s)
+	value := drawn.value
+	if drawn.source.invalid { return Outcome(drawn.source, null) }
 
 	/*
     The property runs under `expect_fault` so a fault becomes a failing case that shrinks like an error.
@@ -387,15 +402,18 @@ fn run_case[T](gen Gen[T], property fn(T) Void!, move s Source) Outcome {
     on a regenerated value, because the faulted run may have consumed `value` (Windows runs it in this process).
     */
 	faulted := expect_fault(() => run_property(property, value))
-	if faulted.is_error() { return Outcome(source, null) }
+	if faulted.is_error() { return Outcome(drawn.source, null) }
 
 	message := faulted.get_or("")
-	if message != property_failed { return Outcome(source, Error(f"fault: {message}")) }
+	if message != property_failed {
+		return Outcome(drawn.source, Error(f"fault: {message}"))
+	}
 
-	replayed := Source(source.choices.take(source.pos), 0, 0, false, false)
-	{value: again} := gen.make(replayed)
+	replayed := Source(drawn.source.choices.take(drawn.source.pos), 0, 0, false, false)
+	drawn2 := gen.make(replayed)
+	again := drawn2.value
 	outcome := property(again)
-	return Outcome(source, outcome.err().clone())
+	return Outcome(drawn.source, outcome.err().clone())
 }
 
 property_failed := "property returned an error"
@@ -601,7 +619,8 @@ fn report[T](
 	used := failing.choices.take(failing.pos)
 	small := shrink(gen, property, used, 2000)
 	final := replay(gen, property, small)
-	{value: shown} := gen.make(Source(small.clone(), 0, 0, false, false))
+	drawn := gen.make(Source(small.clone(), 0, 0, false, false))
+	shown := drawn.value
 	reason := final.failure.clone() or message.clone()
 
 	// The failure keeps the details of the assertion that failed, which name its source

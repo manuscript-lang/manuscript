@@ -5,7 +5,7 @@
 // Discovers imports in waves, parses each wave concurrently via lock-free `promise`
 // workers, and computes a deterministic post-order topological ordering.
 import (
-	BytesBuilder from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 	Promise, promise from "@std/concurrency/promise.ms",
 	sha256 from "@std/crypto/crypto.ms",
 	bit_and, shift_right from "@std/math/math.ms",
@@ -20,7 +20,7 @@ import (
 	find_stdlib_root, resolve_stdlib_import from "./stdlib.ms",
 	native_intrinsic_modules from "@natives/native_sigs.ms",
 	Ast, NK_IMPORT_DECL, NK_MEMBER, ast_new from "@syntax/ast.ms",
-	decode_ast from "@syntax/ast_codec.ms",
+	AstHeader, decode_ast_header, decode_ast_verified from "@syntax/ast_codec.ms",
 	ManifestProblem, Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
 	Diagnostic, Span from "@syntax/span.ms",
@@ -32,12 +32,14 @@ type ParsedFile {
 	ast Ast
 	read_error String
 	cache_key String = ""
-	from_cache Bool = false
+	from_cache, has_header Bool = false
+	header AstHeader = AstHeader()
+	raw_msmod Bytes = Bytes()
 }
 
 export type ModCacheConfig {
 	mod_dir, compiler_id String = ""
-	read_enabled Bool = false
+	read_enabled, defer_ast_decode Bool = false
 }
 
 export type ModCacheLog {
@@ -46,6 +48,9 @@ export type ModCacheLog {
 	miss_keys List[String] = []
 	miss_mod_indices List[Int] = []
 	all_keys List[String] = []
+	miss_intrinsic_specs List[List[String]] = []
+	deferred_raw List[Bytes] = []
+	deferred_headers List[AstHeader] = []
 }
 
 fn hex_nibble(n Int) UInt8 {
@@ -153,11 +158,41 @@ fn load_cached_std_file(path String, id UInt32, std_cache StdParseCache) ParsedF
 	)
 }
 
-fn module_from_parsed(move pf ParsedFile, is_std Bool) Module {
+fn finish_parsed_module(
+	move pf ParsedFile,
+	is_std,
+	effective_defer Bool,
+	var mod_log ModCacheLog,
+) Module {
+	m_id := pf.id
+	m_path := pf.path.clone()
+	m_src := pf.source.clone()
+	hdr_copy := if effective_defer { pf.header.clone() } else { AstHeader() }
+	has_deferred := effective_defer and not pf.raw_msmod.is_empty()
+
+	if has_deferred {
+		mod_log.deferred_headers.append(hdr_copy)
+		mod_log.deferred_raw.append(pf.raw_msmod)
+		return Module(
+			id: m_id,
+			path: m_path,
+			source: m_src,
+			ast: ast_new(),
+			deps: List[UInt32](),
+			spec_to_dep: Map[String, UInt32](),
+			is_stdlib: is_std,
+		)
+	}
+
+	if effective_defer {
+		mod_log.deferred_headers.append(hdr_copy)
+		mod_log.deferred_raw.append(Bytes())
+	}
+
 	return Module(
-		id: pf.id,
-		path: pf.path.clone(),
-		source: pf.source.clone(),
+		id: m_id,
+		path: m_path,
+		source: m_src,
 		ast: pf.ast,
 		deps: List[UInt32](),
 		spec_to_dep: Map[String, UInt32](),
@@ -165,7 +200,25 @@ fn module_from_parsed(move pf ParsedFile, is_std Bool) Module {
 	)
 }
 
-fn try_read_cached_ast(mod_dir, key String, id UInt32) Ast? {
+fn collect_intrinsic_specs(ast Ast, intrinsic_mods Map[String, String]) List[String] {
+	var out = List[String]()
+	var seen = Set[String]()
+
+	for ni in 1..ast.tags.length() {
+		if ast.tags[ni] != NK_MEMBER { continue }
+
+		mname := ast.strings.get(ast.b[ni])
+		spec := intrinsic_mods.get(mname)
+		if spec == null or seen.contains(spec) { continue }
+
+		seen.add(spec.clone())
+		out.append(spec.clone())
+	}
+
+	return out
+}
+
+fn try_read_cached_msmod(mod_dir, key String) Bytes? {
 	if key.length() < 2 { return null }
 
 	mod_path := join([mod_dir.clone(), key.view(0, 2).clone(), f"{key}.msmod"])
@@ -178,7 +231,7 @@ fn try_read_cached_ast(mod_dir, key String, id UInt32) Ast? {
 	cached_res := read_file(mod_path).wait()
 	if cached_res.is_error() { return null }
 
-	return decode_ast(cached_res.get(), id)
+	return cached_res.get()
 }
 
 fn parse_file_worker(
@@ -187,7 +240,8 @@ fn parse_file_worker(
 	open_text String?,
 	mod_dir,
 	compiler_id String,
-	read_enabled Bool,
+	read_enabled,
+	defer_ast Bool,
 ) ParsedFile! {
 	if open_text != null {
 		return ok(
@@ -222,19 +276,46 @@ fn parse_file_worker(
 	}
 
 	if read_enabled {
-		decoded := try_read_cached_ast(mod_dir, key, id)
-		if decoded != null {
-			return ok(
-				ParsedFile(
-					id: id,
-					path: path,
-					source: text,
-					ast: decoded,
-					read_error: "",
-					cache_key: key,
-					from_cache: true,
-				)
-			)
+		raw_bytes := try_read_cached_msmod(mod_dir, key)
+
+		if raw_bytes != null {
+			header := decode_ast_header(raw_bytes)
+
+			if header != null {
+				if defer_ast and not header.has_diags {
+					return ok(
+						ParsedFile(
+							id: id,
+							path: path,
+							source: text,
+							ast: ast_new(),
+							read_error: "",
+							cache_key: key,
+							from_cache: true,
+							has_header: true,
+							header: header,
+							raw_msmod: raw_bytes,
+						)
+					)
+				}
+
+				decoded := decode_ast_verified(raw_bytes, id, header)
+				if decoded != null {
+					return ok(
+						ParsedFile(
+							id: id,
+							path: path,
+							source: text,
+							ast: decoded,
+							read_error: "",
+							cache_key: key,
+							from_cache: true,
+							has_header: true,
+							header: header,
+						)
+					)
+				}
+			}
 		}
 	}
 
@@ -749,6 +830,9 @@ fn load_project_opts(
 		}
 	}
 
+	intrinsic_mods := native_intrinsic_modules()
+	effective_defer := mod_cfg.defer_ast_decode and not use_std_cache
+
 	while not wave.is_empty() {
 		var tasks = List[Promise[ParsedFile]]()
 		var slot_task = List[Int]()
@@ -780,6 +864,7 @@ fn load_project_opts(
 			mc_dir := mod_cfg.mod_dir.clone()
 			mc_cid := mod_cfg.compiler_id.clone()
 			mc_read := mod_cfg.read_enabled
+			mc_defer := effective_defer and not cacheable
 			slot_task.append(tasks.length())
 			tasks.append(
 				promise(
@@ -790,6 +875,7 @@ fn load_project_opts(
 						mc_dir.clone(),
 						mc_cid.clone(),
 						mc_read,
+						mc_defer,
 					)
 				)
 			)
@@ -800,12 +886,17 @@ fn load_project_opts(
 
 		for wi in 0..wave.length() {
 			ti := slot_task[wi]
-			pf := if ti >= 0 {
+			var pf = if ti >= 0 {
 				tasks[ti].wait()?
 			} else {
 				load_cached_std_file(wave[wi], path_to_id.get(wave[wi]) or 0, std_cache)
 			}
-			if ti >= 0 and task_cacheable[ti] and pf.read_error.is_empty() {
+			if (
+				ti >= 0
+				and task_cacheable[ti]
+				and pf.read_error.is_empty()
+				and pf.raw_msmod.is_empty()
+			) {
 				std_cache.entries.add(
 					pf.path.clone(),
 					ParsedStd(
@@ -817,8 +908,16 @@ fn load_project_opts(
 			if not pf.read_error.is_empty() {
 				diags.append(pf.read_error.clone())
 			}
-			for d in pf.ast.diags {
-				diags.append(f"{pf.path}:{d.span.start}: {d.message}")
+
+			has_parse_diags := if pf.has_header {
+				pf.header.has_diags
+			} else {
+				not pf.ast.diags.is_empty()
+			}
+			if has_parse_diags {
+				for d in pf.ast.diags {
+					diags.append(f"{pf.path}:{d.span.start}: {d.message}")
+				}
 			}
 
 			var deps = List[String]()
@@ -828,8 +927,14 @@ fn load_project_opts(
 				bad_files.add(pf.path.clone(), problem.clone())
 			}
 
-			if pf.ast.diags.is_empty() {
-				for spec in pf.ast.import_paths() {
+			if not has_parse_diags {
+				imp_paths := if pf.has_header {
+					pf.header.import_paths.clone()
+				} else {
+					pf.ast.import_paths()
+				}
+
+				for spec in imp_paths {
 					target := resolve_import_spec(pf.path, spec, stdlib_root, state)
 
 					if target == null {
@@ -850,19 +955,27 @@ fn load_project_opts(
 			}
 
 			is_std := not stdlib_root.is_empty() and pf.path.starts_with(stdlib_root)
+			is_cache_miss := (
+				not pf.cache_key.is_empty()
+				and pf.read_error.is_empty()
+				and not pf.from_cache
+			)
+			need_intrinsics := (
+				(not is_std and not stdlib_root.is_empty())
+				or is_cache_miss
+			)
+			mod_intrinsics := if not need_intrinsics {
+				List[String]()
+			} else if pf.has_header {
+				pf.header.intrinsic_specs.clone()
+			} else {
+				collect_intrinsic_specs(pf.ast, intrinsic_mods)
+			}
 
 			// Intrinsic methods whose result type lives in a stdlib module (declared in
 			// `native_intrinsic_modules()`) load that module from the parsed AST.
 			if not is_std and not stdlib_root.is_empty() {
-				intrinsic_mods := native_intrinsic_modules()
-
-				for ni in 1..pf.ast.tags.length() {
-					if pf.ast.tags[ni] != NK_MEMBER { continue }
-
-					mname := pf.ast.strings.get(pf.ast.b[ni])
-					spec := intrinsic_mods.get(mname)
-					if spec == null { continue }
-
+				for spec in mod_intrinsics {
 					target := resolve_stdlib_import(stdlib_root, spec)
 
 					if target != null and path_to_id.get(target) == null {
@@ -886,10 +999,11 @@ fn load_project_opts(
 				} else {
 					mod_log.miss_keys.append(pf.cache_key.clone())
 					mod_log.miss_mod_indices.append(mod_idx)
+					mod_log.miss_intrinsic_specs.append(mod_intrinsics)
 				}
 			}
 
-			modules.append(module_from_parsed(pf, is_std))
+			modules.append(finish_parsed_module(pf, is_std, effective_defer, mod_log))
 			raw_deps.append(deps)
 			raw_specs.append(specs)
 		}
@@ -919,20 +1033,37 @@ fn load_project_opts(
 		target := path_to_id.get(bad.key)
 		if target == null { continue }
 
-		for importer in modules {
-			if not importer.deps.contains(
-				target
-			) { continue }
+		for mi in 0..modules.length() {
+			if not modules[mi].deps.contains(target) { continue }
 
-			offset := find_import_span_for_dep(importer, target).to_int()
+			if (
+				effective_defer
+				and mi < mod_log.deferred_raw.length()
+				and not mod_log.deferred_raw[mi].is_empty()
+			) {
+				raw_b := mod_log.deferred_raw.replace(mi, Bytes())
+				dec := decode_ast_verified(
+					raw_b,
+					modules[mi].id,
+					mod_log.deferred_headers[mi],
+				)
+				modules[mi].ast = dec or parse(modules[mi].id, modules[mi].source)
+			}
+
+			offset := find_import_span_for_dep(modules[mi], target).to_int()
 			state.errors.append(
 				ManifestProblem(
-					importer.path.clone(),
+					modules[mi].path.clone(),
 					bad.value.clone(),
 					offset,
 				)
 			)
 		}
+	}
+
+	if effective_defer and not mod_log.deferred_raw.any(b => not b.is_empty()) {
+		mod_log.deferred_raw = []
+		mod_log.deferred_headers = []
 	}
 
 	var seen = modules.map(m => false)
@@ -1267,4 +1398,204 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 	}
 
 	return out
+}
+
+fn dfs_has_cycle(u Int, graph ProjectGraph, var state List[Int]) Bool {
+	state[u] = 1
+
+	for dep_u in graph.modules[u].deps {
+		v := dep_u.to_int()
+		if v < 0 or v >= graph.modules.length() { continue }
+		if graph.modules[v].is_stdlib { continue }
+		if state[v] == 1 { return true }
+		if state[v] == 0 and dfs_has_cycle(v, graph, state) { return true }
+	}
+
+	state[u] = 2
+	return false
+}
+
+// Pure `m.deps` cycle check matching `dfs_cycles`'s exact `is_stdlib` filtering,
+// without touching any `m.ast`.
+export fn has_module_cycle(graph ProjectGraph) Bool {
+	var state = graph.modules.map(_m => 0)
+	for i in 0..graph.modules.length() {
+		if not graph.modules[i].is_stdlib and state[i] == 0 {
+			if dfs_has_cycle(i, graph, state) { return true }
+		}
+	}
+	return false
+}
+
+type HydrateItem {
+	mod_idx Int
+	file_id UInt32
+	raw Bytes
+	header AstHeader
+}
+
+type HydrateBatchOut {
+	mod_indices List[Int]
+	asts List[Ast]
+	ok_flags List[Bool]
+}
+
+fn hydrate_batch(items List[HydrateItem]) HydrateBatchOut {
+	var mod_indices = List[Int](reserve: items.length())
+	var asts = List[Ast](reserve: items.length())
+	var ok_flags = List[Bool](reserve: items.length())
+
+	for item in items {
+		dec := decode_ast_verified(item.raw, item.file_id, item.header)
+		mod_indices.append(item.mod_idx)
+
+		if dec != null {
+			asts.append(dec)
+			ok_flags.append(true)
+		} else {
+			asts.append(ast_new())
+			ok_flags.append(false)
+		}
+	}
+
+	return HydrateBatchOut(mod_indices: mod_indices, asts: asts, ok_flags: ok_flags)
+}
+
+fn apply_hydrated_batch(var graph ProjectGraph, var batch HydrateBatchOut) Void {
+	for k in 0..batch.mod_indices.length() {
+		mi := batch.mod_indices[k]
+
+		if batch.ok_flags[k] {
+			graph.modules[mi].ast = batch.asts.replace(k, ast_new())
+		} else {
+			graph.modules[mi].ast = parse(
+				graph.modules[mi].id,
+				graph.modules[mi].source,
+			)
+		}
+	}
+}
+
+// Decodes all non-empty deferred `.msmod` v3 payloads into `graph.modules[mi].ast`
+// in parallel without re-hashing SHA-256, clearing `deferred_raw` as it consumes it.
+// Returns `true` if any deferred module was hydrated.
+export fn hydrate_deferred_asts(
+	var graph ProjectGraph,
+	var deferred_raw List[Bytes],
+	deferred_headers List[AstHeader],
+	max_workers Int = 8,
+) Bool {
+	var pending = List[Int]()
+	limit := if deferred_raw.length() < graph.modules.length() {
+		deferred_raw.length()
+	} else {
+		graph.modules.length()
+	}
+	for mi in 0..limit {
+		if not deferred_raw[mi].is_empty() {
+			pending.append(mi)
+		}
+	}
+
+	if pending.is_empty() {
+		deferred_raw = []
+		return false
+	}
+
+	var workers = max_workers
+	if workers < 1 { workers = 1 }
+	if workers > 8 { workers = 8 }
+
+	cap := pending.length() / 4
+	if workers > cap { workers = cap }
+
+	if workers <= 1 or pending.length() < 8 {
+		for mi in pending {
+			raw_b := deferred_raw.replace(mi, Bytes())
+			hdr := if mi < deferred_headers.length() {
+				deferred_headers[mi].clone()
+			} else {
+				AstHeader()
+			}
+			dec := decode_ast_verified(raw_b, graph.modules[mi].id, hdr)
+			graph.modules[mi].ast = (
+				dec
+				or parse(graph.modules[mi].id, graph.modules[mi].source)
+			)
+		}
+
+		deferred_raw = []
+		return true
+	}
+
+	var tasks = List[Promise[HydrateBatchOut]]()
+	var task_indices = List[List[Int]]()
+
+	for w in 1..workers {
+		var batch_items = List[HydrateItem]()
+		var w_indices = List[Int]()
+		var k = w
+
+		while k < pending.length() {
+			mi := pending[k]
+			raw_b := deferred_raw.replace(mi, Bytes())
+			hdr := if mi < deferred_headers.length() {
+				deferred_headers[mi].clone()
+			} else {
+				AstHeader()
+			}
+			batch_items.append(
+				HydrateItem(
+					mod_idx: mi,
+					file_id: graph.modules[mi].id,
+					raw: raw_b,
+					header: hdr,
+				)
+			)
+			w_indices.append(mi)
+			k += workers
+		}
+
+		if batch_items.is_empty() { continue }
+
+		task_indices.append(w_indices)
+		tasks.append(promise(() => ok(hydrate_batch(batch_items))))
+	}
+
+	var local_k = 0
+
+	while local_k < pending.length() {
+		mi := pending[local_k]
+		raw_b := deferred_raw.replace(mi, Bytes())
+		hdr := if mi < deferred_headers.length() {
+			deferred_headers[mi].clone()
+		} else {
+			AstHeader()
+		}
+		dec := decode_ast_verified(raw_b, graph.modules[mi].id, hdr)
+		graph.modules[mi].ast = (
+			dec
+			or parse(graph.modules[mi].id, graph.modules[mi].source)
+		)
+		local_k += workers
+	}
+
+	for wi in 0..tasks.length() {
+		waited := tasks[wi].wait()
+
+		if waited.is_ok() {
+			var batch_out = waited.get()
+			apply_hydrated_batch(graph, batch_out)
+		} else {
+			for mi in task_indices[wi] {
+				graph.modules[mi].ast = parse(
+					graph.modules[mi].id,
+					graph.modules[mi].source,
+				)
+			}
+		}
+	}
+
+	deferred_raw = []
+	return true
 }

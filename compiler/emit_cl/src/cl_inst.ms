@@ -363,6 +363,7 @@ import (
 	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
+	edge_args_of,
 	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop,
@@ -3774,35 +3775,21 @@ export fn emit_inst(
 			total := 16 + lay.size.to_int()
 			obj := ms_cl_call(b, rt_malloc(rt), [ms_cl_iconst(b, CL_I64, total)], 1)[0]
 			cname := f"__env_clone_{ety}"
-			var caddr = ms_cl_iconst(b, CL_I64, 0)
-
-			for fi in 0..module.funcs.length() {
-				if (
-					module.funcs[fi].name == cname
-					and not module.funcs[fi].is_extern
-					and not module.funcs[fi].blocks.is_empty()
-				) {
-					caddr = ms_cl_func_addr(b, cx.fn_ids[fi])
-					break
-				}
+			cfi := dt.fn_name_to_idx.get(cname) or -1
+			caddr := if cfi >= 0 {
+				ms_cl_func_addr(b, cx.fn_ids[cfi])
+			} else {
+				ms_cl_iconst(b, CL_I64, 0)
 			}
-
 			ms_cl_store(b, CL_NOTRAP_ALIGNED, caddr, obj, 0)
 
 			dname := f"__env_drop_{ety}"
-			var daddr = ms_cl_iconst(b, CL_I64, 0)
-
-			for fi in 0..module.funcs.length() {
-				if (
-					module.funcs[fi].name == dname
-					and not module.funcs[fi].is_extern
-					and not module.funcs[fi].blocks.is_empty()
-				) {
-					daddr = ms_cl_func_addr(b, cx.fn_ids[fi])
-					break
-				}
+			dfi := dt.fn_name_to_idx.get(dname) or -1
+			daddr := if dfi >= 0 {
+				ms_cl_func_addr(b, cx.fn_ids[dfi])
+			} else {
+				ms_cl_iconst(b, CL_I64, 0)
 			}
-
 			ms_cl_store(b, CL_NOTRAP_ALIGNED, daddr, obj, 8)
 
 			ep := ptr_add_const(b, obj, 16)
@@ -3827,19 +3814,12 @@ export fn emit_inst(
 		ms_cl_brif(b, eh, set_blk, empty, done_blk, empty)
 		ms_cl_enter(b, set_blk)
 
-		var faddr = ms_cl_iconst(b, CL_I64, 0)
-
-		for fi in 0..module.funcs.length() {
-			if (
-				module.funcs[fi].name == "__env_free"
-				and not module.funcs[fi].is_extern
-				and not module.funcs[fi].blocks.is_empty()
-			) {
-				faddr = ms_cl_func_addr(b, cx.fn_ids[fi])
-				break
-			}
+		ffi := dt.fn_name_to_idx.get("__env_free") or -1
+		faddr := if ffi >= 0 {
+			ms_cl_func_addr(b, cx.fn_ids[ffi])
+		} else {
+			ms_cl_iconst(b, CL_I64, 0)
 		}
-
 		clone_slot := ms_cl_binary(b, CL_ISUB, ep, ms_cl_iconst(b, CL_I64, 17))
 		ms_cl_store(b, CL_NOTRAP_ALIGNED, ms_cl_iconst(b, CL_I64, 0), clone_slot, 0)
 
@@ -3913,6 +3893,11 @@ export fn emit_inst(
 	if emit_map_op(module, f, cx, dt, rt, i, op, ty, a, bv) { return }
 }
 
+// The Cranelift values an edge of terminator `term` passes to its target's parameters.
+fn edge_values(f MirFunc, cx ClFnCx, term UInt32, edge Int) List[UInt32] {
+	return edge_args_of(f, term, edge).map(v => cx.vals[v.to_int()])
+}
+
 export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void {
 	b := cx.b
 	empty List[UInt32] := []
@@ -3926,7 +3911,7 @@ export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void
 	top := f.ops[t]
 
 	if top == MOP_JMP {
-		ms_cl_jump(b, cx.blks[f.a[t].to_int()], empty)
+		ms_cl_jump(b, cx.blks[f.a[t].to_int()], edge_values(f, cx, term_id, 0))
 		return
 	}
 
@@ -3936,9 +3921,9 @@ export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void
 			b,
 			cx.vals[f.a[t].to_int()],
 			cx.blks[f.extra[ex].to_int()],
-			empty,
+			edge_values(f, cx, term_id, 0),
 			cx.blks[f.extra[ex + 1].to_int()],
-			empty,
+			edge_values(f, cx, term_id, 1),
 		)
 		return
 	}
@@ -3957,7 +3942,8 @@ export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void
 
 		if has_sret(f.ret_type) {
 			if valid {
-				if (cx.sret_dst.get(rv_id.to_int()) or -2) != -1 {
+				dst_lid := cx.sret_dst.get(rv_id.to_int()) or -2
+				if dst_lid != -1 {
 					store_val(
 						b,
 						module,

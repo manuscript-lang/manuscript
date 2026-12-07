@@ -48,6 +48,7 @@ import (
 	MirModule,
 	MirScope,
 	MirStruct,
+	edge_args_of,
 	mir_is_result,
 	mir_result_ok from "@mir/mir.ms",
 	enum_needs_drop, struct_needs_drop from "@mir/needs_drop.ms",
@@ -261,6 +262,15 @@ fn push_func(var b BytesBuilder, f MirFunc) Void {
 	for sc in f.scopes { push_scope(b, sc) }
 	push_u32_list(b, f.inst_scopes)
 	push_span(b, f.span)
+
+	var keys = f.edge_args.entries().map(e => e.key)
+	keys.sort()
+	push_u32(b, keys.length())
+
+	for key in keys {
+		push_u32(b, key.to_int())
+		push_u32_list(b, edge_args_of(f, key / 2, (key % 2).to_int()))
+	}
 }
 
 // Computes the 32-hex cache key for one Cranelift Debug object compiled from `mir`.

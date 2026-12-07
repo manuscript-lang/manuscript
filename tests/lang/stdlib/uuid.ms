@@ -13,38 +13,44 @@ import (
 
 test "uuid_v5 matches reference vectors" {
 	(
-		(uuid_v5(namespace_dns, "python.org") | expect_ok?)
-		| expect_equal("886313e1-3b8a-5372-9b90-0c9aee199e5d")?
-	)
-	(
-		(
-			uuid_v5(namespace_url, "https://example.com/a?b=1") | expect_ok?
-		) | expect_equal("c0c04f10-f8d2-5af0-8144-36577bf29414")?
-	)
-	(
-		(uuid_v5(namespace_dns, "") | expect_ok?) | expect_equal(
-			"4ebd0208-8328-5d69-8c44-ec50939c0967"
+		expect_equal(
+			expect_ok(uuid_v5(namespace_dns, "python.org"))?,
+			"886313e1-3b8a-5372-9b90-0c9aee199e5d",
 		)?
 	)
 	(
-		(
-			uuid_v5(
-				"00000000-0000-0000-0000-000000000000",
-				"héllo",
-			) | expect_ok?
-		) | expect_equal("73447f16-bb71-5922-b638-a95b21012057")?
+		expect_equal(
+			expect_ok(uuid_v5(namespace_url, "https://example.com/a?b=1"))?,
+			"c0c04f10-f8d2-5af0-8144-36577bf29414",
+		)?
+	)
+	(
+		expect_equal(
+			expect_ok(uuid_v5(namespace_dns, ""))?,
+			"4ebd0208-8328-5d69-8c44-ec50939c0967",
+		)?
+	)
+	(
+		expect_equal(
+			expect_ok(
+				uuid_v5("00000000-0000-0000-0000-000000000000", "héllo")
+			)?,
+			"73447f16-bb71-5922-b638-a95b21012057",
+		)?
 	)
 }
 
 test "uuid_v5 accepts an uppercase namespace and rejects malformed ones" {
 	(
-		(
-			uuid_v5(
-				"6BA7B810-9DAD-11D1-80B4-00C04FD430C8",
-				"python.org",
-			) | expect_ok?
-		)
-		| expect_equal("886313e1-3b8a-5372-9b90-0c9aee199e5d")?
+		expect_equal(
+			expect_ok(
+				uuid_v5(
+					"6BA7B810-9DAD-11D1-80B4-00C04FD430C8",
+					"python.org",
+				)
+			)?,
+			"886313e1-3b8a-5372-9b90-0c9aee199e5d",
+		)?
 	)
 
 	for bad in [
@@ -57,27 +63,27 @@ test "uuid_v5 accepts an uppercase namespace and rejects malformed ones" {
 }
 
 test "uuid_version reads the version of valid text only" {
-	uuid_version("886313e1-3b8a-5372-9b90-0c9aee199e5d") | expect_equal(5)?
-	uuid_version("886313E1-3B8A-5372-9B90-0C9AEE199E5D") | expect_equal(5)?
-	uuid_version("886313e1-3b8a-5372-1b90-0c9aee199e5d") | expect_equal(null)?
-	uuid_version("not a uuid") | expect_equal(null)?
+	expect_equal(uuid_version("886313e1-3b8a-5372-9b90-0c9aee199e5d"), 5)?
+	expect_equal(uuid_version("886313E1-3B8A-5372-9B90-0C9AEE199E5D"), 5)?
+	expect_equal(uuid_version("886313e1-3b8a-5372-1b90-0c9aee199e5d"), null)?
+	expect_equal(uuid_version("not a uuid"), null)?
 }
 
 test "uuid_v7 is a version-7 uuid that sorts by creation time" {
-	first := (uuid_v7() | expect_ok?)
-	uuid_version(first) | expect_equal(7)?
-	first.length() | expect_equal(36)?
+	first := (expect_ok(uuid_v7())?)
+	expect_equal(uuid_version(first), 7)?
+	expect_equal(first.length(), 36)?
 	void sleep(milliseconds(3)).wait()
 
-	second := (uuid_v7() | expect_ok?)
-	(first < second) | expect_true?
+	second := (expect_ok(uuid_v7())?)
+	expect_true(first < second)?
 }
 
 test "uuid_v7 ids made back to back sort in creation order" {
-	var previous = (uuid_v7() | expect_ok?)
+	var previous = (expect_ok(uuid_v7())?)
 
 	for round in 0..2000 {
-		next := (uuid_v7() | expect_ok?)
+		next := (expect_ok(uuid_v7())?)
 		if not (previous < next) { return fail(f"{next} did not sort after {previous}") }
 
 		previous = next
@@ -85,8 +91,8 @@ test "uuid_v7 ids made back to back sort in creation order" {
 }
 
 test "ulid has 26 Crockford characters and sorts by creation time" {
-	first := (ulid() | expect_ok?)
-	first.length() | expect_equal(26)?
+	first := (expect_ok(ulid())?)
+	expect_equal(first.length(), 26)?
 	for ch in first.chars() {
 		if not "0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(
 			ch
@@ -94,13 +100,13 @@ test "ulid has 26 Crockford characters and sorts by creation time" {
 	}
 	void sleep(milliseconds(3)).wait()
 
-	second := (ulid() | expect_ok?)
-	(first < second) | expect_true?
+	second := (expect_ok(ulid())?)
+	expect_true(first < second)?
 }
 
 test "ulid starts with the current time in milliseconds" {
 	alphabet := "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-	id := (ulid() | expect_ok?)
+	id := (expect_ok(ulid())?)
 	var millis = 0
 	for ch in id.view(0, 10).chars() {
 		millis = millis * 32 + (alphabet.index_of(ch) or 0)
@@ -108,20 +114,20 @@ test "ulid starts with the current time in milliseconds" {
 
 	moment := now()
 	current := moment.seconds * 1000 + moment.nanos / 1000000
-	((current - millis) < 5000 and millis <= current) | expect_true?
+	expect_true((current - millis) < 5000 and millis <= current)?
 }
 
 test "token is URL-safe base64 of the requested size" {
-	secret := (token() | expect_ok?)
-	secret.length() | expect_equal(43)?
-	(token(16) | expect_ok?).length() | expect_equal(22)?
-	(token(0) | expect_ok?) | expect_equal("")?
+	secret := (expect_ok(token())?)
+	expect_equal(secret.length(), 43)?
+	expect_equal((expect_ok(token(16))?).length(), 22)?
+	expect_equal(expect_ok(token(0))?, "")?
 	for ch in secret.chars() {
 		if ch == "+" or ch == "/" or ch == "=" { return fail("not url safe") }
 	}
 
-	again := (token() | expect_ok?)
-	(secret != again) | expect_true?
+	again := (expect_ok(token())?)
+	expect_true(secret != again)?
 }
 // expect-exit: 0
 // expect-tests: passed=8 failed=0

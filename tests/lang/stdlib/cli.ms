@@ -110,12 +110,12 @@ fn failure(argv List[String]) String! {
 }
 
 test "nested command resolves path and typed options" {
-	matches := (run(["serve", "site"]) | expect_ok?)
-	matches.path | expect_equal(["tool", "serve"])?
-	matches.int("port") | expect_equal(8080)?
-	matches.string("mode") | expect_equal("dev")?
-	matches.string("root") | expect_equal("site")?
-	matches.bool("verbose") | expect_equal(false)?
+	matches := (expect_ok(run(["serve", "site"]))?)
+	expect_equal(matches.path, ["tool", "serve"])?
+	expect_equal(matches.int("port"), 8080)?
+	expect_equal(matches.string("mode"), "dev")?
+	expect_equal(matches.string("root"), "site")?
+	expect_equal(matches.bool("verbose"), false)?
 }
 
 test "run rejects paths outside this command root" {
@@ -132,91 +132,106 @@ test "run rejects paths outside this command root" {
 
 test "flags take values in every spelling and persistent flags work on both sides" {
 	matches := (
-		run(
-			[
-				"-v", "serve", "--port=9090", "-p", "7", "--mode", "prod", "--tags",
-				"a", "--tags=b", "--", "-x"
-			]
-		) | expect_ok?
+		expect_ok(
+			run(
+				[
+					"-v", "serve", "--port=9090", "-p", "7", "--mode", "prod", "--tags",
+					"a", "--tags=b", "--", "-x"
+				]
+			)
+		)?
 	)
-	matches.int("port") | expect_equal(7)?
-	matches.string("mode") | expect_equal("prod")?
-	matches.list("tags") | expect_equal(["a", "b"])?
-	matches.string("root") | expect_equal("-x")?
-	matches.bool("verbose") | expect_equal(true)?
+	expect_equal(matches.int("port"), 7)?
+	expect_equal(matches.string("mode"), "prod")?
+	expect_equal(matches.list("tags"), ["a", "b"])?
+	expect_equal(matches.string("root"), "-x")?
+	expect_equal(matches.bool("verbose"), true)?
 
-	after := (run(["serve", "site", "--verbose", "--no-verbose"]) | expect_ok?)
-	after.bool("verbose") | expect_equal(false)?
+	after := (expect_ok(run(["serve", "site", "--verbose", "--no-verbose"]))?)
+	expect_equal(after.bool("verbose"), false)?
 }
 
 test "optional and rest arguments" {
-	matches := (run(["remote", "add", "origin"]) | expect_ok?)
-	matches.string("name") | expect_equal("origin")?
-	matches.string_or_null("url") | expect_equal(null)?
+	matches := (expect_ok(run(["remote", "add", "origin"]))?)
+	expect_equal(matches.string("name"), "origin")?
+	expect_equal(matches.string_or_null("url"), null)?
 
-	full := (run(["remote", "add", "origin", "u", "x", "y"]) | expect_ok?)
-	full.list("extra") | expect_equal(["x", "y"])?
-	full.string_or_null("url") | expect_equal("u")?
+	full := (expect_ok(run(["remote", "add", "origin", "u", "x", "y"]))?)
+	expect_equal(full.list("extra"), ["x", "y"])?
+	expect_equal(full.string_or_null("url"), "u")?
 }
 
 test "usage errors name the problem" {
-	(failure(["serve"])?) | expect_equal("cli: missing required root")?
-	(failure(["serve", "a", "b"])?) | expect_equal("cli: unexpected argument b")?
+	expect_equal(failure(["serve"])?, "cli: missing required root")?
+	expect_equal(failure(["serve", "a", "b"])?, "cli: unexpected argument b")?
 	(
-		(failure(["serve", "a", "--port", "x"])?)
-		| expect_equal("cli: flag port: x is not an integer")?
-	)
-	(
-		(failure(["serve", "a", "--port", "1.5"])?) | expect_equal(
-			"cli: flag port: 1.5 is not an integer"
+		expect_equal(
+			failure(["serve", "a", "--port", "x"])?,
+			"cli: flag port: x is not an integer",
 		)?
 	)
 	(
-		(failure(["serve", "a", "--mode", "x"])?) | expect_equal(
-			"cli: flag mode: x is not one of dev, prod"
+		expect_equal(
+			failure(["serve", "a", "--port", "1.5"])?,
+			"cli: flag port: 1.5 is not an integer",
 		)?
 	)
 	(
-		(failure(["serve", "a", "--port"])?) | expect_equal(
-			"cli: flag --port needs a value"
+		expect_equal(
+			failure(["serve", "a", "--mode", "x"])?,
+			"cli: flag mode: x is not one of dev, prod",
 		)?
 	)
-	(failure(["serve", "a", "--nope"])?) | expect_equal("cli: unknown flag --nope")?
-	(failure(["bogus"])?) | expect_equal("cli: unknown command bogus for tool")?
 	(
-		(failure(["remote", "bogus"])?)
-		| expect_equal("cli: unknown command bogus for tool remote")?
+		expect_equal(
+			failure(["serve", "a", "--port"])?,
+			"cli: flag --port needs a value",
+		)?
+	)
+	expect_equal(failure(["serve", "a", "--nope"])?, "cli: unknown flag --nope")?
+	expect_equal(failure(["bogus"])?, "cli: unknown command bogus for tool")?
+	(
+		expect_equal(
+			failure(["remote", "bogus"])?,
+			"cli: unknown command bogus for tool remote",
+		)?
 	)
 }
 
 test "help is generated for groups, leaves and the help word" {
-	root := app().help() | expect_value?
-	root | expect_contains("Usage:\n  tool <command> [flags]")?
-	root | expect_contains("  serve   Run the server")?
-	root | expect_contains("-v, --verbose  Print more")?
+	root := expect_value(app().help())?
+	expect_contains(root, "Usage:\n  tool <command> [flags]")?
+	expect_contains(root, "  serve   Run the server")?
+	expect_contains(root, "-v, --verbose  Print more")?
 
-	leaf := app().help(["serve"]) | expect_value?
-	leaf | expect_contains("Usage:\n  tool serve [flags] <root>")?
-	leaf | expect_contains("-p, --port <int>       Listen port (default 8080)")?
-	leaf | expect_contains("Global Flags:")?
-	app().help(["nope"]) | expect_equal(null)?
+	leaf := expect_value(app().help(["serve"]))?
+	expect_contains(leaf, "Usage:\n  tool serve [flags] <root>")?
+	expect_contains(leaf, "-p, --port <int>       Listen port (default 8080)")?
+	expect_contains(leaf, "Global Flags:")?
+	expect_equal(app().help(["nope"]), null)?
 
-	via_word := (run(["help", "serve"]) | expect_ok?)
-	via_word.path[0] | expect_contains("tool serve")?
+	via_word := (expect_ok(run(["help", "serve"]))?)
+	expect_contains(via_word.path[0], "tool serve")?
 
-	group := (run(["remote"]) | expect_ok?)
-	group.path[0] | expect_contains("Manage remotes")?
+	group := (expect_ok(run(["remote"]))?)
+	expect_contains(group.path[0], "Manage remotes")?
 
-	flag := (run(["serve", "--help"]) | expect_ok?)
-	flag.path[0] | expect_contains("Run the server")?
+	flag := (expect_ok(run(["serve", "--help"]))?)
+	expect_contains(flag.path[0], "Run the server")?
 }
 
 test "float flags reject NaN and infinities" {
 	ratio := Command(name: "x", flags: [Flag(name: "ratio", kind: FlagKind.Float)])
 	for text in ["NaN", "Infinity", "-Infinity"] {
 		(
-			(ratio.parse(["--ratio", text.clone()]) | expect_error?).message
-			| expect_equal(f"cli: flag ratio: {text} is not a number")?
+			expect_equal(
+				(
+					expect_error(
+						ratio.parse(["--ratio", text.clone()])
+					)?
+				).message,
+				f"cli: flag ratio: {text} is not a number",
+			)?
 		)
 	}
 	void expect_ok(ratio.parse(["--ratio", "1e5"]))?
@@ -226,8 +241,9 @@ test "float flags reject NaN and infinities" {
 		flags: [Flag(name: "ratio", kind: FlagKind.Float, default: "NaN")],
 	)
 	(
-		(bad_default.parse([]) | expect_error?).message | expect_contains(
-			"default NaN does not fit"
+		expect_contains(
+			(expect_error(bad_default.parse([]))?).message,
+			"default NaN does not fit",
 		)?
 	)
 }
@@ -240,28 +256,30 @@ test "schema mistakes are reported before parsing" {
 			Flag(name: "a", kind: FlagKind.String),
 		],
 	)
-	(duplicate.parse([]) | expect_error?).message | expect_contains("duplicate flag a")?
+	expect_contains((expect_error(duplicate.parse([]))?).message, "duplicate flag a")?
 
 	bad_default := Command(
 		name: "x",
 		flags: [Flag(name: "n", kind: FlagKind.Int, default: "z")],
 	)
 	(
-		(bad_default.parse([]) | expect_error?).message | expect_contains(
-			"default z does not fit"
+		expect_contains(
+			(expect_error(bad_default.parse([]))?).message,
+			"default z does not fit",
 		)?
 	)
 
 	rest_first := Command(name: "x", args: [Arg(name: "a", rest: true), Arg(name: "b")])
-	(rest_first.parse([]) | expect_error?).message | expect_contains("must be last")?
+	expect_contains((expect_error(rest_first.parse([]))?).message, "must be last")?
 
 	order := Command(name: "x", args: [Arg(name: "a", required: false), Arg(name: "b")])
-	(order.parse([]) | expect_error?).message | expect_contains("follows an optional")?
+	expect_contains((expect_error(order.parse([]))?).message, "follows an optional")?
 
 	reserved := Command(name: "x", children: [Command(name: "help")])
 	(
-		(reserved.parse([]) | expect_error?).message | expect_contains(
-			"bad command name help"
+		expect_contains(
+			(expect_error(reserved.parse([]))?).message,
+			"bad command name help",
 		)?
 	)
 }
@@ -278,32 +296,37 @@ fn handled(argv List[String]) Int! {
 }
 
 test "handlers receive the decoded options record" {
-	(handled(["serve", "site", "-p", "9090"]) | expect_ok?) | expect_equal(9090)?
-	(handled(["serve", "site"]) | expect_ok?) | expect_equal(8080)?
-	(handled(["-v", "serve", "site"]) | expect_ok?) | expect_equal(8080)?
+	expect_equal(expect_ok(handled(["serve", "site", "-p", "9090"]))?, 9090)?
+	expect_equal(expect_ok(handled(["serve", "site"]))?, 8080)?
+	expect_equal(expect_ok(handled(["-v", "serve", "site"]))?, 8080)?
 }
 
 test "optional, rest and dashed names decode into record fields" {
-	(handled(["remote", "add", "o"]) | expect_ok?) | expect_equal(0)?
+	expect_equal(expect_ok(handled(["remote", "add", "o"]))?, 0)?
 	(
-		(
-			handled(
-				["remote", "add", "o", "u", "x", "y", "--dry-run"]
-			) | expect_ok?
-		)
-		| expect_equal(112)?
+		expect_equal(
+			expect_ok(
+				handled(
+					[
+						"remote", "add", "o", "u", "x", "y", "--dry-run"
+					]
+				)
+			)?,
+			112,
+		)?
 	)
 }
 
 test "a record that does not match the schema is reported when the handler runs" {
 	mismatched := command[ServeOptions](name: "bad", run: options => ok(0))
 	tool := Command(name: "tool", children: [mismatched])
-	parsed := (tool.parse(["bad"]) | expect_ok?)
+	parsed := (expect_ok(tool.parse(["bad"]))?)
 
 	match parsed {
 		Run(matches) => {
-			(tool.run(matches) | expect_error?).message | expect_contains(
-				"does not match"
+			expect_contains(
+				(expect_error(tool.run(matches))?).message,
+				"does not match",
 			)?
 		}
 		Help(_) => return fail("help")
@@ -319,11 +342,11 @@ test "help rows without text carry no trailing spaces" {
 			Command(name: "other-long", about: "Other"),
 		],
 	)
-	text := quiet.help() | expect_value?
-	text | expect_contains("  sub        \n".trim_end() + "\n")?
-	text | expect_contains("  file\n")?
+	text := expect_value(quiet.help())?
+	expect_contains(text, "  sub        \n".trim_end() + "\n")?
+	expect_contains(text, "  file\n")?
 	for line in text.split("\n") {
-		line | expect_equal(line.trim_end())?
+		expect_equal(line, line.trim_end())?
 	}
 }
 
@@ -337,10 +360,10 @@ test "a usage style replaces the unknown-option and missing-value wording" {
 		children: [Command(name: "sub", flags: [Flag("name")])],
 	)
 	unknown := tool.parse(["sub", "--bogus"])
-	unknown.err().message | expect_equal("unknown option --bogus for tool sub")?
+	expect_equal(unknown.err().message, "unknown option --bogus for tool sub")?
 
 	missing := tool.parse(["sub", "--name"])
-	missing.err().message | expect_equal("--name needs a value for tool sub")?
+	expect_equal(missing.err().message, "--name needs a value for tool sub")?
 }
 // expect-exit: 0
 // expect-tests: passed=13 failed=0

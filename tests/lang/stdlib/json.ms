@@ -23,9 +23,9 @@ import (
 
 test "JSON exact numbers Unicode and nested roundtrip" {
 	text := "{\"n\":9007199254740993,\"s\":\"é🙂\",\"a\":[null,true,false]}"
-	expect_equal((parse(text)? | stringify?), text)?
+	expect_equal((stringify(parse(text)?)?), text)?
 	expect_equal((parse("\"\\uD83D\\uDE00\"")?), JsonValue.StringValue("😀"))?
-	expect_equal((parse("null")? | stringify(StringifyOptions(max_bytes: 4))?), "null")?
+	expect_equal((stringify(parse("null")?, StringifyOptions(max_bytes: 4))?), "null")?
 }
 
 fn expect_syntax_error[T](actual T!) Void! {
@@ -133,7 +133,7 @@ type Request {
 
 enum Shape {
 	Circle(radius Int)
-	Rect(width Int, height Int)
+	Rect(width, height Int)
 	Dot
 }
 
@@ -558,9 +558,7 @@ type Defaults {
 }
 
 type Kw {
-	type_ Int
-	func Int
-	range Int
+	type_, func, range Int
 }
 
 type Pair[A, B] {
@@ -569,7 +567,7 @@ type Pair[A, B] {
 }
 
 enum Op {
-	Add(left Int, right Int)
+	Add(left, right Int)
 	Neg(v Int?)
 	Nop
 }
@@ -623,9 +621,9 @@ type BoundReading {
 test "JSON parse and stringify bound to a type argument pipe like the call" {
 	read := parse[List[BoundReading]]
 	write := stringify[BoundReading]
-	items := "[{\"id\":1},{\"id\":2}]" | read
+	items := read("[{\"id\":1},{\"id\":2}]")
 	expect_equal(items, ok([BoundReading(1), BoundReading(2)]))?
-	expect_equal(BoundReading(1) | write, ok("{\"id\":1}"))?
+	expect_equal(write(BoundReading(1)), ok("{\"id\":1}"))?
 }
 
 test "JSON Decimal fields out of range or inexact are InvalidData" {

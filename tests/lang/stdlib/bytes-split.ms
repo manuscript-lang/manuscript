@@ -56,8 +56,8 @@ test "Bytes split keeps empty parts and splits empty separators per byte" {
 	)?
 }
 
-fn split_then[T](data Bytes, separator Bytes, transform fn(List[Bytes]) T) T {
-	return data.split(separator) | transform
+fn split_then[T](data, separator Bytes, transform fn(List[Bytes]) T) T {
+	return transform(data.split(separator))
 }
 
 fn call_split(operation fn(Bytes) List[Bytes]) List[Bytes] {

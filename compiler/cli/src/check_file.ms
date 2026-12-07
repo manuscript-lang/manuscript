@@ -1,6 +1,7 @@
 // Checks one input and renders its diagnostics as text or format-1 JSON, as
 // `ms check --only types` does.
 import (
+	Bytes from "@std/bytes.ms",
 	stderr from "@std/io/io.ms",
 	environment, working_directory from "@std/os/env.ms",
 	exists, read_file from "@std/os/fs.ms",
@@ -41,6 +42,8 @@ import (
 	ModCacheLog,
 	attached_packages,
 	collect_graph_diags,
+	has_module_cycle,
+	hydrate_deferred_asts,
 	load_project,
 	load_project_cached,
 	load_project_with_tests from "@project/loader.ms",
@@ -51,7 +54,7 @@ import (
 	NK_INTERFACE_DECL,
 	NK_TYPE_ALIAS,
 	NK_TYPE_DECL from "@syntax/ast.ms",
-	encode_ast from "@syntax/ast_codec.ms",
+	AstHeader, encode_ast from "@syntax/ast_codec.ms",
 	LineCol,
 	LineTable,
 	build_line_table,
@@ -185,9 +188,12 @@ fn load_input_cached_full(
 	file String,
 	include_tests,
 	report_times,
-	prune Bool,
+	prune,
+	defer_ast Bool,
 	var active_mod_keys List[String],
 	var wrote_mods Bool,
+	var deferred_raw List[Bytes],
+	var deferred_headers List[AstHeader],
 ) ProjectGraph! {
 	mode := cache_mode_from_env()
 
@@ -212,6 +218,7 @@ fn load_input_cached_full(
 		mod_dir: cache.mod_dir.clone(),
 		compiler_id: cache.compiler_id.clone(),
 		read_enabled: mode == CacheMode.On,
+		defer_ast_decode: defer_ast and mode == CacheMode.On,
 	)
 	var mod_log = ModCacheLog()
 	graph := load_project_cached(file, include_tests, mod_cfg, mod_log)?
@@ -237,7 +244,12 @@ fn load_input_cached_full(
 			handled.add(k.clone())
 
 			mi := mod_log.miss_mod_indices[i]
-			encoded := encode_ast(graph.modules[mi].ast)
+			intrinsics := if i < mod_log.miss_intrinsic_specs.length() {
+				mod_log.miss_intrinsic_specs[i].clone()
+			} else {
+				List[String]()
+			}
+			encoded := encode_ast(graph.modules[mi].ast, intrinsics)
 			if mode == CacheMode.Verify {
 				cache_mod_verify_bytes(cache, k, encoded)?
 			}
@@ -261,6 +273,12 @@ fn load_input_cached_full(
 			.get()
 		)
 	}
+
+	if not mod_log.deferred_raw.is_empty() {
+		deferred_raw = mod_log.deferred_raw
+		deferred_headers = mod_log.deferred_headers
+	}
+
 	return ok(graph)
 }
 
@@ -282,13 +300,18 @@ export fn load_input_cached_with_keys(
 	var active_mod_keys List[String],
 ) ProjectGraph! {
 	var wrote_mods = false
+	var unused_raw = List[Bytes]()
+	var unused_headers = List[AstHeader]()
 	return load_input_cached_full(
 		file,
 		include_tests,
 		report_times,
 		prune,
+		false,
 		active_mod_keys,
 		wrote_mods,
+		unused_raw,
+		unused_headers,
 	)
 }
 
@@ -323,9 +346,12 @@ fn load_input(
 	manifest,
 	missing,
 	report_times,
-	prune Bool,
+	prune,
+	defer_ast Bool,
 	var active_mod_keys List[String],
 	var wrote_mods Bool,
+	var deferred_raw List[Bytes],
+	var deferred_headers List[AstHeader],
 ) ProjectGraph! {
 	if missing { return error(Error("file not found")) }
 	return load_input_cached_full(
@@ -333,8 +359,11 @@ fn load_input(
 		manifest,
 		report_times,
 		prune,
+		defer_ast,
 		active_mod_keys,
 		wrote_mods,
+		deferred_raw,
+		deferred_headers,
 	)
 }
 
@@ -696,6 +725,8 @@ export type LoadedGraph {
 	wrote_mods Bool = false
 	// The entry runs the `bench` blocks.
 	bench Bool = false
+	deferred_raw List[Bytes] = []
+	deferred_headers List[AstHeader] = []
 }
 
 fn fill_input_modules(var input CheckedInput, graph ProjectGraph) Void {
@@ -731,7 +762,7 @@ fn fill_input_modules(var input CheckedInput, graph ProjectGraph) Void {
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph => (
-	load_graph(file, tests, prune, false)
+	load_graph(file, tests, prune, false, true)
 )
 
 // ms: allow_effect std.clock.read
@@ -741,7 +772,7 @@ export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph => (
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
-fn load_graph(file String, tests, prune, bench Bool) LoadedGraph {
+fn load_graph(file String, tests, prune, bench, defer_ast Bool) LoadedGraph {
 	report := build_times_enabled()
 	var mark = monotonic()
 	manifest := file.ends_with("ms.toml")
@@ -764,14 +795,19 @@ fn load_graph(file String, tests, prune, bench Bool) LoadedGraph {
 	missing := not found.get()
 	var active_mod_keys = List[String]()
 	var wrote_mods = false
+	var deferred_raw = List[Bytes]()
+	var deferred_headers = List[AstHeader]()
 	graph_res := load_input(
 		file,
 		(manifest and tests) or bench,
 		missing,
 		report,
 		prune,
+		defer_ast,
 		active_mod_keys,
 		wrote_mods,
+		deferred_raw,
+		deferred_headers,
 	)
 	report_time_step(report, "  load", mark)
 
@@ -801,6 +837,8 @@ fn load_graph(file String, tests, prune, bench Bool) LoadedGraph {
 			active_mod_keys,
 			wrote_mods,
 			bench,
+			deferred_raw,
+			deferred_headers,
 		)
 	}
 
@@ -825,6 +863,8 @@ fn finish_loaded_graph(
 	active_mod_keys List[String],
 	wrote_mods,
 	bench Bool,
+	move deferred_raw List[Bytes],
+	move deferred_headers List[AstHeader],
 ) LoadedGraph {
 	manifest_problems := graph.problems.filter(p => (p.file.ends_with("ms.toml")))
 
@@ -888,12 +928,40 @@ fn finish_loaded_graph(
 		)
 	}
 
-	var graph_diags = collect_graph_diags(graph)
+	// Clean graphs with no problems, no load diagnostics, and no user import cycles
+	// are guaranteed to produce zero `collect_graph_diags` diagnostics, so keep
+	// deferred `.msmod` ASTs undecoded for `.mslink` probing.
+	if (
+		not deferred_raw.is_empty()
+		and graph.problems.is_empty()
+		and graph.diags.is_empty()
+		and not has_module_cycle(graph)
+	) {
+		return LoadedGraph(
+			file.clone(),
+			manifest,
+			null,
+			graph,
+			active_mod_keys.clone(),
+			wrote_mods,
+			bench,
+			deferred_raw,
+			deferred_headers,
+		)
+	}
+
+	var ready_graph = graph
+	var raw_to_hydrate = deferred_raw
+	if not raw_to_hydrate.is_empty() {
+		void hydrate_deferred_asts(ready_graph, raw_to_hydrate, deferred_headers)
+	}
+
+	var graph_diags = collect_graph_diags(ready_graph)
 
 	if not graph_diags.is_empty() {
 		var input = CheckedInput(file.clone(), manifest, null)
 		input.mod_keys = active_mod_keys.clone()
-		fill_input_modules(input, graph)
+		fill_input_modules(input, ready_graph)
 
 		tables := input.sources.map(source => build_line_table(source))
 		sort_diags_in_place(graph_diags, input.paths, tables, file)
@@ -905,7 +973,7 @@ fn finish_loaded_graph(
 		file.clone(),
 		manifest,
 		null,
-		graph,
+		ready_graph,
 		active_mod_keys.clone(),
 		wrote_mods,
 		bench,
@@ -928,24 +996,54 @@ export fn check_loaded_graph(
 	early := loaded.early
 	if early != null { return early.clone() }
 
-	graph := loaded.graph
-	if graph == null {
+	var loaded_state = loaded
+	if loaded_state.graph == null {
 		return CheckedInput(
-			loaded.file.clone(),
-			loaded.manifest,
-			load_failure(loaded.file, false, "project graph missing"),
+			loaded_state.file.clone(),
+			loaded_state.manifest,
+			load_failure(loaded_state.file, false, "project graph missing"),
 		)
 	}
 
 	report := build_times_enabled()
 	var mark = monotonic()
-	var input = CheckedInput(loaded.file.clone(), loaded.manifest, null)
-	input.mod_keys = loaded.mod_keys.clone()
+
+	if not loaded_state.deferred_raw.is_empty() {
+		raw_g := loaded_state.graph
+
+		if raw_g != null {
+			// Deferred modules hold empty placeholder `ast_new()` shells, so cloning
+			// before hydration copies zero AST nodes while `loaded_state.deferred_raw`
+			// is moved and cleared in place.
+			var g = raw_g.clone()
+			if hydrate_deferred_asts(
+				g,
+				loaded_state.deferred_raw,
+				loaded_state.deferred_headers,
+			) {
+				report_time_step(report, "  hydrate", mark)
+			}
+			loaded_state.deferred_headers = []
+			loaded_state.graph = g
+		}
+	}
+
+	graph := loaded_state.graph
+	if graph == null {
+		return CheckedInput(
+			loaded_state.file.clone(),
+			loaded_state.manifest,
+			load_failure(loaded_state.file, false, "project graph missing"),
+		)
+	}
+
+	var input = CheckedInput(loaded_state.file.clone(), loaded_state.manifest, null)
+	input.mod_keys = loaded_state.mod_keys.clone()
 	fill_input_modules(input, graph)
 
-	hir := if loaded.bench {
+	hir := if loaded_state.bench {
 		check_project_hir_bench(graph)
-	} else if loaded.manifest and tests {
+	} else if loaded_state.manifest and tests {
 		check_project_hir_tests(graph)
 	} else if all_std {
 		check_project_hir_std(graph)
@@ -986,7 +1084,7 @@ export fn check_loaded_graph(
 
 	input.hir = hir
 	input.graph = graph.clone()
-	input.packages = attached_packages(loaded.file)
+	input.packages = attached_packages(loaded_state.file)
 	return input
 }
 
@@ -1005,7 +1103,7 @@ fn check_input_with_entry(
 	need_main,
 	bench Bool,
 ) CheckedInput {
-	loaded := load_graph(file, tests, not need_main, bench)
+	loaded := load_graph(file, tests, not need_main, bench, false)
 	return check_loaded_graph(loaded, all_std, tests, need_main)
 }
 

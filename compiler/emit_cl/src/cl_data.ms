@@ -121,6 +121,7 @@ export type ClDataTable {
 	hash_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	opt_eq_hash_tys List[UInt32] = []
 	shape_eq_hash_tys List[UInt32] = []
+	fn_name_to_idx Map[String, Int] = Map[String, Int]()
 }
 
 fn int_to_u8(v Int) UInt8 {
@@ -352,11 +353,17 @@ export fn shape_table_data_id(dt ClDataTable, ty UInt32) UInt32 {
 	return dt.shape_data.get(ty) or dt.desc_int
 }
 
-fn has_mir_func(module MirModule, name String) Bool {
-	for f in module.funcs {
-		if f.name == name and not f.is_extern and not f.blocks.is_empty() { return true }
+fn build_fn_name_to_idx(module MirModule) Map[String, Int] {
+	var out = Map[String, Int]()
+
+	for fi in 0..module.funcs.length() {
+		f := module.funcs[fi]
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		if not out.contains(f.name) { out[f.name.clone()] = fi }
 	}
-	return false
+
+	return out
 }
 
 fn declare_local_void1(c UInt64, name String) UInt32 {
@@ -428,7 +435,7 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 	if (
 		ty >= MIR_TY_FN_BASE
 		and ty < MIR_TY_RESULT_BASE
-		and has_mir_func(module, "__fn_slot_drop")
+		and dt.fn_name_to_idx.contains("__fn_slot_drop")
 	) {
 		dfid := declare_local_void1(c, "ms_fn___fn_slot_drop")
 		cfid := register_copy_fn(c, dt, ty)
@@ -558,6 +565,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 		vtables: [],
 		vtable_map: Map[String, UInt32](),
 		shape_data: Map[UInt32, UInt32](),
+		fn_name_to_idx: build_fn_name_to_idx(module),
 	)
 
 	if module.uses_runtime {
@@ -686,7 +694,10 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				idrop := f"__iface_drop_{si}"
 				icopy := f"__iface_copy_{si}"
 
-				if has_mir_func(module, idrop) and has_mir_func(module, icopy) {
+				if (
+					dt.fn_name_to_idx.contains(idrop)
+					and dt.fn_name_to_idx.contains(icopy)
+				) {
 					dfid := declare_local_void1(c, f"ms_fn_{idrop}")
 					cfid := declare_local_void2(c, f"ms_fn_{icopy}")
 					define_type_desc_glue(
@@ -1070,7 +1081,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 			copy_name := f"__icopy_{cty}"
 			bcopy_name := f"__ibcopy_{cty}"
 
-			if has_mir_func(module, drop_name) {
+			if dt.fn_name_to_idx.contains(drop_name) {
 				dfid := declare_local_void1(c, f"ms_fn_{drop_name}")
 				roffs.append((nm * 8).to_uint32() or 0)
 				rkinds.append(CL_RELOC_FUNC)
@@ -1078,7 +1089,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				raddends.append(0)
 			}
 
-			if has_mir_func(module, copy_name) {
+			if dt.fn_name_to_idx.contains(copy_name) {
 				cfid := declare_local_i64_1(c, f"ms_fn_{copy_name}")
 				roffs.append(((nm + 1) * 8).to_uint32() or 0)
 				rkinds.append(CL_RELOC_FUNC)
@@ -1086,7 +1097,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 				raddends.append(0)
 			}
 
-			if has_mir_func(module, bcopy_name) {
+			if dt.fn_name_to_idx.contains(bcopy_name) {
 				bfid := declare_local_i64_1(c, f"ms_fn_{bcopy_name}")
 				roffs.append(((nm + 2) * 8).to_uint32() or 0)
 				rkinds.append(CL_RELOC_FUNC)
@@ -1096,7 +1107,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 
 			text_name := f"__itext_{cty}"
 
-			if has_mir_func(module, text_name) {
+			if dt.fn_name_to_idx.contains(text_name) {
 				tfid := declare_local_void2(c, f"ms_fn_{text_name}")
 				roffs.append(((nm + 3) * 8).to_uint32() or 0)
 				rkinds.append(CL_RELOC_FUNC)
@@ -1486,7 +1497,7 @@ fn ensure_extra_desc_common(
 	if (
 		ty >= MIR_TY_FN_BASE
 		and ty < MIR_TY_RESULT_BASE
-		and has_mir_func(module, "__fn_slot_drop")
+		and dt.fn_name_to_idx.contains("__fn_slot_drop")
 	) {
 		dfid := declare_import_void1(c, plan_fn_sym(plan, "__fn_slot_drop"))
 		cfid := register_copy_fn(c, dt, ty)
@@ -1610,6 +1621,8 @@ export fn emit_static_data_common(
 	empty_i64 List[Int] := []
 	empty_bytes := "".view_bytes()
 	var dt = empty_cl_data_table()
+	dt.fn_name_to_idx = plan.fn_name_to_idx.clone()
+
 	var defined_tds = Map[String, UInt32]()
 
 	if module.uses_runtime {
@@ -1707,7 +1720,10 @@ export fn emit_static_data_common(
 				idrop := f"__iface_drop_{si}"
 				icopy := f"__iface_copy_{si}"
 
-				if has_mir_func(module, idrop) and has_mir_func(module, icopy) {
+				if (
+					dt.fn_name_to_idx.contains(idrop)
+					and dt.fn_name_to_idx.contains(icopy)
+				) {
 					dfid := declare_import_void1(c, plan_fn_sym(plan, idrop))
 					cfid := declare_import_void2(c, plan_fn_sym(plan, icopy))
 					define_type_desc_glue(
@@ -2058,7 +2074,7 @@ export fn emit_static_data_common(
 			copy_name := f"__icopy_{cty}"
 			bcopy_name := f"__ibcopy_{cty}"
 
-			if has_mir_func(module, drop_name) {
+			if dt.fn_name_to_idx.contains(drop_name) {
 				dfid := declare_import_void1(c, plan_fn_sym(plan, drop_name))
 				roffs.append((nm * 8).to_uint32() or 0)
 				rkinds.append(CL_RELOC_FUNC)
@@ -2066,7 +2082,7 @@ export fn emit_static_data_common(
 				raddends.append(0)
 			}
 
-			if has_mir_func(module, copy_name) {
+			if dt.fn_name_to_idx.contains(copy_name) {
 				cfid := declare_import_i64_1(c, plan_fn_sym(plan, copy_name))
 				roffs.append(((nm + 1) * 8).to_uint32() or 0)
 				rkinds.append(CL_RELOC_FUNC)
@@ -2074,7 +2090,7 @@ export fn emit_static_data_common(
 				raddends.append(0)
 			}
 
-			if has_mir_func(module, bcopy_name) {
+			if dt.fn_name_to_idx.contains(bcopy_name) {
 				bfid := declare_import_i64_1(c, plan_fn_sym(plan, bcopy_name))
 				roffs.append(((nm + 2) * 8).to_uint32() or 0)
 				rkinds.append(CL_RELOC_FUNC)
@@ -2084,7 +2100,7 @@ export fn emit_static_data_common(
 
 			text_name := f"__itext_{cty}"
 
-			if has_mir_func(module, text_name) {
+			if dt.fn_name_to_idx.contains(text_name) {
 				tfid := declare_import_void2(c, plan_fn_sym(plan, text_name))
 				roffs.append(((nm + 3) * 8).to_uint32() or 0)
 				rkinds.append(CL_RELOC_FUNC)
@@ -2583,6 +2599,7 @@ export fn emit_static_data_cgu(
 	empty_i64 List[Int] := []
 	empty_bytes := "".view_bytes()
 	var dt = empty_cl_data_table()
+	dt.fn_name_to_idx = plan.fn_name_to_idx.clone()
 	dt.desc_structs = [0.to_uint32() or 0].repeated(module.structs.length())
 	dt.desc_enums = [0.to_uint32() or 0].repeated(module.enums.length())
 	dt.desc_lists = [0.to_uint32() or 0].repeated(module.list_elems.length())

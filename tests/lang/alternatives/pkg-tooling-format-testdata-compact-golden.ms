@@ -38,13 +38,13 @@ test "compact formatting preserves behavior" {
 	nested := [[1, 2], [3, 4]]
 	invalid := ["", "[1,", "{\"a\" 1}", "tru", "[1] x", "\"abc"]
 	mapped := [1, 2, 3, 4, 5, 6].map(transform: fn(value Int) Int => return (value + 1))
-	values | expect_equal(expected: [1, 2, 2, 4, 3, 6])?
-	nested | expect_equal(expected: [[1, 2], [3, 4]])?
-	invalid.length() | expect_equal(expected: 6)?
-	mapped | expect_equal(expected: [2, 3, 4, 5, 6, 7])?
-	count() | expect_equal(expected: 102)?
-	choose(Choice.Zero) | expect_equal(expected: "zero # unchanged")?
-	choose(Choice.Other(3)) | expect_equal(expected: "value 3")?
+	expect_equal(values, expected: [1, 2, 2, 4, 3, 6])?
+	expect_equal(nested, expected: [[1, 2], [3, 4]])?
+	expect_equal(invalid.length(), expected: 6)?
+	expect_equal(mapped, expected: [2, 3, 4, 5, 6, 7])?
+	expect_equal(count(), expected: 102)?
+	expect_equal(choose(Choice.Zero), expected: "zero # unchanged")?
+	expect_equal(choose(Choice.Other(3)), expected: "value 3")?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

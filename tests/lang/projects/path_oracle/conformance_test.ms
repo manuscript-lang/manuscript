@@ -14,7 +14,7 @@ import (
 
 fn text(token String) String {
 	digits := token.view(1, token.length())
-	bytes := hex_decode(digits, null) | .get_or("".to_bytes())
+	bytes := hex_decode(digits, null).get_or("".to_bytes())
 	return bytes.decode_utf8() or ""
 }
 

@@ -19,7 +19,7 @@ fn keep_or_drop[T](drop Bool, move value T?) T? {
 }
 
 test "a generic parameter a path does not move is closed on that path" {
-	tmp := temporary("generic-consumed-") | expect_ok?
+	tmp := expect_ok(temporary("generic-consumed-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 

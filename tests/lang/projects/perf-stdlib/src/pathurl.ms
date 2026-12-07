@@ -13,11 +13,7 @@ export fn bench_path_url_math() Void {
 		fn() Int {
 			var n = 0
 			for i in 0..50000 {
-				n += (
-					join(["/a", "b/../c", "d.txt"])
-					| normalize
-					| .length()
-				)
+				n += normalize(join(["/a", "b/../c", "d.txt"])).length()
 			} return n
 		}
 	)

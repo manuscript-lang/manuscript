@@ -39,77 +39,83 @@ fn session(exp Int) Session {
 test "hs256 matches the published token" {
 	secret := "your-256-bit-secret".to_bytes()
 	claims := Profile(sub: "1234567890", name: "John Doe", iat: 1516239022)
-	token := (sign_token(claims, secret) | expect_ok?)
+	token := (expect_ok(sign_token(claims, secret))?)
 	(
-		token
-		| expect_equal(
-			"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+		expect_equal(
+			token,
+			"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
 		)?
 	)
 
-	back := (verify_token[Profile](token, secret) | expect_ok?)
-	back.name | expect_equal("John Doe")?
-	back.iat | expect_equal(1516239022)?
+	back := (expect_ok(verify_token[Profile](token, secret))?)
+	expect_equal(back.name, "John Doe")?
+	expect_equal(back.iat, 1516239022)?
 }
 
 test "hs384 and hs512 match independent implementations" {
 	secret := "secret".to_bytes()
 	claims := session(1900000000)
 	(
-		(sign_token(claims, secret, JwtAlgorithm.Hs384) | expect_ok?)
-		| expect_equal(
-			"eyJhbGciOiJIUzM4NCIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImV4cCI6MTkwMDAwMDAwMCwiaXNzIjoibWUifQ.T0nuVj4bcMcyxFsFJy-slqWjCzwA4nXs7yyOuxg3pfL01lWUyI2hcJinI6AxZIYW"
+		expect_equal(
+			expect_ok(sign_token(claims, secret, JwtAlgorithm.Hs384))?,
+			"eyJhbGciOiJIUzM4NCIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImV4cCI6MTkwMDAwMDAwMCwiaXNzIjoibWUifQ.T0nuVj4bcMcyxFsFJy-slqWjCzwA4nXs7yyOuxg3pfL01lWUyI2hcJinI6AxZIYW",
 		)?
 	)
 	(
-		(sign_token(claims, secret, JwtAlgorithm.Hs512) | expect_ok?)
-		| expect_equal(
-			"eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImV4cCI6MTkwMDAwMDAwMCwiaXNzIjoibWUifQ.l7ZljlzTyputKNz9OPWJnsqWHe6ypJYHzFT_KgHlG83kxZaLOq2cxM3mM6ipWAiUZXz-Y6XYuGm4IGE64bruOw"
+		expect_equal(
+			expect_ok(sign_token(claims, secret, JwtAlgorithm.Hs512))?,
+			"eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImV4cCI6MTkwMDAwMDAwMCwiaXNzIjoibWUifQ.l7ZljlzTyputKNz9OPWJnsqWHe6ypJYHzFT_KgHlG83kxZaLOq2cxM3mM6ipWAiUZXz-Y6XYuGm4IGE64bruOw",
 		)?
 	)
 }
 
 test "verify returns the claims as a record or as a JSON document" {
 	secret := "secret".to_bytes()
-	token := (sign_token(session(1900000000), secret) | expect_ok?)
-	typed := (verify_token[Session](token, secret) | expect_ok?)
-	typed.iss | expect_equal("me")?
+	token := (expect_ok(sign_token(session(1900000000), secret))?)
+	typed := (expect_ok(verify_token[Session](token, secret))?)
+	expect_equal(typed.iss, "me")?
 
-	raw := (verify_token(token, secret) | expect_ok?)
-	((raw.get("sub").clone() or JsonValue.Null).as_string() or "") | expect_equal("42")?
+	raw := (expect_ok(verify_token(token, secret))?)
+	expect_equal((raw.get("sub").clone() or JsonValue.Null).as_string() or "", "42")?
 }
 
 test "verify rejects a wrong key, a tampered body and a different algorithm" {
 	secret := "secret".to_bytes()
-	token := (sign_token(session(1900000000), secret) | expect_ok?)
+	token := (expect_ok(sign_token(session(1900000000), secret))?)
 	(
-		(
-			failure(verify_token[Session](token, "other".to_bytes()))?
-		) | expect_equal(Error("jwt: bad signature", kind: "EBADMSG"))?
+		expect_equal(
+			failure(verify_token[Session](token, "other".to_bytes()))?,
+			Error("jwt: bad signature", kind: "EBADMSG"),
+		)?
 	)
 
 	parts := token.split(".")
 	forged := (
-		sign_token(
-			Session(sub: "1", exp: 1900000000, iss: "me"),
-			secret,
-		) | expect_ok?
+		expect_ok(
+			sign_token(
+				Session(sub: "1", exp: 1900000000, iss: "me"),
+				secret,
+			)
+		)?
 	)
 	swapped := f"{parts[0]}.{forged.split(".")[1]}.{parts[2]}"
 	(
-		(failure(verify_token[Session](swapped, secret))?)
-		| expect_equal(Error("jwt: bad signature", kind: "EBADMSG"))?
+		expect_equal(
+			failure(verify_token[Session](swapped, secret))?,
+			Error("jwt: bad signature", kind: "EBADMSG"),
+		)?
 	)
 	(
-		(
+		expect_equal(
 			failure(
 				verify_token[Session](
 					token,
 					secret,
 					JwtCheck(algorithm: JwtAlgorithm.Hs512),
 				)
-			)?
-		) | expect_equal(Error("jwt: wrong algorithm", kind: "EBADMSG"))?
+			)?,
+			Error("jwt: wrong algorithm", kind: "EBADMSG"),
+		)?
 	)
 }
 
@@ -119,75 +125,97 @@ test "verify rejects the none algorithm and malformed tokens" {
 	// {"alg":"none"} . {"sub":"42","exp":1900000000,"iss":"me"} . (empty signature)
 	unsigned := "eyJhbGciOiJub25lIn0.eyJzdWIiOiI0MiIsImV4cCI6MTkwMDAwMDAwMCwiaXNzIjoibWUifQ."
 	(
-		(failure(verify_token[Session](unsigned, secret))?)
-		| expect_equal(Error("jwt: wrong algorithm", kind: "EBADMSG"))?
+		expect_equal(
+			failure(verify_token[Session](unsigned, secret))?,
+			Error("jwt: wrong algorithm", kind: "EBADMSG"),
+		)?
 	)
 	for text in ["", "a.b", "a.b.c.d", "...", "!!!.???.***"] {
 		(
-			(failure(verify_token[Session](text, secret))?)
-			| expect_equal(Error("jwt: malformed token", kind: "EBADMSG"))?
+			expect_equal(
+				failure(verify_token[Session](text, secret))?,
+				Error("jwt: malformed token", kind: "EBADMSG"),
+			)?
 		)
 	}
 
 	big := "a".repeat(20000)
 	(
-		(failure(verify_token[Session](big, secret))?) | expect_equal(
-			Error("jwt: malformed token", kind: "EBADMSG")
+		expect_equal(
+			failure(verify_token[Session](big, secret))?,
+			Error("jwt: malformed token", kind: "EBADMSG"),
 		)?
 	)
 }
 
 test "verify enforces exp, nbf, iss and aud" {
 	secret := "secret".to_bytes()
-	stamp := (sign_token(session(1000), secret) | expect_ok?)
+	stamp := (expect_ok(sign_token(session(1000), secret))?)
 	(
-		(
-			verify_token[Session](
-				stamp,
-				secret,
-				JwtCheck(at: 999),
-			) | expect_ok?
-		).sub | expect_equal("42")?
+		expect_equal(
+			(
+				expect_ok(
+					verify_token[Session](
+						stamp,
+						secret,
+						JwtCheck(at: 999),
+					)
+				)?
+			).sub,
+			"42",
+		)?
 	)
 	(
-		(
+		expect_equal(
 			failure(
 				verify_token[Session](stamp, secret, JwtCheck(at: 1000))
-			)?
-		) | expect_equal(Error("jwt: token expired", kind: "EBADMSG"))?
+			)?,
+			Error("jwt: token expired", kind: "EBADMSG"),
+		)?
 	)
 	(
-		(
-			verify_token[Session](
-				stamp,
-				secret,
-				JwtCheck(at: 1005, leeway: 10),
-			) | expect_ok?
-		).sub | expect_equal("42")?
+		expect_equal(
+			(
+				expect_ok(
+					verify_token[Session](
+						stamp,
+						secret,
+						JwtCheck(at: 1005, leeway: 10),
+					)
+				)?
+			).sub,
+			"42",
+		)?
 	)
 	(
-		(
-			verify_token[Session](
-				stamp,
-				secret,
-				JwtCheck(at: 5, issuer: "me"),
-			) | expect_ok?
-		).sub | expect_equal("42")?
+		expect_equal(
+			(
+				expect_ok(
+					verify_token[Session](
+						stamp,
+						secret,
+						JwtCheck(at: 5, issuer: "me"),
+					)
+				)?
+			).sub,
+			"42",
+		)?
 	)
 	(
-		(
+		expect_equal(
 			failure(
 				verify_token[Session](
 					stamp,
 					secret,
 					JwtCheck(at: 5, issuer: "you"),
 				)
-			)?
-		) | expect_equal(Error("jwt: wrong issuer", kind: "EBADMSG"))?
+			)?,
+			Error("jwt: wrong issuer", kind: "EBADMSG"),
+		)?
 	)
 
-	doc := (verify_token(stamp, secret, JwtCheck(at: 5)) | expect_ok?)
-	((doc.get("exp").clone() or JsonValue.Null).as_int() or 0) | expect_equal(1000)?
+	doc := (expect_ok(verify_token(stamp, secret, JwtCheck(at: 5)))?)
+	expect_equal((doc.get("exp").clone() or JsonValue.Null).as_int() or 0, 1000)?
 }
 
 type Timed {
@@ -201,53 +229,66 @@ type Audience {
 
 test "verify checks nbf and audience claims" {
 	secret := "secret".to_bytes()
-	later := (sign_token(Timed(nbf: 100, aud: ["a", "b"]), secret) | expect_ok?)
+	later := (expect_ok(sign_token(Timed(nbf: 100, aud: ["a", "b"]), secret))?)
 	(
-		(
-			failure(verify_token[Timed](later, secret, JwtCheck(at: 50)))?
-		) | expect_equal(Error("jwt: token not yet valid", kind: "EBADMSG"))?
+		expect_equal(
+			failure(verify_token[Timed](later, secret, JwtCheck(at: 50)))?,
+			Error("jwt: token not yet valid", kind: "EBADMSG"),
+		)?
 	)
 	(
-		(
-			verify_token[Timed](
-				later,
-				secret,
-				JwtCheck(at: 100, audience: "b"),
-			) | expect_ok?
-		).nbf | expect_equal(100)?
+		expect_equal(
+			(
+				expect_ok(
+					verify_token[Timed](
+						later,
+						secret,
+						JwtCheck(at: 100, audience: "b"),
+					)
+				)?
+			).nbf,
+			100,
+		)?
 	)
 	(
-		(
+		expect_equal(
 			failure(
 				verify_token[Timed](
 					later,
 					secret,
 					JwtCheck(at: 100, audience: "c"),
 				)
-			)?
-		) | expect_equal(Error("jwt: wrong audience", kind: "EBADMSG"))?
+			)?,
+			Error("jwt: wrong audience", kind: "EBADMSG"),
+		)?
 	)
 
-	single := (sign_token(Audience(aud: "a"), secret) | expect_ok?)
+	single := (expect_ok(sign_token(Audience(aud: "a"), secret))?)
 	(
-		(
-			verify_token[Audience](
-				single,
-				secret,
-				JwtCheck(audience: "a"),
-			) | expect_ok?
-		).aud | expect_equal("a")?
+		expect_equal(
+			(
+				expect_ok(
+					verify_token[Audience](
+						single,
+						secret,
+						JwtCheck(audience: "a"),
+					)
+				)?
+			).aud,
+			"a",
+		)?
 	)
 	(
-		(
+		expect_equal(
 			failure(
 				verify_token[Audience](
 					single,
 					secret,
 					JwtCheck(audience: "b"),
 				)
-			)?
-		) | expect_equal(Error("jwt: wrong audience", kind: "EBADMSG"))?
+			)?,
+			Error("jwt: wrong audience", kind: "EBADMSG"),
+		)?
 	)
 }
 
@@ -260,32 +301,44 @@ test "verify rejects registered claims of the wrong type" {
 	]
 
 	for text in cases {
-		claims := (parse(text) | expect_ok?)
-		token := (sign_token(claims, secret) | expect_ok?)
+		claims := (expect_ok(parse(text))?)
+		token := (expect_ok(sign_token(claims, secret))?)
 		outcome := verify_token(token, secret, JwtCheck(at: 100, audience: "wanted"))
 		expect_equal(outcome.err().kind, "EBADMSG")?
 	}
 
 	nbf := (
-		sign_token(
-			(parse("{\"nbf\":\"tomorrow\"}") | expect_ok?),
-			secret,
-		) | expect_ok?
+		expect_ok(
+			sign_token(
+				(expect_ok(parse("{\"nbf\":\"tomorrow\"}"))?),
+				secret,
+			)
+		)?
 	)
-	(failure(verify_token(nbf, secret, JwtCheck(at: 100)))?) | expect_equal(wrong)?
+	expect_equal(failure(verify_token(nbf, secret, JwtCheck(at: 100)))?, wrong)?
 
 	fine := (
-		sign_token(
-			(parse("{\"aud\":[\"wanted\"],\"exp\":200}") | expect_ok?),
-			secret,
-		) | expect_ok?
+		expect_ok(
+			sign_token(
+				(
+					expect_ok(
+						parse(
+							"{\"aud\":[\"wanted\"],\"exp\":200}"
+						)
+					)?
+				),
+				secret,
+			)
+		)?
 	)
 	void (
-		verify_token(
-			fine,
-			secret,
-			JwtCheck(at: 100, audience: "wanted"),
-		) | expect_ok?
+		expect_ok(
+			verify_token(
+				fine,
+				secret,
+				JwtCheck(at: 100, audience: "wanted"),
+			)
+		)?
 	)
 }
 
@@ -306,9 +359,11 @@ test "verify rejects signed payloads that are not claim objects" {
 	]
 	for token in tokens {
 		(
-			(failure(verify_token(token, secret, JwtCheck(at: 100)))?)
-			| expect_equal(
-				Error("jwt: claims must be an object", kind: "EBADMSG")
+			expect_equal(
+				failure(
+					verify_token(token, secret, JwtCheck(at: 100))
+				)?,
+				Error("jwt: claims must be an object", kind: "EBADMSG"),
 			)?
 		)
 	}
@@ -320,16 +375,18 @@ test "claim object validation applies before typed payload decoding" {
 	number_token := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.NDI.DpSBf8asYLjZ8f-FNmbOgcAqnUgtEhVlF7yfz6fkGEo"
 	array_token := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.W10.ny0W7Pkele2S9JjQz1pcPuE-7_Jrt2VBqPEO1UnPyQg"
 	invalid := Error("jwt: claims must be an object", kind: "EBADMSG")
-	(failure(verify_token[Int?](null_token, secret))?) | expect_equal(invalid)?
-	(failure(verify_token[Int](number_token, secret))?) | expect_equal(invalid)?
-	(failure(verify_token[List[Int]](array_token, secret))?) | expect_equal(invalid)?
+	expect_equal(failure(verify_token[Int?](null_token, secret))?, invalid)?
+	expect_equal(failure(verify_token[Int](number_token, secret))?, invalid)?
+	expect_equal(failure(verify_token[List[Int]](array_token, secret))?, invalid)?
 }
 
 test "claim object validation follows signature verification" {
 	token := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.bnVsbA.7DWrkJHEM03NP-M-9zlpZJ3Ud49InV9BpM_GlfnVpfM"
 	(
-		(failure(verify_token(token, "other".to_bytes()))?)
-		| expect_equal(Error("jwt: bad signature", kind: "EBADMSG"))?
+		expect_equal(
+			failure(verify_token(token, "other".to_bytes()))?,
+			Error("jwt: bad signature", kind: "EBADMSG"),
+		)?
 	)
 }
 
@@ -337,87 +394,103 @@ test "verify accepts empty claim objects and nested values" {
 	secret := "secret".to_bytes()
 	empty := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.t-IDcSemACt8x4iTMCda8Yhe3iZaWbvV5XKSTbuAn0M"
 	nested := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuZXN0ZWQiOltdLCJhY3RpdmUiOnRydWV9.mgN1ikVmpILfLmGzXL3xy4bWgwTvpDt52bslkrtkIjM"
-	claims := (verify_token(empty, secret) | expect_ok?)
+	claims := (expect_ok(verify_token(empty, secret))?)
 	expect_true(claims.as_map() != null)?
-	(
-		(claims.as_map() or panic("called get() on null")).length()
-		| expect_equal(0)?
-	)
+	(expect_equal((claims.as_map() or panic("called get() on null")).length(), 0)?)
 
-	rich := (verify_token(nested, secret) | expect_ok?)
+	rich := (expect_ok(verify_token(nested, secret))?)
 	(
-		(
+		expect_equal(
 			(
 				rich.get("active")
 				or panic("called get() on null")
-			).as_bool()
-			or panic("called get() on null")
-		) | expect_equal(true)?
+			).as_bool() or panic("called get() on null"),
+			true,
+		)?
 	)
 	(
-		(
+		expect_equal(
 			(
-				rich.get("nested")
+				(
+					rich.get("nested")
+					or panic("called get() on null")
+				).as_list()
 				or panic("called get() on null")
-			).as_list()
-			or panic("called get() on null")
-		).length() | expect_equal(0)?
+			).length(),
+			0,
+		)?
 	)
 }
 
 test "rs256 signs with a private key and verifies with the public key" {
-	private := (rsa_generate(2048) | expect_ok?)
-	public := (public_key_der(private) | expect_ok?)
-	token := (sign_token(session(1900000000), private, JwtAlgorithm.Rs256) | expect_ok?)
+	private := (expect_ok(rsa_generate(2048))?)
+	public := (expect_ok(public_key_der(private))?)
+	token := (expect_ok(sign_token(session(1900000000), private, JwtAlgorithm.Rs256))?)
 	check := JwtCheck(algorithm: JwtAlgorithm.Rs256)
-	(verify_token[Session](token, public, check) | expect_ok?).sub | expect_equal("42")?
+	expect_equal((expect_ok(verify_token[Session](token, public, check))?).sub, "42")?
 
-	other := (public_key_der((rsa_generate(2048) | expect_ok?)) | expect_ok?)
+	other := (expect_ok(public_key_der((expect_ok(rsa_generate(2048))?)))?)
 	(
-		(failure(verify_token[Session](token, other, check))?) | expect_equal(
-			Error("jwt: bad signature", kind: "EBADMSG")
+		expect_equal(
+			failure(verify_token[Session](token, other, check))?,
+			Error("jwt: bad signature", kind: "EBADMSG"),
 		)?
 	)
 }
 
 test "es256 signatures are raw 64 bytes and verify" {
-	private := (ec_generate(Curve.P256) | expect_ok?)
-	public := (public_key_der(private) | expect_ok?)
+	private := (expect_ok(ec_generate(Curve.P256))?)
+	public := (expect_ok(public_key_der(private))?)
 	check := JwtCheck(algorithm: JwtAlgorithm.Es256)
 
 	for round in 0..20 {
 		token := (
-			sign_token(
-				session(1900000000 + round),
-				private,
-				JwtAlgorithm.Es256,
-			) | expect_ok?
+			expect_ok(
+				sign_token(
+					session(1900000000 + round),
+					private,
+					JwtAlgorithm.Es256,
+				)
+			)?
 		)
-		token.split(".")[2].length() | expect_equal(86)?
+		expect_equal(token.split(".")[2].length(), 86)?
 		(
-			(verify_token[Session](token, public, check) | expect_ok?).exp
-			| expect_equal(1900000000 + round)?
+			expect_equal(
+				(
+					expect_ok(
+						verify_token[Session](
+							token,
+							public,
+							check,
+						)
+					)?
+				).exp,
+				1900000000 + round,
+			)?
 		)
 	}
 
-	token := (sign_token(session(1), private, JwtAlgorithm.Es256) | expect_ok?)
-	other := (public_key_der((ec_generate(Curve.P256) | expect_ok?)) | expect_ok?)
+	token := (expect_ok(sign_token(session(1), private, JwtAlgorithm.Es256))?)
+	other := (expect_ok(public_key_der((expect_ok(ec_generate(Curve.P256))?)))?)
 	(
-		(failure(verify_token[Session](token, other, check))?) | expect_equal(
-			Error("jwt: bad signature", kind: "EBADMSG")
+		expect_equal(
+			failure(verify_token[Session](token, other, check))?,
+			Error("jwt: bad signature", kind: "EBADMSG"),
 		)?
 	)
 }
 
 test "eddsa signs with a seed and verifies with the public key" {
-	seed := (random_bytes(32) | expect_ok?)
-	public := (public_key(seed) | expect_ok?)
+	seed := (expect_ok(random_bytes(32))?)
+	public := (expect_ok(public_key(seed))?)
 	check := JwtCheck(algorithm: JwtAlgorithm.EdDsa)
-	token := (sign_token(session(1900000000), seed, JwtAlgorithm.EdDsa) | expect_ok?)
-	(verify_token[Session](token, public, check) | expect_ok?).sub | expect_equal("42")?
+	token := (expect_ok(sign_token(session(1900000000), seed, JwtAlgorithm.EdDsa))?)
+	expect_equal((expect_ok(verify_token[Session](token, public, check))?).sub, "42")?
 	(
-		(failure(verify_token[Session](token, public, JwtCheck()))?)
-		| expect_equal(Error("jwt: wrong algorithm", kind: "EBADMSG"))?
+		expect_equal(
+			failure(verify_token[Session](token, public, JwtCheck()))?,
+			Error("jwt: wrong algorithm", kind: "EBADMSG"),
+		)?
 	)
 }
 
@@ -425,7 +498,7 @@ test "sign returns InvalidKey for a key that does not fit" {
 	result := sign_token(session(1), "short".to_bytes(), JwtAlgorithm.EdDsa)
 	if _ := result { return fail("accepted") }
 
-	result | expect_equal(error(Error("jwt: invalid key", kind: "EINVAL")))?
+	expect_equal(result, error(Error("jwt: invalid key", kind: "EINVAL")))?
 }
 
 test "sign names the claims when they cannot be encoded" {
@@ -436,13 +509,14 @@ test "sign names the claims when they cannot be encoded" {
 	if _ := result { return fail("accepted") }
 
 	(
-		result | expect_equal(
+		expect_equal(
+			result,
 			error(
 				Error(
 					"jwt: claims cannot be encoded as JSON",
 					kind: "EINVAL",
 				)
-			)
+			),
 		)?
 	)
 }
@@ -477,12 +551,12 @@ test "verify rejects unsupported and malformed critical headers" {
 	]
 	for token in tokens {
 		(
-			(failure(verify_token(token, secret))?)
-			| expect_equal(
+			expect_equal(
+				failure(verify_token(token, secret))?,
 				Error(
 					"jwt: unsupported critical header",
 					kind: "EBADMSG",
-				)
+				),
 			)?
 		)
 	}
@@ -506,12 +580,12 @@ test "verify rejects unencoded and malformed payload encoding headers" {
 	]
 	for token in tokens {
 		(
-			(failure(verify_token(token, secret))?)
-			| expect_equal(
+			expect_equal(
+				failure(verify_token(token, secret))?,
 				Error(
 					"jwt: unsupported payload encoding",
 					kind: "EBADMSG",
-				)
+				),
 			)?
 		)
 	}
@@ -531,19 +605,14 @@ test "verify keeps unknown noncritical and default encoding headers" {
 	]
 
 	for token in tokens {
-		claims := (verify_token(token, secret) | expect_ok?)
+		claims := (expect_ok(verify_token(token, secret))?)
 		expect_true(claims.as_map() != null)?
+		(expect_equal((claims.as_map() or panic("called get() on null")).length(), 0)?)
 		(
-			(
-				claims.as_map()
-				or panic("called get() on null")
-			).length()
-			| expect_equal(0)?
-		)
-		(
-			(
-				failure(verify_token(token, "other".to_bytes()))?
-			) | expect_equal(Error("jwt: bad signature", kind: "EBADMSG"))?
+			expect_equal(
+				failure(verify_token(token, "other".to_bytes()))?,
+				Error("jwt: bad signature", kind: "EBADMSG"),
+			)?
 		)
 	}
 }
@@ -551,16 +620,16 @@ test "verify keeps unknown noncritical and default encoding headers" {
 test "configured algorithm validation precedes unsupported headers" {
 	token := "eyJhbGciOiJIUzI1NiIsImNyaXQiOlsiZXhhbXBsZSJdLCJleGFtcGxlIjp0cnVlfQ.e30.a2vMv_4PubTvFXgyFiBLVpBZSgLLXqx2FsNpqa0WU7k"
 	(
-		(
+		expect_equal(
 			failure(
 				verify_token(
 					token,
 					"secret".to_bytes(),
 					JwtCheck(algorithm: JwtAlgorithm.Hs512),
 				)
-			)?
-		)
-		| expect_equal(Error("jwt: wrong algorithm", kind: "EBADMSG"))?
+			)?,
+			Error("jwt: wrong algorithm", kind: "EBADMSG"),
+		)?
 	)
 }
 
@@ -583,8 +652,10 @@ test "verify rejects missing and nonstring algorithm names" {
 	]
 	for token in tokens {
 		(
-			(failure(verify_token(token, "secret".to_bytes()))?)
-			| expect_equal(Error("jwt: wrong algorithm", kind: "EBADMSG"))?
+			expect_equal(
+				failure(verify_token(token, "secret".to_bytes()))?,
+				Error("jwt: wrong algorithm", kind: "EBADMSG"),
+			)?
 		)
 	}
 }
@@ -604,16 +675,18 @@ fn expect_date_order(number String, at, order Int) Void! {
 
 	if order <= 0 {
 		(
-			(failure(verify_token(exp, secret, check))?)
-			| expect_equal(Error("jwt: token expired", kind: "EBADMSG"))?
+			expect_equal(
+				failure(verify_token(exp, secret, check))?,
+				Error("jwt: token expired", kind: "EBADMSG"),
+			)?
 		)
 		void verify_token(nbf, secret, check)?
 	} else {
 		void verify_token(exp, secret, check)?
 		(
-			(failure(verify_token(nbf, secret, check))?)
-			| expect_equal(
-				Error("jwt: token not yet valid", kind: "EBADMSG")
+			expect_equal(
+				failure(verify_token(nbf, secret, check))?,
+				Error("jwt: token not yet valid", kind: "EBADMSG"),
 			)?
 		)
 	}
@@ -678,7 +751,7 @@ test "numeric date leeway is exact across Int boundaries" {
 
 	exp_limit := dated_token("exp", "18446744073709551615")?
 	(
-		(
+		expect_equal(
 			failure(
 				verify_token(
 					exp_limit,
@@ -688,9 +761,9 @@ test "numeric date leeway is exact across Int boundaries" {
 						leeway: -9223372036854775808,
 					),
 				)
-			)?
-		)
-		| expect_equal(Error("jwt: token expired", kind: "EBADMSG"))?
+			)?,
+			Error("jwt: token expired", kind: "EBADMSG"),
+		)?
 	)
 
 	exp_later := dated_token("exp", "18446744073709551615.0000001")?
@@ -709,7 +782,7 @@ test "numeric date leeway is exact across Int boundaries" {
 
 	nbf_later := dated_token("nbf", "-18446744073709551615.9999999")?
 	(
-		(
+		expect_equal(
 			failure(
 				verify_token(
 					nbf_later,
@@ -719,15 +792,15 @@ test "numeric date leeway is exact across Int boundaries" {
 						leeway: -9223372036854775808,
 					),
 				)
-			)?
-		)
-		| expect_equal(Error("jwt: token not yet valid", kind: "EBADMSG"))?
+			)?,
+			Error("jwt: token not yet valid", kind: "EBADMSG"),
+		)?
 	)
 
 	// Positive leeway can also put the boundary outside Int.
 	exp_early := dated_token("exp", "-18446744073709551615")?
 	(
-		(
+		expect_equal(
 			failure(
 				verify_token(
 					exp_early,
@@ -737,9 +810,9 @@ test "numeric date leeway is exact across Int boundaries" {
 						leeway: 9223372036854775807,
 					),
 				)
-			)?
-		)
-		| expect_equal(Error("jwt: token expired", kind: "EBADMSG"))?
+			)?,
+			Error("jwt: token expired", kind: "EBADMSG"),
+		)?
 	)
 
 	nbf_late := dated_token("nbf", "18446744073709551614")?
@@ -753,8 +826,12 @@ test "numeric date leeway is exact across Int boundaries" {
 test "numeric date validation still follows signature verification" {
 	token := dated_token("nbf", "1e999999999999999999999")?
 	(
-		(failure(verify_token(token, "other".to_bytes(), JwtCheck(at: 0)))?)
-		| expect_equal(Error("jwt: bad signature", kind: "EBADMSG"))?
+		expect_equal(
+			failure(
+				verify_token(token, "other".to_bytes(), JwtCheck(at: 0))
+			)?,
+			Error("jwt: bad signature", kind: "EBADMSG"),
+		)?
 	)
 }
 // expect-exit: 0

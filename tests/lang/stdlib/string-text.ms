@@ -3,72 +3,81 @@
 import expect_equal, expect_true from "@std/test/test.ms"
 
 test "string text helpers" {
-	"  a b\t c ".fields() | expect_equal(["a", "b", "c"])?
-	"hello wORLD".title() | expect_equal("Hello World")?
-	"xxabcxx".trim_chars("x") | expect_equal("abc")?
-	"a,b,c".split_after(",") | expect_equal(["a,", "b,", "c"])?
-	"Straße".equal_fold("STRASSE") | expect_equal(true)?
-	"ı".equal_fold("I") | expect_equal(true)?
-	"banana".count("an") | expect_equal(2)?
-	"a<b>".replace_each({"<": "&lt;", ">": "&gt;"}) | expect_equal("a&lt;b&gt;")?
-	"".fields() | expect_equal(List[String]())?
-	"a\u{a0}b".fields() | expect_equal(["a", "b"])?
-	"a1b22c".fields_by(c => c >= "0" and c <= "9") | expect_equal(["a", "b", "c"])?
-	"1a22bc3".fields_by(c => c >= "0" and c <= "9") | expect_equal(["a", "bc"])?
-	"123".fields_by(c => c >= "0" and c <= "9") | expect_equal(List[String]())?
-	"".fields_by(c => c == " ") | expect_equal(List[String]())?
-	"é 1éé  x".fields_by(c => c == " ") | expect_equal(["é", "1éé", "x"])?
-	"aaa".count("") | expect_equal(4)?
-	"aaaa".count("aa") | expect_equal(2)?
-	"héllo".trim_start_chars("hé") | expect_equal("llo")?
-	"abc".trim_end_chars("cb") | expect_equal("a")?
-	"abc".contains_any("xyc") | expect_equal(true)?
-	"héllo".index_any("lo") | expect_equal(3)?
-	"abc".index_any("") | expect_equal(null)?
-	"ab".split_after("") | expect_equal(["a", "b"])?
-	"a,b,".split_after(",") | expect_equal(["a,", "b,"])?
-	"élan vital".capitalize() | expect_equal("Élan vital")?
-	"it's a dog".title() | expect_equal("It's A Dog")?
-	"a1b".map_chars(c => if c == "1" { "" } else { c.upper() }) | expect_equal("AB")?
-	"héllo".find_char(c => c == "l") | expect_equal(3)?
-	"aaa".replace_each({"aa": "b", "a": "c"}) | expect_equal("bc")?
-	"x".replace_each(Map[String, String]()) | expect_equal("x")?
+	expect_equal("  a b\t c ".fields(), ["a", "b", "c"])?
+	expect_equal("hello wORLD".title(), "Hello World")?
+	expect_equal("xxabcxx".trim_chars("x"), "abc")?
+	expect_equal("a,b,c".split_after(","), ["a,", "b,", "c"])?
+	expect_equal("Straße".equal_fold("STRASSE"), true)?
+	expect_equal("ı".equal_fold("I"), true)?
+	expect_equal("banana".count("an"), 2)?
+	expect_equal("a<b>".replace_each({"<": "&lt;", ">": "&gt;"}), "a&lt;b&gt;")?
+	expect_equal("".fields(), List[String]())?
+	expect_equal("a\u{a0}b".fields(), ["a", "b"])?
+	expect_equal("a1b22c".fields_by(c => c >= "0" and c <= "9"), ["a", "b", "c"])?
+	expect_equal("1a22bc3".fields_by(c => c >= "0" and c <= "9"), ["a", "bc"])?
+	expect_equal("123".fields_by(c => c >= "0" and c <= "9"), List[String]())?
+	expect_equal("".fields_by(c => c == " "), List[String]())?
+	expect_equal("é 1éé  x".fields_by(c => c == " "), ["é", "1éé", "x"])?
+	expect_equal("aaa".count(""), 4)?
+	expect_equal("aaaa".count("aa"), 2)?
+	expect_equal("héllo".trim_start_chars("hé"), "llo")?
+	expect_equal("abc".trim_end_chars("cb"), "a")?
+	expect_equal("abc".contains_any("xyc"), true)?
+	expect_equal("héllo".index_any("lo"), 3)?
+	expect_equal("abc".index_any(""), null)?
+	expect_equal("ab".split_after(""), ["a", "b"])?
+	expect_equal("a,b,".split_after(","), ["a,", "b,"])?
+	expect_equal("élan vital".capitalize(), "Élan vital")?
+	expect_equal("it's a dog".title(), "It's A Dog")?
+	expect_equal("a1b".map_chars(c => if c == "1" { "" } else { c.upper() }), "AB")?
+	expect_equal("héllo".find_char(c => c == "l"), 3)?
+	expect_equal("aaa".replace_each({"aa": "b", "a": "c"}), "bc")?
+	expect_equal("x".replace_each(Map[String, String]()), "x")?
 }
 
 test "replace_each without replacements preserves exact text" {
 	pairs := Map[String, String]()
 
 	for text in ["", "a", "héllo 🦀", "a\u{0}b", "e\u{301}"] {
-		text.replace_each(pairs) | expect_equal(text)?
-		text.replace_each({"": "ignored"}) | expect_equal(text)?
+		expect_equal(text.replace_each(pairs), text)?
+		expect_equal(text.replace_each({"": "ignored"}), text)?
 	}
 
 	var source = "héllo 🦀"
 	copied := source.replace_each(pairs)
 	source = "changed"
-	copied | expect_equal("héllo 🦀")?
-	source | expect_equal("changed")?
-	pairs.is_empty() | expect_equal(true)?
-	"".replace_each({"a": "b"}) | expect_equal("")?
-	"🦀é🦀".replace_each({"🦀": "x", "é": "y"}) | expect_equal("xyx")?
-	"ab".replace_each({"a": "ab"}) | expect_equal("abb")?
+	expect_equal(copied, "héllo 🦀")?
+	expect_equal(source, "changed")?
+	expect_equal(pairs.is_empty(), true)?
+	expect_equal("".replace_each({"a": "b"}), "")?
+	expect_equal("🦀é🦀".replace_each({"🦀": "x", "é": "y"}), "xyx")?
+	expect_equal("ab".replace_each({"a": "ab"}), "abb")?
 }
 
 test "replace_each scans bytes with map order, multibyte keys and unmatched runs" {
-	"a&b<c>\"d'e".replace_each(
-		{"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"}
-	) | expect_equal("a&amp;b&lt;c&gt;&quot;d&#39;e")?
-	"abcabc".replace_each({"abd": "x", "ab": "y", "c": "z"}) | expect_equal("yzyz")?
-	"ab".replace_each({"a": "1", "ab": "2"}) | expect_equal("1b")?
-	"ab".replace_each({"ab": "2", "a": "1"}) | expect_equal("2")?
-	"aé🦀é".replace_each({"é": "e", "🦀": "crab", "": "x"}) | expect_equal("aecrabe")?
-	"ééa".replace_each({"éa": "!"}) | expect_equal("é!")?
-	"aaa".replace_each({"aaaa": "x"}) | expect_equal("aaa")?
-	"tail a".replace_each({"a": "b"}) | expect_equal("tbil b")?
+	expect_equal(
+		"a&b<c>\"d'e".replace_each(
+			{
+				"&": "&amp;",
+				"<": "&lt;",
+				">": "&gt;",
+				"\"": "&quot;",
+				"'": "&#39;"
+			}
+		),
+		"a&amp;b&lt;c&gt;&quot;d&#39;e",
+	)?
+	expect_equal("abcabc".replace_each({"abd": "x", "ab": "y", "c": "z"}), "yzyz")?
+	expect_equal("ab".replace_each({"a": "1", "ab": "2"}), "1b")?
+	expect_equal("ab".replace_each({"ab": "2", "a": "1"}), "2")?
+	expect_equal("aé🦀é".replace_each({"é": "e", "🦀": "crab", "": "x"}), "aecrabe")?
+	expect_equal("ééa".replace_each({"éa": "!"}), "é!")?
+	expect_equal("aaa".replace_each({"aaaa": "x"}), "aaa")?
+	expect_equal("tail a".replace_each({"a": "b"}), "tbil b")?
 }
 
 // The reference walks every scalar, so it shares nothing with the windowed scans.
-fn reference_start(text String, set String) Int {
+fn reference_start(text, set String) Int {
 	var count = 0
 
 	for c in text.chars() {
@@ -80,7 +89,7 @@ fn reference_start(text String, set String) Int {
 	return count
 }
 
-fn reference_end(text String, set String) Int {
+fn reference_end(text, set String) Int {
 	cs := text.chars()
 	var n = text.length()
 	var i = cs.length()
@@ -167,16 +176,20 @@ test "slice bounds from the end agree with the same bounds from the start on non
 }
 
 test "character-set trims cover each end, non-ASCII sets, empty sets and whole-text trims" {
-	"éxé—a—é".trim_chars("é—x") | expect_equal("a")?
-	"  éa  é".trim_start_chars(" é") | expect_equal("a  é")?
-	"é  aé  ".trim_end_chars(" é") | expect_equal("é  a")?
-	"abc".trim_chars("") | expect_equal("abc")?
-	"aaaa".trim_chars("a") | expect_equal("")?
-	"".trim_end_chars("a") | expect_equal("")?
-	"a😀b😀".trim_end_chars("😀") | expect_equal("a😀b")?
+	expect_equal("éxé—a—é".trim_chars("é—x"), "a")?
+	expect_equal("  éa  é".trim_start_chars(" é"), "a  é")?
+	expect_equal("é  aé  ".trim_end_chars(" é"), "é  a")?
+	expect_equal("abc".trim_chars(""), "abc")?
+	expect_equal("aaaa".trim_chars("a"), "")?
+	expect_equal("".trim_end_chars("a"), "")?
+	expect_equal("a😀b😀".trim_end_chars("😀"), "a😀b")?
 	(
-		("x".repeat(100000) + "é" + "y".repeat(100000)).trim_chars("xy")
-		| expect_equal("é")?
+		expect_equal(
+			("x".repeat(100000) + "é" + "y".repeat(100000)).trim_chars(
+				"xy"
+			),
+			"é",
+		)?
 	)
 }
 // expect-exit: 0

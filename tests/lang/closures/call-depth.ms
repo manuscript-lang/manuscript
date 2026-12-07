@@ -4,8 +4,7 @@
 import expect_equal from "@std/test/test.ms"
 
 type Walker {
-	step Int
-	limit Int
+	step, limit Int
 }
 
 interface Walk {
@@ -19,7 +18,7 @@ fn Walker.walk(n Int) Int {
 	return 1 + self.walk(n: n + self.step)
 }
 
-fn bounded(n Int, limit Int) Int {
+fn bounded(n, limit Int) Int {
 	if n == limit {
 		return 0
 	}
@@ -27,11 +26,11 @@ fn bounded(n Int, limit Int) Int {
 }
 
 test "recursion below the limit runs normally" {
-	(bounded(n: 0, limit: 100000) - 100000) | expect_equal(0)?
+	expect_equal(bounded(n: 0, limit: 100000) - 100000, 0)?
 }
 
 test "method recursion below the limit runs normally" {
-	(Walker(step: 1, limit: 100000).walk(n: 0) - 100000) | expect_equal(0)?
+	expect_equal(Walker(step: 1, limit: 100000).walk(n: 0) - 100000, 0)?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

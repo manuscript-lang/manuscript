@@ -13,14 +13,14 @@ fn upper(chunk Bytes) Bytes {
 }
 
 test "flows compose stream transforms" {
-	temporary := temporary("manuscript-streams-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-streams-"))?
 	path := f"{temporary.path()}/pipeline.bin"
-	var output = open(path, OpenMode.Write, OpenOptions(permissions: 420)) | expect_ok?
+	var output = expect_ok(open(path, OpenMode.Write, OpenOptions(permissions: 420)))?
 	source := from_bytes("hello world".to_bytes(), 4)
 	copied := copy(map(source, upper), output.writer()?)?
 	output.close()?
 	expect_equal(copied, 3)?
-	expect_equal((read_file(path: path).wait() | expect_ok?), "HELLO WORLD".to_bytes())?
+	expect_equal((expect_ok(read_file(path: path).wait())?), "HELLO WORLD".to_bytes())?
 }
 
 test "from_list and collect bridge lists and streams" {

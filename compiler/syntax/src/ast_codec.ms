@@ -1,7 +1,8 @@
-// Pure compact binary `.msmod` codec for parsed per-file `Ast` values.
-// Format: "MSMA" + version(u32 LE) + ULEB128 SoA columns + sorted span maps + 8-byte
+// Pure compact binary `.msmod` v3 codec for parsed per-file `Ast` values.
+// Format: "MSMA" + version(u32 LE = 3) + graph header (`has_diags`, verbatim
+// `import_paths`, `intrinsic_specs`) + ULEB128 SoA columns + sorted span maps + 8-byte
 // SHA-256 integrity trailer. `file_id` is omitted from spans on disk and stamped
-// directly during `decode_ast`, so a cached `.msmod` is reusable across any module
+// directly during decoding, so a cached `.msmod` is reusable across any module
 // ordering.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
@@ -11,8 +12,22 @@ import (
 	DiagNote, Diagnostic, Span, span_none, string_table_new from "./span.ms",
 )
 
-export AST_CODEC_VERSION UInt32 := 2
+export AST_CODEC_VERSION UInt32 := 3
 AST_TRAILER_LEN Int := 8
+
+// Lightweight graph header stored at the front of a `.msmod` v3 file so warm
+// `.mslink` builds can construct the module graph without decoding the AST body.
+export type AstHeader {
+	has_diags Bool = false
+	import_paths List[String] = []
+	intrinsic_specs List[String] = []
+	body_offset Int = 0
+}
+
+export type DecodedAst {
+	header AstHeader
+	ast Ast
+}
 
 fn put_vu32(var b BytesBuilder, val UInt32) Void {
 	var v = val.to_int()
@@ -54,6 +69,11 @@ fn put_str(var b BytesBuilder, s String) Void {
 	b.append_bytes(raw)
 }
 
+fn put_str_list(var b BytesBuilder, xs List[String]) Void {
+	put_vu32(b, xs.length().to_uint32() or 0)
+	for x in xs { put_str(b, x) }
+}
+
 fn put_u32_list(var b BytesBuilder, xs List[UInt32]) Void {
 	put_vu32(b, xs.length().to_uint32() or 0)
 	for x in xs { put_vu32(b, x) }
@@ -72,12 +92,16 @@ fn put_span_map(var b BytesBuilder, m Map[UInt32, Span]) Void {
 	}
 }
 
-// Encodes `ast` deterministically into an uncompressed binary `.msmod` payload with a
-// trailing 8-byte SHA-256 integrity checksum.
-export fn encode_ast(ast Ast) Bytes {
+// Encodes `ast` deterministically into an uncompressed binary `.msmod` v3 payload
+// prefixed with its graph header (`has_diags`, verbatim `import_paths`, and
+// caller-supplied `intrinsic_specs`) and followed by an 8-byte SHA-256 trailer.
+export fn encode_ast(ast Ast, intrinsic_specs List[String] = []) Bytes {
 	var b = BytesBuilder()
 	b.append_bytes("MSMA".view_bytes())
 	b.append_uint32_le(AST_CODEC_VERSION)
+	b.append(if ast.diags.is_empty() { 0 } else { 1 })
+	put_str_list(b, ast.import_paths())
+	put_str_list(b, intrinsic_specs)
 
 	nc := ast.tags.length()
 	put_vu32(b, nc.to_uint32() or 0)
@@ -355,17 +379,41 @@ fn get_span_map(data Bytes, var r AstReader, file_id UInt32) Map[UInt32, Span] {
 	return out
 }
 
-// Decodes a binary `.msmod` payload into an `Ast` stamped with `file_id`, or returns
-// `null` if the payload is truncated, checksum-mismatched, version-mismatched, or
-// structurally invalid.
-export fn decode_ast(raw Bytes, file_id UInt32) Ast? {
-	if raw.length() < 9 + AST_TRAILER_LEN { return null }
+fn get_str_list(data Bytes, var r AstReader) List[String] {
+	n := get_vu32(data, r).to_int()
+
+	if not r.ok or not rem_allows(data, r, n, 1) {
+		r.ok = false
+		return []
+	}
+
+	var out = List[String](reserve: n)
+
+	for _i in 0..n {
+		s := get_str(data, r)
+		if not r.ok { return [] }
+
+		out.append(s)
+	}
+
+	return out
+}
+
+// Verifies magic, `.msmod` v3 version, and the trailing 8-byte SHA-256 checksum, then
+// decodes only the leading graph header (`has_diags`, `import_paths`,
+// `intrinsic_specs`, and `body_offset`) without decoding the AST body.
+export fn decode_ast_header(raw Bytes) AstHeader? {
+	if raw.length() < 12 + AST_TRAILER_LEN { return null }
 	if (raw.get(0) != 77 or raw.get(1) != 83 or raw.get(2) != 77 or raw.get(3) != 65) {
 		return null
 	}
 
 	payload_len := raw.length() - AST_TRAILER_LEN
 	data := raw.view(0, payload_len)
+	var r = AstReader(at: 4, ok: true)
+	ver := get_u32_le(data, r)
+	if not r.ok or ver != AST_CODEC_VERSION { return null }
+
 	expected_digest := sha256(data)
 	for i in 0..AST_TRAILER_LEN {
 		if raw.get(
@@ -373,10 +421,34 @@ export fn decode_ast(raw Bytes, file_id UInt32) Ast? {
 		) != expected_digest.get(i) { return null }
 	}
 
-	var r = AstReader(at: 4, ok: true)
-	ver := get_u32_le(data, r)
-	if not r.ok or ver != AST_CODEC_VERSION { return null }
+	has_diags_byte := get_u8(data, r).to_int()
+	if not r.ok or has_diags_byte > 1 { return null }
 
+	import_paths := get_str_list(data, r)
+	if not r.ok { return null }
+
+	intrinsic_specs := get_str_list(data, r)
+	if not r.ok or r.at >= payload_len { return null }
+
+	return AstHeader(
+		has_diags: has_diags_byte == 1,
+		import_paths: import_paths,
+		intrinsic_specs: intrinsic_specs,
+		body_offset: r.at,
+	)
+}
+
+// Decodes the AST body from a `.msmod` v3 payload whose magic, version, and SHA-256
+// trailer were already verified by `decode_ast_header`, avoiding a redundant SHA-256
+// pass on `.mslink` misses.
+export fn decode_ast_verified(raw Bytes, file_id UInt32, header AstHeader) Ast? {
+	if raw.length() < 12 + AST_TRAILER_LEN { return null }
+
+	payload_len := raw.length() - AST_TRAILER_LEN
+	if header.body_offset < 11 or header.body_offset >= payload_len { return null }
+
+	data := raw.view(0, payload_len)
+	var r = AstReader(at: header.body_offset, ok: true)
 	nc := get_vu32(data, r).to_int()
 	if nc < 1 or not rem_allows(data, r, nc, 3) { return null }
 
@@ -547,6 +619,7 @@ export fn decode_ast(raw Bytes, file_id UInt32) Ast? {
 	) {
 		return null
 	}
+	if (not diags.is_empty()) != header.has_diags { return null }
 
 	for d in decls {
 		if d.to_int() >= nc { return null }
@@ -584,4 +657,25 @@ export fn decode_ast(raw Bytes, file_id UInt32) Ast? {
 		receiver_arg_decls: receiver_arg_decls,
 		receiver_arg_nodes: receiver_arg_nodes,
 	)
+}
+
+// Verifies and decodes both the `.msmod` v3 header and `Ast` in a single SHA-256 pass.
+export fn decode_ast_with_header(raw Bytes, file_id UInt32) DecodedAst? {
+	header := decode_ast_header(raw)
+	if header == null { return null }
+
+	ast := decode_ast_verified(raw, file_id, header)
+	if ast == null { return null }
+
+	return DecodedAst(header: header, ast: ast)
+}
+
+// Decodes a binary `.msmod` payload into an `Ast` stamped with `file_id`, or returns
+// `null` if the payload is truncated, checksum-mismatched, version-mismatched, or
+// structurally invalid.
+export fn decode_ast(raw Bytes, file_id UInt32) Ast? {
+	decoded := decode_ast_with_header(raw, file_id)
+	if decoded == null { return null }
+
+	return decoded.ast
 }

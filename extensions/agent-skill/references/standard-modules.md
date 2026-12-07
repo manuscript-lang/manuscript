@@ -18,7 +18,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/cli/table.ms`: Align, Table
 - `@std/cli/terminal.ms`: EraseRegion, RawHandle, RawTerminal, TerminalCapabilities, TerminalDecoder, TerminalEvent, TerminalSize, raw_mode, terminal_capabilities, terminal_decoder, terminal_size
 - `@std/collections/bitset.ms`: BitSet
-- `@std/collections/collections.ms`: List, ListEntry, Map, MapEntry, Numeric, Pair, Partition, RangeOptions, SearchResult, Set, filled, flatten, map_from_entries, range_by
+- `@std/collections/collections.ms`: List, ListEntry, Map, MapEntry, Numeric, Pair, Partition, SearchResult, Set, filled, flatten, map_from_entries
 - `@std/collections/deque.ms`: Deque
 - `@std/collections/itertools.ms`: Run, accumulate, combinations, group_runs, pairwise, permutations, product, zip_longest
 - `@std/collections/queue.ms`: HeapEntry, PriorityQueue, Queue

@@ -1,11 +1,7 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
-	RangeOptions,
-	filled,
-	flatten,
-	map_from_entries,
-	range_by from "@std/collections/collections.ms",
+	filled, flatten, map_from_entries from "@std/collections/collections.ms",
 	panic from "@std/core.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 )
@@ -16,7 +12,7 @@ fn twice(value Int) Int => value * 2
 
 fn duplicate(value Int) List[Int] => [value, value]
 
-fn sum(accumulator Int, value Int) Int => accumulator + value
+fn sum(accumulator, value Int) Int => accumulator + value
 
 fn parity(value Int) Int => value % 2
 
@@ -123,34 +119,7 @@ test "empty intersections preserve owned string inputs" {
 }
 
 test "collection constructors validate bounds and exact limits" {
-	expect_equal((range_by(3, -1, -1, RangeOptions(max_items: 4))?), [3, 2, 1, 0])?
 	expect_equal((filled("x", 2)?), ["x", "x"])?
-
-	invalid List[Int]! := error(Error("collection: invalid input", kind: "EINVAL"))
-	expect_equal(range_by(0, 1, 0), invalid)?
-
-	limited List[Int]! := error(Error("collection: limit exceeded", kind: "EOVERFLOW"))
-	expect_equal(range_by(0, 3, 1, RangeOptions(max_items: 2)), limited)?
-}
-
-test "stepped ranges handle full-width spans and minimum negative steps" {
-	minimum := -9223372036854775808
-	maximum := 9223372036854775807
-	expect_equal(
-		(range_by(minimum, maximum, maximum, RangeOptions(max_items: 3))?),
-		[minimum, -1, (maximum - 1)],
-	)?
-	expect_equal(
-		(range_by(maximum, minimum, minimum, RangeOptions(max_items: 2))?),
-		[maximum, -1],
-	)?
-	expect_equal((range_by(0, minimum, minimum, RangeOptions(max_items: 1))?), [0])?
-
-	limited List[Int]! := error(Error("collection: limit exceeded", kind: "EOVERFLOW"))
-	expect_equal(
-		range_by(minimum, maximum, maximum, RangeOptions(max_items: 2)),
-		limited,
-	)?
 }
 
 test "range counts up by one" {
@@ -214,7 +183,6 @@ test "huge sizes return LimitExceeded instead of exhausting memory" {
 	limited List[Int]! := error(Error("collection: limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(filled(1, 9223372036854775807), limited)?
 	expect_equal(filled(1, 4611686018427387904, 9223372036854775807), limited)?
-	expect_equal(range_by(0, 9223372036854775807, 1), limited)?
 }
 
 test "imported map add interoperates with with_entry" {
@@ -283,4 +251,4 @@ test "flatten copies nested elements through generic and function calls" {
 	expect_equal(source, [[[1]], [[2]]])?
 }
 // expect-exit: 0
-// expect-tests: passed=16 failed=0
+// expect-tests: passed=15 failed=0

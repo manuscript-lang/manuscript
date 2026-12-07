@@ -63,9 +63,11 @@ import (
 	MOP_CAST,
 	MOP_DROP,
 	MOP_FCONST,
+	MOP_FIELD_GET,
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_JMP,
 	MOP_LIST_LEN,
 	MOP_LIST_NEW,
 	MOP_LOCAL_ADDR,
@@ -88,6 +90,7 @@ import (
 	MirModule,
 	MirStruct,
 	mir_func_new from "@mir/mir.ms",
+	sum_loop_module from "@mir/mir_fixtures.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,
 	NS_ERR_SLOT,
@@ -872,4 +875,71 @@ test "emit_cl_cgu keeps unaffected per-file object byte-identical across edits a
 	expect_true(cgu_b1.length() > 100)?
 	expect_true(tset1.length() > 64)?
 	expect_true(cgu_a1 == cgu_a2)?
+}
+
+test "emits block parameters and edge arguments in Cranelift" {
+	cl_lib := environment().get_or(Map[String, String]()).get("MS_CRANELIFT") or ""
+	if cl_lib.is_empty() { return }
+
+	obj_res := emit_cranelift_object(cl_lib, sum_loop_module())
+	expect_true(not obj_res.is_error())?
+	expect_true(obj_res.get().length() > 100)?
+}
+
+test "emit_cl_object reuses slots across many block-local and cross-block sret temporaries" {
+	env := environment().get_or(Map[String, String]())
+	cl_lib := (
+		env.get("MS_CRANELIFT")
+		or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
+	)
+	if cl_lib == "" { return }
+
+	triple_ty := MIR_TY_STRUCT_BASE + 0
+	var f = mir_func_new("main", false, 0, [], MIR_TY_INT)
+	sp := f.spans[0].clone()
+	b0 := f.new_block()
+	b1 := f.new_block()
+	c1 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(1), 0, sp.clone())
+	c2 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(2), 0, sp.clone())
+	c3 := f.emit(b0, MOP_ICONST, MIR_TY_INT, f.add_int(3), 0, sp.clone())
+	ex_cross := f.push_extra(3)
+	_ec0 := f.push_extra(c1)
+	_ec1 := f.push_extra(c2)
+	_ec2 := f.push_extra(c3)
+	cross_val := f.emit(b0, MOP_STRUCT_INIT, triple_ty, 0, ex_cross, sp.clone())
+	f.terminate(b0, MOP_JMP, b1, 0, sp.clone())
+
+	var acc = c1
+
+	for i in 0..120 {
+		ci := f.emit(b1, MOP_ICONST, MIR_TY_INT, f.add_int(i), 0, sp.clone())
+		ex := f.push_extra(3)
+		_e0 := f.push_extra(ci)
+		_e1 := f.push_extra(c2)
+		_e2 := f.push_extra(c3)
+		tmp := f.emit(b1, MOP_STRUCT_INIT, triple_ty, 0, ex, sp.clone())
+		fld := f.emit(b1, MOP_FIELD_GET, MIR_TY_INT, tmp, 0, sp.clone())
+		acc = f.emit(b1, MOP_ADD_CHK, MIR_TY_INT, acc, fld, sp.clone())
+	}
+
+	cross_fld := f.emit(b1, MOP_FIELD_GET, MIR_TY_INT, cross_val, 2, sp.clone())
+	total := f.emit(b1, MOP_ADD_CHK, MIR_TY_INT, acc, cross_fld, sp.clone())
+	f.terminate(b1, MOP_RET, total, 0, sp.clone())
+
+	obj := emit_cranelift_object(
+		cl_lib,
+		MirModule(
+			funcs: [f],
+			structs: [
+				MirStruct(
+					name: "Triple",
+					field_types: [
+						MIR_TY_INT, MIR_TY_INT, MIR_TY_INT
+					],
+				)
+			],
+			uses_runtime: false,
+		),
+	)?
+	expect_true(obj.length() > 64)?
 }

@@ -32,7 +32,6 @@ import (
 	TK_MINUS,
 	TK_NEWLINE,
 	TK_NULL,
-	TK_PIPE,
 	TK_QUESTION,
 	TK_RBRACE,
 	TK_RBRACKET,
@@ -124,9 +123,6 @@ fn minus_is_unary(tokens List[FmtTok], at Int) Bool {
 export fn fmt_token_space(tokens List[FmtTok], at Int) Bool {
 	cur := tokens[at].kind
 	prev := tokens[at - 1].kind
-	if cur == TK_DOT and prev == TK_PIPE {
-		return true
-	}
 	if prev == TK_BANG and cur == TK_IDENT and tokens[at].lo == tokens[at - 1].hi {
 		return false
 	}

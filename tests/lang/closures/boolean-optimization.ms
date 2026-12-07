@@ -25,19 +25,19 @@ test "boolean optimization preserves source evaluation order" {
 	var counter = Counter(0)
 	skipped_and := false and unexpected(counter)
 	skipped_or := true or unexpected(counter)
-	(skipped_and or not skipped_or) | expect_false?
-	(counter.calls != 0) | expect_false?
+	expect_false(skipped_and or not skipped_or)?
+	expect_false(counter.calls != 0)?
 
 	left_and := touch(counter) and false
 	left_or := touch(counter) or true
-	(left_and or not left_or or counter.calls != 2) | expect_false?
+	expect_false(left_and or not left_or or counter.calls != 2)?
 
 	right_and := (not false) and touch(counter)
 	right_or := (not true) or touch(counter)
-	(not right_and or not right_or or counter.calls != 4) | expect_false?
+	expect_false(not right_and or not right_or or counter.calls != 4)?
 
 	callback := () => not (true and false)
-	(not defaulted() or not callback()) | expect_false?
+	expect_false(not defaulted() or not callback())?
 }
 
 test "bindings read only by a folded-away operand still compile" {

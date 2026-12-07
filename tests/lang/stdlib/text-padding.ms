@@ -60,7 +60,7 @@ test "padding beyond the string limit faults" {
 			_huge := "ab".pad_start(9223372036854775807, "xyz")
 		}
 	)?
-	message | expect_contains("limit exceeded")?
+	expect_contains(message, "limit exceeded")?
 }
 
 test "fixed-digit float formatting returns a plain String" {
@@ -77,28 +77,28 @@ test "a digit count outside the range faults" {
 			_text := 1.0.to_fixed(101)
 		}
 	)?
-	fixed | expect_contains("to_fixed")?
+	expect_contains(fixed, "to_fixed")?
 
 	negative := expect_fault(
 		() => {
 			_text := 1.0.to_fixed(-1)
 		}
 	)?
-	negative | expect_contains("to_fixed")?
+	expect_contains(negative, "to_fixed")?
 
 	precision := expect_fault(
 		() => {
 			_text := 1.0.to_precision(0)
 		}
 	)?
-	precision | expect_contains("to_precision")?
+	expect_contains(precision, "to_precision")?
 
 	exponential := expect_fault(
 		() => {
 			_text := 1.0.to_exponential(101)
 		}
 	)?
-	exponential | expect_contains("to_exponential")?
+	expect_contains(exponential, "to_exponential")?
 }
 
 test "small strings join and repeat across the inline size" {

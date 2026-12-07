@@ -6,13 +6,12 @@ import expect_true, fail from "@std/test/test.ms"
 interface Shape {
 	fn area() Int
 	fn scaled(by Int) Int
-	fn checked(limit Int) Int!Error
+	fn checked(limit Int) Int!
 	fn grow(depth Int) Int
 }
 
 type Rect {
-	w Int
-	h Int
+	w, h Int
 }
 
 enum Sign {
@@ -28,7 +27,7 @@ fn Rect.scaled(by Int) Int {
 	return self.area() * by
 }
 
-fn Rect.checked(limit Int) Int!Error {
+fn Rect.checked(limit Int) Int! {
 	if self.area() > limit {
 		return error(cause: Error("too big"))
 	}
@@ -53,7 +52,7 @@ fn Sign.scaled(by Int) Int {
 	return self.area() * by
 }
 
-fn Sign.checked(limit Int) Int!Error {
+fn Sign.checked(limit Int) Int! {
 	return ok(value: self.area())
 }
 
@@ -65,7 +64,7 @@ fn through(shape Shape) Int {
 	return shape.scaled(by: 2)
 }
 
-fn tried(rect Rect, limit Int) Int!Error {
+fn tried(rect Rect, limit Int) Int! {
 	first := rect.checked(limit: limit)?
 	return ok(value: first + (rect.checked(limit: limit + 100)?))
 }
@@ -82,26 +81,26 @@ fn id(var log List[String]) Int {
 
 test "direct methods" {
 	rect := Rect(w: 3, h: 4)
-	(rect.area() == 12) | expect_true?
-	(rect.scaled(by: 3) == 36) | expect_true?
-	(through(shape: rect) == 24) | expect_true?
-	(through(shape: Plus(n: 5)) == 10) | expect_true?
-	(Minus(n: 4).area() == 0 - 4) | expect_true?
-	(rect.grow(depth: 10) == 13) | expect_true?
+	expect_true(rect.area() == 12)?
+	expect_true(rect.scaled(by: 3) == 36)?
+	expect_true(through(shape: rect) == 24)?
+	expect_true(through(shape: Plus(n: 5)) == 10)?
+	expect_true(Minus(n: 4).area() == 0 - 4)?
+	expect_true(rect.grow(depth: 10) == 13)?
 
 	match tried(rect: rect, limit: 12) {
-		ok(value) => (value == 24) | expect_true?
+		ok(value) => expect_true(value == 24)?
 		error(cause) => return fail(cause.message)
 	}
 
 	match tried(rect: rect, limit: 11) {
 		ok(_value) => return fail("expected failure")
-		error(cause) => (cause.message == "too big") | expect_true?
+		error(cause) => expect_true(cause.message == "too big")?
 	}
 
 	var log = List[String]()
-	(order(rect: rect, log: log) == 12) | expect_true?
-	(log.join(separator: ",") == "receiver,argument") | expect_true?
+	expect_true(order(rect: rect, log: log) == 12)?
+	expect_true(log.join(separator: ",") == "receiver,argument")?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

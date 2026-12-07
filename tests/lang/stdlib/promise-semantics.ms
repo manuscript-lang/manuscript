@@ -29,9 +29,9 @@ fn forever() Int {
 test "a fault inside a promise ends only that promise" {
 	broken := promise(() => ok(panic("promise fault")))
 	fine := promise(() => ok(7))
-	reason := broken.wait() | expect_error?
-	report(reason) | expect_equal("promise fault")?
-	fine.wait() | expect_ok? | expect_equal(7)?
+	reason := expect_error(broken.wait())?
+	expect_equal(report(reason), "promise fault")?
+	expect_equal(expect_ok(fine.wait())?, 7)?
 }
 
 fn fault_at(index Int) Int! {
@@ -50,7 +50,7 @@ test "promises faulting on several threads each report their own fault" {
 		}
 
 		for i in 0..batch.length() {
-			reason := batch[i].wait() | expect_error?
+			reason := expect_error(batch[i].wait())?
 			text := report(reason)
 			expect_true(text.contains(f"index {round * 1000 + i + 1} out of range"))?
 		}
@@ -62,16 +62,16 @@ test "a timed out wait reports Timeout and cancels the work" {
 		() => ok(forever()),
 		options: PromiseOptions(timeout: milliseconds(20)),
 	)
-	reason := slow.wait() | expect_error?
+	reason := expect_error(slow.wait())?
 	expect_equal(reason.kind, "ETIMEDOUT")?
 }
 
 test "wait_all keeps order and wait_first returns the first result" {
 	all := wait_all([promise(() => ok(1)), promise(() => ok(2)), promise(() => ok(3))])
-	all | expect_ok? | expect_equal([1, 2, 3])?
+	expect_equal(expect_ok(all)?, [1, 2, 3])?
 
 	first := wait_first([promise(() => ok(forever())), promise(() => ok(4))])
-	first | expect_ok? | expect_equal(4)?
+	expect_equal(expect_ok(first)?, 4)?
 }
 
 test "wait_all ends at the first failure in time, not list order" {
@@ -81,7 +81,7 @@ test "wait_all ends at the first failure in time, not list order" {
 			promise[Int](() => error(Error("boom", kind: "EFAIL"))),
 		]
 	)
-	reason := results | expect_error?
+	reason := expect_error(results)?
 	expect_equal(reason.kind, "EFAIL")?
 }
 
@@ -94,17 +94,26 @@ test "wait_all keeps order when later promises finish first" {
 	)
 
 	(
-		wait_all(
-			[slow, promise(() => ok(2)), promise(() => ok(3))]
-		) | expect_ok? | expect_equal([1, 2, 3])?
+		expect_equal(
+			expect_ok(
+				wait_all(
+					[
+						slow,
+						promise(() => ok(2)),
+						promise(() => ok(3)),
+					]
+				)
+			)?,
+			[1, 2, 3],
+		)?
 	)
 }
 
 test "a second wait reports that the result was taken" {
 	work := promise(() => ok(5))
-	work.wait() | expect_ok? | expect_equal(5)?
+	expect_equal(expect_ok(work.wait())?, 5)?
 
-	again := work.wait() | expect_error?
+	again := expect_error(work.wait())?
 	expect_equal(again.kind, "EBADF")?
 }
 
@@ -113,7 +122,7 @@ test "a negative timeout waits no time instead of waiting forever" {
 		() => ok(forever()),
 		options: PromiseOptions(timeout: nanoseconds(-1)),
 	)
-	reason := slow.wait() | expect_error?
+	reason := expect_error(slow.wait())?
 	expect_equal(reason.kind, "ETIMEDOUT")?
 }
 
@@ -134,7 +143,7 @@ test "a timeout counts from construction, so a late wait still reports Timeout" 
 
 	expect_true(slow.done())?
 
-	reason := slow.wait() | expect_error?
+	reason := expect_error(slow.wait())?
 	expect_equal(reason.kind, "ETIMEDOUT")?
 }
 
@@ -142,20 +151,20 @@ test "a promise from another call takes its limit with with" {
 	quiet := sleep(milliseconds(5000)).with(
 		options: PromiseOptions(timeout: milliseconds(20))
 	)
-	reason := quiet.wait() | expect_error?
+	reason := expect_error(quiet.wait())?
 	expect_equal(reason.kind, "ETIMEDOUT")?
 }
 
 test "a result that arrives before the limit is kept" {
 	quick := promise(() => ok(9), options: PromiseOptions(timeout: milliseconds(5000)))
-	quick.wait() | expect_ok? | expect_equal(9)?
+	expect_equal(expect_ok(quick.wait())?, 9)?
 }
 
 test "cancel ends unfinished work and wait reports Cancelled" {
 	slow := promise(() => ok(forever()))
 	slow.cancel()
 
-	reason := slow.wait() | expect_error?
+	reason := expect_error(slow.wait())?
 	expect_equal(reason.kind, "ECANCELED")?
 	expect_equal(reason.message, "promise: cancelled")?
 }
@@ -169,11 +178,11 @@ test "one Cancel switch cancels every promise made with its signal" {
 	stop.cancel()
 
 	for p in [a, b] {
-		reason := p.wait() | expect_error?
+		reason := expect_error(p.wait())?
 		expect_equal(reason.message, "promise: cancelled")?
 	}
 
-	reason := slept.wait() | expect_error?
+	reason := expect_error(slept.wait())?
 	expect_equal(reason.message, "promise: cancelled")?
 }
 
@@ -182,7 +191,7 @@ test "a promise made with a signal that already fired is cancelled at once" {
 	stop.cancel()
 
 	late := promise(() => ok(forever()), options: PromiseOptions(cancel: stop.signal()))
-	reason := late.wait() | expect_error?
+	reason := expect_error(late.wait())?
 	expect_equal(reason.message, "promise: cancelled")?
 }
 
@@ -190,7 +199,7 @@ test "a signal reports whether its switch fired, and a finished promise keeps it
 	stop := cancel_switch()
 	signal := stop.signal()
 	done := promise(() => ok(3), options: PromiseOptions(cancel: stop.signal()))
-	done.wait() | expect_ok? | expect_equal(3)?
+	expect_equal(expect_ok(done.wait())?, 3)?
 	expect_equal(signal.cancelled(), false)?
 	stop.cancel()
 	expect_equal(signal.cancelled(), true)?
@@ -201,7 +210,7 @@ test "dropping the switch cancels nothing" {
 		() => ok(4),
 		options: PromiseOptions(cancel: cancel_switch().signal()),
 	)
-	slow.wait() | expect_ok? | expect_equal(4)?
+	expect_equal(expect_ok(slow.wait())?, 4)?
 }
 
 test "a replacement cancel signal detaches the previous switch" {
@@ -214,7 +223,7 @@ test "a replacement cancel signal detaches the previous switch" {
 	expect_equal(slow.done(), false)?
 	second.cancel()
 
-	reason := slow.wait() | expect_error?
+	reason := expect_error(slow.wait())?
 	expect_equal(reason.kind, "ECANCELED")?
 }
 
@@ -231,7 +240,7 @@ test "a promise that ends holding an unfinished promise cancels it instead of ha
 	for round in 0..20 {
 		inner := promise(() => nap(100000))
 		outer := promise(() => ignore_inner(inner))
-		expect_equal(outer.wait() | expect_ok?, 1)?
+		expect_equal(expect_ok(outer.wait())?, 1)?
 	}
 }
 
@@ -243,30 +252,18 @@ test "waiting in creation, reverse and interleaved order returns every promise's
 
 	// Oldest first, then newest first, then from the middle outward.
 	for i in 0..16 {
-		(
-			made[i].wait()
-			| expect_ok?
-			| expect_equal(i * 3)?
-		)
+		(expect_equal(expect_ok(made[i].wait())?, i * 3)?)
 	}
 
 	var j = 63
 
 	while j >= 48 {
-		(
-			made[j].wait()
-			| expect_ok?
-			| expect_equal(j * 3)?
-		)
+		(expect_equal(expect_ok(made[j].wait())?, j * 3)?)
 		j -= 1
 	}
 
 	for i in 16..48 {
-		(
-			made[i].wait()
-			| expect_ok?
-			| expect_equal(i * 3)?
-		)
+		(expect_equal(expect_ok(made[i].wait())?, i * 3)?)
 	}
 }
 
@@ -281,13 +278,13 @@ test "wait_all over thousands of promises finishing at different times keeps lis
 		made.append(promise(() => nap_for(1 + (i * 7) % 23)))
 	}
 
-	values := wait_all(made) | expect_ok?
+	values := expect_ok(wait_all(made))?
 	for i in 0..3000 {
 		expect_equal(values[i], 1 + (i * 7) % 23)?
 	}
 }
 
-fn nap_all(count Int, ms Int) List[Int]! {
+fn nap_all(count, ms Int) List[Int]! {
 	var made List[Promise[Int]] = []
 	for i in 0..count {
 		made.append(promise(() => nap_for(ms)))
@@ -303,7 +300,7 @@ test "a wait_all cancelled by a timeout leaves later wait_all calls working" {
 			() => nap_all(20, 1000),
 			options: PromiseOptions(timeout: milliseconds(5)),
 		)
-		reason := outer.wait() | expect_error?
+		reason := expect_error(outer.wait())?
 		expect_equal(reason.kind, "ETIMEDOUT")?
 	}
 
@@ -312,10 +309,9 @@ test "a wait_all cancelled by a timeout leaves later wait_all calls working" {
 		quick.append(promise(() => nap_for(1)))
 	}
 	(
-		wait_all(quick)
-		| expect_ok?
-		| expect_equal(
-			[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+		expect_equal(
+			expect_ok(wait_all(quick))?,
+			[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 		)?
 	)
 }

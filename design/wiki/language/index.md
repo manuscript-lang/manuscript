@@ -15,7 +15,6 @@ Syntax, types, imports, removals, and language decisions.
 - [Default arguments must not leak across callable replacement](default-arguments-must-not-leak-across-callable-replacement.md): `type` fields and functions may carry defaults; replacing via mutable bindings preserves required signatures.
 - [Equality and hashing are source interfaces](equality-and-hashing-are-source-interfaces.md): `Equal` and `Hashable` are ordinary source interfaces.
 - [`extern fn` binds native symbols; planned natives stay labeled](extern-def-binds-native-symbols-planned-natives-stay-labeled.md): `extern fn name(...) T` binds native runtime symbols.
-- [`for` and lambda parameters destructure by parser desugar](for-and-lambda-parameters-destructure-by-parser-desugar.md): list and field patterns desugar to a hidden binding plus `:=`.
 - [`for` walks `Iterator[T]` by expansion, not a new loop kind](for-walks-iterator-t-by-expansion-not-a-new-loop-kind.md): `Iterator[T]` (`next() T?`) drives `for` loops by checker expansion.
 - [Immutable bindings are `:=`; `let` and `let (` are removed](immutable-bindings-are-colon-assign-and-let-is-removed.md): `x := e` immutable, `var x = e` mutable, `x T := e` typed, `if v := res`, no `let (` groups.
 - [Interface conversion rules](interface-conversion-rules.md): implicit shape-based conversion, no construction syntax, borrowed values become views.
@@ -27,6 +26,7 @@ Syntax, types, imports, removals, and language decisions.
 - [Invalid bounds must not survive recovery](invalid-bounds-must-not-survive-recovery.md): drop invalid bounds during recovery so substitution stays acyclic.
 - [Local implementations must remain selected across module boundaries](local-implementations-must-remain-selected-across-module-bou.md): imported types retain interface matching rules.
 - [Match is uniformly a value expression; indexing returns the element](match-is-uniformly-a-value-expression-indexing-returns-the-e.md): single `match` expression form.
+- [Destructuring is removed; split a record through a `move` call](destructuring-is-removed-split-a-record-through-a-move-call.md): the one supported way to own two fields of a record.
 - [Call sites do not write `var`](call-sites-do-not-write-var.md): the callee signature declares `var`; `f(var x)` is a parse error with a fix.
 - [Function types carry `var` parameters](function-types-carry-var-parameters.md): `fn(var List[Int]) Void` is a distinct function type.
 - [Method values borrow their receiver](method-values-borrow-their-receiver.md): method values borrow locally and move if escaping.
@@ -37,7 +37,6 @@ Syntax, types, imports, removals, and language decisions.
 - [Ownership vocabulary is own, borrow, move, clone, capture](ownership-vocabulary-is-own-borrow-move-clone-capture.md): five canonical terms for code, diagnostics, and docs.
 - [No special `get` accessor declarations](no-special-get-accessor-declarations.md): observational reads are ordinary methods (`items.length()`).
 - [Parameterless main and imported host accessors](parameterless-main-and-imported-host-accessors.md): applications export `fn main()` and import standard services explicitly.
-- [Pipe steps desugar in the parser; a leading `.` or `|` line continues a statement](pipe-steps-desugar-in-the-parser-a-leading-or-line-continues.md): `|` composes steps and `?` without temporaries.
 - [`print` and `ok_or` are the prelude functions](print-is-the-one-prelude-function.md): `print(value)` and `ok_or(value, cause)` are bound in the prelude.
 - [Read the current decision before restoring an older design](read-the-current-decision-before-restoring-an-older-design.md): check current `main` before reviving older patterns.
 - [Errors are plain values with a fixed shape](errors-are-plain-values-with-a-fixed-shape.md): one prelude `Error` with `message`, `kind`, and `details`.

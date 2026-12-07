@@ -206,7 +206,7 @@ fn run_command(var w Warehouse, line String) String {
 
 fn main() Void {
 	var w = Warehouse(Map[String, Int](), Map[String, Int](), Map[String, Order]())
-	if ls := stdin() | lines | collect(null) {
+	if ls := collect(lines(stdin()), null) {
 		for l in ls.filter(l => not l.replace(" ", "").is_empty()) {
 			print(run_command(w, l))
 		}

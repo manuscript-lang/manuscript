@@ -14,7 +14,7 @@ import (
 // starting `by design:` is a permanent decision.
 
 // Whether the parser agrees with the suite on one case.
-fn passes(tree FileTree, kind String, path String) Bool {
+fn passes(tree FileTree, kind, path String) Bool {
 	bytes := tree.read(path, null).get_or("".to_bytes())
 	text := bytes.decode_utf8()
 
@@ -64,6 +64,6 @@ test "the W3C XML suite agrees with the parser except for the listed cases" {
 	print(
 		f"{cases} cases, {expected.length()} not passing, {by_design} unsupported by design"
 	)
-	cases | expect_equal(1216)?
-	failing | expect_equal(expected)?
+	expect_equal(cases, 1216)?
+	expect_equal(failing, expected)?
 }

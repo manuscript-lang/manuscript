@@ -29,17 +29,17 @@ test "an index counts from the end when negative" {
 test "an index past either end faults" {
 	xs := [1, 2, 3]
 	message := expect_fault(() => { void at(xs, 3) })?
-	message | expect_contains("index")?
+	expect_contains(message, "index")?
 
 	message2 := expect_fault(() => { void at(xs, -4) })?
-	message2 | expect_contains("index")?
+	expect_contains(message2, "index")?
 
 	big := expect_fault(() => { void at(xs, 9223372036854775807) })?
-	big | expect_contains("index")?
+	expect_contains(big, "index")?
 
 	var zs = [1]
 	small := expect_fault(() => { put(zs, -2, 0) })?
-	small | expect_contains("index")?
+	expect_contains(small, "index")?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

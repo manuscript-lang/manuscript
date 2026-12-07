@@ -4,6 +4,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	cl_scalar_ty,
 	declare_internal_sig,
 	has_sret,
 	is_scalar_ty,
@@ -34,6 +35,7 @@ import (
 	ms_cl_binary,
 	ms_cl_block_new,
 	ms_cl_block_param,
+	ms_cl_block_param_add,
 	ms_cl_brif,
 	ms_cl_call,
 	ms_cl_cold,
@@ -108,6 +110,7 @@ import (
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MOP_BCONST,
+	MOP_BLOCK_PARAM,
 	MOP_BRIF,
 	MOP_CALL,
 	MOP_DROP,
@@ -154,17 +157,6 @@ import (
 	mir_is_result,
 	mir_scope_of from "@mir/mir.ms",
 )
-
-fn find_concrete_method(module MirModule, name String) Int {
-	for i in 0..module.funcs.length() {
-		f := module.funcs[i]
-		if f.name == name and not f.is_extern and not f.blocks.is_empty() {
-			return i
-		}
-	}
-
-	return -1
-}
 
 fn emit_thunk_return_zero(b UInt64, module MirModule, ret_type, sret_p UInt32) Void {
 	empty List[UInt32] := []
@@ -311,9 +303,11 @@ fn emit_iface_thunks(
 					ms_cl_ret(b, [res])
 				}
 			} else {
-				var cfi = find_concrete_method(
-					module,
-					f"__iface_bi_{vt.cty}_{vt.isid}_{mi}",
+				var cfi = (
+					dt.fn_name_to_idx.get(
+						f"__iface_bi_{vt.cty}_{vt.isid}_{mi}"
+					)
+					or -1
 				)
 
 				if (
@@ -331,7 +325,7 @@ fn emit_iface_thunks(
 						]
 						.name
 					)
-					cfi = find_concrete_method(module, f"{cs_name}__{mname}")
+					cfi = dt.fn_name_to_idx.get(f"{cs_name}__{mname}") or -1
 				}
 
 				if (
@@ -340,7 +334,7 @@ fn emit_iface_thunks(
 					and vt.cty < MIR_TY_LIST_BASE
 				) {
 					ce_name := module.enums[(vt.cty - MIR_TY_ENUM_BASE).to_int()].name
-					cfi = find_concrete_method(module, f"{ce_name}__{mname}")
+					cfi = dt.fn_name_to_idx.get(f"{ce_name}__{mname}") or -1
 				}
 
 				if cfi >= 0 {
@@ -828,23 +822,30 @@ fn compute_sret_elision(
 fn mark_ssa_use(
 	v,
 	bi,
-	pos Int,
-	cand_idx List[Int],
+	pos,
+	nb Int,
+	cand_idx,
+	cand_blk,
+	cand_pos List[Int],
 	var use_blks List[List[Int]],
-	var use_max Map[String, Int],
+	var use_max Map[Int, Int],
+	var cross_block List[Bool],
 ) Void {
 	if v < 0 or v >= cand_idx.length() { return }
 
 	ci := cand_idx[v]
 	if ci < 0 { return }
 
-	key := f"{ci}_{bi}"
+	key := ci * nb + bi
 	prev := use_max.get(key) or -1
 	if prev == -1 {
 		use_blks[ci].append(bi)
 	}
 	if pos > prev {
 		use_max[key] = pos
+	}
+	if bi != cand_blk[ci] or pos < cand_pos[ci] {
+		cross_block[ci] = true
 	}
 }
 
@@ -937,7 +938,8 @@ fn compute_ssa_slots(
 	}
 
 	var use_blks = (0..nc).map(_i => List[Int]())
-	var use_max = Map[String, Int]()
+	var use_max = Map[Int, Int]()
+	var cross_block = [false].repeated(nc)
 
 	for bi in 0..nb {
 		blk := f.blocks[bi]
@@ -959,7 +961,18 @@ fn compute_ssa_slots(
 				and op != MOP_STRUCT_INIT
 				and op != MOP_ENUM_INIT
 			) {
-				mark_ssa_use(f.a[j].to_int(), bi, k, cand_idx, use_blks, use_max)
+				mark_ssa_use(
+					f.a[j].to_int(),
+					bi,
+					k,
+					nb,
+					cand_idx,
+					cand_blk,
+					cand_pos,
+					use_blks,
+					use_max,
+					cross_block,
+				)
 			}
 
 			if (
@@ -976,9 +989,13 @@ fn compute_ssa_slots(
 						f.extra[ex + 1 + ai].to_int(),
 						bi,
 						k,
+						nb,
 						cand_idx,
+						cand_blk,
+						cand_pos,
 						use_blks,
 						use_max,
+						cross_block,
 					)
 				}
 			} else if op == MOP_ENUM_INIT {
@@ -989,9 +1006,13 @@ fn compute_ssa_slots(
 						f.extra[ex + 2 + ai].to_int(),
 						bi,
 						k,
+						nb,
 						cand_idx,
+						cand_blk,
+						cand_pos,
 						use_blks,
 						use_max,
+						cross_block,
 					)
 				}
 			} else if op == MOP_IFACE_CALL {
@@ -1002,9 +1023,13 @@ fn compute_ssa_slots(
 						f.extra[ex + 3 + ai].to_int(),
 						bi,
 						k,
+						nb,
 						cand_idx,
+						cand_blk,
+						cand_pos,
 						use_blks,
 						use_max,
+						cross_block,
 					)
 				}
 			} else if op == MOP_FIELD_SET {
@@ -1013,9 +1038,13 @@ fn compute_ssa_slots(
 					f.extra[ex + 1].to_int(),
 					bi,
 					k,
+					nb,
 					cand_idx,
+					cand_blk,
+					cand_pos,
 					use_blks,
 					use_max,
+					cross_block,
 				)
 			} else if (
 				op == MOP_MAP_SET
@@ -1027,33 +1056,67 @@ fn compute_ssa_slots(
 				or op == MOP_STR_SPLIT_FRAME
 			) {
 				ex := f.b[j].to_int()
-				mark_ssa_use(f.extra[ex].to_int(), bi, k, cand_idx, use_blks, use_max)
+				mark_ssa_use(
+					f.extra[ex].to_int(),
+					bi,
+					k,
+					nb,
+					cand_idx,
+					cand_blk,
+					cand_pos,
+					use_blks,
+					use_max,
+					cross_block,
+				)
 				mark_ssa_use(
 					f.extra[ex + 1].to_int(),
 					bi,
 					k,
+					nb,
 					cand_idx,
+					cand_blk,
+					cand_pos,
 					use_blks,
 					use_max,
+					cross_block,
 				)
 			} else if op == MOP_MAP_UPDATE or op == MOP_LIST_SPLICE {
 				ex := f.b[j].to_int()
-				mark_ssa_use(f.extra[ex].to_int(), bi, k, cand_idx, use_blks, use_max)
+				mark_ssa_use(
+					f.extra[ex].to_int(),
+					bi,
+					k,
+					nb,
+					cand_idx,
+					cand_blk,
+					cand_pos,
+					use_blks,
+					use_max,
+					cross_block,
+				)
 				mark_ssa_use(
 					f.extra[ex + 1].to_int(),
 					bi,
 					k,
+					nb,
 					cand_idx,
+					cand_blk,
+					cand_pos,
 					use_blks,
 					use_max,
+					cross_block,
 				)
 				mark_ssa_use(
 					f.extra[ex + 2].to_int(),
 					bi,
 					k,
+					nb,
 					cand_idx,
+					cand_blk,
+					cand_pos,
 					use_blks,
 					use_max,
+					cross_block,
 				)
 			} else if (
 				op != MOP_FIELD_GET
@@ -1063,7 +1126,18 @@ fn compute_ssa_slots(
 				and op != MOP_SCONST
 				and op != MOP_BCONST
 			) {
-				mark_ssa_use(f.b[j].to_int(), bi, k, cand_idx, use_blks, use_max)
+				mark_ssa_use(
+					f.b[j].to_int(),
+					bi,
+					k,
+					nb,
+					cand_idx,
+					cand_blk,
+					cand_pos,
+					use_blks,
+					use_max,
+					cross_block,
+				)
 			}
 		}
 
@@ -1074,9 +1148,13 @@ fn compute_ssa_slots(
 					f.a[t].to_int(),
 					bi,
 					blk.insts.length(),
+					nb,
 					cand_idx,
+					cand_blk,
+					cand_pos,
 					use_blks,
 					use_max,
+					cross_block,
 				)
 			}
 		}
@@ -1087,91 +1165,189 @@ fn compute_ssa_slots(
 		m := grp.length()
 		if m < 2 { continue }
 
-		var live_in = (0..m).map(_i => [false].repeated(nb))
-		var live_out = (0..m).map(_i => [false].repeated(nb))
+		var cross_grp = List[Int]()
+		var local_grp = List[Int]()
 
-		for gi in 0..m {
-			ci := grp[gi]
-			db := cand_blk[ci]
-			var work = List[Int]()
+		for ci in grp {
+			if cross_block[ci] {
+				cross_grp.append(ci)
+			} else {
+				local_grp.append(ci)
+			}
+		}
 
-			for ub in use_blks[ci] {
-				if ub != db and not live_in[gi][ub] {
-					live_in[gi][ub] = true
-					work.append(ub)
+		var slot_addrs = List[UInt32]()
+		var blocked_in_blk = Map[Int, Set[Int]]()
+		mc := cross_grp.length()
+
+		if mc > 0 and mc <= 256 and mc * nb <= 250000 {
+			var live_in = (0..mc).map(_i => [false].repeated(nb))
+			var live_out = (0..mc).map(_i => [false].repeated(nb))
+
+			for gi in 0..mc {
+				ci := cross_grp[gi]
+				db := cand_blk[ci]
+				var work = List[Int]()
+
+				for ub in use_blks[ci] {
+					if ub != db and not live_in[gi][ub] {
+						live_in[gi][ub] = true
+						work.append(ub)
+					}
+				}
+
+				var wi = 0
+
+				while wi < work.length() {
+					cur := work[wi]
+					wi += 1
+
+					for p in preds[cur] {
+						if not live_out[gi][p] {
+							live_out[gi][p] = true
+
+							if p != db and not live_in[gi][p] {
+								live_in[gi][p] = true
+								work.append(p)
+							}
+						}
+					}
 				}
 			}
 
-			var wi = 0
+			var colors = [-1].repeated(mc)
 
-			while wi < work.length() {
-				cur := work[wi]
-				wi += 1
+			for gi in 0..mc {
+				ci := cross_grp[gi]
+				db_i := cand_blk[ci]
+				dp_i := cand_pos[ci]
+				var used_colors = Set[Int]()
 
-				for p in preds[cur] {
-					if not live_out[gi][p] {
-						live_out[gi][p] = true
+				for gj in 0..gi {
+					cj := cross_grp[gj]
+					db_j := cand_blk[cj]
+					dp_j := cand_pos[cj]
+					um_j_at_i := use_max.get(cj * nb + db_i) or -1
+					j_live_at_i := (
+						live_out[gj][db_i]
+						or (
+							live_in[gj][db_i]
+							and um_j_at_i >= dp_i
+						)
+						or (
+							db_j == db_i
+							and dp_j <= dp_i
+							and (
+								live_out[gj][db_i]
+								or um_j_at_i >= dp_i
+							)
+						)
+					)
+					um_i_at_j := use_max.get(ci * nb + db_j) or -1
+					i_live_at_j := (
+						live_out[gi][db_j]
+						or (
+							live_in[gi][db_j]
+							and um_i_at_j >= dp_j
+						)
+						or (
+							db_i == db_j
+							and dp_i <= dp_j
+							and (
+								live_out[gi][db_j]
+								or um_i_at_j >= dp_j
+							)
+						)
+					)
+					if j_live_at_i or i_live_at_j {
+						used_colors.add(colors[gj])
+					}
+				}
 
-						if p != db and not live_in[gi][p] {
-							live_in[gi][p] = true
-							work.append(p)
+				var col = 0
+				while used_colors.contains(col) { col += 1 }
+				colors[gi] = col
+				if col >= slot_addrs.length() {
+					slot_addrs.append(alloc_slot_addr(b, module, ty))
+				}
+				out[cand_inst[ci]] = slot_addrs[col]
+
+				for bi in 0..nb {
+					if bi == db_i or live_in[gi][bi] or live_out[gi][bi] {
+						if not blocked_in_blk.contains(bi) {
+							blocked_in_blk[bi] = Set[Int]()
 						}
+						blocked_in_blk[bi].add(col)
 					}
 				}
 			}
 		}
 
-		var colors = [-1].repeated(m)
-		var slot_addrs = List[UInt32]()
+		// Block-local candidates are already in `(cand_blk, cand_pos)` order, so a
+		// single linear-scan sweep per block assigns reusable stack slots in O(M).
+		var cur_blk = -1
+		var active_end = List[Int]()
+		var active_col = List[Int]()
 
-		for gi in 0..m {
-			ci := grp[gi]
-			db_i := cand_blk[ci]
-			dp_i := cand_pos[ci]
-			var used_colors = Set[Int]()
+		for ci in local_grp {
+			bi := cand_blk[ci]
+			dp := cand_pos[ci]
 
-			for gj in 0..gi {
-				cj := grp[gj]
-				db_j := cand_blk[cj]
-				dp_j := cand_pos[cj]
-				um_j_at_i := use_max.get(f"{cj}_{db_i}") or -1
-				j_live_at_i := (
-					live_out[gj][db_i]
-					or (live_in[gj][db_i] and um_j_at_i >= dp_i)
-					or (
-						db_j == db_i
-						and dp_j <= dp_i
-						and (
-							live_out[gj][db_i]
-							or um_j_at_i >= dp_i
-						)
-					)
-				)
-				um_i_at_j := use_max.get(f"{ci}_{db_j}") or -1
-				i_live_at_j := (
-					live_out[gi][db_j]
-					or (live_in[gi][db_j] and um_i_at_j >= dp_j)
-					or (
-						db_i == db_j
-						and dp_i <= dp_j
-						and (
-							live_out[gi][db_j]
-							or um_i_at_j >= dp_j
-						)
-					)
-				)
-				if j_live_at_i or i_live_at_j {
-					used_colors.add(colors[gj])
+			if bi != cur_blk {
+				cur_blk = bi
+				active_end = List[Int]()
+				active_col = List[Int]()
+			}
+
+			var keep = 0
+
+			for ai in 0..active_end.length() {
+				if active_end[ai] >= dp {
+					if keep != ai {
+						active_end[keep] = active_end[ai]
+						active_col[keep] = active_col[ai]
+					}
+
+					keep += 1
 				}
 			}
 
+			while active_end.length() > keep {
+				void active_end.pop()
+				void active_col.pop()
+			}
+
 			var col = 0
-			while used_colors.contains(col) { col += 1 }
-			colors[gi] = col
+			has_blocked := blocked_in_blk.contains(bi)
+
+			while true {
+				var clash = has_blocked and blocked_in_blk[bi].contains(col)
+
+				if not clash {
+					for ac in active_col {
+						if ac == col {
+							clash = true
+							break
+						}
+					}
+				}
+
+				if not clash { break }
+
+				col += 1
+			}
+
 			if col >= slot_addrs.length() {
 				slot_addrs.append(alloc_slot_addr(b, module, ty))
 			}
 			out[cand_inst[ci]] = slot_addrs[col]
+
+			end_pos := use_max.get(ci * nb + bi) or -1
+
+			if end_pos >= dp {
+				active_end.append(end_pos)
+				active_col.append(col)
+			}
 		}
 	}
 
@@ -1343,6 +1519,19 @@ fn emit_cl_func(
 		ssa_slots: ssa_slots,
 	)
 
+	// A block parameter is a Cranelift block parameter, defined before any block runs.
+	for bi in 0..f.blocks.length() {
+		for id in f.blocks[bi].insts {
+			if f.ops[id.to_int()] != MOP_BLOCK_PARAM { break }
+
+			cx.vals[id.to_int()] = ms_cl_block_param_add(
+				b,
+				cx.blks[bi],
+				cl_scalar_ty(f.tys[id.to_int()]),
+			)
+		}
+	}
+
 	for b_idx in 0..f.blocks.length() {
 		ms_cl_enter(b, cx.blks[b_idx])
 
@@ -1350,6 +1539,7 @@ fn emit_cl_func(
 
 		for id in blk.insts {
 			idx := id.to_int()
+			if f.ops[idx] == MOP_BLOCK_PARAM { continue }
 
 			if idx < f.spans.length() {
 				sp := f.spans[idx]

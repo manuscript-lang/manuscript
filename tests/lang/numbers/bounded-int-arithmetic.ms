@@ -126,45 +126,54 @@ fn extreme_endpoints() Int {
 }
 
 test "bounded scalar sums preserve values" {
-	bounded_sum() | expect_equal(499500)?
-	descending_sum() | expect_equal(-499500)?
-	extreme_endpoints() | expect_equal(9223372036854775805)?
-	optional_overflow(flag: false) | expect_equal(9223372036854775807)?
+	expect_equal(bounded_sum(), 499500)?
+	expect_equal(descending_sum(), -499500)?
+	expect_equal(extreme_endpoints(), 9223372036854775805)?
+	expect_equal(optional_overflow(flag: false), 9223372036854775807)?
 }
 
 test "intermediate carry updates still fault" {
 	(
-		(expect_fault(() => _ignored := prefix_overflow())?)
-		| expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := prefix_overflow())?,
+			"Int overflow;",
+		)?
 	)
 	(
-		(expect_fault(() => _ignored := peer_overflow())?) | expect_contains(
-			"Int overflow;"
+		expect_contains(
+			expect_fault(() => _ignored := peer_overflow())?,
+			"Int overflow;",
 		)?
 	)
 }
 
 test "counter phases and optional updates still fault" {
 	(
-		(expect_fault(() => _ignored := after_step_overflow())?)
-		| expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := after_step_overflow())?,
+			"Int overflow;",
+		)?
 	)
 	(
-		(
-			expect_fault(() => _ignored := optional_overflow(flag: true))?
-		) | expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := optional_overflow(flag: true))?,
+			"Int overflow;",
+		)?
 	)
 	(
-		(
-			expect_fault(() => _ignored := descending_overflow())?
-		) | expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := descending_overflow())?,
+			"Int overflow;",
+		)?
 	)
 }
 
 test "statement expression writes discard scalar bounds" {
 	(
-		(expect_fault(() => _ignored := expression_overflow())?)
-		| expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := expression_overflow())?,
+			"Int overflow;",
+		)?
 	)
 }
 
@@ -187,12 +196,12 @@ fn zero_effect(var visits List[Int]) Int {
 
 test "bounded multiplication keeps its operator and operand effects" {
 	left := -12
-	(left * -7) | expect_equal(84)?
-	product_sum() | expect_equal(0)?
+	expect_equal(left * -7, 84)?
+	expect_equal(product_sum(), 0)?
 
 	var visits List[Int] = []
-	(zero_effect(visits) * 0) | expect_equal(0)?
-	visits | expect_equal([1])?
+	expect_equal(zero_effect(visits) * 0, 0)?
+	expect_equal(visits, [1])?
 }
 
 fn present[T](hold value T) &T? {

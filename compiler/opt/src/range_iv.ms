@@ -149,12 +149,32 @@ export fn refine_from_cmp(op UInt8, is_then Bool, rhs Interval) Interval? {
 	return null
 }
 
+// A relation the analysis tracks beside the intervals, as a flag in the state: `[1,1]`
+// holds, anything else does not. `is_len`: the `Int` local `var_loc` equals the length
+// of list local `list_loc`; otherwise it is below that length. A store to `var_loc` or
+// to
+// `list_loc` clears it. Design: design/proposals/range-list-length.md.
+export type Fact {
+	is_len Bool
+	var_loc, list_loc Int
+}
+
+export type ListFacts {
+	facts List[Fact]
+	gen_at List[Int]  // instruction id to the equality a store sets, or -1
+	edge_of List[Int]  // block to the fact its branch sets on the then edge, or -1
+	need_of List[Int]  // block to the equality that must hold at its end for that, or -1
+	list_ok List[Bool]  // local id to whether only a store or drop changes it
+}
+
 // The tracked locals of a function: `Int` locals nothing can write but a store.
 export type Frame {
 	tix List[Int]  // local id to tracked index, or -1
 	locs List[Int]  // tracked index to local id
 	blk_of List[Int]  // instruction id to its block, or -1
 	stores_of List[List[Int]]  // tracked index to the ids of the stores to it
+	nreal Int  // the state holds one entry per tracked local, then one per fact
+	lf ListFacts
 }
 
 // A bound the loop analysis proves for a tracked local at a loop head.

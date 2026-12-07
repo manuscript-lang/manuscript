@@ -23,6 +23,8 @@ export MIR_TY_FLOAT64 UInt32 := 13
 export MIR_TY_BYTES UInt32 := 14
 // `BytesBuilder`: the representation of `Bytes` under its own type id.
 export MIR_TY_BYTES_BUILDER UInt32 := 19
+// The error value's own type id.
+export MIR_TY_ERROR_VAL UInt32 := 15
 export MIR_TY_STRUCT_BASE UInt32 := 100
 export MIR_TY_ENUM_BASE UInt32 := 10000
 export MIR_TY_LIST_BASE UInt32 := 15000
@@ -178,6 +180,9 @@ export MOP_LIST_NEW_CAP UInt8 := 140  // a=cap_val, b=0 (ty=List[T]): an empty l
 export MOP_STR_LINE_AT UInt8 := 141  // a=str_val, b=extra_idx -> [at_val, next_addr_val] (ty=String): the line of a text that starts at byte `at`, a view; the byte where the next line starts is stored at `next_addr`
 export MOP_STR_VIEW UInt8 := 137  // a=str_val, b=extra_idx -> [start_val, end_val] (ty=String): a borrowed part of the text, nothing copied
 export MOP_STR_SPLIT_FRAME UInt8 := 135  // a=str_val, b=sep_val (ty=List[String]): a split whose pieces go to a frame buffer when few
+// A block parameter: one of the first instructions of a block, defined by the edge that
+// entered it (`edge_args_of`). a=index among the block's parameters, ty=its type.
+export MOP_BLOCK_PARAM UInt8 := 166
 
 // Whether `op` is a scalar operation on two operands (`MOP_BIT_AND` through
 // `MOP_WRAP_MUL`).
@@ -319,6 +324,10 @@ export type MirFunc {
 	// The scope of each instruction, as long as the last instruction that has one; a
 	// shorter list means scope 0, so a pass that adds instructions needs no change.
 	inst_scopes List[UInt32] = []
+	// The values a jump or a branch passes to the parameters of its target block, by
+	// terminator id times two (plus one for the else edge of a branch). An edge that is
+	// not in the map passes nothing.
+	edge_args Map[UInt32, List[UInt32]] = Map[UInt32, List[UInt32]]()
 	span Span = Span(0, 0, 0)
 }
 
@@ -541,4 +550,59 @@ export fn is_iface_thunk(name String) Bool {
 	}
 
 	return true
+}
+
+// The values the edge of terminator `term` passes (`edge` 0 for a jump or the then
+// edge, 1 for the else edge).
+export fn edge_args_of(f MirFunc, term UInt32, edge Int) List[UInt32] {
+	if f.edge_args.is_empty() { return [] }
+	return (f.edge_args.get(term * 2 + (edge.to_uint32() or 0)) or []).clone()
+}
+
+fn var MirFunc.set_edge_args(term UInt32, edge Int, move args List[UInt32]) Void {
+	key := term * 2 + (edge.to_uint32() or 0)
+
+	if args.is_empty() {
+		self.edge_args.remove(key)
+		return
+	}
+
+	self.edge_args[key] = args
+}
+
+// The target blocks of terminator `term`, in edge order.
+export fn term_targets(f MirFunc, term UInt32) List[UInt32] {
+	if term == MIR_NONE { return [] }
+
+	i := term.to_int()
+	if f.ops[i] == MOP_JMP { return [f.a[i]] }
+	if f.ops[i] != MOP_BRIF { return [] }
+
+	ex := f.b[i].to_int()
+	return [f.extra[ex], f.extra[ex + 1]]
+}
+
+// The number of block parameters of block `blk`: they come first.
+export fn block_param_count(f MirFunc, blk UInt32) Int {
+	var n = 0
+
+	for id in f.blocks[blk.to_int()].insts {
+		if f.ops[id.to_int()] != MOP_BLOCK_PARAM { break }
+
+		n += 1
+	}
+
+	return n
+}
+
+// Whether a value of `ty` is one machine value both back ends hold in a register: a
+// block parameter and an edge argument have such a type.
+export fn is_register_ty(ty UInt32) Bool {
+	return not (
+		ty == MIR_TY_VOID
+		or ty == MIR_TY_STRING
+		or mir_is_bytes(ty)
+		or ty == MIR_TY_ERROR_VAL
+		or ty >= MIR_TY_STRUCT_BASE
+	)
 }

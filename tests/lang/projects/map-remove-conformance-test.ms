@@ -14,13 +14,13 @@ test "Map removal keeps direct bound generic and defining-module key scopes" {
 	id_direct(first, Key(1, "different"))
 	id_bound(first, Key(2, "different"))
 	id_generic(first, Key(3, "different"))
-	(first.is_empty()) | expect_true?
+	expect_true(first.is_empty())?
 
 	var second = label_map()
 	label_direct(second, Key(99, "one"))
 	label_bound(second, Key(99, "two"))
 	label_generic(second, Key(99, "three"))
-	(second.is_empty()) | expect_true?
+	expect_true(second.is_empty())?
 
 	var returned_values = id_map()
 	remove := returned_values.remove

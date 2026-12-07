@@ -24,7 +24,7 @@ export fn main() Int {
 }
 
 test "operands retain evaluation order" {
-	main() | expect_equal(0)?
+	expect_equal(main(), 0)?
 }
 
 fn present[T](hold value T) &T? {

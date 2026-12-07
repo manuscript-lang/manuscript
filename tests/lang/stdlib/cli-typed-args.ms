@@ -37,24 +37,25 @@ fn done_command() Command {
 
 test "a typed positional argument fills an Int or Float field" {
 	tool := done_command()
-	parsed := (tool.parse(["done", "7", "2.5"]) | expect_ok?)
+	parsed := (expect_ok(tool.parse(["done", "7", "2.5"]))?)
 
 	match parsed {
-		Run(matches) => (tool.run(matches) | expect_ok?) | expect_equal(9)?
+		Run(matches) => expect_equal(expect_ok(tool.run(matches))?, 9)?
 		Help(_) => return fail("help")
 	}
 }
 
 test "a positional argument that does not fit its kind names the argument" {
-	message := (done_command().parse(["done", "x", "1.0"]) | expect_error?).message
-	message | expect_equal("cli: argument id: x is not an integer")?
+	message := (expect_error(done_command().parse(["done", "x", "1.0"]))?).message
+	expect_equal(message, "cli: argument id: x is not an integer")?
 }
 
 test "Bool and List are not positional kinds" {
 	bad := Command(name: "x", args: [Arg("a", kind: FlagKind.Bool)])
 	(
-		(bad.parse([]) | expect_error?).message | expect_contains(
-			"must be String, Int or Float"
+		expect_contains(
+			(expect_error(bad.parse([]))?).message,
+			"must be String, Int or Float",
 		)?
 	)
 }

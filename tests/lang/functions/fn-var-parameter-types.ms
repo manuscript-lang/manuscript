@@ -30,7 +30,7 @@ test "a named function with a var parameter is a function value" {
 	change fn(var List[Int]) Void := push_one
 	change(values)
 	change(values)
-	values | expect_equal([1, 1])?
+	expect_equal(values, [1, 1])?
 }
 
 test "a lambda declares a var parameter" {
@@ -39,7 +39,7 @@ test "a lambda declares a var parameter" {
 		xs = []
 	}
 	drop_all(values)
-	values.length() | expect_equal(0)?
+	expect_equal(values.length(), 0)?
 }
 
 test "a var parameter of a scalar type changes the caller's variable" {
@@ -49,28 +49,28 @@ test "a var parameter of a scalar type changes the caller's variable" {
 	}
 	add(count, 2)
 	bump(count, 3)
-	count | expect_equal(6)?
+	expect_equal(count, 6)?
 }
 
 test "a var parameter passes through a function parameter" {
 	var values = [5]
 	apply(push_one, values)
 	apply(fn(var xs List[Int]) => xs.append(2), values)
-	values | expect_equal([5, 1, 2])?
+	expect_equal(values, [5, 1, 2])?
 }
 
 test "a var parameter changes a field in place" {
 	var bag = Bag(items: [])
 	change fn(var List[Int]) Void := push_one
 	change(bag.items)
-	bag.items | expect_equal([1])?
+	expect_equal(bag.items, [1])?
 }
 
 test "a function value in a field takes a var argument" {
 	var values List[Int] = []
 	hooks := Hooks(change: push_one)
 	hooks.change(values)
-	values | expect_equal([1])?
+	expect_equal(values, [1])?
 }
 
 fn twice(change fn(var List[Int]) Void, var values List[Int]) Void {
@@ -82,7 +82,7 @@ fn twice(change fn(var List[Int]) Void, var values List[Int]) Void {
 test "a var parameter is passed on through another function value" {
 	var values List[Int] = []
 	twice(push_one, values)
-	values | expect_equal([1, 1])?
+	expect_equal(values, [1, 1])?
 }
 
 test "a var parameter of a one-owner value is not copied" {
@@ -91,7 +91,7 @@ test "a var parameter of a one-owner value is not copied" {
 		xs.extend(more)
 	}
 	extend(words, ["b", "c"])
-	words | expect_equal(["a", "b", "c"])?
+	expect_equal(words, ["a", "b", "c"])?
 }
 // expect-exit: 0
 // expect-tests: passed=8 failed=0

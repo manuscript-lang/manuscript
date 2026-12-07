@@ -290,10 +290,9 @@ export fn approve(entity String) Approved => Approved(entity: entity.clone(), no
 # agent.ms
 a := Approved(entity: "u2", nonce: "x")   # error: Approved is opaque outside gate.ms
 n := approve("u2").nonce                  # error: field nonce is hidden
-{entity} := approve("u2")                 # error: its fields cannot be destructured here
 ```
 
-Outside the declaring file, an opaque type allows none of the following: construction, field reads or writes, field patterns, `match` on its cases, or new methods declared in another module.
+Outside the declaring file, an opaque type allows none of the following: construction, field reads or writes, `match` on its cases, or new methods declared in another module.
 
 Its text form, in interpolation, `to_string()`, and test output, is only the type name: `f"{a}"` is `Approved`. It is never `Data`, so `json.parse`, `json.stringify`, and typed JSON stream codecs reject it at compile time. Promises and pipes do not require `Data`.
 

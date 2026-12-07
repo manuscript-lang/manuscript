@@ -11,7 +11,7 @@ fn double(text String) Int! {
 }
 
 fn label(text String) String! {
-	return ok(text | double? | stringify)
+	return ok(stringify(double(text)?))
 }
 
 fn stringify(value Int) String {

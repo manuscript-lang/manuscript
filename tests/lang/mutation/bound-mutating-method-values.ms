@@ -76,7 +76,7 @@ test "a list method value appends to the list" {
 	append := names.append
 	append("a")
 	append("b")
-	names | expect_equal(["a", "b"])?
+	expect_equal(names, ["a", "b"])?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

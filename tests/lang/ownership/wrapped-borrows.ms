@@ -45,29 +45,27 @@ test "wrapped parts are references into their arguments" {
 	o String? := r.name
 	k Row!Bad := ok(r.clone())
 	(
-		(first_tag(r) or panic("called get() on null")) | expect_equal(
-			"tag-1-with-a-heap-allocated-text"
+		expect_equal(
+			first_tag(r) or panic("called get() on null"),
+			"tag-1-with-a-heap-allocated-text",
 		)?
 	)
-	named(r).get() | expect_equal("row-1-with-a-heap-allocated-name")?
-	(o or panic("called get() on null")) | expect_equal(r.name)?
-	k.get().tags.length() | expect_equal(1)?
+	expect_equal(named(r).get(), "row-1-with-a-heap-allocated-name")?
+	expect_equal(o or panic("called get() on null"), r.name)?
+	expect_equal(k.get().tags.length(), 1)?
 
 	good Row!Bad := ok(make(2))
-	tail(good, visits).get() | expect_equal("row-2-with-a-heap-allocated-name")?
+	expect_equal(tail(good, visits).get(), "row-2-with-a-heap-allocated-name")?
 
 	bad Row!Bad := error(Bad("a failure with a heap allocated reason"))
 	(
-		tail(bad, visits).err().why | expect_equal(
-			"a failure with a heap allocated reason"
+		expect_equal(
+			tail(bad, visits).err().why,
+			"a failure with a heap allocated reason",
 		)?
 	)
-	(
-		tail(ok(make(3)), visits).get() | expect_equal(
-			"row-3-with-a-heap-allocated-name"
-		)?
-	)
-	visits | expect_equal([1, 1, 1])?
+	(expect_equal(tail(ok(make(3)), visits).get(), "row-3-with-a-heap-allocated-name")?)
+	expect_equal(visits, [1, 1, 1])?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

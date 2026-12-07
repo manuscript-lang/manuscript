@@ -1610,3 +1610,41 @@ test "borrowed-ok Result temporary and local track err_only drops while ? consum
 	expect_equal(flow.err_only_temps.length(), 1)?
 	expect_true(flow.err_only_locals.contains(r))?
 }
+
+test "a fresh struct temporary is judged by its own close method, not by another struct's id" {
+	var src = """
+		type Pair {
+			xs List[Int]
+			ys List[Int]
+		}
+
+		fn make_pair() Pair => Pair([1, 2], [3, 4])
+
+		fn take_direct() Int {
+			xs := make_pair().xs
+			return xs.length()
+		}
+
+	"""
+
+	// Structs declared after `Pair` own a close method; one of them has the id that
+	// `Pair`'s type number would have if the two were confused.
+	for i in 0..130 {
+		src += f"type G{i} \{\n\tn Int\n\}\nfn G{i}.close() Void \{\n\treturn\n\}\n"
+	}
+
+	hir := checked(src)
+	expect_equal(hir.diags.length(), 0)?
+
+	idx := hir.funcs.find_index(f => f.name == "take_direct") or -1
+	expect_true(idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.temp_field_moves.length(), 1)?
+}

@@ -247,7 +247,7 @@ fn move CaptureTransport.close() Void {
 }
 
 test "source transports receive complete records and close through their contract" {
-	temporary := temporary("manuscript-log-transport-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-log-transport-"))?
 	path := f"{temporary.path()}/records.ndjson"
 	var logger = create(
 		CaptureTransport(path.clone(), ".closed"),
@@ -256,7 +256,7 @@ test "source transports receive complete records and close through their contrac
 	logger.info("source transport")?
 	logger.flush()?
 	expect_equal(
-		(read_file(path).wait() | expect_ok?).decode_utf8(),
+		(expect_ok(read_file(path).wait())?).decode_utf8(),
 		"{\"level\":30,\"msg\":\"source transport\"}\n",
 	)?
 	logger.close()?
@@ -278,7 +278,7 @@ fn log_in_scope(path String) Void! {
 }
 
 test "a logger scope closes its transport and a dropped child closes only its own" {
-	temporary := temporary("manuscript-log-scope-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-log-scope-"))?
 	path := f"{temporary.path()}/records.ndjson"
 	expect_ok(log_in_scope(path.clone()))?
 	expect_true(read_file(f"{path}.closed").wait().is_ok())?
@@ -316,8 +316,8 @@ test "loggers on several threads never interleave a record" {
 	second := logger.child("b")?
 	a := promise(() => chatter(first, "a"))
 	b := promise(() => chatter(second, "b"))
-	a.wait() | expect_ok?
-	b.wait() | expect_ok?
+	expect_ok(a.wait())?
+	expect_ok(b.wait())?
 	logger.flush()?
 
 	text := (written(path)?) or ""

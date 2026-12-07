@@ -80,22 +80,22 @@ test "HTTP buffered and streaming clients call a Manuscript handler" {
 		tls: null,
 	)
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: echo,
-			options: options,
-		) | expect_ok?
+		expect_ok(
+			serve(address: "127.0.0.1:0", handler: echo, options: options)
+		)?
 	)
 	url := f"http://{server.address()}/"
 	response := (
-		request(
-			method: HttpMethod.Get,
-			url: url,
-			options: RequestOptions(
-				headers: (text_headers(Map[String, String]())?),
-				timeout: 2.seconds(),
-			),
-		) | expect_ok?
+		expect_ok(
+			request(
+				method: HttpMethod.Get,
+				url: url,
+				options: RequestOptions(
+					headers: (text_headers(Map[String, String]())?),
+					timeout: 2.seconds(),
+				),
+			)
+		)?
 	)
 	expect_false(
 		(
@@ -103,34 +103,34 @@ test "HTTP buffered and streaming clients call a Manuscript handler" {
 			or response.body != "hello".to_bytes()
 		)
 	)?
-	response.metadata().headers.get_all("X-Test") | expect_equal(["manuscript"])?
+	expect_equal(response.metadata().headers.get_all("X-Test"), ["manuscript"])?
 
 	client_options := HttpClientOptions(
 		decompress: true,
 		cookies: true,
 		tls: tls_options(),
 	)
-	var client = http_client(client_options) | expect_ok?
+	var client = expect_ok(http_client(client_options))?
 	var body = (
-		client.request(
-			method: HttpMethod.Get,
-			url: url,
-			headers: (text_headers(Map[String, String]())?),
-			body: "",
-			max_response_bytes: 5,
-			timeout: 2.seconds(),
-		)
-		| expect_ok?
+		expect_ok(
+			client.request(
+				method: HttpMethod.Get,
+				url: url,
+				headers: (text_headers(Map[String, String]())?),
+				body: "",
+				max_response_bytes: 5,
+				timeout: 2.seconds(),
+			)
+		)?
 	)
-	body.metadata.status | expect_equal(201)?
+	expect_equal(body.metadata.status, 201)?
 	(
-		(
-			(body.body.next() | expect_ok?)
-			or panic("called get() on null")
-		)
-		| expect_equal("hello".to_bytes())?
+		expect_equal(
+			(expect_ok(body.body.next())?) or panic("called get() on null"),
+			"hello".to_bytes(),
+		)?
 	)
-	((body.body.next() | expect_ok?) == null) | expect_true?
+	expect_true((expect_ok(body.body.next())?) == null)?
 	client.close()?
 
 	_limited Void! := error(Error("HTTP: limit exceeded", kind: "EOVERFLOW"))
@@ -154,11 +154,9 @@ test "HTTP buffered and streaming clients call a Manuscript handler" {
 test "WebSocket negotiates a protocol and echoes a text frame" {
 	options := HttpServerOptions(timeout: 3.seconds(), grace: 0.seconds(), tls: null)
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: echo,
-			options: options,
-		) | expect_ok?
+		expect_ok(
+			serve(address: "127.0.0.1:0", handler: echo, options: options)
+		)?
 	)
 	client_options := WebSocketOptions(
 		headers: (text_headers(Map[String, String]())?),
@@ -169,31 +167,30 @@ test "WebSocket negotiates a protocol and echoes a text frame" {
 		compression: false,
 	)
 	var socket = (
-		web_socket(
-			url: f"ws://{server.address()}/ws",
-			options: client_options,
-		) | expect_ok?
+		expect_ok(
+			web_socket(
+				url: f"ws://{server.address()}/ws",
+				options: client_options,
+			)
+		)?
 	)
-	socket.subprotocol | expect_equal("echo")?
+	expect_equal(socket.subprotocol, "echo")?
 
 	_sent := (
-		socket.output.write(
-			WebSocketMessage(
-				data: "é🙂".to_bytes(),
-				kind: WebSocketKind.Text,
+		expect_ok(
+			socket.output.write(
+				WebSocketMessage(
+					data: "é🙂".to_bytes(),
+					kind: WebSocketKind.Text,
+				)
 			)
-		)
-		| expect_ok?
+		)?
 	)
-	message := (
-		(socket.input.next() | expect_ok?)
-		or panic("called get() on null")
-	)
+	message := ((expect_ok(socket.input.next())?) or panic("called get() on null"))
 	(
-		(
-			message.kind != WebSocketKind.Text
-			or message.data != "é🙂".to_bytes()
-		) | expect_false?
+		expect_false(
+			message.kind != WebSocketKind.Text or message.data != "é🙂".to_bytes()
+		)?
 	)
 }
 
@@ -213,14 +210,12 @@ fn upgrade_status(address, version, extra String) String! {
 test "WebSocket client options bound messages and reject bad values" {
 	options := HttpServerOptions(timeout: 3.seconds(), grace: 0.seconds(), tls: null)
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: echo,
-			options: options,
-		) | expect_ok?
+		expect_ok(
+			serve(address: "127.0.0.1:0", handler: echo, options: options)
+		)?
 	)
 	url := f"ws://{server.address()}/ws"
-	var limited = web_socket(url, WebSocketOptions(max_message_bytes: 10)) | expect_ok?
+	var limited = expect_ok(web_socket(url, WebSocketOptions(max_message_bytes: 10)))?
 	over := limited.output.write(
 		WebSocketMessage(
 			data: "x".repeat(11).to_bytes(),
@@ -233,12 +228,9 @@ test "WebSocket client options bound messages and reject bad values" {
 		data: "y".repeat(10).to_bytes(),
 		kind: WebSocketKind.Binary,
 	)
-	limited.output.write(exact) | expect_ok?
+	expect_ok(limited.output.write(exact))?
 
-	echoed := (
-		(limited.input.next() | expect_ok?)
-		or panic("called get() on null")
-	)
+	echoed := ((expect_ok(limited.input.next())?) or panic("called get() on null"))
 	expect_equal(echoed.data.length(), 10)?
 	void limited.close()
 
@@ -255,11 +247,9 @@ test "WebSocket client options bound messages and reject bad values" {
 test "WebSocket upgrades need HTTP/1.1 and one key" {
 	options := HttpServerOptions(timeout: 3.seconds(), grace: 0.seconds(), tls: null)
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: echo,
-			options: options,
-		) | expect_ok?
+		expect_ok(
+			serve(address: "127.0.0.1:0", handler: echo, options: options)
+		)?
 	)
 	address := server.address()
 	expect_equal(
@@ -291,23 +281,27 @@ test "HTTP streaming handlers see the Host request header" {
 		tls: null,
 	)
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: report_host,
-			options: options,
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: report_host,
+				options: options,
+			)
+		)?
 	)
 	response := (
-		request(
-			method: HttpMethod.Get,
-			url: f"http://{server.address()}/",
-			options: RequestOptions(
-				headers: (text_headers(Map[String, String]())?),
-				timeout: 2.seconds(),
-			),
-		) | expect_ok?
+		expect_ok(
+			request(
+				method: HttpMethod.Get,
+				url: f"http://{server.address()}/",
+				options: RequestOptions(
+					headers: (text_headers(Map[String, String]())?),
+					timeout: 2.seconds(),
+				),
+			)
+		)?
 	)
-	response.body | expect_equal(server.address().to_bytes())?
+	expect_equal(response.body, server.address().to_bytes())?
 }
 
 test "HTTP requests reject an empty method" {
@@ -343,26 +337,30 @@ fn silent(var exchange HttpExchange) Void! {
 
 test "a WebSocket read cancelled by its timeout leaves the socket closable" {
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: silent,
-			options: HttpServerOptions(grace: 0.seconds()),
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: silent,
+				options: HttpServerOptions(grace: 0.seconds()),
+			)
+		)?
 	)
-	var socket = web_socket(f"ws://{server.address()}/") | expect_ok?
+	var socket = expect_ok(web_socket(f"ws://{server.address()}/"))?
 	expect_true(within(socket.input, 50.milliseconds()).is_error())?
-	socket.close() | expect_ok?
+	expect_ok(socket.close())?
 }
 
 test "a promise cancelled while it owns a WebSocket closes it without ending the program" {
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: silent,
-			options: HttpServerOptions(grace: 0.seconds()),
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: silent,
+				options: HttpServerOptions(grace: 0.seconds()),
+			)
+		)?
 	)
-	var socket = web_socket(f"ws://{server.address()}/") | expect_ok?
+	var socket = expect_ok(web_socket(f"ws://{server.address()}/"))?
 
 	// The closure takes the socket; its close at the end of the cancelled task parks,
 	// which a cancel still pending on that task used to turn into a process exit.
@@ -380,30 +378,25 @@ fn direct(var exchange HttpExchange) Void! {
 			max_message_bytes: null,
 		)
 	)?
-	message := (
-		(http_result(socket.input.next())?)
-		or panic("called get() on null")
-	)
+	message := ((http_result(socket.input.next())?) or panic("called get() on null"))
 	_sent := http_result(socket.output.write(message.clone()))?
 }
 
 test "HttpExchange.upgrade returns a WebSocket" {
-	server := serve(address: "127.0.0.1:0", handler: direct) | expect_ok?
-	var socket = web_socket(f"ws://{server.address()}/") | expect_ok?
+	server := expect_ok(serve(address: "127.0.0.1:0", handler: direct))?
+	var socket = expect_ok(web_socket(f"ws://{server.address()}/"))?
 	_sent := (
-		socket.output.write(
-			WebSocketMessage(
-				data: "hi".to_bytes(),
-				kind: WebSocketKind.Text,
+		expect_ok(
+			socket.output.write(
+				WebSocketMessage(
+					data: "hi".to_bytes(),
+					kind: WebSocketKind.Text,
+				)
 			)
-		)
-		| expect_ok?
+		)?
 	)
-	message := (
-		(socket.input.next() | expect_ok?)
-		or panic("called get() on null")
-	)
-	message.data | expect_equal("hi".to_bytes())?
+	message := ((expect_ok(socket.input.next())?) or panic("called get() on null"))
+	expect_equal(message.data, "hi".to_bytes())?
 }
 // expect-exit: 0
 // expect-tests: passed=9 failed=0
