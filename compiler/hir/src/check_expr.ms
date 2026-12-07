@@ -6197,52 +6197,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		}
 
 		raw_rhs := check_expr(cx, ast, ast.rhs(node))
-
 		if tptr != HIR_NONE {
-			tty := cx.hir.ty(tptr)
-			rhs := coerce_expr(cx, raw_rhs, tty, span.clone())
-
-			if cx.needs_close(tty) and not is_tracked_field_ptr(cx, tptr) {
-				tag_n := cx.hir.tags.length()
-				tmp_id := cx.declare_temp(f"__re_{tag_n}", tty, false)
-				cx.moved_locals[tmp_id] = true
-
-				d_tmp := cx.hir.add_node(
-					HK_LOCAL_DEF,
-					TY_VOID,
-					tmp_id,
-					rhs,
-					span.clone(),
-				)
-				old_val := check_expr(cx, ast, target)
-				close_old := cx.emit_close_for_val(
-					old_val,
-					tty,
-					0,
-					false,
-					span.clone(),
-					0,
-				)
-				g_tmp := cx.hir.add_node(HK_LOCAL_GET, tty, tmp_id, 0, span.clone())
-				store_n := cx.hir.add_node(
-					HK_PTR_STORE,
-					TY_VOID,
-					tptr,
-					g_tmp,
-					span.clone(),
-				)
-				return cx.emit_block_expr(
-					TY_VOID,
-					if close_old != HIR_NONE {
-						[d_tmp, close_old, store_n]
-					} else {
-						[d_tmp, store_n]
-					},
-					span,
-				)
-			}
-
-			return cx.hir.add_node(HK_PTR_STORE, TY_VOID, tptr, rhs, span)
+			return store_through_ptr(cx, ast, target, tptr, raw_rhs, span)
 		}
 
 		if cx.hir.diags.length() == diags_before {
@@ -6273,6 +6229,15 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 					ex := cx.hir.push_extra(idx_h)
 					_r := cx.hir.push_extra(rhs)
 					return cx.hir.add_node(HK_LIST_SET, TY_VOID, base_ptr, ex, span)
+				}
+
+				if is_map_ty(lty) and is_compound_assign(ast, node) {
+					// `m[k] op= v` read the entry, so it exists: the new value replaces the old one at the
+					// entry's address, and the key is borrowed, not stored again.
+					eptr := check_lvalue_ptr(cx, ast, target, span.clone())
+					if eptr == HIR_NONE { return HIR_NONE }
+
+					return store_through_ptr(cx, ast, target, eptr, raw_rhs, span)
 				}
 
 				if is_map_ty(lty) {
@@ -10964,6 +10929,52 @@ fn report_not_a_field(var cx Checker, ast Ast, member UInt32) Void {
 		"MS3000",
 		"assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'",
 	)
+}
+
+// Whether the assignment `node` is `target op= value`, which the parser writes as
+// `target = target op value` with one shared target node.
+fn is_compound_assign(ast Ast, node UInt32) Bool {
+	value := ast.rhs(node)
+	if ast.tag(value) != NK_BINARY { return false }
+
+	return ast.extra[ast.rhs(value).to_int()] == ast.lhs(node)
+}
+
+// Stores `raw_rhs` through `tptr`, the address of the place `target`: the value the
+// place held is closed first.
+fn store_through_ptr(
+	var cx Checker,
+	ast Ast,
+	target,
+	tptr,
+	raw_rhs UInt32,
+	move span Span,
+) UInt32 {
+	tty := cx.hir.ty(tptr)
+	rhs := coerce_expr(cx, raw_rhs, tty, span.clone())
+
+	if cx.needs_close(tty) and not is_tracked_field_ptr(cx, tptr) {
+		tag_n := cx.hir.tags.length()
+		tmp_id := cx.declare_temp(f"__re_{tag_n}", tty, false)
+		cx.moved_locals[tmp_id] = true
+
+		d_tmp := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, tmp_id, rhs, span.clone())
+		old_val := check_expr(cx, ast, target)
+		close_old := cx.emit_close_for_val(old_val, tty, 0, false, span.clone(), 0)
+		g_tmp := cx.hir.add_node(HK_LOCAL_GET, tty, tmp_id, 0, span.clone())
+		store_n := cx.hir.add_node(HK_PTR_STORE, TY_VOID, tptr, g_tmp, span.clone())
+		return cx.emit_block_expr(
+			TY_VOID,
+			if close_old != HIR_NONE {
+				[d_tmp, close_old, store_n]
+			} else {
+				[d_tmp, store_n]
+			},
+			span,
+		)
+	}
+
+	return cx.hir.add_node(HK_PTR_STORE, TY_VOID, tptr, rhs, span)
 }
 
 fn check_lvalue_ptr(var cx Checker, ast Ast, expr UInt32, move span Span) UInt32 {
