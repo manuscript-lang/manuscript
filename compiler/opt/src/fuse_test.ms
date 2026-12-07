@@ -2,7 +2,6 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	fuse_lists from "./fuse.ms",
-	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_INT,
 	MIR_TY_LIST_BASE,
@@ -89,14 +88,11 @@ fn build_then_sum(read_twice, reuse_step Bool) MirFunc {
 	c2 := f.emit(take, MOP_ADD, MIR_TY_INT, c, one2, sp.clone())
 
 	// A second use of the step (`c + 1` read by the body as well) keeps it alive.
-	sum3 := if reuse_step { f.emit(
-		take,
-		MOP_ADD,
-		MIR_TY_INT,
-		sum2,
-		c2,
-		sp.clone(),
-	) } else { sum2 }
+	sum3 := if reuse_step {
+		f.emit(take, MOP_ADD, MIR_TY_INT, sum2, c2, sp.clone())
+	} else {
+		sum2
+	}
 	f.terminate(take, 40, hr, 0, sp.clone())
 	f.set_edge_args(f.blocks[take.to_int()].term, 0, [c2, sum3])
 
