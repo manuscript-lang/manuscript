@@ -664,15 +664,14 @@ fn fuse_once(var f MirFunc) Bool {
 }
 
 // Fuses every pair it can, one at a time, so a chain fuses from its first stage on.
+// Each fusion removes one list, so the loop ends.
 export fn fuse_lists(var f MirFunc, enums List[MirEnum]) Bool {
 	var changed = false
-	var rounds = 0
 
-	while rounds < 16 and fuse_once(f) {
+	while fuse_once(f) {
 		changed = true
 		forward_fold(f, enums)
 		dead_code_sweep(f)
-		rounds += 1
 	}
 
 	return changed

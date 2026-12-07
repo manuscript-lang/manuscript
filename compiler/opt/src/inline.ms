@@ -28,6 +28,7 @@ import (
 	MOP_RET,
 	MOP_UNWINDING,
 	MirBlock,
+	MirEnum,
 	MirFunc,
 	MirModule,
 	MirScope,
@@ -722,6 +723,18 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	}
 }
 
+// Fuses the list pipelines of `f`. The range facts come first: an access proven in
+// range has no unwinding test, and the plain loop shapes fusion matches need none.
+fn fuse_pipelines(var f MirFunc, parks List[Bool], enums List[MirEnum]) Void {
+	range_elide_func(f)
+	void prune_unwind_tests(f, parks)
+
+	if fuse_lists(f, enums) {
+		forward_fold(f, enums)
+		dead_code_sweep(f)
+	}
+}
+
 export fn inline_module(var module MirModule) Void {
 	specialise_closure_args(module)
 
@@ -803,6 +816,10 @@ export fn inline_module(var module MirModule) Void {
 			if unroll_self_calls(module.funcs[fi], fi, snapshot) { did_inline = true }
 		}
 
+		// A list pipeline lowered in place brings in no call, so a function that
+		// inlined nothing fuses too.
+		if not did_inline { fuse_pipelines(module.funcs[fi], parks, module.enums) }
+
 		if did_inline {
 			void prune_unwind_tests(module.funcs[fi], parks)
 
@@ -813,7 +830,7 @@ export fn inline_module(var module MirModule) Void {
 			dead_code_sweep(module.funcs[fi])
 			forward_fold(module.funcs[fi], module.enums)
 			dead_code_sweep(module.funcs[fi])
-			void fuse_lists(module.funcs[fi], module.enums)
+			fuse_pipelines(module.funcs[fi], parks, module.enums)
 
 			// What the callee's code exposes in this function: a join chain, a string
 			// that can grow in place, a split that can be a view, a proven range.
