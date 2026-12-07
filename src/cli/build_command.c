@@ -136,11 +136,23 @@ bool ms_build_metadata_write(MsArena *arena, MsSpan output, MsBuildType type) {
   return ms_file_write(path, text);
 }
 
+static int write_build_metadata(const BuildReport *report) {
+  if (!ms_build_metadata_write(report->arena, report->output, report->invocation->build_type)) {
+    return fail(report, "build",
+                ms_message_format(report->arena,
+                                  "cannot write build metadata %S.ms-build.json; choose an output path "
+                                  "whose directory is writable",
+                                  report->output, (MsSpan){0}));
+  }
+  return 0;
+}
+
 static int link_program(const BuildReport *report, MsCheckedInput *checked) {
   const MsInvocation *invocation = report->invocation;
   MsSpan error = {0};
   const MsLinkRequest request = {.program = &checked->program, .entry = checked->entry,
-                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry), .graph = &checked->graph,
+                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry),
+                                 .graph = &checked->graph,
                                  .build_type = invocation->build_type, .output = report->output,
                                  .link = invocation->link.ptr, .link_count = invocation->link.len,
                                  .static_libc = invocation->static_libc};
@@ -151,14 +163,7 @@ static int link_program(const BuildReport *report, MsCheckedInput *checked) {
   if (!ms_pipeline_link(&request, &error)) {
     return fail(report, "build", error);
   }
-  if (!ms_build_metadata_write(report->arena, report->output, invocation->build_type)) {
-    return fail(report, "build",
-                ms_message_format(report->arena,
-                                  "cannot write build metadata %S.ms-build.json; choose an output path "
-                                  "whose directory is writable",
-                                  report->output, (MsSpan){0}));
-  }
-  return 0;
+  return write_build_metadata(report);
 }
 
 static int build(MsArena *arena, const MsInvocation *invocation) {
@@ -167,7 +172,8 @@ static int build(MsArena *arena, const MsInvocation *invocation) {
   report.output = ms_cli_absolute(arena, report.display);
   MsCheckedInput checked = {0};
   int status = 0;
-  if (!ms_checked_input_load(arena, &checked, invocation->filename, MS_INPUT_PROGRAM)) {
+  bool linked_from_cache = false;
+  if (!ms_checked_input_load_graph(arena, &checked, invocation->filename, MS_INPUT_PROGRAM, NULL)) {
     report.source_root = checked.graph.source_root;
     if (invocation->json) {
       print_document(&report, &(BuildOutcome){.findings = &checked.findings});
@@ -175,20 +181,47 @@ static int build(MsArena *arena, const MsInvocation *invocation) {
       (void)ms_checked_input_report(&checked);
     }
     status = STATUS_FAILED;
-  } else if (ms_path_kind(report.output) == MS_PATH_DIRECTORY) {
-    report.source_root = checked.graph.source_root;
-    ms_span_write(stderr, ms_message_format(arena, "-o %S is a directory; pass a file path (e.g. -o %S/program)\n",
-                                         report.display, report.display));
-    status = STATUS_USAGE;
   } else {
     report.source_root = checked.graph.source_root;
-    const MsSpan protect = protected_output(&report, checked.graph.project_root);
-    if (protect.len > 0) {
-      ms_span_write(stderr, ms_message_format(arena, "-o %S would overwrite %S; choose a different executable path\n",
-                                           report.display, protect));
-      status = STATUS_USAGE;
-    } else {
-      status = link_program(&report, &checked);
+    if (ms_path_kind(report.output) != MS_PATH_DIRECTORY &&
+        protected_output(&report, checked.graph.project_root).len == 0) {
+      MsSpan cache_error = {0};
+      const MsLinkCacheRequest cache_req = {
+          .graph = &checked.graph,
+          .source_path = ms_pipeline_source_path(&checked.graph, ms_pipeline_graph_entry_index(&checked.graph)),
+          .build_type = invocation->build_type, .output = report.output,
+          .link = invocation->link.ptr, .link_count = invocation->link.len,
+          .static_libc = invocation->static_libc};
+      if (ms_pipeline_try_link_cached(&cache_req, &cache_error)) {
+        linked_from_cache = true;
+        status = write_build_metadata(&report);
+      } else if (cache_error.len > 0) {
+        linked_from_cache = true;
+        status = fail(&report, "build", cache_error);
+      }
+    }
+    if (!linked_from_cache) {
+      if (!ms_checked_input_finish_check(arena, &checked, MS_INPUT_PROGRAM, NULL)) {
+        if (invocation->json) {
+          print_document(&report, &(BuildOutcome){.findings = &checked.findings});
+        } else {
+          (void)ms_checked_input_report(&checked);
+        }
+        status = STATUS_FAILED;
+      } else if (ms_path_kind(report.output) == MS_PATH_DIRECTORY) {
+        ms_span_write(stderr, ms_message_format(arena, "-o %S is a directory; pass a file path (e.g. -o %S/program)\n",
+                                                report.display, report.display));
+        status = STATUS_USAGE;
+      } else {
+        const MsSpan protect = protected_output(&report, checked.graph.project_root);
+        if (protect.len > 0) {
+          ms_span_write(stderr, ms_message_format(arena, "-o %S would overwrite %S; choose a different executable path\n",
+                                                  report.display, protect));
+          status = STATUS_USAGE;
+        } else {
+          status = link_program(&report, &checked);
+        }
+      }
     }
   }
   if (status == 0 && invocation->json) {

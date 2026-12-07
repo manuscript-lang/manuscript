@@ -24,6 +24,7 @@ typedef struct MsCheckedInput {
   FindingList findings; /* empty when the input compiles */
   uint32_t entry;       /* the program module that holds `main` */
   bool checked;         /* `program` is initialised */
+  int64_t load_start_ns;
 } MsCheckedInput;
 
 /* Reports an entry `main` the language cannot run; with `declared_only`, only when the entry declares one. */
@@ -32,6 +33,15 @@ void ms_require_main(MsArena *arena, const MsCheckProgram *program, uint32_t ent
 
 /* The module of `graph` that is the entry. */
 uint32_t ms_entry_module(const MsCheckProgram *program, const MsGraph *graph);
+
+/* Loads only the project graph for `filename` (step 1 of `ms_checked_input_load_with`), so `ms build` and `ms run`
+ * can probe `.mslink` before running `ms_checked_input_finish_check`. */
+MS_NODISCARD bool ms_checked_input_load_graph(MsArena *arena, MsCheckedInput *checked, MsSpan filename,
+                                              MsInputTarget target, const MsLoadOptions *extra);
+
+/* Runs type-checking, ownership checking, and entry validation on a graph loaded by `ms_checked_input_load_graph`. */
+MS_NODISCARD bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsInputTarget target,
+                                                const MsLoadOptions *extra);
 
 /* Loads and checks `filename` for an executable. True when it can be lowered; false leaves the diagnostics in
  * `findings`. Texts live in `arena`; `ms_checked_input_free` releases the rest. */

@@ -3,6 +3,7 @@
  * Layout:
  *   <root>/<compiler_id_16>/obj/<xx>/<key32>.o
  *   <root>/<compiler_id_16>/mod/<xx>/<key32>.msmod
+ *   <root>/<compiler_id_16>/link/<xx>/<key32>.mslink
  *
  * Keys are 32 lowercase hex characters (128-bit truncated SHA-256). Writes use a sibling temporary file
  * plus atomic rename; a read-only cache directory degrades cleanly to uncached mode. */
@@ -31,6 +32,7 @@ typedef struct MsCache {
   MsString gen_dir;     /* `<root>/<compiler_id_16>` */
   MsString obj_dir;     /* `<root>/<compiler_id_16>/obj` */
   MsString mod_dir;     /* `<root>/<compiler_id_16>/mod` */
+  MsString link_dir;    /* `<root>/<compiler_id_16>/link` */
   MsString compiler_id; /* 16 lowercase hex chars */
   uint64_t max_bytes;
   bool writable;
@@ -70,6 +72,9 @@ void ms_cache_obj_path(const MsCache *cache, MsSpan key, MsStrBuild *out);
 /* Appends `<mod_dir>/<key[0..2]>/<key>.msmod` to `out`. */
 void ms_cache_mod_path(const MsCache *cache, MsSpan key, MsStrBuild *out);
 
+/* Appends `<link_dir>/<key[0..2]>/<key>.mslink` to `out`. */
+void ms_cache_link_path(const MsCache *cache, MsSpan key, MsStrBuild *out);
+
 /* True when a non-empty cached `.o` exists for `key`; appends its path to `path_out` and refreshes its mtime. */
 MS_NODISCARD bool ms_cache_lookup(const MsCache *cache, MsSpan key, MsStrBuild *path_out);
 
@@ -89,8 +94,17 @@ MS_NODISCARD bool ms_cache_mod_store(MsCache *cache, MsSpan key, MsSpan bytes);
 /* In VERIFY mode: if a `.msmod` entry already exists for `key`, checks byte equality against `fresh_bytes`. */
 MS_NODISCARD bool ms_cache_mod_verify_bytes(const MsCache *cache, MsSpan key, MsSpan fresh_bytes, MsStrBuild *why);
 
-/* Prunes old `<compiler_id>` generation dirs beyond MS_CACHE_KEEP_GENERATIONS and sweeps LRU `.o` and `.msmod`
- * files in the active generation down to 80% of `cache->max_bytes`, keeping any key listed in `keep_keys`. */
+/* True when a non-empty cached `.mslink` exists for `key` (only in ON mode); appends its bytes to `bytes_out`. */
+MS_NODISCARD bool ms_cache_link_lookup(const MsCache *cache, MsSpan key, MsStrBuild *bytes_out);
+
+/* Atomically stores `.mslink` `bytes` for `key`. Returns false if unwritable. */
+MS_NODISCARD bool ms_cache_link_store(MsCache *cache, MsSpan key, MsSpan bytes);
+
+/* In VERIFY mode: if a `.mslink` entry already exists for `key`, checks byte equality against `fresh_bytes`. */
+MS_NODISCARD bool ms_cache_link_verify_bytes(const MsCache *cache, MsSpan key, MsSpan fresh_bytes, MsStrBuild *why);
+
+/* Prunes old `<compiler_id>` generation dirs beyond MS_CACHE_KEEP_GENERATIONS and sweeps LRU `.o`, `.msmod`, and
+ * `.mslink` files in the active generation down to 80% of `cache->max_bytes`, keeping any key listed in `keep_keys`. */
 void ms_cache_prune(const MsCache *cache, const MsSpan *keep_keys, size_t keep_count);
 
 /* Removes `root` (`.ms-cache/`) recursively. Sets `*existed` to true when `root` existed before removal. */

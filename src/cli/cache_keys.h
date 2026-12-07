@@ -6,6 +6,7 @@
 #include "compiler/emit/object.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/mir/mir_cgu.h"
+#include "compiler/project/project.h"
 
 /* Computes the 32-hex cache key for one LLVM CGU object (`link_generate` + `link_finish`).
  * Includes compiler ID, libLLVM build ID, target triple, optimization/debug flags, CGU table symbol,
@@ -26,5 +27,33 @@ MS_NONNULL void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_path, MsS
 MS_NONNULL void ms_cli_tables_set_key(MsSpan compiler_id, MsSpan backend_path, MsSpan triple,
                                       const char *backend_tag, const MsSpan *table_symbols, uint32_t count,
                                       uint8_t out_key[MS_CACHE_KEY_LEN]);
+
+typedef struct MsLinkKeyOptions {
+  const MsGraph *graph;
+  MsSpan compiler_id;
+  MsSpan backend_path;
+  MsSpan triple;
+  uint32_t build_type;
+  bool is_cranelift;
+  bool tests;
+  bool bench;
+  bool count_ops;
+  uint32_t wide_leaves;
+  bool wide_hide;
+  bool poison_slots;
+  uint32_t units;
+  uint64_t unit_bytes;
+} MsLinkKeyOptions;
+
+/* Computes the 32-hex program link manifest key over the loaded project graph, build flags, and tool IDs. */
+MS_NONNULL void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_CACHE_KEY_LEN]);
+
+/* Encodes an ordered list of 32-hex object keys into a versioned `.mslink` manifest payload. */
+void ms_cli_encode_link_manifest(const uint8_t (*obj_keys)[MS_CACHE_KEY_LEN], uint32_t count, MsStrBuild *out);
+
+/* Decodes a `.mslink` manifest payload into a newly allocated array of 32-hex object keys (caller frees with
+ * `ms_free`). Returns false on any malformed or empty payload. */
+MS_NODISCARD bool ms_cli_decode_link_manifest(MsSpan bytes, uint8_t (**out_keys)[MS_CACHE_KEY_LEN],
+                                              uint32_t *out_count);
 
 #endif
