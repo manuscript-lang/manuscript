@@ -41,9 +41,7 @@ jobs:
   build:
     name: ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    # Main and manual runs also replay the corpus with the self-hosted compiler and build it with itself
-    # (selfhost-check, bootstrap): about 35 minutes on top of the 15 the pull request run takes.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 90 }}
+    timeout-minutes: 45
     # Windows runs inside the MSYS2 shell, which the toolchain step installs; every other step is one line.
     defaults:
       run:
