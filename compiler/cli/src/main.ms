@@ -73,6 +73,7 @@ import (
 	render_input,
 	report_time_step from "./check_file.ms",
 	clean_command, resolve_cache_root from "./clean_command.ms",
+	read_fault_value from "./fault_record.ms",
 	fmt_command from "./fmt_command.ms",
 	dev_command, search_command from "./guide_command.ms",
 	help_route from "./help_command.ms",
@@ -1875,7 +1876,7 @@ fn level_of(text String) String? {
 }
 
 fn bad_build_type(text String) Int {
-	note(f"unknown build type {text}; use Debug, Release, or MinSizeRel")
+	note(f"unknown build type \"{text}\"; expected Debug, Release, or MinSizeRel")
 	return 2
 }
 
@@ -2083,21 +2084,27 @@ fn say_run_json(
 	err,
 	reason String,
 	diagnostics List[JsonDiag],
+	fault JsonValue? = null,
 ) Int {
 	root := project_root(file)
-	print(
-		render_run(
-			RunDocument(
-				1,
-				root,
-				code,
-				out.clone(),
-				err.clone(),
-				diagnostics.clone(),
-				if reason.is_empty() { null } else { reason.clone() },
-			)
+	document := render_run(
+		RunDocument(
+			1,
+			root,
+			code,
+			out.clone(),
+			err.clone(),
+			diagnostics.clone(),
+			if reason.is_empty() { null } else { reason.clone() },
+			fault.clone(),
 		)
 	)
+
+	// Flushed before returning: an exit status of 134 would otherwise drop what is
+	// still queued.
+	var sink = stdout()
+	void sink.write(f"{document}\n").get()
+	void sink.flush().get()
 	return code
 }
 
@@ -2210,7 +2217,13 @@ fn cmd_run_inner(options RunFlags) Int {
 		return waited.get()
 	}
 
-	run_res := run(bin, options.args.clone()).wait()
+	// A program that faults leaves its record in the file this names.
+	record := join([folder.path.clone(), "fault"])
+	run_res := run(
+		bin,
+		options.args.clone(),
+		RunOptions(env: {"MS_FAULT_RECORD": record.clone()}),
+	).wait()
 
 	if run_res.is_error() {
 		note(run_res.err().message)
@@ -2218,6 +2231,7 @@ fn cmd_run_inner(options RunFlags) Int {
 	}
 
 	res := run_res.get()
+	left := read_file(record).wait()
 	return say_run_json(
 		options.file,
 		res.exit_code,
@@ -2225,6 +2239,7 @@ fn cmd_run_inner(options RunFlags) Int {
 		res.stderr.decode_utf8() or "",
 		"",
 		[],
+		if left.is_ok() { read_fault_value(left.get()) } else { null },
 	)
 }
 
