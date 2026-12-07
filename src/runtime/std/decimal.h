@@ -26,7 +26,9 @@ void msstd_decimal_multiply(const MsDecimal *a, const MsDecimal *b, MsDecimal *o
 void msstd_decimal_divide(const MsDecimal *a, const MsDecimal *b, MsDecimal *out);
 /* ms-sig: msstd_decimal_negate(a: *const DecType, out: *mut DecType) @end */
 void msstd_decimal_negate(const MsDecimal *a, MsDecimal *out);
+/* ms-sig: msstd_decimal_compare(a: *const DecType, b: *const DecType) -> i64 @end */
 int64_t msstd_decimal_compare(const MsDecimal *a, const MsDecimal *b);
+/* ms-sig: msstd_decimal_parse(text: *const StrVal, out: *mut DecType) -> u8 @end */
 uint8_t msstd_decimal_parse(const MsString *text, MsDecimal *out);
 /* ms-sig: msstd_decimal_from_int(n: i64, out: *mut DecType) @end */
 void msstd_decimal_from_int(int64_t n, MsDecimal *out);
@@ -40,8 +42,11 @@ uint8_t msstd_decimal_round(const MsDecimal *value, int64_t places, uint8_t has_
  * StrVal) -> u8 @end */
 uint8_t msstd_decimal_to_fixed(const MsDecimal *value, int64_t digits, uint8_t has_mode, int64_t mode,
                                MsString *out);
+/* ms-sig: msstd_decimal_to_float(a: *const DecType) -> f64 @end */
 double msstd_decimal_to_float(const MsDecimal *a);
+/* ms-sig: msstd_decimal_to_string(a: *const DecType, out: *mut StrVal) @end */
 void msstd_decimal_to_string(const MsDecimal *a, MsString *out);
+/* ms-sig: msstd_decimal_truncate_to_int(a: *const DecType, out: *mut i64) -> u8 @end */
 uint8_t msstd_decimal_truncate_to_int(const MsDecimal *a, int64_t *out);
 
 /* `to_decimal()` of each integer type. */
