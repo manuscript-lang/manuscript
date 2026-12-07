@@ -73,6 +73,7 @@ import (
 	render_input,
 	report_time_step from "./check_file.ms",
 	clean_command, resolve_cache_root from "./clean_command.ms",
+	read_fault_value from "./fault_record.ms",
 	fmt_command from "./fmt_command.ms",
 	dev_command, search_command from "./guide_command.ms",
 	help_route from "./help_command.ms",
@@ -80,7 +81,6 @@ import (
 	resolve_invocation from "./invocation.ms",
 	Layout, discover, use_installed_stdlib from "./layout.ms",
 	add_command, install_command, remove_command from "./package_commands.ms",
-	read_fault_value from "./fault_record.ms",
 	BuildArtifact,
 	BuildDocument,
 	BuildMetadata,
@@ -2102,9 +2102,9 @@ fn say_run_json(
 
 	// Flushed before returning: an exit status of 134 would otherwise drop what is
 	// still queued.
-	var out = stdout()
-	void out.write(f"{document}\n").get()
-	void out.flush().get()
+	var sink = stdout()
+	void sink.write(f"{document}\n").get()
+	void sink.flush().get()
 	return code
 }
 
