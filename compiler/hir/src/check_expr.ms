@@ -991,6 +991,9 @@ fn check_lambda(
 	saved_purity := cx.current_purity
 	saved_loop := cx.loop_depth
 	saved_infer := cx.inferring_ret
+	saved_partial := cx.partial_rets
+	cx.partial_rets = []
+
 	saved_in_lambda := cx.in_lambda
 	saved_lambda_span := cx.lambda_span.clone()
 	saved_lambda_param_reported := cx.lambda_param_reported
@@ -1071,6 +1074,7 @@ fn check_lambda(
 
 	if ast.tag(body_ast) == NK_BLOCK {
 		blk := check_block(cx, ast, body_ast)
+		complete_partial_returns(cx)
 
 		if actual_ret == TY_ERROR {
 			if cx.current_ret != TY_ERROR {
@@ -1320,6 +1324,7 @@ fn check_lambda(
 	cx.moved_locals = saved_moved
 	cx.current_ret = saved_ret
 	cx.inferring_ret = saved_infer
+	cx.partial_rets = saved_partial
 	cx.in_lambda = saved_in_lambda
 	cx.lambda_span = saved_lambda_span
 	cx.lambda_param_reported = saved_lambda_param_reported
@@ -5639,7 +5644,15 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			expr = check_expr(cx, ast, expr_node)
 
 			inferred := cx.hir.ty(expr)
-			if not cx.has_error_ty(inferred) { cx.current_ret = inferred }
+
+			// `error(e)` has the value type `Never`: only the error type is known.
+			error_only := is_result_ty(inferred) and cx.result_ok(inferred) == TY_NEVER
+
+			if not cx.has_error_ty(inferred) and not error_only {
+				cx.current_ret = inferred
+			} else if is_result_ty(inferred) {
+				cx.partial_rets.append(expr)
+			}
 		} else {
 			ret_ty := cx.current_ret
 			expr = coerce_expr(
@@ -6612,6 +6625,36 @@ fn report_optional_try(var cx Checker, enclosing UInt32, move span Span) Void {
 		"'?' on a nullable leaves the function when the value is absent, so the function must return a nullable or Void; declare it to return T?, or use 'if x != null', or 'x or default'"
 	}
 	cx.report(span, "MS3000", msg)
+}
+
+// A lambda whose returns are all partly known results (`return error(e)` and
+// `return ok(v)`) has the result type the returns give together: the value type of
+// one and the error type of another. Each partial return takes that type.
+fn complete_partial_returns(var cx Checker) Void {
+	if cx.current_ret != TY_ERROR or cx.partial_rets.is_empty() { return }
+
+	var ok_ty = TY_ERROR
+	var err_ty = TY_ERROR
+
+	for r in cx.partial_rets {
+		rty := cx.hir.ty(r)
+		if ok_ty == TY_ERROR or ok_ty == TY_NEVER {
+			ok_ty = cx.result_ok(rty)
+		}
+		if err_ty == TY_ERROR {
+			err_ty = cx.result_err(rty)
+		}
+	}
+
+	if cx.has_error_ty(
+		ok_ty
+	) or cx.has_error_ty(err_ty) { return }
+
+	whole := cx.intern_result_ty(ok_ty, err_ty)
+	cx.current_ret = whole
+	for r in cx.partial_rets {
+		cx.hir.tys[r.to_int()] = whole
+	}
 }
 
 fn check_lambda_pending_tries(var cx Checker, start Int, actual_ret UInt32) Void {
