@@ -1279,6 +1279,10 @@ export fn register_project_funcs(
 					exported: (flags % 2) == 1,
 					is_extern: is_ext,
 					c_op: c_op,
+					is_c_abi: is_extern_flag(flags) and (
+						not mod.is_stdlib
+						or is_c_module(graph, mi)
+					),
 					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
 					param_names: pnames.clone(),
 					param_types: ptypes.clone(),
@@ -1295,6 +1299,7 @@ export fn register_project_funcs(
 					is_stdlib: mod.is_stdlib,
 				)
 			)
+			if not mod.is_stdlib { cx.hir.record_ast_decl(mod.id, decl, id) }
 
 			// A method declared on a type set (`type Length = Meters | Feet`) is
 			// expanded onto each concrete member type with `Self` bound to that member.

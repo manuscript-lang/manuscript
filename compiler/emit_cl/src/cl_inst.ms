@@ -4057,7 +4057,7 @@ fn emit_cl_drop_slot(
 		return
 	}
 
-	if is_word_ty(module, ty) {
+	if is_word_ty(module, ty) and type_needs_drop(module, ty) {
 		obj := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, slot, 0)
 		nn := ms_cl_icmp(b, CL_NE, obj, ms_cl_iconst(b, CL_I64, 0))
 		run_blk := ms_cl_block_new(b)

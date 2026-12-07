@@ -6,7 +6,9 @@ import (
 	NK_FN_DECL,
 	NK_IMPORT_DECL,
 	NK_INTERFACE_DECL,
-	NK_TYPE_DECL from "./ast.ms",
+	NK_TYPE_DECL,
+	NK_TYPE_FN,
+	NK_TYPE_REF from "./ast.ms",
 	LineCol,
 	build_line_table,
 	classify_diag,
@@ -859,5 +861,72 @@ test "per takes a positive whole number" {
 	for count in ["0", "x", "-1"] {
 		ast := parse(0, f"bench \"a\" per {count} \{\n\tvoid 1\n\}\n")
 		expect_true(ast.diags.length() > 0)?
+	}
+}
+
+test "fixture is not a top-level declaration and cannot be assigned directly" {
+	top := parse(0, "fixture foo() Int {\n\treturn 1\n}\n")
+	expect_equal(top.diags.length(), 1)?
+	expect_true(
+		top.diags[0].message.starts_with(
+			"expected a module declaration or import, found 'fixture'"
+		)
+	)?
+
+	bad_type := parse(0, "type fixture {\n\tvalue Int\n}\n")
+	expect_equal(bad_type.diags.length(), 1)?
+	expect_true(
+		bad_type.diags[0].message.contains(
+			"'fixture' is a reserved word and cannot be used as a name"
+		)
+	)?
+
+	bad_assign := parse(0, "test \"t\" {\n\tfixture = 1\n}\n")
+	expect_equal(bad_assign.diags.length(), 1)?
+	expect_true(
+		bad_assign.diags[0].message.starts_with(
+			"assignment requires a local binding name or type field"
+		)
+	)?
+
+	bad_self := parse(0, "fn var Box.reset() Void {\n\tself = Box(0)\n}\n")
+	expect_equal(bad_self.diags.length(), 1)?
+	expect_true(
+		bad_self.diags[0].message.starts_with(
+			"assignment requires a local binding name or type field"
+		)
+	)?
+
+	field_assign := parse(0, "test \"t\" {\n\tfixture.value = 1\n}\n")
+	expect_equal(field_assign.diags.length(), 0)?
+}
+
+test "type node spans end at the last token of the type" {
+	src := "type U = Int | String\nfn f(count Int, xs List[String], opt Int?, res Int!Err, cb fn(Int) String) Int {\n\treturn count\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+
+	var spans = List[String]()
+
+	for i in 0..ast.tags.length() {
+		tag := ast.tags[i]
+
+		if tag == NK_TYPE_REF or tag == NK_TYPE_FN {
+			sp := ast.spans[i]
+			spans.append(src.slice(sp.start.to_int(), sp.end.to_int()))
+		}
+	}
+
+	expect_true(spans.contains("Int | String"))?
+	expect_true(spans.contains("List[String]"))?
+	expect_true(spans.contains("Int?"))?
+	expect_true(spans.contains("Int!Err"))?
+	expect_true(spans.contains("fn(Int) String"))?
+
+	for text in spans {
+		expect_true(not text.ends_with(")"))?
+		expect_true(not text.ends_with(","))?
+		expect_true(not text.ends_with("{"))?
+		expect_true(not text.ends_with(" "))?
 	}
 }
