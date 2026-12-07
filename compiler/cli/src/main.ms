@@ -3032,6 +3032,7 @@ fn cmd_bench(options BenchOptions) Int {
 		bin,
 		level,
 		link_inputs(options.link, options.static),
+		"",
 	)
 
 	if built.is_error() {

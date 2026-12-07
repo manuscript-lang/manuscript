@@ -816,7 +816,14 @@ fn load_graph(file String, tests, prune, bench Bool) LoadedGraph {
 	}
 
 	if graph := graph_res {
-		return finish_loaded_graph(file, manifest, graph, active_mod_keys, wrote_mods)
+		return finish_loaded_graph(
+			file,
+			manifest,
+			graph,
+			active_mod_keys,
+			wrote_mods,
+			bench,
+		)
 	}
 
 	return LoadedGraph(
@@ -838,7 +845,8 @@ fn finish_loaded_graph(
 	manifest Bool,
 	move graph ProjectGraph,
 	active_mod_keys List[String],
-	wrote_mods Bool,
+	wrote_mods,
+	bench Bool,
 ) LoadedGraph {
 	manifest_problems := graph.problems.filter(p => (p.file.ends_with("ms.toml")))
 
