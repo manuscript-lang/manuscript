@@ -2317,12 +2317,15 @@ fn var LowerFn.lower_stmt_node(
 		}
 
 		tag := hir.tag(node)
+		// A list loop drops its name at the end of each iteration (`lower_stmt_body`);
+		// after the loop the name holds the last element again, already dropped.
 		if (
 			not self.func.is_terminated(self.cur)
 			and tag != HK_BLOCK
 			and tag != HK_RETURN
 			and tag != HK_BREAK
 			and tag != HK_CONTINUE
+			and tag != HK_FOR_LIST
 		) {
 			self.emit_drops_for(hir, node, false, span, run_closes: true)
 		}
