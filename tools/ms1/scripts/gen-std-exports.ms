@@ -202,7 +202,11 @@ fn run() Void! {
 
 	if arguments().contains("--check") {
 		if read_text(OUT).get_or("") != text {
-			return error(Error(f"{OUT} is stale; run ms run tools/ms1/scripts/gen-std-exports.ms"))
+			return error(
+				Error(
+					f"{OUT} is stale; run ms run tools/ms1/scripts/gen-std-exports.ms"
+				)
+			)
 		}
 		return ok()
 	}

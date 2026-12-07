@@ -22,7 +22,7 @@ import (
 	RunOptions, run from "@std/os/process.ms",
 	monotonic, seconds from "@std/time.ms",
 
-	env, exe, host, note from "../../lib.ms",
+	env, exe, host, note from "./lib.ms",
 )
 
 type BootstrapOptions {

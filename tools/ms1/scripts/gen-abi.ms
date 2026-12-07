@@ -16,7 +16,7 @@ import (
 	create_directory, read_file, write_file from "@std/os/fs.ms",
 	host_tree, walk from "@std/os/tree.ms",
 
-	note from "../../lib.ms",
+	note from "./lib.ms",
 )
 
 type ConstDef {

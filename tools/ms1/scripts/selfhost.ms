@@ -21,11 +21,11 @@ import (
 	chmod, create_directory, exists, list, read_file, write_file from "@std/os/fs.ms",
 	dirname, join from "@std/os/path.ms",
 
-	exe, file_sha256, note, run_program from "../../lib.ms",
+	exe, file_sha256, note, run_program from "./lib.ms",
 )
 
-// Where the distribution archive is unpacked: the prefix tools/ms1/scripts/bootstrap.ms and
-// ms1's layout search already know.
+// Where the distribution archive is unpacked: the prefix tools/ms1/scripts/bootstrap.ms
+// and ms1's layout search already know.
 export fn prefix(root String) String {
 	return f"{root}/.artifacts/bootstrap/ms"
 }

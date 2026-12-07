@@ -12,11 +12,11 @@
 // nothing changed, after a change to one leaf file, and after a change to a module that
 // many others import, in Debug and Release. With the C `ms` it is the cost of building
 // ms1; with ms1 as the compiler it is ms1 building itself. The C shims ms1 calls LLVM
-// and Cranelift through are linked in, as tools/ms1/scripts/selfhost.ms does, so the build must
-// have been made under .artifacts/build/ci (`cmake --build --preset ci`). Run from the
-// repository root: `ms run bench/perf/tools/ms1_build.ms -- [compiler] [samples]`,
-// where the compiler defaults to $MS and the samples to 1; the table is the median
-// seconds.
+// and Cranelift through are linked in, as tools/ms1/scripts/selfhost.ms does, so the
+// build must have been made under .artifacts/build/ci (`cmake --build --preset ci`).
+// Run from the repository root:
+// `ms run bench/perf/tools/ms1_build.ms -- [compiler] [samples]`, where the compiler
+// defaults to $MS and the samples to 1; the table is the median seconds.
 import (
 	arguments from "@std/os/env.ms",
 	remove from "@std/os/fs.ms",

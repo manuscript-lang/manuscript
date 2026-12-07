@@ -272,7 +272,6 @@ fn release_pins() List[String] {
 			f"extensions/vscode/package.json version {declared} disagrees with .msversion"
 		)
 	}
-
 	return issues
 }
 

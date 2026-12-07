@@ -7,13 +7,13 @@
 // ms: allow_effect std.system.read
 
 // The self-hosted compiler (ms1) against the conformance corpus
-// (`ms run tools/ms1/scripts/selfhost-check.ms`). It builds ms1 with the C ms into an unpacked copy
-// of the distribution archive, so ms1 finds the runtime, the LLVM and Cranelift
-// libraries and lld beside it, replays the
+// (`ms run tools/ms1/scripts/selfhost-check.ms`). It builds ms1 with the C ms into an
+// unpacked copy of the distribution archive, so ms1 finds the runtime, the LLVM and
+// Cranelift libraries and lld beside it, replays the
 // `parse`, `check`, `run` and `test` phases and the command fixtures with it, `run` and `test` once for the LLVM
 // backend (Release) and once for the Cranelift backend (Debug), through
-// tools/conform-run.ms, and compares the fixtures that
-// fail with tools/ms1/scripts/selfhost-baseline.txt, which lists, one `<phase> <fixture id>` per
+// tools/conform-run.ms, and compares the fixtures that fail with
+// tools/ms1/scripts/selfhost-baseline.txt, which lists, one `<phase> <fixture id>` per
 // line, the fixtures ms1 does not pass yet.
 //
 // A fixture that fails and is not in the baseline is a regression: the tool lists it
@@ -21,13 +21,14 @@
 // and exits 0, because some failures depend on timing and the gate must not flake.
 // Remove progress from the baseline with `--update`, which rewrites it from this run;
 // do that only for fixtures that pass on every run. MS names the C ms (default
-// .artifacts/build/ci/src/cli/ms). Usage: ms run tools/ms1/scripts/selfhost-check.ms [-- --update]
+// .artifacts/build/ci/src/cli/ms). Usage: ms run tools/ms1/scripts/selfhost-check.ms
+// [-- --update]
 import (
 	arguments, set_environment, working_directory from "@std/os/env.ms",
 	read_file, write_file from "@std/os/fs.ms",
 	run from "@std/os/process.ms",
 
-	env, note, run_program, tool_ms from "../../lib.ms",
+	env, note, run_program, tool_ms from "./lib.ms",
 	build_ms1 from "./selfhost.ms",
 )
 
