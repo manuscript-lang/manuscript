@@ -238,6 +238,11 @@ bool body_is_c_function(const Body *body, const MsSymbol *symbol);
 void body_report_c_value(Body *body, MsPos pos, MsSpan name);
 /* A C pointer (`Ptr[T]`, `ConstPtr[T]`, or an `extern type` the program declares) named as a constructor: only C makes one. */
 void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
+/* Reports each parameter and the result of function type `fn_ty` that C cannot pass, for the operation `name`. */
+void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty);
+/* The function type a value of type `ty` is called through: `F` of a `CFn[F]` (checking that C can pass `F`'s
+ * parameters and result), else `ty` itself. */
+MsTy body_call_signature(Body *body, MsPos pos, MsTy ty, bool *c_fn);
 
 /* A C struct: an `extern type` with fields. Its fields must be C values or C structs, and it crosses an `extern fn` by
  * value, laid out as C lays out its fields. */

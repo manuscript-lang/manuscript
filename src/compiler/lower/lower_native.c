@@ -879,7 +879,8 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   const MsSpan operation = declared != NULL ? ms_names_span(fn->cx->program->names, declared->source->func.name)
                                             : ms_names_span(fn->cx->program->names, callee->u.member.name);
   const MsTy read = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee->u.member.left), fn->subst.vars, fn->subst.args, fn->subst.count);
-  if (ms_ty_is(declared_types, read, MS_BUILTIN_Ptr) || ms_ty_is(declared_types, read, MS_BUILTIN_ConstPtr)) {
+  if (ms_ty_is(declared_types, read, MS_BUILTIN_Ptr) || ms_ty_is(declared_types, read, MS_BUILTIN_ConstPtr) ||
+      ms_ty_is(declared_types, read, MS_BUILTIN_CFn)) {
     return fn_ptr_operation(fn, read, operation, args, call->arg_count, ret); /* a C pointer's own instructions */
   }
   if (ms_span_is_text(operation, "pointer") && fn_is_c_pointer_owner(fn, read)) {

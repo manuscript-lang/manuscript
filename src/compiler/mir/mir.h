@@ -446,6 +446,7 @@ typedef struct MirExtern {
   bool views; /* `@borrows`: a result of its first argument's type is a view of it and owns nothing */
   bool variadic; /* a C variadic function: the first `nfixed` params are declared, the rest are this call's arguments */
   uint32_t nfixed;
+  bool indirect; /* a call through a `CFn`: parameter 0 is the address called, the rest are the C function's */
   bool c_abi; /* a C function the program declares: a record of C values passes by value as a C struct (mir_c_abi.h) */
   uint8_t role; /* a MirRole */
   uint8_t twin; /* a MirTwin */

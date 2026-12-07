@@ -749,7 +749,9 @@ static MsTy finish_call(Body *body, const MsExpr *call, Target *target, const Ms
     }
   }
   MsTy result = record_call(body, call, target, sig, &instance.args, matched);
-  body_set_type(body, call->u.call.callee->id, sig);
+  if (!target->c_fn) { /* a `CFn` callee keeps its own type: lowering tells a C call from a function value by it */
+    body_set_type(body, call->u.call.callee->id, sig);
+  }
   ms_instance_free(&instance);
   ms_ty_list_free(&typed);
   return instantiated ? result : partial;

@@ -44,7 +44,7 @@ bool externs_c_value(const Body *body, MsTy ty) {
   static const char *const SCALARS[] = {"Int",    "Int8",   "Int16", "Int32",   "Int64", "UInt8",
                                         "UInt16", "UInt32", "UInt64", "Float", "Float32", "Float64", "Bool"};
   const MsTyTable *types = &body->program->types;
-  if (externs_is_raw_ptr(types, ty) || is_nullable_ptr(types, ty)) {
+  if (externs_is_raw_ptr(types, ty) || is_nullable_ptr(types, ty) || ms_ty_is(types, ty, MS_BUILTIN_CFn)) {
     return true;
   }
   const MsSpan name = ms_names_span(body->program->names, ms_ty_row(types, ty)->id);
@@ -654,24 +654,34 @@ static void check_c_fn_target(Body *body, const MsExpr *expr, const MsTy *arg_ty
     externs_report(body, expr->pos, text);
     return;
   }
-  const MsTyParam *params = ms_ty_params(types, arg_tys[0]);
-  for (size_t index = 0; index < ms_ty_param_count(types, arg_tys[0]); index++) {
+  body_check_c_signature(body, expr->pos, "c_fn", arg_tys[0]);
+}
+
+/* Reports each parameter and the result of function type `fn_ty` that C cannot pass, for the operation `name`. */
+void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty) {
+  const MsTyTable *types = &body->program->types;
+  const MsTyParam *params = ms_ty_params(types, fn_ty);
+  for (size_t index = 0; index < ms_ty_param_count(types, fn_ty); index++) {
     if (!holds_invalid(types, params[index].ty, 4) && !externs_c_value(body, params[index].ty)) {
       MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "`c_fn` parameter type ");
+      ms_strbuild_append_text(&text, "`");
+      ms_strbuild_append_text(&text, name);
+      ms_strbuild_append_text(&text, "` parameter type ");
       ms_ty_show(&text, body->program->names, types, params[index].ty);
       ms_strbuild_append_text(&text, " is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)");
-      externs_report(body, expr->pos, text);
+      externs_report(body, pos, text);
     }
   }
-  const MsTy result = ms_ty_result(types, arg_tys[0]);
+  const MsTy result = ms_ty_result(types, fn_ty);
   if (result != MS_TY_NONE && !holds_invalid(types, result, 4) && !ms_ty_is(types, result, MS_BUILTIN_Void) &&
       !externs_c_value(body, result)) {
     MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "`c_fn` result type ");
+    ms_strbuild_append_text(&text, "`");
+    ms_strbuild_append_text(&text, name);
+    ms_strbuild_append_text(&text, "` result type ");
     ms_ty_show(&text, body->program->names, types, result);
     ms_strbuild_append_text(&text, " is not a C value (a number, `Bool`, `Ptr`, `ConstPtr`, or `Void`)");
-    externs_report(body, expr->pos, text);
+    externs_report(body, pos, text);
   }
 }
 

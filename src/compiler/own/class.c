@@ -84,7 +84,7 @@ static MsClass native_class(MsClassifier *classifier, MsTy ty) {
       return MS_CLASS_RESOURCE;
     }
     if (ms_ty_is(table, current, MS_BUILTIN_Decimal) || ms_ty_is(table, current, MS_BUILTIN_Ptr) ||
-        ms_ty_is(table, current, MS_BUILTIN_ConstPtr)) {
+        ms_ty_is(table, current, MS_BUILTIN_ConstPtr) || ms_ty_is(table, current, MS_BUILTIN_CFn)) {
       return held ? MS_CLASS_MOVE : MS_CLASS_COPY;
     }
     const size_t element_at = ms_ty_is(table, current, MS_BUILTIN_Map) ? 1 : 0;

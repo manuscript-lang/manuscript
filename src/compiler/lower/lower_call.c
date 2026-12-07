@@ -765,12 +765,21 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
   const bool named = expr->u.call.callee->kind == MS_E_NAME;
   const bool value_callee = call == NULL || call->callee.kind == MS_REF_NONE || call->callee.kind == MS_REF_FIELD ||
                             (named && (call->callee.kind == MS_REF_PARAM || call->callee.kind == MS_REF_LOCAL));
+  if (value_callee && (named || call != NULL) && fn_is_c_function_pointer(fn, expr->u.call.callee)) {
+    return fn_call_c_function_pointer(fn, expr);
+  }
   if (value_callee && (named || call != NULL)) {
     return fn_call_value(fn, expr, call != NULL && named && call->callee.kind != MS_REF_NONE ? &call->callee : NULL);
   }
   if (call == NULL) {
     (void)fn_fail(fn, "the checker recorded no usable call at %u:%u (node %u, %u calls)", expr->pos.line, expr->pos.column, expr->id, (unsigned)fn->facts->calls.len);
     return MIR_NONE;
+  }
+  if (call->callee.kind == MS_REF_FUNCTION && is_bodiless_function(fn, call) &&
+      fn_is_c_function(fn, fn_symbol_at(fn->cx, call->callee.decl)) &&
+      ms_span_is_text(ms_names_span(fn->cx->program->names, fn->cx->program->symbols.ptr[fn_symbol_at(fn->cx, call->callee.decl)].name),
+                      "c_fn")) {
+    return fn_c_callback_address(fn, expr); /* `f` is named, never made a function value */
   }
   MirValue *args = bufs->args;
   VarSlot *slots = bufs->slots;

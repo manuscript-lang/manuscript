@@ -72,6 +72,9 @@ bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, M
 /* One `declare` for the runtime function `def`, in the signature `call_runtime` calls it with. A function that
  * never returns says so, so the code after a call of it is unreachable. */
 static void declare_extern(EmitCx *cx, const MirExtern *def) {
+  if (def->indirect) { /* a call through a `CFn` has no symbol: it calls an address */
+    return;
+  }
   if (emit_c_declare(cx, def)) {
     return;
   }

@@ -392,13 +392,14 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
     cx->why = "runtime result of several scalars";
     return false;
   }
+  const uint32_t first = def->indirect ? 1 : 0; /* a call through a `CFn` names its callee first */
   uint32_t capacity = 2;
-  for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+  for (uint32_t arg = first; arg < inst->nargs; arg++) {
     capacity += (uint32_t)clx_value_leaves(cx, inst->args[arg]).len;
   }
   cl_val *args = ms_alloc(capacity * sizeof(cl_val));
   uint32_t count = 0;
-  for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+  for (uint32_t arg = first; arg < inst->nargs; arg++) {
     const MirTy type = def->params[arg].ty;
     if (!rt_direct(cx, type)) {
       cl_val slot = clx_arg_slot(cx, inst, arg, clx_slot_bytes(cx, type));
@@ -429,7 +430,11 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
     args[count++] = area;
   }
   cl_val ret[1];
-  cl_call(f, clx_extern_func(cx->mod, inst->imm.a), args, count, ret);
+  if (def->indirect) {
+    cl_call_indirect(f, clx_extern_signature(cx, def), clx_get(cx, inst->args[0], 0), args, count, ret);
+  } else {
+    cl_call(f, clx_extern_func(cx->mod, inst->imm.a), args, count, ret);
+  }
   ms_free(args);
   if (option) {
     if (inst->res != MIR_NONE) {

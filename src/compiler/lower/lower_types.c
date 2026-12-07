@@ -264,7 +264,8 @@ static MirTy lower_inline(Lower *cx, MsTy ty, uint32_t size) {
  * the standard library's). */
 static bool c_pointer_type(const Lower *cx, MsTy ty) {
   const MsTyRow *row = ms_ty_row(&cx->program->types, ty);
-  if (ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Ptr) || ms_ty_is(&cx->program->types, ty, MS_BUILTIN_ConstPtr)) {
+  if (ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Ptr) || ms_ty_is(&cx->program->types, ty, MS_BUILTIN_ConstPtr) ||
+      ms_ty_is(&cx->program->types, ty, MS_BUILTIN_CFn)) {
     return true;
   }
   if (row->def == 0) {
