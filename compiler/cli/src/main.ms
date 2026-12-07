@@ -215,7 +215,7 @@ fn compile_to_object(
 		return 1
 	}
 
-	own := check_ownership(hir)
+	own := check_ownership_parallel(hir)
 
 	if not own.diags.is_empty() {
 		for d in own.diags {
@@ -685,6 +685,12 @@ fn prune_build_cache(
 	cache_prune(cache, keep)
 }
 
+fn check_ownership_parallel(hir HirModule) OwnResult {
+	m_res := metrics()
+	workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+	return check_ownership(hir, [], [], workers)
+}
+
 fn build_unit(
 	unit LoadedUnit,
 	path,
@@ -708,7 +714,7 @@ fn build_unit(
 		)
 	}
 
-	own := unit.own.clone() or check_ownership(hir)
+	own := unit.own.clone() or check_ownership_parallel(hir)
 	if not own.diags.is_empty() {
 		return error(
 			Error(

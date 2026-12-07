@@ -392,6 +392,8 @@ export fn register_project_structs(
 			var fdefs = List[UInt32]()
 			var fborrows = List[Bool]()
 			var fi = 0
+			prev_arr := cx.allow_c_array
+			cx.allow_c_array = mod.ast.is_extern_decl(decl)
 
 			while fi < fc {
 				fnames.append(
@@ -426,6 +428,7 @@ export fn register_project_structs(
 				fi += 1
 			}
 
+			cx.allow_c_array = prev_arr
 			if fc == 0 and mod.ast.is_extern_decl(decl) { continue }
 
 			cx.hir.structs[sid.to_int()].field_names = fnames

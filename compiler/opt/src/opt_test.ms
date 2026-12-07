@@ -723,3 +723,30 @@ test "range analysis keeps the check on a sum its loop count does not bound" {
 	expect_true(has_op(opt.funcs[find_func(opt, "sum_to")], MOP_ADD_CHK))?
 	expect_true(has_op(opt.funcs[find_func(opt, "nested")], MOP_ADD_CHK))?
 }
+
+test "back-to-front inlining and cross-block range filtering handle many sequential calls" {
+	var lines = [
+		"fn bump(x Int) Int => x + 1", "export fn chain() Int {", "\tvar t = 0"
+	]
+	for _k in 0..80 {
+		lines.append("\tt = bump(t)")
+	}
+	lines.append("\treturn t")
+	lines.append("}")
+
+	src := lines.join("\n")
+	mir := lower_hir(check_ast(parse(0, src)))
+	opt := optimize_mir(mir)?
+	expect_equal(verify_mir(opt).length(), 0)?
+
+	ch := opt.funcs[find_func(opt, "chain")]
+	expect_false(has_op(ch, MOP_CALL))?
+	expect_false(has_op(ch, MOP_ADD_CHK))?
+
+	term := ch.blocks[0].term
+	expect_equal(ch.ops[term.to_int()], MOP_RET)?
+
+	rv := ch.a[term.to_int()]
+	expect_equal(ch.ops[rv.to_int()], MOP_ICONST)?
+	expect_equal(ch.ints[ch.a[rv.to_int()].to_int()], 80)?
+}

@@ -48,17 +48,18 @@ typedef struct {
 
 /* ---- types ---- */
 
-typedef enum MsTypeKind { MS_TYPE_NAMED, MS_TYPE_FN } MsTypeKind;
+typedef enum MsTypeKind { MS_TYPE_NAMED, MS_TYPE_FN, MS_TYPE_ARRAY } MsTypeKind;
 
 struct MsTypeRef {
   uint32_t id;
   MsPos pos;
   uint8_t kind;
-  MsName name;       /* named: possibly dotted */
-  MsTypeRefs args;   /* named */
-  MsParams params;   /* fn */
-  MsTypeRef *result; /* fn */
-  bool is_ref;       /* written `&T`: a reference to a value owned elsewhere (`&T?` marks the payload) */
+  MsName name;        /* named: possibly dotted */
+  MsTypeRefs args;    /* named */
+  MsParams params;    /* fn */
+  MsTypeRef *result;  /* fn result, or array element type */
+  uint32_t array_len; /* MS_TYPE_ARRAY: fixed length N in `[N]T` */
+  bool is_ref;        /* written `&T`: a reference to a value owned elsewhere (`&T?` marks the payload) */
 };
 
 struct MsParam {

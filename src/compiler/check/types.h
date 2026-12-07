@@ -244,6 +244,8 @@ MS_LIST_DEFINE(MsOperationList, ms_operation_list, MsOperation)
 typedef struct MsDef {
   MsTyKind kind; /* type, alternative, contract or native */
   uint32_t symbol;
+  uint32_t c_array_len; /* > 0 for fixed C inline array `[N]T` */
+  MsTy c_array_elem;    /* element type `T` when `c_array_len > 0` */
   MsTyList variables;       /* owned: declared type variables */
   MsTyParamList fields;     /* owned */
   MsTyCaseList cases;         /* owned */

@@ -2,7 +2,14 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	lower_hir, lower_hir_with_own from "./lower.ms",
-	MOP_CALL, MOP_DROP, MOP_ICONST, MOP_LIST_FREE_RAW, MOP_LOCAL_ADDR from "./mir.ms",
+	MIR_TY_RESULT_BASE,
+	MIR_TY_STRING,
+	MOP_CALL,
+	MOP_DROP,
+	MOP_ICONST,
+	MOP_LIST_FREE_RAW,
+	MOP_LOCAL_ADDR,
+	MOP_RES_UNWRAP_ERR from "./mir.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
 	display_source_file from "@abi/source_path.ms",
@@ -393,4 +400,55 @@ test "owned for-loop frees remaining elements on try error exit" {
 		if rf.ops[i] == MOP_LIST_FREE_RAW { free_raws += 1 }
 	}
 	expect_true(free_raws >= 2)?
+}
+
+test "borrowed-ok Result temporary and local drop only the Err payload in MIR" {
+	src := """
+		type Box {
+			names List[String]
+		}
+
+		fn hold Box.pick(i Int) &String! {
+			if i >= self.names.length() { return error(Error("oob")) }
+			return ok(self.names[i])
+		}
+
+		fn run(b Box) Bool {
+			a := b.pick(7).is_error()
+			r := b.pick(0)
+			return a or r.is_error()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	fn_id := mir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(fn_id >= 0)?
+
+	rf := mir.funcs[fn_id]
+	var err_unwraps = 0
+	var err_drops = 0
+	var res_or_str_drops = 0
+
+	for i in 0..rf.ops.length() {
+		if rf.ops[i] == MOP_RES_UNWRAP_ERR { err_unwraps += 1 }
+
+		if rf.ops[i] == MOP_DROP {
+			if rf.tys[i] >= MIR_TY_RESULT_BASE or rf.tys[i] == MIR_TY_STRING {
+				res_or_str_drops += 1
+			} else {
+				err_drops += 1
+			}
+		}
+	}
+
+	expect_equal(err_unwraps, 2)?
+	expect_equal(err_drops, 2)?
+	expect_equal(res_or_str_drops, 0)?
 }

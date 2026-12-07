@@ -84,6 +84,10 @@ export type FnOwnFacts {
 	place_parent List[UInt32] = []
 	place_field List[UInt32] = []
 	move_targets Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	// Borrowed-Ok `Result` (`&T!`) temporaries and locals whose `Err` payload is owned
+	// and must be dropped when `not is_ok` without dropping the borrowed `Ok` branch.
+	err_only_temps Set[UInt32] = Set[UInt32]()
+	err_only_locals Set[UInt32] = Set[UInt32]()
 }
 
 export type OwnResult {

@@ -332,6 +332,111 @@ bool fn_c_writebacks_finish(LowerFn *fn, uint32_t mark) {
   return true;
 }
 
+bool fn_c_array_info(const LowerFn *fn, MsTy ty, uint32_t *len, MsTy *elem) {
+  MsTyTable *types = &fn->cx->program->types;
+  const MsTy sub = ms_ty_subst(types, ty, fn->subst.vars, fn->subst.args, fn->subst.count);
+  if (sub == MS_TY_NONE || ms_ty_kind(types, sub) != MS_TY_TYPE) {
+    return false;
+  }
+  const uint32_t def_id = ms_ty_row(types, sub)->def;
+  if (def_id == 0) {
+    return false;
+  }
+  const MsDef *def = ms_defs_get(&fn->cx->program->defs, def_id);
+  if (def->c_array_len == 0) {
+    return false;
+  }
+  if (len != NULL) {
+    *len = def->c_array_len;
+  }
+  if (elem != NULL) {
+    *elem = def->c_array_elem;
+  }
+  return true;
+}
+
+/* Allocates and zero-fills a C-layout stack slot for `ty`. */
+static MirValue c_zeroed_slot(LowerFn *fn, MirTy ty) {
+  const MirValue slot = c_layout_slot(fn, ty);
+  const uint32_t bytes = c_element_size(fn, ty);
+  const uint32_t words = bytes == 0 ? 1 : (bytes + 7) / 8;
+  const MirValue zero = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = 0}, MIR_INT);
+  for (uint32_t w = 0; w < words; w++) {
+    const MirValue st[2] = {ptr_offset(fn, slot, w * 8u), zero};
+    (void)mir_b_emit(&fn->b, MOP_Store, st, 2, (MirImm){0}, MIR_NONE);
+  }
+  return slot;
+}
+
+MirValue fn_c_array_zero(LowerFn *fn, MirTy ty) {
+  return c_load_val(fn, c_zeroed_slot(fn, ty), ty);
+}
+
+MirValue fn_c_array_lit(LowerFn *fn, const MsExpr *expr, MirTy ty, MirTy elem_ty) {
+  const MirValue slot = c_zeroed_slot(fn, ty);
+  const uint32_t stride = c_element_size(fn, elem_ty);
+  for (uint32_t i = 0; i < expr->u.list.len; i++) {
+    const MirValue item = fn_expr(fn, expr->u.list.ptr[i], LW_BORROW);
+    if (item == MIR_NONE || !c_store_val(fn, ptr_offset(fn, slot, i * stride), item, elem_ty)) {
+      return MIR_NONE;
+    }
+  }
+  return c_load_val(fn, slot, ty);
+}
+
+static void c_array_bounds_check(LowerFn *fn, MirValue idx, uint32_t len) {
+  const MirValue zero = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = 0}, MIR_INT);
+  const MirValue limit = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)len}, MIR_INT);
+  const MirValue neg_pair[2] = {idx, zero};
+  const MirValue is_neg = fn_emit(fn, MOP_ICmp, neg_pair, 2, (MirImm){.tag = MI_CC, .a = MCC_LT}, MIR_BOOL);
+  const MirValue hi_pair[2] = {idx, limit};
+  const MirValue is_hi = fn_emit(fn, MOP_ICmp, hi_pair, 2, (MirImm){.tag = MI_CC, .a = MCC_GE}, MIR_BOOL);
+  const MirValue oob_pair[2] = {is_neg, is_hi};
+  const MirValue oob = fn_emit(fn, MOP_Or, oob_pair, 2, (MirImm){0}, MIR_BOOL);
+  const MirBlock fail_blk = mir_b_new_block(&fn->b);
+  const MirBlock ok_blk = mir_b_new_block(&fn->b);
+  mir_b_br_if(&fn->b, oob, fail_blk, NULL, 0, ok_blk, NULL, 0);
+  mir_b_seal_block(&fn->b, fail_blk);
+  mir_b_seal_block(&fn->b, ok_blk);
+  mir_b_switch_to(&fn->b, fail_blk);
+  const MirValue msg = mir_b_emit(
+      &fn->b, MOP_StrLit, NULL, 0,
+      (MirImm){.tag = MI_STR, .a = mir_add_string(fn->cx->module, ms_span_of_text("fixed-size C array index out of bounds"))},
+      MIR_STR);
+  (void)fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text("msrt_panic")), &msg, 1, MIR_VOID);
+  fn_unwind_exit(fn);
+  mir_b_switch_to(&fn->b, ok_blk);
+}
+
+static MirValue c_array_elem_ptr(LowerFn *fn, MirValue slot, MirValue idx, MirTy elem_ty) {
+  const MirValue stride = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)c_element_size(fn, elem_ty)}, MIR_INT);
+  const MirValue mul[2] = {idx, stride};
+  const MirValue offset = fn_emit(fn, MOP_IMul, mul, 2, (MirImm){0}, MIR_INT);
+  const MirValue add[2] = {slot, offset};
+  return fn_emit(fn, MOP_PtrAdd, add, 2, (MirImm){0}, MIR_PTR);
+}
+
+MirValue fn_c_array_get(LowerFn *fn, MirValue arr, MirValue idx, MirTy arr_ty, uint32_t len, MirTy elem_ty) {
+  c_array_bounds_check(fn, idx, len);
+  const MirValue slot = c_layout_slot(fn, arr_ty);
+  if (!c_store_val(fn, slot, arr, arr_ty)) {
+    return MIR_NONE;
+  }
+  return c_load_val(fn, c_array_elem_ptr(fn, slot, idx, elem_ty), elem_ty);
+}
+
+MirValue fn_c_array_set(LowerFn *fn, MirValue arr, MirValue idx, MirValue val, MirTy arr_ty, uint32_t len, MirTy elem_ty) {
+  c_array_bounds_check(fn, idx, len);
+  const MirValue slot = c_layout_slot(fn, arr_ty);
+  if (!c_store_val(fn, slot, arr, arr_ty)) {
+    return MIR_NONE;
+  }
+  if (!c_store_val(fn, c_array_elem_ptr(fn, slot, idx, elem_ty), val, elem_ty)) {
+    return MIR_NONE;
+  }
+  return c_load_val(fn, slot, arr_ty);
+}
+
 MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret) {
   if (ms_span_is_text(operation, "read") && argc == 1) {
     return c_load_val(fn, args[0], ret);
