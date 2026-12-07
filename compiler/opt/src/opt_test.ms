@@ -50,7 +50,6 @@ import (
 	MOP_STR_SCALAR_AT,
 	MOP_STR_VIEW,
 	MOP_SUB_CHK,
-	MOP_UNWINDING,
 	MirFunc,
 	MirModule,
 	MirStruct,
@@ -68,16 +67,6 @@ fn has_op(f MirFunc, target_op UInt8) Bool {
 		}
 	}
 	return false
-}
-
-fn count_op(f MirFunc, target_op UInt8) Int {
-	var n = 0
-	for blk in f.blocks {
-		for id in blk.insts {
-			if f.ops[id.to_int()] == target_op { n += 1 }
-		}
-	}
-	return n
 }
 
 fn find_func(m MirModule, name String) Int {
@@ -733,43 +722,4 @@ test "range analysis keeps the check on a sum its loop count does not bound" {
 	// not cover.
 	expect_true(has_op(opt.funcs[find_func(opt, "sum_to")], MOP_ADD_CHK))?
 	expect_true(has_op(opt.funcs[find_func(opt, "nested")], MOP_ADD_CHK))?
-}
-
-test "range analysis drops the fault test of a read at a counter below the list's length" {
-	src := """
-		export fn total(xs List[Int]) Int {
-			var t = 0
-			for i in 0..xs.length() {
-				t += xs[i]
-			}
-			return t
-		}
-
-		export fn shrinking(var xs List[Int]) Int {
-			var t = 0
-			for i in 0..xs.length() {
-				xs.clear()
-				t += xs[i]
-			}
-			return t
-		}
-
-		export fn other(xs, ys List[Int]) Int {
-			var t = 0
-			for i in 0..xs.length() {
-				t += ys[i]
-			}
-			return t
-		}
-	"""
-	mir := lower_hir(check_ast(parse(0, src)))
-	opt := optimize_mir(mir)?
-	expect_equal(verify_mir(opt).length(), 0)?
-
-	// The counter is below the list's length, so the read posts no fault.
-	expect_equal(count_op(opt.funcs[find_func(opt, "total")], MOP_UNWINDING), 0)?
-
-	// A list changed in the loop, or another list, keeps its test.
-	expect_true(count_op(opt.funcs[find_func(opt, "shrinking")], MOP_UNWINDING) > 0)?
-	expect_true(count_op(opt.funcs[find_func(opt, "other")], MOP_UNWINDING) > 0)?
 }

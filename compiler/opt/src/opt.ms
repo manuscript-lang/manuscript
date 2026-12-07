@@ -12,6 +12,7 @@ import (
 	grow_strings from "./strgrow.ms",
 	fuse_string_joins from "./strjoin.ms",
 	add_iface_thunks, drop_uninlined_thunks from "./thunks.ms",
+	Unwind, unwind_facts from "./unwind.ms",
 	MirEnum, MirFunc, MirModule, mir_func_new from "@mir/mir.ms",
 )
 
@@ -23,7 +24,7 @@ type IndexedFunc {
 	func MirFunc
 }
 
-fn optimize_func_in_place(var f MirFunc, enums List[MirEnum], parks List[Bool]) Void {
+fn optimize_func_in_place(var f MirFunc, enums List[MirEnum], uw Unwind) Void {
 	forward_fold(f, enums)
 
 	if dead_code_sweep(f) {
@@ -34,19 +35,19 @@ fn optimize_func_in_place(var f MirFunc, enums List[MirEnum], parks List[Bool]) 
 	if fuse_string_joins(f) { dead_code_sweep(f) }
 	grow_strings(f)
 	if view_splits(f) { dead_code_sweep(f) }
-	range_elide_func(f, parks)
+	range_elide_func(f, uw)
 }
 
 fn optimize_batch(
 	batch List[IndexedFunc],
 	enums List[MirEnum],
-	parks List[Bool],
+	uw Unwind,
 ) List[IndexedFunc]! {
 	var out = List[IndexedFunc](reserve: batch.length())
 
 	for item in batch {
 		var f = item.func.clone()
-		optimize_func_in_place(f, enums, parks)
+		optimize_func_in_place(f, enums, uw)
 		out.append(IndexedFunc(item.idx, f))
 	}
 
@@ -73,6 +74,7 @@ export fn optimize_mir_in_place(
 ) Void! {
 	prune_dead_funcs(mir)
 
+	uw := unwind_facts(mir)
 	work_indices := (0..mir.funcs.length()).filter(
 		i => not mir.funcs[i].is_extern and not mir.funcs[i].blocks.is_empty()
 	)
@@ -83,7 +85,7 @@ export fn optimize_mir_in_place(
 
 	if workers <= 1 or work_indices.length() < OPT_MIN_PARALLEL {
 		for idx in work_indices {
-			optimize_func_in_place(mir.funcs[idx], mir.enums, mir.parks)
+			optimize_func_in_place(mir.funcs[idx], mir.enums, uw)
 		}
 	} else {
 		var tasks = List[Promise[List[IndexedFunc]]]()
@@ -105,15 +107,15 @@ export fn optimize_mir_in_place(
 			if batch.is_empty() { continue }
 
 			enums_copy := mir.enums.clone()
-			parks_copy := mir.parks.clone()
-			tasks.append(promise(() => optimize_batch(batch, enums_copy, parks_copy)))
+			uw_copy := Unwind(uw.parks.clone(), uw.quiet.clone())
+			tasks.append(promise(() => optimize_batch(batch, enums_copy, uw_copy)))
 		}
 
 		var local_k = 0
 
 		while local_k < work_indices.length() {
 			fi := work_indices[local_k]
-			optimize_func_in_place(mir.funcs[fi], mir.enums, mir.parks)
+			optimize_func_in_place(mir.funcs[fi], mir.enums, uw)
 			local_k += workers
 		}
 

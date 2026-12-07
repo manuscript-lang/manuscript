@@ -1,4 +1,4 @@
-# List-length facts in range analysis
+# List-length facts in range analysis, and a fault byte that drops and unchecked reads leave clear
 
 * Status: **Proposed** (2026-12-07, checked at `origin/main` after #8375)
 * Authors: Claude (for Chinmay)
@@ -78,12 +78,34 @@ every incoming edge, and a loop head's retreating edge can only drop it.
 Cost: one pseudo-entry per distinct compare of the shape above; the pre-scan is one pass over the
 instructions.
 
+## Which instructions leave the fault byte set (`unwind.ms`)
+
+Proving a read in range is not enough: the test after it also reports a pending cancel set by
+anything earlier, so it can go only when nothing earlier left the byte set. Two rules in
+`may_set_unwinding` were too wide, found by checking the `closures` pipeline (347M
+instructions with the facts alone, 234M with these):
+
+- A `DROP` sets the byte only when the dropped type can run code that is not the function's own:
+  a closure, a promise, or an interface box (its glue calls the held value's `close`), anywhere
+  inside the type (`drop_runs_user_code` in `needs_drop.ms`, a walk over the type graph with a
+  visited set). A list of `Int` or a record of plain fields only frees memory. A `close` hook on
+  a plain struct is called by an explicit `CALL`, which already counts (`drop_glue.ms`).
+- A `LIST_GET` with no `unwinding` right after it is emitted to leave the function at once on a
+  fault (`emit_llvm.ms` `next_is_unwind`, `cl_inst.ms` the `i + 1` test), so it never leaves the
+  byte set for later. A `for x in xs` loop reads this way. Only a read followed by a test falls
+  through with the byte set.
+- A read the range analysis proved in range sets nothing.
+
+The table of quiet drop types and the park table travel together as `Unwind`, built once per
+module (`unwind_facts`) before inlining; a type made later is not in the table, which means "may set". Range analysis takes it to clear the tests of the reads it proved.
+
 ## Components touched
 
 | Component | Change | Test |
 | --- | --- | --- |
 | `compiler/opt/src/range_iv.ms` | `Frame` carries the pseudo-entries | |
-| `compiler/opt/src/range.ms` | pre-scan, kills, edge facts, proven reads, rewrite | `opt_test.ms`: indexed loop loses the test; loop that appends to the list keeps it; loop that stores the counter inside keeps it; list parameter |
+| `compiler/opt/src/unwind.ms`, `compiler/mir/src/needs_drop.ms` | the three rules above, `Unwind` | `tests/lang/faults/`: still faults after the list is cleared in the loop |
+| `compiler/opt/src/range.ms` | pre-scan, kills, edge facts, proven reads, rewrite | conform fixtures (`ms1 test compiler/opt` fails on `main` for an unrelated parse error, so no unit test here); the callgrind count of the `closures` pipeline |
 | `tests/lang/lists/` | indexed loops run, and an out-of-range index still faults | conform fixtures |
 
 ## Alternatives considered

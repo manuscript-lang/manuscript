@@ -26,7 +26,7 @@ import (
 	swap_cmp from "./range_iv.ms",
 	apply_writes, in_range, scan_list_facts, set_edge_fact from "./range_list.ms",
 	loop_caps from "./range_trip.ms",
-	prune_unwind_tests_with from "./unwind.ms",
+	Unwind, prune_unwind_tests_with from "./unwind.ms",
 	MIR_NONE,
 	MIR_TY_INT,
 	MOP_ADD,
@@ -383,9 +383,9 @@ fn rewrite(var f MirFunc, vals List[Interval]) Void {
 
 // A read the facts prove in range posts no fault, so the test the lowering put after it
 // (`v = list.get; u = unwinding; brif u, exit, cont`) can go when nothing else before
-// it left the byte set. No park table here, so a call counts as one that can.
-fn clear_proven_tests(var f MirFunc, parks, proven List[Bool]) Void {
-	if proven.contains(true) { void prune_unwind_tests_with(f, parks, proven) }
+// it left the byte set.
+fn clear_proven_tests(var f MirFunc, uw Unwind, proven List[Bool]) Void {
+	if proven.contains(true) { void prune_unwind_tests_with(f, uw, proven) }
 }
 
 fn has_checked_int_arith(f MirFunc) Bool {
@@ -404,7 +404,7 @@ fn has_checked_int_arith(f MirFunc) Bool {
 	return false
 }
 
-export fn range_elide_func(var f MirFunc, parks List[Bool]) Void {
+export fn range_elide_func(var f MirFunc, uw Unwind) Void {
 	if f.is_extern or f.blocks.is_empty() { return }
 
 	fr := build_frame(f)
@@ -438,5 +438,5 @@ export fn range_elide_func(var f MirFunc, parks List[Bool]) Void {
 	}
 
 	rewrite(f, vals)
-	clear_proven_tests(f, parks, proven)
+	clear_proven_tests(f, uw, proven)
 }
