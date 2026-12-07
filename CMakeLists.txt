@@ -118,6 +118,15 @@ add_custom_target(selfhost-check
   USES_TERMINAL
   COMMENT "Replaying the conformance corpus with the self-hosted compiler")
 
+# The plain test fixtures run by ms1 from the counting-runtime distribution (`cmake --preset stats`, target `dist`, unpacked into
+# .artifacts/alloc-check) with libc allocation, so a block freed twice aborts instead of corrupting the heap. Main only in CI.
+add_custom_target(alloc-check
+  COMMAND $<TARGET_FILE:ms> run tools/alloc-check.ms
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  DEPENDS ms
+  USES_TERMINAL
+  COMMENT "Sweeping the test fixtures for double frees")
+
 # The self-hosted compiler builds itself: ms1 (built by the C ms) builds ms2 and ms2 builds ms3, and ms2 and ms3 must be byte-identical,
 # once for the LLVM backend (Release) and once for the Cranelift backend (Debug, starting from the Release ms1).
 add_custom_target(bootstrap
