@@ -30,7 +30,24 @@ export fn is_trace_hidden_adapter(name String) Bool => (
 	or name.starts_with("__bm_")
 )
 
+// The compiler-made functions whose names end in a counter (the function count when a
+// lambda was made, or a type index): a trace and a cache key show the kind alone, so a
+// counter that moves when a function is added elsewhere changes neither.
+COUNTED_FN_PREFIXES List[String] := [
+	"__lam_", "__idrop_", "__icopy_", "__ibcopy_", "__itext_", "__default_"
+]
+
 export fn display_fn_name(name String) String {
+	for prefix in COUNTED_FN_PREFIXES {
+		if not name.starts_with(prefix) { continue }
+
+		// `.body` and `.spec<N>` follow the counter of a split or specialised copy.
+		rest := name.slice(prefix.length(), name.length()).split(".")[0]
+		if rest.split("_").all(p => is_number(p)) {
+			return f".{prefix.slice(2, prefix.length() - 1)}"
+		}
+	}
+
 	var clean = name.clone()
 
 	// A vtable thunk shows as its method.

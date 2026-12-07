@@ -5986,8 +5986,9 @@ export fn emit_llvm_ir(module MirModule) String {
 
 		var opt_descs = Map[UInt32, Layout]()
 		var ctors = Map[UInt32, Bool]()
+		var wrappers = Set[String]()
 		for st in shape_types {
-			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, lines)
+			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, wrappers, lines)
 		}
 		if not ctors.is_empty() {
 			lines.append(
@@ -7119,8 +7120,9 @@ fn emit_common_cgu_ir(
 		)
 
 		var ctors = Map[UInt32, Bool]()
+		var wrappers = Set[String]()
 		for st in shape_types {
-			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, common_body)
+			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, wrappers, common_body)
 		}
 
 		if not shape_eq_hash.is_empty() {

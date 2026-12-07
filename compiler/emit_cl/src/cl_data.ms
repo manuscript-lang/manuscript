@@ -115,6 +115,7 @@ export type ClDataTable {
 	vtable_map Map[String, UInt32]
 	shape_data Map[UInt32, UInt32]
 	shape_defaults List[ClShapeDefault] = []
+	shape_default_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	tree_ctor_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	json_parse_tree_fn UInt32 = 0
 	eq_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
@@ -532,6 +533,32 @@ fn ensure_extra_desc(c UInt64, module MirModule, var dt ClDataTable, ty UInt32) 
 	} else {
 		define_type_desc(c, did, lay.size, lay.align, 6, false, 0, false, 0)
 	}
+}
+
+// The wrapper that calls default function `thunk` for a shape table member and stores
+// its result. A table repeats the members of the tables nested in it, so each default
+// function gets one wrapper for the whole module.
+fn shape_default_wrapper(
+	c UInt64,
+	var dt ClDataTable,
+	sb ShapeBuild,
+	mi,
+	thunk Int,
+) UInt32 {
+	target := (thunk - 1).to_uint32() or 0
+	existing := dt.shape_default_fns.get(target)
+	if existing != null { return existing }
+
+	dsig := ms_cl_sig_new(c)
+	ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+	ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
+
+	wfid := ms_cl_declare_func(c, f".shape_default.{target}", dsig, CL_LOCAL)
+	dt.shape_default_fns[target] = wfid
+	dt.shape_defaults.append(
+		ClShapeDefault(wfid, target, sb.types[sb.members[mi].shape])
+	)
+	return wfid
 }
 
 export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
@@ -1289,18 +1316,7 @@ export fn emit_static_data(c UInt64, module MirModule) ClDataTable {
 
 			has_defaults = true
 
-			dsig := ms_cl_sig_new(c)
-			ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
-			ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
-
-			wfid := ms_cl_declare_func(c, f".shape_default.{st}.{mi}", dsig, CL_LOCAL)
-			dt.shape_defaults.append(
-				ClShapeDefault(
-					wfid,
-					(thunk - 1).to_uint32() or 0,
-					sb.types[sb.members[mi].shape],
-				)
-			)
+			wfid := shape_default_wrapper(c, dt, sb, mi, thunk)
 			d_roffs.append((mi * 8).to_uint32() or 0)
 			d_rkinds.append(CL_RELOC_FUNC)
 			d_rtargets.append(wfid)
@@ -2284,18 +2300,7 @@ export fn emit_static_data_common(
 
 			has_defaults = true
 
-			dsig := ms_cl_sig_new(c)
-			ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
-			ms_cl_sig_param(c, dsig, CL_I64, CL_EXT_NONE)
-
-			wfid := ms_cl_declare_func(c, f".shape_default.{st}.{mi}", dsig, CL_LOCAL)
-			dt.shape_defaults.append(
-				ClShapeDefault(
-					wfid,
-					(thunk - 1).to_uint32() or 0,
-					sb.types[sb.members[mi].shape],
-				)
-			)
+			wfid := shape_default_wrapper(c, dt, sb, mi, thunk)
 			d_roffs.append((mi * 8).to_uint32() or 0)
 			d_rkinds.append(CL_RELOC_FUNC)
 			d_rtargets.append(wfid)
