@@ -50,11 +50,20 @@
 - Locals that fail the test stay slots; both backends keep today's slot path. Nothing is special-cased by name or by shape.
 - The emit-time scalar-slot peepholes are deleted once this lands, and `forward.ms` loses its in-block store-to-load forwarding (promotion subsumes it).
 
-### Stage 3: aggregates and in-place ops
+### Stage 3: records as values (scalar replacement)
 
-- Give `FIELD_SET`, `LIST_APPEND`, `LIST_SET`, `LIST_POP`, `LIST_CLEAR`, `LIST_EXTEND`, `MAP_SET`, `MAP_CLEAR` value forms (value in, new value out), as C's `ListPush` and `TypeSet` do. This matches the wiki lesson that append works on a copy of the header.
-- Promote strings, records and lists once a block parameter of that type has one defined meaning in both backends: Cranelift holds such a value as a pointer to memory, so an edge argument must copy into a cell owned by the receiving block. Decide with the "local struct field read" op (tooling thread) so it takes a value operand, not a local id.
-- Out of scope here: the optimizer ports (`Port the missing optimizer passes` thread). They start after stage 2.
+Decision (replaces the earlier plan to give records block parameters): a record whose fields are all register types is split into one scalar local per field, then stage 2 promotes those locals. No aggregate ever crosses a block edge, so neither backend needs a new meaning for an aggregate block parameter (Cranelift holds a record as a pointer to memory, which made that plan costly).
+
+- The pass lives in `compiler/opt/src/sroa.ms` and runs in `promote_module_locals` before `promote_locals` (stage 2, `compiler/opt/src/ssa.ms`). It reads field types and flags from `MirModule.structs`.
+- Eligibility is fail-closed: a use not listed below disqualifies the local. The record must satisfy `type_needs_drop == false` (that is what makes a copy equal a move) and have at least one field, every field `is_register_ty` (so no void, string, nested record, list or enum field), no `field_is_ptr` or `field_looks` field, and none of `is_iface`, `is_word`, `is_foreign`, `c_struct`, or a `close_fn`. The local is not `local_is_ptr`, not `param_is_var`, and not a parameter (a by-value record parameter stays a slot in this stage).
+- Allowed uses of the local `l`: `LOCAL_STORE l, v` where `v` has the record type exactly; `LOCAL_LOAD l` of the record type exactly; `LOCAL_ADDR l` whose every user is a `FIELD_ADDR` (as its base operand) with a constant field index, whose every user is `PTR_LOAD` (pointer operand) or `PTR_STORE` with the address as the pointer operand `a`, never as the stored value `b`. Any other op naming `l`, including `MOP_DROP`, `FIELD_SET`, `LIST_*` and `MAP_*`, disqualifies.
+- Rewrite: such a `PTR_LOAD`/`PTR_STORE` becomes a `LOCAL_LOAD`/`LOCAL_STORE` of the field local. A whole `LOCAL_STORE` of a `STRUCT_INIT` value stores each operand to its field local; a whole store of any other value stores `FIELD_GET`s of it. A whole `LOCAL_LOAD` becomes a `STRUCT_INIT` of loads of the field locals. A field read before any store reads zero, as for any promoted local.
+- Order: split, promote, then the existing forwarding and dead-code passes, which remove the rebuilt `STRUCT_INIT`/`FIELD_GET` pairs once the loads are values. A whole use that survives (a call argument, a return) rebuilds the record; Cranelift allocates memory for it, so the plan measures that cost on the record-heavy benchmarks and gates on it.
+- The field locals are ordinary locals, so stage 2 turns them into values. The pass reads the field types from `MirModule.structs`, so it runs in `promote_module_locals` ahead of promotion.
+- Lists and maps (`LIST_APPEND`, `LIST_SET`, `MAP_SET` and the others) keep their in-place forms: their values own heap data, and a value form needs ownership rules the optimizer thread has not settled. They are not part of this stage.
+- Out of scope: strings, records that own heap data and by-value record parameters stay slots. Stage 0 gains a count of record-local loads and stores in the Cranelift output of life, nbody and particles; widening waits on it.
+- Considered: extend `forward.ms` to track `FIELD_ADDR` loads and stores per field. It needs no new rewrite but gives no SSA values across joins, so the optimizer ports could not use it.
+- Out of scope here: the optimizer ports (`Port the missing optimizer passes` thread).
 
 ## Components touched
 
