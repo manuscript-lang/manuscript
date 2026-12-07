@@ -25,56 +25,60 @@ typedef struct SdCtx {
   const MirFunc *f;
   bool *cand;
   MirBits owned; /* values that hold something to drop; valid once `have_owned` */
+  uint32_t remaining;
   bool have_owned;
   bool changed;
 } SdCtx;
 
-static void sd_term_use(void *context, MirValue v) {
-  SdCtx *c = context;
+static void sd_clear(SdCtx *c, MirValue v) {
   if (c->cand[v]) {
     c->cand[v] = false;
+    c->remaining--;
     c->changed = true;
   }
 }
 
-static void sd_clear(SdCtx *c, MirValue v) {
-  if (c->cand[v]) {
-    c->cand[v] = false;
-    c->changed = true;
-  }
+static void sd_term_use(void *context, MirValue v) {
+  sd_clear(context, v);
 }
 
 /* One sweep that clears every candidate with a use that keeps it alive. */
 static void sd_sweep(SdCtx *c) {
   const MirFunc *f = c->f;
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+  const bool have_owned = c->have_owned;
+  for (uint32_t bi = 0; bi < f->blocks.len && c->remaining > 0; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     for (uint32_t ii = 0; ii < b->insts.len; ii++) {
       const MirInst *i = &b->insts.ptr[ii];
-      MirMode modes[SD_MAX_ARGS];
+      if (i->nargs == 0) {
+        continue;
+      }
       if (i->nargs > SD_MAX_ARGS) {
         for (uint32_t k = 0; k < i->nargs; k++) {
           sd_clear(c, i->args[k]);
         }
         continue;
       }
-      mir_arg_modes(c->m, f, i, modes);
       const bool self = i->res != MIR_NONE && c->cand[i->res];
-      for (uint32_t k = 0; k < i->nargs; k++) {
-        const MirValue v = i->args[k];
-        if ((i->op == MOP_Drop || i->op == MOP_AltRelease) && c->cand[v]) {
-          continue;
+      if (self) {
+        if (!have_owned) {
+          continue; /* the first sweeps leave the owned-operand rule out: it only clears more */
         }
-        if (self && modes[k] == MM_MOVE) {
-          if (!c->have_owned) {
-            continue; /* the first sweeps leave this rule out: it only clears more */
+        MirMode modes[SD_MAX_ARGS];
+        mir_arg_modes(c->m, f, i, modes);
+        for (uint32_t k = 0; k < i->nargs; k++) {
+          const MirValue v = i->args[k];
+          if ((i->op == MOP_Drop || i->op == MOP_AltRelease) && c->cand[v]) {
+            continue;
           }
-          /* The constructor stays dead only if everything it takes is dead too. */
-          if (!c->cand[v] && mir_bits_test(&c->owned, v)) {
+          if (modes[k] == MM_MOVE && !c->cand[v] && mir_bits_test(&c->owned, v)) {
             sd_clear(c, i->res);
+            break;
           }
-        } else if (c->cand[v] && !self) {
-          sd_clear(c, v);
+        }
+      } else if (i->op != MOP_Drop && i->op != MOP_AltRelease) {
+        for (uint32_t k = 0; k < i->nargs; k++) {
+          sd_clear(c, i->args[k]);
         }
       }
     }
@@ -90,25 +94,26 @@ static bool sd_remove(const void *ctx, const MirInst *i) {
 bool opt_simplify_dead_owned(MirModule *m, MirFunc *f) {
   MsArena arena = ms_arena_new();
   bool *cand = MS_ARENA_NEW_ARRAY(&arena, bool, (size_t)f->values.len + 1);
-  __builtin_memset(cand, 0, (size_t)f->values.len + 1);
-  bool any = false;
+  uint32_t remaining = 0;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
       const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
       if (sd_constructor(m, f, i)) {
-        cand[i->res] = true;
-        any = true;
+        if (!cand[i->res]) {
+          cand[i->res] = true;
+          remaining++;
+        }
       }
     }
   }
-  if (!any) {
+  if (remaining == 0) {
     ms_arena_free(&arena);
     return false;
   }
-  SdCtx c = {.m = m, .f = f, .cand = cand};
+  SdCtx c = {.m = m, .f = f, .cand = cand, .remaining = remaining};
   /* Clearing only ever grows, so the cheap rule alone finds a superset of what is left. Most functions have none
    * left, and then the ownership analysis below is never needed. */
-  for (int pass = 0; pass < 2 && any; pass++) {
+  for (int pass = 0; pass < 2 && c.remaining > 0; pass++) {
     if (pass == 1) {
       c.owned = mir_owned_values(&arena, m, f, true);
       c.have_owned = true;
@@ -116,25 +121,22 @@ bool opt_simplify_dead_owned(MirModule *m, MirFunc *f) {
     do {
       c.changed = false;
       sd_sweep(&c);
-    } while (c.changed);
-    any = false;
-    for (uint32_t v = 0; v < f->values.len && !any; v++) {
-      any = cand[v];
-    }
+    } while (c.changed && c.remaining > 0);
   }
+  const bool any = c.remaining > 0;
   if (any) {
     for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
       MirBlockData *b = &f->blocks.ptr[bi];
-      uint32_t *list = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)b->insts.len + 1);
-      uint32_t n = 0;
+      uint32_t kept = 0;
       for (uint32_t ii = 0; ii < b->insts.len; ii++) {
-        if (sd_remove(cand, &b->insts.ptr[ii])) {
-          list[n++] = ii;
+        if (!sd_remove(cand, &b->insts.ptr[ii])) {
+          if (kept != ii) {
+            b->insts.ptr[kept] = b->insts.ptr[ii];
+          }
+          kept++;
         }
       }
-      if (n > 0) {
-        mir_block_remove(b, list, n);
-      }
+      b->insts.len = kept;
     }
   }
   ms_arena_free(&arena);
