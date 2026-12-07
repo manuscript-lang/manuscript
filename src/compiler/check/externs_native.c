@@ -9,6 +9,7 @@
 #include "compiler/check/externs_shared.h"
 #include "compiler/natives/native_sigs.h"
 
+/* A native takes at most NS_MAX_PARAMS C parameters, and a declared parameter is at most two of them (a flag and a payload). */
 enum { MAX_CLASSES = 2 * NS_MAX_PARAMS };
 
 /* Appends the classes of one declared parameter type: `R` a record, `S` string, `V` list or bytes, `M` map or set, `H` a presence flag, `A` any value. */
@@ -91,7 +92,15 @@ void externs_check_native_sig(Body *body, const MsDecl *decl, MsTy fn_ty) {
   char declared[MAX_CLASSES];
   size_t wanted = 0;
   const size_t params = ms_ty_param_count(types, fn_ty);
-  for (size_t index = 0; index < params && wanted + 2 <= MAX_CLASSES; index++) {
+  for (size_t index = 0; index < params; index++) {
+    if (wanted + 2 > MAX_CLASSES) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "extern fn ");
+      ms_strbuild_append(&text, name);
+      ms_strbuild_append_text(&text, " declares more parameters than a native can take");
+      externs_report(body, decl->pos, text);
+      return;
+    }
     wanted = declared_classes(types, ms_ty_params(types, fn_ty)[index].ty, declared, wanted);
   }
   char classes[NS_MAX_PARAMS];
