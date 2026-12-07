@@ -243,6 +243,9 @@ void ms_check_report_type_param(MsCheckProgram *program, uint32_t module, const 
 
 /* Resolves the bounds and defaults of the module's type variables, then the signatures of its types and
  * functions into checked types. Unknown type names are reported for the program's own modules. */
+/* Resolves the aliases `module` declares. Run it for every module before any module's signatures: a signature may name an
+ * alias another module declares, whose target must be known by then. */
+void ms_check_aliases(MsCheckProgram *program, uint32_t module);
 void ms_check_signatures(MsCheckProgram *program, uint32_t module);
 
 /* Loads every bundled standard module the program's modules import, transitively, as further modules. */

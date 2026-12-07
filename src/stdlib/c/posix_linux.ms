@@ -4,7 +4,7 @@
 // use, declared once. `import ... from "@std/c/posix.ms"` loads this file on Linux and
 // `posix_macos.ms` on macOS. `tests/checks/c-layout` compares every layout with the C
 // compiler's `sizeof`, `_Alignof` and `offsetof`.
-import Ptr from "@std/c.ms"
+import CInt, Ptr from "@std/c.ms"
 
 // `struct timespec`: whole seconds and nanoseconds.
 export extern type Timespec {
@@ -15,15 +15,12 @@ export extern type Timespec {
 }
 
 // `clockid_t` values `clock_gettime` takes.
-export CLOCK_REALTIME Int32 := 0
+export CLOCK_REALTIME CInt := 0
 // The clock that never steps backwards and ignores wall-clock changes.
-export CLOCK_MONOTONIC Int32 := 1
+export CLOCK_MONOTONIC CInt := 1
 
 // Reads clock `clock` into `out`. Returns 0 on success, -1 on failure.
-export extern fn clock_gettime(
-	clock Int32,
-	out Ptr[Timespec],
-) Int32 from "clock_gettime"
+export extern fn clock_gettime(clock CInt, out Ptr[Timespec]) CInt from "clock_gettime"
 
 // The calling process's id.
-export extern fn getpid() Int32 from "getpid"
+export extern fn getpid() CInt from "getpid"
