@@ -5,9 +5,7 @@
 
 #include <stdint.h>
 
-/* ms-sig: msrt_task_read_limit(timeout_ns: i64) -> i64 @domain=task */
 int64_t msrt_task_read_limit(int64_t timeout_ns);
-/* ms-sig: msrt_task_read_whole(on: i64) -> i64 @domain=task */
 int64_t msrt_task_read_whole(int64_t on);
 /* ms-sig: msrt_task_read_limit_restore(previous: i64) @domain=task */
 void msrt_task_read_limit_restore(int64_t previous);

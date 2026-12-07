@@ -6,6 +6,11 @@
 #include "compiler/mir/mir_pass.h"
 #include "compiler/opt/opt.h"
 
+/* Debug aid: true when `MS_OPT_OFF` (a comma list of pass names, or `all`) names the pass, so the output can be
+ * compared with and without it. */
+bool opt_pass_off(const char *name);
+void opt_pass_off_load(void); /* reads `MS_OPT_OFF`; call once before the passes run */
+
 /* A substitution of values: `to[v]` is what `v` becomes, MIR_NONE when it stays. Values at or above `n` (made
  * after the table) are never substituted. */
 typedef struct OptSubst {
