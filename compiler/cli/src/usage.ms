@@ -102,6 +102,12 @@ fn init_problem(command Command, args List[String]) UsageProblem? {
 
 fn dev_problem(args List[String]) UsageProblem? {
 	if args.is_empty() { return UsageProblem(help_page_text("dev"), 0, true) }
+	if args[0] == "doc" and args.length() > 1 {
+		return problem(
+			f"ms dev doc takes no arguments, got {args[1]}; run 'ms help dev'",
+			2,
+		)
+	}
 	if args[0] == "doc" { return null }
 
 	return UsageProblem(help_page_text("dev"), 2, false)

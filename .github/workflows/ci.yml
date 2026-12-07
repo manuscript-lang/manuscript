@@ -102,8 +102,8 @@ jobs:
         with:
           name: bootstrap-stages-${{ matrix.os }}-${{ matrix.arch }}
           path: |
-            .artifacts/bootstrap-stage/ms2*
-            .artifacts/bootstrap-stage/ms3*
+            .artifacts/bootstrap-stage/ms2
+            .artifacts/bootstrap-stage/ms3
           retention-days: 3
       - if: always()
         uses: ./.github/actions/save-caches

@@ -161,6 +161,13 @@ test "a binding returned on the next line is MSL126 with a rewrite" {
 	expect_equal(apply(src, found[0]), "fn f(a, b Int) Int {\n\treturn a + b\n}\n")?
 }
 
+test "a call bound and returned on the next line keeps its closing parenthesis" {
+	src := "fn f(n Int) Int {\n\tx := g(n - 1)\n\treturn x\n}\n"
+	found := lint_source("main.ms", src)
+	expect_equal(found.map(f => f.code.clone()), ["MSL126"])?
+	expect_equal(apply(src, found[0]), "fn f(n Int) Int {\n\treturn g(n - 1)\n}\n")?
+}
+
 test "a final return the function already makes is MSL128 with its line removed" {
 	src := "fn f() Void {\n\tprint(\"x\")\n\treturn\n}\n"
 	found := lint_source("main.ms", src)
