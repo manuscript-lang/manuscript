@@ -4,7 +4,7 @@
 import (
 	is_extern_flag from "@hir/check_helpers.ms",
 	HirModule from "@hir/hir.ms",
-	AST_NONE, Ast, NK_FN_DECL from "@syntax/ast.ms",
+	Ast, NK_FN_DECL, is_bodiless_flag from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	declared_effects from "@tooling/doc_comment.ms",
 	map_project from "@tooling/map_calls.ms",
@@ -48,12 +48,8 @@ fn is_extern_function(ast Ast, at Int) Bool {
 		if at >= span.end.to_int() { continue }
 
 		ex := ast.rhs(decl).to_int()
-		body := ast.extra[ex + 3 + ast.extra[ex + 2].to_int() * 2]
-		return (
-			body == AST_NONE
-			or ast.rhs(body) == 0
-			or is_extern_flag(ast.extra[ex + 1])
-		)
+		flags := ast.extra[ex + 1]
+		return is_extern_flag(flags) or is_bodiless_flag(flags)
 	}
 
 	return false
