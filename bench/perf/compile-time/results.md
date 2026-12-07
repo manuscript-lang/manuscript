@@ -2,6 +2,17 @@
 
 Script: `ms run bench/perf/tools/compile_time_incremental.ms` (generated project: 1,001 files, 122,957 lines, about 12,000 functions; each scenario edits one file, builds, restores it). 4 cores, Linux, one run per cell, so treat differences under 0.5 s as noise.
 
+## 2026-12-06, Stage 4b-2b (parallel `compiler/own`, lazy `parking_funcs`, and frozen closure facts)
+
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `33f0b60d`, self-hosted `ms1` (Release binary). Measured on the 164k-line self-hosted compiler (`compiler/cli/ms.toml`, 277 user / 334 total modules, 5 alternating warm-`.msmod` runs):
+
+| Workload & mode | Scenario | `own` phase (`MS_BUILD_TIMES=1`, 5-run median) | Notes |
+| --- | --- | --- | --- |
+| `compiler/cli/ms.toml` (164k lines, 334 modules) `ms1 check --only types` | Before (Stage 4b-2a, sequential `own`) | `1,415.0 ms` (`1394.7, 1395.6, 1415.0, 1419.5, 1474.0`) | 2 vCPUs |
+| `compiler/cli/ms.toml` `ms1 check --only types` | After (Stage 4b-2b, parallel `own` + lazy `parking_funcs` + frozen `cf`) | **`1,136.4 ms`** (`1107.5, 1108.4, 1136.4, 1201.5, 1224.1`) | **19.7% faster** on 2 vCPUs; scales up to 8 workers |
+
+Precomputing closure capture facts (`cf.mutates`, `cf.calls_env`, `cf.changes`) to fixpoint before the function loop removes redundant per-function `captures_changed`/`capture_changes`/`captures_called` work in `check_moves` and makes `check_func_ownership` read-only on shared state, allowing deterministic strided parallel batching across `min(available_parallelism, 8)` workers (batch 0 in place on the calling thread, `workers - 1` `Promise` workers, exact `0..n_funcs` reassembly). Replacing `parking_funcs`'s full-HIR `holders` scan with lazy `root_at` lookups and a pre-filtered call-edge list eliminates ~85% of binary searches and full-HIR fixpoint scans. Verified with `own_parallel_test.ms` (64+ functions, 4 workers, move/borrow/generic-abstract/closure diagnostics + `FnOwnFacts` parity) and `MS_CACHE=verify` on 100-file Release & Debug builds.
+
 ## 2026-12-06, Stage 4b-2a (`compiler/opt` in-place parallel pass, O(N) deferred inlining, fast opcode bailouts, zero-alloc operand walks)
 
 2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `b60647aa`, self-hosted `ms1` (Release binary). Measured on the 164k-line self-hosted compiler (`compiler/cli/ms.toml`, 325 total modules, 283 Release / 298 Debug CGUs) and the 100-file Release/Debug synthetic project:

@@ -56,6 +56,7 @@ import (
 	NK_TYPED_BIND,
 	NK_TYPE_ALIAS,
 	NK_TYPE_APPLY,
+	NK_TYPE_ARRAY,
 	NK_TYPE_DECL,
 	NK_TYPE_FN,
 	NK_TYPE_REF,
@@ -699,6 +700,21 @@ fn var Parser.parse_type_atom() UInt32 {
 		}
 
 		_rp := self.expect(TK_RPAREN, "`)`")
+	} else if self.peek() == TK_LBRACKET {
+		self.pos += 1
+
+		len_idx := self.pos
+		_ok := self.expect(TK_INT, "integer array length")
+		len_text := self.tok_text(len_idx).replace("_", "")
+		len_val := (len_text.parse_int() or 0).to_uint32() or 0
+		_rb := self.expect(TK_RBRACKET, "`]`")
+		elem := self.parse_type_atom()
+		node = self.ast.add_node(
+			NK_TYPE_ARRAY,
+			len_val,
+			elem,
+			Span(self.file, start, self.cur_span().end),
+		)
 	} else if self.peek() == TK_FN {
 		self.pos += 1
 
@@ -4459,6 +4475,19 @@ fn var Parser.parse_if(value Bool) UInt32 {
 
 	then_node := self.parse_block_in(value)
 	var else_node = AST_NONE
+
+	// In an `if` statement (not an `if` expression), `else` may start on a new line
+	// (matching C `src/compiler/syntax/parse_stmt.c`). Advance past newlines only when
+	// `TK_ELSE` follows so `self.span_from(start)` stays exact.
+	if not value {
+		var look = self.pos
+		while look < self.tokens.length() and self.tokens.kinds[look] == TK_NEWLINE {
+			look += 1
+		}
+		if look < self.tokens.length() and self.tokens.kinds[look] == TK_ELSE {
+			self.pos = look
+		}
+	}
 
 	if self.peek() == TK_ELSE {
 		self.pos += 1

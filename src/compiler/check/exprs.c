@@ -548,6 +548,9 @@ static MsTy list_entry(Body *body, const MsExpr *list, uint32_t index, MsTy elem
 }
 
 static MsTy list_expr(Body *body, const MsExpr *expr, MsTy expected) {
+  if (expected != MS_TY_NONE && body_c_array_info(body, expected, NULL, NULL)) {
+    return body_c_array_list_literal(body, expr, expected);
+  }
   MsTy element = expected_arg(body, expected, MS_BUILTIN_List, 0);
   if (element != MS_TY_NONE && body_has_foreign_variable(body, element)) {
     element = MS_TY_NONE; /* an open slot of the enclosing call is filled by the entries, not imposed on them */
@@ -725,8 +728,13 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   }
   const bool map = ms_ty_is(types, receiver, MS_BUILTIN_Map) && ms_ty_arg_count(types, receiver) == 2;
   const bool list = ms_ty_is(types, receiver, MS_BUILTIN_List) && ms_ty_arg_count(types, receiver) == 1;
+  MsTy c_arr_elem = MS_TY_NONE;
+  const bool c_arr = body_c_array_info(body, receiver, NULL, &c_arr_elem);
   const MsTy key = map ? ms_ty_args(types, receiver)[0] : body_primitive(body, MS_BUILTIN_Int);
-  (void)((list || map || ms_ty_is(types, receiver, MS_BUILTIN_Bytes)) ? body_expect(body, index, key, (MsSpan){0}) : body_expr(body, index, key));
+  (void)((list || map || c_arr || ms_ty_is(types, receiver, MS_BUILTIN_Bytes)) ? body_expect(body, index, key, (MsSpan){0}) : body_expr(body, index, key));
+  if (c_arr) {
+    return c_arr_elem;
+  }
   if (list) {
     body_check_constant_index(body, expr, left, index);
     return ms_ty_args(types, receiver)[0];

@@ -236,6 +236,9 @@ void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
  * value, laid out as C lays out its fields. */
 bool body_is_c_struct(const Body *body, MsTy ty);
 void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol);
+bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem);
+MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected);
+bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result);
 
 /* operands.c: operands that cannot work whatever their values. */
 void body_check_not(Body *body, const MsExpr *expr, MsTy operand);
