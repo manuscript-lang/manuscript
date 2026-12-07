@@ -41,7 +41,6 @@ import (
 	MOP_RET,
 	MOP_UNWINDING,
 	MirBlock,
-	MirEnum,
 	MirFunc,
 	MirModule,
 	MirScope,
