@@ -2,10 +2,9 @@
 // one module, one declaration or one member, within a size budget
 // (src/tooling/guide_pages.c).
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
-
 	ApiDecl, ApiModule from "./guide.ms",
 	one_spaced from "./search_text.ms",
+	lossy_utf8 from "@syntax/lex_helpers.ms",
 )
 
 PAGE_BUDGET Int := 3500
@@ -153,53 +152,6 @@ fn trim_newlines_end(text String) String {
 	return text.slice(0, to)
 }
 
-// Appends `bytes` with every invalid UTF-8 sequence replaced by U+FFFD.
-fn append_lossy(var out BytesBuilder, s Bytes) Void {
-	var i = 0
-	count := s.length()
-
-	while i < count {
-		c := s[i]
-		need := if c < 128 {
-			1
-		} else if c >= 194 and c <= 223 {
-			2
-		} else if c >= 224 and c <= 239 {
-			3
-		} else if c >= 240 and c <= 244 {
-			4
-		} else {
-			0
-		}
-
-		if need == 0 {
-			out.append(239)
-			out.append(191)
-			out.append(189)
-			i += 1
-			continue
-		}
-
-		var k = 1
-		while k < need and i + k < count and s[i + k] / 64 == 2 {
-			k += 1
-		}
-
-		if k < need {
-			out.append(239)
-			out.append(191)
-			out.append(189)
-			i += k
-			continue
-		}
-
-		for j in 0..need {
-			out.append(s[i + j])
-		}
-		i += need
-	}
-}
-
 // Keeps the head and tail of long text, where errors and summaries usually sit.
 fn clip_text(s String, limit Int) String {
 	bytes := s.view_bytes()
@@ -208,13 +160,10 @@ fn clip_text(s String, limit Int) String {
 	room := if limit > 48 { limit - 48 } else { 0 }
 	head := room * 2 / 3
 	tail := room / 3
-	var out = BytesBuilder()
-	append_lossy(out, bytes.slice(0, head).get())
-
 	omitted := bytes.length() - head - tail
-	out.append_bytes(f"\n[... {omitted} bytes omitted ...]\n".to_bytes())
-	append_lossy(out, bytes.slice(bytes.length() - tail, bytes.length()).get())
-	return out.build().into_string() or ""
+	first := lossy_utf8(bytes.slice(0, head).get())
+	last := lossy_utf8(bytes.slice(bytes.length() - tail, bytes.length()).get())
+	return f"{first}\n[... {omitted} bytes omitted ...]\n{last}"
 }
 
 // ---- the index and pages ----

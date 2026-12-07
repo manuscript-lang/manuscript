@@ -670,6 +670,9 @@ fn check_all_defaults(
 
 				if not is_gen and not lazy {
 					cx.hir.funcs[fid].param_defaults[slot] = val
+					if val.to_int() >= start_n {
+						cx.hir.default_first[val] = start_n.to_uint32() or 0
+					}
 				}
 			}
 
@@ -1064,6 +1067,8 @@ fn check_project_hir_opts(
 				}
 			}
 
+			cx.hir.funcs[i].nodes_from = cx.hir.tags.length().to_uint32() or 0
+
 			if not cx.hir.funcs[i].is_extern {
 				cx.body_block = cx.body_nodes[i]
 
@@ -1082,6 +1087,7 @@ fn check_project_hir_opts(
 					cx.hir.funcs[i].span.clone(),
 				)
 			}
+			cx.hir.funcs[i].nodes_to = cx.hir.tags.length().to_uint32() or 0
 			cx.hir.funcs[i].purity = cx.current_purity
 			cx.hir.funcs[i].local_names = cx.local_names.clone()
 			cx.hir.funcs[i].local_spans = cx.local_spans.clone()

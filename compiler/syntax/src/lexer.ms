@@ -6,6 +6,7 @@ import (
 	BRACE_HINT,
 	COMMENT_BIDI,
 	COMMENT_CR,
+	INVALID_UTF8,
 	TEXT_BIDI,
 	TEXT_PLAIN_BRACE,
 	TEXT_UNMATCHED_BRACE,
@@ -1329,10 +1330,7 @@ fn lex_run(
 	bad_utf8 := utf8_invalid_at(lx.bytes)
 
 	if bad_utf8 < n {
-		lx.fail_at(
-			bad_utf8,
-			"source must be valid UTF-8; re-save the file with UTF-8 encoding",
-		)
+		lx.fail_at(bad_utf8, INVALID_UTF8)
 		return LexRunResult(lx.tokens.clone(), lx.diags.clone(), false)
 	}
 

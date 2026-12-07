@@ -4,6 +4,13 @@
 import (
 	Checker from "./check_state.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
+	AST_NONE,
+	Ast,
+	NK_BINARY,
+	NK_CALL_EXPR,
+	NK_INDEX,
+	NK_MEMBER,
+	NK_TRY from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -36,9 +43,26 @@ export fn report_duplicate_argument(var cx Checker, move at Span, name String) V
 	cx.report(at, "MS3002", f"duplicate argument {name}; pass each argument once")
 }
 
-export fn report_extra_argument(var cx Checker, move at Span) Void {
+// Where an expression starts: a binary, member, call, index, range or `?` node is
+// placed at its operator or dot, so this follows the left operand down to the first
+// thing written.
+fn expression_start(ast Ast, node UInt32) Span {
+	tag := ast.tag(node)
+	if tag == NK_BINARY {
+		return expression_start(ast, ast.extra[ast.rhs(node).to_int()])
+	}
+
+	if (tag == NK_MEMBER or tag == NK_CALL_EXPR or tag == NK_INDEX or tag == NK_TRY) {
+		first := ast.lhs(node)
+		if first != AST_NONE { return expression_start(ast, first) }
+	}
+
+	return ast.span(node).clone()
+}
+
+export fn report_extra_argument(var cx Checker, ast Ast, node UInt32) Void {
 	cx.report(
-		at,
+		expression_start(ast, node),
 		"MS3000",
 		"too many positional arguments; every parameter is already supplied, so remove this argument",
 	)

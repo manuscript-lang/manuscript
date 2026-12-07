@@ -27,7 +27,7 @@ import (
 	select_check_inputs from "./check_selection.ms",
 	known from "./flags.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
-	FixRun, apply_fixes, lint_checked, lint_run from "./lint_command.ms",
+	FixRun, apply_fixes, lint_checked, lint_run, lint_syntax from "./lint_command.ms",
 	CheckDocument,
 	EachDocument,
 	EachResult,
@@ -40,7 +40,7 @@ import (
 
 type CheckOptions {
 	only String
-	json, with_text, each, std, fix, deny_warnings Bool
+	json, with_text, each, std, fix, syntax, deny_warnings Bool
 	test Bool
 	targets List[String]
 }
@@ -248,7 +248,17 @@ fn run_lint(options CheckOptions, targets List[String], relative Bool) Int! {
 	return ok(code)
 }
 
+// `--only lint --syntax`: the parse-only rules over the targets as given.
+fn run_syntax(options CheckOptions, targets List[String]) Int! {
+	found := lint_syntax(targets, options.json, options.deny_warnings)
+	if options.json { print(found.document.clone()) }
+	void stderr().write(found.err.clone()).get()
+	return ok(found.code)
+}
+
 fn run_only(options CheckOptions, targets List[String]) Int! {
+	if options.syntax { return run_syntax(options, targets) }
+
 	if options.each {
 		if (options.only != "types" or not (options.json and options.with_text)) {
 			say(
@@ -358,6 +368,11 @@ fn check_flags() List[Flag] {
 			help: "With --only lint, apply the fixes the checker and lint rules offer",
 		),
 		Flag(
+			"syntax",
+			FlagKind.Bool,
+			help: "With --only lint, run only the rules that need a parse, on each file and the code fences of a .md file",
+		),
+		Flag(
 			"deny-warnings",
 			FlagKind.Bool,
 			help: "Treat lint warnings as errors (CI)",
@@ -383,7 +398,7 @@ fn step_of(only String) Command {
 		)
 	}
 	if only == "lint" {
-		return step_command("lint", ["json", "each", "fix", "deny-warnings"])
+		return step_command("lint", ["json", "each", "fix", "syntax", "deny-warnings"])
 	}
 	if only == "fmt" { return step_command("fmt", ["json", "deny-warnings"]) }
 
@@ -402,6 +417,7 @@ fn given_flags(options CheckOptions) List[String] {
 	if options.each {
 		given.append("each")
 	}
+	if options.syntax { given.append("syntax") }
 	if options.with_text {
 		given.append("with-text")
 	}
@@ -419,6 +435,9 @@ fn needs_hint(flag String) String {
 // The usage error for a flag the chosen step does not take, as the C `ms check` words
 // it.
 fn refusal(only, flag String) String {
+	if flag == "syntax" {
+		return "--syntax needs --only lint; use ms check <file> --only lint --syntax"
+	}
 	if only.is_empty() {
 		return f"unknown option --{flag} for ms check; run 'ms help check'"
 	}
@@ -450,6 +469,9 @@ fn flag_problem(options CheckOptions) String? {
 	}
 	if options.with_text and not options.json {
 		return "ms check: --with-text requires --json"
+	}
+	if options.syntax and (options.fix or options.each) {
+		return "--syntax cannot be combined with --fix or --watch; use ms check <file> --only lint --syntax"
 	}
 
 	return null
