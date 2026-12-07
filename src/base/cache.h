@@ -3,6 +3,7 @@
  * Layout:
  *   <root>/<compiler_id_16>/obj/<xx>/<key32>.o
  *   <root>/<compiler_id_16>/mod/<xx>/<key32>.msmod
+ *   <root>/<compiler_id_16>/link/<xx>/<key32>.mslink
  *
  * Keys are 32 lowercase hex characters (128-bit truncated SHA-256). Writes use a sibling temporary file
  * plus atomic rename; a read-only cache directory degrades cleanly to uncached mode. */
@@ -31,6 +32,7 @@ typedef struct MsCache {
   MsString gen_dir;     /* `<root>/<compiler_id_16>` */
   MsString obj_dir;     /* `<root>/<compiler_id_16>/obj` */
   MsString mod_dir;     /* `<root>/<compiler_id_16>/mod` */
+  MsString link_dir;    /* `<root>/<compiler_id_16>/link`: whole-program link manifests */
   MsString compiler_id; /* 16 lowercase hex chars */
   uint64_t max_bytes;
   bool writable;
@@ -88,6 +90,16 @@ MS_NODISCARD bool ms_cache_mod_store(MsCache *cache, MsSpan key, MsSpan bytes);
 
 /* In VERIFY mode: if a `.msmod` entry already exists for `key`, checks byte equality against `fresh_bytes`. */
 MS_NODISCARD bool ms_cache_mod_verify_bytes(const MsCache *cache, MsSpan key, MsSpan fresh_bytes, MsStrBuild *why);
+
+/* The program link manifest stored for `key` (`.mslink`): appends its bytes to `bytes_out` and refreshes its mtime.
+ * Only in ON mode: VERIFY always rebuilds, so it never trusts a manifest. */
+MS_NODISCARD bool ms_cache_link_lookup(const MsCache *cache, MsSpan key, MsStrBuild *bytes_out);
+
+/* Atomically stores the manifest `bytes` for `key`. Returns false if unwritable. */
+MS_NODISCARD bool ms_cache_link_store(MsCache *cache, MsSpan key, MsSpan bytes);
+
+/* In VERIFY mode: if a manifest already exists for `key`, checks byte equality against `fresh_bytes`. */
+MS_NODISCARD bool ms_cache_link_verify_bytes(const MsCache *cache, MsSpan key, MsSpan fresh_bytes, MsStrBuild *why);
 
 /* Prunes old `<compiler_id>` generation dirs beyond MS_CACHE_KEEP_GENERATIONS and sweeps LRU `.o` and `.msmod`
  * files in the active generation down to 80% of `cache->max_bytes`, keeping any key listed in `keep_keys`. */

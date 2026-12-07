@@ -2,6 +2,7 @@
 #include "cli/cache_keys.h"
 
 #include "base/alloc.h"
+#include "base/env.h"
 #include "base/sha256.h"
 
 /* Little-endian fixed-width helpers and length-prefixed spans prevent concatenation ambiguity. */
@@ -710,5 +711,68 @@ void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_path, MsSpan triple,
   ms_free(h.type_def_local);
   ms_free(h.alt_local);
   ms_free(h.iface_local);
+  finish_key(&ctx, out_key);
+}
+
+/* ---- whole-program key ---- */
+
+static void hash_graph(MsSha256 *ctx, const MsGraph *graph) {
+  hash_span(ctx, graph->configuration);
+  hash_span(ctx, graph->entry);
+  hash_span(ctx, graph->source_root);
+  hash_span(ctx, graph->project_root);
+  hash_bool(ctx, graph->library);
+  hash_u64(ctx, (uint64_t)graph->count);
+  for (size_t i = 0; i < graph->count; i++) {
+    const MsGraphModule *module = &graph->modules[i];
+    hash_span(ctx, module->name);
+    hash_span(ctx, module->path);
+    hash_span(ctx, module->std_name);
+    hash_bool(ctx, module->missing);
+    hash_span(ctx, module->source);
+    hash_u32(ctx, module->syntax.nimports);
+    for (uint32_t j = 0; j < module->syntax.nimports; j++) {
+      hash_u32(ctx, (uint32_t)module->targets[j]);
+    }
+  }
+  hash_u64(ctx, (uint64_t)graph->package_count);
+  for (size_t i = 0; i < graph->package_count; i++) {
+    const MsGraphPackage *package = &graph->packages[i];
+    hash_span(ctx, package->prefix);
+    hash_span(ctx, package->spec);
+    hash_bool(ctx, package->member);
+    hash_u64(ctx, (uint64_t)package->effect_count);
+    for (size_t j = 0; j < package->effect_count; j++) {
+      hash_span(ctx, package->effects[j]);
+    }
+  }
+}
+
+void ms_cli_program_key(MsSpan compiler_id, MsSpan backend_path, const char *backend_tag, MsSpan triple,
+                        const BackendOptions *backend, const MsGraph *graph, uint8_t out_key[MS_CACHE_KEY_LEN]) {
+  CachedBinaryId *slot = ms_span_is_text(ms_span_of_text(backend_tag), "cl") ? &cl_id_cache : &llvm_id_cache;
+  MsSha256 ctx;
+  ms_sha256_init(&ctx);
+  hash_text(&ctx, "ms-program-v1");
+  hash_text(&ctx, backend_tag);
+  hash_span(&ctx, compiler_id);
+  hash_span(&ctx, cached_binary_id(slot, backend_path));
+  hash_span(&ctx, triple);
+  hash_bool(&ctx, backend->optimize);
+  hash_bool(&ctx, backend->compact);
+  hash_bool(&ctx, backend->verify);
+  hash_bool(&ctx, backend->verify_final);
+  hash_bool(&ctx, backend->tests);
+  hash_bool(&ctx, backend->bench);
+  hash_bool(&ctx, backend->count_ops);
+  hash_u32(&ctx, backend->wide_leaves);
+  hash_bool(&ctx, backend->wide_hide);
+  hash_bool(&ctx, backend->poison_slots);
+  hash_u32(&ctx, backend->units);
+  hash_u64(&ctx, (uint64_t)backend->unit_bytes);
+  MsString probe = ms_string_empty(); /* the one environment variable lowering reads (lower_func.c) */
+  hash_bool(&ctx, ms_env_get("MS_COPY_PROBE", &probe) && ms_string_span(&probe).len != 0);
+  ms_string_release(&probe);
+  hash_graph(&ctx, graph);
   finish_key(&ctx, out_key);
 }

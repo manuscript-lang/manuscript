@@ -21,6 +21,7 @@
 #include "cli/cache_keys.h"
 #include "cli/clean_command.h"
 #include "cli/install_layout.h"
+#include "cli/link_manifest.h"
 #include "compiler/emit/emit.h"
 #include "ms_runtime_paths.h"
 
@@ -264,7 +265,8 @@ static bool verify_and_store_object(MsCache *cache, const uint8_t key[MS_CACHE_K
 
 /* Compiles every missed LLVM CGU (and `tables_set.o` when `program->plan.multi`) into `objects[0..nobjects-1]`. */
 static bool make_objects(const MsLinkRequest *request, const BackendProgram *program, MsSpan llvm, MsCache *cache,
-                         MsString *scratch, MsStrBuild *objects, CacheKeyBytes *keep_keys, uint32_t *keep_count,
+                         MsString *scratch, MsStrBuild *objects, MsObjectKey *obj_keys, CacheKeyBytes *keep_keys,
+                         uint32_t *keep_count,
                          uint32_t *hits, uint32_t *misses, bool *any_stored, MsSpan *error) {
   const bool debug = request->build_type == MS_BUILD_DEBUG;
   const bool use_cache = cache != NULL && cache->mode != MS_CACHE_OFF;
@@ -399,6 +401,9 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
   for (uint32_t j = 0; j < miss_count; j++) {
     ms_strbuild_free(&jobs[j].why);
   }
+  for (uint32_t u = 0; use_cache && u < ncgus + (multi ? 1u : 0u); u++) {
+    __builtin_memcpy(obj_keys[u], unit_keys[u], MS_CACHE_KEY_LEN);
+  }
   ms_free(table_symbols);
   ms_free(jobs);
   ms_free(unit_keys);
@@ -462,18 +467,152 @@ static void open_pipeline_cache(const MsLinkRequest *request, MsCache *cache) {
   ms_strbuild_free(&cache_root);
 }
 
+/* The shared LLVM library of this run: `MS_LLVM`, else the one installed beside ms (a build tree: the one `make build`
+ * fetched). `installed` and `storage` hold the text and are the caller's to release. */
+static MsSpan llvm_library(MsStrBuild *installed, MsString *storage) {
+  MsStrBuild root = ms_strbuild_new();
+  if (ms_install_root(&root)) {
+    ms_install_llvm(ms_strbuild_span(&root), installed);
+  } else {
+    ms_strbuild_append_text(installed, MS_BUILD_LLVM);
+  }
+  ms_strbuild_free(&root);
+  return choose_llvm(ms_strbuild_span(installed), storage);
+}
+
+/* The back-end options of a build: `ms_pipeline_backend_options` and the unit split. */
+static BackendOptions program_backend(const MsLinkRequest *request) {
+  BackendOptions backend = ms_pipeline_backend_options(request);
+  unit_limits(&backend);
+  return backend;
+}
+
+/* The key of the whole-program build of `request`, or false when none can be made: the cache is off, or the graph has
+ * diagnostics (a build that fails is never cached). */
+static bool program_key(const MsLinkRequest *request, const BackendOptions *backend, const MsCache *cache, MsSpan llvm,
+                        MsObjectKey key) {
+  const MsGraph *graph = request->graph;
+  if (cache->mode == MS_CACHE_OFF || graph == NULL || graph->diagnostic_count != 0 || graph->count == 0) {
+    return false;
+  }
+  const bool cranelift = backend->cranelift.len != 0;
+  ms_cli_program_key(ms_string_span(&cache->compiler_id), cranelift ? backend->cranelift : llvm, cranelift ? "cl" : "llvm",
+                     emit_host_triple(), backend, graph, key);
+  return true;
+}
+
+/* The objects the manifest stored for `key` lists, in link order, when every one is still cached (their mtimes are
+ * refreshed); `*count` of them, in a new array the caller frees. NULL otherwise. Only in ON mode. */
+static MsStrBuild *manifest_objects(const MsCache *cache, const MsObjectKey key, uint32_t *count) {
+  MsStrBuild text = ms_strbuild_new();
+  MsObjectKey *keys = NULL;
+  MsStrBuild *objects = NULL;
+  *count = 0;
+  if (ms_cache_link_lookup(cache, ms_span_of(key, MS_CACHE_KEY_LEN), &text) &&
+      ms_link_manifest_parse(ms_strbuild_span(&text), &keys, count)) {
+    objects = ms_alloc((size_t)*count * sizeof *objects);
+    uint32_t found = 0;
+    while (found < *count) {
+      objects[found] = ms_strbuild_new();
+      if (!ms_cache_lookup(cache, ms_span_of(keys[found], MS_CACHE_KEY_LEN), &objects[found])) {
+        ms_strbuild_free(&objects[found]);
+        break;
+      }
+      found++;
+    }
+    if (found < *count) {
+      for (uint32_t i = 0; i < found; i++) {
+        ms_strbuild_free(&objects[i]);
+      }
+      ms_free(objects);
+      objects = NULL;
+    }
+  }
+  ms_free(keys);
+  ms_strbuild_free(&text);
+  return objects;
+}
+
+/* Whether every object is a file of the cache (a scratch object, which a read-only cache leaves, has no key to list). */
+static bool all_cached(const MsCache *cache, const MsStrBuild *objects, uint32_t count) {
+  for (uint32_t u = 0; u < count; u++) {
+    if (!ms_span_starts_with(ms_strbuild_span(&objects[u]), ms_string_span(&cache->obj_dir))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/* Stores the manifest of a finished build; `MS_CACHE=verify` instead checks it against the stored one. */
+static bool store_manifest(MsCache *cache, const MsObjectKey key, const MsObjectKey *obj_keys, uint32_t count,
+                           bool *stored, MsSpan *error) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_link_manifest_format(obj_keys, count, &text);
+  const MsSpan key_span = ms_span_of(key, MS_CACHE_KEY_LEN);
+  MsStrBuild why = ms_strbuild_new();
+  bool ok = ms_cache_link_verify_bytes(cache, key_span, ms_strbuild_span(&text), &why) ||
+            fail(error, "", ms_strbuild_span(&why));
+  if (ok && cache->mode != MS_CACHE_OFF && cache->writable && ms_cache_link_store(cache, key_span, ms_strbuild_span(&text))) {
+    *stored = true;
+  }
+  ms_strbuild_free(&why);
+  ms_strbuild_free(&text);
+  return ok;
+}
+
+bool ms_pipeline_cached(const MsLinkRequest *request) {
+  MsCache cache = {0};
+  open_pipeline_cache(request, &cache);
+  const BackendOptions backend = program_backend(request);
+  MsString llvm_storage;
+  MsStrBuild llvm_installed = ms_strbuild_new();
+  const MsSpan llvm = llvm_library(&llvm_installed, &llvm_storage);
+  MsObjectKey key;
+  uint32_t count = 0;
+  MsStrBuild *objects = cache.mode == MS_CACHE_ON && program_key(request, &backend, &cache, llvm, key)
+                            ? manifest_objects(&cache, key, &count)
+                            : NULL;
+  for (uint32_t i = 0; objects != NULL && i < count; i++) {
+    ms_strbuild_free(&objects[i]);
+  }
+  ms_free(objects);
+  ms_string_release(&llvm_storage);
+  ms_strbuild_free(&llvm_installed);
+  ms_cache_close(&cache);
+  return objects != NULL;
+}
+
 bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   const bool report = ms_build_times_enabled();
   int64_t mark = ms_clock_ns();
   MsCache cache = {0};
   open_pipeline_cache(request, &cache);
   MsStrBuild why = ms_strbuild_new();
-  BackendOptions backend = ms_pipeline_backend_options(request);
+  BackendOptions backend = program_backend(request);
   backend.cache = &cache;
-  unit_limits(&backend);
-  BackendProgram program;
-  bool ok = ms_backend_compile(request->program, request->entry, &backend, &program, &why) ||
-            fail(error, "", ms_strbuild_span(&why));
+  MsString llvm_storage;
+  MsStrBuild llvm_installed = ms_strbuild_new();
+  const MsSpan llvm = llvm_library(&llvm_installed, &llvm_storage);
+  /* The objects of an unchanged program are in the cache: the manifest stored for its key lists them, and the program
+   * need not even have been checked. */
+  MsObjectKey prog_key;
+  const bool keyed = program_key(request, &backend, &cache, llvm, prog_key);
+  uint32_t manifest_count = 0;
+  MsStrBuild *manifest = keyed && cache.mode == MS_CACHE_ON ? manifest_objects(&cache, prog_key, &manifest_count) : NULL;
+  BackendProgram program = {0};
+  bool compiled = false;
+  bool ok = true;
+  if (manifest != NULL) {
+    if (report) {
+      (void)fprintf(stderr, "link cache: hit (%u objects)\n", manifest_count);
+    }
+  } else if (request->program == NULL) {
+    ok = fail(error, "the cached objects of this program are gone; build it again", ms_span_of(NULL, 0));
+  } else {
+    ok = ms_backend_compile(request->program, request->entry, &backend, &program, &why) ||
+         fail(error, "", ms_strbuild_span(&why));
+    compiled = true;
+  }
   ms_build_time_step(report, "codegen", &mark);
 
   MsString lld_storage, files_storage, runtime_storage;
@@ -495,32 +634,34 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
     files_fallback = ms_strbuild_span(&files_installed);
     runtime_fallback = ms_strbuild_span(&runtime_installed);
   }
-  MsString llvm_storage;
-  MsStrBuild llvm_installed = ms_strbuild_new();
-  if (installed) {
-    ms_install_llvm(root_span, &llvm_installed);
-  } else {
-    ms_strbuild_append_text(&llvm_installed, MS_BUILD_LLVM); /* a build tree: the library `make build` fetched */
-  }
-  const MsSpan llvm = choose_llvm(ms_strbuild_span(&llvm_installed), &llvm_storage);
   const MsSpan lld = setting("MS_LLD", lld_fallback, &lld_storage);
   const MsSpan files = setting("MS_FILES", files_fallback, &files_storage);
   const MsSpan runtime = setting("MS_RUNTIME", runtime_fallback, &runtime_storage);
 
-  const uint32_t nobjects = !ok ? 0u : (program.native ? program.nunits : program.plan.ncgus + (program.plan.multi ? 1u : 0u));
+  const uint32_t nobjects = !ok                ? 0u
+                            : manifest != NULL ? manifest_count
+                            : program.native   ? program.nunits
+                                               : program.plan.ncgus + (program.plan.multi ? 1u : 0u);
   MsStrBuild *objects = nobjects > 0 ? ms_alloc((size_t)nobjects * sizeof *objects) : NULL;
   for (uint32_t u = 0; u < nobjects; u++) {
     objects[u] = ms_strbuild_new();
   }
-  CacheKeyBytes *keep_keys = nobjects > 0 ? ms_alloc((size_t)nobjects * sizeof *keep_keys) : NULL;
+  CacheKeyBytes *keep_keys = nobjects > 0 ? ms_alloc((size_t)(nobjects + 1) * sizeof *keep_keys) : NULL;
+  MsObjectKey *obj_keys = nobjects > 0 ? ms_alloc_zeroed((size_t)nobjects * sizeof *obj_keys) : NULL; /* by object, for the manifest */
+  for (uint32_t u = 0; manifest != NULL && u < nobjects; u++) {
+    ms_strbuild_free(&objects[u]);
+    objects[u] = manifest[u]; /* the cached paths move over */
+  }
+  ms_free(manifest);
   uint32_t keep_count = 0;
   uint32_t cache_hits = 0;
   uint32_t cache_misses = 0;
   bool any_stored = false;
 
-  if (ok && program.native) {
+  if (ok && compiled && program.native) {
     for (uint32_t u = 0; ok && u < program.nunits; u++) {
       const BackendUnit *unit = &program.units[u];
+      __builtin_memcpy(obj_keys[u], unit->cache_key, MS_CACHE_KEY_LEN);
       if (unit->cache_hit) {
         cache_hits++;
         __builtin_memcpy(keep_keys[keep_count++], unit->cache_key, MS_CACHE_KEY_LEN);
@@ -544,8 +685,8 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
         }
       }
     }
-  } else if (ok) {
-    ok = make_objects(request, &program, llvm, &cache, &scratch, objects, keep_keys, &keep_count, &cache_hits,
+  } else if (ok && compiled) {
+    ok = make_objects(request, &program, llvm, &cache, &scratch, objects, obj_keys, keep_keys, &keep_count, &cache_hits,
                       &cache_misses, &any_stored, error);
   }
   if (ok && report && cache.mode != MS_CACHE_OFF) {
@@ -572,6 +713,13 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   ms_span_list_free(&inputs);
   ms_build_time_step(report, "link", &mark);
 
+  if (ok && compiled && keyed && nobjects > 0 && all_cached(&cache, objects, nobjects)) {
+    ok = store_manifest(&cache, prog_key, obj_keys, nobjects, &any_stored, error);
+    if (any_stored) {
+      __builtin_memcpy(keep_keys[keep_count++], prog_key, MS_CACHE_KEY_LEN);
+    }
+  }
+
   if (ok && any_stored && keep_count > 0) {
     MsSpan *keep_spans = ms_alloc((size_t)keep_count * sizeof *keep_spans);
     for (uint32_t i = 0; i < keep_count; i++) {
@@ -588,6 +736,7 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
     ms_strbuild_free(&objects[u]);
   }
   ms_free(objects);
+  ms_free(obj_keys);
   ms_free(keep_keys);
   ms_string_release(&runtime_storage);
   ms_strbuild_free(&root);
@@ -598,7 +747,9 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   ms_string_release(&lld_storage);
   ms_string_release(&llvm_storage);
   ms_strbuild_free(&llvm_installed);
-  ms_backend_program_free(&program);
+  if (compiled) {
+    ms_backend_program_free(&program);
+  }
   ms_strbuild_free(&why);
   ms_cache_close(&cache);
   return ok;

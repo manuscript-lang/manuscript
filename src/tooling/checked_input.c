@@ -136,6 +136,15 @@ void ms_require_main(MsArena *arena, const MsCheckProgram *program, uint32_t ent
               ms_message_format(arena, "entry must declare fn main; %S", problem, (MsSpan){0}));
 }
 
+uint32_t ms_graph_entry_module(const MsGraph *graph) {
+  for (size_t i = 0; i < graph->count; i++) {
+    if (ms_span_equal(graph->modules[i].name, graph->entry)) {
+      return (uint32_t)i;
+    }
+  }
+  return graph->count > 0 ? (uint32_t)(graph->count - 1) : 0;
+}
+
 uint32_t ms_entry_module(const MsCheckProgram *program, const MsGraph *graph) {
   for (uint32_t i = 0; i < program->user_modules; i++) {
     if (ms_span_equal(ms_names_span(program->names, program->modules.ptr[i].file), graph->entry)) {
@@ -173,6 +182,12 @@ bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan 
   finding_add_graph(graph, &checked->findings);
   if (checked->findings.len > 0 && !(extra->recover && graph->count > 0)) {
     return false;
+  }
+  if (checked->graph_cached != NULL && checked->graph_cached(graph, checked->graph_cached_context)) {
+    checked->cached = true;
+    checked->entry = ms_graph_entry_module(graph);
+    ms_build_time_step(report, "frontend", &total_mark);
+    return true;
   }
   MsCache mod_cache;
   open_mod_cache(graph, checked->all_std || extra->recover, &mod_cache);

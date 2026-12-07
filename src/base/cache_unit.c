@@ -202,6 +202,38 @@ static void test_mod_bucket_and_lru_prune(MsSpan tmp) {
   ms_strbuild_free(&root);
 }
 
+static void test_link_bucket(MsSpan tmp) {
+  MsStrBuild root = ms_strbuild_new();
+  ms_path_append_joined(&root, tmp, ms_span_of_text("link-cache"));
+  MsCache cache;
+  ms_cache_open(&cache, ms_strbuild_span(&root), ms_span_of_text("0123456789abcdef"), MS_CACHE_ON, 1000);
+  uint8_t key[MS_CACHE_KEY_LEN];
+  ms_cache_key_hex(ms_span_of_text("program"), key);
+  const MsSpan manifest = ms_span_of_text("MSLK1 1\n0123456789abcdef0123456789abcdef\n");
+
+  MsStrBuild got = ms_strbuild_new();
+  check(!ms_cache_link_lookup(&cache, ms_span_of(key, MS_CACHE_KEY_LEN), &got), "link miss before store");
+  check(ms_cache_link_store(&cache, ms_span_of(key, MS_CACHE_KEY_LEN), manifest), "link store");
+  check(ms_cache_link_lookup(&cache, ms_span_of(key, MS_CACHE_KEY_LEN), &got), "link hit after store");
+  check(ms_span_equal(ms_strbuild_span(&got), manifest), "link bytes roundtrip");
+  ms_strbuild_free(&got);
+
+  /* VERIFY mode never trusts a manifest, and flags one that differs from the fresh bytes. */
+  MsCache verify_cache;
+  ms_cache_open(&verify_cache, ms_strbuild_span(&root), ms_span_of_text("0123456789abcdef"), MS_CACHE_VERIFY, 1000);
+  MsStrBuild again = ms_strbuild_new();
+  check(!ms_cache_link_lookup(&verify_cache, ms_span_of(key, MS_CACHE_KEY_LEN), &again), "verify never hits a manifest");
+  MsStrBuild why = ms_strbuild_new();
+  check(ms_cache_link_verify_bytes(&verify_cache, ms_span_of(key, MS_CACHE_KEY_LEN), manifest, &why), "link verify match");
+  check(!ms_cache_link_verify_bytes(&verify_cache, ms_span_of(key, MS_CACHE_KEY_LEN), ms_span_of_text("other"), &why),
+        "link verify mismatch");
+  ms_strbuild_free(&why);
+  ms_strbuild_free(&again);
+  ms_cache_close(&verify_cache);
+  ms_cache_close(&cache);
+  ms_strbuild_free(&root);
+}
+
 static void test_resolve_root_override(MsSpan tmp) {
   MsStrBuild override_dir = ms_strbuild_new();
   ms_path_append_joined(&override_dir, tmp, ms_span_of_text("shared-ci-cache"));
@@ -245,6 +277,7 @@ int main(void) {
   test_store_lookup_verify_corrupt(ms_string_span(&tmp));
   test_generation_and_lru_prune(ms_string_span(&tmp));
   test_mod_bucket_and_lru_prune(ms_string_span(&tmp));
+  test_link_bucket(ms_string_span(&tmp));
   test_resolve_root_override(ms_string_span(&tmp));
 
   ms_path_remove_tree(ms_string_span(&tmp));

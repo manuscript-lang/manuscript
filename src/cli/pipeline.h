@@ -11,7 +11,7 @@
 typedef enum MsBuildType { MS_BUILD_DEBUG, MS_BUILD_RELEASE, MS_BUILD_MINSIZEREL } MsBuildType;
 
 typedef struct MsLinkRequest {
-  MsCheckProgram *program; /* checked, without diagnostics */
+  MsCheckProgram *program; /* checked, without diagnostics; NULL only after `ms_pipeline_cached` said yes */
   uint32_t entry;          /* the module declaring `main` */
   const MsGraph *graph;    /* the loaded project: its [link] files go in before the `link` ones */
   MsSpan source_path;      /* real OS path of project root or entry file, for workspace-local `.ms-cache/` */
@@ -49,6 +49,11 @@ static inline MsSpan ms_pipeline_source_path(const MsGraph *graph, uint32_t entr
  * the runtime archives, separated by `:` (`;` on Windows). Without `MS_FILES` and `MS_RUNTIME` the build's own
  * `files` directory next to `ms` and its runtime archives are used (cmake/MsRuntimePackage.cmake). */
 bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error);
+
+/* Whether `request` (its `program` may still be NULL, unchecked) is a program whose objects an earlier build left in
+ * the cache, so `ms_pipeline_link` can build it without checking, lowering or compiling anything. Only the graph is
+ * read. */
+bool ms_pipeline_cached(const MsLinkRequest *request);
 
 /* The back-end options `ms_pipeline_link` uses for `request` (before it splits the program into modules), so a
  * tool that prints the IR shows what a build would hand to LLVM. */

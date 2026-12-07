@@ -127,8 +127,27 @@ static int execute(const RunContext *context, MsSpan executable, MsSpan director
   return status;
 }
 
+/* The link request for a loaded graph; `program` is NULL for a graph the cache already holds the objects of. */
+static MsLinkRequest run_request(const MsInvocation *invocation, MsCheckedInput *checked, const MsGraph *graph,
+                                 uint32_t entry, MsSpan executable) {
+  return (MsLinkRequest){.program = checked->cached ? NULL : &checked->program, .entry = entry,
+                         .source_path = ms_pipeline_source_path(graph, ms_graph_entry_module(graph)), .graph = graph,
+                         .build_type = invocation->build_type, .output = executable,
+                         .link = invocation->link.ptr, .link_count = invocation->link.len,
+                         .static_libc = invocation->static_libc, .temporary = true};
+}
+
+/* Asked after the graph loads: is this program already built in the cache, so nothing needs checking? */
+static bool graph_cached(const MsGraph *graph, const void *context) {
+  MsCheckedInput none = {.cached = true};
+  const MsLinkRequest request = run_request(context, &none, graph, ms_graph_entry_module(graph), (MsSpan){0});
+  return ms_pipeline_cached(&request);
+}
+
 static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheckedInput *checked) {
   RunContext context = {.arena = arena, .invocation = invocation};
+  checked->graph_cached = graph_cached;
+  checked->graph_cached_context = invocation;
   const bool compiled = ms_checked_input_load(arena, checked, invocation->filename, MS_INPUT_PROGRAM);
   context.source_root = checked->graph.source_root;
   if (!compiled) {
@@ -142,11 +161,7 @@ static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheck
   const MsSpan folder = ms_arena_copy(arena, ms_string_span(&directory));
   const MsSpan executable = ms_message_format(arena, MS_TEMP_PROGRAM, folder, (MsSpan){0});
   MsSpan error = {0};
-  const MsLinkRequest request = {.program = &checked->program, .entry = checked->entry,
-                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry), .graph = &checked->graph,
-                                 .build_type = invocation->build_type, .output = executable,
-                                 .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                 .static_libc = invocation->static_libc, .temporary = true};
+  const MsLinkRequest request = run_request(invocation, checked, &checked->graph, checked->entry, executable);
   const int status = ms_pipeline_link(&request, &error) ? execute(&context, executable, folder)
                                                          : report_error(&context, "build", error);
   ms_path_remove_tree(folder);

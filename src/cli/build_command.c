@@ -136,14 +136,29 @@ bool ms_build_metadata_write(MsArena *arena, MsSpan output, MsBuildType type) {
   return ms_file_write(path, text);
 }
 
+/* The link request for a loaded graph; `program` is NULL for a graph the cache already holds the objects of. */
+static MsLinkRequest link_request(const BuildReport *report, MsCheckedInput *checked, const MsGraph *graph,
+                                  uint32_t entry) {
+  const MsInvocation *invocation = report->invocation;
+  return (MsLinkRequest){.program = checked->cached ? NULL : &checked->program, .entry = entry,
+                         .source_path = ms_pipeline_source_path(graph, ms_graph_entry_module(graph)), .graph = graph,
+                         .build_type = invocation->build_type, .output = report->output,
+                         .link = invocation->link.ptr, .link_count = invocation->link.len,
+                         .static_libc = invocation->static_libc};
+}
+
+/* Asked after the graph loads: is this program already built in the cache, so nothing needs checking? */
+static bool graph_cached(const MsGraph *graph, const void *context) {
+  const BuildReport *report = context;
+  MsCheckedInput none = {.cached = true};
+  const MsLinkRequest request = link_request(report, &none, graph, ms_graph_entry_module(graph));
+  return ms_pipeline_cached(&request);
+}
+
 static int link_program(const BuildReport *report, MsCheckedInput *checked) {
   const MsInvocation *invocation = report->invocation;
   MsSpan error = {0};
-  const MsLinkRequest request = {.program = &checked->program, .entry = checked->entry,
-                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry), .graph = &checked->graph,
-                                 .build_type = invocation->build_type, .output = report->output,
-                                 .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                 .static_libc = invocation->static_libc};
+  const MsLinkRequest request = link_request(report, checked, &checked->graph, checked->entry);
   if (!ms_dir_make_all(ms_path_parent(report->output))) {
     return fail(report, "build",
                 ms_message_format(report->arena, "cannot create the output directory %S; check that its parent is writable", ms_path_parent(report->output)));
@@ -165,7 +180,7 @@ static int build(MsArena *arena, const MsInvocation *invocation) {
   BuildReport report = {.arena = arena, .invocation = invocation,
                         .display = invocation->output.len > 0 ? invocation->output : ms_span_of_text("program")};
   report.output = ms_cli_absolute(arena, report.display);
-  MsCheckedInput checked = {0};
+  MsCheckedInput checked = {.graph_cached = graph_cached, .graph_cached_context = &report};
   int status = 0;
   if (!ms_checked_input_load(arena, &checked, invocation->filename, MS_INPUT_PROGRAM)) {
     report.source_root = checked.graph.source_root;

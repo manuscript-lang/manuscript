@@ -18,6 +18,11 @@ typedef struct MsCheckedInput {
   const struct MsStdCache *std_cache; /* set before loading to reuse parsed standard modules; outlives this input */
   bool all_std;   /* eagerly check every bundled standard module (`ms check --std`; ignores `std_cache`) */
   bool eager_std; /* check imported standard bodies eagerly without checking unused bundled modules */
+  /* Set before loading by a caller that can build without a checked program: after a clean load it says whether the
+   * loaded graph is such a program, and then `cached` is set and nothing is checked (`program` stays unused). */
+  bool (*graph_cached)(const MsGraph *graph, const void *context);
+  const void *graph_cached_context;
+  bool cached;          /* the load stopped after the graph: `graph_cached` took the program as it is */
   MsNames names;
   MsGraph graph;
   MsCheckProgram program;
@@ -29,6 +34,9 @@ typedef struct MsCheckedInput {
 /* Reports an entry `main` the language cannot run; with `declared_only`, only when the entry declares one. */
 void ms_require_main(MsArena *arena, const MsCheckProgram *program, uint32_t entry, bool declared_only,
                      FindingList *findings);
+
+/* The index in `graph` of its entry module (the last one when the graph names none), for a program not checked. */
+uint32_t ms_graph_entry_module(const MsGraph *graph);
 
 /* The module of `graph` that is the entry. */
 uint32_t ms_entry_module(const MsCheckProgram *program, const MsGraph *graph);
