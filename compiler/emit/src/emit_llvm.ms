@@ -23,7 +23,7 @@ import (
 	ctx_type_desc_sym,
 	ctx_vtable_sym,
 	emit_ctx_multi_indexed,
-	emit_ctx_single,
+	emit_ctx_single_indexed,
 	llvm_ty_ctx,
 	map_or_set_idx,
 	shape_table_ir_ctx,
@@ -3913,6 +3913,19 @@ fn emit_inst(
 	lines.append(f"  %v{id} = icmp {pred} {op_ty} %v{a}, %v{b}")
 }
 
+fn build_fn_name_to_idx(module MirModule) Map[String, Int] {
+	var out = Map[String, Int]()
+
+	for fi in 0..module.funcs.length() {
+		f := module.funcs[fi]
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		if not out.contains(f.name) { out[f.name.clone()] = fi }
+	}
+
+	return out
+}
+
 fn find_concrete_method(module MirModule, name String) Int {
 	for fi in 0..module.funcs.length() {
 		f := module.funcs[fi]
@@ -3922,6 +3935,13 @@ fn find_concrete_method(module MirModule, name String) Int {
 	}
 
 	return -1
+}
+
+fn ctx_find_concrete_method(ctx EmitCtx, module MirModule, name String) Int {
+	if ctx.has_fn_index {
+		return ctx.plan.fn_name_to_idx.get(name) or -1
+	}
+	return find_concrete_method(module, name)
 }
 
 // Every `alloca` of a function body moves to its entry block, where LLVM can promote
@@ -4068,7 +4088,9 @@ fn has_boxed_vtable(module MirModule, cty, isid UInt32) Bool {
 }
 
 fn ctx_has_mir_func(ctx EmitCtx, module MirModule, name String) Bool {
-	if ctx.multi { return ctx.plan.fn_name_to_idx.contains(name) }
+	if ctx.has_fn_index {
+		return ctx.plan.fn_name_to_idx.contains(name)
+	}
 	return has_mir_func(module, name)
 }
 
@@ -4197,7 +4219,8 @@ fn emit_iface_vtables(ctx EmitCtx, module MirModule, var lines List[String]) Voi
 						lines.append("  ret i64 %r")
 					}
 				} else {
-					var cfi = find_concrete_method(
+					var cfi = ctx_find_concrete_method(
+						ctx,
 						module,
 						f"__iface_bi_{cty}_{isid}_{mi}",
 					)
@@ -4213,7 +4236,11 @@ fn emit_iface_vtables(ctx EmitCtx, module MirModule, var lines List[String]) Voi
 							]
 							.name
 						)
-						cfi = find_concrete_method(module, f"{cs_name}__{mname}")
+						cfi = ctx_find_concrete_method(
+							ctx,
+							module,
+							f"{cs_name}__{mname}",
+						)
 					}
 
 					if cfi >= 0 {
@@ -4346,21 +4373,21 @@ fn emit_iface_vtables(ctx EmitCtx, module MirModule, var lines List[String]) Voi
 			copy_fn := f"__icopy_{cty}"
 			bcopy_fn := f"__ibcopy_{cty}"
 			vt_entries.append(
-				if has_mir_func(module, drop_fn) {
+				if ctx_has_mir_func(ctx, module, drop_fn) {
 					f"ptr {ctx_fn_sym_by_name(ctx, drop_fn)}"
 				} else {
 					"ptr null"
 				}
 			)
 			vt_entries.append(
-				if has_mir_func(module, copy_fn) {
+				if ctx_has_mir_func(ctx, module, copy_fn) {
 					f"ptr {ctx_fn_sym_by_name(ctx, copy_fn)}"
 				} else {
 					"ptr null"
 				}
 			)
 			vt_entries.append(
-				if has_mir_func(module, bcopy_fn) {
+				if ctx_has_mir_func(ctx, module, bcopy_fn) {
 					f"ptr {ctx_fn_sym_by_name(ctx, bcopy_fn)}"
 				} else {
 					"ptr null"
@@ -5646,7 +5673,10 @@ fn emit_debug_tables_and_cu(
 }
 
 export fn emit_llvm_ir(module MirModule) String {
-	ctx := emit_ctx_single()
+	ctx := emit_ctx_single_indexed(
+		build_fn_name_to_idx(module),
+		collect_boxed_ifaces(module),
+	)
 	dbg_on := module.uses_runtime and not module.source_files.is_empty()
 	var dbg = DebugMeta(
 		enabled: dbg_on,
@@ -5772,7 +5802,10 @@ export fn emit_llvm_ir(module MirModule) String {
 				idrop := f"__iface_drop_{si}"
 				icopy := f"__iface_copy_{si}"
 
-				if has_mir_func(module, idrop) and has_mir_func(module, icopy) {
+				if (
+					ctx_has_mir_func(ctx, module, idrop)
+					and ctx_has_mir_func(ctx, module, icopy)
+				) {
 					lines.append(
 						f"@.desc_struct.{si} = private unnamed_addr constant %MsTypeDesc \{ i32 16, i32 8, i32 10, i32 0, ptr null, ptr null, ptr @ms_fn_{idrop}, ptr @ms_fn_{icopy}, ptr null, ptr null \}"
 					)
@@ -5863,6 +5896,7 @@ export fn emit_llvm_ir(module MirModule) String {
 		}
 
 		var shape_types = List[UInt32]()
+		var shape_seen = Set[UInt32]()
 
 		for sf in module.funcs {
 			for si in 0..sf.ops.length() {
@@ -5873,16 +5907,19 @@ export fn emit_llvm_ir(module MirModule) String {
 				if not takes_shape(described_kinds(module, callee.name)) { continue }
 
 				st := shape_type_of(module, callee, sf.tys[si])
-				if not shape_types.contains(
-					st
-				) { shape_types.append(st) }
+
+				if not shape_seen.contains(st) {
+					shape_seen.add(st)
+					shape_types.append(st)
+				}
 			}
 		}
 
 		for ty in shape_eq_hash {
-			if not shape_types.contains(
-				ty
-			) { shape_types.append(ty) }
+			if not shape_seen.contains(ty) {
+				shape_seen.add(ty)
+				shape_types.append(ty)
+			}
 		}
 
 		var opt_descs = Map[UInt32, Layout]()
