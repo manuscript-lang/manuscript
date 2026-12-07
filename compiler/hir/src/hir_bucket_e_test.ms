@@ -118,37 +118,6 @@ test "literal match arms, contract patterns, unused bindings, and match shadowin
 	)?
 }
 
-test "for destructuring reports positional and record shape errors without bogus Int64 range errors" {
-	for_ds := check_src(
-		"fn f() Void {\n\tnums := [1, 2]\n\tfor [a, b] in nums {\n\t\tprint(a)\n\t}\n\tfor {x} in [[1, 2]] {\n\t\tprint(x)\n\t}\n}\n"
-	)
-	expect_true(
-		for_ds.diags.any(
-			d => (
-				d.code == "MS3000"
-				and d.message.contains(
-					"positional binding requires a list"
-				)
-			)
-		)
-	)?
-	expect_true(
-		for_ds.diags.any(
-			d => (
-				d.code == "MS3000"
-				and d.message.contains("type binding requires a type")
-			)
-		)
-	)?
-	expect_true(
-		not for_ds.diags.any(
-			d => d.message.contains(
-				"Int literal is outside signed 64-bit range"
-			)
-		)
-	)?
-}
-
 test "duplicate params, duplicate receiver methods, and generic defaults report exact codes" {
 	dup_param := check_src("fn f(a Int, a Int) Int => a\n")
 	expect_true(

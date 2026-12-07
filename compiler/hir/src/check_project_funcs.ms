@@ -9,7 +9,8 @@ import (
 	is_c_struct,
 	is_c_value,
 	is_nullable_c_pointer,
-	is_stub_body from "./c_ops.ms",
+	is_stub_body,
+	nested_ptr_message from "./c_ops.ms",
 	resolve_type_node from "./check_expr.ms",
 	arguments, type_variable from "./check_generic.ms",
 	iface_param_modes,
@@ -634,18 +635,13 @@ fn check_extern_result(
 		cx.report(
 			span,
 			"MS3000",
-			f"extern result has non-null pointer type {shown}; C may return NULL, so write {shown}?",
+			f"extern result has non-null pointer type {shown}; C may return null, so write {shown}?",
 		)
 		return
 	}
 
 	if has_non_null_nested_ptr(cx, ret_ty) {
-		shown := type_show(cx.hir, ret_ty)
-		cx.report(
-			span,
-			"MS3000",
-			f"extern result points at a non-null pointer in {shown}; C can write NULL through it, so make the inner pointer nullable",
-		)
+		cx.report(span, "MS3000", nested_ptr_message(cx, ret_ty))
 		return
 	}
 
@@ -737,12 +733,7 @@ fn validate_extern_fn(
 				f"extern parameter {pn} has type {tp_name}, which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, Lists of them, and functions of them",
 			)
 		} else if ty != TY_ERROR and has_non_null_nested_ptr(cx, ty) {
-			shown := type_show(cx.hir, ty)
-			cx.report(
-				pspan,
-				"MS3000",
-				f"extern parameter {pn} points at a non-null pointer in {shown}; C can write NULL through it, so make the inner pointer nullable",
-			)
+			cx.report(pspan, "MS3000", nested_ptr_message(cx, ty))
 		} else if (
 			ty != TY_ERROR
 			and not cx.has_error_ty(ty)

@@ -122,6 +122,20 @@ export fn has_non_null_nested_ptr(cx Checker, ty UInt32) Bool {
 	return has_non_null_nested_ptr(cx, args[0])
 }
 
+// The message for a pointer whose pointee is a pointer that cannot be null: it shows
+// the whole type and the first pointee that must become nullable.
+export fn nested_ptr_message(cx Checker, ty UInt32) String {
+	return nested_ptr_into(cx, ty, ty)
+}
+
+fn nested_ptr_into(cx Checker, whole, ty UInt32) String {
+	level := if is_nullable_c_pointer(cx, ty) { nullable_inner(ty) } else { ty }
+	inner := cx.hir.structs[struct_idx(level)].type_args[0]
+	if not is_c_pointer(cx, inner) { return nested_ptr_into(cx, whole, inner) }
+
+	return f"nested C pointer {type_show(cx.hir, whole)} must be nullable; write {type_show(cx.hir, inner)}? inside the pointer"
+}
+
 // A value C holds in memory: a sized number, `Int`, `Float`, `Bool`, or a C pointer
 // (`Ptr`/`ConstPtr` or `?`).
 export fn is_c_value(cx Checker, ty UInt32) Bool {
@@ -206,7 +220,7 @@ export fn check_c_op_value(
 			) {
 				cx.report(
 					span,
-					"MS3000",
+					"MS3001",
 					f"pointer cast target {type_show(cx.hir, target)} is not a C type (expected a C value, C struct, opaque extern type, or Void)",
 				)
 			}
@@ -224,7 +238,7 @@ export fn check_c_op_value(
 	cx.report(
 		span,
 		"MS3000",
-		f"Ptr.{name} needs a pointer to a C value or C struct, but {type_show(cx.hir, rty)} points at {type_show(cx.hir, args[0])}",
+		f"Ptr.{name} needs a pointer to a C value or C struct (sized number, Int, Float, Bool, nullable Ptr/ConstPtr, or C struct), but {type_show(cx.hir, rty)} points at {type_show(cx.hir, args[0])}",
 	)
 }
 
@@ -320,7 +334,7 @@ export fn report_c_construct(var cx Checker, name String, move span Span) Void {
 	cx.report(
 		span,
 		"MS3000",
-		f"{name} is a C pointer and has no constructor: an extern returns it, and null is a {name}?",
+		f"{name} is a C pointer and has no constructor: an extern returns it, and null is a Ptr[T]?",
 	)
 }
 
@@ -422,19 +436,23 @@ export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
-					f"field {fname} of C struct {name} has non-null pointer type {type_show(cx.hir, checked_ft)}; C struct fields may be NULL, so write {type_show(cx.hir, checked_ft)}?",
+					f"field {fname} of C struct {name} has non-null pointer type {type_show(cx.hir, checked_ft)}; zero-initialized C structs hold null, so write {type_show(cx.hir, checked_ft)}?",
 				)
 			} else if has_non_null_nested_ptr(cx, checked_ft) {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
-					f"field {fname} of C struct {name} points at a non-null pointer in {type_show(cx.hir, checked_ft)}; C can write NULL through it, so make the inner pointer nullable",
+					nested_ptr_message(cx, checked_ft),
 				)
-			} else if not is_c_value(cx, checked_ft) and not is_c_struct(cx, checked_ft) {
+			} else if (
+				checked_ft != TY_ERROR
+				and not is_c_value(cx, checked_ft)
+				and not is_c_struct(cx, checked_ft)
+			) {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
-					f"field {fname} of C struct {name} has type {type_show(cx.hir, checked_ft)}, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr? and other C structs (extern types with fields)",
+					f"field {fname} of C struct {name} has type {type_show(cx.hir, checked_ft)}, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr and other C structs (extern types with fields)",
 				)
 			}
 		}

@@ -1208,6 +1208,7 @@ fn var Parser.parse_param_group(
 		or next == TK_FN
 		or next == TK_LPAREN
 		or next == TK_AMP
+		or next == TK_LBRACKET
 		or is_contextual_name(next)
 	) {
 		self.error(
@@ -2574,10 +2575,13 @@ fn Parser.looks_like_typed_bind() Bool {
 }
 
 // Whether the bracket at the cursor, closed, is followed by `:=` or `=`: a
-// destructuring pattern, which does not exist.
+// destructuring pattern, which does not exist. A `(` pattern needs a top-level comma:
+// `(1 + 2) = 1` is a plain assignment to a non-name target.
 fn Parser.looks_like_pattern_bind() Bool {
 	var i = self.pos
 	var depth = 0
+	var top_comma = false
+	paren := self.tokens.kinds[self.pos] == TK_LPAREN
 
 	while i < self.tokens.length() {
 		tk := self.tokens.kinds[i]
@@ -2589,8 +2593,10 @@ fn Parser.looks_like_pattern_bind() Bool {
 
 			if depth == 0 {
 				nxt := self.tokens.kinds[i + 1]
-				return nxt == TK_COLON_EQ or nxt == TK_EQ
+				return (nxt == TK_COLON_EQ or nxt == TK_EQ) and (top_comma or not paren)
 			}
+		} else if tk == TK_COMMA and depth == 1 {
+			top_comma = true
 		} else if tk == TK_EOF {
 			return false
 		}

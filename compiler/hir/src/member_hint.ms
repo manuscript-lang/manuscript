@@ -631,7 +631,7 @@ export fn report_unknown_optional_case(
 		span.file,
 		span.start,
 		"MS2001",
-		f"unknown case {name} of nullable; cases: null, some{hint}",
+		f"unknown case {name} of Nullable; cases: null, some{hint}",
 		false,
 		Span(0, 0, 0),
 		"",
