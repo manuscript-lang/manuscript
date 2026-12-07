@@ -1,8 +1,7 @@
 /* Driver: `ms check <targets> [--json [--with-text [--each]]]` and `ms check --only lint <targets> [--json] [--fix]
  * [--deny-warnings]`; lint is check followed by the lint rules over each input that checks. Loads the module graph of each input, checks it
  * and reports the diagnostics as terminal text or as the versioned JSON document. Several targets, a
- * directory without ms.toml and --each check each input on its own; --fix applies fixes and --watch reruns after each
- * saved change. Status 0 is accepted, 1 a diagnostic, 2 a usage error. */
+ * directory without ms.toml and --each check each input on its own; --fix applies fixes. Status 0 is accepted, 1 a diagnostic, 2 a usage error. */
 #include "cli/check_command.h"
 
 #include <stdio.h>
@@ -24,7 +23,6 @@
 #include "cli/display.h"
 #include "tooling/findings.h"
 #include "tooling/snippet.h"
-#include "cli/watch.h"
 #include "tooling/lint.h"
 
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2 };
@@ -32,7 +30,7 @@ enum { STATUS_FAILED = 1, STATUS_USAGE = 2 };
 MS_LIST_DEFINE(TargetList, target_list, MsSpan)
 
 typedef struct CheckOptions {
-  bool json, with_text, each, fix, watch;
+  bool json, with_text, each, fix;
   bool std; /* `ms check --std`: check every bundled standard body */
   bool lint, deny_warnings, syntax; /* `ms check --only lint` */
   const char *name;         /* "check" or "lint" */
@@ -47,7 +45,6 @@ typedef struct Analysis {
   CheckFixList fixes;
   MsSpan root;       /* a lone file: the directory its diagnostics are relative to */
   bool no_inputs;
-  MsSpanList watched; /* the files and directories a rerun depends on */
 } Analysis;
 
 static bool is_option(const char *argument, const char *name) {
@@ -75,8 +72,6 @@ static int parse_arguments(int argc, char **argv, CheckOptions *options) {
       options->each = true;
     } else if (is_option(argument, "--fix")) {
       options->fix = true;
-    } else if (is_option(argument, "--watch")) {
-      options->watch = true;
     } else if (is_option(argument, "--std")) {
       if (options->lint) {
         return refuse("--std needs --only types; use ms check <file> --only types --std", STATUS_USAGE);
@@ -110,8 +105,8 @@ static int parse_arguments(int argc, char **argv, CheckOptions *options) {
     (void)fprintf(stderr, "ms %s: missing a target; pass .ms files, directories, or ms.toml\n", options->name);
     return STATUS_USAGE;
   }
-  if (options->syntax && (options->fix || options->watch || options->each)) {
-    return refuse("--syntax cannot be combined with --fix or --watch; use ms check <file> --only lint --syntax", STATUS_USAGE);
+  if (options->syntax && (options->fix || options->each)) {
+    return refuse("--syntax cannot be combined with --fix; use ms check <file> --only lint --syntax", STATUS_USAGE);
   }
   if (options->with_text && options->lint) {
     return refuse("--with-text needs --only types; use ms check <file> --only types --json --with-text", STATUS_USAGE);
@@ -119,8 +114,8 @@ static int parse_arguments(int argc, char **argv, CheckOptions *options) {
   if (options->with_text && !options->json) {
     return refuse("ms check: --with-text requires --json", STATUS_USAGE);
   }
-  if (options->each && (options->lint || !(options->json && options->with_text) || options->fix || options->watch)) {
-    return refuse("--each requires --only types --json --with-text without --watch or --fix; use ms check a.ms b.ms "
+  if (options->each && (options->lint || !(options->json && options->with_text) || options->fix)) {
+    return refuse("--each requires --only types --json --with-text without --fix; use ms check a.ms b.ms "
                   "--only types --json --with-text --each",
                   STATUS_USAGE);
   }
@@ -224,7 +219,7 @@ static void collect_fixes(MsArena *arena, MsSpan root, const FindingList *found,
 /* Checks one input and adds what it found to `analysis`; returns whether checking passed with no diagnostics. When
  * `split_lint` is non-NULL, lint findings run into `split_lint` on the already-checked `program` unless `*lint_ns < 0`. */
 static bool check_input(MsArena *arena, const CheckSelection *selection, const CheckInput *input, bool std, bool fix,
-                        bool watching, bool lint_findings, const MsStdCache *std_cache, Analysis *analysis,
+                        bool lint_findings, const MsStdCache *std_cache, Analysis *analysis,
                         Analysis *split_lint, int64_t *lint_ns) {
   MsCheckedInput input_checked = {.std_cache = std ? NULL : std_cache, .all_std = std};
   const MsLoadOptions load = {.project_sources = true};
@@ -252,9 +247,6 @@ static bool check_input(MsArena *arena, const CheckSelection *selection, const C
     if (split_lint != NULL) {
       split_lint->root = analysis->root;
     }
-  }
-  if (watching) {
-    watch_add_inputs(arena, input->path, graph, &analysis->watched);
   }
   if (fix) {
     collect_fixes(arena, graph->source_root, &input_checked.findings, &analysis->fixes);
@@ -315,7 +307,7 @@ static void collect_findings(FindingList *findings) {
   findings->len = kept_count;
 }
 
-static void analyze(MsArena *arena, const MsSpan *targets, size_t count, bool std, bool fix, bool watching, bool lint,
+static void analyze(MsArena *arena, const MsSpan *targets, size_t count, bool std, bool fix, bool lint,
                     const MsStdCache *std_cache, Analysis *analysis, Analysis *split_lint, int64_t *lint_ns) {
   CheckSelection selection;
   check_select_inputs(arena, targets, count, &selection);
@@ -335,7 +327,7 @@ static void analyze(MsArena *arena, const MsSpan *targets, size_t count, bool st
   MsStdCache *local_cache = (std_cache == NULL && !std && selection.inputs.len > 1) ? ms_std_cache_new() : NULL;
   const MsStdCache *active_cache = std_cache != NULL ? std_cache : local_cache;
   for (size_t i = 0; i < selection.inputs.len; i++) {
-    const bool ok = check_input(arena, &selection, &selection.inputs.ptr[i], std, fix, watching, lint, active_cache,
+    const bool ok = check_input(arena, &selection, &selection.inputs.ptr[i], std, fix, lint, active_cache,
                                 analysis, split_lint, lint_ns);
     if (!ok && lint_ns != NULL) {
       *lint_ns = -1;
@@ -401,7 +393,6 @@ static int render(const Analysis *analysis, const CheckOptions *options, const M
 static void free_analysis(Analysis *analysis) {
   finding_list_free(&analysis->findings);
   check_fix_list_free(&analysis->fixes);
-  ms_span_list_free(&analysis->watched);
   ms_strbuild_free(&analysis->summaries);
 }
 
@@ -415,7 +406,7 @@ static int check_each(MsArena *arena, const CheckOptions *options, const MsStdCa
     MsStrBuild out = ms_strbuild_new();
     MsStrBuild err = ms_strbuild_new();
     MsStrBuild document = ms_strbuild_new();
-    analyze(arena, &options->targets.ptr[i], 1, options->std, false, false, options->lint, std_cache, &analysis, NULL,
+    analyze(arena, &options->targets.ptr[i], 1, options->std, false, options->lint, std_cache, &analysis, NULL,
             NULL);
     const int status = render(&analysis, options, &options->targets.ptr[i], 1, &out, &err, &document);
     ms_strbuild_append_text(&result, i == 0 ? "\n    {\n      \"target\": " : ",\n    {\n      \"target\": ");
@@ -441,8 +432,7 @@ static int check_each(MsArena *arena, const CheckOptions *options, const MsStdCa
 }
 
 /* One run of the command: with --fix, rounds of fixing until no fix applies. */
-static int check_targets(MsArena *arena, const CheckOptions *options, const MsStdCache *std_cache,
-                         MsSpanList *watched) {
+static int check_targets(MsArena *arena, const CheckOptions *options, const MsStdCache *std_cache) {
   CheckFixRun run = {0};
   Analysis analysis = {.summaries = ms_strbuild_new()};
   const size_t passes = 64;
@@ -454,7 +444,7 @@ static int check_targets(MsArena *arena, const CheckOptions *options, const MsSt
       analyze_syntax(arena, options->targets.ptr, options->targets.len, &analysis);
       break;
     }
-    analyze(arena, options->targets.ptr, options->targets.len, options->std, fixing, options->watch, options->lint,
+    analyze(arena, options->targets.ptr, options->targets.len, options->std, fixing, options->lint,
             std_cache, &analysis, NULL, NULL);
     if (!fixing || check_apply_fixes(arena, &run, &analysis.fixes) == 0) {
       break;
@@ -483,8 +473,6 @@ static int check_targets(MsArena *arena, const CheckOptions *options, const MsSt
   ms_strbuild_free(&document);
   ms_strbuild_free(&err);
   ms_strbuild_free(&out);
-  *watched = analysis.watched;
-  analysis.watched = (MsSpanList){0};
   free_analysis(&analysis);
   check_fix_run_free(&run);
   return result;
@@ -524,35 +512,23 @@ static int run_command(const char *name, bool lint, int argc, char **argv) {
   }
   MsArena arena = ms_arena_new();
   int result = 0;
-  MsSpanList watched = {0};
   if (expand_workspaces(&arena, &options) != 0) {
     target_list_free(&options.targets);
     ms_arena_free(&arena);
     return STATUS_FAILED;
   }
   const bool cache_needed = !options.std && !options.syntax &&
-                            (options.watch || options.fix || (options.each && options.targets.len > 1));
+                            (options.fix || (options.each && options.targets.len > 1));
   MsStdCache *std_cache = cache_needed ? ms_std_cache_new() : NULL;
   if (options.each) {
     result = check_each(&arena, &options, std_cache);
   }
-  while (!options.each) {
-    const uint64_t started = watch_now_ms();
-    result = check_targets(&arena, &options, std_cache, &watched);
-    if (!options.watch) {
-      break;
-    }
-    (void)fprintf(stderr, "ms: waiting for changes\n");
-    (void)fflush(stdout);
-    watch_wait(&watched, started);
-    ms_span_list_free(&watched);
-    ms_arena_free(&arena);
-    arena = ms_arena_new();
+  if (!options.each) {
+    result = check_targets(&arena, &options, std_cache);
   }
   if (std_cache != NULL) {
     ms_std_cache_free(std_cache);
   }
-  ms_span_list_free(&watched);
   target_list_free(&options.targets);
   ms_arena_free(&arena);
   return result;
@@ -607,7 +583,7 @@ void ms_check_run_types_and_lint(MsArena *arena, MsSpan target, bool deny_warnin
   Analysis types_analysis = {.summaries = ms_strbuild_new()};
   Analysis lint_analysis = {.summaries = ms_strbuild_new()};
   int64_t lint_ns = lint_out != NULL ? 0 : -1;
-  analyze(&scratch, targets.ptr, targets.len, false, false, false, false, NULL, &types_analysis,
+  analyze(&scratch, targets.ptr, targets.len, false, false, false, NULL, &types_analysis,
           lint_out != NULL ? &lint_analysis : NULL, &lint_ns);
   const int64_t accounted_lint = lint_ns > 0 ? lint_ns : 0;
   const CheckOptions types_opts = {.json = true, .name = "check --only types"};

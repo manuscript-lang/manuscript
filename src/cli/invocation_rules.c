@@ -265,138 +265,32 @@ static int build_type_rule(MsArena *arena, MsInvocation *invocation, const MsRaw
   return 0;
 }
 
-static const char *const VIEWS[] = {"overview", "calls", "effects", "errors", "modules", "flow",
-                                    "scope",    "tasks", "types",   "world",  "ownership"};
-
-/* The rules of `ms map --view review` options, in the order the Rust CLI checks them. */
-static int review_rules(MsArena *arena, MsInvocation *invocation) {
-  if (invocation->json && invocation->format.len > 0) {
-    return ms_usage_error(arena, ms_message_format(arena, "--json and --format cannot be combined; --json is the JSON report",
-                                                   (MsSpan){0}, (MsSpan){0}));
-  }
-  if (invocation->format.len > 0 && !ms_span_is_text(invocation->format, "ascii") &&
-      !ms_span_is_text(invocation->format, "markdown")) {
-    return ms_usage_error(arena, ms_message_format(arena, "unknown --format %S for ms map --view review; use text or markdown (--json "
-                                                          "for JSON)",
-                                                   ms_invocation_quote(arena, invocation->format), (MsSpan){0}));
-  }
-  if (invocation->explain.len > 0 && invocation->diff.len == 0) {
-    return ms_usage_error(arena, ms_message_format(arena, "--explain needs --diff; it explains one finding of a diff report, "
-                                                          "e.g. ms map ms.toml --view review --diff change.patch --explain 1",
-                                                   (MsSpan){0}, (MsSpan){0}));
-  }
-  if (invocation->effect.len > 0 && invocation->diff.len == 0) {
-    return ms_usage_error(arena, ms_message_format(arena, "--effect needs --diff; it keeps the findings that reach or permit "
-                                                          "one effect, e.g. ms map ms.toml --view review --diff change.patch --effect "
-                                                          "std.net.*",
-                                                   (MsSpan){0}, (MsSpan){0}));
-  }
-  return 0;
-}
-
-/* Options of `diagram` and `profile` used on another command, and the rules that combine them. */
-static int tool_rules(MsArena *arena, MsInvocation *invocation) {
-  const MsSpan command = invocation->command;
-  const bool diagram = ms_span_is_text(command, "diagram");
-  const bool profile = ms_span_is_text(command, "profile");
-  const bool review = ms_span_is_text(command, "review");
-  const MsSpan hint = ms_command_help_page(command);
-  const MsSpan shown = ms_command_shown(command);
-  if (review) {
-    const int status = review_rules(arena, invocation);
-    if (status != 0) {
-      return status;
-    }
-  }
-  if ((invocation->explain.len > 0 || invocation->effect.len > 0 || invocation->all) && !review) {
-    return ms_usage_error(arena, ms_message_format(arena, "--all, --explain, and --effect are valid only for ms map --view review, not "
-                                                          "ms %S; run 'ms help %S' for its options", shown, hint));
-  }
-  if (invocation->format.len > 0 && !diagram && !review) {
-    return ms_usage_error(arena, ms_message_format(arena, "--format is valid only for ms map, not ms %S; "
-                                                          "run 'ms help %S' for its options", shown, hint));
-  }
-  if ((invocation->view.len > 0 || invocation->entity.len > 0 || invocation->depth != 0 ||
-       (invocation->diff.len > 0 && !review)) && !diagram) {
-    return ms_usage_error(arena, ms_message_format(arena, "--view, --entity, --depth, and --diff are valid only for ms "
-                                                          "map, not ms %S; run 'ms help %S' for its options",
-                                                   shown, hint));
-  }
-  if (invocation->allocs && !profile) {
-    return ms_usage_error(arena, ms_message_format(arena, "--allocs is valid only for ms run --profile, not ms %S; run 'ms help "
-                                                          "%S' for its options", shown, hint));
-  }
-  if (invocation->top != 0 && !profile) {
-    return ms_usage_error(arena, ms_message_format(arena, "--top is valid only for ms run --profile, not ms %S; run 'ms help %S' "
-                                                          "for its options", shown, hint));
-  }
-  if (ms_span_is_text(invocation->view, "class")) {
-    invocation->view = ms_span_of_text("types");
-  } else if (ms_span_is_text(invocation->view, "mutability")) {
-    invocation->view = ms_span_of_text("ownership");
-  }
-  if (invocation->view.len > 0 && !is_one_of(invocation->view, VIEWS, sizeof VIEWS / sizeof VIEWS[0])) {
-    return ms_usage_error(arena, ms_message_format(arena, "unknown --view %S for ms map; use overview, calls, effects, "
-                                                          "errors, modules, flow, scope, tasks, types, ownership",
-                                                   ms_invocation_quote(arena, invocation->view), (MsSpan){0}));
-  }
-  const bool html = ms_span_is_text(invocation->format, "html");
-  const bool scoped = invocation->view.len > 0 || invocation->entity.len > 0;
-  if (diagram && invocation->diff.len > 0 && !scoped && !html) {
-    return ms_usage_error(arena, ms_message_format(arena, "--diff marks a scoped view; add --view or --entity, e.g. ms "
-                                                          "diagram ms.toml --view flow --entity save --diff change.patch",
-                                                   (MsSpan){0}, (MsSpan){0}));
-  }
-  if (invocation->depth != 0 && !scoped) {
-    return ms_usage_error(arena, ms_message_format(arena, "--depth needs --view or --entity; run 'ms help map' for "
-                                                          "examples", (MsSpan){0}, (MsSpan){0}));
-  }
-  if (diagram && invocation->json && invocation->format.len > 0) {
-    return ms_usage_error(arena, ms_message_format(arena, "--json and --format cannot be combined; --json emits the "
-                                                          "diagram tree", (MsSpan){0}, (MsSpan){0}));
-  }
-  if (diagram && html && scoped) {
-    return ms_usage_error(arena, ms_message_format(arena, "--format html covers every view in one page; drop --view and "
-                                                          "--entity", (MsSpan){0}, (MsSpan){0}));
-  }
-  static const char *const FORMATS[] = {"ascii", "mermaid", "html"};
-  if (diagram && invocation->format.len > 0 && !is_one_of(invocation->format, FORMATS, 3)) {
-    return ms_usage_error(arena, ms_message_format(arena, "unknown --format %S for ms map; use text, mermaid, or html",
-                                                   ms_invocation_quote(arena, invocation->format), (MsSpan){0}));
-  }
-  static const char *const WRITERS[] = {"build", "emit", "inspect", "diagram", "review", "profile"};
-  if (invocation->output.len > 0 && !is_one_of(command, WRITERS, 6)) {
-    return ms_usage_error(arena, ms_message_format(arena, "-o and --output are valid only for ms build, ms map, ms run --profile, "
-                                                          "not ms %S; run 'ms help %S' for its options",
-                                                   shown, hint));
+/* `-o` names the executable or the intermediate code, so only the commands that write one take it. */
+static int output_rule(MsArena *arena, const MsInvocation *invocation) {
+  static const char *const WRITERS[] = {"build", "emit"};
+  if (invocation->output.len > 0 && !is_one_of(invocation->command, WRITERS, 2)) {
+    return ms_usage_error(arena, ms_message_format(arena, "-o and --output are valid only for ms build, not ms %S; run "
+                                                          "'ms help %S' for its options",
+                                                   ms_command_shown(invocation->command),
+                                                   ms_command_help_page(invocation->command)));
   }
   return 0;
 }
 
 int ms_invocation_validate(MsArena *arena, MsInvocation *invocation, const MsRawOptions *raw) {
   const MsSpan command = invocation->command;
-  static const char *const PROGRAMS[] = {"run", "test", "bench", "profile"};
-  if (invocation->arguments.len > 0 && !is_one_of(command, PROGRAMS, 4)) {
+  static const char *const PROGRAMS[] = {"run", "test", "bench"};
+  if (invocation->arguments.len > 0 && !is_one_of(command, PROGRAMS, 3)) {
     return ms_usage_error(arena, ms_message_format(arena, "ms %S does not run a program; remove the arguments after --",
                                                    ms_command_shown(command), (MsSpan){0}));
   }
-  const int tool = tool_rules(arena, invocation);
-  if (tool != 0) {
-    return tool;
+  const int output = output_rule(arena, invocation);
+  if (output != 0) {
+    return output;
   }
   const int selection = selection_rules(arena, invocation, raw);
   if (selection != 0) {
     return selection;
-  }
-  if (invocation->watch && invocation->json) {
-    return ms_usage_error(arena, ms_message_format(arena, "--json cannot be combined with --watch; remove --watch for one "
-                                                          "versioned result",
-                                                   (MsSpan){0}, (MsSpan){0}));
-  }
-  if (invocation->watch && !ms_span_is_text(command, "run") && !ms_span_is_text(command, "test")) {
-    return ms_usage_error(arena, ms_message_format(arena, "--watch requires check, run, or test, not %S; use ms "
-                                                          "check --only types <file> --watch or ms run <file> --watch",
-                                                   ms_command_shown(command), (MsSpan){0}));
   }
   static const char *const EXECUTING[] = {"build", "run", "test", "bench"};
   const bool builds = is_one_of(command, EXECUTING, 4);
@@ -408,7 +302,7 @@ int ms_invocation_validate(MsArena *arena, MsInvocation *invocation, const MsRaw
     return ms_usage_error(arena, ms_message_format(arena, "--link requires build, run, test, or bench, not %S; remove "
                                                           "the flag", ms_command_shown(command), (MsSpan){0}));
   }
-  if (raw->build_type_name.len > 0 && !builds && !ms_span_is_text(command, "profile")) {
+  if (raw->build_type_name.len > 0 && !builds) {
     return ms_usage_error(arena, ms_message_format(arena, "--build-type requires build, run, test, or bench, not "
                                                           "%S; remove the flag", ms_command_shown(command), (MsSpan){0}));
   }
