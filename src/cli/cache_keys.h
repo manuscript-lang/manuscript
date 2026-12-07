@@ -3,17 +3,20 @@
 #define MS_CLI_CACHE_KEYS_H
 
 #include "base/cache.h"
+#include "compiler/emit/emit.h"
 #include "compiler/emit/object.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/mir/mir_cgu.h"
 #include "compiler/project/project.h"
 
-/* Computes the 32-hex cache key for one LLVM CGU object (`link_generate` + `link_finish`).
- * Includes compiler ID, libLLVM build ID, target triple, optimization/debug flags, CGU table symbol,
- * unit-local fault-table inputs, and CGU IR text — zero dependence on unrelated `.ms` files. */
-MS_NONNULL void ms_cli_llvm_cgu_key(MsSpan compiler_id, MsSpan llvm_path, MsSpan triple,
-                                    const ObjectOptions *options, const MirCgu *cgu, MsSpan ir,
-                                    uint8_t out_key[MS_CACHE_KEY_LEN]);
+/* Computes the 32-hex cache key for one LLVM CGU object directly from canonicalized MIR BEFORE LLVM IR emission,
+ * so unchanged CGUs skip both `emit_cgu` and LLVM object compilation. */
+MS_NONNULL void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_path, MsSpan triple,
+                                        const MirModule *module, const MirData *data, const MirGlue *glue,
+                                        const MirCgu *cgu, bool multi, const EmitOptions *emit_opts,
+                                        bool opt_speed, bool opt_debug, bool opt_vectorize, bool opt_verify,
+                                        const uint8_t *func_pure, MsSpan module_source_name,
+                                        uint8_t out_key[MS_CACHE_KEY_LEN]);
 
 /* Computes the 32-hex cache key for one Cranelift Debug CGU object (`clx_emit_cgu`).
  * Canonicalizes every global MIR ID (types, type_defs, alts, ifaces, funcs, externs, data symbols,
