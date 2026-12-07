@@ -523,10 +523,56 @@ MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *res
   return function;
 }
 
+static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
+  MsCheckProgram *program = resolver->program;
+  if (!resolver->allow_c_array) {
+    if (resolver->report) {
+      ms_check_report(program, resolver->module, type->pos, MS_CHECK_TYPE,
+                      ms_string_static(ms_span_of_text(
+                          "fixed-size array [N]T is only allowed in extern type fields; use List[T] or CMemory[T]")));
+    }
+    return MS_TY_NONE;
+  }
+  if (type->array_len == 0) {
+    if (resolver->report) {
+      ms_check_report(program, resolver->module, type->pos, MS_CHECK_TYPE,
+                      ms_string_static(ms_span_of_text("fixed-size array length must be positive")));
+    }
+    return MS_TY_NONE;
+  }
+  const MsTy elem = resolver_type(resolver, type->result);
+  if (elem == MS_TY_NONE || ms_ty_is_invalid(&program->types, elem)) {
+    return MS_TY_NONE;
+  }
+  MsStrBuild name_buf = ms_strbuild_new();
+  ms_strbuild_printf(&name_buf, "[%u]", type->array_len);
+  ms_ty_show(&name_buf, program->names, &program->types, elem);
+  const MsName name = ms_names_intern(program->names, ms_strbuild_span(&name_buf));
+  ms_strbuild_free(&name_buf);
+  /* Reuse an existing synthetic MsDef with identical (len, elem) so `[N]T` is nominal-canonical. */
+  uint32_t def_id = 0;
+  for (size_t i = 1; i < program->defs.count; i++) {
+    const MsDef *existing = program->defs.by_index[i];
+    if (existing != NULL && existing->c_array_len == type->array_len && existing->c_array_elem == elem) {
+      def_id = (uint32_t)i;
+      break;
+    }
+  }
+  if (def_id == 0) {
+    def_id = ms_defs_add(&program->defs, MS_TY_TYPE, 0);
+    MsDef *def = ms_defs_get(&program->defs, def_id);
+    def->c_array_len = type->array_len;
+    def->c_array_elem = elem;
+  }
+  const MsTyDesc desc = {.name = name, .id = name, .kind = MS_TY_TYPE, .def = def_id};
+  return ms_ty_intern(&program->types, &desc);
+}
+
 MsTy resolver_type(Resolver *resolver, const MsTypeRef *type) {
   MsCheckProgram *program = resolver->program;
-  const MsTy resolved = type->kind == MS_TYPE_FN ? resolver_function(resolver, type->params, type->result)
-                                                  : named_type(resolver, type);
+  const MsTy resolved = type->kind == MS_TYPE_FN     ? resolver_function(resolver, type->params, type->result)
+                        : type->kind == MS_TYPE_ARRAY ? resolver_array(resolver, type)
+                                                      : named_type(resolver, type);
   /* The editor index covers every module the graph loaded, a checkout copy of a bundled file included. */
   if (resolver->module < program->user_modules) {
     ms_type_ref_record_list_push(&program->type_refs, (MsTypeRefRecord){.module = resolver->module, .node = type->id, .ty = resolved});

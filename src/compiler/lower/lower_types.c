@@ -96,8 +96,20 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   const MirTy result = mir_ty_type(cx->module, id);
   lower_ty_map_put(&cx->types, ty, result); /* a recursive field finds the type under construction */
   lower_source_list_push(&cx->sources, (LowerSource){result, ty});
+  if (def->c_array_len > 0) {
+    const MirTy elem = lower_type(cx, NULL, def->c_array_elem);
+    MirField *fields = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirField, (size_t)def->c_array_len + 1);
+    const uint32_t elem_name = mir_name(cx->module, ms_span_of_text("e"));
+    for (uint32_t i = 0; i < def->c_array_len; i++) {
+      fields[i] = (MirField){elem_name, elem, 0, false};
+    }
+    cx->module->type_defs.ptr[id].c_struct = true;
+    cx->module->type_defs.ptr[id].fields = fields;
+    cx->module->type_defs.ptr[id].nfields = def->c_array_len;
+    return result;
+  }
   MirField *fields = lower_fields(cx, ty, def, def->fields.ptr, def->fields.len);
-  const MsDecl *decl = cx->program->symbols.ptr[def->symbol].decl;
+  const MsDecl *decl = def->symbol != 0 ? cx->program->symbols.ptr[def->symbol].decl : NULL;
   if (decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.fields.len == def->fields.len) {
     const size_t nargs = ms_ty_arg_count(&cx->program->types, ty);
     const LowerSubst subst = {def->variables.ptr, ms_ty_args(&cx->program->types, ty),

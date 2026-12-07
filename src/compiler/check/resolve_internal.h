@@ -16,6 +16,7 @@ typedef struct Resolver {
   uint32_t module;
   bool report;
   bool allow_type_set; /* a type set may be named: as a bound, as a member of another set, or as the receiver of its methods */
+  bool allow_c_array;  /* fixed `[N]T` array syntax is valid (inside `extern type` fields) */
   MsNameList names; /* owned: type variable names in scope */
   MsTyList types;   /* owned: their types, in step with `names` */
   MsTy self;        /* the type `Self` denotes, or MS_TY_NONE */

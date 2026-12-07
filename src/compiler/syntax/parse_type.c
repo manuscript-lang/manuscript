@@ -251,6 +251,32 @@ MS_NODISCARD static bool typ_inner(Parser *p, MsTypeRef **out) {
     }
     if (!parse_need(p, MS_T_RParen))
       return false;
+  } else if (parse_take(p, MS_T_LBracket)) {
+    MsToken len_tok = {0};
+    if (!parse_need_token(p, MS_T_Number, &len_tok))
+      return false;
+    uint64_t len = 0;
+    const MsSpan text = parse_text(p, len_tok);
+    for (size_t i = 0; i < text.len; i++) {
+      if (text.ptr[i] == '_')
+        continue;
+      if (text.ptr[i] < '0' || text.ptr[i] > '9' || len > 1000000u) {
+        parse_fail(p, len_tok, ms_span_of_text("fixed-size array length must be a decimal integer"));
+        return false;
+      }
+      len = len * 10u + (uint64_t)(text.ptr[i] - '0');
+    }
+    if (!parse_need(p, MS_T_RBracket))
+      return false;
+    MsTypeRef *elem = NULL;
+    if (!parse_typ(p, &elem))
+      return false;
+    t = MS_ARENA_NEW(p->arena, MsTypeRef);
+    t->id = parse_new_id(p);
+    t->pos = first.pos;
+    t->kind = MS_TYPE_ARRAY;
+    t->array_len = (uint32_t)len;
+    t->result = elem;
   } else {
     if (!parse_named_type(p, &t))
       return false;
@@ -380,7 +406,8 @@ MS_NODISCARD bool parse_name_type(Parser *p, MsToken name, MsTypeRef **out) {
                            n));
       return false;
     }
-    if (!parse_starts_type((MsTok)t.kind)) {
+    if (!parse_starts_type((MsTok)t.kind) &&
+        !(t.kind == MS_T_LBracket && parse_ahead(p, 1).kind == MS_T_Number)) {
       parse_fail(p, t, parse_fmt(p, "expected the type of '%S' after its name, e.g. %S Int", n, n));
       return false;
     }
@@ -395,7 +422,9 @@ static bool group_ahead(const Parser *p) {
   while (parse_ahead(p, j).kind == MS_T_Comma && parse_ahead(p, j + 1).kind == MS_T_Name) {
     j += 2;
   }
-  return j > 0 && parse_ahead(p, j).kind != MS_T_Comma && parse_starts_type((MsTok)parse_ahead(p, j).kind);
+  const MsTok k = (MsTok)parse_ahead(p, j).kind;
+  return j > 0 && k != MS_T_Comma &&
+         (parse_starts_type(k) || (k == MS_T_LBracket && parse_ahead(p, j + 1).kind == MS_T_Number));
 }
 
 /* Reads the names after the first of a `width, height Int` group into names[1..]; `*n` counts all of them. */

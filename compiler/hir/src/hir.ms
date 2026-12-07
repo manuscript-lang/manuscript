@@ -179,6 +179,8 @@ export type HirStruct {
 	// An `extern type` with fields: a C struct, laid out as C lays out its fields, that
 	// crosses an `extern fn` by value.
 	is_c_struct Bool = false
+	// Fixed-size C inline array `[N]T` (`c_array_len > 0`).
+	c_array_len, c_array_elem UInt32 = 0
 	iface_methods List[UInt32] = []
 	// For a monomorphized generic struct instance: the base template struct id
 	// (null when not an instance) and its concrete type arguments.
