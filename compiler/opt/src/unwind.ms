@@ -31,8 +31,11 @@ import (
 // it: a call whose callee may park/fault, an indirect or interface call, an operation
 // that runs a callback or drops a value through its glue, a bounds-checked list access
 // or mutator that posts a fault and falls through to `after_call`, or a wait.
-fn may_set_unwinding(f MirFunc, id Int, parks List[Bool]) Bool {
+fn may_set_unwinding(f MirFunc, id Int, parks, safe List[Bool]) Bool {
 	op := f.ops[id]
+
+	// A read the range analysis proved in range posts no fault.
+	if op == MOP_LIST_GET and id < safe.length() and safe[id] { return false }
 
 	if op == MOP_CALL {
 		callee := f.a[id].to_int()
@@ -71,7 +74,7 @@ export fn successors(f MirFunc, b Int) List[Int] {
 
 // Whether the byte may be set at the end of block `b`, given whether it may be at its
 // start.
-fn set_at_end(f MirFunc, b Int, entry Bool, parks List[Bool]) Bool {
+fn set_at_end(f MirFunc, b Int, entry Bool, parks, safe List[Bool]) Bool {
 	var pending = entry
 
 	for id in f.blocks[b].insts {
@@ -79,7 +82,7 @@ fn set_at_end(f MirFunc, b Int, entry Bool, parks List[Bool]) Bool {
 
 		if f.ops[i] == MOP_UNWINDING {
 			pending = false
-		} else if may_set_unwinding(f, i, parks) {
+		} else if may_set_unwinding(f, i, parks, safe) {
 			pending = true
 		}
 	}
@@ -89,7 +92,7 @@ fn set_at_end(f MirFunc, b Int, entry Bool, parks List[Bool]) Bool {
 
 // Makes each test of block `b` that is reached with the byte clear the constant false;
 // whether any was.
-fn clear_tests(var f MirFunc, b Int, entry Bool, parks List[Bool]) Bool {
+fn clear_tests(var f MirFunc, b Int, entry Bool, parks, safe List[Bool]) Bool {
 	var pending = entry
 	var changed = false
 
@@ -105,7 +108,7 @@ fn clear_tests(var f MirFunc, b Int, entry Bool, parks List[Bool]) Bool {
 			}
 
 			pending = false
-		} else if may_set_unwinding(f, i, parks) {
+		} else if may_set_unwinding(f, i, parks, safe) {
 			pending = true
 		}
 	}
@@ -115,6 +118,11 @@ fn clear_tests(var f MirFunc, b Int, entry Bool, parks List[Bool]) Bool {
 
 // Rewrites the tests of `f` that cannot see the byte set; whether any was.
 export fn prune_unwind_tests(var f MirFunc, parks List[Bool]) Bool {
+	return prune_unwind_tests_with(f, parks, [])
+}
+
+// The same, where the reads `safe` marks (by instruction id) are known not to fault.
+export fn prune_unwind_tests_with(var f MirFunc, parks, safe List[Bool]) Bool {
 	if not f.ops.contains(MOP_UNWINDING) { return false }
 
 	n := f.blocks.length()
@@ -123,7 +131,7 @@ export fn prune_unwind_tests(var f MirFunc, parks List[Bool]) Bool {
 
 	while not work.is_empty() {
 		b := work.pop() or 0
-		if not set_at_end(f, b, entry[b], parks) { continue }
+		if not set_at_end(f, b, entry[b], parks, safe) { continue }
 
 		for s in successors(f, b) {
 			if entry[s] { continue }
@@ -135,7 +143,7 @@ export fn prune_unwind_tests(var f MirFunc, parks List[Bool]) Bool {
 
 	var changed = false
 	for b in 0..n {
-		if clear_tests(f, b, entry[b], parks) { changed = true }
+		if clear_tests(f, b, entry[b], parks, safe) { changed = true }
 	}
 	return changed
 }

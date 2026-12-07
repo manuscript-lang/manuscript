@@ -722,7 +722,7 @@ fn inline_call_at(
 // Fuses the list pipelines of `f`. The range facts come first: an access proven in
 // range has no unwinding test, and the plain loop shapes fusion matches need none.
 fn fuse_pipelines(var f MirFunc, parks List[Bool], enums List[MirEnum]) Void {
-	range_elide_func(f)
+	range_elide_func(f, parks)
 	void prune_unwind_tests(f, parks)
 
 	if fuse_lists(f, enums) {
@@ -847,7 +847,7 @@ export fn inline_module(var module MirModule) Void {
 			if fuse_string_joins(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
 			grow_strings(module.funcs[fi])
 			if view_splits(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
-			range_elide_func(module.funcs[fi])
+			range_elide_func(module.funcs[fi], parks)
 			live_insts[fi] = count_live_insts(module.funcs[fi])
 		}
 	}

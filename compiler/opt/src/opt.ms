@@ -23,7 +23,7 @@ type IndexedFunc {
 	func MirFunc
 }
 
-fn optimize_func_in_place(var f MirFunc, enums List[MirEnum]) Void {
+fn optimize_func_in_place(var f MirFunc, enums List[MirEnum], parks List[Bool]) Void {
 	forward_fold(f, enums)
 
 	if dead_code_sweep(f) {
@@ -34,15 +34,19 @@ fn optimize_func_in_place(var f MirFunc, enums List[MirEnum]) Void {
 	if fuse_string_joins(f) { dead_code_sweep(f) }
 	grow_strings(f)
 	if view_splits(f) { dead_code_sweep(f) }
-	range_elide_func(f)
+	range_elide_func(f, parks)
 }
 
-fn optimize_batch(batch List[IndexedFunc], enums List[MirEnum]) List[IndexedFunc]! {
+fn optimize_batch(
+	batch List[IndexedFunc],
+	enums List[MirEnum],
+	parks List[Bool],
+) List[IndexedFunc]! {
 	var out = List[IndexedFunc](reserve: batch.length())
 
 	for item in batch {
 		var f = item.func.clone()
-		optimize_func_in_place(f, enums)
+		optimize_func_in_place(f, enums, parks)
 		out.append(IndexedFunc(item.idx, f))
 	}
 
@@ -79,7 +83,7 @@ export fn optimize_mir_in_place(
 
 	if workers <= 1 or work_indices.length() < OPT_MIN_PARALLEL {
 		for idx in work_indices {
-			optimize_func_in_place(mir.funcs[idx], mir.enums)
+			optimize_func_in_place(mir.funcs[idx], mir.enums, mir.parks)
 		}
 	} else {
 		var tasks = List[Promise[List[IndexedFunc]]]()
@@ -101,14 +105,15 @@ export fn optimize_mir_in_place(
 			if batch.is_empty() { continue }
 
 			enums_copy := mir.enums.clone()
-			tasks.append(promise(() => optimize_batch(batch, enums_copy)))
+			parks_copy := mir.parks.clone()
+			tasks.append(promise(() => optimize_batch(batch, enums_copy, parks_copy)))
 		}
 
 		var local_k = 0
 
 		while local_k < work_indices.length() {
 			fi := work_indices[local_k]
-			optimize_func_in_place(mir.funcs[fi], mir.enums)
+			optimize_func_in_place(mir.funcs[fi], mir.enums, mir.parks)
 			local_k += workers
 		}
 
