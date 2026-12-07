@@ -20,12 +20,6 @@ void msrt_string_close(MsJoinFrame *frame) {
   }
 }
 
-uint8_t *msrt_string_write(const MsString *s, uint8_t *dst) {
-  const MsSpan bytes = ms_string_span(s);
-  __builtin_memcpy(dst, bytes.ptr, bytes.len);
-  return dst + bytes.len;
-}
-
 size_t msrt_int_format(int64_t v, uint8_t *buffer) {
   return ms_fmt_i64_fixed(v, buffer);
 }

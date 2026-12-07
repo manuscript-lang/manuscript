@@ -34,9 +34,6 @@ typedef void (*MsTaskEntry)(void *);
 #define MS_WAIT_CANCELLED 16u
 /* Returned instead of a park result when the descriptor cannot be waited on at all. */
 #define MS_WAIT_FAILED 64u
-/* Request bit: keep the descriptor registered between waits. Only for a descriptor its owner drains before every
- * wait and keeps open for good. */
-#define MS_WAIT_KEEP 32u
 /* Request bit: the caller's system call on `fd` just found nothing more to take, so wait for the poller's next edge
  * of the registration the caller made (ms_io_edge_reset) instead of asking whether the descriptor is ready now. */
 #define MS_WAIT_EDGE 256u
@@ -53,7 +50,6 @@ typedef void (*MsTaskEntry)(void *);
 /* ms_token_new flags. */
 #define MS_TOKEN_REMOTE 1u /* another thread will post it: until then the scheduler waits instead of reporting
                 a deadlock */
-#define MS_TOKEN_PEER 2u   /* with REMOTE: the post comes from another isolate */
 
 #define MS_NO_DEADLINE INT64_MAX
 
@@ -117,8 +113,6 @@ typedef struct MsPollOps {
   /* One-shot interest in `fd`; MS_POLL_ALWAYS means it cannot be polled and is ready at once. */
   int (*watch)(int fd, uint32_t events);
   void (*unwatch)(int fd);
-  /* Ends a kept registration before its owner closes the descriptor. */
-  void (*forget)(int fd);
   /* Waits up to `timeout_ns` (0 never blocks, negative waits for an event); returns entries written to `out`
    * (at most `capacity`) or -1 when interrupted. */
   long (*wait)(int64_t timeout_ns, MsPollReady *out, size_t capacity);
@@ -201,7 +195,6 @@ uint32_t ms_task_wait_fd(int fd, uint32_t events, int64_t timeout_ns);
  * reads no clock here. `fd` < 0 waits for the deadline alone. */
 uint32_t ms_task_wait_fd_at(int fd, uint32_t events, int64_t at_ns);
 uint32_t ms_task_sleep(int64_t ns);
-void ms_task_forget_fd(int fd);
 /* Wakes `handle` if it is parked waiting on `fd`, reporting MS_WAIT_READ. Safe to call on a stale handle or a task
  * no longer waiting on `fd`. `ms_task_wake_fd_remote` posts to `isolate` when called from another thread. */
 void ms_task_wake_fd(MsTaskHandle handle, int fd);

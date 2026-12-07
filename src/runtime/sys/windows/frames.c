@@ -39,15 +39,12 @@ static bool unwind_leaf(Context *registers, uintptr_t high) {
 #endif
 }
 
-void ms_sys_unwind(const void *registers, uintptr_t low, uintptr_t high, bool (*visit)(uintptr_t, void *), void *context,
-                   size_t max_frames) {
+void ms_sys_unwind(bool (*visit)(uintptr_t, void *), void *context, size_t max_frames) {
   Context here = {0};
-  if (registers == NULL) {
-    RtlCaptureContext(here.bytes);
-    ms_sys_stack_bounds(&low, &high);
-  } else {
-    __builtin_memcpy(here.bytes, registers, sizeof here.bytes);
-  }
+  RtlCaptureContext(here.bytes);
+  uintptr_t low = 0;
+  uintptr_t high = 0;
+  ms_sys_stack_bounds(&low, &high);
   for (size_t step = 0; step <= max_frames; step++) {
     const uintptr_t pc = context_word(&here, CONTEXT_PC);
     const uintptr_t sp = context_word(&here, CONTEXT_SP);

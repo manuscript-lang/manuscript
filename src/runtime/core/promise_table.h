@@ -75,8 +75,6 @@ typedef struct Cold {
   uint32_t events;            /* what that wait asks for */
   MsFaultText report;         /* the fault that ended the promise */
   int64_t cancel;             /* the cancel switch the promise listens to, or 0 */
-  int64_t drain;              /* the switch fired before the work is cancelled by its owner's end, or 0 */
-  int64_t grace;              /* how long the work has after that notice (negative: no limit) */
   uint64_t queue_sequence;    /* where the queued work sits in this isolate's queue (FLAG_QUEUED) */
   uint32_t next_started;      /* row + 1 of the creator's next older started promise, 0 ends the list */
   uint32_t prev_started;

@@ -49,7 +49,6 @@ static inline MS_ALWAYS_INLINE void reset_row(size_t row) {
   cold->fd = -1;
   cold->report = (MsFaultText){0};
   cold->cancel = 0;
-  cold->drain = 0;
   cold->started = ms_string_empty();
   Hot *const hot = &promise_table.hot.ptr[row];
   hot->flags = 0;

@@ -27,10 +27,6 @@ MS_NODISCARD bool ms_sys_guard(void *p, size_t len);
 /* Returns a whole reservation to the system. */
 void ms_sys_unmap(void *p, size_t len);
 
-/* sys/{posix,windows}/heap.c: the C library's allocator, for blocks the size classes do not serve. */
-
-MS_NODISCARD void *ms_sys_realloc(void *ptr, size_t size);
-
 /* sys/{posix,windows}/clock.c */
 
 /* Monotonic clock in nanoseconds. */
@@ -109,30 +105,6 @@ typedef void (*MsSysFaultFn)(uintptr_t address);
  * Windows installs one process-wide vectored exception handler instead. */
 MS_NODISCARD bool ms_sys_fault_handler_install(MsSysFaultFn on_fault);
 
-/* sys/{posix,windows}/sampler.c: the profiler's clock. */
-
-/* The registers of a sampled thread at the moment it was interrupted. */
-typedef struct MsSysSample {
-  uintptr_t pc;
-  uintptr_t sp;
-  uintptr_t fp;
-  const void *registers; /* Windows: the thread's CONTEXT, for ms_sys_unwind; NULL elsewhere */
-} MsSysSample;
-/* Called about `hz` times a second of the process's CPU time with the sampled thread's registers. Linux and macOS: in a
- * signal handler on that thread, so it may only use async-signal-safe calls. Windows: on a sampler thread while the
- * sampled thread is suspended, so it must not take a lock or allocate. */
-typedef void (*MsSysSampleFn)(const MsSysSample *sample);
-/* Starts sampling the calling thread: `hz` is 1 to 10000. False when the system refuses. */
-MS_NODISCARD bool ms_sys_sampler_start(uint32_t hz, MsSysSampleFn on_sample);
-/* Stops sampling; no sample is taken once this returns. */
-void ms_sys_sampler_stop(void);
-/* The time the samples cover: the CPU time of the process since sampling started on Linux and macOS (what the timer
- * counts, whatever tick the kernel really delivers it at), the wall-clock time on Windows. */
-uint64_t ms_sys_sampler_span_ns(void);
-/* The calling thread, and the threads it starts afterwards, take no samples (Linux and macOS: the signal is blocked).
- * Windows samples one thread by handle, so there is nothing to do. */
-void ms_sys_sampler_exclude_thread(void);
-
 /* sys/{posix,windows}/stdout.c: Called once before the program writes: standard output takes bytes as they are (Windows
  * would turn each newline into a carriage return and a newline). */
 void ms_sys_stdout_prepare(void);
@@ -164,11 +136,9 @@ void ms_sys_fault_record_write(MsSpan bytes);
 /* Whether a walk follows the saved frame pointers (Linux, macOS). Windows generated code does not keep its frame
  * register at the frame record, so the walk uses the system's unwind data (ms_sys_unwind) instead. */
 bool ms_sys_frame_pointer_chain(void);
-/* Windows only (the others do nothing). Unwinds with the system's unwind data, which generated code carries too, and
- * calls `visit` with the return address of each caller up the stack, innermost first, until it returns false, the stack
- * leaves `low` to `high` (a task's segment ends the walk) or `max_frames` are visited. `registers` is the CONTEXT of a
- * suspended thread, or NULL to start from the caller. */
-void ms_sys_unwind(const void *registers, uintptr_t low, uintptr_t high, bool (*visit)(uintptr_t, void *), void *context,
-                   size_t max_frames);
+/* Windows only (the others do nothing). Unwinds the calling thread with the system's unwind data, which generated
+ * code carries too, and calls `visit` with the return address of each caller up the stack, innermost first, until it
+ * returns false, the stack leaves the thread's stack bounds, or `max_frames` are visited. */
+void ms_sys_unwind(bool (*visit)(uintptr_t, void *), void *context, size_t max_frames);
 
 #endif

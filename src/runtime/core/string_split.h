@@ -18,7 +18,6 @@ void msrt_string_split_first(const MsString *s, const MsString *sep, MsString *o
 /* The piece of `s` that starts at byte `at` when it is split at `sep`, a view of `s`: the step of
  * `for piece in s.split(sep)`. */
 void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, MsString *out);
-void msrt_string_line_at(const MsString *s, int64_t at, MsString *out, int64_t *next);
 /* ms-sig: msrt_string_replace(s: *const StrVal, old: *const StrVal, new: *const StrVal, out: *mut StrVal)
  * @domain=string @end */
 void msrt_string_replace(const MsString *s, const MsString *old, const MsString *replacement, MsString *out);

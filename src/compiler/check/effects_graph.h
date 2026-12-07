@@ -29,6 +29,7 @@ typedef struct MsReachGraph {
   uint32_t count;
   const MsSpan *names; /* the distinct declared effect names, sorted: a name's position is its bit */
   uint32_t name_count;
+  uint32_t ffi_bit;    /* index of `"ffi"` in `names`, or MS_REACH_NONE when absent */
   MsReachIndex index;  /* owned: callable id -> node */
   MsBitRows declared;  /* the effects each node declares */
   MsBitRows inner;     /* the effects reaching each node from its callees */
