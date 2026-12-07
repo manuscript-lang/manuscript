@@ -2984,6 +2984,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 		ttag := self.hir.tag(tail_rhs)
 		temp_view := (
 			self.flow.temps[lhs.to_int()]
+			and not self.flow.mutable[lhs.to_int()]
 			and not self.ret_temps.contains(lhs)
 			and (not tail_from_block or self.read_block_depth > 0)
 			and (
