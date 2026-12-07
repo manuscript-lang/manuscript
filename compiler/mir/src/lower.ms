@@ -4508,6 +4508,15 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		)
 		self.release_temps(hir, 0, owned, span.clone())
 		self.emit_drops_for(hir, node, false, span.clone(), run_closes: true)
+
+		var ofi = self.owned_for_loops.length() - 1
+
+		while ofi >= 0 {
+			ofl := self.owned_for_loops[ofi]
+			self.emit_owned_for_cleanup(hir, ofl, span.clone())
+			ofi -= 1
+		}
+
 		self.emit_ret_with_close_err(er, span.clone())
 		self.cur = ok_blk
 		if ty == TY_VOID { return MIR_NONE }
