@@ -5249,6 +5249,25 @@ fn emit_debug_tables_and_cu(
 	if dbg.str_len == 0 {
 		_z := dbg.intern_str("")
 	}
+
+	// A function entry has no end: the lookup takes the last entry at or below the
+	// address, so code after a unit's last function (the runtime, which links after the
+	// program) would be named after it. An empty function emitted last ends that
+	// function: its entry has size 0, so no address resolves to it. It returns the
+	// address of the tables so no two units' ends are identical code, which the linker
+	// would fold.
+	if dbg.enabled and not dbg.func_entries.is_empty() {
+		end_sym := f"{table_sym}_end"
+		lines.append(
+			f"define internal i64 {end_sym}() noinline nounwind \{ ret i64 ptrtoint (ptr {table_sym} to i64) \}"
+		)
+		(
+			dbg.func_entries.append(
+				f"  %MsFuncEntry \{ ptr {end_sym}, i32 0, i32 0, i32 0, i32 0 \}"
+			)
+		)
+	}
+
 	lines.append("")
 	lines.append("%MsFuncEntry = type { ptr, i32, i32, i32, i32 }")
 	lines.append("%MsLineEntry = type { ptr, i32, i32 }")
