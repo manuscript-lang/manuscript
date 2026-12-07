@@ -138,6 +138,9 @@ export HK_MAP_ELEM_ADDR UInt8 := 137  // a=map_ptr_expr, b=key_expr (ty=val_ty)
 export HK_INLINE_SCOPE UInt8 := 138  // a=inline_scope_idx, b=inner_expr (ty=inner_expr's ty)
 export HK_LIST_SPLICE UInt8 := 139  // a=list_ptr_expr, b=extra_idx -> [start_expr, count_expr, repl_expr] (ty=TY_VOID)
 export HK_IFACE_TO_STRING UInt8 := 142  // a=iface_expr, b=iface_struct_id (ty=TY_STRING)
+// The end of an `if var v = place[key]? {..}` body: `v` goes back into its own entry.
+// a=elem_addr_expr, b=local_get of `v` (ty=TY_VOID)
+export HK_WRITEBACK UInt8 := 143
 // Match pattern kinds
 export PAT_WILD UInt32 := 0
 export PAT_INT UInt32 := 1

@@ -290,6 +290,7 @@ import (
 	HK_TRY,
 	HK_VALUE_CLONE,
 	HK_WHILE,
+	HK_WRITEBACK,
 	HirFunc,
 	HirModule,
 	PAT_BOOL,
@@ -2651,7 +2652,7 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		return
 	}
 
-	if tag == HK_PTR_STORE {
+	if tag == HK_PTR_STORE or tag == HK_WRITEBACK {
 		vv := self.lower_expr(hir, hir.rhs(node))
 		self.emit_drops_for(hir, node, true, span.clone(), run_closes: true)
 

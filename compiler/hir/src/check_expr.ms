@@ -156,6 +156,7 @@ import (
 	HK_TRY,
 	HK_VALUE_CLONE,
 	HK_WHILE,
+	HK_WRITEBACK,
 	HirEnum,
 	HirFunc,
 	HirStruct,
@@ -10966,7 +10967,7 @@ fn entry_writeback(
 	val_get := cx.hir.add_node(HK_LOCAL_GET, inner_ty, b_loc, 0, span.clone())
 	addr_op := if entry.is_map { HK_MAP_ELEM_ADDR } else { HK_LIST_ELEM_ADDR }
 	elem := cx.hir.add_node(addr_op, inner_ty, base_ptr, key_get, span.clone())
-	return cx.hir.add_node(HK_PTR_STORE, TY_VOID, elem, val_get, span)
+	return cx.hir.add_node(HK_WRITEBACK, TY_VOID, elem, val_get, span)
 }
 
 // `if opt == null { return }`: what postfix `?` does when the optional is absent. The
