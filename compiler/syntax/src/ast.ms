@@ -105,6 +105,8 @@ export type Ast {
 	packed_decls List[UInt32] = []
 	union_decls List[UInt32] = []
 	extern_link_names Map[UInt32, String] = Map[UInt32, String]()
+	// `extern fn f(a CInt, ...)`: the declarations written with a final `...`.
+	variadic_decls List[UInt32] = []
 	union_types List[UInt32] = []
 	iface_method_decls List[UInt32] = []
 	iface_method_modes List[UInt32] = []
@@ -269,6 +271,11 @@ fn Ast.is_union_decl(decl UInt32) Bool {
 		if d == decl { return true }
 	}
 	return false
+}
+
+// Whether `decl` is a C variadic `extern fn`.
+fn Ast.is_variadic_decl(decl UInt32) Bool {
+	return self.variadic_decls.contains(decl)
 }
 
 // Optional link symbol from `extern fn ... from "sym"`, or `""` when absent.

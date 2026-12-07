@@ -1345,6 +1345,9 @@ export fn register_project_funcs(
 						not mod.is_stdlib
 						or is_c_module(graph, mi)
 					),
+					is_variadic: is_extern_flag(
+						flags
+					) and mod.ast.is_variadic_decl(decl),
 					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
 					param_names: pnames.clone(),
 					param_types: ptypes.clone(),

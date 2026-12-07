@@ -18,6 +18,7 @@ void ms_cl_error(uint64_t c, MsString *out);
 void ms_cl_free(uint64_t c);
 
 uint32_t ms_cl_sig_new(uint64_t c);
+void ms_cl_sig_variadic(uint64_t c, uint32_t sig);
 void ms_cl_sig_param(uint64_t c, uint32_t sig, uint32_t ty, uint32_t ext);
 void ms_cl_sig_ret(uint64_t c, uint32_t sig, uint32_t ty, uint32_t ext);
 uint32_t ms_cl_declare_func(uint64_t c, const MsString *name, uint32_t sig, uint32_t link);

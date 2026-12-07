@@ -10,8 +10,10 @@ import (
 	check_c_op_value,
 	is_c_array,
 	is_c_pointer,
+	is_c_variadic_type,
 	report_c_construct,
-	report_c_value from "./c_ops.ms",
+	report_c_value,
+	variadic_literal_type from "./c_ops.ms",
 	alias_is_resolving,
 	begin_alias,
 	finish_alias,
@@ -4447,6 +4449,113 @@ fn is_uninstantiated_generic_struct(cx Checker, ty UInt32) Bool {
 	if mi >= cx.mod_asts.length() { return false }
 
 	return not cx.mod_asts[mi].type_params(decl).is_empty()
+}
+
+// The function a call of a C variadic `extern fn` goes to. Each call has its own
+// signature: the declared parameters, then one per argument written after them, typed
+// by the argument (an integer literal is C `int`, a fraction `double`). Every such
+// instance links to the one C symbol. A call with no extra arguments, or one that does
+// not check, keeps the declaration: the ordinary argument reading reports what is
+// wrong.
+fn variadic_instance(var cx Checker, base UInt32, ast Ast, ex Int) UInt32 {
+	fi := base.to_int()
+	info := cx.hir.funcs[fi].clone()
+	if not info.is_variadic { return base }
+
+	fixed := info.param_types.length()
+	argc := ast.extra[ex].to_int()
+	if argc <= fixed { return base }
+
+	var ptypes = info.param_types.clone()
+	var pnames = info.param_names.clone()
+	var pvars = info.param_is_var.clone()
+	var pmodes = info.param_modes.clone()
+	var pdefs = info.param_defaults.clone()
+
+	for k in fixed..argc {
+		arg := ast.extra[ex + 1 + k]
+
+		if ast.tag(arg) == NK_NAMED_ARG {
+			cx.report(
+				ast.span(arg).clone(),
+				"MS3000",
+				"a variadic argument takes no label; write the value alone",
+			)
+			return base
+		}
+
+		saved_diags := cx.hir.diags.length()
+		saved_cases := cx.unfixed_cases.length()
+		hint := variadic_literal_type(ast, arg)
+
+		// A `.pointer()` argument is read as the C call reads it.
+		c_ptr_before := cx.c_ptr_arg
+		cx.c_ptr_arg = c_ptr_arg_root(ast, arg)
+
+		arg_h := if hint != TY_ERROR {
+			coerce_expr(
+				cx,
+				check_expr_expected(cx, ast, arg, hint),
+				hint,
+				ast.span(arg).clone(),
+			)
+		} else {
+			check_expr(cx, ast, arg)
+		}
+		cx.c_ptr_arg = c_ptr_before
+
+		aty := cx.hir.ty(arg_h)
+		failed := cx.hir.diags.length() > saved_diags or cx.has_error_ty(aty)
+
+		// The argument is read again against the instance; this reading only types it.
+		while cx.unfixed_cases.length() > saved_cases {
+			void cx.unfixed_cases.pop()
+		}
+		while cx.hir.diags.length() > saved_diags {
+			void cx.hir.diags.pop()
+		}
+		if failed { return base }
+
+		if not is_c_variadic_type(cx, aty) {
+			cx.report(
+				ast.span(arg).clone(),
+				"MS3000",
+				f"variadic argument has type {type_show(cx.hir, aty)}, which C does not pass through `...`; use Int32, UInt32, Int, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)",
+			)
+			return base
+		}
+
+		ptypes.append(aty)
+		pnames.append(f"_va{k}")
+		pvars.append(false)
+		pmodes.append(0)
+		pdefs.append(HIR_NONE)
+	}
+
+	var key = f"{fi}:variadic"
+	for t in ptypes { key += f":{t}" }
+
+	cached := cx.mono_funcs.get(key)
+	if cached != null { return cached }
+
+	id := cx.hir.funcs.length().to_uint32() or 0
+	cx.mono_funcs[key] = id
+	cx.body_nodes.append(cx.body_nodes[fi])
+	cx.body_mod_ids.append(cx.body_mod_ids[fi])
+	cx.fn_decl_nodes.append(cx.fn_decl_nodes[fi])
+	cx.fn_substs.append(cx.fn_substs[fi].clone())
+
+	var inst = info
+	inst.id = id
+	inst.param_types = ptypes
+	inst.param_names = pnames
+	inst.param_is_var = pvars
+	inst.param_modes = pmodes
+	inst.param_defaults = pdefs
+	inst.is_variadic = false
+	inst.variadic_fixed = fixed
+	cx.hir.funcs.append(inst)
+	return id
 }
 
 fn infer_generic_fn_call(
@@ -13172,11 +13281,20 @@ fn check_call(
 		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 	}
 
-	fn_id := infer_generic_fn_call(cx, found, ast, ex, expected_ret, null, span.clone())
-	if fn_id == null {
+	fn_base := infer_generic_fn_call(
+		cx,
+		found,
+		ast,
+		ex,
+		expected_ret,
+		null,
+		span.clone(),
+	)
+	if fn_base == null {
 		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 	}
 
+	fn_id := variadic_instance(cx, fn_base, ast, ex)
 	cx.pending_funcs.append(fn_id)
 
 	fn_info := cx.hir.funcs[fn_id.to_int()].clone()

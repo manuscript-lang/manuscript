@@ -306,6 +306,10 @@ export type MirFunc {
 	// An extern the program declares: a C function, so a C struct
 	// (`MirStruct.c_struct`) passes by value as C passes it (`c_call.ms`).
 	c_abi Bool = false
+	// A call of a C variadic function: the first `nfixed` parameters are declared, the
+	// rest are this call's arguments (`HirFunc.variadic_fixed`).
+	variadic Bool = false
+	nfixed Int = 0
 	param_is_var List[Bool] = []
 	// Whether parameter 0 (`self`) is taken by `move`: an interface vtable thunk
 	// calling this method frees the heap box after the call consumes the payload.

@@ -7694,6 +7694,8 @@ fn lower_one_func(
 	)
 	mf.is_extern = f.is_extern or f.is_abstract
 	mf.c_abi = f.is_c_abi
+	mf.variadic = f.is_variadic or f.variadic_fixed >= 0
+	mf.nfixed = if f.variadic_fixed >= 0 { f.variadic_fixed } else { f.param_types.length() }
 	mf.param_is_var = f.param_is_var.clone()
 	mf.recv_move = (
 		f.recv_move

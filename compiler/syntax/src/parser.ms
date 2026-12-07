@@ -1393,7 +1393,23 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	var pstarts = List[UInt32]()
 	self.skip_newlines()
 
+	var is_variadic = false
+
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
+		if is_extern and self.peek() == TK_ELLIPSIS and not pnames.is_empty() {
+			// `extern fn f(a CInt, ...)`: a C variadic function.
+			self.pos += 1
+			is_variadic = true
+			self.skip_newlines()
+
+			if self.peek() == TK_COMMA {
+				self.pos += 1
+				self.skip_newlines()
+			}
+
+			break
+		}
+
 		self.parse_param_group(
 			pnames,
 			ptypes,
@@ -1570,6 +1586,9 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	self.ast.name_spans[decl_id] = name_sp
 	if not extern_link.is_empty() {
 		self.ast.extern_link_names[decl_id] = extern_link
+	}
+	if is_variadic {
+		self.ast.variadic_decls.append(decl_id)
 	}
 
 	if recv_tparam_count > 0 {

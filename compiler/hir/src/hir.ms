@@ -276,6 +276,11 @@ export type HirFunc {
 	// True for `extern fn` declarations that use the platform C ABI (user externs
 	// and `@std/c.ms` externs like `calloc`/`free`).
 	is_c_abi Bool = false
+	// A C variadic `extern fn f(a CInt, ...)`. Each call is typed as an instance of it
+	// (`variadic_fixed` >= 0) whose parameters are the declared ones then one per extra
+	// argument; every instance links to the same C symbol.
+	is_variadic Bool = false
+	variadic_fixed Int = -1
 	// By parameter: true when the generic template's declared type mentions a type
 	// parameter.
 	param_has_typevar List[Bool] = []

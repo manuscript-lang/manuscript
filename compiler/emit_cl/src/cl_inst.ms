@@ -32,7 +32,8 @@ import (
 	cl_c_slot,
 	cl_c_store_struct_or_opt,
 	declare_c_sig,
-	emit_c_call from "./cl_c_call.ms",
+	emit_c_call,
+	emit_variadic_call from "./cl_c_call.ms",
 	ClDataTable, shape_table_data_id, type_desc_data_id from "./cl_data.ms",
 	CL_BAND,
 	CL_BOR,
@@ -2247,6 +2248,23 @@ fn emit_extern_call(
 	callee := module.funcs[a.to_int()]
 	ex := bv.to_int()
 	var argc = f.extra[ex].to_int()
+
+	if callee.variadic {
+		v_args := (0..argc).map(v_ai => cx.vals[f.extra[ex + 1 + v_ai].to_int()])
+		out := if is_word_ty(module, ty) { zero_val(b, module, ty) } else { 0 }
+		v := emit_variadic_call(
+			b,
+			rt.c,
+			module,
+			callee,
+			extern_id(module, rt, callee, false),
+			v_args,
+			ty,
+			out,
+		)
+		cx.vals[i] = if out != 0 { out } else { v }
+		return
+	}
 
 	if c_sig_needed(module, callee) {
 		c_args := (0..argc).map(c_ai => cx.vals[f.extra[ex + 1 + c_ai].to_int()])

@@ -1,14 +1,18 @@
 import (
+	eval_const_int from "./check_const.ms",
 	Checker from "./check_state.ms",
 	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_ERROR,
 	TY_FLOAT32,
+	TY_FLOAT64,
+	TY_INT,
 	TY_INT16,
 	TY_INT32,
 	TY_INT8,
 	TY_UINT16,
 	TY_UINT32,
+	TY_UINT64,
 	TY_UINT8,
 	TY_VOID,
 	is_list_ty,
@@ -22,8 +26,12 @@ import (
 	NK_BLOCK,
 	NK_CALL,
 	NK_CALL_EXPR,
+	NK_FLOAT_LIT,
 	NK_MEMBER,
-	NK_TYPE_APPLY from "@syntax/ast.ms",
+	NK_TYPE_APPLY,
+	NK_UNARY,
+	UOP_NEG,
+	UOP_POS from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	Span from "@syntax/span.ms",
 )
@@ -545,5 +553,34 @@ export fn check_c_struct_bytes(
 		span,
 		"MS3000",
 		f"extern fn {name} {what} C struct {shown} by value, but it is {bytes} bytes; a C struct crosses by value only up to {MAX_C_STRUCT_BYTES} bytes, and a bigger one goes through a Ptr[{shown}]",
+	)
+}
+
+// The type C gives a literal written through `...`: `int` for an integer, `double` for
+// a fraction, TY_ERROR for any other expression.
+export fn variadic_literal_type(ast Ast, node UInt32) UInt32 {
+	if node == AST_NONE { return TY_ERROR }
+	if ast.tag(node) == NK_FLOAT_LIT { return TY_FLOAT64 }
+
+	signed := (
+		ast.tag(node) == NK_UNARY
+		and (ast.lhs(node) == UOP_NEG or ast.lhs(node) == UOP_POS)
+	)
+	if signed { return variadic_literal_type(ast, ast.rhs(node)) }
+	if eval_const_int(ast, node) != null { return TY_INT32 }
+
+	return TY_ERROR
+}
+
+// A type C passes through `...`: 32- and 64-bit integers, `Float64`, or a C pointer.
+export fn is_c_variadic_type(cx Checker, ty UInt32) Bool {
+	return (
+		ty == TY_INT
+		or ty == TY_INT32
+		or ty == TY_UINT32
+		or ty == TY_UINT64
+		or ty == TY_FLOAT64
+		or is_c_pointer(cx, ty)
+		or is_nullable_c_pointer(cx, ty)
 	)
 }
