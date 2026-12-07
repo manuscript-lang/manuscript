@@ -6,9 +6,7 @@
 #include "abi/prelude.h"
 #include "base/cstr.h"
 #include "compiler/check/resolve_internal.h"
-#include "compiler/check/std_exports.h"
-#include "compiler/check/bounds.h"
-#include "compiler/check/suggest.h"
+#include "compiler/check/check_internal.h"
 
 static const char *const PRELUDE_MODULES[] = {"@std/core.ms", "@std/collections/collections.ms"};
 
@@ -298,11 +296,10 @@ static void report_arity(Resolver *resolver, const MsTypeRef *type, MsTy base, s
   MsCheckProgram *program = resolver->program;
   const MsSpan name = ms_names_span(program->names, ms_ty_row(&program->types, base)->name);
   MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append(&text, name);
   if (required < arity) {
-    ms_strbuild_printf(&text, " takes %zu to %zu type arguments, found %zu; write ", required, arity, found);
+    ms_check_appendf(program, &text, "%S takes %zu to %zu type arguments, found %zu; write ", name, required, arity, found);
   } else {
-    ms_strbuild_printf(&text, " requires %zu type arguments, found %zu; write ", arity, found);
+    ms_check_appendf(program, &text, "%S requires %zu type arguments, found %zu; write ", name, arity, found);
   }
   append_sketch(&text, name, arity);
   ms_check_report(program, resolver->module, type->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
@@ -394,13 +391,9 @@ static MsTy alias_use(Resolver *resolver, const MsSymbol *alias, const MsTypeRef
   }
   if (ms_ty_builtin(&program->types, alias->ty) == MS_BUILTIN_TypeSet) {
     if (!resolver->allow_type_set && resolver->report) {
-      MsStrBuild text = ms_strbuild_new();
-      const MsSpan name = ms_names_span(program->names, type->name);
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, " is a type set, which constrains a type parameter and has no values; write fn f[T ");
-      ms_strbuild_append(&text, name);
-      ms_strbuild_append_text(&text, "](...) or use one of its members");
-      ms_check_report(program, resolver->module, type->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE,
+                       "%N is a type set, which constrains a type parameter and has no values; write fn f[T %N](...) or use one of its members",
+                       type->name, type->name);
       return MS_TY_NONE;
     }
     return alias->ty;
@@ -415,10 +408,8 @@ static MsTy alias_use(Resolver *resolver, const MsSymbol *alias, const MsTypeRef
     result = ms_ty_subst(&program->types, alias->ty, vars, args.ptr, args.len);
   } else if (resolver->report) {
     MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_printf(&text, "alias %.*s takes %u type arguments, found %zu",
-                       (int)ms_names_span(program->names, type->name).len,
-                       (const char *)ms_names_span(program->names, type->name).ptr, alias->var_count, args.len);
-    ms_strbuild_append_text(&text, "; write ");
+    ms_check_appendf(program, &text, "alias %N takes %u type arguments, found %zu; write ",
+                     type->name, alias->var_count, args.len);
     append_sketch(&text, ms_names_span(program->names, type->name), alias->var_count);
     ms_check_report(program, resolver->module, type->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
   }
@@ -468,15 +459,11 @@ MsTy resolver_bound(Resolver *resolver, const MsTypeRef *bound) {
   if (kind == MS_TY_CONTRACT || resolved == MS_TY_NONE || !resolver->report) {
     return resolved;
   }
-  MsStrBuild text = ms_strbuild_new();
-  if (kind == MS_TY_VARIABLE) {
-    ms_strbuild_append_text(&text, "a bound must be an interface, but ");
-    ms_strbuild_append(&text, ms_names_span(program->names, bound->name));
-    ms_strbuild_append_text(&text, " resolves to a type parameter; rename the type parameter or name an interface");
-  } else {
-    ms_strbuild_append_text(&text, "a bound must be an interface; write [T SomeInterface], where SomeInterface is declared with 'interface'");
-  }
-  ms_check_report(program, resolver->module, bound->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(program, resolver->module, bound->pos, MS_CHECK_TYPE,
+                   kind == MS_TY_VARIABLE
+                       ? "a bound must be an interface, but %N resolves to a type parameter; rename the type parameter or name an interface"
+                       : "a bound must be an interface; write [T SomeInterface], where SomeInterface is declared with 'interface'",
+                   bound->name);
   return MS_TY_NONE;
 }
 
@@ -485,11 +472,8 @@ void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
     const MsParam *param = params.ptr[index];
     for (uint32_t before = 0; resolver->report && before < index; before++) {
       if (params.ptr[before]->name == param->name) {
-        MsStrBuild text = ms_strbuild_new();
-        ms_strbuild_append_text(&text, "duplicate parameter or field ");
-        ms_strbuild_append(&text, ms_names_span(resolver->program->names, param->name));
-        ms_strbuild_append_text(&text, "; each name may appear once, so rename one");
-        ms_check_report(resolver->program, resolver->module, param->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+        ms_check_reportf(resolver->program, resolver->module, param->pos, MS_CHECK_TYPE,
+                         "duplicate parameter or field %N; each name may appear once, so rename one", param->name);
         break;
       }
     }
@@ -507,8 +491,8 @@ enum { MAX_DECLARED_PARAMS = 32 };
 MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *result) {
   MsCheckProgram *program = resolver->program;
   if (resolver->report && params.len > MAX_DECLARED_PARAMS) {
-    ms_check_report(program, resolver->module, params.ptr[MAX_DECLARED_PARAMS]->pos, MS_CHECK_TYPE,
-                    ms_string_static(ms_span_of_text("a function takes at most 32 parameters; pass a record instead")));
+    ms_check_reportf(program, resolver->module, params.ptr[MAX_DECLARED_PARAMS]->pos, MS_CHECK_TYPE,
+                     "a function takes at most 32 parameters; pass a record instead");
   }
   MsTyParamList list = {0};
   resolver_params(resolver, params, &list);
@@ -527,16 +511,15 @@ static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
   MsCheckProgram *program = resolver->program;
   if (!resolver->allow_c_array) {
     if (resolver->report) {
-      ms_check_report(program, resolver->module, type->pos, MS_CHECK_TYPE,
-                      ms_string_static(ms_span_of_text(
-                          "fixed-size array [N]T is only allowed in extern type fields; use List[T] or CMemory[T]")));
+      ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE,
+                       "fixed-size array [N]T is only allowed in extern type fields; use List[T] or CMemory[T]");
     }
     return MS_TY_NONE;
   }
   if (type->array_len == 0) {
     if (resolver->report) {
-      ms_check_report(program, resolver->module, type->pos, MS_CHECK_TYPE,
-                      ms_string_static(ms_span_of_text("fixed-size array length must be positive")));
+      ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE,
+                       "fixed-size array length must be positive");
     }
     return MS_TY_NONE;
   }

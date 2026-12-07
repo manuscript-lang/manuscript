@@ -1,5 +1,5 @@
 /* compiler/own/changes.c: changing a value its owner did not declare changeable (see changes.h). */
-#include "compiler/own/changes.h"
+#include "compiler/own/own_internal.h"
 
 #include "compiler/check/mutate_fix.h"
 #include "compiler/check/scope_walk.h"
@@ -31,10 +31,6 @@ static bool place_root(const MsExpr *expr, const MsExpr **root) {
   return at->kind == MS_E_NAME;
 }
 
-static void append_name(const Changes *pass, MsStrBuild *text, MsName name) {
-  ms_strbuild_append(text, ms_names_span(pass->program->names, name));
-}
-
 /* A parameter gains the keyword in front of it: `var ` inserted where it is written. */
 static bool parameter_fix(MsPos decl, MsVarFix *fix) {
   fix->pos = decl;
@@ -50,10 +46,7 @@ static void report(Changes *pass, const MsExpr *place, const MsExpr *root, const
   if (place->end.offset > pass->source.len) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "cannot change `");
-  ms_strbuild_append(&text, (MsSpan){pass->source.ptr + start, length});
-  ms_strbuild_append_text(&text, "`: ");
+  const MsSpan written = {pass->source.ptr + start, length};
   const bool parameter = binding->kind == MS_BK_PARAM;
   const bool receiver = binding->kind == MS_BK_SELF;
   const MsMethod *method = NULL; /* the method whose receiver it is */
@@ -62,24 +55,21 @@ static void report(Changes *pass, const MsExpr *place, const MsExpr *root, const
     method = candidate->pos.offset == binding->decl.offset ? candidate : method;
   }
   if (receiver) {
-    ms_strbuild_append_text(&text, "this method does not change its receiver; write `fn var` in its declaration to allow that");
+    ms_own_reportf(pass->program, pass->module, at,
+                   "cannot change `%S`: this method does not change its receiver; write `fn var` in its declaration to allow that",
+                   written);
   } else if (parameter) {
-    ms_strbuild_append_text(&text, "parameter `");
-    append_name(pass, &text, binding->name);
-    ms_strbuild_append_text(&text, "` is not declared var; write `var ");
-    append_name(pass, &text, binding->name);
-    ms_strbuild_append_text(&text, " <Type>` in the signature");
+    ms_own_reportf(pass->program, pass->module, at,
+                   "cannot change `%S`: parameter `%N` is not declared var; write `var %N <Type>` in the signature",
+                   written, binding->name, binding->name);
   } else {
-    ms_strbuild_append_text(&text, "`");
-    append_name(pass, &text, binding->name);
-    ms_strbuild_append_text(&text, "` is an immutable binding, immutable including its contents; declare it `var ");
-    append_name(pass, &text, binding->name);
-    ms_strbuild_append_text(&text, "` to change it");
+    ms_own_reportf(pass->program, pass->module, at,
+                   "cannot change `%S`: `%N` is an immutable binding, immutable including its contents; declare it `var %N` to change it",
+                   written, binding->name, binding->name);
   }
   MsVarFix fix = {0};
   const bool has_fix = receiver ? (method != NULL && parameter_fix(method->var_at, &fix))
                        : parameter ? parameter_fix(binding->decl, &fix) : ms_var_fix(pass->source, binding->decl, &fix);
-  ms_check_report(pass->program, pass->module, at, MS_CHECK_TYPE, ms_strbuild_finish(&text));
   if (has_fix) {
     ms_check_attach_fix(pass->program, fix.pos, fix.end, fix.replacement);
   }

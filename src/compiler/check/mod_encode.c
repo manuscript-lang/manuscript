@@ -1,5 +1,5 @@
 /* compiler/check/mod_encode.c: compact uncompressed binary `.msmod` encoder for C checker facts. */
-#include "compiler/check/mod_cache.h"
+#include "compiler/check/check_internal.h"
 
 #include "base/alloc.h"
 

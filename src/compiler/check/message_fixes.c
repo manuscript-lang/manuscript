@@ -1,5 +1,5 @@
 /* compiler/check/message_fixes.c: the edit a `; did you mean 'x'?` hint names (see message_fixes.h). */
-#include "compiler/check/message_fixes.h"
+#include "compiler/check/check_internal.h"
 
 static bool is_word_byte(uint8_t byte) {
   return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '_';

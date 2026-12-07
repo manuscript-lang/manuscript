@@ -1,14 +1,14 @@
 import (
-	msstd_unicode_in_category from "@std/internal/string.ms",
-	msstd_unicode_is_alphabetic,
-	msstd_unicode_is_alphanumeric,
-	msstd_unicode_is_ascii,
-	msstd_unicode_is_control,
-	msstd_unicode_is_lowercase,
-	msstd_unicode_is_numeric,
-	msstd_unicode_is_uppercase,
-	msstd_unicode_is_whitespace from "@std/internal/unicode.ms",
-)
+	unicode_in_category,
+	unicode_is_alphabetic,
+	unicode_is_alphanumeric,
+	unicode_is_ascii,
+	unicode_is_control,
+	unicode_is_lowercase,
+	unicode_is_numeric,
+	unicode_is_uppercase,
+	unicode_is_whitespace
+) from "@std/internal/unicode.ms"
 
 /*
 Tests Unicode scalar values (integers), using the Unicode data of the pinned Rust toolchain.
@@ -19,46 +19,46 @@ Example: `is_alphabetic("é".scalar_at(0))` is true; no case mapping or normaliz
 // Tests the Unicode Alphabetic property, including alphabetic combining marks, not only
 // letter categories.
 export fn is_alphabetic(scalar Int) Bool {
-	return msstd_unicode_is_alphabetic(scalar)
+	return unicode_is_alphabetic(scalar)
 }
 
 // Tests Alphabetic or the Unicode numeric categories Nd, Nl and No.
 export fn is_alphanumeric(scalar Int) Bool {
-	return msstd_unicode_is_alphanumeric(scalar)
+	return unicode_is_alphanumeric(scalar)
 }
 
 // Tests numeric categories Nd, Nl and No, including fractions; this is broader than
 // decimal digits.
 export fn is_numeric(scalar Int) Bool {
-	return msstd_unicode_is_numeric(scalar)
+	return unicode_is_numeric(scalar)
 }
 
 // Tests the Unicode Lowercase property, including Other_Lowercase characters.
 export fn is_lowercase(scalar Int) Bool {
-	return msstd_unicode_is_lowercase(scalar)
+	return unicode_is_lowercase(scalar)
 }
 
 // Tests the Unicode Uppercase property, including Other_Uppercase characters.
 export fn is_uppercase(scalar Int) Bool {
-	return msstd_unicode_is_uppercase(scalar)
+	return unicode_is_uppercase(scalar)
 }
 
 // Tests the Unicode White_Space property; excludes the byte-order mark and zero-width
 // space.
 export fn is_whitespace(scalar Int) Bool {
-	return msstd_unicode_is_whitespace(scalar)
+	return unicode_is_whitespace(scalar)
 }
 
 // Tests Unicode control characters (general category Cc), excluding format characters
 // such as a zero-width joiner.
 export fn is_control(scalar Int) Bool {
-	return msstd_unicode_is_control(scalar)
+	return unicode_is_control(scalar)
 }
 
 // Tests whether the scalar is in the ASCII range U+0000 through U+007F, including
 // controls.
 export fn is_ascii(scalar Int) Bool {
-	return msstd_unicode_is_ascii(scalar)
+	return unicode_is_ascii(scalar)
 }
 
 // Reports whether the scalar is a decimal digit `0` to `9`.
@@ -82,5 +82,5 @@ export fn is_mark(scalar Int) Bool {
 }
 
 fn in_category(scalar Int, category String) Bool {
-	return msstd_unicode_in_category(scalar, category)
+	return unicode_in_category(scalar, category)
 }

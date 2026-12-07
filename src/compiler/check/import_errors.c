@@ -6,10 +6,9 @@
  * near-miss path, or the module that exports the name), a name the module lacks or keeps private, and a
  * namespace-style import. An import of a prelude declaration is redundant and carries an edit that removes it. */
 #include "abi/prelude.h"
-#include "compiler/check/import_fix.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/std_cache.h"
 #include "compiler/check/program.h"
-#include "compiler/check/suggest.h"
 #include "compiler/syntax/parse.h"
 
 /* The public bundled modules, by name below `@std/`, in sorted order. */
@@ -166,8 +165,7 @@ static bool std_has_module_with_extension(const MsSpanList *modules, MsSpan path
 /* The explanation of an import of a bundled module that does not exist. */
 static MsString unknown_module_message(const ImportView *view) {
   MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "unknown standard module ");
-  ms_strbuild_append(&text, view->path);
+  ms_check_appendf(view->program, &text, "unknown standard module %S", view->path);
   MsSpan replacement = {0};
   MsSpan written = {0};
   (void)ms_check_std_path(view->path, &written);
@@ -175,27 +173,19 @@ static MsString unknown_module_message(const ImportView *view) {
   std_module_names(&modules);
   MsSpan chosen = {0};
   if (renamed_module(view->path, &replacement)) {
-    ms_strbuild_append_text(&text, "; it was renamed: import '");
-    ms_strbuild_append(&text, replacement);
-    ms_strbuild_append_text(&text, "'");
+    ms_check_appendf(view->program, &text, "; it was renamed: import '%S'", replacement);
   } else if (std_has_module_with_extension(&modules, written)) {
-    ms_strbuild_append_text(&text, "; did you mean '");
-    ms_strbuild_append(&text, view->path);
-    ms_strbuild_append_text(&text, ".ms'? Import paths end in .ms");
+    ms_check_appendf(view->program, &text, "; did you mean '%S.ms'? Import paths end in .ms", view->path);
   } else {
     const bool suggested = suggest_module(view, &modules, &chosen);
     MsSpan elsewhere = {0};
     const MsName name = ms_names_intern(view->program->names, view->name);
     const bool suggestion_exports = suggested && std_exports(view->program, chosen, name);
     if (!suggestion_exports && exported_elsewhere(view->program, view->name, &modules, &elsewhere)) {
-      ms_strbuild_append_text(&text, "; ");
-      ms_strbuild_append(&text, view->name);
-      ms_strbuild_append_text(&text, " is exported by another standard module, so write: ");
+      ms_check_appendf(view->program, &text, "; %S is exported by another standard module, so write: ", view->name);
       append_statement(&text, view->name, elsewhere);
     } else if (suggested) {
-      ms_strbuild_append_text(&text, "; did you mean '@std/");
-      ms_strbuild_append(&text, chosen);
-      ms_strbuild_append_text(&text, "'?");
+      ms_check_appendf(view->program, &text, "; did you mean '@std/%S'?", chosen);
     }
   }
   ms_span_list_free(&modules);
@@ -218,15 +208,10 @@ static void module_exports(const MsCheckProgram *program, uint32_t target, MsNam
   }
 }
 
-static void append_message_head(MsStrBuild *text, MsSpan name) {
-  ms_strbuild_append_text(text, "module does not export ");
-  ms_strbuild_append(text, name);
-}
-
 /* The explanation of a name that module `target` does not export. */
 static MsString export_message(const ImportView *view, uint32_t target) {
   MsStrBuild text = ms_strbuild_new();
-  append_message_head(&text, view->name);
+  ms_check_appendf(view->program, &text, "module does not export %S", view->name);
   MsSpanList exports = {0};
   bool private_name = false;
   module_exports(view->program, target, view->import->name, &exports, &private_name);
@@ -237,30 +222,20 @@ static MsString export_message(const ImportView *view, uint32_t target) {
   MsSpan elsewhere = {0};
   const MsSpan stem = trim_suffix(after_last_slash(view->path), ".ms");
   if (private_name) {
-    ms_strbuild_append_text(&text, "; it is declared in ");
-    ms_strbuild_append(&text, view->path);
-    ms_strbuild_append_text(&text, " but not exported, so write 'export' before its declaration");
+    ms_check_appendf(view->program, &text, "; it is declared in %S but not exported, so write 'export' before its declaration", view->path);
   } else if (ms_span_equal(stem, view->name) && exports.len != 0) {
-    ms_strbuild_append_text(&text, "; ");
-    ms_strbuild_append(&text, view->path);
-    ms_strbuild_append_text(&text, " is that module, and namespace imports are unsupported, so import what it exports by name: ");
+    ms_check_appendf(view->program, &text, "; %S is that module, and namespace imports are unsupported, so import what it exports by name: ", view->path);
     ms_suggest_list(&text, &exports, 12);
   } else if (!ms_suggest_did_you_mean(&text, view->name, &exports)) {
     if (exported_elsewhere(view->program, view->name, &modules, &elsewhere)) {
       ms_strbuild_append_text(&text, "; another standard module exports it, so replace this import with: ");
       append_statement(&text, view->name, elsewhere);
     } else if (exports.len == 0) {
-      ms_strbuild_append_text(&text, "; ");
-      ms_strbuild_append(&text, view->path);
-      ms_strbuild_append_text(&text, " exports nothing; namespace imports are unsupported, so import individual exported declarations");
+      ms_check_appendf(view->program, &text, "; %S exports nothing; namespace imports are unsupported, so import individual exported declarations", view->path);
     } else {
-      ms_strbuild_append_text(&text, "; ");
-      ms_strbuild_append(&text, view->path);
-      ms_strbuild_append_text(&text, " exports: ");
+      ms_check_appendf(view->program, &text, "; %S exports: ", view->path);
       ms_suggest_list(&text, &exports, 12);
-      ms_strbuild_append_text(&text, "; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from \"");
-      ms_strbuild_append(&text, view->path);
-      ms_strbuild_append_text(&text, "\"'");
+      ms_check_appendf(view->program, &text, "; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from \"%S\"'", view->path);
     }
   }
   ms_span_list_free(&exports);
@@ -287,13 +262,9 @@ static MsPos name_end(const MsImport *import, MsSpan name) {
 
 static void report_redundant(const ImportView *view, uint32_t index, MsSpan source) {
   MsCheckProgram *program = view->program;
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "redundant prelude import ");
-  ms_strbuild_append(&text, view->name);
-  ms_strbuild_append_text(&text, "; remove ");
-  ms_strbuild_append(&text, view->name);
-  ms_strbuild_append_text(&text, " from this import and use its prelude declaration directly");
-  ms_check_report(program, view->module, view->import->name_pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+  ms_check_reportf(program, view->module, view->import->name_pos, MS_CHECK_RESOLUTION,
+                   "redundant prelude import %S; remove %S from this import and use its prelude declaration directly",
+                   view->name, view->name);
   ms_check_attach_end(program, name_end(view->import, view->name));
   MsImportFix fix = {0};
   if (ms_import_fix(&program->arena, program->modules.ptr[view->module].tree, index, source, &fix)) {

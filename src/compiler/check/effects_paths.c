@@ -1,6 +1,6 @@
 /* compiler/check/effects_paths.c: the shortest chain from a callable to the one that declares an effect. */
 #include "base/sort.h"
-#include "compiler/check/effects_graph.h"
+#include "compiler/check/check_internal.h"
 
 static int64_t compare_by_label(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   const MsReachGraph *graph = (const MsReachGraph *)(void *)env;

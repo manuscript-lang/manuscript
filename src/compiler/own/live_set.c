@@ -1,5 +1,5 @@
 /* compiler/own/live_set.c: the live place set, an array sorted by binding. */
-#include "compiler/own/live_set.h"
+#include "compiler/own/own_internal.h"
 
 MsLiveSet ms_live_clone(const MsLiveSet *set) {
   MsLiveSet copy = {0};

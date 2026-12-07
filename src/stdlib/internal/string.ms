@@ -25,8 +25,6 @@ export extern fn msrt_string_trim_chars(
 	from_end Bool,
 ) String
 
-export extern fn msstd_unicode_in_category(value Int, category String) Bool
-
 export extern fn msstd_regex_compile(pattern String) Regex!
 
 export extern fn msstd_regex_find_span(re Regex, text String) List[Int]?

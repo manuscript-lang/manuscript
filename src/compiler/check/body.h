@@ -12,7 +12,7 @@
 #ifndef MS_COMPILER_CHECK_BODY_H
 #define MS_COMPILER_CHECK_BODY_H
 
-#include "compiler/check/facts_build.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/resolve_internal.h"
 
 typedef struct MsLocal {

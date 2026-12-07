@@ -9,7 +9,7 @@
 #include "compiler/syntax/walk.h"
 
 #include <string.h>
-#include "compiler/check/instantiate.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/methods.h"
 #include "compiler/syntax/parse.h"
 
@@ -229,34 +229,29 @@ static bool report_shape_mismatch(Body *body, const Target *target, const MsExpr
   if (!mentions_vars(types, param, &target->vars) || body_is_none_name(body, value) || holds_invalid(types, actual, 6)) {
     return false;
   }
-  MsStrBuild text = ms_strbuild_new();
-  if (is_function(types, param) && is_function(types, actual) &&
-      ms_ty_param_count(types, param) == ms_ty_param_count(types, actual) &&
-      ms_ty_is(types, ms_ty_result(types, param), MS_BUILTIN_Result) &&
-      head_differs(types, ms_ty_result(types, param), ms_ty_result(types, actual))) {
-    const MsTy wanted = ms_ty_result(types, param);
-    ms_strbuild_append_text(&text, "the callback returns ");
-    ms_ty_show(&text, body->program->names, types, ms_ty_result(types, actual));
-    ms_strbuild_append_text(&text, ", but this parameter needs a function returning ");
-    ms_ty_show(&text, body->program->names, types, wanted);
-    if (ms_ty_is(types, wanted, MS_BUILTIN_Result)) {
-      ms_strbuild_append_text(&text, "; a Result-returning callback reports failure as a value, so wrap the value in ok(...), "
-                                     "e.g. () => ok(value)");
-    }
-  } else if (!is_function(types, param) && !ms_ty_is(types, param, MS_BUILTIN_Nullable) && head_differs(types, param, actual) && !is_function(types, actual)) {
-    ms_strbuild_append_text(&text, "expected ");
-    ms_ty_show(&text, body->program->names, types, param);
-    ms_strbuild_append_text(&text, ", found ");
-    ms_ty_show(&text, body->program->names, types, actual);
-    ms_strbuild_append_text(&text, "; the argument must be a ");
-    ms_ty_show(&text, body->program->names, types, param);
-    ms_strbuild_append_text(&text, ", and the type variables are inferred from it");
-  } else {
-    ms_strbuild_free(&text);
+  const bool fn_res = is_function(types, param) && is_function(types, actual) &&
+                      ms_ty_param_count(types, param) == ms_ty_param_count(types, actual) &&
+                      ms_ty_is(types, ms_ty_result(types, param), MS_BUILTIN_Result) &&
+                      head_differs(types, ms_ty_result(types, param), ms_ty_result(types, actual));
+  const bool bad_shape = !fn_res && !is_function(types, param) && !ms_ty_is(types, param, MS_BUILTIN_Nullable) &&
+                         head_differs(types, param, actual) && !is_function(types, actual);
+  if (!fn_res && !bad_shape) {
     return false;
   }
   if (body_reports(body) && !body->quiet) {
-    ms_check_report(body->program, body->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    if (fn_res) {
+      const MsTy wanted = ms_ty_result(types, param);
+      ms_check_reportf(body->program, body->module, value->pos, MS_CHECK_TYPE,
+                       "the callback returns %T, but this parameter needs a function returning %T%s",
+                       ms_ty_result(types, actual), wanted,
+                       ms_ty_is(types, wanted, MS_BUILTIN_Result)
+                           ? "; a Result-returning callback reports failure as a value, so wrap the value in ok(...), e.g. () => ok(value)"
+                           : "");
+    } else {
+      ms_check_reportf(body->program, body->module, value->pos, MS_CHECK_TYPE,
+                       "expected %T, found %T; the argument must be a %T, and the type variables are inferred from it",
+                       param, actual, param);
+    }
     const MsExpr *result = value->kind == MS_E_LAMBDA && value->u.lambda.body.len == 1 &&
                                    (value->u.lambda.body.ptr[0]->kind == MS_S_CALL || value->u.lambda.body.ptr[0]->kind == MS_S_RETURN)
                                ? value->u.lambda.body.ptr[0]->u.expr
@@ -266,13 +261,10 @@ static bool report_shape_mismatch(Body *body, const Target *target, const MsExpr
     if (result != NULL && is_function(types, param) && ms_ty_is(types, ms_ty_result(types, param), MS_BUILTIN_Result) &&
         result->end.offset > from.offset && result->end.offset <= source.len) {
       MsStrBuild fix = ms_strbuild_new(); /* wrap the callback's value: it reports failure as a value */
-      ms_strbuild_append_text(&fix, "ok(");
-      ms_strbuild_append(&fix, ms_span_of(source.ptr + from.offset, result->end.offset - from.offset));
-      ms_strbuild_append_text(&fix, ")");
+      ms_check_appendf(body->program, &fix, "ok(%S)",
+                       ms_span_of(source.ptr + from.offset, result->end.offset - from.offset));
       ms_check_attach_fix(body->program, from, result->end, ms_strbuild_finish(&fix));
     }
-  } else {
-    ms_strbuild_free(&text);
   }
   return true;
 }
@@ -579,11 +571,9 @@ static void report_uninferred(Body *body, const MsExpr *call, const Target *targ
     return;
   }
   for (size_t index = 0; index < instance->unbound.len; index++) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "cannot infer constructor type argument ");
-    ms_strbuild_append(&text, ms_names_span(body->program->names, ms_ty_row(&body->program->types, instance->unbound.ptr[index])->name));
-    ms_strbuild_append_text(&text, "; write the type arguments, e.g. Box[Int](...), or annotate the binding");
-    ms_check_report(body->program, body->module, call->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+                     "cannot infer constructor type argument %N; write the type arguments, e.g. Box[Int](...), or annotate the binding",
+                     ms_ty_row(&body->program->types, instance->unbound.ptr[index])->name);
   }
 }
 
@@ -785,9 +775,7 @@ static bool report_builtin_constructor(Body *body, const MsExpr *call) {
     const MsCheckDiag *diag = &body->program->diagnostics.ptr[index];
     const MsSpan message = ms_string_span(&diag->message);
     MsStrBuild reused = ms_strbuild_new();
-    ms_strbuild_append_text(&reused, "duplicate or intrinsic name ");
-    ms_strbuild_append(&reused, name);
-    ms_strbuild_append_text(&reused, ";");
+    ms_check_appendf(body->program, &reused, "duplicate or intrinsic name %S;", name);
     const bool match = diag->module == body->module && ms_span_starts_with(message, ms_strbuild_span(&reused));
     ms_strbuild_free(&reused);
     if (match) {
@@ -795,19 +783,16 @@ static bool report_builtin_constructor(Body *body, const MsExpr *call) {
     }
   }
   if (body_reports(body) && !body->quiet) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "this type has no source constructor: ");
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, " is built in; write a literal or call a standard function that returns it");
-    if (ms_span_is_text(name, "String")) {
-      ms_strbuild_append_text(&text, "; make text with interpolation f\"{value}\" or value.to_string()");
-    } else if (ms_span_is_text(name, "Int")) {
-      ms_strbuild_append_text(&text, "; parse text with text.parse_int() (Int?); Float has truncate_to_int()");
-    } else if (ms_span_is_text(name, "Float")) {
-      ms_strbuild_append_text(&text, "; convert an Int with value.to_float(); parse text with parse_float (import parse_float "
-                                     "from \"@std/math/math.ms\")");
-    }
-    ms_check_report(body->program, body->module, call->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    const char *extra = ms_span_is_text(name, "String")
+                          ? "; make text with interpolation f\"{value}\" or value.to_string()"
+                          : ms_span_is_text(name, "Int")
+                                ? "; parse text with text.parse_int() (Int?); Float has truncate_to_int()"
+                                : ms_span_is_text(name, "Float")
+                                      ? "; convert an Int with value.to_float(); parse text with parse_float (import parse_float from \"@std/math/math.ms\")"
+                                      : "";
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+                     "this type has no source constructor: %S is built in; write a literal or call a standard function that returns it%s",
+                     name, extra);
   }
   return true;
 }
@@ -820,17 +805,9 @@ static void report_not_callable(Body *body, const MsExpr *call, const Target *ta
   if (!body_reports(body) || body->quiet) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  if (target->name.len != 0) {
-    ms_strbuild_append(&text, target->name);
-    ms_strbuild_append_text(&text, " is not a function");
-  } else {
-    ms_strbuild_append_text(&text, "callee is not a function");
-  }
-  ms_strbuild_append_text(&text, " (it has type ");
-  ms_ty_show(&text, body->program->names, &body->program->types, target->sig);
-  ms_strbuild_append_text(&text, "); only functions and methods can be called, so remove the (...) or call a function instead");
-  ms_check_report(body->program, body->module, call->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+                   "%S is not a function (it has type %T); only functions and methods can be called, so remove the (...) or call a function instead",
+                   target->name.len != 0 ? target->name : ms_span_of_text("callee"), target->sig);
 }
 
 /* `I(value)` where I is an interface: the value already passes wherever I is expected. Reports and answers true. */
@@ -848,14 +825,9 @@ static bool report_interface_build(Body *body, const MsExpr *call, const Target 
     if (def != NULL && target->explicit_args.len == def->variables.len && def->variables.len != 0) {
       shown = ms_ty_subst(types, target->nominal, def->variables.ptr, target->explicit_args.ptr, def->variables.len);
     }
-    MsStrBuild text = ms_strbuild_new();
-    ms_ty_show(&text, body->program->names, types, shown);
-    ms_strbuild_append_text(&text, " is an interface and cannot be constructed; a type whose methods match ");
-    ms_ty_show(&text, body->program->names, types, shown);
-    ms_strbuild_append_text(&text, " passes wherever ");
-    ms_ty_show(&text, body->program->names, types, shown);
-    ms_strbuild_append_text(&text, " is expected, so pass the value directly");
-    ms_check_report(body->program, body->module, call->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+                     "%T is an interface and cannot be constructed; a type whose methods match %T passes wherever %T is expected, so pass the value directly",
+                     shown, shown, shown);
   }
   return true;
 }
@@ -873,12 +845,9 @@ static bool report_constant_call(Body *body, const MsExpr *call) {
     (void)body_expr(body, call->u.call.args.ptr[index].value, MS_TY_NONE);
   }
   if (body_reports(body) && !body->quiet) {
-    MsStrBuild text = ms_strbuild_new();
-    const MsSpan name = ms_names_span(body->program->names, callee->u.sym);
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, " is a constant, not a function; remove the parentheses and write ");
-    ms_strbuild_append(&text, name);
-    ms_check_report(body->program, body->module, call->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+                     "%N is a constant, not a function; remove the parentheses and write %N",
+                     callee->u.sym, callee->u.sym);
   }
   return true;
 }
@@ -896,10 +865,10 @@ static bool report_optional_some(Body *body, const MsExpr *call, const Target *t
     (void)body_expr(body, call->u.call.args.ptr[index].value, MS_TY_NONE);
   }
   if (body_reports(body) && !body->quiet) {
-    ms_check_report(body->program, body->module, call->pos, MS_CHECK_TYPE,
-                    ms_string_static(ms_span_of_text("there is no some(...); a plain value converts where a T? is "
-                                                     "expected, so pass it directly, or annotate the binding, e.g. "
-                                                     "x Int? := 5")));
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+                     "there is no some(...); a plain value converts where a T? is "
+                     "expected, so pass it directly, or annotate the binding, e.g. "
+                     "x Int? := 5");
   }
   return true;
 }

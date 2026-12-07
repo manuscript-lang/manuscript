@@ -1,11 +1,10 @@
 /* compiler/own/scopes.c: see scopes.h. */
-#include "compiler/own/scopes.h"
+#include "compiler/own/own_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #include "compiler/check/properties.h"
-#include "compiler/own/bind.h"
 #include "compiler/syntax/walk.h"
 
 typedef struct Collect {

@@ -5,7 +5,7 @@
  * import names the graph module the loader resolved. An import binds to the exported symbol of that name; an
  * import that does not resolve binds to symbol 0 so later passes do not report it a second time. */
 #include "base/message.h"
-#include "compiler/check/lazy_std.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/program.h"
 #include "compiler/check/std_cache.h"
 #include "compiler/syntax/parse.h"
@@ -196,24 +196,17 @@ static bool import_target(MsCheckProgram *program, uint32_t module, uint32_t ind
 
 /* A second import of a name this module already imported. */
 static void report_collision(MsCheckProgram *program, uint32_t module, const MsImport *import, MsSymbolId earlier) {
-  const MsSpan name = ms_names_span(program->names, import->local);
-  MsStrBuild text = ms_strbuild_new();
-  if (earlier != 0 && !ms_check_is_prelude_symbol(program, &program->symbols.ptr[earlier])) {
-    ms_strbuild_append_text(&text, "import ");
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, " collides with another ");
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, " in this module; rename one with 'import ");
-    ms_strbuild_append(&text, ms_names_span(program->names, import->name));
-    ms_strbuild_append_text(&text, " as other_name from ...'");
-  } else {
-    ms_strbuild_append_text(&text, "duplicate or intrinsic name ");
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, "; this name is already declared, imported, or built in, so rename one of them");
-  }
   const uint8_t stage = program->stage;
   program->stage = MS_STAGE_DECLARATIONS;
-  ms_check_report(program, module, import->local_pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+  if (earlier != 0 && !ms_check_is_prelude_symbol(program, &program->symbols.ptr[earlier])) {
+    ms_check_reportf(program, module, import->local_pos, MS_CHECK_RESOLUTION,
+                     "import %N collides with another %N in this module; rename one with 'import %N as other_name from ...'",
+                     import->local, import->local, import->name);
+  } else {
+    ms_check_reportf(program, module, import->local_pos, MS_CHECK_RESOLUTION,
+                     "duplicate or intrinsic name %N; this name is already declared, imported, or built in, so rename one of them",
+                     import->local);
+  }
   program->stage = stage;
 }
 

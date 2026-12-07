@@ -5,15 +5,15 @@
 
 #include "base/string.h"
 
-/* ms-op: msrt_float_compare fcompare */
-/* ms-op: msrt_int_compare icompare */
-/* ms-op: msrt_float_is_nan fis_nan */
-/* ms-op: msrt_float_is_finite fis_finite */
 /* ms-op: msrt_float_from_bits bits_float */
 /* ms-op: msrt_float_to_bits float_bits */
 /* ms-op: msrt_float32_from_bits float32_bits_float */
 /* ms-op: msrt_float32_to_bits float32_bits */
 /* ms-op: msrt_float_truncate_to_int ftruncate_int */
+/* ms-op: msstd_math_ceil fceil */
+/* ms-op: msstd_math_floor ffloor */
+/* ms-op: msstd_math_sqrt fsqrt */
+/* ms-op: msstd_math_truncate ftrunc */
 /* ms-sig: msrt_float_to_float32(v: f64, out: *mut f32) -> u8 @end */
 uint8_t msrt_float_to_float32(double v, float *out);
 /* ms-sig: msrt_float_to_precision(v: f64, digits: i64, out: *mut StrVal) @end */

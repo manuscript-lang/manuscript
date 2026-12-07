@@ -1,36 +1,11 @@
 import (
-	BigInt,
-	BinaryFloatParts,
-	FloatParts,
-	WideProduct,
-	WordDifference,
-	WordDivision,
-	WordSum
-) from "@std/math/math.ms"
+	Ptr from "@std/c.ms",
+	BigInt from "@std/math/math.ms",
+)
 
-export extern fn msstd_math_add_with_carry(left, right UInt64, carry Bool) WordSum
-
-export extern fn msstd_math_subtract_with_borrow(
-	left,
-	right UInt64,
-	borrow Bool,
-) WordDifference
-
-export extern fn msstd_math_multiply_wide(left, right UInt64) WideProduct
-
-export extern fn msstd_math_divide_wide(high, low, divisor UInt64) WordDivision!
-
-export extern fn msstd_math_remainder_wide(high, low, divisor UInt64) UInt64!
-
-export extern fn msstd_math_frexp(value Float) BinaryFloatParts
-
-export extern fn msstd_math_ldexp(fraction Float, exponent Int) Float
-
-export extern fn msstd_math_modf(value Float) FloatParts
+export extern fn ms_wide_divide(high, low, divisor UInt64, remainder Ptr[UInt64]) UInt64
 
 export extern fn msstd_bigint_inverse_mod(value, modulus BigInt) BigInt?
-
-export extern fn msstd_math_sign_bit(value Float) Bool
 
 export extern fn msstd_bigint_gcd(value, other BigInt) BigInt
 
@@ -44,15 +19,9 @@ export extern fn msstd_math_ceil(value Float) Float
 
 export extern fn msstd_math_floor(value Float) Float
 
-export extern fn msstd_math_round(value Float) Float
-
 export extern fn msstd_math_sqrt(value Float) Float
 
 export extern fn msstd_math_truncate(value Float) Float
-
-export extern fn msstd_math_is_integer(value Float) Bool
-
-export extern fn msstd_math_is_safe_integer(value Float) Bool
 
 export extern fn msrt_bits_bit_and(left, right Int) Int
 

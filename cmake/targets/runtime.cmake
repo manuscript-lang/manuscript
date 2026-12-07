@@ -32,14 +32,22 @@ list(TRANSFORM ms_core_hot PREPEND "${CMAKE_SOURCE_DIR}/src/runtime/core/")
 set_target_properties(ms_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP)
 set_source_files_properties(${ms_core_hot} PROPERTIES UNITY_GROUP scheduling)
 
+# Embedded Unicode 17.0.0 property/case/normalization blob (src/runtime/core/ucd.bin).
+set(ucd_c ${MS_GEN}/ucd.c)
+add_custom_command(
+  OUTPUT ${ucd_c}
+  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_SOURCE_DIR}/src/runtime/core/ucd.bin -DOUTPUT=${ucd_c} -DSYMBOL=ms_ucd
+          -P ${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake
+  DEPENDS ${CMAKE_SOURCE_DIR}/src/runtime/core/ucd.bin ${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake
+  COMMENT "Embedding ucd.bin")
+
 # Value natives of the runtime core: strings, bytes, lists, maps, numbers and text formatting.
 ms_library(ms_values runtime/core
   SOURCES
     bytes.c bytes_text.c index_fault.c list.c list_derive.c list_edit.c list_fault.c
-    map.c num.c num_sized.c num_text.c set.c slot.c sort.c sort_ints.c string_case.c
+    map.c num.c num_text.c set.c slot.c sort.c sort_ints.c string_case.c
     string_cut.c string_lists.c string_join.c string_make.c string_normalize.c string_quote.c string_query.c
-    string_split.c unicode_case_tables.c unicode_norm_index.c unicode_norm_leaf.c unicode_norm_pool.c
-    unicode_norm_records.c
+    string_split.c ${ucd_c}
   LINK ms_base)
 
 # The process entry: msrt_start, the arguments, the exit and stop hooks.
@@ -53,13 +61,12 @@ ms_library(ms_entry runtime/entry
 ms_library(ms_std_text runtime/std
   SOURCES
     regex_abi.c regex_engine.c regex_replace.c regex_scan.c regex_screen.c regex_text.c shape_equal.c shape_text.c
-    unicode.c unicode_width.c
   LINK ms_base ms_values pcre2)
 
 # @std/data: json (scanner, document handle, tree builder, writer), checksum (zlib), encoding, html and archive.
 ms_library(ms_std_data runtime/std
   SOURCES
-    json_doc.c json_scalar.c json_scan.c json_tree.c json_write.c shape_json_write.c shape_json_read.c checksum.c
+    json_doc.c json_scalar.c json_scan.c json_tree.c json_write.c shape_json_write.c shape_json_read.c
     encoding.c archive.c archive_tar.c
     archive_zip.c
   LINK ms_base ms_values ms_std_text ms_std_compress zlib)
@@ -78,11 +85,6 @@ ms_library(ms_std_time runtime/std
     time.c time_civil.c time_clock.c time_system.c time_text.c time_zone.c ${tzdata_c}
   LINK ms_base)
 
-# @std/math: libm functions and the wide-word helpers.
-ms_library(ms_std_math runtime/std
-  SOURCES
-    stdmath.c
-  LINK ms_base m)
 
 # @std/random: operating system entropy through libcrypto, and the version-7 UUID stamp sequence.
 ms_library(ms_std_random runtime/std
@@ -186,7 +188,7 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
-  ms_std_time ms_std_math ms_std_random ms_std_compress ms_std_crypto ms_std_path ms_std_bignum ms_std_system
+  ms_std_time m ms_std_random ms_std_compress ms_std_crypto ms_std_path ms_std_bignum ms_std_system
   ms_std_net ms_std_sockets ms_std_ws ms_std_process ms_std_fs)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.

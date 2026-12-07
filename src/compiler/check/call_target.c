@@ -7,9 +7,8 @@
 #include "compiler/check/call_internal.h"
 
 #include <string.h>
-#include "compiler/check/instantiate.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/methods.h"
-#include "compiler/check/suggest.h"
 #include "compiler/syntax/parse.h"
 
 void body_target_free(Target *target) {
@@ -312,13 +311,8 @@ static bool report_ambiguous(Body *body, const MsExpr *callee, MsTy receiver, co
   if (fitting < 2 || !body_reports(body) || body->quiet) {
     return fitting >= 2;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "ambiguous member ");
-  ms_strbuild_append(&text, ms_names_span(body->program->names, callee->u.member.name));
-  ms_strbuild_append_text(&text, " on ");
-  ms_ty_show(&text, body->program->names, &body->program->types, receiver);
-  ms_strbuild_append_text(&text, "; more than one method provides it");
-  ms_check_report(body->program, body->module, callee->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+  ms_check_reportf(body->program, body->module, callee->pos, MS_CHECK_RESOLUTION,
+                   "ambiguous member %N on %T; more than one method provides it", callee->u.member.name, receiver);
   return true;
 }
 
