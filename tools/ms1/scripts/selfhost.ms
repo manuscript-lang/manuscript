@@ -5,8 +5,8 @@
 // ms: allow_effect std.process.run
 // ms: allow_effect std.system.read
 
-// The self-hosted compiler's build tree, shared by `make ms1`, `make ms2`,
-// `make bootstrap` and tools/selfhost-check.ms (no CMake target: run them with `ms run`). The distribution archive of the C ms
+// The self-hosted compiler's build tree, shared by `ms run tools/ms1/scripts/ms1.ms`,
+// `tools/ms1/scripts/bootstrap.ms` and tools/ms1/scripts/selfhost-check.ms (run them by hand with `ms run`). The distribution archive of the C ms
 // (`cmake --build --preset ci --target dist`) is unpacked into PREFIX, and the
 // compilers are built into PREFIX/bin beside it, so each finds the runtime archives,
 // the LLVM and Cranelift libraries and lld under PREFIX/lib/ms without environment
@@ -24,8 +24,8 @@ import (
 	exe, file_sha256, note, run_program from "./lib.ms",
 )
 
-// Where the distribution archive is unpacked: the prefix tools/bootstrap.ms and
-// ms1's layout search already know.
+// Where the distribution archive is unpacked: the prefix tools/ms1/scripts/bootstrap.ms
+// and ms1's layout search already know.
 export fn prefix(root String) String {
 	return f"{root}/.artifacts/bootstrap/ms"
 }
