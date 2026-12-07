@@ -1,4 +1,4 @@
-Usage: ms test <file.ms|ms.toml> [more.ms ...] [--json] [--filter text] [--timeout duration] [--build-type level] [-- program arguments]
+Usage: ms test <file.ms|ms.toml> [more.ms ...] [--json] [--filter text] [--timeout duration] [--build-type level] [--watch] [-- program arguments]
 
 Build and execute test blocks in the module and its imported modules.
 More .ms files after the first build into the same executable and run in one invocation. Files run at once, each in its own promise; a file's tests run in order, and a fault ends its file.
@@ -8,7 +8,7 @@ Arguments after -- are passed to the test executable; its exit status is returne
 Builds link with the linker bundled in ms on every platform; no C compiler or SDK is needed.
 
 Options:
-  --json              Emit one versioned result; stdout is captured, stderr stays live
+  --json              Emit one versioned result; stdout is captured, stderr stays live (no --watch)
   --filter <text>      Run only tests whose module::name contains text
   --timeout <duration> Fail a test that runs longer (default 60s; 0 disables)
   --test <full-name>   Select exact module::name (repeatable)
@@ -22,6 +22,7 @@ Options:
   --runs <count>       Cases per property test from @std/test/property.ms (default 100)
   --seed <seed>        Start property tests at this integer seed to replay a failure
   --fuzz <duration>    Run each property for this long, with fresh seeds, instead of a fixed case count; disables the default --timeout
+  --watch              Rebuild and rerun after each saved source change
   --build-type <level>  Debug, Release, or MinSizeRel (case-insensitive)
   --link <file>         Link an object or static library that defines `extern fn` symbols (repeatable)
   --static              Linux: link a static musl executable instead of the system glibc
