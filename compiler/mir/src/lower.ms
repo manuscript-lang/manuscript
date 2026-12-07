@@ -333,7 +333,7 @@ import (
 	nullable_inner,
 	struct_idx from "@hir/types.ms",
 	described_natives from "@natives/described.ms",
-	DropSite, FnOwnFacts, OwnResult from "@own/facts.ms",
+	DropSite, FnOwnFacts, OwnResult, is_copy_type from "@own/facts.ms",
 	Span, span_none from "@syntax/span.ms",
 )
 
@@ -399,6 +399,12 @@ type LowerFn {
 	// `HK_FIELD_GET` nodes that move a non-copy field out of a fresh struct temporary.
 	temp_field_moves Set[UInt32] = Set[UInt32]()
 	func_ret_borrow Bool = false
+	// The parameters the callee only borrows (not `move`): a `&` result that hands one
+	// of their errors on gives the caller a copy.
+	borrowed_params Set[UInt32] = Set[UInt32]()
+	// Set while the drops of the scope's locals run: a close that fails there is the
+	// function's close error. A temporary's close that fails faults.
+	records_close_errors Bool = false
 	// Place tree from `compiler/flow` (indices `0..locals` have parent `PLACE_NONE`).
 	place_parent List[UInt32] = []
 	place_field List[UInt32] = []
@@ -1465,6 +1471,8 @@ fn var LowerFn.emit_drops_for(
 	} else {
 		Set[UInt32]()
 	}
+	prev_records := self.records_close_errors
+	self.records_close_errors = not is_overwrite
 
 	for site in sites {
 		if bound.contains(site.local_id) { continue }
@@ -1477,6 +1485,8 @@ fn var LowerFn.emit_drops_for(
 			run_closes: run_closes,
 		)
 	}
+
+	self.records_close_errors = prev_records
 }
 
 // The locals the patterns of the arms of `match` `node` bind.
@@ -2640,9 +2650,11 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 					rhs = hir.lhs(rhs)
 				}
 
+				// A copied scalar leaves its record whole.
 				p := self.place_of_expr(hir, rhs)
 				if (
 					p != null
+					and not is_copy_type(hir.ty(rhs))
 					and p.to_int() < self.place_parent.length()
 					and self.place_parent[p.to_int()] != PLACE_NONE
 				) {
@@ -2734,6 +2746,9 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 			}
 		}
 
+		if self.func_ret_borrow and expr != HIR_NONE and val != MIR_NONE {
+			val = self.own_borrowed_error(hir, expr, val, span.clone())
+		}
 		self.release_temps(hir, 0, 0, span.clone())
 
 		if self.drops_enabled {
@@ -3523,6 +3538,65 @@ fn var LowerFn.record_close_result(
 	return true
 }
 
+// A `&` result's error belongs to the caller, who drops it with the result. When the
+// result hands on the error of a parameter the function only borrows (`error(cause)`,
+// or the whole `source` result), the error is copied for the caller; the success stays
+// the borrow it is.
+fn var LowerFn.own_borrowed_error(
+	hir HirModule,
+	expr,
+	val UInt32,
+	move span Span,
+) UInt32 {
+	rty := hir.ty(expr)
+	if not mir_is_result(rty) { return val }
+
+	ri := (rty - MIR_TY_RESULT_BASE).to_int()
+	if ri >= hir.result_errs.length() { return val }
+
+	err_ty := hir.result_errs[ri]
+	if (
+		err_ty < MIR_TY_STRUCT_BASE
+		and err_ty != MIR_TY_STRING
+		and not mir_is_bytes(err_ty)
+	) {
+		return val
+	}
+
+	source := if hir.tag(
+		expr
+	) == HK_RES_ERR { hir.lhs(expr) } else { expr }
+	place := self.place_of_expr(hir, source)
+	if place == null { return val }
+
+	root := self.place_root(place)
+	if not self.borrowed_params.contains(
+		root
+	) { return val }
+
+	loc := self.func.add_local(rty)
+	is_ok := self.func.emit(self.cur, MOP_RES_IS_OK, TY_BOOL, val, 0, span.clone())
+	ok_bb := self.func.new_block()
+	err_bb := self.func.new_block()
+	done_bb := self.func.new_block()
+	bex := self.func.push_extra(ok_bb)
+	_be := self.func.push_extra(err_bb)
+	self.func.terminate(self.cur, MOP_BRIF, is_ok, bex, span.clone())
+	self.cur = ok_bb
+
+	_so := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, loc, val, span.clone())
+	self.func.terminate(self.cur, MOP_JMP, done_bb, 0, span.clone())
+	self.cur = err_bb
+
+	ev := self.func.emit(self.cur, MOP_RES_UNWRAP_ERR, err_ty, val, 0, span.clone())
+	own := self.func.emit(self.cur, MOP_VALUE_COPY, err_ty, ev, 0, span.clone())
+	re := self.func.emit(self.cur, MOP_RES_ERR, rty, own, 0, span.clone())
+	_se := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, loc, re, span.clone())
+	self.func.terminate(self.cur, MOP_JMP, done_bb, 0, span.clone())
+	self.cur = done_bb
+	return self.func.emit(self.cur, MOP_LOCAL_LOAD, rty, loc, 0, span)
+}
+
 fn var LowerFn.emit_ret_with_close_err(val UInt32, move span Span) Void {
 	if (
 		(
@@ -3714,7 +3788,18 @@ fn var LowerFn.emit_close_direct_temp(
 		)
 	}
 
-	if cret_ty != TY_VOID {
+	// A close that fails in a function that returns a result is the function's close
+	// error, which a pending error outranks (`record_close_result`), as it is for the
+	// scope-end closes the checker lowers; only a function that cannot return it
+	// faults.
+	recorded := (
+		cret_ty != TY_VOID
+		and self.records_close_errors
+		and self.unwind_close_cont == MIR_NONE
+		and self.record_close_result(hir, cret_ty, cres, span.clone())
+	)
+
+	if cret_ty != TY_VOID and not recorded {
 		rloc := self.func.add_local(cret_ty)
 		_sr := self.func.emit(
 			self.cur,
@@ -7573,6 +7658,11 @@ fn lower_one_func(
 		err_only_locals: facts.err_only_locals.clone(),
 		func_ret_borrow: f.ret_borrow,
 	)
+	for pi in 0..f.param_types.length() {
+		if pi >= f.param_modes.length() or f.param_modes[pi] != 1 {
+			lf.borrowed_params.add(pi.to_uint32() or 0)
+		}
+	}
 	for n in facts.temp_nodes {
 		lf.temp_nodes.add(n)
 	}
