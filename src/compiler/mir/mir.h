@@ -11,6 +11,8 @@
 #ifndef MS_COMPILER_MIR_MIR_H
 #define MS_COMPILER_MIR_MIR_H
 
+#include <stdatomic.h>
+
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/list.h"
@@ -58,13 +60,14 @@ typedef enum MirTyKind {
 typedef enum MirObjClass { MIR_OBJ_HANDLE = 0, MIR_OBJ_COLLECTION, MIR_OBJ_VALUE } MirObjClass;
 
 typedef struct MirTyData {
-  uint8_t kind;      /* a MirTyKind */
-  uint8_t obj_class; /* MK_OBJ: a MirObjClass */
-  bool ret_borrowed; /* MK_FN: the function returns a `&` view rather than an owned value */
-  uint32_t id;       /* MK_TYPE, MK_ALT, MK_IFACE */
-  MirTy elem;        /* MK_LIST, MK_OPT; the result of MK_FN */
-  MsName name;       /* MK_OBJ: the runtime's name */
-  const MirTy *args; /* MK_OBJ, MK_FN: in the module arena */
+  uint8_t kind;             /* a MirTyKind */
+  uint8_t obj_class;        /* MK_OBJ: a MirObjClass */
+  bool ret_borrowed;        /* MK_FN: the function returns a `&` view rather than an owned value */
+  _Atomic uint8_t drop_cache; /* 0 = unknown, 1 = no drop, 2 = needs drop */
+  uint32_t id;              /* MK_TYPE, MK_ALT, MK_IFACE */
+  MirTy elem;               /* MK_LIST, MK_OPT; the result of MK_FN */
+  MsName name;              /* MK_OBJ: the runtime's name */
+  const MirTy *args;        /* MK_OBJ, MK_FN: in the module arena */
   uint32_t nargs;
   uint64_t owned;
 } MirTyData;
@@ -503,6 +506,7 @@ typedef struct MirModule {
   uint32_t entry; /* function id or MIR_NONE */
   uint32_t inline_base; /* instruction count up to which the optimiser inlines a callee; set by mir_optimize; 0 for the default */
   uint32_t close; /* the `fn(move T) -> int` that kind-1 `scope.own` owners close with, or MIR_NONE */
+  bool drops_cached; /* true once type_defs and alts are populated, so mir_needs_drop may memoize declaration types */
   /* Declaration index by name id, MIR_NONE where the name declares nothing; the first declaration wins. */
   MirIdList by_func, by_type, by_extern;
 } MirModule;

@@ -25,6 +25,7 @@ static bool verified(const MirModule *module, const char *pass, MsStrBuild *erro
 }
 
 bool mir_pipeline_prepare(MirModule *module, const MirPipelineOptions *options, MsStrBuild *error) {
+  module->drops_cached = true;
   (void)mir_depth_mark(module);
   return mir_elaborate(module, error) && (!options->verify || verified(module, "elaborate", error));
 }
