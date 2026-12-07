@@ -3158,7 +3158,14 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	self.clock += 1
 
 	tag := self.hir.tag(id)
-	if (tag == HK_FIELD_GET or tag == HK_LIST_GET) and move_target {
+
+	// A slot the compiler shifts on purpose (`insert`, `prepend`) is moved out of the
+	// list and refilled by the same statement.
+	if (
+		(tag == HK_FIELD_GET or tag == HK_LIST_GET)
+		and move_target
+		and not self.hir.raw_list_gets.contains(id)
+	) {
 		self.field_handed_on(id)
 	}
 

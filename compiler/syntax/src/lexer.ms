@@ -1268,6 +1268,21 @@ export fn lex_ends_open(source String) Bool {
 	return r.open_at_end
 }
 
+// Whether `source` cannot be lexed at all: it starts with a byte-order mark or is not
+// UTF-8. Its one diagnostic is the whole story; recovering past it only adds noise.
+export fn unlexable_source(source String) Bool {
+	bytes := source.view_bytes()
+	return (
+		(
+			bytes.length() >= 3
+			and bytes.get(0) == 239
+			and bytes.get(1) == 187
+			and bytes.get(2) == 191
+		)
+		or utf8_invalid_at(bytes) < bytes.length()
+	)
+}
+
 fn lex_run(
 	file UInt32,
 	source String,
