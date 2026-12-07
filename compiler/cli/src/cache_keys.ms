@@ -246,6 +246,7 @@ fn push_func(var b BytesBuilder, f MirFunc) Void {
 	for blk in f.blocks { push_block(b, blk) }
 	push_bool(b, f.is_stub)
 	push_bool_list(b, f.param_is_var)
+	push_bool(b, f.recv_move)
 	push_u32(b, f.list_consts.length())
 
 	for lc in f.list_consts {

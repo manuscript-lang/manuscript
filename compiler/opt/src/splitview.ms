@@ -166,6 +166,17 @@ fn source_outlives_split(f MirFunc, u SplitUses, src UInt32) Bool {
 // list is only read, the first piece alone when that is all that is read. Answers
 // whether it changed anything; the list values left unused are for the dead-code sweep.
 export fn view_splits(var f MirFunc) Bool {
+	var has_split = false
+
+	for op in f.ops {
+		if op == MOP_STR_SPLIT {
+			has_split = true
+			break
+		}
+	}
+
+	if not has_split { return false }
+
 	u := count_uses(f)
 	var changed = false
 

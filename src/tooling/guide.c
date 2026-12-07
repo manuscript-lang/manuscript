@@ -166,6 +166,11 @@ static void type_text(const Guide *g, MsStrBuild *out, const MsTypeRef *t) {
     type_text(g, out, t->result);
     return;
   }
+  if (t->kind == MS_TYPE_ARRAY) {
+    ms_strbuild_printf(out, "[%u]", t->array_len);
+    type_text(g, out, t->result);
+    return;
+  }
   const MsSpan name = t->name == g->receiver_var && g->receiver.len > 0 ? g->receiver : name_text(g, t->name);
   if (ms_span_is_text(name, "Nullable") && t->args.len == 1) {
     const bool fn = t->args.ptr[0]->kind == MS_TYPE_FN;

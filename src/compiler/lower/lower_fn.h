@@ -564,8 +564,16 @@ MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t a
 /* The operations of @std/c.ms (lower_c.c): `Ptr[T]`/`ConstPtr[T]` methods and the bodiless functions of the module. */
 uint32_t fn_c_value_size(MirTy ty);
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id);
-MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MirValue *args, uint32_t argc, MirTy ret);
+bool fn_is_c_pointer_owner(LowerFn *fn, MsTy owner);
+MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsCall *call, const MirValue *args,
+                       uint32_t argc, MirTy ret);
+MirValue fn_c_pointer_method(LowerFn *fn, MsTy owner, const MirValue *args, uint32_t argc);
 bool fn_c_writebacks_finish(LowerFn *fn, uint32_t mark);
+bool fn_c_array_info(const LowerFn *fn, MsTy ty, uint32_t *len, MsTy *elem);
+MirValue fn_c_array_zero(LowerFn *fn, MirTy ty);
+MirValue fn_c_array_lit(LowerFn *fn, const MsExpr *expr, MirTy ty, MirTy elem_ty);
+MirValue fn_c_array_get(LowerFn *fn, MirValue arr, MirValue idx, MirTy arr_ty, uint32_t len, MirTy elem_ty);
+MirValue fn_c_array_set(LowerFn *fn, MirValue arr, MirValue idx, MirValue val, MirTy arr_ty, uint32_t len, MirTy elem_ty);
 MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret);
 MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
 /* The runtime function a bodiless standard-library function `id` is, called with `arg_count` arguments. */

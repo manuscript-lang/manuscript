@@ -49,8 +49,48 @@ import (
 	MirFunc from "@mir/mir.ms",
 )
 
-// The locals the analysis follows: `Int` locals whose address is never taken and that
-// are not `var` parameters, so only a store changes them.
+// Maximum `blocks * tracked_locals` budget for the full cross-block fixpoint.
+RANGE_STATE_BUDGET Int := 250000
+
+// Locals referenced by a `MOP_BRIF` comparison in `f` (used to prioritize tracked
+// locals when `blocks * locals` exceeds `RANGE_STATE_BUDGET`).
+fn collect_branch_locals(f MirFunc) List[Bool] {
+	nlocs := f.local_types.length()
+	var in_cmp = [false].repeated(nlocs)
+
+	for blk in f.blocks {
+		term := blk.term
+		if term == MIR_NONE or f.ops[term.to_int()] != MOP_BRIF { continue }
+
+		cond := f.a[term.to_int()]
+		if cond == MIR_NONE { continue }
+
+		ci := cond.to_int()
+		cop := f.ops[ci]
+		if (
+			cop != MOP_CMP_LT
+			and cop != MOP_CMP_LE
+			and cop != MOP_CMP_GT
+			and cop != MOP_CMP_GE
+		) {
+			continue
+		}
+
+		for opnd in [f.a[ci], f.b[ci]] {
+			if opnd != MIR_NONE and f.ops[opnd.to_int()] == MOP_LOCAL_LOAD {
+				loc := f.a[opnd.to_int()].to_int()
+				if loc < nlocs { in_cmp[loc] = true }
+			}
+		}
+	}
+
+	return in_cmp
+}
+
+// The locals the analysis follows across blocks: `Int` locals whose address is never
+// taken, that are not `var` parameters, and that are actually loaded without a
+// preceding store in the same block (within-block-only locals never read block-entry
+// states and are tracked locally in `run_block`).
 fn build_frame(f MirFunc) Frame {
 	nlocs := f.local_types.length()
 	var addr_taken = (0..nlocs).map(
@@ -60,14 +100,28 @@ fn build_frame(f MirFunc) Frame {
 		)
 	)
 	var blk_of = (0..f.ops.length()).map(_i => -1)
+	var cross_blk = [false].repeated(nlocs)
 
 	for b in 0..f.blocks.length() {
-		for id in f.blocks[b].insts {
-			blk_of[id.to_int()] = b
+		var stored_here = Map[Int, Bool]()
 
-			if f.ops[id.to_int()] == MOP_LOCAL_ADDR {
-				loc := f.a[id.to_int()].to_int()
+		for id in f.blocks[b].insts {
+			ii := id.to_int()
+			blk_of[ii] = b
+
+			op := f.ops[ii]
+
+			if op == MOP_LOCAL_ADDR {
+				loc := f.a[ii].to_int()
 				if loc < nlocs { addr_taken[loc] = true }
+			} else if op == MOP_LOCAL_STORE {
+				loc := f.a[ii].to_int()
+				if loc < nlocs { stored_here[loc] = true }
+			} else if op == MOP_LOCAL_LOAD {
+				loc := f.a[ii].to_int()
+				if loc < nlocs and not stored_here.contains(loc) {
+					cross_blk[loc] = true
+				}
 			}
 		}
 	}
@@ -77,8 +131,29 @@ fn build_frame(f MirFunc) Frame {
 
 	for li in 0..nlocs {
 		if f.local_types[li] == MIR_TY_INT and not addr_taken[li] {
-			tix[li] = locs.length()
-			locs.append(li)
+			if cross_blk[li] {
+				tix[li] = locs.length()
+				locs.append(li)
+			} else {
+				tix[li] = -2
+			}
+		}
+	}
+
+	if f.blocks.length() * locs.length() > RANGE_STATE_BUDGET {
+		in_cmp := collect_branch_locals(f)
+		tix = (0..nlocs).map(_i => -1)
+		locs = List[Int]()
+
+		for li in 0..nlocs {
+			if f.local_types[li] == MIR_TY_INT and not addr_taken[li] {
+				if cross_blk[li] and in_cmp[li] {
+					tix[li] = locs.length()
+					locs.append(li)
+				} else if not cross_blk[li] {
+					tix[li] = -2
+				}
+			}
 		}
 	}
 
@@ -98,6 +173,8 @@ fn build_frame(f MirFunc) Frame {
 
 // Runs block `b` on state `st`, recording each instruction's interval in `vals`.
 fn run_block(f MirFunc, b Int, fr Frame, var st, vals List[Interval]) Void {
+	var local_st = Map[Int, Interval]()
+
 	for id in f.blocks[b].insts {
 		ii := id.to_int()
 		op := f.ops[ii]
@@ -109,18 +186,28 @@ fn run_block(f MirFunc, b Int, fr Frame, var st, vals List[Interval]) Void {
 		} else if op == MOP_LIST_LEN or op == MOP_STR_LEN or op == MOP_MAP_LEN {
 			vals[ii] = Interval(0, INT64_MAX)
 		} else if op == MOP_LOCAL_LOAD {
-			t := fr.tix[f.a[ii].to_int()]
-			vals[ii] = (
-				if t >= 0 and not iv_is_bot(st[t]) {
-					st[t].clone()
-				} else {
-					iv_top()
-				}
-			)
+			loc := f.a[ii].to_int()
+			t := fr.tix[loc]
+
+			if t >= 0 {
+				vals[ii] = if not iv_is_bot(st[t]) { st[t].clone() } else { iv_top() }
+			} else if t == -2 {
+				vals[ii] = (local_st.get(loc) or iv_top()).clone()
+			} else {
+				vals[ii] = iv_top()
+			}
 		} else if op == MOP_LOCAL_STORE {
-			t := fr.tix[f.a[ii].to_int()]
+			loc := f.a[ii].to_int()
+			t := fr.tix[loc]
 			v := f.b[ii]
-			if t >= 0 and v != MIR_NONE { st[t] = vals[v.to_int()].clone() }
+
+			if v != MIR_NONE {
+				if t >= 0 {
+					st[t] = vals[v.to_int()].clone()
+				} else if t == -2 {
+					local_st[loc] = vals[v.to_int()].clone()
+				}
+			}
 		} else if op == MOP_ADD_CHK or op == MOP_ADD {
 			vals[ii] = (
 				iv_add(vals[f.a[ii].to_int()], vals[f.b[ii].to_int()])
@@ -360,24 +447,58 @@ fn rewrite(var f MirFunc, vals List[Interval]) Void {
 	}
 }
 
+fn has_checked_int_arith(f MirFunc) Bool {
+	for blk in f.blocks {
+		for id in blk.insts {
+			ii := id.to_int()
+			if f.tys[ii] != MIR_TY_INT { continue }
+
+			op := f.ops[ii]
+			if op == MOP_ADD_CHK or op == MOP_SUB_CHK or op == MOP_MUL_CHK {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 export fn range_elide_func(var f MirFunc) Void {
-	if f.is_extern or f.blocks.is_empty() { return }
+	if f.is_extern or f.blocks.is_empty() or not has_checked_int_arith(f) { return }
+
+	fr := build_frame(f)
+
+	if f.blocks.length() == 1 {
+		var st = (0..fr.locs.length()).map(_i => iv_top())
+		var vals = (0..f.ops.length()).map(_i => iv_top())
+		run_block(f, 0, fr, st, vals)
+		rewrite(f, vals)
+		return
+	}
 
 	cfg := build_cfg(f)
-	fr := build_frame(f)
 	none := (0..f.blocks.length()).map(_i => List[Cap]())
 	first := solve(f, cfg, fr, none)
 	caps := loop_caps(f, cfg, fr, first)
-	second := solve(f, cfg, fr, caps)
+	var has_cap = false
+
+	for bc in caps {
+		if not bc.is_empty() {
+			has_cap = true
+			break
+		}
+	}
+
+	final_sol := if has_cap { solve(f, cfg, fr, caps) } else { first }
 
 	// Every value again from the final entry states, in an order that defines a value
 	// before its uses, so the rewrite reads intervals that agree with each other.
-	var vals = second.vals.clone()
+	var vals = final_sol.vals.clone()
 
 	for b in cfg.rpo {
-		if not second.reached[b] { continue }
+		if not final_sol.reached[b] { continue }
 
-		var st = second.entry[b].clone()
+		var st = final_sol.entry[b].clone()
 		run_block(f, b, fr, st, vals)
 	}
 

@@ -5,7 +5,7 @@ import (
 	dead_code_sweep from "./dce.ms",
 	forward_fold from "./forward.ms",
 	fuse_lists from "./fuse.ms",
-	clone_inst_into, replace_inst_operand from "./ops.ms",
+	clone_inst_into, resolve_subst, rewrite_inst_operands from "./ops.ms",
 	range_elide_func from "./range.ms",
 	view_splits from "./splitview.ms",
 	grow_strings from "./strgrow.ms",
@@ -28,6 +28,7 @@ import (
 	MOP_RET,
 	MOP_UNWINDING,
 	MirBlock,
+	MirEnum,
 	MirFunc,
 	MirModule,
 	MirScope,
@@ -403,11 +404,25 @@ fn is_unrollable(f MirFunc, fi Int, unrolled List[Bool]) Bool {
 	)
 }
 
+fn apply_inline_subst(var f MirFunc, subst List[UInt32]) Void {
+	if subst.is_empty() { return }
+
+	for b in 0..f.blocks.length() {
+		for k in 0..f.blocks[b].insts.length() {
+			rewrite_inst_operands(f, f.blocks[b].insts[k], subst)
+		}
+		if f.blocks[b].term != MIR_NONE {
+			rewrite_inst_operands(f, f.blocks[b].term, subst)
+		}
+	}
+}
+
 // Copies `f` into each of its own calls, last first, so a split moves only what is
 // after the sites still to do.
 fn unroll_self_calls(var f MirFunc, fi Int, snapshot MirFunc) Bool {
 	sites := self_call_sites(f, fi)
 	var done = false
+	var subst = List[UInt32]()
 	var k = sites.length()
 
 	while k > 0 {
@@ -417,10 +432,11 @@ fn unroll_self_calls(var f MirFunc, fi Int, snapshot MirFunc) Bool {
 		id := f.blocks[site.block].insts[site.inst]
 		if not call_matches(f, id, snapshot) { continue }
 
-		inline_call_at(f, site.block, site.inst, snapshot)
+		inline_call_at(f, site.block, site.inst, snapshot, subst)
 		done = true
 	}
 
+	apply_inline_subst(f, subst)
 	return done
 }
 
@@ -433,7 +449,8 @@ fn is_call_eligible(
 	caller_id Int,
 	call_id UInt32,
 	callee MirFunc,
-	callee_id Int,
+	callee_id,
+	callee_insts Int,
 	is_cyclic List[Bool],
 	call_sites List[Int],
 	addr_taken List[Bool],
@@ -446,7 +463,6 @@ fn is_call_eligible(
 	if not call_matches(caller, call_id, callee) { return false }
 	if not var_args_alias(caller, call_id, callee) { return false }
 
-	callee_insts := count_live_insts(callee)
 	single := call_sites[callee_id] == 1 and not addr_taken[callee_id]
 	if callee_insts > INLINE_BASE_THRESHOLD {
 		if not single or callee_insts > INLINE_SINGLE_CALLER_THRESHOLD {
@@ -469,12 +485,18 @@ fn reserve_inst(var f MirFunc, blk UInt32) UInt32 {
 	return id
 }
 
-fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Void {
+fn inline_call_at(
+	var caller MirFunc,
+	blk_idx,
+	inst_pos Int,
+	callee MirFunc,
+	var subst List[UInt32],
+) Void {
 	call_id := caller.blocks[blk_idx].insts[inst_pos]
 	ci := call_id.to_int()
 	ex := caller.b[ci].to_int()
 	argc := caller.extra[ex].to_int()
-	args := (0..argc).map(k => caller.extra[ex + 1 + k])
+	args := (0..argc).map(k => resolve_subst(subst, caller.extra[ex + 1 + k]))
 	call_span := caller.spans[ci].clone()
 
 	// Allocate fresh locals for callee locals + optional return local.
@@ -527,13 +549,14 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 		)
 	}
 
-	// Split caller.blocks[blk_idx] at inst_pos.
-	head_insts := (0..inst_pos).map(k => caller.blocks[blk_idx].insts[k])
+	// Split caller.blocks[blk_idx] at inst_pos in place so head stays untouched.
 	tail_insts := ((inst_pos + 1)..caller.blocks[blk_idx].insts.length()).map(
 		k => caller.blocks[blk_idx].insts[k]
 	)
 	orig_term := caller.blocks[blk_idx].term
-	caller.blocks[blk_idx].insts = head_insts
+	while caller.blocks[blk_idx].insts.length() > inst_pos {
+		void caller.blocks[blk_idx].insts.pop()
+	}
 	caller.blocks[blk_idx].term = MIR_NONE
 	caller.ops[ci] = 0
 
@@ -673,7 +696,8 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 		}
 	}
 
-	// Populate continuation block and substitute call_id -> ret_val across caller.
+	// Populate continuation block and record call_id -> ret_val for the single
+	// post-inline rewrite pass on `caller`.
 	var ret_val = MIR_NONE
 	if has_ret {
 		ret_val = caller.emit(
@@ -689,36 +713,22 @@ fn inline_call_at(var caller MirFunc, blk_idx, inst_pos Int, callee MirFunc) Voi
 	caller.blocks[cont_blk.to_int()].term = orig_term
 
 	if has_ret and ret_val != MIR_NONE {
-		// Newly inserted callee blocks (`blk_base..cont_blk`) cannot reference
-		// `call_id`.
-		blk_base_i := blk_base.to_int()
-		cont_i := cont_blk.to_int()
+		while subst.length() <= ci {
+			subst.append(MIR_NONE)
+		}
+		subst[ci] = ret_val
+	}
+}
 
-		for b in 0..blk_base_i {
-			for k in 0..caller.blocks[b].insts.length() {
-				replace_inst_operand(
-					caller,
-					caller.blocks[b].insts[k],
-					call_id,
-					ret_val,
-				)
-			}
-			if caller.blocks[b].term != MIR_NONE {
-				replace_inst_operand(caller, caller.blocks[b].term, call_id, ret_val)
-			}
-		}
+// Fuses the list pipelines of `f`. The range facts come first: an access proven in
+// range has no unwinding test, and the plain loop shapes fusion matches need none.
+fn fuse_pipelines(var f MirFunc, parks List[Bool], enums List[MirEnum]) Void {
+	range_elide_func(f)
+	void prune_unwind_tests(f, parks)
 
-		for k in 0..caller.blocks[cont_i].insts.length() {
-			replace_inst_operand(
-				caller,
-				caller.blocks[cont_i].insts[k],
-				call_id,
-				ret_val,
-			)
-		}
-		if caller.blocks[cont_i].term != MIR_NONE {
-			replace_inst_operand(caller, caller.blocks[cont_i].term, call_id, ret_val)
-		}
+	if fuse_lists(f, enums) {
+		forward_fold(f, enums)
+		dead_code_sweep(f)
 	}
 }
 
@@ -728,6 +738,7 @@ export fn inline_module(var module MirModule) Void {
 	cg := build_call_graph(module)
 	scc := compute_tarjan_sccs(cg.edges)
 	var unrolled = [false].repeated(module.funcs.length())
+	var live_insts = module.funcs.map(f => count_live_insts(f))
 	parks := module.parks.clone()
 
 	for fi in scc.order {
@@ -737,63 +748,66 @@ export fn inline_module(var module MirModule) Void {
 		// as C
 		// does: its calls stay calls, and each copy is the function as written.
 		var did_inline = call_known_closures(module, fi)
+		if did_inline { live_insts[fi] = count_live_insts(module.funcs[fi]) }
+
 		start_unrollable := is_unrollable(module.funcs[fi], fi, unrolled)
 		start_copy := if start_unrollable {
 			module.funcs[fi].clone()
 		} else {
 			mir_func_new("", false, 0, [], 0)
 		}
-		orig_insts := count_live_insts(module.funcs[fi])
+		orig_insts := live_insts[fi]
 		var cur_insts = orig_insts
 		var caller = module.funcs.replace(fi, mir_func_new("", false, 0, [], 0))
+		var subst = List[UInt32]()
 		var blk_idx = 0
 
 		while blk_idx < caller.blocks.length() {
-			var inst_pos = 0
-			var spliced = false
+			// Scan back-to-front so each splice moves only the short tail after the
+			// call instead of repeatedly copying all remaining calls in the block.
+			var inst_pos = caller.blocks[blk_idx].insts.length()
 
-			while inst_pos < caller.blocks[blk_idx].insts.length() {
+			while inst_pos > 0 {
+				inst_pos -= 1
+
 				id := caller.blocks[blk_idx].insts[inst_pos]
-
-				if caller.ops[id.to_int()] != MOP_CALL {
-					inst_pos += 1
-					continue
-				}
+				if caller.ops[id.to_int()] != MOP_CALL { continue }
 
 				callee_id := caller.a[id.to_int()].to_int()
+				if callee_id == fi or callee_id >= module.funcs.length() { continue }
 
-				if callee_id == fi or callee_id >= module.funcs.length() {
-					inst_pos += 1
-					continue
-				}
-
+				callee_size := live_insts[callee_id]
 				if not is_call_eligible(
 					caller,
 					fi,
 					id,
 					module.funcs[callee_id],
 					callee_id,
+					callee_size,
 					scc.is_cyclic,
 					cg.call_sites,
 					cg.addr_taken,
 					cur_insts,
 					orig_insts,
 				) {
-					inst_pos += 1
 					continue
 				}
 
-				callee_size := count_live_insts(module.funcs[callee_id])
-				inline_call_at(caller, blk_idx, inst_pos, module.funcs[callee_id])
+				inline_call_at(
+					caller,
+					blk_idx,
+					inst_pos,
+					module.funcs[callee_id],
+					subst,
+				)
 				cur_insts += callee_size
 				did_inline = true
-				spliced = true
-				break
 			}
 
-			if not spliced { blk_idx += 1 }
+			blk_idx += 1
 		}
 
+		apply_inline_subst(caller, subst)
 		module.funcs[fi] = caller
 
 		// A sibling on a cycle inlined into it can leave it small and self-recursive.
@@ -802,6 +816,10 @@ export fn inline_module(var module MirModule) Void {
 			unrolled[fi] = true
 			if unroll_self_calls(module.funcs[fi], fi, snapshot) { did_inline = true }
 		}
+
+		// A list pipeline lowered in place brings in no call, so a function that
+		// inlined nothing fuses too.
+		if not did_inline { fuse_pipelines(module.funcs[fi], parks, module.enums) }
 
 		if did_inline {
 			void prune_unwind_tests(module.funcs[fi], parks)
@@ -813,7 +831,7 @@ export fn inline_module(var module MirModule) Void {
 			dead_code_sweep(module.funcs[fi])
 			forward_fold(module.funcs[fi], module.enums)
 			dead_code_sweep(module.funcs[fi])
-			void fuse_lists(module.funcs[fi], module.enums)
+			fuse_pipelines(module.funcs[fi], parks, module.enums)
 
 			// What the callee's code exposes in this function: a join chain, a string
 			// that can grow in place, a split that can be a view, a proven range.
@@ -821,6 +839,7 @@ export fn inline_module(var module MirModule) Void {
 			grow_strings(module.funcs[fi])
 			if view_splits(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
 			range_elide_func(module.funcs[fi])
+			live_insts[fi] = count_live_insts(module.funcs[fi])
 		}
 	}
 }

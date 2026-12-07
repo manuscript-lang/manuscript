@@ -5,6 +5,7 @@ import (
 	environment, working_directory from "@std/os/env.ms",
 	exists, read_file from "@std/os/fs.ms",
 	dirname, is_absolute, join from "@std/os/path.ms",
+	metrics from "@std/os/system.ms",
 	Instant, monotonic from "@std/time.ms",
 
 	resolve_cache_root from "./clean_command.ms",
@@ -630,6 +631,7 @@ export fn report_time_step(enabled Bool, label String, var mark Instant) Void {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 export fn check_input(file String, all_std Bool) CheckedInput => check_input_tests(
 	file,
 	all_std,
@@ -645,6 +647,7 @@ export fn check_input(file String, all_std Bool) CheckedInput => check_input_tes
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 	file,
 	false,
@@ -662,6 +665,7 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
 	check_input_with_entry(file, all_std, tests, false, false)
 )
@@ -675,6 +679,7 @@ export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 export fn check_input_bench(file String) CheckedInput => (
 	check_input_with_entry(file, false, true, false, true)
 )
@@ -913,6 +918,7 @@ fn finish_loaded_graph(
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.system.read
 export fn check_loaded_graph(
 	move loaded LoadedGraph,
 	all_std,
@@ -951,7 +957,13 @@ export fn check_loaded_graph(
 
 	if not input.diags.any(d => not d.late) {
 		tables := input.sources.map(source => build_line_table(source))
-		own := check_ownership(hir, tables, input.sources)
+		m_res := metrics()
+		own_workers := if m_res.is_ok() {
+			m_res.get().available_parallelism
+		} else {
+			1
+		}
+		own := check_ownership(hir, tables, input.sources, own_workers)
 		report_time_step(report, "  own", mark)
 
 		if not own.diags.is_empty() {
@@ -985,6 +997,7 @@ export fn check_loaded_graph(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 fn check_input_with_entry(
 	file String,
 	all_std,
@@ -1003,6 +1016,7 @@ fn check_input_with_entry(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 export fn check_file_report(
 	file String,
 	json_mode,
@@ -1017,6 +1031,7 @@ export fn check_file_report(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 export fn check_file_report_std(
 	file String,
 	json_mode,

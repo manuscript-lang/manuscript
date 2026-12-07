@@ -3,7 +3,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 
 	lint_typed from "./lint_typed.ms",
-	type_indexes from "./lint_types.ms",
+	type_meta from "./lint_types.ms",
 	check_project_hir_tests from "@hir/check_project.ms",
 	load_project_with_tests from "@project/loader.ms",
 )
@@ -33,9 +33,9 @@ test "reports the terse rules that need types where the C lint does" {
 	path := canonicalize("../../tests/commands/check/lint-terse/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	indexes := type_indexes(hir)
+	meta := type_meta(hir)
 	source := graph.modules[0].source.clone()
-	found := lint_typed(source, indexes[0].clone())
+	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
 		found.map(f => placed(source, f.code, f.start)),
 		[
@@ -49,8 +49,14 @@ test "rewrites length comparisons to is_empty" {
 	path := canonicalize("../../tests/commands/check/lint-terse/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	indexes := type_indexes(hir)
-	found := lint_typed(graph.modules[0].source.clone(), indexes[0].clone())
+	meta := type_meta(hir)
+	found := lint_typed(
+		graph.modules[0].source,
+		graph.modules[0].ast,
+		hir,
+		graph.modules[0].id,
+		meta,
+	)
 	fixes := found.filter(f => f.has_fix).map(f => f.replacement.clone())
 	expect_equal(fixes, ["xs.is_empty()", "not m.is_empty()", "text.is_empty()"])?
 }
@@ -59,9 +65,9 @@ test "reports a two-arm match of a nullable or a Result where the C lint does" {
 	path := canonicalize("../../tests/commands/check/lint-two-arm-match/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	indexes := type_indexes(hir)
+	meta := type_meta(hir)
 	source := graph.modules[0].source.clone()
-	found := lint_typed(source, indexes[0].clone())
+	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
 		found.map(f => placed(source, f.code, f.start)),
 		["MSL108 6:12", "MSL109 13:12"],
@@ -72,9 +78,9 @@ test "reports a dropped promise and a loop that never waits where the C lint doe
 	path := canonicalize("../../tests/commands/check/lint-promises/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	indexes := type_indexes(hir)
+	meta := type_meta(hir)
 	source := graph.modules[0].source.clone()
-	found := lint_typed(source, indexes[0].clone())
+	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
 		found.map(f => placed(source, f.code, f.start)),
 		["MSL115 8:5", "MSL111 10:11"],
@@ -85,9 +91,9 @@ test "reports an unreachable statement where the C lint does" {
 	path := canonicalize("../../tests/commands/check/lint-unreachable/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	indexes := type_indexes(hir)
+	meta := type_meta(hir)
 	source := graph.modules[0].source.clone()
-	found := lint_typed(source, indexes[0].clone())
+	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(found.map(f => placed(source, f.code, f.start)), ["MSL103 3:5"])?
 }
 
@@ -95,9 +101,9 @@ test "reports a function that calls itself on every path where the C lint does" 
 	path := canonicalize("../../tests/commands/check/lint-recursion/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	indexes := type_indexes(hir)
+	meta := type_meta(hir)
 	source := graph.modules[0].source.clone()
-	found := lint_typed(source, indexes[0].clone())
+	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
 		found.map(f => placed(source, f.code, f.start)),
 		["MSL112 1:1", "MSL112 8:1"],
@@ -108,9 +114,9 @@ test "reports an unreachable statement where the C lint does" {
 	path := canonicalize("../../tests/commands/check/lint-unreachable/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	indexes := type_indexes(hir)
+	meta := type_meta(hir)
 	source := graph.modules[0].source.clone()
-	found := lint_typed(source, indexes[0].clone())
+	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(found.map(f => placed(source, f.code, f.start)), ["MSL103 3:5"])?
 }
 
@@ -118,9 +124,9 @@ test "reports a function that calls itself on every path where the C lint does" 
 	path := canonicalize("../../tests/commands/check/lint-recursion/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	indexes := type_indexes(hir)
+	meta := type_meta(hir)
 	source := graph.modules[0].source.clone()
-	found := lint_typed(source, indexes[0].clone())
+	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
 		found.map(f => placed(source, f.code, f.start)),
 		["MSL112 1:1", "MSL112 8:1"],
@@ -131,9 +137,9 @@ test "reports a capitalized match binding that names a type or case where the C 
 	path := canonicalize("../../tests/commands/check/lint-payload-shadow/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	indexes := type_indexes(hir)
+	meta := type_meta(hir)
 	source := graph.modules[0].source.clone()
-	found := lint_typed(source, indexes[0].clone())
+	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
 		found.map(f => placed(source, f.code, f.start)),
 		["MSL106 16:16", "MSL106 17:17", "MSL106 18:15"],
@@ -144,9 +150,9 @@ test "reports a resource closed without its flush where the C lint does" {
 	path := canonicalize("../../tests/commands/check/lint-unflushed/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	indexes := type_indexes(hir)
+	meta := type_meta(hir)
 	source := graph.modules[0].source.clone()
-	found := lint_typed(source, indexes[0].clone())
+	found := lint_typed(source, graph.modules[0].ast, hir, graph.modules[0].id, meta)
 	expect_equal(
 		found.filter(
 			f => f.code == "MSL114"

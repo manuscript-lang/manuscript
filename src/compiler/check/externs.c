@@ -4,6 +4,7 @@
  * the program declares and Lists of them; a parameter may also be a function of those, and a result a Result whose error is a code/message
  * alternative. */
 #include "compiler/check/body.h"
+#include "compiler/syntax/parse.h"
 
 static const char *const CROSSES = "sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, and Lists of them";
 static const size_t MAX_CALLBACK_PARAMS = 6;
@@ -56,6 +57,12 @@ static bool c_value(const Body *body, MsTy ty) {
 bool body_is_c_struct(const Body *body, MsTy ty) {
   const MsDef *def = body_def(body, ty);
   if (def == NULL || ms_ty_kind(&body->program->types, ty) != MS_TY_TYPE) {
+    return false;
+  }
+  if (def->c_array_len > 0) {
+    return true;
+  }
+  if (def->symbol == 0) {
     return false;
   }
   const MsSymbol *symbol = &body->program->symbols.ptr[def->symbol];
@@ -247,6 +254,15 @@ static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within 
     }
   }
   const Within here = {def, up};
+  if (def->c_array_len > 0) {
+    uint32_t elem_align = 1;
+    const uint32_t elem_bytes = c_size(body, def->c_array_elem, &elem_align, &here);
+    if (elem_bytes == 0) {
+      return 0;
+    }
+    *align = elem_align;
+    return elem_bytes * def->c_array_len;
+  }
   uint32_t size = 0;
   *align = 1;
   for (size_t index = 0; index < def->fields.len; index++) {
@@ -404,8 +420,10 @@ void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
   }
   const MsSpan operation = ms_names_span(body->program->names, callee->u.member.name);
   const MsTy element = ms_ty_args(types, receiver)[0];
+  const bool in_c_std =
+      ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[body->module].id), "@std/c.ms");
   if ((!ms_span_is_text(operation, "read") && !ms_span_is_text(operation, "write") && !ms_span_is_text(operation, "at")) ||
-      c_pointee_ok(body, element)) {
+      c_pointee_ok(body, element) || (in_c_std && ms_ty_kind(types, element) == MS_TY_VARIABLE)) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();
@@ -466,7 +484,18 @@ static bool is_c_cast_target(const Body *body, MsTy ty) {
   return c_pointee_ok(body, ty) || user_extern(body, ty) || ms_ty_is(types, ty, MS_BUILTIN_Void);
 }
 
-void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count) {
+static bool is_c_module_type(const Body *body, MsTy ty, const char *name) {
+  const MsDef *def = body_def(body, ty);
+  if (def == NULL || ms_ty_kind(&body->program->types, ty) != MS_TY_TYPE) {
+    return false;
+  }
+  const MsSymbol *sym = &body->program->symbols.ptr[def->symbol];
+  return ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[sym->module].id), "@std/c.ms") &&
+         ms_span_is_text(ms_names_span(body->program->names, sym->name), name);
+}
+
+void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,
+                       const MsTy *type_args, size_t type_arg_count) {
   if (body->quiet || !body_reports(body) || (ref.kind != MS_REF_NATIVE && ref.kind != MS_REF_FUNCTION)) {
     return;
   }
@@ -479,7 +508,8 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
     if (callee->kind == MS_E_MEMBER &&
         ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "cast")) {
       const MsTy target_ty = ms_ty_args(types, result)[0];
-      if (!holds_invalid(types, target_ty, 4) && !is_c_cast_target(body, target_ty)) {
+      if (!holds_invalid(types, target_ty, 4) && ms_ty_kind(types, target_ty) != MS_TY_VARIABLE &&
+          !is_c_cast_target(body, target_ty)) {
         MsStrBuild text = ms_strbuild_new();
         ms_strbuild_append_text(&text, "pointer cast target ");
         ms_ty_show(&text, body->program->names, types, target_ty);
@@ -489,11 +519,41 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
     }
     return;
   }
+  if (ref.owner != MS_TY_NONE &&
+      (is_c_module_type(body, ref.owner, "CStr") || is_c_module_type(body, ref.owner, "CWStr") ||
+       is_c_module_type(body, ref.owner, "CMemory"))) {
+    const MsExpr *callee = expr->u.call.callee;
+    if (callee->kind == MS_E_MEMBER &&
+        ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "pointer")) {
+      if (expr != body->c_ptr_arg) {
+        MsStrBuild text = ms_strbuild_new();
+        ms_strbuild_append_text(&text, "`.pointer()` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps");
+        report(body, expr->pos, text);
+      }
+    }
+    return;
+  }
   const MsSymbol *sym = symbol_for_decl(body, ref.decl);
-  if (sym == NULL || !body_is_c_function(body, sym)) {
+  if (sym == NULL ||
+      !ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[sym->module].id), "@std/c.ms")) {
     return;
   }
   const MsSpan name = ms_names_span(body->program->names, sym->name);
+  if (ms_span_is_text(name, "c_size") || ms_span_is_text(name, "c_align") || ms_span_is_text(name, "c_memory")) {
+    if (type_arg_count >= 1 && type_args[0] != MS_TY_NONE && !holds_invalid(types, type_args[0], 4) &&
+        ms_ty_kind(types, type_args[0]) != MS_TY_VARIABLE && !c_pointee_ok(body, type_args[0])) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "`");
+      ms_strbuild_append(&text, name);
+      ms_strbuild_append_text(&text, "` needs a C value or C struct, not ");
+      ms_ty_show(&text, body->program->names, types, type_args[0]);
+      report(body, expr->pos, text);
+    }
+    return;
+  }
+  if (!body_is_c_function(body, sym)) {
+    return;
+  }
   const bool is_ptr_to = ms_span_is_text(name, "pointer_to") || ms_span_is_text(name, "const_pointer_to");
   const bool is_bytes = ms_span_is_text(name, "bytes_ptr");
   const bool is_list = ms_span_is_text(name, "list_ptr");
@@ -574,12 +634,85 @@ static bool c_struct_holds(const Body *body, MsTy ty, const MsDef *target, const
     }
   }
   const Within here = {def, up};
+  if (def->c_array_len > 0) {
+    return c_struct_holds(body, def->c_array_elem, target, &here);
+  }
   for (size_t index = 0; index < def->fields.len; index++) {
     if (c_struct_holds(body, def->fields.ptr[index].ty, target, &here)) {
       return true;
     }
   }
   return false;
+}
+
+bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem) {
+  const MsDef *def = body_def(body, ty);
+  if (def == NULL || ms_ty_kind(&body->program->types, ty) != MS_TY_TYPE || def->c_array_len == 0) {
+    return false;
+  }
+  if (len != NULL) {
+    *len = def->c_array_len;
+  }
+  if (elem != NULL) {
+    *elem = def->c_array_elem;
+  }
+  return true;
+}
+
+MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected) {
+  uint32_t len = 0;
+  MsTy elem = MS_TY_NONE;
+  if (!body_c_array_info(body, expected, &len, &elem)) {
+    return MS_TY_NONE;
+  }
+  if (expr->u.list.len != len && body_reports(body) && !body->quiet) {
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_printf(&text, "fixed-size array ");
+    ms_ty_show(&text, body->program->names, &body->program->types, expected);
+    ms_strbuild_printf(&text, " expects %u elements, found %u", len, expr->u.list.len);
+    report(body, expr->pos, text);
+  }
+  for (uint32_t i = 0; i < expr->u.list.len; i++) {
+    (void)body_expect(body, expr->u.list.ptr[i], elem, (MsSpan){0});
+  }
+  return expected;
+}
+
+bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
+  const MsExpr *callee = call->u.call.callee;
+  if (callee->kind != MS_E_MEMBER) {
+    return false;
+  }
+  const MsSpan mname = ms_names_span(body->program->names, callee->u.member.name);
+  const bool is_len = ms_span_is_text(mname, "length");
+  const bool is_set = ms_span_is_text(mname, MS_INDEX_SET);
+  if (!is_len && !is_set) {
+    return false;
+  }
+  const bool saved_quiet = body->quiet;
+  body->quiet = true;
+  const MsTy probe = body_expr(body, callee->u.member.left, MS_TY_NONE);
+  body->quiet = saved_quiet;
+  MsTy elem = MS_TY_NONE;
+  if (!body_c_array_info(body, probe, NULL, &elem)) {
+    return false;
+  }
+  (void)body_expr(body, callee->u.member.left, MS_TY_NONE);
+  if (is_set) {
+    if (call->u.call.args.len >= 2) {
+      (void)body_expect(body, call->u.call.args.ptr[0].value, body_primitive(body, MS_BUILTIN_Int), (MsSpan){0});
+      (void)body_expect(body, call->u.call.args.ptr[1].value, elem, (MsSpan){0});
+    }
+    *result = body_primitive(body, MS_BUILTIN_Void);
+    return true;
+  }
+  if (call->u.call.args.len != 0 && body_reports(body) && !body->quiet) {
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append_text(&text, "length() takes no arguments");
+    report(body, call->pos, text);
+  }
+  *result = body_primitive(body, MS_BUILTIN_Int);
+  return true;
 }
 
 void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol) {
@@ -591,6 +724,13 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
   for (size_t index = 0; index < def->fields.len && index < decl->u.type.fields.len; index++) {
     const MsParam *ast_field = decl->u.type.fields.ptr[index];
     const MsTy field = def->fields.ptr[index].ty;
+    /* For `[N]T` fields (including nested `[M][N]T`), validate the innermost element type `T`. */
+    MsTy checked_ty = field;
+    while (body_c_array_info(body, checked_ty, NULL, &checked_ty)) {
+    }
+    if (checked_ty == MS_TY_NONE || ms_ty_is_invalid(types, checked_ty)) {
+      continue;
+    }
     if (ast_field->ty != NULL && ast_field->ty->is_ref) {
       MsStrBuild text = ms_strbuild_new();
       ms_strbuild_append_text(&text, "field ");
@@ -601,16 +741,16 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
       report(body, ast_field->pos, text);
       continue;
     }
-    if (is_raw_ptr(types, field)) {
+    if (is_raw_ptr(types, checked_ty)) {
       MsStrBuild text = ms_strbuild_new();
       ms_strbuild_append_text(&text, "field ");
       ms_strbuild_append(&text, ms_names_span(body->program->names, def->fields.ptr[index].name));
       ms_strbuild_append_text(&text, " of C struct ");
       ms_strbuild_append(&text, ms_names_span(body->program->names, decl->u.type.name));
       ms_strbuild_append_text(&text, " has non-null pointer type ");
-      ms_ty_show(&text, body->program->names, types, field);
+      ms_ty_show(&text, body->program->names, types, checked_ty);
       ms_strbuild_append_text(&text, "; zero-initialized C structs hold null, so write ");
-      ms_ty_show(&text, body->program->names, types, field);
+      ms_ty_show(&text, body->program->names, types, checked_ty);
       ms_strbuild_append_byte(&text, '?');
       report(body, ast_field->pos, text);
       continue;
@@ -625,8 +765,8 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
       report(body, ast_field->pos, text);
       continue;
     }
-    if (c_value(body, field) || body_is_c_struct(body, field)) {
-      check_nested_ptr(body, ast_field->pos, field);
+    if (c_value(body, checked_ty) || body_is_c_struct(body, checked_ty)) {
+      check_nested_ptr(body, ast_field->pos, checked_ty);
       continue;
     }
     MsStrBuild text = ms_strbuild_new();
@@ -635,7 +775,7 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
     ms_strbuild_append_text(&text, " of C struct ");
     ms_strbuild_append(&text, ms_names_span(body->program->names, decl->u.type.name));
     ms_strbuild_append_text(&text, " has type ");
-    type_name(body, &text, field);
+    type_name(body, &text, checked_ty);
     ms_strbuild_append_text(&text, ", which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr "
                                    "and other C structs (extern types with fields)");
     report(body, ast_field->pos, text);

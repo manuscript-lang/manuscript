@@ -907,7 +907,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
   MsTy result = MS_TY_NONE;
   const size_t diagnostics_before = body->program->diagnostics.len;
   const MsExpr *callee = expr->u.call.callee;
-  if (body_present_get(body, expr, &result)) {
+  if (body_present_get(body, expr, &result) || body_c_array_call(body, expr, &result)) {
     return result;
   }
   target.name_text = ms_strbuild_new();
@@ -946,7 +946,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
     matched.bound = shown;
     body_report_arguments(body, &target, expr, &matched);
     result = finish_call(body, expr, &target, arg_tys, &matched, expected, diagnostics_before);
-    body_check_c_call(body, expr, target.ref, result, arg_tys, matched.count);
+    body_check_c_call(body, expr, target.ref, result, arg_tys, matched.count, matched.bound, target.vars.len);
     /* an argument that already disagreed with the expected result's type is the one error: the call has that type */
     if (target.constructor && expected != MS_TY_NONE && body->program->diagnostics.len > diagnostics_before &&
         result != MS_TY_NONE && ms_ty_is(&body->program->types, result, MS_BUILTIN_Result) &&

@@ -120,6 +120,12 @@ bool fn_set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, Mir
   if (at == MIR_NONE) {
     return false;
   }
+  uint32_t c_len = 0;
+  MsTy c_elem = MS_TY_NONE;
+  if (fn_c_array_info(fn, owner, &c_len, &c_elem)) {
+    const MirValue updated = fn_c_array_set(fn, receiver, at, value, mir_b_ty(&fn->b, receiver), c_len, fn_type(fn, c_elem));
+    return updated != MIR_NONE && fn_put_place(fn, container, updated);
+  }
   const bool map = ms_ty_is(types, owner, MS_BUILTIN_Map);
   const bool owns_key = map && mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, at));
   /* A map stores its key only when the entry is new: an entry that exists takes the value where it lies and keeps its

@@ -632,10 +632,19 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 // Fuses one builder/reader pair in `f`; whether it changed.
 fn fuse_once(var f MirFunc) Bool {
 	var has_get = false
+	var has_append = false
+
 	for op in f.ops {
-		if op == MOP_LIST_GET { has_get = true }
+		if op == MOP_LIST_GET {
+			has_get = true
+		} else if op == MOP_LIST_APPEND {
+			has_append = true
+		}
+
+		if has_get and has_append { break }
 	}
-	if not has_get { return false }
+
+	if not has_get or not has_append { return false }
 
 	facts := gather(f)
 	var addr_taken = f.local_types.map(t => false)
@@ -664,15 +673,14 @@ fn fuse_once(var f MirFunc) Bool {
 }
 
 // Fuses every pair it can, one at a time, so a chain fuses from its first stage on.
+// Each fusion removes one list, so the loop ends.
 export fn fuse_lists(var f MirFunc, enums List[MirEnum]) Bool {
 	var changed = false
-	var rounds = 0
 
-	while rounds < 16 and fuse_once(f) {
+	while fuse_once(f) {
 		changed = true
 		forward_fold(f, enums)
 		dead_code_sweep(f)
-		rounds += 1
 	}
 
 	return changed

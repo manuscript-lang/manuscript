@@ -146,7 +146,7 @@ import (
 	reachable_stubs from "@mir/stubs.ms",
 	verify_mir from "@mir/verify.ms",
 	prune_dead_funcs from "@opt/inline.ms",
-	grow_module_strings, optimize_mir from "@opt/opt.ms",
+	grow_module_strings, optimize_mir_in_place from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
 	load_project_files_with_tests from "@project/loader.ms",
@@ -216,7 +216,7 @@ fn compile_to_object(
 		return 1
 	}
 
-	own := check_ownership(hir)
+	own := check_ownership_parallel(hir)
 
 	if not own.diags.is_empty() {
 		for d in own.diags {
@@ -236,14 +236,14 @@ fn compile_to_object(
 	mir.c_abi = host_c_abi()
 
 	if opt {
-		opt_res := optimize_mir(mir)
+		m_res := metrics()
+		opt_workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+		opt_res := optimize_mir_in_place(mir, opt_workers)
 
 		if opt_res.is_error() {
 			note(opt_res.err().message)
 			return 1
 		}
-
-		mir = opt_res.get()
 
 		_checked := insert_stack_checks(mir)
 	}
@@ -338,7 +338,12 @@ fn load_unit_for(path String) LoadedUnit! {
 
 fn load_hir_for(path String, tests Bool) HirModule! {
 	if tests {
-		return ok(check_project_hir_tests(load_input_cached(path, true, false)?))
+		var graph = load_input_cached(path, true, false)?
+		graph.c_char_unsigned = (
+			os() == Os.Linux
+			and system_info().architecture == "arm64"
+		)
+		return ok(check_project_hir_tests(graph))
 	}
 
 	unit := load_unit_for(path)?
@@ -681,6 +686,12 @@ fn prune_build_cache(
 	cache_prune(cache, keep)
 }
 
+fn check_ownership_parallel(hir HirModule) OwnResult {
+	m_res := metrics()
+	workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+	return check_ownership(hir, [], [], workers)
+}
+
 fn build_unit(
 	unit LoadedUnit,
 	path,
@@ -704,7 +715,7 @@ fn build_unit(
 		)
 	}
 
-	own := unit.own.clone() or check_ownership(hir)
+	own := unit.own.clone() or check_ownership_parallel(hir)
 	if not own.diags.is_empty() {
 		return error(
 			Error(
@@ -736,10 +747,10 @@ fn build_unit(
 	}
 
 	if not debug {
-		opt_res := optimize_mir(mir)
+		m_res := metrics()
+		opt_workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+		opt_res := optimize_mir_in_place(mir, opt_workers)
 		if opt_res.is_error() { return error(opt_res.err().clone()) }
-
-		mir = opt_res.get()
 	} else {
 		prune_dead_funcs(mir)
 		grow_module_strings(mir)
@@ -2616,7 +2627,8 @@ fn cmd_test(given TestOptions) Int {
 		return 1
 	}
 
-	graph := graph_res.get()
+	var graph = graph_res.get()
+	graph.c_char_unsigned = os() == Os.Linux and system_info().architecture == "arm64"
 
 	if not graph.diags.is_empty() {
 		for d in graph.diags { note(d) }

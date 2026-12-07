@@ -794,7 +794,10 @@ fn resolve_views(flow Flow, preds List[List[Int]]) Facts {
 			into := into_i
 			from := src_root.to_int()
 			if (
-				event.kind != FE_BIND
+				(
+					event.kind != FE_BIND
+					and not flow.whole_looks.contains(event.into)
+				)
 				or flow.item_after[into] >= 0
 				or event.place != from.to_uint32()
 				or (alias[from] != from.to_uint32() and not soft[from])
