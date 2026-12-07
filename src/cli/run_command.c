@@ -189,6 +189,8 @@ static bool watch_once(const MsInvocation *invocation, MsSpanList *watched, cons
   MsCheckedInput checked = {0};
   RunContext context = {.arena = &arena, .invocation = invocation};
   const uint64_t started = watch_now_ms();
+  checked.graph_cached = graph_cached;
+  checked.graph_cached_context = invocation;
   const bool compiled = ms_checked_input_load(&arena, &checked, invocation->filename, MS_INPUT_PROGRAM);
   context.source_root = checked.graph.source_root;
   watch_add_inputs(&arena, invocation->filename, &checked.graph, watched);
@@ -205,11 +207,7 @@ static bool watch_once(const MsInvocation *invocation, MsSpanList *watched, cons
       const MsSpan folder = ms_arena_copy(&arena, ms_string_span(&directory));
       const MsSpan executable = ms_message_format(&arena, MS_TEMP_PROGRAM, folder, (MsSpan){0});
       MsSpan error = {0};
-      const MsLinkRequest request = {.program = &checked.program, .entry = checked.entry,
-                                     .source_path = ms_pipeline_source_path(&checked.graph, checked.entry), .graph = &checked.graph,
-                                     .build_type = invocation->build_type, .output = executable,
-                                     .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                     .static_libc = invocation->static_libc, .temporary = true};
+      const MsLinkRequest request = run_request(invocation, &checked, &checked.graph, checked.entry, executable);
       if (!ms_pipeline_link(&request, &error)) {
         (void)report_error(&context, "build", error);
       } else {
