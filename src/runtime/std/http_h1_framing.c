@@ -71,25 +71,46 @@ static bool note_connection(void *state, MsSpan token) {
 
 static void scan_group(const MsHeaders *fields, size_t group, MsH1Scan *scan) {
   const MsSpan name = ms_headers_group_name(fields, group);
-  const size_t size = ms_headers_group_size(fields, group);
-  if (ms_ascii_is_text_fold(name, "Host")) {
-    scan->hosts += size;
-    scan->host = ms_headers_group_value(fields, group, size - 1);
-  } else if (ms_ascii_is_text_fold(name, "Content-Length")) {
-    scan->content_length = true;
-  } else if (ms_ascii_is_text_fold(name, "Transfer-Encoding")) {
-    scan->transfer_encoding = true;
-  }
-  for (size_t v = 0; v < size; v++) {
-    const MsSpan value = ms_headers_group_value(fields, group, v);
+  switch (name.len) {
+  case 4:
+    if (ms_ascii_is_text_fold(name, "Host")) {
+      const size_t size = ms_headers_group_size(fields, group);
+      scan->hosts += size;
+      scan->host = ms_headers_group_value(fields, group, size - 1);
+    }
+    return;
+  case 6:
     if (ms_ascii_is_text_fold(name, "Expect")) {
-      scan->expect_continue = scan->expect_continue || value_has_token(value, "100-continue");
-    } else if (ms_ascii_is_text_fold(name, "Connection")) {
+      const size_t size = ms_headers_group_size(fields, group);
+      for (size_t v = 0; v < size; v++) {
+        scan->expect_continue =
+            scan->expect_continue || value_has_token(ms_headers_group_value(fields, group, v), "100-continue");
+      }
+    }
+    return;
+  case 10:
+    if (ms_ascii_is_text_fold(name, "Connection")) {
+      const size_t size = ms_headers_group_size(fields, group);
       ConnectionFlags flags = {scan->connection_close, scan->connection_keep_alive};
-      (void)for_each_token(value, note_connection, &flags);
+      for (size_t v = 0; v < size; v++) {
+        (void)for_each_token(ms_headers_group_value(fields, group, v), note_connection, &flags);
+      }
       scan->connection_close = flags.close;
       scan->connection_keep_alive = flags.keep_alive;
     }
+    return;
+  case 14:
+    if (ms_ascii_is_text_fold(name, "Content-Length")) {
+      scan->content_length = true;
+    }
+    return;
+  case 17:
+    if (ms_ascii_is_text_fold(name, "Transfer-Encoding")) {
+      scan->transfer_encoding = true;
+    }
+    return;
+  default:
+    return;
   }
 }
 
