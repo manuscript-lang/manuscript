@@ -114,10 +114,13 @@ fn choose(variable, fallback String) String {
 export fn discover() Layout {
 	root := install_root() or ""
 	has := not root.is_empty()
+
+	// The Windows package ships the LLVM C API library as `LLVM-C.dll`.
+	llvm_stem := if os() == Os.Windows { "LLVM-C" } else { "LLVM" }
 	return Layout(
 		llvm: choose(
 			"MS_LLVM",
-			if has { shared_library(root, "LLVM") } else { "" },
+			if has { shared_library(root, llvm_stem) } else { "" },
 		),
 		cranelift: choose(
 			"MS_CRANELIFT",
