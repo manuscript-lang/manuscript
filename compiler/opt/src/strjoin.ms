@@ -4,7 +4,7 @@
 // string that is dropped at once
 // (design/wiki/compiler/concat-chains-become-one-join.md).
 import (
-	MIR_NONE,
+	count_inst_uses from "./ops.ms",
 	MIR_TY_INT,
 	MIR_TY_INT8,
 	MIR_TY_STRING,
@@ -13,7 +13,6 @@ import (
 	MOP_STR_CONCAT,
 	MOP_STR_JOIN,
 	MirFunc from "@mir/mir.ms",
-	operands_of from "@mir/operands.ms",
 )
 
 // The integer types a part may have: those that fit in signed Int64 for
@@ -50,27 +49,34 @@ fn parts_of(f MirFunc, var uses List[Int], v UInt32, var out List[UInt32]) Void 
 // Joins every maximal chain of two or more concatenations; the values it opened are
 // left for the dead-code sweep. Answers whether it changed anything.
 export fn fuse_string_joins(var f MirFunc) Bool {
+	var has_concat = false
+
+	for op in f.ops {
+		if op == MOP_STR_CONCAT {
+			has_concat = true
+			break
+		}
+	}
+
+	if not has_concat { return false }
+
 	var uses = f.ops.map(o => 0)
 
 	for blk in f.blocks {
 		for id in blk.insts {
-			for x in operands_of(f, id) {
-				if x != MIR_NONE { uses[x.to_int()] = uses[x.to_int()] + 1 }
-			}
+			count_inst_uses(f, id, uses)
 		}
-		for x in operands_of(f, blk.term) {
-			if x != MIR_NONE { uses[x.to_int()] = uses[x.to_int()] + 1 }
-		}
+		count_inst_uses(f, blk.term, uses)
 	}
 
 	var changed = false
 
 	// Outer concatenations first, so a chain is joined once, whole.
 	for b in 0..f.blocks.length() {
-		insts := f.blocks[b].insts.clone()
+		n_insts := f.blocks[b].insts.length()
 
-		for k in 0..insts.length() {
-			id := insts[insts.length() - 1 - k]
+		for k in 0..n_insts {
+			id := f.blocks[b].insts[n_insts - 1 - k]
 			i := id.to_int()
 			if f.ops[i] != MOP_STR_CONCAT or uses[i] == 0 { continue }
 

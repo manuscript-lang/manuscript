@@ -632,10 +632,19 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 // Fuses one builder/reader pair in `f`; whether it changed.
 fn fuse_once(var f MirFunc) Bool {
 	var has_get = false
+	var has_append = false
+
 	for op in f.ops {
-		if op == MOP_LIST_GET { has_get = true }
+		if op == MOP_LIST_GET {
+			has_get = true
+		} else if op == MOP_LIST_APPEND {
+			has_append = true
+		}
+
+		if has_get and has_append { break }
 	}
-	if not has_get { return false }
+
+	if not has_get or not has_append { return false }
 
 	facts := gather(f)
 	var addr_taken = f.local_types.map(t => false)

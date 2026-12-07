@@ -360,24 +360,49 @@ fn rewrite(var f MirFunc, vals List[Interval]) Void {
 	}
 }
 
+fn has_checked_int_arith(f MirFunc) Bool {
+	for blk in f.blocks {
+		for id in blk.insts {
+			ii := id.to_int()
+			if f.tys[ii] != MIR_TY_INT { continue }
+
+			op := f.ops[ii]
+			if op == MOP_ADD_CHK or op == MOP_SUB_CHK or op == MOP_MUL_CHK {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 export fn range_elide_func(var f MirFunc) Void {
-	if f.is_extern or f.blocks.is_empty() { return }
+	if f.is_extern or f.blocks.is_empty() or not has_checked_int_arith(f) { return }
 
 	cfg := build_cfg(f)
 	fr := build_frame(f)
 	none := (0..f.blocks.length()).map(_i => List[Cap]())
 	first := solve(f, cfg, fr, none)
 	caps := loop_caps(f, cfg, fr, first)
-	second := solve(f, cfg, fr, caps)
+	var has_cap = false
+
+	for bc in caps {
+		if not bc.is_empty() {
+			has_cap = true
+			break
+		}
+	}
+
+	final_sol := if has_cap { solve(f, cfg, fr, caps) } else { first }
 
 	// Every value again from the final entry states, in an order that defines a value
 	// before its uses, so the rewrite reads intervals that agree with each other.
-	var vals = second.vals.clone()
+	var vals = final_sol.vals.clone()
 
 	for b in cfg.rpo {
-		if not second.reached[b] { continue }
+		if not final_sol.reached[b] { continue }
 
-		var st = second.entry[b].clone()
+		var st = final_sol.entry[b].clone()
 		run_block(f, b, fr, st, vals)
 	}
 

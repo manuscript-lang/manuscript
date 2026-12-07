@@ -1,5 +1,6 @@
-// Shared MIR instruction operand helpers (single source of truth for all 103
-// MOP_* opcodes across forward folding, DCE liveness, and call inlining).
+// Shared MIR instruction operand helpers (kept in 1-to-1 parity with
+// `compiler/mir/src/operands.ms` across forward folding, DCE liveness,
+// use counting, and call inlining).
 import (
 	MIR_NONE,
 	MOP_CALL,
@@ -15,6 +16,7 @@ import (
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MOP_PRINT_STR,
 	MOP_SCONST,
 	MOP_STRUCT_INIT,
 	MOP_STR_JOIN,
@@ -23,8 +25,7 @@ import (
 	is_binary_val_op,
 	is_extra_pair_val_op,
 	is_extra_triple_val_op,
-	is_unary_val_op,
-	operands_of from "@mir/operands.ms",
+	is_unary_val_op from "@mir/operands.ms",
 )
 
 export fn resolve_subst(subst List[UInt32], id UInt32) UInt32 {
@@ -50,14 +51,198 @@ export fn mark_live(id UInt32, var live List[Bool], var work List[UInt32]) Void 
 	}
 }
 
+// Marks every value operand of `id` live directly without allocating a temporary list.
 export fn mark_inst_operands(
 	f MirFunc,
 	id UInt32,
 	var live List[Bool],
 	var work List[UInt32],
 ) Void {
-	for operand in operands_of(f, id) {
-		mark_live(operand, live, work)
+	if id == MIR_NONE { return }
+
+	i := id.to_int()
+	op := f.ops[i]
+	la := f.a[i]
+	rb := f.b[i]
+
+	if op == MOP_LOCAL_STORE or op == MOP_CLOSURE {
+		mark_live(rb, live, work)
+		return
+	}
+
+	if op == MOP_FIELD_SET {
+		mark_live(f.extra[rb.to_int() + 1], live, work)
+		return
+	}
+
+	if is_extra_pair_val_op(op) {
+		ex := rb.to_int()
+		mark_live(la, live, work)
+		mark_live(f.extra[ex], live, work)
+		mark_live(f.extra[ex + 1], live, work)
+		return
+	}
+
+	if is_extra_triple_val_op(op) {
+		ex := rb.to_int()
+		mark_live(la, live, work)
+		mark_live(f.extra[ex], live, work)
+		mark_live(f.extra[ex + 1], live, work)
+		mark_live(f.extra[ex + 2], live, work)
+		return
+	}
+
+	if (
+		op == MOP_CALL
+		or op == MOP_STRUCT_INIT
+		or op == MOP_STR_JOIN
+		or op == MOP_STR_JOIN_GROW
+	) {
+		ex := rb.to_int()
+		argc := f.extra[ex].to_int()
+		for k in 0..argc {
+			mark_live(f.extra[ex + 1 + k], live, work)
+		}
+		return
+	}
+
+	if op == MOP_INDIRECT_CALL {
+		mark_live(la, live, work)
+
+		ex := rb.to_int()
+		argc := f.extra[ex].to_int()
+		for k in 0..argc {
+			mark_live(f.extra[ex + 1 + k], live, work)
+		}
+		return
+	}
+
+	if op == MOP_IFACE_CALL {
+		mark_live(la, live, work)
+
+		ex := rb.to_int()
+		argc := f.extra[ex + 2].to_int()
+		for k in 0..argc {
+			mark_live(f.extra[ex + 3 + k], live, work)
+		}
+		return
+	}
+
+	if op == MOP_ENUM_INIT {
+		ex := rb.to_int()
+		argc := f.extra[ex + 1].to_int()
+		for k in 0..argc {
+			mark_live(f.extra[ex + 2 + k], live, work)
+		}
+		return
+	}
+
+	if is_unary_val_op(op) {
+		mark_live(la, live, work)
+		if op == MOP_PRINT_STR and rb != 0 { mark_live(rb, live, work) }
+		return
+	}
+
+	if is_binary_val_op(op) {
+		mark_live(la, live, work)
+		mark_live(rb, live, work)
+	}
+}
+
+fn bump_use(id UInt32, var uses List[Int]) Void {
+	if id != MIR_NONE { uses[id.to_int()] = uses[id.to_int()] + 1 }
+}
+
+// Increments `uses[op]` for every value operand of `id` without allocating.
+export fn count_inst_uses(f MirFunc, id UInt32, var uses List[Int]) Void {
+	if id == MIR_NONE { return }
+
+	i := id.to_int()
+	op := f.ops[i]
+	la := f.a[i]
+	rb := f.b[i]
+
+	if op == MOP_LOCAL_STORE or op == MOP_CLOSURE {
+		bump_use(rb, uses)
+		return
+	}
+
+	if op == MOP_FIELD_SET {
+		bump_use(f.extra[rb.to_int() + 1], uses)
+		return
+	}
+
+	if is_extra_pair_val_op(op) {
+		ex := rb.to_int()
+		bump_use(la, uses)
+		bump_use(f.extra[ex], uses)
+		bump_use(f.extra[ex + 1], uses)
+		return
+	}
+
+	if is_extra_triple_val_op(op) {
+		ex := rb.to_int()
+		bump_use(la, uses)
+		bump_use(f.extra[ex], uses)
+		bump_use(f.extra[ex + 1], uses)
+		bump_use(f.extra[ex + 2], uses)
+		return
+	}
+
+	if (
+		op == MOP_CALL
+		or op == MOP_STRUCT_INIT
+		or op == MOP_STR_JOIN
+		or op == MOP_STR_JOIN_GROW
+	) {
+		ex := rb.to_int()
+		argc := f.extra[ex].to_int()
+		for k in 0..argc {
+			bump_use(f.extra[ex + 1 + k], uses)
+		}
+		return
+	}
+
+	if op == MOP_INDIRECT_CALL {
+		bump_use(la, uses)
+
+		ex := rb.to_int()
+		argc := f.extra[ex].to_int()
+		for k in 0..argc {
+			bump_use(f.extra[ex + 1 + k], uses)
+		}
+		return
+	}
+
+	if op == MOP_IFACE_CALL {
+		bump_use(la, uses)
+
+		ex := rb.to_int()
+		argc := f.extra[ex + 2].to_int()
+		for k in 0..argc {
+			bump_use(f.extra[ex + 3 + k], uses)
+		}
+		return
+	}
+
+	if op == MOP_ENUM_INIT {
+		ex := rb.to_int()
+		argc := f.extra[ex + 1].to_int()
+		for k in 0..argc {
+			bump_use(f.extra[ex + 2 + k], uses)
+		}
+		return
+	}
+
+	if is_unary_val_op(op) {
+		bump_use(la, uses)
+		if op == MOP_PRINT_STR and rb != 0 { bump_use(rb, uses) }
+		return
+	}
+
+	if is_binary_val_op(op) {
+		bump_use(la, uses)
+		bump_use(rb, uses)
 	}
 }
 
@@ -148,100 +333,6 @@ export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Vo
 	if is_binary_val_op(op) {
 		f.a[i] = resolve_subst(subst, f.a[i])
 		f.b[i] = resolve_subst(subst, f.b[i])
-	}
-}
-
-// Replaces every operand equal to `old_id` on instruction `id` with `new_id` without
-// allocating a function-wide substitution table.
-export fn replace_inst_operand(var f MirFunc, id, old_id, new_id UInt32) Void {
-	if id == MIR_NONE or old_id == MIR_NONE { return }
-
-	i := id.to_int()
-	op := f.ops[i]
-
-	if op == MOP_LOCAL_STORE or op == MOP_CLOSURE {
-		if f.b[i] == old_id { f.b[i] = new_id }
-		return
-	}
-
-	if op == MOP_FIELD_SET {
-		ex := f.b[i].to_int()
-		if f.extra[ex + 1] == old_id { f.extra[ex + 1] = new_id }
-		return
-	}
-
-	if is_extra_triple_val_op(op) {
-		if f.a[i] == old_id { f.a[i] = new_id }
-
-		ex := f.b[i].to_int()
-		for k in 0..3 {
-			if f.extra[ex + k] == old_id { f.extra[ex + k] = new_id }
-		}
-		return
-	}
-
-	if is_extra_pair_val_op(op) {
-		if f.a[i] == old_id { f.a[i] = new_id }
-
-		ex := f.b[i].to_int()
-		if f.extra[ex] == old_id { f.extra[ex] = new_id }
-		if f.extra[ex + 1] == old_id { f.extra[ex + 1] = new_id }
-		return
-	}
-
-	if (
-		op == MOP_CALL
-		or op == MOP_STRUCT_INIT
-		or op == MOP_STR_JOIN
-		or op == MOP_STR_JOIN_GROW
-	) {
-		ex := f.b[i].to_int()
-		argc := f.extra[ex].to_int()
-		for k in 0..argc {
-			if f.extra[ex + 1 + k] == old_id { f.extra[ex + 1 + k] = new_id }
-		}
-		return
-	}
-
-	if op == MOP_INDIRECT_CALL {
-		if f.a[i] == old_id { f.a[i] = new_id }
-
-		ex := f.b[i].to_int()
-		argc := f.extra[ex].to_int()
-		for k in 0..argc {
-			if f.extra[ex + 1 + k] == old_id { f.extra[ex + 1 + k] = new_id }
-		}
-		return
-	}
-
-	if op == MOP_IFACE_CALL {
-		if f.a[i] == old_id { f.a[i] = new_id }
-
-		ex := f.b[i].to_int()
-		argc := f.extra[ex + 2].to_int()
-		for k in 0..argc {
-			if f.extra[ex + 3 + k] == old_id { f.extra[ex + 3 + k] = new_id }
-		}
-		return
-	}
-
-	if op == MOP_ENUM_INIT {
-		ex := f.b[i].to_int()
-		argc := f.extra[ex + 1].to_int()
-		for k in 0..argc {
-			if f.extra[ex + 2 + k] == old_id { f.extra[ex + 2 + k] = new_id }
-		}
-		return
-	}
-
-	if is_unary_val_op(op) {
-		if f.a[i] == old_id { f.a[i] = new_id }
-		return
-	}
-
-	if is_binary_val_op(op) {
-		if f.a[i] == old_id { f.a[i] = new_id }
-		if f.b[i] == old_id { f.b[i] = new_id }
 	}
 }
 
