@@ -523,11 +523,16 @@ static void check_move_receiver(Moves *pass, const MsExpr *call) {
   }
   if (receiver->kind != MS_E_NAME) { return; }
   const MsTy ty = ms_facts_type(pass->facts, receiver->id);
-  if (!ms_bind_of(pass->facts, receiver->id, &binding) || !ms_binding_list_contains(&pass->plainparams, binding) || ty == MS_TY_NONE ||
-      !ms_check_holds_resource(pass->program, ty)) {
+  if (!ms_bind_of(pass->facts, receiver->id, &binding) || ty == MS_TY_NONE || !ms_check_holds_resource(pass->program, ty)) { return; }
+  const MsSpan name = ms_names_span(pass->program->names, receiver->u.sym);
+  if (ms_binding_list_contains(&pass->borrowed, binding)) {
+    /* `inner := h.inner` views the field: `h` keeps owning it, so ending the view would close it twice. */
+    MsStrBuild view = ms_strbuild_new();
+    ms_strbuild_printf(&view, "cannot pass `%.*s` as a `move` receiver: it is a view of a part of another value, which keeps owning it; end the owner itself, or take the part out of it", (int)name.len, name.ptr);
+    ms_check_report(pass->program, pass->module, receiver->pos, MS_CHECK_TYPE, ms_strbuild_finish(&view));
     return;
   }
-  const MsSpan name = ms_names_span(pass->program->names, receiver->u.sym);
+  if (!ms_binding_list_contains(&pass->plainparams, binding)) { return; }
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_append_text(&text, "cannot pass `");
   ms_strbuild_append(&text, name);
