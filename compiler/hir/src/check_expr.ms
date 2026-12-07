@@ -3509,7 +3509,9 @@ fn instantiate_type_methods(
 		mmangled := f"{mono_name}__{raw_mname}"
 		mid_fn := cx.hir.funcs.length().to_uint32() or 0
 		cx.method_fns[mmangled.clone()] = mid_fn
-		cx.body_nodes.append(mbody)
+
+		has_unbound := mrecv.any(tp => not msubst.contains(tp))
+		cx.body_nodes.append(if has_unbound { AST_NONE } else { mbody })
 		cx.body_mod_ids.append(mref.mod_id)
 		cx.fn_decl_nodes.append(mdecl)
 		cx.fn_substs.append(msubst.clone())

@@ -111,3 +111,10 @@ test "a BytesBuilder reads as its own type, and its method as the declaration it
 	expect_true(shown(source, 3, 6).contains("b BytesBuilder"))?
 	expect_true(shown(source, 4, 3).contains("BytesBuilder.append"))?
 }
+
+test "a local inside a generic struct method with its own type parameter reads its concrete type" {
+	source := "type Box[T] {\n\tvalue T\n}\n\nfn Box[T].fold[U](init U, f fn(U, T) U) U {\n\tacc := f(init, self.value)\n\treturn acc\n}\n\nfn main() Void {\n\tb := Box(value: 5)\n\tprint(b.fold(10, fn(a, x Int) Int => a + x))\n}\n"
+	text := shown(source, 5, 2)
+	expect_true(text.contains("acc Int"))?
+	expect_true(not text.contains("<error>"))?
+}
