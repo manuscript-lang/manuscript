@@ -1190,7 +1190,7 @@ fn emit_list_op(
 	if op == MOP_LIST_NEW_CAP {
 		// A reserve is a hint: below 0 it reserves nothing, past 2^27 items it is
 		// capped.
-		ety := llvm_ty_ctx(ctx, module, list_elem_ty(module, ty))
+		ety := llvm_item_ty(ctx, module, list_elem_ty(module, ty))
 		lines.append(
 			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
 		)
@@ -1212,7 +1212,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_APPEND {
 		lty := f.tys[a.to_int()]
-		ety := llvm_ty_ctx(ctx, module, list_elem_ty(module, lty))
+		ety := llvm_item_ty(ctx, module, list_elem_ty(module, lty))
 		lines.append(
 			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
 		)
@@ -1249,12 +1249,12 @@ fn emit_list_op(
 		lines.append(
 			f"  %sl{id} = phi ptr [ %fs{id}, %la_fast{id} ], [ %gs{id}, %la_grow{id} ]"
 		)
-		lines.append(f"  store {ety} %v{b}, ptr %sl{id}")
+		lines.append(f"  store {ety} {item_operand(f, b, ety)}, ptr %sl{id}")
 		return true
 	}
 
 	if op == MOP_LIST_GET {
-		ety := llvm_ty_ctx(ctx, module, ty)
+		ety := llvm_item_ty(ctx, module, ty)
 		lines.append(f"  %ln{id} = extractvalue %MsList %v{a}, 1")
 
 		direct := module.uses_runtime and exit_block >= 0
@@ -1291,7 +1291,7 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_ELEM_ADDR {
-		ety := llvm_ty_ctx(ctx, module, ty)
+		ety := llvm_item_ty(ctx, module, ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
 		emit_index_check(ctx, module, f, id, f"%v{b}", f"%ln{id}", lines)
@@ -1304,7 +1304,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_SET {
 		lty := f.tys[a.to_int()]
-		ety := llvm_ty_ctx(ctx, module, list_elem_ty(module, lty))
+		ety := llvm_item_ty(ctx, module, list_elem_ty(module, lty))
 		ex := b.to_int()
 		idx_v := f.extra[ex]
 		val_v := f.extra[ex + 1]
@@ -1333,7 +1333,7 @@ fn emit_list_op(
 			if ty != MIR_TY_VOID {
 				lines.append(f"  %ov{id} = load {ety}, ptr %ep{id}")
 			}
-			lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
+			lines.append(f"  store {ety} {item_operand(f, val_v, ety)}, ptr %ep{id}")
 			lines.append(f"  br label %done{id}")
 			lines.append(f"done{id}:")
 			if ty != MIR_TY_VOID {
@@ -1346,7 +1346,7 @@ fn emit_list_op(
 			if ty != MIR_TY_VOID {
 				lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
 			}
-			lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
+			lines.append(f"  store {ety} {item_operand(f, val_v, ety)}, ptr %ep{id}")
 		}
 
 		return true
@@ -1366,7 +1366,7 @@ fn emit_list_op(
 		// A list of optionals pops an optional: the element is the answer, as an
 		// optional of an optional is the optional itself.
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
-		ety := llvm_ty_ctx(ctx, module, elem_ty)
+		ety := llvm_item_ty(ctx, module, elem_ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
 		lines.append(f"  %em{id} = icmp eq i64 %ln{id}, 0")
@@ -1558,12 +1558,12 @@ fn emit_list_op(
 		lty := f.tys[a.to_int()]
 		elem_ty := list_elem_ty(module, lty)
 		ed := ctx_type_desc_sym(ctx, module, elem_ty)
-		ety := llvm_ty_ctx(ctx, module, elem_ty)
+		ety := llvm_item_ty(ctx, module, elem_ty)
 		ex := b.to_int()
 		idx_v := f.extra[ex]
 		val_v := f.extra[ex + 1]
 		lines.append(f"  %li{id} = alloca {ety}")
-		lines.append(f"  store {ety} %v{val_v}, ptr %li{id}")
+		lines.append(f"  store {ety} {item_operand(f, val_v, ety)}, ptr %li{id}")
 		lines.append(
 			f"  call void @msrt_list_insert(ptr %v{a}, ptr {ed}, i64 %v{idx_v}, ptr %li{id})"
 		)
@@ -3758,6 +3758,22 @@ fn emit_call_op(
 	}
 }
 
+// The LLVM type of a list item: a `void` item takes the byte a `void` takes inside a
+// `Result` or an optional.
+fn llvm_item_ty(ctx EmitCtx, module MirModule, ty UInt32) String {
+	if ty == MIR_TY_VOID { return "i8" }
+	return llvm_ty_ctx(ctx, module, ty)
+}
+
+// The operand text of a list item: a `void` value has no register (or none at all),
+// its byte is 0.
+fn item_operand(f MirFunc, v UInt32, ety String) String {
+	if ety == "i8" and (v == MIR_NONE or f.tys[v.to_int()] == MIR_TY_VOID) {
+		return "0"
+	}
+	return f"%v{v}"
+}
+
 fn emit_inst(
 	ctx EmitCtx,
 	module MirModule,
@@ -3877,6 +3893,13 @@ fn emit_inst(
 		lines.append(f"  %et0_{id} = extractvalue {op_ty} %v{a}, 0")
 		lines.append(f"  %et1_{id} = extractvalue {op_ty} %v{b}, 0")
 		lines.append(f"  %v{id} = icmp {pred} i64 %et0_{id}, %et1_{id}")
+		return
+	}
+
+	// Every `void` is the same value: equal, never less or greater.
+	if op_ty_id == MIR_TY_VOID {
+		holds := op != MOP_CMP_NE and op != MOP_CMP_LT and op != MOP_CMP_GT
+		lines.append(f"  %v{id} = icmp {if holds { "eq" } else { "ne" }} i8 0, 0")
 		return
 	}
 
