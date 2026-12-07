@@ -17,8 +17,6 @@ enum {
   MS_IO_BIT_READ = 1,
   MS_IO_BIT_WRITE = 2,
   MS_IO_BIT_HUP = 4,
-  /* Interest only: keep the descriptor's handle after the event instead of closing it on unwatch. */
-  MS_IO_BIT_KEEP = 32,
   /* Interest only: the caller's system call just reported nothing more to take; report the next edge (edge.h). */
   MS_IO_BIT_EDGE = 256,
 };
@@ -45,7 +43,7 @@ void ms_io_close(void);
 MS_NONNULL void ms_io_wake(MsIoReactor *reactor);
 
 /* Watches `fd` once for the MS_IO_BIT_READ and MS_IO_BIT_WRITE bits of `events` (neither: reads), reporting it at
- * once if it is already ready. MS_IO_BIT_KEEP keeps the descriptor's handle across waits until ms_io_forget. */
+ * once if it is already ready. */
 MsIoWatch ms_io_watch(int fd, uint32_t events);
 
 /* Whether the calling thread's reactor registers descriptors edge-triggered (MS_IO_BIT_EDGE). */
@@ -63,9 +61,6 @@ void ms_io_edge_forget(int fd, uint64_t cookie);
 
 /* Stops watching `fd`. */
 void ms_io_unwatch(int fd);
-
-/* Ends the kept handle of `fd`; call it before the owner closes the descriptor. */
-void ms_io_forget(int fd);
 
 /* Waits up to `timeout_ns` (0 does not block, negative waits for an event) and writes the descriptors that became
  * ready to out[0..capacity). *count is how many. False when the calling thread has no reactor. A wake-up ends the

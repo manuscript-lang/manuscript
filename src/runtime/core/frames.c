@@ -406,6 +406,14 @@ void ms_frames_walk_chain(uintptr_t fp, MsStackWindow window, MsFrameVisit visit
 
 /* ---- source frames ---- */
 
+typedef struct MsFrameCollector {
+  const MsTables *tables;
+  MsFrameList *list;
+  size_t steps; /* logical frames left (an inlined frame costs one, like a physical one) */
+  bool innermost;
+  size_t native; /* addresses outside the tables passed so far */
+} MsFrameCollector;
+
 static void ms_frames_collector_init(MsFrameCollector *collector, MsFrameList *list, size_t steps) {
   *collector = (MsFrameCollector){.tables = ms_frames_tables(), .list = list, .steps = steps, .innermost = true};
 }
@@ -538,7 +546,7 @@ static void ms_frames_visit(uintptr_t fp, MsStackWindow window, MsFrameVisit vis
   }
   NativeWalk walk = {.tables = ms_frames_tables(), .visit = visit, .context = context};
   if (walk.tables != NULL) {
-    ms_sys_unwind(NULL, 0, 0, native_visit, &walk, MS_FRAMES_WALK_MAX + MS_FRAMES_NATIVE_MAX);
+    ms_sys_unwind(native_visit, &walk, MS_FRAMES_WALK_MAX + MS_FRAMES_NATIVE_MAX);
   }
 }
 
@@ -546,14 +554,4 @@ void ms_frames_collect(uintptr_t fp, MsStackWindow window, MsFrameList *list) {
   MsFrameCollector collector;
   ms_frames_collector_init(&collector, list, MS_FRAMES_WALK_MAX);
   ms_frames_visit(fp, window, ms_frames_collector_add, &collector);
-}
-
-void ms_frames_describe(const uintptr_t *addresses, size_t count, MsFrameList *list) {
-  MsFrameCollector collector;
-  ms_frames_collector_init(&collector, list, MS_FRAMES_WALK_MAX);
-  for (size_t i = 0; i < count; i++) {
-    if (!ms_frames_collector_add(addresses[i], &collector)) {
-      return;
-    }
-  }
 }

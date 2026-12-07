@@ -95,7 +95,7 @@ typedef struct MsTaskSlot {
 /* A task parked on a descriptor. */
 typedef struct MsWaiter {
   uint64_t owner;  /* the task's handle */
-  uint32_t events; /* MS_WAIT_READ, MS_WAIT_WRITE, MS_WAIT_KEEP */
+  uint32_t events; /* MS_WAIT_READ, MS_WAIT_WRITE */
   int32_t fd;
   MsNode next; /* toward the newest, or the next free node */
   MsNode prev; /* toward the oldest */
@@ -113,7 +113,6 @@ typedef struct MsToken {
   uint32_t generation;
   bool live;
   bool remote; /* expects a post from another thread that has not arrived */
-  bool peer;   /* the pending post comes from another isolate */
   bool has_post;
 } MsToken;
 
@@ -170,7 +169,6 @@ typedef struct MsSched {
   MsTokenList tokens;
   MsIndexList free_tokens;
   size_t remote_tokens; /* live tokens, and parks on a wait word, still expecting a post from another thread */
-  size_t peer_tokens;   /* those another isolate will post */
 } MsSched;
 
 /* This thread's scheduler; NULL until the first ms_sched. Read through ms_sched, which creates it. */
@@ -205,19 +203,12 @@ MsTask *ms_task_lookup(const MsSched *sched, MsTaskHandle handle);
 /* Makes `task` the running task's header a remote stop raises its cancel flag on (see ms_sched_stop_remote), then
  * applies a stop that arrived since the flag was last refreshed. */
 void ms_sched_publish(MsSched *sched, MsTask *task) MS_NONNULL;
-/* The stack window (low, high, chain) of the task the stop target runs, for the profiler's sampler on any thread or in
- * a signal handler. False when no task is published. */
-bool ms_sched_sample_window(uintptr_t window[3]);
 /* The stop request aimed at this thread's scheduler (SIGINT, SIGTERM, a parent's cancel), 0 when none. */
 uint8_t ms_sched_stop_request(void);
 
 /* Whether `task` is inside a cancellation shield: a cancel then leaves it parked. */
 static inline bool ms_task_shielded(const MsTask *task) {
   return atomic_load_explicit(&task->unwind.hdr.shield, memory_order_relaxed) > 0;
-}
-/* Whether `task` holds a stop shield, which keeps SIGINT and SIGTERM from waking it. */
-static inline bool ms_task_stop_shielded(const MsTask *task) {
-  return atomic_load_explicit(&task->unwind.hdr.stop_shield, memory_order_relaxed) > 0;
 }
 
 /* ---- park.c: waiting, timers, wake-ups ---- */

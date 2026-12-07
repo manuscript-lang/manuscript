@@ -20,8 +20,6 @@ MS_NORETURN void msrt_fault_posted(void);
 
 /* ms-sig: msrt_panic(message: *const StrVal) @end */
 void msrt_panic(const MsString *message);
-MS_NORETURN void msrt_fault_int_overflow(void);
-MS_NORETURN void msrt_fault_int_range(void);
 
 /* ---- shields and cancellation ---- */
 

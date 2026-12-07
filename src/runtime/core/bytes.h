@@ -7,14 +7,8 @@
 #include "base/bytes.h"
 #include "base/string.h"
 
-/* ms-sig: msrt_bytes_drop(b: *mut VecVal) @domain=binary @end */
-void msrt_bytes_drop(MsList *b);
-/* ms-sig: msrt_bytes_length(b: *const VecVal) -> i64 @domain=binary @end */
 /* ms-op: msrt_bytes_length list_len */
-int64_t msrt_bytes_length(const MsList *b);
-/* ms-sig: msrt_bytes_is_empty(b: *const VecVal) -> u8 @domain=binary @end */
 /* ms-op: msrt_bytes_is_empty list_is_empty */
-uint8_t msrt_bytes_is_empty(const MsList *b);
 /* ms-sig: msrt_bytes_copy(b: *const VecVal, out: *mut VecVal) @domain=binary @end */
 void msrt_bytes_copy(const MsList *b, MsList *out);
 /* ms-sig: msrt_bytes_contains(b: *const VecVal, v: *const VecVal) -> u8 @domain=binary @end */
@@ -37,8 +31,6 @@ uint8_t msrt_bytes_slice(const MsList *b, int64_t start, int64_t end, MsList *ou
 /* ms-sig: msrt_bytes_view(b: *const VecVal, start: i64, end: i64, out: *mut VecVal) @borrows @domain=binary
  * */
 void msrt_bytes_view(const MsList *b, int64_t start, int64_t end, MsList *out);
-/* ms-sig: msrt_bytes_eq(a: *const VecVal, b: *const VecVal) -> u8 @domain=collection @end */
-uint8_t msrt_bytes_eq(const MsList *a, const MsList *b);
 /* ms-sig: msrt_bytes_reversed(b: *const VecVal, out: *mut VecVal) @domain=binary @end */
 void msrt_bytes_reversed(const MsList *b, MsList *out);
 /* ms-sig: msrt_bytes_with_value(b: *const VecVal, index: i64, value: i64, out: *mut VecVal) @domain=binary
@@ -103,5 +95,9 @@ void msrt_bytesbuilder_set(MsList *b, int64_t index, int64_t value);
 /* ms-sig: msrt_bytesbuilder_view(b: *const VecVal, start: i64, end: i64, out: *mut VecVal) @borrows @domain=binary
  * @method=BytesBuilder.view */
 void msrt_bytesbuilder_view(const MsList *b, int64_t start, int64_t end, MsList *out);
+
+/* Copies `len` bytes from `src` into fresh Bytes (empty when `len <= 0`). */
+/* ms-sig: msrt_bytes_from_ptr(src: ptr, len: i64, out: *mut VecVal) @domain=binary @end */
+void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsList *out);
 
 #endif

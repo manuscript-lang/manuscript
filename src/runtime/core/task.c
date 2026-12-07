@@ -171,8 +171,7 @@ static void refresh_cancel(const MsSched *sched, MsTask *task) {
   MsUnwind *const unwind = &task->unwind;
   uint8_t flag = 0;
   if (atomic_load_explicit(&unwind->hdr.shield, memory_order_relaxed) == 0) {
-    const bool stop_held = atomic_load_explicit(&unwind->hdr.stop_shield, memory_order_relaxed) > 0;
-    const uint8_t stop = stop_held ? 0 : ms_sched_stop_request();
+    const uint8_t stop = ms_sched_stop_request();
     flag = stop > unwind->task_cancel ? stop : unwind->task_cancel;
   }
   (void)sched;

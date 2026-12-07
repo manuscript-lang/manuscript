@@ -150,8 +150,6 @@ static int poll_watch(int fd, uint32_t events) { return (int)ms_io_watch(fd, eve
 
 static void poll_unwatch(int fd) { ms_io_unwatch(fd); }
 
-static void poll_forget(int fd) { ms_io_forget(fd); }
-
 static long poll_wait(int64_t timeout_ns, MsPollReady *out, size_t capacity) {
   size_t count = 0;
   if (!ms_io_wait(timeout_ns, (MsIoReady *)out, capacity, &count)) {
@@ -198,7 +196,7 @@ static void report_overflow(uintptr_t address) {
   }
 }
 
-static const MsPollOps poll_ops = {.watch = poll_watch, .unwatch = poll_unwatch, .forget = poll_forget, .wait = poll_wait};
+static const MsPollOps poll_ops = {.watch = poll_watch, .unwatch = poll_unwatch, .wait = poll_wait};
 
 /* Opens the calling thread's reactor and says how to poll and wake it. False when the reactor cannot open. */
 MS_NODISCARD static bool open_poller(MsPollOps *poll, MsWakeFn *wake, void **wake_argument) {

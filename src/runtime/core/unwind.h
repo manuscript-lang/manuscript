@@ -27,7 +27,7 @@ typedef struct MsTaskHdr {
   uintptr_t limit;              /* lowest stack address recursive calls may reach (0: no limit) */
   _Atomic uint8_t cancel;       /* the signal number once a stop was requested and is not shielded */
   uint8_t reserved;
-  _Atomic uint16_t stop_shield; /* depth of the task's stop shields (SIGINT and SIGTERM held back) */
+  uint16_t reserved_stop_shield; /* preserves offsetof(MsTaskHdr, unwinding) == MS_HDR_UNWINDING */
   _Atomic uint32_t shield;      /* depth of the task's cancellation shields */
   _Atomic uint8_t unwinding;    /* a park delivered a cancel by returning: frames take their cancel exit */
 } MsTaskHdr;
