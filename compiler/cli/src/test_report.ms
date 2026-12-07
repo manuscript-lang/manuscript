@@ -20,7 +20,7 @@ import (
 
 export type TestOptions {
 	file, build_type String
-	json, list, verbose, watch Bool
+	json, list, verbose Bool
 	filter, timeout, exclude, runs, seed, fuzz, repeat, shuffle String
 	match String
 	test List[String]

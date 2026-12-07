@@ -112,7 +112,7 @@ name = "graph"
 source = "src"
 ```
 
-`check` and `test` include every source module and discovered test. `run`, `build`, `build --emit`, and `run --profile` need an executable entry: add `entry = "src/main.ms"` and declare `fn main()`.
+`check` and `test` include every source module and discovered test. `run`, `build`, and `build --emit` need an executable entry: add `entry = "src/main.ms"` and declare `fn main()`.
 
 Share library code as a [package](#packages).
 

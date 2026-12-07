@@ -21,7 +21,7 @@ import (
 // The project calls (and, with `uses:`, the standard operations and constructors each
 // uses) as `ms map` draws them.
 test "draws the calls view of a checked project" {
-	path := canonicalize("../../tests/commands/map/diagram-ascii/input/ms.toml")?
+	path := canonicalize("tests/fixtures/ascii/ms.toml")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
 	model := map_project(graph, hir, dirname(path))
@@ -33,7 +33,7 @@ test "draws the calls view of a checked project" {
 }
 
 test "draws the effects view: where each effect enters" {
-	path := canonicalize("../../tests/commands/map/diagram-effects/input/ms.toml")?
+	path := canonicalize("tests/fixtures/effects/ms.toml")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
 	model := map_project(graph, hir, dirname(path))
@@ -45,7 +45,7 @@ test "draws the effects view: where each effect enters" {
 }
 
 test "draws the errors view: who can fail and where ? passes errors up" {
-	path := canonicalize("../../tests/commands/map/diagram-errors/input/ms.toml")?
+	path := canonicalize("tests/fixtures/errors/ms.toml")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
 	model := map_project(graph, hir, dirname(path))
