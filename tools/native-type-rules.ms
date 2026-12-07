@@ -2,7 +2,7 @@
 
 // The native-type rule of `make repo-check` (tools/repo-check.ms):
 // `src/abi/native_types.json` is the declaration of the native types. The self-hosted
-// compiler (ms1) reads it through tools/gen-abi.ms, while C `ms` reads the `ms-repr:`
+// compiler (ms1) reads it through tools/ms1/scripts/gen-abi.ms, while C `ms` reads the `ms-repr:`
 // comments of src/runtime and the `// ms: data` comments of src/stdlib, so the three
 // must agree. A type the schema lists as data, or with a
 // `repr`, must carry the same comment, and a comment must have a schema entry.

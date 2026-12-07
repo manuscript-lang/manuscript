@@ -5,16 +5,16 @@
 // ms: allow_effect std.process.run
 // ms: allow_effect std.system.read
 
-// Builds the self-hosted compiler (`make ms1`, `make ms2`). `ms1` has the C ms build
+// Builds the self-hosted compiler (`ms run tools/ms1/scripts/ms1.ms`). `ms1` has the C ms build
 // it, `ms2` has ms1 build itself again; both land in
 // .artifacts/bootstrap/ms/bin next to the unpacked distribution archive, which holds
 // the runtime, LLVM, Cranelift and lld they link programs with, so they run as they
 // are. MS names the C ms (default .artifacts/build/ci/src/cli/ms). Usage:
-// ms run tools/ms1.ms -- ms1|ms2
+// ms run tools/ms1/scripts/ms1.ms -- ms1|ms2
 import (
 	arguments, working_directory from "@std/os/env.ms",
 
-	note from "./lib.ms",
+	note from "../../lib.ms",
 	build_ms1, build_ms2 from "./selfhost.ms",
 )
 

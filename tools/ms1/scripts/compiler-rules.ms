@@ -1,7 +1,7 @@
 // ms: allow_effect std.fs.read
 
 // Rules over the self-hosted compiler's own sources that no test run enforces
-// (`make repo-check`):
+// (run by hand: `ms run tools/ms1/scripts/...`):
 //   - every `MOP_*` opcode in tools/ms1/mir/src/mir.ms has its own number (two with one
 //     number make the second `if op ==` in a backend dead),
 //   - emitted code names the allocator only through `alloc_fn` and `free_fn` (the

@@ -4,7 +4,7 @@
 // ms: allow_effect std.process.run
 // ms: allow_effect std.system.read
 
-// Double-free sweep (`ms run tools/alloc-check.ms`): runs the plain `test` fixtures of
+// Double-free sweep (`ms run tools/ms1/scripts/alloc-check.ms`): runs the plain `test` fixtures of
 // tests/lang with the self-hosted compiler (ms1) from a counting-runtime distribution
 // (`cmake --preset stats`, target `dist`, unpacked into ALLOC_PREFIX, default
 // .artifacts/alloc-check). With MS_ALLOC_LIBC=1 that runtime allocates through libc, so
@@ -12,7 +12,7 @@
 // release allocator corrupts its free list and a test program hangs at exit. Fixtures
 // run in groups of 12 like tools/conform/batch.ms. Only a memory-corruption report
 // fails the sweep: a fixture ms1 does not compile yet is the conformance check's
-// business. Usage: ms run tools/alloc-check.ms
+// business. Usage: ms run tools/ms1/scripts/alloc-check.ms
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
 	working_directory from "@std/os/env.ms",
@@ -21,7 +21,7 @@ import (
 	system_info from "@std/os/system.ms",
 	seconds from "@std/time.ms",
 
-	env, exe, note from "./lib.ms",
+	env, exe, note from "../../lib.ms",
 )
 
 group := 12
