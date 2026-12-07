@@ -173,6 +173,117 @@ bool ms_parse(MsArena *arena, MsNames *names, MsSpan source, MsModule *out, MsDi
   return ms_parse_chunk(arena, names, source, (MsChunk){0}, out, diag);
 }
 
+static bool is_ident_byte(uint8_t c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+static bool is_import_keyword_at(MsSpan source, size_t at) {
+  if (at + 6 > source.len) {
+    return false;
+  }
+  if (at > 0 && is_ident_byte(source.ptr[at - 1])) {
+    return false;
+  }
+  if (__builtin_memcmp(source.ptr + at, "import", 6) != 0) {
+    return false;
+  }
+  if (at + 6 == source.len) {
+    return true;
+  }
+  const uint8_t next = source.ptr[at + 6];
+  return next == ' ' || next == '\t' || next == '(' || next == '"' || next == '\r' || next == '\n';
+}
+
+/* Scans leading blank lines, `//` comments, and `import ...` statements (including multi-line `import (...)`).
+ * Returns false if any standalone `import` keyword appears anywhere in the remainder or if the header looks
+ * malformed (caller falls back to full `ms_parse`). */
+static bool find_imports_prefix_end(MsSpan source, size_t *end_out) {
+  size_t pos = 0;
+  int paren = 0;
+  bool in_import = false;
+  while (pos < source.len) {
+    const size_t line_start = pos;
+    size_t line_end = pos;
+    while (line_end < source.len && source.ptr[line_end] != '\n') {
+      line_end++;
+    }
+    const size_t next_line = line_end < source.len ? line_end + 1 : line_end;
+    size_t p = line_start;
+    while (p < line_end && (source.ptr[p] == ' ' || source.ptr[p] == '\t' || source.ptr[p] == '\r')) {
+      p++;
+    }
+    if (!in_import) {
+      if (p == line_end || (p + 1 < line_end && source.ptr[p] == '/' && source.ptr[p + 1] == '/')) {
+        pos = next_line;
+        continue;
+      }
+      if (!is_import_keyword_at(source, p)) {
+        break;
+      }
+      in_import = true;
+    }
+    bool in_str = false;
+    for (size_t i = p; i < line_end; i++) {
+      const uint8_t c = source.ptr[i];
+      if (in_str) {
+        if (c == '\\' && i + 1 < line_end) {
+          i++;
+        } else if (c == '"') {
+          in_str = false;
+        }
+        continue;
+      }
+      if (c == '/' && i + 1 < line_end && source.ptr[i + 1] == '/') {
+        break;
+      }
+      if (c == '"') {
+        in_str = true;
+      } else if (c == '(') {
+        paren++;
+      } else if (c == ')' && paren > 0) {
+        paren--;
+      }
+    }
+    if (in_str) {
+      return false;
+    }
+    pos = next_line;
+    if (paren == 0) {
+      in_import = false;
+    }
+  }
+  if (in_import || paren != 0) {
+    return false;
+  }
+  size_t scan = pos;
+  while (scan + 6 <= source.len) {
+    const uint8_t *hit = __builtin_memchr(source.ptr + scan, 'i', source.len - scan - 5);
+    if (hit == NULL) {
+      break;
+    }
+    const size_t at = (size_t)(hit - source.ptr);
+    if (is_import_keyword_at(source, at)) {
+      return false;
+    }
+    scan = at + 1;
+  }
+  *end_out = pos;
+  return true;
+}
+
+bool ms_parse_imports_only(MsArena *arena, MsNames *names, MsSpan source, MsModule *out) {
+  size_t prefix_end = 0;
+  if (!find_imports_prefix_end(source, &prefix_end)) {
+    return false;
+  }
+  MsDiag diag = {0};
+  const MsSpan prefix = ms_span_of(source.ptr, prefix_end);
+  if (!ms_parse(arena, names, prefix, out, &diag) || out->ndecls != 0) {
+    return false;
+  }
+  return true;
+}
+
 static int64_t compare_ranges(uint8_t *env, const uint8_t *left, const uint8_t *right) {
   (void)env;
   const MsBodyRange *a = (const MsBodyRange *)(const void *)left;

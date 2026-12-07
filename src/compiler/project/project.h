@@ -90,6 +90,7 @@ typedef struct MsGraphModule {
   MsSpan std_name; /* `math/math.ms` when this file is the checkout copy of that bundled module (`src/stdlib/math/math.ms`); else empty */
   MsModule syntax;
   const int32_t *targets;
+  bool deferred_parse; /* true when loaded with `imports_only`; `ms_project_finish_parse` fills `syntax` */
 } MsGraphModule;
 
 /* A fetched package the graph reaches: the checker lets it use only its declared effects and no natives. */
@@ -116,7 +117,8 @@ typedef struct MsGraph {
   size_t package_count;
   const MsSpan *link_files; /* the manifest's [link] files for this OS: canonical paths, in link order */
   size_t link_count;
-  bool library; /* a manifest without an entry */
+  bool library;        /* a manifest without an entry */
+  bool deferred_parse; /* at least one module in `modules` was loaded with `imports_only` */
 } MsGraph;
 
 typedef struct MsLoadOptions {
@@ -126,6 +128,8 @@ typedef struct MsLoadOptions {
   MsSpan entry_std_name;    /* `math/math.ms` when the entry file stands for that bundled module (an editor's virtual copy); else empty */
   bool recover;             /* a module that does not parse keeps the declarations that do, its problems left in
                                the graph's diagnostics: editor use */
+  bool imports_only;        /* parse only leading `import` headers (for `.mslink` probes); call
+                               `ms_project_finish_parse` before checking */
   const MsSpan *extra_files; /* more standalone files loaded with the first (`ms test a.ms b.ms`); the source root widens to
                                 hold them all */
   size_t extra_count;
@@ -136,6 +140,9 @@ typedef struct MsLoadOptions {
  * `names` and `arena`. */
 void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLoadOptions *options,
                      MsGraph *out);
+
+/* Completes full parsing of any modules in `graph` that were loaded with `MsLoadOptions.imports_only`. */
+void ms_project_finish_parse(MsArena *arena, MsNames *names, MsGraph *graph);
 
 /* The source files a command target stands for: a .ms file is itself; a directory or an ms.toml stands for the
  * project's modules (every .ms file below its source directory, its test and bench files, and its entry),

@@ -177,6 +177,14 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
   const bool report = ms_build_times_enabled();
   int64_t total_mark = checked->load_start_ns;
   int64_t mark = ms_clock_ns();
+  if (checked->graph.deferred_parse) {
+    ms_project_finish_parse(arena, &checked->names, &checked->graph);
+    ms_build_time_step(report, "  parse", &mark);
+    finding_add_graph(&checked->graph, &checked->findings);
+    if (checked->findings.len > 0) {
+      return false;
+    }
+  }
   const struct MsStdCache *cache = checked->all_std ? NULL : checked->std_cache;
   const MsGraph *graph = &checked->graph;
   const bool recover = extra != NULL && extra->recover;
