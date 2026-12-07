@@ -109,8 +109,24 @@ static inline uint8_t *ms_table_next_entry(MsMap *map, const MsMapLayout *layout
   return ms_table_entry(map, layout, map->used);
 }
 
-/* Links the entry written at ms_table_next_entry into the index, so lookups find it. */
-static inline void ms_table_publish(MsMap *map, uint64_t hash) {
+/* Same as ms_table_next_entry, invalidating `*slot` when growth rebuilds the index. */
+static inline uint8_t *ms_table_next_entry_slot(MsMap *map, const MsMapLayout *layout, size_t *slot) {
+  if (map->used == map->cap) {
+    ms_table_grow(map, layout);
+    *slot = SIZE_MAX;
+  }
+  return ms_table_entry(map, layout, map->used);
+}
+
+/* Links the entry written at ms_table_next_entry into the index at the slot a prior find returned, or probes
+ * from home when the table just grew (`slot == SIZE_MAX`). */
+static inline void ms_table_publish_at(MsMap *map, uint64_t hash, size_t slot) {
+  if (slot != SIZE_MAX) {
+    map->index[slot] = ms_table_index_word(hash, map->used);
+    map->used++;
+    map->len++;
+    return;
+  }
   size_t pos = ms_table_home(map, hash);
   while (map->index[pos] != 0 && map->index[pos] != MS_MAP_INDEX_REMOVED) {
     pos = (pos + 1) & map->mask;
@@ -118,6 +134,11 @@ static inline void ms_table_publish(MsMap *map, uint64_t hash) {
   map->index[pos] = ms_table_index_word(hash, map->used);
   map->used++;
   map->len++;
+}
+
+/* Links the entry written at ms_table_next_entry into the index, so lookups find it. */
+static inline void ms_table_publish(MsMap *map, uint64_t hash) {
+  ms_table_publish_at(map, hash, SIZE_MAX);
 }
 
 /* Marks entry `number` (found with `hash`) removed; the caller dropped its key and value. May compact. */
@@ -146,6 +167,43 @@ static inline MS_ALWAYS_INLINE uint64_t ms_table_hash(const MsKeyOps *ops, const
   return ops->hash(context, key) | MS_MAP_LIVE;
 }
 
+/* The number of the entry holding `key` (whose stored hash is `hash`), or MS_MAP_NO_ENTRY. When absent,
+ * `*slot_out` receives the first empty or removed index slot so an insert without growth publishes in one probe
+ * (SIZE_MAX when the table has no index yet). */
+static inline MS_ALWAYS_INLINE size_t ms_table_find_slot(const MsKeyOps *ops, const void *context,
+                                                         const MsMap *map, const MsMapLayout *layout,
+                                                         const uint8_t *key, uint64_t hash,
+                                                         size_t *slot_out) {
+  if (map->index == NULL) {
+    *slot_out = SIZE_MAX;
+    return MS_MAP_NO_ENTRY;
+  }
+  const uint64_t *const index = map->index;
+  const size_t mask = map->mask;
+  size_t pos = ms_table_home(map, hash);
+  size_t first_free = SIZE_MAX;
+  for (;;) {
+    const uint64_t word = index[pos];
+    if (word == 0) {
+      *slot_out = first_free != SIZE_MAX ? first_free : pos;
+      return MS_MAP_NO_ENTRY;
+    }
+    if (word == MS_MAP_INDEX_REMOVED) {
+      if (first_free == SIZE_MAX) {
+        first_free = pos;
+      }
+    } else if (((word ^ hash) >> 32) == 0) {
+      const size_t number = (size_t)((uint32_t)word - 1U);
+      const uint8_t *entry = ms_table_entry(map, layout, number);
+      if ((ops->cheap_equal || ms_table_entry_hash(entry) == hash) &&
+          ops->equal(context, entry + layout->key_offset, key)) {
+        return number;
+      }
+    }
+    pos = (pos + 1) & mask;
+  }
+}
+
 /* The number of the entry holding `key` (whose stored hash is `hash`), or MS_MAP_NO_ENTRY. */
 static inline MS_ALWAYS_INLINE size_t ms_table_find(const MsKeyOps *ops, const void *context, const MsMap *map,
                                                     const MsMapLayout *layout, const uint8_t *key,
@@ -153,9 +211,11 @@ static inline MS_ALWAYS_INLINE size_t ms_table_find(const MsKeyOps *ops, const v
   if (map->len == 0) {
     return MS_MAP_NO_ENTRY;
   }
+  const uint64_t *const index = map->index;
+  const size_t mask = map->mask;
   size_t pos = ms_table_home(map, hash);
   for (;;) {
-    const uint64_t word = map->index[pos];
+    const uint64_t word = index[pos];
     if (word == 0) {
       return MS_MAP_NO_ENTRY;
     }
@@ -167,7 +227,7 @@ static inline MS_ALWAYS_INLINE size_t ms_table_find(const MsKeyOps *ops, const v
         return number;
       }
     }
-    pos = (pos + 1) & map->mask;
+    pos = (pos + 1) & mask;
   }
 }
 
@@ -264,18 +324,19 @@ MS_NODISCARD MS_NONNULL_ARGS(1, 2, 4, 5, 6) bool ms_map_next(const MsMap *map, c
   MS_UNUSED static inline void prefix##_put(Name *map, K key, V value) {                                      \
     const MsMapLayout layout = prefix##_layout_();                                                            \
     const uint64_t hash = ms_table_hash(&prefix##_ops_, NULL, (const uint8_t *)&key);                         \
+    size_t slot = SIZE_MAX;                                                                                   \
     const size_t number =                                                                                     \
-        ms_table_find(&prefix##_ops_, NULL, &map->table, &layout, (const uint8_t *)&key, hash);               \
+        ms_table_find_slot(&prefix##_ops_, NULL, &map->table, &layout, (const uint8_t *)&key, hash, &slot);   \
     if (number != MS_MAP_NO_ENTRY) {                                                                          \
       __builtin_memcpy(ms_table_entry(&map->table, &layout, number) + layout.value_offset, &value,            \
                        sizeof(V));                                                                            \
       return;                                                                                                 \
     }                                                                                                         \
-    uint8_t *entry = ms_table_next_entry(&map->table, &layout);                                               \
+    uint8_t *entry = ms_table_next_entry_slot(&map->table, &layout, &slot);                                   \
     ms_store64(entry, hash);                                                                                  \
     __builtin_memcpy(entry + layout.key_offset, &key, sizeof(K));                                             \
     __builtin_memcpy(entry + layout.value_offset, &value, sizeof(V));                                         \
-    ms_table_publish(&map->table, hash);                                                                      \
+    ms_table_publish_at(&map->table, hash, slot);                                                             \
   }                                                                                                           \
   MS_UNUSED static inline bool prefix##_remove(Name *map, K key) {                                            \
     const MsMapLayout layout = prefix##_layout_();                                                            \
@@ -315,16 +376,17 @@ MS_NODISCARD MS_NONNULL_ARGS(1, 2, 4, 5, 6) bool ms_map_next(const MsMap *map, c
   MS_UNUSED static inline bool prefix##_add(Name *set, K key) {                                               \
     const MsMapLayout layout = prefix##_layout_();                                                            \
     const uint64_t hash = ms_table_hash(&prefix##_ops_, NULL, (const uint8_t *)&key);                         \
-    if (ms_table_find(&prefix##_ops_, NULL, &set->table, &layout, (const uint8_t *)&key, hash) !=             \
+    size_t slot = SIZE_MAX;                                                                                   \
+    if (ms_table_find_slot(&prefix##_ops_, NULL, &set->table, &layout, (const uint8_t *)&key, hash, &slot) != \
         MS_MAP_NO_ENTRY) {                                                                                    \
       return false;                                                                                           \
     }                                                                                                         \
     const uint8_t unit = 1;                                                                                   \
-    uint8_t *entry = ms_table_next_entry(&set->table, &layout);                                               \
+    uint8_t *entry = ms_table_next_entry_slot(&set->table, &layout, &slot);                                   \
     ms_store64(entry, hash);                                                                                  \
     __builtin_memcpy(entry + layout.key_offset, &key, sizeof(K));                                             \
     __builtin_memcpy(entry + layout.value_offset, &unit, sizeof unit);                                        \
-    ms_table_publish(&set->table, hash);                                                                      \
+    ms_table_publish_at(&set->table, hash, slot);                                                             \
     return true;                                                                                              \
   }                                                                                                           \
   MS_UNUSED static inline bool prefix##_contains(const Name *set, K key) { return prefix##_has(set, key); }

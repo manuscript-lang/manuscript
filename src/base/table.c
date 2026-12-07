@@ -30,16 +30,21 @@ static void rebuild_index(MsMap *map, const MsMapLayout *layout, size_t index_si
     map->index = ms_alloc_zeroed(bytes);
     map->mask = index_size - 1;
   }
-  for (size_t number = 0; number < map->used; number++) {
-    const uint64_t hash = ms_table_entry_hash(ms_table_entry(map, layout, number));
+  uint64_t *const index = map->index;
+  const size_t mask = map->mask;
+  const size_t stride = layout->stride;
+  const size_t used = map->used;
+  const uint8_t *entry = map->slots;
+  for (size_t number = 0; number < used; number++, entry += stride) {
+    const uint64_t hash = ms_table_entry_hash(entry);
     if ((hash & MS_MAP_LIVE) == 0) {
       continue;
     }
-    size_t pos = ms_table_home(map, hash);
-    while (map->index[pos] != 0) {
-      pos = (pos + 1) & map->mask;
+    size_t pos = ((size_t)hash ^ (size_t)(hash >> 32)) & mask;
+    while (index[pos] != 0) {
+      pos = (pos + 1) & mask;
     }
-    map->index[pos] = ms_table_index_word(hash, number);
+    index[pos] = ms_table_index_word(hash, number);
   }
 }
 
