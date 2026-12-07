@@ -2860,6 +2860,14 @@ fn enum_decl_name(cx Checker, ty UInt32) String {
 	return declared_name(cx.hir.enums[base.to_int()].name)
 }
 
+// Whether the arm pattern is written with a qualifier: `Type.case` or `Type.case(...)`.
+fn pattern_is_qualified(ast Ast, pat UInt32) Bool {
+	if ast.tag(
+		pat
+	) == NK_MEMBER { return true }
+	return ast.tag(pat) == NK_CALL_EXPR and ast.tag(ast.lhs(pat)) == NK_MEMBER
+}
+
 // Whether a pattern written `Choice[String].Found(v)` names an instance other than the
 // one matched.
 fn pattern_names_other_instance(var cx Checker, ast Ast, pat, scrut_ty UInt32) Bool {
@@ -10048,7 +10056,19 @@ fn check_match_arms(
 			}
 		}
 
-		if (
+		qualified_nullable_arm := (
+			is_nullable_ty(scrut_ty)
+			and pattern_is_qualified(ast, pat_ast)
+		)
+
+		if qualified_nullable_arm {
+			cx.report(
+				ast.span(pat_ast).clone(),
+				"MS3000",
+				"a nullable has no qualified cases; match its value with a bare name and its absence with null",
+			)
+			ptag = 0
+		} else if (
 			is_enum_ty(scrut_ty)
 			and pattern_names_other_instance(cx, ast, pat_ast, scrut_ty)
 		) {
@@ -10065,6 +10085,27 @@ fn check_match_arms(
 		var bind_lids = List[UInt32]()
 		var bind_fidxs = List[UInt32]()
 		var bare_bind_def = HIR_NONE
+
+		// The arm is rejected, but its payload name still binds so the body does not
+		// report it again.
+		if qualified_nullable_arm and ast.tag(pat_ast) == NK_CALL_EXPR {
+			qex := ast.rhs(pat_ast).to_int()
+			if (
+				ast.extra[qex].to_int() == 1
+				and ast.tag(ast.extra[qex + 1]) == NK_IDENT
+				and ast.lhs(ast.extra[qex + 1]) != 0
+			) {
+				bare_bind_def = nullable_arm_binding(
+					cx,
+					ast.strings.get(
+						ast.lhs(ast.extra[qex + 1])
+					).clone(),
+					scrut_ty,
+					scrut_lid,
+					ast.span(ast.extra[qex + 1]).clone(),
+				)
+			}
+		}
 
 		if ptag == NK_INT_LIT {
 			pkind = PAT_INT
