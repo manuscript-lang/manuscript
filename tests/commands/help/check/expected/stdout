@@ -14,7 +14,7 @@ Options:
 
 With no --only, one target is allowed and only --json, --deny-warnings and --test apply. The rest need --only.
 
-ms check --only types <file.ms|directory|ms.toml>... [--json [--with-text [--each]]] [--fix] [--std]
+ms check --only types <file.ms|directory|ms.toml>... [--json [--with-text [--each]]] [--watch] [--fix] [--std]
   Parse, resolve imports, and type-check independent inputs without executing source.
   A project directory selects ms.toml and checks all source modules, discovered tests, and its entry signature.
   Standalone directories discover .ms files recursively, skipping hidden/vendor/node_modules directories, directory symlinks, and nested projects.
@@ -23,9 +23,10 @@ ms check --only types <file.ms|directory|ms.toml>... [--json [--with-text [--eac
   --with-text  With --json, also carry the terminal output as text.stdout and text.stderr
   --each       With --json --with-text, report every input as its own result, `{"results": [{"target", "exit_code", "document"}]}`, from one standard-library load
   --std        Check every bundled standard-library body, not only those the program reaches
-  --fix        Apply machine-applicable fixes (the `fix` field of --json diagnostics) in place, then report what remains
+  --watch      Recheck after each saved change to an input or loaded module (no --json)
+  --fix        Apply machine-applicable fixes (the `fix` field of --json diagnostics) in place, then report what remains (no --watch)
 
-ms check --only lint <file.ms|directory|ms.toml>... [--json] [--fix] [--deny-warnings] [--syntax]
+ms check --only lint <file.ms|directory|ms.toml>... [--json] [--watch] [--fix] [--deny-warnings] [--syntax]
   Check source hygiene and semantic lint rules in independent inputs and their imports.
   A project lints all its source modules and test files, imported or not. Discovery skips hidden/vendor/node_modules directories,
   directory symlinks, and nested projects.
@@ -38,5 +39,6 @@ Examples:
   ms check
   ms check ms.toml --json
   ms check --test --deny-warnings
+  ms check --only types main.ms --watch
   ms check --only types src utilities.ms --json
   ms check --only lint ms.toml --fix
