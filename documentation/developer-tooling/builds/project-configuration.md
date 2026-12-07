@@ -101,6 +101,17 @@ files = ["native/greet-win.lib"]
 - Only a project's own `ms.toml` is read. A dependency's `[link]` table is not used, because a package holds source only.
 - `[link]` takes no system library names or frameworks: the linker sees the runtime, the standard C library and the files you list. Build a system library into an archive and list that.
 
+## Files for one OS or CPU
+
+An import of `./name.ms` (or an alias or dependency file) loads the first of these that exists next to it, for the OS and CPU being built for:
+
+1. `name_<os>_<arch>.ms`, such as `name_linux_arm64.ms`
+2. `name_<os>.ms`, such as `name_windows.ms`
+3. `name_posix.ms`, on Linux and macOS
+4. `name.ms`
+
+`<os>` is `linux`, `macos` or `windows`, and `<arch>` is `amd64` or `arm64`. Use it for `extern` declarations whose types or constants differ by target. Each variant must export the names its importers use; there is no `if` on the OS. A module with no variant is loaded as before. The error and fault locations name the file that was loaded.
+
 ## Commands and module discovery
 
 | Command | Behavior |

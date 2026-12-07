@@ -354,6 +354,61 @@ static MsSpan confinement_root(const MsManifest *manifest, MsSpan root, MsSpan i
   return holder == NULL ? own_root : holder->root;
 }
 
+#if defined(_WIN32)
+#define TARGET_OS "windows"
+#define TARGET_FAMILY NULL
+#elif defined(__APPLE__)
+#define TARGET_OS "macos"
+#define TARGET_FAMILY "posix"
+#else
+#define TARGET_OS "linux"
+#define TARGET_FAMILY "posix"
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+#define TARGET_ARCH "arm64"
+#else
+#define TARGET_ARCH "amd64"
+#endif
+
+/* `dir/name.ms` with `suffix` before the extension, when that file exists. */
+static bool suffixed_file(MsArena *arena, MsSpan target, const char *suffix, MsSpan *found) {
+  const MsSpan extension = ms_span_of_text(".ms");
+  if (target.len <= extension.len || !ms_span_equal(ms_span_of(target.ptr + target.len - extension.len, extension.len), extension)) {
+    return false;
+  }
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append(&text, ms_span_of(target.ptr, target.len - extension.len));
+  ms_strbuild_append_byte(&text, '_');
+  ms_strbuild_append_text(&text, suffix);
+  ms_strbuild_append(&text, extension);
+  const MsSpan candidate = ms_message_take_builder(arena, &text);
+  if (!ms_file_is_regular(candidate)) {
+    return false;
+  }
+  *found = candidate;
+  return true;
+}
+
+/* The module an import of `target` loads on this target: `name_<os>_<arch>.ms`, `name_<os>.ms`, `name_posix.ms`
+ * (Linux and macOS), then `name.ms` itself, whichever exists first. A module with no suffixed file is unchanged. */
+static MsSpan target_file(MsArena *arena, MsSpan root, MsSpan original) {
+  MsSpan target = original;
+  if (!ms_path_is_absolute(target)) {
+    MsStrBuild joined = ms_strbuild_new();
+    ms_path_append_joined(&joined, root, target);
+    target = ms_message_take_builder(arena, &joined);
+  }
+  MsSpan found = {0};
+  if (suffixed_file(arena, target, TARGET_OS "_" TARGET_ARCH, &found) || suffixed_file(arena, target, TARGET_OS, &found)) {
+    return found;
+  }
+  const char *family = TARGET_FAMILY;
+  if (family != NULL && suffixed_file(arena, target, family, &found)) {
+    return found;
+  }
+  return original;
+}
+
 bool ms_project_resolve_in(MsArena *arena, const MsManifest *manifest, MsSpan root, const MsOverlay *overlay,
                            MsSpan importer, MsSpan path, MsSpan *canonical, MsProjectError *error) {
   MsSpan target = {0};
@@ -366,6 +421,7 @@ bool ms_project_resolve_in(MsArena *arena, const MsManifest *manifest, MsSpan ro
     *canonical = target; /* generated on load: no file exists to canonicalise */
     return true;
   }
-  return ms_project_source_path(arena, confinement_root(manifest, root, importer, path, target), target, overlay,
+  const MsSpan base = confinement_root(manifest, root, importer, path, target);
+  return ms_project_source_path(arena, base, target_file(arena, base, target), overlay,
                                 canonical, error);
 }

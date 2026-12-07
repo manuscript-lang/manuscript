@@ -1,4 +1,5 @@
 // ms: allow_effect std.env.read
+// ms: allow_effect std.system.read
 // ms: allow_effect std.fs.read
 
 // Parallel project & module graph loader.
@@ -12,6 +13,7 @@ import (
 	working_directory from "@std/os/env.ms",
 	canonicalize, exists, list, read_file, stat from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
+	Os, os, system_info from "@std/os/system.ms",
 
 	Package, attach_packages, verify_file from "./attach.ms",
 	embed_module_path, generate_embed_module from "./embed.ms",
@@ -79,6 +81,37 @@ export fn ast_mod_cache_key(compiler_id, source String) String {
 	}
 
 	return hex.build().decode_utf8() or ""
+}
+
+// The module an import of `path` loads on this target: `name_<os>_<arch>.ms`,
+// `name_<os>.ms`,
+// `name_posix.ms` (Linux and macOS), then `name.ms` itself, whichever exists first.
+fn target_file(path String) String {
+	if not path.ends_with(".ms") { return path.clone() }
+
+	stem := path.slice(0, path.length() - 3)
+
+	host := match os() {
+		Os.Linux => "linux"
+		Os.Macos => "macos"
+		Os.Windows => "windows"
+		_ => ""
+	}
+
+	if host.is_empty() { return path.clone() }
+
+	arch := system_info().architecture
+	var names = [f"{host}_{arch}", host.clone()]
+	if host != "windows" { names.append("posix") }
+
+	for name in names {
+		candidate := f"{stem}_{name}.ms"
+		if exists(candidate.clone()).get_or(
+			false
+		) { return candidate }
+	}
+
+	return path.clone()
 }
 
 fn existing_canon(path String) String? {
@@ -493,7 +526,9 @@ fn resolve_import_spec(
 	}
 
 	if spec.starts_with("./") or spec.starts_with("../") {
-		return existing_canon(normalize(join([dirname(from_path), spec.clone()])))
+		return existing_canon(
+			target_file(normalize(join([dirname(from_path), spec.clone()])))
+		)
 	}
 	if not spec.starts_with("@") { return null }
 
@@ -530,7 +565,7 @@ fn resolve_import_spec(
 		dep_target := m.deps.get(spec)
 		if dep_target == null { return null }
 
-		return existing_canon(dep_target)
+		return existing_canon(target_file(dep_target.clone()))
 	}
 
 	dep_root := m.deps.get(spec.slice(0, slash))
@@ -539,10 +574,12 @@ fn resolve_import_spec(
 	rest := spec.slice(slash + 1, spec.length())
 	dm := manifest_for_file(join([dep_root.clone(), "ms.toml"]), state)
 	dep_src := dep_source_dir(dm)
-	in_src := existing_canon(normalize(join([dep_root.clone(), dep_src, rest.clone()])))
+	in_src := existing_canon(
+		target_file(normalize(join([dep_root.clone(), dep_src, rest.clone()])))
+	)
 	if in_src != null { return in_src }
 
-	return existing_canon(normalize(join([dep_root.clone(), rest])))
+	return existing_canon(target_file(normalize(join([dep_root.clone(), rest]))))
 }
 
 fn dep_source_dir(dm Manifest?) String {

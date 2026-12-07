@@ -184,6 +184,7 @@ export type CheckReport {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 fn load_input_cached_full(
 	file String,
 	include_tests,
@@ -292,6 +293,7 @@ fn load_input_cached_full(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 export fn load_input_cached_with_keys(
 	file String,
 	include_tests,
@@ -323,6 +325,7 @@ export fn load_input_cached_with_keys(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 export fn load_input_cached(
 	file String,
 	include_tests,
@@ -341,6 +344,7 @@ export fn load_input_cached(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 fn load_input(
 	file String,
 	manifest,
@@ -379,6 +383,7 @@ export type CheckedProject {
 // `tests` is true.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.system.read
 export fn load_checked(file String, tests Bool) CheckedProject! {
 	manifest := file.ends_with("ms.toml") and tests
 	if not exists(file.clone())? { return error(Error("file not found")) }
@@ -761,6 +766,7 @@ fn fill_input_modules(var input CheckedInput, graph ProjectGraph) Void {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph => (
 	load_graph(file, tests, prune, false, true)
 )
@@ -772,6 +778,7 @@ export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph => (
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
 fn load_graph(file String, tests, prune, bench, defer_ast Bool) LoadedGraph {
 	report := build_times_enabled()
 	var mark = monotonic()
