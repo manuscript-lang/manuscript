@@ -83,7 +83,7 @@ test "typed JSON and nullable payloads" {
 
     cause := expect_error(parse[Int]("true"))?
     expect_equal(cause.kind, "EBADMSG")?
-    expect_value([number].first())? | expect_equal(3)?
+    expect_equal(expect_value([number].first())?, 3)?
 }
 ```
 

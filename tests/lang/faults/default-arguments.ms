@@ -39,11 +39,11 @@ fn optional(value Int? = 3) Int? {
 	return value
 }
 
-fn fail() Int!Error {
+fn fail() Int! {
 	return error(Error("default failure"))
 }
 
-fn propagate(value Int = fail()?) Int!Error {
+fn propagate(value Int = fail()?) Int! {
 	return ok(value)
 }
 
@@ -72,68 +72,70 @@ fn Box[T].read(value T = self.value.clone()) T {
 }
 
 test "omitted and explicit defaults" {
-	(increment() != 4 or increment(7) != 8 or increment(value: 0) != 1) | expect_false?
+	expect_false(increment() != 4 or increment(7) != 8 or increment(value: 0) != 1)?
 	(
-		(
-			combine(second: 5) != 14
-			or combine(third: 0, second: 5, first: 0) != 5
-		)
-		| expect_false?
+		expect_false(
+			combine(second: 5) != 14 or combine(
+				third: 0,
+				second: 5,
+				first: 0,
+			) != 5
+		)?
 	)
-	(identity(value: 9) != 9 or identity(value: 9, fallback: 4) != 4) | expect_false?
-	unit_value(void) | expect_equal(void)?
-	unit_value() | expect_equal(void)?
-	((optional(value: null) != null) or optional() != 3) | expect_false?
+	expect_false(identity(value: 9) != 9 or identity(value: 9, fallback: 4) != 4)?
+	expect_equal(unit_value(void), void)?
+	expect_equal(unit_value(), void)?
+	expect_false((optional(value: null) != null) or optional() != 3)?
 	(
-		(
+		expect_false(
 			(
 				propagate() != Result[Int, Error].error(
 					Error("default failure")
 				)
 				or propagate(7) != Result[Int, Error].ok(7)
 			)
-		)
-		| expect_false?
+		)?
 	)
 }
 
 test "default evaluation order and repeated calls" {
-	ordered(0) | expect_equal(345)?
-	ordered(0, third: 1) | expect_equal(346)?
-	ordered(0, second: 7) | expect_equal(75)?
-	ordered(1, first: 2) | expect_equal(245)?
-	ordered(0) | expect_equal(345)?
+	expect_equal(ordered(0), 345)?
+	expect_equal(ordered(0, third: 1), 346)?
+	expect_equal(ordered(0, second: 7), 75)?
+	expect_equal(ordered(1, first: 2), 245)?
+	expect_equal(ordered(0), 345)?
 }
 
 test "function values and captures" {
 	copy := increment
 	copied := copy
-	copied() | expect_equal(4)?
+	expect_equal(copied(), 4)?
 
 	typed fn(Int) Int := increment
-	typed(2) | expect_equal(3)?
+	expect_equal(typed(2), 3)?
 
 	offset := 5
 	callback := fn(value Int = offset) {
 		return value
 	}
-	(callback() != 5 or callback(0) != 0) | expect_false?
+	expect_false(callback() != 5 or callback(0) != 0)?
+
 	nested := fn(first Int = 6, second Int = first + 1) {
 		return second
 	}
-	nested() | expect_equal(7)?
+	expect_equal(nested(), 7)?
 }
 
 test "implementation and bound method defaults" {
 	offset := Offset(4)
 	bound := offset.add
-	(offset.add() != 8 or bound() != 8 or bound(0) != 4) | expect_false?
+	expect_false(offset.add() != 8 or bound() != 8 or bound(0) != 4)?
 
 	view Add := offset
-	view.add(2) | expect_equal(6)?
+	expect_equal(view.add(2), 6)?
 
 	box := Box[String]("boxed")
-	box.read() | expect_equal("boxed")?
+	expect_equal(box.read(), "boxed")?
 }
 // expect-exit: 1
 // expect-tests: passed=0 failed=0

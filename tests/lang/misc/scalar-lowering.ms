@@ -31,7 +31,7 @@ fn mark(var counter Counter, digit Int) Int {
 	return digit
 }
 
-fn generic[T Equal](left T, right T) Bool => left == right
+fn generic[T Equal](left, right T) Bool => left == right
 
 fn returning_match() Bool {
 	return true == match present(1) {
@@ -104,29 +104,29 @@ fn nested(marker String) Void {
 	callback()
 }
 
-fn failed() Int!Error => error(Error("expected"))
+fn failed() Int! => error(Error("expected"))
 
-fn propagate(marker String) Int!Error {
+fn propagate(marker String) Int! {
 	var _resource = Resource(marker.clone())
 	value := failed()?
 	return ok(value)
 	return ok(0)
 }
 
-fn bare_propagate() Int!Error {
+fn bare_propagate() Int! {
 	value := failed()?
 	return ok(value)
 }
 
-fn equality_propagate() Bool!Error {
+fn equality_propagate() Bool! {
 	matches := (failed()?) == 0
 	return ok(matches)
 }
 
-fn bool_failed() Bool!Error => error(Error("expected"))
+fn bool_failed() Bool! => error(Error("expected"))
 
-fn nested_results(marker String) Int!Error {
-	child := fn() Bool!Error {
+fn nested_results(marker String) Int! {
+	child := fn() Bool! {
 		var _resource = Resource(marker.clone())
 		value := bool_failed()?
 		return ok(value)
@@ -138,7 +138,7 @@ fn nested_results(marker String) Int!Error {
 	return ok(value)
 }
 
-fn statement_match_try(marker String) Int!Error {
+fn statement_match_try(marker String) Int! {
 	match present(1) {
 		_value => {
 			_resource := Resource(marker.clone())
@@ -151,7 +151,7 @@ fn statement_match_try(marker String) Int!Error {
 	return ok(-1)
 }
 
-fn value_match_loop_try(marker String) Int!Error {
+fn value_match_loop_try(marker String) Int! {
 	var index = 0
 
 	while index < 2 {
@@ -172,7 +172,7 @@ fn value_match_loop_try(marker String) Int!Error {
 }
 
 test "combined lowering retains callable state and try boundaries" {
-	temporary := temporary("manuscript-scalar-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-scalar-"))?
 	dir := temporary.path()
 	expected := Result[Int, Error].error(Error("expected"))
 	expect_equal(nested_results(f"{dir}/nested"), expected)?
@@ -184,7 +184,7 @@ test "combined lowering retains callable state and try boundaries" {
 }
 
 test "cleanup remains owned by its source callable" {
-	temporary := temporary("manuscript-scalar-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-scalar-"))?
 	dir := temporary.path()
 	expect_equal(conditional(f"{dir}/skipped", take: false), 8)?
 	expect_false(closed(f"{dir}/skipped"))?

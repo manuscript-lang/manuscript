@@ -32,10 +32,10 @@ fn fill(log String) Void {
 }
 
 test "a map of resources closes the values it holds newest entry first at scope end" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	fill(log.clone())
-	logged(log.clone()) | expect_equal("2,4,3,1,")?
+	expect_equal(logged(log.clone()), "2,4,3,1,")?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

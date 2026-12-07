@@ -39,7 +39,7 @@ fn open_door(id Int, move log String) Door {
 // A temporary that a `var fn` changes in place is still a temporary: it closes when its
 // statement ends.
 test "a temporary receiver of a var method closes at the end of its statement" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	first := open_door(1, log.clone()).swing()
 	second := open_door(2, log.clone()).peek()

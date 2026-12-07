@@ -22,8 +22,8 @@ test "TOML quoting preserves empty plain and Unicode text" {
 	] {
 		root := table(text.clone())
 		out := stringify(root)?
-		out | expect_equal("value = \"".concat(text).concat("\"\n"))?
-		(parse(out)?) | expect_equal(root)?
+		expect_equal(out, "value = \"".concat(text).concat("\"\n"))?
+		expect_equal(parse(out)?, root)?
 	}
 }
 
@@ -43,14 +43,13 @@ test "TOML quoting preserves escaped control and Unicode text" {
 		"abcdefgh".repeat(2048).concat("\n"),
 	] {
 		root := table(text)
-		(parse(stringify(root)?)?) | expect_equal(root)?
+		expect_equal(parse(stringify(root)?)?, root)?
 	}
 
 	(
-		stringify(
-			table("\"\\\n\t\r\u{8}\u{c}\u{0}\u{1f}\u{7f}")
-		) | expect_equal(
-			ok("value = \"\\\"\\\\\\n\\t\\r\\b\\f\\u0000\\u001f\\u007f\"\n")
+		expect_equal(
+			stringify(table("\"\\\n\t\r\u{8}\u{c}\u{0}\u{1f}\u{7f}")),
+			ok("value = \"\\\"\\\\\\n\\t\\r\\b\\f\\u0000\\u001f\\u007f\"\n"),
 		)?
 	)
 }
@@ -58,15 +57,17 @@ test "TOML quoting preserves escaped control and Unicode text" {
 test "TOML quoting retains exact and invalid output budgets" {
 	root := table("é🙂")
 	text := stringify(root)?
-	stringify(root, max_bytes: text.length()) | expect_equal(ok(text.clone()))?
+	expect_equal(stringify(root, max_bytes: text.length()), ok(text.clone()))?
 	(
-		stringify(root, max_bytes: text.length() - 1) | expect_equal(
-			error(Error("TOML limit exceeded", kind: "EOVERFLOW"))
+		expect_equal(
+			stringify(root, max_bytes: text.length() - 1),
+			error(Error("TOML limit exceeded", kind: "EOVERFLOW")),
 		)?
 	)
 	(
-		stringify(root, max_bytes: -1) | expect_equal(
-			error(Error("invalid TOML input", kind: "EINVAL"))
+		expect_equal(
+			stringify(root, max_bytes: -1),
+			error(Error("invalid TOML input", kind: "EINVAL")),
 		)?
 	)
 }
@@ -77,12 +78,12 @@ test "TOML quoting preserves quoted keys and all ASCII control escapes" {
 		fields.add(key, TomlValue.IntValue(7))
 
 		root := TomlValue.TableValue(fields)
-		(parse(stringify(root)?)?) | expect_equal(root)?
+		expect_equal(parse(stringify(root)?)?, root)?
 	}
 
 	var fields = Map[String, TomlValue]()
 	fields.add("é🙂", TomlValue.StringValue("plain"))
-	stringify(TomlValue.TableValue(fields)) | expect_equal(ok("\"é🙂\" = \"plain\"\n"))?
+	expect_equal(stringify(TomlValue.TableValue(fields)), ok("\"é🙂\" = \"plain\"\n"))?
 
 	var controls = ""
 	for code in 0..32 {
@@ -90,7 +91,7 @@ test "TOML quoting preserves quoted keys and all ASCII control escapes" {
 	}
 
 	root := table(controls)
-	(parse(stringify(root)?)?) | expect_equal(root)?
+	expect_equal(parse(stringify(root)?)?, root)?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

@@ -23,7 +23,7 @@ test "a consumed function argument moves" {
 	for i in 0..30000 {
 		nd = wrap(nd, i)
 	}
-	nd.val | expect_equal(29999)?
+	expect_equal(nd.val, 29999)?
 }
 
 test "a consumed receiver moves" {
@@ -31,7 +31,7 @@ test "a consumed receiver moves" {
 	for i in 0..30000 {
 		nd = nd.up(i)
 	}
-	nd.val | expect_equal(29999)?
+	expect_equal(nd.val, 29999)?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

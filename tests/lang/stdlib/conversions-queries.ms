@@ -54,19 +54,16 @@ fn locate[K Hashable, V Clonable](
 test "conversions and collection queries are callable" {
 	present Int? := 2
 	missing Int? := null
-	ok_or(present, Error("absent")).get() | expect_equal(2)?
+	expect_equal(ok_or(present, Error("absent")).get(), 2)?
 	expect_equal(ok_or(missing, Error("absent")).err().message, "absent")?
 
 	failed Int! := error(Error("failed"))
-	(failed.to_optional() == null) | expect_true?
+	expect_true(failed.to_optional() == null)?
 
 	entries Map[String, Int] := {"b": 2, "a": 1}
 	expect_equal(entries.fold(0, (acc, k, v) => acc + v), 3)?
 	expect_equal(
-		(
-			entries.find((k, v) => v == 1)
-			or panic("called get() on null")
-		).key,
+		(entries.find((k, v) => v == 1) or panic("called get() on null")).key,
 		"a",
 	)?
 	expect_true((entries.any((k, v) => v == 1)))?
@@ -84,60 +81,68 @@ test "conversions retain unconstrained payloads nesting and lazy counts" {
 	present Int? := 0
 	missing Int? := null
 	(
-		(
-			require_value(counted(counter), present).get() != 0
-			or counter.calls != 1
-		) | expect_false?
+		expect_false(
+			require_value(
+				counted(counter),
+				present,
+			).get() != 0 or counter.calls != 1
+		)?
 	)
 
 	var cause = require_value(counter.clone(), missing).err().clone()
 	cause.calls = 2
-	counter.calls | expect_equal(1)?
+	expect_equal(counter.calls, 1)?
 
 	create := fn() Counter => Counter(10)
-	(require_lazy(create, present).get() != 0 or counter.calls != 1) | expect_false?
+	expect_false(require_lazy(create, present).get() != 0 or counter.calls != 1)?
 
 	error_result := require_lazy(create, missing)
-	error_result.err().calls | expect_equal(10)?
+	expect_equal(error_result.err().calls, 10)?
 
 	var lazy_cause = error_result.err().clone()
 	lazy_cause.calls = 4
-	error_result.err().calls | expect_equal(10)?
+	expect_equal(error_result.err().calls, 10)?
 
 	failure Counter!Pending := error(Pending([1, 2]))
-	(success_only(failure) == null) | expect_true?
+	expect_true(success_only(failure) == null)?
 
 	success Counter! := ok(counter.clone())
 	extract := () => success.clone().to_optional()
 	var extracted = (extract() or panic("called get() on null")).clone()
 	extracted.calls = 7
-	counter.calls | expect_equal(1)?
+	expect_equal(counter.calls, 1)?
 
 	nested_none Int? := null
 	nested Int?? := nested_none
 	converted := ok_or(nested, Error("absent"))
-	converted.is_error() | expect_true?
-	(converted.to_optional() == null) | expect_true?
+	expect_true(converted.is_error())?
+	expect_true(converted.to_optional() == null)?
 
 	false_value Bool? := false
 	(
-		(
-			ok_or(false_value, Error("absent")).to_optional()
-			or panic("called get() on null")
-		)
-		| expect_false?
+		expect_false(
+			ok_or(false_value, Error("absent")).to_optional() or panic(
+				"called get() on null"
+			)
+		)?
 	)
 
 	unit_value Void? := void
-	(ok_or(unit_value, Error("absent")).to_optional() != null) | expect_true?
+	expect_true(ok_or(unit_value, Error("absent")).to_optional() != null)?
 
 	nested_inner Int! := error(Error("nested"))
 	nested_result Int!? := nested_inner
 	(
-		(
-			ok_or(nested_result.clone(), Error("absent")).to_optional()
-			or panic("called get() on null")
-		).err().message | expect_equal("nested")?
+		expect_equal(
+			(
+				ok_or(
+					nested_result.clone(),
+					Error("absent"),
+				).to_optional()
+				or panic("called get() on null")
+			).err().message,
+			"nested",
+		)?
 	)
 }
 
@@ -156,9 +161,9 @@ test "Map fold uses ordered snapshots and returns independent accumulators" {
 		}
 	)
 
-	(visits != ["b2", "a1", "c3"] or not (initial.is_empty())) | expect_false?
+	expect_false(visits != ["b2", "a1", "c3"] or not (initial.is_empty()))?
 	visits.append("copy")
-	initial.length() | expect_equal(0)?
+	expect_equal(initial.length(), 0)?
 
 	empty := Map[String, Counter]()
 	fold := empty.fold[List[String]]
@@ -174,16 +179,16 @@ test "Map fold uses ordered snapshots and returns independent accumulators" {
 	)
 
 	untouched.append("empty copy")
-	initial.length() | expect_equal(0)?
-	untouched | expect_equal(["empty copy"])?
+	expect_equal(initial.length(), 0)?
+	expect_equal(untouched, ["empty copy"])?
 
 	success Int!Counter := ok(2)
 	var chain_1 = Map[String, Int]()
 	chain_1.add("a", 3)
 
 	nested := chain_1.fold(success.clone(), (acc, k, v) => acc.map(n => (n + v)))
-	nested.get() | expect_equal(5)?
-	empty_calls.is_empty() | expect_true?
+	expect_equal(nested.get(), 5)?
+	expect_true(empty_calls.is_empty())?
 }
 
 test "Map find returns fresh entry shells with copied payloads" {
@@ -205,7 +210,7 @@ test "Map find returns fresh entry shells with copied payloads" {
 		)
 		or panic("called get() on null")
 	)
-	(visits != ["b", "a"] or found.key != "a" or found.value.calls != 1) | expect_false?
+	expect_false(visits != ["b", "a"] or found.key != "a" or found.value.calls != 1)?
 
 	var source = Map[String, Counter]()
 	source.add("b", counter.clone())
@@ -214,15 +219,12 @@ test "Map find returns fresh entry shells with copied payloads" {
 	var original = (find((k, v) => true) or panic("called get() on null")).clone()
 	var edited = original.value.clone()
 	edited.calls = 5
-	counter.calls | expect_equal(2)?
+	expect_equal(counter.calls, 2)?
 	original.key = "other"
 	original.value = Counter(9)
-	(not (source.contains("b")) or source["b"].calls != 2) | expect_false?
+	expect_false(not (source.contains("b")) or source["b"].calls != 2)?
 	expect_equal(
-		(
-			source.find((k, v) => true)
-			or panic("called get() on null")
-		).key,
+		(source.find((k, v) => true) or panic("called get() on null")).key,
 		"b",
 	)?
 	expect_true((source.find((k, v) => false) == null))?
@@ -240,7 +242,7 @@ test "Map find returns fresh entry shells with copied payloads" {
 			) == null
 		)
 	)?
-	empty_calls.is_empty() | expect_true?
+	expect_true(empty_calls.is_empty())?
 }
 
 test "Map predicates short circuit over snapshots including empty receivers" {
@@ -311,7 +313,7 @@ test "Map predicates short circuit over snapshots including empty receivers" {
 
 	complete Map[String, Int] := {"b": 2, "a": 1, "c": 3}
 	expect_false((complete.any((k, v) => false) or not (complete.all((k, v) => true))))?
-	empty_calls.is_empty() | expect_true?
+	expect_true(empty_calls.is_empty())?
 }
 
 type Key {
@@ -343,9 +345,9 @@ test "Set fold and find preserve ordered snapshots and copied payloads" {
 		}
 	)
 
-	visits | expect_equal(["b", "a", "c"])?
+	expect_equal(visits, ["b", "a", "c"])?
 	visits.append("copy")
-	initial.length() | expect_equal(0)?
+	expect_equal(initial.length(), 0)?
 
 	bound_empty := Set[Key]().fold[List[String]]
 
@@ -360,7 +362,7 @@ test "Set fold and find preserve ordered snapshots and copied payloads" {
 	)
 
 	empty_result.append("empty copy")
-	initial.length() | expect_equal(0)?
+	expect_equal(initial.length(), 0)?
 	values.clear()
 	values.add(b.clone())
 	values.add(a.clone())
@@ -377,9 +379,9 @@ test "Set fold and find preserve ordered snapshots and copied payloads" {
 		)
 		or panic("called get() on null")
 	).clone()
-	seen | expect_equal([2, 1])?
+	expect_equal(seen, [2, 1])?
 	found.label = "found"
-	a.label | expect_equal("a")?
+	expect_equal(a.label, "a")?
 	values.clear()
 	expect_false(
 		not (
@@ -396,7 +398,7 @@ test "Set fold and find preserve ordered snapshots and copied payloads" {
 
 	flags := Set[Bool]([false])
 	expect_false(flags.find(v => true) or panic("called get() on null"))?
-	empty_calls.is_empty() | expect_true?
+	expect_true(empty_calls.is_empty())?
 }
 
 test "Set predicates short circuit over snapshots and keep empty identities" {
@@ -466,7 +468,7 @@ test "Set predicates short circuit over snapshots and keep empty identities" {
 	complete := Set[Int]([2, 1])
 	expect_false(complete.any(v => false) or not (complete.all(v => true)))?
 	expect_true((complete.find(v => false) == null))?
-	empty_calls.is_empty() | expect_true?
+	expect_true(empty_calls.is_empty())?
 }
 
 test "nonmatching queries and all-true predicates visit the complete snapshot" {
@@ -563,12 +565,12 @@ fn find_port(port Int?) Int! {
 test "ok_or reports its explicit cause" {
 	absent Int? := null
 	direct Int! := ok_or(absent, Error("missing"))
-	direct.err().message | expect_equal("missing")?
-	find_port(null).err().message | expect_equal("missing")?
-	find_port(8080).get() | expect_equal(8080)?
+	expect_equal(direct.err().message, "missing")?
+	expect_equal(find_port(null).err().message, "missing")?
+	expect_equal(find_port(8080).get(), 8080)?
 
 	named Int! := ok_or(absent, Error("port"))
-	named.err().message | expect_equal("port")?
+	expect_equal(named.err().message, "port")?
 }
 // expect-exit: 0
 // expect-tests: passed=9 failed=0

@@ -49,7 +49,7 @@ fn through(hold cause Cause) Reportable {
 	return e
 }
 
-fn cond(hold cause Cause, hold other Cause, c Bool) Reportable {
+fn cond(hold cause, other Cause, c Bool) Reportable {
 	e := first_error(cause)
 	if c { return e }
 
@@ -128,66 +128,81 @@ test "interface values converted from borrowed values are views" {
 	owned Reportable := c.clone()
 	message := one.message()
 	(
-		first_failure(c).err().message() | expect_equal(
-			"cause 1: a heap allocated text that is long"
+		expect_equal(
+			first_failure(c).err().message(),
+			"cause 1: a heap allocated text that is long",
 		)?
 	)
-	relay(c).message() | expect_equal("cause 1: a heap allocated text that is long")?
-	held(c) | expect_equal("cause 1: a heap allocated text that is long")?
-	through(c).message() | expect_equal("cause 1: a heap allocated text that is long")?
+	expect_equal(relay(c).message(), "cause 1: a heap allocated text that is long")?
+	expect_equal(held(c), "cause 1: a heap allocated text that is long")?
+	expect_equal(through(c).message(), "cause 1: a heap allocated text that is long")?
 	c.code = 5
 	(
-		cond(c, other, true).message()
-		| expect_equal("cause 5: a heap allocated text that is long")?
-	)
-	(
-		cond(c, other, false).message() | expect_equal(
-			"cause 2: another heap allocated text that is long"
-		)?
-	)
-	looped(c).message() | expect_equal("cause 5: a heap allocated text that is long")?
-	(
-		fresh(c, false).message()
-		| expect_equal("cause 5: a heap allocated text that is long")?
-	)
-	(
-		fresh(c, true).message() | expect_equal(
-			"cause 9: fresh and also heap allocated text"
+		expect_equal(
+			cond(c, other, true).message(),
+			"cause 5: a heap allocated text that is long",
 		)?
 	)
 	(
-		(
-			maybe(c, true)
-			or panic("called get() on null")
-		).message() | expect_equal("cause 5: a heap allocated text that is long")?
-	)
-	(maybe(c, false) != null) | expect_equal(false)?
-	(
-		either(h, true).message()
-		| expect_equal("cause 3: held heap text that is long enough")?
-	)
-	either(h, false).message() | expect_equal("cause 4: held cause heap text long")?
-	kept[0].message() | expect_equal("cause 1: a heap allocated text that is long")?
-	owned.message() | expect_equal("cause 1: a heap allocated text that is long")?
-	message | expect_equal("cause 1: a heap allocated text that is long")?
-	(
-		through_result(c).err().message()
-		| expect_equal("cause 5: a heap allocated text that is long")?
-	)
-	(
-		lend_then_relay(c).message() | expect_equal(
-			"cause 5: a heap allocated text that is long"
+		expect_equal(
+			cond(c, other, false).message(),
+			"cause 2: another heap allocated text that is long",
 		)?
 	)
-	lend_id(c).message() | expect_equal("cause 5: a heap allocated text that is long")?
-	rebound(c).message() | expect_equal("cause 5: a heap allocated text that is long")?
+	expect_equal(looped(c).message(), "cause 5: a heap allocated text that is long")?
 	(
-		rebound_result(c).err().message()
-		| expect_equal("cause 5: a heap allocated text that is long")?
+		expect_equal(
+			fresh(c, false).message(),
+			"cause 5: a heap allocated text that is long",
+		)?
 	)
 	(
-		rebound_alias_relay(c).message() | expect_equal(
-			"cause 5: a heap allocated text that is long"
+		expect_equal(
+			fresh(c, true).message(),
+			"cause 9: fresh and also heap allocated text",
+		)?
+	)
+	(
+		expect_equal(
+			(maybe(c, true) or panic("called get() on null")).message(),
+			"cause 5: a heap allocated text that is long",
+		)?
+	)
+	expect_equal(maybe(c, false) != null, false)?
+	(
+		expect_equal(
+			either(h, true).message(),
+			"cause 3: held heap text that is long enough",
+		)?
+	)
+	expect_equal(either(h, false).message(), "cause 4: held cause heap text long")?
+	expect_equal(kept[0].message(), "cause 1: a heap allocated text that is long")?
+	expect_equal(owned.message(), "cause 1: a heap allocated text that is long")?
+	expect_equal(message, "cause 1: a heap allocated text that is long")?
+	(
+		expect_equal(
+			through_result(c).err().message(),
+			"cause 5: a heap allocated text that is long",
+		)?
+	)
+	(
+		expect_equal(
+			lend_then_relay(c).message(),
+			"cause 5: a heap allocated text that is long",
+		)?
+	)
+	expect_equal(lend_id(c).message(), "cause 5: a heap allocated text that is long")?
+	expect_equal(rebound(c).message(), "cause 5: a heap allocated text that is long")?
+	(
+		expect_equal(
+			rebound_result(c).err().message(),
+			"cause 5: a heap allocated text that is long",
+		)?
+	)
+	(
+		expect_equal(
+			rebound_alias_relay(c).message(),
+			"cause 5: a heap allocated text that is long",
 		)?
 	)
 }

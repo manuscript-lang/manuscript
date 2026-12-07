@@ -19,7 +19,7 @@ import (
 // thread, so a promise made by the test is the work's own too.
 fn report_of(work fn() Int!) String! {
 	here := PromiseOptions(placement: Placement.Here)
-	reason := promise[Int](() => work(), options: here).wait() | expect_error?
+	reason := expect_error(promise[Int](() => work(), options: here).wait())?
 	expect_equal(reason.kind, "EIO")?
 	return ok(reason.details["report"].clone())
 }

@@ -43,7 +43,7 @@ fn tally(lines List[String]) Map[String, Int] {
 - **Ownership:** borrow when reading, `var` when changing, `move` when storing. `.clone()` is for a real second owner and costs time and memory: borrow, move at the last use, or keep an index first.
 - **Short forms:** `print(x)`, not `stdout().write`. `0..n`, `[0].repeated(n)`, `.map`, `.filter`, `.any`, `.all`, `.sum()`, `xs.extend(ys)` instead of loops that build or accumulate. `x := if c { a } else { b }`, `m.get_or(k, d)`, `xs[i]`, `s.is_empty()`, `a.max(b)`, `for _round in` for an unused name, `"""` for multi-line text.
 - **Failure:** `T!` for what can fail, `return ok(v)` / `return error(Error("what"))`, `?` to propagate, and in a test `f()?` to read a Result. `T?` when absence is normal. Do not write `call().get()` as a statement (it faults on error): use `call()?` (`main` may return `Void!`), or `void call()` to ignore the outcome.
-- **Waiting:** no `async`. A waiting call returns a Promise already running; start several, `wait_all` them. Streams are read with `for line in stream | lines`. Share state through one owner and a pipe.
+- **Waiting:** no `async`. A waiting call returns a Promise already running; start several, `wait_all` them. Streams are read with `for line in lines(stream)`. Share state through one owner and a pipe.
 - **Tests:** `test "name" { ... }` blocks beside the code, run by `ms test`.
 
 ## Syntax card

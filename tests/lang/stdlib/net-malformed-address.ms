@@ -15,13 +15,13 @@ test "malformed host and port text returns EINVAL" {
 		"abc", "", "127.0.0.1:", "127.0.0.1:99999", "127.0.0.1:-1", "127.0.0.1:abc",
 		"::1:0"
 	] {
-		l := listen(address) | expect_error?
+		l := expect_error(listen(address))?
 		void expect_equal(kind_of(l), "EINVAL")?
 
-		d := bind_datagram(address) | expect_error?
+		d := expect_error(bind_datagram(address))?
 		void expect_equal(kind_of(d), "EINVAL")?
 
-		c := connect(address).wait() | expect_error?
+		c := expect_error(connect(address).wait())?
 		void expect_equal(kind_of(c), "EINVAL")?
 	}
 
@@ -29,8 +29,8 @@ test "malformed host and port text returns EINVAL" {
 }
 
 test "a datagram sent to a malformed address returns EINVAL" {
-	var sock = bind_datagram("127.0.0.1:0") | expect_ok?
-	e := sock.output.write(Datagram("x".to_bytes(), "127.0.0.1:99999")) | expect_error?
+	var sock = expect_ok(bind_datagram("127.0.0.1:0"))?
+	e := expect_error(sock.output.write(Datagram("x".to_bytes(), "127.0.0.1:99999")))?
 	return expect_equal(kind_of(e), "EINVAL")
 }
 // expect-exit: 0

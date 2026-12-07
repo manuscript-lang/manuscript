@@ -489,51 +489,6 @@ export fn fmt_scan_block_comments(src String) List[ByteRange] {
 	return blocks
 }
 
-fn brace_destructures(bs Bytes, offset Int) Bool {
-	n := bs.length()
-	var depth = 0
-	var i = offset
-
-	while i < n and bs[i] != 10 {
-		c := bs[i]
-		if c == 34 or c == 47 {
-			return false
-		}
-
-		if c == 123 {
-			depth += 1
-		} else if c == 125 {
-			depth -= 1
-			if depth == 0 {
-				break
-			}
-		}
-
-		i += 1
-	}
-
-	if i >= n or bs[i] != 125 {
-		return false
-	}
-
-	i += 1
-	while i < n and bs[i] == 32 {
-		i += 1
-	}
-	if i + 1 < n and bs[i] == 58 and bs[i + 1] == 61 {
-		return true
-	}
-
-	if i < n and bs[i] == 61 {
-		if i + 1 >= n {
-			return true
-		}
-		return bs[i + 1] != 61 and bs[i + 1] != 62
-	}
-
-	return false
-}
-
 fn brace_is_map(last_kind UInt8) Bool {
 	if last_kind == TK_LPAREN or last_kind == TK_LBRACKET or last_kind == TK_COMMA { return true }
 	if last_kind == TK_EQ or last_kind == TK_COLON_EQ or last_kind == TK_COLON { return true }
@@ -731,7 +686,7 @@ export fn build_fmt_tokens(src String) FmtLexed {
 		var out_kind = k
 
 		if k == TK_LBRACE {
-			is_blk := not brace_is_map(last_kind) and not brace_destructures(bs, lo)
+			is_blk := not brace_is_map(last_kind)
 
 			if is_blk {
 				delims.append(66)

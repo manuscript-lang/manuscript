@@ -22,7 +22,7 @@ test "Unicode scalar offsets differ from scalar count" {
 	expect_false(text.scalar_at(3, -1) != 128578 or text.scalar_at(1, -1) != 233)?
 	expect_equal(text.scalar_at(2, -1), -1)?
 	expect_equal(text.scalar_at(7, -1), -1)?
-	expect_equal((text.scalar_values() | from_scalars?), text)?
+	expect_equal((from_scalars(text.scalar_values())?), text)?
 	expect_equal(text.slice(1, 7), "é🙂")?
 	expect_equal(("é".normalize("NFC")?), "é")?
 }

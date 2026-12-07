@@ -11,7 +11,7 @@ import (
 )
 
 enum ValidationError {
-	BelowMinimum(actual Int, minimum Int)
+	BelowMinimum(actual, minimum Int)
 }
 
 fn checked(value Int) Int!ValidationError {
@@ -35,47 +35,47 @@ fn optional_result(value Int!String?) Int {
 }
 
 test "optional Result arguments supply constructor type context" {
-	optional_result(ok(4)) | expect_equal(4)?
-	optional_result(error("missing")) | expect_equal(-1)?
+	expect_equal(optional_result(ok(4)), 4)?
+	expect_equal(optional_result(error("missing")), -1)?
 }
 
 test "optional failure payloads collapse nested absence" {
 	absent Int?? := null
-	(absent == null) | expect_true?
+	expect_true(absent == null)?
 
 	inner Int? := null
 	present Int?? := inner
-	(present == null) | expect_true?
+	expect_true(present == null)?
 
 	failure Result[Int, String?] := error(null)
-	failure.is_error() | expect_true?
-	(failure.err() == null) | expect_true?
+	expect_true(failure.is_error())?
+	expect_true(failure.err() == null)?
 }
 
 test "named failures propagate without a reporting implementation" {
 	cause := expect_error(relay(checked(3)))?
-	actual(cause) | expect_equal(3)?
+	expect_equal(actual(cause), 3)?
 
 	value := expect_ok(relay(checked(12)))?
-	value | expect_equal(12)?
+	expect_equal(value, 12)?
 }
 
 test "primitive failures work with contextual constructors and assertion aliases" {
 	text Int!String := error("missing")
 	message := expect_error(relay(text))?
-	message | expect_equal("missing")?
+	expect_equal(message, "missing")?
 
 	number String!Int := error(7)
 	code := expect_error(relay(number))?
-	code | expect_equal(7)?
+	expect_equal(code, 7)?
 
 	success := expect_ok(Result[Int, String].ok(4))?
-	success | expect_equal(4)?
+	expect_equal(success, 4)?
 }
 
 test "Result transforms preserve primitive errors and map to named cases" {
 	failure Int!String := error("missing")
-	failure.clone().map(value => value + 1).err() | expect_equal("missing")?
+	expect_equal(failure.clone().map(value => value + 1).err(), "missing")?
 
 	var calls = 0
 
@@ -86,44 +86,51 @@ test "Result transforms preserve primitive errors and map to named cases" {
 		}
 	)
 
-	actual(mapped.err()) | expect_equal(7)?
-	calls | expect_equal(1)?
+	expect_equal(actual(mapped.err()), 7)?
+	expect_equal(calls, 1)?
 
 	success Int!String := ok(4)
 	(
-		success.clone().map_error(
-			message => {
-				calls += 1
-				return 9
-			}
-		).get() | expect_equal(4)?
+		expect_equal(
+			success.clone().map_error(
+				message => {
+					calls += 1
+					return 9
+				}
+			).get(),
+			4,
+		)?
 	)
-	calls | expect_equal(1)?
+	expect_equal(calls, 1)?
 
 	chained := success.and_then(value => Result[String, String].ok(value.to_string()))
-	chained.get() | expect_equal("4")?
+	expect_equal(chained.get(), "4")?
 
 	recovered := failure.clone().or_else(
 		message => Result[Int, String].ok(message.length())
 	)
-	recovered.get() | expect_equal(7)?
-	failure.get_or_else(message => message.length()) | expect_equal(7)?
+	expect_equal(recovered.get(), 7)?
+	expect_equal(failure.get_or_else(message => message.length()), 7)?
 }
 
 test "assertion failures can describe values without a reporting implementation" {
-	expect_ok(checked(3)).err().message | expect_contains("BelowMinimum")?
+	expect_contains(expect_ok(checked(3)).err().message, "BelowMinimum")?
 	(
-		expect_ok(Result[Int, String].error("missing")).err().message
-		| expect_contains("missing")?
-	)
-	(
-		expect_error(Result[Int, Int].ok(4)).err().message | expect_contains(
-			"expected error"
+		expect_contains(
+			expect_ok(Result[Int, String].error("missing")).err().message,
+			"missing",
 		)?
 	)
 	(
-		expect_error(Result[Int, String].ok(4)).err().message | expect_contains(
-			"expected error"
+		expect_contains(
+			expect_error(Result[Int, Int].ok(4)).err().message,
+			"expected error",
+		)?
+	)
+	(
+		expect_contains(
+			expect_error(Result[Int, String].ok(4)).err().message,
+			"expected error",
 		)?
 	)
 }
@@ -131,8 +138,8 @@ test "assertion failures can describe values without a reporting implementation"
 test "nullable adapters accept primitive errors" {
 	present Int? := 4
 	missing Int? := null
-	ok_or(missing, "absent").err() | expect_equal("absent")?
-	ok_or(present, 9).get() | expect_equal(4)?
+	expect_equal(ok_or(missing, "absent").err(), "absent")?
+	expect_equal(ok_or(present, 9).get(), 4)?
 }
 // expect-exit: 0
 // expect-tests: passed=7 failed=0

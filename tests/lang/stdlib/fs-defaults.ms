@@ -23,15 +23,15 @@ fn expect_limit(outcome Void!) Void! {
 	}
 }
 
-fn generic_write(path String, data String) Void! {
+fn generic_write(path, data String) Void! {
 	return write_file(path, data).wait()
 }
 
-fn generic_copy(source String, destination String) Void! {
+fn generic_copy(source, destination String) Void! {
 	return copy(source, destination)
 }
 
-fn generic_tree(source String, destination String) Void! {
+fn generic_tree(source, destination String) Void! {
 	return copy(source, destination, CopyOptions(recursive: true))
 }
 
@@ -53,7 +53,7 @@ fn rejected(result Void!) Void! {
 fn text(path String) String! {
 	return ok(
 		(
-			(read_file(path).wait() | expect_ok?).decode_utf8()
+			(expect_ok(read_file(path).wait())?).decode_utf8()
 			or panic("called get() on null")
 		)
 	)
@@ -70,108 +70,127 @@ fn data_argument(var log List[String]) Bytes {
 }
 
 test "filesystem writes default to exclusive creation through aliases and bounds" {
-	temporary := temporary("manuscript-default-write-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-default-write-"))?
 	path := f"{temporary.path()}/file"
-	write_file(path, "first").wait() | expect_ok?
+	expect_ok(write_file(path, "first").wait())?
 
 	write := write_file
 	alias := write_file
 	(rejected(alias(path, "second").wait())?)
 	(rejected(write(path, "second", false).wait())?)
 	(rejected(generic_write(path, "second"))?)
-	(text(path)?) | expect_equal("first")?
-	(alias(path, "second", true).wait() | expect_ok?)
-	(text(path)?) | expect_equal("second")?
-	(generic_write(f"{temporary.path()}/generic", "generic") | expect_ok?)
+	expect_equal(text(path)?, "first")?
+	(expect_ok(alias(path, "second", true).wait())?)
+	expect_equal(text(path)?, "second")?
+	(expect_ok(generic_write(f"{temporary.path()}/generic", "generic"))?)
 	(rejected(write_file("", "invalid").wait())?)
 }
 
 test "filesystem file copies default to no replacement and retain byte limits" {
-	temporary := temporary("manuscript-default-copy-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-default-copy-"))?
 	source := f"{temporary.path()}/source"
 	destination := f"{temporary.path()}/destination"
-	write_file(source, "source").wait() | expect_ok?
+	expect_ok(write_file(source, "source").wait())?
 
 	alias := copy
-	(alias(source, destination) | expect_ok?)
-	write_file(source, "changed", true).wait() | expect_ok?
+	(expect_ok(alias(source, destination))?)
+	expect_ok(write_file(source, "changed", true).wait())?
 	(rejected(copy(source, destination))?)
 	(rejected(copy(source, destination, CopyOptions(replace: false)))?)
 	(rejected(generic_copy(source, destination))?)
-	(text(destination)?) | expect_equal("source")?
-	(copy(source, destination, CopyOptions(replace: true)) | expect_ok?)
-	(text(destination)?) | expect_equal("changed")?
-	(generic_copy(source, f"{temporary.path()}/generic") | expect_ok?)
+	expect_equal(text(destination)?, "source")?
+	(expect_ok(copy(source, destination, CopyOptions(replace: true)))?)
+	expect_equal(text(destination)?, "changed")?
+	(expect_ok(generic_copy(source, f"{temporary.path()}/generic"))?)
 	(
-		copy(
-			source,
-			f"{temporary.path()}/limited",
-			CopyOptions(max_bytes: 0),
-		) | expect_limit?
+		expect_limit(
+			copy(
+				source,
+				f"{temporary.path()}/limited",
+				CopyOptions(max_bytes: 0),
+			)
+		)?
 	)
 	(
-		copy(
-			source,
-			f"{temporary.path()}/limited",
-			CopyOptions(max_bytes: 6),
-		) | expect_limit?
+		expect_limit(
+			copy(
+				source,
+				f"{temporary.path()}/limited",
+				CopyOptions(max_bytes: 6),
+			)
+		)?
 	)
-	(copy(source, f"{temporary.path()}/exact", CopyOptions(max_bytes: 7)) | expect_ok?)
+	(expect_ok(copy(source, f"{temporary.path()}/exact", CopyOptions(max_bytes: 7)))?)
 }
 
 test "filesystem tree copies default to no replacement with distinct budgets" {
-	temporary := temporary("manuscript-default-tree-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-default-tree-"))?
 	source := f"{temporary.path()}/source"
 	destination := f"{temporary.path()}/destination"
 	tree := CopyOptions(recursive: true)
-	create_directory(source) | expect_ok?
-	write_file(f"{source}/data", "abc").wait() | expect_ok?
+	expect_ok(create_directory(source))?
+	expect_ok(write_file(f"{source}/data", "abc").wait())?
 
 	alias := copy
-	(alias(source, destination, tree) | expect_ok?)
-	write_file(f"{source}/data", "xyz", true).wait() | expect_ok?
+	(expect_ok(alias(source, destination, tree))?)
+	expect_ok(write_file(f"{source}/data", "xyz", true).wait())?
 	(rejected(copy(source, destination, tree))?)
 	(rejected(copy(source, destination, CopyOptions(recursive: true, replace: false)))?)
 	(rejected(generic_tree(source, destination))?)
-	(text(f"{destination}/data")?) | expect_equal("abc")?
+	expect_equal(text(f"{destination}/data")?, "abc")?
 	(
-		copy(
-			source,
-			destination,
-			CopyOptions(recursive: true, replace: true),
-		) | expect_ok?
+		expect_ok(
+			copy(
+				source,
+				destination,
+				CopyOptions(recursive: true, replace: true),
+			)
+		)?
 	)
-	(text(f"{destination}/data")?) | expect_equal("xyz")?
-	(generic_tree(source, f"{temporary.path()}/generic") | expect_ok?)
+	expect_equal(text(f"{destination}/data")?, "xyz")?
+	(expect_ok(generic_tree(source, f"{temporary.path()}/generic"))?)
 	(
-		copy(
-			source,
-			f"{temporary.path()}/entries",
-			CopyOptions(recursive: true, max_entries: 1),
-		) | expect_limit?
+		expect_limit(
+			copy(
+				source,
+				f"{temporary.path()}/entries",
+				CopyOptions(recursive: true, max_entries: 1),
+			)
+		)?
 	)
 	(
-		copy(
-			source,
-			f"{temporary.path()}/bytes",
-			CopyOptions(recursive: true, max_bytes: 2),
-		) | expect_limit?
+		expect_limit(
+			copy(
+				source,
+				f"{temporary.path()}/bytes",
+				CopyOptions(recursive: true, max_bytes: 2),
+			)
+		)?
 	)
 
 	invalid Void! := error(Error("filesystem: invalid input", kind: "EINVAL"))
 	(
-		copy(
-			source,
-			f"{temporary.path()}/negative-byte",
-			CopyOptions(recursive: true, max_bytes: -1),
-		) | expect_equal(invalid)?
+		expect_equal(
+			copy(
+				source,
+				f"{temporary.path()}/negative-byte",
+				CopyOptions(recursive: true, max_bytes: -1),
+			),
+			invalid,
+		)?
 	)
 	(
-		copy(
-			source,
-			f"{temporary.path()}/exact",
-			CopyOptions(recursive: true, max_entries: 2, max_bytes: 3),
-		) | expect_ok?
+		expect_ok(
+			copy(
+				source,
+				f"{temporary.path()}/exact",
+				CopyOptions(
+					recursive: true,
+					max_entries: 2,
+					max_bytes: 3,
+				),
+			)
+		)?
 	)
 }
 
@@ -195,10 +214,7 @@ test "filesystem tree copies reject empty and disjoint existing directories" {
 	copy(
 		source,
 		destination,
-		CopyOptions(
-			recursive: true,
-			filter: fn(s String, d String) Bool => false
-		),
+		CopyOptions(recursive: true, filter: fn(s, d String) Bool => false),
 	)?
 	expect_equal((list(destination)?).length(), 1)?
 	copy(source, destination, CopyOptions(recursive: true, replace: true))?
@@ -207,62 +223,70 @@ test "filesystem tree copies reject empty and disjoint existing directories" {
 }
 
 test "filesystem directory creation defaults to requiring an existing parent" {
-	temporary := temporary("manuscript-default-directory-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-default-directory-"))?
 	create := create_directory
 	alias := create_directory
 	child := f"{temporary.path()}/missing/child"
 	(rejected(alias(child))?)
 	(rejected(create(child, false))?)
 	(rejected(generic_directory(child))?)
-	(list(temporary.path()) | expect_ok?).length() | expect_equal(0)?
-	(create(child, true) | expect_ok?)
-	((stat(child, follow_links: false) | expect_ok?).is_directory()) | expect_true?
-	(generic_directory(f"{temporary.path()}/generic") | expect_ok?)
+	expect_equal((expect_ok(list(temporary.path()))?).length(), 0)?
+	(expect_ok(create(child, true))?)
+	expect_true((expect_ok(stat(child, follow_links: false))?).is_directory())?
+	(expect_ok(generic_directory(f"{temporary.path()}/generic"))?)
 	(rejected(create(""))?)
 }
 
 test "filesystem removal defaults to retaining nonempty trees" {
-	temporary := temporary("manuscript-default-remove-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-default-remove-"))?
 	directory := f"{temporary.path()}/nonempty"
 	path := f"{directory}/keep"
-	create_directory(directory) | expect_ok?
-	write_file(path, "keep").wait() | expect_ok?
+	expect_ok(create_directory(directory))?
+	expect_ok(write_file(path, "keep").wait())?
 
 	eraser := remove
 	alias := remove
 	(rejected(alias(directory))?)
 	(rejected(eraser(directory, false))?)
 	(rejected(generic_remove(directory))?)
-	(text(path)?) | expect_equal("keep")?
-	(remove(directory, recursive: true) | expect_ok?)
+	expect_equal(text(path)?, "keep")?
+	(expect_ok(remove(directory, recursive: true))?)
 
 	empty := f"{temporary.path()}/empty"
-	create_directory(empty) | expect_ok?
-	(alias(empty) | expect_ok?)
-	write_file(f"{temporary.path()}/file", "file").wait() | expect_ok?
-	(generic_remove(f"{temporary.path()}/file") | expect_ok?)
+	expect_ok(create_directory(empty))?
+	(expect_ok(alias(empty))?)
+	expect_ok(write_file(f"{temporary.path()}/file", "file").wait())?
+	(expect_ok(generic_remove(f"{temporary.path()}/file"))?)
 	(rejected(eraser(""))?)
 }
 
 test "filesystem default preparation retains written argument order" {
-	temporary := temporary("manuscript-default-order-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-default-order-"))?
 	var log List[String] = []
 	(
-		write_file(
-			data: data_argument(log),
-			path: argument(log, "path", f"{temporary.path()}/ordered"),
-		).wait() | expect_ok?
+		expect_ok(
+			write_file(
+				data: data_argument(log),
+				path: argument(
+					log,
+					"path",
+					f"{temporary.path()}/ordered",
+				),
+			).wait()
+		)?
 	)
-	log | expect_equal(["data", "path"])?
+	expect_equal(log, ["data", "path"])?
 
 	copy := copy
 	(
-		copy(
-			argument(log, "source", f"{temporary.path()}/ordered"),
-			argument(log, "destination", f"{temporary.path()}/copy"),
-		) | expect_ok?
+		expect_ok(
+			copy(
+				argument(log, "source", f"{temporary.path()}/ordered"),
+				argument(log, "destination", f"{temporary.path()}/copy"),
+			)
+		)?
 	)
-	log | expect_equal(["data", "path", "source", "destination"])?
+	expect_equal(log, ["data", "path", "source", "destination"])?
 }
 // expect-exit: 0
 // expect-tests: passed=7 failed=0

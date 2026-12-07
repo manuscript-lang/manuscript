@@ -7,11 +7,7 @@ import (
 bench "path.join_normalize" per 50000 {
 	var n = 0
 	for i in 0..50000 {
-		n += (
-			join(["/a", "b/../c", "d.txt"])
-			| normalize
-			| .length()
-		)
+		n += normalize(join(["/a", "b/../c", "d.txt"])).length()
 	}
 	n
 }

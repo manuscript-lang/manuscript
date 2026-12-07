@@ -46,24 +46,18 @@ fn reverse_set[T Hashable, A Clonable](values Set[T], initial A, step fn(A, T) A
 test "Map transformations and directional queries are callable" {
 	source Map[String, Int] := {"b": 2, "a": 1}
 	mapped := source.map((k, v) => v.to_string())
-	mapped["b"] | expect_equal("2")?
+	expect_equal(mapped["b"], "2")?
 
 	keyed := source.map_keys((k, v) => v)
-	keyed[2] | expect_equal(2)?
+	expect_equal(keyed[2], 2)?
 	expect_equal(
-		(
-			source.find_last((k, v) => true)
-			or panic("called get() on null")
-		).key,
+		(source.find_last((k, v) => true) or panic("called get() on null")).key,
 		"a",
 	)?
 	expect_equal(source.fold_right("", (acc, k, v) => acc + k), "ab")?
 
 	values := Set[Int]([2, 1])
-	expect_equal(
-		values.find_last(v => true) or panic("called get() on null"),
-		1,
-	)?
+	expect_equal(values.find_last(v => true) or panic("called get() on null"), 1)?
 	expect_equal(values.fold_right("", (acc, v) => acc + v.to_string()), "12")?
 }
 
@@ -86,19 +80,20 @@ test "Map value transformation copies ordered snapshots and keeps independent va
 		}
 	)
 
-	seen | expect_equal(["b2", "a1", "c3"])?
+	expect_equal(seen, ["b2", "a1", "c3"])?
 	expect_equal(mapped.keys().map(k => k.id), [2, 1, 3])?
 
 	var edited = mapped[first].clone()
 	edited.count = 7
-	(mapped[first].count != 2 or source[first].count != 2) | expect_false?
+	expect_false(mapped[first].count != 2 or source[first].count != 2)?
 	mapped.remove(first.clone())
 	mapped.add(Key(5, "other"), Counter(5))
 	(
-		(
-			not (source.contains(first))
-			or source.contains(Key(5, "different"))
-		) | expect_false?
+		expect_false(
+			not (source.contains(first)) or source.contains(
+				Key(5, "different")
+			)
+		)?
 	)
 }
 
@@ -120,7 +115,7 @@ test "Map key transformation retains first equal keys and last values" {
 		}
 	)
 
-	(created.length() != 4 or mapped.length() != 2) | expect_false?
+	expect_false(created.length() != 4 or mapped.length() != 2)?
 	expect_equal(mapped.keys().map(k => k.label.clone()), ["2", "1"])?
 	expect_equal(mapped.values().map(v => v.count), [3, 4])?
 
@@ -130,10 +125,10 @@ test "Map key transformation retains first equal keys and last values" {
 
 	var looked_up = mapped[Key(0, "lookup")].clone()
 	looked_up.count = 9
-	source[4].count | expect_equal(3)?
+	expect_equal(source[4].count, 3)?
 	mapped.clear()
 	mapped.add(Key(7, "fresh"), Counter(10))
-	source.length() | expect_equal(4)?
+	expect_equal(source.length(), 4)?
 }
 
 test "Map key transformation snapshots callbacks and keeps generic nesting" {
@@ -148,15 +143,15 @@ test "Map key transformation snapshots callbacks and keeps generic nesting" {
 		}
 	)
 
-	(seen != [2, 1, 3] or mapped.keys() != ["2", "1", "3"]) | expect_false?
-	mapped["3"].count | expect_equal(3)?
+	expect_false(seen != [2, 1, 3] or mapped.keys() != ["2", "1", "3"])?
+	expect_equal(mapped["3"].count, 3)?
 
 	values Map[String, Int] := {"a": 0}
 	map := values.clone().map[Int?]
 	expect_true((map((k, v) => null)["a"] == null))?
 
 	nested := values.map((k, v) => Result[Int, Error].error(Error("nested")))
-	nested["a"].err().message | expect_equal("nested")?
+	expect_equal(nested["a"].err().message, "nested")?
 }
 
 test "empty transformations skip callbacks and allocate independent storage" {
@@ -173,7 +168,7 @@ test "empty transformations skip callbacks and allocate independent storage" {
 	)
 
 	mapped.add("new", Counter(1))
-	(source.is_empty()) | expect_true?
+	expect_true(source.is_empty())?
 
 	var keyed = source.map_keys[Key](
 		(
@@ -185,8 +180,8 @@ test "empty transformations skip callbacks and allocate independent storage" {
 	)
 
 	keyed.add(Key(1, "new"), 1)
-	(source.is_empty()) | expect_true?
-	empty_calls.is_empty() | expect_true?
+	expect_true(source.is_empty())?
+	expect_true(empty_calls.is_empty())?
 }
 
 test "Map reverse fold and last match retain ordered snapshots" {
@@ -203,9 +198,9 @@ test "Map reverse fold and last match retain ordered snapshots" {
 		}
 	)
 
-	folded | expect_equal(["c3", "a1", "b2"])?
+	expect_equal(folded, ["c3", "a1", "b2"])?
 	folded.append("copy")
-	initial.length() | expect_equal(0)?
+	expect_equal(initial.length(), 0)?
 
 	var seen List[String] = []
 	find := source.clone().find_last
@@ -220,13 +215,13 @@ test "Map reverse fold and last match retain ordered snapshots" {
 			or panic("called get() on null")
 		).clone()
 	)
-	(seen != ["c", "a"] or found.key != "a") | expect_false?
+	expect_false(seen != ["c", "a"] or found.key != "a")?
 
 	var edited = found.value.clone()
 	edited.count = 8
-	source["a"].count | expect_equal(1)?
+	expect_equal(source["a"].count, 1)?
 	found.key = "changed"
-	source.contains("changed") | expect_false?
+	expect_false(source.contains("changed"))?
 }
 
 test "Set reverse fold and last match preserve snapshots and callbacks" {
@@ -246,9 +241,9 @@ test "Set reverse fold and last match preserve snapshots and callbacks" {
 		}
 	)
 
-	folded | expect_equal(["c", "a", "b"])?
+	expect_equal(folded, ["c", "a", "b"])?
 	folded.append("copy")
-	initial.length() | expect_equal(0)?
+	expect_equal(initial.length(), 0)?
 
 	var seen List[Int] = []
 	find := source.clone().find_last
@@ -261,9 +256,9 @@ test "Set reverse fold and last match preserve snapshots and callbacks" {
 		)
 		or panic("called get() on null")
 	).clone()
-	seen | expect_equal([3, 1])?
+	expect_equal(seen, [3, 1])?
 	found.label = "found"
-	a.label | expect_equal("a")?
+	expect_equal(a.label, "a")?
 }
 
 test "empty and nonmatching reverse queries keep fold and predicate contracts" {
@@ -298,9 +293,9 @@ test "empty and nonmatching reverse queries keep fold and predicate contracts" {
 	)
 
 	set_result.append(2)
-	map_result | expect_equal([1])?
-	set_result | expect_equal([2])?
-	initial.is_empty() | expect_true?
+	expect_equal(map_result, [1])?
+	expect_equal(set_result, [2])?
+	expect_true(initial.is_empty())?
 	expect_false(
 		not (
 			empty_map.find_last(
@@ -357,7 +352,7 @@ test "empty and nonmatching reverse queries keep fold and predicate contracts" {
 			or seen_set != [3, 1, 2]
 		)
 	)?
-	empty_calls.is_empty() | expect_true?
+	expect_true(empty_calls.is_empty())?
 }
 // expect-exit: 0
 // expect-tests: passed=8 failed=0

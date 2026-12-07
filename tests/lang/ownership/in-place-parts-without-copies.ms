@@ -44,13 +44,13 @@ test "a list in a map entry changes where it lies" {
 	rows["a"] = ["x", "y"]
 	rows["a"][1] = "z"
 	rows["a"].append("w")
-	rows["a"] | expect_equal(["x", "z", "w"])?
+	expect_equal(rows["a"], ["x", "z", "w"])?
 
 	var grid = Map[Int, List[List[Int]]]()
 	grid[1] = [[1], [2]]
 	grid[1][1].append(3)
 	grid[1][0][0] = 9
-	grid[1] | expect_equal([[9], [2, 3]])?
+	expect_equal(grid[1], [[9], [2, 3]])?
 }
 
 test "a field of a list element changes where it lies" {
@@ -58,9 +58,9 @@ test "a field of a list element changes where it lies" {
 	pile.notes[0].tags.append("b")
 	pile.notes[0].id = 7
 	pile.label = "second"
-	pile.notes[0].tags | expect_equal(["a", "b"])?
-	pile.notes[0].id | expect_equal(7)?
-	pile.label | expect_equal("second")?
+	expect_equal(pile.notes[0].tags, ["a", "b"])?
+	expect_equal(pile.notes[0].id, 7)?
+	expect_equal(pile.label, "second")?
 }
 
 test "a function value fills an omitted parameter without copying a given one" {

@@ -6,7 +6,7 @@ import (
 )
 
 test "a file name past the host limit reports ENAMETOOLONG on every platform" {
-	dir := temporary("manuscript-longname-") | expect_ok?
+	dir := expect_ok(temporary("manuscript-longname-"))?
 	path := f"{dir.path()}/{"a".repeat(300)}"
 	read := expect_error(read_file(path).wait())?
 	expect_equal(read.kind, "ENAMETOOLONG")?

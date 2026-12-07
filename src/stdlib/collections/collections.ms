@@ -1141,7 +1141,7 @@ MAX_LIST_ITEMS := 268435456
 // written `start..end`; the name `range` is not importable. The list is empty when
 // `end <= start`. A loop such as `for index in 0..count:` runs as a counter without
 // allocating the list. Storing a list of more than about 268 million items is a
-// fault; use `range_by` to bound the size with an error value instead.
+// fault.
 fn range(start, end Int) List[Int] {
 	var out = List[Int](reserve: if end > start { end - start } else { 0 })
 	var next = start
@@ -1152,24 +1152,6 @@ fn range(start, end Int) List[Int] {
 	}
 
 	return out
-}
-
-// Settings for `range_by`: an optional cap on the number of items.
-export type RangeOptions {
-	// Maximum list length; `null` adds no cap beyond the allocation limit.
-	max_items Int? = null
-}
-
-// Creates the integers from `start` up to but excluding `end`, counting by a nonzero
-// `step`; a negative step counts down. A zero step returns `EINVAL`, and a list that
-// would exceed `options.max_items` returns `EOVERFLOW`.
-export fn range_by(
-	start,
-	end,
-	step Int,
-	options RangeOptions = RangeOptions(),
-) List[Int]! {
-	return msrt_list_range_by(start, end, step, options.max_items)
 }
 
 // Builds a map from a list of entries. For duplicate keys, a later entry replaces the
@@ -1201,11 +1183,7 @@ fn reverse_span[T](var items List[T], start, end Int) Void {
 	}
 }
 
-import (
-	msrt_list_distinct,
-	msrt_list_join_fast,
-	msrt_list_range_by
-) from "@std/internal/collections.ms"
+import msrt_list_distinct, msrt_list_join_fast from "@std/internal/collections.ms"
 
 // The built-in integer and float types: the element types `sum` adds.
 export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Float | Float32

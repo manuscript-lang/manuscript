@@ -8,7 +8,7 @@ import (
 // Regressions: block key.
 
 fn invalid_block_key(source String) Void! {
-	cause := parse(source) | expect_error?
+	cause := expect_error(parse(source))?
 	if cause.kind == "EBADMSG" { return ok() }
 
 	return fail(f"expected malformed YAML, got {cause}")
@@ -28,8 +28,9 @@ test "YAML quoted block keys preserve indicator prefixes" {
 		var values = Map[String, YamlValue]()
 		values.add(key.clone(), YamlValue.StringValue("value"))
 		(
-			parse(f"\"{key}\": value") | expect_ok? | expect_equal(
-				YamlValue.ObjectValue(values)
+			expect_equal(
+				expect_ok(parse(f"\"{key}\": value"))?,
+				YamlValue.ObjectValue(values),
 			)?
 		)
 	}
@@ -38,12 +39,12 @@ test "YAML quoted block keys preserve indicator prefixes" {
 test "YAML a question mark followed by a letter is a plain block key" {
 	var values = Map[String, YamlValue]()
 	values.add("?key", YamlValue.StringValue("value"))
-	(parse("?key: value") | expect_ok? | expect_equal(YamlValue.ObjectValue(values))?)
+	(expect_equal(expect_ok(parse("?key: value"))?, YamlValue.ObjectValue(values))?)
 }
 
 test "YAML collection mapping keys remain unsupported" {
 	for source in ["? - key\n: value", "[key]: value"] {
-		cause := parse(source) | expect_error?
+		cause := expect_error(parse(source))?
 		if cause.kind != "ENOTSUP" {
 			return fail(f"expected unsupported mapping key, got {cause}")
 		}
@@ -66,13 +67,14 @@ test "YAML flow plain keys retain nonseparating colons" {
 		["a:1", "key:\"word\"", "url:http://example.org"],
 		[YamlValue.Null, YamlValue.Null, YamlValue.Null],
 	)
-	(parse(source) | expect_ok? | expect_equal(expected)?)
+	(expect_equal(expect_ok(parse(source))?, expected)?)
 	(
-		parse("{http://example.org/path: value}") | expect_ok? | expect_equal(
+		expect_equal(
+			expect_ok(parse("{http://example.org/path: value}"))?,
 			object(
 				["http://example.org/path"],
 				[YamlValue.StringValue("value")],
-			)
+			),
 		)?
 	)
 }
@@ -82,41 +84,38 @@ test "YAML flow colon separators retain quoted and empty values" {
 		"{a: word}", "{a:\tword}", "{a:\n word}", "{\"a\":word}", "{'a':word}"
 	] {
 		(
-			parse(source)
-			| expect_ok?
-			| expect_equal(object(["a"], [YamlValue.StringValue("word")]))?
+			expect_equal(
+				expect_ok(parse(source))?,
+				object(["a"], [YamlValue.StringValue("word")]),
+			)?
 		)
 	}
 	for source in ["{a:}", "{a:,}"] {
-		(
-			parse(source)
-			| expect_ok?
-			| expect_equal(object(["a"], [YamlValue.Null]))?
-		)
+		(expect_equal(expect_ok(parse(source))?, object(["a"], [YamlValue.Null]))?)
 	}
 	(
-		parse("{a:[1]}")
-		| expect_ok?
-		| expect_equal(
+		expect_equal(
+			expect_ok(parse("{a:[1]}"))?,
 			object(
 				["a"],
 				[YamlValue.ArrayValue([YamlValue.NumberValue("1")])],
-			)
+			),
 		)?
 	)
 	(
-		parse("{a:{b: 2}}") | expect_ok? | expect_equal(
-			object(["a"], [object(["b"], [YamlValue.NumberValue("2")])])
+		expect_equal(
+			expect_ok(parse("{a:{b: 2}}"))?,
+			object(["a"], [object(["b"], [YamlValue.NumberValue("2")])]),
 		)?
 	)
-	parse("{a:]}").is_error() | expect_true?
+	expect_true(parse("{a:]}").is_error())?
 }
 
 fn invalid_colon(source String) Void! {
-	cause := parse(source) | expect_error?
+	cause := expect_error(parse(source))?
 	if cause.kind != "EBADMSG" { return fail(f"expected malformed YAML, got {cause}") }
 
-	cause.details["reason"] | expect_equal("unexpected mapping colon")?
+	expect_equal(cause.details["reason"], "unexpected mapping colon")?
 }
 
 test "YAML flow scalar rejects a colon before tab" {
@@ -142,10 +141,9 @@ test "YAML block scalar rejects a trailing mapping separator" {
 test "YAML block plain scalars retain nonseparating colons and punctuation" {
 	for text in ["http://example.org/path", "x:]", "x:[word]", "x:{word}"] {
 		(
-			parse(f"a: {text}")
-			| expect_ok?
-			| expect_equal(
-				object(["a"], [YamlValue.StringValue(text.clone())])
+			expect_equal(
+				expect_ok(parse(f"a: {text}"))?,
+				object(["a"], [YamlValue.StringValue(text.clone())]),
 			)?
 		)
 	}
@@ -157,8 +155,8 @@ test "YAML block scalar rejects a separator before a folded paragraph break" {
 
 // Regressions: comment continuation.
 
-fn rejects_continuation(text String) Void!Error {
-	cause := parse(text) | expect_error?
+fn rejects_continuation(text String) Void! {
+	cause := expect_error(parse(text))?
 	if cause.kind != "EBADMSG" { return fail(f"expected InvalidData, got {cause}") }
 
 	return expect_equal(
@@ -194,8 +192,9 @@ test "YAML plain hashes without separation keep folding" {
 	var values = Map[String, YamlValue]()
 	values.add("a", YamlValue.StringValue("first#hash next#hash last"))
 	(
-		parse("a: first#hash\n  next#hash\n  last") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("a: first#hash\n  next#hash\n  last"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 }
@@ -205,18 +204,20 @@ test "YAML comment-terminated values retain following siblings" {
 	values.add("a", YamlValue.StringValue("first"))
 	values.add("b", YamlValue.StringValue("second"))
 	(
-		parse("a: first # comment\nb: second") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("a: first # comment\nb: second"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 	(
-		parse("- first # comment\n- second") | expect_ok? | expect_equal(
+		expect_equal(
+			expect_ok(parse("- first # comment\n- second"))?,
 			YamlValue.ArrayValue(
 				[
 					YamlValue.StringValue("first"),
 					YamlValue.StringValue("second"),
 				]
-			)
+			),
 		)?
 	)
 }
@@ -226,8 +227,9 @@ test "YAML compact mapping comments preserve Unicode siblings" {
 	values.add("clé", YamlValue.StringValue("café"))
 	values.add("next", YamlValue.StringValue("ok"))
 	(
-		parse("- clé: café # comment\n  next: ok") | expect_ok? | expect_equal(
-			YamlValue.ArrayValue([YamlValue.ObjectValue(values)])
+		expect_equal(
+			expect_ok(parse("- clé: café # comment\n  next: ok"))?,
+			YamlValue.ArrayValue([YamlValue.ObjectValue(values)]),
 		)?
 	)
 }
@@ -236,13 +238,15 @@ test "YAML empty values with comments may begin on a later line" {
 	var values = Map[String, YamlValue]()
 	values.add("a", YamlValue.StringValue("next"))
 	(
-		parse("a: # comment\n  next") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("a: # comment\n  next"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 	(
-		parse("- # comment\n  next") | expect_ok? | expect_equal(
-			YamlValue.ArrayValue([YamlValue.StringValue("next")])
+		expect_equal(
+			expect_ok(parse("- # comment\n  next"))?,
+			YamlValue.ArrayValue([YamlValue.StringValue("next")]),
 		)?
 	)
 }
@@ -251,24 +255,26 @@ test "YAML quoted and flow hashes retain their scalar behavior" {
 	var values = Map[String, YamlValue]()
 	values.add("a", YamlValue.StringValue("first # hash next"))
 	(
-		parse("a: \"first # hash\n  next\"") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("a: \"first # hash\n  next\""))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 	(
-		parse("[first, # comment\n next]") | expect_ok? | expect_equal(
+		expect_equal(
+			expect_ok(parse("[first, # comment\n next]"))?,
 			YamlValue.ArrayValue(
 				[
 					YamlValue.StringValue("first"),
 					YamlValue.StringValue("next"),
 				]
-			)
+			),
 		)?
 	)
 }
 
-fn rejects_flow_continuation(text String, reason String) Void!Error {
-	cause := parse(text) | expect_error?
+fn rejects_flow_continuation(text, reason String) Void! {
+	cause := expect_error(parse(text))?
 	if cause.kind != "EBADMSG" { return fail(f"expected InvalidData, got {cause}") }
 
 	return expect_equal(cause.details["reason"], reason)
@@ -294,11 +300,12 @@ test "YAML flow comments preserve comma and closing boundaries" {
 	expected := YamlValue.ArrayValue(
 		[YamlValue.StringValue("first"), YamlValue.StringValue("next")]
 	)
-	(parse("[first, # comment\n next]") | expect_ok? | expect_equal(expected)?)
-	(parse("[first # comment\n ,next]") | expect_ok? | expect_equal(expected)?)
+	(expect_equal(expect_ok(parse("[first, # comment\n next]"))?, expected)?)
+	(expect_equal(expect_ok(parse("[first # comment\n ,next]"))?, expected)?)
 	(
-		parse("[first # comment\n ]") | expect_ok? | expect_equal(
-			YamlValue.ArrayValue([YamlValue.StringValue("first")])
+		expect_equal(
+			expect_ok(parse("[first # comment\n ]"))?,
+			YamlValue.ArrayValue([YamlValue.StringValue("first")]),
 		)?
 	)
 
@@ -306,43 +313,49 @@ test "YAML flow comments preserve comma and closing boundaries" {
 	values.add("a", YamlValue.StringValue("first"))
 	values.add("b", YamlValue.StringValue("next"))
 	(
-		parse("{a: first # comment\n , b: next}") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("{a: first # comment\n , b: next}"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 }
 
 test "YAML comments before flow values preserve empty starts" {
 	(
-		parse("[ # comment\n first]")
-		| expect_ok?
-		| expect_equal(YamlValue.ArrayValue([YamlValue.StringValue("first")]))?
+		expect_equal(
+			expect_ok(parse("[ # comment\n first]"))?,
+			YamlValue.ArrayValue([YamlValue.StringValue("first")]),
+		)?
 	)
 
 	var values = Map[String, YamlValue]()
 	values.add("a", YamlValue.StringValue("first"))
 	(
-		parse("{a: # comment\n first}") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("{a: # comment\n first}"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 
 	var empty = Map[String, YamlValue]()
 	empty.add("a", YamlValue.Null)
 	(
-		parse("{a: # comment\n}") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(empty.clone())
+		expect_equal(
+			expect_ok(parse("{a: # comment\n}"))?,
+			YamlValue.ObjectValue(empty.clone()),
 		)?
 	)
 	(
-		parse("{a # comment\n}") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(empty.clone())
+		expect_equal(
+			expect_ok(parse("{a # comment\n}"))?,
+			YamlValue.ObjectValue(empty.clone()),
 		)?
 	)
 	empty.add("b", YamlValue.Null)
 	(
-		parse("{a # comment\n , b}") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(empty)
+		expect_equal(
+			expect_ok(parse("{a # comment\n , b}"))?,
+			YamlValue.ObjectValue(empty),
 		)?
 	)
 }
@@ -357,11 +370,14 @@ test "YAML flow comment stops follow quoted and alias nodes" {
 		]
 	)
 	(
-		parse(
-			"&items [&a café # first\n, \"quoted # hash\" # second\n, *a # third\n, last]"
-		)
-		| expect_ok?
-		| expect_equal(expected)?
+		expect_equal(
+			expect_ok(
+				parse(
+					"&items [&a café # first\n, \"quoted # hash\" # second\n, *a # third\n, last]"
+				)
+			)?,
+			expected,
+		)?
 	)
 }
 
@@ -371,37 +387,37 @@ test "YAML flow mappings reject empty comma entries" {
 	for source in [
 		"{,}", "{, key: value}", "{key: value,, next: value}", "[{,}]", "{key,,}"
 	] {
-		cause := parse(source) | expect_error?
+		cause := expect_error(parse(source))?
 		if cause.kind != "EBADMSG" {
 			return fail(f"expected malformed flow entry, got {cause}")
 		}
 
-		cause.details["reason"] | expect_equal("expected flow mapping key")?
+		expect_equal(cause.details["reason"], "expected flow mapping key")?
 	}
 }
 
 test "YAML flow mappings retain legal trailing commas" {
 	var values = Map[String, YamlValue]()
 	values.add("key", YamlValue.StringValue("value"))
-	(parse("{key: value,}") | expect_ok? | expect_equal(YamlValue.ObjectValue(values))?)
+	(expect_equal(expect_ok(parse("{key: value,}"))?, YamlValue.ObjectValue(values))?)
 
 	var nulls = Map[String, YamlValue]()
 	nulls.add("key", YamlValue.Null)
-	(parse("{key,}") | expect_ok? | expect_equal(YamlValue.ObjectValue(nulls))?)
+	(expect_equal(expect_ok(parse("{key,}"))?, YamlValue.ObjectValue(nulls))?)
 }
 
 test "YAML flow mappings retain existing empty-key forms" {
 	for source in ["{\"\": value}", "{: value}"] {
 		var values = Map[String, YamlValue]()
 		values.add("", YamlValue.StringValue("value"))
-		(parse(source) | expect_ok? | expect_equal(YamlValue.ObjectValue(values))?)
+		(expect_equal(expect_ok(parse(source))?, YamlValue.ObjectValue(values))?)
 	}
 }
 
 // Regressions: error location.
 
-fn error_at(text String, line Int, column Int) Void!Error {
-	cause := parse(text) | expect_error?
+fn error_at(text String, line, column Int) Void! {
+	cause := expect_error(parse(text))?
 	if cause.kind != "EBADMSG" { return fail(f"expected InvalidData, got {cause}") }
 
 	expect_equal(cause.details["line"], line.to_string())?
@@ -450,8 +466,8 @@ test "YAML compact tab rewrites retain original scalar columns" {
 	error_at("-\t\tkey: ok\n- key: [one", 2, 12)?
 }
 
-fn unsupported_at(text String, line Int) Void!Error {
-	cause := parse(text) | expect_error?
+fn unsupported_at(text String, line Int) Void! {
+	cause := expect_error(parse(text))?
 	if cause.kind != "ENOTSUP" {
 		return fail(f"expected UnsupportedFeature, got {cause}")
 	}
@@ -486,11 +502,11 @@ test "YAML source projection preserves compact document values" {
 	values.add("key", YamlValue.StringValue("value"))
 
 	expected := YamlValue.ArrayValue([YamlValue.ObjectValue(values)])
-	(parse("-\t\tkey: value") | expect_ok? | expect_equal(expected)?)
-	(parse("---\n-\t\tkey: value") | expect_ok? | expect_equal(expected)?)
+	(expect_equal(expect_ok(parse("-\t\tkey: value"))?, expected)?)
+	(expect_equal(expect_ok(parse("---\n-\t\tkey: value"))?, expected)?)
 
 	// A tab cannot indent a nested sequence.
-	void parse("-\t\t-\t\tkey: value") | expect_error?
+	void expect_error(parse("-\t\t-\t\tkey: value"))?
 }
 
 test "YAML block header origins distinguish identical quoted key text" {
@@ -502,7 +518,7 @@ test "YAML block header origins distinguish identical quoted key text" {
 
 test "YAML flow mapping keys may span physical lines" {
 	for source in ["{key\n next: value}", "{'key\n next': value}", "{key\n: value}"] {
-		void parse(source) | expect_ok?
+		void expect_ok(parse(source))?
 	}
 }
 
@@ -510,8 +526,9 @@ test "YAML quoted implicit keys may contain escaped newline text" {
 	var values = Map[String, YamlValue]()
 	values.add("key\nnext", YamlValue.StringValue("value"))
 	(
-		parse("{\"key\\nnext\": value}") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("{\"key\\nnext\": value}"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 }
@@ -520,25 +537,21 @@ test "YAML omitted flow values retain multiline node and entry separation" {
 	for source in ["{key\n next}", "{\"key\n next\"}"] {
 		var values = Map[String, YamlValue]()
 		values.add("key next", YamlValue.Null)
-		(parse(source) | expect_ok? | expect_equal(YamlValue.ObjectValue(values))?)
+		(expect_equal(expect_ok(parse(source))?, YamlValue.ObjectValue(values))?)
 	}
 
 	for source in ["{key\n, next: value}", "{\"key\"\n, next: value}"] {
 		var values = Map[String, YamlValue]()
 		values.add("key", YamlValue.Null)
 		values.add("next", YamlValue.StringValue("value"))
-		(parse(source) | expect_ok? | expect_equal(YamlValue.ObjectValue(values))?)
+		(expect_equal(expect_ok(parse(source))?, YamlValue.ObjectValue(values))?)
 	}
 }
 
 test "YAML flow values can begin on the line after their colon" {
 	var values = Map[String, YamlValue]()
 	values.add("key", YamlValue.StringValue("value"))
-	(
-		parse("{key:\n value}") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
-		)?
-	)
+	(expect_equal(expect_ok(parse("{key:\n value}"))?, YamlValue.ObjectValue(values))?)
 }
 
 // Regressions: node scan.
@@ -547,18 +560,15 @@ test "YAML quotes inside a plain scalar do not hide comments" {
 	var values = Map[String, YamlValue]()
 	values.add("a", YamlValue.StringValue("plain 'x"))
 	(
-		parse("a: plain 'x # comment") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("a: plain 'x # comment"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 }
 
 test "YAML plain scalar comments end the document node" {
-	(
-		parse("x 'y # comment")
-		| expect_ok?
-		| expect_equal(YamlValue.StringValue("x 'y"))?
-	)
+	(expect_equal(expect_ok(parse("x 'y # comment"))?, YamlValue.StringValue("x 'y"))?)
 }
 
 test "YAML plain flow quotes do not absorb later mapping members" {
@@ -566,17 +576,19 @@ test "YAML plain flow quotes do not absorb later mapping members" {
 	values.add("a", YamlValue.ArrayValue([YamlValue.StringValue("plain 'x")]))
 	values.add("next", YamlValue.StringValue("value"))
 	(
-		parse(
-			"a: [plain 'x # comment\n]\nnext: value"
-		) | expect_ok? | expect_equal(YamlValue.ObjectValue(values))?
+		expect_equal(
+			expect_ok(parse("a: [plain 'x # comment\n]\nnext: value"))?,
+			YamlValue.ObjectValue(values),
+		)?
 	)
 }
 
 test "YAML whole-line flow comments are separation" {
 	(
-		parse("[\n# note\n1\n]")
-		| expect_ok?
-		| expect_equal(YamlValue.ArrayValue([YamlValue.NumberValue("1")]))?
+		expect_equal(
+			expect_ok(parse("[\n# note\n1\n]"))?,
+			YamlValue.ArrayValue([YamlValue.NumberValue("1")]),
+		)?
 	)
 }
 
@@ -584,8 +596,9 @@ test "YAML quoted nodes retain comment markers with adjacent values" {
 	var values = Map[String, YamlValue]()
 	values.add("key", YamlValue.StringValue("hash # kept"))
 	(
-		parse("{\"key\":\"hash # kept\"}") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("{\"key\":\"hash # kept\"}"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 }
@@ -595,9 +608,10 @@ test "YAML anchor properties preserve quoted comment markers" {
 	values.add("a", YamlValue.StringValue("hash # kept"))
 	values.add("b", YamlValue.StringValue("hash # kept"))
 	(
-		parse(
-			"a: &message \"hash # kept\"\nb: *message"
-		) | expect_ok? | expect_equal(YamlValue.ObjectValue(values))?
+		expect_equal(
+			expect_ok(parse("a: &message \"hash # kept\"\nb: *message"))?,
+			YamlValue.ObjectValue(values),
+		)?
 	)
 	for source in ["a: &x 1\nb: &y *x", "[&x 1, &y *x]"] {
 		invalid_block_key(source)?
@@ -605,12 +619,11 @@ test "YAML anchor properties preserve quoted comment markers" {
 	invalid_block_key("[a, b,#c\n]")?
 	invalid_block_key("{a: 1,#c\n}")?
 	(
-		parse("[a, b, #c\n]")
-		| expect_ok?
-		| expect_equal(
+		expect_equal(
+			expect_ok(parse("[a, b, #c\n]"))?,
 			YamlValue.ArrayValue(
 				[YamlValue.StringValue("a"), YamlValue.StringValue("b")]
-			)
+			),
 		)?
 	)
 }
@@ -625,9 +638,10 @@ test "YAML comment contents do not open quotes or containers" {
 	)
 	values.add("next", YamlValue.StringValue("value"))
 	(
-		parse(
-			"a: [1, # '\"[{ unmatched\n 2]\nnext: value"
-		) | expect_ok? | expect_equal(YamlValue.ObjectValue(values))?
+		expect_equal(
+			expect_ok(parse("a: [1, # '\"[{ unmatched\n 2]\nnext: value"))?,
+			YamlValue.ObjectValue(values),
+		)?
 	)
 }
 
@@ -635,8 +649,9 @@ test "YAML Unicode spaces do not start quoted syntax" {
 	var values = Map[String, YamlValue]()
 	values.add("a", YamlValue.StringValue("\u{a0}'text"))
 	(
-		parse("a: \u{a0}'text # comment") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("a: \u{a0}'text # comment"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 }
@@ -646,22 +661,22 @@ test "YAML brackets inside block plain text stay ordinary characters" {
 	values.add("a", YamlValue.StringValue("word [literal"))
 	values.add("next", YamlValue.StringValue("value"))
 	(
-		parse(
-			"a: word [literal # comment\nnext: value"
-		) | expect_ok? | expect_equal(YamlValue.ObjectValue(values))?
+		expect_equal(
+			expect_ok(parse("a: word [literal # comment\nnext: value"))?,
+			YamlValue.ObjectValue(values),
+		)?
 	)
 }
 
 test "YAML plain closing brackets do not hide malformed nested values" {
-	cause := parse("word] [text]: {value: 1}}") | expect_error?
-	cause.kind | expect_equal("EBADMSG")?
+	cause := expect_error(parse("word] [text]: {value: 1}}"))?
+	expect_equal(cause.kind, "EBADMSG")?
 }
 
 // Regressions: incremental flow.
 
 type FoldControl {
-	input String
-	output String
+	input, output String
 }
 
 test "YAML long multiline flow retains every scalar" {
@@ -676,11 +691,7 @@ test "YAML long multiline flow retains every scalar" {
 	}
 
 	source += "]"
-	(
-		parse(source)
-		| expect_ok?
-		| expect_equal(YamlValue.ArrayValue(expected))?
-	)
+	(expect_equal(expect_ok(parse(source))?, YamlValue.ArrayValue(expected))?)
 	for control in [
 		FoldControl(input: "[alpha\n beta]", output: "alpha beta"),
 		FoldControl(input: "[alpha\n\n beta]", output: "alpha\nbeta"),
@@ -699,57 +710,54 @@ test "YAML long multiline flow retains every scalar" {
 
 test "YAML flow scanner carries anchors and quoted markers across lines" {
 	(
-		parse("[&one\n \"a # kept\", *one]")
-		| expect_ok?
-		| expect_equal(
+		expect_equal(
+			expect_ok(parse("[&one\n \"a # kept\", *one]"))?,
 			YamlValue.ArrayValue(
 				[
 					YamlValue.StringValue("a # kept"),
 					YamlValue.StringValue("a # kept"),
 				]
-			)
+			),
 		)?
 	)
 }
 
 test "YAML multiline quoted nodes keep escapes and doubled quotes" {
 	(
-		parse("[\"a\\\n b\", 'it''s\n fine']")
-		| expect_ok?
-		| expect_equal(
+		expect_equal(
+			expect_ok(parse("[\"a\\\n b\", 'it''s\n fine']"))?,
 			YamlValue.ArrayValue(
 				[
 					YamlValue.StringValue("ab"),
 					YamlValue.StringValue("it's fine"),
 				]
-			)
+			),
 		)?
 	)
 }
 
 test "YAML flow comment offsets remain scalar based" {
 	(
-		parse("[é, # ignored '\"[\n🙂, # ignored ]\n last]")
-		| expect_ok?
-		| expect_equal(
+		expect_equal(
+			expect_ok(parse("[é, # ignored '\"[\n🙂, # ignored ]\n last]"))?,
 			YamlValue.ArrayValue(
 				[
 					YamlValue.StringValue("é"),
 					YamlValue.StringValue("🙂"),
 					YamlValue.StringValue("last"),
 				]
-			)
+			),
 		)?
 	)
 }
 
 // Regressions: block indentation.
 
-fn text(source String, expected String) Void! {
+fn text(source, expected String) Void! {
 	expect_equal((parse(source)?), YamlValue.StringValue(expected.clone()))?
 }
 
-fn field(source String, expected String) Void! {
+fn field(source, expected String) Void! {
 	want := YamlValue.ObjectValue({"value": YamlValue.StringValue(expected.clone())})
 	expect_equal((parse(source)?), want)?
 }
@@ -915,7 +923,7 @@ test "document markers cannot continue flow collections or quoted scalars" {
 		for suffix in ["", " ", " # boundary", "\t# boundary"] {
 			for prefix in ["[", "[word,", "{key:", "\"word", "'word"] {
 				closing := if prefix == "'word" { "'" } else if prefix == "\"word" { "\"" } else if prefix == "{key:" { "}" } else { "]" }
-				cause := parse(f"{prefix}\n{marker}{suffix}\n{closing}") | expect_error?
+				cause := expect_error(parse(f"{prefix}\n{marker}{suffix}\n{closing}"))?
 				expect_equal(cause.kind, "EBADMSG")?
 				expect_equal(cause.details["line"], "2")?
 				expect_equal(cause.details["column"], "1")?
@@ -929,7 +937,7 @@ test "flow document boundary errors retain physical source rows" {
 		"--- [\n# comment\n---\n]", "--- \"word\n# quoted text\n...\n\"",
 		"- key: [\n# comment\n---\n]"
 	] {
-		cause := parse(source) | expect_error?
+		cause := expect_error(parse(source))?
 		expect_equal(cause.kind, "EBADMSG")?
 		expect_equal(cause.details["line"], "3")?
 		expect_equal(cause.details["column"], "1")?
@@ -941,7 +949,7 @@ test "quoted escapes and normalized line endings retain document boundaries" {
 		for prefix in ["\"word", "\"word\\", "'word"] {
 			closing := if prefix == "'word" { "'" } else { "\"" }
 			source := f"{prefix}\n---\n{closing}".replace("\n", ending)
-			cause := parse(source) | expect_error?
+			cause := expect_error(parse(source))?
 			expect_equal(cause.kind, "EBADMSG")?
 			expect_equal(cause.details["line"], "2")?
 			expect_equal(cause.details["column"], "1")?
@@ -951,7 +959,7 @@ test "quoted escapes and normalized line endings retain document boundaries" {
 
 test "tab separated document markers end plain scalar continuation" {
 	for marker in ["---", "..."] {
-		cause := parse(f"word\n{marker}\tmore\n") | expect_error?
+		cause := expect_error(parse(f"word\n{marker}\tmore\n"))?
 		expect_equal(cause.kind, "EBADMSG")?
 		expect_equal(cause.details["line"], "2")?
 	}
@@ -990,16 +998,16 @@ test "YAML tags resolve strings and are otherwise ignored" {
 	)?
 	want := parse("a: \"12\"\nb: x\nc: \"\"\nd: e\nf: [\"true\", {g: h}]\n")?
 	expect_equal(value.to_string(), want.to_string())?
-	void parse("top: &a\n  &b value\n") | expect_error?
+	void expect_error(parse("top: &a\n  &b value\n"))?
 }
 
 test "YAML scalar keys become their text and collection keys are rejected" {
-	void parse("&k x: e\n*k : f\n") | expect_error?
+	void expect_error(parse("&k x: e\n*k : f\n"))?
 
 	keys := parse("1: a\ntrue: b\nnull: c\n: d\n&k x: e\n")?
 	want := parse("\"1\": a\n\"true\": b\n\"null\": c\n\"\": d\nx: e\n")?
 	expect_equal(keys.to_string(), want.to_string())?
-	void parse("1: a\n\"1\": b\n") | expect_error?
+	void expect_error(parse("1: a\n\"1\": b\n"))?
 	unsupported_at("[a]: 1", 1)?
 	unsupported_at("{[a]: 1}", 1)?
 	unsupported_at("a: 1\n{b: c}: d", 2)?
@@ -1022,18 +1030,18 @@ test "YAML streams read one value per document" {
 
 	// Anchors end with their document, and a directive needs the previous document
 	// closed.
-	void parse_all("---\n&a x\n---\n*a\n") | expect_error?
-	void parse_all("a: 1\n%YAML 1.2\n---\nb: 2\n") | expect_error?
-	void parse("one\n---\ntwo\n") | expect_error?
+	void expect_error(parse_all("---\n&a x\n---\n*a\n"))?
+	void expect_error(parse_all("a: 1\n%YAML 1.2\n---\nb: 2\n"))?
+	void expect_error(parse("one\n---\ntwo\n"))?
 }
 
 test "YAML continuation lines are indented past their parent and tabs only separate" {
 	// The common layout closes a bracket at the parent's column; content may not.
 	void parse("key: [\n  a,\n  b\n]\n")?
-	void parse("key: [\n  a,\nb]\n") | expect_error?
-	void parse("quoted: \"a\nb\"\n") | expect_error?
-	void parse("-\t- x\n") | expect_error?
-	void parse("a:\n\tb: 1\n") | expect_error?
+	void expect_error(parse("key: [\n  a,\nb]\n"))?
+	void expect_error(parse("quoted: \"a\nb\"\n"))?
+	void expect_error(parse("-\t- x\n"))?
+	void expect_error(parse("a:\n\tb: 1\n"))?
 	void parse("a:\n \tword\n")?
 	void parse("\t[x]\n")?
 }
@@ -1044,14 +1052,14 @@ test "YAML flow sequences hold single-pair entries and flow keys may precede the
 	expect_equal(value.to_string(), want.to_string())?
 	void parse("{\"key\"\n: value}")?
 	unsupported_at("[[a]: b]", 1)?
-	void parse("[a: b: c]") | expect_error?
+	void expect_error(parse("[a: b: c]"))?
 }
 
 test "YAML explicit keys read scalar keys with optional values" {
 	value := parse("? a\n: 1\n? b\n? |\n  block\n: - x\n  - y\nc: d\n")?
 	want := parse("a: 1\nb: null\n\"block\\n\":\n  - x\n  - y\nc: d\n")?
 	expect_equal(value.to_string(), want.to_string())?
-	void parse("? a\n: 1\n? a\n: 2\n") | expect_error?
+	void expect_error(parse("? a\n: 1\n? a\n: 2\n"))?
 }
 
 test "YAML flow collections hold explicit keys and anchored keys" {
@@ -1065,26 +1073,29 @@ test "YAML flow collections hold explicit keys and anchored keys" {
 	flow.add("a", YamlValue.StringValue("b"))
 	flow.add("", YamlValue.Null)
 	(
-		parse("[\n? foo\n bar : baz\n]") | expect_ok? | expect_equal(
-			YamlValue.ArrayValue([YamlValue.ObjectValue(one)])
+		expect_equal(
+			expect_ok(parse("[\n? foo\n bar : baz\n]"))?,
+			YamlValue.ArrayValue([YamlValue.ObjectValue(one)]),
 		)?
 	)
 	(
-		parse("[? ]") | expect_ok? | expect_equal(
-			YamlValue.ArrayValue([YamlValue.ObjectValue(seq)])
+		expect_equal(
+			expect_ok(parse("[? ]"))?,
+			YamlValue.ArrayValue([YamlValue.ObjectValue(seq)]),
 		)?
 	)
-	(parse("{? a : b, ?}") | expect_ok? | expect_equal(YamlValue.ObjectValue(flow))?)
-	void parse("{ &e e: f }") | expect_ok?
+	(expect_equal(expect_ok(parse("{? a : b, ?}"))?, YamlValue.ObjectValue(flow))?)
+	void expect_ok(parse("{ &e e: f }"))?
 }
 
 test "YAML plain continuation lines may start with a sequence dash" {
 	var values = Map[String, YamlValue]()
 	values.add("a", YamlValue.StringValue("x\n- y"))
-	(parse("a: x\n\n  - y") | expect_ok? | expect_equal(YamlValue.ObjectValue(values))?)
+	(expect_equal(expect_ok(parse("a: x\n\n  - y"))?, YamlValue.ObjectValue(values))?)
 	(
-		parse("- one\n - two") | expect_ok? | expect_equal(
-			YamlValue.ArrayValue([YamlValue.StringValue("one - two")])
+		expect_equal(
+			expect_ok(parse("- one\n - two"))?,
+			YamlValue.ArrayValue([YamlValue.StringValue("one - two")]),
 		)?
 	)
 }
@@ -1094,8 +1105,9 @@ test "YAML anchor and alias names may contain colons" {
 	values.add("key", YamlValue.StringValue("value"))
 	values.add("foo", YamlValue.StringValue("key"))
 	(
-		parse("&a: key: &a value\nfoo:\n  *a:") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("&a: key: &a value\nfoo:\n  *a:"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 }
@@ -1104,38 +1116,42 @@ test "YAML properties on their own line bind the node after them" {
 	var values = Map[String, YamlValue]()
 	values.add("seq", YamlValue.ArrayValue([YamlValue.StringValue("a")]))
 	(
-		parse("seq:\n &anchor\n- a") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(values)
+		expect_equal(
+			expect_ok(parse("seq:\n &anchor\n- a"))?,
+			YamlValue.ObjectValue(values),
 		)?
 	)
 
 	var folded = Map[String, YamlValue]()
 	folded.add("f", YamlValue.StringValue("value\n"))
 	(
-		parse("f:\n   !foo\n  >1\n value\n") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(folded)
+		expect_equal(
+			expect_ok(parse("f:\n   !foo\n  >1\n value\n"))?,
+			YamlValue.ObjectValue(folded),
 		)?
 	)
 }
 
 test "YAML block scalars keep the break of an unterminated blank last line and reject a leading tab" {
 	(
-		parse("- |+\n   ")
-		| expect_ok?
-		| expect_equal(YamlValue.ArrayValue([YamlValue.StringValue("\n")]))?
+		expect_equal(
+			expect_ok(parse("- |+\n   "))?,
+			YamlValue.ArrayValue([YamlValue.StringValue("\n")]),
+		)?
 	)
-	void parse("foo: |\n\t\nbar: 1") | expect_error?
+	void expect_error(parse("foo: |\n\t\nbar: 1"))?
 }
 
 test "YAML empty documents and commented explicit keys" {
-	docs := parse_all("---\n---\n") | expect_ok?
-	docs | expect_equal([YamlValue.Null, YamlValue.Null])?
+	docs := expect_ok(parse_all("---\n---\n"))?
+	expect_equal(docs, [YamlValue.Null, YamlValue.Null])?
 
 	var commented = Map[String, YamlValue]()
 	commented.add("key", YamlValue.Null)
 	(
-		parse("? key # note\n") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(commented)
+		expect_equal(
+			expect_ok(parse("? key # note\n"))?,
+			YamlValue.ObjectValue(commented),
 		)?
 	)
 }
@@ -1143,21 +1159,18 @@ test "YAML empty documents and commented explicit keys" {
 test "YAML a second tag after a string tag is read, not looped on" {
 	// `!` and `!!str` make the node a string; the tag after them used to be left unread
 	// and the parser never returned.
+	(expect_equal(expect_ok(parse("! !int 5"))?, YamlValue.StringValue("5"))?)
+	(expect_equal(expect_ok(parse("!!str !int 5\n"))?, YamlValue.StringValue("5"))?)
+	(expect_equal(expect_ok(parse("!\t!int 5"))?, YamlValue.StringValue("5"))?)
 	(
-		parse("! !int 5")
-		| expect_ok?
-		| expect_equal(YamlValue.StringValue("5"))?
-	)
-	(parse("!!str !int 5\n") | expect_ok? | expect_equal(YamlValue.StringValue("5"))?)
-	(parse("!\t!int 5") | expect_ok? | expect_equal(YamlValue.StringValue("5"))?)
-	(
-		parse("[! !int 5, !!str !float 1.5]") | expect_ok? | expect_equal(
+		expect_equal(
+			expect_ok(parse("[! !int 5, !!str !float 1.5]"))?,
 			YamlValue.ArrayValue(
 				[
 					YamlValue.StringValue("5"),
 					YamlValue.StringValue("1.5"),
 				]
-			)
+			),
 		)?
 	)
 }
@@ -1171,31 +1184,36 @@ fn k_is_v() YamlValue {
 test "YAML an explicit key opens a mapping inside a sequence entry" {
 	// `- ? k` was rejected; it is a one-entry mapping like `- a: b`.
 	(
-		parse("- ? k\n  : v\n")
-		| expect_ok?
-		| expect_equal(YamlValue.ArrayValue([k_is_v()]))?
-	)
-	(
-		parse("a:\n- ? k\n  : v\n") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue({"a": YamlValue.ArrayValue([k_is_v()])})
+		expect_equal(
+			expect_ok(parse("- ? k\n  : v\n"))?,
+			YamlValue.ArrayValue([k_is_v()]),
 		)?
 	)
 	(
-		parse("- - ? k\n    : v\n") | expect_ok? | expect_equal(
-			YamlValue.ArrayValue([YamlValue.ArrayValue([k_is_v()])])
+		expect_equal(
+			expect_ok(parse("a:\n- ? k\n  : v\n"))?,
+			YamlValue.ObjectValue({"a": YamlValue.ArrayValue([k_is_v()])}),
 		)?
 	)
 	(
-		parse("- ?x\n") | expect_ok? | expect_equal(
-			YamlValue.ArrayValue([YamlValue.StringValue("?x")])
+		expect_equal(
+			expect_ok(parse("- - ? k\n    : v\n"))?,
+			YamlValue.ArrayValue([YamlValue.ArrayValue([k_is_v()])]),
+		)?
+	)
+	(
+		expect_equal(
+			expect_ok(parse("- ?x\n"))?,
+			YamlValue.ArrayValue([YamlValue.StringValue("?x")]),
 		)?
 	)
 
 	var bare = Map[String, YamlValue]()
 	bare.add("k", YamlValue.Null)
 	(
-		parse("- ? k\n") | expect_ok? | expect_equal(
-			YamlValue.ArrayValue([YamlValue.ObjectValue(bare)])
+		expect_equal(
+			expect_ok(parse("- ? k\n"))?,
+			YamlValue.ArrayValue([YamlValue.ObjectValue(bare)]),
 		)?
 	)
 }
@@ -1208,8 +1226,9 @@ test "YAML an explicit value may open a collection after extra spaces" {
 	var outer = Map[String, YamlValue]()
 	outer.add("a", YamlValue.ObjectValue(inner))
 	(
-		parse("? a\n:  b: 1\n   c: 2\n") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(outer)
+		expect_equal(
+			expect_ok(parse("? a\n:  b: 1\n   c: 2\n"))?,
+			YamlValue.ObjectValue(outer),
 		)?
 	)
 
@@ -1221,8 +1240,9 @@ test "YAML an explicit value may open a collection after extra spaces" {
 		),
 	)
 	(
-		parse("? a\n:   - 1\n    - 2\n") | expect_ok? | expect_equal(
-			YamlValue.ObjectValue(seq)
+		expect_equal(
+			expect_ok(parse("? a\n:   - 1\n    - 2\n"))?,
+			YamlValue.ObjectValue(seq),
 		)?
 	)
 }

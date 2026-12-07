@@ -42,24 +42,24 @@ fn named(log String) Int {
 }
 
 test "an unused default is never built" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	expect_equal(present(log.clone()), 1)?
-	logged(log.clone()) | expect_equal("1,")?
+	expect_equal(logged(log.clone()), "1,")?
 }
 
 test "a used default closes with its binding" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	expect_equal(absent(log.clone()), 3)?
-	logged(log.clone()) | expect_equal("3,")?
+	expect_equal(logged(log.clone()), "3,")?
 }
 
 test "a named default stays with its binding and closes with the call" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	expect_equal(named(log.clone()), 12)?
-	logged(log.clone()) | expect_equal("4,5,")?
+	expect_equal(logged(log.clone()), "4,5,")?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

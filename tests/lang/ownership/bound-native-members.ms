@@ -20,26 +20,26 @@ fn replace_first[T Clonable](var xs List[T], value T) List[T] {
 }
 
 test "string members" {
-	("  a,b ".trim().split(separator: ",").length() == 2) | expect_true?
-	("abc".upper() == "ABC") | expect_true?
+	expect_true("  a,b ".trim().split(separator: ",").length() == 2)?
+	expect_true("abc".upper() == "ABC")?
 }
 
 test "list members" {
 	var xs = [1, 2, 3]
 	xs.set(index: -1, value: 9)
-	(xs[2] == 9) | expect_true?
-	(replace_first(xs: xs, value: 5)[0] == 5) | expect_true?
-	(xs.contains(value: 9)) | expect_true?
+	expect_true(xs[2] == 9)?
+	expect_true(replace_first(xs: xs, value: 5)[0] == 5)?
+	expect_true(xs.contains(value: 9))?
 }
 
 test "custom equality is kept for bound members" {
 	var a = Set[Folded]()
 	a.add(value: Folded(name: "x"))
 	a.add(value: Folded(name: "y"))
-	(a.length() == 1) | expect_true?
+	expect_true(a.length() == 1)?
 
 	mapped := a.map(transform: fn(value Folded) Folded => return Folded(name: "z"))
-	(mapped.length() == 1) | expect_true?
+	expect_true(mapped.length() == 1)?
 }
 
 test "list append" {
@@ -47,7 +47,7 @@ test "list append" {
 	append := names.append
 	append("a")
 	append("é")
-	(names == ["a", "é"]) | expect_true?
+	expect_true(names == ["a", "é"])?
 }
 
 test "abs of the minimum overflows" {
@@ -57,7 +57,7 @@ test "abs of the minimum overflows" {
 			_ignored := smallest.abs()
 		}
 	)?
-	message | expect_contains("Int overflow")?
+	expect_contains(message, "Int overflow")?
 }
 
 test "size and shape methods as values" {
@@ -77,17 +77,17 @@ test "size and shape methods as values" {
 	map_entries := m.entries
 	set_length := s.length
 	set_is_empty := s.is_empty
-	(length() == 3) | expect_true?
-	(is_empty() == false) | expect_true?
-	(keys().length() == 3) | expect_true?
-	(entries().length() == 3) | expect_true?
-	(windows(2).length() == 2) | expect_true?
-	(chunks(2).length() == 2) | expect_true?
-	(map_length() == 1) | expect_true?
-	(map_is_empty() == false) | expect_true?
-	(map_entries().length() == 1) | expect_true?
-	(set_length() == 2) | expect_true?
-	(set_is_empty() == false) | expect_true?
+	expect_true(length() == 3)?
+	expect_true(is_empty() == false)?
+	expect_true(keys().length() == 3)?
+	expect_true(entries().length() == 3)?
+	expect_true(windows(2).length() == 2)?
+	expect_true(chunks(2).length() == 2)?
+	expect_true(map_length() == 1)?
+	expect_true(map_is_empty() == false)?
+	expect_true(map_entries().length() == 1)?
+	expect_true(set_length() == 2)?
+	expect_true(set_is_empty() == false)?
 }
 
 interface IntList {
@@ -101,22 +101,22 @@ test "sorted as a value" {
 	view IntList := [3, 1, 2]
 	sort := view.sorted
 	ordered := sort(compare: (a, b) => a - b)
-	(ordered[0] == 1) | expect_true?
-	(ordered[2] == 3) | expect_true?
+	expect_true(ordered[0] == 1)?
+	expect_true(ordered[2] == 3)?
 }
 
 test "take as a value" {
 	take := [3, 1, 2].take
 	first := take(2)
-	(first.length() == 2) | expect_true?
-	(first[0] == 3) | expect_true?
+	expect_true(first.length() == 2)?
+	expect_true(first[0] == 3)?
 }
 
 type EqualProbe {
 	n Int
 }
 
-fn same(a Equal, b Equal) Bool {
+fn same(a, b Equal) Bool {
 	return a.equals(b)
 }
 
@@ -125,32 +125,32 @@ test "equals on built-in data" {
 	ys := [1, 2]
 	other := [9]
 	probe := EqualProbe(n: 1)
-	(xs.equals(ys)) | expect_true?
-	(xs.equals(other) == false) | expect_true?
-	("x".equals("x")) | expect_true?
-	(1.equals(2) == false) | expect_true?
-	(probe.equals(EqualProbe(n: 1))) | expect_true?
+	expect_true(xs.equals(ys))?
+	expect_true(xs.equals(other) == false)?
+	expect_true("x".equals("x"))?
+	expect_true(1.equals(2) == false)?
+	expect_true(probe.equals(EqualProbe(n: 1)))?
 
 	bound := probe.equals
-	(bound(EqualProbe(n: 1))) | expect_true?
-	(bound(EqualProbe(n: 2)) == false) | expect_true?
+	expect_true(bound(EqualProbe(n: 1)))?
+	expect_true(bound(EqualProbe(n: 2)) == false)?
 
 	text := "x".equals
-	(text("x")) | expect_true?
+	expect_true(text("x"))?
 }
 
 test "built-in data passes as Equal" {
-	(same(1, 1)) | expect_true?
-	(same(1, 2) == false) | expect_true?
-	(same(EqualProbe(n: 1), EqualProbe(n: 1))) | expect_true?
-	(same(EqualProbe(n: 1), 1) == false) | expect_true?
+	expect_true(same(1, 1))?
+	expect_true(same(1, 2) == false)?
+	expect_true(same(EqualProbe(n: 1), EqualProbe(n: 1)))?
+	expect_true(same(EqualProbe(n: 1), 1) == false)?
 }
 
 test "list and map literals pass as Equal" {
-	(same([1, 2], [1, 2])) | expect_true?
-	(same([1, 2], [1]) == false) | expect_true?
-	(same({"a": 1}, {"a": 1})) | expect_true?
-	(same({"a": [1]}, {"a": [2]}) == false) | expect_true?
+	expect_true(same([1, 2], [1, 2]))?
+	expect_true(same([1, 2], [1]) == false)?
+	expect_true(same({"a": 1}, {"a": 1}))?
+	expect_true(same({"a": [1]}, {"a": [2]}) == false)?
 }
 
 test "numeric and optional members as values" {
@@ -165,28 +165,28 @@ test "numeric and optional members as values" {
 	is_nan := x.is_nan
 	is_finite := x.is_finite
 	hash := n.hash
-	(abs() == 7) | expect_true?
-	(sign() == -1) | expect_true?
-	(to_float() == -7.0) | expect_true?
-	(to_decimal().to_string() == "-7") | expect_true?
-	((narrow() or 0) == -7) | expect_true?
-	(float_abs() == 2.5) | expect_true?
-	(is_nan() == false) | expect_true?
-	(is_finite()) | expect_true?
-	(hash() == n.hash()) | expect_true?
+	expect_true(abs() == 7)?
+	expect_true(sign() == -1)?
+	expect_true(to_float() == -7.0)?
+	expect_true(to_decimal().to_string() == "-7")?
+	expect_true((narrow() or 0) == -7)?
+	expect_true(float_abs() == 2.5)?
+	expect_true(is_nan() == false)?
+	expect_true(is_finite())?
+	expect_true(hash() == n.hash())?
 }
 
 test "native calls pass as Equal" {
-	(same("a".to_bytes(), "a".to_bytes())) | expect_true?
-	(same("ab".slice(start: 0, end: 1), "ab".slice(start: 0, end: 1))) | expect_true?
-	("a".to_bytes().equals("a".to_bytes())) | expect_true?
+	expect_true(same("a".to_bytes(), "a".to_bytes()))?
+	expect_true(same("ab".slice(start: 0, end: 1), "ab".slice(start: 0, end: 1)))?
+	expect_true("a".to_bytes().equals("a".to_bytes()))?
 }
 
 test "native contract methods through an interface value" {
 	view IntList := [3, 1, 2]
-	(view.take(2).length() == 2) | expect_true?
-	(view.reversed()[0] == 2) | expect_true?
-	(view.clone().length() == 3) | expect_true?
+	expect_true(view.take(2).length() == 2)?
+	expect_true(view.reversed()[0] == 2)?
+	expect_true(view.clone().length() == 3)?
 }
 // expect-exit: 0
 // expect-tests: passed=14 failed=0

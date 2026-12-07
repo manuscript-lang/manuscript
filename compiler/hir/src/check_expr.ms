@@ -90,7 +90,6 @@ import (
 	HK_BREAK,
 	HK_CALL,
 	HK_CLOSURE,
-	HK_CMP_EQ,
 	HK_CMP_GE,
 	HK_CMP_LT,
 	HK_CONTINUE,
@@ -5477,13 +5476,7 @@ export fn check_block(
 		cx.value_tail = i == count - 1 and node != cx.body_block
 		cx.keep_tail = value_branch and i == count - 1
 
-		if is_destruct_block(ast, st_ast) {
-			check_destruct_into(cx, ast, st_ast, stmts)
-		} else if (
-			cx.keep_tail
-			and expected != TY_ERROR
-			and ast.tag(st_ast) == NK_EXPR_STMT
-		) {
+		if (cx.keep_tail and expected != TY_ERROR and ast.tag(st_ast) == NK_EXPR_STMT) {
 			expr_h := check_expr_expected(cx, ast, ast.lhs(st_ast), expected)
 			stmts.append(
 				cx.hir.add_node(
@@ -5594,125 +5587,6 @@ fn hir_ends_early(cx Checker, node UInt32) Bool {
 	}
 
 	return false
-}
-
-fn is_destruct_block(ast Ast, node UInt32) Bool {
-	if ast.tag(node) != NK_BLOCK { return false }
-
-	cnt := ast.rhs(node).to_int()
-	if cnt == 0 { return false }
-
-	first := ast.extra[ast.lhs(node).to_int()]
-	if ast.tag(first) != NK_LET { return false }
-
-	return ast.strings.get(ast.lhs(first)).starts_with("__ds_")
-}
-
-fn check_destruct_into(
-	var cx Checker,
-	ast Ast,
-	node UInt32,
-	var stmts List[UInt32],
-) Void {
-	ex := ast.lhs(node).to_int()
-	cnt := ast.rhs(node).to_int()
-	var ds_lid UInt32 = 0
-	var has_ds = false
-
-	for i in 0..cnt {
-		sub := ast.extra[ex + i]
-
-		if i == 0 {
-			before := if not cx.scope_locals.is_empty() {
-				cx.scope_locals[cx.scope_locals.length() - 1].length()
-			} else {
-				0
-			}
-			s := check_stmt(cx, ast, sub)
-			if s != HIR_NONE { stmts.append(s) }
-
-			if (
-				not cx.scope_locals.is_empty()
-				and cx.scope_locals[
-					cx.scope_locals.length() - 1
-				].length() > before
-			) {
-				popped := cx.scope_locals[cx.scope_locals.length() - 1].pop()
-
-				if popped != null {
-					ds_lid = popped
-					has_ds = true
-					if ds_lid.to_int() < cx.local_temp.length() {
-						cx.local_temp[ds_lid.to_int()] = true
-					}
-				}
-			}
-
-			if (has_ds and is_list_ty(cx.local_types[ds_lid.to_int()]) and cnt > 1) {
-				var all_idx = true
-
-				for j in 1..cnt {
-					item := ast.extra[ex + j]
-					it := ast.tag(item)
-
-					if (
-						(it != NK_LET and it != NK_VAR)
-						or ast.tag(ast.rhs(item)) != NK_INDEX
-					) {
-						all_idx = false
-						break
-					}
-				}
-
-				if all_idx {
-					elem_cnt := cnt - 1
-					sp := ast.span(node).clone()
-					ds_ty := cx.local_types[ds_lid.to_int()]
-					g_ds := cx.hir.add_node(HK_LOCAL_GET, ds_ty, ds_lid, 0, sp.clone())
-					len_h := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_ds, 0, sp.clone())
-					exp_h := cx.emit_int_lit(TY_INT, elem_cnt, sp.clone())
-					eq_len := cx.hir.add_node(
-						HK_CMP_EQ,
-						TY_BOOL,
-						len_h,
-						exp_h,
-						sp.clone(),
-					)
-					bad_len := cx.hir.add_node(HK_NOT, TY_BOOL, eq_len, 0, sp.clone())
-					g_ds2 := cx.hir.add_node(HK_LOCAL_GET, ds_ty, ds_lid, 0, sp.clone())
-					len_h2 := cx.hir.add_node(HK_LIST_LEN, TY_INT, g_ds2, 0, sp.clone())
-					len_s := emit_to_string(cx, len_h2, TY_INT, sp.clone())
-					p1 := cx.emit_str_lit(
-						f"destructuring length mismatch; the pattern binds {elem_cnt} names but the list has ",
-						sp.clone(),
-					)
-					p2 := cx.emit_str_lit(" elements", sp.clone())
-					m1 := cx.hir.add_node(
-						HK_STR_CONCAT,
-						TY_STRING,
-						p1,
-						len_s,
-						sp.clone(),
-					)
-					msg := cx.hir.add_node(HK_STR_CONCAT, TY_STRING, m1, p2, sp.clone())
-					panic_h := cx.panic_call(msg, sp.clone())
-					iex := cx.hir.push_extra(panic_h)
-					_ie := cx.hir.push_extra(HIR_NONE)
-					stmts.append(cx.hir.add_node(HK_IF, TY_VOID, bad_len, iex, sp))
-				}
-			}
-		} else if is_destruct_block(ast, sub) {
-			check_destruct_into(cx, ast, sub, stmts)
-		} else {
-			s := check_stmt(cx, ast, sub)
-			if s != HIR_NONE { stmts.append(s) }
-		}
-	}
-
-	if has_ds {
-		cs := cx.emit_close_for_local(ds_lid, ast.span(node).clone())
-		if cs != HIR_NONE { stmts.append(cs) }
-	}
 }
 
 export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
@@ -6526,7 +6400,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			vid := cx.declare_loop_var(vname, TY_INT, span.clone())
 			cx.loop_depth += 1
 
-			body_h := check_for_body(cx, ast, vname, TY_INT, body_ast)
+			body_h := check_block(cx, ast, body_ast)
 			cx.loop_depth -= 1
 			cx.locals = saved_locals
 
@@ -6544,7 +6418,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			vid := cx.declare_loop_var(vname, ety, span.clone())
 			cx.loop_depth += 1
 
-			body_h := check_for_body(cx, ast, vname, ety, body_ast)
+			body_h := check_block(cx, ast, body_ast)
 			cx.loop_depth -= 1
 			cx.locals = saved_locals
 
@@ -6561,7 +6435,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			vid := cx.declare_loop_var(vname, ety, span.clone())
 			cx.loop_depth += 1
 
-			body_h := check_for_body(cx, ast, vname, ety, body_ast)
+			body_h := check_block(cx, ast, body_ast)
 			cx.loop_depth -= 1
 			cx.locals = saved_locals
 
@@ -6577,7 +6451,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			vid := cx.declare_loop_var(vname, ety, span.clone())
 			cx.loop_depth += 1
 
-			body_h := check_for_body(cx, ast, vname, ety, body_ast)
+			body_h := check_block(cx, ast, body_ast)
 			cx.loop_depth -= 1
 			cx.locals = saved_locals
 
@@ -6596,7 +6470,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		// its own names.
 		void cx.declare_local(vname, TY_ERROR, false)
 		cx.loop_depth += 1
-		void check_for_body(cx, ast, vname, TY_ERROR, body_ast)
+		void check_block(cx, ast, body_ast)
 		cx.loop_depth -= 1
 		cx.locals = saved_locals
 		return HIR_NONE
@@ -6662,94 +6536,6 @@ fn bench_sink_stmt(var cx Checker, expr UInt32, move span Span) UInt32 {
 	_arg := cx.hir.push_extra(expr)
 	call := cx.hir.add_node(HK_CALL, TY_VOID, sink, args_ex, span.clone())
 	return cx.emit_discard_close(call, span)
-}
-
-fn check_for_body(var cx Checker, ast Ast, vname String, ety, body_ast UInt32) UInt32 {
-	if not vname.starts_with("__ds_") or ast.tag(body_ast) != NK_BLOCK {
-		return check_block(cx, ast, body_ast)
-	}
-
-	ex := ast.lhs(body_ast).to_int()
-	count := ast.rhs(body_ast).to_int()
-	var skip = 0
-	var is_list_pat = false
-	var is_rec_pat = false
-	var pat_span = ast.span(body_ast).clone()
-
-	while skip < count {
-		st := ast.extra[ex + skip]
-		if ast.tag(st) != NK_LET { break }
-
-		rhs := ast.rhs(st)
-		rtag := ast.tag(rhs)
-
-		if (
-			(rtag == NK_INDEX or rtag == NK_MEMBER)
-			and ast.tag(ast.lhs(rhs)) == NK_IDENT
-			and ast.strings.get(ast.lhs(ast.lhs(rhs))) == vname
-		) {
-			if skip == 0 {
-				pat_span = ast.span(st).clone()
-				is_list_pat = rtag == NK_INDEX
-				is_rec_pat = rtag == NK_MEMBER
-			}
-
-			skip += 1
-			continue
-		}
-
-		break
-	}
-
-	var bad = false
-
-	if is_list_pat and not is_list_ty(ety) {
-		cx.report(
-			pat_span,
-			"MS3000",
-			"positional binding requires a list; use [a, b] patterns only with List values",
-		)
-		bad = true
-	} else if is_rec_pat and (not is_struct_ty(ety) or cx.iface_types.contains(ety)) {
-		cx.report(
-			pat_span,
-			"MS3000",
-			"type binding requires a type; destructure only type values, or bind the whole value to one name",
-		)
-		bad = true
-	} else if (
-		is_rec_pat
-		and cx.opaque_denied(
-			pat_span,
-			ety,
-			"its fields cannot be destructured here",
-		)
-	) {
-		bad = true
-	}
-
-	if not bad { return check_block(cx, ast, body_ast) }
-
-	cx.scope_locals.append([])
-
-	var stmts = List[UInt32]()
-
-	for i in skip..count {
-		s := check_stmt(cx, ast, ast.extra[ex + i])
-		if s != HIR_NONE { stmts.append(s) }
-	}
-
-	void cx.scope_locals.pop()
-
-	hir_ex := cx.hir.extra.length().to_uint32() or 0
-	for s in stmts { _p := cx.hir.push_extra(s) }
-	return cx.hir.add_node(
-		HK_BLOCK,
-		TY_VOID,
-		hir_ex,
-		stmts.length().to_uint32() or 0,
-		ast.span(body_ast).clone(),
-	)
 }
 
 // An expression statement drops its value: a `?` must leave Void, and a Result may
@@ -9443,19 +9229,7 @@ fn check_member_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt3
 		return cx.hir.add_node(HK_FIELD_GET, TY_ERROR, target, 0, span)
 	}
 
-	is_ds := (
-		ast.tag(lhs_ast) == NK_IDENT
-		and ast.strings.get(ast.lhs(lhs_ast)).starts_with("__ds_")
-	)
-	void cx.opaque_denied(
-		span.clone(),
-		tty,
-		if is_ds {
-			"its fields cannot be destructured here"
-		} else {
-			f"field {fname} is hidden"
-		}
-	)
+	void cx.opaque_denied(span.clone(), tty, f"field {fname} is hidden")
 
 	fty := cx.hir.structs[struct_idx(tty)].field_types[fidx]
 	return cx.hir.add_node(HK_FIELD_GET, fty, target, fidx.to_uint32() or 0, span)

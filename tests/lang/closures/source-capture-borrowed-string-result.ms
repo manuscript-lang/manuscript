@@ -7,8 +7,7 @@ import (
 )
 
 type TextOwner {
-	text String
-	log String
+	text, log String
 	id Int
 }
 
@@ -55,7 +54,7 @@ fn repeated_default(log String) List[String] {
 }
 
 test "borrowed String method results outlive their owning source environments" {
-	tmp := temporary("source-capture-string-") | expect_ok?
+	tmp := expect_ok(temporary("source-capture-string-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 

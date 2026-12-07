@@ -39,7 +39,7 @@ test "sum indexes" {
 }
 ```
 
-`end <= start` visits nothing. Bounds are evaluated once, in order, before the first iteration. As a plain value, `(0..count)` is a `List[Int]`; over 268,435,456 items faults, so use `range_by` with `RangeOptions(max_items:)` for larger lists.
+`end <= start` visits nothing. Bounds are evaluated once, in order, before the first iteration. As a plain value, `(0..count)` is a `List[Int]`; over 268,435,456 items faults, so count with `while` instead.
 
 Use `while` with a counter for other steps or computed exits:
 
@@ -63,29 +63,6 @@ test "five iterations" {
 ```
 
 Increment the counter before any `continue` that would skip its update.
-
-## Stepped ranges
-
-`range_by(start, end, step, RangeOptions(max_items: n))` returns `List[Int]!`. Negative steps count down: `range_by(start: 5, end: 0, step: -2)` is `[5, 3, 1]`. Equal endpoints or a step away from the end give an empty list. `step: 0` is `"EINVAL"`; exceeding `max_items` is `"EOVERFLOW"`. Unwrap the Result before looping:
-
-<!-- manuscript-example: {"mode":"test"} -->
-```manuscript
-import (
-    range_by from "@std/collections/collections.ms",
-    expect_equal from "@std/test/test.ms",
-)
-
-test "sum even indexes" {
-    indexes := range_by(start: 0, end: 6, step: 2)?
-    var total = 0
-    for index in indexes {
-        total += index
-    }
-    expect_equal(total, 6)?
-}
-```
-
-`?` unwraps the range in a function or test whose error type is compatible; `get_or([])` supplies a fallback. Use `range_by` for steps; `..` has no step form. See the [`range_by` declaration](../../standard-library/reference/collections/collections.ms.md#range_by).
 
 ## Iterable types and binding
 
@@ -116,36 +93,9 @@ fn total(values Map[String, Int]) Int {
 }
 ```
 
-`for [key, value] in values { ... }` is a type error: a `MapEntry` is a record, so write `for {key, value} in values { ... }`. Numbers, text, optionals, functions, and types without a `next` method of the `Iterator` shape are not iterable.
+Read the parts of an entry from the loop name: `for entry in values { ... entry.key ... entry.value ... }`. Numbers, text, optionals, functions, and types without a `next` method of the `Iterator` shape are not iterable.
 
 Each iteration has a new scope. Assigning to the loop variable is rejected, but an outer `var` can change.
-
-## Destructuring the element
-
-A list or record pattern after `for` binds the same names as `:=` does with the element, so `for [a, b] in pairs { ... }` is `for pair in pairs { ... }` followed by `[a, b] := pair`. The element is borrowed, the names are scoped to the body, and a pattern that does not fit the element type is rejected as it is after `:=`. A closure parameter takes the same patterns: `pairs.map(([a, b]) => a + b)`.
-
-<!-- manuscript-example: {"mode":"test"} -->
-```manuscript
-import expect_equal from "@std/test/test.ms"
-
-test "destructure each element" {
-    var total = 0
-
-    for [a, b] in [[1, 2], [3, 4]] {
-        total += a * b
-    }
-
-    expect_equal(total, 14)?
-
-    var names = ""
-
-    for {key, value: _value} in {"x": 1, "y": 2} {
-        names = f"{names}{key}"
-    }
-
-    expect_equal(names, "xy")?
-}
-```
 
 ## Iterators
 

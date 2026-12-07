@@ -7,7 +7,7 @@ import (
 
 enum Expr {
 	Num(value Int)
-	Add(left Expr, right Expr)
+	Add(left, right Expr)
 	Neg(inner Expr)
 }
 
@@ -21,7 +21,7 @@ fn evaluate(expr Expr) Int {
 
 enum Tree[T] {
 	Leaf(value T)
-	Branch(left Tree[T], right Tree[T])
+	Branch(left, right Tree[T])
 }
 
 enum Forest {
@@ -57,15 +57,16 @@ fn Link.hash() Int => return self.value
 
 test "recursive alternatives construct match compare and clone" {
 	expr := Expr.Add(left: Expr.Num(7), right: Expr.Neg(Expr.Num(2)))
-	(evaluate(expr.clone()) != 5 or expr != expr.clone()) | expect_false?
+	expect_false(evaluate(expr.clone()) != 5 or expr != expr.clone())?
 
 	tree := Tree[Int].Branch(left: Tree[Int].Leaf(1), right: Tree[Int].Leaf(2))
 	(
-		tree | expect_equal(
+		expect_equal(
+			tree,
 			Tree[Int].Branch(
 				left: Tree[Int].Leaf(1),
 				right: Tree[Int].Leaf(2),
-			)
+			),
 		)?
 	)
 
@@ -73,7 +74,7 @@ test "recursive alternatives construct match compare and clone" {
 
 	match forest {
 		More(first) => {
-			((first.value != 3 or first.rest != Forest.Empty) | expect_false?)
+			(expect_false(first.value != 3 or first.rest != Forest.Empty)?)
 		}
 		Empty => return fail("lost mutual tree")
 	}
@@ -90,18 +91,15 @@ test "recursive records clone into independent storage" {
 	inner.value = 4
 	copy.next = inner
 	(
-		(
-			root.value != 1
-			or alias.value != 3
-			or (
+		expect_false(
+			root.value != 1 or alias.value != 3 or (
 				copy.next
 				or panic("called get() on null")
-			).value != 4
-			or child.value != 2
-		) | expect_false?
+			).value != 4 or child.value != 2
+		)?
 	)
 	copy.next = null
-	(root.next == null) | expect_false?
+	expect_false(root.next == null)?
 }
 
 test "recursive structural equality checks nested and unequal fields" {
@@ -109,25 +107,18 @@ test "recursive structural equality checks nested and unequal fields" {
 	var right = Node(value: 1, next: null)
 	left.next = left.clone()
 	right.next = right.clone()
-	left.clone() | expect_equal(right.clone())?
+	expect_equal(left.clone(), right.clone())?
 
 	var copy = left.clone()
 	var inner = (copy.next or panic("called get() on null")).clone()
 	inner.value = 2
 	copy.next = inner
-	(
-		(
-			left.value != 1
-			or copy.value != 1
-			or left == copy
-			or left != right
-		) | expect_false?
-	)
+	(expect_false(left.value != 1 or copy.value != 1 or left == copy or left != right)?)
 
 	var a = Node(value: 1, next: null)
 	b := Node(value: 1, next: a.clone())
 	a.next = b
-	(right == a) | expect_false?
+	expect_false(right == a)?
 }
 
 test "recursive domain hashing uses explicit implementations" {
@@ -135,32 +126,29 @@ test "recursive domain hashing uses explicit implementations" {
 	var right = Link(value: 7, next: null)
 	left.next = left.clone()
 	right.next = right.clone()
-	(left != right or left.hash() != right.hash()) | expect_false?
+	expect_false(left != right or left.hash() != right.hash())?
 
 	var values = Map[Link, Int]()
 	values.add(key: left.clone(), value: 9)
 
 	var members = Set[Link]([left.clone()])
 	(
-		(
+		expect_false(
 			(
 				values.get(right.clone())
 				or panic("called get() on null")
-			) != 9
-			or not members.contains(right.clone())
-		) | expect_false?
+			) != 9 or not members.contains(right.clone())
+		)?
 	)
 	values.add(key: right.clone(), value: 10)
 	members.add(right.clone())
 	(
-		(
-			values.length() != 1
-			or members.length() != 1
-			or (
+		expect_false(
+			values.length() != 1 or members.length() != 1 or (
 				values.get(left.clone())
 				or panic("called get() on null")
 			) != 10
-		) | expect_false?
+		)?
 	)
 }
 
@@ -169,13 +157,12 @@ test "recursive defaults construct independent complete objects" {
 	second := DefaultNode(value: 2)
 	first.next = first.clone()
 	(
-		(
-			(second.next != null)
-			or (
+		expect_false(
+			(second.next != null) or (
 				first.next
 				or panic("called get() on null")
 			).value != 1
-		) | expect_false?
+		)?
 	)
 }
 
@@ -193,7 +180,7 @@ enum NestedNullable {
 }
 
 type NestedResult {
-	value Int!Error!Error
+	value Int!!
 }
 
 type Box[T] {
@@ -208,13 +195,13 @@ type Pair[T, U] {
 test "finite nested generic composition constructs and extracts values" {
 	person := Person(Entry(name: "Ada", nickname: "A"))
 	(
-		(
+		expect_equal(
 			(
 				person.primary
 				or panic("called get() on null")
-			).nickname
-			or panic("called get() on null")
-		) | expect_equal("A")?
+			).nickname or panic("called get() on null"),
+			"A",
+		)?
 	)
 
 	four Int? := 4
@@ -242,18 +229,17 @@ test "finite nested generic composition constructs and extracts values" {
 	}
 
 	box := Box(Box(6))
-	box.value.value | expect_equal(6)?
+	expect_equal(box.value.value, 6)?
 
 	inner_text String? := "nested"
 	pair Pair[Int?, String??] := Pair(first: 7, second: inner_text)
 	(
-		(
-			(pair.first or panic("called get() on null")) != 7
-			or (
+		expect_false(
+			(pair.first or panic("called get() on null")) != 7 or (
 				pair.second
 				or panic("called get() on null")
 			) != "nested"
-		) | expect_false?
+		)?
 	)
 }
 // expect-exit: 0

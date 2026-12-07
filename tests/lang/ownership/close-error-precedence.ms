@@ -92,9 +92,9 @@ fn infallible(log String) Int {
 }
 
 test "a pending body error survives all scope close errors" {
-	dir := temporary("close-body-error-") | expect_ok?
+	dir := expect_ok(temporary("close-body-error-"))?
 	log := f"{dir.path()}/events"
-	cause := work(log, true) | expect_error?
+	cause := expect_error(work(log, true))?
 	expect_equal(cause.message, "original body error")?
 	expect_equal(cause.kind, "EBODY")?
 	expect_equal(cause.details["id"], "body")?
@@ -102,9 +102,9 @@ test "a pending body error survives all scope close errors" {
 }
 
 test "a successful body returns the first close error" {
-	dir := temporary("close-body-success-") | expect_ok?
+	dir := expect_ok(temporary("close-body-success-"))?
 	log := f"{dir.path()}/events"
-	cause := work(log, false) | expect_error?
+	cause := expect_error(work(log, false))?
 	expect_equal(cause.message, "close 2")?
 	expect_equal(cause.kind, "ECLOSE")?
 	expect_equal(cause.details["id"], "2")?
@@ -112,9 +112,9 @@ test "a successful body returns the first close error" {
 }
 
 test "a try error survives all scope close errors" {
-	dir := temporary("close-try-error-") | expect_ok?
+	dir := expect_ok(temporary("close-try-error-"))?
 	log := f"{dir.path()}/events"
-	cause := propagated(log) | expect_error?
+	cause := expect_error(propagated(log))?
 	expect_equal(cause.message, "original try error")?
 	expect_equal(cause.kind, "ETRY")?
 	expect_equal(cause.details["id"], "try")?
@@ -122,10 +122,10 @@ test "a try error survives all scope close errors" {
 }
 
 test "a pending borrowed error retains the caller's fields" {
-	dir := temporary("close-borrowed-error-") | expect_ok?
+	dir := expect_ok(temporary("close-borrowed-error-"))?
 	log := f"{dir.path()}/events"
 	original := Error("caller error", kind: "ECALLER", details: {"id": "caller"})
-	cause := borrowed(log, original.clone()) | expect_error?
+	cause := expect_error(borrowed(log, original.clone()))?
 	expect_equal(cause.message, "caller error")?
 	expect_equal(cause.kind, "ECALLER")?
 	expect_equal(cause.details["id"], "caller")?
@@ -135,43 +135,43 @@ test "a pending borrowed error retains the caller's fields" {
 }
 
 test "an explicitly handled close error is not returned again" {
-	dir := temporary("close-explicit-error-") | expect_ok?
+	dir := expect_ok(temporary("close-explicit-error-"))?
 	log := f"{dir.path()}/events"
 	expect_equal(handled(log)?, 77)?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "an error inside a successful payload does not suppress a close error" {
-	dir := temporary("close-nested-success-") | expect_ok?
+	dir := expect_ok(temporary("close-nested-success-"))?
 	log := f"{dir.path()}/events"
-	cause := nested_success(log) | expect_error?
+	cause := expect_error(nested_success(log))?
 	expect_equal(cause.kind, "ECLOSE")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "a scope exited by break still returns its close error" {
-	dir := temporary("close-break-error-") | expect_ok?
+	dir := expect_ok(temporary("close-break-error-"))?
 	log := f"{dir.path()}/events"
-	cause := break_scope(log) | expect_error?
+	cause := expect_error(break_scope(log))?
 	expect_equal(cause.kind, "ECLOSE")?
 	expect_equal(events(log), "close 0\n")?
 }
 
 test "a close error still faults when the function cannot return Error" {
-	dir := temporary("close-infallible-error-") | expect_ok?
+	dir := expect_ok(temporary("close-infallible-error-"))?
 	log := f"{dir.path()}/events"
 	work := promise(() => ok(infallible(log)))
-	cause := work.wait() | expect_error?
+	cause := expect_error(work.wait())?
 	expect_equal(cause.kind, "EIO")?
 	expect_equal(events(log), "close 1\n")?
 }
 
-fn borrowed_ok(log String, payload String, fail Bool) String! {
+fn borrowed_ok(log, payload String, fail Bool) String! {
 	_resource := Failing(log.clone(), 1, fail: fail)
 	return ok(payload.clone())
 }
 
-fn forward_ok(log String, payload String, fail Bool) String! {
+fn forward_ok(log, payload String, fail Bool) String! {
 	return borrowed_ok(log, payload, fail)
 }
 
@@ -227,7 +227,7 @@ fn consumed_parameter(move value Failing, payload String, take Bool) String! {
 }
 
 test "a borrowed success survives a successful close through forwarding" {
-	dir := temporary("close-borrowed-ok-") | expect_ok?
+	dir := expect_ok(temporary("close-borrowed-ok-"))?
 	log := f"{dir.path()}/events"
 	original := "borrowed payload"
 	expect_equal(forward_ok(log, original, false)?, original)?
@@ -236,10 +236,10 @@ test "a borrowed success survives a successful close through forwarding" {
 }
 
 test "a close error replaces borrowed success and leaves its source valid" {
-	dir := temporary("close-borrowed-success-failed-") | expect_ok?
+	dir := expect_ok(temporary("close-borrowed-success-failed-"))?
 	log := f"{dir.path()}/events"
 	original := "borrowed payload"
-	cause := forward_ok(log, original, true) | expect_error?
+	cause := expect_error(forward_ok(log, original, true))?
 	expect_equal(cause.kind, "ECLOSE")?
 	expect_equal(cause.details["id"], "1")?
 	expect_equal(original, "borrowed payload")?
@@ -247,44 +247,44 @@ test "a close error replaces borrowed success and leaves its source valid" {
 }
 
 test "a forwarded borrowed error is preserved across a failing close" {
-	dir := temporary("close-forwarded-error-") | expect_ok?
+	dir := expect_ok(temporary("close-forwarded-error-"))?
 	log := f"{dir.path()}/events"
 	original Int! := error(
 		Error("forwarded body", kind: "EFORWARD", details: {"id": "source"})
 	)
-	cause := forward_error(log, original) | expect_error?
+	cause := expect_error(forward_error(log, original))?
 	expect_equal(cause.message, "forwarded body")?
 	expect_equal(cause.kind, "EFORWARD")?
 	expect_equal(cause.details["id"], "source")?
 
-	source := original | expect_error?
+	source := expect_error(original)?
 	expect_equal(source.message, "forwarded body")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "generic errors retain their fields across a failing close" {
-	dir := temporary("close-generic-error-") | expect_ok?
+	dir := expect_ok(temporary("close-generic-error-"))?
 	log := f"{dir.path()}/events"
-	cause := generic_error(log, Error("generic body", kind: "EGENERIC")) | expect_error?
+	cause := expect_error(generic_error(log, Error("generic body", kind: "EGENERIC")))?
 	expect_equal(cause.message, "generic body")?
 	expect_equal(cause.kind, "EGENERIC")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "a pending custom error survives an incompatible close error" {
-	dir := temporary("close-custom-error-") | expect_ok?
+	dir := expect_ok(temporary("close-custom-error-"))?
 	log := f"{dir.path()}/events"
-	cause := custom(log, true) | expect_error?
+	cause := expect_error(custom(log, true))?
 	expect_equal(cause.code, 73)?
 	expect_equal(cause.label, "custom body")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "a pending borrowed custom error retains the caller value" {
-	dir := temporary("close-custom-borrowed-") | expect_ok?
+	dir := expect_ok(temporary("close-custom-borrowed-"))?
 	log := f"{dir.path()}/events"
 	original := Domain(74, "borrowed custom")
-	cause := borrowed_custom(log, original) | expect_error?
+	cause := expect_error(borrowed_custom(log, original))?
 	expect_equal(cause.code, 74)?
 	expect_equal(cause.label, "borrowed custom")?
 	expect_equal(original.label, "borrowed custom")?
@@ -292,29 +292,29 @@ test "a pending borrowed custom error retains the caller value" {
 }
 
 test "an incompatible close error still faults after pending success" {
-	dir := temporary("close-custom-success-") | expect_ok?
+	dir := expect_ok(temporary("close-custom-success-"))?
 	log := f"{dir.path()}/events"
 	work := promise(() => ok(custom(log, false)))
-	cause := work.wait() | expect_error?
+	cause := expect_error(work.wait())?
 	expect_equal(cause.kind, "EIO")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "an earlier inner close error wins before the body selects its error" {
-	dir := temporary("close-inner-first-") | expect_ok?
+	dir := expect_ok(temporary("close-inner-first-"))?
 	log := f"{dir.path()}/events"
 	original := Error("later body", kind: "ELATER")
-	cause := inner_close(log, original) | expect_error?
+	cause := expect_error(inner_close(log, original))?
 	expect_equal(cause.kind, "ECLOSE")?
 	expect_equal(original.kind, "ELATER")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "a consumed parameter closes on its retained path before borrowed success" {
-	dir := temporary("close-consumed-parameter-") | expect_ok?
+	dir := expect_ok(temporary("close-consumed-parameter-"))?
 	log := f"{dir.path()}/events"
 	payload := "still borrowed"
-	cause := consumed_parameter(Failing(log.clone(), 1), payload, false) | expect_error?
+	cause := expect_error(consumed_parameter(Failing(log.clone(), 1), payload, false))?
 	expect_equal(cause.kind, "ECLOSE")?
 	expect_equal(payload, "still borrowed")?
 	expect_equal(events(log), "close 1\n")?
@@ -334,7 +334,7 @@ fn holder_result[T](log String, hold source T!) &T! {
 	return source
 }
 
-fn overlapping(log String, value String, cause Error, fail Bool) String! {
+fn overlapping(log, value String, cause Error, fail Bool) String! {
 	_resource := Failing(log.clone(), 1, fail: false)
 	if fail { return error(cause.clone()) }
 
@@ -342,53 +342,53 @@ fn overlapping(log String, value String, cause Error, fail Bool) String! {
 }
 
 test "whole Result forwarding preserves the body error and caller source" {
-	dir := temporary("close-whole-error-") | expect_ok?
+	dir := expect_ok(temporary("close-whole-error-"))?
 	log := f"{dir.path()}/events"
 	original Int! := error(
 		Error("whole body", kind: "EWHOLE", details: {"id": "whole"})
 	)
-	cause := whole_result(log, original, true) | expect_error?
+	cause := expect_error(whole_result(log, original, true))?
 	expect_equal(cause.message, "whole body")?
 	expect_equal(cause.kind, "EWHOLE")?
 	expect_equal(cause.details["id"], "whole")?
 
-	source := original | expect_error?
+	source := expect_error(original)?
 	expect_equal(source.kind, "EWHOLE")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "whole Result forwarding returns the first close error after success" {
-	dir := temporary("close-whole-success-") | expect_ok?
+	dir := expect_ok(temporary("close-whole-success-"))?
 	log := f"{dir.path()}/events"
 	original Int! := ok(73)
-	cause := whole_result(log, original, true) | expect_error?
+	cause := expect_error(whole_result(log, original, true))?
 	expect_equal(cause.kind, "ECLOSE")?
 	expect_equal(original?, 73)?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "holder cleanup does not withdraw a generic whole Result borrow" {
-	dir := temporary("close-holder-result-") | expect_ok?
+	dir := expect_ok(temporary("close-holder-result-"))?
 	log := f"{dir.path()}/events"
 	original String! := error(Error("holder body", kind: "EHOLDER"))
-	cause := holder_result(log, original) | expect_error?
+	cause := expect_error(holder_result(log, original))?
 	expect_equal(cause.message, "holder body")?
 	expect_equal(cause.kind, "EHOLDER")?
 
-	source := original | expect_error?
+	source := expect_error(original)?
 	expect_equal(source.kind, "EHOLDER")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "overlapping borrowed errors normalize without copying borrowed success" {
-	dir := temporary("close-overlapping-") | expect_ok?
+	dir := expect_ok(temporary("close-overlapping-"))?
 	first := f"{dir.path()}/first"
 	second := f"{dir.path()}/second"
 	value := "borrowed success"
 	original := Error("borrowed overlap", kind: "EOVERLAP")
 	expect_equal(overlapping(first, value, original, false)?, value)?
 
-	cause := overlapping(second, value, original, true) | expect_error?
+	cause := expect_error(overlapping(second, value, original, true))?
 	expect_equal(cause.kind, "EOVERLAP")?
 	expect_equal(original.message, "borrowed overlap")?
 	expect_equal(events(first), "close 1\n")?
@@ -414,19 +414,19 @@ fn generic_whole[T](log String, hold source T!) &T! {
 }
 
 test "a holder with its own close still preserves a generic Result borrow" {
-	dir := temporary("close-own-holder-") | expect_ok?
+	dir := expect_ok(temporary("close-own-holder-"))?
 	log := f"{dir.path()}/events"
 	original String! := error(Error("own holder body", kind: "EOWNHOLDER"))
-	cause := own_holder_result(log, original) | expect_error?
+	cause := expect_error(own_holder_result(log, original))?
 	expect_equal(cause.kind, "EOWNHOLDER")?
 
-	source := original | expect_error?
+	source := expect_error(original)?
 	expect_equal(source.message, "own holder body")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "a generic propagating closer consumes its whole Result without a forbidden copy" {
-	dir := temporary("close-generic-whole-") | expect_ok?
+	dir := expect_ok(temporary("close-generic-whole-"))?
 	log := f"{dir.path()}/events"
 	expect_equal(generic_whole[String](log, ok("moved payload"))?, "moved payload")?
 	expect_equal(events(log), "close 1\n")?
@@ -438,7 +438,7 @@ fn resource_domain_error(log String) Bool {
 }
 
 test "a generic resource error stays owned and closes exactly once" {
-	dir := temporary("close-resource-error-") | expect_ok?
+	dir := expect_ok(temporary("close-resource-error-"))?
 	log := f"{dir.path()}/events"
 	expect_equal(resource_domain_error(log), true)?
 	expect_equal(events(log), "close 1\nclose 2\n")?
@@ -466,37 +466,37 @@ fn nested_closure_result[T](log String, hold source T!) &T! {
 }
 
 test "a moved resource no longer contributes an outer close error" {
-	dir := temporary("close-result-scope-") | expect_ok?
+	dir := expect_ok(temporary("close-result-scope-"))?
 	log := f"{dir.path()}/events"
 	original String! := error(Error("source", kind: "ESOURCE"))
-	returned := moved_holder_result(log, original) | expect_error?
+	returned := expect_error(moved_holder_result(log, original))?
 	expect_equal(returned.kind, "ESOURCE")?
 
-	source := original | expect_error?
+	source := expect_error(original)?
 	expect_equal(source.kind, "ESOURCE")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "a handled close does not withdraw a whole Result borrow" {
-	dir := temporary("close-result-scope-") | expect_ok?
+	dir := expect_ok(temporary("close-result-scope-"))?
 	log := f"{dir.path()}/events"
 	original String! := error(Error("source", kind: "ESOURCE"))
-	returned := handled_result(log, original) | expect_error?
+	returned := expect_error(handled_result(log, original))?
 	expect_equal(returned.kind, "ESOURCE")?
 
-	source := original | expect_error?
+	source := expect_error(original)?
 	expect_equal(source.kind, "ESOURCE")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "an uncalled closure cannot contribute an outer close error" {
-	dir := temporary("close-result-scope-") | expect_ok?
+	dir := expect_ok(temporary("close-result-scope-"))?
 	log := f"{dir.path()}/events"
 	original String! := error(Error("source", kind: "ESOURCE"))
-	returned := nested_closure_result(log, original) | expect_error?
+	returned := expect_error(nested_closure_result(log, original))?
 	expect_equal(returned.kind, "ESOURCE")?
 
-	source := original | expect_error?
+	source := expect_error(original)?
 	expect_equal(source.kind, "ESOURCE")?
 	expect_equal(events(log), "")?
 }
@@ -533,43 +533,43 @@ fn captured_result[T](log String, hold source T!) &T! {
 }
 
 test "handled replacement lifetimes preserve whole Result borrowing" {
-	dir := temporary("close-result-lifetime-") | expect_ok?
+	dir := expect_ok(temporary("close-result-lifetime-"))?
 	log := f"{dir.path()}/events"
 	original String! := error(Error("source", kind: "ESOURCE"))
-	returned := replaced_handled_result(log, original) | expect_error?
+	returned := expect_error(replaced_handled_result(log, original))?
 	expect_equal(returned.kind, "ESOURCE")?
 
-	source := original | expect_error?
+	source := expect_error(original)?
 	expect_equal(source.kind, "ESOURCE")?
 	expect_equal(events(log), "close 1\nclose 2\n")?
 }
 
 test "a captured resource contributes no outer close error" {
-	dir := temporary("close-result-lifetime-") | expect_ok?
+	dir := expect_ok(temporary("close-result-lifetime-"))?
 	log := f"{dir.path()}/events"
 	original String! := error(Error("source", kind: "ESOURCE"))
-	returned := captured_result(log, original) | expect_error?
+	returned := expect_error(captured_result(log, original))?
 	expect_equal(returned.kind, "ESOURCE")?
 
-	source := original | expect_error?
+	source := expect_error(original)?
 	expect_equal(source.kind, "ESOURCE")?
 	expect_equal(events(log), "close 1\n")?
 }
 
 test "an unhandled final replacement still propagates its close error" {
-	dir := temporary("close-result-unhandled-") | expect_ok?
+	dir := expect_ok(temporary("close-result-unhandled-"))?
 	log := f"{dir.path()}/events"
 	original Int! := ok(7)
-	cause := replaced_unhandled_result(log, original) | expect_error?
+	cause := expect_error(replaced_unhandled_result(log, original))?
 	expect_equal(cause.kind, "ECLOSE")?
 	expect_equal(original?, 7)?
 	expect_equal(events(log), "close 1\nclose 2\n")?
 }
 
 test "a try exit before replacement still closes the old resource" {
-	dir := temporary("close-result-replacement-exit-") | expect_ok?
+	dir := expect_ok(temporary("close-result-replacement-exit-"))?
 	log := f"{dir.path()}/events"
-	cause := replacement_exit(log) | expect_error?
+	cause := expect_error(replacement_exit(log))?
 	expect_equal(cause.kind, "EREPLACE")?
 	expect_equal(cause.message, "replacement")?
 	expect_equal(events(log), "close 1\n")?

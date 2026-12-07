@@ -85,61 +85,71 @@ fn mutated_alias() Int {
 }
 
 test "closed list scalar summaries preserve sums and lengths" {
-	filled_sum() | expect_equal(4950)?
-	conditional_length(flag: true) | expect_equal(100)?
-	conditional_length(flag: false) | expect_equal(0)?
+	expect_equal(filled_sum(), 4950)?
+	expect_equal(conditional_length(flag: true), 100)?
+	expect_equal(conditional_length(flag: false), 0)?
 
 	empty List[Int] := []
 	var sum = empty.sum()
-	sum | expect_equal(0)?
-	empty.length() | expect_equal(0)?
+	expect_equal(sum, 0)?
+	expect_equal(empty.length(), 0)?
 }
 
 test "closed list reads preserve defaults and evaluation order" {
 	values := [10, 20]
 	var visits List[Int] = []
 	(
-		values.get_or(
-			default: effect(visits, 7),
-			index: effect(visits, 0),
-		) | expect_equal(10)?
+		expect_equal(
+			values.get_or(
+				default: effect(visits, 7),
+				index: effect(visits, 0),
+			),
+			10,
+		)?
 	)
-	values.get_or(-1, effect(visits, 8)) | expect_equal(20)?
-	values.get_or(3, effect(visits, 9)) | expect_equal(9)?
-	visits | expect_equal([7, 0, 8, 9])?
+	expect_equal(values.get_or(-1, effect(visits, 8)), 20)?
+	expect_equal(values.get_or(3, effect(visits, 9)), 9)?
+	expect_equal(visits, [7, 0, 8, 9])?
 }
 
 test "recursive appends keep overflow checks" {
 	(
-		(expect_fault(() => _ignored := self_overflow())?)
-		| expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := self_overflow())?,
+			"Int overflow;",
+		)?
 	)
 	(
-		(expect_fault(() => _ignored := peer_overflow())?) | expect_contains(
-			"Int overflow;"
+		expect_contains(
+			expect_fault(() => _ignored := peer_overflow())?,
+			"Int overflow;",
 		)?
 	)
 }
 
 test "list prefixes and nullable defaults keep overflow checks" {
 	(
-		(expect_fault(() => _ignored := prefix_overflow())?)
-		| expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := prefix_overflow())?,
+			"Int overflow;",
+		)?
 	)
 	(
-		(
-			expect_fault(() => _ignored := optional_overflow(1))?
-		) | expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := optional_overflow(1))?,
+			"Int overflow;",
+		)?
 	)
 	(
-		(
-			expect_fault(() => _ignored := optional_overflow(0))?
-		) | expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := optional_overflow(0))?,
+			"Int overflow;",
+		)?
 	)
 }
 
 test "a changed copy leaves the original list alone" {
-	mutated_alias() | expect_equal(1)?
+	expect_equal(mutated_alias(), 1)?
 }
 
 test "append during traversal retains initial-length semantics" {
@@ -151,8 +161,8 @@ test "append during traversal retains initial-length semantics" {
 		values.append(9)
 	}
 
-	sum | expect_equal(6)?
-	values.length() | expect_equal(6)?
+	expect_equal(sum, 6)?
+	expect_equal(values.length(), 6)?
 }
 
 fn reordered_default_overflow() Int {
@@ -207,19 +217,22 @@ fn default_length() Int {
 
 test "reordered defaults and scalar append dependencies keep overflow checks" {
 	(
-		(expect_fault(() => _ignored := reordered_default_overflow())?)
-		| expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := reordered_default_overflow())?,
+			"Int overflow;",
+		)?
 	)
 	(
-		(
-			expect_fault(() => _ignored := scalar_append_overflow())?
-		) | expect_contains("Int overflow;")?
+		expect_contains(
+			expect_fault(() => _ignored := scalar_append_overflow())?,
+			"Int overflow;",
+		)?
 	)
 }
 
 test "hidden match and default mutations invalidate lengths" {
-	match_length() | expect_equal(1)?
-	default_length() | expect_equal(1)?
+	expect_equal(match_length(), 1)?
+	expect_equal(default_length(), 1)?
 }
 
 fn literal_length_sum() Int {
@@ -236,7 +249,7 @@ fn literal_length_sum() Int {
 }
 
 test "constant length keeps its local valid through partial polling chunks" {
-	literal_length_sum() | expect_equal(963)?
+	expect_equal(literal_length_sum(), 963)?
 }
 
 fn present[T](hold value T) &T? {

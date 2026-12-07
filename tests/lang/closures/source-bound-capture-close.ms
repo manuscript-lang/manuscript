@@ -77,7 +77,7 @@ fn borrowed(log String) Void! {
 }
 
 test "nonmutating source default and generic method captures close their owners" {
-	tmp := temporary("source-bound-close-") | expect_ok?
+	tmp := expect_ok(temporary("source-bound-close-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 	ordinary(log.clone())?
@@ -102,7 +102,7 @@ fn shared_owner(log String) Void! {
 }
 
 test "shared source default method captures do not close the borrowed receiver" {
-	tmp := temporary("source-bound-shared-") | expect_ok?
+	tmp := expect_ok(temporary("source-bound-shared-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 	shared_owner(log.clone())?

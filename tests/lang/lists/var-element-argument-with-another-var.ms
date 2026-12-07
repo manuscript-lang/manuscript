@@ -21,15 +21,15 @@ fn adopt(var holder Holder, var count Int, move handle FileHandle) Void {
 }
 
 test "an element and a local are both passed as var" {
-	root := temporary("manuscript-var-element-") | expect_ok?
+	root := expect_ok(temporary("manuscript-var-element-"))?
 	path := f"{root.path()}/f"
-	_written := write_file(path, "x").wait() | expect_ok?
+	_written := expect_ok(write_file(path, "x").wait())?
 	var holders = [Holder(), Holder()]
 	var count = 0
-	adopt(holders[1], count, open(path, OpenMode.Read) | expect_ok?)
-	(holders[0].handles.length()) | expect_equal(0)?
-	(holders[1].handles.length()) | expect_equal(1)?
-	count | expect_equal(1)?
+	adopt(holders[1], count, expect_ok(open(path, OpenMode.Read))?)
+	expect_equal(holders[0].handles.length(), 0)?
+	expect_equal(holders[1].handles.length(), 1)?
+	expect_equal(count, 1)?
 }
 
 type Plane {
@@ -49,9 +49,9 @@ test "a large element changes in place with another var argument" {
 	for i in 0..2000 {
 		advance(planes[i % 2], total, i % 1000)
 	}
-	planes[0].steps | expect_equal(1000)?
-	planes[1].steps | expect_equal(1000)?
-	total | expect_equal(3000)?
+	expect_equal(planes[0].steps, 1000)?
+	expect_equal(planes[1].steps, 1000)?
+	expect_equal(total, 3000)?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

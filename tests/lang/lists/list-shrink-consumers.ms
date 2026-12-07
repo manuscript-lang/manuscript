@@ -71,11 +71,11 @@ fn observe[T Clonable](
 		}
 	}
 
-	visits.count | expect_equal(3)?
+	expect_equal(visits.count, 3)?
 	return ok(seen)
 }
 
-fn remaining[T Clonable](mode String, move items List[T], move fill List[T]) List[T] {
+fn remaining[T Clonable](mode String, move items, fill List[T]) List[T] {
 	var out = items
 	if mode == "remove" { out.remove(0) }
 	if mode == "splice" {
@@ -105,15 +105,14 @@ test "Int consumers see the full snapshot while the live list shrinks" {
 			for value in seen { total += value }
 			for value in clone { wanted += value }
 			(
-				(
+				expect_false(
 					not (
 						total == wanted
 						and seen == clone
 						and values == want
 						and clone == [1, 2, 3]
 					)
-				)
-				| expect_false?
+				)?
 			)
 		}
 	}
@@ -131,15 +130,14 @@ test "Float consumers see the full snapshot while the live list shrinks" {
 			for value in seen { total += value }
 			for value in clone { wanted += value }
 			(
-				(
+				expect_false(
 					not (
 						total == wanted
 						and seen == clone
 						and values == want
 						and clone == [1.5, 2.5, 3.5]
 					)
-				)
-				| expect_false?
+				)?
 			)
 		}
 	}
@@ -155,15 +153,14 @@ test "String consumers see the full snapshot while the live list shrinks" {
 			var text = ""
 			for value in seen { text += value }
 			(
-				(
+				expect_false(
 					not (
 						text == clone.join("")
 						and seen == clone
 						and values == want
 						and clone == ["a", "bb", "ccc"]
 					)
-				)
-				| expect_false?
+				)?
 			)
 		}
 	}
@@ -185,26 +182,21 @@ test "record consumers keep independent copies after shrink" {
 			var wanted = 0
 			for value in seen { total += value.value }
 			for value in clone { wanted += value.value }
-			(not (total == wanted and seen == clone and values == want)) | expect_false?
+			expect_false(not (total == wanted and seen == clone and values == want))?
 			last.value = 11
 			(
-				(
+				expect_false(
 					not (
 						(
 							seen.last()
-							or panic(
-								"called get() on null"
-							)
+							or panic("called get() on null")
 						).value == 3
 						and (
 							clone.last()
-							or panic(
-								"called get() on null"
-							)
+							or panic("called get() on null")
 						).value == 3
 					)
-				)
-				| expect_false?
+				)?
 			)
 		}
 	}
@@ -238,14 +230,13 @@ test "alternative consumers retain tags and payloads after shrink" {
 			for value in seen { total += score(value.clone()) }
 			for value in snapshot.clone() { wanted += score(value) }
 			(
-				(
+				expect_false(
 					not (
 						total == wanted
 						and seen == snapshot
 						and values == want
 					)
-				)
-				| expect_false?
+				)?
 			)
 		}
 	}
@@ -267,21 +258,17 @@ test "nested list consumers keep independent inner lists after shrink" {
 			for value in clone {
 				wanted += (value.first() or panic("called get() on null"))
 			}
-			(not (total == wanted and seen == clone and values == want)) | expect_false?
+			expect_false(not (total == wanted and seen == clone and values == want))?
 			last.append(11)
 			expect_true(
 				(
 					(
 						seen.last()
-						or panic(
-							"called get() on null"
-						)
+						or panic("called get() on null")
 					) == [3]
 					and (
 						clone.last()
-						or panic(
-							"called get() on null"
-						)
+						or panic("called get() on null")
 					) == [3]
 				)
 			)?
@@ -304,7 +291,7 @@ test "map and folds consume snapshots of the live list" {
 		)
 	)
 
-	(output == [11, 12, 13] and mapped == [2, 3]) | expect_true?
+	expect_true(output == [11, 12, 13] and mapped == [2, 3])?
 
 	var folded = [1, 2, 3]
 	visits.count = 0
@@ -323,7 +310,7 @@ test "map and folds consume snapshots of the live list" {
 		)
 	)
 
-	(total == 6 and folded.is_empty() and visits.count == 3) | expect_true?
+	expect_true(total == 6 and folded.is_empty() and visits.count == 3)?
 
 	var reversed = [1, 2, 3]
 	visits.count = 0
@@ -340,7 +327,7 @@ test "map and folds consume snapshots of the live list" {
 		)
 	)
 
-	(backwards == 321 and reversed == [2, 3] and visits.count == 3) | expect_true?
+	expect_true(backwards == 321 and reversed == [2, 3] and visits.count == 3)?
 }
 
 interface ReadValue {
@@ -361,26 +348,21 @@ test "interface view consumers dispatch after shrink" {
 			var wanted = 0
 			for value in seen { total += value.read() }
 			for value in clone.clone() { wanted += value.read() }
-			(not (total == wanted and values.length() == want.length())) | expect_false?
+			expect_false(not (total == wanted and values.length() == want.length()))?
 			last_record.value = 11
 			(
-				(
+				expect_false(
 					not (
 						(
 							seen.last()
-							or panic(
-								"called get() on null"
-							)
+							or panic("called get() on null")
 						).read() == 3
 						and (
 							clone.last()
-							or panic(
-								"called get() on null"
-							)
+							or panic("called get() on null")
 						).read() == 3
 					)
-				)
-				| expect_false?
+				)?
 			)
 		}
 	}
@@ -396,12 +378,7 @@ test "find returns the value passed to a mutating predicate" {
 		}
 	)
 
-	(
-		(
-			(found or panic("called get() on null")) == 1
-			and forward == [2, 3]
-		) | expect_true?
-	)
+	(expect_true((found or panic("called get() on null")) == 1 and forward == [2, 3])?)
 
 	var replaced = [1, 2, 3]
 
@@ -417,10 +394,12 @@ test "find returns the value passed to a mutating predicate" {
 	)
 
 	(
-		(
-			(original or panic("called get() on null")) == 1
-			and replaced == [9, 2, 3]
-		) | expect_true?
+		expect_true(
+			(
+				original
+				or panic("called get() on null")
+			) == 1 and replaced == [9, 2, 3]
+		)?
 	)
 
 	var reverse = [1, 2, 3]
@@ -435,12 +414,7 @@ test "find returns the value passed to a mutating predicate" {
 		)
 	)
 
-	(
-		(
-			(last or panic("called get() on null")) == 2
-			and reverse == [1, 3]
-		) | expect_true?
-	)
+	(expect_true((last or panic("called get() on null")) == 2 and reverse == [1, 3])?)
 
 	var last_replaced = [1, 2, 3]
 
@@ -456,10 +430,12 @@ test "find returns the value passed to a mutating predicate" {
 	)
 
 	(
-		(
-			(before or panic("called get() on null")) == 3
-			and last_replaced == [1, 2, 9]
-		) | expect_true?
+		expect_true(
+			(
+				before
+				or panic("called get() on null")
+			) == 3 and last_replaced == [1, 2, 9]
+		)?
 	)
 
 	var indexes = [1, 2, 3]
@@ -488,10 +464,12 @@ test "find returns the value passed to a mutating predicate" {
 	)
 
 	(
-		(
-			(index or panic("called get() on null")) == 0
-			and (last_index or panic("called get() on null")) == 1
-		) | expect_true?
+		expect_true(
+			(index or panic("called get() on null")) == 0 and (
+				last_index
+				or panic("called get() on null")
+			) == 1
+		)?
 	)
 
 	record := Payload(1)
@@ -507,7 +485,7 @@ test "find returns the value passed to a mutating predicate" {
 		or panic("called get() on null")
 	)
 	(
-		(
+		expect_false(
 			not (
 				retained.value == 1
 				and record.value == 1
@@ -516,7 +494,7 @@ test "find returns the value passed to a mutating predicate" {
 					or panic("called get() on null")
 				).value == 9
 			)
-		) | expect_false?
+		)?
 	)
 }
 
@@ -534,14 +512,14 @@ test "preferred List mutators and explicit reversed copy iterate snapshots" {
 		}
 	}
 
-	(seen == [1, 2, 3] and values == [9, 3] and clone == [1, 2, 3]) | expect_true?
+	expect_true(seen == [1, 2, 3] and values == [9, 3] and clone == [1, 2, 3])?
 	values.reverse()
 	values.append(4)
-	values | expect_equal([3, 9, 4])?
+	expect_equal(values, [3, 9, 4])?
 
 	separate := values.reversed()
 	values.set(1, 5)
-	(separate == [4, 9, 3] and values == [3, 5, 4]) | expect_true?
+	expect_true(separate == [4, 9, 3] and values == [3, 5, 4])?
 
 	var child = Payload(1)
 	var children = [child.clone(), Payload(2)]
@@ -549,13 +527,12 @@ test "preferred List mutators and explicit reversed copy iterate snapshots" {
 	child.value = 7
 	children.remove(0)
 	(
-		(
+		expect_true(
 			(
 				shallow.last()
 				or panic("called get() on null")
-			).value == 1
-			and children.length() == 1
-		) | expect_true?
+			).value == 1 and children.length() == 1
+		)?
 	)
 }
 // expect-exit: 0

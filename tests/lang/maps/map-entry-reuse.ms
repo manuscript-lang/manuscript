@@ -3,8 +3,7 @@
 import expect_equal from "@std/test/test.ms"
 
 type Stat {
-	count Int
-	sum Int
+	count, sum Int
 }
 
 test "repeated entry updates read the current entry" {
@@ -26,8 +25,8 @@ test "repeated entry updates read the current entry" {
 		sum += e.value.sum
 	}
 
-	count | expect_equal(3000)?
-	sum | expect_equal(4498500)?
+	expect_equal(count, 3000)?
+	expect_equal(sum, 4498500)?
 }
 
 test "an insert between two lookups of one key does not reuse a stale entry" {
@@ -36,8 +35,8 @@ test "an insert between two lookups of one key does not reuse a stale entry" {
 	m[0].count += 1
 	for i in 1..2000 { m[i] = Stat(i, i) }
 	m[0].count += 1
-	m[0].count | expect_equal(3)?
-	m[1999].sum | expect_equal(1999)?
+	expect_equal(m[0].count, 3)?
+	expect_equal(m[1999].sum, 1999)?
 }
 
 test "a removed key is gone after an update" {
@@ -45,7 +44,7 @@ test "a removed key is gone after an update" {
 	m[1] = Stat(1, 1)
 	m[1].count += 1
 	m.remove(1)
-	m.contains(1) | expect_equal(false)?
+	expect_equal(m.contains(1), false)?
 }
 
 test "contains then update takes the present and absent paths with string keys" {
@@ -66,9 +65,9 @@ test "contains then update takes the present and absent paths with string keys" 
 		sum += e.value.sum
 	}
 
-	seen.length() | expect_equal(300)?
-	count | expect_equal(2000)?
-	sum | expect_equal(1999000)?
+	expect_equal(seen.length(), 300)?
+	expect_equal(count, 2000)?
+	expect_equal(sum, 1999000)?
 }
 
 test "contains guarding an update of a different key" {
@@ -80,8 +79,8 @@ test "contains guarding an update of a different key" {
 		m[1].count += 1
 	}
 
-	m[1].count | expect_equal(51)?
-	m.length() | expect_equal(50)?
+	expect_equal(m[1].count, 51)?
+	expect_equal(m.length(), 50)?
 }
 // expect-exit: 0
 // expect-tests: passed=5 failed=0

@@ -43,8 +43,7 @@ import (
 	TK_IDENT,
 	TK_IMPORT,
 	TK_LPAREN,
-	TK_NEWLINE,
-	TK_PIPE from "@syntax/token.ms",
+	TK_NEWLINE from "@syntax/token.ms",
 )
 
 // --- Compaction (src/compiler/syntax/format_compact.c) ---
@@ -448,7 +447,7 @@ fn reindent_blocks(text String, tokens List[FmtTok]) String? {
 
 		if first and line >= 1 and line <= nlines {
 			orig := fmt_indent_of(lines[line - 1])
-			continues := k == TK_DOT or k == TK_PIPE
+			continues := k == TK_DOT
 
 			if at_block and not continues {
 				var base = 0

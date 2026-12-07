@@ -30,33 +30,33 @@ fn total(l List[Int]) Int {
 }
 
 test "reads see the constant" {
-	table[2] | expect_equal(4)?
-	table.length() | expect_equal(8)?
-	total(table) | expect_equal(31)?
-	scale[1] | expect_equal(-2.5)?
-	flags[0] | expect_equal(true)?
-	small[0] | expect_equal(-1)?
+	expect_equal(table[2], 4)?
+	expect_equal(table.length(), 8)?
+	expect_equal(total(table), 31)?
+	expect_equal(scale[1], -2.5)?
+	expect_equal(flags[0], true)?
+	expect_equal(small[0], -1)?
 }
 
 test "a copy is changed without changing the constant" {
 	var a = give()
 	a[0] = 7
 	a.append(8)
-	a | expect_equal([7, 1, 4, 1, 5, 9, 2, 6, 8])?
+	expect_equal(a, [7, 1, 4, 1, 5, 9, 2, 6, 8])?
 
 	var b = Box(items: table.clone())
 	b.items[1] = 50
-	b.items[1] | expect_equal(50)?
+	expect_equal(b.items[1], 50)?
 
 	var c = table.clone()
 	bump(c)
-	c[0] | expect_equal(99)?
+	expect_equal(c[0], 99)?
 
 	var d = [table.clone(), table.clone()]
 	d[1][0] = 0
-	d[0][0] | expect_equal(3)?
-	table | expect_equal([3, 1, 4, 1, 5, 9, 2, 6])?
-	give() | expect_equal([3, 1, 4, 1, 5, 9, 2, 6])?
+	expect_equal(d[0][0], 3)?
+	expect_equal(table, [3, 1, 4, 1, 5, 9, 2, 6])?
+	expect_equal(give(), [3, 1, 4, 1, 5, 9, 2, 6])?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

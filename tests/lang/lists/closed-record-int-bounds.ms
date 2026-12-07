@@ -101,26 +101,26 @@ fn eager(var visits List[Int]) Int {
 }
 
 test "closed cell updates preserve each operation" {
-	sum() | expect_equal(1000)?
+	expect_equal(sum(), 1000)?
 }
 
 test "closed cells retain prefix overflow" {
-	(expect_fault(() => _ignored := prefix())?) | expect_contains("Int overflow")?
+	expect_contains(expect_fault(() => _ignored := prefix())?, "Int overflow")?
 }
 
 test "peer cells and scalar carries are not initial invariants" {
-	(expect_fault(() => _ignored := peer())?) | expect_contains("Int overflow")?
-	(expect_fault(() => _ignored := scalar_peer())?) | expect_contains("Int overflow")?
+	expect_contains(expect_fault(() => _ignored := peer())?, "Int overflow")?
+	expect_contains(expect_fault(() => _ignored := scalar_peer())?, "Int overflow")?
 }
 
 test "field resets keep ordinary overflow checks" {
-	(expect_fault(() => _ignored := reset())?) | expect_contains("Int overflow")?
+	expect_contains(expect_fault(() => _ignored := reset())?, "Int overflow")?
 }
 
 test "record arguments execute exactly once before the update" {
 	var visits List[Int] = []
-	eager(visits) | expect_equal(1)?
-	visits | expect_equal([7])?
+	expect_equal(eager(visits), 1)?
+	expect_equal(visits, [7])?
 }
 // expect-exit: 0
 // expect-tests: passed=5 failed=0

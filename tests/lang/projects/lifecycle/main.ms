@@ -20,8 +20,7 @@ fn move Resource.close() Void! {
 }
 
 type Pair {
-	first Int
-	second Int
+	first, second Int
 }
 
 fn report(var output WriteStream[String], label String, value Int) Int {
@@ -29,7 +28,7 @@ fn report(var output WriteStream[String], label String, value Int) Int {
 	return value
 }
 
-fn combine(first Int, second Int) Int {
+fn combine(first, second Int) Int {
 	return first + second
 }
 
@@ -44,11 +43,11 @@ fn early(var output WriteStream[String]) Int {
 	return report(output: output, label: "return value", value: 5)
 }
 
-fn failure() Int!Error {
+fn failure() Int! {
 	return error(Error("expected"))
 }
 
-fn propagate(move output WriteStream[String]) Int!Error {
+fn propagate(move output WriteStream[String]) Int! {
 	_resource := Resource(label: "propagation", output: output)
 	number := failure()?
 	return ok(number)
@@ -67,7 +66,7 @@ fn exercise() Int! {
 		report(output: second_out, label: "second", value: 2),
 		report(output: first_out, label: "first", value: 1),
 	)
-	total | expect_equal(3)?
+	expect_equal(total, 3)?
 
 	var pair_second_out = stdout()
 	var pair_first_out = stdout()
@@ -75,7 +74,7 @@ fn exercise() Int! {
 		second: report(output: pair_second_out, label: "pair second", value: 2),
 		first: report(output: pair_first_out, label: "pair first", value: 1),
 	)
-	(pair.first + pair.second) | expect_equal(3)?
+	expect_equal(pair.first + pair.second, 3)?
 
 	var _resource = Resource(label: "normal", output: stdout())
 	_completed := void
@@ -107,7 +106,7 @@ fn exercise() Int! {
 	}
 
 	var early_out = stdout()
-	early(output: early_out) | expect_equal(5)?
+	expect_equal(early(output: early_out), 5)?
 	void stdout().write(value: "finished\n")
 	return ok(0)
 }

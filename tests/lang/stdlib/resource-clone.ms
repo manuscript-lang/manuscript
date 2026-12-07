@@ -9,10 +9,10 @@ import (
 // `input` and `output` streams are the two owners (see net.ms).
 
 test "a cloned file handle writes through its own descriptor after the original closes" {
-	temporary := temporary("manuscript-dup-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-dup-"))?
 	path := f"{temporary.path()}/a.txt"
-	var file = open(path, OpenMode.Write, OpenOptions(permissions: 420)) | expect_ok?
-	var copy = file.duplicate() | expect_ok?
+	var file = expect_ok(open(path, OpenMode.Write, OpenOptions(permissions: 420)))?
+	var copy = expect_ok(file.duplicate())?
 	file.write("one ")?
 	file.close()?
 	copy.write("two")?

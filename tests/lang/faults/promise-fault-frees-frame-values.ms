@@ -14,13 +14,13 @@ fn faulting() Int! {
 }
 
 test "a promise that faults releases the values its frames own" {
-	before := (memory_usage() | expect_ok?).resident
+	before := (expect_ok(memory_usage())?).resident
 	for i in 0..60 {
 		void promise[Int](() => faulting()).wait()
 	}
 
 	// Each leaked fault kept 1 MB, so 60 faults would grow the process by 60 MB.
-	grown := (memory_usage() | expect_ok?).resident - before
+	grown := (expect_ok(memory_usage())?).resident - before
 	expect_true(grown < 20000000)?
 }
 // expect-exit: 0

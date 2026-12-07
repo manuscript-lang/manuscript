@@ -46,35 +46,29 @@ type Explicit {
 
 test "record defaults and explicit overrides" {
 	data := Data()
-	(
-		(
-			data.number != 5
-			or data.values[0] != 5
-			or data.callback() != 5
-		) | expect_false?
-	)
+	(expect_false(data.number != 5 or data.values[0] != 5 or data.callback() != 5)?)
 
 	changed := Data(number: 0)
 	(
-		(
+		expect_false(
 			(
 				changed.number != 0
 				or changed.values[0] != 0
 				or changed.callback() != 0
 			)
-		) | expect_false?
+		)?
 	)
 
 	calls List[Int] := []
 	explicit := Explicit(calls: calls.clone(), nothing: void, option: null)
-	calls.is_empty() | expect_true?
-	(explicit.option == null) | expect_true?
+	expect_true(calls.is_empty())?
+	expect_true(explicit.option == null)?
 
 	box := Box(value: "text")
-	box.copy | expect_equal("text")?
+	expect_equal(box.copy, "text")?
 
 	specified := Box[Int](value: 7, copy: 0)
-	specified.copy | expect_equal(0)?
+	expect_equal(specified.copy, 0)?
 }
 
 test "supplied fields precede defaults in field order" {
@@ -85,25 +79,25 @@ test "supplied fields precede defaults in field order" {
 		second: mark(counter: log, value: 2),
 	)
 	(
-		(
+		expect_false(
 			(
 				log.value != 12
 				or ordered.first != 3
 				or ordered.second != 2
 				or ordered.third != 1
 			)
-		) | expect_false?
+		)?
 	)
 
 	again := Ordered(counter: Counter())
-	(again.third != 7) | expect_false?
+	expect_false(again.third != 7)?
 }
 
 test "mutable defaults have fresh storage" {
 	var first = Data()
 	second := Data()
 	first.values.append(8)
-	(first.values.length() != 2 or second.values.length() != 1) | expect_false?
+	expect_false(first.values.length() != 2 or second.values.length() != 1)?
 }
 
 interface ReadWithDefault {
@@ -127,7 +121,7 @@ test "ordinary empty declarations and interface omission" {
 
 	_marker := Marker()
 	view ReadWithDefault := Reader()
-	(view.get() != 5 or view.get(fallback: 7) != 7) | expect_false?
+	expect_false(view.get() != 5 or view.get(fallback: 7) != 7)?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

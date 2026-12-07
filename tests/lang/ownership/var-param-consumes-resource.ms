@@ -35,20 +35,20 @@ fn stash(var doors List[Door], move door Door) Void {
 }
 
 test "a temporary passed to a var-parameter function that keeps it closes once, later" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	var slot = Slot(Door(1, log.clone()))
 	put(slot, Door(2, log.clone()))
-	logged(log.clone()) | expect_equal("1,")?
+	expect_equal(logged(log.clone()), "1,")?
 	expect_equal(slot.door.id, 2)?
 }
 
 test "a list a var-parameter function appends a temporary to closes it with the list" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	var doors = List[Door]()
 	stash(doors, Door(3, log.clone()))
-	logged(log.clone()) | expect_equal("")?
+	expect_equal(logged(log.clone()), "")?
 	expect_equal(doors.length(), 1)?
 }
 // expect-exit: 0

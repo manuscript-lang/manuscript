@@ -17,13 +17,13 @@ fn absent(value Int? = null) Bool {
 }
 
 test "a default named caller_site calls the program's function" {
-	site() | expect_equal(5)?
-	site(value: 2) | expect_equal(2)?
+	expect_equal(site(), 5)?
+	expect_equal(site(value: 2), 2)?
 }
 
 test "an omitted nullable default is none" {
-	absent() | expect_true()?
-	(not absent(value: 2)) | expect_true()?
+	expect_true(absent())?
+	expect_true(not absent(value: 2))?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

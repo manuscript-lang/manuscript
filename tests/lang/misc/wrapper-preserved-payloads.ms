@@ -68,7 +68,7 @@ fn transformed_then(log String) Void! {
 }
 
 test "preserved resource payloads transfer exactly once" {
-	tmp := temporary("wrapper-preserved-") | expect_ok?
+	tmp := expect_ok(temporary("wrapper-preserved-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 	optional_cause(log.clone())
@@ -96,7 +96,7 @@ fn transform_once(log String) Void! {
 }
 
 test "map takes a resource payload while reusable methods copy only retained data" {
-	tmp := temporary("wrapper-callback-") | expect_ok?
+	tmp := expect_ok(temporary("wrapper-callback-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 	transform_once(log.clone())?
@@ -131,7 +131,7 @@ fn named_error(log String) Void! {
 }
 
 test "discarded owned errors close, named ones too once to_optional moves them" {
-	tmp := temporary("wrapper-errors-") | expect_ok?
+	tmp := expect_ok(temporary("wrapper-errors-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 
@@ -159,7 +159,7 @@ fn specialized_transfers(move log String) Void {
 }
 
 test "specialized direct generic methods transfer instead of retaining reusable captures" {
-	tmp := temporary("wrapper-specialized-") | expect_ok?
+	tmp := expect_ok(temporary("wrapper-specialized-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 	specialized_transfers(log.clone())

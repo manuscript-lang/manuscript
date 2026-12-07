@@ -16,10 +16,10 @@ fn faulting(var exchange HttpExchange) Void! {
 }
 
 test "closing a server whose handler faulted frees the worker once" {
-	server := serve(address: "127.0.0.1:0", handler: faulting) | expect_ok?
+	server := expect_ok(serve(address: "127.0.0.1:0", handler: faulting))?
 
 	for i in 0..3 {
-		var client = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
+		var client = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
 		send(client, "GET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n")?
 
 		reply_bytes := recv(client, 3.seconds())?
@@ -27,7 +27,7 @@ test "closing a server whose handler faulted frees the worker once" {
 		expect_true(head.starts_with("HTTP/1.1 500"))?
 	}
 
-	server.close() | expect_ok?
+	expect_ok(server.close())?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

@@ -43,7 +43,7 @@ fn serve_spread(var listener Listener, count Int) Void! {
 	}
 }
 
-fn ask(address String, text String) String! {
+fn ask(address, text String) String! {
 	var client = connect(address, timeout: 2.seconds()).wait()?
 	client.output.write(text.to_bytes())?
 
@@ -79,7 +79,7 @@ test "a pending connection adopts once and closing it unadopted closes the socke
 	var client = connect(listener.address(), timeout: 2.seconds()).wait()?
 	var pending = listener.accept_pending(2.seconds()).wait()?
 	var conn = pending.adopt()?
-	cause := pending.adopt() | expect_error?
+	cause := expect_error(pending.adopt())?
 	expect_equal(cause.kind, "EBADF")?
 	void conn.close()
 

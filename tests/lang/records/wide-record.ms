@@ -209,9 +209,9 @@ test "a record of one hundred fields is constructed and read" {
 		f98: 98,
 		f99: 99,
 	)
-	w.f0 | expect_equal(0)?
-	w.f64 | expect_equal(64)?
-	w.f99 | expect_equal(99)?
+	expect_equal(w.f0, 0)?
+	expect_equal(w.f64, 64)?
+	expect_equal(w.f99, 99)?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

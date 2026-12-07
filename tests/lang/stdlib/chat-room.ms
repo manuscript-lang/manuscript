@@ -54,6 +54,40 @@ fn room_owner(var inbox ReadStream[Command]) Void! {
 	}
 }
 
+// Takes a socket apart: both ends move out of the record at its last use.
+fn split_socket(move socket WebSocket, var cmds WriteStream[Command]) Void! {
+	return relay(socket.input, socket.output, cmds)
+}
+
+// A member's side of the room: its output joins the room, and each line it sends goes
+// on to the room until it leaves. The socket's two ends arrive together, so the record
+// splits at its last use.
+fn relay(
+	move input ReadStream[WebSocketMessage],
+	move output WriteStream[WebSocketMessage],
+	var cmds WriteStream[Command],
+) Void! {
+	cmds.write(Command.Join(forward(output)))?
+
+	var inbox = input
+
+	while true {
+		message := inbox.next()?
+		m := message
+
+		if m != null {
+			text := m.data.decode_utf8()
+			if text != null {
+				cmds.write(Command.Say(text))?
+			}
+		} else {
+			break
+		}
+	}
+
+	return ok()
+}
+
 fn tls_options() TlsOptions {
 	return TlsOptions(
 		server_name: "",
@@ -77,25 +111,8 @@ test "a room owner pushes each line to every connected websocket" {
 			subprotocols: [],
 			max_message_bytes: 1024,
 		)?
-		var {input, output} = socket
 		var cmds = room.writer()
-		cmds.write(Command.Join(forward(output)))?
-
-		while true {
-			message := input.next()?
-			m := message
-
-			if m != null {
-				text := m.data.decode_utf8()
-				if text != null {
-					cmds.write(Command.Say(text))?
-				}
-			} else {
-				break
-			}
-		}
-
-		return ok()
+		return split_socket(socket, cmds)
 	}
 
 	server := serve(
@@ -150,10 +167,7 @@ test "a room owner pushes each line to every connected websocket" {
 }
 
 fn heard(var socket WebSocket) String! {
-	message := (
-		(within(socket.input, 3.seconds())?)
-		or panic("called get() on null")
-	)
+	message := ((within(socket.input, 3.seconds())?) or panic("called get() on null"))
 	return ok(message.data.decode_utf8() or "")
 }
 // expect-exit: 0

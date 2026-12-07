@@ -4,14 +4,15 @@
 import expect_equal from "@std/test/test.ms"
 
 fn difference(values List[Int]) Int {
-	[first, second] := values
+	first := values[0]
+	second := values[1]
 	return first - second
 }
 
 test "list binding" {
 	expect_equal(difference([9, 4]), 5)?
 
-	{value: label} := Label("ready")
+	label := Label("ready").value
 	expect_equal(label, "ready")?
 }
 

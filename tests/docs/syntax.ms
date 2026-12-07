@@ -49,8 +49,9 @@ fn syntax(var items List[Int], doc Document, state State) Int {
 	as := from
 	borrowed := doc.value
 	var exclusive = items[0]
-	[first, second] := [1, 2]
-	{value: label} := doc
+	first := 1
+	second := 2
+	label := doc.value
 	callback := value => value + 1
 	typed fn(Int) Int := fn(value Int) Int => value * 2
 	specialized := identity[List[Int]](items)
@@ -99,7 +100,7 @@ fn syntax(var items List[Int], doc Document, state State) Int {
 		_ => -1
 	}
 
-	parsed := "42" | parse? | normalize
+	parsed := normalize(parse("42")?)
 	return result + parsed
 }
 

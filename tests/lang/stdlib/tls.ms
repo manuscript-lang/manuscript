@@ -39,7 +39,7 @@ fn hello(var exchange HttpExchange) Void! {
 
 test "TLS certificate parsing verification hostname and expiration" {
 	certificates := (
-		parse_certificates(pem: certificate(), max_certificates: 1) | expect_ok?
+		expect_ok(parse_certificates(pem: certificate(), max_certificates: 1))?
 	)
 	expect_false(
 		(
@@ -48,14 +48,16 @@ test "TLS certificate parsing verification hostname and expiration" {
 		)
 	)?
 
-	now := (timestamp(seconds: 1893456000, nanoseconds: 0) | expect_ok?)
+	now := (expect_ok(timestamp(seconds: 1893456000, nanoseconds: 0))?)
 	_verified := (
-		verify_certificates(
-			chain_pem: certificate(),
-			roots_pem: certificate(),
-			server_name: "stdlib.test",
-			now: now,
-		) | expect_ok?
+		expect_ok(
+			verify_certificates(
+				chain_pem: certificate(),
+				roots_pem: certificate(),
+				server_name: "stdlib.test",
+				now: now,
+			)
+		)?
 	)
 	failed Void! := error(Error("TLS: authentication failed", kind: "EAUTH"))
 	expect_false(
@@ -69,7 +71,7 @@ test "TLS certificate parsing verification hostname and expiration" {
 		)
 	)?
 
-	expired := (timestamp(seconds: 4133980800, nanoseconds: 0) | expect_ok?)
+	expired := (expect_ok(timestamp(seconds: 4133980800, nanoseconds: 0))?)
 	expect_false(
 		(
 			verify_certificates(
@@ -84,12 +86,12 @@ test "TLS certificate parsing verification hostname and expiration" {
 
 test "TLS rejects malformed PEM and certificate budgets" {
 	invalid List[CertificateInfo]! := error(Error("TLS: invalid data", kind: "EBADMSG"))
-	parse_certificates(pem: "not PEM") | expect_equal(invalid)?
+	expect_equal(parse_certificates(pem: "not PEM"), invalid)?
 
 	limited List[CertificateInfo]! := error(
 		Error("TLS: limit exceeded", kind: "EOVERFLOW")
 	)
-	parse_certificates(pem: certificate(), max_certificates: 0) | expect_equal(limited)?
+	expect_equal(parse_certificates(pem: certificate(), max_certificates: 0), limited)?
 }
 
 test "HTTPS trusts only the explicitly supplied local test root" {
@@ -107,11 +109,13 @@ test "HTTPS trusts only the explicitly supplied local test root" {
 		tls: server_tls,
 	)
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: hello,
-			options: server_options,
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: hello,
+				options: server_options,
+			)
+		)?
 	)
 	client_tls := TlsOptions(
 		server_name: "stdlib.test",
@@ -122,29 +126,32 @@ test "HTTPS trusts only the explicitly supplied local test root" {
 		require_client_certificate: false,
 	)
 	client := (
-		http_client(
-			HttpClientOptions(
-				decompress: false,
-				cookies: false,
-				tls: client_tls,
+		expect_ok(
+			http_client(
+				HttpClientOptions(
+					decompress: false,
+					cookies: false,
+					tls: client_tls,
+				)
 			)
-		) | expect_ok?
+		)?
 	)
 	var response = (
-		client.request(
-			method: HttpMethod.Get,
-			url: f"https://{server.address()}/",
-			headers: (text_headers(Map[String, String]())?),
-			body: "",
-			timeout: 2.seconds(),
-		)
-		| expect_ok?
+		expect_ok(
+			client.request(
+				method: HttpMethod.Get,
+				url: f"https://{server.address()}/",
+				headers: (text_headers(Map[String, String]())?),
+				body: "",
+				timeout: 2.seconds(),
+			)
+		)?
 	)
 	expect_false(
 		(
 			response.metadata.status != 200
 			or (
-				read_to_end(response.body) | expect_ok?
+				expect_ok(read_to_end(response.body))?
 			) != "secure".to_bytes()
 		)
 	)?
@@ -172,11 +179,13 @@ test "HTTP/2 negotiates through ALPN and reports the protocol on both sides" {
 		),
 	)
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: report_protocol,
-			options: server_options,
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: report_protocol,
+				options: server_options,
+			)
+		)?
 	)
 	client_tls := TlsOptions(
 		server_name: "stdlib.test",
@@ -187,23 +196,26 @@ test "HTTP/2 negotiates through ALPN and reports the protocol on both sides" {
 		require_client_certificate: false,
 	)
 	client := (
-		http_client(
-			HttpClientOptions(
-				decompress: false,
-				cookies: false,
-				tls: client_tls,
+		expect_ok(
+			http_client(
+				HttpClientOptions(
+					decompress: false,
+					cookies: false,
+					tls: client_tls,
+				)
 			)
-		) | expect_ok?
+		)?
 	)
 	var response = (
-		client.request(
-			method: HttpMethod.Get,
-			url: f"https://{server.address()}/",
-			headers: (text_headers(Map[String, String]())?),
-			body: "",
-			timeout: 2.seconds(),
-		)
-		| expect_ok?
+		expect_ok(
+			client.request(
+				method: HttpMethod.Get,
+				url: f"https://{server.address()}/",
+				headers: (text_headers(Map[String, String]())?),
+				body: "",
+				timeout: 2.seconds(),
+			)
+		)?
 	)
 	expect_equal(response.metadata.protocol, "HTTP/2.0")?
 	expect_equal(read_to_end(response.body)?, "HTTP/2.0".to_bytes())?

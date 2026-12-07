@@ -8,35 +8,33 @@ import (
 test "embedded files read back byte for byte" {
 	tree := files()
 	(
-		tree.read("hello.txt", null) | expect_ok? | expect_equal(
-			"hello {braces} and \"quotes\"\n".to_bytes()
+		expect_equal(
+			expect_ok(tree.read("hello.txt", null))?,
+			"hello {braces} and \"quotes\"\n".to_bytes(),
 		)?
 	)
-	(
-		tree.read("nested/deep.txt", null) | expect_ok? | expect_equal(
-			"deep\n".to_bytes()
-		)?
-	)
+	(expect_equal(expect_ok(tree.read("nested/deep.txt", null))?, "deep\n".to_bytes())?)
 
-	data := tree.read("data.bin", null) | expect_ok?
-	data.length() | expect_equal(256)?
-	data.get_or(255, 0).to_int() | expect_equal(255)?
+	data := expect_ok(tree.read("data.bin", null))?
+	expect_equal(data.length(), 256)?
+	expect_equal(data.get_or(255, 0).to_int(), 255)?
 }
 
 test "embedded tree walks in name order" {
-	found := walk(files()) | expect_ok?
+	found := expect_ok(walk(files()))?
 	(
-		found.map(e => e.path.clone())
-		| expect_equal(["data.bin", "hello.txt", "nested", "nested/deep.txt"])?
+		expect_equal(
+			found.map(e => e.path.clone()),
+			["data.bin", "hello.txt", "nested", "nested/deep.txt"],
+		)?
 	)
 }
 
 test "missing embedded files report NotFound" {
 	(
-		files().read("nope.txt", null)
-		| expect_error?
-		| expect_equal(
-			Error("filesystem: file or directory not found", kind: "ENOENT")
+		expect_equal(
+			expect_error(files().read("nope.txt", null))?,
+			Error("filesystem: file or directory not found", kind: "ENOENT"),
 		)?
 	)
 }
@@ -44,18 +42,21 @@ test "missing embedded files report NotFound" {
 test "embedded trees respect read limits and directories" {
 	tree := files()
 	(
-		tree.read("data.bin", 10) | expect_error? | expect_equal(
-			Error("filesystem: limit exceeded", kind: "EOVERFLOW")
+		expect_equal(
+			expect_error(tree.read("data.bin", 10))?,
+			Error("filesystem: limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(
-		tree.read("nested", null) | expect_error? | expect_equal(
-			Error("filesystem: invalid input", kind: "EINVAL")
+		expect_equal(
+			expect_error(tree.read("nested", null))?,
+			Error("filesystem: invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
-		tree.children("hello.txt", null) | expect_error? | expect_equal(
-			Error("filesystem: invalid input", kind: "EINVAL")
+		expect_equal(
+			expect_error(tree.children("hello.txt", null))?,
+			Error("filesystem: invalid input", kind: "EINVAL"),
 		)?
 	)
 }

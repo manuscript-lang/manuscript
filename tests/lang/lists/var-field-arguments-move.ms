@@ -13,7 +13,7 @@ type Pair {
 	back List[FileHandle] = []
 }
 
-fn shift(var from List[FileHandle], var to List[FileHandle]) Void {
+fn shift(var from, to List[FileHandle]) Void {
 	value := from.pop()
 	if value != null {
 		to.append(value)
@@ -31,7 +31,7 @@ type Words {
 	c List[String] = []
 }
 
-fn move_word(var from List[String], var to List[String]) Void {
+fn move_word(var from, to List[String]) Void {
 	value := from.pop()
 	if value != null {
 		to.append(value)
@@ -58,26 +58,26 @@ fn var Words.step() Void {
 }
 
 test "native handles move between two fields of self" {
-	root := temporary("manuscript-var-fields-") | expect_ok?
+	root := expect_ok(temporary("manuscript-var-fields-"))?
 	path := f"{root.path()}/f"
-	_written := write_file(path, "x").wait() | expect_ok?
+	_written := expect_ok(write_file(path, "x").wait())?
 	var pair = Pair()
-	pair.front.append(open(path, OpenMode.Read) | expect_ok?)
+	pair.front.append(expect_ok(open(path, OpenMode.Read))?)
 	pair.rebalance()
-	(pair.front.length()) | expect_equal(0)?
-	(pair.back.length()) | expect_equal(1)?
+	expect_equal(pair.front.length(), 0)?
+	expect_equal(pair.back.length(), 1)?
 }
 
 test "native handles move between two fields of a local" {
-	root := temporary("manuscript-var-fields-") | expect_ok?
+	root := expect_ok(temporary("manuscript-var-fields-"))?
 	path := f"{root.path()}/f"
-	_written := write_file(path, "x").wait() | expect_ok?
+	_written := expect_ok(write_file(path, "x").wait())?
 	var pair = Pair()
-	pair.front.append(open(path, OpenMode.Read) | expect_ok?)
+	pair.front.append(expect_ok(open(path, OpenMode.Read))?)
 	shift(pair.front, pair.back)
 	shift(pair.back, pair.front)
-	(pair.front.length()) | expect_equal(1)?
-	(pair.back.length()) | expect_equal(0)?
+	expect_equal(pair.front.length(), 1)?
+	expect_equal(pair.back.length(), 0)?
 }
 
 test "three fields change together and a borrowed field argument reads the current value" {
@@ -86,10 +86,10 @@ test "three fields change together and a borrowed field argument reads the curre
 	words.a.append("y")
 	words.a.append("z")
 	words.step()
-	(words.a) | expect_equal(["x"])?
-	(words.b) | expect_equal(["z"])?
-	(words.count) | expect_equal(1)?
-	(words.c) | expect_equal(["y"])?
+	expect_equal(words.a, ["x"])?
+	expect_equal(words.b, ["z"])?
+	expect_equal(words.count, 1)?
+	expect_equal(words.c, ["y"])?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

@@ -32,9 +32,9 @@ fn returns_early(move dir String, early Bool) Int {
 	return r.id
 }
 
-fn propagates(move dir String) Int!Error {
+fn propagates(move dir String) Int! {
 	r := Resource(dir, 3)
-	failed Int!Error := error(Error("boom"))
+	failed Int! := error(Error("boom"))
 	v := failed?
 	return ok(v + r.id)
 }
@@ -60,7 +60,7 @@ fn closes_by_hand_too(move dir String) Int {
 }
 
 test "a resource nothing takes is closed when its scope ends" {
-	temporary := temporary("manuscript-implicit-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-implicit-"))?
 	dir := temporary.path()
 	expect_equal(falls_off_the_end(dir.clone()), 1)?
 	expect_true(closed(dir, 1))?
@@ -69,14 +69,14 @@ test "a resource nothing takes is closed when its scope ends" {
 }
 
 test "an error leaving the scope still closes it" {
-	temporary := temporary("manuscript-implicit-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-implicit-"))?
 	dir := temporary.path()
 	expect_true(propagates(dir.clone()).is_error())?
 	expect_true(closed(dir, 3))?
 }
 
 test "break and continue close the iteration's resource" {
-	temporary := temporary("manuscript-implicit-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-implicit-"))?
 	dir := temporary.path()
 	expect_equal(breaks_out(dir.clone()), 2)?
 	expect_true(closed(dir, 10))?
@@ -85,7 +85,7 @@ test "break and continue close the iteration's resource" {
 }
 
 test "closing by hand does not stop the scope's own close" {
-	temporary := temporary("manuscript-implicit-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-implicit-"))?
 	dir := temporary.path()
 	expect_equal(closes_by_hand_too(dir.clone()), 20)?
 	expect_true(closed(dir, 20))?
@@ -98,7 +98,7 @@ fn reassigns(move dir String) Int {
 }
 
 test "reassigning a resource closes the value it replaces" {
-	temporary := temporary("manuscript-implicit-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-implicit-"))?
 	dir := temporary.path()
 	expect_equal(reassigns(dir.clone()), 31)?
 	expect_true(closed(dir, 30))?
@@ -114,7 +114,7 @@ fn temporary_id(move dir String) Int {
 }
 
 test "an unbound resource temporary is closed at the end of its statement" {
-	temporary := temporary("manuscript-implicit-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-implicit-"))?
 	dir := temporary.path()
 	expect_equal(temporary_id(dir.clone()), 40)?
 	expect_true(closed(dir, 40))?
@@ -127,7 +127,7 @@ fn pops_and_discards(move dir String) Int {
 }
 
 test "a discarded resource result is closed" {
-	temporary := temporary("manuscript-implicit-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-implicit-"))?
 	dir := temporary.path()
 	expect_equal(pops_and_discards(dir.clone()), 1)?
 	expect_true(closed(dir, 51))?

@@ -7,30 +7,26 @@ import (
 	arguments from "@std/os/env.ms",
 	GlobOptions, glob from "@std/os/fs.ms",
 	RunOptions, run from "@std/os/process.ms",
-	expect_equal, expect_false, expect_value, expect_true, fail from "@std/test/test.ms",
+	expect_equal,
+	expect_false,
+	expect_true,
+	expect_value,
+	fail from "@std/test/test.ms",
 )
 
 // Run from the repository root: ms run scripts/conformance.ms -- /absolute/path/to/ms
 // all 0 1. Each source file keeps its own compiler graph, process, host roots and test
 // report.
 type Summary {
-	available Int
-	selected Int
-	passed Int
-	failed Int
-	skipped Int
-	not_run Int
+	available, selected, passed, failed, skipped, not_run Int
 }
 
 type Case {
-	name String
-	status String
+	name, status String
 }
 
 type FixtureError {
-	file String
-	phase String
-	failure String
+	file, phase, failure String
 }
 
 type Report {
@@ -43,18 +39,20 @@ type Report {
 }
 
 fn validate(report Report) Result[Void, Error] {
-	report.format | expect_equal(expected: 1)?
-	report.completed | expect_true?
-	report.exit_code | expect_equal(expected: 0)?
-	report.fixture_errors.is_empty() | expect_true?
-	(report.summary.available > 0) | expect_true?
-	report.summary.selected | expect_equal(expected: report.summary.available)?
-	report.summary.failed | expect_equal(expected: 0)?
-	report.summary.not_run | expect_equal(expected: 0)?
-	report.tests.length() | expect_equal(expected: report.summary.selected)?
+	expect_equal(report.format, expected: 1)?
+	expect_true(report.completed)?
+	expect_equal(report.exit_code, expected: 0)?
+	expect_true(report.fixture_errors.is_empty())?
+	expect_true(report.summary.available > 0)?
+	expect_equal(report.summary.selected, expected: report.summary.available)?
+	expect_equal(report.summary.failed, expected: 0)?
+	expect_equal(report.summary.not_run, expected: 0)?
+	expect_equal(report.tests.length(), expected: report.summary.selected)?
 	(
-		(report.summary.passed + report.summary.skipped)
-		| expect_equal(expected: (report.summary.selected))?
+		expect_equal(
+			report.summary.passed + report.summary.skipped,
+			expected: (report.summary.selected),
+		)?
 	)
 
 	var passed = 0
@@ -70,8 +68,8 @@ fn validate(report Report) Result[Void, Error] {
 		}
 	}
 
-	passed | expect_equal(expected: report.summary.passed)?
-	skipped | expect_equal(expected: report.summary.skipped)?
+	expect_equal(passed, expected: report.summary.passed)?
+	expect_equal(skipped, expected: report.summary.skipped)?
 }
 
 fn inventory(suite String) Result[List[String], Error] {
@@ -79,7 +77,7 @@ fn inventory(suite String) Result[List[String], Error] {
 
 	if suite == "all" or suite == "core" {
 		core := glob("tests/e2e/testdata/accept", GlobOptions(patterns: ["*.ms"]))?
-		core.is_empty() | expect_false?
+		expect_false(core.is_empty())?
 		for file in core {
 			files.append(f"tests/e2e/testdata/accept/{file.path}")
 		}
@@ -88,7 +86,7 @@ fn inventory(suite String) Result[List[String], Error] {
 			"tests/e2e/testdata/projects",
 			GlobOptions(patterns: ["*/conformance_test.ms"]),
 		)?
-		projects.is_empty() | expect_false?
+		expect_false(projects.is_empty())?
 		for file in projects {
 			files.append(f"tests/e2e/testdata/projects/{file.path}")
 		}
@@ -103,17 +101,17 @@ fn inventory(suite String) Result[List[String], Error] {
 
 	if suite == "all" or suite == "stdlib" {
 		library := glob("tests/e2e/testdata/stdlib", GlobOptions(patterns: ["*.ms"]))?
-		library.is_empty() | expect_false?
+		expect_false(library.is_empty())?
 		for file in library {
 			files.append(f"tests/e2e/testdata/stdlib/{file.path}")
 		}
 	}
 
-	files.is_empty() | expect_false?
+	expect_false(files.is_empty())?
 	return ok(files.sorted((left, right) => left.compare(right)))
 }
 
-fn selected(index Int, shard Int, count Int) Bool {
+fn selected(index, shard, count Int) Bool {
 	return index % count == shard
 }
 
@@ -126,19 +124,11 @@ fn run_conformance(args List[String]) Result[Void, Error] {
 
 	ms := args[0]
 	suite := args[1]
-	(suite == "all" or suite == "core" or suite == "stdlib") | expect_true?
+	expect_true(suite == "all" or suite == "core" or suite == "stdlib")?
 
-	shard := (
-		args[2]
-		| .parse_int()
-		| expect_value?
-	)
-	count := (
-		args[3]
-		| .parse_int()
-		| expect_value?
-	)
-	(count > 0 and shard >= 0 and shard < count) | expect_true?
+	shard := (expect_value(args[2].parse_int())?)
+	count := (expect_value(args[3].parse_int())?)
+	expect_true(count > 0 and shard >= 0 and shard < count)?
 
 	files := inventory(suite)?
 	var index = 0
@@ -165,17 +155,17 @@ fn run_conformance(args List[String]) Result[Void, Error] {
 	}
 
 	emit(f"{ran} files, {failed} failed")?
-	failed | expect_equal(expected: 0)?
+	expect_equal(failed, expected: 0)?
 }
 
-fn run_file(ms String, file String) Result[Void, Error] {
+fn run_file(ms, file String) Result[Void, Error] {
 	output := run(
 		ms,
 		["test", file.clone(), "--json", "--timeout=30s"],
 		RunOptions(timeout: 3.minutes(), max_output_bytes: 16000000),
 	).wait()?
-	text := output.stdout.decode_utf8() | expect_value?
-	stderr := output.stderr.decode_utf8() | expect_value?
+	text := expect_value(output.stdout.decode_utf8())?
+	stderr := expect_value(output.stderr.decode_utf8())?
 
 	match check_output(output.exit_code, text) {
 		ok(_) => return ok()
@@ -187,7 +177,7 @@ fn run_file(ms String, file String) Result[Void, Error] {
 }
 
 fn check_output(status Int, text String) Result[Void, Error] {
-	status | expect_equal(expected: 0)?
+	expect_equal(status, expected: 0)?
 
 	report := parse[Report](text)?
 	return validate(report)
@@ -213,19 +203,22 @@ test "reports require complete nonempty executions and count explicit skips" {
 	)
 	validate(report)?
 	report.completed = false
-	validate(report).is_error() | expect_true?
+	expect_true(validate(report).is_error())?
 	report.completed = true
 	report.summary.not_run = 1
-	validate(report).is_error() | expect_true?
+	expect_true(validate(report).is_error())?
 	report.summary.not_run = 0
 	report.tests = [Case("pass", "failed"), Case("skip", "skipped")]
-	validate(report).is_error() | expect_true?
+	expect_true(validate(report).is_error())?
 	(
-		validate(Report(1, true, 0, [], Summary(0, 0, 0, 0, 0, 0))).is_error()
-		| expect_true?
+		expect_true(
+			validate(
+				Report(1, true, 0, [], Summary(0, 0, 0, 0, 0, 0))
+			).is_error()
+		)?
 	)
-	check_output(1, "{}").is_error() | expect_true?
-	check_output(0, "not JSON").is_error() | expect_true?
+	expect_true(check_output(1, "{}").is_error())?
+	expect_true(check_output(0, "not JSON").is_error())?
 }
 
 test "shards cover every inventory entry exactly once" {
@@ -241,7 +234,7 @@ test "shards cover every inventory entry exactly once" {
 				shard += 1
 			}
 
-			hits | expect_equal(expected: 1)?
+			expect_equal(hits, expected: 1)?
 			index += 1
 		}
 	}
@@ -252,16 +245,16 @@ fn emit(text String) Result[Void, Error] {
 }
 
 test "invalid suite and shard arguments fail before running children" {
-	run_conformance([]).is_error() | expect_true?
-	run_conformance(["ms", "unknown", "0", "1"]).is_error() | expect_true?
-	run_conformance(["ms", "core", "0", "0"]).is_error() | expect_true?
-	run_conformance(["ms", "core", "-1", "3"]).is_error() | expect_true?
-	run_conformance(["ms", "core", "3", "3"]).is_error() | expect_true?
-	run_conformance(["ms", "core", "no", "3"]).is_error() | expect_true?
+	expect_true(run_conformance([]).is_error())?
+	expect_true(run_conformance(["ms", "unknown", "0", "1"]).is_error())?
+	expect_true(run_conformance(["ms", "core", "0", "0"]).is_error())?
+	expect_true(run_conformance(["ms", "core", "-1", "3"]).is_error())?
+	expect_true(run_conformance(["ms", "core", "3", "3"]).is_error())?
+	expect_true(run_conformance(["ms", "core", "no", "3"]).is_error())?
 }
 
 test "child launch failures are returned to the fixture dispatcher" {
-	run_file(".", "fixture.ms").is_error() | expect_true?
+	expect_true(run_file(".", "fixture.ms").is_error())?
 }
 
 test "fixture lifecycle errors invalidate an otherwise successful report" {
@@ -269,7 +262,7 @@ test "fixture lifecycle errors invalidate an otherwise successful report" {
 	report.fixture_errors.append(
 		FixtureError("fixture.ms", "after_all", "cleanup failed")
 	)
-	validate(report).is_error() | expect_true?
+	expect_true(validate(report).is_error())?
 }
 // expect-exit: 0
 // expect-tests: passed=5 failed=0

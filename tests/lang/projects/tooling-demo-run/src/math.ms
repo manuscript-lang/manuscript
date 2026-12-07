@@ -1,7 +1,7 @@
 import expect_equal from "@std/test/test.ms"
 
 // Sum three integer values with explicit named arguments.
-export fn total(first Int, second Int, third Int) Int {
+export fn total(first, second, third Int) Int {
 	return first + second + third
 }
 
@@ -19,5 +19,5 @@ export fn compute(iterations Int) Int {
 }
 
 test "named arguments" {
-	total(first: 10, second: 20, third: 30) | expect_equal(expected: 60)?
+	expect_equal(total(first: 10, second: 20, third: 30), expected: 60)?
 }
