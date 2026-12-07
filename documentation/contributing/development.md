@@ -26,8 +26,6 @@ make verify
 - Allowance: a deliberate regression puts `// manuscript:allow-nested-match <reason>` before one inner match in a `tests/*.ms` fixture.
 - Each allowance covers one match; implementation and documentation cannot opt out.
 
-The program-map tests run actual CLI data through the page's pure JavaScript functions; they do not boot a browser or DOM. After `make build`, run `node --test tests/docs/diagram/*.test.cjs` for this check alone. It uses the CLI built in `.artifacts/build/ci`, or the executable at `MS_BIN`.
-
 For a focused edit, first run the test that exercises the changed behavior. Use the full gate before merging compiler or runtime changes:
 
 ```sh

@@ -167,7 +167,7 @@ static int path_option(Parser *p, MsSpan flag, bool inline_value, MsSpan inline_
 /* An argument that is no known option: another test input, or a usage error. */
 static int other_argument(Parser *p, MsSpan arg) {
   const bool program_args = ms_span_is_text(p->command, "run") || ms_span_is_text(p->command, "test") ||
-                            ms_span_is_text(p->command, "bench") || ms_span_is_text(p->command, "profile");
+                            ms_span_is_text(p->command, "bench");
   if (arg.len == 0 || arg.ptr[0] != '-') {
     if (ms_span_is_text(p->command, "test")) {
       if (arg.len == 0) {

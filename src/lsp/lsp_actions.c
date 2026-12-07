@@ -10,7 +10,7 @@
 #include "tooling/findings.h"
 #include "lsp/lsp_workspace.h"
 #include "compiler/syntax/parse.h"
-#include "tooling/facts.h"
+#include "tooling/inspect.h"
 #include "compiler/syntax/format.h"
 #include "tooling/lint.h"
 

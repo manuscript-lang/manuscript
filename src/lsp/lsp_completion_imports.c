@@ -14,7 +14,7 @@
 #include "compiler/project/project.h"
 #include "compiler/syntax/parse.h"
 #include "tooling/doc_comment.h"
-#include "tooling/facts.h"
+#include "tooling/inspect.h"
 
 /* ---- names that are not imported yet ---- */
 
