@@ -110,6 +110,25 @@ jobs:
             --link .artifacts/build/stats/src/compiler/llvm/libms_llvm_shim.a \
             --link .artifacts/build/stats/src/compiler/emit_cl/libms_cranelift_shim.a
           .artifacts/build/ci/src/cli/ms run tools/alloc-check.ms
+      # A cache key that misses an input links stale code. Build ms1, rebuild after scripted edits (unused function, body
+      # edit, new export), then recompile every unit with MS_CACHE=verify, which fails on any unit whose bytes differ from
+      # the cached object of the same key. Linux amd64, main only.
+      - if: ${{ !cancelled() && env.PR != 'true' && matrix.os == 'linux' && matrix.arch == 'amd64' }}
+        run: |
+          cmake --build --preset ci --target dist
+          MS=.artifacts/build/ci/src/cli/ms
+          B=.artifacts/build/ci/src/compiler
+          export MANUSCRIPT_CACHE_DIR="$PWD/.artifacts/cache-verify"
+          rm -rf "$MANUSCRIPT_CACHE_DIR"
+          F=tools/ms1/abi/src/abi.ms
+          build() { $MS build tools/ms1/cli/ms.toml -o .artifacts/cache-verify-ms1 --build-type Release --link $B/llvm/libms_llvm_shim.a --link $B/emit_cl/libms_cranelift_shim.a; }
+          build
+          printf '\nfn cache_verify_unused() Int { return 1 }\n' >> $F
+          build
+          printf '\nexport fn cache_verify_new() Int { return 2 }\n' >> $F
+          build
+          MS_CACHE=verify build
+          git checkout -- $F
       # ms1 builds ms2 and ms2 builds ms3, byte-identical, for the LLVM (Release) and Cranelift (Debug) backends, on every
       # platform the build job runs on main (about 10 minutes).
       - if: ${{ !cancelled() && env.PR != 'true' }}
