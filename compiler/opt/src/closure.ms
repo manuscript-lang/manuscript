@@ -8,6 +8,7 @@ import (
 	MIR_TY_VOID,
 	MOP_CALL,
 	MOP_CLOSURE,
+	MOP_CLOSURE_BORROW,
 	MOP_DROP,
 	MOP_FIELD_ADDR,
 	MOP_ICONST,
@@ -22,6 +23,21 @@ import (
 	mir_scope_of from "@mir/mir.ms",
 	operands_of from "@mir/operands.ms",
 )
+
+// The `closure` instruction behind `value`: `value` itself, or the one a borrow marker
+// wraps (a closure that borrows its captures is marked, and the marker changes who
+// frees the environment, not what a call runs), else MIR_NONE.
+fn closure_behind(f MirFunc, value UInt32) UInt32 {
+	if value == MIR_NONE { return MIR_NONE }
+
+	vi := value.to_int()
+	if f.ops[vi] == MOP_CLOSURE { return value }
+	if f.ops[vi] == MOP_CLOSURE_BORROW and f.ops[f.a[vi].to_int()] == MOP_CLOSURE {
+		return f.a[vi]
+	}
+
+	return MIR_NONE
+}
 
 // For each local, the closure its only store binds, or MIR_NONE. A local that is a
 // parameter, has its address taken, or is stored twice binds no known closure. The
@@ -43,8 +59,8 @@ fn bound_closures(f MirFunc) List[UInt32] {
 
 			stores[loc] += 1
 
-			value := f.b[i]
-			if value != MIR_NONE and f.ops[value.to_int()] == MOP_CLOSURE { bound[loc] = value }
+			closure := closure_behind(f, f.b[i])
+			if closure != MIR_NONE { bound[loc] = closure }
 		}
 	}
 
@@ -61,7 +77,8 @@ fn known_closure(f MirFunc, bound List[UInt32], callee UInt32) UInt32 {
 	if callee == MIR_NONE { return MIR_NONE }
 
 	ci := callee.to_int()
-	if f.ops[ci] == MOP_CLOSURE { return callee }
+	direct := closure_behind(f, callee)
+	if direct != MIR_NONE { return direct }
 	if f.ops[ci] != MOP_LOCAL_LOAD { return MIR_NONE }
 
 	loc := f.a[ci].to_int()
