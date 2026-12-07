@@ -4534,6 +4534,7 @@ fn check_func_ownership(
 ) FnOwnFacts {
 	if (
 		func.is_extern
+		or func.abstract_self
 		or (func.local_types.is_empty() and not func.param_types.is_empty())
 	) {
 		return FnOwnFacts(func.id, [], [], [])
