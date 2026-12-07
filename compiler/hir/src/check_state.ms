@@ -259,6 +259,8 @@ export type Checker {
 	c_ptr_arg UInt32 = AST_NONE
 	// Module index of `@std/c.ms`, or -1 when not loaded.
 	c_mod_id Int = -1
+	// True when the target's C `char` is unsigned (Linux arm64).
+	c_char_unsigned Bool = false
 	// `name :=` of each immutable local, for the fix on an assignment to it.
 	let_fix_spans Map[UInt32, Span] = Map[UInt32, Span]()
 	// The constants whose values are being checked, so a cycle is not followed.

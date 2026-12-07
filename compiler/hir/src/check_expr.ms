@@ -1,7 +1,7 @@
 // Core expression, statement, block, call, and generic instantiation checker.
 import (
 	Bytes from "@std/bytes.ms",
-	Os, os, system_info from "@std/os/system.ms",
+	Os, os from "@std/os/system.ms",
 
 	C_OP_NONE,
 	c_op_of,
@@ -5018,7 +5018,7 @@ fn resolve_alias_target(var cx Checker, id UInt32, args List[UInt32]) UInt32 {
 		if os() == Os.Windows {
 			if info.name == "CLong" { ty = TY_INT32 }
 			else if info.name == "CULong" { ty = TY_UINT32 }
-		} else if os() == Os.Linux and system_info().architecture == "arm64" {
+		} else if cx.c_char_unsigned {
 			if info.name == "CChar" { ty = TY_UINT8 }
 		}
 	}

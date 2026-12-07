@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 // Calling C. An `extern fn` uses the platform's C calling convention, and every
 // pointer it takes or returns is written `Ptr[...]` or `ConstPtr[...]`. C memory
 // is never freed by Manuscript: the type that owns a C resource frees it in its
@@ -198,6 +200,22 @@ export type CStr {
 	data Bytes
 }
 
+// The byte length of this C string, excluding the trailing NUL byte.
+fn CStr.length() Int {
+	return self.data.length() - 1
+}
+
+// The UTF-8 bytes of this C string, excluding the trailing NUL byte.
+fn CStr.to_bytes() Bytes {
+	if out := self.data.slice(0, self.data.length() - 1) { return out }
+	return Bytes()
+}
+
+// Passes a read-only NUL-terminated `const char*` pointer to an `extern fn` call.
+// Valid only as an `extern fn` call argument.
+// ms: effect ffi
+fn CStr.pointer() ConstPtr[CChar] { ... }
+
 // Encodes `text` as a NUL-terminated C string, rejecting embedded NUL bytes.
 export fn c_str(text String) CStr! {
 	raw := text.to_bytes()
@@ -212,26 +230,21 @@ export fn c_str(text String) CStr! {
 	return ok(CStr(out.build()))
 }
 
-// The byte length of this C string, excluding the trailing NUL byte.
-fn CStr.length() Int {
-	return self.data.length() - 1
-}
-
-// The UTF-8 bytes of this C string, excluding the trailing NUL byte.
-fn CStr.to_bytes() Bytes {
-	return self.data.slice(0, self.data.length() - 1).get_or(Bytes())
-}
-
-// Passes a read-only NUL-terminated `const char*` pointer to an `extern fn` call.
-// Valid only as an `extern fn` call argument.
-// ms: effect ffi
-fn CStr.pointer() ConstPtr[CChar] { ... }
-
 // An owned, NUL-terminated UTF-16LE buffer for passing wide strings to Win32 APIs.
 export type CWStr {
 	// The NUL-terminated UTF-16LE code units backing this wide string.
 	units List[UInt16]
 }
+
+// The UTF-16 code-unit length of this wide string, excluding the trailing NUL unit.
+fn CWStr.length() Int {
+	return self.units.length() - 1
+}
+
+// Passes a read-only NUL-terminated `const wchar_t*` pointer to an `extern fn` call.
+// Valid only as an `extern fn` call argument.
+// ms: effect ffi
+fn CWStr.pointer() ConstPtr[UInt16] { ... }
 
 // Encodes `text` as a NUL-terminated UTF-16LE wide string, rejecting embedded NUL
 // bytes.
@@ -287,16 +300,6 @@ export fn c_wstr(text String) CWStr! {
 	return ok(CWStr(units))
 }
 
-// The UTF-16 code-unit length of this wide string, excluding the trailing NUL unit.
-fn CWStr.length() Int {
-	return self.units.length() - 1
-}
-
-// Passes a read-only NUL-terminated `const wchar_t*` pointer to an `extern fn` call.
-// Valid only as an `extern fn` call argument.
-// ms: effect ffi
-fn CWStr.pointer() ConstPtr[UInt16] { ... }
-
 extern fn calloc(count, size UInt64) Ptr[Void]?
 
 extern fn free(ptr Ptr[Void]) Void
@@ -308,24 +311,6 @@ export type CMemory[T] {
 	len Int
 	// The underlying C heap allocation, or `null` when `len` is zero.
 	raw Ptr[T]?
-}
-
-// Allocates a zero-initialized C buffer of `count` elements of C value or C struct `T`.
-export fn c_memory[T](count Int) CMemory[T]! {
-	if count < 0 {
-		return error(Error(f"c_memory: negative count {count}"))
-	}
-	if count == 0 {
-		return ok(CMemory[T](0, null))
-	}
-
-	elem := c_size[T]()
-	mem := calloc(count.to_uint64() or 0, elem.to_uint64() or 0)
-	if mem == null {
-		return error(Error("c_memory: out of memory"))
-	}
-
-	return ok(CMemory[T](count, mem.cast[T]()))
 }
 
 // The number of `T` elements in this buffer.
@@ -395,4 +380,22 @@ fn move CMemory[T].close() Void {
 	if p != null {
 		free(p.cast[Void]())
 	}
+}
+
+// Allocates a zero-initialized C buffer of `count` elements of C value or C struct `T`.
+export fn c_memory[T](count Int) CMemory[T]! {
+	if count < 0 {
+		return error(Error(f"c_memory: negative count {count}"))
+	}
+	if count == 0 {
+		return ok(CMemory[T](0, null))
+	}
+
+	elem := c_size[T]()
+	mem := calloc(count.to_uint64() or 0, elem.to_uint64() or 0)
+	if mem == null {
+		return error(Error("c_memory: out of memory"))
+	}
+
+	return ok(CMemory[T](count, mem.cast[T]()))
 }
