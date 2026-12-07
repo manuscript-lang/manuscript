@@ -80,7 +80,7 @@ const MsHelpPage MS_HELP_PAGES[] = {
     "  Check source hygiene and semantic lint rules in independent inputs and their imports.\n"
     "  A project lints all its source modules and test files, imported or not. Discovery skips hidden/vendor/node_modules directories,\n"
     "  directory symlinks, and nested projects.\n"
-    "  Each rule is a warning or an error (`severity` in --json; `ms help MSL110` shows it). Warnings are reported\n"
+    "  Each rule is a warning or an error (`severity` in --json). Warnings are reported\n"
     "  without failing; exit status is 1 when any input fails checking or has an error finding, or any finding with --deny-warnings.\n"
     "  --syntax  Run only the rules that need a parse (nested matches) on each file, and on the code fences of a .md file;\n"
     "            code that does not type-check is still linted, code that does not parse is skipped\n"
