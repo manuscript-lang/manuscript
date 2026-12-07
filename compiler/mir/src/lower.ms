@@ -4470,10 +4470,10 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 		if self.move_nodes.contains(node) {
 			target := self.move_targets.get(node) or lid
-			self.set_place_flags(target, false, span)
+			self.set_place_flags(target, false, span.clone())
 		}
 
-		return v
+		return self.keep_copy(node, v, span)
 	}
 
 	if tag == HK_LOCAL_ADDR {
