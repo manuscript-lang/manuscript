@@ -16,6 +16,7 @@
 
 typedef struct ClOptions {
   bool export_all; /* every function gets an external symbol (needed when fault tables name them) */
+  uint32_t wide_leaves; /* a value of more leaves than this lives in a stack cell; 0 for never */
   bool places;     /* record each instruction's source line (DWARF line table and ranges for the fault tables) */
   const MirTableInfo *tables; /* when set, the object defines `ms_tables` for the runtime (needs `places`) */
 } ClOptions;
