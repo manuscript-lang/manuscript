@@ -10,7 +10,7 @@ test "typed JSON and nullable payloads" {
 	number := expect_ok(parse[Int]("3"))?
 	expect_equal(number, 3)?
 	expect_equal((expect_error(parse[Int]("true"))?).kind, "EBADMSG")?
-	expect_value([number].first())? | expect_equal(3)?
+	expect_equal(expect_value([number].first())?, 3)?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

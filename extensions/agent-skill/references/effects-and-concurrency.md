@@ -18,9 +18,7 @@ fn main() Void! {
     pending := promise(() => work())
     value := pending.wait()?
     output := (
-        from_list([value])
-        | map(x => x * 2)
-        | collect(null)?
+        collect(map(from_list([value]), x => x * 2), null)?
     )
     if output.get_or(0, 0) != 42 {
         return error(Error("unexpected output"))

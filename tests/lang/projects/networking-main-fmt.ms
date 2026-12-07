@@ -86,7 +86,7 @@ fn exercise() Void! {
 		max_response_bytes: 1024,
 		timeout: 2.seconds(),
 	)?
-	response.metadata().status | expect_equal(200)?
+	expect_equal(response.metadata().status, 200)?
 
 	part := match response.read(max_bytes: 1024) {
 		ok(part) => part
@@ -118,13 +118,13 @@ fn exercise() Void! {
 		subprotocols: ["echo"],
 		options: websocket_options,
 	)?
-	socket.subprotocol() | expect_equal("echo")?
+	expect_equal(socket.subprotocol(), "echo")?
 
 	_sent := socket.send(data: "echo me")?
 
 	match socket.receive()? {
 		message => {
-			(message.text) | expect_true?
+			expect_true(message.text)?
 			expect_equal(message.data.decode_utf8(), "echo me")?
 		}
 		null => {

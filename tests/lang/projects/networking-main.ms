@@ -78,7 +78,7 @@ fn exercise() Void! {
 		max_response_bytes: 1024,
 		timeout: 2.seconds(),
 	)?
-	response.metadata.status | expect_equal(200)?
+	expect_equal(response.metadata.status, 200)?
 
 	part := response.body.next()?
 
@@ -106,7 +106,7 @@ fn exercise() Void! {
 		url: f"ws://{server.address()}/ws",
 		options: websocket_options,
 	)?
-	socket.subprotocol | expect_equal("echo")?
+	expect_equal(socket.subprotocol, "echo")?
 	socket.output.write(
 		WebSocketMessage(data: "echo me".to_bytes(), kind: WebSocketKind.Text)
 	)?

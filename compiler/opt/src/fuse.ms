@@ -43,7 +43,8 @@ import (
 	MOP_SUB,
 	MOP_SUB_CHK,
 	MirEnum,
-	MirFunc from "@mir/mir.ms",
+	MirFunc,
+	edge_args_of from "@mir/mir.ms",
 	operands_of from "@mir/operands.ms",
 	span_none from "@syntax/span.ms",
 )
@@ -92,11 +93,12 @@ fn term_operands(f MirFunc, t UInt32) List[UInt32] {
 	if t == MIR_NONE { return [] }
 
 	op := f.ops[t.to_int()]
+	var out = edge_args_of(f, t, 0)
+	out.extend(edge_args_of(f, t, 1))
 	if (op == MOP_BRIF or op == MOP_RET) and f.a[t.to_int()] != MIR_NONE {
-		return [f.a[t.to_int()]]
+		out.append(f.a[t.to_int()])
 	}
-
-	return []
+	return out
 }
 
 // What the pass needs to know about one function.

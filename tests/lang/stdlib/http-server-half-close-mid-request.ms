@@ -16,7 +16,7 @@ fn handle(request HttpRequest) HttpResponse {
 }
 
 // True when the server closed the connection within two seconds of the half-close.
-fn ends_promptly(address String, partial String) Bool! {
+fn ends_promptly(address, partial String) Bool! {
 	var conn = connect(address).wait()?
 	conn.output.write(partial.to_bytes())?
 	conn.output.flush()?
@@ -29,15 +29,17 @@ fn ends_promptly(address String, partial String) Bool! {
 }
 
 test "a half-closed partial request ends the connection" {
-	server := serve(address: "127.0.0.1:0", handler: buffered(handle)) | expect_ok?
+	server := expect_ok(serve(address: "127.0.0.1:0", handler: buffered(handle)))?
 	var round = 0
 
 	while round < 40 {
 		ended := (
-			ends_promptly(
-				server.address(),
-				"GET /x HTTP/1.1\r\nHost: t\r\n",
-			) | expect_ok?
+			expect_ok(
+				ends_promptly(
+					server.address(),
+					"GET /x HTTP/1.1\r\nHost: t\r\n",
+				)
+			)?
 		)
 		void expect_true(ended)?
 		round += 1

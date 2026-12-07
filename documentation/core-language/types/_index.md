@@ -14,7 +14,6 @@ Use a type for named fields, an enum for a fixed set of cases, an interface for 
 | [Collections](collections.md) | Use mutable lists, maps, and sets with explicit deep copies. |
 | [Nullable values](optionals.md) | Represent absence explicitly with T? and null. |
 | [Mutation and references](references.md) | Understand moves, borrows, reassignment, and deep copies. |
-| [Destructuring bindings](destructuring.md) | Unpack list positions and fields. |
 | [Interfaces and implementations](contracts.md) | Satisfy interfaces with concrete or generic methods and pass concrete values where an interface is expected. |
 | [Equality and hashing](equality-and-hashing.md) | Understand value comparison and key eligibility. |
 | [Generics and bounds](generics.md) | Apply parameterized types and express required properties. |

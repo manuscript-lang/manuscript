@@ -66,7 +66,7 @@ test "TOML parse never faults on mutated documents and accepted input is stable"
 
 	for seed in 1..301 {
 		var rng = Rng(seed)
-		rendered := table(rng, 0) | stringify?
+		rendered := stringify(table(rng, 0))?
 
 		for round in 0..4 {
 			mutated := mutate(rng, rendered)

@@ -6,8 +6,9 @@ fn check() Bool! {
 	return ok(true)
 }
 
-// A line that starts with `(` after a match block's closing brace is a statement of its own: the block ends the
-// previous statement, so the parenthesis is not a call of the match.
+// A line that starts with `(` after a match block's closing brace is a statement of its
+// own: the block ends the previous statement, so the parenthesis is not a call of the
+// match.
 test "a parenthesized statement after a match block is not a call" {
 	match check() {
 		ok(_) => {
@@ -17,7 +18,8 @@ test "a parenthesized statement after a match block is not a call" {
 			return fail(message: "check failed")
 		}
 	}
-	("abc").length() | expect_equal(3)?
+
+	expect_equal(("abc").length(), 3)?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

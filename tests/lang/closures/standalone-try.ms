@@ -46,7 +46,7 @@ fn closed(marker String) Bool {
 }
 
 test "standalone evaluates? once and continues on Void success" {
-	temporary := temporary("manuscript-try-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-try-"))?
 	marker := f"{temporary.path()}/marker"
 	value := exact(State(0, marker.clone()), fail: false).get()
 	expect_equal(value, "done 11")?
@@ -54,7 +54,7 @@ test "standalone evaluates? once and continues on Void success" {
 }
 
 test "standalone propagates? and cleans up before returning" {
-	temporary := temporary("manuscript-try-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-try-"))?
 	marker := f"{temporary.path()}/marker"
 	failed := exact(State(0, marker.clone()), fail: true)
 	expect_false(failed.is_ok())?

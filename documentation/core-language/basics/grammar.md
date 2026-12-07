@@ -59,8 +59,8 @@ No identifier character may follow a numeric token except the `d` suffix. Leadin
 - A statement ends at the end of its line, or at the `}` that closes its block. Inside `()`, `[]` and a map's `{}`, newlines are suppressed. `;` and backslash continuation are rejected.
 - Indentation carries no meaning. [`ms fmt`](../../developer-tooling/source/formatting.md) indents each block four spaces (a tab per level on disk) and puts `{` at the end of the header line and `}` at the start of its own line. A block that fits on one line may stay on it.
 - `else` follows the closing brace on the same line: `} else {` and `} else if c {`. A line that starts with `else` after a `}` line is accepted and joined by the formatter.
-- A line starting with `|`, or `.` not followed by a digit or `.`, continues the previous statement ([pipe flows](expressions.md#pipe-flows)).
-- A `{` opens a block unless it follows a token that expects an operand (`(`, `[`, `,`, `=`, `:=`, `:`, `return`, an operator, `in`) or its matching `}` is followed by `:=` or `=`; there it is a [map literal](../types/collections.md#map-literals) or a destructuring pattern. `=> {` is always a block, so a map returned from an arrow body is written in parentheses: `() => ({"a": 1})`. A block belongs to a declaration, `if`, `while`, `for`, match arm or closure; a bare `{ ... }` statement is not a scope.
+- A line starting with `.` not followed by a digit or `.` continues the previous statement (a method chain).
+- A `{` opens a block unless it follows a token that expects an operand (`(`, `[`, `,`, `=`, `:=`, `:`, `return`, an operator, `in`); there it is a [map literal](../types/collections.md#map-literals). `=> {` is always a block, so a map returned from an arrow body is written in parentheses: `() => ({"a": 1})`. A block belongs to a declaration, `if`, `while`, `for`, match arm or closure; a bare `{ ... }` statement is not a scope.
 - Delimiters must balance. Trailing commas are allowed only in comma-separated forms below.
 
 ### Anonymous functions inside delimiters
@@ -119,7 +119,7 @@ FunctionSuite = "=>", (Expression | SimpleStatement)
               | "{", ( "...", "}" | Statement, { Statement }, "}" ) ;
 ArrowFunction = (Name | "(", [ ParameterNames ], ")"), "=>", (Expression | SimpleStatement) ;
 ParameterNames = ParameterName, { ",", ParameterName } ;
-ParameterName = [ "var" | "move" ], Name | Pattern ;
+ParameterName = [ "var" | "move" ], Name ;
 TestDeclaration = "test", PlainStringLiteral, Block ;
 (* A test body behaves as if it returns Result[Void, Error]: completing, bare return, or `return` succeeds; a postfix `?` or return error(...) fails it. *)
 (* Only canonical TestHooks implementations may omit operations; missing hooks are no-ops. *)
@@ -166,9 +166,9 @@ SimpleStatement = Binding | Assignment | CompoundAssignment | ReturnStatement | 
                 | CallStatement ;
 Binding       = ImmutableBinding | "var", ( VarEntry
               | "(", NEWLINE, { VarEntry, NEWLINE }, ")" ) ;
-ImmutableBinding = ( Name | PositionalPattern | RecordPattern ), ":=", Expression
+ImmutableBinding = Name, ":=", Expression
               | Name, Type, ":=", Expression ;
-VarEntry      = (Name, [ Type ] | PositionalPattern | RecordPattern), "=", Expression ;
+VarEntry      = Name, [ Type ], "=", Expression ;
 Assignment    = AssignmentTarget, "=", Expression ;
 AssignmentTarget = Name, { ".", Name | "[", Expression, "]" } ;
 CompoundAssignment = AssignmentTarget, ( "+=" | "-=" | "*=" | "/=" | "%=" ), Expression ;
@@ -178,7 +178,7 @@ IfStatement   = "if", [ Name, ":=" | "var", Name, "=" ], Expression, Block,
                 { "else", "if", [ Name, ":=" | "var", Name, "=" ], Expression, Block },
                 [ "else", Block ] ;
 WhileStatement = "while", Expression, Block ;
-ForStatement  = "for", BindingPattern, "in", Expression, Block ;
+ForStatement  = "for", Name, "in", Expression, Block ;
 MatchExpression = "match", Expression, "{", MatchArm, { MatchArm }, "}" ;
 MatchArm      = (CasePattern | LiteralPattern | "_"), ArmSuite ;
 LiteralPattern = [ "-" ], Number | String | "true" | "false" ;
@@ -188,15 +188,11 @@ CasePattern   = CasePath, [ "(", PayloadNames, ")" ] ;
 CasePath      = Name, [ TypeArguments ], { ".", Name } ;
 PayloadNames  = (Name | "_"), { ",", (Name | "_") }, [ "," ] ;
 
-BindingPattern = Name | PositionalPattern | RecordPattern ;
-PositionalPattern = "[", [ BindingPattern, { ",", BindingPattern }, [ "," ] ], "]" ;
-RecordPattern = "{", RecordEntry, { ",", RecordEntry }, [ "," ], "}" ;
-RecordEntry   = Name, [ ":", BindingPattern ] ;
 ```
 
 - `void expression` runs the expression and drops its result on purpose; `void` alone is the Void value. `CallStatement` accepts a call or match and discards the result, or `call()?` when the success type is `Void` ([propagation](../errors/propagation.md)). Bare names and arithmetic are not statements.
 - Assignment replaces a `var` or record field. `target op= value` means `target = target op (value)`; write the operator and `=` adjacent. The target is mutable storage: a name, field path (`box.inner.count += 1`), list index (`values[i] += 1`), or map entry (`stock[line.sku] -= line.qty`). The index of a compound target is a name, field path or literal, so it is read twice without effect; the store takes a clone of the key and the name stays usable. Calls cannot be assignment targets. `+=` appends text; `-=` on text is an error.
-- Only a simple name takes a type annotation. Positional patterns may be empty; empty record patterns are rejected. `_` discards a binding or match payload and is the wildcard match arm; it cannot be read as a value.
+- Only a simple name takes a type annotation, and there are no destructuring patterns. `_` discards a binding or match payload and is the wildcard match arm; it cannot be read as a value.
 - A block may be written on one line, `if c { return 1 }`, and then holds one statement. A one-line function or method body is written `=>` and holds one expression, which is returned:
 
 <!-- manuscript-example: {"mode":"check"} -->
@@ -227,7 +223,7 @@ var count = 3                    // Module-level var is rejected (use := for con
 fn wrong() Int:
     return 1                        // A block opens with a brace, not a colon.
 fn wrong() Int {
-    (first, second) := pair          // Parentheses are not a binding pattern.
+    [first, second] := pair          // There is no destructuring.
 }
 ```
 

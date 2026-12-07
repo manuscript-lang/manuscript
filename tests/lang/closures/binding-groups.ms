@@ -24,7 +24,8 @@ test "a var group declares mutable locals" {
 
 test "a let group declares immutable locals" {
 	name := "Ada"
-	[first, second] := [1, 2]
+	first := 1
+	second := 2
 	expect_false(not (name == "Ada" and first + second == 3))?
 }
 // expect-exit: 0

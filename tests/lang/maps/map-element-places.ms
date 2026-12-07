@@ -12,7 +12,7 @@ test "a map entry takes a collection mutator in place" {
 	m["a"] = ["x"]
 	m["a"].append("y")
 	m["a"][0] = "z"
-	m["a"] | expect_equal(["z", "y"])?
+	expect_equal(m["a"], ["z", "y"])?
 }
 
 test "a map entry's record fields are assigned and mutated in place" {
@@ -20,8 +20,8 @@ test "a map entry's record fields are assigned and mutated in place" {
 	m["k"] = Pile(1, ["t"])
 	m["k"].n = 7
 	m["k"].tags.append("u")
-	m["k"].n | expect_equal(7)?
-	m["k"].tags | expect_equal(["t", "u"])?
+	expect_equal(m["k"].n, 7)?
+	expect_equal(m["k"].tags, ["t", "u"])?
 }
 
 test "map entries nest with list elements" {
@@ -29,7 +29,7 @@ test "map entries nest with list elements" {
 	g[1] = [[1], [2]]
 	g[1][1].append(3)
 	g[1][0][0] = 9
-	g[1] | expect_equal([[9], [2, 3]])?
+	expect_equal(g[1], [[9], [2, 3]])?
 }
 
 test "changing a missing map entry faults like reading it" {
@@ -39,7 +39,7 @@ test "changing a missing map entry faults like reading it" {
 			m["nope"].append("q")
 		}
 	)?
-	message | expect_contains("map key not found")?
+	expect_contains(message, "map key not found")?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

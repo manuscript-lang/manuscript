@@ -13,7 +13,7 @@ fn run() Result[Void, Error] {
 		Error("filesystem: invalid input", kind: "EINVAL"),
 	)?
 	text := ok_or(
-		read_file(path, max_bytes: 1048576).wait()? | .decode_utf8(),
+		read_file(path, max_bytes: 1048576).wait()?.decode_utf8(),
 		Error("filesystem: invalid data", kind: "EBADMSG"),
 	)?
 	stdout().write(text)?

@@ -52,7 +52,7 @@ fn explicit_wrapped_transfer(log String) Void! {
 }
 
 test "unused eager resource causes close immediately only when owned" {
-	tmp := temporary("unused-cause-") | expect_ok?
+	tmp := expect_ok(temporary("unused-cause-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 	owned(log.clone())?

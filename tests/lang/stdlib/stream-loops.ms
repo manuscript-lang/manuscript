@@ -9,9 +9,7 @@ import (
 
 // Counts up to `stop`, fails once at `fail_at`, and reports where it was when closed.
 type Counter {
-	at Int
-	stop Int
-	fail_at Int
+	at, stop, fail_at Int
 	closes WriteStream[Int]
 }
 
@@ -88,7 +86,7 @@ test "closing the stream inside its loop still closes the source once" {
 }
 
 test "stages pull directly and keep their results" {
-	doubled := collect(from_list([1, 2, 3]) | map(v => v * 2), null)?
+	doubled := collect(map(from_list([1, 2, 3]), v => v * 2), null)?
 	expect_equal(doubled, [2, 4, 6])?
 
 	limited := collect(from_list([1, 2, 3]), 2)

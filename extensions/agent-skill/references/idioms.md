@@ -66,10 +66,7 @@ fn main() Void {
         Order(3, "Sam", 3100, status: Status.Cancelled("out of stock")),
     ]
     open_cents := (
-        orders
-        | .filter(is_open)
-        | .map(o => o.cents)
-        | .sum()
+        orders.filter(is_open).map(o => o.cents).sum()
     )
     spent := spent_by_customer(orders)
     for order in orders {
@@ -506,7 +503,7 @@ fn run_command(var shop Shop, line String) String {
 
 fn main() Void! {
     var shop = Shop(Map[String, Int](), [])
-    text := stdin() | lines | collect(null)?
+    text := collect(lines(stdin()), null)?
     for line in text.filter(l => not l.is_empty()) {
         print(run_command(shop, line))
     }
@@ -602,7 +599,7 @@ fn word_counts(text List[String]) Map[String, Int] {
 }
 
 fn main() Void! {
-    text := stdin() | lines | collect(null)?
+    text := collect(lines(stdin()), null)?
     counts := word_counts(text)
     ranked := counts.entries().sorted((a, b) => b.value.compare(a.value))
     for entry in ranked.take(3) {
@@ -664,7 +661,7 @@ import (
 // ms: allow_effect std.clock.read
 fn count_orders(path String) Int! {
     file := open(path)?
-    rows := collect(file.reader()? | lines)?
+    rows := collect(lines(file.reader()?))?
     if rows.is_empty() {
         return error(Error(f"{path} is empty", kind: "EBADMSG"))
     }

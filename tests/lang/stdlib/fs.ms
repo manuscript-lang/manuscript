@@ -39,30 +39,33 @@ fn expect_fs_error[T](outcome T!, expected Error) Void! {
 }
 
 test "glob queries reuse patterns without changing hidden paths limits or callbacks" {
-	temporary := temporary("manuscript-glob-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-glob-"))?
 	root := temporary.path()
-	create_directory(path: f"{root}/sub", recursive: false) | expect_ok?
+	expect_ok(create_directory(path: f"{root}/sub", recursive: false))?
 	for name in ["a.txt", "b.md", ".hidden.txt", "sub/c.txt"] {
-		write_file(path: f"{root}/{name}", data: "", replace: false).wait() | expect_ok?
+		expect_ok(write_file(path: f"{root}/{name}", data: "", replace: false).wait())?
 	}
 
 	all := GlobOptions(patterns: ["**/*.{txt,md}"])
-	matches := glob(path: root, options: all.clone()) | expect_ok?
-	matches.map(e => e.path.clone()) | expect_equal(["a.txt", "b.md", "sub/c.txt"])?
+	matches := expect_ok(glob(path: root, options: all.clone()))?
+	expect_equal(matches.map(e => e.path.clone()), ["a.txt", "b.md", "sub/c.txt"])?
 	(
-		glob(
-			path: root,
-			options: GlobOptions(
-				patterns: ["**/*.{txt,md}"],
-				max_results: 2,
+		expect_fs_error(
+			glob(
+				path: root,
+				options: GlobOptions(
+					patterns: ["**/*.{txt,md}"],
+					max_results: 2,
+				),
 			),
-		) | expect_fs_error(Error("filesystem: limit exceeded", kind: "EOVERFLOW"))?
+			Error("filesystem: limit exceeded", kind: "EOVERFLOW"),
+		)?
 	)
 	(
-		glob(
-			path: root,
-			options: GlobOptions(patterns: ["{a.txt,[}"]),
-		) | expect_fs_error(Error("filesystem: invalid input", kind: "EINVAL"))?
+		expect_fs_error(
+			glob(path: root, options: GlobOptions(patterns: ["{a.txt,[}"])),
+			Error("filesystem: invalid input", kind: "EINVAL"),
+		)?
 	)
 
 	options := GlobOptions(patterns: ["*.txt"], exclude: ["sub/**"])
@@ -77,137 +80,153 @@ test "glob queries reuse patterns without changing hidden paths limits or callba
 			)
 		)?
 	)
-	entries.length() | expect_equal(1)?
-	entries[0].path | expect_equal("a.txt")?
-	options.patterns | expect_equal(["*.txt"])?
+	expect_equal(entries.length(), 1)?
+	expect_equal(entries[0].path, "a.txt")?
+	expect_equal(options.patterns, ["*.txt"])?
 }
 
 test "ordinary filesystem misuse retains typed cases" {
-	temporary := temporary("manuscript-errors-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-errors-"))?
 	directory := f"{temporary.path()}/directory"
 	file := f"{temporary.path()}/file"
-	_created := create_directory(path: directory, recursive: false) | expect_ok?
+	_created := expect_ok(create_directory(path: directory, recursive: false))?
 	_child := (
-		write_file(path: f"{directory}/child", data: "x", replace: false).wait()
-		| expect_ok?
+		expect_ok(
+			write_file(
+				path: f"{directory}/child",
+				data: "x",
+				replace: false,
+			).wait()
+		)?
 	)
-	_written := write_file(path: file, data: "abc", replace: false).wait() | expect_ok?
+	_written := expect_ok(write_file(path: file, data: "abc", replace: false).wait())?
 	(
-		remove(path: directory, recursive: false) | expect_fs_error(
-			Error("filesystem: directory not empty", kind: "ENOTEMPTY")
+		expect_fs_error(
+			remove(path: directory, recursive: false),
+			Error("filesystem: directory not empty", kind: "ENOTEMPTY"),
 		)?
 	)
 	(
-		list(path: file) | expect_fs_error(
-			Error("filesystem: invalid input", kind: "EINVAL")
+		expect_fs_error(
+			list(path: file),
+			Error("filesystem: invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
-		read_file(path: directory).wait() | expect_fs_error(
-			Error("filesystem: invalid input", kind: "EINVAL")
+		expect_fs_error(
+			read_file(path: directory).wait(),
+			Error("filesystem: invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
-		create_directory(path: file, recursive: false) | expect_fs_error(
-			Error("filesystem: already exists", kind: "EEXIST")
+		expect_fs_error(
+			create_directory(path: file, recursive: false),
+			Error("filesystem: already exists", kind: "EEXIST"),
 		)?
 	)
 
-	var reader = open(file, OpenMode.Read, OpenOptions(permissions: 384)) | expect_ok?
-	reader.write("x") | expect_fs_error(Error("I/O: invalid input", kind: "EINVAL"))?
+	var reader = expect_ok(open(file, OpenMode.Read, OpenOptions(permissions: 384)))?
+	expect_fs_error(reader.write("x"), Error("I/O: invalid input", kind: "EINVAL"))?
 	(
-		reader.seek(offset: -1, origin: Seek.Start)
-		| expect_fs_error(Error("filesystem: invalid input", kind: "EINVAL"))?
+		expect_fs_error(
+			reader.seek(offset: -1, origin: Seek.Start),
+			Error("filesystem: invalid input", kind: "EINVAL"),
+		)?
 	)
 	reader.close()?
 
-	writer := open(file, OpenMode.Append, OpenOptions(permissions: 384)) | expect_ok?
-	writer.read(1) | expect_fs_error(Error("I/O: invalid input", kind: "EINVAL"))?
+	writer := expect_ok(open(file, OpenMode.Append, OpenOptions(permissions: 384)))?
+	expect_fs_error(writer.read(1), Error("I/O: invalid input", kind: "EINVAL"))?
 	(
-		writer.read_file()
-		| expect_fs_error(Error("filesystem: invalid input", kind: "EINVAL"))?
+		expect_fs_error(
+			writer.read_file(),
+			Error("filesystem: invalid input", kind: "EINVAL"),
+		)?
 	)
 }
 
 test "filesystem scoped temporary directories and bounded file reads" {
 	var directory = ""
-	var temporary = temporary("manuscript-stdlib-") | expect_ok?
+	var temporary = expect_ok(temporary("manuscript-stdlib-"))?
 	directory = temporary.path()
 
 	path := f"{directory}/data.txt"
 	_written := (
-		write_file(path: path, data: "hello", replace: false).wait()
-		| expect_ok?
+		expect_ok(write_file(path: path, data: "hello", replace: false).wait())?
 	)
 	(
-		read_file(path: path, max_bytes: 5).wait() | expect_ok? | expect_equal(
-			"hello".to_bytes()
+		expect_equal(
+			expect_ok(read_file(path: path, max_bytes: 5).wait())?,
+			"hello".to_bytes(),
 		)?
 	)
 	(
-		read_file(path: path, max_bytes: 4).wait() | expect_fs_error(
-			Error("filesystem: limit exceeded", kind: "EOVERFLOW")
+		expect_fs_error(
+			read_file(path: path, max_bytes: 4).wait(),
+			Error("filesystem: limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(
-		write_file(
-			path: path,
-			data: "changed",
-			replace: false,
-		).wait() | expect_fs_error(Error("filesystem: already exists", kind: "EEXIST"))?
+		expect_fs_error(
+			write_file(path: path, data: "changed", replace: false).wait(),
+			Error("filesystem: already exists", kind: "EEXIST"),
+		)?
 	)
-	(stat(path: path) | expect_ok?).size | expect_equal(5)?
-	(list(path: directory) | expect_ok?).length() | expect_equal(1)?
+	expect_equal((expect_ok(stat(path: path))?).size, 5)?
+	expect_equal((expect_ok(list(path: directory))?).length(), 1)?
 
-	opened := open(path, OpenMode.Read) | expect_ok?
-	var input = opened.reader() | expect_ok?
+	opened := expect_ok(open(path, OpenMode.Read))?
+	var input = expect_ok(opened.reader())?
 	(
-		((input.next() | expect_ok?) or panic("called get() on null"))
-		| expect_equal("hello".to_bytes())?
+		expect_equal(
+			(expect_ok(input.next())?) or panic("called get() on null"),
+			"hello".to_bytes(),
+		)?
 	)
 	temporary.close()?
 	(
-		stat(path: directory) | expect_fs_error(
-			Error("filesystem: file or directory not found", kind: "ENOENT")
+		expect_fs_error(
+			stat(path: directory),
+			Error("filesystem: file or directory not found", kind: "ENOENT"),
 		)?
 	)
 }
 
 test "file handles positional I/O stream adapters and closed errors" {
-	temporary := temporary("manuscript-handles-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-handles-"))?
 	path := f"{temporary.path()}/data.txt"
 	_written := (
-		write_file(path: path, data: "abcdef", replace: false).wait()
-		| expect_ok?
-	)
-	var handle = (
-		open(
-			path,
-			OpenMode.ReadWrite,
-			OpenOptions(permissions: 384),
-		) | expect_ok?
-	)
-	(
-		handle.read_at(offset: 2, max_bytes: 2) | expect_ok? | expect_equal(
-			"cd".to_bytes()
+		expect_ok(
+			write_file(path: path, data: "abcdef", replace: false).wait()
 		)?
 	)
-	handle.write_at(offset: 1, data: "XY") | expect_ok?
+	var handle = (
+		expect_ok(
+			open(path, OpenMode.ReadWrite, OpenOptions(permissions: 384))
+		)?
+	)
+	(
+		expect_equal(
+			expect_ok(handle.read_at(offset: 2, max_bytes: 2))?,
+			"cd".to_bytes(),
+		)?
+	)
+	expect_ok(handle.write_at(offset: 1, data: "XY"))?
 
-	_resized := handle.truncate(4) | expect_ok?
-	(handle.stat() | expect_ok?).size | expect_equal(4)?
+	_resized := expect_ok(handle.truncate(4))?
+	expect_equal((expect_ok(handle.stat())?).size, 4)?
 
-	_sought := handle.seek(offset: 0, origin: Seek.Start) | expect_ok?
-	contents := read_all(input: handle.reader()?, max_bytes: null) | expect_ok?
-	contents | expect_equal("aXYd".to_bytes())?
+	_sought := expect_ok(handle.seek(offset: 0, origin: Seek.Start))?
+	contents := expect_ok(read_all(input: handle.reader()?, max_bytes: null))?
+	expect_equal(contents, "aXYd".to_bytes())?
 	handle.close()?
 }
 
 test "empty paths are rejected instead of resolving to the working directory" {
 	invalid Void! := error(cause: Error("filesystem: invalid input", kind: "EINVAL"))
-	remove(path: "", recursive: true) | expect_equal(invalid)?
-	create_directory(path: "", recursive: true) | expect_equal(invalid)?
-	write_file(path: "", data: "x", replace: true).wait() | expect_equal(invalid)?
+	expect_equal(remove(path: "", recursive: true), invalid)?
+	expect_equal(create_directory(path: "", recursive: true), invalid)?
+	expect_equal(write_file(path: "", data: "x", replace: true).wait(), invalid)?
 
 	match stat(path: "") {
 		ok(_) => return fail("stat empty path")
@@ -218,7 +237,7 @@ test "empty paths are rejected instead of resolving to the working directory" {
 }
 
 test "rename and copy failures name source and destination" {
-	temporary := temporary("manuscript-pair-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-pair-"))?
 	root := temporary.path()
 	from := f"{root}/missing"
 	to := f"{root}/target"
@@ -226,12 +245,12 @@ test "rename and copy failures name source and destination" {
 
 	match rename(from, to) {
 		ok(_) => return fail("rename of a missing file succeeded")
-		error(cause) => cause.message | expect_equal(expected)?
+		error(cause) => expect_equal(cause.message, expected)?
 	}
 
 	match copy(from, to) {
 		ok(_) => return fail("copy of a missing file succeeded")
-		error(cause) => cause.message | expect_equal(expected)?
+		error(cause) => expect_equal(cause.message, expected)?
 	}
 }
 // expect-exit: 0

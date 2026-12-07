@@ -42,7 +42,7 @@ Run it next to an `orders.csv` file containing a header and two rows. With an em
 - `open` returns a file handle. Binding it with `file := ...` is all it takes: the handle closes when `count_orders` returns, on the normal path and on every `?` or `return error(...)` before it.
 - If `open` itself fails, there is nothing to close and the error goes to the caller.
 - Cancellation and runtime faults close it as well. You cannot forget a close by returning early.
-- `file.reader()? | lines` pipes the byte stream into `lines` (`|` passes the left value into the next step), and `collect` reads the lines into a list.
+- `lines(file.reader()?)` turns the byte stream into lines, and `collect` reads the lines into a list.
 - Scopes nest. Inner resources close before outer ones, and in one scope the last declared closes first.
 
 ## When you need to close early

@@ -12,8 +12,7 @@ import (
 // Hands out the chunks in order, then ends.
 type Chunks {
 	data Bytes
-	size Int
-	at Int
+	size, at Int
 }
 
 fn var Chunks.next() Bytes?! {
@@ -104,10 +103,10 @@ test "large fragmented records preserve rows and exact record budgets" {
 	}
 
 	(
-		from_list(chunks)
-		| csv_rows
-		| collect(null)?
-		| expect_equal([["a", "é"], ["b", "c"], ["last", "row"]])?
+		expect_equal(
+			collect(csv_rows(from_list(chunks)), null)?,
+			[["a", "é"], ["b", "c"], ["last", "row"]],
+		)?
 	)
 }
 
@@ -135,7 +134,7 @@ test "empty CSV streams reject invalid options" {
 		}
 
 		empty_chunks := from_list(["".to_bytes(), "".to_bytes()])
-		expect_equal(empty_chunks | csv_rows(options.clone()) | collect(null), invalid)?
+		expect_equal(collect(csv_rows(empty_chunks, options.clone()), null), invalid)?
 	}
 
 	no_rows List[List[String]] := []
@@ -146,7 +145,7 @@ test "empty CSV streams reject invalid options" {
 	)?
 
 	empty_chunks := from_list(["".to_bytes(), "".to_bytes()])
-	(empty_chunks | csv_rows | collect(null)? | expect_equal(no_rows)?)
+	(expect_equal(collect(csv_rows(empty_chunks), null)?, no_rows)?)
 }
 
 test "an unterminated quote is InvalidData at the end" {

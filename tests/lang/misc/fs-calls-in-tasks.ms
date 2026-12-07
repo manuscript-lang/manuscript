@@ -16,7 +16,7 @@ import (
 
 // With several tasks alive, file-system calls run on the blocking pool; the results
 // must match the single-task behaviour.
-fn churn(root String, name String) Int {
+fn churn(root, name String) Int {
 	dir := f"{root}/{name}"
 	made := create_directory(dir)
 	if made.is_error() { print(f"create_directory: {made.err()}") }
@@ -47,11 +47,11 @@ test "file-system calls from concurrent tasks" {
 	second := root.clone()
 	a := promise(() => ok(churn(first.clone(), "one")))
 	b := promise(() => ok(churn(second.clone(), "two")))
-	a.wait()? | expect_equal(2)?
-	b.wait()? | expect_equal(2)?
+	expect_equal(a.wait()?, 2)?
+	expect_equal(b.wait()?, 2)?
 
 	text := read_file(f"{root}/one/c.txt").wait()?
-	text | expect_equal("one!".to_bytes())?
+	expect_equal(text, "one!".to_bytes())?
 
 	_gone := remove(root, true)
 }

@@ -86,6 +86,7 @@ import (
 	MOP_BIT_SSHR,
 	MOP_BIT_USHR,
 	MOP_BIT_XOR,
+	MOP_BLOCK_PARAM,
 	MOP_BOX_COPY_DEEP,
 	MOP_BOX_COPY_SHALLOW,
 	MOP_BOX_FREE,
@@ -236,6 +237,8 @@ import (
 	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
+	block_param_count,
+	edge_args_of,
 	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop,
@@ -243,7 +246,8 @@ import (
 	mir_is_result,
 	mir_result_err,
 	mir_result_ok,
-	mir_scope_of from "@mir/mir.ms",
+	mir_scope_of,
+	term_targets from "@mir/mir.ms",
 	enum_needs_drop,
 	struct_field_unowned,
 	struct_needs_drop,
@@ -3182,13 +3186,58 @@ fn emit_closure_arith_op(
 
 		lines.append(f"ok{id}:")
 
-		uns := is_unsigned(ty)
-		inst := if op == MOP_DIV_CHK {
-			if uns { "udiv" } else { "sdiv" }
-		} else {
-			if uns { "urem" } else { "srem" }
+		if is_unsigned(ty) {
+			inst := if op == MOP_DIV_CHK { "udiv" } else { "urem" }
+			lines.append(f"  %v{id} = {inst} {ity} %v{a}, %v{b}")
+			return true
 		}
-		lines.append(f"  %v{id} = {inst} {ity} %v{a}, %v{b}")
+
+		// A signed divisor of -1 needs care: `MIN / -1` does not fit and `MIN % -1`
+		// traps in the hardware, though the remainder is defined as 0.
+		lines.append(f"  %m1_{id} = icmp eq {ity} %v{b}, -1")
+
+		if op == MOP_MOD_CHK {
+			lines.append(f"  %rd_{id} = select i1 %m1_{id}, {ity} 1, {ity} %v{b}")
+			lines.append(f"  %rr_{id} = srem {ity} %v{a}, %rd_{id}")
+			lines.append(f"  %v{id} = select i1 %m1_{id}, {ity} 0, {ity} %rr_{id}")
+			return true
+		}
+
+		bits := int_bits(ty)
+		min_v := if bits == 64 {
+			"-9223372036854775808"
+		} else if bits == 32 {
+			"-2147483648"
+		} else if bits == 16 {
+			"-32768"
+		} else {
+			"-128"
+		}
+		lines.append(f"  %mn_{id} = icmp eq {ity} %v{a}, {min_v}")
+		lines.append(f"  %ov_{id} = and i1 %m1_{id}, %mn_{id}")
+		lines.append(f"  br i1 %ov_{id}, label %ovf{id}, label %dv{id}")
+		lines.append(f"ovf{id}:")
+
+		if module.uses_runtime {
+			if bits == 64 {
+				lines.append(f"  %wa_{id} = add i64 %v{a}, 0")
+				lines.append(f"  %wb_{id} = add i64 %v{b}, 0")
+			} else {
+				lines.append(f"  %wa_{id} = sext {ity} %v{a} to i64")
+				lines.append(f"  %wb_{id} = sext {ity} %v{b} to i64")
+			}
+
+			lines.append(
+				f"  notail call void @msrt_post_div_overflow(i64 %wa_{id}, i64 %wb_{id}) nomerge"
+			)
+			lines.append(leave_text(ctx, module, f))
+		} else {
+			lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+			lines.append("  unreachable")
+		}
+
+		lines.append(f"dv{id}:")
+		lines.append(f"  %v{id} = sdiv {ity} %v{a}, %v{b}")
 		return true
 	}
 
@@ -3877,6 +3926,80 @@ fn find_concrete_method(module MirModule, name String) Int {
 
 // Every `alloca` of a function body moves to its entry block, where LLVM can promote
 // it to a register and where a loop does not grow the stack with each pass.
+// The label the next instruction of the function goes under: a block can be several
+// LLVM blocks, and an edge leaves from the last of them.
+fn current_label(lines List[String], b_idx Int) String {
+	var k = lines.length() - 1
+
+	while k >= 0 {
+		ln := lines[k]
+		is_label := ln.ends_with(":")
+		indented := ln.starts_with(" ")
+		if is_label and not indented {
+			return ln.slice(0, ln.length() - 1)
+		}
+
+		k -= 1
+	}
+
+	return f"bb{b_idx}"
+}
+
+// Records what the edges of terminator `term` pass, each as `[ %v, %label ]` for the
+// target's phi.
+fn note_edges(
+	f MirFunc,
+	term UInt32,
+	label String,
+	var incoming List[List[List[String]]],
+) Void {
+	targets := term_targets(f, term)
+
+	for e in 0..targets.length() {
+		t := targets[e].to_int()
+		args := edge_args_of(f, term, e)
+
+		for k in 0..args.length() {
+			while incoming[t].length() <= k {
+				incoming[t].append(List[String]())
+			}
+			incoming[t][k].append(f"[ %v{args[k]}, %{label} ]")
+		}
+	}
+}
+
+// The `phi` of every block parameter, at the head of its block. A parameter nothing
+// reaches is poison.
+fn emit_phis(
+	ctx EmitCtx,
+	module MirModule,
+	f MirFunc,
+	phi_at List[Int],
+	incoming List[List[List[String]]],
+	var lines List[String],
+) Void {
+	var b_idx = f.blocks.length() - 1
+
+	while b_idx >= 0 {
+		n := block_param_count(f, b_idx.to_uint32() or 0)
+
+		for k_rev in 0..n {
+			k := n - 1 - k_rev
+			id := f.blocks[b_idx].insts[k]
+			ty := llvm_ty_ctx(ctx, module, f.tys[id.to_int()])
+			edges := if k < incoming[b_idx].length() { incoming[b_idx][k].clone() } else { [] }
+			text := if edges.is_empty() {
+				f"  %v{id} = freeze {ty} poison"
+			} else {
+				f"  %v{id} = phi {ty} {edges.join(", ")}"
+			}
+			lines.insert(phi_at[b_idx], text)
+		}
+
+		b_idx -= 1
+	}
+}
+
 fn hoist_allocas(var lines List[String], at, from Int) Void {
 	n := lines.length()
 	var alloca_idx = List[Int]()
@@ -4610,9 +4733,15 @@ fn emit_func_with_dbg(
 	body_from := lines.length()
 	in_adapter := is_trace_hidden_adapter(f.name)
 
+	// Where each block's `phi` lines go, and the values each edge brings to the block's
+	// parameters as `[ %v, %label ]`, by block and parameter.
+	var phi_at = [0].repeated(f.blocks.length())
+	var incoming = (0..f.blocks.length()).map(_i => List[List[String]]())
+
 	for b_idx in 0..f.blocks.length() {
 		blk := f.blocks[b_idx]
 		lines.append(f"bb{b_idx}:")
+		phi_at[b_idx] = lines.length()
 
 		var last_loc_file UInt32 = 4294967295
 		var last_loc_line = -1
@@ -4620,6 +4749,8 @@ fn emit_func_with_dbg(
 
 		for ii in 0..blk.insts.length() {
 			id := blk.insts[ii]
+			if f.ops[id.to_int()] == MOP_BLOCK_PARAM { continue }
+
 			next_is_unwind := (
 				ii + 1 < blk.insts.length()
 				and f.ops[blk.insts[ii + 1].to_int()] == MOP_UNWINDING
@@ -4781,6 +4912,9 @@ fn emit_func_with_dbg(
 
 		t := blk.term.to_int()
 		top := f.ops[t]
+		if top == MOP_JMP or top == MOP_BRIF {
+			note_edges(f, blk.term, current_label(lines, b_idx), incoming)
+		}
 
 		if top == MOP_JMP {
 			lines.append(f"  br label %bb{f.a[t]}")
@@ -4811,6 +4945,7 @@ fn emit_func_with_dbg(
 		}
 	}
 
+	emit_phis(ctx, module, f, phi_at, incoming, lines)
 	hoist_allocas(lines, entry_allocas_at, body_from)
 	lines.append("}")
 	lines.append("")
@@ -4848,6 +4983,7 @@ fn emit_llvm_prelude_decls(uses_runtime Bool, var lines List[String]) Void {
 	lines.append("declare void @msrt_post_int_range() noduplicate")
 	lines.append("declare void @msrt_post_index(i64, i64) noduplicate")
 	lines.append("declare void @msrt_post_div_zero() noduplicate")
+	lines.append("declare void @msrt_post_div_overflow(i64, i64) noduplicate")
 	lines.append("declare void @msrt_post_rem_zero() noduplicate")
 	lines.append("declare void @msrt_io_write_stdout_end(ptr, ptr)")
 	lines.append("declare void @msrt_io_write_stderr(ptr)")
@@ -5096,30 +5232,30 @@ fn runtime_declared_set() Map[String, Bool] {
 	for rt_sym in [
 		"exit", "msrt_alloc", "msrt_free", "msrt_start", "msrt_post_int_overflow",
 		"msrt_post_int_range", "msrt_post_index", "msrt_post_div_zero",
-		"msrt_post_rem_zero", "msrt_io_write_stdout_end", "msrt_io_write_stderr",
-		"msrt_int_to_string", "msrt_uint_to_string", "msrt_float_to_string",
-		"msrt_float32_to_string", "msrt_string_concat", "msrt_string_append",
-		"msrt_string_extend", "msrt_string_close", "msrt_string_eq", "msrt_string_hash",
-		"msrt_string_length", "msrt_string_scalar_text", "msrt_string_is_empty",
-		"msrt_string_clone", "msrt_string_contains", "msrt_string_starts_with",
-		"msrt_string_ends_with", "msrt_string_slice", "msrt_string_view",
-		"msrt_string_view_bytes", "msrt_string_to_bytes", "msrt_string_split",
-		"msrt_string_split_view_into", "msrt_string_split_at", "msrt_string_line_at",
-		"msrt_string_replace", "msrt_string_trim", "msrt_string_parse_int",
-		"msrt_string_lines", "msrt_string_scalar_at", "msrt_string_last_index_of",
-		"msrt_string_repeat", "msrt_string_compare", "msrt_string_scalar_length",
-		"msrt_string_index_of", "msrt_string_lower", "msrt_bytes_copy",
-		"msrt_bytes_decode_utf8", "msrt_bytes_index_of_byte", "msrt_bytes_view",
-		"ms_list_extend_grow", "ms_list_reserve", "msrt_list_join_fast",
-		"msrt_list_copy", "msrt_list_extend", "msrt_list_remove",
-		"msrt_list_remove_take", "msrt_list_splice", "msrt_list_splice_take",
-		"msrt_list_insert", "msrt_list_repeat", "msrt_list_sort_ints",
-		"msrt_list_sort_in_place", "msrt_map_add", "msrt_map_add_take", "msrt_map_get",
-		"msrt_map_contains", "msrt_map_clear", "msrt_map_clear_take", "msrt_map_remove",
-		"msrt_map_remove_take", "msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys",
-		"msrt_map_values", "msrt_string_free", "msrt_bytes_drop", "msrt_list_drop",
-		"msrt_list_free_raw", "msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy",
-		"msrt_slot_drop"
+		"msrt_post_div_overflow", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
+		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_uint_to_string",
+		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
+		"msrt_string_append", "msrt_string_extend", "msrt_string_close",
+		"msrt_string_eq", "msrt_string_hash", "msrt_string_length",
+		"msrt_string_scalar_text", "msrt_string_is_empty", "msrt_string_clone",
+		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
+		"msrt_string_slice", "msrt_string_view", "msrt_string_view_bytes",
+		"msrt_string_to_bytes", "msrt_string_split", "msrt_string_split_view_into",
+		"msrt_string_split_at", "msrt_string_line_at", "msrt_string_replace",
+		"msrt_string_trim", "msrt_string_parse_int", "msrt_string_lines",
+		"msrt_string_scalar_at", "msrt_string_last_index_of", "msrt_string_repeat",
+		"msrt_string_compare", "msrt_string_scalar_length", "msrt_string_index_of",
+		"msrt_string_lower", "msrt_bytes_copy", "msrt_bytes_decode_utf8",
+		"msrt_bytes_index_of_byte", "msrt_bytes_view", "ms_list_extend_grow",
+		"ms_list_reserve", "msrt_list_join_fast", "msrt_list_copy", "msrt_list_extend",
+		"msrt_list_remove", "msrt_list_remove_take", "msrt_list_splice",
+		"msrt_list_splice_take", "msrt_list_insert", "msrt_list_repeat",
+		"msrt_list_sort_ints", "msrt_list_sort_in_place", "msrt_map_add",
+		"msrt_map_add_take", "msrt_map_get", "msrt_map_contains", "msrt_map_clear",
+		"msrt_map_clear_take", "msrt_map_remove", "msrt_map_remove_take",
+		"msrt_map_get_ptr", "msrt_map_copy", "msrt_map_keys", "msrt_map_values",
+		"msrt_string_free", "msrt_bytes_drop", "msrt_list_drop", "msrt_list_free_raw",
+		"msrt_map_drop", "msrt_obj_drop", "msrt_slot_copy", "msrt_slot_drop"
 	] {
 		declared[rt_sym] = true
 	}

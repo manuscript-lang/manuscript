@@ -59,39 +59,39 @@ test "pop moves the element out of the list" {
 		if c != null { seen.append(c.read()) }
 	}
 
-	seen | expect_equal([3, 2, 1])?
-	counters.length() | expect_equal(0)?
+	expect_equal(seen, [3, 2, 1])?
+	expect_equal(counters.length(), 0)?
 }
 
 test "get on an owned optional hands the payload over" {
 	taken := maybe(6) or panic("called get() on null")
-	taken.read() | expect_equal(6)?
+	expect_equal(taken.read(), 6)?
 
 	later := maybe(9) or panic("called get() on null")
-	later.read() | expect_equal(9)?
+	expect_equal(later.read(), 9)?
 }
 
 test "get on a borrowed result lends the payload" {
 	r := make(7)
-	(not r.is_error() and r.get().read() == 7) | expect_true?
-	r.get().read() | expect_equal(7)?
+	expect_true(not r.is_error() and r.get().read() == 7)?
+	expect_equal(r.get().read(), 7)?
 }
 
 test "a native lend beside a none path still lends" {
 	slots List[Counter?] := [counter(8), null]
 	ring := Ring(slots: slots, size: 2)
 	c := ring.at(0)
-	if c != null { c.read() | expect_equal(8)? }
-	(ring.at(1) == null) | expect_true?
-	(ring.at(5) == null) | expect_true?
+	if c != null { expect_equal(c.read(), 8)? }
+	expect_true(ring.at(1) == null)?
+	expect_true(ring.at(5) == null)?
 }
 
 test "a function value with defaults passes a supplied argument through" {
 	alias := total
 	counters := [counter(1), counter(2)]
-	alias(counters) | expect_equal(3)?
-	alias(counters, 10) | expect_equal(30)?
-	counters.length() | expect_equal(2)?
+	expect_equal(alias(counters), 3)?
+	expect_equal(alias(counters, 10), 30)?
+	expect_equal(counters.length(), 2)?
 }
 // expect-exit: 0
 // expect-tests: passed=5 failed=0

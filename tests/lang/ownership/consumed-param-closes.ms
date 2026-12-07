@@ -28,26 +28,26 @@ fn keep_if(move d Door, keep Bool) Door? {
 }
 
 test "a parameter the callee drops on some path is closed there" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	kept := keep_if(Door(1, log.clone()), true)
-	logged(log.clone()) | expect_equal("")?
+	expect_equal(logged(log.clone()), "")?
 
 	dropped := keep_if(Door(2, log.clone()), false)
-	logged(log.clone()) | expect_equal("2,")?
+	expect_equal(logged(log.clone()), "2,")?
 	if (kept != null) and (dropped == null) {
-		logged(log.clone()) | expect_equal("2,")?
+		expect_equal(logged(log.clone()), "2,")?
 	}
 }
 
 test "a bound resource passed to such a callee closes once" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	door := Door(3, log.clone())
 	dropped := keep_if(door, false)
-	logged(log.clone()) | expect_equal("3,")?
+	expect_equal(logged(log.clone()), "3,")?
 	if dropped == null {
-		logged(log.clone()) | expect_equal("3,")?
+		expect_equal(logged(log.clone()), "3,")?
 	}
 }
 // expect-exit: 0

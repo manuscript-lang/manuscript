@@ -3,9 +3,9 @@
 // A resource field moves out of a record the callee owns: the new owner closes it, and
 // the record closes the other fields (last declared first), on every path. A
 // destructured temporary closes the parts it does not bind. A record of plain resources
-// (nothing to drop) closes its other fields the same way, whether a parameter or a local,
-// and on each path only the fields that path did not hand on, also when a narrowed
-// nullable of the record hands a field on.
+// (nothing to drop) closes its other fields the same way, whether a parameter or a
+// local, and on each path only the fields that path did not hand on, also when a
+// narrowed nullable of the record hands a field on.
 import stdout from "@std/io/io.ms"
 
 type Door {
@@ -17,8 +17,7 @@ fn move Door.close() Void! {
 }
 
 type Room {
-	first Door
-	second Door
+	first, second Door
 }
 
 type Gate {
@@ -30,8 +29,7 @@ fn move Gate.close() Void! {
 }
 
 type Yard {
-	front Gate
-	back Gate
+	front, back Gate
 }
 
 fn pick(move y Yard) Gate {
@@ -65,6 +63,7 @@ fn narrowed() Gate {
 	if y != null {
 		return y.front
 	}
+
 	return Gate(0)
 }
 
@@ -83,7 +82,8 @@ fn branch(move r Room, flag Bool) List[Door] {
 }
 
 fn temporary() Void {
-	{first: kept} := Room(Door("t1"), Door("t2"))
+	room := Room(Door("t1"), Door("t2"))
+	kept := room.first
 	void kept.name
 }
 
@@ -92,6 +92,7 @@ fn main() Void {
 	_b := branch(Room(Door("b1"), Door("b2")), true)
 	_c := branch(Room(Door("c1"), Door("c2")), false)
 	temporary()
+
 	_d := pick(Yard(Gate(1), Gate(2)))
 	_e := local()
 	_f := swapped()

@@ -55,27 +55,27 @@ fn hand_on(log String) Door? {
 }
 
 test "a payload moved out of the arm is not closed by the match" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	kept := hand_on(log.clone())
-	logged(log.clone()) | expect_equal("")?
+	expect_equal(logged(log.clone()), "")?
 	if kept != null {
-		logged(log.clone()) | expect_equal("")?
+		expect_equal(logged(log.clone()), "")?
 	}
 }
 
 test "return from an arm closes the temporary scrutinee once" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
-	early(log.clone()) | expect_equal(10)?
-	logged(log.clone()) | expect_equal("1,")?
+	expect_equal(early(log.clone()), 10)?
+	expect_equal(logged(log.clone()), "1,")?
 }
 
 test "falling out of the match closes it once" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
-	late(log.clone()) | expect_equal(2)?
-	logged(log.clone()) | expect_equal("2,")?
+	expect_equal(late(log.clone()), 2)?
+	expect_equal(logged(log.clone()), "2,")?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

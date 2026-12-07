@@ -43,17 +43,17 @@ fn until_two(log String) Int {
 }
 
 test "return out of an owned loop closes every element once" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
-	first_even(log.clone()) | expect_equal(2)?
-	logged(log.clone()) | expect_equal("1,2,3,")?
+	expect_equal(first_even(log.clone()), 2)?
+	expect_equal(logged(log.clone()), "1,2,3,")?
 }
 
 test "break closes the elements it never reached" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
-	until_two(log.clone()) | expect_equal(3)?
-	logged(log.clone()) | expect_equal("1,2,3,")?
+	expect_equal(until_two(log.clone()), 3)?
+	expect_equal(logged(log.clone()), "1,2,3,")?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

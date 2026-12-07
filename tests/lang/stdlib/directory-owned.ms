@@ -14,7 +14,7 @@ fn leaves_a_temporary() String! {
 }
 
 test "a temporary directory binding is removed when its scope ends" {
-	path := leaves_a_temporary() | expect_ok?
+	path := expect_ok(leaves_a_temporary())?
 	expect_false(stat(path).is_ok())?
 }
 
@@ -33,15 +33,11 @@ fn counts_entries(path String) Int! {
 }
 
 test "a directory cursor reads its children and closes at scope end" {
-	temporary := temporary("manuscript-owned-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-owned-"))?
 	path := temporary.path()
 	expect_true(write_file(f"{path}/a.txt", "x", true).wait().is_ok())?
 	expect_true(write_file(f"{path}/b.txt", "y", true).wait().is_ok())?
-	(
-		counts_entries(path)
-		| expect_ok?
-		| expect_equal(2)?
-	)
+	(expect_equal(expect_ok(counts_entries(path))?, 2)?)
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

@@ -37,25 +37,21 @@ fn exercise(path String) Void! {
 	)?
 
 	info := common_result(result: stat(path: path))?
-	info.size | expect_equal(5)?
-	(not info.is_directory()) | expect_true?
+	expect_equal(info.size, 5)?
+	expect_true(not info.is_directory())?
 
 	bytes := common_result(result: random_bytes(count: 16))?
-	bytes.length() | expect_equal(16)?
+	expect_equal(bytes.length(), 16)?
 
 	identifier := common_result(result: uuid_v4())?
-	identifier.length() | expect_equal(36)?
+	expect_equal(identifier.length(), 36)?
 
 	random := common_result(result: secure_int(min: -2, max_exclusive: 3))?
-	(random >= -2 and random < 3) | expect_true?
+	expect_true(random >= -2 and random < 3)?
 
 	now := now()
-	(
-		(
-			common_result(result: parse_timestamp(text: now.to_string()))?
-		) | expect_equal(now)?
-	)
-	(system_info().cpu_count > 0) | expect_true?
+	(expect_equal(common_result(result: parse_timestamp(text: now.to_string()))?, now)?)
+	expect_true(system_info().cpu_count > 0)?
 
 	var file = common_result(
 		result: open(path, OpenMode.ReadWrite, OpenOptions(permissions: 384))
@@ -71,7 +67,7 @@ fn exercise(path String) Void! {
 
 	_synced := common_result(result: file.sync())?
 	_resized := common_result(result: file.truncate(size: 3))?
-	(common_result(result: file.stat())?).size | expect_equal(3)?
+	expect_equal((common_result(result: file.stat())?).size, 3)?
 	file.close()?
 
 	var watcher = common_result(
@@ -87,7 +83,7 @@ fn exercise(path String) Void! {
 	)?
 	_appended := common_result(result: append_file(path: path, data: "!").wait())?
 	events := watcher.next()?
-	(events != null) | expect_true?
+	expect_true(events != null)?
 	watcher.close()?
 
 	paths := posix()
@@ -103,13 +99,13 @@ fn exercise(path String) Void! {
 	)?
 
 	windows := windows()
-	windows.parse("C:/work/file.txt").extension | expect_equal(".txt")?
+	expect_equal(windows.parse("C:/work/file.txt").extension, ".txt")?
 
 	process_info := common_result(result: process_info())?
-	(process_info.pid > 0) | expect_true?
+	expect_true(process_info.pid > 0)?
 
 	memory := common_result(result: memory_usage())?
-	(memory.heap_system > 0) | expect_true?
+	expect_true(memory.heap_system > 0)?
 
 	_removed := common_result(result: remove(path: path, recursive: false))?
 }

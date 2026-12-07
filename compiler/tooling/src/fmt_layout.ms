@@ -10,7 +10,6 @@ import (
 	is_suite_expr from "./fmt_layout_base.ms",
 	lay_group, lay_group_following, lay_is_import_clauses from "./fmt_render.ms",
 	fmt_token_space from "./fmt_spacing.ms",
-	FMT_FLOW_WIDTH,
 	FMT_WIDTH,
 	FTK_BLOCK_CLOSE,
 	FTK_BLOCK_OPEN,
@@ -54,7 +53,6 @@ import (
 	TK_LPAREN,
 	TK_NEWLINE,
 	TK_OR,
-	TK_PIPE,
 	TK_RETURN,
 	TK_VOID from "@syntax/token.ms",
 )
@@ -72,7 +70,7 @@ type CallSpan {
 }
 
 type WrapScan {
-	end, booleans, dots, operators, pipes Int
+	end, booleans, dots, operators Int
 	calls List[CallSpan]
 	wrappable Bool
 }
@@ -219,8 +217,7 @@ fn group_unwrap_chain(
 		} else if (
 			depth == 0
 			and (
-				k == TK_PIPE
-				or k == TK_AND
+				k == TK_AND
 				or k == TK_OR
 				or is_comparison(k)
 				or is_arith(k)
@@ -249,18 +246,11 @@ fn group_unwrap_chain(
 	}
 }
 
-fn group_scan(
-	tokens List[FmtTok],
-	pairs List[Int?],
-	start,
-	limit Int,
-	var inserts List[InsertOp],
-) WrapScan {
+fn group_scan(tokens List[FmtTok], pairs List[Int?], start, limit Int) WrapScan {
 	var end = start
 	var booleans = 0
 	var dots = 0
 	var operators = 0
-	var pipes = 0
 	var calls = List[CallSpan]()
 	ntok := tokens.length()
 
@@ -278,32 +268,13 @@ fn group_scan(
 
 		k := tokens[at].kind
 		if is_layout_token(k) {
-			return WrapScan(end, booleans, dots, operators, pipes, calls, false)
+			return WrapScan(end, booleans, dots, operators, calls, false)
 		}
 
 		if k == TK_AND or k == TK_OR {
 			booleans += 1
 		} else if k == TK_DOT {
-			if (
-				pipes > 0
-				and at > start
-				and tokens[at].line != tokens[at - 1].line
-				and tokens[at - 1].kind != TK_PIPE
-			) {
-				inserts.append(
-					InsertOp(
-						tokens[at].lo.to_int(),
-						inserts.length(),
-						false,
-						"| ",
-					)
-				)
-				pipes += 1
-			}
-
 			dots += 1
-		} else if k == TK_PIPE {
-			pipes += 1
 		} else if is_arith(k) or is_comparison(k) {
 			operators += 1
 		}
@@ -311,7 +282,7 @@ fn group_scan(
 		end += 1
 	}
 
-	return WrapScan(end, booleans, dots, operators, pipes, calls, true)
+	return WrapScan(end, booleans, dots, operators, calls, true)
 }
 
 fn group_hugs(tokens List[FmtTok], start, column Int, calls List[CallSpan]) Bool {
@@ -360,13 +331,13 @@ fn group_wrap(
 		return
 	}
 
-	scan := group_scan(tokens, pairs, start, limit, inserts)
+	scan := group_scan(tokens, pairs, start, limit)
 	if not scan.wrappable or scan.end == start {
 		return
 	}
 
 	end := scan.end
-	ops := scan.booleans + scan.operators + scan.pipes
+	ops := scan.booleans + scan.operators
 	flat := group_flat_text(src, tokens, start, end)
 	column := tokens[start].col.to_int() - 1
 	var width = column + fmt_chars(flat)
@@ -375,10 +346,7 @@ fn group_wrap(
 	}
 
 	hugs := ops == 0 and group_hugs(tokens, start, column, scan.calls)
-	should_wrap := (
-		(scan.pipes >= 2 and width > FMT_FLOW_WIDTH)
-		or (width > FMT_WIDTH and not hugs and (ops > 0 or scan.dots >= 2))
-	)
+	should_wrap := (width > FMT_WIDTH and not hugs and (ops > 0 or scan.dots >= 2))
 
 	if should_wrap {
 		inserts.append(

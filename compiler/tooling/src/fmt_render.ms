@@ -8,7 +8,6 @@ import (
 	lay_is_trivia,
 	lay_line_indent,
 	lay_tok_text from "./fmt_layout_base.ms",
-	FMT_FLOW_WIDTH,
 	FMT_WIDTH,
 	FTK_COMMENT,
 	fmt_chars,
@@ -30,7 +29,6 @@ import (
 	TK_NEWLINE,
 	TK_OR,
 	TK_PERCENT,
-	TK_PIPE,
 	TK_PLUS,
 	TK_QUESTION,
 	TK_SLASH,
@@ -38,33 +36,6 @@ import (
 )
 
 // --- Rendering helpers (src/compiler/syntax/format_render.c) ---
-
-type FlowState {
-	has_pipe Bool
-	previous UInt8?
-}
-
-fn flow_step(var state FlowState, node LayNode, last_line UInt32) Bool {
-	joined := (
-		node.tok.kind == TK_DOT
-		and last_line != 0
-		and last_line != node.tok.line
-		and state.has_pipe
-		and state.previous != TK_PIPE
-	)
-
-	if node.group == null and node.tok.kind == TK_COMMA {
-		state.previous = null
-		state.has_pipe = false
-	} else if not is_layout_token(node.tok.kind) and node.tok.kind != FTK_COMMENT {
-		state.previous = node.tok.kind
-		if node.tok.kind == TK_PIPE {
-			state.has_pipe = true
-		}
-	}
-
-	return joined
-}
 
 fn lay_optional_dot(nodes List[LayNode], index Int) Bool {
 	return (
@@ -77,22 +48,17 @@ fn lay_optional_dot(nodes List[LayNode], index Int) Bool {
 fn lay_flat(l Layout, nodes List[LayNode]) String {
 	var parts = List[String]()
 	var has_output = false
-	var last_line UInt32 = 0
-	var flow = FlowState(false, null)
 	var i = 0
 
 	while i < nodes.length() {
 		node := nodes[i]
-		joined := flow_step(flow, node, last_line)
 
 		if lay_is_trivia(node) {
 			i += 1
 			continue
 		}
 
-		if joined {
-			parts.append(" | ")
-		} else if has_output and node.space {
+		if has_output and node.space {
 			parts.append(" ")
 		}
 
@@ -100,12 +66,10 @@ fn lay_flat(l Layout, nodes List[LayNode]) String {
 
 		if gid != null {
 			g := l.groups[gid]
-			last_line = g.close.line
 			parts.append(lay_tok_text(l, g.open))
 			parts.append(lay_flat(l, g.nodes))
 			parts.append(lay_tok_text(l, g.close))
 		} else {
-			last_line = node.tok.line
 			parts.append(lay_tok_text(l, node.tok))
 		}
 
@@ -270,18 +234,17 @@ fn lay_trim_trailing_comma(nodes List[LayNode]) List[LayNode] {
 
 fn lay_precedence(nodes List[LayNode], index Int) Int? {
 	k := nodes[index].tok.kind
-	if k == TK_PIPE { return 0 }
-	if k == TK_OR { return 1 }
-	if k == TK_AND { return 2 }
-	if is_comparison(k) { return 3 }
-	if k == TK_PLUS or k == TK_MINUS { return 4 }
-	if k == TK_STAR or k == TK_SLASH or k == TK_PERCENT { return 5 }
+	if k == TK_OR { return 0 }
+	if k == TK_AND { return 1 }
+	if is_comparison(k) { return 2 }
+	if k == TK_PLUS or k == TK_MINUS { return 3 }
+	if k == TK_STAR or k == TK_SLASH or k == TK_PERCENT { return 4 }
 
 	if k == TK_DOT {
 		if lay_optional_dot(nodes, index) {
 			return null
 		}
-		return 6
+		return 5
 	}
 
 	return null
@@ -294,7 +257,7 @@ type OpPick {
 
 fn lay_layout_operators(nodes List[LayNode]) OpPick {
 	var selected UInt8? = null
-	var level = 7
+	var level = 6
 	var count = 0
 	var i = 0
 
@@ -544,28 +507,7 @@ export fn lay_group(l Layout, gid, indent, column, following Int) String {
 	if picked != null and is_comparison(picked) {
 		breaker = null
 	}
-
-	var pipes = 0
-	var pi = 0
-
-	while pi < nodes.length() {
-		if nodes[pi].group == null and nodes[pi].tok.kind == TK_PIPE {
-			pipes += 1
-		}
-		pi += 1
-	}
-
-	flow := (
-		not g.callee
-		and not g.parameters
-		and g.open.kind == TK_LPAREN
-		and pipes >= 2
-		and column + fmt_chars(flat) > FMT_FLOW_WIDTH
-	)
-	if flow {
-		breaker = TK_PIPE
-	}
-	if flow or lay_has_comment(nodes) {
+	if lay_has_comment(nodes) {
 		force = true
 	}
 
@@ -619,7 +561,6 @@ export fn lay_group(l Layout, gid, indent, column, following Int) String {
 
 	trailing := (
 		comma_separated
-		and not flow
 		and (g.items or g.parameters or g.is_list)
 		and (g.open.kind == TK_LPAREN or g.open.kind == TK_LBRACKET)
 	)
@@ -671,12 +612,10 @@ fn lay_sequence(
 	var pending = false
 	var suite = false
 	var last_line UInt32 = 0
-	var flow = FlowState(false, null)
 	var idx = 0
 
 	while idx < nodes.length() {
 		node := nodes[idx]
-		joined := flow_step(flow, node, last_line)
 
 		if is_layout_token(node.tok.kind) {
 			if node.tok.kind == TK_NEWLINE {
@@ -739,9 +678,6 @@ fn lay_sequence(
 		} else if is_comment {
 			out.append("  ")
 			col += 2
-		} else if joined {
-			out.append(" | ")
-			col += 3
 		} else if node.space {
 			out.append(" ")
 			col += 1

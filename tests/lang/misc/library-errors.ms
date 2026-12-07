@@ -33,11 +33,11 @@ test "library errors carry a kind callers can branch on" {
 			return fail(message: "malformed JSON succeeded")
 		}
 		error(cause) => {
-			describe_error(cause) | expect_equal("malformed input")?
-			cause.message
-				| expect_equal(
-					"JSON: invalid data: line 1, column 2: unexpected end of input"
-				)?
+			expect_equal(describe_error(cause), "malformed input")?
+			expect_equal(
+				cause.message,
+				"JSON: invalid data: line 1, column 2: unexpected end of input",
+			)?
 		}
 	}
 }
@@ -50,8 +50,8 @@ test "propagation with try forwards the same Error" {
 		error(cause) => cause
 	}
 
-	cause.kind | expect_equal("EBADMSG")?
-	cause.message | expect_equal("encoding: invalid data")?
+	expect_equal(cause.kind, "EBADMSG")?
+	expect_equal(cause.message, "encoding: invalid data")?
 }
 
 test "an Error built by hand has a message, a kind and details" {
@@ -60,10 +60,10 @@ test "an Error built by hand has a message, a kind and details" {
 		kind: "EAGAIN",
 		details: {"path": "settings.json", "attempt": "2"},
 	)
-	read.message | expect_equal("read failed")?
-	read.kind | expect_equal("EAGAIN")?
-	read.details["path"] | expect_equal("settings.json")?
-	read.details["attempt"] | expect_equal("2")?
+	expect_equal(read.message, "read failed")?
+	expect_equal(read.kind, "EAGAIN")?
+	expect_equal(read.details["path"], "settings.json")?
+	expect_equal(read.details["attempt"], "2")?
 }
 
 type ReadError {
@@ -87,12 +87,11 @@ test "a domain record is still a legal error value" {
 		}
 		error(cause) => cause
 	}
+
 	(
-		(
-			cause.path != "settings.json"
-			or cause.attempt != 2
-			or not cause.retryable
-		) | expect_false?
+		expect_false(
+			cause.path != "settings.json" or cause.attempt != 2 or not cause.retryable
+		)?
 	)
 }
 
@@ -115,8 +114,8 @@ fn general_read(move cause ReadError) Void! {
 
 test "a domain record converts to Error by an ordinary function" {
 	outcome := general_read(ReadError("a.txt", 1, false))
-	outcome.err().kind | expect_equal("EIO")?
-	outcome.err().details["path"] | expect_equal("a.txt")?
+	expect_equal(outcome.err().kind, "EIO")?
+	expect_equal(outcome.err().details["path"], "a.txt")?
 }
 // expect-exit: 0
 // expect-tests: passed=5 failed=0

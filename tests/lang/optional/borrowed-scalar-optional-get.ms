@@ -25,15 +25,19 @@ fn collection(values List[Marker]) Void {
 
 test "a borrowed scalar nullable getter leaves its owner alive" {
 	(
-		(expect_fault(() => inspect(Marker(1)))?)
-		| expect_contains("borrowed owner remains alive")?
+		expect_contains(
+			expect_fault(() => inspect(Marker(1)))?,
+			"borrowed owner remains alive",
+		)?
 	)
 }
 
 test "a scalar collection lend leaves its owner alive" {
 	(
-		(expect_fault(() => collection([Marker(2)]))?)
-		| expect_contains("collection owner remains alive")?
+		expect_contains(
+			expect_fault(() => collection([Marker(2)]))?,
+			"collection owner remains alive",
+		)?
 	)
 }
 
@@ -49,8 +53,8 @@ fn owned_optional() Void {
 }
 
 test "owned scalar getter results still close their temporary" {
-	(expect_fault(owned_result)?) | expect_contains("resource could not be closed")?
-	(expect_fault(owned_optional)?) | expect_contains("resource could not be closed")?
+	expect_contains(expect_fault(owned_result)?, "resource could not be closed")?
+	expect_contains(expect_fault(owned_optional)?, "resource could not be closed")?
 }
 
 type HeapMarker {
@@ -67,8 +71,10 @@ fn inspect_heap(value HeapMarker?) Void {
 
 test "heap resource nullable getters retain their existing borrow" {
 	(
-		(expect_fault(() => inspect_heap(HeapMarker("heap")))?)
-		| expect_contains("heap owner remains alive")?
+		expect_contains(
+			expect_fault(() => inspect_heap(HeapMarker("heap")))?,
+			"heap owner remains alive",
+		)?
 	)
 }
 
@@ -123,41 +129,52 @@ fn temporary_text() String {
 
 test "an inline last lend leaves its scalar owner alive" {
 	(
-		(expect_fault(() => collection_last([Marker(7)]))?)
-		| expect_contains("last owner remains alive")?
+		expect_contains(
+			expect_fault(() => collection_last([Marker(7)]))?,
+			"last owner remains alive",
+		)?
 	)
 }
 
 test "an inline map lend leaves its scalar owner alive" {
 	(
-		(expect_fault(() => map_entry(make_map()))?)
-		| expect_contains("map owner remains alive")?
+		expect_contains(
+			expect_fault(() => map_entry(make_map()))?,
+			"map owner remains alive",
+		)?
 	)
 }
 
 test "named and inline scalar collection lends keep the same borrow" {
 	(
-		(expect_fault(() => collection_named([Marker(9)]))?)
-		| expect_contains("named owner remains alive")?
+		expect_contains(
+			expect_fault(() => collection_named([Marker(9)]))?,
+			"named owner remains alive",
+		)?
 	)
 }
 
 test "missing collection lends still report nullable get faults" {
 	(
-		(expect_fault(() => collection_missing(List[Marker]()))?)
-		| expect_contains("called get() on null")?
+		expect_contains(
+			expect_fault(() => collection_missing(List[Marker]()))?,
+			"called get() on null",
+		)?
 	)
 	(
-		(
-			expect_fault(() => map_missing(Map[String, Marker]()))?
-		) | expect_contains("called get() on null")?
+		expect_contains(
+			expect_fault(() => map_missing(Map[String, Marker]()))?,
+			"called get() on null",
+		)?
 	)
 }
 
 test "generic inline collection reads lend to their callback" {
 	(
-		(expect_fault(() => generic_collection([Marker(10)]))?)
-		| expect_contains("generic owner remains alive")?
+		expect_contains(
+			expect_fault(() => generic_collection([Marker(10)]))?,
+			"generic owner remains alive",
+		)?
 	)
 }
 
@@ -187,22 +204,28 @@ fn labeled_map_missing(values Map[String, Marker]) Void {
 
 test "a labeled map lend leaves its scalar owner alive" {
 	(
-		(expect_fault(() => labeled_map_entry(make_map()))?)
-		| expect_contains("labeled map owner remains alive")?
+		expect_contains(
+			expect_fault(() => labeled_map_entry(make_map()))?,
+			"labeled map owner remains alive",
+		)?
 	)
 }
 
 test "a labeled map binding leaves its scalar owner alive" {
 	(
-		(expect_fault(() => labeled_map_binding(make_map()))?)
-		| expect_contains("labeled binding owner remains alive")?
+		expect_contains(
+			expect_fault(() => labeled_map_binding(make_map()))?,
+			"labeled binding owner remains alive",
+		)?
 	)
 }
 
 test "a missing labeled map lend still reports the nullable fault" {
 	(
-		(expect_fault(() => labeled_map_missing(make_map()))?)
-		| expect_contains("called get() on null")?
+		expect_contains(
+			expect_fault(() => labeled_map_missing(make_map()))?,
+			"called get() on null",
+		)?
 	)
 }
 
@@ -234,10 +257,7 @@ test "labeled map lends evaluate receiver and key once in order" {
 test "labeled map keys retain their checked conversion" {
 	var values = Map[String?, Int]()
 	values.add("present", 12)
-	expect_equal(
-		values.get(key: "present") or panic("called get() on null"),
-		12,
-	)?
+	expect_equal(values.get(key: "present") or panic("called get() on null"), 12)?
 	expect_equal(values.get(key: "absent") == null, true)?
 	expect_equal(values.length(), 1)?
 }

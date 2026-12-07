@@ -6,14 +6,14 @@ import (
 	expect_contains, expect_equal, expect_fault from "@std/test/test.ms",
 )
 
-fn checked(n Int) Int!Error {
+fn checked(n Int) Int! {
 	if n < 0 {
 		return error(Error("negative"))
 	}
 	return ok(n + 1)
 }
 
-fn wrapped(n Int) Int!Error {
+fn wrapped(n Int) Int! {
 	value := checked(n)?
 	return ok(value)
 }
@@ -71,7 +71,7 @@ fn peer() Int {
 	return sum
 }
 
-fn hidden(n Int) Int!Error {
+fn hidden(n Int) Int! {
 	if n < 0 {
 		return error(
 			Error(
@@ -133,34 +133,38 @@ fn ordered(var visits List[Int]) Int {
 }
 
 test "bounded successful Results preserve both branch budgets" {
-	total(true) | expect_equal(500498)?
-	total(false) | expect_equal(-500502)?
+	expect_equal(total(true), 500498)?
+	expect_equal(total(false), -500502)?
 }
 
 test "Result payload bounds retain intermediate overflow" {
-	(expect_fault(() => _ignored := prefix())?) | expect_contains("Int overflow")?
-	(expect_fault(() => _ignored := peer())?) | expect_contains("Int overflow")?
+	expect_contains(expect_fault(() => _ignored := prefix())?, "Int overflow")?
+	expect_contains(expect_fault(() => _ignored := peer())?, "Int overflow")?
 }
 
 test "Result helper overflow still occurs in the original call" {
 	(
-		(expect_fault(() => _ignored := checked(9223372036854775807))?)
-		| expect_contains("Int overflow")?
+		expect_contains(
+			expect_fault(() => _ignored := checked(9223372036854775807))?,
+			"Int overflow",
+		)?
 	)
 }
 
 test "hidden successful returns in error construction keep checks" {
 	(
-		(expect_fault(() => _ignored := hidden_success())?)
-		| expect_contains("Int overflow")?
+		expect_contains(
+			expect_fault(() => _ignored := hidden_success())?,
+			"Int overflow",
+		)?
 	)
 }
 
 test "Result bounds preserve argument effects and cleanup" {
 	var visits List[Int] = []
-	ordered(visits) | expect_equal(3)?
-	visits | expect_equal([-1, 0, 1])?
-	cleanup(visits) | expect_equal(500498)?
+	expect_equal(ordered(visits), 3)?
+	expect_equal(visits, [-1, 0, 1])?
+	expect_equal(cleanup(visits), 500498)?
 }
 
 fn present[T](hold value T) &T? {

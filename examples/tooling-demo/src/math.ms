@@ -19,5 +19,5 @@ export fn compute(iterations Int) Int {
 }
 
 test "named arguments" {
-	total(first: 10, second: 20, third: 30) | expect_equal(expected: 60)?
+	expect_equal(total(first: 10, second: 20, third: 30), expected: 60)?
 }

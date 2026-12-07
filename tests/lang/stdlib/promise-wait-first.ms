@@ -33,7 +33,7 @@ test "wait_first propagates a deferred promise construction limit" {
 		options: PromiseOptions(timeout: milliseconds(20))
 	)
 	start := monotonic()
-	reason := wait_first([pending]) | expect_error?
+	reason := expect_error(wait_first([pending]))?
 	expect_equal(reason.kind, "ETIMEDOUT")?
 	expect_true(monotonic().difference(start).to_milliseconds() < 2000)?
 }

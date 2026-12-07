@@ -104,18 +104,6 @@ fn fault_plain(move log String) Void {
 	void one.id
 }
 
-fn destructured_record(move log String) Int {
-	holder := Holder(latch(log, 13), 3)
-	{inner: part, tag: n} := holder
-	return part.id + n
-}
-
-fn destructured_list(move log String) Int {
-	xs := [latch(log.clone(), 14), latch(log, 15)]
-	[first, _] := xs
-	return first.id
-}
-
 // A resource that hands out other resources: what it returns is the caller's to close
 // (#2435).
 type Maker {
@@ -159,84 +147,70 @@ fn reassigned(move log String, swap Bool) Int {
 }
 
 test "an explicit close followed by the scope end closes once" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(explicit_then_scope(log.clone())?, 1)?
 	expect_equal(closed(log), "1,")?
 }
 
 test "a holder's part closes in place at the scope end" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(holder_part(log.clone()), 0)?
 	expect_equal(closed(log), "2,")?
 }
 
 test "an optional payload closes in place" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(optional_part(log.clone()), 1)?
 	expect_equal(closed(log), "3,")?
 }
 
 test "list elements close in place, last first" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(list_parts(log.clone()), 2)?
 	expect_equal(closed(log), "5,4,")?
 }
 
 test "a case field closes in place" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(case_part(log.clone()), 6)?
 	expect_equal(closed(log), "6,")?
 }
 
 test "a closure's capture closes when the closure is dropped" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(closure_capture(log.clone()), 7)?
 	expect_equal(closed(log), "7,")?
 }
 
-test "a part a record pattern binds closes at the scope end" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
-	log := f"{temporary.path()}/log"
-	expect_equal(destructured_record(log.clone()), 16)?
-	expect_equal(closed(log), "13,")?
-}
-
-test "a list pattern closes the elements it binds and the ones it drops" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
-	log := f"{temporary.path()}/log"
-	expect_equal(destructured_list(log.clone()), 14)?
-	expect_equal(closed(log), "15,14,")?
-}
-
 test "a resource a method on another resource returns closes at the scope end" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(made_by_resource(log.clone()), 17)?
 	expect_equal(closed(log), "16,")?
 }
 
 test "a resource payload a method on another resource returns closes with its branch" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(found_by_resource(log.clone()), 17)?
 	expect_equal(closed(log), "17,")?
 }
 
 test "map values close in place" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(map_values(log.clone()), 1)?
 	expect_equal(closed(log), "8,")?
 }
 
 test "a fault closes a holder's part from the cleanup stack" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	message := expect_fault(() => fault_through_holder(log.clone()))?
 	expect_equal(message, "holder fault")?
@@ -244,7 +218,7 @@ test "a fault closes a holder's part from the cleanup stack" {
 }
 
 test "a fault closes a plain binding from the cleanup stack" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	message := expect_fault(() => fault_plain(log.clone()))?
 	expect_equal(message, "plain fault")?
@@ -252,17 +226,17 @@ test "a fault closes a plain binding from the cleanup stack" {
 }
 
 test "a reassigned binding closes the replaced value then the final one" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(reassigned(log.clone(), true), 12)?
 	expect_equal(closed(log), "11,12,")?
 }
 
 test "a binding kept to the end closes once" {
-	temporary := temporary("manuscript-close-in-place-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-close-in-place-"))?
 	log := f"{temporary.path()}/log"
 	expect_equal(reassigned(log.clone(), false), 11)?
 	expect_equal(closed(log), "11,")?
 }
 // expect-exit: 0
-// expect-tests: passed=15 failed=0
+// expect-tests: passed=13 failed=0

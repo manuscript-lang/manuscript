@@ -125,7 +125,7 @@ test "increment a visit count" {
 }
 ```
 
-A present `0`, `false`, or empty string still takes the first branch. The binding is one name; destructure inside the block. Prefer `v != null` to a two-arm `match` on a payload name and `null` (**MSL108**).
+A present `0`, `false`, or empty string still takes the first branch. The binding is one name; read its fields inside the block. Prefer `v != null` to a two-arm `match` on a payload name and `null` (**MSL108**).
 
 ## Validating inputs
 

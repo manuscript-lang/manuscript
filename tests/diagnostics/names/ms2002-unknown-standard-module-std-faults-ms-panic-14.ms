@@ -18,8 +18,8 @@ fn discard(value Int) Void {
 }
 
 test "return contracts" {
-	positive(value: 3) | expect_equal(expected: 3)?
-	discard(value: 1) | expect_equal(expected: void)?
+	expect_equal(positive(value: 3), expected: 3)?
+	expect_equal(discard(value: 1), expected: void)?
 }
 // expect-error: MS2002 4:5-4:10 unknown standard module @std/faults.ms; panic is exported by another standard module, so write: import panic from "@std/core.ms"
 // expect-error: MS2001 12:9 unknown binding panic; add: import panic from "@std/core.ms"

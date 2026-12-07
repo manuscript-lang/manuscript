@@ -52,8 +52,8 @@ fn nested_reset(flag Bool) Int {
 }
 
 test "counts reach the extreme without a fault" {
-	count_up(limit: 9223372036854775807) | expect_equal(3)?
-	count_down(limit: -9223372036854775807) | expect_equal(3)?
+	expect_equal(count_up(limit: 9223372036854775807), 3)?
+	expect_equal(count_down(limit: -9223372036854775807), 3)?
 }
 
 test "reassigned counter still faults" {
@@ -62,7 +62,7 @@ test "reassigned counter still faults" {
 			_ignored := reset_then_step()
 		}
 	)?
-	message | expect_contains("Int overflow;")?
+	expect_contains(message, "Int overflow;")?
 }
 
 test "conditionally reassigned counter still faults" {
@@ -71,7 +71,7 @@ test "conditionally reassigned counter still faults" {
 			_ignored := nested_reset(flag: true)
 		}
 	)?
-	message | expect_contains("Int overflow;")?
+	expect_contains(message, "Int overflow;")?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

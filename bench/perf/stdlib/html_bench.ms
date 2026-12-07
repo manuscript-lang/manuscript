@@ -29,5 +29,5 @@ bench "html.parse" per 2000 {
 }
 
 bench "html.escape_unescape" per 2000 {
-	fixture.text | escape | unescape | .length()
+	unescape(escape(fixture.text)).length()
 }

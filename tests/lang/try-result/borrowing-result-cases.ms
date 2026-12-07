@@ -46,24 +46,24 @@ fn describe(value String!String) String {
 test "a borrowing result reads and drops only the cases it owns" {
 	good String!String := ok(heap("ok", 1))
 	bad String!String := error(heap("bad", 2))
-	by_match(good) | expect_equal(heap("ok", 1).length() + 1)?
-	by_match(bad) | expect_equal(heap("bad", 2).length())?
-	by_binding(good) | expect_equal(heap("ok", 1).length() + 1)?
-	by_binding(bad) | expect_equal(heap("bad", 2).length())?
+	expect_equal(by_match(good), heap("ok", 1).length() + 1)?
+	expect_equal(by_match(bad), heap("bad", 2).length())?
+	expect_equal(by_binding(good), heap("ok", 1).length() + 1)?
+	expect_equal(by_binding(bad), heap("bad", 2).length())?
 }
 
 test "try relays a borrowed error and takes an owned ok payload" {
 	good String!String := ok(heap("ok", 3))
 	bad String!String := error(heap("bad", 4))
-	relay(good).get() | expect_equal(heap("ok", 3) + "xy")?
-	relay(bad).err() | expect_equal(heap("bad", 4))?
-	pass_on(good).get() | expect_equal(heap("ok", 3) + "x")?
-	pass_on(bad).err() | expect_equal(heap("bad", 4))?
+	expect_equal(relay(good).get(), heap("ok", 3) + "xy")?
+	expect_equal(relay(bad).err(), heap("bad", 4))?
+	expect_equal(pass_on(good).get(), heap("ok", 3) + "x")?
+	expect_equal(pass_on(bad).err(), heap("bad", 4))?
 }
 
 test "a borrowing result is passed to a reader as an ordinary Result" {
 	bad String!String := error(heap("bad", 5))
-	describe(bad) | expect_equal(f"error({heap("bad", 5)})")?
+	expect_equal(describe(bad), f"error({heap("bad", 5)})")?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

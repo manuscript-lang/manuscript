@@ -33,7 +33,7 @@ type BindingHabit {
 fn lookup_binding_habit(name String) BindingHabit? {
 	if name == "range" {
 		return BindingHabit(
-			"there is no range function: write start..end for the integers from start up to but excluding end, or range_by from \"@std/collections/collections.ms\" for a stepped list",
+			"there is no range function: write start..end for the integers from start up to but excluding end, and count with a while loop for a step",
 			null,
 		)
 	}

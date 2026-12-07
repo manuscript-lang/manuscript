@@ -9,8 +9,7 @@ import (
 type Door {
 	id Int
 	log String
-	closed Bool = false
-	fail Bool = false
+	closed, fail Bool = false
 	payload List[String] = ["owned"]
 }
 
@@ -51,7 +50,7 @@ fn replace(move log String, var calls Int) Void {
 }
 
 test "resource replacement closes and changes the same selected owner" {
-	tmp := temporary("resource-place-") | expect_ok?
+	tmp := expect_ok(temporary("resource-place-"))?
 	log := f"{tmp.path()}/log"
 	var calls = 0
 	replace(log.clone(), calls)
@@ -65,7 +64,7 @@ fn ordered(move log String, var events List[Int]) Void {
 }
 
 test "a resource receiver is selected before its replacement argument" {
-	tmp := temporary("resource-place-") | expect_ok?
+	tmp := expect_ok(temporary("resource-place-"))?
 	log := f"{tmp.path()}/log"
 	var events List[Int] = []
 	ordered(log.clone(), events)
@@ -79,7 +78,7 @@ fn clear_map(move log String, var calls Int) Void {
 }
 
 test "resource map clear retains its selection across entry cleanup" {
-	tmp := temporary("resource-place-") | expect_ok?
+	tmp := expect_ok(temporary("resource-place-"))?
 	log := f"{tmp.path()}/log"
 	var calls = 0
 	clear_map(log.clone(), calls)
@@ -94,7 +93,7 @@ fn remove_and_splice(move log String, var calls Int) Void {
 }
 
 test "resource remove and splice each select the owner once" {
-	tmp := temporary("resource-place-") | expect_ok?
+	tmp := expect_ok(temporary("resource-place-"))?
 	log := f"{tmp.path()}/log"
 	var calls = 0
 	remove_and_splice(log.clone(), calls)
@@ -109,7 +108,7 @@ fn add_and_remove(move log String, var calls Int) Void {
 }
 
 test "resource map add and remove each select the owner once" {
-	tmp := temporary("resource-place-") | expect_ok?
+	tmp := expect_ok(temporary("resource-place-"))?
 	log := f"{tmp.path()}/log"
 	var calls = 0
 	add_and_remove(log.clone(), calls)
@@ -128,7 +127,7 @@ fn propagate(move log String, var events List[Int]) Void! {
 }
 
 test "a propagated resource argument preserves receiver effects and cleanup" {
-	tmp := temporary("resource-place-") | expect_ok?
+	tmp := expect_ok(temporary("resource-place-"))?
 	log := f"{tmp.path()}/log"
 	var events List[Int] = []
 	expect_equal(propagate(log.clone(), events).is_error(), true)?
@@ -145,7 +144,7 @@ fn failing_remove(move log String, var calls Int) Void {
 }
 
 test "a failed entry close preserves its owner and closes the remaining siblings" {
-	tmp := temporary("resource-place-") | expect_ok?
+	tmp := expect_ok(temporary("resource-place-"))?
 	log := f"{tmp.path()}/log"
 	var calls = 0
 	message := expect_fault(() => failing_remove(log.clone(), calls))?

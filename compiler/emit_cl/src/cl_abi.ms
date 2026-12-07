@@ -24,6 +24,7 @@ import (
 	result_in_place from "@mir/described.ms",
 	MIR_TY_BOOL,
 	MIR_TY_ENUM_BASE,
+	MIR_TY_ERROR_VAL,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
 	MIR_TY_FN_BASE,
@@ -48,6 +49,7 @@ import (
 	MirFunc,
 	MirModule,
 	is_boxed_opt,
+	is_register_ty,
 	mir_is_bytes,
 	mir_is_result,
 	mir_result_err,
@@ -55,7 +57,7 @@ import (
 	NS_ADDR_IN, NS_ADDR_MUT from "@natives/native_sig_types.ms",
 )
 
-export TY_ERROR_VAL UInt32 := 15
+export TY_ERROR_VAL UInt32 := MIR_TY_ERROR_VAL
 export STATIC_STR_TAG Int := -9223372036854775807 - 1
 
 export type TypeLayout {
@@ -80,18 +82,7 @@ export fn align_shift(align UInt32) UInt8 {
 	return 0
 }
 
-export fn is_scalar_ty(ty UInt32) Bool {
-	if (
-		ty == MIR_TY_VOID
-		or ty == MIR_TY_STRING
-		or mir_is_bytes(ty)
-		or ty == TY_ERROR_VAL
-		or ty >= MIR_TY_STRUCT_BASE
-	) {
-		return false
-	}
-	return true
-}
+export fn is_scalar_ty(ty UInt32) Bool => is_register_ty(ty)
 
 export fn is_float_ty(ty UInt32) Bool => ty == MIR_TY_FLOAT32 or ty == MIR_TY_FLOAT64
 

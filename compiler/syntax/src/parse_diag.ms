@@ -76,7 +76,7 @@ import (
 )
 
 export IMPL_REMOVED String := "'impl' was removed: declare each method beside its type as 'fn Type.name(...)' ('fn var Type.name(...)' when it changes self); a type satisfies an interface by having methods that match it, so nothing declares it"
-export TRY_REMOVED String := "'try' was replaced by a postfix '?': write f(x)? instead of try f(x), and x | step? instead of x | try step"
+export TRY_REMOVED String := "'try' was replaced by a postfix '?': write f(x)? instead of try f(x)"
 export EMPTY_BLOCK_MSG String := "a block cannot be empty; add at least one statement, or write '...' inside the braces for a runtime-bound declaration"
 export TERNARY_HINT String := "; there is no 'c ? a : b': a postfix '?' passes an error or null on; choose with if c { a } else { b }"
 export IS_HINT String := "; there is no 'is' operator: write '==' to compare values, or 'match value { ... }' to test which alternative a value is"
@@ -349,19 +349,6 @@ export fn foreign_decl_advice(kind UInt8, word String) ForeignDeclAdvice? {
 	return null
 }
 
-export fn pipe_step_error(found_kind UInt8, found_text String) String {
-	dn := describe_token(found_kind, found_text)
-	var hint = ""
-
-	if found_kind == TK_NEWLINE {
-		hint = "; to continue a flow on the next line, end this line before '|' and start the next line with '|'"
-	} else if found_kind == TK_INT or found_kind == TK_FLOAT {
-		hint = f"; {NO_BITWISE_HINT}"
-	}
-
-	return f"a pipe step is a function name, a call without its first argument, or a '.method' step; write x | f, x | f(a: 1), or x | .method(a: 1), found {dn}{hint}"
-}
-
 export WHILE_BINDING_MSG String := "while takes a condition, not a binding; to loop while a value is present write 'while true { ... }', test it inside with 'if value != null { ... }' (or 'if name := result { ... }'), and leave with 'else { break }'"
 // What `for i, x in items` gets: a loop binds one name or one pattern.
 export FOR_COMMA_MSG String := "for binds one name or one pattern; to read positions, loop over the entries, e.g. 'for entry in items.entries() { ... }' and use entry.index and entry.value (a Map's entries() give entry.key and entry.value), or destructure each element with 'for [a, b] in pairs { ... }'"
@@ -422,12 +409,14 @@ export fn foreign_keyword_advice(word String) String? {
 	return null
 }
 
-export COMMA_STATEMENT_MSG String := "a statement cannot start with a comma-separated list of names: write one binding per line ('a := f()'), or destructure one value with '[a, b] := value'"
+export COMMA_STATEMENT_MSG String := "a statement cannot start with a comma-separated list of names: write one binding per line ('a := f()'), or bind one value and read its fields"
 export VAR_ARGUMENT_MSG String := "a call does not write `var`: the callee's parameter declares that it changes the argument; write the argument plainly"
 export COMPARE_CHAIN_MSG String := "comparison operators cannot chain; combine two comparisons with 'and', e.g. a < b and b < c"
-export RANGE_CHAIN_MSG String := "a range cannot chain; write one 'start..end', or use range_by for a step from \"@std/collections/collections.ms\""
+export RANGE_CHAIN_MSG String := "a range cannot chain; write one 'start..end', and count with a while loop for a step"
 export TUPLE_MSG String := "Manuscript has no tuples; declare a type with 'type Pair { ... }' and named fields, or use a List when the items share one type"
 export SLICE_MSG String := "there is no slice syntax; call slice(start: 0, end: 2) on a List or String"
+export DESTRUCTURE_REMOVED_MSG String := "there is no destructuring; bind the value, then read its fields or items: p := f(), x := p.x, first := xs[0]"
+export PIPE_REMOVED_MSG String := "there is no pipe operator; call the function, f(x, a: 1), or the method, x.f(a: 1)"
 export PATTERN_PIPE_MSG String := "patterns cannot be combined with '|'; write one arm per case, and call a helper from each when they share a body"
 export MATCH_GUARD_MSG String := "match arms have no guards; bind the case, then test the condition with if/else in the arm body, or use if/else instead of match"
 export IMPORT_BRACES_MSG String := "imports take no braces; write 'import a, b from \"path.ms\"', or 'import (a, b) from \"path.ms\"' to wrap across lines"

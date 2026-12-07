@@ -21,16 +21,17 @@ import (
 
 fn repeated_headers() HttpHeaders! {
 	var fields = headers()
-	_first := fields.append("x-dup", "first") | expect_ok?
-	_second := fields.append("X-Dup", "second") | expect_ok?
+	_first := expect_ok(fields.append("x-dup", "first"))?
+	_second := expect_ok(fields.append("X-Dup", "second"))?
 	_cookie := (
-		fields.append(
-			"Set-Cookie",
-			"a=1; Expires=Wed, 21 Oct 2037 07:28:00 GMT",
-		)
-		| expect_ok?
+		expect_ok(
+			fields.append(
+				"Set-Cookie",
+				"a=1; Expires=Wed, 21 Oct 2037 07:28:00 GMT",
+			)
+		)?
 	)
-	_other := fields.append("set-cookie", "b=2") | expect_ok?
+	_other := expect_ok(fields.append("set-cookie", "b=2"))?
 	return ok(fields)
 }
 
@@ -56,22 +57,26 @@ fn handle_headers(request HttpRequest) HttpResponse {
 
 test "one header type preserves repeated values through buffered requests" {
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: buffered(handle_headers),
-			options: HttpServerOptions(max_requests: 2),
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: buffered(handle_headers),
+				options: HttpServerOptions(max_requests: 2),
+			)
+		)?
 	)
 	response := (
-		request(
-			method: HttpMethod.Get,
-			url: f"http://{server.address()}/",
-			options: RequestOptions(headers: (repeated_headers()?)),
-		) | expect_ok?
+		expect_ok(
+			request(
+				method: HttpMethod.Get,
+				url: f"http://{server.address()}/",
+				options: RequestOptions(headers: (repeated_headers()?)),
+			)
+		)?
 	)
 	var metadata = response.metadata().clone()
-	metadata.status | expect_equal(200)?
-	metadata.headers.get_all("x-dup") | expect_equal(["first", "second"])?
+	expect_equal(metadata.status, 200)?
+	expect_equal(metadata.headers.get_all("x-dup"), ["first", "second"])?
 	expect_false(
 		(
 			(metadata.headers.get_all("SET-COOKIE")) != [
@@ -82,8 +87,8 @@ test "one header type preserves repeated values through buffered requests" {
 
 	// The clone is independent: appending to it leaves the response's headers as
 	// received.
-	_appended := ((metadata.headers.append("x-dup", "third")) | expect_ok?)
-	metadata.headers.get_all("X-Dup") | expect_equal(["first", "second", "third"])?
+	_appended := (expect_ok(metadata.headers.append("x-dup", "third"))?)
+	expect_equal(metadata.headers.get_all("X-Dup"), ["first", "second", "third"])?
 	expect_false(
 		((response.metadata().headers.get_all("X-Dup")) != ["first", "second"])
 	)?
@@ -103,18 +108,22 @@ fn echo_headers(var exchange HttpExchange) Void! {
 
 test "streaming proxy uses the same byte-valued header type" {
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: echo_headers,
-			options: HttpServerOptions(tls: null),
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: echo_headers,
+				options: HttpServerOptions(tls: null),
+			)
+		)?
 	)
 	response := (
-		request(
-			method: HttpMethod.Get,
-			url: f"http://{server.address()}/",
-			options: RequestOptions(headers: (repeated_headers()?)),
-		) | expect_ok?
+		expect_ok(
+			request(
+				method: HttpMethod.Get,
+				url: f"http://{server.address()}/",
+				options: RequestOptions(headers: (repeated_headers()?)),
+			)
+		)?
 	)
 	expect_false(
 		((response.metadata().headers.get_all("x-DUP")) != ["first", "second"])
@@ -123,36 +132,38 @@ test "streaming proxy uses the same byte-valued header type" {
 
 test "lookup returns membership and clone separates it" {
 	var fields = (repeated_headers()?)
-	_appended := fields.append("x-dup", "third") | expect_ok?
+	_appended := expect_ok(fields.append("x-dup", "third"))?
 	values := fields.get_all("X-DUP")
-	values.length() | expect_equal(3)?
+	expect_equal(values.length(), 3)?
 
 	var copy = fields.clone()
-	_copy_appended := copy.append("x-dup", "copy") | expect_ok?
-	fields.get_all("x-dup").length() | expect_equal(3)?
-	(not fields.contains("missing")) | expect_true?
+	_copy_appended := expect_ok(copy.append("x-dup", "copy"))?
+	expect_equal(fields.get_all("x-dup").length(), 3)?
+	expect_true(not fields.contains("missing"))?
 
-	_k := fields.append("K", "ASCII") | expect_ok?
-	(not fields.contains("K")) | expect_true?
+	_k := expect_ok(fields.append("K", "ASCII"))?
+	expect_true(not fields.contains("K"))?
 	fields.remove("X-DUP")
 
-	_new_field := fields.append("X-Dup", "new") | expect_ok?
-	(fields.get_all("x-dup").length() != 1) | expect_false?
+	_new_field := expect_ok(fields.append("X-Dup", "new"))?
+	expect_false(fields.get_all("x-dup").length() != 1)?
 }
 
 test "string lookup leaves out values that are not UTF-8" {
 	var fields = headers()
-	_valid := fields.append("Raw", "first") | expect_ok?
-	_invalid := fields.append_bytes("raw", Bytes(values: [255])) | expect_ok?
-	fields.get_all("RAW") | expect_equal(["first"])?
-	fields.get("RAW") | expect_equal("first")?
-	fields.get("missing") | expect_equal(null)?
+	_valid := expect_ok(fields.append("Raw", "first"))?
+	_invalid := expect_ok(fields.append_bytes("raw", Bytes(values: [255])))?
+	expect_equal(fields.get_all("RAW"), ["first"])?
+	expect_equal(fields.get("RAW"), "first")?
+	expect_equal(fields.get("missing"), null)?
 	(
-		(
-			fields.get_all_bytes("RAW")
-			or panic("called get() on null")
-		).length()
-		| expect_equal(2)?
+		expect_equal(
+			(
+				fields.get_all_bytes("RAW")
+				or panic("called get() on null")
+			).length(),
+			2,
+		)?
 	)
 
 	match fields.append("bad name", "value") {
@@ -165,26 +176,29 @@ test "string lookup leaves out values that are not UTF-8" {
 
 test "empty options and an omitted request body use checked defaults" {
 	client_options := HttpClientOptions()
-	(client_options.decompress or client_options.cookies) | expect_false?
-	(HttpServerOptions().tls == null) | expect_true?
+	expect_false(client_options.decompress or client_options.cookies)?
+	expect_true(HttpServerOptions().tls == null)?
 
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: echo_headers,
-			options: HttpServerOptions(),
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: echo_headers,
+				options: HttpServerOptions(),
+			)
+		)?
 	)
-	client := http_client(options: HttpClientOptions()) | expect_ok?
+	client := expect_ok(http_client(options: HttpClientOptions()))?
 	response := (
-		client.request(
-			method: HttpMethod.Get,
-			url: f"http://{server.address()}/",
-			headers: (repeated_headers()?),
-		)
-		| expect_ok?
+		expect_ok(
+			client.request(
+				method: HttpMethod.Get,
+				url: f"http://{server.address()}/",
+				headers: (repeated_headers()?),
+			)
+		)?
 	)
-	response.metadata.status | expect_equal(200)?
+	expect_equal(response.metadata.status, 200)?
 }
 
 fn cookie_handler(var exchange HttpExchange) Void! {
@@ -232,8 +246,8 @@ test "legacy Expires removes a cookie before the next request" {
 
 	for path in ["/rfc850", "/asctime"] {
 		_set := echoed_cookie(client, f"{url}/set")?
-		(echoed_cookie(client, f"{url}{path}")?) | expect_equal("a=live")?
-		(echoed_cookie(client, f"{url}/echo")?) | expect_equal("")?
+		expect_equal(echoed_cookie(client, f"{url}{path}")?, "a=live")?
+		expect_equal(echoed_cookie(client, f"{url}/echo")?, "")?
 	}
 }
 // expect-exit: 0

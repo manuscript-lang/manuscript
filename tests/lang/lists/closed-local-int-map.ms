@@ -28,17 +28,17 @@ fn returned_alias() Map[Int, Int] {
 
 test "closed maps preserve lookup replacement and absence" {
 	var values = Map[Int, Int]()
-	values.length() | expect_equal(0)?
-	values.contains(7) | expect_false?
-	(values.get(7) == null) | expect_true?
+	expect_equal(values.length(), 0)?
+	expect_false(values.contains(7))?
+	expect_true(values.get(7) == null)?
 	values.add(7, 10)
 	values.add(7, 20)
 	values.add(-1, 30)
-	values.length() | expect_equal(2)?
-	values.contains(7) | expect_true?
-	(values.get(7) or panic("called get() on null")) | expect_equal(20)?
-	(values.get(-1) or panic("called get() on null")) | expect_equal(30)?
-	values.get_or(0, 99) | expect_equal(99)?
+	expect_equal(values.length(), 2)?
+	expect_true(values.contains(7))?
+	expect_equal(values.get(7) or panic("called get() on null"), 20)?
+	expect_equal(values.get(-1) or panic("called get() on null"), 30)?
+	expect_equal(values.get_or(0, 99), 99)?
 }
 
 test "closed map arguments retain written evaluation order" {
@@ -46,13 +46,13 @@ test "closed map arguments retain written evaluation order" {
 	var values = Map[Int, Int]()
 	values.add(value: effect(visits, 20), key: effect(visits, 2))
 	values.add(key: effect(visits, 3), value: effect(visits, 30))
-	visits | expect_equal([20, 2, 3, 30])?
-	(values.get(2) or panic("called get() on null")) | expect_equal(20)?
-	(values.get(3) or panic("called get() on null")) | expect_equal(30)?
+	expect_equal(visits, [20, 2, 3, 30])?
+	expect_equal(values.get(2) or panic("called get() on null"), 20)?
+	expect_equal(values.get(3) or panic("called get() on null"), 30)?
 }
 
 test "missing local lookups keep nullable faults" {
-	(expect_fault(() => _ignored := missing())?) | expect_contains("get")?
+	expect_contains(expect_fault(() => _ignored := missing())?, "get")?
 }
 
 test "escaped map results keep insertion order" {
@@ -64,8 +64,8 @@ test "escaped map results keep insertion order" {
 	for entry in values {
 		seen.append(entry.key)
 	}
-	seen | expect_equal([2, 1])?
-	(values.get(2) or panic("called get() on null")) | expect_equal(21)?
+	expect_equal(seen, [2, 1])?
+	expect_equal(values.get(2) or panic("called get() on null"), 21)?
 }
 
 test "captured maps read the entries present at capture" {
@@ -73,7 +73,7 @@ test "captured maps read the entries present at capture" {
 	values.add(1, 10)
 
 	callback := fn() Int => values.get(1) or panic("called get() on null")
-	callback() | expect_equal(10)?
+	expect_equal(callback(), 10)?
 }
 // expect-exit: 0
 // expect-tests: passed=5 failed=0

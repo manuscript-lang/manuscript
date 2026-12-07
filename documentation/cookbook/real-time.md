@@ -51,7 +51,7 @@ fn main() Void! {
 
 Save as `ticks.ms`. The server sends headers with `Content-Type: text/event-stream` and then writes events as blank-line-separated blocks. `sse_events` turns the response body into a stream of `SseEvent` values with `event`, `data`, `id` and `retry`, however the bytes were split.
 
-Destructure the response to take its body: a stream is a resource and cannot be moved out of a field.
+Pass the response body straight to `sse_events`: a stream is a resource, so it moves out of the field at the call and cannot be bound to a name first.
 
 <!-- manuscript-example: {"mode":"run","stdout":"tick: 1\ntick: 2\n"} -->
 ```manuscript
@@ -77,8 +77,7 @@ fn main() Void! {
         f"http://{server.address()}/",
         headers(),
     )?
-    {body: payload} := response
-    var events = sse_events(payload)
+    var events = sse_events(response.body)
     for event in events {
         print(f"{event.event}: {event.data}")
     }

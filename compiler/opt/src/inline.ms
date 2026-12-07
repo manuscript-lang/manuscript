@@ -32,6 +32,7 @@ import (
 	MirFunc,
 	MirModule,
 	MirScope,
+	edge_args_of,
 	is_iface_thunk,
 	mir_func_new,
 	mir_scope_of from "@mir/mir.ms",
@@ -42,6 +43,25 @@ INLINE_BASE_THRESHOLD Int := 60
 INLINE_SINGLE_CALLER_THRESHOLD Int := 400
 INLINE_GROWTH_FACTOR Int := 4
 INLINE_GROWTH_SLACK Int := 200
+
+// The values the edges of the callee's terminator `cterm` pass, under the caller's ids,
+// onto the terminator of `dst_blk`.
+fn copy_edge_args(
+	var caller MirFunc,
+	dst_blk UInt32,
+	callee MirFunc,
+	cterm UInt32,
+	inst_map List[UInt32],
+) Void {
+	term := caller.blocks[dst_blk.to_int()].term
+
+	for edge in 0..2 {
+		args := edge_args_of(callee, cterm, edge)
+		if args.is_empty() { continue }
+
+		caller.set_edge_args(term, edge, args.map(v => inst_map[v.to_int()]))
+	}
+}
 
 fn count_live_insts(f MirFunc) Int => f.blocks.map(b => b.insts.length()).sum()
 
@@ -667,6 +687,7 @@ fn inline_call_at(
 
 		if top == MOP_JMP {
 			caller.terminate(dst_blk, MOP_JMP, blk_base + callee.a[cti], 0, tspan)
+			copy_edge_args(caller, dst_blk, callee, cterm, inst_map)
 		} else if top == MOP_BRIF {
 			var cond = MIR_NONE
 			if callee.a[cti] != MIR_NONE { cond = inst_map[callee.a[cti].to_int()] }
@@ -677,6 +698,7 @@ fn inline_call_at(
 			nex := caller.push_extra(t1)
 			caller.push_extra(t2)
 			caller.terminate(dst_blk, MOP_BRIF, cond, nex, tspan)
+			copy_edge_args(caller, dst_blk, callee, cterm, inst_map)
 		} else if top == MOP_RET {
 			var rval = MIR_NONE
 			if callee.a[cti] != MIR_NONE { rval = inst_map[callee.a[cti].to_int()] }
@@ -691,8 +713,18 @@ fn inline_call_at(
 				)
 			}
 
-			target := if callee.blocks[cb].leaves and leave_to != MIR_NONE { leave_to } else { cont_blk }
+			leaves := callee.blocks[cb].leaves and leave_to != MIR_NONE
+			target := if leaves { leave_to } else { cont_blk }
 			caller.terminate(dst_blk, MOP_JMP, target, 0, tspan)
+
+			// A leave exit passes what the call's own unwinding edge passes.
+			if leaves {
+				caller.set_edge_args(
+					caller.blocks[dst_blk.to_int()].term,
+					0,
+					edge_args_of(caller, orig_term, 0),
+				)
+			}
 		}
 	}
 

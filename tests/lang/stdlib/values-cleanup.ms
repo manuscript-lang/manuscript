@@ -82,7 +82,7 @@ test "custom equality and hashing define map key identity" {
 }
 
 test "Closeable cleanup runs in reverse order before return delivery" {
-	temporary := temporary("manuscript-cleanup-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-cleanup-"))?
 	dir := temporary.path()
 	expect_equal(leave(dir.clone()), 42)?
 	expect_equal((read_file(f"{dir}/1").wait()?), Bytes([116, 114, 117, 101]))?

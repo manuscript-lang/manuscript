@@ -10,7 +10,7 @@ style        Color, Style, paint +6
 table        Align, Table
 terminal     EraseRegion, RawHandle +9
 bitset       BitSet
-collections  List, ListEntry, Map +11
+collections  List, ListEntry, Map +9
 deque        Deque
 itertools    Run, accumulate +6
 queue        HeapEntry, PriorityQueue +1

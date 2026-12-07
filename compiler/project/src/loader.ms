@@ -565,6 +565,27 @@ export fn load_project(target_path String) ProjectGraph! {
 		false,
 		ModCacheConfig(),
 		unused_log,
+		List[String](),
+	)
+}
+
+// Loads `target_path` with its tests, and the files in `more_roots` as further roots of
+// the same program (`ms test a_test.ms b_test.ms`).
+export fn load_project_files_with_tests(
+	target_path String,
+	more_roots List[String],
+) ProjectGraph! {
+	var unused = StdParseCache()
+	var unused_log = ModCacheLog()
+	return load_project_opts(
+		target_path,
+		true,
+		Map[String, String](),
+		unused,
+		false,
+		ModCacheConfig(),
+		unused_log,
+		more_roots,
 	)
 }
 
@@ -579,6 +600,7 @@ export fn load_project_with_tests(target_path String) ProjectGraph! {
 		false,
 		ModCacheConfig(),
 		unused_log,
+		List[String](),
 	)
 }
 
@@ -599,6 +621,7 @@ export fn load_project_cached(
 		false,
 		mod_cfg,
 		mod_log,
+		List[String](),
 	)
 }
 
@@ -619,6 +642,7 @@ export fn load_project_overlay(
 		false,
 		ModCacheConfig(),
 		unused_log,
+		List[String](),
 	)
 }
 
@@ -639,6 +663,7 @@ export fn load_project_overlay_cached(
 		true,
 		ModCacheConfig(),
 		unused_log,
+		List[String](),
 	)
 }
 
@@ -660,6 +685,7 @@ fn load_project_opts(
 	use_std_cache Bool,
 	mod_cfg ModCacheConfig,
 	var mod_log ModCacheLog,
+	more_roots List[String],
 ) ProjectGraph! {
 	canon := canonicalize(target_path).get_or(normalize(target_path))
 	var seeds = List[String]()
@@ -674,6 +700,12 @@ fn load_project_opts(
 		)?
 	} else {
 		seeds.append(canon.clone())
+	}
+
+	// More files named beside the first (`ms test a_test.ms b_test.ms`) join the
+	// program.
+	for extra in more_roots {
+		seeds.append(canonicalize(extra).get_or(normalize(extra)))
 	}
 
 	stdlib_root := find_stdlib_root(dirname(canon)) or ""
@@ -927,10 +959,44 @@ fn load_project_opts(
 			path_to_id: path_to_id,
 			diags: diags,
 			stdlib_root: stdlib_root,
+			source_root: source_root_of(canon, more_roots),
 			problems: state.errors.clone(),
 			stdlib_sources: stdlib_sources,
 		)
 	)
+}
+
+// The directory a program's file names are relative to: the project directory of a
+// manifest, or of the manifest that governs the file, else the file's directory. Files
+// named beside the first widen it until it holds them all.
+fn manifest_dir_above(start String) String? {
+	found := find_enclosing_manifest(start)
+	if found == null { return null }
+
+	return dirname(found)
+}
+
+fn source_root_of(canon String, more_roots List[String]) String {
+	var root = if canon.ends_with("ms.toml") {
+		dirname(canon)
+	} else if exists(join([canon.clone(), "ms.toml"])).get_or(false) {
+		canon.clone()
+	} else {
+		manifest_dir_above(dirname(canon)) or dirname(canon)
+	}
+
+	for extra in more_roots {
+		here := dirname(canonicalize(extra).get_or(normalize(extra)))
+
+		while not is_under_stdlib(here, root) {
+			parent := dirname(root)
+			if parent == root or parent.is_empty() { break }
+
+			root = parent
+		}
+	}
+
+	return root
 }
 
 fn spec_basename(spec String) String {

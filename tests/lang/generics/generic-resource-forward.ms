@@ -58,7 +58,7 @@ fn events(log String) String {
 }
 
 test "a generic adapter forwards a resource through Result.get once" {
-	dir := temporary("generic-forward-") | expect_ok?
+	dir := expect_ok(temporary("generic-forward-"))?
 	log := f"{dir.path()}/events"
 	first_body(log.clone())?
 	expect_equal(events(log), "body 1\nclose 1\n")?

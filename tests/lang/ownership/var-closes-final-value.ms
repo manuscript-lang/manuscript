@@ -33,12 +33,12 @@ fn count_then_wait(log String) Int {
 }
 
 test "a var binding closes the value it ended with" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	var counter = Counter(value: 0, log: log.clone())
 	counter.value = 5
 	counter.close()?
-	logged(log.clone()) | expect_equal("5,")?
+	expect_equal(logged(log.clone()), "5,")?
 }
 
 fn cancel_counter(log String) Void {
@@ -49,10 +49,10 @@ fn cancel_counter(log String) Void {
 }
 
 test "a cancelled var binding closes the value it had reached" {
-	tmp := temporary("ms-log-") | expect_ok?
+	tmp := expect_ok(temporary("ms-log-"))?
 	log := f"{tmp.path()}/log"
 	cancel_counter(log.clone())
-	logged(log.clone()) | expect_equal("7,")?
+	expect_equal(logged(log.clone()), "7,")?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

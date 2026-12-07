@@ -7,7 +7,7 @@ fn map_total(values Map[String, Int]) Int {
 	var total = 0
 
 	for entry in values {
-		{value} := entry
+		value := entry.value
 		total += value
 	}
 

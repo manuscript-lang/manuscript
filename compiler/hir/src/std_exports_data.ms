@@ -11,7 +11,7 @@ export STD_EXPORT_ROWS String := r"""
 @std/cli/table.ms	T:Align	T:Table
 @std/cli/terminal.ms	T:TerminalSize	T:TerminalCapabilities	T:TerminalEvent	T:EraseRegion	T:TerminalDecoder	V:terminal_decoder	T:RawTerminal	T:RawHandle	V:terminal_capabilities	V:terminal_size	V:raw_mode
 @std/collections/bitset.ms	T:BitSet
-@std/collections/collections.ms	T:List	T:Map	T:MapEntry	T:Set	T:Pair	T:Partition	T:ListEntry	T:SearchResult	V:filled	T:RangeOptions	V:range_by	V:map_from_entries	V:flatten	T:Numeric
+@std/collections/collections.ms	T:List	T:Map	T:MapEntry	T:Set	T:Pair	T:Partition	T:ListEntry	T:SearchResult	V:filled	V:map_from_entries	V:flatten	T:Numeric
 @std/collections/deque.ms	T:Deque
 @std/collections/itertools.ms	T:Run	V:pairwise	V:accumulate	V:zip_longest	V:group_runs	V:permutations	V:combinations	V:product
 @std/collections/ordering.ms
@@ -82,7 +82,7 @@ export STD_EXPORT_ROWS String := r"""
 @std/os/tree.ms	T:FileTree	T:HostTree	V:host_tree	T:MemoryTree	V:memory_tree	V:msstd_embed_bytes	T:EmbeddedTree	V:embedded_tree	T:WalkEntry	V:walk
 @std/random.ms	V:secure_int	V:ulid	V:token	V:float	V:shuffle	V:choice	V:sample	V:weighted_choice	V:random_bytes	T:SeededRandom	V:seeded
 @std/regex.ms	T:Regex	T:RegexSpan	V:compile
-@std/test/bench.ms	V:run_bench_block	V:run_bench_fixture
+@std/test/bench.ms	V:keep	V:run_bench_block	V:run_bench_fixture
 @std/test/boundary.ms	V:int_boundaries	V:float_boundaries	V:finite_float_boundaries
 @std/test/golden.ms	V:expect_golden	V:expect_golden_bytes
 @std/test/iotest.ms	V:one_byte	V:fail_after	V:fail_writer_after	V:check_reader
