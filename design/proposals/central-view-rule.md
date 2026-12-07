@@ -27,7 +27,7 @@ Each is the same mistake: a value that only views another owner reached a place 
 
 Review (independent subagent, 2026-12-07) found the first draft wrong on where the fact is computed and what the verifier can see. This version follows it.
 
-### 1. One record, computed where the decision is made
+### 1. One record, computed where the decision is made (already `owner_locals`; see Stages)
 
 - The choice of view or owner is made in `facts.ms:resolve_views` (liveness and path conflicts), not by flow events. So `Facts.storage[local]` is a `Facts` output, filled at the end of `resolve_views`.
 - Values: `OWNS`, `VIEW`, `OWNS_CONTAINER` (`owns_self`: frees the container, views the elements), `OWNS_ERR` (`err_only_*`: frees only the `Err` payload). `VIEW` keeps its root set (`extra_looks` gives several).
@@ -71,9 +71,9 @@ Compiler-made HIR (set algebra at `check_methods_map.ms` 262, 331, 581, 637; `__
 
 ## Stages
 
-1. `copy_if_view` helper and the libc-malloc job. Check: 8438 fixtures unchanged. Smallest part; may be all that is needed if stage 2's audit finds no more sites.
-2. `Facts.storage` with the `owns` evidence table; `owns` reads it; audit synthesized sites. Check: all fixtures unchanged.
-3. `view_locals` and the verifier pass. Check: bad-MIR tests, whole conform run.
+1. `is_temp_item_part` helper (PR 8442). Check: 8438 fixtures unchanged.
+2. Verifier on the record that already exists. Finding while implementing: lowering already consumes one ownership record, `FnOwnFacts.owner_locals` (built by `owns`), so a new `Facts.storage` table adds no information over it. `MirFunc.owner_locals` carries it to `verify_mir`, which rejects a `MOP_DROP` of a local that is not an owner. A `var` parameter is exempt: assigning to one drops the old value. Check: 561 fixtures and the compiler's own build verify clean; a hand-built bad function is rejected (`block_param_test.ms`).
+3. Only if a miss gets past stage 2: split `owner_locals` into the four states of section 1 and add the value-flow check.
 
 ## Open questions
 

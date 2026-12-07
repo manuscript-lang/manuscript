@@ -1,10 +1,11 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	edge_args_of from "./mir.ms",
+	MIR_NONE, MIR_TY_STRING, MOP_DROP, edge_args_of from "./mir.ms",
 	sum_loop_module from "./mir_fixtures.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
+	span_none from "@syntax/span.ms",
 )
 
 test "a loop with block parameters verifies and prints its edge arguments" {
@@ -44,4 +45,16 @@ test "edge arguments follow the terminator through a copy of the function" {
 	c := m.funcs[0].clone()
 	back := c.blocks[2].term
 	expect_equal(edge_args_of(c, back, 0).length(), 2)?
+}
+
+test "the verifier rejects a drop of a local ownership says is only a view" {
+	var m = sum_loop_module()
+	view := m.funcs[0].add_local(MIR_TY_STRING)
+	m.funcs[0].owner_locals = (0..m.funcs[0].local_types.length()).map(
+		i => i != view.to_int()
+	)
+
+	_d := m.funcs[0].emit(0, MOP_DROP, MIR_TY_STRING, view, MIR_NONE, span_none())
+	errors := verify_mir(m)
+	expect_true(errors.any(e => e.contains("owns nothing")))?
 }
