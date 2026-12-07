@@ -231,6 +231,18 @@ static MsReachViolation make_violation(MsReachGraph *graph, uint32_t node, uint3
                             .package_cap = package_cap};
 }
 
+/* Whether `node` has a direct edge to a callee that declares effect `bit`. */
+static bool directly_reaches(const MsReachGraph *graph, uint32_t node, uint32_t bit) {
+  const MsReachNode *callable = &graph->nodes[node];
+  for (uint32_t edge = 0; edge < callable->edge_count; edge++) {
+    const uint32_t target = ms_reach_target(graph, callable->edges[edge].callee);
+    if (target != UINT32_MAX && ms_bits_has(&graph->declared, target, bit)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* The violations in node order, then effect order. */
 static void find_violations(MsReachGraph *graph, MsArena *arena, MsReach *reach) {
   MsReachViolation *found = NULL;
@@ -238,11 +250,14 @@ static void find_violations(MsReachGraph *graph, MsArena *arena, MsReach *reach)
   uint32_t capacity = 0;
   for (uint32_t node = 0; node < graph->count; node++) {
     const MsReachNode *callable = &graph->nodes[node];
-    if (!callable->project || callable->entry) {
+    if (!callable->project) {
       continue;
     }
     for (uint32_t bit = 0; bit < graph->name_count; bit++) {
       bool by_cap = false;
+      if (callable->entry && (!ms_span_is_text(graph->names[bit], "ffi") || !directly_reaches(graph, node, bit))) {
+        continue;
+      }
       if (!ms_bits_has(&graph->inner, node, bit) || !unpermitted(callable, graph->names[bit], &by_cap)) {
         continue;
       }

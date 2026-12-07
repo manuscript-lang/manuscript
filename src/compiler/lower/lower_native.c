@@ -656,13 +656,17 @@ static MirValue bound_native(LowerFn *fn, const MsExpr *callee, const MsCall *ca
   return MIR_NONE;
 }
 
-MirValue fn_builtin_call(LowerFn *fn, const MsCall *call, const MirValue *args, MirTy ret) {
-  return fn_builtin_named(fn, fn_symbol_at(fn->cx, call->callee.decl), call->arg_count, args, ret);
+MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret) {
+  const MsSymbolId id = fn_symbol_at(fn->cx, call->callee.decl);
+  if (fn_is_c_function(fn, id)) {
+    return fn_c_function(fn, id, expr, args, call->arg_count, ret);
+  }
+  return fn_builtin_named(fn, id, call->arg_count, args, ret);
 }
 
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret) {
   if (fn_is_c_function(fn, id)) {
-    return fn_c_function(fn, id, ret);
+    return fn_c_function(fn, id, NULL, args, arg_count, ret);
   }
   const MsSymbol *symbol = &fn->cx->program->symbols.ptr[id];
   MsStrBuild text = ms_strbuild_new();
@@ -875,7 +879,7 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   const MsSpan operation = declared != NULL ? ms_names_span(fn->cx->program->names, declared->source->func.name)
                                             : ms_names_span(fn->cx->program->names, callee->u.member.name);
   const MsTy read = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee->u.member.left), fn->subst.vars, fn->subst.args, fn->subst.count);
-  if (ms_ty_is(declared_types, read, MS_BUILTIN_Ptr)) {
+  if (ms_ty_is(declared_types, read, MS_BUILTIN_Ptr) || ms_ty_is(declared_types, read, MS_BUILTIN_ConstPtr)) {
     return fn_ptr_operation(fn, read, operation, args, call->arg_count, ret); /* a C pointer's own instructions */
   }
   /* A copy is the language's own `clone`, which the optimizer sees through (a copy of a last use becomes a move). */

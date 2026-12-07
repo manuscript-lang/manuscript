@@ -688,7 +688,9 @@ static void declaration(Body *body, const MsDecl *decl) {
     break;
   }
   case MS_D_TYPE:
-    report_optionals_last(body, decl->u.type.fields, true);
+    if (!ms_check_decl_is_c_struct(decl)) {
+      report_optionals_last(body, decl->u.type.fields, true);
+    }
     field_defaults(body, decl->u.type.fields, symbol_of(body, decl));
     if (ms_check_decl_is_c_struct(decl)) {
       body_check_c_struct(body, decl, symbol_of(body, decl));

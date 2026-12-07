@@ -27,7 +27,12 @@ import (
 	result_ok_type,
 	same_abi_ty,
 	type_layout from "./cl_abi.ms",
-	declare_c_sig, emit_c_call from "./cl_c_call.ms",
+	cl_c_data_ptr,
+	cl_c_load_struct_or_opt,
+	cl_c_slot,
+	cl_c_store_struct_or_opt,
+	declare_c_sig,
+	emit_c_call from "./cl_c_call.ms",
 	ClDataTable, shape_table_data_id, type_desc_data_id from "./cl_data.ms",
 	CL_BAND,
 	CL_BOR,
@@ -157,7 +162,7 @@ import (
 	MS_STACK_CELL_HDR,
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
-	c_sig_needed, is_c_struct from "@mir/c_call.ms",
+	c_sig_needed, is_c_struct, is_nullable_word_struct from "@mir/c_call.ms",
 	collection_desc_type,
 	described_count,
 	described_kinds,
@@ -226,7 +231,9 @@ import (
 	MOP_CMP_LE,
 	MOP_CMP_LT,
 	MOP_CMP_NE,
+	MOP_C_DATA_PTR,
 	MOP_C_LOAD,
+	MOP_C_SLOT,
 	MOP_C_STORE,
 	MOP_DIV_CHK,
 	MOP_DROP,
@@ -306,6 +313,7 @@ import (
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
 	MOP_PROMISE_WAIT,
+	MOP_PTR_LOAD,
 	MOP_PTR_STORE,
 	MOP_RES_ERR,
 	MOP_RES_IS_OK,
@@ -2241,7 +2249,10 @@ fn emit_extern_call(
 
 	if c_sig_needed(module, callee) {
 		c_args := (0..argc).map(c_ai => cx.vals[f.extra[ex + 1 + c_ai].to_int()])
-		out := if is_c_struct(module, ty) or is_word_ty(module, ty) {
+		out := if is_c_struct(module, ty) or is_word_ty(module, ty) or is_nullable_word_struct(
+			module,
+			ty,
+		) {
 			zero_val(b, module, ty)
 		} else {
 			0
@@ -2893,21 +2904,49 @@ export fn emit_inst(
 		return
 	}
 
-	// A C value at an address a `Ptr` holds: the address is the pointer.
-	if op == MOP_C_LOAD {
+	if op == MOP_PTR_LOAD {
 		cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], 0)
 		return
 	}
 
+	// A C value, nullable pointer, or C struct at an address a `Ptr` holds.
+	if op == MOP_C_LOAD {
+		if is_c_struct(module, ty) or is_nullable_word_struct(module, ty) {
+			out := zero_val(b, module, ty)
+			cl_c_load_struct_or_opt(b, module, ty, cx.vals[a.to_int()], out)
+			cx.vals[i] = out
+		} else {
+			cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], 0)
+		}
+
+		return
+	}
+
 	if op == MOP_C_STORE {
-		store_val(
-			b,
-			module,
-			f.tys[bv.to_int()],
-			cx.vals[bv.to_int()],
-			cx.vals[a.to_int()],
-			0,
-		)
+		vty := f.tys[bv.to_int()]
+
+		if is_c_struct(module, vty) or is_nullable_word_struct(module, vty) {
+			cl_c_store_struct_or_opt(
+				b,
+				module,
+				vty,
+				cx.vals[bv.to_int()],
+				cx.vals[a.to_int()],
+			)
+		} else {
+			store_val(b, module, vty, cx.vals[bv.to_int()], cx.vals[a.to_int()], 0)
+		}
+
+		return
+	}
+
+	if op == MOP_C_SLOT {
+		cx.vals[i] = cl_c_slot(b, a.to_int())
+		return
+	}
+
+	if op == MOP_C_DATA_PTR {
+		cx.vals[i] = cl_c_data_ptr(b, cx.vals[a.to_int()])
 		return
 	}
 

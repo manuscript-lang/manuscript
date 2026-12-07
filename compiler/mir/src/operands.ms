@@ -19,6 +19,7 @@ import (
 	MOP_CLOSURE_SLOT_DROP,
 	MOP_CMP_EQ,
 	MOP_CMP_GE,
+	MOP_C_DATA_PTR,
 	MOP_C_LOAD,
 	MOP_C_STORE,
 	MOP_ENUM_FIELD,
@@ -83,6 +84,7 @@ import (
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
 	MOP_PROMISE_WAIT,
+	MOP_PTR_LOAD,
 	MOP_PTR_STORE,
 	MOP_RES_ERR,
 	MOP_RES_IS_OK,
@@ -193,6 +195,8 @@ export fn is_unary_val_op(op UInt8) Bool {
 		or op == MOP_ENV_PAYLOAD
 		or op == MOP_FLOAT_TO_STR
 		or op == MOP_C_LOAD
+		or op == MOP_C_DATA_PTR
+		or op == MOP_PTR_LOAD
 	)
 }
 

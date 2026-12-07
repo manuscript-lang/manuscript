@@ -6,6 +6,7 @@
 // C layout in a stack area, and the parts are loaded from (or stored to) that area.
 import (
 	cl_ext, cl_scalar_ty, type_layout from "./cl_abi.ms",
+	CL_EQ,
 	CL_EXT_NONE,
 	CL_F32,
 	CL_F64,
@@ -20,6 +21,7 @@ import (
 	ms_cl_icmp,
 	ms_cl_iconst,
 	ms_cl_load_mem,
+	ms_cl_select,
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret,
@@ -40,7 +42,8 @@ import (
 	c_classify,
 	c_layout,
 	c_operand_order,
-	is_c_struct from "@mir/c_call.ms",
+	is_c_struct,
+	is_nullable_word_struct from "@mir/c_call.ms",
 	MIR_TY_BOOL, MIR_TY_STRUCT_BASE, MIR_TY_VOID, MirFunc, MirModule from "@mir/mir.ms",
 )
 
@@ -58,9 +61,14 @@ fn u32(n Int) UInt32 => n.to_uint32() or 0
 
 fn i32(n Int) Int32 => n.to_int32() or 0
 
-// A C pointer (`Ptr[T]`, an `extern type`): one word in a one-field struct.
+// A C pointer (`Ptr[T]`/`ConstPtr[T]`, an `extern type`): one word in a one-field
+// struct.
 fn is_word_struct(module MirModule, ty UInt32) Bool {
-	if ty < MIR_TY_STRUCT_BASE or is_c_struct(module, ty) { return false }
+	if (
+		ty < MIR_TY_STRUCT_BASE
+		or is_c_struct(module, ty)
+		or is_nullable_word_struct(module, ty)
+	) { return false }
 
 	at := (ty - MIR_TY_STRUCT_BASE).to_int()
 	return at < module.structs.length() and module.structs[at].is_word
@@ -68,15 +76,32 @@ fn is_word_struct(module MirModule, ty UInt32) Bool {
 
 // The Cranelift type of a scalar C operand or leaf.
 fn scalar_ty(module MirModule, ty UInt32) UInt32 {
-	if is_word_struct(module, ty) { return CL_I64 }
+	if is_word_struct(module, ty) or is_nullable_word_struct(module, ty) { return CL_I64 }
 	return cl_scalar_ty(ty)
+}
+
+// Reads a nullable word struct (`{ i8 tag, pad 7, i64 word }`) at `addr + offset` as an
+// `i64` C pointer (`0` = null).
+fn opt_ptr_to_i64(b UInt64, addr UInt32, offset Int) UInt32 {
+	tag := ms_cl_load_mem(b, CL_I8, CL_NOTRAP, addr, i32(offset))
+	word := ms_cl_load_mem(b, CL_I64, CL_NOTRAP, addr, i32(offset + 8))
+	present := ms_cl_icmp(b, CL_NE, tag, ms_cl_iconst(b, CL_I8, 0))
+	return ms_cl_select(b, present, word, ms_cl_iconst(b, CL_I64, 0))
+}
+
+// Writes an `i64` C pointer (`0` = null) into a nullable word struct
+// (`{ i8 tag, pad 7, i64 word }`) at `addr + offset`.
+fn i64_to_opt_ptr(b UInt64, raw, addr UInt32, offset Int) Void {
+	nz := ms_cl_icmp(b, CL_NE, raw, ms_cl_iconst(b, CL_I64, 0))
+	ms_cl_store(b, CL_NOTRAP, nz, addr, i32(offset))
+	ms_cl_store(b, CL_NOTRAP, raw, addr, i32(offset + 8))
 }
 
 // One scalar of a C struct value: its offset in the Manuscript value and its type.
 type Leaf {
 	offset Int
 	ty UInt32
-	is_bool Bool = false
+	is_bool, is_opt_ptr Bool = false
 }
 
 // The leaves of C struct `ty` in field order, as `c_layout` lists their C offsets.
@@ -91,7 +116,14 @@ fn leaves_of(module MirModule, ty UInt32, base Int, var out List[Leaf]) Void {
 		if is_c_struct(module, fty) {
 			leaves_of(module, fty, at, out)
 		} else {
-			out.append(Leaf(at, scalar_ty(module, fty), fty == MIR_TY_BOOL))
+			out.append(
+				Leaf(
+					at,
+					scalar_ty(module, fty),
+					fty == MIR_TY_BOOL,
+					is_nullable_word_struct(module, fty),
+				)
+			)
 		}
 	}
 }
@@ -114,7 +146,11 @@ fn to_c(b UInt64, module MirModule, ty, value, to UInt32) Void {
 
 	for at in 0..leaves.length() {
 		leaf := leaves[at]
-		v := ms_cl_load_mem(b, leaf.ty, CL_NOTRAP, value, i32(leaf.offset))
+		v := if leaf.is_opt_ptr {
+			opt_ptr_to_i64(b, value, leaf.offset)
+		} else {
+			ms_cl_load_mem(b, leaf.ty, CL_NOTRAP, value, i32(leaf.offset))
+		}
 		ms_cl_store(b, CL_NOTRAP, v, to, i32(layout.offsets[at]))
 	}
 }
@@ -128,11 +164,56 @@ fn from_c(b UInt64, module MirModule, ty, from, value UInt32) Void {
 	for at in 0..leaves.length() {
 		leaf := leaves[at]
 		var v = ms_cl_load_mem(b, leaf.ty, CL_NOTRAP, from, i32(layout.offsets[at]))
-		if leaf.is_bool {
-			v = ms_cl_icmp(b, CL_NE, v, ms_cl_iconst(b, CL_I8, 0))
+
+		if leaf.is_opt_ptr {
+			i64_to_opt_ptr(b, v, value, leaf.offset)
+		} else {
+			if leaf.is_bool {
+				v = ms_cl_icmp(b, CL_NE, v, ms_cl_iconst(b, CL_I8, 0))
+			}
+			ms_cl_store(b, CL_NOTRAP, v, value, i32(leaf.offset))
 		}
-		ms_cl_store(b, CL_NOTRAP, v, value, i32(leaf.offset))
 	}
+}
+
+export fn cl_c_slot(b UInt64, bytes Int) UInt32 => area(b, bytes)
+
+export fn cl_c_data_ptr(b UInt64, val UInt32) UInt32 {
+	raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP, val, 0)
+	is_zero := ms_cl_icmp(b, CL_EQ, raw, ms_cl_iconst(b, CL_I64, 0))
+	return ms_cl_select(b, is_zero, ms_cl_iconst(b, CL_I64, 16), raw)
+}
+
+export fn cl_c_load_struct_or_opt(
+	b UInt64,
+	module MirModule,
+	ty,
+	addr,
+	out UInt32,
+) Void {
+	if is_c_struct(module, ty) {
+		from_c(b, module, ty, addr, out)
+		return
+	}
+
+	raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP, addr, 0)
+	i64_to_opt_ptr(b, raw, out, 0)
+}
+
+export fn cl_c_store_struct_or_opt(
+	b UInt64,
+	module MirModule,
+	ty,
+	val,
+	addr UInt32,
+) Void {
+	if is_c_struct(module, ty) {
+		to_c(b, module, ty, val, addr)
+		return
+	}
+
+	raw := opt_ptr_to_i64(b, val, 0)
+	ms_cl_store(b, CL_NOTRAP, raw, addr, 0)
 }
 
 // The signature of extern `f` when it passes or returns a C struct by value.
@@ -233,6 +314,8 @@ export fn emit_c_call(
 			cargs.extend(struct_args(b, module, pty, sig.params[p], args[p]))
 		} else if is_word_struct(module, pty) {
 			cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP, args[p], 0))
+		} else if is_nullable_word_struct(module, pty) {
+			cargs.append(opt_ptr_to_i64(b, args[p], 0))
 		} else {
 			cargs.append(args[p])
 		}
@@ -270,6 +353,11 @@ export fn emit_c_call(
 
 	if is_word_struct(module, ty) {
 		ms_cl_store(b, CL_NOTRAP, rets[0], out, 0)
+		return 0
+	}
+
+	if is_nullable_word_struct(module, ty) {
+		i64_to_opt_ptr(b, rets[0], out, 0)
 		return 0
 	}
 

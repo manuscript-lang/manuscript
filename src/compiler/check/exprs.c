@@ -461,8 +461,9 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if (found.len != 0) {
     ty = body_bound_method_type(body, &found.ptr[0], receiver);
     body_set_ref(body, expr->id, body_method_ref(&found.ptr[0], receiver));
-    if (ms_ty_is(&body->program->types, receiver, MS_BUILTIN_Ptr) && body_method_ref(&found.ptr[0], receiver).kind == MS_REF_NATIVE &&
-        !body->quiet && body_reports(body)) {
+    if ((ms_ty_is(&body->program->types, receiver, MS_BUILTIN_Ptr) ||
+         ms_ty_is(&body->program->types, receiver, MS_BUILTIN_ConstPtr)) &&
+        body_method_ref(&found.ptr[0], receiver).kind == MS_REF_NATIVE && !body->quiet && body_reports(body)) {
       body_report_c_value(body, expr->pos, ms_names_span(body->program->names, expr->u.member.name));
     }
     if (found.ptr[0].entry != NULL && found.ptr[0].entry->source->mutating && !body->quiet && body_reports(body)) {
