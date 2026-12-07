@@ -5465,9 +5465,9 @@ fn emit_extern_func_decl(
 		ptys.append("ptr")
 	}
 
-	if f.variadic { ptys.append(
-		"..."
-	) }
+	if f.variadic {
+		ptys.append("...")
+	}
 	lines.append(f"declare {rty_s} @{symbol}({ptys.join(", ")})")
 }
 
