@@ -4,7 +4,7 @@
 // disagree takes it as a block parameter. Semi-pruned placement at the iterated
 // dominance frontier of the stores, then the parameters nothing needs are removed.
 import (
-	count_inst_uses, resolve_subst, substitute_operands from "./ops.ms",
+	count_inst_uses, mark_live, resolve_subst, substitute_operands from "./ops.ms",
 	record_info, split_records from "./sroa.ms",
 	build_cfg from "@mir/cfg.ms",
 	MIR_NONE,
@@ -28,6 +28,7 @@ import (
 	edge_args_of,
 	is_register_ty,
 	term_targets from "@mir/mir.ms",
+	operands_of from "@mir/operands.ms",
 	span_none from "@syntax/span.ms",
 )
 
@@ -413,10 +414,84 @@ fn rename(
 // Removes the block parameters nothing reads, and those every edge fills with one
 // value (or with the parameter itself), until none is left.
 fn prune_params(var f MirFunc) Void {
-	var changed = true
+	var changed = remove_dead_params(f)
+
 	while changed {
 		changed = prune_pass(f)
+		if remove_dead_params(f) { changed = true }
 	}
+}
+
+// Removes the block parameters no instruction reads, directly or through the parameters
+// it feeds: a value that only travels around a loop is dead, whatever number of
+// parameters it passes through.
+fn remove_dead_params(var f MirFunc) Bool {
+	nb := f.blocks.length()
+	var live = [false].repeated(f.ops.length())
+	var work = List[UInt32]()
+	var home = [-1].repeated(f.ops.length())
+	for b in 0..nb {
+		for id in f.blocks[b].insts {
+			if f.ops[id.to_int()] == MOP_BLOCK_PARAM { home[id.to_int()] = b }
+		}
+	}
+
+	// Every operand that is not an edge argument is a real use.
+	for b in 0..nb {
+		for id in f.blocks[b].insts {
+			if f.ops[id.to_int()] == MOP_BLOCK_PARAM { continue }
+
+			for v in operands_of(f, id) { mark_live(v, live, work) }
+		}
+
+		term := f.blocks[b].term
+		if term == MIR_NONE { continue }
+
+		skip := edge_args_of(f, term, 0).length() + edge_args_of(f, term, 1).length()
+		ops := operands_of(f, term)
+		for k in skip..ops.length() { mark_live(ops[k], live, work) }
+	}
+
+	// A live parameter makes live the argument every edge passes for it.
+	var incoming = (0..nb).map(_b => List[List[Int]]())
+
+	for b in 0..nb {
+		term := f.blocks[b].term
+		targets := term_targets(f, term)
+		for e in 0..targets.length() {
+			incoming[targets[e].to_int()].append([term.to_int(), e])
+		}
+	}
+
+	while not work.is_empty() {
+		id := work.pop() or MIR_NONE
+		if f.ops[id.to_int()] != MOP_BLOCK_PARAM { continue }
+
+		k := f.a[id.to_int()].to_int()
+		blk := home[id.to_int()]
+
+		for edge in incoming[blk] {
+			args := edge_args_of(f, edge[0].to_uint32() or 0, edge[1])
+			if k < args.length() { mark_live(args[k], live, work) }
+		}
+	}
+
+	var changed = false
+
+	for b in 1..nb {
+		var k = block_param_count(f, b.to_uint32() or 0) - 1
+
+		while k >= 0 {
+			if not live[f.blocks[b].insts[k].to_int()] {
+				remove_param(f, b, k, incoming[b])
+				changed = true
+			}
+
+			k -= 1
+		}
+	}
+
+	return changed
 }
 
 fn prune_pass(var f MirFunc) Bool {

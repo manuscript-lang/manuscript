@@ -190,3 +190,52 @@ test "promoting a function that already has block parameters keeps them" {
 	expect_equal(verify_mir(MirModule(funcs: [f.clone()])).length(), 0)?
 	expect_equal(block_param_count(f, 1), before)?
 }
+
+// A loop that counts in l1, and writes l2 in one block and reads it in the next: l2 is
+// never live at the header, so no parameter of the header carries it.
+fn dead_at_header() MirFunc {
+	var f = mir_func_new(
+		"dead",
+		true,
+		1,
+		[MIR_TY_INT, MIR_TY_INT, MIR_TY_INT],
+		MIR_TY_INT,
+	)
+	sp := f.spans[0].clone()
+	entry := f.new_block()
+	head := f.new_block()
+	write := f.new_block()
+	read := f.new_block()
+	done := f.new_block()
+	zero := f.emit(entry, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, sp.clone())
+	void f.emit(entry, MOP_LOCAL_STORE, 0, 1, zero, sp.clone())
+	f.terminate(entry, 40, head, 0, sp.clone())
+
+	i := f.emit(head, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, sp.clone())
+	n := f.emit(head, MOP_LOCAL_LOAD, MIR_TY_INT, 0, 0, sp.clone())
+	more := f.emit(head, MOP_CMP_LT, MIR_TY_BOOL, i, n, sp.clone())
+	ex := f.push_extra(write)
+	void f.push_extra(done)
+	f.terminate(head, 41, more, ex, sp.clone())
+
+	i2 := f.emit(write, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, sp.clone())
+	void f.emit(write, MOP_LOCAL_STORE, 0, 2, i2, sp.clone())
+	f.terminate(write, 40, read, 0, sp.clone())
+
+	t := f.emit(read, MOP_LOCAL_LOAD, MIR_TY_INT, 2, 0, sp.clone())
+	one := f.emit(read, MOP_ICONST, MIR_TY_INT, f.add_int(1), 0, sp.clone())
+	next := f.emit(read, MOP_ADD, MIR_TY_INT, t, one, sp.clone())
+	void f.emit(read, MOP_LOCAL_STORE, 0, 1, next, sp.clone())
+	f.terminate(read, 40, head, 0, sp.clone())
+
+	r := f.emit(done, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, sp.clone())
+	f.terminate(done, MOP_RET, r, 0, sp)
+	return f
+}
+
+test "a value that only travels around a loop is not a parameter of its header" {
+	var f = dead_at_header()
+	promote_locals(f)
+	expect_equal(verify_mir(MirModule(funcs: [f.clone()])).length(), 0)?
+	expect_equal(block_param_count(f, 1), 1)?
+}
