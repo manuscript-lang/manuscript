@@ -9,7 +9,6 @@
 #define _POSIX_C_SOURCE 200809L /* libuv's headers need the POSIX types under -std=c17 */
 
 #include "runtime/entry/entry.h"
-#include "runtime/entry/profile.h"
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -105,7 +104,6 @@ static void release_process_memory(void) {
 /* Flushes output, runs the exit hooks and ends the process. */
 MS_NORETURN static void finish_process(int status) {
   ms_stdout_flush();
-  ms_profile_finish();
   ms_process_run_exit_hooks();
   release_process_memory();
   ms_sys_exit_now(status);
@@ -238,7 +236,6 @@ static uint32_t default_limit(void) {
 int64_t msrt_runtime_limit(void) { return ms_workers_limit(); }
 
 static bool worker_setup(MsPollOps *poll, MsWakeFn *wake, void **wake_argument) {
-  ms_profile_exclude_thread();
   (void)ms_sys_fault_handler_install(report_overflow);
   return open_poller(poll, wake, wake_argument);
 }
@@ -305,7 +302,6 @@ static void runtime_thread(void *argument) {
     ms_fault_fatal(MS_FAULT_KIND_FAULT, ms_span_of_text("cannot open the event loop"));
   }
   ms_sched_set_stop_target();
-  ms_profile_attach(); /* after the stop target is set: a sample reads the running task's stack through it */
   configure_workers();
   uint8_t outcome = 0;
   MsFaultText message = {0};
@@ -330,12 +326,10 @@ static void runtime_thread(void *argument) {
 
 int msrt_start(MsMainFn main_fn, const MsTables *tables, int argc, const char *const *argv) {
   ms_sys_standard_streams_open(); /* before anything below opens a descriptor */
-  ms_profile_start(); /* first: the threads started below must not take the profiling signal */
   ms_fault_install_base_hook();
   ms_map_set_unwinding(ms_unwinding);
   ms_obj_install_bounded_drop();
   ms_frames_install(tables); /* without them a report simply has no source frames */
-  ms_profile_prepare();
   /* libuv keeps a private copy of the arguments, which set_title may overwrite in place: read them from the copy. */
   argv = (const char *const *)uv_setup_args(argc, (char **)(uintptr_t)argv);
   ms_entry_set_arguments(argc, argv);
@@ -355,7 +349,6 @@ int msrt_start(MsMainFn main_fn, const MsTables *tables, int argc, const char *c
   report_stats(); /* after the join: the thread's own record is freed by then */
 #endif
   ms_stdout_flush();
-  ms_profile_finish();
   ms_process_run_exit_hooks();
 #ifndef MS_STATS
   release_process_memory(); /* the counting runtime released it before its report */
