@@ -26,6 +26,7 @@ Syntax, types, imports, removals, and language decisions.
 - [Invalid bounds must not survive recovery](invalid-bounds-must-not-survive-recovery.md): drop invalid bounds during recovery so substitution stays acyclic.
 - [Local implementations must remain selected across module boundaries](local-implementations-must-remain-selected-across-module-bou.md): imported types retain interface matching rules.
 - [Match is uniformly a value expression; indexing returns the element](match-is-uniformly-a-value-expression-indexing-returns-the-e.md): single `match` expression form.
+- [Destructuring is removed; split a record through a `move` call](destructuring-is-removed-split-a-record-through-a-move-call.md): the one supported way to own two fields of a record.
 - [Call sites do not write `var`](call-sites-do-not-write-var.md): the callee signature declares `var`; `f(var x)` is a parse error with a fix.
 - [Function types carry `var` parameters](function-types-carry-var-parameters.md): `fn(var List[Int]) Void` is a distinct function type.
 - [Method values borrow their receiver](method-values-borrow-their-receiver.md): method values borrow locally and move if escaping.
