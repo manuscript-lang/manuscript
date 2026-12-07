@@ -1,11 +1,11 @@
 +++
-title = "Profiling and native debugging"
+title = "Native debugging"
 weight = 1
 +++
 
-# Profiling and native debugging
+# Native debugging
 
-Use `ms run --profile` to find where a program spends CPU time. Build an unoptimized executable when you want to stop at a source line and follow execution with a native debugger. Start with the same input that reproduces the behavior you are investigating.
+Build an unoptimized executable when you want to stop at a source line and follow execution with a native debugger. Start with the same input that reproduces the behavior you are investigating.
 
 ## Prepare a repeatable workload
 
@@ -36,52 +36,6 @@ ms run words.ms -- 2
 ```text
 12
 ```
-
-For your own application, use its real entry point and representative data. `ms run --profile` runs `main`, not test or benchmark blocks.
-
-## Capture a profile {#profiling-with-ms-profile}
-
-```sh
-ms run --profile words.ms --out-dir capture --top 10 -- 1000000
-```
-
-The program prints `6000000`, followed by a summary of sampled functions and the bundle location. `capture` must be a new directory; choose another name for the next run. The default build is optimized `Release`, so you profile the code you would ship. Arguments after `--` reach the program, and the command returns the program's exit status.
-
-Open `capture/top.txt` to read the same report again. Its columns are:
-
-```text
-    flat   flat%      cum    cum%  function
-```
-
-- **flat** counts samples where this function was the innermost frame: start here to find work done directly in a function.
-- **cum** counts samples whose stack contains the function, including its callees: use this to find callers responsible for expensive work.
-- The percentages use the total sample count. Counts and rankings vary between runs; they are not exact call counts or elapsed wall-clock measurements.
-
-This example spends most of its work splitting and allocating strings, so `[runtime]` may lead the flat report while `main` has the cumulative samples. Optimization can inline the small `count_words` helper. A very short run may collect no samples; increase the workload before drawing conclusions. Measure normal execution separately, because profiling adds overhead.
-
-The bundle keeps the executable and data for further investigation:
-
-| File | Use |
-| --- | --- |
-| `program` | Rerun the exact profiled executable. |
-| `top.txt` | Read the ranked function report. |
-| `profile.folded` | Load folded stacks into a compatible flamegraph viewer. |
-| `profile.pb` | Open the profile in a pprof-compatible viewer. |
-| `manifest.json` | Find artifact names, sampling frequency and sample count. |
-
-## Count allocations {#profiling-allocations}
-
-CPU samples show where time goes, not who asks for memory. Add `--allocs` to also sample allocations:
-
-```sh
-ms run --profile words.ms --out-dir capture --allocs
-```
-
-The report then lists the functions that allocate most, in allocations and bytes, and the bundle adds `allocs.txt`, `allocs.folded` (stacks weighted by allocation count) and `allocs.folded.bytes` (weighted by bytes). A sample is a stack walk on every 128th allocation (set `MS_PROFILE_ALLOC_PERIOD` to change it; `1` counts every allocation), so counts are scaled estimates. Only the program's main thread is sampled.
-
-`--allocs` has the program's runtime count each allocation while it runs. Without `--allocs` the runtime records nothing and pays no cost.
-
-Use `--json` when another tool needs the versioned result instead of terminal prose. On Linux, the command also prints a `perf record` invocation for the executable; using it requires an installed `perf` and permission to sample processes.
 
 ## Stop at a source line with LLDB
 
@@ -157,4 +111,4 @@ On Windows, GDB and LLDB read the DWARF in the `.exe` and use the same helpers. 
 
 On macOS, keep the adjacent `words.dSYM` bundle with the executable. `ms build` creates it when `dsymutil` is available; without it the executable runs but source line lookup is unavailable. On Windows, name the output `words.exe` and use a debugger that can read DWARF. Linux keeps the line information in the executable itself.
 
-To investigate which functions can call each other before running, open an [interactive code map](../implementation.md#interactive-code-map). To compare an optimization with repeatable measurements, use [benchmarks](../testing.md#benchmark-your-code).
+To compare an optimization with repeatable measurements, use [benchmarks](../testing.md#benchmark-your-code).

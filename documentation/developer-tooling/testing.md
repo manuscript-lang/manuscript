@@ -66,7 +66,7 @@ ms test ms.toml --json
 - Import app code with a relative path, e.g. `import add from "./src/math.ms"` ([modules](../core-language/modules/declarations.md)).
 - `--filter` matches `module::name` substrings; `--timeout` bounds each test (default 60s, `0` disables).
 - A bare `expect_equal(...)` statement is a check error, because a discarded `Result` checks nothing: write `expect_equal(...)?`, or `void ...` to drop a returned value.
-- `--json` emits versioned per-test results, counts, diagnostics, and stdout; it cannot combine with `--watch` ([JSON contract](implementation.md#machine-readable-checks-and-tests)).
+- `--json` emits versioned per-test results, counts, diagnostics, and stdout ([JSON contract](implementation.md#machine-readable-checks-and-tests)).
 
 For each standalone test example below, replace the contents of `test.ms` and run `ms test test.ms`. `expect_ok(...)?` checks success and keeps the payload:
 
@@ -228,16 +228,6 @@ ms bench ms.toml --filter "sum" --json
   - `ms bench --ops` also counts the MIR operations your own code executes (`mir_ops` in `--json`, `MIR ops` in the text). The build carries a counter and runs each bench once. The count is the same on every platform and backend, so a project such as a database driver can gate on its own code without depending on the runtime.
   - Times of an `--ops` run are not meaningful; run without `--ops` for times. `--baseline` compares `mir_ops` like the other counts.
 - Put the measured work in the body and the setup in the fixture. `ms bench` builds `Release` by default, which is what you want to measure.
-
-## Profile application work
-
-Use `ms run --profile` on a runnable project with an exported `main`:
-
-```sh
-ms run --profile ms.toml --out-dir capture --top 10
-```
-
-This runs the application entry point, not its test blocks. Put the workload you want to measure in the application's execution path. `capture` must be a new directory; the sampling profile includes folded stacks, pprof data, and a text report. The default build type is `Release`. See [profiling and native debugging](debugging/debugger-integration.md) for output files and source-attribution limits.
 
 ## Shared setup and teardown
 

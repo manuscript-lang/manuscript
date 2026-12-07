@@ -119,14 +119,6 @@ lint   passed
 
 `fmt` succeeds silently. `check` finds type errors, unformatted source and lint findings without running, `fmt` formats, and `test` runs the generated test block. `ms check --test ms.toml` checks source, checks formatting without rewriting files, lints, and runs tests; `ms --help` lists all commands. See [project configuration](../developer-tooling/builds/project-configuration.md) when you need to change the entry point or add dependencies.
 
-## 6. Explore your program
-
-```sh
-ms map ms.toml --format html -o code-map.html
-```
-
-The command succeeds silently and writes `code-map.html`. Open it in a browser to follow calls, read the source, and inspect checked types offline. Re-run `ms map` after edits to refresh it, or pass `--diff` for a change overlay (see [interactive code map](../developer-tooling/implementation.md#interactive-code-map)).
-
 ## Compiler versions and setup
 
 Manuscript is in beta (`2026.11.0`, [core language frozen](../core-language/stability.md)). These guides follow `main`; [build from source](../contributing/development.md) to try the latest development version, or see [build tools and local setup](../developer-tooling/how-it-works.md#build-tools-and-local-setup) for custom tool paths.

@@ -21,7 +21,7 @@ import (
 // The matches of `query` in the project of the `ms map` fixture, as `ms search` words
 // them.
 fn fixture_matches(query String) List[ProjectMatch]! {
-	path := canonicalize("../../tests/commands/map/diagram-ascii/input/ms.toml")?
+	path := canonicalize("tests/fixtures/ascii/ms.toml")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph.clone())
 	model := map_project(graph.clone(), hir.clone(), dirname(path))
