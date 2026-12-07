@@ -242,7 +242,7 @@ fn run_fmt(options FmtOptions) Int! {
 	}
 
 	if options.json {
-		void stdout().write(render(fmt_document(outcomes))).get()
+		print(render(fmt_document(outcomes)))
 	}
 	return ok(status)
 }
