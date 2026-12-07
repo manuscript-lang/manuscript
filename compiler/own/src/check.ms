@@ -253,6 +253,8 @@ type OwnChecker {
 	active_loop_depths List[Int] = []
 	active_loop_fields List[Int] = []
 	active_loop_items List[Int] = []
+	// Per active loop: it iterates only the keys of a map (`m.keys()`).
+	active_loop_keys List[Bool] = []
 	// Whether the current statement is followed by `break` or `return` in its block.
 	stmt_exits_break, stmt_exits_return Bool = false
 	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
@@ -961,6 +963,7 @@ fn var OwnChecker.check_loop_mutate(
 	at_node UInt32,
 	is_assign Bool,
 	mut_field Int = -1,
+	entry_value Bool = false,
 ) Bool {
 	if idx < 0 or idx >= self.root.length() { return false }
 	if self.stmt_exits_return or self.returning { return false }
@@ -979,6 +982,14 @@ fn var OwnChecker.check_loop_mutate(
 		) {
 			continue
 		}
+
+		// A loop over a map's keys reads key storage only: changing the value of a key
+		// that is there (`entry_value`) leaves the keys alone.
+		if (
+			entry_value
+			and i < self.active_loop_keys.length()
+			and self.active_loop_keys[i]
+		) { continue }
 
 		if (
 			self.stmt_exits_break
@@ -3408,8 +3419,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 					cur = self.hir.extra[bex + bcnt - 1]
 				}
 
+				var entry_val = self.hir.tag(cur) == HK_MAP_ELEM_ADDR
+
 				if arg_blk != HIR_NONE {
 					ct := self.hir.tag(cur)
+					if ct == HK_MAP_ELEM_ADDR { entry_val = true }
 
 					if ct == HK_LOCAL_GET or ct == HK_LOCAL_ADDR {
 						init_n := self.block_local_init(arg_blk, self.hir.lhs(cur))
@@ -3438,6 +3452,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 						cur,
 						false,
 						self.first_field_of(cur),
+						entry_val,
 					)
 				}
 			}
@@ -4287,6 +4302,11 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			self.active_loop_depths.append(self.loop_depths.length() + 1)
 			self.active_loop_fields.append(self.first_field_of(iter_target))
 			self.active_loop_items.append(item)
+			self.active_loop_keys.append(
+				iter_view != HIR_NONE and self.native_view_op(
+					iter_view
+				) == "keys"
+			)
 		}
 
 		self.check_loop(self.hir.extra[ex + 1], item)
@@ -4297,6 +4317,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			void self.active_loop_depths.pop()
 			void self.active_loop_fields.pop()
 			void self.active_loop_items.pop()
+			void self.active_loop_keys.pop()
 		}
 
 		self.ends[id] = self.clock
