@@ -3,7 +3,7 @@
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 
-// Generates `ms1/hir/src/std_exports_data.ms` from `src/stdlib`, so
+// Generates `tools/ms1/hir/src/std_exports_data.ms` from `src/stdlib`, so
 // `compiler/hir` can suggest `@std/` imports without reading the filesystem.
 //
 // Usage:
@@ -16,7 +16,7 @@ import (
 )
 
 STDLIB := "src/stdlib"
-OUT := "ms1/hir/src/std_exports_data.ms"
+OUT := "tools/ms1/hir/src/std_exports_data.ms"
 
 fn read_text(path String) String! {
 	raw := read_file(path).wait()?

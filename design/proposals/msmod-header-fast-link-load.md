@@ -6,18 +6,18 @@
 
 ## Summary
 
-- **Problem:** Even on a zero-edit warm `.mslink` build of 164k-line `ms1/cli/ms.toml` (325–334 modules), `ms1` spends **200–330 ms** in `load` decoding ~500,000 AST nodes from `.msmod` files and scanning all 500,000 nodes for intrinsic member calls (`native_intrinsic_modules()`), only to discard every AST immediately when `try_link_from_manifest` hits `.mslink` and links in `236 ms`.
-- **Change:** Bump `.msmod` (`ms1/syntax/src/ast_codec.ms`) from version 2 to version 3 by placing a tiny graph header (`has_diags`, `import_paths`, `intrinsic_specs`) right after the 8-byte magic/version prefix, verify magic+version before SHA-256, add `decode_ast_header`, `decode_ast_verified`, and `decode_ast_with_header` (zero redundant SHA-256 passes), and defer full AST decoding in `load_graph_for_build` (when `CacheMode.On`) until `.mslink` misses or a graph/manifest error needs AST spans. Also hoist `native_intrinsic_modules()` outside the per-module loop in `loader.ms` and skip the `NK_MEMBER` scan when `intrinsic_specs` came from a cached `.msmod` header.
+- **Problem:** Even on a zero-edit warm `.mslink` build of 164k-line `tools/ms1/cli/ms.toml` (325–334 modules), `ms1` spends **200–330 ms** in `load` decoding ~500,000 AST nodes from `.msmod` files and scanning all 500,000 nodes for intrinsic member calls (`native_intrinsic_modules()`), only to discard every AST immediately when `try_link_from_manifest` hits `.mslink` and links in `236 ms`.
+- **Change:** Bump `.msmod` (`tools/ms1/syntax/src/ast_codec.ms`) from version 2 to version 3 by placing a tiny graph header (`has_diags`, `import_paths`, `intrinsic_specs`) right after the 8-byte magic/version prefix, verify magic+version before SHA-256, add `decode_ast_header`, `decode_ast_verified`, and `decode_ast_with_header` (zero redundant SHA-256 passes), and defer full AST decoding in `load_graph_for_build` (when `CacheMode.On`) until `.mslink` misses or a graph/manifest error needs AST spans. Also hoist `native_intrinsic_modules()` outside the per-module loop in `loader.ms` and skip the `NK_MEMBER` scan when `intrinsic_specs` came from a cached `.msmod` header.
 - **Decision:** Keep `.mslink` 100% content-addressed (still reading every source file and computing the exact same `link_manifest_key`) while cutting warm `.mslink` `load` by ~5–8× (~210 ms → ~30 ms) so 164k-line zero-edit builds drop from ~480 ms to ~300 ms, and eliminating redundant `NK_MEMBER` scans on warm loads for `ms check` and 1-file edits too.
 
 ## Motivation
 
-- **Measured on `ms1/cli/ms.toml` (~164k lines, 325–334 modules, 2-core Linux amd64):**
+- **Measured on `tools/ms1/cli/ms.toml` (~164k lines, 325–334 modules, 2-core Linux amd64):**
   - Warm `.mslink` Release build: `load` **210 ms** (44% of total wall time), `link-cache` 32 ms, `link` 236 ms → **478 ms** total.
   - Warm `.mslink` Debug build: `load` **207 ms**, `link-cache` 32 ms, `link` 261 ms → **500 ms** total.
-- **What `link_manifest_key` (`ms1/cli/src/cache_keys.ms:1562-1617`) reads from `ProjectGraph`:**
+- **What `link_manifest_key` (`tools/ms1/cli/src/cache_keys.ms:1562-1617`) reads from `ProjectGraph`:**
   - `graph.stdlib_root`, `graph.stdlib_sources`, `graph.topo_order`, and per-module `id`, `path`, `is_stdlib`, `source`, `deps`, `spec_to_dep`. It **never** reads `m.ast`.
-- **Why `load_project_opts` (`ms1/project/src/loader.ms:720-866`) currently decodes every AST:**
+- **Why `load_project_opts` (`tools/ms1/project/src/loader.ms:720-866`) currently decodes every AST:**
   1. `pf.ast.diags` (to detect parse diagnostics).
   2. `pf.ast.import_paths()` (verbatim, non-deduplicated import paths for the next wave and `m.deps`).
   3. Scanning `1..pf.ast.tags.length()` for `NK_MEMBER` matching `native_intrinsic_modules()` (currently allocating `native_intrinsic_modules()` inside the per-module loop on the main thread).
@@ -25,7 +25,7 @@
 
 ## Detailed design
 
-### 1. `.msmod` v3 header (`ms1/syntax/src/ast_codec.ms`)
+### 1. `.msmod` v3 header (`tools/ms1/syntax/src/ast_codec.ms`)
 
 Bump `AST_CODEC_VERSION` from `2` to `3`. Keep `compiler/syntax` decoupled from `compiler/natives`:
 
@@ -42,10 +42,10 @@ Bump `AST_CODEC_VERSION` from `2` to `3`. Keep `compiler/syntax` decoupled from 
 - **`decode_ast_verified(raw Bytes, file_id UInt32, header AstHeader) Ast?`:** decodes the AST body starting at `header.body_offset` without re-hashing SHA-256, verifies `(not ast.diags.is_empty()) == header.has_diags`, and ensures exact consumption up to `raw.length() - AST_TRAILER_LEN`.
 - **`decode_ast_with_header(raw Bytes, file_id UInt32) DecodedAst?`** & **`decode_ast(raw Bytes, file_id UInt32) Ast?`:** single SHA-256 pass (`decode_ast_header` + `decode_ast_verified`).
 
-### 2. Header-only wave loading & parallel AST hydration (`ms1/project/src/loader.ms`)
+### 2. Header-only wave loading & parallel AST hydration (`tools/ms1/project/src/loader.ms`)
 
 - Compute `intrinsic_mods := native_intrinsic_modules()` **once** outside the wave loop, and add `collect_intrinsic_specs(ast Ast, intrinsic_mods Map[String, String]) List[String]` (deduplicated in `1..ast.tags.length()` encounter order).
-- **Pure `.msmod` content rule:** ALWAYS compute `collect_intrinsic_specs(pf.ast, intrinsic_mods)` for every cache miss regardless of `is_std` or `stdlib_root.is_empty()` and store it in `mod_log.miss_intrinsic_specs` (aligned with `miss_keys`/`miss_mod_indices`). Wave discovery still gates intrinsic loading on `if not is_std and not stdlib_root.is_empty()`. This guarantees `.msmod` bytes depend solely on `(compiler_id, source)` (safe under `MS_CACHE=verify` even if identical source exists under stdlib and user code) and avoids adding `@natives` to `ms1/cli/ms.toml`.
+- **Pure `.msmod` content rule:** ALWAYS compute `collect_intrinsic_specs(pf.ast, intrinsic_mods)` for every cache miss regardless of `is_std` or `stdlib_root.is_empty()` and store it in `mod_log.miss_intrinsic_specs` (aligned with `miss_keys`/`miss_mod_indices`). Wave discovery still gates intrinsic loading on `if not is_std and not stdlib_root.is_empty()`. This guarantees `.msmod` bytes depend solely on `(compiler_id, source)` (safe under `MS_CACHE=verify` even if identical source exists under stdlib and user code) and avoids adding `@natives` to `tools/ms1/cli/ms.toml`.
 - Extend `ModCacheConfig` with `defer_ast_decode Bool = false` and `ModCacheLog` with `miss_intrinsic_specs List[List[String]] = []` and `deferred_raw List[Bytes] = []` + `deferred_headers List[AstHeader] = []` (appended unconditionally 1:1 with `modules` whenever `defer_ast_decode` is true, with empty `Bytes()` for already-parsed/decoded/`@embed`/`read_error` modules so indices always align). Never use `defer_ast_decode` when `use_std_cache` is true.
 - In `parse_file_worker`:
   - When `read_enabled` is true and `.msmod` exists:
@@ -54,7 +54,7 @@ Bump `AST_CODEC_VERSION` from `2` to `3`. Keep `compiler/syntax` decoupled from 
 - Move `pf.raw_msmod` directly into `mod_log.deferred_raw` (no `Bytes.clone()`). If `not bad_files.is_empty()`, decode any deferred importer on demand before `find_import_span_for_dep` and clear `mod_log.deferred_raw[mi] = Bytes()`.
 - Add `export fn has_module_cycle(graph ProjectGraph) Bool` matching `dfs_cycles`'s exact `is_stdlib` and bounds skips, and `export fn hydrate_deferred_asts(var graph ProjectGraph, var deferred_raw List[Bytes], deferred_headers List[AstHeader], max_workers Int = 8) Bool` (effect-free, moves per-worker `Bytes` out via `replace` with zero copies, decodes in parallel via `decode_ast_verified` on `Promise` workers with batch 0 on the calling thread, falls back to `parse(m.id, m.source)` on any unexpected `null`).
 
-### 3. `.mslink` probe before AST hydration (`ms1/cli/src/check_file.ms`)
+### 3. `.mslink` probe before AST hydration (`tools/ms1/cli/src/check_file.ms`)
 
 - `load_graph_for_build` passes `defer_ast: true` when `cache.mode == CacheMode.On` (`check_input_with_entry` / `ms check` / `ms test` / `CacheMode.Verify` keep `defer_ast: false`).
 - Append `deferred_raw List[Bytes] = []` and `deferred_headers List[AstHeader] = []` at the end of `LoadedGraph` with defaults so all existing positional constructors stay valid.

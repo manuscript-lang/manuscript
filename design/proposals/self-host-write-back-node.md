@@ -13,7 +13,7 @@
 
 ## Motivation
 
-`if var v = place[key]? { .. }` copies the entry into `v` and, when the body ends, stores `v` back (`entry_writeback`, `ms1/hir/src/check_expr.ms`). That store was an ordinary `HK_PTR_STORE`, so the passes had to guess:
+`if var v = place[key]? { .. }` copies the entry into `v` and, when the body ends, stores `v` back (`entry_writeback`, `tools/ms1/hir/src/check_expr.ms`). That store was an ordinary `HK_PTR_STORE`, so the passes had to guess:
 
 - `flow.ms`, `HK_PTR_STORE`: a store whose value is a local in `entry_views` ends a borrow instead of moving.
 - `flow.ms`, `HK_MAP_SET`, `HK_LIST_SET`: the same test on the value of `m[k] = v`.

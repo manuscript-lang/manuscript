@@ -8,12 +8,12 @@
 ## Summary
 
 - Problem: ms1 never checks a type against a bound, so about 30 conformance cases C rejects pass or give a different error.
-- Change: one module, `ms1/hir/src/check_bounds.ms`, decides whether a type satisfies Equal, Comparable, Hashable, Clonable, Data, Numeric or an interface, and words the failure as C does; three call sites use it.
+- Change: one module, `tools/ms1/hir/src/check_bounds.ms`, decides whether a type satisfies Equal, Comparable, Hashable, Clonable, Data, Numeric or an interface, and words the failure as C does; three call sites use it.
 - Decision requested: approve the module boundary, the three sites, and the stage order.
 
 ## Motivation
 
-C checks bounds in `src/compiler/check/{bounds,implements,properties}.c`. ms1 has no equivalent: `grep satisf ms1/hir/src` finds one unrelated string.
+C checks bounds in `src/compiler/check/{bounds,implements,properties}.c`. ms1 has no equivalent: `grep satisf tools/ms1/hir/src` finds one unrelated string.
 
 ```ms
 fn f() Int {
@@ -51,7 +51,7 @@ No memo at first. If a profile asks for one, it must be stamped by the method-ta
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `ms1/hir/src/check_bounds.ms` | new | `hir_test.ms` unit cases per bound |
+| `tools/ms1/hir/src/check_bounds.ms` | new | `hir_test.ms` unit cases per bound |
 | `check_expr.ms`, `member_hint.ms` | call the module at the three sites | conformance `--phase check` |
 | `tests/selfhost-baseline.txt` | remove fixed lines | new-failures set stays empty |
 

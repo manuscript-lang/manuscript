@@ -12,5 +12,5 @@ Verified (2026-12-03, `MS_DROPS=1`, five `tests/lang/ownership` fixtures that hu
 Open: `q := xs.first() or Pair("z", "z")` binds one name to a view (entry) or an owner (default); `destructured-view-leaves-its-source-whole` still hangs. Cranelift (Debug) has no struct drop glue at all, so structs there leak instead of freeing.
 
 Apply when: adding a way to hold or return a borrow; a hang at exit with drops on is a double free of a view.
-Evidence: `ms1/flow/src/flow.ms` (`bind`, `fresh`), `ms1/emit/src/emit_llvm.ms` (`struct_field_unowned`).
+Evidence: `tools/ms1/flow/src/flow.ms` (`bind`, `fresh`), `tools/ms1/emit/src/emit_llvm.ms` (`struct_field_unowned`).
 Verify: `MS_DROPS=1 ms1 run` of `look-cursor-iterates`, `look-interface-result`, `look-stored-in-longer-lived-place`, `ref-field-nested-look`, `nested-field-assign-in-list-element` exits 0.

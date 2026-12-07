@@ -9,5 +9,5 @@ Verified (2026-12-03): `build` has a rule for every HIR tag in 1,099 programs of
 Ownership rules as the graph carries them (verified 2026-12-03 against the ownership fixtures, the check, run and test conformance phases, and the self-build): liveness is per place, so a field read later does not keep a sibling field alive. `x := rec.f` followed by `rec.f = ...` takes the old value (the partial move the ownership rules describe), and a whole value bound and reassigned (`old := cells; cells = next; next = old`) swaps. A loop name over a list owns its items when the loop is the list's last use and views them otherwise. A closure kept in a name borrows its captures; moving the name, or returning or storing the closure, takes them (Chinmay: non-escaping closures borrow, escaping closures own). The last name of a value may take it; a view of an entry, a field, or a call's `&` result never may.
 
 Apply when: adding an ownership diagnostic or a drop, or a new HIR tag with operands (give it a rule in `flow.ms`, with its operand uses).
-Evidence: `ms1/flow/src/{flow,facts,places}.ms`, `design/proposals/self-host-drops.md`.
-Verify: `ms1/flow/src/flow_test.ms` (`ms test ms1/flow/ms.toml`); a sweep that builds the graph for every function of the conformance programs reports no unhandled tags.
+Evidence: `tools/ms1/flow/src/{flow,facts,places}.ms`, `design/proposals/self-host-drops.md`.
+Verify: `tools/ms1/flow/src/flow_test.ms` (`ms test tools/ms1/flow/ms.toml`); a sweep that builds the graph for every function of the conformance programs reports no unhandled tags.

@@ -7,7 +7,7 @@
 // ms: allow_effect std.system.read
 
 // The self-hosted compiler (ms1) against the conformance corpus
-// (`make selfhost-check`). It builds ms1 with the C ms into an unpacked copy of the
+// (`ms run tools/selfhost-check.ms`). It builds ms1 with the C ms into an unpacked copy of the
 // distribution archive, so ms1 finds the runtime, the LLVM and Cranelift libraries and
 // lld beside it, replays the
 // `parse`, `check`, `run` and `test` phases and the command fixtures with it, `run` and `test` once for the LLVM

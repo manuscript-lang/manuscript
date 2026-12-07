@@ -4,7 +4,7 @@
 // ms: allow_effect std.process.run
 // ms: allow_effect std.system.read
 
-// Double-free sweep (`make alloc-check`): runs the plain `test` fixtures of tests/lang
+// Double-free sweep (`ms run tools/alloc-check.ms`): runs the plain `test` fixtures of tests/lang
 // with the self-hosted compiler (ms1) from a counting-runtime distribution
 // (`cmake --preset stats`, target `dist`, unpacked into ALLOC_PREFIX, default
 // .artifacts/alloc-check). With MS_ALLOC_LIBC=1 that runtime allocates through libc,

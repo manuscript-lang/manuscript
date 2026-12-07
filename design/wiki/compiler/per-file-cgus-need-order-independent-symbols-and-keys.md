@@ -2,7 +2,7 @@
 
 # Per-file CGUs need order-independent symbols and keys
 
-Verified: both C `ms` (`src/compiler/mir/mir_cgu.c`, `src/cli/cache_keys.c`) and self-hosted `ms1` (`ms1/mir/src/cgu.ms`, `ms1/cli/src/cache_keys.ms`) split builds into `__ms_common`, one worker CGU per canonical `.ms` file, hash-sharded glue CGUs, and an ABI 4 `MsTableSet` aggregator so unaffected `.o` files cache-hit across edits and module reordering.
+Verified: both C `ms` (`src/compiler/mir/mir_cgu.c`, `src/cli/cache_keys.c`) and self-hosted `ms1` (`tools/ms1/mir/src/cgu.ms`, `tools/ms1/cli/src/cache_keys.ms`) split builds into `__ms_common`, one worker CGU per canonical `.ms` file, hash-sharded glue CGUs, and an ABI 4 `MsTableSet` aggregator so unaffected `.o` files cache-hit across edits and module reordering.
 
 - **No raw indices in symbols or keys**: derive cross-CGU names (`ms_fn_*`, `ms_td_*`, `ms_vt_*`, `ms_sh_*`, `ms_jtc_*`, `ms_drop_*`, `.sortcmp.*`, `.enum_unit.*`) and `boxing` tie-break order from canonical source paths and structural type keys. Keep `Set[T]` (`Set(...)`) distinct from `Map[T, Bool]` (`M(...)`) in structural keys, sharing `MsTypeDesc` only in descriptor symbols.
 - **Canonical file buckets and synthetic spans**: key worker CGU buckets by `canonical_source_path` (the same stdlib file can appear under both `@std/...` and a filesystem path) and filter synthetic `Span(0, 0, 0)` out of CGU `local_files` so file 0 does not leak into every CGU.

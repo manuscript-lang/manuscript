@@ -2,7 +2,7 @@
 
 * Status: **Implemented** (2026-12-03)
 * Authors: [Claude](https://claude.ai/code)
-* Implementation: `ms1/opt/src/fuse.ms`, one step of `optimize_mir`
+* Implementation: `tools/ms1/opt/src/fuse.ms`, one step of `optimize_mir`
 * Direction: "pretty much all the output needs to be as fast as previous" (Chinmay, 2026-12-03). The C design is [fuse-list-loops](fuse-list-loops.md).
 
 ## Summary

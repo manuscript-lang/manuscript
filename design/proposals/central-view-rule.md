@@ -56,10 +56,10 @@ Compiler-made HIR (set algebra at `check_methods_map.ms` 262, 331, 581, 637; `__
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `ms1/flow/src/flow.ms` | `copy_if_view` helper | `flow_test.ms`: one case per row of Motivation |
-| `ms1/flow/src/facts.ms`, `ms1/own/src/drops.ms` | `Facts.storage`; `owns` reads it | `own_test.ms` |
-| `ms1/mir/src/mir.ms`, `lower.ms`, `verify.ms` | `view_locals`, view-free check | `mir_test.ms`: hand-built bad MIR is rejected |
-| `ms1/mir/src/drop_glue.ms` | `emit_close_then_drop` | `faulting-close-in-list-releases-buffer.ms` |
+| `tools/ms1/flow/src/flow.ms` | `copy_if_view` helper | `flow_test.ms`: one case per row of Motivation |
+| `tools/ms1/flow/src/facts.ms`, `tools/ms1/own/src/drops.ms` | `Facts.storage`; `owns` reads it | `own_test.ms` |
+| `tools/ms1/mir/src/mir.ms`, `lower.ms`, `verify.ms` | `view_locals`, view-free check | `mir_test.ms`: hand-built bad MIR is rejected |
+| `tools/ms1/mir/src/drop_glue.ms` | `emit_close_then_drop` | `faulting-close-in-list-releases-buffer.ms` |
 | `.github/workflows/ci.yml` | libc-malloc job, `main` only | the job itself |
 
 ## Alternatives considered

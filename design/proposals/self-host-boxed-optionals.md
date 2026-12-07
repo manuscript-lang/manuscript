@@ -24,7 +24,7 @@ type Node {
 
 ## Proposed solution
 
-- `boxed_opts(module)` (in `ms1/mir/src/boxing.ms`, beside `boxed_enums`) answers, for each `T?`, whether `T?` contains itself by value. The walk is C's `contains_itself`: it follows struct fields, enum case fields and nullable payloads, and stops at a boxed enum or a boxed optional decided earlier. It does not follow results (ms1's `Walk.reaches` does, which is a divergence to remove here).
+- `boxed_opts(module)` (in `tools/ms1/mir/src/boxing.ms`, beside `boxed_enums`) answers, for each `T?`, whether `T?` contains itself by value. The walk is C's `contains_itself`: it follows struct fields, enum case fields and nullable payloads, and stops at a boxed enum or a boxed optional decided earlier. It does not follow results (ms1's `Walk.reaches` does, which is a divergence to remove here).
 - A boxed `T?` is one pointer: null is absent, otherwise it points to a block holding the inline layout of `T`. This is C's layout, and the runtime already reads it (`MS_SHAPE_HEAP_PAYLOAD`, `src/abi/shape.h`), so shape tables, natives and both compilers agree.
 - `wrap` allocates the block and stores the payload; `unwrap` loads it; `null` is the null pointer; `is_not_null` is a pointer compare. Drop glue drops the payload and frees the block when the pointer is not null.
 
@@ -56,9 +56,9 @@ Not measured yet. The aim is `bench/perf/suite/objgraph` building and matching C
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `ms1/mir/src/boxing.ms`, `mir.ms`, `lower.ms` | `boxed_opts`, module field | `boxing_test.ms` |
-| `ms1/emit/src/shape.ms`, `emit_llvm.ms` | layout, wrap, unwrap, drop | `emit_test.ms`, fixture |
-| `ms1/emit_cl/src/cl_abi.ms`, `cl_inst.ms` | layout, wrap, unwrap | fixture in Debug |
+| `tools/ms1/mir/src/boxing.ms`, `mir.ms`, `lower.ms` | `boxed_opts`, module field | `boxing_test.ms` |
+| `tools/ms1/emit/src/shape.ms`, `emit_llvm.ms` | layout, wrap, unwrap, drop | `emit_test.ms`, fixture |
+| `tools/ms1/emit_cl/src/cl_abi.ms`, `cl_inst.ms` | layout, wrap, unwrap | fixture in Debug |
 
 ## Compatibility
 

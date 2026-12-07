@@ -42,7 +42,7 @@ Fixtures that fail for this reason (all in `tests/selfhost-baseline.txt`):
 
 ## Detailed design
 
-Reuse the struct mechanism: `instantiate_struct` (`ms1/hir/src/check_expr.ms`) with `cx.mono_structs`, `HirStruct.generic_base` and `type_args`.
+Reuse the struct mechanism: `instantiate_struct` (`tools/ms1/hir/src/check_expr.ms`) with `cx.mono_structs`, `HirStruct.generic_base` and `type_args`.
 
 - **Declaration.** `HirEnum` gains `generic_base UInt32?` and `type_args List[UInt32]`. The checker records each enum's declaring AST node and module (`enum_decl_nodes`, `enum_mod_ids`), like `struct_decl_nodes`.
 - **Base enum.** A generic enum's own entry keeps its payload types as written (`T` unresolved) and is never a value's type once instantiated. A non-generic enum is unchanged.
@@ -65,11 +65,11 @@ Reuse the struct mechanism: `instantiate_struct` (`ms1/hir/src/check_expr.ms`) w
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `ms1/hir/src/hir.ms` | `HirEnum.generic_base`, `type_args` | `hir_test.ms` |
-| `ms1/hir/src/check_state.ms`, `check_project.ms`, `check_decl.ms` | record enum decl nodes; `mono_enums` | `hir_test.ms` |
-| `ms1/hir/src/check_expr.ms` | `instantiate_enum`, case inference, MS3080, MS3000 | the three fixtures above |
-| `ms1/syntax/src/parser.ms` | type arguments in a pattern | `parser_test.ms` |
-| `ms1/hir/src/type_show.ms`, `check_methods.ms`, `check_finite.ms`, `check_generic.ms` | print instance; methods; unbounded enums; pre-instantiate | `hir_test.ms` |
+| `tools/ms1/hir/src/hir.ms` | `HirEnum.generic_base`, `type_args` | `hir_test.ms` |
+| `tools/ms1/hir/src/check_state.ms`, `check_project.ms`, `check_decl.ms` | record enum decl nodes; `mono_enums` | `hir_test.ms` |
+| `tools/ms1/hir/src/check_expr.ms` | `instantiate_enum`, case inference, MS3080, MS3000 | the three fixtures above |
+| `tools/ms1/syntax/src/parser.ms` | type arguments in a pattern | `parser_test.ms` |
+| `tools/ms1/hir/src/type_show.ms`, `check_methods.ms`, `check_finite.ms`, `check_generic.ms` | print instance; methods; unbounded enums; pre-instantiate | `hir_test.ms` |
 | backends, `own`, `mir`, `lsp` | skip base enums; audit | selfhost gate |
 
 ## Alternatives considered

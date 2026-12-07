@@ -8,5 +8,5 @@ Verified: tooling reads an expression's type from the HIR nodes whose span cover
 - When adding a node the source did not write, give it no source span of its own (zero-width at the end of what it follows) or a flag, so span-keyed tooling cannot mistake it for a source expression.
 
 Apply when: emitting cleanup, wrapper or runtime-call nodes in the checker, or reading HIR by span in tooling.
-Evidence: `ms1/hir/src/check_state.ms` (`emit_discard_close`, `extern_runtime_call`), `lint_typed_test.ms`, `lint_project_test.ms`.
+Evidence: `tools/ms1/hir/src/check_state.ms` (`emit_discard_close`, `extern_runtime_call`), `lint_typed_test.ms`, `lint_project_test.ms`.
 Verify: `ms test compiler/tooling` passes.
