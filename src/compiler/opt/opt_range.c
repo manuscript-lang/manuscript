@@ -45,11 +45,11 @@ enum {
 
 static void rg_init_defs(RgFa *fa) {
   const MirFunc *f = fa->f;
-  fa->def_blk = RG_ZNEW(&fa->arena, uint32_t, fa->nv + 1);
-  fa->def_idx = RG_ZNEW(&fa->arena, uint32_t, fa->nv + 1);
-  fa->param_blk = RG_ZNEW(&fa->arena, uint32_t, fa->nv + 1);
-  fa->param_idx = RG_ZNEW(&fa->arena, uint32_t, fa->nv + 1);
-  fa->lenof = RG_ZNEW(&fa->arena, MirValue, fa->nv + 1);
+  fa->def_blk = RG_NEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
+  fa->def_idx = RG_NEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
+  fa->param_blk = RG_NEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
+  fa->param_idx = RG_NEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
+  fa->lenof = RG_NEW(&fa->arena, MirValue, (size_t)fa->nv + 1);
   __builtin_memset(fa->def_blk, 0xFF, ((size_t)fa->nv + 1) * sizeof(uint32_t));
   __builtin_memset(fa->param_blk, 0xFF, ((size_t)fa->nv + 1) * sizeof(uint32_t));
   __builtin_memset(fa->lenof, 0xFF, ((size_t)fa->nv + 1) * sizeof(MirValue));
@@ -112,7 +112,7 @@ static void rg_init_edges(RgFa *fa) {
   for (uint32_t b = 0; b < fa->nb; b++) {
     fa->in_start[b + 1] += fa->in_start[b];
   }
-  fa->in = RG_ZNEW(&fa->arena, RgEdge, (size_t)fa->in_start[fa->nb] + 1);
+  fa->in = RG_NEW(&fa->arena, RgEdge, (size_t)fa->in_start[fa->nb] + 1);
   uint32_t *fill = RG_ZNEW(&fa->arena, uint32_t, (size_t)fa->nb + 1);
   for (uint32_t r = 0; r < fa->nrpo; r++) {
     rg_for_each_edge(fa, fa->rpo[r], rg_record_edge, fill);
@@ -139,7 +139,7 @@ static void rg_term_read(void *ctx, MirValue v) {
  * there, so they stay as large as what is live (a chain of many loops would otherwise make the
  * pass quadratic). */
 static void rg_init_last_read(RgFa *fa) {
-  fa->last_read = RG_ZNEW(&fa->arena, uint32_t, fa->nv + 1);
+  fa->last_read = RG_ZNEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
   for (uint32_t r = 0; r < fa->nrpo; r++) {
     const MirBlockData *blk = &fa->f->blocks.ptr[fa->rpo[r]];
     for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
@@ -153,7 +153,7 @@ static void rg_init_last_read(RgFa *fa) {
 }
 
 static void rg_init_squares(RgFa *fa) {
-  fa->sq_head = RG_ZNEW(&fa->arena, uint32_t, fa->nv + 1);
+  fa->sq_head = RG_NEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
   __builtin_memset(fa->sq_head, 0xFF, ((size_t)fa->nv + 1) * sizeof(uint32_t));
   for (uint32_t bi = 0; bi < fa->nb; bi++) {
     for (uint32_t ii = 0; ii < fa->f->blocks.ptr[bi].insts.len; ii++) {
@@ -178,7 +178,7 @@ static bool rg_is_element_access(MirOp op) {
 }
 
 static void rg_init_accesses(RgFa *fa) {
-  fa->acc_head = RG_ZNEW(&fa->arena, uint32_t, fa->nv + 1);
+  fa->acc_head = RG_NEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
   __builtin_memset(fa->acc_head, 0xFF, ((size_t)fa->nv + 1) * sizeof(uint32_t));
   for (uint32_t bi = 0; bi < fa->nb; bi++) {
     for (uint32_t ii = 0; ii < fa->f->blocks.ptr[bi].insts.len; ii++) {
@@ -210,8 +210,8 @@ void rg_fa_init(RgFa *fa, const MirModule *m, const MirFunc *f) {
   rg_init_edges(fa);
   rg_counted_lists(fa, fa->lenof);
   rg_init_last_read(fa);
-  fa->base = RG_ZNEW(&fa->arena, RgItv, fa->nv + 1);
-  fa->has_base = RG_ZNEW(&fa->arena, uint8_t, fa->nv + 1);
+  fa->base = RG_NEW(&fa->arena, RgItv, (size_t)fa->nv + 1);
+  fa->has_base = RG_ZNEW(&fa->arena, uint8_t, (size_t)fa->nv + 1);
   for (uint32_t p = 0; p < f->blocks.ptr[0].params.len; p++) {
     const MirValue v = f->blocks.ptr[0].params.ptr[p].value;
     if (rg_tracked(f->values.ptr[v])) {
@@ -224,8 +224,8 @@ void rg_fa_init(RgFa *fa, const MirModule *m, const MirFunc *f) {
   }
   rg_init_squares(fa);
   rg_init_accesses(fa);
-  fa->envs = RG_ZNEW(&fa->arena, RgEnv, fa->nb + 1);
-  fa->widen = RG_ZNEW(&fa->arena, uint32_t, fa->nv + 1);
+  fa->envs = RG_ZNEW(&fa->arena, RgEnv, (size_t)fa->nb + 1);
+  fa->widen = RG_ZNEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
 }
 
 void rg_fa_free(RgFa *fa) {
@@ -470,8 +470,26 @@ static bool rg_fa_pass(RgFa *fa, bool narrow) {
   return changed;
 }
 
+static bool rg_has_back_edge(const RgFa *fa) {
+  for (uint32_t r = 0; r < fa->nrpo; r++) {
+    const uint32_t bi = fa->rpo[r];
+    for (uint32_t k = fa->in_start[bi]; k < fa->in_start[bi + 1]; k++) {
+      if (fa->rpo_pos[fa->in[k].pred] >= r) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /* Computes the fixpoint; false when it did not converge (no facts may be used). */
 bool rg_fa_solve(RgFa *fa) {
+  if (!rg_has_back_edge(fa)) {
+    /* In an acyclic CFG visited in RPO, every predecessor's env and base are final before the
+     * successor runs, so a single pass reaches the exact fixpoint with consistent envs. */
+    rg_fa_pass(fa, false);
+    return true;
+  }
   bool converged = false;
   for (int i = 0; i < RG_MAX_ROUNDS && !converged; i++) {
     converged = !rg_fa_pass(fa, false);
@@ -479,13 +497,17 @@ bool rg_fa_solve(RgFa *fa) {
   if (!converged) {
     return false;
   }
+  bool narrowed_last = false;
   for (int i = 0; i < RG_NARROW_ROUNDS; i++) {
-    if (!rg_fa_pass(fa, true)) {
+    narrowed_last = rg_fa_pass(fa, true);
+    if (!narrowed_last) {
       break;
     }
   }
-  /* Make envs and bases mutually consistent after the last narrowing round. */
-  rg_fa_pass(fa, true);
+  /* Make envs and bases mutually consistent if the last narrowing round changed a base. */
+  if (narrowed_last) {
+    rg_fa_pass(fa, true);
+  }
   return true;
 }
 
@@ -524,7 +546,6 @@ static void rg_apply_edit(MirModule *m, MirFunc *f, uint64_t *exact, const RgEdi
 static void rg_apply_edits(MirModule *m, MirFunc *f, const RgEdits *edits) {
   const uint32_t words = (uint32_t)((f->values.len + 63) / 64 + 1);
   uint64_t *exact = MS_ARENA_NEW_ARRAY(&m->arena, uint64_t, words);
-  __builtin_memset(exact, 0, (size_t)words * sizeof *exact);
   if (f->nexact != 0) {
     __builtin_memcpy(exact, f->exact, (size_t)f->nexact * sizeof *exact);
   }
@@ -575,8 +596,35 @@ static bool rg_record_facts(RgFa *fa, MirModule *m, MirFunc *f) {
   return true;
 }
 
+static bool rg_has_work(const MirFunc *f) {
+  if (f->entry != NULL) {
+    return true;
+  }
+  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+    const MirBlockData *blk = &f->blocks.ptr[bi];
+    if (blk->term.kind == MT_CONDBR || blk->term.kind == MT_SWITCH) {
+      return true;
+    }
+    for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
+      switch ((MirOp)blk->insts.ptr[ii].op) {
+      case MOP_ListLen: case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
+      case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk: case MOP_INegChk:
+      case MOP_SDivChk: case MOP_SRemChk: case MOP_ListGet: case MOP_ListGetNn:
+      case MOP_ListAddr: case MOP_ICmp:
+        return true;
+      default:
+        break;
+      }
+    }
+  }
+  return false;
+}
+
 /* Runs the pass over one function; returns whether it changed. */
 bool opt_range_func(MirModule *m, MirFunc *f) {
+  if (!rg_has_work(f)) {
+    return false;
+  }
   RgFa fa;
   rg_fa_init(&fa, m, f);
   RgEdits edits = {0};

@@ -142,9 +142,12 @@ bool rg_get(const RgFa *fa, MirValue v, const RgEnv *env, RgItv *out) {
     return false;
   }
   const MirTy ty = fa->f->values.ptr[v];
-  RgItv b = rg_unsigned(ty, fa->base[v]), r, met;
-  if (rg_env_lookup(env, v, &r) && rg_meet(b, rg_unsigned(ty, r), &met)) {
-    b = met;
+  RgItv b = rg_unsigned(ty, fa->base[v]);
+  if (env->nent != 0) {
+    RgItv r, met;
+    if (rg_env_lookup(env, v, &r) && rg_meet(b, rg_unsigned(ty, r), &met)) {
+      b = met;
+    }
   }
   *out = b;
   return true;
@@ -272,8 +275,13 @@ void rg_build_env(RgFa *fa, uint32_t bi, RgEnv *out) {
     *out = (RgEnv){.arena = arena};
     return;
   }
-  *out = rg_env_clone(arena, &fa->envs[fa->idom[bi]]);
-  rg_prune(fa, out, bi);
+  const RgEnv *parent = &fa->envs[fa->idom[bi]];
+  if (parent->nent == 0 && parent->nrel == 0) {
+    *out = (RgEnv){.arena = arena};
+  } else {
+    *out = rg_env_clone(arena, parent);
+    rg_prune(fa, out, bi);
+  }
   const RgEdge *edge = NULL;
   if (fa->in_start[bi + 1] - fa->in_start[bi] == 1) {
     edge = &fa->in[fa->in_start[bi]];
