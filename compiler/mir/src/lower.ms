@@ -7200,6 +7200,10 @@ fn lower_one_func(
 	mf.is_extern = f.is_extern or f.is_abstract
 	mf.c_abi = f.is_extern and not f.is_stdlib
 	mf.param_is_var = f.param_is_var.clone()
+	mf.recv_move = (
+		f.recv_move
+		or (not f.param_modes.is_empty() and f.param_modes[0] == 1)
+	)
 	mf.local_is_ptr = f.local_is_ptr.clone()
 	mf.span = f.span.clone()
 	mf.display = f.display.clone()
