@@ -1,6 +1,13 @@
 // The C library's math functions, called by their C names. `@std/math/math.ms` imports
 // each under a
 // `libm_` name, because it declares Manuscript functions of the same names.
+import CInt, Ptr from "@std/c.ms"
+
+export extern fn frexp(value Float, exp Ptr[CInt]) Float
+
+export extern fn ldexp(fraction Float, exponent CInt) Float
+
+export extern fn modf(value Float, integer Ptr[Float]) Float
 
 export extern fn remainder(left, right Float) Float
 

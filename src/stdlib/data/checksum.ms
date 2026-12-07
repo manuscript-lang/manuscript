@@ -1,11 +1,8 @@
 import (
 	Bytes from "@std/bytes.ms",
-	panic from "@std/core.ms",
 	ReadStream from "@std/io/io.ms",
 
-	msstd_checksum_adler32_update,
-	msstd_checksum_crc32,
-	msstd_checksum_crc32_update from "@std/internal/checksum.ms",
+	zlib_adler32, zlib_crc32 from "@std/internal/checksum.ms",
 )
 
 /*
@@ -15,8 +12,10 @@ initial register 0xFFFFFFFF and final XOR 0xFFFFFFFF. Empty input returns zero.
 Reads the input without copying it. Detects accidental corruption only; it does not authenticate data.
 `crc32("123456789".to_bytes())` returns 3421780262 (0xCBF43926).
 */
+// ms: allow_effect ffi
 export fn crc32(data Bytes) UInt32 {
-	return (msstd_checksum_crc32(data).to_uint32() or panic("called get() on null"))
+	if data.is_empty() { return 0 }
+	return zlib_crc32(0, data)
 }
 
 /*
@@ -25,11 +24,10 @@ Starting with a = 1 and b = 0, adds each byte to a and each a to b, modulo 65521
 the result is b * 65536 + a. Reads the input without copying it.
 `adler32("Wikipedia".to_bytes())` returns 300286872 (0x11E60398).
 */
+// ms: allow_effect ffi
 export fn adler32(data Bytes) UInt32 {
-	return (
-		msstd_checksum_adler32_update(1, data).to_uint32()
-		or panic("called get() on null")
-	)
+	if data.is_empty() { return 1 }
+	return zlib_adler32(1, data)
 }
 
 /*
@@ -43,11 +41,11 @@ export type Crc32 {
 }
 
 // Appends these bytes to the checksum; an empty chunk leaves it unchanged.
+// ms: allow_effect ffi
 fn var Crc32.update(data Bytes) Void {
-	self.state = (
-		msstd_checksum_crc32_update(self.state.to_int(), data).to_uint32()
-		or panic("called get() on null")
-	)
+	if data.is_empty() { return }
+
+	self.state = zlib_crc32(self.state, data)
 }
 
 // Returns the current checksum without resetting or otherwise changing it.
@@ -66,11 +64,11 @@ export type Adler32 {
 }
 
 // Appends these bytes to the checksum; an empty chunk leaves it unchanged.
+// ms: allow_effect ffi
 fn var Adler32.update(data Bytes) Void {
-	self.state = (
-		msstd_checksum_adler32_update(self.state.to_int(), data).to_uint32()
-		or panic("called get() on null")
-	)
+	if data.is_empty() { return }
+
+	self.state = zlib_adler32(self.state, data)
 }
 
 // Returns the current checksum without resetting or otherwise changing it.

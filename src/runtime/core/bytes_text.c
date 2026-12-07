@@ -64,12 +64,3 @@ void msrt_bytesbuilder_build(MsBytes *b, MsBytes *out) {
   *out = *b;
   *b = (MsBytes){0};
 }
-
-void msrt_bytesbuilder_drain(MsBytes *b, MsBytes *out) { msrt_bytesbuilder_build(b, out); }
-
-/* `Bytes.into_string()`: `decode_utf8` of a `Bytes` that moves in; the string reuses its buffer. */
-uint8_t msrt_bytes_into_string(MsBytes *b, MsString *out) { return msrt_bytes_decode_utf8_take(b, out); }
-
-/* `BytesBuilder.drain_string()`: the bytes appended so far as text, reusing the buffer. The builder is empty
- * afterwards, also when the bytes are not valid UTF-8. */
-uint8_t msrt_bytesbuilder_drain_string(MsBytes *b, MsString *out) { return msrt_bytes_decode_utf8_take(b, out); }
