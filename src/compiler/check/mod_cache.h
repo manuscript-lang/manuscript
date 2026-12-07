@@ -2,8 +2,10 @@
  *
  * Caches the post-body-check, pre-ownership facts of each user module (`MsFacts` body columns, calls,
  * conversions, inferred constant types, body bindings, body type_refs, pending bounds, and body
- * diagnostics) keyed by `compiler_id`, `program_api_hash` (headers/signatures/defaults/unannotated
- * constants of every module, excluding function/method/test bodies), and the module's own source.
+ * diagnostics) keyed by `compiler_id`, the module's own source, the public API hash of every module it imports
+ * directly or through another (exported symbols, every type and constant, with signatures, defaults and constants, excluding
+ * bodies), and a hash of the `impl`s and registered methods of all modules, which every module sees. A private
+ * function or constant added anywhere changes no other module's key.
  *
  * Global passes after the body walk (`ms_check_restore_reached`, `ms_check_flush_pending_bounds`,
  * finiteness, fallthrough, diagnostic ordering, and `ms_own_check`) always run globally on the hydrated

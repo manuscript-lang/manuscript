@@ -1,5 +1,6 @@
 /* compiler/check/mod_cache.c: canonical module API hashing and `.msmod` cache orchestration. */
 #include "compiler/check/mod_cache.h"
+#include "compiler/check/mod_cache_hash.h"
 
 #include <stdio.h>
 
@@ -7,274 +8,6 @@
 #include "base/clock.h"
 #include "base/sha256.h"
 #include "base/sort.h"
-
-/* ---- streaming SHA-256 helpers ---- */
-
-static void hash_u8(MsSha256 *h, uint8_t v) { ms_sha256_update(h, ms_span_of(&v, 1)); }
-
-static void hash_u32(MsSha256 *h, uint32_t v) {
-  const uint8_t raw[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)};
-  ms_sha256_update(h, ms_span_of(raw, 4));
-}
-
-static void hash_span(MsSha256 *h, MsSpan s) {
-  hash_u32(h, (uint32_t)s.len);
-  if (s.len > 0) ms_sha256_update(h, s);
-}
-
-static void hash_name(MsSha256 *h, const MsNames *names, MsName n) {
-  if (n == MS_NAME_EMPTY) {
-    hash_u32(h, 0);
-    return;
-  }
-  hash_span(h, ms_names_span(names, n));
-}
-
-/* ---- AST hashing for default expressions and constant initializers ---- */
-
-enum { AST_HASH_MAX_DEPTH = 512 };
-
-static void hash_type_ref_ast(MsSha256 *h, const MsNames *names, const MsTypeRef *tr, uint32_t depth, bool *overflow);
-static void hash_expr_ast(MsSha256 *h, const MsNames *names, const MsExpr *e, uint32_t depth, bool *overflow);
-
-static uint8_t param_flags_byte(const MsParam *p) {
-  return (uint8_t)((p->is_mutable ? 1u : 0u) | (p->moving ? 2u : 0u) | (p->holding ? 4u : 0u) |
-                   (p->implied_default ? 8u : 0u) | (p->def != NULL ? 16u : 0u));
-}
-
-static void hash_type_ref_ast(MsSha256 *h, const MsNames *names, const MsTypeRef *tr, uint32_t depth, bool *overflow) {
-  if (tr == NULL) {
-    hash_u8(h, 0);
-    return;
-  }
-  if (depth > AST_HASH_MAX_DEPTH) {
-    *overflow = true;
-    return;
-  }
-  hash_u8(h, 1);
-  hash_u8(h, (uint8_t)tr->kind);
-  hash_name(h, names, tr->name);
-  hash_u8(h, tr->is_ref ? 1u : 0u);
-  hash_u32(h, tr->args.len);
-  for (uint32_t i = 0; i < tr->args.len; i++) {
-    hash_type_ref_ast(h, names, tr->args.ptr[i], depth + 1, overflow);
-  }
-  hash_u32(h, tr->params.len);
-  for (uint32_t i = 0; i < tr->params.len; i++) {
-    const MsParam *p = tr->params.ptr[i];
-    hash_name(h, names, p->name);
-    hash_u8(h, param_flags_byte(p));
-    hash_type_ref_ast(h, names, p->ty, depth + 1, overflow);
-    if (p->def != NULL) hash_expr_ast(h, names, p->def, depth + 1, overflow);
-  }
-  hash_type_ref_ast(h, names, tr->result, depth + 1, overflow);
-}
-
-static void hash_stmt_ast(MsSha256 *h, const MsNames *names, const MsStmt *st, uint32_t depth, bool *overflow);
-
-static void hash_stmts_ast(MsSha256 *h, const MsNames *names, MsStmts stmts, uint32_t depth, bool *overflow) {
-  hash_u32(h, stmts.len);
-  for (uint32_t i = 0; i < stmts.len; i++) {
-    hash_stmt_ast(h, names, stmts.ptr[i], depth + 1, overflow);
-  }
-}
-
-static void hash_pattern_ast(MsSha256 *h, const MsNames *names, const MsPattern *p, uint32_t depth, bool *overflow) {
-  if (p == NULL) {
-    hash_u8(h, 0);
-    return;
-  }
-  if (depth > AST_HASH_MAX_DEPTH) {
-    *overflow = true;
-    return;
-  }
-  hash_u8(h, (uint8_t)(p->kind + 1));
-  switch ((MsPatternKind)p->kind) {
-  case MS_P_NAME:
-    hash_name(h, names, p->u.name);
-    break;
-  case MS_P_LIST:
-    hash_u32(h, p->u.list.len);
-    for (uint32_t i = 0; i < p->u.list.len; i++) {
-      hash_pattern_ast(h, names, p->u.list.ptr[i], depth + 1, overflow);
-    }
-    break;
-  case MS_P_TYPE:
-    hash_u32(h, p->u.fields.len);
-    for (uint32_t i = 0; i < p->u.fields.len; i++) {
-      hash_name(h, names, p->u.fields.ptr[i].name);
-      hash_pattern_ast(h, names, p->u.fields.ptr[i].pattern, depth + 1, overflow);
-    }
-    break;
-  }
-}
-
-static void hash_stmt_ast(MsSha256 *h, const MsNames *names, const MsStmt *st, uint32_t depth, bool *overflow) {
-  if (st == NULL) {
-    hash_u8(h, 0);
-    return;
-  }
-  if (depth > AST_HASH_MAX_DEPTH) {
-    *overflow = true;
-    return;
-  }
-  hash_u8(h, (uint8_t)(st->kind + 1));
-  switch ((MsStmtKind)st->kind) {
-  case MS_S_BIND:
-    hash_u8(h, st->u.bind.is_mutable ? 1 : 0);
-    hash_pattern_ast(h, names, st->u.bind.pattern, depth + 1, overflow);
-    hash_type_ref_ast(h, names, st->u.bind.ty, depth + 1, overflow);
-    hash_expr_ast(h, names, st->u.bind.value, depth + 1, overflow);
-    break;
-  case MS_S_ASSIGN:
-    hash_u8(h, (uint8_t)((st->u.assign.member_target ? 1u : 0u) | (st->u.assign.has_compound ? 2u : 0u)));
-    hash_u8(h, st->u.assign.compound);
-    hash_name(h, names, st->u.assign.name);
-    hash_expr_ast(h, names, st->u.assign.target, depth + 1, overflow);
-    hash_expr_ast(h, names, st->u.assign.value, depth + 1, overflow);
-    break;
-  case MS_S_CALL:
-  case MS_S_RETURN:
-    hash_expr_ast(h, names, st->u.expr, depth + 1, overflow);
-    break;
-  case MS_S_BREAK:
-  case MS_S_CONTINUE:
-    break;
-  case MS_S_IF:
-    hash_u8(h, st->u.branch.is_mutable ? 1 : 0);
-    hash_pattern_ast(h, names, st->u.branch.binding, depth + 1, overflow);
-    hash_expr_ast(h, names, st->u.branch.cond, depth + 1, overflow);
-    hash_stmts_ast(h, names, st->u.branch.body, depth + 1, overflow);
-    hash_stmts_ast(h, names, st->u.branch.else_body, depth + 1, overflow);
-    break;
-  case MS_S_WHILE:
-    hash_expr_ast(h, names, st->u.loop.cond, depth + 1, overflow);
-    hash_stmts_ast(h, names, st->u.loop.body, depth + 1, overflow);
-    break;
-  case MS_S_FOR:
-    hash_name(h, names, st->u.each.name);
-    hash_expr_ast(h, names, st->u.each.iter, depth + 1, overflow);
-    hash_stmts_ast(h, names, st->u.each.body, depth + 1, overflow);
-    break;
-  }
-}
-
-static void hash_expr_ast(MsSha256 *h, const MsNames *names, const MsExpr *e, uint32_t depth, bool *overflow) {
-  if (e == NULL) {
-    hash_u8(h, 0);
-    return;
-  }
-  if (depth > AST_HASH_MAX_DEPTH) {
-    *overflow = true;
-    return;
-  }
-  hash_u8(h, (uint8_t)(e->kind + 1));
-  hash_u8(h, e->op);
-  switch ((MsExprKind)e->kind) {
-  case MS_E_NUMBER:
-  case MS_E_NAME:
-    hash_name(h, names, e->u.sym);
-    break;
-  case MS_E_BOOL:
-    hash_u8(h, e->u.flag ? 1 : 0);
-    break;
-  case MS_E_VOID:
-    break;
-  case MS_E_TEXT:
-    hash_u32(h, e->u.text.len);
-    for (uint32_t i = 0; i < e->u.text.len; i++) {
-      hash_u8(h, e->u.text.ptr[i].expr != NULL ? 1 : 0);
-      if (e->u.text.ptr[i].expr != NULL) {
-        hash_expr_ast(h, names, e->u.text.ptr[i].expr, depth + 1, overflow);
-      } else {
-        hash_span(h, e->u.text.ptr[i].lit);
-      }
-    }
-    break;
-  case MS_E_MEMBER:
-    hash_expr_ast(h, names, e->u.member.left, depth + 1, overflow);
-    hash_name(h, names, e->u.member.name);
-    break;
-  case MS_E_APPLY:
-    hash_expr_ast(h, names, e->u.apply.left, depth + 1, overflow);
-    hash_u32(h, e->u.apply.types.len);
-    for (uint32_t i = 0; i < e->u.apply.types.len; i++) {
-      hash_type_ref_ast(h, names, e->u.apply.types.ptr[i], depth + 1, overflow);
-    }
-    hash_expr_ast(h, names, e->u.apply.value, depth + 1, overflow);
-    break;
-  case MS_E_INDEX:
-  case MS_E_BINARY:
-    hash_expr_ast(h, names, e->u.bin.left, depth + 1, overflow);
-    hash_expr_ast(h, names, e->u.bin.right, depth + 1, overflow);
-    break;
-  case MS_E_UNARY:
-  case MS_E_PROBE:
-    hash_expr_ast(h, names, e->u.bin.left, depth + 1, overflow);
-    break;
-  case MS_E_LIST:
-    hash_u32(h, e->u.list.len);
-    for (uint32_t i = 0; i < e->u.list.len; i++) {
-      hash_expr_ast(h, names, e->u.list.ptr[i], depth + 1, overflow);
-    }
-    break;
-  case MS_E_MAP:
-    hash_u32(h, e->u.map.len);
-    for (uint32_t i = 0; i < e->u.map.len; i++) {
-      hash_expr_ast(h, names, e->u.map.ptr[i].key, depth + 1, overflow);
-      hash_expr_ast(h, names, e->u.map.ptr[i].value, depth + 1, overflow);
-    }
-    break;
-  case MS_E_LAMBDA:
-    hash_u32(h, e->u.lambda.params.len);
-    for (uint32_t i = 0; i < e->u.lambda.params.len; i++) {
-      const MsParam *p = e->u.lambda.params.ptr[i];
-      hash_name(h, names, p->name);
-      hash_u8(h, param_flags_byte(p));
-      hash_type_ref_ast(h, names, p->ty, depth + 1, overflow);
-      hash_expr_ast(h, names, p->def, depth + 1, overflow);
-    }
-    hash_type_ref_ast(h, names, e->u.lambda.result, depth + 1, overflow);
-    hash_stmts_ast(h, names, e->u.lambda.body, depth + 1, overflow);
-    break;
-  case MS_E_CALL:
-    hash_expr_ast(h, names, e->u.call.callee, depth + 1, overflow);
-    hash_u32(h, e->u.call.args.len);
-    for (uint32_t i = 0; i < e->u.call.args.len; i++) {
-      hash_u8(h, e->u.call.args.ptr[i].has_name ? 1 : 0);
-      hash_name(h, names, e->u.call.args.ptr[i].name);
-      hash_expr_ast(h, names, e->u.call.args.ptr[i].value, depth + 1, overflow);
-    }
-    break;
-  case MS_E_MATCH:
-    hash_expr_ast(h, names, e->u.match.scrutinee, depth + 1, overflow);
-    hash_u32(h, e->u.match.arms.len);
-    for (uint32_t i = 0; i < e->u.match.arms.len; i++) {
-      const MsArm *arm = e->u.match.arms.ptr[i];
-      hash_u8(h, (uint8_t)((arm->from_if ? 1u : 0u) | (arm->bare ? 2u : 0u)));
-      hash_expr_ast(h, names, arm->path, depth + 1, overflow);
-      hash_u32(h, arm->bindings.len);
-      for (uint32_t k = 0; k < arm->bindings.len; k++) {
-        hash_name(h, names, arm->bindings.ptr[k].name);
-      }
-      hash_stmts_ast(h, names, arm->body, depth + 1, overflow);
-      hash_expr_ast(h, names, arm->value, depth + 1, overflow);
-    }
-    break;
-  }
-}
-
-static void hash_params_defaults(MsSha256 *h, const MsNames *names, MsParams params, bool *overflow) {
-  hash_u32(h, params.len);
-  for (uint32_t i = 0; i < params.len; i++) {
-    const MsParam *p = params.ptr[i];
-    hash_name(h, names, p->name);
-    hash_u8(h, param_flags_byte(p));
-    if (p->def != NULL) {
-      hash_expr_ast(h, names, p->def, 0, overflow);
-    }
-  }
-}
 
 /* ---- memoized canonical MsTy hashing (for API fingerprints) ---- */
 
@@ -628,11 +361,19 @@ static bool has_import_cycle(const MsCheckProgram *program) {
   return cycle;
 }
 
+/* Two hashes of what a module offers the others. `out_pub` covers what an importer can name: its imports, exported
+ * symbols with their resolved types, and exported declaration headers; it keys only the modules that import it,
+ * directly or through another. `out_glob` covers what every module sees whether or not it imports `m`: the `impl`
+ * declarations and the registered methods, which resolve by receiver type; it keys every module. A private function
+ * or constant is in neither. */
 static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsCheckProgram *program, uint32_t m,
-                            uint8_t out_hash[MS_SHA256_HEX_LEN], bool *overflow) {
+                            uint8_t out_pub[MS_SHA256_HEX_LEN], uint8_t out_glob[MS_SHA256_HEX_LEN],
+                            bool *overflow) {
   const MsModuleInfo *info = &program->modules.ptr[m];
   MsSha256 h;
+  MsSha256 g;
   ms_sha256_init(&h);
+  ms_sha256_init(&g);
   hash_name(&h, program->names, info->id);
   hash_u8(&h, info->from_package ? 1 : 0);
   hash_u32(&h, (uint32_t)info->package_effect_count);
@@ -656,10 +397,19 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
     }
   }
 
-  /* 1. All symbols declared by `m`, their resolved signatures, type vars, and nominal definitions. */
-  hash_u32(&h, info->symbols_to - info->symbols_from);
+  /* 1. The symbols of `m` an importer can reach, their resolved signatures, type vars, and nominal definitions: every
+   * exported symbol, and every type and constant (exported or not: a field of a private type is readable through an
+   * exported signature, and a type is hashed by name where it is used and by definition here; an exported constant's
+   * type is inferred from an initializer that may name a private constant). Only a private function is unreachable. */
+  uint32_t reachable = 0;
   for (MsSymbolId sid = info->symbols_from; sid < info->symbols_to; sid++) {
     const MsSymbol *sym = &program->symbols.ptr[sid];
+    reachable += (sym->exported || sym->def != 0 || sym->kind != MS_SYMBOL_FN) ? 1u : 0u;
+  }
+  hash_u32(&h, reachable);
+  for (MsSymbolId sid = info->symbols_from; sid < info->symbols_to; sid++) {
+    const MsSymbol *sym = &program->symbols.ptr[sid];
+    if (!sym->exported && sym->def == 0 && sym->kind == MS_SYMBOL_FN) continue;
     hash_name(&h, program->names, sym->name);
     hash_u8(&h, (uint8_t)sym->kind);
     hash_u8(&h, (uint8_t)sym->native);
@@ -700,57 +450,61 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
     }
   }
 
-  /* 2. Declaration headers, default expressions, and constant annotations/initializers (never fn/method/test bodies). */
-  hash_u32(&h, tree->ndecls);
+  /* 2. Declaration headers, default expressions, and constant annotations/initializers (never fn/method/test bodies).
+   * An importer reads the exported ones, every type and constant declaration, and no private function; an `impl` goes
+   * to the hash every module sees. */
   for (uint32_t d = 0; d < tree->ndecls; d++) {
     const MsDecl *decl = tree->decls[d];
-    hash_u8(&h, decl->kind);
-    hash_u8(&h, decl->is_exported ? 1 : 0);
+    const bool type_level = decl->kind == MS_D_TYPE || decl->kind == MS_D_ENUM || decl->kind == MS_D_INTERFACE;
+    if (decl->kind != MS_D_IMPL && !type_level && decl->kind != MS_D_CONST && !decl->is_exported) continue;
+    MsSha256 *t = decl->kind == MS_D_IMPL ? &g : &h;
+    hash_u8(t, decl->kind);
+    hash_u8(t, decl->is_exported ? 1 : 0);
     switch ((MsDeclKind)decl->kind) {
     case MS_D_FN:
-      hash_name(&h, program->names, decl->u.fn.name);
-      hash_u8(&h, (uint8_t)((decl->u.fn.external ? 1u : 0u) | (decl->u.fn.bodiless ? 2u : 0u)));
-      hash_params_defaults(&h, program->names, decl->u.fn.params, overflow);
+      hash_name(t, program->names, decl->u.fn.name);
+      hash_u8(t, (uint8_t)((decl->u.fn.external ? 1u : 0u) | (decl->u.fn.bodiless ? 2u : 0u)));
+      ms_mod_hash_params_defaults(t, program->names, decl->u.fn.params, overflow);
       break;
     case MS_D_CONST:
-      hash_name(&h, program->names, decl->u.konst.name);
-      hash_type_ref_ast(&h, program->names, decl->u.konst.ty, 0, overflow);
-      hash_expr_ast(&h, program->names, decl->u.konst.value, 0, overflow);
+      hash_name(t, program->names, decl->u.konst.name);
+      ms_mod_hash_type_ref_ast(t, program->names, decl->u.konst.ty, 0, overflow);
+      ms_mod_hash_expr_ast(t, program->names, decl->u.konst.value, 0, overflow);
       break;
     case MS_D_TYPE:
-      hash_name(&h, program->names, decl->u.type.name);
-      hash_u8(&h, (uint8_t)((decl->u.type.external ? 1u : 0u) | (decl->u.type.opaque ? 2u : 0u)));
-      hash_params_defaults(&h, program->names, decl->u.type.fields, overflow);
+      hash_name(t, program->names, decl->u.type.name);
+      hash_u8(t, (uint8_t)((decl->u.type.external ? 1u : 0u) | (decl->u.type.opaque ? 2u : 0u)));
+      ms_mod_hash_params_defaults(t, program->names, decl->u.type.fields, overflow);
       break;
     case MS_D_ENUM:
-      hash_name(&h, program->names, decl->u.enumeration.name);
-      hash_u8(&h, decl->u.enumeration.opaque ? 1 : 0);
-      hash_u32(&h, decl->u.enumeration.cases.len);
+      hash_name(t, program->names, decl->u.enumeration.name);
+      hash_u8(t, decl->u.enumeration.opaque ? 1 : 0);
+      hash_u32(t, decl->u.enumeration.cases.len);
       for (uint32_t c = 0; c < decl->u.enumeration.cases.len; c++) {
-        hash_name(&h, program->names, decl->u.enumeration.cases.ptr[c]->name);
-        hash_params_defaults(&h, program->names, decl->u.enumeration.cases.ptr[c]->fields, overflow);
+        hash_name(t, program->names, decl->u.enumeration.cases.ptr[c]->name);
+        ms_mod_hash_params_defaults(t, program->names, decl->u.enumeration.cases.ptr[c]->fields, overflow);
       }
       break;
     case MS_D_INTERFACE:
-      hash_name(&h, program->names, decl->u.iface.name);
-      hash_u32(&h, decl->u.iface.methods.len);
+      hash_name(t, program->names, decl->u.iface.name);
+      hash_u32(t, decl->u.iface.methods.len);
       for (uint32_t op = 0; op < decl->u.iface.methods.len; op++) {
         const MsMethod *meth = decl->u.iface.methods.ptr[op];
-        hash_name(&h, program->names, meth->func.name);
-        hash_u8(&h, (uint8_t)((meth->mutating ? 1u : 0u) | (meth->consuming ? 2u : 0u) | (meth->holding ? 4u : 0u)));
-        hash_params_defaults(&h, program->names, meth->func.params, overflow);
+        hash_name(t, program->names, meth->func.name);
+        hash_u8(t, (uint8_t)((meth->mutating ? 1u : 0u) | (meth->consuming ? 2u : 0u) | (meth->holding ? 4u : 0u)));
+        ms_mod_hash_params_defaults(t, program->names, meth->func.params, overflow);
       }
       break;
     case MS_D_IMPL:
-      hash_u32(&h, decl->u.impl.methods.len);
+      hash_u32(t, decl->u.impl.methods.len);
       for (uint32_t mi = 0; mi < decl->u.impl.methods.len; mi++) {
         const MsMethod *meth = decl->u.impl.methods.ptr[mi];
         const bool empty_body = meth->func.body.len == 0 && !meth->func.deferred;
-        hash_name(&h, program->names, meth->func.name);
-        hash_u8(&h, (uint8_t)((meth->mutating ? 1u : 0u) | (meth->consuming ? 2u : 0u) | (meth->holding ? 4u : 0u) |
+        hash_name(t, program->names, meth->func.name);
+        hash_u8(t, (uint8_t)((meth->mutating ? 1u : 0u) | (meth->consuming ? 2u : 0u) | (meth->holding ? 4u : 0u) |
                               (meth->func.external ? 8u : 0u) | (meth->func.bodiless ? 16u : 0u) |
                               (empty_body ? 32u : 0u)));
-        hash_params_defaults(&h, program->names, meth->func.params, overflow);
+        ms_mod_hash_params_defaults(t, program->names, meth->func.params, overflow);
       }
       break;
     case MS_D_ALIAS:
@@ -762,20 +516,21 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
   /* 3. Registered methods of `m`. */
   const uint32_t mfrom = index->mod_method_offsets[m];
   const uint32_t mto = index->mod_method_offsets[m + 1];
-  hash_u32(&h, mto - mfrom);
+  hash_u32(&g, mto - mfrom);
   for (uint32_t mi = mfrom; mi < mto; mi++) {
     const MsMethodEntry *entry = &program->methods.ptr[index->mod_methods[mi]];
-    hash_name(&h, program->names, entry->name);
-    hash_ty(&h, memo, index, program, entry->receiver);
-    hash_ty(&h, memo, index, program, entry->ty);
-    hash_u32(&h, entry->shared);
-    hash_u32(&h, (uint32_t)entry->variables.len);
+    hash_name(&g, program->names, entry->name);
+    hash_ty(&g, memo, index, program, entry->receiver);
+    hash_ty(&g, memo, index, program, entry->ty);
+    hash_u32(&g, entry->shared);
+    hash_u32(&g, (uint32_t)entry->variables.len);
     for (size_t v = 0; v < entry->variables.len; v++) {
-      hash_var_record(&h, memo, index, program, entry->variables.ptr[v]);
+      hash_var_record(&g, memo, index, program, entry->variables.ptr[v]);
     }
   }
 
-  ms_sha256_finish_hex(&h, out_hash);
+  ms_sha256_finish_hex(&h, out_pub);
+  ms_sha256_finish_hex(&g, out_glob);
 }
 
 typedef struct ModIdItem {
@@ -824,10 +579,11 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
   memo.state = ms_alloc_zeroed((memo.len + 1) * sizeof *memo.state);
 
   uint8_t (*api_hashes)[MS_SHA256_HEX_LEN] = ms_alloc((size_t)program->user_modules * sizeof *api_hashes);
+  uint8_t (*glob_hashes)[MS_SHA256_HEX_LEN] = ms_alloc((size_t)program->user_modules * sizeof *glob_hashes);
   ModIdItem *order = ms_alloc(program->modules.len * sizeof *order);
   bool overflow = false;
   for (uint32_t m = 0; m < program->user_modules && !overflow; m++) {
-    hash_module_api(&memo, &mc->index, program, m, api_hashes[m], &overflow);
+    hash_module_api(&memo, &mc->index, program, m, api_hashes[m], glob_hashes[m], &overflow);
     order[m] = (ModIdItem){.module = m, .id = ms_names_span(program->names, program->modules.ptr[m].id)};
   }
   ms_free(memo.digests);
@@ -835,6 +591,7 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
   if (overflow) {
     ms_free(order);
     ms_free(api_hashes);
+    ms_free(glob_hashes);
     index_free(&mc->index);
     ms_free(mc->keys);
     ms_free(mc->eligible);
@@ -843,12 +600,13 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
   }
   ms_sort((uint8_t *)order, program->user_modules, sizeof *order, compare_mod_id, NULL);
 
+  /* What every module sees: all `impl`s and registered methods, and the names of the standard modules. */
   MsSha256 prog_api;
   ms_sha256_init(&prog_api);
   hash_u32(&prog_api, program->user_modules);
   for (uint32_t i = 0; i < program->user_modules; i++) {
     hash_span(&prog_api, order[i].id);
-    ms_sha256_update(&prog_api, ms_span_of(api_hashes[order[i].module], MS_SHA256_HEX_LEN));
+    ms_sha256_update(&prog_api, ms_span_of(glob_hashes[order[i].module], MS_SHA256_HEX_LEN));
   }
   const size_t std_count = program->modules.len - program->user_modules;
   for (size_t i = 0; i < std_count; i++) {
@@ -865,7 +623,14 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
   uint8_t program_api_hash[MS_SHA256_HEX_LEN];
   ms_sha256_finish_hex(&prog_api, program_api_hash);
   ms_free(order);
-  ms_free(api_hashes);
+  ms_free(glob_hashes);
+
+  /* The modules a module can read: its imports, directly and through each other, in id order. */
+  const uint32_t nuser = program->user_modules;
+  uint32_t *closure = ms_alloc(((size_t)nuser + 1) * sizeof *closure);
+  uint32_t *stack = ms_alloc(((size_t)nuser + 1) * sizeof *stack);
+  uint32_t *seen = ms_alloc_zeroed(((size_t)nuser + 1) * sizeof *seen); /* the module that last reached it, plus one */
+  ModIdItem *by_id = ms_alloc(((size_t)nuser + 1) * sizeof *by_id);
 
   /* Derive each eligible module's 32-hex `.msmod` cache key. */
   for (uint32_t m = 0; m < program->user_modules; m++) {
@@ -873,13 +638,36 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
     const MsModuleInfo *info = &program->modules.ptr[m];
     MsSha256 key_in;
     ms_sha256_init(&key_in);
-    ms_sha256_update(&key_in, ms_span_of_text("MSMD_KEY_V3"));
+    ms_sha256_update(&key_in, ms_span_of_text("MSMD_KEY_V4"));
     hash_span(&key_in, ms_string_span(&store->compiler_id));
     ms_sha256_update(&key_in, ms_span_of(program_api_hash, MS_SHA256_HEX_LEN));
     hash_u8(&key_in, program->lazy_std ? 1 : 0);
     hash_name(&key_in, program->names, info->id);
     hash_span(&key_in, info->source);
     hash_u8(&key_in, info->from_package ? 1 : 0);
+    uint32_t nclosure = 0;
+    uint32_t top = 0;
+    seen[m] = m + 1;
+    stack[top++] = m;
+    while (top > 0) {
+      const MsModuleInfo *cur = &program->modules.ptr[stack[--top]];
+      for (uint32_t i = 0; cur->targets != NULL && i < cur->tree->nimports; i++) {
+        const int32_t t = cur->targets[i];
+        if (t < 0 || (uint32_t)t >= nuser || seen[t] == m + 1) continue;
+        seen[t] = m + 1;
+        closure[nclosure++] = (uint32_t)t;
+        stack[top++] = (uint32_t)t;
+      }
+    }
+    for (uint32_t i = 0; i < nclosure; i++) {
+      by_id[i] = (ModIdItem){.module = closure[i], .id = ms_names_span(program->names, program->modules.ptr[closure[i]].id)};
+    }
+    if (nclosure > 1) ms_sort((uint8_t *)by_id, nclosure, sizeof *by_id, compare_mod_id, NULL);
+    hash_u32(&key_in, nclosure);
+    for (uint32_t i = 0; i < nclosure; i++) {
+      hash_span(&key_in, by_id[i].id);
+      ms_sha256_update(&key_in, ms_span_of(api_hashes[by_id[i].module], MS_SHA256_HEX_LEN));
+    }
     hash_u32(&key_in, (uint32_t)info->package_effect_count);
     for (size_t e = 0; e < info->package_effect_count; e++) {
       hash_span(&key_in, info->package_effects[e]);
@@ -897,6 +685,11 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store,
     ms_sha256_finish_hex(&key_in, full_hex);
     __builtin_memcpy(mc->keys[m], full_hex, MS_CACHE_KEY_LEN);
   }
+  ms_free(closure);
+  ms_free(stack);
+  ms_free(seen);
+  ms_free(by_id);
+  ms_free(api_hashes);
   mc->active = true;
 }
 
