@@ -4,9 +4,9 @@ import (
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	HIR_NONE, HK_CALL, HK_LIST_LIT, HK_LOCAL_ADDR from "./hir.ms",
+	HIR_NONE, HK_CALL, HK_LOCAL_ADDR from "./hir.ms",
 	type_show from "./type_show.ms",
-	TY_ANY, TY_BYTES, TY_NEVER, TY_UINT8 from "./types.ms",
+	TY_ANY, TY_NEVER from "./types.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
 )
@@ -37,31 +37,6 @@ test "checks narrowing through closures, or-chains and defaults" {
 		fn main() Int {
 			ok := pairs(fn(left, right String, flag Bool) Bool { return flag })
 			return if ok { 0 } else { 1 }
-		}
-	"""
-	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.length(), 0)?
-}
-
-test "checks list mutators on field receivers and Bytes slice results" {
-	src := """
-		type Box[T] {
-			items List[T?] = []
-		}
-
-		fn var Box[T].take(at Int) T? {
-			return self.items.replace(at, null)
-		}
-
-		fn tail(b Bytes) Bytes! {
-			return b.slice(1, b.length())
-		}
-
-		fn main() Int {
-			var box = Box[Int]()
-			taken := box.take(0)
-			rest := tail("abc".to_bytes())
-			return if taken == null or rest.is_error() { 1 } else { 0 }
 		}
 	"""
 	hir := check_ast(parse(0, src))
@@ -437,40 +412,6 @@ test "a constant without a written type has its value checked" {
 	hir := check_project_hir(graph)
 	expect_equal(hir.diags.length(), 1)?
 	expect_true(hir.diags[0].message.starts_with("unknown binding nope;"))?
-}
-
-test "Bytes([]) takes an empty list literal" {
-	src := """
-		fn empty() Bytes => Bytes([])
-	"""
-	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.map(d => d.message.clone()), [])?
-}
-
-test "Bytes([...]) and List[UInt8] coerce list literal elements to UInt8" {
-	src := """
-		fn make_bytes() Bytes => Bytes([1, 2, 255])
-		fn make_u8s() List[UInt8] => [10, 20, 30]
-	"""
-	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.map(d => d.message.clone()), [])?
-
-	var bytes_lits = 0
-
-	for n in 1..hir.tags.length() {
-		if hir.tags[n] == HK_LIST_LIT and hir.tys[n] == TY_BYTES {
-			bytes_lits += 1
-
-			ex := hir.lhs(n.to_uint32() or 0).to_int()
-			cnt := hir.extra[ex].to_int()
-			expect_equal(cnt, 3)?
-			for k in 0..cnt {
-				expect_equal(hir.ty(hir.extra[ex + 1 + k]), TY_UINT8)?
-			}
-		}
-	}
-
-	expect_equal(bytes_lits, 1)?
 }
 
 test "recursively closes resource fields in structs and discarded temporaries" {

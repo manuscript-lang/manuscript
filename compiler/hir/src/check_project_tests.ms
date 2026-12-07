@@ -52,7 +52,13 @@ export fn compute_line_starts(src String) List[UInt32] {
 	return starts
 }
 
-fn test_file_label(path String) String {
+// The name a test's file goes by: its path under the program's source root, else under
+// the nearest `src/`, else the file name.
+fn test_file_label(path, root String) String {
+	if not root.is_empty() and path.starts_with(f"{root}/") {
+		return path.slice(root.length() + 1, path.length())
+	}
+
 	src_idx := path.index_of("/src/")
 	if src_idx != null {
 		return path.slice(src_idx + 1, path.length())
@@ -547,7 +553,7 @@ export fn register_tests(
 			mod_fixtures[mi] = mod_fx.clone()
 		}
 
-		flabel := test_file_label(mod.path)
+		flabel := test_file_label(mod.path, graph.source_root)
 
 		for decl in mod.ast.decls {
 			if mod.ast.tag(

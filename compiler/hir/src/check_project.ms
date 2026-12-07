@@ -738,6 +738,7 @@ fn check_project_hir_opts(
 	focus Int,
 ) HirModule {
 	var cx = checker_new()
+	cx.source_root = graph.source_root.clone()
 	cx.stdlib_sources = graph.stdlib_sources.clone()
 
 	for m in graph.modules {

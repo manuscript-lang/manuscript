@@ -1,0 +1,13 @@
+[project]
+name = "compiler-hir-std"
+source = "src"
+effects = ["std.env.read", "std.fs.read"]
+
+[dependencies]
+"@syntax" = { path = "../syntax" }
+"@project" = { path = "../project" }
+"@hir" = { path = "../hir" }
+"@abi" = { path = "../abi" }
+
+[effects]
+"@project" = ["std.env.read", "std.fs.read"]
