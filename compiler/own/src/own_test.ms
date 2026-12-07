@@ -1538,3 +1538,22 @@ test "synthesized list to_string accumulator gets overwrite and exit drops" {
 	expect_true(own.funcs[fi].overwrite_drops.any(d => d.local_id.to_int() == acc))?
 	expect_true(own.funcs[fi].exit_drops.any(d => d.local_id.to_int() == acc))?
 }
+
+test "calling a mutating method on a map element repeatedly leaves the map usable" {
+	src := """
+		fn run() Int {
+			var groups = Map[Int, List[Int]]()
+			groups[0] = [1]
+			for i in 0..3 {
+				groups[0].append(i)
+			}
+			groups[0].append(9)
+			return groups.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.map(d => d.message.clone()), [])?
+}
