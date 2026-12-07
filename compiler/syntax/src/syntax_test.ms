@@ -861,3 +861,40 @@ test "per takes a positive whole number" {
 		expect_true(ast.diags.length() > 0)?
 	}
 }
+
+test "fixture is not a top-level declaration and cannot be assigned directly" {
+	top := parse(0, "fixture foo() Int {\n\treturn 1\n}\n")
+	expect_equal(top.diags.length(), 1)?
+	expect_true(
+		top.diags[0].message.starts_with(
+			"expected a module declaration or import, found 'fixture'"
+		)
+	)?
+
+	bad_type := parse(0, "type fixture {\n\tvalue Int\n}\n")
+	expect_equal(bad_type.diags.length(), 1)?
+	expect_true(
+		bad_type.diags[0].message.contains(
+			"'fixture' is a reserved word and cannot be used as a name"
+		)
+	)?
+
+	bad_assign := parse(0, "test \"t\" {\n\tfixture = 1\n}\n")
+	expect_equal(bad_assign.diags.length(), 1)?
+	expect_true(
+		bad_assign.diags[0].message.starts_with(
+			"assignment requires a local binding name or type field"
+		)
+	)?
+
+	bad_self := parse(0, "fn var Box.reset() Void {\n\tself = Box(0)\n}\n")
+	expect_equal(bad_self.diags.length(), 1)?
+	expect_true(
+		bad_self.diags[0].message.starts_with(
+			"assignment requires a local binding name or type field"
+		)
+	)?
+
+	field_assign := parse(0, "test \"t\" {\n\tfixture.value = 1\n}\n")
+	expect_equal(field_assign.diags.length(), 0)?
+}

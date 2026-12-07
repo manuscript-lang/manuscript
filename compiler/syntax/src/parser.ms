@@ -421,7 +421,7 @@ fn var Parser.expect(kind UInt8, _what String) Bool {
 // reported and the declaration goes on unnamed.
 fn var Parser.expect_name() UInt32 {
 	found_kind := self.peek()
-	if found_kind == TK_IDENT or found_kind == TK_FIXTURE {
+	if found_kind == TK_IDENT {
 		return self.intern_advance()
 	}
 
@@ -533,7 +533,6 @@ fn Parser.starts_root_at(i Int) Bool {
 		or k == TK_ENUM
 		or k == TK_INTERFACE
 		or k == TK_TEST
-		or k == TK_FIXTURE
 	) { return true }
 
 	if k == TK_FN {
@@ -1934,45 +1933,14 @@ PER_MSG String := "'per' takes a positive whole number of operations, e.g. bench
 fn var Parser.parse_test_decl() UInt32 {
 	start := self.cur_span().start
 	bench := self.peek() == TK_IDENT
-	self.pos += 1  // `test` or `bench` or `fixture`
+	self.pos += 1  // `test` or `bench`
 
 	var name_id UInt32 = 0
 
 	if self.peek() == TK_STRING or is_contextual_name(self.peek()) {
 		name_id = self.intern_advance()
-	} else if self.peek() != TK_LBRACE and self.peek() != TK_LPAREN {
+	} else if self.peek() != TK_LBRACE {
 		_name := self.expect(TK_STRING, "text in double quotes")
-	}
-
-	// Optional `fixture` params `fixture name(x Int) Type { ... }`
-	if self.peek() == TK_LPAREN {
-		self.pos += 1
-		self.skip_newlines()
-
-		var pn = List[UInt32]()
-		var pt = List[UInt32]()
-		var ptn = List[UInt32]()
-		var pv = List[UInt32]()
-		var pd = List[UInt32]()
-		var pm = List[UInt32]()
-		var ps = List[UInt32]()
-
-		while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
-			self.parse_param_group(pn, pt, ptn, pv, pd, pm, ps)
-			self.skip_newlines()
-
-			if self.peek() == TK_COMMA {
-				self.pos += 1
-				self.skip_newlines()
-			} else {
-				break
-			}
-		}
-
-		_rp := self.expect(TK_RPAREN, "`)`")
-		if self.peek() != TK_LBRACE {
-			_rt := self.parse_type_atom()
-		}
 	}
 
 	var per = 1
@@ -2820,12 +2788,24 @@ fn var Parser.parse_stmt() UInt32 {
 		rhs := self.parse_expr(1)
 		var value = rhs
 		target_tag := self.ast.tag(lhs)
+		bad_ident := (
+			target_tag == NK_IDENT
+			and (
+				self.ast.strings.get(self.ast.lhs(lhs)) == "self"
+				or self.ast.strings.get(self.ast.lhs(lhs)) == "fixture"
+			)
+		)
 
 		if (
 			lhs != AST_NONE
-			and target_tag != NK_IDENT
-			and target_tag != NK_MEMBER
-			and target_tag != NK_INDEX
+			and (
+				bad_ident
+				or (
+					target_tag != NK_IDENT
+					and target_tag != NK_MEMBER
+					and target_tag != NK_INDEX
+				)
+			)
 		) {
 			self.error_at(self.tok_span(start_tok), ASSIGN_TARGET_MSG)
 			return AST_NONE
@@ -4848,11 +4828,7 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 		}
 
 		k := parser.peek()
-		is_test := (
-			k == TK_TEST
-			or k == TK_FIXTURE
-			or (k == TK_IDENT and parser.peek_word() == "bench")
-		)
+		is_test := (k == TK_TEST or (k == TK_IDENT and parser.peek_word() == "bench"))
 		decl_count := parser.ast.decls.length()
 
 		if k == TK_IMPORT {
@@ -4875,11 +4851,7 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 		} else if k == TK_INTERFACE {
 			d := parser.parse_interface_decl(exported)
 			if d != AST_NONE { parser.ast.decls.append(d) }
-		} else if (
-			k == TK_TEST
-			or k == TK_FIXTURE
-			or (k == TK_IDENT and parser.peek_word() == "bench")
-		) {
+		} else if (k == TK_TEST or (k == TK_IDENT and parser.peek_word() == "bench")) {
 			d := parser.parse_test_decl()
 			if d != AST_NONE {
 				parser.ast.decls.append(d)
