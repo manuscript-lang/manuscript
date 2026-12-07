@@ -11,7 +11,7 @@
 
 - 669 natives (after stage 1; 290 `msrt_`, 379 `msstd_`) are called through `ms_native_sigs[]`, a table generated from `ms-sig` comments in `src/runtime/**/*.h`. Eight lowering and ownership files read it (`lower_call.c`, `lower_extern.c`, `lower_native.c`, `lower_native_roles.c`, `lower_object.c`, `lower_text.c`, `callable.c`, `result_borrows.c`).
 - Make the C signature a pure function of the `.ms` `extern fn` declaration, using the ordinary C ABI rules for structs and pointers. Delete the table and its consumers.
-- Decision requested: approve the mapping rules and the parameter marks in Detailed design.
+- Decision (Chinmay, 2026-12-07): "we don't need those, just standardize on signature": no marks, no new syntax; the signature alone fixes the call.
 
 ## Motivation
 
@@ -44,11 +44,11 @@ The C prototype of a native follows from its declared parameter and result types
 - The runtime layouts are the ones `src/abi/layout.h` and `shape.h` already fix. They get `extern type` mirrors in `@std/c.ms` so both the checker and a Manuscript-side caller see them.
 - Whole-value shape tables (`NS_SHAPE`) become the same descriptor rule: a generic parameter that is read through its shape adds one shape pointer.
 - The domain a failure names (`@domain=filesystem`, 412 entries) is the only error text lowering supplies today. It moves into the Manuscript wrapper, which passes it to `msstd_status_error` (`src/stdlib/core/core.ms`).
-- Marks the types do not carry (needs owner decision, see Open questions): which pointer parameters are written (`NS_*_MUT`), which results borrow from an argument (`@borrows`), which natives keep an argument (`@keeps`) and the pre-call check that keeps ownership with the caller on a fault (`@checks=msrt_list_check_insert`), and which natives may not block (`@leaf`). Proposal: write them as parameter and function modifiers in the `extern fn` line, reusing `move` for consumed values, instead of comments.
+- No marks. One convention replaces `@borrows`, `@keeps`, `@checks`, `@leaf` and the `*_MUT` kinds: every pointer parameter is a borrow for the length of the call; a consumed value is passed by the existing `move`; a written parameter is the receiver or the out pointer (the last pointer); a result owns its memory unless its declared type is a view type (`String` view, `Bytes` view), which the existing view rules already track; a native never keeps an argument and never blocks on the scheduler unless declared `async`. Where a native breaks the convention, the native changes, not the compiler.
 - The prototype in the C header stays the source of truth for C. A generated check compares it with the prototype derived from the declaration and fails the build on a mismatch, replacing today's hand-kept pairing.
 - Builtin methods (`msrt_list_pop`, `msrt_list_set`, `msrt_list_insert` and the other 171 `msrt_list/map/set/string/bytes` natives; 98 `msrt_` externs are declared today against 290 sigs) have no `extern fn`: `ms_native_sig_find_method` binds them by type and operation. Each gets an `extern fn` declaration in `src/stdlib`, and the method binding names that declaration. This is the largest part of the work and is why stage 4 is split by module.
-- Inline operations (`@inline=list_pop`, `list_append`, `list_set` in `lower_native_list.c`) are not C calls, as `ms-op` natives are not. They stay as lowering of a named operation, selected by a mark on the declaration, never by a symbol-name compare. The generic call path must not replace them: it would cost speed.
-- Natives with no one-to-one pairing stay explicit in the declaration, not in lowering: `msstd_json_decode[T]` declares the tree constructor and parse symbol it uses; `@twin` (`split_view`) and `_take` siblings are named by a mark on the declaration, not found by suffix; the optimiser in `lower_native_roles.c` reads that mark.
+- Inline operations (`@inline=list_pop`, `list_append`, `list_set` in `lower_native_list.c`) are not C calls, as `ms-op` natives are not. They stay as lowering of a named operation, selected by the builtin-method binding of the declaration, never by a symbol-name compare. The generic call path must not replace them: it would cost speed.
+- Natives with no one-to-one pairing are split so each is one plain call: `msstd_json_decode[T]` becomes two externs and the Manuscript wrapper chooses; `@twin` siblings become two declared externs and the optimiser pairs them by the declared name list in one place, not by suffix. The pre-call `@checks` becomes a plain call in the Manuscript wrapper before the move.
 - `ms-op` natives (108, lowered to MIR instructions such as `fceil`) are untouched: they never call C.
 - The table does not survive as a cache: stage 5 deletes `native_sigs.h`, `EmbedNativeSigs.cmake` and every `ms_native_sig_find` call.
 
@@ -57,9 +57,9 @@ The C prototype of a native follows from its declared parameter and result types
 | Component | Change | Test |
 | --- | --- | --- |
 | `src/compiler/lower/lower_extern.c`, `lower_native.c`, `lower_call.c`, `lower_object.c`, `lower_text.c` | one rule-driven call builder, no `kinds[]` walks | conformance run, `ctest` |
-| `src/compiler/natives/native_sig.c`, `lower_native_roles.c`, `own/callable.c`, `own/result_borrows.c` | read borrow marks from the declaration | borrow fixtures in `tests/lang` |
-| `src/compiler/check/externs.c` | check the derived prototype, parse the new marks | `tests/diagnostics/types` |
-| `src/stdlib/c.ms`, `src/stdlib/internal/*.ms` | layout mirrors; marks on declarations | `ms test` |
+| `src/compiler/natives/native_sig.c`, `lower_native_roles.c`, `own/callable.c`, `own/result_borrows.c` | derive borrow and keep behavior from the convention | borrow fixtures in `tests/lang` |
+| `src/compiler/check/externs.c` | check the derived prototype | `tests/diagnostics/types` |
+| `src/stdlib/c.ms`, `src/stdlib/internal/*.ms` | layout mirrors; builtin-method declarations | `ms test` |
 | `src/runtime/**/*.h` | delete `ms-sig` comments | prototype check |
 | `cmake/EmbedNativeSigs.cmake`, `native_sigs.h` | deleted | build |
 
@@ -73,7 +73,7 @@ The C prototype of a native follows from its declared parameter and result types
 ## Stages
 
 1. Scalar natives with no flags (34): done, PR 8499, merged.
-2. Settle the marks (Open questions) with the owner; they gate everything below.
+2. Fix the convention above and audit every current mark against it: list each native that breaks it, and fix the native. Gates all stages below.
 3. Add layout mirrors and the derived-prototype check for the `msstd_` natives and the 98 declared `msrt_` ones, table still in place; the check must agree with every such `ms-sig`. This proves the rules before lowering changes.
 4. Declare the undeclared `msrt_` builtin methods as `extern fn` (about 190), extend the check to them.
 5. Switch status natives and error strings (domain into the wrapper), then the value natives, one module group per PR, measuring each.
@@ -83,5 +83,5 @@ Each stage keeps instruction counts equal or lower on `bench/perf/` plus a list-
 
 ## Open questions
 
-- Spelling of the marks (written, borrows, keeps, leaf). Recommendation: reuse `move` and add one `borrows(arg)` and `leaf` modifier to `extern fn`, nothing else.
-- `@checks` is live (it keeps ownership with the caller on a fault); `@inline` (3) may be leftover. Recommendation: keep `@checks` as a mark on the declaration, audit `@inline` in stage 3.
+- Does dropping `@borrows`, `@keeps` and `@leaf` lose speed? Recommendation: measure in stage 2 on `bench/perf/` with the marks still honored versus ignored; where a mark changes code, the cause is a native that breaks the convention, so fix the native.
+- `@inline` (3) may be leftover. Recommendation: audit in stage 3 and drop what no longer changes code.
