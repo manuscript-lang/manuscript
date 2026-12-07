@@ -213,7 +213,14 @@ static void test_resolve_root_override(MsSpan tmp) {
   check(uv_os_setenv("MANUSCRIPT_CACHE_DIR", cstr) == 0, "setenv MANUSCRIPT_CACHE_DIR");
   MsStrBuild resolved = ms_strbuild_new();
   ms_cache_resolve_root(tmp, &resolved);
-  check(ms_span_equal(ms_strbuild_span(&resolved), ov_span), "MANUSCRIPT_CACHE_DIR overrides project_root");
+  /* The override comes back with `\\` turned into `/`, so compare against that form on Windows. */
+  MsStrBuild expected_override = ms_strbuild_new();
+  for (size_t i = 0; i < ov_span.len; i++) {
+    ms_strbuild_append_byte(&expected_override, ov_span.ptr[i] == '\\' ? '/' : ov_span.ptr[i]);
+  }
+  check(ms_span_equal(ms_strbuild_span(&resolved), ms_strbuild_span(&expected_override)),
+        "MANUSCRIPT_CACHE_DIR overrides project_root");
+  ms_strbuild_free(&expected_override);
   ms_strbuild_free(&resolved);
 
   check(uv_os_unsetenv("MANUSCRIPT_CACHE_DIR") == 0, "unsetenv MANUSCRIPT_CACHE_DIR");
