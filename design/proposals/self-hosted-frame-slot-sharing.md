@@ -2,7 +2,7 @@
 
 * Status: **Implemented** (2026-12-07)
 * Authors: [Claude](https://claude.ai/code)
-* Implementation: `compiler/mir/src/lifetimes.ms` (analysis), `compiler/emit_cl/src/cl_inst.ms` (slot pool)
+* Implementation: `tools/ms1/mir/src/lifetimes.ms` (analysis), `tools/ms1/emit_cl/src/cl_inst.ms` (slot pool)
 * Direction: "A 430 KB frame is itself the bug: share slots between values whose lifetimes don't overlap" (coordinator, 2026-12-07).
 
 ## Summary

@@ -47,14 +47,4 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
 endif()
 must("${ms}" test)
 
-# The self-hosted compiler in the same archive runs and builds the example with the files beside it.
-set(ms1 "${root}/bin/ms1${suffix}")
-must("${ms1}" run src/main.ms)
-must("${ms1}" build src/main.ms -o "${WORK}/hello1${suffix}")
-must("${WORK}/hello1${suffix}")
-
-# Loading shared libraries at run time (@std/c/dl.ms) is tested by ms1 as well, with LLVM (Release) and Cranelift (Debug).
-foreach(build_type Release Debug)
-  must("${ms1}" test "${SOURCE}/tests/checks/dl/dl_test.ms" --build-type ${build_type})
-endforeach()
 message(STATUS "packaged ms builds, runs and tests the hello example")

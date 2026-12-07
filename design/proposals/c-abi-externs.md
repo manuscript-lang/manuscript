@@ -29,7 +29,7 @@ Every rule below closes a C memory hazard without inventing a second ownership s
 2. `extern type X` is an opaque C type, valid only behind `Ptr`/`ConstPtr`. `extern type X { fields }` is a C struct (C layout, zero-defaulted so `X()` is `{0}`); `extern union X { members }` is a C union; `extern packed type X { fields }` is a packed C struct. Plain Manuscript types never cross.
 3. Structs cross by value only up to 16 bytes; larger structs pass by pointer. Neither backend needs `byval` or arm64 `x8` indirect returns.
 4. No `p.f` field access on pointers: dereference with `p.read()` / `p.write(v)` (avoiding `Optional.get()` collision on narrowed `Ptr[T]?`) and use ordinary struct field access (LLVM SROA eliminates copies in Release; zero field/method shadowing or checker/LSP special cases).
-5. One shared MIR classifier (`mir_c_classify` in `src/compiler/mir/mir_c_abi.c`, `c_classify` in `compiler/mir/src/c_call.ms`) decides every crossing across all 4 emitters (C/ms1 × LLVM/Cranelift) and all 4 ABIs (SysV x86-64, AAPCS64 Linux/Win-arm64, Apple arm64, Win64).
+5. One shared MIR classifier (`mir_c_classify` in `src/compiler/mir/mir_c_abi.c`, `c_classify` in `tools/ms1/mir/src/c_call.ms`) decides every crossing across all 4 emitters (C/ms1 × LLVM/Cranelift) and all 4 ABIs (SysV x86-64, AAPCS64 Linux/Win-arm64, Apple arm64, Win64).
 
 ## Types that cross
 

@@ -27,7 +27,7 @@ ms_library(ms_core runtime/core
 # Tasks, promises and the queue call each other on every start and wait: they compile as one unit so those calls
 # inline. The other core files stay separate, so a file-local name there never meets one here.
 set(ms_core_hot queue.c sched.c token.c timers.c task.c task_abi.c promise.c promise_end.c promise_wait.c promise_abi.c
-    promise_remote.c cancel.c worker.c isolate.c)
+    promise_remote.c cancel.c worker.c isolate.c unwind.c)
 list(TRANSFORM ms_core_hot PREPEND "${CMAKE_SOURCE_DIR}/src/runtime/core/")
 set_target_properties(ms_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP)
 set_source_files_properties(${ms_core_hot} PROPERTIES UNITY_GROUP scheduling)

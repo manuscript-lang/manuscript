@@ -6,11 +6,11 @@
 // ms: allow_effect std.system.read
 
 // The self-hosted compiler's build tree, shared by `make ms1`, `make ms2`,
-// `make bootstrap` and tools/selfhost-check.ms. The distribution archive of the C ms
+// `make bootstrap` and tools/selfhost-check.ms (no CMake target: run them with `ms run`). The distribution archive of the C ms
 // (`cmake --build --preset ci --target dist`) is unpacked into PREFIX, and the
 // compilers are built into PREFIX/bin beside it, so each finds the runtime archives,
 // the LLVM and Cranelift libraries and lld under PREFIX/lib/ms without environment
-// variables (compiler/cli/src/layout.ms). The archive carries ms1, built by its C `ms`;
+// variables (tools/ms1/cli/src/layout.ms). ms1 is built by the archive's C `ms`;
 // ms1 builds ms2.
 import (
 	ArchiveEntry,
@@ -116,13 +116,15 @@ fn unpack_current(root String) Bool {
 	return true
 }
 
-// Builds the compiler in `root`'s `compiler/cli` with `compiler` into `output`.
+// Builds the compiler sources in `root`'s `tools/ms1/cli` with `compiler` into
+// `output`. The C shims are linked in because ms1 calls LLVM and Cranelift through
+// them.
 fn build_with(root, compiler, output String) Int {
 	return run_program(
 		compiler,
 		[
 			"build",
-			"compiler/cli/ms.toml",
+			"tools/ms1/cli/ms.toml",
 			"-o",
 			output.clone(),
 			"--build-type",
@@ -135,12 +137,16 @@ fn build_with(root, compiler, output String) Int {
 	)
 }
 
-// Unpacks the distribution archive, which carries ms1 (cmake/MsPackage.cmake builds it
-// from the sources with the archive's `ms`), and returns the path of ms1, or an empty
-// string after saying why it could not.
+// Unpacks the distribution archive and builds ms1 with its C `ms` into PREFIX/bin,
+// beside the runtime, LLVM, Cranelift and lld it links programs with. Returns the path
+// of ms1, or an empty string after saying why it could not.
 export fn build_ms1(root String) String {
 	if not unpack_current(root) { return "" }
-	return f"{prefix(root)}/bin/ms1{exe()}"
+
+	ms1 := f"{prefix(root)}/bin/ms1{exe()}"
+	if build_with(root, f"{prefix(root)}/bin/ms{exe()}", ms1.clone()) != 0 { return "" }
+
+	return ms1
 }
 
 // ms1, then ms2 built by ms1; returns the path of ms2, or an empty string.
