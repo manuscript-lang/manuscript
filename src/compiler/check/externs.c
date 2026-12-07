@@ -655,17 +655,6 @@ static void check_c_fn_target(Body *body, const MsExpr *expr, const MsTy *arg_ty
     return;
   }
   body_check_c_signature(body, expr->pos, "c_fn", arg_tys[0]);
-  /* The entry takes and returns every number in a word register; a `float` arrives in a vector register. */
-  const MsTyParam *params = ms_ty_params(types, arg_tys[0]);
-  bool narrow_float = ms_ty_is(types, ms_ty_result(types, arg_tys[0]), MS_BUILTIN_Float32);
-  for (size_t index = 0; index < ms_ty_param_count(types, arg_tys[0]); index++) {
-    narrow_float = narrow_float || ms_ty_is(types, params[index].ty, MS_BUILTIN_Float32);
-  }
-  if (narrow_float) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "`c_fn` cannot take or return a `Float32` yet; use `Float64`");
-    externs_report(body, expr->pos, text);
-  }
 }
 
 /* Reports each parameter and the result of function type `fn_ty` that C cannot pass, for the operation `name`. */

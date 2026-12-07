@@ -99,3 +99,13 @@ test "C sorts 16-bit values through a callback" {
 	c_qsort_short(mem.pointer(), 4, 2, c_fn(ascending_short))
 	expect_true(mem.get(0) == -300 and mem.get(3) == 300)?
 }
+
+fn scale(count CInt, factor Float32, offset Float64) Float32 {
+	extra := offset.to_float32() or 0.0
+	return factor * count.to_float32() + extra
+}
+
+test "C floats cross a callback in both directions" {
+	scaled := c_fn(scale)
+	expect_true(scaled(4, 2.5, 0.5) == 10.5)?
+}

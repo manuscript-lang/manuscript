@@ -14,6 +14,9 @@ static MirTy c_entry_word(MirTy ty) {
   switch (ty) {
   case MIR_BOOL: case MIR_INT8: case MIR_INT16: case MIR_INT32: case MIR_UINT8: case MIR_UINT16: case MIR_UINT32:
     return MIR_INT;
+  case MIR_FLOAT32: /* C's `float` fills the low half of a vector register: the entry reads the whole register and
+                     * takes the bits it needs, as it does for an integer */
+    return MIR_FLOAT;
   default:
     return ty;
   }
@@ -30,6 +33,10 @@ static MirValue c_entry_low_bits(MirBuilder *b, MirValue word, uint32_t bits, bo
 
 static MirValue c_entry_rebuild(MirBuilder *b, MirValue word, MirTy ty) {
   switch (ty) {
+  case MIR_FLOAT32: {
+    const MirValue bits = mir_b_emit(b, MOP_FBits, &word, 1, (MirImm){.tag = MI_INT, .i = 64}, MIR_INT);
+    return mir_b_emit(b, MOP_BitsF, &bits, 1, (MirImm){.tag = MI_INT, .i = 32}, MIR_FLOAT32);
+  }
   case MIR_BOOL: {
     const MirValue pair[2] = {c_entry_low_bits(b, word, 8, false), mir_b_iconst(b, 0)};
     return mir_b_emit(b, MOP_ICmp, pair, 2, (MirImm){.tag = MI_CC, .a = MCC_NE}, MIR_BOOL);
@@ -52,6 +59,10 @@ static MirValue c_entry_rebuild(MirBuilder *b, MirValue word, MirTy ty) {
 static MirValue c_entry_result(MirBuilder *b, MirValue value, MirTy ty) {
   if (ty == MIR_BOOL) {
     return mir_b_emit(b, MOP_B2I, &value, 1, (MirImm){0}, MIR_INT);
+  }
+  if (ty == MIR_FLOAT32) { /* the float's bits in the low half of the register C reads */
+    const MirValue bits = mir_b_emit(b, MOP_FBits, &value, 1, (MirImm){.tag = MI_INT, .i = 32}, MIR_INT);
+    return mir_b_emit(b, MOP_BitsF, &bits, 1, (MirImm){.tag = MI_INT, .i = 64}, MIR_FLOAT);
   }
   return c_entry_word(ty) == ty ? value : mir_b_emit(b, MOP_Conv, &value, 1, (MirImm){0}, MIR_INT);
 }

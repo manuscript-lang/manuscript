@@ -272,21 +272,7 @@ fn check_c_fn_target(var cx Checker, args List[UInt32], move span Span) Void {
 	}
 
 	target := cx.hir.funcs[cx.hir.a[arg.to_int()].to_int()].clone()
-	check_c_signature(cx, "c_fn", target.param_types, target.ret_type, span.clone())
-
-	// The entry takes and returns every number in a word register; a `float` arrives in
-	// a vector register.
-	var narrow_float = target.ret_type == TY_FLOAT32
-	for pty in target.param_types {
-		if pty == TY_FLOAT32 { narrow_float = true }
-	}
-	if narrow_float {
-		cx.report(
-			span,
-			"MS3000",
-			"`c_fn` cannot take or return a `Float32` yet; use `Float64`",
-		)
-	}
+	check_c_signature(cx, "c_fn", target.param_types, target.ret_type, span)
 }
 
 // Reports each parameter and the result of a function C calls or is called through that
