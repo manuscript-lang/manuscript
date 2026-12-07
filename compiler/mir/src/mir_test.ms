@@ -140,14 +140,14 @@ test "drop glue frees List[Res] raw buffer and skips moved Res? without double-f
 			name String
 		}
 
-		fn ListHolder.label() String => return self.name
+		fn ListHolder.label() String => return self.name.clone()
 
 		type OptHolder {
 			opt Res?
 			name String
 		}
 
-		fn OptHolder.label() String => return self.name
+		fn OptHolder.label() String => return self.name.clone()
 
 		fn make_boxes() String {
 			w1 Work := ListHolder([Res("a")], "list")
