@@ -76,6 +76,7 @@ typedef struct Body {
   const MsExpr *returned_expr; /* the return that gave `returned` */
   MsTy returned; /* the first returned value's type while the result is still unknown (lambdas) */
   uint8_t const_depth; /* recursion guard when inferring an unannotated module constant's type */
+  const MsExpr *c_ptr_arg; /* root call allowed to be pointer_to/const_pointer_to/bytes_ptr/list_ptr in current extern arg */
 } Body;
 
 /* ---- test_fixture.c ---- */
@@ -217,13 +218,17 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
 
 /* externs.c: the signature of a user `extern fn`. */
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty);
-/* A `Ptr[T]` read, write or step (`at`) needs a `T` C holds in memory (externs.c). */
+/* A `Ptr[T]`/`ConstPtr[T]` get, set or step (`at`) needs a C value or C struct (externs.c). */
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver);
-/* A bodiless function of @std/c.ms (`null_ptr`), and the error for naming one, or a bodiless `Ptr` operation, as a
- * value: they compile to instructions and have no function to point at. */
+/* The root call inside an `extern fn` argument (peeling chained `.at`/`.cast`/`.as_const`), and call checks for
+ * @std/c.ms operations (`pointer_to`, `const_pointer_to`, `bytes_ptr`, `list_ptr`, `cast`). */
+const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr);
+void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count);
+/* A bodiless function of @std/c.ms (`pointer_to`, ...), and the error for naming one, or a bodiless `Ptr` operation,
+ * as a value: they compile to instructions and have no function to point at. */
 bool body_is_c_function(const Body *body, const MsSymbol *symbol);
 void body_report_c_value(Body *body, MsPos pos, MsSpan name);
-/* A C pointer (`Ptr[T]`, an `extern type` the program declares) named as a constructor: only C makes one. */
+/* A C pointer (`Ptr[T]`, `ConstPtr[T]`, or an `extern type` the program declares) named as a constructor: only C makes one. */
 void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
 
 /* A C struct: an `extern type` with fields. Its fields must be C values or C structs, and it crosses an `extern fn` by

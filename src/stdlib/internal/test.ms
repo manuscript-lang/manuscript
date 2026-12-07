@@ -1,5 +1,8 @@
 export extern fn msstd_test_repr[T](value T) String
 
+// Stores a byte of `value` where the compiler cannot see it.
+export extern fn msstd_bench_sink[T](value T) Void
+
 // A new, empty capture of standard output for the test runner.
 export extern fn msrt_test_capture_new() Int
 

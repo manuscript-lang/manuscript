@@ -19,15 +19,40 @@ import (
 	Arg, Command, Flag, FlagKind, UsageStyle, command from "@std/cli/command.ms",
 	Promise, promise from "@std/concurrency/promise.ms",
 	panic from "@std/core.ms",
+	JsonValue from "@std/data/json.ms",
 	stderr, stdout from "@std/io/io.ms",
 	arguments, environment, working_directory from "@std/os/env.ms",
-	exists, read_file, remove, temporary_directory, write_file from "@std/os/fs.ms",
+	exists,
+	read_file,
+	remove,
+	stat,
+	temporary_directory,
+	write_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, metrics, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
-	Instant, milliseconds, monotonic, now from "@std/time.ms",
+	Duration,
+	Instant,
+	milliseconds,
+	monotonic,
+	nanoseconds,
+	now,
+	parse_duration from "@std/time.ms",
 
+	BenchOptions,
+	BenchOutcome,
+	BenchReport,
+	BenchRun,
+	DEFAULT_TIMEOUT_NS,
+	bench_problem,
+	compare_baseline,
+	describe_limit,
+	describe_stats,
+	fail_over_of,
+	measurement,
+	read_baseline,
+	unknown_bench_problem from "./bench_report.ms",
 	CguKeyIndex,
 	build_cgu_key_index,
 	cranelift_cgu_key_indexed,
@@ -45,6 +70,7 @@ import (
 	build_times_enabled,
 	check_file_report,
 	check_input,
+	check_input_bench,
 	check_input_entry,
 	check_loaded_graph,
 	json_file_name,
@@ -78,10 +104,12 @@ import (
 	TestOptions,
 	decode_test_records,
 	empty_report,
+	first_fault,
 	listing_report,
 	no_match_report,
 	option_problem,
 	report_tests,
+	select_names,
 	select_tests,
 	shuffle_plan,
 	test_environment,
@@ -120,6 +148,7 @@ import (
 	lsp_command from "@lsp/command.ms",
 	C_ABI_AAPCS64, C_ABI_APPLE_ARM64, C_ABI_SYSV, C_ABI_WIN64 from "@mir/c_call.ms",
 	MirCguPlan, build_cgu_plan, should_split_module from "@mir/cgu.ms",
+	count_ops from "@mir/count_ops.ms",
 	insert_stack_checks from "@mir/depth.ms",
 	lower_hir_with_own from "@mir/lower.ms",
 	MirModule from "@mir/mir.ms",
@@ -276,6 +305,8 @@ type LoadedUnit {
 	file_sources List[String]
 	own OwnResult? = null
 	mod_keys List[String] = []
+	// Each block counts the operations it runs (`ms bench --ops`).
+	count_ops Bool = false
 }
 
 // The unit to build from a clean check.
@@ -604,6 +635,7 @@ fn build_hir(
 	output,
 	level String,
 	link_libs List[String],
+	count_ops Bool = false,
 ) Void! {
 	fpaths := hir.source_files.clone()
 	return build_unit(
@@ -612,6 +644,7 @@ fn build_hir(
 			dwarf_dir: ".",
 			file_paths: fpaths,
 			file_sources: [],
+			count_ops: count_ops,
 		),
 		path,
 		output,
@@ -723,6 +756,7 @@ fn build_unit(
 	}
 
 	report_time_step(report, "  opt", sub_mark)
+	if unit.count_ops { count_ops(mir) }
 
 	// A stage of every build, not an optimization: Debug skips the optimizer.
 	_checked := insert_stack_checks(mir)
@@ -2275,6 +2309,89 @@ fn link_inputs(link List[String], static Bool) List[String] {
 	return inputs
 }
 
+fn bench_flags() List[Flag] {
+	return [
+		build_type_flag("Release"),
+		link_flag(),
+		static_flag(),
+		Flag(
+			"json",
+			FlagKind.Bool,
+			help: "Emit one versioned result with each bench's statistics",
+		),
+		Flag(
+			"time",
+			help: "Target duration of one sample (default 100ms; at least 1ms)",
+			default: "",
+		),
+		Flag(
+			"samples",
+			help: "Timed samples per bench (default 10)",
+			default: "",
+		),
+		Flag(
+			"iterations",
+			help: "Fixed iterations per sample; skips calibration",
+			default: "",
+		),
+		Flag(
+			"ops",
+			FlagKind.Bool,
+			help: "Count the MIR operations the program executes and run each bench once",
+		),
+		Flag(
+			"baseline",
+			help: "An earlier --json result; fail when a work count rose more than --fail-over",
+			default: "",
+		),
+		Flag(
+			"fail-over",
+			help: "Rise over the baseline a work count may have, in percent (default 3)",
+			default: "",
+		),
+		Flag(
+			"filter",
+			help: "Run only benches whose module::name contains text",
+			default: "",
+		),
+		Flag(
+			"timeout",
+			help: "Fail a bench that runs longer (default 10m; 0 disables)",
+			default: "",
+		),
+		Flag(
+			"bench",
+			FlagKind.List,
+			help: "Select exact module::name (repeatable)",
+		),
+		Flag(
+			"match",
+			help: "Include names matching a regular expression",
+			default: "",
+		),
+		Flag(
+			"exclude",
+			help: "Exclude names matching a regular expression",
+			default: "",
+		),
+		Flag(
+			"list",
+			FlagKind.Bool,
+			help: "List selected benches without running them",
+		),
+		Flag(
+			"fail-fast",
+			FlagKind.Bool,
+			help: "Stop after the first failed bench",
+		),
+		Flag(
+			"repeat",
+			help: "Run the selected benches count times",
+			default: "",
+		),
+	]
+}
+
 fn file_arg() Arg {
 	return Arg("file", help: "The .ms file, project directory or ms.toml")
 }
@@ -2474,6 +2591,13 @@ fn commands() Command {
 				],
 				args: [file_arg(), program_args()],
 				run: o => ok(run_test(o)),
+			),
+			command[BenchOptions](
+				name: "bench",
+				about: "Build and run bench blocks",
+				flags: bench_flags(),
+				args: [file_arg(), program_args()],
+				run: o => ok(cmd_bench(o)),
 			),
 			command[FileOptions](
 				name: "load",
@@ -2776,6 +2900,432 @@ fn cmd_test(given TestOptions) Int {
 	void remove(bin)
 	void remove(records)
 	return status
+}
+
+// The directory a bench runs in: the project directory, or the file's.
+fn working_directory_of(file String) String {
+	absolute := absolute_path(file)
+	if absolute.ends_with("ms.toml") { return dirname(absolute) }
+
+	info := stat(absolute)
+	if info.is_ok() and info.get().is_directory() { return absolute }
+
+	return dirname(absolute)
+}
+
+// `ms1 bench`: builds the bench entry once, then runs each selected bench in its own
+// process and prints its statistics.
+fn cmd_bench(options BenchOptions) Int {
+	if static_unsupported(options.static) { return 2 }
+
+	level := level_of(options.build_type) or ""
+	if level == "" { return bad_build_type(options.build_type) }
+
+	problem := bench_problem(options)
+
+	if problem != null {
+		note(problem)
+		return 2
+	}
+
+	var earlier = Map[String, JsonValue]()
+
+	if not options.baseline.is_empty() {
+		// Before the build and the run, which can take minutes.
+		bytes := read_file(options.baseline.clone()).wait()
+		var text String? = null
+		if bytes.is_ok() { text = bytes.get().decode_utf8() }
+
+		if text == null {
+			note(
+				f"cannot read --baseline {options.baseline}; check that the file exists and can be read"
+			)
+			return 2
+		}
+
+		loaded := read_baseline(text or "", options.baseline)
+
+		if loaded.is_error() {
+			note(loaded.err().message)
+			return 2
+		}
+
+		earlier = loaded.get()
+	}
+
+	checked := check_input_bench(options.file)
+	root := source_root(options.file)
+	if checked.failed() {
+		return failed_bench_check(options, checked, root)
+	}
+
+	unit := unit_of(checked)
+	hir := unit.hir.clone()
+	names := hir.test_names.clone()
+	var report = BenchReport(
+		rows: [],
+		available: names.length(),
+		repeat: 1,
+		exit_code: 1,
+		nanos: 0,
+		source_root: root.clone(),
+		reason: "",
+		output: "",
+		listed: false,
+		completed: false,
+	)
+	picked := select_names(
+		names,
+		options.bench,
+		options.filter,
+		options.match,
+		options.exclude,
+		"bench",
+	)
+
+	if picked.is_error() {
+		note(picked.err().message)
+		report.reason = "no_match"
+		report.problems = [unknown_bench_problem(picked.err().message, "execution", "")]
+		report.repeat = 0
+		report.available = 0
+		if options.json { print(report.json()) }
+		return 1
+	}
+
+	selected := picked.get()
+	filtered := not (
+		options.filter.is_empty()
+		and options.bench.is_empty()
+		and options.match.is_empty()
+		and options.exclude.is_empty()
+	)
+	repeat := if options.list or options.repeat.is_empty() { 1 } else { options.repeat.parse_int() or 1 }
+	report.repeat = repeat
+
+	var out = ""
+
+	if selected.is_empty() and filtered {
+		out = f"no benches match selection ({names.length()} benches available); use --list to find full module::name identities\n"
+		report.reason = "no_match"
+		report.completed = true
+		return say_bench(options, report, out, 1)
+	}
+
+	if options.list {
+		out = selected.map(k => f"{names[k]}\n").join("")
+		report.rows = (0..selected.length()).map(
+			i => BenchRun(
+				i,
+				0,
+				names[selected[i]].clone(),
+				"not_run",
+				null,
+				null,
+			)
+		)
+		report.reason = "listed"
+		report.listed = true
+		report.completed = true
+		return say_bench(options, report, out, 0)
+	}
+
+	if selected.is_empty() {
+		out = "no bench blocks found: add bench blocks to bench.ms or *_bench.ms files in the project, or pass a .ms file\n0 benches, 0 failed\n"
+		report.reason = "no_benches"
+		report.completed = true
+		return say_bench(options, report, out, 0)
+	}
+
+	tmp_res := scratch_dir("ms1-bench-")
+	if tmp_res.is_error() {
+		return failed_bench_early(options, root, "execution", tmp_res.err().message)
+	}
+
+	folder := tmp_res.get()
+	bin := f"{folder.path}/bench"
+	var program = unit
+	program.count_ops = options.ops
+
+	built := build_unit(
+		program,
+		options.file,
+		bin,
+		level,
+		link_inputs(options.link, options.static),
+		"",
+	)
+	if built.is_error() {
+		return failed_bench_early(options, root, "build", built.err().message)
+	}
+
+	started := monotonic()
+	var failed = 0
+	var stopped = false
+
+	for round in 0..repeat {
+		for planned in selected {
+			if stopped {
+				report.rows.append(
+					BenchRun(
+						report.rows.length(),
+						0,
+						names[planned].clone(),
+						"not_run",
+						null,
+						null,
+					)
+				)
+				continue
+			}
+
+			say_line(options, out, f"RUN {names[planned]}\n")
+
+			began := monotonic()
+			outcome := run_one_bench(
+				options,
+				bin,
+				folder.path,
+				planned,
+				report.rows.length(),
+			)
+			nanos := monotonic().difference(began).nanos
+			index := report.rows.length()
+
+			if outcome.measured {
+				stats := outcome.stats or panic("a measured bench has statistics")
+				say_line(
+					options,
+					out,
+					f"BENCH {names[planned]}: {describe_stats(stats)}\n",
+				)
+				report.rows.append(
+					BenchRun(
+						index,
+						nanos,
+						names[planned].clone(),
+						"passed",
+						null,
+						stats.clone(),
+					)
+				)
+			} else {
+				failed += 1
+				say_line(options, out, f"FAIL {names[planned]}: {outcome.message}\n")
+				report.rows.append(
+					BenchRun(
+						index,
+						nanos,
+						names[planned].clone(),
+						"failed",
+						outcome.message.clone(),
+						null,
+					)
+				)
+
+				if options.fail_fast {
+					report.reason = "fail_fast"
+					stopped = true
+				}
+			}
+		}
+	}
+
+	report.nanos = monotonic().difference(started).nanos
+
+	var not_run = 0
+	for row in report.rows { if row.status == "not_run" { not_run += 1 } }
+
+	var summary = f"{report.rows.length() - not_run} benches, {failed} failed"
+	if not_run > 0 { summary = f"{summary}, {not_run} not run" }
+	say_line(options, out, f"{summary}\n")
+
+	var status = if failed > 0 { 1 } else { 0 }
+
+	if status == 0 and not options.baseline.is_empty() {
+		compared := compare_baseline(report.rows, earlier, fail_over_of(options) or 3.0)
+		for line in compared.lines { say_line(options, out, f"{line}\n") }
+		if compared.regressed { status = 1 }
+	}
+
+	report.completed = true
+	return say_bench(options, report, if options.json { out } else { "" }, status)
+}
+
+// A bench input that does not check: the diagnostics as text, or in the JSON document.
+fn failed_bench_check(options BenchOptions, checked CheckedInput, root String) Int {
+	report := render_input(checked, options.json, false)
+
+	if not options.json {
+		note(report.err.trim_end())
+		return 1
+	}
+
+	print(
+		BenchReport(
+			rows: [],
+			available: 0,
+			repeat: 0,
+			exit_code: 1,
+			nanos: 0,
+			source_root: root.clone(),
+			reason: "compile_error",
+			output: "",
+			listed: false,
+			completed: false,
+			problems: report.diagnostics.clone(),
+		).json()
+	)
+	return 1
+}
+
+// A run that stopped before any bench ran, in `phase` ("build" or "execution"): the
+// message on standard error, and in the JSON document as its one diagnostic.
+fn failed_bench_early(options BenchOptions, root, phase, message String) Int {
+	note(message)
+	if options.json {
+		print(
+			BenchReport(
+				rows: [],
+				available: 0,
+				repeat: 0,
+				exit_code: 1,
+				nanos: 0,
+				source_root: root.clone(),
+				reason: f"{phase}_error",
+				output: "",
+				listed: false,
+				completed: false,
+				problems: [
+					unknown_bench_problem(
+						message,
+						phase,
+						options.file,
+					)
+				],
+			).json()
+		)
+	}
+	return 1
+}
+
+// One line of a run: printed as it happens, or kept for the JSON document.
+fn say_line(options BenchOptions, var out String, line String) Void {
+	if options.json {
+		out = f"{out}{line}"
+		return
+	}
+
+	void stdout().write(line.clone()).get()
+}
+
+// Prints what a bench run wrote, as text or as its JSON document.
+fn say_bench(options BenchOptions, report BenchReport, text String, status Int) Int {
+	if options.json {
+		var finished = report.clone()
+		finished.exit_code = status
+		finished.output = text.clone()
+		print(finished.json())
+	} else {
+		void stdout().write(text.clone()).get()
+	}
+
+	return status
+}
+
+// Runs bench `planned` in its own process, which reports only its own statistics.
+fn run_one_bench(
+	options BenchOptions,
+	bin,
+	folder String,
+	planned,
+	round Int,
+) BenchOutcome {
+	records := f"{folder}/bench-results-{round}"
+	var env = Map[String, String]()
+	env.add("MS_TEST_SELECT", f"{planned}")
+	env.add("MS_TEST_RESULTS", records.clone())
+	if not options.time.is_empty() {
+		env.add(
+			"MS_BENCH_TIME_MS",
+			f"{parse_duration(options.time).get().nanos / 1000000}",
+		)
+	}
+	if not options.samples.is_empty() {
+		env.add("MS_BENCH_SAMPLES", options.samples.clone())
+	}
+	if not options.iterations.is_empty() {
+		env.add("MS_BENCH_ITERATIONS", options.iterations.clone())
+	}
+
+	if options.ops {
+		// The counter slows the program, and its count needs one run.
+		if options.iterations.is_empty() {
+			env.add("MS_BENCH_ITERATIONS", "1")
+		}
+		if options.samples.is_empty() {
+			env.add("MS_BENCH_SAMPLES", "1")
+		}
+	}
+
+	limit_nanos := if options.timeout.is_empty() {
+		DEFAULT_TIMEOUT_NS
+	} else {
+		parse_duration(options.timeout).get().nanos
+	}
+	limit Duration? := if limit_nanos > 0 { nanoseconds(limit_nanos) } else { null }
+	ran := run(
+		bin,
+		options.args.clone(),
+		RunOptions(
+			cwd: working_directory_of(options.file),
+			env: env,
+			timeout: limit,
+		),
+	).wait()
+
+	if ran.is_error() {
+		if ran.err().kind == "ETIMEDOUT" {
+			return BenchOutcome(
+				false,
+				f"timed out after {describe_limit(limit_nanos)}; the test was cancelled (use --timeout to change the limit, 0 disables it)",
+				null,
+			)
+		}
+		return BenchOutcome(false, ran.err().message.clone(), null)
+	}
+
+	res := ran.get()
+	problem := (res.stderr.decode_utf8() or "").trim_end()
+
+	if res.exit_code != 0 {
+		why := if res.exit_code < 0 {
+			"test process was terminated by a signal"
+		} else {
+			f"test process exited with status {res.exit_code}"
+		}
+		return BenchOutcome(
+			false,
+			if problem.is_empty() { why } else { problem.clone() },
+			null,
+		)
+	}
+
+	if not problem.is_empty() {
+		void stderr().write(f"{problem}\n").get()
+	}
+
+	recorded := read_file(records).wait()
+	var stats JsonValue? = null
+	if recorded.is_ok() { stats = measurement(recorded.get()) }
+	void remove(records)
+
+	if stats == null {
+		fault := if recorded.is_ok() { first_fault(recorded.get()) } else { null }
+		return BenchOutcome(false, fault or "the bench reported no statistics", null)
+	}
+
+	return BenchOutcome(true, "", stats)
 }
 
 extern fn exit(code UInt32) Void

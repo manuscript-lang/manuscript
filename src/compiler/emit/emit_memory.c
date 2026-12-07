@@ -27,19 +27,23 @@ static const char *tbaa_text(const EmitCx *cx) {
   return cx->tbaa != NULL ? cx->tbaa : "";
 }
 
+static const char *align_text(const EmitCx *cx) {
+  return cx->unaligned ? ", align 1" : "";
+}
+
 void emit_load_leaf(EmitCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, EmitAddr address) {
   MsStrBuild *out = cx->out;
   const EmitLeafKind *kind = emit_leaf_kind(leaf);
   if (kind->widen == EMIT_SAME) {
     ms_strbuild_append_text(out, "  ");
     emit_name(cx, out, dst, index);
-    ms_strbuild_printf(out, " = load %s%s, ptr %s%s\n", cx->volatile_loads ? "volatile " : "", kind->mem, address.text,
-                       tbaa_text(cx));
+    ms_strbuild_printf(out, " = load %s%s, ptr %s%s%s\n", cx->volatile_loads ? "volatile " : "", kind->mem, address.text,
+                       align_text(cx), tbaa_text(cx));
     return;
   }
   uint32_t number = cx->next++;
-  ms_strbuild_printf(out, "  %%l%u = load %s%s, ptr %s%s\n  ", number, cx->volatile_loads ? "volatile " : "", kind->mem,
-                     address.text, tbaa_text(cx));
+  ms_strbuild_printf(out, "  %%l%u = load %s%s, ptr %s%s%s\n  ", number, cx->volatile_loads ? "volatile " : "", kind->mem,
+                     address.text, align_text(cx), tbaa_text(cx));
   emit_name(cx, out, dst, index);
   switch (kind->widen) {
   case EMIT_SEXT:
@@ -78,14 +82,14 @@ void emit_store_leaf(EmitCx *cx, MirLeaf leaf, MirValue src, uint32_t index, Emi
   if (kind->widen == EMIT_SAME) {
     ms_strbuild_printf(out, "  store %s ", kind->mem);
     emit_name(cx, out, src, index);
-    ms_strbuild_printf(out, ", ptr %s%s\n", address.text, tbaa_text(cx));
+    ms_strbuild_printf(out, ", ptr %s%s%s\n", address.text, align_text(cx), tbaa_text(cx));
     return;
   }
   uint32_t number = cx->next++;
   ms_strbuild_printf(out, "  %%t%u = %s", number, narrow_instruction(kind->widen));
   emit_name(cx, out, src, index);
-  ms_strbuild_printf(out, " to %s\n  store %s %%t%u, ptr %s%s\n", kind->mem, kind->mem, number, address.text,
-                     tbaa_text(cx));
+  ms_strbuild_printf(out, " to %s\n  store %s %%t%u, ptr %s%s%s\n", kind->mem, kind->mem, number, address.text,
+                     align_text(cx), tbaa_text(cx));
 }
 
 /* The memory offsets of the leaves of `value`, from `mir_mem_layout`; free with ms_free. */
@@ -214,7 +218,9 @@ static void emit_load(EmitCx *cx, const MirInst *inst) {
     return;
   }
   cx->tbaa = header_tbaa(cx, inst->res);
+  cx->unaligned = inst->imm.b == 1;
   emit_load_value(cx, inst->res, base);
+  cx->unaligned = false;
   cx->tbaa = NULL;
 }
 
@@ -229,6 +235,7 @@ static void emit_store(EmitCx *cx, const MirInst *inst) {
     return;
   }
   cx->tbaa = header_tbaa(cx, inst->args[1]);
+  cx->unaligned = inst->imm.b == 1;
   if (inst->op == MOP_Put && inst->imm.tag == MI_INT) {
     /* The one leaf that differs from what the place holds (the length of a list that had room for the element). */
     uint32_t *offsets = emit_leaf_offsets(cx, inst->args[1]);
@@ -239,6 +246,7 @@ static void emit_store(EmitCx *cx, const MirInst *inst) {
   } else {
     emit_store_value(cx, inst->args[1], base);
   }
+  cx->unaligned = false;
   cx->tbaa = NULL;
 }
 

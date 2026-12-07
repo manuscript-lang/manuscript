@@ -136,6 +136,7 @@ import (
 	HK_TRY,
 	HK_VALUE_CLONE,
 	HK_WHILE,
+	HK_WRITEBACK,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
 	TY_NEVER,
@@ -1127,17 +1128,15 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
-	if tag == HK_PTR_STORE {
-		// Writing an entry view back to its own slot ends the borrow without moving it.
-		if (
-			self.hir.tag(rhs) == HK_LOCAL_GET
-			and self.entry_views.contains(self.hir.lhs(rhs))
-		) {
-			self.operand(rhs, USE_READ)
-			self.operand(lhs, USE_READ)
-			return
-		}
+	if tag == HK_WRITEBACK {
+		// Putting an entry view back into its own slot ends the borrow without moving
+		// it.
+		self.operand(rhs, USE_READ)
+		self.operand(lhs, USE_READ)
+		return
+	}
 
+	if tag == HK_PTR_STORE {
 		// A store through a named place replaces what was there.
 		self.operand(rhs, USE_TAKE)
 
@@ -1195,20 +1194,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_LIST_SET or tag == HK_MAP_SET or tag == HK_LIST_INSERT {
 		ex := rhs.to_int()
 		key := self.hir.extra[ex]
-
-		// Writing an entry view back to its own place ends the borrow, not breaks it.
 		put := self.hir.extra[ex + 1]
 
 		if tag == HK_MAP_SET {
-			if (
-				self.hir.tag(put) == HK_LOCAL_GET
-				and self.entry_views.contains(self.hir.lhs(put))
-			) {
-				self.operand(put, USE_READ)
-				self.operand(key, USE_READ)
-				return
-			}
-
 			if (self.hir.tag(key) == HK_LOCAL_GET and self.hir.tag(put) != HK_LOCAL_GET) {
 				self.operand(put, USE_TAKE)
 				self.operand(key, USE_TAKE)
@@ -1222,17 +1210,6 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		}
 
 		self.operand(key, USE_READ)
-
-		if (
-			tag != HK_LIST_INSERT
-			and self.hir.tag(put) == HK_LOCAL_GET
-			and self.entry_views.contains(self.hir.lhs(put))
-		) {
-			self.operand(put, USE_READ)
-			if tag == HK_LIST_SET { self.emit(FE_UNWIND, NO_PLACE, id) }
-			return
-		}
-
 		self.operand(put, USE_TAKE)
 		self.operand(lhs, USE_MUTATE)
 		if tag == HK_LIST_SET or tag == HK_LIST_INSERT {
@@ -2730,6 +2707,7 @@ fn var Builder.stmt(id UInt32) Void {
 			or tag == HK_LOCAL_SET
 			or tag == HK_FIELD_SET
 			or tag == HK_PTR_STORE
+			or tag == HK_WRITEBACK
 			or tag == HK_EXPR_STMT
 		)
 	)
@@ -3606,7 +3584,7 @@ fn mark_loop_captured_promises(
 		return
 	}
 
-	if tag == HK_LIST_APPEND or tag == HK_PTR_STORE {
+	if tag == HK_LIST_APPEND or tag == HK_PTR_STORE or tag == HK_WRITEBACK {
 		mark_loop_captured_promises(hir, lhs, loop_locals, copies, closure_defs, bad)
 		mark_loop_captured_promises(hir, rhs, loop_locals, copies, closure_defs, bad)
 		return
@@ -3834,7 +3812,7 @@ fn local_promise_calls(
 			continue
 		}
 
-		if tag == HK_PTR_STORE {
+		if tag == HK_PTR_STORE or tag == HK_WRITEBACK {
 			mark_local_if_get(hir, rhs, escaped)
 			stack.append(lhs)
 			stack.append(rhs)

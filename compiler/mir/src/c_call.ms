@@ -9,6 +9,7 @@ import (
 	MIR_TY_INT16,
 	MIR_TY_INT32,
 	MIR_TY_INT8,
+	MIR_TY_NULLABLE_BASE,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_UINT16,
 	MIR_TY_UINT32,
@@ -111,10 +112,22 @@ export fn c_area_bytes(arg CArg) Int => (arg.size + 15) / 16 * 16
 // Whether `ty` is a C struct: an `extern type` with fields, whose fields the checker
 // holds to C values, pointers and C structs.
 export fn is_c_struct(m MirModule, ty UInt32) Bool {
-	if ty < MIR_TY_STRUCT_BASE { return false }
+	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_NULLABLE_BASE { return false }
 
 	at := (ty - MIR_TY_STRUCT_BASE).to_int()
 	return at < m.structs.length() and m.structs[at].c_struct
+}
+
+// Whether `ty` is a nullable one-word C pointer (`Ptr[T]?`/`ConstPtr[T]?`): crosses C
+// as one 64-bit word where `0` is `null`.
+export fn is_nullable_word_struct(m MirModule, ty UInt32) Bool {
+	if ty < MIR_TY_NULLABLE_BASE { return false }
+
+	inner := ty - MIR_TY_NULLABLE_BASE
+	if inner < MIR_TY_STRUCT_BASE or is_c_struct(m, inner) { return false }
+
+	at := (inner - MIR_TY_STRUCT_BASE).to_int()
+	return at < m.structs.length() and m.structs[at].is_word
 }
 
 // The part kind of a C scalar field: sized numbers, Bool (`_Bool`) and C pointers
@@ -346,11 +359,13 @@ fn take_plain(ty UInt32, var regs Regs) Bool {
 // then does it take the path `c_classify` describes.
 export fn c_sig_needed(m MirModule, f MirFunc) Bool {
 	if not f.c_abi { return false }
-	if is_c_struct(m, f.ret_type) { return true }
+	if is_c_struct(m, f.ret_type) or is_nullable_word_struct(m, f.ret_type) { return true }
 
 	for p in 0..f.param_count.to_int() {
-		if is_c_struct(m, f.local_types[p]) { return true }
+		pty := f.local_types[p]
+		if is_c_struct(m, pty) or is_nullable_word_struct(m, pty) { return true }
 	}
+
 	return false
 }
 

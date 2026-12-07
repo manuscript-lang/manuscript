@@ -174,9 +174,13 @@ static void check_alternative_arm(Body *body, ArmState *state, const MsArm *arm)
   }
   if (arm->path != NULL && arm->path->kind == MS_E_MEMBER && !qualifier_matches(body, arm->path->u.member.left, state->scrutinee)) {
     MsStrBuild out = ms_strbuild_new();
-    ms_strbuild_append_text(&out, "pattern belongs to a different alternative; qualify arms with the matched type, ");
-    ms_strbuild_append(&out, ms_names_span(program->names, ms_ty_row(types, state->scrutinee)->name));
-    ms_strbuild_append_text(&out, ".<case>");
+    if (ms_ty_is(types, state->scrutinee, MS_BUILTIN_Nullable)) {
+      ms_strbuild_append_text(&out, "a nullable has no qualified cases; match its value with a bare name and its absence with null");
+    } else {
+      ms_strbuild_append_text(&out, "pattern belongs to a different alternative; qualify arms with the matched type, ");
+      ms_strbuild_append(&out, ms_names_span(program->names, ms_ty_row(types, state->scrutinee)->name));
+      ms_strbuild_append_text(&out, ".<case>");
+    }
     arm_report(body, arm, MS_CHECK_TYPE, out);
   }
   uint32_t at = 0;

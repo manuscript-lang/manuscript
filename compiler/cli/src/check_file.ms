@@ -20,6 +20,7 @@ import (
 	cache_prune,
 	open_cache from "@cache/cache.ms",
 	check_project_hir,
+	check_project_hir_bench,
 	check_project_hir_std,
 	check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
@@ -676,6 +677,7 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 	false,
 	false,
 	true,
+	false,
 )
 
 // As `check_input`; `tests` also loads and checks the discovered tests of a manifest.
@@ -688,7 +690,20 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
-	check_input_with_entry(file, all_std, tests, false)
+	check_input_with_entry(file, all_std, tests, false, false)
+)
+
+// As `check_input_tests`, but the program's entry runs the `bench` blocks, found the
+// same way, instead of the `test` blocks (`ms bench`). A single file loads its own.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+export fn check_input_bench(file String) CheckedInput => (
+	check_input_with_entry(file, false, true, false, true)
 )
 
 // A loaded project graph ready either for a `.mslink` manifest lookup or for full
@@ -701,6 +716,8 @@ export type LoadedGraph {
 	graph ProjectGraph?
 	mod_keys List[String] = []
 	wrote_mods Bool = false
+	// The entry runs the `bench` blocks.
+	bench Bool = false
 }
 
 fn fill_input_modules(var input CheckedInput, graph ProjectGraph) Void {
@@ -735,7 +752,18 @@ fn fill_input_modules(var input CheckedInput, graph ProjectGraph) Void {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
-export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph {
+export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph => (
+	load_graph(file, tests, prune, false)
+)
+
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+fn load_graph(file String, tests, prune, bench Bool) LoadedGraph {
 	report := build_times_enabled()
 	var mark = monotonic()
 	manifest := file.ends_with("ms.toml")
@@ -760,7 +788,7 @@ export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph {
 	var wrote_mods = false
 	graph_res := load_input(
 		file,
-		manifest and tests,
+		(manifest and tests) or bench,
 		missing,
 		report,
 		prune,
@@ -788,7 +816,14 @@ export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph {
 	}
 
 	if graph := graph_res {
-		return finish_loaded_graph(file, manifest, graph, active_mod_keys, wrote_mods)
+		return finish_loaded_graph(
+			file,
+			manifest,
+			graph,
+			active_mod_keys,
+			wrote_mods,
+			bench,
+		)
 	}
 
 	return LoadedGraph(
@@ -810,7 +845,8 @@ fn finish_loaded_graph(
 	manifest Bool,
 	move graph ProjectGraph,
 	active_mod_keys List[String],
-	wrote_mods Bool,
+	wrote_mods,
+	bench Bool,
 ) LoadedGraph {
 	manifest_problems := graph.problems.filter(p => (p.file.ends_with("ms.toml")))
 
@@ -894,6 +930,7 @@ fn finish_loaded_graph(
 		graph,
 		active_mod_keys.clone(),
 		wrote_mods,
+		bench,
 	)
 }
 
@@ -927,7 +964,9 @@ export fn check_loaded_graph(
 	input.mod_keys = loaded.mod_keys.clone()
 	fill_input_modules(input, graph)
 
-	hir := if loaded.manifest and tests {
+	hir := if loaded.bench {
+		check_project_hir_bench(graph)
+	} else if loaded.manifest and tests {
 		check_project_hir_tests(graph)
 	} else if all_std {
 		check_project_hir_std(graph)
@@ -973,8 +1012,14 @@ export fn check_loaded_graph(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
-fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedInput {
-	loaded := load_graph_for_build(file, tests, not need_main)
+fn check_input_with_entry(
+	file String,
+	all_std,
+	tests,
+	need_main,
+	bench Bool,
+) CheckedInput {
+	loaded := load_graph(file, tests, not need_main, bench)
 	return check_loaded_graph(loaded, all_std, tests, need_main)
 }
 

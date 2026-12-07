@@ -2,6 +2,7 @@ import (
 	Checker from "./check_state.ms",
 	type_show from "./type_show.ms",
 	TY_BOOL,
+	TY_ERROR,
 	TY_FLOAT32,
 	TY_INT16,
 	TY_INT32,
@@ -9,10 +10,20 @@ import (
 	TY_UINT16,
 	TY_UINT32,
 	TY_UINT8,
+	TY_VOID,
+	is_list_ty,
+	is_nullable_ty,
 	is_numeric_type,
 	is_struct_ty,
+	nullable_inner,
 	struct_idx from "./types.ms",
-	Ast, NK_BLOCK from "@syntax/ast.ms",
+	AST_NONE,
+	Ast,
+	NK_BLOCK,
+	NK_CALL,
+	NK_CALL_EXPR,
+	NK_MEMBER,
+	NK_TYPE_APPLY from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	Span from "@syntax/span.ms",
 )
@@ -22,24 +33,32 @@ import (
 // `ms_c_<receiver>_<name>`; lowering replaces every call of it with MIR instructions,
 // so no such symbol is ever linked.
 export C_OP_NONE UInt8 := 0
-export C_OP_NULL UInt8 := 1
-export C_OP_IS_NULL UInt8 := 2
 export C_OP_ADDRESS UInt8 := 3
 export C_OP_EQUALS UInt8 := 4
 export C_OP_AT UInt8 := 5
 export C_OP_READ UInt8 := 6
 export C_OP_WRITE UInt8 := 7
+export C_OP_CAST UInt8 := 8
+export C_OP_AS_CONST UInt8 := 9
+export C_OP_POINTER_TO UInt8 := 10
+export C_OP_CONST_POINTER_TO UInt8 := 11
+export C_OP_BYTES_PTR UInt8 := 12
+export C_OP_LIST_PTR UInt8 := 13
 
 // The operation a bodiless declaration of @std/c.ms stands for, by its symbol, or
 // `C_OP_NONE`.
 export fn c_op_of(name String) UInt8 {
-	if name == "ms_c_null_ptr" { return C_OP_NULL }
-	if name == "ms_c_ptr_is_null" { return C_OP_IS_NULL }
-	if name == "ms_c_ptr_address" { return C_OP_ADDRESS }
-	if name == "ms_c_ptr_equals" { return C_OP_EQUALS }
-	if name == "ms_c_ptr_at" { return C_OP_AT }
-	if name == "ms_c_ptr_read" { return C_OP_READ }
+	if name == "ms_c_ptr_address" or name == "ms_c_constptr_address" { return C_OP_ADDRESS }
+	if name == "ms_c_ptr_equals" or name == "ms_c_constptr_equals" { return C_OP_EQUALS }
+	if name == "ms_c_ptr_at" or name == "ms_c_constptr_at" { return C_OP_AT }
+	if name == "ms_c_ptr_read" or name == "ms_c_constptr_read" { return C_OP_READ }
 	if name == "ms_c_ptr_write" { return C_OP_WRITE }
+	if name == "ms_c_ptr_cast" or name == "ms_c_constptr_cast" { return C_OP_CAST }
+	if name == "ms_c_ptr_as_const" { return C_OP_AS_CONST }
+	if name == "ms_c_pointer_to" { return C_OP_POINTER_TO }
+	if name == "ms_c_const_pointer_to" { return C_OP_CONST_POINTER_TO }
+	if name == "ms_c_bytes_ptr" { return C_OP_BYTES_PTR }
+	if name == "ms_c_list_ptr" { return C_OP_LIST_PTR }
 
 	return C_OP_NONE
 }
@@ -64,7 +83,8 @@ export fn c_op_needs_value(op UInt8) Bool {
 	return op == C_OP_AT or op == C_OP_READ or op == C_OP_WRITE
 }
 
-// A `Ptr[T]` of @std/c.ms: a C pointer that copies like a number.
+// A `Ptr[T]` or `ConstPtr[T]` of @std/c.ms: a non-null C pointer that copies like a
+// number.
 export fn is_c_pointer(cx Checker, ty UInt32) Bool {
 	if not is_struct_ty(ty) { return false }
 
@@ -74,24 +94,173 @@ export fn is_c_pointer(cx Checker, ty UInt32) Bool {
 	return cx.hir.structs[sid].is_c_ptr
 }
 
-// A value C holds in memory: a sized number, `Int`, `Float`, `Bool` or a `Ptr`.
-export fn is_c_value(cx Checker, ty UInt32) Bool {
-	return is_numeric_type(ty) or ty == TY_BOOL or is_c_pointer(cx, ty)
+// A `Ptr[T]?` or `ConstPtr[T]?`: nullable C pointer (1 word in C, 0 = null).
+export fn is_nullable_c_pointer(cx Checker, ty UInt32) Bool {
+	return is_nullable_ty(ty) and is_c_pointer(cx, nullable_inner(ty))
 }
 
-// Reports a `Ptr[T]` read, write or step (`at`) whose `T` C does not hold in memory.
-export fn check_c_op_value(var cx Checker, op UInt8, rty UInt32, move span Span) Void {
+// Whether `ty` is a C pointer (`Ptr[T]`/`ConstPtr[T]` or its `?`) whose nested pointee
+// contains a non-null `Ptr[U]`/`ConstPtr[U]` (C can write NULL through `T**`).
+export fn has_non_null_nested_ptr(cx Checker, ty UInt32) Bool {
+	inner := if is_nullable_c_pointer(cx, ty) { nullable_inner(ty) } else { ty }
+	if not is_c_pointer(cx, inner) { return false }
+
+	args := cx.hir.structs[struct_idx(inner)].type_args
+	if args.is_empty() { return false }
+	if is_c_pointer(cx, args[0]) { return true }
+
+	return has_non_null_nested_ptr(cx, args[0])
+}
+
+// A value C holds in memory: a sized number, `Int`, `Float`, `Bool`, or a C pointer
+// (`Ptr`/`ConstPtr` or `?`).
+export fn is_c_value(cx Checker, ty UInt32) Bool {
+	return (
+		is_numeric_type(ty)
+		or ty == TY_BOOL
+		or is_c_pointer(cx, ty)
+		or is_nullable_c_pointer(cx, ty)
+	)
+}
+
+// A value that can live behind a `Ptr[T]`/`ConstPtr[T]` for
+// read/write/at/pointer_to/list_ptr.
+export fn is_c_pointee(cx Checker, ty UInt32) Bool {
+	return is_c_value(cx, ty) or is_c_struct(cx, ty)
+}
+
+// Whether `ty` is an opaque user `extern type`.
+fn is_opaque_extern(cx Checker, ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	sid := struct_idx(ty)
+	if sid < 0 or sid >= cx.hir.structs.length() { return false }
+
+	st := cx.hir.structs[sid]
+	return st.is_foreign and not st.is_c_ptr and not st.is_c_struct
+}
+
+// Unwraps `.at(...)`, `.cast[U]()`, `.as_const()` chains on an extern call argument to
+// find the root `NK_CALL` allowed to be
+// `pointer_to`/`const_pointer_to`/`bytes_ptr`/`list_ptr`.
+export fn c_ptr_arg_root(ast Ast, node UInt32) UInt32 {
+	var cur = node
+
+	while cur != AST_NONE and ast.tag(cur) == NK_CALL_EXPR {
+		var callee = ast.lhs(cur)
+		if ast.tag(callee) == NK_TYPE_APPLY {
+			callee = ast.lhs(callee)
+		}
+		if ast.tag(callee) != NK_MEMBER { break }
+
+		mname := ast.strings.get(ast.rhs(callee))
+		if mname != "at" and mname != "cast" and mname != "as_const" { break }
+
+		cur = ast.lhs(callee)
+	}
+
+	return if cur != AST_NONE and ast.tag(cur) == NK_CALL { cur } else { AST_NONE }
+}
+
+// Reports a `Ptr[T]`/`ConstPtr[T]` read, write, step (`at`), or `cast[U]` whose `T`/`U`
+// C does not support.
+export fn check_c_op_value(
+	var cx Checker,
+	op UInt8,
+	rty,
+	ret_ty UInt32,
+	move span Span,
+) Void {
+	if op == C_OP_CAST and is_c_pointer(cx, ret_ty) {
+		targs := cx.hir.structs[struct_idx(ret_ty)].type_args
+
+		if not targs.is_empty() and targs[0] != TY_ERROR {
+			target := targs[0]
+			if (
+				not is_c_pointee(cx, target)
+				and not is_opaque_extern(cx, target)
+				and target != TY_VOID
+			) {
+				cx.report(
+					span,
+					"MS3000",
+					f"pointer cast target {type_show(cx.hir, target)} is not a C type (expected a C value, C struct, opaque extern type, or Void)",
+				)
+			}
+		}
+
+		return
+	}
+
 	if not c_op_needs_value(op) or not is_c_pointer(cx, rty) { return }
 
 	args := cx.hir.structs[struct_idx(rty)].type_args
-	if args.is_empty() or is_c_value(cx, args[0]) { return }
+	if args.is_empty() or is_c_pointee(cx, args[0]) { return }
 
 	name := if op == C_OP_AT { "at" } else if op == C_OP_READ { "read" } else { "write" }
 	cx.report(
 		span,
 		"MS3000",
-		f"Ptr.{name} needs a pointer to a value C holds in memory (a sized number, Int, Float, Bool or Ptr), but {type_show(cx.hir, rty)} points at {type_show(cx.hir, args[0])}",
+		f"Ptr.{name} needs a pointer to a C value or C struct, but {type_show(cx.hir, rty)} points at {type_show(cx.hir, args[0])}",
 	)
+}
+
+// Checks call-argument-only `@std/c.ms` helpers (`pointer_to`, `const_pointer_to`,
+// `bytes_ptr`, `list_ptr`).
+export fn check_c_fn_call(
+	var cx Checker,
+	op UInt8,
+	call_node UInt32,
+	args List[UInt32],
+	move span Span,
+) Void {
+	is_ptr_to := op == C_OP_POINTER_TO or op == C_OP_CONST_POINTER_TO
+	is_bytes := op == C_OP_BYTES_PTR
+	is_list := op == C_OP_LIST_PTR
+	if not is_ptr_to and not is_bytes and not is_list { return }
+
+	name := if op == C_OP_POINTER_TO {
+		"pointer_to"
+	} else if op == C_OP_CONST_POINTER_TO {
+		"const_pointer_to"
+	} else if op == C_OP_BYTES_PTR {
+		"bytes_ptr"
+	} else {
+		"list_ptr"
+	}
+	if call_node != cx.c_ptr_arg {
+		cx.report(
+			span.clone(),
+			"MS3000",
+			f"`{name}` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps",
+		)
+	}
+
+	if is_ptr_to and not args.is_empty() {
+		aty := cx.hir.ty(args[0])
+		if aty != TY_ERROR and not is_c_pointee(cx, aty) {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				f"`{name}` needs a C value or C struct, not {type_show(cx.hir, aty)}",
+			)
+		}
+	}
+
+	if is_list and not args.is_empty() {
+		aty := cx.hir.ty(args[0])
+
+		if is_list_ty(aty) {
+			elem := cx.list_elem(aty)
+			if elem != TY_ERROR and not is_c_pointee(cx, elem) {
+				cx.report(
+					span,
+					"MS3000",
+					f"`list_ptr` needs a List of a C value or C struct, not List[{type_show(cx.hir, elem)}]",
+				)
+			}
+		}
+	}
 }
 
 // Reports a bodiless operation of @std/c.ms named as a value: it compiles to
@@ -104,13 +273,13 @@ export fn report_c_value(var cx Checker, name String, move span Span) Void {
 	)
 }
 
-// Reports a C pointer (`Ptr[T]`, an `extern type` the program declares) named as a
-// constructor: only C makes one.
+// Reports a C pointer (`Ptr[T]`/`ConstPtr[T]`, an `extern type` the program declares)
+// named as a constructor: only C makes one.
 export fn report_c_construct(var cx Checker, name String, move span Span) Void {
 	cx.report(
 		span,
 		"MS3000",
-		f"{name} is a C pointer and has no constructor: an extern returns it, and null_ptr[T]() is the null Ptr",
+		f"{name} is a C pointer and has no constructor: an extern returns it, and null is a {name}?",
 	)
 }
 
@@ -153,7 +322,7 @@ fn field_span(ast Ast, decl UInt32, index Int, file UInt32) Span {
 }
 
 // Every field of a C struct the program declares is a C value or a C struct, and
-// no C struct holds itself.
+// no C struct holds itself. Pointer fields must be nullable (`Ptr[T]?`/`ConstPtr[T]?`).
 export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
 	for sid in 0..cx.struct_decl_nodes.length() {
 		mi := cx.struct_mod_ids[sid]
@@ -191,11 +360,23 @@ export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
 					"MS3000",
 					f"C struct {name} holds itself through field {fname}, so it would be infinitely large; hold the other struct through a Ptr",
 				)
+			} else if is_c_pointer(cx, ft) {
+				cx.report(
+					field_span(ast, decl, fi, file),
+					"MS3000",
+					f"field {fname} of C struct {name} has non-null pointer type {type_show(cx.hir, ft)}; C struct fields may be NULL, so write {type_show(cx.hir, ft)}?",
+				)
+			} else if has_non_null_nested_ptr(cx, ft) {
+				cx.report(
+					field_span(ast, decl, fi, file),
+					"MS3000",
+					f"field {fname} of C struct {name} points at a non-null pointer in {type_show(cx.hir, ft)}; C can write NULL through it, so make the inner pointer nullable",
+				)
 			} else if not is_c_value(cx, ft) and not is_c_struct(cx, ft) {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
-					f"field {fname} of C struct {name} has type {type_show(cx.hir, ft)}, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr and other C structs (extern types with fields)",
+					f"field {fname} of C struct {name} has type {type_show(cx.hir, ft)}, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr? and other C structs (extern types with fields)",
 				)
 			}
 		}

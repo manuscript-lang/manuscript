@@ -13,6 +13,8 @@ import (
 	runtime_counts from "@std/os/system.ms",
 	fail from "@std/test/test.ms",
 	monotonic from "@std/time.ms",
+
+	msstd_bench_sink from "@std/internal/test.ms",
 )
 
 /*
@@ -43,6 +45,13 @@ type Settings {
 
 // Calibration never runs more iterations than this per sample.
 max_iterations := 100000000
+
+// Keeps `value` in the program, so the work that computed it is not optimized away.
+// `ms bench` calls it with the last value of a bench body; a bench may call it on a
+// value it computes before the end.
+export fn keep[T](value T) Void {
+	msstd_bench_sink(value)
+}
 
 /*
 Runs `work` repeatedly and writes the statistics line, per operation, where each run performs `operations` operations (at least 1).

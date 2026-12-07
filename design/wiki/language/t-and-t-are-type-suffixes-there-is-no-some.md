@@ -9,3 +9,4 @@ Evidence: [results](../../../documentation/core-language/errors/results.md), [op
 Verify: `Int!` and `Result[Int, Error]` are interchangeable; `some(1)`, `none`, and `Nullable[Int]` are rejected.
 
 Decision (Chinmay, 2026-12): the name `Optional` is gone. The stdlib enum that backs `T?` is `Nullable` (a reserved prelude name users cannot write as `Nullable[T]`); `Optional.some(x)` and `Optional.null` arm forms were removed. Messages say "nullable".
+A qualified arm over `T?` (`Optional.some(n)`) reports "a nullable has no qualified cases" in both checkers.

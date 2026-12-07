@@ -3,7 +3,7 @@ Standard modules (prelude needs no import).
 
 prelude      Bool, Clonable, Comparable +26
 bytes        Bytes, BytesBuilder +2
-c            Ptr, null_ptr
+c            ConstPtr, Ptr, bytes_ptr +3
 command      Arg, Command, Flag +5
 screen       Screen, screen
 style        Color, Style, paint +6
@@ -79,7 +79,7 @@ tree         EmbeddedTree, FileTree +8
 random       SeededRandom, choice +9
 regex        Regex, RegexSpan, compile
 string       NormalizationForm +2
-bench        run_bench_block +1
+bench        keep, run_bench_block +1
 boundary     finite_float_boundaries +2
 golden       expect_golden +1
 iotest       check_reader, fail_after +2

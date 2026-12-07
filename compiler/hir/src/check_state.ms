@@ -239,6 +239,13 @@ export type Checker {
 	// the last call of any other block may be the value of an `if` or `match`.
 	body_block UInt32 = 0
 	value_tail, keep_tail Bool = false
+	// A bench body's last statement keeps its value, which goes to `bench_sink` (the
+	// generic `keep` of `@std/test/bench.ms`) so the work that computed it stays in the
+	// program.
+	// `bench_last` maps each bench function to that statement; `bench_stmt` is the one
+	// of the body being checked, 0 outside a bench.
+	bench_last Map[Int, UInt32] = Map[Int, UInt32]()
+	bench_stmt, bench_sink UInt32 = 0
 	stdlib_sources Map[String, String] = Map[String, String]()
 	// The bound a standard-library method puts on its receiver's element, by
 	// `Head.method` (`List.max` is `Comparable`); read once from the declarations.
@@ -249,6 +256,9 @@ export type Checker {
 	type_sets Map[String, List[String]] = Map[String, List[String]]()
 	std_exports StdExportIndex = std_export_index_new()
 	intrinsic_type_ids Map[String, UInt32] = Map[String, UInt32]()
+	// Root AST call allowed to be pointer_to/const_pointer_to/bytes_ptr/list_ptr in
+	// current extern arg.
+	c_ptr_arg UInt32 = AST_NONE
 	// `name :=` of each immutable local, for the fix on an assignment to it.
 	let_fix_spans Map[UInt32, Span] = Map[UInt32, Span]()
 	// The constants whose values are being checked, so a cycle is not followed.

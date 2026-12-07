@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "field next of C struct Node has non-null pointer type Ptr[Node]; zero-initialized C structs hold null, so write Ptr[Node]?",
+        "position": {
+          "file": "c-pointer-non-null-boundary.ms",
+          "line": 6,
+          "column": 5,
+          "offset": 118
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "field label of C struct Node has non-null pointer type ConstPtr[UInt8]; zero-initialized C structs hold null, so write ConstPtr[UInt8]?",
+        "position": {
+          "file": "c-pointer-non-null-boundary.ms",
+          "line": 7,
+          "column": 5,
+          "offset": 134
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "nested C pointer Ptr[Ptr[Int32]]? must be nullable; write Ptr[Int32]? inside the pointer",
+        "position": {
+          "file": "c-pointer-non-null-boundary.ms",
+          "line": 8,
+          "column": 5,
+          "offset": 157
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "extern result has non-null pointer type Ptr[Int32]; C may return null, so write Ptr[Int32]?",
+        "position": {
+          "file": "c-pointer-non-null-boundary.ms",
+          "line": 11,
+          "column": 22,
+          "offset": 205
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "extern result has non-null pointer type ConstPtr[UInt8]; C may return null, so write ConstPtr[UInt8]?",
+        "position": {
+          "file": "c-pointer-non-null-boundary.ms",
+          "line": 13,
+          "column": 24,
+          "offset": 240
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "nested C pointer Ptr[Ptr[Int32]] must be nullable; write Ptr[Int32]? inside the pointer",
+        "position": {
+          "file": "c-pointer-non-null-boundary.ms",
+          "line": 15,
+          "column": 20,
+          "offset": 276
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/c-pointer-non-null-boundary.ms:6:5: type: field next of C struct Node has non-null pointer type Ptr[Node]; zero-initialized C structs hold null, so write Ptr[Node]?\n   |\n 6 |     next Ptr[Node]\n   |     ^\n<DIR>/c-pointer-non-null-boundary.ms:7:5: type: field label of C struct Node has non-null pointer type ConstPtr[UInt8]; zero-initialized C structs hold null, so write ConstPtr[UInt8]?\n   |\n 7 |     label ConstPtr[UInt8]\n   |     ^\n<DIR>/c-pointer-non-null-boundary.ms:8:5: type: nested C pointer Ptr[Ptr[Int32]]? must be nullable; write Ptr[Int32]? inside the pointer\n   |\n 8 |     nested Ptr[Ptr[Int32]]?\n   |     ^\n<DIR>/c-pointer-non-null-boundary.ms:11:22: type: extern result has non-null pointer type Ptr[Int32]; C may return null, so write Ptr[Int32]?\n    |\n 11 | extern fn make_ptr() Ptr[Int32]\n    |                      ^\n<DIR>/c-pointer-non-null-boundary.ms:13:24: type: extern result has non-null pointer type ConstPtr[UInt8]; C may return null, so write ConstPtr[UInt8]?\n    |\n 13 | extern fn make_const() ConstPtr[UInt8]\n    |                        ^\n<DIR>/c-pointer-non-null-boundary.ms:15:20: type: nested C pointer Ptr[Ptr[Int32]] must be nullable; write Ptr[Int32]? inside the pointer\n    |\n 15 | extern fn fill_out(out Ptr[Ptr[Int32]]) Void\n    |                    ^\n6 errors; fix them and re-run\n"
+    }
+  }
+}

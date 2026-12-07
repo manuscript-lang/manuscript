@@ -9,6 +9,7 @@ import (
 	HK_EXPR_STMT,
 	HK_INT_LIT,
 	HK_LIST_LIT,
+	HK_LOCAL_ADDR,
 	HK_LOCAL_GET,
 	HK_RES_OK,
 	HK_RETURN,
@@ -35,6 +36,8 @@ import (
 export type ModuleFixture {
 	factory_fid, fixture_ty UInt32
 	before_all, before_each, after_each, after_all, runner_fid UInt32?
+	// `run_bench_fixture[F]`, the driver that times `body(fixture)` in a bench build.
+	bench_fid UInt32? = null
 }
 
 // Multi-module HIR builder: merges all modules in `graph.topo_order` into one
@@ -185,6 +188,7 @@ fn resolve_module_fixture(
 		after_each: after_each,
 		after_all: after_all,
 		runner_fid: null,
+		bench_fid: null,
 	)
 }
 
@@ -282,13 +286,118 @@ fn hook_closure(
 	return synthesize_noop_hook(cx, file, hook_name, fixture_ty, res_void)
 }
 
+// The closure of one `bench` block of a file without a fixture, of the type of a test:
+// `run_bench_block(body, operations)`, the driver that repeats and times the body.
+fn synthesize_bench_closure(
+	var cx Checker,
+	index Int,
+	body UInt32,
+	per Int,
+	run_bench UInt32,
+) UInt32 {
+	sp := span_none()
+	res_void := cx.make_result_ty(TY_VOID)
+	closure_ty := cx.intern_fn_ty([], res_void)
+	body_val := fn_value(cx, body, sp.clone())
+	per_id := cx.hir.add_int(per)
+	per_lit := cx.hir.add_node(HK_INT_LIT, TY_INT, per_id, 0, sp.clone())
+	call_ex := cx.hir.push_extra(2)
+	_body := cx.hir.push_extra(body_val)
+	_per := cx.hir.push_extra(per_lit)
+	call := cx.hir.add_node(HK_CALL, res_void, run_bench, call_ex, sp.clone())
+	ret := cx.hir.add_node(HK_RETURN, TY_VOID, call, 0, sp.clone())
+	body_ex := cx.hir.push_extra(ret)
+	block := cx.hir.add_node(HK_BLOCK, TY_VOID, body_ex, 1, sp.clone())
+	wid := cx.hir.funcs.length().to_uint32() or 0
+	cx.body_nodes.append(AST_NONE)
+	cx.body_mod_ids.append(0)
+	cx.fn_decl_nodes.append(AST_NONE)
+	cx.fn_substs.append(Map[String, UInt32]())
+	cx.hir.funcs.append(
+		HirFunc(
+			id: wid,
+			name: f"__ms_bench_{index}",
+			exported: false,
+			is_extern: false,
+			purity: PURITY_EFFECTFUL,
+			param_names: ["__env"],
+			param_types: [TY_INT],
+			ret_type: res_void,
+			local_names: ["__env"],
+			local_types: [TY_INT],
+			local_mut: [true],
+			body: block,
+			span: sp.clone(),
+			param_is_var: [true],
+			param_defaults: [HIR_NONE],
+		)
+	)
+	return cx.hir.add_node(HK_CLOSURE, closure_ty, wid, HIR_NONE, sp)
+}
+
+// The closure of one `bench` block of a file with a fixture, of the type a test of such
+// a file has (`fn(var F) Void!`): `run_bench_fixture[F](body, operations, fixture)`.
+// The fixture was made, and `before_all` and `before_each` ran, before it is called, so
+// the setup is outside the timing.
+fn synthesize_bench_fixture_closure(
+	var cx Checker,
+	index Int,
+	body UInt32,
+	per Int,
+	mod_fx ModuleFixture,
+	run_bench UInt32,
+) UInt32 {
+	sp := span_none()
+	res_void := cx.make_result_ty(TY_VOID)
+	closure_ty := cx.intern_fn_ty_vars([mod_fx.fixture_ty], [true], res_void)
+	body_val := fn_value(cx, body, sp.clone())
+	per_id := cx.hir.add_int(per)
+	per_lit := cx.hir.add_node(HK_INT_LIT, TY_INT, per_id, 0, sp.clone())
+
+	// A `var` argument is passed as the address of the local that holds it.
+	held := cx.hir.add_node(HK_LOCAL_ADDR, mod_fx.fixture_ty, 1, 0, sp.clone())
+	call_ex := cx.hir.push_extra(3)
+	_body := cx.hir.push_extra(body_val)
+	_per := cx.hir.push_extra(per_lit)
+	_held := cx.hir.push_extra(held)
+	call := cx.hir.add_node(HK_CALL, res_void, run_bench, call_ex, sp.clone())
+	ret := cx.hir.add_node(HK_RETURN, TY_VOID, call, 0, sp.clone())
+	body_ex := cx.hir.push_extra(ret)
+	block := cx.hir.add_node(HK_BLOCK, TY_VOID, body_ex, 1, sp.clone())
+	wid := cx.hir.funcs.length().to_uint32() or 0
+	cx.body_nodes.append(AST_NONE)
+	cx.body_mod_ids.append(0)
+	cx.fn_decl_nodes.append(AST_NONE)
+	cx.fn_substs.append(Map[String, UInt32]())
+	cx.hir.funcs.append(
+		HirFunc(
+			id: wid,
+			name: f"__ms_bench_{index}",
+			exported: false,
+			is_extern: false,
+			purity: PURITY_EFFECTFUL,
+			param_names: ["__env", "fixture"],
+			param_types: [TY_INT, mod_fx.fixture_ty],
+			ret_type: res_void,
+			local_names: ["__env", "fixture"],
+			local_types: [TY_INT, mod_fx.fixture_ty],
+			local_mut: [true, true],
+			body: block,
+			span: sp.clone(),
+			param_is_var: [true, true],
+			param_defaults: [HIR_NONE, HIR_NONE],
+		)
+	)
+	return cx.hir.add_node(HK_CLOSURE, closure_ty, wid, HIR_NONE, sp)
+}
+
 // The runner closure of one test file: calls the runtime's `run_plain_file` with the
 // file's tests, as closures, and their indices; the entry hands one such closure per
 // file to `run_test_files`.
 fn synthesize_file_runner(
 	var cx Checker,
 	file Int,
-	tests,
+	closures,
 	indices List[UInt32],
 	run_plain UInt32,
 ) UInt32 {
@@ -296,7 +405,6 @@ fn synthesize_file_runner(
 	int_list := cx.intern_list_ty(TY_INT)
 	test_list := cx.intern_list_ty(cx.intern_fn_ty([], cx.make_result_ty(TY_VOID)))
 	runner_ty := cx.intern_fn_ty([int_list, TY_STRING], TY_VOID)
-	closures := tests.map(t => fn_value(cx, t, sp.clone()))
 	tests_ex := cx.hir.push_extra(closures.length().to_uint32() or 0)
 	for c in closures { _p := cx.hir.push_extra(c) }
 
@@ -329,7 +437,7 @@ fn synthesize_file_runner(
 fn synthesize_fixture_file_runner(
 	var cx Checker,
 	file Int,
-	tests,
+	closures,
 	indices List[UInt32],
 	mod_fx ModuleFixture,
 	run_fixture_inst UInt32,
@@ -373,7 +481,6 @@ fn synthesize_fixture_file_runner(
 		mod_fx.fixture_ty,
 		res_void,
 	)
-	closures := tests.map(t => fn_value(cx, t, sp.clone()))
 	tests_ex := cx.hir.push_extra(closures.length().to_uint32() or 0)
 	for c in closures { _p := cx.hir.push_extra(c) }
 
@@ -403,15 +510,36 @@ fn synthesize_fixture_file_runner(
 	return wrap_file_runner(cx, file, call, int_list, runner_ty, sp)
 }
 
+// The closure the file runner calls for test `k`: the test itself, or for a bench block
+// (`per` > 0) the driver that times it.
+fn test_closure(
+	var cx Checker,
+	k Int,
+	fid UInt32,
+	per Int,
+	fx ModuleFixture?,
+	run_bench UInt32,
+) UInt32 {
+	if per == 0 { return fn_value(cx, fid, span_none()) }
+	if fx == null { return synthesize_bench_closure(cx, k, fid, per, run_bench) }
+
+	driver := fx.bench_fid
+	if driver == null { return fn_value(cx, fid, span_none()) }
+
+	return synthesize_bench_fixture_closure(cx, k, fid, per, fx, driver)
+}
+
 // The test entry: `main` returns `run_test_files([runner, ...])`, one runner per file
 // with tests, in module order.
 // `test_mods[k]` is the module of test `k`; the tests of a module are consecutive.
 export fn synthesize_test_main(
 	var cx Checker,
 	test_fids List[UInt32],
-	test_mods List[Int],
+	test_mods,
+	test_per List[Int],
 	run_files,
-	run_plain UInt32,
+	run_plain,
+	run_bench UInt32,
 	mod_fixtures Map[Int, ModuleFixture],
 ) Void {
 	sp := span_none()
@@ -423,16 +551,15 @@ export fn synthesize_test_main(
 		module := test_mods[k]
 		var tests = List[UInt32]()
 		var indices = List[UInt32]()
+		fx := mod_fixtures.get(module)
 
 		while k < test_fids.length() and test_mods[k] == module {
-			tests.append(test_fids[k])
+			tests.append(test_closure(cx, k, test_fids[k], test_per[k], fx, run_bench))
 
 			index_id := cx.hir.add_int(k)
 			indices.append(cx.hir.add_node(HK_INT_LIT, TY_INT, index_id, 0, sp.clone()))
 			k += 1
 		}
-
-		fx := mod_fixtures.get(module)
 
 		if fx != null {
 			rfid := fx.runner_fid
@@ -534,8 +661,10 @@ export fn register_tests(
 	mod_fns List[Map[String, UInt32]],
 	var test_fids List[UInt32],
 	var test_names List[String],
-	var test_mods List[Int],
+	var test_mods,
+	test_per List[Int],
 	var mod_fixtures Map[Int, ModuleFixture],
+	bench Bool,
 ) Void {
 	var res_void = TY_ERROR
 
@@ -563,6 +692,8 @@ export fn register_tests(
 				decl
 			) != NK_TEST_DECL { continue }
 
+			bench_at := mod.ast.bench_decls.find_index(d => d == decl)
+			is_bench := bench_at != null
 			raw_name := mod.ast.strings.get(mod.ast.lhs(decl))
 			tname := if raw_name.starts_with("\"") and raw_name.length() >= 2 {
 				raw_name.slice(1, raw_name.length() - 1)
@@ -570,7 +701,7 @@ export fn register_tests(
 				raw_name.clone()
 			}
 			tid := cx.hir.funcs.length().to_uint32() or 0
-			t_sym := f"__ms_test_{test_fids.length()}"
+			t_sym := f"__ms_test_{cx.hir.funcs.length()}"
 			cx.body_nodes.append(mod.ast.rhs(decl))
 			cx.body_mod_ids.append(mi)
 			cx.fn_decl_nodes.append(AST_NONE)
@@ -605,11 +736,38 @@ export fn register_tests(
 					span: mod.ast.span(decl).clone(),
 					param_is_var: pvars,
 					param_defaults: pdefs,
+					display: if is_bench { f"bench {tname}" } else { f"test {tname}" },
 				)
 			)
+
+			if is_bench {
+				stmts := mod.ast.rhs(mod.ast.rhs(decl))
+				last := (
+					mod
+					.ast
+					.extra[
+						mod.ast.lhs(
+							mod.ast.rhs(decl)
+						).to_int() + stmts.to_int() - 1
+					]
+				)
+				cx.bench_last[tid.to_int()] = last
+			}
+
+			// A bench build runs the bench blocks, a test build the test blocks; the
+			// others are still registered, so their bodies are checked.
+			if is_bench != bench { continue }
+
 			test_fids.append(tid)
 			test_names.append(f"{flabel}::{tname}")
 			test_mods.append(mi)
+			test_per.append(
+				if is_bench {
+					mod.ast.ints[mod.ast.bench_per[bench_at or 0].to_int()]
+				} else {
+					0
+				}
+			)
 		}
 	}
 }

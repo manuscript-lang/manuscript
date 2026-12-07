@@ -4,7 +4,7 @@ import (
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	HIR_NONE, HK_CALL, HK_LOCAL_ADDR from "./hir.ms",
+	HIR_NONE, HK_CALL, HK_LOCAL_ADDR, HK_WRITEBACK from "./hir.ms",
 	type_show from "./type_show.ms",
 	TY_ANY, TY_NEVER from "./types.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
@@ -540,4 +540,25 @@ test "lazy default preserves var local and var field pointer semantics" {
 		}
 		expect_true(saw_addr)?
 	}
+}
+
+test "an if var entry is put back by a write-back node, not an anonymous pointer store" {
+	hir := check_ast(parse(0, """
+		fn bump(var m Map[String, Int]) Void {
+			if var v = m["a"]? {
+				v += 1
+			}
+		}
+
+		fn bump_list(var l List[Int]) Void {
+			if var x = l[0]? {
+				x += 1
+			}
+		}
+	"""))
+	expect_equal(hir.diags.length(), 0)?
+	expect_equal(
+		(1..hir.tags.length()).filter(n => hir.tags[n] == HK_WRITEBACK).length(),
+		2,
+	)?
 }
