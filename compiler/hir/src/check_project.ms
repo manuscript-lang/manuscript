@@ -1176,11 +1176,17 @@ fn check_project_hir_opts(
 		for decl in mod.ast.decls {
 			tag := mod.ast.tag(decl)
 			body := if tag == NK_FN_DECL {
-				mod.ast.extra[
-					mod.ast.rhs(decl).to_int() + 3 + mod.ast.extra[
-						mod.ast.rhs(decl).to_int() + 2
-					].to_int() * 2
-				]
+				(
+					mod
+					.ast
+					.extra[
+						mod.ast.rhs(
+							decl
+						).to_int() + 3 + mod.ast.extra[
+							mod.ast.rhs(decl).to_int() + 2
+						].to_int() * 2
+					]
+				)
 			} else if tag == NK_TEST_DECL {
 				mod.ast.rhs(decl)
 			} else {
