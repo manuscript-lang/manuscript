@@ -91,9 +91,11 @@ fn with_ordered_diagnostics(values Map[String, JsonValue]) JsonValue {
 	for key in values.keys() {
 		member := values[key].clone()
 		members[key.clone()] = (
-			if key == "diagnostics" { ordered_diagnostics(
+			if key == "diagnostics" {
+				ordered_diagnostics(member)
+			} else {
 				member
-			) } else { member }
+			}
 		)
 	}
 
