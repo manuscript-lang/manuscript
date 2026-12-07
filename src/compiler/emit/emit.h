@@ -50,4 +50,11 @@ bool emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue,
  * traces have no function or line names. */
 void emit_entry_main(const MirModule *module, bool tables, MsStrBuild *out);
 
+/* Computes the purity hint (`1` pure, `0` impure) for every function `0..module->funcs.len-1` once across the module,
+ * matching what `emit_cgu` attaches as LLVM `willreturn nofree nosync memory(none)`. */
+void emit_compute_purity(const MirModule *module, uint32_t wide_leaves, uint8_t *out_pure);
+
+/* The DIFile source name `emit_cgu` uses when `!multi`. */
+MsSpan emit_module_source_name(const MirModule *module);
+
 #endif

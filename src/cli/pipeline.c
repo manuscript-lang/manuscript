@@ -267,10 +267,13 @@ static bool verify_and_store_object(MsCache *cache, const uint8_t key[MS_CACHE_K
 /* Compiles every missed LLVM CGU (and `tables_set.o` when `program->plan.multi`) into `objects[0..nobjects-1]`. */
 static bool make_objects(const MsLinkRequest *request, const BackendProgram *program, MsSpan llvm, MsCache *cache,
                          MsString *scratch, MsStrBuild *objects, CacheKeyBytes *ordered_keys,
-                         CacheKeyBytes *keep_keys, uint32_t *keep_count, uint32_t *cached_objects, uint32_t *hits,
-                         uint32_t *misses, bool *any_stored, MsSpan *error) {
+                         CacheKeyBytes *keep_keys, uint32_t *keep_count, uint32_t *cached_objects,
+                         bool *all_have_keys, uint32_t *hits, uint32_t *misses, bool *any_stored, MsSpan *error) {
   const bool debug = request->build_type == MS_BUILD_DEBUG;
-  const bool use_cache = cache != NULL && cache->mode != MS_CACHE_OFF;
+  const bool use_cache = cache != NULL && cache->mode != MS_CACHE_OFF && llvm.len != 0;
+  if (!use_cache) {
+    *all_have_keys = false;
+  }
   const MsSpan triple = emit_host_triple();
   const uint32_t ncgus = program->plan.ncgus;
   const bool multi = program->plan.multi;
@@ -282,27 +285,24 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
 
   for (uint32_t u = 0; u < ncgus; u++) {
     const MirCgu *cgu = &program->plan.cgus[u];
+    const BackendUnit *unit = &program->units[u];
     const ObjectOptions opts = {.llvm = llvm, .speed = true, .debug = debug, .vectorize = !debug,
                                 .module = &program->module, .cgu = cgu, .tables = &cgu->tables};
-    const MsSpan ir_span = ms_strbuild_span(&program->units[u].ir);
-    if (use_cache) {
-      ms_cli_llvm_cgu_key(ms_string_span(&cache->compiler_id), llvm, triple, &opts, cgu, ir_span, unit_keys[u]);
+    if (use_cache && unit->has_key) {
+      __builtin_memcpy(unit_keys[u], unit->cache_key, MS_CACHE_KEY_LEN);
       if (ordered_keys != NULL) {
         __builtin_memcpy(ordered_keys[u], unit_keys[u], MS_CACHE_KEY_LEN);
       }
-      if (cache->mode == MS_CACHE_ON) {
-        MsStrBuild cached_path = ms_strbuild_new();
-        if (ms_cache_lookup(cache, ms_span_of(unit_keys[u], MS_CACHE_KEY_LEN), &cached_path)) {
-          ms_strbuild_clear(&objects[u]);
-          ms_strbuild_append(&objects[u], ms_strbuild_span(&cached_path));
-          ms_strbuild_free(&cached_path);
-          __builtin_memcpy(keep_keys[(*keep_count)++], unit_keys[u], MS_CACHE_KEY_LEN);
-          (*cached_objects)++;
-          (*hits)++;
-          continue;
-        }
-        ms_strbuild_free(&cached_path);
+      if (unit->cache_hit && ms_string_span(&unit->cached_object).len != 0) {
+        ms_strbuild_clear(&objects[u]);
+        ms_strbuild_append(&objects[u], ms_string_span(&unit->cached_object));
+        __builtin_memcpy(keep_keys[(*keep_count)++], unit_keys[u], MS_CACHE_KEY_LEN);
+        (*cached_objects)++;
+        (*hits)++;
+        continue;
       }
+    } else {
+      *all_have_keys = false;
     }
     if (!ensure_scratch(request->output, scratch, error)) {
       ok = false;
@@ -312,7 +312,8 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
     snprintf(name, sizeof name, multi ? "cgu.%u.o" : "program.o", u);
     ms_strbuild_clear(&objects[u]);
     ms_path_append_joined(&objects[u], ms_string_span(scratch), ms_span_of_text(name));
-    jobs[miss_count++] = (UnitJob){.options = opts, .ir = ir_span, .object = ms_strbuild_span(&objects[u]),
+    jobs[miss_count++] = (UnitJob){.options = opts, .ir = ms_strbuild_span(&unit->ir),
+                                   .object = ms_strbuild_span(&objects[u]),
                                    .why = ms_strbuild_new(), .unit_index = u};
     (*misses)++;
   }
@@ -399,8 +400,10 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
 
   for (uint32_t j = 0; ok && use_cache && j < miss_count; j++) {
     const uint32_t u = jobs[j].unit_index;
-    ok = verify_and_store_object(cache, unit_keys[u], jobs[j].object, &objects[u], keep_keys, keep_count,
-                                 cached_objects, any_stored, error);
+    if (program->units[u].has_key) {
+      ok = verify_and_store_object(cache, unit_keys[u], jobs[j].object, &objects[u], keep_keys, keep_count,
+                                   cached_objects, any_stored, error);
+    }
   }
   if (ok && use_cache && tables_set_missed) {
     ok = verify_and_store_object(cache, unit_keys[ncgus], ms_strbuild_span(&objects[ncgus]), &objects[ncgus],
@@ -691,17 +694,20 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   int64_t mark = ms_clock_ns();
   MsCache cache = {0};
   open_pipeline_cache(request, &cache);
+  LinkTools tools;
+  resolve_link_tools(request->static_libc, &tools);
   MsStrBuild why = ms_strbuild_new();
   BackendOptions backend = ms_pipeline_backend_options(request);
   backend.cache = &cache;
+  backend.llvm = tools.llvm;
+  backend.llvm_debug = request->build_type == MS_BUILD_DEBUG;
+  backend.llvm_vectorize = request->build_type != MS_BUILD_DEBUG;
   unit_limits(&backend);
   BackendProgram program;
   bool ok = ms_backend_compile(request->program, request->entry, &backend, &program, &why) ||
             fail(error, "", ms_strbuild_span(&why));
   ms_build_time_step(report, "codegen", &mark);
 
-  LinkTools tools;
-  resolve_link_tools(request->static_libc, &tools);
   MsString scratch = ms_string_empty();
 
   const uint32_t nobjects = !ok ? 0u : (program.native ? program.nunits : program.plan.ncgus + (program.plan.multi ? 1u : 0u));
@@ -753,7 +759,7 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
     }
   } else if (ok) {
     ok = make_objects(request, &program, tools.llvm, &cache, &scratch, objects, ordered_keys, keep_keys, &keep_count,
-                      &cached_objects, &cache_hits, &cache_misses, &any_stored, error);
+                      &cached_objects, &all_have_keys, &cache_hits, &cache_misses, &any_stored, error);
   }
   if (ok && report && cache.mode != MS_CACHE_OFF) {
     (void)fprintf(stderr, "cache: %u hit, %u miss\n", cache_hits, cache_misses);

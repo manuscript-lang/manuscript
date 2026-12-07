@@ -22,7 +22,10 @@ typedef struct BackendOptions {
   uint32_t units;       /* 0: auto-split; 1: force single-unit; >=2: force per-file CGU split */
   size_t unit_bytes;    /* EmitOptions.unit_bytes */
   MsSpan cranelift;     /* the Cranelift library to write objects with (Debug), empty when LLVM writes them (Release) */
-  MsCache *cache;       /* optional .o cache handle for native Debug builds (NULL to bypass) */
+  MsSpan llvm;          /* the shared LLVM library (Release/MinSizeRel), used to key MIR CGUs before IR emit */
+  bool llvm_debug;      /* ObjectOptions.debug */
+  bool llvm_vectorize;  /* ObjectOptions.vectorize */
+  MsCache *cache;       /* optional .o cache handle (NULL to bypass) */
 } BackendOptions;
 
 /* One compiled CGU (or the synthetic `tables_set.o` when `native && plan.multi`). */

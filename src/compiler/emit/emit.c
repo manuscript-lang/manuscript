@@ -277,3 +277,20 @@ bool emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue,
   }
   return ok;
 }
+
+void emit_compute_purity(const MirModule *module, uint32_t wide_leaves, uint8_t *out_pure) {
+  MirLayouts layouts;
+  mir_layouts_init(&layouts, module);
+  EmitCx cx = {.module = module, .layouts = &layouts, .wide_leaves = wide_leaves};
+  EmitHints hints;
+  emit_hints_init(&hints, module);
+  for (uint32_t fi = 0; fi < module->funcs.len; fi++) {
+    out_pure[fi] = emit_hint_pure(&cx, &hints, fi) ? 1 : 0;
+  }
+  emit_hints_free(&hints);
+  mir_layouts_free(&layouts);
+}
+
+MsSpan emit_module_source_name(const MirModule *module) {
+  return source_name(module);
+}
