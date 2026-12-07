@@ -370,7 +370,7 @@ static bool take_last_resource(LowerFn *fn, const MsExpr *expr, MirValue *value)
   if (fn->placing_member == expr || expr->u.member.left->kind != MS_E_NAME || ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE ||
       fn->facts->last == NULL || fn->facts->last[expr->id] == 0 || mir_needs_drop(module, fn_type(fn, checked)) ||
       !fn_temp_closes(fn, checked) || !fn_closing_local(fn, expr->u.member.left, &slot, &record_ty) ||
-      mir_ty_data(module, record_ty)->kind != MK_TYPE || ref == NULL || ref->index >= 32) {
+      mir_ty_data(module, record_ty)->kind != MK_TYPE || ref == NULL) {
     return false;
   }
   const bool drops = mir_needs_drop(module, record_ty);
@@ -378,9 +378,9 @@ static bool take_last_resource(LowerFn *fn, const MsExpr *expr, MirValue *value)
   const MirValue record = mir_b_emit(&fn->b, drops ? MOP_Take : MOP_Load, &slot, 1, (MirImm){.tag = MI_TY, .a = record_ty}, record_ty);
   const uint32_t id = mir_ty_data(module, record_ty)->id;
   *value = mir_b_emit(&fn->b, MOP_TypeGet, &record, 1, (MirImm){.tag = MI_FIELD, .a = id, .b = ref->index}, fn_type(fn, checked));
-  const uint32_t released = (UINT32_C(1) << ref->index) | fn_close_rest(fn, expr, record, id, ref->index);
+  const MirImm mask = fn_close_rest(fn, expr, record, id, ref->index);
   if (drops) {
-    (void)mir_b_emit(&fn->b, MOP_TypeRelease, &record, 1, (MirImm){.tag = MI_TYPEMASK, .a = id, .b = released}, MIR_NONE);
+    (void)mir_b_emit(&fn->b, MOP_TypeRelease, &record, 1, mask, MIR_NONE);
   }
   return true;
 }

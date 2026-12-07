@@ -422,16 +422,22 @@ bool fn_stmt_has_temporary(LowerFn *fn, const MsStmt *stmt) {
 }
 
 /* The record `base` loses the field `moved` to its new owner: the resources its other fields hold close with the
- * statement, last field first, instead of being released unclosed. Returns the mask of the fields taken out. */
-uint32_t fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_t type_id, uint32_t moved) {
+ * statement, last field first, instead of being released unclosed. Returns the MI_TYPEMASK of `moved` plus every
+ * resource field taken out. */
+MirImm fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_t type_id, uint32_t moved) {
   MsCheckProgram *program = fn->cx->program;
   MsTy owner = ms_ty_subst(&program->types, ms_facts_type(fn->facts, member->u.member.left->id), fn->subst.vars, fn->subst.args,
                            fn->subst.count);
   owner = owner != MS_TY_NONE && ms_ty_is(&program->types, owner, MS_BUILTIN_Nullable) ? ms_ty_args(&program->types, owner)[0] : owner; /* a narrowed `x?` */
   const MsDef *def = owner != MS_TY_NONE ? ms_check_def_of(program, owner) : NULL;
   const MirTypeDef *record = &fn->cx->module->type_defs.ptr[type_id];
-  uint32_t taken = 0;
-  for (uint32_t at = 0; def != NULL && at < record->nfields && at < 32 && at < def->fields.len; at++) {
+  const uint32_t nwords = (record->nfields + 31u) / 32u;
+  uint32_t inline_word = 0;
+  uint32_t *words = nwords <= 1 ? &inline_word : MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, uint32_t, nwords);
+  if (moved < record->nfields) {
+    words[moved / 32u] |= UINT32_C(1) << (moved % 32u);
+  }
+  for (uint32_t at = 0; def != NULL && at < record->nfields && at < def->fields.len; at++) {
     const MirTy field_ty = record->fields[at].ty;
     const MsTy checked = ms_check_part_type(program, owner, def, def->fields.ptr[at].ty);
     if (at == moved || !fn_temp_closes(fn, checked)) {
@@ -442,8 +448,8 @@ uint32_t fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_
     const bool drops = mir_needs_drop(fn->cx->module, field_ty); /* a plain resource closes as the field read itself */
     const MirValue out = drops ? fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, field_ty) : field;
     if (fn_pending_own(fn, checked, out) != MIR_NONE && drops) {
-      taken |= UINT32_C(1) << at;
+      words[at / 32u] |= UINT32_C(1) << (at % 32u);
     }
   }
-  return taken;
+  return mir_type_mask_make(fn->cx->module, type_id, words, nwords);
 }

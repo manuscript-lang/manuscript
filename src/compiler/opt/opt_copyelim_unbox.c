@@ -309,7 +309,7 @@ static uint32_t cpe_taken_fields(const MirBlockData *b, const CpeBlockUses *idx,
  * `w.inner.clone()` on a type that is dead afterwards costs no allocation. Nothing that can fault
  * or unwind may sit between the first load and the drop, so no cleanup sees the field both moved
  * and still owned by the type. Rewrites the first site found. */
-bool cpe_take_type_fields(MsArena *arena, const MirModule *m, MirFunc *f) {
+bool cpe_take_type_fields(MsArena *arena, MirModule *m, MirFunc *f) {
   if (!cpe_has_op(f, MOP_Drop)) {
     return false;
   }
@@ -347,13 +347,15 @@ bool cpe_take_type_fields(MsArena *arena, const MirModule *m, MirFunc *f) {
         continue;
       }
       const uint32_t type = b->insts.ptr[taken[0].get].imm.a;
-      uint32_t mask = 0;
+      const uint32_t nwords = (m->type_defs.ptr[type].nfields + 31u) / 32u;
+      uint32_t inline_word = 0;
+      uint32_t *words = nwords <= 1 ? &inline_word : MS_ARENA_NEW_ARRAY(arena, uint32_t, nwords);
       for (uint32_t k = 0; k < n; k++) {
         b->insts.ptr[taken[k].copy].op = MOP_MoveOut;
-        mask |= UINT32_C(1) << taken[k].field;
+        words[taken[k].field / 32u] |= UINT32_C(1) << (taken[k].field % 32u);
       }
       b->insts.ptr[di].op = MOP_TypeRelease;
-      b->insts.ptr[di].imm = (MirImm){.tag = MI_TYPEMASK, .a = type, .b = mask};
+      b->insts.ptr[di].imm = mir_type_mask_make(m, type, words, nwords);
       return true;
     }
   }

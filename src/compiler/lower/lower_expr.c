@@ -374,12 +374,10 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
     const MirTy field_ty = mir_b_ty(&fn->b, field);
     /* A resource the scope closes by its closer holds nothing a drop frees: it leaves as the field read itself. */
     const MirValue taken = mir_needs_drop(fn->cx->module, field_ty) ? fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, field_ty) : field;
-    uint32_t released = ref->index < 32 ? UINT32_C(1) << ref->index : 0;
-    released |= fn_close_rest(fn, expr, base, data->id, ref->index);
+    const MirImm mask = fn_close_rest(fn, expr, base, data->id, ref->index);
     if (!fresh) {
       return taken;
     }
-    const MirImm mask = {.tag = MI_TYPEMASK, .a = data->id, .b = released};
     (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &base, 1, (MirImm){0}, MIR_NONE);
     (void)mir_b_emit(&fn->b, MOP_TypeRelease, &base, 1, mask, MIR_NONE);
     return taken;
