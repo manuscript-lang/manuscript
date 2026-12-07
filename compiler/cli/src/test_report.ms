@@ -519,6 +519,24 @@ export fn unknown_test_report(message String) TestReport {
 	)
 }
 
+// The result of a program that did not compile: no test ran.
+export fn compile_failed_report(problems List[JsonDiag]) TestReport {
+	return TestReport(
+		text: "",
+		summary: "",
+		reason: "compile_error",
+		completed: false,
+		problems: problems.clone(),
+		entries: [],
+		failed: 0,
+		total: 0,
+		passed: 0,
+		skipped: 0,
+		not_run: 0,
+		available: 0,
+	)
+}
+
 // Decodes the control lines (`MSTEST`, `MSFAULT`, `MSSTART`) from `MS_TEST_RESULTS`,
 // skipping the raw byte payloads of `MSOUT <key> <bytes>` records so binary test
 // stdout does not invalidate UTF-8 decoding of the rest of the file.

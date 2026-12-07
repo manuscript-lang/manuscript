@@ -158,6 +158,9 @@ export type HirStruct {
 	field_names List[String]
 	field_types List[UInt32]
 	field_defaults List[UInt32] = []
+	// Defaults that read earlier fields (local 0 is the record, fields follow). Callers
+	// rebuild these from the declaration; only the shape's default hooks use them.
+	field_local_defaults List[UInt32] = []
 	// Fields declared with a `&` type: they look at a value instead of owning one.
 	field_borrows List[Bool] = []
 	// Fields stored as a pointer to a caller slot (closure env var captures).
@@ -179,6 +182,8 @@ export type HirStruct {
 	// An `extern type` with fields: a C struct, laid out as C lays out its fields, that
 	// crosses an `extern fn` by value.
 	is_c_struct Bool = false
+	// `CMemory[T]` of @std/c.ms, whose `pointer` is the compiler's own operation.
+	is_c_memory Bool = false
 	// Fixed-size C inline array `[N]T` (`c_array_len > 0`).
 	c_array_len, c_array_elem UInt32 = 0
 	iface_methods List[UInt32] = []

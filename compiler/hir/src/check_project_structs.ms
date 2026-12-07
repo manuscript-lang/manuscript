@@ -195,6 +195,10 @@ export fn register_project_structs(
 						is_opaque: ast.is_opaque(decl),
 						// An `extern type` with fields is a C struct.
 						is_c_struct: extern_type_has_fields,
+						is_c_memory: sname == "CMemory" and is_c_module(
+							graph,
+							mi,
+						),
 					)
 				)
 

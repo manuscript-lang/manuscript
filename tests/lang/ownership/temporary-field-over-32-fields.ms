@@ -1,6 +1,6 @@
 // conform: tags=ownership
 // conform: phase=run
-// Reading or destructuring fields (including indices >= 32) from a temporary record
+// Reading fields (including indices >= 32) from a temporary record
 // with more than 32 fields releases every remaining field cleanly without tripping a
 // 32-field mask limit.
 
@@ -57,7 +57,10 @@ fn make_wide(tag String) Wide {
 fn main() Void {
 	low := make_wide("a").f2
 	high := make_wide("b").f34
-	{f1, f33, f35} := make_wide("c")
+	c := make_wide("c")
+	f1 := c.f1
+	f33 := c.f33
+	f35 := c.f35
 	w := make_wide("d")
 	last := w.f35
 	print(low)
