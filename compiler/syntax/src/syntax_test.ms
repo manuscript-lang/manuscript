@@ -825,3 +825,39 @@ test "statement let call recovers after mismatched brace in var group" {
 		)
 	)?
 }
+
+test "a bench block records its per count and stays apart from tests" {
+	src := "test \"adds\" {\n\tx := 1 + 1\n\tvoid x\n}\nbench \"sums\" per 1_000 {\n\tvar total = 0\n\ttotal += 1\n\ttotal\n}\nbench \"once\" {\n\tvoid 1\n}\n"
+	ast := parse(0, src)
+	expect_equal(ast.diags.length(), 0)?
+	expect_equal(ast.decls.length(), 3)?
+	expect_equal(ast.bench_decls.length(), 2)?
+	expect_true(not ast.bench_decls.contains(ast.decls[0]))?
+	expect_equal(ast.bench_decls[0], ast.decls[1])?
+	expect_equal(ast.ints[ast.bench_per[0].to_int()], 1000)?
+	expect_equal(ast.ints[ast.bench_per[1].to_int()], 1)?
+}
+
+test "only the last statement of a bench body may be a bare value" {
+	last := parse(0, "bench \"a\" {\n\tvar x = 1\n\tx\n}\n")
+	expect_equal(last.diags.length(), 0)?
+
+	middle := parse(0, "bench \"a\" {\n\tvar x = 1\n\tx\n\tvoid x\n}\n")
+	expect_equal(middle.diags.length(), 1)?
+
+	in_test := parse(0, "test \"a\" {\n\tvar x = 1\n\tx\n}\n")
+	expect_equal(in_test.diags.length(), 1)?
+
+	nested := parse(
+		0,
+		"bench \"a\" {\n\tvar x = 1\n\tif x > 0 {\n\t\tx\n\t\tvoid x\n\t}\n\tx\n}\n",
+	)
+	expect_equal(nested.diags.length(), 1)?
+}
+
+test "per takes a positive whole number" {
+	for count in ["0", "x", "-1"] {
+		ast := parse(0, f"bench \"a\" per {count} \{\n\tvoid 1\n\}\n")
+		expect_true(ast.diags.length() > 0)?
+	}
+}

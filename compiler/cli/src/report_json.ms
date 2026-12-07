@@ -142,6 +142,30 @@ export type TestDocument {
 	repeat Int?
 }
 
+// One bench of `ms bench --json`; `stats` holds nanoseconds per operation and the
+// runtime's work per operation.
+export type BenchEntry {
+	index, duration_ns Int
+	name, status String
+	failure String?
+	stats JsonValue?
+}
+
+// The document of `ms bench --json`.
+export type BenchDocument {
+	format Int
+	source_root String
+	benches List[BenchEntry]
+	summary TestSummary
+	completed Bool
+	exit_code Int
+	stdout String
+	diagnostics List[JsonDiag]
+	reason String?
+	listed Bool?
+	repeat Int?
+}
+
 // A parsed document to nest in another one; a document that does not parse is left out.
 export fn nested(text String) JsonValue? {
 	if text.is_empty() { return null }

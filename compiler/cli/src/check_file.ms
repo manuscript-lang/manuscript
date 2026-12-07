@@ -20,6 +20,7 @@ import (
 	cache_prune,
 	open_cache from "@cache/cache.ms",
 	check_project_hir,
+	check_project_hir_bench,
 	check_project_hir_std,
 	check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
@@ -648,6 +649,24 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 	false,
 	false,
 	true,
+	false,
+)
+
+// As `check_input_tests`, but the program's entry runs the `bench` blocks, found the
+// same way, instead of the `test` blocks (`ms bench`). A single file loads its own.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+export fn check_input_bench(file String) CheckedInput => check_input_with_entry(
+	file,
+	false,
+	true,
+	false,
+	true,
 )
 
 // As `check_input`; `tests` also loads and checks the discovered tests of a manifest.
@@ -660,7 +679,7 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
-	check_input_with_entry(file, all_std, tests, false)
+	check_input_with_entry(file, all_std, tests, false, false)
 )
 
 // ms: allow_effect std.clock.read
@@ -670,7 +689,13 @@ export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
-fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedInput {
+fn check_input_with_entry(
+	file String,
+	all_std,
+	tests,
+	need_main,
+	bench Bool,
+) CheckedInput {
 	report := build_times_enabled()
 	var mark = monotonic()
 	manifest := file.ends_with("ms.toml")
@@ -689,7 +714,7 @@ fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedIn
 	var active_mod_keys = List[String]()
 	graph_res := load_input(
 		file,
-		manifest and tests,
+		(manifest and tests) or bench,
 		missing,
 		report,
 		not need_main,
@@ -789,7 +814,9 @@ fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedIn
 		return input
 	}
 
-	hir := if manifest and tests {
+	hir := if bench {
+		check_project_hir_bench(graph)
+	} else if manifest and tests {
 		check_project_hir_tests(graph)
 	} else if all_std {
 		check_project_hir_std(graph)

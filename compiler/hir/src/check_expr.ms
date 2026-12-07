@@ -6566,6 +6566,10 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 		} else {
 			check_expr(cx, ast, ast.lhs(node))
 		}
+		if node == cx.bench_stmt and cx.bench_stmt != 0 {
+			return bench_sink_stmt(cx, expr, span)
+		}
+
 		if (
 			tag == NK_EXPR_STMT
 			and not keep_tail
@@ -6587,6 +6591,24 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 	}
 
 	return HIR_NONE
+}
+
+// The last statement of a bench body: its value, when it has one, goes to the sink.
+fn bench_sink_stmt(var cx Checker, expr UInt32, move span Span) UInt32 {
+	if expr == HIR_NONE { return HIR_NONE }
+
+	ty := cx.hir.ty(expr)
+	if ty == TY_VOID or ty == TY_ERROR or cx.bench_sink == HIR_NONE {
+		return cx.emit_discard_close(expr, span)
+	}
+
+	sink := instantiate_func(cx, cx.bench_sink, [ty])
+	cx.pending_funcs.append(sink)
+
+	args_ex := cx.hir.push_extra(1)
+	_arg := cx.hir.push_extra(expr)
+	call := cx.hir.add_node(HK_CALL, TY_VOID, sink, args_ex, span.clone())
+	return cx.emit_discard_close(call, span)
 }
 
 fn check_for_body(var cx Checker, ast Ast, vname String, ety, body_ast UInt32) UInt32 {
