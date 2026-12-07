@@ -5020,8 +5020,11 @@ fn resolve_alias_target(var cx Checker, id UInt32, args List[UInt32]) UInt32 {
 
 	if info.mod_id == cx.c_mod_id and info.params.is_empty() {
 		if os() == Os.Windows {
-			if info.name == "CLong" { ty = TY_INT32 }
-			else if info.name == "CULong" { ty = TY_UINT32 }
+			if info.name == "CLong" {
+				ty = TY_INT32
+			} else if info.name == "CULong" {
+				ty = TY_UINT32
+			}
 		} else if cx.c_char_unsigned {
 			if info.name == "CChar" { ty = TY_UINT8 }
 		}
