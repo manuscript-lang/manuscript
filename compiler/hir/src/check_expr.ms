@@ -1,6 +1,5 @@
 // Core expression, statement, block, call, and generic instantiation checker.
 import (
-	Bytes from "@std/bytes.ms",
 	Os, os from "@std/os/system.ms",
 
 	C_OP_NONE,
@@ -279,138 +278,20 @@ import (
 	NK_WHILE,
 	TypeParamInfo,
 	UOP_NEG,
-	UOP_POS,
-	dedent_multiline from "@syntax/ast.ms",
+	UOP_POS from "@syntax/ast.ms",
+	fstr_body, fstr_expression, fstr_interpolations from "@syntax/fstring.ms",
 	parse_expr_source from "@syntax/parser.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
 
-// The index of the `}` that closes the interpolation whose `{` is at `open`, or the
-// length of `bytes` when none does. A text literal inside the expression
-// (`f"{m["}"]}"`) hides its braces, as the lexer reads it.
-fn interpolation_close(bytes Bytes, open Int) Int {
-	n := bytes.length()
-	var depth = 1
-	var j = open + 1
-
-	while j < n {
-		c := bytes.get(j).to_int()
-
-		if c == 34 {
-			j = skip_text_literal(bytes, j)
-			continue
-		}
-
-		if c == 123 { depth += 1 }
-
-		if c == 125 {
-			depth -= 1
-			if depth == 0 { return j }
-		}
-
-		j += 1
-	}
-
-	return n
-}
-
-// The index just past the text literal whose opening `"` is at `at`. A raw literal has
-// no escapes; an `f` literal's own interpolations may hold literals too.
-fn skip_text_literal(bytes Bytes, at Int) Int {
-	n := bytes.length()
-	prefix := if at > 0 and (at < 2 or not is_ident_byte(bytes.get(at - 2).to_int())) {
-		bytes.get(at - 1).to_int()
-	} else {
-		0
-	}
-	is_raw := prefix == 114
-	is_fstr := prefix == 102
-	var j = at + 1
-
-	while j < n {
-		c := bytes.get(j).to_int()
-		if c == 34 { return j + 1 }
-
-		if c == 92 and not is_raw {
-			is_scalar := (
-				j + 2 < n
-				and bytes.get(j + 1).to_int() == 117
-				and bytes.get(j + 2).to_int() == 123
-			)
-			j += 2
-			while is_scalar and j < n and bytes.get(
-				j - 1
-			).to_int() != 125 { j += 1 }
-			continue
-		}
-
-		if c == 123 and is_fstr {
-			j = interpolation_close(bytes, j) + 1
-			continue
-		}
-
-		j += 1
-	}
-
-	return n
-}
-
-fn is_ident_byte(c Int) Bool {
-	return (
-		(c >= 48 and c <= 57)
-		or (c >= 65 and c <= 90)
-		or c == 95
-		or (c >= 97 and c <= 122)
-	)
-}
-
 fn collect_fstr_idents(raw_tok String, var out Map[String, Bool]) Void {
-	var raw = raw_tok.clone()
-	if (
-		raw_tok.starts_with("f\"")
-		and raw_tok.ends_with("\"")
-		and raw_tok.length() >= 3
-	) {
-		raw = raw_tok.slice(2, raw_tok.length() - 1)
-	}
+	raw := fstr_body(raw_tok)
 
-	bytes := raw.view_bytes()
-	n := bytes.length()
-	var i = 0
-
-	while i < n {
-		b := bytes.get(i).to_int()
-
-		if b == 92 and i + 1 < n {
-			is_scalar := (
-				bytes.get(i + 1).to_int() == 117
-				and i + 2 < n
-				and bytes.get(i + 2).to_int() == 123
-			)
-			i += 2
-			while is_scalar and i < n and bytes.get(i - 1).to_int() != 125 {
-				i += 1
-			}
-			continue
+	for found in fstr_interpolations(raw) {
+		sub_ast := parse_expr_source(raw.slice(found.open + 1, found.close))
+		if not sub_ast.decls.is_empty() {
+			collect_ident_names(sub_ast, sub_ast.decls[0], out)
 		}
-
-		if b == 123 {
-			close := interpolation_close(bytes, i)
-			j := close + 1
-
-			if close < n {
-				sub_src := raw.slice(i + 1, close)
-				sub_ast := parse_expr_source(sub_src)
-				if not sub_ast.decls.is_empty() {
-					collect_ident_names(sub_ast, sub_ast.decls[0], out)
-				}
-			}
-
-			i = j
-			continue
-		}
-
-		i += 1
 	}
 }
 
@@ -10574,110 +10455,49 @@ fn check_match_arms(
 }
 
 fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
-	raw := if (
-		raw_tok.starts_with("f\"\"\"")
-		and raw_tok.ends_with("\"\"\"")
-		and raw_tok.length() >= 7
-	) {
-		dedent_multiline(raw_tok.slice(4, raw_tok.length() - 3))
-	} else if (
-		raw_tok.starts_with("f\"")
-		and raw_tok.ends_with("\"")
-		and raw_tok.length() >= 3
-	) {
-		raw_tok.slice(2, raw_tok.length() - 1)
-	} else {
-		raw_tok.clone()
-	}
-	bytes := raw.view_bytes()
-	n := bytes.length()
+	raw := fstr_body(raw_tok)
+	n := raw.length()
 	var parts = List[UInt32]()
-	var i = 0
 	var lit_start = 0
 
-	while i < n {
-		b := bytes.get(i).to_int()
+	for found in fstr_interpolations(raw) {
+		if found.open > lit_start {
+			sid := cx.hir.strings.intern(unescape_str(raw.slice(lit_start, found.open)))
+			parts.append(cx.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span.clone()))
+		}
 
-		if b == 92 and i + 1 < n {
-			// `\u{..}` is one escape: its braces are not an interpolation.
-			is_scalar := (
-				bytes.get(i + 1).to_int() == 117
-				and i + 2 < n
-				and bytes.get(i + 2).to_int() == 123
+		sub_ast := fstr_expression(raw, found, span.file, span.start)
+		base := span.start + ((found.open + 3).to_uint32() or 0)
+
+		if not sub_ast.diags.is_empty() {
+			var first = sub_ast.diags[0].clone()
+			first.span = Span(span.file, base + first.span.start, base + first.span.end)
+
+			open_col := column_at(cx, span.file, base - 1)
+			first.message = (
+				first.message.replace(
+					"found end of file",
+					"found end of line",
+				)
+				+ " ('{' at column "
+				+ open_col.to_string()
+				+ " "
+				+ INTERPOLATION_ADVICE
 			)
-			i += 2
-			while is_scalar and i < n and bytes.get(i - 1).to_int() != 125 {
-				i += 1
-			}
-			continue
+			cx.hir.diags.append(first)
+		} else if not sub_ast.decls.is_empty() {
+			outer := cx.in_interpolation
+			cx.in_interpolation = true
+
+			eh := check_expr(cx, sub_ast, sub_ast.decls[0])
+			cx.in_interpolation = outer
+
+			ety := cx.hir.ty(eh)
+			sh := emit_to_string(cx, eh, ety, span.clone())
+			if sh != HIR_NONE { parts.append(sh) }
 		}
 
-		if b == 123 {
-			if i > lit_start {
-				sid := cx.hir.strings.intern(unescape_str(raw.slice(lit_start, i)))
-				parts.append(
-					cx.hir.add_node(
-						HK_STR_LIT,
-						TY_STRING,
-						sid,
-						0,
-						span.clone(),
-					)
-				)
-			}
-
-			close := interpolation_close(bytes, i)
-			j := close + 1
-			sub_src := raw.slice(i + 1, close)
-			var sub_ast = parse_expr_source(sub_src)
-
-			// Each node of the interpolation sits where it is written: past the `f"`
-			// and the text before it.
-			base := span.start + ((i + 3).to_uint32() or 0)
-
-			for si in 0..sub_ast.spans.length() {
-				at := sub_ast.spans[si]
-				sub_ast.spans[si] = Span(span.file, base + at.start, base + at.end)
-			}
-
-			if not sub_ast.diags.is_empty() {
-				var found = sub_ast.diags[0].clone()
-				found.span = Span(
-					span.file,
-					base + found.span.start,
-					base + found.span.end,
-				)
-
-				open_col := column_at(cx, span.file, base - 1)
-				found.message = (
-					found.message.replace(
-						"found end of file",
-						"found end of line",
-					)
-					+ " ('{' at column "
-					+ open_col.to_string()
-					+ " "
-					+ INTERPOLATION_ADVICE
-				)
-				cx.hir.diags.append(found)
-			} else if not sub_ast.decls.is_empty() {
-				outer := cx.in_interpolation
-				cx.in_interpolation = true
-
-				eh := check_expr(cx, sub_ast, sub_ast.decls[0])
-				cx.in_interpolation = outer
-
-				ety := cx.hir.ty(eh)
-				sh := emit_to_string(cx, eh, ety, span.clone())
-				if sh != HIR_NONE { parts.append(sh) }
-			}
-
-			i = j
-			lit_start = j
-			continue
-		}
-
-		i += 1
+		lit_start = found.close + 1
 	}
 
 	if lit_start < n {
