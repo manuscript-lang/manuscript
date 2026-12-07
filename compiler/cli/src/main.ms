@@ -1698,6 +1698,13 @@ fn cmd_profile(options RunFlags, level String) Int {
 	return profile_program(bundle, request, stamp.seconds * 1000000000 + stamp.nanos)
 }
 
+// The path a run builds its program to inside the scratch directory `dir`; Windows only
+// runs a file named `.exe`.
+fn scratch_program(dir String) String {
+	if os() == Os.Windows { return f"{dir}/prog.exe" }
+	return f"{dir}/prog"
+}
+
 // `ms1 run --watch`: builds and starts the program, and after each saved change stops it and runs
 // the new build. A build that fails only reports; the loop ends with the process.
 fn watch_run(options RunFlags, level String) Int {
@@ -1715,7 +1722,7 @@ fn watch_run(options RunFlags, level String) Int {
 		}
 
 		folder := made.get()
-		bin := f"{folder.path}/prog"
+		bin := scratch_program(folder.path)
 		built := build_file(
 			options.file,
 			bin,
@@ -1824,7 +1831,7 @@ fn cmd_run_inner(options RunFlags) Int {
 	}
 
 	folder := tmp_res.get()
-	bin := f"{folder.path}/prog"
+	bin := scratch_program(folder.path)
 	var built Result[Void, Error] = ok(void)
 
 	if options.json {
