@@ -228,19 +228,31 @@ fn var Lexer.advance() UInt8 {
 	return b
 }
 
-fn var Lexer.fail_at(offset Int, message String) Void {
+fn var Lexer.fail_at(offset Int, message String, code String = "MS1000") Void {
 	if self.failed { return }
 
 	off := offset.to_uint32() or 0
-	self.diags.append(Diagnostic("parse", Span(self.file, off, off), message.clone()))
+	self.diags.append(
+		Diagnostic(
+			"parse",
+			Span(self.file, off, off),
+			message.clone(),
+			code: code.clone(),
+		)
+	)
 	self.failed = true
 }
 
-fn var Lexer.fail(message String) Void {
-	self.fail_at(self.pos, message)
+fn var Lexer.fail(message String, code String = "MS1000") Void {
+	self.fail_at(self.pos, message, code)
 }
 
-fn var Lexer.fail_char(offset Int, message String, fix_rep String?) Void {
+fn var Lexer.fail_char(
+	offset Int,
+	message String,
+	fix_rep String?,
+	code String = "MS1000",
+) Void {
 	if self.failed { return }
 
 	lo := offset.to_uint32() or 0
@@ -253,6 +265,7 @@ fn var Lexer.fail_char(offset Int, message String, fix_rep String?) Void {
 				"parse",
 				sp.clone(),
 				message.clone(),
+				code: code.clone(),
 				has_end: true,
 				has_fix: true,
 				fix_span: sp,
@@ -260,13 +273,21 @@ fn var Lexer.fail_char(offset Int, message String, fix_rep String?) Void {
 			)
 		)
 	} else {
-		self.diags.append(Diagnostic("parse", sp, message.clone(), has_end: true))
+		self.diags.append(
+			Diagnostic(
+				"parse",
+				sp,
+				message.clone(),
+				code: code.clone(),
+				has_end: true,
+			)
+		)
 	}
 
 	self.failed = true
 }
 
-fn var Lexer.fail_range(start, end Int, message String) Void {
+fn var Lexer.fail_range(start, end Int, message String, code String = "MS1000") Void {
 	if self.failed { return }
 
 	lo := start.to_uint32() or 0
@@ -276,6 +297,7 @@ fn var Lexer.fail_range(start, end Int, message String) Void {
 			"parse",
 			Span(self.file, lo, hi),
 			message.clone(),
+			code: code.clone(),
 			has_end: true,
 		)
 	)
@@ -499,7 +521,8 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 
 	if self.pos >= n {
 		self.fail(
-			"unterminated text escape; a backslash needs a following character, e.g. \\n"
+			"unterminated text escape; a backslash needs a following character, e.g. \\n",
+			code: "MS1001",
 		)
 		return false
 	}
@@ -509,7 +532,8 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 	if c == 117 {
 		if self.pos >= n {
 			self.fail(
-				"Unicode escapes use \\u{H}; write 1 to 6 hexadecimal digits in braces, e.g. \\u{1F600}"
+				"Unicode escapes use \\u{H}; write 1 to 6 hexadecimal digits in braces, e.g. \\u{1F600}",
+				code: "MS1001",
 			)
 			return false
 		}
@@ -522,6 +546,7 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 			self.fail_at(
 				err_off,
 				"Unicode escapes use \\u{H}; write 1 to 6 hexadecimal digits in braces, e.g. \\u{1F600}",
+				code: "MS1001",
 			)
 			return false
 		}
@@ -540,6 +565,7 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 				self.fail_at(
 					err_off,
 					"invalid Unicode scalar escape; use only hexadecimal digits 0-9 and a-f inside \\u{...}",
+					code: "MS1001",
 				)
 				return false
 			}
@@ -562,7 +588,8 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 			or (val >= 55296 and val <= 57343)
 		) {
 			self.fail(
-				"invalid Unicode scalar escape; use 1 to 6 hexadecimal digits for a value up to 10FFFF that is not a surrogate (D800-DFFF)"
+				"invalid Unicode scalar escape; use 1 to 6 hexadecimal digits for a value up to 10FFFF that is not a surrogate (D800-DFFF)",
+				code: "MS1001",
 			)
 			return false
 		}
@@ -591,6 +618,7 @@ fn var Lexer.scan_escape(interpolating Bool) Bool {
 		self.fail_at(
 			backslash_off,
 			f"unknown text escape{esc}; valid escapes are \\n \\t \\r \\\\ \\\" {braces}and \\u\{H\}",
+			code: "MS1001",
 		)
 		return false
 	}
@@ -716,6 +744,7 @@ fn var Lexer.scan_single_string(interpolating Bool, outer_interp_off Int) Bool {
 			self.fail_at(
 				opened,
 				"unterminated text literal; text must close with '\"' on the same line, so add the quote or write \\n for a line break",
+				code: "MS1001",
 			)
 			return false
 		}
@@ -732,13 +761,15 @@ fn var Lexer.scan_single_string(interpolating Bool, outer_interp_off Int) Bool {
 			self.fail_at(
 				opened,
 				"unterminated text literal; text must close with '\"' on the same line, so add the quote or write \\n for a line break",
+				code: "MS1001",
 			)
 			return false
 		}
 
 		if b < 32 {
 			self.fail(
-				"literal control characters are not allowed in text; write an escape such as \\t, \\r, or \\u{H}"
+				"literal control characters are not allowed in text; write an escape such as \\t, \\r, or \\u{H}",
+				code: "MS1001",
 			)
 			return false
 		}
@@ -765,6 +796,7 @@ fn var Lexer.scan_single_string(interpolating Bool, outer_interp_off Int) Bool {
 	self.fail_at(
 		opened,
 		"unterminated text literal; add the closing '\"' on the same line",
+		code: "MS1001",
 	)
 	return false
 }
@@ -783,13 +815,15 @@ fn var Lexer.scan_raw_line() Bool {
 			self.fail_at(
 				opened,
 				"unterminated raw text literal; r\"...\" must close on the same line and cannot hold a quote, so add the quote or use r\"\"\" multi-line raw text",
+				code: "MS1001",
 			)
 			return false
 		}
 
 		if b < 32 {
 			self.fail(
-				"literal control characters are not allowed in text; use r\"\"\" raw text for tabs, or write an escape such as \\t in non-raw text"
+				"literal control characters are not allowed in text; use r\"\"\" raw text for tabs, or write an escape such as \\t in non-raw text",
+				code: "MS1001",
 			)
 			return false
 		}
@@ -803,6 +837,7 @@ fn var Lexer.scan_raw_line() Bool {
 	self.fail_at(
 		opened,
 		"unterminated raw text literal; add the closing '\"' on the same line",
+		code: "MS1001",
 	)
 	return false
 }
@@ -884,6 +919,7 @@ fn var Lexer.scan_multiline(raw, interpolating Bool) Bool {
 					self.fail_at(
 						ls,
 						"text line is indented less than the closing '\"\"\"'; indent it to the closing quotes' column, or move the closing quotes left",
+						code: "MS1002",
 					)
 					return false
 				}
@@ -896,7 +932,8 @@ fn var Lexer.scan_multiline(raw, interpolating Bool) Bool {
 			continue
 		} else if b < 32 and b != 9 {
 			self.fail(
-				"literal control characters are not allowed in text; write an escape such as \\t, \\r, or \\u{H}"
+				"literal control characters are not allowed in text; write an escape such as \\t, \\r, or \\u{H}",
+				code: "MS1001",
 			)
 			return false
 		} else if b == 226 and is_bidi_control(self.bytes, self.pos - 1) {
@@ -1020,7 +1057,8 @@ fn var Lexer.scan_number() Void {
 
 		if not first_ok {
 			self.fail(
-				"a hexadecimal or binary literal requires digits after the prefix; write e.g. 0xFF or 0b1010"
+				"a hexadecimal or binary literal requires digits after the prefix; write e.g. 0xFF or 0b1010",
+				code: "MS1001",
 			)
 			return
 		}
@@ -1032,7 +1070,8 @@ fn var Lexer.scan_number() Void {
 
 		if self.pos < n and is_ident_cont(self.bytes.get(self.pos)) {
 			self.fail(
-				"invalid digit in a hexadecimal or binary literal; 0x takes 0-9 and a-f, 0b takes 0 and 1"
+				"invalid digit in a hexadecimal or binary literal; 0x takes 0-9 and a-f, 0b takes 0 and 1",
+				code: "MS1001",
 			)
 			return
 		}
@@ -1043,7 +1082,8 @@ fn var Lexer.scan_number() Void {
 
 	if zero and (is_digit(self.bytes.get(self.pos)) or self.bytes.get(self.pos) == 95) {
 		self.fail(
-			"leading zeros are not allowed in numeric literals; write the number without them, e.g. 42 instead of 042"
+			"leading zeros are not allowed in numeric literals; write the number without them, e.g. 42 instead of 042",
+			code: "MS1001",
 		)
 		return
 	}

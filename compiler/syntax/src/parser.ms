@@ -306,7 +306,13 @@ fn var Parser.error(message String) Void {
 	if not self.enter_panic() { return }
 
 	self.ast.diags.append(
-		Diagnostic("parse", self.cur_span(), message.clone(), has_end: true)
+		Diagnostic(
+			"parse",
+			self.cur_span(),
+			message.clone(),
+			code: "MS1000",
+			has_end: true,
+		)
 	)
 }
 
@@ -314,14 +320,16 @@ fn var Parser.error_at(move sp Span, message String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
-	self.ast.diags.append(Diagnostic("parse", sp, message.clone(), has_end: true))
+	self.ast.diags.append(
+		Diagnostic("parse", sp, message.clone(), code: "MS1000", has_end: true)
+	)
 }
 
 fn var Parser.error_point(move sp Span, message String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
-	self.ast.diags.append(Diagnostic("parse", sp, message.clone()))
+	self.ast.diags.append(Diagnostic("parse", sp, message.clone(), code: "MS1000"))
 }
 
 fn var Parser.error_fix(move sp Span, message, rep String) Void {
@@ -333,6 +341,7 @@ fn var Parser.error_fix(move sp Span, message, rep String) Void {
 			"parse",
 			sp.clone(),
 			message.clone(),
+			code: "MS1000",
 			has_end: true,
 			has_fix: true,
 			fix_span: sp,
