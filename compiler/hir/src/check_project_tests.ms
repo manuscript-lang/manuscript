@@ -55,8 +55,11 @@ export fn compute_line_starts(src String) List[UInt32] {
 // The name a test's file goes by: its path under the program's source root, else under
 // the nearest `src/`, else the file name.
 fn test_file_label(path, root String) String {
-	if not root.is_empty() and path.starts_with(f"{root}/") {
-		return path.slice(root.length() + 1, path.length())
+	prefix := if root.ends_with(
+		"/"
+	) { root.clone() } else { f"{root}/" }
+	if not root.is_empty() and path.starts_with(prefix) {
+		return path.slice(prefix.length(), path.length())
 	}
 
 	src_idx := path.index_of("/src/")

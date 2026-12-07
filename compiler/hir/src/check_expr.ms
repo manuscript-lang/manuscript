@@ -11914,10 +11914,15 @@ export fn caller_default_text(
 	}
 
 	full := cx.hir.source_files[file]
-	path := if is_site and not cx.source_root.is_empty() and full.starts_with(
+	root_prefix := if cx.source_root.ends_with("/") {
+		cx.source_root.clone()
+	} else {
 		f"{cx.source_root}/"
+	}
+	path := if is_site and not cx.source_root.is_empty() and full.starts_with(
+		root_prefix
 	) {
-		full.slice(cx.source_root.length() + 1, full.length())
+		full.slice(root_prefix.length(), full.length())
 	} else {
 		caller_display_file(full)
 	}
