@@ -18,6 +18,10 @@ import (
 
 	binary_id, binary_id_from_bytes, sha256_hex_prefix from "./binary_id.ms",
 	CacheMode,
+	cache_link_lookup,
+	cache_link_path,
+	cache_link_store,
+	cache_link_verify_bytes,
 	cache_lookup,
 	cache_mod_lookup,
 	cache_mod_path,
@@ -431,5 +435,52 @@ test "cache mod bucket store lookup verify and combined obj/mod LRU prune" {
 	expect_true(not exists(p_mk).get_or(true))?
 	expect_true(exists(p_obj).get_or(false))?
 	expect_true(not exists(p_mk2).get_or(true))?
+	void remove(tmp, recursive: true)
+}
+
+test "cache link bucket store lookup verify and combined LRU prune" {
+	tmp := temporary_directory("ms-cache-link-")?
+	var cache = open_cache(tmp, "0123456789abcdef", CacheMode.On, 150)
+	expect_true(not exists(cache.link_dir).get_or(true))?
+
+	lk := sha256_hex_prefix("link-a".to_bytes(), 32)
+	expect_true(cache_link_lookup(cache, lk) == null)?
+	expect_true(not cache_link_store(cache, lk, "".to_bytes()))?
+
+	chunk := "01234567890123456789012345678901234567890123456789012345678901234567890123456789".to_bytes()
+	expect_true(cache_link_store(cache, lk, chunk))?
+
+	hit := cache_link_lookup(cache, lk)
+	expect_true(hit != null and hit == chunk)?
+
+	// CacheMode.Verify and CacheMode.Off must never return a hit from lookup.
+	vcache := open_cache(tmp, "0123456789abcdef", CacheMode.Verify, 150)
+	expect_true(cache_link_lookup(vcache, lk) == null)?
+	expect_true(cache_link_verify_bytes(vcache, lk, chunk).is_ok())?
+	expect_true(cache_link_verify_bytes(vcache, lk, "different".to_bytes()).is_error())?
+
+	ocache := open_cache(tmp, "0123456789abcdef", CacheMode.Off, 150)
+	expect_true(cache_link_lookup(ocache, lk) == null)?
+
+	// Combined LRU prune sweeps unpinned .mslink alongside .o and preserves pinned
+	// .mslink.
+	ok1 := sha256_hex_prefix("obj-link-1".to_bytes(), 32)
+	lk2 := sha256_hex_prefix("link-b".to_bytes(), 32)
+	p_obj := cache_store(cache, ok1, chunk) or ""
+	expect_true(not p_obj.is_empty())?
+	expect_true(cache_link_store(cache, lk2, chunk))?
+
+	p_lk := cache_link_path(cache, lk)
+	p_lk2 := cache_link_path(cache, lk2)
+	t1 := timestamp(1000, 0)?
+	t2 := timestamp(2000, 0)?
+	t3 := timestamp(3000, 0)?
+	void set_times(p_lk, t1, t1)
+	void set_times(p_obj, t2, t2)
+	void set_times(p_lk2, t3, t3)
+	cache_prune(cache, [lk2.clone()])
+	expect_true(not exists(p_lk).get_or(true))?
+	expect_true(not exists(p_obj).get_or(true))?
+	expect_true(exists(p_lk2).get_or(false))?
 	void remove(tmp, recursive: true)
 }

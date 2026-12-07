@@ -26,13 +26,16 @@ import (
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, metrics, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
-	milliseconds, monotonic, now from "@std/time.ms",
+	Instant, milliseconds, monotonic, now from "@std/time.ms",
 
 	CguKeyIndex,
 	build_cgu_key_index,
 	cranelift_cgu_key_indexed,
 	cranelift_common_key_indexed,
 	cranelift_object_key,
+	decode_link_manifest,
+	encode_link_manifest,
+	link_manifest_key,
 	llvm_object_key,
 	llvm_object_key_with_id,
 	resolve_lib_identity,
@@ -43,7 +46,9 @@ import (
 	check_file_report,
 	check_input,
 	check_input_entry,
+	check_loaded_graph,
 	json_file_name,
+	load_graph_for_build,
 	load_input_cached,
 	render_input,
 	report_time_step from "./check_file.ms",
@@ -54,7 +59,7 @@ import (
 	help_route from "./help_command.ms",
 	init_command from "./init_command.ms",
 	resolve_invocation from "./invocation.ms",
-	discover, use_installed_stdlib from "./layout.ms",
+	Layout, discover, use_installed_stdlib from "./layout.ms",
 	map_command from "./map_command.ms",
 	add_command, install_command, remove_command from "./package_commands.ms",
 	ProfileRequest,
@@ -87,6 +92,9 @@ import (
 	compiler_id from "@cache/binary_id.ms",
 	Cache,
 	CacheMode,
+	cache_link_lookup,
+	cache_link_store,
+	cache_link_verify_bytes,
 	cache_lookup,
 	cache_max_bytes_from_env,
 	cache_mode_from_env,
@@ -123,6 +131,7 @@ import (
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
+	ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
 	JsonPos, render from "@tooling/json_document.ms",
 )
@@ -314,13 +323,278 @@ fn load_hir_for(path String, tests Bool) HirModule! {
 	return ok(unit.hir)
 }
 
+type JsonBuildResult {
+	// Non-ok when lowering, codegen, or linking failed (`build_error`).
+	built Result[Void, Error]
+	// Non-null when loading or type/ownership checking failed (`compile_error`).
+	compile_failed CheckedInput? = null
+}
+
+fn force_split_enabled() Bool => (
+	(environment().get_or(Map[String, String]()).get("MS_CGU_SPLIT") or "") == "1"
+)
+
+fn backend_lib_path(files Layout, level String) String {
+	if level == "debug" { return files.cranelift.clone() }
+	return files.llvm.clone()
+}
+
+fn compute_link_key(
+	cache Cache,
+	files Layout,
+	graph ProjectGraph,
+	level String,
+	tests,
+	need_main Bool,
+) String {
+	if (
+		cache.mode == CacheMode.Off
+		or not graph.problems.is_empty()
+		or not graph.diags.is_empty()
+		or graph.modules.is_empty()
+	) {
+		return ""
+	}
+
+	backend_lib := backend_lib_path(files, level)
+	if backend_lib.is_empty() { return "" }
+
+	return link_manifest_key(
+		cache.compiler_id,
+		resolve_lib_identity(backend_lib),
+		host_triple(),
+		level,
+		tests,
+		need_main,
+		drops_enabled(),
+		force_split_enabled(),
+		graph,
+	)
+}
+
+fn resolve_extra_libs(
+	uses_runtime Bool,
+	link_libs List[String],
+	files Layout,
+) List[String]! {
+	var extra_libs = List[String]()
+	extra_libs.extend(link_libs)
+
+	if uses_runtime {
+		rt_env := environment().get_or(Map[String, String]()).get("MS_RUNTIME") or ""
+
+		if not rt_env.is_empty() {
+			sep := if os() == Os.Windows { ";" } else { ":" }
+
+			for item in rt_env.split(sep) {
+				trimmed := item.trim()
+				if not trimmed.is_empty() {
+					extra_libs.append(trimmed.clone())
+				}
+			}
+		} else {
+			rt_dir := runtime_directory(files.runtime, link_libs.contains("--static"))
+			if rt_dir == "" {
+				return error(
+					Error(
+						"the runtime archives were not found; set MS_RUNTIME_DIR, run ms1 from <prefix>/bin with <prefix>/lib/ms beside it, or build it with `make ms1` and run it from the repository"
+					)
+				)
+			}
+
+			rt_res := runtime_link_args(rt_dir)
+			if rt_res.is_error() { return error(rt_res.err().clone()) }
+
+			extra_libs.extend(rt_res.get())
+		}
+	}
+
+	return ok(extra_libs)
+}
+
+// Probes `.mslink` and every referenced `.o` file in `obj/`; on a full hit links
+// straight via `lld` and returns `ok(true)`, bypassing check/own/lower/opt/emit.
+fn try_link_from_manifest(
+	cache Cache,
+	prog_key,
+	output,
+	level String,
+	link_libs,
+	mod_keys List[String],
+	wrote_mods Bool,
+	files Layout,
+	report Bool,
+	var mark Instant,
+) Bool! {
+	if cache.mode != CacheMode.On or prog_key.is_empty() { return ok(false) }
+
+	raw := cache_link_lookup(cache, prog_key)
+	if raw == null { return ok(false) }
+
+	manifest := decode_link_manifest(raw)
+	if manifest == null { return ok(false) }
+
+	var obj_paths = List[String](reserve: manifest.obj_keys.length())
+
+	for k in manifest.obj_keys {
+		hit := cache_lookup(cache, k)
+		if hit == null { return ok(false) }
+
+		obj_paths.append(hit)
+	}
+
+	extra_libs := resolve_extra_libs(manifest.uses_runtime, link_libs, files)?
+	if report { note(f"link cache: hit ({obj_paths.length()} objs)") }
+	report_time_step(report, "link-cache", mark)
+	link_object_files(obj_paths, output, files.lld, extra_libs, link_tuning(level))?
+	report_time_step(report, "link", mark)
+	if wrote_mods {
+		prune_build_cache(cache, manifest.obj_keys, mod_keys, prog_key)
+	}
+	return ok(true)
+}
+
+// Verifies (in `CacheMode.Verify`) and stores `.mslink` (when every `.o` is cached
+// and the cache is writable), then prunes `.ms-cache/` pinning all active keys.
+fn finish_link_manifest(
+	var cache Cache,
+	link_key String,
+	uses_runtime Bool,
+	obj_keys,
+	mod_keys List[String],
+	all_objs_cached Bool,
+) Void! {
+	if cache.mode == CacheMode.Off { return ok(void) }
+
+	if not link_key.is_empty() and not obj_keys.is_empty() {
+		payload := encode_link_manifest(uses_runtime, obj_keys)
+		if cache.mode == CacheMode.Verify {
+			cache_link_verify_bytes(cache, link_key, payload)?
+		}
+		if all_objs_cached and cache.writable {
+			void cache_link_store(cache, link_key, payload)
+		}
+	}
+
+	prune_build_cache(cache, obj_keys, mod_keys, link_key)
+}
+
 // Builds `path` into the executable `output`; the error says why it could not.
 fn build_file(path, output, level String, link_libs List[String]) Void! {
 	report := build_times_enabled()
 	var mark = monotonic()
-	unit := load_unit_for(path)?
+
+	if path == "/dev/stdin" {
+		unit := load_unit_for(path)?
+		report_time_step(report, "frontend", mark)
+		return build_unit(unit, path, output, level, link_libs, "")
+	}
+
+	loaded := load_graph_for_build(path, false, false)
+	early := loaded.early
+
+	if early != null {
+		rep := render_input(early, false, false)
+		return error(Error(rep.err.trim_end().clone()))
+	}
+
+	graph := loaded.graph
+	var link_key = ""
+
+	if graph != null and cache_mode_from_env() != CacheMode.Off {
+		files := discover()
+		cache := open_build_cache(path)
+		link_key = compute_link_key(cache, files, graph, level, false, true)
+		if try_link_from_manifest(
+			cache,
+			link_key,
+			output,
+			level,
+			link_libs,
+			loaded.mod_keys,
+			loaded.wrote_mods,
+			files,
+			report,
+			mark,
+		)? {
+			return ok(void)
+		}
+	}
+
+	checked := check_loaded_graph(loaded, false, false, true)
+
+	if checked.failed() {
+		rep := render_input(checked, false, false)
+		return error(Error(rep.err.trim_end().clone()))
+	}
+
 	report_time_step(report, "frontend", mark)
-	return build_unit(unit, path, output, level, link_libs)
+	return build_unit(unit_of(checked), path, output, level, link_libs, link_key)
+}
+
+// Like `build_file`, preserving structured `CheckedInput` diagnostics for `--json`
+// commands (`ms build --json`, `ms run --json`, `ms run --profile --json`).
+fn build_file_json(path, output, level String, link_libs List[String]) JsonBuildResult {
+	report := build_times_enabled()
+	var mark = monotonic()
+	tests := path.ends_with("ms.toml")
+
+	if path == "/dev/stdin" {
+		checked := check_input(path, false)
+		if checked.failed() { return JsonBuildResult(ok(void), checked) }
+
+		report_time_step(report, "frontend", mark)
+		return JsonBuildResult(
+			build_unit(
+				unit_of(checked),
+				path,
+				output,
+				level,
+				link_libs,
+				"",
+			),
+			null,
+		)
+	}
+
+	loaded := load_graph_for_build(path, tests, false)
+	early := loaded.early
+	if early != null { return JsonBuildResult(ok(void), early.clone()) }
+
+	graph := loaded.graph
+	var link_key = ""
+
+	if graph != null and cache_mode_from_env() != CacheMode.Off {
+		files := discover()
+		cache := open_build_cache(path)
+		link_key = compute_link_key(cache, files, graph, level, tests, false)
+
+		hit_res := try_link_from_manifest(
+			cache,
+			link_key,
+			output,
+			level,
+			link_libs,
+			loaded.mod_keys,
+			loaded.wrote_mods,
+			files,
+			report,
+			mark,
+		)
+		if hit_res.is_error() {
+			return JsonBuildResult(error(hit_res.err().clone()), null)
+		}
+		if hit_res.get() { return JsonBuildResult(ok(void), null) }
+	}
+
+	checked := check_loaded_graph(loaded, false, tests, false)
+	if checked.failed() { return JsonBuildResult(ok(void), checked) }
+
+	report_time_step(report, "frontend", mark)
+	return JsonBuildResult(
+		build_unit(unit_of(checked), path, output, level, link_libs, link_key),
+		null,
+	)
 }
 
 fn build_hir(
@@ -342,6 +616,7 @@ fn build_hir(
 		output,
 		level,
 		link_libs,
+		"",
 	)
 }
 
@@ -365,14 +640,20 @@ fn open_build_cache(path String) Cache {
 	)
 }
 
-fn prune_build_cache(cache Cache, obj_keys, mod_keys List[String]) Void {
-	if mod_keys.is_empty() {
+fn prune_build_cache(
+	cache Cache,
+	obj_keys,
+	mod_keys List[String],
+	link_key String,
+) Void {
+	if mod_keys.is_empty() and link_key.is_empty() {
 		cache_prune(cache, obj_keys)
 		return
 	}
 
 	var keep = obj_keys.clone()
 	keep.extend(mod_keys)
+	if not link_key.is_empty() { keep.append(link_key.clone()) }
 	cache_prune(cache, keep)
 }
 
@@ -382,6 +663,7 @@ fn build_unit(
 	output,
 	level String,
 	link_libs List[String],
+	link_key String,
 ) Void! {
 	report := build_times_enabled()
 	var mark = monotonic()
@@ -457,47 +739,10 @@ fn build_unit(
 
 	files := discover()
 	lld_path := files.lld.clone()
-	var extra_libs = List[String]()
-	extra_libs.extend(link_libs)
-
-	if mir.uses_runtime {
-		rt_env := environment().get_or(Map[String, String]()).get("MS_RUNTIME") or ""
-
-		if not rt_env.is_empty() {
-			sep := if os() == Os.Windows { ";" } else { ":" }
-
-			for item in rt_env.split(sep) {
-				trimmed := item.trim()
-				if not trimmed.is_empty() {
-					extra_libs.append(trimmed.clone())
-				}
-			}
-		} else {
-			rt_dir := runtime_directory(files.runtime, link_libs.contains("--static"))
-			if rt_dir == "" {
-				return error(
-					Error(
-						"the runtime archives were not found; set MS_RUNTIME_DIR, run ms1 from <prefix>/bin with <prefix>/lib/ms beside it, or build it with `make ms1` and run it from the repository"
-					)
-				)
-			}
-
-			rt_res := runtime_link_args(rt_dir)
-			if rt_res.is_error() { return error(rt_res.err().clone()) }
-
-			extra_libs.extend(rt_res.get())
-		}
-	}
-
+	extra_libs := resolve_extra_libs(mir.uses_runtime, link_libs, files)?
 	triple := host_triple()
 	tuning := link_tuning(level)
-	force_split := (
-		(
-			environment().get_or(Map[String, String]()).get("MS_CGU_SPLIT")
-			or ""
-		) == "1"
-	)
-	multi := should_split_module(mir, not debug, force_split)
+	multi := should_split_module(mir, not debug, force_split_enabled())
 
 	if debug {
 		cl_lib := files.cranelift.clone()
@@ -543,6 +788,16 @@ fn build_unit(
 						tuning,
 					)
 					report_time_step(report, "link", mark)
+					if linked.is_ok() {
+						finish_link_manifest(
+							cache,
+							link_key,
+							mir.uses_runtime,
+							[key],
+							unit.mod_keys,
+							true,
+						)?
+					}
 					return linked
 				}
 			}
@@ -565,21 +820,31 @@ fn build_unit(
 			if report and use_cache { note("cache: 0 hit, 1 miss") }
 			report_time_step(report, "object", mark)
 
+			var linked Result[Void, Error] = ok(void)
+
 			if stored != null {
-				linked := link_object_files(
+				linked = link_object_files(
 					[stored.clone()],
 					output,
 					lld_path,
 					extra_libs,
 					tuning,
 				)
-				report_time_step(report, "link", mark)
-				if linked.is_ok() { prune_build_cache(cache, [key], unit.mod_keys) }
-				return linked
+			} else {
+				linked = link_objects(obj_bytes, output, lld_path, extra_libs, tuning)
 			}
 
-			linked := link_objects(obj_bytes, output, lld_path, extra_libs, tuning)
 			report_time_step(report, "link", mark)
+			if linked.is_ok() and use_cache {
+				finish_link_manifest(
+					cache,
+					link_key,
+					mir.uses_runtime,
+					[key],
+					unit.mod_keys,
+					stored != null,
+				)?
+			}
 			return linked
 		}
 
@@ -837,7 +1102,14 @@ fn build_unit(
 		cleanup_temp_objs(tmp_objs, tmp_dir)
 		report_time_step(report, "link", mark)
 		if linked.is_ok() and use_cache {
-			prune_build_cache(cache, active_keys, unit.mod_keys)
+			finish_link_manifest(
+				cache,
+				link_key,
+				mir.uses_runtime,
+				active_keys,
+				unit.mod_keys,
+				tmp_objs.is_empty(),
+			)?
 		}
 		return linked
 	}
@@ -872,6 +1144,16 @@ fn build_unit(
 
 				linked := link_object_files([hit], output, lld_path, extra_libs, tuning)
 				report_time_step(report, "link", mark)
+				if linked.is_ok() {
+					finish_link_manifest(
+						cache,
+						link_key,
+						mir.uses_runtime,
+						[key],
+						unit.mod_keys,
+						true,
+					)?
+				}
 				return linked
 			}
 		}
@@ -888,21 +1170,31 @@ fn build_unit(
 		if report and use_cache { note("cache: 0 hit, 1 miss") }
 		report_time_step(report, "object", mark)
 
+		var linked Result[Void, Error] = ok(void)
+
 		if stored != null {
-			linked := link_object_files(
+			linked = link_object_files(
 				[stored.clone()],
 				output,
 				lld_path,
 				extra_libs,
 				tuning,
 			)
-			report_time_step(report, "link", mark)
-			if linked.is_ok() { prune_build_cache(cache, [key], unit.mod_keys) }
-			return linked
+		} else {
+			linked = link_objects(obj_bytes, output, lld_path, extra_libs, tuning)
 		}
 
-		linked := link_objects(obj_bytes, output, lld_path, extra_libs, tuning)
 		report_time_step(report, "link", mark)
+		if linked.is_ok() and use_cache {
+			finish_link_manifest(
+				cache,
+				link_key,
+				mir.uses_runtime,
+				[key],
+				unit.mod_keys,
+				stored != null,
+			)?
+		}
 		return linked
 	}
 
@@ -1071,7 +1363,14 @@ fn build_unit(
 	cleanup_temp_objs(tmp_objs, tmp_dir)
 	report_time_step(report, "link", mark)
 	if linked.is_ok() and use_cache {
-		prune_build_cache(cache, keys, unit.mod_keys)
+		finish_link_manifest(
+			cache,
+			link_key,
+			mir.uses_runtime,
+			keys,
+			unit.mod_keys,
+			tmp_objs.is_empty(),
+		)?
 	}
 	return linked
 }
@@ -1414,24 +1713,24 @@ fn cmd_build(options BuildOptions) Int {
 	var built Result[Void, Error] = ok(void)
 
 	if options.json {
-		checked := check_input(options.file, false)
-		if checked.failed() {
-			return say_build_json(
-				options,
-				absolute,
-				level,
-				"compile_error",
-				render_input(checked, true, false).diagnostics.clone(),
-			)
-		}
-
-		built = build_unit(
-			unit_of(checked),
+		res := build_file_json(
 			options.file,
 			out_path,
 			level,
 			link_inputs(options.link, options.static),
 		)
+		failed := res.compile_failed
+		if failed != null {
+			return say_build_json(
+				options,
+				absolute,
+				level,
+				"compile_error",
+				render_input(failed, true, false).diagnostics.clone(),
+			)
+		}
+
+		built = res.built
 	} else {
 		built = build_file(
 			options.file,
@@ -1659,9 +1958,10 @@ fn cmd_profile(options RunFlags, level String) Int {
 	var built Result[Void, Error] = ok(void)
 
 	if options.json {
-		checked := check_input(options.file, false)
+		res := build_file_json(options.file, bundle.program, level, [])
+		failed := res.compile_failed
 
-		if checked.failed() {
+		if failed != null {
 			discard_bundle(bundle)
 			return say_run_json(
 				options.file,
@@ -1669,11 +1969,11 @@ fn cmd_profile(options RunFlags, level String) Int {
 				"",
 				"",
 				"compile_error",
-				render_input(checked, true, false).diagnostics.clone(),
+				render_input(failed, true, false).diagnostics.clone(),
 			)
 		}
 
-		built = build_unit(unit_of(checked), options.file, bundle.program, level, [])
+		built = res.built
 	} else {
 		built = build_file(options.file, bundle.program, level, [])
 	}
@@ -1835,25 +2135,25 @@ fn cmd_run_inner(options RunFlags) Int {
 	var built Result[Void, Error] = ok(void)
 
 	if options.json {
-		checked := check_input(options.file, false)
-		if checked.failed() {
+		res := build_file_json(
+			options.file,
+			bin,
+			level,
+			link_inputs(options.link, options.static),
+		)
+		failed := res.compile_failed
+		if failed != null {
 			return say_run_json(
 				options.file,
 				1,
 				"",
 				"",
 				"compile_error",
-				render_input(checked, true, false).diagnostics.clone(),
+				render_input(failed, true, false).diagnostics.clone(),
 			)
 		}
 
-		built = build_unit(
-			unit_of(checked),
-			options.file,
-			bin,
-			level,
-			link_inputs(options.link, options.static),
-		)
+		built = res.built
 	} else {
 		built = build_file(
 			options.file,

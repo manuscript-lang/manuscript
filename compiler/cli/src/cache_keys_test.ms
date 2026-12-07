@@ -9,6 +9,9 @@ import (
 	cranelift_cgu_key,
 	cranelift_cgu_key_indexed,
 	cranelift_common_key,
+	decode_link_manifest,
+	encode_link_manifest,
+	link_manifest_key,
 	llvm_object_key,
 	llvm_object_key_with_id,
 	resolve_lib_identity,
@@ -23,6 +26,8 @@ import (
 	MOP_RET,
 	MirModule,
 	mir_func_new from "@mir/mir.ms",
+	Module, ProjectGraph from "@syntax/graph.ms",
+	parse from "@syntax/parser.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -230,5 +235,277 @@ test "indexed and pre-resolved cache keys match baseline keys exactly" {
 			"cl",
 			["a", "b"],
 		),
+	)?
+}
+
+test "encode_link_manifest and decode_link_manifest validate strictly" {
+	k1 := "0123456789abcdef0123456789abcdef"
+	k2 := "fedcba9876543210fedcba9876543210"
+	encoded := encode_link_manifest(true, [k1.clone(), k2.clone()])
+	decoded := decode_link_manifest(encoded)
+	expect_true(decoded != null)?
+
+	if decoded != null {
+		expect_true(decoded.uses_runtime)?
+		expect_equal(decoded.obj_keys.length(), 2)?
+		expect_equal(decoded.obj_keys[0], k1)?
+		expect_equal(decoded.obj_keys[1], k2)?
+	}
+
+	// Windows CRLF line endings decode identically.
+	crlf := f"MSLK1 0 1\r\n{k1}\r\n".to_bytes()
+	decoded_crlf := decode_link_manifest(crlf)
+	expect_true(decoded_crlf != null)?
+
+	if decoded_crlf != null {
+		expect_true(not decoded_crlf.uses_runtime)?
+		expect_equal(decoded_crlf.obj_keys.length(), 1)?
+		expect_equal(decoded_crlf.obj_keys[0], k1)?
+	}
+
+	// Corrupt/truncated/invalid payloads must degrade to null.
+	expect_true(decode_link_manifest("".to_bytes()) == null)?
+	expect_true(decode_link_manifest(f"MSLK1 1 1\n{k1}".to_bytes()) == null)?
+	expect_true(decode_link_manifest("MSLK1 1 0\n".to_bytes()) == null)?
+	expect_true(decode_link_manifest(f"MSLK2 1 1\n{k1}\n".to_bytes()) == null)?
+	expect_true(decode_link_manifest(f"MSLK1 2 1\n{k1}\n".to_bytes()) == null)?
+	expect_true(decode_link_manifest(f"MSLK1 1 2\n{k1}\n".to_bytes()) == null)?
+	expect_true(decode_link_manifest(f"MSLK1 1 1\n{k1}\nextra\n".to_bytes()) == null)?
+	expect_true(
+		decode_link_manifest(
+			f"MSLK1 1 9223372036854775807\n{k1}\n".to_bytes()
+		) == null
+	)?
+	expect_true(decode_link_manifest(f"MSLK1 1 1\n{k1}\r\r\n".to_bytes()) == null)?
+	expect_true(decode_link_manifest("MSLK1 1 1\nnothex\n".to_bytes()) == null)?
+	expect_true(
+		decode_link_manifest(
+			"MSLK1 1 1\n0123456789ABCDEF0123456789ABCDEF\n".to_bytes()
+		) == null
+	)?
+}
+
+fn sample_project_graph(src, path, stdlib_root, intrinsic_src String) ProjectGraph {
+	var spec_map = Map[String, UInt32]()
+	spec_map["./b.ms"] = 1
+
+	var std_map = Map[String, String]()
+	std_map["core/intrinsics.ms"] = intrinsic_src.clone()
+
+	m0 := Module(
+		id: 0,
+		path: path.clone(),
+		source: src.clone(),
+		ast: parse(0, src),
+		deps: [1],
+		spec_to_dep: spec_map,
+		is_stdlib: false,
+	)
+	m1 := Module(
+		id: 1,
+		path: "/work/b.ms",
+		source: "export fn b() Int => 1\n",
+		ast: parse(1, "export fn b() Int => 1\n"),
+		deps: [],
+		spec_to_dep: Map[String, UInt32](),
+		is_stdlib: false,
+	)
+	var p2i = Map[String, UInt32]()
+	p2i[path.clone()] = 0
+	p2i["/work/b.ms"] = 1
+	return ProjectGraph(
+		modules: [m0, m1],
+		topo_order: [1, 0],
+		path_to_id: p2i,
+		diags: [],
+		stdlib_root: stdlib_root.clone(),
+		stdlib_sources: std_map,
+	)
+}
+
+test "link_manifest_key is deterministic and changes on every sound input" {
+	g0 := sample_project_graph("fn main() Void {}\n", "/work/main.ms", "/std", "v1")
+	base := link_manifest_key(
+		"cid1",
+		"lib1",
+		"x86_64-unknown-linux-gnu",
+		"debug",
+		false,
+		true,
+		true,
+		false,
+		g0,
+	)
+	same := link_manifest_key(
+		"cid1",
+		"lib1",
+		"x86_64-unknown-linux-gnu",
+		"debug",
+		false,
+		true,
+		true,
+		false,
+		g0,
+	)
+	expect_equal(base, same)?
+	expect_equal(base.length(), 32)?
+
+	// Mode, backend, and env flags must all distinguish keys.
+	expect_true(
+		base != link_manifest_key(
+			"cid1",
+			"lib2",
+			"x86_64-unknown-linux-gnu",
+			"debug",
+			false,
+			true,
+			true,
+			false,
+			g0,
+		)
+	)?
+	expect_true(
+		base != link_manifest_key(
+			"cid1",
+			"lib1",
+			"x86_64-unknown-linux-gnu",
+			"release",
+			false,
+			true,
+			true,
+			false,
+			g0,
+		)
+	)?
+	expect_true(
+		base != link_manifest_key(
+			"cid1",
+			"lib1",
+			"x86_64-unknown-linux-gnu",
+			"debug",
+			true,
+			true,
+			true,
+			false,
+			g0,
+		)
+	)?
+	expect_true(
+		base != link_manifest_key(
+			"cid1",
+			"lib1",
+			"x86_64-unknown-linux-gnu",
+			"debug",
+			false,
+			false,
+			true,
+			false,
+			g0,
+		)
+	)?
+	expect_true(
+		base != link_manifest_key(
+			"cid1",
+			"lib1",
+			"x86_64-unknown-linux-gnu",
+			"debug",
+			false,
+			true,
+			false,
+			false,
+			g0,
+		)
+	)?
+	expect_true(
+		base != link_manifest_key(
+			"cid1",
+			"lib1",
+			"x86_64-unknown-linux-gnu",
+			"debug",
+			false,
+			true,
+			true,
+			true,
+			g0,
+		)
+	)?
+
+	// Source text, module path, stdlib_root, and stdlib_sources must all distinguish
+	// keys.
+	g_src := sample_project_graph(
+		"fn main() Void { _ := 1 }\n",
+		"/work/main.ms",
+		"/std",
+		"v1",
+	)
+	g_path := sample_project_graph(
+		"fn main() Void {}\n",
+		"/other/main.ms",
+		"/std",
+		"v1",
+	)
+	g_stdroot := sample_project_graph(
+		"fn main() Void {}\n",
+		"/work/main.ms",
+		"/std2",
+		"v1",
+	)
+	g_stdsrc := sample_project_graph(
+		"fn main() Void {}\n",
+		"/work/main.ms",
+		"/std",
+		"v2",
+	)
+	expect_true(
+		base != link_manifest_key(
+			"cid1",
+			"lib1",
+			"x86_64-unknown-linux-gnu",
+			"debug",
+			false,
+			true,
+			true,
+			false,
+			g_src,
+		)
+	)?
+	expect_true(
+		base != link_manifest_key(
+			"cid1",
+			"lib1",
+			"x86_64-unknown-linux-gnu",
+			"debug",
+			false,
+			true,
+			true,
+			false,
+			g_path,
+		)
+	)?
+	expect_true(
+		base != link_manifest_key(
+			"cid1",
+			"lib1",
+			"x86_64-unknown-linux-gnu",
+			"debug",
+			false,
+			true,
+			true,
+			false,
+			g_stdroot,
+		)
+	)?
+	expect_true(
+		base != link_manifest_key(
+			"cid1",
+			"lib1",
+			"x86_64-unknown-linux-gnu",
+			"debug",
+			false,
+			true,
+			true,
+			false,
+			g_stdsrc,
+		)
 	)?
 }
