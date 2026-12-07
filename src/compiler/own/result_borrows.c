@@ -753,17 +753,24 @@ static bool flat_argument(const MsCheckProgram *program, MsTy ty) {
                               ms_ty_is(types, ty, MS_BUILTIN_Float));
 }
 
+/* Whether the callee's declared result is a view (`&T`) into an argument. */
+static bool callee_returns_view(const MsCheckProgram *program, const MsCall *call) {
+  return call->callee_ty != MS_TY_NONE && ms_ty_kind(&program->types, call->callee_ty) == MS_TY_FUNCTION &&
+         ms_ty_result_ref(&program->types, call->callee_ty);
+}
+
 /* A free function the runtime provides (`msstd_fs_create_directory`): its result is fresh when its signature
  * does not say `@borrows` and every argument is flat. */
 static bool external_function_is_fresh(const MsCheckProgram *program, const MsCall *call, const MsFunc *func) {
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(program->names, func->name));
+  const bool view = callee_returns_view(program, call);
   /* A result that holds only plain data (`Void!`, `Int`) cannot hold a part of an argument. */
   const MsTyTable *types = &program->types;
   MsTy result = ms_ty_result(types, call->callee_ty);
   if (result != MS_TY_NONE && ms_ty_is(types, result, MS_BUILTIN_Result) && ms_ty_arg_count(types, result) == 2) {
     result = ms_ty_args(types, result)[0];
   }
-  if (sig != NULL && !sig->borrows && result != MS_TY_NONE &&
+  if (sig != NULL && !view && result != MS_TY_NONE &&
       (ms_ty_is(types, result, MS_BUILTIN_Void) || ms_ty_is(types, result, MS_BUILTIN_Int) ||
        ms_ty_is(types, result, MS_BUILTIN_Bool) || ms_ty_is(types, result, MS_BUILTIN_Float))) {
     return true;
@@ -775,7 +782,7 @@ static bool external_function_is_fresh(const MsCheckProgram *program, const MsCa
       return false;
     }
   }
-  return sig != NULL && !sig->borrows;
+  return sig != NULL && !view;
 }
 
 /* Whether the runtime native behind a bodiless declaration says its result is a fresh owner (no `@borrows`): a copy,
@@ -811,7 +818,8 @@ static bool native_result_is_fresh(const MsCheckProgram *program, const MsCall *
   const char *type_name = ms_builtin_name(ms_ty_builtin(&program->types, receiver));
   const MsSpan operation = ms_names_span(program->names, name);
   const MsNativeSig *sig = ms_native_sig_find_method(ms_span_of_text(type_name), operation);
-  return sig == NULL || !sig->borrows; /* a runtime native that says `@borrows` is a view too */
+  (void)sig;
+  return !callee_returns_view(program, call); /* a native whose declaration answers `&T` is a view */
 }
 
 /* The method or interface operation a callee ref declares, or NULL for a function. */
@@ -883,7 +891,8 @@ bool ms_own_call_borrows(const MsCheckProgram *program, const MsCall *call, uint
   }
   if (declared->external) {
     const MsNativeSig *sig = ms_native_sig_find(ms_names_span(program->names, declared->name));
-    return sig != NULL && sig->borrows; /* a runtime function answers a view only when its table entry says `@borrows` */
+    (void)sig;
+    return callee_returns_view(program, call); /* a runtime function answers a view only when its declaration says `&T` */
   }
   if (kind == MS_REF_NATIVE || declared->bodiless) {
     /* a native the compiler provides: the name list still says which answer a view (see the native table) */
