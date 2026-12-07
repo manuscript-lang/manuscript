@@ -43,6 +43,17 @@ fn promotable(f MirFunc) List[Bool] {
 		for id in blk.insts {
 			i := id.to_int()
 			op := f.ops[i]
+
+			// A slot takes a value of another type as it is stored or loaded; a value
+			// cannot, so such a local stays a slot.
+			if op == MOP_LOCAL_LOAD and f.a[i].to_int() < n {
+				if f.tys[i] != f.local_types[f.a[i].to_int()] { ok[f.a[i].to_int()] = false }
+			}
+			if op == MOP_LOCAL_STORE and f.a[i].to_int() < n and f.b[i] != MIR_NONE {
+				if f.tys[f.b[i].to_int()] != f.local_types[f.a[i].to_int()] {
+					ok[f.a[i].to_int()] = false
+				}
+			}
 			if op != MOP_LOCAL_ADDR and op != MOP_DROP { continue }
 
 			if f.a[i].to_int() < n { ok[f.a[i].to_int()] = false }
