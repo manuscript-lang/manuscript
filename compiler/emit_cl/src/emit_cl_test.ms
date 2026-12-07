@@ -88,6 +88,7 @@ import (
 	MirModule,
 	MirStruct,
 	mir_func_new from "@mir/mir.ms",
+	sum_loop_module from "@mir/mir_fixtures.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,
 	NS_ERR_SLOT,
@@ -872,4 +873,13 @@ test "emit_cl_cgu keeps unaffected per-file object byte-identical across edits a
 	expect_true(cgu_b1.length() > 100)?
 	expect_true(tset1.length() > 64)?
 	expect_true(cgu_a1 == cgu_a2)?
+}
+
+test "emits block parameters and edge arguments in Cranelift" {
+	cl_lib := environment().get_or(Map[String, String]()).get("MS_CRANELIFT") or ""
+	if cl_lib.is_empty() { return }
+
+	obj_res := emit_cranelift_object(cl_lib, sum_loop_module())
+	expect_true(not obj_res.is_error())?
+	expect_true(obj_res.get().length() > 100)?
 }

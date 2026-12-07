@@ -57,6 +57,7 @@ import (
 	MirScope,
 	MirStruct,
 	mir_func_new from "@mir/mir.ms",
+	sum_loop_module from "@mir/mir_fixtures.ms",
 	described_natives from "@natives/described.ms",
 	Span, span_none from "@syntax/span.ms",
 )
@@ -1175,4 +1176,11 @@ test "foreign is_word struct does not emit msrt_obj_drop on MOP_DROP" {
 		)
 	)
 	expect_true(not ir.contains("call void @msrt_obj_drop(ptr %dw_d"))?
+}
+
+test "block parameters become phis that name the block each edge leaves from" {
+	ir := emit_llvm_ir(sum_loop_module())
+	expect_true(ir.contains("= phi i64 [ %v"))?
+	expect_true(ir.contains("%bb0 ]"))?
+	expect_true(ir.contains("%bb2 ]"))?
 }

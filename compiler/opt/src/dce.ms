@@ -4,7 +4,7 @@
 import (
 	Queue from "@std/collections/queue.ms",
 
-	mark_inst_operands, mark_live from "./ops.ms",
+	mark_inst_operands, mark_live, substitute_operands from "./ops.ms",
 	MIR_NONE,
 	MOP_ADD,
 	MOP_AND,
@@ -65,6 +65,8 @@ import (
 	MOP_SUB,
 	MOP_VALUE_COPY,
 	MirFunc,
+	block_param_count,
+	edge_args_of,
 	is_scalar_binop,
 	is_scalar_unop from "@mir/mir.ms",
 )
@@ -127,8 +129,17 @@ export fn is_pure_op(op UInt8) Bool {
 	return op >= MOP_CMP_EQ and op <= MOP_CMP_GE
 }
 
-fn resolve_trampoline(f MirFunc, target UInt32) UInt32 {
+// Where an edge ends up and what it passes there.
+type Threaded {
+	target UInt32
+	args List[UInt32]
+}
+
+// Follows blocks that only jump on. Such a block has no parameters, so what its jump
+// passes does not depend on it and replaces what the first edge passed (nothing).
+fn resolve_trampoline(f MirFunc, target UInt32, args List[UInt32]) Threaded {
 	var cur = target
+	var cur_args = args.clone()
 	var steps = 0
 	limit := f.blocks.length()
 
@@ -141,10 +152,11 @@ fn resolve_trampoline(f MirFunc, target UInt32) UInt32 {
 		if next == cur { break }
 
 		cur = next
+		cur_args = edge_args_of(f, blk.term, 0)
 		steps += 1
 	}
 
-	return cur
+	return Threaded(cur, cur_args)
 }
 
 fn simplify_branches_and_thread(var f MirFunc) Void {
@@ -156,21 +168,26 @@ fn simplify_branches_and_thread(var f MirFunc) Void {
 		op := f.ops[ti]
 
 		if op == MOP_JMP {
-			f.a[ti] = resolve_trampoline(f, f.a[ti])
+			t := resolve_trampoline(f, f.a[ti], edge_args_of(f, term, 0))
+			f.a[ti] = t.target
+			f.set_edge_args(term, 0, t.args)
 			continue
 		}
 
 		if op == MOP_BRIF {
 			ex := f.b[ti].to_int()
-			t1 := resolve_trampoline(f, f.extra[ex])
-			t2 := resolve_trampoline(f, f.extra[ex + 1])
-			f.extra[ex] = t1
-			f.extra[ex + 1] = t2
+			t1 := resolve_trampoline(f, f.extra[ex], edge_args_of(f, term, 0))
+			t2 := resolve_trampoline(f, f.extra[ex + 1], edge_args_of(f, term, 1))
+			f.extra[ex] = t1.target
+			f.extra[ex + 1] = t2.target
+			f.set_edge_args(term, 0, t1.args.clone())
+			f.set_edge_args(term, 1, t2.args.clone())
 
-			if t1 == t2 {
+			if t1.target == t2.target and t1.args == t2.args {
 				f.ops[ti] = MOP_JMP
-				f.a[ti] = t1
+				f.a[ti] = t1.target
 				f.b[ti] = 0
+				f.set_edge_args(term, 1, [])
 			}
 		}
 	}
@@ -265,7 +282,21 @@ fn merge_single_pred_blocks(var f MirFunc) Bool {
 			b := f.a[ti].to_int()
 			if b == 0 or b == a or not reach[b] or pred_count[b] != 1 { break }
 
-			b_insts := f.blocks[b].insts.clone()
+			// The one edge into `b` gives its parameters their values.
+			var b_insts = f.blocks[b].insts.clone()
+			args := edge_args_of(f, term, 0)
+			nparams := block_param_count(f, b.to_uint32() or 0)
+
+			if nparams > 0 {
+				var subst = f.ops.map(_o => MIR_NONE)
+				for k in 0..nparams {
+					subst[b_insts[k].to_int()] = args[k]
+				}
+				b_insts = (nparams..b_insts.length()).map(k => b_insts[k])
+				substitute_operands(f, subst)
+			}
+
+			f.set_edge_args(term, 0, [])
 			f.blocks[a].insts.extend(b_insts)
 			f.blocks[a].term = f.blocks[b].term
 			f.blocks[b].insts = List[UInt32]()

@@ -3,6 +3,7 @@
 // use counting, and call inlining).
 import (
 	MIR_NONE,
+	MOP_BRIF,
 	MOP_CALL,
 	MOP_CLOSURE,
 	MOP_DROP,
@@ -12,6 +13,7 @@ import (
 	MOP_ICONST,
 	MOP_IFACE_CALL,
 	MOP_INDIRECT_CALL,
+	MOP_JMP,
 	MOP_LIST_CONST_VIEW,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -21,7 +23,8 @@ import (
 	MOP_STRUCT_INIT,
 	MOP_STR_JOIN,
 	MOP_STR_JOIN_GROW,
-	MirFunc from "@mir/mir.ms",
+	MirFunc,
+	edge_args_of from "@mir/mir.ms",
 	is_binary_val_op,
 	is_extra_pair_val_op,
 	is_extra_triple_val_op,
@@ -64,6 +67,11 @@ export fn mark_inst_operands(
 	op := f.ops[i]
 	la := f.a[i]
 	rb := f.b[i]
+	if op == MOP_JMP or op == MOP_BRIF {
+		for edge in 0..2 {
+			for v in edge_args_of(f, id, edge) { mark_live(v, live, work) }
+		}
+	}
 
 	if op == MOP_LOCAL_STORE or op == MOP_CLOSURE {
 		mark_live(rb, live, work)
@@ -161,6 +169,11 @@ export fn count_inst_uses(f MirFunc, id UInt32, var uses List[Int]) Void {
 	op := f.ops[i]
 	la := f.a[i]
 	rb := f.b[i]
+	if op == MOP_JMP or op == MOP_BRIF {
+		for edge in 0..2 {
+			for v in edge_args_of(f, id, edge) { bump_use(v, uses) }
+		}
+	}
 
 	if op == MOP_LOCAL_STORE or op == MOP_CLOSURE {
 		bump_use(rb, uses)
@@ -252,6 +265,15 @@ export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Vo
 	i := id.to_int()
 	op := f.ops[i]
 
+	if op == MOP_JMP or op == MOP_BRIF {
+		for edge in 0..2 {
+			args := edge_args_of(f, id, edge)
+			if args.is_empty() { continue }
+
+			f.set_edge_args(id, edge, args.map(v => resolve_subst(subst, v)))
+		}
+	}
+
 	if op == MOP_LOCAL_STORE or op == MOP_CLOSURE {
 		f.b[i] = resolve_subst(subst, f.b[i])
 		return
@@ -333,6 +355,16 @@ export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Vo
 	if is_binary_val_op(op) {
 		f.a[i] = resolve_subst(subst, f.a[i])
 		f.b[i] = resolve_subst(subst, f.b[i])
+	}
+}
+
+// Rewrites every operand in the function through `subst`.
+export fn substitute_operands(var f MirFunc, subst List[UInt32]) Void {
+	for b in 0..f.blocks.length() {
+		for id in f.blocks[b].insts.clone() {
+			rewrite_inst_operands(f, id, subst)
+		}
+		rewrite_inst_operands(f, f.blocks[b].term, subst)
 	}
 }
 

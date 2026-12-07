@@ -44,6 +44,7 @@ import (
 	MOP_INT_TO_STR,
 	MOP_INT_TO_U32,
 	MOP_IS_NOT_NULL,
+	MOP_JMP,
 	MOP_LIST_APPEND,
 	MOP_LIST_CLEAR,
 	MOP_LIST_CLONE,
@@ -126,6 +127,7 @@ import (
 	MOP_TASK_GROW,
 	MOP_VALUE_COPY,
 	MirFunc,
+	edge_args_of,
 	is_scalar_binop,
 	is_scalar_unop
 ) from "./mir.ms"
@@ -269,6 +271,11 @@ export fn operands_of(f MirFunc, id UInt32) List[UInt32] {
 	op := f.ops[i]
 	la := f.a[i]
 	rb := f.b[i]
+	if op == MOP_JMP or op == MOP_BRIF {
+		for edge in 0..2 {
+			out.extend(edge_args_of(f, id, edge))
+		}
+	}
 
 	if op == MOP_LOCAL_STORE or op == MOP_CLOSURE {
 		if rb != MIR_NONE { out.append(rb) }
