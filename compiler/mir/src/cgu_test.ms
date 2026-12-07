@@ -73,6 +73,26 @@ test "canonical symbols are stable when module order changes" {
 	expect_equal(p1.cgus[1].cgu_id, p2.cgus[1].cgu_id)?
 }
 
+test "a test function's symbol does not depend on how many functions precede it" {
+	// Adding a function in an earlier file renumbers every `__ms_test_<N>` after it.
+	var t1 = const_fn("__ms_test_7", 0, 1)
+	t1.display = "test adds"
+
+	var t2 = const_fn("__ms_test_9", 0, 1)
+	t2.display = "test adds"
+
+	p1 := build_cgu_plan(MirModule(funcs: [t1.clone()], source_files: ["a.ms"]), true)
+	p2 := build_cgu_plan(MirModule(funcs: [t2], source_files: ["a.ms"]), true)
+	expect_equal(p1.fn_symbols[0], p2.fn_symbols[0])?
+
+	// Two tests of one file stay distinct through their display names.
+	var t3 = const_fn("__ms_test_8", 0, 2)
+	t3.display = "test subtracts"
+
+	p3 := build_cgu_plan(MirModule(funcs: [t1, t3], source_files: ["a.ms"]), true)
+	expect_true(p3.fn_symbols[0] != p3.fn_symbols[1])?
+}
+
 test "pass-2 collision disambiguation distinguishes same-stem lambdas" {
 	var l1 = const_fn("__lam_1", 0, 111)
 	l1.display = "main.closure"

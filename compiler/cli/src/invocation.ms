@@ -90,7 +90,7 @@ fn resolve_check_target_at(all List[String], at Int) List[String]! {
 			)
 		)
 	}
-	if not is_directory(target) { return ok(all.clone()) }
+	if not is_directory(target) or all.contains("--only") { return ok(all.clone()) }
 
 	manifest := manifest_of(target)
 	if not exists(manifest).get_or(false) {

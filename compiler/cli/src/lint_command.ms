@@ -91,15 +91,24 @@ export fn lint_run(
 	targets List[String],
 	json,
 	deny_warnings Bool,
+	relative Bool = false,
 ) LintRun => lint_checked(
 	targets.map(target => check_input(target, false)),
 	json,
 	deny_warnings,
+	relative,
 )
 
 // As `lint_run`, over inputs already checked, which `ms check` shares with its types
 // step.
-export fn lint_checked(inputs List[CheckedInput], json, deny_warnings Bool) LintRun {
+// With `relative`, the text names files relative to the working directory, as a
+// collection of inputs does.
+export fn lint_checked(
+	inputs List[CheckedInput],
+	json,
+	deny_warnings Bool,
+	relative Bool = false,
+) LintRun {
 	cwd := working_directory().get_or("")
 	var diags = List[PrintableDiag]()
 	var sources = Map[String, String]()
@@ -109,7 +118,7 @@ export fn lint_checked(inputs List[CheckedInput], json, deny_warnings Bool) Lint
 	var seen = List[String]()
 
 	for input in inputs {
-		report := render_input(input, json, false)
+		report := render_input(input, json, false, if relative { cwd } else { "" })
 		fixes.extend(report.fixes.clone())
 
 		if report.code != 0 {
@@ -164,7 +173,12 @@ export fn lint_checked(inputs List[CheckedInput], json, deny_warnings Bool) Lint
 	code := if errors > 0 or (deny_warnings and warnings > 0) { 1 } else { 0 }
 	return LintRun(
 		code,
-		render_findings_terminal(cwd, diags, sources, deny_warnings),
+		render_findings_terminal(
+			if relative { "" } else { cwd },
+			diags,
+			sources,
+			deny_warnings,
+		),
 		json_text,
 		lines,
 		warnings,

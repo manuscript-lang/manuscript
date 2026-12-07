@@ -11607,7 +11607,22 @@ fn check_map_lit(
 	return cx.hir.add_node(HK_BLOCK, mty, bex, stmts.length().to_uint32() or 0, span)
 }
 
+// `check_expr` with the type the context expects. Most shapes end in `check_expr`, which
+// records the node; the ones that return early (a call, a lambda, a map literal, an
+// `if`) are recorded here, so the typed lint rules find the node of every expression.
 export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UInt32 {
+	hid := check_expr_expected_inner(cx, ast, node, expected)
+	if (
+		hid != HIR_NONE
+		and node != AST_NONE
+		and cx.hir.node_for_ast(ast.span(node).file, node) == HIR_NONE
+	) {
+		cx.hir.record_ast_node(ast.span(node).file, node, hid)
+	}
+	return hid
+}
+
+fn check_expr_expected_inner(var cx Checker, ast Ast, node, expected UInt32) UInt32 {
 	if node == AST_NONE { return check_expr(cx, ast, node) }
 	if ast.tag(node) == NK_CALL {
 		return check_call(cx, ast, node, ast.span(node).clone(), expected)
