@@ -4460,6 +4460,19 @@ fn var Parser.parse_if(value Bool) UInt32 {
 	then_node := self.parse_block_in(value)
 	var else_node = AST_NONE
 
+	// In an `if` statement (not an `if` expression), `else` may start on a new line
+	// (matching C `src/compiler/syntax/parse_stmt.c`). Advance past newlines only when
+	// `TK_ELSE` follows so `self.span_from(start)` stays exact.
+	if not value {
+		var look = self.pos
+		while look < self.tokens.length() and self.tokens.kinds[look] == TK_NEWLINE {
+			look += 1
+		}
+		if look < self.tokens.length() and self.tokens.kinds[look] == TK_ELSE {
+			self.pos = look
+		}
+	}
+
 	if self.peek() == TK_ELSE {
 		self.pos += 1
 
