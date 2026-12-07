@@ -75,9 +75,31 @@ static bool is_mp4(MsSpan data) {
   return false;
 }
 
+typedef uint8_t SniffByteVec __attribute__((vector_size(16)));
+typedef uint8_t SniffByteVecLoad __attribute__((vector_size(16), aligned(1), may_alias));
+
 /* Bit b is set for each control byte b that text does not hold. */
 static bool is_text(MsSpan data) {
-  for (size_t i = 0; i < data.len; i++) {
+  size_t i = 0;
+  if (data.len >= 16) {
+    const SniffByteVec zero = {0};
+    const SniffByteVec ctrl = zero + (uint8_t)0x20;
+    for (; i + 16 <= data.len; i += 16) {
+      const SniffByteVec v = *(const SniffByteVecLoad *)(data.ptr + i);
+      const SniffByteVec low = v < ctrl;
+      uint64_t halves[2];
+      __builtin_memcpy(halves, &low, 16);
+      if ((halves[0] | halves[1]) != 0) {
+        for (size_t j = i; j < i + 16; j++) {
+          const uint8_t b = data.ptr[j];
+          if (b < 0x20 && ((0xf7ffc9ffu >> b) & 1u) != 0) {
+            return false;
+          }
+        }
+      }
+    }
+  }
+  for (; i < data.len; i++) {
     const uint8_t b = data.ptr[i];
     if (b < 0x20 && ((0xf7ffc9ffu >> b) & 1u) != 0) {
       return false;
