@@ -64,6 +64,8 @@ import (
 export type EmitCtx {
 	multi Bool
 	plan MirCguPlan
+	has_boxed_index Bool = false
+	boxed_ifaces Set[Int] = Set[Int]()
 }
 
 export fn emit_ctx_single() EmitCtx => EmitCtx(multi: false, plan: empty_cgu_plan())
@@ -81,6 +83,26 @@ export fn emit_ctx_multi(plan MirCguPlan) EmitCtx => EmitCtx(
 		enum_ir_names: plan.enum_ir_names.clone(),
 		main_idx: plan.main_idx,
 	),
+)
+
+export fn emit_ctx_multi_indexed(
+	plan MirCguPlan,
+	move boxed_ifaces Set[Int],
+) EmitCtx => EmitCtx(
+	multi: true,
+	plan: MirCguPlan(
+		multi: plan.multi,
+		cgus: [],
+		fn_symbols: plan.fn_symbols.clone(),
+		fn_name_to_idx: plan.fn_name_to_idx.clone(),
+		struct_keys: plan.struct_keys.clone(),
+		enum_keys: plan.enum_keys.clone(),
+		struct_ir_names: plan.struct_ir_names.clone(),
+		enum_ir_names: plan.enum_ir_names.clone(),
+		main_idx: plan.main_idx,
+	),
+	has_boxed_index: true,
+	boxed_ifaces: boxed_ifaces,
 )
 
 export fn ctx_struct_name(ctx EmitCtx, module MirModule, si Int) String {

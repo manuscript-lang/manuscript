@@ -638,23 +638,21 @@ export fn emit_bytes_method(
 		return cx.hir.add_node(HK_BYTES_VIEW, TY_BYTES, recv_val, hex, span)
 	}
 
-	// The builder's value becomes the `Bytes` it built: same layout, the type of the
-	// result.
 	if mname == "build" and argc == 0 {
-		built_id := cx.declare_compiler(
+		taken_id := cx.declare_compiler(
 			f"__build_{cx.hir.tags.length()}",
 			TY_BYTES,
 			false,
 		)
-		d_built := cx.hir.add_node(
+		d_taken := cx.hir.add_node(
 			HK_LOCAL_DEF,
 			TY_VOID,
-			built_id,
+			taken_id,
 			recv_val,
 			span.clone(),
 		)
-		g_built := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, built_id, 0, span.clone())
-		return cx.emit_block_expr(TY_BYTES, [d_built, g_built], span)
+		g_taken := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, taken_id, 0, span.clone())
+		return cx.emit_block_expr(TY_BYTES, [d_taken, g_taken], span)
 	}
 
 	// The builder gives its bytes away and is left empty.

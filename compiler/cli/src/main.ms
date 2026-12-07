@@ -61,8 +61,9 @@ import (
 	decode_link_manifest,
 	encode_link_manifest,
 	link_manifest_key,
+	llvm_cgu_key_indexed,
+	llvm_common_key_indexed,
 	llvm_object_key,
-	llvm_object_key_with_id,
 	resolve_lib_identity,
 	tables_set_key_with_id from "./cache_keys.ms",
 	check_command from "./check_command.ms",
@@ -130,7 +131,12 @@ import (
 	cache_store,
 	cache_verify_bytes,
 	open_cache from "@cache/cache.ms",
-	emit_llvm_cgus, emit_llvm_ir from "@emit/emit_llvm.ms",
+	LlvmCguShared,
+	emit_llvm_common_cgu_ir,
+	emit_llvm_ir,
+	emit_llvm_tables_set_ir,
+	emit_llvm_worker_cgu_ir,
+	prepare_llvm_cgu_shared from "@emit/emit_llvm.ms",
 	compile_llvm_ir, compile_llvm_ir_batch from "@emit/llvm_ffi.ms",
 	emit_cl_tables_set from "@emit_cl/cl_tables.ms",
 	emit_cl_cgu,
@@ -147,7 +153,7 @@ import (
 	runtime_link_args from "@link/link.ms",
 	lsp_command from "@lsp/command.ms",
 	C_ABI_AAPCS64, C_ABI_APPLE_ARM64, C_ABI_SYSV, C_ABI_WIN64 from "@mir/c_call.ms",
-	MirCguPlan, build_cgu_plan, should_split_module from "@mir/cgu.ms",
+	MirCgu, MirCguPlan, build_cgu_plan, should_split_module from "@mir/cgu.ms",
 	count_ops from "@mir/count_ops.ms",
 	insert_stack_checks from "@mir/depth.ms",
 	lower_hir_with_own from "@mir/lower.ms",
@@ -1234,89 +1240,156 @@ fn build_unit(
 	}
 
 	plan := build_cgu_plan(mir, true)
-	outs := emit_llvm_cgus(mir, plan)
-	report_time_step(report, "codegen", mark)
-
 	var cache = open_build_cache(path)
 	use_cache := cache.mode != CacheMode.Off
-	has_tables_set := not outs.tables_set_ir.is_empty()
-	n_cgus := outs.cgu_irs.length()
-	n_units := n_cgus + (if has_tables_set { 1 } else { 0 })
+	dbg_on := mir.uses_runtime and not mir.source_files.is_empty()
+	n_cgus := plan.cgus.length()
+	n_units := n_cgus + (if dbg_on { 1 } else { 0 })
 	llvm_lib_id := if use_cache { resolve_lib_identity(llvm_lib) } else { "" }
-	var keys = (0..n_cgus).map(
-		i => if use_cache {
-			llvm_object_key_with_id(
+	var cgu_key_idx = if use_cache {
+		build_cgu_key_index(mir, plan, llvm_lib_id)
+	} else {
+		CguKeyIndex(cl_lib_id: "")
+	}
+	var keys = List[String](reserve: n_units)
+	var obj_paths = (0..n_units).map(_i => "")
+	var hits = 0
+	var common_miss = false
+	var worker_miss_ci = List[Int]()
+	var tables_miss = false
+	var table_syms = List[String]()
+	if dbg_on {
+		for cgu in plan.cgus {
+			table_syms.append(cgu.table_symbol.clone())
+		}
+	}
+
+	// Unit 0: `__ms_common`
+	if n_cgus > 0 {
+		ckey := if use_cache {
+			llvm_common_key_indexed(
+				cgu_key_idx,
 				cache.compiler_id,
 				llvm_lib_id,
 				triple,
 				"default<O3>",
 				3,
-				outs.cgu_irs[i],
+				mir,
+				plan,
 			)
 		} else {
 			""
 		}
-	)
-	if has_tables_set {
-		keys.append(
-			if use_cache {
-				llvm_object_key_with_id(
-					cache.compiler_id,
-					llvm_lib_id,
-					triple,
-					"",
-					0,
-					outs.tables_set_ir,
-				)
-			} else {
-				""
-			}
-		)
-	}
+		keys.append(ckey.clone())
 
-	var obj_paths = (0..n_units).map(_i => "")
-	var miss_indices = List[Int]()
-	var miss_irs = List[String]()
-	var hits = 0
-	var tables_miss = false
-
-	for i in 0..n_cgus {
-		if cache.mode == CacheMode.On {
-			hit := cache_lookup(cache, keys[i])
-
-			if hit != null {
-				hits += 1
-				obj_paths[i] = hit
-				continue
-			}
+		c_hit := if cache.mode == CacheMode.On {
+			cache_lookup(cache, ckey)
+		} else {
+			null
 		}
 
-		miss_indices.append(i)
-		miss_irs.append(outs.cgu_irs[i].clone())
+		if c_hit != null {
+			hits += 1
+			obj_paths[0] = c_hit
+		} else {
+			common_miss = true
+		}
 	}
 
-	if has_tables_set {
-		t_idx := n_cgus
+	// Units 1..N: glue shards and per-file worker CGUs (probe before emitting IR).
+	for ci in 1..n_cgus {
+		k := if use_cache {
+			llvm_cgu_key_indexed(
+				cgu_key_idx,
+				cache.compiler_id,
+				llvm_lib_id,
+				triple,
+				"default<O3>",
+				3,
+				mir,
+				plan,
+				plan.cgus[ci],
+			)
+		} else {
+			""
+		}
+		keys.append(k.clone())
+
+		hit := if cache.mode == CacheMode.On { cache_lookup(cache, k) } else { null }
+
+		if hit != null {
+			hits += 1
+			obj_paths[ci] = hit
+			continue
+		}
+
+		worker_miss_ci.append(ci)
+	}
+
+	// Final unit: ABI 4 `MsTableSet` aggregator over ALL CGUs (including CGU 0).
+	if dbg_on {
+		tkey := if use_cache {
+			tables_set_key_with_id(
+				cache.compiler_id,
+				llvm_lib_id,
+				triple,
+				"llvm",
+				table_syms,
+			)
+		} else {
+			""
+		}
+		keys.append(tkey.clone())
+
 		t_hit := if cache.mode == CacheMode.On {
-			cache_lookup(cache, keys[t_idx])
+			cache_lookup(cache, tkey)
 		} else {
 			null
 		}
 
 		if t_hit != null {
 			hits += 1
-			obj_paths[t_idx] = t_hit
+			obj_paths[n_cgus] = t_hit
 		} else {
 			tables_miss = true
 		}
 	}
+
+	var miss_indices = List[Int]()
+	var miss_irs = List[String]()
+
+	if common_miss or not worker_miss_ci.is_empty() {
+		shared := prepare_llvm_cgu_shared(mir, plan)
+
+		if common_miss {
+			miss_indices.append(0)
+			miss_irs.append(emit_llvm_common_cgu_ir(shared, mir, plan))
+		}
+
+		if not worker_miss_ci.is_empty() {
+			worker_irs := emit_llvm_worker_misses(shared, mir, plan, worker_miss_ci)?
+			miss_indices.append_all(worker_miss_ci)
+			miss_irs.append_all(worker_irs)
+		}
+	}
+
+	tables_set_ir := if tables_miss {
+		emit_llvm_tables_set_ir(table_syms)
+	} else {
+		""
+	}
+	report_time_step(report, "codegen", mark)
 
 	var tmp_dir = ""
 	var tmp_objs = List[String]()
 
 	if not miss_irs.is_empty() {
 		batch_res := compile_llvm_ir_batch(llvm_lib, triple, "default<O3>", 3, miss_irs)
-		if batch_res.is_error() { return error(batch_res.err().clone()) }
+
+		if batch_res.is_error() {
+			cleanup_temp_objs(tmp_objs, tmp_dir)
+			return error(batch_res.err().clone())
+		}
 
 		batch_objs := batch_res.get()
 
@@ -1354,7 +1427,7 @@ fn build_unit(
 
 	if tables_miss {
 		t_idx := n_cgus
-		t_res := compile_llvm_ir(llvm_lib, triple, "", 0, outs.tables_set_ir)
+		t_res := compile_llvm_ir(llvm_lib, triple, "", 0, tables_set_ir)
 
 		if t_res.is_error() {
 			cleanup_temp_objs(tmp_objs, tmp_dir)
@@ -1408,6 +1481,109 @@ fn build_unit(
 		)?
 	}
 	return linked
+}
+
+type LlvmMissItem {
+	pos Int
+	ir String
+}
+
+fn emit_llvm_worker_batch(
+	shared LlvmCguShared,
+	mir MirModule,
+	positions List[Int],
+	cgus List[MirCgu],
+) List[LlvmMissItem] {
+	var out = List[LlvmMissItem](reserve: positions.length())
+	for k in 0..positions.length() {
+		out.append(
+			LlvmMissItem(
+				pos: positions[k],
+				ir: emit_llvm_worker_cgu_ir(shared, mir, cgus[k]),
+			)
+		)
+	}
+	return out
+}
+
+fn emit_llvm_worker_misses(
+	shared LlvmCguShared,
+	mir MirModule,
+	plan MirCguPlan,
+	miss_ci List[Int],
+) List[String]! {
+	n := miss_ci.length()
+	m_res := metrics()
+	var workers = if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+	if workers < 1 { workers = 1 }
+	if workers > 8 { workers = 8 }
+
+	cap := n / 8
+	if workers > cap { workers = cap }
+
+	if workers <= 1 or n < 16 {
+		var out = List[String](reserve: n)
+		for ci in miss_ci {
+			out.append(emit_llvm_worker_cgu_ir(shared, mir, plan.cgus[ci]))
+		}
+		return ok(out)
+	}
+
+	var tasks = List[Promise[List[LlvmMissItem]]]()
+
+	// Spawn `workers - 1` background batches and execute batch 0 on the calling thread
+	// so the caller borrows `shared` and `mir` without an extra clone.
+	for w in 1..workers {
+		var w_pos = List[Int]()
+		var w_cgus = List[MirCgu]()
+		var i = w
+
+		while i < n {
+			w_pos.append(i)
+			w_cgus.append(plan.cgus[miss_ci[i]].clone())
+			i += workers
+		}
+
+		if w_pos.is_empty() { continue }
+
+		shared_c := shared.clone()
+		mir_c := mir.clone()
+		tasks.append(
+			promise(
+				() => ok(
+					emit_llvm_worker_batch(
+						shared_c,
+						mir_c,
+						w_pos,
+						w_cgus,
+					)
+				)
+			)
+		)
+	}
+
+	var results = (0..n).map(_i => "")
+	var local_i = 0
+
+	while local_i < n {
+		results[local_i] = emit_llvm_worker_cgu_ir(
+			shared,
+			mir,
+			plan.cgus[miss_ci[local_i]],
+		)
+		local_i += workers
+	}
+
+	for task in tasks {
+		done := task.wait()?
+
+		for item in done {
+			pos := item.pos
+			results[pos] = item.ir
+		}
+	}
+
+	return ok(results)
 }
 
 type ClMissItem {

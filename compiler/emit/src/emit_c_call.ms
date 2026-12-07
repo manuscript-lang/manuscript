@@ -66,23 +66,21 @@ fn plain_ty(ctx EmitCtx, module MirModule, ty UInt32) String {
 	return llvm_ty_ctx(ctx, module, ty)
 }
 
-// Converts a nullable word struct (`{ i8, { i64 } }`) in `val` to an `i64` C pointer
+// Converts a nullable word struct (`{ i1, { i64 } }`) in `val` to an `i64` C pointer
 // (`0` = null).
 fn emit_opt_ptr_to_i64(lty, val, tag String, var lines List[String]) String {
 	lines.append(f"  %opt_t{tag} = extractvalue {lty} {val}, 0")
 	lines.append(f"  %opt_w{tag} = extractvalue {lty} {val}, 1, 0")
-	lines.append(f"  %opt_p{tag} = icmp ne i8 %opt_t{tag}, 0")
-	lines.append(f"  %opt_i{tag} = select i1 %opt_p{tag}, i64 %opt_w{tag}, i64 0")
+	lines.append(f"  %opt_i{tag} = select i1 %opt_t{tag}, i64 %opt_w{tag}, i64 0")
 	return f"%opt_i{tag}"
 }
 
 // Converts an `i64` C pointer (`0` = null) in `raw` to a nullable word struct
-// `{ i8, { i64 } }` in `dest`.
+// `{ i1, { i64 } }` in `dest`.
 fn emit_i64_to_opt_ptr(lty, raw, dest, tag String, var lines List[String]) Void {
 	lines.append(f"  %op_nz{tag} = icmp ne i64 {raw}, 0")
-	lines.append(f"  %op_tg{tag} = zext i1 %op_nz{tag} to i8")
 	lines.append(
-		f"  %op_s0{tag} = insertvalue {lty} zeroinitializer, i8 %op_tg{tag}, 0"
+		f"  %op_s0{tag} = insertvalue {lty} zeroinitializer, i1 %op_nz{tag}, 0"
 	)
 	lines.append(f"  {dest} = insertvalue {lty} %op_s0{tag}, i64 {raw}, 1, 0")
 }
