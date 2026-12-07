@@ -26,7 +26,7 @@ import (
 	MirFunc,
 	MirModule,
 	is_register_ty from "@mir/mir.ms",
-	type_needs_drop from "@mir/needs_drop.ms",
+	mark_owners, type_needs_drop from "@mir/needs_drop.ms",
 	operands_of from "@mir/operands.ms",
 )
 
@@ -325,4 +325,20 @@ export fn split_records(var f MirFunc, m MirModule) Void {
 	if not plan.ok.contains(true) { return }
 
 	rewrite(f, m, plan)
+}
+
+// The record and enum tables of `mir` with the owner answers marked, which
+// `split_records` reads while the functions of `mir` change.
+export fn record_info(mir MirModule) MirModule {
+	var info = MirModule(
+		funcs: [],
+		structs: mir.structs.clone(),
+		enums: mir.enums.clone(),
+		result_oks: mir.result_oks.clone(),
+		result_errs: mir.result_errs.clone(),
+		error_struct_ty: mir.error_struct_ty,
+		boxed_opts: mir.boxed_opts.clone(),
+	)
+	mark_owners(info)
+	return info
 }
