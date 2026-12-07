@@ -530,6 +530,23 @@ fn check_all_defaults(
 					if not is_gen and not uses_local {
 						cx.hir.structs[sid.to_int()].field_defaults[fi] = val
 					}
+
+					if not is_gen and uses_local {
+						while (
+							cx.hir.structs[
+								sid.to_int()
+							].field_local_defaults.length() <= fi
+						) {
+							(
+								cx
+								.hir
+								.structs[sid.to_int()]
+								.field_local_defaults
+								.append(HIR_NONE)
+							)
+						}
+						cx.hir.structs[sid.to_int()].field_local_defaults[fi] = val
+					}
 				}
 
 				_lid := cx.declare_local(fname, ft, true)

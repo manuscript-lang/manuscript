@@ -8392,7 +8392,14 @@ export fn lower_hir_with_own(
 		var ids = List[UInt32]()
 
 		for fi in 0..s.field_types.length() {
-			expr := if fi < s.field_defaults.length() { s.field_defaults[fi] } else { HIR_NONE }
+			closed := if fi < s.field_defaults.length() { s.field_defaults[fi] } else { HIR_NONE }
+			expr := if closed != HIR_NONE {
+				closed
+			} else if fi < s.field_local_defaults.length() {
+				s.field_local_defaults[fi]
+			} else {
+				HIR_NONE
+			}
 			var def_set = Set[UInt32]()
 			for k in 0..fi {
 				def_set.add((k + 1).to_uint32() or 0)

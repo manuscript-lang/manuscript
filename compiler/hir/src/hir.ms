@@ -158,6 +158,9 @@ export type HirStruct {
 	field_names List[String]
 	field_types List[UInt32]
 	field_defaults List[UInt32] = []
+	// Defaults that read earlier fields (local 0 is the record, fields follow). Callers
+	// rebuild these from the declaration; only the shape's default hooks use them.
+	field_local_defaults List[UInt32] = []
 	// Fields declared with a `&` type: they look at a value instead of owning one.
 	field_borrows List[Bool] = []
 	// Fields stored as a pointer to a caller slot (closure env var captures).
