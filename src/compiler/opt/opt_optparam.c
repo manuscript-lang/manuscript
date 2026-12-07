@@ -6,7 +6,7 @@
  *     b4(p): opt.is_some p / opt.get p        b4(flag, val): flag / val
  *
  * The merge of two constructors then looks like any other scalar merge, so `if o != none` style
- * code becomes flag tests the other passes already fold and if-convert. Only parameters whose
+ * code becomes flag tests the other passes already fold. Only parameters whose
  * every incoming value is a constructor, and whose every use is `opt.is_some` or `opt.get`, are
  * split. */
 

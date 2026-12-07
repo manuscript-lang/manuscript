@@ -77,11 +77,6 @@ typedef struct CpeFind {
   bool hit;
 } CpeFind;
 
-/* A field taken out of the dying type: the load, its copy, and the field. */
-typedef struct CpeTaken {
-  uint32_t get, copy, field;
-} CpeTaken;
-
 CpeUses cpe_operand_uses(MsArena *arena, const MirFunc *f);
 bool cpe_next_use(const CpeUses *u, MirValue v, uint32_t bi, uint32_t i, CpePos *out);
 CpeBlockUses cpe_block_uses(MsArena *arena, const MirBlockData *b);
@@ -107,6 +102,5 @@ bool cpe_borrow_local_copies(MsArena *arena, const MirModule *m, MirFunc *f);
 bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f);
 bool cpe_unbox_dead_options(MsArena *arena, MirModule *m, MirFunc *f);
 bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f);
-bool cpe_take_type_fields(MsArena *arena, MirModule *m, MirFunc *f);
 
 #endif

@@ -472,19 +472,3 @@ static bool copyelim_step(MirModule *view, MirFunc *f, void *context) {
 bool opt_copyelim(MirModule *m) {
   return opt_for_each_func(m, copyelim_step, NULL);
 }
-
-bool opt_copyelim_takes(MirModule *m) {
-  bool changed = false;
-  for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
-    for (;;) {
-      MsArena arena = ms_arena_new();
-      const bool took = cpe_take_type_fields(&arena, m, &m->funcs.ptr[fi]);
-      ms_arena_free(&arena);
-      if (!took) {
-        break;
-      }
-      changed = true;
-    }
-  }
-  return changed;
-}

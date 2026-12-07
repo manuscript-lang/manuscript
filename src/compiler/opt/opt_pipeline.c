@@ -19,10 +19,10 @@
 
 /* The per-function passes, in the order a round runs them. A pass runs again in a later round only when a pass that
  * can give it new work changed the function since it last ran. `simplify` is the cleanup that consumes every other
- * pass's output. `range` and `twins` found nothing on a second run in any of 480 programs (the benchmark suite, the
+ * pass's output. `range` found nothing on a second run in any of 480 programs (the benchmark suite, the
  * yaml library, fixtures): the second and third `range` runs were a quarter of the per-function time. The rest go
  * again after `simplify` changed the function. */
-typedef enum FuncPass { FP_OPTPARAM, FP_SIMPLIFY, FP_COPYELIM, FP_RANGE, FP_IFCONV, FP_TWINS, FP_COUNT } FuncPass;
+typedef enum FuncPass { FP_OPTPARAM, FP_SIMPLIFY, FP_COPYELIM, FP_RANGE, FP_COUNT } FuncPass;
 
 #define FP_BIT(p) (1u << (p))
 #define FP_ALL (FP_BIT(FP_COUNT) - 1u)
@@ -32,12 +32,10 @@ static const uint32_t func_pass_enabled_by[FP_COUNT] = {
     [FP_SIMPLIFY] = FP_ALL & ~FP_BIT(FP_SIMPLIFY),
     [FP_COPYELIM] = FP_BIT(FP_SIMPLIFY),
     [FP_RANGE] = 0,
-    [FP_IFCONV] = FP_BIT(FP_SIMPLIFY) | FP_BIT(FP_RANGE),
-    [FP_TWINS] = 0,
 };
 
 static bool run_func_pass(MirModule *m, MirFunc *f, FuncPass pass) {
-  static const char *const names[FP_COUNT] = {"optparam", "simplify", "copyelim", "range", "ifconv", "twins"};
+  static const char *const names[FP_COUNT] = {"optparam", "simplify", "copyelim", "range"};
   if (opt_pass_off(names[pass])) {
     return false;
   }
@@ -46,8 +44,6 @@ static bool run_func_pass(MirModule *m, MirFunc *f, FuncPass pass) {
   case FP_SIMPLIFY: return opt_simplify_func(m, f);
   case FP_COPYELIM: return opt_copyelim_func(m, f);
   case FP_RANGE: return opt_range_func(m, f);
-  case FP_IFCONV: return opt_ifconv_func(m, f);
-  case FP_TWINS: return opt_twins_func(m, f);
   case FP_COUNT: break;
   }
   return false;
@@ -149,9 +145,7 @@ static const OptStep late_steps[] = {
     STEP(opt_copyelim), /* drops hoisted into the same block as their clone (e.g. after fusion) can now be elided */
     STEP(opt_exit_drops),
     STEP(opt_unwind_pairs),
-    STEP(opt_thread),
     STEP(opt_bytetake),
-    STEP(opt_copyelim_takes),
     STEP(opt_simplify),
     STEP(fastpaths_step), /* with no cleanup: LLVM cleans the expansion, and the passes above never walk it */
     STEP(opt_unwind_tails), /* after the passes that inline an exit's closing work into each branch; LLVM cleans up the forwarding blocks it leaves */

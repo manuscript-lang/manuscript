@@ -261,7 +261,7 @@ static bool rg_step_of(const RgFa *fa, MirValue a, MirValue p, int64_t *out) {
   if (i->op != MOP_Select) {
     return false;
   }
-  /* A conditional step (`if c { p += k }` after if-conversion) steps by `k` or not at all. */
+  /* A conditional step (`if c { p += k }` once lowering has built a select) steps by `k` or not at all. */
   int64_t x = 0, y = 0;
   if ((i->args[1] != p && !rg_step_of(fa, i->args[1], p, &x)) ||
     (i->args[2] != p && !rg_step_of(fa, i->args[2], p, &y))) {

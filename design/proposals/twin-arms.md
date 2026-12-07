@@ -8,7 +8,7 @@
 
 ## Status
 
-Implemented, 2026-11-23.
+Implemented, 2026-11-23. Removed, 2026-12-07: with the pass off no program in the benchmark suite, `bench/perf`, or ms1's own build changed by more than 1.2% in instruction count, in either direction, and the merge-sort shape that motivated it built the same binary without it. See [c-compiler-line-budgets](c-compiler-line-budgets.md).
 
 ## Problem
 
