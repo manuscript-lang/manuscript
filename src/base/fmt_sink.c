@@ -1,56 +1,6 @@
 /* base/fmt_sink.c: the output sink and the decimal digit writer behind every number formatter. */
 #include "base/fmt_sink.h"
 
-MsFmtSink ms_fmt_sink_new(uint8_t *out, size_t capacity) {
-  return (MsFmtSink){.buffer = ms_span_mut_of(out, capacity), .length = 0, .overflowed = false};
-}
-
-void ms_fmt_sink_put(MsFmtSink *sink, MsSpan bytes) {
-  if (sink->overflowed) {
-    return;
-  }
-  MsSpanMut room = {0};
-  if (!ms_span_mut_slice(sink->buffer, sink->length, sink->buffer.len, &room) || !ms_span_copy(room, bytes)) {
-    sink->overflowed = true;
-    return;
-  }
-  sink->length += bytes.len; /* the copy fit, so this stays within buffer.len */
-}
-
-void ms_fmt_sink_put_byte(MsFmtSink *sink, uint8_t byte) {
-  if (sink->overflowed || sink->length >= sink->buffer.len) {
-    sink->overflowed = true;
-    return;
-  }
-  sink->buffer.ptr[sink->length] = byte;
-  sink->length++;
-}
-
-void ms_fmt_sink_put_text(MsFmtSink *sink, const char *text) {
-  ms_fmt_sink_put(sink, ms_span_of_text(text));
-}
-
-void ms_fmt_sink_put_zeros(MsFmtSink *sink, size_t count) {
-  if (sink->overflowed || count > sink->buffer.len - sink->length) {
-    sink->overflowed = true;
-    return;
-  }
-  if (count != 0) {
-    __builtin_memset(sink->buffer.ptr + sink->length, '0', count);
-    sink->length += count;
-  }
-}
-
-/* Reports the sink as the entry points do: true with the length written, or false when anything overflowed.
- */
-MS_NODISCARD bool ms_fmt_sink_finish(const MsFmtSink *sink, size_t *length) {
-  if (sink->overflowed) {
-    return false;
-  }
-  *length = sink->length;
-  return true;
-}
-
 /* ---- decimal digits ---- */
 
 #define MS_U64_DIGITS 20
@@ -97,6 +47,54 @@ size_t ms_fmt_decimal_length(uint64_t value) {
   return estimate + (nonzero >= powers_of_ten[estimate] ? 1 : 0);
 }
 
+static inline void write_pair(uint8_t *dst, uint32_t value) {
+  __builtin_memcpy(dst, &decimal_pairs[(size_t)value * 2], 2);
+}
+
+/* Writes 8 zero-padded decimal digits for `value` (< 10^8) using 32-bit arithmetic. */
+static inline void write_8_digits(uint8_t *dst, uint32_t value) {
+  const uint32_t hi = value / 10000u;
+  const uint32_t lo = value - hi * 10000u;
+  const uint32_t h1 = hi / 100u;
+  const uint32_t h2 = hi - h1 * 100u;
+  const uint32_t l1 = lo / 100u;
+  const uint32_t l2 = lo - l1 * 100u;
+  write_pair(dst, h1);
+  write_pair(dst + 2, h2);
+  write_pair(dst + 4, l1);
+  write_pair(dst + 6, l2);
+}
+
+/* Writes `value` (< 10^8) from the end into `dst` with exact known length `pos` (1..=8), using 32-bit math. */
+static inline void write_u32_backwards(uint8_t *dst, size_t pos, uint32_t value) {
+  while (value >= 100u) {
+    const uint32_t q = value / 100u;
+    const uint32_t r = value - q * 100u;
+    value = q;
+    pos -= 2;
+    write_pair(dst + pos, r);
+  }
+  if (value >= 10u) {
+    write_pair(dst, value);
+  } else {
+    dst[0] = (uint8_t)('0' + value);
+  }
+}
+
+size_t ms_fmt_write_decimal_unchecked(uint8_t *dst, uint64_t value) {
+  const size_t length = ms_fmt_decimal_length(value);
+  size_t pos = length;
+  while (value >= UINT64_C(100000000)) {
+    const uint64_t q = value / UINT64_C(100000000);
+    const uint32_t r = (uint32_t)(value - q * UINT64_C(100000000));
+    value = q;
+    pos -= 8;
+    write_8_digits(dst + pos, r);
+  }
+  write_u32_backwards(dst, pos, (uint32_t)value);
+  return length;
+}
+
 /* Writes the decimal digits of `value` at the start of `room`, two digits at a time from the end, and returns
  * how many. The length is checked against the room once; `position` then stays inside it because it starts at
  * the digit count and each step removes the digits it writes. */
@@ -105,21 +103,15 @@ MS_NODISCARD bool ms_fmt_write_decimal(MsSpanMut room, uint64_t value, size_t *w
   if (room.ptr == NULL || length > room.len) {
     return false;
   }
-  size_t position = length;
-  while (value >= 100) {
-    const size_t pair = (size_t)(value % 100) * 2;
-    value /= 100;
-    position -= 2;
-    room.ptr[position] = (uint8_t)decimal_pairs[pair];
-    room.ptr[position + 1] = (uint8_t)decimal_pairs[pair + 1];
+  size_t pos = length;
+  while (value >= UINT64_C(100000000)) {
+    const uint64_t q = value / UINT64_C(100000000);
+    const uint32_t r = (uint32_t)(value - q * UINT64_C(100000000));
+    value = q;
+    pos -= 8;
+    write_8_digits(room.ptr + pos, r);
   }
-  if (value >= 10) {
-    const size_t pair = (size_t)value * 2;
-    room.ptr[0] = (uint8_t)decimal_pairs[pair];
-    room.ptr[1] = (uint8_t)decimal_pairs[pair + 1];
-  } else {
-    room.ptr[0] = (uint8_t)('0' + value);
-  }
+  write_u32_backwards(room.ptr, pos, (uint32_t)value);
   *written = length;
   return true;
 }
