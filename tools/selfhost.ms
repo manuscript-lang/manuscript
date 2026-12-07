@@ -116,8 +116,9 @@ fn unpack_current(root String) Bool {
 	return true
 }
 
-// Builds the compiler sources in `root`'s `tools/ms1/cli` with `compiler` into `output`.
-// The C shims are linked in because ms1 calls LLVM and Cranelift through them.
+// Builds the compiler sources in `root`'s `tools/ms1/cli` with `compiler` into
+// `output`. The C shims are linked in because ms1 calls LLVM and Cranelift through
+// them.
 fn build_with(root, compiler, output String) Int {
 	return run_program(
 		compiler,
@@ -136,9 +137,9 @@ fn build_with(root, compiler, output String) Int {
 	)
 }
 
-// Unpacks the distribution archive and builds ms1 with its C `ms` into PREFIX/bin, beside
-// the runtime, LLVM, Cranelift and lld it links programs with. Returns the path of ms1,
-// or an empty string after saying why it could not.
+// Unpacks the distribution archive and builds ms1 with its C `ms` into PREFIX/bin,
+// beside the runtime, LLVM, Cranelift and lld it links programs with. Returns the path
+// of ms1, or an empty string after saying why it could not.
 export fn build_ms1(root String) String {
 	if not unpack_current(root) { return "" }
 

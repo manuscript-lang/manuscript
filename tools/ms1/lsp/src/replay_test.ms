@@ -12,7 +12,9 @@ import (
 // The recorded sessions of tests/lsp this server replays exactly. Add a case here as
 // the server learns it.
 // `ms test` runs in the package directory; the cases are two levels up.
-fn cases_root() String => canonicalize(working_directory().get() + "/../../../tests/lsp").get()
+fn cases_root() String => canonicalize(
+	working_directory().get() + "/../../../tests/lsp"
+).get()
 
 PASSING List[String] := [
 	"double_initialize", "outline", "navigate", "hover_declarations"

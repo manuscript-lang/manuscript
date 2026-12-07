@@ -702,8 +702,8 @@ export fn link_object_files(
 	)
 }
 
-// Backwards-compatible wrapper called by `tools/ms1/cli/src/main.ms`. `extra_libs` holds
-// the files to link, plus the `--static` marker that chooses musl.
+// Backwards-compatible wrapper called by `tools/ms1/cli/src/main.ms`. `extra_libs`
+// holds the files to link, plus the `--static` marker that chooses musl.
 export fn link_objects(
 	obj Bytes,
 	output,

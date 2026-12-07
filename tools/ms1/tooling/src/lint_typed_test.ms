@@ -62,7 +62,9 @@ test "rewrites length comparisons to is_empty" {
 }
 
 test "reports a two-arm match of a nullable or a Result where the C lint does" {
-	path := canonicalize("../../../tests/commands/check/lint-two-arm-match/input/main.ms")?
+	path := canonicalize(
+		"../../../tests/commands/check/lint-two-arm-match/input/main.ms"
+	)?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
 	meta := type_meta(hir)
@@ -134,7 +136,9 @@ test "reports a function that calls itself on every path where the C lint does" 
 }
 
 test "reports a capitalized match binding that names a type or case where the C lint does" {
-	path := canonicalize("../../../tests/commands/check/lint-payload-shadow/input/main.ms")?
+	path := canonicalize(
+		"../../../tests/commands/check/lint-payload-shadow/input/main.ms"
+	)?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
 	meta := type_meta(hir)
