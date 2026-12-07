@@ -489,6 +489,11 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       flag(pass, ms_facts_ref(pass->facts, expr->u.bin.left->id), MS_CLOSER_MOVED);
     }
   }
+  if (expr->kind == MS_E_CALL && expr->u.call.callee->kind == MS_E_MEMBER && expr->u.call.args.len == 0 &&
+      expr->u.call.callee->u.member.left->kind == MS_E_NAME && is_last_read(pass, expr->u.call.callee->u.member.left) &&
+      ms_own_native_get(pass->program, pass->facts, expr) == MS_NATIVE_GET_PAYLOAD) { /* `r.get()` at the last read of `r` may take the payload out of it: a `var` then moves */
+    flag(pass, ms_facts_ref(pass->facts, expr->u.call.callee->u.member.left->id), MS_CLOSER_MOVED);
+  }
   if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY && expr->u.bin.left->kind == MS_E_NAME &&
       ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE) { /* `r?` moves the payload out of the Result `r` */
     flag(pass, ms_facts_ref(pass->facts, expr->u.bin.left->id), MS_CLOSER_PARTIAL);
