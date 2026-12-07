@@ -142,6 +142,9 @@ static bool already_in_order(const MirBlock *order, uint32_t count, size_t block
 }
 
 void mir_func_compact_blocks(MirFunc *func) {
+  if (func->blocks.len <= 1) {
+    return;
+  }
   MsArena arena = ms_arena_new();
   MirBlock *order = NULL;
   const uint32_t count = mir_rpo(&arena, func, &order);
@@ -149,14 +152,12 @@ void mir_func_compact_blocks(MirFunc *func) {
     ms_arena_free(&arena);
     return;
   }
-  MirBlock *map = MS_ARENA_NEW_ARRAY(&arena, MirBlock, func->blocks.len + 1);
-  for (size_t index = 0; index < func->blocks.len; index++) {
-    map[index] = MIR_NONE;
-  }
+  MirBlock *map = MS_ARENA_NEW_ARRAY_UNINIT(&arena, MirBlock, func->blocks.len + 1);
+  __builtin_memset(map, 0xFF, func->blocks.len * sizeof *map);
   for (uint32_t index = 0; index < count; index++) {
     map[order[index]] = index;
   }
-  MirBlockData *moved = MS_ARENA_NEW_ARRAY(&arena, MirBlockData, (size_t)count + 1);
+  MirBlockData *moved = MS_ARENA_NEW_ARRAY_UNINIT(&arena, MirBlockData, (size_t)count + 1);
   for (uint32_t index = 0; index < count; index++) {
     moved[index] = func->blocks.ptr[order[index]];
     for (uint32_t target = 0; target < mir_term_ntargets(&moved[index].term); target++) {
