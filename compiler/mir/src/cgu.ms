@@ -420,6 +420,25 @@ fn canon_ty_rec(module MirModule, ty UInt32, var visit_s, visit_e Set[Int]) Stri
 			)
 		}
 
+		// An interface is its method signatures: `Sink[Int]` and `Sink[String]` have no
+		// fields and share a label, so only their methods tell them apart.
+		for mid in st.iface_methods {
+			mf := module.funcs[mid.to_int()]
+			sep := mf.name.last_index_of("__") or -1
+			stem := if sep >= 0 {
+				mf.name.slice(sep + 2, mf.name.length())
+			} else {
+				mf.name.clone()
+			}
+			var sig = List[String]()
+			for pi in 1..mf.param_count.to_int() {
+				sig.append(canon_ty_rec(module, mf.local_types[pi], visit_s, visit_e))
+			}
+
+			ret := canon_ty_rec(module, mf.ret_type, visit_s, visit_e)
+			parts.append(f"m:{stem}({sig.join(",")}){ret}")
+		}
+
 		parts.append(if st.eq_hook_fn != 0 { "eq1" } else { "eq0" })
 		parts.append(if st.hash_hook_fn != 0 { "ha1" } else { "ha0" })
 		parts.append(if st.text_hook_fn != 0 { "tx1" } else { "tx0" })
@@ -546,10 +565,53 @@ export fn cgu_type_desc_sym(module MirModule, plan MirCguPlan, ty UInt32) String
 
 export fn cgu_is_runtime_desc_sym(sym String) Bool => sym.starts_with("msrt_desc_")
 
+// Names the functions a vtable's thunks call. Two instances of one generic type can
+// share their fields and interface and still run different method bodies, so the vtable
+// of each is told apart by the symbols of its methods.
+fn vtable_target_syms(module MirModule, plan MirCguPlan, cty, isid UInt32) String {
+	var owner = ""
+
+	if cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE {
+		owner = module.structs[(cty - MIR_TY_STRUCT_BASE).to_int()].name.clone()
+	} else if cty >= MIR_TY_ENUM_BASE and cty < MIR_TY_LIST_BASE {
+		owner = module.enums[(cty - MIR_TY_ENUM_BASE).to_int()].name.clone()
+	}
+
+	iface := module.structs[isid.to_int()]
+	var syms = List[String]()
+
+	for mi in 0..iface.iface_methods.length() {
+		built := module.vtable_thunks.get(f"{cty}.{isid}.{mi}")
+		mf := module.funcs[iface.iface_methods[mi].to_int()]
+		sep := mf.name.last_index_of("__") or -1
+		stem := if sep >= 0 {
+			mf.name.slice(sep + 2, mf.name.length())
+		} else {
+			mf.name.clone()
+		}
+		var target = -1
+
+		if built != null {
+			target = built.to_int()
+		} else {
+			bi := plan.fn_name_to_idx.get(f"__iface_bi_{cty}_{isid}_{mi}")
+			ci := plan.fn_name_to_idx.get(f"{owner}__{stem}")
+			target = bi or ci or -1
+		}
+
+		if target >= 0 and target < plan.fn_symbols.length() {
+			syms.append(plan.fn_symbols[target].clone())
+		}
+	}
+
+	return syms.join(",")
+}
+
 export fn cgu_vtable_sym(module MirModule, plan MirCguPlan, cty, isid UInt32) String {
 	c_key := cgu_type_key(module, plan, cty)
 	i_key := cgu_type_key(module, plan, MIR_TY_STRUCT_BASE + isid)
-	return f"ms_vt_{hash16(f"{c_key}::{i_key}")}"
+	targets := vtable_target_syms(module, plan, cty, isid)
+	return f"ms_vt_{hash16(f"{c_key}::{i_key}::{targets}")}"
 }
 
 export fn cgu_shape_sym(module MirModule, plan MirCguPlan, st UInt32) String {
