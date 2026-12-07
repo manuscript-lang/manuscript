@@ -52,7 +52,10 @@ fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
 	}
 	if (
 		flow.item_after[local] >= 0
-		and flow.temp_items.contains(local.to_uint32() or 0)
+		and (
+			flow.temp_items.contains(local.to_uint32() or 0)
+			or facts.alias[local].to_int() != local
+		)
 	) {
 		return false
 	}
