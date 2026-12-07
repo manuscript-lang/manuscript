@@ -36,6 +36,7 @@ import (
 	TY_ANY,
 	TY_BOOL,
 	TY_BYTES,
+	TY_BYTES_BUILDER,
 	TY_ERROR,
 	TY_FLOAT32,
 	TY_FLOAT64,
@@ -551,6 +552,8 @@ fn builtin_has_method(cx Checker, actual UInt32, mname String) Bool {
 		"Set"
 	} else if actual == TY_BYTES {
 		"Bytes"
+	} else if actual == TY_BYTES_BUILDER {
+		"BytesBuilder"
 	} else if actual == TY_STRING {
 		"String"
 	} else {

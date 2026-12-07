@@ -32,13 +32,13 @@ import (
 	is_intrinsic_name, is_prelude_type_name from "./resolve_prelude.ms",
 	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
-	TY_BYTES,
 	TY_ERROR,
 	TY_INT,
 	TY_STRING,
 	TY_VOID,
 	enum_idx,
 	fn_ty_idx,
+	is_bytes_repr,
 	is_enum_ty,
 	is_fn_ty,
 	is_list_ty,
@@ -430,7 +430,7 @@ fn crosses_element(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 		is_numeric_type(ty)
 		or ty == TY_BOOL
 		or ty == TY_STRING
-		or ty == TY_BYTES
+		or is_bytes_repr(ty)
 		or is_c_pointer(cx, ty)
 		or is_user_extern(cx, graph, ty)
 	)

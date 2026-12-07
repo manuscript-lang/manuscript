@@ -60,8 +60,8 @@ import (
 	HirFunc,
 	HirModule from "@hir/hir.ms",
 	declared_name from "@hir/type_show.ms",
-	TY_BYTES,
 	TY_STRING,
+	is_bytes_repr,
 	is_fn_ty,
 	is_list_ty,
 	is_map_ty,
@@ -1880,7 +1880,7 @@ export fn check_moves(
 					)
 					and not (
 						hir.tag(event.node) != HK_CLOSURE
-						and hir.ty(event.node) == TY_BYTES
+						and is_bytes_repr(hir.ty(event.node))
 					)
 					and not (
 						hir.tag(event.node) == HK_CLOSURE

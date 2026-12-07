@@ -23,7 +23,6 @@ import (
 	result_has_out_slot,
 	result_in_place from "@mir/described.ms",
 	MIR_TY_BOOL,
-	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -49,6 +48,7 @@ import (
 	MirFunc,
 	MirModule,
 	is_boxed_opt,
+	mir_is_bytes,
 	mir_is_result,
 	mir_result_err,
 	mir_result_ok from "@mir/mir.ms",
@@ -84,7 +84,7 @@ export fn is_scalar_ty(ty UInt32) Bool {
 	if (
 		ty == MIR_TY_VOID
 		or ty == MIR_TY_STRING
-		or ty == MIR_TY_BYTES
+		or mir_is_bytes(ty)
 		or ty == TY_ERROR_VAL
 		or ty >= MIR_TY_STRUCT_BASE
 	) {
@@ -305,7 +305,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 		or (
 			ty < MIR_TY_STRUCT_BASE
 			and ty != MIR_TY_STRING
-			and ty != MIR_TY_BYTES
+			and not mir_is_bytes(ty)
 			and ty != TY_ERROR_VAL
 		)
 	) {
@@ -314,7 +314,7 @@ export fn type_layout(module MirModule, ty UInt32) TypeLayout {
 	if ty == MIR_TY_STRING or ty == TY_ERROR_VAL {
 		return TypeLayout(16, 8, u32_list2(0, 8))
 	}
-	if ty == MIR_TY_BYTES or (ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE) {
+	if mir_is_bytes(ty) or (ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE) {
 		return TypeLayout(24, 8, u32_list3(0, 8, 16))
 	}
 

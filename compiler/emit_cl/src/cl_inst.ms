@@ -358,6 +358,7 @@ import (
 	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop,
+	mir_is_bytes,
 	mir_is_result from "@mir/mir.ms",
 	type_needs_drop from "@mir/needs_drop.ms",
 	is_json_tree from "@mir/shape_image.ms",
@@ -1172,7 +1173,7 @@ fn emit_str_bytes_op(
 }
 
 fn list_elem_ty(module MirModule, list_ty UInt32) UInt32 {
-	if list_ty == MIR_TY_BYTES { return MIR_TY_UINT8 }
+	if mir_is_bytes(list_ty) { return MIR_TY_UINT8 }
 
 	if list_ty >= MIR_TY_LIST_BASE and list_ty < MIR_TY_MAP_BASE {
 		idx := (list_ty - MIR_TY_LIST_BASE).to_int()
@@ -3993,7 +3994,7 @@ fn emit_cl_drop_slot(
 		return
 	}
 
-	if ty == MIR_TY_BYTES {
+	if mir_is_bytes(ty) {
 		fn_id := rt_declare(rt, "msrt_bytes_drop", [CL_I64], CL_NO_RET)
 		_r := ms_cl_call(b, fn_id, [slot], 0)
 		return

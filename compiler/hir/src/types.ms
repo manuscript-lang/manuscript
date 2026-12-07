@@ -22,6 +22,8 @@ export TY_ANY UInt32 := 17
 // The type of an expression that never returns, such as a call of `panic`; it fits
 // wherever a value is expected.
 export TY_NEVER UInt32 := 18
+// `BytesBuilder` has the representation of `Bytes` but its own name and methods.
+export TY_BYTES_BUILDER UInt32 := 19
 export TY_STRUCT_BASE UInt32 := 100
 export TY_ENUM_BASE UInt32 := 10000
 export TY_LIST_BASE UInt32 := 15000
@@ -100,11 +102,15 @@ export fn resolve_primitive_type(name String) UInt32 {
 	if name == "UInt64" { return TY_UINT64 }
 	if name == "Float32" { return TY_FLOAT32 }
 	if name == "Float" or name == "Float64" { return TY_FLOAT64 }
-	if name == "Bytes" or name == "BytesBuilder" { return TY_BYTES }
+	if name == "Bytes" { return TY_BYTES }
+	if name == "BytesBuilder" { return TY_BYTES_BUILDER }
 	if name == "Never" { return TY_NEVER }
 
 	return TY_ERROR
 }
+
+// Whether `ty` is stored as a runtime byte list: `Bytes` and `BytesBuilder`.
+export fn is_bytes_repr(ty UInt32) Bool => ty == TY_BYTES or ty == TY_BYTES_BUILDER
 
 export fn is_int_type(
 	ty UInt32
@@ -133,6 +139,7 @@ export fn type_display(ty UInt32) String {
 	if ty == TY_FLOAT32 { return "Float32" }
 	if ty == TY_FLOAT64 { return "Float" }
 	if ty == TY_BYTES { return "Bytes" }
+	if ty == TY_BYTES_BUILDER { return "BytesBuilder" }
 	if ty == TY_ERROR_VAL { return "Error" }
 	if ty == TY_NULL { return "null" }
 	if ty == TY_ANY { return "Any" }
@@ -154,7 +161,7 @@ export fn type_pool_new() TypePool {
 	prims := [
 		"<error>", "Void", "Bool", "Int", "String", "Int8", "Int16", "Int32", "UInt8",
 		"UInt16", "UInt32", "UInt64", "Float32", "Float", "Bytes", "Error", "null",
-		"Any", "Never"
+		"Any", "Never", "BytesBuilder"
 	]
 
 	for name in prims {

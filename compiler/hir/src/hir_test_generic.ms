@@ -618,3 +618,15 @@ test "a binding in an inner block that reuses an outer name is reported" {
 	expect_true(msgs[0].starts_with("binding x shadows an outer binding"))?
 	expect_true(msgs[1].starts_with("binding zs shadows an outer binding"))?
 }
+
+test "a BytesBuilder is its own type, named as such in a mismatch" {
+	hir := check_ast(parse(0, """
+		fn demo() Int {
+			var out = BytesBuilder()
+			n Int := out
+			return n
+		}
+	"""))
+	expect_equal(hir.diags.length(), 1)?
+	expect_true(hir.diags[0].message.contains("BytesBuilder"))?
+}
