@@ -38,16 +38,19 @@ uint8_t ms_net_tls_serve(MsNetCore *core, int64_t timeout_ns, MsString *err);
 /* Upgrades the connection behind `handle` and returns another handle on it (the caller drops the old one). A failed or
  * timed out handshake closes the connection. */
 /* ms-sig: msstd_net_connection_start_tls(handle c: *const ObjCell<ConnH>, opts: *const TlsOptionsWire, has_timeout: HasRaw, timeout: i64, out: *mut *mut ObjCell<ConnH>, err: ErrSlot) -> u8 */
+/* ms-sig: msstd_net_connection_start_tls(handle c: *const ObjCell<ConnH>, opts: *const TlsOptionsWire, has_timeout: HasRaw, timeout: i64, out: *mut *mut ObjCell<ConnH>, err: ErrSlot) -> u8 */
 uint8_t msstd_net_connection_start_tls(const MsObj *handle, const MsTlsOptions *options, uint8_t has_timeout,
                                        int64_t timeout, MsObj **out, MsString *err);
 /* ms-sig: msstd_net_connection_accept_tls(handle c: *const ObjCell<ConnH>, opts: *const TlsOptionsWire, has_timeout: HasRaw, timeout: i64, out: *mut *mut ObjCell<ConnH>, err: ErrSlot) -> u8 */
+/* ms-sig: msstd_net_connection_accept_tls(handle c: *const ObjCell<ConnH>, opts: *const TlsOptionsWire, has_timeout: HasRaw, timeout: i64, out: *mut *mut ObjCell<ConnH>, err: ErrSlot) -> u8 */
 uint8_t msstd_net_connection_accept_tls(const MsObj *handle, const MsTlsOptions *options, uint8_t has_timeout,
                                         int64_t timeout, MsObj **out, MsString *err);
-/* ms-sig: msstd_net_connection_tls_info(handle c: *const ObjCell<ConnH>, out: *mut TlsInfoWire) -> u8 */
 uint8_t msstd_net_connection_tls_info(const MsObj *handle, MsTlsInfo *out);
+/* ms-sig: msstd_net_network_connect_tls_config(handle net: *const ObjCell<NetH>, address: *const StrVal, opts: *const TlsOptionsWire, has_timeout: HasRaw, timeout: i64, out: *mut *mut ObjCell<ConnH>, err: ErrSlot) -> u8 */
 /* ms-sig: msstd_net_network_connect_tls_config(handle net: *const ObjCell<NetH>, address: *const StrVal, opts: *const TlsOptionsWire, has_timeout: HasRaw, timeout: i64, out: *mut *mut ObjCell<ConnH>, err: ErrSlot) -> u8 */
 uint8_t msstd_net_network_connect_tls_config(const MsObj *net, const MsString *address, const MsTlsOptions *options,
                                              uint8_t has_timeout, int64_t timeout, MsObj **out, MsString *err);
+/* ms-sig: msstd_net_network_listen_tls(handle net: *const ObjCell<NetH>, address: *const StrVal, opts: *const TlsOptionsWire, has_timeout: HasRaw, timeout: i64, out: *mut *mut ObjCell<ListenerH>, err: ErrSlot) -> u8 */
 /* ms-sig: msstd_net_network_listen_tls(handle net: *const ObjCell<NetH>, address: *const StrVal, opts: *const TlsOptionsWire, has_timeout: HasRaw, timeout: i64, out: *mut *mut ObjCell<ListenerH>, err: ErrSlot) -> u8 */
 uint8_t msstd_net_network_listen_tls(const MsObj *net, const MsString *address, const MsTlsOptions *options,
                                      uint8_t has_timeout, int64_t timeout, MsObj **out, MsString *err);

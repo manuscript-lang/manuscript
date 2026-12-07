@@ -14,7 +14,6 @@ uint8_t msstd_process_change_directory(const MsString *path, MsString *err);
 uint8_t msstd_process_environment_map(MsMap *out, MsString *err);
 uint8_t msstd_process_set_environment(const MsString *name, uint8_t has_value, const MsString *value,
                                       MsString *err);
-/* ms-sig: msstd_process_environment_is_set(name: *const StrVal) -> u8 */
 uint8_t msstd_process_environment_is_set(const MsString *name);
 
 #endif

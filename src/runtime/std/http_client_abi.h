@@ -44,6 +44,9 @@ MsObj *msstd_http_client_share(const MsObj *c);
 /* ms-sig: msstd_http_client_request_bytes(handle c: *const ObjCell<ClientH>, method: *const StrVal, address:
  * *const StrVal, handle headers: *const ObjCell<HeadersH>, body: *const VecVal, has_max: HasRaw, max: i64,
  * has_timeout: HasRaw, timeout: i64, out: *mut *mut ObjCell<BodyH>, err: ErrSlot) -> u8 */
+/* ms-sig: msstd_http_client_request_bytes(handle c: *const ObjCell<ClientH>, method: *const StrVal, address:
+ * *const StrVal, handle headers: *const ObjCell<HeadersH>, body: *const VecVal, has_max: HasRaw, max: i64,
+ * has_timeout: HasRaw, timeout: i64, out: *mut *mut ObjCell<BodyH>, err: ErrSlot) -> u8 */
 uint8_t msstd_http_client_request_bytes(const MsObj *c, const MsString *method, const MsString *address,
                                         const MsObj *headers, const MsBytes *body, uint8_t has_max,
                                         int64_t max, uint8_t has_timeout, int64_t timeout, MsObj **out,

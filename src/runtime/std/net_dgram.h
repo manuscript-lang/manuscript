@@ -17,13 +17,10 @@ uint8_t msstd_net_datagram_receive(const MsObj *handle, uint8_t has_max, int64_t
                                    int64_t timeout, MsDatagramWire *out, MsString *err);
 uint8_t msstd_net_datagram_send_bytes(const MsObj *handle, const MsBytes *data, const MsString *address,
                                       uint8_t has_timeout, int64_t timeout, MsString *err);
-/* ms-sig: msstd_net_datagram_address(handle sock: *const ObjCell<DgramH>, out: *mut StrVal) */
 void msstd_net_datagram_address(const MsObj *handle, MsString *out);
 /* ms-sig: msstd_net_datagram_close(handle sock: *const ObjCell<DgramH>) */
 void msstd_net_datagram_close(const MsObj *handle);
-/* ms-sig: msstd_net_datagram_close_if_last(handle sock: *const ObjCell<DgramH>) */
 void msstd_net_datagram_close_if_last(const MsObj *handle);
-/* ms-sig: msstd_net_datagram_share(handle sock: *const ObjCell<DgramH>) -> *mut ObjCell<DgramH> @end */
 MsObj *msstd_net_datagram_share(const MsObj *handle);
 
 #endif

@@ -53,7 +53,6 @@ typedef struct MsFsEntry {
  * and msstd_fs_release must follow. */
 uint8_t msstd_fs_admit(int64_t bytes);
 /* Returns a permit from msstd_fs_admit. */
-/* ms-sig: msstd_fs_release() */
 void msstd_fs_release(void);
 
 uint8_t msstd_fs_access(const MsString *path, int64_t mode, MsString *err);
@@ -79,7 +78,6 @@ uint8_t msstd_fs_set_times(const MsString *path, const MsFsTimestamp *accessed, 
 uint8_t msstd_fs_stat(const MsString *path, uint8_t follow, MsFsInfo *out, MsString *err);
 uint8_t msstd_fs_stat_filesystem(const MsString *path, MsFsFilesystem *out, MsString *err);
 uint8_t msstd_fs_temporary_directory(const MsString *pattern, MsString *out, MsString *err);
-/* ms-sig: msstd_fs_temporary_root(out: *mut StrVal) */
 void msstd_fs_temporary_root(MsString *out);
 uint8_t msstd_fs_truncate(const MsString *path, int64_t size, MsString *err);
 /* Writes bytes to a file (`replace` truncates, otherwise the file must not exist). */
@@ -89,12 +87,9 @@ uint8_t msstd_fs_write_file(const MsString *path, const MsBytes *data, uint8_t r
 uint8_t msstd_fs_directory_open(const MsString *path, MsObj **out, MsString *err);
 /* The next entry in native order; MS_STATUS_NONE at the end. */
 uint8_t msstd_fs_directory_read(MsObj *handle, MsFsEntry *out, MsString *err);
-/* ms-sig: msstd_fs_directory_close(handle h: *mut ObjCell<Directory>) */
 void msstd_fs_directory_close(MsObj *handle);
-/* ms-sig: msstd_fs_directory_path(handle h: *const ObjCell<Directory>, out: *mut StrVal) */
 void msstd_fs_directory_path(const MsObj *handle, MsString *out);
 uint8_t msstd_fs_temporary_open(const MsString *prefix, MsObj **out, MsString *err);
-/* ms-sig: msstd_fs_temporary_path(handle h: *const ObjCell<Temporary>, out: *mut StrVal) */
 void msstd_fs_temporary_path(const MsObj *handle, MsString *out);
 /* Removes the tree; a failure carries its text in `err`. */
 uint8_t msstd_fs_temporary_close(MsObj *handle, MsString *err);
@@ -139,6 +134,7 @@ typedef struct MsFsPathEntry {
 /* The sorted matches of `patterns` under `path` that `exclude` and the filter (null, or a closure over (path, name,
  * directory, symlink)) do not leave out. */
 /* ms-sig: msstd_fs_glob_entries(path: *const StrVal, patterns: *const VecVal, exclude: *const VecVal, follow_links: u8, has_max_entries: HasRaw, max_entries: i64, has_max_results: HasRaw, max_results: i64, filter: *mut Closure, out: *mut VecVal, err: ErrSlot) -> u8 */
+/* ms-sig: msstd_fs_glob_entries(path: *const StrVal, patterns: *const VecVal, exclude: *const VecVal, follow_links: u8, has_max_entries: HasRaw, max_entries: i64, has_max_results: HasRaw, max_results: i64, filter: *mut Closure, out: *mut VecVal, err: ErrSlot) -> u8 */
 uint8_t msstd_fs_glob_entries(const MsString *path, const MsList *patterns, const MsList *exclude, uint8_t follow_links,
                               uint8_t has_max_entries, int64_t max_entries, uint8_t has_max_results,
                               int64_t max_results, MsObj *filter, MsList *out, MsString *err);
@@ -155,7 +151,6 @@ uint8_t msstd_fs_watch_native(const MsString *path, uint8_t recursive, uint8_t h
                               int64_t events, const MsString *overflow, MsObj **out, MsString *err);
 /* The next batch of events (a list of MsFsEvent), parking until there is one; MS_STATUS_NONE once a watched root is gone. */
 uint8_t msstd_fs_watch_next(MsObj *handle, MsList *out, MsString *err);
-/* ms-sig: msstd_fs_watch_close(handle h: *mut ObjCell<Watcher>) */
 void msstd_fs_watch_close(MsObj *handle);
 
 #endif

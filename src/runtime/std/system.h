@@ -39,19 +39,14 @@ typedef struct MsMetrics {
   int64_t available_parallelism;
 } MsMetrics;
 
-/* ms-sig: msstd_system_constants(out: *mut MapVal) */
 void msstd_system_constants(MsMap *out);
 uint8_t msstd_system_cpus(MsBytes *out, MsString *err);
-/* ms-sig: msstd_system_dev_null(out: *mut StrVal) */
 void msstd_system_dev_null(MsString *out);
-/* ms-sig: msstd_system_end_of_line(out: *mut StrVal) */
 void msstd_system_end_of_line(MsString *out);
-/* ms-sig: msstd_system_endianness(out: *mut StrVal) */
 void msstd_system_endianness(MsString *out);
 uint8_t msstd_system_get_priority(int64_t pid, int64_t *out, MsString *err);
 uint8_t msstd_system_home_directory(MsString *out, MsString *err);
 uint8_t msstd_system_hostname(MsString *out, MsString *err);
-/* ms-sig: msstd_system_info(out: *mut SystemInfoOut) */
 void msstd_system_info(MsSystemInfo *out);
 uint8_t msstd_system_machine(MsString *out, MsString *err);
 uint8_t msstd_system_metrics(MsMetrics *out, MsString *err);

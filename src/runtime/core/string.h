@@ -20,7 +20,6 @@ void msrt_string_concat(const MsString *a, const MsString *b, MsString *out);
 /* ms-sig: msrt_string_append(a: *const StrVal, b: *const StrVal, out: *mut StrVal)
  * */
 void msrt_string_append(const MsString *a, const MsString *b, MsString *out);
-/* ms-sig: msrt_string_reserve(s: *mut StrVal, bytes: i64) @end */
 void msrt_string_reserve(MsString *s, int64_t bytes);
 /* ms-sig: msrt_string_repeat(s: *const StrVal, count: i64, out: *mut StrVal) @end */
 void msrt_string_repeat(const MsString *s, int64_t count, MsString *out);
@@ -73,7 +72,6 @@ void msrt_string_lines(const MsString *s, MsList *out);
 void msrt_string_fields(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_scalar_values(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_scalar_values(const MsString *s, MsList *out);
-/* ms-sig: msrt_string_from_scalars(values: *const VecVal, out: *mut StrVal) -> u8 @end */
 uint8_t msrt_string_from_scalars(const MsList *values, MsString *out);
 /* ms-sig: msrt_string_to_bytes(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_to_bytes(const MsString *s, MsList *out);
@@ -84,8 +82,6 @@ void msrt_string_view_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_index_any(s: *const StrVal, set: *const StrVal, out: *mut i64) -> u8
  * @leaf @end */
 uint8_t msrt_string_index_any(const MsString *s, const MsString *set, int64_t *out);
-/* ms-sig: msrt_string_trim_chars(s: *const StrVal, set: *const StrVal, from_start: u8, from_end: u8, out:
- * *mut StrVal) @end */
 void msrt_string_trim_chars(const MsString *s, const MsString *set, uint8_t from_start, uint8_t from_end,
                             MsString *out);
 /* ms-sig: msrt_string_scalar_at(s: *const StrVal, offset: i64, has_default: HasRaw, default: i64) -> i64

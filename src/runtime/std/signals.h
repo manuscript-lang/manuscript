@@ -12,7 +12,6 @@
 uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_capacity, int64_t capacity, MsObj **out,
                                     MsString *err);
 uint8_t msstd_process_signal_next(MsObj *object, int64_t *out, MsString *err);
-/* ms-sig: msstd_process_signal_close(handle h: *mut ObjCell<Watcher>) */
 void msstd_process_signal_close(MsObj *object);
 
 #endif

@@ -22,9 +22,7 @@ void msrt_float_to_precision(double v, int64_t digits, MsString *out);
 void msrt_float_to_exponential(double v, int64_t digits, MsString *out);
 /* ms-sig: msrt_float_to_fixed(v: f64, digits: i64, out: *mut StrVal) @end */
 void msrt_float_to_fixed(double v, int64_t digits, MsString *out);
-/* ms-sig: msrt_numbers_parse_int(text: *const StrVal, radix: i64, out: *mut i64) -> u8 @end */
 uint8_t msrt_numbers_parse_int(const MsString *text, int64_t radix, int64_t *out);
-/* ms-sig: msrt_numbers_parse_float(text: *const StrVal, out: *mut f64) -> u8 @end */
 uint8_t msrt_numbers_parse_float(const MsString *text, double *out);
 /* ms-sig: msrt_string_parse_int(s: *const StrVal, out: *mut i64) -> u8 @end */
 uint8_t msrt_string_parse_int(const MsString *s, int64_t *out);
