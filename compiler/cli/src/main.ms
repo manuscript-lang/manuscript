@@ -146,7 +146,7 @@ import (
 	reachable_stubs from "@mir/stubs.ms",
 	verify_mir from "@mir/verify.ms",
 	prune_dead_funcs from "@opt/inline.ms",
-	grow_module_strings, optimize_mir from "@opt/opt.ms",
+	grow_module_strings, optimize_mir_in_place from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
@@ -235,14 +235,14 @@ fn compile_to_object(
 	mir.c_abi = host_c_abi()
 
 	if opt {
-		opt_res := optimize_mir(mir)
+		m_res := metrics()
+		opt_workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+		opt_res := optimize_mir_in_place(mir, opt_workers)
 
 		if opt_res.is_error() {
 			note(opt_res.err().message)
 			return 1
 		}
-
-		mir = opt_res.get()
 
 		_checked := insert_stack_checks(mir)
 	}
@@ -735,10 +735,10 @@ fn build_unit(
 	}
 
 	if not debug {
-		opt_res := optimize_mir(mir)
+		m_res := metrics()
+		opt_workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+		opt_res := optimize_mir_in_place(mir, opt_workers)
 		if opt_res.is_error() { return error(opt_res.err().clone()) }
-
-		mir = opt_res.get()
 	} else {
 		prune_dead_funcs(mir)
 		grow_module_strings(mir)

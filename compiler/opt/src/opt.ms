@@ -38,7 +38,7 @@ fn optimize_func_in_place(var f MirFunc, enums List[MirEnum]) Void {
 }
 
 fn optimize_batch(batch List[IndexedFunc], enums List[MirEnum]) List[IndexedFunc]! {
-	var out = List[IndexedFunc]()
+	var out = List[IndexedFunc](reserve: batch.length())
 
 	for item in batch {
 		var f = item.func.clone()
@@ -59,45 +59,57 @@ export fn grow_module_strings(var mir MirModule) Void {
 	}
 }
 
-export fn optimize_mir(mir MirModule) MirModule! {
+// Optimizes `mir` in place with up to `max_workers` parallel threads, avoiding
+// redundant module/function clones and pruning unreachable functions before running
+// per-function passes and inlining. If a worker fails and an error is returned, `mir`
+// is left in an indeterminate state and must be discarded by the caller.
+export fn optimize_mir_in_place(
+	var mir MirModule,
+	max_workers Int = OPT_MAX_WORKERS,
+) Void! {
+	prune_dead_funcs(mir)
+
 	work_indices := (0..mir.funcs.length()).filter(
 		i => not mir.funcs[i].is_extern and not mir.funcs[i].blocks.is_empty()
 	)
-	var out = List[MirFunc]()
+	var workers = max_workers
+	if workers < 1 { workers = 1 }
+	if workers > OPT_MAX_WORKERS { workers = OPT_MAX_WORKERS }
+	if workers > work_indices.length() { workers = work_indices.length() }
 
-	if work_indices.length() < OPT_MIN_PARALLEL {
-		out = mir.funcs.clone()
+	if workers <= 1 or work_indices.length() < OPT_MIN_PARALLEL {
 		for idx in work_indices {
-			optimize_func_in_place(out[idx], mir.enums)
+			optimize_func_in_place(mir.funcs[idx], mir.enums)
 		}
 	} else {
-		for i in 0..mir.funcs.length() {
-			if mir.funcs[i].is_extern or mir.funcs[i].blocks.is_empty() {
-				out.append(mir.funcs[i].clone())
-			} else {
-				out.append(mir_func_new("", false, 0, [], 0))
-			}
-		}
-
-		workers := if work_indices.length() < OPT_MAX_WORKERS {
-			work_indices.length()
-		} else {
-			OPT_MAX_WORKERS
-		}
 		var tasks = List[Promise[List[IndexedFunc]]]()
 
-		for w in 0..workers {
+		// Spawn `workers - 1` background batches (moving functions out of `mir.funcs`
+		// so worker threads clone and optimize in parallel) and run batch 0 in place
+		// on the calling thread with zero clones.
+		for w in 1..workers {
 			var batch = List[IndexedFunc]()
 			var k = w
 
 			while k < work_indices.length() {
 				fi := work_indices[k]
-				batch.append(IndexedFunc(fi, mir.funcs[fi].clone()))
+				moved := mir.funcs.replace(fi, mir_func_new("", false, 0, [], 0))
+				batch.append(IndexedFunc(fi, moved))
 				k += workers
 			}
 
+			if batch.is_empty() { continue }
+
 			enums_copy := mir.enums.clone()
 			tasks.append(promise(() => optimize_batch(batch, enums_copy)))
+		}
+
+		var local_k = 0
+
+		while local_k < work_indices.length() {
+			fi := work_indices[local_k]
+			optimize_func_in_place(mir.funcs[fi], mir.enums)
+			local_k += workers
 		}
 
 		for task in tasks {
@@ -105,39 +117,20 @@ export fn optimize_mir(mir MirModule) MirModule! {
 
 			for item in done {
 				idx := item.idx
-				out[idx] = item.func
+				mir.funcs[idx] = item.func
 			}
 		}
 	}
 
-	var mod = MirModule(
-		funcs: out,
-		structs: mir.structs.clone(),
-		uses_runtime: mir.uses_runtime,
-		enums: mir.enums.clone(),
-		list_elems: mir.list_elems.clone(),
-		map_keys: mir.map_keys.clone(),
-		map_vals: mir.map_vals.clone(),
-		promise_inners: mir.promise_inners.clone(),
-		result_oks: mir.result_oks.clone(),
-		result_errs: mir.result_errs.clone(),
-		error_struct_ty: mir.error_struct_ty,
-		native_failure_ty: mir.native_failure_ty,
-		described_natives: mir.described_natives.clone(),
-		vtable_thunks: mir.vtable_thunks.clone(),
-		source_files: mir.source_files.clone(),
-		source_line_starts: mir.source_line_starts.clone(),
-		parks: mir.parks.clone(),
-		boxed_opts: mir.boxed_opts.clone(),
-		owns_structs: mir.owns_structs.clone(),
-		owns_enums: mir.owns_enums.clone(),
-		fn_arg_is_word: mir.fn_arg_is_word.clone(),
-		fn_param_counts: mir.fn_param_counts.clone(),
-	)
-	add_iface_thunks(mod)
-	inline_module(mod)
-	specialize_int_sorts(mod)
-	drop_uninlined_thunks(mod)
-	prune_dead_funcs(mod)
-	return ok(mod)
+	add_iface_thunks(mir)
+	inline_module(mir)
+	specialize_int_sorts(mir)
+	drop_uninlined_thunks(mir)
+	prune_dead_funcs(mir)
+}
+
+export fn optimize_mir(mir MirModule) MirModule! {
+	var copy = mir.clone()
+	optimize_mir_in_place(copy)?
+	return ok(copy)
 }
