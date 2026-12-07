@@ -1117,6 +1117,13 @@ fn unwind_exit_after(f MirFunc, insts List[UInt32], term UInt32, ii Int) Int {
 	exit := f.extra[f.b[term.to_int()].to_int()].to_int()
 	if exit >= f.blocks.length() or not f.blocks[exit].leaves { return -1 }
 
+	// The fault path is an edge of its own into the exit and passes what the branch's
+	// edge does, so a value the access or the test defines is not there to pass.
+	for arg in edge_args_of(f, term, 0) {
+		for k in ii..insts.length() {
+			if insts[k] == arg { return -1 }
+		}
+	}
 	return exit
 }
 
@@ -3997,17 +4004,27 @@ fn note_edges(
 	var incoming List[List[List[String]]],
 ) Void {
 	targets := term_targets(f, term)
-
 	for e in 0..targets.length() {
-		t := targets[e].to_int()
-		args := edge_args_of(f, term, e)
+		note_edge(f, term, e, label, incoming)
+	}
+}
 
-		for k in 0..args.length() {
-			while incoming[t].length() <= k {
-				incoming[t].append(List[String]())
-			}
-			incoming[t][k].append(f"[ %v{args[k]}, %{label} ]")
+// Records what edge `e` of `term` passes when it is taken from the LLVM block `label`.
+fn note_edge(
+	f MirFunc,
+	term UInt32,
+	e Int,
+	label String,
+	var incoming List[List[List[String]]],
+) Void {
+	t := term_targets(f, term)[e].to_int()
+	args := edge_args_of(f, term, e)
+
+	for k in 0..args.length() {
+		while incoming[t].length() <= k {
+			incoming[t].append(List[String]())
 		}
+		incoming[t][k].append(f"[ %v{args[k]}, %{label} ]")
 	}
 }
 
@@ -4842,6 +4859,19 @@ fn emit_func_with_dbg(
 					next_is_unwind,
 					exit_block,
 				)
+
+				// A faulting access branches to the exit itself: an edge the exit's
+				// phis need to hear of, passing what the branch's edge would.
+				if (
+					module.uses_runtime
+					and exit_block >= 0
+					and (
+						f.ops[id.to_int()] == MOP_LIST_GET
+						or f.ops[id.to_int()] == MOP_LIST_SET
+					)
+				) {
+					note_edge(f, blk.term, 0, f"trap{id}", incoming)
+				}
 			}
 
 			if sp_id != 0 {
