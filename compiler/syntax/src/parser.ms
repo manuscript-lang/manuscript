@@ -4354,9 +4354,9 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 			if is_extern and parser.peek() == TK_LBRACE {
 				parser.error(EXTERN_BODY_MSG)
 			}
-			if d != AST_NONE { parser.ast.decls.append(
-				d
-			) }
+			if d != AST_NONE {
+				parser.ast.decls.append(d)
+			}
 		} else if k == TK_TYPE or is_union {
 			d := parser.parse_type_decl(exported, is_extern)
 
@@ -4403,12 +4403,12 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 
 		if is_extern and parser.ast.decls.length() > decl_count {
 			parser.ast.extern_decls.append(parser.ast.decls[decl_count])
-			if is_packed { parser.ast.packed_decls.append(
-				parser.ast.decls[decl_count]
-			) }
-			if is_union { parser.ast.union_decls.append(
-				parser.ast.decls[decl_count]
-			) }
+			if is_packed {
+				parser.ast.packed_decls.append(parser.ast.decls[decl_count])
+			}
+			if is_union {
+				parser.ast.union_decls.append(parser.ast.decls[decl_count])
+			}
 		}
 
 		if parser.pos <= decl_start { parser.pos = decl_start + 1 }

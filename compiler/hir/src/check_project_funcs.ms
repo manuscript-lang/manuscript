@@ -1250,9 +1250,11 @@ export fn register_project_funcs(
 			}
 
 			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
-			link_sym := if is_extern_flag(flags) { mod.ast.extern_link_name(
-				decl
-			) } else { "" }
+			link_sym := if is_extern_flag(flags) {
+				mod.ast.extern_link_name(decl)
+			} else {
+				""
+			}
 			fn_name := if not link_sym.is_empty() {
 				link_sym
 			} else if is_native_stub {
