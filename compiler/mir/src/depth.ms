@@ -6,6 +6,7 @@
 // it loads the parameters, calls the function and stores the result. Backends see only
 // the two ops. Runs last, after inlining and pruning.
 import (
+	display_fn_name from "./display.ms",
 	frame_bound from "./frame.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -209,10 +210,20 @@ fn frame_struct(var mod MirModule, f MirFunc, var made Map[String, UInt32]) UInt
 	return ty
 }
 
+fn shown_name(f MirFunc) String {
+	if f.display.is_empty() { return display_fn_name(f.name) }
+	return f.display.clone()
+}
+
 // The function `<name>.grow(frame)`: runs `f` on the parameters in `frame` and stores
 // the result.
 fn make_shim(f MirFunc, fid Int, frame UInt32) MirFunc {
 	var shim = mir_func_new(f"{f.name}.grow", false, 1, [frame], MIR_TY_VOID)
+
+	// Named by what `f` shows (`main.closure`), not its internal name: a lambda's
+	// `__lam_<N>` counts every function before it, so one added function would
+	// otherwise change the text of every shim after it.
+	shim.display = f"{shown_name(f)}.grow"
 	shim.param_is_var = [true]
 	shim.span = f.span.clone()
 
