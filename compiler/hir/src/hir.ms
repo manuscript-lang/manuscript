@@ -268,6 +268,12 @@ export type HirFunc {
 	// A bodiless operation of @std/c.ms (`c_ops.ms`): lowering writes each call as
 	// instructions. `C_OP_NONE` (0) for every other function.
 	c_op UInt8 = 0
+	// Bound type argument `T` for `@std/c.ms` operations with no value parameter
+	// (`c_size[T]()`, `c_align[T]()`).
+	c_type_arg UInt32 = 0
+	// True for `extern fn` declarations that use the platform C ABI (user externs
+	// and `@std/c.ms` externs like `calloc`/`free`).
+	is_c_abi Bool = false
 	// By parameter: true when the generic template's declared type mentions a type
 	// parameter.
 	param_has_typevar List[Bool] = []

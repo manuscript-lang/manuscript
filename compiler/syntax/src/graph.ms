@@ -26,4 +26,5 @@ export type ProjectGraph {
 	stdlib_root String
 	problems List[ManifestProblem] = []
 	stdlib_sources Map[String, String] = Map[String, String]()
+	c_char_unsigned Bool = false
 }

@@ -156,15 +156,20 @@ import (
 	mark_owners from "./needs_drop.ms",
 	is_float_scalar_op, scalar_op_table from "./scalar_ops.ms",
 	C_OP_ADDRESS,
+	C_OP_ALIGN,
 	C_OP_AS_CONST,
 	C_OP_BYTES_PTR,
 	C_OP_CAST,
+	C_OP_CMEM_PTR,
 	C_OP_CONST_POINTER_TO,
+	C_OP_CSTR_PTR,
+	C_OP_CWSTR_PTR,
 	C_OP_EQUALS,
 	C_OP_LIST_PTR,
 	C_OP_NONE,
 	C_OP_POINTER_TO,
 	C_OP_READ,
+	C_OP_SIZE,
 	C_OP_WRITE from "@hir/c_ops.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
@@ -550,11 +555,108 @@ fn var LowerFn.c_int(value Int, move span Span) UInt32 {
 fn var LowerFn.lower_c_op(
 	hir HirModule,
 	op UInt8,
+	c_type_arg UInt32,
 	param_types,
 	vals List[UInt32],
 	ty UInt32,
 	move span Span,
 ) UInt32 {
+	if op == C_OP_SIZE {
+		return self.c_int(c_elem_size(hir, c_type_arg), span)
+	}
+
+	if op == C_OP_ALIGN {
+		var align = 1
+		void c_elem_size_align(hir, c_type_arg, align)
+		return self.c_int(align, span)
+	}
+
+	if op == C_OP_CSTR_PTR or op == C_OP_CWSTR_PTR {
+		buf_ty := hir.structs[struct_idx(param_types[0])].field_types[0]
+		buf := self.func.emit(self.cur, MOP_FIELD_GET, buf_ty, vals[0], 0, span.clone())
+		is_ptr := if op == C_OP_CWSTR_PTR { 1.to_uint32() or 0 } else { 0.to_uint32() or 0 }
+		raw := self.func.emit(
+			self.cur,
+			MOP_C_DATA_PTR,
+			TY_INT,
+			buf,
+			is_ptr,
+			span.clone(),
+		)
+		return self.c_pointer(ty, raw, span)
+	}
+
+	if op == C_OP_CMEM_PTR {
+		opt_ty := hir.structs[struct_idx(param_types[0])].field_types[1]
+		inner_ty := nullable_inner(opt_ty)
+		opt_v := self.func.emit(
+			self.cur,
+			MOP_FIELD_GET,
+			opt_ty,
+			vals[0],
+			1,
+			span.clone(),
+		)
+		has := self.func.emit(
+			self.cur,
+			MOP_IS_NOT_NULL,
+			TY_BOOL,
+			opt_v,
+			0,
+			span.clone(),
+		)
+		out_loc := self.func.add_local(TY_INT)
+		some_blk := self.func.new_block()
+		none_blk := self.func.new_block()
+		done_blk := self.func.new_block()
+		bex := self.func.push_extra(some_blk)
+		_e := self.func.push_extra(none_blk)
+		self.func.terminate(self.cur, MOP_BRIF, has, bex, span.clone())
+		self.cur = some_blk
+
+		unw := self.func.emit(
+			self.cur,
+			MOP_NULLABLE_UNWRAP,
+			inner_ty,
+			opt_v,
+			0,
+			span.clone(),
+		)
+		some_addr := self.c_address(unw, span.clone())
+		_s0 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			out_loc,
+			some_addr,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span.clone())
+		self.cur = none_blk
+
+		sent := self.c_int(16, span.clone())
+		_s1 := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			out_loc,
+			sent,
+			span.clone(),
+		)
+		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span.clone())
+		self.cur = done_blk
+
+		addr := self.func.emit(
+			self.cur,
+			MOP_LOCAL_LOAD,
+			TY_INT,
+			out_loc,
+			0,
+			span.clone(),
+		)
+		return self.c_pointer(ty, addr, span)
+	}
+
 	if op == C_OP_BYTES_PTR or op == C_OP_LIST_PTR {
 		is_ptr := if op == C_OP_LIST_PTR { 1.to_uint32() or 0 } else { 0.to_uint32() or 0 }
 		raw := self.func.emit(
@@ -6287,6 +6389,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			return self.lower_c_op(
 				hir,
 				cop,
+				hir.funcs[callee.to_int()].c_type_arg,
 				hir.funcs[callee.to_int()].param_types,
 				vals,
 				ty,
@@ -7198,7 +7301,7 @@ fn lower_one_func(
 		f.ret_type,
 	)
 	mf.is_extern = f.is_extern or f.is_abstract
-	mf.c_abi = f.is_extern and not f.is_stdlib
+	mf.c_abi = f.is_c_abi
 	mf.param_is_var = f.param_is_var.clone()
 	mf.local_is_ptr = f.local_is_ptr.clone()
 	mf.span = f.span.clone()

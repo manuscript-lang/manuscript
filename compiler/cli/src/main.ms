@@ -337,7 +337,12 @@ fn load_unit_for(path String) LoadedUnit! {
 
 fn load_hir_for(path String, tests Bool) HirModule! {
 	if tests {
-		return ok(check_project_hir_tests(load_input_cached(path, true, false)?))
+		var graph = load_input_cached(path, true, false)?
+		graph.c_char_unsigned = (
+			os() == Os.Linux
+			and system_info().architecture == "arm64"
+		)
+		return ok(check_project_hir_tests(graph))
 	}
 
 	unit := load_unit_for(path)?
@@ -2596,7 +2601,8 @@ fn cmd_test(options TestOptions) Int {
 		return 1
 	}
 
-	graph := graph_res.get()
+	var graph = graph_res.get()
+	graph.c_char_unsigned = os() == Os.Linux and system_info().architecture == "arm64"
 
 	if not graph.diags.is_empty() {
 		for d in graph.diags { note(d) }

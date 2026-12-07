@@ -1279,6 +1279,10 @@ export fn register_project_funcs(
 					exported: (flags % 2) == 1,
 					is_extern: is_ext,
 					c_op: c_op,
+					is_c_abi: is_extern_flag(flags) and (
+						not mod.is_stdlib
+						or is_c_module(graph, mi)
+					),
 					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
 					param_names: pnames.clone(),
 					param_types: ptypes.clone(),

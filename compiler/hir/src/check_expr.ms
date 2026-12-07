@@ -1,6 +1,7 @@
 // Core expression, statement, block, call, and generic instantiation checker.
 import (
 	Bytes from "@std/bytes.ms",
+	Os, os from "@std/os/system.ms",
 
 	C_OP_NONE,
 	c_op_of,
@@ -195,10 +196,12 @@ import (
 	TY_FLOAT32,
 	TY_FLOAT64,
 	TY_INT,
+	TY_INT32,
 	TY_NEVER,
 	TY_NULL,
 	TY_STRING,
 	TY_STRUCT_BASE,
+	TY_UINT32,
 	TY_UINT64,
 	TY_UINT8,
 	TY_VOID,
@@ -3456,10 +3459,17 @@ fn instantiate_type_methods(
 		mpcount := mast.extra[mex + 2].to_int()
 		mbody := mast.extra[mex + 3 + mpcount * 2]
 
-		// A bodiless operation of a C pointer is the compiler's own (`c_ops.ms`).
-		c_sym := f"ms_c_ptr_{raw_mname}"
+		// A bodiless operation of a C pointer or CMemory is the compiler's own
+		// (`c_ops.ms`).
+		is_cmem := (
+			is_struct_ty(rty)
+			and cx.hir.structs[struct_idx(rty)].name.starts_with(
+				"CMemory__"
+			)
+		)
+		c_sym := if is_cmem { f"ms_c_cmemory_{raw_mname}" } else { f"ms_c_ptr_{raw_mname}" }
 		c_op := if (
-			is_c_pointer(cx, rty)
+			(is_c_pointer(cx, rty) or is_cmem)
 			and mast.tag(mbody) == NK_BLOCK
 			and mast.rhs(mbody) == 0
 		) {
@@ -3875,6 +3885,8 @@ export fn instantiate_method(
 			exported: (flags % 2) == 1,
 			is_extern: is_ext,
 			c_op: cx.hir.funcs[fi].c_op,
+			c_type_arg: if not targs.is_empty() { targs[0] } else { 0 },
+			is_c_abi: cx.hir.funcs[fi].is_c_abi,
 			purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
 			param_names: pnames,
 			param_types: ptypes,
@@ -5002,7 +5014,17 @@ fn resolve_alias_target(var cx Checker, id UInt32, args List[UInt32]) UInt32 {
 	cx.type_subst = subst
 	begin_alias(cx, id)
 
-	ty := resolve_type_node(cx, decl_ast, decl_ast.rhs(info.decl))
+	var ty = resolve_type_node(cx, decl_ast, decl_ast.rhs(info.decl))
+
+	if info.mod_id == cx.c_mod_id and info.params.is_empty() {
+		if os() == Os.Windows {
+			if info.name == "CLong" { ty = TY_INT32 }
+			else if info.name == "CULong" { ty = TY_UINT32 }
+		} else if cx.c_char_unsigned {
+			if info.name == "CChar" { ty = TY_UINT8 }
+		}
+	}
+
 	finish_alias(cx, id, ty)
 	cx.scope_mod = saved_mod
 	cx.type_subst = saved_subst
@@ -7526,6 +7548,7 @@ fn check_declared_method_call(
 	check_c_op_value(
 		cx,
 		fn_info.c_op,
+		node,
 		rty,
 		fn_info.ret_type,
 		ast.name_span(ast.lhs(node)),
@@ -13242,7 +13265,7 @@ fn check_call(
 	)
 	args := res.args
 	if fn_info.c_op != C_OP_NONE {
-		check_c_fn_call(cx, fn_info.c_op, node, args, span.clone())
+		check_c_fn_call(cx, fn_info.c_op, node, fn_info.c_type_arg, args, span.clone())
 	}
 
 	hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)

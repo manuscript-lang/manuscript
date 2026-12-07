@@ -404,8 +404,10 @@ void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
   }
   const MsSpan operation = ms_names_span(body->program->names, callee->u.member.name);
   const MsTy element = ms_ty_args(types, receiver)[0];
+  const bool in_c_std =
+      ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[body->module].id), "@std/c.ms");
   if ((!ms_span_is_text(operation, "read") && !ms_span_is_text(operation, "write") && !ms_span_is_text(operation, "at")) ||
-      c_pointee_ok(body, element)) {
+      c_pointee_ok(body, element) || (in_c_std && ms_ty_kind(types, element) == MS_TY_VARIABLE)) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();
@@ -466,7 +468,18 @@ static bool is_c_cast_target(const Body *body, MsTy ty) {
   return c_pointee_ok(body, ty) || user_extern(body, ty) || ms_ty_is(types, ty, MS_BUILTIN_Void);
 }
 
-void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count) {
+static bool is_c_module_type(const Body *body, MsTy ty, const char *name) {
+  const MsDef *def = body_def(body, ty);
+  if (def == NULL || ms_ty_kind(&body->program->types, ty) != MS_TY_TYPE) {
+    return false;
+  }
+  const MsSymbol *sym = &body->program->symbols.ptr[def->symbol];
+  return ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[sym->module].id), "@std/c.ms") &&
+         ms_span_is_text(ms_names_span(body->program->names, sym->name), name);
+}
+
+void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,
+                       const MsTy *type_args, size_t type_arg_count) {
   if (body->quiet || !body_reports(body) || (ref.kind != MS_REF_NATIVE && ref.kind != MS_REF_FUNCTION)) {
     return;
   }
@@ -479,7 +492,8 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
     if (callee->kind == MS_E_MEMBER &&
         ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "cast")) {
       const MsTy target_ty = ms_ty_args(types, result)[0];
-      if (!holds_invalid(types, target_ty, 4) && !is_c_cast_target(body, target_ty)) {
+      if (!holds_invalid(types, target_ty, 4) && ms_ty_kind(types, target_ty) != MS_TY_VARIABLE &&
+          !is_c_cast_target(body, target_ty)) {
         MsStrBuild text = ms_strbuild_new();
         ms_strbuild_append_text(&text, "pointer cast target ");
         ms_ty_show(&text, body->program->names, types, target_ty);
@@ -489,11 +503,41 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
     }
     return;
   }
+  if (ref.owner != MS_TY_NONE &&
+      (is_c_module_type(body, ref.owner, "CStr") || is_c_module_type(body, ref.owner, "CWStr") ||
+       is_c_module_type(body, ref.owner, "CMemory"))) {
+    const MsExpr *callee = expr->u.call.callee;
+    if (callee->kind == MS_E_MEMBER &&
+        ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "pointer")) {
+      if (expr != body->c_ptr_arg) {
+        MsStrBuild text = ms_strbuild_new();
+        ms_strbuild_append_text(&text, "`.pointer()` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps");
+        report(body, expr->pos, text);
+      }
+    }
+    return;
+  }
   const MsSymbol *sym = symbol_for_decl(body, ref.decl);
-  if (sym == NULL || !body_is_c_function(body, sym)) {
+  if (sym == NULL ||
+      !ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[sym->module].id), "@std/c.ms")) {
     return;
   }
   const MsSpan name = ms_names_span(body->program->names, sym->name);
+  if (ms_span_is_text(name, "c_size") || ms_span_is_text(name, "c_align") || ms_span_is_text(name, "c_memory")) {
+    if (type_arg_count >= 1 && type_args[0] != MS_TY_NONE && !holds_invalid(types, type_args[0], 4) &&
+        ms_ty_kind(types, type_args[0]) != MS_TY_VARIABLE && !c_pointee_ok(body, type_args[0])) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "`");
+      ms_strbuild_append(&text, name);
+      ms_strbuild_append_text(&text, "` needs a C value or C struct, not ");
+      ms_ty_show(&text, body->program->names, types, type_args[0]);
+      report(body, expr->pos, text);
+    }
+    return;
+  }
+  if (!body_is_c_function(body, sym)) {
+    return;
+  }
   const bool is_ptr_to = ms_span_is_text(name, "pointer_to") || ms_span_is_text(name, "const_pointer_to");
   const bool is_bytes = ms_span_is_text(name, "bytes_ptr");
   const bool is_list = ms_span_is_text(name, "list_ptr");

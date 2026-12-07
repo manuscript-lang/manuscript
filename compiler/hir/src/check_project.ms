@@ -1,5 +1,6 @@
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
+	is_c_module from "./c_ops.ms",
 	resolved_alias from "./check_alias.ms",
 	check_default_type_arg_bounds,
 	check_empty_interface,
@@ -747,6 +748,7 @@ fn check_project_hir_opts(
 	bench Bool,
 ) HirModule {
 	var cx = checker_new()
+	cx.c_char_unsigned = graph.c_char_unsigned
 	cx.stdlib_sources = graph.stdlib_sources.clone()
 
 	for m in graph.modules {
@@ -771,6 +773,7 @@ fn check_project_hir_opts(
 
 	for mi in 0..graph.modules.length() {
 		mod := graph.modules[mi]
+		if is_c_module(graph, mi) { cx.c_mod_id = mi }
 		if mod.is_stdlib { continue }
 
 		check_module_imports(cx, graph, mi)
