@@ -642,3 +642,34 @@ test "range analysis keeps a loop condition's bound in the blocks after a faulti
 	// `j < n` bounds `j` below the largest Int, so `j += 1` after the access cannot overflow.
 	expect_false(has_op(opt.funcs[find_func(opt, "pairs")], MOP_ADD_CHK))?
 }
+
+test "range analysis keeps the check on a sum its loop count does not bound" {
+	src := """
+		export fn sum_to(n Int) Int {
+			var t = 0
+			for i in 0..n {
+				t += i
+			}
+			return t
+		}
+
+		export fn nested() Int {
+			var t = 0
+			for i in 0..10 {
+				for j in 0..1000000000 {
+					t += 1000000000
+				}
+			}
+			return t
+		}
+	"""
+	mir := lower_hir(check_ast(parse(0, src)))
+	opt := optimize_mir(mir)?
+	expect_equal(verify_mir(opt).length(), 0)?
+
+	// The count of `sum_to` is a parameter: the sum can overflow. In `nested`, the
+	// inner loop adds 10^18 a billion times, which the outer loop's count of 10 does
+	// not cover.
+	expect_true(has_op(opt.funcs[find_func(opt, "sum_to")], MOP_ADD_CHK))?
+	expect_true(has_op(opt.funcs[find_func(opt, "nested")], MOP_ADD_CHK))?
+}
