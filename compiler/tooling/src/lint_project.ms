@@ -33,10 +33,10 @@ export fn lint_project(
 		if module.is_stdlib { continue }
 
 		var findings = lint_source(module.path, module.source)
-		findings.extend(reached.filter(r => r.module == i).map(r => r.finding.clone()))
 		if i < indexes.length() {
 			findings.extend(lint_typed(module.source, indexes[i].clone()))
 		}
+		findings.extend(reached.filter(r => r.module == i).map(r => r.finding.clone()))
 		findings.sort((a, b) => a.start.to_int() - b.start.to_int())
 		all.append(ModuleFindings(i, findings))
 	}

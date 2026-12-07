@@ -1268,6 +1268,22 @@ export fn lex_ends_open(source String) Bool {
 	return r.open_at_end
 }
 
+fn has_byte_order_mark(bytes Bytes) Bool {
+	return (
+		bytes.length() >= 3
+		and bytes.get(0) == 239
+		and bytes.get(1) == 187
+		and bytes.get(2) == 191
+	)
+}
+
+// Whether `source` cannot be lexed at all: it starts with a byte-order mark or is not
+// UTF-8. Its one diagnostic is the whole story; recovering past it only adds noise.
+export fn unlexable_source(source String) Bool {
+	bytes := source.view_bytes()
+	return has_byte_order_mark(bytes) or utf8_invalid_at(bytes) < bytes.length()
+}
+
 fn lex_run(
 	file UInt32,
 	source String,
@@ -1298,12 +1314,7 @@ fn lex_run(
 		open_at_end: false,
 	)
 
-	if (
-		n >= 3
-		and lx.bytes.get(0) == 239
-		and lx.bytes.get(1) == 187
-		and lx.bytes.get(2) == 191
-	) {
+	if has_byte_order_mark(lx.bytes) {
 		lx.fail_at(
 			0,
 			"a byte-order mark is not allowed; save the file as UTF-8 without BOM",
