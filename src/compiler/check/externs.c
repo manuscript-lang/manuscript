@@ -505,14 +505,8 @@ void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
 }
 
 static const MsSymbol *symbol_for_decl(const Body *body, MsNodeRef decl) {
-  const MsCheckProgram *program = body->program;
-  for (size_t i = 0; i < program->symbols.len; i++) {
-    const MsSymbol *sym = &program->symbols.ptr[i];
-    if (sym->module == decl.module && sym->decl != NULL && sym->decl->id == decl.node) {
-      return sym;
-    }
-  }
-  return NULL;
+  const MsSymbolId id = ms_check_decl_symbol(body->program, decl.module, decl.node);
+  return id != 0 ? &body->program->symbols.ptr[id] : NULL;
 }
 
 static bool is_ptr_chain_method(const Body *body, const MsExpr *callee) {
