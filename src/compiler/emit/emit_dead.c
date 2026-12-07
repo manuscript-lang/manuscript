@@ -24,9 +24,18 @@ typedef struct Names {
   size_t mask, len;
 } Names;
 
-static bool name_byte(uint8_t byte) {
-  return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
-         byte == '_' || byte == '.';
+static const uint8_t NAME_BYTE[256] = {
+    ['.'] = 1, ['0'] = 1, ['1'] = 1, ['2'] = 1, ['3'] = 1, ['4'] = 1, ['5'] = 1, ['6'] = 1, ['7'] = 1, ['8'] = 1,
+    ['9'] = 1, ['A'] = 1, ['B'] = 1, ['C'] = 1, ['D'] = 1, ['E'] = 1, ['F'] = 1, ['G'] = 1, ['H'] = 1, ['I'] = 1,
+    ['J'] = 1, ['K'] = 1, ['L'] = 1, ['M'] = 1, ['N'] = 1, ['O'] = 1, ['P'] = 1, ['Q'] = 1, ['R'] = 1, ['S'] = 1,
+    ['T'] = 1, ['U'] = 1, ['V'] = 1, ['W'] = 1, ['X'] = 1, ['Y'] = 1, ['Z'] = 1, ['_'] = 1, ['a'] = 1, ['b'] = 1,
+    ['c'] = 1, ['d'] = 1, ['e'] = 1, ['f'] = 1, ['g'] = 1, ['h'] = 1, ['i'] = 1, ['j'] = 1, ['k'] = 1, ['l'] = 1,
+    ['m'] = 1, ['n'] = 1, ['o'] = 1, ['p'] = 1, ['q'] = 1, ['r'] = 1, ['s'] = 1, ['t'] = 1, ['u'] = 1, ['v'] = 1,
+    ['w'] = 1, ['x'] = 1, ['y'] = 1, ['z'] = 1,
+};
+
+static inline bool name_byte(uint8_t byte) {
+  return NAME_BYTE[byte] != 0;
 }
 
 static Name *name_entry(Names *names, const uint8_t *text, size_t at, size_t len, bool add) {
@@ -46,13 +55,14 @@ static Name *name_entry(Names *names, const uint8_t *text, size_t at, size_t len
   return &names->entries[names->len - 1];
 }
 
-/* Adds `delta` to the count of every register the line `[at, end)` names. */
+/* Adds `delta` to the count of every register the span `[at, end)` names. */
 static void count_line(Names *names, const uint8_t *text, size_t at, size_t end, bool add, int delta) {
-  for (size_t pos = at; pos < end; pos++) {
-    if (text[pos] != '%') {
-      continue;
+  for (size_t pos = at; pos < end;) {
+    const uint8_t *pct = __builtin_memchr(text + pos, '%', end - pos);
+    if (pct == NULL) {
+      break;
     }
-    const size_t start = pos + 1;
+    const size_t start = (size_t)(pct - text) + 1;
     size_t stop = start;
     while (stop < end && name_byte(text[stop])) {
       stop++;
@@ -63,17 +73,18 @@ static void count_line(Names *names, const uint8_t *text, size_t at, size_t end,
         entry->count = (uint32_t)((int)entry->count + delta);
       }
     }
-    pos = stop - 1;
+    pos = stop;
   }
 }
 
 /* Takes the line `[at, end)` out of the counts and queues each register it leaves named only by its own definition. */
 static void drop_line(Names *names, const uint8_t *text, size_t at, size_t end, size_t *queue, size_t *queued) {
-  for (size_t pos = at; pos < end; pos++) {
-    if (text[pos] != '%') {
-      continue;
+  for (size_t pos = at; pos < end;) {
+    const uint8_t *pct = __builtin_memchr(text + pos, '%', end - pos);
+    if (pct == NULL) {
+      break;
     }
-    const size_t start = pos + 1;
+    const size_t start = (size_t)(pct - text) + 1;
     size_t stop = start;
     while (stop < end && name_byte(text[stop])) {
       stop++;
@@ -84,24 +95,19 @@ static void drop_line(Names *names, const uint8_t *text, size_t at, size_t end, 
         queue[(*queued)++] = (size_t)(entry - names->entries);
       }
     }
-    pos = stop - 1;
+    pos = stop;
   }
 }
 
-static bool starts(const uint8_t *text, size_t at, size_t end, const char *prefix) {
-  size_t used = 0;
-  while (prefix[used] != '\0') {
-    if (at + used >= end || text[at + used] != (uint8_t)prefix[used]) {
-      return false;
-    }
-    used++;
-  }
-  return true;
+static bool starts(const uint8_t *text, size_t at, size_t end, const char *prefix, size_t len) {
+  return at + len <= end && __builtin_memcmp(text + at, prefix, len) == 0;
 }
+
+#define STARTS(text, at, end, lit) starts((text), (at), (end), (lit), sizeof(lit) - 1)
 
 /* The register a line `  %name = <operation> ...` defines when the operation has no effect, else false. */
 static bool pure_definition(const uint8_t *text, size_t at, size_t end, size_t *name, size_t *name_len) {
-  if (!starts(text, at, end, "  %")) {
+  if (!STARTS(text, at, end, "  %")) {
     return false;
   }
   *name = at + 3;
@@ -110,18 +116,39 @@ static bool pure_definition(const uint8_t *text, size_t at, size_t end, size_t *
     stop++;
   }
   *name_len = stop - *name;
-  if (*name_len == 0 || !starts(text, stop, end, " = ")) {
+  if (*name_len == 0 || !STARTS(text, stop, end, " = ") || stop + 3 >= end) {
     return false;
   }
-  static const char *const pure[] = {"getelementptr ", "load i", "load ptr", "load double", "load float", "ptrtoint ", "inttoptr ", "add ", "sub ",
-                                     "mul ", "and ", "or ", "xor ", "shl ", "lshr ", "ashr ", "trunc ", "zext ",
-                                     "sext ", "icmp ", "select ", "phi "};
-  for (size_t index = 0; index < sizeof pure / sizeof pure[0]; index++) {
-    if (starts(text, stop + 3, end, pure[index])) {
-      return true;
-    }
+  const size_t op = stop + 3;
+  switch (text[op]) {
+  case 'a':
+    return STARTS(text, op, end, "add ") || STARTS(text, op, end, "and ") || STARTS(text, op, end, "ashr ");
+  case 'g':
+    return STARTS(text, op, end, "getelementptr ");
+  case 'i':
+    return STARTS(text, op, end, "icmp ") || STARTS(text, op, end, "inttoptr ");
+  case 'l':
+    return STARTS(text, op, end, "load i") || STARTS(text, op, end, "load ptr") ||
+           STARTS(text, op, end, "load double") || STARTS(text, op, end, "load float") ||
+           STARTS(text, op, end, "lshr ");
+  case 'm':
+    return STARTS(text, op, end, "mul ");
+  case 'o':
+    return STARTS(text, op, end, "or ");
+  case 'p':
+    return STARTS(text, op, end, "ptrtoint ") || STARTS(text, op, end, "phi ");
+  case 's':
+    return STARTS(text, op, end, "sub ") || STARTS(text, op, end, "shl ") || STARTS(text, op, end, "sext ") ||
+           STARTS(text, op, end, "select ");
+  case 't':
+    return STARTS(text, op, end, "trunc ");
+  case 'x':
+    return STARTS(text, op, end, "xor ");
+  case 'z':
+    return STARTS(text, op, end, "zext ");
+  default:
+    return false;
   }
-  return false;
 }
 
 void emit_drop_dead_definitions(MsStrBuild *body) {
@@ -173,6 +200,7 @@ void emit_drop_dead_definitions(MsStrBuild *body) {
   }
   if (dropped != 0) {
     MsStrBuild out = ms_strbuild_new();
+    ms_list_reserve(&out.bytes, 1, span.len);
     number = 0;
     for (size_t at = 0; at < span.len; number++) {
       const uint8_t *newline = __builtin_memchr(text + at, '\n', span.len - at);
