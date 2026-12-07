@@ -960,10 +960,10 @@ fn compute_ssa_slots(
 				}
 			} else if op == MOP_IFACE_CALL {
 				ex := f.b[j].to_int()
-				cnt := f.extra[ex + 1].to_int()
+				cnt := f.extra[ex + 2].to_int()
 				for ai in 0..cnt {
 					mark_ssa_use(
-						f.extra[ex + 2 + ai].to_int(),
+						f.extra[ex + 3 + ai].to_int(),
 						bi,
 						k,
 						cand_idx,
