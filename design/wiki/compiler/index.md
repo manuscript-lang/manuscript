@@ -61,12 +61,12 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Checker-made nodes must not look like source](checker-cleanup-nodes-sit-after-their-expression-and-runtime-externs-are-synthetic.md): `emit_discard_close`, `HirFunc.synthetic`.
 - [The finite generic pass reports growing recursion](the-finite-generic-pass-mirrors-recursion-c-and-keeps-unbounded-types-uninstantiated.md): `check_finite.ms`, MS3040, `unbounded_structs`.
 - [The self-hosted checker resolves type aliases on first use](the-self-hosted-checker-resolves-aliases-on-first-use-in-their-own-module.md): `check_alias.ms`, `enter_module`, MS2002.
-- [The self-hosted ownership checker follows aliases, scopes and last uses](the-self-hosted-ownership-checker-follows-aliases-not-types.md): `compiler/own/src/check.ms` two-pass walk and the HIR facts it needs.
+- [The self-hosted ownership checker follows aliases, scopes and last uses](the-self-hosted-ownership-checker-follows-aliases-not-types.md): `ms1/own/src/check.ms` two-pass walk and the HIR facts it needs.
 - [The self-hosted compiler unwinds a cancelled task at the calls that may park](the-self-hosted-compiler-unwinds-a-cancelled-task-at-parking-calls.md): park analysis, the exit block, and what is not closed.
 - [An unwinding test goes when nothing before it left the byte set](an-unwinding-test-goes-when-nothing-before-it-left-the-byte-set.md): which drops and reads set the byte, and the list-length facts.
 - [A generic call reads lambda arguments after the other arguments](a-generic-call-reads-lambda-arguments-after-the-other-arguments.md): MS3080, optional function contexts, and what is still open.
 - [Self-hosted checks read shared data instead of copying it](self-hosted-checks-read-shared-data-instead-of-copying-it.md): module scopes, one check per input, per-file line index, `view_bytes`.
-- [Whether a type needs a drop is decided once in MIR](whether-a-type-needs-a-drop-is-decided-once-in-mir.md): exact fixed point in `compiler/mir/src/needs_drop.ms`; no per-backend depth cutoff.
+- [Whether a type needs a drop is decided once in MIR](whether-a-type-needs-a-drop-is-decided-once-in-mir.md): exact fixed point in `ms1/mir/src/needs_drop.ms`; no per-backend depth cutoff.
 - [Ownership and drops read one flow graph per function](ownership-and-drops-read-one-flow-graph-per-function.md): `compiler/flow` events, move states and liveness; the single source for diagnostics and drops.
 - [A C struct crosses a call by the shared classifier](a-c-struct-crosses-by-the-shared-classifier.md): which `extern type` is a C struct, and why every back end follows one classifier.
 - [An extern type with no repr line is a one-word runtime handle](an-extern-type-without-a-repr-line-is-a-one-word-runtime-handle.md): why a handle read back empty or freed is a representation bug, not a drop bug.

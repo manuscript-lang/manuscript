@@ -1,5 +1,5 @@
 // Shared MIR instruction operand helpers (kept in 1-to-1 parity with
-// `compiler/mir/src/operands.ms` across forward folding, DCE liveness,
+// `ms1/mir/src/operands.ms` across forward folding, DCE liveness,
 // use counting, and call inlining).
 import (
 	MIR_NONE,

@@ -103,9 +103,9 @@ module (`unwind_facts`) before inlining; a type made later is not in the table, 
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/opt/src/range_iv.ms` | `Frame` carries the pseudo-entries | |
-| `compiler/opt/src/unwind.ms`, `compiler/mir/src/needs_drop.ms` | the three rules above, `Unwind` | `tests/lang/faults/`: still faults after the list is cleared in the loop |
-| `compiler/opt/src/range.ms` | pre-scan, kills, edge facts, proven reads, rewrite | conform fixtures (`ms1 test compiler/opt` fails on `main` for an unrelated parse error, so no unit test here); the callgrind count of the `closures` pipeline |
+| `ms1/opt/src/range_iv.ms` | `Frame` carries the pseudo-entries | |
+| `ms1/opt/src/unwind.ms`, `ms1/mir/src/needs_drop.ms` | the three rules above, `Unwind` | `tests/lang/faults/`: still faults after the list is cleared in the loop |
+| `ms1/opt/src/range.ms` | pre-scan, kills, edge facts, proven reads, rewrite | conform fixtures (`ms1 test compiler/opt` fails on `main` for an unrelated parse error, so no unit test here); the callgrind count of the `closures` pipeline |
 | `tests/lang/lists/` | indexed loops run, and an out-of-range index still faults | conform fixtures |
 
 ## Alternatives considered

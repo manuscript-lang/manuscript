@@ -7,7 +7,7 @@
 
 ## Summary
 
-- Problem: `compiler/opt/src/range.ms` assumes any counter stays below 2^62 (`COUNTER_BOUND`) and keeps one interval per local for the whole function.
+- Problem: `ms1/opt/src/range.ms` assumes any counter stays below 2^62 (`COUNTER_BOUND`) and keeps one interval per local for the whole function.
 - Change: one forward dataflow to a fixpoint, with widening at loop heads and a proven trip count for counters.
 - Decision requested: approve replacing the pass, same output contract (`ADD_CHK`/`SUB_CHK`/`MUL_CHK` become unchecked only when proven).
 
@@ -52,8 +52,8 @@ Output: the same rewrite as now; `ms fmt` and the verifier are unaffected. A pas
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/opt/src/range.ms` | replace the rounds with the worklist, widening, trip count | `opt_test.ms`: bounded loop, unbounded param, nested loop with a faulting access (exists), accumulator, unproven accumulator, counter stored in the body |
-| `compiler/opt/src/inline.ms` | no change (calls `range_elide_func`) | existing inline range test |
+| `ms1/opt/src/range.ms` | replace the rounds with the worklist, widening, trip count | `opt_test.ms`: bounded loop, unbounded param, nested loop with a faulting access (exists), accumulator, unproven accumulator, counter stored in the body |
+| `ms1/opt/src/inline.ms` | no change (calls `range_elide_func`) | existing inline range test |
 | `design/wiki/compiler` | note the rule | `make repo-check` |
 
 ## Alternatives considered

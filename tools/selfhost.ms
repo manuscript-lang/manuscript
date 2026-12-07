@@ -10,7 +10,7 @@
 // (`cmake --build --preset ci --target dist`) is unpacked into PREFIX, and the
 // compilers are built into PREFIX/bin beside it, so each finds the runtime archives,
 // the LLVM and Cranelift libraries and lld under PREFIX/lib/ms without environment
-// variables (compiler/cli/src/layout.ms). The archive carries ms1, built by its C `ms`;
+// variables (ms1/cli/src/layout.ms). The archive carries ms1, built by its C `ms`;
 // ms1 builds ms2.
 import (
 	ArchiveEntry,
@@ -122,7 +122,7 @@ fn build_with(root, compiler, output String) Int {
 		compiler,
 		[
 			"build",
-			"compiler/cli/ms.toml",
+			"ms1/cli/ms.toml",
 			"-o",
 			output.clone(),
 			"--build-type",

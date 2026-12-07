@@ -1,6 +1,6 @@
 // Where values are freed, read off the flow graph. A drop goes where an owner's scope
 // ends (or an assignment replaces its value) while the value is still the owner's: the
-// move state at that point comes from `compiler/flow`, the same facts that reject use
+// move state at that point comes from `ms1/flow`, the same facts that reject use
 // after move. A value that is moved on some paths only is dropped under a flag, which
 // each move clears. Nothing here matches a name or a text; whatever the graph cannot
 // prove (a field moved out of a record) is left alone, which leaks and never frees

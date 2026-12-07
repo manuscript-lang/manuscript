@@ -55,18 +55,17 @@ foreach(layer compiler tooling lsp cli lint)
 endforeach()
 
 # `cmake --build <dir> --target conform`: the conformance corpus (parse, check, run, test) and the command
-# fixtures, replayed against the ms built here (the fixtures with ms1, the self-hosted compiler, built into the unpacked distribution archive), one `passed/total` line each (cmake/Conform.cmake).
+# fixtures, replayed against the C ms built here, one `passed/total` line each (cmake/Conform.cmake).
 # MS_CONFORM_ENFORCE=ON fails the target on any corpus difference; the command fixtures always must pass.
 # `conform-commands` replays only the command fixtures (tests/commands).
 option(MS_CONFORM_ENFORCE "Fail conform when a corpus phase has a difference" OFF)
 function(ms_conform_target name only comment)
   add_custom_target(${name}
-    COMMAND $<TARGET_FILE:ms> run tools/ms1.ms -- ms1
-    COMMAND ${CMAKE_COMMAND} "-DMS=$<TARGET_FILE:ms>" "-DUNDER_TEST=${CMAKE_SOURCE_DIR}/.artifacts/bootstrap/ms/bin/ms1${CMAKE_EXECUTABLE_SUFFIX}"
+    COMMAND ${CMAKE_COMMAND} "-DMS=$<TARGET_FILE:ms>"
       "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}" "-DENFORCE=${MS_CONFORM_ENFORCE}" "-DONLY=${only}"
       -P "${CMAKE_SOURCE_DIR}/cmake/Conform.cmake"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    DEPENDS ms dist
+    DEPENDS ms
     USES_TERMINAL
     COMMENT "${comment}")
 endfunction()

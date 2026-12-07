@@ -2,7 +2,7 @@
 
 * Status: **Proposed** (2026-12-03)
 * Authors: [Claude](https://claude.ai/code)
-* Implementation: the same-function case (#7877, `compiler/opt/src/closure.ms`, `unwind.ms`), then closures passed to a function
+* Implementation: the same-function case (#7877, `ms1/opt/src/closure.ms`, `unwind.ms`), then closures passed to a function
 * Direction: "the new compiler needs to be better organized and structured than c compiler" and "pretty much all the output needs to be as fast as previous" (Chinmay, 2026-12-03)
 
 ## Summary

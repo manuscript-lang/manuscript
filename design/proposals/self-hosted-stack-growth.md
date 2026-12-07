@@ -8,7 +8,7 @@
 ## Summary
 
 - Problem: programs built by the self-hosted compiler overflow the stack on deep recursion in tasks, tests and promises; C's `depth.enter` protocol has no counterpart.
-- Change: one MIR pass, `compiler/mir/src/depth.ms`, plus two ops (`stack.low`, `task.grow`) that both backends lower.
+- Change: one MIR pass, `ms1/mir/src/depth.ms`, plus two ops (`stack.low`, `task.grow`) that both backends lower.
 - Decision requested: approve the frame-slot variant (below) instead of C's heap block.
 
 ## Motivation
@@ -48,10 +48,10 @@ No language change. Every function that can recurse starts with a stack check; b
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/mir/src/depth.ms`, `frame.ms` | the pass, the frame bound | `compiler/mir/src/depth_test.ms` |
-| `compiler/mir/src/mir.ms` | `stack.low`, `task.grow`, `MirBlock.cold` | `depth_test.ms` |
-| `compiler/emit/src/emit_llvm.ms`, `compiler/emit_cl/src/cl_inst.ms` | lower the two ops | `tests/lang/misc/stack-growth-signatures.ms` |
-| `compiler/cli/src/main.ms` | run the stage in every build | conformance run phase |
+| `ms1/mir/src/depth.ms`, `frame.ms` | the pass, the frame bound | `ms1/mir/src/depth_test.ms` |
+| `ms1/mir/src/mir.ms` | `stack.low`, `task.grow`, `MirBlock.cold` | `depth_test.ms` |
+| `ms1/emit/src/emit_llvm.ms`, `ms1/emit_cl/src/cl_inst.ms` | lower the two ops | `tests/lang/misc/stack-growth-signatures.ms` |
+| `ms1/cli/src/main.ms` | run the stage in every build | conformance run phase |
 
 ## Compatibility
 

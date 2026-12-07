@@ -20,7 +20,7 @@ import (
 	load_manifest from "./manifest.ms",
 )
 
-test "loads compiler/cli/ms.toml manifest and resolves dependencies" {
+test "loads ms1/cli/ms.toml manifest and resolves dependencies" {
 	m := load_manifest("../cli/ms.toml")?
 	expect_equal(m.name, "compiler-cli")?
 	expect_equal(m.entry, "src/main.ms")?
@@ -28,7 +28,7 @@ test "loads compiler/cli/ms.toml manifest and resolves dependencies" {
 	expect_true(m.deps.get("@project") != null)?
 }
 
-test "loads entire compiler/cli module graph with zero diagnostics" {
+test "loads entire ms1/cli module graph with zero diagnostics" {
 	graph := load_project("../cli/ms.toml")?
 	expect_equal(graph.diags.length(), 0)?
 	expect_true(graph.modules.length() >= 20)?

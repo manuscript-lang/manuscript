@@ -671,7 +671,7 @@ export fn link_object_files(
 	lld := resolve_lld(lld_path)
 	files_dir := resolve_files_dir(lld, inputs)
 
-	// When a program has `uses_runtime == false`, `compiler/cli` omits
+	// When a program has `uses_runtime == false`, `ms1/cli` omits
 	// `runtime_link_args`. On Linux glibc we still need `libms_glibc_compat.a` to
 	// define `_start`; `--gc-sections` drops everything else.
 	if (
@@ -702,7 +702,7 @@ export fn link_object_files(
 	)
 }
 
-// Backwards-compatible wrapper called by `compiler/cli/src/main.ms`. `extra_libs` holds
+// Backwards-compatible wrapper called by `ms1/cli/src/main.ms`. `extra_libs` holds
 // the files to link, plus the `--static` marker that chooses musl.
 export fn link_objects(
 	obj Bytes,

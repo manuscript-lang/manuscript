@@ -105,11 +105,11 @@ file(COPY "${cl_lib}" DESTINATION "${cl_dest}")
 file(COPY "${SOURCE_DIR}/LICENSE" DESTINATION "${stage}")
 file(COPY "${SOURCE_DIR}/examples/hello" DESTINATION "${stage}/examples")
 
-# The self-hosted compiler, built by the packaged `ms` so the archive carries both: `bin/ms` (C) stays the default until
-# `ms1` passes everything, and `ms1` finds the runtime, LLVM, Cranelift and lld under `lib/ms` beside it.
+# The experimental self-hosted compiler (ms1/), built by the packaged `ms` so the archive carries both: `bin/ms` (C) is the
+# compiler; `ms1` is a benchmark and bootstrap workload, and finds the runtime, LLVM, Cranelift and lld under `lib/ms` beside it.
 #   -DMS_LLVM_SHIM=<libms_llvm_shim.a> -DMS_CRANELIFT_SHIM=<libms_cranelift_shim.a>
 execute_process(
-  COMMAND "${stage}/bin/ms${suffix}" build compiler/cli/ms.toml -o "${stage}/bin/ms1${suffix}" --build-type Release
+  COMMAND "${stage}/bin/ms${suffix}" build ms1/cli/ms.toml -o "${stage}/bin/ms1${suffix}" --build-type Release
     --link "${MS_LLVM_SHIM}" --link "${MS_CRANELIFT_SHIM}"
   WORKING_DIRECTORY "${SOURCE_DIR}" RESULT_VARIABLE ms1_status)
 if(NOT ms1_status EQUAL 0)

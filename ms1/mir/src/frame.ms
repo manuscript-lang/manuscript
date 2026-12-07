@@ -43,7 +43,7 @@ fn var Sizes.of_all(module MirModule, tys List[UInt32]) Int {
 
 // The bytes a value of `ty` takes in memory, at most. Every part is rounded up to a
 // word, which covers the padding of any backend's layout. A type that contains itself
-// is boxed (compiler/mir/src/boxing.ms): its value is one pointer, so the types met
+// is boxed (ms1/mir/src/boxing.ms): its value is one pointer, so the types met
 // by value form a graph without cycles (for any type a backend can lay out) and each is
 // measured once, however deep or wide it nests.
 fn var Sizes.of(module MirModule, ty UInt32) Int {

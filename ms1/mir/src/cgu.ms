@@ -1,7 +1,7 @@
 // Canonical order-independent symbol naming and per-file CGU partitioning for
-// `MirModule`. Shared by LLVM Release (`compiler/emit`), Cranelift Debug
-// (`compiler/emit_cl`), and per-CGU cache key hashing
-// (`compiler/cli/src/cache_keys.ms`).
+// `MirModule`. Shared by LLVM Release (`ms1/emit`), Cranelift Debug
+// (`ms1/emit_cl`), and per-CGU cache key hashing
+// (`ms1/cli/src/cache_keys.ms`).
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	sha256 from "@std/crypto/crypto.ms",

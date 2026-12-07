@@ -20,5 +20,5 @@ Verified (2026-11-29): `equals` on a standard type that has no runtime `equals` 
 
 ## Native type facts: self-hosted compiler reads one schema
 
-Decision (Chinmay, 2026-12-03): the self-hosted compiler reads which standard types copy as data, each extern type's `repr`, and the intrinsic methods (method, module, type) from `src/abi/native_types.json` through `tools/gen-abi.ms` (`compiler/natives/src/native_sigs.ms`); it scans no comment. Chinmay ruled that no C code is deleted: C `ms` still reads the `ms-repr:` comments and `// ms: data` markers, so the schema and those comments must agree until C is retired.
-Verify: `ms run tools/gen-abi.ms -- --check compiler/natives/src`.
+Decision (Chinmay, 2026-12-03): the self-hosted compiler reads which standard types copy as data, each extern type's `repr`, and the intrinsic methods (method, module, type) from `src/abi/native_types.json` through `tools/gen-abi.ms` (`ms1/natives/src/native_sigs.ms`); it scans no comment. Chinmay ruled that no C code is deleted: C `ms` still reads the `ms-repr:` comments and `// ms: data` markers, so the schema and those comments must agree until C is retired.
+Verify: `ms run tools/gen-abi.ms -- --check ms1/natives/src`.

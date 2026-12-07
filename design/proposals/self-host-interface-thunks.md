@@ -2,7 +2,7 @@
 
 * Status: **Implemented** (2026-12-03). Skeptical review: motivation holds (the measured builds are default builds, where the method carries `noinline`); `var` receivers and methods over the inline threshold keep the text thunk; no new MIR op was needed.
 * Authors: Claude (Chinmay's self-hosting push)
-* Implementation: `compiler/opt/src/thunks.ms`
+* Implementation: `ms1/opt/src/thunks.ms`
 * Issue: #7826
 * Direction: Chinmay, "pretty much all the output needs to be as fast as previous"; no per-benchmark tweaks.
 
@@ -35,9 +35,9 @@ Emitters: LLVM and Cranelift use `@ms_fn_<thunk>` in the vtable when the map has
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/mir/src/mir.ms` | `vtable_thunks`, `is_iface_thunk` | `opt_test.ms` |
-| `compiler/opt/src/thunks.ms` (new), `opt.ms`, `inline.ms` | the pass, edges, drop of uninlined thunks, no scope for thunk inlining | `opt_test.ms`: method inlined into thunk |
-| `compiler/emit/src/emit_llvm.ms` | vtable entry, entry name | `tests/lang/interfaces/interface-slots-fold-the-method-into-the-vtable-thunk.ms` under ms1 |
+| `ms1/mir/src/mir.ms` | `vtable_thunks`, `is_iface_thunk` | `opt_test.ms` |
+| `ms1/opt/src/thunks.ms` (new), `opt.ms`, `inline.ms` | the pass, edges, drop of uninlined thunks, no scope for thunk inlining | `opt_test.ms`: method inlined into thunk |
+| `ms1/emit/src/emit_llvm.ms` | vtable entry, entry name | `tests/lang/interfaces/interface-slots-fold-the-method-into-the-vtable-thunk.ms` under ms1 |
 
 ## Alternatives considered
 

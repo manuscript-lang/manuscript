@@ -215,9 +215,9 @@ fn release_pins() List[String] {
 		)
 	}
 
-	pinned := text_of("compiler/cli/src/version.ms")
+	pinned := text_of("ms1/cli/src/version.ms")
 	if not pinned.contains(f"\"{version}\"") {
-		issues.append(f"compiler/cli/src/version.ms does not name .msversion {version}")
+		issues.append(f"ms1/cli/src/version.ms does not name .msversion {version}")
 	}
 	return issues
 }

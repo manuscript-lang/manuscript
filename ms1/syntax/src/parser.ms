@@ -3073,7 +3073,7 @@ fn var Parser.parse_call_postfix(callee UInt32) UInt32 {
 
 	span := self.span_from(start)
 
-	// Preserve NK_CALL for simple identifier callees (used by compiler/hir Stage 1a).
+	// Preserve NK_CALL for simple identifier callees (used by ms1/hir Stage 1a).
 	if self.ast.tag(callee) == NK_IDENT {
 		return self.ast.add_node(NK_CALL, self.ast.lhs(callee), ex, span)
 	}

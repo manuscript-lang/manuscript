@@ -13,8 +13,8 @@
 
 ## Motivation
 
-- Verified: `compiler/mir/src/mir.ms` has no block parameters; `MirBlock` is `insts` plus `term`, and `MOP_JMP`/`MOP_BRIF` carry only targets. Lowering emits about 300 local-slot instructions in `lower.ms` (`MOP_LOCAL_LOAD`, `MOP_LOCAL_STORE`, `MOP_LOCAL_ADDR`, `MOP_DROP a=local`).
-- Verified: `compiler/opt/src/forward.ms` forwards a store to a load only inside one block. Nothing sees what a local holds across a join, so the C passes that rely on SSA (`opt_copyelim*`, `opt_fieldload`, `opt_lastuse*`, `opt_exit_drops`, `opt_ifconv`, `opt_range_*`) have no direct port.
+- Verified: `ms1/mir/src/mir.ms` has no block parameters; `MirBlock` is `insts` plus `term`, and `MOP_JMP`/`MOP_BRIF` carry only targets. Lowering emits about 300 local-slot instructions in `lower.ms` (`MOP_LOCAL_LOAD`, `MOP_LOCAL_STORE`, `MOP_LOCAL_ADDR`, `MOP_DROP a=local`).
+- Verified: `ms1/opt/src/forward.ms` forwards a store to a load only inside one block. Nothing sees what a local holds across a join, so the C passes that rely on SSA (`opt_copyelim*`, `opt_fieldload`, `opt_lastuse*`, `opt_exit_drops`, `opt_ifconv`, `opt_range_*`) have no direct port.
 - Verified: `emit_cl.ms` works around slots with peepholes (`compute_borrow_loads`, `compute_sret_elision`, `compute_ssa_slots`). Most concern aggregates and params and stay after stage 2.
 - Hypothesis, measured in stage 0: Cranelift does not promote slots, so Debug code spends loads and stores on every scalar local. The 3x op count against C's MIR is a coordinator report, not yet reproduced here.
 - Non-goal: Release speed. LLVM already promotes; the target is that it sees the same IR as before, with fewer allocas.
@@ -40,7 +40,7 @@
 - LLVM: one MIR block can emit several LLVM blocks (`%se_call`, `%sc_fast`, `ms_loc_N`). The emitter records the current LLVM label per MIR block at each `br`, and the `phi` names that label, never `%bbN`. Cranelift enters blocks in index order, so it emits blocks in reverse post-order and seals each block when its predecessors are emitted.
 - Test: hand-built MIR with a loop and a diamond, run through both backends in `emit_test.ms` and `emit_cl_test.ms`; verifier rejects a bad arity and a use that is not dominated.
 
-### Stage 2: promote scalar locals (`compiler/mir/src/ssa.ms`)
+### Stage 2: promote scalar locals (`ms1/mir/src/ssa.ms`)
 
 - Runs after lowering and drop glue, before `optimize_mir`, in all builds. `insert_stack_checks` (`depth.ms`) runs after the optimizer and emits `LOCAL_LOAD`/`LOCAL_ADDR` of params and a frame slot; it must emit SSA values (`MOP_PARAM`) or run before promotion. Decide in stage 2 and record it here.
 - `MOP_UNDEF` reads: the verifier requires each use of a value that may be `UNDEF` to be guarded by the drop flag it was made for; otherwise promotion keeps the slot.
@@ -54,7 +54,7 @@
 
 Decision (replaces the earlier plan to give records block parameters): a record whose fields are all register types is split into one scalar local per field, then stage 2 promotes those locals. No aggregate ever crosses a block edge, so neither backend needs a new meaning for an aggregate block parameter (Cranelift holds a record as a pointer to memory, which made that plan costly).
 
-- The pass lives in `compiler/opt/src/sroa.ms` and runs in `promote_module_locals` before `promote_locals` (stage 2, `compiler/opt/src/ssa.ms`). It reads field types and flags from `MirModule.structs`.
+- The pass lives in `ms1/opt/src/sroa.ms` and runs in `promote_module_locals` before `promote_locals` (stage 2, `ms1/opt/src/ssa.ms`). It reads field types and flags from `MirModule.structs`.
 - Eligibility is fail-closed: a use not listed below disqualifies the local. The record must satisfy `type_needs_drop == false` (that is what makes a copy equal a move) and have at least one field, every field `is_register_ty` (so no void, string, nested record, list or enum field), no `field_is_ptr` or `field_looks` field, and none of `is_iface`, `is_word`, `is_foreign`, `c_struct`, or a `close_fn`. The local is not `local_is_ptr`, not `param_is_var`, and not a parameter (a by-value record parameter stays a slot in this stage).
 - Allowed uses of the local `l`: `LOCAL_STORE l, v` where `v` has the record type exactly; `LOCAL_LOAD l` of the record type exactly; `LOCAL_ADDR l` whose every user is a `FIELD_ADDR` (as its base operand) with a constant field index, whose every user is `PTR_LOAD` (pointer operand) or `PTR_STORE` with the address as the pointer operand `a`, never as the stored value `b`. Any other op naming `l`, including `MOP_DROP`, `FIELD_SET`, `LIST_*` and `MAP_*`, disqualifies.
 - Rewrite: such a `PTR_LOAD`/`PTR_STORE` becomes a `LOCAL_LOAD`/`LOCAL_STORE` of the field local. A whole `LOCAL_STORE` of a `STRUCT_INIT` value stores each operand to its field local; a whole store of any other value stores `FIELD_GET`s of it. A whole `LOCAL_LOAD` that only `FIELD_GET`s use is replaced by loads of the fields they read, made at the load so each read sees the value the record had then; any other use of a whole load rebuilds the record with a `STRUCT_INIT` of field loads. A field read before any store reads zero, as for any promoted local.
@@ -69,10 +69,10 @@ Decision (replaces the earlier plan to give records block parameters): a record 
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/mir/src/mir.ms`, `print.ms`, `verify.ms`, `operands.ms` | new ops, edge arguments, SSA verifier | `mir_test.ms`, `display_test.ms` |
-| `compiler/mir/src/ssa.ms` (new) | promotion | `ssa_test.ms`: diamond, loop, nested loop, flag-guarded drop, not-eligible cases |
-| `compiler/opt/src/*.ms` | edge arguments in rewriting and renumbering | `opt_test.ms` |
-| `compiler/emit/src/emit_llvm.ms`, `compiler/emit_cl/src/*.ms` | `phi` and block params; `MOP_PARAM`, `MOP_UNDEF`, `MOP_DROP_VAL` | `emit_test.ms`, `emit_cl_test.ms`, `make conform` on both backends |
+| `ms1/mir/src/mir.ms`, `print.ms`, `verify.ms`, `operands.ms` | new ops, edge arguments, SSA verifier | `mir_test.ms`, `display_test.ms` |
+| `ms1/mir/src/ssa.ms` (new) | promotion | `ssa_test.ms`: diamond, loop, nested loop, flag-guarded drop, not-eligible cases |
+| `ms1/opt/src/*.ms` | edge arguments in rewriting and renumbering | `opt_test.ms` |
+| `ms1/emit/src/emit_llvm.ms`, `ms1/emit_cl/src/*.ms` | `phi` and block params; `MOP_PARAM`, `MOP_UNDEF`, `MOP_DROP_VAL` | `emit_test.ms`, `emit_cl_test.ms`, `make conform` on both backends |
 
 ## Alternatives considered
 

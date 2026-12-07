@@ -437,7 +437,7 @@ fn verify_corpus_dir(dir String, min_files Int) Void! {
 }
 
 test "format_source succeeds and is idempotent across all compiler/ .ms files" {
-	verify_corpus_dir("../../compiler", 40)?
+	verify_corpus_dir("../../ms1", 40)?
 }
 
 test "format_source succeeds and is idempotent across all src/stdlib/ .ms files" {

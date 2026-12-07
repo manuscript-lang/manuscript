@@ -79,7 +79,7 @@ export type FnOwnFacts {
 	owned_closures Set[UInt32] = Set[UInt32]()
 	// `HK_FIELD_GET` nodes that move a non-copy field out of a fresh struct temporary.
 	temp_field_moves Set[UInt32] = Set[UInt32]()
-	// Place tree from `compiler/flow`: indices `0..locals` are locals (`NO_PLACE`),
+	// Place tree from `ms1/flow`: indices `0..locals` are locals (`NO_PLACE`),
 	// indices `>= locals` are field places `(place_parent[p], place_field[p])`.
 	place_parent List[UInt32] = []
 	place_field List[UInt32] = []

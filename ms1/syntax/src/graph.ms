@@ -1,5 +1,5 @@
-// Pure module graph data types shared between `compiler/project` (I/O loader)
-// and `compiler/hir` (pure type checker), keeping `hir`/`mir`/`emit` effect-free.
+// Pure module graph data types shared between `ms1/project` (I/O loader)
+// and `ms1/hir` (pure type checker), keeping `hir`/`mir`/`emit` effect-free.
 import Ast from "./ast.ms"
 
 export type Module {

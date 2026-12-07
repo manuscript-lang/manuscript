@@ -30,7 +30,7 @@
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/emit/src/emit_llvm.ms` | `unwind_exit_after`; direct branch for list get/set | existing fault fixtures `tests/lang/lists/bounds-fault-*`, `index-from-the-end-at-run-time`; `ms1` build and replay |
+| `ms1/emit/src/emit_llvm.ms` | `unwind_exit_after`; direct branch for list get/set | existing fault fixtures `tests/lang/lists/bounds-fault-*`, `index-from-the-end-at-run-time`; `ms1` build and replay |
 
 ## Alternatives considered
 

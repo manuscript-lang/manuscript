@@ -415,7 +415,7 @@ type LowerFn {
 	// Set while the drops of the scope's locals run: a close that fails there is the
 	// function's close error. A temporary's close that fails faults.
 	records_close_errors Bool = false
-	// Place tree from `compiler/flow` (indices `0..locals` have parent `PLACE_NONE`).
+	// Place tree from `ms1/flow` (indices `0..locals` have parent `PLACE_NONE`).
 	place_parent List[UInt32] = []
 	place_field List[UInt32] = []
 	place_children List[List[UInt32]] = []

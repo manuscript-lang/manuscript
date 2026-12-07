@@ -16,8 +16,8 @@
 ## Motivation
 
 - **Measured C-compiler baseline (`bench/perf/compile-time/results.md:19-30`, commit `9f09fd55`, 122k-line / 1,001-file project, 4 cores):** Cold Debug 5.94 s (Cranelift 2.9 s = 52%), Release 41.07 s (LLVM 33.8 s = 91%). Every one-line edit paid a full cold build.
-- **Verified self-hosted compiler scale (`9e94ea4b`):** `compiler/` is ~164k LOC across ~375 `.ms` files in 15 packages (`compiler/ms.toml`). Both C `ms` (`src/cli/pipeline.c`) and self-hosted `ms1` (`compiler/cli/src/main.ms`) recompile every object from scratch on every `build`, `run`, `test`, and `bench`.
-- **Verified LSP gap (`compiler/lsp/src/analysis.ms:77-95`):** Every edit re-parses disk-loaded `@std/*` and re-checks the whole workspace.
+- **Verified self-hosted compiler scale (`9e94ea4b`):** `compiler/` is ~164k LOC across ~375 `.ms` files in 15 packages (`compiler/ms.toml`). Both C `ms` (`src/cli/pipeline.c`) and self-hosted `ms1` (`ms1/cli/src/main.ms`) recompile every object from scratch on every `build`, `run`, `test`, and `bench`.
+- **Verified LSP gap (`ms1/lsp/src/analysis.ms:77-95`):** Every edit re-parses disk-loaded `@std/*` and re-checks the whole workspace.
 - **Non-goals:** Remote/distributed caches (content-addressed keys leave room later); caching parsed ASTs separately on disk; syntax/language changes; regressing Release `bench/perf/` speed.
 
 ## Detailed design
@@ -44,7 +44,7 @@ Applies to every compilation command (`build`, `run`, `test`, `bench`, `profile`
 
 Both `src/` (`mir_name_symbols` `.%u`, `mird_name` `ms.<kind>.%u`, `emit_units.c` byte-midpoint splits) and `compiler/` (`MIR_TY_STRUCT_BASE + i`, `m{mi}__`, `@.desc_t.{ty}`, `ms_fn_{name}.{i}`, order-dependent `boxing.ms`) currently couple symbols and debug IDs to global discovery order.
 
-- **Logical module identity & canonical symbols:** Identify modules by workspace-relative / package-qualified paths (`hir/src/check_expr.ms`, `@std/io/io.ms`), never OS paths. Derive private function, static-data, descriptor, and vtable symbols from content/canonical `(logical_mod, item, type_args)` hashes so unrelated edits never rename another module's symbols. Sort structs/enums canonically before `compiler/mir/src/boxing.ms`.
+- **Logical module identity & canonical symbols:** Identify modules by workspace-relative / package-qualified paths (`hir/src/check_expr.ms`, `@std/io/io.ms`), never OS paths. Derive private function, static-data, descriptor, and vtable symbols from content/canonical `(logical_mod, item, type_args)` hashes so unrelated edits never rename another module's symbols. Sort structs/enums canonically before `ms1/mir/src/boxing.ms`.
 - **Single-home ownership + sharded `mono` CGUs (prevents disk bloat and fan-out):**
   - Non-generic functions and concrete type glue/shapes live **once** in their declaring `.ms` file's `.o` (LLVM `hidden`; Cranelift `CL_EXPORT`, since `cranelift.h:97-100` has no hidden visibility).
   - Shared runtime/primitive descriptors and helpers live in a tiny `common_glue.o` (or C `data.o`).
@@ -60,7 +60,7 @@ Both `src/` (`mir_name_symbols` `.%u`, `mird_name` `ms.<kind>.%u`, `emit_units.c
 
 ### 4. Binary `.msmod` frontend cache and sound early cutoff (Stage 3, gated)
 
-Gated on measured warm-edit frontend cost after `#7826` and Stages 1–2. Every `.ms` file (including disk-loaded `@std/*` in `compiler/`) separates pre-check `input_hash` (file bytes, manifest `[aliases]`/`[dependencies]`/`[effects]`/`[embed]` + assets/`ms.lock`, directives, imports' `api_hash`es) from post-check `api_hash` (exported signatures, all fields + defaults, `is_data`/`is_opaque`, `close`/`to_json`, modes, extern status metadata, exported constants/generics, inferred `purity`, and transitive `may_park` from `compiler/own/src/park.ms:97-144`). Two-section `.msmod`: uncompressed Section 1 (`api_section`) + packed SoA Section 2 (`impl_section`, optional level-1 DEFLATE when <80% raw, including mono/vtable/shape demand set and cached diagnostics). `compiler/lsp` reuses the same in-memory `ModuleSummary` cache.
+Gated on measured warm-edit frontend cost after `#7826` and Stages 1–2. Every `.ms` file (including disk-loaded `@std/*` in `compiler/`) separates pre-check `input_hash` (file bytes, manifest `[aliases]`/`[dependencies]`/`[effects]`/`[embed]` + assets/`ms.lock`, directives, imports' `api_hash`es) from post-check `api_hash` (exported signatures, all fields + defaults, `is_data`/`is_opaque`, `close`/`to_json`, modes, extern status metadata, exported constants/generics, inferred `purity`, and transitive `may_park` from `ms1/own/src/park.ms:97-144`). Two-section `.msmod`: uncompressed Section 1 (`api_section`) + packed SoA Section 2 (`impl_section`, optional level-1 DEFLATE when <80% raw, including mono/vtable/shape demand set and cached diagnostics). `compiler/lsp` reuses the same in-memory `ModuleSummary` cache.
 
 ### 5. Controls and verification
 

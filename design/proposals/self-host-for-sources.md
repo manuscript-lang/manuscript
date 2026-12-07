@@ -10,8 +10,8 @@
 
 - `for x in <list producer>` builds the whole list first, then walks it. For text this costs one allocation of 24 bytes per piece, before the first line is seen. `grep` over 22 MB peaks at 60 MB in ms1 against 24 MB for C.
 - ms1 has two unrelated special cases, each written for one producer:
-  - `for c in text.chars()`: `check_for_chars` in `compiler/hir/src/check_expr.ms` rewrites the loop into a `while` over HIR nodes.
-  - `for p in text.split(sep)`: `LowerFn.lower_for_split` in `compiler/mir/src/lower.ms` (#7916) does the same job one layer lower, with a different shape (locals, `MOP_STR_SPLIT_AT`).
+  - `for c in text.chars()`: `check_for_chars` in `ms1/hir/src/check_expr.ms` rewrites the loop into a `while` over HIR nodes.
+  - `for p in text.split(sep)`: `LowerFn.lower_for_split` in `ms1/mir/src/lower.ms` (#7916) does the same job one layer lower, with a different shape (locals, `MOP_STR_SPLIT_AT`).
   - Ranges are a third path (`HK_FOR_RANGE`), lists a fourth (`HK_FOR_LIST`).
 - C's `compiler/lower/lower_for.c` has one `ForSource` record with a start, a bound, an element type and an element read, and one loop builder over it. Chars, split, range and list are four fillers of that record.
 - Adding a producer to ms1 means copying a special case: `lines()` is next, and it has the same cost today.
@@ -32,7 +32,7 @@
 
 ### The source table
 
-- One record in `compiler/mir/src/for_source.ms`:
+- One record in `ms1/mir/src/for_source.ms`:
 
   | field | meaning |
   | --- | --- |

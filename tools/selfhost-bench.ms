@@ -149,7 +149,7 @@ fn build_target_env(options BenchOptions) Map[String, String] {
 fn select_workloads(selected, tmp_dir String) List[WorkloadSpec] {
 	suffix := exe()
 	all := [
-		WorkloadSpec("check-compiler", ["check", "compiler/cli/ms.toml"]),
+		WorkloadSpec("check-compiler", ["check", "ms1/cli/ms.toml"]),
 		WorkloadSpec("check-tool", ["check", "tools/repo-check.ms"]),
 		WorkloadSpec(
 			"build-debug",

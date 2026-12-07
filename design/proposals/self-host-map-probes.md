@@ -2,7 +2,7 @@
 
 * Status: **Implemented for `Int` and `String` keys** (2026-12-03). Sets follow.
 * Authors: Claude (Chinmay's self-hosting push)
-* Implementation: `compiler/emit/src/emit_probe.ms`, `compiler/emit/src/emit_llvm.ms`
+* Implementation: `ms1/emit/src/emit_probe.ms`, `ms1/emit/src/emit_llvm.ms`
 * Issue: #7826
 * Direction: Chinmay, "write idiomatic manuscript that's as fast as C"; "no raw memory or byte primitives in Manuscript" (`design/proposals/retire-ms-rt-hot.md`)
 

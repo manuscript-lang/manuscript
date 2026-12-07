@@ -419,7 +419,7 @@ export fn main() Int {
 			Flag(
 				"manifest",
 				FlagKind.String,
-				default: "compiler/cli/ms.toml",
+				default: "ms1/cli/ms.toml",
 				help: "Compiler manifest to build",
 			),
 			Flag(
