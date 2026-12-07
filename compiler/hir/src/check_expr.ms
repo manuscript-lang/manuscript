@@ -1779,6 +1779,62 @@ fn bound_member_span(span Span, fname String) Span {
 	return span.clone()
 }
 
+// A built-in collection method that changes its receiver, so its method value works on
+// the variable itself. The compiler expands these at each call, even when the standard
+// library declares a stub for the method (`BytesBuilder.append`).
+fn is_bound_builtin_mutator(tty UInt32, fname String) Bool {
+	return (
+		(
+			is_list_ty(tty)
+			and (
+				fname == "pop"
+				or fname == "clear"
+				or fname == "reverse"
+				or fname == "sort"
+				or fname == "append"
+				or fname == "insert"
+				or fname == "remove"
+				or fname == "set"
+				or fname == "splice"
+				or fname == "replace"
+				or fname == "swap"
+			)
+		)
+		or (
+			is_map_ty(tty)
+			and (
+				fname == "add"
+				or fname == "add_default"
+				or fname == "add_default_from"
+			)
+		)
+		or (
+			is_bytes_repr(tty)
+			and (
+				fname == "append"
+				or fname == "append_bytes"
+				or fname == "append_string"
+				or fname == "clear"
+			)
+		)
+	)
+}
+
+// The method the standard library declares for a method value. A built-in collection
+// mutator is expanded at each use instead, so its stub is not the method.
+fn declared_bound_fid(
+	cx Checker,
+	tty UInt32,
+	rname,
+	fname String,
+	fid_override UInt32?,
+) UInt32? {
+	if fid_override != null { return fid_override }
+	if is_bytes_repr(tty) and is_bound_builtin_mutator(tty, fname) { return null }
+
+	return lookup_bound_method_fid(cx, rname, fname)
+}
+
 fn try_bound_method(
 	var cx Checker,
 	ast Ast,
@@ -1799,7 +1855,7 @@ fn try_bound_method(
 		rname = type_show(cx.hir, tty)
 	}
 
-	fid := fid_override or lookup_bound_method_fid(cx, rname, fname)
+	fid := declared_bound_fid(cx, tty, rname, fname, fid_override)
 
 	if fid != null {
 		mf := cx.hir.funcs[fid.to_int()].clone()
@@ -2075,41 +2131,7 @@ fn try_bound_method(
 
 	// A method value that changes a collection works on the variable itself, so its
 	// environment is the variable's address.
-	mutating := (
-		(
-			is_list_ty(tty)
-			and (
-				fname == "pop"
-				or fname == "clear"
-				or fname == "reverse"
-				or fname == "sort"
-				or fname == "append"
-				or fname == "insert"
-				or fname == "remove"
-				or fname == "set"
-				or fname == "splice"
-				or fname == "replace"
-				or fname == "swap"
-			)
-		)
-		or (
-			is_map_ty(tty)
-			and (
-				fname == "add"
-				or fname == "add_default"
-				or fname == "add_default_from"
-			)
-		)
-		or (
-			is_bytes_repr(tty)
-			and (
-				fname == "append"
-				or fname == "append_bytes"
-				or fname == "append_string"
-				or fname == "clear"
-			)
-		)
-	)
+	mutating := is_bound_builtin_mutator(tty, fname)
 	is_coll_for_each := (
 		fname == "for_each"
 		and (is_list_ty(tty) or is_map_ty(tty) or is_set_ty(tty))
