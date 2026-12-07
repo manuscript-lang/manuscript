@@ -369,7 +369,11 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
    * they bind (a binding handed on is moved, not copied). */
   const MsExpr *tried = expr->u.match.scrutinee;
   const bool takes = tried->kind == MS_E_UNARY && tried->op == MS_U_TRY && tried->u.bin.left->kind == MS_E_CALL;
-  Match match = {.scrutinee = fn_expr(fn, expr->u.match.scrutinee, takes ? LW_MOVE : LW_BORROW)};
+  /* A narrowed optional name read for the last time hands its payload to the arms, as it does to `?`: reading it in
+   * place would give the arms a borrow of a payload they then take apart. */
+  const bool hands_on = tried->kind == MS_E_NAME && fn->facts->last != NULL && fn->facts->last[tried->id] != 0 &&
+                        fn_read_type(fn, tried) != ms_facts_type(fn->facts, tried->id);
+  Match match = {.scrutinee = fn_expr(fn, expr->u.match.scrutinee, takes || hands_on ? LW_MOVE : LW_BORROW)};
   if (match.scrutinee == MIR_NONE) {
     return MIR_NONE;
   }

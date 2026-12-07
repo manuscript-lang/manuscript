@@ -30,6 +30,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Lowering must honor checker conversions and avoid probing with side effects](lowering-must-honor-checker-conversions-and-avoid-probing-wi.md): preserve implicit conversions during lowering.
 - [Moves and closes work on the owner's storage, never a copy](moves-and-closes-work-on-the-owner-s-storage-never-a-copy.md): moves, partial field moves, dynamic `move` calls, and idempotent closes.
 - [Emitted copies are moves between cells, and each kind is audited](emitted-copies-are-moves-between-cells-each-one-audited.md): `make memcpy-check` audit.
+- [The C compiler builds ms1 in Debug with the verifier on](the-c-compiler-builds-ms1-in-debug-with-the-verifier-on.md): block parameters keep the declaring scope; a narrowed optional match at its last use takes its payload.
 - [A name bound from an `if` that picks between calls owns it](a-name-bound-from-an-if-that-picks-between-calls-owns-it.md): `fresh_value` must see through `match` and `if` arms, or `.get()` of the bound Result double frees.
 - [A new owner takes a move or a written clone, never a hidden copy](a-new-owner-takes-a-move-or-a-written-clone-never-a-hidden-copy.md): `MS_COPY_PROBE` and `make copy-check`.
 - [The callee owns what it is handed, and the ownership verifier runs in every build](callee-owns-and-the-ownership-verifier-runs-in-every-build.md)
