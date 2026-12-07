@@ -404,7 +404,11 @@ static void check_c_function(Body *body, const MsFunc *func, MsTy fn_ty) {
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
   const MsFunc *func = &decl->u.fn;
   const MsTyTable *types = &body->program->types;
-  if (!ms_check_is_user_module(body->program, body->module) || body->quiet) {
+  if (!ms_check_is_user_module(body->program, body->module)) {
+    externs_check_native_sig(body, decl, fn_ty);
+    return;
+  }
+  if (body->quiet) {
     return;
   }
   const MsSpan name = ms_names_span(body->program->names, func->name);

@@ -6,7 +6,7 @@ runtime: base abi
 compiler/syntax: base
 compiler/project: base compiler/syntax
 compiler/natives: base
-compiler/check: base abi compiler/syntax compiler/project
+compiler/check: base abi compiler/syntax compiler/project compiler/natives
 compiler/own: base compiler/syntax compiler/check compiler/natives
 compiler/lower: base abi compiler/syntax compiler/check compiler/natives compiler/own compiler/mir
 compiler/mir: base abi

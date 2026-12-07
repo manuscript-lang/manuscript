@@ -15,5 +15,7 @@ void externs_type_name(Body *body, MsStrBuild *out, MsTy ty);
 bool externs_is_raw_ptr(const MsTyTable *types, MsTy ty);
 bool externs_c_value(const Body *body, MsTy ty);
 void externs_check_nested_ptr(Body *body, MsPos pos, MsTy ty);
+/* Checks a bundled `extern fn` against the `ms-sig:` of the runtime native it calls. */
+void externs_check_native_sig(Body *body, const MsDecl *decl, MsTy fn_ty);
 
 #endif
