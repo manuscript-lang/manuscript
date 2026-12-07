@@ -261,9 +261,11 @@ static const char *mvt_type_release(const MvtCx *c) {
   if (im->tag != MI_TYPEMASK) {
     return "missing field mask";
   }
-  bool ok = im->a < c->m->type_defs.len && c->m->type_defs.ptr[im->a].nfields <= 32 &&
-       mvt_is_kind_id(c, mvt_t(c, 0), MK_TYPE, im->a) && !c->has_res;
-  return mvt_want(ok, "type.release takes a type with at most 32 fields");
+  bool ok = im->a < c->m->type_defs.len && mvt_is_kind_id(c, mvt_t(c, 0), MK_TYPE, im->a) && !c->has_res;
+  if (ok && im->c != 0) {
+    ok = (size_t)im->b + (size_t)im->c <= c->m->field_masks.len;
+  }
+  return mvt_want(ok, "type.release takes a type and a valid field mask");
 }
 
 /* ---- alternatives ---- */

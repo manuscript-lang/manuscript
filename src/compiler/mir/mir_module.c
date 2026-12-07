@@ -42,6 +42,7 @@ void mir_module_free(MirModule *module) {
   ms_span_list_free(&module->blobs);
   mir_list_const_list_free(&module->list_consts);
   mir_int64list_free(&module->list_const_values);
+  mir_idlist_free(&module->field_masks);
   mir_extern_list_free(&module->externs);
   mir_idlist_free(&module->by_func);
   mir_idlist_free(&module->by_type);
@@ -52,6 +53,47 @@ void mir_module_free(MirModule *module) {
   ms_names_free(&module->strings);
   ms_arena_free(&module->arena);
   *module = (MirModule){0};
+}
+
+bool mir_type_mask_has(const MirModule *module, const MirImm *imm, uint32_t field) {
+  if (imm->c == 0) {
+    return field < 32 && ((imm->b >> field) & 1u) != 0;
+  }
+  const uint32_t word = field / 32;
+  if (word >= imm->c || (size_t)imm->b + word >= module->field_masks.len) {
+    return false;
+  }
+  return ((module->field_masks.ptr[imm->b + word] >> (field % 32)) & 1u) != 0;
+}
+
+MirImm mir_type_mask_make(MirModule *module, uint32_t type, const uint32_t *words, uint32_t nwords) {
+  while (nwords > 0 && words[nwords - 1] == 0) {
+    nwords--;
+  }
+  if (nwords == 0) {
+    return (MirImm){.tag = MI_TYPEMASK, .a = type, .b = 0, .c = 0};
+  }
+  if (nwords == 1) {
+    return (MirImm){.tag = MI_TYPEMASK, .a = type, .b = words[0], .c = 0};
+  }
+  const uint32_t start = (uint32_t)module->field_masks.len;
+  for (uint32_t w = 0; w < nwords; w++) {
+    mir_idlist_push(&module->field_masks, words[w]);
+  }
+  return (MirImm){.tag = MI_TYPEMASK, .a = type, .b = start, .c = nwords};
+}
+
+MirImm mir_type_mask_one(MirModule *module, uint32_t type, uint32_t low_mask, uint32_t field) {
+  if (field < 32) {
+    return (MirImm){.tag = MI_TYPEMASK, .a = type, .b = low_mask | (UINT32_C(1) << field), .c = 0};
+  }
+  const uint32_t nwords = field / 32 + 1;
+  const uint32_t start = (uint32_t)module->field_masks.len;
+  mir_idlist_push(&module->field_masks, low_mask);
+  for (uint32_t w = 1; w < nwords; w++) {
+    mir_idlist_push(&module->field_masks, w == field / 32 ? UINT32_C(1) << (field % 32) : 0);
+  }
+  return (MirImm){.tag = MI_TYPEMASK, .a = type, .b = start, .c = nwords};
 }
 
 MsName mir_name(MirModule *module, MsSpan text) {
