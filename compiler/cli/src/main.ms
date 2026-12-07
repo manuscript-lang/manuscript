@@ -2615,6 +2615,8 @@ fn split_test_words(words, raw List[String]) List[List[String]] {
 
 // The graph of the test program: the first file alone, or with the other files named
 // on the command line as further roots.
+// A helper, not an `if` expression bound to a name: the C `ms` that builds ms1 treats
+// `.get()` of such a Result as a borrow and the program double frees (issue 8417).
 fn load_test_graph(file String, more_files List[String]) ProjectGraph! {
 	if more_files.is_empty() {
 		return load_input_cached(file, true, build_times_enabled())
