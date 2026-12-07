@@ -13,13 +13,10 @@
 typedef struct EmitOptions {
   bool places;     /* tag each instruction with its source line for the fault tables */
   uint32_t wide_leaves; /* a value of more leaves than this lives in a stack cell; 0 for never */
-  bool wide_hide;       /* keep those cells out of LLVM's reach (volatile leaf loads, an opaque `asm`) */
   bool poison_slots;    /* fill a shared stack cell with 0xDD where its occupant is last read (MS_POISON_SLOTS) */
-  uint32_t units;       /* the most modules to write (at least 1; at most EMIT_MAX_UNITS) */
-  size_t unit_bytes;    /* with `units` above 1: function text each module has at least, so a small program stays one */
+  uint32_t units;       /* 0: auto-split; 1: single-unit; >=2 with zero unit_bytes: force CGU split */
+  size_t unit_bytes;    /* when non-zero with units >= 2, use the auto-split size threshold */
 } EmitOptions;
-
-enum { EMIT_MAX_UNITS = 16 };
 
 /* The LLVM target triple of the machine the emitter runs on (the one the program is built for); empty when this
  * host is not supported. */
@@ -28,13 +25,10 @@ MsSpan emit_host_triple(void);
 bool emit_host_windows(void);
 
 /* Writes the module's functions, its static data (`data`, NULL for none), its declarations and its debug metadata
- * into `out[0]` (a new builder). With `options->units` above 1 and enough function text, the functions are cut into
- * consecutive runs of about equal size, one LLVM module each: `out[1]` and up are new builders the caller frees, `*units`
- * says how many there are. Every function has a hidden or exported symbol, so a module declares what another
- * defines; unit 0 holds the static data and the others declare it. False when some function could not be written;
- * `why` then lists one `name: reason` line per function. */
+ * into `out` (a new builder). False when some function could not be written; `why` then lists one `name: reason` line
+ * per function. */
 bool emit_module(const MirModule *module, const MirData *data, const MirGlue *glue, const EmitOptions *options,
-                 MsStrBuild *out, uint32_t *units, MsStrBuild *why);
+                 MsStrBuild *out, MsStrBuild *why);
 
 /* True when a multi-file LLVM program is large enough to split into per-file CGUs (above ~128 KiB of function IR);
  * smaller programs keep a single `internal`-linkage unit so LLVM IPSCCP specialization stays intact. */

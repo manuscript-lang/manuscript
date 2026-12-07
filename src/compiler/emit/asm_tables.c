@@ -50,17 +50,6 @@ static Slots make_slots(MsArena *arena, const MirTables *tables) {
   return slots;
 }
 
-/* The symbol of a table block: `ms_tables` for a program of one module; with several, unit `unit` names its own block
- * `ms_tables_<unit>` and `ms_tables` is the set of them (`unit` `UINT32_MAX`). */
-static void table_symbol(AsmFormat format, uint32_t units, uint32_t unit, char *out, size_t capacity) {
-  const char *underscore = format == ASM_MACHO ? "_" : "";
-  if (units <= 1 || unit == UINT32_MAX) {
-    snprintf(out, capacity, "%sms_tables", underscore);
-  } else {
-    snprintf(out, capacity, "%sms_tables_%u", underscore, unit);
-  }
-}
-
 static void write_section(AsmFormat format, const char *symbol, MsStrBuild *out) {
   switch (format) {
   case ASM_MACHO:
@@ -75,18 +64,6 @@ static void write_section(AsmFormat format, const char *symbol, MsStrBuild *out)
                        "\t.type\t%s,@object\n\t.p2align\t3\n%s:\n",
                        symbol, symbol, symbol, symbol);
     break;
-  }
-}
-
-/* The set a program of several modules hands the runtime (MsTableSet): its version and count, then each block. */
-static void write_set(AsmFormat format, uint32_t units, MsStrBuild *out) {
-  char symbol[40];
-  table_symbol(format, units, UINT32_MAX, symbol, sizeof symbol);
-  write_section(format, symbol, out);
-  ms_strbuild_printf(out, "\t.long\t%u\n\t.long\t%u\n", TABLES_SET_VERSION, units);
-  for (uint32_t unit = 0; unit < units; unit++) {
-    table_symbol(format, units, unit, symbol, sizeof symbol);
-    ms_strbuild_printf(out, "\t.quad\t%s\n", symbol);
   }
 }
 
@@ -172,8 +149,8 @@ static void attribute_inlined_bodies(MsArena *arena, AsmScan *scan, const MirTab
   *out = (MirTableInfo){.display = info->display, .scopes = scopes, .nscopes = total};
 }
 
-static bool emit_asm_tables(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
-                            MsSpan assembly, uint32_t unit, uint32_t units, MsStrBuild *out, MsStrBuild *why) {
+bool link_asm_tables_cgu(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
+                         MsSpan assembly, MsStrBuild *out, MsStrBuild *why) {
   AsmScan scan;
   asm_scan_init_cgu(&scan, arena, asm_host_format(), module, cgu, info);
   bool ok = asm_scan(&scan, assembly, why);
@@ -184,48 +161,28 @@ static bool emit_asm_tables(MsArena *arena, const MirModule *module, const MirCg
     MirFuncTable *funcs = MS_ARENA_NEW_ARRAY(arena, MirFuncTable, (size_t)count + 1);
     for (uint32_t index = 0; index < count; index++) {
       uint32_t li = scan.order.ptr[index];
-      uint32_t gfi = cgu != NULL ? cgu->funcs[li] : li;
+      uint32_t gfi = cgu->funcs[li];
       const AsmFunc *found = &scan.funcs[li];
       const uint32_t raw_file = module->funcs.ptr[gfi].loc.file;
-      const uint32_t file = (cgu != NULL && raw_file < module->files.len) ? cgu->file_map[raw_file] : raw_file;
+      const uint32_t file = raw_file < module->files.len ? cgu->file_map[raw_file] : raw_file;
       funcs[index] = (MirFuncTable){.name = info->display[li],
                                     .file = file,
                                     .line = module->funcs.ptr[gfi].loc.line,
                                     .ranges = scan.ranges.ptr + found->first,
                                     .nranges = found->count};
     }
-    const MsSpan *file_list = cgu != NULL ? cgu->files : module->files.ptr;
-    const size_t nfiles = cgu != NULL ? cgu->nfiles : module->files.len;
     MirTables tables;
-    mir_fault_tables_files(arena, module, file_list, nfiles, funcs, count, grown.scopes, grown.nscopes, &tables);
+    mir_fault_tables_files(arena, module, cgu->files, cgu->nfiles, funcs, count, grown.scopes, grown.nscopes, &tables);
     Slots slots = make_slots(arena, &tables);
     char symbol[64];
-    if (cgu != NULL) {
-      const char *underscore = scan.format == ASM_MACHO ? "_" : "";
-      snprintf(symbol, sizeof symbol, "%s%.*s", underscore, (int)cgu->table_symbol.len,
-               (const char *)cgu->table_symbol.ptr);
-    } else {
-      table_symbol(scan.format, units, unit, symbol, sizeof symbol);
-    }
+    const char *underscore = scan.format == ASM_MACHO ? "_" : "";
+    snprintf(symbol, sizeof symbol, "%s%.*s", underscore, (int)cgu->table_symbol.len, (const char *)cgu->table_symbol.ptr);
     ms_strbuild_append(out, ms_strbuild_span(&scan.out));
     write_section(scan.format, symbol, out);
     write_blob(&scan, &tables, &slots, scan.order.ptr, symbol, out);
-    if (cgu == NULL && unit == 0 && units > 1) {
-      write_set(scan.format, units, out);
-    }
   }
   asm_scan_free(&scan);
   return ok;
-}
-
-bool link_asm_tables(MsArena *arena, const MirModule *module, const MirTableInfo *info, MsSpan assembly,
-                     uint32_t unit, uint32_t units, MsStrBuild *out, MsStrBuild *why) {
-  return emit_asm_tables(arena, module, NULL, info, assembly, unit, units, out, why);
-}
-
-bool link_asm_tables_cgu(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
-                         MsSpan assembly, MsStrBuild *out, MsStrBuild *why) {
-  return emit_asm_tables(arena, module, cgu, info, assembly, 0, 1, out, why);
 }
 
 void link_asm_tables_set(const MsSpan *table_symbols, uint32_t count, MsStrBuild *out) {

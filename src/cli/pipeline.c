@@ -83,8 +83,7 @@ static bool ops_from_environment(void) {
 /* A value of more leaves than this lives in a stack cell, so recursion through a function with a big record holds
  * the record once, not once per register it spreads over, and a copy is one `memcpy` where a leaf bag is a load and a
  * store per leaf (a 66-leaf record copied 125 times made 8000 stores in one yaml function, and LLVM spent 21 s on the
- * module). A Debug build hides the cells from LLVM (volatile leaf loads) so frames stay small; an optimized build
- * leaves them to `sroa` and `memcpyopt`. `MS_WIDE_LEAVES` sets another number (0: never). */
+ * module). `MS_WIDE_LEAVES` sets another number (0: never). */
 #define DEBUG_WIDE_LEAVES 4u
 #define RELEASE_WIDE_LEAVES 8u
 
@@ -285,7 +284,7 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
   for (uint32_t u = 0; u < ncgus; u++) {
     const MirCgu *cgu = &program->plan.cgus[u];
     const BackendUnit *unit = &program->units[u];
-    const ObjectOptions opts = {.llvm = llvm, .speed = true, .debug = debug, .vectorize = !debug,
+    const ObjectOptions opts = {.llvm = llvm, .speed = true, .vectorize = !debug,
                                 .module = &program->module, .cgu = cgu, .tables = &cgu->tables};
     if (use_cache && unit->has_key) {
       __builtin_memcpy(unit_keys[u], unit->cache_key, MS_CACHE_KEY_LEN);
@@ -453,7 +452,6 @@ BackendOptions ms_pipeline_backend_options(const MsLinkRequest *request) {
                           .tests = request->tests, .bench = request->bench,
                           .count_ops = request->count_ops || ops_from_environment(),
                           .wide_leaves = wide_leaves(request->build_type == MS_BUILD_DEBUG),
-                          .wide_hide = request->build_type == MS_BUILD_DEBUG,
                           .poison_slots = poison_from_environment(),
                           .cranelift = request->build_type == MS_BUILD_DEBUG ? cranelift_library() : ms_span_of(NULL, 0)};
 }
@@ -557,7 +555,6 @@ static void compute_link_key(const MsGraph *graph, MsSpan compiler_id, MsSpan ll
       .bench = bench,
       .count_ops = count_ops || ops_from_environment(),
       .wide_leaves = wide_leaves(debug),
-      .wide_hide = debug,
       .poison_slots = poison_from_environment(),
       .units = limits.units,
       .unit_bytes = limits.unit_bytes,
@@ -699,7 +696,6 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   BackendOptions backend = ms_pipeline_backend_options(request);
   backend.cache = &cache;
   backend.llvm = tools.llvm;
-  backend.llvm_debug = request->build_type == MS_BUILD_DEBUG;
   backend.llvm_vectorize = request->build_type != MS_BUILD_DEBUG;
   unit_limits(&backend);
   BackendProgram program;

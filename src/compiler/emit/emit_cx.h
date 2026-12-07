@@ -61,15 +61,12 @@ typedef struct EmitCx {
   const bool *narrow;      /* per value: a block parameter carried in 32 bits (emit_narrow.c); NULL outside a function */
   const bool *low;         /* per value: a result computed on 32 bits (emit_narrow.c); NULL when none */
   uint32_t wide_leaves;    /* a value of more leaves than this lives in a stack cell (emit_wide.c); 0 for never */
-  bool wide_hide;          /* those cells are hidden from LLVM: volatile leaf loads and an opaque `asm` */
   EmitWide *wide;          /* the values of `func` that do; NULL when none */
   const uint32_t *cell_bytes; /* the shared cells of `func`: bytes of each */
-  const bool *cell_escape;    /* per cell: holds a value, so its address is hidden from LLVM's promotion to registers */
   uint32_t ncells;
   bool poison_slots;          /* MS_POISON_SLOTS: write 0xDD over a cell where its occupant is last read */
   const EmitPoison *poison;   /* the fills of `func`, from emit_slot_pool; NULL when none */
   uint32_t npoison;
-  bool volatile_loads;     /* the loads being written must stay where they are (the leaves of a held value) */
   bool unaligned;          /* emit `, align 1` on loads and stores (C pointer get/set) */
   const char *tbaa;        /* `, !tbaa !N` for the list element access being written, or NULL */
   EmitDebug *debug;        /* source places for the fault tables, or NULL */

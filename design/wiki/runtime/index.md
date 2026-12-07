@@ -67,3 +67,4 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [UTF-8 validation retries the ASCII word check after every scalar](utf8-validation-retries-the-ascii-word-check-after-every-scalar.md): rejected validation and `ascii_decode` fast paths, with numbers.
 - [Set and Bool-map inserts copy the entry by constant size](set-and-bool-map-inserts-copy-the-entry-by-constant-size.md): constant-size Int/String insert paths in `map.c`; 460 M to 281 M instructions.
 - [Frame tables are made at the first report, not at start-up](frame-tables-are-made-at-the-first-report.md): lazy join/sort; 12 ms off every run of a large program.
+- [A bundled extern must match its ms-sig operand for operand](a-bundled-extern-must-match-its-ms-sig-operand-for-operand.md): the checker compares each std `extern fn` with its runtime prototype; found a missing presence flag on `read_lines`.

@@ -72,7 +72,7 @@ ms_library(ms_emit compiler/emit
   SOURCES
     emit_leaf.c emit_memory.c emit_scalar.c emit_call.c emit_c_call.c emit_checked.c emit_record.c emit_term.c emit_narrow.c emit_func.c emit.c
     emit_decl.c emit_entry.c emit_data.c emit_option.c emit_list.c emit_string.c emit_closure.c emit_iface.c
-    emit_task.c emit_debug.c emit_units.c emit_hints.c emit_copies.c emit_dead.c emit_wide.c
+    emit_task.c emit_debug.c emit_hints.c emit_copies.c emit_dead.c emit_wide.c
     object.c asm_scan.c asm_tables.c
   LINK ms_mir ms_llvm ms_base)
 
@@ -107,7 +107,7 @@ ms_library(ms_check compiler/check
     imports.c resolve.c signatures.c methods.c implements.c properties.c bounds.c instantiate.c typevars.c types.c
     type_ops.c facts.c bodies.c exprs.c exprs_ops.c conversions.c calls.c call_target.c call_report.c type_members.c match.c
     mismatch.c native.c operands.c nullable_methods.c narrow.c members.c drop_labels.c test_fixture.c recursion.c order.c exprs_mismatch.c
-    try_check.c opaque.c externs.c externs_struct.c mod_cache.c mod_cache_hash.c mod_encode.c mod_decode.c
+    try_check.c opaque.c externs.c externs_native.c externs_struct.c mod_cache.c mod_cache_hash.c mod_encode.c mod_decode.c
   LINK ms_base ms_syntax ms_project)
 
 ms_library(ms_own compiler/own

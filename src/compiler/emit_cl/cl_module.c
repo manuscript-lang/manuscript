@@ -113,7 +113,7 @@ cl_func clx_extern_func(ClModule *mod, uint32_t external) {
   /* The module keeps one entry per signature, so a name may be listed twice: one declaration serves both.
    * In multi-CGU mode, deduplicate only against this CGU's referenced externs (matching emit_decl.c) so
    * unrelated files never alter this CGU's declared signature. */
-  if (mod->cgu != NULL && mod->multi) {
+  if (mod->multi) {
     for (uint32_t i = 0; i < mod->cgu->nref_externs; i++) {
       const uint32_t candidate = mod->cgu->ref_externs[i];
       if (candidate == external) {
@@ -160,7 +160,7 @@ cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool h
   }
   const MirModule *module = mod->module;
   const MsSpan wanted = ms_span_of_text(name);
-  if (mod->cgu != NULL && mod->multi) {
+  if (mod->multi) {
     for (uint32_t i = 0; i < mod->cgu->nref_externs; i++) {
       const uint32_t index = mod->cgu->ref_externs[i];
       if (ms_span_equal(ms_names_span(&module->names, module->externs.ptr[index].name), wanted)) {
@@ -234,8 +234,8 @@ static void define_main(ClModule *mod, cl_fn *fb, const cl_data *tables) {
 
 /* ---- the module ---- */
 
-static bool emit_cl_unit(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu,
-                         bool multi, const ClOptions *options, MsStrBuild *object, MsStrBuild *why) {
+bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,
+                  const ClOptions *options, MsStrBuild *object, MsStrBuild *why) {
   MirLayouts layouts;
   mir_layouts_init(&layouts, module);
   ClModule mod = {0};
@@ -258,21 +258,21 @@ static bool emit_cl_unit(const MirModule *module, const MirData *data, const Mir
     return false;
   }
   const uint32_t total_funcs = (uint32_t)module->funcs.len;
-  const uint32_t nfuncs = cgu != NULL ? cgu->nfuncs : total_funcs;
+  const uint32_t nfuncs = cgu->nfuncs;
   mod.funcs = ms_alloc_zeroed((total_funcs + 1) * sizeof(cl_func));
   mod.externs = ms_alloc_zeroed((module->externs.len + 1) * sizeof(cl_func));
   mod.extern_made = ms_alloc_zeroed(module->externs.len + 1);
   uint32_t *scope_base = ms_alloc((nfuncs + 1) * sizeof(uint32_t));
   uint32_t total_scopes = 0;
   for (uint32_t li = 0; li < nfuncs; li++) {
-    const uint32_t gfi = cgu != NULL ? cgu->funcs[li] : li;
+    const uint32_t gfi = cgu->funcs[li];
     scope_base[li] = total_scopes;
     total_scopes += (uint32_t)module->funcs.ptr[gfi].scopes.len;
   }
   ClCx cx = scratch_cx(&mod);
   MsStrBuild text = ms_strbuild_new();
   for (uint32_t li = 0; li < nfuncs; li++) {
-    const uint32_t gfi = cgu != NULL ? cgu->funcs[li] : li;
+    const uint32_t gfi = cgu->funcs[li];
     const MirFunc *func = &module->funcs.ptr[gfi];
     const bool exported = multi || options->export_all || func->linkage == ML_EXPORT || module->entry == gfi;
     cx.func = func;
@@ -283,31 +283,26 @@ static bool emit_cl_unit(const MirModule *module, const MirData *data, const Mir
       cl_func_name(mod.cl, mod.funcs[gfi], clx_c_name(&text, shown));
     }
   }
-  if (cgu != NULL) {
-    for (uint32_t ri = 0; ri < cgu->nref_funcs; ri++) {
-      const uint32_t gfi = cgu->ref_funcs[ri];
-      const MirFunc *func = &module->funcs.ptr[gfi];
-      cx.func = func;
-      mod.funcs[gfi] = cl_declare_func(mod.cl, clx_c_name(&text, ms_names_span(&module->names, func->name)),
-                                       function_sig(&cx, func), CL_IMPORT);
-    }
+  for (uint32_t ri = 0; ri < cgu->nref_funcs; ri++) {
+    const uint32_t gfi = cgu->ref_funcs[ri];
+    const MirFunc *func = &module->funcs.ptr[gfi];
+    cx.func = func;
+    mod.funcs[gfi] = cl_declare_func(mod.cl, clx_c_name(&text, ms_names_span(&module->names, func->name)),
+                                     function_sig(&cx, func), CL_IMPORT);
   }
   clx_define_data(&mod);
   if (options->places) {
-    const MsSpan *files = cgu != NULL ? cgu->files : module->files.ptr;
-    const uint32_t nfiles = cgu != NULL ? cgu->nfiles : (uint32_t)module->files.len;
-    for (uint32_t file = 0; file < nfiles; file++) {
-      cl_dwarf_file(mod.cl, file, clx_c_name(&text, files[file]));
+    for (uint32_t file = 0; file < cgu->nfiles; file++) {
+      cl_dwarf_file(mod.cl, file, clx_c_name(&text, cgu->files[file]));
     }
   }
-  const MirTableInfo *table_info = (cgu != NULL && options->tables != NULL) ? &cgu->tables : options->tables;
+  const MirTableInfo *table_info = options->tables != NULL ? &cgu->tables : NULL;
   cl_data tables_data = {0};
   cl_data main_tables = {0};
   const bool emit_tables = table_info != NULL;
   if (emit_tables) {
-    const MsSpan tsym = cgu != NULL ? cgu->table_symbol : ms_span_of_text("ms_tables");
-    tables_data = cl_declare_data(mod.cl, clx_c_name(&text, tsym), CL_EXPORT, 0, 0);
-    if (multi && (cgu == NULL || cgu->defines_main)) {
+    tables_data = cl_declare_data(mod.cl, clx_c_name(&text, cgu->table_symbol), CL_EXPORT, 0, 0);
+    if (multi && cgu->defines_main) {
       main_tables = cl_declare_data(mod.cl, "ms_tables", CL_IMPORT, 0, 0);
     } else {
       main_tables = tables_data;
@@ -319,7 +314,7 @@ static bool emit_cl_unit(const MirModule *module, const MirData *data, const Mir
   cx.places = options->places;
   cx.wide_leaves = options->wide_leaves;
   for (uint32_t li = 0; li < nfuncs; li++) {
-    const uint32_t gfi = cgu != NULL ? cgu->funcs[li] : li;
+    const uint32_t gfi = cgu->funcs[li];
     cx.func = &module->funcs.ptr[gfi];
     cx.index = gfi;
     cx.why = NULL;
@@ -332,8 +327,7 @@ static bool emit_cl_unit(const MirModule *module, const MirData *data, const Mir
     ms_strbuild_printf(why, ": %s\n", cx.why != NULL ? cx.why : cl_fn_error(fb));
     ok = false;
   }
-  const bool emit_main = cgu != NULL ? cgu->defines_main : (module->entry != MIR_NONE);
-  if (ok && emit_main && module->entry != MIR_NONE) {
+  if (ok && cgu->defines_main && module->entry != MIR_NONE) {
     define_main(&mod, fb, emit_tables ? &main_tables : NULL);
   }
   cl_fn_free(fb);
@@ -360,16 +354,6 @@ static bool emit_cl_unit(const MirModule *module, const MirData *data, const Mir
   ms_free(mod.named);
   mir_layouts_free(&layouts);
   return ok;
-}
-
-bool clx_emit_module(const MirModule *module, const MirData *data, const MirGlue *glue, const ClOptions *options,
-                     MsStrBuild *object, MsStrBuild *why) {
-  return emit_cl_unit(module, data, glue, NULL, false, options, object, why);
-}
-
-bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,
-                  const ClOptions *options, MsStrBuild *object, MsStrBuild *why) {
-  return emit_cl_unit(module, data, glue, cgu, multi, options, object, why);
 }
 
 enum { CL_TABLES_SET_VERSION = 4 };

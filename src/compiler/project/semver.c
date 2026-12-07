@@ -2,11 +2,8 @@
 #include "compiler/project/semver.h"
 
 #include "base/chars.h"
-#include "base/list.h"
 #include "base/message.h"
 #include "compiler/project/project_internal.h"
-
-MS_LIST_DEFINE(IdentList, ident_list, MsSpan)
 
 /* A decimal number without a leading zero that fits in 64 bits. */
 static bool number(MsSpan part, uint64_t *out) {

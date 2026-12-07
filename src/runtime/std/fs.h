@@ -160,8 +160,9 @@ uint8_t msstd_fs_file_chown(MsObj *handle, int64_t uid, int64_t gid, MsString *e
 /* ms-sig: msstd_fs_file_set_times(handle h: *mut ObjCell<Stream>, accessed: *const Timestamp, modified: *const Timestamp, err: ErrSlot) -> u8 @domain=filesystem */
 uint8_t msstd_fs_file_set_times(MsObj *handle, const MsFsTimestamp *accessed, const MsFsTimestamp *modified,
                                 MsString *err);
-/* ms-sig: msstd_fs_file_read_lines(handle h: *mut ObjCell<Stream>, max_bytes: i64, max_lines: i64, out: *mut VecVal, err: ErrSlot) -> u8 @domain=filesystem */
-uint8_t msstd_fs_file_read_lines(MsObj *handle, int64_t max_bytes, int64_t max_lines, MsList *out, MsString *err);
+/* ms-sig: msstd_fs_file_read_lines(handle h: *mut ObjCell<Stream>, has_max_bytes: HasRaw, max_bytes: i64, has_max_lines: HasRaw, max_lines: i64, out: *mut VecVal, err: ErrSlot) -> u8 @domain=filesystem */
+uint8_t msstd_fs_file_read_lines(MsObj *handle, uint8_t has_max_bytes, int64_t max_bytes, uint8_t has_max_lines,
+                                 int64_t max_lines, MsList *out, MsString *err);
 
 /* Copies a file or tree. `clone` is 0 (none), 1 (try) or 2 (force); `filter` is null or a closure over (source, destination). */
 /* ms-sig: msstd_fs_copy(source: *const StrVal, destination: *const StrVal, flags: i64, clone: i64, has_entries: HasRaw, entries: i64, has_bytes: HasRaw, bytes: i64, filter: *mut Closure, err: ErrSlot) -> u8 @domain=filesystem */

@@ -192,11 +192,6 @@ void mir_print_module(const MirModule *module, MsStrBuild *out) {
     put_name(module, out, module->funcs.ptr[module->entry].name);
     ms_strbuild_append_byte(out, '\n');
   }
-  if (module->close != MIR_NONE) {
-    put_text(out, "close @");
-    put_name(module, out, module->funcs.ptr[module->close].name);
-    ms_strbuild_append_byte(out, '\n');
-  }
   for (size_t index = 0; index < module->funcs.len; index++) {
     ms_strbuild_append_byte(out, '\n');
     mir_print_func(module, &module->funcs.ptr[index], out);

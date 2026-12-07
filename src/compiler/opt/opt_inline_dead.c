@@ -11,14 +11,11 @@ static void il_mark_root(bool *out, uint32_t f) {
   out[f] = true;
 }
 
-/* Marks every function that something other than an instruction names: the module entry and close, exports
+/* Marks every function that something other than an instruction names: the module entry, exports
  * (test entries), vtables, descriptor glue and the shape tables of types, alternatives and object hooks. */
 void opt_external_roots(const MirModule *m, bool *out) {
   if (m->entry != MIR_NONE) {
     il_mark_root(out, m->entry);
-  }
-  if (m->close != MIR_NONE) {
-    il_mark_root(out, m->close);
   }
   for (uint32_t i = 0; i < m->funcs.len; i++) {
     if (m->funcs.ptr[i].linkage == ML_EXPORT) {
@@ -174,7 +171,6 @@ static void il_renumber(MirModule *m, const uint32_t *map) {
     hook->json_fn1 = hook->json_fn1 != 0 ? map[hook->json_fn1 - 1] + 1 : 0;
   }
   m->entry = m->entry == MIR_NONE ? MIR_NONE : map[m->entry];
-  m->close = m->close == MIR_NONE ? MIR_NONE : map[m->close];
 }
 
 /* Moves the live functions down in order, `map` taking each old id to its new one. */
