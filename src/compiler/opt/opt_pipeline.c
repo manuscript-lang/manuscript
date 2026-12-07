@@ -156,6 +156,7 @@ static void run_steps(MirModule *m, const OptStep *steps, size_t count) {
 }
 
 bool mir_optimize(MirModule *m, bool compact, bool verify, MsStrBuild *error) {
+  m->drops_cached = true;
   m->inline_base = compact ? OPT_INLINE_COMPACT_THRESHOLD : OPT_INLINE_BASE_THRESHOLD;
   run_steps(m, early_steps, sizeof early_steps / sizeof early_steps[0]);
   /* These passes read the module but rewrite only their own function. */

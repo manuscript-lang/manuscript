@@ -61,6 +61,20 @@ typedef struct InternState {
   MirTy result;
 } InternState;
 
+static uint8_t initial_drop_cache(uint8_t kind) {
+  switch ((MirTyKind)kind) {
+  case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
+  case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT: case MK_FLOAT32:
+  case MK_PTR:
+    return 1;
+  case MK_STR: case MK_BYTES: case MK_LIST: case MK_OBJ: case MK_FN: case MK_IFACE:
+    return 2;
+  case MK_OPT: case MK_TYPE: case MK_ALT:
+    return 0;
+  }
+  return 2;
+}
+
 static bool intern_visit(void *state, MsSpan key) {
   InternState *intern = state;
   MirTyTable *table = &intern->module->types;
@@ -68,6 +82,7 @@ static bool intern_visit(void *state, MsSpan key) {
   if (id == table->kinds.len) {
     MirTyData *copy = MS_ARENA_NEW(&intern->module->arena, MirTyData);
     *copy = *intern->data;
+    atomic_init(&copy->drop_cache, initial_drop_cache(copy->kind));
     if (copy->nargs != 0) {
       MirTy *args = MS_ARENA_NEW_ARRAY(&intern->module->arena, MirTy, copy->nargs);
       __builtin_memcpy(args, copy->args, sizeof(MirTy) * copy->nargs);
@@ -146,10 +161,48 @@ MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy re
   return mir_ty_intern(module, &data);
 }
 
-static bool needs_drop_in(const MirModule *module, MirTy type, MirTyList *seen);
+enum { DROP_SEEN_INLINE = 32 };
 
-static bool fields_need_drop(const MirModule *module, const MirField *fields, uint32_t count,
-                             MirTyList *seen) {
+typedef struct DropSeen {
+  MirTy inline_buf[DROP_SEEN_INLINE];
+  MirTyList spill;
+  size_t len;
+} DropSeen;
+
+static bool seen_contains(const DropSeen *seen, MirTy type) {
+  const size_t inline_len = seen->len < DROP_SEEN_INLINE ? seen->len : DROP_SEEN_INLINE;
+  for (size_t i = 0; i < inline_len; i++) {
+    if (seen->inline_buf[i] == type) {
+      return true;
+    }
+  }
+  for (size_t i = 0; i < seen->spill.len; i++) {
+    if (seen->spill.ptr[i] == type) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static void seen_push(DropSeen *seen, MirTy type) {
+  if (seen->len < DROP_SEEN_INLINE) {
+    seen->inline_buf[seen->len++] = type;
+  } else {
+    mir_tylist_push(&seen->spill, type);
+    seen->len++;
+  }
+}
+
+static void seen_pop(DropSeen *seen) {
+  seen->len--;
+  if (seen->len >= DROP_SEEN_INLINE) {
+    mir_tylist_truncate(&seen->spill, seen->spill.len - 1);
+  }
+}
+
+static bool needs_drop_in(const MirModule *module, MirTy type, DropSeen *seen);
+
+static bool fields_need_drop(const MirModule *module, const MirField *fields, uint32_t count, DropSeen *seen) {
   for (uint32_t index = 0; index < count; index++) {
     if (fields[index].borrowed) {
       continue;
@@ -161,7 +214,7 @@ static bool fields_need_drop(const MirModule *module, const MirField *fields, ui
   return false;
 }
 
-static bool alt_needs_drop(const MirModule *module, const MirAltDef *alt, MirTyList *seen) {
+static bool alt_needs_drop(const MirModule *module, const MirAltDef *alt, DropSeen *seen) {
   for (uint32_t index = 0; index < alt->ncases; index++) {
     if (mir_owns(alt->borrowed, index)) {
       continue;
@@ -174,51 +227,50 @@ static bool alt_needs_drop(const MirModule *module, const MirAltDef *alt, MirTyL
 }
 
 /* A declaration met again while walking itself holds a pointer back to itself, which is owned. */
-static bool declaration_needs_drop(const MirModule *module, MirTy type, MirTyList *seen) {
-  for (size_t index = 0; index < seen->len; index++) {
-    if (seen->ptr[index] == type) {
-      return true;
-    }
+static bool declaration_needs_drop(const MirModule *module, MirTy type, DropSeen *seen) {
+  type = mir_ty_unscoped(type);
+  if (seen_contains(seen, type)) {
+    return true;
   }
-  const MirTyData *data = mir_ty_data(module, type);
-  mir_tylist_push(seen, type);
+  MirTyData *data = module->types.kinds.ptr[type];
+  seen_push(seen, type);
   const bool result = data->kind == MK_TYPE
                           ? fields_need_drop(module, module->type_defs.ptr[data->id].fields,
                                              module->type_defs.ptr[data->id].nfields, seen)
                           : alt_needs_drop(module, &module->alts.ptr[data->id], seen);
-  mir_tylist_truncate(seen, seen->len - 1);
+  seen_pop(seen);
+  if (module->drops_cached) {
+    atomic_store_explicit(&data->drop_cache, result ? 2 : 1, memory_order_relaxed);
+  }
   return result;
 }
 
-static bool needs_drop_in(const MirModule *module, MirTy type, MirTyList *seen) {
-  const MirTyData *data = mir_ty_data(module, type);
-  switch ((MirTyKind)data->kind) {
-  case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
-  case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT: case MK_FLOAT32:
-  case MK_PTR:
-    return false;
-  case MK_OPT:
-    return needs_drop_in(module, data->elem, seen);
-  case MK_TYPE:
-  case MK_ALT:
-    return declaration_needs_drop(module, type, seen);
-  case MK_STR: case MK_BYTES: case MK_LIST: case MK_OBJ: case MK_FN: case MK_IFACE:
-    return true;
+static bool needs_drop_in(const MirModule *module, MirTy type, DropSeen *seen) {
+  MirTyData *data = module->types.kinds.ptr[mir_ty_unscoped(type)];
+  const uint8_t cached = atomic_load_explicit(&data->drop_cache, memory_order_relaxed);
+  if (cached != 0) {
+    return cached == 2;
   }
-  return true;
+  if (data->kind == MK_OPT) {
+    const bool result = needs_drop_in(module, data->elem, seen);
+    if (module->drops_cached) {
+      atomic_store_explicit(&data->drop_cache, result ? 2 : 1, memory_order_relaxed);
+    }
+    return result;
+  }
+  return declaration_needs_drop(module, type, seen);
 }
 
 bool mir_needs_drop(const MirModule *module, MirTy type) {
-  /* Most queries are a scalar or a heap kind: answer them without the declaration walk's bookkeeping. */
-  const MirTyData *data = mir_ty_data(module, type);
-  while (data->kind == MK_OPT) {
-    data = mir_ty_data(module, data->elem);
+  MirTyData *data = module->types.kinds.ptr[mir_ty_unscoped(type)];
+  const uint8_t cached = atomic_load_explicit(&data->drop_cache, memory_order_relaxed);
+  if (cached != 0) {
+    return cached == 2;
   }
-  if (data->kind != MK_TYPE && data->kind != MK_ALT) {
-    return needs_drop_in(module, type, NULL);
-  }
-  MirTyList seen = {0};
+  DropSeen seen = {0};
   const bool result = needs_drop_in(module, type, &seen);
-  mir_tylist_free(&seen);
+  if (seen.spill.ptr != NULL) {
+    mir_tylist_free(&seen.spill);
+  }
   return result;
 }
