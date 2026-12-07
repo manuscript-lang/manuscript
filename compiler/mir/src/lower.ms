@@ -2345,12 +2345,16 @@ fn var LowerFn.lower_stmt_node(
 		}
 
 		tag := hir.tag(node)
+
+		// A list loop drops its name at the end of each iteration (`lower_stmt_body`);
+		// after the loop the name holds the last element again, already dropped.
 		if (
 			not self.func.is_terminated(self.cur)
 			and tag != HK_BLOCK
 			and tag != HK_RETURN
 			and tag != HK_BREAK
 			and tag != HK_CONTINUE
+			and tag != HK_FOR_LIST
 		) {
 			self.emit_drops_for(hir, node, false, span, run_closes: true)
 		}
@@ -6321,13 +6325,18 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 		if ty == TY_VOID {
 			self.drop_temps(hir, cond_mark, span.clone())
-			self.emit_drops_for(
-				hir,
-				hir.lhs(node),
-				false,
-				span.clone(),
-				run_closes: true,
-			)
+
+			// The sites keyed to a `?` are the scope ends of its error path, emitted
+			// there; the condition's value continuing must not drop them too.
+			if hir.tag(hir.lhs(node)) != HK_TRY {
+				self.emit_drops_for(
+					hir,
+					hir.lhs(node),
+					false,
+					span.clone(),
+					run_closes: true,
+				)
+			}
 		}
 
 		ex := hir.rhs(node).to_int()

@@ -1383,3 +1383,72 @@ test "flow_context_new and build_with_context match build across multiple functi
 		}
 	}
 }
+
+test "a field moved out of a narrowed name leaves its owner" {
+	hir := checked("""
+	type M {
+		root_dir String
+	}
+
+	fn mk(n Int) M? {
+		return M(root_dir: f"/a/long/path/{n}")
+	}
+
+	fn find(n Int) String {
+		loaded := mk(n)
+		if loaded != null {
+			m := loaded
+			return m.root_dir
+		}
+		return "none".clone()
+	}
+""")
+	fi := 1
+	flow := build(
+		hir,
+		hir.funcs[fi],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	m := local(hir, fi, "m")
+	loaded := local(hir, fi, "loaded")
+	expect_equal(facts.alias[m.to_int()], loaded)?
+	expect_true(facts.soft[m.to_int()])?
+}
+
+test "a field moved out of a name bound by get() leaves its owner" {
+	hir := checked("""
+	type M {
+		root_dir String
+	}
+
+	fn mk(move r String) M! {
+		return ok(M(root_dir: r))
+	}
+
+	fn find(n Int) String {
+		loaded := mk(f"/a/long/path/{n}")
+		m := loaded.get()
+		return m.root_dir
+	}
+""")
+	fi := 1
+	flow := build(
+		hir,
+		hir.funcs[fi],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	facts := analyze(flow)
+	m := local(hir, fi, "m")
+	loaded := local(hir, fi, "loaded")
+	expect_equal(facts.alias[m.to_int()], loaded)?
+	expect_true(facts.soft[m.to_int()])?
+}

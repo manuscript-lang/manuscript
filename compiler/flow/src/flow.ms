@@ -223,6 +223,10 @@ export type Flow {
 	has_close List[Bool] = []
 	// Loop item locals iterating over a temporary (non-local) list.
 	temp_items Set[UInt32] = Set[UInt32]()
+	// Locals that name a whole owner through a narrowing (`m := loaded` where `loaded`
+	// was `M?`, or `loaded.get()`): a look, but of the whole value, so a field moved
+	// out of the name leaves the owner like a field moved out of the owner itself.
+	whole_looks Set[UInt32] = Set[UInt32]()
 	// `FE_MOVE` nodes on a `var` parameter occurring in the RHS of an assignment to
 	// that same parameter (`x = f(x)`).
 	self_assign_moves Set[UInt32] = Set[UInt32]()
@@ -2079,6 +2083,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 							}
 							self.read_block_depth -= 1
 							self.value_block_depth -= 1
+							if src == src_root {
+								self.flow.whole_looks.add(into)
+							}
 							self.emit_view(FE_LOOK, src, node, into)
 							return true
 						}
@@ -2318,7 +2325,12 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	} else {
 		FE_BIND
 	}
-	if entry { self.entry_views.append(into) }
+	if entry {
+		self.entry_views.append(into)
+	}
+	if kind == FE_LOOK and unwrapped and not (entry or boxed or wrapped or capture) {
+		if src == src_root { self.flow.whole_looks.add(into) }
+	}
 	self.emit_view(kind, src, node, into, shown)
 	return true
 }
