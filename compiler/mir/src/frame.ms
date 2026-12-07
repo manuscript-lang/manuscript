@@ -102,8 +102,9 @@ fn var Sizes.measure(module MirModule, ty UInt32) Int {
 }
 
 // How many bytes of `f`'s frame the stack check must leave room for: a word for every
-// value (a register allocator may spill each one), every local's slot, and the copy of
-// each call argument or result that crosses by address.
+// value (a register allocator may spill each one), the memory of every value of more
+// than a word (a backend keeps such a value in the frame, one slot per instruction),
+// every local's slot, and the copy of each call argument that crosses by address.
 export fn frame_bound(module MirModule, f MirFunc) Int {
 	var sizes = Sizes(found: Map[UInt32, Int]())
 	var bytes = sizes.of_all(module, f.local_types)
@@ -111,15 +112,14 @@ export fn frame_bound(module MirModule, f MirFunc) Int {
 	for blk in f.blocks {
 		for id in blk.insts {
 			i := id.to_int()
+
 			if f.tys[i] != MIR_TY_VOID {
-				bytes += WORD
+				size := sizes.of(module, f.tys[i])
+				bytes += if size > WORD { WORD + size } else { WORD }
 			}
 
 			op := f.ops[i]
 			if op != MOP_CALL and op != MOP_INDIRECT_CALL and op != MOP_IFACE_CALL { continue }
-
-			result := sizes.of(module, f.tys[i])
-			if result > BY_ADDRESS { bytes += result }
 
 			for arg in call_args(f, i) {
 				copy := sizes.of(module, f.tys[arg.to_int()])

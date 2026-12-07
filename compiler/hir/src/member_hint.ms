@@ -376,6 +376,49 @@ fn removed_nullable_write(member String) String? {
 	return null
 }
 
+// Whether `ty` is the abstract `Self` of a method declared on a type set, and every
+// member of the set has a field or method `member`. Each member's own copy of the
+// method is checked with its real type, so the abstract check leaves such a use to it.
+export fn set_members_all_have(var cx Checker, ty UInt32, member String) Bool {
+	bounds := cx.bounded_var_declared_bounds.get(ty)
+	if bounds == null or bounds.is_empty() { return false }
+
+	var queue = [bounds[0].clone()]
+	var seen = Set[String]()
+	var leaves = List[String]()
+
+	while not queue.is_empty() {
+		cur := queue.pop() or ""
+		if seen.contains(cur) { continue }
+
+		seen.add(cur.clone())
+
+		sub := cx.type_sets.get(cur)
+
+		if sub != null {
+			queue.extend(sub.clone())
+		} else {
+			leaves.append(cur)
+		}
+	}
+
+	if leaves.is_empty() or not cx.type_sets.contains(
+		bounds[0]
+	) { return false }
+
+	for leaf in leaves {
+		mty := cx.resolve_type(leaf)
+		if mty == TY_ERROR or not is_struct_ty(mty) { return false }
+
+		st := cx.hir.structs[struct_idx(mty)]
+		has_field := st.field_names.contains(member)
+		has_method := cx.method_fns.contains(f"{st.name}__{member}")
+		if not has_field and not has_method { return false }
+	}
+
+	return true
+}
+
 export fn report_unknown_member(
 	var cx Checker,
 	move span Span,
@@ -384,9 +427,8 @@ export fn report_unknown_member(
 	on_field Bool = false,
 	unmet String = "",
 ) Void {
-	if cx.has_error_ty(
-		ty
-	) { return }
+	if cx.has_error_ty(ty) { return }
+	if set_members_all_have(cx, ty, member) { return }
 
 	removed := if is_nullable_ty(ty) { removed_nullable_write(member) } else { null }
 
