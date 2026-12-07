@@ -750,3 +750,63 @@ test "back-to-front inlining and cross-block range filtering handle many sequent
 	expect_equal(ch.ops[rv.to_int()], MOP_ICONST)?
 	expect_equal(ch.ints[ch.a[rv.to_int()].to_int()], 80)?
 }
+
+test "prune_dead_funcs drops hooks and helpers of unreachable types" {
+	src := """
+		type Unused {
+			x Int = 42
+		}
+
+		fn Unused.to_string() String => "unused"
+
+		interface UnusedIface {
+			fn ping() Int
+		}
+
+		type Used {
+			y Int = 7
+		}
+
+		fn Used.to_string() String => "used"
+
+		fn main() Int {
+			u := Used()
+			return u.y
+		}
+	"""
+	mir := lower_hir(check_ast(parse(0, src)))
+	opt := optimize_mir(mir)?
+	expect_equal(verify_mir(opt).length(), 0)?
+
+	// Unused struct's hooks/defaults and UnusedIface's drop/copy helpers are pruned.
+	for st in opt.structs {
+		if st.name == "Unused" {
+			expect_equal(st.text_hook_fn.to_int(), 0)?
+			expect_equal(st.json_hook_fn.to_int(), 0)?
+			for df in st.field_default_funcs {
+				expect_equal(df.to_int(), 0)?
+			}
+		}
+	}
+
+	var unused_iface_drop_live = false
+	for f in opt.funcs {
+		if f.name.starts_with("__iface_drop_") and not f.blocks.is_empty() {
+			unused_iface_drop_live = true
+		}
+	}
+	expect_false(unused_iface_drop_live)?
+
+	// Used struct's default/text hook stays live because `main` constructs `Used`.
+	var used_found = false
+
+	for st in opt.structs {
+		if st.name == "Used" {
+			used_found = true
+			expect_true(st.text_hook_fn != 0)?
+			expect_false(opt.funcs[st.text_hook_fn.to_int() - 1].blocks.is_empty())?
+		}
+	}
+
+	expect_true(used_found)?
+}
