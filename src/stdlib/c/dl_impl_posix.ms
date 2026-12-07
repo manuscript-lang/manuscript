@@ -3,15 +3,15 @@
 // Loading shared libraries on Linux and macOS: `dlopen`, `dlsym`, `dlclose` and
 // `dlerror`. The Manuscript link step adds glibc's libdl; a `--static` musl program
 // cannot load libraries and gets the loader's error.
-import ConstPtr, Ptr, c_str from "@std/c.ms"
+import CChar, ConstPtr, Ptr, c_str from "@std/c.ms"
 
-extern fn dlopen(path ConstPtr[Int8]?, flags Int32) Ptr[Void]?
+extern fn dlopen(path ConstPtr[CChar]?, flags Int32) Ptr[Void]?
 
-extern fn dlsym(handle Ptr[Void], name ConstPtr[Int8]) Ptr[Void]?
+extern fn dlsym(handle Ptr[Void], name ConstPtr[CChar]) Ptr[Void]?
 
 extern fn dlclose(handle Ptr[Void]) Int32
 
-extern fn dlerror() ConstPtr[Int8]?
+extern fn dlerror() ConstPtr[CChar]?
 
 // `RTLD_NOW`: resolve every symbol when the library loads, so a missing one fails here
 // and not later inside a call. It has the same value on Linux and macOS.
