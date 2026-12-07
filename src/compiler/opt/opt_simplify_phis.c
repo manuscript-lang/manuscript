@@ -5,9 +5,9 @@
 
 /* The block each value is defined in (UINT32_MAX when none). */
 static uint32_t *sf_def_blocks(MsArena *arena, const MirFunc *f) {
-  uint32_t *d = MS_ARENA_NEW_ARRAY(arena, uint32_t, f->values.len);
-  for (uint32_t v = 0; v < f->values.len; v++) {
-    d[v] = UINT32_MAX;
+  uint32_t *d = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, f->values.len);
+  if (f->values.len > 0) {
+    __builtin_memset(d, 0xFF, f->values.len * sizeof *d);
   }
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
@@ -35,9 +35,9 @@ static const MirTarget **sf_incoming(MsArena *arena, const MirFunc *f, uint32_t 
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     st[b + 1] += st[b];
   }
-  uint32_t *fill = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->blocks.len + 1);
+  uint32_t *fill = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)f->blocks.len + 1);
   __builtin_memcpy(fill, st, sizeof(uint32_t) * f->blocks.len);
-  const MirTarget **edge = MS_ARENA_NEW_ARRAY(arena, const MirTarget *, (size_t)st[f->blocks.len] + 1);
+  const MirTarget **edge = MS_ARENA_NEW_ARRAY_UNINIT(arena, const MirTarget *, (size_t)st[f->blocks.len] + 1);
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirTerm *t = &f->blocks.ptr[bi].term;
     for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
@@ -117,18 +117,31 @@ static void sf_remove_args(MirTarget *t, const uint8_t *drop, uint32_t nparams) 
  * reads. Droppable parameters are only removed when borrowed. */
 bool opt_simplify_phis_func(MirModule *m, MirFunc *f) {
   mir_func_compact_blocks(f);
+  size_t non_entry_params = 0;
+  for (uint32_t bi = 1; bi < f->blocks.len; bi++) {
+    non_entry_params += f->blocks.ptr[bi].params.len;
+  }
+  if (non_entry_params == 0) {
+    return false;
+  }
   MsArena arena = ms_arena_new();
   SfParams s = {.m = m, .f = f, .arena = &arena};
   s.edge = sf_incoming(&arena, f, &s.start);
   s.defb = sf_def_blocks(&arena, f);
   s.uses = mir_use_counts(&arena, f);
   s.subst = opt_subst_new(&arena, (uint32_t)f->values.len);
-  s.drop = MS_ARENA_NEW_ARRAY(&arena, uint8_t *, (size_t)f->blocks.len + 1);
+  const size_t total_params = f->blocks.ptr[0].params.len + non_entry_params;
+  uint8_t *drop_buf = MS_ARENA_NEW_ARRAY(&arena, uint8_t, total_params + 1);
+  s.drop = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint8_t *, (size_t)f->blocks.len + 1);
+  size_t off = 0;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    s.drop[bi] = MS_ARENA_NEW_ARRAY(&arena, uint8_t, f->blocks.ptr[bi].params.len);
+    s.drop[bi] = drop_buf + off;
+    off += f->blocks.ptr[bi].params.len;
   }
   for (uint32_t bi = 1; bi < f->blocks.len; bi++) {
-    sf_classify_params(&s, bi);
+    if (f->blocks.ptr[bi].params.len > 0) {
+      sf_classify_params(&s, bi);
+    }
   }
   if (s.any) {
     for (uint32_t bi = 0; bi < f->blocks.len; bi++) {

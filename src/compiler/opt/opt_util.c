@@ -7,34 +7,43 @@
 
 /* Removes the instructions flagged in `dead[block][index]` from every block. */
 void opt_sweep_dead(MirFunc *f, bool *const *dead, MsArena *arena) {
+  (void)arena;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     MirBlockData *b = &f->blocks.ptr[bi];
-    uint32_t *list = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)b->insts.len + 1);
-    uint32_t n = 0;
+    const bool *flags = dead[bi];
+    uint32_t kept = 0;
     for (uint32_t ii = 0; ii < b->insts.len; ii++) {
-      if (dead[bi][ii]) {
-        list[n++] = ii;
+      if (!flags[ii]) {
+        if (kept != ii) {
+          b->insts.ptr[kept] = b->insts.ptr[ii];
+        }
+        kept++;
       }
     }
-    if (n > 0) {
-      mir_block_remove(b, list, n);
-    }
+    b->insts.len = kept;
   }
 }
 
 /* One cleared flag per instruction of each block, for opt_sweep_dead. */
 bool **opt_dead_flags(MsArena *arena, const MirFunc *f) {
-  bool **dead = MS_ARENA_NEW_ARRAY(arena, bool *, (size_t)f->blocks.len + 1);
+  size_t total = 0;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    dead[bi] = MS_ARENA_NEW_ARRAY(arena, bool, f->blocks.ptr[bi].insts.len);
+    total += f->blocks.ptr[bi].insts.len;
+  }
+  bool *buf = MS_ARENA_NEW_ARRAY(arena, bool, total + 1);
+  bool **dead = MS_ARENA_NEW_ARRAY_UNINIT(arena, bool *, (size_t)f->blocks.len + 1);
+  size_t off = 0;
+  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+    dead[bi] = buf + off;
+    off += f->blocks.ptr[bi].insts.len;
   }
   return dead;
 }
 
 OptSubst opt_subst_new(MsArena *arena, uint32_t nvalues) {
   OptSubst s = {MS_ARENA_NEW_ARRAY_UNINIT(arena, MirValue, nvalues), nvalues, 0}; /* set below */
-  for (uint32_t v = 0; v < nvalues; v++) {
-    s.to[v] = MIR_NONE;
+  if (nvalues > 0) {
+    __builtin_memset(s.to, 0xFF, (size_t)nvalues * sizeof *s.to);
   }
   return s;
 }

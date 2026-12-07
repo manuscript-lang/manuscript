@@ -29,6 +29,20 @@ static bool sb_merge_blocks(MirFunc *f) {
       edges[mir_term_target_const(t, s)->block]++;
     }
   }
+  bool can_merge = false;
+  for (uint32_t p = 0; p < f->blocks.len; p++) {
+    if (f->blocks.ptr[p].term.kind == MT_BR) {
+      const uint32_t b = f->blocks.ptr[p].term.a.block;
+      if (b != 0 && b != p && edges[b] == 1) {
+        can_merge = true;
+        break;
+      }
+    }
+  }
+  if (!can_merge) {
+    ms_arena_free(&arena);
+    return false;
+  }
   OptSubst subst = opt_subst_new(&arena, (uint32_t)f->values.len);
   bool merged = false;
   for (uint32_t p = 0; p < f->blocks.len; p++) {
@@ -129,6 +143,17 @@ static bool sb_thread_block(MirModule *m, MirFunc *f, OptIdList *preds, MsArena 
 
 /* Threads edges through empty blocks that only forward their arguments. */
 static bool sb_thread_edges(MirModule *m, MirFunc *f) {
+  bool any_empty_br = false;
+  for (uint32_t b = 1; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    if (blk->insts.len == 0 && blk->term.kind == MT_BR && blk->term.a.block != b) {
+      any_empty_br = true;
+      break;
+    }
+  }
+  if (!any_empty_br) {
+    return false;
+  }
   MsArena arena = ms_arena_new();
   uint32_t *uses = mir_use_counts(&arena, f);
   /* The blocks whose terminator targets each block, kept current as edges move. */
@@ -142,10 +167,8 @@ static bool sb_thread_edges(MirModule *m, MirFunc *f) {
       }
     }
   }
-  uint32_t *forward = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)f->blocks.len + 1);
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    forward[b] = MIR_NONE;
-  }
+  uint32_t *forward = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, (size_t)f->blocks.len + 1);
+  __builtin_memset(forward, 0xFF, f->blocks.len * sizeof *forward);
   bool changed = false;
   for (uint32_t b = (uint32_t)f->blocks.len; b-- > 1;) { /* the far end of a chain of forwards first */
     changed |= sb_thread_block(m, f, preds, &arena, b, uses, forward);
@@ -159,6 +182,18 @@ static bool sb_thread_edges(MirModule *m, MirFunc *f) {
  * passes a constant goes straight to the target that constant selects. Values the targets read
  * dominate the join, hence its predecessors. */
 static bool sb_thread_flag_branches(MirModule *m, MirFunc *f) {
+  bool any_join = false;
+  for (uint32_t j = 1; j < f->blocks.len; j++) {
+    const MirBlockData *blk = &f->blocks.ptr[j];
+    if (blk->insts.len == 0 && blk->params.len == 1 && blk->term.kind == MT_CONDBR &&
+        blk->term.value == blk->params.ptr[0].value && blk->params.ptr[0].mode == MM_BORROW) {
+      any_join = true;
+      break;
+    }
+  }
+  if (!any_join) {
+    return false;
+  }
   MsArena arena = ms_arena_new();
   uint8_t *flag = MS_ARENA_NEW_ARRAY(&arena, uint8_t, f->values.len); /* 0 unknown, 1 false, 2 true */
   bool any = false;
@@ -171,10 +206,14 @@ static bool sb_thread_flag_branches(MirModule *m, MirFunc *f) {
       }
     }
   }
-  uint32_t *uses = any ? mir_use_counts(&arena, f) : NULL;
+  if (!any) {
+    ms_arena_free(&arena);
+    return false;
+  }
+  uint32_t *uses = mir_use_counts(&arena, f);
   /* The blocks whose terminator targets each block, so a join finds its edges without reading every block. */
   OptIdList *preds = MS_ARENA_NEW_ARRAY(&arena, OptIdList, (size_t)f->blocks.len + 1);
-  for (uint32_t pb = 0; any && pb < f->blocks.len; pb++) {
+  for (uint32_t pb = 0; pb < f->blocks.len; pb++) {
     const MirTerm *t = &f->blocks.ptr[pb].term;
     for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
       OptIdList *l = &preds[mir_term_target_const(t, s)->block];
@@ -184,7 +223,7 @@ static bool sb_thread_flag_branches(MirModule *m, MirFunc *f) {
     }
   }
   bool changed = false;
-  for (uint32_t j = 1; any && j < f->blocks.len; j++) {
+  for (uint32_t j = 1; j < f->blocks.len; j++) {
     const MirBlockData *blk = &f->blocks.ptr[j];
     if (blk->params.len != 1 || blk->term.kind != MT_CONDBR) {
       continue;
@@ -221,6 +260,9 @@ static bool sb_thread_flag_branches(MirModule *m, MirFunc *f) {
 }
 
 bool opt_simplify_branches(MirModule *m, MirFunc *f) {
+  if (f->blocks.len <= 1) {
+    return false;
+  }
   bool changed = false;
   const uint32_t before = (uint32_t)f->blocks.len;
   mir_func_compact_blocks(f);
@@ -228,11 +270,13 @@ bool opt_simplify_branches(MirModule *m, MirFunc *f) {
   while (sb_merge_blocks(f)) {
     changed = true;
   }
-  changed |= sb_thread_edges(m, f);
-  changed |= sb_thread_flag_branches(m, f);
-  const uint32_t after_threading = (uint32_t)f->blocks.len;
-  mir_func_compact_blocks(f);
-  return changed || f->blocks.len != after_threading;
+  bool threaded = sb_thread_edges(m, f);
+  threaded |= sb_thread_flag_branches(m, f);
+  if (threaded) {
+    mir_func_compact_blocks(f);
+    changed = true;
+  }
+  return changed;
 }
 
 /* ---- value numbering ---- */
@@ -289,9 +333,8 @@ static SbTable sb_table_new(MsArena *arena, uint32_t expected, uint32_t operands
   return t;
 }
 
-static bool sb_table_get(const SbTable *t, uint8_t op, const MirImm *imm, MirTy ty,
+static bool sb_table_get(const SbTable *t, uint64_t hash, uint8_t op, const MirImm *imm, MirTy ty,
             const MirValue *args, uint32_t nargs, MirValue *out) {
-  const uint64_t hash = sb_hash(op, imm, ty, args, nargs);
   for (uint32_t at = t->heads[hash & t->mask]; at != 0;) {
     const SbEntry *e = &t->entries[at - 1];
     if (e->hash == hash && e->op == op && e->ty == ty && opt_imm_eq(&e->imm, imm) &&
@@ -305,9 +348,8 @@ static bool sb_table_get(const SbTable *t, uint8_t op, const MirImm *imm, MirTy 
   return false;
 }
 
-static void sb_table_insert(SbTable *t, uint8_t op, const MirImm *imm, MirTy ty,
+static void sb_table_insert(SbTable *t, uint64_t hash, uint8_t op, const MirImm *imm, MirTy ty,
               const MirValue *args, uint32_t nargs, MirValue value) {
-  const uint64_t hash = sb_hash(op, imm, ty, args, nargs);
   const uint32_t bucket = (uint32_t)(hash & t->mask);
   SbEntry *e = &t->entries[t->nentries++];
   *e = (SbEntry){hash, op, *imm, ty, t->noperands, nargs, value, t->heads[bucket]};
@@ -374,19 +416,33 @@ static void sb_number_block(SbCse *c, uint32_t b) {
     if (!sb_numbered(c->m, inst, ty)) {
       continue;
     }
-    for (uint32_t k = 0; k < inst->nargs; k++) {
-      c->scratch[k] = opt_subst_resolve(&c->subst, inst->args[k]);
+    const MirValue *args = inst->args;
+    const bool sort_comm = inst->nargs > 1 && opt_op_commutative(inst->op, &inst->imm);
+    if (c->subst.count > 0 || sort_comm) {
+      for (uint32_t k = 0; k < inst->nargs; k++) {
+        c->scratch[k] = c->subst.count > 0 ? opt_subst_resolve(&c->subst, inst->args[k]) : inst->args[k];
+      }
+      if (sort_comm) {
+        if (inst->nargs == 2) {
+          if (c->scratch[0] > c->scratch[1]) {
+            const MirValue tmp = c->scratch[0];
+            c->scratch[0] = c->scratch[1];
+            c->scratch[1] = tmp;
+          }
+        } else {
+          ms_sort((uint8_t *)c->scratch, inst->nargs, sizeof(MirValue), sb_cmp_value, NULL);
+        }
+      }
+      args = c->scratch;
     }
-    if (opt_op_commutative(inst->op, &inst->imm) && inst->nargs > 1) {
-      ms_sort((uint8_t *)c->scratch, inst->nargs, sizeof(MirValue), sb_cmp_value, NULL);
-    }
+    const uint64_t hash = sb_hash(inst->op, &inst->imm, ty, args, inst->nargs);
     MirValue prev = 0;
-    if (sb_table_get(&c->table, inst->op, &inst->imm, ty, c->scratch, inst->nargs, &prev)) {
+    if (sb_table_get(&c->table, hash, inst->op, &inst->imm, ty, args, inst->nargs, &prev)) {
       opt_subst_set(&c->subst, inst->res, prev);
       c->dead[b][ii] = true;
       c->any = true;
     } else {
-      sb_table_insert(&c->table, inst->op, &inst->imm, ty, c->scratch, inst->nargs, inst->res);
+      sb_table_insert(&c->table, hash, inst->op, &inst->imm, ty, args, inst->nargs, inst->res);
     }
   }
 }
@@ -404,56 +460,63 @@ static void sb_measure(const MirFunc *f, uint32_t *insts, uint32_t *operands, ui
 }
 
 bool opt_simplify_cse(MirModule *m, MirFunc *f) {
-  MsArena arena = ms_arena_new();
-  MirBlock *order = NULL;
-  const uint32_t count = mir_rpo(&arena, f, &order);
-  const MirPreds preds = mir_preds(&arena, f);
-  const MirBlock *idom = mir_dominators(&arena, f, order, count, &preds);
-  /* The dominator tree: block b's children are `child[cstart[b]..cstart[b + 1]]`, in
-   * reverse post-order. */
-  uint32_t *cstart = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)f->blocks.len + 2);
-  for (uint32_t k = 0; k < count; k++) {
-    const uint32_t i = order[k];
-    if (i != 0 && idom[i] != MIR_NONE) {
-      cstart[idom[i] + 1]++;
-    }
-  }
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    cstart[b + 1] += cstart[b];
-  }
-  uint32_t *fill = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)f->blocks.len + 1);
-  __builtin_memcpy(fill, cstart, sizeof(uint32_t) * f->blocks.len);
-  uint32_t *child = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)cstart[f->blocks.len] + 1);
-  for (uint32_t k = 0; k < count; k++) {
-    const uint32_t i = order[k];
-    if (i != 0 && idom[i] != MIR_NONE) {
-      child[fill[idom[i]]++] = i;
-    }
-  }
   uint32_t insts = 0, operands = 0, widest = 1;
   sb_measure(f, &insts, &operands, &widest);
+  if (insts <= 1) {
+    return false;
+  }
+  MsArena arena = ms_arena_new();
   SbCse c = {.m = m, .f = f};
   c.table = sb_table_new(&arena, insts, operands);
   c.subst = opt_subst_new(&arena, (uint32_t)f->values.len);
   c.dead = opt_dead_flags(&arena, f);
-  c.scratch = MS_ARENA_NEW_ARRAY(&arena, MirValue, widest);
-  /* An explicit walk of the dominator tree: an entry is a block to enter, or (high bit set) the
-   * table mark to return to on leaving one. */
-  const uint64_t exit_bit = UINT64_C(1) << 63;
-  uint64_t *stack = MS_ARENA_NEW_ARRAY(&arena, uint64_t, 2 * (size_t)f->blocks.len + 2);
-  uint32_t nstack = 0;
-  stack[nstack++] = 0;
-  while (nstack > 0) {
-    const uint64_t s = stack[--nstack];
-    if ((s & exit_bit) != 0) {
-      sb_table_reset(&c.table, (uint32_t)s);
-      continue;
+  c.scratch = MS_ARENA_NEW_ARRAY_UNINIT(&arena, MirValue, widest);
+  if (f->blocks.len == 1) {
+    sb_number_block(&c, 0);
+  } else {
+    MirBlock *order = NULL;
+    const uint32_t count = mir_rpo(&arena, f, &order);
+    const MirPreds preds = mir_preds(&arena, f);
+    const MirBlock *idom = mir_dominators(&arena, f, order, count, &preds);
+    /* The dominator tree: block b's children are `child[cstart[b]..cstart[b + 1]]`, in
+     * reverse post-order. */
+    uint32_t *cstart = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)f->blocks.len + 2);
+    for (uint32_t k = 0; k < count; k++) {
+      const uint32_t i = order[k];
+      if (i != 0 && idom[i] != MIR_NONE) {
+        cstart[idom[i] + 1]++;
+      }
     }
-    const uint32_t b = (uint32_t)s;
-    stack[nstack++] = exit_bit | c.table.nentries;
-    sb_number_block(&c, b);
-    for (uint32_t k = cstart[b + 1]; k-- > cstart[b];) {
-      stack[nstack++] = child[k];
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      cstart[b + 1] += cstart[b];
+    }
+    uint32_t *fill = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, (size_t)f->blocks.len + 1);
+    __builtin_memcpy(fill, cstart, sizeof(uint32_t) * f->blocks.len);
+    uint32_t *child = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, (size_t)cstart[f->blocks.len] + 1);
+    for (uint32_t k = 0; k < count; k++) {
+      const uint32_t i = order[k];
+      if (i != 0 && idom[i] != MIR_NONE) {
+        child[fill[idom[i]]++] = i;
+      }
+    }
+    /* An explicit walk of the dominator tree: an entry is a block to enter, or (high bit set) the
+     * table mark to return to on leaving one. */
+    const uint64_t exit_bit = UINT64_C(1) << 63;
+    uint64_t *stack = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint64_t, 2 * (size_t)f->blocks.len + 2);
+    uint32_t nstack = 0;
+    stack[nstack++] = 0;
+    while (nstack > 0) {
+      const uint64_t s = stack[--nstack];
+      if ((s & exit_bit) != 0) {
+        sb_table_reset(&c.table, (uint32_t)s);
+        continue;
+      }
+      const uint32_t b = (uint32_t)s;
+      stack[nstack++] = exit_bit | c.table.nentries;
+      sb_number_block(&c, b);
+      for (uint32_t k = cstart[b + 1]; k-- > cstart[b];) {
+        stack[nstack++] = child[k];
+      }
     }
   }
   if (c.any) {

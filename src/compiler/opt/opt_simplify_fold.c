@@ -707,14 +707,15 @@ static bool sf_apply(SfFold *fold, const SfAct *act, MirInst *inst) {
 }
 
 /* Folds `inst`, which has its operands resolved; false when it is deleted. */
-static bool sf_fold_inst(SfFold *fold, OptInstVec *out, MirInst *inst) {
+static bool sf_fold_inst(SfFold *fold, OptInstVec *out, MirInst *inst, bool resolved) {
   SfEnv *e = fold->env;
-  fold->changed |= sf_canonical_order(e, inst);
+  const bool canonical = sf_canonical_order(e, inst);
+  fold->changed |= canonical;
   const SfAct act = inst->op == MOP_FaultSite ? sf_fault_site_rule(e, inst) : sf_rule(e, out, inst);
   if (!sf_apply(fold, &act, inst)) {
     return false;
   }
-  if (inst->res != MIR_NONE) {
+  if (inst->res != MIR_NONE && (resolved || canonical || act.kind != SF_KEEP)) {
     sf_set_def(e, inst->res, inst->op, inst->args, inst->nargs, inst->imm);
   }
   return true;
@@ -763,19 +764,49 @@ bool opt_simplify_fold(MirModule *m, MirFunc *f) {
   OptSubst subst = opt_subst_new(&arena, (uint32_t)f->values.len);
   SfFold fold = {&env, &subst, false};
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+    MirBlockData *blk = &f->blocks.ptr[bi];
     OptInstVec out = {0};
-    for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
-      MirInst inst = f->blocks.ptr[bi].insts.ptr[ii];
-      for (uint32_t k = 0; k < inst.nargs; k++) {
-        inst.args[k] = opt_subst_resolve(&subst, inst.args[k]);
+    bool copied = false;
+    for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
+      MirInst inst = blk->insts.ptr[ii];
+      bool resolved = false;
+      if (subst.count > 0) {
+        for (uint32_t k = 0; k < inst.nargs; k++) {
+          const MirValue r = opt_subst_resolve(&subst, inst.args[k]);
+          if (r != inst.args[k]) {
+            inst.args[k] = r;
+            resolved = true;
+          }
+        }
       }
-      if (sf_fold_inst(&fold, &out, &inst)) {
+      if (!copied) {
+        OptInstVec extra = {0};
+        const bool keep = sf_fold_inst(&fold, &extra, &inst, resolved);
+        if (keep && extra.n == 0) {
+          blk->insts.ptr[ii] = inst;
+        } else {
+          copied = true;
+          for (uint32_t j = 0; j < ii; j++) {
+            opt_inst_vec_push(&arena, &out, &blk->insts.ptr[j]);
+          }
+          for (uint32_t j = 0; j < extra.n; j++) {
+            opt_inst_vec_push(&arena, &out, &extra.v[j]);
+          }
+          if (keep) {
+            opt_inst_vec_push(&arena, &out, &inst);
+          }
+        }
+      } else if (sf_fold_inst(&fold, &out, &inst, resolved)) {
         opt_inst_vec_push(&arena, &out, &inst);
       }
     }
-    opt_block_set_insts(&f->blocks.ptr[bi], out.v, out.n);
-    mir_term_each_use(&f->blocks.ptr[bi].term, sf_resolve_use, &subst);
-    fold.changed |= sf_fold_term(&fold, &f->blocks.ptr[bi]);
+    if (copied) {
+      opt_block_set_insts(blk, out.v, out.n);
+    }
+    if (subst.count > 0) {
+      mir_term_each_use(&blk->term, sf_resolve_use, &subst);
+    }
+    fold.changed |= sf_fold_term(&fold, blk);
   }
   opt_subst_apply(f, &subst);
   ms_arena_free(&arena);
