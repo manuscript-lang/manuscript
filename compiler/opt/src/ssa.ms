@@ -13,12 +13,15 @@ import (
 	MIR_TY_FLOAT64,
 	MOP_BCONST,
 	MOP_BLOCK_PARAM,
+	MOP_BRIF,
 	MOP_DROP,
 	MOP_FCONST,
 	MOP_ICONST,
+	MOP_JMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
 	MOP_LOCAL_STORE,
+	MirBlock,
 	MirFunc,
 	MirModule,
 	block_param_count,
@@ -150,6 +153,36 @@ fn zero_of(
 	return id
 }
 
+// Gives the function an entry block nothing branches to: a loop back to the first block
+// moves that block's body to a new block, and the entry jumps there.
+fn isolate_entry(var f MirFunc) Void {
+	var looped = false
+	for blk in f.blocks {
+		if term_targets(f, blk.term).contains(
+			0
+		) { looped = true }
+	}
+	if not looped { return }
+
+	moved := f.new_block()
+	f.blocks[moved.to_int()] = f.blocks[0].clone()
+	f.blocks[0] = MirBlock([], MIR_NONE)
+
+	for blk in f.blocks {
+		if blk.term == MIR_NONE { continue }
+
+		i := blk.term.to_int()
+		if f.ops[i] == MOP_JMP and f.a[i] == 0 { f.a[i] = moved }
+		if f.ops[i] != MOP_BRIF { continue }
+
+		ex := f.b[i].to_int()
+		if f.extra[ex] == 0 { f.extra[ex] = moved }
+		if f.extra[ex + 1] == 0 { f.extra[ex + 1] = moved }
+	}
+
+	f.terminate(0, MOP_JMP, moved, 0, span_none())
+}
+
 // Promotes the scalar locals of `f`.
 export fn promote_locals(var f MirFunc) Void {
 	if f.blocks.is_empty() or f.is_extern { return }
@@ -157,14 +190,10 @@ export fn promote_locals(var f MirFunc) Void {
 	ok := promotable(f)
 	if not ok.contains(true) { return }
 
+	isolate_entry(f)
+
 	n := f.local_types.length()
 	cfg := build_cfg(f)
-
-	// The pass numbers its own block parameters and needs an entry block nothing
-	// branches to; a function already in SSA form, or one that loops to its entry,
-	// keeps its slots.
-	if not cfg.preds[0].is_empty() or not f.edge_args.is_empty() { return }
-
 	uses := find_uses(f, ok, cfg.order)
 	df := frontiers(cfg.preds, cfg.idom)
 
@@ -206,7 +235,10 @@ export fn promote_locals(var f MirFunc) Void {
 				b.to_uint32() or 0,
 				MOP_BLOCK_PARAM,
 				f.local_types[phi_locals[b][k]],
-				k.to_uint32() or 0,
+				(
+					block_param_count(f, b.to_uint32() or 0)
+					+ k
+				).to_uint32() or 0,
 				0,
 				span_none(),
 			)
@@ -293,7 +325,7 @@ fn rename(
 			)
 
 			if not is_local or not ok[f.a[i].to_int()] {
-				if op != MOP_BLOCK_PARAM { kept[b].append(id) }
+				kept[b].append(id)
 				continue
 			}
 
@@ -321,12 +353,15 @@ fn rename(
 			t := targets[e].to_int()
 			if phi_locals[t].is_empty() { continue }
 
-			args := phi_locals[t].map(
-				l => if cur[l] != MIR_NONE {
-					cur[l]
-				} else {
-					zero_of(f, zeros, made, f.local_types[l])
-				}
+			var args = edge_args_of(f, term, e)
+			args.extend(
+				phi_locals[t].map(
+					l => if cur[l] != MIR_NONE {
+						cur[l]
+					} else {
+						zero_of(f, zeros, made, f.local_types[l])
+					}
+				)
 			)
 			f.set_edge_args(term, e, args)
 		}
@@ -346,7 +381,12 @@ fn rename(
 			t := targets[e].to_int()
 			if phi_locals[t].is_empty() { continue }
 
-			args := phi_locals[t].map(l => zero_of(f, zeros, made, f.local_types[l]))
+			var args = edge_args_of(f, term, e)
+			args.extend(
+				phi_locals[t].map(
+					l => zero_of(f, zeros, made, f.local_types[l])
+				)
+			)
 			f.set_edge_args(term, e, args)
 		}
 	}
@@ -354,14 +394,16 @@ fn rename(
 	for b in 0..nb {
 		if idom[b] < 0 { continue }
 
-		var head = phi_val[b].clone()
+		// Existing parameters stay first, then the new ones, then the rest.
+		var head = kept[b].filter(id => f.ops[id.to_int()] == MOP_BLOCK_PARAM)
+		head.extend(phi_val[b])
 
 		if b == 0 {
-			head = made.clone()
+			head.extend(made)
 			head.extend(entry_loads)
 		}
 
-		head.extend(kept[b])
+		head.extend(kept[b].filter(id => f.ops[id.to_int()] != MOP_BLOCK_PARAM))
 		f.blocks[b].insts = head
 	}
 
