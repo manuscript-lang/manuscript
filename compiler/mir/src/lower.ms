@@ -8587,15 +8587,20 @@ export fn lower_hir_with_own(
 			c_entry_targets.append(hir.funcs[hir.a[arg].to_int()].clone())
 		} else if hir.tags[n] == HK_INDIRECT_CALL {
 			sig := hir_c_fn_sig(hir, hir.tys[hir.a[n].to_int()])
-			if sig == 0 or c_calls.contains(sig) { continue }
+			if sig == 0 or c_calls.contains(
+				sig
+			) { continue }
 
-			c_calls[sig] = (
-				c_base
-				+ (c_entry_targets.length().to_uint32() or 0)
-				+ (c_sig_types.length().to_uint32() or 0)
-			)
+			c_calls[sig] = c_sig_types.length().to_uint32() or 0
 			c_sig_types.append(sig)
 		}
+	}
+
+	// A call signature's function follows every entry, so its id is known only now.
+	c_calls_base := c_base + (c_entry_targets.length().to_uint32() or 0)
+	var c_call_ids = Map[UInt32, UInt32]()
+	for sig in c_sig_types {
+		c_call_ids[sig] = c_calls_base + c_calls[sig]
 	}
 
 	var shared = LowerShared(
@@ -8609,7 +8614,7 @@ export fn lower_hir_with_own(
 		c_last_error_fn: c_last_error_fn,
 		c_entries: c_entries,
 		c_enter_fn: c_enter_fn,
-		c_calls: c_calls,
+		c_calls: c_call_ids,
 	)
 	empty_facts := FnOwnFacts(0, [], [], [])
 	var funcs = List[MirFunc]()
