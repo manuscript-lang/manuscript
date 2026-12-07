@@ -2083,9 +2083,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 							}
 							self.read_block_depth -= 1
 							self.value_block_depth -= 1
-							if src == src_root { self.flow.whole_looks.add(
-								into
-							) }
+							if src == src_root {
+								self.flow.whole_looks.add(into)
+							}
 							self.emit_view(FE_LOOK, src, node, into)
 							return true
 						}
@@ -2325,9 +2325,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	} else {
 		FE_BIND
 	}
-	if entry { self.entry_views.append(
-		into
-	) }
+	if entry {
+		self.entry_views.append(into)
+	}
 	if kind == FE_LOOK and unwrapped and not (entry or boxed or wrapped or capture) {
 		if src == src_root { self.flow.whole_looks.add(into) }
 	}
