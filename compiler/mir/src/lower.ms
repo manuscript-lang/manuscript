@@ -585,15 +585,7 @@ fn var LowerFn.lower_c_op(
 	if op == C_OP_CSTR_PTR or op == C_OP_CWSTR_PTR {
 		buf_ty := hir.structs[struct_idx(param_types[0])].field_types[0]
 		buf := self.func.emit(self.cur, MOP_FIELD_GET, buf_ty, vals[0], 0, span.clone())
-		is_ptr := if op == C_OP_CWSTR_PTR { 1.to_uint32() or 0 } else { 0.to_uint32() or 0 }
-		raw := self.func.emit(
-			self.cur,
-			MOP_C_DATA_PTR,
-			TY_INT,
-			buf,
-			is_ptr,
-			span.clone(),
-		)
+		raw := self.func.emit(self.cur, MOP_C_DATA_PTR, TY_INT, buf, 0, span.clone())
 		return self.c_pointer(ty, raw, span)
 	}
 
@@ -3371,6 +3363,29 @@ fn var LowerFn.keep_copy(node, v UInt32, span Span) UInt32 {
 	return v
 }
 
+// A call that never returns has no value, yet it can stand where one is expected
+// (`items.set(index: panic(..), ..)`). The code after it is dead, so give the consumer
+// a value of the type it expects: a read of a local that is never written.
+fn var LowerFn.lower_expr_as(hir HirModule, node, want UInt32) UInt32 {
+	v := self.lower_expr(hir, node)
+	if (
+		v == MIR_NONE
+		or want == TY_VOID
+		or self.func.is_terminated(self.cur)
+		or self.func.tys[v.to_int()] != TY_VOID
+	) { return v }
+
+	loc := self.func.add_local(want)
+	return self.func.emit(
+		self.cur,
+		MOP_LOCAL_LOAD,
+		want,
+		loc,
+		0,
+		hir.span(node).clone(),
+	)
+}
+
 fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	v := self.lower_expr_node(hir, node)
 	is_err_only := self.err_only_temps.contains(node)
@@ -4175,9 +4190,14 @@ fn var LowerFn.emit_close_map_temp(
 fn var LowerFn.emit_list_set_node(hir HirModule, node UInt32, move span Span) Void {
 	pv := self.lower_expr(hir, hir.lhs(node))
 	ex := hir.rhs(node).to_int()
-	iv := self.lower_expr(hir, hir.extra[ex])
-	vv := self.lower_expr(hir, hir.extra[ex + 1])
 	lty := hir.ty(hir.lhs(node))
+	elem_ty := if lty >= MIR_TY_LIST_BASE and lty < MIR_TY_MAP_BASE {
+		hir.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+	} else {
+		TY_VOID
+	}
+	iv := self.lower_expr_as(hir, hir.extra[ex], TY_INT)
+	vv := self.lower_expr_as(hir, hir.extra[ex + 1], elem_ty)
 
 	if is_hir_c_array(hir, lty) {
 		st := hir.structs[(lty - MIR_TY_STRUCT_BASE).to_int()]
@@ -5081,7 +5101,17 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_LIST_APPEND {
 		ptr_v := self.lower_expr(hir, hir.lhs(node))
-		vv := self.keep_copy(node, self.lower_expr(hir, hir.rhs(node)), span.clone())
+		lty := hir.ty(hir.lhs(node))
+		elem_ty := if lty >= MIR_TY_LIST_BASE and lty < MIR_TY_MAP_BASE {
+			hir.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+		} else {
+			TY_VOID
+		}
+		vv := self.keep_copy(
+			node,
+			self.lower_expr_as(hir, hir.rhs(node), elem_ty),
+			span.clone(),
+		)
 		return self.func.emit(self.cur, MOP_LIST_APPEND, TY_VOID, ptr_v, vv, span)
 	}
 
@@ -8392,7 +8422,14 @@ export fn lower_hir_with_own(
 		var ids = List[UInt32]()
 
 		for fi in 0..s.field_types.length() {
-			expr := if fi < s.field_defaults.length() { s.field_defaults[fi] } else { HIR_NONE }
+			closed := if fi < s.field_defaults.length() { s.field_defaults[fi] } else { HIR_NONE }
+			expr := if closed != HIR_NONE {
+				closed
+			} else if fi < s.field_local_defaults.length() {
+				s.field_local_defaults[fi]
+			} else {
+				HIR_NONE
+			}
 			var def_set = Set[UInt32]()
 			for k in 0..fi {
 				def_set.add((k + 1).to_uint32() or 0)
