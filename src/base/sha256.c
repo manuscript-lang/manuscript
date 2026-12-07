@@ -1,7 +1,10 @@
 /* Owns the SHA-256 compression of base/sha256.h (FIPS 180-4). */
 #include "base/sha256.h"
+#include "base/sha256_hw.h"
 
-static const uint32_t kRound[64] = {
+#include <stdatomic.h>
+
+const uint32_t ms_sha256_rounds[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
     0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
@@ -15,7 +18,7 @@ static uint32_t rotr(uint32_t x, unsigned n) {
   return (x >> n) | (x << (32 - n));
 }
 
-static void compress(uint32_t state[8], const uint8_t block[64]) {
+static void compress_portable_block(uint32_t state[8], const uint8_t block[64]) {
   uint32_t w[64];
   for (size_t i = 0; i < 16; i++) {
     w[i] = ((uint32_t)block[i * 4] << 24) | ((uint32_t)block[i * 4 + 1] << 16) |
@@ -33,7 +36,7 @@ static void compress(uint32_t state[8], const uint8_t block[64]) {
   for (size_t i = 0; i < 64; i++) {
     const uint32_t s1 = rotr(v[4], 6) ^ rotr(v[4], 11) ^ rotr(v[4], 25);
     const uint32_t choose = (v[4] & v[5]) ^ (~v[4] & v[6]);
-    const uint32_t t1 = v[7] + s1 + choose + kRound[i] + w[i];
+    const uint32_t t1 = v[7] + s1 + choose + ms_sha256_rounds[i] + w[i];
     const uint32_t s0 = rotr(v[0], 2) ^ rotr(v[0], 13) ^ rotr(v[0], 22);
     const uint32_t majority = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
     const uint32_t t2 = s0 + majority;
@@ -51,6 +54,36 @@ static void compress(uint32_t state[8], const uint8_t block[64]) {
   }
 }
 
+static void compress_portable(uint32_t state[8], const uint8_t *blocks, size_t count) {
+  for (size_t i = 0; i < count; i++) {
+    compress_portable_block(state, blocks + i * 64);
+  }
+}
+
+/* The compression of `count` whole blocks: the processor's SHA-256 instructions when it has them (sha256_hw.c), else
+ * the portable rounds above. Chosen once; every choice computes the same digest. */
+typedef void (*CompressFn)(uint32_t state[8], const uint8_t *blocks, size_t count);
+
+static _Atomic(CompressFn) chosen;
+static atomic_bool force_portable;
+
+static void compress(uint32_t state[8], const uint8_t *blocks, size_t count) {
+  CompressFn fn = atomic_load_explicit(&chosen, memory_order_relaxed);
+  if (fn == NULL || atomic_load_explicit(&force_portable, memory_order_relaxed)) {
+    fn = compress_portable;
+    if (!atomic_load_explicit(&force_portable, memory_order_relaxed)) {
+      CompressFn hw = ms_sha256_hw_compress();
+      fn = hw != NULL ? hw : compress_portable;
+      atomic_store_explicit(&chosen, fn, memory_order_relaxed);
+    }
+  }
+  fn(state, blocks, count);
+}
+
+void ms_sha256_set_portable(bool portable) {
+  atomic_store_explicit(&force_portable, portable, memory_order_relaxed);
+}
+
 /* The final one or two blocks: the unconsumed tail, a 0x80 byte, zeros and the bit length. */
 static void finish(uint32_t state[8], const uint8_t *tail, size_t tail_len, uint64_t total) {
   uint8_t block[128] = {0};
@@ -63,10 +96,7 @@ static void finish(uint32_t state[8], const uint8_t *tail, size_t tail_len, uint
   for (size_t i = 0; i < 8; i++) {
     block[used - 1 - i] = (uint8_t)(bits >> (8 * i));
   }
-  compress(state, block);
-  if (used == 128) {
-    compress(state, block + 64);
-  }
+  compress(state, block, used / 64);
 }
 
 void ms_sha256_init(MsSha256 *ctx) {
@@ -92,12 +122,14 @@ void ms_sha256_update(MsSha256 *ctx, MsSpan data) {
     ctx->buffered += take;
     offset += take;
     if (ctx->buffered == 64) {
-      compress(ctx->state, ctx->block);
+      compress(ctx->state, ctx->block, 1);
       ctx->buffered = 0;
     }
   }
-  for (; offset + 64 <= data.len; offset += 64) {
-    compress(ctx->state, data.ptr + offset);
+  const size_t whole = (data.len - offset) / 64;
+  if (whole > 0) {
+    compress(ctx->state, data.ptr + offset, whole);
+    offset += whole * 64;
   }
   if (offset < data.len) {
     ctx->buffered = data.len - offset;
