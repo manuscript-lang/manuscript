@@ -43,15 +43,24 @@ uint32_t clx_slot_bytes(ClCx *cx, MirTy type) {
   return (size + 7U) / 8U * 8U;
 }
 
-cl_val clx_get(const ClCx *cx, MirValue value, uint32_t leaf) {
+cl_val clx_get(ClCx *cx, MirValue value, uint32_t leaf) {
+  if (cx->cells != NULL && cx->cells[value].wide) {
+    const ClCell *cell = &cx->cells[value];
+    return clx_load_at(cx, clx_value_leaves(cx, value).ptr[leaf], clx_cell(cx, value), (int32_t)cell->offsets[leaf]);
+  }
   return cx->regs[cx->first[value] + leaf];
 }
 
 void clx_set(ClCx *cx, MirValue value, uint32_t leaf, cl_val reg) {
+  if (cx->cells != NULL && cx->cells[value].wide) {
+    const ClCell *cell = &cx->cells[value];
+    clx_store_at(cx, clx_value_leaves(cx, value).ptr[leaf], reg, clx_cell(cx, value), (int32_t)cell->offsets[leaf]);
+    return;
+  }
   cx->regs[cx->first[value] + leaf] = reg;
 }
 
-cl_val clx_arg(const ClCx *cx, const MirInst *inst, uint32_t arg) {
+cl_val clx_arg(ClCx *cx, const MirInst *inst, uint32_t arg) {
   return clx_get(cx, inst->args[arg], 0);
 }
 

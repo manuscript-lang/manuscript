@@ -740,6 +740,7 @@ void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_path, MsSpan triple,
   hash_bool(&ctx, multi);
   hash_bool(&ctx, options->export_all);
   hash_bool(&ctx, options->places);
+  hash_u32(&ctx, options->wide_leaves);
   hash_span(&ctx, cgu->table_symbol);
   hash_bool(&ctx, cgu->defines_data);
   hash_bool(&ctx, cgu->defines_main);
