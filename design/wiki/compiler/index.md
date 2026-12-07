@@ -63,6 +63,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [The self-hosted checker resolves type aliases on first use](the-self-hosted-checker-resolves-aliases-on-first-use-in-their-own-module.md): `check_alias.ms`, `enter_module`, MS2002.
 - [The self-hosted ownership checker follows aliases, scopes and last uses](the-self-hosted-ownership-checker-follows-aliases-not-types.md): `compiler/own/src/check.ms` two-pass walk and the HIR facts it needs.
 - [The self-hosted compiler unwinds a cancelled task at the calls that may park](the-self-hosted-compiler-unwinds-a-cancelled-task-at-parking-calls.md): park analysis, the exit block, and what is not closed.
+- [An unwinding test goes when nothing before it left the byte set](an-unwinding-test-goes-when-nothing-before-it-left-the-byte-set.md): which drops and reads set the byte, and the list-length facts.
 - [A generic call reads lambda arguments after the other arguments](a-generic-call-reads-lambda-arguments-after-the-other-arguments.md): MS3080, optional function contexts, and what is still open.
 - [Self-hosted checks read shared data instead of copying it](self-hosted-checks-read-shared-data-instead-of-copying-it.md): module scopes, one check per input, per-file line index, `view_bytes`.
 - [Whether a type needs a drop is decided once in MIR](whether-a-type-needs-a-drop-is-decided-once-in-mir.md): exact fixed point in `compiler/mir/src/needs_drop.ms`; no per-backend depth cutoff.

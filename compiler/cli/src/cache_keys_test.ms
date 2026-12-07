@@ -22,7 +22,7 @@ import (
 	tables_set_key,
 	tables_set_key_with_id from "./cache_keys.ms",
 	emit_llvm_common_cgu_ir, prepare_llvm_cgu_shared from "@emit/emit_llvm.ms",
-	build_cgu_plan from "@mir/cgu.ms",
+	MirCguPlan, build_cgu_plan from "@mir/cgu.ms",
 	MIR_TY_BOOL,
 	MIR_TY_INT,
 	MIR_TY_NULLABLE_BASE,
@@ -179,6 +179,46 @@ test "cranelift_cgu_key is invariant under unrelated file edits and module reord
 		["a", "c"],
 	)
 	expect_true(ts1 != ts2)?
+}
+
+fn key_with_sources(
+	m MirModule,
+	plan MirCguPlan,
+	cgu Int,
+	sources List[String],
+) String {
+	return cranelift_cgu_key(
+		"cid",
+		"/nonexistent/cl.so",
+		"x86_64-unknown-linux-gnu",
+		m,
+		plan,
+		plan.cgus[cgu],
+		"/work",
+		m.source_files,
+		sources,
+	)
+}
+
+// A span reaches object code only as a line, so text that moves no line a CGU's code
+// sits on (a trailing comment, a longer line) must not change its key; a line shift
+// must.
+test "cranelift_cgu_key follows the lines of a CGU's spans, not its file text" {
+	m := build_two_file_mir(false, 1, 41)
+	plan := build_cgu_plan(m, true)
+	expect_equal(plan.cgus[2].name, "src/b.ms")?
+
+	base := "aaaaaaaaaaa\nbbbbbbbb\n"
+	trailing := f"{base}// a comment\n"
+	longer := "aaaaaaaaaaa\nbbbbbbbbbbbbbbbbbbbb\n"
+	shifted := f"// 1\n// 2\n// 3\n{base}"
+	k_base := key_with_sources(m, plan, 2, [base.clone(), base.clone()])
+	k_trailing := key_with_sources(m, plan, 2, [trailing.clone(), trailing.clone()])
+	k_longer := key_with_sources(m, plan, 2, [longer.clone(), longer.clone()])
+	k_shifted := key_with_sources(m, plan, 2, [shifted.clone(), shifted.clone()])
+	expect_equal(k_base, k_trailing)?
+	expect_equal(k_base, k_longer)?
+	expect_true(k_base != k_shifted)?
 }
 
 test "indexed and pre-resolved cache keys match baseline keys exactly" {

@@ -505,6 +505,13 @@ fn var MirFunc.emit(blk UInt32, op UInt8, ty, a, b UInt32, move span Span) UInt3
 fn var MirFunc.terminate(blk UInt32, op UInt8, a, b UInt32, move span Span) Void {
 	if self.blocks[blk.to_int()].term != MIR_NONE { return }
 
+	// A condition that never returns (`if panic("x") { .. }`) has no value to branch
+	// on; either target is dead, so the branch takes the false edge.
+	var a = a
+	if op == MOP_BRIF and self.tys[a.to_int()] == MIR_TY_VOID {
+		a = self.emit(blk, MOP_BCONST, MIR_TY_BOOL, 0, 0, span.clone())
+	}
+
 	id := self.ops.length().to_uint32() or 0
 	self.ops.append(op)
 	self.tys.append(0)

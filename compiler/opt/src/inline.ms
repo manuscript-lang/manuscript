@@ -10,17 +10,31 @@ import (
 	view_splits from "./splitview.ms",
 	grow_strings from "./strgrow.ms",
 	fuse_string_joins from "./strjoin.ms",
-	prune_unwind_tests from "./unwind.ms",
+	Unwind, prune_unwind_tests, unwind_facts from "./unwind.ms",
 	MIR_NONE,
 	MIR_TY_ENUM_BASE,
+	MIR_TY_FN_BASE,
 	MIR_TY_LIST_BASE,
+	MIR_TY_MAP_BASE,
+	MIR_TY_NULLABLE_BASE,
+	MIR_TY_PROMISE_BASE,
+	MIR_TY_RESULT_BASE,
+	MIR_TY_SET_BASE,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
+	MOP_BOX_COPY_DEEP,
+	MOP_BOX_COPY_SHALLOW,
 	MOP_BRIF,
 	MOP_CALL,
 	MOP_CLOSURE,
+	MOP_CLOSURE_BORROW,
+	MOP_CLOSURE_SLOT_DROP,
+	MOP_ENV_CLONE,
 	MOP_IFACE_BOX,
 	MOP_IFACE_CALL,
+	MOP_IFACE_IS,
+	MOP_IFACE_SLOT_DROP,
+	MOP_IFACE_TO_STRING,
 	MOP_JMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -754,9 +768,9 @@ fn inline_call_at(
 
 // Fuses the list pipelines of `f`. The range facts come first: an access proven in
 // range has no unwinding test, and the plain loop shapes fusion matches need none.
-fn fuse_pipelines(var f MirFunc, parks List[Bool], enums List[MirEnum]) Void {
-	range_elide_func(f)
-	void prune_unwind_tests(f, parks)
+fn fuse_pipelines(var f MirFunc, uw Unwind, enums List[MirEnum]) Void {
+	range_elide_func(f, uw)
+	void prune_unwind_tests(f, uw)
 
 	if fuse_lists(f, enums) {
 		forward_fold(f, enums)
@@ -771,7 +785,7 @@ export fn inline_module(var module MirModule) Void {
 	scc := compute_tarjan_sccs(cg.edges)
 	var unrolled = [false].repeated(module.funcs.length())
 	var live_insts = module.funcs.map(f => count_live_insts(f))
-	parks := module.parks.clone()
+	uw := unwind_facts(module)
 
 	for fi in scc.order {
 		if module.funcs[fi].is_extern or module.funcs[fi].blocks.is_empty() { continue }
@@ -851,10 +865,10 @@ export fn inline_module(var module MirModule) Void {
 
 		// A list pipeline lowered in place brings in no call, so a function that
 		// inlined nothing fuses too.
-		if not did_inline { fuse_pipelines(module.funcs[fi], parks, module.enums) }
+		if not did_inline { fuse_pipelines(module.funcs[fi], uw, module.enums) }
 
 		if did_inline {
-			void prune_unwind_tests(module.funcs[fi], parks)
+			void prune_unwind_tests(module.funcs[fi], uw)
 
 			// Two quick passes: pass 1 folds constants + merges spliced entry/exit
 			// blocks, pass 2 forwards parameter/return stores across the newly merged
@@ -863,22 +877,22 @@ export fn inline_module(var module MirModule) Void {
 			dead_code_sweep(module.funcs[fi])
 			forward_fold(module.funcs[fi], module.enums)
 			dead_code_sweep(module.funcs[fi])
-			fuse_pipelines(module.funcs[fi], parks, module.enums)
+			fuse_pipelines(module.funcs[fi], uw, module.enums)
 
 			// What the callee's code exposes in this function: a join chain, a string
 			// that can grow in place, a split that can be a view, a proven range.
 			if fuse_string_joins(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
 			grow_strings(module.funcs[fi])
 			if view_splits(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
-			range_elide_func(module.funcs[fi])
+			range_elide_func(module.funcs[fi], uw)
 			live_insts[fi] = count_live_insts(module.funcs[fi])
 		}
 	}
 }
 
 // Whether `name` is a module-mangled symbol (`m<digits>__...`) from multi-file project
-// checking. When an executable has `main`, unreachable module-mangled exports can be
-// pruned while unmangled entry exports and `__`-prefixed runtime glue remain roots.
+// checking. When an executable has `main`, unreachable module-mangled exports and
+// `__`-prefixed compiler glue are pruned unless reached by live functions or types.
 fn is_mangled_module_fn(name String) Bool {
 	if not name.starts_with("m") { return false }
 
@@ -893,6 +907,196 @@ fn is_mangled_module_fn(name String) Bool {
 	}
 
 	return true
+}
+
+fn mark_live_fn(fi, n Int, var is_live List[Bool], var queue List[Int]) Void {
+	if fi >= 0 and fi < n and not is_live[fi] {
+		is_live[fi] = true
+		queue.append(fi)
+	}
+}
+
+fn mark_live_by_name(
+	by_name Map[String, Int],
+	name String,
+	n Int,
+	var is_live List[Bool],
+	var queue List[Int],
+) Void {
+	found := by_name.get(name)
+	if found != null {
+		mark_live_fn(found, n, is_live, queue)
+	}
+}
+
+// Marks `ty` and every type reachable through its fields, variants, or container
+// elements as live, enqueueing the shape hooks, defaults, and interface/closure glue
+// that belong to live types only.
+fn mark_live_type(
+	module MirModule,
+	ty UInt32,
+	by_name Map[String, Int],
+	var seen_types Set[UInt32],
+	var is_live List[Bool],
+	var queue List[Int],
+) Void {
+	if ty == 0 or seen_types.contains(ty) { return }
+
+	seen_types.add(ty)
+
+	n := module.funcs.length()
+
+	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
+		si := (ty - MIR_TY_STRUCT_BASE).to_int()
+		if si >= module.structs.length() { return }
+
+		st := module.structs[si]
+		for df in st.field_default_funcs {
+			mark_live_fn(df.to_int() - 1, n, is_live, queue)
+		}
+		for hf in [st.text_hook_fn, st.json_hook_fn, st.eq_hook_fn, st.hash_hook_fn] {
+			mark_live_fn(hf.to_int() - 1, n, is_live, queue)
+		}
+		for mf_id in st.iface_methods {
+			mark_live_fn(mf_id.to_int(), n, is_live, queue)
+		}
+
+		if st.is_iface {
+			mark_live_by_name(by_name, f"__iface_drop_{si}", n, is_live, queue)
+			mark_live_by_name(by_name, f"__iface_copy_{si}", n, is_live, queue)
+		}
+
+		for ft in st.field_types {
+			mark_live_type(module, ft, by_name, seen_types, is_live, queue)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_ENUM_BASE and ty < MIR_TY_LIST_BASE {
+		ei := (ty - MIR_TY_ENUM_BASE).to_int()
+		if ei >= module.enums.length() { return }
+
+		en := module.enums[ei]
+		for hf in [en.text_hook_fn, en.json_hook_fn, en.eq_hook_fn, en.hash_hook_fn] {
+			mark_live_fn(hf.to_int() - 1, n, is_live, queue)
+		}
+		for ft in en.flat_field_types {
+			mark_live_type(module, ft, by_name, seen_types, is_live, queue)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_MAP_BASE {
+		idx := (ty - MIR_TY_LIST_BASE).to_int()
+		if idx < module.list_elems.length() {
+			mark_live_type(
+				module,
+				module.list_elems[idx],
+				by_name,
+				seen_types,
+				is_live,
+				queue,
+			)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_SET_BASE {
+		idx := (ty - MIR_TY_MAP_BASE).to_int()
+		if idx < module.map_keys.length() {
+			mark_live_type(
+				module,
+				module.map_keys[idx],
+				by_name,
+				seen_types,
+				is_live,
+				queue,
+			)
+		}
+		if idx < module.map_vals.length() {
+			mark_live_type(
+				module,
+				module.map_vals[idx],
+				by_name,
+				seen_types,
+				is_live,
+				queue,
+			)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_SET_BASE and ty < MIR_TY_PROMISE_BASE {
+		idx := (ty - MIR_TY_SET_BASE).to_int()
+		if idx < module.map_keys.length() {
+			mark_live_type(
+				module,
+				module.map_keys[idx],
+				by_name,
+				seen_types,
+				is_live,
+				queue,
+			)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_NULLABLE_BASE {
+		mark_live_type(
+			module,
+			ty - MIR_TY_NULLABLE_BASE,
+			by_name,
+			seen_types,
+			is_live,
+			queue,
+		)
+		return
+	}
+
+	if ty >= MIR_TY_RESULT_BASE and ty < MIR_TY_NULLABLE_BASE {
+		idx := (ty - MIR_TY_RESULT_BASE).to_int()
+		if idx < module.result_oks.length() {
+			mark_live_type(
+				module,
+				module.result_oks[idx],
+				by_name,
+				seen_types,
+				is_live,
+				queue,
+			)
+		}
+		if idx < module.result_errs.length() {
+			mark_live_type(
+				module,
+				module.result_errs[idx],
+				by_name,
+				seen_types,
+				is_live,
+				queue,
+			)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_PROMISE_BASE and ty < MIR_TY_FN_BASE {
+		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
+		if idx < module.promise_inners.length() {
+			mark_live_type(
+				module,
+				module.promise_inners[idx],
+				by_name,
+				seen_types,
+				is_live,
+				queue,
+			)
+		}
+		return
+	}
+
+	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE {
+		mark_live_by_name(by_name, "__fn_slot_drop", n, is_live, queue)
+		mark_live_by_name(by_name, "__env_free", n, is_live, queue)
+	}
 }
 
 export fn prune_dead_funcs(var module MirModule) Void {
@@ -918,6 +1122,8 @@ export fn prune_dead_funcs(var module MirModule) Void {
 
 	var is_live = module.funcs.map(f => false)
 	var queue = List[Int]()
+	var seen_types = Set[UInt32]()
+	by_name := build_concrete_method_map(module)
 
 	for fi in 0..n {
 		f := module.funcs[fi]
@@ -926,63 +1132,20 @@ export fn prune_dead_funcs(var module MirModule) Void {
 			or f.is_extern
 			or (
 				f.exported
-				and (not has_main or not is_mangled_module_fn(f.name))
+				and (
+					not has_main
+					or (
+						not is_mangled_module_fn(f.name)
+						and not f.name.starts_with("__")
+					)
+				)
 			)
 		)
-
 		if is_root {
-			if not is_live[fi] {
-				is_live[fi] = true
-				queue.append(fi)
-			}
+			mark_live_fn(fi, n, is_live, queue)
 		}
 	}
 
-	// A field default or shape hook is called by the runtime through a shape table,
-	// never by MIR.
-	for st in module.structs {
-		for df in st.field_default_funcs {
-			dfi := df.to_int() - 1
-
-			if dfi >= 0 and dfi < n and not is_live[dfi] {
-				is_live[dfi] = true
-				queue.append(dfi)
-			}
-		}
-
-		for hf in [st.text_hook_fn, st.json_hook_fn, st.eq_hook_fn, st.hash_hook_fn] {
-			hfi := hf.to_int() - 1
-
-			if hfi >= 0 and hfi < n and not is_live[hfi] {
-				is_live[hfi] = true
-				queue.append(hfi)
-			}
-		}
-	}
-
-	for en in module.enums {
-		for hf in [en.text_hook_fn, en.json_hook_fn, en.eq_hook_fn, en.hash_hook_fn] {
-			hfi := hf.to_int() - 1
-
-			if hfi >= 0 and hfi < n and not is_live[hfi] {
-				is_live[hfi] = true
-				queue.append(hfi)
-			}
-		}
-	}
-
-	for st in module.structs {
-		for mf_id in st.iface_methods {
-			mfi := mf_id.to_int()
-
-			if mfi < n and not is_live[mfi] {
-				is_live[mfi] = true
-				queue.append(mfi)
-			}
-		}
-	}
-
-	by_name := build_concrete_method_map(module)
 	var qhead = 0
 
 	while qhead < queue.length() {
@@ -992,41 +1155,112 @@ export fn prune_dead_funcs(var module MirModule) Void {
 		f := module.funcs[fi]
 		if f.is_extern or f.blocks.is_empty() { continue }
 
-		if f.tail_callee >= 0 and f.tail_callee < n and not is_live[f.tail_callee] {
-			is_live[f.tail_callee] = true
-			queue.append(f.tail_callee)
+		mark_live_fn(f.tail_callee, n, is_live, queue)
+		mark_live_type(module, f.ret_type, by_name, seen_types, is_live, queue)
+		for lt in f.local_types {
+			mark_live_type(module, lt, by_name, seen_types, is_live, queue)
 		}
 
 		for blk in f.blocks {
 			for id in blk.insts {
 				i := id.to_int()
 				op := f.ops[i]
+				mark_live_type(module, f.tys[i], by_name, seen_types, is_live, queue)
 
 				if op == MOP_CALL or op == MOP_CLOSURE {
 					target := f.a[i].to_int()
+					mark_live_fn(target, n, is_live, queue)
 
-					if target < n and not is_live[target] {
-						is_live[target] = true
-						queue.append(target)
+					if op == MOP_CLOSURE {
+						mark_live_by_name(by_name, "__fn_slot_drop", n, is_live, queue)
+						mark_live_by_name(by_name, "__env_free", n, is_live, queue)
+
+						if f.b[i] != MIR_NONE and f.b[i].to_int() < f.tys.length() {
+							env_ty := f.tys[f.b[i].to_int()]
+							mark_live_type(
+								module,
+								env_ty,
+								by_name,
+								seen_types,
+								is_live,
+								queue,
+							)
+							mark_live_by_name(
+								by_name,
+								f"__env_drop_{env_ty}",
+								n,
+								is_live,
+								queue,
+							)
+							mark_live_by_name(
+								by_name,
+								f"__env_clone_{env_ty}",
+								n,
+								is_live,
+								queue,
+							)
+						}
 					}
 				} else if op == MOP_IFACE_CALL {
 					ex := f.b[i].to_int()
 					target := f.extra[ex + 1].to_int()
-
-					if target < n and not is_live[target] {
-						is_live[target] = true
-						queue.append(target)
-					}
+					mark_live_fn(target, n, is_live, queue)
 				} else if op == MOP_IFACE_BOX {
 					var targets = List[Int]()
 					collect_iface_box_targets(module, f, id, by_name, targets)
-
 					for t in targets {
-						if t < n and not is_live[t] {
-							is_live[t] = true
-							queue.append(t)
-						}
+						mark_live_fn(t, n, is_live, queue)
 					}
+
+					cty := f.tys[f.a[i].to_int()]
+					mark_live_type(module, cty, by_name, seen_types, is_live, queue)
+					mark_live_type(
+						module,
+						MIR_TY_STRUCT_BASE + f.b[i],
+						by_name,
+						seen_types,
+						is_live,
+						queue,
+					)
+					mark_live_by_name(by_name, f"__idrop_{cty}", n, is_live, queue)
+					mark_live_by_name(by_name, f"__icopy_{cty}", n, is_live, queue)
+					mark_live_by_name(by_name, f"__ibcopy_{cty}", n, is_live, queue)
+					mark_live_by_name(by_name, f"__itext_{cty}", n, is_live, queue)
+				} else if op == MOP_IFACE_SLOT_DROP or op == MOP_IFACE_TO_STRING {
+					mark_live_type(
+						module,
+						MIR_TY_STRUCT_BASE + f.b[i],
+						by_name,
+						seen_types,
+						is_live,
+						queue,
+					)
+				} else if (
+					op == MOP_BOX_COPY_DEEP
+					or op == MOP_BOX_COPY_SHALLOW
+					or op == MOP_IFACE_IS
+				) {
+					mark_live_type(module, f.b[i], by_name, seen_types, is_live, queue)
+				} else if op == MOP_ENV_CLONE {
+					env_ty := f.b[i]
+					mark_live_type(module, env_ty, by_name, seen_types, is_live, queue)
+					mark_live_by_name(
+						by_name,
+						f"__env_drop_{env_ty}",
+						n,
+						is_live,
+						queue,
+					)
+					mark_live_by_name(
+						by_name,
+						f"__env_clone_{env_ty}",
+						n,
+						is_live,
+						queue,
+					)
+				} else if op == MOP_CLOSURE_SLOT_DROP or op == MOP_CLOSURE_BORROW {
+					mark_live_by_name(by_name, "__fn_slot_drop", n, is_live, queue)
+					mark_live_by_name(by_name, "__env_free", n, is_live, queue)
 				}
 			}
 		}
@@ -1039,6 +1273,69 @@ export fn prune_dead_funcs(var module MirModule) Void {
 			and not module.funcs[fi].blocks.is_empty()
 		) {
 			module.funcs[fi].blocks = List[MirBlock]()
+		}
+	}
+
+	// Clear hook/default references to pruned functions so emitters never reference
+	// undefined symbols.
+	for si in 0..module.structs.length() {
+		for di in 0..module.structs[si].field_default_funcs.length() {
+			df := module.structs[si].field_default_funcs[di].to_int() - 1
+			if df >= 0 and df < n and not is_live[df] {
+				module.structs[si].field_default_funcs[di] = 0
+			}
+		}
+
+		if (
+			module.structs[si].text_hook_fn != 0
+			and not is_live[module.structs[si].text_hook_fn.to_int() - 1]
+		) {
+			module.structs[si].text_hook_fn = 0
+		}
+		if (
+			module.structs[si].json_hook_fn != 0
+			and not is_live[module.structs[si].json_hook_fn.to_int() - 1]
+		) {
+			module.structs[si].json_hook_fn = 0
+		}
+		if (
+			module.structs[si].eq_hook_fn != 0
+			and not is_live[module.structs[si].eq_hook_fn.to_int() - 1]
+		) {
+			module.structs[si].eq_hook_fn = 0
+		}
+		if (
+			module.structs[si].hash_hook_fn != 0
+			and not is_live[module.structs[si].hash_hook_fn.to_int() - 1]
+		) {
+			module.structs[si].hash_hook_fn = 0
+		}
+	}
+
+	for ei in 0..module.enums.length() {
+		if (
+			module.enums[ei].text_hook_fn != 0
+			and not is_live[module.enums[ei].text_hook_fn.to_int() - 1]
+		) {
+			module.enums[ei].text_hook_fn = 0
+		}
+		if (
+			module.enums[ei].json_hook_fn != 0
+			and not is_live[module.enums[ei].json_hook_fn.to_int() - 1]
+		) {
+			module.enums[ei].json_hook_fn = 0
+		}
+		if (
+			module.enums[ei].eq_hook_fn != 0
+			and not is_live[module.enums[ei].eq_hook_fn.to_int() - 1]
+		) {
+			module.enums[ei].eq_hook_fn = 0
+		}
+		if (
+			module.enums[ei].hash_hook_fn != 0
+			and not is_live[module.enums[ei].hash_hook_fn.to_int() - 1]
+		) {
+			module.enums[ei].hash_hook_fn = 0
 		}
 	}
 }

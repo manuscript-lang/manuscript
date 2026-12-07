@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 134,
+    "stdout": "6\n7\n",
+    "stderr": "index 2 out of range for length 2; use get_or(index, default) to avoid the fault\n  at index-below-length-and-beyond.ms:16 in longer\n  at index-below-length-and-beyond.ms:24 in main\n"
+  }
+}

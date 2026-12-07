@@ -9372,6 +9372,11 @@ fn check_ident_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 			c_expr := cref.expr_node
 			c_ty := cref.ty_node
 			cast_ast := cx.mod_asts[c_mod].clone()
+
+			// The value's names resolve in the module that declares the constant.
+			saved_mod := cx.scope_mod
+			cx.scope_mod = c_mod
+
 			cty := if c_ty != AST_NONE {
 				resolve_type_node(cx, cast_ast, c_ty)
 			} else {
@@ -9380,7 +9385,9 @@ fn check_ident_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 
 			// A constant that depends on itself is reported where it is declared.
 			key := f"{c_mod}:{c_expr}"
+
 			if cx.const_active.contains(key) {
+				cx.scope_mod = saved_mod
 				return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 			}
 
@@ -9405,6 +9412,7 @@ fn check_ident_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32
 				void cx.hir.diags.pop()
 			}
 			cx.const_active.remove(key)
+			cx.scope_mod = saved_mod
 			return val_h
 		}
 

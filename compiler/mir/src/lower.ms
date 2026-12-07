@@ -3589,7 +3589,10 @@ fn var LowerFn.emit_ret_with_close_err(val UInt32, move span Span) Void {
 		)
 		or val == MIR_NONE
 		or not mir_is_result(self.func.ret_type)
+		or not mir_is_result(self.func.tys[val.to_int()])
 	) {
+		// A value that is not a result is a call that never returns
+		// (`return panic(..)`): there is no outcome to combine a close error with.
 		self.func.terminate(self.cur, MOP_RET, val, 0, span)
 		return
 	}

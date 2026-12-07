@@ -240,6 +240,8 @@ export type Flow {
 	// Borrowed-Ok `Result` (`&T!`) temporaries and locals whose owned `Err` payload
 	// must be dropped when `not is_ok` without dropping the borrowed `Ok` value.
 	err_only_temps Set[UInt32] = Set[UInt32]()
+	// The payloads of `error(cause)` returned by a `&` result: a borrow of `cause`.
+	borrowed_errs Set[UInt32] = Set[UInt32]()
 	err_only_locals Set[UInt32] = Set[UInt32]()
 }
 
@@ -1949,6 +1951,43 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 	}
 }
 
+// Whether an arm of the `match` ends in one of its own pattern bindings.
+fn Builder.match_yields_binding(m UInt32) Bool {
+	ex := self.hir.rhs(m).to_int()
+	var at = ex + 1
+
+	for _arm in 0..self.hir.extra[ex].to_int() {
+		bc := self.hir.extra[at + 2].to_int()
+		var body = self.hir.extra[at + 3 + bc * 2]
+
+		while true {
+			btag := self.hir.tag(body)
+
+			if btag == HK_BLOCK and self.hir.rhs(body) > 0 {
+				bex := self.hir.lhs(body).to_int()
+				body = self.hir.extra[bex + self.hir.rhs(body).to_int() - 1]
+			} else if btag == HK_INLINE_SCOPE {
+				body = self.hir.rhs(body)
+			} else if btag == HK_EXPR_STMT {
+				body = self.hir.lhs(body)
+			} else {
+				break
+			}
+		}
+
+		if self.hir.tag(body) == HK_LOCAL_GET {
+			for b in 0..bc {
+				if self.hir.extra[at + 3 + b * 2] == self.hir.lhs(
+					body
+				) { return true }
+			}
+		}
+		at += 4 + bc * 2
+	}
+
+	return false
+}
+
 // `into := value` where `value` names a place and the type does not copy: the new name
 // views the place (or, for a `var` at the place's last use, takes it); which one is
 // decided from liveness in `facts.ms`.
@@ -2074,6 +2113,36 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 				for bi in 0..bcnt - 1 {
 					self.stmt(self.hir.extra[bex + bi])
 				}
+				self.read_block_depth -= 1
+				self.value_block_depth -= 1
+				self.emit_view(FE_LOOK, src, node, into)
+				return true
+			}
+		}
+
+		// `items := match v { A(xs) => xs  _ => return .. }` lowers to `HK_BLOCK [
+		// HK_LOCAL_DEF(tmp, v), HK_MATCH(tmp, ..) ]`: an arm that hands on its pattern
+		// binding hands on a view of `v`, so `items` views it too.
+		if (
+			self.hir.tag(last) == HK_MATCH
+			and not self.flow.mutable[into.to_int()]
+			and self.hir.tag(self.hir.lhs(last)) == HK_LOCAL_GET
+			and self.match_yields_binding(last)
+		) {
+			init := self.block_init(value, self.hir.lhs(self.hir.lhs(last)))
+			src := if init != HIR_NONE {
+				self.view_place_of(init)
+			} else {
+				NO_PLACE
+			}
+
+			if src != NO_PLACE {
+				self.value_block_depth += 1
+				self.read_block_depth += 1
+				for bi in 0..bcnt - 1 {
+					self.stmt(self.hir.extra[bex + bi])
+				}
+				self.expr(last, USE_READ)
 				self.read_block_depth -= 1
 				self.value_block_depth -= 1
 				self.emit_view(FE_LOOK, src, node, into)
@@ -2997,7 +3066,11 @@ fn var Builder.stmt_body(id UInt32) Void {
 				or ttag == HK_RES_UNWRAP_ERR
 				or ttag == HK_NULLABLE_UNWRAP
 				or rtag == HK_NULLABLE_WRAP
-				or (self.read_block_depth > 0 and not self.fresh(rhs))
+				or (
+					self.read_block_depth > 0
+					and not self.fresh(rhs)
+					and not self.flow.mutable[lhs.to_int()]
+				)
 			)
 		)
 
@@ -3064,6 +3137,12 @@ fn var Builder.stmt_body(id UInt32) Void {
 			value = self.hir.lhs(value)
 		}
 		self.flow.returned.append(value)
+
+		// `error(cause)` of a `&` result answers a borrow of `cause` when `cause` is a
+		// part of a held argument.
+		if self.func.ret_borrow and self.hir.tag(value) == HK_RES_ERR {
+			self.flow.borrowed_errs.add(self.hir.lhs(value))
+		}
 
 		// `a or b` hands back either operand: a `&` result is a part of what it looks
 		// at only when both are parts of something; a new value among them makes the

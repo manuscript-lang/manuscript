@@ -71,7 +71,7 @@ import (
 	ast_new,
 	dedent_multiline from "./ast.ms",
 	NO_BITWISE_HINT from "./lex_helpers.ms",
-	lex, lex_strict from "./lexer.ms",
+	lex, lex_strict, unlexable_source from "./lexer.ms",
 	ASSIGN_TARGET_MSG,
 	CLOSURE_FN_ARROW_MSG,
 	CLOSURE_FN_BLOCK_MSG,
@@ -4504,7 +4504,7 @@ fn reconcile_partial_diags(first Diagnostic, diags List[Diagnostic]) List[Diagno
 
 export fn parse(file UInt32, source String) Ast {
 	fast := parse_chunk(file, source, 0, 1)
-	if fast.diags.is_empty() { return fast }
+	if fast.diags.is_empty() or unlexable_source(source) { return fast }
 
 	var ast = parse_partial(file, source, fast.diags[0], parse_chunk)
 	ast.diags = reconcile_partial_diags(fast.diags[0], ast.diags)

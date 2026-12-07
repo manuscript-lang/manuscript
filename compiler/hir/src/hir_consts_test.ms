@@ -105,3 +105,45 @@ test "constant enum case member access is accepted" {
 	hir := check_project_hir(graph_for(src))
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 }
+
+fn graph_with_const_alias() ProjectGraph {
+	dep_src := "export BASE Int := 7919\nexport ALIAS Int := BASE\n"
+	main_src := "import ALIAS from \"./dep.ms\"\nfn f(x Int) Bool {\n\treturn x == ALIAS\n}\n"
+	var spec_to_dep = Map[String, UInt32]()
+	spec_to_dep["./dep.ms"] = 1
+
+	main_mod := Module(
+		id: 0,
+		path: "main.ms",
+		source: main_src.clone(),
+		ast: parse(0, main_src),
+		deps: [1],
+		spec_to_dep: spec_to_dep,
+		is_stdlib: false,
+	)
+	dep_mod := Module(
+		id: 1,
+		path: "dep.ms",
+		source: dep_src.clone(),
+		ast: parse(1, dep_src),
+		deps: [],
+		spec_to_dep: Map[String, UInt32](),
+		is_stdlib: false,
+	)
+	var path_to_id = Map[String, UInt32]()
+	path_to_id["main.ms"] = 0
+	path_to_id["dep.ms"] = 1
+	return ProjectGraph(
+		modules: [main_mod, dep_mod],
+		topo_order: [1, 0],
+		path_to_id: path_to_id,
+		diags: [],
+		stdlib_root: "",
+	)
+}
+
+test "imported constant defined by another constant resolves its names in its own module" {
+	hir := check_project_hir(graph_with_const_alias())
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+	expect_equal(hir.ints.filter(v => v == 7919).length(), 3)?
+}

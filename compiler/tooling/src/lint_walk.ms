@@ -173,6 +173,10 @@ export fn exact_end(
 
 	if low >= ends.length() or ends[low] != span_end { return span_end }
 
+	// A zero-width token (a newline) ends where the token before it does; the node's
+	// span ends at the last of them.
+	while low + 1 < ends.length() and ends[low + 1] == span_end { low += 1 }
+
 	// The node is the single token it ends at.
 	if starts[low] >= start and (low == 0 or starts[low - 1] < start) { return span_end }
 

@@ -24,7 +24,9 @@ import (
 	iv_top,
 	refine_from_cmp,
 	swap_cmp from "./range_iv.ms",
+	apply_writes, in_range, scan_list_facts, set_edge_fact from "./range_list.ms",
 	loop_caps from "./range_trip.ms",
+	Unwind, prune_unwind_tests_with from "./unwind.ms",
 	MIR_NONE,
 	MIR_TY_INT,
 	MOP_ADD,
@@ -34,7 +36,9 @@ import (
 	MOP_CMP_GT,
 	MOP_CMP_LE,
 	MOP_CMP_LT,
+	MOP_DROP,
 	MOP_ICONST,
+	MOP_LIST_GET,
 	MOP_LIST_LEN,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -168,16 +172,30 @@ fn build_frame(f MirFunc) Frame {
 		}
 	}
 
-	return Frame(tix, locs, blk_of, stores_of)
+	var list_ok = (0..nlocs).map(
+		li => (not addr_taken[li] and f.local_types[li] != MIR_TY_INT)
+	)
+	lf := scan_list_facts(f, tix, list_ok, blk_of)
+	nreal := locs.length()
+	return Frame(tix, locs, blk_of, stores_of, nreal, lf)
 }
 
 // Runs block `b` on state `st`, recording each instruction's interval in `vals`.
-fn run_block(f MirFunc, b Int, fr Frame, var st, vals List[Interval]) Void {
+fn run_block(
+	f MirFunc,
+	b Int,
+	fr Frame,
+	var st,
+	vals List[Interval],
+	var proven List[Bool],
+) Void {
 	var local_st = Map[Int, Interval]()
 
 	for id in f.blocks[b].insts {
 		ii := id.to_int()
 		op := f.ops[ii]
+		if op == MOP_LIST_GET and in_range(f, b, ii, fr, st, vals) { proven[ii] = true }
+		if op == MOP_LOCAL_STORE or op == MOP_DROP { apply_writes(f, ii, fr, st) }
 		if f.tys[ii] != MIR_TY_INT and op != MOP_LOCAL_STORE { continue }
 
 		if op == MOP_ICONST {
@@ -302,6 +320,8 @@ fn edge_state(f MirFunc, b, s Int, fr Frame, st, vals List[Interval]) List[Inter
 	}
 
 	is_then := s == t_blk
+	if is_then { set_edge_fact(b, fr, out) }
+
 	l := f.a[cond.to_int()].to_int()
 	r := f.b[cond.to_int()].to_int()
 	if not refine_load(f, b, fr, l, cop, is_then, vals[r], out) { return null }
@@ -387,11 +407,12 @@ fn solve(f MirFunc, cfg Cfg, fr Frame, caps List[List[Cap]]) Solved {
 		vals: (0..f.ops.length()).map(_i => iv_top()),
 	)
 	var dirty = (0..nb).map(_i => false)
-	sol.fwd[0] = (0..fr.locs.length()).map(_i => iv_top())
+	sol.fwd[0] = (0..fr.nreal + fr.lf.facts.length()).map(_i => iv_top())
 	sol.entry[0] = sol.fwd[0].clone()
 	sol.reached[0] = true
 	dirty[0] = true
 
+	var scratch = [false].repeated(f.ops.length())
 	var again = true
 
 	while again {
@@ -403,7 +424,7 @@ fn solve(f MirFunc, cfg Cfg, fr Frame, caps List[List[Cap]]) Solved {
 			dirty[b] = false
 
 			var st = sol.entry[b].clone()
-			run_block(f, b, fr, st, sol.vals)
+			run_block(f, b, fr, st, sol.vals, scratch)
 			sol.out[b] = st.clone()
 
 			for s in cfg.succ[b] {
@@ -447,6 +468,13 @@ fn rewrite(var f MirFunc, vals List[Interval]) Void {
 	}
 }
 
+// A read the facts prove in range posts no fault, so the test the lowering put after it
+// (`v = list.get; u = unwinding; brif u, exit, cont`) can go when nothing else before
+// it left the byte set.
+fn clear_proven_tests(var f MirFunc, uw Unwind, proven List[Bool]) Void {
+	if proven.contains(true) { void prune_unwind_tests_with(f, uw, proven) }
+}
+
 fn has_checked_int_arith(f MirFunc) Bool {
 	for blk in f.blocks {
 		for id in blk.insts {
@@ -463,16 +491,19 @@ fn has_checked_int_arith(f MirFunc) Bool {
 	return false
 }
 
-export fn range_elide_func(var f MirFunc) Void {
-	if f.is_extern or f.blocks.is_empty() or not has_checked_int_arith(f) { return }
+export fn range_elide_func(var f MirFunc, uw Unwind) Void {
+	if f.is_extern or f.blocks.is_empty() { return }
 
 	fr := build_frame(f)
+	if not has_checked_int_arith(f) and fr.lf.facts.is_empty() { return }
 
 	if f.blocks.length() == 1 {
-		var st = (0..fr.locs.length()).map(_i => iv_top())
+		var st = (0..fr.nreal + fr.lf.facts.length()).map(_i => iv_top())
 		var vals = (0..f.ops.length()).map(_i => iv_top())
-		run_block(f, 0, fr, st, vals)
+		var proven = [false].repeated(f.ops.length())
+		run_block(f, 0, fr, st, vals, proven)
 		rewrite(f, vals)
+		clear_proven_tests(f, uw, proven)
 		return
 	}
 
@@ -494,13 +525,15 @@ export fn range_elide_func(var f MirFunc) Void {
 	// Every value again from the final entry states, in an order that defines a value
 	// before its uses, so the rewrite reads intervals that agree with each other.
 	var vals = final_sol.vals.clone()
+	var proven = [false].repeated(f.ops.length())
 
 	for b in cfg.rpo {
 		if not final_sol.reached[b] { continue }
 
 		var st = final_sol.entry[b].clone()
-		run_block(f, b, fr, st, vals)
+		run_block(f, b, fr, st, vals, proven)
 	}
 
 	rewrite(f, vals)
+	clear_proven_tests(f, uw, proven)
 }
