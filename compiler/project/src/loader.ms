@@ -1061,6 +1061,7 @@ fn dfs_cycles(
 					"resolution",
 					Span(graph.modules[u].id, off, off),
 					f"cyclic module dependency {chain}; modules cannot import each other in a loop, so move the shared declarations into a third module that both import",
+					code: "MS2002",
 				)
 			)
 			void stack.pop()
@@ -1102,6 +1103,7 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 						problem.offset.to_uint32() or 0,
 					),
 					problem.message.clone(),
+					code: "MS2002",
 				)
 			)
 		}
@@ -1114,9 +1116,23 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 
 			for raw in graph.diags {
 				if raw == utf8_msg {
-					out.append(Diagnostic("parse", Span(m.id, 0, 0), raw.clone()))
+					out.append(
+						Diagnostic(
+							"parse",
+							Span(m.id, 0, 0),
+							raw.clone(),
+							code: "MS1001",
+						)
+					)
 				} else if raw == read_msg {
-					out.append(Diagnostic("resolution", Span(m.id, 0, 0), raw.clone()))
+					out.append(
+						Diagnostic(
+							"resolution",
+							Span(m.id, 0, 0),
+							raw.clone(),
+							code: "MS2002",
+						)
+					)
 				}
 			}
 		}
@@ -1167,6 +1183,7 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 						"resolution",
 						Span(m.id, sp.start, sp.start),
 						unresolved_import_message(m.path, spec),
+						code: "MS2002",
 					)
 				)
 			}
