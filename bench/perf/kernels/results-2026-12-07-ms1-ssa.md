@@ -48,3 +48,15 @@ Release is LLVM, Debug is Cranelift.
 - Debug is still 1.0x to 4.2x the C-built compiler, widest on `nbody_200k` (4.2x) and `closures_20M` (3.7x). Those kernels pass records and lists whole, which stay memory.
 - A first version of this change ran promotion before the optimizer. That made `closures_20M` 2.7x slower, because list fusion matches slot patterns. Promotion now runs after the slot-based passes; each pass that is ported to values moves above that line.
 - A first version of record splitting rebuilt a record at each whole use. That made `particles_1k_5k` 1.8x slower in Debug, so a record with any use other than a field read stays a slot.
+
+## Compile time
+
+`ms build bench/perf/kernels/ms/ms.toml`, `MS_CACHE=off` and the user cache removed before each run, best of 3, seconds.
+
+| compiler | Release | Debug |
+|---|---:|---:|
+| ms (C-built) | 1.05 | 0.26 |
+| ms1 before SSA | 1.05 | 0.36 |
+| ms1 after | 1.13 | 0.36 |
+
+Promotion and record splitting add about 8% to a Release build of this program and nothing measurable to Debug. A build that reuses the project cache takes about 0.4s in Release.
