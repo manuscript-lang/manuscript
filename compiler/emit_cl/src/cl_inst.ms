@@ -435,6 +435,19 @@ export fn zero_val(b UInt64, module MirModule, ty UInt32) UInt32 {
 }
 
 fn alloc_dest_zero(cx ClFnCx, b UInt64, module MirModule, i Int, ty UInt32) UInt32 {
+	return alloc_dest(cx, b, module, i, ty, true)
+}
+
+// The destination of instruction `i`; `zero` fills it with zeros first, which a build
+// that writes every byte itself can skip.
+fn alloc_dest(
+	cx ClFnCx,
+	b UInt64,
+	module MirModule,
+	i Int,
+	ty UInt32,
+	zero Bool,
+) UInt32 {
 	dst_lid := cx.sret_dst.get(i) or -2
 	out := if dst_lid == -1 {
 		cx.sret_ptr
@@ -446,7 +459,7 @@ fn alloc_dest_zero(cx ClFnCx, b UInt64, module MirModule, i Int, ty UInt32) UInt
 		alloc_slot_addr(b, module, ty)
 	}
 	lay := type_layout(module, ty)
-	if lay.size > 0 { ms_cl_fill(b, out, 0, lay.size) }
+	if zero and lay.size > 0 { ms_cl_fill(b, out, 0, lay.size) }
 	return out
 }
 
@@ -3167,9 +3180,17 @@ export fn emit_inst(
 	if op == MOP_STRUCT_INIT {
 		st := module.structs[a.to_int()]
 		lay := type_layout(module, ty)
-		out := alloc_dest_zero(cx, b, module, i, ty)
 		ex := bv.to_int()
 		fc := f.extra[ex].to_int()
+
+		// Fields that fill the record end to end leave no byte to zero.
+		var covered = 0
+		for fi in 0..st.field_types.length() {
+			covered += type_layout(module, st.field_types[fi]).size.to_int()
+		}
+
+		fills := fc == st.field_types.length() and covered == lay.size.to_int()
+		out := alloc_dest(cx, b, module, i, ty, not fills)
 
 		for fi in 0..fc {
 			vid := f.extra[ex + 1 + fi]
