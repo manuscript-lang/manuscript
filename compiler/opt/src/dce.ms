@@ -68,7 +68,8 @@ import (
 	block_param_count,
 	edge_args_of,
 	is_scalar_binop,
-	is_scalar_unop from "@mir/mir.ms",
+	is_scalar_unop,
+	kill_inst from "@mir/mir.ms",
 )
 
 export fn is_pure_op(op UInt8) Bool {
@@ -383,7 +384,7 @@ export fn dead_code_sweep(var f MirFunc) Bool {
 	// Zero eliminated instruction opcodes so backend scans over f.ops
 	// (e.g. MOP_IFACE_BOX vtable discovery) never see ghost instructions.
 	for i in 1..f.ops.length() {
-		if not live[i] { f.ops[i] = 0 }
+		if not live[i] { kill_inst(f, i) }
 	}
 	return merged
 }
