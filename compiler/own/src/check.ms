@@ -137,6 +137,7 @@ import (
 	HK_TRY,
 	HK_VALUE_CLONE,
 	HK_WHILE,
+	HK_WRITEBACK,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
 	declared_name from "@hir/type_show.ms",
@@ -3556,7 +3557,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
-	if tag == HK_PTR_STORE {
+	if tag == HK_PTR_STORE or tag == HK_WRITEBACK {
 		self.change(self.hir.lhs(id), id)
 
 		p := self.path_root(self.hir.lhs(id))
@@ -3570,18 +3571,9 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 	if tag == HK_LIST_SET {
 		ex := self.hir.rhs(id).to_int()
-
-		// Writing an entry binding back to its own place ends the borrow, not breaks
-		// it.
-		put := self.hir.extra[ex + 1]
-		writes_back := (
-			self.hir.tag(put) == HK_LOCAL_GET
-			and self.hir.lhs(put).to_int() < self.mutable.length()
-			and self.mutable[self.hir.lhs(put).to_int()]
-		)
-		if not writes_back { self.change(self.hir.lhs(id), id) }
+		self.change(self.hir.lhs(id), id)
 		self.check_expr(self.hir.extra[ex], false)
-		self.check_expr(put, not writes_back)
+		self.check_expr(self.hir.extra[ex + 1], true)
 		return
 	}
 
@@ -3589,23 +3581,15 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		ex := self.hir.rhs(id).to_int()
 		key := self.hir.extra[ex]
 		put := self.hir.extra[ex + 1]
-		writes_back := (
-			self.hir.tag(put) == HK_LOCAL_GET
-			and self.hir.lhs(put).to_int() < self.mutable.length()
-			and self.mutable[self.hir.lhs(put).to_int()]
-		)
 		self.check_ops_overlaps(id, [key, put], "[]=", false, false)
 
-		if not writes_back {
-			// An element assignment is its own statement wherever it is nested.
-			outer := self.stmt
-			self.stmt = HIR_NONE
-			self.change(self.hir.lhs(id), id)
-			self.stmt = outer
-		}
-
-		self.check_expr(key, not writes_back)
-		self.check_expr(put, not writes_back)
+		// An element assignment is its own statement wherever it is nested.
+		outer := self.stmt
+		self.stmt = HIR_NONE
+		self.change(self.hir.lhs(id), id)
+		self.stmt = outer
+		self.check_expr(key, true)
+		self.check_expr(put, true)
 		return
 	}
 

@@ -105,6 +105,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A bound must name an interface](a-bound-must-name-an-interface.md): `check_bounds` rejects type-parameter, record and built-in bounds.
 - [A local binding nothing reads is reported](a-local-binding-nothing-reads-is-reported.md): MS3000 from `Checker.local_read` site marks; patterns and payloads not covered yet.
 - [BytesBuilder is its own type with the Bytes layout](bytesbuilder-is-its-own-type-with-the-bytes-layout.md): `TY_BYTES_BUILDER`; layout tests use `is_bytes_repr` / `mir_is_bytes`.
+- [An if var entry goes back through one write-back node](an-if-var-entry-goes-back-through-one-write-back-node.md): `HK_WRITEBACK`; no shape guesses in flow or own.
 - [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, same error type, standalone `?`, dropped Result calls.
 - [A negative list index counts from the end in both backends](a-negative-list-index-counts-from-the-end.md): the check resolves `i + len`; emit it as a weighted branch, not a select.
 - [Every type has a type descriptor made from its layout](every-type-has-a-descriptor-from-its-layout.md): function, nullable, result and promise values no longer use the `Int` descriptor; Release map lookups missed.

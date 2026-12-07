@@ -1,0 +1,3 @@
+# An if var entry goes back through one write-back node
+
+The checker puts an `if var v = place[key]? {..}` entry back with `HK_WRITEBACK` (element address, local get of `v`); `compiler/flow` reads it without moving `v`, `own` treats it as a change of the place, MIR lowers it to `MOP_PTR_STORE`. Passes never guess a write-back from the shape of a store: a hand-written `m[k] = v` of an entry view is rejected as in C ("cannot change `m` while `v` borrows it"). Fixtures: `tests/diagnostics/types/if-var-entry-written-back-by-hand-rejected.ms`, `tests/lang/maps/if-var-entry-put-back-on-every-exit.ms`.
