@@ -203,31 +203,6 @@ void msrt_string_split_first(const MsString *s, const MsString *sep, MsString *o
 
 /* ---- one piece of a split ---- */
 
-/* The end of the line that starts at byte `at` (before a line feed and a carriage return in front of it), and the
- * start of the next line (past the line feed, or the end of the text). */
-static size_t line_bounds(MsSpan text, size_t at, size_t *next) {
-  const MsSpan rest = between(text, at, text.len);
-  const uint8_t line_feed = '\n';
-  const size_t found = ms_find(rest.ptr, rest.len, &line_feed, 1);
-  if (found == SIZE_MAX) {
-    *next = text.len;
-    return text.len;
-  }
-  *next = at + found + 1;
-  return found > 0 && rest.ptr[found - 1] == '\r' ? at + found - 1 : at + found;
-}
-
-/* The line of `s` that starts at byte `at`, as `String.lines` yields it: `for line in s.lines()` visits the lines by
- * byte offset with no list. A line is a view of the text (an inline copy when short); `next` receives the byte where
- * the following line starts, so one scan answers both. */
-void msrt_string_line_at(const MsString *s, int64_t at, MsString *out, int64_t *next) {
-  const MsSpan text = msrt_text(s);
-  size_t after = 0;
-  const size_t end = line_bounds(text, (size_t)at, &after);
-  *next = (int64_t)after;
-  *out = make_piece(PIECE_VIEW, between(text, (size_t)at, end));
-}
-
 /* The piece of `s` that starts at byte `at` when it is split at `sep`: the loop `for piece in s.split(sep)` visits
  * the pieces by byte offset, with no list. `at` is 0 or the end of the previous piece and its separator. A separator
  * of no bytes cuts after each scalar. A piece is a view of the text (an inline copy when short), like the pieces of

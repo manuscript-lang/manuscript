@@ -2,11 +2,11 @@
 #include "runtime/core/cancel.h"
 
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "runtime/core/isolate.h"
 #include "base/alloc.h"
-#include "runtime/sys/sys.h"
 #include "runtime/core/scheduler.h"
 
 #define GENERATION_MASK 0xffffffu
@@ -83,12 +83,11 @@ static void publish(size_t slot, uint32_t state) {
   _Atomic(Page *) *const cell = &pages[own_isolate()][page];
   Page *made = atomic_load_explicit(cell, memory_order_relaxed);
   if (made == NULL) {
-    made = ms_sys_realloc(NULL, sizeof *made);
+    made = calloc(1, sizeof *made);
     if (made == NULL) {
       ms_fault_text(MS_FAULT_KIND_OUT_OF_MEMORY, "cancel: out of memory");
       return; /* the fault hook does not return; this keeps `made` non-null below */
     }
-    memset((void *)made, 0, sizeof *made);
     atomic_store_explicit(cell, made, memory_order_release);
   }
   atomic_store_explicit(&made->state[slot % PAGE_SLOTS], state, memory_order_release);

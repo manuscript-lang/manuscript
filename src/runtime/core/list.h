@@ -18,18 +18,17 @@ void msrt_list_new(MsList *out);
 void msrt_list_with_capacity(const MsTypeDesc *d, int64_t cap, MsList *out);
 /* ms-sig: msrt_list_drop(v: *mut VecVal, d: ElemDesc) @end */
 void msrt_list_drop(MsList *v, const MsTypeDesc *d);
-/* ms-sig: msrt_list_copy(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @end */
+/* ms-sig: msrt_list_copy(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @method=List.clone */
 void msrt_list_copy(const MsList *v, const MsTypeDesc *d, MsList *out);
-/* `List.clone()`: the same deep copy as msrt_list_copy. */
-/* ms-sig: msrt_list_clone(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @end */
-void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out);
 /* `List.chunks(size)`: consecutive copies of `size` elements, the last possibly shorter; empty for a `size` of
  * zero or less. `out` is a list of lists. */
-/* ms-sig: msrt_list_chunks(v: *const VecVal, d: ElemDesc, size: i64, out: *mut VecVal) */
+/* ms-sig: msrt_list_chunks(v: *const VecVal, d: ElemDesc, size: i64, out: *mut VecVal)
+ * */
 void msrt_list_chunks(const MsList *v, const MsTypeDesc *d, int64_t size, MsList *out);
 /* `List.windows(size)`: every run of `size` consecutive elements as an overlapping copy; empty when the list is
  * shorter than `size` or `size` is zero or less. */
-/* ms-sig: msrt_list_windows(v: *const VecVal, d: ElemDesc, size: i64, out: *mut VecVal) */
+/* ms-sig: msrt_list_windows(v: *const VecVal, d: ElemDesc, size: i64, out: *mut VecVal)
+ * */
 void msrt_list_windows(const MsList *v, const MsTypeDesc *d, int64_t size, MsList *out);
 /* ms-sig: msrt_list_shadow(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @end */
 void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out);
@@ -52,14 +51,14 @@ uint8_t msrt_list_is_empty(const MsList *v);
  * @inline=list_append */
 void msrt_list_append(MsList *v, const MsTypeDesc *d, const uint8_t *e);
 /* ms-sig: msrt_list_at(v: *const VecVal, d: ElemDesc, index: i64, default: *const u8) -> *const u8
- * @end */
+ * */
 const uint8_t *msrt_list_at(const MsList *v, const MsTypeDesc *d, int64_t index,
                             const uint8_t *default_value);
 /* ms-sig: msrt_list_index_of(v: *const VecVal, d: ElemDesc, probe: *const u8, out: *mut i64) -> u8
- * @end */
+ * */
 uint8_t msrt_list_index_of(const MsList *v, const MsTypeDesc *d, const uint8_t *probe, int64_t *out);
 /* ms-sig: msrt_list_last_index_of(v: *const VecVal, d: ElemDesc, probe: *const u8, out: *mut i64) -> u8
- * @end */
+ * */
 uint8_t msrt_list_last_index_of(const MsList *v, const MsTypeDesc *d, const uint8_t *probe, int64_t *out);
 /* ms-sig: msrt_list_contains(v: *const VecVal, d: ElemDesc, probe: *const u8) -> u8 @end */
 uint8_t msrt_list_contains(const MsList *v, const MsTypeDesc *d, const uint8_t *probe);
@@ -119,13 +118,14 @@ uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int
  * ErrSlot) -> u8 @borrows @end */
 uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                              MsString *err);
-/* ms-sig: msrt_list_take(v: *const VecVal, d: ElemDesc, count: i64, out: *mut VecVal) */
+/* ms-sig: msrt_list_take(v: *const VecVal, d: ElemDesc, count: i64, out: *mut VecVal)
+ * */
 void msrt_list_take(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
 /* ms-sig: msrt_list_drop_n(v: *const VecVal, d: ElemDesc, count: i64, out: *mut VecVal)
  * @method=List.drop */
 void msrt_list_drop_n(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
 /* ms-sig: msrt_list_concat(a: *const VecVal, b: *const VecVal, d: ElemDesc, out: *mut VecVal)
- * @end */
+ * */
 void msrt_list_concat(const MsList *a, const MsList *b, const MsTypeDesc *d, MsList *out);
 /* ms-sig: msrt_list_repeat(v: *const VecVal, d: ElemDesc, count: i64, out: *mut VecVal)
  * @method=List.repeated */
@@ -135,23 +135,16 @@ void msrt_list_extend(MsList *v, const MsTypeDesc *d, const MsList *other);
 /* ms-sig: msrt_list_distinct(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @end */
 void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out);
 /* ms-sig: msrt_list_join_fast(v: *const VecVal, d: ElemDesc, sep: *const StrVal, out: *mut StrVal) -> u8
- * @end */
+ * */
 uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString *sep, MsString *out);
-/* ms-sig: msrt_list_keys(v: *const VecVal, out: *mut VecVal) @end */
-void msrt_list_keys(const MsList *v, MsList *out);
-/* ms-sig: msrt_list_range(start: i64, end: i64, out: *mut VecVal) @end */
-void msrt_list_range(int64_t start, int64_t end, MsList *out);
-/* ms-sig: msrt_list_range_by(start: i64, end: i64, step: i64, has_max: HasRaw, max: i64, out: *mut VecVal) ->
- * u8 @end */
-uint8_t msrt_list_range_by(int64_t start, int64_t end, int64_t step, uint8_t has_max, int64_t max,
-                           MsList *out);
 /* ms-sig: msrt_list_to_set(v: *const VecVal, d: ElemDesc, out: *mut MapVal) @end */
 void msrt_list_to_set(const MsList *v, const MsTypeDesc *d, MsMap *out);
 /* ms-sig: msrt_list_sort_in_place(v: *mut VecVal, d: ElemDesc, cmp: CmpFn, env: *mut u8) @method=List.sort */
 void msrt_list_sort_in_place(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env);
 /* ms-sig: msrt_list_sort_ints(v: *mut VecVal, desc: i64) @end */
 void msrt_list_sort_ints(MsList *v, int64_t desc);
-/* ms-sig: msrt_list_sorted(v: *const VecVal, d: ElemDesc, cmp: CmpFn, env: *mut u8, out: *mut VecVal) */
+/* ms-sig: msrt_list_sorted(v: *const VecVal, d: ElemDesc, cmp: CmpFn, env: *mut u8, out: *mut VecVal)
+ * */
 void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, MsList *out);
 /* ms-sig: msrt_list_sorted_by_difference(v: *const VecVal, d: ElemDesc, cmp: CmpFn, env: *mut u8, desc: i64,
  * out: *mut VecVal) */

@@ -75,12 +75,11 @@ static void unlink_node(MsSched *sched, MsFdQueue *queue, MsNode node) {
   }
 }
 
-/* What the poller must watch for `fd` given `asked` and what the queue's waiters ask: a descriptor is kept only
- * if every waiter keeps it. */
+/* What the poller must watch for `fd` given `asked` and what the queue's waiters ask. */
 static uint32_t combined_events(const MsSched *sched, const MsFdQueue *queue, uint32_t asked) {
   for (MsNode node = queue->oldest; node != 0; node = sched->waiters.ptr[node - 1].next) {
     const uint32_t other = sched->waiters.ptr[node - 1].events & ~WAITER_PRIVATE;
-    asked = ((asked | other) & ~(MS_WAIT_KEEP | MS_WAIT_EDGE)) | (asked & other & (MS_WAIT_KEEP | MS_WAIT_EDGE));
+    asked = ((asked | other) & ~MS_WAIT_EDGE) | (asked & other & MS_WAIT_EDGE);
   }
   return asked;
 }
@@ -88,19 +87,19 @@ static uint32_t combined_events(const MsSched *sched, const MsFdQueue *queue, ui
 void ms_park_rearm(MsSched *sched, int fd) {
   const MsFdQueue *const queue = &sched->fd_queues.ptr[fd];
   uint32_t asked = 0;
-  uint32_t keep = MS_WAIT_KEEP | MS_WAIT_EDGE;
+  uint32_t edge = MS_WAIT_EDGE;
   for (MsNode node = queue->oldest; node != 0; node = sched->waiters.ptr[node - 1].next) {
     const uint32_t events = sched->waiters.ptr[node - 1].events;
     if (events != 0) {
       asked |= events & (MS_WAIT_READ | MS_WAIT_WRITE);
-      keep &= events;
+      edge &= events;
     }
   }
   if (asked == 0) {
     asked = MS_WAIT_READ;
   }
   /* A registration that cannot be renewed leaves its tasks to their timeouts. */
-  (void)sched->poll.watch(fd, asked | keep);
+  (void)sched->poll.watch(fd, asked | edge);
 }
 
 bool ms_park_watch(MsSched *sched, MsTask *task, int fd, uint32_t events, bool *ready_now) {
@@ -290,7 +289,7 @@ void ms_park_expire(MsSched *sched, int64_t now) {
 /* ---- cancelling every waiter ---- */
 
 static bool cancellable(const MsTask *task) {
-  return task != NULL && task->state == MS_STATE_WAITING && !ms_task_shielded(task) && !ms_task_stop_shielded(task);
+  return task != NULL && task->state == MS_STATE_WAITING && !ms_task_shielded(task);
 }
 
 bool ms_park_cancel_all(MsSched *sched) {
@@ -538,7 +537,6 @@ uint32_t ms_task_wait_fd(int fd, uint32_t events, int64_t timeout_ns) {
 
 uint32_t ms_task_sleep(int64_t ns) { return ms_task_wait_fd(-1, 0, ns > 0 ? ns : 0); }
 
-void ms_task_forget_fd(int fd) { ms_sched()->poll.forget(fd); }
 
 void ms_task_wake_fd(MsTaskHandle handle, int fd) {
   MsSched *const sched = ms_sched_if_any();

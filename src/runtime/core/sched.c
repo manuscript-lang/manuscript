@@ -46,9 +46,9 @@ uint8_t ms_sched_stop_request(void) {
   return ms_thread_sched == NULL ? 0 : atomic_load(&ms_thread_sched->stop_request);
 }
 
-/* Raises the cancel flag of `hdr` to at least `signal`, unless a shield holds the stop back. */
+/* Raises the cancel flag of `hdr` to at least `signal`. */
 static void raise_cancel(MsTaskHdr *hdr, uint8_t signal) {
-  if (atomic_load(&hdr->shield) != 0 || atomic_load(&hdr->stop_shield) != 0) {
+  if (atomic_load(&hdr->shield) != 0) {
     return;
   }
   uint8_t seen = atomic_load(&hdr->cancel);
@@ -76,24 +76,6 @@ void ms_sched_clear_stop_target(void) {
     atomic_store(&sched->published_hdr, NULL);
   }
   atomic_store(&stop_target, NULL);
-}
-
-bool ms_sched_sample_window(uintptr_t window[3]) {
-  const MsSched *const sched = atomic_load(&stop_target);
-  if (sched == NULL) {
-    return false;
-  }
-  const MsTaskHdr *const hdr = atomic_load(&sched->published_hdr);
-  if (hdr == NULL) {
-    return false;
-  }
-  /* The header is the first member of the task's unwind state. A sample racing a task switch reads a stale window,
-   * which at worst ends the walk early. */
-  const MsUnwind *const unwind = (const MsUnwind *)hdr;
-  window[0] = unwind->stack_low;
-  window[1] = unwind->stack_high;
-  window[2] = unwind->stack_chain;
-  return true;
 }
 
 void ms_sched_stop_remote(uint8_t signal) {

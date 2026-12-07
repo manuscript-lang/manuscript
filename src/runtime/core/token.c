@@ -67,16 +67,13 @@ uint64_t ms_token_new(uint32_t flags) {
   size_t index = 0;
   MsToken *const token = take_token(sched, &index);
   const bool remote = (flags & MS_TOKEN_REMOTE) != 0;
-  const bool peer = remote && (flags & MS_TOKEN_PEER) != 0;
   token->generation++;
   token->live = true;
   token->remote = remote;
-  token->peer = peer;
   token->waiter = 0;
   token->has_post = false;
   if (remote) {
     sched->remote_tokens++;
-    sched->peer_tokens += peer ? 1 : 0;
   }
   return (uint64_t)sched->isolate << MS_TOKEN_ISOLATE_SHIFT | (uint64_t)token->generation << 32 |
        (uint64_t)(index + 1);
@@ -210,10 +207,8 @@ MsTokenStatus ms_token_free(uint64_t id) {
   token->has_post = false;
   if (token->remote) {
     sched->remote_tokens--;
-    sched->peer_tokens -= token->peer ? 1 : 0;
   }
   token->remote = false;
-  token->peer = false;
   /* Retire an exhausted slot instead of wrapping back to a still-stale id. */
   if (token->generation < MS_TOKEN_GENERATION_MASK) {
     ms_index_list_push(&sched->free_tokens, (uint32_t)((id & 0xffffffffu) - 1));

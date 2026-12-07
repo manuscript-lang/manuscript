@@ -8,6 +8,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Large programs compile as parallel LLVM modules](large-programs-compile-as-parallel-llvm-modules.md): `emit_units.c` splits large Release modules across cores (`MS_UNITS`).
 - [Per-function MIR passes run on every core](per-function-mir-passes-run-on-every-core.md): `opt_parallel_funcs` runs `function_passes`, `simplify`, and `unwind thread` in parallel.
 - [Release builds keep functions internal so LLVM can specialize them](release-builds-keep-functions-internal-so-llvm-can-specialize-them.md): `emit_header` exports only `export` symbols and entry; fault tables use assembly labels.
+- [Optimized MIR is cached by its encoded input](optimized-mir-is-cached-by-its-encoded-input.md): `mir_codec` and `optimize_cached`; keep the codec in step with MIR structures.
 - [Runtime fast paths are generated MIR with a runtime twin](runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md): `opt_strfast`, `opt_viewfast`, `opt_bytesfast`, and `opt_probe` inline common paths by role.
 - [Strings record their spare room in the length word](strings-record-their-spare-room-in-the-length-word.md): bits 31..60 hold spare capacity for in-place `opt_appendfast` appends.
 - [Name lookups in a function are indexed, not scanned](name-lookups-in-a-function-are-indexed-not-scanned.md): per-name scope index keeps large-function checking fast.

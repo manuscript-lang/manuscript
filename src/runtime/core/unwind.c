@@ -7,8 +7,6 @@
 
 #include "runtime/core/scheduler.h"
 
-enum { SIGNAL_INTERRUPT = 2 };
-
 static MsUnwind *running(void) { return &ms_task_running()->unwind; }
 
 /* ---- cancellation and shields ---- */
@@ -33,11 +31,10 @@ static void shield_lower(MsUnwind *unwind) {
   }
 }
 
-/* The cancel flag a task has when no shield holds it: the larger of a stop request (unless a stop shield holds
- * it back) and a cancel aimed at the task. */
+/* The cancel flag a task has when no shield holds it: the larger of a stop request and a cancel aimed at the
+ * task. */
 static uint8_t unshielded_flag(const MsUnwind *unwind) {
-  const bool stop_held = atomic_load_explicit(&unwind->hdr.stop_shield, memory_order_relaxed) > 0;
-  const uint8_t stop = stop_held ? 0 : ms_sched_stop_request();
+  const uint8_t stop = ms_sched_stop_request();
   return stop > unwind->task_cancel ? stop : unwind->task_cancel;
 }
 

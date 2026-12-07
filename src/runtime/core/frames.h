@@ -123,19 +123,8 @@ void ms_frames_walk_chain(uintptr_t fp, MsStackWindow window, MsFrameVisit visit
 
 /* ---- reports ---- */
 
-/* Collects source frames from a feed of return addresses: `ms_frames_collector_add` is the MsFrameVisit. */
-typedef struct MsFrameCollector {
-  const MsTables *tables;
-  MsFrameList *list;
-  size_t steps; /* logical frames left (an inlined frame costs one, like a physical one) */
-  bool innermost;
-  size_t native; /* addresses outside the tables passed so far */
-} MsFrameCollector;
-
 /* Walks from `fp` and collects the source frames into `list`, which must be zeroed. */
 void ms_frames_collect(uintptr_t fp, MsStackWindow window, MsFrameList *list) MS_NONNULL;
-/* Collects the source frames of the return addresses `addresses` into `list`, which must be zeroed. */
-void ms_frames_describe(const uintptr_t *addresses, size_t count, MsFrameList *list) MS_NONNULL;
 
 /* ---- lookups (exposed for tests) ---- */
 

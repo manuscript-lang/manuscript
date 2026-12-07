@@ -14,9 +14,11 @@
 void msrt_string_clone(const MsString *s, MsString *out);
 /* ms-sig: msrt_string_free(s: *const StrVal) @end */
 void msrt_string_free(const MsString *s);
-/* ms-sig: msrt_string_concat(a: *const StrVal, b: *const StrVal, out: *mut StrVal) */
+/* ms-sig: msrt_string_concat(a: *const StrVal, b: *const StrVal, out: *mut StrVal)
+ * */
 void msrt_string_concat(const MsString *a, const MsString *b, MsString *out);
-/* ms-sig: msrt_string_append(a: *const StrVal, b: *const StrVal, out: *mut StrVal) */
+/* ms-sig: msrt_string_append(a: *const StrVal, b: *const StrVal, out: *mut StrVal)
+ * */
 void msrt_string_append(const MsString *a, const MsString *b, MsString *out);
 /* ms-sig: msrt_string_reserve(s: *mut StrVal, bytes: i64) @end */
 void msrt_string_reserve(MsString *s, int64_t bytes);
@@ -32,7 +34,8 @@ void msrt_string_trim_start(const MsString *s, MsString *out);
 void msrt_string_trim_end(const MsString *s, MsString *out);
 /* ms-sig: msrt_string_slice(s: *const StrVal, start: i64, end: i64, out: *mut StrVal) @end */
 void msrt_string_slice(const MsString *s, int64_t start, int64_t end, MsString *out);
-/* ms-sig: msrt_string_view(s: *const StrVal, start: i64, end: i64, out: *mut StrVal) @borrows */
+/* ms-sig: msrt_string_view(s: *const StrVal, start: i64, end: i64, out: *mut StrVal) @borrows
+ * */
 void msrt_string_view(const MsString *s, int64_t start, int64_t end, MsString *out);
 /* ms-sig: msrt_string_hash(s: *const StrVal) -> i64 @end */
 int64_t msrt_string_hash(const MsString *s);
@@ -40,12 +43,8 @@ int64_t msrt_string_hash(const MsString *s);
 uint8_t msrt_string_eq(const MsString *a, const MsString *b);
 /* ms-sig: msrt_string_compare(a: *const StrVal, b: *const StrVal) -> i64 @leaf @end */
 int64_t msrt_string_compare(const MsString *a, const MsString *b);
-/* ms-sig: msrt_string_is_empty(s: *const StrVal) -> u8 @end */
 /* ms-op: msrt_string_is_empty str_is_empty */
-uint8_t msrt_string_is_empty(const MsString *s);
-/* ms-sig: msrt_string_length(s: *const StrVal) -> i64 @leaf @end */
 /* ms-op: msrt_string_length str_bytes */
-int64_t msrt_string_length(const MsString *s);
 /* ms-sig: msrt_string_starts_with(a: *const StrVal, v: *const StrVal) -> u8 @leaf @end */
 uint8_t msrt_string_starts_with(const MsString *a, const MsString *v);
 /* ms-sig: msrt_string_ends_with(a: *const StrVal, v: *const StrVal) -> u8 @leaf @end */

@@ -13,7 +13,9 @@
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/emit_cl/cranelift_inproc.h"
 #include "compiler/lower/lower.h"
+#include "compiler/mir/mir_codec.h"
 #include "compiler/mir/mir_pipeline.h"
+#include "compiler/mir/mir_verify.h"
 #include "compiler/mir/mir_print.h"
 #include "compiler/opt/opt.h"
 
@@ -28,6 +30,61 @@ static bool lower_module(MsCheckProgram *program, uint32_t entry_module, bool te
   return ms_lower_program(program, entry_module, module, why);
 }
 
+/* Optimises `module`, or swaps in the optimised module cached under the hash of its encoded input. The optimiser is a
+ * pure function of the module, `compact` and its environment switches (`mir_optimize_config`), and the cache generation is scoped to this compiler build, so the hash is
+ * the whole key. `verify` mode recomputes on a hit and fails when the stored bytes differ. */
+static bool optimize_cached(MirModule *module, const BackendOptions *options, MsStrBuild *why) {
+  MsCache *cache = options->cache;
+  if (cache == NULL || cache->mode == MS_CACHE_OFF) {
+    return mir_optimize(module, options->compact, options->verify, why);
+  }
+  MsStrBuild input = {0};
+  MsStrBuild bytes = {0};
+  mir_encode(module, &input);
+  ms_strbuild_append_byte(&input, options->compact ? 1 : 0);
+  mir_optimize_config(&input);
+  uint8_t key[MS_CACHE_KEY_LEN];
+  ms_cache_key_hex(ms_strbuild_span(&input), key);
+  const MsSpan key_span = ms_span_of(key, MS_CACHE_KEY_LEN);
+  bool ok = true;
+  bool hit = cache->mode == MS_CACHE_ON && ms_cache_mod_lookup(cache, key_span, &bytes);
+  if (hit) {
+    MirModule cached;
+    MsStrBuild bad = {0};
+    bool decoded = mir_decode(ms_strbuild_span(&bytes), &cached, &bad);
+    ms_strbuild_free(&bad);
+    if (decoded && options->verify) {
+      MirVerifyErrors errors = {0};
+      decoded = mir_verify_module(&cached, false, &errors);
+      mir_verify_errors_free(&errors);
+      if (!decoded) {
+        mir_module_free(&cached);
+      }
+    }
+    if (decoded) {
+      mir_module_free(module);
+      *module = cached;
+    } else {
+      hit = false;
+    }
+  }
+  if (!hit) {
+    ok = mir_optimize(module, options->compact, options->verify, why);
+    if (ok) {
+      ms_strbuild_free(&bytes);
+      mir_encode(module, &bytes);
+      if (cache->mode == MS_CACHE_VERIFY && !ms_cache_mod_verify_bytes(cache, key_span, ms_strbuild_span(&bytes), why)) {
+        ok = false;
+      } else {
+        (void)ms_cache_mod_store(cache, key_span, ms_strbuild_span(&bytes));
+      }
+    }
+  }
+  ms_strbuild_free(&input);
+  ms_strbuild_free(&bytes);
+  return ok;
+}
+
 /* The passes from lowered MIR to a finished module; `glue` and `data` are the caller's to free. */
 static bool run_passes(MirModule *module, const BackendOptions *options, MirGlue *glue, MirData *data,
                        MsStrBuild *why) {
@@ -36,7 +93,7 @@ static bool run_passes(MirModule *module, const BackendOptions *options, MirGlue
   if (!mir_pipeline_prepare(module, &pipeline, why)) {
     return false;
   }
-  if ((options->optimize && !mir_optimize(module, options->compact, options->verify, why)) ||
+  if ((options->optimize && !optimize_cached(module, options, why)) ||
       !mir_pipeline_finish(module, &pipeline, glue, why)) {
     return false;
   }

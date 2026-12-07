@@ -293,6 +293,15 @@ void opt_pass_off_load(void) {
   }
 }
 
+void opt_config_append(MsStrBuild *out) {
+  opt_pass_off_load();
+  const MsSpan list = ms_string_span(&off_list);
+  for (unsigned shift = 0; shift < 32; shift += 8) {
+    ms_strbuild_append_byte(out, (uint8_t)(list.len >> shift));
+  }
+  ms_strbuild_append(out, list);
+}
+
 bool opt_pass_off(const char *name) {
   const MsSpan list = ms_string_span(&off_list);
   for (size_t at = 0; at < list.len;) {

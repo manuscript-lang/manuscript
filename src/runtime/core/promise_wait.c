@@ -32,11 +32,6 @@ static int64_t outcome(size_t row) {
 
 static int64_t earliest(int64_t a, int64_t b) { return a < b ? a : b; }
 
-int64_t ms_promise_outcome(MsPromise id) {
-  const ptrdiff_t row = promise_row_of(id);
-  return row < 0 ? MS_PROMISE_CLOSED : outcome((size_t)row);
-}
-
 void ms_promise_watch(MsPromise id, uint64_t token) {
   const ptrdiff_t row = promise_row_of(id);
   if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING) {
@@ -45,6 +40,20 @@ void ms_promise_watch(MsPromise id, uint64_t token) {
   }
   watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, promise_table.hot.ptr[row].generation, token});
   promise_table.hot.ptr[row].flags |= FLAG_WATCHED;
+}
+
+int64_t ms_promise_watch_outcome(MsPromise id, uint64_t token) {
+  const ptrdiff_t row = promise_row_of(id);
+  if (row < 0) {
+    return MS_PROMISE_CLOSED;
+  }
+  const int64_t code = outcome((size_t)row);
+  if (code >= 0) {
+    return code;
+  }
+  watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, promise_table.hot.ptr[row].generation, token});
+  promise_table.hot.ptr[row].flags |= FLAG_WATCHED;
+  return -1;
 }
 
 /* ms_promise_wait, which also says in `*settled` the row the outcome was read from (-1 when there is none). */

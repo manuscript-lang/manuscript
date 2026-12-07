@@ -233,20 +233,6 @@ size_t ms_queue_length(uint32_t isolate) {
   return tail > head ? (size_t)(tail - head) : 0;
 }
 
-int64_t ms_queue_oldest(uint32_t isolate, int64_t now_ns) {
-  Queue *const queue = queue_of(isolate);
-  if (queue == NULL) {
-    return INT64_MAX;
-  }
-  ms_spin_lock(&queue->lock);
-  const uint64_t tail = tail_of(queue);
-  const uint64_t head = trim(queue, tail);
-  date_unseen(queue, head, tail, now_ns);
-  const int64_t oldest = head < tail ? entry_at(queue, head)->at : INT64_MAX;
-  ms_spin_unlock(&queue->lock);
-  return oldest;
-}
-
 void ms_queue_release(uint32_t isolate, void (*drop)(void *work)) {
   Queue *const queue = queue_of(isolate);
   if (queue == NULL) {

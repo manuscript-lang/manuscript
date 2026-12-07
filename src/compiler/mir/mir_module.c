@@ -156,6 +156,18 @@ void mir_funcs_reindex(MirModule *module) {
   }
 }
 
+void mir_decls_reindex(MirModule *module) {
+  mir_funcs_reindex(module);
+  mir_idlist_clear(&module->by_type);
+  for (size_t index = 0; index < module->type_defs.len; index++) {
+    index_add(&module->by_type, module->type_defs.ptr[index].name, (uint32_t)index);
+  }
+  mir_idlist_clear(&module->by_extern);
+  for (size_t index = 0; index < module->externs.len; index++) {
+    index_add(&module->by_extern, module->externs.ptr[index].name, (uint32_t)index);
+  }
+}
+
 uint32_t mir_add_type(MirModule *module, MsName name) {
   mir_type_def_list_push(&module->type_defs, (MirTypeDef){.name = name});
   const uint32_t id = (uint32_t)(module->type_defs.len - 1);

@@ -48,6 +48,7 @@ typedef struct MsReachNode {
   bool project; /* a project callable is checked; a standard-library one only contributes effects */
   bool entry;   /* `main` is the boundary: it may perform everything */
   bool indirect_call; /* body invokes an interface operation or function value */
+  bool shields_ffi;   /* bundled @std/ helper permitting literal `ffi` without propagating it to callers */
   const MsSpan *declared;
   uint32_t declared_count;
   MsEffectScope allow_fn;   /* lines directly above the callable */
