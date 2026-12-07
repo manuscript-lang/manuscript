@@ -5876,6 +5876,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 				"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
 			)
 			ity = TY_ERROR
+		} else {
+			report_empty_literal_results(cx, ast, rhs_ast)
 		}
 
 		if cx.hir.tag(init) == HK_LOCAL_GET and cx.needs_close(ity) {
@@ -11124,6 +11126,63 @@ fn mutable_index_elem_ty(cx Checker, ast Ast, expr UInt32) UInt32 {
 	}
 
 	return TY_ERROR
+}
+
+// An empty list or map that is a result of the `match` or `if` an unannotated binding
+// starts from has no type of its own: `xs := match n { 0 => [] ... }` needs an
+// annotation as much as `xs := []` does.
+fn report_empty_literal_results(var cx Checker, ast Ast, expr UInt32) Void {
+	tag := ast.tag(expr)
+
+	if tag == NK_LIST_LIT and ast.rhs(expr) == 0 {
+		cx.report(
+			ast.span(expr).clone(),
+			"MS3080",
+			"cannot infer list element type; add an annotation, e.g. xs List[Int] := []",
+		)
+		return
+	}
+
+	if tag == NK_MAP_LIT and ast.rhs(expr) == 0 {
+		cx.report(
+			ast.span(expr).clone(),
+			"MS3080",
+			"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
+		)
+		return
+	}
+
+	if tag == NK_EXPR_STMT {
+		report_empty_literal_results(cx, ast, ast.lhs(expr))
+		return
+	}
+
+	if tag == NK_IF {
+		ex := ast.rhs(expr).to_int()
+		report_empty_literal_results(cx, ast, ast.extra[ex])
+		report_empty_literal_results(cx, ast, ast.extra[ex + 1])
+		return
+	}
+
+	if tag == NK_BLOCK {
+		cnt := ast.rhs(expr).to_int()
+		if cnt > 0 {
+			report_empty_literal_results(
+				cx,
+				ast,
+				ast.extra[ast.lhs(expr).to_int() + cnt - 1],
+			)
+		}
+		return
+	}
+
+	if tag != NK_MATCH { return }
+
+	ex := ast.rhs(expr).to_int()
+	arm_count := ast.extra[ex].to_int()
+	for ai in 0..arm_count {
+		report_empty_literal_results(cx, ast, ast.extra[ex + 1 + ai * 2 + 1])
+	}
 }
 
 fn is_diverging_or_rhs(ast Ast, expr UInt32) Bool {

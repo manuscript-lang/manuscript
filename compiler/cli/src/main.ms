@@ -67,6 +67,7 @@ import (
 	check_input_bench,
 	check_input_entry,
 	check_loaded_graph,
+	check_test_facts,
 	json_file_name,
 	load_graph_for_build,
 	load_input_cached,
@@ -89,6 +90,7 @@ import (
 	render_build,
 	render_run from "./report_json.ms",
 	TestOptions,
+	compile_failed_report,
 	decode_test_records,
 	empty_report,
 	first_fault,
@@ -634,6 +636,7 @@ fn build_hir(
 	level String,
 	link_libs List[String],
 	count_ops Bool = false,
+	move own OwnResult? = null,
 ) Void! {
 	fpaths := hir.source_files.clone()
 	return build_unit(
@@ -642,6 +645,7 @@ fn build_hir(
 			dwarf_dir: ".",
 			file_paths: fpaths,
 			file_sources: [],
+			own: own,
 			count_ops: count_ops,
 		),
 		path,
@@ -2661,6 +2665,29 @@ fn cmd_test(given TestOptions) Int {
 	}
 
 	hir := check_project_hir_tests(graph)
+
+	// With `--json` a program that does not compile is a document, not text on stderr.
+	var test_own OwnResult? = null
+
+	if options.json {
+		checked := check_test_facts(options.file, graph, hir)
+
+		if checked.failed() {
+			print(
+				compile_failed_report(
+					render_input(
+						checked,
+						true,
+						false,
+					).diagnostics.clone()
+				).json(graph.source_root, 1, 1)
+			)
+			return 1
+		}
+
+		test_own = checked.own
+	}
+
 	names := hir.test_names.clone()
 	picked := select_tests(names, options)
 
@@ -2769,6 +2796,7 @@ fn cmd_test(given TestOptions) Int {
 		bin,
 		level,
 		link_inputs(options.link, options.static),
+		own: test_own,
 	)
 
 	if built.is_error() {

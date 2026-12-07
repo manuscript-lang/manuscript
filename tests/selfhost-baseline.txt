@@ -50,10 +50,6 @@ run lang/ownership/partial-field-move-closes-rest
 run lang/ownership/temporary-field-over-32-fields
 run-debug lang/ownership/partial-field-move-closes-rest
 run-debug lang/ownership/temporary-field-over-32-fields
-test lang/faults/default-arguments
 test lang/lists/contextual-generics
 test lang/misc/c-fixed-array
-test lang/misc/expression-conveniences
-test-debug lang/faults/default-arguments
 test-debug lang/misc/c-fixed-array
-test-debug lang/misc/expression-conveniences
