@@ -17,9 +17,6 @@ void msrt_map_new(MsMap *out);
 void msrt_map_stamp(MsMap *m, const MsTypeDesc *kd);
 /* ms-sig: msrt_map_drop(m: *mut MapVal, kd: KeyDesc, vd: ValDesc) @domain=map @end */
 void msrt_map_drop(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd);
-/* ms-sig: msrt_map_copy(m: *const MapVal, kd: KeyDesc, vd: ValDesc, out: *mut MapVal) @domain=map
- * @method=Map.clone */
-void msrt_map_copy(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsMap *out);
 /* ms-sig: msrt_map_reserve(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, n: i64) @domain=map @end */
 void msrt_map_reserve(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, int64_t n);
 /* ms-sig: msrt_map_clear(m: *mut MapVal, kd: KeyDesc, vd: ValDesc) @domain=map @end */
@@ -87,10 +84,6 @@ void msrt_set_remove(MsMap *m, const MsTypeDesc *kd, const uint8_t *key);
 void msrt_set_clear(MsMap *m, const MsTypeDesc *kd);
 /* ms-sig: msrt_set_reserve(m: *mut MapVal, kd: KeyDesc, n: i64) @domain=set @end */
 void msrt_set_reserve(MsMap *m, const MsTypeDesc *kd, int64_t n);
-/* ms-sig: msrt_map_get_or(m: *const MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, fallback: *const u8, out:
- * *mut u8) @domain=map @end */
-void msrt_map_get_or(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key,
-                     const uint8_t *fallback, uint8_t *out);
 /* ms-sig: msrt_set_values(m: *const MapVal, kd: KeyDesc, out: *mut VecVal) @domain=set @end */
 void msrt_set_values(const MsMap *m, const MsTypeDesc *kd, MsList *out);
 /* ms-sig: msrt_set_add_copy(m: *mut MapVal, kd: KeyDesc, key: *const u8) @domain=set @end */

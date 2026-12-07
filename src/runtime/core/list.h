@@ -18,11 +18,8 @@ void msrt_list_new(MsList *out);
 void msrt_list_with_capacity(const MsTypeDesc *d, int64_t cap, MsList *out);
 /* ms-sig: msrt_list_drop(v: *mut VecVal, d: ElemDesc) @domain=collection @end */
 void msrt_list_drop(MsList *v, const MsTypeDesc *d);
-/* ms-sig: msrt_list_copy(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @domain=collection @end */
+/* ms-sig: msrt_list_copy(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @domain=collection @method=List.clone */
 void msrt_list_copy(const MsList *v, const MsTypeDesc *d, MsList *out);
-/* `List.clone()`: the same deep copy as msrt_list_copy. */
-/* ms-sig: msrt_list_clone(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @domain=collection @end */
-void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out);
 /* `List.chunks(size)`: consecutive copies of `size` elements, the last possibly shorter; empty for a `size` of
  * zero or less. `out` is a list of lists. */
 /* ms-sig: msrt_list_chunks(v: *const VecVal, d: ElemDesc, size: i64, out: *mut VecVal) @domain=collection
@@ -140,14 +137,6 @@ void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out);
 /* ms-sig: msrt_list_join_fast(v: *const VecVal, d: ElemDesc, sep: *const StrVal, out: *mut StrVal) -> u8
  * @domain=collection @end */
 uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString *sep, MsString *out);
-/* ms-sig: msrt_list_keys(v: *const VecVal, out: *mut VecVal) @domain=collection @end */
-void msrt_list_keys(const MsList *v, MsList *out);
-/* ms-sig: msrt_list_range(start: i64, end: i64, out: *mut VecVal) @domain=collection @end */
-void msrt_list_range(int64_t start, int64_t end, MsList *out);
-/* ms-sig: msrt_list_range_by(start: i64, end: i64, step: i64, has_max: HasRaw, max: i64, out: *mut VecVal) ->
- * u8 @domain=collection @end */
-uint8_t msrt_list_range_by(int64_t start, int64_t end, int64_t step, uint8_t has_max, int64_t max,
-                           MsList *out);
 /* ms-sig: msrt_list_to_set(v: *const VecVal, d: ElemDesc, out: *mut MapVal) @domain=collection @end */
 void msrt_list_to_set(const MsList *v, const MsTypeDesc *d, MsMap *out);
 /* ms-sig: msrt_list_sort_in_place(v: *mut VecVal, d: ElemDesc, cmp: CmpFn, env: *mut u8) @domain=collection @method=List.sort */

@@ -122,6 +122,34 @@ static void register_param_defaults(Scan *scan, uint32_t module, MsParams params
   }
 }
 
+/* Whether an `extern fn` binds to a stdlib/compiler runtime intrinsic (`msrt_*` / `msstd_*`), not an external C ABI symbol. */
+static bool is_runtime_intrinsic(const MsCheckProgram *program, uint32_t module, const MsDecl *decl) {
+  if (decl->kind != MS_D_FN || !decl->u.fn.external || ms_check_is_user_module(program, module)) {
+    return false;
+  }
+  const MsSpan link = ms_names_span(program->names, decl->u.fn.name);
+  return ms_span_starts_with_text(link, "msrt_") || ms_span_starts_with_text(link, "msstd_");
+}
+
+/* True when `directives` includes a literal `ffi` permission (not `*` wildcard). */
+static bool allows_literal_ffi(const MsDirectives *directives) {
+  if (!directives->has_allow) {
+    return false;
+  }
+  for (size_t at = 0; at < directives->allow.len; at++) {
+    if (ms_span_is_text(directives->allow.ptr[at], "ffi")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Effective literal `ffi` permission across declaration and file-header scopes (AND semantics matching `unpermitted`). */
+static bool effective_allows_literal_ffi(const MsDirectives *above, const MsDirectives *header) {
+  return (!above->has_allow || allows_literal_ffi(above)) && (!header->has_allow || allows_literal_ffi(header)) &&
+         (allows_literal_ffi(above) || allows_literal_ffi(header));
+}
+
 /* A callable of `module`: the function `decl`, or one method of the impl `decl` (`method` not NULL), whose display
  * name is `Receiver.method`. */
 static void add_node(Scan *scan, uint32_t module, const MsDecl *decl, const MsMethod *method) {
@@ -141,17 +169,25 @@ static void add_node(Scan *scan, uint32_t module, const MsDecl *decl, const MsMe
     validate_user_directives(scan, info->file, at, &above);
   }
   uint32_t declared_count = (uint32_t)above.declared.len;
-  MsSpan *declared = NULL;
-  if (external_fn && user_mod && declared_count == 0) {
-    declared_count = 1;
-    declared = MS_ARENA_NEW_ARRAY(scan->arena, MsSpan, 1);
-    declared[0] = ms_span_of_text("ffi");
-  } else {
-    declared = MS_ARENA_NEW_ARRAY(scan->arena, MsSpan, above.declared.len + 1);
-    for (size_t index = 0; index < above.declared.len; index++) {
-      declared[index] = above.declared.ptr[index];
-    }
+  MsSpan *declared = MS_ARENA_NEW_ARRAY(scan->arena, MsSpan, above.declared.len + 1);
+  bool declares_ffi = false;
+  for (size_t index = 0; index < above.declared.len; index++) {
+    declared[index] = above.declared.ptr[index];
+    declares_ffi = declares_ffi || ms_span_is_text(declared[index], "ffi");
   }
+  if (external_fn && !is_runtime_intrinsic(scan->program, module, decl) && !declares_ffi) {
+    declared[declared_count++] = ms_span_of_text("ffi");
+    declares_ffi = true;
+  }
+  if (external_fn && declared_count == 0) {
+    ms_directives_free(&above);
+    return;
+  }
+  const MsSpan mod_id = ms_names_span(scan->program->names, info->id);
+  const bool unshielded_std = ms_span_is_text(mod_id, "@std/c.ms") || ms_span_starts_with_text(mod_id, "@std/c/") ||
+                              ms_span_starts_with_text(mod_id, "@std/internal/");
+  const bool shields_ffi = !user_mod && !external_fn && !declares_ffi && ms_span_starts_with_text(mod_id, "@std/") &&
+                           !unshielded_std && effective_allows_literal_ffi(&above, header);
   const MsName own_name = decl->kind == MS_D_FN ? decl->u.fn.name
                           : decl->kind == MS_D_TYPE ? decl->u.type.name
                           : decl->kind == MS_D_CONST ? decl->u.konst.name
@@ -174,6 +210,7 @@ static void add_node(Scan *scan, uint32_t module, const MsDecl *decl, const MsMe
                       .project = module < scan->program->user_modules,
                       .entry = !info->from_package && method == NULL && user_mod && !external_fn &&
                                ms_span_is_text(label, "main"),
+                      .shields_ffi = shields_ffi,
                       .declared = declared,
                       .declared_count = declared_count,
                       .allow_fn = scope_of(scan, &above),
@@ -187,7 +224,7 @@ static void add_node(Scan *scan, uint32_t module, const MsDecl *decl, const MsMe
   ms_directives_free(&above);
 }
 
-/* The functions come first, in program order; then the methods, user externs, types and constants. */
+/* The functions come first, in program order; then the methods, user and external C declarations, types and constants. */
 static void add_nodes(Scan *scan) {
   const size_t nmod = scan->program->modules.len;
   scan->line_starts = MS_ARENA_NEW_ARRAY(scan->arena, uint32_t *, nmod + 1);
@@ -214,7 +251,7 @@ static void add_nodes(Scan *scan) {
           }
           continue;
         }
-        if (decl->kind == MS_D_FN && decl->u.fn.external && ms_check_is_user_module(scan->program, module)) {
+        if (decl->kind == MS_D_FN && decl->u.fn.external) {
           add_node(scan, module, decl, NULL);
         }
         if (decl->kind == MS_D_TYPE || decl->kind == MS_D_CONST) {

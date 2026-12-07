@@ -207,7 +207,9 @@ fn var List[T].clear() Void {
 fn var List[T].truncate(length Int) Void { ... }
 
 // Returns a new list of the zero-based indexes 0 through length() - 1.
-fn List[T].keys() List[Int] { ... }
+fn List[T].keys() List[Int] {
+	return range(0, self.length())
+}
 
 // Adds `value` at the end in place.
 fn var List[T].append(move value T) Void { ... }

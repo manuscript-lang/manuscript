@@ -257,13 +257,7 @@ void ms_fault_post_text(MsFaultKind kind, const char *message) { post_fault(kind
 
 void ms_fault(MsFaultKind kind, MsSpan message) { raise_fault(kind, message, false, NULL); }
 
-void ms_fault_built(MsFaultKind kind, MsStrBuild *message) {
-  raise_fault(kind, ms_strbuild_span(message), false, message->bytes.ptr);
-}
-
 void ms_fault_text(MsFaultKind kind, const char *message) { ms_fault(kind, ms_span_of_text(message)); }
-
-enum { OOM_MESSAGE_BYTES = 160 };
 
 /* base reports its unrecoverable conditions as Manuscript faults. */
 static void raise_base_fatal(MsFatalKind kind, MsSpan message) {

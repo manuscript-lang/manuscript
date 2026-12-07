@@ -40,10 +40,6 @@ void msrt_list_copy(const MsList *v, const MsTypeDesc *d, MsList *out) {
   ms_list_clone_desc(v, d, out);
 }
 
-void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out) {
-  msrt_list_copy(v, d, out);
-}
-
 /* One copy of the `count` elements of `v` from `start`, pushed onto the list of lists `out`. */
 static void push_run(const MsList *v, const MsTypeDesc *d, size_t start, size_t count, MsList *out) {
   MsList run = {0};

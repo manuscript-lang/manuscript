@@ -30,10 +30,6 @@ void msrt_map_clear(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) {
   ms_map_drop(m, ms_map_key_desc(m, kd), vd);
 }
 
-void msrt_map_copy(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsMap *out) {
-  ms_map_clone(m, ms_map_key_desc(m, kd), vd, out);
-}
-
 void msrt_map_reserve(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, int64_t n) {
   if (n > 0) {
     ms_map_reserve(m, ms_map_key_desc(m, kd), vd, (size_t)n);
@@ -231,13 +227,6 @@ uint8_t msrt_map_get(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd,
   }
   ms_slot_copy(vd, value, out);
   return 1;
-}
-
-/* The stored value, or a copy of `fallback`; both are copied into `out`. */
-void msrt_map_get_or(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key,
-                     const uint8_t *fallback, uint8_t *out) {
-  const uint8_t *value = msrt_map_get_ptr(m, kd, vd, key);
-  ms_slot_copy(vd, value != NULL ? value : fallback, out);
 }
 
 /* ---- keys() and values() ---- */
