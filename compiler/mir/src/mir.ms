@@ -320,6 +320,10 @@ export type MirFunc {
 	// empty otherwise.
 	display String = ""
 	local_is_ptr List[Bool] = []
+	// By local, as ownership decided it (`FnOwnFacts.owner_locals`): false for a local
+	// that only views another value or whose value copies. `verify_mir` rejects a drop
+	// of one. Empty for a function lowered without ownership facts.
+	owner_locals List[Bool] = []
 	scopes List[MirScope] = []
 	// The scope of each instruction, as long as the last instruction that has one; a
 	// shorter list means scope 0, so a pass that adds instructions needs no change.
