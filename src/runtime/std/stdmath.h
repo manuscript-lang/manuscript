@@ -44,11 +44,8 @@ uint8_t msstd_math_divide_wide(uint64_t high, uint64_t low, uint64_t divisor, Ms
 double msstd_math_floor(double v);
 /* ms-sig: msstd_math_frexp(value: f64, out: *mut BinaryFloatPartsOut) @domain=number @end */
 void msstd_math_frexp(double value, MsBinaryFloatParts *out);
-/* ms-sig: msstd_math_is_integer(v: f64) -> u8 @domain=number @end */
 uint8_t msstd_math_is_integer(double v);
-/* ms-sig: msstd_math_is_safe_integer(v: f64) -> u8 @domain=number @end */
 uint8_t msstd_math_is_safe_integer(double v);
-/* ms-sig: msstd_math_ldexp(fraction: f64, exponent: i64) -> f64 @domain=number @end */
 double msstd_math_ldexp(double fraction, int64_t exponent);
 /* ms-sig: msstd_math_modf(value: f64, out: *mut FloatPartsOut) @domain=number @end */
 void msstd_math_modf(double value, MsFloatParts *out);
@@ -57,9 +54,7 @@ void msstd_math_multiply_wide(uint64_t left, uint64_t right, MsWideProduct *out)
 /* ms-sig: msstd_math_remainder_wide(high: u64, low: u64, divisor: u64, out: *mut u64) -> u8 @domain=number
  * */
 uint8_t msstd_math_remainder_wide(uint64_t high, uint64_t low, uint64_t divisor, uint64_t *out);
-/* ms-sig: msstd_math_round(v: f64) -> f64 @domain=number @end */
 double msstd_math_round(double v);
-/* ms-sig: msstd_math_sign_bit(value: f64) -> u8 @domain=number @end */
 uint8_t msstd_math_sign_bit(double value);
 /* ms-op: msstd_math_sqrt fsqrt */
 double msstd_math_sqrt(double v);

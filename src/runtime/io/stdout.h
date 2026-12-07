@@ -27,11 +27,9 @@ void msrt_io_write_bytes_stdout(const MsList *bytes);
 /* ms-sig: msrt_io_write_bytes_stderr(v: *const VecVal) */
 void msrt_io_write_bytes_stderr(const MsList *bytes);
 
-/* ms-sig: msrt_test_capture_new() -> i64 */
 int64_t msrt_test_capture_new(void);
 /* ms-sig: msrt_test_capture_set(id: i64) */
 void msrt_test_capture_set(int64_t id);
-/* ms-sig: msrt_test_capture_current() -> i64 */
 int64_t msrt_test_capture_current(void);
 /* ms-sig: msrt_test_capture_take(id: i64, out: *mut StrVal) */
 void msrt_test_capture_take(int64_t id, MsString *out_text);

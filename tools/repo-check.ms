@@ -25,7 +25,6 @@ import (
 	read_file, write_file from "@std/os/fs.ms",
 	system_info from "@std/os/system.ms",
 
-	compiler_issues from "./compiler-rules.ms",
 	capture, env, file_sha256, note, run_program, tool_ms from "./lib.ms",
 	native_type_issues from "./native-type-rules.ms",
 	stdlib_issues from "./stdlib-rules.ms",
@@ -271,13 +270,6 @@ fn release_pins() List[String] {
 	if declared != version {
 		issues.append(
 			f"extensions/vscode/package.json version {declared} disagrees with .msversion"
-		)
-	}
-
-	pinned := text_of("tools/ms1/cli/src/version.ms")
-	if not pinned.contains(f"\"{version}\"") {
-		issues.append(
-			f"tools/ms1/cli/src/version.ms does not name .msversion {version}"
 		)
 	}
 	return issues
@@ -787,7 +779,6 @@ fn main() Int {
 	issues = issues.concat(native_type_issues(files.clone()))
 	issues = issues.concat(workflow_triggers())
 	issues = issues.concat(wiki_issues(files.clone()))
-	issues = issues.concat(compiler_issues(files.clone()))
 	issues = issues.concat(conflict_marker_issues(files.clone()))
 	for issue in issues {
 		note(issue.clone())

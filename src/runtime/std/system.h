@@ -64,7 +64,6 @@ uint8_t msstd_system_machine(MsString *out, MsString *err);
 uint8_t msstd_system_metrics(MsMetrics *out, MsString *err);
 /* ms-sig: msstd_system_network_interfaces(out: *mut VecVal, err: ErrSlot) -> u8 @domain=system */
 uint8_t msstd_system_network_interfaces(MsBytes *out, MsString *err);
-/* ms-sig: msstd_system_os() -> i64 @domain=system */
 int64_t msstd_system_os(void);
 /* ms-sig: msstd_system_os_release(out: *mut StrVal, err: ErrSlot) -> u8 @domain=system */
 uint8_t msstd_system_os_release(MsString *out, MsString *err);

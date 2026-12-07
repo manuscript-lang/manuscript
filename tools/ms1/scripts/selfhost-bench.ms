@@ -154,15 +154,15 @@ fn select_workloads(selected, tmp_dir String) List[WorkloadSpec] {
 		WorkloadSpec(
 			"build-debug",
 			[
-				"build", "--build-type", "Debug", "tools/gen-abi.ms", "-o",
+				"build", "--build-type", "Debug", "tools/ms1/scripts/gen-abi.ms", "-o",
 				f"{tmp_dir}/gen-abi-dbg{suffix}"
 			],
 		),
 		WorkloadSpec(
 			"build-release",
 			[
-				"build", "--build-type", "Release", "tools/gen-abi.ms", "-o",
-				f"{tmp_dir}/gen-abi-rel{suffix}"
+				"build", "--build-type", "Release", "tools/ms1/scripts/gen-abi.ms",
+				"-o", f"{tmp_dir}/gen-abi-rel{suffix}"
 			],
 		),
 	]
@@ -240,7 +240,7 @@ fn measure_once(
 
 	out := run(
 		helper,
-		["run", "tools/selfhost-bench.ms"],
+		["run", "tools/ms1/scripts/selfhost-bench.ms"],
 		RunOptions(env: helper_env, timeout: seconds(timeout_secs + 60)),
 	).wait()
 	if out.is_error() {

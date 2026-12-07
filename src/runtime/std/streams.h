@@ -20,19 +20,15 @@ enum {
 };
 
 /* Adds a stream over `fd` and answers its id. */
-/* ms-sig: msrt_streams_open(fd: i64, flags: i64) -> i64 */
 int64_t msrt_streams_open(int64_t fd, int64_t flags);
 /* A promise for the next chunk (take it with msrt_promise_take); a second read while one waits faults. */
-/* ms-sig: msrt_streams_read(stream: i64) -> i64 */
 int64_t msrt_streams_read(int64_t stream);
 /* Queues `data`: 0 admitted, 1 closed or not writable. */
 /* ms-sig: msrt_streams_write(stream: i64, data: *const VecVal) -> i64 */
 int64_t msrt_streams_write(int64_t stream, const MsList *data);
 /* A promise that finishes when the buffer has drained. */
-/* ms-sig: msrt_streams_flush(stream: i64) -> i64 */
 int64_t msrt_streams_flush(int64_t stream);
 /* Bytes accepted and not yet drained. */
-/* ms-sig: msrt_streams_buffered(stream: i64) -> i64 */
 int64_t msrt_streams_buffered(int64_t stream);
 /* The last read failure or the terminal write failure, or an empty string. */
 /* ms-sig: msrt_streams_error(stream: i64, out: *mut StrVal) */
