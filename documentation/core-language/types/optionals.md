@@ -1,9 +1,9 @@
 +++
-title = "nullable values"
+title = "Nullable values"
 weight = 4
 +++
 
-# nullable values
+# Nullable values
 
 Use `T?` when a value may be absent: an optional name, a failed lookup, or text that might not contain a number. It holds a `T` or `null`; a plain `T` becomes present wherever a `T?` is expected. `null` needs no import.
 

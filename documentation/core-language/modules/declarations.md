@@ -120,7 +120,7 @@ import Queue from "@std/collections/queue.ms"
 
 `@std` is always available, needs no `[aliases]` entry, and cannot be overridden. An import brings in only the named declaration, not the other types its signatures mention (`Result`, for example, comes from the prelude). Import each operation you call, such as `read_file` from `@std/os/fs.ms`.
 
-## nullable aliases
+## Nullable aliases
 
 A project-root `ms.toml` can define file and directory aliases. With `@domain` mapped to `./src/domain` and `@customers` to `./src/domain/customers.ms`, either import selects the same type:
 

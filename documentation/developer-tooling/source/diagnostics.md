@@ -62,7 +62,7 @@ A diagnostic names the violated rule and the declaration or call site involved. 
 Several inputs share one document; see [analysis selection](../implementation.md#selecting-independent-analysis-inputs).
 Each diagnostic's `position`, `end`, and `fix` boundaries use the same source-path spelling, including paths relative to the invocation directory for collection inputs.
 
-- nullable `end` has the same coordinate fields (exclusive). Parser token errors and failed import names provide it.
+- Optional `end` has the same coordinate fields (exclusive). Parser token errors and failed import names provide it.
 - An optional `fix` has `position`, an exclusive `end`, and `replacement`: replace that byte range in the original snapshot, then recheck. These diagnostics carry one:
   - redundant prelude imports, and misspelled names, members, labels and types with one `did you mean` candidate
   - unresolved standard names and the `Decimal` literal import (an `import` inserted at the top of the file)
@@ -72,7 +72,7 @@ Each diagnostic's `position`, `end`, and `fix` boundaries use the same source-pa
   - `ms check --only lint` unused imports (MSL102: the name with its separator, or the whole statement)
 
   String-match rewrites, ambiguous imports and ownership errors get prose only: a machine-applied `.clone()` would hide the design choice and cost time and memory. `ms check --only types --fix` and `ms check --only lint --fix` apply these edits in place (skipping overlaps), then report what remains.
-- nullable `subcode` (`MS3000.1`) names the cause within the family `code`; it is absent for messages without a known cause. Sub-codes are never renumbered or reused.
+- Optional `subcode` (`MS3000.1`) names the cause within the family `code`; it is absent for messages without a known cause. Sub-codes are never renumbered or reused.
 - Consumers must tolerate absent optional fields.
 
 | Code | Family |

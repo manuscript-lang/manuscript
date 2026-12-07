@@ -306,7 +306,7 @@ Callbacks run sequentially in the caller's context, and faults and cancellation 
 
 ## Transforming Map keys and values
 
-`map` transforms values and keeps keys; `map_keys` transforms keys (outputs must be `Hashable`) and keeps values. Callbacks receive `key` and `value`, borrow the receiver, and return an owned Map. Equal transformed keys keep the first key and position, and later entries replace the value, as in ordinary insertion. nullable and Result values are not flattened, and output values need not be `Hashable`.
+`map` transforms values and keeps keys; `map_keys` transforms keys (outputs must be `Hashable`) and keeps values. Callbacks receive `key` and `value`, borrow the receiver, and return an owned Map. Equal transformed keys keep the first key and position, and later entries replace the value, as in ordinary insertion. Nullable and Result values are not flattened, and output values need not be `Hashable`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

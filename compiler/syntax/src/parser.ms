@@ -1920,7 +1920,7 @@ fn var Parser.parse_test_decl() UInt32 {
 		_name := self.expect(TK_STRING, "text in double quotes")
 	}
 
-	// nullable `fixture` params `fixture name(x Int) Type { ... }`
+	// Optional `fixture` params `fixture name(x Int) Type { ... }`
 	if self.peek() == TK_LPAREN {
 		self.pos += 1
 		self.skip_newlines()

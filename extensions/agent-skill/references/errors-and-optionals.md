@@ -38,7 +38,7 @@ fn main() Int {
 
 `r?` extracts success or returns the error; the enclosing function must return a compatible Result. `if x := r { ... }` handles success only. Add else for failure; there `.err()` yields the error directly, not nullable. Calling `.err()` on success faults. `.err()` and `.get()` borrow the Result: use the error in place, or `.clone()` to keep it.
 
-nullable `.map(f)` does not exist; a Result's `.map`, `.map_error`, `.and_then` and `.get_or` take the Result, so `.clone()` one you still need. Never accidentally drop a Result. Panic and `get()` on an error fault; they are not catchable Results.
+A nullable `.map(f)` does not exist; a Result's `.map`, `.map_error`, `.and_then` and `.get_or` take the Result, so `.clone()` one you still need. Never accidentally drop a Result. Panic and `get()` on an error fault; they are not catchable Results.
 
 A custom error type is any value, usually an enum with a payload per case. A function returns `String!LibraryError`, fails with `return error(LibraryError.NotFound(id))` and succeeds with `return ok(value)`. `?` needs the same error type in the enclosing function, so translate first with `map_error`; a `test` block's error type is `Error`. `Error.kind` is `String?` and any string works as a kind (`"EINVAL"`, `"ENOENT"`, `"ETIMEDOUT"`, `"ECANCELED"`): compare in place, `e.kind == "ENOENT"`.
 
