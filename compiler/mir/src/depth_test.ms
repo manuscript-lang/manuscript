@@ -142,6 +142,18 @@ test "a frame bound counts a tower of records exactly however deep it is" {
 	expect_equal(frame_bound(mir, mir.funcs[0]), 4 * 8 * 549755813888 + 8)?
 }
 
+test "a record value held in the frame counts its memory, not one word" {
+	// `leaf` loads its record parameter: the parameter's slot (4 words) and the loaded
+	// value's own memory (4 words) and the word that names it.
+	mir := MirModule(
+		funcs: [leaf(MIR_TY_STRUCT_BASE)],
+		structs: [
+			MirStruct(name: "Quad", field_types: [MIR_TY_INT].repeated(4))
+		],
+	)
+	expect_equal(frame_bound(mir, mir.funcs[0]), 32 + 8 + 32)?
+}
+
 test "a boxed enum is one word wherever it is held" {
 	var mir = MirModule(
 		funcs: [sized_frame("holder", MIR_TY_STRUCT_BASE)],
