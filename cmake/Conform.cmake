@@ -63,7 +63,7 @@ if(NOT ONLY STREQUAL "commands")
   endif()
 endif()
 
-# The command fixtures are replayed with UNDER_TEST, the C ms unless a caller names another compiler.
+# The command fixtures are replayed with UNDER_TEST. CI names ms1 for now: the C ms differs on 9 `tests/commands/help` fixtures (the `map` command, `help code...`, `--profile`, `--watch`); switch to the C ms once it matches.
 set(COMPILER "${UNDER_TEST}")
 replay(commands tools/command-fixtures.ms -- check)
 message("${counted}")
