@@ -60,13 +60,23 @@ static uint32_t ii_fields_get(const IiFields *t, uint32_t type, uint32_t field) 
   return t->used[s] ? t->vt[s] : MIR_NONE;
 }
 
+/* The instructions that note a field in `ii_fields_scan`: a store or fill of a field, the address of one, and a
+ * constructor, which notes one field per argument. */
+static bool ii_notes_fields(const MirInst *in) {
+  return in->op == MOP_TypeSet || in->op == MOP_TypeFill || in->op == MOP_PtrField || in->op == MOP_TypeNew;
+}
+
+/* An upper bound on the fields noted, so the table is sized by the instructions that note them and not by the module. */
 static uint32_t ii_fields_bound(const MirModule *m) {
   uint32_t n = 0;
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
     const MirFunc *f = &m->funcs.ptr[fi];
     for (uint32_t b = 0; b < f->blocks.len; b++) {
       for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-        n += f->blocks.ptr[b].insts.ptr[i].nargs + 1;
+        const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
+        if (ii_notes_fields(in)) {
+          n += in->nargs + 1;
+        }
       }
     }
   }
@@ -109,6 +119,15 @@ static bool *ii_non_load_uses(MsArena *arena, const MirFunc *f) {
 }
 
 static void ii_fields_scan(IiFields *t, MsArena *arena, const MirModule *m, const MirFunc *f) {
+  bool notes = false;
+  for (uint32_t b = 0; b < f->blocks.len && !notes; b++) {
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len && !notes; i++) {
+      notes = ii_notes_fields(&f->blocks.ptr[b].insts.ptr[i]);
+    }
+  }
+  if (!notes) {
+    return;
+  }
   const MirInst **defs = MS_ARENA_NEW_ARRAY(arena, const MirInst *, f->values.len + 1);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
