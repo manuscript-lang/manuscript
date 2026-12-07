@@ -38,7 +38,12 @@ check diagnostics/syntax/range-operator-chain
 check diagnostics/types/c-fixed-array-checks
 check diagnostics/types/c-pointer-const-and-call-arg
 check diagnostics/types/c-stage3-checks
+check diagnostics/types/c-stage4a-checks
+check diagnostics/types/c-varargs-checks
+commands search/no-args
 parse format/foreign-multi-binding
 parse format/foreign-try-block
 run lang/ownership/partial-field-move-closes-rest
 run-debug lang/ownership/partial-field-move-closes-rest
+test lang/misc/c-stage4a
+test-debug lang/misc/c-stage4a
