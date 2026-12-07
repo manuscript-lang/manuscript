@@ -9,6 +9,8 @@ weight = 3
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
+// ms: allow_effect ffi
+
 import expect_equal from "@std/test/test.ms"
 
 extern fn llabs(value Int) Int
