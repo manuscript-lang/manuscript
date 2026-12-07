@@ -7,4 +7,4 @@ export fn main() Int {
     }
     return 0
 }
-// expect-error: MS1000 5:18-5:20 a range cannot chain; write one 'start..end', and count with a while loop for a step
+// expect-error: MS1000 5:18-5:20 a range cannot chain; write one 'start..end', or use range_by for a step from "@std/collections/collections.ms"
