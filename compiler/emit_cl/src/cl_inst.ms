@@ -394,6 +394,56 @@ export type ClFnCx {
 	sret_dst Map[Int, Int] = Map[Int, Int]()
 	skip_store Set[Int] = Set[Int]()
 	ssa_slots Map[Int, UInt32] = Map[Int, UInt32]()
+	// Stack slots that copies of loaded values live in: where the value is last read in
+	// its block (compiler/mir/src/lifetimes.ms), the slots free to reuse by size, and
+	// the ones in use with the position after which each is free. `pos` is the
+	// instruction being emitted.
+	read_end List[Int] = []
+	copy_free Map[String, List[UInt32]] = Map[String, List[UInt32]]()
+	copy_held List[CopyHold] = []
+	pos Int = 0
+}
+
+export type CopyHold {
+	end Int
+	key String
+	slot UInt32
+}
+
+// Gives back the slots whose value was last read before position `upto`.
+export fn release_copies(var cx ClFnCx, upto Int) Void {
+	var kept = List[CopyHold]()
+
+	for h in cx.copy_held.clone() {
+		if h.end < upto {
+			var free = (cx.copy_free.get(h.key.clone()) or []).clone()
+			free.append(h.slot)
+			cx.copy_free[h.key.clone()] = free
+		} else {
+			kept.append(h.clone())
+		}
+	}
+
+	cx.copy_held = kept
+}
+
+// A slot for the copy made by instruction `i`: one given back by a value no longer
+// read, or a new one.
+fn copy_slot(var cx ClFnCx, b UInt64, module MirModule, i Int, ty UInt32) UInt32 {
+	if i >= cx.read_end.length() or cx.read_end[i] < 0 {
+		return alloc_slot_addr(b, module, ty)
+	}
+
+	lay := type_layout(module, ty)
+	key := f"{lay.size}_{lay.align}"
+	var free = (cx.copy_free.get(key.clone()) or []).clone()
+	sz UInt32 := if lay.size == 0 { 1 } else { lay.size }
+	slot := free.pop() or ms_cl_stack_slot(b, sz, align_shift(lay.align))
+	cx.copy_free[key.clone()] = free
+	cx.copy_held.append(CopyHold(cx.read_end[i], key, slot))
+
+	// The address is made here: a value made in another block does not reach this one.
+	return ms_cl_stack_addr(b, slot, 0)
 }
 
 // The address of the running task's `unwinding` byte: the stack region's cell holds the
@@ -518,6 +568,34 @@ export fn load_val(b UInt64, module MirModule, ty, ptr, off UInt32) UInt32 {
 	lay := type_layout(module, ty)
 	if lay.size > 0 { ms_cl_copy(b, dst, src, lay.size) }
 	return dst
+}
+
+// `load_val` into the value of instruction `i`, whose copy takes a slot that is given back
+// after the value's last read.
+fn load_into(
+	var cx ClFnCx,
+	b UInt64,
+	module MirModule,
+	i Int,
+	ty,
+	ptr,
+	off UInt32,
+) Void {
+	if ty == MIR_TY_VOID {
+		cx.vals[i] = 0
+		return
+	}
+
+	if is_scalar_ty(ty) {
+		cx.vals[i] = load_val(b, module, ty, ptr, off)
+		return
+	}
+
+	src := ptr_add_const(b, ptr, off)
+	dst := copy_slot(cx, b, module, i, ty)
+	lay := type_layout(module, ty)
+	if lay.size > 0 { ms_cl_copy(b, dst, src, lay.size) }
+	cx.vals[i] = dst
 }
 
 export fn store_val(b UInt64, module MirModule, ty, val, ptr, off UInt32) Void {
@@ -1392,7 +1470,7 @@ fn emit_list_op(
 			cx.vals[bv.to_int()],
 			elem_ty,
 		)
-		cx.vals[i] = load_val(b, module, elem_ty, ep, 0)
+		load_into(cx, b, module, i, elem_ty, ep, 0)
 		return true
 	}
 
@@ -1506,7 +1584,7 @@ fn emit_list_op(
 			elem_ty,
 		)
 		if ty != MIR_TY_VOID {
-			cx.vals[i] = load_val(b, module, ty, ep, 0)
+			load_into(cx, b, module, i, ty, ep, 0)
 		}
 		store_val(b, module, elem_ty, cx.vals[f.extra[ex + 1].to_int()], ep, 0)
 		return true
@@ -2841,7 +2919,7 @@ export fn emit_inst(
 			return
 		}
 
-		cx.vals[i] = load_val(b, module, lty, slot_ptr, 0)
+		load_into(cx, b, module, i, lty, slot_ptr, 0)
 		return
 	}
 
@@ -2882,7 +2960,7 @@ export fn emit_inst(
 		lid := a.to_int()
 
 		if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] {
-			cx.vals[i] = load_val(b, module, MIR_TY_INT, cx.local_ptrs[lid], 0)
+			load_into(cx, b, module, i, MIR_TY_INT, cx.local_ptrs[lid], 0)
 		} else {
 			cx.vals[i] = cx.local_ptrs[lid]
 		}
@@ -2919,7 +2997,7 @@ export fn emit_inst(
 	}
 
 	if op == MOP_PTR_LOAD {
-		cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], 0)
+		load_into(cx, b, module, i, ty, cx.vals[a.to_int()], 0)
 		return
 	}
 
@@ -2930,7 +3008,7 @@ export fn emit_inst(
 			cl_c_load_struct_or_opt(b, module, ty, cx.vals[a.to_int()], out)
 			cx.vals[i] = out
 		} else {
-			cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], 0)
+			load_into(cx, b, module, i, ty, cx.vals[a.to_int()], 0)
 		}
 
 		return
@@ -3228,13 +3306,7 @@ export fn emit_inst(
 		} else {
 			ty
 		}
-		cx.vals[i] = load_val(
-			b,
-			module,
-			load_ty,
-			cx.vals[a.to_int()],
-			lay.offsets[fidx],
-		)
+		load_into(cx, b, module, i, load_ty, cx.vals[a.to_int()], lay.offsets[fidx])
 		return
 	}
 
@@ -3296,13 +3368,13 @@ export fn emit_inst(
 
 	if op == MOP_NULLABLE_UNWRAP and is_boxed_opt(module, f.tys[a.to_int()]) {
 		blk := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, cx.vals[a.to_int()], 0)
-		cx.vals[i] = load_val(b, module, ty, blk, 0)
+		load_into(cx, b, module, i, ty, blk, 0)
 		return
 	}
 
 	if op == MOP_NULLABLE_UNWRAP {
 		lay := type_layout(module, f.tys[a.to_int()])
-		cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], lay.offsets[1])
+		load_into(cx, b, module, i, ty, cx.vals[a.to_int()], lay.offsets[1])
 		return
 	}
 
@@ -3376,9 +3448,11 @@ export fn emit_inst(
 			module,
 			module.enums[(ety - MIR_TY_ENUM_BASE).to_int()],
 		)
-		cx.vals[i] = load_val(
+		load_into(
+			cx,
 			b,
 			module,
+			i,
 			ty,
 			enum_block_addr(b, module, ety, cx.vals[a.to_int()]),
 			lay.offsets[bv.to_int() + 1],
@@ -3427,7 +3501,7 @@ export fn emit_inst(
 
 	if op == MOP_RES_UNWRAP_OK {
 		lay := type_layout(module, f.tys[a.to_int()])
-		cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], lay.offsets[1])
+		load_into(cx, b, module, i, ty, cx.vals[a.to_int()], lay.offsets[1])
 		return
 	}
 
@@ -3435,12 +3509,12 @@ export fn emit_inst(
 		rty := f.tys[a.to_int()]
 		lay := type_layout(module, rty)
 		err_id := result_err_type(module, rty)
-		cx.vals[i] = load_val(b, module, err_id, cx.vals[a.to_int()], lay.offsets[2])
+		load_into(cx, b, module, i, err_id, cx.vals[a.to_int()], lay.offsets[2])
 		return
 	}
 
 	if op == MOP_PROMISE_WAIT {
-		cx.vals[i] = load_val(b, module, ty, cx.vals[a.to_int()], 0)
+		load_into(cx, b, module, i, ty, cx.vals[a.to_int()], 0)
 		return
 	}
 
@@ -3483,7 +3557,7 @@ export fn emit_inst(
 	if op == MOP_IFACE_UNBOX {
 		src := cx.vals[a.to_int()]
 		dp := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, src, 0)
-		cx.vals[i] = load_val(b, module, ty, dp, 0)
+		load_into(cx, b, module, i, ty, dp, 0)
 		return
 	}
 
@@ -3729,7 +3803,7 @@ export fn emit_inst(
 
 	if op == MOP_ENV_PAYLOAD {
 		ep := ptr_add_const(b, cx.vals[a.to_int()], 16)
-		cx.vals[i] = load_val(b, module, ty, ep, 0)
+		load_into(cx, b, module, i, ty, ep, 0)
 		return
 	}
 
