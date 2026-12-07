@@ -430,11 +430,14 @@ fn canon_ty_rec(module MirModule, ty UInt32, var visit_s, visit_e Set[Int]) Stri
 			} else {
 				mf.name.clone()
 			}
-			var sig = List[String]()
-			for pi in 1..mf.param_count.to_int() {
-				sig.append(canon_ty_rec(module, mf.local_types[pi], visit_s, visit_e))
-			}
-
+			sig := (1..mf.param_count.to_int()).map(
+				pi => canon_ty_rec(
+					module,
+					mf.local_types[pi],
+					visit_s,
+					visit_e,
+				)
+			)
 			ret := canon_ty_rec(module, mf.ret_type, visit_s, visit_e)
 			parts.append(f"m:{stem}({sig.join(",")}){ret}")
 		}
