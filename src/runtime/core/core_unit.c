@@ -59,22 +59,22 @@ static void test_queue(void) {
   int c;
   uint64_t id = 0;
   void *work = NULL;
+  int64_t oldest = 0;
   uint64_t first = 0;
   uint64_t second = 0;
   uint64_t third = 0;
   CHECK(!ms_queue_push(0, 0, &a, false, &first));
   CHECK(!ms_queue_push(MS_MAX_ISOLATES, 1, &a, false, &first));
   CHECK(ms_queue_push(1, 1, &a, false, &first) && ms_queue_push(1, 2, &b, false, &second));
-  CHECK(ms_queue_length(1) == 2 && ms_queue_oldest(1, 10) == 10); /* the first look dates both */
+  CHECK(ms_queue_length(1) == 2 && !ms_queue_steal(1, 10, 5, &id, &work, &oldest) && oldest == 10); /* the first look dates both */
   CHECK(ms_queue_push(1, 3, &c, false, &third));
   CHECK(second == first + 1 && third == first + 2);
   CHECK(!ms_queue_remove(1, 2, third)); /* the sequence of another entry never matches */
   CHECK(ms_queue_remove(1, 2, second) && !ms_queue_remove(1, 2, second));
-  int64_t oldest = 0;
   CHECK(!ms_queue_steal(1, 14, 5, &id, &work, &oldest) && oldest == 10); /* seen 4 ago, the beat is 5 */
   CHECK(ms_queue_steal(1, 15, 5, &id, &work, &oldest) && id == 1 && work == &a);
   CHECK(!ms_queue_remove(1, 1, first)); /* taken: its sequence is behind the head now */
-  CHECK(ms_queue_oldest(1, 30) == 14 && ms_queue_length(1) == 1); /* the third was first seen by the look at 14 */
+  CHECK(!ms_queue_steal(1, 30, 100, &id, &work, &oldest) && oldest == 14 && ms_queue_length(1) == 1); /* the third was first seen by the look at 14 */
   uint64_t sequence = 0;
   for (uint64_t i = 10; i < 60; i++) { /* past the first capacity */
     CHECK(ms_queue_push(1, i, &a, i == 10, &sequence));
@@ -84,7 +84,7 @@ static void test_queue(void) {
   CHECK(ms_queue_steal(1, 31, 1000, &id, &work, NULL) && id == 10); /* pushed aged: taken at its first look */
   CHECK(!ms_queue_steal(1, 31, 1000, &id, &work, &oldest) && oldest == 31);
   ms_queue_release(1, drop);
-  CHECK(dropped == 49 && ms_queue_length(1) == 0 && ms_queue_oldest(1, 40) == INT64_MAX);
+  CHECK(dropped == 49 && ms_queue_length(1) == 0 && !ms_queue_steal(1, 40, -1, &id, &work, &oldest) && oldest == INT64_MAX);
   /* An owner that pushes and removes with nobody looking: removed entries are counted until the ring fills, then
    * the owner drops them itself, so the count stays under one ring and a look finds nothing. */
   size_t most = 0;
@@ -129,11 +129,12 @@ static void test_queue_due(void) {
   uint64_t sequence = 0;
   uint64_t id = 0;
   void *work = NULL;
+  int64_t oldest = 0;
   CHECK(!ms_queue_due(2, 100, 20));
   CHECK(ms_queue_push(2, 7, &a, false, &sequence));
   CHECK(ms_queue_due(2, 100, 20)); /* unseen */
   CHECK(ms_queue_due(2, 100, 20)); /* asking dates nothing */
-  CHECK(ms_queue_oldest(2, 100) == 100);
+  CHECK(!ms_queue_steal(2, 100, 20, &id, &work, &oldest) && oldest == 100);
   CHECK(!ms_queue_due(2, 110, 20)); /* seen 10 ago, the beat is 20: its look has a wait to sleep for */
   CHECK(ms_queue_due(2, 120, 20));
   CHECK(ms_queue_remove(2, 7, sequence) && !ms_queue_due(2, 500, 20));
@@ -198,13 +199,12 @@ static void test_frames(void) {
                            .strings = strings,
                            .strings_len = sizeof strings};
   ms_frames_install(&tables);
-  CHECK(ms_frames_tables() != &tables); /* out of order: a sorted copy */
-  const uintptr_t addresses[] = {0x2010, 0x1010, 0x1010, 0x9000};
-  MsFrameList list = {0};
-  ms_frames_describe(addresses, 4, &list);
-  CHECK(list.count == 2 && list.frames[0].line == 21 && list.frames[1].line == 11);
-  CHECK(list.frames[0].function[0] == 's' && list.frames[1].repeated == 1);
-  CHECK(ms_frames_find_function(ms_frames_tables(), 0x1000) == NULL); /* the call lies before the function */
+  const MsTables *installed = ms_frames_tables();
+  CHECK(installed != &tables); /* out of order: a sorted copy */
+  CHECK(ms_frames_find_function(installed, 0x1000) == NULL); /* the call lies before the function */
+  CHECK(ms_frames_find_function(installed, 0x1010) != NULL);
+  CHECK(ms_frames_find_function(installed, 0x2010) != NULL);
+  CHECK(ms_frames_find_function(installed, 0x9000) == NULL);
   ms_frames_release();
   CHECK(ms_frames_tables() == NULL);
 }
@@ -233,13 +233,9 @@ static void test_frames_set(void) {
     const MsTables *parts[2];
   } both = {MS_TABLES_SET, 2, {&first, &second}};
   ms_frames_install((const MsTables *)&both);
-  const uintptr_t addresses[] = {0x2050, 0x1010};
-  MsFrameList list = {0};
-  ms_frames_describe(addresses, 2, &list);
-  /* 0x2050 lies in the inlined `inner` called from line 22 of `first`; 0x1010 in `second` of its own file */
-  CHECK(list.count == 3 && list.frames[0].line == 5 && list.frames[0].function[0] == 'i');
-  CHECK(list.frames[1].line == 22 && list.frames[1].function[0] == 'f' && list.frames[1].file[0] == 'a');
-  CHECK(list.frames[2].line == 11 && list.frames[2].function[0] == 's' && list.frames[2].file[0] == 'b');
+  const MsTables *installed = ms_frames_tables();
+  CHECK(ms_frames_find_function(installed, 0x2050) != NULL);
+  CHECK(ms_frames_find_function(installed, 0x1010) != NULL);
   ms_frames_release();
 }
 

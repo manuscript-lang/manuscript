@@ -7,26 +7,6 @@
 #include "runtime/core/num.h"
 #include "runtime/core/string_support.h"
 
-/* ---- division and messages ---- */
-
-/* UInt64./: the operands are bit patterns. */
-int64_t msrt_uint_div(int64_t a, int64_t b) {
-  if (b == 0) {
-    ms_fault_post_text(MS_FAULT_KIND_DIVISION_BY_ZERO, "division by zero; right must be nonzero, found 0");
-    return 0;
-  }
-  return (int64_t)((uint64_t)a / (uint64_t)b);
-}
-
-/* UInt64.%: the operands are bit patterns. */
-int64_t msrt_uint_rem(int64_t a, int64_t b) {
-  if (b == 0) {
-    ms_fault_post_text(MS_FAULT_KIND_DIVISION_BY_ZERO, "remainder by zero; right must be nonzero, found 0");
-    return 0;
-  }
-  return (int64_t)((uint64_t)a % (uint64_t)b);
-}
-
 /* ---- to_string ---- */
 
 /* The capacities of base/fmt.h hold every valid argument, so a refusal is a bug in this runtime. */

@@ -12,17 +12,6 @@ void msrt_panic(const MsString *message) {
   ms_fault_post(MS_FAULT_KIND_FAULT, ms_string_span(message)); /* returns: the caller leaves by its exit */
 }
 
-void msrt_fault_int_overflow(void) {
-  ms_fault_text(MS_FAULT_KIND_OVERFLOW,
-                "Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt");
-}
-
-void msrt_fault_int_range(void) {
-  ms_fault_text(MS_FAULT_KIND_OVERFLOW,
-                "Int overflow; the result does not fit the sized integer type's range, so bound the operands or use a "
-                "wider type");
-}
-
 void msrt_post_int_overflow(void) {
   ms_fault_post_text(MS_FAULT_KIND_OVERFLOW,
                      "Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt");

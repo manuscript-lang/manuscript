@@ -31,20 +31,8 @@ static bool check_byte(const char *what, int64_t value) {
   return false;
 }
 
-void msrt_bytes_drop(MsBytes *b) {
-  ms_bytes_free(b); /* a view borrows its storage and frees nothing */
-}
-
 void msrt_bytes_copy(const MsBytes *b, MsBytes *out) {
   *out = ms_bytes_from_span(ms_bytes_span(b));
-}
-
-int64_t msrt_bytes_length(const MsBytes *b) {
-  return (int64_t)b->len;
-}
-
-uint8_t msrt_bytes_is_empty(const MsBytes *b) {
-  return b->len == 0;
 }
 
 /* ---- search ---- */
@@ -101,10 +89,6 @@ uint8_t msrt_bytes_starts_with(const MsBytes *b, const MsBytes *v) {
 
 uint8_t msrt_bytes_ends_with(const MsBytes *b, const MsBytes *v) {
   return v->len <= b->len && (v->len == 0 || __builtin_memcmp(b->ptr + b->len - v->len, v->ptr, v->len) == 0);
-}
-
-uint8_t msrt_bytes_eq(const MsBytes *a, const MsBytes *b) {
-  return a->len == b->len && (a->len == 0 || __builtin_memcmp(a->ptr, b->ptr, a->len) == 0);
 }
 
 /* ---- reads and views ---- */
@@ -372,4 +356,15 @@ uint8_t msrt_bytes_read_word(const MsBytes *b, int64_t at, int64_t width, uint8_
   }
   *out = (int64_t)raw;
   return MS_STATUS_OK;
+}
+
+void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsBytes *out) {
+  if (len <= 0 || src == NULL) {
+    *out = empty_bytes;
+    return;
+  }
+  const size_t size = (size_t)len;
+  uint8_t *buffer = ms_alloc(size);
+  __builtin_memcpy(buffer, src, size);
+  *out = (MsBytes){.ptr = buffer, .len = size, .cap = size};
 }

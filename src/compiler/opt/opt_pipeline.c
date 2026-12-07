@@ -190,6 +190,10 @@ static void run_steps(MirModule *m, const OptStep *steps, size_t count) {
   }
 }
 
+void mir_optimize_config(MsStrBuild *out) {
+  opt_config_append(out);
+}
+
 bool mir_optimize(MirModule *m, bool compact, bool verify, MsStrBuild *error) {
   opt_pass_off_load();
   MsString verify_value;

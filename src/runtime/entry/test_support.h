@@ -15,9 +15,8 @@
 /* ms-sig: msrt_test_deadline(on: bool) */
 void msrt_test_deadline(bool on);
 
-/* Appends `text` to the file at `path` in one write, so records of tests running at once never interleave,
- * and rings the bell the supervisor named. Failure is ignored: the supervisor reports the test as unfinished.
- */
+/* Appends `text` to the file at `path` in one write, so records of tests running at once never interleave.
+ * Failure is ignored: the supervisor reports the test as unfinished. */
 /* ms-sig: msrt_test_record(path: *const StrVal, text: *const StrVal) */
 void msrt_test_record(const MsString *path, const MsString *text);
 

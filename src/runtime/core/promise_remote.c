@@ -11,7 +11,6 @@
 
 typedef enum AskOp {
   ASK_DONE = 1,
-  ASK_OUTCOME,
   ASK_WATCH_OUTCOME,
   ASK_TAKE,
   ASK_CANCEL,
@@ -23,7 +22,6 @@ typedef enum AskOp {
   ASK_ON_CANCEL,
   ASK_GROUPED,
   ASK_RUN,
-  ASK_DRAIN,
 } AskOp;
 
 /* One question. The asker owns it and keeps it alive until the reply token is posted. */
@@ -31,7 +29,6 @@ typedef struct Ask {
   MsPromise id;
   AskOp op;
   int64_t argument;
-  int64_t extra; /* a second argument: the grace of ASK_DRAIN */
   const MsTypeDesc *desc;
   uint8_t *out;
   int64_t answer;
@@ -92,11 +89,6 @@ void ms_remote_on_cancel(MsPromise id, int64_t cancel) { (void)simple(id, ASK_ON
 void ms_remote_set_grouped(MsPromise id, bool grouped) { (void)simple(id, ASK_GROUPED, grouped ? 1 : 0, 0); }
 
 bool ms_remote_run_inline(MsPromise id) { return simple(id, ASK_RUN, 0, 0) != 0; }
-
-void ms_remote_drain(MsPromise id, int64_t drain, int64_t grace_ns) {
-  Ask ask = {.id = id, .op = ASK_DRAIN, .argument = drain, .extra = grace_ns};
-  (void)ask_owner(&ask);
-}
 
 bool ms_remote_watch_post(MsPromise id, uint64_t token) {
   MsMail *const mail = ms_alloc(sizeof *mail);
@@ -161,17 +153,9 @@ static void answer(Ask *ask) {
   case ASK_DONE:
     ask->answer = ms_promise_done(ask->id) ? 1 : 0;
     break;
-  case ASK_OUTCOME:
-    ask->answer = ms_promise_outcome(ask->id);
+  case ASK_WATCH_OUTCOME:
+    ask->answer = ms_promise_watch_outcome(ask->id, (uint64_t)ask->argument);
     break;
-  case ASK_WATCH_OUTCOME: {
-    const int64_t code = ms_promise_outcome(ask->id);
-    ask->answer = code;
-    if (code < 0) {
-      ms_promise_watch(ask->id, (uint64_t)ask->argument);
-    }
-    break;
-  }
   case ASK_TAKE:
     ask->answer = ms_promise_take(ask->id, ask->desc, ask->out) ? 1 : 0;
     break;
@@ -201,9 +185,6 @@ static void answer(Ask *ask) {
     break;
   case ASK_RUN:
     ask->answer = ms_promise_run_inline(ask->id) ? 1 : 0;
-    break;
-  case ASK_DRAIN:
-    ms_promise_drain(ask->id, ask->argument, ask->extra);
     break;
   }
 }
@@ -242,14 +223,12 @@ static bool can_inline_ask(const Ask *ask) {
     return false;
   }
   switch (ask->op) {
-  case ASK_OUTCOME:
   case ASK_WATCH_OUTCOME:
   case ASK_TAKE:
   case ASK_LIMIT:
   case ASK_REPORT:
   case ASK_PROBE:
   case ASK_GROUPED:
-  case ASK_DRAIN:
     return true;
   case ASK_CANCEL:
     return can_inline_cancel(ask->id);
