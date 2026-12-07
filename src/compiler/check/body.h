@@ -229,7 +229,7 @@ void body_extend_variadic(Body *body, const MsExpr *call, struct Target *target)
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver);
 /* The root call inside an `extern fn` argument (peeling chained `.at`/`.cast`/`.as_const`), and call checks for
  * @std/c.ms operations (`pointer_to`, `const_pointer_to`, `bytes_ptr`, `list_ptr`, `cast`). */
-const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr);
+const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr, bool c_fn);
 void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,
                        const MsTy *type_args, size_t type_arg_count);
 /* A bodiless function of @std/c.ms (`pointer_to`, ...), and the error for naming one, or a bodiless `Ptr` operation,

@@ -17,7 +17,7 @@
 #include "compiler/check/std_cache.h"
 #include "tooling/decl_header.h"
 #include "tooling/doc_comment.h"
-#include "tooling/facts.h"
+#include "tooling/inspect.h"
 #include "tooling/inspect.h"
 #include "tooling/occurrence.h"
 

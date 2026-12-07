@@ -58,7 +58,6 @@ fn unlinted(path String) Bool {
 		or path.starts_with("examples/tooling-demo/")
 		or path.starts_with("examples/postgres-service/")
 		or path.starts_with("website/screenshots/screencast/")
-		or path == "tests/docs/diagram/enum-rendering.ms"
 		or path == "tests/docs/syntax.ms"
 		or path == "tests/lsp/workspace/needs.ms"
 		or path == "tools/count-check-selftest/rejected.ms"

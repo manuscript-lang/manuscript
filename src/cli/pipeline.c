@@ -40,8 +40,7 @@ enum { LIST_SEPARATOR = ':' };
 
 static MsString error_text = {.low_bits = 0, .tagged = UINT64_C(1) << MS_STRING_TAG_SHIFT}; /* what `ms_pipeline_link` last reported */
 
-/* The build's scratch files go beside the output, never in the working directory: a `--watch` run watches the directory
- * of its input, and files appearing there would rerun it forever. */
+/* The build's scratch files go beside the output, never in the working directory, which may be the input's own. */
 static MsSpan scratch_parent(MsSpan output) {
   const MsSpan parent = ms_path_parent(output);
   return parent.len == 0 ? ms_span_of_text(".") : parent;

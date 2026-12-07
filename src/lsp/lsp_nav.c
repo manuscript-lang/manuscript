@@ -14,7 +14,7 @@
 #include "lsp/lsp_workspace.h"
 #include "compiler/check/std_cache.h"
 #include "compiler/project/project.h"
-#include "tooling/facts.h"
+#include "tooling/inspect.h"
 #include "tooling/inspect.h"
 
 typedef struct Place {

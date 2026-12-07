@@ -247,6 +247,7 @@ fn HttpClient.request_raw(
 
 // Reads `body` to its end, then sends it as the request body. The upload is buffered,
 // not streamed, so the whole body must fit in memory.
+// ms: allow_effect std.clock.read
 fn HttpClient.request_stream(
 	method HttpMethod,
 	url String,

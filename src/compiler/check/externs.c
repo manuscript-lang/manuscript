@@ -520,14 +520,16 @@ static bool is_ptr_chain_method(const Body *body, const MsExpr *callee) {
   return ms_span_is_text(name, "at") || ms_span_is_text(name, "cast") || ms_span_is_text(name, "as_const");
 }
 
-const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr) {
-  if (ref.kind != MS_REF_NATIVE) {
-    return NULL;
-  }
-  const MsSymbol *sym = symbol_for_decl(body, ref.decl);
-  if (sym == NULL || sym->kind != MS_SYMBOL_FN || sym->decl == NULL || sym->decl->kind != MS_D_FN ||
-      !sym->decl->u.fn.external) {
-    return NULL;
+const MsExpr *body_c_ptr_arg_root(const Body *body, MsRef ref, const MsExpr *expr, bool c_fn) {
+  if (!c_fn) { /* a call through a `CFn` reads its arguments as an `extern fn` call does */
+    if (ref.kind != MS_REF_NATIVE) {
+      return NULL;
+    }
+    const MsSymbol *sym = symbol_for_decl(body, ref.decl);
+    if (sym == NULL || sym->kind != MS_SYMBOL_FN || sym->decl == NULL || sym->decl->kind != MS_D_FN ||
+        !sym->decl->u.fn.external) {
+      return NULL;
+    }
   }
   const MsExpr *cur = expr;
   while (cur != NULL && cur->kind == MS_E_CALL && is_ptr_chain_method(body, cur->u.call.callee)) {
@@ -595,7 +597,7 @@ void body_extend_variadic(Body *body, const MsExpr *call, Target *target) {
       ty = MS_TY_NONE; /* the call reports the label: a variadic argument has no parameter to name */
     } else {
       const MsExpr *c_ptr_before = body->c_ptr_arg;
-      body->c_ptr_arg = body_c_ptr_arg_root(body, target->ref, arg->value);
+      body->c_ptr_arg = body_c_ptr_arg_root(body, target->ref, arg->value, target->c_fn);
       /* a literal has C's own type: `int` for an integer, `double` for a fraction */
       ty = body_expr(body, arg->value, body_c_literal_type(body, arg->value));
       body->c_ptr_arg = c_ptr_before;

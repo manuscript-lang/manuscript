@@ -9,14 +9,10 @@
 #include "cli/build_command.h"
 #include "cli/check_all_command.h"
 #include "cli/check_command.h"
-#include "cli/diagram_command.h"
 #include "cli/doc_command.h"
 #include "cli/emit_command.h"
 #include "cli/fmt_command.h"
 #include "cli/help_command.h"
-#include "cli/inspect_command.h"
-#include "cli/profile_command.h"
-#include "cli/review_command.h"
 #include "cli/run_command.h"
 
 enum { STATUS_USAGE = 2 };
@@ -52,22 +48,6 @@ static OptionState take_value(int *argc, char **argv, const char *name, char **v
     return OPTION_FOUND;
   }
   return OPTION_ABSENT;
-}
-
-static bool take_flag(int *argc, char **argv, const char *name) {
-  for (int i = 0; i < *argc; i++) {
-    if (ms_cstr_equal(argv[i], "--")) {
-      break;
-    }
-    if (ms_cstr_equal(argv[i], name)) {
-      for (int j = i + 1; j < *argc; j++) {
-        argv[j - 1] = argv[j];
-      }
-      (*argc)--;
-      return true;
-    }
-  }
-  return false;
 }
 
 /* Puts `text` first. Callers have just removed an option, so the array has room. */
@@ -123,55 +103,6 @@ int ms_build_route(int argc, char **argv) {
   }
   (void)fprintf(stderr, "ms build: unknown --emit %s; use mir or ir\n", emit);
   return STATUS_USAGE;
-}
-
-int ms_run_route(int argc, char **argv) {
-  if (take_flag(&argc, argv, "--profile")) {
-    return ms_profile_command(argc, argv);
-  }
-  return ms_run_command(argc, argv);
-}
-
-static OptionState peek_value(int argc, char **argv, const char *name, char **value) {
-  const MsSpan flag = ms_span_of_text(name);
-  for (int i = 0; i < argc; i++) {
-    if (ms_cstr_equal(argv[i], "--")) {
-      break;
-    }
-    const MsSpan argument = ms_span_of_text(argv[i]);
-    const bool joined = argument.len > flag.len && ms_span_equal(ms_span_of(argument.ptr, flag.len), flag) &&
-                        argument.ptr[flag.len] == '=';
-    if (!joined && !ms_cstr_equal(argv[i], name)) {
-      continue;
-    }
-    if (joined) {
-      *value = argv[i] + flag.len + 1;
-      return OPTION_FOUND;
-    }
-    if (i + 1 < argc) {
-      *value = argv[i + 1];
-      return OPTION_FOUND;
-    }
-    return OPTION_NEEDS_VALUE;
-  }
-  return OPTION_ABSENT;
-}
-
-int ms_map_command(int argc, char **argv) {
-  char *view = NULL;
-  const OptionState state = peek_value(argc, argv, "--view", &view);
-  if (state == OPTION_NEEDS_VALUE) {
-    return usage("ms map: --view needs a view name; run 'ms help map'");
-  }
-  if (state == OPTION_FOUND && ms_cstr_equal(view, "inspect")) {
-    (void)take_value(&argc, argv, "--view", &view);
-    return ms_inspect_command(argc, argv);
-  }
-  if (state == OPTION_FOUND && ms_cstr_equal(view, "review")) {
-    (void)take_value(&argc, argv, "--view", &view);
-    return ms_review_command(argc, argv);
-  }
-  return ms_diagram_command(argc, argv);
 }
 
 int ms_dev_command(int argc, char **argv) {

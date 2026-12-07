@@ -4,7 +4,6 @@
 #include <stdio.h>
 
 #include "base/cstr.h"
-#include "cli/explain_command.h"
 #include "cli/help_text.h"
 #include "cli/invocation.h"
 
@@ -106,18 +105,10 @@ bool ms_help_requested(int argc, char **argv) {
   return false;
 }
 
-/* A diagnostic or lint code such as MS2001 or MSL110. */
-static bool looks_like_code(const char *text) {
-  return text[0] == 'M' && text[1] == 'S' && ((text[2] >= '0' && text[2] <= '9') || (text[2] >= 'A' && text[2] <= 'Z'));
-}
-
 int ms_help_command(int argc, char **argv) {
   if (argc == 0) {
     ms_help_print_top();
     return 0;
-  }
-  if (looks_like_code(argv[0]) || (ms_cstr_equal(argv[0], "--json") && argc > 1 && looks_like_code(argv[1]))) {
-    return ms_explain_command(argc, argv);
   }
   if (argc == 1) {
     const char *page = ms_help_page(ms_span_of_text(argv[0]));

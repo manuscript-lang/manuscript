@@ -355,7 +355,7 @@ static void visit_stmt(void *context, const MsStmt *stmt) {
   Scan *scan = context;
   const MsFacts *facts = &scan->program->modules.ptr[scan->module].facts;
   if (stmt->kind == MS_S_FOR && stmt->u.each.iter != NULL && stmt->u.each.iter->id < facts->node_count) {
-    note_implicit_method(scan, ms_facts_type(facts, stmt->u.each.iter->id), "next", stmt->pos, true);
+    note_implicit_method(scan, ms_facts_type(facts, stmt->u.each.iter->id), "next", stmt->pos, false);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL && stmt->u.bind.value->id < facts->node_count) {
     note_implicit_method(scan, ms_facts_type(facts, stmt->u.bind.value->id), "close", stmt->pos, true);
   }

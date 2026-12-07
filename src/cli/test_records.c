@@ -4,7 +4,7 @@
 
 #include "base/message.h"
 #include "cli/invocation_rules.h"
-#include "cli/watch.h"
+#include "cli/clock.h"
 
 enum { SOH = 1, STX = 2 };
 
@@ -77,7 +77,7 @@ static void read_start(TestRecords *r, MsSpan rest) {
     r->started[index] = true;
     r->running[index] = true;
     r->running_file[index] = file;
-    r->began_ms[index] = watch_now_ms();
+    r->began_ms[index] = clock_now_ms();
   }
 }
 

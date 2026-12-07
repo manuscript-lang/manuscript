@@ -77,7 +77,7 @@ export fn help_pages() List[HelpPage] {
 				"  Check source hygiene and semantic lint rules in independent inputs and their imports.",
 				"  A project lints all its source modules and test files, imported or not. Discovery skips hidden/vendor/node_modules directories,",
 				"  directory symlinks, and nested projects.",
-				"  Each rule is a warning or an error (`severity` in --json; `ms help MSL110` shows it). Warnings are reported",
+				"  Each rule is a warning or an error (`severity` in --json). Warnings are reported",
 				"  without failing; exit status is 1 when any input fails checking or has an error finding, or any finding with --deny-warnings.",
 				"  --syntax  Run only the rules that need a parse (nested matches) on each file, and on the code fences of a .md file;",
 				"            code that does not type-check is still linted, code that does not parse is skipped",
