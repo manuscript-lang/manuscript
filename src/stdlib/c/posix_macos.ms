@@ -20,7 +20,7 @@ export CLOCK_REALTIME CInt := 0
 export CLOCK_MONOTONIC CInt := 6
 
 // Reads clock `clock` into `out`. Returns 0 on success, -1 on failure.
-export extern fn clock_gettime(clock CInt, out Ptr[Timespec]) CInt from "clock_gettime"
+export extern fn clock_gettime(clock CInt, out Ptr[Timespec]) CInt
 
 // The calling process's id.
-export extern fn getpid() CInt from "getpid"
+export extern fn getpid() CInt

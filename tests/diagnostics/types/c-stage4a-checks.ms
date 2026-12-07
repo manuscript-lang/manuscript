@@ -10,7 +10,7 @@ extern fn bad_ptr() CErrno[Ptr[CInt]]
 
 extern fn bad_str() CErrno[String]
 
-extern fn bad_sym() CInt from "msrt_panic"
+extern fn msrt_panic() CInt
 
 extern union EmptyU { }
 

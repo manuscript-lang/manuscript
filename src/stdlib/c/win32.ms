@@ -15,9 +15,7 @@ export extern type FileTime {
 }
 
 // Writes the current UTC time, to the best resolution the system has, into `out`.
-export extern fn GetSystemTimePreciseAsFileTime(
-	out Ptr[FileTime]
-) Void from "GetSystemTimePreciseAsFileTime"
+export extern fn GetSystemTimePreciseAsFileTime(out Ptr[FileTime]) Void
 
 // The calling process's id.
-export extern fn GetCurrentProcessId() UInt32 from "GetCurrentProcessId"
+export extern fn GetCurrentProcessId() UInt32

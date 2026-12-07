@@ -6,13 +6,13 @@
 // runtime scheduler, so the callback entry faults instead of running Manuscript there.
 import CFn, CInt, Ptr, c_fn, c_memory from "@std/c.ms"
 
-extern fn c_thread_create(
+extern fn uv_thread_create(
 	thread Ptr[Int64],
 	entry CFn[fn(Ptr[Void]) Void],
 	arg Ptr[Void]?,
-) CInt from "uv_thread_create"
+) CInt
 
-extern fn c_thread_join(thread Ptr[Int64]) CInt from "uv_thread_join"
+extern fn uv_thread_join(thread Ptr[Int64]) CInt
 
 fn on_foreign_thread(arg Ptr[Void]) Void {
 	print("callback ran on a foreign thread")
@@ -20,8 +20,8 @@ fn on_foreign_thread(arg Ptr[Void]) Void {
 
 fn main() Void! {
 	var handle = c_memory[Int64](1)?
-	void c_thread_create(handle.pointer(), c_fn(on_foreign_thread), null)
-	void c_thread_join(handle.pointer())
+	void uv_thread_create(handle.pointer(), c_fn(on_foreign_thread), null)
+	void uv_thread_join(handle.pointer())
 	print("joined")
 	return ok(void)
 }
