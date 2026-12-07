@@ -5,10 +5,12 @@
 
 // Where ms1 finds the files it links programs with, as an installed `ms` does
 // (src/cli/install_layout.h): under
-// `<prefix>/lib/ms` for an executable at `<prefix>/bin/ms1`, else under `.artifacts/bootstrap/ms/lib/ms` found by
-// walking up from the executable or the working directory. Every path is absolute, so
-// the result does not depend on the working directory. The environment variables
-// MS_LLVM, MS_CRANELIFT, MS_LLD and MS_RUNTIME_DIR override each file.
+// `<prefix>/lib/ms` for an executable at `<prefix>/bin/ms1`, else under `MS_HOME` (an install prefix), else under
+// `.artifacts/bootstrap/ms/lib/ms` found by walking up from the executable or the working directory, else under the
+// prefix of the first `ms` on PATH, so a copy of ms1 anywhere runs beside an installed
+// `ms`. Every path is absolute, so the result does not depend on the working directory.
+// The environment variables MS_LLVM, MS_CRANELIFT, MS_LLD and MS_RUNTIME_DIR override
+// each file.
 import (
 	environment, set_environment from "@std/os/env.ms",
 	canonicalize, exists from "@std/os/fs.ms",
@@ -44,21 +46,55 @@ fn upward(start, relative String) String? {
 	return null
 }
 
+// `<prefix>/lib/ms` when it holds the runtime archives.
+fn installed_under(prefix String) String? {
+	candidate := join([prefix.clone(), "lib", "ms"])
+	if present(join([candidate.clone(), "runtime", "archives"])) { return candidate }
+
+	return null
+}
+
+// The `lib/ms` of the install prefix of the first `ms` on PATH.
+fn on_path() String? {
+	vars := environment().get_or(Map[String, String]())
+	path := vars.get("PATH")
+	if path == null { return null }
+
+	separator := if os() == Os.Windows { ";" } else { ":" }
+	name := if os() == Os.Windows { "ms.exe" } else { "ms" }
+
+	for dir in path.split(separator) {
+		if dir.is_empty() or not present(join([dir.clone(), name.clone()])) { continue }
+
+		found := installed_under(dirname(canonicalize(dir.clone()).get_or(dir.clone())))
+		if found != null { return found }
+	}
+
+	return null
+}
+
 // The `lib/ms` directory holding the runtime: the executable's install prefix first,
-// then the bootstrap tree.
+// then MS_HOME, the bootstrap tree, and the `ms` on PATH.
 fn install_root() String? {
 	info := process_info()
 
 	if info.is_ok() {
 		bin := dirname(info.get().executable)
-		installed := join([dirname(bin), "lib", "ms"])
-		if present(join([installed.clone(), "runtime", "archives"])) { return installed }
+		installed := installed_under(dirname(bin))
+		if installed != null { return installed }
 
 		found := upward(bin, ".artifacts/bootstrap/ms/lib/ms")
 		if found != null { return found }
 	}
 
-	return upward(".", ".artifacts/bootstrap/ms/lib/ms")
+	home := environment().get_or(Map[String, String]()).get("MS_HOME")
+
+	if home != null {
+		named := installed_under(home)
+		if named != null { return named }
+	}
+
+	return upward(".", ".artifacts/bootstrap/ms/lib/ms") or on_path()
 }
 
 fn shared_library(root, stem String) String {

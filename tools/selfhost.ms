@@ -10,7 +10,8 @@
 // (`cmake --build --preset ci --target dist`) is unpacked into PREFIX, and the
 // compilers are built into PREFIX/bin beside it, so each finds the runtime archives,
 // the LLVM and Cranelift libraries and lld under PREFIX/lib/ms without environment
-// variables (compiler/cli/src/layout.ms). The C ms builds ms1; ms1 builds ms2.
+// variables (compiler/cli/src/layout.ms). The archive carries ms1, built by its C `ms`;
+// ms1 builds ms2.
 import (
 	ArchiveEntry,
 	ArchiveFormat,
@@ -134,21 +135,17 @@ fn build_with(root, compiler, output String) Int {
 	)
 }
 
-// Unpacks the distribution archive and builds ms1 with the C ms `ms` next to the
-// archive's `ms`; returns the path of ms1, or an empty string after saying why it could
-// not.
-export fn build_ms1(root, ms String) String {
+// Unpacks the distribution archive, which carries ms1 (cmake/MsPackage.cmake builds it
+// from the sources with the archive's `ms`), and returns the path of ms1, or an empty
+// string after saying why it could not.
+export fn build_ms1(root String) String {
 	if not unpack_current(root) { return "" }
-
-	ms1 := f"{prefix(root)}/bin/ms1{exe()}"
-	if build_with(root, ms, ms1) != 0 { return "" }
-
-	return ms1
+	return f"{prefix(root)}/bin/ms1{exe()}"
 }
 
 // ms1, then ms2 built by ms1; returns the path of ms2, or an empty string.
-export fn build_ms2(root, ms String) String {
-	ms1 := build_ms1(root, ms)
+export fn build_ms2(root String) String {
+	ms1 := build_ms1(root)
 	if ms1.is_empty() { return "" }
 
 	ms2 := f"{prefix(root)}/bin/ms2{exe()}"

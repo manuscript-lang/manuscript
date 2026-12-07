@@ -97,7 +97,7 @@ fn c_abi_passes(root, ms1 String) Bool {
 fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root)
-	ms1 := build_ms1(root, ms)
+	ms1 := build_ms1(root)
 	if ms1.is_empty() { return 1 }
 
 	if not c_abi_passes(root, ms1) {

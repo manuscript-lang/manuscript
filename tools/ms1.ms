@@ -14,15 +14,14 @@
 import (
 	arguments, working_directory from "@std/os/env.ms",
 
-	note, tool_ms from "./lib.ms",
+	note from "./lib.ms",
 	build_ms1, build_ms2 from "./selfhost.ms",
 )
 
 fn main() Int {
 	root := working_directory().get()
-	ms := tool_ms(root)
 	which := arguments().get_or(0, "ms1")
-	built := if which == "ms2" { build_ms2(root, ms) } else { build_ms1(root, ms) }
+	built := if which == "ms2" { build_ms2(root) } else { build_ms1(root) }
 	if built.is_empty() { return 1 }
 
 	note(f"built {built}")
