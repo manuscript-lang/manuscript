@@ -477,7 +477,7 @@ fn build_unit(
 			if rt_dir == "" {
 				return error(
 					Error(
-						"the runtime archives were not found; set MS_RUNTIME_DIR or install ms1 under a prefix with lib/ms"
+						"the runtime archives were not found; set MS_RUNTIME_DIR, run ms1 from <prefix>/bin with <prefix>/lib/ms beside it, or build it with `make ms1` and run it from the repository"
 					)
 				)
 			}
@@ -846,7 +846,7 @@ fn build_unit(
 	if llvm_lib == "" {
 		return error(
 			Error(
-				"the LLVM library was not found; set MS_LLVM or install ms1 under a prefix with lib/ms"
+				"the LLVM library was not found; set MS_LLVM, run ms1 from <prefix>/bin with <prefix>/lib/ms beside it, or build it with `make ms1` and run it from the repository"
 			)
 		)
 	}
@@ -1698,6 +1698,13 @@ fn cmd_profile(options RunFlags, level String) Int {
 	return profile_program(bundle, request, stamp.seconds * 1000000000 + stamp.nanos)
 }
 
+// The path a run builds its program to inside the scratch directory `dir`; Windows only
+// runs a file named `.exe`.
+fn scratch_program(dir String) String {
+	if os() == Os.Windows { return f"{dir}/prog.exe" }
+	return f"{dir}/prog"
+}
+
 // `ms1 run --watch`: builds and starts the program, and after each saved change stops it and runs
 // the new build. A build that fails only reports; the loop ends with the process.
 fn watch_run(options RunFlags, level String) Int {
@@ -1715,7 +1722,7 @@ fn watch_run(options RunFlags, level String) Int {
 		}
 
 		folder := made.get()
-		bin := f"{folder.path}/prog"
+		bin := scratch_program(folder.path)
 		built := build_file(
 			options.file,
 			bin,
@@ -1824,7 +1831,7 @@ fn cmd_run_inner(options RunFlags) Int {
 	}
 
 	folder := tmp_res.get()
-	bin := f"{folder.path}/prog"
+	bin := scratch_program(folder.path)
 	var built Result[Void, Error] = ok(void)
 
 	if options.json {
