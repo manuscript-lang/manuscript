@@ -53,7 +53,8 @@ import (
 	MirFunc,
 	MirModule,
 	MirStruct,
-	mir_func_new from "@mir/mir.ms",
+	mir_func_new,
+	mir_scope_of from "@mir/mir.ms",
 	verify_mir from "@mir/verify.ms",
 	parse from "@syntax/parser.ms",
 	span_none from "@syntax/span.ms",
@@ -272,7 +273,7 @@ test "folds nullable, result, struct, and enum wrapper/aggregate identities" {
 
 		export fn fold_res(v Int) Int {
 			r Int! := ok(v)
-			if r.is_ok() { return r or 0 }
+			if r.is_ok() { return r.get_or(0) }
 			return 0
 		}
 	"""
@@ -409,8 +410,12 @@ test "collapses same-target BRIF, threads trampolines, and merges single-pred bl
 	expect_equal(of.blocks[2].insts.length(), 0)?
 }
 
-test "inlines single-return and multi-return callees, skips recursive and var-param callees" {
+test "inlines single-return, multi-return, and local var-param callees, skips recursive and field var-param callees" {
 	src := """
+		type Box {
+			x Int
+		}
+
 		fn add_one(x Int) Int => x + 1
 
 		fn sign_val(x Int) Int {
@@ -439,6 +444,12 @@ test "inlines single-return and multi-return callees, skips recursive and var-pa
 			bump(v)
 			return v
 		}
+
+		export fn caller_var_field(a Int) Int {
+			var b = Box(a)
+			bump(b.x)
+			return b.x
+		}
 	"""
 	mir := lower_hir(check_ast(parse(0, src)))
 	opt := optimize_mir(mir)?
@@ -463,9 +474,13 @@ test "inlines single-return and multi-return callees, skips recursive and var-pa
 	cr := opt.funcs[find_func(opt, "caller_rec")]
 	expect_true(has_op(cr, MOP_CALL))?
 
-	// var-param callee -> skipped (MOP_CALL remains).
+	// Local var-param callee aliases the caller local -> inlined (no MOP_CALL left).
 	cv := opt.funcs[find_func(opt, "caller_var")]
-	expect_true(has_op(cv, MOP_CALL))?
+	expect_false(has_op(cv, MOP_CALL))?
+
+	// Non-local (field) var-param callee -> skipped (MOP_CALL remains).
+	cvf := opt.funcs[find_func(opt, "caller_var_field")]
+	expect_true(has_op(cvf, MOP_CALL))?
 }
 
 test "prunes dead functions while preserving main, exported, closure, and iface roots" {
@@ -487,7 +502,7 @@ test "prunes dead functions while preserving main, exported, closure, and iface 
 		export fn exported_fn() Int => 10
 
 		fn main() Void {
-			f := x => used_in_closure(x)
+			f := fn(x Int) Int => used_in_closure(x)
 			_r := f(3)
 			g Greeter := Dog(4)
 			_a := g.greet()
@@ -554,11 +569,13 @@ test "optimizes 20 functions via parallel batching path" {
 	}
 }
 
-test "preserves faulting callee frames when source_files is non-empty while inlining non-faulting callees" {
+test "inlines faulting callees with recorded MirScope chains when source_files is non-empty" {
 	src := """
 		fn probe(x Int) Int => x + 1
+		fn mid(x Int) Int => probe(x)
 		fn is_pos(x Int) Bool => x > 0
 		export fn call_probe(x Int) Int => probe(x)
+		export fn call_mid(x Int) Int => mid(x)
 		export fn call_pos(x Int) Bool => is_pos(x)
 	"""
 	var mir = lower_hir(check_ast(parse(0, src)))
@@ -567,10 +584,43 @@ test "preserves faulting callee frames when source_files is non-empty while inli
 	opt := optimize_mir(mir)?
 	expect_equal(verify_mir(opt).length(), 0)?
 
-	// Faulting callee (MOP_ADD_CHK) keeps its call frame.
-	expect_true(has_op(opt.funcs[find_func(opt, "call_probe")], MOP_CALL))?
+	// Faulting callee (MOP_ADD_CHK) inlines and records a scope for fault traces.
+	cp := opt.funcs[find_func(opt, "call_probe")]
+	expect_false(has_op(cp, MOP_CALL))?
+	expect_equal(cp.scopes.length(), 1)?
+	expect_equal(cp.scopes[0].name, "probe")?
+	expect_equal(cp.scopes[0].parent.to_int(), 0)?
 
-	// Non-faulting callee (MOP_CMP_GT only) still inlines.
+	var cp_add_scope = 0
+	for blk in cp.blocks {
+		for id in blk.insts {
+			if cp.ops[id.to_int()] == MOP_ADD_CHK {
+				cp_add_scope = mir_scope_of(cp, id).to_int()
+			}
+		}
+	}
+	expect_equal(cp_add_scope, 1)?
+
+	// Nested faulting callees (call_mid -> mid -> probe) record a parent chain.
+	cm := opt.funcs[find_func(opt, "call_mid")]
+	expect_false(has_op(cm, MOP_CALL))?
+	expect_equal(cm.scopes.length(), 2)?
+	expect_equal(cm.scopes[0].name, "mid")?
+	expect_equal(cm.scopes[0].parent.to_int(), 0)?
+	expect_equal(cm.scopes[1].name, "probe")?
+	expect_equal(cm.scopes[1].parent.to_int(), 1)?
+
+	var cm_add_scope = 0
+	for blk in cm.blocks {
+		for id in blk.insts {
+			if cm.ops[id.to_int()] == MOP_ADD_CHK {
+				cm_add_scope = mir_scope_of(cm, id).to_int()
+			}
+		}
+	}
+	expect_equal(cm_add_scope, 2)?
+
+	// Non-faulting callee (MOP_CMP_GT only) also inlines.
 	expect_false(has_op(opt.funcs[find_func(opt, "call_pos")], MOP_CALL))?
 }
 
