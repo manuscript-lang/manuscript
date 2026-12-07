@@ -2,6 +2,22 @@
 
 Script: `ms run bench/perf/tools/compile_time_incremental.ms` (generated project: 1,001 files, 122,957 lines, about 12,000 functions; each scenario edits one file, builds, restores it). 4 cores, Linux, one run per cell, so treat differences under 0.5 s as noise.
 
+## 2026-12-06, Stage 4b-1 (MIR-keyed Release CGU cache + parallel LLVM IR emission in `ms1`)
+
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `bb4592c6`, self-hosted `ms1` (Release binary). Multi-file synthetic projects exercising interfaces (`MOP_IFACE_BOX`, `MOP_IFACE_IS`, `MOP_IFACE_CALL`) and `List.sort`:
+
+| Workload & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses |
+| --- | --- | --- | --- |
+| 100-file project Release | Cold | 1.21 s (`load` 26 ms, `frontend` 46 ms, `codegen` 47 ms, `object` 1,022 ms, `link` 93 ms) | `mod 0/100`, `obj 0/79` |
+| 100-file project Release | Warm `.mslink` | **0.14 s** (`load` 19 ms, `link-cache` 23 ms, `link` 94 ms) | `mod 100/0`, `link cache: hit (79 objs)` |
+| 100-file project Release | 1-file body edit (`m50.ms`) | **0.19 s** (`load` 16 ms, `frontend` 43 ms, `codegen` 30 ms, `object` 27 ms, `link` 90 ms) | `mod 99/1`, `obj 78/1`; `MS_CACHE=verify` passed |
+| 100-file project Debug | 1-file body edit (`m50.ms`) | **0.15 s** (`load` 20 ms, `frontend` 42 ms, `codegen` 10 ms, `object` 13 ms, `link` 81 ms) | `mod 99/1`, `obj 108/1`; `MS_CACHE=verify` passed |
+| 300-file project Release | Cold | 5.08 s (`load` 94 ms, `frontend` 165 ms, `codegen` 142 ms, `object` 4,674 ms, `link` 96 ms) | `mod 0/300`, `obj 0/306` |
+| 300-file project Release | Warm `.mslink` | **0.18 s** (`load` 34 ms, `link-cache` 40 ms, `link` 101 ms) | `mod 300/0`, `link cache: hit (306 objs)` |
+| 300-file project Release | 1-file body edit (`m150.ms`) | **0.32 s** (`load` 38 ms, `frontend` 108 ms, `codegen` 74 ms, `object` 32 ms, `link` 100 ms) | `mod 299/1`, `obj 305/1`; `MS_CACHE=verify` passed |
+
+Probing `.ms-cache/obj/` with canonical MIR keys before emitting LLVM IR skips IR generation for every unchanged worker CGU and `__ms_common`, cutting 1-file Release body edits on a 300-file project to **0.32 s** (16.1× faster than cold, 305/306 `.o` hits, `MS_CACHE=verify` 100% byte-identical) while emitting cold misses in parallel across cores. Splitting `emit_inst` into five focused category helpers also dropped its stack-check frame estimate from 422 KiB to well under `MS_STACK_SLOT` (512 KiB) so worker `Promise` tasks run without stack overflow.
+
 ## 2026-12-06, Stage 4a (`ms1` pass speedups #8337/#8340/#8341 + `.mslink` program link manifest)
 
 2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `8905ae82`, self-hosted `ms1` (Release binary). Warm `.mslink` numbers are medians of 5 runs:
