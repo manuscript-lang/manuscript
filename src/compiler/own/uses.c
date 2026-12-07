@@ -256,6 +256,24 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
   pass->facts->uses[expr->id] = MS_USE_MOVE;
 }
 
+/* Whether every arm of the `if` or `match` yields a parameter the callable does not own, so the binding of the result
+ * views whichever one it picks instead of taking it: a borrowed parameter has no owner here to move out of. */
+static bool arms_view_borrowed_params(const Uses *pass, const MsExpr *expr) {
+  bool yields = false;
+  for (uint32_t at = 0; at < expr->u.match.arms.len; at++) {
+    const MsExpr *value = expr->u.match.arms.ptr[at]->value;
+    if (value == NULL) {
+      continue;
+    }
+    const MsRef *ref = value->kind == MS_E_NAME ? ms_facts_ref(pass->facts, value->id) : NULL;
+    if (ref == NULL || ref->kind != MS_REF_PARAM || (ref->local < 64 && (pass->moving >> ref->local & UINT64_C(1)) != 0)) {
+      return false;
+    }
+    yields = true;
+  }
+  return yields;
+}
+
 static bool is_clone(const Uses *pass, const MsExpr *call) {
   const MsExpr *callee = call->u.call.callee;
   return call->u.call.args.len == 0 && callee->kind == MS_E_MEMBER &&
@@ -455,7 +473,11 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     mark_move(pass, stmt->u.bind.value);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME &&
              (stmt->u.bind.value->kind == MS_E_MATCH || (stmt->u.bind.value->kind == MS_E_BINARY && stmt->u.bind.value->op == MS_B_OR))) {
-    mark_move(pass, stmt->u.bind.value); /* `x := if c: a else: b` owns the arm it picks; `y := x or d` the payload of `x` */
+    /* `x := if c: a else: b` owns the arm it picks; `y := x or d` the payload of `x`. Arms that are all parameters the
+     * callable only borrows are viewed instead: there is nothing to take. */
+    if (stmt->u.bind.value->kind != MS_E_MATCH || !arms_view_borrowed_params(pass, stmt->u.bind.value)) {
+      mark_move(pass, stmt->u.bind.value);
+    }
   } else if (stmt->kind == MS_S_ASSIGN && !stmt->u.assign.has_compound) {
     const MsRef *target = stmt->u.assign.member_target ? NULL : ms_facts_ref(pass->facts, stmt->id);
     pass->assigned = target != NULL && target->kind == MS_REF_LOCAL ? target->local : UINT32_MAX;
