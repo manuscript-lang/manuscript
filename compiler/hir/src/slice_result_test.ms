@@ -70,16 +70,16 @@ fn has_normalized_slice_block(hir HirModule) Bool {
 
 		ex := hir.a[i].to_int()
 		cnt := hir.b[i].to_int()
-		if cnt != 7 {
+		if cnt != 9 {
 			continue
 		}
 
-		d_st := hir.extra[ex + 1].to_int()
-		d_en := hir.extra[ex + 2].to_int()
-		d_len := hir.extra[ex + 3].to_int()
-		norm_st := hir.extra[ex + 4]
-		norm_en := hir.extra[ex + 5]
-		res_if := hir.extra[ex + 6].to_int()
+		d_st := hir.extra[ex + 3].to_int()
+		d_en := hir.extra[ex + 4].to_int()
+		d_len := hir.extra[ex + 5].to_int()
+		norm_st := hir.extra[ex + 6]
+		norm_en := hir.extra[ex + 7]
+		res_if := hir.extra[ex + 8].to_int()
 		if (
 			hir.tags[d_st] != HK_LOCAL_DEF
 			or hir.tags[d_en] != HK_LOCAL_DEF
@@ -115,7 +115,7 @@ fn has_normalized_slice_block(hir HirModule) Bool {
 
 test "emit_slice_result normalizes negative bounds for List.slice" {
 	src := """
-		fn f(values List[Int]) List[Int]! {
+		fn f(hold values List[Int]) List[Int]! {
 			return values.slice(-2, 6)
 		}
 	"""
@@ -126,7 +126,7 @@ test "emit_slice_result normalizes negative bounds for List.slice" {
 
 test "emit_slice_result normalizes negative bounds for Bytes.slice" {
 	src := """
-		fn f(buf Bytes) Bytes! {
+		fn f(hold buf Bytes) Bytes! {
 			return buf.slice(-2, -1)
 		}
 	"""
