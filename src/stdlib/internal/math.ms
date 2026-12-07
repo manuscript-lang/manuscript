@@ -28,21 +28,21 @@ export extern fn msstd_math_ldexp(fraction Float, exponent Int) Float
 
 export extern fn msstd_math_modf(value Float) FloatParts
 
-export extern fn msstd_math_ieee_remainder(left, right Float) Float
+export extern fn msstd_math_ieee_remainder(left, right Float) Float from "remainder"
 
 export extern fn msstd_bigint_inverse_mod(value, modulus BigInt) BigInt?
 
-export extern fn msstd_math_exp2(value Float) Float
+export extern fn msstd_math_exp2(value Float) Float from "exp2"
 
-export extern fn msstd_math_round_to_even(value Float) Float
+export extern fn msstd_math_round_to_even(value Float) Float from "rint"
 
-export extern fn msstd_math_copy_sign(value, sign Float) Float
+export extern fn msstd_math_copy_sign(value, sign Float) Float from "copysign"
 
 export extern fn msstd_math_sign_bit(value Float) Bool
 
-export extern fn msstd_math_next_after(value, toward Float) Float
+export extern fn msstd_math_next_after(value, toward Float) Float from "nextafter"
 
-export extern fn msstd_math_fma(left, right, addend Float) Float
+export extern fn msstd_math_fma(left, right, addend Float) Float from "fma"
 
 export extern fn msstd_bigint_gcd(value, other BigInt) BigInt
 
@@ -52,61 +52,61 @@ export extern fn msstd_bigint_sqrt(value BigInt) BigInt!
 
 export extern fn msstd_bigint_pow_mod(value, exponent, modulus BigInt) BigInt!
 
-export extern fn msstd_math_acos(value Float) Float
+export extern fn msstd_math_acos(value Float) Float from "acos"
 
-export extern fn msstd_math_asin(value Float) Float
+export extern fn msstd_math_asin(value Float) Float from "asin"
 
-export extern fn msstd_math_atan(value Float) Float
+export extern fn msstd_math_atan(value Float) Float from "atan"
 
-export extern fn msstd_math_atan2(y, x Float) Float
+export extern fn msstd_math_atan2(y, x Float) Float from "atan2"
 
 export extern fn msstd_math_ceil(value Float) Float
 
-export extern fn msstd_math_cos(value Float) Float
+export extern fn msstd_math_cos(value Float) Float from "cos"
 
-export extern fn msstd_math_cosh(value Float) Float
+export extern fn msstd_math_cosh(value Float) Float from "cosh"
 
-export extern fn msstd_math_exp(value Float) Float
+export extern fn msstd_math_exp(value Float) Float from "exp"
 
 export extern fn msstd_math_floor(value Float) Float
 
-export extern fn msstd_math_hypot(left, right Float) Float
+export extern fn msstd_math_hypot(left, right Float) Float from "hypot"
 
-export extern fn msstd_math_log(value Float) Float
+export extern fn msstd_math_log(value Float) Float from "log"
 
-export extern fn msstd_math_log10(value Float) Float
+export extern fn msstd_math_log10(value Float) Float from "log10"
 
-export extern fn msstd_math_log2(value Float) Float
+export extern fn msstd_math_log2(value Float) Float from "log2"
 
-export extern fn msstd_math_pow(base, exponent Float) Float
+export extern fn msstd_math_pow(base, exponent Float) Float from "pow"
 
-export extern fn msstd_math_remainder(left, right Float) Float
+export extern fn msstd_math_remainder(left, right Float) Float from "fmod"
 
 export extern fn msstd_math_round(value Float) Float
 
-export extern fn msstd_math_sin(value Float) Float
+export extern fn msstd_math_sin(value Float) Float from "sin"
 
-export extern fn msstd_math_sinh(value Float) Float
+export extern fn msstd_math_sinh(value Float) Float from "sinh"
 
 export extern fn msstd_math_sqrt(value Float) Float
 
-export extern fn msstd_math_tan(value Float) Float
+export extern fn msstd_math_tan(value Float) Float from "tan"
 
-export extern fn msstd_math_tanh(value Float) Float
+export extern fn msstd_math_tanh(value Float) Float from "tanh"
 
 export extern fn msstd_math_truncate(value Float) Float
 
-export extern fn msstd_math_acosh(value Float) Float
+export extern fn msstd_math_acosh(value Float) Float from "acosh"
 
-export extern fn msstd_math_asinh(value Float) Float
+export extern fn msstd_math_asinh(value Float) Float from "asinh"
 
-export extern fn msstd_math_atanh(value Float) Float
+export extern fn msstd_math_atanh(value Float) Float from "atanh"
 
-export extern fn msstd_math_cbrt(value Float) Float
+export extern fn msstd_math_cbrt(value Float) Float from "cbrt"
 
-export extern fn msstd_math_expm1(value Float) Float
+export extern fn msstd_math_expm1(value Float) Float from "expm1"
 
-export extern fn msstd_math_log1p(value Float) Float
+export extern fn msstd_math_log1p(value Float) Float from "log1p"
 
 export extern fn msstd_math_is_integer(value Float) Bool
 
