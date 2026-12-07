@@ -443,7 +443,8 @@ fn forever_loop(
 }
 
 fn is_promise(typed Typed, hir HirModule, id UInt32) Bool {
-	return is_promise_ty(type_id_of(typed, hir, id))
+	ty := type_id_of(typed, hir, id)
+	return is_promise_ty(ty) or typed.meta.promises.contains(ty)
 }
 
 // A promise dropped the moment it is made is cancelled: a statement of one, or
