@@ -2,6 +2,20 @@
 
 Script: `ms run bench/perf/tools/compile_time_incremental.ms` (generated project: 1,001 files, 122,957 lines, about 12,000 functions; each scenario edits one file, builds, restores it). 4 cores, Linux, one run per cell, so treat differences under 0.5 s as noise.
 
+## 2026-12-06, Stage 4b-2c (header-only `.msmod` v3 loading & parallel AST hydration on `.mslink` misses)
+
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `aebce48d`, self-hosted `ms1` (Release binary). Measured on 164k-line `compiler/cli/ms.toml` (325 modules, 298 Debug CGUs; 5 alternating warm-`.mslink` runs) and 100-/300-file synthetic projects:
+
+| Workload & mode | Scenario | `load` / `link-cache` (`MS_BUILD_TIMES=1`) | Notes |
+| --- | --- | --- | --- |
+| `compiler/cli/ms.toml` (164k lines, 325 modules) Debug | Before (Stage 4b-2b, full AST decode on warm `.mslink`, 5-run median) | `load` `311.4 ms` (`264.3, 294.1, 311.4, 359.9, 365.5`), pre-link `376.7 ms` | 2 vCPUs |
+| `compiler/cli/ms.toml` Debug | After (Stage 4b-2c, header-only `.msmod` v3, 5-run median) | **`load` `201.1 ms`** (`197.5, 200.1, 201.1, 211.0, 227.4`), pre-link **`260.3 ms`** | **35.4% faster `load`** (-110.3 ms), **30.9% faster pre-link** (-116.4 ms) |
+| `compiler/cli/ms.toml` Debug | 1-file body edit (`clean_command.ms`) | `load` `197.2 ms` + `hydrate` **`50.9 ms`** = **`248.1 ms`** (`obj 296/2`, `object 871 ms`) | Even on `.mslink` miss, `load + hydrate` beats prior `load` by 63 ms |
+| 100-file project Release / Debug | Warm `.mslink` | `load` **`14.6–22.5 ms`** (`link-cache 17.5–24.9 ms`, total ~0.13–0.17 s) | `hydrate 1.0 ms` on miss; `MS_CACHE=verify` passed Release & Debug |
+| 300-file project Release / Debug | Warm `.mslink` | `load` **`50.7–58.5 ms`** (`link-cache 61.0–66.5 ms`) | `hydrate 6.2 ms` on miss; `MS_CACHE=verify` passed Release & Debug |
+
+Prefixing `.msmod` v3 with a compact graph header (`has_diags`, verbatim `import_paths`, `intrinsic_specs`), checking magic+version before SHA-256, hoisting `native_intrinsic_modules()`, skipping AST decoding on warm `load_graph_for_build` hits, and hydrating deferred payloads in parallel via `decode_ast_verified` (zero second SHA-256) cuts warm `.mslink` `load` by **35.4%** on 164k lines and speeds up cold and 1-file edit loads as well. Verified with `ast_codec_test.ms` (5/5), `check_file_test.ms` (`deferred` 10-module parallel hydration + cycle detection), and `MS_CACHE=verify` on 100-/300-file Release and Debug builds.
+
 ## 2026-12-06, Stage 4b-2b (parallel `compiler/own`, lazy `parking_funcs`, and frozen closure facts)
 
 2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `33f0b60d`, self-hosted `ms1` (Release binary). Measured on the 164k-line self-hosted compiler (`compiler/cli/ms.toml`, 277 user / 334 total modules, 5 alternating warm-`.msmod` runs):

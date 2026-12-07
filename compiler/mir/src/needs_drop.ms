@@ -10,6 +10,7 @@ import (
 	MIR_TY_NULLABLE_BASE,
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_RESULT_BASE,
+	MIR_TY_SET_BASE,
 	MIR_TY_STRING,
 	MIR_TY_STRUCT_BASE,
 	MirModule,
@@ -225,6 +226,35 @@ export fn type_is_recursive(module MirModule, start_ty UInt32) Bool {
 		if seen.contains(cur) { continue }
 
 		seen.add(cur)
+		push_type_children(module, cur, work)
+	}
+
+	return false
+}
+
+// Whether dropping a value of `ty` can run code that is not this function's own: a
+// closure's captures, a promise, or an interface box (its glue calls the held value's
+// `close`) anywhere inside it. Any other drop only frees memory, so it cannot park or
+// fault.
+export fn drop_runs_user_code(module MirModule, ty UInt32) Bool {
+	var work = [ty]
+	var seen = Set[UInt32]()
+
+	while not work.is_empty() {
+		cur := work.pop() or 0
+		if seen.contains(cur) { continue }
+
+		seen.add(cur)
+		if cur >= MIR_TY_PROMISE_BASE and cur < MIR_TY_RESULT_BASE { return true }
+
+		// A set's elements are not listed beside the map tables; take the safe answer.
+		if cur >= MIR_TY_SET_BASE and cur < MIR_TY_PROMISE_BASE { return true }
+
+		if cur >= MIR_TY_STRUCT_BASE and cur < MIR_TY_ENUM_BASE {
+			si := (cur - MIR_TY_STRUCT_BASE).to_int()
+			if si >= module.structs.length() or module.structs[si].is_iface { return true }
+		}
+
 		push_type_children(module, cur, work)
 	}
 
