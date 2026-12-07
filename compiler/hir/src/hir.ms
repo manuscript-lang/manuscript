@@ -245,6 +245,9 @@ export type HirFunc {
 	param_defaults List[UInt32] = []
 	// A method written `fn move Type.name()`: it takes its receiver and ends it.
 	recv_move Bool = false
+	// The one check of a type-set method against its abstract `Self`, kept for its
+	// diagnostics: each member has its own copy, which is the one that is compiled.
+	abstract_self Bool = false
 	// Locals backed by a borrowed pointer slot (non-escaping closure var captures).
 	local_is_ptr List[Bool] = []
 	// Locals the compiler made for itself (a scrutinee, a loop counter, a return slot):
