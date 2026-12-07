@@ -253,7 +253,7 @@ static void resolve_all_bounds(Resolver *resolver, uint32_t module) {
   }
 }
 
-void ms_check_signatures(MsCheckProgram *program, uint32_t module) {
+void ms_check_aliases(MsCheckProgram *program, uint32_t module) {
   Resolver resolver;
   resolver_init(&resolver, program, module);
   /* Only the declare pass adds symbols, one module at a time, so a module's own are one range. */
@@ -263,6 +263,13 @@ void ms_check_signatures(MsCheckProgram *program, uint32_t module) {
       resolver_resolve_alias(&resolver, &program->symbols.ptr[id]);
     }
   }
+  resolver_free(&resolver);
+}
+
+void ms_check_signatures(MsCheckProgram *program, uint32_t module) {
+  Resolver resolver;
+  resolver_init(&resolver, program, module);
+  const MsSymbolId from = program->modules.ptr[module].symbols_from, to = program->modules.ptr[module].symbols_to;
   /* A default may name a type declared later, whose own default is not known yet: settle the defaults silently until
    * they stop changing, then resolve once more with reports. */
   const bool reporting = resolver.report;

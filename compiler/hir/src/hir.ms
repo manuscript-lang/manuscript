@@ -158,6 +158,9 @@ export type HirStruct {
 	field_names List[String]
 	field_types List[UInt32]
 	field_defaults List[UInt32] = []
+	// Defaults that read earlier fields (local 0 is the record, fields follow). Callers
+	// rebuild these from the declaration; only the shape's default hooks use them.
+	field_local_defaults List[UInt32] = []
 	// Fields declared with a `&` type: they look at a value instead of owning one.
 	field_borrows List[Bool] = []
 	// Fields stored as a pointer to a caller slot (closure env var captures).
@@ -249,6 +252,9 @@ export type HirFunc {
 	param_defaults List[UInt32] = []
 	// A method written `fn move Type.name()`: it takes its receiver and ends it.
 	recv_move Bool = false
+	// The one check of a type-set method against its abstract `Self`, kept for its
+	// diagnostics: each member has its own copy, which is the one that is compiled.
+	abstract_self Bool = false
 	// Locals backed by a borrowed pointer slot (non-escaping closure var captures).
 	local_is_ptr List[Bool] = []
 	// Locals the compiler made for itself (a scrutinee, a loop counter, a return slot):
@@ -290,6 +296,9 @@ export type HirFunc {
 	param_has_typevar List[Bool] = []
 	// True for abstract generic specializations retained for ownership checking.
 	is_abstract Bool = false
+	// The nodes made while its body was checked, `nodes_from` up to `nodes_to` (not
+	// included): its statements and the closes that end its scopes.
+	nodes_from, nodes_to UInt32 = 0
 }
 
 // The checked type of a module-level constant or of a type alias's target, by the
@@ -373,6 +382,12 @@ export type HirModule {
 	alias_types List[HirDeclType] = []
 	// Inline fault-trace scopes (default arguments and inlined stdlib methods).
 	inline_scopes List[HirInlineScope] = []
+	// The functions an interface box (`HK_IFACE_BOX`) makes callable through the
+	// interface, by the box node: the boxed type's methods.
+	iface_box_methods Map[UInt32, List[UInt32]] = Map[UInt32, List[UInt32]]()
+	// The first node of the nodes that make up a parameter default's value, by the id
+	// of the value's last node: the calls a call site that omits the argument makes.
+	default_first Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	// Checked HIR node id per AST node id for each user module (empty for stdlib).
 	ast_nodes List[List[UInt32]] = []
 	// Declared HIR function id per AST NK_FN_DECL node id for each module.

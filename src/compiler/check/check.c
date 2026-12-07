@@ -74,6 +74,11 @@ static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *
   }
   for (uint32_t index = 0; index < program->modules.len; index++) {
     if (!ms_check_is_user_module(program, index)) {
+      ms_check_aliases(program, index);
+    }
+  }
+  for (uint32_t index = 0; index < program->modules.len; index++) {
+    if (!ms_check_is_user_module(program, index)) {
       ms_check_signatures(program, index);
     }
   }
@@ -90,6 +95,7 @@ static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *
     ms_check_report_imports(program, index, graph->modules[index].source);
     program->stage = MS_STAGE_DECLARATIONS;
     ms_check_type_variables(program, index);
+    ms_check_aliases(program, index);
     ms_check_signatures(program, index);
     ms_check_methods(program, index);
     ms_check_constants(program, index);

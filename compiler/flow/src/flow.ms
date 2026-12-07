@@ -639,6 +639,31 @@ fn var Builder.borrows_fresh(id UInt32) Bool {
 	return false
 }
 
+// Whether `place` is a loop item of a temporary list or a part of one: a view whose
+// storage the list drops at loop exit, so a take of it must be handed a copy.
+fn Builder.is_temp_item_part(place UInt32) Bool {
+	return self.temp_items.contains(self.flow.places.root(place))
+}
+
+// Whether the call to `callee` with the arguments at `ex` hands back a borrow of a
+// fresh
+// temporary: with `hold` parameters only those lend the result, otherwise the first
+// argument that is not copied does.
+fn var Builder.borrows_fresh_lender(callee, ex Int) Bool {
+	modes := self.hir.funcs[callee].param_modes.clone()
+	has_hold := modes.any(m => m == 2)
+
+	for i in 0..self.hir.extra[ex].to_int() {
+		arg := self.hir.extra[ex + 1 + i]
+		if self.copies(self.hir.ty(arg)) { continue }
+		if has_hold and not (i < modes.length() and modes[i] == 2) { continue }
+
+		return self.borrows_fresh(arg)
+	}
+
+	return false
+}
+
 // Whether `id` yields a fresh owned struct value whose individual fields can be moved
 // out without violating a direct `close` method on the struct itself.
 fn var Builder.fresh_struct(id UInt32) Bool {
@@ -709,6 +734,16 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 			FE_READ
 		}
 		self.emit(kind, place, if kind == FE_MUTATE { self.at } else { id })
+
+		// An item of a temporary list stays in the list, which drops it at loop exit:
+		// whoever takes it is handed a copy.
+		if (
+			takes
+			and self.hir.tag(id) == HK_LOCAL_GET
+			and self.is_temp_item_part(place)
+		) {
+			self.emit(FE_COPY, NO_PLACE, id)
+		}
 
 		// A name that holds a closure hands the captures on with it.
 		held := self.closure_of.get(place) or HIR_NONE
@@ -809,12 +844,20 @@ fn var Builder.loop_over(
 
 	if item >= 0 and not self.flow.copies[item] {
 		if source != NO_PLACE {
+			// The items of a loop item of a temporary list are views of that list too:
+			// the list's drop frees them, whichever loop is the last use of the item.
+			of_temp := self.is_temp_item_part(source)
 			self.emit_view(
-				if always_view { FE_LOOK } else { FE_BIND },
+				if always_view or of_temp { FE_LOOK } else { FE_BIND },
 				source,
 				node,
 				item.to_uint32() or 0,
 			)
+
+			if of_temp {
+				self.temp_items.add(item.to_uint32() or 0)
+				self.flow.temp_items.add(item.to_uint32() or 0)
+			}
 		} else {
 			self.temp_items.add(item.to_uint32() or 0)
 			self.flow.temp_items.add(item.to_uint32() or 0)
@@ -1234,7 +1277,8 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		place := self.place_of(rhs)
 		if (
 			place != NO_PLACE
-			and self.temp_items.contains(self.flow.places.root(place))
+			and self.hir.tag(rhs) != HK_LOCAL_GET
+			and self.is_temp_item_part(place)
 			and not self.ctx.cloned[rhs.to_int()]
 			and not self.copies(self.hir.ty(rhs))
 		) {
@@ -1409,14 +1453,8 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			and not self.copies(self.hir.ty(id))
 			and self.lent_arg(id) < 0
 		) {
-			for i in 0..self.hir.extra[ex].to_int() {
-				arg := self.hir.extra[ex + 1 + i]
-				if self.copies(
-					self.hir.ty(arg)
-				) { continue }
-
-				if self.borrows_fresh(arg) { self.emit(FE_COPY, NO_PLACE, id) }
-				break
+			if self.borrows_fresh_lender(callee, ex) {
+				self.emit(FE_COPY, NO_PLACE, id)
 			}
 		}
 

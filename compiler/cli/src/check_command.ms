@@ -21,24 +21,26 @@ import (
 
 	CheckedInput,
 	check_file_report,
-	check_file_report_std,
+	check_file_report_shown,
 	check_input,
 	render_input from "./check_file.ms",
+	select_check_inputs from "./check_selection.ms",
 	known from "./flags.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
-	FixRun, apply_fixes, lint_checked, lint_run from "./lint_command.ms",
+	FixRun, apply_fixes, lint_checked, lint_run, lint_syntax from "./lint_command.ms",
 	CheckDocument,
 	EachDocument,
 	EachResult,
 	StepDocument,
 	nested from "./report_json.ms",
+	nested_projects_hint from "@project/discover.ms",
 	fmt_document from "@tooling/fmt_report.ms",
 	render from "@tooling/json_document.ms",
 )
 
 type CheckOptions {
 	only String
-	json, with_text, each, std, fix, deny_warnings Bool
+	json, with_text, each, std, fix, syntax, deny_warnings Bool
 	test Bool
 	targets List[String]
 }
@@ -189,12 +191,10 @@ fn run_all(target String, json, with_test, deny Bool) Int! {
 
 // `--each`: every input as its own result, from one run.
 fn run_each(options CheckOptions, targets List[String]) Int! {
-	var code = 0
 	var results = List[EachResult]()
 
 	for target in targets {
 		report := check_file_report(target, true, true)
-		if report.code != 0 { code = report.code }
 		results.append(
 			EachResult(
 				target.clone(),
@@ -205,13 +205,13 @@ fn run_each(options CheckOptions, targets List[String]) Int! {
 		)
 	}
 
-	say(render(EachDocument(results)))
-	return ok(code)
+	print(render(EachDocument(results)))
+	return ok(0)
 }
 
 // `--only lint`: lint after a clean check, with `--fix` rounds until no fix applies.
-fn run_lint(options CheckOptions, targets List[String]) Int! {
-	var found = lint_run(targets, options.json, options.deny_warnings)
+fn run_lint(options CheckOptions, targets List[String], relative Bool) Int! {
+	var found = lint_run(targets, options.json, options.deny_warnings, relative)
 	var fixed = FixRun(0)
 	var history = Map[String, List[String]]()
 
@@ -220,7 +220,7 @@ fn run_lint(options CheckOptions, targets List[String]) Int! {
 			if found.fixes.is_empty() { break }
 			if apply_fixes(found.fixes.clone(), fixed, history) == 0 { break }
 
-			found = lint_run(targets, options.json, options.deny_warnings)
+			found = lint_run(targets, options.json, options.deny_warnings, relative)
 		}
 	}
 
@@ -248,7 +248,17 @@ fn run_lint(options CheckOptions, targets List[String]) Int! {
 	return ok(code)
 }
 
+// `--only lint --syntax`: the parse-only rules over the targets as given.
+fn run_syntax(options CheckOptions, targets List[String]) Int! {
+	found := lint_syntax(targets, options.json, options.deny_warnings)
+	if options.json { print(found.document.clone()) }
+	void stderr().write(found.err.clone()).get()
+	return ok(found.code)
+}
+
 fn run_only(options CheckOptions, targets List[String]) Int! {
+	if options.syntax { return run_syntax(options, targets) }
+
 	if options.each {
 		if (options.only != "types" or not (options.json and options.with_text)) {
 			say(
@@ -260,15 +270,35 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 		return run_each(options, targets)
 	}
 
-	if options.only == "lint" { return run_lint(options, targets) }
-
+	selection := select_check_inputs(targets)
 	var code = 0
 
-	for target in targets {
+	for problem in selection.problems {
+		code = 1
+		void stderr().write(f"{problem}\n").get()
+	}
+
+	if selection.inputs.is_empty() and selection.problems.is_empty() {
+		hint := if targets.length() == 1 { nested_projects_hint(targets[0]) } else { "" }
+		say(
+			f"ms check --only {options.only}: no .ms files found in {targets.join(", ")}{hint}"
+		)
+		return ok(1)
+	}
+
+	if options.only == "lint" {
+		lint_code := run_lint(options, selection.inputs, selection.collection)?
+		return ok(if code != 0 { code } else { lint_code })
+	}
+
+	cwd := working_directory().get_or("")
+	shown_from := if selection.collection { cwd } else { "" }
+
+	for target in selection.inputs {
 		if options.only == "fmt" {
 			outcomes := fmt_outcomes([target.clone()], true, false)?
 			if options.json {
-				void stdout().write(render(fmt_document(outcomes))).get()
+				print(render(fmt_document(outcomes)))
 			}
 
 			for outcome in outcomes {
@@ -281,11 +311,12 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 			continue
 		}
 
-		report := check_file_report_std(
+		report := check_file_report_shown(
 			target,
 			options.json,
 			options.with_text,
 			options.std,
+			shown_from,
 		)
 
 		if options.json {
@@ -337,6 +368,11 @@ fn check_flags() List[Flag] {
 			help: "With --only lint, apply the fixes the checker and lint rules offer",
 		),
 		Flag(
+			"syntax",
+			FlagKind.Bool,
+			help: "With --only lint, run only the rules that need a parse, on each file and the code fences of a .md file",
+		),
+		Flag(
 			"deny-warnings",
 			FlagKind.Bool,
 			help: "Treat lint warnings as errors (CI)",
@@ -362,7 +398,7 @@ fn step_of(only String) Command {
 		)
 	}
 	if only == "lint" {
-		return step_command("lint", ["json", "each", "fix", "deny-warnings"])
+		return step_command("lint", ["json", "each", "fix", "syntax", "deny-warnings"])
 	}
 	if only == "fmt" { return step_command("fmt", ["json", "deny-warnings"]) }
 
@@ -381,6 +417,7 @@ fn given_flags(options CheckOptions) List[String] {
 	if options.each {
 		given.append("each")
 	}
+	if options.syntax { given.append("syntax") }
 	if options.with_text {
 		given.append("with-text")
 	}
@@ -398,6 +435,9 @@ fn needs_hint(flag String) String {
 // The usage error for a flag the chosen step does not take, as the C `ms check` words
 // it.
 fn refusal(only, flag String) String {
+	if flag == "syntax" {
+		return "--syntax needs --only lint; use ms check <file> --only lint --syntax"
+	}
 	if only.is_empty() {
 		return f"unknown option --{flag} for ms check; run 'ms help check'"
 	}
@@ -429,6 +469,9 @@ fn flag_problem(options CheckOptions) String? {
 	}
 	if options.with_text and not options.json {
 		return "ms check: --with-text requires --json"
+	}
+	if options.syntax and (options.fix or options.each) {
+		return "--syntax cannot be combined with --fix or --watch; use ms check <file> --only lint --syntax"
 	}
 
 	return null

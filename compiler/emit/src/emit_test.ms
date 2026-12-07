@@ -23,6 +23,8 @@ import (
 	MOP_BIT_ROTL,
 	MOP_BIT_SHL,
 	MOP_BIT_XOR,
+	MOP_BLOCK_PARAM,
+	MOP_BRIF,
 	MOP_CALL,
 	MOP_CLOSURE,
 	MOP_DROP,
@@ -31,6 +33,7 @@ import (
 	MOP_ICONST,
 	MOP_IFACE_BOX,
 	MOP_IFACE_IS,
+	MOP_JMP,
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_GET,
 	MOP_LIST_NEW_CAP,
@@ -52,6 +55,7 @@ import (
 	MOP_STR_SCALAR_AT,
 	MOP_STR_SPLIT,
 	MOP_STR_SPLIT_FRAME,
+	MOP_UNWINDING,
 	MOP_WRAP_MUL,
 	MirEnum,
 	MirModule,
@@ -1229,4 +1233,39 @@ test "emit_llvm_ir indexes boxed vtables across many MOP_IFACE_IS checks" {
 	)
 	expect_true(ir.contains(f", @.vtable.{a_ty}.0"))?
 	expect_true(ir.contains(" = add i1 false, false"))?
+}
+
+test "a faulting list read that branches to the leaving exit names the block it leaves from" {
+	// The exit takes a block parameter, so the fault path is an edge its phi must list.
+	var f = mir_func_new("read_or_leave", true, 1, [MIR_TY_LIST_BASE], MIR_TY_INT)
+	sp := f.spans[0].clone()
+	entry := f.new_block()
+	head := f.new_block()
+	leave := f.new_block()
+	done := f.new_block()
+	zero := f.emit(entry, MOP_ICONST, MIR_TY_INT, f.add_int(0), 0, sp.clone())
+	f.terminate(entry, MOP_JMP, head, 0, sp.clone())
+	f.set_edge_args(f.blocks[entry.to_int()].term, 0, [zero])
+
+	i := f.emit(head, MOP_BLOCK_PARAM, MIR_TY_INT, 0, 0, sp.clone())
+	xs := f.emit(head, MOP_LOCAL_LOAD, MIR_TY_LIST_BASE, 0, 0, sp.clone())
+	got := f.emit(head, MOP_LIST_GET, MIR_TY_INT, xs, i, sp.clone())
+	fault := f.emit(head, MOP_UNWINDING, MIR_TY_BOOL, 0, 0, sp.clone())
+	ex := f.push_extra(leave)
+	void f.push_extra(done)
+	f.terminate(head, MOP_BRIF, fault, ex, sp.clone())
+	f.set_edge_args(f.blocks[head.to_int()].term, 0, [i])
+
+	q := f.emit(leave, MOP_BLOCK_PARAM, MIR_TY_INT, 0, 0, sp.clone())
+	f.blocks[leave.to_int()].leaves = true
+	f.terminate(leave, MOP_RET, q, 0, sp.clone())
+	f.terminate(done, MOP_RET, got, 0, sp)
+
+	ir := emit_llvm_ir(
+		MirModule(funcs: [f], uses_runtime: true, list_elems: [MIR_TY_INT])
+	)
+	phis := ir.lines().filter(
+		ln => (ln.contains("= phi i64 [ %v") and ln.contains(", %trap"))
+	)
+	expect_true(phis.length() == 1)?
 }

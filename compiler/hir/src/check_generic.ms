@@ -352,6 +352,7 @@ export fn specialise_unused_generics(var cx Checker, mi Int) List[UInt32] {
 		if body_node == AST_NONE { continue }
 
 		cx.hir.funcs.append(cx.hir.funcs[fid].clone())
+		cx.hir.funcs[cx.hir.funcs.length() - 1].abstract_self = true
 		cx.body_nodes.append(body_node)
 		cx.body_mod_ids.append(mi)
 		cx.fn_decl_nodes.append(decl)

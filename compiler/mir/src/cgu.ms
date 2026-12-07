@@ -203,7 +203,8 @@ fn strip_generic_marks(text String) String {
 	return kept.join("__")
 }
 
-// Strips compiler counters (`.spec<N>`, `__lam_<N>`, `__bm_<N>`, `__idrop_<N>`, etc.)
+// Strips compiler counters (`.spec<N>`, `__lam_<N>`, `__bm_<N>`, `__idrop_<N>`,
+// `__ms_test_<N>` (the count of functions before it), etc.)
 // from a function name while preserving its semantic stem.
 fn strip_fn_counters(name String) String {
 	if name.starts_with("__fnref_") {
@@ -212,7 +213,8 @@ fn strip_fn_counters(name String) String {
 
 	for prefix in [
 		"__lam_", "__bm_", "__idrop_", "__icopy_", "__ibcopy_", "__itext_",
-		"__iface_drop_", "__iface_copy_", "__env_drop_", "__env_clone_", "__iface_bi_"
+		"__iface_drop_", "__iface_copy_", "__env_drop_", "__env_clone_", "__iface_bi_",
+		"__ms_test_"
 	] {
 		if name.starts_with(
 			prefix

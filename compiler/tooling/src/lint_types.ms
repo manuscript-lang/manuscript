@@ -15,6 +15,8 @@ export type TypeMeta {
 	cases Map[String, List[String]] = Map[String, List[String]]()
 	payloads Map[String, List[List[String]]] = Map[String, List[List[String]]]()
 	type_names Set[String] = Set[String]()
+	// The struct types that are promises: `Promise[T]` is a standard-library struct.
+	promises Set[UInt32] = Set[UInt32]()
 	// The type names (without type arguments) that a `move` method `close() T!` ends
 	// and that also have a `flush() T!` or `commit() T!`: the method each needs before
 	// it ends.
@@ -88,9 +90,16 @@ export fn type_meta(hir HirModule) TypeMeta {
 	var cases = Map[String, List[String]]()
 	var payloads = Map[String, List[List[String]]]()
 	var type_names = Set[String]()
+	var promises = Set[UInt32]()
 	var unflushed = unflushed_methods(hir)
+
 	for sid in 0..hir.structs.length() {
-		type_names.add(type_show(hir, TY_STRUCT_BASE + (sid.to_uint32() or 0)))
+		ty := TY_STRUCT_BASE + (sid.to_uint32() or 0)
+		shown := type_show(hir, ty)
+		type_names.add(shown.clone())
+		if shown.starts_with(
+			"Promise["
+		) { promises.add(ty) }
 	}
 
 	for eid in 0..hir.enums.length() {
@@ -107,6 +116,7 @@ export fn type_meta(hir HirModule) TypeMeta {
 		cases: cases,
 		payloads: payloads,
 		type_names: type_names,
+		promises: promises,
 		unflushed: unflushed,
 	)
 }

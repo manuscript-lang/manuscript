@@ -48,6 +48,7 @@ import (
 	MOP_RES_UNWRAP_ERR,
 	MOP_RES_UNWRAP_OK,
 	MOP_RET,
+	MOP_UNWINDING,
 	MirFunc,
 	MirModule,
 	is_boxed_opt,
@@ -669,8 +670,33 @@ fn emit_close_and_drop_val(
 				}
 
 				if not st.close_moves_self {
-					after := f.emit(bb, MOP_LOCAL_LOAD, ty, cloc, 0, sp.clone())
-					bb = emit_drop_unclosed(module, f, bb, ty, after, sp.clone())
+					// A synthesized `__struct_close_*` borrows the struct, yet when it
+					// faults its unwind exit closes the rest and frees the containers
+					// it reached: dropping them again here would free them twice.
+					faulted_closes := st.close_fn.starts_with("__struct_close_")
+					drop_bb := if faulted_closes { f.new_block() } else { bb }
+					done_bb := if faulted_closes { f.new_block() } else { bb }
+
+					if faulted_closes {
+						set := f.emit(bb, MOP_UNWINDING, MIR_TY_BOOL, 0, 0, sp.clone())
+						dex := f.push_extra(done_bb)
+						_de := f.push_extra(drop_bb)
+						f.terminate(bb, MOP_BRIF, set, dex, sp.clone())
+					}
+
+					after := f.emit(drop_bb, MOP_LOCAL_LOAD, ty, cloc, 0, sp.clone())
+					drop_end := emit_drop_unclosed(
+						module,
+						f,
+						drop_bb,
+						ty,
+						after,
+						sp.clone(),
+					)
+					if faulted_closes {
+						f.terminate(drop_end, MOP_JMP, done_bb, 0, sp.clone())
+					}
+					bb = if faulted_closes { done_bb } else { drop_end }
 				}
 			}
 

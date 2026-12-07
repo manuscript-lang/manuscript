@@ -48,6 +48,7 @@ import (
 	MirScope,
 	edge_args_of,
 	is_iface_thunk,
+	kill_inst,
 	mir_func_new,
 	mir_scope_of from "@mir/mir.ms",
 	span_none from "@syntax/span.ms",
@@ -592,7 +593,7 @@ fn inline_call_at(
 		void caller.blocks[blk_idx].insts.pop()
 	}
 	caller.blocks[blk_idx].term = MIR_NONE
-	caller.ops[ci] = 0
+	kill_inst(caller, ci)
 
 	// The call is followed by its unwinding test: a callee exit that leaves with the
 	// byte set goes to that test's leave block, as the test would send it.

@@ -30,6 +30,7 @@ import (
 	MOP_FABS,
 	MOP_FCEIL,
 	MOP_FFLOOR,
+	MOP_FIELD_GET,
 	MOP_FSQRT,
 	MOP_FTRUNC,
 	MOP_ICONST,
@@ -95,6 +96,7 @@ fn op_name(op UInt8) String {
 	if op == MOP_FFLOOR { return "ffloor" }
 	if op == MOP_FCEIL { return "fceil" }
 	if op == MOP_FTRUNC { return "ftrunc" }
+	if op == MOP_FIELD_GET { return "field.get" }
 	if op == MOP_ADD { return "add" }
 	if op == MOP_SUB { return "sub" }
 	if op == MOP_MUL { return "mul" }
