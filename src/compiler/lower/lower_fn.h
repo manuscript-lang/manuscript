@@ -550,6 +550,7 @@ bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *ou
 /* A native declared `@op=<name>` as the few MIR instructions it stands for (lower_scalar_ops.c); false, with nothing
  * emitted, when the operands are not the types the operation takes. */
 bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
+bool fn_inline_scalar_method(LowerFn *fn, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
 bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret,
                     MirValue *out);
 /* A call of a function the standard library declares without a body: the runtime function `msrt_<name>`. */

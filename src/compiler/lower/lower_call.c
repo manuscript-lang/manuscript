@@ -316,7 +316,8 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret,
     mir_params[index] = (MirParam){fn_type(fn, params[index].ty), (uint8_t)((params[index].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
   const MsName name = mir_name(fn->cx->module, ms_names_span(fn->cx->program->names, symbol->name));
-  const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
+  const MsSpan sym_name = ms_names_span(&fn->cx->module->names, name);
+  const MsNativeSig *sig = ms_native_sig_find(sym_name);
   const MirExtern def = {.name = name,
                          .params = mir_params,
                          .nparams = count,
@@ -324,10 +325,8 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret,
                          .variadic = variadic,
                          .nfixed = variadic ? (uint32_t)ms_ty_param_count(types, symbol->ty) : count,
                          .role = (uint8_t)(sig != NULL && sig->keeps ? MR_KEEPS_SLOT : MR_NONE),
-                         .c_abi = ms_check_is_user_module(fn->cx->program, symbol->module) ||
-                                  ms_span_is_text(ms_names_span(fn->cx->program->names,
-                                                                fn->cx->program->modules.ptr[symbol->module].id),
-                                                  "@std/c.ms")};
+                         .c_abi = !ms_span_starts_with_text(sym_name, "msrt_") &&
+                                  !ms_span_starts_with_text(sym_name, "msstd_")};
   return mir_extern_intern(fn->cx->module, &def);
 }
 
@@ -508,7 +507,7 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
     const MirValue slot = fn_emit(fn, MOP_Slot, NULL, 0, of_type, MIR_PTR);
     MirValue wanted[2] = {values, slot};
     const MirTyData *list = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, values));
-    const char *native = list->kind == MK_LIST && list->elem == MIR_UINT8 ? "msrt_bytes_from_values" : "msrt_bytes_from_ints";
+    const char *native = list->kind == MK_LIST && list->elem == MIR_UINT8 ? "msrt_bytes_copy" : "msrt_bytes_from_ints";
     (void)fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text(native)), wanted, 2, MIR_VOID);
     return fn_emit(fn, MOP_Take, &slot, 1, of_type, ty);
   }

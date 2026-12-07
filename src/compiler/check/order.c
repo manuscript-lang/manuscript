@@ -1,5 +1,5 @@
 /* compiler/check/order.c: the order diagnostics are listed in (see order.h). */
-#include "compiler/check/order.h"
+#include "compiler/check/check_internal.h"
 
 #include "base/sort.h"
 

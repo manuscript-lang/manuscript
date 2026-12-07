@@ -1,5 +1,5 @@
 /* compiler/own/places.c: places, a binding and a path of projections below it. */
-#include "compiler/own/places.h"
+#include "compiler/own/own_internal.h"
 
 MsPlace ms_place_local(uint32_t root) {
   return (MsPlace){.root = root};

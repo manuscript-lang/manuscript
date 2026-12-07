@@ -1,5 +1,5 @@
 /* compiler/check/facts.c: building and reading a module's facts (see facts.h and facts_build.h). */
-#include "compiler/check/facts_build.h"
+#include "compiler/check/check_internal.h"
 
 #include "base/sort.h"
 

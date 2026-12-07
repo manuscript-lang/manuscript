@@ -1,7 +1,7 @@
 /* compiler/check/match.c: `match` expressions: arm patterns bind a case's payload; the result is the first
  * typed arm value (or the expected type). */
 #include "compiler/check/body.h"
-#include "compiler/check/suggest.h"
+#include "compiler/check/check_internal.h"
 
 /* The case an arm path names (`Case` or `Type.Case`) in the scrutinee's enum. */
 static const MsTyCase *arm_case(Body *body, const MsExpr *path, MsTy scrutinee, uint32_t *index) {
@@ -73,9 +73,7 @@ static void arm_report(Body *body, const MsArm *arm, MsCheckPhase phase, MsStrBu
 }
 
 static void arm_message(Body *body, const MsArm *arm, MsCheckPhase phase, const char *text) {
-  MsStrBuild build = ms_strbuild_new();
-  ms_strbuild_append_text(&build, text);
-  arm_report(body, arm, phase, build);
+  ms_check_reportf(body->program, body->module, arm->pos, phase, "%s", text);
 }
 
 static MsName path_name(const MsExpr *path) {
@@ -120,34 +118,24 @@ static void report_unknown_arm(Body *body, const MsArm *arm, MsName name, MsTy s
     ms_span_list_push(&names, ms_names_span(program->names, def->cases.ptr[index].name));
   }
   const MsSpan text = ms_names_span(program->names, name);
+  const MsName owner_name = ms_ty_row(&program->types, scrutinee)->name;
   MsStrBuild out = ms_strbuild_new();
   const bool upper = text.len != 0 && text.ptr[0] >= 'A' && text.ptr[0] <= 'Z';
   if (arm->bare) {
-    ms_strbuild_append_text(&out, "'");
-    ms_strbuild_append(&out, ms_names_span(program->names, arm->bindings.ptr[0].name));
-    ms_strbuild_append_text(&out, "' is not a case of ");
-    ms_strbuild_append(&out, ms_names_span(program->names, ms_ty_row(&program->types, scrutinee)->name)); /* the type's own name, as the oracle writes it */
-    ms_strbuild_append_text(&out, "; a lone lowercase name binds a nullable's payload, but this is not a nullable; use "
-                                  "'_' for a catch-all arm, or one of the cases: ");
+    ms_check_appendf(program, &out,
+                     "'%N' is not a case of %N; a lone lowercase name binds a nullable's payload, but this is not a nullable; use '_' for a catch-all arm, or one of the cases: ",
+                     arm->bindings.ptr[0].name, owner_name);
     ms_suggest_list(&out, &names, 12);
   } else if (text.len == 0) {
-    ms_strbuild_append_text(&out, "a literal pattern cannot match ");
-    ms_strbuild_append(&out, ms_names_span(program->names, ms_ty_row(&program->types, scrutinee)->name)); /* the type's own name, as the oracle writes it */
-    ms_strbuild_append_text(&out, "; literals match only Int, String or Bool, so match one of the cases: ");
+    ms_check_appendf(program, &out, "a literal pattern cannot match %N; literals match only Int, String or Bool, so match one of the cases: ",
+                     owner_name);
     ms_suggest_list(&out, &names, 12);
   } else if (arm->bindings.len == 0 && !upper) {
-    ms_strbuild_append_text(&out, "'");
-    ms_strbuild_append(&out, text);
-    ms_strbuild_append_text(&out, "' is not a case of ");
-    ms_strbuild_append(&out, ms_names_span(program->names, ms_ty_row(&program->types, scrutinee)->name)); /* the type's own name, as the oracle writes it */
-    ms_strbuild_append_text(&out, "; use '_' for a catch-all arm (it cannot bind a name); cases: ");
+    ms_check_appendf(program, &out, "'%S' is not a case of %N; use '_' for a catch-all arm (it cannot bind a name); cases: ",
+                     text, owner_name);
     ms_suggest_list(&out, &names, 12);
   } else {
-    ms_strbuild_append_text(&out, "unknown case ");
-    ms_strbuild_append(&out, text);
-    ms_strbuild_append_text(&out, " of ");
-    ms_strbuild_append(&out, ms_names_span(program->names, ms_ty_row(&program->types, scrutinee)->name)); /* the type's own name, as the oracle writes it */
-    ms_strbuild_append_text(&out, "; cases: ");
+    ms_check_appendf(program, &out, "unknown case %S of %N; cases: ", text, owner_name);
     ms_suggest_list(&out, &names, 12);
     (void)ms_suggest_did_you_mean(&out, text, &names);
   }
@@ -173,15 +161,11 @@ static void check_alternative_arm(Body *body, ArmState *state, const MsArm *arm)
     return;
   }
   if (arm->path != NULL && arm->path->kind == MS_E_MEMBER && !qualifier_matches(body, arm->path->u.member.left, state->scrutinee)) {
-    MsStrBuild out = ms_strbuild_new();
-    if (ms_ty_is(types, state->scrutinee, MS_BUILTIN_Nullable)) {
-      ms_strbuild_append_text(&out, "a nullable has no qualified cases; match its value with a bare name and its absence with null");
-    } else {
-      ms_strbuild_append_text(&out, "pattern belongs to a different alternative; qualify arms with the matched type, ");
-      ms_strbuild_append(&out, ms_names_span(program->names, ms_ty_row(types, state->scrutinee)->name));
-      ms_strbuild_append_text(&out, ".<case>");
-    }
-    arm_report(body, arm, MS_CHECK_TYPE, out);
+    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+                     ms_ty_is(types, state->scrutinee, MS_BUILTIN_Nullable)
+                         ? "a nullable has no qualified cases; match its value with a bare name and its absence with null"
+                         : "pattern belongs to a different alternative; qualify arms with the matched type, %N.<case>",
+                     ms_ty_row(types, state->scrutinee)->name);
   }
   uint32_t at = 0;
   const MsTyCase *kase = body_case_of(body, state->scrutinee, name, &at);
@@ -190,20 +174,14 @@ static void check_alternative_arm(Body *body, ArmState *state, const MsArm *arm)
     report_unknown_arm(body, arm, name, state->scrutinee);
   }
   if (state_seen(state, name) || state->wildcard) {
-    MsStrBuild out = ms_strbuild_new();
-    ms_strbuild_append_text(&out, "duplicate or unreachable case ");
-    ms_strbuild_append(&out, text);
-    ms_strbuild_append_text(&out, "; each case may be matched once and before any '_' arm");
-    arm_report(body, arm, MS_CHECK_TYPE, out);
+    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+                     "duplicate or unreachable case %S; each case may be matched once and before any '_' arm", text);
   }
   state_add(state, name);
   if (kase != NULL && kase->fields.len != bindings) {
-    MsStrBuild out = ms_strbuild_new();
-    ms_strbuild_append_text(&out, "case payload arity mismatch; ");
-    ms_strbuild_append(&out, text);
-    ms_strbuild_printf(&out, " has %zu payload fields, found %zu bindings (use _ to ignore one)", (size_t)kase->fields.len,
-                       bindings);
-    arm_report(body, arm, MS_CHECK_TYPE, out);
+    ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+                     "case payload arity mismatch; %S has %zu payload fields, found %zu bindings (use _ to ignore one)",
+                     text, (size_t)kase->fields.len, bindings);
   }
 }
 
@@ -264,20 +242,16 @@ static void check_literal_arm(Body *body, ArmState *state, const MsArm *arm) {
     if (key != MS_NAME_EMPTY) {
       (void)body_expr(body, arm->path, state->scrutinee);
       if (state_seen(state, key) || state->wildcard) {
-        MsStrBuild out = ms_strbuild_new();
-        ms_strbuild_append_text(&out, "duplicate or unreachable pattern ");
-        ms_strbuild_append(&out, ms_names_span(program->names, key));
-        ms_strbuild_append_text(&out, "; each value may be matched once and before any '_' arm");
-        arm_report(body, arm, MS_CHECK_TYPE, out);
+        ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+                         "duplicate or unreachable pattern %N; each value may be matched once and before any '_' arm",
+                         key);
       }
       state_add(state, key);
     } else {
-      MsStrBuild out = ms_strbuild_new();
-      ms_strbuild_append_text(&out, "a match on ");
-      ms_ty_show(&out, program->names, types, state->scrutinee);
-      ms_strbuild_append_text(&out, " takes literal arms such as 1, \"text\" or true, and a final '_ => ...' arm; to bind or "
-                                    "compare computed values use if/else");
-      arm_report(body, arm, MS_CHECK_TYPE, out);
+      ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+                       "a match on %T takes literal arms such as 1, \"text\" or true, and a final '_ => ...' arm; to bind or "
+                       "compare computed values use if/else",
+                       state->scrutinee);
     }
   }
   if (arm->bindings.len != 0) {
@@ -319,11 +293,8 @@ static void check_contract_arm(Body *body, ArmState *state, const MsArm *arm) {
       ms_ty_list_free(&args);
     }
     if (!ms_check_implements(program, target, state->scrutinee)) {
-      MsStrBuild out = ms_strbuild_new();
-      ms_ty_show(&out, program->names, types, target);
-      ms_strbuild_append_text(&out, " does not implement ");
-      ms_ty_show(&out, program->names, types, state->scrutinee);
-      arm_report(body, arm, MS_CHECK_TYPE, out);
+      ms_check_reportf(program, body->module, arm->pos, MS_CHECK_TYPE,
+                       "%T does not implement %T", target, state->scrutinee);
     }
     if (state_seen(state, (MsName)target) || state->wildcard) {
       arm_message(body, arm, MS_CHECK_TYPE, "duplicate or unreachable concrete type pattern; match each type once and before '_'");
@@ -444,11 +415,9 @@ static bool check_scrutinee(Body *body, const MsExpr *expr, MsTy ty) {
   if (body->quiet || !body_reports(body) || !unmatchable(body, ty)) {
     return false;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "match requires an alternative, contract view, Int, String or Bool, found ");
-  ms_ty_show(&text, body->program->names, &body->program->types, ty);
-  ms_strbuild_append_text(&text, "; match on a type with cases, or use if/else");
-  ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                   "match requires an alternative, contract view, Int, String or Bool, found %T; match on a type with cases, or use if/else",
+                   ty);
   return true;
 }
 
@@ -510,9 +479,8 @@ static void check_exhaustive(Body *body, const MsExpr *expr, MsTy scrutinee) {
     MsStrBuild text = ms_strbuild_new();
     ms_strbuild_append_text(&text, "non-exhaustive match; missing cases: ");
     ms_suggest_list(&text, &names, 12);
-    ms_strbuild_append_text(&text, ", or add a final '_ => ...' arm; add the arms ");
-    ms_strbuild_append(&text, ms_strbuild_span(&arms));
-    ms_strbuild_append_text(&text, names.len > 12 ? ", ..." : "");
+    ms_check_appendf(program, &text, ", or add a final '_ => ...' arm; add the arms %S%s",
+                     ms_strbuild_span(&arms), names.len > 12 ? ", ..." : "");
     ms_check_report(program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
   }
   ms_strbuild_free(&arms);
@@ -550,16 +518,13 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
     const MsName no = ms_names_intern(body->program->names, ms_span_of_text("false"));
     const bool both = ms_ty_is(types, scrutinee, MS_BUILTIN_Bool) && state_seen(&state, yes) && state_seen(&state, no);
     if (!state.wildcard && !both) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "non-exhaustive match on ");
-      ms_ty_show(&text, body->program->names, types, scrutinee);
-      ms_strbuild_append_text(&text, "; add a final '_ => ...' arm");
-      ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "non-exhaustive match on %T; add a final '_ => ...' arm", scrutinee);
     }
   }
   if (state.report && state.contract && !state.wildcard) {
-    ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE,
-                    ms_string_from_span(ms_span_of_text("contract match requires a final wildcard for other implementations; add a last '_' arm")));
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                     "contract match requires a final wildcard for other implementations; add a last '_' arm");
   }
   check_exhaustive(body, expr, scrutinee);
   bool *open = MS_ARENA_NEW_ARRAY(&body->program->arena, bool, expr->u.match.arms.len + 1);

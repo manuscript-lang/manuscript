@@ -2,7 +2,7 @@
 #include "abi/prelude.h"
 #include "compiler/check/names.h"
 
-#include "compiler/check/names_hint.h"
+#include "compiler/check/check_internal.h"
 
 typedef struct Names {
   MsCheckProgram *program;

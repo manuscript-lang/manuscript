@@ -2,10 +2,9 @@
  *
  * Walks every body with lexical scopes of bindings (parameters, `:=` and `var` bindings, pattern names, loop
  * variables, match payloads, lambda parameters) and checks the target of each assignment to a name. */
-#include "compiler/check/mutate.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/mutate_fix.h"
 #include "compiler/check/scope_walk.h"
-#include "compiler/check/symbol_text.h"
 
 typedef struct Mutate {
   MsCheckProgram *program;
@@ -13,36 +12,22 @@ typedef struct Mutate {
   MsSpan source;
 } Mutate;
 
-static void append_name(Mutate *pass, MsStrBuild *text, MsName name) {
-  ms_strbuild_append(text, ms_names_span(pass->program->names, name));
-}
-
 /* "cannot assign immutable binding NAME; declare it with 'var NAME = ...' instead of 'NAME := ...'" */
 static void report_immutable(Mutate *pass, const MsStmt *stmt, const MsBinding *binding) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "cannot assign immutable binding ");
-  append_name(pass, &text, binding->name);
-  ms_strbuild_append_text(&text, "; declare it with 'var ");
-  append_name(pass, &text, binding->name);
-  ms_strbuild_append_text(&text, " = ...' instead of '");
-  append_name(pass, &text, binding->name);
-  ms_strbuild_append_text(&text, " := ...'");
   MsVarFix fix = {0};
   const bool has_fix = ms_var_fix(pass->source, binding->decl, &fix);
-  ms_check_report(pass->program, pass->module, stmt->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(pass->program, pass->module, stmt->pos, MS_CHECK_TYPE,
+                   "cannot assign immutable binding %N; declare it with 'var %N = ...' instead of '%N := ...'",
+                   binding->name, binding->name, binding->name);
   if (has_fix) {
     ms_check_attach_fix(pass->program, fix.pos, fix.end, fix.replacement);
   }
 }
 
 static void report_not_a_binding(Mutate *pass, const MsStmt *stmt, const MsSymbol *symbol) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "cannot assign to ");
-  ms_strbuild_append_text(&text, ms_symbol_description(pass->module, symbol));
-  ms_strbuild_append_text(&text, " ");
-  append_name(pass, &text, stmt->u.assign.name);
-  ms_strbuild_append_text(&text, "; assignment targets are 'var' bindings and type fields");
-  ms_check_report(pass->program, pass->module, stmt->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(pass->program, pass->module, stmt->pos, MS_CHECK_TYPE,
+                   "cannot assign to %s %N; assignment targets are 'var' bindings and type fields",
+                   ms_symbol_description(pass->module, symbol), stmt->u.assign.name);
 }
 
 static void check_assign(void *context, const MsStmt *stmt, const MsBindingList *scope, const MsScopeSite *site) {

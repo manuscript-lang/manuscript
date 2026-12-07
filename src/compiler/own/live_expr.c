@@ -1,5 +1,5 @@
 /* compiler/own/live_expr.c: the expression half of the liveness walk, children in reverse evaluation order. */
-#include "compiler/own/live_pass.h"
+#include "compiler/own/own_internal.h"
 #include "compiler/syntax/parse.h"
 
 static const MsLivePath no_path = {0};
@@ -106,7 +106,7 @@ static void walk_match(MsLivePass *pass, const MsExpr *expr, MsLiveSet *live) {
 }
 
 static void walk_lambda(MsLivePass *pass, const MsExpr *expr, MsLiveSet *live) {
-  MsBindingList captures = ms_bind_captures(pass->facts, expr);
+  MsBindIdList captures = ms_bind_captures(pass->facts, expr);
   /* The closure may run again, so its captured variables never die in its body. In borrow_mode, also
    * keep outer live borrows visible so uncalled mutating closures see borrows that outlive them. */
   MsLiveSet captured = pass->borrow_mode ? ms_live_clone(live) : (MsLiveSet){0};
@@ -135,7 +135,7 @@ static void walk_lambda(MsLivePass *pass, const MsExpr *expr, MsLiveSet *live) {
       }
     }
   }
-  ms_binding_list_free(&captures);
+  ms_bind_id_list_free(&captures);
 }
 
 void ms_live_expr(MsLivePass *pass, const MsExpr *expr, MsLiveSet *live) {

@@ -153,10 +153,9 @@ static void interface_hint(Body *body, MsStrBuild *out, MsTy actual, MsTy expect
   const MsTyTable *types = &body->program->types;
   ms_strbuild_append_text(out, "; ");
   if (has_generic_operation(body, expected)) {
-    show(body, out, expected);
-    ms_strbuild_append_text(out, " declares an operation with type parameters of its own, so it bounds a type parameter (`fn f[T ");
-    show(body, out, expected);
-    ms_strbuild_append_text(out, "](x T)`) but cannot type a value");
+    ms_check_appendf(body->program, out,
+                     "%T declares an operation with type parameters of its own, so it bounds a type parameter (`fn f[T %T](x T)`) but cannot type a value",
+                     expected, expected);
     return;
   }
   const MsDef *def = body_def(body, actual);
@@ -165,19 +164,13 @@ static void interface_hint(Body *body, MsStrBuild *out, MsTy actual, MsTy expect
   if (source && !ms_check_implements(body->program, actual, expected)) {
     MsStrBuild gap = ms_strbuild_new();
     (void)ms_check_shape_gap(body->program, actual, expected, &gap);
-    show(body, out, actual);
-    ms_strbuild_append_text(out, " does not satisfy ");
-    show(body, out, expected);
-    ms_strbuild_append_text(out, " by its own methods (");
-    ms_strbuild_append(out, ms_strbuild_span(&gap));
-    ms_strbuild_append_text(out, "); declare each operation as a method of ");
-    show(body, out, actual);
-    ms_strbuild_append_text(out, " with the interface's exact signature");
+    ms_check_appendf(body->program, out,
+                     "%T does not satisfy %T by its own methods (%S); declare each operation as a method of %T with the interface's exact signature",
+                     actual, expected, ms_strbuild_span(&gap), actual);
     ms_strbuild_free(&gap);
     return;
   }
-  ms_strbuild_append_text(out, "use a concrete value implementing ");
-  show(body, out, expected);
+  ms_check_appendf(body->program, out, "use a concrete value implementing %T", expected);
 }
 
 /* The text after the head of the message: the first hint that applies. */
@@ -225,11 +218,7 @@ static bool rewrite(Body *body, const MsExpr *expr, const char *prefix, const ch
   }
   MsStrBuild out = ms_strbuild_new();
   const bool parens = method && !body_expr_is_atomic(expr);
-  ms_strbuild_append_text(&out, prefix);
-  ms_strbuild_append_text(&out, parens ? "(" : "");
-  ms_strbuild_append(&out, text);
-  ms_strbuild_append_text(&out, parens ? ")" : "");
-  ms_strbuild_append_text(&out, suffix);
+  ms_check_appendf(body->program, &out, "%s%s%S%s%s", prefix, parens ? "(" : "", text, parens ? ")" : "", suffix);
   ms_check_attach_fix(body->program, start, expr->end, ms_strbuild_finish(&out));
   return true;
 }
@@ -297,9 +286,8 @@ void body_report_uninferred_none(Body *body, MsPos pos) {
   if (body->quiet || !body_reports(body)) {
     return;
   }
-  ms_check_report(body->program, body->module, pos, MS_CHECK_TYPE,
-                  ms_string_from_span(ms_span_of_text("cannot infer the type of null; give it a target, e.g. `x Int? := "
-                                                      "null`, or pass a value")));
+  ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+                   "cannot infer the type of null; give it a target, e.g. `x Int? := null`, or pass a value");
 }
 
 /* The first pair of distinct nominal types with one name inside `left` and `right`, found by walking matching arguments. */
@@ -329,8 +317,7 @@ static void append_declared_in(const Body *body, MsStrBuild *out, MsTy ty) {
   const MsCheckProgram *program = body->program;
   const MsDef *def = ms_defs_get(&program->defs, ms_ty_row(&program->types, ty)->def);
   const MsSymbol *symbol = &program->symbols.ptr[def->symbol];
-  ms_strbuild_append_text(out, "declared in ");
-  ms_strbuild_append(out, ms_names_span(program->names, program->modules.ptr[symbol->module].file));
+  ms_check_appendf(program, out, "declared in %N", program->modules.ptr[symbol->module].file);
 }
 
 /* Two types that print alike are told apart: by where each nominal one is declared, else by the detail the short
@@ -352,9 +339,8 @@ static void append_same_print_detail(const Body *body, MsStrBuild *out, MsTy act
     ms_strbuild_append_text(out, "; the two print alike but differ in a detail the short form leaves out, such as a borrow or an argument mode");
     return;
   }
-  ms_strbuild_append_text(out, "; these are two different types both named ");
-  ms_strbuild_append(out, ms_names_span(body->program->names, ms_ty_row(&body->program->types, first)->name));
-  ms_strbuild_append_text(out, ": the expected one is ");
+  ms_check_appendf(body->program, out, "; these are two different types both named %N: the expected one is ",
+                   ms_ty_row(&body->program->types, first)->name);
   append_declared_in(body, out, first);
   ms_strbuild_append_text(out, ", the found one is ");
   append_declared_in(body, out, second);
@@ -366,23 +352,18 @@ static void report_mismatch(Body *body, const MsExpr *expr, MsTy actual, MsTy ex
     return;
   }
   MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "expected ");
-  show(body, &text, expected);
   if (is_none(body, actual)) {
-    ms_strbuild_append_text(&text, ", found null");
+    ms_check_appendf(body->program, &text, "expected %T, found null", expected);
   } else {
-    ms_strbuild_append_text(&text, ", found ");
-    show(body, &text, actual);
+    ms_check_appendf(body->program, &text, "expected %T, found %T", expected, actual);
   }
   if (context.len != 0) {
-    ms_strbuild_append_text(&text, " (in ");
-    ms_strbuild_append(&text, context);
-    ms_strbuild_append_text(&text, ")");
+    ms_check_appendf(body->program, &text, " (in %S)", context);
   }
   if (is_none(body, actual)) {
-    ms_strbuild_append_text(&text, "; null is absent, so it fits only a nullable position: declare the target ");
-    show(body, &text, expected);
-    ms_strbuild_append_text(&text, "? or give a value");
+    ms_check_appendf(body->program, &text,
+                     "; null is absent, so it fits only a nullable position: declare the target %T? or give a value",
+                     expected);
   } else {
     append_same_print_detail(body, &text, actual, expected);
     append_hints(body, &text, actual, expected);

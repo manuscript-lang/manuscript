@@ -2,9 +2,11 @@
 // ms: allow_effect std.random.read
 
 import (
+	CInt, pointer_to from "@std/c.ms",
 	panic from "@std/core.ms",
 	random_bytes from "@std/random.ms",
 
+	msrt_float_to_bits from "@std/internal/bytes.ms",
 	acos as libm_acos,
 	acosh as libm_acosh,
 	asin as libm_asin,
@@ -21,11 +23,14 @@ import (
 	expm1 as libm_expm1,
 	fma as libm_fma,
 	fmod as libm_fmod,
+	frexp as libm_frexp,
 	hypot as libm_hypot,
+	ldexp as libm_ldexp,
 	log as libm_log,
 	log10 as libm_log10,
 	log1p as libm_log1p,
 	log2 as libm_log2,
+	modf as libm_modf,
 	nextafter as libm_nextafter,
 	pow as libm_pow,
 	remainder as libm_remainder,
@@ -34,6 +39,7 @@ import (
 	sinh as libm_sinh,
 	tan as libm_tan,
 	tanh as libm_tanh from "@std/internal/libm.ms",
+	ms_wide_divide,
 	msrt_bits_bit_and,
 	msrt_bits_bit_or,
 	msrt_bits_bit_xor,
@@ -76,21 +82,9 @@ import (
 	msstd_bigint_to_float,
 	msstd_bigint_to_int,
 	msstd_bigint_to_string_radix,
-	msstd_math_add_with_carry,
 	msstd_math_ceil,
-	msstd_math_divide_wide,
 	msstd_math_floor,
-	msstd_math_frexp,
-	msstd_math_is_integer,
-	msstd_math_is_safe_integer,
-	msstd_math_ldexp,
-	msstd_math_modf,
-	msstd_math_multiply_wide,
-	msstd_math_remainder_wide,
-	msstd_math_round,
-	msstd_math_sign_bit,
 	msstd_math_sqrt,
-	msstd_math_subtract_with_borrow,
 	msstd_math_truncate from "@std/internal/math.ms",
 )
 
@@ -165,7 +159,7 @@ export fn copy_sign(value, sign Float) Float {
 
 // Reports the sign bit, including for negative zero and negative NaN.
 export fn sign_bit(value Float) Bool {
-	return msstd_math_sign_bit(value)
+	return msrt_float_to_bits(value) < 0
 }
 
 // Returns the next representable Float from `value` toward `toward`, crossing
@@ -203,20 +197,32 @@ export type FloatParts {
 // Decomposes `value` exactly as fraction * 2^exponent; use `ldexp` to reconstruct it.
 // Zero, infinity and NaN give the unchanged fraction and exponent 0.
 export fn frexp(value Float) BinaryFloatParts {
-	return msstd_math_frexp(value)
+	if value == 0.0 or not value.is_finite() {
+		return BinaryFloatParts(fraction: value, exponent: 0)
+	}
+
+	var exponent CInt = 0
+	fraction := libm_frexp(value, pointer_to(exponent))
+	return BinaryFloatParts(fraction: fraction, exponent: exponent.to_int())
 }
 
 // Multiplies `fraction` by 2^exponent with normal IEEE rounding, overflow and subnormal
 // underflow. Accepts every Int exponent and preserves signed zero, infinity and NaN.
 export fn ldexp(fraction Float, exponent Int) Float {
-	return msstd_math_ldexp(fraction, exponent)
+	var clamped = exponent
+
+	if clamped > 4096 { clamped = 4096 } else if clamped < -4096 { clamped = -4096 }
+
+	return libm_ldexp(fraction, clamped.to_int32() or 0)
 }
 
 // Splits `value` into an integer truncated toward zero and its fractional remainder,
 // both with the input's sign. Infinity gives itself and signed zero; NaN gives NaN for
 // both parts.
 export fn modf(value Float) FloatParts {
-	return msstd_math_modf(value)
+	var integer = 0.0
+	fraction := libm_modf(value, pointer_to(integer))
+	return FloatParts(integer: integer, fraction: fraction)
 }
 
 /*
@@ -402,7 +408,11 @@ export fn remainder(left, right Float) Float {
 
 // Rounds to the nearest whole number, with ties toward positive infinity.
 export fn round(value Float) Float {
-	return msstd_math_round(value)
+	if not value.is_finite() or value == 0.0 { return value }
+
+	var rounded = msstd_math_floor(value)
+	if value - rounded >= 0.5 { rounded += 1.0 }
+	return if rounded == 0.0 { libm_copysign(0.0, value) } else { rounded }
 }
 
 // Returns the sine of an angle in radians.
@@ -467,13 +477,17 @@ export fn log1p(value Float) Float {
 
 // Reports whether the value is finite and has no fractional part.
 export fn is_integer(value Float) Bool {
-	return msstd_math_is_integer(value)
+	return value.is_finite() and msstd_math_truncate(value) == value
 }
 
 // Reports whether the value is an integer within -(2^53 - 1) through 2^53 - 1, where
 // Float represents integers exactly.
 export fn is_safe_integer(value Float) Bool {
-	return msstd_math_is_safe_integer(value)
+	return (
+		is_integer(value)
+		and value >= -9007199254740991.0
+		and value <= 9007199254740991.0
+	)
 }
 
 // Positive infinity, the Float that exceeds every finite value; negate it for negative
@@ -690,33 +704,96 @@ export type WordDivision {
 // Adds two unsigned 64-bit words and an optional input `carry`; returns the wrapped sum
 // and output carry.
 export fn add_with_carry(left, right UInt64, carry Bool = false) WordSum {
-	return msstd_math_add_with_carry(left, right, carry)
+	max_u64 UInt64 := 18446744073709551615
+	var sum UInt64 = 0
+	var carry_out = false
+
+	if left > max_u64 - right {
+		sum = left - (max_u64 - right) - 1
+		carry_out = true
+	} else {
+		sum = left + right
+	}
+
+	if carry {
+		if sum == max_u64 {
+			sum = 0
+			carry_out = true
+		} else {
+			sum += 1
+		}
+	}
+
+	return WordSum(sum: sum, carry: carry_out)
 }
 
 // Subtracts `right` and an optional input `borrow` from `left`; returns the wrapped
 // difference and output borrow.
 export fn subtract_with_borrow(left, right UInt64, borrow Bool = false) WordDifference {
-	return msstd_math_subtract_with_borrow(left, right, borrow)
+	max_u64 UInt64 := 18446744073709551615
+	var diff UInt64 = 0
+	var borrow_out = false
+
+	if left < right {
+		diff = max_u64 - (right - left) + 1
+		borrow_out = true
+	} else {
+		diff = left - right
+	}
+
+	if borrow {
+		if diff == 0 {
+			diff = max_u64
+			borrow_out = true
+		} else {
+			diff -= 1
+		}
+	}
+
+	return WordDifference(difference: diff, borrow: borrow_out)
 }
 
 // Multiplies two unsigned 64-bit words exactly, returning the upper and lower 64-bit
 // words.
 export fn multiply_wide(left, right UInt64) WideProduct {
-	return msstd_math_multiply_wide(left, right)
+	half UInt64 := 4294967296
+	a0 := left % half
+	a1 := left / half
+	b0 := right % half
+	b1 := right / half
+	p00 := a0 * b0
+	p01 := a0 * b1
+	p10 := a1 * b0
+	p11 := a1 * b1
+	mid := (p01 % half) + (p10 % half) + (p00 / half)
+	low := (mid % half) * half + (p00 % half)
+	high := p11 + (p01 / half) + (p10 / half) + (mid / half)
+	return WideProduct(high: high, low: low)
 }
 
 // Divides the unsigned 128-bit value high * 2^64 + low by divisor, returning a 64-bit
 // quotient and remainder. A zero divisor returns EINVAL; otherwise high >= divisor
 // returns ERANGE because the quotient cannot fit.
 export fn divide_wide(high, low, divisor UInt64) WordDivision! {
-	return msstd_math_divide_wide(high, low, divisor)
+	if divisor == 0 { return error(Error("invalid input", kind: "EINVAL")) }
+	if high >= divisor {
+		return error(Error("value out of range", kind: "ERANGE"))
+	}
+
+	var rem UInt64 = 0
+	quot := ms_wide_divide(high, low, divisor, pointer_to(rem))
+	return ok(WordDivision(quotient: quot, remainder: rem))
 }
 
 // Returns the remainder of the unsigned 128-bit value high * 2^64 + low divided by
 // divisor. A zero divisor returns EINVAL; any nonzero divisor is valid, even when the
 // quotient would not fit in 64 bits.
 export fn remainder_wide(high, low, divisor UInt64) UInt64! {
-	return msstd_math_remainder_wide(high, low, divisor)
+	if divisor == 0 { return error(Error("invalid input", kind: "EINVAL")) }
+
+	var rem UInt64 = 0
+	void ms_wide_divide(high % divisor, low, divisor, pointer_to(rem))
+	return ok(rem)
 }
 
 // Adds with two's-complement wraparound instead of faulting on overflow.

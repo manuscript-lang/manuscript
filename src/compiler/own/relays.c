@@ -1,9 +1,7 @@
 /* compiler/own/relays.c: borrowed results that would leave as owned ones (see relays.h). */
-#include "compiler/own/relays.h"
+#include "compiler/own/own_internal.h"
 
-#include "compiler/own/bind.h"
 #include "compiler/own/class.h"
-#include "compiler/own/expr_text.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
 
@@ -21,7 +19,7 @@ typedef struct Relays {
   const MsFacts *facts;
   const MsExpr *callee; /* the name of the call just entered: written as a callee, not used as a value */
   const MsExpr *applied; /* the name of the type application just entered, which checks as a whole */
-  MsBindingList views;   /* locals bound to a borrowed part of a parameter: they borrow it too */
+  MsBindIdList views;   /* locals bound to a borrowed part of a parameter: they borrow it too */
   ErrorMemoList *memo;   /* shared across modules: memoized callee_may_hold_error results */
   uint64_t moving;       /* parameters (and `fn move` receiver 0) owned by the callable */
   bool ref_result;       /* the callable being walked answers a `&` result: a borrowed error leaves as a borrow */
@@ -212,14 +210,17 @@ static bool relays_borrowed_error(const Relays *pass, const MsExpr *operand) {
 }
 
 static void report_try(Relays *pass, const MsExpr *try_expr, const MsExpr *operand) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, operand->kind == MS_E_CALL ? "the result of `" : "`");
-  ms_own_expr_text(&text, pass->program->names, operand);
-  ms_strbuild_append_text(&text, operand->kind == MS_E_CALL ? "` is a borrow of its arguments, so `?` cannot move its error out; write `"
-                                                             : "` is a borrow, so `?` cannot move its error out; write `");
-  ms_own_expr_text(&text, pass->program->names, operand);
-  ms_strbuild_append_text(&text, ".clone()?` to relay a copy, or take it from an owner");
-  ms_check_report(pass->program, pass->module, try_expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  if (operand->kind == MS_E_CALL) {
+    ms_own_reportf(pass->program, pass->module, try_expr->pos,
+                   "the result of `%E` is a borrow of its arguments, so `?` cannot move its error out; write `%E.clone()?` "
+                   "to relay a copy, or take it from an owner",
+                   operand, operand);
+  } else {
+    ms_own_reportf(pass->program, pass->module, try_expr->pos,
+                   "`%E` is a borrow, so `?` cannot move its error out; write `%E.clone()?` to relay a copy, or take it "
+                   "from an owner",
+                   operand, operand);
+  }
 }
 
 /* A function that returns a borrow of its arguments, named as a value: the function type's result is owned. */
@@ -234,12 +235,10 @@ static void check_function_value(Relays *pass, const MsExpr *name, const MsExpr 
       !owns_memory(pass, ms_ty_result(types, ty))) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "`");
-  ms_own_expr_text(&text, pass->program->names, name);
-  ms_strbuild_append_text(&text, "` returns a borrow of its arguments, so as a function value its result would be a hidden copy; "
-                                 "wrap it in a closure that returns `.clone()` of the call");
-  ms_check_report(pass->program, pass->module, name->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_own_reportf(pass->program, pass->module, name->pos,
+                 "`%E` returns a borrow of its arguments, so as a function value its result would be a hidden copy; wrap "
+                 "it in a closure that returns `.clone()` of the call",
+                 name);
 }
 
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
@@ -248,7 +247,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL &&
       (stmt->u.bind.value->kind == MS_E_NAME || stmt->u.bind.value->kind == MS_E_MEMBER) &&
       is_borrowed_param_place(pass, stmt->u.bind.value) && ms_bind_of(pass->facts, stmt->u.bind.pattern->id, &binding)) {
-    ms_binding_list_push(&pass->views, binding);
+    ms_bind_id_list_push(&pass->views, binding);
   }
 }
 
@@ -305,7 +304,7 @@ void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
       pass.ref_result = false;
       pass.moving = 0;
     }
-    ms_binding_list_free(&pass.views);
+    ms_bind_id_list_free(&pass.views);
   }
   error_memo_list_free(&memo);
 }

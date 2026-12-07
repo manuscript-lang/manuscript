@@ -10,7 +10,7 @@
 #include "compiler/check/call_internal.h"
 #include "compiler/syntax/walk.h"
 #include "compiler/check/methods.h"
-#include "compiler/check/suggest.h"
+#include "compiler/check/check_internal.h"
 
 void body_set_type(Body *body, MsNode node, MsTy ty) {
   if (node < body->facts->node_count) {
@@ -211,12 +211,9 @@ static void bind_fields(Body *body, const MsPattern *pattern, MsTy ty, bool is_v
     const MsPatternField *field = &pattern->u.fields.ptr[index];
     for (uint32_t before = 0; before < index; before++) {
       if (pattern->u.fields.ptr[before].name == field->name) {
-        MsStrBuild text = ms_strbuild_new();
-        ms_strbuild_append_text(&text, "duplicate type field ");
-        ms_strbuild_append(&text, ms_names_span(body->program->names, field->name));
-        ms_strbuild_append_text(&text, "; bind each field once");
         if (body_reports(body) && !body->quiet) {
-          ms_check_report(body->program, body->module, field->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+          ms_check_reportf(body->program, body->module, field->pos, MS_CHECK_TYPE,
+                           "duplicate type field %N; bind each field once", field->name);
         }
         break;
       }
@@ -224,20 +221,17 @@ static void bind_fields(Body *body, const MsPattern *pattern, MsTy ty, bool is_v
     MsTy field_ty = MS_TY_NONE;
     uint32_t at = 0;
     const bool found = ty != MS_TY_NONE && body_field(body, ty, field->name, &field_ty, &at);
-    if (!found && def != NULL && ty != MS_TY_NONE && !holds_invalid(&body->program->types, ty, 6)) {
+    if (!found && def != NULL && ty != MS_TY_NONE && !holds_invalid(&body->program->types, ty, 6) &&
+        body_reports(body) && !body->quiet) {
       MsSpanList names = {0};
       for (size_t each = 0; each < def->fields.len; each++) {
         ms_span_list_push(&names, ms_names_span(body->program->names, def->fields.ptr[each].name));
       }
       MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "unknown type field ");
-      ms_strbuild_append(&text, ms_names_span(body->program->names, field->name));
-      ms_strbuild_append_text(&text, "; fields: ");
+      ms_check_appendf(body->program, &text, "unknown type field %N; fields: ", field->name);
       ms_suggest_list(&text, &names, 12);
       ms_span_list_free(&names);
-      if (body_reports(body) && !body->quiet) {
-        ms_check_report(body->program, body->module, field->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
-      }
+      ms_check_report(body->program, body->module, field->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
     }
     bind_pattern_from(body, field->pattern, found ? field_ty : MS_TY_NONE, is_var, NULL);
   }
@@ -251,9 +245,7 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
   const MsTy declared = stmt->u.bind.ty != NULL ? resolver_type(&body->resolver, stmt->u.bind.ty) : MS_TY_NONE;
   MsStrBuild context = ms_strbuild_new();
   if (stmt->u.bind.pattern->kind == MS_P_NAME) {
-    ms_strbuild_append_text(&context, "the initializer of '");
-    ms_strbuild_append(&context, ms_names_span(body->program->names, stmt->u.bind.pattern->u.name));
-    ms_strbuild_append_text(&context, "'");
+    ms_check_appendf(body->program, &context, "the initializer of '%N'", stmt->u.bind.pattern->u.name);
   }
   const MsTy value = body_expect(body, stmt->u.bind.value, declared, ms_strbuild_span(&context));
   ms_strbuild_free(&context);
@@ -267,8 +259,8 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
     ms_check_find_method(body->program, ms_facts_type(body->facts, named->u.member.left->id), named->u.member.name, &found);
     const MsMethodEntry *entry = found.len != 0 ? found.ptr[0].entry : NULL;
     if (entry != NULL && entry->variables.len > entry->shared) {
-      ms_check_report(body->program, body->module, named->pos, MS_CHECK_TYPE,
-                      ms_string_from_span(ms_span_of_text("a generic method value requires explicit specialization; write it with its type arguments, such as `result.map[Type]`, or call it with arguments")));
+      ms_check_reportf(body->program, body->module, named->pos, MS_CHECK_TYPE,
+                       "a generic method value requires explicit specialization; write it with its type arguments, such as `result.map[Type]`, or call it with arguments");
     }
     const MsTy receiver = ms_facts_type(body->facts, named->u.member.left->id);
     const MsTy result = value != MS_TY_NONE && ms_ty_kind(&body->program->types, value) == MS_TY_FUNCTION
@@ -278,8 +270,8 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
                             (entry->source->holding && ms_check_holds_resource(body->program, result) && !ms_check_property(body->program, result, MS_PROPERTY_CLONABLE)));
     if (hands_out) {
       /* The value can be called twice, and a resource that cannot be cloned has no second owner to hand out. */
-      ms_check_report(body->program, body->module, named->pos, MS_CHECK_TYPE,
-                      ms_string_from_span(ms_span_of_text("a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly")));
+      ms_check_reportf(body->program, body->module, named->pos, MS_CHECK_TYPE,
+                       "a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly");
     }
     ms_method_match_list_free(&found);
   }
@@ -307,9 +299,8 @@ static void check_field_target(Body *body, const MsExpr *target) {
       !body_reports(body) || body->quiet) {
     return;
   }
-  ms_check_report(body->program, body->module, target->pos, MS_CHECK_TYPE,
-                  ms_string_from_span(ms_span_of_text("assignment requires a type field; only fields of a type value can be assigned "
-                                      "with 'x.field = ...'")));
+  ms_check_reportf(body->program, body->module, target->pos, MS_CHECK_TYPE,
+                   "assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'");
 }
 
 static void stmt_assign(Body *body, const MsStmt *stmt) {
@@ -346,11 +337,9 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
     const bool wraps = cond != MS_TY_NONE && ((ms_ty_is(types, cond, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, cond) == 1) ||
                                               (ms_ty_is(types, cond, MS_BUILTIN_Result) && ms_ty_arg_count(types, cond) == 2));
     if (cond != MS_TY_NONE && !wraps && !holds_invalid(types, cond, 6) && body_reports(body) && !body->quiet) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "an if binding requires a nullable or Result, found ");
-      ms_ty_show(&text, body->program->names, types, cond);
-      ms_strbuild_append_text(&text, "; use 'if' for a Bool condition or 'match' for other alternatives");
-      ms_check_report(body->program, body->module, stmt->u.branch.cond->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_reportf(body->program, body->module, stmt->u.branch.cond->pos, MS_CHECK_TYPE,
+                       "an if binding requires a nullable or Result, found %T; use 'if' for a Bool condition or 'match' for other alternatives",
+                       cond);
     }
     if (cond != MS_TY_NONE && ms_ty_is(types, cond, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, cond) == 1) {
       body_report_if_unwrap(body, stmt);
@@ -386,12 +375,10 @@ static void stmt_for(Body *body, const MsStmt *stmt) {
   if (element == MS_TY_NONE && iterable != MS_TY_NONE && !holds_invalid(&body->program->types, iterable, 6) &&
       ms_ty_kind(&body->program->types, iterable) != MS_TY_VARIABLE && body_reports(body) &&
       !body->quiet) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "for requires List, Set, Map, a ReadStream, or an Iterator, found ");
-    ms_ty_show(&text, body->program->names, &body->program->types, iterable);
-    ms_strbuild_append_text(&text, "; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with "
-                                   "'var fn next() T?!' and 'var fn close() Void!', or Iterator with 'var fn next() T?'");
-    ms_check_report(body->program, body->module, stmt->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
+                     "for requires List, Set, Map, a ReadStream, or an Iterator, found %T; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with "
+                     "'var fn next() T?!' and 'var fn close() Void!', or Iterator with 'var fn next() T?'",
+                     iterable);
   } else if (element != MS_TY_NONE && stream_result != MS_TY_NONE) {
     body_check_for_stream(body, stmt->pos, stream_result);
   }
@@ -512,14 +499,10 @@ static void report_optionals_last(Body *body, MsParams params, bool by_type) {
     if (params.ptr[index]->def != NULL) {
       continue;
     }
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "required ");
-    ms_strbuild_append(&text, ms_names_span(body->program->names, params.ptr[index]->name));
-    ms_strbuild_append_text(&text, " follows optional ");
-    ms_strbuild_append(&text, ms_names_span(body->program->names, optional->name));
-    ms_strbuild_append_text(&text, typed ? " (a `T?` field defaults to null, so it counts as optional)" : "");
-    ms_strbuild_append_text(&text, "; put optional parameters and fields last");
-    ms_check_report(body->program, body->module, params.ptr[index]->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_reportf(body->program, body->module, params.ptr[index]->pos, MS_CHECK_TYPE,
+                     "required %N follows optional %N%s; put optional parameters and fields last",
+                     params.ptr[index]->name, optional->name,
+                     typed ? " (a `T?` field defaults to null, so it counts as optional)" : "");
   }
 }
 
@@ -703,9 +686,9 @@ static void declaration(Body *body, const MsDecl *decl) {
     break;
   case MS_D_INTERFACE:
     if (decl->u.iface.methods.len == 0 && ms_check_is_user_module(body->program, body->module) && !body->quiet) {
-      ms_check_report(body->program, body->module, decl->pos, MS_CHECK_TYPE,
-                      ms_string_from_span(ms_span_of_text("an interface declares at least one operation; only the standard "
-                                                          "library declares a property without operations, like `Data`")));
+      ms_check_reportf(body->program, body->module, decl->pos, MS_CHECK_TYPE,
+                       "an interface declares at least one operation; only the standard "
+                       "library declares a property without operations, like `Data`");
     }
     /* An operation's default is what a call through the interface passes when it leaves the argument out. */
     for (uint32_t index = 0; index < decl->u.iface.methods.len; index++) {

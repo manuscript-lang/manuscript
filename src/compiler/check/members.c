@@ -5,10 +5,9 @@
  * with the same letter). */
 #include "compiler/syntax/parse.h"
 #include "compiler/check/body.h"
-#include "compiler/check/bounds.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/call_internal.h"
 #include "compiler/check/methods.h"
-#include "compiler/check/suggest.h"
 
 /* The fields, operations and methods of `receiver`. */
 static void member_names(Body *body, MsTy receiver, MsSpanList *out) {
@@ -357,8 +356,8 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
   const bool unmet = unmet_member_bound(body, receiver, member->u.member.name, &reason);
   ms_strbuild_free(&reason);
   if (ms_span_is_text(name, MS_INDEX_SET)) { /* `data[0] = v` on a type with no `set` operation */
-    ms_check_report(body->program, body->module, member->pos, MS_CHECK_TYPE,
-                    ms_string_from_span(ms_span_of_text("index assignment requires a List[T] or Map[K, V]; Bytes and String are immutable, build a new value instead")));
+    ms_check_reportf(body->program, body->module, member->pos, MS_CHECK_TYPE,
+                     "index assignment requires a List[T] or Map[K, V]; Bytes and String are immutable, build a new value instead");
     return;
   }
   if ((name.len != 0 && name.ptr[0] == '[') ||
@@ -367,20 +366,12 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
   }
   const char *removed = ms_ty_is(types, receiver, MS_BUILTIN_Nullable) ? body_removed_nullable_method(name) : NULL;
   if (removed != NULL) {
-    MsStrBuild gone = ms_strbuild_new();
-    ms_strbuild_append_text(&gone, "a nullable has no method `");
-    ms_strbuild_append(&gone, name);
-    ms_strbuild_append_text(&gone, "`; write `");
-    ms_strbuild_append_text(&gone, removed);
-    ms_strbuild_append_text(&gone, "`");
-    ms_check_report(body->program, body->module, member->pos, MS_CHECK_TYPE, ms_strbuild_finish(&gone));
+    ms_check_reportf(body->program, body->module, member->pos, MS_CHECK_TYPE,
+                     "a nullable has no method `%S`; write `%s`", name, removed);
     return;
   }
   MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "unknown or ambiguous member ");
-  ms_strbuild_append(&text, name);
-  ms_strbuild_append_text(&text, " on ");
-  show(body, &text, receiver);
+  ms_check_appendf(body->program, &text, "unknown or ambiguous member %S on %T", name, receiver);
   MsSpanList names = {0};
   member_names(body, receiver, &names);
   if (unmet_member_bound(body, receiver, member->u.member.name, &text)) {
@@ -399,39 +390,22 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
           ms_ty_kind(types, receiver) == MS_TY_VARIABLE ? ms_ty_variable(&body->program->types, receiver) : NULL;
       const MsSpan bound = variable != NULL ? declaring_interface(body, receiver, member->u.member.name) : (MsSpan){0};
       if (variable != NULL && variable->bounds.len != 0) {
-        ms_strbuild_append_text(&text, "; no bound of ");
-        show(body, &text, receiver);
-        ms_strbuild_append_text(&text, " declares it: add ");
+        ms_check_appendf(body->program, &text, "; no bound of %T declares it: add ", receiver);
         if (bound.len == 0) {
           ms_strbuild_append_text(&text, "an interface that does to its bounds");
         } else { /* `Clonable` to its bounds, as in `[T Comparable & Clonable]` */
-          ms_strbuild_append_byte(&text, '`');
-          ms_strbuild_append(&text, bound);
-          ms_strbuild_append_text(&text, "` to its bounds, as in `[");
-          show(body, &text, receiver);
+          ms_check_appendf(body->program, &text, "`%S` to its bounds, as in `[%T", bound, receiver);
           for (size_t at = 0; at < variable->bounds.len; at++) {
-            ms_strbuild_append_text(&text, at == 0 ? " " : " & ");
-            show(body, &text, variable->bounds.ptr[at]);
+            ms_check_appendf(body->program, &text, "%s%T", at == 0 ? " " : " & ", variable->bounds.ptr[at]);
           }
-          ms_strbuild_append_text(&text, " & ");
-          ms_strbuild_append(&text, bound);
-          ms_strbuild_append_text(&text, "]`");
+          ms_check_appendf(body->program, &text, " & %S]`", bound);
         }
         ms_strbuild_append_text(&text, ", or call it on a concrete type");
       } else if (variable != NULL) {
         const MsSpan named = bound.len != 0 ? bound : ms_span_of_text("Contract");
-        ms_strbuild_append_text(&text, "; ");
-        show(body, &text, receiver);
-        ms_strbuild_append_text(&text, " has no bound, so it has no operations: bound it where it is declared, as in "
-                                       "`fn f[");
-        show(body, &text, receiver);
-        ms_strbuild_append_byte(&text, ' ');
-        ms_strbuild_append(&text, named);
-        ms_strbuild_append_text(&text, "]` for a function or `fn var Repository[");
-        show(body, &text, receiver);
-        ms_strbuild_append_byte(&text, ' ');
-        ms_strbuild_append(&text, named);
-        ms_strbuild_append_text(&text, "].add` for a method of a generic type");
+        ms_check_appendf(body->program, &text,
+                         "; %T has no bound, so it has no operations: bound it where it is declared, as in `fn f[%T %S]` for a function or `fn var Repository[%T %S].add` for a method of a generic type",
+                         receiver, receiver, named, receiver, named);
       } else {
         ms_strbuild_append_text(&text, "; this type has no fields or operations");
       }

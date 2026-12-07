@@ -226,6 +226,7 @@ function(ms_add_musl_runtime)
     list(APPEND musl_inputs ${tp_inputs})
   endforeach()
   list(APPEND musl_inputs
+    "${CMAKE_SOURCE_DIR}/src/runtime/core/ucd.bin"
     "${CMAKE_SOURCE_DIR}/src/runtime/std/tzdata.bin"
     "${CMAKE_SOURCE_DIR}/src/third_party/libpsl_data/suffixes_dafsa.h"
     "${CMAKE_SOURCE_DIR}/src/third_party/c-libs.lock")

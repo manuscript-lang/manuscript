@@ -1,5 +1,5 @@
 /* A public declaration's signature must not name a private type of its own module. */
-#include "compiler/check/exports.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/types.h"
 
 MS_LIST_DEFINE(SeenTyList, seen_ty_list, MsTy)

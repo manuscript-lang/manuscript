@@ -92,7 +92,7 @@ static bool cased_before(MsSpan text, size_t end) {
   while (end > 0) {
     const MsRune scalar = ms_utf8_decode_last(text.ptr, end);
     end -= scalar.width;
-    const int32_t flags = ms_ucd_case_of(scalar.rune)[2];
+    const int32_t flags = ms_ucd_case_of(scalar.rune).flags;
     if ((flags & MS_UCD_CASE_IGNORABLE) == 0) {
       return (flags & MS_UCD_CASED) != 0;
     }
@@ -105,7 +105,7 @@ static bool cased_after(MsSpan text, size_t start) {
   while (start < text.len) {
     const MsRune scalar = ms_utf8_decode(text.ptr + start, text.len - start);
     start += scalar.width;
-    const int32_t flags = ms_ucd_case_of(scalar.rune)[2];
+    const int32_t flags = ms_ucd_case_of(scalar.rune).flags;
     if ((flags & MS_UCD_CASE_IGNORABLE) == 0) {
       return (flags & MS_UCD_CASED) != 0;
     }
@@ -129,13 +129,14 @@ static void put_mapped(MsStrBuild *out, uint32_t scalar, int32_t field) {
   const uint32_t count = ((uint32_t)field >> 16) & 0x3FFFu;
   const uint32_t offset = (uint32_t)field & 0xFFFFu;
   for (uint32_t index = 0; index < count; index++) {
-    ms_strbuild_append_utf8(out, ms_ucd_case_pool[offset + index]);
+    ms_strbuild_append_utf8(out, ms_ucd_case_pool_at(offset + index));
   }
 }
 
 /* Appends the mapping of the non-ASCII scalar at `at`. */
 static void map_scalar(MsStrBuild *out, MsSpan text, size_t at, MsRune scalar, bool to_upper) {
-  const int32_t field = ms_ucd_case_of(scalar.rune)[to_upper ? 1 : 0];
+  const MsUcdCase record = ms_ucd_case_of(scalar.rune);
+  const int32_t field = to_upper ? record.upper : record.lower;
   if (!to_upper && scalar.rune == SIGMA) {
     ms_strbuild_append_utf8(out, lower_sigma(text, at));
   } else if (field == 0) {
