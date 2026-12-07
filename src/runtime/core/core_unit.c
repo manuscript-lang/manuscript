@@ -101,6 +101,24 @@ static void test_queue(void) {
   }
   CHECK(ms_queue_steal(1, 60, -1, &id, &work, NULL) && id == 5000 && work == &b && !ms_queue_remove(1, 5000, kept));
   ms_queue_release(1, NULL);
+  /* Single-isolate local push/remove: head advances immediately on FIFO remove, and ring growth preserves live items. */
+  for (uint64_t i = 1; i <= 100; i++) {
+    CHECK(ms_queue_push_local(1, i, &a, &sequence) && ms_queue_remove_local(1, i, sequence));
+    CHECK(ms_queue_length(1) == 0);
+  }
+  uint64_t seqs[40];
+  for (uint64_t i = 0; i < 40; i++) {
+    CHECK(ms_queue_push_local(1, 7000 + i, &a, &seqs[i]));
+  }
+  CHECK(ms_queue_length(1) == 40);
+  /* Remove out of order, then confirm double-remove fails and release sees none remaining. */
+  for (uint64_t i = 40; i > 0; i--) {
+    CHECK(ms_queue_remove_local(1, 7000 + (i - 1), seqs[i - 1]));
+    CHECK(!ms_queue_remove_local(1, 7000 + (i - 1), seqs[i - 1]));
+  }
+  dropped = 0;
+  ms_queue_release(1, drop);
+  CHECK(dropped == 0 && ms_queue_length(1) == 0);
 }
 
 /* Two functions given out of address order, as a linker may leave them; a line range and a name blob. */

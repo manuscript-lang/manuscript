@@ -18,6 +18,10 @@
  * `aged`: it may be taken at the first look. */
 MS_NODISCARD bool ms_queue_push(uint32_t isolate, uint64_t id, void *work, bool aged, uint64_t *sequence)
     MS_NONNULL_ARGS(5);
+/* Single-isolate fast paths when no other thread can steal from `isolate`'s queue (ms_workers_limit() <= 1). */
+MS_NODISCARD bool ms_queue_push_local(uint32_t isolate, uint64_t id, void *work, uint64_t *sequence)
+    MS_NONNULL_ARGS(4);
+MS_NODISCARD bool ms_queue_remove_local(uint32_t isolate, uint64_t id, uint64_t sequence);
 /* Removes `id`, pushed with `sequence`, from `isolate`'s queue; true when it was there (it is the caller's to run),
  * false when a thief took it. Constant time: the sequence gives the entry's place. */
 MS_NODISCARD bool ms_queue_remove(uint32_t isolate, uint64_t id, uint64_t sequence);
