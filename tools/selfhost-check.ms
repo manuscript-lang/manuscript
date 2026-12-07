@@ -23,17 +23,12 @@
 // do that only for fixtures that pass on every run. MS names the C ms (default
 // .artifacts/build/ci/src/cli/ms). Usage: ms run tools/selfhost-check.ms [-- --update]
 import (
-	ArchiveEntry,
-	ArchiveFormat,
-	CompressionFormat,
-	decompress,
-	unpack from "@std/io/archive.ms",
 	arguments, set_environment, working_directory from "@std/os/env.ms",
-	chmod, create_directory, list, read_file, write_file from "@std/os/fs.ms",
-	dirname, join from "@std/os/path.ms",
+	read_file, write_file from "@std/os/fs.ms",
 	run from "@std/os/process.ms",
 
 	env, note, run_program, tool_ms from "./lib.ms",
+	build_ms1 from "./selfhost.ms",
 )
 
 BASELINE String := "tests/selfhost-baseline.txt"
@@ -60,101 +55,6 @@ fn passes() List[Pass] {
 fn Pass.label() String {
 	if self.build_type == "Debug" { return f"{self.phase}-debug" }
 	return self.phase.clone()
-}
-
-// The first file whose name starts with `manuscript-` and ends with `.tar.gz` (or
-// `.zip`, which Windows packages) in `dir`.
-fn archive_in(dir String) String? {
-	listing := list(dir.clone())
-	if listing.is_error() { return null }
-
-	for entry in listing.get() {
-		name := entry.name
-		if not name.starts_with(
-			"manuscript-"
-		) { continue }
-		if name.ends_with(
-			".tar.gz"
-		) or name.ends_with(
-			".zip"
-		) { return join([dir.clone(), name.clone()]) }
-	}
-
-	return null
-}
-
-// The entries of the distribution archive at `archive`.
-fn archive_entries(archive String) List[ArchiveEntry]! {
-	data := read_file(archive.clone()).wait()?
-	if archive.ends_with(".zip") { return unpack(data, ArchiveFormat.Zip) }
-
-	return unpack(decompress(data, CompressionFormat.Gzip)?, ArchiveFormat.Tar)
-}
-
-// Unpacks the distribution archive into `dist`, dropping the leading directory of every
-// path (`--strip-components=1`), and marks the tools executable.
-fn unpack_dist(archive, dist String) Void! {
-	for entry in archive_entries(archive.clone())? {
-		slash := entry.path.index_of("/")
-		if slash == null { continue }
-
-		rel := entry.path.slice(slash + 1, entry.path.length())
-		if rel.is_empty() { continue }
-
-		target := join([dist.clone(), rel.clone()])
-
-		if entry.directory {
-			create_directory(target.clone(), recursive: true)?
-			continue
-		}
-
-		create_directory(dirname(target.clone()), recursive: true)?
-		write_file(target.clone(), entry.data, replace: true).wait()?
-		if rel.starts_with("bin/") or rel.starts_with("lib/ms/bin/") {
-			chmod(target.clone(), 0x1ED)?
-		}
-	}
-}
-
-// Unpacks the distribution archive and builds ms1 next to its `ms`; returns the path of
-// ms1, or an empty string after saying why it could not.
-fn build_ms1(root, ms String) String {
-	dist := f"{root}/.artifacts/selfhost/dist"
-	archive := archive_in(f"{root}/.artifacts/build/ci/dist")
-
-	if archive == null {
-		note(
-			"no distribution archive: run `cmake --build --preset ci --target dist` first"
-		)
-		return ""
-	}
-
-	unpacked := unpack_dist(archive.clone(), dist.clone())
-
-	if unpacked.is_error() {
-		note(f"cannot unpack {archive}")
-		return ""
-	}
-
-	ms1 := f"{dist}/bin/ms1"
-	build := run_program(
-		ms,
-		[
-			"build",
-			"compiler/cli/ms.toml",
-			"-o",
-			ms1.clone(),
-			"--build-type",
-			"Release",
-			"--link",
-			f"{root}/.artifacts/build/ci/src/compiler/llvm/libms_llvm_shim.a",
-			"--link",
-			f"{root}/.artifacts/build/ci/src/compiler/emit_cl/libms_cranelift_shim.a",
-		],
-	)
-	if build != 0 { return "" }
-
-	return ms1
 }
 
 // The ids of the fixtures `phase` fails with `ms1`, and the line that counts them.

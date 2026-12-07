@@ -477,7 +477,7 @@ fn build_unit(
 			if rt_dir == "" {
 				return error(
 					Error(
-						"the runtime archives were not found; set MS_RUNTIME_DIR or install ms1 under a prefix with lib/ms"
+						"the runtime archives were not found; set MS_RUNTIME_DIR, run ms1 from <prefix>/bin with <prefix>/lib/ms beside it, or build it with `make ms1` and run it from the repository"
 					)
 				)
 			}
@@ -846,7 +846,7 @@ fn build_unit(
 	if llvm_lib == "" {
 		return error(
 			Error(
-				"the LLVM library was not found; set MS_LLVM or install ms1 under a prefix with lib/ms"
+				"the LLVM library was not found; set MS_LLVM, run ms1 from <prefix>/bin with <prefix>/lib/ms beside it, or build it with `make ms1` and run it from the repository"
 			)
 		)
 	}

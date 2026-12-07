@@ -19,6 +19,8 @@ make verify
 - `make build` configures and builds the `ci` preset into `.artifacts/build/ci/src/cli/ms`; `cmake --preset release` builds the release `ms` that CI packages.
 - `make docs`, `make licenses`, and `ms fmt` write corrections and generated output explicitly.
 
+`make ms1` builds the self-hosted compiler with the C `ms` into `.artifacts/bootstrap/ms/bin/ms1`, beside the unpacked distribution archive, so it finds the runtime, LLVM, Cranelift and lld without environment variables; `make ms2` has ms1 rebuild itself, and `make bootstrap` adds the ms2 == ms3 fixed-point check. A copy of ms1 elsewhere still finds them when run from inside the repository.
+
 `make repo-check` runs `tools/repo-check.ms` with the built `ms` (it also runs in pull request CI): `ms fmt --check` over the repository's `.ms` files, `ms check --only lint --syntax` for nested matches in `.ms` files and Markdown fences (`manuscript`, `ms`, `text`; a `// manuscript:allow-nested-match <reason>` line before a match allows a fixture), `ms check --only lint --deny-warnings` over repository `.ms` sources, the `.msversion` calendar version and VS Code extension pin, the `ci.yml` triggers, wiki index/link integrity, the standard-library rules in `tools/stdlib-rules.ms`, and the license inventory. Keep examples and remedies flat; see [flat match flow](../core-language/control-flow/pattern-matching.md#keep-match-flow-flat).
 
 - Allowance: a deliberate regression puts `// manuscript:allow-nested-match <reason>` before one inner match in a `tests/*.ms` fixture.
