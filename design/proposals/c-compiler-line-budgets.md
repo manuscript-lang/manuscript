@@ -27,9 +27,9 @@ Pass ablation (`MS_OPT_OFF=<name>` with the step names as spelled in `opt_pipeli
 | probe_step | 5 | wordfreq 1.30x |
 | viewfast | 5 | csvgroup 1.21x |
 | range, opt_exit_drops, appendfast, opt_bytetake, opt_fuse_step | 4 to 15 | 1.08 to 1.15x |
-| twins, ifconv, opt_thread, opt_copyelim_takes | 0 | 1.000x |
+| twins, ifconv, opt_thread, opt_copyelim_takes | 0 of 23 | 1.000x on the suite; but see below |
 
-So the shape-named passes are not dead weight: they buy up to 10x. Four passes change no binary on this suite. Not measured: compile time per pass (the 6 s ms1 optimize cost), and the runtime and optimizer budget rows are estimates until stages 1 and 2 land with numbers. `MS_OPT_OFF=all` is a measuring aid, not a supported mode: it also skips steps that later passes may rely on.
+So the shape-named passes are not dead weight: they buy up to 10x. Four passes change no binary on this suite. A wider check (76 programs: all of `bench/perf` and `tests/format`, plus ms1) found they are not dead: `ifconv` changes 10 binaries, `opt_thread` 4, `opt_copyelim_takes` 1, and `twins` changes the ms1 MIR. So none is a delete candidate yet; each needs an instruction-count row on the programs it changes. Not measured: compile time per pass (the 6 s ms1 optimize cost), and the runtime and optimizer budget rows are estimates until stages 1 and 2 land with numbers. `MS_OPT_OFF=all` is a measuring aid, not a supported mode: it also skips steps that later passes may rely on.
 
 ## Detailed design
 
@@ -51,7 +51,7 @@ Stages, each lands green with the perf gate:
 0. **Gate (this PR).** `MS_OPT_OFF=<step,...|all>` skips named steps (`opt_pipeline.c`, `opt_util.c`; function passes `optparam simplify copyelim range ifconv twins`; inside steps `sortgen strfuse appendfast viewfast bytesfast strfast`). `MS_OPT_VERIFY=1` verifies the module after every module step (not yet after per-function rounds) and names the step that broke it. Regeneration of the table above: build each suite program with each switch, compare callgrind totals.
 1. **One driver.** Walk the call graph bottom-up once so a function is optimized after its callees are final (`two-pass-optimizer.md`). One direct-call graph updated in place replaces the 11 rebuilds the caching thread measured. Gate: no suite program above +0.5% instructions; ms1 optimize time down.
 2. **Fast paths as inline stdlib functions.** One at a time, replace `strfuse`, `strfast`, `viewfast`, `bytesfast`, `appendfast`, `splitview`, `probe` with `inline` Manuscript or MIR-template functions the inliner expands. Gate: the row above must match to within 0.5% before the old pass is deleted.
-3. **Delete passes with no effect** (`twins`, `ifconv`, `opt_thread`, `copyelim_takes`) after the same check on `kernels`, `competence`, `workloads`.
+3. **Measure the four passes the suite does not exercise** (`twins`, `ifconv`, `opt_thread`, `opt_copyelim_takes`) on the programs where they change the binary; delete one only if its instruction count does not rise.
 4. **Core MIR and one builder interface** for both backends; **one ownership-facts pass**.
 5. **Tools and runtime pieces to Manuscript**, last, each with `bench/perf` parity.
 
