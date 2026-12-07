@@ -50,9 +50,18 @@ typedef struct Line {
   size_t full; /* the end including a `, !dbg !N` suffix that debug info adds to an instruction */
 } Line;
 
-static bool is_name_byte(uint8_t byte) {
-  return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
-         byte == '_' || byte == '.';
+static const uint8_t NAME_BYTE[256] = {
+    ['.'] = 1, ['0'] = 1, ['1'] = 1, ['2'] = 1, ['3'] = 1, ['4'] = 1, ['5'] = 1, ['6'] = 1, ['7'] = 1, ['8'] = 1,
+    ['9'] = 1, ['A'] = 1, ['B'] = 1, ['C'] = 1, ['D'] = 1, ['E'] = 1, ['F'] = 1, ['G'] = 1, ['H'] = 1, ['I'] = 1,
+    ['J'] = 1, ['K'] = 1, ['L'] = 1, ['M'] = 1, ['N'] = 1, ['O'] = 1, ['P'] = 1, ['Q'] = 1, ['R'] = 1, ['S'] = 1,
+    ['T'] = 1, ['U'] = 1, ['V'] = 1, ['W'] = 1, ['X'] = 1, ['Y'] = 1, ['Z'] = 1, ['_'] = 1, ['a'] = 1, ['b'] = 1,
+    ['c'] = 1, ['d'] = 1, ['e'] = 1, ['f'] = 1, ['g'] = 1, ['h'] = 1, ['i'] = 1, ['j'] = 1, ['k'] = 1, ['l'] = 1,
+    ['m'] = 1, ['n'] = 1, ['o'] = 1, ['p'] = 1, ['q'] = 1, ['r'] = 1, ['s'] = 1, ['t'] = 1, ['u'] = 1, ['v'] = 1,
+    ['w'] = 1, ['x'] = 1, ['y'] = 1, ['z'] = 1,
+};
+
+static inline bool is_name_byte(uint8_t byte) {
+  return NAME_BYTE[byte] != 0;
 }
 
 static size_t name_end(const uint8_t *text, size_t at, size_t limit) {
@@ -447,46 +456,41 @@ static bool forward_round(Table *table, const uint8_t *text, size_t size) {
 
 static void copy_line(MsStrBuild *out, const Table *table, const Line *line) {
   for (size_t pos = line->at; pos < line->end;) {
-    if (line->text[pos] != '%') {
-      const size_t start = pos;
-      while (pos < line->end && line->text[pos] != '%') {
-        pos++;
+    const uint8_t *pct = __builtin_memchr(line->text + pos, '%', line->end - pos);
+    if (pct == NULL) {
+      ms_strbuild_append(out, ms_span_of(line->text + pos, line->end - pos));
+      break;
+    }
+    const size_t pct_at = (size_t)(pct - line->text);
+    if (pct_at > pos) {
+      ms_strbuild_append(out, ms_span_of(line->text + pos, pct_at - pos));
+    }
+    const size_t start = pct_at + 1;
+    const size_t length = name_end(line->text, start, line->end) - start;
+    const Copy *copy = find_entry(table, line->text, start, length);
+    if (copy != NULL && copy->kind != KIND_ADDRESS && copy->resolved) {
+      if (!copy->constant) {
+        ms_strbuild_append_byte(out, '%');
       }
-      ms_strbuild_append(out, ms_span_of(line->text + start, pos - start));
-      continue;
+      ms_strbuild_append(out, ms_span_of(line->text + copy->value, copy->value_len));
+    } else {
+      ms_strbuild_append(out, ms_span_of(line->text + pct_at, 1 + length));
     }
-    const size_t length = name_end(line->text, pos + 1, line->end) - (pos + 1);
-    const Copy target = resolve(table, line->text, pos + 1, length);
-    if (!target.constant) {
-      ms_strbuild_append_byte(out, '%');
-    }
-    ms_strbuild_append(out, ms_span_of(line->text + target.value, target.value_len));
-    pos += 1 + length;
+    pos = start + length;
   }
   append_tail(out, line);
   ms_strbuild_append_byte(out, '\n');
 }
 
-/* Whether the line is one that was forwarded. */
-static bool is_forwarded(const Table *table, const Line *line) {
-  if (!may_define(line)) {
-    return false;
-  }
-  const size_t name = line->at + 3;
-  const size_t length = name_end(line->text, name, line->end) - name;
-  const Copy *copy = find_entry(table, line->text, name, length);
-  return copy != NULL && copy->line == line->at && copy->kind != KIND_ADDRESS && copy->resolved;
-}
-
-/* The cast this line writes, when it is one made into an address of a slot plus constants. */
-static const Copy *written_as_address(const Table *table, const Line *line) {
+/* The table entry whose definition sits on `line`, or NULL. */
+static const Copy *find_line_copy(const Table *table, const Line *line) {
   if (!may_define(line)) {
     return NULL;
   }
   const size_t name = line->at + 3;
   const size_t length = name_end(line->text, name, line->end) - name;
   const Copy *copy = find_entry(table, line->text, name, length);
-  return copy != NULL && copy->line == line->at && copy->kind == KIND_CAST && copy->gep ? copy : NULL;
+  return copy != NULL && copy->line == line->at ? copy : NULL;
 }
 
 static void write_address(MsStrBuild *out, const Table *table, const uint8_t *text, const Copy *cast, const Line *line) {
@@ -495,6 +499,20 @@ static void write_address(MsStrBuild *out, const Table *table, const uint8_t *te
                      (int)base.value_len, text + base.value, (long long)cast->gep_offset);
   append_tail(out, line);
   ms_strbuild_append_byte(out, '\n');
+}
+
+/* Flattens every resolved copy entry directly to its final target so `copy_line` needs only one lookup per `%`. */
+static void flatten_resolved(Table *table, const uint8_t *text) {
+  for (size_t i = 0; i < table->len; i++) {
+    Copy *copy = &table->copies[i];
+    if (copy->kind == KIND_ADDRESS || !copy->resolved || copy->constant) {
+      continue;
+    }
+    const Copy target = resolve(table, text, copy->value, copy->value_len);
+    copy->value = target.value;
+    copy->value_len = target.value_len;
+    copy->constant = target.constant;
+  }
 }
 
 void emit_forward_copies(MsStrBuild *body) {
@@ -530,16 +548,20 @@ void emit_forward_copies(MsStrBuild *body) {
     }
   }
   if (any_change) {
+    flatten_resolved(&table, text);
     MsStrBuild out = ms_strbuild_new();
+    ms_list_reserve(&out.bytes, 1, span.len);
     for (size_t at = 0; at < span.len;) {
       const Line line = line_at(text, at, span.len);
-      if (!is_forwarded(&table, &line)) {
-        const Copy *cast = written_as_address(&table, &line);
-        if (cast != NULL) {
-          write_address(&out, &table, text, cast, &line);
-        } else {
-          copy_line(&out, &table, &line);
-        }
+      const Copy *def = find_line_copy(&table, &line);
+      if (def != NULL && def->kind != KIND_ADDRESS && def->resolved) {
+        at = line.full + 1;
+        continue;
+      }
+      if (def != NULL && def->kind == KIND_CAST && def->gep) {
+        write_address(&out, &table, text, def, &line);
+      } else {
+        copy_line(&out, &table, &line);
       }
       at = line.full + 1;
     }
