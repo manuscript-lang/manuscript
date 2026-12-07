@@ -7,7 +7,6 @@ import (
 
 fn check_const(p ConstPtr[Int32]) Void {
 	p.write(1)
-	void p.cast[String]()
 }
 
 export fn main() Int {

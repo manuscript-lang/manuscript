@@ -365,7 +365,10 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
       return value;
     }
     const MsTy payload = ms_ty_args(&fn->cx->program->types, conversion->to)[0];
-    if (payload != conversion->from) { /* an implementor of the interface the optional holds: seen as it first */
+    const MsTyTable *types = &fn->cx->program->types; /* a `void*` stands for any pointer: one address */
+    const bool pointers = (ms_ty_is(types, payload, MS_BUILTIN_Ptr) || ms_ty_is(types, payload, MS_BUILTIN_ConstPtr)) &&
+                          (ms_ty_is(types, conversion->from, MS_BUILTIN_Ptr) || ms_ty_is(types, conversion->from, MS_BUILTIN_ConstPtr));
+    if (payload != conversion->from && !pointers) { /* an implementor of the interface the optional holds: seen as it first */
       const MsConversion inner = {conversion->node, MS_CONV_INTERFACE_VIEW, conversion->from, payload};
       value = view_as_interface(fn, expr, &inner, value);
       if (value == MIR_NONE) {

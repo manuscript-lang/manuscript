@@ -3,6 +3,20 @@
  * a plain value wrapped as an optional, and a function used where one with other parameter modes is expected.
  * Reporting a mismatch is left to the diagnostics that run after this call. */
 #include "compiler/check/body.h"
+#include "compiler/check/externs_shared.h"
+
+/* C's `void*` rule: a pointer to `Void` is assigned to a pointer to any type, and a pointer to any type stands for
+ * `void*` as an argument of a C call. A read-only pointer never becomes mutable. */
+bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected) {
+  const MsTyTable *types = &body->program->types;
+  if (!externs_is_raw_ptr(types, actual) || !externs_is_raw_ptr(types, expected) ||
+      (ms_ty_is(types, actual, MS_BUILTIN_ConstPtr) && ms_ty_is(types, expected, MS_BUILTIN_Ptr))) {
+    return false;
+  }
+  const MsTy from = ms_ty_args(types, actual)[0];
+  const MsTy to = ms_ty_args(types, expected)[0];
+  return ms_ty_is(types, from, MS_BUILTIN_Void) || (body->c_call_arg && ms_ty_is(types, to, MS_BUILTIN_Void));
+}
 
 static bool is_optional(const MsTyTable *types, MsTy ty) {
   return ms_ty_is(types, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, ty) == 1;
@@ -63,7 +77,8 @@ void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected) {
   }
   if (is_optional(types, expected)) {
     const MsTy payload = ms_ty_args(types, expected)[0];
-    if (payload == actual || interface_assignable(body->program, actual, payload)) { /* an implementor wraps as its interface first */
+    if (payload == actual || interface_assignable(body->program, actual, payload) ||
+        body_void_pointer_assignable(body, actual, payload)) { /* an implementor wraps as its interface first */
       record(body, expr, MS_CONV_OPTIONAL_WRAP, actual, expected);
     }
     return;

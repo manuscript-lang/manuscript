@@ -460,7 +460,7 @@ MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirVa
     const MirValue moved[2] = {args[0], offset};
     return fn_emit(fn, MOP_PtrAdd, moved, 2, (MirImm){0}, MIR_PTR);
   }
-  if ((ms_span_is_text(operation, "cast") || ms_span_is_text(operation, "as_const") || ms_span_is_text(operation, "to_fn")) && argc == 1) {
+  if ((ms_span_is_text(operation, "as_const") || ms_span_is_text(operation, "to_fn")) && argc == 1) {
     /* a pointer and a function pointer are both one address word */
     return args[0];
   }

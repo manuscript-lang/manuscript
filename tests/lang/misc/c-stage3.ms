@@ -97,12 +97,12 @@ test "CStr encodes, rejects inner NUL, and decodes UTF-8" {
 	expect_true(bad.is_error())?
 
 	// Invalid UTF-8 bytes decode to null.
-	var bad_utf8 = c_memory[UInt8](3)?
-	bad_utf8.set(0, 0xFF)
-	bad_utf8.set(1, 0xFE)
+	var bad_utf8 = c_memory[CChar](3)?
+	bad_utf8.set(0, -1)
+	bad_utf8.set(1, -2)
 	bad_utf8.set(2, 0)
 
-	invalid := strchr(bad_utf8.pointer().as_const().cast[CChar](), 0xFF)
+	invalid := strchr(bad_utf8.pointer().as_const(), 0xFF)
 	if invalid != null {
 		expect_true(invalid.as_const().decode_utf8() == null)?
 	}
@@ -115,7 +115,7 @@ test "CWStr encodes BMP and supplementary scalars and decodes UTF-16" {
 	expect_equal(w.length(), 5)?
 
 	var copy = c_memory[UInt16](6)?
-	void memcpy(copy.pointer().cast[Void](), w.pointer().cast[Void](), 12)
+	void memcpy(copy.pointer(), w.pointer(), 12)
 
 	// Read back via ConstPtr[UInt16].decode_utf16() using strchr-free pointer
 	// round-trip.
@@ -149,14 +149,7 @@ test "CMemory allocates zeroed buffers, supports structs and empty sentinel" {
 	var empty = c_memory[UInt8](0)?
 	expect_equal(empty.length(), 0)?
 	expect_equal(empty.to_bytes().length(), 0)?
-	expect_equal(
-		memcmp(
-			empty.pointer().as_const().cast[Void](),
-			bytes_ptr(Bytes([])).cast[Void](),
-			0,
-		),
-		0,
-	)?
+	expect_equal(memcmp(empty.pointer().as_const(), bytes_ptr(Bytes([])), 0), 0)?
 
 	neg := c_memory[CInt](-1)
 	expect_true(neg.is_error())?
