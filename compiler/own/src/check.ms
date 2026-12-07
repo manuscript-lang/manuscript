@@ -2025,7 +2025,13 @@ fn var OwnChecker.check_ops_overlaps(
 				for w in passing_writes[i] {
 					wr := if w >= 0 and w < self.root.length() { self.root[w] } else { w }
 
-					if all_reads[j] == wr and wr >= 0 {
+					// A copy is read in source order: it keeps the value it had when
+					// its operand ran.
+					if (
+						all_reads[j] == wr
+						and wr >= 0
+						and not self.copies(self.hir.ty(ops[j]))
+					) {
 						overlap = true
 						break
 					}
