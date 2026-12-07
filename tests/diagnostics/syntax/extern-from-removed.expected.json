@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS1000",
+        "phase": "parse",
+        "message": "an extern fn is called by its C name, so it takes no `from`; declare it under that name and rename it where it is imported (`import name as other`)",
+        "position": {
+          "file": "extern-from-removed.ms",
+          "line": 5,
+          "column": 36,
+          "offset": 181
+        },
+        "end": {
+          "file": "extern-from-removed.ms",
+          "line": 5,
+          "column": 40,
+          "offset": 185
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/extern-from-removed.ms:5:36: parse: an extern fn is called by its C name, so it takes no `from`; declare it under that name and rename it where it is imported (`import name as other`)\n   |\n 5 | extern fn c_abs(value Int32) Int32 from \"abs\"\n   |                                    ^^^^\n1 error; fix them and re-run\n"
+    }
+  }
+}

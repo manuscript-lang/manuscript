@@ -15,18 +15,15 @@ import (
 	c_size,
 	c_str from "@std/c.ms",
 	expect_true from "@std/test/test.ms",
+
+	fopen as c_fopen_lasterr from "./support/c_fopen_last_error.ms",
 )
 
-extern fn my_abs(x CInt) CInt from "abs"
+extern fn abs(x CInt) CInt
 
-extern fn my_strlen(s ConstPtr[CChar]) CSize from "strlen"
+extern fn strlen(s ConstPtr[CChar]) CSize
 
-extern fn c_fopen_errno(path, mode ConstPtr[CChar]) CErrno[Ptr[Void]?] from "fopen"
-
-extern fn c_fopen_lasterr(
-	path,
-	mode ConstPtr[CChar],
-) CLastError[Ptr[Void]?] from "fopen"
+extern fn fopen(path, mode ConstPtr[CChar]) CErrno[Ptr[Void]?]
 
 extern packed type PackedHdr {
 	tag UInt8
@@ -36,14 +33,14 @@ extern packed type PackedHdr {
 
 extern union IntOrBytes {
 	u UInt32
-	b[4] UInt8
+	b[4]UInt8
 }
 
 test "extern fn from link symbol" {
-	expect_true(my_abs(-42) == 42)?
+	expect_true(abs(-42) == 42)?
 
 	s := c_str("hello world")?
-	expect_true(my_strlen(s.pointer()) == 11)?
+	expect_true(strlen(s.pointer()) == 11)?
 }
 
 test "extern packed type layout and memory" {
@@ -87,7 +84,7 @@ test "extern union construction, read, and write" {
 test "CErrno and CLastError capture" {
 	missing := c_str("/nonexistent_ms_stage4a_test_file_xyz")?
 	mode := c_str("r")?
-	r1 := c_fopen_errno(missing.pointer(), mode.pointer())
+	r1 := fopen(missing.pointer(), mode.pointer())
 	expect_true(r1.value == null)?
 	expect_true(r1.code != 0)?
 

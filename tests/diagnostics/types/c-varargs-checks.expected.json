@@ -13,8 +13,8 @@
         "position": {
           "file": "c-varargs-checks.ms",
           "line": 14,
-          "column": 24,
-          "offset": 321
+          "column": 22,
+          "offset": 303
         }
       },
       {
@@ -24,8 +24,8 @@
         "position": {
           "file": "c-varargs-checks.ms",
           "line": 15,
-          "column": 24,
-          "offset": 348
+          "column": 22,
+          "offset": 328
         }
       },
       {
@@ -35,8 +35,8 @@
         "position": {
           "file": "c-varargs-checks.ms",
           "line": 16,
-          "column": 24,
-          "offset": 374
+          "column": 22,
+          "offset": 352
         }
       },
       {
@@ -46,26 +46,26 @@
         "position": {
           "file": "c-varargs-checks.ms",
           "line": 17,
-          "column": 24,
-          "offset": 402
+          "column": 22,
+          "offset": 378
         }
       },
       {
         "code": "MS3003",
         "phase": "type",
-        "message": "missing argument fmt: ConstPtr[UInt8] in call to c_printf; add 'fmt: <ConstPtr[UInt8]>'",
+        "message": "missing argument fmt: ConstPtr[UInt8] in call to printf; add 'fmt: <ConstPtr[UInt8]>'",
         "position": {
           "file": "c-varargs-checks.ms",
           "line": 21,
           "column": 10,
-          "offset": 437
+          "offset": 413
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/c-varargs-checks.ms:14:24: type: variadic argument has type Int16, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 14 |     void c_printf(fmt, small)\n    |                        ^\n<DIR>/c-varargs-checks.ms:15:24: type: variadic argument has type Bool, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 15 |     void c_printf(fmt, flag)\n    |                        ^\n<DIR>/c-varargs-checks.ms:16:24: type: variadic argument has type Float32, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 16 |     void c_printf(fmt, single)\n    |                        ^\n<DIR>/c-varargs-checks.ms:17:24: type: variadic argument has type String, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 17 |     void c_printf(fmt, text)\n    |                        ^\n<DIR>/c-varargs-checks.ms:21:10: type: missing argument fmt: ConstPtr[UInt8] in call to c_printf; add 'fmt: <ConstPtr[UInt8]>'\n    |\n 21 |     void c_printf()\n    |          ^\n5 errors; fix them and re-run\n"
+      "stderr": "<DIR>/c-varargs-checks.ms:14:22: type: variadic argument has type Int16, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 14 |     void printf(fmt, small)\n    |                      ^\n<DIR>/c-varargs-checks.ms:15:22: type: variadic argument has type Bool, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 15 |     void printf(fmt, flag)\n    |                      ^\n<DIR>/c-varargs-checks.ms:16:22: type: variadic argument has type Float32, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 16 |     void printf(fmt, single)\n    |                      ^\n<DIR>/c-varargs-checks.ms:17:22: type: variadic argument has type String, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 17 |     void printf(fmt, text)\n    |                      ^\n<DIR>/c-varargs-checks.ms:21:10: type: missing argument fmt: ConstPtr[UInt8] in call to printf; add 'fmt: <ConstPtr[UInt8]>'\n    |\n 21 |     void printf()\n    |          ^\n5 errors; fix them and re-run\n"
     }
   }
 }

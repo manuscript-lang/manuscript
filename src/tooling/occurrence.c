@@ -287,6 +287,11 @@ static void declare_symbols(Builder *b, uint32_t module) {
     if (found != NULL && *found != 0) {
       ms_occ_add(b, ms_occ_symbol_key(b, *found), ms_occ_name_text(b, import->local), module, import->local_pos.offset, false, false,
           b->program->symbols.ptr[*found].ty, *found, false);
+      if (import->name_pos.offset != import->local_pos.offset) {
+        /* `import sin as libm_sin`: the name the module exports is a mention of the same symbol. */
+        ms_occ_add(b, ms_occ_symbol_key(b, *found), ms_occ_name_text(b, import->name), module, import->name_pos.offset, false, false,
+            b->program->symbols.ptr[*found].ty, *found, false);
+      }
     }
   }
 }

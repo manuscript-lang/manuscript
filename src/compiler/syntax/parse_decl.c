@@ -225,25 +225,11 @@ MS_NODISCARD static bool extern_fn_declaration(Parser *p, MsToken token, MsDecl 
   MsTypeRef *result = NULL;
   if (!parse_result_type(p, &result))
     return false;
-  MsSpan link_name = {0};
   if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "from")) {
-    p->at++;
-    MsToken sym_tok = {0};
-    if (!parse_need_token(p, MS_T_String, &sym_tok))
-      return false;
-    if (!parse_single_line(p, sym_tok, "extern link symbols"))
-      return false;
-    TextParts parts = {0};
-    if (!parse_text_parts_of(p, sym_tok, &parts))
-      return false;
-    if (!parse_plain_text(parts, &link_name)) {
-      parse_fail(p, sym_tok, ms_span_of_text("extern link symbol cannot interpolate; write plain text without {…}"));
-      return false;
-    }
-    if (link_name.len == 0) {
-      parse_fail(p, sym_tok, ms_span_of_text("extern link symbol cannot be empty"));
-      return false;
-    }
+    parse_fail(p, parse_peek(p),
+               ms_span_of_text("an extern fn is called by its C name, so it takes no `from`; declare it under that name and "
+                               "rename it where it is imported (`import name as other`)"));
+    return false;
   }
   for (uint32_t index = 0; index < params.len; index++) {
     if (params.ptr[index]->ty != NULL && params.ptr[index]->ty->kind == MS_TYPE_FN) {
@@ -258,7 +244,6 @@ MS_NODISCARD static bool extern_fn_declaration(Parser *p, MsToken token, MsDecl 
     return false;
   MsDecl *d = parse_new_decl(p, token.pos, MS_D_FN);
   d->u.fn.name = parse_sym(p, name);
-  d->u.fn.link_name = link_name;
   d->u.fn.variadic = variadic;
   d->u.fn.type_params = tps;
   d->u.fn.params = params;

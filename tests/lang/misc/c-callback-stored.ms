@@ -6,18 +6,18 @@
 // different extern call, on the same runtime thread.
 import CFn, CInt, Ptr, c_fn from "@std/c.ms"
 
-extern fn c_signal(signal CInt, handler CFn[fn(CInt) Void]) Ptr[Void]? from "signal"
+extern fn signal(number CInt, handler CFn[fn(CInt) Void]) Ptr[Void]?
 
-extern fn c_raise(signal CInt) CInt from "raise"
+extern fn raise(number CInt) CInt
 
-fn handle(signal CInt) Void {
-	print(f"handled {signal}")
+fn handle(number CInt) Void {
+	print(f"handled {number}")
 }
 
 fn main() Void {
 	floating_point CInt := 8
-	void c_signal(floating_point, c_fn(handle))
-	void c_raise(floating_point)
+	void signal(floating_point, c_fn(handle))
+	void raise(floating_point)
 	print("done")
 }
 // expect-exit: 0

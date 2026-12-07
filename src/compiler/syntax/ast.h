@@ -309,7 +309,6 @@ typedef struct MsBodyRange {
 
 typedef struct MsFunc {
   MsName name;
-  MsSpan link_name; /* optional C link symbol from `extern fn ... from "sym"` */
   MsTypeParams type_params;
   MsParams params;
   MsTypeRef *result;

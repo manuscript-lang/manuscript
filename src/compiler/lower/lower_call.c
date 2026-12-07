@@ -315,10 +315,7 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret,
   for (uint32_t index = 0; index < count; index++) {
     mir_params[index] = (MirParam){fn_type(fn, params[index].ty), (uint8_t)((params[index].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
-  const MsSpan sym_span = symbol->decl != NULL && symbol->decl->kind == MS_D_FN && symbol->decl->u.fn.link_name.len != 0
-                              ? symbol->decl->u.fn.link_name
-                              : ms_names_span(fn->cx->program->names, symbol->name);
-  const MsName name = mir_name(fn->cx->module, sym_span);
+  const MsName name = mir_name(fn->cx->module, ms_names_span(fn->cx->program->names, symbol->name));
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
   const MirExtern def = {.name = name,
                          .params = mir_params,

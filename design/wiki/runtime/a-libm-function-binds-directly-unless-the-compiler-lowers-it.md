@@ -1,8 +1,8 @@
 [Wiki](../index.md) › [Runtime](index.md)
 
-# A libm function binds directly with `from`, unless an `ms-op` lowers it to an instruction
+# A libm function binds directly under its C name, unless an `ms-op` lowers it to an instruction
 
-Decided: a standard-library function that only wraps one C library call is declared in `.ms` with `extern fn name(...) T from "symbol"` and has no C wrapper (`@std/internal/math.ms` binds `sin`, `pow`, `exp`, `fmod` and the rest of libm this way). The call lands in libm one step sooner, so it is never slower than the wrapper.
+Decided: a standard-library function that only wraps one C library call is declared in `.ms` as `extern fn sin(...) Float` under its C name and has no C wrapper (`@std/internal/libm.ms` declares `sin`, `pow`, `exp`, `fmod` and the rest of libm; `@std/math/math.ms` imports each as `libm_<name>`, because it declares Manuscript functions of the same names). An extern has no `from`: its name is its C symbol, and a clash is solved with a private module plus `import ... as`. The call lands in libm one step sooner, so it is never slower than the wrapper.
 
 Apply when: moving a native that is one libm or libc call into `.ms`.
 Rules: a native whose header line carries `ms-op` (`ceil`, `floor`, `sqrt`, `truncate` in `stdmath.h`) stays a native: lowering turns it into an instruction (`fceil`, `ffloor`, `fsqrt`, `ftrunc`), and binding it to libm by name would trade the instruction for a call. Check the header for `ms-op` first. A native that adds logic (`round`, `ldexp`, `is_integer`) is not a wrapper and stays until it is rewritten in `.ms`.

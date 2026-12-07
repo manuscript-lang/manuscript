@@ -5,7 +5,7 @@ weight = 3
 
 # Native functions
 
-`extern fn` declares a function whose body is native code linked into the program. The Manuscript name is the symbol name, so `extern fn llabs(value Int) Int` calls the native symbol `llabs`. To use another Manuscript name, wrap the extern in an ordinary function.
+`extern fn` declares a function whose body is native code linked into the program. The Manuscript name is the symbol name, so `extern fn llabs(value Int) Int` calls the native symbol `llabs`. To use another Manuscript name, declare the extern in its own module under the C name and import it with `as`: `import llabs as c_llabs from "./c.ms"`. Writing `from "symbol"` after an extern is an error.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
