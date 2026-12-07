@@ -1,3 +1,0 @@
-ERRORS VIEW: functions that can fail, and where ? passes errors up
-|- main total  passes errors up with ? in 1 place
-`- read_number  can fail with Failure

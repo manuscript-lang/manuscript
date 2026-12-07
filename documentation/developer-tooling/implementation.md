@@ -5,7 +5,7 @@ weight = 2
 
 # Commands and editor setup
 
-Install an `ms` binary from [Manuscript Releases](https://github.com/manuscript-lang/manuscript/releases), or [build it from source](../contributing/development.md). One binary covers formatting, lint, editor support, code maps, builds and profiling. See [build setup](how-it-works.md) and [profiling](debugging/debugger-integration.md) for the tools each task uses.
+Install an `ms` binary from [Manuscript Releases](https://github.com/manuscript-lang/manuscript/releases), or [build it from source](../contributing/development.md). One binary covers formatting, lint, editor support, builds and debugging. See [build setup](how-it-works.md) and [debugging](debugging/debugger-integration.md) for the tools each task uses.
 
 ## Choose the next command
 
@@ -17,9 +17,7 @@ Run project commands from the directory containing `ms.toml`. For a single-file 
 | Apply consistent layout | `ms fmt ms.toml` | Formatted files; silent on success |
 | Check formatting in CI | `ms fmt ms.toml --check` | Names files needing changes; leaves source untouched |
 | Check code, formatting, lint and tests together | `ms check --test ms.toml` | A status for each step; nonzero if a step fails |
-| Profile a run | `ms run --profile ms.toml` | A bundle with folded stacks, a pprof profile and a top report |
 | Find an API | `ms search json` | A bounded page of matching declarations |
-| Understand a program visually | `ms map ms.toml --format html -o code-map.html` | An offline HTML file with checked source relationships |
 
 For a complete example with its output, start with the [first-program workflow](../learn/getting-started.md). The sections below explain command options and the structured results that automation reads.
 
@@ -32,134 +30,6 @@ For a complete example with its output, start with the [first-program workflow](
 - A failed source read or write while applying `--fix` returns status 1 and appears in the diagnostics, including `--json`. Independent writable files are still fixed and rechecked.
 - Final stdout handling reports failed writes or flushes with status 1 when the command would otherwise succeed. It preserves existing nonzero statuses and does not add a failure for a broken pipe.
 
-## Rebuild on save
-
-```sh
-ms run ms.toml --watch -- arg1
-ms test test.ms --watch
-```
-
-- `run` and `test` rebuild after each saved change to the manifest or a loaded local module, then restart. The old program gets an interrupt and five seconds for cleanup, and is stopped only after its replacement builds. A failed edit prints diagnostics and keeps watching.
-- `ms check --only types <targets> --watch` and `ms check --only lint <targets> --watch` rerun after each saved change and keep watching through errors and findings. `--json` cannot be combined with `--watch`.
-- Interrupting `ms` exits with status 130. See [cache boundaries](builds/incremental-compilation.md) for what a rebuild still compiles.
-
-Project lint covers every reachable local module. [Library projects](builds/project-configuration.md#library-projects-and-copied-dependencies) include all source modules and discovered tests.
-
-## Interactive code map
-
-Create a map of your project and open the resulting file in a browser:
-
-```sh
-ms map ms.toml --format html -o code-map.html
-```
-
-The command succeeds silently and writes `code-map.html`. The single HTML file includes the source and works offline. Start at a module or function, follow callers and callees, and click source identifiers to see their checked types. Switch between four tabs, each opening with one sentence saying what it shows: Overview (how files call each other, in one band per folder, or who calls a picked function and what it calls), Call order (a sequence diagram whose line numbers jump to the source), Data (types with their fields and methods) and Outside world (which functions touch files, the network, other programs, the terminal or the clock). Function signatures show parameter borrow modes and returned values, connecting ownership to the code you are reading.
-
-![The code map's Overview of run_command: run calls it, and it calls arity, place_order, quantity, report and valid_sku, with changed functions outlined](/images/code-map-calls.png "Overview of a function with a diff overlay.")
-
-For a review, add a unified diff to highlight changed declarations and filter the map to changed code:
-
-```sh
-git diff --no-renames > change.patch
-ms map ms.toml --format html --diff change.patch -o review.html
-```
-
-These commands write `change.patch` and `review.html` without terminal output. The source panel beside a change shows its added lines in green and removed lines in red, in place. Boxes take the colour of their most serious change, and the "Look here first" list has a tick per change and a reviewed count, kept in that browser. <kbd>J</kbd> and <kbd>K</kbd> move between changes and <kbd>X</kbd> marks one reviewed. Run them in a working tree that matches the diff's after state. The map shows relationships and control flow from the checked source; the call order view is static, not runtime traces. Use [profiling](debugging/debugger-integration.md) to observe a running program and [tests](testing.md) to check its outcomes.
-
-## Source inspection
-
-```sh
-ms check --only types ms.toml --json
-ms map --view inspect ms.toml -o inspection.json
-ms build --emit mir ms.toml -o main.mir
-ms map ms.toml
-ms map ms.toml --format mermaid -o calls.mmd
-```
-
-These need no linker. `build --emit` checks and lowers the program, then prints MIR (or the LLVM IR with `--emit ir`); it does not emit an executable. `map --view inspect` keeps symbols, local names, call sites, source hashes, statement spans, and declared effects. `map` presents checked program relationships as ASCII (default), Mermaid, or an [interactive HTML code map](#interactive-code-map). `map --view review` and the call graph views describe project declarations, and a test or bench carries no effects because it checks the program and is not part of it; standard-library calls remain boundary leaves and imports remain visible dependencies.
-
-```sh
-ms map ms.toml --view effects --entity save
-ms map ms.toml --view errors
-ms map ms.toml --view tasks --entity load
-ms map ms.toml --view overview
-ms map ms.toml --view modules
-ms map ms.toml --view types
-ms map ms.toml --view ownership --entity save
-ms map ms.toml --view flow --entity main --depth 2
-ms map ms.toml --view scope --entity save
-ms map ms.toml --view flow --entity save --diff change.patch
-```
-
-| `--view` | Shows |
-| --- | --- |
-| `overview` | The system level: each module with its function and type counts, `[entry]` for `main`, the effects it reaches, and call counts to other modules (`--format mermaid` colors entry, pure and effectful modules) |
-| `calls` | Who is called; standard and built-in calls are leaves, which text and Mermaid join into one `uses:` line per caller |
-| `effects` | Callees that carry an effect, down to the standard function where each effect enters |
-| `errors` | Functions with a `Result` error type or `try` sites |
-| `modules` | Imports per module |
-| `flow` | One function's ordered steps: calls, `?`, branches, loops, `match` arms, resource scopes, exits (needs `--entity`) |
-| `scope` | `flow` pruned to resource scopes and the exits inside them (needs `--entity`) |
-| `tasks` | `flow` pruned to resource scopes that start tasks: each `promise(() => ...)` with the calls its work makes (needs `--entity`) |
-| `types` (alias `class`) | Types, alternatives and interfaces, each field or case expanding to the project types it holds; a function as `--entity` expands its parameters and result the same way |
-| `world` | What the program does outside itself, grouped as files, network, other programs, terminal, environment, clock, randomness and host, with the functions that do each thing by calling the standard library themselves; `--entity` limits it to what one function reaches |
-| `ownership` (alias `mutability`) | Per function: checked `copy`, `borrow`, `move`, or `var (exclusive borrow)` parameters; owned, borrowed, or owned-view results, including borrowed `Result` cases; closed resource scopes. Callees expand to `--depth`. Without `--entity`, functions with `var` parameters or resource scopes |
-
-- `--entity name`, `file::name`, or a full entity ID `file#kind#name` roots the tree at one declaration (a project-relative path for `modules`). An exact entity ID takes precedence over declaration names and qualified names. A missing or ambiguous name fails with a selection remedy. A type and its methods share the same `file::name`; use the distinct IDs offered by the diagnostic, such as `--entity 'src/main.ms#type#Box'` and `--entity 'src/main.ms#impl#Box'`. Without `--entity`, roots are entities nothing relevant calls, plus roots for otherwise unreachable recursive groups. Tests are entry points too.
-- `--depth n` bounds expansion (default 3; 1 for `flow`, `scope`, `tasks` and `ownership`). Repeats print `(cycle)`. A view stops at 200 nodes and counts the rest.
-- `--diff <file|->` reads a unified diff like `ms map --view review` and marks changed entities with `<- TIER #n` or `<- INTERNAL`, and changed flow lines with `<- changed`. HTML includes the whole map.
-- `--format html` includes all views in one page and accepts `--diff`; omit `--view` and `--entity`. Type hints are capped at 200,000 identifiers. Individual views bound their display (about 40 overview nodes, 60 call nodes and 14 sequence lifelines); the map shows omitted counts and lets you navigate to a different part of the program.
-- `--json` emits a versioned document with `view`, `entity` and `tree` (the default view is `calls`).
-  - Each tree node has `label`, `kind`, `reference` (a stable entity ID or external call target when available), `file`, `line`, `omitted` and `children`. Source positions are one-based; line zero means no precise source position. The root's `omitted` counts direct nodes skipped by the output cap.
-  - Unless `--diff` is given, `types` and `ownership` print ASCII class boxes and one signature line per function (`add(var o Order, i Item) Order`), not the generic tree. `var` may change the argument; use JSON or Mermaid for the checked ownership modes.
-  - `--format mermaid` renders a view for people: `types` becomes a class diagram with composition arrows, and `ownership` a flow colored by borrow mode (unless `--diff` is given). `--json` and `--format` cannot be combined.
-
-## Review report
-
-```sh
-ms map --view review ms.toml
-git diff --no-renames main... | ms map --view review ms.toml --diff -
-ms map --view review ms.toml --diff change.patch --format markdown
-ms map --view review ms.toml --diff change.patch --explain 1
-```
-
-`ms map --view review` prints where a reader should look. Every line is a fixed template filled with facts from the checked program, so equal inputs print equal bytes (no timestamps, absolute paths, or width dependence). Text output is written for people: a review of a change lists each finding with a sentence per change (a changed signature shows `was` and `now` lines; a new effect is said in words with where it enters, `Can now print (std.console.write) through read_text`) and how many functions call it, and the project map prints its sections as tables, naming empty ones on one line. `--json` keeps every section, including `SUMMARY`, in its fixed order.
-
-- Without `--diff`: the project map of public surface, entry points with effects, error types in signatures, resource scopes, and imports.
-- With `--diff`: compares the checked program before and after. Pass a unified diff from a file or stdin (`git diff --no-renames` or `diff -u`); `ms` does not run git. The working tree must be the diff's after state. A diff that does not match is rejected with status 2. Renames are unsupported.
-- `--effect <name|pattern>` (with `--diff`) keeps only findings that newly reach or newly permit a matching effect (`std.net.*`, `*.write`). A finding that adds an `allow_effect` line prints `permits: + NAME` and ranks above `reaches: + NAME`, because a widened permission lets later code reach more without another review row.
-- `--explain <n|id>` (with `--diff`) prints one finding: id, tier, location, score terms, evidence, direct callers, and the diagram command for its flow. `n` is the number under Look here first; a full id or unambiguous entity name also works. Removed entities and declarations without a callable body have no current flow.
-- `--format text|markdown` picks the rendering (`ascii` still names text). Text tables show five rows per section unless `--all`; `--json` includes every row and finding. Report format 2 includes `base_checked` (`null` for a project map) and a `number` on each finding (`null` for INTERNAL).
-- `--explain <n|id> --json` emits `finding`, structured `callers`, and a `diagram` request with `view` and `entity`, or `null` when no current flow exists. Pass that entity ID directly to `ms map --entity`.
-- If the before state does not check, the report says so and lists only touched entities. If the current tree fails checking, it prints diagnostics and exits 1.
-
-Entities match by file, kind, and name, so formatting and in-file moves are not changes. Tiers (JSON name, then the words text uses):
-
-| Tier | Text | Meaning |
-| --- | --- | --- |
-| `CONTRACT` | contract change | Exported signature or visibility change, exported entity added or removed |
-| `CHECK` | weaker check | A test or benchmark removed, now calling `test.skip`, or no longer calling an expectation such as `test.expect_equal` |
-| `EFFECT+` | new effect | A newly reached declared effect, with the call path to where it enters |
-| `ERROR` | error handling | Different `Result` error type or number of `?` sites |
-| `RESOURCE` | resources | Different number of resource scopes |
-| `INTERNAL` | lower risk | Body changed without affecting any tier, or an effect the function caused itself is no longer reached ("Can no longer print.") |
-
-A change whose only difference is a new effect that enters through another changed function is listed under that function ("Its callers gain it too: grade (4), …"), keeping its number for `--explain`. Text and HTML reports open with an "In short:" line counting contract changes, functions that can now fail, and functions that can now cause each new effect.
-
-Reach is the number of entities that transitively call the changed one; the score is the sum of the listed terms. Only newly reached declared effects rank.
-
-The report compares tracked static properties; it does not run tests. An INTERNAL body edit can still change runtime behavior. "No tracked semantic changes" means the comparison found no changes to those properties.
-
-For an agent, follow a finding's stable ID through the same workflow:
-
-```sh
-ms map --view review ms.toml --diff change.patch --json
-ms map --view review ms.toml --diff change.patch --explain 1 --json
-ms map ms.toml --view flow --entity 'src/main.ms#fn#save' --diff change.patch --json
-```
-
-Replace the example ID with `diagram.entity` from the explanation. Each command needs the diff again, so save a piped diff to a file before following up.
-
 ## Commands for agents
 
 These commands answer questions the compiler commands do not, and print only what you need to act.
@@ -167,7 +37,6 @@ These commands answer questions the compiler commands do not, and print only wha
 | Command | Behavior |
 | --- | --- |
 | `ms search [<name or words>... \| <path>]` | Fuzzy, case-insensitive lookup over project and standard-library symbols (`--limit n`, default 5, max 10 total matches; `--json`). Project matches come first and print `file:line:column`, type, description, and up to five uses; standard matches fill remaining places and print signature and path. A lone module or declaration path (`json`, `prelude.List`, `prelude.List.sorted`) prints that page, capped near 3.5 KB; no argument lists modules |
-| `ms help <code...> [--json]` | Explain diagnostic families, severity and usual repairs |
 
 Pair them with `ms check`, `ms fmt --check`, `ms check --only lint`, and `ms test`, which print compact diagnostics (`--json` for complete documents).
 
@@ -187,11 +56,11 @@ Targets, imported diagnostics, and documented modules are deduplicated and order
 
 ## Machine-readable native results
 
-`ms build <input> --json` and `ms run --profile <input> --json` write one `format: 1` document to stdout. Usage errors return 2 on stderr with no JSON. Stderr stays stderr; profile captures application stdout untruncated.
+`ms build <input> --json` write one `format: 1` document to stdout. Usage errors return 2 on stderr with no JSON. Stderr stays stderr.
 
 | Field | Meaning |
 | --- | --- |
-| `command`, `build_type` | `build` or `profile`, and the native build level |
+| `command`, `build_type` | `build`, and the native build level |
 | `source_root`, `output` | Source root and absolute executable or bundle destination |
 | `completed`, `exit_code` | Build success or normal process completion, and CLI status |
 | `reason` | Optional `compile_error`, `build_error`, `artifact_error`, `execution_error`, `output_error`, `program_exit`, or `interrupted` |
@@ -231,8 +100,6 @@ A program that ends in a runtime fault (exit status 134, or 139 for `stack_overf
 - `--json` writes `target`, `ok`, and a `steps` array in that order. Each step has `name`, `status` (`passed`, `failed`, `skipped`), `exit_code`, `duration_ns`, and `result`, the command's own `--json` document unchanged. A step that cannot produce one carries `error`; a skipped step carries `reason`.
 - `lint` and `test` are skipped when `types` fails; `fmt` always runs; the native test build runs only with `--test`.
 - Without `--json`, each failed step prints its first eight findings to stderr.
-
-`ms map` (every view) accepts `--json` for check failures: unchecked source writes the `check --json` `diagnostics` document and exits 1. Successful call graph and review JSON use the schemas described above.
 
 Formatting results contain `files` and `diagnostics`, both arrays even when empty. Each file has `path` and `status`: `clean`, `needs_formatting`, or `error`. Files are deduplicated and ordered by displayed path. Drift is `MSF001`; selection and I/O errors are `MSF002`; parse and manifest diagnostics keep their codes. The command writes no source, returns 1 on any drift or error, and still reports other files. An empty selection succeeds.
 
@@ -315,12 +182,6 @@ Implicit imports (such as `List` for list literals) count as uses. Unused-import
 
 `ms fmt` formats files, directories, and manifests (`--check` reports drift without rewriting, `--drop-labels` removes redundant call labels). See [formatting](source/formatting.md) for the complete formatter contract.
 
-## Debugging and profiling
+## Debugging
 
-Native builds keep frame pointers and DWARF line tables, so faults report source frames and external tools such as `perf` can attribute samples; see [profiling and native debugging](debugging/debugger-integration.md).
-
-`ms run --profile <file.ms|ms.toml> --out-dir <new-directory>` builds the application, runs it with the sampling profiler, and writes `program`, `profile.folded`, `profile.pb` (pprof), `top.txt`, and `manifest.json`. Existing directories are rejected. Profiling adds overhead, so measure an unprofiled executable when comparing speed.
-
-```sh
-ms run --profile main.ms --out-dir samples --top 10
-```
+Native builds keep frame pointers and DWARF line tables, so faults report source frames and external tools such as `perf` can attribute samples; see [native debugging](debugging/debugger-integration.md).

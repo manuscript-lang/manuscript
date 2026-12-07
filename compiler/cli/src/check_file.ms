@@ -42,7 +42,6 @@ import (
 	collect_graph_diags,
 	load_project,
 	load_project_cached,
-	load_project_overlay,
 	load_project_with_tests from "@project/loader.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
 	NK_CONST_DECL,
@@ -345,33 +344,7 @@ export type CheckedProject {
 	packages List[Package]
 }
 
-// A project checked with some files read from `overlay` (by absolute path) in place of
-// the disk, and whether the check found nothing to report.
-export type OverlayChecked {
-	project CheckedProject
-	clean Bool
-}
-
-// Loads and checks the project of the manifest `file` with `overlay`'s texts in place
-// of the files they name: the base program of a diff.
-// ms: allow_effect std.env.read
-// ms: allow_effect std.fs.read
-export fn load_checked_overlay(
-	file String,
-	overlay Map[String, String],
-) OverlayChecked! {
-	graph := load_project_overlay(file, overlay.clone())?
-	hir := check_project_hir_tests(graph.clone())
-	clean := collect_graph_diags(graph).is_empty() and hir.diags.is_empty()
-	return ok(
-		OverlayChecked(
-			CheckedProject(graph, hir, attached_packages(file)),
-			clean,
-		)
-	)
-}
-
-// Loads and checks an input for read-only inspection passes (`ms search`, `ms map`)
+// Loads and checks an input for read-only inspection passes (`ms search`)
 // without creating or pruning `.ms-cache/`. A manifest brings its tests along when
 // `tests` is true.
 // ms: allow_effect std.env.read
@@ -664,7 +637,7 @@ export fn check_input(file String, all_std Bool) CheckedInput => check_input_tes
 )
 
 // As `check_input_tests(file, false, false)`, and requires the entry module to declare
-// a usable `fn main()` (for `ms build`, `ms run`, and `ms profile`).
+// a usable `fn main()` (for `ms build` and `ms run`).
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read

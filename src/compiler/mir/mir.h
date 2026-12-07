@@ -178,7 +178,7 @@ typedef enum MirImmTag {
 
 /* An immediate: `i` holds an integer or the bits of a float; `a`, `b`, `c` hold ids as the tag says
  * (FIELD: type, field; a `PtrField` with `c` set is field `c - 1` of the record that field holds; CASE: alt, case; ALTFIELD: alt, case, field; ALTMASK: alt, case, mask; TYPEMASK: type,
- * mask; METHOD: iface, method; SCOPE: two numbers; the single-id tags use `a`; BOOL and CC use `a`). */
+ * inline 32-bit mask when `c == 0` else start word `b` and word count `c` in `module->field_masks`; METHOD: iface, method; SCOPE: two numbers; the single-id tags use `a`; BOOL and CC use `a`). */
 typedef struct MirImm {
   uint8_t tag;
   uint32_t a, b, c;
@@ -492,6 +492,7 @@ typedef struct MirModule {
   MsSpanList blobs;                /* constant byte strings, by blob id (arena text) */
   MirListConstList list_consts;    /* constant lists, by id */
   MirInt64List list_const_values;  /* the elements of every constant list */
+  MirIdList field_masks;           /* multi-word field masks for MI_TYPEMASK when a skipped field index >= 32 */
   MirExternList externs;
   MirFuncList funcs;
   uint32_t entry; /* function id or MIR_NONE */
@@ -503,6 +504,13 @@ typedef struct MirModule {
 
 void mir_module_init(MirModule *module);
 void mir_module_free(MirModule *module);
+
+/* Whether field `field` is set in a `MI_TYPEMASK` immediate. */
+bool mir_type_mask_has(const MirModule *module, const MirImm *imm, uint32_t field);
+/* Builds a `MI_TYPEMASK` immediate for `type` from `nwords` 32-bit mask words (inline when all bits are < 32). */
+MirImm mir_type_mask_make(MirModule *module, uint32_t type, const uint32_t *words, uint32_t nwords);
+/* Builds a `MI_TYPEMASK` immediate for `type` with `low_mask` (fields 0..31) plus one extra `field` of any index. */
+MirImm mir_type_mask_one(MirModule *module, uint32_t type, uint32_t low_mask, uint32_t field);
 
 /* ---- type table ---- */
 

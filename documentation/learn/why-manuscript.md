@@ -75,7 +75,6 @@ Omitting `any` and runtime reflection is deliberate. The compiler sees every typ
 
 - Compile-time typed JSON codecs (`parse[Config](text)?`, `stringify(config)`) generated per type.
 - Whole-program MIR specialization (in-place string append, zero-allocation `split` loops, inlined map probes, specialized sorts).
-- Deterministic static analysis for `ms map` (offline HTML call, type, ownership, and `--diff` explorer) and `ms map --view review --diff` (ranked contract, error-flow, effect, and resource-scope changes).
 
 ## 4. Effects in comments and capability-gated packages
 

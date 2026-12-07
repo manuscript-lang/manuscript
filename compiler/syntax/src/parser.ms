@@ -218,6 +218,8 @@ type Parser {
 	bench_next Bool = false
 	// Whether the block being parsed is a bench body.
 	bench_body Bool = false
+	// Whether the block parsed last was a `{ ... }` bodiless stub.
+	ellipsis_body Bool = false
 }
 
 fn Parser.peek() UInt8 {
@@ -306,7 +308,13 @@ fn var Parser.error(message String) Void {
 	if not self.enter_panic() { return }
 
 	self.ast.diags.append(
-		Diagnostic("parse", self.cur_span(), message.clone(), has_end: true)
+		Diagnostic(
+			"parse",
+			self.cur_span(),
+			message.clone(),
+			code: "MS1000",
+			has_end: true,
+		)
 	)
 }
 
@@ -314,14 +322,16 @@ fn var Parser.error_at(move sp Span, message String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
-	self.ast.diags.append(Diagnostic("parse", sp, message.clone(), has_end: true))
+	self.ast.diags.append(
+		Diagnostic("parse", sp, message.clone(), code: "MS1000", has_end: true)
+	)
 }
 
 fn var Parser.error_point(move sp Span, message String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
-	self.ast.diags.append(Diagnostic("parse", sp, message.clone()))
+	self.ast.diags.append(Diagnostic("parse", sp, message.clone(), code: "MS1000"))
 }
 
 fn var Parser.error_fix(move sp Span, message, rep String) Void {
@@ -333,6 +343,7 @@ fn var Parser.error_fix(move sp Span, message, rep String) Void {
 			"parse",
 			sp.clone(),
 			message.clone(),
+			code: "MS1000",
 			has_end: true,
 			has_fix: true,
 			fix_span: sp,
@@ -1428,6 +1439,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	}
 	ret_id := self.ast.strings.intern(ret_name)
 	var body = AST_NONE
+	var is_bodiless = false
 
 	if not is_extern {
 		if self.peek() == TK_ARROW {
@@ -1485,7 +1497,9 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 				body = self.ast.add_node(NK_BLOCK, ex, 1, arrow_span)
 			}
 		} else {
+			self.ellipsis_body = false
 			body = self.parse_block()
+			is_bodiless = self.ellipsis_body
 		}
 	}
 
@@ -1495,6 +1509,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		+ (if recv_var { 4 } else { 0 })
 		+ (if recv_move { 8 } else { 0 })
 		+ (if recv_hold { 16 } else { 0 })
+		+ (if is_bodiless { 32 } else { 0 })
 	)
 	flags := flags_int.to_uint32() or 0
 	extra_idx := self.ast.push_extra(ret_id)
@@ -2132,6 +2147,8 @@ fn var Parser.parse_block_statements(start UInt32) UInt32 {
 		self.error_at(rbrace_span, EMPTY_BLOCK_MSG)
 		return AST_NONE
 	}
+
+	self.ellipsis_body = is_stub
 
 	ex := self.ast.extra.length().to_uint32() or 0
 	for s in stmts {

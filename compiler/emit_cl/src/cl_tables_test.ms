@@ -3,12 +3,13 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	build_tables_blob, include_in_fault_tables from "./cl_tables.ms",
-	MIR_TY_VOID, MirModule, mir_func_new from "@mir/mir.ms",
+	MIR_TY_VOID, MirModule, MirScope, mir_func_new from "@mir/mir.ms",
 )
 
 TABLE_HEADER Int := 80
 TABLE_FUNC Int := 24
 TABLE_LINE Int := 16
+TABLE_SCOPE Int := 16
 NO_FILE_U32 UInt32 := 4294967295
 NO_FILE_INT Int := 4294967295
 
@@ -76,6 +77,53 @@ test "cl_tables emits line 0 for synthetic ranges and exact lines for known span
 	// path).
 	expect_equal(read_u32(built.blob, lines_at + 2 * TABLE_LINE + 8), 6)?
 	expect_equal(read_u32(built.blob, lines_at + 2 * TABLE_LINE + 12), 0)?
+}
+
+test "cl_tables emits ABI 3 MsScopeEntry and line_scopes for nested inlined scopes" {
+	var caller = mir_func_new("main", false, 0, [], MIR_TY_VOID)
+	caller.span.file = 0
+	caller.span.start = 52
+	caller.span.end = 58
+
+	var call_mid = caller.span.clone()
+	var call_add = caller.span.clone()
+	call_add.start = 22
+	call_add.end = 28
+	caller.scopes = [MirScope("mid", 0, 0, call_mid), MirScope("add", 0, 1, call_add)]
+
+	_b0 := caller.new_block()
+	mod := MirModule(
+		funcs: [caller],
+		source_files: ["demo.ms"],
+		source_line_starts: [[0, 10, 20, 30, 40, 50, 60]],
+	)
+
+	// Three ranges in `main`: body (scope 0), `mid` (scope 1), and nested `add` (scope
+	// 2).
+	ranges List[List[UInt32]] := [[0, 12, 0, 6, 0, 12, 24, 0, 3, 1, 24, 36, 0, 1, 2]]
+	built := build_tables_blob(mod, [0], [10], 99, [36], ranges)
+
+	// Header: ABI 3, 1 func, 3 lines, 2 scopes.
+	expect_equal(read_u32(built.blob, 0), 3)?
+	expect_equal(read_u32(built.blob, 16), 1)?
+	expect_equal(read_u32(built.blob, 32), 3)?
+	expect_equal(read_u32(built.blob, 72), 2)?
+
+	lscopes_at := TABLE_HEADER + TABLE_FUNC + 3 * TABLE_LINE
+	scopes_at := lscopes_at + 3 * 4
+
+	// line_scopes maps each range to 0, 1, 2.
+	expect_equal(read_u32(built.blob, lscopes_at), 0)?
+	expect_equal(read_u32(built.blob, lscopes_at + 4), 1)?
+	expect_equal(read_u32(built.blob, lscopes_at + 8), 2)?
+
+	// Scope 1 (`mid`): parent 0, call_line 6 (offset 52).
+	expect_equal(read_u32(built.blob, scopes_at + 8), 0)?
+	expect_equal(read_u32(built.blob, scopes_at + 12), 6)?
+
+	// Scope 2 (`add`): parent 1, call_line 3 (offset 22).
+	expect_equal(read_u32(built.blob, scopes_at + TABLE_SCOPE + 8), 1)?
+	expect_equal(read_u32(built.blob, scopes_at + TABLE_SCOPE + 12), 3)?
 }
 
 test "include_in_fault_tables excludes adapters, stack-check stubs, externs, and empty funcs" {

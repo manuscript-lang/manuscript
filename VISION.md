@@ -57,15 +57,13 @@ The language should make common software tasks expressible with a small set of p
 
 ### A language people can inspect
 
-As agents write more code, people need practical ways to understand behavior and structure without reading every line. Manuscript’s simplicity makes it possible to derive accurate views directly from code, and `ms map` and `ms map --view review` already do so for call graphs and the semantic effect of a diff. `ms map ms.toml --format html` packages source, checked type hints and connected views into one offline file. Readers can follow calls, inspect ownership and navigate a diff overlay directly from the code map.
-
-The map describes checked source relationships; tests and profiling complement it with evidence from execution.
+As agents write more code, people need practical ways to understand behavior and structure without reading every line. Manuscript’s simplicity keeps source small and readable, and the language server shows checked types and ownership directly from code.
 
 ### A trustworthy development loop
 
-When agents produce code, the system that helps people evaluate it should provide evidence independent of the code-generating step. Manuscript aims to make that possible through a small language, structured compiler output, and deterministic tools such as `ms check --test`, `ms map --view inspect`, and `ms map --view review`.
+When agents produce code, the system that helps people evaluate it should provide evidence independent of the code-generating step. Manuscript aims to make that possible through a small language, structured compiler output, and deterministic tools such as `ms check --test`.
 
-Tests, domain knowledge and human review build on those compiler checks and diagrams. Clear source and inspectable evidence help people make informed decisions about software produced with agents.
+Tests, domain knowledge and human review build on those compiler checks. Clear source and inspectable evidence help people make informed decisions about software produced with agents.
 
 ### A coherent path from code to deployment
 
@@ -85,7 +83,7 @@ That is an opportunity, not an assumption that ecosystem challenges disappear. M
 2. Keep the core language small and regular. Prefer familiar, composable concepts over a growing collection of special cases.
 3. Put language design at the foundation. Improve the conditions agents work in, rather than relying only on systems layered around language complexity.
 4. Make feedback actionable and structured. Compiler and tool messages should help people and agents decide what to do next.
-5. Make programs inspectable from their source. Build diagrams and other views from deterministic analysis wherever possible.
+5. Make programs inspectable from their source. Derive checks and editor views from deterministic analysis wherever possible.
 6. Learn from actual agent use. Exercise agents on realistic applications, measure outcomes and token use, record where they struggle, and improve the language and tools based on what happens.
 7. Optimize context use without sacrificing readability or analysis. Keep source and tool output economical while preserving the information needed to understand and verify a change.
 8. Treat the toolchain and ecosystem as part of the language. Compilation, debugging, profiling, libraries, and deployment all contribute to whether Manuscript can serve real projects.

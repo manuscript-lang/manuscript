@@ -20,4 +20,4 @@ Read checked module state from the checker's HIR structs (`src/compiler/check/ch
 
 The ownership layer (`compiler/own`) exposes move, borrow, mutation, and drop facts for lowering. Ownership checking rejects use after move and overlapping borrows before code generation; see the [ownership contract](../../ownership-rules.md).
 
-See [pipeline](pipeline.md), [evaluation lowering](../lowering/evaluation-order.md), and [metadata](../../../developer-tooling/debugging/metadata.md).
+See [pipeline](pipeline.md), [evaluation lowering](../lowering/evaluation-order.md).

@@ -287,6 +287,7 @@ fn var OwnChecker.err(node UInt32, move msg String) Void {
 			phase: "ownership",
 			span: self.hir.span(node).clone(),
 			message: msg,
+			code: "MS3000",
 		)
 	)
 }
@@ -297,6 +298,7 @@ fn var OwnChecker.move_err(node UInt32, move msg String) Void {
 			phase: "ownership",
 			span: self.hir.span(node).clone(),
 			message: msg,
+			code: "MS3000",
 		)
 	)
 }
@@ -2239,6 +2241,7 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 					phase: "ownership",
 					span: self.func.span.clone(),
 					message: "a `&` result must be a part of a `hold` argument, but this body also puts a value it owns into the result; clone the part of the argument or keep only parts of the held argument",
+					code: "MS3000",
 				)
 			)
 			return
@@ -2288,6 +2291,7 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 						phase: "ownership",
 						span: self.func.span.clone(),
 						message: f"the result is a part of `{self.func.param_names[root]}`, so the signature must say `hold` for it; write `hold` before it, or return a `.clone()`",
+						code: "MS3000",
 					)
 				)
 				return
@@ -2368,6 +2372,7 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 			phase: "ownership",
 			span: ref_sp,
 			message: "a `&` result must be a part of a `hold` argument, but this body returns a new value; remove the `&` or return a part of the held argument",
+			code: "MS3000",
 		)
 	)
 }
@@ -2893,6 +2898,7 @@ fn var OwnChecker.result_part(value UInt32) Void {
 			phase: "ownership",
 			span: self.func.span.clone(),
 			message: f"the result is a part of `{self.func.param_names[root]}`, so the signature must say `hold` for it; write `hold` before it, or return a `.clone()`",
+			code: "MS3000",
 		)
 	)
 }
@@ -3516,6 +3522,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 							"ownership",
 							self.hir.span(arg).clone(),
 							f"cannot move the resource `{place}` out of `{rname}`: a resource cannot be cloned, and it leaves `{rname}` only when `{rname}` is a local binding or a parameter and no type on the path has a `close` of its own; use `{place}` in place, move the whole `{rname}`, or take it with `part := {place}` and refill `{place} = ...` in the next statement",
+							code: "MS3000",
 						)
 					)
 					takes = false
@@ -4470,6 +4477,7 @@ fn check_func_ownership(
 					phase: "ownership",
 					span: ref_sp,
 					message: "a `&` result points into an argument; mark that argument `hold`, or return an owned value",
+					code: "MS3000",
 				)
 			)
 		}
@@ -4553,6 +4561,7 @@ fn check_func_ownership(
 					phase: "ownership",
 					span: ref_sp,
 					message: "a `&` result points into an argument; mark that argument `hold`, or return an owned value",
+					code: "MS3000",
 				)
 			)
 		}
@@ -4579,6 +4588,7 @@ fn check_func_ownership(
 								pname,
 							),
 							message: f"`&fn` does not exist, so `{pname}` takes no `hold`; write `{pname} fn(...) Type` (or `move` if the body keeps it)",
+							code: "MS3000",
 						)
 					)
 				}
@@ -4600,6 +4610,7 @@ fn check_func_ownership(
 						phase: "ownership",
 						span: checker.func.span.clone(),
 						message: "the result is a part of a `hold` argument but its type is an owned value; write `&` before the result type to return the part, or return a `.clone()`",
+						code: "MS3000",
 					)
 				)
 			}

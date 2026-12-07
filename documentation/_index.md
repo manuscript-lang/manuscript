@@ -64,7 +64,7 @@ fn audit(total Int) Void! {
 
 </div>
 
-Read on: [ownership](core-language/types/references.md), [errors as values](core-language/errors/_index.md), [effects](developer-tooling/source/effects.md), [diagnostics](developer-tooling/source/diagnostics.md), and [concurrency](core-language/concurrency/_index.md).
+Read on: [ownership](core-language/types/references.md), [errors as values](core-language/errors/_index.md), [effects](core-language/functions/effects.md), [diagnostics](developer-tooling/source/diagnostics.md), and [concurrency](core-language/concurrency/_index.md).
 
 {{< docs-home part="proof" >}}
 
