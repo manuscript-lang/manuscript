@@ -1,9 +1,12 @@
 Standard modules (prelude needs no import).
 `ms search <module>` lists one, `ms search <module>.<Name>` shows a declaration, `ms search <words>` searches.
 
-prelude      Bool, Clonable, Comparable +26
+prelude      Bool, Clonable +27
 bytes        Bytes, BytesBuilder +2
-c            CChar, CErrno, CFn, CInt +26
+c            CChar, CErrno, CFn +27
+dl           Library, open_library +1
+dl_impl_posix sys_close, sys_open +1
+dl_impl_windows sys_close, sys_open +1
 posix_linux  CLOCK_MONOTONIC +4
 posix_macos  CLOCK_MONOTONIC +4
 win32        FileTime +2
@@ -16,24 +19,24 @@ bitset       BitSet
 collections  List, ListEntry, Map +9
 deque        Deque
 itertools    Run, accumulate +6
-queue        HeapEntry, PriorityQueue +1
-sorted       SortedEntry, SortedItem +3
-promise      Cancel, Placement, Promise +12
+queue        HeapEntry +2
+sorted       SortedEntry +4
+promise      Cancel, Placement +13
 resilience   CircuitBreaker +7
 core         Clonable, Closeable +15
 blake2       blake2b, blake2s
 chacha20poly1305 chacha20 +3
 crypto       Curve, HashAlgorithm +30
 hash         Crc64, Crc64Polynomial +8
-checksum     Adler32, Crc32, adler32 +3
-config       parse_dotenv, parse_ini
+checksum     Adler32, Crc32 +4
+config       parse_dotenv +1
 csv          CsvOptions, csv_rows +4
 diff         CloseMatchesOptions +5
 encoding     Base32Options +14
 encoding_stream base64_decoded +3
 histogram    Histogram, histogram
-html         HtmlAttribute, HtmlNode +4
-json         JsonEncode, JsonOptions +6
+html         HtmlAttribute +5
+json         JsonEncode +7
 jwt          JwtAlgorithm, JwtCheck +2
 pem          PemBlock, encode_all +2
 quote        quote_text
@@ -44,8 +47,8 @@ uuid         namespace_dns +7
 xml          XmlAttribute, XmlNode +4
 yaml         YamlOptions, YamlValue +3
 bmp          decode_bmp, encode_bmp
-codec        Raster, bad, byte, max_of +5
-image        Chroma, ColorMode, Image +8
+codec        Raster, bad, byte +6
+image        Chroma, ColorMode +9
 jpeg         decode_jpeg
 jpeg_encode  jpeg_encode
 jpeg_tables  jpeg_clamp +3
@@ -54,41 +57,41 @@ ppm          decode_ppm, encode_ppm
 archive      ArchiveEntry +11
 forward      forward
 io           DescriptorSink +16
-steps        filter, lines, map, take
+steps        filter, lines, map +1
 streams      buffered_reader +7
 log          LogLevel, Logger +7
 big          BigFloat, BigRat +12
 complex      Complex, PolarParts +2
 decimal      Decimal, RoundingMode +1
-math         BigInt, BinaryFloatParts +98
+math         BigInt +99
 statistics   BinCounts, Regression +12
-fetch        FetchBody, FetchOptions +6
-http         ClientResponse, HttpClient +19
-ip           Cidr, DnsKind, DnsRecord +4
+fetch        FetchBody +7
+http         ClientResponse +20
+ip           Cidr, DnsKind +5
 mail         Address, Message +4
 mime         HeaderField, Headers +11
-net          Connection, ConnectionInfo +23
-router       Route, RouteParams, Router +4
+net          Connection +24
+router       Route, RouteParams +5
 sse          SseEvent, SseLimits +1
-tls          CertificateInfo, TlsInfo +3
+tls          CertificateInfo +4
 url          QueryEntry, Url +5
 websocket    RawWebSocketMessage +6
 env          arguments +7
 fs           CloneMode, CopyOptions +44
 path         Glob, PathOperations +21
-process      CommandOutput, Commands +26
+process      CommandOutput +27
 system       CpuInfo, Endianness +26
 tree         EmbeddedTree, FileTree +8
 random       SeededRandom, choice +9
-regex        Regex, RegexSpan, compile
+regex        Regex, RegexSpan +1
 string       NormalizationForm +2
 bench        keep, run_bench_block +1
 boundary     finite_float_boundaries +2
 golden       expect_golden +1
-iotest       check_reader, fail_after +2
+iotest       check_reader +3
 property     Drawn, Gen +17
 test         TestHooks, caller_site +15
 text         quote, quote_ascii +2
-template     RenderOptions, Template +6
+template     RenderOptions +7
 time         CalendarDate, Date +22
 unicode      is_alphabetic +11

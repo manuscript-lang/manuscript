@@ -59,6 +59,7 @@ export C_OP_CSTR_PTR UInt8 := 16
 export C_OP_CWSTR_PTR UInt8 := 17
 export C_OP_CMEM_PTR UInt8 := 18
 export C_OP_CFN UInt8 := 19
+export C_OP_TO_FN UInt8 := 20
 
 // The operation a bodiless declaration of @std/c.ms stands for, by its symbol, or
 // `C_OP_NONE`.
@@ -69,6 +70,7 @@ export fn c_op_of(name String) UInt8 {
 	if name == "ms_c_ptr_read" or name == "ms_c_constptr_read" { return C_OP_READ }
 	if name == "ms_c_ptr_write" { return C_OP_WRITE }
 	if name == "ms_c_ptr_cast" or name == "ms_c_constptr_cast" { return C_OP_CAST }
+	if name == "ms_c_ptr_to_fn" { return C_OP_TO_FN }
 	if name == "ms_c_ptr_as_const" { return C_OP_AS_CONST }
 	if name == "ms_c_pointer_to" { return C_OP_POINTER_TO }
 	if name == "ms_c_const_pointer_to" { return C_OP_CONST_POINTER_TO }

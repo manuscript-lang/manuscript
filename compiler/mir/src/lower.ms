@@ -171,6 +171,7 @@ import (
 	C_OP_POINTER_TO,
 	C_OP_READ,
 	C_OP_SIZE,
+	C_OP_TO_FN,
 	C_OP_WRITE from "@hir/c_ops.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
@@ -721,7 +722,9 @@ fn var LowerFn.lower_c_op(
 	if op == C_OP_ADDRESS {
 		return self.func.emit(self.cur, MOP_CAST, TY_UINT64, address, 0, span)
 	}
-	if op == C_OP_CAST or op == C_OP_AS_CONST {
+
+	// A pointer and a function pointer are both one address word.
+	if op == C_OP_CAST or op == C_OP_AS_CONST or op == C_OP_TO_FN {
 		return self.c_pointer(ty, address, span)
 	}
 
@@ -6625,11 +6628,17 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		address := self.c_address(callee_v, span.clone())
 		ex := hir.rhs(node).to_int()
 		argc := hir.extra[ex].to_int()
+		cwb_mark := self.c_wb_dest.length()
 		argv := (0..argc).map(k => self.lower_expr(hir, hir.extra[ex + 1 + k]))
 		mex := self.func.push_extra((argc + 1).to_uint32() or 0)
 		_a := self.func.push_extra(address)
 		for av in argv { _p := self.func.push_extra(av) }
-		return self.func.emit(self.cur, MOP_CALL, ty, sig_fn, mex, span)
+
+		made := self.func.emit(self.cur, MOP_CALL, ty, sig_fn, mex, span.clone())
+
+		// What C wrote through a `pointer_to` argument goes back into its place.
+		self.finish_c_writebacks(cwb_mark, span)
+		return made
 	}
 
 	if tag == HK_INDIRECT_CALL {
@@ -7849,7 +7858,10 @@ fn lower_one_func(
 		ltypes,
 		mf_ret,
 	)
-	mf.is_extern = f.is_extern or f.is_abstract
+
+	// An operation of @std/c.ms is lowered to instructions at each call, so it names no
+	// symbol to declare: it stays a function without blocks, which the emitters skip.
+	mf.is_extern = (f.is_extern or f.is_abstract) and f.c_op == C_OP_NONE
 	mf.c_abi = f.is_c_abi
 	mf.variadic = f.is_variadic or f.variadic_fixed >= 0
 	mf.nfixed = if f.variadic_fixed >= 0 { f.variadic_fixed } else { f.param_types.length() }
