@@ -357,7 +357,13 @@ fn run_bootstrap(options BootstrapOptions) Int! {
 	var compiler = options.stage0.clone()
 
 	for stage in 1..(options.stages + 1) {
-		output := f"{options.out_dir}/ms{stage}{suffix}"
+		// Every stage is named `ms` in its own directory: a Mach-O code signature
+		// records the output file name, so differently named stages could never be
+		// byte-identical.
+		stage_dir := f"{options.out_dir}/ms{stage}"
+		create_directory(stage_dir, recursive: true)?
+
+		output := f"{stage_dir}/ms{suffix}"
 		stage_env := if stage == 1 { stage0_env.clone() } else { selfhost_env.clone() }
 		result := run_stage(stage, compiler, output, options, stage_env)
 

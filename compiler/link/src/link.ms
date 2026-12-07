@@ -10,7 +10,10 @@
 // Mirrors src/compiler/link/{link,link_job,link_linux,link_macos,link_windows}.c.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
+	sha256 from "@std/crypto/crypto.ms",
+	hex_encode from "@std/data/encoding.ms",
 	canonicalize,
+	create_directory,
 	exists,
 	read_file,
 	remove,
@@ -375,6 +378,45 @@ fn absolute_posix(path String) String {
 	return join([cwd, path.clone()])
 }
 
+// Copies `path` into `dir` under the hash of its bytes, so the same object has the same
+// name wherever it was built.
+fn stage_object(dir, path String) String! {
+	bytes := read_file(path).wait()?
+	staged := join([dir.clone(), f"{hex_encode(sha256(bytes))}.o"])
+	write_file(staged, bytes, replace: true).wait()?
+	return ok(staged)
+}
+
+// The debug map of a Mach-O binary names the object files its DWARF lives in. Objects
+// from a build cache sit in a directory that depends on the compiler, which would make
+// the binary differ between two builds of the same program. Staging them in one
+// directory under content names lets `-oso_prefix` leave only those names in the
+// binary.
+fn stage_debug_objects(scratch String, req LinkRequest) LinkRequest! {
+	dir := join([scratch.clone(), "objects"])
+	create_directory(dir, recursive: true)?
+
+	object := stage_object(dir, req.object)?
+	var inputs = List[String]()
+	for input in req.inputs {
+		inputs.append(
+			if input.ends_with(".o") {
+				stage_object(dir, input)?
+			} else {
+				input.clone()
+			}
+		)
+	}
+	return ok(
+		LinkRequest(
+			object: object,
+			inputs: inputs,
+			output: req.output.clone(),
+			temporary: req.temporary,
+		)
+	)
+}
+
 fn link_macos(options LinkOptions, req LinkRequest, arch String) Void! {
 	scratch := temporary_directory("ms-sdk-")?
 	var symbols = new_macho_symbols()
@@ -405,9 +447,22 @@ fn link_macos(options LinkOptions, req LinkRequest, arch String) Void! {
 		return error(wrote.err().clone())
 	}
 
-	abs_obj := absolute_posix(req.object)
-	abs_out := absolute_posix(req.output)
-	abs_inputs := req.inputs.map(input => absolute_posix(input))
+	var linking = req.clone()
+
+	if symbols.debug and not req.temporary and not objects_single_dir(req) {
+		staged := stage_debug_objects(scratch, req)
+
+		if staged.is_error() {
+			void remove(scratch, recursive: true)
+			return error(staged.err().clone())
+		}
+
+		linking = staged.get().clone()
+	}
+
+	abs_obj := absolute_posix(linking.object)
+	abs_out := absolute_posix(linking.output)
+	abs_inputs := linking.inputs.map(input => absolute_posix(input))
 	abs_req := LinkRequest(
 		object: abs_obj.clone(),
 		inputs: abs_inputs,
@@ -416,8 +471,11 @@ fn link_macos(options LinkOptions, req LinkRequest, arch String) Void! {
 	)
 	args := build_macos_args(options, abs_req, arch, scratch)
 	linked := run_lld(options.lld, args, abs_out, false, false)
-	void remove(scratch, recursive: true)
-	if linked.is_error() { return error(linked.err().clone()) }
+
+	if linked.is_error() {
+		void remove(scratch, recursive: true)
+		return error(linked.err().clone())
+	}
 
 	if symbols.debug and not req.temporary {
 		companion := f"{abs_out}.dSYM"
@@ -429,10 +487,14 @@ fn link_macos(options LinkOptions, req LinkRequest, arch String) Void! {
 		).wait()
 
 		if dsym.is_ok() and dsym.get().exit_code != 0 {
+			void remove(scratch, recursive: true)
+
 			msg := dsym.get().stderr.decode_utf8() or "dsymutil failed"
 			return error(Error(f"dsymutil failed: {msg}"))
 		}
 	}
+
+	void remove(scratch, recursive: true)
 }
 
 fn link_windows(options LinkOptions, req LinkRequest, arch String) Void! {
