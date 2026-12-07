@@ -71,6 +71,13 @@ fn Ptr[T].at(index Int) Ptr[T] { ... }
 // ms: effect ffi
 fn Ptr[T].cast[U]() Ptr[U] { ... }
 
+// Reinterprets this address as a C function pointer with signature `F`, as C casts the
+// `void*` that `dlsym` returns. The caller vouches that a function of that signature
+// lives at the address; a wrong `F` is undefined, as in C. Calling the result checks
+// `F` takes and returns C values.
+// ms: effect ffi
+fn Ptr[T].to_fn[F]() CFn[F] { ... }
+
 // Widens this mutable pointer to a read-only `ConstPtr[T]`.
 fn Ptr[T].as_const() ConstPtr[T] { ... }
 
