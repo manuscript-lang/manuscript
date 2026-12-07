@@ -15,21 +15,13 @@ uint8_t msstd_unicode_display_width(const MsString *text, int64_t *out);
 /* ms-sig: msstd_unicode_in_category(value: i64, category: *const StrVal) -> u8 @domain=regular expression
  * */
 uint8_t msstd_unicode_in_category(int64_t value, const MsString *category);
-/* ms-sig: msstd_unicode_is_alphabetic(value: i64) -> u8 @domain=unicode */
 uint8_t msstd_unicode_is_alphabetic(int64_t value);
-/* ms-sig: msstd_unicode_is_alphanumeric(value: i64) -> u8 @domain=unicode */
 uint8_t msstd_unicode_is_alphanumeric(int64_t value);
-/* ms-sig: msstd_unicode_is_ascii(value: i64) -> u8 @domain=unicode */
 uint8_t msstd_unicode_is_ascii(int64_t value);
-/* ms-sig: msstd_unicode_is_control(value: i64) -> u8 @domain=unicode */
 uint8_t msstd_unicode_is_control(int64_t value);
-/* ms-sig: msstd_unicode_is_lowercase(value: i64) -> u8 @domain=unicode */
 uint8_t msstd_unicode_is_lowercase(int64_t value);
-/* ms-sig: msstd_unicode_is_numeric(value: i64) -> u8 @domain=unicode */
 uint8_t msstd_unicode_is_numeric(int64_t value);
-/* ms-sig: msstd_unicode_is_uppercase(value: i64) -> u8 @domain=unicode */
 uint8_t msstd_unicode_is_uppercase(int64_t value);
-/* ms-sig: msstd_unicode_is_whitespace(value: i64) -> u8 @domain=unicode */
 uint8_t msstd_unicode_is_whitespace(int64_t value);
 /* ms-sig: msstd_utf8_is_valid(data: *const VecVal) -> u8 @domain=utf8 */
 uint8_t msstd_utf8_is_valid(const MsList *data);

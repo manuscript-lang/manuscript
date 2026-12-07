@@ -10,7 +10,6 @@
 #include "base/desc.h"
 #include "base/string.h"
 
-/* ms-sig: msstd_path_host_windows() -> u8 @end */
 uint8_t msstd_path_host_windows(void);
 /* ms-sig: msstd_path_compile_glob(windows: u8, pattern: *const StrVal, out: *mut *mut ObjCell<CompiledGlob>)
  * -> u8 @domain=path @end */
