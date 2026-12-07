@@ -148,12 +148,7 @@ fn method_text(graph ProjectGraph, std StdIndex, receiver, name String) String? 
 	any := std.methods.get(f"*.{name}")
 	if any != null { return bundled_method(any, receiver) }
 
-	// The checker gives `BytesBuilder` the type of `Bytes` (issue 7683); remove this
-	// fallback once it keeps them apart.
-	builder := std.methods.get(f"BytesBuilder.{name}")
-	if receiver != "Bytes" or builder == null { return null }
-
-	return site_declaration(builder, "BytesBuilder")
+	return null
 }
 
 // The hover of the member `hit` of the module `file` of `graph`, checked as `hir`.

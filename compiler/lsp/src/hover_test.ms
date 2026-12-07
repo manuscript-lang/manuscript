@@ -105,3 +105,9 @@ test "a lambda parameter reads as the type the call gives it" {
 	source := "fn main() Void {\n\titems := [1, 2]\n\tbig := items.filter(n => n > 1)\n\tprint(big.length())\n}\n"
 	expect_true(shown(source, 2, 21).contains("n Int"))?
 }
+
+test "a BytesBuilder reads as its own type, and its method as the declaration it has" {
+	source := "import BytesBuilder from \"@std/bytes.ms\"\n\nfn main() Void {\n\tvar b = BytesBuilder()\n\tb.append(1)\n}\n"
+	expect_true(shown(source, 3, 6).contains("b BytesBuilder"))?
+	expect_true(shown(source, 4, 3).contains("BytesBuilder.append"))?
+}

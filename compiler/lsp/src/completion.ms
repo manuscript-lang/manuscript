@@ -52,7 +52,7 @@ PRIMITIVE_TYPES List[String] := [
 	"UInt32", "UInt64", "Float32", "Float64", "String", "Void", "Never"
 ]
 PRELUDE_TYPES List[String] := [
-	"Equal", "Stringable", "Comparable", "Hashable", "Clonable", "Optional", "Result",
+	"Equal", "Stringable", "Comparable", "Hashable", "Clonable", "Nullable", "Result",
 	"Error", "List", "Map", "Set", "ListEntry", "MapEntry"
 ]
 STATEMENT_WORDS List[String] := [

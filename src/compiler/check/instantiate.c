@@ -30,7 +30,7 @@ static bool unify_commit(const MsTyTable *types, MsTy pattern, MsTy actual, cons
   return ok;
 }
 
-/* An argument for an Optional parameter may be the payload itself. */
+/* An argument for a nullable parameter may be the payload itself. */
 static bool unify_argument(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count,
                            MsTy *bound) {
   if (unify_commit(types, pattern, actual, vars, count, bound)) {
@@ -41,17 +41,17 @@ static bool unify_argument(const MsTyTable *types, MsTy pattern, MsTy actual, co
     if (vars[index] != pattern || bound[index] == MS_TY_NONE) {
       continue;
     }
-    if (ms_ty_is(types, bound[index], MS_BUILTIN_Optional) && ms_ty_arg_count(types, bound[index]) == 1 &&
+    if (ms_ty_is(types, bound[index], MS_BUILTIN_Nullable) && ms_ty_arg_count(types, bound[index]) == 1 &&
         ms_ty_args(types, bound[index])[0] == actual) {
       return true;
     }
-    if (ms_ty_is(types, actual, MS_BUILTIN_Optional) && ms_ty_arg_count(types, actual) == 1 &&
+    if (ms_ty_is(types, actual, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, actual) == 1 &&
         ms_ty_args(types, actual)[0] == bound[index]) {
       bound[index] = actual;
       return true;
     }
   }
-  return ms_ty_is(types, pattern, MS_BUILTIN_Optional) && ms_ty_arg_count(types, pattern) == 1 &&
+  return ms_ty_is(types, pattern, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, pattern) == 1 &&
          unify_commit(types, ms_ty_args(types, pattern)[0], actual, vars, count, bound);
 }
 
@@ -222,9 +222,9 @@ static bool infer(MsCheckProgram *program, MsTy callee, const MsTy *variables, s
     }
   }
   const MsTy result = ms_ty_result(types, callee);
-  if (expected_result != MS_TY_NONE && ms_ty_is(types, expected_result, MS_BUILTIN_Optional) &&
+  if (expected_result != MS_TY_NONE && ms_ty_is(types, expected_result, MS_BUILTIN_Nullable) &&
       ms_ty_arg_count(types, expected_result) == 1 && ms_ty_kind(types, result) != MS_TY_VARIABLE &&
-      !ms_ty_is(types, result, MS_BUILTIN_Optional)) {
+      !ms_ty_is(types, result, MS_BUILTIN_Nullable)) {
     expected_result = ms_ty_args(types, expected_result)[0]; /* a value converts to the optional that is expected */
   }
   MsTyList from_arguments = {0}; /* what the arguments bound, before the expected result is consulted */
@@ -243,7 +243,7 @@ static bool infer(MsCheckProgram *program, MsTy callee, const MsTy *variables, s
         const MsTy wanted = ms_ty_args(types, expected_result)[part];
         for (size_t at = 0; at < nvars; at++) {
           /* An argument typed T where T? is expected converts, so the expected type wins. */
-          if (variables[at] == pattern && bound[at] != MS_TY_NONE && ms_ty_is(types, wanted, MS_BUILTIN_Optional) &&
+          if (variables[at] == pattern && bound[at] != MS_TY_NONE && ms_ty_is(types, wanted, MS_BUILTIN_Nullable) &&
               ms_ty_arg_count(types, wanted) == 1 && ms_ty_args(types, wanted)[0] == bound[at]) {
             bound[at] = wanted;
           }

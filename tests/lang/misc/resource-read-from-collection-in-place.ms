@@ -28,7 +28,7 @@ export fn main() Int {
 
 	found := by_key.get(7)
 	if found != null { print(found.id) }
-	print((by_key.get(7) or panic("called Optional.get() on null")).id)
+	print((by_key.get(7) or panic("called get() on null")).id)
 	print("end")
 	return 0
 }

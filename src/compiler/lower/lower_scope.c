@@ -81,7 +81,7 @@ static void settle_moved_vars(LowerFn *fn, uint32_t scope, uint32_t closes_seq, 
     MirValue value = mir_b_use_var(&fn->b, entry->var);
     MsTy checked = entry->checked;
     MirBlock join = 0;
-    if (mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value))->kind == MK_OPT) { /* an Optional record settles its record, if any */
+    if (mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value))->kind == MK_OPT) { /* a nullable record settles its record, if any */
       const MirValue some = mir_b_emit(&fn->b, MOP_OptIsSome, &value, 1, (MirImm){0}, MIR_BOOL);
       const MirBlock present = mir_b_new_block(&fn->b), absent = mir_b_new_block(&fn->b);
       join = mir_b_new_block(&fn->b);
@@ -96,7 +96,7 @@ static void settle_moved_vars(LowerFn *fn, uint32_t scope, uint32_t closes_seq, 
       mir_b_switch_to(&fn->b, present);
       value = mir_b_emit(&fn->b, MOP_OptUnbox, &value, 1, (MirImm){0}, fn_record_ty(fn, mir_b_ty(&fn->b, value)));
       MsTyTable *types = &fn->cx->program->types;
-      checked = checked != MS_TY_NONE && ms_ty_is(types, checked, MS_BUILTIN_Optional) ? ms_ty_args(types, checked)[0] : checked;
+      checked = checked != MS_TY_NONE && ms_ty_is(types, checked, MS_BUILTIN_Nullable) ? ms_ty_args(types, checked)[0] : checked;
     }
     uint32_t handled = entry->moved;
     if (entry->has_mask && checked != MS_TY_NONE) {

@@ -33,10 +33,10 @@ MS_NODISCARD bool parse_named_type(Parser *p, MsTypeRef **out) {
                          full_s));
     return false;
   }
-  if (parse_kind(p) == MS_T_LBracket && p->speculative == 0 && ms_span_is_text(full_s, "Optional")) {
+  if (parse_kind(p) == MS_T_LBracket && p->speculative == 0 && ms_span_is_text(full_s, "Nullable")) {
     parse_fail(
         p, parse_peek(p),
-        ms_span_of_text("there is no Optional[T] spelling; write T? instead, e.g. Int? or (fn(Int) Int)?"));
+        ms_span_of_text("there is no Nullable[T] spelling; write T? instead, e.g. Int? or (fn(Int) Int)?"));
     return false;
   }
   if (parse_take(p, MS_T_LBracket)) {
@@ -102,7 +102,7 @@ MS_NODISCARD bool parse_result_type(Parser *p, MsTypeRef **out) {
   return parse_typ(p, out);
 }
 
-/* Wraps `t` once per trailing suffix: `T?` is Optional[T], `T!` is Result[T, Error], and `T!E`
+/* Wraps `t` once per trailing suffix: `T?` is Nullable[T], `T!` is Result[T, Error], and `T!E`
  * (E directly after the bang) is Result[T, E]. */
 MS_NODISCARD static bool type_suffix(Parser *p, MsTypeRef *t, MsTypeRef **out) {
   for (;;) {
@@ -111,7 +111,7 @@ MS_NODISCARD static bool type_suffix(Parser *p, MsTypeRef *t, MsTypeRef **out) {
     MsTypeRef *argv[2];
     uint32_t nargs;
     if (parse_take(p, MS_T_Question)) {
-      name = "Optional";
+      name = "Nullable";
       argv[0] = t;
       nargs = 1;
     } else if (parse_take(p, MS_T_Bang)) {
@@ -275,7 +275,7 @@ MsExpr *parse_implicit_none(Parser *p, const MsTypeRef *t) {
   if (t->kind != MS_TYPE_NAMED) {
     return NULL;
   }
-  if (ms_span_is_text(ms_names_span(p->names, t->name), "Optional") && t->args.len == 1) {
+  if (ms_span_is_text(ms_names_span(p->names, t->name), "Nullable") && t->args.len == 1) {
     return parse_mk_name(p, t->pos, parse_intern(p, "null"));
   }
   return NULL;

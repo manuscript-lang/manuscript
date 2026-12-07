@@ -186,7 +186,7 @@ test "YAML plain paragraphs retain boundaries and nested collections" {
 			(
 				items(
 					root.get("a") or panic(
-						"called Optional.get() on null"
+						"called get() on null"
 					)
 				)?
 			) != [YamlValue.StringValue("x\ny"), YamlValue.StringValue("z")]
@@ -251,11 +251,11 @@ test "YAML blank line folding retains byte node and malformed input contracts" {
 			(
 				(
 					cause.details["line"].parse_int()
-					or panic("called Optional.get() on null")
+					or panic("called get() on null")
 				) < 1
 				or (
 					cause.details["column"].parse_int()
-					or panic("called Optional.get() on null")
+					or panic("called get() on null")
 				) < 1
 				or cause.details["reason"] == ""
 			)
@@ -290,7 +290,7 @@ test "YAML block mappings sequences exact scalars and core schema" {
 			(
 				items(
 					root.get("values") or panic(
-						"called Optional.get() on null"
+						"called get() on null"
 					)
 				)?
 			) != [
@@ -301,7 +301,7 @@ test "YAML block mappings sequences exact scalars and core schema" {
 		)
 	)?
 
-	people := (items(root.get("people") or panic("called Optional.get() on null"))?)
+	people := (items(root.get("people") or panic("called get() on null"))?)
 	expect_false(
 		(
 			people.length() != 2
@@ -309,11 +309,11 @@ test "YAML block mappings sequences exact scalars and core schema" {
 				(
 					entries(
 						people.first() or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					)?
 				).get("age")
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != YamlValue.NumberValue("37")
 		)
 	)?
@@ -325,13 +325,13 @@ test "YAML block mappings sequences exact scalars and core schema" {
 						(
 							entries(
 								people.last() or panic(
-									"called Optional.get() on null"
+									"called get() on null"
 								)
 							)?
-						).get("skills") or panic("called Optional.get() on null")
+						).get("skills") or panic("called get() on null")
 					)?
 				).first()
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != YamlValue.StringValue("compilers")
 		)
 	)?
@@ -354,11 +354,11 @@ test "YAML flow collections quotes escapes comments and multiline values" {
 				(
 					entries(
 						root.get("flow") or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					)?
 				).get("name")
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != YamlValue.StringValue("it's # fine")
 		)
 	)?
@@ -371,12 +371,12 @@ test "YAML flow collections quotes escapes comments and multiline values" {
 							entries(
 								root.get(
 									"flow"
-								) or panic("called Optional.get() on null")
+								) or panic("called get() on null")
 							)?
-						).get("list") or panic("called Optional.get() on null")
+						).get("list") or panic("called get() on null")
 					)?
 				).last()
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != YamlValue.StringValue("é☺")
 		)
 	)?
@@ -387,7 +387,7 @@ test "YAML flow collections quotes escapes comments and multiline values" {
 		(
 			items(
 				root.get("multiline") or panic(
-					"called Optional.get() on null"
+					"called get() on null"
 				)
 			)?
 		).length()
@@ -428,7 +428,7 @@ test "YAML anchors aliases merge keys and override precedence" {
 	)
 	root["defaults"] | expect_equal(root["copy"])?
 
-	config := (entries(root.get("config") or panic("called Optional.get() on null"))?)
+	config := (entries(root.get("config") or panic("called get() on null"))?)
 	expect_false(
 		(
 			config["retries"] != YamlValue.NumberValue("5")
@@ -447,7 +447,7 @@ test "YAML anchors aliases merge keys and override precedence" {
 			)
 		)?
 	)
-	c := (entries(merged.get("c") or panic("called Optional.get() on null"))?)
+	c := (entries(merged.get("c") or panic("called get() on null"))?)
 	expect_false(
 		(
 			c["x"] != YamlValue.NumberValue("1")
@@ -518,11 +518,11 @@ test "YAML rejects duplicates invalid indentation malformed flow and aliases" {
 			(
 				(
 					cause.details["line"].parse_int()
-					or panic("called Optional.get() on null")
+					or panic("called get() on null")
 				) < 1
 				or (
 					cause.details["column"].parse_int()
-					or panic("called Optional.get() on null")
+					or panic("called get() on null")
 				) < 1
 				or cause.details["reason"] == ""
 			)
@@ -720,11 +720,11 @@ test "YAML scalars and anchors on their own line continue at the same indentatio
 				(
 					entries(
 						anchored.get("b") or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					)?
 				).get("k")
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != YamlValue.NumberValue("1")
 		)
 	)?
@@ -768,11 +768,11 @@ test "YAML quoted merge key is an ordinary string key" {
 				(
 					entries(
 						merged.get("m") or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					)?
 				).get("x")
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != YamlValue.NumberValue("1")
 		)
 	)?
@@ -799,7 +799,7 @@ test "YAML plain scalars continued inside flow collections fold their line break
 			(
 				items(
 					root.get("a") or panic(
-						"called Optional.get() on null"
+						"called get() on null"
 					)
 				)?
 			) != [YamlValue.StringValue("x y"), YamlValue.StringValue("z")]
@@ -811,16 +811,16 @@ test "YAML plain scalars continued inside flow collections fold their line break
 				(
 					entries(
 						root.get("b") or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					)?
 				).get("k")
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != YamlValue.StringValue("one two")
 		)
 	)?
 	(
-		(items(root.get("c") or panic("called Optional.get() on null"))?)
+		(items(root.get("c") or panic("called get() on null"))?)
 		| expect_equal([YamlValue.StringValue("p q\nr")])?
 	)
 }
@@ -848,11 +848,11 @@ test "YAML compact mapping after a sequence marker follows the marker's spacing"
 	list := (items(root)?)
 	list.length() | expect_equal(3)?
 
-	first := (entries(list.first() or panic("called Optional.get() on null"))?)
+	first := (entries(list.first() or panic("called get() on null"))?)
 	first["b"] | expect_equal(YamlValue.NumberValue("2"))?
 	(items(list[1].clone())?).length() | expect_equal(2)?
 	(
-		(entries(list.last() or panic("called Optional.get() on null"))?)["d"]
+		(entries(list.last() or panic("called get() on null"))?)["d"]
 		| expect_equal(YamlValue.NumberValue("4"))?
 	)
 }
@@ -894,13 +894,13 @@ test "YAML flow mapping keys without a colon map to null" {
 		| expect_ok?
 		| entries?
 	)
-	first := (entries(root.get("a") or panic("called Optional.get() on null"))?)
+	first := (entries(root.get("a") or panic("called get() on null"))?)
 	first.length() | expect_equal(3)?
 	first["x"] | expect_equal(YamlValue.Null)?
 	first["y"] | expect_equal(YamlValue.NumberValue("1"))?
 	first["z"] | expect_equal(YamlValue.Null)?
 
-	second := (entries(root.get("b") or panic("called Optional.get() on null"))?)
+	second := (entries(root.get("b") or panic("called get() on null"))?)
 	second["q"] | expect_equal(YamlValue.Null)?
 
 	match parse(text: "{x, x}") {
@@ -990,16 +990,16 @@ test "YAML compact nested sequences resume each level and parse deep chains in l
 	)
 	small.length() | expect_equal(3)?
 
-	first := (items(small.first() or panic("called Optional.get() on null"))?)
+	first := (items(small.first() or panic("called get() on null"))?)
 	first.length() | expect_equal(2)?
 	(
 		(
-			items(first.first() or panic("called Optional.get() on null"))?
+			items(first.first() or panic("called get() on null"))?
 		).length()
 		| expect_equal(2)?
 	)
 	(
-		(first.last() or panic("called Optional.get() on null")) | expect_equal(
+		(first.last() or panic("called get() on null")) | expect_equal(
 			YamlValue.StringValue("z")
 		)?
 	)
@@ -1012,7 +1012,7 @@ test "YAML compact nested sequences resume each level and parse deep chains in l
 		inner := (items(root)?)
 		inner.length() | expect_equal(1)?
 
-		next := (inner.first() or panic("called Optional.get() on null")).clone()
+		next := (inner.first() or panic("called get() on null")).clone()
 		root = next
 	}
 

@@ -619,7 +619,7 @@ fn receiver_type(file GuideFile, decl UInt32) String {
 	if count == 0 { return name }
 
 	names := infos.map(i => i.name.clone()).take(count)
-	if name == "Optional" and count == 1 { return f"{names[0]}?" }
+	if name == "Nullable" and count == 1 { return f"{names[0]}?" }
 
 	return f"{name}[{names.join(", ")}]"
 }

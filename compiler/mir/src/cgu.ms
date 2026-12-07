@@ -9,7 +9,6 @@ import (
 
 	is_number from "./display.ms",
 	MIR_TY_BOOL,
-	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -50,6 +49,7 @@ import (
 	MirModule,
 	is_boxed_opt,
 	is_iface_thunk,
+	mir_is_bytes,
 	mir_is_result,
 	mir_result_err,
 	mir_result_ok from "./mir.ms",
@@ -293,7 +293,7 @@ fn canon_ty_rec(module MirModule, ty UInt32, var visit_s, visit_e Set[Int]) Stri
 	if ty == MIR_TY_UINT64 { return "u64" }
 	if ty == MIR_TY_FLOAT32 { return "f32" }
 	if ty == MIR_TY_FLOAT64 { return "f64" }
-	if ty == MIR_TY_BYTES { return "by" }
+	if mir_is_bytes(ty) { return "by" }
 
 	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
@@ -445,7 +445,7 @@ export fn cgu_type_key(module MirModule, plan MirCguPlan, ty UInt32) String {
 	if ty == MIR_TY_UINT64 { return "u64" }
 	if ty == MIR_TY_FLOAT32 { return "f32" }
 	if ty == MIR_TY_FLOAT64 { return "f64" }
-	if ty == MIR_TY_BYTES { return "by" }
+	if mir_is_bytes(ty) { return "by" }
 
 	if ty >= MIR_TY_NULLABLE_BASE {
 		inner := ty - MIR_TY_NULLABLE_BASE
@@ -526,7 +526,7 @@ export fn cgu_type_key(module MirModule, plan MirCguPlan, ty UInt32) String {
 export fn cgu_type_desc_sym(module MirModule, plan MirCguPlan, ty UInt32) String {
 	if ty == MIR_TY_STRING { return "msrt_desc_string" }
 	if ty == MIR_TY_BOOL { return "msrt_desc_bool" }
-	if ty == MIR_TY_BYTES { return "msrt_desc_bytes" }
+	if mir_is_bytes(ty) { return "msrt_desc_bytes" }
 	if ty == MIR_TY_FLOAT64 { return "msrt_desc_float" }
 	if ty == MIR_TY_FLOAT32 { return "msrt_desc_float32" }
 	if ty == MIR_TY_INT or ty == MIR_TY_UINT64 { return "msrt_desc_int" }

@@ -12,7 +12,7 @@ export fn is_prelude_type_name(name String) Bool {
 		or name == "Comparable"
 		or name == "Hashable"
 		or name == "Clonable"
-		or name == "Optional"
+		or name == "Nullable"
 		or name == "Result"
 		or name == "Error"
 		or name == "List"

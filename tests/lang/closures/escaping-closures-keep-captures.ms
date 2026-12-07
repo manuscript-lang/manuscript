@@ -56,7 +56,7 @@ fn c2(text String) Int {
 
 	var t = 0
 	for k in m.keys() {
-		t += (m.get(k) or panic("called Optional.get() on null"))()
+		t += (m.get(k) or panic("called get() on null"))()
 	}
 	return t
 }
@@ -138,7 +138,7 @@ test "closures that outlive their statement keep what they captured" {
 	expect_equal(c6("a,b"), 5)?
 	expect_equal(c7("x,yyyy,zz"), 7)?
 	expect_equal(c8("abc"), 6)?
-	expect_equal((c9("x,yyyy,zz") or panic("called Optional.get() on null"))(), 2)?
+	expect_equal((c9("x,yyyy,zz") or panic("called get() on null"))(), 2)?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

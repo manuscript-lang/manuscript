@@ -1,6 +1,6 @@
 // conform: tags=alternatives,diagnostics,formatter,match,records,tier-core
 // conform: phase=check,parse
-// conform: origin=pkg/tooling/optional_match_lint_test.go:18 TestOptionalMatchLint
+// conform: origin=pkg/tooling/optional_match_lint_test.go:18 TestNullableMatchLint
 enum Shape {
 	Dot
 	Line

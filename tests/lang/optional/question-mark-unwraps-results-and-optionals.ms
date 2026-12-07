@@ -41,7 +41,7 @@ test "a member after ? on a Result reads the unwrapped value" {
 	expect_equal(parse_digits("x").is_error(), true)?
 }
 
-test "? on an Optional gives the value, or leaves the function with none" {
+test "? on a nullable gives the value, or leaves the function with none" {
 	expect_equal(value_of(make()), 1)?
 	expect_equal(value_of(null), null)?
 	expect_equal(second_of(make()), 2)?
@@ -49,7 +49,7 @@ test "? on an Optional gives the value, or leaves the function with none" {
 	expect_equal(first_value(), 2)?
 }
 
-test "? on an absent Optional returns early from a function returning nothing" {
+test "? on an absent nullable returns early from a function returning nothing" {
 	var present List[Int] = []
 	mark(present, make())
 	expect_equal(present, [1, 99])?

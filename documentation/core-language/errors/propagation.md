@@ -17,10 +17,10 @@ fn discounted_label(price, percent Decimal) Result[String, DiscountError] {
 }
 ```
 
-## `?` on Results and Optionals
+## `?` on Results and Nullables
 
-- `?` applies to a Result or an Optional. On a Result it returns the error; on an [Optional](../types/optionals.md#unwrapping-with-) it returns `null` (or just returns, from a `Void` function) when the value is absent.
-- A function cannot mix the two: a Result needs a Result return, an Optional needs an Optional or `Void` return.
+- `?` applies to a Result or a nullable. On a Result it returns the error; on an [nullable](../types/optionals.md#unwrapping-with-) it returns `null` (or just returns, from a `Void` function) when the value is absent.
+- A function cannot mix the two: a Result needs a Result return, a nullable needs a nullable or `Void` return.
 - `load()?.name` is `(load()?).name`: unwrap, then read `name`. There is no `?.` operator.
 - `?` does not repeat: `f()??` is rejected.
 - `place[key]?` is the in-place borrow in an `if var` head, not propagation.
@@ -78,10 +78,10 @@ fn discounted_label(price, percent Decimal) Result[String, DiscountError] {
 
 The compiler rejects `?` when:
 
-- its expression is not a Result or an Optional;
+- its expression is not a Result or a nullable;
 - its error type differs from the function's;
-- the enclosing function or test returns Void and the operand is a Result (a `Void` function may use `?` on an Optional);
-- the operand is an Optional and the function returns neither an Optional nor `Void` (a test returns a Result, so `?` in a test applies to Results only).
+- the enclosing function or test returns Void and the operand is a Result (a `Void` function may use `?` on a nullable);
+- the operand is a nullable and the function returns neither a nullable nor `Void` (a test returns a Result, so `?` in a test applies to Results only).
 
 See [type compatibility](../types/compatibility.md).
 

@@ -19,15 +19,15 @@ fn lifted_text(move value String) Result[String?, String] {
 }
 
 test "a generic Result lifts a scalar payload into its optional field" {
-	expect_equal(lifted(7).get() or panic("called Optional.get() on null"), 7)?
+	expect_equal(lifted(7).get() or panic("called get() on null"), 7)?
 }
 
 test "a generic Result lifts an owned payload into its optional field" {
 	expect_equal(
-		lifted("hello").get() or panic("called Optional.get() on null"),
+		lifted("hello").get() or panic("called get() on null"),
 		"hello",
 	)?
-	expect_equal(lifted([1, 2]).get() or panic("called Optional.get() on null"), [1, 2])?
+	expect_equal(lifted([1, 2]).get() or panic("called get() on null"), [1, 2])?
 }
 
 test "a generic Result keeps an optional payload as it is" {
@@ -35,11 +35,11 @@ test "a generic Result keeps an optional payload as it is" {
 	expect_false(passed(missing).get() != null)?
 
 	present Int? := 3
-	expect_equal(passed(present).get() or panic("called Optional.get() on null"), 3)?
+	expect_equal(passed(present).get() or panic("called get() on null"), 3)?
 }
 
 test "a concrete Result lifts a borrowed parameter" {
-	expect_equal(lifted_text("x").get() or panic("called Optional.get() on null"), "x")?
+	expect_equal(lifted_text("x").get() or panic("called get() on null"), "x")?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

@@ -366,7 +366,7 @@ static void check_new_owner(Moves *pass, const MsExpr *value);
 
 static bool is_optional_or(const Moves *pass, const MsExpr *value) {
   return value->kind == MS_E_BINARY && value->op == MS_B_OR &&
-         ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.left->id), MS_BUILTIN_Optional) &&
+         ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.left->id), MS_BUILTIN_Nullable) &&
          !ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.right->id), MS_BUILTIN_Never);
 }
 
@@ -659,13 +659,13 @@ static bool mark_last_use(Moves *pass, const MsExpr *name) {
 }
 
 /* A call `x.get()` whose receiver is an owner at its last use consumes it: what the call returns is taken out of the
- * receiver rather than copied. The lowering reads the mark on the receiver name (Optional/Result payload only). */
+ * receiver rather than copied. The lowering reads the mark on the receiver name (nullable/Result payload only). */
 static bool last_use_receiver(Moves *pass, const MsExpr *call) {
   const MsExpr *callee = call->u.call.callee;
   const MsTyTable *types = &pass->program->types;
   const MsTy held = callee->kind == MS_E_MEMBER ? ms_facts_type(pass->facts, callee->u.member.left->id) : MS_TY_NONE;
   const bool unwraps = held != MS_TY_NONE && ms_ty_arg_count(types, held) != 0 &&
-                       (ms_ty_is(types, held, MS_BUILTIN_Optional) || ms_ty_is(types, held, MS_BUILTIN_Result)) &&
+                       (ms_ty_is(types, held, MS_BUILTIN_Nullable) || ms_ty_is(types, held, MS_BUILTIN_Result)) &&
                        ms_ty_args(types, held)[0] == ms_facts_type(pass->facts, call->id);
   return unwraps && mark_last_use(pass, callee->u.member.left);
 }

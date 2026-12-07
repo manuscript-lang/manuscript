@@ -1,7 +1,7 @@
 name: Distributions
 
 # Builds `ms` with CMake natively on a runner of each of the six release targets, assembles the archive
-# (cmake/MsPackage.cmake: `ms`, the runtime archives, the startup files and the pinned LLVM tools), unpacks it
+# (cmake/MsPackage.cmake: `ms`, the self-hosted `ms1`, the runtime archives, the startup files and the pinned LLVM tools), unpacks it
 # alone and builds the hello example with it (cmake/PackageSmoke.cmake), and checks the Linux binary's glibc floor.
 # release.yml calls this workflow on a version tag and publishes its archives; there every target gates. Scheduled
 # runs on main cover the same six platforms in ci.yml; pull requests cover Linux.

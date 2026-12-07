@@ -1,7 +1,7 @@
 /* compiler/check/mismatch.c: checking a value against the type its position expects.
  *
  * body_expect types an expression and reports "expected X, found Y (in <context>)" when the type does not fit.
- * A type fits when it is the expected type, Never, an Optional's payload type, a concrete type that implements
+ * A type fits when it is the expected type, Never, a nullable's payload type, a concrete type that implements
  * an expected interface, or when either side is still open or invalid (an inference gap or an error already
  * reported). The message carries the oracle's hint and, where the oracle offers one, a repairing edit. */
 #include "compiler/check/body.h"
@@ -47,8 +47,8 @@ static bool assignable(Body *body, MsTy actual, MsTy expected) {
     return true;
   }
   /* A value wraps once: a plain Int is not an Int??, though an Int? is. */
-  if (ms_ty_is(types, expected, MS_BUILTIN_Optional) && ms_ty_arg_count(types, expected) == 1 &&
-      (!ms_ty_is(types, ms_ty_args(types, expected)[0], MS_BUILTIN_Optional) || ms_ty_is(types, actual, MS_BUILTIN_Optional)) &&
+  if (ms_ty_is(types, expected, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, expected) == 1 &&
+      (!ms_ty_is(types, ms_ty_args(types, expected)[0], MS_BUILTIN_Nullable) || ms_ty_is(types, actual, MS_BUILTIN_Nullable)) &&
       assignable(body, actual, ms_ty_args(types, expected)[0])) {
     return true;
   }
@@ -70,8 +70,8 @@ static MsTy first_arg(const Body *body, MsTy ty) {
 /* ---- hints ---- */
 
 static bool optional_use_hint(const Body *body, MsStrBuild *out, MsTy actual, MsTy expected) {
-  if (!is_builtin(body, actual, MS_BUILTIN_Optional) || ms_ty_arg_count(&body->program->types, actual) != 1 ||
-      is_builtin(body, expected, MS_BUILTIN_Optional)) {
+  if (!is_builtin(body, actual, MS_BUILTIN_Nullable) || ms_ty_arg_count(&body->program->types, actual) != 1 ||
+      is_builtin(body, expected, MS_BUILTIN_Nullable)) {
     return false;
   }
   show(body, out, actual);
@@ -275,15 +275,15 @@ static void attach_fix(Body *body, const MsExpr *expr, MsTy actual, MsTy expecte
 
 /* ---- reporting ---- */
 
-/* Whether `actual` is the type of a bare `null`: an Optional of its own unbound payload. */
+/* Whether `actual` is the type of a bare `null`: a nullable of its own unbound payload. */
 static bool is_none(const Body *body, MsTy actual) {
   const MsTyTable *types = &body->program->types;
-  if (!ms_ty_is(types, actual, MS_BUILTIN_Optional) || ms_ty_arg_count(types, actual) != 1 ||
+  if (!ms_ty_is(types, actual, MS_BUILTIN_Nullable) || ms_ty_arg_count(types, actual) != 1 ||
       ms_ty_kind(types, ms_ty_args(types, actual)[0]) != MS_TY_VARIABLE || !ms_ty_row(types, actual)->open ||
       ms_ty_row(types, actual)->def == 0) {
     return false;
   }
-  /* the Optional's own variable: a variable of an enclosing generic (`T?` inside `fn f[T]`) names a type */
+  /* the nullable's own variable: a variable of an enclosing generic (`T?` inside `fn f[T]`) names a type */
   const MsDef *def = ms_defs_get(&body->program->defs, ms_ty_row(types, actual)->def);
   return def->variables.len == 1 && def->variables.ptr[0] == ms_ty_args(types, actual)[0];
 }
@@ -379,7 +379,7 @@ static void report_mismatch(Body *body, const MsExpr *expr, MsTy actual, MsTy ex
     ms_strbuild_append_text(&text, ")");
   }
   if (is_none(body, actual)) {
-    ms_strbuild_append_text(&text, "; null is absent, so it fits only an Optional position: declare the target ");
+    ms_strbuild_append_text(&text, "; null is absent, so it fits only a nullable position: declare the target ");
     show(body, &text, expected);
     ms_strbuild_append_text(&text, "? or give a value");
   } else {

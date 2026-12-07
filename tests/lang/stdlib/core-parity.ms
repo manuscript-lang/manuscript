@@ -117,11 +117,11 @@ test "Result preserves unconstrained payloads and success-only composition" {
 	record JsonOptions!Error := ok(limits.clone())
 	var changed = record.clone().map(value => value).get().clone()
 	changed.max_values = 7
-	expect_equal(changed.max_values or panic("called Optional.get() on null"), 7)?
+	expect_equal(changed.max_values or panic("called get() on null"), 7)?
 	expect_false(limits.max_values != null)?
 
 	nested := success.clone().map(fn(n Int) Int? => n)
-	expect_equal(nested.get() or panic("called Optional.get() on null"), 0)?
+	expect_equal(nested.get() or panic("called get() on null"), 0)?
 
 	unit_result Void!Error := ok()
 	expect_false(not (unit_result.is_ok()))?
@@ -153,7 +153,7 @@ test "Result fallbacks are eager or lazy, and closures copy their receivers" {
 	expect_equal(success.clone().and_then(n => ok(n.to_string())).get(), "0")?
 }
 
-test "Optional composition keeps nesting identity and lazy callback counts" {
+test "nullable composition keeps nesting identity and lazy callback counts" {
 	counter := Counter(0)
 	present Counter? := counter.clone()
 	missing Counter? := null
@@ -164,15 +164,15 @@ test "Optional composition keeps nesting identity and lazy callback counts" {
 	expect_false(not (map_optional(unexpected, missing.clone()) == null))?
 
 	mapped := map_optional(transform, present.clone())
-	expect_equal((mapped or panic("called Optional.get() on null")).calls, 1)?
+	expect_equal((mapped or panic("called get() on null")).calls, 1)?
 	expect_equal(counter.calls, 0)?
 
-	var edited = (mapped or panic("called Optional.get() on null")).clone()
+	var edited = (mapped or panic("called get() on null")).clone()
 	edited.calls = 2
-	expect_equal((mapped or panic("called Optional.get() on null")).calls, 1)?
+	expect_equal((mapped or panic("called get() on null")).calls, 1)?
 
 	chained := then_optional(fn(value Counter) Counter? => value.clone(), present.clone())
-	expect_equal((chained or panic("called Optional.get() on null")).calls, 0)?
+	expect_equal((chained or panic("called get() on null")).calls, 0)?
 
 	absent := then_optional(fn(unused Counter) Int? => null, present.clone())
 	expect_false(not (absent == null))?
@@ -182,13 +182,13 @@ test "Optional composition keeps nesting identity and lazy callback counts" {
 	expect_equal(
 		(
 			(present.clone() or unexpected_create())
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		).calls,
 		0,
 	)?
 
 	fallback := missing.clone() or create()
-	expect_equal((fallback or panic("called Optional.get() on null")).calls, 5)?
+	expect_equal((fallback or panic("called get() on null")).calls, 5)?
 
 	nested := map_optional(fn(unused Counter) Int? => null, present.clone())
 	expect_true(nested == null)?
@@ -196,7 +196,7 @@ test "Optional composition keeps nesting identity and lazy callback counts" {
 		map_optional(
 			value => value.calls.to_string(),
 			mapped.clone(),
-		) or panic("called Optional.get() on null"),
+		) or panic("called get() on null"),
 		"1",
 	)?
 	expect_false(

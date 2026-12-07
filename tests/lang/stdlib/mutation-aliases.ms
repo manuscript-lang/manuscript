@@ -110,7 +110,7 @@ type Item {
 	value Int
 }
 
-test "List splice moves replacement elements and handles Optional elements" {
+test "List splice moves replacement elements and handles nullable elements" {
 	var values = [Item(2)]
 	values.splice(0, 1, [Item(1)])
 	expect_equal(values[0].value, 1)?

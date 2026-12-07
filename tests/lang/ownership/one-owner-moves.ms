@@ -64,10 +64,10 @@ test "pop moves the element out of the list" {
 }
 
 test "get on an owned optional hands the payload over" {
-	taken := maybe(6) or panic("called Optional.get() on null")
+	taken := maybe(6) or panic("called get() on null")
 	taken.read() | expect_equal(6)?
 
-	later := maybe(9) or panic("called Optional.get() on null")
+	later := maybe(9) or panic("called get() on null")
 	later.read() | expect_equal(9)?
 }
 

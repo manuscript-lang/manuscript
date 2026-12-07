@@ -38,7 +38,7 @@ ms run number.ms -- 42
 42
 ```
 
-Use `x or default` for a default, or compare with `null` and take a failure path ([Optional values](../core-language/types/optionals.md)).
+Use `x or default` for a default, or compare with `null` and take a failure path ([Nullable values](../core-language/types/optionals.md)).
 
 ## Parse JSON
 

@@ -73,7 +73,7 @@ static void show_node(MsStrBuild *out, const MsNames *names, const MsTyTable *ta
     ms_strbuild_append_text(out, wrap ? ")!" : "!");
     return;
   }
-  if (ms_ty_is(table, ty, MS_BUILTIN_Optional) && count == 1) {
+  if (ms_ty_is(table, ty, MS_BUILTIN_Nullable) && count == 1) {
     show_optional(out, names, table, args[0], show);
     return;
   }

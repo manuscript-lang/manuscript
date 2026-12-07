@@ -1,4 +1,4 @@
-/* The `?` operator: its operand must be a Result or an Optional the enclosing function can return from. */
+/* The `?` operator: its operand must be a Result or a nullable the enclosing function can return from. */
 #include "body.h"
 
 static void report(Body *body, MsPos pos, MsStrBuild *text) {
@@ -60,14 +60,14 @@ static void check_result_enclosing(Body *body, MsPos pos, MsTy operand, MsTy enc
   report(body, pos, &text);
 }
 
-/* `?` on an Optional in a function that returns neither an Optional nor Void; a Result function converts the absence. */
+/* `?` on a nullable in a function that returns neither a nullable nor Void; a Result function converts the absence. */
 static void report_optional_try(Body *body, MsPos pos, MsTy result) {
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_append_text(&text, ms_ty_is(&body->program->types, result, MS_BUILTIN_Result)
-                                     ? "'?' on an Optional leaves the function when the value is absent, but this function returns a "
+                                     ? "'?' on a nullable leaves the function when the value is absent, but this function returns a "
                                        "Result; turn the absence into an error with 'ok_or(x, Error(\"...\"))?', or use 'if x != null'"
-                                     : "'?' on an Optional leaves the function when the value is absent, so the function must return an "
-                                       "Optional or Void; declare it to return T?, or use 'if x != null', or 'x or default'");
+                                     : "'?' on a nullable leaves the function when the value is absent, so the function must return a "
+                                       "nullable or Void; declare it to return T?, or use 'if x != null', or 'x or default'");
   report(body, pos, &text);
 }
 
@@ -76,12 +76,12 @@ void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
   if (!body_reports(body) || body->quiet || operand == MS_TY_NONE) {
     return;
   }
-  const bool optional = ms_ty_is(types, operand, MS_BUILTIN_Optional) && ms_ty_arg_count(types, operand) == 1;
+  const bool optional = ms_ty_is(types, operand, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, operand) == 1;
   const bool result = ms_ty_is(types, operand, MS_BUILTIN_Result) && ms_ty_arg_count(types, operand) == 2;
   const MsTy enclosing = body->result;
   if (!optional && !result) {
     MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "'?' requires a Result or an Optional, found ");
+    ms_strbuild_append_text(&text, "'?' requires a Result or a nullable, found ");
     show(body, &text, operand);
     ms_strbuild_append_text(&text, "; apply '?' to a value of type Result[T, E] or T?");
     report(body, expr->pos, &text);
@@ -92,7 +92,7 @@ void body_check_try(Body *body, const MsExpr *expr, MsTy operand) {
     return;
   }
   if (optional) {
-    const bool returns_optional = ms_ty_is(types, enclosing, MS_BUILTIN_Optional);
+    const bool returns_optional = ms_ty_is(types, enclosing, MS_BUILTIN_Nullable);
     if (!returns_optional && !ms_ty_is(types, enclosing, MS_BUILTIN_Void)) {
       report_optional_try(body, expr->pos, enclosing);
     }
@@ -118,11 +118,11 @@ void body_check_pending_try(Body *body, size_t start, MsTy result) {
   if (result == MS_TY_NONE || start >= body->pending_tries.len) {
     return;
   }
-  const bool returns_optional = ms_ty_is(types, result, MS_BUILTIN_Optional);
+  const bool returns_optional = ms_ty_is(types, result, MS_BUILTIN_Nullable);
   const bool returns_void = ms_ty_is(types, result, MS_BUILTIN_Void);
   for (size_t i = start; i < body->pending_tries.len; i++) {
     const MsPendingTry entry = body->pending_tries.ptr[i];
-    const bool optional = !entry.is_for_stream && ms_ty_is(types, entry.operand, MS_BUILTIN_Optional) &&
+    const bool optional = !entry.is_for_stream && ms_ty_is(types, entry.operand, MS_BUILTIN_Nullable) &&
                           ms_ty_arg_count(types, entry.operand) == 1;
     if (optional) {
       if (returns_optional || returns_void) {

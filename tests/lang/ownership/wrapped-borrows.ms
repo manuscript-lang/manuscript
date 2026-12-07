@@ -45,12 +45,12 @@ test "wrapped parts are references into their arguments" {
 	o String? := r.name
 	k Row!Bad := ok(r.clone())
 	(
-		(first_tag(r) or panic("called Optional.get() on null")) | expect_equal(
+		(first_tag(r) or panic("called get() on null")) | expect_equal(
 			"tag-1-with-a-heap-allocated-text"
 		)?
 	)
 	named(r).get() | expect_equal("row-1-with-a-heap-allocated-name")?
-	(o or panic("called Optional.get() on null")) | expect_equal(r.name)?
+	(o or panic("called get() on null")) | expect_equal(r.name)?
 	k.get().tags.length() | expect_equal(1)?
 
 	good Row!Bad := ok(make(2))

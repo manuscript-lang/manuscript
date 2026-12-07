@@ -137,7 +137,7 @@ bool body_param_omittable(const Body *body, const MsParam *param) {
   }
   const MsTypeRef *ty = param->ty;
   return ty != NULL && ty->kind == MS_TYPE_NAMED && ty->args.len == 1 &&
-         ms_span_is_text(ms_names_span(body->program->names, ty->name), "Optional");
+         ms_span_is_text(ms_names_span(body->program->names, ty->name), "Nullable");
 }
 
 /* A parameter a call may leave out: lifted, declared with a default, or the only payload of a case, a Void. */
@@ -148,7 +148,7 @@ static bool omittable(const Body *body, const Target *target, const MsTyParam *p
                             (ms_ty_is(types, param->ty, MS_BUILTIN_Void) || ms_ty_kind(types, param->ty) == MS_TY_VARIABLE);
   return void_payload || (param->flags & MS_PARAM_LIFTED) != 0 ||
          (declared != NULL ? index < declared->len && body_param_omittable(body, declared->ptr[index])
-                           : ms_ty_is(types, param->ty, MS_BUILTIN_Optional));
+                           : ms_ty_is(types, param->ty, MS_BUILTIN_Nullable));
 }
 
 static void report_missing(Body *body, const Target *target, const MsExpr *call, const Matched *matched, size_t index) {

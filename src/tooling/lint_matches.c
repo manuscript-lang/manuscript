@@ -1,5 +1,5 @@
 /* Owns the match-shape rules of lint.h: capitalized payload shadowing (MSL106), nested matches (MSL107), and
- * two-arm matches on an Optional (MSL108) or a Result (MSL109). */
+ * two-arm matches on a nullable (MSL108) or a Result (MSL109). */
 #include "base/message.h"
 #include "compiler/syntax/walk.h"
 #include "tooling/lint.h"
@@ -19,7 +19,7 @@ static bool is_written_match(const MsExpr *expr) {
   return expr->kind == MS_E_MATCH && !(expr->u.match.arms.len > 0 && expr->u.match.arms.ptr[0]->from_if);
 }
 
-/* The final written segment of an arm path: `some` for `Optional.some`. */
+/* The final written segment of an arm path: `some` for `Nullable.some`. */
 static MsSpan path_text(const Scan *scan, const MsExpr *path) {
   if (path->kind == MS_E_NAME) {
     return ms_names_span(scan->program->names, path->u.sym);
@@ -132,7 +132,7 @@ static void two_arm(Scan *scan, const MsExpr *expr) {
     return;
   }
   if (scrutinee->kind == MS_E_NAME && ms_span_is_text(path_text(scan, scrutinee), "self")) {
-    return; /* a method of Optional or Result defines itself by its cases; the methods the rule suggests are built on them */
+    return; /* a method of nullable or Result defines itself by its cases; the methods the rule suggests are built on them */
   }
   const MsFacts *facts = &scan->module->facts;
   const MsTy ty = ms_facts_type(facts, scrutinee->id);
@@ -140,7 +140,7 @@ static void two_arm(Scan *scan, const MsExpr *expr) {
     return;
   }
   const MsTyTable *types = &scan->program->types;
-  const bool optional = ms_ty_is(types, ty, MS_BUILTIN_Optional);
+  const bool optional = ms_ty_is(types, ty, MS_BUILTIN_Nullable);
   if (!optional && !ms_ty_is(types, ty, MS_BUILTIN_Result)) {
     return;
   }
@@ -159,8 +159,8 @@ static void two_arm(Scan *scan, const MsExpr *expr) {
   }
   if (has_first && has_second) {
     ms_lint_add(scan->findings, optional ? "MSL108" : "MSL109", scan->file, expr->pos,
-                optional ? ms_span_of_text("Matching an Optional with only a payload arm and null; bind it with 'v := x' and "
-                                           "test 'if v != null { ... }', or use `x or default` or an Optional method such as map")
+                optional ? ms_span_of_text("Matching a nullable with only a payload arm and null; bind it with 'v := x' and "
+                                           "test 'if v != null { ... }', or use `x or default` or a nullable method such as map")
                          : ms_span_of_text("Matching a Result with only ok and error; use a trailing '?', 'if value "
                                            ":= ... { ... }' with 'else { ... }', or a Result method such as get_or(default), "
                                            "is_error, or err"));

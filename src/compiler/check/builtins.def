@@ -5,7 +5,7 @@
  *   SOURCE     a type `text` declared by the bundled module `module`;
  *   MARKER     no spelling (a closed type set and the implicit `Self` of an interface).
  * The order of the rows is the order of the enum and part of the checker's contract. */
-MS_BUILTIN(Optional, STD, NULL, "Optional")
+MS_BUILTIN(Nullable, STD, NULL, "Nullable")
 MS_BUILTIN(Result, STD, NULL, "Result")
 MS_BUILTIN(List, STD, NULL, "List")
 MS_BUILTIN(Map, STD, NULL, "Map")

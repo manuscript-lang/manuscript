@@ -17,7 +17,7 @@ static const Habit HABITS[] = {
      "which converts where a nullable is expected",
      "null"},
     {{"Some"},
-     "there is no Some: a plain value converts where an Optional is expected, so pass it directly", NULL},
+     "there is no Some: a plain value converts where a nullable is expected, so pass it directly", NULL},
     {{"Ok"}, "write the lowercase ok(value) for a successful Result", "ok"},
     {{"Err", "err", "Error"},
      "write error(cause) for a failed Result, where cause has the Result's error type", "error"},

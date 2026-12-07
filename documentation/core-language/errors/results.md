@@ -157,7 +157,7 @@ This caller discards the cause. To use it, call `err()` after `is_error()`, or [
 | `map[U](transform fn(move T) U) Result[U, E]` | Take the Result and hand a success to `transform` once; preserve an error unchanged |
 | `and_then[U](transform fn(move T) Result[U, E]) Result[U, E]` | Take the Result; on success, return the callback's Result; preserve an existing error |
 
-`map` wraps the callback's value in `ok`, even if it is a Result or Optional. `and_then` requires the same `E`; translate unrelated errors with ordinary functions. The four combinators move their receiver: `.clone()` a Result you still need.
+`map` wraps the callback's value in `ok`, even if it is a Result or nullable. `and_then` requires the same `E`; translate unrelated errors with ordinary functions. The four combinators move their receiver: `.clone()` a Result you still need.
 
 This fragment uses `discount` above:
 
@@ -169,7 +169,7 @@ text := discount(price: 20d, percent: 10d).map(value => value.to_string())
 
 Callbacks run sequentially in the caller's context; faults and cancellation propagate normally. `get` faults with `called Result.get() on error` followed by the whole error; use it only when success is established. Routine failures use a fallback, `if v := x`, or `?`.
 
-## Converting success to an Optional
+## Converting success to a nullable
 
 `to_optional() T?` returns the original payload as a present optional, or `null` on error. It does not flatten the payload or turn faults or cancellation into absence.
 
@@ -212,4 +212,4 @@ fn discount_checked(price, percent Decimal) Decimal! {
 
 Add context with `wrap_error(context, cause)` from `@std/core.ms`: `error(wrap_error("read config", cause))` reports `read config: <cause message>`, keeps the kind and details, and stores the original message in `details["cause"]`. `join_errors(errors)` combines several errors into one `Error` whose message holds theirs, one per line, with a `count` detail (none when the list is empty).
 
-Use [Optional](../types/optionals.md) for absence and [faults](faults.md) for broken invariants.
+Use [nullable](../types/optionals.md) for absence and [faults](faults.md) for broken invariants.

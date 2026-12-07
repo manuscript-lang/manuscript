@@ -121,7 +121,7 @@ static bool part_of_fresh_call(const Uses *pass, const MsExpr *expr) {
   }
   if (at != expr && at->kind == MS_E_BINARY && at->op == MS_B_OR) { /* `(x or d).field`: the payload leaves the local `x` */
     return at->u.bin.left->kind == MS_E_NAME && place_root(pass, at->u.bin.left) &&
-           ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, at->u.bin.left->id), MS_BUILTIN_Optional);
+           ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, at->u.bin.left->id), MS_BUILTIN_Nullable);
   }
   return at != expr && at->kind == MS_E_CALL && fresh_call(pass, at);
 }
@@ -190,7 +190,7 @@ static bool field_of_assigned_owner(const Uses *pass, const MsExpr *expr) {
          ms_class_of(pass->classes, ty) != MS_CLASS_COPY;
 }
 
-/* `value.get()` of an Optional or Result the callable owns, handed on: the payload leaves `value`. The call carries the
+/* `value.get()` of a nullable or Result the callable owns, handed on: the payload leaves `value`. The call carries the
  * move, since the lowering of `value` itself reads it in place and takes the payload out at the call. */
 static bool payload_of_owner(Uses *pass, const MsExpr *expr) {
   if (expr->kind != MS_E_CALL || ms_own_native_get(pass->program, pass->facts, expr) != MS_NATIVE_GET_PAYLOAD) {
@@ -224,7 +224,7 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
     }
     const MsTy ty = ms_facts_type(pass->facts, expr->id);
     if (named->kind == MS_E_NAME && place_root(pass, named) && ty != MS_TY_NONE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY &&
-        ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, named->id), MS_BUILTIN_Optional)) {
+        ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, named->id), MS_BUILTIN_Nullable)) {
       pass->facts->uses[expr->id] = MS_USE_MOVE; /* the expression carries the move, as `x.get()` does */
       pass->facts->uses[named->id] = MS_USE_MOVE; /* and `x` is moved, so a later read of it is a use after move */
     }

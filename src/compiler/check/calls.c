@@ -106,8 +106,8 @@ static void result_hint(Body *body, const Target *target, MsTy expected, MsTy *h
   const MsTyTable *types = &body->program->types;
   const size_t count = target->vars.len;
   const MsTy result = target->sig == MS_TY_NONE ? MS_TY_NONE : ms_ty_result(types, target->sig);
-  if (expected != MS_TY_NONE && result != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Optional) &&
-      ms_ty_arg_count(types, expected) == 1 && !ms_ty_is(types, result, MS_BUILTIN_Optional)) {
+  if (expected != MS_TY_NONE && result != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Nullable) &&
+      ms_ty_arg_count(types, expected) == 1 && !ms_ty_is(types, result, MS_BUILTIN_Nullable)) {
     expected = ms_ty_args(types, expected)[0]; /* a value wrapped as an optional is typed as its payload */
   }
   if (expected == MS_TY_NONE || ms_ty_is_invalid(types, expected) || count == 0 || count > 16 || result == MS_TY_NONE ||
@@ -243,7 +243,7 @@ static bool report_shape_mismatch(Body *body, const Target *target, const MsExpr
       ms_strbuild_append_text(&text, "; a Result-returning callback reports failure as a value, so wrap the value in ok(...), "
                                      "e.g. () => ok(value)");
     }
-  } else if (!is_function(types, param) && !ms_ty_is(types, param, MS_BUILTIN_Optional) && head_differs(types, param, actual) && !is_function(types, actual)) {
+  } else if (!is_function(types, param) && !ms_ty_is(types, param, MS_BUILTIN_Nullable) && head_differs(types, param, actual) && !is_function(types, actual)) {
     ms_strbuild_append_text(&text, "expected ");
     ms_ty_show(&text, body->program->names, types, param);
     ms_strbuild_append_text(&text, ", found ");
@@ -290,7 +290,7 @@ static MsTy hint_for(const Target *target, MsTy variable, const MsTy *hint) {
 /* Whether a function parameter's own parameter types still mention variables nothing has fixed. */
 static bool function_params_open(Body *body, const Target *target, MsTy param, const MsTy *bound) {
   const MsTyTable *types = &body->program->types;
-  if (ms_ty_is(types, param, MS_BUILTIN_Optional) && ms_ty_arg_count(types, param) == 1) {
+  if (ms_ty_is(types, param, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, param) == 1) {
     param = ms_ty_args(types, param)[0];
   }
   if (!is_function(types, param)) {
@@ -521,7 +521,7 @@ static void wrap_to_expected(Body *body, const MsExpr *call, MsTy sig, const MsT
     if (value != NULL && unapplied(body, ms_facts_type(body->facts, value->id))) {
       body_set_type(body, value->id, param); /* `none` takes the type its target gives it */
     }
-    if (matched->slot[index] >= 0 && arg_tys[index] != MS_TY_NONE && ms_ty_is(types, param, MS_BUILTIN_Optional) &&
+    if (matched->slot[index] >= 0 && arg_tys[index] != MS_TY_NONE && ms_ty_is(types, param, MS_BUILTIN_Nullable) &&
         ms_ty_arg_count(types, param) == 1 && ms_ty_args(types, param)[0] == arg_tys[index]) {
       body_convert(body, call->u.call.args.ptr[matched->slot[index]].value, arg_tys[index], param);
     }
@@ -878,13 +878,13 @@ static bool report_constant_call(Body *body, const MsExpr *call) {
   return true;
 }
 
-/* `some(value)`: an Optional has no `some` constructor; a plain value converts where a `T?` is expected. The
+/* `some(value)`: a nullable has no `some` constructor; a plain value converts where a `T?` is expected. The
  * arguments are read so their own errors still show. */
 static bool report_optional_some(Body *body, const MsExpr *call, const Target *target) {
   const MsExpr *callee = call->u.call.callee;
   if (target->ref.kind != MS_REF_CASE || callee->kind != MS_E_NAME ||
       !ms_span_is_text(ms_names_span(body->program->names, callee->u.sym), "some") ||
-      !ms_ty_is(&body->program->types, target->ref.owner, MS_BUILTIN_Optional)) {
+      !ms_ty_is(&body->program->types, target->ref.owner, MS_BUILTIN_Nullable)) {
     return false;
   }
   for (uint32_t index = 0; index < call->u.call.args.len; index++) {
@@ -949,7 +949,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
         !ms_ty_has_variable(&body->program->types, expected)) {
       const MsTyTable *types = &body->program->types;
       MsTy plain = expected;
-      if (ms_ty_is(types, plain, MS_BUILTIN_Optional) && ms_ty_arg_count(types, plain) == 1) {
+      if (ms_ty_is(types, plain, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, plain) == 1) {
         plain = ms_ty_args(types, plain)[0];
       }
       result = ms_ty_is(types, plain, MS_BUILTIN_Result) ? plain : result;

@@ -2,7 +2,6 @@
 // ends: the native's parameter kinds say which operands pass by address and where the
 // type descriptors go, which the written operands do not carry.
 import (
-	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
@@ -14,6 +13,7 @@ import (
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MirModule,
+	mir_is_bytes,
 	mir_result_ok from "./mir.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,
@@ -110,13 +110,13 @@ export fn is_collection_desc(kind Int) Bool {
 
 // Whether `ty` is a list, a set or a map.
 export fn is_collection_ty(ty UInt32) Bool {
-	return (ty == MIR_TY_BYTES or (ty >= MIR_TY_LIST_BASE and ty < MIR_TY_PROMISE_BASE))
+	return (mir_is_bytes(ty) or (ty >= MIR_TY_LIST_BASE and ty < MIR_TY_PROMISE_BASE))
 }
 
 // The type the descriptor `kind` stands for in collection type `coll`: a list's
 // element, a set's element or a map's key, a map's value.
 export fn collection_desc_type(module MirModule, kind Int, coll UInt32) UInt32 {
-	if coll == MIR_TY_BYTES { return MIR_TY_UINT8 }
+	if mir_is_bytes(coll) { return MIR_TY_UINT8 }
 
 	if coll >= MIR_TY_MAP_BASE and coll < MIR_TY_SET_BASE {
 		mi := (coll - MIR_TY_MAP_BASE).to_int()

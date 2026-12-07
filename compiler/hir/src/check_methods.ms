@@ -46,6 +46,7 @@ import (
 	TY_NULL,
 	TY_STRING,
 	TY_VOID,
+	is_bytes_repr,
 	is_enum_ty,
 	is_float_type,
 	is_int_type,
@@ -98,7 +99,7 @@ export fn builtin_param_names(rty UInt32, mname String) List[String] {
 		return []
 	}
 
-	if rty == TY_BYTES {
+	if is_bytes_repr(rty) {
 		if mname == "get_or" { return ["index", "default"] }
 		if mname == "slice" or mname == "view" or mname == "decode_utf8_range" {
 			return ["start", "end"]
@@ -214,7 +215,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 		return false
 	}
 
-	if rty == TY_BYTES {
+	if is_bytes_repr(rty) {
 		if (
 			mname == "length"
 			or mname == "is_empty"
@@ -530,7 +531,7 @@ export fn is_builtin_method(rty UInt32, mname String, argc Int) Bool {
 }
 
 export fn needs_lvalue_ptr(rty UInt32, mname String) Bool {
-	if rty == TY_BYTES {
+	if is_bytes_repr(rty) {
 		return (
 			mname == "append"
 			or mname == "append_bytes"

@@ -1,17 +1,17 @@
 /* compiler/check/type_members.c: the diagnostics of a member written after a type's name.
  *
  * `Type.Case` and `Type.Case(...)` name an enum case; anything else after a type's name (a static member, a case of
- * an interface or Optional, a member of a primitive) does not exist and is reported here, for the bare and the call
+ * an interface or nullable, a member of a primitive) does not exist and is reported here, for the bare and the call
  * form alike. */
 #include "compiler/check/body.h"
 #include "compiler/check/suggest.h"
 
-/* `Type.name` or `Type.name(...)` where the type cannot have the case written: an interface, Optional, or a type with no
+/* `Type.name` or `Type.name(...)` where the type cannot have the case written: an interface, nullable, or a type with no
  * cases (the call form says it has no static members). Reports and returns true; false leaves the name to the caller. */
 bool body_report_type_member(Body *body, MsPos pos, MsTy owner, MsName name, bool call) {
   const MsTyTable *types = &body->program->types;
   const MsDef *def = body_def(body, owner);
-  const bool optional = ms_ty_is(types, owner, MS_BUILTIN_Optional);
+  const bool optional = ms_ty_is(types, owner, MS_BUILTIN_Nullable);
   const bool contract = ms_ty_kind(types, owner) == MS_TY_CONTRACT;
   /* a primitive (`Int.parse`) has no declaration, so no cases or static members either */
   const bool primitive = def == NULL && ms_builtin_primitive(ms_names_span(body->program->names, ms_ty_row(types, owner)->name)) != MS_BUILTIN_NONE;
@@ -25,7 +25,7 @@ bool body_report_type_member(Body *body, MsPos pos, MsTy owner, MsName name, boo
   MsStrBuild text = ms_strbuild_new();
   const MsSpan member = ms_names_span(body->program->names, name);
   if (optional) {
-    ms_strbuild_append_text(&text, "Optional has no qualified cases; write null or the plain value where a T? is expected, and put the type on the binding, e.g. x Int? := null");
+    ms_strbuild_append_text(&text, "Nullable has no qualified cases; write null or the plain value where a T? is expected, and put the type on the binding, e.g. x Int? := null");
   } else if (contract) {
     ms_ty_show(&text, body->program->names, types, owner);
     ms_strbuild_append_text(&text, " is an interface, not an alternative; declare a concrete type with the methods ");

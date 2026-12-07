@@ -19,7 +19,7 @@ test "parse_float accepts the special spellings of math.parse_float" {
 	"-Infinity".parse_float() | expect_equal(-infinity)?
 	"+Infinity".parse_float() | expect_equal(infinity)?
 	expect_true(
-		("NaN".parse_float() or panic("called Optional.get() on null")).is_nan()
+		("NaN".parse_float() or panic("called get() on null")).is_nan()
 	)?
 }
 

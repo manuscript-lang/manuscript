@@ -47,9 +47,9 @@ export fn lint_rules() List[LintRule] {
 		),
 		LintRule(
 			"MSL108",
-			"Optional matched with only a payload arm and null",
+			"nullable matched with only a payload arm and null",
 			false,
-			"use `if value := ... { ... }` with `else { ... }`, or an Optional method such as `get_or(default)` or `map`",
+			"use `if value := ... { ... }` with `else { ... }`, or a nullable method such as `get_or(default)` or `map`",
 		),
 		LintRule(
 			"MSL109",
@@ -59,7 +59,7 @@ export fn lint_rules() List[LintRule] {
 		),
 		LintRule(
 			"MSL110",
-			"Optional.get() without a default",
+			"get() on a nullable without a default",
 			false,
 			"use `if value := ... { ... }`, or write `get_or(default)`",
 		),
@@ -107,7 +107,7 @@ export fn lint_rules() List[LintRule] {
 		),
 		LintRule(
 			"MSL120",
-			"Optional chained after a map get",
+			"nullable chained after a map get",
 			true,
 			"write `map.get_or(key, default)`; `ms check --only lint --fix` does it",
 		),

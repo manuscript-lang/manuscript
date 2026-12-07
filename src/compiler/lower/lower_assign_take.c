@@ -24,7 +24,7 @@ static bool views_payload_of(const LowerFn *fn, MirValue view, MirValue owner) {
   return views_payload_in(fn, view, owner, MIR_NONE);
 }
 
-/* `cur = n.next` where `n` views the payload of the owning Optional `cur`: the old payload leaves `cur`, its field
+/* `cur = n.next` where `n` views the payload of the owning nullable `cur`: the old payload leaves `cur`, its field
  * moves into the new value and the rest of it is released, so a walk along a list does not copy what is left of it.
  * `value` is the new value, or MIR_NONE when the assignment is not that shape. */
 MirValue fn_take_field_of_old(LowerFn *fn, const MsStmt *stmt, MirVar var) {

@@ -19,9 +19,22 @@ import (
 	scan_of,
 	start_of,
 	text_between from "./lint_scan.ms",
-	TypeIndex, tag_at, type_at from "./lint_types.ms",
+	TypeIndex, tag_at, type_at, type_id_at from "./lint_types.ms",
 	children from "./lint_walk.ms",
 	HK_ENUM_INIT, HK_STRUCT_INIT from "@hir/hir.ms",
+	TY_BOOL,
+	TY_BYTES,
+	TY_ERROR,
+	TY_STRING,
+	TY_VOID,
+	is_float_type,
+	is_int_type,
+	is_list_ty,
+	is_map_ty,
+	is_nullable_ty,
+	is_promise_ty,
+	is_result_ty,
+	is_set_ty from "@hir/types.ms",
 	BOP_AND,
 	BOP_EQ,
 	BOP_GT,
@@ -63,16 +76,17 @@ fn type_of(typed Typed, id UInt32) String {
 	return type_at(typed.index, span.start, span.end)
 }
 
-fn is_collection(ty String) Bool {
-	return (
-		ty == "String"
-		or ty.starts_with("List[")
-		or ty.starts_with("Map[")
-		or ty.starts_with("Set[")
-	)
+// The checker's type id of node `id`, or `TY_ERROR`.
+fn type_id_of(typed Typed, id UInt32) UInt32 {
+	if id == 0 { return TY_ERROR }
+
+	span := typed.scan.ast.span(id)
+	return type_id_at(typed.index, span.start, span.end)
 }
 
-fn is_result(ty String) Bool => ty.ends_with("!")
+fn is_collection(ty UInt32) Bool {
+	return ty == TY_STRING or is_list_ty(ty) or is_map_ty(ty) or is_set_ty(ty)
+}
 
 // The single-line source text of node `id`, or "".
 fn text_of(scan Scan, id UInt32) String {
@@ -86,7 +100,7 @@ fn call_pos(scan Scan, id UInt32) UInt32 => start_of(scan, scan.ast.lhs(id))
 // `recv.length()` on a String, List, Map or Set as its receiver node, or 0.
 fn length_of(typed Typed, id UInt32) UInt32 {
 	receiver := member_call(typed.scan, id, "length", 0)
-	if receiver == 0 or not is_collection(type_of(typed, receiver)) { return 0 }
+	if receiver == 0 or not is_collection(type_id_of(typed, receiver)) { return 0 }
 
 	return receiver
 }
@@ -141,7 +155,7 @@ fn emptiness(
 // type error before lint runs.)
 fn statement_get(typed Typed, call UInt32, var findings List[LintFinding]) Void {
 	receiver := member_call(typed.scan, call, "get", 0)
-	if receiver == 0 or not is_result(type_of(typed, receiver)) { return }
+	if receiver == 0 or not is_result_ty(type_id_of(typed, receiver)) { return }
 
 	findings.append(
 		lint_finding(
@@ -165,7 +179,7 @@ fn printed(scan Scan, id UInt32) UInt32 {
 // meant.
 fn printed_result(typed Typed, call UInt32, var findings List[LintFinding]) Void {
 	arg := printed(typed.scan, call)
-	if arg == 0 or not is_result(type_of(typed, arg)) { return }
+	if arg == 0 or not is_result_ty(type_id_of(typed, arg)) { return }
 
 	findings.append(
 		lint_finding(
@@ -181,7 +195,7 @@ fn printed_result(typed Typed, call UInt32, var findings List[LintFinding]) Void
 fn slice_fallback(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	inner := member_call(typed.scan, id, "get_or", 1)
 	if inner == 0 or member_call(typed.scan, inner, "slice", 2) == 0 { return }
-	if not is_result(type_of(typed, inner)) { return }
+	if not is_result_ty(type_id_of(typed, inner)) { return }
 
 	findings.append(
 		lint_finding(
@@ -194,7 +208,10 @@ fn slice_fallback(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 
 fn is_void_call(typed Typed, id UInt32) Bool {
 	tag := typed.scan.ast.tag(id)
-	return ((tag == NK_CALL or tag == NK_CALL_EXPR) and type_of(typed, id) == "Void")
+	return (
+		(tag == NK_CALL or tag == NK_CALL_EXPR)
+		and type_id_of(typed, id) == TY_VOID
+	)
 }
 
 // `print(xs.sort())` prints `void` instead of the changed list.
@@ -232,7 +249,7 @@ fn bound_void(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 // text.
 fn bytes_to_string(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	left := member_call(typed.scan, id, "to_string", 0)
-	if left == 0 or type_of(typed, left) != "Bytes" { return }
+	if left == 0 or type_id_of(typed, left) != TY_BYTES { return }
 
 	findings.append(
 		lint_finding(
@@ -255,7 +272,7 @@ fn pattern_name(scan Scan, id UInt32) String {
 	return ""
 }
 
-// A match of an Optional or Result with exactly its two cases reads better as the
+// A match of a nullable or Result with exactly its two cases reads better as the
 // method or `?` the message names.
 fn two_arm(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	scan := typed.scan
@@ -266,9 +283,9 @@ fn two_arm(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	scrutinee := ast.lhs(id)
 	if ast.tag(scrutinee) == NK_IDENT and name_of(scan, ast.lhs(scrutinee)) == "self" { return }
 
-	ty := type_of(typed, scrutinee)
-	optional := ty.ends_with("?")
-	if not optional and not is_result(ty) { return }
+	ty := type_id_of(typed, scrutinee)
+	optional := is_nullable_ty(ty)
+	if not optional and not is_result_ty(ty) { return }
 
 	// `get_or` is the method the rule suggests; its default is a borrowed value that `or`
 	// cannot return.
@@ -290,7 +307,7 @@ fn two_arm(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	if not has_first or not has_second { return }
 
 	message := if optional {
-		"Matching an Optional with only a payload arm and null; bind it with 'v := x' and test 'if v != null { ... }', or use `x or default` or an Optional method such as map"
+		"Matching a nullable with only a payload arm and null; bind it with 'v := x' and test 'if v != null { ... }', or use `x or default` or a nullable method such as map"
 	} else {
 		"Matching a Result with only ok and error; use a trailing '?', 'if value := ... { ... }' with 'else { ... }', or a Result method such as get_or(default), is_error, or err"
 	}
@@ -327,19 +344,18 @@ fn imports_promises(scan Scan) Bool {
 	return false
 }
 
-fn is_core(ty String) Bool {
+fn is_core(ty UInt32) Bool {
 	return (
-		ty.starts_with("List[")
-		or ty.starts_with("Map[")
-		or ty.starts_with("Set[")
-		or ty.ends_with("?")
-		or ty.ends_with("!")
-		or ty == "Bytes"
-		or ty == "String"
-		or ty == "Bool"
-		or ty.starts_with("Int")
-		or ty.starts_with("UInt")
-		or ty.starts_with("Float")
+		is_list_ty(ty)
+		or is_map_ty(ty)
+		or is_set_ty(ty)
+		or is_nullable_ty(ty)
+		or is_result_ty(ty)
+		or ty == TY_BYTES
+		or ty == TY_STRING
+		or ty == TY_BOOL
+		or is_int_type(ty)
+		or is_float_type(ty)
 	)
 }
 
@@ -357,7 +373,7 @@ fn local_call(typed Typed, call UInt32) Bool {
 		return false
 	}
 
-	return is_core(type_of(typed, scan.ast.lhs(scan.ast.lhs(call))))
+	return is_core(type_id_of(typed, scan.ast.lhs(scan.ast.lhs(call))))
 }
 
 // Whether a loop body can wait or leave: a `break`, a `return`, a call that may wait, a
@@ -395,8 +411,7 @@ fn forever_loop(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 }
 
 fn is_promise(typed Typed, id UInt32) Bool {
-	ty := type_of(typed, id)
-	return ty == "Promise" or ty.starts_with("Promise[")
+	return is_promise_ty(type_id_of(typed, id))
 }
 
 // A promise dropped the moment it is made is cancelled: a statement of one, or

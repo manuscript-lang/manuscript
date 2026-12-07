@@ -57,7 +57,6 @@ import (
 	StdExportIndex, std_export_index_new from "./std_exports.ms",
 	type_show from "./type_show.ms",
 	TY_BOOL,
-	TY_BYTES,
 	TY_ENUM_BASE,
 	TY_ERROR,
 	TY_FN_BASE,
@@ -1781,9 +1780,6 @@ fn Checker.lookup_method_fn(rty UInt32, mname String) UInt32? {
 	}
 	found := self.fn_id(f"{sname}__{mname}")
 	if found != null { return found }
-	if rty == TY_BYTES {
-		return self.fn_id(f"BytesBuilder__{mname}")
-	}
 
 	return null
 }

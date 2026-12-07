@@ -524,7 +524,7 @@ MS_NODISCARD static bool payload_bindings(Parser *p) {
   return parse_need(p, MS_T_RParen);
 }
 
-/* A variant path, optionally with payload names. A lone lowercase name binds an Optional payload;
+/* A variant path, optionally with payload names. A lone lowercase name binds a nullable payload;
  * the checker tells that from a lowercase variant using the scrutinee's type. */
 MS_NODISCARD static bool variant_pattern(Parser *p, MsToken start, MsExpr **path, bool *bare) {
   MsExpr *written = NULL;

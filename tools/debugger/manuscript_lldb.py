@@ -89,7 +89,7 @@ def optional_summary(value, _internal):
     return "some" if _word(value, "present") else "none"
 
 
-class OptionalChildren:
+class NullableChildren:
     def __init__(self, value, _internal):
         self.value = value.GetNonSyntheticValue()
 
@@ -170,7 +170,7 @@ def register_shapes(debugger):
                         'type summary add "%s" -F %s.optional_summary' % (name, MODULE)
                     )
                     debugger.HandleCommand(
-                        'type synthetic add "%s" -l %s.OptionalChildren' % (name, MODULE)
+                        'type synthetic add "%s" -l %s.NullableChildren' % (name, MODULE)
                     )
                 else:
                     continue

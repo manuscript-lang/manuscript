@@ -6,7 +6,7 @@
 // expect-error: MS2001 8:11 unknown type FileSystem; declare it with 'type FileSystem:' / 'enum FileSystem:' / 'interface FileSystem:', declare it as a type parameter, or import it
 // expect-error: MS3004 73:36 unknown argument timestamp; parameters of create: options, transport
 // expect-error: MS2001 94:13 unknown binding fs; declare it with 'fs := ...' before use, define 'fn fs(...) T { ... }', or import it from a module
-// expect-error: MS3001 96:28 expected Void, found null (in argument 'default' of get_or); null is absent, so it fits only an Optional position: declare the target Void? or give a value
+// expect-error: MS3001 96:28 expected Void, found null (in argument 'default' of get_or); null is absent, so it fits only a nullable position: declare the target Void? or give a value
 // expect-error: MS3001 41:32 expected ArchiveFormat, found String (in argument 'format' of pack)
 // expect-error: MS3001 49:32 expected ArchiveFormat, found String (in argument 'format' of pack)
 // expect-error: MS3001 53:29 expected ArchiveFormat, found String (in argument 'format' of pack)

@@ -116,17 +116,17 @@ export type Matches {
 
 // Returns the text of a flag or argument.
 fn Matches.string(name String) String {
-	return (self.values.get(name) or panic("called Optional.get() on null"))[0].clone()
+	return (self.values.get(name) or panic("called get() on null"))[0].clone()
 }
 
 // Returns an Int flag or argument value.
 fn Matches.int(name String) Int {
-	return self.string(name).parse_int() or panic("called Optional.get() on null")
+	return self.string(name).parse_int() or panic("called get() on null")
 }
 
 // Returns a Float flag or argument value.
 fn Matches.float(name String) Float {
-	return self.string(name).parse_float() or panic("called Optional.get() on null")
+	return self.string(name).parse_float() or panic("called get() on null")
 }
 
 // Returns a Bool flag value; absent is false.

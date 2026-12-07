@@ -174,9 +174,6 @@ export type CheckReport {
 	files List[CheckedFile] = []
 }
 
-// Loads a project reusing `.msmod` AST cache entries from `.ms-cache`, refreshing hit
-// mtimes, verifying on `MS_CACHE=verify`, storing unique misses atomically, and
-// optionally pruning when misses are written.
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
@@ -184,12 +181,13 @@ export type CheckReport {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
-export fn load_input_cached_with_keys(
+fn load_input_cached_full(
 	file String,
 	include_tests,
 	report_times,
 	prune Bool,
 	var active_mod_keys List[String],
+	var wrote_mods Bool,
 ) ProjectGraph! {
 	mode := cache_mode_from_env()
 
@@ -244,7 +242,7 @@ export fn load_input_cached_with_keys(
 				cache_mod_verify_bytes(cache, k, encoded)?
 			}
 			if cache.writable {
-				void cache_mod_store(cache, k, encoded)
+				if cache_mod_store(cache, k, encoded) { wrote_mods = true }
 			}
 		}
 
@@ -264,6 +262,34 @@ export fn load_input_cached_with_keys(
 		)
 	}
 	return ok(graph)
+}
+
+// Loads a project reusing `.msmod` AST cache entries from `.ms-cache`, refreshing hit
+// mtimes, verifying on `MS_CACHE=verify`, storing unique misses atomically, and
+// optionally pruning when misses are written.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+export fn load_input_cached_with_keys(
+	file String,
+	include_tests,
+	report_times,
+	prune Bool,
+	var active_mod_keys List[String],
+) ProjectGraph! {
+	var wrote_mods = false
+	return load_input_cached_full(
+		file,
+		include_tests,
+		report_times,
+		prune,
+		active_mod_keys,
+		wrote_mods,
+	)
 }
 
 // Loads a project reusing `.msmod` AST cache entries and prunes on misses.
@@ -299,14 +325,16 @@ fn load_input(
 	report_times,
 	prune Bool,
 	var active_mod_keys List[String],
+	var wrote_mods Bool,
 ) ProjectGraph! {
 	if missing { return error(Error("file not found")) }
-	return load_input_cached_with_keys(
+	return load_input_cached_full(
 		file,
 		manifest,
 		report_times,
 		prune,
 		active_mod_keys,
+		wrote_mods,
 	)
 }
 
@@ -652,23 +680,6 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 	false,
 )
 
-// As `check_input_tests`, but the program's entry runs the `bench` blocks, found the
-// same way, instead of the `test` blocks (`ms bench`). A single file loads its own.
-// ms: allow_effect std.clock.read
-// ms: allow_effect std.console.write
-// ms: allow_effect std.env.read
-// ms: allow_effect std.fs.delete
-// ms: allow_effect std.fs.read
-// ms: allow_effect std.fs.write
-// ms: allow_effect std.process.read
-export fn check_input_bench(file String) CheckedInput => check_input_with_entry(
-	file,
-	false,
-	true,
-	false,
-	true,
-)
-
 // As `check_input`; `tests` also loads and checks the discovered tests of a manifest.
 // `ms build` and `ms run` of a manifest pass false: their program is the entry alone.
 // ms: allow_effect std.clock.read
@@ -682,6 +693,8 @@ export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
 	check_input_with_entry(file, all_std, tests, false, false)
 )
 
+// As `check_input_tests`, but the program's entry runs the `bench` blocks, found the
+// same way, instead of the `test` blocks (`ms bench`). A single file loads its own.
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
@@ -689,110 +702,34 @@ export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
-fn check_input_with_entry(
-	file String,
-	all_std,
-	tests,
-	need_main,
-	bench Bool,
-) CheckedInput {
-	report := build_times_enabled()
-	var mark = monotonic()
-	manifest := file.ends_with("ms.toml")
-	found := exists(file.clone())
+export fn check_input_bench(file String) CheckedInput => (
+	check_input_with_entry(file, false, true, false, true)
+)
 
-	if found.is_error() {
-		message := f"cannot check whether {file} exists: {found.err().message}"
-		return CheckedInput(
-			file.clone(),
-			manifest,
-			LoadFailure(file.clone(), file.clone(), message, ""),
-		)
-	}
+// A loaded project graph ready either for a `.mslink` manifest lookup or for full
+// type and ownership checking via `check_loaded_graph`.
+export type LoadedGraph {
+	file String
+	manifest Bool
+	// Non-null when loading, manifest parsing, or graph validation already failed.
+	early CheckedInput?
+	graph ProjectGraph?
+	mod_keys List[String] = []
+	wrote_mods Bool = false
+	// The entry runs the `bench` blocks.
+	bench Bool = false
+}
 
-	missing := not found.get()
-	var active_mod_keys = List[String]()
-	graph_res := load_input(
-		file,
-		(manifest and tests) or bench,
-		missing,
-		report,
-		not need_main,
-		active_mod_keys,
-	)
-	report_time_step(report, "  load", mark)
-
-	if graph_res.is_error() {
-		msg := if missing {
-			f"file not found: {file}; check the path, pass a .ms file or a project ms.toml, and run from the directory that contains it"
-		} else {
-			graph_res.err().message.clone()
-		}
-		return CheckedInput(file.clone(), manifest, load_failure(file, missing, msg))
-	}
-
-	manifest_problems := graph_res.get().problems.filter(
-		p => (p.file.ends_with("ms.toml"))
-	)
-
-	if not manifest_problems.is_empty() {
-		problem := manifest_problems[0].clone()
-
-		// an offset is a byte position in the file, so it is never negative
-		offset := problem.offset.to_uint32()
-		if offset == null {
-			return CheckedInput(
-				file.clone(),
-				manifest,
-				load_failure(
-					file,
-					false,
-					f"{problem.file}: {problem.message} (offset {problem.offset} is negative)",
-				),
-			)
-		}
-
-		placed := manifest_place(problem.file, offset)
-		if placed.is_error() {
-			return CheckedInput(
-				file.clone(),
-				manifest,
-				load_failure(
-					file,
-					false,
-					f"{problem.file}: {problem.message} ({placed.err().message})",
-				),
-			)
-		}
-
-		place := placed.get()
-		return CheckedInput(
-			file.clone(),
-			manifest,
-			LoadFailure(
-				problem.file.clone(),
-				problem.file.clone(),
-				problem.message.clone(),
-				place.snippet.clone(),
-				place.at.clone(),
-				offset,
-			),
-		)
-	}
-
-	graph := graph_res.get()
+fn fill_input_modules(var input CheckedInput, graph ProjectGraph) Void {
 	var max_id = -1
 	for m in graph.modules {
 		if m.id.to_int() > max_id { max_id = m.id.to_int() }
 	}
-
-	var input = CheckedInput(file.clone(), manifest, null)
-	input.mod_keys = active_mod_keys
 	input.paths = [""].repeated(max_id + 1)
 	input.sources = [""].repeated(max_id + 1)
 	input.stdlib = [false].repeated(max_id + 1)
 	input.dir = if graph.modules.is_empty() {
-		dirname(file)
+		dirname(input.file)
 	} else {
 		dirname(graph.modules[0].path)
 	}
@@ -804,19 +741,224 @@ fn check_input_with_entry(
 		input.stdlib[id] = m.is_stdlib
 		if not m.is_stdlib { input.user_ids.append(id) }
 	}
+}
 
-	tables := input.sources.map(source => build_line_table(source))
+// Loads `file`'s project graph and checks manifest/graph diagnostics without running
+// type checking or ownership analysis, so builds can probe `.mslink` before checking.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph => (
+	load_graph(file, tests, prune, false)
+)
+
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+fn load_graph(file String, tests, prune, bench Bool) LoadedGraph {
+	report := build_times_enabled()
+	var mark = monotonic()
+	manifest := file.ends_with("ms.toml")
+	found := exists(file.clone())
+
+	if found.is_error() {
+		message := f"cannot check whether {file} exists: {found.err().message}"
+		return LoadedGraph(
+			file.clone(),
+			manifest,
+			CheckedInput(
+				file.clone(),
+				manifest,
+				LoadFailure(file.clone(), file.clone(), message, ""),
+			),
+			null,
+		)
+	}
+
+	missing := not found.get()
+	var active_mod_keys = List[String]()
+	var wrote_mods = false
+	graph_res := load_input(
+		file,
+		(manifest and tests) or bench,
+		missing,
+		report,
+		prune,
+		active_mod_keys,
+		wrote_mods,
+	)
+	report_time_step(report, "  load", mark)
+
+	if graph_res.is_error() {
+		msg := if missing {
+			f"file not found: {file}; check the path, pass a .ms file or a project ms.toml, and run from the directory that contains it"
+		} else {
+			graph_res.err().message.clone()
+		}
+		return LoadedGraph(
+			file.clone(),
+			manifest,
+			CheckedInput(
+				file.clone(),
+				manifest,
+				load_failure(file, missing, msg),
+			),
+			null,
+		)
+	}
+
+	if graph := graph_res {
+		return finish_loaded_graph(file, manifest, graph, active_mod_keys, wrote_mods)
+	}
+
+	return LoadedGraph(
+		file.clone(),
+		manifest,
+		CheckedInput(
+			file.clone(),
+			manifest,
+			load_failure(file, false, "project graph missing"),
+		),
+		null,
+	)
+}
+
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+fn finish_loaded_graph(
+	file String,
+	manifest Bool,
+	move graph ProjectGraph,
+	active_mod_keys List[String],
+	wrote_mods Bool,
+) LoadedGraph {
+	manifest_problems := graph.problems.filter(p => (p.file.ends_with("ms.toml")))
+
+	if not manifest_problems.is_empty() {
+		problem := manifest_problems[0].clone()
+
+		// an offset is a byte position in the file, so it is never negative
+		offset := problem.offset.to_uint32()
+		if offset == null {
+			return LoadedGraph(
+				file.clone(),
+				manifest,
+				CheckedInput(
+					file.clone(),
+					manifest,
+					load_failure(
+						file,
+						false,
+						f"{problem.file}: {problem.message} (offset {problem.offset} is negative)",
+					),
+				),
+				null,
+			)
+		}
+
+		placed := manifest_place(problem.file, offset)
+		if placed.is_error() {
+			return LoadedGraph(
+				file.clone(),
+				manifest,
+				CheckedInput(
+					file.clone(),
+					manifest,
+					load_failure(
+						file,
+						false,
+						f"{problem.file}: {problem.message} ({placed.err().message})",
+					),
+				),
+				null,
+			)
+		}
+
+		place := placed.get()
+		return LoadedGraph(
+			file.clone(),
+			manifest,
+			CheckedInput(
+				file.clone(),
+				manifest,
+				LoadFailure(
+					problem.file.clone(),
+					problem.file.clone(),
+					problem.message.clone(),
+					place.snippet.clone(),
+					place.at.clone(),
+					offset,
+				),
+			),
+			null,
+		)
+	}
+
 	var graph_diags = collect_graph_diags(graph)
 
 	if not graph_diags.is_empty() {
+		var input = CheckedInput(file.clone(), manifest, null)
+		input.mod_keys = active_mod_keys.clone()
+		fill_input_modules(input, graph)
+
+		tables := input.sources.map(source => build_line_table(source))
 		sort_diags_in_place(graph_diags, input.paths, tables, file)
 		input.diags = graph_diags
-		return input
+		return LoadedGraph(file.clone(), manifest, input, null)
 	}
 
-	hir := if bench {
+	return LoadedGraph(
+		file.clone(),
+		manifest,
+		null,
+		graph,
+		active_mod_keys.clone(),
+		wrote_mods,
+		bench,
+	)
+}
+
+// Finishes type checking, ownership analysis, and optional entry `main` validation
+// on a graph returned by `load_graph_for_build`.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
+export fn check_loaded_graph(
+	move loaded LoadedGraph,
+	all_std,
+	tests,
+	need_main Bool,
+) CheckedInput {
+	early := loaded.early
+	if early != null { return early.clone() }
+
+	graph := loaded.graph
+	if graph == null {
+		return CheckedInput(
+			loaded.file.clone(),
+			loaded.manifest,
+			load_failure(loaded.file, false, "project graph missing"),
+		)
+	}
+
+	report := build_times_enabled()
+	var mark = monotonic()
+	var input = CheckedInput(loaded.file.clone(), loaded.manifest, null)
+	input.mod_keys = loaded.mod_keys.clone()
+	fill_input_modules(input, graph)
+
+	hir := if loaded.bench {
 		check_project_hir_bench(graph)
-	} else if manifest and tests {
+	} else if loaded.manifest and tests {
 		check_project_hir_tests(graph)
 	} else if all_std {
 		check_project_hir_std(graph)
@@ -827,6 +969,7 @@ fn check_input_with_entry(
 	input.diags = hir.diags.clone()
 
 	if not input.diags.any(d => not d.late) {
+		tables := input.sources.map(source => build_line_table(source))
 		own := check_ownership(hir, tables, input.sources)
 		report_time_step(report, "  own", mark)
 
@@ -850,8 +993,26 @@ fn check_input_with_entry(
 
 	input.hir = hir
 	input.graph = graph.clone()
-	input.packages = attached_packages(file)
+	input.packages = attached_packages(loaded.file)
 	return input
+}
+
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+fn check_input_with_entry(
+	file String,
+	all_std,
+	tests,
+	need_main,
+	bench Bool,
+) CheckedInput {
+	loaded := load_graph(file, tests, not need_main, bench)
+	return check_loaded_graph(loaded, all_std, tests, need_main)
 }
 
 // ms: allow_effect std.clock.read

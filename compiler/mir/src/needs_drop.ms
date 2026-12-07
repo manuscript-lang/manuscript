@@ -3,7 +3,6 @@
 // an owned field or payload that owns; that is a least fixed point over the type graph,
 // so a type that reaches itself is decided exactly and no depth cutoff is needed.
 import (
-	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FN_BASE,
 	MIR_TY_LIST_BASE,
@@ -16,6 +15,7 @@ import (
 	MirModule,
 	MirStruct,
 	is_boxed_opt,
+	mir_is_bytes,
 	mir_result_err,
 	mir_result_ok
 ) from "./mir.ms"
@@ -28,7 +28,7 @@ export fn struct_field_unowned(st MirStruct, fi Int) Bool {
 
 // `ty` owns under the answers so far for records and enums.
 fn owns_under(module MirModule, structs, enums List[Bool], ty UInt32) Bool {
-	if ty == MIR_TY_STRING or ty == MIR_TY_BYTES { return true }
+	if ty == MIR_TY_STRING or mir_is_bytes(ty) { return true }
 	if ty >= MIR_TY_LIST_BASE and ty < MIR_TY_PROMISE_BASE { return true }
 	if ty >= MIR_TY_FN_BASE and ty < MIR_TY_RESULT_BASE { return true }
 

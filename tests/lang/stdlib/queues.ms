@@ -41,7 +41,7 @@ test "priority queue sorts many values and copies are independent" {
 	var previous = -1
 
 	while not queue.is_empty() {
-		next := queue.dequeue() or panic("called Optional.get() on null")
+		next := queue.dequeue() or panic("called get() on null")
 		expect_false(next < previous)?
 		previous = next
 	}

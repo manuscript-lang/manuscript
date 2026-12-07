@@ -4,4 +4,4 @@
 
 A non-exhaustive match lists the missing cases sorted (12 at most), then the arms in declaration order with their payload names: `'Add(left, right) => ...'`, `'ok(value) => ...'`, `'error(cause) => ...'`; more than 12 arms end in `, ...` (`report_missing_arms`, `check_exhaust.ms`).
 
-An unknown member lists the functions the prelude declares on Result and Optional (`declared_methods`, read from `core/core.ms`), and never `clone` for a primitive.
+An unknown member lists the functions the prelude declares on Result and nullable (`declared_methods`, read from `core/core.ms`), and never `clone` for a primitive.

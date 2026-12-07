@@ -232,7 +232,7 @@ test "contextual values infer from later arms" {
 		null => null
 		value => value
 	}
-	(optional or panic("called Optional.get() on null")) | expect_equal(5)?
+	(optional or panic("called get() on null")) | expect_equal(5)?
 
 	list := match present {
 		null => []
@@ -347,7 +347,7 @@ test "indexing preserves zero and nested optionals" {
 	(
 		(
 			(nested[0] != null)
-			or (nested[1] or panic("called Optional.get() on null")) != 0
+			or (nested[1] or panic("called get() on null")) != 0
 		) | expect_false?
 	)
 }

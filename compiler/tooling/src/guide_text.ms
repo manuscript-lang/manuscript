@@ -126,7 +126,7 @@ export fn type_text(file GuideFile, node UInt32, recv Receiver) String {
 	argc := ast.extra[ex + 1].to_int()
 	args := extras(ast, ex + 2, argc)
 
-	if name == "Optional" and argc == 1 {
+	if name == "Nullable" and argc == 1 {
 		is_fn := ast.tag(args[0]) == NK_TYPE_FN
 		inner := type_text(file, args[0], recv)
 		return if is_fn { f"({inner})?" } else { f"{inner}?" }
@@ -243,7 +243,7 @@ export fn is_optional_type(file GuideFile, node UInt32) Bool {
 		return (not ast.is_union_type(node) and ast.extra[ast.rhs(node).to_int()] == 2)
 	}
 
-	return name_of(ast, ast.lhs(node)) == "Optional"
+	return name_of(ast, ast.lhs(node)) == "Nullable"
 }
 
 // `(a T, move b U = default)` for the parameters of the function `decl`.

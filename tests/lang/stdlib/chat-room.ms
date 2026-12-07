@@ -152,7 +152,7 @@ test "a room owner pushes each line to every connected websocket" {
 fn heard(var socket WebSocket) String! {
 	message := (
 		(within(socket.input, 3.seconds())?)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 	return ok(message.data.decode_utf8() or "")
 }

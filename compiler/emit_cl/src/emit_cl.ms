@@ -92,7 +92,6 @@ import (
 	display_fn_name from "@mir/display.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
-	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -151,6 +150,7 @@ import (
 	MOP_UNWINDING,
 	MirFunc,
 	MirModule,
+	mir_is_bytes,
 	mir_is_result,
 	mir_scope_of from "@mir/mir.ms",
 )
@@ -212,7 +212,7 @@ fn emit_iface_thunks(
 				mf.name.clone()
 			}
 
-			if vt.cty == MIR_TY_BYTES and mname == "as_bytes" {
+			if mir_is_bytes(vt.cty) and mname == "as_bytes" {
 				cfn := rt_declare(rt, "msrt_bytes_copy", [CL_I64, CL_I64], CL_NO_RET)
 				_r := ms_cl_call(b, cfn, [self_ptr, sret_p], 0)
 				ms_cl_ret(b, empty)
@@ -960,10 +960,10 @@ fn compute_ssa_slots(
 				}
 			} else if op == MOP_IFACE_CALL {
 				ex := f.b[j].to_int()
-				cnt := f.extra[ex + 1].to_int()
+				cnt := f.extra[ex + 2].to_int()
 				for ai in 0..cnt {
 					mark_ssa_use(
-						f.extra[ex + 2 + ai].to_int(),
+						f.extra[ex + 3 + ai].to_int(),
 						bi,
 						k,
 						cand_idx,

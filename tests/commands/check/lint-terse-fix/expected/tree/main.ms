@@ -18,7 +18,7 @@ fn first(xs List[Int]) Int {
 fn counts(var m Map[String, Int], k String) Void {
 	var total = 0
 	total = m.get(k) or 0
-	m[k.clone()] = (m.get(k) or panic("called Optional.get() on null")) + 1
+	m[k.clone()] = (m.get(k) or panic("called get() on null")) + 1
 	print(total)
 }
 

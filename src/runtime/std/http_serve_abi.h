@@ -11,18 +11,18 @@
 
 /* HttpServerOptions as the compiler lays it out: each Int? is a presence byte and a naturally aligned value,
  * the TlsOptions? is a presence byte then its leaves inline. */
-typedef struct MsOptionalInt {
+typedef struct MsNullableInt {
   uint8_t present;
   int64_t value;
-} MsOptionalInt;
+} MsNullableInt;
 
 typedef struct MsHttpServerOptionsWire {
-  MsOptionalInt max_requests;
-  MsOptionalInt max_body_bytes;
-  MsOptionalInt max_response_bytes;
-  MsOptionalInt max_header_bytes;
-  MsOptionalInt timeout;
-  MsOptionalInt grace;
+  MsNullableInt max_requests;
+  MsNullableInt max_body_bytes;
+  MsNullableInt max_response_bytes;
+  MsNullableInt max_header_bytes;
+  MsNullableInt timeout;
+  MsNullableInt grace;
   uint8_t tls_present;
   MsString tls_server_name;
   MsString tls_roots_pem;

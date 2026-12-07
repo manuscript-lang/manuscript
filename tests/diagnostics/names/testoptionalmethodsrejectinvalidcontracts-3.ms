@@ -1,6 +1,6 @@
 // conform: tags=diagnostics,formatter,optional,strings,tier-core,try-result
 // conform: phase=check,parse
-// conform: origin=pkg/compiler/optional_test.go:68 TestOptionalMethodsRejectInvalidContracts
+// conform: origin=pkg/compiler/optional_test.go:68 TestNullableMethodsRejectInvalidContracts
 fn wrong(value Int!String) Bool {
 	return value.is_some()
 }

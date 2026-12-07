@@ -41,7 +41,7 @@ interface Hashable {
 - `Bool`, `Int`, `Decimal`, `String`, `Bytes`, `Void`, `Duration`, and `Instant` are built-in `Equal` and `Hashable`; `Never` vacuously is.
 - `Float` has IEEE equality (NaN is unequal, `0.0 == -0.0`) and no hashing.
 - Strings compare exact Unicode scalars, without normalization. Decimal compares numeric value. Instants must share a clock domain.
-- Types, enums, `Optional`, and `Result` compare by nominal type and all components. They satisfy each interface when all their components do.
+- Types, enums, `nullable`, and `Result` compare by nominal type and all components. They satisfy each interface when all their components do.
 
 | Collection | Equality | Hashing |
 | --- | --- | --- |

@@ -253,8 +253,8 @@ fn exempt() List[String] {
 		"List.min: returns a copy of a Comparable and Clonable element, so a resource cannot reach it",
 		"List.sum: declared T: Numeric, a set of number types, so a resource cannot reach it",
 		"List.zip: declared T: Clonable and U: Clonable, so a resource cannot reach it",
-		"Optional.clone: declared T: Clonable, so a resource cannot reach it",
-		"Optional.to_optional: the prelude search lists Result.to_optional here, which has a row",
+		"nullable.clone: declared T: Clonable, so a resource cannot reach it",
+		"nullable.to_optional: the prelude search lists Result.to_optional here, which has a row",
 		"Map.map: the callback borrows each entry and builds new values",
 		"Map.map_keys: declared U: Clonable, so a resource value cannot reach it",
 		"Map.find: declared U: Clonable, so a resource value cannot reach it",
@@ -345,7 +345,7 @@ fn declared_operations(ms, name String) List[String]! {
 fn uncovered(ms String, ops List[Operation]) Int {
 	var known = List[String]()
 	kinds := ["list", "map", "set", "optional", "result"]
-	titles := ["List", "Map", "Set", "Optional", "Result"]
+	titles := ["List", "Map", "Set", "Nullable", "Result"]
 	for o in ops {
 		for i in 0..kinds.length() {
 			if o.name.starts_with(f"{kinds[i]}_") {

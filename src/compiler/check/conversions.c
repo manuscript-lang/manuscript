@@ -5,7 +5,7 @@
 #include "compiler/check/body.h"
 
 static bool is_optional(const MsTyTable *types, MsTy ty) {
-  return ms_ty_is(types, ty, MS_BUILTIN_Optional) && ms_ty_arg_count(types, ty) == 1;
+  return ms_ty_is(types, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, ty) == 1;
 }
 
 static bool has_generic_operation(const MsCheckProgram *program, MsTy contract) {

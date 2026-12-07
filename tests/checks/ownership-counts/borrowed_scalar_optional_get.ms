@@ -14,7 +14,7 @@ fn move Marker.close() Void! {
 }
 
 fn inspect(value Marker?) Void {
-	print(f"value {(value or panic("called Optional.get() on null")).id}")
+	print(f"value {(value or panic("called get() on null")).id}")
 	print(f"still present {(value != null)}")
 }
 

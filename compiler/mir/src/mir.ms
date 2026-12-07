@@ -21,6 +21,8 @@ export MIR_TY_UINT64 UInt32 := 11
 export MIR_TY_FLOAT32 UInt32 := 12
 export MIR_TY_FLOAT64 UInt32 := 13
 export MIR_TY_BYTES UInt32 := 14
+// `BytesBuilder`: the representation of `Bytes` under its own type id.
+export MIR_TY_BYTES_BUILDER UInt32 := 19
 export MIR_TY_STRUCT_BASE UInt32 := 100
 export MIR_TY_ENUM_BASE UInt32 := 10000
 export MIR_TY_LIST_BASE UInt32 := 15000
@@ -389,6 +391,11 @@ export fn mir_result_err(m MirModule, ty UInt32) UInt32 {
 
 	return m.error_struct_ty
 }
+
+// Whether `ty` is stored as a runtime byte list.
+export fn mir_is_bytes(
+	ty UInt32
+) Bool => (ty == MIR_TY_BYTES or ty == MIR_TY_BYTES_BUILDER)
 
 // The type code generation sees for a checker type: a call that never returns (`Never`)
 // has no value, so it is `Void`. Without this one rule a native such as `msrt_panic` is

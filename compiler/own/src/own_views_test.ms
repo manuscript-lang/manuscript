@@ -359,3 +359,15 @@ test "var cannot take borrowed param or view and rejects ref assignment" {
 		)
 	)?
 }
+
+test "copy-typed Map.get or default does not borrow the map" {
+	src := """
+		fn bump(var m Map[String, Int], move key String) Int {
+			n := m.get(key) or 0
+			m[key] = n + 1
+			return n
+		}
+	"""
+	msgs := check_src(src)
+	expect_equal(msgs.length(), 0)?
+}

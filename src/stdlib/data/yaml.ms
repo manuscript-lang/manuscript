@@ -534,21 +534,21 @@ fn numeric(text String) Bool {
 	if exponent.length() > 2 { return false }
 
 	if exponent.length() == 2 {
-		var power = (exponent.last() or panic("called Optional.get() on null")).clone()
+		var power = (exponent.last() or panic("called get() on null")).clone()
 		if power.starts_with("+") or power.starts_with("-") {
 			power = power.slice(1, power.length())
 		}
 		if not digit_text(power) { return false }
 	}
 
-	mantissa := (exponent.first() or panic("called Optional.get() on null")).split(".")
+	mantissa := (exponent.first() or panic("called get() on null")).split(".")
 	if mantissa.length() > 2 { return false }
 	if mantissa.length() == 1 {
-		return digit_text(mantissa.first() or panic("called Optional.get() on null"))
+		return digit_text(mantissa.first() or panic("called get() on null"))
 	}
 
-	whole := mantissa.first() or panic("called Optional.get() on null")
-	fraction := mantissa.last() or panic("called Optional.get() on null")
+	whole := mantissa.first() or panic("called get() on null")
+	fraction := mantissa.last() or panic("called get() on null")
 	if whole == "" and fraction == "" { return false }
 
 	return (
@@ -1884,7 +1884,7 @@ fn block_string(
 		if (c == "+" or c == "-") and mode == "" {
 			mode = c
 		} else if "123456789".contains(c) and explicit == 0 {
-			explicit = (c.parse_int() or panic("called Optional.get() on null"))
+			explicit = (c.parse_int() or panic("called get() on null"))
 		} else {
 			return error(
 				yaml_invalid(

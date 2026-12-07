@@ -41,7 +41,7 @@ fn var Forward[T].next() T!? {
 	if result.is_error() { return error(result.err().clone()) }
 	if result.get() == null { return null }
 
-	return ok(result.get() or panic("called Optional.get() on null"))
+	return ok(result.get() or panic("called get() on null"))
 }
 
 fn first_body(log String) Void! {

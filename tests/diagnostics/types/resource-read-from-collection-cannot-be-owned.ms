@@ -32,14 +32,14 @@ export fn main() Int {
 
 	holder := Holder(handles[1])
 	var last = List[Handle]()
-	last.append(handles.last() or panic("called Optional.get() on null"))
+	last.append(handles.last() or panic("called get() on null"))
 	return (
 		holder.handle.id
 		+ moved.length()
-		+ (returned(handles, 0) or panic("called Optional.get() on null")).id
+		+ (returned(handles, 0) or panic("called get() on null")).id
 		+ (
 			from_map(Map[Int, Handle](), 0)
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		).id
 	)
 }
