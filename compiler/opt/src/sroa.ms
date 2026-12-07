@@ -171,6 +171,15 @@ fn analyze(f MirFunc, m MirModule) Plan {
 				if addr_of[v] >= 0 and not (op == MOP_FIELD_ADDR and k == 0) {
 					ok[addr_of[v]] = false
 				}
+
+				// A whole load that something other than a field read uses would be
+				// rebuilt from the field values at every use, which costs more than
+				// the slot it replaces.
+				if (
+					f.ops[v] == MOP_LOCAL_LOAD
+					and f.a[v].to_int() < n
+					and not (op == MOP_FIELD_GET and k == 0)
+				) { ok[f.a[v].to_int()] = false }
 				if field_of[v] < 0 { continue }
 
 				l := addr_of[f.a[v].to_int()]

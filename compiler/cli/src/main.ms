@@ -236,7 +236,7 @@ fn compile_to_object(
 
 	var mir = lower_hir_with_own(hir, own, drops_enabled())
 	mir.c_abi = host_c_abi()
-	promote_module_locals(mir)
+	if not opt { promote_module_locals(mir) }
 
 	if opt {
 		m_res := metrics()
@@ -734,7 +734,6 @@ fn build_unit(
 	var mir = lower_hir_with_own(hir, own, drops_enabled())
 	report_time_step(report, "  lower", sub_mark)
 	mir.c_abi = host_c_abi()
-	promote_module_locals(mir)
 
 	// Before the optimizer, which would inline an empty body away.
 	stubs := reachable_stubs(mir)
@@ -758,6 +757,7 @@ fn build_unit(
 	} else {
 		prune_dead_funcs(mir)
 		grow_module_strings(mir)
+		promote_module_locals(mir)
 	}
 
 	report_time_step(report, "  opt", sub_mark)
