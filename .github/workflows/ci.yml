@@ -92,6 +92,15 @@ jobs:
       # fails when a fixture fails that tests/selfhost-baseline.txt does not list.
       - if: ${{ !cancelled() && env.PR != 'true' && matrix.os == 'linux' && matrix.arch == 'amd64' }}
         run: cmake --build --preset ci --target selfhost-check
+      # The plain test fixtures run by ms1 with libc allocation (the counting runtime), where a block freed twice aborts
+      # instead of corrupting the heap and hanging a test program at exit. Linux amd64, main only.
+      - if: ${{ !cancelled() && env.PR != 'true' && matrix.os == 'linux' && matrix.arch == 'amd64' }}
+        run: |
+          cmake --preset stats
+          cmake --build --preset stats --target dist
+          mkdir -p .artifacts/alloc-check
+          tar xzf .artifacts/build/stats/dist/manuscript-*-linux-amd64.tar.gz -C .artifacts/alloc-check --strip-components=1
+          cmake --build --preset ci --target alloc-check
       # ms1 builds ms2 and ms2 builds ms3, byte-identical, for the LLVM (Release) and Cranelift (Debug) backends, on every
       # platform the build job runs on main (about 10 minutes).
       - if: ${{ !cancelled() && env.PR != 'true' }}
