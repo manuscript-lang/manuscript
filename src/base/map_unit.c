@@ -112,9 +112,63 @@ static void test_specialized(void) {
   id_set_free(&set);
 }
 
+static void test_erased_int_set_tombstones(void) {
+  MsMap set = {0};
+  ms_map_reserve(&set, &ms_desc_int, NULL, 64);
+  CHECK(set.cap == 64 && set.len == 0);
+  for (int64_t i = 0; i < 40; i++) {
+    int64_t key = i;
+    CHECK(ms_map_insert_if_absent(&set, &ms_desc_int, NULL, (uint8_t *)&key, NULL));
+    CHECK(!ms_map_insert_if_absent(&set, &ms_desc_int, NULL, (uint8_t *)&key, NULL));
+  }
+  CHECK(set.len == 40 && set.used == 40 && set.cap == 64);
+  for (int64_t i = 0; i < 15; i++) {
+    CHECK(ms_map_remove(&set, &ms_desc_int, NULL, (const uint8_t *)&i));
+  }
+  CHECK(set.len == 25 && set.used == 40 && set.cap == 64);
+  for (int64_t i = 0; i < 15; i++) {
+    CHECK(!ms_map_has(&set, &ms_desc_int, NULL, (const uint8_t *)&i));
+    int64_t key = i;
+    CHECK(ms_map_insert_if_absent(&set, &ms_desc_int, NULL, (uint8_t *)&key, NULL));
+    CHECK(!ms_map_insert_if_absent(&set, &ms_desc_int, NULL, (uint8_t *)&key, NULL));
+    CHECK(ms_map_has(&set, &ms_desc_int, NULL, (const uint8_t *)&key));
+  }
+  CHECK(set.len == 40 && set.cap == 64); /* reused tombstone slots without growing */
+  for (int64_t i = 0; i < 40; i++) {
+    CHECK(ms_map_has(&set, &ms_desc_int, NULL, (const uint8_t *)&i));
+  }
+  ms_map_drop(&set, &ms_desc_int, NULL);
+
+  MsMap str_set = {0};
+  for (uint64_t i = 0; i < 40; i++) {
+    MsString key = number_text(i);
+    CHECK(ms_map_insert_if_absent(&str_set, &ms_desc_string, NULL, (uint8_t *)&key, NULL));
+  }
+  CHECK(str_set.cap == 64 && str_set.used == 40);
+  for (uint64_t i = 0; i < 15; i++) {
+    MsString key = number_text(i);
+    CHECK(ms_map_remove(&str_set, &ms_desc_string, NULL, (const uint8_t *)&key));
+    ms_string_release(&key);
+  }
+  for (uint64_t i = 0; i < 15; i++) {
+    MsString key = number_text(i);
+    CHECK(!ms_map_has(&str_set, &ms_desc_string, NULL, (const uint8_t *)&key));
+    CHECK(ms_map_insert_if_absent(&str_set, &ms_desc_string, NULL, (uint8_t *)&key, NULL));
+    MsString dup = number_text(i);
+    CHECK(!ms_map_insert_if_absent(&str_set, &ms_desc_string, NULL, (uint8_t *)&dup, NULL));
+    ms_string_release(&dup);
+    MsString probe = number_text(i);
+    CHECK(ms_map_has(&str_set, &ms_desc_string, NULL, (const uint8_t *)&probe));
+    ms_string_release(&probe);
+  }
+  CHECK(str_set.len == 40 && str_set.cap == 64);
+  ms_map_drop(&str_set, &ms_desc_string, NULL);
+}
+
 int main(void) {
   test_erased_string_map();
   test_erased_set_of_lists();
+  test_erased_int_set_tombstones();
   test_specialized();
   return failures == 0 ? 0 : 1;
 }
