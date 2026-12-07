@@ -2,7 +2,7 @@
 // leave that much room below the limit. A bound, not a layout: the backends lay values
 // out differently, and only the check needs to be on the safe side of both.
 import (
-	MIR_TY_BYTES,
+	mir_is_bytes,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FN_BASE,
 	MIR_TY_LIST_BASE,
@@ -96,7 +96,7 @@ fn var Sizes.measure(module MirModule, ty UInt32) Int {
 	}
 
 	if ty == MIR_TY_STRING { return 2 * WORD }
-	if ty == MIR_TY_BYTES { return 3 * WORD }
+	if mir_is_bytes(ty) { return 3 * WORD }
 
 	return WORD
 }

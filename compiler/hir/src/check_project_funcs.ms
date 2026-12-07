@@ -41,6 +41,7 @@ import (
 	fn_ty_idx,
 	is_enum_ty,
 	is_fn_ty,
+	is_bytes_repr,
 	is_list_ty,
 	is_map_ty,
 	is_nullable_ty,
@@ -430,7 +431,7 @@ fn crosses_element(cx Checker, graph ProjectGraph, ty UInt32) Bool {
 		is_numeric_type(ty)
 		or ty == TY_BOOL
 		or ty == TY_STRING
-		or ty == TY_BYTES
+		or is_bytes_repr(ty)
 		or is_c_pointer(cx, ty)
 		or is_user_extern(cx, graph, ty)
 	)

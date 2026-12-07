@@ -9,6 +9,7 @@ import (
 	declared_name, type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_BYTES,
+	TY_BYTES_BUILDER,
 	TY_ERROR,
 	TY_INT,
 	TY_STRING,
@@ -96,6 +97,8 @@ export fn member_names(cx Checker, ty UInt32) List[String] {
 		names.extend(["compare", "to_string"])
 	} else if ty == TY_BYTES {
 		names.extend(["decode_utf8", "get", "is_empty", "length", "slice", "to_string"])
+	} else if ty == TY_BYTES_BUILDER {
+		names.extend(declared_on(cx, "BytesBuilder"))
 	} else if is_list_ty(ty) {
 		names.extend(declared_on(cx, "List"))
 	} else if is_map_ty(ty) {

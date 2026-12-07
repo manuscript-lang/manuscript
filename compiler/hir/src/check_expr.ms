@@ -186,6 +186,7 @@ import (
 	TY_ANY,
 	TY_BOOL,
 	TY_BYTES,
+	TY_BYTES_BUILDER,
 	TY_ENUM_BASE,
 	TY_ERROR,
 	TY_FLOAT32,
@@ -204,6 +205,7 @@ import (
 	is_float_type,
 	is_fn_ty,
 	is_int_type,
+	is_bytes_repr,
 	is_list_ty,
 	is_map_ty,
 	is_nullable_ty,
@@ -2205,7 +2207,7 @@ fn try_bound_method(
 			)
 		)
 		or (
-			tty == TY_BYTES
+			is_bytes_repr(tty)
 			and (
 				fname == "append"
 				or fname == "append_bytes"
@@ -2270,11 +2272,11 @@ fn try_bound_method(
 		}
 	} else if not mutating {
 		known or List[UInt32]()
-	} else if tty == TY_BYTES and fname == "append" {
+	} else if is_bytes_repr(tty) and fname == "append" {
 		[TY_UINT8]
-	} else if tty == TY_BYTES and fname == "append_bytes" {
+	} else if is_bytes_repr(tty) and fname == "append_bytes" {
 		[TY_BYTES]
-	} else if tty == TY_BYTES and fname == "append_string" {
+	} else if is_bytes_repr(tty) and fname == "append_string" {
 		[TY_STRING]
 	} else if fname == "append" {
 		[cx.list_elem(tty)]
@@ -2296,7 +2298,7 @@ fn try_bound_method(
 	var b_pmodes List[UInt32] = []
 
 	if mutating {
-		if tty == TY_BYTES {
+		if is_bytes_repr(tty) {
 			b_pmodes = []
 		} else if fname == "append" {
 			b_pmodes = [1]
@@ -2424,7 +2426,7 @@ fn try_bound_method(
 				b_args,
 				span.clone(),
 			)
-		} else if tty == TY_BYTES {
+		} else if is_bytes_repr(tty) {
 			res_h = emit_bytes_method(cx, self_v, env_addr, fname, b_args, span.clone())
 		} else {
 			res_h = emit_list_method(
@@ -7919,7 +7921,7 @@ fn check_builtin_method_call(
 
 	if rty == TY_STRING {
 		builtin_res = emit_str_method(cx, recv_val, mname, margs, span.clone())
-	} else if rty == TY_BYTES {
+	} else if is_bytes_repr(rty) {
 		builtin_res = emit_bytes_method(cx, recv_val, ptr_h, mname, margs, span.clone())
 	} else if (
 		is_list_ty(rty)
@@ -12693,7 +12695,7 @@ fn check_call(
 		return check_error_builtin(cx, ast, ex, argc, expected_ret, span)
 	}
 	if name == "BytesBuilder" {
-		return cx.hir.add_node(HK_LIST_NEW, TY_BYTES, 0, 0, span)
+		return cx.hir.add_node(HK_LIST_NEW, TY_BYTES_BUILDER, 0, 0, span)
 	}
 
 	if name == "Bytes" and cx.resolve_type("Bytes") != TY_ERROR {

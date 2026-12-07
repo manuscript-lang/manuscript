@@ -4,7 +4,7 @@ import (
 	name_closures from "./display.ms",
 	synthesize_drop_glue from "./drop_glue.ms",
 	MIR_NONE,
-	MIR_TY_BYTES,
+	mir_is_bytes,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
@@ -2999,7 +2999,7 @@ fn var LowerFn.keep_copy(node, v UInt32, span Span) UInt32 {
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_SET_BASE {
 		return self.func.emit(self.cur, MOP_MAP_CLONE, ty, v, 0, span.clone())
 	}
-	if ty >= MIR_TY_STRUCT_BASE or ty == MIR_TY_BYTES {
+	if ty >= MIR_TY_STRUCT_BASE or mir_is_bytes(ty) {
 		return self.func.emit(self.cur, MOP_VALUE_COPY, ty, v, 0, span.clone())
 	}
 
@@ -3751,7 +3751,7 @@ fn var LowerFn.emit_list_set_node(hir HirModule, node UInt32, move span Span) Vo
 		and self.drops_enabled
 		and (
 			ety == MIR_TY_STRING
-			or ety == MIR_TY_BYTES
+			or mir_is_bytes(ety)
 			or ety >= MIR_TY_STRUCT_BASE
 		)
 	)
@@ -4634,7 +4634,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		v := self.lower_expr(hir, hir.lhs(node))
 
 		// A scalar is its own copy.
-		if ty != MIR_TY_STRING and ty != MIR_TY_BYTES and ty < MIR_TY_STRUCT_BASE { return v }
+		if ty != MIR_TY_STRING and not mir_is_bytes(ty) and ty < MIR_TY_STRUCT_BASE { return v }
 
 		return self.func.emit(self.cur, MOP_VALUE_COPY, ty, v, 0, span)
 	}
@@ -4772,7 +4772,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			// `out_loc` owns its own copy when both lists are dropped.
 			append_v := if (
 				ety == MIR_TY_STRING
-				or ety == MIR_TY_BYTES
+				or mir_is_bytes(ety)
 				or ety >= MIR_TY_STRUCT_BASE
 			) {
 				self.func.emit(self.cur, MOP_VALUE_COPY, ety, ev2, 0, span.clone())
@@ -5224,7 +5224,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			self.drops_enabled
 			and (
 				ety == MIR_TY_STRING
-				or ety == MIR_TY_BYTES
+				or mir_is_bytes(ety)
 				or ety >= MIR_TY_STRUCT_BASE
 			)
 		)
@@ -5321,7 +5321,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			self.drops_enabled
 			and (
 				err_ty == MIR_TY_STRING
-				or err_ty == MIR_TY_BYTES
+				or mir_is_bytes(err_ty)
 				or err_ty >= MIR_TY_STRUCT_BASE
 			)
 		)
@@ -6778,7 +6778,7 @@ fn emit_stub_copy(var mf MirFunc, bb, v, ty UInt32, move span Span) UInt32 {
 	if ty >= MIR_TY_MAP_BASE and ty < MIR_TY_SET_BASE {
 		return mf.emit(bb, MOP_MAP_CLONE, ty, v, 0, span)
 	}
-	if ty >= MIR_TY_STRUCT_BASE or ty == MIR_TY_BYTES {
+	if ty >= MIR_TY_STRUCT_BASE or mir_is_bytes(ty) {
 		return mf.emit(bb, MOP_VALUE_COPY, ty, v, 0, span)
 	}
 
