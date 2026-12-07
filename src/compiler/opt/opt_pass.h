@@ -12,10 +12,6 @@ bool opt_bytetake(MirModule *m);  /* a result of a dying value reuses its storag
 bool opt_strfuse(MirModule *m);   /* `s = s + piece` grows `s` in place */
 bool opt_fuse(MirModule *m);      /* a loop that builds a temporary list runs inside the loop that reads it */
 bool opt_optparam_func(MirModule *m, MirFunc *f);
-bool opt_ifconv_func(MirModule *m, MirFunc *f);
-bool opt_twins_func(MirModule *m, MirFunc *f);
-bool opt_thread(MirModule *m);    /* a predecessor that knows a join's branch gets its own copy of the join and the chosen successor */
-bool opt_thread_func(MirModule *m, MirFunc *f);
 bool opt_copyelim(MirModule *m);  /* deep copies that only feed reads are removed */
 bool opt_copyelim_func(MirModule *m, MirFunc *f);
 bool opt_copyelim_takes(MirModule *m); /* fields of a dying type are moved out */

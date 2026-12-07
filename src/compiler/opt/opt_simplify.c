@@ -13,68 +13,6 @@
 
 /* ---- helpers for the rewrites below ---- */
 
-static void sm_term_use_add2(void *ctx, MirValue v) {
-  uint32_t *uses = ctx;
-  uses[v] += 2;
-}
-
-/* An `opt.some` whose only use is its drop never needed the box: drop the payload instead. */
-static bool sm_dropped_somes(MirFunc *f) {
-  MsArena arena = ms_arena_new();
-  uint32_t *uses = MS_ARENA_NEW_ARRAY(&arena, uint32_t, f->values.len);
-  bool *dropped = MS_ARENA_NEW_ARRAY(&arena, bool, f->values.len);
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    const MirBlockData *b = &f->blocks.ptr[bi];
-    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
-      const MirInst *i = &b->insts.ptr[ii];
-      for (uint32_t k = 0; k < i->nargs; k++) {
-        uses[i->args[k]]++;
-      }
-      if (i->op == MOP_Drop && i->nargs > 0) {
-        dropped[i->args[0]] = true;
-      }
-    }
-    mir_term_each_value(&b->term, sm_term_use_add2, uses);
-  }
-  /* Boxes used once, by a drop, with the payload they hold. */
-  MirValue *payload = MS_ARENA_NEW_ARRAY(&arena, MirValue, f->values.len);
-  bool any = false;
-  for (uint32_t v = 0; v < f->values.len; v++) {
-    payload[v] = MIR_NONE;
-  }
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
-      const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
-      if (i->op == MOP_OptSome && i->res != MIR_NONE && i->nargs == 1 && uses[i->res] == 1 &&
-        dropped[i->res]) {
-        payload[i->res] = i->args[0];
-        any = true;
-      }
-    }
-  }
-  for (uint32_t bi = 0; any && bi < f->blocks.len; bi++) {
-    MirBlockData *b = &f->blocks.ptr[bi];
-    uint32_t *list = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)b->insts.len + 1);
-    uint32_t n = 0;
-    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
-      MirInst *i = &b->insts.ptr[ii];
-      if (i->op == MOP_Drop && i->nargs > 0 && payload[i->args[0]] != MIR_NONE) {
-        i->args[0] = payload[i->args[0]];
-      }
-    }
-    /* The box is gone: its payload is dropped where the box was. */
-    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
-      const MirInst *i = &b->insts.ptr[ii];
-      if (i->op == MOP_OptSome && i->res != MIR_NONE && payload[i->res] != MIR_NONE) {
-        list[n++] = ii;
-      }
-    }
-    mir_block_remove(b, list, n);
-  }
-  ms_arena_free(&arena);
-  return any;
-}
-
 /* Removes every instruction `dead(ctx, inst)` accepts. */
 typedef bool (*SmDeadFn)(const void *ctx, const MirInst *inst);
 
@@ -113,7 +51,7 @@ static bool sm_defines_substituted(const void *ctx, const MirInst *inst) {
 /* ---- known alternatives ---- */
 
 typedef struct SmAlts {
-  bool *known, *dead;
+  bool *known;
   uint32_t *kcase, *knargs;
   MirValue **kargs;
   OptSubst subst;
@@ -168,38 +106,9 @@ static bool sm_alts_fold(MirFunc *f, SmAlts *a) {
   return changed;
 }
 
-static bool sm_dead_alt(const void *ctx, const MirInst *i) {
-  const SmAlts *a = ctx;
-  return (i->op == MOP_Drop && a->dead[i->args[0]]) || (i->res != MIR_NONE && a->dead[i->res]);
-}
-
-/* A value left with only its drop is never observed: delete both. */
-static bool sm_alts_drop_dead(MirFunc *f, MsArena *arena, SmAlts *a) {
-  uint32_t *uses = mir_use_counts(arena, f);
-  uint32_t *drops = MS_ARENA_NEW_ARRAY(arena, uint32_t, f->values.len);
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
-      const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
-      if (i->op == MOP_Drop && a->known[i->args[0]]) {
-        drops[i->args[0]]++;
-      }
-    }
-  }
-  a->dead = MS_ARENA_NEW_ARRAY(arena, bool, f->values.len);
-  bool any = false;
-  for (uint32_t v = 0; v < f->values.len; v++) {
-    a->dead[v] = a->known[v] && uses[v] > 0 && uses[v] == drops[v];
-    any |= a->dead[v];
-  }
-  if (any) {
-    sm_remove_if(f, arena, sm_dead_alt, a);
-  }
-  return any;
-}
-
 /* Folds operations on an alternative built in the same function by `alt.new` with a case whose
- * payload needs no drop: `alt.tag` becomes the case index, `alt.get` of the same case becomes the
- * payload operand, and when only drops remain the construction and the drops are deleted. */
+ * payload needs no drop: `alt.tag` becomes the case index, and `alt.get` of the same case becomes the
+ * payload operand. */
 static bool sm_known_alts(MirModule *m, MirFunc *f) {
   MsArena arena = ms_arena_new();
   SmAlts a = {0};
@@ -212,7 +121,6 @@ static bool sm_known_alts(MirModule *m, MirFunc *f) {
       opt_subst_apply(f, &a.subst);
       changed = true;
     }
-    changed |= sm_alts_drop_dead(f, &arena, &a);
   }
   ms_arena_free(&arena);
   return changed;
@@ -566,12 +474,10 @@ typedef struct SmPattern {
   bool (*wanted)(const SmPresent *p);
 } SmPattern;
 
-static bool sm_run_dropped_somes(MirModule *m, MirFunc *f) { (void)m; return sm_dropped_somes(f); }
 static bool sm_run_roundtrips(MirModule *m, MirFunc *f) { (void)m; return opt_simplify_roundtrips(f); }
 static bool sm_run_put_takes(MirModule *m, MirFunc *f) { (void)m; return opt_simplify_put_takes(f); }
 
 static bool sm_want_alts(const SmPresent *p) { return sm_has(p, MOP_AltNew); }
-static bool sm_want_somes(const SmPresent *p) { return sm_has(p, MOP_OptSome); }
 static bool sm_want_ifaces(const SmPresent *p) { return sm_has(p, MOP_IfaceNew); }
 static bool sm_want_lists(const SmPresent *p) { return sm_has(p, MOP_ListLit); }
 static bool sm_want_roundtrips(const SmPresent *p) { return sm_has(p, MOP_Take); }
@@ -585,7 +491,6 @@ static bool sm_want_dead_owned(const SmPresent *p) {
 
 static const SmPattern sm_patterns[] = {
     {sm_known_alts, sm_want_alts},
-    {sm_run_dropped_somes, sm_want_somes},
     {sm_known_ifaces, sm_want_ifaces},
     {sm_known_lists, sm_want_lists},
     {sm_run_roundtrips, sm_want_roundtrips},
@@ -596,7 +501,7 @@ static const SmPattern sm_patterns[] = {
     {opt_simplify_dead_owned, sm_want_dead_owned},
 };
 
-/* The pattern passes: each looks for one shape (`known_*`, `dropped_*`, a round trip, a dead owned tree) that is
+/* The pattern passes: each looks for one shape (`known_*`, a round trip, a dead owned tree) that is
  * rare and does not enable the structural passes much. On a yaml-importing program they changed the function in
  * 2 of 441 first rounds and none of the later ones, yet cost a third of the rounds' time; a pass whose trigger
  * the function lacks no longer runs. A pass that changes the function can create another's trigger, so the scan

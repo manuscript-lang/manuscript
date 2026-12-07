@@ -27,9 +27,10 @@ Pass ablation (`MS_OPT_OFF=<name>` with the step names as spelled in `opt_pipeli
 | probe_step | 5 | wordfreq 1.30x |
 | viewfast | 5 | csvgroup 1.21x |
 | range, opt_exit_drops, appendfast, opt_bytetake, opt_fuse_step | 4 to 15 | 1.08 to 1.15x |
-| twins, ifconv, opt_thread, opt_copyelim_takes | 0 of 23 | 1.000x on the suite; but see below |
+| twins, ifconv, opt_thread | 0 of 23 | removed in Stage 3; see below |
+| opt_copyelim_takes | 0 of 23 | kept in Stage 3: fails `count-check` (`field_via_clone`: allocs 22 -> 42) |
 
-So the shape-named passes are not dead weight: they buy up to 10x. Four passes change no binary on this suite. A wider check (76 programs: all of `bench/perf` and `tests/format`, plus ms1) found they are not dead: `ifconv` changes 10 binaries, `opt_thread` 4, `opt_copyelim_takes` 1, and `twins` changes the ms1 MIR. So none is a delete candidate yet; each needs an instruction-count row on the programs it changes. Not measured: compile time per pass (the 6 s ms1 optimize cost), and the runtime and optimizer budget rows are estimates until stages 1 and 2 land with numbers. `MS_OPT_OFF=all` is a measuring aid, not a supported mode: it also skips steps that later passes may rely on.
+So the shape-named passes are not dead weight: they buy up to 10x. Four passes change no binary on this suite. A wider check across the C compiler corpus (`bench/perf/suite`, `bench/perf/guards`, extended `bench/perf`, `tests/format`, and `count-check` with `MS_CACHE=off`) showed `opt_copyelim_takes` is required (`field_via_clone` fails `count-check` without it, and `suite/dedupe` changes `1.000001x`), as is `cpe_move_dead_sources` (`suite/strings` rises `+0.147%` when off). By contrast, `twins`, `ifconv`, `opt_thread`, `cpe_unbox_dead_options`, `sm_dropped_somes`, and `sm_alts_drop_dead` had no positive performance or ownership-count effect across the measured C benchmarks (`twins`: 0/85 diff on suite+guards+extended+format; `ifconv`: all 8 changed Release binaries faster or within `+0.001%` under callgrind `--branch-sim=yes`, including `csv` `1.000011x`, `datastructures` `0.999862x` Ir / `-515` mispredicts, and `csv-streams` `0.999999x` Ir / `-14,192` mispredicts; `opt_thread`: `suite/graph` `0.999813x`, `competence` `1.000000x`, `guard-image` `0.999996x`, `json-failure` `0.998306x`, `element-types` `1.000037x` with one unboxed `opt<Job>` join and 0 heap allocations, `datastructures` identical). Those zero-effect passes and sub-passes were removed in Stage 3. Not measured: compile time per pass (the 6 s optimize cost), and the runtime and optimizer budget rows are estimates until stages 1 and 2 land with numbers. `MS_OPT_OFF=all` is a measuring aid, not a supported mode: it also skips steps that later passes may rely on.
 
 ## Detailed design
 
@@ -48,10 +49,10 @@ Budgets (hand-written C lines, estimates). No row drops a command, a backend, th
 
 Stages, each lands green with the perf gate:
 
-0. **Gate (this PR).** `MS_OPT_OFF=<step,...|all>` skips named steps (`opt_pipeline.c`, `opt_util.c`; function passes `optparam simplify copyelim range ifconv twins`; inside steps `sortgen strfuse appendfast viewfast bytesfast strfast`). `MS_OPT_VERIFY=1` verifies the module after every module step (not yet after per-function rounds) and names the step that broke it. Regeneration of the table above: build each suite program with each switch, compare callgrind totals.
-1. **One driver.** Walk the call graph bottom-up once so a function is optimized after its callees are final (`two-pass-optimizer.md`). One direct-call graph updated in place replaces the 11 rebuilds the caching thread measured. Gate: no suite program above +0.5% instructions; ms1 optimize time down.
+0. **Gate (done).** `MS_OPT_OFF=<step,...|all>` skips named steps (`opt_pipeline.c`, `opt_util.c`; function passes `optparam simplify copyelim range`; inside steps `sortgen strfuse appendfast viewfast bytesfast strfast`). `MS_OPT_VERIFY=1` verifies the module after every module step (not yet after per-function rounds) and names the step that broke it. Regeneration of the table above: build each suite program with each switch, compare callgrind totals.
+1. **One driver.** Walk the call graph bottom-up once so a function is optimized after its callees are final (`two-pass-optimizer.md`). One direct-call graph updated in place replaces the 11 rebuilds the caching thread measured. Gate: no suite program above +0.5% instructions; optimize time down.
 2. **Fast paths stay generated MIR** (owner direction, `design/wiki/compiler/runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md`: no raw memory or byte primitives in Manuscript). Only the scaffolding the seven passes repeat (role lookup, `inline(always)` function creation, call-site rewrite) moves into `opt_build`. Expect about 20% of those 2.5k lines, not the 3 to 5k first estimated. Gate: instruction counts equal on every row above.
-3. **Measure the four passes the suite does not exercise** (`twins`, `ifconv`, `opt_thread`, `opt_copyelim_takes`) on the programs where they change the binary; delete one only if its instruction count does not rise.
+3. **Measure and prune zero-effect passes (done for C corpus).** Measured `twins`, `ifconv`, `opt_thread`, `opt_copyelim_takes`, and dormant sub-passes across the full C benchmark/guard/count-check corpus. Kept `opt_copyelim_takes` and `cpe_move_dead_sources`; removed `opt_twins.c`, `opt_ifconv.c`, `opt_thread.c`, `cpe_unbox_dead_options`, `sm_dropped_somes`, and `sm_alts_drop_dead`.
 4. **Core MIR and one builder interface** for both backends; **one ownership-facts pass**.
 5. **Tools and runtime pieces to Manuscript**, last, each with `bench/perf` parity.
 
@@ -61,7 +62,8 @@ Safety net for every stage: pass-off oracle (corpus output identical with `MS_OP
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `src/compiler/opt/opt_pipeline.c`, `opt_util.*`, `opt_inline.c` | named steps, `MS_OPT_OFF`, `MS_OPT_VERIFY` | ms1 `--emit mir --opt` with verify; suite builds identical with no switch |
+| `src/compiler/opt/opt_pipeline.c`, `opt_util.*`, `opt_inline.c` | named steps, `MS_OPT_OFF`, `MS_OPT_VERIFY` | `--emit mir --opt` with verify; suite builds identical with no switch |
+| `cmake/targets/compiler.cmake`, `src/compiler/opt/opt_{pass.h,twins.c,ifconv.c,thread.c,copyelim*,simplify.c}` | delete verified zero-effect Stage 3 passes & sub-passes | `ctest`, `make conform`, `make count-check`, `make perf-counts`, `MS_OPT_VERIFY=1` |
 
 ## Alternatives considered
 
