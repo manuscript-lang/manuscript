@@ -21,9 +21,10 @@ import (
 
 	CheckedInput,
 	check_file_report,
-	check_file_report_std,
+	check_file_report_shown,
 	check_input,
 	render_input from "./check_file.ms",
+	select_check_inputs from "./check_selection.ms",
 	known from "./flags.ms",
 	display_of, fmt_outcomes from "./fmt_command.ms",
 	FixRun, apply_fixes, lint_checked, lint_run from "./lint_command.ms",
@@ -32,6 +33,7 @@ import (
 	EachResult,
 	StepDocument,
 	nested from "./report_json.ms",
+	nested_projects_hint from "@project/discover.ms",
 	fmt_document from "@tooling/fmt_report.ms",
 	render from "@tooling/json_document.ms",
 )
@@ -210,8 +212,8 @@ fn run_each(options CheckOptions, targets List[String]) Int! {
 }
 
 // `--only lint`: lint after a clean check, with `--fix` rounds until no fix applies.
-fn run_lint(options CheckOptions, targets List[String]) Int! {
-	var found = lint_run(targets, options.json, options.deny_warnings)
+fn run_lint(options CheckOptions, targets List[String], relative Bool) Int! {
+	var found = lint_run(targets, options.json, options.deny_warnings, relative)
 	var fixed = FixRun(0)
 	var history = Map[String, List[String]]()
 
@@ -220,7 +222,7 @@ fn run_lint(options CheckOptions, targets List[String]) Int! {
 			if found.fixes.is_empty() { break }
 			if apply_fixes(found.fixes.clone(), fixed, history) == 0 { break }
 
-			found = lint_run(targets, options.json, options.deny_warnings)
+			found = lint_run(targets, options.json, options.deny_warnings, relative)
 		}
 	}
 
@@ -260,11 +262,31 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 		return run_each(options, targets)
 	}
 
-	if options.only == "lint" { return run_lint(options, targets) }
-
+	selection := select_check_inputs(targets)
 	var code = 0
 
-	for target in targets {
+	for problem in selection.problems {
+		code = 1
+		void stderr().write(f"{problem}\n").get()
+	}
+
+	if selection.inputs.is_empty() and selection.problems.is_empty() {
+		hint := if targets.length() == 1 { nested_projects_hint(targets[0]) } else { "" }
+		say(
+			f"ms check --only {options.only}: no .ms files found in {targets.join(", ")}{hint}"
+		)
+		return ok(1)
+	}
+
+	if options.only == "lint" {
+		lint_code := run_lint(options, selection.inputs, selection.collection)?
+		return ok(if code != 0 { code } else { lint_code })
+	}
+
+	cwd := working_directory().get_or("")
+	shown_from := if selection.collection { cwd } else { "" }
+
+	for target in selection.inputs {
 		if options.only == "fmt" {
 			outcomes := fmt_outcomes([target.clone()], true, false)?
 			if options.json {
@@ -281,11 +303,12 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 			continue
 		}
 
-		report := check_file_report_std(
+		report := check_file_report_shown(
 			target,
 			options.json,
 			options.with_text,
 			options.std,
+			shown_from,
 		)
 
 		if options.json {
