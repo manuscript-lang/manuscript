@@ -1,14 +1,19 @@
 import (
+	eval_const_int from "./check_const.ms",
 	Checker from "./check_state.ms",
+	HK_FN_VALUE from "./hir.ms",
 	type_show from "./type_show.ms",
 	TY_BOOL,
 	TY_ERROR,
 	TY_FLOAT32,
+	TY_FLOAT64,
+	TY_INT,
 	TY_INT16,
 	TY_INT32,
 	TY_INT8,
 	TY_UINT16,
 	TY_UINT32,
+	TY_UINT64,
 	TY_UINT8,
 	TY_VOID,
 	is_list_ty,
@@ -22,8 +27,12 @@ import (
 	NK_BLOCK,
 	NK_CALL,
 	NK_CALL_EXPR,
+	NK_FLOAT_LIT,
 	NK_MEMBER,
-	NK_TYPE_APPLY from "@syntax/ast.ms",
+	NK_TYPE_APPLY,
+	NK_UNARY,
+	UOP_NEG,
+	UOP_POS from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	Span from "@syntax/span.ms",
 )
@@ -49,6 +58,8 @@ export C_OP_ALIGN UInt8 := 15
 export C_OP_CSTR_PTR UInt8 := 16
 export C_OP_CWSTR_PTR UInt8 := 17
 export C_OP_CMEM_PTR UInt8 := 18
+export C_OP_CFN UInt8 := 19
+export C_OP_TO_FN UInt8 := 20
 
 // The operation a bodiless declaration of @std/c.ms stands for, by its symbol, or
 // `C_OP_NONE`.
@@ -59,6 +70,7 @@ export fn c_op_of(name String) UInt8 {
 	if name == "ms_c_ptr_read" or name == "ms_c_constptr_read" { return C_OP_READ }
 	if name == "ms_c_ptr_write" { return C_OP_WRITE }
 	if name == "ms_c_ptr_cast" or name == "ms_c_constptr_cast" { return C_OP_CAST }
+	if name == "ms_c_ptr_to_fn" { return C_OP_TO_FN }
 	if name == "ms_c_ptr_as_const" { return C_OP_AS_CONST }
 	if name == "ms_c_pointer_to" { return C_OP_POINTER_TO }
 	if name == "ms_c_const_pointer_to" { return C_OP_CONST_POINTER_TO }
@@ -69,6 +81,7 @@ export fn c_op_of(name String) UInt8 {
 	if name == "ms_c_cstr_pointer" { return C_OP_CSTR_PTR }
 	if name == "ms_c_cwstr_pointer" { return C_OP_CWSTR_PTR }
 	if name == "ms_c_cmemory_pointer" { return C_OP_CMEM_PTR }
+	if name == "ms_c_c_fn" { return C_OP_CFN }
 
 	return C_OP_NONE
 }
@@ -102,6 +115,20 @@ export fn is_c_pointer(cx Checker, ty UInt32) Bool {
 	if sid < 0 or sid >= cx.hir.structs.length() { return false }
 
 	return cx.hir.structs[sid].is_c_ptr
+}
+
+// The function type a value of type `ty` is called through: `F` of a `CFn[F]`, else
+// `ty` itself.
+export fn c_fn_signature(cx Checker, ty UInt32) UInt32 {
+	if not is_struct_ty(ty) { return ty }
+
+	sid := struct_idx(ty)
+	if sid < 0 or sid >= cx.hir.structs.length() { return ty }
+
+	st := cx.hir.structs[sid]
+	if not st.is_c_fn or st.type_args.is_empty() { return ty }
+
+	return st.type_args[0]
 }
 
 // A `Ptr[T]?` or `ConstPtr[T]?`: nullable C pointer (1 word in C, 0 = null).
@@ -242,6 +269,55 @@ export fn check_c_op_value(
 	)
 }
 
+// `c_fn(f)`: C calls `f` through a bare address, so `f` is a top-level function (not a
+// closure, which has captures C has no place to keep) whose parameters and result are
+// values C can pass.
+fn check_c_fn_target(var cx Checker, args List[UInt32], move span Span) Void {
+	if args.is_empty() { return }
+
+	arg := args[0]
+	if cx.hir.ty(arg) == TY_ERROR { return }
+
+	if cx.hir.tags[arg.to_int()] != HK_FN_VALUE {
+		cx.report(
+			span,
+			"MS3000",
+			"`c_fn` needs a top-level function; C has no place to keep a closure's captures, so pass state through a `Ptr[Void]` argument",
+		)
+		return
+	}
+
+	target := cx.hir.funcs[cx.hir.a[arg.to_int()].to_int()].clone()
+	check_c_signature(cx, "c_fn", target.param_types, target.ret_type, span)
+}
+
+// Reports each parameter and the result of a function C calls or is called through that
+// is not a value C passes.
+export fn check_c_signature(
+	var cx Checker,
+	name String,
+	param_types List[UInt32],
+	rty UInt32,
+	move span Span,
+) Void {
+	for pty in param_types {
+		if pty != TY_ERROR and not is_c_value(cx, pty) {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				f"`{name}` parameter type {type_show(cx.hir, pty)} is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)",
+			)
+		}
+	}
+	if rty != TY_VOID and rty != TY_ERROR and not is_c_value(cx, rty) {
+		cx.report(
+			span,
+			"MS3000",
+			f"`{name}` result type {type_show(cx.hir, rty)} is not a C value (a number, `Bool`, `Ptr`, `ConstPtr`, or `Void`)",
+		)
+	}
+}
+
 // Checks call-argument-only `@std/c.ms` helpers (`pointer_to`, `const_pointer_to`,
 // `bytes_ptr`, `list_ptr`) and type-argument helpers (`c_size`, `c_align`).
 export fn check_c_fn_call(
@@ -266,6 +342,11 @@ export fn check_c_fn_call(
 			)
 		}
 
+		return
+	}
+
+	if op == C_OP_CFN {
+		check_c_fn_target(cx, args, span)
 		return
 	}
 
@@ -510,11 +591,37 @@ fn c_size_into(cx Checker, ty UInt32, var align Int, within List[Int]) Int? {
 		bytes := c_size_into(cx, field, field_align, deeper)
 		if bytes == null { return null }
 
-		size = (size + field_align - 1) / field_align * field_align + bytes
-		if field_align > align { align = field_align }
+		if st.is_c_union {
+			if bytes > size { size = bytes }
+			if field_align > align { align = field_align }
+		} else if st.is_c_packed {
+			size += bytes
+		} else {
+			size = (size + field_align - 1) / field_align * field_align + bytes
+			if field_align > align { align = field_align }
+		}
 	}
 
-	return (size + align - 1) / align * align
+	return if st.is_c_packed { size } else { (size + align - 1) / align * align }
+}
+
+// If `ty` is `CErrno[T]` or `CLastError[T]` from `@std/c.ms`, returns `T`, else
+// `TY_ERROR`.
+export fn c_errno_inner(cx Checker, ty UInt32) UInt32 {
+	if not is_struct_ty(ty) { return TY_ERROR }
+
+	st := cx.hir.structs[struct_idx(ty)]
+	if st.type_args.length() != 1 { return TY_ERROR }
+	if (
+		st.name.ends_with("__CErrno")
+		or st.name.ends_with("__CLastError")
+		or st.name.contains("__CErrno[")
+		or st.name.contains("__CLastError[")
+	) {
+		return st.type_args[0]
+	}
+
+	return TY_ERROR
 }
 
 // Reports C struct `ty` passed or returned by value by extern `name` (`what`: its
@@ -537,5 +644,34 @@ export fn check_c_struct_bytes(
 		span,
 		"MS3000",
 		f"extern fn {name} {what} C struct {shown} by value, but it is {bytes} bytes; a C struct crosses by value only up to {MAX_C_STRUCT_BYTES} bytes, and a bigger one goes through a Ptr[{shown}]",
+	)
+}
+
+// The type C gives a literal written through `...`: `int` for an integer, `double` for
+// a fraction, TY_ERROR for any other expression.
+export fn variadic_literal_type(ast Ast, node UInt32) UInt32 {
+	if node == AST_NONE { return TY_ERROR }
+	if ast.tag(node) == NK_FLOAT_LIT { return TY_FLOAT64 }
+
+	signed := (
+		ast.tag(node) == NK_UNARY
+		and (ast.lhs(node) == UOP_NEG or ast.lhs(node) == UOP_POS)
+	)
+	if signed { return variadic_literal_type(ast, ast.rhs(node)) }
+	if eval_const_int(ast, node) != null { return TY_INT32 }
+
+	return TY_ERROR
+}
+
+// A type C passes through `...`: 32- and 64-bit integers, `Float64`, or a C pointer.
+export fn is_c_variadic_type(cx Checker, ty UInt32) Bool {
+	return (
+		ty == TY_INT
+		or ty == TY_INT32
+		or ty == TY_UINT32
+		or ty == TY_UINT64
+		or ty == TY_FLOAT64
+		or is_c_pointer(cx, ty)
+		or is_nullable_c_pointer(cx, ty)
 	)
 }

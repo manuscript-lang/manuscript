@@ -481,9 +481,8 @@ static bool set_member(LowerFn *fn, const MsExpr *place, MirValue value) {
     return false;
   }
   const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, record));
-  if (data->kind != MK_TYPE) {
-    return fn_fail(fn, "a field is assigned in a record (found MIR kind %d)", (int)data->kind);
-  }
+  if (data->kind != MK_TYPE) return fn_fail(fn, "a field is assigned in a record (found MIR kind %d)", (int)data->kind);
+  if (fn->cx->module->type_defs.ptr[data->id].c_union) return fn_put_place(fn, base, fn_c_union_set(fn, value, mir_b_ty(&fn->b, record)));
   const MirImm imm = {.tag = MI_FIELD, .a = data->id, .b = ref->index};
   const MirTy field_ty = fn_type(fn, ms_facts_type(fn->facts, place->id));
   bool moved_out = false; /* an earlier bind took the field: there is nothing to drop */

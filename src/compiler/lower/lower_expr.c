@@ -320,7 +320,7 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
     return MIR_NONE;
   }
   MirValue in_place = MIR_NONE;
-  if (late.kind != MS_REF_FIELD && fn_read_field_in_place(fn, expr, &in_place)) {
+  if (late.kind != MS_REF_FIELD && (fn_read_field_in_place(fn, expr, &in_place) || fn_take_field_out(fn, expr, &in_place))) {
     return in_place;
   }
   /* A field moves out of a narrowed local: the payload is taken whole, and the rest closes with it. */
@@ -349,6 +349,9 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   if (data->kind != MK_TYPE) {
     (void)fn_fail(fn, "a field is read from a record (found MIR kind %d)", (int)data->kind);
     return MIR_NONE;
+  }
+  if (fn->cx->module->type_defs.ptr[data->id].c_union) {
+    return fn_c_union_get(fn, base, fn_type(fn, ms_facts_type(fn->facts, expr->id)));
   }
   const MirImm imm = {.tag = MI_FIELD, .a = data->id, .b = ref->index};
   const MirTy read_ty = late.kind == MS_REF_FIELD ? fn->cx->module->type_defs.ptr[data->id].fields[ref->index].ty

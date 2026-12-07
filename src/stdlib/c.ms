@@ -42,6 +42,18 @@ export extern type Ptr[T]
 // the address, and is never freed by Manuscript. Nullable pointers are `ConstPtr[T]?`.
 export extern type ConstPtr[T]
 
+// A C function pointer: the address of a function with C's calling convention and
+// the signature `F`, such as `CFn[fn(CInt, CInt) CInt]`. It copies freely and is never
+// freed by Manuscript. A nullable function pointer is `CFn[F]?`.
+export extern type CFn[F]
+
+// Reports whether both function pointers hold the same address.
+fn CFn[F].equals(other CFn[F]) Bool { ... }
+
+// The address as a number, as C's `uintptr_t`. There is no way back: a number
+// never becomes a function pointer.
+fn CFn[F].address() UInt64 { ... }
+
 // Reads the C value or C struct at this address (unaligned). Reading through a
 // dangling pointer is undefined, as in C.
 // ms: effect ffi
@@ -58,6 +70,13 @@ fn Ptr[T].at(index Int) Ptr[T] { ... }
 // Reinterprets this pointer as a mutable pointer to `U` (`U` is a C type or `Void`).
 // ms: effect ffi
 fn Ptr[T].cast[U]() Ptr[U] { ... }
+
+// Reinterprets this address as a C function pointer with signature `F`, as C casts the
+// `void*` that `dlsym` returns. The caller vouches that a function of that signature
+// lives at the address; a wrong `F` is undefined, as in C. Calling the result checks
+// `F` takes and returns C values.
+// ms: effect ffi
+fn Ptr[T].to_fn[F]() CFn[F] { ... }
 
 // Widens this mutable pointer to a read-only `ConstPtr[T]`.
 fn Ptr[T].as_const() ConstPtr[T] { ... }
@@ -166,6 +185,12 @@ fn ConstPtr[UInt16].decode_utf16() String? {
 
 	return out.build().decode_utf8()
 }
+
+// The C function pointer of top-level function `f`, for C to call back. `f` takes and
+// returns C values, and C may call it only on a thread the Manuscript runtime owns;
+// on any other thread the process aborts.
+// ms: effect ffi
+export fn c_fn[F](f F) CFn[F] { ... }
 
 // The size in bytes of C value or C struct `T` in C memory layout (`sizeof(T)`).
 export fn c_size[T]() Int { ... }
@@ -398,4 +423,23 @@ export fn c_memory[T](count Int) CMemory[T]! {
 	}
 
 	return ok(CMemory[T](count, mem.cast[T]()))
+}
+
+// The return value of an `extern fn` together with the C `errno` captured
+// immediately after the call. Valid only as the result type of an `extern fn`.
+export type CErrno[T] {
+	// The raw value returned by the C function.
+	value T
+	// The C `errno` captured immediately after the call.
+	code CInt
+}
+
+// The return value of an `extern fn` together with the OS last-error code
+// (`GetLastError()` on Windows, `errno` elsewhere) captured immediately after
+// the call. Valid only as the result type of an `extern fn`.
+export type CLastError[T] {
+	// The raw value returned by the C function.
+	value T
+	// The OS error code captured immediately after the call.
+	code UInt32
 }

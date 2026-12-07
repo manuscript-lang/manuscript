@@ -275,3 +275,24 @@ test "ast_codec v3 header preserves verbatim imports, intrinsics, has_diags, and
 		expect_true(decode_ast_verified(encoded, 5, bad_off) == null)?
 	}
 }
+
+test "ast_codec keeps extern link names, packed and union types, and variadic declarations" {
+	src := "// ms: allow_effect ffi\nimport CChar, CInt, ConstPtr from \"@std/c.ms\"\n\nextern fn c_printf(fmt ConstPtr[CChar], ...) CInt from \"printf\"\n\nextern packed type Header {\n\ttag UInt8\n\tvalue UInt32\n}\n\nextern union Word {\n\twhole UInt32\n\tpart UInt16\n}\n"
+	ast := parse(1, src)
+	expect_equal(ast.variadic_decls.length(), 1)?
+	expect_equal(ast.packed_decls.length(), 1)?
+	expect_equal(ast.union_decls.length(), 1)?
+	expect_equal(ast.extern_link_names.length(), 1)?
+
+	decoded := decode_ast(encode_ast(ast), 1)
+	expect_true(decoded != null)?
+
+	if decoded != null {
+		expect_true(decoded.variadic_decls == ast.variadic_decls)?
+		expect_true(decoded.packed_decls == ast.packed_decls)?
+		expect_true(decoded.union_decls == ast.union_decls)?
+		for e in ast.extern_link_names.entries() {
+			expect_equal(decoded.extern_link_name(e.key), e.value.clone())?
+		}
+	}
+}

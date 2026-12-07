@@ -1,5 +1,5 @@
-// Pure compact binary `.msmod` v3 codec for parsed per-file `Ast` values.
-// Format: "MSMA" + version(u32 LE = 3) + graph header (`has_diags`, verbatim
+// Pure compact binary `.msmod` v4 codec for parsed per-file `Ast` values.
+// Format: "MSMA" + version(u32 LE = 4) + graph header (`has_diags`, verbatim
 // `import_paths`, `intrinsic_specs`) + ULEB128 SoA columns + sorted span maps + 8-byte
 // SHA-256 integrity trailer. `file_id` is omitted from spans on disk and stamped
 // directly during decoding, so a cached `.msmod` is reusable across any module
@@ -12,10 +12,10 @@ import (
 	DiagNote, Diagnostic, Span, span_none, string_table_new from "./span.ms",
 )
 
-export AST_CODEC_VERSION UInt32 := 3
+export AST_CODEC_VERSION UInt32 := 4
 AST_TRAILER_LEN Int := 8
 
-// Lightweight graph header stored at the front of a `.msmod` v3 file so warm
+// Lightweight graph header stored at the front of a `.msmod` v4 file so warm
 // `.mslink` builds can construct the module graph without decoding the AST body.
 export type AstHeader {
 	has_diags Bool = false
@@ -92,7 +92,7 @@ fn put_span_map(var b BytesBuilder, m Map[UInt32, Span]) Void {
 	}
 }
 
-// Encodes `ast` deterministically into an uncompressed binary `.msmod` v3 payload
+// Encodes `ast` deterministically into an uncompressed binary `.msmod` v4 payload
 // prefixed with its graph header (`has_diags`, verbatim `import_paths`, and
 // caller-supplied `intrinsic_specs`) and followed by an 8-byte SHA-256 trailer.
 export fn encode_ast(ast Ast, intrinsic_specs List[String] = []) Bytes {
@@ -180,6 +180,20 @@ export fn encode_ast(ast Ast, intrinsic_specs List[String] = []) Bytes {
 	put_u32_list(b, ast.opaque_decls)
 	put_u32_list(b, ast.exported_aliases)
 	put_u32_list(b, ast.extern_decls)
+	put_u32_list(b, ast.packed_decls)
+	put_u32_list(b, ast.union_decls)
+	put_u32_list(b, ast.variadic_decls)
+
+	var link_decls = List[UInt32]()
+	var link_names = List[String]()
+
+	for e in ast.extern_link_names.entries() {
+		link_decls.append(e.key)
+		link_names.append(e.value.clone())
+	}
+
+	put_u32_list(b, link_decls)
+	put_str_list(b, link_names)
 	put_u32_list(b, ast.union_types)
 	put_u32_list(b, ast.iface_method_decls)
 	put_u32_list(b, ast.iface_method_modes)
@@ -399,7 +413,7 @@ fn get_str_list(data Bytes, var r AstReader) List[String] {
 	return out
 }
 
-// Verifies magic, `.msmod` v3 version, and the trailing 8-byte SHA-256 checksum, then
+// Verifies magic, `.msmod` v4 version, and the trailing 8-byte SHA-256 checksum, then
 // decodes only the leading graph header (`has_diags`, `import_paths`,
 // `intrinsic_specs`, and `body_offset`) without decoding the AST body.
 export fn decode_ast_header(raw Bytes) AstHeader? {
@@ -438,7 +452,7 @@ export fn decode_ast_header(raw Bytes) AstHeader? {
 	)
 }
 
-// Decodes the AST body from a `.msmod` v3 payload whose magic, version, and SHA-256
+// Decodes the AST body from a `.msmod` v4 payload whose magic, version, and SHA-256
 // trailer were already verified by `decode_ast_header`, avoiding a redundant SHA-256
 // pass on `.mslink` misses.
 export fn decode_ast_verified(raw Bytes, file_id UInt32, header AstHeader) Ast? {
@@ -584,6 +598,18 @@ export fn decode_ast_verified(raw Bytes, file_id UInt32, header AstHeader) Ast? 
 	opaque_decls := get_u32_list(data, r)
 	exported_aliases := get_u32_list(data, r)
 	extern_decls := get_u32_list(data, r)
+	packed_decls := get_u32_list(data, r)
+	union_decls := get_u32_list(data, r)
+	variadic_decls := get_u32_list(data, r)
+	link_decls := get_u32_list(data, r)
+	link_names := get_str_list(data, r)
+	if link_decls.length() != link_names.length() { return null }
+
+	var extern_link_names = Map[UInt32, String]()
+	for i in 0..link_decls.length() {
+		extern_link_names[link_decls[i]] = link_names[i].clone()
+	}
+
 	union_types := get_u32_list(data, r)
 	iface_method_decls := get_u32_list(data, r)
 	iface_method_modes := get_u32_list(data, r)
@@ -648,6 +674,10 @@ export fn decode_ast_verified(raw Bytes, file_id UInt32, header AstHeader) Ast? 
 		opaque_decls: opaque_decls,
 		exported_aliases: exported_aliases,
 		extern_decls: extern_decls,
+		packed_decls: packed_decls,
+		union_decls: union_decls,
+		variadic_decls: variadic_decls,
+		extern_link_names: extern_link_names,
 		union_types: union_types,
 		iface_method_decls: iface_method_decls,
 		iface_method_modes: iface_method_modes,
@@ -659,7 +689,7 @@ export fn decode_ast_verified(raw Bytes, file_id UInt32, header AstHeader) Ast? 
 	)
 }
 
-// Verifies and decodes both the `.msmod` v3 header and `Ast` in a single SHA-256 pass.
+// Verifies and decodes both the `.msmod` v4 header and `Ast` in a single SHA-256 pass.
 export fn decode_ast_with_header(raw Bytes, file_id UInt32) DecodedAst? {
 	header := decode_ast_header(raw)
 	if header == null { return null }

@@ -233,6 +233,11 @@ static int literal_tree(const Body *body, const MsExpr *expr) {
   return left == 0 || right == 0 ? 0 : (left > right ? left : right);
 }
 
+MsTy body_c_literal_type(Body *body, const MsExpr *expr) {
+  const int kind = literal_tree(body, expr);
+  return kind == 1 ? body_primitive(body, MS_BUILTIN_Int32) : (kind == 2 ? body_primitive(body, MS_BUILTIN_Float64) : MS_TY_NONE);
+}
+
 /* The sized type of `other` when an unsuffixed literal tree beside it should take that type. */
 static MsTy literal_hint(const Body *body, const MsExpr *expr, MsTy other) {
   const int kind = literal_tree(body, expr);

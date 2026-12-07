@@ -123,6 +123,9 @@ static void collect_inputs(const MsLinkRequest *request, MsSpan list, MsSpanList
       start = at + 1;
     }
   }
+  for (size_t index = 0; request->graph != NULL && index < request->graph->link_count; index++) {
+    ms_span_list_push(inputs, request->graph->link_files[index]); /* the project's own, then the command line's */
+  }
   for (size_t index = 0; index < request->link_count; index++) {
     ms_span_list_push(inputs, request->link[index]);
   }

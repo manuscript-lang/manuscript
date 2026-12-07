@@ -1,6 +1,7 @@
 // Registers a project's functions, methods, and extern signatures.
 import (
 	C_OP_NONE,
+	c_errno_inner,
 	c_op_of,
 	check_c_struct_bytes,
 	has_non_null_nested_ptr,
@@ -495,7 +496,9 @@ fn check_c_function(
 	ret_node,
 	ret_ty UInt32,
 ) Void {
-	var any = is_c_struct(cx, ret_ty)
+	errno_inner := c_errno_inner(cx, ret_ty)
+	eff_ret := if errno_inner != TY_ERROR { errno_inner } else { ret_ty }
+	var any = is_c_struct(cx, eff_ret)
 	for i in 0..pcount {
 		any = any or is_c_struct(cx, ptypes[poff + i])
 	}
@@ -529,7 +532,7 @@ fn check_c_function(
 			cx,
 			raw_name,
 			"returns",
-			ret_ty,
+			eff_ret,
 			Span(file, rstart, rstart),
 		)
 	}
@@ -601,6 +604,52 @@ fn check_extern_result(
 	move span Span,
 	ret_ty UInt32,
 ) Void {
+	errno_inner := c_errno_inner(cx, ret_ty)
+
+	if errno_inner != TY_ERROR {
+		if errno_inner == TY_VOID {
+			shown := type_show(cx.hir, ret_ty)
+			cx.report(
+				span,
+				"MS3000",
+				f"extern result {shown} cannot wrap Void; wrap the C return value type instead",
+			)
+			return
+		}
+
+		if is_c_pointer(cx, errno_inner) {
+			shown := type_show(cx.hir, errno_inner)
+			cx.report(
+				span,
+				"MS3000",
+				f"extern result has non-null pointer type {shown}; C may return NULL, so write {shown}?",
+			)
+			return
+		}
+
+		if not is_c_value(cx, errno_inner) and not is_c_struct(cx, errno_inner) {
+			shown := type_show(cx.hir, ret_ty)
+			inner_s := type_show(cx.hir, errno_inner)
+			cx.report(
+				span,
+				"MS3000",
+				f"extern result {shown} wraps non-C type {inner_s}; CErrno and CLastError wrap sized numbers, Int, Float, Bool, nullable Ptr/ConstPtr, or C structs",
+			)
+			return
+		}
+
+		if has_non_null_nested_ptr(cx, errno_inner) {
+			shown := type_show(cx.hir, errno_inner)
+			cx.report(
+				span,
+				"MS3000",
+				f"extern result points at a non-null pointer in {shown}; C can write NULL through it, so make the inner pointer nullable",
+			)
+		}
+
+		return
+	}
+
 	if is_result_ty(ret_ty) {
 		ok_ty := cx.result_ok(ret_ty)
 		err_ty := cx.result_err(ret_ty)
@@ -672,7 +721,9 @@ fn validate_extern_fn(
 ) Void {
 	mod := graph.modules[mi]
 	decl_span := extern_decl_span(mod.source, mod.ast.span(decl))
-	if raw_name.starts_with("msrt_") or raw_name.starts_with("msstd_") {
+	link_sym := mod.ast.extern_link_name(decl)
+	check_sym := if not link_sym.is_empty() { link_sym } else { raw_name.clone() }
+	if check_sym.starts_with("msrt_") or check_sym.starts_with("msstd_") {
 		cx.report(
 			decl_span.clone(),
 			"MS3000",
@@ -1190,7 +1241,18 @@ export fn register_project_funcs(
 			}
 
 			mangled := mangle_project_fn(cx, mi, raw_name, is_ext, recv_name)
-			fn_name := if is_native_stub { native_sym.clone() } else { mangled.clone() }
+			link_sym := if is_extern_flag(flags) {
+				mod.ast.extern_link_name(decl)
+			} else {
+				""
+			}
+			fn_name := if not link_sym.is_empty() {
+				link_sym
+			} else if is_native_stub {
+				native_sym.clone()
+			} else {
+				mangled.clone()
+			}
 			ret_node := read_fn_ret_node(mod.ast, ex, pcount)
 			ret_ty := if ret_node != AST_NONE {
 				resolve_type_node(cx, mod.ast, ret_node)
@@ -1270,10 +1332,22 @@ export fn register_project_funcs(
 					exported: (flags % 2) == 1,
 					is_extern: is_ext,
 					c_op: c_op,
+					// An extern of a standard module is the runtime's own (`msrt_`,
+					// `msstd_`) and takes the native convention; any other symbol is
+					// C's, as in a program.
 					is_c_abi: is_extern_flag(flags) and (
 						not mod.is_stdlib
 						or is_c_module(graph, mi)
+						or not (
+							raw_name.starts_with("msrt_")
+							or raw_name.starts_with(
+								"msstd_"
+							)
+						)
 					),
+					is_variadic: is_extern_flag(
+						flags
+					) and mod.ast.is_variadic_decl(decl),
 					purity: if is_ext { PURITY_EFFECTFUL } else { PURITY_TOTAL },
 					param_names: pnames.clone(),
 					param_types: ptypes.clone(),

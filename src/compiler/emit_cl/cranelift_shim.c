@@ -93,6 +93,7 @@ void ms_cl_error(uint64_t c, MsString *out) { cstr_to_string(cl_error(as_cl(c)),
 void ms_cl_free(uint64_t c) { cl_free(as_cl(c)); }
 
 uint32_t ms_cl_sig_new(uint64_t c) { return cl_sig_new(as_cl(c)).id; }
+void ms_cl_sig_variadic(uint64_t c, uint32_t sig) { cl_sig_variadic(as_cl(c), (cl_sig){sig}); }
 void ms_cl_sig_param(uint64_t c, uint32_t sig, uint32_t ty, uint32_t ext) {
   cl_sig_param(as_cl(c), (cl_sig){sig}, (cl_type)ty, (cl_ext)ext);
 }

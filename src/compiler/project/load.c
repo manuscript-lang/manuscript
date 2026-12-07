@@ -440,12 +440,20 @@ static bool read_governing_manifest(MsArena *arena, MsSpan absolute, MsSpan root
   return ms_manifest_read(arena, path, manifest, error) && ms_package_attach(arena, manifest, error);
 }
 
-static void describe_manifest(const MsManifest *manifest, MsGraph *out) {
+static void describe_manifest(MsArena *arena, const MsManifest *manifest, MsGraph *out) {
   out->project_root = manifest->root;
   out->configuration = manifest->configuration;
   out->library = manifest->entry.len == 0;
   out->manifest_file = manifest->file;
   out->manifest_position = manifest->location;
+  if (manifest->link_files.len > 0) {
+    MsSpan *files = MS_ARENA_NEW_ARRAY(arena, MsSpan, manifest->link_files.len);
+    for (size_t i = 0; i < manifest->link_files.len; i++) {
+      files[i] = manifest->link_files.ptr[i].path;
+    }
+    out->link_files = files;
+    out->link_count = manifest->link_files.len;
+  }
 }
 
 /* The packages the graph reaches, with the effects each declares. */
@@ -603,7 +611,7 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
   out->source_root = loader.root;
   const bool is_manifest = ms_span_is_text(ms_path_file_name(absolute), "ms.toml");
   if (is_manifest) {
-    describe_manifest(&manifest, out);
+    describe_manifest(arena, &manifest, out);
   }
   if (governed) {
     describe_packages(arena, &manifest, out);

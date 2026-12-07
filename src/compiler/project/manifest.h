@@ -1,5 +1,5 @@
 /* compiler/project/manifest.h: ms.toml read and validated: [project], [aliases], [embed], [dependencies],
- * [effects] and [workspace]. */
+ * [effects], [link] and [workspace]. */
 #ifndef MS_PROJECT_MANIFEST_H
 #define MS_PROJECT_MANIFEST_H
 
@@ -16,6 +16,14 @@ MS_LIST_DEFINE(ManifestNameList, manifest_name_list, MsManifestName)
 
 /* Where a dependency comes from: a tag, a commit, or a semver requirement on the repository's tags. */
 typedef enum MsSourceKind { MS_SOURCE_TAG, MS_SOURCE_SHA, MS_SOURCE_VERSION } MsSourceKind;
+
+/* One file of `[link]`: written relative to the project root, canonical once the manifest is read. */
+typedef struct MsLinkFile {
+  MsSpan path;
+  MsPos at;
+} MsLinkFile;
+
+MS_LIST_DEFINE(LinkFileList, link_file_list, MsLinkFile)
 
 /* One git entry of `[dependencies]`: `@pg = { url = "...", version = "1.0" }`. */
 typedef struct MsDependency {
@@ -66,6 +74,7 @@ typedef struct MsManifest {
   ManifestNameList aliases;
   ManifestNameList embeds;
   DependencyList dependencies;          /* sorted by name */
+  LinkFileList link_files;              /* [link] files, then this OS's [link.<os>] files: native objects and archives to link in order */
   ManifestNameList path_dependencies;   /* `{ path = "../util" }`: name and canonical member directory, sorted */
   AllowedEffectsList allowed_effects;   /* sorted by name */
   ManifestNameList deps;                /* dependency names and the source directory of the package each reaches */

@@ -34,16 +34,20 @@ static MirMemLayout c_layout_at(MirLayouts *layouts, MirTy ty, uint32_t *offsets
   for (uint32_t field = 0; field < def->nfields; field++) {
     const uint32_t first = *leaf;
     const MirMemLayout inner = c_layout_at(layouts, def->fields[field].ty, offsets, leaf);
-    size = (size + inner.align - 1) / inner.align * inner.align;
+    if (!def->c_packed) {
+      size = (size + inner.align - 1) / inner.align * inner.align;
+    }
     if (offsets != NULL) {
       for (uint32_t at = first; at < *leaf; at++) {
         offsets[at] += size;
       }
     }
     size += inner.size;
-    align = inner.align > align ? inner.align : align;
+    if (!def->c_packed) {
+      align = inner.align > align ? inner.align : align;
+    }
   }
-  return (MirMemLayout){.size = (size + align - 1) / align * align, .align = align};
+  return (MirMemLayout){.size = def->c_packed ? size : (size + align - 1) / align * align, .align = align};
 }
 
 MirMemLayout mir_c_layout(MirLayouts *layouts, MirTy ty, uint32_t *offsets) {

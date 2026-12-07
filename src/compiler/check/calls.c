@@ -749,7 +749,9 @@ static MsTy finish_call(Body *body, const MsExpr *call, Target *target, const Ms
     }
   }
   MsTy result = record_call(body, call, target, sig, &instance.args, matched);
-  body_set_type(body, call->u.call.callee->id, sig);
+  if (!target->c_fn) { /* a `CFn` callee keeps its own type: lowering tells a C call from a function value by it */
+    body_set_type(body, call->u.call.callee->id, sig);
+  }
   ms_instance_free(&instance);
   ms_ty_list_free(&typed);
   return instantiated ? result : partial;
@@ -919,6 +921,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
       body_target_free(&target);
       return MS_TY_NONE;
     }
+    body_extend_variadic(body, expr, &target);
     body_deny_opaque_build(body, expr, &target);
     body_reject_nullable_method(body, expr, &target);
     const size_t count = ms_ty_param_count(&body->program->types, target.sig);

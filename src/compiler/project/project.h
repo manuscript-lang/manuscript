@@ -63,6 +63,10 @@ const MsStdSource *ms_std_sources(size_t *count);
 /* The bundled file named `name` (without the `@std/` prefix), or false. */
 MS_NODISCARD bool ms_std_source_find(MsSpan name, MsStdSource *out);
 
+/* The file-name suffixes an import tries for this target, in order: `<os>_<arch>`, `<os>`, then `posix` on Linux and macOS.
+ * Fills `suffixes` and returns how many. */
+size_t ms_target_suffixes(const char *suffixes[3]);
+
 /* ---- the module graph ---- */
 
 enum { MS_NO_MODULE = -1 };
@@ -110,6 +114,8 @@ typedef struct MsGraph {
   MsPos manifest_position;
   MsGraphPackage *packages; /* every package reached, however deep */
   size_t package_count;
+  const MsSpan *link_files; /* the manifest's [link] files for this OS: canonical paths, in link order */
+  size_t link_count;
   bool library; /* a manifest without an entry */
 } MsGraph;
 

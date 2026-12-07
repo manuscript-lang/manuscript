@@ -154,7 +154,7 @@ import (
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
 	load_project_files_with_tests from "@project/loader.ms",
-	find_enclosing_manifest from "@project/manifest.ms",
+	find_enclosing_manifest, project_link_files from "@project/manifest.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
 	JsonPos, render from "@tooling/json_document.ms",
@@ -1929,7 +1929,7 @@ fn cmd_build(options BuildOptions) Int {
 			options.file,
 			out_path,
 			level,
-			link_inputs(options.link, options.static),
+			link_inputs(options.file, options.link, options.static),
 		)
 		failed := res.compile_failed
 		if failed != null {
@@ -1948,7 +1948,7 @@ fn cmd_build(options BuildOptions) Int {
 			options.file,
 			out_path,
 			level,
-			link_inputs(options.link, options.static),
+			link_inputs(options.file, options.link, options.static),
 		)
 	}
 
@@ -2157,7 +2157,7 @@ fn cmd_run_inner(options RunFlags) Int {
 			options.file,
 			bin,
 			level,
-			link_inputs(options.link, options.static),
+			link_inputs(options.file, options.link, options.static),
 		)
 		failed := res.compile_failed
 		if failed != null {
@@ -2177,7 +2177,7 @@ fn cmd_run_inner(options RunFlags) Int {
 			options.file,
 			bin,
 			level,
-			link_inputs(options.link, options.static),
+			link_inputs(options.file, options.link, options.static),
 		)
 	}
 
@@ -2293,9 +2293,11 @@ fn static_flag() Flag {
 	)
 }
 
-// The `--link` files, plus the `--static` marker `link_objects` reads to choose musl.
-fn link_inputs(link List[String], static Bool) List[String] {
-	var inputs = link.clone()
+// The project's `[link]` files, then the `--link` files, plus the `--static` marker
+// `link_objects` reads to choose musl.
+fn link_inputs(file String, link List[String], static Bool) List[String] {
+	var inputs = project_link_files(file)
+	inputs.extend(link.clone())
 	if static { inputs.append("--static") }
 	return inputs
 }
@@ -2795,7 +2797,7 @@ fn cmd_test(given TestOptions) Int {
 		options.file,
 		bin,
 		level,
-		link_inputs(options.link, options.static),
+		link_inputs(options.file, options.link, options.static),
 		own: test_own,
 	)
 
@@ -3016,7 +3018,7 @@ fn cmd_bench(options BenchOptions) Int {
 		options.file,
 		bin,
 		level,
-		link_inputs(options.link, options.static),
+		link_inputs(options.file, options.link, options.static),
 		"",
 	)
 	if built.is_error() {

@@ -170,7 +170,7 @@ static int run_plan(MsArena *arena, const TestJob *job, Plan *plan) {
 /* Builds the test executable into `path`. */
 static bool build_tests(MsCheckedInput *checked, const MsInvocation *invocation, MsSpan path, MsSpan *error) {
   const MsLinkRequest request = {.program = &checked->program, .entry = checked->entry,
-                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry),
+                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry), .graph = &checked->graph,
                                  .build_type = invocation->build_type, .output = path,
                                  .link = invocation->link.ptr, .link_count = invocation->link.len,
                                  .static_libc = invocation->static_libc, .temporary = true, .tests = true};

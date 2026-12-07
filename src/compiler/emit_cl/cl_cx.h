@@ -194,6 +194,8 @@ const char *clx_c_name(MsStrBuild *text, MsSpan name);
 
 /* The Cranelift function of runtime function `external`, declared on first use. */
 cl_func clx_extern_func(ClModule *mod, uint32_t external);
+/* The signature a call of `def` states: a call through a `CFn` goes by address, so it cannot name a declaration. */
+cl_sig clx_extern_signature(ClCx *cx, const MirExtern *def);
 /* A runtime function the lowering calls by name: the module's own declaration when it lists one, else `nargs` i64
  * parameters and an i64 result when `has_result`. */
 cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool has_result);

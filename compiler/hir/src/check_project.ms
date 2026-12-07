@@ -50,7 +50,14 @@ import (
 	report_constructor_reuse,
 	report_intrinsic_reuse,
 	report_prelude_reuse from "./resolve_prelude.ms",
-	TY_BOOL, TY_ERROR, TY_INT, TY_STRING, TY_STRUCT_BASE, TY_VOID from "./types.ms",
+	TY_BOOL,
+	TY_ERROR,
+	TY_INT,
+	TY_INT32,
+	TY_STRING,
+	TY_STRUCT_BASE,
+	TY_UINT32,
+	TY_VOID from "./types.ms",
 	AST_NONE,
 	Ast,
 	NK_CONST_DECL,
@@ -1190,7 +1197,10 @@ fn check_project_hir_opts(
 	_r := cx.runtime_fn("msrt_unwinding_resume", [], TY_VOID, here.clone())
 	_s := cx.runtime_fn("msrt_shield_enter", [], TY_VOID, here.clone())
 	_x := cx.runtime_fn("msrt_shield_exit", [], TY_VOID, here.clone())
-	_pn := cx.runtime_fn("msrt_panic", [TY_STRING], TY_VOID, here)
+	_pn := cx.runtime_fn("msrt_panic", [TY_STRING], TY_VOID, here.clone())
+	_cb := cx.runtime_fn("msrt_c_callback_enter", [], TY_VOID, here.clone())
+	_ce := cx.runtime_fn("msrt_c_errno", [], TY_INT32, here.clone())
+	_cl := cx.runtime_fn("msrt_c_last_error", [], TY_UINT32, here)
 	var bodies = List[UInt32]()
 
 	for mod in graph.modules {

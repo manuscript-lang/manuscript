@@ -163,15 +163,22 @@ fn layout_into(m MirModule, ty UInt32, var out CLayout) CLayout {
 
 		// Lay the field out at 0 to learn its alignment, then move its leaves.
 		inner := layout_into(m, field_ty, out)
-		size = align_up(size, inner.align)
+		if not st.c_packed {
+			size = align_up(size, inner.align)
+		}
 		for at in first..out.offsets.length() {
 			out.offsets[at] += size
 		}
 		size += inner.size
-		if inner.align > align { align = inner.align }
+		if not st.c_packed and inner.align > align { align = inner.align }
 	}
 
-	return CLayout(align_up(size, align), align, [], [])
+	return CLayout(
+		if st.c_packed { size } else { align_up(size, align) },
+		align,
+		[],
+		[],
+	)
 }
 
 // The C layout of `ty`: each field at its natural alignment in declaration order, a
@@ -358,6 +365,8 @@ fn take_plain(ty UInt32, var regs Regs) Bool {
 // Whether a call of `f` passes or returns a C struct by value under the C ABI: only
 // then does it take the path `c_classify` describes.
 export fn c_sig_needed(m MirModule, f MirFunc) Bool {
+	// A call through a `CFn[F]` has no symbol to declare: it states its signature.
+	if f.c_indirect { return true }
 	if not f.c_abi { return false }
 	if is_c_struct(m, f.ret_type) or is_nullable_word_struct(m, f.ret_type) { return true }
 

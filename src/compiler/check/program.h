@@ -193,7 +193,8 @@ static inline bool ms_check_is_user_module(const MsCheckProgram *program, uint32
 /* Whether `decl` declares a C struct: an `extern type` with fields. It is a record whose fields C lays out in
  * declaration order, and it crosses an `extern fn` by value; an `extern type` without fields is an opaque C type. */
 static inline bool ms_check_decl_is_c_struct(const MsDecl *decl) {
-  return decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.external && decl->u.type.fields.len != 0;
+  return decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.external &&
+         (decl->u.type.fields.len != 0 || decl->u.type.is_union);
 }
 
 void ms_check_program_init(MsCheckProgram *program, MsNames *names);
@@ -242,6 +243,9 @@ void ms_check_report_type_param(MsCheckProgram *program, uint32_t module, const 
 
 /* Resolves the bounds and defaults of the module's type variables, then the signatures of its types and
  * functions into checked types. Unknown type names are reported for the program's own modules. */
+/* Resolves the aliases `module` declares. Run it for every module before any module's signatures: a signature may name an
+ * alias another module declares, whose target must be known by then. */
+void ms_check_aliases(MsCheckProgram *program, uint32_t module);
 void ms_check_signatures(MsCheckProgram *program, uint32_t module);
 
 /* Loads every bundled standard module the program's modules import, transitively, as further modules. */

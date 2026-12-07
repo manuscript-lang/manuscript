@@ -172,7 +172,12 @@ export fn register_project_structs(
 				extern_type_has_fields := (
 					tag == NK_TYPE_DECL
 					and ast.is_extern_decl(decl)
-					and ast.extra[ast.rhs(decl).to_int() + 1] > 0
+					and (
+						ast.extra[
+							ast.rhs(decl).to_int() + 1
+						] > 0
+						or ast.is_union_decl(decl)
+					)
 				)
 				is_opaque_extern := (
 					tag == NK_EXTERN_TYPE
@@ -182,6 +187,19 @@ export fn register_project_structs(
 						and not extern_type_has_fields
 					)
 				)
+
+				if (
+					ast.is_union_decl(decl)
+					and ast.extra[ast.rhs(decl).to_int() + 1] == 0
+				) {
+					sp := extern_decl_span(graph.modules[mi].source, ast.span(decl))
+					cx.report(
+						sp,
+						"MS3000",
+						f"extern union {sname} must have at least one field",
+					)
+				}
+
 				cx.hir.structs.append(
 					HirStruct(
 						sid,
@@ -193,12 +211,15 @@ export fn register_project_structs(
 							sname
 						),
 						is_opaque: ast.is_opaque(decl),
+						// `CMemory[T]` of @std/c.ms: its bodiless operations are the compiler's.
+						is_c_memory: sname == "CMemory"
+						and is_c_module(graph, mi),
+						// `CFn[F]` of @std/c.ms: a C function pointer.
+						is_c_fn: sname == "CFn" and is_c_module(graph, mi),
 						// An `extern type` with fields is a C struct.
 						is_c_struct: extern_type_has_fields,
-						is_c_memory: sname == "CMemory" and is_c_module(
-							graph,
-							mi,
-						),
+						is_c_packed: ast.is_packed_decl(decl),
+						is_c_union: ast.is_union_decl(decl),
 					)
 				)
 

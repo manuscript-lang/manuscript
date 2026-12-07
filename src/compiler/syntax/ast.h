@@ -309,11 +309,13 @@ typedef struct MsBodyRange {
 
 typedef struct MsFunc {
   MsName name;
+  MsSpan link_name; /* optional C link symbol from `extern fn ... from "sym"` */
   MsTypeParams type_params;
   MsParams params;
   MsTypeRef *result;
   MsStmts body;
   bool external;
+  bool variadic; /* `extern fn f(a CInt, ...)`: a C variadic function; calls add arguments after the parameters */
   bool bodiless; /* declared with the body `...`: the runtime provides it */
   bool deferred; /* the body is set aside until a call reaches it (check/lazy_std.c): not a bodiless function */
   MsBodyRange lazy; /* when `end` is nonzero, the unparsed body of a deferred function */
@@ -377,7 +379,7 @@ typedef struct MsDecl {
       MsName name;
       MsTypeParams type_params;
       MsParams fields;
-      bool external, opaque;
+      bool external, opaque, packed, is_union;
     } type;
     struct {
       MsName name;

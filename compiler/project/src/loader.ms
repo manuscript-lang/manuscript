@@ -1,4 +1,5 @@
 // ms: allow_effect std.env.read
+// ms: allow_effect std.system.read
 // ms: allow_effect std.fs.read
 
 // Parallel project & module graph loader.
@@ -17,7 +18,7 @@ import (
 	embed_module_path, generate_embed_module from "./embed.ms",
 	Manifest, find_enclosing_manifest, load_manifest from "./manifest.ms",
 	read_manifest from "./package_manifest.ms",
-	find_stdlib_root, resolve_stdlib_import from "./stdlib.ms",
+	find_stdlib_root, resolve_stdlib_import, target_file from "./stdlib.ms",
 	native_intrinsic_modules from "@natives/native_sigs.ms",
 	Ast, NK_IMPORT_DECL, NK_MEMBER, ast_new from "@syntax/ast.ms",
 	AstHeader, decode_ast_header, decode_ast_verified from "@syntax/ast_codec.ms",
@@ -516,7 +517,9 @@ fn resolve_import_spec(
 	}
 
 	if spec.starts_with("./") or spec.starts_with("../") {
-		return existing_canon(normalize(join([dirname(from_path), spec.clone()])))
+		return existing_canon(
+			target_file(normalize(join([dirname(from_path), spec.clone()])))
+		)
 	}
 	if not spec.starts_with("@") { return null }
 
@@ -553,7 +556,7 @@ fn resolve_import_spec(
 		dep_target := m.deps.get(spec)
 		if dep_target == null { return null }
 
-		return existing_canon(dep_target)
+		return existing_canon(target_file(dep_target.clone()))
 	}
 
 	dep_root := m.deps.get(spec.slice(0, slash))
@@ -562,10 +565,12 @@ fn resolve_import_spec(
 	rest := spec.slice(slash + 1, spec.length())
 	dm := manifest_for_file(join([dep_root.clone(), "ms.toml"]), state)
 	dep_src := dep_source_dir(dm)
-	in_src := existing_canon(normalize(join([dep_root.clone(), dep_src, rest.clone()])))
+	in_src := existing_canon(
+		target_file(normalize(join([dep_root.clone(), dep_src, rest.clone()])))
+	)
 	if in_src != null { return in_src }
 
-	return existing_canon(normalize(join([dep_root.clone(), rest])))
+	return existing_canon(target_file(normalize(join([dep_root.clone(), rest]))))
 }
 
 fn dep_source_dir(dm Manifest?) String {

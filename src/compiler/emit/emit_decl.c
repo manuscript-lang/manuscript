@@ -45,26 +45,10 @@ static const char *leaf_register_type(EmitCx *cx, const MirExtern *def, MirLeaf 
   return leaf == MIR_LEAF_F32 && emit_extern_is_c(cx, def) ? "float" : emit_leaf_type(leaf);
 }
 
-/* One `declare` for the runtime function `def`, in the signature `call_runtime` calls it with. A function that
- * never returns says so, so the code after a call of it is unreachable. */
-static void declare_extern(EmitCx *cx, const MirExtern *def) {
-  if (emit_c_declare(cx, def)) {
-    return;
-  }
-  MsStrBuild *out = cx->out;
-  MsSpan result = emit_leaves(cx, def->ret);
-  bool direct = emit_rt_direct(cx, def->ret);
-  const bool option = emit_rt_scalar_option(cx, def->ret);
-  const char *type = option ? "i8"
-                            : (direct && result.len == 1
-                                   ? (def->c_abi ? emit_leaf_kind(result.ptr[0])->mem
-                                                 : leaf_register_type(cx, def, result.ptr[0]))
-                                   : "void");
-  ms_strbuild_printf(out, "declare %s ", type);
-  emit_symbol(out, ms_names_span(&cx->module->names, def->name));
-  ms_strbuild_append_byte(out, '(');
+/* Appends the LLVM types of the first `count` parameters of runtime function `def`, comma separated; true when none. */
+bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, MsStrBuild *out) {
   bool first = true;
-  for (uint32_t param = 0; param < def->nparams; param++) {
+  for (uint32_t param = 0; param < count; param++) {
     MirTy param_type = def->params[param].ty;
     if (param_type == MIR_PTR || !emit_rt_direct(cx, param_type)) {
       ms_strbuild_printf(out, "%sptr", first ? "" : ", ");
@@ -82,8 +66,37 @@ static void declare_extern(EmitCx *cx, const MirExtern *def) {
       first = false;
     }
   }
+  return first;
+}
+
+/* One `declare` for the runtime function `def`, in the signature `call_runtime` calls it with. A function that
+ * never returns says so, so the code after a call of it is unreachable. */
+static void declare_extern(EmitCx *cx, const MirExtern *def) {
+  if (def->indirect) { /* a call through a `CFn` has no symbol: it calls an address */
+    return;
+  }
+  if (emit_c_declare(cx, def)) {
+    return;
+  }
+  MsStrBuild *out = cx->out;
+  MsSpan result = emit_leaves(cx, def->ret);
+  bool direct = emit_rt_direct(cx, def->ret);
+  const bool option = emit_rt_scalar_option(cx, def->ret);
+  const char *type = option ? "i8"
+                            : (direct && result.len == 1
+                                   ? (def->c_abi ? emit_leaf_kind(result.ptr[0])->mem
+                                                 : leaf_register_type(cx, def, result.ptr[0]))
+                                   : "void");
+  ms_strbuild_printf(out, "declare %s ", type);
+  emit_symbol(out, ms_names_span(&cx->module->names, def->name));
+  ms_strbuild_append_byte(out, '(');
+  const uint32_t declared = def->variadic ? def->nfixed : def->nparams;
+  bool first = emit_extern_param_types(cx, def, declared, out);
   if (!direct || option) {
     ms_strbuild_printf(out, "%sptr", first ? "" : ", ");
+  }
+  if (def->variadic) {
+    ms_strbuild_printf(out, "%s...", first ? "" : ", ");
   }
   ms_strbuild_printf(out, ")%s\n", def->noreturn ? " noreturn" : "");
 }

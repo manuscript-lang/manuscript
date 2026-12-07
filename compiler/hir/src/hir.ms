@@ -128,7 +128,7 @@ export HK_IFACE_CALL UInt8 := 125  // a=iface_expr, b=extra_idx -> [method_idx, 
 export HK_FLOAT_LIT UInt8 := 126  // a=str_id, b=0 (ty=TY_FLOAT64|TY_FLOAT32)
 export HK_FLOAT_TO_STR UInt8 := 127  // a=float_expr, b=0 (ty=TY_STRING)
 export HK_CLOSURE UInt8 := 128  // a=lifted_fn_id, b=env_expr_or_none (ty=TY_FN_BASE+idx)
-export HK_INDIRECT_CALL UInt8 := 129  // a=callee_expr, b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
+export HK_INDIRECT_CALL UInt8 := 129  // a=callee_expr (a function value, or a `CFn` pointer called through the C ABI), b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
 export HK_FN_VALUE UInt8 := 131  // a=target_fn_id, b=0: a plain function used as a value (ty=TY_FN_BASE+idx)
 export HK_MAP_UPDATE UInt8 := 132  // a=map_ptr_expr, b=extra_idx -> [key_expr, initial_expr, change_fn_expr] (ty=TY_VOID)
 export HK_STR_SCALAR_TEXT UInt8 := 134  // a=str, b=byte_offset (ty=TY_STRING): the scalar that starts at the offset, as a string
@@ -179,11 +179,13 @@ export type HirStruct {
 	is_foreign Bool = false
 	// A `Ptr[T]` of @std/c.ms: an address, which copies like a number.
 	is_c_ptr Bool = false
+	// `CMemory[T]` of @std/c.ms: a C buffer whose bodiless operations are the compiler's.
+	is_c_memory Bool = false
+	// `CFn[F]` of @std/c.ms: a C function pointer, called through the C ABI.
+	is_c_fn Bool = false
 	// An `extern type` with fields: a C struct, laid out as C lays out its fields, that
 	// crosses an `extern fn` by value.
-	is_c_struct Bool = false
-	// `CMemory[T]` of @std/c.ms, whose `pointer` is the compiler's own operation.
-	is_c_memory Bool = false
+	is_c_struct, is_c_packed, is_c_union Bool = false
 	// Fixed-size C inline array `[N]T` (`c_array_len > 0`).
 	c_array_len, c_array_elem UInt32 = 0
 	iface_methods List[UInt32] = []
@@ -284,6 +286,11 @@ export type HirFunc {
 	// True for `extern fn` declarations that use the platform C ABI (user externs
 	// and `@std/c.ms` externs like `calloc`/`free`).
 	is_c_abi Bool = false
+	// A C variadic `extern fn f(a CInt, ...)`. Each call is typed as an instance of it
+	// (`variadic_fixed` >= 0) whose parameters are the declared ones then one per extra
+	// argument; every instance links to the same C symbol.
+	is_variadic Bool = false
+	variadic_fixed Int = -1
 	// By parameter: true when the generic template's declared type mentions a type
 	// parameter.
 	param_has_typevar List[Bool] = []
