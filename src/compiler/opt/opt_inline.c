@@ -49,29 +49,21 @@ static bool il_call_target(const MirInst *inst, uint32_t *callee) {
 OptInlineGraph opt_inline_direct_graph(MsArena *arena, const MirModule *m) {
   OptInlineGraph g = {.n = (uint32_t)m->funcs.len};
   g.off = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)g.n + 1);
-  for (uint32_t pass = 0; pass < 2; pass++) {
-    uint32_t total = 0;
-    for (uint32_t fi = 0; fi < g.n; fi++) {
-      const uint32_t row = total;
-      const MirFunc *f = &m->funcs.ptr[fi];
-      for (uint32_t b = 0; b < f->blocks.len; b++) {
-        for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-          uint32_t callee = 0;
-          if (il_call_target(&f->blocks.ptr[b].insts.ptr[i], &callee)) {
-            if (pass == 1) {
-              g.to[total] = callee;
-            }
-            total++;
-          }
+  uint32_t total = 0;
+  uint32_t cap = 0;
+  for (uint32_t fi = 0; fi < g.n; fi++) {
+    g.off[fi] = total;
+    const MirFunc *f = &m->funcs.ptr[fi];
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+        uint32_t callee = 0;
+        if (il_call_target(&f->blocks.ptr[b].insts.ptr[i], &callee)) {
+          OPT_PUSH(arena, g.to, total, cap, uint32_t, callee);
         }
       }
-      g.off[fi] = row;
-    }
-    g.off[g.n] = total;
-    if (pass == 0) {
-      g.to = MS_ARENA_NEW_ARRAY(arena, uint32_t, total);
     }
   }
+  g.off[g.n] = total;
   return g;
 }
 
