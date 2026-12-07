@@ -100,7 +100,7 @@ static bool emit_cranelift_cgus(MirModule *module, const MirData *data, const Mi
     }
   }
 
-  const ClOptions cl = {.export_all = true, .places = true, .tables = &kept->tables};
+  const ClOptions cl = {.export_all = true, .places = true, .wide_leaves = options->wide_leaves, .tables = &kept->tables};
   MsCache *cache = options->cache;
   const bool use_cache = cache != NULL && cache->mode != MS_CACHE_OFF;
   const MsSpan triple = emit_host_triple();

@@ -317,6 +317,7 @@ static bool emit_cl_unit(const MirModule *module, const MirData *data, const Mir
   cl_fn *fb = cl_fn_new(mod.cl);
   cx.fb = fb;
   cx.places = options->places;
+  cx.wide_leaves = options->wide_leaves;
   for (uint32_t li = 0; li < nfuncs; li++) {
     const uint32_t gfi = cgu != NULL ? cgu->funcs[li] : li;
     cx.func = &module->funcs.ptr[gfi];

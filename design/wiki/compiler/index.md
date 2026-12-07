@@ -47,6 +47,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [LLVM facts need pointer provenance, and TBAA stays coarse](llvm-facts-need-pointer-provenance-and-tbaa-stays-coarse.md): TBAA classes and vectorization constraints.
 - [Debug frames are allocas plus one spill per cross-block value](debug-frames-are-allocas-plus-one-spill-per-cross-block-value.md): slot sharing, wide cells, stack stubs, and in-place `var` cells.
 - [A `var` that hands on its payload needs a slot; an `if` over borrowed parameters views](a-var-that-hands-on-its-payload-or-an-arm-needs-a-slot-or-a-view.md): two ownership fixes and one open double close.
+- [Cranelift keeps wide values in stack cells](cranelift-keeps-wide-values-in-stack-cells.md): bulk copies instead of a load and store per leaf; 22 s to 14 s on the ms1 Debug build.
 - [There are no function-size tiers in the emitter](there-are-no-function-size-tiers-in-the-emitter.md): compile large functions normally; diagnose slow passes with `-time-passes`.
 - [A call not declared fresh pins its argument slots](a-call-not-declared-fresh-pins-its-argument-slots.md): pinning prevents clobbering inline-string views.
 - [Backends lower; the stack-depth protocol and layouts live in MIR](backends-only-lower-language-logic-lives-in-mir.md): `mir_depth.c` and shared layouts.

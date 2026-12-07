@@ -217,9 +217,7 @@ static void conversion_inst(ClCx *cx, const MirInst *inst) {
     clx_set(cx, inst->res, 0, round_to_float32(cx, clx_arg(cx, inst, 0)));
     return;
   }
-  for (uint32_t leaf = 0; leaf < out.len; leaf++) {
-    clx_copy_leaf(cx, inst->res, leaf, inst->args[0], leaf);
-  }
+  clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)out.len);
 }
 
 bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
@@ -251,10 +249,7 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     conversion_inst(cx, inst);
     return true;
   case MOP_Undef: {
-    const MsSpan leaves = clx_value_leaves(cx, inst->res);
-    for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-      clx_zero_leaf(cx, inst->res, leaf, (MirLeaf)leaves.ptr[leaf]);
-    }
+    clx_zero_run(cx, inst->res, 0, (uint32_t)clx_value_leaves(cx, inst->res).len);
     return true;
   }
   case MOP_VoidConst:

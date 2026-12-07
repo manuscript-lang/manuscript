@@ -45,11 +45,9 @@ ms_library(ms_values runtime/core
 # The process entry: msrt_start, the arguments, the exit and stop hooks.
 ms_library(ms_entry runtime/entry
   SOURCES
-    args.c profile.c start.c stop_hooks.c test_support.c
+    args.c start.c stop_hooks.c test_support.c
   LINK ms_abi ms_base ms_sys ms_io ms_core uv)
 
-ms_executable(profile_unit runtime/entry SOURCES profile_unit.c LINK ms_entry)
-add_test(NAME entry_profile COMMAND profile_unit)
 
 # Natives of the standard library modules, built on base and the vendored libraries.
 ms_library(ms_std_text runtime/std

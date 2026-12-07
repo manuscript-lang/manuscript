@@ -15,6 +15,11 @@ static void add_block_params(ClCx *cx, uint32_t block) {
   const MirBlockData *data = &cx->func->blocks.ptr[block];
   for (uint32_t index = 0; index < data->params.len; index++) {
     const MirValue param = data->params.ptr[index].value;
+    if (clx_is_wide(cx, param)) { /* the address of the argument's cell, copied in when the block starts */
+      cx->cells[param].incoming = cl_block_param_add(cx->fb, cx->blocks[block], CL_I64);
+      cx->cells[param].has_incoming = true;
+      continue;
+    }
     MsSpan leaves = clx_value_leaves(cx, param);
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
       clx_set(cx, param, leaf, cl_block_param_add(cx->fb, cx->blocks[block], clx_reg_type(leaves.ptr[leaf])));
@@ -22,18 +27,46 @@ static void add_block_params(ClCx *cx, uint32_t block) {
   }
 }
 
-/* Every leaf of every argument of an edge, in order. Returns a count; `*out` is the array (free with ms_free). */
+/* The Cranelift values an argument of an edge is passed as: its leaves, or for a value in a cell the address of the
+ * cell. An argument that is a parameter of the target itself is copied first: the target copies its parameters in one
+ * after another, and an earlier one would overwrite the cell a later one is read from. */
+static uint32_t arg_words(ClCx *cx, MirValue arg) {
+  return clx_is_wide(cx, arg) ? 1 : (uint32_t)clx_value_leaves(cx, arg).len;
+}
+
+static bool is_param_of(const ClCx *cx, uint32_t block, MirValue value) {
+  const MirBlockData *data = &cx->func->blocks.ptr[block];
+  for (uint32_t index = 0; index < data->params.len; index++) {
+    if (data->params.ptr[index].value == value) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Every word of every argument of an edge, in order. Returns a count; `*out` is the array (free with ms_free). */
 static uint32_t edge_values(ClCx *cx, const MirTarget *target, cl_val **out) {
   uint32_t count = 0;
   for (uint32_t arg = 0; arg < target->nargs; arg++) {
-    count += (uint32_t)clx_value_leaves(cx, target->args[arg]).len;
+    count += arg_words(cx, target->args[arg]);
   }
   cl_val *values = ms_alloc((count + 1) * sizeof(cl_val));
   uint32_t at = 0;
   for (uint32_t arg = 0; arg < target->nargs; arg++) {
-    const uint32_t leaves = (uint32_t)clx_value_leaves(cx, target->args[arg]).len;
+    const MirValue value = target->args[arg];
+    if (clx_is_wide(cx, value)) {
+      cl_val address = clx_cell(cx, value);
+      if (is_param_of(cx, target->block, value)) {
+        const cl_val copy = clx_edge_temp(cx, cx->cells[value].bytes);
+        cl_copy(cx->fb, copy, address, cx->cells[value].bytes);
+        address = copy;
+      }
+      values[at++] = address;
+      continue;
+    }
+    const uint32_t leaves = (uint32_t)clx_value_leaves(cx, value).len;
     for (uint32_t leaf = 0; leaf < leaves; leaf++) {
-      values[at++] = clx_get(cx, target->args[arg], leaf);
+      values[at++] = clx_get(cx, value, leaf);
     }
   }
   *out = values;
@@ -68,7 +101,7 @@ static bool lower_return(ClCx *cx, MirValue value) {
 static cl_block switch_edge(ClCx *cx, const MirTarget *target) {
   uint32_t leaves = 0;
   for (uint32_t arg = 0; arg < target->nargs; arg++) {
-    leaves += (uint32_t)clx_value_leaves(cx, target->args[arg]).len;
+    leaves += arg_words(cx, target->args[arg]);
   }
   if (leaves == 0) {
     return cx->blocks[target->block];
@@ -103,6 +136,7 @@ static bool lower_fault_term(ClCx *cx, const MirTerm *term) {
 
 static bool lower_terminator(ClCx *cx, const MirTerm *term) {
   cl_fn *f = cx->fb;
+  cx->temps_used = 0;
   switch ((MirTermKind)term->kind) {
   case MT_BR:
     jump_to(cx, &term->a);
@@ -224,6 +258,15 @@ static bool lower_block(ClCx *cx, uint32_t block, uint32_t body) {
   const MirBlockData *data = &cx->func->blocks.ptr[block];
   cx->cur = cx->blocks[block];
   cl_enter(cx->fb, cx->cur);
+  if (cx->cells != NULL) {
+    clx_cells_release_all(cx);
+  }
+  for (uint32_t param = 0; param < data->params.len && block != 0; param++) {
+    const MirValue value = data->params.ptr[param].value;
+    if (clx_is_wide(cx, value)) {
+      cl_copy(cx->fb, clx_cell(cx, value), cx->cells[value].incoming, cx->cells[value].bytes);
+    }
+  }
   for (uint32_t index = 0; index < data->insts.len; index++) {
     const MirInst *inst = &data->insts.ptr[index];
     cx->cur_block = block;
@@ -231,8 +274,14 @@ static bool lower_block(ClCx *cx, uint32_t block, uint32_t body) {
     if (cx->places) {
       set_place(cx, inst->loc, body);
     }
+    if (cx->cells != NULL && inst->res != MIR_NONE && cx->cells[inst->res].local) {
+      clx_cell_define(cx, inst->res);
+    }
     if (!lower_instruction(cx, inst)) {
       return false;
+    }
+    if (cx->cells != NULL) {
+      clx_cells_release(cx, inst, index);
     }
   }
   cx->cur_block = block;
@@ -320,7 +369,12 @@ static void enter_function(ClCx *cx) {
   for (uint32_t param = 0; param < func->nparams; param++) {
     const MirValue value = func->blocks.ptr[0].params.ptr[param].value;
     if (clx_is_indirect(cx, func->params[param].ty)) {
-      clx_leaves_at(cx, value, cl_block_param(cx->fb, entry, at++), true);
+      const cl_val address = cl_block_param(cx->fb, entry, at++);
+      if (clx_is_wide(cx, value)) {
+        clx_cell_is(cx, value, address); /* the caller's copy is the cell */
+      } else {
+        clx_leaves_at(cx, value, address, true);
+      }
       continue;
     }
     const uint32_t leaves = (uint32_t)clx_value_leaves(cx, value).len;
@@ -371,6 +425,7 @@ bool clx_lower_function(ClCx *cx) {
     total += (uint32_t)clx_value_leaves(cx, value).len;
   }
   cx->first = first;
+  clx_plan_cells(cx);
   cx->regs = ms_alloc_zeroed((total + 1) * sizeof(cl_val));
   const uint32_t nblocks = (uint32_t)func->blocks.len;
   cx->blocks = ms_alloc_zeroed((nblocks + 1) * sizeof(cl_block));
@@ -408,6 +463,7 @@ bool clx_lower_function(ClCx *cx) {
   ms_arena_free(&scratch);
   cx->framed = cx->borrowed = NULL;
   ms_free(order);
+  clx_free_cells(cx);
   ms_free(cx->blocks);
   ms_free(cx->regs);
   ms_free(first);

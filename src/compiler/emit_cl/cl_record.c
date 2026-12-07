@@ -30,9 +30,8 @@ static void record_new(ClCx *cx, const MirInst *inst) {
   uint32_t at = 0;
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
     const uint32_t count = (uint32_t)clx_value_leaves(cx, inst->args[arg]).len;
-    for (uint32_t leaf = 0; leaf < count; leaf++) {
-      clx_copy_leaf(cx, inst->res, at++, inst->args[arg], leaf);
-    }
+    clx_copy_run(cx, inst->res, at, inst->args[arg], 0, count);
+    at += count;
   }
 }
 
@@ -40,9 +39,7 @@ static void record_get(ClCx *cx, const MirInst *inst) {
   uint32_t start = 0;
   uint32_t count = 0;
   field_span(cx, clx_value_type(cx, inst->args[0]), inst->imm.b, &start, &count);
-  for (uint32_t leaf = 0; leaf < count; leaf++) {
-    clx_copy_leaf(cx, inst->res, leaf, inst->args[0], start + leaf);
-  }
+  clx_copy_run(cx, inst->res, 0, inst->args[0], start, count);
 }
 
 static void record_set(ClCx *cx, const MirInst *inst) {
@@ -50,13 +47,9 @@ static void record_set(ClCx *cx, const MirInst *inst) {
   uint32_t start = 0;
   uint32_t count = 0;
   field_span(cx, clx_value_type(cx, inst->args[0]), inst->imm.b, &start, &count);
-  for (uint32_t leaf = 0; leaf < total; leaf++) {
-    if (leaf >= start && leaf < start + count) {
-      clx_copy_leaf(cx, inst->res, leaf, inst->args[1], leaf - start);
-    } else {
-      clx_copy_leaf(cx, inst->res, leaf, inst->args[0], leaf);
-    }
-  }
+  clx_copy_run(cx, inst->res, 0, inst->args[0], 0, start);
+  clx_copy_run(cx, inst->res, start, inst->args[1], 0, count);
+  clx_copy_run(cx, inst->res, start + count, inst->args[0], start + count, total - start - count);
 }
 
 /* ---- records behind a pointer ---- */

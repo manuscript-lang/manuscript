@@ -129,6 +129,13 @@ jobs:
           build
           MS_CACHE=verify build
           git checkout -- $F
+      # The build time of the self-hosted compiler's source with this compiler, cold and after one changed file, Debug and
+      # Release (about 3 minutes): too slow for a pull request. The table goes to the job summary so a regression shows in
+      # the history of main; results worth keeping are committed under bench/perf/compile-time/. Linux amd64, main only.
+      - if: ${{ !cancelled() && env.PR != 'true' && matrix.os == 'linux' && matrix.arch == 'amd64' }}
+        run: |
+          .artifacts/build/ci/src/cli/ms run bench/perf/tools/ms1_build.ms -- "$PWD/.artifacts/build/ci/src/cli/ms" 1 | tee -a "$GITHUB_STEP_SUMMARY"
+          git checkout -- tools/ms1
       # ms1 builds ms2 and ms2 builds ms3, byte-identical, for the LLVM (Release) and Cranelift (Debug) backends, on every
       # platform the build job runs on main (about 10 minutes).
       - if: ${{ !cancelled() && env.PR != 'true' }}

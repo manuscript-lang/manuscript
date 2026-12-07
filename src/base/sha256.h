@@ -20,4 +20,8 @@ MS_NONNULL void ms_sha256_finish_hex(MsSha256 *ctx, uint8_t out[MS_SHA256_HEX_LE
 /* Writes the 64 hexadecimal digits of the digest of `data` to `out`, with no terminator. */
 MS_NONNULL void ms_sha256_hex(MsSpan data, uint8_t out[MS_SHA256_HEX_LEN]);
 
+/* Forces the portable rounds (true) or lets the processor's SHA-256 instructions be used again (false): for the unit
+ * test, which checks both give the same digest. */
+void ms_sha256_set_portable(bool portable);
+
 #endif
