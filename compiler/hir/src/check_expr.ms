@@ -5876,7 +5876,7 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 				"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
 			)
 			ity = TY_ERROR
-		} else {
+		} else if all_results_empty_literal(ast, rhs_ast) {
 			report_empty_literal_results(cx, ast, rhs_ast)
 		}
 
@@ -8943,6 +8943,17 @@ fn check_type_apply_call(
 			false,
 		)
 		args := res.args
+		if fn_info.c_op != C_OP_NONE {
+			check_c_fn_call(
+				cx,
+				fn_info.c_op,
+				node,
+				fn_info.c_type_arg,
+				args,
+				span.clone(),
+			)
+		}
+
 		hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 		for a in args {
 			_p := cx.hir.push_extra(a)
@@ -11131,6 +11142,46 @@ fn mutable_index_elem_ty(cx Checker, ast Ast, expr UInt32) UInt32 {
 // An empty list or map that is a result of the `match` or `if` an unannotated binding
 // starts from has no type of its own: `xs := match n { 0 => [] ... }` needs an
 // annotation as much as `xs := []` does.
+// Whether every value `expr` can produce is an empty list or map literal, so nothing
+// in it fixes the element type (`if c { [] } else { [] }`). A branch with a typed
+// value gives the empty one its type.
+fn all_results_empty_literal(ast Ast, expr UInt32) Bool {
+	tag := ast.tag(expr)
+	if tag == NK_LIST_LIT or tag == NK_MAP_LIT { return ast.rhs(
+		expr
+	) == 0 }
+	if tag == NK_EXPR_STMT { return all_results_empty_literal(ast, ast.lhs(expr)) }
+
+	if tag == NK_IF {
+		ex := ast.rhs(expr).to_int()
+		return (
+			all_results_empty_literal(ast, ast.extra[ex])
+			and all_results_empty_literal(ast, ast.extra[ex + 1])
+		)
+	}
+
+	if tag == NK_BLOCK {
+		cnt := ast.rhs(expr).to_int()
+		if cnt == 0 { return false }
+
+		return all_results_empty_literal(
+			ast,
+			ast.extra[ast.lhs(expr).to_int() + cnt - 1],
+		)
+	}
+
+	if tag != NK_MATCH { return false }
+
+	ex := ast.rhs(expr).to_int()
+	arm_count := ast.extra[ex].to_int()
+	for ai in 0..arm_count {
+		if not all_results_empty_literal(ast, ast.extra[ex + 1 + ai * 2 + 1]) {
+			return false
+		}
+	}
+	return arm_count > 0
+}
+
 fn report_empty_literal_results(var cx Checker, ast Ast, expr UInt32) Void {
 	tag := ast.tag(expr)
 
