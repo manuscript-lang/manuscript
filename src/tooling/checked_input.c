@@ -145,23 +145,18 @@ uint32_t ms_entry_module(const MsCheckProgram *program, const MsGraph *graph) {
   return program->user_modules > 0 ? program->user_modules - 1 : 0;
 }
 
-bool ms_checked_input_load(MsArena *arena, MsCheckedInput *checked, MsSpan filename, MsInputTarget target) {
-  const MsLoadOptions none = {0};
-  return ms_checked_input_load_with(arena, checked, filename, target, &none);
-}
-
-bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan filename, MsInputTarget target,
-                                const MsLoadOptions *extra) {
+bool ms_checked_input_load_graph(MsArena *arena, MsCheckedInput *checked, MsSpan filename, MsInputTarget target,
+                                 const MsLoadOptions *extra) {
   const bool report = ms_build_times_enabled();
-  int64_t total_mark = ms_clock_ns();
-  int64_t mark = total_mark;
+  checked->load_start_ns = ms_clock_ns();
+  int64_t mark = checked->load_start_ns;
   const struct MsStdCache *cache = checked->all_std ? NULL : checked->std_cache;
   if (cache != NULL) {
     ms_names_init_over(&checked->names, ms_std_cache_names(cache));
   } else {
     ms_names_init(&checked->names);
   }
-  MsLoadOptions load = *extra;
+  MsLoadOptions load = extra != NULL ? *extra : (MsLoadOptions){0};
   load.tests = load.tests || target == MS_INPUT_TESTS;
   ms_project_load(arena, &checked->names, filename, &load, &checked->graph);
   ms_build_time_step(report, "  load", &mark);
@@ -171,17 +166,28 @@ bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan 
     return false;
   }
   finding_add_graph(graph, &checked->findings);
-  if (checked->findings.len > 0 && !(extra->recover && graph->count > 0)) {
+  if (checked->findings.len > 0 && !(load.recover && graph->count > 0)) {
     return false;
   }
+  return true;
+}
+
+bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsInputTarget target,
+                                   const MsLoadOptions *extra) {
+  const bool report = ms_build_times_enabled();
+  int64_t total_mark = checked->load_start_ns;
+  int64_t mark = ms_clock_ns();
+  const struct MsStdCache *cache = checked->all_std ? NULL : checked->std_cache;
+  const MsGraph *graph = &checked->graph;
+  const bool recover = extra != NULL && extra->recover;
   MsCache mod_cache;
-  open_mod_cache(graph, checked->all_std || extra->recover, &mod_cache);
+  open_mod_cache(graph, checked->all_std || recover, &mod_cache);
   const MsCheckOptions check_options = {
       .lazy_std = !checked->all_std && !checked->eager_std,
       .all_std = checked->all_std,
       .cache = cache,
       .mod_cache = mod_cache.mode != MS_CACHE_OFF ? &mod_cache : NULL,
-      .no_mod_cache = checked->all_std || extra->recover,
+      .no_mod_cache = checked->all_std || recover,
   };
   ms_check_graph_with(&checked->program, &checked->names, graph, &check_options);
   ms_cache_close(&mod_cache);
@@ -196,6 +202,17 @@ bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan 
     ms_require_main(arena, &checked->program, checked->entry, false, &checked->findings);
   }
   return checked->findings.len == 0;
+}
+
+bool ms_checked_input_load(MsArena *arena, MsCheckedInput *checked, MsSpan filename, MsInputTarget target) {
+  const MsLoadOptions none = {0};
+  return ms_checked_input_load_with(arena, checked, filename, target, &none);
+}
+
+bool ms_checked_input_load_with(MsArena *arena, MsCheckedInput *checked, MsSpan filename, MsInputTarget target,
+                                const MsLoadOptions *extra) {
+  return ms_checked_input_load_graph(arena, checked, filename, target, extra) &&
+         ms_checked_input_finish_check(arena, checked, target, extra);
 }
 
 void ms_checked_input_test_names(MsArena *arena, const MsCheckedInput *checked, bool benches, MsSpanList *names) {

@@ -712,3 +712,97 @@ void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_path, MsSpan triple,
   ms_free(h.iface_local);
   finish_key(&ctx, out_key);
 }
+
+void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_CACHE_KEY_LEN]) {
+  CachedBinaryId *slot = opts->is_cranelift ? &cl_id_cache : &llvm_id_cache;
+  MsSha256 ctx;
+  ms_sha256_init(&ctx);
+  hash_text(&ctx, "ms-c-link-manifest-v1");
+  hash_span(&ctx, opts->compiler_id);
+  hash_bool(&ctx, opts->is_cranelift);
+  hash_span(&ctx, cached_binary_id(slot, opts->backend_path));
+  hash_span(&ctx, opts->triple);
+  hash_u32(&ctx, opts->build_type);
+  hash_bool(&ctx, opts->tests);
+  hash_bool(&ctx, opts->bench);
+  hash_bool(&ctx, opts->count_ops);
+  hash_u32(&ctx, opts->wide_leaves);
+  hash_bool(&ctx, opts->wide_hide);
+  hash_bool(&ctx, opts->poison_slots);
+  hash_u32(&ctx, opts->units);
+  hash_u64(&ctx, opts->unit_bytes);
+
+  const MsGraph *g = opts->graph;
+  hash_span(&ctx, g->entry);
+  hash_span(&ctx, g->source_root);
+  hash_bool(&ctx, g->library);
+  hash_u64(&ctx, (uint64_t)g->count);
+  for (size_t i = 0; i < g->count; i++) {
+    const MsGraphModule *m = &g->modules[i];
+    hash_span(&ctx, m->name);
+    hash_span(&ctx, m->path);
+    hash_span(&ctx, m->std_name);
+    hash_bool(&ctx, m->missing);
+    hash_span(&ctx, m->source);
+    hash_u32(&ctx, m->syntax.nimports);
+    for (uint32_t j = 0; j < m->syntax.nimports; j++) {
+      hash_u32(&ctx, m->targets != NULL ? (uint32_t)m->targets[j] : (uint32_t)MS_NO_MODULE);
+    }
+  }
+  hash_u64(&ctx, (uint64_t)g->package_count);
+  for (size_t i = 0; i < g->package_count; i++) {
+    const MsGraphPackage *p = &g->packages[i];
+    hash_span(&ctx, p->prefix);
+    hash_span(&ctx, p->spec);
+    hash_bool(&ctx, p->member);
+    hash_u64(&ctx, (uint64_t)p->effect_count);
+    for (size_t e = 0; e < p->effect_count; e++) {
+      hash_span(&ctx, p->effects[e]);
+    }
+  }
+  finish_key(&ctx, out_key);
+}
+
+static const char LINK_MANIFEST_HEADER[] = "mslink-v1\n";
+
+void ms_cli_encode_link_manifest(const uint8_t (*obj_keys)[MS_CACHE_KEY_LEN], uint32_t count, MsStrBuild *out) {
+  ms_strbuild_append_text(out, LINK_MANIFEST_HEADER);
+  for (uint32_t i = 0; i < count; i++) {
+    ms_strbuild_append(out, ms_span_of(obj_keys[i], MS_CACHE_KEY_LEN));
+    ms_strbuild_append_byte(out, '\n');
+  }
+}
+
+static bool is_lower_hex_key(const uint8_t *p) {
+  for (size_t i = 0; i < MS_CACHE_KEY_LEN; i++) {
+    const uint8_t c = p[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+  }
+  return true;
+}
+
+bool ms_cli_decode_link_manifest(MsSpan bytes, uint8_t (**out_keys)[MS_CACHE_KEY_LEN], uint32_t *out_count) {
+  *out_keys = NULL;
+  *out_count = 0;
+  const size_t hdr_len = sizeof(LINK_MANIFEST_HEADER) - 1;
+  const size_t stride = MS_CACHE_KEY_LEN + 1;
+  if (bytes.len <= hdr_len) return false;
+  if (!ms_span_equal(ms_span_of(bytes.ptr, hdr_len), ms_span_of((const uint8_t *)LINK_MANIFEST_HEADER, hdr_len))) {
+    return false;
+  }
+  const size_t body_len = bytes.len - hdr_len;
+  if (body_len % stride != 0) return false;
+  const size_t count = body_len / stride;
+  if (count == 0 || count > 65536) return false;
+  for (size_t i = 0; i < count; i++) {
+    const uint8_t *line = bytes.ptr + hdr_len + i * stride;
+    if (line[MS_CACHE_KEY_LEN] != '\n' || !is_lower_hex_key(line)) return false;
+  }
+  uint8_t (*keys)[MS_CACHE_KEY_LEN] = ms_alloc(count * sizeof *keys);
+  for (size_t i = 0; i < count; i++) {
+    __builtin_memcpy(keys[i], bytes.ptr + hdr_len + i * stride, MS_CACHE_KEY_LEN);
+  }
+  *out_keys = keys;
+  *out_count = (uint32_t)count;
+  return true;
+}
