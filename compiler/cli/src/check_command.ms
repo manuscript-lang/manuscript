@@ -1,5 +1,4 @@
 // ms: allow_effect std.clock.read
-// ms: allow_effect std.clock.sleep
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.delete
