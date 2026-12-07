@@ -1,20 +1,50 @@
-# ms1 with SSA locals and record splitting (2026-12-07)
+# ms1 before and after SSA locals (2026-12-07)
 
-Revision: `claude/ssa-sroa` (PR 8428, on PR 8420). linux/amd64, four shared vCPUs, gcc `-O2` for the plain C program, Release builds, minimum of 3 runs, microseconds. `ms(C)` is the C-built `ms`; `ms1` is the self-hosted compiler with scalar promotion and record splitting. Same checksums on every run.
+Revision: `claude/ssa-records-1796635983` (PR 8429), on main `977c150d`. linux/amd64, four shared vCPUs, one idle machine, minimum of 5 interleaved runs, microseconds. Same kernels as `bench/perf/kernels/ms`; every run printed the same checksums.
 
-| kernel | C us | ms(C) us | ms1 us | ms1 / C |
-|---|---:|---:|---:|---:|
-| sieve_5M | 21093 | 88138 | 32016 | 1.52x |
-| nbody_200k | 6459 | 10765 | 7564 | 1.17x |
-| life_128x128_50 | 34141 | 7960 | 4027 | 0.12x |
-| matmul_200 | 7489 | 14639 | 5940 | 0.79x |
-| trees_d16_x20 | 46219 | 46522 | 24245 | 0.52x |
-| collatz_1M | 179171 | 208936 | 217704 | 1.22x |
-| mandel_400 | 11315 | 11151 | 11425 | 1.01x |
-| particles_1k_5k | 3987 | 3117 | 3981 | 1.00x |
-| vm_5M | 46509 | 43121 | 47102 | 1.01x |
-| expr_d20_x20 | 344226 | 315973 | 244687 | 0.71x |
-| closures_20M | 64383 | 31975 | 53526 | 0.83x |
-| stencil_1000_20 | 26159 | 65273 | 49849 | 1.91x |
+- `ms (C-built)`: the C compiler's `ms`, `--build-type` as shown.
+- `ms1 before SSA`: self-hosted compiler at `b1302b52`, the parent of #8420.
+- `ms1 after`: this branch: scalar locals promoted to SSA values after the slot-based passes, and records split into field values.
 
-The machine was busy at the start of the run (load 5 on four vCPUs), so `ms(C)` is noisier than `ms1`. No `ms1` built before these changes was run, so this table does not show the gain from SSA. `sieve_5M`, `stencil_1000_20` and `collatz_1M` are the widest gaps to C and are the next place to look. Compile time was not measured: repeated builds hit the build cache.
+Release is LLVM, Debug is Cranelift.
+
+### Release
+| kernel | ms (C-built) us | ms1 before SSA us | ms1 after us | after / before | after / C-ms |
+|---|---:|---:|---:|---:|---:|
+| sieve_5M | 24636 | 24669 | 25709 | 1.04x | 1.04x |
+| nbody_200k | 6442 | 7011 | 7138 | 1.02x | 1.11x |
+| life_128x128_50 | 3036 | 4316 | 4429 | 1.03x | 1.46x |
+| matmul_200 | 6225 | 5804 | 5789 | 1.00x | 0.93x |
+| trees_d16_x20 | 21663 | 21130 | 19993 | 0.95x | 0.92x |
+| collatz_1M | 197523 | 216454 | 194772 | 0.90x | 0.99x |
+| map_count_2M | 7949 | 7775 | 7718 | 0.99x | 0.97x |
+| mandel_400 | 10893 | 11181 | 10868 | 0.97x | 1.00x |
+| particles_1k_5k | 3054 | 3865 | 3793 | 0.98x | 1.24x |
+| vm_5M | 42724 | 39994 | 46817 | 1.17x | 1.10x |
+| expr_d20_x20 | 360569 | 221135 | 234809 | 1.06x | 0.65x |
+| closures_20M | 19454 | 19242 | 18793 | 0.98x | 0.97x |
+| stencil_1000_20 | 44867 | 42214 | 41139 | 0.97x | 0.92x |
+### Debug
+| kernel | ms (C-built) us | ms1 before SSA us | ms1 after us | after / before | after / C-ms |
+|---|---:|---:|---:|---:|---:|
+| sieve_5M | 32415 | 53000 | 51747 | 0.98x | 1.60x |
+| nbody_200k | 28955 | 125658 | 122876 | 0.98x | 4.24x |
+| life_128x128_50 | 39425 | 44647 | 40231 | 0.90x | 1.02x |
+| matmul_200 | 18191 | 37079 | 36790 | 0.99x | 2.02x |
+| trees_d16_x20 | 25811 | 51917 | 54020 | 1.04x | 2.09x |
+| collatz_1M | 354035 | 431537 | 339683 | 0.79x | 0.96x |
+| map_count_2M | 16923 | 19124 | 19398 | 1.01x | 1.15x |
+| mandel_400 | 17256 | 36308 | 36272 | 1.00x | 2.10x |
+| particles_1k_5k | 17655 | 34424 | 33789 | 0.98x | 1.91x |
+| vm_5M | 72798 | 144669 | 163234 | 1.13x | 2.24x |
+| expr_d20_x20 | 376908 | 405153 | 393624 | 0.97x | 1.04x |
+| closures_20M | 51011 | 193343 | 185980 | 0.96x | 3.65x |
+| stencil_1000_20 | 74022 | 160113 | 155603 | 0.97x | 2.10x |
+
+## What this shows
+
+- Release: no kernel changes beyond noise, as expected, since LLVM already promotes slots. `vm_5M` is 1.17x slower on this run and is unexplained.
+- Debug: `collatz_1M` 0.79x and `life_128x128_50` 0.90x faster; `vm_5M` 1.13x slower. In Debug the optimizer does not run, so the gains come from promotion alone.
+- Debug is still 1.0x to 4.2x the C-built compiler, widest on `nbody_200k` (4.2x) and `closures_20M` (3.7x). Those kernels pass records and lists whole, which stay memory.
+- A first version of this change ran promotion before the optimizer. That made `closures_20M` 2.7x slower, because list fusion matches slot patterns. Promotion now runs after the slot-based passes; each pass that is ported to values moves above that line.
+- A first version of record splitting rebuilt a record at each whole use. That made `particles_1k_5k` 1.8x slower in Debug, so a record with any use other than a field read stays a slot.
