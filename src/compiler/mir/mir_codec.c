@@ -497,7 +497,6 @@ static void c_module_tables(Codec *c, MirModule *m) {
   C_LIST(c, m->funcs, MirFunc, mir_func_list_push, c_func);
   c_u32(c, &m->entry);
   c_u32(c, &m->inline_base);
-  c_u32(c, &m->close);
   c_bool(c, &m->drops_cached);
 }
 
