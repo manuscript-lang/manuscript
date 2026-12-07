@@ -1097,6 +1097,22 @@ fn emit_str_op(f MirFunc, op UInt8, id, a, b UInt32, var lines List[String]) Boo
 	return false
 }
 
+// The block a checked access can leave for when it faults: the exit the test that
+// follows it branches to. That test must be the last instruction of the block and the
+// one its branch reads; otherwise -1.
+fn unwind_exit_after(f MirFunc, insts List[UInt32], term UInt32, ii Int) Int {
+	if ii + 2 != insts.length() or term == MIR_NONE { return -1 }
+	if f.ops[insts[ii + 1].to_int()] != MOP_UNWINDING { return -1 }
+	if f.ops[term.to_int()] != MOP_BRIF or f.a[term.to_int()] != insts[ii + 1] {
+		return (-1)
+	}
+
+	exit := f.extra[f.b[term.to_int()].to_int()].to_int()
+	if exit >= f.blocks.length() or not f.blocks[exit].leaves { return -1 }
+
+	return exit
+}
+
 // The index check of a list access: an index counts from the end when it is negative,
 // and one still outside the list faults. Leaves `%ri<id>` the index to use and the
 // access's `ok<id>` block open. `idx` is the index operand, `ln` the list's length.
@@ -1109,6 +1125,7 @@ fn emit_index_check(
 	ln String,
 	var lines List[String],
 	fall_done Bool = false,
+	exit_block Int = -1,
 ) Void {
 	lines.append(f"  %il{id} = icmp ult i64 {idx}, {ln}")
 	lines.append(f"  br i1 %il{id}, label %in{id}, label %wr{id}, !prof !{LIKELY_NODE}")
@@ -1125,7 +1142,10 @@ fn emit_index_check(
 			f"  notail call void @msrt_post_index(i64 {idx}, i64 {ln}) nomerge"
 		)
 
-		if fall_done {
+		if exit_block >= 0 {
+			// The unwinding test that follows would be taken: go to its exit.
+			lines.append(f"  br label %bb{exit_block}")
+		} else if fall_done {
 			// The unwinding test that follows reads the byte here, where a fault was
 			// posted, and is the constant false where the index was in range.
 			lines.append(f"  %ut{id} = load i8, ptr %ubp")
@@ -1153,6 +1173,7 @@ fn emit_list_op(
 	b UInt32,
 	var lines List[String],
 	next_is_unwind Bool = false,
+	exit_block Int = -1,
 ) Bool {
 	if op == MOP_LIST_NEW {
 		lines.append(f"  %v{id} = insertvalue %MsList zeroinitializer, i64 0, 1")
@@ -1229,8 +1250,19 @@ fn emit_list_op(
 		ety := llvm_ty_ctx(ctx, module, ty)
 		lines.append(f"  %ln{id} = extractvalue %MsList %v{a}, 1")
 
-		fall := module.uses_runtime and next_is_unwind
-		emit_index_check(ctx, module, f, id, f"%v{b}", f"%ln{id}", lines, fall)
+		direct := module.uses_runtime and exit_block >= 0
+		fall := module.uses_runtime and next_is_unwind and not direct
+		emit_index_check(
+			ctx,
+			module,
+			f,
+			id,
+			f"%v{b}",
+			f"%ln{id}",
+			lines,
+			fall,
+			if direct { exit_block } else { -1 },
+		)
 		lines.append(f"  %dp{id} = extractvalue %MsList %v{a}, 0")
 		lines.append(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
@@ -1272,8 +1304,19 @@ fn emit_list_op(
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
 
-		fall := module.uses_runtime and next_is_unwind
-		emit_index_check(ctx, module, f, id, f"%v{idx_v}", f"%ln{id}", lines, fall)
+		direct := module.uses_runtime and exit_block >= 0
+		fall := module.uses_runtime and next_is_unwind and not direct
+		emit_index_check(
+			ctx,
+			module,
+			f,
+			id,
+			f"%v{idx_v}",
+			f"%ln{id}",
+			lines,
+			fall,
+			if direct { exit_block } else { -1 },
+		)
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(
 			f"  %ep{id} = getelementptr inbounds {ety}, ptr %dp{id}, i64 %ri{id}"
@@ -1918,6 +1961,7 @@ fn emit_inst(
 	id UInt32,
 	var lines List[String],
 	next_is_unwind Bool = false,
+	exit_block Int = -1,
 ) Void {
 	i := id.to_int()
 	op := f.ops[i]
@@ -1931,7 +1975,7 @@ fn emit_inst(
 	}
 
 	if emit_str_op(f, op, id, a, b, lines) { return }
-	if emit_list_op(ctx, module, f, op, ty, id, a, b, lines, next_is_unwind) { return }
+	if emit_list_op(ctx, module, f, op, ty, id, a, b, lines, next_is_unwind, exit_block) { return }
 	if emit_map_op(ctx, module, f, op, ty, id, a, b, lines) { return }
 
 	if op == MOP_FIELD_ADDR and is_boxed_opt(module, f.tys[a.to_int()]) {
@@ -4487,6 +4531,7 @@ fn emit_func_with_dbg(
 				and f.ops[blk.insts[ii + 1].to_int()] == MOP_UNWINDING
 			)
 			before := lines.length()
+			exit_block := unwind_exit_after(f, blk.insts, blk.term, ii)
 			after_checked_access := (
 				ii > 0
 				and module.uses_runtime
@@ -4502,10 +4547,26 @@ fn emit_func_with_dbg(
 			)
 
 			if after_checked_access {
-				// The access already read the byte on its fault path only.
-				lines.append(f"  %v{id} = icmp ne i8 %uw{blk.insts[ii - 1]}, 0")
+				prev_exit := unwind_exit_after(f, blk.insts, blk.term, ii - 1)
+
+				if prev_exit >= 0 {
+					// The access branched to the exit itself when it faulted.
+					lines.append(f"  %v{id} = icmp ne i8 0, 0")
+				} else {
+					// The access read the byte on its fault path only.
+					lines.append(f"  %v{id} = icmp ne i8 %uw{blk.insts[ii - 1]}, 0")
+				}
 			} else {
-				emit_inst(ctx, module, f, str_idx, id, lines, next_is_unwind)
+				emit_inst(
+					ctx,
+					module,
+					f,
+					str_idx,
+					id,
+					lines,
+					next_is_unwind,
+					exit_block,
+				)
 			}
 
 			if sp_id != 0 {
