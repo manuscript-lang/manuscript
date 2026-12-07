@@ -349,6 +349,7 @@ export fn rewrite_inst_operands(var f MirFunc, id UInt32, subst List[UInt32]) Vo
 
 	if is_unary_val_op(op) {
 		f.a[i] = resolve_subst(subst, f.a[i])
+		if op == MOP_PRINT_STR and f.b[i] != 0 { f.b[i] = resolve_subst(subst, f.b[i]) }
 		return
 	}
 
@@ -521,7 +522,10 @@ export fn clone_inst_into(
 
 	if is_unary_val_op(op) {
 		dst.a[di] = remap_val(inst_map, la)
-		dst.b[di] = rb
+		dst.b[di] = (
+			if op == MOP_PRINT_STR
+			and rb != 0 { remap_val(inst_map, rb) } else { rb }
+		)
 		return
 	}
 
