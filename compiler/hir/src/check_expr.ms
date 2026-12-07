@@ -6716,6 +6716,11 @@ fn check_ok_builtin(
 		}
 	} else if is_result_ty(cx.current_ret) and cx.result_ok(cx.current_ret) == arg_ty {
 		cx.current_ret
+	} else if arg_ty == TY_NEVER {
+		// The value never arrives (`ok(panic(..))`), so nothing says what the success
+		// type is. `Never` would read as "unknown" to inference, as `error(..)`'s does;
+		// the success type is the one that holds nothing.
+		cx.make_result_ty(TY_VOID)
 	} else {
 		cx.make_result_ty(arg_ty)
 	}
