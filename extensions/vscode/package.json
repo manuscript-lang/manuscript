@@ -57,10 +57,6 @@
     },
     "commands": [
       {
-        "command": "manuscript.profile",
-        "title": "Manuscript: Capture sampling profile"
-      },
-      {
         "command": "manuscript.restartServer",
         "title": "Manuscript: Restart language server"
       }

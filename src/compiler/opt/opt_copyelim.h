@@ -107,6 +107,6 @@ bool cpe_borrow_local_copies(MsArena *arena, const MirModule *m, MirFunc *f);
 bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f);
 bool cpe_unbox_dead_options(MsArena *arena, MirModule *m, MirFunc *f);
 bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f);
-bool cpe_take_type_fields(MsArena *arena, const MirModule *m, MirFunc *f);
+bool cpe_take_type_fields(MsArena *arena, MirModule *m, MirFunc *f);
 
 #endif

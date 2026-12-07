@@ -397,6 +397,7 @@ fn canon_ty_rec(module MirModule, ty UInt32, var visit_s, visit_e Set[Int]) Stri
 			if st.is_iface { "1" } else { "0" },
 			if st.is_word { "1" } else { "0" },
 			if st.is_foreign { "1" } else { "0" },
+			if st.c_struct { "1" } else { "0" },
 			strip_fn_counters(st.close_fn),
 			if st.close_moves_self { "1" } else { "0" },
 			st.field_names.join(","),

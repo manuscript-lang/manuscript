@@ -133,24 +133,32 @@ static void drop_value(MirBuilder *b, MirValue value) {
 static void emit_record(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, MirTy mt) {
   const MsDef *def = ms_check_def_of(cx->program, ty);
   const uint32_t type = mir_ty_data(cx->module, mt)->id;
+  const uint32_t nfields = cx->module->type_defs.ptr[type].nfields;
+  const uint32_t nwords = (nfields + 31u) / 32u;
+  uint32_t inline_word = 0;
+  uint32_t *words = nwords <= 1 ? &inline_word : MS_ARENA_NEW_ARRAY(&cx->module->arena, uint32_t, nwords);
   Part parts[MAX_PARTS];
-  uint32_t count = 0, mask = 0;
+  uint32_t count = 0;
+  bool any_masked = false;
   for (size_t index = def->fields.len; index > 0; index--) {
     const MsTy field = ms_check_part_type(cx->program, ty, def, def->fields.ptr[index - 1].ty);
     const uint32_t close = part_close(cx, field);
     if (close == MIR_NONE) {
       continue;
     }
-    const MirTy fty = cx->module->type_defs.ptr[type].fields[index - 1].ty;
-    MirValue value = mir_b_emit(b, MOP_TypeGet, &holder, 1, imm_field(type, (uint32_t)index - 1), fty);
+    const uint32_t fi = (uint32_t)(index - 1);
+    const MirTy fty = cx->module->type_defs.ptr[type].fields[fi].ty;
+    MirValue value = mir_b_emit(b, MOP_TypeGet, &holder, 1, imm_field(type, fi), fty);
     if (mir_needs_drop(cx->module, fty)) {
       value = mir_b_emit(b, MOP_MoveOut, &value, 1, (MirImm){0}, fty);
-      mask |= 1u << (index - 1);
+      words[fi / 32u] |= UINT32_C(1) << (fi % 32u);
+      any_masked = true;
     }
     parts[count++] = (Part){value, close};
   }
-  if (mask != 0) {
-    (void)mir_b_emit(b, MOP_TypeRelease, &holder, 1, (MirImm){.tag = MI_TYPEMASK, .a = type, .b = mask}, MIR_NONE);
+  if (any_masked) {
+    const MirImm mask = mir_type_mask_make(cx->module, type, words, nwords);
+    (void)mir_b_emit(b, MOP_TypeRelease, &holder, 1, mask, MIR_NONE);
   } else {
     drop_value(b, holder);
   }

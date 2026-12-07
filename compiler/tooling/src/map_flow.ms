@@ -1,16 +1,10 @@
 // The steps of one callable, in order: its calls, branches, loops, matches, closures,
 // scopes that close a resource, and exits (src/tooling/flow.c).
 import (
-	TypeIndex,
-	callee_at,
-	closer_types,
-	tag_at,
-	type_at,
-	type_indexes from "./lint_types.ms",
+	callee_of_node, closer_types, tag_of_node, type_of_node from "./lint_types.ms",
 	children from "./lint_walk.ms",
-	MapModel, fact_at, written_name from "./map_facts.ms",
-	find_entity, head_node from "./map_views.ms",
-	NODE_CAP, ViewNode, ViewResult, view_leaf from "./view_tree.ms",
+	MapModel, written_name from "./map_facts.ms",
+	ViewNode from "./view_tree.ms",
 	HK_INDIRECT_CALL, HirModule from "@hir/hir.ms",
 	Ast,
 	NK_ASSIGN,
@@ -39,7 +33,7 @@ import (
 type Flow {
 	ast Ast
 	source, file String
-	index TypeIndex
+	file_id UInt32
 	hir HirModule
 	paths List[String]
 	closers Set[String]
@@ -110,8 +104,7 @@ fn base_name(ty String) String {
 }
 
 fn type_of(flow Flow, id UInt32) String {
-	span := flow.ast.span(id)
-	return type_at(flow.index, span.start, span.end)
+	return type_of_node(flow.hir, flow.file_id, id)
 }
 
 // The type of a method's receiver as written: a Result keeps the error type its
@@ -120,8 +113,7 @@ fn receiver_type(flow Flow, id UInt32) String {
 	shown := type_of(flow, id)
 	if not shown.ends_with("!") { return shown }
 
-	span := flow.ast.span(id)
-	target := callee_at(flow.index, span.start, span.end)
+	target := callee_of_node(flow.hir, flow.file_id, id)
 	if target == null { return shown }
 
 	func := flow.hir.funcs[target.to_int()]
@@ -136,11 +128,10 @@ fn receiver_type(flow Flow, id UInt32) String {
 fn call_step(flow Flow, id UInt32) ViewNode? {
 	ast := flow.ast
 	tag := ast.tag(id)
-	span := ast.span(id)
 	callee := ast.lhs(id)
 	member := tag == NK_CALL_EXPR and ast.tag(callee) == NK_MEMBER
 	method := if member { name_of(flow, ast.rhs(callee)) } else { "" }
-	target := callee_at(flow.index, span.start, span.end)
+	target := callee_of_node(flow.hir, flow.file_id, id)
 
 	if target != null {
 		func := flow.hir.funcs[target.to_int()]
@@ -182,7 +173,7 @@ fn call_step(flow Flow, id UInt32) ViewNode? {
 	if name.is_empty() or name.to_bytes()[0] < 97 { return null }
 
 	// A name that holds a function value.
-	if tag_at(flow.index, span.start, span.end) != HK_INDIRECT_CALL { return null }
+	if tag_of_node(flow.hir, flow.file_id, id) != HK_INDIRECT_CALL { return null }
 
 	return ViewNode(label: "call indirect", kind: "native")
 }
@@ -467,7 +458,6 @@ export fn attach_flow(
 	hir HirModule,
 	paths List[String],
 ) Void {
-	indexes := type_indexes(hir)
 	closers := closer_types(hir)
 	var keys = Map[String, String]()
 	var results = Map[String, String]()
@@ -483,7 +473,7 @@ export fn attach_flow(
 		graph.modules[0].ast.clone(),
 		"",
 		"",
-		TypeIndex(Map[Int, String]()),
+		0,
 		hir.clone(),
 		paths.clone(),
 		closers.clone(),
@@ -492,13 +482,13 @@ export fn attach_flow(
 	)
 
 	for m in 0..graph.modules.length() {
-		if paths[m].is_empty() or m >= indexes.length() { continue }
+		if paths[m].is_empty() { continue }
 
 		module := graph.modules[m]
 		flow.ast = module.ast.clone()
 		flow.source = module.source.clone()
 		flow.file = paths[m].clone()
-		flow.index = indexes[m].clone()
+		flow.file_id = module.id
 
 		for i in 0..model.facts.length() {
 			if (
@@ -523,143 +513,4 @@ export fn attach_flow(
 			}
 		}
 	}
-}
-
-type Expander {
-	depth Int
-	count, skipped Int = 0
-}
-
-fn fact_flow(model MapModel, key String) List[ViewNode] {
-	at := fact_at(model, key)
-	if at == null { return [] }
-
-	return model.facts[at].flow.clone()
-}
-
-fn expand(
-	model MapModel,
-	nodes List[ViewNode],
-	level Int,
-	var path List[String],
-	var x Expander,
-	var out List[ViewNode],
-) Void {
-	for n in nodes {
-		if x.count >= NODE_CAP {
-			x.skipped += 1
-			continue
-		}
-
-		x.count += 1
-
-		var copy = ViewNode(
-			label: n.label.clone(),
-			kind: n.kind.clone(),
-			reference: n.reference.clone(),
-			file: n.file.clone(),
-			line: n.line,
-		)
-		expand(model, n.kids, level, path, x, copy.kids)
-
-		if not n.reference.is_empty() and level < x.depth {
-			if path.contains(n.reference) {
-				copy.kids.append(view_leaf("(cycle)"))
-			} else {
-				path.append(n.reference.clone())
-				expand(
-					model,
-					fact_flow(model, n.reference),
-					level + 1,
-					path,
-					x,
-					copy.kids,
-				)
-				path.pop()
-			}
-		}
-
-		out.append(copy)
-	}
-}
-
-fn plain(n ViewNode, kids List[ViewNode]) ViewNode {
-	return ViewNode(
-		label: n.label.clone(),
-		kind: n.kind.clone(),
-		file: n.file.clone(),
-		line: n.line,
-		kids: kids.clone(),
-	)
-}
-
-// Keeps the scopes, and the exits and `?` inside them.
-fn prune_scopes(nodes List[ViewNode], in_scope Bool) List[ViewNode] {
-	var out = List[ViewNode]()
-
-	for n in nodes {
-		kids := prune_scopes(n.kids, in_scope or n.kind == "scope")
-		exit := in_scope and (n.kind == "exit" or n.kind == "try")
-		if n.kind == "scope" or exit or not kids.is_empty() {
-			out.append(plain(n, kids))
-		}
-	}
-
-	return out
-}
-
-// Keeps the spawned tasks and the steps that lead to them.
-fn prune_tasks(nodes List[ViewNode]) List[ViewNode] {
-	var out = List[ViewNode]()
-
-	for n in nodes {
-		if n.kind == "spawn" {
-			out.append(n.clone())
-			continue
-		}
-
-		kids := prune_tasks(n.kids)
-		if not kids.is_empty() { out.append(plain(n, kids)) }
-	}
-
-	return out
-}
-
-// `flow`, `scope` or `tasks`: the steps of one callable, `depth` levels down its calls.
-export fn flow_view(model MapModel, view, entity String, depth Int) ViewResult {
-	if entity.is_empty() {
-		return ViewResult(
-			view_leaf(""),
-			f"{view} needs --entity; name a function or method (ms map --view review lists the public surface)",
-		)
-	}
-
-	found := find_entity(model, entity)
-	if found.index < 0 { return ViewResult(view_leaf(""), found.error) }
-
-	f := model.facts[found.index]
-	var x = Expander(depth)
-	var root = view_leaf(f"{view.upper()} VIEW")
-	var body = List[ViewNode]()
-	expand(model, f.flow, 1, [f.key.clone()], x, body)
-	if view == "scope" { body = prune_scopes(body, false) }
-	if view == "tasks" { body = prune_tasks(body) }
-
-	var header = head_node(f)
-	header.kids = body
-	if header.kids.is_empty() {
-		header.kids.append(view_leaf("none"))
-	}
-	root.kids.append(header)
-
-	if x.skipped > 0 {
-		root.omitted = x.skipped
-		root.kids.append(
-			view_leaf(
-				f"+{x.skipped} more (output capped at {NODE_CAP} nodes)"
-			)
-		)
-	}
-
-	return ViewResult(root, "")
 }

@@ -927,7 +927,7 @@ fn report_capture_conflict(
 	} else {
 		f"cannot {verb} `{name}` while `{alias}` captures it (closure, at {at}); finish using `{alias}` before this, or capture a clone: bind `.clone()` of the value first and capture that binding"
 	}
-	diags.append(Diagnostic("ownership", hir.span(node).clone(), msg))
+	diags.append(Diagnostic("ownership", hir.span(node).clone(), msg, code: "MS3000"))
 }
 
 export type Moves {
@@ -1308,6 +1308,7 @@ export fn check_moves(
 				"ownership",
 				member_name_span(sources, hir.span(cl)),
 				f"this method value changes `{recv_name}`, so it cannot be returned, stored or passed to a moving parameter; keep it local, or write a closure that returns a new value instead of changing `{recv_name}`",
+				code: "MS3000",
 			)
 		)
 	}
@@ -1507,6 +1508,7 @@ export fn check_moves(
 										cap
 									).clone(),
 									f"`{cap_name}` is moved here but used again{later}; a value has one owner, so move it only at its last use, or pass `{cap_name}.clone()` if the original is still needed",
+									code: "MS3000",
 								)
 							)
 						}
@@ -1556,6 +1558,7 @@ export fn check_moves(
 										cl
 									).clone(),
 									f"this closure outlives the statement but captures the `var` `{name}`, which is used again{later}; the closure would keep a stale value, so bind an immutable snapshot with `snapshot := {name}` before the closure and capture `snapshot`",
+									code: "MS3000",
 								)
 							)
 						}
@@ -1581,6 +1584,7 @@ export fn check_moves(
 								"ownership",
 								hir.span(cl).clone(),
 								f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead",
+								code: "MS3000",
 							)
 						)
 					}
@@ -1681,6 +1685,7 @@ export fn check_moves(
 							"ownership",
 							hir.span(event.node).clone(),
 							f"cannot {verb} `{name}` while `{alias}` borrows it ({how}, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
+							code: "MS3000",
 						)
 					)
 				}
@@ -1718,6 +1723,7 @@ export fn check_moves(
 							"ownership",
 							hir.span(rep_node).clone(),
 							msg,
+							code: "MS3000",
 						)
 					)
 				} else if (
@@ -1745,6 +1751,7 @@ export fn check_moves(
 							"ownership",
 							hir.span(event.node).clone(),
 							f"cannot pass `{name}` as a `move` receiver: it is not declared `move`, so the caller keeps it; write `move {name} <Type>` in the signature",
+							code: "MS3000",
 						)
 					)
 				} else if (
@@ -1766,6 +1773,7 @@ export fn check_moves(
 										event.node
 									).clone(),
 									f"this closure outlives the statement but captures `{name}`, which is borrowed, not owned; bind `own := {name}.clone()` before the closure and capture `own` instead",
+									code: "MS3000",
 								)
 							)
 						}
@@ -1777,6 +1785,7 @@ export fn check_moves(
 									event.node
 								).clone(),
 								f"`{name}` is moved here but used again when the closure at {where(hir, tables, closure_at)} that captures it runs again; a value has one owner, so move it only at its last use, or pass `{name}.clone()` if the original is still needed",
+								code: "MS3000",
 							)
 						)
 					}
@@ -1791,6 +1800,7 @@ export fn check_moves(
 							"ownership",
 							hir.span(event.node).clone(),
 							f"this closure outlives the statement but captures `{name}`, which looks at a value another binding owns; capture a `.clone()` of the part it needs, or keep the closure local",
+							code: "MS3000",
 						)
 					)
 				} else if (
@@ -1891,6 +1901,7 @@ export fn check_moves(
 							"ownership",
 							hir.span(event.node).clone(),
 							message,
+							code: "MS3000",
 						)
 					)
 				} else if owner == whole and not flow.temps[local] {
@@ -1964,6 +1975,7 @@ export fn check_moves(
 									"ownership",
 									diag_span,
 									f"cannot {verb} `{target_name}` while `{alias}` borrows it ({how}, at {at}); finish using `{alias}` before this, or give `{alias}` its own value by ending its initializer with `.clone()`",
+									code: "MS3000",
 								)
 							)
 						}
@@ -2026,6 +2038,7 @@ export fn check_moves(
 										event.node
 									).clone(),
 									message,
+									code: "MS3000",
 								)
 							)
 						}
@@ -2062,6 +2075,7 @@ export fn check_moves(
 					"ownership",
 					param_span(sources, func.span, pname),
 					msg,
+					code: "MS3000",
 				)
 			)
 		}
@@ -2082,6 +2096,7 @@ export fn check_moves(
 				"ownership",
 				hir.span(at).clone(),
 				"a `var` or field owns its value and cannot hold a borrow of another one; take the owner with `move`, or write `.clone()`",
+				code: "MS3000",
 			)
 		)
 	}

@@ -1,5 +1,0 @@
-MODULES VIEW: what each module imports
-|- src/main.ms
-|  |- ./shapes.ms
-|  `- @std/test/test.ms
-`- src/shapes.ms

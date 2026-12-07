@@ -3,8 +3,9 @@
 import (
 	LintFinding, lint_finding from "./lint_finding.ms",
 	Scan, name_of, start_of from "./lint_scan.ms",
-	TypeIndex, type_at from "./lint_types.ms",
+	TypeMeta, type_of_node from "./lint_types.ms",
 	children from "./lint_walk.ms",
+	HirModule from "@hir/hir.ms",
 	NK_ASSIGN,
 	NK_CALL_EXPR,
 	NK_IDENT,
@@ -91,7 +92,9 @@ fn base_name(ty String) String {
 // Every unflushed resource bound directly in block `id`.
 export fn lint_resources(
 	scan Scan,
-	index TypeIndex,
+	hir HirModule,
+	file UInt32,
+	meta TypeMeta,
 	id UInt32,
 	var findings List[LintFinding],
 ) Void {
@@ -106,9 +109,8 @@ export fn lint_resources(
 		value := initial(scan, stmt)
 		if value == 0 { continue }
 
-		span := ast.span(value)
-		ty := base_name(type_at(index, span.start, span.end))
-		method := index.unflushed.get(ty)
+		ty := base_name(type_of_node(hir, file, value))
+		method := meta.unflushed.get(ty)
 		if method == null { continue }
 
 		var satisfied = false

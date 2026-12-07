@@ -1487,3 +1487,35 @@ test "copy-capturing closure local still gets an exit drop to free its heap env"
 	expect_true(pred_id >= 0)?
 	expect_true(own.funcs[fi].exit_drops.any(d => d.local_id.to_int() == pred_id))?
 }
+
+test "value-returned list of view records gets an exit drop to free its backing buffer" {
+	src := """
+		type Ref {
+			name &String
+		}
+
+		fn refs(hold names List[String]) List[Ref] {
+			var out = List[Ref]()
+			for i in 0..names.length() {
+				out.append(Ref(names[i]))
+			}
+			return out
+		}
+
+		fn run() Int {
+			names := ["abc", "def"]
+			rs := refs(names)
+			return rs[0].name.length()
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+
+	fi := with_name(hir, "run")
+	rs_id := hir.funcs[fi].local_names.find_index(n => n == "rs") or -1
+	expect_true(rs_id >= 0)?
+	expect_true(own.funcs[fi].exit_drops.any(d => d.local_id.to_int() == rs_id))?
+}

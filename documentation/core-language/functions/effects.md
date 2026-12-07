@@ -144,8 +144,6 @@ Standard-library functions declare what they let a caller do. Calls through a ha
 
 - `ms check --only lint` reports `MSL116` for unpermitted effects (`--deny-warnings` makes it fail; `--fix` inserts the minimal `// ms: allow_effect` line above the function) and `MSL136` as an error for malformed or unknown `// ms:` directives and user `std.*` declarations.
 - Hovering a function or method in the editor shows its effects, its permissions, or `effects: pure (ambient authority only)`.
-- `ms map --view review ms.toml --diff change.patch` lists new permissions and newly reached effects as "new effect" changes (`EFFECT+` in `--json`), permissions first. `--effect 'std.net.*'` keeps only the findings for one effect.
-- [Understanding effects](../../developer-tooling/source/effects.md) describes the separate call-graph view.
 
 ## Rules and limits
 

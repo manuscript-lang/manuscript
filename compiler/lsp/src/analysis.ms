@@ -13,7 +13,6 @@ import (
 	StdParseCache,
 	collect_graph_diags,
 	load_project_overlay_cached from "@project/loader.ms",
-	classify_diag, normalize_diag_phase from "@syntax/diag.ms",
 	lex from "@syntax/lexer.ms",
 	TK_FSTRING, TK_RSTRING, TK_STRING from "@syntax/token.ms",
 	lint_source from "@tooling/lint.ms",
@@ -130,12 +129,7 @@ export fn analyze_cached(
 
 		seen[key] = true
 
-		phase := normalize_diag_phase(d.phase)
-		code := if d.code != "" {
-			d.code.clone()
-		} else {
-			classify_diag(phase, d.message)
-		}
+		code := if d.code != "" { d.code.clone() } else { "MS0000" }
 		offset := d.span.start.to_int()
 		out.append(
 			Finding(

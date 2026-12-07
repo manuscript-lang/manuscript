@@ -70,7 +70,7 @@ extern type Tiny3 {
 extern type Target
 
 extern type Handle {
-	p Ptr[Target]
+	p Ptr[Target]?
 	n Int64
 }
 

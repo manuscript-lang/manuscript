@@ -22,38 +22,43 @@ test "an extern calls the native symbol" {
 }
 ```
 
-A C pointer is written `Ptr[T]`, from `@std/c.ms`. It copies like a number, may be null, and Manuscript never frees it: release C memory by calling the C function that does, such as `fclose` or `free`. An `extern type` declared in your program names a C struct whose layout only C knows, so it is used behind a `Ptr`.
+A C pointer is written `Ptr[T]` (mutable) or `ConstPtr[T]` (read-only), from `@std/c.ms`. Both are non-null, copy like numbers, and are never freed by Manuscript: release C memory by calling the C function that does, such as `fclose` or `free`. Extern return values and C struct fields use `Ptr[T]?` / `ConstPtr[T]?` (`null` is `0`), requiring a `p != null` check before dereferencing. An `extern type` without fields names an opaque C struct used behind a pointer.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
-import expect_equal, expect_false from "@std/test/test.ms"
+import expect_equal, expect_true from "@std/test/test.ms"
 import Ptr from "@std/c.ms"
 
 extern type CFile
 
-extern fn tmpfile() Ptr[CFile]
+extern fn tmpfile() Ptr[CFile]?
 
 extern fn fclose(file Ptr[CFile]) Int32
 
-extern fn calloc(count, size UInt64) Ptr[Int32]
+extern fn calloc(count, size UInt64) Ptr[Int32]?
 
 extern fn free(memory Ptr[Int32]) Void
 
 test "C pointers pass to C as is" {
     file := tmpfile()
-    expect_false(file.is_null())?
-    expect_equal(fclose(file), 0)?
+    expect_true(file != null)?
+    if file != null {
+        expect_equal(fclose(file), 0)?
+    }
 
     numbers := calloc(2, 4)
-    numbers.at(1).write(7)
-    expect_equal(numbers.at(1).read(), 7)?
-    free(numbers)
+    expect_true(numbers != null)?
+    if numbers != null {
+        numbers.at(1).write(7)
+        expect_equal(numbers.at(1).read(), 7)?
+        free(numbers)
+    }
 }
 ```
 
-`p.read()`, `p.write(value)` and `p.at(index)` need a `T` C holds in memory: a sized number, `Int`, `Float`, `Bool` or another `Ptr`. `p.at(index)` is C's `p + index`. `null_ptr[T]()` is the null pointer, and `p.address()` is the address as a `UInt64`; nothing turns a number back into a pointer.
+`p.read()`, `p.write(value)` (on `Ptr[T]` only), and `p.at(index)` work on C values (sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`) and C structs, using unaligned loads and stores. `p.at(index)` is C's `p + index`, `p.cast[U]()` reinterprets the pointee type, `p.as_const()` widens `Ptr[T]` to `ConstPtr[T]`, and `p.address()` returns the address as `UInt64` (one-way). Inside an `extern fn` call argument, `pointer_to(x)`, `const_pointer_to(x)`, `bytes_ptr(b)`, and `list_ptr(xs)` pass temporary C pointers without allowing them to escape.
 
-An `extern type` with fields is a C struct: its fields are laid out as C lays them out, in declaration order, and it passes to and from C by value, as the platform's C calling convention says, up to 16 bytes; a bigger one goes through a `Ptr`. Its fields are sized numbers, `Int`, `Float`, `Bool`, `Ptr` and other C structs. C's `div` returns its `div_t` by value:
+An `extern type` with fields is a C struct: its fields are laid out as C lays them out, in declaration order, and it passes to and from C by value, as the platform's C calling convention says, up to 16 bytes; a bigger one goes through a `Ptr`. Its fields are sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`, and other C structs. C's `div` returns its `div_t` by value:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript

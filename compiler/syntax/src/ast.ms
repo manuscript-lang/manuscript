@@ -251,6 +251,9 @@ fn Ast.is_extern_decl(decl UInt32) Bool {
 	return false
 }
 
+// Whether a function declaration's flags mark a `{ ... }` bodiless stub.
+export fn is_bodiless_flag(flags UInt32) Bool => ((flags / 32) % 2) == 1
+
 // Whether `decl` was written `opaque type` or `opaque enum`.
 fn Ast.is_opaque(decl UInt32) Bool {
 	for d in self.opaque_decls {

@@ -229,12 +229,25 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
         hash_ty(ctx, module, (MirTy)inst->imm.a, scratch);
         break;
       case MI_TYPE:
-      case MI_TYPEMASK:
         if (inst->imm.a < module->type_defs.len) {
           hash_span(ctx, ms_names_span(&module->names, module->type_defs.ptr[inst->imm.a].name));
         }
         hash_u32(ctx, inst->imm.b);
         hash_u32(ctx, inst->imm.c);
+        break;
+      case MI_TYPEMASK:
+        if (inst->imm.a < module->type_defs.len) {
+          hash_span(ctx, ms_names_span(&module->names, module->type_defs.ptr[inst->imm.a].name));
+        }
+        if (inst->imm.c == 0) {
+          hash_u32(ctx, inst->imm.b);
+          hash_u32(ctx, 0);
+        } else {
+          hash_u32(ctx, inst->imm.c);
+          for (uint32_t w = 0; w < inst->imm.c && (size_t)inst->imm.b + w < module->field_masks.len; w++) {
+            hash_u32(ctx, module->field_masks.ptr[inst->imm.b + w]);
+          }
+        }
         break;
       case MI_FIELD:
         if (inst->imm.a < module->type_defs.len) {

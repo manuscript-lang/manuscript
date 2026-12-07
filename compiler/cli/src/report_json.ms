@@ -86,18 +86,6 @@ export type EachDocument {
 	results List[EachResult]
 }
 
-// One code of `ms help --json <code>`.
-export type ExplainEntry {
-	code, family, repair String
-	severity String?
-}
-
-// The document of `ms help --json <code>...`.
-export type ExplainDocument {
-	format Int
-	codes List[ExplainEntry]
-}
-
 // One library match of `ms search --json`.
 export type SearchMatch {
 	name, kind, definition, origin String
