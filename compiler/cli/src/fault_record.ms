@@ -1,6 +1,10 @@
 // The record a faulting program leaves in the file MS_FAULT_RECORD names (see
 // src/runtime/core/record.h): what `ms run --json` reports as `fault`.
 import (
+	Bytes from "@std/bytes.ms",
+	JsonValue from "@std/data/json.ms",
+
+	FaultFrame, FaultPosition, FaultRecord, fault_value from "./report_json.ms",
 	MS_EXIT_ABORT,
 	MS_EXIT_NO_MEMORY,
 	MS_EXIT_STACK_OVERFLOW,
@@ -13,10 +17,6 @@ import (
 	MS_FAULT_KIND_OVERFLOW,
 	MS_FAULT_KIND_STACK_OVERFLOW,
 	MS_FAULT_KIND_TEST_FAILURE from "@abi/abi.ms",
-	Bytes from "@std/bytes.ms",
-	JsonValue from "@std/data/json.ms",
-
-	FaultFrame, FaultPosition, FaultRecord, fault_value from "./report_json.ms",
 )
 
 // A cursor over the record; `ok` goes false at the first short read.
@@ -50,6 +50,7 @@ fn var Reader.u32() Int {
 
 fn var Reader.text() String {
 	size := self.u32()
+
 	if not self.ok or self.bytes.length() - self.at < size {
 		self.ok = false
 		return ""
@@ -77,6 +78,7 @@ fn kind_name(kind Int) String {
 	if kind == MS_FAULT_KIND_INDEX_OUT_OF_RANGE { return "index_out_of_range" }
 	if kind == MS_FAULT_KIND_TEST_FAILURE { return "test_failure" }
 	if kind == MS_FAULT_KIND_OUT_OF_MEMORY { return "out_of_memory" }
+
 	return "fault"
 }
 
@@ -85,24 +87,30 @@ fn exit_status(kind Int) Int {
 	if kind == MS_FAULT_KIND_TEST_FAILURE { return MS_EXIT_TEST_FAILURE }
 	if kind == MS_FAULT_KIND_STACK_OVERFLOW { return MS_EXIT_STACK_OVERFLOW }
 	if kind == MS_FAULT_KIND_OUT_OF_MEMORY { return MS_EXIT_NO_MEMORY }
+
 	return MS_EXIT_ABORT
 }
 
 // The fault the record `bytes` holds, or null for anything that is not a version 2
 // record or is cut short.
 export fn read_fault_record(bytes Bytes) FaultRecord? {
-	if bytes.length() < 5 or bytes.decode_utf8_range(0, 4) != "MSFR" { return null }
+	if bytes.length() < 5 or bytes.decode_utf8_range(
+		0,
+		4,
+	) != "MSFR" { return null }
 
 	var reader = Reader(bytes.clone())
 	reader.at = 4
 	if reader.u8() != 2 { return null }
 
 	void reader.u32()
+
 	kind := reader.u8()
 	flags := reader.u8()
 	message := reader.text()
 	var trace = List[FaultFrame]()
 	frames := reader.u32()
+
 	for _step in 0..frames {
 		if not reader.ok { break }
 
@@ -110,6 +118,7 @@ export fn read_fault_record(bytes Bytes) FaultRecord? {
 	}
 
 	started := reader.u32()
+
 	for _step in 0..started {
 		if not reader.ok { break }
 
@@ -118,11 +127,13 @@ export fn read_fault_record(bytes Bytes) FaultRecord? {
 
 	var notes = List[String]()
 	note_count := reader.u32()
+
 	for _step in 0..note_count {
 		if not reader.ok { break }
 
 		notes.append(reader.text())
 	}
+
 	if not reader.ok { return null }
 
 	var position FaultPosition? = null

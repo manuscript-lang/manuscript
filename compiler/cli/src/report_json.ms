@@ -224,8 +224,8 @@ export fn render_build(document BuildDocument) String {
 
 export fn render_run(document RunDocument) String {
 	order := [
-		"format", "source_root", "exit_code", "stdout", "stderr", "reason",
-		"fault", "diagnostics"
+		"format", "source_root", "exit_code", "stdout", "stderr", "reason", "fault",
+		"diagnostics"
 	]
 	return json_pretty_ordered(document, order).get()
 }

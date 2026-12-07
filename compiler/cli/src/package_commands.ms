@@ -65,8 +65,12 @@ type Roots {
 // person typed it.
 fn shown_from_here(path String) String {
 	here := working_directory().get_or("")
-	prefix := if here.ends_with("/") { here.clone() } else { f"{here}/" }
-	if here.is_empty() or not path.starts_with(prefix) { return path.clone() }
+	prefix := if here.ends_with(
+		"/"
+	) { here.clone() } else { f"{here}/" }
+	if here.is_empty() or not path.starts_with(
+		prefix
+	) { return path.clone() }
 
 	return path.slice(prefix.length(), path.length())
 }
