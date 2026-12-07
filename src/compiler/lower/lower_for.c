@@ -26,18 +26,6 @@ typedef struct ForSource {
   bool cursor, range, chars, split;
 } ForSource;
 
-static MirImm imm_field(uint32_t type, uint32_t field) {
-  return (MirImm){.tag = MI_FIELD, .a = type, .b = field};
-}
-
-static MirImm imm_ty(MirTy ty) {
-  return (MirImm){.tag = MI_TY, .a = ty};
-}
-
-static MirValue emit(LowerFn *fn, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirTy ty) {
-  return mir_b_emit(&fn->b, op, args, nargs, imm, ty);
-}
-
 /* ---- the cursor type and its close thunk ---- */
 
 /* The name `base` or, for the n-th cursor of another list type, `base.n`. */
@@ -72,10 +60,10 @@ static uint32_t add_cursor_close(Lower *cx, MsName name, uint32_t type, MirTy li
   b.func.linkage = ML_INTERNAL;
   MirValue cursor = MIR_NONE;
   mir_b_params(&b, &cursor, 1);
-  const MirValue list_at = mir_b_emit(&b, MOP_PtrField, &cursor, 1, imm_field(type, 0), MIR_PTR);
-  const MirValue next_at = mir_b_emit(&b, MOP_PtrField, &cursor, 1, imm_field(type, 1), MIR_PTR);
-  const MirValue next = mir_b_emit(&b, MOP_Load, &next_at, 1, imm_ty(MIR_INT), MIR_INT);
-  const MirValue list = mir_b_emit(&b, MOP_Take, &list_at, 1, imm_ty(list_ty), list_ty);
+  const MirValue list_at = mir_b_ptr_field(&b, cursor, type, 0);
+  const MirValue next_at = mir_b_ptr_field(&b, cursor, type, 1);
+  const MirValue next = mir_b_load(&b, next_at, MIR_INT);
+  const MirValue list = mir_b_take(&b, list_at, list_ty);
   MirValue from = next;
   if (part_close != MIR_NONE) {
     const MirTy elem_ty = mir_ty_data(cx->module, list_ty)->elem;
@@ -84,24 +72,21 @@ static uint32_t add_cursor_close(Lower *cx, MsName name, uint32_t type, MirTy li
     const MirBlock header = mir_b_new_block(&b);
     const MirBlock body = mir_b_new_block(&b);
     const MirBlock exit = mir_b_new_block(&b);
-    mir_b_br(&b, header, NULL, 0);
+    mir_b_jmp(&b, header);
     mir_b_switch_to(&b, header);
-    const MirValue length = mir_b_emit(&b, MOP_ListLen, &list, 1, (MirImm){0}, MIR_INT);
-    mir_b_br_if(&b, mir_b_icmp(&b, MCC_LT, mir_b_use_var(&b, at), length), body, NULL, 0, exit, NULL, 0);
-    mir_b_seal_block(&b, body);
+    const MirValue length = mir_b_list_len(&b, list);
+    mir_b_cond(&b, mir_b_icmp(&b, MCC_LT, mir_b_use_var(&b, at), length), body, exit);
     mir_b_seal_block(&b, exit);
-    mir_b_switch_to(&b, body);
-    const MirValue take[2] = {list, mir_b_use_var(&b, at)};
-    const MirValue item = mir_b_emit(&b, MOP_ListTake, take, 2, (MirImm){0}, elem_ty);
+    mir_b_enter(&b, body);
+    const MirValue item = mir_b_emit2(&b, MOP_ListTake, list, mir_b_use_var(&b, at), mir_imm_none(), elem_ty);
     mir_b_def_var(&b, at, mir_b_binop(&b, MOP_IAdd, mir_b_use_var(&b, at), mir_b_iconst(&b, 1)));
-    lower_close_check(&b, mir_b_call(&b, part_close, &item, 1));
-    mir_b_br(&b, header, NULL, 0);
+    lower_close_check(&b, mir_b_call1(&b, part_close, item));
+    mir_b_jmp(&b, header);
     mir_b_seal_block(&b, header);
     mir_b_switch_to(&b, exit);
-    from = mir_b_emit(&b, MOP_ListLen, &list, 1, (MirImm){0}, MIR_INT);
+    from = mir_b_list_len(&b, list);
   }
-  const MirValue release[2] = {list, from};
-  (void)mir_b_emit(&b, MOP_ListRelease, release, 2, (MirImm){0}, MIR_NONE);
+  (void)mir_b_emit2(&b, MOP_ListRelease, list, from, mir_imm_none(), MIR_NONE);
   mir_b_ret(&b, mir_b_unit(&b));
   uint32_t id = MIR_NONE;
   return mir_b_finish(&b, &id) ? id : MIR_NONE;
@@ -171,7 +156,7 @@ static bool source_chars(LowerFn *fn, const MsExpr *receiver, ForSource *src) {
   }
   *src = (ForSource){.elem = MIR_STR, .text = text, .chars = true};
   src->start = mir_b_iconst(&fn->b, 0);
-  src->len = emit(fn, MOP_StrBytes, &text, 1, (MirImm){0}, MIR_INT);
+  src->len = mir_b_emit1(&fn->b, MOP_StrBytes, text, mir_imm_none(), MIR_INT);
   src->width = mir_b_declare_var(&fn->b, MIR_INT, MM_BORROW);
   mir_b_def_var(&fn->b, src->width, mir_b_iconst(&fn->b, 1));
   return true;
@@ -187,8 +172,8 @@ static bool source_split(LowerFn *fn, const MsExpr *receiver, const MsExpr *sepa
   }
   *src = (ForSource){.elem = MIR_STR, .text = text, .sep = sep, .split = true};
   src->start = mir_b_iconst(&fn->b, 0);
-  const MirValue bytes = emit(fn, MOP_StrBytes, &text, 1, (MirImm){0}, MIR_INT);
-  const MirValue cut = emit(fn, MOP_StrBytes, &sep, 1, (MirImm){0}, MIR_INT);
+  const MirValue bytes = mir_b_emit1(&fn->b, MOP_StrBytes, text, mir_imm_none(), MIR_INT);
+  const MirValue cut = mir_b_emit1(&fn->b, MOP_StrBytes, sep, mir_imm_none(), MIR_INT);
   const MirValue zero = mir_b_iconst(&fn->b, 0);
   const MirValue has_bytes = mir_b_icmp(&fn->b, MCC_GT, cut, zero);
   const MirValue extra = mir_b_select(&fn->b, has_bytes, mir_b_iconst(&fn->b, 1), zero);
@@ -211,8 +196,8 @@ static MirValue split_piece(LowerFn *fn, const ForSource *src, MirValue index) {
   const MirValue args[3] = {src->text, src->sep, index};
   const MirValue piece = mir_b_call_rt(&fn->b, ext, args, 3);
   fn_own_result(fn, piece);
-  const MirValue used = emit(fn, MOP_StrBytes, &piece, 1, (MirImm){0}, MIR_INT);
-  const MirValue cut = emit(fn, MOP_StrBytes, &src->sep, 1, (MirImm){0}, MIR_INT);
+  const MirValue used = mir_b_emit1(&fn->b, MOP_StrBytes, piece, mir_imm_none(), MIR_INT);
+  const MirValue cut = mir_b_emit1(&fn->b, MOP_StrBytes, src->sep, mir_imm_none(), MIR_INT);
   mir_b_def_var(&fn->b, src->width, mir_b_binop(&fn->b, MOP_IAdd, used, cut));
   return piece;
 }
@@ -226,10 +211,9 @@ static MirValue scalar_at(LowerFn *fn, const ForSource *src, MirValue index) {
                          .params = wanted, .nparams = 2, .ret = MIR_STR, .leaf = true,
                          .role = MR_STRING_SCALAR_TEXT};
   const uint32_t ext = mir_extern_intern(fn->cx->module, &def);
-  const MirValue args[2] = {src->text, index};
-  const MirValue scalar = mir_b_call_rt(&fn->b, ext, args, 2);
+  const MirValue scalar = mir_b_call_rt2(&fn->b, ext, src->text, index);
   fn_own_result(fn, scalar); /* a String like any other: the loop body's scope drops it */
-  mir_b_def_var(&fn->b, src->width, emit(fn, MOP_StrBytes, &scalar, 1, (MirImm){0}, MIR_INT));
+  mir_b_def_var(&fn->b, src->width, mir_b_emit1(&fn->b, MOP_StrBytes, scalar, mir_imm_none(), MIR_INT));
   return scalar;
 }
 
@@ -254,7 +238,7 @@ static MirValue collection_items(LowerFn *fn, const MsExpr *iter, MirValue value
   }
   const uint32_t method = lower_named_method(fn->cx, type, map ? MS_HOOK_ENTRIES : MS_HOOK_VALUES);
   if (method != MIR_NONE) {
-    const MirValue items = mir_b_call(&fn->b, method, &value, 1);
+    const MirValue items = mir_b_call1(&fn->b, method, value);
     fn_own_result(fn, items);
     return items;
   }
@@ -305,23 +289,18 @@ static bool source_list(LowerFn *fn, const MsExpr *iter, ForSource *src) {
   src->has_var = !moved && !fresh && !narrowed && items == MIR_NONE && fn_owned_local(fn, iter, &src->var);
   if ((moved || fresh) && (mir_needs_drop(module, elem) || part_close != MIR_NONE)) {
     if (fresh) {
-      const MirImm none = {0};
-      (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &list, 1, none, MIR_NONE);
+      mir_b_disown(&fn->b, list);
     }
     uint32_t close = 0;
     if (!cursor_for(fn, list_ty, part_close, &src->cursor_type, &close)) {
       return false;
     }
     const MirTy cursor_ty = mir_ty_type(fn->cx->module, src->cursor_type);
-    src->slot = emit(fn, MOP_Slot, NULL, 0, imm_ty(cursor_ty), MIR_PTR);
-    const MirValue zero = mir_b_iconst(&fn->b, 0);
-    const MirValue parts[2] = {list, zero};
-    const MirImm type_imm = {.tag = MI_TYPE, .a = src->cursor_type};
-    const MirValue held = emit(fn, MOP_TypeNew, parts, 2, type_imm, cursor_ty);
-    const MirValue put[2] = {src->slot, held};
-    (void)emit(fn, MOP_Put, put, 2, (MirImm){0}, MIR_NONE);
+    src->slot = mir_b_slot(&fn->b, cursor_ty);
+    const MirValue held = mir_b_emit2(&fn->b, MOP_TypeNew, list, mir_b_iconst(&fn->b, 0), mir_imm_type(src->cursor_type), cursor_ty);
+    mir_b_put(&fn->b, src->slot, held);
     const MirImm own = {.tag = MI_SCOPE, .a = fn_scope(fn), .b = close + 2};
-    (void)emit(fn, MOP_ScopeOwn, &src->slot, 1, own, MIR_NONE);
+    (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, src->slot, own, MIR_NONE);
     src->cursor = true;
   } else if (moved && !fresh) {
     fn_own(fn, fn_scope(fn), list);
@@ -333,8 +312,8 @@ static bool source_list(LowerFn *fn, const MsExpr *iter, ForSource *src) {
 
 /* The list a cursor walk reads, as a borrow. */
 static MirValue cursor_list(LowerFn *fn, const ForSource *src) {
-  const MirValue at = emit(fn, MOP_PtrField, &src->slot, 1, imm_field(src->cursor_type, 0), MIR_PTR);
-  return emit(fn, MOP_Load, &at, 1, imm_ty(src->list_ty), src->list_ty);
+  const MirValue at = mir_b_ptr_field(&fn->b, src->slot, src->cursor_type, 0);
+  return mir_b_load(&fn->b, at, src->list_ty);
 }
 
 /* The element at `index`: the index itself for a range, a taken one when the loop owns the list. */
@@ -349,25 +328,15 @@ static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirVa
     return split_piece(fn, src, index);
   }
   if (!src->cursor) {
-    const MirValue args[2] = {src->has_var ? mir_b_use_var(&fn->b, src->var) : src->list, index};
-    const MirValue element = emit(fn, MOP_ListGet, args, 2, (MirImm){0}, src->elem);
-    fn_fault_site(fn, element);
-    return element;
+    const MirValue list = src->has_var ? mir_b_use_var(&fn->b, src->var) : src->list;
+    return fn_checked_emit2(fn, MOP_ListGet, list, index, mir_imm_none(), src->elem);
   }
   /* The cursor moves past the element before it is taken, so that leaving the loop anywhere after releases
    * only what comes after. */
-  const MirValue sum[2] = {index, one};
-  const MirValue next = emit(fn, MOP_IAdd, sum, 2, (MirImm){0}, MIR_INT);
-  const MirValue at = emit(fn, MOP_PtrField, &src->slot, 1, imm_field(src->cursor_type, 1), MIR_PTR);
-  const MirValue store[2] = {at, next};
-  (void)emit(fn, MOP_Store, store, 2, (MirImm){0}, MIR_NONE);
-  const MirValue args[2] = {cursor_list(fn, src), index};
-  return fn_emit(fn, MOP_ListTake, args, 2, (MirImm){0}, src->elem);
-}
-
-static void enter(LowerFn *fn, MirBlock block) {
-  mir_b_switch_to(&fn->b, block);
-  fn->terminated = false;
+  const MirValue next = mir_b_binop(&fn->b, MOP_IAdd, index, one);
+  const MirValue at = mir_b_ptr_field(&fn->b, src->slot, src->cursor_type, 1);
+  mir_b_store(&fn->b, at, next);
+  return fn_emit2(fn, MOP_ListTake, cursor_list(fn, src), index, mir_imm_none(), src->elem);
 }
 
 static bool for_body(LowerFn *fn, const MsStmt *stmt, const ForSource *src, MirVar index, MirValue one,
@@ -407,7 +376,7 @@ static bool for_body(LowerFn *fn, const MsStmt *stmt, const ForSource *src, MirV
   }
   fn->nloops--;
   if (!fn->terminated) {
-    mir_b_br(&fn->b, step, NULL, 0);
+    mir_b_jmp(&fn->b, step);
   }
   return ok;
 }
@@ -431,8 +400,8 @@ static uint32_t drop_close_for(Lower *cx, MirTy ty) {
   b.func.linkage = ML_INTERNAL;
   MirValue slot = MIR_NONE;
   mir_b_params(&b, &slot, 1);
-  const MirValue value = mir_b_emit(&b, MOP_Take, &slot, 1, imm_ty(ty), ty);
-  (void)mir_b_emit(&b, MOP_Drop, &value, 1, (MirImm){0}, MIR_NONE);
+  const MirValue value = mir_b_take(&b, slot, ty);
+  mir_b_drop(&b, value);
   mir_b_ret(&b, mir_b_unit(&b));
   uint32_t id = MIR_NONE;
   return mir_b_finish(&b, &id) ? id : MIR_NONE;
@@ -463,14 +432,12 @@ static MirValue iterator_slot(LowerFn *fn, const MsExpr *iter, bool on_variable,
   const bool owns = mir_needs_drop(fn->cx->module, iter_ty);
   if (owns) {
     if (fn_fresh_owner(fn, value)) {
-      (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
+      mir_b_disown(&fn->b, value);
     } else {
       value = fn_implicit_clone(fn, value, false);
     }
   }
-  const MirValue slot = emit(fn, MOP_Slot, NULL, 0, imm_ty(iter_ty), MIR_PTR);
-  const MirValue stored[2] = {slot, value};
-  (void)emit(fn, owns ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
+  const MirValue slot = mir_b_slot_with(&fn->b, iter_ty, value, owns);
   if (owns) {
     const uint32_t close = drop_close_for(fn->cx, iter_ty);
     if (close == MIR_NONE) {
@@ -478,7 +445,7 @@ static MirValue iterator_slot(LowerFn *fn, const MsExpr *iter, bool on_variable,
       return MIR_NONE;
     }
     const MirImm own = {.tag = MI_SCOPE, .a = fn_scope(fn), .b = close + 2};
-    (void)emit(fn, MOP_ScopeOwn, &slot, 1, own, MIR_NONE);
+    (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, slot, own, MIR_NONE);
   }
   return slot;
 }
@@ -515,8 +482,8 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
   const MirBlock body = mir_b_new_block(&fn->b);
   const MirBlock done = mir_b_new_block(&fn->b);
   const MirBlock exit = mir_b_new_block(&fn->b);
-  mir_b_br(&fn->b, head, NULL, 0);
-  enter(fn, head);
+  mir_b_jmp(&fn->b, head);
+  fn_switch_to(fn, head);
   mir_b_set_loc(&fn->b, fn_loc(fn, stmt->pos));
   /* The iterator is the receiver; each other parameter of `next` is an optional the loop leaves out. */
   const MirMethodSig *next_sig = dispatched ? &iface->methods[next_index] : NULL;
@@ -531,11 +498,12 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
     if (param_ty != MIR_VOID && mir_ty_data(fn->cx->module, param_ty)->kind != MK_OPT) {
       return fn_fail(fn, "`next` of a `for` source takes only optional parameters");
     }
-    next_args[at] = param_ty == MIR_VOID ? mir_b_unit(&fn->b) : fn_emit(fn, MOP_OptNone, NULL, 0, (MirImm){0}, param_ty);
+    next_args[at] = param_ty == MIR_VOID ? mir_b_unit(&fn->b) : fn_opt_none(fn, param_ty);
   }
   const MirImm method = {.tag = MI_METHOD, .a = iterator_data->id, .b = next_index};
   if (dispatched) { /* the vtable call takes the interface value; its payload changes in place */
-    next_args[0] = fn_emit(fn, MOP_Load, &slot, 1, imm_ty(fn_type(fn, type)), fn_type(fn, type));
+    const MirTy iface_ty = fn_type(fn, type);
+    next_args[0] = fn_load(fn, slot, iface_ty);
   }
   const MirValue result = dispatched ? fn_emit(fn, MOP_CallMethod, next_args, next_nparams, method, next_sig->ret)
                                      : mir_b_call(&fn->b, next, next_args, next_nparams);
@@ -558,31 +526,28 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
     const MirTy payload_ty = ok_case->nfields > 0 ? ok_case->fields[0].ty : MIR_VOID;
     const MirBlock inner = mir_b_new_block(&fn->b);
     const MirBlock failed = mir_b_new_block(&fn->b);
-    mir_b_br_if(&fn->b, more, inner, NULL, 0, failed, NULL, 0);
-    mir_b_seal_block(&fn->b, inner);
-    mir_b_seal_block(&fn->b, failed);
-    enter(fn, failed); /* a failed read leaves the loop with its error, as `?` would */
+    mir_b_cond_seal(&fn->b, more, inner, failed);
+    fn_switch_to(fn, failed); /* a failed read leaves the loop with its error, as `?` would */
     if (result_owned) { /* the error leaves the answer; the scope drops what is left of it */
       fn_own(fn, fn_scope(fn), result);
     }
     if (!fn_return_error(fn, result)) {
       return false;
     }
-    enter(fn, inner);
-    const MirImm field = {.tag = MI_ALTFIELD, .a = answer->id, .b = 0, .c = 0};
-    payload = mir_b_emit(&fn->b, MOP_AltGet, &result, 1, field, payload_ty);
-    mir_b_br_if(&fn->b, mir_b_emit(&fn->b, MOP_OptIsSome, &payload, 1, (MirImm){0}, MIR_BOOL), body, NULL, 0, done, NULL, 0);
+    fn_switch_to(fn, inner);
+    payload = mir_b_alt_get(&fn->b, result, answer->id, 0, 0, payload_ty);
+    mir_b_cond(&fn->b, mir_b_opt_is_some(&fn->b, payload), body, done);
   } else {
-    mir_b_br_if(&fn->b, more, body, NULL, 0, done, NULL, 0);
+    mir_b_cond(&fn->b, more, body, done);
   }
   mir_b_seal_block(&fn->b, body);
-  mir_b_seal_block(&fn->b, done);
-  enter(fn, done);
+  mir_b_enter(&fn->b, done);
+  fn->terminated = false;
   if (result_owned) {
-    (void)emit(fn, MOP_Drop, &result, 1, (MirImm){0}, MIR_NONE);
+    mir_b_drop(&fn->b, result);
   }
-  mir_b_br(&fn->b, exit, NULL, 0);
-  enter(fn, body);
+  mir_b_jmp(&fn->b, exit);
+  fn_switch_to(fn, body);
   fn_loop_push(fn, exit, head);
   (void)fn_scope_begin(fn);
   MirValue item = MIR_NONE;
@@ -595,7 +560,7 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
     MirTy inner_ty = MIR_VOID;
     const MirValue inner = fn_take_payload(fn, result, &inner_ty);
     const MirTy elem = mir_ty_data(fn->cx->module, inner_ty)->elem;
-    item = emit(fn, MOP_OptUnbox, &inner, 1, (MirImm){0}, elem);
+    item = mir_b_opt_unbox(&fn->b, inner, elem);
     if (mir_needs_drop(fn->cx->module, elem)) {
       fn_own(fn, fn_scope(fn), item);
     }
@@ -609,7 +574,7 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
     }
   } else {
     const MirTyData *opt = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, payload));
-    item = emit(fn, MOP_OptGet, &payload, 1, (MirImm){0}, opt->elem);
+    item = mir_b_opt_get(&fn->b, payload, opt->elem);
   }
   const MirTyData *opt = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, payload));
   if (!bound) {
@@ -623,11 +588,10 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
   }
   fn->nloops--;
   if (!fn->terminated) {
-    mir_b_br(&fn->b, head, NULL, 0);
+    mir_b_jmp(&fn->b, head);
   }
   mir_b_seal_block(&fn->b, head);
-  mir_b_seal_block(&fn->b, exit);
-  enter(fn, exit);
+  fn_enter(fn, exit);
   if (on_variable) {
     if (lent) {
       fn_probe_end(fn, false);
@@ -844,12 +808,12 @@ static bool try_for_map_borrowed(LowerFn *fn, const MsStmt *stmt, const MsRef *b
   const MirParam entry_params[] = {on_map, ptr, ptr, num, ptr, ptr};
   const uint32_t count_fn = map_iter_extern(fn->cx, "msrt_map_slot_count", &on_map, 1, MIR_INT);
   const uint32_t entry_fn = map_iter_extern(fn->cx, "msrt_map_entry_ptrs", entry_params, 6, MIR_BOOL);
-  const MirValue kd = emit(fn, MOP_TypeDesc, NULL, 0, imm_ty(key_ty), MIR_PTR);
-  const MirValue vd = emit(fn, MOP_TypeDesc, NULL, 0, imm_ty(val_ty), MIR_PTR);
-  const MirValue kp = emit(fn, MOP_Slot, NULL, 0, imm_ty(MIR_PTR), MIR_PTR);
-  const MirValue vp = emit(fn, MOP_Slot, NULL, 0, imm_ty(MIR_PTR), MIR_PTR);
-  const MirValue entry_slot = kind == MAP_ITER_ENTRIES ? emit(fn, MOP_Slot, NULL, 0, imm_ty(elem_ty), MIR_PTR) : MIR_NONE;
-  const MirValue total = mir_b_call_rt(&fn->b, count_fn, &map, 1);
+  const MirValue kd = mir_b_type_desc(&fn->b, key_ty);
+  const MirValue vd = mir_b_type_desc(&fn->b, val_ty);
+  const MirValue kp = mir_b_slot(&fn->b, MIR_PTR);
+  const MirValue vp = mir_b_slot(&fn->b, MIR_PTR);
+  const MirValue entry_slot = kind == MAP_ITER_ENTRIES ? mir_b_slot(&fn->b, elem_ty) : MIR_NONE;
+  const MirValue total = mir_b_call_rt1(&fn->b, count_fn, map);
   const MirValue one = mir_b_iconst(&fn->b, 1);
   const MirVar index = mir_b_declare_var(&fn->b, MIR_INT, MM_BORROW);
   mir_b_def_var(&fn->b, index, mir_b_iconst(&fn->b, 0));
@@ -858,38 +822,34 @@ static bool try_for_map_borrowed(LowerFn *fn, const MsStmt *stmt, const MsRef *b
   const MirBlock body = mir_b_new_block(&fn->b);
   const MirBlock step = mir_b_new_block(&fn->b);
   const MirBlock exit = mir_b_new_block(&fn->b);
-  mir_b_br(&fn->b, head, NULL, 0);
-  enter(fn, head);
+  mir_b_jmp(&fn->b, head);
+  fn_switch_to(fn, head);
   const MirValue more = mir_b_icmp(&fn->b, MCC_LT, mir_b_use_var(&fn->b, index), total);
-  mir_b_br_if(&fn->b, more, probe, NULL, 0, exit, NULL, 0);
-  mir_b_seal_block(&fn->b, probe);
-  enter(fn, probe);
+  mir_b_cond(&fn->b, more, probe, exit);
+  fn_enter(fn, probe);
   const MirValue entry_args[] = {map, kd, vd, mir_b_use_var(&fn->b, index), kp, vp};
-  mir_b_br_if(&fn->b, mir_b_call_rt(&fn->b, entry_fn, entry_args, 6), body, NULL, 0, step, NULL, 0);
-  mir_b_seal_block(&fn->b, body);
-  enter(fn, body);
+  mir_b_cond(&fn->b, mir_b_call_rt(&fn->b, entry_fn, entry_args, 6), body, step);
+  fn_enter(fn, body);
   fn_loop_push(fn, exit, step);
   (void)fn_scope_begin(fn);
   MirValue item = MIR_NONE;
   if (kind == MAP_ITER_KEYS) {
-    const MirValue kptr = emit(fn, MOP_Load, &kp, 1, imm_ty(MIR_PTR), MIR_PTR);
-    item = emit(fn, MOP_Load, &kptr, 1, imm_ty(key_ty), key_ty);
+    const MirValue kptr = mir_b_load(&fn->b, kp, MIR_PTR);
+    item = mir_b_load(&fn->b, kptr, key_ty);
   } else if (kind == MAP_ITER_VALUES) {
-    const MirValue vptr = emit(fn, MOP_Load, &vp, 1, imm_ty(MIR_PTR), MIR_PTR);
-    item = emit(fn, MOP_Load, &vptr, 1, imm_ty(val_ty), val_ty);
+    const MirValue vptr = mir_b_load(&fn->b, vp, MIR_PTR);
+    item = mir_b_load(&fn->b, vptr, val_ty);
   } else {
     const uint32_t entry_id = mir_ty_data(fn->cx->module, elem_ty)->id;
-    const MirValue kptr = emit(fn, MOP_Load, &kp, 1, imm_ty(MIR_PTR), MIR_PTR);
-    const MirValue k = emit(fn, MOP_Load, &kptr, 1, imm_ty(key_ty), key_ty);
-    const MirValue vptr = emit(fn, MOP_Load, &vp, 1, imm_ty(MIR_PTR), MIR_PTR);
-    const MirValue v = emit(fn, MOP_Load, &vptr, 1, imm_ty(val_ty), val_ty);
-    const MirValue kdst = emit(fn, MOP_PtrField, &entry_slot, 1, imm_field(entry_id, 0), MIR_PTR);
-    const MirValue kstore[2] = {kdst, k};
-    (void)emit(fn, MOP_Store, kstore, 2, (MirImm){0}, MIR_NONE);
-    const MirValue vdst = emit(fn, MOP_PtrField, &entry_slot, 1, imm_field(entry_id, 1), MIR_PTR);
-    const MirValue vstore[2] = {vdst, v};
-    (void)emit(fn, MOP_Store, vstore, 2, (MirImm){0}, MIR_NONE);
-    item = emit(fn, MOP_Load, &entry_slot, 1, imm_ty(elem_ty), elem_ty);
+    const MirValue kptr = mir_b_load(&fn->b, kp, MIR_PTR);
+    const MirValue k = mir_b_load(&fn->b, kptr, key_ty);
+    const MirValue vptr = mir_b_load(&fn->b, vp, MIR_PTR);
+    const MirValue v = mir_b_load(&fn->b, vptr, val_ty);
+    const MirValue kdst = mir_b_ptr_field(&fn->b, entry_slot, entry_id, 0);
+    mir_b_store(&fn->b, kdst, k);
+    const MirValue vdst = mir_b_ptr_field(&fn->b, entry_slot, entry_id, 1);
+    mir_b_store(&fn->b, vdst, v);
+    item = mir_b_load(&fn->b, entry_slot, elem_ty);
   }
   mir_b_def_var(&fn->b, fn_local(fn, binding->local, elem_ty), item);
   const bool ok = fn_stmts(fn, stmt->u.each.body);
@@ -900,18 +860,17 @@ static bool try_for_map_borrowed(LowerFn *fn, const MsStmt *stmt, const MsRef *b
   }
   fn->nloops--;
   if (!fn->terminated) {
-    mir_b_br(&fn->b, step, NULL, 0);
+    mir_b_jmp(&fn->b, step);
   }
   mir_b_seal_block(&fn->b, step);
   if (fn->b.links.ptr[step].preds.len > 0) {
-    enter(fn, step);
+    fn_switch_to(fn, step);
     mir_b_set_loc(&fn->b, fn_loc(fn, stmt->pos));
     mir_b_def_var(&fn->b, index, mir_b_binop(&fn->b, MOP_IAdd, mir_b_use_var(&fn->b, index), one));
-    mir_b_br(&fn->b, head, NULL, 0);
+    mir_b_jmp(&fn->b, head);
   }
   mir_b_seal_block(&fn->b, head);
-  mir_b_seal_block(&fn->b, exit);
-  enter(fn, exit);
+  fn_enter(fn, exit);
   fn_scope_end(fn);
   return ok && !fn->failed;
 }
@@ -948,7 +907,7 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   if (!src.range && !src.chars && !src.split) {
     src.start = mir_b_iconst(&fn->b, 0);
     const MirValue list = src.cursor ? cursor_list(fn, &src) : src.list;
-    src.len = emit(fn, MOP_ListLen, &list, 1, (MirImm){0}, MIR_INT);
+    src.len = mir_b_list_len(&fn->b, list);
   }
   const MirValue one = mir_b_iconst(&fn->b, 1);
   const MirVar index = mir_b_declare_var(&fn->b, MIR_INT, MM_BORROW);
@@ -957,24 +916,22 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   const MirBlock body = mir_b_new_block(&fn->b);
   const MirBlock step = mir_b_new_block(&fn->b);
   const MirBlock exit = mir_b_new_block(&fn->b);
-  mir_b_br(&fn->b, head, NULL, 0);
-  enter(fn, head);
+  mir_b_jmp(&fn->b, head);
+  fn_switch_to(fn, head);
   const MirValue more = mir_b_icmp(&fn->b, MCC_LT, mir_b_use_var(&fn->b, index), src.len);
-  mir_b_br_if(&fn->b, more, body, NULL, 0, exit, NULL, 0);
-  mir_b_seal_block(&fn->b, body);
-  enter(fn, body);
+  mir_b_cond(&fn->b, more, body, exit);
+  fn_enter(fn, body);
   const bool ok = for_body(fn, stmt, &src, index, one, step, exit, binding->local);
   mir_b_seal_block(&fn->b, step);
   if (fn->b.links.ptr[step].preds.len > 0) {
-    enter(fn, step);
+    fn_switch_to(fn, step);
     mir_b_set_loc(&fn->b, fn_loc(fn, stmt->pos));
     const MirValue by = src.chars || src.split ? mir_b_use_var(&fn->b, src.width) : one;
     mir_b_def_var(&fn->b, index, mir_b_binop(&fn->b, MOP_IAdd, mir_b_use_var(&fn->b, index), by));
-    mir_b_br(&fn->b, head, NULL, 0);
+    mir_b_jmp(&fn->b, head);
   }
   mir_b_seal_block(&fn->b, head);
-  mir_b_seal_block(&fn->b, exit);
-  enter(fn, exit);
+  fn_enter(fn, exit);
   fn_scope_end(fn);
   return ok && !fn->failed;
 }

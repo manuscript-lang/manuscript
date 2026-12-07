@@ -126,37 +126,31 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
   b.func.linkage = ML_INTERNAL;
   MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE};
   mir_b_params(&b, args, target.nparams);
-  const MirImm ty = {.tag = MI_TY, .a = data_ty};
   const MirValue block = args[0];
   if (!changes_receiver) { /* a `var` receiver is the slot itself: the method reads and writes it */
-    const MirOp read = target.params[0].mode == MM_MOVE ? MOP_Take : MOP_Load;
-    args[0] = mir_b_emit(&b, read, args, 1, ty, data_ty);
+    args[0] = mir_b_load_or_take(&b, args[0], data_ty, target.params[0].mode == MM_MOVE);
   }
   for (uint32_t index = 1; index < target.nparams && index <= sig->nparams; index++) {
     if (params[index].ty == target.params[index].ty) {
       continue;
     }
-    const MirImm vtable = {.tag = MI_VTABLE, .a = own};
-    const MirValue same = mir_b_emit(&b, MOP_IfaceIs, &args[index], 1, vtable, MIR_BOOL);
+    const MirValue same = mir_b_emit1(&b, MOP_IfaceIs, args[index], (MirImm){.tag = MI_VTABLE, .a = own}, MIR_BOOL);
     const MirBlock yes = mir_b_new_block(&b);
     const MirBlock no = mir_b_new_block(&b);
     mir_b_br_if(&b, same, yes, NULL, 0, no, NULL, 0);
-    mir_b_seal_block(&b, no);
-    mir_b_switch_to(&b, no);
+    mir_b_enter(&b, no);
     if (target.ret == MIR_BOOL) {
       mir_b_ret(&b, mir_b_bconst(&b, false));
     } else {
       mir_b_unreachable(&b);
     }
-    mir_b_seal_block(&b, yes);
-    mir_b_switch_to(&b, yes);
-    const MirValue data = mir_b_emit(&b, MOP_IfaceData, &args[index], 1, (MirImm){0}, MIR_PTR);
-    args[index] = mir_b_emit(&b, MOP_Load, &data, 1, (MirImm){.tag = MI_TY, .a = target.params[index].ty},
-                             target.params[index].ty);
+    mir_b_enter(&b, yes);
+    const MirValue data = mir_b_emit1(&b, MOP_IfaceData, args[index], mir_imm_none(), MIR_PTR);
+    args[index] = mir_b_load(&b, data, target.params[index].ty);
   }
   const MirValue result = mir_b_call(&b, method, args, target.nparams);
   if (!changes_receiver && target.params[0].mode == MM_MOVE) { /* the method consumed the payload: its block goes too */
-    (void)mir_b_emit(&b, MOP_Free, &block, 1, (MirImm){0}, MIR_NONE);
+    (void)mir_b_emit1(&b, MOP_Free, block, mir_imm_none(), MIR_NONE);
   }
   mir_b_ret(&b, result);
   uint32_t id = MIR_NONE;
@@ -184,29 +178,26 @@ static uint32_t native_thunk(Lower *cx, MsTy receiver, MsName operation, const M
   fn.vars = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirVar, (size_t)fn.nvars + 1);
   MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE};
   mir_b_params(&fn.b, args, nparams);
-  const MirImm ty = {.tag = MI_TY, .a = data_ty};
-  args[0] = mir_b_emit(&fn.b, MOP_Load, args, 1, ty, data_ty);
+  args[0] = mir_b_load(&fn.b, args[0], data_ty);
   for (uint32_t index = 1; index < nparams; index++) {
     if (params[index].ty != iface_ty) {
       continue;
     }
     /* An argument the interface declares as itself (`other: Self`) arrives as an interface value: it is unwrapped
      * when it holds this vtable's type, and otherwise the operation has no answer (`false`). */
-    const MirValue same = mir_b_emit(&fn.b, MOP_IfaceIs, &args[index], 1, (MirImm){.tag = MI_VTABLE, .a = own}, MIR_BOOL);
+    const MirValue same = mir_b_emit1(&fn.b, MOP_IfaceIs, args[index], (MirImm){.tag = MI_VTABLE, .a = own}, MIR_BOOL);
     const MirBlock yes = mir_b_new_block(&fn.b);
     const MirBlock no = mir_b_new_block(&fn.b);
     mir_b_br_if(&fn.b, same, yes, NULL, 0, no, NULL, 0);
-    mir_b_seal_block(&fn.b, no);
-    mir_b_switch_to(&fn.b, no);
+    mir_b_enter(&fn.b, no);
     if (sig->ret == MIR_BOOL) {
       mir_b_ret(&fn.b, mir_b_bconst(&fn.b, false));
     } else {
       mir_b_unreachable(&fn.b);
     }
-    mir_b_seal_block(&fn.b, yes);
-    mir_b_switch_to(&fn.b, yes);
-    const MirValue data = mir_b_emit(&fn.b, MOP_IfaceData, &args[index], 1, (MirImm){0}, MIR_PTR);
-    args[index] = mir_b_emit(&fn.b, MOP_Load, &data, 1, ty, data_ty);
+    mir_b_enter(&fn.b, yes);
+    const MirValue data = mir_b_emit1(&fn.b, MOP_IfaceData, args[index], mir_imm_none(), MIR_PTR);
+    args[index] = mir_b_load(&fn.b, data, data_ty);
   }
   MirValue result = MIR_NONE;
   const bool done = fn_native_on(&fn, NULL, receiver, ms_names_span(cx->program->names, operation), nparams, args,
@@ -218,7 +209,7 @@ static uint32_t native_thunk(Lower *cx, MsTy receiver, MsName operation, const M
     return MIR_NONE;
   }
   if (sig->ret != MIR_VOID && result != MIR_NONE && fn_fresh_owner(&fn, result)) { /* the caller takes the result */
-    (void)mir_b_emit(&fn.b, MOP_ScopeDisown, &result, 1, (MirImm){0}, MIR_NONE);
+    mir_b_disown(&fn.b, result);
   }
   fn_scope_unwind(&fn, 0);
   mir_b_ret(&fn.b, result);
@@ -313,7 +304,7 @@ static MirValue view_as_interface(LowerFn *fn, const MsExpr *expr, const MsConve
     /* A resource temporary seen as an interface closes as itself where its statement ends; the interface only views it. */
     const bool held = mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value));
     const MirValue owned = fn_own_temporary(fn, conversion->from, value);
-    return held ? fn_emit(fn, MOP_IfaceBorrow, &owned, 1, imm, to) : mir_b_emit(&fn->b, MOP_IfaceNew, &owned, 1, imm, to);
+    return held ? fn_emit1(fn, MOP_IfaceBorrow, owned, imm, to) : mir_b_emit1(&fn->b, MOP_IfaceNew, owned, imm, to);
   }
   const bool droppable = mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value));
   const bool shared = place ? ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE || fn_names_borrowed_place(fn, expr) : !fn_fresh_owner(fn, value);
@@ -321,17 +312,17 @@ static MirValue view_as_interface(LowerFn *fn, const MsExpr *expr, const MsConve
   const bool views = (shared && droppable) || (place && fn->returns_borrow); /* a literal or other borrowed value is viewed, never moved in */
   if (!views) {
     if (fn_fresh_owner(fn, value)) { /* the interface takes over what the scope owned */
-      (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
+      mir_b_disown(&fn->b, value);
     }
-    return fn_emit(fn, MOP_IfaceNew, &value, 1, imm, to);
+    return fn_emit1(fn, MOP_IfaceNew, value, imm, to);
   }
   /* The operand stays with its binding: the view lives in the frame, or in a box its scope frees without the payload. */
   if (!fn->returns_borrow) {
-    return fn_emit(fn, MOP_IfaceBorrow, &value, 1, imm, to);
+    return fn_emit1(fn, MOP_IfaceBorrow, value, imm, to);
   }
   const MirImm kept = {.tag = MI_VTABLE, .a = vtable, .b = 1}; /* the view leaves with the borrow it is returned as */
-  const MirValue view = mir_b_emit(&fn->b, MOP_IfaceNew, &value, 1, kept, to);
-  (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &view, 1, (MirImm){0}, MIR_NONE);
+  const MirValue view = mir_b_emit1(&fn->b, MOP_IfaceNew, value, kept, to);
+  mir_b_disown(&fn->b, view);
   return view;
 }
 
@@ -341,16 +332,12 @@ static MirValue value_cell(LowerFn *fn, MirValue value) {
   for (size_t at = insts->len; at-- > 0;) {
     if (insts->ptr[at].res == value) {
       if (insts->ptr[at].op == MOP_ListGet) {
-        return fn_checked_emit(fn, MOP_ListAddr, insts->ptr[at].args, 2, (MirImm){0}, MIR_PTR);
+        return fn_checked_emit(fn, MOP_ListAddr, insts->ptr[at].args, 2, mir_imm_none(), MIR_PTR);
       }
       break;
     }
   }
-  const MirTy ty = mir_b_ty(&fn->b, value);
-  const MirValue slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, (MirImm){.tag = MI_TY, .a = ty}, MIR_PTR);
-  const MirValue stored[2] = {slot, value};
-  (void)mir_b_emit(&fn->b, MOP_Store, stored, 2, (MirImm){0}, MIR_NONE); /* a view's leaves, which own nothing */
-  return slot;
+  return mir_b_slot_with(&fn->b, mir_b_ty(&fn->b, value), value, false); /* a view's leaves, which own nothing */
 }
 
 static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConversion *conversion, MirValue value) {
@@ -359,7 +346,6 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
   }
   if (conversion->kind == MS_CONV_OPTIONAL_WRAP) {
     /* Wrapping a place in a nullable shows it as one: the nullable owns nothing, so dropping it must not close the place. */
-    const MirImm none = {0};
     const MirTy to = fn_type(fn, conversion->to);
     if (mir_b_ty(&fn->b, value) == to) { /* a generic `T` wrapped as `T?` where T is itself nullable: `T??` is `T?` */
       return value;
@@ -373,23 +359,23 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
       }
       /* A view of a binding that keeps its value is shown as an optional, not owned by one. */
       if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value)) && !fn_fresh_owner(fn, value)) {
-        return mir_b_emit(&fn->b, MOP_OptView, &value, 1, none, to);
+        return mir_b_opt_view(&fn->b, value, to);
       }
-      return fn_emit(fn, MOP_OptSome, &value, 1, none, to);
+      return fn_opt_some(fn, value, to);
     }
     /* An optional wrapped around a value some binding still owns views it; a fresh value moves into the optional. */
     const MsRef *ref = expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
     const bool place = ref != NULL && ref->kind != MS_REF_CASE && ref->kind != MS_REF_TYPE; /* a case name builds a value */
     const bool kept = place && ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE; /* a read of a binding is not a fresh value */
     if (!mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value)) || (!kept && fn_fresh_owner(fn, value))) {
-      return fn_emit(fn, MOP_OptSome, &value, 1, none, to);
+      return fn_opt_some(fn, value, to);
     }
     /* A view of a value something else owns: `opt.view` is borrowed, so dropping it closes nothing. A boxed nullable
      * views the payload where it lies: a list element's own cell, or a cell the value is put in. */
     if (mir_ty_opt_boxed(fn->cx->module, mir_b_ty(&fn->b, value))) {
-      return mir_b_emit(&fn->b, MOP_OptViewAt, (MirValue[]){value_cell(fn, value)}, 1, none, to);
+      return mir_b_emit1(&fn->b, MOP_OptViewAt, value_cell(fn, value), mir_imm_none(), to);
     }
-    return mir_b_emit(&fn->b, MOP_OptView, &value, 1, none, to);
+    return mir_b_opt_view(&fn->b, value, to);
   }
   if (conversion->kind == MS_CONV_NARROW) {
     /* A nullable local read where `v != null` holds: the payload of the same value, a view while the binding keeps it. */
@@ -404,21 +390,21 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
       MirTy taken = payload;
       MirValue unboxed = value;
       if (mir_b_ty(&fn->b, value) == payload) { /* `T??` is `T?`: the value is its own payload */
-        (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
+        mir_b_disown(&fn->b, value);
       } else {
         unboxed = fn_take_payload(fn, value, &taken);
       }
       MirVar owner = 0;
       if (expr->kind == MS_E_NAME && fn_owned_local(fn, expr, &owner) && fn->b.vars.ptr[owner].mode == MM_MOVE) {
         /* The binding gave its payload up: it holds an empty optional, which the scope's end closes as nothing. */
-        mir_b_def_var(&fn->b, owner, mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, mir_b_ty(&fn->b, value)));
+        mir_b_def_var(&fn->b, owner, mir_b_opt_none(&fn->b, mir_b_ty(&fn->b, value)));
       }
       if (fn->narrow_take == expr || mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, unboxed))) { /* a fresh owner, as a call's result is */
         fn_own(fn, fn_scope(fn), unboxed);
       }
       return unboxed;
     }
-    return mir_b_ty(&fn->b, value) == payload ? value : mir_b_emit(&fn->b, MOP_OptGet, &value, 1, (MirImm){0}, payload);
+    return mir_b_ty(&fn->b, value) == payload ? value : mir_b_opt_get(&fn->b, value, payload);
   }
   if (conversion->kind == MS_CONV_FUNCTION_VALUE) {
     return fn_adapt_function(fn, value, fn_type(fn, conversion->to), conversion->to);

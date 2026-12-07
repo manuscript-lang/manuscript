@@ -56,7 +56,7 @@ static MirValue join_pieces(LowerFn *fn, const TextPiece *pieces, uint32_t count
     return call_join(fn, "msrt_int_to_string", 0, &param, 1, &pieces[0].value, MR_INT_TO_STRING);
   }
   if (count == 1) {
-    return pieces[0].borrowed ? fn_emit(fn, MOP_Clone, &pieces[0].value, 1, (MirImm){0}, MIR_STR) : pieces[0].value;
+    return pieces[0].borrowed ? fn_clone(fn, pieces[0].value, MIR_STR) : pieces[0].value;
   }
   MirTy params[TEXT_MAX_PIECES];
   MirValue args[TEXT_MAX_PIECES];
@@ -77,13 +77,9 @@ static MirValue join_pieces(LowerFn *fn, const TextPiece *pieces, uint32_t count
 /* Any other value is written by the runtime's walker over the value's shape table: the value goes into a stack
  * slot (a borrow, so nothing is dropped) and the walker reads it through the table. */
 static MirValue value_shown_as(LowerFn *fn, MirValue value, MirTy ty, const char *function, MirTy ret) {
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
-  const MirValue slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_type, MIR_PTR);
-  const MirValue store[2] = {slot, value};
-  (void)mir_b_emit(&fn->b, MOP_Store, store, 2, (MirImm){0}, MIR_NONE);
-  const MirValue table = fn_shape(fn, of_type.a);
-  const MirValue args[2] = {table, slot};
-  return fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text(function)), args, 2, ret);
+  const MirValue slot = mir_b_slot_with(&fn->b, ty, value, false);
+  const MirValue table = fn_shape(fn, ty);
+  return fn_rt_cstr2(fn, function, table, slot, ret);
 }
 
 static MirValue value_shown(LowerFn *fn, MirValue value, MirTy ty, const char *function) {
@@ -100,8 +96,9 @@ void fn_bench_sink(LowerFn *fn, MirValue value) {
 MirValue fn_value_text(LowerFn *fn, MirValue value, MirTy ty) {
   const MirTyData *data = mir_ty_data(fn->cx->module, ty);
   if (data->kind == MK_IFACE) {
-    const MirImm method = {.tag = MI_METHOD, .a = data->id, .b = fn->cx->module->ifaces.ptr[data->id].nmethods - 1};
-    return fn_emit(fn, MOP_CallMethod, &value, 1, method, MIR_STR);
+    return fn_emit1(fn, MOP_CallMethod, value,
+                    (MirImm){.tag = MI_METHOD, .a = data->id, .b = fn->cx->module->ifaces.ptr[data->id].nmethods - 1},
+                    MIR_STR);
   }
   /* A scalar is written by its own runtime function: the shape walker would build the text three times over. A
    * narrow integer widens to an Int first, as its text is the same. */
@@ -116,9 +113,9 @@ MirValue fn_value_text(LowerFn *fn, MirValue value, MirTy ty) {
   if (scalar != NULL) {
     MirValue operand = value;
     if (ty == MIR_FLOAT32 || narrow) {
-      operand = fn_emit(fn, MOP_Conv, &value, 1, (MirImm){0}, narrow ? MIR_INT : MIR_FLOAT);
+      operand = fn_emit1(fn, MOP_Conv, value, mir_imm_none(), narrow ? MIR_INT : MIR_FLOAT);
     }
-    return fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text(scalar)), &operand, 1, MIR_STR);
+    return fn_rt_cstr1(fn, scalar, operand, MIR_STR);
   }
   return value_shown(fn, value, ty, "msstd_value_text");
 }
@@ -147,7 +144,7 @@ static bool piece_of(LowerFn *fn, const MsTextPart *part, TextPiece *out) {
   }
   const uint32_t own = lower_named_method(fn->cx, source, MS_HOOK_TO_STRING);
   if (own != MIR_NONE && fn->cx->module->funcs.ptr[own].ret == MIR_STR) { /* a type with its own text-valued `to_string` is written by it */
-    const MirValue text = mir_b_call(&fn->b, own, &value, 1);
+    const MirValue text = mir_b_call1(&fn->b, own, value);
     fn_own_result(fn, text);
     *out = (TextPiece){text, false, false};
     return text != MIR_NONE;
@@ -160,8 +157,7 @@ static bool piece_of(LowerFn *fn, const MsTextPart *part, TextPiece *out) {
 MirValue fn_text(LowerFn *fn, const MsExpr *expr) {
   const uint32_t count = expr->u.text.len;
   if (count == 0) {
-    const MirImm imm = {.tag = MI_STR, .a = mir_add_string(fn->cx->module, ms_span_of_text(""))};
-    return mir_b_emit(&fn->b, MOP_StrLit, NULL, 0, imm, MIR_STR);
+    return mir_b_str_cstr(&fn->b, "");
   }
   TextPiece *pieces = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, TextPiece, count);
   for (uint32_t index = 0; index < count; index++) {
@@ -205,7 +201,7 @@ MirValue fn_value_operation(LowerFn *fn, MsSpan operation, const MirValue *args,
   }
   if (nargs == 1 && ms_span_is_text(operation, "to_string") && receiver == MIR_STR) {
     /* the text of a String is a copy of it; as a plain clone, `copyelim` can drop it where only a read follows */
-    return fn_emit(fn, MOP_Clone, args, 1, (MirImm){0}, MIR_STR);
+    return fn_clone(fn, args[0], MIR_STR);
   }
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_append_text(&text, "msstd_value_");
@@ -216,14 +212,10 @@ MirValue fn_value_operation(LowerFn *fn, MsSpan operation, const MirValue *args,
     return MIR_NONE;
   }
   const MirTy ty = mir_b_ty(&fn->b, args[0]);
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
   MirValue operands[5];
-  operands[0] = fn_shape(fn, of_type.a);
+  operands[0] = fn_shape(fn, ty);
   for (uint32_t at = 0; at < nargs; at++) {
-    const MirValue slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_type, MIR_PTR);
-    const MirValue store[2] = {slot, args[at]};
-    (void)mir_b_emit(&fn->b, MOP_Store, store, 2, (MirImm){0}, MIR_NONE);
-    operands[at + 1] = slot;
+    operands[at + 1] = mir_b_slot_with(&fn->b, ty, args[at], false);
   }
   return fn_runtime_call(fn, name, operands, nargs + 1, ret);
 }

@@ -443,10 +443,9 @@ MirImm fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_t 
     if (at == moved || !fn_temp_closes(fn, checked)) {
       continue;
     }
-    const MirImm imm = {.tag = MI_FIELD, .a = type_id, .b = at};
-    const MirValue field = mir_b_emit(&fn->b, MOP_TypeGet, &base, 1, imm, field_ty);
+    const MirValue field = mir_b_type_get(&fn->b, base, type_id, at, field_ty);
     const bool drops = mir_needs_drop(fn->cx->module, field_ty); /* a plain resource closes as the field read itself */
-    const MirValue out = drops ? fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, field_ty) : field;
+    const MirValue out = drops ? fn_move_out(fn, field, field_ty) : field;
     if (fn_pending_own(fn, checked, out) != MIR_NONE && drops) {
       words[at / 32u] |= UINT32_C(1) << (at % 32u);
     }

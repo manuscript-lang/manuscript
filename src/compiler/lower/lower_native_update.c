@@ -26,26 +26,17 @@ bool fn_update_in_line(LowerFn *fn, MsName name, const MirValue *wanted, uint32_
                          .role = (uint8_t)role};
   const MirValue probe_args[4] = {wanted[0], wanted[1], wanted[2], wanted[3]};
   const MirValue entry = mir_b_call_rt(&fn->b, mir_extern_intern(fn->cx->module, &def), probe_args, 4);
-  const MirValue absent = mir_b_emit(&fn->b, MOP_PtrIsNull, &entry, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue absent = mir_b_ptr_is_null(&fn->b, entry);
   const MirBlock miss = mir_b_new_block(&fn->b);
   const MirBlock hit = mir_b_new_block(&fn->b);
   const MirBlock join = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, absent, miss, NULL, 0, hit, NULL, 0);
-  mir_b_seal_block(&fn->b, miss);
-  mir_b_seal_block(&fn->b, hit);
-  mir_b_switch_to(&fn->b, hit);
-  const MirValue step[2] = {wanted[6], entry};
-  (void)mir_b_call(&fn->b, thunk, step, 2);
-  mir_b_br(&fn->b, join, NULL, 0);
-  mir_b_switch_to(&fn->b, miss);
-  MirValue operands[7];
-  for (uint32_t at = 0; at < count; at++) {
-    operands[at] = wanted[at];
-  }
-  (void)fn_runtime_call(fn, name, operands, count, MIR_VOID);
-  mir_b_br(&fn->b, join, NULL, 0);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_cond(&fn->b, absent, miss, hit);
+  mir_b_enter(&fn->b, hit);
+  (void)mir_b_call2(&fn->b, thunk, wanted[6], entry);
+  mir_b_jmp(&fn->b, join);
+  mir_b_enter(&fn->b, miss);
+  (void)fn_runtime_call(fn, name, wanted, count, MIR_VOID);
+  mir_b_jmp_enter(&fn->b, join);
   return true;
 }
 

@@ -711,4 +711,45 @@ static inline MirLoc fn_loc(const LowerFn *fn, MsPos pos) {
   return (MirLoc){fn->file, pos.line, pos.column, fn->b.loc.scope}; /* inside a default argument's scope, stays in it */
 }
 
+static inline MirValue fn_emit0(LowerFn *fn, MirOp op, MirImm imm, MirTy ty) { return fn_emit(fn, op, NULL, 0, imm, ty); }
+static inline MirValue fn_emit1(LowerFn *fn, MirOp op, MirValue a, MirImm imm, MirTy ty) { return fn_emit(fn, op, &a, 1, imm, ty); }
+static inline MirValue fn_emit2(LowerFn *fn, MirOp op, MirValue a, MirValue b, MirImm imm, MirTy ty) {
+  const MirValue args[2] = {a, b};
+  return fn_emit(fn, op, args, 2, imm, ty);
+}
+static inline MirValue fn_checked_emit2(LowerFn *fn, MirOp op, MirValue a, MirValue b, MirImm imm, MirTy ty) {
+  const MirValue args[2] = {a, b};
+  return fn_checked_emit(fn, op, args, 2, imm, ty);
+}
+static inline MirValue fn_clone(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_Clone, v, mir_imm_none(), ty); }
+static inline MirValue fn_move_out(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_MoveOut, v, mir_imm_none(), ty); }
+static inline MirValue fn_opt_some(LowerFn *fn, MirValue v, MirTy opt) { return fn_emit1(fn, MOP_OptSome, v, mir_imm_none(), opt); }
+static inline MirValue fn_opt_none(LowerFn *fn, MirTy opt) { return fn_emit0(fn, MOP_OptNone, mir_imm_none(), opt); }
+static inline MirValue fn_opt_is_some(LowerFn *fn, MirValue opt) { return fn_emit1(fn, MOP_OptIsSome, opt, mir_imm_none(), MIR_BOOL); }
+static inline MirValue fn_opt_get(LowerFn *fn, MirValue opt, MirTy elem) { return fn_emit1(fn, MOP_OptGet, opt, mir_imm_none(), elem); }
+static inline MirValue fn_slot(LowerFn *fn, MirTy ty) { return fn_emit0(fn, MOP_Slot, mir_imm_ty(ty), MIR_PTR); }
+static inline MirValue fn_load(LowerFn *fn, MirValue a, MirTy ty) { return fn_emit1(fn, MOP_Load, a, mir_imm_ty(ty), ty); }
+static inline MirValue fn_take(LowerFn *fn, MirValue a, MirTy ty) { return fn_emit1(fn, MOP_Take, a, mir_imm_ty(ty), ty); }
+static inline MirValue fn_load_or_take(LowerFn *fn, MirValue a, MirTy ty, bool owns) {
+  return fn_emit1(fn, owns ? MOP_Take : MOP_Load, a, mir_imm_ty(ty), ty);
+}
+static inline MirValue fn_type_desc(LowerFn *fn, MirTy ty) { return fn_emit0(fn, MOP_TypeDesc, mir_imm_ty(ty), MIR_PTR); }
+static inline MirValue fn_str_lit(LowerFn *fn, MsSpan text) {
+  return fn_emit0(fn, MOP_StrLit, mir_imm_str(mir_add_string(fn->cx->module, text)), MIR_STR);
+}
+static inline MsName fn_rt_name(LowerFn *fn, const char *text) { return mir_name(fn->cx->module, ms_span_of_text(text)); }
+static inline MirValue fn_rt_cstr1(LowerFn *fn, const char *text, MirValue a, MirTy ret) {
+  return fn_runtime_call(fn, fn_rt_name(fn, text), &a, 1, ret);
+}
+static inline MirValue fn_rt_cstr2(LowerFn *fn, const char *text, MirValue a, MirValue b, MirTy ret) {
+  const MirValue args[2] = {a, b};
+  return fn_runtime_call(fn, fn_rt_name(fn, text), args, 2, ret);
+}
+static inline MirValue fn_rt_cstr3(LowerFn *fn, const char *text, MirValue a, MirValue b, MirValue c, MirTy ret) {
+  const MirValue args[3] = {a, b, c};
+  return fn_runtime_call(fn, fn_rt_name(fn, text), args, 3, ret);
+}
+static inline void fn_switch_to(LowerFn *fn, MirBlock blk) { mir_b_switch_to(&fn->b, blk); fn->terminated = false; }
+static inline void fn_enter(LowerFn *fn, MirBlock blk) { mir_b_enter(&fn->b, blk); fn->terminated = false; }
+
 #endif

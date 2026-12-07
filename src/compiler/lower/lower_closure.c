@@ -199,9 +199,8 @@ MirValue fn_lambda(LowerFn *fn, const MsExpr *expr) {
   subst.vars = vars;
   subst.args = vars + subst.count;
   lower_lambda_list_push(&fn->cx->lambdas, (LowerLambda){expr, fn->module_index, func, fn->nvars, subst, captures, count, false});
-  const MirImm imm = {.tag = MI_FUNC, .a = func};
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  return fn_emit(fn, MOP_ClosureNew, values, count, imm, fn_ty);
+  return fn_emit(fn, MOP_ClosureNew, values, count, mir_imm_func(func), fn_ty);
 }
 
 /* ---- the body ---- */
@@ -211,9 +210,9 @@ static bool bind_captures(LowerFn *fn, const LowerLambda *lambda, MirValue env) 
   fn->cap_vars = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirVar, (size_t)lambda->ncaptures + 1);
   for (uint32_t index = 0; index < lambda->ncaptures; index++) {
     const LowerCapture *capture = &lambda->captures[index];
-    const MirImm imm = {.tag = MI_IDX, .a = index};
-    const MirValue value = capture->cell ? mir_b_emit(&fn->b, MOP_ClosureCapAddr, &env, 1, imm, MIR_PTR)
-                                         : mir_b_emit(&fn->b, MOP_ClosureCap, &env, 1, imm, capture->ty);
+    const MirValue value = capture->cell
+                               ? mir_b_emit1(&fn->b, MOP_ClosureCapAddr, env, mir_imm_idx(index), MIR_PTR)
+                               : mir_b_closure_cap(&fn->b, env, index, capture->ty);
     if (capture->shared && capture->kind == MS_REF_LOCAL && capture->index < fn->nvars) {
       fn->closing[capture->index] = value;
       fn->closing_var[capture->index] = true;
@@ -293,8 +292,7 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
     if (mir_param_is_var(lambda_data->owned, at - 1)) {
       const MirTy held_ty = fn_type(&fn, ms_ty_params(&cx->program->types, source_ty)[at - 1].ty);
       const bool owns = mir_needs_drop(cx->module, held_ty);
-      const MirImm of_type = {.tag = MI_TY, .a = held_ty};
-      const MirValue held = mir_b_emit(&fn.b, owns ? MOP_Take : MOP_Load, &values[at], 1, of_type, held_ty);
+      const MirValue held = mir_b_load_or_take(&fn.b, values[at], held_ty, owns);
       fn.param_vars[at - 1] = mir_b_declare_var(&fn.b, held_ty, owns ? MM_MOVE : MM_BORROW);
       mir_b_def_var(&fn.b, fn.param_vars[at - 1], held);
       fn.var_params = fn_grow(&fn, fn.var_params, &fn.var_params_cap, fn.nvar_params, sizeof(LowerVarParam));
@@ -495,7 +493,7 @@ static uint32_t lower_native_closure(Lower *cx, MirTy fn_ty, MsSymbolId id) {
   mir_b_params(&fn.b, values, reserved.nparams);
   const MirValue result = fn_builtin_named(&fn, id, reserved.nparams - 1, values + 1, reserved.ret);
   if (result != MIR_NONE && fn_fresh_owner(&fn, result)) {
-    (void)mir_b_emit(&fn.b, MOP_ScopeDisown, (MirValue[]){result}, 1, (MirImm){0}, MIR_NONE);
+    mir_b_disown(&fn.b, result);
   }
   fn_scope_unwind(&fn, 0);
   mir_b_ret(&fn.b, reserved.ret == MIR_VOID ? MIR_NONE : result);
@@ -574,7 +572,7 @@ MirValue fn_function_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
       (void)fn_fail(fn, "a function value could not be built");
       return MIR_NONE;
     }
-    return fn_emit(fn, MOP_ClosureNew, NULL, 0, (MirImm){.tag = MI_FUNC, .a = ext}, fn_ty);
+    return fn_emit0(fn, MOP_ClosureNew, mir_imm_func(ext), fn_ty);
   }
   if (named->native != MS_NATIVE_SOURCE) {
     (void)fn_fail(fn, "this function cannot be used as a value yet");
@@ -586,7 +584,7 @@ MirValue fn_function_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
       (void)fn_fail(fn, "a function value could not be built");
       return MIR_NONE;
     }
-    return fn_emit(fn, MOP_ClosureNew, NULL, 0, (MirImm){.tag = MI_FUNC, .a = native}, fn_ty);
+    return fn_emit0(fn, MOP_ClosureNew, mir_imm_func(native), fn_ty);
   }
   const LowerTarget target = lower_symbol_target(cx, id);
   MsTy bound[16] = {0};
@@ -612,8 +610,7 @@ MirValue fn_function_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
     (void)fn_fail(fn, "a function value could not be built");
     return MIR_NONE;
   }
-  const MirImm imm = {.tag = MI_FUNC, .a = slot};
-  return fn_emit(fn, MOP_ClosureNew, NULL, 0, imm, fn_ty);
+  return fn_emit0(fn, MOP_ClosureNew, mir_imm_func(slot), fn_ty);
 }
 
 /* Whether a bound-method closure must take the receiver `written` (of MIR type `ty`): it has parts to free, or it is a
@@ -647,7 +644,7 @@ static MirValue fn_closure_owns(LowerFn *fn, const MsExpr *written, MirValue rec
       fn_scope_var_released(fn, owned_var, true); /* an owning binding the maker does not use again goes to the closure */
     } else if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars &&
                fn->local_owns != NULL && fn->local_owns[ref->local] == 1) {
-      (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &receiver, 1, (MirImm){0}, MIR_NONE);
+      mir_b_disown(&fn->b, receiver);
     } else {
       return fn_implicit_clone(fn, receiver, true);
     }
@@ -660,12 +657,12 @@ static MirValue fn_closure_owns(LowerFn *fn, const MsExpr *written, MirValue rec
   /* A call's result of plain memory is no scope's owner, but it is still a fresh value the closure must close. */
   const bool plain_call = written->kind == MS_E_CALL && !mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, receiver));
   if (!plain_call && fn_is_text_literal(written)) {
-    receiver = fn_emit(fn, MOP_Clone, &receiver, 1, (MirImm){0}, mir_b_ty(&fn->b, receiver)); /* a literal is static: the closure owns a copy */
+    receiver = fn_clone(fn, receiver, mir_b_ty(&fn->b, receiver)); /* a literal is static: the closure owns a copy */
   } else if (!plain_call && !fn_fresh_owner(fn, receiver)) {
     return fn_implicit_clone(fn, receiver, true);
   }
   if (!plain_call) {
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &receiver, 1, (MirImm){0}, MIR_NONE);
+    mir_b_disown(&fn->b, receiver);
   }
   uint32_t silent = MIR_NONE;
   if (fn_capture_closer(fn, fn_read_type(fn, written), mir_b_ty(&fn->b, receiver), &silent)) {
@@ -739,11 +736,10 @@ static MirValue bound_native_method(LowerFn *fn, const MsExpr *expr, MirTy fn_ty
   MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
   mir_b_params(&body.b, values, reserved.nparams);
   MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
-  const MirImm cap_imm = {.tag = MI_IDX, .a = 0};
-  args[0] = mir_b_emit(&body.b, MOP_ClosureCap, &values[0], 1, cap_imm, changes ? MIR_PTR : receiver_ty);
+  args[0] = mir_b_closure_cap(&body.b, values[0], 0, changes ? MIR_PTR : receiver_ty);
   const MirValue address = args[0];
   if (changes) {
-    args[0] = mir_b_emit(&body.b, MOP_Load, &address, 1, (MirImm){.tag = MI_TY, .a = receiver_ty}, receiver_ty);
+    args[0] = mir_b_load(&body.b, address, receiver_ty);
   }
   for (uint32_t at = 1; at < reserved.nparams; at++) {
     args[at] = values[at];
@@ -771,7 +767,7 @@ static MirValue bound_native_method(LowerFn *fn, const MsExpr *expr, MirTy fn_ty
       result = fn_relay_clone(&body, result); /* a function value answers an owned result: a view the native gives is copied for it */
     }
   } else if (reserved.ret != MIR_VOID && result != MIR_NONE) {
-    (void)mir_b_emit(&body.b, MOP_ScopeDisown, &result, 1, (MirImm){0}, MIR_NONE);
+    mir_b_disown(&body.b, result);
   }
   fn_scope_unwind(&body, 0);
   mir_b_ret(&body.b, reserved.ret == MIR_VOID ? MIR_NONE : result);
@@ -782,8 +778,7 @@ static MirValue bound_native_method(LowerFn *fn, const MsExpr *expr, MirTy fn_ty
   }
   closure_keep_captures(&built, &reserved);
   closure_install(cx, slot, built);
-  const MirImm imm = {.tag = MI_FUNC, .a = slot};
-  return fn_emit(fn, MOP_ClosureNew, &receiver, 1, imm, fn_ty);
+  return fn_emit1(fn, MOP_ClosureNew, receiver, mir_imm_func(slot), fn_ty);
 }
 
 /* `view.operation` where `view` is an interface value: a closure that holds a copy of the view and dispatches the
@@ -817,8 +812,7 @@ static MirValue bound_operation(LowerFn *fn, const MsExpr *expr, const MsRef *re
   MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
   mir_b_params(&b, values, reserved.nparams);
   MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
-  const MirImm cap_imm = {.tag = MI_IDX, .a = 0};
-  args[0] = mir_b_emit(&b, MOP_ClosureCap, &values[0], 1, cap_imm, receiver_ty);
+  args[0] = mir_b_closure_cap(&b, values[0], 0, receiver_ty);
   for (uint32_t at = 1; at < reserved.nparams; at++) {
     args[at] = values[at];
   }
@@ -826,7 +820,7 @@ static MirValue bound_operation(LowerFn *fn, const MsExpr *expr, const MsRef *re
   MirValue result = mir_b_emit(&b, MOP_CallMethod, args, reserved.nparams, method, reserved.ret);
   if (result != MIR_NONE && cx->module->ifaces.ptr[view->id].methods[method.b].ret_borrowed && !reserved.ret_borrowed &&
       mir_needs_drop(cx->module, reserved.ret)) {
-    result = mir_b_emit(&b, MOP_Clone, &result, 1, (MirImm){0}, reserved.ret);
+    result = mir_b_clone(&b, result, reserved.ret);
   }
   mir_b_ret(&b, reserved.ret == MIR_VOID ? MIR_NONE : result);
   MirFunc built;
@@ -836,8 +830,7 @@ static MirValue bound_operation(LowerFn *fn, const MsExpr *expr, const MsRef *re
   }
   closure_keep_captures(&built, &reserved);
   closure_install(cx, slot, built);
-  const MirImm imm = {.tag = MI_FUNC, .a = slot};
-  return fn_emit(fn, MOP_ClosureNew, &receiver, 1, imm, fn_ty);
+  return fn_emit1(fn, MOP_ClosureNew, receiver, mir_imm_func(slot), fn_ty);
 }
 
 /* `receiver.method` used as a value: a closure that holds a copy of the receiver and calls the method with it. A
@@ -940,10 +933,9 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 2);
   mir_b_params(&b, values, reserved.nparams);
   MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
-  const MirImm cap_imm = {.tag = MI_IDX, .a = 0};
-  args[0] = mir_b_emit(&b, MOP_ClosureCap, &values[0], 1, cap_imm, receiver_ty);
+  args[0] = mir_b_closure_cap(&b, values[0], 0, receiver_ty);
   if (owns && (target.receiver_flags & MS_PARAM_MOVE) != 0) {
-    args[0] = mir_b_emit(&b, MOP_Clone, &args[0], 1, (MirImm){0}, receiver_ty);
+    args[0] = mir_b_clone(&b, args[0], receiver_ty);
   }
   for (uint32_t at = 1; at < reserved.nparams; at++) {
     args[at] = values[at];
@@ -951,7 +943,7 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   MirValue result = mir_b_call(&b, callee, args, reserved.nparams);
   if (result != MIR_NONE && cx->module->funcs.ptr[callee].ret_borrowed && !reserved.ret_borrowed &&
       mir_needs_drop(cx->module, reserved.ret)) {
-    result = mir_b_emit(&b, MOP_Clone, &result, 1, (MirImm){0}, reserved.ret); /* the closure's result is its caller's to own */
+    result = mir_b_clone(&b, result, reserved.ret); /* the closure's result is its caller's to own */
   }
   mir_b_ret(&b, reserved.ret == MIR_VOID ? MIR_NONE : result);
   MirFunc built;
@@ -961,6 +953,5 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   }
   closure_keep_captures(&built, &reserved);
   closure_install(cx, slot, built);
-  const MirImm imm = {.tag = MI_FUNC, .a = slot};
-  return fn_emit(fn, MOP_ClosureNew, &receiver, 1, imm, fn_ty);
+  return fn_emit1(fn, MOP_ClosureNew, receiver, mir_imm_func(slot), fn_ty);
 }

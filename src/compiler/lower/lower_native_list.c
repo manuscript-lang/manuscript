@@ -22,7 +22,7 @@ static bool list_changeable(LowerFn *fn, const MsExpr *place, MirValue slot) {
 static bool list_take(LowerFn *fn, const MsExpr *place, MirValue slot, MirTy list_ty, MirValue *owned, MirValue *record) {
   *record = MIR_NONE;
   if (slot != MIR_NONE) {
-    *owned = mir_b_emit(&fn->b, MOP_Take, &slot, 1, (MirImm){.tag = MI_TY, .a = list_ty}, list_ty);
+    *owned = mir_b_take(&fn->b, slot, list_ty);
     return true;
   }
   return fn_take_field(fn, place, record, owned) || fn_take_place(fn, place, owned);
@@ -35,8 +35,7 @@ static bool list_put(LowerFn *fn, const MsExpr *place, MirValue slot, MirValue r
   if (slot == MIR_NONE) {
     return fn_put_place(fn, place, updated);
   }
-  const MirValue stored[2] = {slot, updated};
-  (void)mir_b_emit(&fn->b, MOP_Put, stored, 2, (MirImm){0}, MIR_NONE);
+  mir_b_put(&fn->b, slot, updated);
   return true;
 }
 
@@ -67,8 +66,7 @@ static MirValue list_element_slot(LowerFn *fn, const MsExpr *place) {
   if (at == MIR_NONE) {
     return MIR_NONE;
   }
-  const MirValue operands[2] = {list, at};
-  return fn_checked_emit(fn, MOP_ListAddr, operands, 2, (MirImm){0}, MIR_PTR);
+  return fn_checked_emit2(fn, MOP_ListAddr, list, at, mir_imm_none(), MIR_PTR);
 }
 
 /* `list.append(value)`: the list grows in line (a full list calls the grow block) and the updated list goes back. */
@@ -86,9 +84,8 @@ bool fn_list_append(LowerFn *fn, const MsExpr *place, MirValue slot, const MirVa
   if (!list_changeable(fn, place, slot) || !list_take(fn, place, slot, list_ty, &owned, &record)) {
     return false;
   }
-  const MirValue operands[2] = {owned, args[1]};
-  const MirValue updated = mir_b_emit(&fn->b, MOP_ListPush, operands, 2, (MirImm){0}, list_ty);
-  *out = mir_b_emit(&fn->b, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
+  const MirValue updated = mir_b_emit2(&fn->b, MOP_ListPush, owned, args[1], mir_imm_none(), list_ty);
+  *out = mir_b_unit(&fn->b);
   return list_put(fn, place, slot, record, updated);
 }
 
@@ -111,27 +108,23 @@ bool fn_list_pop(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue
   }
   const MirBlock some = mir_b_new_block(&fn->b), none = mir_b_new_block(&fn->b), join = mir_b_new_block(&fn->b);
   const MirValue answer = mir_b_add_block_param(&fn->b, join, ret, MM_MOVE);
-  const MirValue length = mir_b_emit(&fn->b, MOP_ListLen, &owned, 1, (MirImm){0}, MIR_INT);
-  mir_b_br_if(&fn->b, mir_b_icmp(&fn->b, MCC_GT, length, mir_b_iconst(&fn->b, 0)), some, NULL, 0, none, NULL, 0);
-  mir_b_seal_block(&fn->b, some);
-  mir_b_seal_block(&fn->b, none);
-  mir_b_switch_to(&fn->b, some);
-  const MirValue at[2] = {owned, mir_b_binop(&fn->b, MOP_ISub, length, mir_b_iconst(&fn->b, 1))};
-  const MirValue item = mir_b_emit(&fn->b, MOP_ListTake, at, 2, (MirImm){0}, list->elem);
-  const MirValue shorter = mir_b_emit(&fn->b, MOP_ListDropLast, &owned, 1, (MirImm){.tag = MI_INT, .i = 1}, list_ty);
+  const MirValue length = mir_b_list_len(&fn->b, owned);
+  mir_b_cond_enter(&fn->b, mir_b_icmp(&fn->b, MCC_GT, length, mir_b_iconst(&fn->b, 0)), some, none);
+  const MirValue index = mir_b_binop(&fn->b, MOP_ISub, length, mir_b_iconst(&fn->b, 1));
+  const MirValue item = mir_b_emit2(&fn->b, MOP_ListTake, owned, index, mir_imm_none(), list->elem);
+  const MirValue shorter = mir_b_emit1(&fn->b, MOP_ListDropLast, owned, mir_imm_int(1), list_ty);
   if (!list_put(fn, place, slot, record, shorter)) {
     return false;
   }
-  const MirValue found = mir_b_emit(&fn->b, MOP_OptSome, &item, 1, (MirImm){0}, ret);
+  const MirValue found = mir_b_opt_some(&fn->b, item, ret);
   mir_b_br(&fn->b, join, &found, 1);
   mir_b_switch_to(&fn->b, none);
   if (!list_put(fn, place, slot, record, owned)) {
     return false;
   }
-  const MirValue missing = mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, ret);
+  const MirValue missing = mir_b_opt_none(&fn->b, ret);
   mir_b_br(&fn->b, join, &missing, 1);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_enter(&fn->b, join);
   if (mir_needs_drop(fn->cx->module, ret)) {
     fn_own(fn, fn_scope(fn), answer);
   }
@@ -147,21 +140,15 @@ static MirValue checked_index(LowerFn *fn, MirValue index, MirValue length, int6
   const MirBlock hit = mir_b_new_block(&fn->b);
   const MirBlock miss = mir_b_new_block(&fn->b);
   const MirValue at = mir_b_add_block_param(&fn->b, hit, MIR_INT, MM_MOVE);
-  const MirValue pair[2] = {index, length};
-  const MirValue inside = mir_b_emit(&fn->b, MOP_UICmp, pair, 2, (MirImm){.tag = MI_CC, .a = (uint32_t)MCC_LT}, MIR_BOOL);
+  const MirValue inside = mir_b_emit2(&fn->b, MOP_UICmp, index, length, mir_imm_cc(MCC_LT), MIR_BOOL);
   mir_b_br_if(&fn->b, inside, hit, &index, 1, slow, NULL, 0);
-  mir_b_seal_block(&fn->b, slow);
-  mir_b_switch_to(&fn->b, slow);
+  mir_b_enter(&fn->b, slow);
   const MirValue wrapped = mir_b_binop(&fn->b, MOP_IAdd, index, length);
-  const MirValue wrapped_pair[2] = {wrapped, length};
-  const MirValue wrapped_inside =
-      mir_b_emit(&fn->b, MOP_UICmp, wrapped_pair, 2, (MirImm){.tag = MI_CC, .a = (uint32_t)MCC_LT}, MIR_BOOL);
+  const MirValue wrapped_inside = mir_b_emit2(&fn->b, MOP_UICmp, wrapped, length, mir_imm_cc(MCC_LT), MIR_BOOL);
   mir_b_br_if(&fn->b, wrapped_inside, hit, &wrapped, 1, miss, NULL, 0);
   mir_b_seal_block(&fn->b, hit);
-  mir_b_seal_block(&fn->b, miss);
-  mir_b_switch_to(&fn->b, miss);
-  const MirValue fault_args[3] = {mir_b_iconst(&fn->b, kind), index, length};
-  (void)fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text("msrt_post_list_index")), fault_args, 3, MIR_VOID);
+  mir_b_enter(&fn->b, miss);
+  (void)fn_rt_cstr3(fn, "msrt_post_list_index", mir_b_iconst(&fn->b, kind), index, length, MIR_VOID);
   fn_unwind_exit(fn); /* the posted fault leaves by the exit that closes what is owned here */
   mir_b_switch_to(&fn->b, hit);
   return at;
@@ -181,13 +168,13 @@ void fn_native_precheck(LowerFn *fn, const MsNativeSig *sig, MsTy owner, uint32_
   }
   MirValue checked[4];
   uint32_t count = 0;
-  checked[count++] = mir_b_emit(&fn->b, MOP_ListLen, &args[0], 1, (MirImm){0}, MIR_INT);
+  checked[count++] = mir_b_list_len(&fn->b, args[0]);
   for (uint32_t at = 1; at < argc && count < 4; at++) {
     if (mir_b_ty(&fn->b, args[at]) == MIR_INT) {
       checked[count++] = args[at];
     }
   }
-  (void)fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text(sig->checks)), checked, count, MIR_VOID);
+  (void)fn_runtime_call(fn, fn_rt_name(fn, sig->checks), checked, count, MIR_VOID);
   /* A bad bound posts: the exit closes the incoming element before the list's own. An argument taken out of its
    * closing slot goes back into it, so that slot closes it. */
   LowerTaken taken[LOWER_MAX_ARGS];
@@ -225,18 +212,15 @@ bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue
   if (!list_changeable(fn, place, slot)) {
     return false;
   }
-  const MirValue length = mir_b_emit(&fn->b, MOP_ListLen, &args[0], 1, (MirImm){0}, MIR_INT);
+  const MirValue length = mir_b_list_len(&fn->b, args[0]);
   const MirValue at = checked_index(fn, args[1], length, replace ? 4 : 2);
   MirValue owned;
   MirValue record;
   if (!list_take(fn, place, slot, list_ty, &owned, &record)) {
     return false;
   }
-  const MirValue from[2] = {owned, at};
-  *out = replace ? mir_b_emit(&fn->b, MOP_ListGetU, from, 2, (MirImm){0}, list->elem)
-                 : mir_b_emit(&fn->b, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
-  const MirValue operands[3] = {owned, at, args[2]};
-  const MirValue updated = mir_b_emit(&fn->b, MOP_ListSetU, operands, 3, (MirImm){0}, list_ty);
+  *out = replace ? mir_b_emit2(&fn->b, MOP_ListGetU, owned, at, mir_imm_none(), list->elem) : mir_b_unit(&fn->b);
+  const MirValue updated = mir_b_emit3(&fn->b, MOP_ListSetU, owned, at, args[2], mir_imm_none(), list_ty);
   return list_put(fn, place, slot, record, updated);
 }
 
@@ -254,7 +238,7 @@ bool fn_list_swap(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValu
   if (!list_changeable(fn, place, slot)) {
     return false;
   }
-  const MirValue length = mir_b_emit(&fn->b, MOP_ListLen, &args[0], 1, (MirImm){0}, MIR_INT);
+  const MirValue length = mir_b_list_len(&fn->b, args[0]);
   const MirValue first = checked_index(fn, args[1], length, 3);
   const MirValue second = checked_index(fn, args[2], length, 3);
   MirValue owned;
@@ -262,15 +246,11 @@ bool fn_list_swap(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValu
   if (!list_take(fn, place, slot, list_ty, &owned, &record)) {
     return false;
   }
-  const MirValue from_first[2] = {owned, first};
-  const MirValue from_second[2] = {owned, second};
-  const MirValue a = mir_b_emit(&fn->b, MOP_ListGetU, from_first, 2, (MirImm){0}, list->elem);
-  const MirValue b = mir_b_emit(&fn->b, MOP_ListGetU, from_second, 2, (MirImm){0}, list->elem);
-  const MirValue put_first[3] = {owned, first, b};
-  const MirValue half = mir_b_emit(&fn->b, MOP_ListSetU, put_first, 3, (MirImm){0}, list_ty);
-  const MirValue put_second[3] = {half, second, a};
-  const MirValue updated = mir_b_emit(&fn->b, MOP_ListSetU, put_second, 3, (MirImm){0}, list_ty);
-  *out = mir_b_emit(&fn->b, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
+  const MirValue a = mir_b_emit2(&fn->b, MOP_ListGetU, owned, first, mir_imm_none(), list->elem);
+  const MirValue b = mir_b_emit2(&fn->b, MOP_ListGetU, owned, second, mir_imm_none(), list->elem);
+  const MirValue half = mir_b_emit3(&fn->b, MOP_ListSetU, owned, first, b, mir_imm_none(), list_ty);
+  const MirValue updated = mir_b_emit3(&fn->b, MOP_ListSetU, half, second, a, mir_imm_none(), list_ty);
+  *out = mir_b_unit(&fn->b);
   return list_put(fn, place, slot, record, updated);
 }
 
@@ -295,7 +275,7 @@ bool fn_list_set_closing(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy o
   if (!fn_close_replaced(fn, elem, old)) {
     return false;
   }
-  *out = mir_b_emit(&fn->b, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
+  *out = mir_b_unit(&fn->b);
   return true;
 }
 
@@ -349,7 +329,7 @@ bool fn_native_closing_take(LowerFn *fn, const MsExpr *place, MirValue slot, MsT
   if (!fn_close_replaced(fn, removed, taken)) {
     return false;
   }
-  *out = mir_b_emit(&fn->b, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
+  *out = mir_b_unit(&fn->b);
   return true;
 }
 
@@ -363,10 +343,9 @@ uint32_t fn_sort_thunk(LowerFn *fn, MirTy elem, MirTy closure) {
   mir_b_func(&b)->sort = MSORT_GENERIC;
   MirValue args[3];
   mir_b_params(&b, args, 3);
-  const MirImm of_elem = {.tag = MI_TY, .a = elem};
-  const MirValue call[3] = {args[0], mir_b_emit(&b, MOP_Load, &args[1], 1, of_elem, elem),
-                            mir_b_emit(&b, MOP_Load, &args[2], 1, of_elem, elem)};
-  mir_b_ret(&b, mir_b_emit(&b, MOP_CallInd, call, 3, (MirImm){0}, MIR_INT));
+  const MirValue a = mir_b_load(&b, args[1], elem);
+  const MirValue c = mir_b_load(&b, args[2], elem);
+  mir_b_ret(&b, mir_b_emit3(&b, MOP_CallInd, args[0], a, c, mir_imm_none(), MIR_INT));
   uint32_t id = MIR_NONE;
   return mir_b_finish(&b, &id) ? id : MIR_NONE;
 }
@@ -382,21 +361,18 @@ uint32_t fn_update_thunk(LowerFn *fn, MirTy value, MirTy closure) {
   mir_b_func(&b)->sort = MSORT_GENERIC;
   MirValue args[2];
   mir_b_params(&b, args, 2);
-  const MirImm of_value = {.tag = MI_TY, .a = value};
-  const MirValue old = mir_b_emit(&b, MOP_Load, &args[1], 1, of_value, value);
-  const MirValue call[2] = {args[0], old};
-  const MirValue next = mir_b_emit(&b, MOP_CallInd, call, 2, (MirImm){0}, value);
+  const MirValue old = mir_b_load(&b, args[1], value);
+  const MirValue next = mir_b_emit2(&b, MOP_CallInd, args[0], old, mir_imm_none(), value);
   const bool owns = mir_needs_drop(fn->cx->module, value);
   if (owns) { /* the old value is released where it lies: it is borrowed here, not owned */
     MirParam drop_params[2] = {{MIR_PTR, MM_BORROW}, {MIR_PTR, MM_BORROW}};
     const MirExtern drop = {.name = mir_name(fn->cx->module, ms_span_of_text("msrt_slot_drop")), .params = drop_params,
                             .nparams = 2, .ret = MIR_VOID};
-    const MirValue release[2] = {mir_b_emit(&b, MOP_TypeDesc, NULL, 0, of_value, MIR_PTR), args[1]};
-    (void)mir_b_call_rt(&b, mir_extern_intern(fn->cx->module, &drop), release, 2);
+    const MirValue desc = mir_b_type_desc(&b, value);
+    (void)mir_b_call_rt2(&b, mir_extern_intern(fn->cx->module, &drop), desc, args[1]);
   }
-  const MirValue stored[2] = {args[1], next};
-  (void)mir_b_emit(&b, owns ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
-  mir_b_ret(&b, mir_b_emit(&b, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID));
+  mir_b_store_or_put(&b, args[1], next, owns);
+  mir_b_ret(&b, mir_b_unit(&b));
   uint32_t id = MIR_NONE;
   return mir_b_finish(&b, &id) ? id : MIR_NONE;
 }

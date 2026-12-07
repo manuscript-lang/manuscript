@@ -25,9 +25,9 @@ MirValue fn_iflet_test(LowerFn *fn, MirValue value) {
   }
   const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value));
   if (data->kind == MK_OPT) {
-    return mir_b_emit(&fn->b, MOP_OptIsSome, &value, 1, (MirImm){0}, MIR_BOOL);
+    return mir_b_opt_is_some(&fn->b, value);
   }
-  const MirValue tag = mir_b_emit(&fn->b, MOP_AltTag, &value, 1, (MirImm){0}, MIR_INT);
+  const MirValue tag = mir_b_alt_tag(&fn->b, value);
   return mir_b_icmp(&fn->b, MCC_EQ, tag, mir_b_iconst(&fn->b, OK_CASE));
 }
 
@@ -47,16 +47,14 @@ bool fn_iflet_owns(LowerFn *fn, const MsStmt *stmt) {
 /* The payload of the nullable or Result `value`, taken out of it: `value` is released but for the payload. */
 MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty) {
   const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value));
-  (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
+  mir_b_disown(&fn->b, value);
   if (data->kind == MK_OPT) {
     *ty = data->elem;
-    return mir_b_emit(&fn->b, MOP_OptUnbox, &value, 1, (MirImm){0}, *ty);
+    return mir_b_opt_unbox(&fn->b, value, *ty);
   }
   *ty = fn->cx->module->alts.ptr[data->id].cases[OK_CASE].fields[0].ty;
-  const MirImm field = {.tag = MI_ALTFIELD, .a = data->id, .b = OK_CASE, .c = 0};
-  const MirValue payload = mir_b_emit(&fn->b, MOP_AltTake, &value, 1, field, *ty);
-  const MirImm taken = {.tag = MI_ALTMASK, .a = data->id, .b = OK_CASE, .c = 1};
-  (void)mir_b_emit(&fn->b, MOP_AltRelease, &value, 1, taken, MIR_NONE);
+  const MirValue payload = mir_b_alt_take(&fn->b, value, data->id, OK_CASE, 0, *ty);
+  mir_b_alt_release(&fn->b, value, data->id, OK_CASE, 1);
   return payload;
 }
 
@@ -74,7 +72,7 @@ bool fn_iflet_bind(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
   const MsTy bound = ms_facts_type(fn->facts, pattern->id);
   if (data->kind == MK_OPT && bound != MS_TY_NONE && fn_type(fn, bound) == value_ty) {
     if (owns) {
-      (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
+      mir_b_disown(&fn->b, value);
       if (mir_needs_drop(module, value_ty)) {
         fn_own(fn, fn_scope(fn), value);
         if (fn->local_owns != NULL && ref->local < fn->nvars) {
@@ -108,12 +106,11 @@ bool fn_iflet_bind(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
   }
   if (data->kind == MK_OPT) {
     ty = data->elem;
-    payload = mir_b_emit(&fn->b, MOP_OptGet, &value, 1, (MirImm){0}, ty);
+    payload = mir_b_opt_get(&fn->b, value, ty);
   } else {
     const MirCaseDef *ok = &module->alts.ptr[data->id].cases[OK_CASE];
     ty = ok->nfields > 0 ? ok->fields[0].ty : MIR_VOID;
-    const MirImm imm = {.tag = MI_ALTFIELD, .a = data->id, .b = OK_CASE, .c = 0};
-    payload = mir_b_emit(&fn->b, MOP_AltGet, &value, 1, imm, ty);
+    payload = mir_b_alt_get(&fn->b, value, data->id, OK_CASE, 0, ty);
   }
   if (fn->local_owns != NULL && ref->local < fn->nvars && mir_needs_drop(module, ty)) {
     fn->local_owns[ref->local] = 2; /* a view of a payload another owner keeps: moving it out copies it */
@@ -145,8 +142,8 @@ bool fn_probe_begin(LowerFn *fn, const MsStmt *stmt, MirValue *cond, MirValue *a
   if (*address == MIR_NONE) {
     return false;
   }
-  const MirValue absent = mir_b_emit(&fn->b, MOP_PtrIsNull, address, 1, (MirImm){0}, MIR_BOOL);
-  *cond = mir_b_emit(&fn->b, MOP_Not, &absent, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue absent = mir_b_ptr_is_null(&fn->b, *address);
+  *cond = mir_b_not(&fn->b, absent);
   return true;
 }
 
@@ -158,8 +155,7 @@ bool fn_probe_bind(LowerFn *fn, const MsStmt *stmt, MirValue address, MirTy ty) 
   }
   const MirVar var = fn_local(fn, ref->local, ty);
   /* An entry that owns something is taken out of its place, and the writeback puts the changed value back. */
-  const MirValue value = mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, ty) ? MOP_Take : MOP_Load, &address, 1,
-                                    (MirImm){.tag = MI_TY, .a = ty}, ty);
+  const MirValue value = mir_b_load_or_take(&fn->b, address, ty, mir_needs_drop(fn->cx->module, ty));
   mir_b_def_var(&fn->b, var, value);
   fn->writebacks = fn_grow(fn, fn->writebacks, &fn->writebacks_cap, fn->nwritebacks, sizeof(LowerWriteback));
   fn->writebacks[fn->nwritebacks++] = (LowerWriteback){.var = var, .address = address, .ty = ty, .depth = fn->nopen, .env = fn->nouter};
@@ -178,8 +174,8 @@ static void put_writeback_here(LowerFn *fn, const LowerWriteback *back) {
     (void)fn_var_slots_back(fn, back->lent, 1);
     return;
   }
-  const MirValue stored[2] = {back->address, mir_b_use_var(&fn->b, back->var)};
-  (void)mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, back->ty) ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
+  mir_b_store_or_put(&fn->b, back->address, mir_b_use_var(&fn->b, back->var),
+                     mir_needs_drop(fn->cx->module, back->ty));
 }
 
 /* Puts one writeback back, in the environment it was registered in: a default argument's early exit runs it from the callee's. */

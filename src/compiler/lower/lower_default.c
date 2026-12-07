@@ -60,10 +60,9 @@ static bool lower_default(Lower *cx, uint32_t index) {
     const MirTy ty = mir_b_ty(&fn.b, value);
     const bool owns = mir_needs_drop(cx->module, ty);
     if (owns) {
-      (void)mir_b_emit(&fn.b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
+      mir_b_disown(&fn.b, value);
     }
-    const MirValue stored[2] = {params[0], value};
-    (void)mir_b_emit(&fn.b, owns ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
+    mir_b_store_or_put(&fn.b, params[0], value, owns);
     fn_scope_unwind(&fn, 0);
     mir_b_ret(&fn.b, MIR_NONE);
   }
@@ -190,9 +189,9 @@ static MirValue caller_position(LowerFn *fn, CallerDefault kind) {
   } else {
     ms_strbuild_printf(&text, "%.*s:%u:%u", (int)file.len, (const char *)file.ptr, here.line, here.col);
   }
-  const MirImm imm = {.tag = MI_STR, .a = mir_add_string(fn->cx->module, ms_strbuild_span(&text))};
+  const MirValue literal = fn_str_lit(fn, ms_strbuild_span(&text));
   ms_strbuild_free(&text);
-  return fn_emit(fn, MOP_StrLit, NULL, 0, imm, MIR_STR);
+  return literal;
 }
 
 static MirValue default_argument(LowerFn *fn, const MsCall *call, const MsCallArg *arg, MirTy expected);

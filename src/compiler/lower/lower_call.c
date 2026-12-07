@@ -140,7 +140,7 @@ static MirValue arg_missing(LowerFn *fn, const MsExpr *expr, const MsCall *call,
   MirValue value = fn_missing_value(fn, expr->pos);
   if (value != MIR_NONE && (param->flags & MS_PARAM_LIFTED) != 0) {
     const MirTy opt = mir_ty_opt(fn->cx->module, mir_b_ty(&fn->b, value)); /* an omittable parameter is passed as an optional */
-    value = fn_emit(fn, MOP_OptSome, &value, 1, (MirImm){0}, opt);
+    value = fn_opt_some(fn, value, opt);
   }
   return value;
 }
@@ -162,7 +162,7 @@ static MirValue arg_omitted(LowerFn *fn, const MsCall *call, uint32_t index) {
   if ((param->flags & MS_PARAM_LIFTED) != 0 && ty != MIR_VOID && mir_ty_data(fn->cx->module, ty)->kind != MK_OPT) {
     ty = mir_ty_opt(fn->cx->module, ty); /* an omittable parameter is passed as an optional */
   }
-  return ty == MIR_VOID ? mir_b_unit(&fn->b) : fn_emit(fn, MOP_OptNone, NULL, 0, (MirImm){0}, ty);
+  return ty == MIR_VOID ? mir_b_unit(&fn->b) : fn_opt_none(fn, ty);
 }
 
 static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirValue *out, VarSlot *slots,
@@ -240,12 +240,12 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
          * type that nothing reads. */
         const MirTy param = fn_type(fn, ms_ty_params(types, call->callee_ty)[index + declared - call->arg_count].ty);
         if (param != MIR_VOID) {
-          out[index] = mir_b_emit(&fn->b, MOP_Undef, NULL, 0, (MirImm){0}, param);
+          out[index] = mir_b_emit0(&fn->b, MOP_Undef, mir_imm_none(), param);
         }
       }
       if (wanted != saved_hint && out[index] != MIR_NONE && mir_ty_data(fn->cx->module, wanted)->kind == MK_OPT &&
           mir_b_ty(&fn->b, out[index]) == mir_ty_data(fn->cx->module, wanted)->elem) {
-        out[index] = fn_emit(fn, MOP_OptSome, &out[index], 1, (MirImm){0}, wanted);
+        out[index] = fn_opt_some(fn, out[index], wanted);
       }
       if (want == LW_BORROW && out[index] != MIR_NONE && written != NULL) {
         out[index] = fn_closing_temporary(fn, expr, index, written, out[index]);
@@ -258,8 +258,7 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
                                          fn->subst.args, fn->subst.count);
         receiver_slot = fn_pending_own(fn, checked, out[index]);
         if (receiver_slot != MIR_NONE) {
-          const MirTy held_ty = mir_b_ty(&fn->b, out[index]);
-          out[index] = fn_emit(fn, MOP_Load, &receiver_slot, 1, (MirImm){.tag = MI_TY, .a = held_ty}, held_ty);
+          out[index] = fn_load(fn, receiver_slot, mir_b_ty(&fn->b, out[index]));
         }
       }
       if (want == LW_MOVE && out[index] != MIR_NONE && written != NULL &&
@@ -296,7 +295,7 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
       /* A moving parameter gets an owned value; the slot keeps the same bytes until the call returns, so a fault
        * before the callee takes them still closes the resource. */
       const bool moves = written != NULL && fn_arg_moves(fn, expr, call, at, written) && mir_needs_drop(fn->cx->module, held_ty);
-      out[at] = fn_emit(fn, moves ? MOP_Take : MOP_Load, &pending[at], 1, (MirImm){.tag = MI_TY, .a = held_ty}, held_ty);
+      out[at] = fn_load_or_take(fn, pending[at], held_ty, moves);
     } else if (pending[at] != MIR_NONE) {
       out[at] = fn_pending_take(fn, pending[at], mir_b_ty(&fn->b, out[at]));
     }
@@ -403,14 +402,14 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
     fn_own_result(fn, result);
     if (fn->cx->module->funcs.ptr[method].ret_borrowed && mir_needs_drop(fn->cx->module, ret)) {
       /* An operation answers an owner, as through the vtable: the implementation's view is copied here. */
-      return fn_emit(fn, MOP_Clone, &result, 1, (MirImm){0}, ret);
+      return fn_clone(fn, result, ret);
     }
     return result;
   }
   const MsSpan operation = ms_names_span(fn->cx->program->names, callee->u.member.name);
   /* A copy is the language's own `clone`, which the optimizer sees through (matching `fn_native_call`). */
   if (call->arg_count == 1 && ret == mir_b_ty(&fn->b, args[0]) && ms_span_is_text(operation, "clone")) {
-    return mir_needs_drop(fn->cx->module, ret) ? fn_emit(fn, MOP_Clone, args, 1, (MirImm){0}, ret) : args[0];
+    return mir_needs_drop(fn->cx->module, ret) ? fn_clone(fn, args[0], ret) : args[0];
   }
   const MsTyTable *table = &fn->cx->program->types;
   MirValue native;
@@ -430,7 +429,7 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
     (void)fn_fail(fn, "the operation `%.*s` on a bound value is not lowered yet (receiver kind %d, builtin %d)", (int)operation.len, (const char *)operation.ptr, (int)ms_ty_kind(table, receiver), (int)ms_ty_builtin(table, receiver));
     return MIR_NONE;
   }
-  return mir_needs_drop(fn->cx->module, ret) ? fn_emit(fn, MOP_Clone, args, 1, (MirImm){0}, ret) : args[0];
+  return mir_needs_drop(fn->cx->module, ret) ? fn_clone(fn, args[0], ret) : args[0];
 }
 
 /* The operation is named by the member written; the checker's index does not say which one it is. */
@@ -456,10 +455,10 @@ static MirValue call_operation(LowerFn *fn, const MsExpr *expr, const MsCall *ca
     return call_bound_operation(fn, expr, call, args, ret);
   }
   const uint32_t index = fn_operation_index(fn, fn_call_callee(expr), call->callee.index);
-  const MirImm imm = {.tag = MI_METHOD, .a = data->id, .b = index};
   const MirIfaceDef *iface = &fn->cx->module->ifaces.ptr[data->id];
   const MirTy declared = index < iface->nmethods ? iface->methods[index].ret : ret;
-  const MirValue result = fn_emit(fn, MOP_CallMethod, args, call->arg_count, imm, declared);
+  const MirValue result = fn_emit(fn, MOP_CallMethod, args, call->arg_count,
+                                  (MirImm){.tag = MI_METHOD, .a = data->id, .b = index}, declared);
   return declared == ret ? result : fn_view_as_plain(fn, result, ret); /* a `&T!` operation answers the borrowing variant */
 }
 
@@ -470,8 +469,7 @@ static MirValue construct_case(LowerFn *fn, const MsCall *call, const MirValue *
     (void)fn_fail(fn, "a case is built into an alternative");
     return MIR_NONE;
   }
-  const MirImm imm = {.tag = MI_CASE, .a = data->id, .b = call->callee.index};
-  return fn_emit(fn, MOP_AltNew, args, call->arg_count, imm, ty);
+  return fn_emit(fn, MOP_AltNew, args, call->arg_count, mir_imm_case(data->id, call->callee.index), ty);
 }
 
 /* `Type(fields...)`: the record built from its arguments in field order. */
@@ -481,8 +479,8 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
     /* `List[T](reserve: n)`: the optional reserve is the starting capacity, none reserves nothing. */
     MirValue capacity = mir_b_iconst(&fn->b, 0);
     if (call->arg_count == 1 && mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[0]))->kind == MK_OPT) {
-      const MirValue present = fn_emit(fn, MOP_OptIsSome, &args[0], 1, (MirImm){0}, MIR_BOOL);
-      const MirValue wanted = fn_emit(fn, MOP_OptGet, &args[0], 1, (MirImm){0}, MIR_INT);
+      const MirValue present = fn_opt_is_some(fn, args[0]);
+      const MirValue wanted = fn_opt_get(fn, args[0], MIR_INT);
       capacity = mir_b_select(&fn->b, present, wanted, capacity);
       /* a negative reserve reserves nothing */
       capacity = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_LT, capacity, mir_b_iconst(&fn->b, 0)),
@@ -499,24 +497,21 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
   const bool empty_list = written != NULL && written->kind == MS_E_LIST && written->u.list.len == 0;
   if (data->kind == MK_BYTES && written != NULL && !empty_list) {
     /* `Bytes(values)`: the runtime narrows each element of the list to a byte, into a slot it writes. */
-    const MirImm of_type = {.tag = MI_TY, .a = ty};
     const MirValue values = fn_expr(fn, written, LW_BORROW);
     if (values == MIR_NONE) {
       return MIR_NONE;
     }
-    const MirValue slot = fn_emit(fn, MOP_Slot, NULL, 0, of_type, MIR_PTR);
-    MirValue wanted[2] = {values, slot};
+    const MirValue slot = fn_slot(fn, ty);
     const MirTyData *list = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, values));
     const char *native = list->kind == MK_LIST && list->elem == MIR_UINT8 ? "msrt_bytes_copy" : "msrt_bytes_from_ints";
-    (void)fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text(native)), wanted, 2, MIR_VOID);
-    return fn_emit(fn, MOP_Take, &slot, 1, of_type, ty);
+    (void)fn_rt_cstr2(fn, native, values, slot, MIR_VOID);
+    return fn_take(fn, slot, ty);
   }
   if (data->kind == MK_BYTES) {
     /* A builder starts as an empty buffer of its own. */
     ms_span_list_push(&fn->cx->module->blobs, ms_span_of_text(""));
-    const MirImm blob = {.tag = MI_INT, .i = (int64_t)fn->cx->module->blobs.len - 1};
-    const MirValue empty = mir_b_emit(&fn->b, MOP_BytesLit, NULL, 0, blob, MIR_BYTES);
-    return fn_emit(fn, MOP_Clone, &empty, 1, (MirImm){0}, MIR_BYTES);
+    const MirValue empty = mir_b_emit0(&fn->b, MOP_BytesLit, mir_imm_int((int64_t)fn->cx->module->blobs.len - 1), MIR_BYTES);
+    return fn_clone(fn, empty, MIR_BYTES);
   }
   if (data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION && data->nargs == 1 && written != NULL && !empty_list) {
     const MirValue values = fn_expr(fn, written, LW_BORROW);
@@ -532,8 +527,7 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
   if (fn->cx->module->type_defs.ptr[data->id].c_union) {
     return fn_c_union_new(fn, call, args, ty);
   }
-  const MirImm imm = {.tag = MI_TYPE, .a = data->id};
-  return fn_emit(fn, MOP_TypeNew, args, call->arg_count, imm, ty);
+  return fn_emit(fn, MOP_TypeNew, args, call->arg_count, mir_imm_type(data->id), ty);
 }
 
 /* Whether a native callee is an operation of a receiver (not an `extern fn`, which call_runtime handles). */
@@ -598,9 +592,8 @@ static MirValue embedded_bytes(LowerFn *fn, const MsExpr *expr, MsSpan name) {
   __builtin_memcpy(stored, bytes.ptr, bytes.len);
   ms_span_list_push(&fn->cx->module->blobs, ms_span_of(stored, bytes.len));
   ms_strbuild_free(&decoded);
-  const MirImm blob = {.tag = MI_INT, .i = (int64_t)fn->cx->module->blobs.len - 1};
-  const MirValue data = mir_b_emit(&fn->b, MOP_BytesLit, NULL, 0, blob, MIR_BYTES);
-  return fn_emit(fn, MOP_Clone, &data, 1, (MirImm){0}, MIR_BYTES);
+  const MirValue data = mir_b_emit0(&fn->b, MOP_BytesLit, mir_imm_int((int64_t)fn->cx->module->blobs.len - 1), MIR_BYTES);
+  return fn_clone(fn, data, MIR_BYTES);
 }
 
 static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret) {
@@ -640,12 +633,10 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
     const MirValue raw = mir_b_call_rt(&fn->b, external, args, call->arg_count);
     const char *err_sym = is_last_error ? "msrt_c_last_error" : "msrt_c_errno";
     const MirTy err_ty = is_last_error ? MIR_UINT32 : MIR_INT32;
-    const MirExtern err_def = {.name = mir_name(fn->cx->module, ms_span_of_text(err_sym)), .ret = err_ty, .role = MR_NONE};
+    const MirExtern err_def = {.name = fn_rt_name(fn, err_sym), .ret = err_ty, .role = MR_NONE};
     const uint32_t err_ext = mir_extern_intern(fn->cx->module, &err_def);
     const MirValue code = mir_b_call_rt(&fn->b, err_ext, NULL, 0);
-    const MirValue pair[2] = {raw, code};
-    const MirImm imm = {.tag = MI_TYPE, .a = mir_ty_data(fn->cx->module, ret)->id};
-    return fn_emit(fn, MOP_TypeNew, pair, 2, imm, ret);
+    return fn_emit2(fn, MOP_TypeNew, raw, code, mir_imm_type(mir_ty_data(fn->cx->module, ret)->id), ret);
   }
   const uint32_t external = runtime_function(fn, &fn->cx->program->symbols.ptr[id], ret, call->callee_ty);
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
@@ -713,8 +704,7 @@ static MirValue construct_self(LowerFn *fn, const MsExpr *expr) {
     }
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  const MirImm imm = {.tag = MI_TYPE, .a = data->id};
-  return fn_emit(fn, MOP_TypeNew, values, def->nfields, imm, ty);
+  return fn_emit(fn, MOP_TypeNew, values, def->nfields, mir_imm_type(data->id), ty);
 }
 
 /* Where one call keeps its arguments, their `var` slots and the operands it holds: the stack for most calls, the module's
@@ -896,7 +886,7 @@ static MirValue call_expr(LowerFn *fn, const MsExpr *expr) {
   }
   for (uint32_t at = 0; at < count && !fn->terminated; at++) {
     if (bufs.held[at] != MIR_NONE) { /* the operation took it: nothing is left to close */
-      (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &bufs.held[at], 1, (MirImm){0}, MIR_NONE);
+      mir_b_disown(&fn->b, bufs.held[at]);
     }
   }
   if (!exits) {
@@ -910,12 +900,11 @@ static MirValue call_expr(LowerFn *fn, const MsExpr *expr) {
     return MIR_NONE;
   }
   if (mir_needs_drop(fn->cx->module, exit.ret)) {
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &result, 1, (MirImm){0}, MIR_NONE);
+    mir_b_disown(&fn->b, result);
   }
   fn_scope_unwind(fn, exit.keep);
   mir_b_br(&fn->b, exit.join, &result, 1);
-  mir_b_seal_block(&fn->b, exit.join);
-  mir_b_switch_to(&fn->b, exit.join);
+  mir_b_enter(&fn->b, exit.join);
   fn_scope_pop(fn);
   if (mir_needs_drop(fn->cx->module, exit.ret)) {
     fn_own(fn, fn_scope(fn), joined);
@@ -936,8 +925,7 @@ MirValue fn_call(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   if (!fn->failed && !fn->terminated && fn_call_never(fn, expr)) {
     fn_unwind_exit(fn); /* a call that does not return leaves by a posted fault */
     const MirBlock dead = mir_b_new_block(&fn->b); /* what the rest of the expression emits goes nowhere */
-    mir_b_seal_block(&fn->b, dead);
-    mir_b_switch_to(&fn->b, dead);
+    mir_b_enter(&fn->b, dead);
     fn->terminated = true;
   }
   return result;

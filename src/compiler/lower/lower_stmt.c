@@ -140,23 +140,20 @@ MirValue fn_map_entry_view(LowerFn *fn, const MsExpr *call) {
     return MIR_NONE;
   }
   const MirTy opt_ty = fn_type(fn, ms_facts_type(fn->facts, call->id));
-  const MirValue absent = mir_b_emit(&fn->b, MOP_PtrIsNull, &address, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue absent = mir_b_ptr_is_null(&fn->b, address);
   const MirBlock hit = mir_b_new_block(&fn->b);
   const MirBlock miss = mir_b_new_block(&fn->b);
   const MirBlock join = mir_b_new_block(&fn->b);
   const MirValue result = mir_b_add_block_param(&fn->b, join, opt_ty, MM_BORROW);
-  mir_b_br_if(&fn->b, absent, miss, NULL, 0, hit, NULL, 0);
-  mir_b_seal_block(&fn->b, hit);
-  mir_b_seal_block(&fn->b, miss);
+  mir_b_cond_seal(&fn->b, absent, miss, hit);
   mir_b_switch_to(&fn->b, hit);
-  const MirValue entry = mir_b_emit(&fn->b, MOP_Load, &address, 1, (MirImm){.tag = MI_TY, .a = entry_ty}, entry_ty);
-  const MirValue some = wraps ? mir_b_emit(&fn->b, MOP_OptView, &entry, 1, (MirImm){0}, opt_ty) : entry;
+  const MirValue entry = mir_b_load(&fn->b, address, entry_ty);
+  const MirValue some = wraps ? mir_b_opt_view(&fn->b, entry, opt_ty) : entry;
   mir_b_br(&fn->b, join, &some, 1);
   mir_b_switch_to(&fn->b, miss);
-  const MirValue none = mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, opt_ty);
+  const MirValue none = mir_b_opt_none(&fn->b, opt_ty);
   mir_b_br(&fn->b, join, &none, 1);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_enter(&fn->b, join);
   return result;
 }
 
@@ -361,7 +358,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   }
   if (fn->bind_scope != 0 && fresh && !stmt->u.bind.is_mutable && mir_needs_drop(fn->cx->module, ty)) {
     /* The statement's temporaries close where it ends; the name it binds outlives them, so the scope outside owns it. */
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
+    mir_b_disown(&fn->b, value);
     fn_own(fn, fn->bind_scope - 1, value);
   }
   mir_b_def_var(&fn->b, fn_local(fn, local, ty), value);
@@ -483,7 +480,6 @@ static bool set_member(LowerFn *fn, const MsExpr *place, MirValue value) {
   const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, record));
   if (data->kind != MK_TYPE) return fn_fail(fn, "a field is assigned in a record (found MIR kind %d)", (int)data->kind);
   if (fn->cx->module->type_defs.ptr[data->id].c_union) return fn_put_place(fn, base, fn_c_union_set(fn, value, mir_b_ty(&fn->b, record)));
-  const MirImm imm = {.tag = MI_FIELD, .a = data->id, .b = ref->index};
   const MirTy field_ty = fn_type(fn, ms_facts_type(fn->facts, place->id));
   bool moved_out = false; /* an earlier bind took the field: there is nothing to drop */
   for (uint32_t at = 0; at < fn->nmoved_fields; at++) {
@@ -495,19 +491,19 @@ static bool set_member(LowerFn *fn, const MsExpr *place, MirValue value) {
   }
   if (!moved_out && mir_needs_drop(fn->cx->module, field_ty)) {
     /* The field's old value leaves the record before it is dropped or closed: `type.set` fills the hole. */
-    const MirValue view = mir_b_emit(&fn->b, MOP_TypeGet, &record, 1, imm, field_ty);
-    const MirValue old = mir_b_emit(&fn->b, MOP_MoveOut, &view, 1, (MirImm){0}, field_ty);
+    const MirValue view = mir_b_type_get(&fn->b, record, data->id, ref->index, field_ty);
+    const MirValue old = mir_b_move_out(&fn->b, view, field_ty);
     const MsTy checked = ms_facts_type(fn->facts, place->id);
     if (fn_closer_for(fn, ms_facts_closer(fn->facts, place->id), checked)) {
       if (!fn_close_replaced(fn, checked, old)) { /* a resource the assignment replaces closes, it is not dropped */
         return false;
       }
     } else {
-      (void)mir_b_emit(&fn->b, MOP_Drop, &old, 1, (MirImm){0}, MIR_NONE);
+      mir_b_drop(&fn->b, old);
     }
   }
-  const MirValue operands[2] = {record, value};
-  const MirValue updated = mir_b_emit(&fn->b, MOP_TypeSet, operands, 2, imm, mir_b_ty(&fn->b, record));
+  const MirValue updated = mir_b_emit2(&fn->b, MOP_TypeSet, record, value, mir_imm_field(data->id, ref->index),
+                                       mir_b_ty(&fn->b, record));
   return fn_put_place(fn, base, updated);
 }
 
@@ -531,19 +527,16 @@ bool fn_put_place(LowerFn *fn, const MsExpr *place, MirValue value) {
   MirValue slot;
   MirTy slot_ty;
   if (fn_closing_local(fn, place, &slot, &slot_ty)) {
-    const MirValue stored[2] = {slot, value};
-    if (mir_needs_drop(fn->cx->module, slot_ty)) {
-      const MirImm refill = {.tag = MI_INT, .i = 3}; /* the lent value comes back */
-      (void)mir_b_emit(&fn->b, MOP_ScopeMark, &slot, 1, refill, MIR_NONE);
+    const bool owns = mir_needs_drop(fn->cx->module, slot_ty);
+    if (owns) {
+      (void)mir_b_emit1(&fn->b, MOP_ScopeMark, slot, mir_imm_int(3), MIR_NONE); /* the lent value comes back */
     }
-    (void)mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, slot_ty) ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
+    mir_b_store_or_put(&fn->b, slot, value, owns);
     return !fn->failed;
   }
   if (fn_closing_param(fn, place, &slot, &var)) {
-    const MirTy ty = mir_b_ty(&fn->b, value);
-    const MirValue stored[2] = {slot, value};
-    (void)mir_b_emit(&fn->b, MOP_Put, stored, 2, (MirImm){0}, MIR_NONE);
-    mir_b_def_var(&fn->b, var, mir_b_emit(&fn->b, MOP_Load, &slot, 1, (MirImm){.tag = MI_TY, .a = ty}, ty));
+    mir_b_put(&fn->b, slot, value);
+    mir_b_def_var(&fn->b, var, mir_b_load(&fn->b, slot, mir_b_ty(&fn->b, value)));
     return !fn->failed;
   }
   if (!fn_owned_local(fn, place, &var)) {
@@ -577,11 +570,9 @@ static bool update_map_entry(LowerFn *fn, const MsExpr *place, MirValue value, b
   }
   const bool owns = mir_needs_drop(fn->cx->module, entry_ty);
   if (owns) {
-    const MirValue old = mir_b_emit(&fn->b, MOP_Take, &address, 1, (MirImm){.tag = MI_TY, .a = entry_ty}, entry_ty);
-    (void)mir_b_emit(&fn->b, MOP_Drop, &old, 1, (MirImm){0}, MIR_NONE);
+    mir_b_drop(&fn->b, mir_b_take(&fn->b, address, entry_ty));
   }
-  const MirValue stored[2] = {address, value};
-  (void)mir_b_emit(&fn->b, owns ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
+  mir_b_store_or_put(&fn->b, address, value, owns);
   *done = true;
   return !fn->failed;
 }
@@ -703,7 +694,7 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
         return false;
       }
     } else {
-      (void)mir_b_emit(&fn->b, MOP_Drop, &old, 1, (MirImm){0}, MIR_NONE);
+      mir_b_drop(&fn->b, old);
     }
   }
   /* A compound assignment's value already reads the target (`a += b` is `a = a + b`). */
@@ -715,7 +706,7 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
  * the status 0. */
 MirValue fn_default_result(LowerFn *fn) {
   if (mir_ty_data(fn->cx->module, fn->ret)->kind == MK_OPT) {
-    return mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, fn->ret); /* a nullable function that returns nothing returns none */
+    return mir_b_opt_none(&fn->b, fn->ret); /* a nullable function that returns nothing returns none */
   }
   return fn->ret == MIR_INT && fn->b.func.ret == MIR_INT && fn->decl_void ? mir_b_iconst(&fn->b, 0) : MIR_NONE;
 }
@@ -734,7 +725,7 @@ static MirValue view_return(LowerFn *fn, const MsExpr *expr) {
   }
   const MirTy ty = mir_b_ty(&fn->b, value);
   if (mir_ty_data(fn->cx->module, ty)->kind == MK_IFACE) {
-    return fn_emit(fn, MOP_IfaceOwn, &value, 1, (MirImm){0}, ty);
+    return fn_emit1(fn, MOP_IfaceOwn, value, mir_imm_none(), ty);
   }
   /* An optional interface that is a reference is copied whole: the copy owns its payload. */
   return mir_needs_drop(fn->cx->module, ty) ? fn_implicit_clone(fn, value, true) : value;
@@ -746,7 +737,7 @@ static bool lower_return(LowerFn *fn, const MsStmt *stmt) {
     if (fn->terminated || value == MIR_NONE) {
       return !fn->failed;
     }
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
+    mir_b_disown(&fn->b, value);
   } else if (stmt->u.expr != NULL) {
     value = fn->returns_borrow ? fn_expr(fn, stmt->u.expr, LW_BORROW) : fn->returns_view ? view_return(fn, stmt->u.expr) : take_value(fn, stmt->u.expr);
     if (fn->terminated) { /* the expression never returns: `return panic(...)` */
@@ -755,8 +746,7 @@ static bool lower_return(LowerFn *fn, const MsStmt *stmt) {
     if (value == MIR_NONE) {
       return false;
     }
-    const MirImm none = {0};
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, none, MIR_NONE);
+    mir_b_disown(&fn->b, value);
   }
   value = fn_result_wrap(fn, value);
   /* `return x` over an owning `var` hands its value on: the unwind must not own it again. */
@@ -786,12 +776,6 @@ static bool lower_block(LowerFn *fn, MsStmts stmts) {
     fn->nopen--;
   }
   return ok;
-}
-
-/* Starts `block` as the current block, sealed once its predecessors are known. */
-static void enter(LowerFn *fn, MirBlock block) {
-  mir_b_switch_to(&fn->b, block);
-  fn->terminated = false;
 }
 
 static bool lower_if(LowerFn *fn, const MsStmt *stmt) {
@@ -843,10 +827,8 @@ static bool lower_if(LowerFn *fn, const MsStmt *stmt) {
   const MirBlock then = mir_b_new_block(&fn->b);
   const MirBlock otherwise = mir_b_new_block(&fn->b);
   const MirBlock join = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, cond, then, NULL, 0, otherwise, NULL, 0);
-  mir_b_seal_block(&fn->b, then);
-  mir_b_seal_block(&fn->b, otherwise);
-  enter(fn, then);
+  mir_b_cond_seal(&fn->b, cond, then, otherwise);
+  fn_switch_to(fn, then);
   (void)fn_scope_begin(fn);
   if (probes && !fn_probe_bind(fn, stmt, entry, entry_ty)) {
     return false;
@@ -865,16 +847,15 @@ static bool lower_if(LowerFn *fn, const MsStmt *stmt) {
   }
   const bool then_ended = fn->terminated;
   if (!then_ended) {
-    mir_b_br(&fn->b, join, NULL, 0);
+    mir_b_jmp(&fn->b, join);
   }
-  enter(fn, otherwise);
+  fn_switch_to(fn, otherwise);
   ok = lower_block(fn, stmt->u.branch.else_body) && ok;
   const bool else_ended = fn->terminated;
   if (!else_ended) {
-    mir_b_br(&fn->b, join, NULL, 0);
+    mir_b_jmp(&fn->b, join);
   }
-  mir_b_seal_block(&fn->b, join);
-  enter(fn, join);
+  fn_enter(fn, join);
   fn->terminated = then_ended && else_ended;
   if (fn->terminated) {
     mir_b_unreachable(&fn->b);
@@ -886,8 +867,8 @@ static bool lower_while(LowerFn *fn, const MsStmt *stmt) {
   const MirBlock head = mir_b_new_block(&fn->b);
   const MirBlock body = mir_b_new_block(&fn->b);
   const MirBlock done = mir_b_new_block(&fn->b);
-  mir_b_br(&fn->b, head, NULL, 0);
-  enter(fn, head);
+  mir_b_jmp(&fn->b, head);
+  fn_switch_to(fn, head);
   /* What the condition makes (a constant list read, a copy) lives for one trip: it goes before the test branches. */
   (void)fn_scope_begin(fn);
   const bool saved_temps = fn->temps;
@@ -898,18 +879,16 @@ static bool lower_while(LowerFn *fn, const MsStmt *stmt) {
     return false;
   }
   fn_scope_end(fn);
-  mir_b_br_if(&fn->b, cond, body, NULL, 0, done, NULL, 0);
-  mir_b_seal_block(&fn->b, body);
-  enter(fn, body);
+  mir_b_cond(&fn->b, cond, body, done);
+  fn_enter(fn, body);
   fn_loop_push(fn, done, head);
   const bool ok = lower_block(fn, stmt->u.loop.body);
   fn->nloops--;
   if (!fn->terminated) {
-    mir_b_br(&fn->b, head, NULL, 0);
+    mir_b_jmp(&fn->b, head);
   }
   mir_b_seal_block(&fn->b, head);
-  mir_b_seal_block(&fn->b, done);
-  enter(fn, done);
+  fn_enter(fn, done);
   return ok;
 }
 
@@ -919,7 +898,7 @@ static bool lower_jump(LowerFn *fn, bool is_break) {
   }
   const LowerLoop loop = fn->loops[fn->nloops - 1];
   fn_scope_unwind(fn, loop.depth);
-  mir_b_br(&fn->b, is_break ? loop.break_to : loop.continue_to, NULL, 0);
+  mir_b_jmp(&fn->b, is_break ? loop.break_to : loop.continue_to);
   fn->terminated = true;
   return !fn->failed;
 }
