@@ -2,7 +2,35 @@
 // pointer it takes or returns is written `Ptr[...]` or `ConstPtr[...]`. C memory
 // is never freed by Manuscript: the type that owns a C resource frees it in its
 // own `close`.
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	panic from "@std/core.ms",
+)
+
+// C `int` (32-bit signed integer on all supported targets).
+export type CInt = Int32
+// C `unsigned int` (32-bit unsigned integer on all supported targets).
+export type CUInt = UInt32
+// C `short` (16-bit signed integer on all supported targets).
+export type CShort = Int16
+// C `unsigned short` (16-bit unsigned integer on all supported targets).
+export type CUShort = UInt16
+// C `long long` (64-bit signed integer on all supported targets).
+export type CLongLong = Int64
+// C `unsigned long long` (64-bit unsigned integer on all supported targets).
+export type CULongLong = UInt64
+// C `size_t` (64-bit unsigned integer on all supported targets).
+export type CSize = UInt64
+// C `ssize_t` / `ptrdiff_t` (64-bit signed integer on all supported targets).
+export type CSSize = Int64
+// C `intptr_t` (64-bit signed integer on all supported targets).
+export type CIntPtr = Int64
+// C `long` (32-bit on Windows, 64-bit on Linux and macOS).
+export type CLong = Int64
+// C `unsigned long` (32-bit on Windows, 64-bit on Linux and macOS).
+export type CULong = UInt64
+// C `char` (unsigned on Linux arm64, signed on Linux amd64, macOS, and Windows).
+export type CChar = Int8
 
 // A non-null mutable C pointer to a `T`. It copies freely and is never freed by
 // Manuscript. Nullable C pointers are written `Ptr[T]?`.
@@ -67,6 +95,82 @@ fn ConstPtr[T].to_string() String {
 	return "0x" + self.address().to_hex()
 }
 
+// Copies bytes from a NUL-terminated C string up to (excluding) the first `0` byte.
+// ms: effect ffi
+fn ConstPtr[CChar].to_bytes() Bytes {
+	bytes := self.cast[UInt8]()
+	var out = BytesBuilder()
+	var i = 0
+
+	while true {
+		b := bytes.at(i).read()
+		if b == 0 { break }
+
+		out.append(b)
+		i += 1
+	}
+
+	return out.build()
+}
+
+// Decodes a NUL-terminated UTF-8 C string, returning `null` if the bytes are not valid
+// UTF-8.
+// ms: effect ffi
+fn ConstPtr[CChar].decode_utf8() String? {
+	return self.to_bytes().decode_utf8()
+}
+
+// Decodes a NUL-terminated UTF-16LE C wide string, returning `null` on unpaired
+// surrogates.
+// ms: effect ffi
+fn ConstPtr[UInt16].decode_utf16() String? {
+	var out = BytesBuilder()
+	var i = 0
+
+	while true {
+		unit := self.at(i).read().to_int()
+		if unit == 0 { break }
+
+		i += 1
+
+		var cp = unit
+
+		if unit >= 0xD800 and unit <= 0xDBFF {
+			low := self.at(i).read().to_int()
+			if low < 0xDC00 or low > 0xDFFF { return null }
+
+			i += 1
+			cp = 0x10000 + ((unit - 0xD800) * 1024) + (low - 0xDC00)
+		} else if unit >= 0xDC00 and unit <= 0xDFFF {
+			return null
+		}
+
+		if cp < 0x80 {
+			out.append(cp.to_uint8() or 0)
+		} else if cp < 0x800 {
+			out.append((0xC0 + (cp / 64)).to_uint8() or 0)
+			out.append((0x80 + (cp % 64)).to_uint8() or 0)
+		} else if cp < 0x10000 {
+			out.append((0xE0 + (cp / 4096)).to_uint8() or 0)
+			out.append((0x80 + ((cp / 64) % 64)).to_uint8() or 0)
+			out.append((0x80 + (cp % 64)).to_uint8() or 0)
+		} else {
+			out.append((0xF0 + (cp / 262144)).to_uint8() or 0)
+			out.append((0x80 + ((cp / 4096) % 64)).to_uint8() or 0)
+			out.append((0x80 + ((cp / 64) % 64)).to_uint8() or 0)
+			out.append((0x80 + (cp % 64)).to_uint8() or 0)
+		}
+	}
+
+	return out.build().decode_utf8()
+}
+
+// The size in bytes of C value or C struct `T` in C memory layout (`sizeof(T)`).
+export fn c_size[T]() Int { ... }
+
+// The alignment in bytes of C value or C struct `T` in C memory layout (`alignof(T)`).
+export fn c_align[T]() Int { ... }
+
 // Passes the address of mutable C-typed `place` to an `extern fn` call. Valid only
 // as an `extern fn` call argument; writes from C are copied back into `place`.
 // ms: effect ffi
@@ -87,3 +191,208 @@ export fn bytes_ptr(bytes Bytes) ConstPtr[UInt8] { ... }
 // yields a non-null sentinel.
 // ms: effect ffi
 export fn list_ptr[T](var list List[T]) Ptr[T] { ... }
+
+// An owned, NUL-terminated UTF-8 byte buffer for passing strings to C APIs.
+export type CStr {
+	// The NUL-terminated UTF-8 bytes backing this C string.
+	data Bytes
+}
+
+// Encodes `text` as a NUL-terminated C string, rejecting embedded NUL bytes.
+export fn c_str(text String) CStr! {
+	raw := text.to_bytes()
+	nul := raw.index_of_byte(0)
+	if nul != null {
+		return error(Error(f"c_str: string contains NUL byte at offset {nul}"))
+	}
+
+	var out = BytesBuilder()
+	out.append_bytes(raw)
+	out.append(0)
+	return ok(CStr(out.build()))
+}
+
+// The byte length of this C string, excluding the trailing NUL byte.
+fn CStr.length() Int {
+	return self.data.length() - 1
+}
+
+// The UTF-8 bytes of this C string, excluding the trailing NUL byte.
+fn CStr.to_bytes() Bytes {
+	return self.data.slice(0, self.data.length() - 1).get_or(Bytes())
+}
+
+// Passes a read-only NUL-terminated `const char*` pointer to an `extern fn` call.
+// Valid only as an `extern fn` call argument.
+// ms: effect ffi
+fn CStr.pointer() ConstPtr[CChar] { ... }
+
+// An owned, NUL-terminated UTF-16LE buffer for passing wide strings to Win32 APIs.
+export type CWStr {
+	// The NUL-terminated UTF-16LE code units backing this wide string.
+	units List[UInt16]
+}
+
+// Encodes `text` as a NUL-terminated UTF-16LE wide string, rejecting embedded NUL
+// bytes.
+export fn c_wstr(text String) CWStr! {
+	raw := text.to_bytes()
+	nul := raw.index_of_byte(0)
+	if nul != null {
+		return error(Error(f"c_wstr: string contains NUL byte at offset {nul}"))
+	}
+
+	var units List[UInt16] = []
+	var i = 0
+	n := raw.length()
+
+	while i < n {
+		b0 := raw.get(i).to_int()
+		var cp = b0
+
+		if b0 < 0x80 {
+			i += 1
+		} else if b0 < 0xE0 {
+			b1 := raw.get(i + 1).to_int()
+			cp = ((b0 - 0xC0) * 64) + (b1 - 0x80)
+			i += 2
+		} else if b0 < 0xF0 {
+			b1 := raw.get(i + 1).to_int()
+			b2 := raw.get(i + 2).to_int()
+			cp = ((b0 - 0xE0) * 4096) + ((b1 - 0x80) * 64) + (b2 - 0x80)
+			i += 3
+		} else {
+			b1 := raw.get(i + 1).to_int()
+			b2 := raw.get(i + 2).to_int()
+			b3 := raw.get(i + 3).to_int()
+			cp = (
+				((b0 - 0xF0) * 262144)
+				+ ((b1 - 0x80) * 4096)
+				+ ((b2 - 0x80) * 64)
+				+ (b3 - 0x80)
+			)
+			i += 4
+		}
+
+		if cp < 0x10000 {
+			units.append(cp.to_uint16() or 0)
+		} else {
+			adj := cp - 0x10000
+			units.append((0xD800 + (adj / 1024)).to_uint16() or 0)
+			units.append((0xDC00 + (adj % 1024)).to_uint16() or 0)
+		}
+	}
+
+	units.append(0)
+	return ok(CWStr(units))
+}
+
+// The UTF-16 code-unit length of this wide string, excluding the trailing NUL unit.
+fn CWStr.length() Int {
+	return self.units.length() - 1
+}
+
+// Passes a read-only NUL-terminated `const wchar_t*` pointer to an `extern fn` call.
+// Valid only as an `extern fn` call argument.
+// ms: effect ffi
+fn CWStr.pointer() ConstPtr[UInt16] { ... }
+
+extern fn calloc(count, size UInt64) Ptr[Void]?
+
+extern fn free(ptr Ptr[Void]) Void
+
+// An owned, zero-initialized C heap buffer of `T` elements. Single-owner,
+// non-`Clonable`, and freed automatically when closed or dropped.
+export type CMemory[T] {
+	// The number of `T` elements allocated in this buffer.
+	len Int
+	// The underlying C heap allocation, or `null` when `len` is zero.
+	raw Ptr[T]?
+}
+
+// Allocates a zero-initialized C buffer of `count` elements of C value or C struct `T`.
+export fn c_memory[T](count Int) CMemory[T]! {
+	if count < 0 {
+		return error(Error(f"c_memory: negative count {count}"))
+	}
+	if count == 0 {
+		return ok(CMemory[T](0, null))
+	}
+
+	elem := c_size[T]()
+	mem := calloc(count.to_uint64() or 0, elem.to_uint64() or 0)
+	if mem == null {
+		return error(Error("c_memory: out of memory"))
+	}
+
+	return ok(CMemory[T](count, mem.cast[T]()))
+}
+
+// The number of `T` elements in this buffer.
+fn CMemory[T].length() Int {
+	return self.len
+}
+
+// Reads the element at `index`, faulting if `index` is out of bounds.
+fn CMemory[T].get(index Int) T {
+	if index < 0 or index >= self.len {
+		panic(f"CMemory index {index} out of bounds for length {self.len}")
+	}
+
+	p := self.raw
+	if p != null {
+		return p.at(index).read()
+	}
+
+	panic("CMemory buffer is empty")
+}
+
+// Writes `value` at `index`, faulting if `index` is out of bounds.
+fn var CMemory[T].set(index Int, value T) Void {
+	if index < 0 or index >= self.len {
+		panic(f"CMemory index {index} out of bounds for length {self.len}")
+	}
+
+	p := self.raw
+
+	if p != null {
+		p.at(index).write(value)
+		return
+	}
+
+	panic("CMemory buffer is empty")
+}
+
+// Copies the raw bytes of this buffer into a new `Bytes` value.
+fn CMemory[T].to_bytes() Bytes {
+	p := self.raw
+
+	if p != null and self.len > 0 {
+		total := self.len * c_size[T]()
+		src := p.as_const().cast[UInt8]()
+		var out = BytesBuilder()
+		var i = 0
+
+		while i < total {
+			out.append(src.at(i).read())
+			i += 1
+		}
+
+		return out.build()
+	}
+
+	return Bytes()
+}
+
+// Passes a mutable pointer to this buffer's elements to an `extern fn` call. Valid
+// only as an `extern fn` call argument; an empty buffer yields a non-null sentinel.
+// ms: effect ffi
+fn CMemory[T].pointer() Ptr[T] { ... }
+
+// Frees the underlying C allocation.
+fn move CMemory[T].close() Void {
+	p := self.raw
+	if p != null {
+		free(p.cast[Void]())
+	}
+}

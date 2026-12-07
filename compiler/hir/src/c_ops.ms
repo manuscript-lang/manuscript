@@ -44,6 +44,11 @@ export C_OP_POINTER_TO UInt8 := 10
 export C_OP_CONST_POINTER_TO UInt8 := 11
 export C_OP_BYTES_PTR UInt8 := 12
 export C_OP_LIST_PTR UInt8 := 13
+export C_OP_SIZE UInt8 := 14
+export C_OP_ALIGN UInt8 := 15
+export C_OP_CSTR_PTR UInt8 := 16
+export C_OP_CWSTR_PTR UInt8 := 17
+export C_OP_CMEM_PTR UInt8 := 18
 
 // The operation a bodiless declaration of @std/c.ms stands for, by its symbol, or
 // `C_OP_NONE`.
@@ -59,6 +64,11 @@ export fn c_op_of(name String) UInt8 {
 	if name == "ms_c_const_pointer_to" { return C_OP_CONST_POINTER_TO }
 	if name == "ms_c_bytes_ptr" { return C_OP_BYTES_PTR }
 	if name == "ms_c_list_ptr" { return C_OP_LIST_PTR }
+	if name == "ms_c_c_size" { return C_OP_SIZE }
+	if name == "ms_c_c_align" { return C_OP_ALIGN }
+	if name == "ms_c_cstr_pointer" { return C_OP_CSTR_PTR }
+	if name == "ms_c_cwstr_pointer" { return C_OP_CWSTR_PTR }
+	if name == "ms_c_cmemory_pointer" { return C_OP_CMEM_PTR }
 
 	return C_OP_NONE
 }
@@ -141,8 +151,8 @@ fn is_opaque_extern(cx Checker, ty UInt32) Bool {
 }
 
 // Unwraps `.at(...)`, `.cast[U]()`, `.as_const()` chains on an extern call argument to
-// find the root `NK_CALL` allowed to be
-// `pointer_to`/`const_pointer_to`/`bytes_ptr`/`list_ptr`.
+// find the root `NK_CALL` or `.pointer()` `NK_CALL_EXPR` allowed in extern arg
+// position.
 export fn c_ptr_arg_root(ast Ast, node UInt32) UInt32 {
 	var cur = node
 
@@ -154,6 +164,7 @@ export fn c_ptr_arg_root(ast Ast, node UInt32) UInt32 {
 		if ast.tag(callee) != NK_MEMBER { break }
 
 		mname := ast.strings.get(ast.rhs(callee))
+		if mname == "pointer" { return cur }
 		if mname != "at" and mname != "cast" and mname != "as_const" { break }
 
 		cur = ast.lhs(callee)
@@ -163,14 +174,26 @@ export fn c_ptr_arg_root(ast Ast, node UInt32) UInt32 {
 }
 
 // Reports a `Ptr[T]`/`ConstPtr[T]` read, write, step (`at`), or `cast[U]` whose `T`/`U`
-// C does not support.
+// C does not support, or `.pointer()` outside a direct extern call argument.
 export fn check_c_op_value(
 	var cx Checker,
 	op UInt8,
+	call_node,
 	rty,
 	ret_ty UInt32,
 	move span Span,
 ) Void {
+	if op == C_OP_CSTR_PTR or op == C_OP_CWSTR_PTR or op == C_OP_CMEM_PTR {
+		if call_node != cx.c_ptr_arg {
+			cx.report(
+				span,
+				"MS3000",
+				"`.pointer()` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps",
+			)
+		}
+		return
+	}
+
 	if op == C_OP_CAST and is_c_pointer(cx, ret_ty) {
 		targs := cx.hir.structs[struct_idx(ret_ty)].type_args
 
@@ -206,14 +229,32 @@ export fn check_c_op_value(
 }
 
 // Checks call-argument-only `@std/c.ms` helpers (`pointer_to`, `const_pointer_to`,
-// `bytes_ptr`, `list_ptr`).
+// `bytes_ptr`, `list_ptr`) and type-argument helpers (`c_size`, `c_align`).
 export fn check_c_fn_call(
 	var cx Checker,
 	op UInt8,
-	call_node UInt32,
+	call_node,
+	c_type_arg UInt32,
 	args List[UInt32],
 	move span Span,
 ) Void {
+	if op == C_OP_SIZE or op == C_OP_ALIGN {
+		if (
+			c_type_arg != 0
+			and c_type_arg != TY_ERROR
+			and not is_c_pointee(cx, c_type_arg)
+		) {
+			name := if op == C_OP_SIZE { "c_size" } else { "c_align" }
+			cx.report(
+				span,
+				"MS3000",
+				f"`{name}` needs a C value or C struct, not {type_show(cx.hir, c_type_arg)}",
+			)
+		}
+
+		return
+	}
+
 	is_ptr_to := op == C_OP_POINTER_TO or op == C_OP_CONST_POINTER_TO
 	is_bytes := op == C_OP_BYTES_PTR
 	is_list := op == C_OP_LIST_PTR
