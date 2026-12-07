@@ -642,8 +642,10 @@ fn var Builder.borrows_fresh(id UInt32) Bool {
 fn var Builder.fresh_struct(id UInt32) Bool {
 	ty := self.hir.ty(id)
 	if not is_struct_ty(ty) { return false }
+	si := struct_idx(ty)
+	if si >= self.hir.structs.length() { return false }
 	if self.ctx.close_st.contains(
-		ty
+		self.hir.structs[si].id
 	) { return false }
 	if self.fresh(id) { return true }
 	if self.hir.tag(id) == HK_TRY {
