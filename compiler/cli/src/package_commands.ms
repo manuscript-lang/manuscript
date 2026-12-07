@@ -61,8 +61,20 @@ type Roots {
 	lock_root String
 }
 
+// `path` as written from the working directory, so errors name the file the way the
+// person typed it.
+fn shown_from_here(path String) String {
+	here := working_directory().get_or("")
+	prefix := if here.ends_with("/") { here.clone() } else { f"{here}/" }
+	if here.is_empty() or not path.starts_with(prefix) { return path.clone() }
+
+	return path.slice(prefix.length(), path.length())
+}
+
 fn read_roots(manifest String) Roots! {
-	project := read_manifest(manifest.clone())?
+	project := read_manifest(manifest.clone()).map_error(
+		cause => Error(f"{shown_from_here(manifest)}:{cause.message}")
+	)?
 	workspace := find_workspace(manifest.clone())?
 	if workspace == null {
 		return ok(Roots([Root("the project", project.clone())], project.root.clone()))

@@ -55,6 +55,39 @@ export type RunDocument {
 	stdout, stderr String
 	diagnostics List[JsonDiag]
 	reason String?
+	fault JsonValue?
+}
+
+// Where a fault happened.
+export type FaultPosition {
+	file String
+	line Int
+}
+
+// One frame of a fault's trace; `repeated` counts the frames folded into it.
+export type FaultFrame {
+	function, file String
+	line Int
+	repeated Int?
+}
+
+// The `fault` of a run that ended in one.
+export type FaultRecord {
+	kind, message String
+	trace List[FaultFrame]
+	trace_truncated, cleanups_ran Bool
+	cleanup_faults List[String]
+	exit_code Int
+	position FaultPosition?
+}
+
+// `fault` as the nested object a run document carries, its members in C's order.
+export fn fault_value(fault FaultRecord) JsonValue? {
+	order := [
+		"kind", "message", "position", "trace", "trace_truncated", "cleanups_ran",
+		"cleanup_faults", "exit_code"
+	]
+	return nested(json_pretty_ordered(fault, order).get())
 }
 
 // One step of the combined `ms check --json`; `result` is the step's own document.
@@ -192,7 +225,7 @@ export fn render_build(document BuildDocument) String {
 export fn render_run(document RunDocument) String {
 	order := [
 		"format", "source_root", "exit_code", "stdout", "stderr", "reason",
-		"diagnostics"
+		"fault", "diagnostics"
 	]
 	return json_pretty_ordered(document, order).get()
 }

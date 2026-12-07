@@ -2,7 +2,7 @@
 // what a receiver is (`s.length() == 0` on a String) read it here, as the C lint reads
 // the type facts of the checked program (src/tooling/lint.c).
 import (
-	HK_CALL, HK_EXPR_STMT, HirFunc, HirModule from "@hir/hir.ms",
+	HK_CALL, HK_EXPR_STMT, HK_LOCAL_DEF, HirFunc, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
 	TY_ENUM_BASE, TY_ERROR, TY_STRUCT_BASE from "@hir/types.ms",
 )
@@ -24,6 +24,9 @@ export type TypeIndex {
 	cases Map[String, List[String]] = Map[String, List[String]]()
 	payloads Map[String, List[List[String]]] = Map[String, List[List[String]]]()
 	type_names Set[String] = Set[String]()
+	// The type ids of the standard library's `Promise[T]` instances, a struct to the
+	// checker.
+	promises Set[UInt32] = Set[UInt32]()
 	// The type names (without type arguments) that a `move` method `close() T!` ends
 	// and that also have a `flush() T!` or `commit() T!`: the method each needs before
 	// it ends.
@@ -99,9 +102,13 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 	var cases = Map[String, List[String]]()
 	var payloads = Map[String, List[List[String]]]()
 	var type_names = Set[String]()
+	var promises = Set[UInt32]()
 	var unflushed = unflushed_methods(hir)
 	for sid in 0..hir.structs.length() {
-		type_names.add(type_show(hir, TY_STRUCT_BASE + (sid.to_uint32() or 0)))
+		id := TY_STRUCT_BASE + (sid.to_uint32() or 0)
+		shown_name := type_show(hir, id)
+		type_names.add(shown_name.clone())
+		if shown_name.starts_with("Promise[") { promises.add(id) }
 	}
 
 	for eid in 0..hir.enums.length() {
@@ -126,6 +133,7 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 					cases: cases.clone(),
 					payloads: payloads.clone(),
 					type_names: type_names.clone(),
+					promises: promises.clone(),
 					unflushed: unflushed.clone(),
 				)
 			)
@@ -134,8 +142,10 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 		key := span_key(span.start, span.end)
 
 		// A statement shares its span with the expression it holds, whose type is the
-		// one the rules want.
-		if span.end > span.start and hir.tags[i] != HK_EXPR_STMT {
+		// one the rules want: a temporary bound after the expression (as one is for a
+		// call with defaulted arguments) is a statement too.
+		tag := hir.tags[i]
+		if span.end > span.start and tag != HK_EXPR_STMT and tag != HK_LOCAL_DEF {
 			ty := hir.tys[i].to_int()
 			if not shown.contains(ty) { shown[ty] = type_show(hir, hir.tys[i]) }
 			files[span.file.to_int()].names[key] = shown[ty].clone()
@@ -156,6 +166,7 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 					cases: cases.clone(),
 					payloads: payloads.clone(),
 					type_names: type_names.clone(),
+					promises: promises.clone(),
 					unflushed: unflushed.clone(),
 				)
 			)

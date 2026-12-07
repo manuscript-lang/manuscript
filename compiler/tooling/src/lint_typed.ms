@@ -411,7 +411,8 @@ fn forever_loop(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 }
 
 fn is_promise(typed Typed, id UInt32) Bool {
-	return is_promise_ty(type_id_of(typed, id))
+	ty := type_id_of(typed, id)
+	return is_promise_ty(ty) or typed.index.promises.contains(ty)
 }
 
 // A promise dropped the moment it is made is cancelled: a statement of one, or
