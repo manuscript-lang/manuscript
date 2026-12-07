@@ -2317,6 +2317,7 @@ fn var LowerFn.lower_stmt_node(
 		}
 
 		tag := hir.tag(node)
+
 		// A list loop drops its name at the end of each iteration (`lower_stmt_body`);
 		// after the loop the name holds the last element again, already dropped.
 		if (
