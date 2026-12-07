@@ -1626,6 +1626,7 @@ test "a fresh struct temporary is judged by its own close method, not by another
 		}
 
 	"""
+
 	// Structs declared after `Pair` own a close method; one of them has the id that
 	// `Pair`'s type number would have if the two were confused.
 	for i in 0..130 {
