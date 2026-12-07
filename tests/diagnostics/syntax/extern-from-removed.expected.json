@@ -14,13 +14,13 @@
           "file": "extern-from-removed.ms",
           "line": 5,
           "column": 36,
-          "offset": 175
+          "offset": 181
         },
         "end": {
           "file": "extern-from-removed.ms",
           "line": 5,
           "column": 40,
-          "offset": 179
+          "offset": 185
         }
       }
     ],
