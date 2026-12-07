@@ -1,10 +1,14 @@
 # The conformance corpus and the command fixtures, replayed against the ms built here. Nothing else is needed:
 # the runners are Manuscript programs (tools/conform-run.ms, tools/command-fixtures.ms) and ms runs them.
-# Called as: cmake -DMS=<built ms> -DSOURCE_DIR=<repo> [-DONLY=commands] [-DENFORCE=ON] -P Conform.cmake
+# MS runs the runners and replays the corpus; UNDER_TEST (default MS) replays the command fixtures: ms1.
+# Called as: cmake -DMS=<built ms> [-DUNDER_TEST=<compiler>] -DSOURCE_DIR=<repo> [-DONLY=commands] [-DENFORCE=ON] -P Conform.cmake
 # Programs build as Debug (light LLVM optimization): faster than Release across run and test, same counts.
 # Prints `phase: passed/total` for parse, check, run and test, then `commands: passed/total`, and each failure.
 # The command fixtures must all pass. The corpus phases are reported; ENFORCE makes any difference fail the run
 # (turn it on when the port is complete).
+if(NOT UNDER_TEST)
+  set(UNDER_TEST "${MS}")
+endif()
 foreach(required MS SOURCE_DIR)
   if(NOT ${required})
     message(FATAL_ERROR "conform: ${required} is not set")
@@ -14,7 +18,7 @@ endforeach()
 # Runs one runner and returns its `<name>: passed/total` line in `counted`, printing the failures it listed.
 function(replay name)
   execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E env "MS=${MS}" CONFORM_BUILD_TYPE=Debug ${REPLAY_ENV} "${MS}" run ${ARGN}
+    COMMAND "${CMAKE_COMMAND}" -E env "MS=${COMPILER}" CONFORM_BUILD_TYPE=Debug ${REPLAY_ENV} "${MS}" run ${ARGN}
     WORKING_DIRECTORY "${SOURCE_DIR}"
     OUTPUT_VARIABLE output
     ERROR_VARIABLE errors)
@@ -36,6 +40,7 @@ function(replay name)
 endfunction()
 
 set(all_match ON)
+set(COMPILER "${MS}")
 if(NOT ONLY STREQUAL "commands")
   foreach(phase IN ITEMS parse check run test)
     replay(${phase} tools/conform-run.ms -- --phase ${phase})
@@ -58,6 +63,8 @@ if(NOT ONLY STREQUAL "commands")
   endif()
 endif()
 
+# The command fixtures are replayed with ms1; the corpus above still with the C ms until ms1 passes it (tests/selfhost-baseline.txt).
+set(COMPILER "${UNDER_TEST}")
 replay(commands tools/command-fixtures.ms -- check)
 message("${counted}")
 if(NOT matches)
