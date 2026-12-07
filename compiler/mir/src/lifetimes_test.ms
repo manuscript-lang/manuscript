@@ -5,6 +5,7 @@ import (
 	MIR_TY_INT,
 	MIR_TY_STRUCT_BASE,
 	MOP_FIELD_GET,
+	MOP_JMP,
 	MOP_LOCAL_LOAD,
 	MOP_RET,
 	MirFunc,
@@ -57,4 +58,36 @@ test "a copy a terminator returns is never given back" {
 	ends := read_ends(f)
 	loads := load_ids(f)
 	expect_equal(ends[loads[1]], -1)?
+}
+
+test "a copy read in another block is never given back" {
+	pair := MIR_TY_STRUCT_BASE
+	var f = mir_func_new("cross", false, 0, [pair], MIR_TY_INT)
+	first := f.new_block()
+	next := f.new_block()
+	loaded := f.emit(first, MOP_LOCAL_LOAD, pair, 0, 0, span_none())
+	f.terminate(first, MOP_JMP, next, 0, span_none())
+
+	field := f.push_extra(0)
+	x := f.emit(next, MOP_FIELD_GET, MIR_TY_INT, loaded, field, span_none())
+	f.terminate(next, MOP_RET, x, 0, span_none())
+	expect_equal(read_ends(f)[loaded.to_int()], -1)?
+}
+
+test "a copy read twice by one instruction is counted once at its position" {
+	// `field.get` of a field that is itself a record, read twice by two later reads: the
+	// copy ends at the later one.
+	pair := MIR_TY_STRUCT_BASE
+	var f = mir_func_new("twice", false, 0, [pair], MIR_TY_INT)
+	b := f.new_block()
+	loaded := f.emit(b, MOP_LOCAL_LOAD, pair, 0, 0, span_none())
+	field := f.push_extra(0)
+	void f.emit(b, MOP_FIELD_GET, MIR_TY_INT, loaded, field, span_none())
+
+	last := f.emit(b, MOP_FIELD_GET, MIR_TY_INT, loaded, field, span_none())
+	f.terminate(b, MOP_RET, last, 0, span_none())
+
+	got := read_ends(f)[loaded.to_int()]
+	expect_true(got >= 0)?
+	expect_equal(got, 2)?
 }

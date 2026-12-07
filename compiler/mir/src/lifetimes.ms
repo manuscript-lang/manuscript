@@ -63,26 +63,29 @@ export fn read_ends(f MirFunc) List[Int] {
 			block_of[id.to_int()] = b
 			pos_of[id.to_int()] = k
 			for v in operands_of(f, id) {
-				if v != MIR_NONE and v.to_int() < n { users[v.to_int()].append(
-					id
-				) }
+				if v != MIR_NONE and v.to_int() < n {
+					users[v.to_int()].append(id)
+				}
 			}
 		}
 
 		if blk.term != MIR_NONE {
 			// A terminator's operands are read after the block's last instruction.
 			for v in operands_of(f, blk.term) {
-				if v != MIR_NONE and v.to_int() < n { users[v.to_int()].append(
-					blk.term
-				) }
+				if v != MIR_NONE and v.to_int() < n {
+					users[v.to_int()].append(blk.term)
+				}
 			}
 		}
 	}
 
+	// -2: not worked out yet.
+	var memo = [-2].repeated(n)
+
 	for i in 0..n {
 		if block_of[i] < 0 or is_register_ty(f.tys[i]) { continue }
 
-		ends[i] = last_read(f, users, block_of, pos_of, i)
+		ends[i] = last_read(f, users, block_of, pos_of, memo, i)
 	}
 
 	return ends
@@ -95,6 +98,26 @@ fn last_read(
 	users List[List[UInt32]],
 	block_of,
 	pos_of List[Int],
+	var memo List[Int],
+	v Int,
+) Int {
+	if memo[v] != -2 { return memo[v] }
+
+	// A value is not a view of itself, so a cycle cannot be met; the guard keeps a
+	// malformed function from looping.
+	memo[v] = -1
+
+	got := last_read_of(f, users, block_of, pos_of, memo, v)
+	memo[v] = got
+	return got
+}
+
+fn last_read_of(
+	f MirFunc,
+	users List[List[UInt32]],
+	block_of,
+	pos_of List[Int],
+	var memo List[Int],
 	v Int,
 ) Int {
 	b := block_of[v]
@@ -128,7 +151,7 @@ fn last_read(
 			return -1
 		}
 
-		inner := last_read(f, users, block_of, pos_of, ui)
+		inner := last_read(f, users, block_of, pos_of, memo, ui)
 		if inner < 0 { return -1 }
 
 		if inner > last { last = inner }

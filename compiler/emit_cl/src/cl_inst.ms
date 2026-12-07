@@ -396,12 +396,10 @@ export type ClFnCx {
 	ssa_slots Map[Int, UInt32] = Map[Int, UInt32]()
 	// Stack slots that copies of loaded values live in: where the value is last read in
 	// its block (compiler/mir/src/lifetimes.ms), the slots free to reuse by size, and
-	// the ones in use with the position after which each is free. `pos` is the
-	// instruction being emitted.
+	// the ones in use with the position after which each is free.
 	read_end List[Int] = []
 	copy_free Map[String, List[UInt32]] = Map[String, List[UInt32]]()
 	copy_held List[CopyHold] = []
-	pos Int = 0
 }
 
 export type CopyHold {

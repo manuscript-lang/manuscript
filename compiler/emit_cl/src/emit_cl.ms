@@ -1540,14 +1540,12 @@ fn emit_cl_func(
 		ms_cl_enter(b, cx.blks[b_idx])
 
 		blk := f.blocks[b_idx]
-		release_copies(cx, 2147483647)
 
 		for at in 0..blk.insts.length() {
 			id := blk.insts[at]
 			idx := id.to_int()
 			if f.ops[idx] == MOP_BLOCK_PARAM { continue }
 
-			cx.pos = at
 			release_copies(cx, at)
 
 			if idx < f.spans.length() {
