@@ -1872,6 +1872,13 @@ export fn check_moves(
 						and is_iface_ty(hir, hir.ty(event.node))
 					)
 					and not (
+						flow.borrowed_errs.contains(event.node)
+						and owner.to_int() < func.param_modes.length()
+						and func.param_modes[
+							owner.to_int()
+						] == 2
+					)
+					and not (
 						hir.tag(event.node) != HK_CLOSURE
 						and is_bytes_repr(hir.ty(event.node))
 					)
