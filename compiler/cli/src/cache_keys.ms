@@ -11,6 +11,7 @@ import (
 	CACHE_KEY_LEN, binary_id, sha256_hex_prefix from "@cache/binary_id.ms",
 	is_hex_name from "@cache/cache.ms",
 	collect_worker_td_types from "@emit/emit_llvm.ms",
+	build_line_table from "@emit_cl/cl_rt.ms",
 	MirCgu,
 	MirCguPlan,
 	cgu_fn_symbol_by_name,
@@ -521,29 +522,15 @@ export fn cranelift_common_key(
 	return cranelift_common_key_indexed(idx, compiler_id, triple, mir, plan)
 }
 
-fn push_mapped_span(var b BytesBuilder, sp Span, file_map Map[Int, Int]) Void {
-	if sp.file == 0 and sp.start == 0 and sp.end == 0 {
-		b.append_uint32_le(4294967295)
-		b.append_uint32_le(0)
-		b.append_uint32_le(0)
-		return
-	}
-
-	mapped := file_map.get(sp.file.to_int()) or -1
-	b.append_uint32_le(if mapped < 0 { 4294967295 } else { mapped.to_uint32() or 0 })
-	b.append_uint32_le(sp.start)
-	b.append_uint32_le(sp.end)
-}
-
 // Precomputed per-MirModule lookup tables shared across all worker CGUs so hashing
 // 300+ CGUs avoids re-reading `cl_lib`, re-hashing source texts, re-allocating
-// canonical type-key strings, and O(N^2) `MOP_IFACE_IS` scans. `file_source_hashes` is
+// canonical type-key strings, and O(N^2) `MOP_IFACE_IS` scans. `emit_starts` is
 // keyed by file index, so a `CguKeyIndex` must not be reused across different
 // `file_sources` lists.
 export type CguKeyIndex {
 	cl_lib_id String
 	ty_keys Map[UInt32, Bytes] = Map[UInt32, Bytes]()
-	file_source_hashes Map[Int, Bytes] = Map[Int, Bytes]()
+	emit_starts Map[Int, List[UInt32]] = Map[Int, List[UInt32]]()
 	boxed_ifaces Set[Int] = Set[Int]()
 }
 
@@ -683,47 +670,98 @@ fn push_fn_sig_interned(
 	}
 }
 
-fn push_file_source_hash(
-	var b BytesBuilder,
-	var idx CguKeyIndex,
-	gfi Int,
-	source String,
-) Void {
-	cached := idx.file_source_hashes.get(gfi)
+// The line starts the Cranelift emitter reads for one file: its source's own table when
+// the source is given (`emit_cranelift_object_cgu`), else `mir.source_line_starts`.
+fn note_emit_starts(var idx CguKeyIndex, gfi Int, source String) Void {
+	if idx.emit_starts.contains(
+		gfi
+	) { return }
 
-	if cached != null {
-		b.append_bytes(cached)
+	idx.emit_starts[gfi] = build_line_table(source).starts
+}
+
+// The 1-based line of `offset`; 0 when the file has no table (callers then fall back to
+// 1).
+fn line_in(starts List[UInt32], offset UInt32) Int {
+	if starts.is_empty() { return 0 }
+
+	var lo = 0
+	var hi = starts.length() - 1
+
+	while lo < hi {
+		mid := (lo + hi + 1) / 2
+
+		if starts[mid] <= offset { lo = mid } else { hi = mid - 1 }
+	}
+
+	return lo + 1
+}
+
+fn mir_line(mir MirModule, fi Int, offset UInt32) Int {
+	if fi < 0 or fi >= mir.source_line_starts.length() { return 0 }
+	return line_in(mir.source_line_starts[fi], offset)
+}
+
+// A span reaches object code only as a line: `emit_srcloc_span`, `span_line` and the
+// fault tables' `line_of` all turn its start into a line. Hashing the line (not the
+// byte offsets or the file text) keeps a comment, a longer line or an edit elsewhere in
+// the file from invalidating objects whose code sits on the same lines.
+fn push_span_lines(
+	var b BytesBuilder,
+	idx CguKeyIndex,
+	mir MirModule,
+	sp Span,
+	file_map Map[Int, Int],
+) Void {
+	if sp.file == 0 and sp.start == 0 and sp.end == 0 {
+		b.append_uint32_le(4294967295)
+		b.append_uint32_le(0)
+		b.append_uint32_le(0)
 		return
 	}
 
-	digest := sha256(source.view_bytes())
-	b.append_bytes(digest)
-	idx.file_source_hashes[gfi] = digest
+	fi := sp.file.to_int()
+	mapped := file_map.get(fi) or -1
+	b.append_uint32_le(if mapped < 0 { 4294967295 } else { mapped.to_uint32() or 0 })
+
+	table := idx.emit_starts.get(fi)
+	global_line := mir_line(mir, fi, sp.start)
+	var emit_line = global_line
+	if mapped >= 0 and table != null { emit_line = line_in(table, sp.start) }
+	b.append_uint32_le(emit_line.to_uint32() or 0)
+	b.append_uint32_le(global_line.to_uint32() or 0)
 }
 
-fn push_unmapped_dbg_file(
+// The debug file a function, scope or span names when the CGU does not own it: LLVM
+// writes its name into the module, so the name is part of the key (once per file).
+fn push_unmapped_file(
 	var b BytesBuilder,
 	mir MirModule,
+	var seen Set[Int],
 	fi Int,
-	need_lines Bool,
+	file_map Map[Int, Int],
 ) Void {
+	if file_map.contains(fi) or seen.contains(fi) { return }
+
+	seen.add(fi)
+
 	if fi >= 0 and fi < mir.source_files.length() {
 		push_str(b, display_source_file(mir.source_files[fi]))
 	} else {
 		push_str(b, "")
 	}
+}
 
-	if need_lines {
-		push_bool(b, true)
+fn push_unmapped_span_file(
+	var b BytesBuilder,
+	mir MirModule,
+	var seen Set[Int],
+	sp Span,
+	file_map Map[Int, Int],
+) Void {
+	if sp.file == 0 and sp.start == 0 and sp.end == 0 { return }
 
-		if fi >= 0 and fi < mir.source_line_starts.length() {
-			push_u32_list(b, mir.source_line_starts[fi])
-		} else {
-			push_u32(b, 0)
-		}
-	} else {
-		push_bool(b, false)
-	}
+	push_unmapped_file(b, mir, seen, sp.file.to_int(), file_map)
 }
 
 fn push_cgu_func_bodies_interned(
@@ -738,8 +776,7 @@ fn push_cgu_func_bodies_interned(
 	// Owned functions (canonicalized bodies, zero global IDs).
 	push_u32(b, cgu.func_indices.length())
 
-	var seen_unmapped_name = Set[Int]()
-	var seen_unmapped_lines = Set[Int]()
+	var seen_unmapped = Set[Int]()
 
 	for f_idx in cgu.func_indices {
 		f := mir.funcs[f_idx]
@@ -930,63 +967,23 @@ fn push_cgu_func_bodies_interned(
 
 		push_u32(b, f.spans.length())
 
-		var last_file = -1
-		var last_mapped UInt32 = 4294967295
-
 		for sp in f.spans {
-			if sp.file == 0 and sp.start == 0 and sp.end == 0 {
-				b.append_uint32_le(4294967295)
-				b.append_uint32_le(0)
-				b.append_uint32_le(0)
-				continue
+			push_span_lines(b, idx, mir, sp, cgu.file_map)
+			if hash_unmapped_dbg {
+				push_unmapped_span_file(b, mir, seen_unmapped, sp, cgu.file_map)
 			}
-
-			fi := sp.file.to_int()
-
-			if fi != last_file {
-				last_file = fi
-
-				m := cgu.file_map.get(fi) or -1
-				last_mapped = if m < 0 { 4294967295 } else { m.to_uint32() or 0 }
-			}
-
-			if hash_unmapped_dbg and last_mapped == 4294967295 {
-				need_lines := sp.start > 0
-
-				if need_lines and not seen_unmapped_lines.contains(fi) {
-					seen_unmapped_name.add(fi)
-					seen_unmapped_lines.add(fi)
-					push_unmapped_dbg_file(b, mir, fi, true)
-				} else if not need_lines and not seen_unmapped_name.contains(fi) {
-					seen_unmapped_name.add(fi)
-					push_unmapped_dbg_file(b, mir, fi, false)
-				}
-			}
-
-			b.append_uint32_le(last_mapped)
-			b.append_uint32_le(sp.start)
-			b.append_uint32_le(sp.end)
 		}
 
-		push_mapped_span(b, f.span, cgu.file_map)
-
+		push_span_lines(b, idx, mir, f.span, cgu.file_map)
 		if hash_unmapped_dbg {
-			ffi := f.span.file.to_int()
-
-			if not cgu.file_map.contains(ffi) {
-				need_lines := f.span.start > 0
-
-				if need_lines and not seen_unmapped_lines.contains(ffi) {
-					seen_unmapped_name.add(ffi)
-					seen_unmapped_lines.add(ffi)
-					push_unmapped_dbg_file(b, mir, ffi, true)
-				} else if not need_lines and not seen_unmapped_name.contains(ffi) {
-					seen_unmapped_name.add(ffi)
-					push_unmapped_dbg_file(b, mir, ffi, false)
-				}
-			}
+			push_unmapped_file(
+				b,
+				mir,
+				seen_unmapped,
+				f.span.file.to_int(),
+				cgu.file_map,
+			)
 		}
-
 		push_u32(b, f.ints.length())
 		for n in f.ints { push_i64(b, n) }
 		push_str_list(b, f.strings)
@@ -1008,32 +1005,13 @@ fn push_cgu_func_bodies_interned(
 			sfi := sc.file.to_int()
 			mapped := cgu.file_map.get(sfi) or -1
 			push_i64(b, mapped)
-
-			if hash_unmapped_dbg and mapped < 0 and not seen_unmapped_name.contains(
-				sfi
-			) {
-				seen_unmapped_name.add(sfi)
-				push_unmapped_dbg_file(b, mir, sfi, false)
-			}
-
-			b.append_uint32_le(sc.parent)
-			push_mapped_span(b, sc.call, cgu.file_map)
-
 			if hash_unmapped_dbg {
-				cfi := sc.call.file.to_int()
-
-				if not cgu.file_map.contains(cfi) {
-					need_lines := sc.call.start > 0
-
-					if need_lines and not seen_unmapped_lines.contains(cfi) {
-						seen_unmapped_name.add(cfi)
-						seen_unmapped_lines.add(cfi)
-						push_unmapped_dbg_file(b, mir, cfi, true)
-					} else if not need_lines and not seen_unmapped_name.contains(cfi) {
-						seen_unmapped_name.add(cfi)
-						push_unmapped_dbg_file(b, mir, cfi, false)
-					}
-				}
+				push_unmapped_file(b, mir, seen_unmapped, sfi, cgu.file_map)
+			}
+			b.append_uint32_le(sc.parent)
+			push_span_lines(b, idx, mir, sc.call, cgu.file_map)
+			if hash_unmapped_dbg {
+				push_unmapped_span_file(b, mir, seen_unmapped, sc.call, cgu.file_map)
 			}
 		}
 
@@ -1056,7 +1034,7 @@ export fn cranelift_cgu_key_indexed(
 ) String {
 	var b = BytesBuilder()
 	var local_tys = Map[UInt32, UInt32]()
-	push_str(b, "ms1-cl-cgu-v2")
+	push_str(b, "ms1-cl-cgu-v3")
 	push_str(b, compiler_id)
 	push_str(b, idx.cl_lib_id)
 	push_str(b, triple)
@@ -1089,17 +1067,13 @@ export fn cranelift_cgu_key_indexed(
 			}
 		)
 
+		// The lines themselves are hashed with each span (`push_span_lines`); here only
+		// which table the emitter reads.
 		if gfi < file_sources.length() and not file_sources[gfi].is_empty() {
 			push_bool(b, true)
-			push_file_source_hash(b, idx, gfi, file_sources[gfi])
+			note_emit_starts(idx, gfi, file_sources[gfi])
 		} else {
 			push_bool(b, false)
-
-			if gfi < mir.source_line_starts.length() {
-				push_u32_list(b, mir.source_line_starts[gfi])
-			} else {
-				push_u32(b, 0)
-			}
 		}
 	}
 
@@ -1388,7 +1362,7 @@ export fn llvm_cgu_key_indexed(
 	var b = BytesBuilder()
 	var local_tys = Map[UInt32, UInt32]()
 	dbg_on := mir.uses_runtime and not mir.source_files.is_empty()
-	push_str(b, "ms1-llvm-cgu-v1")
+	push_str(b, "ms1-llvm-cgu-v2")
 	push_str(b, compiler_id)
 	push_str(b, llvm_lib_id)
 	push_str(b, triple)
@@ -1415,11 +1389,12 @@ export fn llvm_cgu_key_indexed(
 				push_str(b, "")
 			}
 
-			if gfi < mir.source_line_starts.length() {
-				push_u32_list(b, mir.source_line_starts[gfi])
-			} else {
-				push_u32(b, 0)
-			}
+			push_bool(
+				b,
+				gfi < mir.source_line_starts.length() and not mir.source_line_starts[
+					gfi
+				].is_empty(),
+			)
 		}
 	}
 
