@@ -46,20 +46,20 @@ fn keep(text String) List[String] {
 }
 
 test "get compared with one-character literals" {
-	classify("abé9 Z") | expect_equal(122)?
-	("aé".chars()[1] == "é") | expect_equal(true)?
-	("€".chars()[0] > "z") | expect_equal(true)?
-	("a".chars()[0] <= "a") | expect_equal(true)?
+	expect_equal(classify("abé9 Z"), 122)?
+	expect_equal("aé".chars()[1] == "é", true)?
+	expect_equal("€".chars()[0] > "z", true)?
+	expect_equal("a".chars()[0] <= "a", true)?
 }
 
 test "a name that is also used as a String stays a String" {
-	echo("xy") | expect_equal("x")?
-	echo("yz") | expect_equal("y!")?
+	expect_equal(echo("xy"), "x")?
+	expect_equal(echo("yz"), "y!")?
 }
 
 test "chars elements compared and kept" {
-	not_a("aéb") | expect_equal(2)?
-	keep("abcb") | expect_equal(["b", "b"])?
+	expect_equal(not_a("aéb"), 2)?
+	expect_equal(keep("abcb"), ["b", "b"])?
 }
 
 fn digits(text String) Int {
@@ -78,11 +78,11 @@ fn both(text String) Int {
 }
 
 test "parse_int of a one-character string" {
-	digits("4096") | expect_equal(4096)?
-	digits("1a2") | expect_equal(102)?
-	digits("é+") | expect_equal(0)?
-	both("7") | expect_equal(8)?
-	"x5".chars()[1].parse_int() | expect_equal(5)?
+	expect_equal(digits("4096"), 4096)?
+	expect_equal(digits("1a2"), 102)?
+	expect_equal(digits("é+"), 0)?
+	expect_equal(both("7"), 8)?
+	expect_equal("x5".chars()[1].parse_int(), 5)?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

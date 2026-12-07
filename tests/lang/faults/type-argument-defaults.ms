@@ -33,12 +33,12 @@ fn exercise() Int {
 }
 
 test "method type defaults specialize receiver parameters and Self" {
-	exercise() | expect_equal(0)?
+	expect_equal(exercise(), 0)?
 
 	box := Box(7)
 	bound := box.own[String]
 	values List[String] := bound()
-	values.length() | expect_equal(0)?
+	expect_equal(values.length(), 0)?
 }
 
 interface Mark {
@@ -80,12 +80,12 @@ fn recursive_default[T Relation[T] = Value]() List[T] => return []
 test "type defaults validate local and recursive interface implementations" {
 	values := default_value()
 	typed List[Value] := values
-	typed.length() | expect_equal(0)?
+	expect_equal(typed.length(), 0)?
 
 	related := recursive_default()
 	recursive List[Value] := related
-	recursive.length() | expect_equal(0)?
-	read(Value(7)) | expect_equal(7)?
+	expect_equal(recursive.length(), 0)?
+	expect_equal(read(Value(7)), 7)?
 }
 
 fn from_bound[S Reader[Int]](source S) Int {
@@ -107,7 +107,7 @@ fn alternate_receivers() Int {
 }
 
 test "receiver defaults stay independent and work through generic bounds" {
-	alternate_receivers() | expect_equal(0)?
+	expect_equal(alternate_receivers(), 0)?
 }
 
 type ForwardFirst[T = ForwardMiddle] {
@@ -125,7 +125,7 @@ type ForwardLast[V = Int] {
 fn forward_read(value ForwardFirst) Int => value.value.value.value
 
 test "a default may name a type declared later, through several hops" {
-	forward_read(ForwardFirst(ForwardMiddle(ForwardLast(5)))) | expect_equal(5)?
+	expect_equal(forward_read(ForwardFirst(ForwardMiddle(ForwardLast(5)))), 5)?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

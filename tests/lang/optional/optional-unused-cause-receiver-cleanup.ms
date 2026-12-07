@@ -24,7 +24,7 @@ fn discard(log String) Void {
 }
 
 test "closing an unused cause does not lose the retained receiver on fault" {
-	tmp := temporary("cause-fault-") | expect_ok?
+	tmp := expect_ok(temporary("cause-fault-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 
@@ -39,7 +39,7 @@ fn normal_transfer(log String) Void! {
 }
 
 test "successful cause cleanup transfers the protected receiver exactly once" {
-	tmp := temporary("cause-transfer-") | expect_ok?
+	tmp := expect_ok(temporary("cause-transfer-"))?
 	log := f"{tmp.path()}/log"
 	write_file(log, "").wait()?
 	normal_transfer(log.clone())?

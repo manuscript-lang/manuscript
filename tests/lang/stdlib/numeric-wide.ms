@@ -221,24 +221,43 @@ test "IEEE remainder uses nearest-even quotient without changing truncating rema
 
 test "modular inverse distinguishes absence invalid modulus and the unit modulus" {
 	(
-		big_int_of_int(271).inverse_mod(big_int_of_int(383))
-		| expect_ok?
-		| expect_value?
-		| expect_equal(big_int_of_int(106))?
+		expect_equal(
+			expect_value(
+				expect_ok(
+					big_int_of_int(271).inverse_mod(
+						big_int_of_int(383)
+					)
+				)?
+			)?,
+			big_int_of_int(106),
+		)?
 	)
 	(
-		big_int_of_int(-271).inverse_mod(
-			big_int_of_int(383)
-		) | expect_ok? | expect_value? | expect_equal(big_int_of_int(277))?
+		expect_equal(
+			expect_value(
+				expect_ok(
+					big_int_of_int(-271).inverse_mod(
+						big_int_of_int(383)
+					)
+				)?
+			)?,
+			big_int_of_int(277),
+		)?
 	)
 	expect_true((big_int_of_int(6).inverse_mod(big_int_of_int(9))?) == null)?
 	expect_true((big_int_of_int(0).inverse_mod(big_int_of_int(2))?) == null)?
 	for number in [-5, 0, 5] {
 		(
-			big_int_of_int(number).inverse_mod(big_int_of_int(1))
-			| expect_ok?
-			| expect_value?
-			| expect_equal(big_int_of_int(0))?
+			expect_equal(
+				expect_value(
+					expect_ok(
+						big_int_of_int(number).inverse_mod(
+							big_int_of_int(1)
+						)
+					)?
+				)?,
+				big_int_of_int(0),
+			)?
 		)
 	}
 
@@ -253,14 +272,16 @@ test "modular inverse scales to 4096 bits and retains canonical residues" {
 	for width in [64, 256, 1024, 4096] {
 		modulus := one.shift_left(width)?
 		base := modulus - one
-		inverse := (base.inverse_mod(modulus)?) | expect_value?
+		inverse := expect_value(base.inverse_mod(modulus)?)?
 		expect_equal(inverse, base)?
 		expect_equal(base * inverse % modulus, one)?
 		(
-			base.negate().inverse_mod(modulus)
-			| expect_ok?
-			| expect_value?
-			| expect_equal(one)?
+			expect_equal(
+				expect_value(
+					expect_ok(base.negate().inverse_mod(modulus))?
+				)?,
+				one,
+			)?
 		)
 	}
 }

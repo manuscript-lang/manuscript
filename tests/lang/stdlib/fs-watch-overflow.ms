@@ -14,7 +14,7 @@ import (
 // A queue of one overflows on the second change. By default (`rescan`) the watcher
 // stays alive and reports one `rescan` event for the watched root: "look again".
 test "a full queue becomes one rescan event for the root" {
-	temp := temporary("ms-watch-overflow-") | expect_ok?
+	temp := expect_ok(temporary("ms-watch-overflow-"))?
 	path := temp.path()
 	var events = watch(path, options: WatchOptions(max_events: 1))?
 	var i = 0
@@ -50,7 +50,7 @@ test "a full queue becomes one rescan event for the root" {
 
 // `error` stays available for callers that would rather fail than look again.
 test "overflow: error ends the watcher with EOVERFLOW" {
-	temp := temporary("ms-watch-overflow-error-") | expect_ok?
+	temp := expect_ok(temporary("ms-watch-overflow-error-"))?
 	path := temp.path()
 	var events = watch(path, options: WatchOptions(max_events: 1, overflow: "error"))?
 	var i = 0

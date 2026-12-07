@@ -13,12 +13,12 @@ fn failure(result Version!) Error! {
 }
 
 test "semver parses and formats every component" {
-	version := (parse(text: "1.2.3-alpha.1+build.5") | expect_ok?)
-	(version.major != 1 or version.minor != 2 or version.patch != 3) | expect_false?
-	version.prerelease | expect_equal(["alpha", "1"])?
-	version.build | expect_equal(["build", "5"])?
-	version.to_string() | expect_equal("1.2.3-alpha.1+build.5")?
-	(parse(text: "0.0.0") | expect_ok?).to_string() | expect_equal("0.0.0")?
+	version := (expect_ok(parse(text: "1.2.3-alpha.1+build.5"))?)
+	expect_false(version.major != 1 or version.minor != 2 or version.patch != 3)?
+	expect_equal(version.prerelease, ["alpha", "1"])?
+	expect_equal(version.build, ["build", "5"])?
+	expect_equal(version.to_string(), "1.2.3-alpha.1+build.5")?
+	expect_equal((expect_ok(parse(text: "0.0.0"))?).to_string(), "0.0.0")?
 }
 
 test "semver rejects malformed text" {
@@ -38,8 +38,10 @@ test "semver rejects malformed text" {
 
 test "semver reports numbers beyond Int" {
 	(
-		(failure(parse(text: "99999999999999999999.0.0"))?)
-		| expect_equal(Error("semver: value out of range", kind: "ERANGE"))?
+		expect_equal(
+			failure(parse(text: "99999999999999999999.0.0"))?,
+			Error("semver: value out of range", kind: "ERANGE"),
+		)?
 	)
 }
 
@@ -62,8 +64,8 @@ test "semver orders by precedence" {
 			left := ordered[i]
 			right := ordered[j]
 			if (
-				(parse(text: left) | expect_ok?).compare(
-					parse(text: right) | expect_ok?
+				(expect_ok(parse(text: left))?).compare(
+					expect_ok(parse(text: right))?
 				) != expected
 			) { return fail(f"order {left} {right}") }
 
@@ -75,39 +77,45 @@ test "semver orders by precedence" {
 }
 
 test "semver ignores build metadata and compares huge numeric identifiers" {
-	a := (parse(text: "1.0.0+a") | expect_ok?)
-	b := (parse(text: "1.0.0+b") | expect_ok?)
-	a.compare(b) | expect_equal(0)?
+	a := (expect_ok(parse(text: "1.0.0+a"))?)
+	b := (expect_ok(parse(text: "1.0.0+b"))?)
+	expect_equal(a.compare(b), 0)?
 
-	small := (parse(text: "1.0.0-99999999999999999999") | expect_ok?)
-	large := (parse(text: "1.0.0-100000000000000000000") | expect_ok?)
-	small.compare(large) | expect_equal(-1)?
+	small := (expect_ok(parse(text: "1.0.0-99999999999999999999"))?)
+	large := (expect_ok(parse(text: "1.0.0-100000000000000000000"))?)
+	expect_equal(small.compare(large), -1)?
 	(
-		Error("semver: value out of range", kind: "ERANGE").message
-		| expect_equal("semver: value out of range")?
+		expect_equal(
+			Error("semver: value out of range", kind: "ERANGE").message,
+			"semver: value out of range",
+		)?
 	)
 }
 
 test "semver keeps hyphens in pre-release and rejects extra plus signs" {
-	version := (parse(text: "1.2.3-alpha-1") | expect_ok?)
-	version.to_string() | expect_equal("1.2.3-alpha-1")?
+	version := (expect_ok(parse(text: "1.2.3-alpha-1"))?)
+	expect_equal(version.to_string(), "1.2.3-alpha-1")?
 	(
-		(failure(parse(text: "1.2.3+a+b"))?)
-		| expect_equal(Error("semver: invalid data", kind: "EBADMSG"))?
+		expect_equal(
+			failure(parse(text: "1.2.3+a+b"))?,
+			Error("semver: invalid data", kind: "EBADMSG"),
+		)?
 	)
 }
 
 test "semver reads and orders calendar versions" {
-	version := (parse(text: "2027.1.3") | expect_ok?)
-	version.major | expect_equal(2027)?
-	version.minor | expect_equal(1)?
-	version.patch | expect_equal(3)?
-	version.to_string() | expect_equal("2027.1.3")?
+	version := (expect_ok(parse(text: "2027.1.3"))?)
+	expect_equal(version.major, 2027)?
+	expect_equal(version.minor, 1)?
+	expect_equal(version.patch, 3)?
+	expect_equal(version.to_string(), "2027.1.3")?
 
 	// The month has no leading zero, so a calendar version stays valid semver.
 	(
-		(failure(parse(text: "2026.01.0"))?)
-		| expect_equal(Error("semver: invalid data", kind: "EBADMSG"))?
+		expect_equal(
+			failure(parse(text: "2026.01.0"))?,
+			Error("semver: invalid data", kind: "EBADMSG"),
+		)?
 	)
 
 	// Numeric order, not text order: month 9 before 11, patch 1 before 10.
@@ -118,8 +126,8 @@ test "semver reads and orders calendar versions" {
 	var i = 1
 
 	while i < ordered.length() {
-		earlier := (parse(text: ordered[i - 1]) | expect_ok?)
-		later := (parse(text: ordered[i]) | expect_ok?)
+		earlier := (expect_ok(parse(text: ordered[i - 1]))?)
+		later := (expect_ok(parse(text: ordered[i]))?)
 		if earlier.compare(
 			later
 		) != -1 { return fail(f"{ordered[i - 1]} before {ordered[i]}") }

@@ -30,16 +30,18 @@ test "requests cancelled on a shared HTTP/2 connection release their streams" {
 	)
 	client_tls := TlsOptions(roots_pem: certificate(), alpn: ["h2", "http/1.1"])
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: handler,
-			options: HttpServerOptions(tls: server_tls),
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: handler,
+				options: HttpServerOptions(tls: server_tls),
+			)
+		)?
 	)
-	client := fetcher(FetcherOptions(tls: client_tls)) | expect_ok?
+	client := expect_ok(fetcher(FetcherOptions(tls: client_tls)))?
 	base := f"https://{server.address()}"
-	first := client.fetch(f"{base}/ok", FetchOptions(timeout: null)).wait() | expect_ok?
-	first.head.protocol | expect_equal("HTTP/2.0")?
+	first := expect_ok(client.fetch(f"{base}/ok", FetchOptions(timeout: null)).wait())?
+	expect_equal(first.head.protocol, "HTTP/2.0")?
 
 	// Each cancelled request used to stay open on the connection, so the peer's stream
 	// limit filled and later requests failed.
@@ -50,12 +52,16 @@ test "requests cancelled on a shared HTTP/2 connection release their streams" {
 	}
 
 	after := (
-		client.fetch(f"{base}/ok", FetchOptions(timeout: 5.seconds())).wait()
-		| expect_ok?
+		expect_ok(
+			client.fetch(
+				f"{base}/ok",
+				FetchOptions(timeout: 5.seconds()),
+			).wait()
+		)?
 	)
-	(after.text() | expect_ok? | expect_equal("ok")?)
+	(expect_equal(expect_ok(after.text())?, "ok")?)
 
-	before := (memory_usage() | expect_ok?).heap_used
+	before := (expect_ok(memory_usage())?).heap_used
 	for i in 0..1000 {
 		void client.fetch(f"{base}/hang", FetchOptions(timeout: null)).with(
 			options: PromiseOptions(timeout: 1.milliseconds())
@@ -66,7 +72,7 @@ test "requests cancelled on a shared HTTP/2 connection release their streams" {
 	// that leaks nothing still costs up to about 60 bytes here: the timer of each
 	// handler's 30 second sleep stays queued until it is due, and the lists that hold
 	// such entries double as they grow. The limit sits between the two.
-	grown := (memory_usage() | expect_ok?).heap_used - before
+	grown := (expect_ok(memory_usage())?).heap_used - before
 	if grown > 1000 * 200 {
 		return error(Error(f"heap grew {grown} bytes over 1000 cancelled requests"))
 	}

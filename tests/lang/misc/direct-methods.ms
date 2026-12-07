@@ -68,10 +68,10 @@ type Parser {
 }
 
 interface Parse {
-	fn parse(n Int) Int!Error
+	fn parse(n Int) Int!
 }
 
-fn Parser.parse(n Int) Int!Error {
+fn Parser.parse(n Int) Int! {
 	if n < 0 { return error(Error("negative")) }
 	return ok(self.base + n)
 }
@@ -81,28 +81,28 @@ type Chain {
 }
 
 interface Step {
-	fn step(n Int) Int!Error
+	fn step(n Int) Int!
 }
 
-fn Chain.step(n Int) Int!Error {
+fn Chain.step(n Int) Int! {
 	return ok((self.parser.parse(n)?) + 1)
 }
 
-fn code(r Int!Error) Int {
+fn code(r Int!) Int {
 	return r.clone().get_or(-1)
 }
 
 fn run_direct(chain Chain, n Int) Int {
-	return chain.step(n) | code
+	return code(chain.step(n))
 }
 
 fn run_view(chain Chain, n Int) Int {
-	return chain.step(n) | code
+	return code(chain.step(n))
 }
 
 fn run_bound(chain Chain, n Int) Int {
 	callback := chain.step
-	return callback(n) | code
+	return code(callback(n))
 }
 
 test "nested try in a direct method becomes an error result" {

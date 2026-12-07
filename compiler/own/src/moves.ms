@@ -1686,21 +1686,11 @@ export fn check_moves(
 				}
 			}
 
-			is_record_destruct := (
-				event.kind == FE_BIND
-				and hir.tag(event.node) == HK_LOCAL_DEF
-				and is_struct_ty(func.local_types[local])
-				and event.into.to_int() < func.local_names.length()
-				and func.local_names[event.into.to_int()].starts_with(
-					"__ds_"
-				)
-			)
-
-			if (taking or changing or is_record_destruct) and not flow.copies[local] {
+			if (taking or changing) and not flow.copies[local] {
 				name := func.local_names[local]
 
 				if (
-					(taking or is_record_destruct)
+					taking
 					and event.place == whole
 					and closure_at == HIR_NONE
 					and local < func.param_is_var.length()

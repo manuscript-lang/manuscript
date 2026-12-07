@@ -61,8 +61,8 @@ test "parses full Manuscript declarations and expressions" {
 		}
 
 		export fn move(x Int, f (fn(Int) Bool)? = null) Int {
-			{value, label} := Box(value: x)
-			var out = value
+			box := Box(value: x)
+			var out = box.value
 			match Shape.Empty {
 				Circle(_) => out += 1
 				Empty => void
@@ -82,7 +82,7 @@ test "parses full Manuscript declarations and expressions" {
 	expect_true(ast.tag(ast.decls[4]) == NK_FN_DECL)?
 }
 
-test "parses decimals, compound bounds, destructuring, and extern structs" {
+test "parses decimals, compound bounds, and extern structs" {
 	src := """
 		extern type Opaque {
 			id Int
@@ -94,29 +94,32 @@ test "parses decimals, compound bounds, destructuring, and extern structs" {
 				price = 12.50d
 				pos = +1
 			)
-			var [a, b] = [1, 2]
-			[c, d] := [3, 4]
-			{x, y} := Pair(x: 1, y: 2)
-			for [k, v] in entries {
-				void k
-			}
-			_f := ([p, q]) => void p
 			_g := fn(v) Void { return }
 			_h := mapped[Key(0, "lookup")]
 			_m := map_from_entries[Int, Int]
 			void price
 			void pos
-			void a
-			void b
-			void c
-			void d
-			void x
-			void y
 		}
 	"""
 	ast := parse(0, src)
 	expect_equal(ast.diags.length(), 0)?
 	expect_equal(ast.decls.length(), 2)?
+}
+
+test "destructuring patterns are rejected where a binding, a loop or a closure takes one" {
+	forms := [
+		"fn f(xs List[Int]) Void {\n\t[a, b] := xs\n\tvoid a\n}\n",
+		"fn f(p Pair) Void {\n\t{x, y} := p\n\tvoid x\n}\n",
+		"fn f(xs List[Int]) Void {\n\tvar [a, b] = xs\n\tvoid a\n}\n",
+		"fn f(xs List[List[Int]]) Void {\n\tfor [a, b] in xs {\n\t\tvoid a\n\t}\n}\n",
+		"fn f() Void {\n\t_g := ([p, q]) => void p\n}\n"
+	]
+
+	for form in forms {
+		ast := parse(0, form)
+		expect_equal(ast.diags.length(), 1)?
+		expect_true(ast.diags[0].message.starts_with("there is no destructuring"))?
+	}
 }
 
 test "Diagnostic defaults code and notes and accepts explicit values" {
@@ -534,7 +537,7 @@ test "lexer reports MS1001 string, escape, and number literal errors" {
 	)?
 }
 
-test "parser reports removed syntax, fixes, pipe steps, and empty blocks" {
+test "parser reports removed syntax, fixes, the pipe, and empty blocks" {
 	impl_ast := parse(0, "impl Foo {\n\tfn bar() Void => return\n}\n")
 	expect_equal(impl_ast.diags.length(), 1)?
 	expect_true(impl_ast.diags[0].message.starts_with("'impl' was removed:"))?
@@ -561,7 +564,7 @@ test "parser reports removed syntax, fixes, pipe steps, and empty blocks" {
 
 	pipe_ast := parse(0, "fn f(x Int) Int => x | 1\n")
 	expect_equal(pipe_ast.diags.length(), 1)?
-	expect_true(pipe_ast.diags[0].message.starts_with("a pipe step is a function name"))?
+	expect_true(pipe_ast.diags[0].message.starts_with("there is no pipe operator"))?
 
 	or_ast := parse(0, "fn f(a, b Bool) Bool => a || b\n")
 	expect_equal(or_ast.diags.length(), 1)?

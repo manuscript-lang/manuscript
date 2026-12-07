@@ -20,8 +20,8 @@ fn number_at(doc YamlValue, key String) String {
 }
 
 test "a lone dash or question mark can be a mapping key" {
-	block := parse("-: 1\n?: 2\nname: 3\n") | expect_ok?
-	flow := parse("{-: 4}") | expect_ok?
+	block := expect_ok(parse("-: 1\n?: 2\nname: 3\n"))?
+	flow := expect_ok(parse("{-: 4}"))?
 	void expect_equal(number_at(block, "-"), "1")?
 	void expect_equal(number_at(block, "?"), "2")?
 	return expect_equal(number_at(flow, "-"), "4")

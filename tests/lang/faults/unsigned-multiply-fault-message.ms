@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_contains, expect_fault from "@std/test/test.ms"
 
-fn times(a UInt32, b UInt32) UInt32 {
+fn times(a, b UInt32) UInt32 {
 	return a * b
 }
 
@@ -14,7 +14,7 @@ test "a UInt32 product above 63 bits names the sized range" {
 			_bad := times(a: 3041828323, b: 3041828323)
 		}
 	)?
-	message | expect_contains("sized integer type's range")?
+	expect_contains(message, "sized integer type's range")?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

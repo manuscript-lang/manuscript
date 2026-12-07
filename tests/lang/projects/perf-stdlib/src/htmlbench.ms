@@ -31,11 +31,6 @@ export fn bench_html() Void {
 	bench(
 		"html.escape_unescape",
 		2000,
-		fn() Int => return (
-			text
-			| escape
-			| unescape
-			| .length()
-		)
+		fn() Int => return (unescape(escape(text)).length())
 	)
 }

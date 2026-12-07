@@ -137,7 +137,7 @@ test "stat_filesystem describes the filesystem under a path" {
 }
 
 // Reads events until one has `path` and `kind`, or `tries` events passed.
-fn saw(var events ReadStream[FileEvent], path String, kind String, tries Int) Bool! {
+fn saw(var events ReadStream[FileEvent], path, kind String, tries Int) Bool! {
 	for attempt in 0..tries {
 		next := within(events, 2.seconds())?
 		event := next
@@ -153,7 +153,7 @@ fn saw(var events ReadStream[FileEvent], path String, kind String, tries Int) Bo
 }
 
 test "polling and native watchers report a created file and close" {
-	temporary := temporary("manuscript-watch-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-watch-"))?
 	root := temporary.path()
 	var polling = watch(
 		path: root,
@@ -170,7 +170,7 @@ test "polling and native watchers report a created file and close" {
 }
 
 test "native watcher max_entries counts the paths under the root" {
-	t := temporary("ms-me-") | expect_ok?
+	t := expect_ok(temporary("ms-me-"))?
 	write_file(path: f"{t.path()}/a", data: "x", replace: false).wait()?
 	expect_fs_error(
 		watch(
@@ -190,7 +190,7 @@ test "native watcher max_entries counts the paths under the root" {
 }
 
 test "polling options reject native-only settings" {
-	t := temporary("ms-wo-") | expect_ok?
+	t := expect_ok(temporary("ms-wo-"))?
 	polled := WatchOptions(interval: milliseconds(20))
 	expect_fs_error(
 		watch(
@@ -219,7 +219,7 @@ test "polling options reject native-only settings" {
 }
 
 test "recursive native watch sees a file in a new subdirectory" {
-	t := temporary("ms-r2-") | expect_ok?
+	t := expect_ok(temporary("ms-r2-"))?
 	r := t.path()
 	var w = watch(path: r, recursive: true)?
 	create_directory(path: f"{r}/d", recursive: false)?

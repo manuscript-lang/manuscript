@@ -17,28 +17,28 @@ fn present(var input ReadStream[String]) Bool! {
 
 test "presence keeps empty CRLF lines and following text" {
 	var input = lines(from_bytes("\r\nλ\nlast".to_bytes(), 2))
-	present(input) | expect_ok? | expect_true?
-	(input.next()?) | expect_equal("λ")?
-	present(input) | expect_ok? | expect_true?
-	(present(input) | expect_ok? | expect_false?)
-	(present(input) | expect_ok? | expect_false?)
+	expect_true(expect_ok(present(input))?)?
+	expect_equal(input.next()?, "λ")?
+	expect_true(expect_ok(present(input))?)?
+	(expect_false(expect_ok(present(input))?)?)
+	(expect_false(expect_ok(present(input))?)?)
 }
 
 test "presence retains limits" {
 	var input = lines(from_bytes("abc\nx\n".to_bytes(), 2), 2)
-	present(input).is_error() | expect_true?
+	expect_true(present(input).is_error())?
 }
 
 test "presence and text reads share buffered consumption" {
-	temporary := temporary("manuscript-presence-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-presence-"))?
 	path := f"{temporary.path()}/lines"
-	_written := write_file(path, "\nλ\r\nlast").wait() | expect_ok?
-	handle := open(path, OpenMode.Read, OpenOptions(permissions: 384)) | expect_ok?
+	_written := expect_ok(write_file(path, "\nλ\r\nlast").wait())?
+	handle := expect_ok(open(path, OpenMode.Read, OpenOptions(permissions: 384)))?
 	var input = lines(handle.reader()?)
-	present(input) | expect_ok? | expect_true?
-	(input.next()?) | expect_equal("λ")?
-	present(input) | expect_ok? | expect_true?
-	(present(input) | expect_ok? | expect_false?)
+	expect_true(expect_ok(present(input))?)?
+	expect_equal(input.next()?, "λ")?
+	expect_true(expect_ok(present(input))?)?
+	(expect_false(expect_ok(present(input))?)?)
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

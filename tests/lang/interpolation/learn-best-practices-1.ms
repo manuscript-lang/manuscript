@@ -11,7 +11,7 @@ type Config {
 }
 
 fn port_of(text String) Result[Int, Error] {
-	return ok(parse[Config](text)? | .port)
+	return ok(parse[Config](text)?.port)
 }
 
 test "configuration defaults" {

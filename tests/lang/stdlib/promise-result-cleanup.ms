@@ -11,10 +11,7 @@ import (
 )
 
 type Wide {
-	a Int
-	b Int
-	c Int
-	d Int
+	a, b, c, d Int
 	text String
 }
 
@@ -86,7 +83,7 @@ test "a row is clean for the promise that reuses it" {
 
 test "a wait that times out ends and frees the work" {
 	late := promise(() => slow(500), options: PromiseOptions(timeout: milliseconds(5)))
-	reason := late.wait() | expect_error?
+	reason := expect_error(late.wait())?
 	expect_equal(reason.kind, "ETIMEDOUT")?
 }
 
@@ -95,7 +92,7 @@ test "cancelled work frees what it held" {
 	void sleep(milliseconds(5)).wait()
 	running.cancel()
 
-	reason := running.wait() | expect_error?
+	reason := expect_error(running.wait())?
 	expect_equal(reason.kind, "ECANCELED")?
 }
 
@@ -104,12 +101,12 @@ test "cancelling a promise ends the promise it started" {
 	void sleep(milliseconds(5)).wait()
 	outer.cancel()
 
-	reason := outer.wait() | expect_error?
+	reason := expect_error(outer.wait())?
 	expect_equal(reason.kind, "ECANCELED")?
 }
 
 test "a fault frees the work and reports once" {
-	reason := promise(() => boom(3)).wait() | expect_error?
+	reason := expect_error(promise(() => boom(3)).wait())?
 	expect_equal(reason.kind, "EIO")?
 }
 // expect-exit: 0

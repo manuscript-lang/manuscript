@@ -136,21 +136,6 @@ fn para_leading_comment(lines List[String], line Int) Bool {
 	return false
 }
 
-// Whether `id` is the block the parser makes for a destructuring binding: a temporary
-// and one binding per name. The formatter reads it as the single binding it was written
-// as.
-fn is_destructure_block(ast Ast, id UInt32) Bool {
-	if ast.tag(id) != NK_BLOCK or ast.rhs(id) == 0 {
-		return false
-	}
-
-	first := ast.extra[ast.lhs(id).to_int()]
-	return (
-		ast.tag(first) == NK_LET
-		and ast.strings.get(ast.lhs(first)).starts_with("__ds_")
-	)
-}
-
 // Whether `id` is the block the parser makes for a `var (...)` binding group.
 fn is_var_group_block(ast Ast, id UInt32) Bool {
 	if ast.tag(id) != NK_BLOCK or ast.rhs(id) == 0 {
@@ -166,7 +151,7 @@ fn is_var_group_block(ast Ast, id UInt32) Bool {
 
 fn para_is_binding(ast Ast, id UInt32) Bool {
 	tag := ast.tag(id)
-	if is_destructure_block(ast, id) or is_var_group_block(ast, id) {
+	if is_var_group_block(ast, id) {
 		return true
 	}
 

@@ -70,6 +70,6 @@ test "csv-spectrum agrees with the parser except for the listed cases" {
 	}
 
 	expected.sort()
-	cases.length() | expect_equal(12)?
-	failing | expect_equal(expected)?
+	expect_equal(cases.length(), 12)?
+	expect_equal(failing, expected)?
 }

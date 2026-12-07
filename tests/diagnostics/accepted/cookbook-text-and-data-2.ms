@@ -14,8 +14,7 @@ type Config {
 
 fn run() Result[Void, Error] {
 	text := arguments().get_or(0, "{\"name\":\"Sam\"}")
-	encoded := parse[Config](text)?
-		| stringify?
+	encoded := stringify(parse[Config](text)?)?
 	stdout().write(f"{encoded}\n")?
 	return stdout().flush()
 }

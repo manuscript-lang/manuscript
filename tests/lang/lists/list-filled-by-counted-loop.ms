@@ -2,7 +2,7 @@
 // conform: phase=test
 import expect_equal from "@std/test/test.ms"
 
-fn row(width Int, seed Int) List[Int] {
+fn row(width, seed Int) List[Int] {
 	var cells = List[Int]()
 	cells.append(seed)
 
@@ -46,17 +46,17 @@ fn table(n Int) List[Int] {
 }
 
 test "lists filled by counted loops keep their items" {
-	row(5, 9) | expect_equal([9, 0, -1, 2, -3, 4])?
-	row(0, 1) | expect_equal([1])?
-	row(-4, 2) | expect_equal([2])?
-	table(3) | expect_equal([6, 7, 8, 9])?
-	table(-1) | expect_equal(List[Int]())?
+	expect_equal(row(5, 9), [9, 0, -1, 2, -3, 4])?
+	expect_equal(row(0, 1), [1])?
+	expect_equal(row(-4, 2), [2])?
+	expect_equal(table(3), [6, 7, 8, 9])?
+	expect_equal(table(-1), List[Int]())?
 }
 
 test "a list grows past the reserved size" {
 	wide := row(1100000, 0)
-	wide.length() | expect_equal(1100001)?
-	wide[1099999] | expect_equal(1099998)?
+	expect_equal(wide.length(), 1100001)?
+	expect_equal(wide[1099999], 1099998)?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

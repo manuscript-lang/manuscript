@@ -19,8 +19,8 @@ fn discard(value Int) Void {
 }
 
 test "return contracts" {
-	positive(value: 3) | expect_equal(expected: 3)?
-	discard(value: 1) | expect_equal(expected: void)?
+	expect_equal(positive(value: 3), expected: 3)?
+	expect_equal(discard(value: 1), expected: void)?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

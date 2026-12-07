@@ -19,7 +19,7 @@ fn move Marker.close() Void! {
 	}
 }
 
-fn result(id Int, log String) Marker!Error => ok(Marker(id, log.clone()))
+fn result(id Int, log String) Marker! => ok(Marker(id, log.clone()))
 
 fn optional(id Int, log String) Marker? => Marker(id, log.clone())
 
@@ -42,7 +42,7 @@ fn transfer_optional_temporary(log String) Void {
 }
 
 test "native wrapper passthrough transfers resources without duplicating owners" {
-	tmp := temporary("wrapper-passthrough-") | expect_ok?
+	tmp := expect_ok(temporary("wrapper-passthrough-"))?
 	log := f"{tmp.path()}/log"
 	transfer_result_local(log.clone())
 	transfer_result_temporary(log.clone())
@@ -61,7 +61,7 @@ fn recover_resource_error(log String) Void! {
 }
 
 test "or_else takes a Result holding a resource error and closes it once" {
-	tmp := temporary("wrapper-error-borrow-") | expect_ok?
+	tmp := expect_ok(temporary("wrapper-error-borrow-"))?
 	log := f"{tmp.path()}/log"
 	recover_resource_error(log.clone())?
 
@@ -74,7 +74,7 @@ fn optional_callback(fail Bool) (fn() Marker?)! {
 	return ok(() => null)
 }
 
-fn result_callback(fail Bool) (fn(move Error) Marker!Error)! {
+fn result_callback(fail Bool) (fn(move Error) Marker!)! {
 	if fail { return error(Error("callback unavailable")) }
 	return ok(cause => error(cause))
 }
@@ -98,7 +98,7 @@ fn held_optional_local(id Int, log String, fail Bool) Void! {
 }
 
 test "owned native receivers stay closeable until later try arguments succeed" {
-	tmp := temporary("wrapper-held-receiver-") | expect_ok?
+	tmp := expect_ok(temporary("wrapper-held-receiver-"))?
 	log := f"{tmp.path()}/log"
 	held_result_temporary(1, log.clone(), false)?
 	held_result_local(2, log.clone(), false)?
@@ -127,7 +127,7 @@ fn borrowed_error_before_try(id Int, log String, fail Bool) Void! {
 }
 
 test "or_else takes its receiver before a later try fails" {
-	tmp := temporary("wrapper-borrowed-receiver-") | expect_ok?
+	tmp := expect_ok(temporary("wrapper-borrowed-receiver-"))?
 	log := f"{tmp.path()}/log"
 	borrowed_error_before_try(9, log.clone(), false)?
 	expect_equal(borrowed_error_before_try(10, log.clone(), true).is_error(), true)?

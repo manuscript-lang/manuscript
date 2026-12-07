@@ -25,9 +25,9 @@ test "function suite boundaries" {
 	)
 
 	final_argument := apply(value: 3, transform: value => return value - 1)
-	calls.length() | expect_equal(0)?
-	grouped | expect_equal(2)?
-	final_argument | expect_equal(2)?
+	expect_equal(calls.length(), 0)?
+	expect_equal(grouped, 2)?
+	expect_equal(final_argument, 2)?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

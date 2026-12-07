@@ -3,51 +3,53 @@
 import expect_equal, expect_null, expect_ok, expect_value from "@std/test/test.ms"
 
 test "prefix and suffix cuts remove exactly one match" {
-	"preprefix".cut_prefix("pre").clone() | expect_value? | expect_equal("prefix")?
-	"suffixfix".cut_suffix("fix").clone() | expect_value? | expect_equal("suffix")?
-	"é🙂中".cut_prefix("é🙂").clone() | expect_value? | expect_equal("中")?
-	"é🙂中".cut_suffix("🙂中").clone() | expect_value? | expect_equal("é")?
-	"same".cut_prefix("same").clone() | expect_value? | expect_equal("")?
-	"same".cut_suffix("same").clone() | expect_value? | expect_equal("")?
-	"".cut_prefix("").clone() | expect_value? | expect_equal("")?
-	"".cut_suffix("").clone() | expect_value? | expect_equal("")?
-	"é🙂".cut_prefix("").clone() | expect_value? | expect_equal("é🙂")?
-	"é🙂".cut_suffix("").clone() | expect_value? | expect_equal("é🙂")?
-	"e\u{301}".cut_prefix("é") | expect_null?
-	"é".cut_suffix("e\u{301}") | expect_null?
-	"prefix".cut_prefix("fix") | expect_null?
-	"suffix".cut_suffix("suf") | expect_null?
-	"".cut_prefix("x") | expect_null?
-	"".cut_suffix("x") | expect_null?
-	"x".cut_prefix("longer") | expect_null?
-	"x".cut_suffix("longer") | expect_null?
+	expect_equal(expect_value("preprefix".cut_prefix("pre").clone())?, "prefix")?
+	expect_equal(expect_value("suffixfix".cut_suffix("fix").clone())?, "suffix")?
+	expect_equal(expect_value("é🙂中".cut_prefix("é🙂").clone())?, "中")?
+	expect_equal(expect_value("é🙂中".cut_suffix("🙂中").clone())?, "é")?
+	expect_equal(expect_value("same".cut_prefix("same").clone())?, "")?
+	expect_equal(expect_value("same".cut_suffix("same").clone())?, "")?
+	expect_equal(expect_value("".cut_prefix("").clone())?, "")?
+	expect_equal(expect_value("".cut_suffix("").clone())?, "")?
+	expect_equal(expect_value("é🙂".cut_prefix("").clone())?, "é🙂")?
+	expect_equal(expect_value("é🙂".cut_suffix("").clone())?, "é🙂")?
+	expect_null("e\u{301}".cut_prefix("é"))?
+	expect_null("é".cut_suffix("e\u{301}"))?
+	expect_null("prefix".cut_prefix("fix"))?
+	expect_null("suffix".cut_suffix("suf"))?
+	expect_null("".cut_prefix("x"))?
+	expect_null("".cut_suffix("x"))?
+	expect_null("x".cut_prefix("longer"))?
+	expect_null("x".cut_suffix("longer"))?
 }
 
 test "affix cuts work as bound methods and labeled calls" {
 	text := "é=🙂=中"
 	cut_prefix := text.cut_prefix
 	cut_suffix := text.cut_suffix
-	(cut_prefix("é=").clone() | expect_value? | expect_equal("🙂=中")?)
-	(text.cut_suffix(suffix: "=中").clone() | expect_value? | expect_equal("é=🙂")?)
-	(cut_suffix("=中").clone() | expect_value? | expect_equal("é=🙂")?)
-	text | expect_equal("é=🙂=中")?
+	(expect_equal(expect_value(cut_prefix("é=").clone())?, "🙂=中")?)
+	(expect_equal(expect_value(text.cut_suffix(suffix: "=中").clone())?, "é=🙂")?)
+	(expect_equal(expect_value(cut_suffix("=中").clone())?, "é=🙂")?)
+	expect_equal(text, "é=🙂=中")?
 }
 
 test "large affix cuts preserve text and reject missing affixes" {
 	middle := "é🙂".repeat(32768)
 	text := "start:".concat(middle).concat(":end")
 	(
-		text.cut_prefix("start:").clone() | expect_value? | expect_equal(
-			middle.concat(":end")
+		expect_equal(
+			expect_value(text.cut_prefix("start:").clone())?,
+			middle.concat(":end"),
 		)?
 	)
 	(
-		text.cut_suffix(":end").clone() | expect_value? | expect_equal(
-			"start:".concat(middle)
+		expect_equal(
+			expect_value(text.cut_suffix(":end").clone())?,
+			"start:".concat(middle),
 		)?
 	)
-	text.cut_prefix("absent") | expect_null?
-	text.cut_suffix("absent") | expect_null?
+	expect_null(text.cut_prefix("absent"))?
+	expect_null(text.cut_suffix("absent"))?
 }
 
 // Independent byte comparisons verify exact matching without normalization: a valid
@@ -58,25 +60,21 @@ fn check_affix(text, affix String, prefix Bool) Void! {
 	} else {
 		text.cut_suffix(affix).clone()
 	}
-	if affix.length() > text.length() { return actual | expect_null }
+	if affix.length() > text.length() { return expect_null(actual) }
 
 	text_bytes := text.to_bytes()
 	affix_bytes := affix.to_bytes()
 	start := if prefix { 0 } else { text.length() - affix.length() }
 	for offset in 0..affix.length() {
 		if text_bytes[start + offset] != affix_bytes[offset] {
-			return actual | expect_null
+			return expect_null(actual)
 		}
 	}
 
 	kept_start := if prefix { affix.length() } else { 0 }
 	kept_end := if prefix { text.length() } else { start }
 	expected := text.slice(kept_start, kept_end)
-	return (
-		actual
-		| expect_value?
-		| expect_equal(expected)
-	)
+	return (expect_equal(expect_value(actual)?, expected))
 }
 
 test "affix cuts agree with an independent scalar oracle" {

@@ -1,9 +1,5 @@
 import (
-	Url,
-	decode_component,
-	encode_component,
-	parse,
-	parse_query from "@std/net/url.ms",
+	Url, decode_component, encode_component, parse, parse_query from "@std/net/url.ms",
 	FileTree from "@std/os/tree.ms",
 	expect_equal from "@std/test/test.ms",
 
@@ -61,9 +57,7 @@ fn resolve_ok(item Case) Bool {
 	base := parse(field(item, "base"))
 	if base.is_error() { return false }
 
-	resolved := base.get_or(Url("", "", "", "", null, null)).resolve(
-		field(item, "rel"),
-	)
+	resolved := base.get_or(Url("", "", "", "", null, null)).resolve(field(item, "rel"))
 	if resolved.is_error() { return false }
 
 	formatted := resolved.get_or(Url("", "", "", "", null, null)).format()
@@ -158,5 +152,5 @@ test "Go net/url tables agree with the parser except for the listed cases" {
 	print(
 		f"{total} cases, {expected.length()} not passing, {by_design} unsupported by design"
 	)
-	failing | expect_equal(expected)?
+	expect_equal(failing, expected)?
 }

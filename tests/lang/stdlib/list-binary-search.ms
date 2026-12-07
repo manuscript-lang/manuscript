@@ -45,7 +45,7 @@ fn Counted.compare(other Counted) Int {
 
 test "binary search reports the first duplicate or insertion position" {
 	values := [1, 3, 3, 3, 5]
-	for target in - 1..8 {
+	for target in -1..8 {
 		check_search(values, target)?
 	}
 	expect_equal(values.binary_search(3).index, 1)?
@@ -99,7 +99,7 @@ test "binary search agrees with a linear oracle over sorted duplicate-heavy list
 	for length in 0..65 {
 		for seed in 0..13 {
 			values := (0..length).map(i => (i * 17 + seed * 7) % 23 - 11).sorted()
-			for target in - 12..13 {
+			for target in -12..13 {
 				check_search(values, target)?
 			}
 		}
@@ -137,7 +137,7 @@ fn count(path String) Int {
 }
 
 test "binary search uses logarithmically many comparisons" {
-	tmp := temporary("ms-bs-") | expect_ok?
+	tmp := expect_ok(temporary("ms-bs-"))?
 	comparisons := f"{tmp.path()}/count"
 
 	for length in [0, 1, 2, 3, 4, 7, 8, 31, 32, 255, 1024, 65536] {

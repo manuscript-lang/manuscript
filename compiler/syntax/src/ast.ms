@@ -72,7 +72,6 @@ export BOP_GT UInt32 := 10
 export BOP_GE UInt32 := 11
 export BOP_AND UInt32 := 12
 export BOP_OR UInt32 := 13
-export BOP_PIPE UInt32 := 14
 export BOP_RANGE UInt32 := 15
 
 export type Ast {

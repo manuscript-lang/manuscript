@@ -23,7 +23,7 @@ import (
 
 fn count_errors(move input ReadStream[Bytes]) Int! {
     var errors = 0
-    for line in input | lines {  // each step may wait for the source
+    for line in lines(input) {  // each step may wait for the source
         if line.contains("ERROR") {
             errors += 1
         }
@@ -71,10 +71,7 @@ import (
 
 fn line_lengths(move input ReadStream[Bytes]) ReadStream[Int] {
     return (
-        input
-        | lines
-        | filter(line => line != "")
-        | map(line => line.length())
+        map(filter(lines(input), line => line != ""), line => line.length())
     )
 }
 

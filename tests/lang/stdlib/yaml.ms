@@ -26,21 +26,16 @@ fn items(value YamlValue) List[YamlValue]! {
 	}
 }
 
-fn limits(bytes Int?, depth Int?, values Int?) YamlOptions {
+fn limits(bytes, depth, values Int?) YamlOptions {
 	return YamlOptions(max_bytes: bytes, max_depth: depth, max_values: values)
 }
 
 type ScalarCase {
-	text String
-	expected String
+	text, expected String
 }
 
 fn scalar(text String, move expected String) Void! {
-	root := (
-		parse(text: text)
-		| expect_ok?
-		| entries?
-	)
+	root := (entries(expect_ok(parse(text: text))?)?)
 	if root["a"] != YamlValue.StringValue(
 		expected
 	) { return error(Error(f"scalar folding: {text}")) }
@@ -99,17 +94,14 @@ test "YAML quoted folding trims physical whitespace and preserves escapes" {
 		}
 	}
 	(
-		parse(text: "'x\n\n  y'")
-		| expect_ok?
-		| expect_equal(YamlValue.StringValue("x\ny"))?
+		expect_equal(
+			expect_ok(parse(text: "'x\n\n  y'"))?,
+			YamlValue.StringValue("x\ny"),
+		)?
 	)
 
-	flow := (
-		parse(text: "['x\n\n  y', \"z\\\n\n  w\"]")
-		| expect_ok?
-		| items?
-	)
-	flow | expect_equal([YamlValue.StringValue("x\ny"), YamlValue.StringValue("z\nw")])?
+	flow := (items(expect_ok(parse(text: "['x\n\n  y', \"z\\\n\n  w\"]"))?)?)
+	expect_equal(flow, [YamlValue.StringValue("x\ny"), YamlValue.StringValue("z\nw")])?
 }
 
 test "YAML folded and literal blocks respect paragraphs indentation and chomping" {
@@ -163,33 +155,28 @@ test "YAML plain paragraphs retain boundaries and nested collections" {
 		root := (
 			entries(
 				(
-					parse(
-						text: text.replace(
-							old: "\n",
-							new: ending,
+					expect_ok(
+						parse(
+							text: text.replace(
+								old: "\n",
+								new: ending,
+							)
 						)
-					) | expect_ok?
+					)?
 				)
 			)?
 		)
-		root["a"] | expect_equal(YamlValue.StringValue("x\n\ny z"))?
-		root["b"] | expect_equal(YamlValue.NumberValue("1"))?
+		expect_equal(root["a"], YamlValue.StringValue("x\n\ny z"))?
+		expect_equal(root["b"], YamlValue.NumberValue("1"))?
 	}
 
-	root := (
-		parse(text: "a:\n  - x\n\n    y\n  - z\nb: 1\n")
-		| expect_ok?
-		| entries?
-	)
+	root := (entries(expect_ok(parse(text: "a:\n  - x\n\n    y\n  - z\nb: 1\n"))?)?)
 	expect_false(
 		(
-			(
-				items(
-					root.get("a") or panic(
-						"called get() on null"
-					)
-				)?
-			) != [YamlValue.StringValue("x\ny"), YamlValue.StringValue("z")]
+			(items(root.get("a") or panic("called get() on null"))?) != [
+				YamlValue.StringValue("x\ny"),
+				YamlValue.StringValue("z"),
+			]
 		)
 	)?
 	(scalar(text: "a: x\n\n# comment\nb: 1\n", expected: "x")?)
@@ -198,18 +185,20 @@ test "YAML plain paragraphs retain boundaries and nested collections" {
 
 test "YAML blank line folding retains byte node and malformed input contracts" {
 	text := "a: \"é\r\n\r\n  y\"\r\n"
-	expected := (parse(text: text) | expect_ok?)
+	expected := (expect_ok(parse(text: text))?)
 	expect_false(
 		(
 			(
-				parse(
-					text: text,
-					options: limits(
-						bytes: text.length(),
-						depth: 2,
-						values: 2,
-					),
-				) | expect_ok?
+				expect_ok(
+					parse(
+						text: text,
+						options: limits(
+							bytes: text.length(),
+							depth: 2,
+							values: 2,
+						),
+					)
+				)?
 			) != expected
 		)
 	)?
@@ -246,20 +235,17 @@ test "YAML blank line folding retains byte node and malformed input contracts" {
 			error(cause) => cause
 		}
 
-		cause.kind | expect_equal("EBADMSG")?
+		expect_equal(cause.kind, "EBADMSG")?
 		(
-			(
+			expect_false(
 				(
 					cause.details["line"].parse_int()
 					or panic("called get() on null")
-				) < 1
-				or (
+				) < 1 or (
 					cause.details["column"].parse_int()
 					or panic("called get() on null")
-				) < 1
-				or cause.details["reason"] == ""
-			)
-			| expect_false?
+				) < 1 or cause.details["reason"] == ""
+			)?
 		)
 	}
 
@@ -268,23 +254,19 @@ test "YAML blank line folding retains byte node and malformed input contracts" {
 		ok(_) => return fail("indented mapping accepted as plain continuation")
 	}
 
-	cause.kind | expect_equal("EBADMSG")?
-	((cause.details["line"] != "3" or cause.details["column"] != "1") | expect_false?)
+	expect_equal(cause.kind, "EBADMSG")?
+	(expect_false(cause.details["line"] != "3" or cause.details["column"] != "1")?)
 }
 
 test "YAML block mappings sequences exact scalars and core schema" {
 	text := "name: é🙂\nlarge: 9007199254740993\nboolean: TRUE\nlegacy: yes\ndate: 2024-02-29\nempty:\nvalues:\n- null\n- false\n- 0xFF\npeople:\n  - name: Ada\n    age: 37\n  - name: Grace\n    skills:\n      - compilers\n"
-	root := (
-		parse(text: text)
-		| expect_ok?
-		| entries?
-	)
-	root["name"] | expect_equal(YamlValue.StringValue("é🙂"))?
-	root["large"] | expect_equal(YamlValue.NumberValue("9007199254740993"))?
-	root["boolean"] | expect_equal(YamlValue.BoolValue(true))?
-	root["legacy"] | expect_equal(YamlValue.StringValue("yes"))?
-	root["date"] | expect_equal(YamlValue.StringValue("2024-02-29"))?
-	root["empty"] | expect_equal(YamlValue.Null)?
+	root := (entries(expect_ok(parse(text: text))?)?)
+	expect_equal(root["name"], YamlValue.StringValue("é🙂"))?
+	expect_equal(root["large"], YamlValue.NumberValue("9007199254740993"))?
+	expect_equal(root["boolean"], YamlValue.BoolValue(true))?
+	expect_equal(root["legacy"], YamlValue.StringValue("yes"))?
+	expect_equal(root["date"], YamlValue.StringValue("2024-02-29"))?
+	expect_equal(root["empty"], YamlValue.Null)?
 	expect_false(
 		(
 			(
@@ -341,10 +323,11 @@ test "YAML flow collections quotes escapes comments and multiline values" {
 	root := (
 		entries(
 			(
-				parse(
-					text: "flow: {name: 'it''s # fine', list: [true, 2, \"é\\u263A\",],}\nurl: https://example.org/#fragment # comment\nquoted: \"hash # colon: brace {}\"\nmultiline: [1,\n  2, # comment\n  3]\ntext: a long\n  continued sentence\n"
-				)
-				| expect_ok?
+				expect_ok(
+					parse(
+						text: "flow: {name: 'it''s # fine', list: [true, 2, \"é\\u263A\",],}\nurl: https://example.org/#fragment # comment\nquoted: \"hash # colon: brace {}\"\nmultiline: [1,\n  2, # comment\n  3]\ntext: a long\n  continued sentence\n"
+					)
+				)?
 			)
 		)?
 	)
@@ -384,20 +367,23 @@ test "YAML flow collections quotes escapes comments and multiline values" {
 		(root["url"] != YamlValue.StringValue("https://example.org/#fragment"))
 	)?
 	(
-		(
-			items(
-				root.get("multiline") or panic(
-					"called get() on null"
-				)
-			)?
-		).length()
-		| expect_equal(3)?
+		expect_equal(
+			(
+				items(
+					root.get("multiline") or panic(
+						"called get() on null"
+					)
+				)?
+			).length(),
+			3,
+		)?
 	)
-	root["text"] | expect_equal(YamlValue.StringValue("a long continued sentence"))?
+	expect_equal(root["text"], YamlValue.StringValue("a long continued sentence"))?
 	(
-		parse(text: "'literal\\n'")
-		| expect_ok?
-		| expect_equal(YamlValue.StringValue("literal\\n"))?
+		expect_equal(
+			expect_ok(parse(text: "'literal\\n'"))?,
+			YamlValue.StringValue("literal\\n"),
+		)?
 	)
 }
 
@@ -405,28 +391,25 @@ test "YAML literal folded and chomped block scalars preserve content" {
 	root := (
 		entries(
 			(
-				parse(
-					text: "literal: |\n  first # text\n  second\nfolded: >-\n  hello\n  world\nkeep: |+\n  line\n\nexplicit: |2-\n  indented\ntabs: |-\n  \tcontent\n"
-				)
-				| expect_ok?
+				expect_ok(
+					parse(
+						text: "literal: |\n  first # text\n  second\nfolded: >-\n  hello\n  world\nkeep: |+\n  line\n\nexplicit: |2-\n  indented\ntabs: |-\n  \tcontent\n"
+					)
+				)?
 			)
 		)?
 	)
-	(root["literal"] | expect_equal(YamlValue.StringValue("first # text\nsecond\n"))?)
-	root["folded"] | expect_equal(YamlValue.StringValue("hello world"))?
-	root["keep"] | expect_equal(YamlValue.StringValue("line\n\n"))?
-	root["explicit"] | expect_equal(YamlValue.StringValue("indented"))?
-	root["tabs"] | expect_equal(YamlValue.StringValue("\tcontent"))?
+	(expect_equal(root["literal"], YamlValue.StringValue("first # text\nsecond\n"))?)
+	expect_equal(root["folded"], YamlValue.StringValue("hello world"))?
+	expect_equal(root["keep"], YamlValue.StringValue("line\n\n"))?
+	expect_equal(root["explicit"], YamlValue.StringValue("indented"))?
+	expect_equal(root["tabs"], YamlValue.StringValue("\tcontent"))?
 }
 
 test "YAML anchors aliases merge keys and override precedence" {
 	text := "defaults: &defaults\n  retries: 3\n  enabled: true\ncopy: *defaults\nconfig:\n  <<: *defaults\n  retries: 5\nscalar: &answer 42\nalias: *answer\nflow: &flow [1, 2]\nflow_alias: *flow\n"
-	root := (
-		parse(text: text)
-		| expect_ok?
-		| entries?
-	)
-	root["defaults"] | expect_equal(root["copy"])?
+	root := (entries(expect_ok(parse(text: text))?)?)
+	expect_equal(root["defaults"], root["copy"])?
 
 	config := (entries(root.get("config") or panic("called get() on null"))?)
 	expect_false(
@@ -435,15 +418,17 @@ test "YAML anchors aliases merge keys and override precedence" {
 			or config["enabled"] != YamlValue.BoolValue(true)
 		)
 	)?
-	root["alias"] | expect_equal(YamlValue.NumberValue("42"))?
-	root["flow_alias"] | expect_equal((root["flow"]))?
+	expect_equal(root["alias"], YamlValue.NumberValue("42"))?
+	expect_equal(root["flow_alias"], (root["flow"]))?
 
 	merged := (
 		entries(
 			(
-				parse(
-					text: "a: &a {x: 1}\nb: &b {x: 2, y: 3}\nc: {<<: [*a, *b], y: 4}\n"
-				) | expect_ok?
+				expect_ok(
+					parse(
+						text: "a: &a {x: 1}\nb: &b {x: 2, y: 3}\nc: {<<: [*a, *b], y: 4}\n"
+					)
+				)?
 			)
 		)?
 	)
@@ -458,36 +443,42 @@ test "YAML anchors aliases merge keys and override precedence" {
 
 test "YAML documents BOM CRLF empty input and version directive" {
 	root := (
-		parse(
-			text: "\u{feff}%YAML 1.2\r\n---\r\na: 1\r\n...\r\n# done\r\n"
-		) | expect_ok?
+		expect_ok(
+			parse(
+				text: "\u{feff}%YAML 1.2\r\n---\r\na: 1\r\n...\r\n# done\r\n"
+			)
+		)?
 	)
-	(entries(root)?)["a"] | expect_equal(YamlValue.NumberValue("1"))?
+	expect_equal((entries(root)?)["a"], YamlValue.NumberValue("1"))?
+	(expect_equal(expect_ok(parse(text: "# comment\n"))?, YamlValue.Null)?)
+	(expect_equal(expect_ok(parse(text: "---\n...\n"))?, YamlValue.Null)?)
 	(
-		parse(text: "# comment\n")
-		| expect_ok?
-		| expect_equal(YamlValue.Null)?
-	)
-	(parse(text: "---\n...\n") | expect_ok? | expect_equal(YamlValue.Null)?)
-	(
-		(
-			items((parse(text: "- - 1\n  - 2\n- - 3\n") | expect_ok?))?
-		).length() | expect_equal(2)?
+		expect_equal(
+			(
+				items(
+					(
+						expect_ok(
+							parse(
+								text: "- - 1\n  - 2\n- - 3\n"
+							)
+						)?
+					)
+				)?
+			).length(),
+			2,
+		)?
 	)
 }
 
 test "YAML document markers end a root plain scalar" {
+	(expect_equal(expect_ok(parse(text: "x\n...\n"))?, YamlValue.StringValue("x"))?)
 	(
-		parse(text: "x\n...\n")
-		| expect_ok?
-		| expect_equal(YamlValue.StringValue("x"))?
-	)
-	(
-		parse(text: "x\ny\n...\n") | expect_ok? | expect_equal(
-			YamlValue.StringValue("x y")
+		expect_equal(
+			expect_ok(parse(text: "x\ny\n...\n"))?,
+			YamlValue.StringValue("x y"),
 		)?
 	)
-	(parse(text: "null\n...\n") | expect_ok? | expect_equal(YamlValue.Null)?)
+	(expect_equal(expect_ok(parse(text: "null\n...\n"))?, YamlValue.Null)?)
 	expect_true(parse(text: "x\n---\ny\n").is_error())?
 }
 
@@ -513,22 +504,19 @@ test "YAML rejects duplicates invalid indentation malformed flow and aliases" {
 			error(cause) => cause
 		}
 
-		cause.kind | expect_equal("EBADMSG")?
+		expect_equal(cause.kind, "EBADMSG")?
 		(
-			(
+			expect_false(
 				(
 					cause.details["line"].parse_int()
 					or panic("called get() on null")
-				) < 1
-				or (
+				) < 1 or (
 					cause.details["column"].parse_int()
 					or panic("called get() on null")
-				) < 1
-				or cause.details["reason"] == ""
-			)
-			| expect_false?
+				) < 1 or cause.details["reason"] == ""
+			)?
 		)
-		((cause.message.starts_with("YAML ")) | expect_true?)
+		(expect_true(cause.message.starts_with("YAML "))?)
 	}
 
 	for text in ["? - complex\n: value", "[a]: 1"] {
@@ -537,7 +525,7 @@ test "YAML rejects duplicates invalid indentation malformed flow and aliases" {
 			error(cause) => cause
 		}
 
-		cause.kind | expect_equal("ENOTSUP")?
+		expect_equal(cause.kind, "ENOTSUP")?
 	}
 }
 
@@ -593,10 +581,13 @@ test "YAML limits cover root nested nodes aliases and exact bytes" {
 		)
 	)?
 	(
-		parse(
-			text: "",
-			options: limits(bytes: null, depth: null, values: 0),
-		) | expect_equal(limited)?
+		expect_equal(
+			parse(
+				text: "",
+				options: limits(bytes: null, depth: null, values: 0),
+			),
+			limited,
+		)?
 	)
 	expect_false(
 		(
@@ -618,7 +609,7 @@ test "YAML limits cover root nested nodes aliases and exact bytes" {
 
 test "YAML exact decimal syntax does not depend on binary64 conversion" {
 	for text in [".5", "1.", "1.e2", "1e999999", ".Inf", ".NAN", "-0", "0001"] {
-		if (parse(text: text) | expect_ok?) != YamlValue.NumberValue(
+		if (expect_ok(parse(text: text))?) != YamlValue.NumberValue(
 			text.clone()
 		) { return fail(f"YAML number treated as string: {text}") }
 	}
@@ -626,7 +617,7 @@ test "YAML exact decimal syntax does not depend on binary64 conversion" {
 		".", "1e", "1_000", "+0xFF", "-.nan", ".iNF", "it's plain",
 		"text [with] punctuation"
 	] {
-		if (parse(text: text) | expect_ok?) != YamlValue.StringValue(
+		if (expect_ok(parse(text: text))?) != YamlValue.StringValue(
 			text.clone()
 		) { return fail(f"plain scalar resolved incorrectly: {text}") }
 	}
@@ -640,80 +631,72 @@ fn failure(text String) String {
 }
 
 test "YAML merge and block header errors name their own line" {
-	failure("<<: 1") | expect_equal("YAML 1:1: merge requires mappings")?
-	failure("x: 1\ny: 2\n<<: 1") | expect_equal("YAML 3:1: merge requires mappings")?
-	failure("a: |x") | expect_equal("YAML 1:5: invalid block scalar header")?
+	expect_equal(failure("<<: 1"), "YAML 1:1: merge requires mappings")?
+	expect_equal(failure("x: 1\ny: 2\n<<: 1"), "YAML 3:1: merge requires mappings")?
+	expect_equal(failure("a: |x"), "YAML 1:5: invalid block scalar header")?
 	(
-		failure("x: 1\ny: |x\nz: 3") | expect_equal(
-			"YAML 2:5: invalid block scalar header"
+		expect_equal(
+			failure("x: 1\ny: |x\nz: 3"),
+			"YAML 2:5: invalid block scalar header",
 		)?
 	)
 }
 
 test "YAML option fields default to none or the depth and value guards" {
 	limited YamlValue! := error(Error("YAML limit exceeded", kind: "EOVERFLOW"))
-	parse(text: "a: 1", options: YamlOptions(max_bytes: 2)) | expect_equal(limited)?
-	parse(text: "a: 1", options: YamlOptions()) | expect_equal(parse(text: "a: 1"))?
+	expect_equal(parse(text: "a: 1", options: YamlOptions(max_bytes: 2)), limited)?
+	expect_equal(parse(text: "a: 1", options: YamlOptions()), parse(text: "a: 1"))?
 }
 
 test "YAML stringify round trips scalars sequences and mappings" {
 	source := "title: \"é🙂 \\\"q\\\" \\t tab\"\nnone: null\nflag: true\nint: -42\nfloat: 1.5e3\nlist:\n  - 1\n  - two\n  - [3, 4]\n  - a: 1\n    b: [x, y]\nempty_list: []\nempty_map: {}\n\"odd key\": 1\n\"true\": 2\nnested:\n  deep:\n    value: ok\n"
-	parsed := (parse(text: source) | expect_ok?)
-	text := (stringify(value: parsed) | expect_ok?)
-	(parse(text: text) | expect_ok? | expect_equal(parsed)?)
-	(
-		stringify(
-			value: (parse(text: text) | expect_ok?)
-		) | expect_ok? | expect_equal(text)?
-	)
+	parsed := (expect_ok(parse(text: source))?)
+	text := (expect_ok(stringify(value: parsed))?)
+	(expect_equal(expect_ok(parse(text: text))?, parsed)?)
+	(expect_equal(expect_ok(stringify(value: (expect_ok(parse(text: text))?)))?, text)?)
 }
 
 test "YAML stringify validates numbers and honors max_bytes" {
 	invalid String! := error(Error("invalid YAML input", kind: "EINVAL"))
 	limited String! := error(Error("YAML limit exceeded", kind: "EOVERFLOW"))
-	stringify(value: YamlValue.NumberValue("not a number")) | expect_equal(invalid)?
+	expect_equal(stringify(value: YamlValue.NumberValue("not a number")), invalid)?
 
-	root := (parse(text: "a: 1") | expect_ok?)
-	stringify(value: root, max_bytes: 3) | expect_equal(limited)?
+	root := (expect_ok(parse(text: "a: 1"))?)
+	expect_equal(stringify(value: root, max_bytes: 3), limited)?
 
 	exact String! := ok("a: 1\n")
-	stringify(value: root, max_bytes: 5) | expect_equal(exact)?
-	stringify(value: root, max_bytes: -1) | expect_equal(invalid)?
+	expect_equal(stringify(value: root, max_bytes: 5), exact)?
+	expect_equal(stringify(value: root, max_bytes: -1), invalid)?
 }
 
 test "YAML scalars and anchors on their own line continue at the same indentation" {
 	folded := (
 		entries(
 			(
-				parse(
-					text: "run:\n  util/check.sh\n  --flag value\nnext: 1\n"
-				) | expect_ok?
+				expect_ok(
+					parse(
+						text: "run:\n  util/check.sh\n  --flag value\nnext: 1\n"
+					)
+				)?
 			)
 		)?
 	)
 	expect_false((folded["run"] != YamlValue.StringValue("util/check.sh --flag value")))?
-	folded["next"] | expect_equal(YamlValue.NumberValue("1"))?
+	expect_equal(folded["next"], YamlValue.NumberValue("1"))?
 
-	list := (
-		parse(text: "- foo\n  bar\n-\n  baz\n  qux\n")
-		| expect_ok?
-		| items?
-	)
+	list := (items(expect_ok(parse(text: "- foo\n  bar\n-\n  baz\n  qux\n"))?)?)
 	(
-		list | expect_equal(
+		expect_equal(
+			list,
 			[
 				YamlValue.StringValue("foo bar"),
 				YamlValue.StringValue("baz qux"),
-			]
+			],
 		)?
 	)
 
-	anchored := (
-		parse(text: "a:\n  &x\n  k: 1\nb: *x\n")
-		| expect_ok?
-		| entries?
-	)
-	anchored["a"] | expect_equal(anchored["b"])?
+	anchored := (entries(expect_ok(parse(text: "a:\n  &x\n  k: 1\nb: *x\n"))?)?)
+	expect_equal(anchored["a"], anchored["b"])?
 	expect_false(
 		(
 			(
@@ -731,34 +714,24 @@ test "YAML scalars and anchors on their own line continue at the same indentatio
 }
 
 test "YAML quoted merge key is an ordinary string key" {
-	block := (
-		parse(text: "\"<<\": 1\nplain: 3\n")
-		| expect_ok?
-		| entries?
-	)
-	block["<<"] | expect_equal(YamlValue.NumberValue("1"))?
-	block.length() | expect_equal(2)?
+	block := (entries(expect_ok(parse(text: "\"<<\": 1\nplain: 3\n"))?)?)
+	expect_equal(block["<<"], YamlValue.NumberValue("1"))?
+	expect_equal(block.length(), 2)?
 
-	single := (
-		parse(text: "'<<': 2\n")
-		| expect_ok?
-		| entries?
-	)
-	single["<<"] | expect_equal(YamlValue.NumberValue("2"))?
+	single := (entries(expect_ok(parse(text: "'<<': 2\n"))?)?)
+	expect_equal(single["<<"], YamlValue.NumberValue("2"))?
 
-	flow := (
-		parse(text: "{\"<<\": 1, a: 2}\n")
-		| expect_ok?
-		| entries?
-	)
-	flow["<<"] | expect_equal(YamlValue.NumberValue("1"))?
+	flow := (entries(expect_ok(parse(text: "{\"<<\": 1, a: 2}\n"))?)?)
+	expect_equal(flow["<<"], YamlValue.NumberValue("1"))?
 
 	merged := (
 		entries(
 			(
-				parse(
-					text: "base: &b {x: 1}\nm:\n  <<: *b\n  y: 2\n"
-				) | expect_ok?
+				expect_ok(
+					parse(
+						text: "base: &b {x: 1}\nm:\n  <<: *b\n  y: 2\n"
+					)
+				)?
 			)
 		)?
 	)
@@ -777,9 +750,9 @@ test "YAML quoted merge key is an ordinary string key" {
 		)
 	)?
 
-	original := (parse(text: "\"<<\": 1\n") | expect_ok?)
+	original := (expect_ok(parse(text: "\"<<\": 1\n"))?)
 	expect_equal(
-		(parse(text: (stringify(value: original) | expect_ok?)) | expect_ok?),
+		(expect_ok(parse(text: (expect_ok(stringify(value: original))?)))?),
 		original,
 	)?
 }
@@ -788,21 +761,20 @@ test "YAML plain scalars continued inside flow collections fold their line break
 	root := (
 		entries(
 			(
-				parse(
-					text: "a: [x\n  y, z]\nb: {k: one\n    two}\nc: [p\n  q\n\n  r]\n"
-				) | expect_ok?
+				expect_ok(
+					parse(
+						text: "a: [x\n  y, z]\nb: {k: one\n    two}\nc: [p\n  q\n\n  r]\n"
+					)
+				)?
 			)
 		)?
 	)
 	expect_false(
 		(
-			(
-				items(
-					root.get("a") or panic(
-						"called get() on null"
-					)
-				)?
-			) != [YamlValue.StringValue("x y"), YamlValue.StringValue("z")]
+			(items(root.get("a") or panic("called get() on null"))?) != [
+				YamlValue.StringValue("x y"),
+				YamlValue.StringValue("z"),
+			]
 		)
 	)?
 	expect_false(
@@ -820,40 +792,43 @@ test "YAML plain scalars continued inside flow collections fold their line break
 		)
 	)?
 	(
-		(items(root.get("c") or panic("called get() on null"))?)
-		| expect_equal([YamlValue.StringValue("p q\nr")])?
+		expect_equal(
+			items(root.get("c") or panic("called get() on null"))?,
+			[YamlValue.StringValue("p q\nr")],
+		)?
 	)
 }
 
 test "YAML document start marker accepts same-line content" {
+	(expect_equal(expect_ok(parse(text: "--- a"))?, YamlValue.StringValue("a"))?)
+	expect_equal((items((expect_ok(parse(text: "--- [1, 2]"))?))?).length(), 2)?
 	(
-		parse(text: "--- a")
-		| expect_ok?
-		| expect_equal(YamlValue.StringValue("a"))?
-	)
-	(items((parse(text: "--- [1, 2]") | expect_ok?))?).length() | expect_equal(2)?
-	(
-		parse(text: "--- # note\na: 1")
-		| expect_ok?
-		| expect_equal((parse(text: "a: 1") | expect_ok?))?
+		expect_equal(
+			expect_ok(parse(text: "--- # note\na: 1"))?,
+			(expect_ok(parse(text: "a: 1"))?),
+		)?
 	)
 }
 
 test "YAML compact mapping after a sequence marker follows the marker's spacing" {
 	root := (
-		parse(
-			text: "-   a: 1\n    b: 2\n-  - x\n   - y\n- c: 3\n  d: 4\n"
-		) | expect_ok?
+		expect_ok(
+			parse(
+				text: "-   a: 1\n    b: 2\n-  - x\n   - y\n- c: 3\n  d: 4\n"
+			)
+		)?
 	)
 	list := (items(root)?)
-	list.length() | expect_equal(3)?
+	expect_equal(list.length(), 3)?
 
 	first := (entries(list.first() or panic("called get() on null"))?)
-	first["b"] | expect_equal(YamlValue.NumberValue("2"))?
-	(items(list[1].clone())?).length() | expect_equal(2)?
+	expect_equal(first["b"], YamlValue.NumberValue("2"))?
+	expect_equal((items(list[1].clone())?).length(), 2)?
 	(
-		(entries(list.last() or panic("called get() on null"))?)["d"]
-		| expect_equal(YamlValue.NumberValue("4"))?
+		expect_equal(
+			(entries(list.last() or panic("called get() on null"))?)["d"],
+			YamlValue.NumberValue("4"),
+		)?
 	)
 }
 
@@ -869,18 +844,14 @@ fn repeated(text String, count Int) String {
 
 test "YAML long plain scalars and large mappings parse in linear time" {
 	long := repeated(text: "x", count: 300000)
-	scalar := (
-		parse(text: f"a: {long}")
-		| expect_ok?
-		| entries?
-	)
-	scalar["a"] | expect_equal(YamlValue.StringValue(long))?
+	scalar := (entries(expect_ok(parse(text: f"a: {long}"))?)?)
+	expect_equal(scalar["a"], YamlValue.StringValue(long))?
 
 	var keys = ""
 	for index in 0..30000 {
 		keys = keys.concat(f"k{index}: 1\n")
 	}
-	(entries((parse(text: keys) | expect_ok?))?).length() | expect_equal(30000)?
+	expect_equal((entries((expect_ok(parse(text: keys))?))?).length(), 30000)?
 
 	match parse(text: keys.concat("k7: 2\n")) {
 		ok(_) => return fail("duplicate key after many keys")
@@ -889,19 +860,15 @@ test "YAML long plain scalars and large mappings parse in linear time" {
 }
 
 test "YAML flow mapping keys without a colon map to null" {
-	root := (
-		parse(text: "a: {x, y: 1, z}\nb: {\"q\", r: [1]}")
-		| expect_ok?
-		| entries?
-	)
+	root := (entries(expect_ok(parse(text: "a: {x, y: 1, z}\nb: {\"q\", r: [1]}"))?)?)
 	first := (entries(root.get("a") or panic("called get() on null"))?)
-	first.length() | expect_equal(3)?
-	first["x"] | expect_equal(YamlValue.Null)?
-	first["y"] | expect_equal(YamlValue.NumberValue("1"))?
-	first["z"] | expect_equal(YamlValue.Null)?
+	expect_equal(first.length(), 3)?
+	expect_equal(first["x"], YamlValue.Null)?
+	expect_equal(first["y"], YamlValue.NumberValue("1"))?
+	expect_equal(first["z"], YamlValue.Null)?
 
 	second := (entries(root.get("b") or panic("called get() on null"))?)
-	second["q"] | expect_equal(YamlValue.Null)?
+	expect_equal(second["q"], YamlValue.Null)?
 
 	match parse(text: "{x, x}") {
 		ok(_) => return fail("duplicate null keys")
@@ -918,26 +885,14 @@ test "YAML flow mapping keys without a colon map to null" {
 
 test "YAML long quoted block and multi-line scalars decode and stringify in linear time" {
 	long := repeated(text: "x", count: 300000)
-	double := (
-		parse(text: f"a: \"{long}\"")
-		| expect_ok?
-		| entries?
-	)
-	double["a"] | expect_equal(YamlValue.StringValue(long.clone()))?
+	double := (entries(expect_ok(parse(text: f"a: \"{long}\""))?)?)
+	expect_equal(double["a"], YamlValue.StringValue(long.clone()))?
 
-	single := (
-		parse(text: f"a: '{long}'")
-		| expect_ok?
-		| entries?
-	)
-	single["a"] | expect_equal(YamlValue.StringValue(long.clone()))?
+	single := (entries(expect_ok(parse(text: f"a: '{long}'"))?)?)
+	expect_equal(single["a"], YamlValue.StringValue(long.clone()))?
 
 	lines := repeated(text: "word\n  ", count: 20000)
-	plain := (
-		parse(text: f"a: {lines}end")
-		| expect_ok?
-		| entries?
-	)
+	plain := (entries(expect_ok(parse(text: f"a: {lines}end"))?)?)
 	expect_false(
 		(
 			plain["a"] != YamlValue.StringValue(
@@ -947,11 +902,7 @@ test "YAML long quoted block and multi-line scalars decode and stringify in line
 	)?
 
 	body := repeated(text: "  line\n", count: 20000)
-	literal := (
-		parse(text: f"a: |\n{body}")
-		| expect_ok?
-		| entries?
-	)
+	literal := (entries(expect_ok(parse(text: f"a: |\n{body}"))?)?)
 	expect_false(
 		(
 			literal["a"] != YamlValue.StringValue(
@@ -960,12 +911,8 @@ test "YAML long quoted block and multi-line scalars decode and stringify in line
 		)
 	)?
 
-	root := (parse(text: f"a: \"{long}\"") | expect_ok?)
-	(
-		parse(
-			text: (stringify(value: root) | expect_ok?)
-		) | expect_ok? | expect_equal(root)?
-	)
+	root := (expect_ok(parse(text: f"a: \"{long}\""))?)
+	(expect_equal(expect_ok(parse(text: (expect_ok(stringify(value: root))?)))?, root)?)
 }
 
 test "YAML block scalar chomping counts every trailing line break" {
@@ -981,42 +928,46 @@ test "YAML compact nested sequences resume each level and parse deep chains in l
 	small := (
 		items(
 			(
-				parse(
-					text: "- - - x\n    - y\n  - z\n- - 1\n  - - 2\n    - 3\n-\n  - -\n    - a: 1\n      b: 2\n"
-				)
-				| expect_ok?
+				expect_ok(
+					parse(
+						text: "- - - x\n    - y\n  - z\n- - 1\n  - - 2\n    - 3\n-\n  - -\n    - a: 1\n      b: 2\n"
+					)
+				)?
 			)
 		)?
 	)
-	small.length() | expect_equal(3)?
+	expect_equal(small.length(), 3)?
 
 	first := (items(small.first() or panic("called get() on null"))?)
-	first.length() | expect_equal(2)?
+	expect_equal(first.length(), 2)?
 	(
-		(
-			items(first.first() or panic("called get() on null"))?
-		).length()
-		| expect_equal(2)?
+		expect_equal(
+			(
+				items(first.first() or panic("called get() on null"))?
+			).length(),
+			2,
+		)?
 	)
 	(
-		(first.last() or panic("called get() on null")) | expect_equal(
-			YamlValue.StringValue("z")
+		expect_equal(
+			first.last() or panic("called get() on null"),
+			YamlValue.StringValue("z"),
 		)?
 	)
 
 	depth := 3000
 	var source = f"{repeated(text: "- ", count: depth)}x\n"
-	var root = (parse(text: source, options: YamlOptions()) | expect_ok?)
+	var root = (expect_ok(parse(text: source, options: YamlOptions()))?)
 
 	for level in 1..depth {
 		inner := (items(root)?)
-		inner.length() | expect_equal(1)?
+		expect_equal(inner.length(), 1)?
 
 		next := (inner.first() or panic("called get() on null")).clone()
 		root = next
 	}
 
-	(items(root)?) | expect_equal([YamlValue.StringValue("x")])?
+	expect_equal(items(root)?, [YamlValue.StringValue("x")])?
 }
 
 test "YAML stringify escapes C1 control characters so output reparses" {
@@ -1050,11 +1001,7 @@ test "YAML plain scalars and keys keep Unicode spaces" {
 	(scalar(text: "a: x\u{a0}\n", expected: "x\u{a0}")?)
 	(scalar(text: "a: \u{3000}x\n", expected: "\u{3000}x")?)
 
-	root := (
-		parse(text: "k\u{a0}: 1\n")
-		| expect_ok?
-		| entries?
-	)
+	root := (entries(expect_ok(parse(text: "k\u{a0}: 1\n"))?)?)
 	expect_true(root.contains("k\u{a0}"))?
 }
 // expect-exit: 0

@@ -289,36 +289,42 @@ fn main() Int {
 }
 
 test "resolve_build_types accepts Debug, Release, both, and rejects invalid" {
-	resolve_build_types("Debug").get() | expect_equal(["Debug"])?
-	resolve_build_types("Release").get() | expect_equal(["Release"])?
-	resolve_build_types("both").get() | expect_equal(["Debug", "Release"])?
-	resolve_build_types("bogus").is_error() | expect_true()?
+	expect_equal(resolve_build_types("Debug").get(), ["Debug"])?
+	expect_equal(resolve_build_types("Release").get(), ["Release"])?
+	expect_equal(resolve_build_types("both").get(), ["Debug", "Release"])?
+	expect_true(resolve_build_types("bogus").is_error())?
 }
 
 test "live_blocks and leaking_tests distinguish empty output from leaks" {
-	live_blocks("").is_empty() | expect_true()?
-	live_blocks("compile error\n").is_empty() | expect_true()?
-	live_blocks("RUN a\nms-rt live blocks at exit: 0\n") | expect_equal([0])?
-	leaking_tests("RUN a\nms-rt live blocks at exit: 0\n").is_empty() | expect_true()?
-	leaking_tests("RUN a\nms-rt live blocks at exit: 3\n") | expect_equal(["a: 3"])?
+	expect_true(live_blocks("").is_empty())?
+	expect_true(live_blocks("compile error\n").is_empty())?
+	expect_equal(live_blocks("RUN a\nms-rt live blocks at exit: 0\n"), [0])?
+	expect_true(leaking_tests("RUN a\nms-rt live blocks at exit: 0\n").is_empty())?
+	expect_equal(leaking_tests("RUN a\nms-rt live blocks at exit: 3\n"), ["a: 3"])?
 }
 
 test "classify_test_output skips uncounted runs and reports leaks" {
-	classify_test_output("a.ms", "Debug", "").is_empty() | expect_true()?
-	classify_test_output("a.ms", "Debug", "compile error\n").is_empty() | expect_true()?
+	expect_true(classify_test_output("a.ms", "Debug", "").is_empty())?
+	expect_true(classify_test_output("a.ms", "Debug", "compile error\n").is_empty())?
 	(
-		classify_test_output(
-			"a.ms",
-			"Debug",
-			"RUN t\nms-rt live blocks at exit: 0\n",
-		) | expect_equal(["swept"])?
+		expect_equal(
+			classify_test_output(
+				"a.ms",
+				"Debug",
+				"RUN t\nms-rt live blocks at exit: 0\n",
+			),
+			["swept"],
+		)?
 	)
 	(
-		classify_test_output(
-			"a.ms",
-			"Release",
-			"RUN t\nms-rt live blocks at exit: 3\n",
-		) | expect_equal(["swept", "leak: a.ms (Release)\n  t: 3"])?
+		expect_equal(
+			classify_test_output(
+				"a.ms",
+				"Release",
+				"RUN t\nms-rt live blocks at exit: 3\n",
+			),
+			["swept", "leak: a.ms (Release)\n  t: 3"],
+		)?
 	)
 }
 
@@ -337,17 +343,17 @@ test "discover_files collects both fn main and test files without duplicates" {
 		.get()
 
 	files := discover_files(root)
-	files.length() | expect_equal(3)?
+	expect_equal(files.length(), 3)?
 
 	var seen = Set[String]()
 
 	for path in files {
-		(not seen.contains(path)) | expect_true()?
+		expect_true(not seen.contains(path))?
 		seen.add(path.clone())
 	}
 
-	seen.contains(f"{root}/main_only.ms") | expect_true()?
-	seen.contains(f"{root}/test_only.ms") | expect_true()?
-	seen.contains(f"{root}/both.ms") | expect_true()?
-	(not seen.contains(f"{root}/lib_only.ms")) | expect_true()?
+	expect_true(seen.contains(f"{root}/main_only.ms"))?
+	expect_true(seen.contains(f"{root}/test_only.ms"))?
+	expect_true(seen.contains(f"{root}/both.ms"))?
+	expect_true(not seen.contains(f"{root}/lib_only.ms"))?
 }

@@ -875,15 +875,6 @@ fn var OwnChecker.bind_view(lid, rhs, stmt UInt32, places Bool) Bool {
 	source := self.path_root(rhs)
 	if source < 0 { return false }
 
-	// A destructuring of a fresh value (`{a, b} := make()`) hands its parts to the new
-	// names as owners; only a destructuring of a place binds views.
-	if (
-		tag == HK_FIELD_GET
-		and self.func.local_names[source].starts_with("__ds_")
-		and self.root[source] == source
-		and not self.views[source]
-	) { return false }
-
 	// A `var` that takes a name at its last use becomes the owner: the value moves.
 	if (
 		tag == HK_LOCAL_GET

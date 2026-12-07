@@ -11,8 +11,7 @@ import (
 type Token {
 	log String
 	id Int
-	closed Bool = false
-	fail Bool = false
+	closed, fail Bool = false
 }
 
 fn move Token.close() Void! {
@@ -43,8 +42,7 @@ fn check(log String, action Int) Int! {
 }
 
 type Pair {
-	first Token
-	second Token
+	first, second Token
 	code Int
 }
 
@@ -148,7 +146,7 @@ fn wait_for_check(log String) Void! {
 }
 
 test "constructed holders own their resource fields on success" {
-	dir := temporary("constructor-success-") | expect_ok?
+	dir := expect_ok(temporary("constructor-success-"))?
 	log := f"{dir.path()}/events"
 	direct(log, 0)?
 	expect_equal(
@@ -158,30 +156,30 @@ test "constructed holders own their resource fields on success" {
 }
 
 test "try closes earlier fields before returning its original error" {
-	dir := temporary("constructor-try-") | expect_ok?
+	dir := expect_ok(temporary("constructor-try-"))?
 	log := f"{dir.path()}/events"
-	cause := direct(log, 1) | expect_error?
+	cause := expect_error(direct(log, 1))?
 	expect_equal(cause.kind, "EBODY")?
 	expect_equal(events(log), "acquire 1\nacquire 2\ncheck\nclose 2\nclose 1\n")?
 }
 
 test "intact nullable and Result constructor fields close on try failure" {
-	dir := temporary("constructor-wrapper-") | expect_ok?
+	dir := expect_ok(temporary("constructor-wrapper-"))?
 	log := f"{dir.path()}/events"
-	cause := wrapped(log, 1) | expect_error?
+	cause := expect_error(wrapped(log, 1))?
 	expect_equal(cause.kind, "EBODY")?
 	expect_equal(events(log), "acquire 1\nacquire 2\ncheck\nclose 2\nclose 1\n")?
 }
 
 test "partial construction closes reverse written acquisition order" {
-	dir := temporary("constructor-label-failure-") | expect_ok?
+	dir := expect_ok(temporary("constructor-label-failure-"))?
 	log := f"{dir.path()}/events"
-	void labeled(log, 1) | expect_error?
+	void expect_error(labeled(log, 1))?
 	expect_equal(events(log), "acquire 2\nacquire 1\ncheck\nclose 1\nclose 2\n")?
 }
 
 test "complete construction closes reverse declaration order" {
-	dir := temporary("constructor-label-success-") | expect_ok?
+	dir := expect_ok(temporary("constructor-label-success-"))?
 	log := f"{dir.path()}/events"
 	labeled(log, 0)?
 	expect_equal(
@@ -191,20 +189,20 @@ test "complete construction closes reverse declaration order" {
 }
 
 test "a later field fault closes earlier acquired fields repeatedly" {
-	dir := temporary("constructor-fault-") | expect_ok?
+	dir := expect_ok(temporary("constructor-fault-"))?
 
 	for attempt in 0..3 {
 		log := f"{dir.path()}/{attempt}"
 		own := log.clone()
 		work := promise(() => direct(own, 2))
-		cause := work.wait() | expect_error?
+		cause := expect_error(work.wait())?
 		expect_equal(cause.kind, "EIO")?
 		expect_equal(events(log), "acquire 1\nacquire 2\ncheck\nclose 2\nclose 1\n")?
 	}
 }
 
 test "resource field defaults transfer to the completed holder" {
-	dir := temporary("constructor-default-success-") | expect_ok?
+	dir := expect_ok(temporary("constructor-default-success-"))?
 	log := f"{dir.path()}/events"
 	defaulted(log, 0)?
 	expect_equal(
@@ -214,17 +212,17 @@ test "resource field defaults transfer to the completed holder" {
 }
 
 test "a faulting default closes both provided and default resources" {
-	dir := temporary("constructor-default-fault-") | expect_ok?
+	dir := expect_ok(temporary("constructor-default-fault-"))?
 	log := f"{dir.path()}/events"
 	work := promise(() => defaulted(log, 2))
-	void work.wait() | expect_error?
+	void expect_error(work.wait())?
 	expect_equal(events(log), "acquire 1\nacquire 2\ndefault\nclose 2\nclose 1\n")?
 }
 
 test "nested acquired holders close depth first on an error" {
-	dir := temporary("constructor-nested-") | expect_ok?
+	dir := expect_ok(temporary("constructor-nested-"))?
 	log := f"{dir.path()}/events"
-	void nested(log, 1) | expect_error?
+	void expect_error(nested(log, 1))?
 	expect_equal(
 		events(log),
 		"acquire 1\nacquire 2\nacquire 3\ncheck\nclose 3\nclose 2\nclose 1\n",
@@ -232,10 +230,10 @@ test "nested acquired holders close depth first on an error" {
 }
 
 test "moving a prior binding into a partial holder preserves one owner" {
-	dir := temporary("constructor-move-") | expect_ok?
+	dir := expect_ok(temporary("constructor-move-"))?
 	log := f"{dir.path()}/events"
 	work := promise(() => moved_binding(log, 2))
-	void work.wait() | expect_error?
+	void expect_error(work.wait())?
 	expect_equal(
 		events(log),
 		"acquire 0\nacquire 1\nacquire 2\ncheck\nclose 2\nclose 1\nclose 0\n",
@@ -243,9 +241,9 @@ test "moving a prior binding into a partial holder preserves one owner" {
 }
 
 test "pending constructor fields close before an older call temporary" {
-	dir := temporary("constructor-outer-temp-") | expect_ok?
+	dir := expect_ok(temporary("constructor-outer-temp-"))?
 	log := f"{dir.path()}/events"
-	void outer_temporary(log) | expect_error?
+	void expect_error(outer_temporary(log))?
 	expect_equal(
 		events(log),
 		"acquire 0\nacquire 1\nacquire 2\ncheck\nclose 2\nclose 1\nclose 0\n",
@@ -253,16 +251,16 @@ test "pending constructor fields close before an older call temporary" {
 }
 
 test "a temporary close failure faults and still closes other fields" {
-	dir := temporary("constructor-close-fault-") | expect_ok?
+	dir := expect_ok(temporary("constructor-close-fault-"))?
 	log := f"{dir.path()}/events"
 	work := promise(() => failing_cleanup(log))
-	cause := work.wait() | expect_error?
+	cause := expect_error(work.wait())?
 	expect_equal(cause.kind, "EIO")?
 	expect_equal(events(log), "acquire 1\nacquire 2\ncheck\nclose 2\nclose 1\n")?
 }
 
 test "cancelling a later field closes acquired fields once" {
-	dir := temporary("constructor-cancel-") | expect_ok?
+	dir := expect_ok(temporary("constructor-cancel-"))?
 
 	for attempt in 0..2 {
 		log := f"{dir.path()}/{attempt}"
@@ -271,7 +269,7 @@ test "cancelling a later field closes acquired fields once" {
 		wait_for_check(log)?
 		work.cancel()
 
-		cause := work.wait() | expect_error?
+		cause := expect_error(work.wait())?
 		expect_equal(cause.kind, "ECANCELED")?
 		expect_equal(events(log), "acquire 1\nacquire 2\ncheck\nclose 2\nclose 1\n")?
 	}

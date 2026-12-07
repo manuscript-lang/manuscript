@@ -448,20 +448,13 @@ fn dropped_promise(typed Typed, id UInt32, var findings List[LintFinding]) Void 
 		to := end_of(scan, value)
 		text := text_between(scan, from, to)
 		findings.append(
-			lint_fix(
-				"MSL115",
-				at,
-				message,
-				from,
-				to,
-				f"void {text} | .wait()",
-			)
+			lint_fix("MSL115", at, message, from, to, f"void {text}.wait()")
 		)
 		return
 	}
 
 	to := end_of(scan, value)
-	findings.append(lint_fix("MSL115", at, message, to, to, " | .wait()"))
+	findings.append(lint_fix("MSL115", at, message, to, to, ".wait()"))
 }
 
 // Every rule at node `id` and below.

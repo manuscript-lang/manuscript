@@ -80,7 +80,7 @@ fn drain(move source Source[Int]) Int! {
 
 fn stdlib_map(xs List[Int]) Int! {
 	var total = 0
-	for item in from_list(xs) | map(x => x + 1) {
+	for item in map(from_list(xs), x => x + 1) {
 		total += item
 	}
 	return ok(total)
@@ -88,19 +88,14 @@ fn stdlib_map(xs List[Int]) Int! {
 
 fn stdlib_map3(xs List[Int]) Int! {
 	var total = 0
-	for item in (
-		from_list(xs)
-		| map(x => x + 1)
-		| map(x => x * 3)
-		| map(x => x - 2)
-	) {
+	for item in (map(map(map(from_list(xs), x => x + 1), x => x * 3), x => x - 2)) {
 		total += item
 	}
 	return ok(total)
 }
 
 fn stdlib_collect(xs List[Int]) Int! {
-	all := collect(from_list(xs) | map(x => x + 1), null)?
+	all := collect(map(from_list(xs), x => x + 1), null)?
 	return ok(all.length())
 }
 
@@ -116,7 +111,7 @@ fn plain_filter(xs List[Int]) Int {
 
 fn stdlib_filter(xs List[Int]) Int! {
 	var total = 0
-	for item in from_list(xs) | filter(x => x % 2 == 0) {
+	for item in filter(from_list(xs), x => x % 2 == 0) {
 		total += item
 	}
 	return ok(total)
@@ -138,7 +133,7 @@ fn plain_take(xs List[Int], count Int) Int {
 
 fn stdlib_take(xs List[Int], count Int) Int! {
 	var total = 0
-	for item in from_list(xs) | take(count) {
+	for item in take(from_list(xs), count) {
 		total += item
 	}
 	return ok(total)
@@ -170,7 +165,7 @@ fn hand_lines(data Bytes) Int! {
 
 fn stdlib_lines(data Bytes) Int! {
 	var count = 0
-	for line in from_bytes(data.clone()) | lines {
+	for line in lines(from_bytes(data.clone())) {
 		count += line.length()
 	}
 	return ok(count)

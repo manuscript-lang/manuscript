@@ -14,18 +14,18 @@ fn view_of(path String) ReadStream[Bytes]! {
 }
 
 test "a file handle binding is closed when its scope ends" {
-	temporary := temporary("manuscript-owned-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-owned-"))?
 	path := f"{temporary.path()}/a.txt"
 	expect_true(write_file(path, "x", true).wait().is_ok())?
 
-	var view = view_of(path) | expect_ok?
+	var view = expect_ok(view_of(path))?
 	expect_true(view.next().is_ok())?
 }
 
 test "closing a file handle by hand is allowed once more at scope end" {
-	temporary := temporary("manuscript-owned-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-owned-"))?
 	path := f"{temporary.path()}/b.txt"
-	var file = open(path, OpenMode.Write, OpenOptions(permissions: 420)) | expect_ok?
+	var file = expect_ok(open(path, OpenMode.Write, OpenOptions(permissions: 420)))?
 	expect_true(file.write("hello").is_ok())?
 	file.close()?
 }

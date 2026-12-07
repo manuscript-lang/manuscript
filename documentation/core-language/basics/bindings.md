@@ -50,19 +50,6 @@ var remaining = count
 remaining -= 1
 ```
 
-## Destructuring
-
-Unpack positions or named fields:
-
-<!-- manuscript-example: {"mode":"fragment","context":"type Customer {\n    name String\n    email String\n}","given":["names List[String]","customer Customer"]} -->
-```manuscript
-[first_name, second_name] := names
-{name, email: customer_email} := customer
-print(f"{first_name} {second_name} {name} {customer_email}")
-```
-
-`[...]` binds positions; `{field: local}` renames a field. Field shorthand and nesting work; parenthesized positional bindings do not. See [destructuring bindings](../types/destructuring.md).
-
 ## Scope and shadowing
 
 - A local name cannot be declared twice in one scope, and a nested scope (a block, match arm, loop, or closure parameter) cannot reuse the name of an enclosing local or parameter: `ms check` rejects the shadowing binding. Rename one of them. A name starting with `_` is exempt.
@@ -83,7 +70,7 @@ fn example() Void {
 
 `+=`, `-=`, `*=`, `/=`, and `%=` update a `var` or field: `remaining -= 1` means `remaining = remaining - 1`. The right side is one operand (`total -= a - b` subtracts the difference), and `+=` also appends text. See the [statement grammar](grammar.md#statements-and-patterns).
 
-Only a simple name accepts a type annotation. Destructuring infers each local; elisions, rest/default patterns, destructuring assignment, and pattern annotations are rejected. See [type compatibility](../types/compatibility.md).
+Only a simple name accepts a type annotation; there are no destructuring patterns. See [type compatibility](../types/compatibility.md).
 
 ## Reassignment and references
 

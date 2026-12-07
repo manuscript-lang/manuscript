@@ -15,7 +15,6 @@ import (
 	BOP_MUL,
 	BOP_NE,
 	BOP_OR,
-	BOP_PIPE,
 	BOP_RANGE,
 	BOP_SUB,
 	NK_ASSIGN,
@@ -79,6 +78,7 @@ import (
 	CLOSURE_TYPED_MSG,
 	COMMA_STATEMENT_MSG,
 	COMPARE_CHAIN_MSG,
+	DESTRUCTURE_REMOVED_MSG,
 	EMPTY_BLOCK_MSG,
 	ENUM_BODY_MSG,
 	ENUM_DEFAULT_MSG,
@@ -96,6 +96,7 @@ import (
 	MATCH_GUARD_MSG,
 	NO_DEFAULT_MSG,
 	PATTERN_PIPE_MSG,
+	PIPE_REMOVED_MSG,
 	RANGE_CHAIN_MSG,
 	SLICE_MSG,
 	STANDALONE_MSG,
@@ -110,8 +111,7 @@ import (
 	foreign_decl_advice,
 	foreign_keyword_advice,
 	need_name_hint,
-	need_token_hint,
-	pipe_step_error from "./parse_diag.ms",
+	need_token_hint from "./parse_diag.ms",
 	parse_partial from "./partial.ms",
 	Diagnostic, Span from "./span.ms",
 	TK_AMP,
@@ -594,8 +594,8 @@ fn var Parser.recover_declaration(start Int) Void {
 	self.panicking = false
 }
 
-// Whether a token can begin the target of a binding: a name, `_`, or a destructuring
-// bracket.
+// Whether a token can begin the target of a binding: a name or `_`; a bracket is a
+// destructuring pattern, which the parser rejects.
 fn Parser.starts_binding_target(k UInt8) Bool {
 	return (
 		k == TK_IDENT
@@ -2145,163 +2145,6 @@ fn var Parser.parse_block_statements(start UInt32) UInt32 {
 	)
 }
 
-type DestructItem {
-	field_id, bind_id UInt32
-	index Int
-	is_list Bool
-	span Span
-	nested List[DestructItem] = []
-}
-
-fn var Parser.parse_destruct_pattern(open_k UInt8) List[DestructItem] {
-	close_k := if open_k == TK_LBRACKET {
-		TK_RBRACKET
-	} else if open_k == TK_LPAREN {
-		TK_RPAREN
-	} else {
-		TK_RBRACE
-	}
-	is_list := open_k == TK_LBRACKET or open_k == TK_LPAREN
-	self.pos += 1
-	self.skip_newlines()
-
-	var items = List[DestructItem]()
-	var idx = 0
-
-	while self.peek() != close_k and self.peek() != TK_EOF {
-		before := self.pos
-
-		if self.peek() == TK_ELLIPSIS {
-			self.pos += 1
-			if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
-				self.pos += 1
-			}
-		} else if (
-			self.peek() == TK_LBRACKET
-			or self.peek() == TK_LBRACE
-			or self.peek() == TK_LPAREN
-		) {
-			sp := self.cur_span()
-			nk := self.peek()
-			sub := self.parse_destruct_pattern(nk)
-			items.append(DestructItem(0, 0, idx, is_list, sp, nested: sub))
-		} else if self.peek() == TK_UNDERSCORE {
-			sp := self.cur_span()
-			self.pos += 1
-			if is_list {
-				items.append(DestructItem(0, 0, idx, true, sp))
-			}
-		} else if is_contextual_name(self.peek()) {
-			first_sp := self.cur_span()
-			first_id := self.intern_advance()
-
-			if not is_list and self.peek() == TK_COLON {
-				self.pos += 1
-
-				if self.peek() == TK_UNDERSCORE {
-					self.pos += 1
-				} else if is_contextual_name(self.peek()) {
-					bind_sp := self.cur_span()
-					bind_id := self.intern_advance()
-					items.append(DestructItem(first_id, bind_id, idx, false, bind_sp))
-				} else if (
-					self.peek() == TK_LBRACKET
-					or self.peek() == TK_LBRACE
-					or self.peek() == TK_LPAREN
-				) {
-					nk := self.peek()
-					sub := self.parse_destruct_pattern(nk)
-					items.append(
-						DestructItem(
-							first_id,
-							0,
-							idx,
-							false,
-							first_sp,
-							nested: sub,
-						)
-					)
-				}
-			} else {
-				items.append(DestructItem(first_id, first_id, idx, is_list, first_sp))
-			}
-		}
-
-		idx += 1
-		self.skip_newlines()
-
-		if self.peek() == TK_COMMA {
-			self.pos += 1
-			self.skip_newlines()
-		} else {
-			break
-		}
-
-		if self.pos == before { self.pos += 1 }
-	}
-
-	if self.peek() == close_k { self.pos += 1 }
-	return items
-}
-
-fn var Parser.emit_destruct_stmts(
-	tmp_id UInt32,
-	items List[DestructItem],
-	bind_tag UInt8,
-	move span Span,
-	use_item_span Bool = true,
-) List[UInt32] {
-	var stmts = List[UInt32]()
-
-	for item in items {
-		if item.bind_id == 0 and not item.is_list and item.nested.is_empty() { continue }
-
-		tmp_ref := self.ast.add_node(NK_IDENT, tmp_id, 0, span.clone())
-		var rhs UInt32 = AST_NONE
-
-		if item.is_list {
-			int_idx := self.ast.add_int(item.index)
-			idx_node := self.ast.add_node(NK_INT_LIT, int_idx, 0, span.clone())
-			rhs = self.ast.add_node(NK_INDEX, tmp_ref, idx_node, span.clone())
-		} else {
-			rhs = self.ast.add_node(NK_MEMBER, tmp_ref, item.field_id, span.clone())
-		}
-
-		bind_sp := if use_item_span { item.span.clone() } else { span.clone() }
-
-		if not item.nested.is_empty() {
-			sub_blk := self.desugar_destruct_block(item.nested, rhs, bind_tag, bind_sp)
-			stmts.append(sub_blk)
-			continue
-		}
-
-		bind_id := if item.bind_id == 0 {
-			self.ast.strings.intern("_")
-		} else {
-			item.bind_id
-		}
-		stmts.append(self.ast.add_node(bind_tag, bind_id, rhs, bind_sp))
-	}
-
-	return stmts
-}
-
-fn var Parser.desugar_destruct_block(
-	items List[DestructItem],
-	init UInt32,
-	bind_tag UInt8,
-	move span Span,
-) UInt32 {
-	tmp_id := self.ast.strings.intern(f"__ds_{self.ast.tags.length()}")
-	tmp_def := self.ast.add_node(NK_LET, tmp_id, init, span.clone())
-	var stmts = [tmp_def]
-	stmts.extend(self.emit_destruct_stmts(tmp_id, items, bind_tag, span.clone()))
-
-	ex := self.ast.extra.length().to_uint32() or 0
-	for s in stmts { _p := self.ast.push_extra(s) }
-	return self.ast.add_node(NK_BLOCK, ex, stmts.length().to_uint32() or 0, span)
-}
-
 // Reports what follows a statement on its line: a statement ends at the end of its
 // line, at a `}`, or after a block's closing brace.
 fn var Parser.end_statement() Void {
@@ -2374,24 +2217,12 @@ fn var Parser.parse_stmt() UInt32 {
 		)
 	}
 
-	if k == TK_LBRACKET or k == TK_LBRACE {
-		saved := self.pos
-		items := self.parse_destruct_pattern(k)
-
-		if self.peek() == TK_COLON_EQ or self.peek() == TK_EQ {
-			bind_tag := if self.peek() == TK_EQ { NK_ASSIGN } else { NK_LET }
-			self.pos += 1
-
-			init := self.parse_expr(1)
-			return self.desugar_destruct_block(
-				items,
-				init,
-				bind_tag,
-				Span(self.file, start, self.cur_span().end),
-			)
-		}
-
-		self.pos = saved
+	if (
+		(k == TK_LBRACKET or k == TK_LBRACE or k == TK_LPAREN)
+		and self.looks_like_pattern_bind()
+	) {
+		self.error(DESTRUCTURE_REMOVED_MSG)
+		return AST_NONE
 	}
 
 	if k == TK_VOID {
@@ -2427,7 +2258,7 @@ fn var Parser.parse_stmt() UInt32 {
 			or nk == TK_LBRACKET
 			or nk == TK_LBRACE
 		) {
-			msg := "'let' was removed; bind with 'x := value' (or 'x Type := value'), destructure with '[a, b] := value', and use 'var x = value' for a mutable binding"
+			msg := "'let' was removed; bind with 'x := value' (or 'x Type := value'), and use 'var x = value' for a mutable binding"
 
 			if nk == TK_IDENT and self.peek_at(2) == TK_EQ {
 				bname := self.tok_text(self.pos + 1)
@@ -2466,7 +2297,7 @@ fn var Parser.parse_stmt() UInt32 {
 	if k == TK_IDENT and self.peek_at(1) == TK_COMMA {
 		self.error_at(
 			self.cur_span(),
-			"a statement cannot start with a comma-separated list of names: write one binding per line ('a := f()'), or destructure one value with '[a, b] := value'",
+			"a statement cannot start with a comma-separated list of names: write one binding per line ('a := f()'), or bind one value and read its fields",
 		)
 		return AST_NONE
 	}
@@ -2529,15 +2360,8 @@ fn var Parser.parse_stmt() UInt32 {
 		}
 
 		if self.peek() == TK_LBRACKET or self.peek() == TK_LBRACE {
-			items := self.parse_destruct_pattern(self.peek())
-			_eq := self.expect(TK_EQ, "`=`")
-			init := self.parse_expr(1)
-			return self.desugar_destruct_block(
-				items,
-				init,
-				NK_VAR,
-				Span(self.file, start, self.cur_span().end),
-			)
+			self.error(DESTRUCTURE_REMOVED_MSG)
+			return AST_NONE
 		}
 
 		if not is_contextual_name(self.peek()) {
@@ -2622,24 +2446,17 @@ fn var Parser.parse_stmt() UInt32 {
 		}
 
 		var name_id UInt32 = 0
-		var for_items = List[DestructItem]()
-		var pat_start = start
-		var pat_end = start
 
 		if (
 			self.peek() == TK_LPAREN
 			or self.peek() == TK_LBRACKET
 			or self.peek() == TK_LBRACE
 		) {
-			pat_start = self.cur_span().start
-			for_items = self.parse_destruct_pattern(self.peek())
-			pat_end = if self.pos > 0 {
-				self.tok_span(self.pos - 1).end
-			} else {
-				pat_start
-			}
-			name_id = self.ast.strings.intern(f"__ds_{self.ast.tags.length()}")
-		} else if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
+			self.error(DESTRUCTURE_REMOVED_MSG)
+			return AST_NONE
+		}
+
+		if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
 			name_id = self.intern_advance()
 
 			if self.peek() == TK_COMMA {
@@ -2655,38 +2472,7 @@ fn var Parser.parse_stmt() UInt32 {
 		iter := self.parse_expr(1)
 		self.no_brace = prev_nb
 
-		var body = self.parse_block()
-
-		if (
-			not for_items.is_empty()
-			and body != AST_NONE
-			and self.ast.tag(body) == NK_BLOCK
-		) {
-			sp := Span(self.file, start, self.cur_span().end)
-			pat_span := Span(self.file, pat_start, pat_end)
-			var combined = self.emit_destruct_stmts(
-				name_id,
-				for_items,
-				NK_LET,
-				pat_span,
-				false,
-			)
-			bex := self.ast.lhs(body).to_int()
-			bcnt := self.ast.rhs(body).to_int()
-			for bi in 0..bcnt {
-				combined.append(self.ast.extra[bex + bi])
-			}
-
-			new_ex := self.ast.extra.length().to_uint32() or 0
-			for s in combined { _p := self.ast.push_extra(s) }
-			body = self.ast.add_node(
-				NK_BLOCK,
-				new_ex,
-				combined.length().to_uint32() or 0,
-				sp,
-			)
-		}
-
+		body := self.parse_block()
 		ex := self.ast.push_extra(iter)
 		_b := self.ast.push_extra(body)
 		return self.ast.add_node(
@@ -2744,49 +2530,6 @@ fn var Parser.parse_stmt() UInt32 {
 			NK_TYPED_BIND,
 			name_id,
 			ex,
-			Span(self.file, start, self.cur_span().end),
-		)
-	}
-
-	// Destructuring binding `(a, b) := expr` or `{a, b} := expr`
-	if (k == TK_LPAREN or k == TK_LBRACE) and self.looks_like_destruct_bind() {
-		close_tok := if k == TK_LPAREN { TK_RPAREN } else { TK_RBRACE }
-		self.pos += 1
-		self.skip_newlines()
-
-		while self.peek() != close_tok and self.peek() != TK_EOF {
-			before := self.pos
-
-			if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
-				self.pos += 1
-
-				if self.peek() == TK_COLON {
-					self.pos += 1
-					if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
-						self.pos += 1
-					}
-				}
-			}
-
-			self.skip_newlines()
-
-			if self.peek() == TK_COMMA {
-				self.pos += 1
-				self.skip_newlines()
-			} else {
-				break
-			}
-
-			if self.pos == before { self.pos += 1 }
-		}
-
-		_rc := self.expect(close_tok, if k == TK_LPAREN { "`)`" } else { "`}`" })
-		_ce := self.expect(TK_COLON_EQ, "`:=`")
-		init := self.parse_expr(1)
-		return self.ast.add_node(
-			NK_LET,
-			0,
-			init,
 			Span(self.file, start, self.cur_span().end),
 		)
 	}
@@ -2919,25 +2662,25 @@ fn Parser.looks_like_typed_bind() Bool {
 	return false
 }
 
-fn Parser.looks_like_destruct_bind() Bool {
-	close_tok := if self.peek() == TK_LPAREN { TK_RPAREN } else { TK_RBRACE }
-	var i = self.pos + 1
+// Whether the bracket at the cursor, closed, is followed by `:=` or `=`: a
+// destructuring pattern, which does not exist.
+fn Parser.looks_like_pattern_bind() Bool {
+	var i = self.pos
+	var depth = 0
 
 	while i < self.tokens.length() {
 		tk := self.tokens.kinds[i]
-		if tk == close_tok {
-			return (
-				i + 1 < self.tokens.length()
-				and self.tokens.kinds[i + 1] == TK_COLON_EQ
-			)
-		}
-		if (
-			not is_contextual_name(tk)
-			and tk != TK_UNDERSCORE
-			and tk != TK_COMMA
-			and tk != TK_COLON
-			and tk != TK_NEWLINE
-		) {
+
+		if tk == TK_LPAREN or tk == TK_LBRACKET or tk == TK_LBRACE {
+			depth += 1
+		} else if tk == TK_RPAREN or tk == TK_RBRACKET or tk == TK_RBRACE {
+			depth -= 1
+
+			if depth == 0 {
+				nxt := self.tokens.kinds[i + 1]
+				return nxt == TK_COLON_EQ or nxt == TK_EQ
+			}
+		} else if tk == TK_EOF {
 			return false
 		}
 
@@ -2974,7 +2717,6 @@ fn Parser.looks_like_lambda_parens() Bool {
 COMPARE_PREC := 4
 
 fn binop_prec(kind UInt8) Int {
-	if kind == TK_PIPE { return 1 }
 	if kind == TK_OR { return 2 }
 	if kind == TK_AND { return 3 }
 	if (
@@ -3005,7 +2747,6 @@ fn binop_code(kind UInt8) UInt32 {
 	if kind == TK_GT { return BOP_GT }
 	if kind == TK_GT_EQ { return BOP_GE }
 	if kind == TK_AND { return BOP_AND }
-	if kind == TK_PIPE { return BOP_PIPE }
 	if kind == TK_DOT_DOT { return BOP_RANGE }
 
 	return BOP_OR
@@ -3037,13 +2778,13 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 
 	while true {
 		// Allow continuation across newlines inside `(...)` or when the next line
-		// starts with `|` or `.`; a line that starts with `and` or `or` begins a new
+		// starts with `.`; a line that starts with `and` or `or` begins a new
 		// statement.
 		saved := self.pos
 
 		if self.peek() == TK_NEWLINE {
 			nxt := self.peek_non_nl()
-			if (self.paren_depth > 0 or nxt == TK_PIPE or nxt == TK_DOT) {
+			if (self.paren_depth > 0 or nxt == TK_DOT) {
 				self.skip_newlines()
 			}
 		}
@@ -3079,6 +2820,28 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 			return left
 		}
 
+		if k == TK_PIPE {
+			first_idx := self.pos
+
+			if (
+				self.peek_at(1) == TK_PIPE
+				and self.tokens.starts[
+					first_idx + 1
+				] == self.tokens.ends[first_idx]
+			) {
+				self.error_word_op(
+					first_idx,
+					first_idx + 1,
+					"'||' is not an operator; write 'or' for logical or",
+					"or",
+				)
+			} else {
+				self.error(PIPE_REMOVED_MSG)
+			}
+
+			return left
+		}
+
 		prec := binop_prec(k)
 
 		if prec < min_prec {
@@ -3098,25 +2861,8 @@ fn var Parser.parse_expr(min_prec Int) UInt32 {
 			return left
 		}
 
-		op_idx := self.pos
 		span := self.cur_span()
 		self.pos += 1
-
-		if k == TK_PIPE {
-			if self.peek() == TK_PIPE {
-				self.error_word_op(
-					op_idx,
-					self.pos,
-					"'||' is not an operator; write 'or' for logical or, and '|' only to start a pipe step",
-					"or",
-				)
-				return left
-			}
-
-			left = self.parse_pipe(left)
-			continue
-		}
-
 		if self.paren_depth > 0 { self.skip_newlines() }
 
 		right := self.parse_expr(prec + 1)
@@ -3171,118 +2917,6 @@ fn var Parser.parse_plain_argument() UInt32 {
 	}
 
 	return value
-}
-
-fn var Parser.parse_pipe(left UInt32) UInt32 {
-	if self.peek() == TK_DOT {
-		return self.parse_postfix(left)
-	}
-
-	if (
-		self.peek() == TK_IDENT
-		and self.peek_word() == "try"
-		and self.peek_at(1) != TK_LPAREN
-	) {
-		self.error(TRY_REMOVED)
-		return AST_NONE
-	}
-
-	step_start := self.cur_span().start
-	var callee = AST_NONE
-
-	if is_contextual_name(self.peek()) {
-		name_id := self.intern_advance()
-		callee = self.ast.add_node(
-			NK_IDENT,
-			name_id,
-			0,
-			Span(self.file, step_start, self.cur_span().end),
-		)
-	} else {
-		self.error(pipe_step_error(self.peek(), self.peek_word()))
-		return AST_NONE
-	}
-
-	while self.peek() == TK_DOT {
-		self.pos += 1
-
-		member_id := self.intern_advance()
-		callee = self.ast.add_node(
-			NK_MEMBER,
-			callee,
-			member_id,
-			Span(self.file, step_start, self.cur_span().end),
-		)
-	}
-
-	var args = [left]
-
-	if self.peek() == TK_LPAREN {
-		self.pos += 1
-		self.paren_depth += 1
-
-		prev_nb := self.no_brace
-		self.no_brace = false
-		self.skip_newlines()
-
-		while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
-			if is_contextual_name(self.peek()) and self.peek_at(1) == TK_COLON {
-				lbl_start := self.cur_span().start
-				lbl_id := self.intern_advance()
-				self.pos += 1
-
-				val_expr := self.parse_expr(1)
-				args.append(
-					self.ast.add_node(
-						NK_NAMED_ARG,
-						lbl_id,
-						val_expr,
-						Span(
-							self.file,
-							lbl_start,
-							self.cur_span().end,
-						),
-					)
-				)
-			} else {
-				args.append(self.parse_plain_argument())
-			}
-
-			self.skip_newlines()
-
-			if self.peek() == TK_COMMA {
-				self.pos += 1
-				self.skip_newlines()
-			} else {
-				break
-			}
-		}
-
-		self.no_brace = prev_nb
-		self.paren_depth -= 1
-
-		_rp := self.expect(TK_RPAREN, "`)`")
-	}
-
-	ex := self.ast.push_extra(args.length().to_uint32() or 0)
-	for arg in args {
-		_a := self.ast.push_extra(arg)
-	}
-
-	span := Span(self.file, step_start, self.cur_span().end)
-	var step = if self.ast.tag(callee) == NK_IDENT {
-		self.ast.add_node(NK_CALL, self.ast.lhs(callee), ex, span)
-	} else {
-		self.ast.add_node(NK_CALL_EXPR, callee, ex, span)
-	}
-
-	if self.peek() == TK_QUESTION {
-		q_span := self.cur_span()
-		self.pos += 1
-		step = self.ast.add_node(NK_TRY, step, 0, q_span)
-	}
-
-	return step
 }
 
 fn var Parser.parse_unary() UInt32 {
@@ -3876,7 +3510,6 @@ fn var Parser.parse_short_lambda() UInt32 {
 	var params = List[UInt32]()
 	var pvars = List[UInt32]()
 	var pstarts = List[UInt32]()
-	var destruct_prelude = List[UInt32]()
 	self.skip_newlines()
 
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
@@ -3890,21 +3523,8 @@ fn var Parser.parse_short_lambda() UInt32 {
 		}
 
 		if self.peek() == TK_LBRACKET or self.peek() == TK_LBRACE {
-			open_k := self.peek()
-			pstart := self.cur_span().start
-			items := self.parse_destruct_pattern(open_k)
-			tmp_id := self.ast.strings.intern(f"__lp_{self.ast.tags.length()}")
-			params.append(tmp_id)
-			pvars.append(is_var)
-			pstarts.append(pstart)
-			destruct_prelude.extend(
-				self.emit_destruct_stmts(
-					tmp_id,
-					items,
-					NK_LET,
-					Span(self.file, pstart, self.cur_span().end),
-				)
-			)
+			self.error(DESTRUCTURE_REMOVED_MSG)
+			return AST_NONE
 		} else if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
 			pstarts.append(self.cur_span().start)
 			params.append(self.intern_advance())
@@ -3946,27 +3566,6 @@ fn var Parser.parse_short_lambda() UInt32 {
 		self.parse_expr(1)
 	}
 	body = self.finish_lambda_body(body, start)
-
-	if not destruct_prelude.is_empty() {
-		bsp := self.ast.span(body).clone()
-		var stmts = destruct_prelude.clone()
-
-		if self.ast.tag(body) == NK_BLOCK {
-			bex := self.ast.lhs(body).to_int()
-			bcnt := self.ast.rhs(body).to_int()
-			for k in 0..bcnt {
-				stmts.append(self.ast.extra[bex + k])
-			}
-		} else {
-			stmts.append(self.ast.add_node(NK_RETURN, body, 0, bsp.clone()))
-		}
-
-		nbex := self.ast.extra.length().to_uint32() or 0
-		for st in stmts {
-			_p := self.ast.push_extra(st)
-		}
-		body = self.ast.add_node(NK_BLOCK, nbex, stmts.length().to_uint32() or 0, bsp)
-	}
 
 	ex := self.ast.push_extra(params.length().to_uint32() or 0)
 	for p in params {

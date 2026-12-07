@@ -36,7 +36,7 @@ fn follow(root, last String, move seen WriteStream[Int]) Void! {
 // refilled after `pending.pop()`, and unwinding dropped that copy too, so the watcher
 // (and its map of watch descriptors) was freed twice.
 test "cancelling a recursive watch after a burst of events releases the watcher once" {
-	temp := temporary("ms-watch-cancel-") | expect_ok?
+	temp := expect_ok(temporary("ms-watch-cancel-"))?
 	path := temp.path()
 	var ready = pipe[Int](4)
 	var reader = ready.reader()

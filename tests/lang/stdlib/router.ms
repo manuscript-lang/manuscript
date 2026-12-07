@@ -523,7 +523,7 @@ fn logged(path String) String {
 }
 
 test "access_log writes one record per request" {
-	dir := temporary("ms-router-log-") | expect_ok?
+	dir := expect_ok(temporary("ms-router-log-"))?
 	lines := f"{dir.path()}/lines"
 	logger := create(Sink(path: lines.clone()), LoggerOptions(timestamp: false))?
 	var r = Router()
@@ -545,7 +545,7 @@ fn no_content(var exchange HttpExchange, params RouteParams) Void! {
 }
 
 test "access_log counts only the body bytes that are sent" {
-	dir := temporary("ms-router-log-head-") | expect_ok?
+	dir := expect_ok(temporary("ms-router-log-head-"))?
 	lines := f"{dir.path()}/lines"
 	logger := create(Sink(path: lines.clone()), LoggerOptions(timestamp: false))?
 	var r = Router()

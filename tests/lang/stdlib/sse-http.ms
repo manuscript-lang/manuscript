@@ -32,9 +32,8 @@ test "HTTP response bodies decode as SSE and close with the reader" {
 		f"http://{server.address()}/",
 		headers(),
 	)?
-	{metadata: head, body: payload} := response
-	status := head.status
-	var events = sse_events(payload)
+	status := response.metadata.status
+	var events = sse_events(response.body)
 	first := (events.next()?) or panic("called get() on null")
 	second := (events.next()?) or panic("called get() on null")
 	if first.event != "greet" or first.data != "h\u{e9}!" {

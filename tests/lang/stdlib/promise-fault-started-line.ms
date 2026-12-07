@@ -27,7 +27,7 @@ fn started_by(reason Error) String {
 }
 
 test "a fault in a promise names the one line that started it" {
-	reason := middle(3) | expect_error?
+	reason := expect_error(middle(3))?
 	expect_equal(reason.kind, "EIO")?
 	expect_equal(started_by(reason), "at promise-fault-started-line.ms:14 in inner")?
 }
@@ -43,7 +43,7 @@ fn outer(n Int) Int! {
 }
 
 test "a helper that forwards its site names its own caller" {
-	reason := outer(3) | expect_error?
+	reason := expect_error(outer(3))?
 	expect_equal(started_by(reason), "at promise-fault-started-line.ms:36 in outer")?
 }
 
@@ -57,7 +57,7 @@ fn mapped() List[Int]! {
 }
 
 test "map_concurrent names the line that called it" {
-	reason := mapped() | expect_error?
+	reason := expect_error(mapped())?
 	expect_equal(started_by(reason), "at promise-fault-started-line.ms:47 in mapped")?
 }
 // expect-exit: 1

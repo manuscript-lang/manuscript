@@ -35,16 +35,16 @@ fn sample() MemoryTree {
 
 test "memory tree lists and reads" {
 	tree := sample()
-	top := tree.children("", null) | expect_ok?
+	top := expect_ok(tree.children("", null))?
 	if top.map(e => e.name.clone()) != ["docs", "empty", "main.ms"] {
 		return panic("top")
 	}
 	if not top[0].directory { return panic("docs is a directory") }
 	if top[2].directory { return panic("main.ms is a file") }
-	if ((tree.read("docs/./api/../guide.md", null) | expect_ok?) != "guide".to_bytes()) {
+	if ((expect_ok(tree.read("docs/./api/../guide.md", null))?) != "guide".to_bytes()) {
 		return panic("clean path")
 	}
-	if (total_size(tree, ["main.ms", "docs/guide.md"]) | expect_ok?) != 9 {
+	if (expect_ok(total_size(tree, ["main.ms", "docs/guide.md"]))?) != 9 {
 		return panic("generic over FileTree")
 	}
 }
@@ -100,12 +100,12 @@ test "memory tree reports precise errors" {
 	) { return panic("recursive remove") }
 
 	tree.remove("empty")?
-	if paths(walk(tree) | expect_ok?) != ["main.ms"] { return panic("after removals") }
+	if paths(expect_ok(walk(tree))?) != ["main.ms"] { return panic("after removals") }
 }
 
 test "walk is depth first and sorted" {
 	tree := sample()
-	found := walk(tree) | expect_ok?
+	found := expect_ok(walk(tree))?
 	if (
 		paths(found) != [
 			"docs/", "docs/api/", "docs/api/index.md", "docs/guide.md", "empty/",
@@ -113,7 +113,7 @@ test "walk is depth first and sorted" {
 		]
 	) { return panic("order") }
 
-	docs := walk(tree, "docs") | expect_ok?
+	docs := expect_ok(walk(tree, "docs"))?
 	if paths(docs) != ["api/", "api/index.md", "guide.md"] { return panic("sub root") }
 	if (
 		walk(tree, max_entries: 2).err() != Error(
@@ -124,16 +124,16 @@ test "walk is depth first and sorted" {
 }
 
 test "host tree walks the same way" {
-	dir := temporary("manuscript-tree-") | expect_ok?
-	create_directory(f"{dir.path()}/b", true) | expect_ok?
-	write_file(path: f"{dir.path()}/b/two.txt", data: "22").wait() | expect_ok?
-	write_file(path: f"{dir.path()}/one.txt", data: "1").wait() | expect_ok?
+	dir := expect_ok(temporary("manuscript-tree-"))?
+	expect_ok(create_directory(f"{dir.path()}/b", true))?
+	expect_ok(write_file(path: f"{dir.path()}/b/two.txt", data: "22").wait())?
+	expect_ok(write_file(path: f"{dir.path()}/one.txt", data: "1").wait())?
 
 	tree := host_tree(dir.path())
-	if paths(walk(tree) | expect_ok?) != ["b/", "b/two.txt", "one.txt"] {
+	if paths(expect_ok(walk(tree))?) != ["b/", "b/two.txt", "one.txt"] {
 		return panic("host walk")
 	}
-	if (tree.read("b/two.txt", null) | expect_ok?) != "22".to_bytes() {
+	if (expect_ok(tree.read("b/two.txt", null))?) != "22".to_bytes() {
 		return panic("host read")
 	}
 	if (
@@ -145,16 +145,16 @@ test "host tree walks the same way" {
 }
 
 test "host tree follows links inside the root and refuses links that leave it" {
-	base := temporary("manuscript-tree-links-") | expect_ok?
-	create_directory(f"{base.path()}/root/in", true) | expect_ok?
-	create_directory(f"{base.path()}/outside", true) | expect_ok?
-	write_file(path: f"{base.path()}/root/in/a.txt", data: "a").wait() | expect_ok?
-	write_file(path: f"{base.path()}/outside/s.txt", data: "s").wait() | expect_ok?
-	create_symlink(f"{base.path()}/root/inner", f"{base.path()}/root/in") | expect_ok?
-	create_symlink(f"{base.path()}/root/out", f"{base.path()}/outside") | expect_ok?
+	base := expect_ok(temporary("manuscript-tree-links-"))?
+	expect_ok(create_directory(f"{base.path()}/root/in", true))?
+	expect_ok(create_directory(f"{base.path()}/outside", true))?
+	expect_ok(write_file(path: f"{base.path()}/root/in/a.txt", data: "a").wait())?
+	expect_ok(write_file(path: f"{base.path()}/outside/s.txt", data: "s").wait())?
+	expect_ok(create_symlink(f"{base.path()}/root/inner", f"{base.path()}/root/in"))?
+	expect_ok(create_symlink(f"{base.path()}/root/out", f"{base.path()}/outside"))?
 
 	tree := host_tree(f"{base.path()}/root")
-	if (tree.read("inner/a.txt", null) | expect_ok?) != "a".to_bytes() {
+	if (expect_ok(tree.read("inner/a.txt", null))?) != "a".to_bytes() {
 		return panic("inner link")
 	}
 

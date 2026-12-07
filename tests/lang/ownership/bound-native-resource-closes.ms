@@ -32,7 +32,7 @@ fn call_twice(log String) Void! {
 }
 
 test "a bound native method owns its temporary receiver and closes it once" {
-	tmp := temporary("bound-native-close-") | expect_ok?
+	tmp := expect_ok(temporary("bound-native-close-"))?
 	log := f"{tmp.path()}/log"
 	call_twice(log.clone())?
 	expect_equal(events(log), "1,")?
@@ -45,7 +45,7 @@ fn named(log String) Void! {
 }
 
 test "a bound native method over a named receiver closes it once, not twice" {
-	tmp := temporary("bound-native-named-") | expect_ok?
+	tmp := expect_ok(temporary("bound-native-named-"))?
 	log := f"{tmp.path()}/log"
 	named(log.clone())?
 	expect_equal(events(log), "2,")?

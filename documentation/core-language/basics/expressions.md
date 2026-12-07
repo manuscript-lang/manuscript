@@ -5,7 +5,7 @@ weight = 5
 
 # Expressions and operators
 
-Expressions combine values into a result. Parentheses make grouping explicit, and pipe flows let a sequence of transformations read from top to bottom. The tables below give precedence and accepted operand types.
+Expressions combine values into a result. Parentheses make grouping explicit. The tables below give precedence and accepted operand types.
 
 ## Precedence and grammar
 
@@ -23,12 +23,9 @@ Rows are ordered from highest to lowest precedence.
 | `and` | Left to right, short circuit |
 | `or` | Left to right, short circuit |
 | `if c { a } else { b }` | A primary expression; its branches are full expressions; `else if` chains |
-| Pipe `\|` | Left to right; lowest precedence, see [pipe flows](#pipe-flows) |
 
 ```ebnf
-Expression    = Pipe ;
-Pipe          = OrExpression, { "|", PipeStep } ;
-PipeStep      = ( Name, { ".", Name }, [ CallArguments ] [ "?" ] | Postfix-from-dot ) ;
+Expression    = OrExpression ;
 OrExpression  = AndExpression, { "or", AndExpression } ;
 AndExpression = NotExpression, { "and", NotExpression } ;
 NotExpression = "not", NotExpression | Comparison ;
@@ -53,60 +50,11 @@ MatchExpression = "match", Expression, ":", NEWLINE, INDENT,
                   MatchArm, { MatchArm }, DEDENT ;
 ```
 
-`Postfix-from-dot` in `PipeStep` is a chain starting with `.`, such as `.trim()` or `.items[0].name`.
-
 - `a < b == c`, `a == b == c`, and `a < b < c` are syntax errors; `(a < b) == flag` is ordinary Bool equality.
 - `not a == b` means `not (a == b)`.
 - `read()? + 1` means `(read()?) + 1`; write `(expression)?` to propagate a larger expression.
 - Brackets after a generic declaration supply types (`identity[Int]`, `Box[String]`); after a list value they look up: `values[index]` returns a `T`, accepts negative indexes, and faults when the index is out of range. `values[index] = x` and `values[index] += x` are the `set` mutator (`values.set(index, x)`); the receiver must be a `var`. Slicing is unsupported.
 - Calls take positional arguments and optional labels ([call rules](../functions/declarations-and-calls.md#argument-names)). Single-payload constructors may omit the label: `Box(3)`, `ok(3)`. An interface is never constructed; see [interface conversion](../types/contracts.md#interface-conversion).
-
-## Pipe flows
-
-`lhs | step` passes `lhs` to the step. The parser rewrites each step into the ordinary call it names.
-
-| Step | Means |
-| --- | --- |
-| `x \| f` | `f(x)` |
-| `x \| f(a: 1)` | `f(x, a: 1)`: `x` becomes the first positional argument |
-| `x \| m.f(2)` | `m.f(x, 2)` |
-| `x \| .m(2)` | `x.m(2)`: a method, field, or index chain on the value |
-| `x \| f?` | `f(x)?`: propagate the step's error |
-| `x \| .m()?` | `x.m()?` |
-
-Save as `port.ms` and run `ms run port.ms`:
-
-<!-- manuscript-example: {"mode":"run","stdout":"8080\n"} -->
-```manuscript
-fn port_number(text String) Int! {
-    port := (
-        text.trim()
-        | .parse_int()
-        | ok_or(Error("expected a port number"))?
-    )
-    return ok(port)
-}
-
-fn main() Int {
-    if port := port_number(" 8080 ") {
-        print(port)
-        return 0
-    }
-
-    return 1
-}
-```
-
-```text
-8080
-```
-
-- `|` has the lowest precedence: `a + b | f` is `f(a + b)`. Parenthesize a pipe used as an operand: `(x | f) == y`. A `?` binds only the expression before it: `read(path: path)? | f`.
-- A step is a name or member path, optionally with one argument list, or a `.` chain. Literals, function expressions, and calls inside the path are not steps; bind the function to a name first.
-- `x | f(...)` always inserts `x` as the first positional argument; it cannot apply a function that `f(...)` returns.
-- A trailing `?` on a step unwraps its result under the [propagation rules](../errors/propagation.md). Without `?`, a Result passes through unchanged. A flow may have several `?` steps.
-- `.member`, call, or index directly after a step applies to its result: `x | f(a: 1).size()` is `f(x, a: 1).size()`. A `.member` on the next line is not part of the step: use `x | .size()?` to propagate `x.size()`.
-- A line starting with `|` or `.` continues the statement; `ms fmt` indents it one level past the statement's first line.
 
 ## Operand and result types
 

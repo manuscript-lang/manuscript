@@ -13,7 +13,7 @@ test "same display names keep nested resource cleanup" {
 
 	seen := read_file(path.clone(), null).wait()?
 	_cleaned := remove(path, false)
-	seen.length() | expect_equal(1)?
+	expect_equal(seen.length(), 1)?
 }
 
 fn expect_closed(path String) Void! {

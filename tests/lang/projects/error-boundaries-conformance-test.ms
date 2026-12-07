@@ -17,9 +17,9 @@ test "Error boundaries convert a domain value into each module's own Error" {
 	var original = DomainFailure(7)
 	first := first_error(original)
 	second := second_error(original)
-	(first.message != "first 7" or second.message != "second 7") | expect_false?
-	first_generic(original).message | expect_equal("first 7")?
-	first_box(original.clone()).message | expect_equal("box: first 7")?
+	expect_false(first.message != "first 7" or second.message != "second 7")?
+	expect_equal(first_generic(original).message, "first 7")?
+	expect_equal(first_box(original.clone()).message, "box: first 7")?
 	original.code = 8
 
 	results := [

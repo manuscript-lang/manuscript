@@ -34,14 +34,16 @@ fn slow_route(request HttpRequest) HttpResponse {
 
 test "serve ends a connection that trickles its request head" {
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: buffered(ok_route),
-			options: HttpServerOptions(timeout: 400.milliseconds()),
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: buffered(ok_route),
+				options: HttpServerOptions(timeout: 400.milliseconds()),
+			)
+		)?
 	)
-	var client = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
-	send(client, "GET / HTTP/1.1\r\nHost: t\r\nX-Slow: ") | expect_ok?
+	var client = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
+	expect_ok(send(client, "GET / HTTP/1.1\r\nHost: t\r\nX-Slow: "))?
 
 	// One byte every 100 ms never completes the head; the budget still runs out.
 	var sent = 0
@@ -69,14 +71,16 @@ test "serve ends a connection that trickles its request head" {
 
 test "close cancels a handler that outlives the grace period" {
 	var server = (
-		serve(
-			address: "127.0.0.1:0",
-			handler: buffered(slow_route),
-			options: HttpServerOptions(grace: 200.milliseconds()),
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: buffered(slow_route),
+				options: HttpServerOptions(grace: 200.milliseconds()),
+			)
+		)?
 	)
-	var client = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
-	send(client, "GET / HTTP/1.1\r\nHost: t\r\n\r\n") | expect_ok?
+	var client = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
+	expect_ok(send(client, "GET / HTTP/1.1\r\nHost: t\r\n\r\n"))?
 	void sleep(100.milliseconds()).wait()
 	server.close()?
 
@@ -92,22 +96,26 @@ test "close cancels a handler that outlives the grace period" {
 
 test "close cancels a handler parked on a request body and releases its stream" {
 	var server = (
-		serve(
-			address: "127.0.0.1:0",
-			handler: buffered(ok_route),
-			options: HttpServerOptions(grace: 0.seconds()),
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: buffered(ok_route),
+				options: HttpServerOptions(grace: 0.seconds()),
+			)
+		)?
 	)
-	var client = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
+	var client = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
 
 	// The head promises a body that never comes, so the handler parks reading it.
 	// Cancelling it must free the stream (`make leak-check` counts a leaked stream as a
 	// live block).
 	(
-		send(
-			client,
-			"POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 100\r\n\r\nab",
-		) | expect_ok?
+		expect_ok(
+			send(
+				client,
+				"POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 100\r\n\r\nab",
+			)
+		)?
 	)
 	void sleep(100.milliseconds()).wait()
 	server.close()?
@@ -121,7 +129,7 @@ test "close cancels a handler parked on a request body and releases its stream" 
 }
 
 fn expect_file_reply(var conn Connection) Void! {
-	reply := recv(conn, 10.seconds()) | expect_ok?
+	reply := expect_ok(recv(conn, 10.seconds()))?
 	text := (reply or Bytes([])).decode_utf8() or ""
 	if not text.starts_with(
 		"HTTP/1.1 200"
@@ -129,7 +137,7 @@ fn expect_file_reply(var conn Connection) Void! {
 }
 
 test "serve answers requests while handlers read and write files" {
-	var dir = temporary("ms-http-io") | expect_ok?
+	var dir = expect_ok(temporary("ms-http-io"))?
 	root := dir.path()
 	payload := ("0123456789abcdef".repeat(262144)).to_bytes()
 
@@ -144,21 +152,11 @@ test "serve answers requests while handlers read and write files" {
 		return HttpResponse(200, f"{read.get().length()}".to_bytes())
 	}
 
-	var server = serve(address: "127.0.0.1:0", handler: buffered(io_route)) | expect_ok?
-	var a = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
-	var b = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
-	(
-		send(
-			a,
-			"GET /io?1 HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
-		) | expect_ok?
-	)
-	(
-		send(
-			b,
-			"GET /io?2 HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
-		) | expect_ok?
-	)
+	var server = expect_ok(serve(address: "127.0.0.1:0", handler: buffered(io_route)))?
+	var a = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
+	var b = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
+	(expect_ok(send(a, "GET /io?1 HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n"))?)
+	(expect_ok(send(b, "GET /io?2 HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n"))?)
 	expect_file_reply(a)?
 	expect_file_reply(b)?
 	server.close()?
@@ -171,21 +169,25 @@ fn oversized(var exchange HttpExchange) Void! {
 
 test "serve answers 500 when a whole response exceeds max_response_bytes" {
 	server := (
-		serve(
-			address: "127.0.0.1:0",
-			handler: oversized,
-			options: HttpServerOptions(max_response_bytes: 100),
-		) | expect_ok?
+		expect_ok(
+			serve(
+				address: "127.0.0.1:0",
+				handler: oversized,
+				options: HttpServerOptions(max_response_bytes: 100),
+			)
+		)?
 	)
-	var client = connect(server.address(), timeout: 2.seconds()).wait() | expect_ok?
+	var client = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
 	(
-		send(
-			client,
-			"GET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
-		) | expect_ok?
+		expect_ok(
+			send(
+				client,
+				"GET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
+			)
+		)?
 	)
 
-	reply_bytes := recv(client, 3.seconds()) | expect_ok?
+	reply_bytes := expect_ok(recv(client, 3.seconds()))?
 	head := (reply_bytes or Bytes([])).decode_utf8() or ""
 	if not head.starts_with(
 		"HTTP/1.1 500"
@@ -193,19 +195,19 @@ test "serve answers 500 when a whole response exceeds max_response_bytes" {
 }
 
 fn raw_status(address, request String) String! {
-	var client = connect(address, timeout: 2.seconds()).wait() | expect_ok?
-	send(client, request) | expect_ok?
+	var client = expect_ok(connect(address, timeout: 2.seconds()).wait())?
+	expect_ok(send(client, request))?
 
-	reply := recv(client, 2.seconds()) | expect_ok?
+	reply := expect_ok(recv(client, 2.seconds()))?
 	text := (reply or Bytes([])).decode_utf8() or ""
 	return ok(text.split("\r\n")[0].clone())
 }
 
 test "asterisk-form target is accepted only for OPTIONS" {
-	server := serve(address: "127.0.0.1:0", handler: buffered(ok_route)) | expect_ok?
+	server := expect_ok(serve(address: "127.0.0.1:0", handler: buffered(ok_route)))?
 	tail := "HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n"
-	get := raw_status(server.address(), f"GET * {tail}") | expect_ok?
-	options := raw_status(server.address(), f"OPTIONS * {tail}") | expect_ok?
+	get := expect_ok(raw_status(server.address(), f"GET * {tail}"))?
+	options := expect_ok(raw_status(server.address(), f"OPTIONS * {tail}"))?
 	if get != "HTTP/1.1 400 Bad Request" { return error(Error(f"GET * answered: {get}")) }
 	if options != "HTTP/1.1 200 OK" {
 		return error(Error(f"OPTIONS * answered: {options}"))
@@ -213,9 +215,9 @@ test "asterisk-form target is accepted only for OPTIONS" {
 }
 
 test "chunked body rejects bare CR in chunk size line" {
-	server := serve(address: "127.0.0.1:0", handler: buffered(ok_route)) | expect_ok?
+	server := expect_ok(serve(address: "127.0.0.1:0", handler: buffered(ok_route)))?
 	req := "POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n5;a\rb\r\nhello\r\n0\r\n\r\n"
-	status := raw_status(server.address(), req) | expect_ok?
+	status := expect_ok(raw_status(server.address(), req))?
 	if status != "HTTP/1.1 400 Bad Request" {
 		return error(Error(f"bare CR in chunk size line answered: {status}"))
 	}
@@ -226,6 +228,7 @@ fn churn_clients() Int! {
 		var client = http_client()?
 		client.close()?
 	}
+
 	return ok(16)
 }
 
@@ -242,7 +245,8 @@ test "concurrent http_client sweeps do not deadlock on one scheduler thread" {
 			)
 		)
 	}
-	counts := wait_all(tasks) | expect_ok?
+
+	counts := expect_ok(wait_all(tasks))?
 	if counts.length() != 4 {
 		return error(Error(f"expected 4 client churn tasks, got {counts.length()}"))
 	}

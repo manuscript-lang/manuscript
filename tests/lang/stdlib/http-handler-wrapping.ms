@@ -29,7 +29,7 @@ fn routed() fn(var HttpExchange) Void! {
 }
 
 fn get(url String) String! {
-	response := request(method: HttpMethod.Get, url: url) | expect_ok?
+	response := expect_ok(request(method: HttpMethod.Get, url: url))?
 	text := response.body.decode_utf8()
 	if text != null { return ok(text) }
 
@@ -37,7 +37,7 @@ fn get(url String) String! {
 }
 
 test "a handler can wrap a buffered handler it captured" {
-	server := serve(address: "127.0.0.1:0", handler: routed()) | expect_ok?
+	server := expect_ok(serve(address: "127.0.0.1:0", handler: routed()))?
 	base := f"http://{server.address()}"
 	own := get(f"{base}/health")?
 	if own != "ok" { return error(Error(f"own route: {own}")) }

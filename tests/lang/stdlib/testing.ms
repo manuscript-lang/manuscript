@@ -20,38 +20,38 @@ fn identity[T](hold value T) &T {
 }
 
 test "testing assertions" {
-	true | expect_true?
-	false | expect_false?
-	identity(3) | expect_equal(3)?
-	"hello" | expect_equal("hello")?
-	[1, 2] | expect_equal([1, 2])?
-	1 | expect_not_equal(2)?
+	expect_true(true)?
+	expect_false(false)?
+	expect_equal(identity(3), 3)?
+	expect_equal("hello", "hello")?
+	expect_equal([1, 2], [1, 2])?
+	expect_not_equal(1, 2)?
 	expect_close(1.01, 1.0, 0.02)?
-	"Manuscript" | expect_contains("script")?
+	expect_contains("Manuscript", "script")?
 
 	present Int? := 7
 	absent Int? := null
-	((present | expect_value?)) | expect_equal(7)?
-	absent | expect_null?
+	expect_equal((expect_value(present)?), 7)?
+	expect_null(absent)?
 
 	success Int! := ok(9)
 	failure Int! := error(Error("bad"))
-	((success.clone() | expect_ok?)) | expect_equal(9)?
-	((failure | expect_error?)) | expect_equal(Error("bad"))?
+	expect_equal((expect_ok(success.clone())?), 9)?
+	expect_equal((expect_error(failure)?), Error("bad"))?
 
 	mismatch := expect_equal(1, 2)
-	mismatch_cause := (mismatch | expect_error?)
-	mismatch_cause.message | expect_contains("expected 2, got 1")?
+	mismatch_cause := (expect_error(mismatch)?)
+	expect_contains(mismatch_cause.message, "expected 2, got 1")?
 
 	quiet := expect_fault(() => void)
-	quiet_cause := (quiet | expect_error?)
-	quiet_cause.message | expect_contains("returned normally")?
+	quiet_cause := (expect_error(quiet)?)
+	expect_contains(quiet_cause.message, "returned normally")?
 }
 
 test "failure helpers return errors" {
 	failed := fail("custom failure")
-	failed_cause := (failed | expect_error?)
-	failed_cause.message | expect_contains("custom failure")?
+	failed_cause := (expect_error(failed)?)
+	expect_contains(failed_cause.message, "custom failure")?
 }
 
 type Key {
@@ -64,8 +64,8 @@ fn Key.equals(other Key) Bool {
 }
 
 test "assertions preserve domain equality" {
-	Key(id: 1, label: "first") | expect_equal(Key(id: 1, label: "second"))?
-	Key(id: 1, label: "first") | expect_not_equal(Key(id: 2, label: "first"))?
+	expect_equal(Key(id: 1, label: "first"), Key(id: 1, label: "second"))?
+	expect_not_equal(Key(id: 1, label: "first"), Key(id: 2, label: "first"))?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

@@ -34,7 +34,7 @@ test "URL query retains duplicate keys empty values and spaces" {
 }
 
 test "URL query skips empty segments" {
-	expect_equal((parse_query("&a=1&&b=2&")? | format_query), "a=1&b=2")?
+	expect_equal((format_query(parse_query("&a=1&&b=2&")?)), "a=1&b=2")?
 	expect_false(not (parse_query("&&")?).is_empty())?
 
 	bounded := parse_query("a=1&&b=2", 2)?

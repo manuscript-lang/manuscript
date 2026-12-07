@@ -8,7 +8,7 @@ fn identity[T](hold value T) &T {
 }
 
 fn probe() Void! {
-	first := fn() Int!Error {
+	first := fn() Int! {
 		return ok(3)
 	}
 	second := () => {
@@ -16,7 +16,7 @@ fn probe() Void! {
 	}
 	number := identity(first)()
 	flag := second()
-	(flag) | expect_true?
+	expect_true(flag)?
 
 	match number {
 		ok(value) => {
@@ -43,7 +43,7 @@ type Code {
 	number Int
 }
 
-fn describe(outcome Int!Code) Int!Error {
+fn describe(outcome Int!Code) Int! {
 	match outcome {
 		ok(value) => {
 			return ok(value)
@@ -56,12 +56,12 @@ fn describe(outcome Int!Code) Int!Error {
 
 test "explicit error conversion" {
 	failed Int!Code := error(Code(7))
-	expected Int!Error := error(Error("Error 7"))
-	describe(outcome: failed) | expect_equal(expected)?
+	expected Int! := error(Error("Error 7"))
+	expect_equal(describe(outcome: failed), expected)?
 
 	succeeded Int!Code := ok(3)
-	unchanged Int!Error := ok(3)
-	describe(outcome: succeeded) | expect_equal(unchanged)?
+	unchanged Int! := ok(3)
+	expect_equal(describe(outcome: succeeded), unchanged)?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0

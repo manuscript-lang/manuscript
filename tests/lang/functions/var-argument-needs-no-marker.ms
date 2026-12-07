@@ -24,7 +24,7 @@ test "var parameters take plain arguments" {
 
 	var bag = Bag(items: [])
 	push_one(bag.items)
-	(values.length() + bag.items.length()) | expect_equal(3)?
+	expect_equal(values.length() + bag.items.length(), 3)?
 }
 // expect-exit: 0
 // expect-tests: passed=1 failed=0

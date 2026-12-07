@@ -14,14 +14,14 @@ fn open_one(net Network) String! {
 }
 
 test "a network used in a promise on another thread keeps working" {
-	net := with_resolver("127.0.0.1:53") | expect_ok?
+	net := expect_ok(with_resolver("127.0.0.1:53"))?
 	p := promise(() => open_one(net))
 	var n = 0
 	for i in 0..1500000000 {
 		n += i % 7
 	}
 
-	address := p.wait() | expect_ok?
+	address := expect_ok(p.wait())?
 	void expect_true(n > 0)?
 	return expect_contains(address, "127.0.0.1:")
 }

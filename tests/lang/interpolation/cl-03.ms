@@ -17,7 +17,8 @@ type Customer {
 }
 
 fn customer_name(customer Customer) String {
-	{id: {value}, name: display_name} := customer
+	value := customer.id.value
+	display_name := customer.name
 	return f"{value}: {display_name}"
 }
 

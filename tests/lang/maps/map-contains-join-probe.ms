@@ -3,8 +3,7 @@
 import expect_equal from "@std/test/test.ms"
 
 type Stat {
-	count Int
-	sum Int
+	count, sum Int
 }
 
 fn name_of(i Int) String {
@@ -29,9 +28,9 @@ test "a probe after a contains-guarded insert reads the entry of either path" {
 		sum += e.value.sum
 	}
 
-	stats.length() | expect_equal(300)?
-	count | expect_equal(3000)?
-	sum | expect_equal(4498500)?
+	expect_equal(stats.length(), 300)?
+	expect_equal(count, 3000)?
+	expect_equal(sum, 4498500)?
 }
 
 test "a growing insert on the absent path does not leave a stale entry" {
@@ -45,8 +44,8 @@ test "a growing insert on the absent path does not leave a stale entry" {
 
 	var total = 0
 	for e in m.entries() { total += e.value.count }
-	total | expect_equal(2000)?
-	m.length() | expect_equal(1500)?
+	expect_equal(total, 2000)?
+	expect_equal(m.length(), 1500)?
 }
 
 test "a key that is present on one path and inserted on the other is found" {
@@ -58,9 +57,9 @@ test "a key that is present on one path and inserted on the other is found" {
 		m[k] += 10
 	}
 
-	m["a"] | expect_equal(21)?
-	m["b"] | expect_equal(20)?
-	m["c"] | expect_equal(10)?
+	expect_equal(m["a"], 21)?
+	expect_equal(m["b"], 20)?
+	expect_equal(m["c"], 10)?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

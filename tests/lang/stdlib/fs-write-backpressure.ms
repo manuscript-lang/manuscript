@@ -12,19 +12,19 @@ fn write_one(move path String, move data Bytes) fn() Void! {
 }
 
 test "more large writes than pool slots all complete" {
-	dir := temporary("manuscript-backpressure-") | expect_ok?
+	dir := expect_ok(temporary("manuscript-backpressure-"))?
 	data := ("x".repeat(256 * 1024)).to_bytes()
 	var writers List[Promise[Void]] = []
 	for index in 0..24 {
 		writers.append(promise(write_one(f"{dir.path()}/f{index}", data.clone())))
 	}
 
-	done := wait_all(writers) | expect_ok?
-	done.length() | expect_equal(24)?
+	done := expect_ok(wait_all(writers))?
+	expect_equal(done.length(), 24)?
 
 	for index in 0..24 {
-		back := read_file(f"{dir.path()}/f{index}").wait() | expect_ok?
-		back.length() | expect_equal(256 * 1024)?
+		back := expect_ok(read_file(f"{dir.path()}/f{index}").wait())?
+		expect_equal(back.length(), 256 * 1024)?
 	}
 }
 // expect-exit: 0

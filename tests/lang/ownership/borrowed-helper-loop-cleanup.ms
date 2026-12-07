@@ -28,12 +28,12 @@ fn break_borrowed(log String) Void! {
 	rows := [[Door(1, log.clone()), Door(2, log.clone())]]
 
 	for door in first(rows) {
-		door.id | expect_equal(1)?
+		expect_equal(door.id, 1)?
 		break
 	}
 
-	logged(log.clone()) | expect_equal("")?
-	rows[0][1].id | expect_equal(2)?
+	expect_equal(logged(log.clone()), "")?
+	expect_equal(rows[0][1].id, 2)?
 }
 
 fn return_borrowed(rows List[List[Door]]) Int {
@@ -45,23 +45,23 @@ fn return_borrowed(rows List[List[Door]]) Int {
 
 fn use_after_return(log String) Void! {
 	rows := [[Door(1, log.clone()), Door(2, log.clone())]]
-	return_borrowed(rows) | expect_equal(1)?
-	logged(log.clone()) | expect_equal("")?
-	rows[0][1].id | expect_equal(2)?
+	expect_equal(return_borrowed(rows), 1)?
+	expect_equal(logged(log.clone()), "")?
+	expect_equal(rows[0][1].id, 2)?
 }
 
 test "break from a borrowed helper loop leaves resources with their owner" {
-	tmp := temporary("ms-borrow-loop-") | expect_ok?
+	tmp := expect_ok(temporary("ms-borrow-loop-"))?
 	log := f"{tmp.path()}/log"
 	break_borrowed(log.clone())?
-	logged(log.clone()) | expect_equal("2,1,")?
+	expect_equal(logged(log.clone()), "2,1,")?
 }
 
 test "return from a borrowed helper loop leaves resources with their owner" {
-	tmp := temporary("ms-borrow-loop-") | expect_ok?
+	tmp := expect_ok(temporary("ms-borrow-loop-"))?
 	log := f"{tmp.path()}/log"
 	use_after_return(log.clone())?
-	logged(log.clone()) | expect_equal("2,1,")?
+	expect_equal(logged(log.clone()), "2,1,")?
 }
 
 test "a helper called with a temporary owner keeps its result alive" {
@@ -69,7 +69,7 @@ test "a helper called with a temporary owner keeps its result alive" {
 	for number in first([[1, 2], [3, 4]]) {
 		total += number
 	}
-	total | expect_equal(3)?
+	expect_equal(total, 3)?
 }
 
 fn fail() Void! {
@@ -78,23 +78,23 @@ fn fail() Void! {
 
 fn try_borrowed(rows List[List[Door]]) Void! {
 	for door in first(rows) {
-		door.id | expect_equal(1)?
+		expect_equal(door.id, 1)?
 		fail()?
 	}
 }
 
 fn use_after_try(log String) Void! {
 	rows := [[Door(1, log.clone()), Door(2, log.clone())]]
-	try_borrowed(rows).is_error() | expect_equal(true)?
-	logged(log.clone()) | expect_equal("")?
-	rows[0][1].id | expect_equal(2)?
+	expect_equal(try_borrowed(rows).is_error(), true)?
+	expect_equal(logged(log.clone()), "")?
+	expect_equal(rows[0][1].id, 2)?
 }
 
 test "try out of a borrowed helper loop leaves resources with their owner" {
-	tmp := temporary("ms-borrow-loop-") | expect_ok?
+	tmp := expect_ok(temporary("ms-borrow-loop-"))?
 	log := f"{tmp.path()}/log"
 	use_after_try(log.clone())?
-	logged(log.clone()) | expect_equal("2,1,")?
+	expect_equal(logged(log.clone()), "2,1,")?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

@@ -27,7 +27,7 @@ fn total(items List[Int?]) Int {
 }
 
 fn check(value Bool, message String) Void! {
-	(value) | expect_true?
+	expect_true(value)?
 }
 
 test "if let unwraps a present optional" {
@@ -52,7 +52,7 @@ test "if let takes else when absent and keeps falsy payloads" {
 	if value != null { return fail(message: f"unexpected {value}") }
 }
 
-fn parse(text String) Int!Error {
+fn parse(text String) Int! {
 	if text == "" { return error(Error("empty")) }
 	return ok(text.length())
 }

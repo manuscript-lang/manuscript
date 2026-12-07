@@ -54,24 +54,18 @@ fn transformed_then() Void {
 }
 
 test "scalar retained wrapper branches retain their cleanup duty" {
-	(expect_fault(optional_cause)?) | expect_contains("resource could not be closed")?
-	(
-		(expect_fault(optional_callback)?)
-		| expect_contains("resource could not be closed")?
-	)
-	(expect_fault(result_error_map)?) | expect_contains("resource could not be closed")?
-	(expect_fault(result_optional)?) | expect_contains("resource could not be closed")?
-	(expect_fault(result_map)?) | expect_contains("resource could not be closed")?
-	(expect_fault(result_then)?) | expect_contains("resource could not be closed")?
+	expect_contains(expect_fault(optional_cause)?, "resource could not be closed")?
+	(expect_contains(expect_fault(optional_callback)?, "resource could not be closed")?)
+	expect_contains(expect_fault(result_error_map)?, "resource could not be closed")?
+	expect_contains(expect_fault(result_optional)?, "resource could not be closed")?
+	expect_contains(expect_fault(result_map)?, "resource could not be closed")?
+	expect_contains(expect_fault(result_then)?, "resource could not be closed")?
 }
 
 test "direct transforming callbacks close their owned scalar input" {
-	(expect_fault(transformed_map)?) | expect_contains("resource could not be closed")?
-	(
-		(expect_fault(transformed_error)?)
-		| expect_contains("resource could not be closed")?
-	)
-	(expect_fault(transformed_then)?) | expect_contains("resource could not be closed")?
+	expect_contains(expect_fault(transformed_map)?, "resource could not be closed")?
+	(expect_contains(expect_fault(transformed_error)?, "resource could not be closed")?)
+	expect_contains(expect_fault(transformed_then)?, "resource could not be closed")?
 }
 
 fn optional_or_else() Void {
@@ -83,8 +77,8 @@ fn result_or_else() Void {
 }
 
 test "scalar or_else success branches retain their cleanup duty" {
-	(expect_fault(optional_or_else)?) | expect_contains("resource could not be closed")?
-	(expect_fault(result_or_else)?) | expect_contains("resource could not be closed")?
+	expect_contains(expect_fault(optional_or_else)?, "resource could not be closed")?
+	expect_contains(expect_fault(result_or_else)?, "resource could not be closed")?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0

@@ -22,9 +22,7 @@ import (
 fn run() Result[Void, Error] {
     path := ok_or(arguments().first(), Error("missing path", kind: "EINVAL"))?
     text := (
-        read_file(path, max_bytes: 1048576).wait()?
-        | .decode_utf8()
-        | ok_or(Error("not UTF-8", kind: "EBADMSG"))?
+        ok_or(read_file(path, max_bytes: 1048576).wait()?.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))?
     )
     stdout().write(text)?
     return stdout().flush()

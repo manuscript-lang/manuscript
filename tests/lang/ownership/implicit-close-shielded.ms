@@ -18,8 +18,7 @@ import (
 type Holder {
 	dir String
 	id Int
-	pause Bool
-	breaks Bool
+	pause, breaks Bool
 }
 
 // Close records itself by writing a marker file named after the holder.
@@ -33,7 +32,7 @@ fn move Holder.close() Void! {
 	}
 }
 
-fn closed(dir String, name String) Bool {
+fn closed(dir, name String) Bool {
 	return read_file(f"{dir}/{name}").wait().is_ok()
 }
 
@@ -101,21 +100,21 @@ fn faulting_holder(move dir String, id Int) Void! {
 }
 
 test "cancellation closes the binding" {
-	temporary := temporary("manuscript-shield-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-shield-"))?
 	dir := temporary.path()
 	cancel_a_holder(dir.clone(), 1, false)
 	expect_true(closed(dir, "1"))?
 }
 
 test "cancellation does not interrupt a close that suspends" {
-	temporary := temporary("manuscript-shield-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-shield-"))?
 	dir := temporary.path()
 	cancel_a_holder(dir.clone(), 2, true)
 	expect_true(closed(dir, "2"))?
 }
 
 test "a fault unwinding the scope closes the binding" {
-	temporary := temporary("manuscript-shield-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-shield-"))?
 	dir := temporary.path()
 	message := expect_fault(() => hold_and_fault(dir.clone(), 3))?
 	expect_equal(message, "body fault")?
@@ -123,15 +122,15 @@ test "a fault unwinding the scope closes the binding" {
 }
 
 test "a faulted promise closes its binding before wait reports" {
-	temporary := temporary("manuscript-shield-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-shield-"))?
 	dir := temporary.path()
 	work := promise(() => faulting_holder(dir.clone(), 4))
-	_reason := work.wait() | expect_error?
+	_reason := expect_error(work.wait())?
 	expect_true(closed(dir, "4"))?
 }
 
 test "a fault in close on a normal return is the fault" {
-	temporary := temporary("manuscript-shield-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-shield-"))?
 	dir := temporary.path()
 	message := expect_fault(() => hold_then_break(dir.clone(), 5))?
 	expect_equal(message, "close fault")?
@@ -139,7 +138,7 @@ test "a fault in close on a normal return is the fault" {
 }
 
 test "a fault in close does not replace a pending fault" {
-	temporary := temporary("manuscript-shield-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-shield-"))?
 	dir := temporary.path()
 	message := expect_fault(() => hold_fault_and_break(dir.clone(), 6))?
 	expect_equal(message, "body fault")?
@@ -147,7 +146,7 @@ test "a fault in close does not replace a pending fault" {
 }
 
 test "cancellation does not interrupt the close of a discarded result" {
-	temporary := temporary("manuscript-shield-") | expect_ok?
+	temporary := expect_ok(temporary("manuscript-shield-"))?
 	dir := temporary.path()
 	cancel_a_discard(dir.clone(), 7)
 	expect_true(closed(dir, "7"))?

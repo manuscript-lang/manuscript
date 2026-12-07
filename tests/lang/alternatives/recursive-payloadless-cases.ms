@@ -6,7 +6,7 @@ import expect_equal from "@std/test/test.ms"
 enum Tree {
 	Leaf
 	Gap
-	Node(left Tree, right Tree)
+	Node(left, right Tree)
 }
 
 enum Chain {
@@ -43,9 +43,9 @@ fn sum(move chain Chain) Int {
 test "payloadless cases survive clone, equality and drop" {
 	tree := build(10)
 	copy := tree.clone()
-	count(copy.clone()) | expect_equal(expected: count(tree.clone()))?
-	(copy == tree) | expect_equal(expected: true)?
-	(Leaf == Gap) | expect_equal(expected: false)?
+	expect_equal(count(copy.clone()), expected: count(tree.clone()))?
+	expect_equal(copy == tree, expected: true)?
+	expect_equal(Leaf == Gap, expected: false)?
 }
 
 test "chains end in a shared block" {
@@ -58,8 +58,8 @@ test "chains end in a shared block" {
 	}
 
 	copy := chain.clone()
-	sum(copy) | expect_equal(expected: 499500)?
-	sum(chain.clone()) | expect_equal(expected: 499500)?
+	expect_equal(sum(copy), expected: 499500)?
+	expect_equal(sum(chain.clone()), expected: 499500)?
 }
 // expect-exit: 0
 // expect-tests: passed=2 failed=0
