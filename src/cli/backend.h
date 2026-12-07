@@ -5,6 +5,7 @@
 #include "base/cache.h"
 #include "base/strbuild.h"
 #include "compiler/check/program.h"
+#include "compiler/emit/object.h"
 #include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_tables.h"
 
@@ -21,6 +22,8 @@ typedef struct BackendOptions {
   bool poison_slots;    /* EmitOptions.poison_slots */
   uint32_t units;       /* 0: auto-split; 1: force single-unit; >=2: force per-file CGU split */
   size_t unit_bytes;    /* EmitOptions.unit_bytes */
+  MsSpan llvm;          /* the LLVM library that compiles the units (Release): part of the key of a unit keyed from its MIR */
+  bool debug;           /* a Debug build: the LLVM objects use -O2 and no vectorizers */
   MsSpan cranelift;     /* the Cranelift library to write objects with (Debug), empty when LLVM writes them (Release) */
   MsCache *cache;       /* optional .o cache handle for native Debug builds (NULL to bypass) */
 } BackendOptions;
@@ -35,6 +38,14 @@ typedef struct BackendUnit {
   bool cache_hit;
   bool cache_stored;
 } BackendUnit;
+
+/* The options the LLVM library compiles one unit with: the back end keys a unit from them and the pipeline compiles it
+ * with them, so they are written once. `module` is the renamed module the fault tables read. */
+static inline ObjectOptions ms_backend_object_options(const BackendOptions *options, const MirModule *module,
+                                                      const MirCgu *cgu) {
+  return (ObjectOptions){.llvm = options->llvm, .speed = true, .debug = options->debug, .vectorize = !options->debug,
+                         .module = module, .cgu = cgu, .tables = &cgu->tables};
+}
 
 /* A compiled program kept for the fault tables and object generation. */
 typedef struct BackendProgram {

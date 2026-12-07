@@ -238,12 +238,34 @@ static bool emit_program(MirModule *module, MirData *data, const MirGlue *glue, 
     kept->units[u].object = ms_strbuild_new();
     kept->units[u].cached_object = ms_string_empty();
   }
-  for (uint32_t u = 0; u < ncgus; u++) {
-    if (!emit_cgu(module, data, glue, &kept->plan.cgus[u], kept->plan.multi, &emit, &kept->units[u].ir, why)) {
-      return false;
+  /* A per-file unit is keyed from its MIR, so a cached one is neither written as IR nor compiled. */
+  MsCache *cache = options->cache;
+  const bool keyed = kept->plan.multi && cache != NULL && cache->mode != MS_CACHE_OFF && options->llvm.len != 0;
+  EmitPurity *purity = keyed ? emit_purity_new(module, emit.wide_leaves, emit.wide_hide) : NULL;
+  bool ok = true;
+  for (uint32_t u = 0; ok && u < ncgus; u++) {
+    const MirCgu *cgu = &kept->plan.cgus[u];
+    BackendUnit *unit = &kept->units[u];
+    if (keyed) {
+      const ObjectOptions object = ms_backend_object_options(options, module, cgu);
+      ms_cli_llvm_cgu_mir_key(ms_string_span(&cache->compiler_id), options->llvm, emit_host_triple(), &object, &emit,
+                              module, data, glue, cgu, purity, unit->cache_key);
+      unit->has_key = true;
+      MsStrBuild cached_path = ms_strbuild_new();
+      if (cache->mode == MS_CACHE_ON &&
+          ms_cache_lookup(cache, ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN), &cached_path)) {
+        unit->cached_object = ms_strbuild_finish(&cached_path);
+        unit->cache_hit = true;
+        continue;
+      }
+      ms_strbuild_free(&cached_path);
     }
+    ok = emit_cgu(module, data, glue, cgu, kept->plan.multi, &emit, &unit->ir, why);
   }
-  return true;
+  if (purity != NULL) {
+    emit_purity_free(purity);
+  }
+  return ok;
 }
 
 #define INTERNAL_PREFIX "internal compiler error: "

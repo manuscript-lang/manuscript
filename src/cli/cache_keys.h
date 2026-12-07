@@ -3,6 +3,8 @@
 #define MS_CLI_CACHE_KEYS_H
 
 #include "base/cache.h"
+#include "compiler/emit/emit.h"
+#include "compiler/emit/emit_hints.h"
 #include "compiler/emit/object.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/mir/mir_cgu.h"
@@ -14,6 +16,16 @@
 MS_NONNULL void ms_cli_llvm_cgu_key(MsSpan compiler_id, MsSpan llvm_path, MsSpan triple,
                                     const ObjectOptions *options, const MirCgu *cgu, MsSpan ir,
                                     uint8_t out_key[MS_CACHE_KEY_LEN]);
+
+/* Computes the 32-hex cache key for one per-file LLVM CGU object from the MIR it is written from, before any IR is
+ * written: it hashes what `emit_cgu` reads (the canonical CGU, the purity hint of each function it holds or declares,
+ * the emit and object options) rather than the text. A hit skips both the emission and the compile, so an input the
+ * emitter reads that is missing here links a stale object; `MS_CACHE=verify` compiles every unit and checks the bytes
+ * against the cached object of the same key. */
+MS_NONNULL void ms_cli_llvm_cgu_mir_key(MsSpan compiler_id, MsSpan llvm_path, MsSpan triple, const ObjectOptions *object,
+                                        const EmitOptions *emit, const MirModule *module, const MirData *data,
+                                        const MirGlue *glue, const MirCgu *cgu, EmitPurity *purity,
+                                        uint8_t out_key[MS_CACHE_KEY_LEN]);
 
 /* Computes the 32-hex cache key for one Cranelift Debug CGU object (`clx_emit_cgu`).
  * Canonicalizes every global MIR ID (types, type_defs, alts, ifaces, funcs, externs, data symbols,

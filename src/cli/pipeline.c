@@ -282,15 +282,30 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
 
   for (uint32_t u = 0; u < ncgus; u++) {
     const MirCgu *cgu = &program->plan.cgus[u];
-    const ObjectOptions opts = {.llvm = llvm, .speed = true, .debug = debug, .vectorize = !debug,
-                                .module = &program->module, .cgu = cgu, .tables = &cgu->tables};
-    const MsSpan ir_span = ms_strbuild_span(&program->units[u].ir);
+    BackendOptions compile = {.llvm = llvm, .debug = debug};
+    const ObjectOptions opts = ms_backend_object_options(&compile, &program->module, cgu);
+    const BackendUnit *unit = &program->units[u];
+    const MsSpan ir_span = ms_strbuild_span(&unit->ir);
     if (use_cache) {
-      ms_cli_llvm_cgu_key(ms_string_span(&cache->compiler_id), llvm, triple, &opts, cgu, ir_span, unit_keys[u]);
+      /* A unit the back end keyed from its MIR carries its key (and, when cached, its object); one it emitted without a
+       * key is keyed by its IR. */
+      if (unit->has_key) {
+        __builtin_memcpy(unit_keys[u], unit->cache_key, MS_CACHE_KEY_LEN);
+      } else {
+        ms_cli_llvm_cgu_key(ms_string_span(&cache->compiler_id), llvm, triple, &opts, cgu, ir_span, unit_keys[u]);
+      }
       if (ordered_keys != NULL) {
         __builtin_memcpy(ordered_keys[u], unit_keys[u], MS_CACHE_KEY_LEN);
       }
-      if (cache->mode == MS_CACHE_ON) {
+      if (unit->cache_hit) {
+        ms_strbuild_clear(&objects[u]);
+        ms_strbuild_append(&objects[u], ms_string_span(&unit->cached_object));
+        __builtin_memcpy(keep_keys[(*keep_count)++], unit_keys[u], MS_CACHE_KEY_LEN);
+        (*cached_objects)++;
+        (*hits)++;
+        continue;
+      }
+      if (cache->mode == MS_CACHE_ON && !unit->has_key) {
         MsStrBuild cached_path = ms_strbuild_new();
         if (ms_cache_lookup(cache, ms_span_of(unit_keys[u], MS_CACHE_KEY_LEN), &cached_path)) {
           ms_strbuild_clear(&objects[u]);
@@ -695,13 +710,15 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   BackendOptions backend = ms_pipeline_backend_options(request);
   backend.cache = &cache;
   unit_limits(&backend);
+  LinkTools tools;
+  resolve_link_tools(request->static_libc, &tools);
+  backend.llvm = tools.llvm;
+  backend.debug = request->build_type == MS_BUILD_DEBUG;
   BackendProgram program;
   bool ok = ms_backend_compile(request->program, request->entry, &backend, &program, &why) ||
             fail(error, "", ms_strbuild_span(&why));
   ms_build_time_step(report, "codegen", &mark);
 
-  LinkTools tools;
-  resolve_link_tools(request->static_libc, &tools);
   MsString scratch = ms_string_empty();
 
   const uint32_t nobjects = !ok ? 0u : (program.native ? program.nunits : program.plan.ncgus + (program.plan.multi ? 1u : 0u));

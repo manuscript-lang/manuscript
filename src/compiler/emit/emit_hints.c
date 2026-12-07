@@ -1,6 +1,7 @@
 /* Owns the purity hint (see emit_hints.h). */
 #include "compiler/emit/emit_hints.h"
 
+#include "base/alloc.h"
 #include "compiler/mir/mir_analysis.h"
 
 void emit_hints_init(EmitHints *hints, const MirModule *module) {
@@ -64,4 +65,31 @@ bool emit_hint_pure(EmitCx *cx, EmitHints *hints, uint32_t index) {
   }
   hints->purity[index] = pure ? 2 : 3;
   return pure;
+}
+
+struct EmitPurity {
+  MirLayouts layouts;
+  EmitCx cx;
+  EmitHints hints;
+};
+
+EmitPurity *emit_purity_new(const MirModule *module, uint32_t wide_leaves, bool wide_hide) {
+  EmitPurity *purity = ms_alloc_zeroed(sizeof *purity);
+  mir_layouts_init(&purity->layouts, module);
+  purity->cx.module = module;
+  purity->cx.layouts = &purity->layouts;
+  purity->cx.wide_leaves = wide_leaves;
+  purity->cx.wide_hide = wide_hide;
+  emit_hints_init(&purity->hints, module);
+  return purity;
+}
+
+bool emit_purity_of(EmitPurity *purity, uint32_t func) {
+  return emit_hint_pure(&purity->cx, &purity->hints, func);
+}
+
+void emit_purity_free(EmitPurity *purity) {
+  emit_hints_free(&purity->hints);
+  mir_layouts_free(&purity->layouts);
+  ms_free(purity);
 }
