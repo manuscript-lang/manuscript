@@ -1,6 +1,7 @@
 /* Helpers shared by the optimiser's passes. */
 #include <stdatomic.h>
 
+#include "base/env.h"
 #include "base/fatal.h"
 #include "base/parallel.h"
 #include "compiler/opt/opt_util.h"
@@ -282,4 +283,28 @@ bool opt_for_each_func(MirModule *m, bool (*pass)(MirModule *view, MirFunc *f, v
   atomic_init(&each.changed, false);
   opt_parallel_funcs(m, 16, each_func_step, &each);
   return atomic_load(&each.changed);
+}
+
+static MsString off_list;
+
+void opt_pass_off_load(void) {
+  if (!ms_env_get("MS_OPT_OFF", &off_list)) {
+    off_list = ms_string_empty();
+  }
+}
+
+bool opt_pass_off(const char *name) {
+  const MsSpan list = ms_string_span(&off_list);
+  for (size_t at = 0; at < list.len;) {
+    size_t end = at;
+    while (end < list.len && list.ptr[end] != ',') {
+      end++;
+    }
+    const MsSpan part = ms_span_of(list.ptr + at, end - at);
+    if (ms_span_is_text(part, name) || ms_span_is_text(part, "all")) {
+      return true;
+    }
+    at = end + 1;
+  }
+  return false;
 }
