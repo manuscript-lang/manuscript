@@ -3,7 +3,7 @@
 // ms: allow_effect ffi
 
 import (
-	CFn, CInt, CSize, ConstPtr, Ptr, c_fn, c_memory from "@std/c.ms",
+	CChar, CFn, CInt, CShort, CSize, ConstPtr, Ptr, c_fn, c_memory from "@std/c.ms",
 	expect_true from "@std/test/test.ms",
 )
 
@@ -12,6 +12,13 @@ extern fn c_qsort(
 	count,
 	width CSize,
 	compare CFn[fn(ConstPtr[CInt], ConstPtr[CInt]) CInt],
+) Void from "qsort"
+
+extern fn c_qsort_short(
+	base Ptr[CShort],
+	count,
+	width CSize,
+	compare CFn[fn(ConstPtr[CShort], ConstPtr[CShort]) CInt],
 ) Void from "qsort"
 
 fn ascending(a, b ConstPtr[CInt]) CInt {
@@ -58,4 +65,37 @@ fn add(a, b CInt) CInt => a + b
 test "a CFn is called through the C ABI" {
 	sum := c_fn(add)
 	expect_true(sum(2, 3) == 5)?
+}
+
+fn negate_char(value CChar) CChar => -value
+
+fn widen_short(a CShort, flag Bool) CShort => if flag { a } else { -a }
+
+fn ascending_short(a, b ConstPtr[CShort]) CInt {
+	left := a.read()
+	right := b.read()
+	if left < right { return -1 }
+	if left > right { return 1 }
+
+	return 0
+}
+
+test "narrow C parameters and results keep their value and sign" {
+	negate := c_fn(negate_char)
+	expect_true(negate(5) == -5)?
+	expect_true(negate(-128 + 1) == 127)?
+
+	pick := c_fn(widen_short)
+	expect_true(pick(-300, true) == -300)?
+	expect_true(pick(-300, false) == 300)?
+}
+
+test "C sorts 16-bit values through a callback" {
+	var mem = c_memory[CShort](4)?
+	mem.set(0, 300)
+	mem.set(1, -2)
+	mem.set(2, 7)
+	mem.set(3, -300)
+	c_qsort_short(mem.pointer(), 4, 2, c_fn(ascending_short))
+	expect_true(mem.get(0) == -300 and mem.get(3) == 300)?
 }

@@ -9,6 +9,53 @@
 #include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 
+/* The type C's register holds for a value of `ty`: a number narrower than 64 bits or a Bool travels as a word. */
+static MirTy c_entry_word(MirTy ty) {
+  switch (ty) {
+  case MIR_BOOL: case MIR_INT8: case MIR_INT16: case MIR_INT32: case MIR_UINT8: case MIR_UINT16: case MIR_UINT32:
+    return MIR_INT;
+  default:
+    return ty;
+  }
+}
+
+/* The low `bits` of `word`, extended by the sign when `is_signed`. */
+static MirValue c_entry_low_bits(MirBuilder *b, MirValue word, uint32_t bits, bool is_signed) {
+  if (!is_signed) {
+    return mir_b_binop(b, MOP_And, word, mir_b_iconst(b, (int64_t)((UINT64_C(1) << bits) - 1)));
+  }
+  const MirValue shift = mir_b_iconst(b, (int64_t)(64 - bits));
+  return mir_b_binop(b, MOP_Sshr, mir_b_binop(b, MOP_Shl, word, shift), shift);
+}
+
+static MirValue c_entry_rebuild(MirBuilder *b, MirValue word, MirTy ty) {
+  switch (ty) {
+  case MIR_BOOL: {
+    const MirValue pair[2] = {c_entry_low_bits(b, word, 8, false), mir_b_iconst(b, 0)};
+    return mir_b_emit(b, MOP_ICmp, pair, 2, (MirImm){.tag = MI_CC, .a = MCC_NE}, MIR_BOOL);
+  }
+  case MIR_INT8: case MIR_INT16: case MIR_INT32: {
+    const uint32_t bits = ty == MIR_INT8 ? 8 : ty == MIR_INT16 ? 16 : 32;
+    const MirValue value = c_entry_low_bits(b, word, bits, true);
+    return mir_b_emit(b, MOP_Conv, &value, 1, (MirImm){0}, ty);
+  }
+  case MIR_UINT8: case MIR_UINT16: case MIR_UINT32: {
+    const uint32_t bits = ty == MIR_UINT8 ? 8 : ty == MIR_UINT16 ? 16 : 32;
+    const MirValue value = c_entry_low_bits(b, word, bits, false);
+    return mir_b_emit(b, MOP_Conv, &value, 1, (MirImm){0}, ty);
+  }
+  default:
+    return word;
+  }
+}
+
+static MirValue c_entry_result(MirBuilder *b, MirValue value, MirTy ty) {
+  if (ty == MIR_BOOL) {
+    return mir_b_emit(b, MOP_B2I, &value, 1, (MirImm){0}, MIR_INT);
+  }
+  return c_entry_word(ty) == ty ? value : mir_b_emit(b, MOP_Conv, &value, 1, (MirImm){0}, MIR_INT);
+}
+
 /* The entry of function `callee`, made once: the function id. */
 static uint32_t callback_entry(LowerFn *fn, uint32_t callee) {
   MirModule *module = fn->cx->module;
@@ -24,14 +71,24 @@ static uint32_t callback_entry(LowerFn *fn, uint32_t callee) {
       return index;
     }
   }
+  /* C passes a number narrower than a word in the low bits of a register and leaves the rest undefined, and a Bool as
+   * a byte. The entry takes each of them as a whole word and rebuilds the Manuscript value from the bits C defines. */
+  MirParam *wide = MS_ARENA_NEW_ARRAY(&module->arena, MirParam, (size_t)target.nparams + 1);
+  for (uint32_t i = 0; i < target.nparams; i++) {
+    wide[i] = target.params[i];
+    wide[i].ty = c_entry_word(target.params[i].ty);
+  }
   MirBuilder b;
-  mir_b_init(&b, module, name, target.params, target.nparams, target.ret);
+  mir_b_init(&b, module, name, wide, target.nparams, c_entry_word(target.ret));
   MirValue *args = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, (size_t)target.nparams + 1);
   mir_b_params(&b, args, target.nparams);
+  for (uint32_t i = 0; i < target.nparams; i++) {
+    args[i] = c_entry_rebuild(&b, args[i], target.params[i].ty);
+  }
   const MirExtern guard = {.name = mir_name(module, ms_span_of_text("msrt_c_callback_enter")), .ret = MIR_VOID};
   (void)mir_b_call_rt(&b, mir_extern_intern(module, &guard), NULL, 0);
   const MirValue result = mir_b_call(&b, callee, args, target.nparams);
-  mir_b_ret(&b, target.ret == MIR_VOID ? MIR_NONE : result);
+  mir_b_ret(&b, target.ret == MIR_VOID ? MIR_NONE : c_entry_result(&b, result, target.ret));
   uint32_t id = MIR_NONE;
   if (!mir_b_finish(&b, &id)) {
     (void)fn_fail(fn, "a function handed to C could not be built");
