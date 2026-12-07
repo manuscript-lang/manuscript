@@ -10,7 +10,7 @@ import (
 	view_splits from "./splitview.ms",
 	grow_strings from "./strgrow.ms",
 	fuse_string_joins from "./strjoin.ms",
-	prune_unwind_tests from "./unwind.ms",
+	Unwind, prune_unwind_tests, unwind_facts from "./unwind.ms",
 	MIR_NONE,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_LIST_BASE,
@@ -754,9 +754,9 @@ fn inline_call_at(
 
 // Fuses the list pipelines of `f`. The range facts come first: an access proven in
 // range has no unwinding test, and the plain loop shapes fusion matches need none.
-fn fuse_pipelines(var f MirFunc, parks List[Bool], enums List[MirEnum]) Void {
-	range_elide_func(f)
-	void prune_unwind_tests(f, parks)
+fn fuse_pipelines(var f MirFunc, uw Unwind, enums List[MirEnum]) Void {
+	range_elide_func(f, uw)
+	void prune_unwind_tests(f, uw)
 
 	if fuse_lists(f, enums) {
 		forward_fold(f, enums)
@@ -771,7 +771,7 @@ export fn inline_module(var module MirModule) Void {
 	scc := compute_tarjan_sccs(cg.edges)
 	var unrolled = [false].repeated(module.funcs.length())
 	var live_insts = module.funcs.map(f => count_live_insts(f))
-	parks := module.parks.clone()
+	uw := unwind_facts(module)
 
 	for fi in scc.order {
 		if module.funcs[fi].is_extern or module.funcs[fi].blocks.is_empty() { continue }
@@ -851,10 +851,10 @@ export fn inline_module(var module MirModule) Void {
 
 		// A list pipeline lowered in place brings in no call, so a function that
 		// inlined nothing fuses too.
-		if not did_inline { fuse_pipelines(module.funcs[fi], parks, module.enums) }
+		if not did_inline { fuse_pipelines(module.funcs[fi], uw, module.enums) }
 
 		if did_inline {
-			void prune_unwind_tests(module.funcs[fi], parks)
+			void prune_unwind_tests(module.funcs[fi], uw)
 
 			// Two quick passes: pass 1 folds constants + merges spliced entry/exit
 			// blocks, pass 2 forwards parameter/return stores across the newly merged
@@ -863,14 +863,14 @@ export fn inline_module(var module MirModule) Void {
 			dead_code_sweep(module.funcs[fi])
 			forward_fold(module.funcs[fi], module.enums)
 			dead_code_sweep(module.funcs[fi])
-			fuse_pipelines(module.funcs[fi], parks, module.enums)
+			fuse_pipelines(module.funcs[fi], uw, module.enums)
 
 			// What the callee's code exposes in this function: a join chain, a string
 			// that can grow in place, a split that can be a view, a proven range.
 			if fuse_string_joins(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
 			grow_strings(module.funcs[fi])
 			if view_splits(module.funcs[fi]) { dead_code_sweep(module.funcs[fi]) }
-			range_elide_func(module.funcs[fi])
+			range_elide_func(module.funcs[fi], uw)
 			live_insts[fi] = count_live_insts(module.funcs[fi])
 		}
 	}
