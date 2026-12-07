@@ -31,7 +31,7 @@ mutable key because it cannot access that key. Otherwise use ordinary lowering. 
 [#2857](https://github.com/manuscript-lang/manuscript/issues/2857).
 
 The fused key slot must also have the map's checked key representation. A plain key lifted
-to Optional requires ordinary argument conversion, not a raw slot passed with an Optional
+to nullable requires ordinary argument conversion, not a raw slot passed with a nullable
 descriptor ([#2858](https://github.com/manuscript-lang/manuscript/issues/2858)).
 
 The same owner-lifetime rule applies to borrowed-key `add` and `add_default`: an immutable

@@ -3,7 +3,7 @@
 import panic from "@std/core.ms"
 
 fn extract[T](hold value T?) &T {
-	return value or panic("called Optional.get() on null")
+	return value or panic("called get() on null")
 }
 
 export fn main() Int {

@@ -9,5 +9,5 @@ Decision: ordinary `type` fields may have default expressions. Constructors eval
 - Replacing a defaulted function through a mutable binding with a non-defaulted function must reject omission.
 
 Apply when: changing callable metadata, assignment, generic inference, default arguments, or function-value tooling.
-Evidence: [canonical default rules](../../../documentation/core-language/functions/declarations-and-calls.md#default-arguments), [native default behavior](../../../tests/lang/faults/default-arguments.ms), [generic Optional callback regressions](../../../tests/lang/closures/generic-optional-callbacks.ms).
+Evidence: [canonical default rules](../../../documentation/core-language/functions/declarations-and-calls.md#default-arguments), [native default behavior](../../../tests/lang/faults/default-arguments.ms), [generic nullable callback regressions](../../../tests/lang/closures/generic-optional-callbacks.ms).
 Verify: replacing a defaulted function variable with a required-argument function rejects omitted arguments.

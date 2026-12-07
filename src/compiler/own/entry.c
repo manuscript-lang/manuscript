@@ -73,7 +73,7 @@ bool ms_own_probe_parts(const MsCheckProgram *program, const MsFacts *facts, con
   const MsTy held = ms_own_read_type(facts, callee->u.member.left);
   const MsTy result = ms_facts_type(facts, cond->id);
   const MsTy key_ty = ms_facts_type(facts, cond->u.call.args.ptr[0].value->id);
-  if (held == MS_TY_NONE || result == MS_TY_NONE || key_ty == MS_TY_NONE || !ms_ty_is(types, result, MS_BUILTIN_Optional) ||
+  if (held == MS_TY_NONE || result == MS_TY_NONE || key_ty == MS_TY_NONE || !ms_ty_is(types, result, MS_BUILTIN_Nullable) ||
       ms_ty_arg_count(types, result) != 1) {
     return false;
   }

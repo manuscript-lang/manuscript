@@ -51,7 +51,7 @@ test "optional native adapter handles supplied and absent payloads" {
 	set(0, null)
 	set(0, text.clone())
 	expect_equal(values[0], text)?
-	expect_equal(text or panic("called Optional.get() on null"), "next-2")?
+	expect_equal(text or panic("called get() on null"), "next-2")?
 }
 
 fn invalid(value String, index Int) Void {
@@ -92,14 +92,14 @@ test "bound native arguments keep named effects and propagation" {
 	expect_equal((ordered(log, false)?), ["supplied"])?
 	expect_equal(
 		(read_file(log).wait()?).decode_utf8() or panic(
-			"called Optional.get() on null"
+			"called get() on null"
 		),
 		"value,index,",
 	)?
 	expect_equal(ordered(log, true).is_error(), true)?
 	expect_equal(
 		(read_file(log).wait()?).decode_utf8() or panic(
-			"called Optional.get() on null"
+			"called get() on null"
 		),
 		"value,index,value,index,",
 	)?

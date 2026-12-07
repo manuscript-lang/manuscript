@@ -87,4 +87,4 @@ Delete the `?` after `parse_line(text)` and run the program. The compiler stops 
 
 `T?` is an optional: a value or nothing, with no error to explain. A map lookup and `first()` are optionals. Use `T!` when a failure needs a reason the caller can read, and `T?` when absence is normal.
 
-**Next:** [Who owns what](ownership.md). **Exact rules:** [Results](../core-language/errors/results.md), [Propagation with ?](../core-language/errors/propagation.md), [Optionals](../core-language/types/optionals.md).
+**Next:** [Who owns what](ownership.md). **Exact rules:** [Results](../core-language/errors/results.md), [Propagation with ?](../core-language/errors/propagation.md), [Nullables](../core-language/types/optionals.md).

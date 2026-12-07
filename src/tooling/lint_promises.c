@@ -33,7 +33,7 @@ static bool local_call(const Scan *scan, const MsExpr *call) {
   if (ms_ty_kind(types, ty) == MS_TY_PRIMITIVE) {
     return true;
   }
-  const MsBuiltin core[] = {MS_BUILTIN_List, MS_BUILTIN_Map, MS_BUILTIN_Set, MS_BUILTIN_Optional, MS_BUILTIN_Result,
+  const MsBuiltin core[] = {MS_BUILTIN_List, MS_BUILTIN_Map, MS_BUILTIN_Set, MS_BUILTIN_Nullable, MS_BUILTIN_Result,
                             MS_BUILTIN_Bytes};
   for (size_t i = 0; i < sizeof core / sizeof core[0]; i++) {
     if (ms_ty_is(types, ty, core[i])) {

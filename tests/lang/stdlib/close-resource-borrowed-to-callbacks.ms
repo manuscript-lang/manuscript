@@ -39,7 +39,7 @@ fn main() Void {
 	failed Door!Error := error(Error("no"))
 	fallback := failed.get_or_else(cause => Door("fallback"))
 	say(
-		f"end {doors.length()} {(name or panic("called Optional.get() on null"))} {size.get()} {fallback.name}"
+		f"end {doors.length()} {(name or panic("called get() on null"))} {size.get()} {fallback.name}"
 	)
 }
 // expect-exit: 0

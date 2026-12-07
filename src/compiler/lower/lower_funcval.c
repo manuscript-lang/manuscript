@@ -133,7 +133,7 @@ static bool adapt_argument(LowerFn *fn, Adapter *a, uint32_t at, MsTy to_checked
     const MirTyData *have = mir_ty_data(cx->module, to->args[at]);
     const MirImm none = {0};
     if (want->kind == MK_OPT && want->elem == to->args[at]) {
-      /* The function wants an Optional of the argument: it moves in a copy, or looks at the argument as one. */
+      /* The function wants a nullable of the argument: it moves in a copy, or looks at the argument as one. */
       const bool plain = !mir_needs_drop(cx->module, to->args[at]);
       if (takes && !plain && !gives) {
         const MirValue copy = mir_b_emit(&inner->b, MOP_Clone, &a->values[at + 1], 1, none, to->args[at]);
@@ -379,7 +379,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
           (written->kind == MS_E_CALL || written->kind == MS_E_LIST ||
            (written->kind == MS_E_NAME && ms_facts_use(fn->facts, written->id) == MS_USE_MOVE))) {
         /* A fault in a later argument (`f(open(), g()?)`) closes what an earlier one already built. A value converted to
-         * the Optional the parameter takes closes as that Optional. */
+         * the nullable the parameter takes closes as that nullable. */
         MsTyTable *types = &fn->cx->program->types;
         MsTy checked = ms_ty_subst(types, fn_read_type(fn, written), fn->subst.vars, fn->subst.args,
                                    fn->subst.count);

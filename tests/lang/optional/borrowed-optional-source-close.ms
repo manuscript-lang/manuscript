@@ -24,9 +24,9 @@ fn use_named(path String) Void! {
 	expect_equal(bytes.decode_utf8() or "", "")?
 }
 
-// A named resource borrowed through an implicit Optional stays open; its owner closes
+// A named resource borrowed through an implicit nullable stays open; its owner closes
 // it once.
-test "borrowing through an Optional does not close the named owner" {
+test "borrowing through a nullable does not close the named owner" {
 	directory := temporary("optional-borrow-")?
 	path := f"{directory.path()}/log"
 	write_file(path, "").wait()?

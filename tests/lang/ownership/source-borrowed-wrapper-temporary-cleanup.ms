@@ -126,7 +126,7 @@ test "whole transfer keeps newer argument cleanups active until statement end" {
 
 fn resource_path(value Resource?) String => (
 	value
-	or panic("called Optional.get() on null")
+	or panic("called get() on null")
 ).path.clone()
 
 test "borrowed parts are copied before their temporary owner closes" {
@@ -207,7 +207,7 @@ test "whole transferred locals retain their fault cleanup" {
 }
 
 fn fresh_owner(value Resource?) Resource? {
-	return Resource(51, (value or panic("called Optional.get() on null")).path.clone())
+	return Resource(51, (value or panic("called get() on null")).path.clone())
 }
 
 fn fresh_then_faulted(path String) Void {

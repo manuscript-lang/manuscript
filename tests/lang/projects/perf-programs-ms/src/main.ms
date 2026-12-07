@@ -118,7 +118,7 @@ fn bench_map() Int {
 	i = 0
 
 	while i < 8000 {
-		sum += m.get(i) or panic("called Optional.get() on null")
+		sum += m.get(i) or panic("called get() on null")
 		i += 1
 	}
 

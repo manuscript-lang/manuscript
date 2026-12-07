@@ -70,11 +70,11 @@ test "methods: Result or default reports logical operands error with get_or hint
 	expect_equal(msgs.length(), 1)?
 	expect_equal(
 		msgs[0],
-		"MS3000: logical operands require Bool, found Int! and Int; `or` gives a default only to an Optional: write `.get_or(default)` on a Result, or `?` to pass its error on",
+		"MS3000: logical operands require Bool, found Int! and Int; `or` gives a default only to a nullable: write `.get_or(default)` on a Result, or `?` to pass its error on",
 	)?
 }
 
-test "methods: Optional or rejects mismatched right operand and accepts valid forms" {
+test "methods: nullable or rejects mismatched right operand and accepts valid forms" {
 	bad := """
 		fn wrong(value Int?) Int {
 			return value or "missing"

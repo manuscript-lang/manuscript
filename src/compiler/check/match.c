@@ -32,7 +32,7 @@ static MsTy payload(Body *body, MsTy scrutinee, const MsTyCase *kase, uint32_t a
 /* `value:` on an optional names the payload. */
 static MsTy bare_payload(const Body *body, const MsArm *arm, MsTy scrutinee) {
   const MsTyTable *types = &body->program->types;
-  return arm->bare && ms_ty_is(types, scrutinee, MS_BUILTIN_Optional) && ms_ty_arg_count(types, scrutinee) == 1
+  return arm->bare && ms_ty_is(types, scrutinee, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, scrutinee) == 1
              ? ms_ty_args(types, scrutinee)[0]
              : MS_TY_NONE;
 }
@@ -127,7 +127,7 @@ static void report_unknown_arm(Body *body, const MsArm *arm, MsName name, MsTy s
     ms_strbuild_append(&out, ms_names_span(program->names, arm->bindings.ptr[0].name));
     ms_strbuild_append_text(&out, "' is not a case of ");
     ms_strbuild_append(&out, ms_names_span(program->names, ms_ty_row(&program->types, scrutinee)->name)); /* the type's own name, as the oracle writes it */
-    ms_strbuild_append_text(&out, "; a lone lowercase name binds an Optional's payload, but this is not an Optional; use "
+    ms_strbuild_append_text(&out, "; a lone lowercase name binds a nullable's payload, but this is not a nullable; use "
                                   "'_' for a catch-all arm, or one of the cases: ");
     ms_suggest_list(&out, &names, 12);
   } else if (text.len == 0) {
@@ -159,7 +159,7 @@ static void report_unknown_arm(Body *body, const MsArm *arm, MsName name, MsTy s
 static void check_alternative_arm(Body *body, ArmState *state, const MsArm *arm) {
   MsCheckProgram *program = body->program;
   const MsTyTable *types = &program->types;
-  const bool optional_binding = arm->bare && ms_ty_is(types, state->scrutinee, MS_BUILTIN_Optional);
+  const bool optional_binding = arm->bare && ms_ty_is(types, state->scrutinee, MS_BUILTIN_Nullable);
   const MsName some = ms_names_intern(program->names, ms_span_of_text("some"));
   const MsName name = optional_binding ? some : path_name(arm->path);
   const size_t bindings = arm->bare && !optional_binding ? 0 : arm->bindings.len;
@@ -469,7 +469,7 @@ static void check_exhaustive(Body *body, const MsExpr *expr, MsTy scrutinee) {
         ms_span_is_text(ms_names_span(program->names, arm->path->u.sym), "_")) {
       return;
     }
-    if (arm->bare && ms_ty_is(&program->types, scrutinee, MS_BUILTIN_Optional)) { /* a lone name binds the payload */
+    if (arm->bare && ms_ty_is(&program->types, scrutinee, MS_BUILTIN_Nullable)) { /* a lone name binds the payload */
       for (uint32_t kase = 0; kase < def->cases.len; kase++) {
         if (ms_span_is_text(ms_names_span(program->names, def->cases.ptr[kase].name), "some")) {
           seen[kase] = 1;

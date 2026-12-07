@@ -51,7 +51,7 @@ fn is_ordered(receiver String) Bool {
 }
 
 // The names of the functions the prelude's core module declares on the generic type
-// `head` (`Result`, `Optional`): `fn Result[T, E].get_or`.
+// `head` (`Result`, `nullable`): `fn Result[T, E].get_or`.
 export fn declared_methods(
 	stdlib_sources Map[String, String],
 	head String,

@@ -2626,19 +2626,7 @@ fn emit_indirect_call(
 	return cx.hir.add_node(HK_INDIRECT_CALL, ret_ty, callee_h, hir_ex, span)
 }
 
-// Whether `node` is `Optional.<case>`, the written form of a nullable's alternatives.
-fn is_optional_case(ast Ast, node UInt32, case_name String) Bool {
-	if ast.tag(node) != NK_MEMBER { return false }
-	if ast.strings.get(
-		ast.rhs(node)
-	) != case_name { return false }
-
-	recv := ast.lhs(node)
-	return ast.tag(recv) == NK_IDENT and ast.strings.get(ast.lhs(recv)) == "Optional"
-}
-
-// The arm binding `name` to the value a nullable scrutinee holds, for a bare name or
-// `Optional.some(name)`.
+// The arm binding `name` to the value a nullable scrutinee holds, for a bare name.
 fn nullable_arm_binding(
 	var cx Checker,
 	name String,
@@ -6743,12 +6731,12 @@ fn check_result_enclosing(
 	cx.report(span, "MS3000", msg)
 }
 
-// `?` on an Optional in a function that returns neither an Optional nor Void.
+// `?` on a nullable in a function that returns neither a nullable nor Void.
 fn report_optional_try(var cx Checker, enclosing UInt32, move span Span) Void {
 	msg := if is_result_ty(enclosing) {
-		"'?' on an Optional leaves the function when the value is absent, but this function returns a Result; turn the absence into an error with 'ok_or(x, Error(\"...\"))?', or use 'if x != null'"
+		"'?' on a nullable leaves the function when the value is absent, but this function returns a Result; turn the absence into an error with 'ok_or(x, Error(\"...\"))?', or use 'if x != null'"
 	} else {
-		"'?' on an Optional leaves the function when the value is absent, so the function must return an Optional or Void; declare it to return T?, or use 'if x != null', or 'x or default'"
+		"'?' on a nullable leaves the function when the value is absent, so the function must return a nullable or Void; declare it to return T?, or use 'if x != null', or 'x or default'"
 	}
 	cx.report(span, "MS3000", msg)
 }
@@ -6826,7 +6814,7 @@ fn check_try_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 			cx.report(
 				try_span.clone(),
 				"MS3000",
-				f"'?' requires a Result or an Optional, found {type_show(cx.hir, rty)}; apply '?' to a value of type Result[T, E] or T?",
+				f"'?' requires a Result or a nullable, found {type_show(cx.hir, rty)}; apply '?' to a value of type Result[T, E] or T?",
 			)
 		}
 
@@ -7071,7 +7059,7 @@ fn check_for_iterator(
 		cx.report(
 			span.clone(),
 			"MS3000",
-			f"`next` must answer an Optional to end the loop, found {type_show(cx.hir, next_ty)}",
+			f"`next` must answer a nullable to end the loop, found {type_show(cx.hir, next_ty)}",
 		)
 		return HIR_NONE
 	}
@@ -7280,7 +7268,7 @@ fn check_if_expr(
 				cx.report(
 					ast.span(rhs_ast).clone(),
 					"MS3000",
-					f"an if binding requires an Optional or Result, found {type_show(cx.hir, vty)}; use 'if' for a Bool condition or 'match' for other alternatives",
+					f"an if binding requires a nullable or Result, found {type_show(cx.hir, vty)}; use 'if' for a Bool condition or 'match' for other alternatives",
 				)
 			}
 			cond_h = get_tmp
@@ -9246,17 +9234,17 @@ fn check_member_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt3
 	var lhs_ast = ast.lhs(node)
 	fname := ast.strings.get(ast.rhs(node)).clone()
 
-	// `Optional[Int].null`: an Optional has no qualified cases.
+	// `Nullable[Int].null`: a Nullable has no qualified cases.
 	if (
 		ast.tag(lhs_ast) == NK_TYPE_APPLY
 		and ast.tag(ast.lhs(lhs_ast)) == NK_IDENT
-		and ast.strings.get(ast.lhs(ast.lhs(lhs_ast))) == "Optional"
+		and ast.strings.get(ast.lhs(ast.lhs(lhs_ast))) == "Nullable"
 	) {
 		report_type_member(
 			cx,
 			span.clone(),
 			make_nullable_ty(TY_INT),
-			"Optional",
+			"Nullable",
 			fname,
 			false,
 		)
@@ -9824,7 +9812,7 @@ export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 }
 
 // Whether a known type cannot be matched: only an enum, an interface value, an
-// Optional, a Result, Int, String or Bool can.
+// nullable, a Result, Int, String or Bool can.
 fn unmatchable(cx Checker, ty UInt32) Bool {
 	if ty == TY_ERROR or cx.has_error_ty(
 		ty
@@ -9836,7 +9824,7 @@ fn unmatchable(cx Checker, ty UInt32) Bool {
 }
 
 // Whether two arms of a match give values of kinds that cannot be one type: text,
-// a number, a Bool. Anything that converts (Optional, Result, widths, interfaces)
+// a number, a Bool. Anything that converts (nullable, Result, widths, interfaces)
 // is left to the conversion.
 fn arms_disagree(first, other UInt32) Bool {
 	if first == other { return false }
@@ -9973,7 +9961,7 @@ fn check_match_arms(
 		var ptag = ast.tag(pat_ast)
 		var arm_mark = -1
 
-		// An arm over an Optional that names no case of it is reported once; its
+		// An arm over a nullable that names no case of it is reported once; its
 		// body reads no names, as C walks it for its types only.
 		if is_nullable_ty(scrut_ty) {
 			written := optional_arm_name(ast, pat_ast)
@@ -10077,12 +10065,6 @@ fn check_match_arms(
 			pval = cx.hir.strings.intern(text)
 		} else if ptag == NK_NULL_LIT {
 			pkind = PAT_NULL
-		} else if (
-			ptag == NK_MEMBER
-			and is_optional_case(ast, pat_ast, "null")
-			and is_nullable_ty(scrut_ty)
-		) {
-			pkind = PAT_NULL
 		} else if ptag == NK_MEMBER and is_enum_ty(scrut_ty) {
 			cname := ast.strings.get(ast.rhs(pat_ast)).clone()
 			cidx := find_enum_case(cx.hir.enums[enum_idx(scrut_ty)], cname)
@@ -10172,21 +10154,7 @@ fn check_match_arms(
 				cname = ast.strings.get(ast.lhs(pcallee)).clone()
 			}
 
-			if (
-				is_nullable_ty(scrut_ty)
-				and is_optional_case(ast, pcallee, "some")
-				and pargc == 1
-				and ast.tag(ast.extra[pex + 1]) == NK_IDENT
-			) {
-				bname := ast.strings.get(ast.lhs(ast.extra[pex + 1])).clone()
-				bare_bind_def = nullable_arm_binding(
-					cx,
-					bname,
-					scrut_ty,
-					scrut_lid,
-					ast.span(ast.extra[pex + 1]).clone(),
-				)
-			} else if is_result_ty(scrut_ty) and (cname == "ok" or cname == "error") {
+			if is_result_ty(scrut_ty) and (cname == "ok" or cname == "error") {
 				pkind = if cname == "ok" { PAT_OK } else { PAT_ERR }
 
 				bty := if cname == "ok" {

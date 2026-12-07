@@ -42,7 +42,7 @@ Declaration order does not matter: names and signatures are collected before bod
 
 The intrinsic core type names are `Bool`, `Int`, `Float`, `String`, `Void`, and `Never`. The standard interfaces `Equal`, `Comparable`, `Hashable`, and `Clonable` also have fixed identities in the prelude. Declarations, imports, and type parameters cannot redefine these. A local may reuse a module-level name, but it cannot shadow another local or parameter unless the new name starts with `_`; see [scope and shadowing](../basics/bindings.md#scope-and-shadowing). A value name cannot be used as a type.
 
-Prelude declarations: `Optional`, `Result`, `Error`, `List`, `Map`, `Set`, `ListEntry`, `MapEntry`, `print`, `ok_or`, and `null`, `ok`, `error`. A present optional is a plain value in a `T?` position; there is no `some(...)` constructor. Qualify a Result case when its types need context, for example `Result[Int, Error].ok(3)`. A module declaration or import reusing a prelude name is rejected ("reuses a prelude name"); locals, parameters, and type parameters may shadow them.
+Prelude declarations: `nullable`, `Result`, `Error`, `List`, `Map`, `Set`, `ListEntry`, `MapEntry`, `print`, `ok_or`, and `null`, `ok`, `error`. A present optional is a plain value in a `T?` position; there is no `some(...)` constructor. Qualify a Result case when its types need context, for example `Result[Int, Error].ok(3)`. A module declaration or import reusing a prelude name is rejected ("reuses a prelude name"); locals, parameters, and type parameters may shadow them.
 
 An explicit import of a prelude declaration, including `Equal` and `Hashable`, is rejected with `MS2003`; remove the import. Other exports of the same standard modules, such as collection builders, still need explicit imports.
 
@@ -120,7 +120,7 @@ import Queue from "@std/collections/queue.ms"
 
 `@std` is always available, needs no `[aliases]` entry, and cannot be overridden. An import brings in only the named declaration, not the other types its signatures mention (`Result`, for example, comes from the prelude). Import each operation you call, such as `read_file` from `@std/os/fs.ms`.
 
-## Optional aliases
+## nullable aliases
 
 A project-root `ms.toml` can define file and directory aliases. With `@domain` mapped to `./src/domain` and `@customers` to `./src/domain/customers.ms`, either import selects the same type:
 

@@ -672,7 +672,7 @@ static bool is_null_literal(const LowerFn *fn, const MsExpr *expr) {
 }
 
 static MirValue lower_binary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
-  if (expr->op == MS_B_OR && ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, expr->u.bin.left->id), MS_BUILTIN_Optional)) {
+  if (expr->op == MS_B_OR && ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, expr->u.bin.left->id), MS_BUILTIN_Nullable)) {
     return fn_lower_or_null(fn, expr, want);
   }
   if (expr->op == MS_B_AND || expr->op == MS_B_OR) {

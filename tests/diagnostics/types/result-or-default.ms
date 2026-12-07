@@ -7,4 +7,4 @@ fn parse(text String) Int! {
 fn main() Void {
 	print(parse("12") or 0)
 }
-// expect-error: MS3000 8:23 logical operands require Bool, found Int! and Int; `or` gives a default only to an Optional: write `.get_or(default)` on a Result, or `?` to pass its error on
+// expect-error: MS3000 8:23 logical operands require Bool, found Int! and Int; `or` gives a default only to a nullable: write `.get_or(default)` on a Result, or `?` to pass its error on

@@ -194,7 +194,7 @@ Targets, imported diagnostics, and documented modules are deduplicated and order
 | `command`, `build_type` | `build` or `profile`, and the native build level |
 | `source_root`, `output` | Source root and absolute executable or bundle destination |
 | `completed`, `exit_code` | Build success or normal process completion, and CLI status |
-| `reason` | Optional `compile_error`, `build_error`, `artifact_error`, `execution_error`, `output_error`, `program_exit`, or `interrupted` |
+| `reason` | nullable `compile_error`, `build_error`, `artifact_error`, `execution_error`, `output_error`, `program_exit`, or `interrupted` |
 | `artifacts` | Planned artifacts in stable order, each with `kind`, absolute `path`, and `state` |
 | `stdout`, `stdout_base64` | Captured application text, or base64 for invalid UTF-8 (then `stdout` is empty) |
 | `diagnostics` | Source diagnostics or `MSN001` operational errors; an array even when empty |
@@ -248,10 +248,10 @@ Test results:
 | `stdout` | Complete captured native stdout |
 | `stdout_base64` | Replaces `stdout` (then empty) when bytes are not valid UTF-8 |
 | `diagnostics` | Compile diagnostics, or execution, build, or report errors; empty on ordinary runs |
-| `fixture_errors` | Optional file-level lifecycle failures with `file`, `phase`, `failure`, optional `position` |
-| `reason` | Optional `fixture_error`, `fixture_abandoned`, `cancelled`, `listed`, `fail_fast`, `no_tests`, `no_match`, `compile_error`, `build_error`, `execution_error`, or `argument_error` |
+| `fixture_errors` | nullable file-level lifecycle failures with `file`, `phase`, `failure`, optional `position` |
+| `reason` | nullable `fixture_error`, `fixture_abandoned`, `cancelled`, `listed`, `fail_fast`, `no_tests`, `no_match`, `compile_error`, `build_error`, `execution_error`, or `argument_error` |
 
-- Test `status` is `passed`, `failed`, or `skipped`. Listing sets `listed: true` and leaves selected tests `not_run`; fail-fast leaves the rest `not_run`. Optional `repeat` and `shuffle_seed` describe order.
+- Test `status` is `passed`, `failed`, or `skipped`. Listing sets `listed: true` and leaves selected tests `not_run`; fail-fast leaves the rest `not_run`. nullable `repeat` and `shuffle_seed` describe order.
 - If the process stops early, the active test is `incomplete` and later ones are `not_run`.
 - Outcomes come from a separate result channel, so test output that looks like RUN/PASS/FAIL creates none. Stderr never enters the JSON.
 - No test blocks: exit 0, `reason: "no_tests"`. Unmatched filter: exit 1, `reason: "no_match"`. Test failures exit 1; abrupt native exits keep their status with `completed: false`. `MST001` marks non-source execution, build, or report failures.
@@ -282,9 +282,9 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL103 | warning | Unreachable statement |
 | MSL106 | error | Capitalized match payload name that creates a fresh binding instead of matching a case. Use a helper or rename. See [payload patterns](../core-language/control-flow/pattern-matching.md#payload-patterns) |
 | MSL107 | error | `match` nested inside another `match`, including inline callbacks. Use an early-exit binding, a trailing `?`, or a helper. See [flat match flow](../core-language/control-flow/pattern-matching.md#keep-match-flow-flat) |
-| MSL108 | warning | `match` on an Optional with only a payload arm and `null`; narrow with `if x != null` or `x or fallback` |
+| MSL108 | warning | `match` on a nullable with only a payload arm and `null`; narrow with `if x != null` or `x or fallback` |
 | MSL109 | warning | `match` on a Result with only `ok` and `error` arms; use a trailing `?`, `if v := x`, or a Result method |
-| MSL110 | warning | Unchecked `.get()` without a default; narrow with `if x != null` or `x or fallback` for Optionals, or `?` / `get_or` for Results. See [Optionals](../core-language/types/optionals.md) |
+| MSL110 | warning | Unchecked `.get()` without a default; narrow with `if x != null` or `x or fallback` for Nullables, or `?` / `get_or` for Results. See [Nullables](../core-language/types/optionals.md) |
 | MSL111 | error | `while true` loop in a module that imports `@std/concurrency/promise.ms` whose body neither waits nor exits; other promises cannot run and cancellation or a timeout cannot stop it. See [loops](../core-language/control-flow/loops.md#cancellation) |
 | MSL112 | error | A function that calls itself on every path: no `return`, `?`, or fault leaves it before the recursive call, so it cannot finish. Add a base case. Only direct self-calls of module-level functions are found |
 | MSL114 | error | A resource closed when its scope ends whose type has a zero-argument `flush` or `commit` returning a `Result` that nothing calls. Call the separate fallible operation, such as `x.flush()?`, before the scope ends so its result is handled. See [scopes](../core-language/cleanup/scopes.md) |

@@ -53,7 +53,7 @@ test "ticker keeps its original cadence when the consumer misses ticks" {
 	// assumed.
 	period := nanoseconds(10000019)
 	var ticks = ticker(period.clone())
-	first := ((ticks.next()?) or panic("called Optional.get() on null")).clone()
+	first := ((ticks.next()?) or panic("called get() on null")).clone()
 
 	for pause in [
 		period.multiply(4).add(nanoseconds(1)),
@@ -61,8 +61,8 @@ test "ticker keeps its original cadence when the consumer misses ticks" {
 	] {
 		sleep(pause).wait()?
 
-		pending := ((ticks.next()?) or panic("called Optional.get() on null")).clone()
-		next := ((ticks.next()?) or panic("called Optional.get() on null")).clone()
+		pending := ((ticks.next()?) or panic("called get() on null")).clone()
+		next := ((ticks.next()?) or panic("called get() on null")).clone()
 		pending_offset := pending.difference(first).to_nanoseconds()
 		next_offset := next.difference(first).to_nanoseconds()
 		expect_equal(pending_offset % period.to_nanoseconds(), 0)?

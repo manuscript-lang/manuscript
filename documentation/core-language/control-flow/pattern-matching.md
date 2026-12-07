@@ -5,7 +5,7 @@ weight = 3
 
 # Pattern matching
 
-`match` handles each case of an enum type and names the case's data. Use it for your own enums and interface values. For Optionals and Results, use `if x != null`, `or`, `if v := result`, or `?` as described [below](#optional-and-result-values).
+`match` handles each case of an enum type and names the case's data. Use it for your own enums and interface values. For Nullables and Results, use `if x != null`, `or`, `if v := result`, or `?` as described [below](#optional-and-result-values).
 
 `match` is an expression: it can initialize a binding, be an argument, or stand alone with its result discarded. The scrutinee evaluates once and only the selected arm runs. Save this complete example as `payment.ms` and run `ms run payment.ms`:
 
@@ -44,10 +44,10 @@ Each arm handles one case and gives its payload a local name. A newly added case
 
 ## Keep match flow flat
 
-Nested `match` is an anti-pattern. Use early returns, propagate errors with `?`, narrow Optionals with `if x != null` or `or`, or call a small helper (the interface handler below shows a helper).
+Nested `match` is an anti-pattern. Use early returns, propagate errors with `?`, narrow Nullables with `if x != null` or `or`, or call a small helper (the interface handler below shows a helper).
 
 - `ms check --only lint` reports **MSL107** at each inner match, including inside inline callbacks. Helpers and sequential matches are fine. The type checker still accepts nesting; this is style only.
-- An `Optional` has no `some` pattern: the present arm is a bare lowercase name beside `null =>` (`v =>` binds the payload). A two-arm payload/`null` match is **MSL108**. Use `if x != null` or `x or fallback` ([Optionals](../types/optionals.md)).
+- An `nullable` has no `some` pattern: the present arm is a bare lowercase name beside `null =>` (`v =>` binds the payload). A two-arm payload/`null` match is **MSL108**. Use `if x != null` or `x or fallback` ([Nullables](../types/optionals.md)).
 
 Matching a `Result` with only `ok` and `error` arms is flagged the same way as advisory **MSL109**. Use `?`, `if value := result { ... }` with `} else {`, or a Result method such as `get_or(default)`, `is_error`, or `err`.
 
@@ -101,7 +101,7 @@ Short arms put the value after the arrow (`null => 0`). End an effect-only arm w
 
 Payloads bind by position in field order: exactly one identifier or `_` per field, even though constructors use named fields. Nullary cases are a bare name without `()`.
 
-A lone lowercase arm binds a payload only when matching an `Optional`; on another enum it names a payloadless variant, including a variant that is named in lowercase.
+A lone lowercase arm binds a payload only when matching a nullable; on another enum it names a payloadless variant, including a variant that is named in lowercase.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -149,9 +149,9 @@ fn paid(payment Payment) Bool {
 
 Adding a case breaks matches without a wildcard; a wildcard absorbs it. Return completeness follows the [function return rules](../functions/declarations-and-calls.md#void-and-never).
 
-## Optional and Result values
+## nullable and Result values
 
-[Optional](../types/optionals.md) and [Result](../errors/results.md) are enums, but do not match them. Narrow Optionals with `if value != null { ... }` or `value or fallback`; handle Results with `?`, `if value := result { ... }`, `get_or(default)`, or `is_error()` with `err()`.
+[nullable](../types/optionals.md) and [Result](../errors/results.md) are enums, but do not match them. Narrow Nullables with `if value != null { ... }` or `value or fallback`; handle Results with `?`, `if value := result { ... }`, `get_or(default)`, or `is_error()` with `err()`.
 
 ## Interface type patterns {#contract-type-patterns}
 

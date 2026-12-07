@@ -1,6 +1,6 @@
 // conform: tags=diagnostics,faults,formatter,optional,tier-core
 // conform: phase=check,parse
-// conform: origin=pkg/compiler/optional_test.go:62 TestOptionalMethodsRejectInvalidContracts
+// conform: origin=pkg/compiler/optional_test.go:62 TestNullableMethodsRejectInvalidContracts
 fn wrong(value Int?) Int {
 	return value or "missing"
 }

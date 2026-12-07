@@ -58,7 +58,7 @@ test "List pop and distinct copy payloads" {
 	shared := Box(1)
 	var boxes = [shared.clone()]
 	popped := boxes.pop()
-	var item = (popped or panic("called Optional.get() on null")).clone()
+	var item = (popped or panic("called get() on null")).clone()
 	item.value = 2
 	expect_false(shared.value != 1 or item.value != 2 or not boxes.is_empty())?
 

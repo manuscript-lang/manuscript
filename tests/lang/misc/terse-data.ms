@@ -13,7 +13,7 @@ fn size(values Map[String, Int]) Int => values.length()
 
 fn optional_size(values Map[String, Int]?) Int => (
 	values
-	or panic("called Optional.get() on null")
+	or panic("called get() on null")
 ).length()
 
 fn mark(var log List[Int], value Int) Int {

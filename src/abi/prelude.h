@@ -9,7 +9,7 @@ MS_UNUSED static const char *const MS_PRIMITIVE_TYPES[] = {"Bool",   "Int",    "
                                                            "Int64",  "UInt8",  "UInt16",  "UInt32",  "UInt64",  "Float32",
                                                            "Float64", "String", "Void",    "Never"};
 MS_UNUSED static const char *const MS_PRELUDE_TYPES[] = {"Equal", "Stringable", "Comparable", "Hashable", "Clonable",
-                                                         "Optional", "Result", "Error", "List", "Map", "Set",
+                                                         "Nullable", "Result", "Error", "List", "Map", "Set",
                                                          "ListEntry", "MapEntry"};
 
 #define MS_PRIMITIVE_TYPE_COUNT (sizeof MS_PRIMITIVE_TYPES / sizeof MS_PRIMITIVE_TYPES[0])

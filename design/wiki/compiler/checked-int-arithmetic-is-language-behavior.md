@@ -25,7 +25,7 @@ Radix spellings must be normalized before checking decimal suffixes or exponent 
 
 Unary identity signs belong to literal trees too. Propagate sized context through `+`/`-` only when `literal_hint` proves a same-kind literal tree; never narrow a named value implicitly. Keep unsigned-negative and intermediate-overflow rejection and single-rounding Float32 behavior ([regression](../../../tests/lang/misc/unary-plus-literal-context.ms)).
 
-Optional payload context must reach the same literal trees. Constructor argument probing can cache a default `Int` or `Float` before the sized payload is known; recheck only proven numeric literals when that cached type differs. Preserve intermediate-fault checks and one-layer wrapping (checker fixtures).
+nullable payload context must reach the same literal trees. Constructor argument probing can cache a default `Int` or `Float` before the sized payload is known; recheck only proven numeric literals when that cached type differs. Preserve intermediate-fault checks and one-layer wrapping (checker fixtures).
 
 A sized result reports the type-range fault message, never a 64-bit overflow message: `UInt32 * UInt32` can overflow 64-bit signed before the type range (the Rust Cranelift backend multiplied in 64 bits and reported the wrong text; the LLVM emitter checks at the type's own width). Found by differential generation of every sized type across backends and profiles ([fixture](../../../tests/lang/faults/unsigned-multiply-fault-message.ms)).
 

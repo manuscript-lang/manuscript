@@ -254,7 +254,7 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
                                    fn->subst.args, fn->subst.count);
         const size_t params = ms_ty_param_count(&fn->cx->program->types, call->callee_ty);
         if (params != 0 && index + params >= call->arg_count && fn_type(fn, checked) != mir_b_ty(&fn->b, out[index])) {
-          /* A value converted to the Optional the parameter takes closes as that Optional. */
+          /* A value converted to the nullable the parameter takes closes as that nullable. */
           checked = ms_ty_subst(&fn->cx->program->types,
                                 ms_ty_params(&fn->cx->program->types, call->callee_ty)[index + params - call->arg_count].ty,
                                 fn->subst.vars, fn->subst.args, fn->subst.count);

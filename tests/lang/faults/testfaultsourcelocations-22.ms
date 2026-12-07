@@ -4,13 +4,13 @@
 import panic from "@std/core.ms"
 
 fn extract[T](move value T?) T {
-	return value or panic("called Optional.get() on null")
+	return value or panic("called get() on null")
 }
 
 export fn main() Int {
 	return extract[Int](null)
 }
 // expect-exit: 134
-// expect-stderr: called Optional.get() on null
+// expect-stderr: called get() on null
 // expect-stderr:   at testfaultsourcelocations-22.ms:7 in extract
 // expect-stderr:   at testfaultsourcelocations-22.ms:11 in main

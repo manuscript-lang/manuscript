@@ -15,7 +15,7 @@ fn move Marker.close() Void! => append_file(self.log, f"{self.id},").wait()
 
 fn keep_or_drop[T](drop Bool, move value T?) T? {
 	if drop { return null }
-	return value or panic("called Optional.get() on null")
+	return value or panic("called get() on null")
 }
 
 test "a generic parameter a path does not move is closed on that path" {

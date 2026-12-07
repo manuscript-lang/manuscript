@@ -27,15 +27,15 @@ test "prelude cases and optional methods need no imports" {
 	qualified Int? := 5
 	expect_false((inferred == null) or (absent != null))?
 	expect_false(
-		(inferred or panic("called Optional.get() on null")) != 3 or (
+		(inferred or panic("called get() on null")) != 3 or (
 			qualified
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) != 5
 	)?
 	expect_false(((absent or 9) != 9 or (absent or 11) != 11))?
 
 	value := success()?
-	expect_equal(value or panic("called Optional.get() on null"), 7)?
+	expect_equal(value or panic("called get() on null"), 7)?
 }
 
 test "try forwards an error of the same type unchanged" {

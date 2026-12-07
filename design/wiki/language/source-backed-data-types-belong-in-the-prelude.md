@@ -2,8 +2,8 @@
 
 # Source-backed data types belong in the prelude
 
-Decision: the user requested Optional, Result, their related helpers, and Error without imports. The later accepted [issue #187 direction](https://github.com/manuscript-lang/manuscript/issues/187#issuecomment-6138072921) adds List and Map to that scope; Set uses the same mechanism. The latest direction removes existing imports and requires every type referenced by the public List/Map/Set API in the prelude.
+Decision: the user requested nullable, Result, their related helpers, and Error without imports. The later accepted [issue #187 direction](https://github.com/manuscript-lang/manuscript/issues/187#issuecomment-6138072921) adds List and Map to that scope; Set uses the same mechanism. The latest direction removes existing imports and requires every type referenced by the public List/Map/Set API in the prelude.
 
 Apply when: changing prelude scope, standard imports, case lookup, or editor auto-imports.
 Evidence: [module scope rules](../../../documentation/core-language/modules/declarations.md#names-and-declaration-order), [prelude conformance](../../../tests/lang/misc/prelude.ms), [collection execution](../../../tests/lang/misc/collection-prelude.ms), [Set execution](../../../tests/lang/lists/set-prelude.ms), prelude import resolution.
-Verify: Optional methods and Result propagation into Error execute without imports; incomplete constructors and ambiguous cases still fail; editor completion adds no redundant import and definitions reach standard source.
+Verify: nullable methods and Result propagation into Error execute without imports; incomplete constructors and ambiguous cases still fail; editor completion adds no redundant import and definitions reach standard source.

@@ -95,7 +95,7 @@ static void accepted_drop(MsObj *object) {
 /* ---- options ---- */
 
 /* The size a limit option names: SIZE_MAX for none, false for a negative one. */
-static bool size_limit(MsOptionalInt option, size_t *out) {
+static bool size_limit(MsNullableInt option, size_t *out) {
   if (!option.present) {
     *out = SIZE_MAX;
     return true;
@@ -104,7 +104,7 @@ static bool size_limit(MsOptionalInt option, size_t *out) {
   return option.value >= 0;
 }
 
-static bool time_limit(MsOptionalInt option, int64_t *out) {
+static bool time_limit(MsNullableInt option, int64_t *out) {
   *out = option.present ? option.value : -1;
   return !option.present || option.value >= 0;
 }
@@ -112,9 +112,9 @@ static bool time_limit(MsOptionalInt option, int64_t *out) {
 enum { DEFAULT_HEADER_BYTES = 1 << 20 };
 
 static bool limits_of(const MsHttpServerOptionsWire *wire, MsServeLimits *limits) {
-  MsOptionalInt header = wire->max_header_bytes;
+  MsNullableInt header = wire->max_header_bytes;
   if (!header.present) {
-    header = (MsOptionalInt){1, DEFAULT_HEADER_BYTES};
+    header = (MsNullableInt){1, DEFAULT_HEADER_BYTES};
   }
   const bool valid =
       size_limit(wire->max_requests, &limits->admission) && size_limit(wire->max_body_bytes, &limits->body) &&

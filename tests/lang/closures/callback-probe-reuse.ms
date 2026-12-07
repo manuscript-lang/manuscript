@@ -10,7 +10,7 @@ fn apply[T, U](value T, transform fn(T) U) U => transform(value)
 fn choose[T](first fn() T, second fn() T) T => first()
 
 fn optional[T, U](value T, transform (fn(T) U)?) U {
-	return (transform or panic("called Optional.get() on null"))(value)
+	return (transform or panic("called get() on null"))(value)
 }
 
 fn with_result[T](transform fn() T!Error) T!Error => transform()

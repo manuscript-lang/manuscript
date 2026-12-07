@@ -218,7 +218,7 @@ Field types must satisfy [public signature closure](../modules/declarations.md#p
 
 ## Recursive data
 
-Types and enums may refer to themselves or each other directly, with no box. Give construction an endpoint with a base case, an `Optional`, or a collection.
+Types and enums may refer to themselves or each other directly, with no box. Give construction an endpoint with a base case, a nullable, or a collection.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
@@ -328,7 +328,7 @@ sum := total(numbers)
 
 ## Growing a tree
 
-A tree grows through a `fn var` method that calls itself on the child with `?.`, which does nothing while the child is absent. An `if var` on an `Optional` parameter or a move out of a field is rejected, so a mutating walk is written as a method. A function that only reads walks with `if node != null { ... }`. A `T?` parameter or field with no default is `null` when omitted.
+A tree grows through a `fn var` method that calls itself on the child with `?.`, which does nothing while the child is absent. An `if var` on a nullable parameter or a move out of a field is rejected, so a mutating walk is written as a method. A function that only reads walks with `if node != null { ... }`. A `T?` parameter or field with no default is `null` when omitted.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript

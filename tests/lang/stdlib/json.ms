@@ -407,7 +407,7 @@ test "JSON parse decodes records by field name with defaults and optional fields
 	expect_false(
 		other.age != 30 or (
 			other.nickname
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) != "bee"
 	)?
 }
@@ -497,7 +497,7 @@ test "JSON parse inverts stringify and works in generic code" {
 	text := stringify(profile)?
 	again Profile := decoded[Profile](text)?
 	expect_equal((stringify(again)?), text)?
-	expect_equal(again.nickname or panic("called Optional.get() on null"), "a")?
+	expect_equal(again.nickname or panic("called get() on null"), "a")?
 
 	shapes List[Shape] := [Shape.Dot, Shape.Rect(3, 4)]
 	shapesBack List[Shape] := decoded[List[Shape]](stringify(shapes)?)?

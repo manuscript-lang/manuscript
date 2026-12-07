@@ -35,7 +35,7 @@ fn capture_keys(source Map[String, Int]) List[fn() String] {
 test "map values move from their owned traversal result" {
 	source := {"a": "alpha", "b": "beta", "c": "gamma"}
 	expect_equal(collect_values(source), ["alpha", "beta", "gamma"])?
-	expect_equal(source.get("b") or panic("called Optional.get() on null"), "beta")?
+	expect_equal(source.get("b") or panic("called get() on null"), "beta")?
 }
 
 test "map entries retain independent nested values after a move" {
@@ -43,7 +43,7 @@ test "map entries retain independent nested values after a move" {
 	var entries = collect_entries(source)
 	entries[0].value.append("changed")
 	expect_equal(entries[0].value, ["alpha", "changed"])?
-	expect_equal(source.get("a") or panic("called Optional.get() on null"), ["alpha"])?
+	expect_equal(source.get("a") or panic("called get() on null"), ["alpha"])?
 	expect_equal(entries[1].value, ["beta"])?
 }
 

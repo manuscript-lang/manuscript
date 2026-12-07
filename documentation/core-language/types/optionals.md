@@ -1,9 +1,9 @@
 +++
-title = "Optional values"
+title = "nullable values"
 weight = 4
 +++
 
-# Optional values
+# nullable values
 
 Use `T?` when a value may be absent: an optional name, a failed lookup, or text that might not contain a number. It holds a `T` or `null`; a plain `T` becomes present wherever a `T?` is expected. `null` needs no import.
 
@@ -28,7 +28,7 @@ Hello, guest!
 
 `name or "guest"` supplies a fallback only when the value is absent. An empty string is still present. There is no `some(...)` constructor.
 
-`T?` is the only spelling; `Optional[T]` is rejected. It applies to the type before it, so a function type needs parentheses: `fn(Int) Int?` returns an optional, `(fn(Int) Int)?` is an optional function.
+`T?` is the only spelling; `Nullable[T]` is rejected. It applies to the type before it, so a function type needs parentheses: `fn(Int) Int?` returns an optional, `(fn(Int) Int)?` is an optional function.
 
 A parameter or field of type `T?` with no default is `null` when omitted, so `= null` is never written; a plain `T` passed for it wraps without `some`.
 
@@ -39,7 +39,7 @@ A parameter or field of type `T?` with no default is `null` when omitted, so `= 
 explicit String? := null
 // Rejected: no type determines the absent payload.
 unknown := null
-// Wrapped: an annotated binding expects an Optional.
+// Wrapped: an annotated binding expects a nullable.
 wrapped String? := "Ada"
 ```
 
@@ -63,7 +63,7 @@ fn main() Void {
 - Because `T??` collapses to `T?`, both `T` and `T?` fit wherever a nullable type is expected.
 - The expression evaluates once, in argument order. Zero, `false`, and empty values stay present.
 - Generic inference matches either the whole optional or its payload: `fn present[T](value T?) T?` infers `T = Int` from `present(4)`. The payload type also gives context to an empty list or incomplete constructor.
-- The same wrapping applies wherever a `T?` is expected: an annotated binding, an assignment, a return, a field or payload, a default, or a collection element (`id Int? := 3`). A user-defined `Optional` gets no wrapping.
+- The same wrapping applies wherever a `T?` is expected: an annotated binding, an assignment, a return, a field or payload, a default, or a collection element (`id Int? := 3`). A user-defined `nullable` gets no wrapping.
 
 For omitted and labeled arguments, see [declarations and calls](../functions/declarations-and-calls.md#argument-names).
 
@@ -120,15 +120,15 @@ fn first_number(text String?) Int? {
 }
 ```
 
-An Optional read in place from a collection or another value (`xs.first()`, `m.get(key)`) is not the caller's to give away. Bind it with `v := xs.first()` and test `v != null`, or `.clone()` it first.
+A nullable read in place from a collection or another value (`xs.first()`, `m.get(key)`) is not the caller's to give away. Bind it with `v := xs.first()` and test `v != null`, or `.clone()` it first.
 
-A [match](../control-flow/pattern-matching.md) on an Optional writes the present arm as a bare lowercase name beside `null =>`; `v =>` binds the payload. `ms check --only lint` reports a two-arm match as MSL108.
+A [match](../control-flow/pattern-matching.md) on a nullable writes the present arm as a bare lowercase name beside `null =>`; `v =>` binds the payload. `ms check --only lint` reports a two-arm match as MSL108.
 
 Use [Result](../errors/results.md) when a failure needs an explanation.
 
 ## Unwrapping with `?`
 
-Postfix `?` gives the present value, or leaves the function when the value is absent. It is the same operator as [error propagation](../errors/propagation.md): on a `Result` it returns the error, on an Optional it returns `null`. The enclosing function must return an Optional (`U?`) or `Void`; a `Void` function simply returns. Inside an anonymous function `?` returns from that function.
+Postfix `?` gives the present value, or leaves the function when the value is absent. It is the same operator as [error propagation](../errors/propagation.md): on a `Result` it returns the error, on a nullable it returns `null`. The enclosing function must return a nullable (`U?`) or `Void`; a `Void` function simply returns. Inside an anonymous function `?` returns from that function.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -147,7 +147,7 @@ fn city_length(user User?) Int? {
 
 `user?.address` is `(user?).address`. If `user` is `null`, the function returns `null` at that point; nothing after it on the line runs, so `a?.f(args)` evaluates `args` only when `a` is present. There is no separate chaining operator.
 
-A function cannot mix the two kinds: `?` on a Result needs a Result return, and `?` on an Optional needs an Optional or `Void` return. Convert explicitly with `ok_or(x, cause)`, an `if x != null { ... }` test, or `x or default`.
+A function cannot mix the two kinds: `?` on a Result needs a Result return, and `?` on a nullable needs a nullable or `Void` return. Convert explicitly with `ok_or(x, cause)`, an `if x != null { ... }` test, or `x or default`.
 
 `?` takes its access from the value it is applied to. It borrows the optional it starts from; when that place is a `var` (a `var` binding or parameter, or a field of one), a `var fn` called through it, or a change to the payload, lands in the optional itself, in place:
 

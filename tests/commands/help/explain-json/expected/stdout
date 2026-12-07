@@ -3,7 +3,7 @@
   "codes": [
     {
       "code": "MSL110",
-      "family": "Optional.get() without a default",
+      "family": "get() on a nullable without a default",
       "severity": "warning",
       "repair": "use `if value := ... { ... }`, or write `get_or(default)`"
     }

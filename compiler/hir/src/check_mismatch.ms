@@ -240,7 +240,7 @@ fn hints(cx Checker, actual, expected UInt32) String {
 		return f"{out}; {type_show(cx.hir, actual)} may be absent; test it first with 'if x != null', or give a default with 'x or default'"
 	}
 	if actual == TY_NULL and not is_nullable_ty(expected) {
-		return f"{out}; null is absent, so it fits only an Optional position: declare the target {type_show(cx.hir, expected)}? or give a value"
+		return f"{out}; null is absent, so it fits only a nullable position: declare the target {type_show(cx.hir, expected)}? or give a value"
 	}
 
 	hint := conversion_hint(cx, actual, expected)

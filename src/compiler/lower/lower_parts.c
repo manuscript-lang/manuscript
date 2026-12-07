@@ -1,5 +1,5 @@
 /* compiler/lower/lower_parts.c: the close of a holder. A type with no close of its own closes the resources it
- * holds: its fields last declared first, the payload of an Optional, the elements of a list last first. The
+ * holds: its fields last declared first, the payload of a nullable, the elements of a list last first. The
  * helper `fn(move holder)` takes each part out of the holder, closes it with its own close (or its own helper),
  * and drops the rest; a part whose close fails faults, since the holder has nowhere to return the error. */
 #include "compiler/check/properties.h"
@@ -48,7 +48,7 @@ static bool supported(MsCheckProgram *program, MsTy ty, MsTyList *seen) {
     }
   }
   ms_ty_list_push(seen, ty);
-  if (is_one_of(program, ty, MS_BUILTIN_Optional) || is_one_of(program, ty, MS_BUILTIN_List)) {
+  if (is_one_of(program, ty, MS_BUILTIN_Nullable) || is_one_of(program, ty, MS_BUILTIN_List)) {
     return supported(program, ms_ty_args(&program->types, ty)[0], seen);
   }
   if (is_result(program, ty)) {
@@ -378,7 +378,7 @@ static uint32_t helper_for(Lower *cx, MsTy ty) {
   MirValue holder = MIR_NONE;
   mir_b_params(&b, &holder, 1);
   const MsTyTable *types = &cx->program->types;
-  if (is_one_of(cx->program, ty, MS_BUILTIN_Optional)) {
+  if (is_one_of(cx->program, ty, MS_BUILTIN_Nullable)) {
     emit_optional(cx, &b, holder, ms_ty_args(types, ty)[0]);
   } else if (is_one_of(cx->program, ty, MS_BUILTIN_List)) {
     emit_list(cx, &b, holder, ms_ty_args(types, ty)[0]);

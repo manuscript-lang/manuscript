@@ -266,7 +266,7 @@ static MirTy lower_native(Lower *cx, MsTy ty) {
 
 static MirTy lower_standard(Lower *cx, MsTy ty, MsBuiltin builtin) {
   switch (builtin) {
-  case MS_BUILTIN_Optional:
+  case MS_BUILTIN_Nullable:
     return lower_args_type(cx, ty, mir_ty_opt);
   case MS_BUILTIN_List:
     return lower_args_type(cx, ty, mir_ty_list);
@@ -286,7 +286,7 @@ static MirTy lower_by_kind(Lower *cx, MsTy ty) {
   case MS_TY_TYPE:
     return builtin == MS_BUILTIN_List ? lower_standard(cx, ty, builtin) : lower_record(cx, ty);
   case MS_TY_ALTERNATIVE:
-    return builtin == MS_BUILTIN_Optional ? lower_standard(cx, ty, builtin) : lower_alt(cx, ty);
+    return builtin == MS_BUILTIN_Nullable ? lower_standard(cx, ty, builtin) : lower_alt(cx, ty);
   case MS_TY_CONTRACT:
     return lower_iface(cx, ty);
   case MS_TY_FUNCTION:

@@ -34,7 +34,7 @@ test "a sum of bytes is the exact total" {
 	var i = 0
 
 	while i < 1000 {
-		values.append((i % 256).to_uint8() or panic("called Optional.get() on null"))
+		values.append((i % 256).to_uint8() or panic("called get() on null"))
 		i += 1
 	}
 
@@ -46,7 +46,7 @@ test "a sum of signed bytes goes negative without a fault" {
 	var i = 0
 
 	while i < 300 {
-		values.append((-100).to_int8() or panic("called Optional.get() on null"))
+		values.append((-100).to_int8() or panic("called get() on null"))
 		i += 1
 	}
 

@@ -1,4 +1,4 @@
-/* compiler/lower/lower_iflet.c: `if x := value { ... }`. The test says whether the value holds a payload (an Optional is
+/* compiler/lower/lower_iflet.c: `if x := value { ... }`. The test says whether the value holds a payload (a nullable is
  * some, a Result is ok); the then branch binds the payload to the pattern's local. */
 #include "compiler/lower/lower_fn.h"
 #include "compiler/own/entry.h"
@@ -16,7 +16,7 @@ static bool holds_payload(LowerFn *fn, MirValue value) {
   if (data->kind == MK_ALT && module->alts.ptr[data->id].std == MSTD_RESULT) {
     return true;
   }
-  return fn_fail(fn, "`if` with a binding tests an Optional or a Result");
+  return fn_fail(fn, "`if` with a binding tests a nullable or a Result");
 }
 
 MirValue fn_iflet_test(LowerFn *fn, MirValue value) {
@@ -44,7 +44,7 @@ bool fn_iflet_owns(LowerFn *fn, const MsStmt *stmt) {
   return fresh && !writes_back && stmt->u.branch.binding->kind == MS_P_NAME;
 }
 
-/* The payload of the Optional or Result `value`, taken out of it: `value` is released but for the payload. */
+/* The payload of the nullable or Result `value`, taken out of it: `value` is released but for the payload. */
 MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty) {
   const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value));
   (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
@@ -124,7 +124,7 @@ bool fn_iflet_bind(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
 
 /* The container and key an `if` that edits an entry names: `if var name = place[key]? { ... }`, or `if var name =
  * place.operation(key):` where the operation is a native that answers the entry the key selects in a list or map (an
- * Optional of the container's value type, given the container's key type): its binding edits the entry itself. */
+ * nullable of the container's value type, given the container's key type): its binding edits the entry itself. */
 bool fn_probe_parts(const LowerFn *fn, const MsStmt *stmt, MsExpr **left, MsExpr **index) {
   return ms_own_probe_parts(fn->cx->program, fn->facts, stmt, left, index);
 }

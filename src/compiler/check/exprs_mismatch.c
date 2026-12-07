@@ -1,5 +1,5 @@
 /* compiler/check/exprs_mismatch.c: the diagnostic for binary operands that do not share one type. Only operand pairs that cannot be told
- * apart from a mistake are reported: two different primitives, or an Optional, a Result or a function beside
+ * apart from a mistake are reported: two different primitives, or a nullable, a Result or a function beside
  * a primitive. Everything else stays with the later operator checks. */
 #include "compiler/check/body.h"
 #include "compiler/syntax/walk.h"
@@ -16,7 +16,7 @@ static bool is_wrapper(const Body *body, MsTy ty, MsBuiltin builtin, size_t argu
 }
 
 static bool is_optional(const Body *body, MsTy ty) {
-  return is_wrapper(body, ty, MS_BUILTIN_Optional, 1);
+  return is_wrapper(body, ty, MS_BUILTIN_Nullable, 1);
 }
 
 static bool is_result(const Body *body, MsTy ty) {
@@ -82,7 +82,7 @@ static void append_type(const Body *body, MsStrBuild *text, MsTy ty) {
   ms_ty_show(text, body->program->names, &body->program->types, ty);
 }
 
-/* An Optional used where its payload is wanted. */
+/* A nullable used where its payload is wanted. */
 static bool optional_hint(const Body *body, MsStrBuild *text, MsTy actual, MsTy other) {
   if (!is_optional(body, actual) || is_optional(body, other)) {
     return false;

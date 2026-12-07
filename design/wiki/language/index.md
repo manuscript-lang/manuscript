@@ -44,7 +44,7 @@ Syntax, types, imports, removals, and language decisions.
 - [Recursive data; generic applications still stay finite](recursive-data-generic-applications-still-stay-finite.md): direct/mutually recursive types are allowed; infinite generic expansions are rejected.
 - [Removing a construct includes its surrounding APIs](removing-a-construct-includes-its-surrounding-apis.md): remove helpers, docs, and add `tests/checks/removed/` entries.
 - [Result error values do not require Error](result-error-values-do-not-require-error.md): `E` may be any type; `?` requires matching `E`.
-- [Source-backed data types belong in the prelude](source-backed-data-types-belong-in-the-prelude.md): `Optional`, `Result`, and `Error` need no import.
+- [Source-backed data types belong in the prelude](source-backed-data-types-belong-in-the-prelude.md): `nullable`, `Result`, and `Error` need no import.
 - [Standard and user code share one method syntax](standard-and-user-code-share-one-method-syntax.md): stdlib uses the same receiver-method syntax as user code; `impl` was removed.
 - [String conversion is available on every value](string-conversion-is-available-on-every-value.md): `to_string()` works on every value.
 - [Surface syntax is its own, not Python's](surface-syntax-is-its-own-not-python-s.md): foreign Python spellings trigger targeted fixes.
@@ -58,7 +58,7 @@ Syntax, types, imports, removals, and language decisions.
 - [`String.split`, `lines` and `chars` borrow their receiver](split-lines-and-chars-borrow-their-receiver.md): results borrow under `view` rules; `.clone()` to store.
 - [Write terse Manuscript](terse-manuscript-idioms.md): prefer concise standard idioms (`print`, `or`, `|`, `"""`, collection helpers).
 - [Optional arguments come last](optional-arguments-come-last.md): required fields/params do not follow `T?` or defaulted ones.
-- [`?` unwraps Results and Optionals; there is no `?.`](question-mark-unwraps-results-and-optionals.md): value or return from enclosing function; `a?.b` is `(a?).b`.
+- [`?` unwraps Results and Nullables; there is no `?.`](question-mark-unwraps-results-and-optionals.md): value or return from enclosing function; `a?.b` is `(a?).b`.
 - [String positions are byte offsets](string-positions-are-byte-offsets.md): `length`, `slice`, `view`, `index_of`, and `scalar_at` use UTF-8 byte offsets.
 - [Plain text never interpolates; `f"..."` text does](plain-text-never-interpolates-f-text-does.md): `"..."` is literal, `f"..."` interpolates, `r"..."` is raw.
 - [A `Char` type is deferred until after the release](a-char-type-is-deferred-until-after-the-release.md): characters remain `Int` until after release.

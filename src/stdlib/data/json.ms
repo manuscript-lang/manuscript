@@ -199,7 +199,7 @@ A value whose shape does not match `T` returns `EBADMSG`; a type that is not `Da
 at compile time. The input, depth and value limits apply to the document before decoding.
 
 - A record is an object. Members may appear in any order. An absent member takes the field's default,
-  else `null` for an `Optional` field. An absent `Void` field becomes `void`; any other absent
+  else `null` for a nullable field. An absent `Void` field becomes `void`; any other absent
   required field returns `EBADMSG`. A member that is not a field is ignored, unless
   `ignore_unknown_fields` is `false`, which makes it return `EBADMSG`.
 - An alternative case without payload is its name as a string; one with payload is externally tagged,

@@ -97,7 +97,7 @@ bool body_find_case(Body *body, MsName name, MsTy expected, const MsPos *at, MsT
   while (ms_scope_next(&module->imports, &cursor, &key, &id)) {
     ms_symbol_list_push(&seen, program->symbols.ptr[*id]);
   }
-  static const char *const PRELUDE[] = {"Optional", "Result"};
+  static const char *const PRELUDE[] = {"Nullable", "Result"};
   for (size_t position = 0; position < MS_COUNT_OF(PRELUDE); position++) {
     ms_symbol_list_push(&seen, program->symbols.ptr[resolver_prelude_symbol(program, intern(body, PRELUDE[position]))]);
   }
@@ -516,10 +516,10 @@ static MsTy none_widened(Body *body, MsExpr *const *entries, size_t count) {
   const MsTy value = body_expr(body, typed, MS_TY_NONE);
   body->quiet = quiet;
   if (value == MS_TY_NONE || holds_invalid(&body->program->types, value, 6) ||
-      ms_ty_is(&body->program->types, value, MS_BUILTIN_Optional)) {
+      ms_ty_is(&body->program->types, value, MS_BUILTIN_Nullable)) {
     return MS_TY_NONE;
   }
-  return body_std_type(body, "Optional", &value, 1);
+  return body_std_type(body, "Nullable", &value, 1);
 }
 
 /* An empty `[]` or `{}` whose type nothing fixes: the element types cannot be guessed from later use. */
@@ -583,7 +583,7 @@ static MsTy list_expr(Body *body, const MsExpr *expr, MsTy expected) {
     if (expr->u.list.len != 0) {
       return MS_TY_NONE; /* an entry of unknown type leaves the literal unknown */
     }
-    if (expected == MS_TY_NONE || ms_ty_is(types, expected, MS_BUILTIN_List) || ms_ty_is(types, expected, MS_BUILTIN_Optional) ||
+    if (expected == MS_TY_NONE || ms_ty_is(types, expected, MS_BUILTIN_List) || ms_ty_is(types, expected, MS_BUILTIN_Nullable) ||
         ms_ty_kind(types, expected) == MS_TY_VARIABLE) {
       return expected;
     }
@@ -620,7 +620,7 @@ static MsTy map_expr(Body *body, const MsExpr *expr, MsTy expected) {
   }
   const MsTyTable *types = &body->program->types;
   if (expr->u.map.len == 0 && expected != MS_TY_NONE && !ms_ty_is(types, expected, MS_BUILTIN_Map) &&
-      !ms_ty_is(types, expected, MS_BUILTIN_Optional) && ms_ty_kind(types, expected) != MS_TY_VARIABLE) {
+      !ms_ty_is(types, expected, MS_BUILTIN_Nullable) && ms_ty_kind(types, expected) != MS_TY_VARIABLE) {
     args[0] = args[1] = body_primitive(body, MS_BUILTIN_Never); /* `{}` where a Set or a record is expected is a map all the same */
   }
   return args[0] == MS_TY_NONE || args[1] == MS_TY_NONE ? expected : body_std_type(body, "Map", args, 2);
@@ -754,7 +754,7 @@ static MsTy probe_expr(Body *body, const MsExpr *expr) {
     report_ownership(body, expr->pos, "`?` after an index is only written as `if var name = place[key]?`, where it borrows the entry in place");
   }
   const MsTy entry = body_expr(body, expr->u.bin.left, MS_TY_NONE);
-  return entry == MS_TY_NONE ? MS_TY_NONE : body_std_type(body, "Optional", &entry, 1);
+  return entry == MS_TY_NONE ? MS_TY_NONE : body_std_type(body, "Nullable", &entry, 1);
 }
 
 /* Whether `ty` mentions a type variable that is not declared by the enclosing function: an inference slot. */
@@ -808,7 +808,7 @@ static void report_uninferred_callback(Body *body, const MsParam *param) {
  * written result, the expected one, or the first returned value's type. */
 static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsTyTable *types = &body->program->types;
-  if (expected != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Optional) && ms_ty_arg_count(types, expected) == 1 &&
+  if (expected != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, expected) == 1 &&
       ms_ty_kind(types, ms_ty_args(types, expected)[0]) == MS_TY_FUNCTION) {
     expected = ms_ty_args(types, expected)[0]; /* a function literal where an optional function is wanted */
   }

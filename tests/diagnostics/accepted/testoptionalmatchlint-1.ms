@@ -1,6 +1,6 @@
 // conform: tags=diagnostics,formatter,match,optional,tier-core
 // conform: phase=check,parse
-// conform: origin=pkg/tooling/optional_match_lint_test.go:14 TestOptionalMatchLint
+// conform: origin=pkg/tooling/optional_match_lint_test.go:14 TestNullableMatchLint
 fn use(value Int?) Int {
 	match value {
 		n => return n

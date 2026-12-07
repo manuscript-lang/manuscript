@@ -54,7 +54,7 @@ type Defaults {
 
 fn Defaults.optional(value Int? = self.base) Int => value or (-1)
 
-test "generic callbacks preserve Optional inputs and present zero" {
+test "generic callbacks preserve nullable inputs and present zero" {
 	values List[Int?] := [null, 0, 4]
 	expect_true(every(values, value => (value == null) or value >= 0))?
 	expect_false(every(values, value => value == null))?
@@ -66,7 +66,7 @@ test "generic callbacks preserve Optional inputs and present zero" {
 	)?
 }
 
-test "generic callbacks see a nested Optional input as one layer" {
+test "generic callbacks see a nested nullable input as one layer" {
 	absent Int?? := null
 	inner_absent Int? := null
 	present_absent Int?? := inner_absent
@@ -77,7 +77,7 @@ test "generic callbacks see a nested Optional input as one layer" {
 	expect_true(every([present_zero], value => ((value != null) and value == 0)))?
 }
 
-test "generic callbacks keep Optional inputs through nested closures" {
+test "generic callbacks keep nullable inputs through nested closures" {
 	value Int? := null
 	zero Int? := 0
 	expect_true(nested(value, item => item == null))?
@@ -94,7 +94,7 @@ test "generic closure defaults and explicit callable arguments keep their behavi
 	expect_true(defaulted(absent, absent, same_optional))?
 }
 
-test "Optional closure defaults distinguish omitted and explicitly absent values" {
+test "nullable closure defaults distinguish omitted and explicitly absent values" {
 	choose := fn(value Int? = 7) Int => value or (-1)
 	expect_equal(choose(), 7)?
 	expect_equal(choose(null), -1)?
@@ -104,7 +104,7 @@ test "Optional closure defaults distinguish omitted and explicitly absent values
 	expect_equal(required(null), -1)?
 }
 
-test "named and bound Optional defaults distinguish omitted and absent arguments" {
+test "named and bound nullable defaults distinguish omitted and absent arguments" {
 	named := optional_default
 	expect_equal(named(), 7)?
 	expect_equal(named(null), -1)?
@@ -119,7 +119,7 @@ test "named and bound Optional defaults distinguish omitted and absent arguments
 	expect_equal(bound(0), 0)?
 }
 
-test "implicit Optional lambda defaults remain callable through inferred and explicit types" {
+test "implicit nullable lambda defaults remain callable through inferred and explicit types" {
 	implicit := fn(value Int?) Bool => value == null
 	expect_true(implicit())?
 	expect_true(implicit(null))?
@@ -129,7 +129,7 @@ test "implicit Optional lambda defaults remain callable through inferred and exp
 	expect_true(required(null))?
 }
 
-test "bound native Optional arguments stay required after explicit function typing" {
+test "bound native nullable arguments stay required after explicit function typing" {
 	text := "ab"
 	at := text.scalar_at
 	expect_equal(at(0), 97)?
@@ -140,23 +140,23 @@ test "bound native Optional arguments stay required after explicit function typi
 	expect_equal(required(9, 0), 0)?
 }
 
-test "generic native folds accept Optional accumulators without omission wrappers" {
+test "generic native folds accept nullable accumulators without omission wrappers" {
 	values := {"one": 1, "two": 2}
 	initial Int? := null
 	sum := values.fold_right(initial, (acc, key, value) => (acc or 0) + value)
-	expect_equal(sum or panic("called Optional.get() on null"), 3)?
+	expect_equal(sum or panic("called get() on null"), 3)?
 
 	fold := values.fold_right[Int?]
 	bound_sum := fold(initial, (acc, key, value) => (acc or 0) + value)
-	expect_equal(bound_sum or panic("called Optional.get() on null"), 3)?
+	expect_equal(bound_sum or panic("called get() on null"), 3)?
 
 	set := Set([1, 2])
 	set_sum := set.fold_right(initial, (acc, value) => (acc or 0) + value)
-	expect_equal(set_sum or panic("called Optional.get() on null"), 3)?
+	expect_equal(set_sum or panic("called get() on null"), 3)?
 
 	fold_set := set.fold_right[Int?]
 	bound_set_sum := fold_set(initial, (acc, value) => (acc or 0) + value)
-	expect_equal(bound_set_sum or panic("called Optional.get() on null"), 3)?
+	expect_equal(bound_set_sum or panic("called get() on null"), 3)?
 }
 
 test "bound Error causes are supplied at each call" {

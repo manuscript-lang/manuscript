@@ -30,7 +30,7 @@ fn actual(cause ValidationError) Int {
 }
 
 fn optional_result(value Int!String?) Int {
-	return (value or panic("called Optional.get() on null")).clone().get_or(-1)
+	return (value or panic("called get() on null")).clone().get_or(-1)
 }
 
 test "optional Result arguments supply constructor type context" {
@@ -127,7 +127,7 @@ test "assertion failures can describe values without a reporting implementation"
 	)
 }
 
-test "Optional adapters accept primitive errors" {
+test "nullable adapters accept primitive errors" {
 	present Int? := 4
 	missing Int? := null
 	ok_or(missing, "absent").err() | expect_equal("absent")?

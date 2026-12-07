@@ -5,7 +5,7 @@ Strings, collections and records have one owner; enums follow their payload. Int
 - **Reading borrows.** A plain parameter, `x := y`, a loop variable, a match payload and `xs[i]` read in place. The owner stays yours but cannot change while a borrow is in use.
 - **Changing is declared.** `var p T` in a signature lets the body change the argument; `var y = x.part` borrows exclusively, so changes reach `x`. Call sites write neither: `add(names, user)`.
 - **Keeping is declared.** Storing a value (a field, a collection, a return that is not a part of an argument) takes it, so the parameter says `move p T`. The caller's name is dead after the call; the argument moves at its last use, or pass `.clone()` to keep the original.
-- **Results that are part of an argument say so.** `fn hold User.name() &String` returns a borrow of the receiver; `hold` marks the argument the result keeps using, `&` marks the result (no space after `&`). A result without `&` is a new value. A body that returns a part of any argument without `hold` and `&` is an error: write them, or return `.clone()`. `Optional` and `Result` carry borrowed payloads the same way: `fn hold Box.find(key String) &Item?`.
+- **Results that are part of an argument say so.** `fn hold User.name() &String` returns a borrow of the receiver; `hold` marks the argument the result keeps using, `&` marks the result (no space after `&`). A result without `&` is a new value. A body that returns a part of any argument without `hold` and `&` is an error: write them, or return `.clone()`. `nullable` and `Result` carry borrowed payloads the same way: `fn hold Box.find(key String) &Item?`.
 - **An owned value may go where a borrow is expected, never the reverse.** A borrow (a loop variable, an element, a `split` piece) cannot go into a `move` parameter or an owned slot: `.clone()` it.
 - **Function-typed parameters take no `move`, `hold` or `&`.** The compiler decides from what the callee does with the function.
 
@@ -105,7 +105,7 @@ fn main() Void {
 
 ## Trees and linked lists change through `fn var` methods
 
-A recursive type holds its child as `Node?`. An `Optional` payload cannot be mutably borrowed with `if var n = self.left { ... }`, and a field cannot move out of its owner (`m.left = insert(m.left, k)` fails). Change a child in place with a `fn var` method and call it through the field with `?.`: the call does nothing when the child is absent. Walk with a plain function that borrows and narrows the Optional (`if node != null { ... }`).
+A recursive type holds its child as `Node?`. An `nullable` payload cannot be mutably borrowed with `if var n = self.left { ... }`, and a field cannot move out of its owner (`m.left = insert(m.left, k)` fails). Change a child in place with a `fn var` method and call it through the field with `?.`: the call does nothing when the child is absent. Walk with a plain function that borrows and narrows the nullable (`if node != null { ... }`).
 
 A `T?` parameter defaults to `null`, so it must come after the required parameters: write `find(key Int, node Node?)`, not `find(node Node?, key Int)`.
 

@@ -44,7 +44,7 @@ fn unexpected_text(cause Error) Int => panic("closure must not run")
 
 fn unexpected_widen(cause Error) Wrapped => panic("closure must not run")
 
-test "Optional get_or_else returns the payload and is lazy" {
+test "nullable get_or_else returns the payload and is lazy" {
 	present Int? := 0
 	missing Int? := null
 	var counter = Counter(0)
@@ -56,7 +56,7 @@ test "Optional get_or_else returns the payload and is lazy" {
 	expect_false(flag or true)?
 }
 
-test "Optional or_else keeps the wrapper and is lazy" {
+test "nullable or_else keeps the wrapper and is lazy" {
 	present Int? := 0
 	missing Int? := null
 	expect_equal(present or unexpected_optional(), 0)?

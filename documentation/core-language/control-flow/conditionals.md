@@ -77,9 +77,9 @@ fn sign(value Int) Int {
 
 The branches are one-line expressions on the same line. For statements in a branch, use an `if` statement or a `match` arm. The [return rules](../functions/declarations-and-calls.md#void-and-never) still require every reachable path of a function to return.
 
-## Unwrapping an Optional or Result
+## Unwrapping a nullable or Result
 
-`if name := expression { ... }` runs its block when a [Result](../errors/results.md) is `ok`, binding `name` immutably inside the block. `else` runs for an error, where `name` is not visible. A Result's error is not captured; use `?` or `err()` when it matters. The expression evaluates once. An [Optional](../types/optionals.md) is tested with `!= null` instead, which makes the name its payload inside the block (`if name != null { ... }`); `if name := optional` is rejected with that remedy.
+`if name := expression { ... }` runs its block when a [Result](../errors/results.md) is `ok`, binding `name` immutably inside the block. `else` runs for an error, where `name` is not visible. A Result's error is not captured; use `?` or `err()` when it matters. The expression evaluates once. An [nullable](../types/optionals.md) is tested with `!= null` instead, which makes the name its payload inside the block (`if name != null { ... }`); `if name := optional` is rejected with that remedy.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -108,7 +108,7 @@ fn port(lookup Result[Int, Error]) Int {
 - A missing key or out-of-range index takes the `else` branch.
 - The origin must be `var`, and nothing else may use it until the last use of `name`.
 - `if var name = map.get(key) { ... }` also borrows the map entry in place.
-- For other expressions, `if var` can take an owned payload (including from a local at its last use), but cannot mutably borrow an arbitrary `Optional`. To change an independent copy, bind `v := x`, test `v != null`, and clone the payload into a `var`.
+- For other expressions, `if var` can take an owned payload (including from a local at its last use), but cannot mutably borrow an arbitrary `nullable`. To change an independent copy, bind `v := x`, test `v != null`, and clone the payload into a `var`.
 
 This complete test updates an existing map entry:
 

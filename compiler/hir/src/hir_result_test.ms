@@ -139,7 +139,7 @@ test "result: for over ReadStream requires enclosing Result with matching error"
 	)?
 }
 
-test "result: postfix try on non-Result and Optional diagnostics" {
+test "result: postfix try on non-Result and nullable diagnostics" {
 	src := """
 		fn nothing() Void { return }
 		fn bad_operand() Void! {
@@ -157,15 +157,15 @@ test "result: postfix try on non-Result and Optional diagnostics" {
 	"""
 	msgs := check_with_source(src)
 	expect_equal(msgs.length(), 3)?
-	expect_true(msgs[0].contains("'?' requires a Result or an Optional, found Void"))?
+	expect_true(msgs[0].contains("'?' requires a Result or a nullable, found Void"))?
 	expect_true(
 		msgs[1].contains(
-			"'?' on an Optional leaves the function when the value is absent, so the function must return an Optional or Void"
+			"'?' on a nullable leaves the function when the value is absent, so the function must return a nullable or Void"
 		)
 	)?
 	expect_true(
 		msgs[2].contains(
-			"'?' on an Optional leaves the function when the value is absent, but this function returns a Result"
+			"'?' on a nullable leaves the function when the value is absent, but this function returns a Result"
 		)
 	)?
 }
@@ -177,7 +177,7 @@ test "result: postfix try span starts at operand" {
 	expect_equal(hir.diags[0].span.start, 47)?
 }
 
-test "result: if binding requires Optional or Result" {
+test "result: if binding requires nullable or Result" {
 	src := """
 		fn bad() Void {
 			items := [1, 2]
@@ -190,7 +190,7 @@ test "result: if binding requires Optional or Result" {
 	expect_equal(msgs.length(), 1)?
 	expect_true(
 		msgs[0].contains(
-			"an if binding requires an Optional or Result, found Int"
+			"an if binding requires a nullable or Result, found Int"
 		)
 	)?
 }

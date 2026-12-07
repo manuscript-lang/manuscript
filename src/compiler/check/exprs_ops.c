@@ -124,7 +124,7 @@ static void report_missing_decimal(Body *body, const MsExpr *expr) {
 /* The type of a number literal: a sized type from `expected` when the literal kind matches it. */
 static MsTy number_type(Body *body, const MsExpr *expr, MsTy expected, bool negated) {
   const MsTyTable *types = &body->program->types;
-  if (expected != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Optional) && ms_ty_arg_count(types, expected) == 1) {
+  if (expected != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, expected) == 1) {
     expected = ms_ty_args(types, expected)[0]; /* a literal takes the sized type an optional wraps */
   }
   const NumberKind kind = number_kind(number_text(body, expr));
@@ -254,7 +254,7 @@ static MsTy negated_literal(Body *body, const MsExpr *expr, MsTy expected) {
 
 static MsTy try_type(Body *body, MsTy operand) {
   const MsTyTable *types = &body->program->types;
-  const bool optional = ms_ty_is(types, operand, MS_BUILTIN_Optional) && ms_ty_arg_count(types, operand) == 1;
+  const bool optional = ms_ty_is(types, operand, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, operand) == 1;
   const bool result = ms_ty_is(types, operand, MS_BUILTIN_Result) && ms_ty_arg_count(types, operand) == 2;
   return optional || result ? ms_ty_args(types, operand)[0] : MS_TY_NONE;
 }
@@ -268,7 +268,7 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected) {
   } else {
     const bool signed_op = op == MS_U_NEG || op == MS_U_PLUS;
     const MsTyTable *types = &body->program->types;
-    const MsTy wrapped = expected != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Optional) && ms_ty_arg_count(types, expected) == 1
+    const MsTy wrapped = expected != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, expected) == 1
                              ? ms_ty_args(types, expected)[0]
                              : expected; /* a literal takes the sized type an optional wraps */
     const MsTy hint = signed_op ? literal_hint(body, operand, wrapped) : MS_TY_NONE;
@@ -318,7 +318,7 @@ static bool collection_literal(const MsExpr *expr) {
 
 static bool is_nullable(const Body *body, MsTy ty) {
   const MsTyTable *types = &body->program->types;
-  return ty != MS_TY_NONE && ms_ty_is(types, ty, MS_BUILTIN_Optional) && ms_ty_arg_count(types, ty) == 1;
+  return ty != MS_TY_NONE && ms_ty_is(types, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, ty) == 1;
 }
 
 /* Types the two operands. Literals beside a sized number take its type; arithmetic over literals alone takes the
@@ -328,7 +328,7 @@ static void operand_types(Body *body, const MsExpr *expr, MsTy expected, MsTy *l
   const MsExpr *l = expr->u.bin.left;
   const MsExpr *r = expr->u.bin.right;
   const bool arithmetic = op >= MS_B_ADD;
-  if (expected != MS_TY_NONE && ms_ty_is(&body->program->types, expected, MS_BUILTIN_Optional) &&
+  if (expected != MS_TY_NONE && ms_ty_is(&body->program->types, expected, MS_BUILTIN_Nullable) &&
       ms_ty_arg_count(&body->program->types, expected) == 1) {
     expected = ms_ty_args(&body->program->types, expected)[0]; /* literals take the sized type an optional wraps */
   }
@@ -348,7 +348,7 @@ static void operand_types(Body *body, const MsExpr *expr, MsTy expected, MsTy *l
   } else {
     *left = body_expr(body, l, MS_TY_NONE);
     const bool wraps = (op == MS_B_EQ || op == MS_B_NE) &&
-                       ms_ty_is(&body->program->types, *left, MS_BUILTIN_Optional) &&
+                       ms_ty_is(&body->program->types, *left, MS_BUILTIN_Nullable) &&
                        ms_ty_arg_count(&body->program->types, *left) == 1;
     const bool shaped = (op == MS_B_EQ || op == MS_B_NE) && collection_literal(r);
     if (op == MS_B_OR && is_nullable(body, *left)) {
@@ -372,8 +372,8 @@ static void record_wrap(Body *body, const MsExpr *plain, MsTy from, MsTy to) {
 
 static MsTy equality_type(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
   const MsTyTable *types = &body->program->types;
-  const bool left_optional = ms_ty_is(types, left, MS_BUILTIN_Optional) && ms_ty_arg_count(types, left) == 1;
-  const bool right_optional = ms_ty_is(types, right, MS_BUILTIN_Optional) && ms_ty_arg_count(types, right) == 1;
+  const bool left_optional = ms_ty_is(types, left, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, left) == 1;
+  const bool right_optional = ms_ty_is(types, right, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, right) == 1;
   if (left_optional && !right_optional && right == ms_ty_args(types, left)[0]) {
     record_wrap(body, expr->u.bin.right, right, left);
   } else if (right_optional && !left_optional && left == ms_ty_args(types, right)[0]) {

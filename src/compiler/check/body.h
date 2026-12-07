@@ -158,7 +158,7 @@ bool body_reads_where_var_expected(const MsTyTable *types, MsTy actual, MsTy exp
 MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty);
 /* The declared parameters of the lambda, function or method `value` names, or NULL; `module` is where they were written. */
 MsRef body_symbol_ref(const Body *body, const MsSymbol *symbol);
-/* A prelude type (`List`, `Map`, `Optional`, ...) applied to `count` arguments. */
+/* A prelude type (`List`, `Map`, `nullable`, ...) applied to `count` arguments. */
 MsTy body_std_type(Body *body, const char *name, const MsTy *args, size_t count);
 
 /* ---- mismatch.c ---- */

@@ -121,7 +121,7 @@ test "recursive appends keep overflow checks" {
 	)
 }
 
-test "list prefixes and Optional defaults keep overflow checks" {
+test "list prefixes and nullable defaults keep overflow checks" {
 	(
 		(expect_fault(() => _ignored := prefix_overflow())?)
 		| expect_contains("Int overflow;")?

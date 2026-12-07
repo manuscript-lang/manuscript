@@ -16,10 +16,7 @@ Reads the input without copying it. Detects accidental corruption only; it does 
 `crc32("123456789".to_bytes())` returns 3421780262 (0xCBF43926).
 */
 export fn crc32(data Bytes) UInt32 {
-	return (
-		msstd_checksum_crc32(data).to_uint32()
-		or panic("called Optional.get() on null")
-	)
+	return (msstd_checksum_crc32(data).to_uint32() or panic("called get() on null"))
 }
 
 /*
@@ -31,7 +28,7 @@ the result is b * 65536 + a. Reads the input without copying it.
 export fn adler32(data Bytes) UInt32 {
 	return (
 		msstd_checksum_adler32_update(1, data).to_uint32()
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 }
 
@@ -49,7 +46,7 @@ export type Crc32 {
 fn var Crc32.update(data Bytes) Void {
 	self.state = (
 		msstd_checksum_crc32_update(self.state.to_int(), data).to_uint32()
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 }
 
@@ -72,7 +69,7 @@ export type Adler32 {
 fn var Adler32.update(data Bytes) Void {
 	self.state = (
 		msstd_checksum_adler32_update(self.state.to_int(), data).to_uint32()
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 }
 

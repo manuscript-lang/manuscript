@@ -19,7 +19,7 @@ fn main() Void {
 	print(absent.length())
 	print(noise.length())
 
-	// A value that is itself an Optional is read as stored.
+	// A value that is itself a nullable is read as stored.
 	var maybe = Map[String, String?]()
 	maybe.add("a", "five")
 

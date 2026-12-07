@@ -61,7 +61,7 @@ test "stable counter updates keep checked integer overflow" {
 	expect_contains(message, "overflow")?
 }
 
-test "counter keys apply their checked Optional conversion" {
+test "counter keys apply their checked nullable conversion" {
 	var values = Map[Int?, Int]()
 	values.add(1, values.get_or(1, 0) + 1)
 	values.add(2, values.get_or(2, 3) * 2)
@@ -70,7 +70,7 @@ test "counter keys apply their checked Optional conversion" {
 	expect_equal(values.length(), 2)?
 }
 
-test "already Optional counter keys retain their representation" {
+test "already nullable counter keys retain their representation" {
 	key Int? := 1
 	var values = Map[Int?, Int]()
 	values.add(key, values.get_or(key, 0) + 2)

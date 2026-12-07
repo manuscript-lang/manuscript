@@ -1,7 +1,7 @@
 // conform: tags=destructuring,scope-cleanup,tier-core
 // conform: phase=run
 // Destructuring closes the resource fields it does not name, also when the field is an
-// `Optional` or a `List` of resources, in a local, a parameter and a returning function.
+// `nullable` or a `List` of resources, in a local, a parameter and a returning function.
 type Handle {
 	id Int
 }

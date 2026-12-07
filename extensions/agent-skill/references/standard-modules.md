@@ -1,6 +1,6 @@
 # Standard modules
 
-Every standard module and the names it exports, from the declarations. Import with `import name, other from "@std/path/file.ms"`. The prelude (String, List, Map, Set, Optional, Result, Int, Float, Error, `print`) needs no import. `ms search <name>` prints a name's signature and import line.
+Every standard module and the names it exports, from the declarations. Import with `import name, other from "@std/path/file.ms"`. The prelude (String, List, Map, Set, nullable, Result, Int, Float, Error, `print`) needs no import. `ms search <name>` prints a name's signature and import line.
 
 Pick the module by task: text and parsing (`@std/text`, `@std/regex.ms`, `@std/data/json.ms`, `csv.ms`, `toml.ms`), files and processes (`@std/os`), streams and pipes (`@std/io`), promises (`@std/concurrency`), servers and clients (`@std/net`), time (`@std/time.ms`), math and randomness (`@std/math`, `@std/random.ms`), tests (`@std/test`), terminal programs (`@std/cli`).
 
@@ -25,7 +25,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/collections/sorted.ms`: SortedEntry, SortedItem, SortedMap, SortedRef, SortedSet
 - `@std/concurrency/promise.ms`: Cancel, Placement, Promise, PromiseOptions, Signal, adopt, caller_frame, cancel_switch, complete, deferred, promise, promise_when_idle, set_options, wait_all, wait_first
 - `@std/concurrency/resilience.ms`: CircuitBreaker, CircuitError, RateLimiter, RetryPolicy, Throttle, map_concurrent, rate_limiter, retry
-- `@std/core.ms`: Clonable, Closeable, Comparable, Data, Equal, Error, Hashable, Iterator, Optional, Result, Stringable, Writable, join_errors, ok_or, panic, print, wrap_error
+- `@std/core.ms`: Clonable, Closeable, Comparable, Data, Equal, Error, Hashable, Iterator, nullable, Result, Stringable, Writable, join_errors, ok_or, panic, print, wrap_error
 - `@std/crypto/blake2.ms`: blake2b, blake2s
 - `@std/crypto/chacha20poly1305.ms`: chacha20, chacha20poly1305_open, chacha20poly1305_seal, poly1305
 - `@std/crypto/crypto.ms`: Curve, HashAlgorithm, Hasher, aes_cbc_decrypt, aes_cbc_encrypt, aes_ctr, constant_time_equal, constant_time_less_or_equal, constant_time_select, derive_key, digest, ec_generate, ecdh_shared_secret, ecdsa_sign, ecdsa_verify, open, public_key, public_key_der, rsa_decrypt, rsa_encrypt, rsa_generate, rsa_sign, rsa_sign_pss, rsa_verify, rsa_verify_pss, seal, sha256, sha384, sha512, sign, verify, xor_bytes

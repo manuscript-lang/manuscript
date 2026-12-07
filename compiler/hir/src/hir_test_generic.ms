@@ -161,7 +161,7 @@ test "a Never call ends fallthrough in a value-returning function" {
 	expect_true(msgs[0].contains("reachable fallthrough in function returning Int"))?
 }
 
-test "checks match exhaustiveness on Optional, Result, Bool, Int, and interfaces" {
+test "checks match exhaustiveness on nullable, Result, Bool, Int, and interfaces" {
 	src := """
 		interface Drawable {
 			fn draw() Int
@@ -400,12 +400,12 @@ test "a receiver pattern does not serve an instance it does not match" {
 	expect_true(hir.diags.length() >= 1)?
 }
 
-test "an Optional pattern reads a nullable's value and its null" {
+test "a nullable pattern reads a nullable's value and its null" {
 	src := """
 		fn f(o Int?) Int {
 			match o {
-				Optional.some(n) => return n
-				Optional.null => return 0
+				n => return n
+				null => return 0
 			}
 		}
 	"""

@@ -7,8 +7,8 @@ enum Choice[T] {
 
 fn f(c Choice[Int], o Int?) Int {
 	match o {
-		Optional.some(n) => return n
-		Optional.null => return 0
+		n => return n
+		null => return 0
 	}
 
 	match c {

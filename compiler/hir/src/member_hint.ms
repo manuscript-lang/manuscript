@@ -105,7 +105,7 @@ export fn member_names(cx Checker, ty UInt32) List[String] {
 	} else if is_result_ty(ty) {
 		names.extend(declared_methods(cx.stdlib_sources, "Result"))
 	} else if is_nullable_ty(ty) {
-		names.extend(declared_methods(cx.stdlib_sources, "Optional"))
+		names.extend(declared_methods(cx.stdlib_sources, "Nullable"))
 	}
 
 	return names
@@ -139,7 +139,7 @@ fn payload_hint(cx Checker, ty UInt32, member String, on_field Bool) String? {
 		member
 	) { return null }
 
-	kind := if optional { "an Optional" } else { "a Result" }
+	kind := if optional { "a nullable" } else { "a Result" }
 	head := f"; the value is {kind} of {type_show(cx.hir, payload)}, which has {member}"
 	if optional and on_field {
 		return f"{head}: a field is not narrowed by a null test, so bind it to a name first, as in `x := a.b` then `if x != null \{ x.{member} \}`, or write `x or default`"
@@ -173,12 +173,12 @@ fn habit_before_payload(cx Checker, ty UInt32, member String) String? {
 			"unwrap_or_default"
 		].contains(member)
 	) {
-		fix = "read an Optional with `x or default` or `if x != null { ... }`"
+		fix = "read a nullable with `x or default` or `if x != null { ... }`"
 	} else if (
 		optional
 		and ["map_or", "is_some_and", "flatten", "filter"].contains(member)
 	) {
-		fix = "test an Optional with `if x != null { ... }` or give it a default with `x or default`"
+		fix = "test a nullable with `if x != null { ... }` or give it a default with `x or default`"
 	} else if (
 		result
 		and [
@@ -291,7 +291,7 @@ fn habit_after_payload(
 }
 
 // MS2001 for `member`, which a value of type `ty` does not have. `on_field` is true
-// when the receiver is itself a field access (an Optional field is not narrowed).
+// when the receiver is itself a field access (a nullable field is not narrowed).
 // The interface in scope that declares a method called `member`, which a bound could
 // name. An interface hidden by the type variable's own name (`Box[Named Named]`) is
 // skipped so the hint falls back to `Contract`.
@@ -500,7 +500,7 @@ export fn type_named_before_member(var cx Checker, name String) UInt32? {
 	if cx.scopes[cx.scope_mod].const_exprs.get(
 		name
 	) != null { return null }
-	if name == "Optional" { return make_nullable_ty(TY_INT) }
+	if name == "Nullable" { return make_nullable_ty(TY_INT) }
 
 	owner := cx.resolve_type(name)
 	return if owner == TY_ERROR { null } else { owner }
@@ -508,7 +508,7 @@ export fn type_named_before_member(var cx Checker, name String) UInt32? {
 
 // MS2001 for `Type.member` (`call` false) or `Type.member(...)` where `Type` is not an
 // enum with that case: a type with no cases has no static members, an interface or
-// Optional is not an alternative, and any other type is followed only by a case.
+// nullable is not an alternative, and any other type is followed only by a case.
 export fn report_type_member(
 	var cx Checker,
 	move span Span,
@@ -526,8 +526,8 @@ export fn report_type_member(
 	has_cases := is_enum_ty(owner)
 	var text = ""
 
-	if name == "Optional" {
-		text = "Optional has no qualified cases; write null or the plain value where a T? is expected, and put the type on the binding, e.g. x Int? := null"
+	if name == "Nullable" {
+		text = "Nullable has no qualified cases; write null or the plain value where a T? is expected, and put the type on the binding, e.g. x Int? := null"
 	} else if cx.iface_types.contains(owner) {
 		text = f"{name} is an interface, not an alternative; declare a concrete type with the methods {name} lists, then construct that concrete type"
 	} else if primitive or (call and not has_cases) {
@@ -552,7 +552,7 @@ export fn report_type_member(
 }
 
 // MS2001 for an arm that names a lowercase binding where the matched enum has no such
-// case: only an Optional's arm binds its payload with a lone name.
+// case: only a nullable's arm binds its payload with a lone name.
 export fn report_binding_not_a_case(
 	var cx Checker,
 	move span Span,
@@ -565,14 +565,14 @@ export fn report_binding_not_a_case(
 		span.file,
 		span.start,
 		"MS2001",
-		f"'{name}' is not a case of {enum_name}; a lone lowercase name binds an Optional's payload, but this is not an Optional; use '_' for a catch-all arm, or one of the cases: {suggest_list(cases, 12)}",
+		f"'{name}' is not a case of {enum_name}; a lone lowercase name binds a nullable's payload, but this is not a nullable; use '_' for a catch-all arm, or one of the cases: {suggest_list(cases, 12)}",
 		false,
 		Span(0, 0, 0),
 		"",
 	)
 }
 
-// MS2001 for an arm over an Optional that names a case it does not have (`Some(v)`,
+// MS2001 for an arm over a nullable that names a case it does not have (`Some(v)`,
 // `None`); a close name is suggested.
 export fn report_unknown_optional_case(
 	var cx Checker,
@@ -586,21 +586,21 @@ export fn report_unknown_optional_case(
 		span.file,
 		span.start,
 		"MS2001",
-		f"unknown case {name} of Optional; cases: null, some{hint}",
+		f"unknown case {name} of nullable; cases: null, some{hint}",
 		false,
 		Span(0, 0, 0),
 		"",
 	)
 }
 
-// MS2001 for a literal arm over an Optional.
+// MS2001 for a literal arm over a nullable.
 export fn report_optional_literal_arm(var cx Checker, move span Span) Void {
 	emit_point_resolution(
 		cx,
 		span.file,
 		span.start,
 		"MS2001",
-		"a literal pattern cannot match Optional; literals match only Int, String or Bool, so match one of the cases: null, some",
+		"a literal pattern cannot match Nullable; literals match only Int, String or Bool, so match one of the cases: null, some",
 		false,
 		Span(0, 0, 0),
 		"",

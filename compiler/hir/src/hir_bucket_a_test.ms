@@ -104,7 +104,7 @@ test "mismatch hints cover Error from String, null into plain value, and empty c
 	expect_true(
 		ds_null.any(
 			d => d.contains(
-				"null is absent, so it fits only an Optional position"
+				"null is absent, so it fits only a nullable position"
 			)
 		)
 	)?

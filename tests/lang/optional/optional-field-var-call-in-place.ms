@@ -90,14 +90,14 @@ test "an absent optional field is left alone" {
 test "a change through a present field is kept" {
 	var root = Node(10, Node(5, null, null), null)
 	root.rename_left(100)
-	expect_equal((root.left or panic("called Optional.get() on null")).key, 105)?
+	expect_equal((root.left or panic("called get() on null")).key, 105)?
 	expect_equal(root.key, 1010)?
 }
 
 test "owned payload fields are updated in place" {
 	var t = Tag("a", Tag("b", null))
 	t.label_next("!")
-	expect_equal((t.next or panic("called Optional.get() on null")).label, "b!")?
+	expect_equal((t.next or panic("called get() on null")).label, "b!")?
 	expect_equal(t.label, "a")?
 }
 // expect-exit: 0

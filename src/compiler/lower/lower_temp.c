@@ -90,7 +90,7 @@ static bool callee_has_body(LowerFn *fn, const MsCall *call) {
   return callee != NULL && !callee->bodiless && !callee->external;
 }
 
-/* The type the borrowed argument `index` (written as `written`) has once the callee gets it: the Optional it is
+/* The type the borrowed argument `index` (written as `written`) has once the callee gets it: the nullable it is
  * converted to, else its own. False when the argument is not a borrowed call result, or the call may hand a part of it
  * on in its result (it then owns what it took). */
 static bool temp_type(LowerFn *fn, const MsExpr *expr, uint32_t index, const MsExpr *written, MsTy *checked) {
@@ -116,7 +116,7 @@ static bool temp_type(LowerFn *fn, const MsExpr *expr, uint32_t index, const MsE
     /* A resource handed over as an interface closes as itself: `view_as_interface` owns it for the statement. */
     const bool viewed = ms_ty_kind(types, param) == MS_TY_CONTRACT && ms_ty_kind(types, *checked) != MS_TY_CONTRACT &&
                         fn_temp_closes(fn, *checked);
-    if (!viewed && ((ms_ty_is(types, param, MS_BUILTIN_Optional) && !ms_ty_is(types, *checked, MS_BUILTIN_Optional)) ||
+    if (!viewed && ((ms_ty_is(types, param, MS_BUILTIN_Nullable) && !ms_ty_is(types, *checked, MS_BUILTIN_Nullable)) ||
                     ms_ty_kind(types, param) == MS_TY_CONTRACT)) {
       *checked = param;
     }
@@ -131,7 +131,7 @@ static bool member_temp_type(LowerFn *fn, const MsExpr *member, MsTy *checked) {
   const MsRef *ref = ms_facts_ref(fn->facts, member->id);
   /* `(x or d).field`: the nullable `or` builds an owner of its own, which nothing else holds. */
   const bool nullable_or = base->kind == MS_E_BINARY && base->op == MS_B_OR &&
-                           ms_ty_is(types, ms_facts_type(fn->facts, base->u.bin.left->id), MS_BUILTIN_Optional);
+                           ms_ty_is(types, ms_facts_type(fn->facts, base->u.bin.left->id), MS_BUILTIN_Nullable);
   if (nullable_or && ref != NULL && ref->kind == MS_REF_FIELD) {
     *checked = ms_ty_subst(types, ms_facts_type(fn->facts, base->id), fn->subst.vars, fn->subst.args, fn->subst.count);
     return *checked != MS_TY_NONE && fn_temp_closes(fn, *checked);
@@ -427,7 +427,7 @@ uint32_t fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_
   MsCheckProgram *program = fn->cx->program;
   MsTy owner = ms_ty_subst(&program->types, ms_facts_type(fn->facts, member->u.member.left->id), fn->subst.vars, fn->subst.args,
                            fn->subst.count);
-  owner = owner != MS_TY_NONE && ms_ty_is(&program->types, owner, MS_BUILTIN_Optional) ? ms_ty_args(&program->types, owner)[0] : owner; /* a narrowed `x?` */
+  owner = owner != MS_TY_NONE && ms_ty_is(&program->types, owner, MS_BUILTIN_Nullable) ? ms_ty_args(&program->types, owner)[0] : owner; /* a narrowed `x?` */
   const MsDef *def = owner != MS_TY_NONE ? ms_check_def_of(program, owner) : NULL;
   const MirTypeDef *record = &fn->cx->module->type_defs.ptr[type_id];
   uint32_t taken = 0;

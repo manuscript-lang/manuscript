@@ -54,7 +54,7 @@ fn text(path String) String! {
 	return ok(
 		(
 			(read_file(path).wait() | expect_ok?).decode_utf8()
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		)
 	)
 }

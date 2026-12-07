@@ -150,7 +150,7 @@ test "string lookup leaves out values that are not UTF-8" {
 	(
 		(
 			fields.get_all_bytes("RAW")
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		).length()
 		| expect_equal(2)?
 	)
@@ -215,7 +215,7 @@ fn echoed_cookie(client HttpClient, url String) String! {
 	var response = client.request(HttpMethod.Get, url, headers(), timeout: 3.seconds())?
 	var text = ""
 	for chunk in response.body {
-		text += (chunk.decode_utf8() or panic("called Optional.get() on null"))
+		text += (chunk.decode_utf8() or panic("called get() on null"))
 	}
 	response.close()?
 	return ok(text)
