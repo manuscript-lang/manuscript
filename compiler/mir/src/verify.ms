@@ -89,7 +89,7 @@ export fn verify_mir(module MirModule) List[String] {
 			}
 		}
 
-		verify_ssa(f, errors)
+		if errors.is_empty() { verify_ssa(f, errors) }
 	}
 
 	return errors
@@ -200,6 +200,9 @@ fn verify_ssa(f MirFunc, var errors List[String]) Void {
 	idom := dominators(f)
 	var def_blk = [-1].repeated(f.ops.length())
 	var def_pos = [0].repeated(f.ops.length())
+	if block_param_count(f, 0) > 0 {
+		errors.append(f"{f.name}: the entry block has parameters")
+	}
 
 	for b in 0..n {
 		var in_params = true
@@ -248,6 +251,16 @@ fn verify_ssa(f MirFunc, var errors List[String]) Void {
 		}
 
 		targets := term_targets(f, blk.term)
+		if targets.length() == 2 and targets[0] == targets[1] {
+			if edge_args_of(f, blk.term, 0) != edge_args_of(f, blk.term, 1) {
+				errors.append(
+					f"{f.name}: bb{b} branches twice to bb{targets[0]} with different arguments"
+				)
+			}
+		}
+		if targets.contains(0) {
+			errors.append(f"{f.name}: bb{b} jumps to the entry block")
+		}
 
 		for e in 0..2 {
 			args := edge_args_of(f, blk.term, e)

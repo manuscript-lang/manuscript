@@ -713,8 +713,18 @@ fn inline_call_at(
 				)
 			}
 
-			target := if callee.blocks[cb].leaves and leave_to != MIR_NONE { leave_to } else { cont_blk }
+			leaves := callee.blocks[cb].leaves and leave_to != MIR_NONE
+			target := if leaves { leave_to } else { cont_blk }
 			caller.terminate(dst_blk, MOP_JMP, target, 0, tspan)
+
+			// A leave exit passes what the call's own unwinding edge passes.
+			if leaves {
+				caller.set_edge_args(
+					caller.blocks[dst_blk.to_int()].term,
+					0,
+					edge_args_of(caller, orig_term, 0),
+				)
+			}
 		}
 	}
 
