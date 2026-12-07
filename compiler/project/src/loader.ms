@@ -13,13 +13,12 @@ import (
 	working_directory from "@std/os/env.ms",
 	canonicalize, exists, list, read_file, stat from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
-	Os, os, system_info from "@std/os/system.ms",
 
 	Package, attach_packages, verify_file from "./attach.ms",
 	embed_module_path, generate_embed_module from "./embed.ms",
 	Manifest, find_enclosing_manifest, load_manifest from "./manifest.ms",
 	read_manifest from "./package_manifest.ms",
-	find_stdlib_root, resolve_stdlib_import from "./stdlib.ms",
+	find_stdlib_root, resolve_stdlib_import, target_file from "./stdlib.ms",
 	native_intrinsic_modules from "@natives/native_sigs.ms",
 	Ast, NK_IMPORT_DECL, NK_MEMBER, ast_new from "@syntax/ast.ms",
 	AstHeader, decode_ast_header, decode_ast_verified from "@syntax/ast_codec.ms",
@@ -81,37 +80,6 @@ export fn ast_mod_cache_key(compiler_id, source String) String {
 	}
 
 	return hex.build().decode_utf8() or ""
-}
-
-// The module an import of `path` loads on this target: `name_<os>_<arch>.ms`,
-// `name_<os>.ms`,
-// `name_posix.ms` (Linux and macOS), then `name.ms` itself, whichever exists first.
-fn target_file(path String) String {
-	if not path.ends_with(".ms") { return path.clone() }
-
-	stem := path.slice(0, path.length() - 3)
-
-	host := match os() {
-		Os.Linux => "linux"
-		Os.Macos => "macos"
-		Os.Windows => "windows"
-		_ => ""
-	}
-
-	if host.is_empty() { return path.clone() }
-
-	arch := system_info().architecture
-	var names = [f"{host}_{arch}", host.clone()]
-	if host != "windows" { names.append("posix") }
-
-	for name in names {
-		candidate := f"{stem}_{name}.ms"
-		if exists(candidate.clone()).get_or(
-			false
-		) { return candidate }
-	}
-
-	return path.clone()
 }
 
 fn existing_canon(path String) String? {

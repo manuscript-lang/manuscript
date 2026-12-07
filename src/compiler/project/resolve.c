@@ -389,6 +389,16 @@ static bool suffixed_file(MsArena *arena, MsSpan target, const char *suffix, MsS
   return true;
 }
 
+size_t ms_target_suffixes(const char *suffixes[3]) {
+  size_t count = 0;
+  suffixes[count++] = TARGET_OS "_" TARGET_ARCH;
+  suffixes[count++] = TARGET_OS;
+  if (TARGET_FAMILY != NULL) {
+    suffixes[count++] = TARGET_FAMILY;
+  }
+  return count;
+}
+
 /* The module an import of `target` loads on this target: `name_<os>_<arch>.ms`, `name_<os>.ms`, `name_posix.ms`
  * (Linux and macOS), then `name.ms` itself, whichever exists first. A module with no suffixed file is unchanged. */
 static MsSpan target_file(MsArena *arena, MsSpan root, MsSpan original) {
@@ -399,12 +409,12 @@ static MsSpan target_file(MsArena *arena, MsSpan root, MsSpan original) {
     target = ms_message_take_builder(arena, &joined);
   }
   MsSpan found = {0};
-  if (suffixed_file(arena, target, TARGET_OS "_" TARGET_ARCH, &found) || suffixed_file(arena, target, TARGET_OS, &found)) {
-    return found;
-  }
-  const char *family = TARGET_FAMILY;
-  if (family != NULL && suffixed_file(arena, target, family, &found)) {
-    return found;
+  const char *suffixes[3];
+  const size_t count = ms_target_suffixes(suffixes);
+  for (size_t index = 0; index < count; index++) {
+    if (suffixed_file(arena, target, suffixes[index], &found)) {
+      return found;
+    }
   }
   return original;
 }
