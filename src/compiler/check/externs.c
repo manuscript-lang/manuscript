@@ -4,6 +4,7 @@
  * the program declares and Lists of them; a parameter may also be a function of those, and a result a Result whose error is a code/message
  * alternative. */
 #include "compiler/check/body.h"
+#include "compiler/check/call_internal.h"
 #include "compiler/syntax/parse.h"
 
 static const char *const CROSSES = "sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, and Lists of them";
@@ -562,6 +563,86 @@ static bool is_c_module_type(const Body *body, MsTy ty, const char *name) {
   const MsSymbol *sym = &body->program->symbols.ptr[def->symbol];
   return ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[sym->module].id), "@std/c.ms") &&
          ms_span_is_text(ms_names_span(body->program->names, sym->name), name);
+}
+
+/* A type C promotes variadic arguments to: 32- and 64-bit integers, Float64, or a C pointer. */
+static bool c_variadic_type(const Body *body, MsTy ty) {
+  static const char *const ALLOWED[] = {"Int", "Int32", "Int64", "UInt32", "UInt64", "Float", "Float64"};
+  const MsTyTable *types = &body->program->types;
+  if (is_raw_ptr(types, ty) || is_nullable_ptr(types, ty)) {
+    return true;
+  }
+  const MsSpan name = ms_names_span(body->program->names, ms_ty_row(types, ty)->id);
+  for (size_t index = 0; index < MS_COUNT_OF(ALLOWED); index++) {
+    if (ms_span_is_text(name, ALLOWED[index])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void body_extend_variadic(Body *body, const MsExpr *call, Target *target) {
+  if (target->ref.kind != MS_REF_NATIVE) {
+    return;
+  }
+  const MsSymbol *sym = symbol_for_decl(body, target->ref.decl);
+  if (sym == NULL || sym->kind != MS_SYMBOL_FN || sym->decl == NULL || sym->decl->kind != MS_D_FN ||
+      !sym->decl->u.fn.external || !sym->decl->u.fn.variadic) {
+    return;
+  }
+  MsTyTable *types = &body->program->types;
+  const size_t fixed = ms_ty_param_count(types, target->sig);
+  const uint32_t written = call->u.call.args.len;
+  MsTyParamList params = {0};
+  for (size_t at = 0; at < fixed; at++) {
+    ms_ty_param_list_push(&params, ms_ty_params(types, target->sig)[at]);
+  }
+  for (uint32_t at = (uint32_t)fixed; at < written; at++) {
+    const MsArg *arg = &call->u.call.args.ptr[at];
+    MsTy ty = MS_TY_NONE;
+    const size_t diagnostics_before = body->program->diagnostics.len;
+    if (arg->has_name) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "a variadic argument takes no label; write the value alone");
+      report(body, arg->value->pos, text);
+    } else if (arg->value->kind == MS_E_NUMBER) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "a bare literal has no C type as a variadic argument; give it a type with a local, "
+                                     "e.g. `x CInt := 1` or `y Float64 := 1.0`");
+      report(body, arg->value->pos, text);
+    } else {
+      const MsExpr *c_ptr_before = body->c_ptr_arg;
+      body->c_ptr_arg = body_c_ptr_arg_root(body, target->ref, arg->value);
+      ty = body_expr(body, arg->value, MS_TY_NONE);
+      body->c_ptr_arg = c_ptr_before;
+      if ((ty == MS_TY_NONE || ms_ty_is_invalid(types, ty)) && body->program->diagnostics.len == diagnostics_before) {
+        MsStrBuild text = ms_strbuild_new();
+        ms_strbuild_append_text(&text, "this variadic argument has no C type; give it one with a typed local, e.g. "
+                                       "`x CInt := 1`, and pass that");
+        report(body, arg->value->pos, text);
+      }
+      if (ty != MS_TY_NONE && !ms_ty_is_invalid(types, ty) && !c_variadic_type(body, ty)) {
+        MsStrBuild text = ms_strbuild_new();
+        ms_strbuild_append_text(&text, "variadic argument has type ");
+        ms_ty_show(&text, body->program->names, types, ty);
+        ms_strbuild_append_text(&text, ", which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, "
+                                       "Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)");
+        report(body, arg->value->pos, text);
+      }
+    }
+    const MsName none = ms_names_intern(body->program->names, ms_span_of_text("_"));
+    ms_ty_param_list_push(&params, (MsTyParam){.name = none, .ty = ty, .flags = MS_PARAM_POSITIONAL});
+  }
+  if (written <= fixed) {
+    ms_ty_param_list_free(&params);
+    return;
+  }
+  const MsName fn = ms_names_intern(body->program->names, ms_span_of_text("fn"));
+  const MsTyDesc desc = {.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = params.ptr,
+                         .param_count = (uint32_t)params.len, .result = ms_ty_result(types, target->sig),
+                         .result_ref = false};
+  target->sig = ms_ty_intern(types, &desc);
+  ms_ty_param_list_free(&params);
 }
 
 void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,

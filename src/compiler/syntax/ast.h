@@ -315,6 +315,7 @@ typedef struct MsFunc {
   MsTypeRef *result;
   MsStmts body;
   bool external;
+  bool variadic; /* `extern fn f(a CInt, ...)`: a C variadic function; calls add arguments after the parameters */
   bool bodiless; /* declared with the body `...`: the runtime provides it */
   bool deferred; /* the body is set aside until a call reaches it (check/lazy_std.c): not a bodiless function */
   MsBodyRange lazy; /* when `end` is nonzero, the unparsed body of a deferred function */

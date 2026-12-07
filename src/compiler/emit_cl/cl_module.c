@@ -55,7 +55,8 @@ static cl_sig extern_sig(ClCx *cx, const MirExtern *def) {
   const bool is_c = !ms_span_starts_with_text(ms_names_span(&cx->module->names, def->name), "msrt_") &&
                     !ms_span_starts_with_text(ms_names_span(&cx->module->names, def->name), "msstd_");
   cl_sig sig = cl_sig_new(cl);
-  for (uint32_t param = 0; param < def->nparams; param++) {
+  const uint32_t declared = def->variadic ? def->nfixed : def->nparams; /* a variadic call brings its own signature */
+  for (uint32_t param = 0; param < declared; param++) {
     const MirTy type = def->params[param].ty;
     if (type == MIR_PTR || !mir_rt_direct(cx->module, cx->layouts, type)) {
       add_param(cl, sig, CL_I64);

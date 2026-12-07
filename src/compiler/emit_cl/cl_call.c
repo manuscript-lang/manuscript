@@ -1,5 +1,6 @@
 /* Owns calls: the stack areas a call needs, and the calls of MIR functions and runtime functions. */
 #include "compiler/emit_cl/cl_cx.h"
+#include "compiler/mir/mir_c_abi.h"
 
 #include "abi/layout.h"
 #include "base/alloc.h"
@@ -285,6 +286,80 @@ cl_type clx_rt_leaf_type(MirLeaf leaf, bool is_c) {
   }
 }
 
+/* A call of a variadic C function: every argument is a C scalar or pointer. The signature is the call's own, from the
+ * declared parameters and the arguments written after them, and the call goes through the function's address so that
+ * one declaration (its declared parameters) serves every call. Apple's arm64 passes each variadic argument in an
+ * 8-byte stack slot, which Cranelift's signature cannot say: the registers are filled with unused arguments first, so
+ * the variadic ones fall on the stack, each widened to 8 bytes. */
+static bool call_variadic(ClCx *cx, const MirInst *inst, const MirExtern *def) {
+  cl_fn *f = cx->fb;
+  cl *cl = cx->mod->cl;
+  const bool apple = mir_c_abi_host() == MIR_CABI_APPLE_ARM64;
+  const MsSpan result = clx_leaves(cx, def->ret);
+  const bool direct = rt_direct(cx, def->ret);
+  if (!direct || result.len > 1) {
+    cx->why = "variadic C function with a result that is not a scalar";
+    return false;
+  }
+  cl_sig sig = cl_sig_new(cl);
+  cl_val *args = ms_alloc((inst->nargs + 17u) * sizeof(cl_val));
+  uint32_t count = 0, ints = 0, floats = 0;
+  for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+    const MirTy type = def->params[arg].ty;
+    const MsSpan leaves = clx_leaves(cx, type);
+    if (type != MIR_PTR && (!rt_direct(cx, type) || leaves.len != 1)) {
+      cx->why = "variadic C function with an argument that is not a scalar";
+      ms_free(args);
+      return false;
+    }
+    if (arg == def->nfixed && apple) { /* the variadic arguments start on the stack: use up the registers first */
+      for (; ints < 8; ints++) {
+        cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
+        args[count++] = cl_i64const(f, 0);
+      }
+      for (; floats < 8; floats++) {
+        cl_sig_param(cl, sig, CL_F64, CL_EXT_NONE);
+        args[count++] = cl_f64const(f, 0.0);
+      }
+    }
+    cl_val value = clx_get(cx, inst->args[arg], 0);
+    if (type == MIR_PTR) {
+      cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
+      args[count++] = value;
+      ints++;
+      continue;
+    }
+    const MirLeaf leaf = leaves.ptr[0];
+    const bool wide = apple && arg >= def->nfixed; /* a variadic argument takes an 8-byte slot */
+    if (wide && (leaf == MIR_LEAF_N32 || leaf == MIR_LEAF_U32)) {
+      value = cl_cast(f, leaf == MIR_LEAF_N32 ? CL_SEXTEND : CL_UEXTEND, CL_I64, clx_c_scalar_arg(cx, leaf, value));
+      cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
+      args[count++] = value;
+      ints++;
+    } else if (leaf == MIR_LEAF_F32 || leaf == MIR_LEAF_F64) {
+      cl_sig_param(cl, sig, CL_F64, CL_EXT_NONE);
+      args[count++] = value;
+      floats++;
+    } else {
+      clx_c_scalar_param(cl, sig, leaf);
+      args[count++] = clx_c_scalar_arg(cx, leaf, value);
+      ints++;
+    }
+  }
+  if (result.len == 1) {
+    const MirLeaf leaf = result.ptr[0];
+    const cl_type type = clx_rt_leaf_type(leaf, true);
+    cl_sig_ret(cl, sig, type, CL_EXT_NONE);
+  }
+  cl_val ret[1];
+  cl_call_indirect(f, sig, cl_func_addr(f, clx_extern_func(cx->mod, inst->imm.a)), args, count, ret);
+  ms_free(args);
+  if (result.len == 1 && inst->res != MIR_NONE) {
+    clx_set(cx, inst->res, 0, clx_widen_result(cx, result.ptr[0], ret[0], true));
+  }
+  return true;
+}
+
 static bool call_runtime(ClCx *cx, const MirInst *inst) {
   cl_fn *f = cx->fb;
   const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
@@ -297,6 +372,9 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
   const bool ok = clx_c_call(cx, inst, &done);
   if (done) {
     return ok;
+  }
+  if (def->variadic) {
+    return call_variadic(cx, inst, def);
   }
   const bool is_c = extern_is_c(cx, def);
   MsSpan result = clx_leaves(cx, def->ret);

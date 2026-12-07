@@ -305,10 +305,12 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
 }
 
 /* The runtime function an `extern fn` declares, from the callee's type. */
-static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret) {
+static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret, MsTy call_ty) {
   const MsTyTable *types = &fn->cx->program->types;
-  const uint32_t count = (uint32_t)ms_ty_param_count(types, symbol->ty);
-  const MsTyParam *params = ms_ty_params(types, symbol->ty);
+  const bool variadic = symbol->decl != NULL && symbol->decl->kind == MS_D_FN && symbol->decl->u.fn.variadic;
+  const MsTy sig_ty = variadic ? call_ty : symbol->ty; /* a variadic call's own signature: the arguments it wrote */
+  const uint32_t count = (uint32_t)ms_ty_param_count(types, sig_ty);
+  const MsTyParam *params = ms_ty_params(types, sig_ty);
   MirParam *mir_params = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, (size_t)count + 1);
   for (uint32_t index = 0; index < count; index++) {
     mir_params[index] = (MirParam){fn_type(fn, params[index].ty), (uint8_t)((params[index].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
@@ -322,6 +324,8 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret)
                          .params = mir_params,
                          .nparams = count,
                          .ret = ret,
+                         .variadic = variadic,
+                         .nfixed = variadic ? (uint32_t)ms_ty_param_count(types, symbol->ty) : count,
                          .role = (uint8_t)(sig != NULL && sig->keeps ? MR_KEEPS_SLOT : MR_NONE),
                          .c_abi = ms_check_is_user_module(fn->cx->program, symbol->module) ||
                                   ms_span_is_text(ms_names_span(fn->cx->program->names,
@@ -636,7 +640,7 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
   bool is_last_error = false;
   if (fn_c_errno_info(fn, ms_facts_type(fn->facts, expr->id), &errno_inner, &is_last_error)) {
     const MirTy inner_ret = fn_type(fn, errno_inner);
-    const uint32_t external = runtime_function(fn, &fn->cx->program->symbols.ptr[id], inner_ret);
+    const uint32_t external = runtime_function(fn, &fn->cx->program->symbols.ptr[id], inner_ret, call->callee_ty);
     const MirValue raw = mir_b_call_rt(&fn->b, external, args, call->arg_count);
     const char *err_sym = is_last_error ? "msrt_c_last_error" : "msrt_c_errno";
     const MirTy err_ty = is_last_error ? MIR_UINT32 : MIR_INT32;
@@ -647,7 +651,7 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
     const MirImm imm = {.tag = MI_TYPE, .a = mir_ty_data(fn->cx->module, ret)->id};
     return fn_emit(fn, MOP_TypeNew, pair, 2, imm, ret);
   }
-  const uint32_t external = runtime_function(fn, &fn->cx->program->symbols.ptr[id], ret);
+  const uint32_t external = runtime_function(fn, &fn->cx->program->symbols.ptr[id], ret, call->callee_ty);
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
   const char *op = ms_native_op_find(ms_names_span(&fn->cx->module->names, name));
   if (op != NULL && fn_inline_scalar_op(fn, op, args, call->arg_count, ret, &checked)) {

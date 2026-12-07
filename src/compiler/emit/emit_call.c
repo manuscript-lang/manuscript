@@ -618,6 +618,13 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   } else {
     ms_strbuild_append_text(cx->out, "  call void ");
   }
+  if (def->variadic) { /* a call of a variadic function names its type: the declared parameters, then `...` */
+    MsStrBuild fixed = ms_strbuild_new();
+    const bool none = emit_extern_param_types(cx, def, def->nfixed, &fixed);
+    ms_strbuild_printf(cx->out, "(%.*s%s...) ", (int)ms_strbuild_length(&fixed), (const char *)ms_strbuild_span(&fixed).ptr,
+                       none ? "" : ", ");
+    ms_strbuild_free(&fixed);
+  }
   emit_symbol(cx->out, ms_names_span(&cx->module->names, def->name));
   ms_strbuild_append_byte(cx->out, '(');
   ms_strbuild_append(cx->out, ms_strbuild_span(&args));

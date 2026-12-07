@@ -219,7 +219,8 @@ MS_NODISCARD static bool extern_fn_declaration(Parser *p, MsToken token, MsDecl 
   if (!parse_type_params(p, &tps))
     return false;
   MsParams params = {0};
-  if (!parse_parameters(p, true, false, &params))
+  bool variadic = false;
+  if (!parse_parameters_variadic(p, true, false, &params, &variadic))
     return false;
   MsTypeRef *result = NULL;
   if (!parse_result_type(p, &result))
@@ -258,6 +259,7 @@ MS_NODISCARD static bool extern_fn_declaration(Parser *p, MsToken token, MsDecl 
   MsDecl *d = parse_new_decl(p, token.pos, MS_D_FN);
   d->u.fn.name = parse_sym(p, name);
   d->u.fn.link_name = link_name;
+  d->u.fn.variadic = variadic;
   d->u.fn.type_params = tps;
   d->u.fn.params = params;
   d->u.fn.result = result;

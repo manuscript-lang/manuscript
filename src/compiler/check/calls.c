@@ -919,6 +919,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
       body_target_free(&target);
       return MS_TY_NONE;
     }
+    body_extend_variadic(body, expr, &target);
     body_deny_opaque_build(body, expr, &target);
     body_reject_nullable_method(body, expr, &target);
     const size_t count = ms_ty_param_count(&body->program->types, target.sig);

@@ -218,6 +218,10 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
 
 /* externs.c: the signature of a user `extern fn`. */
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty);
+/* A call of a variadic `extern fn`: widens `target->sig` with one positional parameter per argument written past the
+ * declared ones, typed by the argument (bare literals and types C does not pass through `...` are reported). */
+struct Target;
+void body_extend_variadic(Body *body, const MsExpr *call, struct Target *target);
 /* A `Ptr[T]`/`ConstPtr[T]` get, set or step (`at`) needs a C value or C struct (externs.c). */
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver);
 /* The root call inside an `extern fn` argument (peeling chained `.at`/`.cast`/`.as_const`), and call checks for

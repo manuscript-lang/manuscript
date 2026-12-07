@@ -45,6 +45,30 @@ static const char *leaf_register_type(EmitCx *cx, const MirExtern *def, MirLeaf 
   return leaf == MIR_LEAF_F32 && emit_extern_is_c(cx, def) ? "float" : emit_leaf_type(leaf);
 }
 
+/* Appends the LLVM types of the first `count` parameters of runtime function `def`, comma separated; true when none. */
+bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, MsStrBuild *out) {
+  bool first = true;
+  for (uint32_t param = 0; param < count; param++) {
+    MirTy param_type = def->params[param].ty;
+    if (param_type == MIR_PTR || !emit_rt_direct(cx, param_type)) {
+      ms_strbuild_printf(out, "%sptr", first ? "" : ", ");
+      first = false;
+      continue;
+    }
+    MsSpan leaves = emit_leaves(cx, param_type);
+    if (def->c_abi && leaves.len == 1) {
+      ms_strbuild_printf(out, "%s%s", first ? "" : ", ", emit_c_scalar_param_type(leaves.ptr[0]));
+      first = false;
+      continue;
+    }
+    for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
+      ms_strbuild_printf(out, "%s%s", first ? "" : ", ", leaf_register_type(cx, def, leaves.ptr[leaf]));
+      first = false;
+    }
+  }
+  return first;
+}
+
 /* One `declare` for the runtime function `def`, in the signature `call_runtime` calls it with. A function that
  * never returns says so, so the code after a call of it is unreachable. */
 static void declare_extern(EmitCx *cx, const MirExtern *def) {
@@ -63,27 +87,13 @@ static void declare_extern(EmitCx *cx, const MirExtern *def) {
   ms_strbuild_printf(out, "declare %s ", type);
   emit_symbol(out, ms_names_span(&cx->module->names, def->name));
   ms_strbuild_append_byte(out, '(');
-  bool first = true;
-  for (uint32_t param = 0; param < def->nparams; param++) {
-    MirTy param_type = def->params[param].ty;
-    if (param_type == MIR_PTR || !emit_rt_direct(cx, param_type)) {
-      ms_strbuild_printf(out, "%sptr", first ? "" : ", ");
-      first = false;
-      continue;
-    }
-    MsSpan leaves = emit_leaves(cx, param_type);
-    if (def->c_abi && leaves.len == 1) {
-      ms_strbuild_printf(out, "%s%s", first ? "" : ", ", emit_c_scalar_param_type(leaves.ptr[0]));
-      first = false;
-      continue;
-    }
-    for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-      ms_strbuild_printf(out, "%s%s", first ? "" : ", ", leaf_register_type(cx, def, leaves.ptr[leaf]));
-      first = false;
-    }
-  }
+  const uint32_t declared = def->variadic ? def->nfixed : def->nparams;
+  bool first = emit_extern_param_types(cx, def, declared, out);
   if (!direct || option) {
     ms_strbuild_printf(out, "%sptr", first ? "" : ", ");
+  }
+  if (def->variadic) {
+    ms_strbuild_printf(out, "%s...", first ? "" : ", ");
   }
   ms_strbuild_printf(out, ")%s\n", def->noreturn ? " noreturn" : "");
 }

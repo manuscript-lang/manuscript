@@ -158,6 +158,7 @@ void emit_arg_slot_name(const EmitCx *cx, const MirInst *inst, char out[static 4
                         uint32_t index, uint32_t arg);
 /* Appends one argument of a runtime call: the leaves of `value` when `type` passes directly, else the address of the
  * copy written to `area`. `c_float` passes a Float32 as a C `float`. */
+bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, MsStrBuild *out);
 void emit_rt_argument(EmitCx *cx, MsStrBuild *args, MirTy type, MirValue value, const char *area, bool c_float);
 /* Widens the narrow result `%v<res>r` of a runtime call into `%v<res>`. */
 void emit_widen_rt_result(EmitCx *cx, MirValue res, const EmitLeafKind *kind);

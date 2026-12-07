@@ -7,7 +7,8 @@
 /* ---- declarations ---- */
 
 static bool same_signature(const MirExtern *a, const MirExtern *b) {
-  if (a->name != b->name || a->ret != b->ret || a->nparams != b->nparams || a->c_abi != b->c_abi) {
+  if (a->name != b->name || a->ret != b->ret || a->nparams != b->nparams || a->c_abi != b->c_abi ||
+      a->variadic != b->variadic) {
     return false;
   }
   for (uint32_t index = 0; index < a->nparams; index++) {

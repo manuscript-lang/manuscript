@@ -531,7 +531,8 @@ MS_NODISCARD static bool parameter(Parser *p, bool defaults, bool inferred) {
   return true;
 }
 
-MS_NODISCARD bool parse_parameters(Parser *p, bool defaults, bool inferred, MsParams *out) {
+/* The parameters in parentheses. With `variadic` (an `extern fn`), a final `...` marks a C variadic function. */
+MS_NODISCARD bool parse_parameters_variadic(Parser *p, bool defaults, bool inferred, MsParams *out, bool *variadic) {
   if (!parse_need(p, MS_T_LParen))
     return false;
   MsParams params = {NULL, 0};
@@ -541,6 +542,15 @@ MS_NODISCARD bool parse_parameters(Parser *p, bool defaults, bool inferred, MsPa
   }
   size_t m = parse_mark(p);
   for (;;) {
+    if (variadic != NULL && parse_kind(p) == MS_T_Ellipsis) {
+      if (parse_mark(p) == m) {
+        parse_fail(p, parse_peek(p), ms_span_of_text("a variadic extern fn needs a named parameter before `...`"));
+        return false;
+      }
+      p->at++;
+      *variadic = true;
+      break;
+    }
     if (!parameter(p, defaults, inferred))
       return false;
     if (!parse_take(p, MS_T_Comma)) {
@@ -555,4 +565,8 @@ MS_NODISCARD bool parse_parameters(Parser *p, bool defaults, bool inferred, MsPa
   params.ptr = parse_finish(p, m, &params.len, sizeof(void *), _Alignof(void *));
   *out = params;
   return true;
+}
+
+MS_NODISCARD bool parse_parameters(Parser *p, bool defaults, bool inferred, MsParams *out) {
+  return parse_parameters_variadic(p, defaults, inferred, out, NULL);
 }
