@@ -17,6 +17,7 @@ import (
 	NK_EXPR_STMT,
 	NK_FN_DECL,
 	NK_FOR,
+	NK_FSTR_LIT,
 	NK_IDENT,
 	NK_IF,
 	NK_INDEX,
@@ -38,6 +39,7 @@ import (
 	NK_VAR,
 	NK_VOID_STMT,
 	NK_WHILE from "@syntax/ast.ms",
+	fstr_body, fstr_expression, fstr_interpolations from "@syntax/fstring.ms",
 	parse from "@syntax/parser.ms",
 	Diagnostic from "@syntax/span.ms",
 )
@@ -45,7 +47,10 @@ import (
 MAX_PARAMS Int := 64
 
 type LabelWalker {
-	ast Ast
+	// The module tree, then the trees of the f-text interpolations met so far; `tree`
+	// is the one being walked.
+	trees List[Ast]
+	tree Int
 	src String
 	src_len Int
 	hir_calls Map[String, UInt32]
@@ -128,25 +133,29 @@ fn var LabelWalker.define(name String) Void {
 }
 
 fn LabelWalker.resolve_callee_params(hir HirModule, call_id UInt32) List[String]? {
-	tag := self.ast.tag(call_id)
+	tag := self.trees[self.tree].tag(call_id)
 	var has_recv = false
 	var bare_name = ""
 	var has_type_apply = false
 
 	if tag == NK_CALL {
-		bare_name = self.ast.strings.get(self.ast.lhs(call_id)).clone()
+		bare_name = self.trees[self.tree].strings.get(
+			self.trees[self.tree].lhs(call_id)
+		).clone()
 	} else if tag == NK_CALL_EXPR {
-		var callee = self.ast.lhs(call_id)
+		var callee = self.trees[self.tree].lhs(call_id)
 
-		while self.ast.tag(callee) == NK_TYPE_APPLY {
+		while self.trees[self.tree].tag(callee) == NK_TYPE_APPLY {
 			has_type_apply = true
-			callee = self.ast.lhs(callee)
+			callee = self.trees[self.tree].lhs(callee)
 		}
 
-		ctag := self.ast.tag(callee)
+		ctag := self.trees[self.tree].tag(callee)
 
 		if ctag == NK_IDENT {
-			bare_name = self.ast.strings.get(self.ast.lhs(callee)).clone()
+			bare_name = self.trees[self.tree].strings.get(
+				self.trees[self.tree].lhs(callee)
+			).clone()
 		} else if ctag == NK_MEMBER {
 			has_recv = true
 		} else {
@@ -161,14 +170,14 @@ fn LabelWalker.resolve_callee_params(hir HirModule, call_id UInt32) List[String]
 		return null
 	}
 
-	sp := self.ast.span(call_id)
+	sp := self.trees[self.tree].span(call_id)
 	nid := self.hir_calls.get(span_key(sp.start, sp.end))
 
 	if nid == null {
 		if has_type_apply and has_recv {
-			var member = self.ast.lhs(call_id)
-			while self.ast.tag(member) == NK_TYPE_APPLY {
-				member = self.ast.lhs(member)
+			var member = self.trees[self.tree].lhs(call_id)
+			while self.trees[self.tree].tag(member) == NK_TYPE_APPLY {
+				member = self.trees[self.tree].lhs(member)
 			}
 			return self.resolve_generic_method_params(hir, call_id, member)
 		}
@@ -252,13 +261,13 @@ fn LabelWalker.resolve_generic_method_params(
 	call_id,
 	member_id UInt32,
 ) List[String]? {
-	call_sp := self.ast.span(call_id)
-	recv_ast := self.ast.lhs(member_id)
-	mname := self.ast.strings.get(self.ast.rhs(member_id))
+	call_sp := self.trees[self.tree].span(call_id)
+	recv_ast := self.trees[self.tree].lhs(member_id)
+	mname := self.trees[self.tree].strings.get(self.trees[self.tree].rhs(member_id))
 	var rty = TY_ERROR
 
-	if self.ast.tag(recv_ast) == NK_IDENT {
-		rname := self.ast.strings.get(self.ast.lhs(recv_ast))
+	if self.trees[self.tree].tag(recv_ast) == NK_IDENT {
+		rname := self.trees[self.tree].strings.get(self.trees[self.tree].lhs(recv_ast))
 		var best_fn = -1
 		var best_len = 0
 		var fi = 0
@@ -292,7 +301,7 @@ fn LabelWalker.resolve_generic_method_params(
 			}
 		}
 	} else {
-		rsp := self.ast.span(recv_ast)
+		rsp := self.trees[self.tree].span(recv_ast)
 		rnid := self.hir_calls.get(span_key(rsp.start, rsp.end))
 		if rnid != null {
 			rty = hir.ty(rnid)
@@ -421,27 +430,33 @@ fn var LabelWalker.check_call(hir HirModule, call_id UInt32) Void {
 		s += 1
 	}
 
-	ex := self.ast.rhs(call_id).to_int()
-	argc := self.ast.extra[ex].to_int()
+	ex := self.trees[self.tree].rhs(call_id).to_int()
+	argc := self.trees[self.tree].extra[ex].to_int()
 	var a = 0
 
 	while a < argc {
-		arg := self.ast.extra[ex + 1 + a]
+		arg := self.trees[self.tree].extra[ex + 1 + a]
 		var first = 0
 		while first < pcount and supplied[first] {
 			first += 1
 		}
 
-		if self.ast.tag(arg) == NK_NAMED_ARG {
-			lbl := self.ast.strings.get(self.ast.lhs(arg))
-			val := self.ast.rhs(arg)
+		if self.trees[self.tree].tag(arg) == NK_NAMED_ARG {
+			lbl := self.trees[self.tree].strings.get(self.trees[self.tree].lhs(arg))
+			val := self.trees[self.tree].rhs(arg)
 			p := params.index_of(lbl)
 
 			if p != null {
-				if first == p and val != AST_NONE and self.ast.tag(val) == NK_IDENT {
-					vname := self.ast.strings.get(self.ast.lhs(val))
-					from := self.ast.span(arg).start.to_int()
-					to := self.ast.span(val).start.to_int()
+				if (
+					first == p
+					and val != AST_NONE
+					and self.trees[self.tree].tag(val) == NK_IDENT
+				) {
+					vname := self.trees[self.tree].strings.get(
+						self.trees[self.tree].lhs(val)
+					)
+					from := self.trees[self.tree].span(arg).start.to_int()
+					to := self.trees[self.tree].span(val).start.to_int()
 					if vname == lbl and from < to and to <= self.src_len {
 						drop_label_cuts(self.src, from, to, lbl.length(), self.edits)
 					}
@@ -462,19 +477,19 @@ fn var LabelWalker.walk_block(hir HirModule, id UInt32) Void {
 		return
 	}
 
-	if self.ast.tag(id) != NK_BLOCK {
+	if self.trees[self.tree].tag(id) != NK_BLOCK {
 		self.walk_stmt(hir, id)
 		return
 	}
 
 	self.push_scope()
 
-	ex := self.ast.lhs(id).to_int()
-	cnt := self.ast.rhs(id).to_int()
+	ex := self.trees[self.tree].lhs(id).to_int()
+	cnt := self.trees[self.tree].rhs(id).to_int()
 	var i = 0
 
 	while i < cnt {
-		self.walk_stmt(hir, self.ast.extra[ex + i])
+		self.walk_stmt(hir, self.trees[self.tree].extra[ex + i])
 		i += 1
 	}
 
@@ -486,45 +501,45 @@ fn var LabelWalker.walk_stmt(hir HirModule, id UInt32) Void {
 		return
 	}
 
-	tag := self.ast.tag(id)
+	tag := self.trees[self.tree].tag(id)
 
 	if tag == NK_BLOCK {
 		self.walk_block(hir, id)
 	} else if tag == NK_LET or tag == NK_VAR {
-		self.walk_expr(hir, self.ast.rhs(id))
+		self.walk_expr(hir, self.trees[self.tree].rhs(id))
 
-		name_id := self.ast.lhs(id)
+		name_id := self.trees[self.tree].lhs(id)
 		if name_id != 0 {
-			self.define(self.ast.strings.get(name_id).clone())
+			self.define(self.trees[self.tree].strings.get(name_id).clone())
 		}
 	} else if tag == NK_TYPED_BIND {
-		ex := self.ast.rhs(id).to_int()
-		self.walk_expr(hir, self.ast.extra[ex + 2])
+		ex := self.trees[self.tree].rhs(id).to_int()
+		self.walk_expr(hir, self.trees[self.tree].extra[ex + 2])
 
-		name_id := self.ast.lhs(id)
+		name_id := self.trees[self.tree].lhs(id)
 		if name_id != 0 {
-			self.define(self.ast.strings.get(name_id).clone())
+			self.define(self.trees[self.tree].strings.get(name_id).clone())
 		}
 	} else if tag == NK_ASSIGN {
-		self.walk_expr(hir, self.ast.rhs(id))
+		self.walk_expr(hir, self.trees[self.tree].rhs(id))
 	} else if tag == NK_ASSIGN_TARGET {
-		self.walk_expr(hir, self.ast.lhs(id))
-		self.walk_expr(hir, self.ast.rhs(id))
+		self.walk_expr(hir, self.trees[self.tree].lhs(id))
+		self.walk_expr(hir, self.trees[self.tree].rhs(id))
 	} else if tag == NK_RETURN or tag == NK_EXPR_STMT or tag == NK_VOID_STMT {
-		self.walk_expr(hir, self.ast.lhs(id))
+		self.walk_expr(hir, self.trees[self.tree].lhs(id))
 	} else if tag == NK_WHILE {
-		self.walk_expr(hir, self.ast.lhs(id))
-		self.walk_block(hir, self.ast.rhs(id))
+		self.walk_expr(hir, self.trees[self.tree].lhs(id))
+		self.walk_block(hir, self.trees[self.tree].rhs(id))
 	} else if tag == NK_FOR {
-		ex := self.ast.rhs(id).to_int()
-		self.walk_expr(hir, self.ast.extra[ex])
+		ex := self.trees[self.tree].rhs(id).to_int()
+		self.walk_expr(hir, self.trees[self.tree].extra[ex])
 		self.push_scope()
 
-		vname := self.ast.lhs(id)
+		vname := self.trees[self.tree].lhs(id)
 		if vname != 0 {
-			self.define(self.ast.strings.get(vname).clone())
+			self.define(self.trees[self.tree].strings.get(vname).clone())
 		}
-		self.walk_block(hir, self.ast.extra[ex + 1])
+		self.walk_block(hir, self.trees[self.tree].extra[ex + 1])
 		self.pop_scope()
 	} else if tag == NK_FN_DECL {
 		self.walk_fn(hir, id)
@@ -538,93 +553,117 @@ fn var LabelWalker.walk_expr(hir HirModule, id UInt32) Void {
 		return
 	}
 
-	tag := self.ast.tag(id)
+	tag := self.trees[self.tree].tag(id)
 
 	if tag == NK_CALL or tag == NK_CALL_EXPR {
 		self.check_call(hir, id)
 		if tag == NK_CALL_EXPR {
-			self.walk_expr(hir, self.ast.lhs(id))
+			self.walk_expr(hir, self.trees[self.tree].lhs(id))
 		}
 
-		ex := self.ast.rhs(id).to_int()
-		argc := self.ast.extra[ex].to_int()
+		ex := self.trees[self.tree].rhs(id).to_int()
+		argc := self.trees[self.tree].extra[ex].to_int()
 		var i = 0
 
 		while i < argc {
-			self.walk_expr(hir, self.ast.extra[ex + 1 + i])
+			self.walk_expr(hir, self.trees[self.tree].extra[ex + 1 + i])
 			i += 1
 		}
 	} else if tag == NK_NAMED_ARG or tag == NK_UNARY {
-		self.walk_expr(hir, self.ast.rhs(id))
+		self.walk_expr(hir, self.trees[self.tree].rhs(id))
 	} else if tag == NK_BINARY {
-		ex := self.ast.rhs(id).to_int()
-		self.walk_expr(hir, self.ast.extra[ex])
-		self.walk_expr(hir, self.ast.extra[ex + 1])
+		ex := self.trees[self.tree].rhs(id).to_int()
+		self.walk_expr(hir, self.trees[self.tree].extra[ex])
+		self.walk_expr(hir, self.trees[self.tree].extra[ex + 1])
 	} else if tag == NK_IF {
-		self.walk_expr(hir, self.ast.lhs(id))
+		self.walk_expr(hir, self.trees[self.tree].lhs(id))
 
-		ex := self.ast.rhs(id).to_int()
-		self.walk_block(hir, self.ast.extra[ex])
-		self.walk_block(hir, self.ast.extra[ex + 1])
+		ex := self.trees[self.tree].rhs(id).to_int()
+		self.walk_block(hir, self.trees[self.tree].extra[ex])
+		self.walk_block(hir, self.trees[self.tree].extra[ex + 1])
 	} else if tag == NK_MEMBER or tag == NK_TRY or tag == NK_TYPE_APPLY {
-		self.walk_expr(hir, self.ast.lhs(id))
+		self.walk_expr(hir, self.trees[self.tree].lhs(id))
 	} else if tag == NK_INDEX or tag == NK_RANGE {
-		self.walk_expr(hir, self.ast.lhs(id))
-		self.walk_expr(hir, self.ast.rhs(id))
+		self.walk_expr(hir, self.trees[self.tree].lhs(id))
+		self.walk_expr(hir, self.trees[self.tree].rhs(id))
 	} else if tag == NK_LIST_LIT {
-		ex := self.ast.lhs(id).to_int()
-		cnt := self.ast.rhs(id).to_int()
+		ex := self.trees[self.tree].lhs(id).to_int()
+		cnt := self.trees[self.tree].rhs(id).to_int()
 		var i = 0
 
 		while i < cnt {
-			self.walk_expr(hir, self.ast.extra[ex + i])
+			self.walk_expr(hir, self.trees[self.tree].extra[ex + i])
 			i += 1
 		}
 	} else if tag == NK_MAP_LIT {
-		ex := self.ast.lhs(id).to_int()
-		pairs := self.ast.rhs(id).to_int()
+		ex := self.trees[self.tree].lhs(id).to_int()
+		pairs := self.trees[self.tree].rhs(id).to_int()
 		var i = 0
 
 		while i < pairs * 2 {
-			self.walk_expr(hir, self.ast.extra[ex + i])
+			self.walk_expr(hir, self.trees[self.tree].extra[ex + i])
 			i += 1
 		}
 	} else if tag == NK_MATCH {
-		self.walk_expr(hir, self.ast.lhs(id))
+		self.walk_expr(hir, self.trees[self.tree].lhs(id))
 
-		ex := self.ast.rhs(id).to_int()
-		arms := self.ast.extra[ex].to_int()
+		ex := self.trees[self.tree].rhs(id).to_int()
+		arms := self.trees[self.tree].extra[ex].to_int()
 		var i = 0
 
 		while i < arms {
 			self.push_scope()
-			self.walk_stmt(hir, self.ast.extra[ex + 1 + i * 2 + 1])
+			self.walk_stmt(hir, self.trees[self.tree].extra[ex + 1 + i * 2 + 1])
 			self.pop_scope()
 			i += 1
 		}
 	} else if tag == NK_LAMBDA {
-		ex := self.ast.lhs(id).to_int()
-		pc := self.ast.extra[ex].to_int()
+		ex := self.trees[self.tree].lhs(id).to_int()
+		pc := self.trees[self.tree].extra[ex].to_int()
 		self.push_scope()
 
 		var i = 0
 
 		while i < pc {
-			self.define(self.ast.strings.get(self.ast.extra[ex + 1 + i]).clone())
+			self.define(
+				self.trees[self.tree].strings.get(
+					self.trees[self.tree].extra[ex + 1 + i]
+				).clone()
+			)
 			i += 1
 		}
 
-		self.walk_stmt(hir, self.ast.rhs(id))
+		self.walk_stmt(hir, self.trees[self.tree].rhs(id))
 		self.pop_scope()
 	} else if tag == NK_BLOCK {
 		self.walk_block(hir, id)
+	} else if tag == NK_FSTR_LIT {
+		self.walk_interpolations(hir, id)
 	}
 }
 
+// The calls inside the `{expression}`s of an f-text literal, read from the literal's
+// text as the checker reads it.
+fn var LabelWalker.walk_interpolations(hir HirModule, id UInt32) Void {
+	at := self.trees[self.tree].span(id).clone()
+	body := fstr_body(self.src.slice(at.start.to_int(), at.end.to_int()))
+	outer := self.tree
+
+	for found in fstr_interpolations(body) {
+		self.trees.append(fstr_expression(body, found, at.file, at.start))
+		self.tree = self.trees.length() - 1
+		if not self.trees[self.tree].decls.is_empty() {
+			self.walk_expr(hir, self.trees[self.tree].decls[0])
+		}
+	}
+
+	self.tree = outer
+}
+
 fn var LabelWalker.walk_fn(hir HirModule, decl UInt32) Void {
-	ex := self.ast.rhs(decl).to_int()
-	pc := self.ast.extra[ex + 2].to_int()
-	body := self.ast.extra[ex + 3 + pc * 2]
+	ex := self.trees[self.tree].rhs(decl).to_int()
+	pc := self.trees[self.tree].extra[ex + 2].to_int()
+	body := self.trees[self.tree].extra[ex + 3 + pc * 2]
 	if body == AST_NONE {
 		return
 	}
@@ -634,7 +673,11 @@ fn var LabelWalker.walk_fn(hir HirModule, decl UInt32) Void {
 	var i = 0
 
 	while i < pc {
-		self.define(self.ast.strings.get(self.ast.extra[ex + 3 + i * 2]).clone())
+		self.define(
+			self.trees[self.tree].strings.get(
+				self.trees[self.tree].extra[ex + 3 + i * 2]
+			).clone()
+		)
 		i += 1
 	}
 
@@ -649,7 +692,8 @@ export fn drop_redundant_labels(hir HirModule, src String) String {
 	}
 
 	var walker = LabelWalker(
-		ast: ast,
+		trees: [ast],
+		tree: 0,
 		src: src.clone(),
 		src_len: src.length(),
 		hir_calls: build_hir_call_index(hir),
@@ -658,24 +702,29 @@ export fn drop_redundant_labels(hir HirModule, src String) String {
 	)
 	var di = 0
 
-	while di < walker.ast.decls.length() {
-		decl := walker.ast.decls[di]
-		tag := walker.ast.tag(decl)
+	while di < walker.trees[walker.tree].decls.length() {
+		decl := walker.trees[walker.tree].decls[di]
+		tag := walker.trees[walker.tree].tag(decl)
 
 		if tag == NK_FN_DECL {
 			walker.walk_fn(hir, decl)
 		} else if tag == NK_CONST_DECL {
-			ex := walker.ast.rhs(decl).to_int()
-			walker.walk_expr(hir, walker.ast.extra[ex + 2])
+			ex := walker.trees[walker.tree].rhs(decl).to_int()
+			walker.walk_expr(hir, walker.trees[walker.tree].extra[ex + 2])
 		} else if tag == NK_TEST_DECL {
-			walker.walk_block(hir, walker.ast.rhs(decl))
+			walker.walk_block(hir, walker.trees[walker.tree].rhs(decl))
 		} else if tag == NK_TYPE_DECL {
-			ex := walker.ast.rhs(decl).to_int()
-			fc := walker.ast.extra[ex + 1].to_int()
+			ex := walker.trees[walker.tree].rhs(decl).to_int()
+			fc := walker.trees[walker.tree].extra[ex + 1].to_int()
 			var fi = 0
 
 			while fi < fc {
-				walker.walk_expr(hir, walker.ast.extra[ex + 2 + fi * 3 + 2])
+				walker.walk_expr(
+					hir,
+					walker.trees[walker.tree].extra[
+						ex + 2 + fi * 3 + 2
+					],
+				)
 				fi += 1
 			}
 		}

@@ -10,7 +10,7 @@
 // (`make selfhost-check`). It builds ms1 with the C ms into an unpacked copy of the
 // distribution archive, so ms1 finds the runtime, the LLVM and Cranelift libraries and
 // lld beside it, replays the
-// `parse`, `check`, `run` and `test` phases with it, `run` and `test` once for the LLVM
+// `parse`, `check`, `run` and `test` phases and the command fixtures with it, `run` and `test` once for the LLVM
 // backend (Release) and once for the Cranelift backend (Debug), through
 // tools/conform-run.ms, and compares the fixtures that
 // fail with tests/selfhost-baseline.txt, which lists, one `<phase> <fixture id>` per
@@ -79,6 +79,26 @@ fn failures(ms, ms1 String, pass Pass) List[String] {
 	)
 }
 
+// The ids of the command fixtures (tests/commands) ms1 fails, as
+// `commands <command>/<name>`.
+fn command_failures(ms, ms1 String) List[String] {
+	void set_environment("MS", ms1.clone())
+
+	out := run(ms, ["run", "tools/command-fixtures.ms", "--", "check"]).wait()
+	if out.is_error() { return [] }
+
+	lines := (out.get().stdout.decode_utf8() or "").split("\n")
+	for line in lines {
+		if line.starts_with("commands: ") { print(line) }
+	}
+	return lines.filter(line => line.starts_with("FAIL tests/commands/")).map(
+		line => "commands " + line.slice(
+			20,
+			line.index_of(":") or line.length(),
+		)
+	)
+}
+
 // Whether ms1 passes C structs by value as C does, with both backends: the
 // tests/checks/c-abi program against its C file, as `c_abi_run` checks the C ms.
 fn c_abi_passes(root, ms1 String) Bool {
@@ -109,6 +129,7 @@ fn main() Int {
 	for pass in passes() {
 		failing.extend(failures(ms, ms1, pass))
 	}
+	failing.extend(command_failures(ms, ms1))
 	failing = failing.sorted()
 
 	if arguments().contains("--update") {

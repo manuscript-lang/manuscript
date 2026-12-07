@@ -1,4 +1,5 @@
 import (
+	Bytes from "@std/bytes.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	AST_NONE,
@@ -16,6 +17,7 @@ import (
 	explain_diag_code,
 	normalize_diag_phase,
 	render_snippet from "./diag.ms",
+	lossy_utf8 from "./lex_helpers.ms",
 	parse from "./parser.ms",
 	DiagNote, Diagnostic, Span from "./span.ms",
 )
@@ -942,4 +944,12 @@ test "if statements allow else on a new line while if expressions require same-l
 	expr_src := "fn g(a Bool) Int {\n\tx := if a { 1 }\n\telse { 2 }\n\treturn x\n}\n"
 	expr_ast := parse(0, expr_src)
 	expect_true(not expr_ast.diags.is_empty())?
+}
+
+test "lossy text replaces overlong, surrogate and stray bytes and keeps the rest" {
+	raw := Bytes([97, 224, 128, 128, 98, 237, 160, 128, 99, 255, 100])
+	expect_equal(
+		lossy_utf8(raw),
+		"a\u{FFFD}\u{FFFD}\u{FFFD}b\u{FFFD}\u{FFFD}\u{FFFD}c\u{FFFD}d",
+	)?
 }

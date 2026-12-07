@@ -1,4 +1,0 @@
-build
---emit
-mir
-src/main.ms
