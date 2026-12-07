@@ -549,6 +549,7 @@ MS_NODISCARD bool parse_parameters_variadic(Parser *p, bool defaults, bool infer
       }
       p->at++;
       *variadic = true;
+      (void)parse_take(p, MS_T_Comma); /* a wrapped signature ends `...,` */
       break;
     }
     if (!parameter(p, defaults, inferred))

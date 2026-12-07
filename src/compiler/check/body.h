@@ -199,6 +199,9 @@ void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
 /* Literals (number, bool, void, text) and the unary and binary operators. */
 void body_report_decimal_literals(Body *body, const MsExpr *expr);
 MsTy body_literal(Body *body, const MsExpr *expr, MsTy expected);
+/* The type C gives a literal passed through `...`: Int32 (C `int`) for an integer literal tree, Float64 (`double`) for a
+ * fractional one, else MS_TY_NONE. */
+MsTy body_c_literal_type(Body *body, const MsExpr *expr);
 MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected);
 MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected);
 

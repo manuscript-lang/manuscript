@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "variadic argument has type Int16, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)",
+        "position": {
+          "file": "c-varargs-checks.ms",
+          "line": 14,
+          "column": 24,
+          "offset": 328
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "variadic argument has type Bool, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)",
+        "position": {
+          "file": "c-varargs-checks.ms",
+          "line": 15,
+          "column": 24,
+          "offset": 355
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "variadic argument has type Float32, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)",
+        "position": {
+          "file": "c-varargs-checks.ms",
+          "line": 16,
+          "column": 24,
+          "offset": 381
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "variadic argument has type String, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)",
+        "position": {
+          "file": "c-varargs-checks.ms",
+          "line": 17,
+          "column": 24,
+          "offset": 409
+        }
+      },
+      {
+        "code": "MS3003",
+        "phase": "type",
+        "message": "missing argument fmt: ConstPtr[Int8] in call to c_printf; add 'fmt: <ConstPtr[Int8]>'",
+        "position": {
+          "file": "c-varargs-checks.ms",
+          "line": 21,
+          "column": 10,
+          "offset": 444
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/c-varargs-checks.ms:14:24: type: variadic argument has type Int16, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 14 |     void c_printf(fmt, small)\n    |                        ^\n<DIR>/c-varargs-checks.ms:15:24: type: variadic argument has type Bool, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 15 |     void c_printf(fmt, flag)\n    |                        ^\n<DIR>/c-varargs-checks.ms:16:24: type: variadic argument has type Float32, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 16 |     void c_printf(fmt, single)\n    |                        ^\n<DIR>/c-varargs-checks.ms:17:24: type: variadic argument has type String, which C does not pass through `...`; use Int32, UInt32, Int64, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)\n    |\n 17 |     void c_printf(fmt, text)\n    |                        ^\n<DIR>/c-varargs-checks.ms:21:10: type: missing argument fmt: ConstPtr[Int8] in call to c_printf; add 'fmt: <ConstPtr[Int8]>'\n    |\n 21 |     void c_printf()\n    |          ^\n5 errors; fix them and re-run\n"
+    }
+  }
+}

@@ -294,7 +294,8 @@ cl_type clx_rt_leaf_type(MirLeaf leaf, bool is_c) {
 static bool call_variadic(ClCx *cx, const MirInst *inst, const MirExtern *def) {
   cl_fn *f = cx->fb;
   cl *cl = cx->mod->cl;
-  const bool apple = mir_c_abi_host() == MIR_CABI_APPLE_ARM64;
+  const MirCAbi abi = mir_c_abi_host();
+  const bool apple = abi == MIR_CABI_APPLE_ARM64;
   const MsSpan result = clx_leaves(cx, def->ret);
   const bool direct = rt_direct(cx, def->ret);
   if (!direct || result.len > 1) {
@@ -302,6 +303,7 @@ static bool call_variadic(ClCx *cx, const MirInst *inst, const MirExtern *def) {
     return false;
   }
   cl_sig sig = cl_sig_new(cl);
+  cl_sig_variadic(cl, sig); /* System V x86-64: the call sets %al to the vector registers it uses */
   cl_val *args = ms_alloc((inst->nargs + 17u) * sizeof(cl_val));
   uint32_t count = 0, ints = 0, floats = 0;
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
@@ -337,6 +339,12 @@ static bool call_variadic(ClCx *cx, const MirInst *inst, const MirExtern *def) {
       args[count++] = value;
       ints++;
     } else if (leaf == MIR_LEAF_F32 || leaf == MIR_LEAF_F64) {
+      if (arg >= def->nfixed && abi == MIR_CABI_WIN64) { /* Win64's callee reads a variadic double from its integer slot */
+        cl_sig_param(cl, sig, CL_I64, CL_EXT_NONE);
+        args[count++] = cl_cast(f, CL_BITCAST, CL_I64, value);
+        ints++;
+        continue;
+      }
       cl_sig_param(cl, sig, CL_F64, CL_EXT_NONE);
       args[count++] = value;
       floats++;

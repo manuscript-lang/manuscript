@@ -602,18 +602,12 @@ void body_extend_variadic(Body *body, const MsExpr *call, Target *target) {
     MsTy ty = MS_TY_NONE;
     const size_t diagnostics_before = body->program->diagnostics.len;
     if (arg->has_name) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "a variadic argument takes no label; write the value alone");
-      report(body, arg->value->pos, text);
-    } else if (arg->value->kind == MS_E_NUMBER) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "a bare literal has no C type as a variadic argument; give it a type with a local, "
-                                     "e.g. `x CInt := 1` or `y Float64 := 1.0`");
-      report(body, arg->value->pos, text);
+      ty = MS_TY_NONE; /* the call reports the label: a variadic argument has no parameter to name */
     } else {
       const MsExpr *c_ptr_before = body->c_ptr_arg;
       body->c_ptr_arg = body_c_ptr_arg_root(body, target->ref, arg->value);
-      ty = body_expr(body, arg->value, MS_TY_NONE);
+      /* a literal has C's own type: `int` for an integer, `double` for a fraction */
+      ty = body_expr(body, arg->value, body_c_literal_type(body, arg->value));
       body->c_ptr_arg = c_ptr_before;
       if ((ty == MS_TY_NONE || ms_ty_is_invalid(types, ty)) && body->program->diagnostics.len == diagnostics_before) {
         MsStrBuild text = ms_strbuild_new();
