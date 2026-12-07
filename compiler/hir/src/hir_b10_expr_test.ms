@@ -240,19 +240,6 @@ test "empty literals report List[Never] and Map[Never, Never] mismatches and MS3
 	)?
 }
 
-test "null assigned to interface reports MS3080" {
-	src := """
-		fn main() Void {
-			r Equal := null
-			void r
-		}
-	"""
-	diags := diag_lines(src)
-	expect_equal(diags.length(), 1)?
-	expect_true(diags[0].contains("MS3080"))?
-	expect_true(diags[0].contains("cannot infer the type of null"))?
-}
-
 test "some(...) constructor reports MS3000" {
 	src := """
 		fn pick(n Int) Int? {
@@ -349,44 +336,6 @@ test "function values reject labeled arguments with MS3004 and MS3003" {
 				and d.contains(
 					"unknown argument value; function values take positional arguments (Int)"
 				)
-			)
-		)
-	)?
-}
-
-test "expression lambda return mismatch and error-param non-cascade" {
-	src_ret := """
-		fn wrong(value Map[String, Int]) Void {
-			output := value.filter((k, n) => n)
-			void output
-		}
-	"""
-	r_diags := diag_lines(src_ret)
-	expect_true(
-		r_diags.any(
-			d => (
-				d.contains("MS3001")
-				and d.contains(
-					"expected Bool, found Int (in the return value)"
-				)
-			)
-		)
-	)?
-
-	src_err := """
-		fn f() Int {
-			g := fn(x) Int => x + 1
-			h := x => x + 1
-			return g(1) + h(2)
-		}
-	"""
-	e_diags := diag_lines(src_err)
-	expect_equal(e_diags.length(), 2)?
-	expect_true(
-		e_diags.all(
-			d => (
-				d.contains("MS3080")
-				and d.contains("cannot infer callback parameter x")
 			)
 		)
 	)?

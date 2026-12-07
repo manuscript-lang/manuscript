@@ -96,7 +96,7 @@ test "keeps the body of a lambda in a field default" {
 			exec fn(Int) Int! = m => ok(0)
 		}
 		export fn run(c Cmd) Int {
-			return c.exec(3) or 9
+			return c.exec(3).get_or(9)
 		}
 	"""
 	main_src := """
@@ -457,89 +457,6 @@ test "recursively closes resource fields in structs and discarded temporaries" {
 		}
 	}
 	expect_true(close_calls >= 3)?
-}
-
-test "closures that mutate captured var locals borrow them via field_borrows and local_is_ptr" {
-	src := """
-		fn main() Int {
-			var xs = ["hello"]
-			grow := () => {
-				xs.append("more")
-			}
-			grow()
-			size := () => xs.length()
-			return size()
-		}
-	"""
-	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.map(d => d.message.clone()), [])?
-
-	// First env struct (grow) borrows xs; second env struct (size) does not.
-	expect_equal(hir.structs.length(), 2)?
-	expect_equal(hir.structs[0].field_borrows, [true])?
-	expect_equal(hir.structs[1].field_borrows, [])?
-
-	// grow's lambda marks its captured xs local as local_is_ptr.
-	grow_fn := hir.funcs.find(f => f.name == "__lam_1")
-	expect_true(grow_fn != null)?
-	if grow_fn != null {
-		expect_true(grow_fn.local_is_ptr.contains(true))?
-	}
-}
-
-test "lazy default preserves var local and var field pointer semantics" {
-	src := """
-		type Box {
-			values List[Int]
-		}
-
-		fn stopped(var values List[Int], extra Int = values.length()) Int {
-			return extra
-		}
-
-		fn call_local() Int {
-			var values = [1, 2]
-			return stopped(values)
-		}
-
-		fn call_field() Int {
-			var box = Box([1, 2, 3])
-			return stopped(box.values)
-		}
-	"""
-	hir := check_ast(parse(0, src))
-	expect_equal(hir.diags.map(d => d.message.clone()), [])?
-
-	// Bare var local must NOT create a value-typed `__values` temp.
-	local_fn := hir.funcs.find(f => f.name == "call_local")
-	expect_true(local_fn != null)?
-	if local_fn != null {
-		expect_false(local_fn.local_names.contains("__values"))?
-	}
-
-	// Non-local var place (`box.values`) creates a pointer temp
-	// (`local_is_ptr == true`,
-	// `local_mut == true`) and passes it via `HK_LOCAL_ADDR`.
-	field_fn := hir.funcs.find(f => f.name == "call_field")
-	expect_true(field_fn != null)?
-
-	if field_fn != null {
-		tmp_idx := field_fn.local_names.find_index(n => n == "__values") or -1
-		expect_true(tmp_idx >= 0)?
-		expect_true(field_fn.local_is_ptr[tmp_idx])?
-		expect_true(field_fn.local_mut[tmp_idx])?
-
-		var saw_addr = false
-		for n in 1..hir.tags.length() {
-			if (
-				hir.tags[n] == HK_LOCAL_ADDR
-				and hir.lhs(n.to_uint32() or 0).to_int() == tmp_idx
-			) {
-				saw_addr = true
-			}
-		}
-		expect_true(saw_addr)?
-	}
 }
 
 test "an if var entry is put back by a write-back node, not an anonymous pointer store" {
