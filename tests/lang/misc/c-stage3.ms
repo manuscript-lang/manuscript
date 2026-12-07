@@ -38,6 +38,8 @@ extern fn strlen(s ConstPtr[CChar]) CSize
 
 extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
 
+extern fn memset(dst Ptr[Void], value CInt, n CSize) Ptr[Void]?
+
 extern fn memcmp(a, b ConstPtr[Void], n CSize) CInt
 
 extern fn strchr(s ConstPtr[CChar], c CInt) Ptr[CChar]?
@@ -98,9 +100,7 @@ test "CStr encodes, rejects inner NUL, and decodes UTF-8" {
 
 	// Invalid UTF-8 bytes decode to null.
 	var bad_utf8 = c_memory[CChar](3)?
-	bad_utf8.set(0, -1)
-	bad_utf8.set(1, -2)
-	bad_utf8.set(2, 0)
+	void memset(bad_utf8.pointer(), 0xFF, 2)  // 0xFF is not UTF-8, and C `char` is signed or not by platform
 
 	invalid := strchr(bad_utf8.pointer().as_const(), 0xFF)
 	if invalid != null {

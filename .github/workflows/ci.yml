@@ -85,8 +85,6 @@ jobs:
         run: cmake --build --preset ci --target docs-check
       - if: ${{ !cancelled() }}
         run: cmake --build --preset ci --target conform
-      - if: ${{ !cancelled() }}
-        run: .artifacts/build/ci/src/cli/ms test tests/lang/misc/c-stage3.ms 2>&1 | tail -40 || true
       # Live blocks and cleanup order of tests/checks/ownership-counts, on every platform the build job runs.
       - if: ${{ !cancelled() }}
         run: cmake --build --preset ci --target count-check
