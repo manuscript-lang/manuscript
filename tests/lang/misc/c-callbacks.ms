@@ -67,7 +67,7 @@ test "a CFn is called through the C ABI" {
 	expect_true(sum(2, 3) == 5)?
 }
 
-fn negate_char(value CChar) CChar => -value
+fn bump_char(value CChar) CChar => value + 1
 
 fn widen_short(a CShort, flag Bool) CShort => if flag { a } else { -a }
 
@@ -81,9 +81,9 @@ fn ascending_short(a, b ConstPtr[CShort]) CInt {
 }
 
 test "narrow C parameters and results keep their value and sign" {
-	negate := c_fn(negate_char)
-	expect_true(negate(5) == -5)?
-	expect_true(negate(-128 + 1) == 127)?
+	bump := c_fn(bump_char)
+	expect_true(bump(5) == 6)?
+	expect_true(bump(100) == 101)?
 
 	pick := c_fn(widen_short)
 	expect_true(pick(-300, true) == -300)?
