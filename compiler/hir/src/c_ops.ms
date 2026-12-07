@@ -115,6 +115,20 @@ export fn is_c_pointer(cx Checker, ty UInt32) Bool {
 	return cx.hir.structs[sid].is_c_ptr
 }
 
+// The function type a value of type `ty` is called through: `F` of a `CFn[F]`, else
+// `ty` itself.
+export fn c_fn_signature(cx Checker, ty UInt32) UInt32 {
+	if not is_struct_ty(ty) { return ty }
+
+	sid := struct_idx(ty)
+	if sid < 0 or sid >= cx.hir.structs.length() { return ty }
+
+	st := cx.hir.structs[sid]
+	if not st.is_c_fn or st.type_args.is_empty() { return ty }
+
+	return st.type_args[0]
+}
+
 // A `Ptr[T]?` or `ConstPtr[T]?`: nullable C pointer (1 word in C, 0 = null).
 export fn is_nullable_c_pointer(cx Checker, ty UInt32) Bool {
 	return is_nullable_ty(ty) and is_c_pointer(cx, nullable_inner(ty))
@@ -258,22 +272,32 @@ fn check_c_fn_target(var cx Checker, args List[UInt32], move span Span) Void {
 	}
 
 	target := cx.hir.funcs[cx.hir.a[arg.to_int()].to_int()].clone()
-	for pty in target.param_types {
-		if not is_c_value(cx, pty) {
+	check_c_signature(cx, "c_fn", target.param_types, target.ret_type, span)
+}
+
+// Reports each parameter and the result of a function C calls or is called through that
+// is not a value C passes.
+export fn check_c_signature(
+	var cx Checker,
+	name String,
+	param_types List[UInt32],
+	rty UInt32,
+	move span Span,
+) Void {
+	for pty in param_types {
+		if pty != TY_ERROR and not is_c_value(cx, pty) {
 			cx.report(
 				span.clone(),
 				"MS3000",
-				f"`c_fn` parameter type {type_show(cx.hir, pty)} is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)",
+				f"`{name}` parameter type {type_show(cx.hir, pty)} is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)",
 			)
 		}
 	}
-
-	rty := target.ret_type
-	if rty != TY_VOID and not is_c_value(cx, rty) {
+	if rty != TY_VOID and rty != TY_ERROR and not is_c_value(cx, rty) {
 		cx.report(
 			span,
 			"MS3000",
-			f"`c_fn` result type {type_show(cx.hir, rty)} is not a C value (a number, `Bool`, `Ptr`, `ConstPtr`, or `Void`)",
+			f"`{name}` result type {type_show(cx.hir, rty)} is not a C value (a number, `Bool`, `Ptr`, `ConstPtr`, or `Void`)",
 		)
 	}
 }

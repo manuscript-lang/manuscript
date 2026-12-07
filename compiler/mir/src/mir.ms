@@ -137,7 +137,7 @@ export MOP_IFACE_BOX UInt8 := 97  // a=val_id, b=iface_struct_id (ty=MIR_TY_STRU
 export MOP_IFACE_CALL UInt8 := 98  // a=iface_val, b=extra_idx -> [method_idx, fn_id, argc, arg0..argN]
 export MOP_FCONST UInt8 := 99  // a=strings_idx, b=0 (ty=MIR_TY_FLOAT64|MIR_TY_FLOAT32)
 export MOP_FLOAT_TO_STR UInt8 := 100  // a=float_val, b=0 (ty=MIR_TY_STRING)
-export MOP_CLOSURE UInt8 := 101  // a=lifted_fn_id, b=env_val_or_none (ty=MIR_TY_FN_BASE+idx)
+export MOP_CLOSURE UInt8 := 101  // a=lifted_fn_id, b=env_val_or_none (ty=MIR_TY_FN_BASE+idx); with b=none and ty=MIR_TY_INT, the bare code address of the function (a `c_fn` entry)
 export MOP_INDIRECT_CALL UInt8 := 102  // a=callee_val, b=extra_idx -> [argc, arg0..argN] (ty=ret_ty)
 export MOP_LIST_INSERT UInt8 := 103  // a=list_ptr_val, b=extra_idx -> [idx_val, val_val] (ty=MIR_TY_VOID)
 export MOP_ADD UInt8 := 104  // a=lhs, b=rhs (proven no signed overflow)
@@ -310,6 +310,9 @@ export type MirFunc {
 	// rest are this call's arguments (`HirFunc.variadic_fixed`).
 	variadic Bool = false
 	nfixed Int = 0
+	// A C function pointer's signature (`CFn[F]`): not a symbol but a callee address,
+	// the first argument of each call; the parameters are `F`'s, in C's convention.
+	c_indirect Bool = false
 	param_is_var List[Bool] = []
 	// Whether parameter 0 (`self`) is taken by `move`: an interface vtable thunk
 	// calling this method frees the heap box after the call consumes the payload.

@@ -365,6 +365,8 @@ fn take_plain(ty UInt32, var regs Regs) Bool {
 // Whether a call of `f` passes or returns a C struct by value under the C ABI: only
 // then does it take the path `c_classify` describes.
 export fn c_sig_needed(m MirModule, f MirFunc) Bool {
+	// A call through a `CFn[F]` has no symbol to declare: it states its signature.
+	if f.c_indirect { return true }
 	if not f.c_abi { return false }
 	if is_c_struct(m, f.ret_type) or is_nullable_word_struct(m, f.ret_type) { return true }
 

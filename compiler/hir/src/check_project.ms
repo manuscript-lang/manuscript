@@ -1175,6 +1175,7 @@ fn check_project_hir_opts(
 	_s := cx.runtime_fn("msrt_shield_enter", [], TY_VOID, here.clone())
 	_x := cx.runtime_fn("msrt_shield_exit", [], TY_VOID, here.clone())
 	_pn := cx.runtime_fn("msrt_panic", [TY_STRING], TY_VOID, here.clone())
+	_cb := cx.runtime_fn("msrt_c_callback_enter", [], TY_VOID, here.clone())
 	_ce := cx.runtime_fn("msrt_c_errno", [], TY_INT32, here.clone())
 	_cl := cx.runtime_fn("msrt_c_last_error", [], TY_UINT32, here)
 	var bodies = List[UInt32]()

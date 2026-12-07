@@ -1,0 +1,55 @@
+// conform: tags=testing,tier-stdlib
+// conform: phase=test
+// ms: allow_effect ffi
+
+import (
+	CFn, CInt, CSize, ConstPtr, Ptr, c_fn, c_memory from "@std/c.ms",
+	expect_true from "@std/test/test.ms",
+)
+
+extern fn c_qsort(
+	base Ptr[CInt],
+	count CSize,
+	width CSize,
+	compare CFn[fn(ConstPtr[CInt], ConstPtr[CInt]) CInt],
+) Void from "qsort"
+
+fn ascending(a ConstPtr[CInt], b ConstPtr[CInt]) CInt {
+	left := a.read()
+	right := b.read()
+	if left < right { return -1 }
+	if left > right { return 1 }
+	return 0
+}
+
+fn descending(a ConstPtr[CInt], b ConstPtr[CInt]) CInt => ascending(b, a)
+
+fn sorted(values List[CInt], compare CFn[fn(ConstPtr[CInt], ConstPtr[CInt]) CInt]) List[CInt]! {
+	var mem = c_memory[CInt](values.length())?
+	for i in 0..values.length() { mem.set(i, values[i]) }
+	c_qsort(mem.pointer(), values.length().to_uint64() or 0, 4, compare)
+	var out = List[CInt]()
+	for i in 0..values.length() { out.append(mem.get(i)) }
+	return ok(out)
+}
+
+test "C calls a Manuscript function back through c_fn" {
+	result := sorted([5, 1, 4, 2, 3], c_fn(ascending))?
+	expect_true(result == [1, 2, 3, 4, 5])?
+}
+
+test "two callbacks of one signature are different functions" {
+	up := c_fn(ascending)
+	down := c_fn(descending)
+	expect_true(not up.equals(down))?
+	expect_true(up.equals(c_fn(ascending)))?
+	result := sorted([5, 1, 4, 2, 3], down)?
+	expect_true(result == [5, 4, 3, 2, 1])?
+}
+
+fn add(a CInt, b CInt) CInt => a + b
+
+test "a CFn is called through the C ABI" {
+	sum := c_fn(add)
+	expect_true(sum(2, 3) == 5)?
+}

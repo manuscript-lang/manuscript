@@ -2962,6 +2962,12 @@ fn emit_closure_arith_op(
 	if op == MOP_CLOSURE {
 		fn_sym := ctx_fn_sym(ctx, module, a.to_int())
 
+		// The bare code address of a function (a `c_fn` entry), not a closure.
+		if ty == MIR_TY_INT {
+			lines.append(f"  %v{id} = ptrtoint ptr {fn_sym} to i64")
+			return true
+		}
+
 		if b == MIR_NONE {
 			lines.append(
 				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr {fn_sym}, 0"
@@ -3285,9 +3291,17 @@ fn emit_call_op(
 	ex := b.to_int()
 	var argc = f.extra[ex].to_int()
 
+	// A call through a `CFn`: the first argument is the address, the rest are C's.
+	if callee.c_indirect {
+		c_args := (1..argc).map(c_ai => f.extra[ex + 1 + c_ai])
+		lines.append(f"  %cfp{id} = inttoptr i64 %v{f.extra[ex + 1]} to ptr")
+		emit_c_call(ctx, module, callee, f"%cfp{id}", c_args, id, ty, lines)
+		return
+	}
+
 	if callee.is_extern and c_sig_needed(module, callee) {
 		c_args := (0..argc).map(c_ai => f.extra[ex + 1 + c_ai])
-		emit_c_call(ctx, module, callee, callee.name, c_args, id, ty, lines)
+		emit_c_call(ctx, module, callee, f"@{callee.name}", c_args, id, ty, lines)
 		return
 	}
 
@@ -5408,6 +5422,8 @@ fn emit_extern_func_decl(
 	var declared Map[String, Bool],
 	var lines List[String],
 ) Void {
+	if f.c_indirect { return }
+
 	kinds := described_kinds(module, f.name)
 	symbol := if kinds.is_empty() {
 		f.name.clone()

@@ -4,10 +4,12 @@ import (
 	Os, os from "@std/os/system.ms",
 
 	C_OP_NONE,
+	c_fn_signature,
 	c_op_of,
 	c_ptr_arg_root,
 	check_c_fn_call,
 	check_c_op_value,
+	check_c_signature,
 	is_c_array,
 	is_c_pointer,
 	is_c_variadic_type,
@@ -2547,11 +2549,17 @@ fn emit_indirect_call(
 	lenient Bool,
 	move span Span,
 ) UInt32 {
-	cty := cx.hir.ty(callee_h)
+	cty := c_fn_signature(cx, cx.hir.ty(callee_h))
 	fi := fn_ty_idx(cty)
 	ptypes := cx.hir.fn_sig_params[fi].clone()
 	pvars := cx.hir.fn_sig_param_vars[fi].clone()
 	ret_ty := cx.hir.fn_sig_rets[fi]
+
+	// A `CFn[F]` is called through the C ABI, so `F` takes and returns C values.
+	if cty != cx.hir.ty(callee_h) {
+		check_c_signature(cx, "CFn", ptypes.clone(), ret_ty, span.clone())
+	}
+
 	argc := ast.extra[ex].to_int()
 	var args = List[UInt32]()
 	var pos_count = 0
@@ -3156,6 +3164,7 @@ export fn instantiate_struct(
 			is_foreign: base_st.is_foreign,
 			is_c_ptr: base_st.is_c_ptr,
 			is_c_memory: base_st.is_c_memory,
+			is_c_fn: base_st.is_c_fn,
 			is_c_struct: base_st.is_c_struct,
 		)
 	)
@@ -9205,7 +9214,8 @@ fn check_call_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 
 	}
 
 	callee_h := check_expr(cx, ast, callee)
-	if is_fn_ty(cx.hir.ty(callee_h)) {
+	sig_ty := c_fn_signature(cx, cx.hir.ty(callee_h))
+	if is_fn_ty(sig_ty) {
 		return emit_indirect_call(
 			cx,
 			ast,
@@ -13009,7 +13019,11 @@ fn check_call(
 		TY_ERROR
 	}
 
-	if (local_fn != null and known == null and is_fn_ty(local_fn_ty)) {
+	if (
+		local_fn != null
+		and known == null
+		and is_fn_ty(c_fn_signature(cx, local_fn_ty))
+	) {
 		raw_lty := cx.local_types[local_fn.to_int()]
 		var callee_h = cx.hir.add_node(HK_LOCAL_GET, raw_lty, local_fn, 0, span.clone())
 		if is_nullable_ty(raw_lty) and local_fn_ty != raw_lty {

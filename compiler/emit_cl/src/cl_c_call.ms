@@ -297,8 +297,9 @@ fn struct_args(
 }
 
 // Calls extern `callee` (declared as `callee_id`) with argument values `args`; `out`
-// is the address of the result value for a struct result, else unused. Returns the
-// scalar result, or 0.
+// is the address of the result value for a struct result, else unused. A call through
+// a `CFn` has `indirect_addr` (a nonzero value) and the `indirect_sig` it states.
+// Returns the scalar result, or 0.
 export fn emit_c_call(
 	b UInt64,
 	module MirModule,
@@ -306,7 +307,9 @@ export fn emit_c_call(
 	callee_id UInt32,
 	args List[UInt32],
 	ty,
-	out UInt32,
+	out,
+	indirect_sig,
+	indirect_addr UInt32,
 ) UInt32 {
 	sig := c_classify(module, callee, module.c_abi)
 	var cargs List[UInt32] = []
@@ -343,7 +346,11 @@ export fn emit_c_call(
 	} else {
 		0
 	}
-	rets := ms_cl_call(b, callee_id, cargs, u32(nrets))
+	rets := if indirect_addr != 0 {
+		ms_cl_call_indirect(b, indirect_sig, indirect_addr, cargs, u32(nrets))
+	} else {
+		ms_cl_call(b, callee_id, cargs, u32(nrets))
+	}
 	if sig.ret.pass == C_PASS_PARTS {
 		for k in 0..rets.length() {
 			ms_cl_store(
