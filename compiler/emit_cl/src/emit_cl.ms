@@ -751,6 +751,9 @@ fn compute_sret_elision(
 				if (
 					lop == MOP_CALL
 					and f.a[last_i].to_int() < module.funcs.length()
+					and not module.funcs[
+						f.a[last_i].to_int()
+					].is_extern
 					and has_sret(
 						module.funcs[
 							f.a[last_i].to_int()
