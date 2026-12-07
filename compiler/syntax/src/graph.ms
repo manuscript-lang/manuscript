@@ -24,6 +24,9 @@ export type ProjectGraph {
 	path_to_id Map[String, UInt32]
 	diags List[String]
 	stdlib_root String
+	// The directory test names and reports are relative to: the manifest's, else the
+	// first file's, widened to hold every file named on the command line.
+	source_root String = ""
 	problems List[ManifestProblem] = []
 	stdlib_sources Map[String, String] = Map[String, String]()
 	c_char_unsigned Bool = false

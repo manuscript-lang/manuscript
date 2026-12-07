@@ -12122,19 +12122,29 @@ export fn caller_default_text(
 
 	starts := cx.hir.source_line_starts[file]
 	var line = 0
-	var line_start = 0
 
 	for i in 0..starts.length() {
 		if starts[i] > span.start { break }
 
 		line = i + 1
-		line_start = starts[i].to_int()
 	}
 
-	path := display_source_file(cx.hir.source_files[file])
+	full := cx.hir.source_files[file]
+	root_prefix := if cx.source_root.ends_with("/") {
+		cx.source_root.clone()
+	} else {
+		f"{cx.source_root}/"
+	}
+	path := if is_site and not cx.source_root.is_empty() and full.starts_with(
+		root_prefix
+	) {
+		full.slice(root_prefix.length(), full.length())
+	} else {
+		display_source_file(full)
+	}
 	if is_frame { return f"{path}:{line} in {caller_display_fn(cx.current_fn)}" }
 
-	col := span.start.to_int() - line_start + 1
+	col := column_at(cx, span.file, span.start)
 	return f"{path}:{line}:{col}"
 }
 

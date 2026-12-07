@@ -171,6 +171,8 @@ export type Checker {
 	method_fns Map[String, UInt32] = Map[String, UInt32]()
 	ambiguous_methods Set[String] = Set[String]()
 	body_nodes List[UInt32] = []
+	// The directory file names in reports are relative to (empty: the file name alone).
+	source_root String = ""
 	body_mod_ids List[Int] = []
 	fn_decl_nodes List[UInt32] = []
 	fn_substs List[Map[String, UInt32]] = []

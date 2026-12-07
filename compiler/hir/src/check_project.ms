@@ -748,6 +748,7 @@ fn check_project_hir_opts(
 	bench Bool,
 ) HirModule {
 	var cx = checker_new()
+	cx.source_root = graph.source_root.clone()
 	cx.c_char_unsigned = graph.c_char_unsigned
 	cx.stdlib_sources = graph.stdlib_sources.clone()
 
