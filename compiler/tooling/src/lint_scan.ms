@@ -97,18 +97,23 @@ export fn balanced_line(text String) Bool {
 	return open == 0
 }
 
-// The scan of `source`, or null when it does not parse.
-export fn scan_of(source String) Scan? {
-	ast := parse(0, source)
+// The scan of `source` over an already-parsed `ast`, or null when `ast` has parse
+// diagnostics.
+export fn scan_of_ast(source String, ast Ast) Scan? {
 	if not ast.diags.is_empty() { return null }
 
 	lexed := lex(0, source)
 	return Scan(
-		ast,
+		ast.clone(),
 		source.clone(),
 		"",
 		lexed.tokens.starts.clone(),
 		lexed.tokens.ends.clone(),
 		lexed.tokens.kinds.clone(),
 	)
+}
+
+// The scan of `source`, or null when it does not parse.
+export fn scan_of(source String) Scan? {
+	return scan_of_ast(source, parse(0, source))
 }

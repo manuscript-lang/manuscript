@@ -362,6 +362,10 @@ export type HirModule {
 	alias_types List[HirDeclType] = []
 	// Inline fault-trace scopes (default arguments and inlined stdlib methods).
 	inline_scopes List[HirInlineScope] = []
+	// Checked HIR node id per AST node id for each user module (empty for stdlib).
+	ast_nodes List[List[UInt32]] = []
+	// Declared HIR function id per AST NK_FN_DECL node id for each module.
+	ast_decls List[Map[UInt32, UInt32]] = []
 }
 
 // One inlined callee scope recorded in HIR (`HK_INLINE_SCOPE`).
@@ -425,3 +429,66 @@ fn HirModule.lhs(id UInt32) UInt32 => self.a[id.to_int()]
 fn HirModule.rhs(id UInt32) UInt32 => self.b[id.to_int()]
 
 fn hold HirModule.span(id UInt32) &Span => self.spans[id.to_int()]
+
+fn var HirModule.record_ast_node(file, ast_node, hir_node UInt32) Void {
+	fi := file.to_int()
+	ni := ast_node.to_int()
+	if (
+		fi >= 0
+		and fi < self.ast_nodes.length()
+		and ni >= 0
+		and ni < self.ast_nodes[fi].length()
+	) {
+		self.ast_nodes[fi][ni] = hir_node
+	}
+}
+
+fn var HirModule.record_ast_decl(file, ast_decl, fn_id UInt32) Void {
+	fi := file.to_int()
+	if fi >= 0 and fi < self.ast_decls.length() {
+		self.ast_decls[fi][ast_decl] = fn_id
+	}
+}
+
+fn HirModule.node_for_ast(file, ast_node UInt32) UInt32 {
+	fi := file.to_int()
+	ni := ast_node.to_int()
+	if (
+		fi < 0
+		or fi >= self.ast_nodes.length()
+		or ni < 0
+		or ni >= self.ast_nodes[fi].length()
+	) {
+		return HIR_NONE
+	}
+
+	return self.ast_nodes[fi][ni]
+}
+
+fn HirModule.type_of_ast(file, ast_node UInt32) UInt32 {
+	hid := self.node_for_ast(file, ast_node)
+	if hid == HIR_NONE { return 0 }
+
+	return self.tys[hid.to_int()]
+}
+
+fn HirModule.tag_of_ast(file, ast_node UInt32) UInt8 {
+	hid := self.node_for_ast(file, ast_node)
+	if hid == HIR_NONE { return 0 }
+
+	return self.tags[hid.to_int()]
+}
+
+fn HirModule.callee_of_ast(file, ast_node UInt32) UInt32? {
+	hid := self.node_for_ast(file, ast_node)
+	if hid == HIR_NONE or self.tags[hid.to_int()] != HK_CALL { return null }
+
+	return self.a[hid.to_int()]
+}
+
+fn HirModule.decl_of_ast(file, ast_decl UInt32) UInt32? {
+	fi := file.to_int()
+	if fi < 0 or fi >= self.ast_decls.length() { return null }
+
+	return self.ast_decls[fi].get(ast_decl)
+}
