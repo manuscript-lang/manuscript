@@ -639,6 +639,12 @@ fn var Builder.borrows_fresh(id UInt32) Bool {
 	return false
 }
 
+// Whether `place` is a loop item of a temporary list or a part of one: a view whose
+// storage the list drops at loop exit, so a take of it must be handed a copy.
+fn Builder.is_temp_item_part(place UInt32) Bool {
+	return self.temp_items.contains(self.flow.places.root(place))
+}
+
 // Whether the call to `callee` with the arguments at `ex` hands back a borrow of a
 // fresh
 // temporary: with `hold` parameters only those lend the result, otherwise the first
@@ -734,7 +740,7 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 		if (
 			takes
 			and self.hir.tag(id) == HK_LOCAL_GET
-			and self.temp_items.contains(self.flow.places.root(place))
+			and self.is_temp_item_part(place)
 		) {
 			self.emit(FE_COPY, NO_PLACE, id)
 		}
@@ -840,7 +846,7 @@ fn var Builder.loop_over(
 		if source != NO_PLACE {
 			// The items of a loop item of a temporary list are views of that list too:
 			// the list's drop frees them, whichever loop is the last use of the item.
-			of_temp := self.temp_items.contains(self.flow.places.root(source))
+			of_temp := self.is_temp_item_part(source)
 			self.emit_view(
 				if always_view or of_temp { FE_LOOK } else { FE_BIND },
 				source,
@@ -1272,7 +1278,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		if (
 			place != NO_PLACE
 			and self.hir.tag(rhs) != HK_LOCAL_GET
-			and self.temp_items.contains(self.flow.places.root(place))
+			and self.is_temp_item_part(place)
 			and not self.ctx.cloned[rhs.to_int()]
 			and not self.copies(self.hir.ty(rhs))
 		) {
