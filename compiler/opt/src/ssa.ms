@@ -158,6 +158,12 @@ export fn promote_locals(var f MirFunc) Void {
 
 	n := f.local_types.length()
 	cfg := build_cfg(f)
+
+	// The pass numbers its own block parameters and needs an entry block nothing
+	// branches to; a function already in SSA form, or one that loops to its entry,
+	// keeps its slots.
+	if not cfg.preds[0].is_empty() or not f.edge_args.is_empty() { return }
+
 	uses := find_uses(f, ok, cfg.order)
 	df := frontiers(cfg.preds, cfg.idom)
 
