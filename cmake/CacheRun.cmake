@@ -194,6 +194,16 @@ if(NOT LAST_OUT MATCHES "55,39,56")
   message(FATAL_ERROR "edited Release binary printed '${LAST_OUT}', expected '55,39,56'")
 endif()
 
+# A caller's argument is the range every call of compute_b passes, which the emitter hands LLVM as an assumption in
+# compute_b's own unit: editing main.ms alone must rebuild b.ms's unit too (a key that missed it linked a stale object).
+file(READ "${WORK}/src/main.ms" main_text)
+string(REPLACE "compute_b(5)" "compute_b(7)" main_text "${main_text}")
+file(WRITE "${WORK}/src/main.ms" "${main_text}")
+run_checked("release caller range edit" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel5${exe_suffix}")
+if(NOT LAST_ERR MATCHES "cache: [0-9]+ hit, ([2-9]|[1-9][0-9]+) miss")
+  message(FATAL_ERROR "expected the callee's unit to rebuild when a caller's argument range changes, got stderr:\n${LAST_ERR}")
+endif()
+
 set(ENV{MS_CACHE} "verify")
 run_checked("release verify" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel4${exe_suffix}")
 

@@ -327,7 +327,8 @@ typedef struct MirFunc {
   uint64_t *exact; /* in the module arena */
   uint32_t nexact;
   /* Set by the entry-ranges step: `lo, hi` for every parameter, then every capture, that holds on every call and
-   * closure construction (`nentry` slots, 2 words each); null when nothing is known. Read only by the range pass. */
+   * closure construction (`nentry` slots, 2 words each); null when nothing is known. Read by the range pass and by the
+   * emitter (`emit_entry_assume`), so the cache keys hash it. */
   int64_t *entry; /* in the module arena */
   uint32_t nentry;
   MirFact *facts; /* set by the range pass, ascending by value; in the module arena */

@@ -1,6 +1,6 @@
 # Key per-file LLVM units from their MIR
 
-* Status: **Proposed** (2026-12-07, `80ba09a9`). Independent skeptical review applied: it found six unhashed emitter reads (range facts, C layout flags, extern call shape, linkage and entry, declared data size, unit tag), all now in the key.
+* Status: **Proposed** (2026-12-07, `80ba09a9`). Independent skeptical review applied: it found six unhashed emitter reads (range facts, C layout flags, extern call shape, linkage and entry, declared data size, unit tag), all now in the key; a hole it missed, the entry ranges `emit_entry_assume` reads, was found afterwards by an edit test and is hashed too (`CacheRun.cmake`, "caller range edit").
 * Authors: [Chinmay](https://github.com/chinmaymk) (with Claude)
 * Implementation: not yet implemented
 * Supersedes / Extracted from: ports ms1's `mir-keyed-parallel-llvm-cgus.md` to the C compiler

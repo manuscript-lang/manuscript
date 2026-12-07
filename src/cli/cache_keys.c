@@ -634,7 +634,13 @@ static void hash_func_canon(CanonHash *h, const MirFunc *fn) {
     hash_bool(h->ctx, fn->names.ptr[i].param);
     hash_u32(h->ctx, fn->names.ptr[i].scope);
   }
-  /* What the range pass proved of the block parameters: whole-program facts, so a caller's edit can change them. */
+  /* The ranges every caller passes in (`entry`, read by `emit_entry_assume`) and what the range pass proved of the block
+   * parameters (`facts`): whole-program facts, so an edit to a caller in another unit changes them. */
+  hash_bool(h->ctx, fn->entry != NULL);
+  hash_u32(h->ctx, fn->nentry);
+  for (uint32_t i = 0; fn->entry != NULL && i < 2 * fn->nentry; i++) {
+    hash_u64(h->ctx, (uint64_t)fn->entry[i]);
+  }
   hash_u32(h->ctx, fn->nfacts);
   for (uint32_t i = 0; i < fn->nfacts; i++) {
     hash_u32(h->ctx, fn->facts[i].value);
