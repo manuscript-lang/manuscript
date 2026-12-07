@@ -374,6 +374,11 @@ type LowerFn {
 	// The fresh values used in place (by node), and those made so far in the statement
 	// being lowered: a local and its type, in the order they must die.
 	temp_nodes Set[UInt32] = Set[UInt32]()
+	// Borrowed-Ok `Result` (`&T!`) temporaries and locals whose owned `Err` payload
+	// must be dropped when `not is_ok` without dropping the borrowed `Ok` value.
+	err_only_temps Set[UInt32] = Set[UInt32]()
+	err_only_locals Set[UInt32] = Set[UInt32]()
+	err_only_temp_locs Set[UInt32] = Set[UInt32]()
 	// The nodes whose consumer keeps a copy of a value that stays with its owner.
 	copy_nodes Set[UInt32] = Set[UInt32]()
 	pend_local List[UInt32] = []
@@ -1010,6 +1015,11 @@ fn var LowerFn.after_call(hir HirModule, node, result UInt32, move span Span) UI
 			continue
 		}
 
+		if self.err_only_locals.contains(lid) {
+			self.emit_drop_result_err_only(hir, lty, lid, fid, span.clone())
+			continue
+		}
+
 		_d := self.func.emit(self.cur, MOP_DROP, lty, lid, fid, span.clone())
 	}
 
@@ -1518,6 +1528,11 @@ fn var LowerFn.emit_drop_site(
 		self.drop_flag_for(lid) or MIR_NONE
 	} else {
 		MIR_NONE
+	}
+
+	if self.err_only_locals.contains(lid) {
+		self.emit_drop_result_err_only(hir, lty, lid, fid, span)
+		return
 	}
 
 	if (
@@ -3343,6 +3358,7 @@ fn var LowerFn.keep_copy(node, v UInt32, span Span) UInt32 {
 
 fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	v := self.lower_expr_node(hir, node)
+	is_err_only := self.err_only_temps.contains(node)
 	if (
 		not self.drops_enabled
 		or v == MIR_NONE
@@ -3350,6 +3366,7 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 		or (
 			not self.temp_nodes.contains(node)
 			and not hir.close_temps.contains(node)
+			and not is_err_only
 		)
 	) { return v }
 
@@ -3362,6 +3379,9 @@ fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	self.pend_local.append(loc)
 	self.pend_ty.append(ty)
 	self.pend_flag.append(MIR_NONE)
+	if is_err_only {
+		self.err_only_temp_locs.add(loc)
+	}
 	return v
 }
 
@@ -4196,6 +4216,69 @@ fn var LowerFn.emit_close_temp(
 	_d := self.func.emit(self.cur, MOP_DROP, ty, loc, MIR_NONE, span)
 }
 
+// Drops (or closes) only the owned `Err` payload of a borrowed-Ok `Result` (`&T!`),
+// leaving the borrowed `Ok` branch untouched.
+fn var LowerFn.emit_drop_result_err_only(
+	hir HirModule,
+	ty,
+	loc,
+	flag UInt32,
+	move span Span,
+) Void {
+	if ty < MIR_TY_RESULT_BASE { return }
+
+	ri := (ty - MIR_TY_RESULT_BASE).to_int()
+	if ri >= hir.result_errs.length() { return }
+
+	err_ty := hir.result_errs[ri]
+	var outer_done UInt32 = MIR_NONE
+
+	if flag != MIR_NONE {
+		run_blk := self.func.new_block()
+		outer_done = self.func.new_block()
+
+		live := self.func.emit(self.cur, MOP_LOCAL_LOAD, TY_BOOL, flag, 0, span.clone())
+		bex := self.func.push_extra(run_blk)
+		_e := self.func.push_extra(outer_done)
+		self.func.terminate(self.cur, MOP_BRIF, live, bex, span.clone())
+		self.cur = run_blk
+
+		f0 := self.func.emit(self.cur, MOP_BCONST, TY_BOOL, 0, 0, span.clone())
+		_cf := self.func.emit(
+			self.cur,
+			MOP_LOCAL_STORE,
+			TY_VOID,
+			flag,
+			f0,
+			span.clone(),
+		)
+	}
+
+	rv := self.func.emit(self.cur, MOP_LOCAL_LOAD, ty, loc, 0, span.clone())
+	is_ok := self.func.emit(self.cur, MOP_RES_IS_OK, TY_BOOL, rv, 0, span.clone())
+	err_blk := self.func.new_block()
+	done_blk := if outer_done != MIR_NONE { outer_done } else { self.func.new_block() }
+	rbex := self.func.push_extra(done_blk)
+	_re := self.func.push_extra(err_blk)
+	self.func.terminate(self.cur, MOP_BRIF, is_ok, rbex, span.clone())
+	self.cur = err_blk
+
+	ev := self.func.emit(self.cur, MOP_RES_UNWRAP_ERR, err_ty, rv, 0, span.clone())
+	eloc := self.func.add_local(err_ty)
+	_es := self.func.emit(self.cur, MOP_LOCAL_STORE, TY_VOID, eloc, ev, span.clone())
+
+	if type_has_close(hir, self.shared.close_fns, err_ty, 0) {
+		self.emit_close_temp(hir, err_ty, eloc, span.clone(), 0)
+	} else {
+		_ed := self.func.emit(self.cur, MOP_DROP, err_ty, eloc, MIR_NONE, span.clone())
+	}
+
+	if not self.func.is_terminated(self.cur) {
+		self.func.terminate(self.cur, MOP_JMP, done_blk, 0, span)
+	}
+	self.cur = done_blk
+}
+
 // Drops (or closes, for resource values), last made first, the temporaries made since
 // `mark` except the last `keep`, which the path leaving the statement early does not own.
 fn var LowerFn.release_temps(hir HirModule, mark, keep Int, move span Span) Void {
@@ -4207,6 +4290,11 @@ fn var LowerFn.release_temps(hir HirModule, mark, keep Int, move span Span) Void
 		loc := self.pend_local[at]
 		ty := self.pend_ty[at]
 		flag := self.pend_flag[at]
+
+		if self.err_only_temp_locs.contains(loc) {
+			self.emit_drop_result_err_only(hir, ty, loc, flag, span.clone())
+			continue
+		}
 
 		if not type_has_close(hir, self.shared.close_fns, ty, 0) {
 			_d := self.func.emit(self.cur, MOP_DROP, ty, loc, flag, span.clone())
@@ -4508,6 +4596,7 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 			self.drops_enabled
 			and is_res
 			and not self.temp_nodes.contains(lhs_h)
+			and not self.err_only_temps.contains(lhs_h)
 			and hir.tag(lhs_h) != HK_LOCAL_GET
 			and hir.tag(lhs_h) != HK_FIELD_GET
 			and hir.tag(lhs_h) != HK_LIST_GET
@@ -7477,6 +7566,8 @@ fn lower_one_func(
 		owned_boxes: facts.owned_boxes.clone(),
 		owned_closures: facts.owned_closures.clone(),
 		temp_field_moves: facts.temp_field_moves.clone(),
+		err_only_temps: facts.err_only_temps.clone(),
+		err_only_locals: facts.err_only_locals.clone(),
 		func_ret_borrow: f.ret_borrow,
 	)
 	for n in facts.temp_nodes {
