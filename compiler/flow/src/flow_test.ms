@@ -13,7 +13,7 @@ import (
 	cloned_of,
 	flow_context_new from "./flow.ms",
 	check_ast from "@hir/check.ms",
-	HIR_NONE, HK_IFACE_BOX, HK_LIST_APPEND, HK_LIST_LIT, HirModule from "@hir/hir.ms",
+	HIR_NONE, HK_IFACE_BOX, HK_LIST_LIT, HK_LOCAL_GET, HirModule from "@hir/hir.ms",
 	parse from "@syntax/parser.ms",
 )
 
@@ -645,7 +645,7 @@ test "match on a named local used after the match keeps payload as a view" {
 	expect_true(facts.taken.is_empty())?
 }
 
-test "appending a loop item from a temporary list sets item_after and emits FE_COPY" {
+test "taking a loop item from a temporary list sets item_after and copies it" {
 	hir := checked("""
 		fn escapes() List[List[Int]] {
 			var out List[List[Int]] = []
@@ -680,7 +680,7 @@ test "appending a loop item from a temporary list sets item_after and emits FE_C
 	var copy_append = 0
 	for b in esc_flow.blocks {
 		for e in b.events {
-			if e.kind == FE_COPY and hir.tag(e.node) == HK_LIST_APPEND {
+			if e.kind == FE_COPY and hir.tag(e.node) == HK_LOCAL_GET {
 				copy_append += 1
 			}
 		}
@@ -1667,4 +1667,39 @@ test "mutable compiler temporary in a read value block is not marked copy" {
 	acc := func.local_names.find_index(n => n.starts_with("__la_")) or -1
 	expect_true(acc >= 0)?
 	expect_equal(flow.copies[acc], false)?
+}
+
+test "moving a loop item of a temporary list into a call copies it" {
+	hir := checked("""
+		fn take(move items List[Int]) Void {
+			void items.length()
+		}
+
+		fn run() Void {
+			for item in [[1], [2]] {
+				take(item)
+			}
+		}
+	""")
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[run_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	var copied = 0
+	for b in flow.blocks {
+		for e in b.events {
+			if e.kind == FE_COPY and hir.tag(
+				e.node
+			) == HK_LOCAL_GET { copied += 1 }
+		}
+	}
+	expect_equal(copied, 1)?
 }
