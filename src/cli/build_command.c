@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 
+#include "base/cache.h"
 #include "base/dir.h"
 #include "base/file.h"
 #include "base/message.h"
@@ -173,7 +174,8 @@ static int build(MsArena *arena, const MsInvocation *invocation) {
   MsCheckedInput checked = {0};
   int status = 0;
   bool linked_from_cache = false;
-  if (!ms_checked_input_load_graph(arena, &checked, invocation->filename, MS_INPUT_PROGRAM, NULL)) {
+  const MsLoadOptions load = {.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON};
+  if (!ms_checked_input_load_graph(arena, &checked, invocation->filename, MS_INPUT_PROGRAM, &load)) {
     report.source_root = checked.graph.source_root;
     if (invocation->json) {
       print_document(&report, &(BuildOutcome){.findings = &checked.findings});

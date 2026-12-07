@@ -17,6 +17,10 @@ bool ms_plain_index_target(const MsExpr *left, const MsExpr *index);
  * texts come from `arena`; names are interned in `names`. */
 bool ms_parse(MsArena *arena, MsNames *names, MsSpan source, MsModule *module, MsDiag *diag);
 
+/* Fast path for `.mslink` probes: parses only the leading `import` statements when no later line begins with `import`,
+ * leaving `module->decls` empty. Returns false when the file needs a full `ms_parse`. */
+bool ms_parse_imports_only(MsArena *arena, MsNames *names, MsSpan source, MsModule *module);
+
 /* Where a slice of a larger file sits: its first byte is at original offset `base_offset` on line
  * `base_line + 1`, and its nodes are numbered from `first_id`. */
 typedef struct MsChunk {

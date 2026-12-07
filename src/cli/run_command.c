@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 
+#include "base/cache.h"
 #include "base/dir.h"
 #include "base/file.h"
 #include "base/message.h"
@@ -129,7 +130,8 @@ static int execute(const RunContext *context, MsSpan executable, MsSpan director
 
 static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheckedInput *checked) {
   RunContext context = {.arena = arena, .invocation = invocation};
-  const bool loaded = ms_checked_input_load_graph(arena, checked, invocation->filename, MS_INPUT_PROGRAM, NULL);
+  const MsLoadOptions load = {.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON};
+  const bool loaded = ms_checked_input_load_graph(arena, checked, invocation->filename, MS_INPUT_PROGRAM, &load);
   context.source_root = checked->graph.source_root;
   if (!loaded) {
     return print_compile_failure(&context, checked);
@@ -189,7 +191,8 @@ static bool watch_once(const MsInvocation *invocation, MsSpanList *watched, cons
   MsCheckedInput checked = {0};
   RunContext context = {.arena = &arena, .invocation = invocation};
   const uint64_t started = watch_now_ms();
-  const bool loaded = ms_checked_input_load_graph(&arena, &checked, invocation->filename, MS_INPUT_PROGRAM, NULL);
+  const MsLoadOptions load = {.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON};
+  const bool loaded = ms_checked_input_load_graph(&arena, &checked, invocation->filename, MS_INPUT_PROGRAM, &load);
   context.source_root = checked.graph.source_root;
   watch_add_inputs(&arena, invocation->filename, &checked.graph, watched);
   bool built = false;
