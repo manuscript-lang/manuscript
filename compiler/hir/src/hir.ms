@@ -182,6 +182,8 @@ export type HirStruct {
 	// An `extern type` with fields: a C struct, laid out as C lays out its fields, that
 	// crosses an `extern fn` by value.
 	is_c_struct Bool = false
+	// `CMemory[T]` of @std/c.ms, whose `pointer` is the compiler's own operation.
+	is_c_memory Bool = false
 	// Fixed-size C inline array `[N]T` (`c_array_len > 0`).
 	c_array_len, c_array_elem UInt32 = 0
 	iface_methods List[UInt32] = []

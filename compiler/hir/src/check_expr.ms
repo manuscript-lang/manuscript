@@ -3062,6 +3062,7 @@ export fn instantiate_struct(
 			is_foreign: base_st.is_foreign,
 			is_c_ptr: base_st.is_c_ptr,
 			is_c_struct: base_st.is_c_struct,
+			is_c_memory: base_st.is_c_memory,
 		)
 	)
 
@@ -3370,12 +3371,7 @@ fn instantiate_type_methods(
 
 		// A bodiless operation of a C pointer or CMemory is the compiler's own
 		// (`c_ops.ms`).
-		is_cmem := (
-			is_struct_ty(rty)
-			and cx.hir.structs[struct_idx(rty)].name.starts_with(
-				"CMemory__"
-			)
-		)
+		is_cmem := is_struct_ty(rty) and cx.hir.structs[struct_idx(rty)].is_c_memory
 		c_sym := if is_cmem { f"ms_c_cmemory_{raw_mname}" } else { f"ms_c_ptr_{raw_mname}" }
 		c_op := if (
 			(is_c_pointer(cx, rty) or is_cmem)

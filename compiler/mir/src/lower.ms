@@ -586,15 +586,7 @@ fn var LowerFn.lower_c_op(
 	if op == C_OP_CSTR_PTR or op == C_OP_CWSTR_PTR {
 		buf_ty := hir.structs[struct_idx(param_types[0])].field_types[0]
 		buf := self.func.emit(self.cur, MOP_FIELD_GET, buf_ty, vals[0], 0, span.clone())
-		is_ptr := if op == C_OP_CWSTR_PTR { 1.to_uint32() or 0 } else { 0.to_uint32() or 0 }
-		raw := self.func.emit(
-			self.cur,
-			MOP_C_DATA_PTR,
-			TY_INT,
-			buf,
-			is_ptr,
-			span.clone(),
-		)
+		raw := self.func.emit(self.cur, MOP_C_DATA_PTR, TY_INT, buf, 0, span.clone())
 		return self.c_pointer(ty, raw, span)
 	}
 

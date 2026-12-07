@@ -53,11 +53,9 @@ run-debug lang/ownership/temporary-field-over-32-fields
 test lang/faults/default-arguments
 test lang/lists/contextual-generics
 test lang/misc/c-fixed-array
-test lang/misc/c-stage3
 test lang/misc/expression-conveniences
 test lang/stdlib/promise-semantics
 test-debug lang/faults/default-arguments
 test-debug lang/misc/c-fixed-array
-test-debug lang/misc/c-stage3
 test-debug lang/misc/expression-conveniences
 test-debug lang/stdlib/promise-semantics
