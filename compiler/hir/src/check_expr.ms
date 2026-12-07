@@ -3074,7 +3074,6 @@ export fn instantiate_struct(
 			is_c_memory: base_st.is_c_memory,
 			is_c_fn: base_st.is_c_fn,
 			is_c_struct: base_st.is_c_struct,
-			is_c_memory: base_st.is_c_memory,
 		)
 	)
 
