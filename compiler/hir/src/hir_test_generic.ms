@@ -4,9 +4,9 @@ import (
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	HK_FN_VALUE from "./hir.ms",
+	HK_FN_VALUE, HK_LOCAL_DEF from "./hir.ms",
 	type_show from "./type_show.ms",
-	TY_STRING from "./types.ms",
+	TY_ERROR, TY_INT, TY_STRING from "./types.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
 )
@@ -672,4 +672,70 @@ test "BytesBuilder.build() returns Bytes" {
 	expect_equal(hir.diags.length(), 1)?
 	expect_true(hir.diags[0].message.contains("found Bytes"))?
 	expect_true(not hir.diags[0].message.contains("BytesBuilder"))?
+}
+
+test "generic struct methods with own type parameters are not checked unbound" {
+	src := """
+		type Box[T] {
+			value T
+		}
+
+		fn Box[T].fold[U](init U, f fn(U, T) U) U {
+			acc := f(init, self.value)
+			return acc
+		}
+
+		fn main() Int {
+			b := Box(value: 5)
+			return b.fold(10, fn(a, x Int) Int => a + x)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.map(d => d.message.clone()), [])?
+
+	var saw_int_local = false
+
+	for id in 1..hir.tags.length() {
+		if hir.tags[id] != HK_LOCAL_DEF { continue }
+
+		ty := hir.tys[hir.b[id].to_int()]
+		expect_true(ty != TY_ERROR)?
+		if ty == TY_INT { saw_int_local = true }
+	}
+
+	expect_true(saw_int_local)?
+
+	// Project-mode checking (used by LSP hover) must likewise produce no <error>
+	// locals.
+	graph := ProjectGraph(
+		modules: [
+			Module(
+				id: 0,
+				path: "a.ms",
+				source: src.clone(),
+				ast: parse(0, src),
+				deps: [],
+				spec_to_dep: Map[String, UInt32](),
+				is_stdlib: false,
+			)
+		],
+		topo_order: [0],
+		path_to_id: Map[String, UInt32](),
+		diags: [],
+		stdlib_root: "",
+	)
+	phir := check_project_hir(graph)
+	expect_equal(phir.diags.map(d => d.message.clone()), [])?
+
+	var saw_proj_int = false
+
+	for id in 1..phir.tags.length() {
+		if phir.tags[id] != HK_LOCAL_DEF { continue }
+
+		ty := phir.tys[phir.b[id].to_int()]
+		expect_true(ty != TY_ERROR)?
+		if ty == TY_INT { saw_proj_int = true }
+	}
+
+	expect_true(saw_proj_int)?
 }
