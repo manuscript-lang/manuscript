@@ -9,6 +9,7 @@ import (
 	cranelift_cgu_key,
 	cranelift_cgu_key_indexed,
 	cranelift_common_key,
+	cranelift_object_key,
 	decode_link_manifest,
 	encode_link_manifest,
 	link_manifest_key,
@@ -218,6 +219,30 @@ test "cranelift_cgu_key follows the lines of a CGU's spans, not its file text" {
 	k_shifted := key_with_sources(m, plan, 2, [shifted.clone(), shifted.clone()])
 	expect_equal(k_base, k_trailing)?
 	expect_equal(k_base, k_longer)?
+	expect_true(k_base != k_shifted)?
+}
+
+fn object_key_with_sources(m MirModule, sources List[String]) String {
+	return cranelift_object_key(
+		"cid",
+		"/nonexistent/cl.so",
+		"x86_64-unknown-linux-gnu",
+		m,
+		"/work",
+		m.source_files,
+		sources,
+	)
+}
+
+test "cranelift_object_key follows the lines of the module's spans, not its file text" {
+	m := build_two_file_mir(false, 1, 41)
+	base := "aaaaaaaaaaa\nbbbbbbbb\n"
+	trailing := f"{base}// a comment\n"
+	shifted := f"// 1\n// 2\n// 3\n{base}"
+	k_base := object_key_with_sources(m, [base.clone(), base.clone()])
+	k_trailing := object_key_with_sources(m, [trailing.clone(), trailing.clone()])
+	k_shifted := object_key_with_sources(m, [shifted.clone(), shifted.clone()])
+	expect_equal(k_base, k_trailing)?
 	expect_true(k_base != k_shifted)?
 }
 

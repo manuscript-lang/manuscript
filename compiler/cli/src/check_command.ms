@@ -191,12 +191,10 @@ fn run_all(target String, json, with_test, deny Bool) Int! {
 
 // `--each`: every input as its own result, from one run.
 fn run_each(options CheckOptions, targets List[String]) Int! {
-	var code = 0
 	var results = List[EachResult]()
 
 	for target in targets {
 		report := check_file_report(target, true, true)
-		if report.code != 0 { code = report.code }
 		results.append(
 			EachResult(
 				target.clone(),
@@ -207,8 +205,8 @@ fn run_each(options CheckOptions, targets List[String]) Int! {
 		)
 	}
 
-	say(render(EachDocument(results)))
-	return ok(code)
+	print(render(EachDocument(results)))
+	return ok(0)
 }
 
 // `--only lint`: lint after a clean check, with `--fix` rounds until no fix applies.
@@ -290,7 +288,7 @@ fn run_only(options CheckOptions, targets List[String]) Int! {
 		if options.only == "fmt" {
 			outcomes := fmt_outcomes([target.clone()], true, false)?
 			if options.json {
-				void stdout().write(render(fmt_document(outcomes))).get()
+				print(render(fmt_document(outcomes)))
 			}
 
 			for outcome in outcomes {

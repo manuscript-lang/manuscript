@@ -49,3 +49,55 @@ fn in_order(values Map[String, JsonValue], order List[String]) JsonValue {
 	}
 	return ObjectValue(members)
 }
+
+// The members of a diagnostic of a `check` or `lint` document, in the order the C
+// commands write them.
+fn diagnostic_order() List[String] {
+	return ["code", "subcode", "severity", "phase", "message", "position", "end", "fix"]
+}
+
+fn ordered_diagnostic(entry JsonValue) JsonValue {
+	return match entry {
+		ObjectValue(values) => in_order(values, diagnostic_order())
+		_ => entry.clone()
+	}
+}
+
+fn ordered_diagnostics(list JsonValue) JsonValue {
+	return match list {
+		ArrayValue(entries) => ArrayValue(
+			entries.map(entry => ordered_diagnostic(entry))
+		)
+		_ => list.clone()
+	}
+}
+
+// `value` as indented JSON whose `diagnostics` entries list their members in the order
+// of the C commands. A typed record writes fields in declaration order and cannot put
+// an optional field before a required one, so the order is stated here.
+export fn json_pretty_diagnostics[T Data](value T) String! {
+	text := json_pretty(value)?
+	parsed := parse(text)?
+
+	return match parsed {
+		ObjectValue(values) => json_pretty(with_ordered_diagnostics(values))
+		_ => ok(text)
+	}
+}
+
+fn with_ordered_diagnostics(values Map[String, JsonValue]) JsonValue {
+	var members = Map[String, JsonValue]()
+
+	for key in values.keys() {
+		member := values[key].clone()
+		members[key.clone()] = (
+			if key == "diagnostics" {
+				ordered_diagnostics(member)
+			} else {
+				member
+			}
+		)
+	}
+
+	return ObjectValue(members)
+}
