@@ -123,6 +123,7 @@ uint8_t msstd_fs_file_read_lines(MsObj *handle, uint8_t has_max_bytes, int64_t m
                                  int64_t max_lines, MsList *out, MsString *err);
 
 /* Copies a file or tree. `clone` is 0 (none), 1 (try) or 2 (force); `filter` is null or a closure over (source, destination). */
+/* ms-sig: msstd_fs_copy(source: *const StrVal, destination: *const StrVal, flags: i64, clone: i64, has_entries: HasRaw, entries: i64, has_bytes: HasRaw, bytes: i64, filter: *mut Closure, err: ErrSlot) -> u8 */
 uint8_t msstd_fs_copy(const MsString *source, const MsString *destination, int64_t flags, int64_t clone,
                       uint8_t has_entries, int64_t entries, uint8_t has_bytes, int64_t bytes, MsObj *filter,
                       MsString *err);
