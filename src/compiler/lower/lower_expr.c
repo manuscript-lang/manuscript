@@ -320,7 +320,7 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
     return MIR_NONE;
   }
   MirValue in_place = MIR_NONE;
-  if (late.kind != MS_REF_FIELD && fn_read_field_in_place(fn, expr, &in_place)) {
+  if (late.kind != MS_REF_FIELD && (fn_read_field_in_place(fn, expr, &in_place) || fn_take_field_out(fn, expr, &in_place))) {
     return in_place;
   }
   /* A field moves out of a narrowed local: the payload is taken whole, and the rest closes with it. */

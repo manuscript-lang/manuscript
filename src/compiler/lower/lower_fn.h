@@ -649,6 +649,7 @@ void fn_field_hole(LowerFn *fn, MirValue address, MirTy ty);
 bool fn_store_field_in_place(LowerFn *fn, const MsExpr *place, MirValue address, MirValue value);
 /* Reads the field `expr` names where it lies, when its record stays in a cell. */
 bool fn_read_field_in_place(LowerFn *fn, const MsExpr *expr, MirValue *value);
+bool fn_take_field_out(LowerFn *fn, const MsExpr *expr, MirValue *value);
 bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *ty);
 MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out);
 /* Evaluates the scalar index keys of `place` now, outermost first, so a later argument cannot run before them. */
