@@ -195,6 +195,12 @@ typedef struct LowerFn {
   uint32_t var_scan_len;
   bool *var_stores_owned; /* by local id: assigned a value other than a borrowing call's result */
   MsPos *var_last_store;  /* by local id: latest source position of a non-member assignment */
+  struct {
+    const MsExpr *place;
+    MirValue slot;
+    MirTy ty;
+  } c_writebacks[16]; /* pending `pointer_to(var place)` slots to copy back after the enclosing extern call */
+  uint32_t nc_writebacks;
 } LowerFn;
 
 /* Room for one more element of a per-function table (module arena memory): the tables are bounded only by memory. */
@@ -555,12 +561,13 @@ MirValue fn_shape(LowerFn *fn, MirTy ty);
 bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
 /* The runtime function of `operation` on `owner` called with `args`, or the value itself for a conversion to its own type. */
 MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret);
-/* The operations of @std/c.ms (lower_c.c): `Ptr[T]`'s methods and the bodiless functions of the module. */
+/* The operations of @std/c.ms (lower_c.c): `Ptr[T]`/`ConstPtr[T]` methods and the bodiless functions of the module. */
 uint32_t fn_c_value_size(MirTy ty);
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id);
-MirValue fn_c_function(LowerFn *fn, MsSymbolId id, MirTy ret);
+MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MirValue *args, uint32_t argc, MirTy ret);
+bool fn_c_writebacks_finish(LowerFn *fn, uint32_t mark);
 MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret);
-MirValue fn_builtin_call(LowerFn *fn, const MsCall *call, const MirValue *args, MirTy ret);
+MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
 /* The runtime function a bodiless standard-library function `id` is, called with `arg_count` arguments. */
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret);
 

@@ -21,7 +21,8 @@ import (
 	c_ext,
 	c_layout,
 	c_operand_order,
-	is_c_struct from "@mir/c_call.ms",
+	is_c_struct,
+	is_nullable_word_struct from "@mir/c_call.ms",
 	MIR_TY_BOOL, MIR_TY_STRUCT_BASE, MIR_TY_VOID, MirFunc, MirModule from "@mir/mir.ms",
 )
 
@@ -43,20 +44,47 @@ fn ext_attr(ty UInt32) String {
 	return ""
 }
 
-// A C pointer (`Ptr[T]`, an `extern type`): one word, held in a one-field struct.
+// A C pointer (`Ptr[T]`/`ConstPtr[T]`, an `extern type`): one word, held in a one-field
+// struct.
 fn is_word_struct(module MirModule, ty UInt32) Bool {
-	if ty < MIR_TY_STRUCT_BASE or is_c_struct(module, ty) { return false }
+	if (
+		ty < MIR_TY_STRUCT_BASE
+		or is_c_struct(module, ty)
+		or is_nullable_word_struct(module, ty)
+	) { return false }
 
 	at := (ty - MIR_TY_STRUCT_BASE).to_int()
 	return at < module.structs.length() and module.structs[at].is_word
 }
 
-// The LLVM type of a scalar C operand: Bool crosses as `i8`, a C pointer as `i64`.
+// The LLVM type of a scalar C operand: Bool crosses as `i8`, a C pointer (or `?`) as
+// `i64`.
 fn plain_ty(ctx EmitCtx, module MirModule, ty UInt32) String {
 	if ty == MIR_TY_BOOL { return "i8" }
-	if is_word_struct(module, ty) { return "i64" }
+	if is_word_struct(module, ty) or is_nullable_word_struct(module, ty) { return "i64" }
 
 	return llvm_ty_ctx(ctx, module, ty)
+}
+
+// Converts a nullable word struct (`{ i8, { i64 } }`) in `val` to an `i64` C pointer
+// (`0` = null).
+fn emit_opt_ptr_to_i64(lty, val, tag String, var lines List[String]) String {
+	lines.append(f"  %opt_t{tag} = extractvalue {lty} {val}, 0")
+	lines.append(f"  %opt_w{tag} = extractvalue {lty} {val}, 1, 0")
+	lines.append(f"  %opt_p{tag} = icmp ne i8 %opt_t{tag}, 0")
+	lines.append(f"  %opt_i{tag} = select i1 %opt_p{tag}, i64 %opt_w{tag}, i64 0")
+	return f"%opt_i{tag}"
+}
+
+// Converts an `i64` C pointer (`0` = null) in `raw` to a nullable word struct
+// `{ i8, { i64 } }` in `dest`.
+fn emit_i64_to_opt_ptr(lty, raw, dest, tag String, var lines List[String]) Void {
+	lines.append(f"  %op_nz{tag} = icmp ne i64 {raw}, 0")
+	lines.append(f"  %op_tg{tag} = zext i1 %op_nz{tag} to i8")
+	lines.append(
+		f"  %op_s0{tag} = insertvalue {lty} zeroinitializer, i8 %op_tg{tag}, 0"
+	)
+	lines.append(f"  {dest} = insertvalue {lty} %op_s0{tag}, i64 {raw}, 1, 0")
 }
 
 // One scalar of a C struct value: the `extractvalue` indices that reach it in the
@@ -87,7 +115,7 @@ fn leaves_of(module MirModule, ty UInt32, prefix String, var out List[Leaf]) Voi
 // The memory type of a leaf in C layout.
 fn mem_ty(ctx EmitCtx, module MirModule, ty UInt32) String {
 	if ty == MIR_TY_BOOL { return "i8" }
-	if is_word_struct(module, ty) { return "i64" }
+	if is_word_struct(module, ty) or is_nullable_word_struct(module, ty) { return "i64" }
 
 	return llvm_ty_ctx(ctx, module, ty)
 }
@@ -117,6 +145,13 @@ fn store_c(
 		if leaf.ty == MIR_TY_BOOL {
 			lines.append(f"  %csb{tag}_{at} = zext i1 %cs{tag}_{at} to i8")
 			stored = f"%csb{tag}_{at}"
+		} else if is_nullable_word_struct(module, leaf.ty) {
+			stored = emit_opt_ptr_to_i64(
+				llvm_ty_ctx(ctx, module, leaf.ty),
+				f"%cs{tag}_{at}",
+				f"_{tag}_{at}",
+				lines,
+			)
 		}
 
 		lines.append(
@@ -151,13 +186,18 @@ fn load_c(
 		lines.append(f"  %cl{id}_{at} = load {mty}, ptr %clp{id}_{at}, align 1")
 
 		var loaded = f"%cl{id}_{at}"
+		var lty = mty
 
 		if leaf.ty == MIR_TY_BOOL {
 			lines.append(f"  %clb{id}_{at} = icmp ne i8 %cl{id}_{at}, 0")
 			loaded = f"%clb{id}_{at}"
+			lty = "i1"
+		} else if is_nullable_word_struct(module, leaf.ty) {
+			lty = llvm_ty_ctx(ctx, module, leaf.ty)
+			loaded = f"%clo{id}_{at}"
+			emit_i64_to_opt_ptr(lty, f"%cl{id}_{at}", loaded, f"_{id}_{at}", lines)
 		}
 
-		lty := if leaf.ty == MIR_TY_BOOL { "i1" } else { mty }
 		name := if at + 1 == leaves.length() { f"%v{id}" } else { f"%ci{id}_{at}" }
 		lines.append(f"  {name} = insertvalue {sty} {acc}, {lty} {loaded}, {leaf.path}")
 		acc = name
@@ -166,6 +206,80 @@ fn load_c(
 	if leaves.is_empty() {
 		lines.append(f"  %v{id} = insertvalue {sty} zeroinitializer, i8 0, 0")
 	}
+}
+
+// Unaligned C load (`MOP_C_LOAD`) of a scalar, nullable pointer, or C struct at `addr`
+// into `%v{id}`.
+export fn emit_c_load(
+	ctx EmitCtx,
+	module MirModule,
+	ty,
+	addr,
+	id UInt32,
+	var lines List[String],
+) Void {
+	lines.append(f"  %ca{id} = inttoptr i64 %v{addr} to ptr")
+
+	if is_c_struct(module, ty) {
+		load_c(ctx, module, ty, f"%ca{id}", id, lines)
+		return
+	}
+
+	if is_nullable_word_struct(module, ty) {
+		lines.append(f"  %cnr{id} = load i64, ptr %ca{id}, align 1")
+		emit_i64_to_opt_ptr(
+			llvm_ty_ctx(ctx, module, ty),
+			f"%cnr{id}",
+			f"%v{id}",
+			f"ld{id}",
+			lines,
+		)
+		return
+	}
+
+	lines.append(
+		f"  %v{id} = load {llvm_ty_ctx(ctx, module, ty)}, ptr %ca{id}, align 1"
+	)
+}
+
+// Unaligned C store (`MOP_C_STORE`) of a scalar, Bool, nullable pointer, or C struct at
+// `addr`.
+export fn emit_c_store(
+	ctx EmitCtx,
+	module MirModule,
+	vty,
+	addr,
+	val,
+	id UInt32,
+	var lines List[String],
+) Void {
+	lines.append(f"  %ca{id} = inttoptr i64 %v{addr} to ptr")
+
+	if is_c_struct(module, vty) {
+		store_c(ctx, module, vty, f"%v{val}", f"%ca{id}", f"st{id}", lines)
+		return
+	}
+
+	if is_nullable_word_struct(module, vty) {
+		raw := emit_opt_ptr_to_i64(
+			llvm_ty_ctx(ctx, module, vty),
+			f"%v{val}",
+			f"st{id}",
+			lines,
+		)
+		lines.append(f"  store i64 {raw}, ptr %ca{id}, align 1")
+		return
+	}
+
+	if vty == MIR_TY_BOOL {
+		lines.append(f"  %cb{id} = zext i1 %v{val} to i8")
+		lines.append(f"  store i8 %cb{id}, ptr %ca{id}, align 1")
+		return
+	}
+
+	lines.append(
+		f"  store {llvm_ty_ctx(ctx, module, vty)} %v{val}, ptr %ca{id}, align 1"
+	)
 }
 
 // The alignment of a struct's stack copy or result area: at least a word.
@@ -276,6 +390,16 @@ fn plain_arg(
 		return f"i64 %cw{tag}"
 	}
 
+	if is_nullable_word_struct(module, pty) {
+		raw := emit_opt_ptr_to_i64(
+			llvm_ty_ctx(ctx, module, pty),
+			f"%v{arg_id}",
+			f"a{tag}",
+			lines,
+		)
+		return f"i64 {raw}"
+	}
+
 	return f"{llvm_ty_ctx(ctx, module, pty)}{ext_attr(pty)} %v{arg_id}"
 }
 
@@ -298,6 +422,18 @@ fn plain_result(
 		lines.append(f"  %cr{id} = call i64 {call}")
 		lines.append(
 			f"  %v{id} = insertvalue {llvm_ty_ctx(ctx, module, ty)} undef, i64 %cr{id}, 0"
+		)
+		return
+	}
+
+	if is_nullable_word_struct(module, ty) {
+		lines.append(f"  %cr{id} = call i64 {call}")
+		emit_i64_to_opt_ptr(
+			llvm_ty_ctx(ctx, module, ty),
+			f"%cr{id}",
+			f"%v{id}",
+			f"r{id}",
+			lines,
 		)
 		return
 	}

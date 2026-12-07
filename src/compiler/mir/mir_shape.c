@@ -121,7 +121,7 @@ bool mir_opt_is_nullable(MirLayouts *layouts, MirTy inner) {
     return true;
   }
   const MirTyData *data = mir_ty_data(layouts->module, inner);
-  return data->kind == MK_FN || (data->kind == MK_OBJ && !mir_layout_is_map_or_set(data));
+  return data->kind == MK_PTR || data->kind == MK_FN || (data->kind == MK_OBJ && !mir_layout_is_map_or_set(data));
 }
 
 /* ---- shapes ---- */

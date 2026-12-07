@@ -5,7 +5,7 @@ import (
 	BytesBuilder from "@std/bytes.ms",
 	parse from "@std/data/json.ms",
 
-	c_declare, emit_c_call from "./emit_c_call.ms",
+	c_declare, emit_c_call, emit_c_load, emit_c_store from "./emit_c_call.ms",
 	probe_definitions, probe_definitions_for, probe_sym from "./emit_probe.ms",
 	emit_sort_functions from "./emit_sort.ms",
 	EmitCtx,
@@ -104,7 +104,9 @@ import (
 	MOP_CMP_LE,
 	MOP_CMP_LT,
 	MOP_CMP_NE,
+	MOP_C_DATA_PTR,
 	MOP_C_LOAD,
+	MOP_C_SLOT,
 	MOP_C_STORE,
 	MOP_DIV_CHK,
 	MOP_DROP,
@@ -185,6 +187,7 @@ import (
 	MOP_PRINT_INT,
 	MOP_PRINT_STR,
 	MOP_PROMISE_WAIT,
+	MOP_PTR_LOAD,
 	MOP_PTR_STORE,
 	MOP_RES_ERR,
 	MOP_RES_IS_OK,
@@ -1956,25 +1959,39 @@ fn emit_inst(
 		return
 	}
 
-	// A C value at an address a `Ptr` holds. A C `bool` is a byte: lowering reads it
-	// as `UInt8`.
+	if op == MOP_PTR_LOAD {
+		lines.append(f"  %v{id} = load {llvm_ty_ctx(ctx, module, ty)}, ptr %v{a}")
+		return
+	}
+
+	// A C value, nullable pointer, or C struct at an address a `Ptr` holds.
 	if op == MOP_C_LOAD {
-		lines.append(f"  %ca{id} = inttoptr i64 %v{a} to ptr")
-		lines.append(f"  %v{id} = load {llvm_ty_ctx(ctx, module, ty)}, ptr %ca{id}")
+		emit_c_load(ctx, module, ty, a, id, lines)
 		return
 	}
 
 	if op == MOP_C_STORE {
-		vty := f.tys[b.to_int()]
-		lines.append(f"  %ca{id} = inttoptr i64 %v{a} to ptr")
+		emit_c_store(ctx, module, f.tys[b.to_int()], a, b, id, lines)
+		return
+	}
 
-		if vty == MIR_TY_BOOL {
-			lines.append(f"  %cb{id} = zext i1 %v{b} to i8")
-			lines.append(f"  store i8 %cb{id}, ptr %ca{id}")
+	if op == MOP_C_SLOT {
+		lines.append(f"  %cs{id} = alloca [{a} x i8], align 16")
+		lines.append(f"  store [{a} x i8] zeroinitializer, ptr %cs{id}, align 16")
+		lines.append(f"  %v{id} = ptrtoint ptr %cs{id} to i64")
+		return
+	}
+
+	if op == MOP_C_DATA_PTR {
+		if b != 0 {
+			lines.append(f"  %cd{id} = load i64, ptr %v{a}")
 		} else {
-			lines.append(f"  store {llvm_ty_ctx(ctx, module, vty)} %v{b}, ptr %ca{id}")
+			lines.append(f"  %cdp{id} = extractvalue %MsList %v{a}, 0")
+			lines.append(f"  %cd{id} = ptrtoint ptr %cdp{id} to i64")
 		}
 
+		lines.append(f"  %cdz{id} = icmp eq i64 %cd{id}, 0")
+		lines.append(f"  %v{id} = select i1 %cdz{id}, i64 16, i64 %cd{id}")
 		return
 	}
 

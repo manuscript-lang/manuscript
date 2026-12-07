@@ -183,9 +183,26 @@ export fn reach_violations(nodes List[ReachNode]) List[ReachViolation] {
 
 	for i in 0..nodes.length() {
 		node := nodes[i]
-		if not node.project or node.entry { continue }
+		if not node.project { continue }
 
 		for effect in all {
+			if node.entry {
+				if effect != "ffi" { continue }
+
+				var direct_ffi = false
+
+				for edge in node.edges {
+					if edge.callee >= 0 and nodes[edge.callee].declared.contains(
+						"ffi"
+					) {
+						direct_ffi = true
+						break
+					}
+				}
+
+				if not direct_ffi { continue }
+			}
+
 			blocked := if inner[i].contains(effect) { unpermitted(node, effect) } else { 0 }
 			if blocked == 0 { continue }
 

@@ -4,6 +4,8 @@ import (
 
 	C_OP_NONE,
 	c_op_of,
+	c_ptr_arg_root,
+	check_c_fn_call,
 	check_c_op_value,
 	is_c_pointer,
 	report_c_construct,
@@ -7522,7 +7524,13 @@ fn check_declared_method_call(
 	cx.pending_funcs.append(fid)
 
 	fn_info := cx.hir.funcs[fid.to_int()].clone()
-	check_c_op_value(cx, fn_info.c_op, rty, ast.name_span(ast.lhs(node)))
+	check_c_op_value(
+		cx,
+		fn_info.c_op,
+		rty,
+		fn_info.ret_type,
+		ast.name_span(ast.lhs(node)),
+	)
 
 	recv_is_var := (not fn_info.param_is_var.is_empty() and fn_info.param_is_var[0])
 
@@ -12128,7 +12136,8 @@ fn resolve_call_args(
 	is_struct Bool = false,
 	prechecked Map[Int, UInt32] = Map[Int, UInt32](),
 	param_modes List[UInt32] = [],
-	ret_escapes Bool = false,
+	ret_escapes,
+	is_extern_c Bool = false,
 ) ResolvedCallArgs {
 	argc := ast.extra[ex].to_int()
 	total := param_names.length() - skip
@@ -12199,6 +12208,9 @@ fn resolve_call_args(
 		pty := param_types[p_idx]
 		is_var := p_idx < param_is_var.length() and param_is_var[p_idx]
 		cached := prechecked.get(ai)
+		c_ptr_before := cx.c_ptr_arg
+		cx.c_ptr_arg = if is_extern_c { c_ptr_arg_root(ast, val_ast) } else { AST_NONE }
+
 		arg_h := if is_var {
 			check_var_expr(cx, ast, val_ast, pty, param_names[p_idx], span.clone())
 		} else if cached != null {
@@ -12223,6 +12235,7 @@ fn resolve_call_args(
 				span.clone(),
 			)
 		}
+		cx.c_ptr_arg = c_ptr_before
 
 		if not is_var {
 			aty := cx.hir.ty(arg_h)
@@ -13165,8 +13178,13 @@ fn check_call(
 		false,
 		param_modes: fn_info.param_modes,
 		ret_escapes: ret_escapes,
+		is_extern_c: fn_info.is_extern and fn_info.c_op == C_OP_NONE,
 	)
 	args := res.args
+	if fn_info.c_op != C_OP_NONE {
+		check_c_fn_call(cx, fn_info.c_op, node, args, span.clone())
+	}
+
 	hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 	for a in args {
 		_p := cx.hir.push_extra(a)
