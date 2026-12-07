@@ -1,6 +1,6 @@
 // conform: tags=scope-cleanup,optional,tier-core
 // conform: phase=run
-// `get` at the last use of an `Optional` parameter whose payload has no copy takes the payload out:
+// `get` at the last use of a nullable parameter whose payload has no copy takes the payload out:
 // the parameter's one owner hands it over, so the resource closes once, in the caller.
 import panic from "@std/core.ms"
 
@@ -14,11 +14,11 @@ fn move Handle.close() Void! {
 }
 
 fn take(move o Handle?) Handle {
-	return o or panic("called Optional.get() on null")
+	return o or panic("called get() on null")
 }
 
 fn first[T](move value T?) T {
-	return value or panic("called Optional.get() on null")
+	return value or panic("called get() on null")
 }
 
 fn main() Void {

@@ -12,9 +12,7 @@ type Failure {
 
 fn erase[T, E](hold r Result[T, E]) &Result[T, E] => r
 
-fn optional[T Clonable](
-	r T!?
-) T! => (r or panic("called Optional.get() on null")).clone()
+fn optional[T Clonable](r T!?) T! => (r or panic("called get() on null")).clone()
 
 fn same[T, E](hold r T!E) &T!E => r
 

@@ -44,6 +44,7 @@ export type Cache {
 	max_bytes Int
 	writable Bool
 	pid, seq Int = 0
+	link_dir String = ""
 }
 
 // Parses `MS_CACHE` (`off`/`0`/`false`/`no`, `verify`, or default `on`).
@@ -73,7 +74,7 @@ export fn cache_max_bytes_from_env() Int {
 	return clamped * 1048576
 }
 
-fn is_hex_name(name String, expected_len Int) Bool {
+export fn is_hex_name(name String, expected_len Int) Bool {
 	if name.length() != expected_len { return false }
 
 	raw := name.view_bytes()
@@ -153,6 +154,7 @@ export fn open_cache(root, compiler_id String, mode CacheMode, max_bytes Int) Ca
 	gen_dir := join([root.clone(), compiler_id.clone()])
 	obj_dir := join([gen_dir.clone(), "obj"])
 	mod_dir := join([gen_dir.clone(), "mod"])
+	link_dir := join([gen_dir.clone(), "link"])
 	var writable = create_directory(gen_dir, recursive: true).is_ok()
 
 	if writable {
@@ -179,6 +181,7 @@ export fn open_cache(root, compiler_id String, mode CacheMode, max_bytes Int) Ca
 		writable: writable,
 		pid: pid,
 		seq: 0,
+		link_dir: link_dir,
 	)
 }
 
@@ -203,6 +206,13 @@ export fn cache_mod_path(cache Cache, key String) String => bucket_path(
 	".msmod",
 )
 
+// Computes `<link_dir>/<key[0..2]>/<key>.mslink` for a 32-hex key.
+export fn cache_link_path(cache Cache, key String) String => bucket_path(
+	cache.link_dir,
+	key,
+	".mslink",
+)
+
 // Looks up a cached `.o` by 32-hex key; refreshes its mtime on hit and returns its
 // path. Empty (0-byte) files and symlinks are treated as misses.
 export fn cache_lookup(cache Cache, key String) String? {
@@ -223,14 +233,12 @@ export fn cache_lookup(cache Cache, key String) String? {
 	return path
 }
 
-// Looks up a cached `.msmod` by 32-hex key; refreshes its mtime on hit and returns
-// its bytes. Empty (0-byte) files and symlinks are treated as misses.
-export fn cache_mod_lookup(cache Cache, key String) Bytes? {
+fn bucket_read_lookup(cache Cache, dir, key, ext String) Bytes? {
 	if cache.mode != CacheMode.On or not is_hex_name(key, CACHE_KEY_LEN) {
 		return null
 	}
 
-	path := cache_mod_path(cache, key)
+	path := bucket_path(dir, key, ext)
 	if path.is_empty() { return null }
 
 	info := stat(path, follow_links: false)
@@ -238,16 +246,34 @@ export fn cache_mod_lookup(cache Cache, key String) Bytes? {
 		return null
 	}
 
-	raw_res := read_file(path).wait()
-	if raw_res.is_error() { return null }
+	if data := read_file(path).wait() {
+		if data.is_empty() { return null }
 
-	data := raw_res.get()
-	if data.is_empty() { return null }
+		ts := now()
+		void set_times(path, ts, ts)
+		return data
+	}
 
-	ts := now()
-	void set_times(path, ts, ts)
-	return data
+	return null
 }
+
+// Looks up a cached `.msmod` by 32-hex key; refreshes its mtime on hit and returns
+// its bytes. Empty (0-byte) files and symlinks are treated as misses.
+export fn cache_mod_lookup(cache Cache, key String) Bytes? => bucket_read_lookup(
+	cache,
+	cache.mod_dir,
+	key,
+	".msmod",
+)
+
+// Looks up a cached `.mslink` manifest by 32-hex key (only in `CacheMode.On`);
+// refreshes its mtime on hit and returns its bytes.
+export fn cache_link_lookup(cache Cache, key String) Bytes? => bucket_read_lookup(
+	cache,
+	cache.link_dir,
+	key,
+	".mslink",
+)
 
 // Refreshes the mtime of an existing `.msmod` entry after a cache hit so combined LRU
 // pruning preserves frequently-hit modules alongside `.o` objects.
@@ -349,6 +375,11 @@ export fn cache_mod_store(var cache Cache, key String, data Bytes) Bool => (
 	bucket_store(cache, cache.mod_dir.clone(), key, ".msmod", data) != null
 )
 
+// Atomically stores non-empty `.mslink` manifest bytes under `key`.
+export fn cache_link_store(var cache Cache, key String, data Bytes) Bool => (
+	bucket_store(cache, cache.link_dir.clone(), key, ".mslink", data) != null
+)
+
 fn bucket_verify_bytes(cache Cache, dir, key, ext, label String, fresh Bytes) Void! {
 	if (
 		cache.mode != CacheMode.Verify
@@ -395,6 +426,21 @@ export fn cache_mod_verify_bytes(
 	key String,
 	fresh Bytes,
 ) Void! => bucket_verify_bytes(cache, cache.mod_dir, key, ".msmod", "module", fresh)
+
+// In `MS_CACHE=verify` mode, compares freshly encoded bytes against any cached
+// `.mslink` manifest.
+export fn cache_link_verify_bytes(
+	cache Cache,
+	key String,
+	fresh Bytes,
+) Void! => bucket_verify_bytes(
+	cache,
+	cache.link_dir,
+	key,
+	".mslink",
+	"link manifest",
+	fresh,
+)
 
 type PruneEntry {
 	key, path String
@@ -458,8 +504,8 @@ fn collect_bucket_entries(
 	}
 }
 
-// Prunes old generations (keeping latest 2) and evicts oldest unpinned `.o` and
-// `.msmod` entries down to 80% of `cache.max_bytes`.
+// Prunes old generations (keeping latest 2) and evicts oldest unpinned `.o`, `.msmod`,
+// and `.mslink` entries down to 80% of `cache.max_bytes`.
 export fn cache_prune(cache Cache, keep_keys List[String]) Void {
 	if (
 		cache.mode == CacheMode.Off
@@ -481,6 +527,7 @@ export fn cache_prune(cache Cache, keep_keys List[String]) Void {
 	var evictable = List[PruneEntry]()
 	collect_bucket_entries(cache.obj_dir, ".o", pinned, total, evictable)
 	collect_bucket_entries(cache.mod_dir, ".msmod", pinned, total, evictable)
+	collect_bucket_entries(cache.link_dir, ".mslink", pinned, total, evictable)
 	if total <= cache.max_bytes { return }
 
 	target := (cache.max_bytes / 5) * 4

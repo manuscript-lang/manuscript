@@ -599,7 +599,7 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
     if (mir_needs_drop(fn->cx->module, elem)) {
       fn_own(fn, fn_scope(fn), item);
     }
-  } else if (result_owned) { /* the item leaves the owned Optional: the loop variable owns it */
+  } else if (result_owned) { /* the item leaves the owned nullable: the loop variable owns it */
     MirTy elem = MIR_VOID;
     item = fn_take_payload(fn, result, &elem);
     if (closes) {

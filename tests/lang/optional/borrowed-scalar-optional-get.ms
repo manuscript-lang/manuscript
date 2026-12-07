@@ -12,18 +12,18 @@ type Marker {
 fn move Marker.close() Void! => error(Error("scalar marker closed"))
 
 fn inspect(value Marker?) Void {
-	_id := (value or panic("called Optional.get() on null")).id
+	_id := (value or panic("called get() on null")).id
 	_still_present := value != null
 	panic("borrowed owner remains alive")
 }
 
 fn collection(values List[Marker]) Void {
-	_id := (values.first() or panic("called Optional.get() on null")).id
+	_id := (values.first() or panic("called get() on null")).id
 	_still_present := values.length()
 	panic("collection owner remains alive")
 }
 
-test "a borrowed scalar Optional getter leaves its owner alive" {
+test "a borrowed scalar nullable getter leaves its owner alive" {
 	(
 		(expect_fault(() => inspect(Marker(1)))?)
 		| expect_contains("borrowed owner remains alive")?
@@ -45,7 +45,7 @@ fn owned_result() Void {
 fn scalar_optional() Marker? => Marker(4)
 
 fn owned_optional() Void {
-	_id := (scalar_optional() or panic("called Optional.get() on null")).id
+	_id := (scalar_optional() or panic("called get() on null")).id
 }
 
 test "owned scalar getter results still close their temporary" {
@@ -60,12 +60,12 @@ type HeapMarker {
 fn move HeapMarker.close() Void! => error(Error("heap marker closed"))
 
 fn inspect_heap(value HeapMarker?) Void {
-	_length := (value or panic("called Optional.get() on null")).text.length()
+	_length := (value or panic("called get() on null")).text.length()
 	_still_present := value != null
 	panic("heap owner remains alive")
 }
 
-test "heap resource Optional getters retain their existing borrow" {
+test "heap resource nullable getters retain their existing borrow" {
 	(
 		(expect_fault(() => inspect_heap(HeapMarker("heap")))?)
 		| expect_contains("heap owner remains alive")?
@@ -73,13 +73,13 @@ test "heap resource Optional getters retain their existing borrow" {
 }
 
 fn collection_last(values List[Marker]) Void {
-	_id := (values.last() or panic("called Optional.get() on null")).id
+	_id := (values.last() or panic("called get() on null")).id
 	_still_present := values.length()
 	panic("last owner remains alive")
 }
 
 fn map_entry(values Map[String, Marker]) Void {
-	_id := (values.get("present") or panic("called Optional.get() on null")).id
+	_id := (values.get("present") or panic("called get() on null")).id
 	_still_present := values.length()
 	panic("map owner remains alive")
 }
@@ -92,23 +92,23 @@ fn make_map() Map[String, Marker] {
 
 fn collection_named(values List[Marker]) Void {
 	entry := values.first()
-	_id := (entry or panic("called Optional.get() on null")).id
+	_id := (entry or panic("called get() on null")).id
 	_still_present := values.length()
 	panic("named owner remains alive")
 }
 
 fn collection_missing(values List[Marker]) Void {
-	_id := (values.first() or panic("called Optional.get() on null")).id
+	_id := (values.first() or panic("called get() on null")).id
 	_still_present := values.length()
 }
 
 fn map_missing(values Map[String, Marker]) Void {
-	_id := (values.get("absent") or panic("called Optional.get() on null")).id
+	_id := (values.get("absent") or panic("called get() on null")).id
 	_still_present := values.length()
 }
 
 fn read_generic[T](values List[T], read fn(T) Int) Int {
-	return read(values.first() or panic("called Optional.get() on null"))
+	return read(values.first() or panic("called get() on null"))
 }
 
 fn generic_collection(values List[Marker]) Void {
@@ -118,7 +118,7 @@ fn generic_collection(values List[Marker]) Void {
 }
 
 fn temporary_text() String {
-	return (["temporary payload"].first() or panic("called Optional.get() on null")).clone()
+	return (["temporary payload"].first() or panic("called get() on null")).clone()
 }
 
 test "an inline last lend leaves its scalar owner alive" {
@@ -142,15 +142,15 @@ test "named and inline scalar collection lends keep the same borrow" {
 	)
 }
 
-test "missing collection lends still report Optional get faults" {
+test "missing collection lends still report nullable get faults" {
 	(
 		(expect_fault(() => collection_missing(List[Marker]()))?)
-		| expect_contains("called Optional.get() on null")?
+		| expect_contains("called get() on null")?
 	)
 	(
 		(
 			expect_fault(() => map_missing(Map[String, Marker]()))?
-		) | expect_contains("called Optional.get() on null")?
+		) | expect_contains("called get() on null")?
 	)
 }
 
@@ -168,20 +168,20 @@ test "Clonable results survive their temporary collection" {
 }
 
 fn labeled_map_entry(values Map[String, Marker]) Void {
-	_id := (values.get(key: "present") or panic("called Optional.get() on null")).id
+	_id := (values.get(key: "present") or panic("called get() on null")).id
 	_still_present := values.length()
 	panic("labeled map owner remains alive")
 }
 
 fn labeled_map_binding(values Map[String, Marker]) Void {
 	entry := values.get(key: "present")
-	_id := (entry or panic("called Optional.get() on null")).id
+	_id := (entry or panic("called get() on null")).id
 	_still_present := values.length()
 	panic("labeled binding owner remains alive")
 }
 
 fn labeled_map_missing(values Map[String, Marker]) Void {
-	_id := (values.get(key: "absent") or panic("called Optional.get() on null")).id
+	_id := (values.get(key: "absent") or panic("called get() on null")).id
 	_still_present := values.length()
 }
 
@@ -199,10 +199,10 @@ test "a labeled map binding leaves its scalar owner alive" {
 	)
 }
 
-test "a missing labeled map lend still reports the Optional fault" {
+test "a missing labeled map lend still reports the nullable fault" {
 	(
 		(expect_fault(() => labeled_map_missing(make_map()))?)
-		| expect_contains("called Optional.get() on null")?
+		| expect_contains("called get() on null")?
 	)
 }
 
@@ -224,7 +224,7 @@ test "labeled map lends evaluate receiver and key once in order" {
 	var events List[Int] = []
 	length := (
 		maps[map_index(events)].get(key: map_key(events))
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	).length()
 	expect_equal(length, 7)?
 	expect_equal(events, [1, 2])?
@@ -235,7 +235,7 @@ test "labeled map keys retain their checked conversion" {
 	var values = Map[String?, Int]()
 	values.add("present", 12)
 	expect_equal(
-		values.get(key: "present") or panic("called Optional.get() on null"),
+		values.get(key: "present") or panic("called get() on null"),
 		12,
 	)?
 	expect_equal(values.get(key: "absent") == null, true)?

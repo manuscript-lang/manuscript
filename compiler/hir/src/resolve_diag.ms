@@ -45,7 +45,7 @@ fn lookup_binding_habit(name String) BindingHabit? {
 	}
 	if name == "Some" {
 		return BindingHabit(
-			"there is no Some: a plain value converts where an Optional is expected, so pass it directly",
+			"there is no Some: a plain value converts where a nullable is expected, so pass it directly",
 			null,
 		)
 	}

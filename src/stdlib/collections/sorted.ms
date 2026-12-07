@@ -352,7 +352,7 @@ fn take_at[K Comparable, V](var map SortedMap[K, V], c, at Int) SortedEntry[K, V
 fn split_off[T](var items List[T], at Int) List[T] {
 	var tail = List[T](reserve: items.length() - at)
 	while items.length() > at {
-		tail.append(items.pop() or panic("called Optional.get() on null"))
+		tail.append(items.pop() or panic("called get() on null"))
 	}
 	tail.reverse()
 	return tail
@@ -367,7 +367,7 @@ fn take_item[T](var items List[T], at Int) T {
 		i += 1
 	}
 
-	return items.pop() or panic("called Optional.get() on null")
+	return items.pop() or panic("called get() on null")
 }
 
 // Restores the chunk bookkeeping after an entry left chunk `c`.

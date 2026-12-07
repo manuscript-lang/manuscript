@@ -104,6 +104,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A binding in an inner block may not reuse an outer name](a-binding-in-an-inner-block-may-not-reuse-an-outer-name.md): `check_shadow`, depth from open blocks; lambdas and payloads not covered.
 - [A bound must name an interface](a-bound-must-name-an-interface.md): `check_bounds` rejects type-parameter, record and built-in bounds.
 - [A local binding nothing reads is reported](a-local-binding-nothing-reads-is-reported.md): MS3000 from `Checker.local_read` site marks; patterns and payloads not covered yet.
+- [BytesBuilder is its own type with the Bytes layout](bytesbuilder-is-its-own-type-with-the-bytes-layout.md): `TY_BYTES_BUILDER`; layout tests use `is_bytes_repr` / `mir_is_bytes`.
 - [`?` and discarded results are checked in the body](try-and-discarded-results-are-checked-in-the-body.md): enclosing Result, same error type, standalone `?`, dropped Result calls.
 - [A negative list index counts from the end in both backends](a-negative-list-index-counts-from-the-end.md): the check resolves `i + len`; emit it as a weighted branch, not a select.
 - [Every type has a type descriptor made from its layout](every-type-has-a-descriptor-from-its-layout.md): function, nullable, result and promise values no longer use the `Int` descriptor; Release map lookups missed.
@@ -149,10 +150,10 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A Data bound walks a type for what cannot be sent](a-data-bound-walks-a-type-for-what-cannot-be-sent.md): `check_data.ms`, MS3000 "does not satisfy Data" for functions, resources, non-String keys.
 - [A failing line is left out of the delimiter count](a-failing-line-is-left-out-of-the-delimiter-count.md): `Lexer.resync` ignores the delimiters a failing line opens, so a later stray `}` is reported.
 - [A statement ends at its line](a-statement-ends-at-its-line.md): `Parser.end_statement` and `end_hint`, "expected end of statement" with C's advice.
-- [A type name is followed only by an enum case](a-type-name-is-followed-only-by-an-enum-case.md): `report_type_member`, `Box.value`, `Int.parse(...)`, `Optional[Int].null`.
+- [A type name is followed only by an enum case](a-type-name-is-followed-only-by-an-enum-case.md): `report_type_member`, `Box.value`, `Int.parse(...)`, `Nullable[Int].null`.
 - [Inlined code gets the string and range passes](inlined-code-gets-the-string-and-range-passes.md): the join, grow, split-view and range passes also run on a function after a callee is inlined into it.
 - [A declaration may not reuse a name](a-declaration-may-not-reuse-a-name.md): `report_declared_name`, prelude constructors, duplicates, ambiguous cases in calls.
-- [An arm names a case its type has](an-arm-names-a-case-its-type-has.md): unknown Optional cases, literal arms, lone lowercase names over an enum.
+- [An arm names a case its type has](an-arm-names-a-case-its-type-has.md): unknown nullable cases, literal arms, lone lowercase names over an enum.
 - [An error leaves the rest of a statement to be read](an-error-leaves-the-rest-of-a-statement-to-be-read.md): for over an unknown name, assignment order, arithmetic beside an error.
 - [A valued `if` hands its branches on](a-valued-if-hands-its-branches-on.md): a branch value is an operand of the `if`, so `Ok(out)` takes `out`; fixes the `slice(..)?` double free.
 - [A view is never dropped by its holder](a-view-is-never-dropped-by-its-holder.md): borrowed struct fields, `for` items from a borrowing `next`, `&` interface results and fields of list entries are views, not owners.

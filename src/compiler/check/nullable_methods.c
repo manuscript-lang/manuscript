@@ -157,7 +157,7 @@ static bool fix_text(const Body *body, const MsExpr *call, Removed kind, const M
     return true;
   }
   if (kind == REMOVED_GET) {
-    ms_strbuild_append_text(out, " or panic(\"called Optional.get() on null\")");
+    ms_strbuild_append_text(out, " or panic(\"called get() on null\")");
   } else if (kind == REMOVED_IS_NULL || kind == REMOVED_IS_PRESENT) {
     ms_strbuild_append_text(out, kind == REMOVED_IS_NULL ? " == null" : " != null");
   } else {
@@ -230,7 +230,7 @@ void body_reject_nullable_method(Body *body, const MsExpr *call, const Target *t
   }
   const MsTyTable *types = &body->program->types;
   const MsTy receiver = ms_facts_type(body->facts, target->receiver->id);
-  if (receiver == MS_TY_NONE || !ms_ty_is(types, receiver, MS_BUILTIN_Optional) || ms_ty_arg_count(types, receiver) != 1 ||
+  if (receiver == MS_TY_NONE || !ms_ty_is(types, receiver, MS_BUILTIN_Nullable) || ms_ty_arg_count(types, receiver) != 1 ||
       body_use_is_narrowed(body, target->receiver)) {
     return;
   }
@@ -264,7 +264,7 @@ void body_fix_removed_nullable_call(Body *body, const MsExpr *call) {
   body->quiet = true;
   const MsTy receiver = body_expr(body, callee->u.member.left, MS_TY_NONE);
   body->quiet = false;
-  if (receiver != MS_TY_NONE && ms_ty_is(&body->program->types, receiver, MS_BUILTIN_Optional)) {
+  if (receiver != MS_TY_NONE && ms_ty_is(&body->program->types, receiver, MS_BUILTIN_Nullable)) {
     attach_removed_fix(body, call, kind, callee->u.member.left, name);
   }
 }
@@ -335,14 +335,14 @@ bool body_redundant_or(Body *body, const MsExpr *expr) {
   return true;
 }
 
-/* `if v := x { ... }` over an Optional: the binding is written as a declaration and a `v != null` test, which narrows `v`. */
+/* `if v := x { ... }` over a nullable: the binding is written as a declaration and a `v != null` test, which narrows `v`. */
 void body_report_if_unwrap(Body *body, const MsStmt *stmt) {
   const MsPattern *binding = stmt->u.branch.binding;
   if (!body_reports(body) || body->quiet || stmt->u.branch.is_mutable) {
     return;
   }
   MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "an Optional is tested with `!= null`, not unwrapped by `if v := x`; "
+  ms_strbuild_append_text(&text, "a nullable is tested with `!= null`, not unwrapped by `if v := x`; "
                                  "write `v := x` and then `if v != null { ... }`");
   ms_check_report(body->program, body->module, stmt->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
   const MsExpr *cond = stmt->u.branch.cond;

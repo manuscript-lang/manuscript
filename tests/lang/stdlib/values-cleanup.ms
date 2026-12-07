@@ -46,12 +46,12 @@ fn propagate(result Int!) Int! {
 	return ok(found + 1)
 }
 
-test "Optional lazy fallbacks preserve nested absence and payload identity" {
+test "nullable lazy fallbacks preserve nested absence and payload identity" {
 	create := fn() Int? => 42
 	present Int? := 0
 	missing Int? := null
-	expect_equal((present or create()) or panic("called Optional.get() on null"), 0)?
-	expect_equal((missing or create()) or panic("called Optional.get() on null"), 42)?
+	expect_equal((present or create()) or panic("called get() on null"), 0)?
+	expect_equal((missing or create()) or panic("called get() on null"), 42)?
 
 	nested Int?? := missing
 	expect_true(nested == null)?

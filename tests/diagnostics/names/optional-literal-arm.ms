@@ -1,6 +1,6 @@
 // conform: tags=match,optional,diagnostics,tier-core
 // conform: phase=check
-// A literal arm over an Optional names the literal's problem, not an empty case.
+// A literal arm over a nullable names the literal's problem, not an empty case.
 fn pick(x Int?) Int {
 	match x {
 		5 => {
@@ -11,4 +11,4 @@ fn pick(x Int?) Int {
 		}
 	}
 }
-// expect-error: MS2001 6:9 a literal pattern cannot match Optional; literals match only Int, String or Bool, so match one of the cases: null, some
+// expect-error: MS2001 6:9 a literal pattern cannot match Nullable; literals match only Int, String or Bool, so match one of the cases: null, some

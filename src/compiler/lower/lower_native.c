@@ -273,7 +273,7 @@ static MirValue scalar_result_slot(LowerFn *fn, const MsNativeSig *sig, MirTy re
 }
 
 
-/* A native that answers whether it filled the payload slot `slot`: the Optional holds the payload, or is none. */
+/* A native that answers whether it filled the payload slot `slot`: the nullable holds the payload, or is none. */
 static MirValue optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot) {
   const uint32_t external = fn_runtime_extern(fn, name, wanted, count, MIR_UINT8);
   const MirValue status = mir_b_call_rt(&fn->b, external, wanted, count);

@@ -1,6 +1,6 @@
 // The diagnostic for binary operands that do not share one type, worded as C's
 // `check/exprs_mismatch.c`. Only pairs that cannot be told apart from a mistake are
-// reported: two different primitives, or an Optional, a Result or a function beside a
+// reported: two different primitives, or a nullable, a Result or a function beside a
 // primitive. Everything else stays with the later operator checks.
 import (
 	Checker from "./check_state.ms",
@@ -47,7 +47,7 @@ fn is_simple(ty UInt32) Bool {
 	return is_int_type(ty) or is_float_type(ty) or ty == TY_BOOL or ty == TY_STRING
 }
 
-// A function, an Optional or a Result: nothing a primitive operand can meet.
+// A function, a nullable or a Result: nothing a primitive operand can meet.
 fn is_odd(ty UInt32) Bool {
 	return is_fn_ty(ty) or is_nullable_ty(ty) or is_result_ty(ty)
 }
@@ -192,7 +192,7 @@ export fn report_logical_operands(
 	} else if op == BOP_OR and tag == HK_LIST_GET {
 		hint = "`xs[i]` faults out of range: write `xs.get_or(i, default)` for a fallback"
 	} else if op == BOP_OR and is_result_ty(lty) {
-		hint = "`or` gives a default only to an Optional: write `.get_or(default)` on a Result, or `?` to pass its error on"
+		hint = "`or` gives a default only to a nullable: write `.get_or(default)` on a Result, or `?` to pass its error on"
 	}
 
 	cx.report(

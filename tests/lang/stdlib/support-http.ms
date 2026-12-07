@@ -13,9 +13,7 @@ export fn text_headers(fields Map[String, String]) HttpHeaders! {
 		_appended := (
 			result.append(
 				name,
-				fields.get(name) or panic(
-					"called Optional.get() on null"
-				),
+				fields.get(name) or panic("called get() on null"),
 			)
 		)?
 	}
@@ -25,7 +23,7 @@ export fn text_headers(fields Map[String, String]) HttpHeaders! {
 export fn list_headers(fields Map[String, List[String]]) HttpHeaders! {
 	var result = headers()
 	for name in fields.keys() {
-		for item in (fields.get(name) or panic("called Optional.get() on null")) {
+		for item in (fields.get(name) or panic("called get() on null")) {
 			_appended := (result.append(name, item))?
 		}
 	}

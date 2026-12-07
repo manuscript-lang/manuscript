@@ -91,7 +91,7 @@ fn keep_map(text String) Int {
 
 	var t = 0
 	for k in m.keys() {
-		t += (m.get(k) or panic("called Optional.get() on null"))()
+		t += (m.get(k) or panic("called get() on null"))()
 	}
 	return t
 }
@@ -104,7 +104,7 @@ fn keep_opt(text String) Int {
 
 	var t = 0
 	for o in os {
-		t += (o or panic("called Optional.get() on null"))()
+		t += (o or panic("called get() on null"))()
 	}
 	return t
 }

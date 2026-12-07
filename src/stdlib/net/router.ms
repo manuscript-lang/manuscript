@@ -232,7 +232,7 @@ fn var Router.mount(prefix String, move routes Router) Void! {
 	offset := self.groups.length()
 	var groups = drain(mounted.groups)
 	while not groups.is_empty() {
-		self.groups.append(groups.pop() or panic("called Optional.get() on null"))
+		self.groups.append(groups.pop() or panic("called get() on null"))
 	}
 
 	own := self.groups.length()
@@ -241,7 +241,7 @@ fn var Router.mount(prefix String, move routes Router) Void! {
 	var sources = drain(mounted.routes)
 
 	while not sources.is_empty() {
-		var route = sources.pop() or panic("called Optional.get() on null")
+		var route = sources.pop() or panic("called get() on null")
 		remount(route, base, own, offset)?
 		insert(self.routes, route)?
 	}
@@ -336,7 +336,7 @@ fn remount(var route Route, base String, own, offset Int) Void! {
 fn drain[T](var from List[T]) List[T] {
 	var stack List[T] = []
 	while not from.is_empty() {
-		stack.append(from.pop() or panic("called Optional.get() on null"))
+		stack.append(from.pop() or panic("called get() on null"))
 	}
 	return stack
 }
@@ -1058,7 +1058,7 @@ fn new_slot[T](move value T) Int {
 fn take_slot[T](slot Int) T {
 	read := msrt_pipe_read(slot)
 	_code := msrt_promise_wait(read, -1)
-	value := msrt_promise_take[T](read) or panic("called Optional.get() on null")
+	value := msrt_promise_take[T](read) or panic("called get() on null")
 	msrt_promise_drop(read)
 	return value
 }

@@ -69,7 +69,7 @@ fn introduction(path String) String {
 	if path == "prelude" { return "Names available in every module; no import required.\n\n" }
 
 	import_line := f"Import other names with `import Name from {quote(path.clone())}`.\n\n"
-	if path == "@std/core.ms" { return f"`Error`, `Optional`, `Result`, `Equal`, `Comparable`, and `Hashable` are prelude declarations; explicit imports of them are rejected.\n\n{import_line}" }
+	if path == "@std/core.ms" { return f"`Error`, `nullable`, `Result`, `Equal`, `Comparable`, and `Hashable` are prelude declarations; explicit imports of them are rejected.\n\n{import_line}" }
 	if path == "@std/collections/collections.ms" { return f"`List`, `Map`, `Set`, `ListEntry`, and `MapEntry` are prelude declarations; explicit imports of them are rejected.\n\n{import_line}" }
 	if path.starts_with(
 		"@std/"

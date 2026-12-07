@@ -39,7 +39,6 @@ import (
 	native_symbol,
 	shape_addr_in_param from "@mir/described.ms",
 	MIR_TY_BOOL,
-	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -69,6 +68,7 @@ import (
 	MOP_IFACE_IS,
 	MOP_VALUE_COPY,
 	MirModule,
+	mir_is_bytes,
 	mir_is_result,
 	mir_result_err,
 	mir_result_ok from "@mir/mir.ms",
@@ -312,7 +312,7 @@ fn register_copy_fn(c UInt64, var dt ClDataTable, ty UInt32) UInt32 {
 export fn type_desc_data_id(dt ClDataTable, ty UInt32) UInt32 {
 	if ty == MIR_TY_STRING or ty == TY_ERROR_VAL { return dt.desc_string }
 	if ty == MIR_TY_BOOL { return dt.desc_bool }
-	if ty == MIR_TY_BYTES { return dt.desc_bytes }
+	if mir_is_bytes(ty) { return dt.desc_bytes }
 	if ty == MIR_TY_FLOAT64 { return dt.desc_float }
 	if ty == MIR_TY_FLOAT32 { return dt.desc_float32 }
 	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return dt.desc_i8 }

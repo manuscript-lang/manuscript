@@ -61,7 +61,7 @@ class BytesPrinter:
         return "b%s%s" % (values.quote(raw), "..." if length > count else "")
 
 
-class OptionalPrinter:
+class NullablePrinter:
     def __init__(self, value):
         self.value = value
 
@@ -146,7 +146,7 @@ def find(value):
     if tag.startswith("List[") and not tag.endswith("?") and names == ["ptr", "len", "cap"]:
         return ListPrinter(value)
     if names == ["present", "value"] or names == ["present"]:
-        return OptionalPrinter(value)
+        return NullablePrinter(value)
     if names == ["tag", "payload"]:
         return EnumPrinter(value)
     return None

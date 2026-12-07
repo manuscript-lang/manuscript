@@ -110,7 +110,7 @@ type Item {
 	value Int
 }
 
-test "List splice moves replacement elements and handles Optional elements" {
+test "List splice moves replacement elements and handles nullable elements" {
 	var values = [Item(2)]
 	values.splice(0, 1, [Item(1)])
 	expect_equal(values[0].value, 1)?
@@ -256,7 +256,7 @@ test "List explicit and bound interface views splice through the adapter" {
 // expect-formatted: \tvalue Int
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: test "List splice moves replacement elements and handles Optional elements" {
+// expect-formatted: test "List splice moves replacement elements and handles nullable elements" {
 // expect-formatted: \tvar values = [Item(2)]
 // expect-formatted: \tvalues.splice(0, 1, [Item(1)])
 // expect-formatted: \texpect_equal(values[0].value, 1)?

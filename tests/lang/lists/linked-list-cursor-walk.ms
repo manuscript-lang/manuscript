@@ -30,7 +30,7 @@ fn sum_bound(move head Node?) Int {
 	var cur = head
 
 	while cur != null {
-		n := cur or panic("called Optional.get() on null")
+		n := cur or panic("called get() on null")
 		total += n.value
 		cur = n.next
 	}
@@ -43,8 +43,8 @@ fn sum_chained(move head Node?) Int {
 	var cur = head
 
 	while cur != null {
-		total += (cur or panic("called Optional.get() on null")).value
-		cur = (cur or panic("called Optional.get() on null")).next
+		total += (cur or panic("called get() on null")).value
+		cur = (cur or panic("called get() on null")).next
 	}
 
 	return total
@@ -55,7 +55,7 @@ fn count_and_last(move head Node?) Int {
 	var last = 0
 
 	while cur != null {
-		n := cur or panic("called Optional.get() on null")
+		n := cur or panic("called get() on null")
 		last = n.value
 		cur = n.next
 	}

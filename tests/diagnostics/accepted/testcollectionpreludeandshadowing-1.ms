@@ -8,6 +8,6 @@ fn use() Int {
 	_empty Map[String, Int] := {}
 	var chain_1 = Map[String, Int]()
 	chain_1.add("a", nested[1][0])
-	return chain_1.get("a") or panic("called Optional.get() on null")
+	return chain_1.get("a") or panic("called get() on null")
 }
 // expect-exit: 0

@@ -5,7 +5,7 @@
 // destructured temporary closes the parts it does not bind. A record of plain resources
 // (nothing to drop) closes its other fields the same way, whether a parameter or a local,
 // and on each path only the fields that path did not hand on, also when a narrowed
-// Optional of the record hands a field on.
+// nullable of the record hands a field on.
 import stdout from "@std/io/io.ms"
 
 type Door {

@@ -23,7 +23,7 @@ test "arguments" {
 	expect_equal(result, 12)?
 }
 
-fn optional(value Int?) Int => value or panic("called Optional.get() on null")
+fn optional(value Int?) Int => value or panic("called get() on null")
 
 fn defaulted(value Int = 3) Int => value
 

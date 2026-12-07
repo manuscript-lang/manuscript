@@ -32,7 +32,7 @@ test "a wrong expectation fails the reader check" {
 test "one_byte returns single bytes" {
 	var input = one_byte(source())
 	chunk := input.next()?
-	expect_equal((chunk or panic("called Optional.get() on null")).length(), 1)?
+	expect_equal((chunk or panic("called get() on null")).length(), 1)?
 }
 
 test "fail_after delivers a prefix and then fails" {

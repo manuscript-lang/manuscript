@@ -60,7 +60,7 @@ test "TOML multiline strings Unicode escapes arrays and inline tables" {
 	root["basic"] | expect_equal(TomlValue.StringValue("hello world!"))?
 	root["literal"] | expect_equal(TomlValue.StringValue("raw\\text\nnext"))?
 
-	array := (items(root.get("array") or panic("called Optional.get() on null"))?)
+	array := (items(root.get("array") or panic("called get() on null"))?)
 	array.length() | expect_equal(3)?
 
 	person := (entries(array[2].clone())?)
@@ -71,11 +71,11 @@ test "TOML multiline strings Unicode escapes arrays and inline tables" {
 				(
 					entries(
 						person.get("meta") or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					)?
 				).get("age")
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != TomlValue.IntValue(37)
 		)
 	)?
@@ -88,23 +88,23 @@ test "TOML implicit parents dotted keys and arrays of tables" {
 		| expect_ok?
 		| entries?
 	)
-	owner := (entries(root.get("owner") or panic("called Optional.get() on null"))?)
+	owner := (entries(root.get("owner") or panic("called get() on null"))?)
 	expect_false(
 		(
 			(
 				(
 					entries(
 						owner.get("details") or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					)?
 				).get("name")
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != TomlValue.StringValue("Ada")
 		)
 	)?
 
-	products := (items(root.get("products") or panic("called Optional.get() on null"))?)
+	products := (items(root.get("products") or panic("called get() on null"))?)
 	products.length() | expect_equal(2)?
 	expect_false(
 		(
@@ -113,10 +113,10 @@ test "TOML implicit parents dotted keys and arrays of tables" {
 					(
 						entries(
 							products.first() or panic(
-								"called Optional.get() on null"
+								"called get() on null"
 							)
 						)?
-					).get("meta") or panic("called Optional.get() on null")
+					).get("meta") or panic("called get() on null")
 				)?
 			)["stock"] != TomlValue.IntValue(3)
 		)
@@ -127,7 +127,7 @@ test "TOML implicit parents dotted keys and arrays of tables" {
 				(
 					entries(
 						products.last() or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					)?
 				)["variants"]
@@ -147,10 +147,10 @@ test "TOML implicit parents dotted keys and arrays of tables" {
 				(
 					entries(
 						dotted.get("a") or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					)?
-				).get("b") or panic("called Optional.get() on null")
+				).get("b") or panic("called get() on null")
 			)?
 		).length() | expect_equal(2)?
 	)
@@ -167,7 +167,7 @@ test "TOML parses a long array of tables in order" {
 		| expect_ok?
 		| entries?
 	)
-	rows := items(root.get("items") or panic("called Optional.get() on null"))?
+	rows := items(root.get("items") or panic("called get() on null"))?
 	rows.length() | expect_equal(30000)?
 
 	last := entries(rows[29999].clone())?
@@ -226,14 +226,14 @@ test "TOML rejects malformed data redefinitions and closed inline tables" {
 		(
 			(
 				cause.details["line"].parse_int()
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) < 1
 			| expect_false?
 		)
 		(
 			(
 				cause.details["column"].parse_int()
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) < 1 | expect_false?
 		)
 		((cause.message.starts_with("TOML ")) | expect_true?)

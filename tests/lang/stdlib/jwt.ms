@@ -340,7 +340,7 @@ test "verify accepts empty claim objects and nested values" {
 	claims := (verify_token(empty, secret) | expect_ok?)
 	expect_true(claims.as_map() != null)?
 	(
-		(claims.as_map() or panic("called Optional.get() on null")).length()
+		(claims.as_map() or panic("called get() on null")).length()
 		| expect_equal(0)?
 	)
 
@@ -349,18 +349,18 @@ test "verify accepts empty claim objects and nested values" {
 		(
 			(
 				rich.get("active")
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).as_bool()
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) | expect_equal(true)?
 	)
 	(
 		(
 			(
 				rich.get("nested")
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).as_list()
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		).length() | expect_equal(0)?
 	)
 }
@@ -536,7 +536,7 @@ test "verify keeps unknown noncritical and default encoding headers" {
 		(
 			(
 				claims.as_map()
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).length()
 			| expect_equal(0)?
 		)

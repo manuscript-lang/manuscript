@@ -50,7 +50,6 @@ import (
 	display_fn_name, is_trace_hidden_adapter from "@mir/display.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
-	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -237,6 +236,7 @@ import (
 	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop,
+	mir_is_bytes,
 	mir_is_result,
 	mir_result_err,
 	mir_result_ok,
@@ -273,7 +273,7 @@ fn free_fn(module MirModule) String {
 
 // The element type of a list type; Bytes is a list of UInt8.
 fn list_elem_ty(module MirModule, lty UInt32) UInt32 {
-	if lty == MIR_TY_BYTES { return MIR_TY_UINT8 }
+	if mir_is_bytes(lty) { return MIR_TY_UINT8 }
 	return module.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
 }
 
@@ -1126,6 +1126,9 @@ fn emit_index_check(
 		)
 
 		if fall_done {
+			// The unwinding test that follows reads the byte here, where a fault was
+			// posted, and is the constant false where the index was in range.
+			lines.append(f"  %ut{id} = load i8, ptr %ubp")
 			lines.append(f"  br label %done{id}")
 		} else {
 			lines.append(leave_text(ctx, module, f))
@@ -1240,6 +1243,7 @@ fn emit_list_op(
 			lines.append(
 				f"  %v{id} = phi {ety} [ zeroinitializer, %trap{id} ], [ %lv{id}, %ok{id} ]"
 			)
+			lines.append(f"  %uw{id} = phi i8 [ %ut{id}, %trap{id} ], [ 0, %ok{id} ]")
 		} else {
 			lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
 		}
@@ -1287,6 +1291,7 @@ fn emit_list_op(
 					f"  %v{id} = phi {ety} [ zeroinitializer, %trap{id} ], [ %ov{id}, %ok{id} ]"
 				)
 			}
+			lines.append(f"  %uw{id} = phi i8 [ %ut{id}, %trap{id} ], [ 0, %ok{id} ]")
 		} else {
 			if ty != MIR_TY_VOID {
 				lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
@@ -2293,7 +2298,7 @@ fn emit_inst(
 		ity := llvm_ty_ctx(ctx, module, ty)
 
 		if (
-			ty == MIR_TY_BYTES
+			mir_is_bytes(ty)
 			or ty == MIR_TY_STRING
 			or ty == 15
 			or ty >= MIR_TY_STRUCT_BASE
@@ -3866,7 +3871,7 @@ fn emit_iface_vtables(ctx EmitCtx, module MirModule, var lines List[String]) Voi
 					mf.name.clone()
 				}
 
-				if cty == MIR_TY_BYTES and mname == "as_bytes" {
+				if mir_is_bytes(cty) and mname == "as_bytes" {
 					lines.append("  %out = alloca %MsList")
 					lines.append("  call void @msrt_bytes_copy(ptr %self, ptr %out)")
 					lines.append("  %v = load %MsList, ptr %out")
@@ -4479,7 +4484,26 @@ fn emit_func_with_dbg(
 				and f.ops[blk.insts[ii + 1].to_int()] == MOP_UNWINDING
 			)
 			before := lines.length()
-			emit_inst(ctx, module, f, str_idx, id, lines, next_is_unwind)
+			after_checked_access := (
+				ii > 0
+				and module.uses_runtime
+				and f.ops[id.to_int()] == MOP_UNWINDING
+				and (
+					f.ops[
+						blk.insts[ii - 1].to_int()
+					] == MOP_LIST_GET
+					or f.ops[
+						blk.insts[ii - 1].to_int()
+					] == MOP_LIST_SET
+				)
+			)
+
+			if after_checked_access {
+				// The access already read the byte on its fault path only.
+				lines.append(f"  %v{id} = icmp ne i8 %uw{blk.insts[ii - 1]}, 0")
+			} else {
+				emit_inst(ctx, module, f, str_idx, id, lines, next_is_unwind)
+			}
 
 			if sp_id != 0 {
 				var any_call = false
@@ -7037,7 +7061,7 @@ fn emit_drop_slot(
 		return
 	}
 
-	if ty == MIR_TY_BYTES {
+	if mir_is_bytes(ty) {
 		lines.append(f"  call void @msrt_bytes_drop(ptr {ptr_expr})")
 		return
 	}

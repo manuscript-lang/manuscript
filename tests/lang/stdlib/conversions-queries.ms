@@ -65,7 +65,7 @@ test "conversions and collection queries are callable" {
 	expect_equal(
 		(
 			entries.find((k, v) => v == 1)
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		).key,
 		"a",
 	)?
@@ -74,7 +74,7 @@ test "conversions and collection queries are callable" {
 
 	values := Set[Int]([2, 1])
 	expect_equal(values.fold(0, (acc, n) => acc + n), 3)?
-	expect_equal(values.find(n => n == 1) or panic("called Optional.get() on null"), 1)?
+	expect_equal(values.find(n => n == 1) or panic("called get() on null"), 1)?
 	expect_true((values.any(n => n == 1)))?
 	expect_true((values.all(n => n > 0)))?
 }
@@ -109,7 +109,7 @@ test "conversions retain unconstrained payloads nesting and lazy counts" {
 
 	success Counter! := ok(counter.clone())
 	extract := () => success.clone().to_optional()
-	var extracted = (extract() or panic("called Optional.get() on null")).clone()
+	var extracted = (extract() or panic("called get() on null")).clone()
 	extracted.calls = 7
 	counter.calls | expect_equal(1)?
 
@@ -123,7 +123,7 @@ test "conversions retain unconstrained payloads nesting and lazy counts" {
 	(
 		(
 			ok_or(false_value, Error("absent")).to_optional()
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		)
 		| expect_false?
 	)
@@ -136,7 +136,7 @@ test "conversions retain unconstrained payloads nesting and lazy counts" {
 	(
 		(
 			ok_or(nested_result.clone(), Error("absent")).to_optional()
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		).err().message | expect_equal("nested")?
 	)
 }
@@ -203,7 +203,7 @@ test "Map find returns fresh entry shells with copied payloads" {
 				return k == "a"
 			}
 		)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 	(visits != ["b", "a"] or found.key != "a" or found.value.calls != 1) | expect_false?
 
@@ -211,7 +211,7 @@ test "Map find returns fresh entry shells with copied payloads" {
 	source.add("b", counter.clone())
 
 	find := source.clone().find
-	var original = (find((k, v) => true) or panic("called Optional.get() on null")).clone()
+	var original = (find((k, v) => true) or panic("called get() on null")).clone()
 	var edited = original.value.clone()
 	edited.calls = 5
 	counter.calls | expect_equal(2)?
@@ -221,7 +221,7 @@ test "Map find returns fresh entry shells with copied payloads" {
 	expect_equal(
 		(
 			source.find((k, v) => true)
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		).key,
 		"b",
 	)?
@@ -375,7 +375,7 @@ test "Set fold and find preserve ordered snapshots and copied payloads" {
 				return v.id == 1
 			}
 		)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	).clone()
 	seen | expect_equal([2, 1])?
 	found.label = "found"
@@ -395,7 +395,7 @@ test "Set fold and find preserve ordered snapshots and copied payloads" {
 	)?
 
 	flags := Set[Bool]([false])
-	expect_false(flags.find(v => true) or panic("called Optional.get() on null"))?
+	expect_false(flags.find(v => true) or panic("called get() on null"))?
 	empty_calls.is_empty() | expect_true?
 }
 

@@ -1,6 +1,6 @@
 // conform: tags=scope-cleanup,optional,records
 // conform: phase=run
-// An Optional record that hands a field on along one path closes its other resources there, and closes the whole
+// A nullable record that hands a field on along one path closes its other resources there, and closes the whole
 // record along the paths that keep it, whether a local or a `move` parameter holds it.
 import Closeable from "@std/core.ms"
 

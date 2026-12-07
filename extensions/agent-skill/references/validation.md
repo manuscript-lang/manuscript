@@ -27,7 +27,7 @@ Each row is a shape agents wrote that fails; the right column compiles.
 | `!x`, `a ?? b`, `try f()`, `x or return y` | `not x`, `a or b`, `f()?`, `if x == null { return y }` then use `x` |
 | `x.len`, `x.length` | `x.length()` |
 | `x.is_none()`, `x.is_some()`, `x.get_or(d)`, `x.get()`, `x.ok_or(e)` on a nullable | `x == null`, `x != null`, `x or d`, `x`, `ok_or(x, e)` |
-| `if v := x { ... }` on an Optional | `if x != null { ... }`, or `v := x` then `if v != null { ... }` |
+| `if v := x { ... }` on a nullable | `if x != null { ... }`, or `v := x` then `if v != null { ... }` |
 | `xs.get(i)` | `xs[i]` (faults out of range), `xs.get_or(i, d)` |
 | `x := []`, `m := {}` with nothing to give the type | `xs List[Int] := []`, `Map[String, Int]()` |
 | `(lo + hi) // 2` (the `//` starts a comment, so the `2` is silently dropped) | `(lo + hi) / 2`: Int `/` already truncates |
@@ -46,7 +46,7 @@ Each row is a shape agents wrote that fails; the right column compiles.
 | `for _ in xs` | `for _i in xs`; a bare `_` is not a name |
 | `(String, Int)`, `[A, B]` tuples | a record: `type Pair { ... }` with fields |
 | `f(x)?` as a statement on a non-Void result | `_done := f(x)?` (a leading `_` marks it unused) |
-| `s.parse_int()?` in a function returning `Int!` (it returns `Int?`, and `?` on an Optional needs an Optional or `Void` return) | `ok_or(s.parse_int(), Error("bad number"))?` or `s.parse_int() or 0` |
+| `s.parse_int()?` in a function returning `Int!` (it returns `Int?`, and `?` on a nullable needs a nullable or `Void` return) | `ok_or(s.parse_int(), Error("bad number"))?` or `s.parse_int() or 0` |
 | `List<Int>`, `Map<K, V>` | `List[Int]`, `Map[K, V]` |
 | `m.contains_key(k)`, `xs.remove_last()` | `m.contains(k)`, `xs.pop()` |
 | `xs.sort_by(f)`, `for b in s.as_bytes()` | `xs.sort((a, b) => a.compare(b))`, `for b in s.as_bytes().values()` |

@@ -53,7 +53,7 @@ static bool origin_of_arg(Borrows *pass, const MsExpr *arg, Source *out) {
     return origin_of_arg(pass, arg->u.bin.left, out);
   }
   if (arg->kind == MS_E_BINARY && arg->op == MS_B_OR &&
-      ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, arg->u.bin.left->id), MS_BUILTIN_Optional)) {
+      ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, arg->u.bin.left->id), MS_BUILTIN_Nullable)) {
     /* `x or d` takes the payload out of a place; only a call's result (`m.get(k) or d`) is a view of something else */
     return arg->u.bin.left->kind == MS_E_CALL && origin_of_arg(pass, arg->u.bin.left, out);
   }
@@ -77,7 +77,7 @@ static bool takes_payload(Borrows *pass, const MsExpr *call) {
   const MsTyTable *types = &pass->program->types;
   const MsTy held = ms_facts_type(pass->facts, receiver->id);
   if (held == MS_TY_NONE || ms_ty_arg_count(types, held) == 0 ||
-      (!ms_ty_is(types, held, MS_BUILTIN_Optional) && !ms_ty_is(types, held, MS_BUILTIN_Result))) {
+      (!ms_ty_is(types, held, MS_BUILTIN_Nullable) && !ms_ty_is(types, held, MS_BUILTIN_Result))) {
     return false;
   }
   return ms_facts_type(pass->facts, call->id) == ms_ty_args(types, held)[0];
@@ -279,7 +279,7 @@ static bool declares_view(const Borrows *pass, const MsExpr *value) {
   const MsSpan result_name = declared != NULL && declared->result != NULL ? ms_names_span(pass->program->names, declared->result->name) : ms_span_of_text("");
   return declared != NULL && declared->result != NULL &&
          (declared->result->is_ref ||
-          ((ms_span_is_text(result_name, "Result") || ms_span_is_text(result_name, "Optional")) &&
+          ((ms_span_is_text(result_name, "Result") || ms_span_is_text(result_name, "Nullable")) &&
            ms_own_written_ok_is_ref(pass->program, declared->result)));
 }
 
@@ -490,7 +490,7 @@ static void note_keep(Borrows *pass, const MsExpr *kept) {
     return;
   }
   if (kept->kind == MS_E_BINARY && kept->op == MS_B_OR &&
-      ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, kept->u.bin.left->id), MS_BUILTIN_Optional) &&
+      ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, kept->u.bin.left->id), MS_BUILTIN_Nullable) &&
       !ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, kept->u.bin.right->id), MS_BUILTIN_Never)) {
     note_keep(pass, kept->u.bin.left);
     note_keep(pass, kept->u.bin.right);
@@ -644,7 +644,7 @@ bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild
     return true;
   }
   const bool nullable_or = value->kind == MS_E_BINARY && value->op == MS_B_OR &&
-                           ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.left->id), MS_BUILTIN_Optional);
+                           ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.left->id), MS_BUILTIN_Nullable);
   if (nullable_or) {
     receiver = value->u.bin.left;
   }

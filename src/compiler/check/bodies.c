@@ -127,7 +127,7 @@ static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
       raw_result = result;
       result = ms_ty_args(types, result)[0]; /* a stream's `next` may fail: the loop reads the items of its ok value */
     }
-    if (ms_ty_is(types, result, MS_BUILTIN_Optional) && ms_ty_arg_count(types, result) == 1) {
+    if (ms_ty_is(types, result, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, result) == 1) {
       element = ms_ty_args(types, result)[0];
       *stream_result = raw_result;
     }
@@ -331,7 +331,7 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
 /* The payload an `if x := expr { ... }` binding takes from the tested value. */
 static MsTy payload_type(const Body *body, MsTy tested) {
   const MsTyTable *types = &body->program->types;
-  const bool wraps = ms_ty_is(types, tested, MS_BUILTIN_Optional) || ms_ty_is(types, tested, MS_BUILTIN_Result);
+  const bool wraps = ms_ty_is(types, tested, MS_BUILTIN_Nullable) || ms_ty_is(types, tested, MS_BUILTIN_Result);
   return wraps && ms_ty_arg_count(types, tested) >= 1 ? ms_ty_args(types, tested)[0] : tested;
 }
 
@@ -343,16 +343,16 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
   const size_t mark = body_scope_mark(body);
   if (stmt->u.branch.binding != NULL) {
     const MsTyTable *types = &body->program->types;
-    const bool wraps = cond != MS_TY_NONE && ((ms_ty_is(types, cond, MS_BUILTIN_Optional) && ms_ty_arg_count(types, cond) == 1) ||
+    const bool wraps = cond != MS_TY_NONE && ((ms_ty_is(types, cond, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, cond) == 1) ||
                                               (ms_ty_is(types, cond, MS_BUILTIN_Result) && ms_ty_arg_count(types, cond) == 2));
     if (cond != MS_TY_NONE && !wraps && !holds_invalid(types, cond, 6) && body_reports(body) && !body->quiet) {
       MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "an if binding requires an Optional or Result, found ");
+      ms_strbuild_append_text(&text, "an if binding requires a nullable or Result, found ");
       ms_ty_show(&text, body->program->names, types, cond);
       ms_strbuild_append_text(&text, "; use 'if' for a Bool condition or 'match' for other alternatives");
       ms_check_report(body->program, body->module, stmt->u.branch.cond->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
     }
-    if (cond != MS_TY_NONE && ms_ty_is(types, cond, MS_BUILTIN_Optional) && ms_ty_arg_count(types, cond) == 1) {
+    if (cond != MS_TY_NONE && ms_ty_is(types, cond, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, cond) == 1) {
       body_report_if_unwrap(body, stmt);
     }
     bind_pattern(body, stmt->u.branch.binding, wraps ? payload_type(body, cond) : MS_TY_NONE, stmt->u.branch.is_mutable);

@@ -199,15 +199,15 @@ test "clone slice and nested values keep their own contracts" {
 			and child.value == 1
 			and (
 				clone.first()
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).value == 1
 			and (
 				slice.first()
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).value == 1
 			and (
 				values.first()
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).value == 9
 		)
 	)?
@@ -227,7 +227,7 @@ test "clone slice and nested values keep their own contracts" {
 			count == 2
 			and (
 				children.last()
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).children.length() == 1
 		)
 	)?

@@ -202,7 +202,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
 static MsTy bound_type(const Closers *pass, MsTy scrutinee, uint32_t kase, uint32_t at) {
   const MsTyTable *types = &pass->program->types;
   const bool result = ms_ty_is(types, scrutinee, MS_BUILTIN_Result);
-  if (result || ms_ty_is(types, scrutinee, MS_BUILTIN_Optional)) {
+  if (result || ms_ty_is(types, scrutinee, MS_BUILTIN_Nullable)) {
     const uint32_t which = result ? kase : 0; /* `ok` and `error` carry the first and second argument, `some` its only one */
     return at == 0 && ms_ty_arg_count(types, scrutinee) > which ? ms_ty_args(types, scrutinee)[which] : MS_TY_NONE;
   }
@@ -478,14 +478,14 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   }
   if (expr->kind == MS_E_MATCH && is_last_read(pass, expr->u.match.scrutinee)) {
     const MsTy scrut = ms_facts_type(pass->facts, expr->u.match.scrutinee->id);
-    if (scrut != MS_TY_NONE && (ms_ty_is(&pass->program->types, scrut, MS_BUILTIN_Optional) ||
+    if (scrut != MS_TY_NONE && (ms_ty_is(&pass->program->types, scrut, MS_BUILTIN_Nullable) ||
                                 ms_ty_kind(&pass->program->types, scrut) == MS_TY_ALTERNATIVE)) {
       flag(pass, ms_facts_ref(pass->facts, expr->u.match.scrutinee->id), MS_CLOSER_MOVED);
     }
   }
   if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR && is_last_read(pass, expr->u.bin.left)) {
     const MsTy left = ms_facts_type(pass->facts, expr->u.bin.left->id);
-    if (left != MS_TY_NONE && ms_ty_is(&pass->program->types, left, MS_BUILTIN_Optional)) {
+    if (left != MS_TY_NONE && ms_ty_is(&pass->program->types, left, MS_BUILTIN_Nullable)) {
       flag(pass, ms_facts_ref(pass->facts, expr->u.bin.left->id), MS_CLOSER_MOVED);
     }
   }

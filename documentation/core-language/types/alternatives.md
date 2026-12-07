@@ -65,7 +65,7 @@ wrong LeftState := RightState.Ready
 
 After `Ready := LeftState.Ready`, `Ready` refers to that binding, not case lookup.
 
-Type arguments attach to the enum, never the case: write `Choice[Int].Found(value: 1)`. `Found[Int](value: 1)` and `Choice.Found[Int](value: 1)` are rejected; unqualified `Found(value: 1)` may infer arguments or use a complete expected `Choice[Int]`. The same holds for the standard `Optional` and `Result` cases.
+Type arguments attach to the enum, never the case: write `Choice[Int].Found(value: 1)`. `Found[Int](value: 1)` and `Choice.Found[Int](value: 1)` are rejected; unqualified `Found(value: 1)` may infer arguments or use a complete expected `Choice[Int]`. The same holds for the standard `nullable` and `Result` cases.
 
 Exporting an enum exposes every case and payload field. Payload types follow the [public surface](named-types.md#public-data-surfaces) and [recursive data](named-types.md#recursive-data) rules for types.
 
@@ -73,7 +73,7 @@ Exporting an enum exposes every case and payload field. Payload types follow the
 
 A [match](../control-flow/pattern-matching.md) selects the case and binds its payload; it must cover every case. Patterns resolve against the scrutinee's enum type.
 
-There are no implicit unions or nullable references. Declare an enum, or use [Optional](optionals.md) for absence.
+There are no implicit unions or nullable references. Declare an enum, or use [nullable](optionals.md) for absence.
 
 ## Resource payloads
 

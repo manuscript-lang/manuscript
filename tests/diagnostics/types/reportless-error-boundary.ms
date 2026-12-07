@@ -29,7 +29,7 @@ fn unrelated_boundary() Int!OtherError {
 }
 
 fn optional_result(value Int!String?) Int {
-	return (value or panic("called Optional.get() on null")).get_or(-1)
+	return (value or panic("called get() on null")).get_or(-1)
 }
 
 fn unrelated_optional_error() Int {

@@ -19,7 +19,7 @@ type Lists {
 	values List[Int]
 }
 
-test "primitive storage retains generic record Optional and independent copies" {
+test "primitive storage retains generic record nullable and independent copies" {
 	var values = [9223372036854775807, -9223372036854775808]
 	var record = Lists(values.clone())
 	wrapped List[Int]? := values.clone()
@@ -31,10 +31,7 @@ test "primitive storage retains generic record Optional and independent copies" 
 	expect_equal(record.values.length(), 4098)?
 	expect_equal(values[-1], 17)?
 	expect_equal(values[0], 9223372036854775807)?
-	expect_equal(
-		(wrapped or panic("called Optional.get() on null"))[0],
-		9223372036854775807,
-	)?
+	expect_equal((wrapped or panic("called get() on null"))[0], 9223372036854775807)?
 
 	var copy = values.clone()
 	values.set(0, 42)
@@ -43,7 +40,7 @@ test "primitive storage retains generic record Optional and independent copies" 
 	nested List[Int?] := [7, null]
 	expect_false(
 		not (
-			(nested[0] or panic("called Optional.get() on null")) == 7
+			(nested[0] or panic("called get() on null")) == 7
 			and (nested[1] == null)
 		)
 	)?

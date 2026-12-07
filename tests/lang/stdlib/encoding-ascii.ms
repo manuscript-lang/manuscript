@@ -52,7 +52,7 @@ test "ASCII decoding preserves large offset views and rejects high byte tails" {
 	expect_equal(decode(data)?, expected)?
 	expect_equal(
 		decode(data)?,
-		data.decode_utf8() or panic("called Optional.get() on null"),
+		data.decode_utf8() or panic("called get() on null"),
 	)?
 	expect_equal(data.length(), expected.length())?
 

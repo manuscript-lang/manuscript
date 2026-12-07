@@ -18,9 +18,9 @@ test "a key and a value both read an owned optional" {
 
 	while queue.length() > 0 {
 		p := queue.pop()
-		by_id[(p or panic("called Optional.get() on null")).id] = (
+		by_id[(p or panic("called get() on null")).id] = (
 			p
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		)
 	}
 

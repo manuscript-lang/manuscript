@@ -7,7 +7,7 @@
 
 static bool is_nullable_type(const Body *body, MsTy ty) {
   const MsTyTable *types = &body->program->types;
-  return ty != MS_TY_NONE && ms_ty_is(types, ty, MS_BUILTIN_Optional) && ms_ty_arg_count(types, ty) == 1;
+  return ty != MS_TY_NONE && ms_ty_is(types, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, ty) == 1;
 }
 
 static bool is_null_name(const Body *body, const MsExpr *expr) {

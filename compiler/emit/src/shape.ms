@@ -15,7 +15,6 @@ import (
 	cgu_vtable_sym,
 	empty_cgu_plan from "@mir/cgu.ms",
 	MIR_TY_BOOL,
-	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -39,6 +38,7 @@ import (
 	MIR_TY_VOID,
 	MirModule,
 	is_boxed_opt,
+	mir_is_bytes,
 	mir_result_err,
 	mir_result_ok from "@mir/mir.ms",
 	Layout,
@@ -173,7 +173,7 @@ export fn map_or_set_idx(ty UInt32) Int {
 
 export fn type_desc_sym(ty UInt32) String {
 	if ty == MIR_TY_STRING { return "@msrt_desc_string" }
-	if ty == MIR_TY_BYTES { return "@msrt_desc_bytes" }
+	if mir_is_bytes(ty) { return "@msrt_desc_bytes" }
 	if ty == MIR_TY_BOOL { return "@msrt_desc_bool" }
 	if ty == MIR_TY_FLOAT64 { return "@msrt_desc_float" }
 	if ty == MIR_TY_FLOAT32 { return "@msrt_desc_float32" }
@@ -308,7 +308,7 @@ export fn llvm_ty_ctx(ctx EmitCtx, module MirModule, ty UInt32) String {
 	if ty == MIR_TY_VOID { return "void" }
 	if ty == MIR_TY_BOOL { return "i1" }
 	if ty == MIR_TY_STRING or ty == 15 { return "%MsString" }
-	if ty == MIR_TY_BYTES { return "%MsList" }
+	if mir_is_bytes(ty) { return "%MsList" }
 	if ty == MIR_TY_INT8 or ty == MIR_TY_UINT8 { return "i8" }
 	if ty == MIR_TY_INT16 or ty == MIR_TY_UINT16 { return "i16" }
 	if ty == MIR_TY_INT32 or ty == MIR_TY_UINT32 { return "i32" }

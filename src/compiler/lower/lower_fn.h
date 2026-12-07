@@ -266,9 +266,9 @@ bool fn_move_field(LowerFn *fn, const MsExpr *expr, uint32_t index);
 bool fn_scope_var_masked(LowerFn *fn, const MsExpr *name);
 /* Whether the body hands fields of the record local `local` (of MIR type `ty`) on, so a variable owns it. */
 bool fn_leaves_fields(const LowerFn *fn, uint32_t local, MirTy ty);
-/* `ty` when it is a record, the record of an Optional record, or MIR_VOID. */
+/* `ty` when it is a record, the record of a nullable record, or MIR_VOID. */
 MirTy fn_record_ty(const LowerFn *fn, MirTy ty);
-/* Whether a value of `ty` keeps a mask of the fields it hands on: a record, or an Optional record holding a resource. */
+/* Whether a value of `ty` keeps a mask of the fields it hands on: a record, or a nullable record holding a resource. */
 bool fn_owns_fields(const LowerFn *fn, MirTy ty, MsTy checked);
 bool fn_take_field(LowerFn *fn, const MsExpr *place, MirValue *record, MirValue *field);
 bool fn_put_field(LowerFn *fn, const MsExpr *place, MirValue record, MirValue field);
@@ -445,7 +445,7 @@ MirValue fn_checked_emit(LowerFn *fn, MirOp op, const MirValue *args, uint32_t n
 MirValue fn_missing_value(LowerFn *fn, MsPos at);
 bool fn_entry_read_parts(LowerFn *fn, const MsExpr *place, MsExpr **container, MsExpr **key);
 bool fn_default_param_place(const LowerFn *fn, const MsExpr *place, uint32_t *at);
-/* `m.get(k)` over a resource as an Optional that views the entry; MIR_NONE (nothing emitted) for any other call. */
+/* `m.get(k)` over a resource as a nullable that views the entry; MIR_NONE (nothing emitted) for any other call. */
 MirValue fn_map_get_view(LowerFn *fn, const MsExpr *call);
 MirValue fn_map_entry_view(LowerFn *fn, const MsExpr *call);
 /* Whether a `var` is ever stored a value other than a borrowing call's result. */
@@ -655,7 +655,7 @@ MirValue fn_constant_list_view(LowerFn *fn, const MsExpr *expr);
 MirValue fn_iflet_test(LowerFn *fn, MirValue value);
 bool fn_iflet_bind(LowerFn *fn, const MsPattern *pattern, MirValue value, bool owns);
 bool fn_iflet_owns(LowerFn *fn, const MsStmt *stmt);
-/* The payload of the Optional or Result `value`, taken out of it: `value` is released but for the payload. */
+/* The payload of the nullable or Result `value`, taken out of it: `value` is released but for the payload. */
 MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty);
 /* The value a call's new owner takes from a dying temporary the call answers (`id(make())`, `make().get()`), or MIR_NONE. */
 MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *call, MirValue value);

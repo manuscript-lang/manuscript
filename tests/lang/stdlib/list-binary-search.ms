@@ -123,9 +123,9 @@ test "binary search matches sorted Float ordering including NaN and signed zero"
 	narrow List[Float32] := [
 		0.0,
 		1.0,
-		(nan.to_float32() or panic("called Optional.get() on null")),
+		(nan.to_float32() or panic("called get() on null")),
 	]
-	narrow_nan Float32 := nan.to_float32() or panic("called Optional.get() on null")
+	narrow_nan Float32 := nan.to_float32() or panic("called get() on null")
 	check_search(narrow, narrow_nan)?
 }
 

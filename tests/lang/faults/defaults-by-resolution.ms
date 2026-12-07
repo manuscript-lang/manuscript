@@ -21,7 +21,7 @@ test "a default named caller_site calls the program's function" {
 	site(value: 2) | expect_equal(2)?
 }
 
-test "an omitted Optional default is none" {
+test "an omitted nullable default is none" {
 	absent() | expect_true()?
 	(not absent(value: 2)) | expect_true()?
 }

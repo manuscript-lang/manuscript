@@ -2,6 +2,21 @@
 
 Script: `ms run bench/perf/tools/compile_time_incremental.ms` (generated project: 1,001 files, 122,957 lines, about 12,000 functions; each scenario edits one file, builds, restores it). 4 cores, Linux, one run per cell, so treat differences under 0.5 s as noise.
 
+## 2026-12-06, Stage 4a (`ms1` pass speedups #8337/#8340/#8341 + `.mslink` program link manifest)
+
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `8905ae82`, self-hosted `ms1` (Release binary). Warm `.mslink` numbers are medians of 5 runs:
+
+| Workload & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses |
+| --- | --- | --- | --- |
+| `compiler/cli/ms.toml` (~164k lines, 291 user / 339 total modules) Release | Cold (after #8337 + #8340 + #8341) | 336.7 s (`load` 527 ms, `check` 1,014 ms, `own` 1,141 ms, `lower` 381 ms, `opt` 2,634 ms, `verify` 160 ms, `codegen` 6,328 ms, `object` 327.2 s, `link` 266 ms) | `mod 0/339`, `obj 0/297` |
+| `compiler/cli/ms.toml` Release | Warm `.mslink` (Stage 4a, median of 5: 475, 508, **524**, 528, 548 ms) | **0.52 s** (`load` 202 ms, `link-cache` 32 ms, `link` 266 ms) | `mod 339/0`, `link cache: hit (297 objs)` |
+| 100-file project (`125` modules) Release | Cold | 1.67 s (`load` 113 ms, `frontend` 253 ms, `codegen` 127 ms, `object` 1,118 ms, `link` 123 ms) | `mod 0/125`, `obj 0/61` |
+| 100-file project Release | Warm `.mslink` (median of 5: 139, 147, **147**, 150, 165 ms) | **0.15 s** (`load` 28 ms, `link-cache` 4 ms, `link` 100 ms) | `mod 125/0`, `link cache: hit (61 objs)` |
+| 100-file project Debug | Cold | 0.64 s (`load` 32 ms, `frontend` 140 ms, `codegen` 32 ms, `object` 349 ms, `link` 89 ms) | `mod 125/0`, `obj 0/113` |
+| 100-file project Debug | Warm `.mslink` (median of 5: 127, 130, **130**, 134, 134 ms) | **0.13 s** (`load` 26 ms, `link-cache` 5 ms, `link` 88 ms) | `mod 125/0`, `link cache: hit (113 objs)` |
+
+Compared to the Stage 2 warm `ms1` Release build on `compiler/cli/ms.toml` (85.2 s) and post-pass-speedup warm Release (12.3 s), `.mslink` cuts zero-edit / branch-switch / CI-cache-hit `ms1` Release builds to **0.52 s** (**23.5×** faster than post-pass-speedup warm, **163×** faster than Stage 2 warm). `MS_CACHE=verify` (both writable and read-only cache directories), 1-file edit invalidation, branch-switch restore hits, cleared-`mod/` hits, deleted-`.o` fallback, and corrupt-`.mslink` recovery all pass.
+
 ## 2026-12-06, Stage 3 (`.msmod` frontend cache + `ms1` build-speed fixes, PRs #8321, #8323, #8325, Stage 3b)
 
 2-core Intel Xeon 2.30 GHz Linux amd64 VM, `compiler/cli/ms.toml` (~164k lines, 286–287 user modules, 309–343 total modules/CGUs):

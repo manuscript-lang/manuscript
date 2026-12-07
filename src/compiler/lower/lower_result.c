@@ -29,7 +29,7 @@ static MirValue build_case(LowerFn *fn, uint32_t alt, uint32_t which, MirValue p
 
 /* Whether the end of the body may be reached: a function that returns a value has returned on every path the
  * checker allows, so what follows its last statement is unreachable. A Result whose ok case holds nothing, a
- * Void function and an Optional (which returns `none`) end by returning. */
+ * Void function and a nullable (which returns `none`) end by returning. */
 bool fn_end_is_reachable(LowerFn *fn) {
   uint32_t alt = 0;
   const MirAltDef *def = result_def(fn, fn->ret, &alt);
@@ -132,13 +132,13 @@ MirValue fn_result_wrap(LowerFn *fn, MirValue value) {
   return wrapped;
 }
 
-/* `value?` on an Optional: the payload when present; when absent the function returns `none` (or, in a function
+/* `value?` on a nullable: the payload when present; when absent the function returns `none` (or, in a function
  * that returns nothing, just returns). */
 static MirValue try_optional(LowerFn *fn, const MsExpr *expr, MirValue value) {
   const MirTy opt_ty = mir_b_ty(&fn->b, value);
   const MirTyData *ret = mir_ty_data(fn->cx->module, fn->ret);
   if (ret->kind != MK_OPT && fn->ret != MIR_VOID && !fn->decl_void) {
-    return fn_fail(fn, "`?` on an Optional needs a function that returns an Optional or nothing") ? MIR_NONE : MIR_NONE;
+    return fn_fail(fn, "`?` on a nullable needs a function that returns a nullable or nothing") ? MIR_NONE : MIR_NONE;
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   const MirValue present = mir_b_emit(&fn->b, MOP_OptIsSome, &value, 1, (MirImm){0}, MIR_BOOL);
@@ -231,7 +231,7 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
   const MirTy opt_ty = mir_b_ty(&fn->b, taken);
   const MirTyData *opt = mir_ty_data(fn->cx->module, opt_ty);
   if (opt->kind != MK_OPT || (ret->kind != MK_OPT && fn->ret != MIR_VOID && !fn->decl_void)) {
-    return fn_fail(fn, "`?` on an Optional needs a function that returns an Optional or nothing") ? MIR_NONE : MIR_NONE;
+    return fn_fail(fn, "`?` on a nullable needs a function that returns a nullable or nothing") ? MIR_NONE : MIR_NONE;
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   const MirValue present = mir_b_emit(&fn->b, MOP_OptIsSome, &taken, 1, (MirImm){0}, MIR_BOOL);
@@ -257,7 +257,7 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
   fn_scope_unwind(fn, 0);
   mir_b_ret(&fn->b, absent);
   mir_b_switch_to(&fn->b, some_block);
-  /* The slot owns the payload while the call runs, and the writeback makes the Optional again from it. */
+  /* The slot owns the payload while the call runs, and the writeback makes the nullable again from it. */
   const MirValue payload = mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, opt->elem) ? MOP_OptUnbox : MOP_OptGet, &taken, 1,
                                       (MirImm){0}, opt->elem);
   const MirImm of_type = {.tag = MI_TY, .a = opt->elem};

@@ -15,8 +15,8 @@ test "recursive links" {
 	var copy = node.clone()
 	copy.next = Node(value: 2, next: null)
 	if (
-		(node.next or panic("called Optional.get() on null")).value != 5
-		or (copy.next or panic("called Optional.get() on null")).value != 2
+		(node.next or panic("called get() on null")).value != 5
+		or (copy.next or panic("called get() on null")).value != 2
 	) {
 		panic("clones must be independent")
 	}

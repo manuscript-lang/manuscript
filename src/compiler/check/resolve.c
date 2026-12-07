@@ -150,7 +150,7 @@ static void type_candidates(const Resolver *resolver, MsSpanList *out) {
     ms_span_list_push(out, ms_span_of_text(PRIMITIVES[index]));
   }
   for (size_t index = 0; index < MS_PRELUDE_TYPE_COUNT; index++) {
-    if (!ms_cstr_equal(MS_PRELUDE_TYPES[index], "Optional")) {
+    if (!ms_cstr_equal(MS_PRELUDE_TYPES[index], "Nullable")) {
       ms_span_list_push(out, ms_span_of_text(MS_PRELUDE_TYPES[index]));
     }
   }

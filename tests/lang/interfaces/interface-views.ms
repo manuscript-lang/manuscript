@@ -158,7 +158,7 @@ test "interface values converted from borrowed values are views" {
 	(
 		(
 			maybe(c, true)
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		).message() | expect_equal("cause 5: a heap allocated text that is long")?
 	)
 	(maybe(c, false) != null) | expect_equal(false)?

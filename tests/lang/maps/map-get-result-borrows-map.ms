@@ -11,7 +11,7 @@ fn find(hold m Map[String, List[Int]], hold key String) &List[Int]? {
 
 test "a function returning Map.get reads the entry in place" {
 	m Map[String, List[Int]] := {"a": [1, 2]}
-	expect_equal((find(m, "a") or panic("called Optional.get() on null")).length(), 2)?
+	expect_equal((find(m, "a") or panic("called get() on null")).length(), 2)?
 	expect_equal(find(m, "z") == null, true)?
 }
 

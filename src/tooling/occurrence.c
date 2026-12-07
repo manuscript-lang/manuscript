@@ -531,7 +531,7 @@ static void use_member(Builder *b, const MsExpr *expr, const MsRef *ref, MsTy ty
   if (ref->kind == MS_REF_FIELD) {
     MsTy receiver = ms_facts_type(facts, expr->u.member.left->id);
     /* A value narrowed by `!= null` keeps its optional type in the facts; the field belongs to the payload. */
-    if (ms_ty_is(&b->program->types, receiver, MS_BUILTIN_Optional) && ms_ty_arg_count(&b->program->types, receiver) == 1) {
+    if (ms_ty_is(&b->program->types, receiver, MS_BUILTIN_Nullable) && ms_ty_arg_count(&b->program->types, receiver) == 1) {
       receiver = ms_ty_args(&b->program->types, receiver)[0];
     }
     const MsSymbolId parent = ms_ty_kind(&b->program->types, receiver) == MS_TY_TYPE ? ms_occ_type_symbol(b, receiver) : 0;
@@ -775,7 +775,7 @@ static void uses_expr(void *context, const MsExpr *expr) {
     for (uint32_t index = 0; index < expr->u.match.arms.len; index++) {
       const MsArm *arm = expr->u.match.arms.ptr[index];
       const MsTy scrutinee = ms_facts_type(facts, expr->u.match.scrutinee->id);
-      const bool optional = ms_ty_is(&b->program->types, scrutinee, MS_BUILTIN_Optional) && ms_ty_arg_count(&b->program->types, scrutinee) == 1;
+      const bool optional = ms_ty_is(&b->program->types, scrutinee, MS_BUILTIN_Nullable) && ms_ty_arg_count(&b->program->types, scrutinee) == 1;
       if (optional) {
         /* An arm over an optional names a case of the value it holds: `match node { Leaf(x) => ... }`. */
         match_case(b, ms_ty_args(&b->program->types, scrutinee)[0], arm->path);

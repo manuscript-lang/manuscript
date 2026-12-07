@@ -48,7 +48,7 @@ fn echo(var exchange HttpExchange) Void! {
 		)
 		message := (
 			(http_result(socket.input.next())?)
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		)
 		_sent := (
 			http_result(
@@ -126,7 +126,7 @@ test "HTTP buffered and streaming clients call a Manuscript handler" {
 	(
 		(
 			(body.body.next() | expect_ok?)
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		)
 		| expect_equal("hello".to_bytes())?
 	)
@@ -187,7 +187,7 @@ test "WebSocket negotiates a protocol and echoes a text frame" {
 	)
 	message := (
 		(socket.input.next() | expect_ok?)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 	(
 		(
@@ -237,7 +237,7 @@ test "WebSocket client options bound messages and reject bad values" {
 
 	echoed := (
 		(limited.input.next() | expect_ok?)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 	expect_equal(echoed.data.length(), 10)?
 	void limited.close()
@@ -382,7 +382,7 @@ fn direct(var exchange HttpExchange) Void! {
 	)?
 	message := (
 		(http_result(socket.input.next())?)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 	_sent := http_result(socket.output.write(message.clone()))?
 }
@@ -401,7 +401,7 @@ test "HttpExchange.upgrade returns a WebSocket" {
 	)
 	message := (
 		(socket.input.next() | expect_ok?)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 	message.data | expect_equal("hi".to_bytes())?
 }

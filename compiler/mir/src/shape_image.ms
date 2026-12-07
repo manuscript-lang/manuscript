@@ -4,7 +4,6 @@
 import (
 	display_fn_name from "./display.ms",
 	MIR_TY_BOOL,
-	MIR_TY_BYTES,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -29,6 +28,7 @@ import (
 	MirEnum,
 	MirModule,
 	is_boxed_opt,
+	mir_is_bytes,
 	mir_result_err,
 	mir_result_ok from "./mir.ms",
 )
@@ -208,7 +208,7 @@ export fn layout_of(module MirModule, ty UInt32) Layout {
 		return Layout(4, 4)
 	}
 	if ty == MIR_TY_STRING or ty == 15 { return Layout(16, 8) }
-	if ty == MIR_TY_BYTES { return Layout(24, 8) }
+	if mir_is_bytes(ty) { return Layout(24, 8) }
 
 	if ty >= MIR_TY_STRUCT_BASE {
 		st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
@@ -271,7 +271,7 @@ fn scalar_shape(ty UInt32) Shape? {
 	if ty == MIR_TY_FLOAT32 { return plain(SK_FLOAT, 4, 4) }
 	if ty == MIR_TY_FLOAT64 { return plain(SK_FLOAT, 8, 8) }
 	if ty == MIR_TY_STRING or ty == 15 { return plain(SK_STRING, 16, 8) }
-	if ty == MIR_TY_BYTES { return plain(SK_BYTES, 24, 8) }
+	if mir_is_bytes(ty) { return plain(SK_BYTES, 24, 8) }
 
 	return null
 }

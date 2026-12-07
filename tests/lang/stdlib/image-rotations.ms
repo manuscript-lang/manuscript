@@ -10,7 +10,7 @@ fn sample(width Int, height Int, mode ColorMode) Image {
 	for i in 0..image.pixels.length() {
 		image.pixels[i] = (
 			((i * 73 + i / 7) % 256).to_uint8()
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		)
 	}
 	return image
@@ -47,7 +47,7 @@ test "rotations preserve every channel and their inverse" {
 						(turned.pixels[0].to_int() + 1)
 						% 256
 					).to_uint8()
-					or panic("called Optional.get() on null")
+					or panic("called get() on null")
 				)
 				check_equal(image, sample(width, height, mode))?
 
@@ -57,7 +57,7 @@ test "rotations preserve every channel and their inverse" {
 						(other.pixels[0].to_int() + 1)
 						% 256
 					).to_uint8()
-					or panic("called Optional.get() on null")
+					or panic("called get() on null")
 				)
 				check_equal(image, sample(width, height, mode))?
 			}
@@ -76,7 +76,7 @@ test "rotations retain empty and extra-buffer behavior" {
 			2,
 			ColorMode.Rgba,
 			[
-				(1.to_uint8() or panic("called Optional.get() on null"))
+				(1.to_uint8() or panic("called get() on null"))
 			].repeated(17),
 		),
 	] {

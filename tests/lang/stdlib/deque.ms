@@ -51,7 +51,7 @@ test "wraps around and grows past the first buffer" {
 			expected = expected.drop(1)
 			expect_equal(
 				d.pop_back(),
-				expected.pop() or panic("called Optional.get() on null"),
+				expected.pop() or panic("called get() on null"),
 			)?
 		}
 	}

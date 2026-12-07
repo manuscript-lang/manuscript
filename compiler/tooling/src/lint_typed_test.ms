@@ -55,7 +55,7 @@ test "rewrites length comparisons to is_empty" {
 	expect_equal(fixes, ["xs.is_empty()", "not m.is_empty()", "text.is_empty()"])?
 }
 
-test "reports a two-arm match of an Optional or a Result where the C lint does" {
+test "reports a two-arm match of a nullable or a Result where the C lint does" {
 	path := canonicalize("../../tests/commands/check/lint-two-arm-match/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)

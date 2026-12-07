@@ -16,9 +16,9 @@ test "direct append preserves checked argument conversions" {
 	append_generic(values, 8)
 	values.append(null)
 	expect_false(
-		(values[0] or panic("called Optional.get() on null")) != 7 or (
+		(values[0] or panic("called get() on null")) != 7 or (
 			values[1]
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) != 8
 	)?
 	expect_false(not (values[2] == null))?
@@ -28,7 +28,7 @@ test "direct append preserves checked argument conversions" {
 	expect_false(
 		(flags[0] == null) or (
 			flags[0]
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		)
 	)?
 
@@ -43,7 +43,7 @@ test "direct append preserves checked argument conversions" {
 
 	var callbacks List[(fn(Int) Int)?] = []
 	callbacks.append(value => value + 1)
-	expect_equal((callbacks[0] or panic("called Optional.get() on null"))(7), 8)?
+	expect_equal((callbacks[0] or panic("called get() on null"))(7), 8)?
 
 	var errors List[Error] = []
 	errors.append(Error("failure"))
@@ -53,7 +53,7 @@ test "direct append preserves checked argument conversions" {
 	failed Int! := error(Error("failure"))
 	results.append(failed)
 
-	widened := results[0] or panic("called Optional.get() on null")
+	widened := results[0] or panic("called get() on null")
 	expect_false(widened.is_ok())?
 	expect_equal(widened.err().message, "failure")?
 }
@@ -68,11 +68,11 @@ test "direct keyed calls preserve optional keys and values" {
 	expect_false(
 		not entries.contains(7) or (
 			entries.get(7)
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) != 9
 	)?
 	entries.add(value: 10, key: 8)
-	expect_equal(entries.get(8) or panic("called Optional.get() on null"), 10)?
+	expect_equal(entries.get(8) or panic("called get() on null"), 10)?
 
 	var keys = Set[Int?]()
 	keys.add(7)
@@ -113,7 +113,7 @@ test "direct calls capture receiver and arguments in written order" {
 	)
 	expect_false(
 		(
-			(entries.get(1) or panic("called Optional.get() on null")) != 7
+			(entries.get(1) or panic("called get() on null")) != 7
 			or entries.contains(2)
 			or key != 2
 		)

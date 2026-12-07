@@ -201,7 +201,7 @@ test "a read failure is the stream's error and events before it arrive" {
 			)
 		)
 	)
-	first := (events.next()?) or panic("called Optional.get() on null")
+	first := (events.next()?) or panic("called get() on null")
 	expect_equal(first.data, "a")?
 
 	failed := events.next()

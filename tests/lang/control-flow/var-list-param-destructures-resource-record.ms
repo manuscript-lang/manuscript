@@ -15,13 +15,13 @@ type Job {
 }
 
 fn first(var from List[Job]) Int {
-	j := from.pop() or panic("called Optional.get() on null")
+	j := from.pop() or panic("called get() on null")
 	{input} := j
 	return input.id
 }
 
 fn moved(var from List[Job], var to List[Res]) Int {
-	j := from.pop() or panic("called Optional.get() on null")
+	j := from.pop() or panic("called get() on null")
 	{input} := j
 	to.append(input)
 	return from.length() + to.length()
