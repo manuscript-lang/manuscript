@@ -162,4 +162,4 @@ test "a request timeout on a keep-alive connection answers 504 and the same conn
 // expect-exit: 0
 // expect-tests: passed=4 failed=0
 // expect-stderr: HTTP stream handler fault: boom
-// expect-stderr:   at http-request-task-isolation.ms:84 in fault_or_ok
+// expect-stderr:   at http-request-task-isolation.ms:88 in fault_or_ok

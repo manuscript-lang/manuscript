@@ -3,13 +3,15 @@
 // conform: origin=tests/e2e/testdata/stdlib/sse-http.ms
 import (
 	panic from "@std/core.ms",
+	ReadStream from "@std/io/io.ms",
 	HttpClientOptions,
 	HttpExchange,
 	HttpMethod,
 	HttpServerOptions,
+	StreamingResponse,
 	headers from "@std/net/http.ms",
 	http_client, serve from "@std/net/net.ms",
-	sse_events from "@std/net/sse.ms",
+	SseEvent, sse_events from "@std/net/sse.ms",
 	expect_equal, expect_false, fail from "@std/test/test.ms",
 )
 
@@ -24,6 +26,11 @@ fn stream_events(var exchange HttpExchange) Void! {
 	exchange.write("\n\r\n: keepalive\n\ndata: second\n\n").get()
 }
 
+// Takes the response apart: the body leaves the record at its last use.
+fn body_events(move response StreamingResponse) ReadStream[SseEvent] {
+	return sse_events(response.body)
+}
+
 test "HTTP response bodies decode as SSE and close with the reader" {
 	server := serve("127.0.0.1:0", stream_events, HttpServerOptions())?
 	client := http_client(HttpClientOptions())?
@@ -33,7 +40,7 @@ test "HTTP response bodies decode as SSE and close with the reader" {
 		headers(),
 	)?
 	status := response.metadata.status
-	var events = sse_events(response.body)
+	var events = body_events(response)
 	first := (events.next()?) or panic("called get() on null")
 	second := (events.next()?) or panic("called get() on null")
 	if first.event != "greet" or first.data != "h\u{e9}!" {
