@@ -211,6 +211,9 @@ export fn register_project_structs(
 							sname
 						),
 						is_opaque: ast.is_opaque(decl),
+						// `CMemory[T]` of @std/c.ms: its bodiless operations are the compiler's.
+						is_c_memory: sname == "CMemory"
+						and is_c_module(graph, mi),
 						// An `extern type` with fields is a C struct.
 						is_c_struct: extern_type_has_fields,
 						is_c_packed: ast.is_packed_decl(decl),

@@ -176,6 +176,8 @@ export type HirStruct {
 	is_foreign Bool = false
 	// A `Ptr[T]` of @std/c.ms: an address, which copies like a number.
 	is_c_ptr Bool = false
+	// `CMemory[T]` of @std/c.ms: a C buffer whose bodiless operations are the compiler's.
+	is_c_memory Bool = false
 	// An `extern type` with fields: a C struct, laid out as C lays out its fields, that
 	// crosses an `extern fn` by value.
 	is_c_struct, is_c_packed, is_c_union Bool = false
