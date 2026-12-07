@@ -52,7 +52,6 @@ run-debug lang/ownership/partial-field-move-closes-rest
 run-debug lang/ownership/temporary-field-over-32-fields
 test lang/faults/default-arguments
 test lang/lists/contextual-generics
-test lang/lists/list-incoming-resource-transfer
 test lang/misc/c-fixed-array
 test lang/misc/c-stage3
 test lang/misc/expression-conveniences

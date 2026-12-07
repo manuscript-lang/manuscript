@@ -322,6 +322,7 @@ import (
 	TY_INT16,
 	TY_INT32,
 	TY_INT8,
+	TY_NEVER,
 	TY_STRING,
 	TY_UINT16,
 	TY_UINT32,
@@ -3371,6 +3372,29 @@ fn var LowerFn.keep_copy(node, v UInt32, span Span) UInt32 {
 	return v
 }
 
+// A call that never returns has no value, yet it can stand where one is expected
+// (`items.set(index: panic(..), ..)`). The code after it is dead, so give the consumer
+// a value of the type it expects: a read of a local that is never written.
+fn var LowerFn.lower_expr_as(hir HirModule, node, want UInt32) UInt32 {
+	v := self.lower_expr(hir, node)
+	if (
+		v == MIR_NONE
+		or want == TY_VOID
+		or self.func.is_terminated(self.cur)
+		or self.func.tys[v.to_int()] != TY_VOID
+	) { return v }
+
+	loc := self.func.add_local(want)
+	return self.func.emit(
+		self.cur,
+		MOP_LOCAL_LOAD,
+		want,
+		loc,
+		0,
+		hir.span(node).clone(),
+	)
+}
+
 fn var LowerFn.lower_expr(hir HirModule, node UInt32) UInt32 {
 	v := self.lower_expr_node(hir, node)
 	is_err_only := self.err_only_temps.contains(node)
@@ -4175,9 +4199,14 @@ fn var LowerFn.emit_close_map_temp(
 fn var LowerFn.emit_list_set_node(hir HirModule, node UInt32, move span Span) Void {
 	pv := self.lower_expr(hir, hir.lhs(node))
 	ex := hir.rhs(node).to_int()
-	iv := self.lower_expr(hir, hir.extra[ex])
-	vv := self.lower_expr(hir, hir.extra[ex + 1])
 	lty := hir.ty(hir.lhs(node))
+	elem_ty := if lty >= MIR_TY_LIST_BASE and lty < MIR_TY_MAP_BASE {
+		hir.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+	} else {
+		TY_VOID
+	}
+	iv := self.lower_expr_as(hir, hir.extra[ex], TY_INT)
+	vv := self.lower_expr_as(hir, hir.extra[ex + 1], elem_ty)
 
 	if is_hir_c_array(hir, lty) {
 		st := hir.structs[(lty - MIR_TY_STRUCT_BASE).to_int()]
@@ -5081,7 +5110,17 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 	if tag == HK_LIST_APPEND {
 		ptr_v := self.lower_expr(hir, hir.lhs(node))
-		vv := self.keep_copy(node, self.lower_expr(hir, hir.rhs(node)), span.clone())
+		lty := hir.ty(hir.lhs(node))
+		elem_ty := if lty >= MIR_TY_LIST_BASE and lty < MIR_TY_MAP_BASE {
+			hir.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
+		} else {
+			TY_VOID
+		}
+		vv := self.keep_copy(
+			node,
+			self.lower_expr_as(hir, hir.rhs(node), elem_ty),
+			span.clone(),
+		)
 		return self.func.emit(self.cur, MOP_LIST_APPEND, TY_VOID, ptr_v, vv, span)
 	}
 
