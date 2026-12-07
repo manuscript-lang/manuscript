@@ -639,10 +639,11 @@ fn var Builder.borrows_fresh(id UInt32) Bool {
 	return false
 }
 
-// Whether the call to `callee` with the arguments at `ex` hands back a borrow of a fresh
+// Whether the call to `callee` with the arguments at `ex` hands back a borrow of a
+// fresh
 // temporary: with `hold` parameters only those lend the result, otherwise the first
 // argument that is not copied does.
-fn var Builder.borrows_fresh_lender(callee Int, ex Int) Bool {
+fn var Builder.borrows_fresh_lender(callee, ex Int) Bool {
 	modes := self.hir.funcs[callee].param_modes.clone()
 	has_hold := modes.any(m => m == 2)
 
@@ -1446,7 +1447,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			and not self.copies(self.hir.ty(id))
 			and self.lent_arg(id) < 0
 		) {
-			if self.borrows_fresh_lender(callee, ex) { self.emit(FE_COPY, NO_PLACE, id) }
+			if self.borrows_fresh_lender(callee, ex) {
+				self.emit(FE_COPY, NO_PLACE, id)
+			}
 		}
 
 		// A call that never returns leaves the function.
