@@ -98,3 +98,95 @@ test "a parameter that is never stored is read once and has no block parameter" 
 	promote_locals(f)
 	expect_equal(count_op(f, MOP_LOCAL_LOAD, 0), 1)?
 }
+
+// `fn pick(c Bool) Int`: one branch stores the local, the other does not.
+fn partial_store(dead_block Bool) MirFunc {
+	var f = mir_func_new("pick", true, 1, [MIR_TY_BOOL, MIR_TY_INT], MIR_TY_INT)
+	sp := f.spans[0].clone()
+	entry := f.new_block()
+	then := f.new_block()
+	other := f.new_block()
+	join := f.new_block()
+	c := f.emit(entry, MOP_LOCAL_LOAD, MIR_TY_BOOL, 0, 0, sp.clone())
+	ex := f.push_extra(then)
+	void f.push_extra(other)
+	f.terminate(entry, 41, c, ex, sp.clone())
+
+	five := f.emit(then, MOP_ICONST, MIR_TY_INT, f.add_int(5), 0, sp.clone())
+	void f.emit(then, MOP_LOCAL_STORE, 0, 1, five, sp.clone())
+	f.terminate(then, 40, join, 0, sp.clone())
+	f.terminate(other, 40, join, 0, sp.clone())
+
+	v := f.emit(join, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, sp.clone())
+	f.terminate(join, MOP_RET, v, 0, sp.clone())
+
+	if dead_block {
+		dead := f.new_block()
+		seven := f.emit(dead, MOP_ICONST, MIR_TY_INT, f.add_int(7), 0, sp.clone())
+		void f.emit(dead, MOP_LOCAL_STORE, 0, 1, seven, sp.clone())
+		f.terminate(dead, 40, join, 0, sp)
+	}
+
+	return f
+}
+
+test "a join where one path stores takes a parameter and zero from the other path" {
+	var f = partial_store(false)
+	promote_locals(f)
+	expect_equal(verify_mir(MirModule(funcs: [f.clone()])).length(), 0)?
+	expect_equal(block_param_count(f, 3), 1)?
+	expect_equal(count_op(f, MOP_LOCAL_LOAD, 1), 0)?
+}
+
+test "a block nothing reaches still passes arguments to the join" {
+	var f = partial_store(true)
+	promote_locals(f)
+	expect_equal(verify_mir(MirModule(funcs: [f.clone()])).length(), 0)?
+	expect_equal(block_param_count(f, 3), 1)?
+}
+
+// `fn count(n Int) Int` whose first block is the loop header: the counter (l1) is read
+// there before anything stores it.
+fn loop_at_entry() MirFunc {
+	var f = mir_func_new("count", true, 1, [MIR_TY_INT, MIR_TY_INT], MIR_TY_INT)
+	sp := f.spans[0].clone()
+	head := f.new_block()
+	body := f.new_block()
+	done := f.new_block()
+	i := f.emit(head, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, sp.clone())
+	n := f.emit(head, MOP_LOCAL_LOAD, MIR_TY_INT, 0, 0, sp.clone())
+	more := f.emit(head, MOP_CMP_LT, MIR_TY_BOOL, i, n, sp.clone())
+	ex := f.push_extra(body)
+	void f.push_extra(done)
+	f.terminate(head, 41, more, ex, sp.clone())
+
+	i2 := f.emit(body, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, sp.clone())
+	one := f.emit(body, MOP_ICONST, MIR_TY_INT, f.add_int(1), 0, sp.clone())
+	next := f.emit(body, MOP_ADD, MIR_TY_INT, i2, one, sp.clone())
+	void f.emit(body, MOP_LOCAL_STORE, 0, 1, next, sp.clone())
+	f.terminate(body, 40, head, 0, sp.clone())
+
+	r := f.emit(done, MOP_LOCAL_LOAD, MIR_TY_INT, 1, 0, sp.clone())
+	f.terminate(done, MOP_RET, r, 0, sp)
+	return f
+}
+
+test "a loop back to the first block gets a new entry block and is promoted" {
+	var f = loop_at_entry()
+	promote_locals(f)
+	expect_equal(verify_mir(MirModule(funcs: [f.clone()])).length(), 0)?
+	expect_equal(f.blocks.length(), 4)?
+	expect_equal(block_param_count(f, 0), 0)?
+	expect_equal(block_param_count(f, 3), 1)?
+	expect_equal(count_op(f, MOP_LOCAL_LOAD, 1), 0)?
+}
+
+test "promoting a function that already has block parameters keeps them" {
+	var f = sum_loop(false)
+	promote_locals(f)
+
+	before := block_param_count(f, 1)
+	promote_locals(f)
+	expect_equal(verify_mir(MirModule(funcs: [f.clone()])).length(), 0)?
+	expect_equal(block_param_count(f, 1), before)?
+}
