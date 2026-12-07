@@ -36,8 +36,8 @@ ms1 ms2: build
 	cmake --build --preset ci --target dist
 	$(MS) run tools/ms1.ms -- $@
 
-bootstrap: ms1
-	$(MS) run tools/bootstrap.ms
+bootstrap: build
+	cmake --build --preset ci --target bootstrap
 
 # The conformance corpus replayed with the ms just built (tools/conform-run.ms).
 conform: build
