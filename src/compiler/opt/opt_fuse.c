@@ -289,14 +289,25 @@ static bool fuse_function(MirModule *m, MirFunc *f, MsName pause_name, MsName re
   return done;
 }
 
-bool opt_fuse(MirModule *m) {
-  MsName pause_name = MS_NAME_EMPTY;
-  MsName resume_name = MS_NAME_EMPTY;
-  (void)ms_names_find(&m->names, ms_span_of_text("msrt_unwinding_pause"), &pause_name);
-  (void)ms_names_find(&m->names, ms_span_of_text("msrt_unwinding_resume"), &resume_name);
+typedef struct FuseNames {
+  MsName pause_name, resume_name;
+} FuseNames;
+
+/* Fuses one function until nothing matches, simplifying after each fusion: a fusion leaves dead values and merge blocks,
+ * and the next match needs the plain shapes. */
+static bool fuse_one(MirModule *view, MirFunc *f, void *context) {
+  const FuseNames *names = context;
   bool changed = false;
-  for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
-    changed = fuse_function(m, &m->funcs.ptr[fi], pause_name, resume_name) || changed;
+  while (fuse_function(view, f, names->pause_name, names->resume_name)) {
+    changed = true;
+    (void)opt_simplify_func(view, f);
   }
   return changed;
+}
+
+bool opt_fuse(MirModule *m) {
+  FuseNames names = {MS_NAME_EMPTY, MS_NAME_EMPTY};
+  (void)ms_names_find(&m->names, ms_span_of_text("msrt_unwinding_pause"), &names.pause_name);
+  (void)ms_names_find(&m->names, ms_span_of_text("msrt_unwinding_resume"), &names.resume_name);
+  return opt_for_each_func(m, fuse_one, &names);
 }
