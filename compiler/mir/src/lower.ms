@@ -1201,7 +1201,11 @@ fn var LowerFn.emit_field_drop(
 		)
 
 		if run_closes and type_has_close(hir, self.shared.close_fns, cur_ty, 0) {
-			self.emit_close_temp(hir, cur_ty, tmp, span.clone(), 0)
+			if is_overwrite and not self.deferred_scopes.is_empty() {
+				self.defer_overwrite_close(cur_ty, tmp, MIR_NONE, span.clone())
+			} else {
+				self.emit_close_temp(hir, cur_ty, tmp, span.clone(), 0)
+			}
 		} else {
 			_dr := self.func.emit(
 				self.cur,
