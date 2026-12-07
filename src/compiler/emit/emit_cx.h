@@ -156,9 +156,10 @@ bool emit_extern_is_c(const EmitCx *cx, const MirExtern *def);
 /* The name of the frame slot of argument `arg` of a call (`%p…` copies, `%x…` addresses), shared when calls share. */
 void emit_arg_slot_name(const EmitCx *cx, const MirInst *inst, char out[static 48], char prefix, uint32_t block,
                         uint32_t index, uint32_t arg);
+/* Appends the LLVM types of the first `count` parameters of `def`; true when there are none. */
+bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, MsStrBuild *out);
 /* Appends one argument of a runtime call: the leaves of `value` when `type` passes directly, else the address of the
  * copy written to `area`. `c_float` passes a Float32 as a C `float`. */
-bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, MsStrBuild *out);
 void emit_rt_argument(EmitCx *cx, MsStrBuild *args, MirTy type, MirValue value, const char *area, bool c_float);
 /* Widens the narrow result `%v<res>r` of a runtime call into `%v<res>`. */
 void emit_widen_rt_result(EmitCx *cx, MirValue res, const EmitLeafKind *kind);
