@@ -18,7 +18,7 @@ fn widened_sign(key Bytes) Bytes! {
 	return rsa_sign(key, HashAlgorithm.Sha256, "message".to_bytes())
 }
 
-fn widened_decrypt(key Bytes, data Bytes) Bytes! {
+fn widened_decrypt(key, data Bytes) Bytes! {
 	return rsa_decrypt(key, HashAlgorithm.Sha256, data)
 }
 
@@ -100,10 +100,7 @@ test "RSA malformed keys and signatures fail without faulting" {
 		rsa_encrypt(bad, HashAlgorithm.Sha256, data).err(),
 		Error("invalid input", kind: "EINVAL"),
 	)?
-	expect_equal(
-		rsa_generate(1024).err(),
-		Error("invalid input", kind: "EINVAL"),
-	)?
+	expect_equal(rsa_generate(1024).err(), Error("invalid input", kind: "EINVAL"))?
 	expect_equal(
 		widened_sign(bad).err().message,
 		Error("invalid input", kind: "EINVAL").message,

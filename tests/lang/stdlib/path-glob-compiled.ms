@@ -36,14 +36,8 @@ test "dialects choose the separator and bad input is EINVAL" {
 	expect_equal(compile_glob("[").err(), Error("invalid input", kind: "EINVAL"))?
 
 	g := compile_glob("*")?
-	expect_equal(
-		g.matches("a\u{0}").err(),
-		Error("invalid input", kind: "EINVAL"),
-	)?
-	expect_equal(
-		matches_glob("a", "[").err(),
-		Error("invalid input", kind: "EINVAL"),
-	)?
+	expect_equal(g.matches("a\u{0}").err(), Error("invalid input", kind: "EINVAL"))?
+	expect_equal(matches_glob("a", "[").err(), Error("invalid input", kind: "EINVAL"))?
 }
 
 test "brace expansion respects escapes and character classes" {

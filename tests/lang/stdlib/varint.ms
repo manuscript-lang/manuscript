@@ -113,7 +113,7 @@ test "signed varints round trip common values and extrema" {
 		expect_equal(decoded.next_offset, data.length())?
 	}
 
-	for value in - 512..513 {
+	for value in -512..513 {
 		expect_equal((signed(value).varint(0)?).value, value)?
 	}
 }
@@ -181,22 +181,14 @@ test "each proper prefix of a minimal multibyte varint is incomplete" {
 test "varint offset errors are distinct from missing input" {
 	data := Bytes([0, 1])
 	for at in [-9223372036854775808, -1, 3, 9223372036854775807] {
-		expect_varint_error(
-			data,
-			at,
-			Error("invalid varint offset", kind: "ERANGE"),
-		)?
+		expect_varint_error(data, at, Error("invalid varint offset", kind: "ERANGE"))?
 	}
 	expect_varint_error(
 		data,
 		data.length(),
 		Error("incomplete varint", kind: "EBADMSG"),
 	)?
-	expect_varint_error(
-		Bytes([]),
-		0,
-		Error("incomplete varint", kind: "EBADMSG"),
-	)?
+	expect_varint_error(Bytes([]), 0, Error("incomplete varint", kind: "EBADMSG"))?
 }
 
 test "the tenth byte can only be zero or one" {
@@ -204,11 +196,7 @@ test "the tenth byte can only be zero or one" {
 
 	for byte in 2..256 {
 		data := prefix.concat(Bytes([(byte.to_uint8() or 0)]))
-		expect_varint_error(
-			data,
-			0,
-			Error("varint overflows 64 bits", kind: "ERANGE"),
-		)?
+		expect_varint_error(data, 0, Error("varint overflows 64 bits", kind: "ERANGE"))?
 		expect_varint_error(
 			data.concat(Bytes([0])),
 			0,
@@ -229,21 +217,13 @@ test "continuation-only data stops at the representation bound" {
 
 	for length in 0..10 {
 		prefix := out.drain()
-		expect_varint_error(
-			prefix,
-			0,
-			Error("incomplete varint", kind: "EBADMSG"),
-		)?
+		expect_varint_error(prefix, 0, Error("incomplete varint", kind: "EBADMSG"))?
 		out.append_bytes(prefix)
 		out.append(128)
 	}
 
 	ten := out.build()
-	expect_varint_error(
-		ten,
-		0,
-		Error("varint overflows 64 bits", kind: "ERANGE"),
-	)?
+	expect_varint_error(ten, 0, Error("varint overflows 64 bits", kind: "ERANGE"))?
 	expect_varint_error(
 		ten.concat(Bytes([0])),
 		0,

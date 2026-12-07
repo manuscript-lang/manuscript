@@ -77,7 +77,7 @@ fn summary(events List[SseEvent]) String {
 	).join(";")
 }
 
-fn expect(source String, want String) Void! {
+fn expect(source, want String) Void! {
 	for parts in splits(source.to_bytes()) {
 		got := summary(decode(parts)?)
 		if got != want {

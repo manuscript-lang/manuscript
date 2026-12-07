@@ -106,12 +106,7 @@ test "ordinary filesystem misuse retains typed cases" {
 			Error("directory not empty", kind: "ENOTEMPTY"),
 		)?
 	)
-	(
-		expect_fs_error(
-			list(path: file),
-			Error("invalid input", kind: "EINVAL"),
-		)?
-	)
+	(expect_fs_error(list(path: file), Error("invalid input", kind: "EINVAL"))?)
 	(
 		expect_fs_error(
 			read_file(path: directory).wait(),
@@ -137,12 +132,7 @@ test "ordinary filesystem misuse retains typed cases" {
 
 	writer := expect_ok(open(file, OpenMode.Append, OpenOptions(permissions: 384)))?
 	expect_fs_error(writer.read(1), Error("invalid input", kind: "EINVAL"))?
-	(
-		expect_fs_error(
-			writer.read_file(),
-			Error("invalid input", kind: "EINVAL"),
-		)?
-	)
+	(expect_fs_error(writer.read_file(), Error("invalid input", kind: "EINVAL"))?)
 }
 
 test "filesystem scoped temporary directories and bounded file reads" {

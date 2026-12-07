@@ -36,11 +36,7 @@ test "one_byte returns single bytes" {
 }
 
 test "fail_after delivers a prefix and then fails" {
-	var input = fail_after(
-		source(),
-		4,
-		Error("service unavailable", kind: "EAGAIN"),
-	)
+	var input = fail_after(source(), 4, Error("service unavailable", kind: "EAGAIN"))
 	all := read_all(input, null)
 	expect_true(all.is_error())?
 }

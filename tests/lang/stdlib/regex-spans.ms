@@ -158,37 +158,25 @@ test "span budgets cover whole and unmatched capture slots" {
 		(
 			expect_equal(
 				expect_error(re.find_all_spans("", cap))?,
-				Error(
-					"invalid input",
-					kind: "EINVAL",
-				),
+				Error("invalid input", kind: "EINVAL"),
 			)?
 		)
 		(
 			expect_equal(
 				expect_error(re.capture_spans("", cap))?,
-				Error(
-					"invalid input",
-					kind: "EINVAL",
-				),
+				Error("invalid input", kind: "EINVAL"),
 			)?
 		)
 		(
 			expect_equal(
 				expect_error(re.capture_all_spans("", cap, null))?,
-				Error(
-					"invalid input",
-					kind: "EINVAL",
-				),
+				Error("invalid input", kind: "EINVAL"),
 			)?
 		)
 		(
 			expect_equal(
 				expect_error(re.capture_all_spans("", null, cap))?,
-				Error(
-					"invalid input",
-					kind: "EINVAL",
-				),
+				Error("invalid input", kind: "EINVAL"),
 			)?
 		)
 	}

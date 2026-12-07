@@ -28,9 +28,11 @@ test "a set compares by contents, whatever its order" {
 	var left = Set[Int]()
 	left.add(1)
 	left.add(2)
+
 	var same = Set[Int]()
 	same.add(2)
 	same.add(1)
+
 	var other = Set[Int]()
 	other.add(1)
 	expect_true(left == same)?

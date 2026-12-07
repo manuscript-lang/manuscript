@@ -88,9 +88,7 @@ test "TLS rejects malformed PEM and certificate budgets" {
 	invalid List[CertificateInfo]! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(parse_certificates(pem: "not PEM"), invalid)?
 
-	limited List[CertificateInfo]! := error(
-		Error("limit exceeded", kind: "EOVERFLOW")
-	)
+	limited List[CertificateInfo]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(parse_certificates(pem: certificate(), max_certificates: 0), limited)?
 }
 

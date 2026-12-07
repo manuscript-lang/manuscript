@@ -10,7 +10,7 @@ import (
 test "integer division retains signed boundary and remainder rules" {
 	minimum := -9223372036854775808
 	expect_false(minimum / 1 != minimum or minimum % -1 != 0)?
-	expect_false(-7 / 2 != -3 or - 7 % 3 != -1)?
+	expect_false(-7 / 2 != -3 or -7 % 3 != -1)?
 	expect_false(7 / -2 != -3 or 7 % -3 != 1)?
 	expect_false(0 / minimum != 0 or 1 / minimum != 0)?
 	expect_equal(1d / -1d, -1d)?

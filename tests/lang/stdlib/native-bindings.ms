@@ -112,14 +112,8 @@ test "replace rejects invalid programs before leaving this process" {
 
 	if info.uid < 0 {
 		// Windows has no exec.
-		expect_process_error(
-			empty,
-			Error("operation not supported", kind: "ENOTSUP"),
-		)?
-		expect_process_error(
-			missing,
-			Error("operation not supported", kind: "ENOTSUP"),
-		)?
+		expect_process_error(empty, Error("operation not supported", kind: "ENOTSUP"))?
+		expect_process_error(missing, Error("operation not supported", kind: "ENOTSUP"))?
 	} else {
 		expect_process_error(empty, Error("invalid input", kind: "EINVAL"))?
 		expect_process_error(missing, Error("not found", kind: "ENOENT"))?

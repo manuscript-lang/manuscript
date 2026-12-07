@@ -356,9 +356,7 @@ test "growth limits and invalid inputs return values" {
 	expect_equal("x".pad_start(target_length: -1, padding: " "), "x")?
 	expect_equal("x".pad_end(target_length: 4, padding: ""), "x")?
 
-	list_limit List[Int]! := error(
-		Error("limit exceeded", kind: "EOVERFLOW")
-	)
+	list_limit List[Int]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(filled(value: 1, count: 2, max_items: 1), list_limit)?
 }
 

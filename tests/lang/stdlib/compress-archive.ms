@@ -43,9 +43,7 @@ test "ZIP and TAR preserve entries and independently enforce archive limits" {
 		packed := pack(entries, format)?
 		expect_equal((unpack(packed, format)?), entries)?
 
-		limited List[ArchiveEntry]! := error(
-			Error("limit exceeded", kind: "EOVERFLOW")
-		)
+		limited List[ArchiveEntry]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 		expect_equal(unpack(packed, format, ArchiveOptions(max_entries: 1)), limited)?
 		expect_equal(
 			unpack(packed, format, ArchiveOptions(max_entry_bytes: 4)),

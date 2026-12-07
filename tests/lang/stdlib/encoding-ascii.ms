@@ -50,10 +50,7 @@ test "ASCII decoding preserves large offset views and rejects high byte tails" {
 	data := padded.slice(2, 2 + expected.length())?
 	decode fn(Bytes) String! := ascii_decode
 	expect_equal(decode(data)?, expected)?
-	expect_equal(
-		decode(data)?,
-		data.decode_utf8() or panic("called get() on null"),
-	)?
+	expect_equal(decode(data)?, data.decode_utf8() or panic("called get() on null"))?
 	expect_equal(data.length(), expected.length())?
 
 	invalid String! := error(Error("invalid data", kind: "EBADMSG"))

@@ -58,9 +58,7 @@ test "typed compression preserves bytes limits and errors" {
 			expect_equal((decompress(encoded, format)?), data)?
 			expect_equal((decompress(encoded, format, data.length())?), data)?
 
-			limited Bytes! := error(
-				Error("limit exceeded", kind: "EOVERFLOW")
-			)
+			limited Bytes! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 			expect_equal(decompress(encoded, format, data.length() - 1), limited)?
 		}
 
@@ -88,9 +86,7 @@ test "typed archives retain entry limits and validation" {
 		expect_equal((unpack(encoded, format)?), entries)?
 		expect_equal((unpack(encoded, format, ArchiveOptions())?), entries)?
 
-		limited List[ArchiveEntry]! := error(
-			Error("limit exceeded", kind: "EOVERFLOW")
-		)
+		limited List[ArchiveEntry]! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 		expect_equal(unpack(encoded, format, ArchiveOptions(max_entries: 0)), limited)?
 
 		invalid Bytes! := error(Error("invalid input", kind: "EINVAL"))

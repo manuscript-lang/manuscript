@@ -105,13 +105,17 @@ test "large division and divide-and-conquer text conversion stay exact across ra
 	expect_equal(p2000.to_string(), "1" + "0".repeat(2000))?
 	expect_equal((p2000 - one).to_string(), "9".repeat(2000))?
 
-	// Exercise both single-reciprocal (m <= 2n) and multi-chunk (m > 3n) Newton division.
+	// Exercise both single-reciprocal (m <= 2n) and multi-chunk (m > 3n) Newton
+	// division.
 	divisor := one.shift_left(5000)? + big_int_of_int(123456789)
 	dividends := [
 		divisor * divisor - one,
 		divisor * divisor,
 		divisor * divisor + one,
-		divisor.shift_left(12000)? + (divisor * big_int_of_int(98765)) + big_int_of_int(42),
+		divisor.shift_left(12000)? + (
+			divisor
+			* big_int_of_int(98765)
+		) + big_int_of_int(42),
 	]
 
 	for num in dividends {

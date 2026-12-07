@@ -6,9 +6,7 @@ import (
 )
 
 type BudgetCase {
-	form String
-	text String
-	expected String
+	form, text, expected String
 }
 
 test "normalization preserves all four forms and literal replacement characters" {
@@ -60,10 +58,7 @@ test "normalization keeps exact exceeded zero negative and invalid form budgets"
 	}
 
 	for form in ["", "nfc", "NFC\u{0}", "UNKNOWN"] {
-		expect_equal(
-			"é".normalize(form).err(),
-			Error("invalid input", kind: "EINVAL"),
-		)?
+		expect_equal("é".normalize(form).err(), Error("invalid input", kind: "EINVAL"))?
 		expect_equal(
 			"é".normalize(form, -1).err(),
 			Error("invalid input", kind: "EINVAL"),

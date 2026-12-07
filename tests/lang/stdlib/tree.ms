@@ -57,42 +57,27 @@ test "memory tree reports precise errors" {
 			kind: "ENOENT",
 		)
 	) { return panic("missing") }
-	if (
-		tree.read("docs", null).err() != Error(
-			"invalid input",
-			kind: "EINVAL",
-		)
-	) { return panic("read directory") }
-	if (
-		tree.children("main.ms", null).err() != Error(
-			"invalid input",
-			kind: "EINVAL",
-		)
-	) { return panic("list file") }
-	if (
-		tree.read("../x", null).err() != Error(
-			"invalid input",
-			kind: "EINVAL",
-		)
-	) { return panic("escape") }
-	if (
-		tree.read("main.ms", 2).err() != Error(
-			"limit exceeded",
-			kind: "EOVERFLOW",
-		)
-	) { return panic("limit") }
+	if (tree.read("docs", null).err() != Error("invalid input", kind: "EINVAL")) { return panic(
+		"read directory"
+	) }
+	if (tree.children("main.ms", null).err() != Error("invalid input", kind: "EINVAL")) { return panic(
+		"list file"
+	) }
+	if (tree.read("../x", null).err() != Error("invalid input", kind: "EINVAL")) { return panic(
+		"escape"
+	) }
+	if (tree.read("main.ms", 2).err() != Error("limit exceeded", kind: "EOVERFLOW")) { return panic(
+		"limit"
+	) }
 	if (
 		tree.write_file("main.ms/inner", "x".to_bytes()).err() != Error(
 			"invalid input",
 			kind: "EINVAL",
 		)
 	) { return panic("parent is file") }
-	if (
-		tree.remove("docs").err() != Error(
-			"directory not empty",
-			kind: "ENOTEMPTY",
-		)
-	) { return panic("not empty") }
+	if (tree.remove("docs").err() != Error("directory not empty", kind: "ENOTEMPTY")) { return panic(
+		"not empty"
+	) }
 
 	tree.remove("docs", recursive: true)?
 	if tree.exists(
@@ -115,12 +100,9 @@ test "walk is depth first and sorted" {
 
 	docs := expect_ok(walk(tree, "docs"))?
 	if paths(docs) != ["api/", "api/index.md", "guide.md"] { return panic("sub root") }
-	if (
-		walk(tree, max_entries: 2).err() != Error(
-			"limit exceeded",
-			kind: "EOVERFLOW",
-		)
-	) { return panic("limit") }
+	if (walk(tree, max_entries: 2).err() != Error("limit exceeded", kind: "EOVERFLOW")) { return panic(
+		"limit"
+	) }
 }
 
 test "host tree walks the same way" {
@@ -136,12 +118,9 @@ test "host tree walks the same way" {
 	if (expect_ok(tree.read("b/two.txt", null))?) != "22".to_bytes() {
 		return panic("host read")
 	}
-	if (
-		tree.read("../etc", null).err() != Error(
-			"invalid input",
-			kind: "EINVAL",
-		)
-	) { return panic("host escape") }
+	if (tree.read("../etc", null).err() != Error("invalid input", kind: "EINVAL")) { return panic(
+		"host escape"
+	) }
 }
 
 test "host tree follows links inside the root and refuses links that leave it" {

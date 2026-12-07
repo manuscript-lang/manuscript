@@ -165,7 +165,7 @@ fn status_error_text(words String, move kind, said String) Error {
 		return Error("failed", kind: kind)
 	}
 
-	if said.starts_with(words) { return Error(said, kind: kind) }
+	if said.starts_with(f"{words}: ") { return Error(said, kind: kind) }
 	if not said.is_empty() { return Error(f"{words}: {said}", kind: kind) }
 
 	return Error(words.clone(), kind: kind)
