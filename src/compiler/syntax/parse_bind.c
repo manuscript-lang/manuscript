@@ -451,6 +451,9 @@ static MsTypeRef *copy_type(Parser *p, const MsTypeRef *t) {
   if (t->kind == MS_TYPE_NAMED) {
     c->name = t->name;
     c->args = parse_copy_types(p, t->args);
+  } else if (t->kind == MS_TYPE_ARRAY) {
+    c->array_len = t->array_len;
+    c->result = copy_type(p, t->result);
   } else {
     c->params.len = t->params.len;
     c->params.ptr = MS_ARENA_NEW_ARRAY(p->arena, MsParam *, t->params.len ? t->params.len : 1);

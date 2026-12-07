@@ -362,6 +362,18 @@ fn field_span(ast Ast, decl UInt32, index Int, file UInt32) Span {
 	return Span(file, start, start + (name.length().to_uint32() or 0))
 }
 
+// Whether `ty` is a fixed-size C inline array `[N]T`.
+export fn is_c_array(cx Checker, ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	sid := struct_idx(ty)
+	return (
+		sid >= 0
+		and sid < cx.hir.structs.length()
+		and cx.hir.structs[sid].c_array_len > 0
+	)
+}
+
 // Every field of a C struct the program declares is a C value or a C struct, and
 // no C struct holds itself. Pointer fields must be nullable (`Ptr[T]?`/`ConstPtr[T]?`).
 export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
@@ -387,6 +399,11 @@ export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
 
 		for fi in 0..st.field_types.length() {
 			ft := st.field_types[fi]
+			var checked_ft = ft
+			while is_c_array(cx, checked_ft) {
+				checked_ft = cx.hir.structs[struct_idx(checked_ft)].c_array_elem
+			}
+
 			fname := st.field_names[fi].clone()
 
 			if fi < st.field_borrows.length() and st.field_borrows[fi] {
@@ -401,23 +418,23 @@ export fn check_c_structs(var cx Checker, graph ProjectGraph) Void {
 					"MS3000",
 					f"C struct {name} holds itself through field {fname}, so it would be infinitely large; hold the other struct through a Ptr",
 				)
-			} else if is_c_pointer(cx, ft) {
+			} else if is_c_pointer(cx, checked_ft) {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
-					f"field {fname} of C struct {name} has non-null pointer type {type_show(cx.hir, ft)}; C struct fields may be NULL, so write {type_show(cx.hir, ft)}?",
+					f"field {fname} of C struct {name} has non-null pointer type {type_show(cx.hir, checked_ft)}; C struct fields may be NULL, so write {type_show(cx.hir, checked_ft)}?",
 				)
-			} else if has_non_null_nested_ptr(cx, ft) {
+			} else if has_non_null_nested_ptr(cx, checked_ft) {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
-					f"field {fname} of C struct {name} points at a non-null pointer in {type_show(cx.hir, ft)}; C can write NULL through it, so make the inner pointer nullable",
+					f"field {fname} of C struct {name} points at a non-null pointer in {type_show(cx.hir, checked_ft)}; C can write NULL through it, so make the inner pointer nullable",
 				)
-			} else if not is_c_value(cx, ft) and not is_c_struct(cx, ft) {
+			} else if not is_c_value(cx, checked_ft) and not is_c_struct(cx, checked_ft) {
 				cx.report(
 					field_span(ast, decl, fi, file),
 					"MS3000",
-					f"field {fname} of C struct {name} has type {type_show(cx.hir, ft)}, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr? and other C structs (extern types with fields)",
+					f"field {fname} of C struct {name} has type {type_show(cx.hir, checked_ft)}, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr? and other C structs (extern types with fields)",
 				)
 			}
 		}
@@ -455,6 +472,17 @@ fn c_size_into(cx Checker, ty UInt32, var align Int, within List[Int]) Int? {
 
 	var deeper = within.clone()
 	deeper.append(sid)
+
+	st := cx.hir.structs[sid]
+
+	if st.c_array_len > 0 {
+		var elem_align = 1
+		elem_bytes := c_size_into(cx, st.c_array_elem, elem_align, deeper)
+		if elem_bytes == null { return null }
+
+		align = elem_align
+		return elem_bytes * st.c_array_len.to_int()
+	}
 
 	var size = 0
 	align = 1

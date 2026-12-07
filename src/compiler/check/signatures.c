@@ -156,9 +156,13 @@ static void resolve_symbol(Resolver *resolver, MsSymbol *symbol) {
   case MS_D_FN:
     symbol->ty = resolver_function(resolver, decl->u.fn.params, decl->u.fn.result);
     break;
-  case MS_D_TYPE:
+  case MS_D_TYPE: {
+    const bool prev_arr = resolver->allow_c_array;
+    resolver->allow_c_array = decl->u.type.external;
     resolver_params(resolver, decl->u.type.fields, &def->fields);
+    resolver->allow_c_array = prev_arr;
     break;
+  }
   case MS_D_ENUM:
     resolve_enum(resolver, def, decl);
     break;

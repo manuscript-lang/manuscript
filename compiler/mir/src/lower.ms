@@ -812,6 +812,13 @@ fn c_elem_size_align(hir HirModule, ty UInt32, var align Int) Int {
 		sid := (ty - MIR_TY_STRUCT_BASE).to_int()
 
 		if sid < hir.structs.length() and hir.structs[sid].is_c_struct {
+			if hir.structs[sid].c_array_len > 0 {
+				var ea = 1
+				es := c_elem_size_align(hir, hir.structs[sid].c_array_elem, ea)
+				align = ea
+				return es * hir.structs[sid].c_array_len.to_int()
+			}
+
 			var size = 0
 			align = 1
 
@@ -829,6 +836,63 @@ fn c_elem_size_align(hir HirModule, ty UInt32, var align Int) Int {
 	bytes := c_value_size(ty)
 	align = bytes
 	return bytes
+}
+
+fn is_hir_c_array(hir HirModule, ty UInt32) Bool {
+	if ty < MIR_TY_STRUCT_BASE or ty >= MIR_TY_ENUM_BASE { return false }
+
+	sid := (ty - MIR_TY_STRUCT_BASE).to_int()
+	return sid < hir.structs.length() and hir.structs[sid].c_array_len > 0
+}
+
+fn var LowerFn.c_zeroed_slot(hir HirModule, ty UInt32, move span Span) UInt32 {
+	bytes := c_elem_size(hir, ty)
+	slot_bytes := ((bytes + 15) / 16 * 16).to_uint32() or 16
+	slot := self.func.emit(self.cur, MOP_C_SLOT, TY_INT, slot_bytes, 0, span.clone())
+	words := (bytes + 7) / 8
+	zero := self.c_int(0, span.clone())
+
+	for w in 0..words {
+		off := self.c_int(w * 8, span.clone())
+		addr := self.func.emit(self.cur, MOP_WRAP_ADD, TY_INT, slot, off, span.clone())
+		_st := self.func.emit(self.cur, MOP_C_STORE, TY_VOID, addr, zero, span.clone())
+	}
+
+	return slot
+}
+
+fn var LowerFn.c_array_elem_addr(
+	hir HirModule,
+	slot,
+	idx,
+	elem_ty UInt32,
+	move span Span,
+) UInt32 {
+	stride := self.c_int(c_elem_size(hir, elem_ty), span.clone())
+	off := self.func.emit(self.cur, MOP_WRAP_MUL, TY_INT, idx, stride, span.clone())
+	return self.func.emit(self.cur, MOP_WRAP_ADD, TY_INT, slot, off, span)
+}
+
+fn var LowerFn.c_array_bounds_check(idx UInt32, len Int, move span Span) Void {
+	zero := self.c_int(0, span.clone())
+	lim := self.c_int(len, span.clone())
+	is_neg := self.func.emit(self.cur, MOP_CMP_LT, TY_BOOL, idx, zero, span.clone())
+	is_hi := self.func.emit(self.cur, MOP_CMP_GE, TY_BOOL, idx, lim, span.clone())
+	oob := self.func.emit(self.cur, MOP_OR, TY_BOOL, is_neg, is_hi, span.clone())
+	fail_blk := self.func.new_block()
+	ok_blk := self.func.new_block()
+	bex := self.func.push_extra(fail_blk)
+	_e := self.func.push_extra(ok_blk)
+	self.func.terminate(self.cur, MOP_BRIF, oob, bex, span.clone())
+	self.cur = fail_blk
+
+	msg_idx := self.func.add_string("fixed-size C array index out of bounds")
+	msg := self.func.emit(self.cur, MOP_SCONST, TY_STRING, msg_idx, 0, span.clone())
+	pex := self.func.push_extra(1)
+	_pa := self.func.push_extra(msg)
+	_pc := self.func.emit(self.cur, MOP_CALL, TY_VOID, self.panic_fn, pex, span.clone())
+	self.func.terminate(self.cur, MOP_JMP, ok_blk, 0, span)
+	self.cur = ok_blk
 }
 
 fn c_elem_size(hir HirModule, ty UInt32) Int {
@@ -4006,6 +4070,21 @@ fn var LowerFn.emit_list_set_node(hir HirModule, node UInt32, move span Span) Vo
 	iv := self.lower_expr(hir, hir.extra[ex])
 	vv := self.lower_expr(hir, hir.extra[ex + 1])
 	lty := hir.ty(hir.lhs(node))
+
+	if is_hir_c_array(hir, lty) {
+		st := hir.structs[(lty - MIR_TY_STRUCT_BASE).to_int()]
+		self.c_array_bounds_check(iv, st.c_array_len.to_int(), span.clone())
+
+		arr := self.func.emit(self.cur, MOP_PTR_LOAD, lty, pv, 0, span.clone())
+		slot := self.c_zeroed_slot(hir, lty, span.clone())
+		_s0 := self.func.emit(self.cur, MOP_C_STORE, TY_VOID, slot, arr, span.clone())
+		eptr := self.c_array_elem_addr(hir, slot, iv, st.c_array_elem, span.clone())
+		_s1 := self.func.emit(self.cur, MOP_C_STORE, TY_VOID, eptr, vv, span.clone())
+		updated := self.func.emit(self.cur, MOP_C_LOAD, lty, slot, 0, span.clone())
+		_s2 := self.func.emit(self.cur, MOP_PTR_STORE, TY_VOID, pv, updated, span)
+		return
+	}
+
 	ety := if lty >= MIR_TY_LIST_BASE and lty < MIR_TY_MAP_BASE {
 		hir.list_elems[(lty - MIR_TY_LIST_BASE).to_int()]
 	} else {
@@ -4739,6 +4818,11 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_LIST_NEW {
+		if is_hir_c_array(hir, ty) {
+			slot := self.c_zeroed_slot(hir, ty, span.clone())
+			return self.func.emit(self.cur, MOP_C_LOAD, ty, slot, 0, span)
+		}
+
 		// `List[T](reserve: n)` starts with room for `n` items; no hint reserves nothing.
 		hint := hir.lhs(node)
 		if hint == HIR_NONE {
@@ -4758,6 +4842,37 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_LIST_LIT {
+		if is_hir_c_array(hir, ty) {
+			st := hir.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
+			ex := hir.lhs(node).to_int()
+			cnt := hir.extra[ex].to_int()
+			slot := self.c_zeroed_slot(hir, ty, span.clone())
+			stride := c_elem_size(hir, st.c_array_elem)
+
+			for i in 0..cnt {
+				ev := self.lower_expr(hir, hir.extra[ex + 1 + i])
+				off := self.c_int(i * stride, span.clone())
+				addr := self.func.emit(
+					self.cur,
+					MOP_WRAP_ADD,
+					TY_INT,
+					slot,
+					off,
+					span.clone(),
+				)
+				_st := self.func.emit(
+					self.cur,
+					MOP_C_STORE,
+					TY_VOID,
+					addr,
+					ev,
+					span.clone(),
+				)
+			}
+
+			return self.func.emit(self.cur, MOP_C_LOAD, ty, slot, 0, span)
+		}
+
 		ex := hir.lhs(node).to_int()
 		cnt := hir.extra[ex].to_int()
 		tmp := self.func.add_local(ty)
@@ -4799,6 +4914,27 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 	}
 
 	if tag == HK_LIST_GET {
+		arr_ty := hir.ty(hir.lhs(node))
+
+		if is_hir_c_array(hir, arr_ty) {
+			st := hir.structs[(arr_ty - MIR_TY_STRUCT_BASE).to_int()]
+			lv := self.lower_expr(hir, hir.lhs(node))
+			iv := self.lower_expr(hir, hir.rhs(node))
+			self.c_array_bounds_check(iv, st.c_array_len.to_int(), span.clone())
+
+			slot := self.c_zeroed_slot(hir, arr_ty, span.clone())
+			_s0 := self.func.emit(
+				self.cur,
+				MOP_C_STORE,
+				TY_VOID,
+				slot,
+				lv,
+				span.clone(),
+			)
+			eptr := self.c_array_elem_addr(hir, slot, iv, st.c_array_elem, span.clone())
+			return self.func.emit(self.cur, MOP_C_LOAD, ty, eptr, 0, span)
+		}
+
 		var lv = self.const_list_view(hir, hir.lhs(node), span.clone())
 		if lv == MIR_NONE {
 			lv = self.lower_expr(hir, hir.lhs(node))

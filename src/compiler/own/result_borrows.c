@@ -433,6 +433,9 @@ static bool mentions(const MsTypeRef *t, MsName name) {
     }
     return mentions(t->result, name);
   }
+  if (t->kind == MS_TYPE_ARRAY) {
+    return mentions(t->result, name);
+  }
   for (uint32_t index = 0; index < t->args.len; index++) {
     if (mentions(t->args.ptr[index], name)) {
       return true;
