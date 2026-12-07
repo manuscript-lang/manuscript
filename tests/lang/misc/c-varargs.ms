@@ -7,17 +7,12 @@ import (
 	expect_true from "@std/test/test.ms",
 )
 
-extern fn c_snprintf(
-	buf Ptr[CChar],
-	size CSize,
-	fmt ConstPtr[CChar],
-	...,
-) CInt from "snprintf"
+extern fn snprintf(buf Ptr[CChar], size CSize, fmt ConstPtr[CChar], ...) CInt
 
 fn format_int(fmt String, value CInt) String! {
 	mem := c_memory[CChar](64)?
 	pattern := c_str(fmt)?
-	written := c_snprintf(mem.pointer(), 64, pattern.pointer(), value)
+	written := snprintf(mem.pointer(), 64, pattern.pointer(), value)
 	return ok(mem.to_bytes().decode_utf8_range(0, written.to_int()) or "")
 }
 
@@ -32,7 +27,7 @@ test "variadic call passes literals, longs, strings, doubles, and many arguments
 	wide CLong := -9
 	half Float64 := 2.5
 	last CInt := 5
-	written := c_snprintf(
+	written := snprintf(
 		mem.pointer(),
 		128,
 		pattern.pointer(),
@@ -58,10 +53,10 @@ test "variadic call passes literals, longs, strings, doubles, and many arguments
 test "variadic call with a literal double and no extra arguments" {
 	mem := c_memory[CChar](32)?
 	pattern := c_str("%.1f|")?
-	written := c_snprintf(mem.pointer(), 32, pattern.pointer(), 1.5)
+	written := snprintf(mem.pointer(), 32, pattern.pointer(), 1.5)
 	expect_true(mem.to_bytes().decode_utf8_range(0, written.to_int()) == "1.5|")?
 
 	plain := c_str("plain")?
-	none := c_snprintf(mem.pointer(), 32, plain.pointer())
+	none := snprintf(mem.pointer(), 32, plain.pointer())
 	expect_true(none == 5)?
 }

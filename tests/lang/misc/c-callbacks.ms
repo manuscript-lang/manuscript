@@ -5,21 +5,16 @@
 import (
 	CChar, CFn, CInt, CShort, CSize, ConstPtr, Ptr, c_fn, c_memory from "@std/c.ms",
 	expect_true from "@std/test/test.ms",
+
+	qsort as qsort_short from "./support/c_qsort_short.ms",
 )
 
-extern fn c_qsort(
+extern fn qsort(
 	base Ptr[CInt],
 	count,
 	width CSize,
 	compare CFn[fn(ConstPtr[CInt], ConstPtr[CInt]) CInt],
-) Void from "qsort"
-
-extern fn c_qsort_short(
-	base Ptr[CShort],
-	count,
-	width CSize,
-	compare CFn[fn(ConstPtr[CShort], ConstPtr[CShort]) CInt],
-) Void from "qsort"
+) Void
 
 fn ascending(a, b ConstPtr[CInt]) CInt {
 	left := a.read()
@@ -38,7 +33,7 @@ fn sorted(
 ) List[CInt]! {
 	var mem = c_memory[CInt](values.length())?
 	for i in 0..values.length() { mem.set(i, values[i]) }
-	c_qsort(mem.pointer(), values.length().to_uint64() or 0, 4, compare)
+	qsort(mem.pointer(), values.length().to_uint64() or 0, 4, compare)
 
 	var out = List[CInt]()
 	for i in 0..values.length() { out.append(mem.get(i)) }
@@ -96,7 +91,7 @@ test "C sorts 16-bit values through a callback" {
 	mem.set(1, -2)
 	mem.set(2, 7)
 	mem.set(3, -300)
-	c_qsort_short(mem.pointer(), 4, 2, c_fn(ascending_short))
+	qsort_short(mem.pointer(), 4, 2, c_fn(ascending_short))
 	expect_true(mem.get(0) == -300 and mem.get(3) == 300)?
 }
 

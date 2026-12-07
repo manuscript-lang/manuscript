@@ -42,7 +42,7 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "extern fn bad_sym names a runtime-internal symbol; msrt_ and msstd_ natives are reserved for bundled standard modules, so call the standard library instead",
+        "message": "extern fn msrt_panic names a runtime-internal symbol; msrt_ and msstd_ natives are reserved for bundled standard modules, so call the standard library instead",
         "position": {
           "file": "c-stage4a-checks.ms",
           "line": 13,
@@ -58,7 +58,7 @@
           "file": "c-stage4a-checks.ms",
           "line": 15,
           "column": 1,
-          "offset": 281
+          "offset": 266
         }
       },
       {
@@ -69,7 +69,7 @@
           "file": "c-stage4a-checks.ms",
           "line": 23,
           "column": 11,
-          "offset": 379
+          "offset": 364
         }
       },
       {
@@ -80,14 +80,14 @@
           "file": "c-stage4a-checks.ms",
           "line": 24,
           "column": 16,
-          "offset": 408
+          "offset": 393
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/c-stage4a-checks.ms:7:22: type: extern result CErrno[Void] cannot wrap Void; wrap the C return value type instead\n   |\n 7 | extern fn bad_void() CErrno[Void]\n   |                      ^\n<DIR>/c-stage4a-checks.ms:9:21: type: extern result has non-null pointer type Ptr[Int32]; C may return null, so write Ptr[Int32]?\n   |\n 9 | extern fn bad_ptr() CErrno[Ptr[CInt]]\n   |                     ^\n<DIR>/c-stage4a-checks.ms:11:21: type: extern result CErrno[String] wraps non-C type String; CErrno and CLastError wrap sized numbers, Int, Float, Bool, nullable Ptr/ConstPtr, or C structs\n    |\n 11 | extern fn bad_str() CErrno[String]\n    |                     ^\n<DIR>/c-stage4a-checks.ms:13:1: type: extern fn bad_sym names a runtime-internal symbol; msrt_ and msstd_ natives are reserved for bundled standard modules, so call the standard library instead\n    |\n 13 | extern fn bad_sym() CInt from \"msrt_panic\"\n    | ^\n<DIR>/c-stage4a-checks.ms:15:1: type: extern union EmptyU must have at least one field\n    |\n 15 | extern union EmptyU { }\n    | ^\n<DIR>/c-stage4a-checks.ms:23:11: type: extern union NumU constructor takes at most one field; pass 0 arguments or one named field\n    |\n 23 |     _x := NumU(a: 1, b: 2)\n    |           ^\n<DIR>/c-stage4a-checks.ms:24:16: type: extern union NumU constructor requires a named field, e.g. NumU(field: value)\n    |\n 24 |     _y := NumU(1)\n    |                ^\n7 errors; fix them and re-run\n"
+      "stderr": "<DIR>/c-stage4a-checks.ms:7:22: type: extern result CErrno[Void] cannot wrap Void; wrap the C return value type instead\n   |\n 7 | extern fn bad_void() CErrno[Void]\n   |                      ^\n<DIR>/c-stage4a-checks.ms:9:21: type: extern result has non-null pointer type Ptr[Int32]; C may return null, so write Ptr[Int32]?\n   |\n 9 | extern fn bad_ptr() CErrno[Ptr[CInt]]\n   |                     ^\n<DIR>/c-stage4a-checks.ms:11:21: type: extern result CErrno[String] wraps non-C type String; CErrno and CLastError wrap sized numbers, Int, Float, Bool, nullable Ptr/ConstPtr, or C structs\n    |\n 11 | extern fn bad_str() CErrno[String]\n    |                     ^\n<DIR>/c-stage4a-checks.ms:13:1: type: extern fn msrt_panic names a runtime-internal symbol; msrt_ and msstd_ natives are reserved for bundled standard modules, so call the standard library instead\n    |\n 13 | extern fn msrt_panic() CInt\n    | ^\n<DIR>/c-stage4a-checks.ms:15:1: type: extern union EmptyU must have at least one field\n    |\n 15 | extern union EmptyU { }\n    | ^\n<DIR>/c-stage4a-checks.ms:23:11: type: extern union NumU constructor takes at most one field; pass 0 arguments or one named field\n    |\n 23 |     _x := NumU(a: 1, b: 2)\n    |           ^\n<DIR>/c-stage4a-checks.ms:24:16: type: extern union NumU constructor requires a named field, e.g. NumU(field: value)\n    |\n 24 |     _y := NumU(1)\n    |                ^\n7 errors; fix them and re-run\n"
     }
   }
 }

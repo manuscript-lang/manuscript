@@ -4,6 +4,35 @@ import (
 	panic from "@std/core.ms",
 	random_bytes from "@std/random.ms",
 
+	acos as libm_acos,
+	acosh as libm_acosh,
+	asin as libm_asin,
+	asinh as libm_asinh,
+	atan as libm_atan,
+	atan2 as libm_atan2,
+	atanh as libm_atanh,
+	cbrt as libm_cbrt,
+	copysign as libm_copysign,
+	cos as libm_cos,
+	cosh as libm_cosh,
+	exp as libm_exp,
+	exp2 as libm_exp2,
+	expm1 as libm_expm1,
+	fma as libm_fma,
+	fmod as libm_fmod,
+	hypot as libm_hypot,
+	log as libm_log,
+	log10 as libm_log10,
+	log1p as libm_log1p,
+	log2 as libm_log2,
+	nextafter as libm_nextafter,
+	pow as libm_pow,
+	remainder as libm_remainder,
+	rint as libm_rint,
+	sin as libm_sin,
+	sinh as libm_sinh,
+	tan as libm_tan,
+	tanh as libm_tanh from "@std/internal/libm.ms",
 	msrt_bits_bit_and,
 	msrt_bits_bit_or,
 	msrt_bits_bit_xor,
@@ -46,50 +75,21 @@ import (
 	msstd_bigint_to_float,
 	msstd_bigint_to_int,
 	msstd_bigint_to_string_radix,
-	msstd_math_acos,
-	msstd_math_acosh,
 	msstd_math_add_with_carry,
-	msstd_math_asin,
-	msstd_math_asinh,
-	msstd_math_atan,
-	msstd_math_atan2,
-	msstd_math_atanh,
-	msstd_math_cbrt,
 	msstd_math_ceil,
-	msstd_math_copy_sign,
-	msstd_math_cos,
-	msstd_math_cosh,
 	msstd_math_divide_wide,
-	msstd_math_exp,
-	msstd_math_exp2,
-	msstd_math_expm1,
 	msstd_math_floor,
-	msstd_math_fma,
 	msstd_math_frexp,
-	msstd_math_hypot,
-	msstd_math_ieee_remainder,
 	msstd_math_is_integer,
 	msstd_math_is_safe_integer,
 	msstd_math_ldexp,
-	msstd_math_log,
-	msstd_math_log10,
-	msstd_math_log1p,
-	msstd_math_log2,
 	msstd_math_modf,
 	msstd_math_multiply_wide,
-	msstd_math_next_after,
-	msstd_math_pow,
-	msstd_math_remainder,
 	msstd_math_remainder_wide,
 	msstd_math_round,
-	msstd_math_round_to_even,
 	msstd_math_sign_bit,
-	msstd_math_sin,
-	msstd_math_sinh,
 	msstd_math_sqrt,
 	msstd_math_subtract_with_borrow,
-	msstd_math_tan,
-	msstd_math_tanh,
 	msstd_math_truncate from "@std/internal/math.ms",
 )
 
@@ -103,24 +103,24 @@ for complex numbers `@std/math/complex.ms`, and for summary statistics `@std/mat
 
 // Returns the inverse cosine in radians.
 export fn acos(value Float) Float {
-	return msstd_math_acos(value)
+	return libm_acos(value)
 }
 
 // Returns the inverse sine in radians.
 export fn asin(value Float) Float {
-	return msstd_math_asin(value)
+	return libm_asin(value)
 }
 
 // Returns the inverse tangent in radians.
 export fn atan(value Float) Float {
-	return msstd_math_atan(value)
+	return libm_atan(value)
 }
 
 // Returns the angle in radians from the positive x axis to the point `(x, y)`, in -pi
 // through pi. The signs of both arguments pick the quadrant, which is why `y` comes
 // first.
 export fn atan2(y, x Float) Float {
-	return msstd_math_atan2(y, x)
+	return libm_atan2(y, x)
 }
 
 // Rounds upward to the nearest whole number.
@@ -130,12 +130,12 @@ export fn ceil(value Float) Float {
 
 // Returns the cosine of an angle in radians.
 export fn cos(value Float) Float {
-	return msstd_math_cos(value)
+	return libm_cos(value)
 }
 
 // Returns the hyperbolic cosine.
 export fn cosh(value Float) Float {
-	return msstd_math_cosh(value)
+	return libm_cosh(value)
 }
 
 // Euler's number, the base of natural logarithms.
@@ -143,23 +143,23 @@ export e Float := 2.718281828459045
 
 // Returns e raised to `value`.
 export fn exp(value Float) Float {
-	return msstd_math_exp(value)
+	return libm_exp(value)
 }
 
 // Returns 2 raised to `value`; infinities and NaN follow IEEE floating-point rules.
 export fn exp2(value Float) Float {
-	return msstd_math_exp2(value)
+	return libm_exp2(value)
 }
 
 // Rounds to the nearest integer, choosing the even integer at a tie; preserves signed
 // zero, infinities, and NaN.
 export fn round_to_even(value Float) Float {
-	return msstd_math_round_to_even(value)
+	return libm_rint(value)
 }
 
 // Returns `value`'s magnitude with `sign`'s sign bit, including signed zero and NaN.
 export fn copy_sign(value, sign Float) Float {
-	return msstd_math_copy_sign(value, sign)
+	return libm_copysign(value, sign)
 }
 
 // Reports the sign bit, including for negative zero and negative NaN.
@@ -171,13 +171,13 @@ export fn sign_bit(value Float) Bool {
 // subnormals, zero, and infinity exactly. Equal operands return `toward`, including its
 // zero sign; either NaN operand gives NaN.
 export fn next_after(value, toward Float) Float {
-	return msstd_math_next_after(value, toward)
+	return libm_nextafter(value, toward)
 }
 
 // Computes `left * right + addend` with one rounding, avoiding the intermediate
 // product's rounding and overflow.
 export fn fma(left, right, addend Float) Float {
-	return msstd_math_fma(left, right, addend)
+	return libm_fma(left, right, addend)
 }
 
 // A binary decomposition from `frexp`; `frexp(8.0)` has fraction 0.5 and exponent 4.
@@ -224,7 +224,7 @@ The result's magnitude is at most abs(right)/2; a zero result keeps left's sign.
 A zero right, infinite left, or NaN input gives NaN; an infinite right returns finite left unchanged.
 */
 export fn ieee_remainder(left, right Float) Float {
-	return msstd_math_ieee_remainder(left, right)
+	return libm_remainder(left, right)
 }
 
 // Rounds downward to the nearest whole number.
@@ -234,22 +234,22 @@ export fn floor(value Float) Float {
 
 // Returns the length of the hypotenuse for sides `left` and `right`.
 export fn hypot(left, right Float) Float {
-	return msstd_math_hypot(left, right)
+	return libm_hypot(left, right)
 }
 
 // Returns the natural logarithm.
 export fn log(value Float) Float {
-	return msstd_math_log(value)
+	return libm_log(value)
 }
 
 // Returns the base-10 logarithm.
 export fn log10(value Float) Float {
-	return msstd_math_log10(value)
+	return libm_log10(value)
 }
 
 // Returns the base-2 logarithm.
 export fn log2(value Float) Float {
-	return msstd_math_log2(value)
+	return libm_log2(value)
 }
 
 // Returns the greater of two values, or `left` when they compare equal. Float orders
@@ -271,7 +271,7 @@ export pi Float := 3.141592653589793
 
 // Returns `base` raised to `exponent`.
 export fn pow(base, exponent Float) Float {
-	return msstd_math_pow(base, exponent)
+	return libm_pow(base, exponent)
 }
 
 // Returns `base` raised to a nonnegative integer `exponent`, or null when the exponent
@@ -396,7 +396,7 @@ export fn isqrt(value Int) Int? {
 // Int `%` (C `fmod`), not the IEEE round-to-nearest remainder: `remainder(5.0, 3.0)` is
 // 2.0. A zero `right` or infinite `left` gives NaN; an infinite `right` returns `left`.
 export fn remainder(left, right Float) Float {
-	return msstd_math_remainder(left, right)
+	return libm_fmod(left, right)
 }
 
 // Rounds to the nearest whole number, with ties toward positive infinity.
@@ -406,12 +406,12 @@ export fn round(value Float) Float {
 
 // Returns the sine of an angle in radians.
 export fn sin(value Float) Float {
-	return msstd_math_sin(value)
+	return libm_sin(value)
 }
 
 // Returns the hyperbolic sine.
 export fn sinh(value Float) Float {
-	return msstd_math_sinh(value)
+	return libm_sinh(value)
 }
 
 // Returns the non-negative square root.
@@ -421,12 +421,12 @@ export fn sqrt(value Float) Float {
 
 // Returns the tangent of an angle in radians.
 export fn tan(value Float) Float {
-	return msstd_math_tan(value)
+	return libm_tan(value)
 }
 
 // Returns the hyperbolic tangent.
 export fn tanh(value Float) Float {
-	return msstd_math_tanh(value)
+	return libm_tanh(value)
 }
 
 // Truncates a value toward zero.
@@ -436,32 +436,32 @@ export fn truncate(value Float) Float {
 
 // Returns the inverse hyperbolic cosine; values below 1.0 give NaN.
 export fn acosh(value Float) Float {
-	return msstd_math_acosh(value)
+	return libm_acosh(value)
 }
 
 // Returns the inverse hyperbolic sine.
 export fn asinh(value Float) Float {
-	return msstd_math_asinh(value)
+	return libm_asinh(value)
 }
 
 // Returns the inverse hyperbolic tangent; magnitudes above 1.0 give NaN.
 export fn atanh(value Float) Float {
-	return msstd_math_atanh(value)
+	return libm_atanh(value)
 }
 
 // Returns the real cube root, which is defined for negative values.
 export fn cbrt(value Float) Float {
-	return msstd_math_cbrt(value)
+	return libm_cbrt(value)
 }
 
 // Returns e raised to `value` minus one, accurate for values near zero.
 export fn expm1(value Float) Float {
-	return msstd_math_expm1(value)
+	return libm_expm1(value)
 }
 
 // Returns the natural logarithm of one plus `value`, accurate for values near zero.
 export fn log1p(value Float) Float {
-	return msstd_math_log1p(value)
+	return libm_log1p(value)
 }
 
 // Reports whether the value is finite and has no fractional part.
