@@ -1,7 +1,7 @@
 # Assembles the distribution archive for this host: `ms`, the runtime archives, the startup files and the pinned
 # LLVM tools it links programs with, in the layout src/cli/install_layout.h describes.
 #   -DMS_EXE=<ms> -DFILES=<startup-files dir> -DLIST=<generated/ms_runtime_list.cmake> -DSOURCE_DIR=<repo>
-#   -DMS_LLVM_SHIM=<archive> -DMS_CRANELIFT_SHIM=<archive> (the C shims ms1 links) -DBINARY_DIR=<build dir> -DOS=<Linux|Darwin|Windows> -DARCH=<processor> -DOUT=<directory for the archive>
+#   -DBINARY_DIR=<build dir> -DOS=<Linux|Darwin|Windows> -DARCH=<processor> -DOUT=<directory for the archive>
 # Writes <OUT>/manuscript-<version>-<os>-<arch>.tar.gz (.zip on Windows) and its .sha256. The tools are downloaded once into <BINARY_DIR>/llvm-bundle
 # and checked against the digests in cmake/toolchain/lld.lock.
 cmake_minimum_required(VERSION 3.25)
@@ -104,17 +104,6 @@ file(COPY "${cl_lib}" DESTINATION "${cl_dest}")
 
 file(COPY "${SOURCE_DIR}/LICENSE" DESTINATION "${stage}")
 file(COPY "${SOURCE_DIR}/examples/hello" DESTINATION "${stage}/examples")
-
-# The self-hosted compiler, built by the packaged `ms` so the archive carries both: `bin/ms` (C) stays the default until
-# `ms1` passes everything, and `ms1` finds the runtime, LLVM, Cranelift and lld under `lib/ms` beside it.
-#   -DMS_LLVM_SHIM=<libms_llvm_shim.a> -DMS_CRANELIFT_SHIM=<libms_cranelift_shim.a>
-execute_process(
-  COMMAND "${stage}/bin/ms${suffix}" build compiler/cli/ms.toml -o "${stage}/bin/ms1${suffix}" --build-type Release
-    --link "${MS_LLVM_SHIM}" --link "${MS_CRANELIFT_SHIM}"
-  WORKING_DIRECTORY "${SOURCE_DIR}" RESULT_VARIABLE ms1_status)
-if(NOT ms1_status EQUAL 0)
-  message(FATAL_ERROR "cannot build ms1 with the packaged ms")
-endif()
 
 file(MAKE_DIRECTORY "${OUT}")
 if(os STREQUAL "windows")

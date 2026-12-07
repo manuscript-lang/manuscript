@@ -2,7 +2,7 @@
 
 * Status: **Approved** (2026-12-03, Chinmay; revision 3). Revision 1 chose runtime flags and scope stacks; revision 2 ran the dataflow over MIR. The plan (`self-hosting.md`, item 2) puts ownership and drops on one HIR control-flow graph (CFG) with explicit place operations, shared with `compiler/own`; this revision does that.
 * Authors: Claude, Antigravity
-* Implementation: in progress (replacing dead `compiler/mir/src/drops.ms`).
+* Implementation: in progress (replacing dead `tools/ms1/mir/src/drops.ms`).
 * Supersedes / Extracted from: stage 2 of `self-hosting.md` (`leak_check` gate)
 
 ## Summary

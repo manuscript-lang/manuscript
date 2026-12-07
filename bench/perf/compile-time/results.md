@@ -4,13 +4,13 @@ Script: `ms run bench/perf/tools/compile_time_incremental.ms` (generated project
 
 ## 2026-12-06, Stage 4b-2c (header-only `.msmod` v3 loading & parallel AST hydration on `.mslink` misses)
 
-2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `aebce48d`, self-hosted `ms1` (Release binary). Measured on 164k-line `compiler/cli/ms.toml` (325 modules, 298 Debug CGUs; 5 alternating warm-`.mslink` runs) and 100-/300-file synthetic projects:
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `aebce48d`, self-hosted `ms1` (Release binary). Measured on 164k-line `tools/ms1/cli/ms.toml` (325 modules, 298 Debug CGUs; 5 alternating warm-`.mslink` runs) and 100-/300-file synthetic projects:
 
 | Workload & mode | Scenario | `load` / `link-cache` (`MS_BUILD_TIMES=1`) | Notes |
 | --- | --- | --- | --- |
-| `compiler/cli/ms.toml` (164k lines, 325 modules) Debug | Before (Stage 4b-2b, full AST decode on warm `.mslink`, 5-run median) | `load` `311.4 ms` (`264.3, 294.1, 311.4, 359.9, 365.5`), pre-link `376.7 ms` | 2 vCPUs |
-| `compiler/cli/ms.toml` Debug | After (Stage 4b-2c, header-only `.msmod` v3, 5-run median) | **`load` `201.1 ms`** (`197.5, 200.1, 201.1, 211.0, 227.4`), pre-link **`260.3 ms`** | **35.4% faster `load`** (-110.3 ms), **30.9% faster pre-link** (-116.4 ms) |
-| `compiler/cli/ms.toml` Debug | 1-file body edit (`clean_command.ms`) | `load` `197.2 ms` + `hydrate` **`50.9 ms`** = **`248.1 ms`** (`obj 296/2`, `object 871 ms`) | Even on `.mslink` miss, `load + hydrate` beats prior `load` by 63 ms |
+| `tools/ms1/cli/ms.toml` (164k lines, 325 modules) Debug | Before (Stage 4b-2b, full AST decode on warm `.mslink`, 5-run median) | `load` `311.4 ms` (`264.3, 294.1, 311.4, 359.9, 365.5`), pre-link `376.7 ms` | 2 vCPUs |
+| `tools/ms1/cli/ms.toml` Debug | After (Stage 4b-2c, header-only `.msmod` v3, 5-run median) | **`load` `201.1 ms`** (`197.5, 200.1, 201.1, 211.0, 227.4`), pre-link **`260.3 ms`** | **35.4% faster `load`** (-110.3 ms), **30.9% faster pre-link** (-116.4 ms) |
+| `tools/ms1/cli/ms.toml` Debug | 1-file body edit (`clean_command.ms`) | `load` `197.2 ms` + `hydrate` **`50.9 ms`** = **`248.1 ms`** (`obj 296/2`, `object 871 ms`) | Even on `.mslink` miss, `load + hydrate` beats prior `load` by 63 ms |
 | 100-file project Release / Debug | Warm `.mslink` | `load` **`14.6–22.5 ms`** (`link-cache 17.5–24.9 ms`, total ~0.13–0.17 s) | `hydrate 1.0 ms` on miss; `MS_CACHE=verify` passed Release & Debug |
 | 300-file project Release / Debug | Warm `.mslink` | `load` **`50.7–58.5 ms`** (`link-cache 61.0–66.5 ms`) | `hydrate 6.2 ms` on miss; `MS_CACHE=verify` passed Release & Debug |
 
@@ -18,31 +18,31 @@ Prefixing `.msmod` v3 with a compact graph header (`has_diags`, verbatim `import
 
 ## 2026-12-06, Stage 4b-2b (parallel `compiler/own`, lazy `parking_funcs`, and frozen closure facts)
 
-2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `33f0b60d`, self-hosted `ms1` (Release binary). Measured on the 164k-line self-hosted compiler (`compiler/cli/ms.toml`, 277 user / 334 total modules, 5 alternating warm-`.msmod` runs):
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `33f0b60d`, self-hosted `ms1` (Release binary). Measured on the 164k-line self-hosted compiler (`tools/ms1/cli/ms.toml`, 277 user / 334 total modules, 5 alternating warm-`.msmod` runs):
 
 | Workload & mode | Scenario | `own` phase (`MS_BUILD_TIMES=1`, 5-run median) | Notes |
 | --- | --- | --- | --- |
-| `compiler/cli/ms.toml` (164k lines, 334 modules) `ms1 check --only types` | Before (Stage 4b-2a, sequential `own`) | `1,415.0 ms` (`1394.7, 1395.6, 1415.0, 1419.5, 1474.0`) | 2 vCPUs |
-| `compiler/cli/ms.toml` `ms1 check --only types` | After (Stage 4b-2b, parallel `own` + lazy `parking_funcs` + frozen `cf`) | **`1,136.4 ms`** (`1107.5, 1108.4, 1136.4, 1201.5, 1224.1`) | **19.7% faster** on 2 vCPUs; scales up to 8 workers |
+| `tools/ms1/cli/ms.toml` (164k lines, 334 modules) `ms1 check --only types` | Before (Stage 4b-2a, sequential `own`) | `1,415.0 ms` (`1394.7, 1395.6, 1415.0, 1419.5, 1474.0`) | 2 vCPUs |
+| `tools/ms1/cli/ms.toml` `ms1 check --only types` | After (Stage 4b-2b, parallel `own` + lazy `parking_funcs` + frozen `cf`) | **`1,136.4 ms`** (`1107.5, 1108.4, 1136.4, 1201.5, 1224.1`) | **19.7% faster** on 2 vCPUs; scales up to 8 workers |
 
 Precomputing closure capture facts (`cf.mutates`, `cf.calls_env`, `cf.changes`) to fixpoint before the function loop removes redundant per-function `captures_changed`/`capture_changes`/`captures_called` work in `check_moves` and makes `check_func_ownership` read-only on shared state, allowing deterministic strided parallel batching across `min(available_parallelism, 8)` workers (batch 0 in place on the calling thread, `workers - 1` `Promise` workers, exact `0..n_funcs` reassembly). Replacing `parking_funcs`'s full-HIR `holders` scan with lazy `root_at` lookups and a pre-filtered call-edge list eliminates ~85% of binary searches and full-HIR fixpoint scans. Verified with `own_parallel_test.ms` (64+ functions, 4 workers, move/borrow/generic-abstract/closure diagnostics + `FnOwnFacts` parity) and `MS_CACHE=verify` on 100-file Release & Debug builds.
 
 ## 2026-12-06, Stage 4b-2a (`compiler/opt` in-place parallel pass, O(N) deferred inlining, fast opcode bailouts, zero-alloc operand walks)
 
-2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `b60647aa`, self-hosted `ms1` (Release binary). Measured on the 164k-line self-hosted compiler (`compiler/cli/ms.toml`, 325 total modules, 283 Release / 298 Debug CGUs) and the 100-file Release/Debug synthetic project:
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `b60647aa`, self-hosted `ms1` (Release binary). Measured on the 164k-line self-hosted compiler (`tools/ms1/cli/ms.toml`, 325 total modules, 283 Release / 298 Debug CGUs) and the 100-file Release/Debug synthetic project:
 
 | Workload & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses |
 | --- | --- | --- | --- |
-| `compiler/cli/ms.toml` (164k lines, 325 modules) Release | Cold | 293.0 s (`load` 166 ms, `check` 936 ms, `own` 1,039 ms, `lower` 343 ms, **`opt` 2,010 ms**, `verify` 145 ms, **`codegen` 5,396 ms**, `object` 285.0 s, `link` 246 ms) | `mod 325/0`, `obj 0/283` |
-| `compiler/cli/ms.toml` Release | Warm `.mslink` | **0.48 s** (`load` 210 ms, `link-cache` 32 ms, `link` 236 ms) | `mod 325/0`, `link cache: hit (283 objs)` |
-| `compiler/cli/ms.toml` Release | 1-file body edit (`clean_command.ms`) | **16.3 s** (`load` 197 ms, `frontend` 2,146 ms, `lower` 341 ms, **`opt` 1,920 ms**, `codegen` 3,344 ms, `object` 10.64 s, `link` 240 ms) | `mod 324/1`, `obj 280/3` |
-| `compiler/cli/ms.toml` Debug | Cold | 14.7 s (`load` 437 ms, `check` 936 ms, `own` 1,027 ms, `lower` 350 ms, `opt` 50 ms, `codegen` 769 ms, `object` 11.18 s, `link` 298 ms) | `mod 0/325`, `obj 0/298` |
-| `compiler/cli/ms.toml` Debug | Warm `.mslink` | **0.50 s** (`load` 207 ms, `link-cache` 32 ms, `link` 261 ms) | `mod 325/0`, `link cache: hit (298 objs)` |
-| `compiler/cli/ms.toml` Debug | 1-file body edit (`clean_command.ms`) | **3.88 s** (`frontend` 2,240 ms, `codegen` 773 ms, `object` 564 ms, `link` 300 ms) | `mod 324/1`, `obj 296/2` |
+| `tools/ms1/cli/ms.toml` (164k lines, 325 modules) Release | Cold | 293.0 s (`load` 166 ms, `check` 936 ms, `own` 1,039 ms, `lower` 343 ms, **`opt` 2,010 ms**, `verify` 145 ms, **`codegen` 5,396 ms**, `object` 285.0 s, `link` 246 ms) | `mod 325/0`, `obj 0/283` |
+| `tools/ms1/cli/ms.toml` Release | Warm `.mslink` | **0.48 s** (`load` 210 ms, `link-cache` 32 ms, `link` 236 ms) | `mod 325/0`, `link cache: hit (283 objs)` |
+| `tools/ms1/cli/ms.toml` Release | 1-file body edit (`clean_command.ms`) | **16.3 s** (`load` 197 ms, `frontend` 2,146 ms, `lower` 341 ms, **`opt` 1,920 ms**, `codegen` 3,344 ms, `object` 10.64 s, `link` 240 ms) | `mod 324/1`, `obj 280/3` |
+| `tools/ms1/cli/ms.toml` Debug | Cold | 14.7 s (`load` 437 ms, `check` 936 ms, `own` 1,027 ms, `lower` 350 ms, `opt` 50 ms, `codegen` 769 ms, `object` 11.18 s, `link` 298 ms) | `mod 0/325`, `obj 0/298` |
+| `tools/ms1/cli/ms.toml` Debug | Warm `.mslink` | **0.50 s** (`load` 207 ms, `link-cache` 32 ms, `link` 261 ms) | `mod 325/0`, `link cache: hit (298 objs)` |
+| `tools/ms1/cli/ms.toml` Debug | 1-file body edit (`clean_command.ms`) | **3.88 s** (`frontend` 2,240 ms, `codegen` 773 ms, `object` 564 ms, `link` 300 ms) | `mod 324/1`, `obj 296/2` |
 | 100-file project Release | Cold | 1.14 s (`load` 25 ms, `frontend` 46 ms, `lower` 3.3 ms, **`opt` 10.1 ms**, `codegen` 44 ms, `object` 969 ms, `link` 80 ms) | `mod 0/100`, `obj 0/79`; `MS_CACHE=verify` passed |
 | 100-file project Debug | Cold | 0.34 s (`load` 19 ms, `frontend` 38 ms, `codegen` 7.3 ms, `object` 219 ms, `link` 79 ms) | `mod 100/0`, `obj 0/109`; `MS_CACHE=verify` passed |
 
-Compared to the Stage 4a `compiler/cli/ms.toml` baseline on the same VM (`opt` 2,634 ms, `codegen` 6,328 ms) — even after upstream fixpoint range analysis landed in the meantime — `optimize_mir_in_place` (zero `MirModule` clones, batch 0 in place on the calling thread, early `prune_dead_funcs`), O(N) deferred inlining substitution with cached `live_insts`, fast opcode presence bailouts in `strjoin`/`strgrow`/`splitview`/`fuse`/`range`, single-pass `range` when `loop_caps` is empty, and zero-allocation `mark_inst_operands`/`count_inst_uses` cut `ms1` Release `opt` by **24–27%** (`2,634 ms -> 1,920–2,010 ms`, >11× faster than C `ms`'s `22.4 s` on the same compiler). Combined with Stage 4a/4b-1 caching, a 1-file body edit on the 164k-line compiler runs in **3.88 s Debug** and **16.3 s Release** (`280/283` `.o` hits, 18× faster than cold), and zero-edit warm `.mslink` builds complete in **0.48 s Release / 0.50 s Debug**.
+Compared to the Stage 4a `tools/ms1/cli/ms.toml` baseline on the same VM (`opt` 2,634 ms, `codegen` 6,328 ms) — even after upstream fixpoint range analysis landed in the meantime — `optimize_mir_in_place` (zero `MirModule` clones, batch 0 in place on the calling thread, early `prune_dead_funcs`), O(N) deferred inlining substitution with cached `live_insts`, fast opcode presence bailouts in `strjoin`/`strgrow`/`splitview`/`fuse`/`range`, single-pass `range` when `loop_caps` is empty, and zero-allocation `mark_inst_operands`/`count_inst_uses` cut `ms1` Release `opt` by **24–27%** (`2,634 ms -> 1,920–2,010 ms`, >11× faster than C `ms`'s `22.4 s` on the same compiler). Combined with Stage 4a/4b-1 caching, a 1-file body edit on the 164k-line compiler runs in **3.88 s Debug** and **16.3 s Release** (`280/283` `.o` hits, 18× faster than cold), and zero-edit warm `.mslink` builds complete in **0.48 s Release / 0.50 s Debug**.
 
 ## 2026-12-06, Stage 4b-1 (MIR-keyed Release CGU cache + parallel LLVM IR emission in `ms1`)
 
@@ -66,18 +66,18 @@ Probing `.ms-cache/obj/` with canonical MIR keys before emitting LLVM IR skips I
 
 | Workload & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses |
 | --- | --- | --- | --- |
-| `compiler/cli/ms.toml` (~164k lines, 291 user / 339 total modules) Release | Cold (after #8337 + #8340 + #8341) | 336.7 s (`load` 527 ms, `check` 1,014 ms, `own` 1,141 ms, `lower` 381 ms, `opt` 2,634 ms, `verify` 160 ms, `codegen` 6,328 ms, `object` 327.2 s, `link` 266 ms) | `mod 0/339`, `obj 0/297` |
-| `compiler/cli/ms.toml` Release | Warm `.mslink` (Stage 4a, median of 5: 475, 508, **524**, 528, 548 ms) | **0.52 s** (`load` 202 ms, `link-cache` 32 ms, `link` 266 ms) | `mod 339/0`, `link cache: hit (297 objs)` |
+| `tools/ms1/cli/ms.toml` (~164k lines, 291 user / 339 total modules) Release | Cold (after #8337 + #8340 + #8341) | 336.7 s (`load` 527 ms, `check` 1,014 ms, `own` 1,141 ms, `lower` 381 ms, `opt` 2,634 ms, `verify` 160 ms, `codegen` 6,328 ms, `object` 327.2 s, `link` 266 ms) | `mod 0/339`, `obj 0/297` |
+| `tools/ms1/cli/ms.toml` Release | Warm `.mslink` (Stage 4a, median of 5: 475, 508, **524**, 528, 548 ms) | **0.52 s** (`load` 202 ms, `link-cache` 32 ms, `link` 266 ms) | `mod 339/0`, `link cache: hit (297 objs)` |
 | 100-file project (`125` modules) Release | Cold | 1.67 s (`load` 113 ms, `frontend` 253 ms, `codegen` 127 ms, `object` 1,118 ms, `link` 123 ms) | `mod 0/125`, `obj 0/61` |
 | 100-file project Release | Warm `.mslink` (median of 5: 139, 147, **147**, 150, 165 ms) | **0.15 s** (`load` 28 ms, `link-cache` 4 ms, `link` 100 ms) | `mod 125/0`, `link cache: hit (61 objs)` |
 | 100-file project Debug | Cold | 0.64 s (`load` 32 ms, `frontend` 140 ms, `codegen` 32 ms, `object` 349 ms, `link` 89 ms) | `mod 125/0`, `obj 0/113` |
 | 100-file project Debug | Warm `.mslink` (median of 5: 127, 130, **130**, 134, 134 ms) | **0.13 s** (`load` 26 ms, `link-cache` 5 ms, `link` 88 ms) | `mod 125/0`, `link cache: hit (113 objs)` |
 
-Compared to the Stage 2 warm `ms1` Release build on `compiler/cli/ms.toml` (85.2 s) and post-pass-speedup warm Release (12.3 s), `.mslink` cuts zero-edit / branch-switch / CI-cache-hit `ms1` Release builds to **0.52 s** (**23.5×** faster than post-pass-speedup warm, **163×** faster than Stage 2 warm). `MS_CACHE=verify` (both writable and read-only cache directories), 1-file edit invalidation, branch-switch restore hits, cleared-`mod/` hits, deleted-`.o` fallback, and corrupt-`.mslink` recovery all pass.
+Compared to the Stage 2 warm `ms1` Release build on `tools/ms1/cli/ms.toml` (85.2 s) and post-pass-speedup warm Release (12.3 s), `.mslink` cuts zero-edit / branch-switch / CI-cache-hit `ms1` Release builds to **0.52 s** (**23.5×** faster than post-pass-speedup warm, **163×** faster than Stage 2 warm). `MS_CACHE=verify` (both writable and read-only cache directories), 1-file edit invalidation, branch-switch restore hits, cleared-`mod/` hits, deleted-`.o` fallback, and corrupt-`.mslink` recovery all pass.
 
 ## 2026-12-06, Stage 3 (`.msmod` frontend cache + `ms1` build-speed fixes, PRs #8321, #8323, #8325, Stage 3b)
 
-2-core Intel Xeon 2.30 GHz Linux amd64 VM, `compiler/cli/ms.toml` (~164k lines, 286–287 user modules, 309–343 total modules/CGUs):
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, `tools/ms1/cli/ms.toml` (~164k lines, 286–287 user modules, 309–343 total modules/CGUs):
 
 | Compiler & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses & disk size |
 | --- | --- | --- | --- |
@@ -105,7 +105,7 @@ Generated 1,001-file / 122,957-line project (`ms run bench/perf/tools/compile_ti
 | Add a function | 6.28 s | 8.01 s |
 | Edit a shared module | 6.09 s | 7.91 s |
 
-Self-hosted compiler (`compiler/cli/ms.toml`, ~164k lines, 284 modules, 289–311 CGUs; Release C `ms` cache size on disk: 54 MiB):
+Self-hosted compiler (`tools/ms1/cli/ms.toml`, ~164k lines, 284 modules, 289–311 CGUs; Release C `ms` cache size on disk: 54 MiB):
 
 | Compiler & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses |
 | --- | --- | --- | --- |

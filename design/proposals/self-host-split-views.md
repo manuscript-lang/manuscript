@@ -27,13 +27,13 @@
 
 ### Stage 1: `split` is a view split
 
-- `MOP_STR_SPLIT` emits `msrt_string_split_view` in LLVM and Cranelift. The own checker binds a split bound to a local to the text it came from (`compiler/own/src/check.ms`, `HK_STR_SPLIT`), so a piece cannot outlive the text there.
+- `MOP_STR_SPLIT` emits `msrt_string_split_view` in LLVM and Cranelift. The own checker binds a split bound to a local to the text it came from (`tools/ms1/own/src/check.ms`, `HK_STR_SPLIT`), so a piece cannot outlive the text there.
 - Dropping the list is unchanged: view pieces are flagged strings that own nothing, as in C.
 - Known gap, not widened by this change in valid programs: ms1's checker does not reject every use of a split that C rejects (a `split` returned without `hold` or `.clone()`, or appended to a longer-lived list). Such a program is invalid and C refuses it; the checker gap belongs to the checker threads.
 
 ### Stage 2: the `splitview` pass
 
-- `compiler/opt/src/splitview.ms`, run per function in `optimize_func_in_place`, before inlining. Inlined copies of a rewritten op keep their form: each gets its own buffer and its list still dies inside the callee body.
+- `tools/ms1/opt/src/splitview.ms`, run per function in `optimize_func_in_place`, before inlining. Inlined copies of a rewritten op keep their form: each gets its own buffer and its list still dies inside the callee body.
 - It counts uses over the whole function: reads of a list value (`list.len`, `list.get`), every other use, the stores into each local, the loads from it, and the locals an op can change or let escape (`local.addr`, `list.append`, `list.set` and the like).
 - A split `S` is rewritten when none of its uses is "other":
   - `S` is stored nowhere and is read: `S` becomes `MOP_STR_SPLIT_FRAME`.
@@ -75,6 +75,6 @@
 
 ## Tests
 
-- `compiler/emit/src/emit_test.ms`: the frame form calls `split_view_into` with an `[8 x %MsString]` buffer; it does not call `split_view`.
+- `tools/ms1/emit/src/emit_test.ms`: the frame form calls `split_view_into` with an `[8 x %MsString]` buffer; it does not call `split_view`.
 - `tests/lang/strings/split-read-in-place-needs-no-heap-list.ms`: 0, 1, 2, 8, 9 pieces, a long text, a multi-byte separator, an empty separator over multi-byte text, a kept list, and 300 pieces.
 - Wiki: `design/wiki/compiler/a-read-only-split-needs-no-heap-list.md`.

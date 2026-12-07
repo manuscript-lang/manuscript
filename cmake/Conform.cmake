@@ -1,6 +1,6 @@
 # The conformance corpus and the command fixtures, replayed against the ms built here. Nothing else is needed:
 # the runners are Manuscript programs (tools/conform-run.ms, tools/command-fixtures.ms) and ms runs them.
-# MS runs the runners and replays the corpus; UNDER_TEST (default MS) replays the command fixtures: ms1.
+# MS runs the runners and replays the corpus; UNDER_TEST (default MS) replays the command fixtures. `selfhost-check` replays the corpus with ms1.
 # Called as: cmake -DMS=<built ms> [-DUNDER_TEST=<compiler>] -DSOURCE_DIR=<repo> [-DONLY=commands] [-DENFORCE=ON] -P Conform.cmake
 # Programs build as Debug (light LLVM optimization): faster than Release across run and test, same counts.
 # Prints `phase: passed/total` for parse, check, run and test, then `commands: passed/total`, and each failure.
@@ -63,7 +63,7 @@ if(NOT ONLY STREQUAL "commands")
   endif()
 endif()
 
-# The command fixtures are replayed with ms1; the corpus above still with the C ms until ms1 passes it (tests/selfhost-baseline.txt).
+# The command fixtures are replayed with UNDER_TEST. CI names ms1 for now: the C ms differs on 9 `tests/commands/help` fixtures (the `map` command, `help code...`, `--profile`, `--watch`); switch to the C ms once it matches.
 set(COMPILER "${UNDER_TEST}")
 replay(commands tools/command-fixtures.ms -- check)
 message("${counted}")

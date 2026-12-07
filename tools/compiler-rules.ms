@@ -2,14 +2,14 @@
 
 // Rules over the self-hosted compiler's own sources that no test run enforces
 // (`make repo-check`):
-//   - every `MOP_*` opcode in compiler/mir/src/mir.ms has its own number (two with one
+//   - every `MOP_*` opcode in tools/ms1/mir/src/mir.ms has its own number (two with one
 //     number make the second `if op ==` in a backend dead),
 //   - emitted code names the allocator only through `alloc_fn` and `free_fn` (the
 //     sanctioned lines carry `// allocator:`): a block made by the runtime's allocator must
 //     be freed by it, so a raw `@malloc` or `@free` in generated code is a mismatch.
 import read_file from "@std/os/fs.ms"
 
-MIR_FILE := "compiler/mir/src/mir.ms"
+MIR_FILE := "tools/ms1/mir/src/mir.ms"
 
 fn text_of(path String) String {
 	if bytes := read_file(path).wait() {
@@ -70,8 +70,8 @@ fn raw_allocator_issues(files List[String]) List[String] {
 
 	for path in files {
 		in_emit := (
-			path.starts_with("compiler/emit/src/")
-			or path.starts_with("compiler/emit_cl/src/")
+			path.starts_with("tools/ms1/emit/src/")
+			or path.starts_with("tools/ms1/emit_cl/src/")
 		)
 		if not in_emit or not path.ends_with(".ms") or path.ends_with("_test.ms") {
 			continue

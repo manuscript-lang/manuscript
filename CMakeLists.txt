@@ -55,7 +55,7 @@ foreach(layer compiler tooling lsp cli lint)
 endforeach()
 
 # `cmake --build <dir> --target conform`: the conformance corpus (parse, check, run, test) and the command
-# fixtures, replayed against the ms built here (the fixtures with ms1, the self-hosted compiler, built into the unpacked distribution archive), one `passed/total` line each (cmake/Conform.cmake).
+# fixtures, replayed against the ms built here (the command fixtures are still replayed with ms1 until the C ms matches them, see the C parity work), one `passed/total` line each (cmake/Conform.cmake).
 # MS_CONFORM_ENFORCE=ON fails the target on any corpus difference; the command fixtures always must pass.
 # `conform-commands` replays only the command fixtures (tests/commands).
 option(MS_CONFORM_ENFORCE "Fail conform when a corpus phase has a difference" OFF)
@@ -111,35 +111,6 @@ add_custom_target(count-check
   DEPENDS ms
   USES_TERMINAL
   COMMENT "Checking ownership counts")
-
-# The self-hosted compiler against the conformance corpus and tests/checks/c-abi: builds ms1 into an unpacked distribution archive, replays
-# the run and check phases with it and fails on a fixture tests/selfhost-baseline.txt does not list as failing.
-add_custom_target(selfhost-check
-  COMMAND $<TARGET_FILE:ms> run tools/selfhost-check.ms
-  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-  DEPENDS ms dist
-  USES_TERMINAL
-  COMMENT "Replaying the conformance corpus with the self-hosted compiler")
-
-# The plain test fixtures run by ms1 from the counting-runtime distribution (`cmake --preset stats`, target `dist`, unpacked into
-# .artifacts/alloc-check) with libc allocation, so a block freed twice aborts instead of corrupting the heap. Main only in CI.
-add_custom_target(alloc-check
-  COMMAND $<TARGET_FILE:ms> run tools/alloc-check.ms
-  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-  DEPENDS ms
-  USES_TERMINAL
-  COMMENT "Sweeping the test fixtures for double frees")
-
-# The self-hosted compiler builds itself: ms1 (built by the C ms) builds ms2 and ms2 builds ms3, and ms2 and ms3 must be byte-identical,
-# once for the LLVM backend (Release) and once for the Cranelift backend (Debug, starting from the Release ms1).
-add_custom_target(bootstrap
-  COMMAND $<TARGET_FILE:ms> run tools/ms1.ms -- ms1
-  COMMAND $<TARGET_FILE:ms> run tools/bootstrap.ms
-  COMMAND $<TARGET_FILE:ms> run tools/bootstrap.ms -- --build-type Debug --stage0 .artifacts/bootstrap/ms/bin/ms1${CMAKE_EXECUTABLE_SUFFIX} --out-dir .artifacts/bootstrap-debug
-  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-  DEPENDS ms dist
-  USES_TERMINAL
-  COMMENT "Building the self-hosted compiler with itself and checking the fixed point")
 
 # Every standard declaration and member has a description that passes the structural checks (tools/docgen.ms), and every
 # embedded `manuscript` example still parses and checks (tools/example-check.ms), so a syntax change cannot leave one stale.

@@ -7,6 +7,7 @@ file(GLOB_RECURSE found RELATIVE "${SOURCE_DIR}"
   "${SOURCE_DIR}/extensions/*" "${SOURCE_DIR}/website/*" "${SOURCE_DIR}/examples/*"
   "${SOURCE_DIR}/documentation/*" "${SOURCE_DIR}/skills/*" "${SOURCE_DIR}/tests/*" "${SOURCE_DIR}/*.sh" "${SOURCE_DIR}/*.py")
 list(FILTER found EXCLUDE REGEX "(^|/)(node_modules|\\.artifacts)/")
+list(FILTER found EXCLUDE REGEX "^tools/ms1/")
 string(REPLACE ";" "\n" listing "${found}")
 file(WRITE "${LIST_FILE}" "${listing}\n")
 execute_process(COMMAND "${MS_LINT}" "${SOURCE_DIR}" "${LIST_FILE}" RESULT_VARIABLE status)
