@@ -7,6 +7,7 @@
 #include "compiler/own/bind.h"
 #include "compiler/own/entry.h"
 #include "compiler/own/expr_text.h"
+#include "compiler/own/fresh.h"
 #include "compiler/own/class.h"
 #include "compiler/own/live.h"
 #include "compiler/own/result_borrows.h"
@@ -670,18 +671,6 @@ static bool last_use_receiver(Moves *pass, const MsExpr *call) {
   return unwraps && mark_last_use(pass, callee->u.member.left);
 }
 
-/* Whether an expression makes a value of its own: a call, a literal, `null` / unit case, or a call's result unwrapped. */
-static bool fresh_value(const Moves *pass, const MsExpr *value) {
-  while (value->kind == MS_E_UNARY && value->op == MS_U_TRY) {
-    value = value->u.bin.left; /* a call's result unwrapped */
-  }
-  if (value->kind == MS_E_NAME) {
-    const MsRef *ref = ms_facts_ref(pass->facts, value->id);
-    return ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE;
-  }
-  return value->kind == MS_E_CALL || value->kind == MS_E_LIST || value->kind == MS_E_MAP || value->kind == MS_E_TEXT;
-}
-
 /* Whether `value` is a call whose result borrows a non-temporary argument (`xs.first()`, `m.get(make_key())`). */
 static bool call_borrows_place(Moves *pass, const MsExpr *value, bool consume_last) {
   const MsCall *call = value != NULL && value->kind == MS_E_CALL ? ms_facts_call(pass->facts, value->id) : NULL;
@@ -700,7 +689,7 @@ static bool call_borrows_place(Moves *pass, const MsExpr *value, bool consume_la
         borrowed = value->u.call.args.ptr[arg].value;
       }
     }
-    if (borrowed != NULL && (fresh_value(pass, borrowed) || path_root(borrowed, &(bool){false})->kind != MS_E_NAME)) {
+    if (borrowed != NULL && (ms_own_fresh_value(pass->facts, borrowed) || path_root(borrowed, &(bool){false})->kind != MS_E_NAME)) {
       return false; /* what the call borrows from is a temporary, which moves into the result (`ok(Token(..))`, `ok(1)`) */
     }
     return true;
@@ -852,7 +841,7 @@ static void note_var(void *ctx, const MsStmt *stmt) {
     const bool list = source != MS_TY_NONE && ms_ty_is(types, source, MS_BUILTIN_List) && ms_ty_arg_count(types, source) == 1;
     const bool owns_elem = list && (ms_class_of(pass->classes, ms_ty_args(types, source)[0]) != MS_CLASS_COPY || ms_check_holds_resource(pass->program, ms_ty_args(types, source)[0]));
     const bool consumes = list && ((iter->kind == MS_E_NAME && (ms_facts_use(pass->facts, iter->id) == MS_USE_MOVE || (owns_elem && mark_last_use(pass, iter)))) ||
-                                   (iter->kind != MS_E_NAME && fresh_value(pass, iter) && !call_borrows_place(pass, iter, false)));
+                                   (iter->kind != MS_E_NAME && ms_own_fresh_value(pass->facts, iter) && !call_borrows_place(pass, iter, false)));
     if (consumes) {
       ms_binding_list_push(&pass->owners, stmt->id);
     } else if (source != MS_TY_NONE && ms_facts_use(pass->facts, iter->id) != MS_USE_MOVE && path_root(iter, &element)->kind == MS_E_NAME &&
@@ -866,7 +855,7 @@ static void note_var(void *ctx, const MsStmt *stmt) {
     if (stmt->u.bind.pattern->kind == MS_P_NAME) {
       note_view(pass, stmt);
       const MsExpr *v = stmt->u.bind.value; /* `x := r` at the last use of a resource `r`: its slot hands it over */
-      if ((fresh_value(pass, v) || (owner_at_last_use(pass, v, true) && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, v->id)))) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
+      if ((ms_own_fresh_value(pass->facts, v) || (owner_at_last_use(pass, v, true) && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, v->id)))) && !ms_binding_list_contains(&pass->borrowed, stmt->u.bind.pattern->id)) {
         ms_binding_list_push(&pass->owners, stmt->u.bind.pattern->id);
       }
     }
