@@ -150,8 +150,6 @@ void msrt_bytes_with_value(const MsBytes *b, int64_t index, int64_t value, MsByt
 
 /* ---- builder access ---- */
 
-int64_t msrt_bytesbuilder_length(const MsBytes *b) { return (int64_t)b->len; }
-
 /* Empties the builder and keeps its buffer. */
 void msrt_bytesbuilder_clear(MsBytes *b) { b->len = 0; }
 
@@ -172,11 +170,6 @@ void msrt_bytesbuilder_set(MsBytes *b, int64_t index, int64_t value) {
     return;
   }
   b->ptr[position] = (uint8_t)value;
-}
-
-/* `view(start, end)`: borrows the appended bytes, valid until the builder next changes. */
-void msrt_bytesbuilder_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
-  msrt_bytes_view(b, start, end, out);
 }
 
 /* ---- building ---- */
@@ -257,15 +250,6 @@ void msrt_bytes_split(const MsBytes *b, const MsBytes *sep, MsList *out) {
     start += found + sep->len;
   }
   *out = parts;
-}
-
-/* `values()` and `Bytes(values)`: a `List[UInt8]` stores one byte per element, the layout of the bytes. */
-void msrt_bytes_values(const MsBytes *b, MsBytes *out) {
-  msrt_bytes_copy(b, out);
-}
-
-void msrt_bytes_from_values(const MsBytes *values, MsBytes *out) {
-  msrt_bytes_copy(values, out);
 }
 
 /* `Bytes([...])` of a list of Ints: each element narrowed to its low byte. */

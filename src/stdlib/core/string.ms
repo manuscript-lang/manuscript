@@ -7,8 +7,7 @@ import (
 	msrt_string_normalize_kind,
 	msrt_string_reserve,
 	msrt_string_trim_chars from "@std/internal/string.ms",
-	msstd_unicode_display_width,
-	msstd_unicode_is_alphanumeric from "@std/internal/unicode.ms",
+	unicode_display_width, unicode_is_alphanumeric from "@std/internal/unicode.ms",
 )
 
 // The UTF-8 encoding of the text.
@@ -146,7 +145,7 @@ fn hold String.fields() List[&String] {
 // font or terminal. Controls (tabs, CR/LF, ESC, C1), U+2028 and U+2029 return
 // `EBADMSG`.
 fn String.display_width() Int! {
-	return msstd_unicode_display_width(self)
+	return unicode_display_width(self)
 }
 
 // Bytes of the UTF-8 encoding of the scalar value `code`; zero for a negative value.
@@ -573,5 +572,5 @@ fn String.replace_each(pairs Map[String, String]) String {
 }
 
 fn is_word_scalar(c String) Bool {
-	return msstd_unicode_is_alphanumeric(c.scalar_at(0, -1)) or c == "'"
+	return unicode_is_alphanumeric(c.scalar_at(0, -1)) or c == "'"
 }

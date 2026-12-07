@@ -65,7 +65,7 @@ static bool is_normalized(MsSpan text, const MsNormForm *form) {
     if (scalar.rune == MS_RUNE_ERROR && scalar.width == 1) {
       return false; /* a malformed byte becomes U+FFFD, so the text changes */
     }
-    const uint32_t info = ms_ucd_norm_of(scalar.rune)[0];
+    const uint32_t info = ms_ucd_norm_of(scalar.rune).info;
     const uint32_t class = combining_class(info);
     if ((info & form->not_yes) != 0 || (class != 0 && class < previous)) {
       return false;
@@ -77,7 +77,7 @@ static bool is_normalized(MsSpan text, const MsNormForm *form) {
 }
 
 /* The scalars (in `scalars`, at most MAX_DECOMPOSED) that replace `scalar` in the form, and how many. */
-static size_t decompose(uint32_t scalar, const uint16_t *record, bool compat, uint32_t *scalars) {
+static size_t decompose(uint32_t scalar, MsUcdNorm record, bool compat, uint32_t *scalars) {
   const uint32_t hangul = scalar - HANGUL_S_BASE;
   if (hangul < HANGUL_S_COUNT) {
     const uint32_t trailing = hangul % HANGUL_T_COUNT;
@@ -89,9 +89,9 @@ static size_t decompose(uint32_t scalar, const uint16_t *record, bool compat, ui
     scalars[2] = HANGUL_T_BASE + trailing;
     return 3;
   }
-  const uint32_t canonical_units = record[2] & 15u;
-  const uint32_t compat_units = (uint32_t)record[2] >> 4;
-  uint32_t offset = record[1];
+  const uint32_t canonical_units = record.lengths & 15u;
+  const uint32_t compat_units = (uint32_t)record.lengths >> 4;
+  uint32_t offset = record.offset;
   uint32_t units = canonical_units;
   if (compat && compat_units != 0) {
     offset += canonical_units;
@@ -103,10 +103,10 @@ static size_t decompose(uint32_t scalar, const uint16_t *record, bool compat, ui
   }
   size_t count = 0;
   for (uint32_t i = 0; i < units; i++) {
-    uint32_t unit = ms_ucd_pool[offset + i];
+    uint32_t unit = ms_ucd_pool_at(offset + i);
     if (unit >= 0xD800u && unit < 0xDC00u) {
       i++;
-      unit = 0x10000u + ((unit - 0xD800u) << 10) + (ms_ucd_pool[offset + i] - 0xDC00u);
+      unit = 0x10000u + ((unit - 0xD800u) << 10) + (ms_ucd_pool_at(offset + i) - 0xDC00u);
     }
     scalars[count++] = unit;
   }
@@ -247,13 +247,13 @@ static uint32_t compose_pair(uint32_t first, uint32_t second) {
   size_t low = 0, high = MS_UCD_COMP_COUNT;
   while (low < high) {
     const size_t middle = low + (high - low) / 2;
-    if (ms_ucd_comp_key[middle] < key) {
+    if (ms_ucd_comp_key_at(middle) < key) {
       low = middle + 1;
     } else {
       high = middle;
     }
   }
-  return low < MS_UCD_COMP_COUNT && ms_ucd_comp_key[low] == key ? ms_ucd_comp_value[low] : 0;
+  return low < MS_UCD_COMP_COUNT && ms_ucd_comp_key_at(low) == key ? ms_ucd_comp_value_at(low) : 0;
 }
 
 /* Whether the pair can compose at all, from the records' flags (Hangul jamo carry them too). */
@@ -276,7 +276,7 @@ static void compose(MsSegment *segment) {
       const uint32_t composite = compose_pair(segment->scalars[starter], scalar);
       if (composite != 0) {
         segment->scalars[starter] = composite;
-        segment->infos[starter] = ms_ucd_norm_of(composite)[0];
+        segment->infos[starter] = ms_ucd_norm_of(composite).info;
         continue;
       }
     }
@@ -346,11 +346,11 @@ MS_NODISCARD static bool add_scalar(MsNormState *state, uint32_t scalar, uint16_
 
 /* Normalizes one input scalar into the segment; false when the text passes its limit. */
 MS_NODISCARD static bool add_decomposed(MsNormState *state, uint32_t scalar) {
-  const uint16_t *record = ms_ucd_norm_of(scalar);
+  const MsUcdNorm record = ms_ucd_norm_of(scalar);
   uint32_t parts[MAX_DECOMPOSED];
   const size_t count = decompose(scalar, record, state->form.compat, parts);
   for (size_t i = 0; i < count; i++) {
-    const uint16_t info = parts[i] == scalar ? record[0] : ms_ucd_norm_of(parts[i])[0];
+    const uint16_t info = parts[i] == scalar ? record.info : ms_ucd_norm_of(parts[i]).info;
     if (!add_scalar(state, parts[i], info)) {
       return false;
     }

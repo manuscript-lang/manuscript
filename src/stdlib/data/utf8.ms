@@ -2,8 +2,6 @@ import (
 	Bytes from "@std/bytes.ms",
 	panic from "@std/core.ms",
 	min from "@std/math/math.ms",
-
-	msstd_utf8_is_valid from "@std/internal/utf8.ms",
 )
 
 /*
@@ -17,7 +15,49 @@ No normalization or replacement is applied.
 // text. Empty bytes are valid. Surrogates, overlong sequences, out-of-range scalars and
 // incomplete sequences are invalid.
 export fn is_valid(data Bytes) Bool {
-	return msstd_utf8_is_valid(data)
+	n := data.length()
+	var at = 0
+
+	while at < n {
+		lead := data.get(at).to_int()
+
+		if lead < 128 {
+			at += 1
+			continue
+		}
+
+		if lead < 194 or lead > 244 { return false }
+
+		if lead < 224 {
+			if at + 1 >= n { return false }
+
+			b1 := data.get(at + 1).to_int()
+			if b1 < 128 or b1 > 191 { return false }
+
+			at += 2
+		} else if lead < 240 {
+			if at + 2 >= n { return false }
+
+			b1 := data.get(at + 1).to_int()
+			b2 := data.get(at + 2).to_int()
+			if b1 < second_low(lead) or b1 > second_high(lead) { return false }
+			if b2 < 128 or b2 > 191 { return false }
+
+			at += 3
+		} else {
+			if at + 3 >= n { return false }
+
+			b1 := data.get(at + 1).to_int()
+			b2 := data.get(at + 2).to_int()
+			b3 := data.get(at + 3).to_int()
+			if b1 < second_low(lead) or b1 > second_high(lead) { return false }
+			if b2 < 128 or b2 > 191 or b3 < 128 or b3 > 191 { return false }
+
+			at += 4
+		}
+	}
+
+	return true
 }
 
 // A decoded Unicode scalar and the size of its original shortest UTF-8 encoding.

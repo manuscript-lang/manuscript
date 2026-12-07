@@ -528,11 +528,14 @@ static uint32_t lower_extern_closure(Lower *cx, MirTy fn_ty, MsSymbolId id) {
   for (uint32_t i = 0; i < argc; i++) {
     mir_params[i] = (MirParam){.ty = reserved.params[i + 1].ty, .mode = (uint8_t)MM_BORROW};
   }
-  const MirExtern def = {.name = mir_name(cx->module, ms_names_span(cx->program->names, symbol->name)),
+  const MsName name = mir_name(cx->module, ms_names_span(cx->program->names, symbol->name));
+  const MsSpan sym_name = ms_names_span(&cx->module->names, name);
+  const MirExtern def = {.name = name,
                          .params = mir_params,
                          .nparams = argc,
                          .ret = reserved.ret,
-                         .c_abi = ms_check_is_user_module(cx->program, symbol->module)};
+                         .c_abi = !ms_span_starts_with_text(sym_name, "msrt_") &&
+                                  !ms_span_starts_with_text(sym_name, "msstd_")};
   const uint32_t ext = mir_extern_intern(cx->module, &def);
   const MirValue result = mir_b_call_rt(&fn.b, ext, values + 1, argc);
   fn_scope_unwind(&fn, 0);

@@ -9,14 +9,16 @@
 #include "compiler/natives/native_sigs.h"
 #include "compiler/mir/mir_analysis.h"
 
-/* `msrt_<receiver>_<operation>`: the receiver's type name lowercased. */
 static MsName runtime_name(LowerFn *fn, MsTy receiver, MsSpan operation) {
   const MsTyTable *types = &fn->cx->program->types;
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_append_text(&text, "msrt_");
-  const char *type_name = ms_builtin_name(ms_ty_builtin(types, receiver));
-  for (const char *at = type_name; *at != '\0'; at++) {
-    ms_strbuild_append_byte(&text, (uint8_t)(*at >= 'A' && *at <= 'Z' ? *at - 'A' + 'a' : *at));
+  const char *builtin_name = ms_builtin_name(ms_ty_builtin(types, receiver));
+  const MsSpan type_span = builtin_name[0] != '\0' ? ms_span_of_text(builtin_name)
+                                                   : ms_names_span(fn->cx->program->names, ms_ty_row(types, receiver)->name);
+  for (size_t i = 0; i < type_span.len; i++) {
+    const uint8_t ch = type_span.ptr[i];
+    ms_strbuild_append_byte(&text, (uint8_t)(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch));
   }
   ms_strbuild_append_byte(&text, '_');
   ms_strbuild_append(&text, operation);
@@ -694,6 +696,16 @@ MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const 
 /* The runtime signature of `operation` on `owner`, and the runtime function's name. */
 static const MsNativeSig *native_sig_of(LowerFn *fn, MsTy owner, MsSpan operation, MsName *name) {
   const MsTyTable *types = &fn->cx->program->types;
+  if (ms_span_is_text(operation, "to_string_radix")) {
+    const MsBuiltin b = ms_ty_builtin(types, owner);
+    if (b == MS_BUILTIN_Int || b == MS_BUILTIN_Int8 || b == MS_BUILTIN_Int16 || b == MS_BUILTIN_Int32 ||
+        b == MS_BUILTIN_Int64 || b == MS_BUILTIN_UInt8 || b == MS_BUILTIN_UInt16 || b == MS_BUILTIN_UInt32 ||
+        b == MS_BUILTIN_UInt64) {
+      const char *target = b == MS_BUILTIN_UInt64 ? "msrt_uint_to_string_radix" : "msrt_int_to_string_radix";
+      *name = mir_name(fn->cx->module, ms_span_of_text(target));
+      return ms_native_sig_find(ms_span_of_text(target));
+    }
+  }
   /* A standard type with no builtin id (an extern type such as BytesBuilder) is named by its declaration. */
   const char *builtin_name = ms_builtin_name(ms_ty_builtin(types, owner));
   const MsSpan type_name = builtin_name[0] != '\0' ? ms_span_of_text(builtin_name)
@@ -728,6 +740,19 @@ bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSp
   }
   if (fn_native_closing_take(fn, place, slot, owner, operation, argc, args, out)) {
     return true;
+  }
+  if (fn_inline_scalar_method(fn, operation, args, argc, ret, out)) {
+    return true;
+  }
+  MirValue wide_args[2];
+  if (ms_span_is_text(operation, "to_string_radix") && argc == 2) {
+    const MirTy rty = mir_b_ty(&fn->b, args[0]);
+    if (rty == MIR_INT8 || rty == MIR_INT16 || rty == MIR_INT32 || rty == MIR_UINT8 || rty == MIR_UINT16 ||
+        rty == MIR_UINT32) {
+      wide_args[0] = fn_emit(fn, MOP_Conv, &args[0], 1, (MirImm){0}, MIR_INT);
+      wide_args[1] = args[1];
+      args = wide_args;
+    }
   }
   MsName name;
   note_value_type(fn, args, argc);
