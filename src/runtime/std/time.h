@@ -49,41 +49,40 @@ double msstd_time_duration_to_seconds(int64_t value);
 double msstd_time_duration_to_minutes(int64_t value);
 double msstd_time_duration_to_hours(int64_t value);
 
-/* ms-sig: msstd_time_instant_shift(value: *const Instant, duration: i64, out: *mut Instant) @domain=time */
+/* ms-sig: msstd_time_instant_shift(value: *const Instant, duration: i64, out: *mut Instant) */
 void msstd_time_instant_shift(const MsInstant *value, int64_t duration, MsInstant *out);
-/* ms-sig: msstd_time_instant_difference(left: *const Instant, other: *const Instant) -> i64 @domain=time */
+/* ms-sig: msstd_time_instant_difference(left: *const Instant, other: *const Instant) -> i64 */
 int64_t msstd_time_instant_difference(const MsInstant *left, const MsInstant *other);
-/* ms-sig: msstd_time_instant_compare(left: *const Instant, other: *const Instant) -> i64 @domain=time */
+/* ms-sig: msstd_time_instant_compare(left: *const Instant, other: *const Instant) -> i64 */
 int64_t msstd_time_instant_compare(const MsInstant *left, const MsInstant *other);
-/* ms-sig: msstd_time_clock_now(out: *mut Instant) @domain=time */
+/* ms-sig: msstd_time_clock_now(out: *mut Instant) */
 void msstd_time_clock_now(MsInstant *out);
-/* ms-sig: msstd_time_wall_clock_now(out: *mut Timestamp) @domain=time */
+/* ms-sig: msstd_time_wall_clock_now(out: *mut Timestamp) */
 void msstd_time_wall_clock_now(MsTimestamp *out);
 
-/* ms-sig: msstd_time_parse_timestamp(text: *const StrVal, out: *mut Timestamp) -> u8 @domain=time */
+/* ms-sig: msstd_time_parse_timestamp(text: *const StrVal, out: *mut Timestamp) -> u8 */
 uint8_t msstd_time_parse_timestamp(const MsString *text, MsTimestamp *out);
-/* ms-sig: msstd_time_timestamp_to_string(value: *const Timestamp, out: *mut StrVal) @domain=time */
+/* ms-sig: msstd_time_timestamp_to_string(value: *const Timestamp, out: *mut StrVal) */
 void msstd_time_timestamp_to_string(const MsTimestamp *value, MsString *out);
 /* ms-sig: msstd_time_timestamp_calendar(value: *const Timestamp, offset: i64, zone: *const StrVal, out: *mut
- * CalendarOut) @domain=time */
+ * CalendarOut) */
 void msstd_time_timestamp_calendar(const MsTimestamp *value, int64_t offset, const MsString *zone,
                                    MsCalendar *out);
 /* ms-sig: msstd_time_timestamp_format(value: *const Timestamp, pattern: *const StrVal, offset: i64, zone:
- * *const StrVal, out: *mut StrVal) @domain=time */
+ * *const StrVal, out: *mut StrVal) */
 void msstd_time_timestamp_format(const MsTimestamp *value, const MsString *pattern, int64_t offset,
                                  const MsString *zone, MsString *out);
 /* ms-sig: msstd_time_local_from_calendar(year: i64, month: i64, day: i64, hour: i64, minute: i64, second:
- * i64, nanosecond: i64, out: *mut i64) -> u8 @domain=time */
+ * i64, nanosecond: i64, out: *mut i64) -> u8 */
 uint8_t msstd_time_local_from_calendar(int64_t year, int64_t month, int64_t day, int64_t hour, int64_t minute,
                                        int64_t second, int64_t nanosecond, int64_t *out);
-/* ms-sig: msstd_time_from_local(local: i64, nanosecond: i64, offset: i64, out: *mut Timestamp) -> u8
- * @domain=time */
+/* ms-sig: msstd_time_from_local(local: i64, nanosecond: i64, offset: i64, out: *mut Timestamp) -> u8 */
 uint8_t msstd_time_from_local(int64_t local, int64_t nanosecond, int64_t offset, MsTimestamp *out);
-/* ms-sig: msstd_time_system_zone(out: *mut StrVal) @domain=time */
+/* ms-sig: msstd_time_system_zone(out: *mut StrVal) */
 void msstd_time_system_zone(MsString *out);
-/* ms-sig: msstd_time_system_zone_file(out: *mut VecVal) -> u8 @domain=time */
+/* ms-sig: msstd_time_system_zone_file(out: *mut VecVal) -> u8 */
 uint8_t msstd_time_system_zone_file(MsList *out);
-/* ms-sig: msstd_time_zone_data(name: *const StrVal, out: *mut VecVal) @domain=time */
+/* ms-sig: msstd_time_zone_data(name: *const StrVal, out: *mut VecVal) */
 void msstd_time_zone_data(const MsString *name, MsList *out);
 
 #endif

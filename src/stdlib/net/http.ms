@@ -619,7 +619,7 @@ export fn read_body(var exchange HttpExchange, limit Int? = null) Bytes! {
 fn read_rest(var exchange HttpExchange, move head Bytes, limit Int?) Bytes! {
 	var total = head.length()
 	if over_limit(total, limit) {
-		return error(Error("HTTP: limit exceeded", kind: "EOVERFLOW"))
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
 	second := exchange.read()?
@@ -628,7 +628,7 @@ fn read_rest(var exchange HttpExchange, move head Bytes, limit Int?) Bytes! {
 	if next != null {
 		total += next.length()
 		if over_limit(total, limit) {
-			return error(Error("HTTP: limit exceeded", kind: "EOVERFLOW"))
+			return error(Error("limit exceeded", kind: "EOVERFLOW"))
 		}
 
 		return read_more(exchange, [head, next], total, limit)
@@ -653,7 +653,7 @@ fn read_more(
 		if bytes != null {
 			size += bytes.length()
 			if over_limit(size, limit) {
-				return error(Error("HTTP: limit exceeded", kind: "EOVERFLOW"))
+				return error(Error("limit exceeded", kind: "EOVERFLOW"))
 			}
 
 			parts.append(bytes)

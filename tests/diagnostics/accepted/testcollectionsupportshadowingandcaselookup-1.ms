@@ -7,7 +7,7 @@ enum Other {
 
 fn other() Other => Other.OutOfRange
 
-fn standard() Error => Error("collection: out of range", kind: "ERANGE")
+fn standard() Error => Error("out of range", kind: "ERANGE")
 
 fn recognize(value Other) Int {
 	match value {

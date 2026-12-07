@@ -25,7 +25,7 @@ test "JSON stringify omits values without a JSON form unless strict" {
 	handler := Handler("h", void, null)
 	expect_equal(stringify(handler), ok("{\"name\":\"h\"}"))?
 
-	invalid String! := error(Error("JSON: invalid data", kind: "EBADMSG"))
+	invalid String! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(stringify(handler, StringifyOptions(strict: true)), invalid)?
 }
 
@@ -33,7 +33,7 @@ test "JSON strict stringify rejects no-form list elements" {
 	holder := Holder([void])
 	expect_equal(stringify(holder), ok("{\"items\":[null]}"))?
 
-	invalid String! := error(Error("JSON: invalid data", kind: "EBADMSG"))
+	invalid String! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(stringify(holder, StringifyOptions(strict: true)), invalid)?
 }
 

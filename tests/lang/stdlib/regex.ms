@@ -21,17 +21,17 @@ test "regex rejects invalid expressions and exhausted budgets" {
 	expect_equal(invalid.err().kind, "EBADMSG")?
 	expect_equal(
 		invalid.err().message,
-		"regular expression: invalid data: unclosed character class at column 1",
+		"invalid data: unclosed character class at column 1",
 	)?
 
 	regex := compile("[0-9]+")?
 	limited List[String]! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
 	expect_equal(regex.find_all("1 2", 1), limited)?
 
 	output_limit String! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
 	expect_equal(regex.replace_all("1", "long", 3), output_limit)?
 }
@@ -63,7 +63,7 @@ test "regex captures groups spans and splits" {
 	)?
 
 	limited List[String]! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
 	expect_equal(comma.split("a,b,c", 2), limited)?
 }
@@ -76,7 +76,7 @@ test "regex repeated captures clear absent groups and preserve budgets" {
 	)?
 
 	limited List[List[String]]! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
 	expect_equal(re.capture_all("a bbb a", 2), limited)?
 	expect_equal((re.capture_all("xyz", 0)?), [])?
@@ -91,7 +91,7 @@ test "regex repeated template expansion preserves byte budgets" {
 	expect_equal((re.replace_template("a b", "$$", 3)?), "$ $")?
 
 	limited String! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
 	expect_equal(re.replace_template("a b", "$$", 2), limited)?
 	expect_equal((re.replace_template("a b", "xy", 5)?), "xy xy")?
@@ -106,7 +106,7 @@ test "regex capped templates preserve Unicode references and malformed syntax" {
 	expect_equal((re.replace_template("é🙂", "${open $1", 9)?), "${open é")?
 
 	limited String! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
 	expect_equal(re.replace_template("é🙂", template, 9), limited)?
 
@@ -136,7 +136,7 @@ test "regex capture methods preserve whole match only patterns" {
 	expect_equal((re.capture_all("sword word word", 2)?), [["word"], ["word"]])?
 
 	limited List[List[String]]! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
 	expect_equal(re.capture_all("word word", 1), limited)?
 	expect_equal((re.capture_all("sword", 0)?), [])?
@@ -155,10 +155,10 @@ test "regex collection budgets preserve empty adjacency and exact counts" {
 	expect_equal((re.capture_all("a🙂🙂a", 3)?), [["a"], [""], ["a"]])?
 
 	find_limit List[String]! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
 	capture_limit List[List[String]]! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
 	expect_equal(re.find_all("a🙂🙂a", 2), find_limit)?
 	expect_equal(re.capture_all("a🙂🙂a", 2), capture_limit)?
@@ -196,7 +196,7 @@ test "regex compile errors preserve columns after anchors and numbered lines" {
 		expect_equal(invalid.err().kind, "EBADMSG")?
 		expect_equal(
 			invalid.err().message,
-			"regular expression: invalid data: " + item[1],
+			"invalid data: " + item[1],
 		)?
 	}
 }
@@ -215,7 +215,7 @@ test "regex compile errors point to duplicate flags and group names" {
 		expect_equal(invalid.err().kind, "EBADMSG")?
 		expect_equal(
 			invalid.err().message,
-			"regular expression: invalid data: " + item[1],
+			"invalid data: " + item[1],
 		)?
 	}
 }

@@ -81,7 +81,7 @@ fn by_name(a, b DirectoryEntry) Int {
 fn limited(move entries List[DirectoryEntry], max_entries Int?) List[DirectoryEntry]! {
 	if (max_entries != null) and max_entries < 0 { return error(fs_invalid_input()) }
 	if (max_entries != null) and entries.length() > max_entries {
-		return error(Error("filesystem: limit exceeded", kind: "EOVERFLOW"))
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
 	return ok(entries)
@@ -190,7 +190,7 @@ fn var MemoryTree.create_directory(path String) Void! {
 	inside := clean(path)?
 	if self.files.contains(
 		inside
-	) { return error(Error("filesystem: already exists", kind: "EEXIST")) }
+	) { return error(Error("already exists", kind: "EEXIST")) }
 
 	var at = parent_of(inside)
 
@@ -245,13 +245,13 @@ fn var MemoryTree.remove(path String, recursive Bool = false) Void! {
 
 	if not self.directories.contains(
 		inside
-	) { return error(Error("filesystem: file or directory not found", kind: "ENOENT")) }
+	) { return error(Error("file or directory not found", kind: "ENOENT")) }
 
 	prefix := f"{inside}/"
 	below_files := self.files.keys().filter(k => k.starts_with(prefix)).clone()
 	below_dirs := self.directories.values().filter(k => k.starts_with(prefix)).clone()
 	if not recursive and (below_files.length() + below_dirs.length()) > 0 {
-		return error(Error("filesystem: directory not empty", kind: "ENOTEMPTY"))
+		return error(Error("directory not empty", kind: "ENOTEMPTY"))
 	}
 
 	for key in below_files {
@@ -277,10 +277,10 @@ fn MemoryTree.read(path String, max_bytes Int?) Bytes! {
 
 	found := self.files.get(inside)
 	if found == null {
-		return error(Error("filesystem: file or directory not found", kind: "ENOENT"))
+		return error(Error("file or directory not found", kind: "ENOENT"))
 	}
 	if (max_bytes != null) and found.length() > max_bytes {
-		return error(Error("filesystem: limit exceeded", kind: "EOVERFLOW"))
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
 	return ok(found.clone())
@@ -294,7 +294,7 @@ fn MemoryTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
 	) { return error(fs_invalid_input()) }
 	if not self.directories.contains(
 		inside
-	) { return error(Error("filesystem: file or directory not found", kind: "ENOENT")) }
+	) { return error(Error("file or directory not found", kind: "ENOENT")) }
 
 	var entries = List[DirectoryEntry]()
 	names := self.kids.get(inside)
@@ -352,13 +352,13 @@ fn EmbeddedTree.read(path String, max_bytes Int?) Bytes! {
 
 	found := self.indexes.get(inside)
 	if found == null {
-		return error(Error("filesystem: file or directory not found", kind: "ENOENT"))
+		return error(Error("file or directory not found", kind: "ENOENT"))
 	}
 
 	load := self.load
 	data := load(found)
 	if (max_bytes != null) and data.length() > max_bytes {
-		return error(Error("filesystem: limit exceeded", kind: "EOVERFLOW"))
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
 	return ok(data)
@@ -372,7 +372,7 @@ fn EmbeddedTree.children(path String, max_entries Int?) List[DirectoryEntry]! {
 	) { return error(fs_invalid_input()) }
 	if not self.directories.contains(
 		inside
-	) { return error(Error("filesystem: file or directory not found", kind: "ENOENT")) }
+	) { return error(Error("file or directory not found", kind: "ENOENT")) }
 
 	var entries = List[DirectoryEntry]()
 	names := self.kids.get(inside)
@@ -448,7 +448,7 @@ export fn walk(
 		pending.remove(top)
 		found.append(WalkEntry(relative(entry.path, start), entry.directory))
 		if (max_entries != null) and found.length() > max_entries {
-			return error(Error("filesystem: limit exceeded", kind: "EOVERFLOW"))
+			return error(Error("limit exceeded", kind: "EOVERFLOW"))
 		}
 
 		if entry.directory { push_children(tree, entry.path, pending)? }
@@ -482,5 +482,5 @@ fn relative(path, start String) String {
 }
 
 fn fs_invalid_input() Error {
-	return Error("filesystem: invalid input", kind: "EINVAL")
+	return Error("invalid input", kind: "EINVAL")
 }

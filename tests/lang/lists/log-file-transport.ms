@@ -77,7 +77,7 @@ test "a missing directory is a filesystem error" {
 	expect_equal(missing.kind, "ENOENT")?
 	expect_equal(
 		missing.message,
-		f"filesystem: file or directory not found: {directory.path()}/missing/events.ndjson",
+		f"file or directory not found: {directory.path()}/missing/events.ndjson",
 	)?
 }
 // expect-exit: 0

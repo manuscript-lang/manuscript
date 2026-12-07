@@ -7,10 +7,7 @@ import (
 )
 
 fn run() Result[Void, Error] {
-	path := ok_or(
-		arguments().first(),
-		Error("filesystem: invalid input", kind: "EINVAL"),
-	)?
+	path := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
 	return write_file(path, "saved notes\n", replace: false).wait()
 }
 

@@ -43,8 +43,8 @@ export type Error {
 }
 
 // The runtime reports a failed native as a status number; lowering builds the `Error`
-// from these rows (`// ms: status <number> <kind> <words>`).
-// The message is `<domain>: <words>`, and `-` words mean the
+// from these rows (`// ms: status <number> <kind> <words>`). The message is `<words>`,
+// or `<words>: <text>` when the native explained itself, and `-` words mean the
 // native's own text is the whole message. A module that words a status differently
 // declares `// ms: words <number> <words>` at the top of its file, covering the externs
 // that file declares.
@@ -129,17 +129,11 @@ fn status_words(status Int) String {
 }
 
 // The `Error` of a failed runtime native: `status` is the native's status number,
-// `domain` names what it works on, and `said` is the text the native explained itself
-// in, or empty. `overrides` holds the
+// `said` is the text the native explained itself in, or empty. `overrides` holds the
 // `// ms: words NUMBER TEXT` lines of the file that declares the native, one per line, and takes the place of
 // the status's usual words. Lowering calls this for every `extern fn` that returns
 // `T!`.
-fn msstd_status_error(
-	status UInt8,
-	domain String,
-	move said String,
-	overrides String,
-) Error {
+fn msstd_status_error(status UInt8, move said String, overrides String) Error {
 	number := status.to_int()
 
 	// A native never ends a cancelled task itself: it frees what it holds and returns a
@@ -148,7 +142,7 @@ fn msstd_status_error(
 
 	kind := status_kind(number)
 	words := override_words(overrides, number) or status_words(number)
-	return status_error_text(words, kind, domain, said)
+	return status_error_text(words, kind, said)
 }
 
 // The words `overrides` gives `number`, if any.
@@ -165,21 +159,16 @@ fn override_words(overrides String, number Int) String? {
 	return null
 }
 
-fn status_error_text(
-	words String,
-	move kind String,
-	domain String,
-	move said String,
-) Error {
+fn status_error_text(words String, move kind, said String) Error {
 	if words == "-" {
 		if not said.is_empty() { return Error(said, kind: kind) }
-		return Error(f"{domain}: failed", kind: kind)
+		return Error("failed", kind: kind)
 	}
 
-	if said.starts_with(f"{domain}: ") { return Error(said, kind: kind) }
-	if not said.is_empty() { return Error(f"{domain}: {words}: {said}", kind: kind) }
+	if said.starts_with(words) { return Error(said, kind: kind) }
+	if not said.is_empty() { return Error(f"{words}: {said}", kind: kind) }
 
-	return Error(f"{domain}: {words}", kind: kind)
+	return Error(words.clone(), kind: kind)
 }
 
 // Raises a programming fault with the supplied message and stops the current operation.

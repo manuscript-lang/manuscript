@@ -33,16 +33,16 @@ test "a compiled glob reads groups, classes and long names" {
 test "dialects choose the separator and bad input is EINVAL" {
 	expect_true((windows().compile_glob("C:/a/*.ms")?).matches("C:\\a\\b.ms")?)?
 	expect_false((posix().compile_glob("a/*.ms")?).matches("a\\b.ms")?)?
-	expect_equal(compile_glob("[").err(), Error("path: invalid input", kind: "EINVAL"))?
+	expect_equal(compile_glob("[").err(), Error("invalid input", kind: "EINVAL"))?
 
 	g := compile_glob("*")?
 	expect_equal(
 		g.matches("a\u{0}").err(),
-		Error("path: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 	expect_equal(
 		matches_glob("a", "[").err(),
-		Error("path: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 }
 

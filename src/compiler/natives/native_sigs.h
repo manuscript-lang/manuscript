@@ -40,7 +40,6 @@ typedef struct MsNativeSig {
   uint8_t count;
   uint8_t kinds[NS_MAX_PARAMS];
   const char *method; /* `Type.operation` when the runtime name differs from `msrt_<type>_<operation>`, else NULL */
-  const char *domain; /* what a failure names (`filesystem`), or NULL */
   bool status;        /* returns a u8 */
   const char *inline_op; /* `@inline=` the list or string operation lowering writes out in its own code instead of calling the native, else NULL */
   bool borrows;          /* `@borrows`: the result is a view into an argument, not a fresh owner */

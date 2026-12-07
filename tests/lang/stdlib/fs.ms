@@ -27,7 +27,7 @@ fn expect_fs_error[T](outcome T!, expected Error) Void! {
 	match outcome {
 		ok(_) => return error(Error("filesystem misuse succeeded"))
 		error(cause) => {
-			// A failure names the path after the status words: "filesystem: <failure>:
+			// A failure names the path after the status words: "<failure>:
 			// <path>".
 			named := cause.message.starts_with(f"{expected.message}: ")
 			if (
@@ -58,13 +58,13 @@ test "glob queries reuse patterns without changing hidden paths limits or callba
 					max_results: 2,
 				),
 			),
-			Error("filesystem: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(
 		expect_fs_error(
 			glob(path: root, options: GlobOptions(patterns: ["{a.txt,[}"])),
-			Error("filesystem: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 
@@ -103,44 +103,44 @@ test "ordinary filesystem misuse retains typed cases" {
 	(
 		expect_fs_error(
 			remove(path: directory, recursive: false),
-			Error("filesystem: directory not empty", kind: "ENOTEMPTY"),
+			Error("directory not empty", kind: "ENOTEMPTY"),
 		)?
 	)
 	(
 		expect_fs_error(
 			list(path: file),
-			Error("filesystem: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
 		expect_fs_error(
 			read_file(path: directory).wait(),
-			Error("filesystem: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
 		expect_fs_error(
 			create_directory(path: file, recursive: false),
-			Error("filesystem: already exists", kind: "EEXIST"),
+			Error("already exists", kind: "EEXIST"),
 		)?
 	)
 
 	var reader = expect_ok(open(file, OpenMode.Read, OpenOptions(permissions: 384)))?
-	expect_fs_error(reader.write("x"), Error("I/O: invalid input", kind: "EINVAL"))?
+	expect_fs_error(reader.write("x"), Error("invalid input", kind: "EINVAL"))?
 	(
 		expect_fs_error(
 			reader.seek(offset: -1, origin: Seek.Start),
-			Error("filesystem: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 	reader.close()?
 
 	writer := expect_ok(open(file, OpenMode.Append, OpenOptions(permissions: 384)))?
-	expect_fs_error(writer.read(1), Error("I/O: invalid input", kind: "EINVAL"))?
+	expect_fs_error(writer.read(1), Error("invalid input", kind: "EINVAL"))?
 	(
 		expect_fs_error(
 			writer.read_file(),
-			Error("filesystem: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 }
@@ -163,13 +163,13 @@ test "filesystem scoped temporary directories and bounded file reads" {
 	(
 		expect_fs_error(
 			read_file(path: path, max_bytes: 4).wait(),
-			Error("filesystem: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(
 		expect_fs_error(
 			write_file(path: path, data: "changed", replace: false).wait(),
-			Error("filesystem: already exists", kind: "EEXIST"),
+			Error("already exists", kind: "EEXIST"),
 		)?
 	)
 	expect_equal((expect_ok(stat(path: path))?).size, 5)?
@@ -187,7 +187,7 @@ test "filesystem scoped temporary directories and bounded file reads" {
 	(
 		expect_fs_error(
 			stat(path: directory),
-			Error("filesystem: file or directory not found", kind: "ENOENT"),
+			Error("file or directory not found", kind: "ENOENT"),
 		)?
 	)
 }
@@ -223,7 +223,7 @@ test "file handles positional I/O stream adapters and closed errors" {
 }
 
 test "empty paths are rejected instead of resolving to the working directory" {
-	invalid Void! := error(cause: Error("filesystem: invalid input", kind: "EINVAL"))
+	invalid Void! := error(cause: Error("invalid input", kind: "EINVAL"))
 	expect_equal(remove(path: "", recursive: true), invalid)?
 	expect_equal(create_directory(path: "", recursive: true), invalid)?
 	expect_equal(write_file(path: "", data: "x", replace: true).wait(), invalid)?
@@ -231,7 +231,7 @@ test "empty paths are rejected instead of resolving to the working directory" {
 	match stat(path: "") {
 		ok(_) => return fail("stat empty path")
 		error(cause) => {
-			expect_equal(cause, Error("filesystem: invalid input", kind: "EINVAL"))?
+			expect_equal(cause, Error("invalid input", kind: "EINVAL"))?
 		}
 	}
 }
@@ -241,7 +241,7 @@ test "rename and copy failures name source and destination" {
 	root := temporary.path()
 	from := f"{root}/missing"
 	to := f"{root}/target"
-	expected := f"filesystem: file or directory not found: {from} -> {to}"
+	expected := f"file or directory not found: {from} -> {to}"
 
 	match rename(from, to) {
 		ok(_) => return fail("rename of a missing file succeeded")

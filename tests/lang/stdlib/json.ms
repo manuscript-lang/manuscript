@@ -31,20 +31,20 @@ test "JSON exact numbers Unicode and nested roundtrip" {
 fn expect_syntax_error[T](actual T!) Void! {
 	cause := expect_error(actual)?
 	expect_equal(cause.kind, "EBADMSG")?
-	expect_contains(cause.message, "JSON: invalid data: line ")?
+	expect_contains(cause.message, "invalid data: line ")?
 }
 
 fn expect_invalid_data[T](actual T!) Void! {
 	cause := expect_error(actual)?
 	expect_equal(cause.kind, "EBADMSG")?
-	expect_contains(cause.message, "JSON: invalid data")?
+	expect_contains(cause.message, "invalid data")?
 }
 
 test "JSON decode errors name the failing path" {
 	wrong := parse[Profile]("{\"name\":1}")
 	expect_equal(
 		(expect_error(wrong)?).message,
-		"JSON: invalid data: at $.name: expected string, found number",
+		"invalid data: at $.name: expected string, found number",
 	)?
 
 	nested := parse[List[Profile]]("[{\"name\":\"a\",\"scores\":[]}, 3]")
@@ -63,12 +63,12 @@ test "JSON rejects duplicate keys malformed Unicode and trailing values" {
 }
 
 test "JSON independently enforces byte depth and value budgets" {
-	limited JsonValue! := error(Error("JSON: limit exceeded", kind: "EOVERFLOW"))
+	limited JsonValue! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(parse("null", JsonOptions(max_bytes: 3)), limited)?
 	expect_equal(parse("[[[]]]", JsonOptions(max_depth: 2)), limited)?
 	expect_equal(parse("[1,2]", JsonOptions(max_values: 2)), limited)?
 
-	invalid JsonValue! := error(Error("JSON: invalid input", kind: "EINVAL"))
+	invalid JsonValue! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(parse("null", JsonOptions(max_bytes: -1)), invalid)?
 }
 
@@ -105,7 +105,7 @@ test "JSON untyped parse keeps document shape and releases partial trees on fail
 }
 
 test "JSON stringify rejects number text with trailing whitespace" {
-	padded String! := error(Error("JSON: invalid data", kind: "EBADMSG"))
+	padded String! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(stringify(JsonValue.NumberValue("1\n")), padded)?
 	expect_equal(stringify(JsonValue.NumberValue("1 ")), padded)?
 }
@@ -119,7 +119,7 @@ test "JSON parse bounds nesting even without a depth limit" {
 		closing += "]"
 	}
 
-	limited JsonValue! := error(Error("JSON: limit exceeded", kind: "EOVERFLOW"))
+	limited JsonValue! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(parse(text + closing), limited)?
 }
 
@@ -203,10 +203,10 @@ test "JSON stringify reports non-finite numbers and budgets as errors" {
 	expect_equal((encoded(1e308 * 10.0)?), "null")?
 	expect_equal((encoded(1e308 * 10.0 - 1e308 * 10.0)?), "null")?
 
-	limited String! := error(Error("JSON: limit exceeded", kind: "EOVERFLOW"))
+	limited String! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(stringify("abcdef", StringifyOptions(max_bytes: 4)), limited)?
 
-	negative String! := error(Error("JSON: invalid input", kind: "EINVAL"))
+	negative String! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(stringify(1, StringifyOptions(max_bytes: -1)), negative)?
 }
 
@@ -302,7 +302,7 @@ test "JSON stringify indents like JSON.stringify and clamps at ten" {
 	wide := stringify([1], StringifyOptions(indent: 99))?
 	expect_equal(wide, "[\n          1\n]")?
 
-	negative String! := error(Error("JSON: invalid input", kind: "EINVAL"))
+	negative String! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(stringify(1, StringifyOptions(indent: -1)), negative)?
 }
 
@@ -314,13 +314,13 @@ test "JSON stringify omits a Void field and rejects a Void root" {
 	holder := Holder(void)
 	expect_equal((encoded(holder)?), "{}")?
 
-	invalid String! := error(Error("JSON: invalid data", kind: "EBADMSG"))
+	invalid String! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(stringify(void), invalid)?
 
-	failed Int! := error(Error("JSON: limit exceeded", kind: "EOVERFLOW"))
+	failed Int! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(
 		(encoded(failed)?),
-		"{\"error\":{\"cause\":{\"message\":\"JSON: limit exceeded\",\"kind\":\"EOVERFLOW\",\"details\":{}}}}",
+		"{\"error\":{\"cause\":{\"message\":\"limit exceeded\",\"kind\":\"EOVERFLOW\",\"details\":{}}}}",
 	)?
 }
 
@@ -435,7 +435,7 @@ test "JSON parse rejects shape mismatches as InvalidData" {
 	expect_invalid_data(parse[Profile]("[]"))?
 	expect_syntax_error(parse[Profile]("{"))?
 
-	limited Profile! := error(Error("JSON: limit exceeded", kind: "EOVERFLOW"))
+	limited Profile! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(parse[Profile](missing, JsonOptions(max_bytes: 2)), limited)?
 }
 

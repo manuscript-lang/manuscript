@@ -21,7 +21,7 @@ int64_t msrt_start_nanos(void);
 /* ms-sig: msrt_args(out: *mut VecVal) */
 void msrt_args(MsList *out);
 
-/* ms-sig: msrt_exit_frees() -> u8 @domain=unwind @end */
+/* ms-sig: msrt_exit_frees() -> u8 @end */
 uint8_t msrt_exit_frees(void);
 
 /* ms-sig: msrt_process_on_exit(hook: extern "C" fn()) */

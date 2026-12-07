@@ -52,7 +52,7 @@ test "results hold errors that compare by message, kind and details" {
 
 test "a failed native names its subject in the message" {
 	failed := parse_int("+", 10)
-	expect_equal(failed.err().message, "number: invalid data")?
+	expect_equal(failed.err().message, "invalid data")?
 	expect_equal(failed.err().kind, "EBADMSG")?
 }
 // expect-exit: 0

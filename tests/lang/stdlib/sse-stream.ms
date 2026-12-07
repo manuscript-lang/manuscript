@@ -197,7 +197,7 @@ test "a read failure is the stream's error and events before it arrive" {
 			Chunks(
 				["data: a\n\n".to_bytes()],
 				0,
-				Error("I/O: closed", kind: "EBADF"),
+				Error("closed", kind: "EBADF"),
 			)
 		)
 	)

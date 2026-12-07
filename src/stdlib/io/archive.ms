@@ -339,7 +339,7 @@ type TarEntries {
 // Internal: fails with `EOVERFLOW` when a member of `size` data bytes exceeds
 // `max_entry_bytes` or would take the archive past `max_bytes`.
 fn TarEntries.check_size(size Int) Void! {
-	over Void! := error(Error("archive: limit exceeded", kind: "EOVERFLOW"))
+	over Void! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	most := self.options.max_entry_bytes
 	if most != null {
 		if size > most { return over }
@@ -367,7 +367,7 @@ fn TarEntries.member_length(ended Bool) Int! {
 		flag := block.get_or(156, 0).to_int()
 		var size = tar_size(block)
 		var padded = 0
-		if size < 0 { return error(Error("archive: invalid archive", kind: "EBADMSG")) }
+		if size < 0 { return error(Error("invalid archive", kind: "EBADMSG")) }
 
 		// 'x', 'g', 'L' and 'K' carry data for the header that follows them.
 		extension := flag == 120 or flag == 103 or flag == 76 or flag == 75
@@ -416,7 +416,7 @@ fn TarEntries.member_length(ended Bool) Int! {
 // Internal: applies `unpack`'s whole-archive path rules across members: no duplicate
 // path, no file that is also a directory, and no entry below a file.
 fn var TarEntries.admit(path String, directory Bool) Void! {
-	invalid Void! := error(Error("archive: invalid archive", kind: "EBADMSG"))
+	invalid Void! := error(Error("invalid archive", kind: "EBADMSG"))
 	if self.names.contains(
 		path.clone()
 	) { return invalid }
@@ -475,14 +475,14 @@ fn var TarEntries.drain(var out List[ArchiveEntry], ended Bool) Void! {
 		most := self.options.max_entries
 		if most != null {
 			if self.count > most {
-				return error(Error("archive: limit exceeded", kind: "EOVERFLOW"))
+				return error(Error("limit exceeded", kind: "EOVERFLOW"))
 			}
 		}
 
 		most := self.options.max_bytes
 		if most != null {
 			if self.total > most {
-				return error(Error("archive: limit exceeded", kind: "EOVERFLOW"))
+				return error(Error("limit exceeded", kind: "EOVERFLOW"))
 			}
 		}
 	}
@@ -501,7 +501,7 @@ fn var TarEntries.finish(var out List[ArchiveEntry]) Void! {
 	self.drain(out, true)?
 	if self.done or self.buffer.is_empty() { return ok() }
 
-	return error(Error("archive: truncated tar", kind: "EBADMSG"))
+	return error(Error("truncated tar", kind: "EBADMSG"))
 }
 
 // Reads the entries of a tar byte stream one at a time, for archives too big to hold

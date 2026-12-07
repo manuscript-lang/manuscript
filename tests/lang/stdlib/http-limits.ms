@@ -79,7 +79,7 @@ test "serve rejects a zero request timeout" {
 			options: HttpServerOptions(timeout: 0.seconds()),
 		)
 	)?
-	expect_equal(failure, Error("HTTP: invalid input", kind: "EINVAL"))?
+	expect_equal(failure, Error("invalid input", kind: "EINVAL"))?
 }
 
 test "client honors response headers above 100 KiB up to max_header_bytes" {

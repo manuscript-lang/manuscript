@@ -50,13 +50,13 @@ test "an over-budget line fails the read after the lines before it" {
 	}
 
 	expect_equal(seen, ["ok"])?
-	expect_equal(failure, Error("I/O: limit exceeded", kind: "EOVERFLOW"))?
+	expect_equal(failure, Error("limit exceeded", kind: "EOVERFLOW"))?
 }
 
 test "a closed stream fails the first read with its error" {
 	var input = lines(closed_reader())
 	step := input.next()
-	expect_equal(step, error(Error("I/O: resource is closed", kind: "EBADF")))?
+	expect_equal(step, error(Error("resource is closed", kind: "EBADF")))?
 }
 
 test "break and continue work in a stream loop" {

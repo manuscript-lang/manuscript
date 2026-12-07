@@ -111,11 +111,11 @@ test "host names resolve whatever their case" {
 test "an empty Unix socket path is invalid input" {
 	expect_equal(
 		expect_error(listen_unix(""))?,
-		Error("network: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 	expect_equal(
 		expect_error(connect_unix("", timeout: 1.seconds()).wait())?,
-		Error("network: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 }
 
@@ -140,7 +140,7 @@ test "network restriction denies admission and close rejects acquisitions" {
 	expect_false(
 		(
 			(expect_error(scoped.listen("127.0.0.1:0"))?) != Error(
-				"network: permission denied",
+				"permission denied",
 				kind: "EACCES",
 			)
 		)
@@ -156,7 +156,7 @@ test "network restriction denies admission and close rejects acquisitions" {
 						timeout: 1.seconds(),
 					)
 				)?
-			) != Error("network: resource is closed", kind: "EBADF")
+			) != Error("resource is closed", kind: "EBADF")
 		)
 	)?
 }
@@ -172,7 +172,7 @@ test "typed addresses preserve normalization and reject zones" {
 fn expect_ip_error(input String) Void! {
 	expect_equal(
 		(expect_error(parse_ip(input))?),
-		Error("network: invalid data", kind: "EBADMSG"),
+		Error("invalid data", kind: "EBADMSG"),
 	)?
 }
 

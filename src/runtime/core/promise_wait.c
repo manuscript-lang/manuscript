@@ -215,7 +215,7 @@ static bool set_tokens(const MsPromise *ids, size_t count, uint64_t from, uint64
     }
     if (to != 0 && promise_table.hot.ptr[row].token != 0) {
       (void)set_tokens(ids, at, to, 0);
-      promise_fail("promise: another task is already waiting on this promise");
+      promise_fail("another task is already waiting on this promise");
       return false;
     }
     if (to != 0 || promise_table.hot.ptr[row].token == from) {
@@ -257,7 +257,7 @@ static int64_t wait_any_mixed(const MsPromise *ids, size_t count, int64_t timeou
     }
     const uint64_t token = ms_token_new(MS_TOKEN_REMOTE);
     if (token == 0) {
-      promise_fail("promise: out of wait tokens");
+      promise_fail("out of wait tokens");
       return 0;
     }
     if (!set_tokens(ids, count, 0, token)) {
@@ -309,7 +309,7 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
     }
     const uint64_t token = ms_token_new(elsewhere ? MS_TOKEN_REMOTE : 0);
     if (token == 0) {
-      promise_fail("promise: out of wait tokens");
+      promise_fail("out of wait tokens");
       return 0;
     }
     if (!set_tokens(ids, count, 0, token)) {

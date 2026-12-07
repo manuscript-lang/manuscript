@@ -1125,10 +1125,10 @@ export type SearchResult {
 export fn filled[T Clonable](value T, count Int, max_items Int?) List[T]! {
 	limit := max_items or 9223372036854775807
 	if count < 0 or limit < 0 {
-		return error(Error("collection: invalid input", kind: "EINVAL"))
+		return error(Error("invalid input", kind: "EINVAL"))
 	}
 	if count > limit or count > MAX_LIST_ITEMS {
-		return error(Error("collection: limit exceeded", kind: "EOVERFLOW"))
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
 	return ok([value.clone()].repeated(count))

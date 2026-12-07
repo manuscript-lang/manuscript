@@ -16,18 +16,18 @@ test "numbers radix and signed boundaries" {
 }
 
 test "numbers reject whitespace separators overflow and invalid radix" {
-	invalid Int! := error(Error("number: invalid data", kind: "EBADMSG"))
+	invalid Int! := error(Error("invalid data", kind: "EBADMSG"))
 	for text in [" 1", "1_0", "0x10", "+", "١"] {
 		expect_equal(parse_int(text, 10), invalid)?
 	}
 
-	overflow Int! := error(Error("number: value out of range", kind: "ERANGE"))
+	overflow Int! := error(Error("value out of range", kind: "ERANGE"))
 	expect_equal(parse_int("9223372036854775808", 10), overflow)?
 
-	radix_error Int! := error(Error("number: invalid input", kind: "EINVAL"))
+	radix_error Int! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(parse_int("1", 1), radix_error)?
 
-	float_error Float! := error(Error("number: invalid data", kind: "EBADMSG"))
+	float_error Float! := error(Error("invalid data", kind: "EBADMSG"))
 	for text in [" 1.0", "1_0", "1.", "0x1p2"] {
 		expect_equal(parse_float(text), float_error)?
 	}

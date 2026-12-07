@@ -32,5 +32,5 @@ fn Echo.spawn(
 	arguments List[String],
 	options SpawnOptions,
 ) Subprocess! {
-	return error(Error("process: service unavailable", kind: "EAGAIN"))
+	return error(Error("service unavailable", kind: "EAGAIN"))
 }

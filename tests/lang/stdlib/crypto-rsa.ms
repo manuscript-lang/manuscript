@@ -84,29 +84,29 @@ test "RSA malformed keys and signatures fail without faulting" {
 	for key in [bad.clone(), public] {
 		expect_equal(
 			rsa_sign(key, HashAlgorithm.Sha256, data).err(),
-			Error("cryptography: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 		expect_equal(
 			rsa_sign_pss(key, HashAlgorithm.Sha256, data).err(),
-			Error("cryptography: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 		expect_equal(
 			rsa_decrypt(key, HashAlgorithm.Sha256, data).err(),
-			Error("cryptography: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	}
 
 	expect_equal(
 		rsa_encrypt(bad, HashAlgorithm.Sha256, data).err(),
-		Error("cryptography: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 	expect_equal(
 		rsa_generate(1024).err(),
-		Error("cryptography: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 	expect_equal(
 		widened_sign(bad).err().message,
-		Error("cryptography: invalid input", kind: "EINVAL").message,
+		Error("invalid input", kind: "EINVAL").message,
 	)?
 	expect_true(widened_sign(private).is_ok())?
 }
@@ -119,25 +119,25 @@ test "RSA OAEP rejects ciphertext and oversized plaintext with domain errors" {
 	for bytes in ["".to_bytes(), "invalid ciphertext".to_bytes()] {
 		expect_equal(
 			rsa_decrypt(private, HashAlgorithm.Sha256, bytes).err(),
-			Error("cryptography: authentication failed", kind: "EAUTH"),
+			Error("authentication failed", kind: "EAUTH"),
 		)?
 	}
 	expect_equal(
 		rsa_decrypt(private, HashAlgorithm.Sha384, ciphertext).err(),
-		Error("cryptography: authentication failed", kind: "EAUTH"),
+		Error("authentication failed", kind: "EAUTH"),
 	)?
 
 	oversized := "x".repeat(127)
 	expect_equal(
 		rsa_encrypt(public, HashAlgorithm.Sha512, oversized.to_bytes()).err(),
-		Error("cryptography: invalid input", kind: "EINVAL"),
+		Error("invalid input", kind: "EINVAL"),
 	)?
 
 	empty := rsa_encrypt(public, HashAlgorithm.Sha256, "".to_bytes())?
 	expect_equal(rsa_decrypt(private, HashAlgorithm.Sha256, empty)?, "".to_bytes())?
 	expect_equal(
 		widened_decrypt(private, "bad".to_bytes()).err().message,
-		Error("cryptography: authentication failed", kind: "EAUTH").message,
+		Error("authentication failed", kind: "EAUTH").message,
 	)?
 	expect_equal(widened_decrypt(private, ciphertext)?, data)?
 }

@@ -46,10 +46,10 @@ fn wait_twice_on(id Int) Int! {
 }
 
 test "a call on a wait group that does not exist faults the work" {
-	expect_true(report_of(next_of_no_group)?.contains("promise: no such wait group"))?
-	expect_true(report_of(poll_of_no_group)?.contains("promise: no such wait group"))?
-	expect_true(report_of(join_of_no_group)?.contains("promise: no such wait group"))?
-	expect_true(report_of(free_of_no_group)?.contains("promise: no such wait group"))?
+	expect_true(report_of(next_of_no_group)?.contains("no such wait group"))?
+	expect_true(report_of(poll_of_no_group)?.contains("no such wait group"))?
+	expect_true(report_of(join_of_no_group)?.contains("no such wait group"))?
+	expect_true(report_of(free_of_no_group)?.contains("no such wait group"))?
 }
 
 test "a second waiter on one promise faults and leaves the promise waitable" {

@@ -192,9 +192,9 @@ test "regex replace_all preserves literal text and exact output budgets" {
 	expect_equal((pattern.replace_all("aa", "é", 4)?), "éé")?
 
 	limited String! := error(
-		Error("regular expression: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
-	invalid String! := error(Error("regular expression: invalid input", kind: "EINVAL"))
+	invalid String! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(pattern.replace_all("aa", "é", 3), limited)?
 	expect_equal(all("a", "", -1), invalid)?
 	expect_equal((all("a", "", 0)?), "")?

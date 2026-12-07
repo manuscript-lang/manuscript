@@ -81,7 +81,7 @@ test "capture spans distinguish no match absent groups and empty captures" {
 	(
 		expect_equal(
 			expect_error(plain.capture_spans("aé", 0))?,
-			Error("regular expression: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 }
@@ -117,7 +117,7 @@ test "span budgets cover whole and unmatched capture slots" {
 	(
 		expect_equal(
 			expect_error(re.find_all_spans("ab", 1))?,
-			Error("regular expression: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(
@@ -129,7 +129,7 @@ test "span budgets cover whole and unmatched capture slots" {
 	(
 		expect_equal(
 			expect_error(re.capture_spans("ab", 2))?,
-			Error("regular expression: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 
@@ -138,13 +138,13 @@ test "span budgets cover whole and unmatched capture slots" {
 	(
 		expect_equal(
 			expect_error(re.capture_all_spans("ab", 2, 5))?,
-			Error("regular expression: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(re.capture_all_spans("ab", 1, 6))?,
-			Error("regular expression: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(
@@ -159,7 +159,7 @@ test "span budgets cover whole and unmatched capture slots" {
 			expect_equal(
 				expect_error(re.find_all_spans("", cap))?,
 				Error(
-					"regular expression: invalid input",
+					"invalid input",
 					kind: "EINVAL",
 				),
 			)?
@@ -168,7 +168,7 @@ test "span budgets cover whole and unmatched capture slots" {
 			expect_equal(
 				expect_error(re.capture_spans("", cap))?,
 				Error(
-					"regular expression: invalid input",
+					"invalid input",
 					kind: "EINVAL",
 				),
 			)?
@@ -177,7 +177,7 @@ test "span budgets cover whole and unmatched capture slots" {
 			expect_equal(
 				expect_error(re.capture_all_spans("", cap, null))?,
 				Error(
-					"regular expression: invalid input",
+					"invalid input",
 					kind: "EINVAL",
 				),
 			)?
@@ -186,7 +186,7 @@ test "span budgets cover whole and unmatched capture slots" {
 			expect_equal(
 				expect_error(re.capture_all_spans("", null, cap))?,
 				Error(
-					"regular expression: invalid input",
+					"invalid input",
 					kind: "EINVAL",
 				),
 			)?
@@ -223,13 +223,13 @@ test "span results remain bounded for dense matches" {
 	(
 		expect_equal(
 			expect_error(re.find_all_spans(text, 1))?,
-			Error("regular expression: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(re.capture_all_spans(text, null, 3))?,
-			Error("regular expression: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 	)
 	(

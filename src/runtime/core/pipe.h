@@ -15,16 +15,16 @@ enum {
 /* A pipe whose writers' flush waits above `capacity` queued values. It starts with one writer (the Pipe value). */
 int64_t msrt_pipe_new(int64_t capacity);
 /* Another writing end, like dup on a descriptor. */
-/* ms-sig: msrt_pipe_add_writer(pipe: i64) @domain=pipe */
+/* ms-sig: msrt_pipe_add_writer(pipe: i64) */
 void msrt_pipe_add_writer(int64_t pipe);
 /* Moves the owned value at `value` (of `desc`) into the pipe; never waits. */
-/* ms-sig: msrt_pipe_write(pipe: i64, value: *mut u8, d: ValueDesc) -> i64 @domain=pipe @end */
+/* ms-sig: msrt_pipe_write(pipe: i64, value: *mut u8, d: ValueDesc) -> i64 @end */
 int64_t msrt_pipe_write(int64_t pipe, uint8_t *value, const MsTypeDesc *desc);
 /* A promise for the next value (take it with msrt_promise_take), or no value once every writer has closed and the
  * queues are empty. A second read while one waits faults. */
 int64_t msrt_pipe_read(int64_t pipe);
 /* Takes a queued value into `out` (writable memory for `desc`) and answers 1, or answers 0 when none is queued. */
-/* ms-sig: msrt_pipe_try(pipe: i64, d: ValueDesc, out: *mut u8) -> u8 @domain=pipe */
+/* ms-sig: msrt_pipe_try(pipe: i64, d: ValueDesc, out: *mut u8) -> u8 */
 uint8_t msrt_pipe_try(int64_t pipe, const MsTypeDesc *desc, uint8_t *out);
 /* Whether a read would finish with no value: every writer closed and nothing queued. */
 int64_t msrt_pipe_ended(int64_t pipe);
@@ -33,10 +33,10 @@ int64_t msrt_pipe_brief_wait(int64_t pipe);
 /* A promise that finishes when no more than `capacity` values are queued or the reader is gone. */
 int64_t msrt_pipe_flush(int64_t pipe);
 /* Closes one writing end; the last one ends a waiting read. */
-/* ms-sig: msrt_pipe_close_writer(pipe: i64) @domain=pipe */
+/* ms-sig: msrt_pipe_close_writer(pipe: i64) */
 void msrt_pipe_close_writer(int64_t pipe);
 /* Closes the reading end: queued values are dropped, flushes finish, later writes answer MS_PIPE_CLOSED. */
-/* ms-sig: msrt_pipe_close_reader(pipe: i64) @domain=pipe */
+/* ms-sig: msrt_pipe_close_reader(pipe: i64) */
 void msrt_pipe_close_reader(int64_t pipe);
 
 /* Frees the tables of retired pipes (cells' rings, chunks without a live pipe, the free list) that

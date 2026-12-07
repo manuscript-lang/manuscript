@@ -2,7 +2,6 @@
  * return a status (0 ok, otherwise the runtime's MS_STATUS_* code) and write their result through `out` only
  * on success; MS_STATUS_FAILED carries its text through `err`. Records cross as one record, or a list of
  * them, per call. Symbols are listed in src/runtime/symbols/system.txt. */
-/* ms: domain system */
 #ifndef MS_RUNTIME_STD_SYSTEM_H
 #define MS_RUNTIME_STD_SYSTEM_H
 
@@ -40,38 +39,38 @@ typedef struct MsMetrics {
   int64_t available_parallelism;
 } MsMetrics;
 
-/* ms-sig: msstd_system_constants(out: *mut MapVal) @domain=system */
+/* ms-sig: msstd_system_constants(out: *mut MapVal) */
 void msstd_system_constants(MsMap *out);
-/* ms-sig: msstd_system_cpus(out: *mut VecVal, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_cpus(out: *mut VecVal, err: ErrSlot) -> u8 */
 uint8_t msstd_system_cpus(MsBytes *out, MsString *err);
-/* ms-sig: msstd_system_dev_null(out: *mut StrVal) @domain=system */
+/* ms-sig: msstd_system_dev_null(out: *mut StrVal) */
 void msstd_system_dev_null(MsString *out);
-/* ms-sig: msstd_system_end_of_line(out: *mut StrVal) @domain=system */
+/* ms-sig: msstd_system_end_of_line(out: *mut StrVal) */
 void msstd_system_end_of_line(MsString *out);
-/* ms-sig: msstd_system_endianness(out: *mut StrVal) @domain=system */
+/* ms-sig: msstd_system_endianness(out: *mut StrVal) */
 void msstd_system_endianness(MsString *out);
-/* ms-sig: msstd_system_get_priority(pid: i64, out: *mut i64, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_get_priority(pid: i64, out: *mut i64, err: ErrSlot) -> u8 */
 uint8_t msstd_system_get_priority(int64_t pid, int64_t *out, MsString *err);
-/* ms-sig: msstd_system_home_directory(out: *mut StrVal, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_home_directory(out: *mut StrVal, err: ErrSlot) -> u8 */
 uint8_t msstd_system_home_directory(MsString *out, MsString *err);
-/* ms-sig: msstd_system_hostname(out: *mut StrVal, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_hostname(out: *mut StrVal, err: ErrSlot) -> u8 */
 uint8_t msstd_system_hostname(MsString *out, MsString *err);
-/* ms-sig: msstd_system_info(out: *mut SystemInfoOut) @domain=system */
+/* ms-sig: msstd_system_info(out: *mut SystemInfoOut) */
 void msstd_system_info(MsSystemInfo *out);
-/* ms-sig: msstd_system_machine(out: *mut StrVal, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_machine(out: *mut StrVal, err: ErrSlot) -> u8 */
 uint8_t msstd_system_machine(MsString *out, MsString *err);
-/* ms-sig: msstd_system_metrics(out: *mut MetricsOut, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_metrics(out: *mut MetricsOut, err: ErrSlot) -> u8 */
 uint8_t msstd_system_metrics(MsMetrics *out, MsString *err);
-/* ms-sig: msstd_system_network_interfaces(out: *mut VecVal, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_network_interfaces(out: *mut VecVal, err: ErrSlot) -> u8 */
 uint8_t msstd_system_network_interfaces(MsBytes *out, MsString *err);
 int64_t msstd_system_os(void);
-/* ms-sig: msstd_system_os_release(out: *mut StrVal, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_os_release(out: *mut StrVal, err: ErrSlot) -> u8 */
 uint8_t msstd_system_os_release(MsString *out, MsString *err);
-/* ms-sig: msstd_system_os_version(out: *mut StrVal, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_os_version(out: *mut StrVal, err: ErrSlot) -> u8 */
 uint8_t msstd_system_os_version(MsString *out, MsString *err);
-/* ms-sig: msstd_system_set_priority(pid: i64, priority: i64, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_set_priority(pid: i64, priority: i64, err: ErrSlot) -> u8 */
 uint8_t msstd_system_set_priority(int64_t pid, int64_t priority, MsString *err);
-/* ms-sig: msstd_system_user_info(out: *mut UserInfoOut, err: ErrSlot) -> u8 @domain=system */
+/* ms-sig: msstd_system_user_info(out: *mut UserInfoOut, err: ErrSlot) -> u8 */
 uint8_t msstd_system_user_info(MsUserInfo *out, MsString *err);
 
 #endif

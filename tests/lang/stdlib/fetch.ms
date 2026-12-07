@@ -154,7 +154,7 @@ test "fetch times out a slow response" {
 	url := f"http://{server.address()}/slow"
 	slow := fetch(url, FetchOptions(timeout: milliseconds(200))).wait()
 	expect_equal(slow.is_error(), true)?
-	expect_equal(slow.err().message, "HTTP: operation timed out")?
+	expect_equal(slow.err().message, "operation timed out")?
 }
 
 test "Fetcher.stream returns the body incrementally and reuses the client" {

@@ -204,7 +204,7 @@ test "file transport appends and flushes with scoped cleanup" {
 	missing := f"{directory.path()}/missing/events.ndjson"
 	refused := expect_error(file_transport(missing))?
 	expect_equal(refused.kind, "ENOENT")?
-	expect_equal(refused.message, f"filesystem: file or directory not found: {missing}")?
+	expect_equal(refused.message, f"file or directory not found: {missing}")?
 }
 
 test "stdout transport accepts records and leaves stdout open" {

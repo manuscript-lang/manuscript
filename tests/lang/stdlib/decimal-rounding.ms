@@ -42,15 +42,15 @@ test "decimal scale extremes and invalid requests return typed errors" {
 	expect_equal((1e6144d.round(-6144)?), 1e6144d)?
 	expect_equal((0d.to_fixed(6176)?).scalar_length(), 6178)?
 
-	invalid_round Decimal! := error(Error("number: invalid input", kind: "EINVAL"))
+	invalid_round Decimal! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(0d.round(-6145), invalid_round)?
 	expect_equal(0d.round(6177), invalid_round)?
 
-	invalid_fixed String! := error(Error("number: invalid input", kind: "EINVAL"))
+	invalid_fixed String! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(0d.to_fixed(-1), invalid_fixed)?
 	expect_equal(0d.to_fixed(6177), invalid_fixed)?
 
-	overflow Decimal! := error(Error("number: value out of range", kind: "ERANGE"))
+	overflow Decimal! := error(Error("value out of range", kind: "ERANGE"))
 	expect_equal(9.999999999999999999999999999999999e6144d.round(-6144), overflow)?
 }
 

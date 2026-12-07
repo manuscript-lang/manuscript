@@ -357,7 +357,7 @@ test "growth limits and invalid inputs return values" {
 	expect_equal("x".pad_end(target_length: 4, padding: ""), "x")?
 
 	list_limit List[Int]! := error(
-		Error("collection: limit exceeded", kind: "EOVERFLOW")
+		Error("limit exceeded", kind: "EOVERFLOW")
 	)
 	expect_equal(filled(value: 1, count: 2, max_items: 1), list_limit)?
 }
@@ -461,8 +461,8 @@ test "normalization, empty separators, and precision formatting" {
 	expect_equal("".replace_first(old: "", new: "-"), "-")?
 	expect_equal("é".concat(other: "🙂"), "é🙂")?
 
-	invalid String! := error(Error("string: invalid input", kind: "EINVAL"))
-	limit String! := error(Error("string: limit exceeded", kind: "EOVERFLOW"))
+	invalid String! := error(Error("invalid input", kind: "EINVAL"))
+	limit String! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal("é".normalize(form: "invalid", max_bytes: 8), invalid)?
 	expect_equal("é".normalize(form: "NFD", max_bytes: 2), limit)?
 }

@@ -114,7 +114,7 @@ fn read_bounded[T](var source Source[T], bound Duration) T?! {
 	got := source.next()
 	msrt_task_read_limit_restore(previous)
 	if got.is_error() and monotonic().difference(started).compare(bound) >= 0 {
-		return error(Error("I/O: read timed out", kind: "ETIMEDOUT"))
+		return error(Error("read timed out", kind: "ETIMEDOUT"))
 	}
 
 	return got
@@ -172,7 +172,7 @@ type ClosedSink[T] {
 }
 
 fn var ClosedSink[T].write(move value T) Void! {
-	return error(Error("I/O: resource is closed", kind: "EBADF"))
+	return error(Error("resource is closed", kind: "EBADF"))
 }
 
 fn var ClosedSink[T].flush() Void! {
@@ -409,7 +409,7 @@ fn pipe_next[T](id Int) T?! {
 
 	if code != 0 {
 		msrt_promise_drop(p)
-		return error(Error("pipe: read cancelled", kind: "ECANCELED"))
+		return error(Error("read cancelled", kind: "ECANCELED"))
 	}
 
 	value := msrt_promise_take[T](p)
@@ -438,7 +438,7 @@ type PipeSink[T] {
 
 fn var PipeSink[T].write(move value T) Void! {
 	status := msrt_pipe_write[T](self.id, value)
-	if status == 1 { return error(Error("pipe: the reader is gone", kind: "EBADF")) }
+	if status == 1 { return error(Error("the reader is gone", kind: "EBADF")) }
 
 	// Back pressure: status 2 says the pipe is above its capacity; the writer waits
 	// for the reader to take it back down.

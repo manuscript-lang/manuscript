@@ -28,7 +28,7 @@ type Lines {
 fn Lines.check(size Int) Void! {
 	limit := self.max_bytes
 	if limit != null {
-		if size > limit { return error(Error("I/O: limit exceeded", kind: "EOVERFLOW")) }
+		if size > limit { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
 	}
 }
 
@@ -39,7 +39,7 @@ fn Lines.decode(start, stop Int) String! {
 	text := self.data.decode_utf8_range(start, stop)
 	if text != null { return ok(text) }
 
-	return error(Error("I/O: line is not valid UTF-8", kind: "EBADMSG"))
+	return error(Error("line is not valid UTF-8", kind: "EBADMSG"))
 }
 
 // Internal: joins only a completed line. Incomplete chunks are appended directly into
@@ -77,7 +77,7 @@ fn var Lines.take(stop Int, terminated Bool) String! {
 	text := all.decode_utf8_range(0, trimmed)
 	if text != null { return ok(text) }
 
-	return error(Error("I/O: line is not valid UTF-8", kind: "EBADMSG"))
+	return error(Error("line is not valid UTF-8", kind: "EBADMSG"))
 }
 
 fn var Lines.next() String?! {

@@ -225,7 +225,7 @@ fn hold Instant.clamp(hold low, high Instant) &Instant {
 }
 
 fn out_of_range() Error {
-	return Error("time: value out of range", kind: "ERANGE")
+	return Error("value out of range", kind: "ERANGE")
 }
 
 // Whole seconds and a nanosecond remainder of a nanosecond count, which may lie
@@ -531,12 +531,12 @@ fn CalendarDate.days_between(other CalendarDate) Int {
 // `ERANGE` if the result falls outside `0001-01-01` through `9999-12-31`.
 fn CalendarDate.add_days(days Int) CalendarDate! {
 	if days < -3652059 or days > 3652059 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	target := days_from_civil(self.year, self.month, self.day) + days
 	if target < -719162 or target > 2932896 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	return ok(civil_from_days(target))
@@ -547,12 +547,12 @@ fn CalendarDate.add_days(days Int) CalendarDate! {
 // Returns `ERANGE` if the result falls outside years 1 through 9999.
 fn CalendarDate.add_months(months Int) CalendarDate! {
 	if months < -120000 or months > 120000 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	total := (self.year - 1) * 12 + (self.month - 1) + months
 	if total < 0 or total > 119987 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	year := total / 12 + 1
@@ -566,12 +566,12 @@ fn CalendarDate.add_months(months Int) CalendarDate! {
 // years 1 through 9999.
 fn CalendarDate.add_years(years Int) CalendarDate! {
 	if years < -10000 or years > 10000 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	year := self.year + years
 	if year < 1 or year > 9999 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	day := self.day.min(days_in_month(year, self.month))
@@ -601,10 +601,10 @@ fn CalendarDate.to_timestamp(zone String = "UTC") Timestamp! {
 // Invalid dates (such as February 29 in a non-leap year) return `EINVAL`.
 export fn calendar_date(year, month, day Int) CalendarDate! {
 	if year < 1 or year > 9999 or month < 1 or month > 12 {
-		return error(Error("time: invalid calendar date", kind: "EINVAL"))
+		return error(Error("invalid calendar date", kind: "EINVAL"))
 	}
 	if day < 1 or day > days_in_month(year, month) {
-		return error(Error("time: invalid calendar date", kind: "EINVAL"))
+		return error(Error("invalid calendar date", kind: "EINVAL"))
 	}
 
 	return ok(CalendarDate(year: year, month: month, day: day))
@@ -615,17 +615,17 @@ export fn calendar_date(year, month, day Int) CalendarDate! {
 export fn parse_date(text String) CalendarDate! {
 	raw := text.view_bytes()
 	if raw.length() != 10 or raw.get(4) != 45 or raw.get(7) != 45 {
-		return error(Error("time: invalid date", kind: "EBADMSG"))
+		return error(Error("invalid date", kind: "EBADMSG"))
 	}
 
 	y := parse_ascii_digits(raw, 0, 4)
 	m := parse_ascii_digits(raw, 5, 2)
 	d := parse_ascii_digits(raw, 8, 2)
 	if y == null or m == null or d == null {
-		return error(Error("time: invalid date", kind: "EBADMSG"))
+		return error(Error("invalid date", kind: "EBADMSG"))
 	}
 	if y < 1 or m < 1 or m > 12 or d < 1 or d > days_in_month(y, m) {
-		return error(Error("time: invalid date", kind: "EBADMSG"))
+		return error(Error("invalid date", kind: "EBADMSG"))
 	}
 
 	return ok(CalendarDate(year: y, month: m, day: d))
@@ -759,14 +759,14 @@ A well-formed span outside -9223372036854775808 through 9223372036854775807 nano
 export fn parse_duration(text String) Duration! {
 	data := text.view_bytes()
 	size := data.length()
-	if size == 0 { return error(Error("time: invalid data", kind: "EBADMSG")) }
+	if size == 0 { return error(Error("invalid data", kind: "EBADMSG")) }
 
 	var pos = 0
 	negative := data.get(0).to_int() == 45
 	if negative or data.get(
 		0
 	).to_int() == 43 { pos += 1 }
-	if pos == size { return error(Error("time: invalid data", kind: "EBADMSG")) }
+	if pos == size { return error(Error("invalid data", kind: "EBADMSG")) }
 	if size - pos == 1 and data.get(pos).to_int() == 48 { return ok(nanoseconds(0)) }
 
 	// Accumulate negatively: the minimum Duration has no positive counterpart.
@@ -813,9 +813,9 @@ export fn parse_duration(text String) Duration! {
 
 		fraction_end := pos
 		if not has_whole and fraction_start == fraction_end {
-			return error(Error("time: invalid data", kind: "EBADMSG"))
+			return error(Error("invalid data", kind: "EBADMSG"))
 		}
-		if pos == size { return error(Error("time: invalid data", kind: "EBADMSG")) }
+		if pos == size { return error(Error("invalid data", kind: "EBADMSG")) }
 
 		var scale = 0
 		suffix := data.get(pos).to_int()
@@ -834,7 +834,7 @@ export fn parse_duration(text String) Duration! {
 			}
 		} else if suffix == 110 or suffix == 117 {
 			if pos == size or data.get(pos).to_int() != 115 {
-				return error(Error("time: invalid data", kind: "EBADMSG"))
+				return error(Error("invalid data", kind: "EBADMSG"))
 			}
 
 			scale = if suffix == 110 { 1 } else { 1000 }
@@ -846,13 +846,13 @@ export fn parse_duration(text String) Duration! {
 				or data.get(pos).to_int() != second
 				or data.get(pos + 1).to_int() != 115
 			) {
-				return error(Error("time: invalid data", kind: "EBADMSG"))
+				return error(Error("invalid data", kind: "EBADMSG"))
 			}
 
 			scale = 1000
 			pos += 2
 		} else {
-			return error(Error("time: invalid data", kind: "EBADMSG"))
+			return error(Error("invalid data", kind: "EBADMSG"))
 		}
 
 		// Continue syntax validation after overflow, but skip further arithmetic.
@@ -889,7 +889,7 @@ export fn parse_duration(text String) Duration! {
 		}
 	}
 
-	if overflow { return error(Error("time: value out of range", kind: "ERANGE")) }
+	if overflow { return error(Error("value out of range", kind: "ERANGE")) }
 
 	return ok(nanoseconds(if negative { total } else { -total }))
 }
@@ -947,10 +947,10 @@ export fn sleep(duration Duration) Promise[Void] {
 // extra nanoseconds into the seconds.
 export fn timestamp(seconds, nanoseconds Int) Timestamp! {
 	if nanoseconds < 0 or nanoseconds >= 1000000000 {
-		return error(Error("time: value out of range", kind: "ERANGE"))
+		return error(Error("value out of range", kind: "ERANGE"))
 	}
 	if seconds < -62135596800 or seconds > 253402300799 {
-		return error(Error("time: value out of range", kind: "ERANGE"))
+		return error(Error("value out of range", kind: "ERANGE"))
 	}
 
 	return ok(Timestamp(seconds: seconds, nanos: nanoseconds))

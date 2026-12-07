@@ -15,7 +15,6 @@
 #include "base/map.h"
 #include "base/string.h"
 
-/* ms: domain JSON */
 
 typedef int64_t (*JsonCtorFn)(int64_t kind, uint8_t *payload, uint8_t *out);
 
@@ -37,7 +36,7 @@ uint8_t msstd_json_node_tree(const void *doc, uint32_t id, const MsTypeDesc *des
  * the notes above), written to `out` on success. */
 /* ms-sig: msstd_json_parse_tree(text: *const StrVal, has_max_bytes: HasRaw, max_bytes: i64, has_max_depth:
  * HasRaw, max_depth: i64, has_max_values: HasRaw, max_values: i64, desc: ValueDesc, ctor: TreeCtor, out: *mut
- * u8, err: ErrSlot) -> u8 @domain=JSON @end */
+ * u8, err: ErrSlot) -> u8 @end */
 uint8_t msstd_json_parse_tree(const MsString *text, uint8_t has_max_bytes, int64_t max_bytes,
                               uint8_t has_max_depth, int64_t max_depth, uint8_t has_max_values,
                               int64_t max_values, const MsTypeDesc *desc, JsonCtorFn ctor, uint8_t *out,

@@ -9,7 +9,7 @@
 void msrt_slot_drop(const MsTypeDesc *d, uint8_t *slot);
 /* ms-sig: msrt_slot_copy(d: *const TypeDesc, src: *const u8, dst: *mut u8) @end */
 void msrt_slot_copy(const MsTypeDesc *d, const uint8_t *src, uint8_t *dst);
-/* ms-sig: msrt_slot_eq(d: *const TypeDesc, a: *const u8, b: *const u8) -> u8 @domain=slot @end */
+/* ms-sig: msrt_slot_eq(d: *const TypeDesc, a: *const u8, b: *const u8) -> u8 @end */
 uint8_t msrt_slot_eq(const MsTypeDesc *d, const uint8_t *a, const uint8_t *b);
 /* ms-sig: msrt_slot_hash(d: *const TypeDesc, slot: *const u8) -> i64 @end */
 int64_t msrt_slot_hash(const MsTypeDesc *d, const uint8_t *slot);

@@ -433,7 +433,7 @@ static void work_ended(MsPromise id, MsGuardStatus status, MsFaultText message) 
       hot->state = status == MS_GUARD_CANCELLED || interrupted ? STATE_CANCELLED : STATE_FAILED;
     }
     if (hot->state == STATE_FAILED && cold->report.bytes == NULL) {
-      static const char text[] = "promise: the work ended without a result";
+      static const char text[] = "the work ended without a result";
       cold->report.bytes = ms_alloc(sizeof text - 1);
       __builtin_memcpy(cold->report.bytes, text, sizeof text - 1);
       cold->report.length = sizeof text - 1;
@@ -497,7 +497,7 @@ static bool start_task(MsPromise id, MsObj *closure, const MsString *site) {
     promise_release_started(cold);
     msrt_obj_drop(closure);
     ms_promise_drop(id);
-    promise_fail("promise: cannot start the work: out of stacks");
+    promise_fail("cannot start the work: out of stacks");
     return false;
   }
   promise_table.cold.ptr[row].task = task;
@@ -763,7 +763,7 @@ bool promise_run_taken(MsPromise id, MsObj *closure) {
   if (ms_task_spawn(taken_entry, taken, MS_SPAWN_DETACHED, 0, &status) != 0) {
     return true;
   }
-  static const char text[] = "promise: cannot start the work: out of stacks";
+  static const char text[] = "cannot start the work: out of stacks";
   MsFaultText message = {.bytes = ms_alloc(sizeof text - 1), .length = sizeof text - 1};
   __builtin_memcpy(message.bytes, text, sizeof text - 1);
   msrt_obj_drop(closure);

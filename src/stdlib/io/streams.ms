@@ -42,7 +42,7 @@ type BytesSource {
 
 fn var BytesSource.next() Bytes?! {
 	if self.chunk < 1 {
-		return error(Error("I/O: chunk size must be positive", kind: "EINVAL"))
+		return error(Error("chunk size must be positive", kind: "EINVAL"))
 	}
 	if self.at >= self.data.length() { return ok(null) }
 
@@ -85,7 +85,7 @@ export fn collect[T](move input ReadStream[T], max_items Int? = null) List[T]! {
 		limit := max_items
 		if limit != null {
 			if items.length() > limit {
-				return error(Error("I/O: limit exceeded", kind: "EOVERFLOW"))
+				return error(Error("limit exceeded", kind: "EOVERFLOW"))
 			}
 		}
 	}
@@ -115,7 +115,7 @@ fn read_chunks(move input ReadStream[Bytes], max_bytes Int?) Bytes! {
 		limit := max_bytes
 		if limit != null {
 			if total > limit {
-				return error(Error("I/O: limit exceeded", kind: "EOVERFLOW"))
+				return error(Error("limit exceeded", kind: "EOVERFLOW"))
 			}
 		}
 
@@ -165,7 +165,7 @@ type BufferedSink {
 
 fn var BufferedSink.write(move value Bytes) Void! {
 	if self.limit < 1 {
-		return error(Error("I/O: buffer size must be positive", kind: "EINVAL"))
+		return error(Error("buffer size must be positive", kind: "EINVAL"))
 	}
 	if value.is_empty() { return ok() }
 	if self.buffered == 0 and value.length() >= self.limit {
@@ -187,7 +187,7 @@ fn var BufferedSink.write(move value Bytes) Void! {
 
 fn var BufferedSink.flush() Void! {
 	if self.limit < 1 {
-		return error(Error("I/O: buffer size must be positive", kind: "EINVAL"))
+		return error(Error("buffer size must be positive", kind: "EINVAL"))
 	}
 
 	if self.buffered > 0 {
@@ -259,7 +259,7 @@ type BufferedSource {
 
 fn var BufferedSource.next() Bytes?! {
 	if self.chunk < 1 {
-		return error(Error("I/O: chunk size must be positive", kind: "EINVAL"))
+		return error(Error("chunk size must be positive", kind: "EINVAL"))
 	}
 	if self.done { return ok(null) }
 

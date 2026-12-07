@@ -33,31 +33,31 @@ typedef struct MsTerminalSize {
 _Static_assert(sizeof(MsTerminalSize) == 16, "NativeTerminalSize layout");
 
 /* Reports terminal availability and color support (0, 16, 256 or 16777216) in one call. */
-/* ms-sig: msstd_terminal_capabilities(out: *mut TerminalCapabilities) @domain=terminal */
+/* ms-sig: msstd_terminal_capabilities(out: *mut TerminalCapabilities) */
 void msstd_terminal_capabilities(MsTerminalCapabilities *out);
 
 /* The size of the terminal behind standard output: not a terminal, or unsupported, or OK with columns and rows. */
-/* ms-sig: msstd_terminal_size(out: *mut TerminalSize) -> u8 @domain=terminal */
+/* ms-sig: msstd_terminal_size(out: *mut TerminalSize) -> u8 */
 uint8_t msstd_terminal_size(MsTerminalSize *out);
 
 /* Puts the terminal in raw mode: not a terminal, busy (one raw terminal at a time), or a handle. */
-/* ms-sig: msstd_terminal_raw_mode(out: *mut *mut ObjCell<RawH>, err: ErrSlot) -> u8 @domain=terminal */
+/* ms-sig: msstd_terminal_raw_mode(out: *mut *mut ObjCell<RawH>, err: ErrSlot) -> u8 */
 uint8_t msstd_terminal_raw_mode(MsObj **out, MsString *err);
 /* Another handle on the same raw terminal; the last handle's drop closes it. */
-/* ms-sig: msstd_terminal_raw_terminal_share(handle h: *const ObjCell<RawH>) -> *mut ObjCell<RawH> @domain=terminal @end */
+/* ms-sig: msstd_terminal_raw_terminal_share(handle h: *const ObjCell<RawH>) -> *mut ObjCell<RawH> @end */
 MsObj *msstd_terminal_raw_terminal_share(const MsObj *handle);
-/* ms-sig: msstd_terminal_raw_terminal_close(handle h: *const ObjCell<RawH>) @domain=terminal */
+/* ms-sig: msstd_terminal_raw_terminal_close(handle h: *const ObjCell<RawH>) */
 void msstd_terminal_raw_terminal_close(const MsObj *handle);
 /* The text written when the terminal closes. */
-/* ms-sig: msstd_terminal_raw_terminal_set_restore(handle h: *const ObjCell<RawH>, text: *const StrVal) @domain=terminal */
+/* ms-sig: msstd_terminal_raw_terminal_set_restore(handle h: *const ObjCell<RawH>, text: *const StrVal) */
 void msstd_terminal_raw_terminal_set_restore(const MsObj *handle, const MsString *text);
-/* ms-sig: msstd_terminal_raw_terminal_size(handle h: *const ObjCell<RawH>, out: *mut TerminalSize) -> u8 @domain=terminal */
+/* ms-sig: msstd_terminal_raw_terminal_size(handle h: *const ObjCell<RawH>, out: *mut TerminalSize) -> u8 */
 uint8_t msstd_terminal_raw_terminal_size(const MsObj *handle, MsTerminalSize *out);
-/* ms-sig: msstd_terminal_raw_terminal_write(handle h: *const ObjCell<RawH>, text: *const StrVal, err: ErrSlot) -> u8 @domain=terminal */
+/* ms-sig: msstd_terminal_raw_terminal_write(handle h: *const ObjCell<RawH>, text: *const StrVal, err: ErrSlot) -> u8 */
 uint8_t msstd_terminal_raw_terminal_write(const MsObj *handle, const MsString *text, MsString *err);
 /* Waits for input: OK with decoded text in `out`, NONE (nothing came: a resize, or `quick` ran out), CLOSED, or
  * TIMED_OUT. `quick` ends the wait after 40 ms, which resolves a lone escape byte. */
-/* ms-sig: msstd_terminal_raw_terminal_read(handle h: *const ObjCell<RawH>, quick: u8, out: *mut StrVal) -> u8 @domain=terminal */
+/* ms-sig: msstd_terminal_raw_terminal_read(handle h: *const ObjCell<RawH>, quick: u8, out: *mut StrVal) -> u8 */
 uint8_t msstd_terminal_raw_terminal_read(const MsObj *handle, uint8_t quick, MsString *out);
 
 #endif

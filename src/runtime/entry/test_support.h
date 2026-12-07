@@ -34,7 +34,7 @@ void msrt_test_edge_string(const MsString *text, MsString *out);
 
 /* Takes a bench body's last value so the work that computed it cannot be removed: the call is to a function the
  * compiler does not see into, and the value is read through its shape table's address. */
-/* ms-sig: msstd_bench_sink(shape: *const ShapeTable, value: *const u8) @domain=test @end */
+/* ms-sig: msstd_bench_sink(shape: *const ShapeTable, value: *const u8) @end */
 void msstd_bench_sink(const MsShapeTable *table, const void *value);
 
 #endif
