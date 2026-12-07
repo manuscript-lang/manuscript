@@ -218,6 +218,8 @@ type Parser {
 	bench_next Bool = false
 	// Whether the block being parsed is a bench body.
 	bench_body Bool = false
+	// Whether the block parsed last was a `{ ... }` bodiless stub.
+	ellipsis_body Bool = false
 }
 
 fn Parser.peek() UInt8 {
@@ -1428,6 +1430,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	}
 	ret_id := self.ast.strings.intern(ret_name)
 	var body = AST_NONE
+	var is_bodiless = false
 
 	if not is_extern {
 		if self.peek() == TK_ARROW {
@@ -1485,7 +1488,9 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 				body = self.ast.add_node(NK_BLOCK, ex, 1, arrow_span)
 			}
 		} else {
+			self.ellipsis_body = false
 			body = self.parse_block()
+			is_bodiless = self.ellipsis_body
 		}
 	}
 
@@ -1495,6 +1500,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		+ (if recv_var { 4 } else { 0 })
 		+ (if recv_move { 8 } else { 0 })
 		+ (if recv_hold { 16 } else { 0 })
+		+ (if is_bodiless { 32 } else { 0 })
 	)
 	flags := flags_int.to_uint32() or 0
 	extra_idx := self.ast.push_extra(ret_id)
@@ -2132,6 +2138,8 @@ fn var Parser.parse_block_statements(start UInt32) UInt32 {
 		self.error_at(rbrace_span, EMPTY_BLOCK_MSG)
 		return AST_NONE
 	}
+
+	self.ellipsis_body = is_stub
 
 	ex := self.ast.extra.length().to_uint32() or 0
 	for s in stmts {

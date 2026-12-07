@@ -15,8 +15,9 @@ import (
 	hex_encode from "@std/data/encoding.ms",
 	StringifyOptions, stringify from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
-	canonicalize, create_directory, exists, read_file from "@std/os/fs.ms",
+	arguments, working_directory from "@std/os/env.ms",
+	create_directory, exists, read_file from "@std/os/fs.ms",
+	is_absolute, resolve from "@std/os/path.ms",
 	RunOptions, run from "@std/os/process.ms",
 	monotonic, seconds from "@std/time.ms",
 
@@ -47,6 +48,15 @@ fn path_exists(path String) Bool {
 	return exists(path).get_or(false)
 }
 
+fn absolutize(path String) String {
+	if is_absolute(path) { return path.clone() }
+
+	cwd := working_directory()
+	if cwd.is_error() { return path.clone() }
+
+	return resolve(cwd.get(), [path.clone()]).get_or(path.clone())
+}
+
 fn first_existing(candidates List[String]) String? {
 	for candidate in candidates {
 		if not candidate.is_empty() and path_exists(candidate) {
@@ -56,22 +66,16 @@ fn first_existing(candidates List[String]) String? {
 	return null
 }
 
-// The compiler stages run from other directories and the tools they load must be
-// absolute paths, so a relative spelling is made absolute here.
-fn absolute(path String) String {
-	return canonicalize(path.clone()).get_or(path.clone())
-}
-
 fn resolve_tool_var(explicit String?, env_name String, fallbacks List[String]) String? {
-	if explicit != null and not explicit.is_empty() { return absolute(explicit) }
+	if explicit != null and not explicit.is_empty() { return absolutize(explicit) }
 
 	from_env := env(env_name, "")
-	if not from_env.is_empty() { return absolute(from_env) }
+	if not from_env.is_empty() { return absolutize(from_env) }
 
 	found := first_existing(fallbacks)
-	if found == null { return null }
+	if found != null { return absolutize(found) }
 
-	return absolute(found)
+	return null
 }
 
 fn shared_lib_name(base String) String {

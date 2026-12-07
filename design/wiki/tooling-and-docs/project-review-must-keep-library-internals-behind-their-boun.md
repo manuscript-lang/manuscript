@@ -6,7 +6,7 @@ Verified: inspection deliberately includes bundled standard source modules. Feed
 
 
 Apply when: changing inspection consumers, review facts, or diagram roots.
-Evidence: fact collection, CLI regressions, view regressions, [output contract](../../../documentation/developer-tooling/implementation.md#review-report).
+Evidence: fact collection, CLI regressions, view regressions,.
 Verify: a program importing process arguments has one project entry point in its review and keeps the standard call as a diagram leaf; recursive groups remain visible without `--entity`; an explanation's stable ID selects the same finding in a diff-marked JSON diagram.
 
 Verified: every `--diff` review fixture once held a patch that no longer matched its tree, so all six recorded only the "diff does not match" failure and a dead EFFECTS section went unnoticed. When a review fixture's expected status is 2, check that the case means to test rejection. Effect paths name the standard function whose declared effect was gained (`ms_library_effects`), not the first external call.

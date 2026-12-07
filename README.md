@@ -90,12 +90,6 @@ The language, diagnostics and tools are tuned against how coding agents actually
 - **Actionable diagnostics (`<cause>; <fix>`)**: catches typos and habits from other languages, emits `--json`, and applies mechanical repairs with `ms check --only types --fix` and `ms check --only lint --fix`.
 - **Bounded API lookup**: `ms search` returns only matching signatures, not a full manual.
 - **Comment-based effects**: mark `// ms: effect db.write` once; `ms check --only lint` flags every unapproved caller with its call chain. Git dependencies declare their allowed effects in `ms.toml` and fail the build if a newer version requests more.
-- **Visual and ranked review**: `ms map --format html` emits one offline HTML explorer (source, types, calls, ownership, `--diff` overlay); `ms map --view review --diff` ranks changed contracts, error flow, effects, and resource scopes.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/static/images/code-map-review-dark.png">
-  <img alt="A change review in the code map: place_order can now print, with its edited lines inline, the callers that gain the effect, and the review queue on the left" src="website/static/images/code-map-review.png">
-</picture>
 
 <!-- manuscript-example: {"mode":"error","contains":"did you mean 'print'?"} -->
 ```manuscript
@@ -136,7 +130,7 @@ effect.ms:9:12: warning MSL116: `audit` reaches db.write: audit -> save; permit 
 
 ## One tool, batteries included
 
-- **Toolchain**: `ms check` · `ms fmt` · `ms test` (property tests & `--fuzz`) · `ms bench` · `ms run --profile` (source-attributed pprof & folded stacks) · `ms map` · `ms search` · `ms lsp` · `ms build`
+- **Toolchain**: `ms check` · `ms fmt` · `ms test` (property tests & `--fuzz`) · `ms bench` · `ms search` · `ms lsp` · `ms build`
 - **Standard library**: HTTP/1.1, HTTP/2, WebSockets, TLS · typed JSON plus YAML, TOML, CSV, XML · crypto · regex · big integers & decimals · PNG/JPEG images · files, processes, git-pinned packages
 
 ## Get started

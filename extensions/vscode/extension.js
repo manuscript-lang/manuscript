@@ -1,7 +1,6 @@
 const vscode = require('vscode');
 const { LanguageClient } = require('vscode-languageclient/node');
 const path = require('node:path');
-const { targetFor } = require('./project-target');
 let stopClient;
 const documentSelector = [
   { scheme: 'file', language: 'manuscript' },
@@ -49,16 +48,6 @@ async function activate(context) {
       return client.sendRequest('manuscript/standardLibrarySource', { textDocument: { uri: uri.toString() } }, token);
     },
   }));
-  async function savedEditor() {
-    if (!vscode.workspace.isTrusted) {
-      vscode.window.showErrorMessage('Trust this workspace before running Manuscript code.');
-      return;
-    }
-    const editor = vscode.window.activeTextEditor;
-    if (!editor || editor.document.languageId !== 'manuscript') return;
-    if (!await editor.document.save()) return;
-    return editor;
-  }
   const restartServer = () => {
     if (shuttingDown) return Promise.resolve();
     if (restarting) return restarting;
@@ -100,20 +89,6 @@ async function activate(context) {
       if (!['check', 'build', 'test', 'lint', 'fmt'].includes(definition.command) || !definition.project) return;
       return new vscode.Task(definition, task.scope, task.name, 'Manuscript', new vscode.ProcessExecution(command, taskArgs(definition.command, definition.project)), ['$manuscript']);
     },
-  }));
-  context.subscriptions.push(vscode.commands.registerCommand('manuscript.profile', async () => {
-    const editor = await savedEditor();
-    if (!editor) return;
-    const destination = await vscode.window.showSaveDialog({ title: 'Save sampling profile (choose a new directory)' });
-    if (!destination) return;
-    try {
-      const target = await targetFor(editor.document.uri.fsPath);
-      const terminal = vscode.window.createTerminal({
-        name: 'Manuscript sampling profile', shellPath: command,
-        shellArgs: ['run', '--profile', target, '--out-dir', destination.fsPath], cwd: path.dirname(target),
-      });
-      terminal.show();
-    } catch (error) { vscode.window.showErrorMessage(error.message); }
   }));
   startup = client.start().catch(async (error) => { await stopCurrent(); throw error; });
   await startup;

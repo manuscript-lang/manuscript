@@ -1,2 +1,0 @@
-MSL110: get() on a nullable without a default (warning)
-  repair: use `if value := ... { ... }`, or write `get_or(default)`

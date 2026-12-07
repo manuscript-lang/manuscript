@@ -1,5 +1,4 @@
 // ms: allow_effect std.clock.read
-// ms: allow_effect std.clock.sleep
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.delete
@@ -11,7 +10,7 @@
 // `ms1 check [--only types|lint|fmt] [--json] [--deny-warnings] [target...]`. Without `--only` one target runs the types
 // and fmt steps and reports them together, as src/cli/check_command.c does. Not yet
 // wired: the lint step,
-// `--watch`, `--fix`, `--std`, `--syntax` and `--each`.
+// `--fix`, `--std`, `--syntax` and `--each`.
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	JsonValue from "@std/data/json.ms",
@@ -32,14 +31,13 @@ import (
 	EachResult,
 	StepDocument,
 	nested from "./report_json.ms",
-	watch_loop from "./watch.ms",
 	fmt_document from "@tooling/fmt_report.ms",
 	render from "@tooling/json_document.ms",
 )
 
 type CheckOptions {
 	only String
-	json, with_text, watch, each, std, fix, deny_warnings Bool
+	json, with_text, each, std, fix, deny_warnings Bool
 	test Bool
 	targets List[String]
 }
@@ -251,13 +249,9 @@ fn run_lint(options CheckOptions, targets List[String]) Int! {
 
 fn run_only(options CheckOptions, targets List[String]) Int! {
 	if options.each {
-		if (
-			options.only != "types"
-			or not (options.json and options.with_text)
-			or options.watch
-		) {
+		if (options.only != "types" or not (options.json and options.with_text)) {
 			say(
-				"--each requires --only types --json --with-text without --watch or --fix; use ms check a.ms b.ms --only types --json --with-text --each"
+				"--each requires --only types --json --with-text without --fix; use ms check a.ms b.ms --only types --json --with-text --each"
 			)
 			return ok(2)
 		}
@@ -332,11 +326,6 @@ fn check_flags() List[Flag] {
 			help: "With --json --with-text, report every input as its own result",
 		),
 		Flag(
-			"watch",
-			FlagKind.Bool,
-			help: "Recheck after each saved change to an input or loaded module (no --json)",
-		),
-		Flag(
 			"test",
 			FlagKind.Bool,
 			help: "Also run the tests once the checks pass",
@@ -368,13 +357,11 @@ fn step_of(only String) Command {
 	if only == "types" {
 		return step_command(
 			"types",
-			[
-				"json", "with-text", "std", "each", "watch", "fix", "deny-warnings"
-			],
+			["json", "with-text", "std", "each", "fix", "deny-warnings"],
 		)
 	}
 	if only == "lint" {
-		return step_command("lint", ["json", "each", "watch", "fix", "deny-warnings"])
+		return step_command("lint", ["json", "each", "fix", "deny-warnings"])
 	}
 	if only == "fmt" { return step_command("fmt", ["json", "deny-warnings"]) }
 
@@ -384,9 +371,6 @@ fn step_of(only String) Command {
 // The flags the command line used, as the long names `check_flags` declares.
 fn given_flags(options CheckOptions) List[String] {
 	var given = List[String]()
-	if options.watch {
-		given.append("watch")
-	}
 	if options.fix {
 		given.append("fix")
 	}
@@ -457,12 +441,7 @@ fn run_check(options CheckOptions) Int! {
 		return ok(2)
 	}
 
-	if not options.watch { return check_once(options) }
-
-	target := if options.targets.is_empty() { "ms.toml" } else { options.targets[0].clone() }
-	again := options.clone()
-	watch_loop(target, () => void check_once(again))
-	return ok(0)
+	return check_once(options)
 }
 
 fn check_once(options CheckOptions) Int! {

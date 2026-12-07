@@ -1,4 +1,3 @@
-// ms: allow_effect std.clock.sleep
 // ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.read
@@ -32,13 +31,7 @@ import (
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, metrics, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
-	Duration,
-	Instant,
-	milliseconds,
-	monotonic,
-	nanoseconds,
-	now,
-	parse_duration from "@std/time.ms",
+	Duration, Instant, monotonic, nanoseconds, parse_duration from "@std/time.ms",
 
 	BenchOptions,
 	BenchOutcome,
@@ -80,21 +73,13 @@ import (
 	render_input,
 	report_time_step from "./check_file.ms",
 	clean_command, resolve_cache_root from "./clean_command.ms",
-	explain_command, looks_like_code from "./explain_command.ms",
 	fmt_command from "./fmt_command.ms",
 	dev_command, search_command from "./guide_command.ms",
 	help_route from "./help_command.ms",
 	init_command from "./init_command.ms",
 	resolve_invocation from "./invocation.ms",
 	Layout, discover, use_installed_stdlib from "./layout.ms",
-	map_command from "./map_command.ms",
 	add_command, install_command, remove_command from "./package_commands.ms",
-	ProfileRequest,
-	discard_bundle,
-	new_bundle,
-	profile_failure,
-	profile_program from "./profile_command.ms",
-	DEFAULT_TOP from "./profile_folded.ms",
 	BuildArtifact,
 	BuildDocument,
 	BuildMetadata,
@@ -117,7 +102,6 @@ import (
 	unknown_test_report from "./test_report.ms",
 	usage_problem from "./usage.ms",
 	MS_VERSION from "./version.ms",
-	wait_for_change, watch_loop, watch_signature, watched_paths from "./watch.ms",
 	compiler_id from "@cache/binary_id.ms",
 	Cache,
 	CacheMode,
@@ -570,7 +554,7 @@ fn build_file(path, output, level String, link_libs List[String]) Void! {
 }
 
 // Like `build_file`, preserving structured `CheckedInput` diagnostics for `--json`
-// commands (`ms build --json`, `ms run --json`, `ms run --profile --json`).
+// commands (`ms build --json`, `ms run --json`).
 fn build_file_json(path, output, level String, link_libs List[String]) JsonBuildResult {
 	report := build_times_enabled()
 	var mark = monotonic()
@@ -1795,9 +1779,7 @@ type BuildOptions {
 
 type RunFlags {
 	file, build_type String
-	json, watch, static, profile, allocs Bool
-	out_dir String
-	top Int
+	json, static Bool
 	link List[String]
 	args List[String]
 }
@@ -2107,194 +2089,11 @@ fn say_run_json(
 	return code
 }
 
-// The message for a `--profile` option used without `--profile`, or an empty one.
-fn profile_option_misuse(options RunFlags) String {
-	hint := "run; run 'ms help run' for its options"
-	if options.allocs { return f"--allocs is valid only for ms run --profile, not ms {hint}" }
-	if options.top != -1 { return f"--top is valid only for ms run --profile, not ms {hint}" }
-	if not options.out_dir.is_empty() {
-		return "--out-dir is valid only for ms run --profile, not ms run; use -o for commands that write a file"
-	}
-
-	return ""
-}
-
-// `ms1 run --profile`: builds into a new bundle directory, runs with the sampling
-// profiler on and reports the busiest functions.
-fn cmd_profile(options RunFlags, level String) Int {
-	if options.watch {
-		note(
-			"--watch requires check, run, or test, not run --profile; use ms check --only types <file> --watch or ms run <file> --watch"
-		)
-		return 2
-	}
-
-	if not options.link.is_empty() {
-		note(
-			"--link requires build, run, test, or bench, not run --profile; remove the flag"
-		)
-		return 2
-	}
-
-	if options.static {
-		note(
-			"--static requires build, run, test, or bench, not run --profile; remove the flag"
-		)
-		return 2
-	}
-
-	if options.top == 0 or options.top < -1 {
-		note("invalid --top; use a positive integer")
-		return 2
-	}
-
-	request := ProfileRequest(
-		options.file.clone(),
-		build_type_name(level),
-		options.json,
-		options.allocs,
-		if options.top == -1 { DEFAULT_TOP } else { options.top },
-		options.args.clone(),
-	)
-	absolute := absolute_path(
-		if options.out_dir.is_empty() { "profile" } else { options.out_dir.clone() }
-	)
-	made := new_bundle(options.out_dir, absolute)
-	if made.is_error() {
-		return profile_failure(request, absolute, "artifact", made.err().message, false)
-	}
-
-	bundle := made.get()
-	var built Result[Void, Error] = ok(void)
-
-	if options.json {
-		res := build_file_json(options.file, bundle.program, level, [])
-		failed := res.compile_failed
-
-		if failed != null {
-			discard_bundle(bundle)
-			return say_run_json(
-				options.file,
-				1,
-				"",
-				"",
-				"compile_error",
-				render_input(failed, true, false).diagnostics.clone(),
-			)
-		}
-
-		built = res.built
-	} else {
-		built = build_file(options.file, bundle.program, level, [])
-	}
-
-	if built.is_error() {
-		note(built.err().message)
-		discard_bundle(bundle)
-		return profile_failure(request, absolute, "build", "the build failed", true)
-	}
-
-	if not write_build_metadata(bundle.program, level) {
-		return profile_failure(
-			request,
-			absolute,
-			"build",
-			"cannot write the build metadata beside the program",
-			false,
-		)
-	}
-
-	stamp := now()
-	return profile_program(bundle, request, stamp.seconds * 1000000000 + stamp.nanos)
-}
-
 // The path a run builds its program to inside the scratch directory `dir`; Windows only
 // runs a file named `.exe`.
 fn scratch_program(dir String) String {
 	if os() == Os.Windows { return f"{dir}/prog.exe" }
 	return f"{dir}/prog"
-}
-
-// `ms1 run --watch`: builds and starts the program, and after each saved change stops it and runs
-// the new build. A build that fails only reports; the loop ends with the process.
-fn watch_run(options RunFlags, level String) Int {
-	var reason = "started"
-
-	while true {
-		paths := watched_paths(options.file)
-		before := watch_signature(paths)
-		started := monotonic()
-		made := scratch_dir("ms1-run-")
-
-		if made.is_error() {
-			note(made.err().message)
-			return 1
-		}
-
-		folder := made.get()
-		bin := scratch_program(folder.path)
-		built := build_file(
-			options.file,
-			bin,
-			level,
-			link_inputs(options.link, options.static),
-		)
-		var changed = false
-		if built.is_error() { note(built.err().message) }
-
-		if not built.is_error() {
-			millis := monotonic().difference(started).nanos / 1000000
-			void stderr().write(f"ms: {reason} run in {millis} ms\n").get()
-			changed = run_until_change(bin, options.args.clone(), paths, before)
-		} else {
-			void stderr().write("ms: waiting for changes\n").get()
-		}
-
-		if not changed { wait_for_change(paths, before) }
-		reason = "restarted"
-	}
-}
-
-// Runs the program until it exits or a watched file changes (true: it was stopped).
-fn run_until_change(bin String, args, paths List[String], before String) Bool {
-	started := spawn(
-		bin,
-		args,
-		SpawnOptions(
-			stdin: Stdio.Inherit,
-			stdout: Stdio.Inherit,
-			stderr: Stdio.Inherit,
-		),
-	)
-
-	if started.is_error() {
-		note(started.err().message)
-		return false
-	}
-
-	var child = started.get()
-
-	while true {
-		status := child.wait(timeout: milliseconds(10))
-
-		if not status.is_error() {
-			void (
-				stderr()
-				.write(
-					f"ms: exited with status {status.get()}; waiting for changes\n"
-				)
-				.get()
-			)
-			return false
-		}
-
-		if watch_signature(paths) != before {
-			void child.kill()
-			void child.wait()
-			wait_for_change(paths, before)
-			return true
-		}
-	}
 }
 
 fn cmd_run(options RunFlags) Int {
@@ -2309,29 +2108,12 @@ fn cmd_run_inner(options RunFlags) Int {
 	if static_unsupported(options.static) { return 2 }
 
 	chosen := if options.build_type.is_empty() {
-		if options.profile { "release" } else { "debug" }
+		"debug"
 	} else {
 		options.build_type.clone()
 	}
 	level := level_of(chosen) or ""
 	if level == "" { return bad_build_type(chosen) }
-	if options.profile { return cmd_profile(options, level) }
-
-	misuse := profile_option_misuse(options)
-
-	if misuse != "" {
-		note(misuse)
-		return 2
-	}
-
-	if options.watch {
-		if options.json {
-			note("--watch does not take --json")
-			return 2
-		}
-
-		return watch_run(options, level)
-	}
 
 	tmp_res := scratch_dir("ms1-run-")
 
@@ -2449,7 +2231,7 @@ fn run_build_type_flag() Flag {
 		"build-type",
 		FlagKind.String,
 		default: "",
-		help: "Debug (Cranelift), Release or MinSizeRel (LLVM); default Debug, Release with --profile",
+		help: "Debug (Cranelift), Release or MinSizeRel (LLVM); default Debug",
 	)
 }
 
@@ -2598,7 +2380,6 @@ fn commands() Command {
 			lsp_command(MS_VERSION),
 			check_command(),
 			clean_command(),
-			map_command(),
 			search_command(),
 			dev_command(),
 			command[BuildOptions](
@@ -2650,32 +2431,6 @@ fn commands() Command {
 						"json",
 						FlagKind.Bool,
 						help: "Capture output and emit one versioned result",
-					),
-					Flag(
-						"watch",
-						FlagKind.Bool,
-						help: "Rebuild and restart after each saved source change",
-					),
-					Flag(
-						"profile",
-						FlagKind.Bool,
-						help: "Run with the sampling profiler and write a profile bundle",
-					),
-					Flag(
-						"out-dir",
-						help: "With --profile, the new bundle directory (default ./profile)",
-						default: "",
-					),
-					Flag(
-						"top",
-						FlagKind.Int,
-						help: "With --profile, rows in the text report (default 20)",
-						default: "-1",
-					),
-					Flag(
-						"allocs",
-						FlagKind.Bool,
-						help: "With --profile, also sample allocations",
 					),
 				],
 				args: [file_arg(), program_args()],
@@ -2734,11 +2489,6 @@ fn commands() Command {
 						help: "List selected tests without running them",
 					),
 					Flag(
-						"watch",
-						FlagKind.Bool,
-						help: "Rebuild and rerun after each saved source change",
-					),
-					Flag(
 						"verbose",
 						FlagKind.Bool,
 						help: "Print a RUN and PASS line for every test",
@@ -2765,7 +2515,7 @@ fn commands() Command {
 					),
 				],
 				args: [file_arg(), program_args()],
-				run: o => ok(run_test(o)),
+				run: o => ok(cmd_test(o)),
 			),
 			command[BenchOptions](
 				name: "bench",
@@ -2800,19 +2550,6 @@ fn main() Int {
 		return 0
 	}
 
-	if not args.is_empty() and args[0] == "help" and args.length() > 1 {
-		if (
-			looks_like_code(args[1])
-			or (
-				args[1] == "--json"
-				and args.length() > 2
-				and looks_like_code(args[2])
-			)
-		) {
-			return explain_command(args.slice(1, args.length()).get().clone())
-		}
-	}
-
 	routed := help_route(args)
 	if routed != null { return routed }
 
@@ -2837,20 +2574,6 @@ fn main() Int {
 	}
 
 	return root.execute(resolved.get())
-}
-
-// `ms1 test`; with --watch it reruns after each saved change.
-fn run_test(options TestOptions) Int {
-	if not options.watch { return cmd_test(options) }
-
-	if options.json or options.list {
-		note("--watch does not take --json or --list")
-		return 2
-	}
-
-	again := options.clone()
-	watch_loop(options.file, () => void cmd_test(again))
-	return 0
 }
 
 fn cmd_test(options TestOptions) Int {
