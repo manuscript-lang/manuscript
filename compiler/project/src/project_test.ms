@@ -4,6 +4,7 @@
 // ms: allow_effect std.fs.write
 
 import (
+	BytesBuilder from "@std/bytes.ms",
 	canonicalize,
 	create_directory,
 	remove,
@@ -37,11 +38,11 @@ test "loads entire compiler/cli module graph with zero diagnostics" {
 test "an overlay replaces the text of a file and the disk is not read for it" {
 	path := canonicalize("src/loader.ms")?
 	var overlay = Map[String, String]()
-	overlay.add(path.clone(), "fn only_here() Void {\n}\n")
+	overlay.add(path.clone(), "fn only_here() Void {\n\treturn\n}\n")
 
 	graph := load_project_overlay(path, overlay)?
 	module := graph.modules[(graph.path_to_id.get(path) or 0).to_int()]
-	expect_equal(module.source, "fn only_here() Void {\n}\n")?
+	expect_equal(module.source, "fn only_here() Void {\n\treturn\n}\n")?
 	expect_equal(module.ast.decls.length(), 1)?
 }
 
@@ -64,6 +65,25 @@ test "missing project entry in ms.toml reports path does not exist at entry valu
 		graph.problems[0].message,
 		"this path comes from ms.toml, so create it or correct the value there",
 	)?
+	void remove(root, true)
+}
+
+test "a file that is not UTF-8 loads with one parse diagnostic at its first bad byte" {
+	root := temporary_directory("ms-not-utf8-")?
+	path := join([root.clone(), "main.ms"])
+	bytes := "fn main() Void {\n\tprint(\"?\")\n}\n".to_bytes()
+	var raw = BytesBuilder()
+	raw.append_bytes(bytes.slice(0, 25).get())
+	raw.append(255)
+	raw.append_bytes(bytes.slice(26, bytes.length()).get())
+	write_file(path.clone(), raw.build()).wait()?
+
+	graph := load_project(path)?
+	module := graph.modules[0]
+	expect_equal(module.ast.diags.length(), 1)?
+	expect_equal(module.ast.diags[0].span.start, 25)?
+	expect_contains(module.ast.diags[0].message, "source must be valid UTF-8")?
+	expect_contains(module.source, "\u{FFFD}")?
 	void remove(root, true)
 }
 

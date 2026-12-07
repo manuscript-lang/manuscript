@@ -2577,7 +2577,7 @@ fn emit_indirect_call(
 		}
 
 		if pos_count >= ptypes.length() {
-			report_extra_argument(cx, ast.span(raw_a).clone())
+			report_extra_argument(cx, ast, raw_a)
 			void check_expr(cx, ast, raw_a)
 			pos_count += 1
 			continue
@@ -3571,7 +3571,7 @@ fn reserve_hint(var cx Checker, ast Ast, call UInt32) UInt32 {
 
 		if ast.tag(extra) != NK_NAMED_ARG {
 			void check_expr(cx, ast, extra)
-			report_extra_argument(cx, ast.span(extra).clone())
+			report_extra_argument(cx, ast, extra)
 		}
 	}
 
@@ -7600,7 +7600,7 @@ fn check_builtin_method_call(
 				void check_expr(cx, ast, ast.rhs(raw_a))
 			} else {
 				if extra_pos >= pnames_b.length() {
-					report_extra_argument(cx, ast.span(raw_a).clone())
+					report_extra_argument(cx, ast, raw_a)
 					reported_extra = true
 				}
 
@@ -9551,7 +9551,7 @@ fn check_list_lit(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 
 export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	hid := check_expr_inner(cx, ast, node)
-	if hid != HIR_NONE and node != AST_NONE {
+	if hid != HIR_NONE and node != AST_NONE and not cx.in_interpolation {
 		cx.hir.record_ast_node(ast.span(node).file, node, hid)
 	}
 	return hid
@@ -10704,7 +10704,12 @@ fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
 				)
 				cx.hir.diags.append(found)
 			} else if not sub_ast.decls.is_empty() {
+				outer := cx.in_interpolation
+				cx.in_interpolation = true
+
 				eh := check_expr(cx, sub_ast, sub_ast.decls[0])
+				cx.in_interpolation = outer
+
 				ety := cx.hir.ty(eh)
 				sh := emit_to_string(cx, eh, ety, span.clone())
 				if sh != HIR_NONE { parts.append(sh) }
@@ -11658,6 +11663,7 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 	if (
 		hid != HIR_NONE
 		and node != AST_NONE
+		and not cx.in_interpolation
 		and cx.hir.node_for_ast(ast.span(node).file, node) == HIR_NONE
 	) {
 		cx.hir.record_ast_node(ast.span(node).file, node, hid)
@@ -12238,7 +12244,7 @@ fn resolve_call_args(
 			}
 
 			if slot >= total {
-				report_extra_argument(cx, ast.span(raw_arg).clone())
+				report_extra_argument(cx, ast, raw_arg)
 				void check_expr(cx, ast, val_ast)
 				continue
 			}
@@ -12616,7 +12622,7 @@ fn check_call(
 	argc := ast.extra[ex].to_int()
 
 	if name == "print" {
-		if argc != 1 and argc != 2 {
+		if argc == 0 {
 			cx.report(span.clone(), "MS3000", "print expects 1 argument")
 			return cx.hir.add_node(HK_PRINT, TY_VOID, HIR_NONE, 0, span)
 		}
@@ -12650,6 +12656,21 @@ fn check_call(
 				check_expr(cx, ast, arg1_val),
 				TY_STRING,
 				span.clone(),
+			)
+		}
+
+		// Arguments past the optional `end` have no parameter; each is still checked.
+		for k in 2..argc {
+			extra := ast.extra[ex + 1 + k]
+			report_extra_argument(cx, ast, extra)
+			void check_expr(
+				cx,
+				ast,
+				if ast.tag(extra) == NK_NAMED_ARG {
+					ast.rhs(extra)
+				} else {
+					extra
+				}
 			)
 		}
 
@@ -12740,7 +12761,7 @@ fn check_call(
 
 			for k in 1..argc {
 				void check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1 + k]))
-				report_extra_argument(cx, ast.span(ast.extra[ex + 1 + k]).clone())
+				report_extra_argument(cx, ast, ast.extra[ex + 1 + k])
 			}
 
 			if not bytes_argument_ok(cx, aty) {
