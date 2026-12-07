@@ -29,7 +29,7 @@ import (
 // promotion leaves: the counters and the sum are block parameters, the lists are slots
 // (l0 builds, l1 is the reader's copy). `read_twice` reads the copy again after the
 // sum.
-fn build_then_sum(read_twice Bool) MirFunc {
+fn build_then_sum(read_twice, reuse_step Bool) MirFunc {
 	var f = mir_func_new(
 		"fill_then_sum",
 		true,
@@ -87,8 +87,18 @@ fn build_then_sum(read_twice Bool) MirFunc {
 	sum2 := f.emit(take, MOP_ADD, MIR_TY_INT, sum, v, sp.clone())
 	one2 := f.emit(take, MOP_ICONST, MIR_TY_INT, f.add_int(1), 0, sp.clone())
 	c2 := f.emit(take, MOP_ADD, MIR_TY_INT, c, one2, sp.clone())
+
+	// A second use of the step (`c + 1` read by the body as well) keeps it alive.
+	sum3 := if reuse_step { f.emit(
+		take,
+		MOP_ADD,
+		MIR_TY_INT,
+		sum2,
+		c2,
+		sp.clone(),
+	) } else { sum2 }
 	f.terminate(take, 40, hr, 0, sp.clone())
-	f.set_edge_args(f.blocks[take.to_int()].term, 0, [c2, sum2])
+	f.set_edge_args(f.blocks[take.to_int()].term, 0, [c2, sum3])
 
 	if read_twice {
 		// The copy is read after the loop as well: its list must stay.
@@ -111,7 +121,7 @@ fn count_ops(f MirFunc, op UInt8) Int {
 }
 
 test "a list built by one loop and summed by the next becomes one loop" {
-	var f = build_then_sum(false)
+	var f = build_then_sum(false, false)
 	expect_equal(
 		verify_mir(
 			MirModule(funcs: [f.clone()], list_elems: [MIR_TY_INT])
@@ -131,7 +141,13 @@ test "a list built by one loop and summed by the next becomes one loop" {
 }
 
 test "a list the reader copy reads again is not fused" {
-	var f = build_then_sum(true)
+	var f = build_then_sum(true, false)
+	expect_true(not fuse_lists(f, []))?
+	expect_equal(count_ops(f, MOP_LIST_APPEND), 1)?
+}
+
+test "a body that reads the step of the counter is not fused" {
+	var f = build_then_sum(false, true)
 	expect_true(not fuse_lists(f, []))?
 	expect_equal(count_ops(f, MOP_LIST_APPEND), 1)?
 }

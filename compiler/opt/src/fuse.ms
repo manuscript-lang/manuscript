@@ -426,10 +426,15 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	one := f.b[bi]
 	if f.ops[one.to_int()] != MOP_ICONST or f.ints[f.a[one.to_int()].to_int()] != 1 { return false }
 
+	// The step feeds the latch and nothing else: the rewrite leaves the header, and the
+	// counter it steps, unreachable.
+	if facts.users[bi].length() != 1 or facts.users[bi][0] != lterm { return false }
+
 	// The counter is read by the header, the step and element reads, and nothing else.
 	for u in facts.users[counter.to_int()] {
 		if u == compare or u == bumped { continue }
 		if f.ops[u.to_int()] != MOP_LIST_GET or f.b[u.to_int()] != counter { return false }
+		if not rloads.contains(f.a[u.to_int()]) { return false }
 	}
 
 	// The reader reads its list only by the counter: each load is an element read.
@@ -568,19 +573,16 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 
 	// The other carried values live in locals while the loops are one: stored where the
 	// reader was entered and stepped, loaded at the top of the body and of the exit.
-	var carried = List[UInt32]()
 	var body_loads = List[UInt32]()
 	var exit_loads = List[UInt32]()
 
 	for k in 0..np {
 		if k == kc {
-			carried.append(MIR_NONE)
 			continue
 		}
 
 		pty := f.tys[hrins[k].to_int()]
 		loc := f.add_local(pty)
-		carried.append(loc)
 		void f.emit(
 			x.to_uint32() or 0,
 			MOP_LOCAL_STORE,
@@ -602,17 +604,6 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 		el := f.emit(exit.to_uint32() or 0, MOP_LOCAL_LOAD, pty, loc, 0, span_none())
 		body_loads.append(bl)
 		exit_loads.append(el)
-	}
-
-	// The loads were appended; they belong first in their blocks.
-	if not body_loads.is_empty() {
-		var head = body_loads.clone()
-		head.extend(f.blocks[body0].insts.filter(id => not body_loads.contains(id)))
-		f.blocks[body0].insts = head
-
-		var top = exit_loads.clone()
-		top.extend(f.blocks[exit].insts.filter(id => not exit_loads.contains(id)))
-		f.blocks[exit].insts = top
 	}
 
 	// The loads were appended; they belong first in their blocks.
