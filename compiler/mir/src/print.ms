@@ -16,6 +16,7 @@ import (
 	MOP_BIT_SSHR,
 	MOP_BIT_USHR,
 	MOP_BIT_XOR,
+	MOP_BLOCK_PARAM,
 	MOP_BRIF,
 	MOP_CALL,
 	MOP_CMP_EQ,
@@ -61,7 +62,8 @@ import (
 	MOP_WRAP_MUL,
 	MOP_WRAP_SUB,
 	MirFunc,
-	MirModule from "./mir.ms",
+	MirModule,
+	edge_args_of from "./mir.ms",
 	type_display from "@hir/types.ms",
 )
 
@@ -128,6 +130,7 @@ fn format_inst(module MirModule, f MirFunc, id UInt32) String {
 	if op == MOP_BCONST { return f"v{id} = bconst {a}" }
 	if op == MOP_LOCAL_LOAD { return f"v{id} = load l{a}" }
 	if op == MOP_LOCAL_STORE { return f"store l{a}, v{b}" }
+	if op == MOP_BLOCK_PARAM { return f"v{id} = param {a}: {type_display(f.tys[i])}" }
 	if op == MOP_NEG_CHK { return f"v{id} = neg.chk v{a}" }
 	if op == MOP_NOT { return f"v{id} = not v{a}" }
 
@@ -140,6 +143,12 @@ fn format_inst(module MirModule, f MirFunc, id UInt32) String {
 	}
 
 	return f"v{id} = {op_name(op)} v{a}, v{b}"
+}
+
+// The values an edge passes, as `(v1, v2)`; nothing when it passes none.
+fn format_args(args List[UInt32]) String {
+	if args.is_empty() { return "" }
+	return f"({args.map(v => f"v{v}").join(", ")})"
 }
 
 export fn print_mir(module MirModule) String {
@@ -161,11 +170,15 @@ export fn print_mir(module MirModule) String {
 			top := f.ops[t]
 
 			if top == MOP_JMP {
-				lines.append(f"    jmp bb{f.a[t]}")
+				lines.append(
+					f"    jmp bb{f.a[t]}{format_args(edge_args_of(f, blk.term, 0))}"
+				)
 			} else if top == MOP_BRIF {
 				ex := f.b[t].to_int()
+				then_args := format_args(edge_args_of(f, blk.term, 0))
+				else_args := format_args(edge_args_of(f, blk.term, 1))
 				lines.append(
-					f"    brif v{f.a[t]}, bb{f.extra[ex]}, bb{f.extra[ex + 1]}"
+					f"    brif v{f.a[t]}, bb{f.extra[ex]}{then_args}, bb{f.extra[ex + 1]}{else_args}"
 				)
 			} else if top == MOP_RET {
 				if f.a[t] == MIR_NONE {

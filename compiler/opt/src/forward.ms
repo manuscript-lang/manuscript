@@ -47,6 +47,7 @@ import (
 	MOP_SUB_CHK,
 	MirEnum,
 	MirFunc,
+	edge_args_of,
 	mir_is_result from "@mir/mir.ms",
 )
 
@@ -594,7 +595,16 @@ export fn forward_fold(var f MirFunc, enums List[MirEnum]) Void {
 			if cond != null {
 				ex := f.b[term.to_int()].to_int()
 				var target = f.extra[ex + 1]
-				if cond != 0 { target = f.extra[ex] }
+				var edge = 1
+
+				if cond != 0 {
+					target = f.extra[ex]
+					edge = 0
+				}
+
+				taken := edge_args_of(f, term, edge)
+				f.set_edge_args(term, 0, taken)
+				f.set_edge_args(term, 1, [])
 				f.ops[term.to_int()] = MOP_JMP
 				f.a[term.to_int()] = target
 				f.b[term.to_int()] = 0

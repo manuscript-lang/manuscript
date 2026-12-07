@@ -4,6 +4,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	cl_scalar_ty,
 	declare_internal_sig,
 	has_sret,
 	is_scalar_ty,
@@ -34,6 +35,7 @@ import (
 	ms_cl_binary,
 	ms_cl_block_new,
 	ms_cl_block_param,
+	ms_cl_block_param_add,
 	ms_cl_brif,
 	ms_cl_call,
 	ms_cl_cold,
@@ -108,6 +110,7 @@ import (
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MOP_BCONST,
+	MOP_BLOCK_PARAM,
 	MOP_BRIF,
 	MOP_CALL,
 	MOP_DROP,
@@ -1343,6 +1346,19 @@ fn emit_cl_func(
 		ssa_slots: ssa_slots,
 	)
 
+	// A block parameter is a Cranelift block parameter, defined before any block runs.
+	for bi in 0..f.blocks.length() {
+		for id in f.blocks[bi].insts {
+			if f.ops[id.to_int()] != MOP_BLOCK_PARAM { break }
+
+			cx.vals[id.to_int()] = ms_cl_block_param_add(
+				b,
+				cx.blks[bi],
+				cl_scalar_ty(f.tys[id.to_int()]),
+			)
+		}
+	}
+
 	for b_idx in 0..f.blocks.length() {
 		ms_cl_enter(b, cx.blks[b_idx])
 
@@ -1350,6 +1366,7 @@ fn emit_cl_func(
 
 		for id in blk.insts {
 			idx := id.to_int()
+			if f.ops[idx] == MOP_BLOCK_PARAM { continue }
 
 			if idx < f.spans.length() {
 				sp := f.spans[idx]

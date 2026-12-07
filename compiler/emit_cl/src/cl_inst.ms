@@ -363,6 +363,7 @@ import (
 	MOP_WRAP_SUB,
 	MirFunc,
 	MirModule,
+	edge_args_of,
 	is_boxed_opt,
 	is_scalar_binop,
 	is_scalar_unop,
@@ -3913,6 +3914,11 @@ export fn emit_inst(
 	if emit_map_op(module, f, cx, dt, rt, i, op, ty, a, bv) { return }
 }
 
+// The Cranelift values an edge of terminator `term` passes to its target's parameters.
+fn edge_values(f MirFunc, cx ClFnCx, term UInt32, edge Int) List[UInt32] {
+	return edge_args_of(f, term, edge).map(v => cx.vals[v.to_int()])
+}
+
 export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void {
 	b := cx.b
 	empty List[UInt32] := []
@@ -3926,7 +3932,7 @@ export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void
 	top := f.ops[t]
 
 	if top == MOP_JMP {
-		ms_cl_jump(b, cx.blks[f.a[t].to_int()], empty)
+		ms_cl_jump(b, cx.blks[f.a[t].to_int()], edge_values(f, cx, term_id, 0))
 		return
 	}
 
@@ -3936,9 +3942,9 @@ export fn emit_term(module MirModule, f MirFunc, cx ClFnCx, term_id UInt32) Void
 			b,
 			cx.vals[f.a[t].to_int()],
 			cx.blks[f.extra[ex].to_int()],
-			empty,
+			edge_values(f, cx, term_id, 0),
 			cx.blks[f.extra[ex + 1].to_int()],
-			empty,
+			edge_values(f, cx, term_id, 1),
 		)
 		return
 	}
