@@ -1,4 +1,5 @@
 import (
+	HK_FN_VALUE from "./hir.ms",
 	eval_const_int from "./check_const.ms",
 	Checker from "./check_state.ms",
 	type_show from "./type_show.ms",
@@ -57,6 +58,7 @@ export C_OP_ALIGN UInt8 := 15
 export C_OP_CSTR_PTR UInt8 := 16
 export C_OP_CWSTR_PTR UInt8 := 17
 export C_OP_CMEM_PTR UInt8 := 18
+export C_OP_CFN UInt8 := 19
 
 // The operation a bodiless declaration of @std/c.ms stands for, by its symbol, or
 // `C_OP_NONE`.
@@ -77,6 +79,7 @@ export fn c_op_of(name String) UInt8 {
 	if name == "ms_c_cstr_pointer" { return C_OP_CSTR_PTR }
 	if name == "ms_c_cwstr_pointer" { return C_OP_CWSTR_PTR }
 	if name == "ms_c_cmemory_pointer" { return C_OP_CMEM_PTR }
+	if name == "ms_c_c_fn" { return C_OP_CFN }
 
 	return C_OP_NONE
 }
@@ -236,6 +239,45 @@ export fn check_c_op_value(
 	)
 }
 
+// `c_fn(f)`: C calls `f` through a bare address, so `f` is a top-level function (not a
+// closure, which has captures C has no place to keep) whose parameters and result are
+// values C can pass.
+fn check_c_fn_target(var cx Checker, args List[UInt32], move span Span) Void {
+	if args.is_empty() { return }
+
+	arg := args[0]
+	if cx.hir.ty(arg) == TY_ERROR { return }
+
+	if cx.hir.tags[arg.to_int()] != HK_FN_VALUE {
+		cx.report(
+			span,
+			"MS3000",
+			"`c_fn` needs a top-level function; C has no place to keep a closure's captures, so pass state through a `Ptr[Void]` argument",
+		)
+		return
+	}
+
+	target := cx.hir.funcs[cx.hir.a[arg.to_int()].to_int()].clone()
+	for pty in target.param_types {
+		if not is_c_value(cx, pty) {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				f"`c_fn` parameter type {type_show(cx.hir, pty)} is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)",
+			)
+		}
+	}
+
+	rty := target.ret_type
+	if rty != TY_VOID and not is_c_value(cx, rty) {
+		cx.report(
+			span,
+			"MS3000",
+			f"`c_fn` result type {type_show(cx.hir, rty)} is not a C value (a number, `Bool`, `Ptr`, `ConstPtr`, or `Void`)",
+		)
+	}
+}
+
 // Checks call-argument-only `@std/c.ms` helpers (`pointer_to`, `const_pointer_to`,
 // `bytes_ptr`, `list_ptr`) and type-argument helpers (`c_size`, `c_align`).
 export fn check_c_fn_call(
@@ -260,6 +302,11 @@ export fn check_c_fn_call(
 			)
 		}
 
+		return
+	}
+
+	if op == C_OP_CFN {
+		check_c_fn_target(cx, args, span)
 		return
 	}
 
