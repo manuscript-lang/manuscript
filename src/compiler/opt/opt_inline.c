@@ -18,14 +18,24 @@
 
 /* ---- graphs ---- */
 
+static uint32_t il_graph_nodes(const OptInlineGraph *g) {
+  return g->n + (g->indirect != NULL && g->nit > 0 ? 1u : 0u);
+}
+
 uint32_t opt_inline_degree(const OptInlineGraph *g, uint32_t v) {
+  if (v == g->n) {
+    return g->nit;
+  }
   const uint32_t direct = g->off[v + 1] - g->off[v];
-  return direct + (g->indirect != NULL && g->indirect[v] ? g->nit : 0);
+  return direct + (g->indirect != NULL && g->indirect[v] && g->nit > 0 ? 1u : 0u);
 }
 
 uint32_t opt_inline_edge(const OptInlineGraph *g, uint32_t v, uint32_t k) {
+  if (v == g->n) {
+    return g->itargets[k];
+  }
   const uint32_t direct = g->off[v + 1] - g->off[v];
-  return k < direct ? g->to[g->off[v] + k] : g->itargets[k - direct];
+  return k < direct ? g->to[g->off[v] + k] : g->n;
 }
 
 static bool il_call_target(const MirInst *inst, uint32_t *callee) {
@@ -127,7 +137,7 @@ static void il_tarjan_from(IlTarjan *t, uint32_t root) {
 
 /* Strongly connected components, callees (successors) first. */
 static IlSccs il_sccs(MsArena *arena, const OptInlineGraph *g) {
-  const uint32_t n = g->n;
+  const uint32_t n = il_graph_nodes(g);
   IlTarjan t = {.g = g};
   t.index = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);
   __builtin_memset(t.index, 0xff, sizeof(uint32_t) * n);
@@ -148,7 +158,7 @@ static IlSccs il_sccs(MsArena *arena, const OptInlineGraph *g) {
 }
 
 static bool *il_cyclic_from_sccs(MsArena *arena, const OptInlineGraph *g, const IlSccs *s) {
-  bool *out = MS_ARENA_NEW_ARRAY(arena, bool, g->n);
+  bool *out = MS_ARENA_NEW_ARRAY(arena, bool, il_graph_nodes(g));
   for (uint32_t c = 0; c < s->ncomps; c++) {
     const uint32_t first = s->nodes[s->start[c]];
     bool loops = s->start[c + 1] - s->start[c] > 1;
@@ -190,10 +200,11 @@ static bool *opt_blocks_in_loops(MsArena *arena, const MirFunc *f) {
  * targets of the depth-first back edges, found from `entry` first so a recursion is checked where
  * it is entered from outside. */
 static bool *il_cycle_breakers(MsArena *arena, const OptInlineGraph *g, uint32_t entry) {
-  uint8_t *state = MS_ARENA_NEW_ARRAY(arena, uint8_t, g->n); /* 0 unvisited, 1 on the stack, 2 done */
-  bool *out = MS_ARENA_NEW_ARRAY(arena, bool, g->n);
-  uint32_t *sv = MS_ARENA_NEW_ARRAY(arena, uint32_t, g->n);
-  uint32_t *sk = MS_ARENA_NEW_ARRAY(arena, uint32_t, g->n);
+  const uint32_t n = il_graph_nodes(g);
+  uint8_t *state = MS_ARENA_NEW_ARRAY(arena, uint8_t, n); /* 0 unvisited, 1 on the stack, 2 done */
+  bool *out = MS_ARENA_NEW_ARRAY(arena, bool, n);
+  uint32_t *sv = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);
+  uint32_t *sk = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);
   const uint32_t first = entry == MIR_NONE ? 0u : 1u;
   for (uint32_t r = 0; r < g->n + first; r++) {
     uint32_t root = r;
@@ -220,7 +231,7 @@ static bool *il_cycle_breakers(MsArena *arena, const OptInlineGraph *g, uint32_t
         sv[depth] = w;
         sk[depth++] = 0;
       } else if (state[w] == 1) {
-        out[w] = true;
+        out[w == g->n ? v : w] = true;
       }
     }
   }
@@ -797,6 +808,80 @@ static bool il_strip_depth(MirModule *m, bool early) {
 }
 
 /* ---- entry points ---- */
+
+static bool il_inline_always_func(MirModule *m, uint32_t fi, const bool *is_always) {
+  MirFunc *f = &m->funcs.ptr[fi];
+  bool has_site = false;
+  for (uint32_t bi = 0; bi < f->blocks.len && !has_site; bi++) {
+    const MirBlockData *blk = &f->blocks.ptr[bi];
+    for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
+      uint32_t gi = 0;
+      if (il_call_target(&blk->insts.ptr[ii], &gi) && gi != fi && is_always[gi]) {
+        has_site = true;
+        break;
+      }
+    }
+  }
+  if (!has_site) {
+    return false;
+  }
+  bool changed = false;
+  for (uint32_t bi = (uint32_t)f->blocks.len; bi > 0; bi--) {
+    const uint32_t ninsts = (uint32_t)f->blocks.ptr[bi - 1].insts.len;
+    for (uint32_t ii = ninsts; ii > 0; ii--) {
+      const MirInst *inst = &f->blocks.ptr[bi - 1].insts.ptr[ii - 1];
+      uint32_t gi = 0;
+      if (il_call_target(inst, &gi) && gi != fi && is_always[gi]) {
+        const MirFunc *callee = &m->funcs.ptr[gi];
+        const bool ret_own = mir_needs_drop(m, callee->ret) && !callee->ret_borrowed;
+        (void)opt_inline_at(m, f, bi - 1, ii - 1, callee, ret_own);
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+bool opt_inline_always(MirModule *m) {
+  const uint32_t n = (uint32_t)m->funcs.len;
+  MsArena arena = ms_arena_new();
+  bool *is_always = MS_ARENA_NEW_ARRAY(&arena, bool, n + 1);
+  bool any = false;
+  for (uint32_t fi = 0; fi < n; fi++) {
+    const MirFunc *f = &m->funcs.ptr[fi];
+    /* Skip empty bodies and cycle-breaker functions that still hold MOP_DepthEnter. */
+    if (f->inline_hint == MINL_ALWAYS && f->kind == MFK_NORMAL && f->blocks.len > 0 && !il_has_check(f)) {
+      is_always[fi] = true;
+      any = true;
+    }
+  }
+  bool changed = false;
+  if (any) {
+    /* Flatten nested MINL_ALWAYS helpers first so callers see final helper bodies regardless of index order. */
+    for (uint32_t round = 0; round < 8; round++) {
+      bool step = false;
+      for (uint32_t fi = 0; fi < n; fi++) {
+        if (is_always[fi]) {
+          step |= il_inline_always_func(m, fi, is_always);
+        }
+      }
+      changed |= step;
+      if (!step) {
+        break;
+      }
+    }
+    for (uint32_t fi = 0; fi < n; fi++) {
+      if (!is_always[fi]) {
+        changed |= il_inline_always_func(m, fi, is_always);
+      }
+    }
+  }
+  ms_arena_free(&arena);
+  if (changed) {
+    (void)opt_inline_remove_dead(m);
+  }
+  return changed;
+}
 
 bool opt_inline(MirModule *m) {
   bool changed = opt_inline_specialize_sort_thunks(m);

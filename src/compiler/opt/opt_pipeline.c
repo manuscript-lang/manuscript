@@ -84,21 +84,21 @@ static void function_passes(MirModule *m) {
 
 typedef bool (*OptStep)(MirModule *m);
 
-/* The in-place append becomes an inlinable fast path, so the inliner runs again for it. */
+/* The in-place append becomes an inlinable fast path, so inline its `inline(always)` helper. */
 static bool strfuse_step(MirModule *m) {
   bool changed = opt_strfuse(m);
   if (opt_appendfast(m)) {
-    changed |= opt_inline(m);
+    changed |= opt_inline_always(m);
   }
   return changed;
 }
 
-/* The runtime fast paths are inlinable, so the inliner runs again for them. */
+/* The runtime fast paths are `inline(always)` helpers, so inline only those helpers. */
 static bool fastpaths_step(MirModule *m) {
   bool changed = opt_viewfast(m);
   changed |= opt_bytesfast(m);
   changed |= opt_strfast(m);
-  return changed && opt_inline(m);
+  return changed && opt_inline_always(m);
 }
 
 /* A loop body that can fault carries an unwinding test after each call; fusion needs the plain block shapes, so the
@@ -118,7 +118,7 @@ static bool opt_fuse_step(MirModule *m) {
 /* Probe expansion introduces inline-always lookup helpers; run the inliner first so small wrappers like
  * Map.get_or / Set.contains inline into callers before their bodies grow. */
 static bool probe_step(MirModule *m) {
-  return opt_probe(m) && opt_inline(m);
+  return opt_probe(m) && opt_inline_always(m);
 }
 
 static const OptStep early_steps[] = {
