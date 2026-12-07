@@ -90,7 +90,7 @@ void ms_cancel_deliver(void) {
 }
 
 /* The flag is the task's own, set and cleared on its thread, so no exchange is needed. */
-bool ms_unwinding_take(void) {
+MS_ALWAYS_INLINE bool ms_unwinding_take(void) {
   MsTaskHdr *const hdr = &running()->hdr;
   if (atomic_load_explicit(&hdr->unwinding, memory_order_relaxed) == 0) {
     return false;
@@ -103,7 +103,7 @@ bool ms_unwinding(void) { return atomic_load_explicit(&running()->hdr.unwinding,
 
 /* ---- guards ---- */
 
-uint64_t ms_started_next(void) { return ++running()->started; }
+MS_ALWAYS_INLINE uint64_t ms_started_next(void) { return ++running()->started; }
 
 static void end_started(uint64_t mark) {
   const MsSched *const sched = ms_sched();
@@ -112,7 +112,7 @@ static void end_started(uint64_t mark) {
   }
 }
 
-MsGuardStatus ms_guard_call(void (*code)(void *), void *data, MsFaultText *message) {
+MS_ALWAYS_INLINE MsGuardStatus ms_guard_call(void (*code)(void *), void *data, MsFaultText *message) {
   MsUnwind *const unwind = running();
   if (message != NULL) {
     *message = (MsFaultText){0};

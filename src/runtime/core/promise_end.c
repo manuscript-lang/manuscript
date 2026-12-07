@@ -272,14 +272,18 @@ bool ms_promise_end(MsPromise id) {
 
 /* Frees the settled row: its result, start line, report and watches. */
 MS_ALWAYS_INLINE void promise_free_row(size_t row) {
-  promise_release_result(row);
-  promise_release_started(&promise_table.cold.ptr[row]);
-  ms_fault_text_free(&promise_table.cold.ptr[row].report);
-  if ((promise_table.hot.ptr[row].flags & FLAG_WATCHED) != 0) {
+  Cold *const cold = &promise_table.cold.ptr[row];
+  if (cold->result != NULL || cold->small_result) {
+    promise_release_result(row);
+  }
+  promise_release_started(cold);
+  ms_fault_text_free(&cold->report);
+  Hot *const hot = &promise_table.hot.ptr[row];
+  if ((hot->flags & FLAG_WATCHED) != 0) {
     promise_post_watches(row);
   }
-  promise_table.hot.ptr[row].state = STATE_FREE;
-  if (promise_table.hot.ptr[row].generation < GENERATION_MASK) {
+  hot->state = STATE_FREE;
+  if (hot->generation < GENERATION_MASK) {
     row_list_push(&promise_table.free_rows, (uint32_t)row);
   } /* else the row has used every generation: it is never reused, so an old id of it can never match a new promise */
 }
