@@ -30,15 +30,9 @@ void msstd_websocket_close_if_last(const MsObj *s);
 /* ms-sig: msstd_websocket_subprotocol(handle s: *const ObjCell<SocketH>, out: *mut StrVal)
  */
 void msstd_websocket_subprotocol(const MsObj *s, MsString *out);
-/* ms-sig: msstd_websocket_ping_bytes(handle s: *const ObjCell<SocketH>, data: *const VecVal, err: ErrSlot) ->
- * u8 */
 uint8_t msstd_websocket_ping_bytes(const MsObj *s, const MsBytes *data, MsString *err);
-/* ms-sig: msstd_websocket_send_bytes(handle s: *const ObjCell<SocketH>, data: *const VecVal, text: u8, err:
- * ErrSlot) -> u8 */
 uint8_t msstd_websocket_send_bytes(const MsObj *s, const MsBytes *data, uint8_t text, MsString *err);
 /* The peer's normal close is MS_STATUS_NONE. */
-/* ms-sig: msstd_websocket_receive(handle s: *const ObjCell<SocketH>, out: *mut WebSocketMessageType, err:
- * ErrSlot) -> u8 */
 uint8_t msstd_websocket_receive(const MsObj *s, MsWebSocketMessage *out, MsString *err);
 
 #endif

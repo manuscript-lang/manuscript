@@ -13,10 +13,8 @@ typedef struct MsDatagramWire {
   MsString sender;
 } MsDatagramWire;
 
-/* ms-sig: msstd_net_datagram_receive(handle sock: *const ObjCell<DgramH>, has_max: HasRaw, max: i64, has_timeout: HasRaw, timeout: i64, out: *mut DatagramWire, err: ErrSlot) -> u8 */
 uint8_t msstd_net_datagram_receive(const MsObj *handle, uint8_t has_max, int64_t max, uint8_t has_timeout,
                                    int64_t timeout, MsDatagramWire *out, MsString *err);
-/* ms-sig: msstd_net_datagram_send_bytes(handle sock: *const ObjCell<DgramH>, data: *const VecVal, address: *const StrVal, has_timeout: HasRaw, timeout: i64, err: ErrSlot) -> u8 */
 uint8_t msstd_net_datagram_send_bytes(const MsObj *handle, const MsBytes *data, const MsString *address,
                                       uint8_t has_timeout, int64_t timeout, MsString *err);
 /* ms-sig: msstd_net_datagram_address(handle sock: *const ObjCell<DgramH>, out: *mut StrVal) */

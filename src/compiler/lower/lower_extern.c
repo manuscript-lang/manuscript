@@ -110,12 +110,35 @@ static MirValue status_words_text(LowerFn *fn, uint32_t module) {
   return literal;
 }
 
+/* The parameter kind a bundled native takes an operand as: an optional, or a record of optionals (`JsonLimits`), is
+ * presence flags with payloads; anything else is one parameter. */
+static uint8_t derived_kind(LowerFn *fn, MirValue operand) {
+  const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, operand));
+  if (data->kind == MK_OPT) {
+    return NS_HAS_RAW;
+  }
+  if (data->kind != MK_TYPE) {
+    return NS_VALUE;
+  }
+  const MirTypeDef *def = &fn->cx->module->type_defs.ptr[data->id];
+  for (uint32_t field = 0; field < def->nfields; field++) {
+    if (mir_ty_data(fn->cx->module, def->fields[field].ty)->kind != MK_OPT) {
+      return NS_VALUE;
+    }
+  }
+  return def->nfields > 0 ? NS_HAS_RAW : NS_VALUE;
+}
+
 bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret,
                     MirValue *out) {
   uint32_t alt = 0;
   MirTy payload_ty = MIR_VOID;
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
-  if (sig == NULL || !sig->status || !result_alt(fn, ret, &alt, &payload_ty) || nargs + 2 > NS_MAX_PARAMS) {
+  /* A bundled `extern fn` with no table entry is called by its declaration alone: its operands, then the out slot of
+   * an ok payload, then the error string. */
+  const bool derived = sig == NULL && module < fn->cx->program->modules.len && !ms_check_is_user_module(fn->cx->program, module);
+  if ((sig == NULL && !derived) || (sig != NULL && !sig->status) || !result_alt(fn, ret, &alt, &payload_ty) ||
+      nargs + 2 > NS_MAX_PARAMS) {
     return false;
   }
   uint32_t tree_ctor = MIR_NONE;
@@ -131,7 +154,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
     }
     nargs--;
   }
-  const bool has_err = sig->count > 0 && sig->kinds[sig->count - 1] == NS_ERR_SLOT;
+  const bool has_err = derived || (sig->count > 0 && sig->kinds[sig->count - 1] == NS_ERR_SLOT);
   /* `T?!`: the runtime writes a `T` and answers `MS_STATUS_NONE` for none. */
   const MirTy ok_ty = payload_ty;
   const bool ends = mir_ty_data(fn->cx->module, ok_ty)->kind == MK_OPT;
@@ -140,7 +163,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   }
   const bool has_out = payload_ty != MIR_VOID;
   bool by_shape = false;
-  for (uint32_t at = 0; at < sig->count; at++) {
+  for (uint32_t at = 0; !derived && at < sig->count; at++) {
     by_shape = by_shape || sig->kinds[at] == NS_SHAPE;
   }
   /* A native that fills a value by shape still takes its out address when the value is `Void`: it gets a scratch slot. */
@@ -148,9 +171,10 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   const bool scratch_out = !has_out && by_shape && sig->count > err_params &&
                            sig->kinds[sig->count - err_params - 1] == NS_ADDR_MUT;
   const uint32_t tail = err_params + (has_out || scratch_out ? 1u : 0u);
-  if (sig->count < tail) {
+  if (!derived && sig->count < tail) {
     return false;
   }
+  const uint32_t operands = derived ? nargs : sig->count - tail;
   const uint32_t error_function = status_error_function(fn);
   if (error_function == MIR_NONE) {
     return false;
@@ -162,8 +186,9 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   uint32_t shape_at = NS_MAX_PARAMS;
   MirTy shape_ty = payload_ty;
   bool shape_from_operand = false;
-  for (uint32_t at = 0; at < sig->count - tail; at++) {
-    const uint8_t kind = sig->kinds[at];
+  for (uint32_t at = 0; at < operands; at++) {
+    /* Derived: an optional is a presence flag and its payload; any other operand goes through as it is. */
+    const uint8_t kind = !derived ? sig->kinds[at] : derived_kind(fn, args[at]);
     if (count + 4 > NS_MAX_PARAMS) {
       return false;
     }
@@ -181,13 +206,13 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
           return false;
         }
         count += 2;
-        at++;
+        at += derived ? 0u : 1u;
         continue;
       }
       /* A record of optional Ints (`JsonLimits`) is one operand for one pair per field. */
       const MirTypeDef *def = &fn->cx->module->type_defs.ptr[record->id];
       for (uint32_t field = 0; field < def->nfields; field++) {
-        if (at + 1 >= sig->count - tail || sig->kinds[at] != NS_HAS_RAW || count + 4 > NS_MAX_PARAMS) {
+        if ((!derived && (at + 1 >= operands || sig->kinds[at] != NS_HAS_RAW)) || count + 4 > NS_MAX_PARAMS) {
           return false;
         }
         const MirImm imm = {.tag = MI_FIELD, .a = record->id, .b = field};
@@ -196,9 +221,9 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
           return false;
         }
         count += 2;
-        at += 2;
+        at += derived ? 0u : 2u;
       }
-      at--;
+      at -= derived ? 0u : 1u;
     } else if (kind == NS_ADDR_IN && by_shape && source < nargs) {
       const MirValue operand = args[source++];
       const MirTy ty = mir_b_ty(&fn->b, operand);
@@ -312,7 +337,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   if (mir_needs_drop(fn->cx->module, ret)) {
     fn_own(fn, fn_scope(fn), result);
   }
-  if (sig->borrows) {
+  if (sig != NULL && sig->borrows) {
     fn->native_views = fn_grow(fn, fn->native_views, &fn->cnative_views, fn->nnative_views, sizeof(MirValue));
     fn->native_views[fn->nnative_views++] = result;
   }
