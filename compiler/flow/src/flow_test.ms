@@ -1572,3 +1572,41 @@ test "value-returned looking container marks owns_self while still aliasing its 
 	expect_equal(facts.alias[rs.to_int()], names)?
 	expect_true(flow.owns_self.contains(rs))?
 }
+
+test "borrowed-ok Result temporary and local track err_only drops while ? consumes it" {
+	hir := checked("""
+		type Box {
+			names List[String]
+		}
+
+		fn hold Box.pick(i Int) &String! {
+			if i >= self.names.length() { return error(Error("oob")) }
+			return ok(self.names[i])
+		}
+
+		fn run(b Box) Int! {
+			void b.pick(7).is_error()
+			r := b.pick(0)
+			void r.is_error()
+			s := b.pick(0)?
+			return ok(s.length())
+		}
+	""")
+	expect_equal(hir.diags.length(), 0)?
+
+	run_idx := hir.funcs.find_index(f => f.name == "run") or -1
+	expect_true(run_idx >= 0)?
+
+	flow := build(
+		hir,
+		hir.funcs[run_idx],
+		cloned_of(hir),
+		Map[UInt32, List[UInt32]](),
+		HIR_NONE,
+	)
+	expect_equal(flow.unhandled.length(), 0)?
+
+	r := local(hir, run_idx, "r")
+	expect_equal(flow.err_only_temps.length(), 1)?
+	expect_true(flow.err_only_locals.contains(r))?
+}
