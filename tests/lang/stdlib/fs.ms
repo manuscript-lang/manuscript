@@ -162,7 +162,7 @@ test "filesystem scoped temporary directories and bounded file reads" {
 	opened := open(path, OpenMode.Read) | expect_ok?
 	var input = opened.reader() | expect_ok?
 	(
-		((input.next() | expect_ok?) or panic("called Optional.get() on null"))
+		((input.next() | expect_ok?) or panic("called get() on null"))
 		| expect_equal("hello".to_bytes())?
 	)
 	temporary.close()?

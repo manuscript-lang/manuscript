@@ -1,4 +1,4 @@
-/* Owns the call and resource rules of lint.h: `Optional.get()` without a default (MSL110), scope-closed resources with
+/* Owns the call and resource rules of lint.h: `get()` without a default (MSL110), scope-closed resources with
  * an uncalled `flush`/`commit` (MSL114), and an integer literal interpolated into text (MSL117). */
 #include "base/message.h"
 #include "compiler/syntax/walk.h"
@@ -12,7 +12,7 @@ typedef struct Scan {
   MsLintFindingList *findings;
 } Scan;
 
-/* `x.get()` on an Optional faults when the value is absent. */
+/* `x.get()` on a nullable faults when the value is absent. */
 static void optional_get(Scan *scan, const MsExpr *call) {
   const MsExpr *callee = call->u.call.callee;
   if (callee->kind != MS_E_MEMBER || call->u.call.args.len != 0 ||
@@ -20,9 +20,9 @@ static void optional_get(Scan *scan, const MsExpr *call) {
     return;
   }
   const MsTy ty = ms_facts_type(&scan->module->facts, callee->u.member.left->id);
-  if (ty != MS_TY_NONE && ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Optional)) {
+  if (ty != MS_TY_NONE && ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Nullable)) {
     ms_lint_add(scan->findings, "MSL110", scan->file, call->pos,
-                ms_span_of_text("Optional.get() without a default faults when the value is absent; use 'if value := "
+                ms_span_of_text("get() on a nullable without a default faults when the value is absent; use 'if value := "
                                 "...', use get_or(default), or get_or_else"));
   }
 }

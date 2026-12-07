@@ -104,8 +104,8 @@ test "map takes a resource payload while reusable methods copy only retained dat
 
 	data String!Int := ok("payload")
 	convert := () => data.clone().to_optional()
-	expect_equal(convert() or panic("called Optional.get() on null"), "payload")?
-	expect_equal(convert() or panic("called Optional.get() on null"), "payload")?
+	expect_equal(convert() or panic("called get() on null"), "payload")?
+	expect_equal(convert() or panic("called get() on null"), "payload")?
 	expect_equal(data.get(), "payload")?
 }
 

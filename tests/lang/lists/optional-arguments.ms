@@ -15,12 +15,12 @@ fn nested(value Int??) Bool => value == null
 
 fn list_size(
 	value List[Int]?
-) Int => (value or panic("called Optional.get() on null")).length()
+) Int => (value or panic("called get() on null")).length()
 
-fn flag(value Bool?) Bool => value or panic("called Optional.get() on null")
+fn flag(value Bool?) Bool => value or panic("called get() on null")
 
 fn success(value Int!Error?) Int {
-	return (value or panic("called Optional.get() on null")).clone().get_or(-1)
+	return (value or panic("called get() on null")).clone().get_or(-1)
 }
 
 fn context[T](hold fallback T, hold value T?) &T {
@@ -67,20 +67,20 @@ fn next(var counter Counter) Int {
 
 fn ordered(first Int?, second Int?) Int {
 	return (
-		(first or panic("called Optional.get() on null")) * 10
-		+ (second or panic("called Optional.get() on null"))
+		(first or panic("called get() on null")) * 10
+		+ (second or panic("called get() on null"))
 	)
 }
 
 fn invoke(
 	value (fn(Int) Int)?
-) Int => (value or panic("called Optional.get() on null"))(4)
+) Int => (value or panic("called get() on null"))(4)
 
 fn increment(value Int) Int => value + 1
 
 fn calls_of(
 	value Counter?
-) Int => (value or panic("called Optional.get() on null")).calls
+) Int => (value or panic("called get() on null")).calls
 
 test "plain values and explicit optionals share the call contract" {
 	expect_equal(number(4), 4)?
@@ -93,11 +93,11 @@ test "plain values and explicit optionals share the call contract" {
 
 	stored fn(Int?) Int := number
 	expect_equal(stored(5), 5)?
-	expect_equal(present(6) or panic("called Optional.get() on null"), 6)?
-	expect_equal(present[Int](7) or panic("called Optional.get() on null"), 7)?
+	expect_equal(present(6) or panic("called get() on null"), 6)?
+	expect_equal(present[Int](7) or panic("called get() on null"), 7)?
 
 	generic_supplied Int? := 8
-	expect_equal(present(generic_supplied) or panic("called Optional.get() on null"), 8)?
+	expect_equal(present(generic_supplied) or panic("called get() on null"), 8)?
 
 	missing Int? := null
 	expect_false(not (nested(missing)))?
@@ -120,16 +120,16 @@ test "constructor fields and methods use optional arguments" {
 	expect_false(not (defaulted.value == null))?
 
 	supplied := DefaultBox(3)
-	expect_equal(supplied.value or panic("called Optional.get() on null"), 3)?
+	expect_equal(supplied.value or panic("called get() on null"), 3)?
 
 	box := Box(4)
-	expect_equal(box.value or panic("called Optional.get() on null"), 4)?
+	expect_equal(box.value or panic("called get() on null"), 4)?
 
 	choice := Choice.chosen(5)
 
 	match choice {
 		chosen(value) => {
-			expect_equal(value or panic("called Optional.get() on null"), 5)?
+			expect_equal(value or panic("called get() on null"), 5)?
 		}
 	}
 
@@ -148,7 +148,7 @@ test "constructor fields and methods use optional arguments" {
 
 	notice := Notice(Error("detail"))
 	expect_equal(
-		(notice.failure or panic("called Optional.get() on null")).message,
+		(notice.failure or panic("called get() on null")).message,
 		"detail",
 	)?
 }
@@ -165,7 +165,7 @@ test "queue capacity accepts a plain value or omission" {
 		expect_false(not (bounded.enqueue(value)))?
 	}
 	expect_false(bounded.enqueue(5))?
-	expect_equal(bounded.dequeue() or panic("called Optional.get() on null"), 1)?
+	expect_equal(bounded.dequeue() or panic("called get() on null"), 1)?
 
 	var unbounded = Queue[Int]()
 	var absent = Queue[Int]()

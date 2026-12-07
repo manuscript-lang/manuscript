@@ -48,7 +48,7 @@ test "public collection support types retain their standard runtime identities" 
 	expect_false(
 		pairs[0] != pair or (
 			found
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) != pair
 	)?
 
@@ -63,7 +63,7 @@ test "public collection support types retain their standard runtime identities" 
 	grouped Map[Int, List[Int]] := group(values, fn(value Int) Int => (value % 2))
 	distinct Set[Int] := unique(values)
 	expect_false(grouped[1] != [3] or distinct.values() != [3, 4])?
-	expect_equal(index(values, 4) or panic("called Optional.get() on null"), 1)?
+	expect_equal(index(values, 4) or panic("called get() on null"), 1)?
 
 	absent Int! := first([])
 	missing Error := absent.err()

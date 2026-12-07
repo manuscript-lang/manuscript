@@ -18,14 +18,14 @@ fn owned_options(options Options, oracle Bool) Int {
 	var local = options.clone()
 	return (
 		measure(if oracle { "oracle" } else { local.harness })
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 }
 
 fn consumed_options(options Options, oracle Bool) Int {
 	return (
 		measure(if oracle { "oracle" } else { options.harness })
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 }
 

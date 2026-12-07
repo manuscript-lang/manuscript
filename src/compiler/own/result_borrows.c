@@ -234,7 +234,7 @@ static Reach classify_call(Pass *pass, const MsExpr *call) {
   if (kind == MS_REF_CASE) {
     const MsTyTable *types = &pass->program->types;
     const MsTy made = ms_facts_type(pass->facts, call->id);
-    if (made == MS_TY_NONE || (!ms_ty_is(types, made, MS_BUILTIN_Optional) && !ms_ty_is(types, made, MS_BUILTIN_Result))) {
+    if (made == MS_TY_NONE || (!ms_ty_is(types, made, MS_BUILTIN_Nullable) && !ms_ty_is(types, made, MS_BUILTIN_Result))) {
       return OWNED; /* a case of a user enum stores its payload: new storage */
     }
   }
@@ -277,7 +277,7 @@ static Reach classify(Pass *pass, const MsExpr *expr) {
     return classify(pass, expr->u.bin.left);
   }
   if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR &&
-      ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, expr->u.bin.left->id), MS_BUILTIN_Optional)) {
+      ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, expr->u.bin.left->id), MS_BUILTIN_Nullable)) {
     /* `x or d` hands out the payload of `x`, which stays where `x` keeps it, or `d` where `d` is a place that stays too */
     const MsExpr *fallback = expr->u.bin.right;
     const bool place = fallback->kind == MS_E_NAME || fallback->kind == MS_E_MEMBER;
@@ -293,7 +293,7 @@ static Reach classify(Pass *pass, const MsExpr *expr) {
 }
 
 /* What a callable's returns carry: the joined reach, and the first pair of returns that hand out the same case of the
- * result as a part of an argument and as a new value. A `Result` or an Optional keeps its cases apart, so
+ * result as a part of an argument and as a new value. A `Result` or a nullable keeps its cases apart, so
  * `ok(part)` beside `error(new)` is not a mix. */
 typedef struct Reached {
   Reach all;
@@ -357,7 +357,7 @@ static Reached reached_by(Pass *pass, MsParams params, MsStmts body, MsTy result
   }
   const uint64_t owned_params = moved_positions(pass, params);
   /* An interface result is a view every path builds; a value converted on the way out (a type as its interface, a value as
-   * its Optional) is a new value, not a reference. */
+   * its nullable) is a new value, not a reference. */
   const bool view_result = result != MS_TY_NONE && ms_ty_kind(&pass->program->types, result) == MS_TY_CONTRACT;
   for (size_t fresh = 0; out.known && !view_result && fresh < returns.values.len && out.fresh == NULL; fresh++) {
     if (!reaches.ptr[fresh].owned || reaches.ptr[fresh].mask != 0) {
@@ -418,7 +418,7 @@ static bool ref_result(const Pass *pass, const MsTypeRef *t) {
   if (t->is_ref || (pass->written != NULL && ms_own_look_record(pass->program, written_type(pass, t)))) {
     return true; /* a record with a `&` field looks at what built it */
   }
-  return t->args.len >= 1 && (named_as(pass, t, "Optional") || named_as(pass, t, "Result")) && ref_result(pass, t->args.ptr[0]);
+  return t->args.len >= 1 && (named_as(pass, t, "Nullable") || named_as(pass, t, "Result")) && ref_result(pass, t->args.ptr[0]);
 }
 
 static bool mentions(const MsTypeRef *t, MsName name) {
@@ -442,7 +442,7 @@ static bool mentions(const MsTypeRef *t, MsName name) {
 }
 
 /* Whether a type parameter of the receiver also builds the result: a receiver handed over (`move`) carries what it
- * borrows into the result, as `Optional[&List]`'s payload stays a part of the list. */
+ * borrows into the result, as `Nullable[&List]`'s payload stays a part of the list. */
 static bool receiver_flows(const MsFunc *func, const MsMethod *method) {
   for (uint32_t index = 0; index < method->receiver_args.len; index++) {
     if (mentions(func->result, method->receiver_args.ptr[index]->name)) {
@@ -933,7 +933,7 @@ MsNativeGet ms_own_native_get(const MsCheckProgram *program, const MsFacts *fact
            : ms_ty_is(types, held, MS_BUILTIN_List) ? MS_NATIVE_GET_LIST
                                                     : MS_NATIVE_GET_NONE;
   }
-  return call->u.call.args.len == 0 && (ms_ty_is(types, held, MS_BUILTIN_Optional) || ms_ty_is(types, held, MS_BUILTIN_Result))
+  return call->u.call.args.len == 0 && (ms_ty_is(types, held, MS_BUILTIN_Nullable) || ms_ty_is(types, held, MS_BUILTIN_Result))
              ? MS_NATIVE_GET_PAYLOAD
              : MS_NATIVE_GET_NONE;
 }
@@ -949,7 +949,7 @@ bool ms_own_written_ok_is_ref(const MsCheckProgram *program, const MsTypeRef *re
   }
   const MsTypeRef *ok = result->args.ptr[0];
   while (ok->kind == MS_TYPE_NAMED && !ok->is_ref && ok->args.len == 1 &&
-         ms_span_is_text(ms_names_span(program->names, ok->name), "Optional")) {
+         ms_span_is_text(ms_names_span(program->names, ok->name), "Nullable")) {
     ok = ok->args.ptr[0];
   }
   return ok->is_ref;

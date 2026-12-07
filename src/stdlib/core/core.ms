@@ -253,7 +253,7 @@ export interface Iterator[T] {
 
 // Represents a value that may be absent: a `T` or `null`; a plain `T` converts where a
 // `T?` is expected.
-export enum Optional[T] {
+export enum Nullable[T] {
 	// A present payload, retained by reference when T is mutable.
 	some(
 		// The contained value; unwrap and matching return this original payload.
@@ -457,8 +457,8 @@ export fn join_errors(errors List[Error]) Error? {
 	return Error(text, null, {"count": errors.length().to_string()})
 }
 
-// An Optional copies its payload; `null` stays `null`.
-fn Optional[T Clonable].clone() T? {
+// A nullable copies its payload; `null` stays `null`.
+fn Nullable[T Clonable].clone() T? {
 	match self {
 		value => return value.clone()
 		null => return null

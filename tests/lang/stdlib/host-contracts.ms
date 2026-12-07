@@ -99,7 +99,7 @@ test "full byte counts positions EOF and stream aliases retain their contracts" 
 	expect_equal((handle.read_file()?).length(), 0)?
 	expect_equal((handle.seek(0, Seek.Start)?), 0)?
 	expect_equal(
-		((handle.read()?) or panic("called Optional.get() on null")).length(),
+		((handle.read()?) or panic("called get() on null")).length(),
 		65536,
 	)?
 	expect_equal((handle.read_file()?).length(), 14464)?

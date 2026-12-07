@@ -180,7 +180,7 @@ fn named_conversion_calls(path String) Void! {
 	expect_equal(named.id, 110)?
 }
 
-test "function Optional transport from a named payload remains a borrow" {
+test "function nullable transport from a named payload remains a borrow" {
 	directory := temporary("fn-wrapper-")?
 	path := f"{directory.path()}/log"
 	write_file(path, "").wait()?

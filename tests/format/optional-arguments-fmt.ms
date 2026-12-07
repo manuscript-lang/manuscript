@@ -13,16 +13,16 @@ fn present[T](value T?) T? => value
 
 fn nested(
 	value Int??
-) Bool => (value or panic("called Optional.get() on null")).is_none()
+) Bool => (value or panic("called get() on null")).is_none()
 
 fn list_size(
 	value List[Int]?
-) Int => (value or panic("called Optional.get() on null")).length()
+) Int => (value or panic("called get() on null")).length()
 
-fn flag(value Bool?) Bool => value or panic("called Optional.get() on null")
+fn flag(value Bool?) Bool => value or panic("called get() on null")
 
 fn success(value Int!Error?) Int {
-	return (value or panic("called Optional.get() on null")).get_or(-1)
+	return (value or panic("called get() on null")).get_or(-1)
 }
 
 fn context[T](value T?, fallback T) T {
@@ -69,20 +69,20 @@ fn next(var counter Counter) Int {
 
 fn ordered(first Int?, second Int?) Int {
 	return (
-		(first or panic("called Optional.get() on null")) * 10
-		+ (second or panic("called Optional.get() on null"))
+		(first or panic("called get() on null")) * 10
+		+ (second or panic("called get() on null"))
 	)
 }
 
 fn invoke(
 	value (fn(Int) Int)?
-) Int => (value or panic("called Optional.get() on null"))(4)
+) Int => (value or panic("called get() on null"))(4)
 
 fn increment(value Int) Int => value + 1
 
 fn calls_of(
 	value Counter?
-) Int => (value or panic("called Optional.get() on null")).calls
+) Int => (value or panic("called get() on null")).calls
 
 test "plain values and explicit optionals share the call contract" {
 	expect_equal(number(4), 4)?
@@ -95,11 +95,11 @@ test "plain values and explicit optionals share the call contract" {
 
 	stored fn(Int?) Int := number
 	expect_equal(stored(5), 5)?
-	expect_equal(present(6) or panic("called Optional.get() on null"), 6)?
-	expect_equal(present[Int](7) or panic("called Optional.get() on null"), 7)?
+	expect_equal(present(6) or panic("called get() on null"), 6)?
+	expect_equal(present[Int](7) or panic("called get() on null"), 7)?
 
 	generic_supplied Int? := 8
-	expect_equal(present(generic_supplied) or panic("called Optional.get() on null"), 8)?
+	expect_equal(present(generic_supplied) or panic("called get() on null"), 8)?
 
 	missing Int? := null
 	expect_false(not (nested(missing)))?
@@ -122,16 +122,16 @@ test "constructor fields and methods use optional arguments" {
 	expect_false(not (defaulted.value == null))?
 
 	supplied := DefaultBox(3)
-	expect_equal(supplied.value or panic("called Optional.get() on null"), 3)?
+	expect_equal(supplied.value or panic("called get() on null"), 3)?
 
 	box := Box(4)
-	expect_equal(box.value or panic("called Optional.get() on null"), 4)?
+	expect_equal(box.value or panic("called get() on null"), 4)?
 
 	choice := Choice.chosen(5)
 
 	match choice {
 		chosen(value) => {
-			expect_equal(value or panic("called Optional.get() on null"), 5)?
+			expect_equal(value or panic("called get() on null"), 5)?
 		}
 	}
 
@@ -150,7 +150,7 @@ test "constructor fields and methods use optional arguments" {
 
 	notice := Notice(Error("detail"))
 	expect_equal(
-		(notice.failure or panic("called Optional.get() on null")).message,
+		(notice.failure or panic("called get() on null")).message,
 		"detail",
 	)?
 }
@@ -167,7 +167,7 @@ test "queue capacity accepts a plain value or omission" {
 		expect_false(not (bounded.enqueue(value)))?
 	}
 	expect_false(bounded.enqueue(5))?
-	expect_equal(bounded.dequeue() or panic("called Optional.get() on null"), 1)?
+	expect_equal(bounded.dequeue() or panic("called get() on null"), 1)?
 
 	var unbounded = Queue[Int]()
 	var absent = Queue[Int]()
@@ -192,18 +192,14 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted:
 // expect-formatted: fn present[T](value T?) T? => value
 // expect-formatted:
-// expect-formatted: fn nested(
-// expect-formatted: \tvalue Int??
-// expect-formatted: ) Bool => (value or panic("called Optional.get() on null")).is_none()
+// expect-formatted: fn nested(value Int??) Bool => (value or panic("called get() on null")).is_none()
 // expect-formatted:
-// expect-formatted: fn list_size(
-// expect-formatted: \tvalue List[Int]?
-// expect-formatted: ) Int => (value or panic("called Optional.get() on null")).length()
+// expect-formatted: fn list_size(value List[Int]?) Int => (value or panic("called get() on null")).length()
 // expect-formatted:
-// expect-formatted: fn flag(value Bool?) Bool => value or panic("called Optional.get() on null")
+// expect-formatted: fn flag(value Bool?) Bool => value or panic("called get() on null")
 // expect-formatted:
 // expect-formatted: fn success(value Int!?) Int {
-// expect-formatted: \treturn (value or panic("called Optional.get() on null")).get_or(-1)
+// expect-formatted: \treturn (value or panic("called get() on null")).get_or(-1)
 // expect-formatted: }
 // expect-formatted:
 // expect-formatted: fn context[T](value T?, fallback T) T {
@@ -250,20 +246,16 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted:
 // expect-formatted: fn ordered(first, second Int?) Int {
 // expect-formatted: \treturn (
-// expect-formatted: \t\t(first or panic("called Optional.get() on null")) * 10
-// expect-formatted: \t\t+ (second or panic("called Optional.get() on null"))
+// expect-formatted: \t\t(first or panic("called get() on null")) * 10
+// expect-formatted: \t\t+ (second or panic("called get() on null"))
 // expect-formatted: \t)
 // expect-formatted: }
 // expect-formatted:
-// expect-formatted: fn invoke(
-// expect-formatted: \tvalue (fn(Int) Int)?
-// expect-formatted: ) Int => (value or panic("called Optional.get() on null"))(4)
+// expect-formatted: fn invoke(value (fn(Int) Int)?) Int => (value or panic("called get() on null"))(4)
 // expect-formatted:
 // expect-formatted: fn increment(value Int) Int => value + 1
 // expect-formatted:
-// expect-formatted: fn calls_of(
-// expect-formatted: \tvalue Counter?
-// expect-formatted: ) Int => (value or panic("called Optional.get() on null")).calls
+// expect-formatted: fn calls_of(value Counter?) Int => (value or panic("called get() on null")).calls
 // expect-formatted:
 // expect-formatted: test "plain values and explicit optionals share the call contract" {
 // expect-formatted: \texpect_equal(number(4), 4)?
@@ -276,11 +268,11 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted:
 // expect-formatted: \tstored fn(Int?) Int := number
 // expect-formatted: \texpect_equal(stored(5), 5)?
-// expect-formatted: \texpect_equal(present(6) or panic("called Optional.get() on null"), 6)?
-// expect-formatted: \texpect_equal(present[Int](7) or panic("called Optional.get() on null"), 7)?
+// expect-formatted: \texpect_equal(present(6) or panic("called get() on null"), 6)?
+// expect-formatted: \texpect_equal(present[Int](7) or panic("called get() on null"), 7)?
 // expect-formatted:
 // expect-formatted: \tgeneric_supplied Int? := 8
-// expect-formatted: \texpect_equal(present(generic_supplied) or panic("called Optional.get() on null"), 8)?
+// expect-formatted: \texpect_equal(present(generic_supplied) or panic("called get() on null"), 8)?
 // expect-formatted:
 // expect-formatted: \tmissing Int? := null
 // expect-formatted: \texpect_false(not (nested(missing)))?
@@ -303,16 +295,16 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted: \texpect_false(not (defaulted.value == null))?
 // expect-formatted:
 // expect-formatted: \tsupplied := DefaultBox(3)
-// expect-formatted: \texpect_equal(supplied.value or panic("called Optional.get() on null"), 3)?
+// expect-formatted: \texpect_equal(supplied.value or panic("called get() on null"), 3)?
 // expect-formatted:
 // expect-formatted: \tbox := Box(4)
-// expect-formatted: \texpect_equal(box.value or panic("called Optional.get() on null"), 4)?
+// expect-formatted: \texpect_equal(box.value or panic("called get() on null"), 4)?
 // expect-formatted:
 // expect-formatted: \tchoice := Choice.chosen(5)
 // expect-formatted:
 // expect-formatted: \tmatch choice {
 // expect-formatted: \t\tchosen(value) => {
-// expect-formatted: \t\t\texpect_equal(value or panic("called Optional.get() on null"), 5)?
+// expect-formatted: \t\t\texpect_equal(value or panic("called get() on null"), 5)?
 // expect-formatted: \t\t}
 // expect-formatted: \t}
 // expect-formatted:
@@ -330,10 +322,7 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted: \texpect_equal(counter.calls, 9)?
 // expect-formatted:
 // expect-formatted: \tnotice := Notice(Error("detail"))
-// expect-formatted: \texpect_equal(
-// expect-formatted: \t\t(notice.failure or panic("called Optional.get() on null")).message,
-// expect-formatted: \t\t"detail",
-// expect-formatted: \t)?
+// expect-formatted: \texpect_equal((notice.failure or panic("called get() on null")).message, "detail")?
 // expect-formatted: }
 // expect-formatted:
 // expect-formatted: test "wrapping evaluates arguments once in written order" {
@@ -348,7 +337,7 @@ test "queue capacity accepts a plain value or omission" {
 // expect-formatted: \t\texpect_false(not (bounded.enqueue(value)))?
 // expect-formatted: \t}
 // expect-formatted: \texpect_false(bounded.enqueue(5))?
-// expect-formatted: \texpect_equal(bounded.dequeue() or panic("called Optional.get() on null"), 1)?
+// expect-formatted: \texpect_equal(bounded.dequeue() or panic("called get() on null"), 1)?
 // expect-formatted:
 // expect-formatted: \tvar unbounded = Queue[Int]()
 // expect-formatted: \tvar absent = Queue[Int]()

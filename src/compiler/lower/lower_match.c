@@ -1,4 +1,4 @@
-/* compiler/lower/lower_match.c: `match`. An alternative or an Optional is switched on its tag; a number, text or
+/* compiler/lower/lower_match.c: `match`. An alternative or a nullable is switched on its tag; a number, text or
  * boolean is compared with each literal arm in turn. An arm's bindings read the case's payload in place, and its
  * value joins the other arms' through a variable. */
 #include "compiler/check/properties.h"
@@ -24,7 +24,7 @@ static bool is_literal(const MsExpr *path) {
                           (path->kind == MS_E_UNARY && path->op == MS_U_NEG));
 }
 
-/* The case number an arm names: the facts' case for an alternative, `null` 0 and `some` 1 for an Optional. False
+/* The case number an arm names: the facts' case for an alternative, `null` 0 and `some` 1 for a nullable. False
  * for the wildcard (and for a literal). */
 static bool arm_case(const LowerFn *fn, const Match *match, const MsArm *arm, uint32_t *index) {
   if (match->kind == MK_OPT) {
@@ -57,7 +57,7 @@ static MsTy payload_type(const LowerFn *fn, const Match *match, uint32_t kase, u
   MsCheckProgram *program = fn->cx->program;
   const MsTyTable *types = &program->types;
   const bool result = ms_ty_is(types, match->checked, MS_BUILTIN_Result);
-  if (result || ms_ty_is(types, match->checked, MS_BUILTIN_Optional)) {
+  if (result || ms_ty_is(types, match->checked, MS_BUILTIN_Nullable)) {
     const uint32_t which = result ? kase : 0;
     return at == 0 && ms_ty_arg_count(types, match->checked) > which ? ms_ty_args(types, match->checked)[which] : MS_TY_NONE;
   }

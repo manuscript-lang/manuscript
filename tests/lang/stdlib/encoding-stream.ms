@@ -198,7 +198,7 @@ test "base64 terminal padding survives a rejected read" {
 		ReadStream[String](Texts(["Zg==", "A", "", "", "AAA", "", ""], 0))
 	)
 	expect_equal(
-		(later_chunk.next()?) or panic("called Optional.get() on null"),
+		(later_chunk.next()?) or panic("called get() on null"),
 		"f".to_bytes(),
 	)?
 	expect_equal(later_chunk.next().err().kind, "EBADMSG")?

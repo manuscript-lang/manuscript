@@ -18,7 +18,7 @@ typedef struct MsFsTimestamp {
 } MsFsTimestamp;
 
 /* A FileInfo at the layout the compiler gives the record, field by field in declaration order: `kind` is the
- * FileKind case index, `exact` the Map[String, BigInt] of unbounded copies, and `created` an Optional Timestamp (its
+ * FileKind case index, `exact` the Map[String, BigInt] of unbounded copies, and `created` a nullable Timestamp (its
  * presence flag, padded, then the Timestamp). */
 typedef struct MsFsInfo {
   MsString name;

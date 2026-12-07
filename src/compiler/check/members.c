@@ -78,7 +78,7 @@ static void show(const Body *body, MsStrBuild *out, MsTy ty) {
 /* The hint for an optional or result whose payload has the member: unwrap it first. */
 static bool payload_hint(Body *body, MsTy receiver, MsSpan name, bool field, MsStrBuild *out) {
   const MsTyTable *types = &body->program->types;
-  const bool optional = ms_ty_is(types, receiver, MS_BUILTIN_Optional);
+  const bool optional = ms_ty_is(types, receiver, MS_BUILTIN_Nullable);
   if ((!optional && !ms_ty_is(types, receiver, MS_BUILTIN_Result)) || ms_ty_arg_count(types, receiver) == 0) {
     return false;
   }
@@ -90,7 +90,7 @@ static bool payload_hint(Body *body, MsTy receiver, MsSpan name, bool field, MsS
   if (!has) {
     return false;
   }
-  ms_strbuild_append_text(out, optional ? "; the value is an Optional of " : "; the value is a Result of ");
+  ms_strbuild_append_text(out, optional ? "; the value is a nullable of " : "; the value is a Result of ");
   show(body, out, payload);
   ms_strbuild_append_text(out, ", which has ");
   ms_strbuild_append(out, name);
@@ -137,13 +137,13 @@ static bool habit_before_payload(Body *body, MsTy receiver, MsName id, MsSpan na
     ms_strbuild_append_text(out, "()`");
     return true;
   }
-  const bool optional = ms_ty_is(types, receiver, MS_BUILTIN_Optional);
+  const bool optional = ms_ty_is(types, receiver, MS_BUILTIN_Nullable);
   const bool result = ms_ty_is(types, receiver, MS_BUILTIN_Result);
   const char *fix = NULL;
   if (optional && (NAME_IN(name, "unwrap", "expect", "value", "unwrap_or") || NAME_IN(name, "unwrap_or_else", "or_default", "unwrap_or_default"))) {
-    fix = "read an Optional with `x or default` or `if x != null { ... }`";
+    fix = "read a nullable with `x or default` or `if x != null { ... }`";
   } else if (optional && NAME_IN(name, "map_or", "is_some_and", "flatten", "filter")) {
-    fix = "test an Optional with `if x != null { ... }` or give it a default with `x or default`";
+    fix = "test a nullable with `if x != null { ... }` or give it a default with `x or default`";
   } else if (result && (NAME_IN(name, "unwrap", "expect", "unwrap_or", "unwrap_or_else") || NAME_IN(name, "unwrap_or_default"))) {
     fix = "read a Result with `x?` inside a fn that returns Result, x.get_or(default), x.get_or_else(create) for a lazy fallback, or `if value := x { ... }`";
   } else if (result && NAME_IN(name, "unwrap_err", "err", "ok")) {
@@ -365,7 +365,7 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
       (!unmet && ms_ty_kind(types, receiver) != MS_TY_PRIMITIVE && ms_check_standard_operation(body->program, member->u.member.name, receiver))) {
     return;
   }
-  const char *removed = ms_ty_is(types, receiver, MS_BUILTIN_Optional) ? body_removed_nullable_method(name) : NULL;
+  const char *removed = ms_ty_is(types, receiver, MS_BUILTIN_Nullable) ? body_removed_nullable_method(name) : NULL;
   if (removed != NULL) {
     MsStrBuild gone = ms_strbuild_new();
     ms_strbuild_append_text(&gone, "a nullable has no method `");

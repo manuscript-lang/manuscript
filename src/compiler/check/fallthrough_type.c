@@ -1,12 +1,12 @@
 /* compiler/check/fallthrough_type.c: the result type of a function as the checker would print it.
  *
- * Prints a written type reference the way the resolved type would display: `Optional[T]` as `T?`, other
+ * Prints a written type reference the way the resolved type would display: `Nullable[T]` as `T?`, other
  * arguments as `Name[A, B]`. Only names whose meaning is certain without the signature passes are printed: a
  * primitive, a prelude type, a type parameter of the function, or a type, enum or interface of the module or one it
  * imports. An alias, a qualified name or a function type is refused, and the caller reports nothing. */
 #include "compiler/check/fallthrough.h"
 
-static const char *const PRELUDE[] = {"Optional", "Result", "Error", "List", "Map", "Set"};
+static const char *const PRELUDE[] = {"Nullable", "Result", "Error", "List", "Map", "Set"};
 
 static bool is_type_parameter(const MsFunc *func, MsName name) {
   for (uint32_t index = 0; index < func->type_params.len; index++) {
@@ -46,7 +46,7 @@ bool ms_fall_type_text(const MsCheckProgram *program, uint32_t module, const MsF
     return false;
   }
   const MsSpan name = ms_names_span(program->names, type->name);
-  const bool optional = ms_span_is_text(name, "Optional") && type->args.len == 1;
+  const bool optional = ms_span_is_text(name, "Nullable") && type->args.len == 1;
   if (optional) {
     const MsTypeRef *inner = type->args.ptr[0];
     if (!ms_fall_type_text(program, module, func, inner, out)) {

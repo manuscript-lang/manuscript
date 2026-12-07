@@ -165,7 +165,7 @@ test "try closes earlier fields before returning its original error" {
 	expect_equal(events(log), "acquire 1\nacquire 2\ncheck\nclose 2\nclose 1\n")?
 }
 
-test "intact Optional and Result constructor fields close on try failure" {
+test "intact nullable and Result constructor fields close on try failure" {
 	dir := temporary("constructor-wrapper-") | expect_ok?
 	log := f"{dir.path()}/events"
 	cause := wrapped(log, 1) | expect_error?

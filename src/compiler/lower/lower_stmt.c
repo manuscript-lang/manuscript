@@ -6,7 +6,7 @@
 #include "compiler/own/result_borrows.h"
 #include "compiler/mir/mir_analysis.h"
 
-/* Whether `local` is an Optional that a later read narrows (`v != null` then `v`): the read may take its payload on one
+/* Whether `local` is a nullable that a later read narrows (`v != null` then `v`): the read may take its payload on one
  * path only, so the binding is a variable the scope tracks across paths. */
 typedef struct NarrowedScan {
   const LowerFn *fn;
@@ -108,7 +108,7 @@ static const MsParams *bound_value_params(LowerFn *fn, const MsExpr *value) {
   return entry != NULL ? &entry->source->func.params : NULL;
 }
 
-/* `b := m.get(k)` over a resource: an Optional that views the entry in place, `none` when the key is absent, so the
+/* `b := m.get(k)` over a resource: a nullable that views the entry in place, `none` when the key is absent, so the
  * binding borrows what the map keeps instead of copying it. MIR_NONE (nothing emitted) for any other call. */
 MirValue fn_map_get_view(LowerFn *fn, const MsExpr *call) {
   if (!ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, call->id))) {
@@ -117,13 +117,13 @@ MirValue fn_map_get_view(LowerFn *fn, const MsExpr *call) {
   return fn_map_entry_view(fn, call);
 }
 
-/* `m.get(k)` of any value type, read in place: an Optional that views the entry, `none` when the key is absent. MIR_NONE
+/* `m.get(k)` of any value type, read in place: a nullable that views the entry, `none` when the key is absent. MIR_NONE
  * (nothing emitted) for any other call. */
 MirValue fn_map_entry_view(LowerFn *fn, const MsExpr *call) {
   if (ms_own_native_get(fn->cx->program, fn->facts, call) != MS_NATIVE_GET_MAP) {
     return MIR_NONE;
   }
-  /* An Optional value is stored as it is and the answer does not wrap it again (`V??` is `V?`), so the entry is the answer. */
+  /* A nullable value is stored as it is and the answer does not wrap it again (`V??` is `V?`), so the entry is the answer. */
   const MsTy map_ty = ms_facts_type(fn->facts, call->u.call.callee->u.member.left->id);
   const MirTy answer_ty = fn_type(fn, ms_facts_type(fn->facts, call->id));
   const MirTy stored_ty = map_ty == MS_TY_NONE || ms_ty_arg_count(&fn->cx->program->types, map_ty) != 2
@@ -235,7 +235,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   /* `x or panic(..)` hands out the payload of `x` or never returns: the name views it, as it views a part of `x` */
   const MsExpr *bound = stmt->u.bind.value;
   const bool or_never = kind == MS_E_BINARY && bound->op == MS_B_OR && fn_call_never(fn, bound->u.bin.right) &&
-                        ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, bound->u.bin.left->id), MS_BUILTIN_Optional);
+                        ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, bound->u.bin.left->id), MS_BUILTIN_Nullable);
   /* `xs.first() or d` views the part of `xs` or the default, which a holder the scope owns keeps */
   const bool or_view = kind == MS_E_BINARY && bound->op == MS_B_OR && bound->u.bin.left->kind == MS_E_CALL &&
                        fn_call_views_argument(fn, bound->u.bin.left);
@@ -302,7 +302,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   const MirTy ty = mir_b_ty(&fn->b, value);
   const uint32_t local = ms_facts_ref(fn->facts, pattern->id)->local;
   const MsCloser *closer = ms_facts_closer(fn->facts, pattern->id);
-  /* A name that converts to a new value (a type to its Optional) owns that value, though it reads another name. */
+  /* A name that converts to a new value (a type to its nullable) owns that value, though it reads another name. */
   MirVar read = 0;
   /* A name read as the owning `var`'s current value is not a new value, whatever op wrote the `var` last. */
   const bool reads_var = borrow && kind == MS_E_NAME && fn_owned_local(fn, stmt->u.bind.value, &read) && var_owns(fn, read) &&
@@ -716,7 +716,7 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
  * the status 0. */
 MirValue fn_default_result(LowerFn *fn) {
   if (mir_ty_data(fn->cx->module, fn->ret)->kind == MK_OPT) {
-    return mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, fn->ret); /* an Optional function that returns nothing returns none */
+    return mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, fn->ret); /* a nullable function that returns nothing returns none */
   }
   return fn->ret == MIR_INT && fn->b.func.ret == MIR_INT && fn->decl_void ? mir_b_iconst(&fn->b, 0) : MIR_NONE;
 }

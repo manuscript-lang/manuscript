@@ -49,15 +49,15 @@ test "first last floor ceiling and pops" {
 	for key in [10, 20, 30] {
 		map.add(key, key * 2)
 	}
-	expect_equal(map.first() or panic("called Optional.get() on null"), 10)?
-	expect_equal(map.get(map.last() or panic("called Optional.get() on null")), 60)?
-	expect_equal((map.floor(25) or panic("called Optional.get() on null")).key, 20)?
-	expect_equal((map.floor(20) or panic("called Optional.get() on null")).key, 20)?
+	expect_equal(map.first() or panic("called get() on null"), 10)?
+	expect_equal(map.get(map.last() or panic("called get() on null")), 60)?
+	expect_equal((map.floor(25) or panic("called get() on null")).key, 20)?
+	expect_equal((map.floor(20) or panic("called get() on null")).key, 20)?
 	expect_equal(map.floor(5), null)?
-	expect_equal((map.ceiling(25) or panic("called Optional.get() on null")).key, 30)?
+	expect_equal((map.ceiling(25) or panic("called get() on null")).key, 30)?
 	expect_equal(map.ceiling(31), null)?
-	expect_equal((map.pop_first() or panic("called Optional.get() on null")).key, 10)?
-	expect_equal((map.pop_last() or panic("called Optional.get() on null")).key, 30)?
+	expect_equal((map.pop_first() or panic("called get() on null")).key, 10)?
+	expect_equal((map.pop_last() or panic("called get() on null")).key, 30)?
 	expect_equal(copied(map.keys()), [20])?
 	map.clear()
 	expect_equal(map.pop_first(), null)?

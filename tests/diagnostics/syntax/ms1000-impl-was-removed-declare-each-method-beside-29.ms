@@ -1,6 +1,6 @@
 // conform: tags=diagnostics
 // conform: phase=check
-enum Optional[T] {
+enum Nullable[T] {
     T
     null
 }

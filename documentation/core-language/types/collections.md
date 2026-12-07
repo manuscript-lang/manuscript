@@ -7,7 +7,7 @@ weight = 3
 
 Choose a `List` for an ordered sequence, a `Map` for lookup by key, and a `Set` to keep distinct values. Declare a collection with `var` when you will update it; use `.clone()` when you need an independent copy. See [mutation and references](references.md) for moves and borrows.
 
-`List`, `Map`, `Set`, `ListEntry[T]`, and `MapEntry[K Hashable, V]` are prelude names (with `Optional`, `Result`, `Error`, `Equal`, `Hashable`); importing them is rejected. Builders and factories need imports. See [names and declaration order](../modules/declarations.md#names-and-declaration-order).
+`List`, `Map`, `Set`, `ListEntry[T]`, and `MapEntry[K Hashable, V]` are prelude names (with `nullable`, `Result`, `Error`, `Equal`, `Hashable`); importing them is rejected. Builders and factories need imports. See [names and declaration order](../modules/declarations.md#names-and-declaration-order).
 
 | Type | Contents |
 | --- | --- |
@@ -169,7 +169,7 @@ Use `Map` and `Set` when order does not matter; their lookups are O(1) on averag
 
 On a 64-bit host a List reserves 8 bytes per `Int` or `Float`, 1 per `Bool`, and 16 per `String` reference (text storage is extra and may be shared), plus a small header. Append reserves spare capacity and growth can briefly keep old arrays alive, so heap and peak RSS exceed the element budget. Storage never narrows `Int` or `Float`.
 
-A List keeps its identity and backing kind through generics, types, Optional, Result, and closures; explicit copies get independent backing.
+A List keeps its identity and backing kind through generics, types, nullable, Result, and closures; explicit copies get independent backing.
 
 ## Lookup and updates
 
@@ -306,7 +306,7 @@ Callbacks run sequentially in the caller's context, and faults and cancellation 
 
 ## Transforming Map keys and values
 
-`map` transforms values and keeps keys; `map_keys` transforms keys (outputs must be `Hashable`) and keeps values. Callbacks receive `key` and `value`, borrow the receiver, and return an owned Map. Equal transformed keys keep the first key and position, and later entries replace the value, as in ordinary insertion. Optional and Result values are not flattened, and output values need not be `Hashable`.
+`map` transforms values and keeps keys; `map_keys` transforms keys (outputs must be `Hashable`) and keeps values. Callbacks receive `key` and `value`, borrow the receiver, and return an owned Map. Equal transformed keys keep the first key and position, and later entries replace the value, as in ordinary insertion. Nullable and Result values are not flattened, and output values need not be `Hashable`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

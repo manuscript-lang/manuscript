@@ -348,7 +348,7 @@ test "an empty list handed to a var parameter takes the parameter's type" {
 	expect_true(run.local_types[at] != TY_ANY)?
 }
 
-test "only a & result is a borrowed result, not a Result, an Optional or a union" {
+test "only a & result is a borrowed result, not a Result, a nullable or a union" {
 	src := """
 		fn viewed(hold s String) &String => s
 		fn failing() Int! => ok(1)

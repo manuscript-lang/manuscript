@@ -13,7 +13,7 @@ A machine value must keep the behavior its Manuscript type promises: `Int` arith
 | Valid UTF-8 `String` | Validated construction and conversion; two-word tagged `StrVal` holding inline bytes or a pointer and length |
 | Records and collections | Ordinary records flatten fields; `Error` stores its fields behind one pointer; collections own their headers and buffers; `.clone()` makes a deep clone |
 | Tagged alternatives | Tag and payload slots; recursive alternatives use a heap pointer; exhaustive frontend checking |
-| Optional and `Result` | Null pointer or `{ present, value }`; tag plus payload |
+| Nullable and `Result` | Null pointer or `{ present, value }`; tag plus payload |
 | Value equality and hashing | Direct comparison for scalars, strings, handles; otherwise `eq`, `hash`, `copy` entries in a compiler-emitted element descriptor |
 | Explicit contract implementation | Frontend selection of a unique implementation, then `{ data, vtable }` views |
 | Closures | Closure objects with borrowed non-escaping captures or owned escaping captures |

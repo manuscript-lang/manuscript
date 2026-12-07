@@ -86,7 +86,7 @@ test "recursive records clone into independent storage" {
 	var copy = root.clone()
 	alias.value = 3
 
-	var inner = (copy.next or panic("called Optional.get() on null")).clone()
+	var inner = (copy.next or panic("called get() on null")).clone()
 	inner.value = 4
 	copy.next = inner
 	(
@@ -95,7 +95,7 @@ test "recursive records clone into independent storage" {
 			or alias.value != 3
 			or (
 				copy.next
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).value != 4
 			or child.value != 2
 		) | expect_false?
@@ -112,7 +112,7 @@ test "recursive structural equality checks nested and unequal fields" {
 	left.clone() | expect_equal(right.clone())?
 
 	var copy = left.clone()
-	var inner = (copy.next or panic("called Optional.get() on null")).clone()
+	var inner = (copy.next or panic("called get() on null")).clone()
 	inner.value = 2
 	copy.next = inner
 	(
@@ -145,7 +145,7 @@ test "recursive domain hashing uses explicit implementations" {
 		(
 			(
 				values.get(right.clone())
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != 9
 			or not members.contains(right.clone())
 		) | expect_false?
@@ -158,7 +158,7 @@ test "recursive domain hashing uses explicit implementations" {
 			or members.length() != 1
 			or (
 				values.get(left.clone())
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != 10
 		) | expect_false?
 	)
@@ -173,7 +173,7 @@ test "recursive defaults construct independent complete objects" {
 			(second.next != null)
 			or (
 				first.next
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).value != 1
 		) | expect_false?
 	)
@@ -188,7 +188,7 @@ type Person {
 	primary Entry?
 }
 
-enum NestedOptional {
+enum NestedNullable {
 	Value(value Int??)
 }
 
@@ -211,19 +211,19 @@ test "finite nested generic composition constructs and extracts values" {
 		(
 			(
 				person.primary
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).nickname
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) | expect_equal("A")?
 	)
 
 	four Int? := 4
 	nested_four Int?? := four
-	optional := NestedOptional.Value(nested_four)
+	optional := NestedNullable.Value(nested_four)
 
 	match optional {
 		Value(value) => {
-			expect_equal(value or panic("called Optional.get() on null"), 4)?
+			expect_equal(value or panic("called get() on null"), 4)?
 		}
 	}
 
@@ -248,10 +248,10 @@ test "finite nested generic composition constructs and extracts values" {
 	pair Pair[Int?, String??] := Pair(first: 7, second: inner_text)
 	(
 		(
-			(pair.first or panic("called Optional.get() on null")) != 7
+			(pair.first or panic("called get() on null")) != 7
 			or (
 				pair.second
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			) != "nested"
 		) | expect_false?
 	)

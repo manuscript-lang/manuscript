@@ -57,7 +57,7 @@ test "CRC64 table paths equal the bitwise path" {
 					(
 						(index * 73 + index / 7)
 						% 256
-					).to_uint8() or panic("called Optional.get() on null")
+					).to_uint8() or panic("called get() on null")
 				)
 			}
 

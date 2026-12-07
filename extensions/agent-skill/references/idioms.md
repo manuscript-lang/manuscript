@@ -84,7 +84,7 @@ fn main() Void {
 
 ## 2. Turn text into records, group, sort, print
 
-Parse each line into a record or `null`, keep the successes in a loop, group into a Map, sort the keys, and `join` the output. Report what was skipped instead of failing silently. Test an Optional with `v == null` (return early) or `v != null`; afterwards `v` reads as its payload.
+Parse each line into a record or `null`, keep the successes in a loop, group into a Map, sort the keys, and `join` the output. Report what was skipped instead of failing silently. Test a nullable with `v == null` (return early) or `v != null`; afterwards `v` reads as its payload.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -146,7 +146,7 @@ fn main() Void {
 
 ## 3. Errors are values: `T!` and `?`
 
-A function that can fail returns `T!` (a Result). Inside it, `?` unwraps a success and returns the error early, so the happy path reads straight down. Turn an Optional into a Result with `ok_or(x, Error(...))`. The message names the input; `kind` is a short code such as `"EINVAL"`. The caller decides: `?` again, `if r.is_error() { ... }`, or `.get_or(default)`. Nothing is thrown and a Result is never dropped.
+A function that can fail returns `T!` (a Result). Inside it, `?` unwraps a success and returns the error early, so the happy path reads straight down. Turn a nullable into a Result with `ok_or(x, Error(...))`. The message names the input; `kind` is a short code such as `"EINVAL"`. The caller decides: `?` again, `if r.is_error() { ... }`, or `.get_or(default)`. Nothing is thrown and a Result is never dropped.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -385,7 +385,7 @@ fn main() Void {
 
 ## 6. Algorithms: grids, queues, visited sets
 
-Breadth-first search is a `List` used as a queue with a `head` index, a `Map` or `Set` of visited keys, and an Optional result. Key a visited set by a string such as `f"{row},{col}"`. A record with two Ints is the point type. Return `null` for "no path" and let the caller test it with `steps != null`. Dynamic programming is a `var` List of the right length updated in a loop.
+Breadth-first search is a `List` used as a queue with a `head` index, a `Map` or `Set` of visited keys, and a nullable result. Key a visited set by a string such as `f"{row},{col}"`. A record with two Ints is the point type. Return `null` for "no path" and let the caller test it with `steps != null`. Dynamic programming is a `var` List of the right length updated in a loop.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -613,7 +613,7 @@ fn main() Void! {
 
 ## 10. A command-line tool: arguments, a file, typed JSON
 
-`arguments()` returns the program arguments; `first()` borrows from the list, so `ok_or(arguments().first().clone(), Error("usage: ..."))?` takes a copy and turns a missing one into a usage error. `read_file(path, max_bytes: n).wait()?` reads bytes; `.decode_utf8()` returns an Optional, so `ok_or(bytes.decode_utf8(), Error(...))?` turns it into an error. `parse[Config](text)` reads typed JSON (missing fields take their defaults); `stringify(config)?` writes it back. `main` returns `Void!`, so a failure prints the error and exits nonzero.
+`arguments()` returns the program arguments; `first()` borrows from the list, so `ok_or(arguments().first().clone(), Error("usage: ..."))?` takes a copy and turns a missing one into a usage error. `read_file(path, max_bytes: n).wait()?` reads bytes; `.decode_utf8()` returns a nullable, so `ok_or(bytes.decode_utf8(), Error(...))?` turns it into an error. `parse[Config](text)` reads typed JSON (missing fields take their defaults); `stringify(config)?` writes it back. `main` returns `Void!`, so a failure prints the error and exits nonzero.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

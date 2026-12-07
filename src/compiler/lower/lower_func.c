@@ -148,8 +148,8 @@ MsName lower_trace_name(Lower *cx, MsTy receiver, MsName declared_name) {
       break;
     }
   }
-  if (head.len > 0 && head.ptr[head.len - 1] == '?') { /* `T?` is the Optional type */
-    head = ms_span_of_text("Optional");
+  if (head.len > 0 && head.ptr[head.len - 1] == '?') { /* `T?` is the nullable type */
+    head = ms_span_of_text("Nullable");
   }
   MsStrBuild full = ms_strbuild_new();
   ms_strbuild_append(&full, head);
@@ -191,7 +191,7 @@ typedef struct PlaceReturns {
   const MsFunc *func; /* the function whose returns are counted */
   MsTy result; /* the declared result type, or MS_TY_NONE when unknown */
   uint32_t depth;
-  bool boxed; /* the result is a boxed Optional: a wrapped return must be a list element, the one place with a cell of its own */
+  bool boxed; /* the result is a boxed nullable: a wrapped return must be a list element, the one place with a cell of its own */
   uint32_t returns;
   uint32_t places;
 } PlaceReturns;
@@ -293,7 +293,7 @@ static bool returns_a_place(const PlaceReturns *counts, const MsExpr *value) {
     return call_borrows(counts, value);
   }
   if (value->kind == MS_E_BINARY && value->op == MS_B_OR &&
-      ms_ty_is(&counts->cx->program->types, ms_facts_type(counts->facts, value->u.bin.left->id), MS_BUILTIN_Optional)) {
+      ms_ty_is(&counts->cx->program->types, ms_facts_type(counts->facts, value->u.bin.left->id), MS_BUILTIN_Nullable)) {
     const MsExpr *left = value->u.bin.left;
     const bool held = left->kind == MS_E_CALL && ms_own_native_get(counts->cx->program, counts->facts, left) != MS_NATIVE_GET_NONE; /* `m.get(k)` answers a part of `m` */
     return (held || returns_a_place(counts, left)) && returns_a_place(counts, value->u.bin.right);

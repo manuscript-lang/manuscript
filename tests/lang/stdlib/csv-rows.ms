@@ -181,7 +181,7 @@ test "continued reads after a record limit error keep only the consumed tail" {
 
 		var rows = csv_rows(from_list(data), max_record_bytes: 3)
 		expect_equal(rows.next().err().kind, "EOVERFLOW")?
-		expect_equal((rows.next()?) or panic("called Optional.get() on null"), ["x"])?
+		expect_equal((rows.next()?) or panic("called get() on null"), ["x"])?
 		expect_equal((rows.next()?) == null, true)?
 	}
 
@@ -191,7 +191,7 @@ test "continued reads after a record limit error keep only the consumed tail" {
 	var rows = csv_rows(input, max_record_bytes: 3)
 	expect_equal(rows.next().err().kind, "EOVERFLOW")?
 	expect_equal(rows.next().err().kind, "EOVERFLOW")?
-	expect_equal((rows.next()?) or panic("called Optional.get() on null"), ["x"])?
+	expect_equal((rows.next()?) or panic("called get() on null"), ["x"])?
 	expect_equal((rows.next()?) == null, true)?
 }
 

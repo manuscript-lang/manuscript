@@ -137,7 +137,7 @@ fn first() Result[Int, Error] => fail("empty")  // T = Int
 failed Result[Int, Error] := fail("empty")
 ```
 
-Matching adds no numeric conversions, interface conversions, or `Optional` wrapping. Error types, success types, and Optional or collection applications must match exactly. Inferred function types lose default-argument omission.
+Matching adds no numeric conversions, interface conversions, or `nullable` wrapping. Error types, success types, and nullable or collection applications must match exactly. Inferred function types lose default-argument omission.
 
 Empty lists, `null`, and similar expressions give no evidence of their own; once other evidence fixes the parameters, the substituted types give them context. For a standard `T?` parameter, inference first matches an existing optional, then a plain payload ([optional arguments](optionals.md#passing-optional-arguments)). Evaluation order is unchanged.
 

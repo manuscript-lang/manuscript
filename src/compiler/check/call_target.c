@@ -186,7 +186,7 @@ const MsParams *body_function_names(Body *body, const MsExpr *value, MsTy ty) {
   return names;
 }
 
-/* Whether `value` is `opt.ok_or` of an Optional (with or without type arguments): its `cause` may be left out, and a call
+/* Whether `value` is `opt.ok_or` of a nullable (with or without type arguments): its `cause` may be left out, and a call
  * that does fills it with the `Error` "missing value at <file>:<line>". */
 static bool is_ok_or_value(Body *body, const MsExpr *value) {
   const MsExpr *member = value->kind == MS_E_APPLY ? value->u.apply.left : value;
@@ -197,7 +197,7 @@ static bool is_ok_or_value(Body *body, const MsExpr *value) {
   body->quiet = true;
   const MsTy receiver = body_expr(body, member->u.member.left, MS_TY_NONE);
   body->quiet = quiet;
-  return receiver != MS_TY_NONE && ms_ty_is(&body->program->types, receiver, MS_BUILTIN_Optional);
+  return receiver != MS_TY_NONE && ms_ty_is(&body->program->types, receiver, MS_BUILTIN_Nullable);
 }
 
 MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty) {
@@ -273,7 +273,7 @@ static bool fits_arguments(const Body *body, const MsMethodMatch *match, size_t 
       ast = declared == NULL ? NULL : &declared->func.params;
     }
     const bool defaulted = (param->flags & MS_PARAM_LIFTED) != 0 || (ast != NULL ? at < ast->len && body_param_omittable(body, ast->ptr[at])
-                                                                       : ms_ty_is(&body->program->types, param->ty, MS_BUILTIN_Optional));
+                                                                       : ms_ty_is(&body->program->types, param->ty, MS_BUILTIN_Nullable));
     required += defaulted ? 0 : 1;
   }
   return nargs >= required && nargs <= total;

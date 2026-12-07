@@ -272,7 +272,7 @@ fn pattern_name(scan Scan, id UInt32) String {
 	return ""
 }
 
-// A match of an Optional or Result with exactly its two cases reads better as the
+// A match of a nullable or Result with exactly its two cases reads better as the
 // method or `?` the message names.
 fn two_arm(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	scan := typed.scan
@@ -307,7 +307,7 @@ fn two_arm(typed Typed, id UInt32, var findings List[LintFinding]) Void {
 	if not has_first or not has_second { return }
 
 	message := if optional {
-		"Matching an Optional with only a payload arm and null; bind it with 'v := x' and test 'if v != null { ... }', or use `x or default` or an Optional method such as map"
+		"Matching a nullable with only a payload arm and null; bind it with 'v := x' and test 'if v != null { ... }', or use `x or default` or a nullable method such as map"
 	} else {
 		"Matching a Result with only ok and error; use a trailing '?', 'if value := ... { ... }' with 'else { ... }', or a Result method such as get_or(default), is_error, or err"
 	}

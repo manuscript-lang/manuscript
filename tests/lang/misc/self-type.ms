@@ -73,7 +73,7 @@ test "interface values of different types are unequal" {
 test "keys use the custom equality" {
 	keys := {CustomerKey(1, "a"): "first"}
 	expect_equal(
-		keys.get(CustomerKey(1, "b")) or panic("called Optional.get() on null"),
+		keys.get(CustomerKey(1, "b")) or panic("called get() on null"),
 		"first",
 	)?
 }

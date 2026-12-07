@@ -39,7 +39,7 @@ test "TCP loopback writes reads half close and EOF" {
 	client.output.flush()?
 	expect_equal(
 		(within(server.input, 2.seconds())?) or panic(
-			"called Optional.get() on null"
+			"called get() on null"
 		),
 		"hello".to_bytes(),
 	)?
@@ -90,7 +90,7 @@ test "closing the input leaves the output open and closing both ends the connect
 	client.output.flush()?
 	expect_equal(
 		(within(server.input, 2.seconds())?) or panic(
-			"called Optional.get() on null"
+			"called get() on null"
 		),
 		"still open".to_bytes(),
 	)?
@@ -126,7 +126,7 @@ test "UDP loopback preserves datagram data and sender" {
 
 	packet := (
 		(within(receiver.input, 2.seconds())?)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 	expect_false(
 		(packet.data != "packet".to_bytes() or packet.address != sender.address)
@@ -222,7 +222,7 @@ test "a promise reads a connection it owns" {
 fn answer_mx(var served DatagramSocket) Int! {
 	query := (
 		(within(served.input, 2.seconds())?)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 	question := (query.data.slice(12, query.data.length())).get_or(Bytes([]))
 	header := Bytes(
@@ -280,7 +280,7 @@ test "an empty host listens on every interface, with or without IPv6" {
 	client.output.flush()?
 	expect_equal(
 		(within(server.input, 2.seconds())?) or panic(
-			"called Optional.get() on null"
+			"called get() on null"
 		),
 		"hi".to_bytes(),
 	)?

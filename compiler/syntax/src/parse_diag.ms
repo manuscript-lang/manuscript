@@ -366,7 +366,7 @@ export WHILE_BINDING_MSG String := "while takes a condition, not a binding; to l
 // What `for i, x in items` gets: a loop binds one name or one pattern.
 export FOR_COMMA_MSG String := "for binds one name or one pattern; to read positions, loop over the entries, e.g. 'for entry in items.entries() { ... }' and use entry.index and entry.value (a Map's entries() give entry.key and entry.value), or destructure each element with 'for [a, b] in pairs { ... }'"
 export FOR_VAR_MSG String := "a loop element is read-only, so 'for' takes no 'var'; to change the elements, loop over their positions: 'for i in 0..items.length() { items[i].update() }'"
-export IF_LET_MSG String := "'if let' was removed; test an Optional with 'if value != null { ... }', or unwrap a Result with 'if value := result { ... }'"
+export IF_LET_MSG String := "'if let' was removed; test a nullable with 'if value != null { ... }', or unwrap a Result with 'if value := result { ... }'"
 export ENUM_BODY_MSG String := "enum variants have no field or method bodies; write 'Name' or 'Name(field: Type)', use 'type' for type fields, and write methods after the enum as 'fn Name.method(...)'"
 export NO_DEFAULT_MSG String := "function types and case payloads cannot have defaults; put the default on a named function parameter or a type field instead"
 export ASSIGN_TARGET_MSG String := "assignment requires a local binding name or type field; the left side of '=' must be a name or a.field; to change a collection element, write xs[index] = value on a List or m[key] = value on a Map"
@@ -464,7 +464,7 @@ export fn end_hint(
 	}
 	if after_question { return TERNARY_HINT.clone() }
 	if found_kind == TK_QUESTION {
-		return "; '?' after a Result call propagates its error, and is not '??' or 'c ? a : b': test an Optional with 'if v != null { ... }' or give it a default with 'v or default', chain with 'a?.b', and write a conditional as 'if c { a } else { b }'"
+		return "; '?' after a Result call propagates its error, and is not '??' or 'c ? a : b': test a nullable with 'if v != null { ... }' or give it a default with 'v or default', chain with 'a?.b', and write a conditional as 'if c { a } else { b }'"
 	}
 	if found_kind == TK_COMMA {
 		return "; commas separate items only inside (), [] or {}: put each field, case, or statement on its own line"

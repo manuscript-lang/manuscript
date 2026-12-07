@@ -1,6 +1,6 @@
 // conform: tags=diagnostics,formatter,numbers,optional,tier-core
 // conform: phase=check,parse
-// conform: origin=pkg/compiler/optional_test.go:32 TestOptionalArgumentBoundaries
+// conform: origin=pkg/compiler/optional_test.go:32 TestNullableArgumentBoundaries
 fn f(value Float?) Void => return
 
 fn call(value Int?) Void => f(value)

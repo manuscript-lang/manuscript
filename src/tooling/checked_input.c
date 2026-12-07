@@ -65,7 +65,7 @@ static void library_failure(MsArena *arena, const MsGraph *graph, FindingList *f
 
 static bool is_status_result(const MsTyTable *types, MsTy ty) {
   return ms_ty_is(types, ty, MS_BUILTIN_Result) && ms_ty_arg_count(types, ty) == 2 &&
-         ms_ty_is(types, ms_ty_args(types, ty)[0], MS_BUILTIN_Optional) &&
+         ms_ty_is(types, ms_ty_args(types, ty)[0], MS_BUILTIN_Nullable) &&
          ms_ty_is(types, ms_ty_args(types, ty)[1], MS_BUILTIN_Error) &&
          ms_ty_is(types, ms_ty_args(types, ms_ty_args(types, ty)[0])[0], MS_BUILTIN_Int);
 }

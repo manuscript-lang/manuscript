@@ -46,7 +46,7 @@ test "group_by keeps first-seen key order and element order across few and many 
 	var total = 0
 
 	for k in 0..3 {
-		group := few.get(k) or panic("called Optional.get() on null")
+		group := few.get(k) or panic("called get() on null")
 		expect_equal(group.length(), 200)?
 
 		for j in 0..200 {

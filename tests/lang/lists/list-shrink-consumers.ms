@@ -193,13 +193,13 @@ test "record consumers keep independent copies after shrink" {
 						(
 							seen.last()
 							or panic(
-								"called Optional.get() on null"
+								"called get() on null"
 							)
 						).value == 3
 						and (
 							clone.last()
 							or panic(
-								"called Optional.get() on null"
+								"called get() on null"
 							)
 						).value == 3
 					)
@@ -262,10 +262,10 @@ test "nested list consumers keep independent inner lists after shrink" {
 			var total = 0
 			var wanted = 0
 			for value in seen {
-				total += (value.first() or panic("called Optional.get() on null"))
+				total += (value.first() or panic("called get() on null"))
 			}
 			for value in clone {
-				wanted += (value.first() or panic("called Optional.get() on null"))
+				wanted += (value.first() or panic("called get() on null"))
 			}
 			(not (total == wanted and seen == clone and values == want)) | expect_false?
 			last.append(11)
@@ -274,13 +274,13 @@ test "nested list consumers keep independent inner lists after shrink" {
 					(
 						seen.last()
 						or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					) == [3]
 					and (
 						clone.last()
 						or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					) == [3]
 				)
@@ -369,13 +369,13 @@ test "interface view consumers dispatch after shrink" {
 						(
 							seen.last()
 							or panic(
-								"called Optional.get() on null"
+								"called get() on null"
 							)
 						).read() == 3
 						and (
 							clone.last()
 							or panic(
-								"called Optional.get() on null"
+								"called get() on null"
 							)
 						).read() == 3
 					)
@@ -398,7 +398,7 @@ test "find returns the value passed to a mutating predicate" {
 
 	(
 		(
-			(found or panic("called Optional.get() on null")) == 1
+			(found or panic("called get() on null")) == 1
 			and forward == [2, 3]
 		) | expect_true?
 	)
@@ -418,7 +418,7 @@ test "find returns the value passed to a mutating predicate" {
 
 	(
 		(
-			(original or panic("called Optional.get() on null")) == 1
+			(original or panic("called get() on null")) == 1
 			and replaced == [9, 2, 3]
 		) | expect_true?
 	)
@@ -437,7 +437,7 @@ test "find returns the value passed to a mutating predicate" {
 
 	(
 		(
-			(last or panic("called Optional.get() on null")) == 2
+			(last or panic("called get() on null")) == 2
 			and reverse == [1, 3]
 		) | expect_true?
 	)
@@ -457,7 +457,7 @@ test "find returns the value passed to a mutating predicate" {
 
 	(
 		(
-			(before or panic("called Optional.get() on null")) == 3
+			(before or panic("called get() on null")) == 3
 			and last_replaced == [1, 2, 9]
 		) | expect_true?
 	)
@@ -489,8 +489,8 @@ test "find returns the value passed to a mutating predicate" {
 
 	(
 		(
-			(index or panic("called Optional.get() on null")) == 0
-			and (last_index or panic("called Optional.get() on null")) == 1
+			(index or panic("called get() on null")) == 0
+			and (last_index or panic("called get() on null")) == 1
 		) | expect_true?
 	)
 
@@ -504,7 +504,7 @@ test "find returns the value passed to a mutating predicate" {
 				return matches
 			}
 		)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	)
 	(
 		(
@@ -513,7 +513,7 @@ test "find returns the value passed to a mutating predicate" {
 				and record.value == 1
 				and (
 					records.first()
-					or panic("called Optional.get() on null")
+					or panic("called get() on null")
 				).value == 9
 			)
 		) | expect_false?
@@ -552,7 +552,7 @@ test "preferred List mutators and explicit reversed copy iterate snapshots" {
 		(
 			(
 				shallow.last()
-				or panic("called Optional.get() on null")
+				or panic("called get() on null")
 			).value == 1
 			and children.length() == 1
 		) | expect_true?

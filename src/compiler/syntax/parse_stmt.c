@@ -317,7 +317,7 @@ MS_NODISCARD static bool if_binding(Parser *p, MsToken t, MsPattern **bind, bool
   if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "let") &&
       starts_binding_target((MsTok)parse_ahead(p, 1).kind)) {
     report_removed_let(p, parse_peek(p),
-                       ms_span_of_text("'if let' was removed; test an Optional with 'if value != null { ... }', or unwrap a Result with 'if value := result { ... }'"));
+                       ms_span_of_text("'if let' was removed; test a nullable with 'if value != null { ... }', or unwrap a Result with 'if value := result { ... }'"));
     return false;
   }
   bool names_binding = (parse_kind(p) == MS_T_Name || parse_kind(p) == MS_T_Underscore) &&

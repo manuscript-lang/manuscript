@@ -251,7 +251,7 @@ test "raw TLS listeners and clients handshake and report negotiated details" {
 	var client = connect(address.clone(), tls: client_tls, timeout: 3.seconds()).wait()?
 	send(client, "ping")?
 	expect_equal(
-		(recv(client, 3.seconds())?) or panic("called Optional.get() on null"),
+		(recv(client, 3.seconds())?) or panic("called get() on null"),
 		"pong".to_bytes(),
 	)?
 
@@ -372,7 +372,7 @@ test "start_tls upgrades a plain connection in place on both sides" {
 	expect_false(plain.info.tls_info().is_ok())?
 	send(plain, "STARTTLS")?
 	expect_equal(
-		(recv(plain, 3.seconds())?) or panic("called Optional.get() on null"),
+		(recv(plain, 3.seconds())?) or panic("called get() on null"),
 		"OK".to_bytes(),
 	)?
 
@@ -384,7 +384,7 @@ test "start_tls upgrades a plain connection in place on both sides" {
 	expect_false(not info.verified)?
 	send(client, "ping")?
 	expect_equal(
-		(recv(client, 3.seconds())?) or panic("called Optional.get() on null"),
+		(recv(client, 3.seconds())?) or panic("called get() on null"),
 		"pong".to_bytes(),
 	)?
 
@@ -409,7 +409,7 @@ test "start_tls rejects an untrusted server and an empty server name" {
 	_unnamed := expect_error(start_tls(plain, TlsOptions(), 3.seconds()))?
 	send(plain, "STARTTLS")?
 	expect_equal(
-		(recv(plain, 3.seconds())?) or panic("called Optional.get() on null"),
+		(recv(plain, 3.seconds())?) or panic("called get() on null"),
 		"OK".to_bytes(),
 	)?
 

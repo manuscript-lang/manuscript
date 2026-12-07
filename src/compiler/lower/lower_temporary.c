@@ -90,7 +90,7 @@ bool fn_view_keeps_resource(LowerFn *fn, const MsExpr *call, MsTy bound) {
 }
 
 /* `var t = id(make())`, `make().get()`: a call that answers its dying temporary argument itself (`id`), or the payload
- * of a dying Optional or Result receiver (`get`), gives the new owner that temporary's value instead of a copy.
+ * of a dying nullable or Result receiver (`get`), gives the new owner that temporary's value instead of a copy.
  * Returns the owned value, or MIR_NONE when the call answers something else. */
 MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *expr, MirValue value) {
   const MsCall *call = ms_facts_call(fn->facts, expr->id);
@@ -132,7 +132,7 @@ MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *expr, MirValue value)
   const MsExpr *receiver = fn_call_callee(expr)->kind == MS_E_MEMBER ? fn_call_callee(expr)->u.member.left : NULL;
   const MsTyTable *types = &fn->cx->program->types;
   const MsTy held = receiver == NULL ? MS_TY_NONE : ms_facts_type(fn->facts, receiver->id);
-  if (held == MS_TY_NONE || (!ms_ty_is(types, held, MS_BUILTIN_Optional) && !ms_ty_is(types, held, MS_BUILTIN_Result))) {
+  if (held == MS_TY_NONE || (!ms_ty_is(types, held, MS_BUILTIN_Nullable) && !ms_ty_is(types, held, MS_BUILTIN_Result))) {
     return MIR_NONE;
   }
   if (ms_ty_args(types, held)[0] != ms_facts_type(fn->facts, expr->id)) {

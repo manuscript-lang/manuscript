@@ -132,27 +132,27 @@ test "ini detects comments before trimming empty assignment values" {
 					(
 						ini.get("")
 						or panic(
-							"called Optional.get() on null"
+							"called get() on null"
 						)
 					).get("empty")
-					or panic("called Optional.get() on null")
+					or panic("called get() on null")
 				)
 				| expect_equal("")?
 			)
 
-			section := ini.get("設定") or panic("called Optional.get() on null")
+			section := ini.get("設定") or panic("called get() on null")
 			section.keys() | expect_equal(["key", "plain"])?
 			(
 				(
 					section.get("key")
-					or panic("called Optional.get() on null")
+					or panic("called get() on null")
 				)
 				| expect_equal("")?
 			)
 			(
 				(
 					section.get("plain")
-					or panic("called Optional.get() on null")
+					or panic("called get() on null")
 				) | expect_equal("")?
 			)
 		}
@@ -163,44 +163,44 @@ test "ini preserves literal markers and quoted whitespace" {
 	ini := parse_ini(
 		"hash=#literal\nsemi:;literal\ntab=\t#literal\ninner=x\t;literal\nquoted=  \" # text ; 界 \"  \nsingle:  ' ; text # é '  \nempty= \"\"\n"
 	)?
-	values := ini.get("") or panic("called Optional.get() on null")
+	values := ini.get("") or panic("called get() on null")
 	(
 		(
 			values.get("hash")
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) | expect_equal("#literal")?
 	)
 	(
 		(
 			values.get("semi")
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) | expect_equal(";literal")?
 	)
 	(
 		(
 			values.get("tab")
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) | expect_equal("#literal")?
 	)
 	(
 		(
 			values.get("inner")
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) | expect_equal("x\t;literal")?
 	)
 	(
 		(
 			values.get("quoted")
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) | expect_equal(" # text ; 界 ")?
 	)
 	(
 		(
 			values.get("single")
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		) | expect_equal(" ; text # é ")?
 	)
-	(values.get("empty") or panic("called Optional.get() on null")) | expect_equal("")?
+	(values.get("empty") or panic("called get() on null")) | expect_equal("")?
 }
 
 test "dotenv keeps CRLF inside a quoted value and accepts CRLF records" {

@@ -1,6 +1,6 @@
 // conform: tags=ownership,optional
 // conform: phase=run
-// A field taken from a narrowed `move` Optional parameter leaves its payload; the other path drops the parameter.
+// A field taken from a narrowed `move` nullable parameter leaves its payload; the other path drops the parameter.
 type Slot {
 	value String
 	other List[Int]

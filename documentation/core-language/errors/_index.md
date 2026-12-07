@@ -5,7 +5,7 @@ weight = 5
 
 # Error handling
 
-Use `Result` for an expected failure with a cause, `Optional` for a missing value, and a fault for a broken programming assumption.
+Use `Result` for an expected failure with a cause, `nullable` for a missing value, and a fault for a broken programming assumption.
 
 | Concept | What you will learn |
 | --- | --- |

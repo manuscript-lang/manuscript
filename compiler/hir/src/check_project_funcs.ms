@@ -565,7 +565,7 @@ fn reportable_extern_error(cx Checker, err_ty UInt32) Bool {
 }
 
 fn extern_type_name(hir HirModule, ty UInt32) String {
-	if is_nullable_ty(ty) { return "Optional" }
+	if is_nullable_ty(ty) { return "Nullable" }
 	if is_result_ty(ty) { return "Result" }
 	if is_list_ty(ty) { return "List" }
 	if is_map_ty(ty) { return "Map" }

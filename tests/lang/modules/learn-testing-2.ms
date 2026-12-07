@@ -6,7 +6,7 @@ import (
 	expect_equal, expect_error, expect_ok, expect_value from "@std/test/test.ms",
 )
 
-test "typed JSON and Optional payloads" {
+test "typed JSON and nullable payloads" {
 	number := expect_ok(parse[Int]("3"))?
 	expect_equal(number, 3)?
 	expect_equal((expect_error(parse[Int]("true"))?).kind, "EBADMSG")?

@@ -31,13 +31,13 @@ A `Connection` has no `clone()`; its input and output streams own their respecti
 
 ## Types and collections close what they hold
 
-A type, enum, `Optional`, `List` or `Map` that holds a `Closeable` value is itself a resource: it moves, it cannot be cloned, and when its scope ends without anything taking it, the compiler closes what it holds. The type's own `close`, if it has one, runs first; then its parts close in the order below. A part whose close fails faults, because the holder has no error to return.
+A type, enum, `nullable`, `List` or `Map` that holds a `Closeable` value is itself a resource: it moves, it cannot be cloned, and when its scope ends without anything taking it, the compiler closes what it holds. The type's own `close`, if it has one, runs first; then its parts close in the order below. A part whose close fails faults, because the holder has no error to return.
 
 | Holder | Close order |
 | --- | --- |
 | Type | Fields, last declared first |
 | Alternative | Fields of the active case, last declared first |
-| `Optional` | The payload, if present |
+| `nullable` | The payload, if present |
 | `List` | Elements, last index first |
 | `Map` | Values, last inserted first |
 

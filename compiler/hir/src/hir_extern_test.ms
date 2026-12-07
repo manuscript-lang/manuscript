@@ -89,7 +89,7 @@ test "rejects generic extern fn, defaults, var params, and optional params" {
 	expect_equal(hir_opt.diags.length(), 1)?
 	expect_true(
 		hir_opt.diags[0].message.contains(
-			"extern parameter value has type Optional"
+			"extern parameter value has type Nullable"
 		)
 	)?
 }
@@ -118,7 +118,7 @@ test "validates extern signatures, callbacks, and Result error payloads" {
 	hir := check_single(src)
 	expect_equal(hir.diags.length(), 7)?
 	expect_true(hir.diags[0].message.contains("extern parameter values has type Map"))?
-	expect_true(hir.diags[1].message.contains("extern result has type Optional"))?
+	expect_true(hir.diags[1].message.contains("extern result has type Nullable"))?
 	expect_true(hir.diags[2].message.contains("extern parameter values has type List"))?
 	expect_true(
 		hir.diags[3].message.contains(

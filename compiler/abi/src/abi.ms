@@ -101,7 +101,7 @@ export fn primitive_types() List[String] {
 
 export fn prelude_types() List[String] {
 	return [
-		"Equal", "Stringable", "Comparable", "Hashable", "Clonable", "Optional",
+		"Equal", "Stringable", "Comparable", "Hashable", "Clonable", "Nullable",
 		"Result", "Error", "List", "Map", "Set", "ListEntry", "MapEntry"
 	]
 }

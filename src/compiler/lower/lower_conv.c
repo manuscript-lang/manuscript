@@ -358,7 +358,7 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
     return view_as_interface(fn, expr, conversion, value);
   }
   if (conversion->kind == MS_CONV_OPTIONAL_WRAP) {
-    /* Wrapping a place in an Optional shows it as one: the Optional owns nothing, so dropping it must not close the place. */
+    /* Wrapping a place in a nullable shows it as one: the nullable owns nothing, so dropping it must not close the place. */
     const MirImm none = {0};
     const MirTy to = fn_type(fn, conversion->to);
     if (mir_b_ty(&fn->b, value) == to) { /* a generic `T` wrapped as `T?` where T is itself nullable: `T??` is `T?` */
@@ -384,7 +384,7 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
     if (!mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value)) || (!kept && fn_fresh_owner(fn, value))) {
       return fn_emit(fn, MOP_OptSome, &value, 1, none, to);
     }
-    /* A view of a value something else owns: `opt.view` is borrowed, so dropping it closes nothing. A boxed Optional
+    /* A view of a value something else owns: `opt.view` is borrowed, so dropping it closes nothing. A boxed nullable
      * views the payload where it lies: a list element's own cell, or a cell the value is put in. */
     if (mir_ty_opt_boxed(fn->cx->module, mir_b_ty(&fn->b, value))) {
       return mir_b_emit(&fn->b, MOP_OptViewAt, (MirValue[]){value_cell(fn, value)}, 1, none, to);

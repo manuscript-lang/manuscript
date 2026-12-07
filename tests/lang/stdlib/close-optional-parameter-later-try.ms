@@ -3,7 +3,7 @@
 // conform: origin=close-matrix
 import Closeable from "@std/core.ms"
 
-// A temporary converted to an `Optional` parameter stays owned while a later argument's
+// A temporary converted to a nullable parameter stays owned while a later argument's
 // `try` fails: the resource closes once on that error path.
 type Door {
 	name String

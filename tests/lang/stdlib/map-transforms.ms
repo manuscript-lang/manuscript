@@ -53,7 +53,7 @@ test "Map transformations and directional queries are callable" {
 	expect_equal(
 		(
 			source.find_last((k, v) => true)
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		).key,
 		"a",
 	)?
@@ -61,7 +61,7 @@ test "Map transformations and directional queries are callable" {
 
 	values := Set[Int]([2, 1])
 	expect_equal(
-		values.find_last(v => true) or panic("called Optional.get() on null"),
+		values.find_last(v => true) or panic("called get() on null"),
 		1,
 	)?
 	expect_equal(values.fold_right("", (acc, v) => acc + v.to_string()), "12")?
@@ -217,7 +217,7 @@ test "Map reverse fold and last match retain ordered snapshots" {
 					return k == "a"
 				}
 			)
-			or panic("called Optional.get() on null")
+			or panic("called get() on null")
 		).clone()
 	)
 	(seen != ["c", "a"] or found.key != "a") | expect_false?
@@ -259,7 +259,7 @@ test "Set reverse fold and last match preserve snapshots and callbacks" {
 				return v.id == 1
 			}
 		)
-		or panic("called Optional.get() on null")
+		or panic("called get() on null")
 	).clone()
 	seen | expect_equal([3, 1])?
 	found.label = "found"

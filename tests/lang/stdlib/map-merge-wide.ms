@@ -57,7 +57,7 @@ test "wide Map merge preserves order and owns values after the source drops" {
 	expect_equal(merged.keys().map(k => k.a), [2, -1, 0, 1, 4, 5, 7])?
 
 	for i in [2, -1, 0, 1, 4, 5, 7] {
-		found := merged.get(key(i)) or panic("called Optional.get() on null")
+		found := merged.get(key(i)) or panic("called get() on null")
 		text := "a long independently owned runtime value " + i.to_string()
 		expect_equal(found.first, text)?
 		expect_equal(found.second, text)?

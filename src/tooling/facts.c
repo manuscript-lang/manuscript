@@ -119,7 +119,7 @@ static MsSpan type_text(MsArena *arena, const MsCheckProgram *program, const MsT
   const bool error_result = ms_span_is_text(name, "Result") && ref->args.len == 2 && ref->args.ptr[1]->kind == MS_TYPE_NAMED &&
                             ref->args.ptr[1]->args.len == 0 &&
                             ms_span_is_text(ms_names_span(program->names, ref->args.ptr[1]->name), "Error");
-  if (error_result || (ms_span_is_text(name, "Optional") && ref->args.len == 1)) {
+  if (error_result || (ms_span_is_text(name, "Nullable") && ref->args.len == 1)) {
     const bool wrap = ref->args.ptr[0]->kind != MS_TYPE_NAMED;
     ms_strbuild_append_text(&text, wrap ? "(" : "");
     ms_strbuild_append(&text, type_text(arena, program, ref->args.ptr[0]));

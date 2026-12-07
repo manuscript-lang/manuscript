@@ -1,6 +1,6 @@
 // conform: tags=closures,diagnostics,formatter,generics,optional,tier-core
 // conform: phase=check,parse
-// conform: origin=pkg/compiler/callback_work_test.go:93 TestCallbackProbeRetainsCapturedBindingsAndOptionalMetadata
+// conform: origin=pkg/compiler/callback_work_test.go:93 TestCallbackProbeRetainsCapturedBindingsAndNullableMetadata
 fn wrap[T](callback (fn(Int) T)?) Void => return
 
 fn apply[T, U](value T, transform fn(T) U) U => transform(value)
