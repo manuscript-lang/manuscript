@@ -90,6 +90,7 @@ import (
 	rt_declare,
 	sort_thunk from "./cl_rt.ms",
 	define_tables, define_tables_for from "./cl_tables.ms",
+	dominance_order from "@mir/cfg.ms",
 	MirCguPlan, cgu_sort_cmp_sym from "@mir/cgu.ms",
 	display_fn_name from "@mir/display.ms",
 	MIR_NONE,
@@ -1532,7 +1533,7 @@ fn emit_cl_func(
 		}
 	}
 
-	for b_idx in 0..f.blocks.length() {
+	for b_idx in dominance_order(f) {
 		ms_cl_enter(b, cx.blks[b_idx])
 
 		blk := f.blocks[b_idx]

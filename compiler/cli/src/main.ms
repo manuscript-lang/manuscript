@@ -148,6 +148,7 @@ import (
 	verify_mir from "@mir/verify.ms",
 	prune_dead_funcs from "@opt/inline.ms",
 	grow_module_strings, optimize_mir_in_place from "@opt/opt.ms",
+	promote_module_locals from "@opt/ssa.ms",
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
 	load_project_files_with_tests from "@project/loader.ms",
@@ -235,6 +236,7 @@ fn compile_to_object(
 
 	var mir = lower_hir_with_own(hir, own, drops_enabled())
 	mir.c_abi = host_c_abi()
+	promote_module_locals(mir)
 
 	if opt {
 		m_res := metrics()
@@ -732,6 +734,7 @@ fn build_unit(
 	var mir = lower_hir_with_own(hir, own, drops_enabled())
 	report_time_step(report, "  lower", sub_mark)
 	mir.c_abi = host_c_abi()
+	promote_module_locals(mir)
 
 	// Before the optimizer, which would inline an empty body away.
 	stubs := reachable_stubs(mir)
@@ -2613,6 +2616,17 @@ fn split_test_words(words, raw List[String]) List[List[String]] {
 	return [(0..head).map(i => words[i].clone()), words.drop(head)]
 }
 
+// The graph of the test program: the first file alone, or with the other files named
+// on the command line as further roots.
+// A helper, not an `if` expression bound to a name: the C `ms` that builds ms1 treats
+// `.get()` of such a Result as a borrow and the program double frees (issue 8417).
+fn load_test_graph(file String, more_files List[String]) ProjectGraph! {
+	if more_files.is_empty() {
+		return load_input_cached(file, true, build_times_enabled())
+	}
+	return load_project_files_with_tests(file, more_files)
+}
+
 fn cmd_test(given TestOptions) Int {
 	parts := split_test_words(given.args, arguments())
 	var options = given.clone()
@@ -2631,11 +2645,7 @@ fn cmd_test(given TestOptions) Int {
 		return 2
 	}
 
-	graph_res := if more_files.is_empty() {
-		load_input_cached(options.file, true, build_times_enabled())
-	} else {
-		load_project_files_with_tests(options.file, more_files)
-	}
+	graph_res := load_test_graph(options.file, more_files)
 
 	if graph_res.is_error() {
 		note(graph_res.err().message)

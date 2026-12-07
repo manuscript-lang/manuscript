@@ -151,7 +151,7 @@ test "user-defined caller_site function is not hijacked" {
 test "msstd_test_repr lowers as generic extern call even on resource types" {
 	internal_src := "export extern fn msstd_test_repr[T](value T) String\n"
 	test_src := "import msstd_test_repr from \"@std/internal/test.ms\"\nexport fn repr[T](value T) String {\n\treturn msstd_test_repr(value)\n}\n"
-	main_src := "import repr from \"@std/test/test.ms\"\nresource Token {\n\tid Int\n\tfn close() Void {}\n}\nfn main() String {\n\tt := Token(1)\n\treturn repr(t)\n}\n"
+	main_src := "import repr from \"@std/test/test.ms\"\ntype Token {\n\tid Int\n}\nfn move Token.close() Void {\n\treturn\n}\nfn main() String {\n\tt := Token(1)\n\treturn repr(t)\n}\n"
 	var main_deps = Map[String, UInt32]()
 	main_deps["@std/test/test.ms"] = 2
 

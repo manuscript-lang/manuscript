@@ -559,6 +559,20 @@ export fn is_iface_thunk(name String) Bool {
 	return true
 }
 
+// Removes instruction `i` from the function: its opcode becomes 0 and its operands go
+// with it, so a dead instruction carries nothing (a callee index, an extra slot) that
+// would make equal code differ from one build to the next.
+export fn kill_inst(var f MirFunc, i Int) Void {
+	if f.ops[i] == MOP_IFACE_CALL {
+		slot := f.b[i].to_int() + 1
+		if slot < f.extra.length() { f.extra[slot] = 0 }
+	}
+
+	f.ops[i] = 0
+	f.a[i] = 0
+	f.b[i] = 0
+}
+
 // The values the edge of terminator `term` passes (`edge` 0 for a jump or the then
 // edge, 1 for the else edge).
 export fn edge_args_of(f MirFunc, term UInt32, edge Int) List[UInt32] {

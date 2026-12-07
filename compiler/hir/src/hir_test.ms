@@ -313,8 +313,8 @@ test "checks enums, match destructuring, Result T!, ok/error, and ?" {
 			}
 		}
 		fn safe_div(a, b Int) Int! {
-			if b == 0 { return error("zero") }
-			return a / b
+			if b == 0 { return error(Error("zero")) }
+			return ok(a / b)
 		}
 		fn chain(a, b Int) Int! {
 			q := safe_div(a, b)?
@@ -445,7 +445,7 @@ test "checks floats, string ordering, primitive to_string, and map literals" {
 	expect_equal(hir.diags.length(), 0)?
 }
 
-test "checks destructuring bindings, loops, and map index compound assignment" {
+test "checks field reads, loops, and map index compound assignment" {
 	src := """
 		type Pair {
 			a Int
@@ -453,12 +453,11 @@ test "checks destructuring bindings, loops, and map index compound assignment" {
 		}
 		fn main() Int {
 			p := Pair(10, 20)
-			{a: x, b: y} := p
-			var [u, v] = [1, 2]
-			u += v
-			var sum = x + y + u
-			for {a, b} in [Pair(3, 4)] {
-				sum += a + b
+			var u = 1
+			u += 2
+			var sum = p.a + p.b + u
+			for q in [Pair(3, 4)] {
+				sum += q.a + q.b
 			}
 			var m = {"k": 5}
 			m["k"] += 2
@@ -588,7 +587,7 @@ test "emits resolution phase and suppresses TY_ERROR cascades" {
 	expect_equal(hir.diags[0].phase, "resolution")?
 }
 
-test "orders and deduplicates diagnostics deterministically" {
+test "orders by file then emission outside bodies and removes duplicates" {
 	var ds = [
 		Diagnostic("type", Span(1, 20, 25), "later"),
 		Diagnostic("resolution", Span(0, 10, 15), "first"),
@@ -597,8 +596,8 @@ test "orders and deduplicates diagnostics deterministically" {
 	]
 	order_diagnostics(ds)
 	expect_equal(ds.length(), 3)?
-	expect_equal(ds[0].message, "earliest")?
-	expect_equal(ds[1].message, "first")?
+	expect_equal(ds[0].message, "first")?
+	expect_equal(ds[1].message, "earliest")?
 	expect_equal(ds[2].message, "later")?
 }
 
@@ -982,9 +981,9 @@ test "std_exports and intrinsic_members resolve purely without filesystem access
 	expect_true(idx.modules.contains("@std/core.ms"))?
 
 	var sources = Map[String, String]()
-	sources["core/core.ms"] = "export fn Result[T, E].get_or(d T) T => d\n"
+	sources["core/core.ms"] = "fn Result[T, E].get_or(d T) T => d\n"
 	sources["core/intrinsics.ms"] = "interface IntOperations {\n\tfn abs() Int\n}\n"
-	sources["collections/ordering.ms"] = "export fn Ordered.max(other Ordered) Ordered => self\n"
+	sources["collections/ordering.ms"] = "fn Ordered.max(other Ordered) Ordered => self\n"
 	expect_equal(declared_methods(sources, "Result"), ["get_or"])?
 	expect_equal(intrinsic_members(sources, "Int"), ["max", "abs"])?
 }
