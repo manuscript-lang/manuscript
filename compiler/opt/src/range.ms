@@ -243,6 +243,58 @@ fn self_step_interval(f MirFunc, loc, val_id UInt32, vals List[Interval]) Interv
 	return null
 }
 
+// What the branch ending block `p` says about a local on its edge to `bi`: the
+// comparison's left side must be a load of the local that nothing in `p` stores to
+// after the load, so the load still names the local at the branch.
+fn edge_refinement(
+	f MirFunc,
+	p,
+	bi,
+	nlocs Int,
+	addr_taken List[Bool],
+	vals List[Interval],
+) EdgeRefine? {
+	t := f.blocks[p].term
+	if t == MIR_NONE or f.ops[t.to_int()] != MOP_BRIF { return null }
+
+	cond := f.a[t.to_int()]
+	ex := f.b[t.to_int()].to_int()
+	t_blk := f.extra[ex].to_int()
+	e_blk := f.extra[ex + 1].to_int()
+	if t_blk == e_blk or cond == MIR_NONE { return null }
+
+	cop := f.ops[cond.to_int()]
+	if cop < MOP_CMP_LT or cop > MOP_CMP_GE { return null }
+
+	clhs := f.a[cond.to_int()]
+	crhs := f.b[cond.to_int()]
+	if clhs == MIR_NONE or crhs == MIR_NONE { return null }
+	if f.ops[clhs.to_int()] != MOP_LOCAL_LOAD { return null }
+
+	loc := f.a[clhs.to_int()]
+	if loc.to_int() >= nlocs or addr_taken[loc.to_int()] { return null }
+
+	// A store after the load but before the branch changes what the load names.
+	var seen_load = false
+
+	for id in f.blocks[p].insts {
+		if id == clhs {
+			seen_load = true
+		} else if (
+			seen_load
+			and f.ops[id.to_int()] == MOP_LOCAL_STORE
+			and f.a[id.to_int()] == loc
+		) {
+			return null
+		}
+	}
+
+	ref := refine_from_cmp(cop, bi == t_blk, vals[crhs.to_int()])
+	if ref == null { return null }
+
+	return EdgeRefine(loc, ref)
+}
+
 export fn range_elide_func(var f MirFunc) Void {
 	if f.is_extern or f.blocks.is_empty() { return }
 
@@ -266,70 +318,67 @@ export fn range_elide_func(var f MirFunc) Void {
 		}
 	}
 
+	var block_stores = List[List[Int]]()
+
+	for blk in f.blocks {
+		var locs = List[Int]()
+		for id in blk.insts {
+			if f.ops[id.to_int()] == MOP_LOCAL_STORE {
+				locs.append(f.a[id.to_int()].to_int())
+			}
+		}
+		block_stores.append(locs)
+	}
+
 	var vals = (0..nvals).map(_i => iv_top())
 	var loc_ivs = (0..nlocs).map(_i => iv_top())
 	single_pred := build_single_pred(f)
 
 	for _round in 0..6 {
-		// Compute single-predecessor branch refinements for each block.
-		var blk_ref = List[EdgeRefine?]()
+		// A block's refinements are its single predecessor's, less the locals that
+		// predecessor stores, plus what the predecessor's branch tells about this
+		// edge; so a fact holds in every block the branch dominates through
+		// single-predecessor steps, not only in the block it leads to.
+		var blk_ref = (0..nb).map(_i => List[EdgeRefine]())
+		var ref_done = (0..nb).map(_i => false)
+		var progressed = true
 
-		for bi in 0..nb {
-			var found EdgeRefine? = null
-			p := single_pred[bi]
+		while progressed {
+			progressed = false
 
-			if p >= 0 {
-				t := f.blocks[p].term
+			for bi in 0..nb {
+				if ref_done[bi] { continue }
 
-				if t != MIR_NONE and f.ops[t.to_int()] == MOP_BRIF {
-					cond := f.a[t.to_int()]
-					ex := f.b[t.to_int()].to_int()
-					t_blk := f.extra[ex].to_int()
-					e_blk := f.extra[ex + 1].to_int()
+				p := single_pred[bi]
 
-					if t_blk != e_blk and cond != MIR_NONE {
-						cop := f.ops[cond.to_int()]
-
-						if cop >= MOP_CMP_LT and cop <= MOP_CMP_GE {
-							clhs := f.a[cond.to_int()]
-							crhs := f.b[cond.to_int()]
-
-							if (
-								clhs != MIR_NONE
-								and crhs != MIR_NONE
-								and f.ops[
-									clhs.to_int()
-								] == MOP_LOCAL_LOAD
-							) {
-								loc := f.a[clhs.to_int()]
-
-								if loc.to_int() < nlocs and not addr_taken[loc.to_int()] {
-									ref := refine_from_cmp(
-										cop,
-										bi == t_blk,
-										vals[
-											crhs.to_int()
-										],
-									)
-									if ref != null {
-										found = EdgeRefine(loc, ref)
-									}
-								}
-							}
-						}
-					}
+				if p < 0 {
+					ref_done[bi] = true
+					progressed = true
+					continue
 				}
-			}
 
-			blk_ref.append(found)
+				if not ref_done[p] { continue }
+
+				var refs = List[EdgeRefine]()
+				for r in blk_ref[p] {
+					if not block_stores[p].contains(r.loc.to_int()) { refs.append(
+						r.clone()
+					) }
+				}
+
+				edge := edge_refinement(f, p, bi, nlocs, addr_taken, vals)
+				if edge != null { refs.append(edge) }
+				blk_ref[bi] = refs
+				ref_done[bi] = true
+				progressed = true
+			}
 		}
 
 		// Evaluate SSA values per block.
 		for bi in 0..nb {
 			var cur_loc = loc_ivs.clone()
-			ref := blk_ref[bi]
 
-			if ref != null {
+			for ref in blk_ref[bi] {
 				li := ref.loc.to_int()
 				cur_loc[li] = iv_intersect(cur_loc[li], ref.iv)
 			}
