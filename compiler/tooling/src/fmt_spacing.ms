@@ -184,6 +184,16 @@ export fn fmt_token_space(tokens List[FmtTok], at Int) Bool {
 	}
 
 	if (
+		prev == TK_RBRACKET
+		and cur == TK_IDENT
+		and at >= 3
+		and tokens[at - 3].kind == TK_LBRACKET
+		and tokens[at - 2].kind == TK_INT
+	) {
+		return false
+	}
+
+	if (
 		cur == TK_LBRACKET
 		and (
 			prev == TK_IDENT
@@ -192,8 +202,12 @@ export fn fmt_token_space(tokens List[FmtTok], at Int) Bool {
 			or prev == TK_RPAREN
 		)
 	) {
+		if prev == TK_IDENT {
+			return tokens[at].lo != tokens[at - 1].hi
+		}
 		return false
 	}
+
 	if prev == TK_MINUS and minus_is_unary(tokens, at) {
 		return false
 	}
