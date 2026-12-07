@@ -1,4 +1,4 @@
-// conform: tags=interfaces,enums,tier-core
+// conform: tags=interfaces,tier-core
 // conform: phase=run
 interface Shape {
 	fn area() Int
