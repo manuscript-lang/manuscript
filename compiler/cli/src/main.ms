@@ -148,6 +148,7 @@ import (
 	verify_mir from "@mir/verify.ms",
 	prune_dead_funcs from "@opt/inline.ms",
 	grow_module_strings, optimize_mir_in_place from "@opt/opt.ms",
+	promote_module_locals from "@opt/ssa.ms",
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
 	load_project_files_with_tests from "@project/loader.ms",
@@ -235,6 +236,7 @@ fn compile_to_object(
 
 	var mir = lower_hir_with_own(hir, own, drops_enabled())
 	mir.c_abi = host_c_abi()
+	promote_module_locals(mir)
 
 	if opt {
 		m_res := metrics()
@@ -732,6 +734,7 @@ fn build_unit(
 	var mir = lower_hir_with_own(hir, own, drops_enabled())
 	report_time_step(report, "  lower", sub_mark)
 	mir.c_abi = host_c_abi()
+	promote_module_locals(mir)
 
 	// Before the optimizer, which would inline an empty body away.
 	stubs := reachable_stubs(mir)
