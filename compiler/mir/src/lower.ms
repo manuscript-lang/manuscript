@@ -1278,7 +1278,17 @@ fn var LowerFn.emit_drops_for(
 	}
 	if sites == null { return }
 
+	// The arms of a `match` drop and close what they bind (`emit_arm_drops`), so the
+	// match's own exit does it for no one else.
+	bound := if hir.tag(node) == HK_MATCH and not is_overwrite {
+		match_bound_locals(hir, node)
+	} else {
+		Set[UInt32]()
+	}
+
 	for site in sites {
+		if bound.contains(site.local_id) { continue }
+
 		self.emit_drop_site(
 			hir,
 			site,
@@ -1287,6 +1297,24 @@ fn var LowerFn.emit_drops_for(
 			run_closes: run_closes,
 		)
 	}
+}
+
+// The locals the patterns of the arms of `match` `node` bind.
+fn match_bound_locals(hir HirModule, node UInt32) Set[UInt32] {
+	var bound = Set[UInt32]()
+	ex := hir.rhs(node).to_int()
+	arm_count := hir.extra[ex].to_int()
+	var at = ex + 1
+
+	for _arm in 0..arm_count {
+		bc := hir.extra[at + 2].to_int()
+		for bi in 0..bc {
+			bound.add(hir.extra[at + 3 + bi * 2])
+		}
+		at += 4 + bc * 2
+	}
+
+	return bound
 }
 
 fn var LowerFn.emit_drop_site(
