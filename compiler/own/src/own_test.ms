@@ -1519,3 +1519,22 @@ test "value-returned list of view records gets an exit drop to free its backing 
 	expect_true(rs_id >= 0)?
 	expect_true(own.funcs[fi].exit_drops.any(d => d.local_id.to_int() == rs_id))?
 }
+
+test "synthesized list to_string accumulator gets overwrite and exit drops" {
+	src := """
+		fn run(xs List[Int]) Void {
+			void f"{xs}"
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir)
+	expect_equal(own.diags.length(), 0)?
+
+	fi := with_name(hir, "run")
+	acc := hir.funcs[fi].local_names.find_index(n => n.starts_with("__la_")) or -1
+	expect_true(acc >= 0)?
+	expect_true(own.funcs[fi].overwrite_drops.any(d => d.local_id.to_int() == acc))?
+	expect_true(own.funcs[fi].exit_drops.any(d => d.local_id.to_int() == acc))?
+}
