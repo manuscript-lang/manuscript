@@ -163,15 +163,22 @@ fn layout_into(m MirModule, ty UInt32, var out CLayout) CLayout {
 
 		// Lay the field out at 0 to learn its alignment, then move its leaves.
 		inner := layout_into(m, field_ty, out)
-		size = align_up(size, inner.align)
+		if not st.c_packed {
+			size = align_up(size, inner.align)
+		}
 		for at in first..out.offsets.length() {
 			out.offsets[at] += size
 		}
 		size += inner.size
-		if inner.align > align { align = inner.align }
+		if not st.c_packed and inner.align > align { align = inner.align }
 	}
 
-	return CLayout(align_up(size, align), align, [], [])
+	return CLayout(
+		if st.c_packed { size } else { align_up(size, align) },
+		align,
+		[],
+		[],
+	)
 }
 
 // The C layout of `ty`: each field at its natural alignment in declaration order, a

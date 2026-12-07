@@ -3,7 +3,7 @@ Standard modules (prelude needs no import).
 
 prelude      Bool, Clonable, Comparable +26
 bytes        Bytes, BytesBuilder +2
-c            CChar, CInt, CIntPtr +23
+c            CChar, CErrno, CInt +25
 command      Arg, Command, Flag +5
 screen       Screen, screen
 style        Color, Style, paint +6

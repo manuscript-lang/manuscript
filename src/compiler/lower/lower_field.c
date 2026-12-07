@@ -147,7 +147,7 @@ bool fn_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
   MirValue at = cell;
   for (uint32_t index = 0; index < count; index++) {
     const MirTyData *data = mir_ty_data(fn->cx->module, record_ty);
-    if (data->kind != MK_TYPE) {
+    if (data->kind != MK_TYPE || fn->cx->module->type_defs.ptr[data->id].c_union) {
       return false;
     }
     const MsRef *ref = ms_facts_ref(fn->facts, fields[index]->id);

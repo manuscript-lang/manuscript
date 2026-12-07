@@ -346,6 +346,7 @@ type LowerShared {
 	scalar_fns Map[UInt32, UInt8] = Map[UInt32, UInt8]()
 	close_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	close_ret_tys Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	c_errno_fn, c_last_error_fn UInt32 = MIR_NONE
 }
 
 type LowerFn {
@@ -824,23 +825,56 @@ fn c_elem_size_align(hir HirModule, ty UInt32, var align Int) Int {
 				return es * hir.structs[sid].c_array_len.to_int()
 			}
 
+			st := hir.structs[sid]
 			var size = 0
 			align = 1
 
-			for ft in hir.structs[sid].field_types {
+			for ft in st.field_types {
 				var fa = 1
 				fs := c_elem_size_align(hir, ft, fa)
-				size = (size + fa - 1) / fa * fa + fs
-				if fa > align { align = fa }
+
+				if st.is_c_union {
+					if fs > size { size = fs }
+					if fa > align { align = fa }
+				} else if st.is_c_packed {
+					size += fs
+				} else {
+					size = (size + fa - 1) / fa * fa + fs
+					if fa > align { align = fa }
+				}
 			}
 
-			return (size + align - 1) / align * align
+			return if st.is_c_packed { size } else { (size + align - 1) / align * align }
 		}
 	}
 
 	bytes := c_value_size(ty)
 	align = bytes
 	return bytes
+}
+
+fn hir_c_errno_inner(hir HirModule, ty UInt32) UInt32 {
+	if not is_struct_ty(ty) { return 0 }
+
+	st := hir.structs[struct_idx(ty)]
+	if st.type_args.length() != 1 { return 0 }
+	if (
+		st.name.ends_with("__CErrno")
+		or st.name.ends_with("__CLastError")
+		or st.name.contains("__CErrno[")
+		or st.name.contains("__CLastError[")
+	) {
+		return st.type_args[0]
+	}
+
+	return 0
+}
+
+fn hir_is_c_last_error(hir HirModule, ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	st := hir.structs[struct_idx(ty)]
+	return st.name.ends_with("__CLastError") or st.name.contains("__CLastError[")
 }
 
 fn is_hir_c_array(hir HirModule, ty UInt32) Bool {
@@ -2834,6 +2868,30 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		fidx := hir.extra[ex]
 		val := self.lower_expr(hir, hir.extra[ex + 1])
 		self.emit_drops_for(hir, node, true, span.clone(), run_closes: true)
+
+		u_ty := self.func.local_types[lid.to_int()]
+
+		if is_struct_ty(u_ty) and hir.structs[struct_idx(u_ty)].is_c_union {
+			slot := self.c_zeroed_slot(hir, u_ty, span.clone())
+			_st := self.func.emit(
+				self.cur,
+				MOP_C_STORE,
+				TY_VOID,
+				slot,
+				val,
+				span.clone(),
+			)
+			updated := self.func.emit(self.cur, MOP_C_LOAD, u_ty, slot, 0, span.clone())
+			_ls := self.func.emit(
+				self.cur,
+				MOP_LOCAL_STORE,
+				TY_VOID,
+				lid,
+				updated,
+				span,
+			)
+			return
+		}
 
 		mex := self.func.push_extra(fidx)
 		_v := self.func.push_extra(val)
@@ -6468,6 +6526,30 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		ex := hir.rhs(node).to_int()
 		fc := hir.extra[ex].to_int()
 		st := hir.structs[sid.to_int()]
+
+		if st.is_c_union {
+			slot := self.c_zeroed_slot(hir, ty, span.clone())
+
+			for ui in 0..fc {
+				fnode := hir.extra[ex + 1 + ui]
+
+				if fnode != HIR_NONE {
+					fv := self.lower_expr(hir, fnode)
+					_st := self.func.emit(
+						self.cur,
+						MOP_C_STORE,
+						TY_VOID,
+						slot,
+						fv,
+						span.clone(),
+					)
+					break
+				}
+			}
+
+			return self.func.emit(self.cur, MOP_C_LOAD, ty, slot, 0, span)
+		}
+
 		var vals = List[UInt32]()
 		var field_flags = List[UInt32]()
 		var fi = 0
@@ -6553,6 +6635,42 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		lhs := hir.lhs(node)
 		before := self.pend_local.length()
 		target := self.lower_expr(hir, lhs)
+		lhs_ty := hir.ty(lhs)
+
+		if is_struct_ty(lhs_ty) and hir.structs[struct_idx(lhs_ty)].is_c_union {
+			slot := self.c_zeroed_slot(hir, lhs_ty, span.clone())
+			_st := self.func.emit(
+				self.cur,
+				MOP_C_STORE,
+				TY_VOID,
+				slot,
+				target,
+				span.clone(),
+			)
+
+			if ty == TY_BOOL {
+				byte := self.func.emit(
+					self.cur,
+					MOP_C_LOAD,
+					TY_UINT8,
+					slot,
+					0,
+					span.clone(),
+				)
+				at := self.func.add_int(0)
+				zero := self.func.emit(
+					self.cur,
+					MOP_ICONST,
+					TY_UINT8,
+					at,
+					0,
+					span.clone(),
+				)
+				return self.func.emit(self.cur, MOP_CMP_NE, TY_BOOL, byte, zero, span)
+			}
+
+			return self.func.emit(self.cur, MOP_C_LOAD, ty, slot, 0, span)
+		}
 
 		if self.temp_field_moves.contains(node) {
 			if hir.close_temps.contains(lhs) and self.pend_local.length() > before {
@@ -6637,7 +6755,51 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		}
 
 		if raw_ty == 0 {
-			made := self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span.clone())
+			errno_inner := if hir.funcs[callee.to_int()].is_extern and hir.funcs[
+				callee.to_int()
+			].is_c_abi {
+				hir_c_errno_inner(hir, ty)
+			} else {
+				0
+			}
+			var made UInt32 = 0
+
+			if errno_inner != 0 {
+				raw_v := self.func.emit(
+					self.cur,
+					MOP_CALL,
+					errno_inner,
+					callee,
+					mex,
+					span.clone(),
+				)
+				is_last := hir_is_c_last_error(hir, ty)
+				err_fn := if is_last { self.shared.c_last_error_fn } else { self.shared.c_errno_fn }
+				err_ty := if is_last { TY_UINT32 } else { TY_INT32 }
+				eex := self.func.push_extra(0)
+				err_v := self.func.emit(
+					self.cur,
+					MOP_CALL,
+					err_ty,
+					err_fn,
+					eex,
+					span.clone(),
+				)
+				sex := self.func.push_extra(2)
+				_p1 := self.func.push_extra(raw_v)
+				_p2 := self.func.push_extra(err_v)
+				made = self.func.emit(
+					self.cur,
+					MOP_STRUCT_INIT,
+					ty,
+					(ty - MIR_TY_STRUCT_BASE),
+					sex,
+					span.clone(),
+				)
+			} else {
+				made = self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span.clone())
+			}
+
 			self.finish_c_writebacks(cwb_mark, span.clone())
 
 			res := self.after_call(hir, node, made, span.clone())
@@ -7518,12 +7680,14 @@ fn lower_one_func(
 	move shared LowerShared,
 ) LowerShared {
 	ltypes := if f.is_extern { f.param_types.clone() } else { f.local_types.clone() }
+	errno_inner := if f.is_extern and f.is_c_abi { hir_c_errno_inner(hir, f.ret_type) } else { 0 }
+	mf_ret := if errno_inner != 0 { errno_inner } else { f.ret_type }
 	var mf = mir_func_new(
 		f.name.clone(),
 		f.exported,
 		f.param_names.length().to_uint32() or 0,
 		ltypes,
-		f.ret_type,
+		mf_ret,
 	)
 	mf.is_extern = f.is_extern or f.is_abstract
 	mf.c_abi = f.is_c_abi
@@ -8178,9 +8342,16 @@ export fn lower_hir_with_own(
 	}
 
 	var panic_fn = MIR_NONE
+	var c_errno_fn = MIR_NONE
+	var c_last_error_fn = MIR_NONE
+
 	for f in hir.funcs {
 		if f.is_extern and f.name == "msrt_panic" {
 			panic_fn = f.id
+		} else if f.is_extern and f.name == "msrt_c_errno" {
+			c_errno_fn = f.id
+		} else if f.is_extern and f.name == "msrt_c_last_error" {
+			c_last_error_fn = f.id
 		}
 	}
 
@@ -8249,6 +8420,8 @@ export fn lower_hir_with_own(
 		scalar_fns: scalar_fns,
 		close_fns: close_fns,
 		close_ret_tys: close_ret_tys,
+		c_errno_fn: c_errno_fn,
+		c_last_error_fn: c_last_error_fn,
 	)
 	empty_facts := FnOwnFacts(0, [], [], [])
 	var funcs = List[MirFunc]()
@@ -8478,38 +8651,83 @@ export fn lower_hir_with_own(
 		enum_hash_hooks.append(hh)
 	}
 
-	structs := hir.structs.map(
-		s => MirStruct(
-			name: s.name.clone(),
-			field_types: s.field_types.clone(),
-			field_names: s.field_names.clone(),
-			field_default_funcs: default_funcs[s.id.to_int()].clone(),
-			is_iface: s.is_iface,
-			iface_methods: s.iface_methods.clone(),
-			is_word: s.is_word,
-			is_foreign: s.is_foreign,
-			c_struct: s.is_c_struct,
-			field_is_ptr: s.field_is_ptr.clone(),
-			field_looks: s.field_borrows.clone(),
-			close_fn: struct_close_fn_name(
-				hir,
-				s.id.to_int(),
-				shared.close_fns,
-			),
-			close_moves_self: struct_close_moves_self(
-				hir,
-				s.id.to_int(),
-				shared.close_fns,
-			),
-			field_closed: s.field_types.map(
-				ft => type_has_close(hir, shared.close_fns, ft, 0)
-			),
-			text_hook_fn: struct_text_hooks[s.id.to_int()],
-			json_hook_fn: struct_json_hooks[s.id.to_int()],
-			eq_hook_fn: struct_eq_hooks[s.id.to_int()],
-			hash_hook_fn: struct_hash_hooks[s.id.to_int()],
+	var structs = List[MirStruct]()
+
+	for s in hir.structs {
+		if s.is_c_union {
+			var align = 1
+			total := c_elem_size_align(hir, MIR_TY_STRUCT_BASE + s.id, align)
+			wsize := if align >= 8 { 8 } else if align >= 4 { 4 } else if align >= 2 { 2 } else { 1 }
+			wty := if wsize == 8 { TY_UINT64 } else if wsize == 4 { TY_UINT32 } else if wsize == 2 { TY_UINT16 } else { TY_UINT8 }
+			nwords := (total + wsize - 1) / wsize
+			var wtypes = List[UInt32]()
+			var wnames = List[String]()
+			var wdefs = List[UInt32]()
+			var wclosed = List[Bool]()
+
+			for _w in 0..nwords {
+				wtypes.append(wty)
+				wnames.append("w")
+				wdefs.append(0)
+				wclosed.append(false)
+			}
+
+			structs.append(
+				MirStruct(
+					name: s.name.clone(),
+					field_types: wtypes,
+					field_names: wnames,
+					field_default_funcs: wdefs,
+					c_struct: true,
+					c_union: true,
+					field_closed: wclosed,
+				)
+			)
+			continue
+		}
+
+		structs.append(
+			MirStruct(
+				name: s.name.clone(),
+				field_types: s.field_types.clone(),
+				field_names: s.field_names.clone(),
+				field_default_funcs: default_funcs[
+					s.id.to_int()
+				].clone(),
+				is_iface: s.is_iface,
+				iface_methods: s.iface_methods.clone(),
+				is_word: s.is_word,
+				is_foreign: s.is_foreign,
+				c_struct: s.is_c_struct,
+				c_packed: s.is_c_packed,
+				field_is_ptr: s.field_is_ptr.clone(),
+				field_looks: s.field_borrows.clone(),
+				close_fn: struct_close_fn_name(
+					hir,
+					s.id.to_int(),
+					shared.close_fns,
+				),
+				close_moves_self: struct_close_moves_self(
+					hir,
+					s.id.to_int(),
+					shared.close_fns,
+				),
+				field_closed: s.field_types.map(
+					ft => type_has_close(
+						hir,
+						shared.close_fns,
+						ft,
+						0,
+					)
+				),
+				text_hook_fn: struct_text_hooks[s.id.to_int()],
+				json_hook_fn: struct_json_hooks[s.id.to_int()],
+				eq_hook_fn: struct_eq_hooks[s.id.to_int()],
+				hash_hook_fn: struct_hash_hooks[s.id.to_int()],
+			)
 		)
-	)
+	}
+
 	var enums = List[MirEnum]()
 
 	for ei in 0..hir.enums.length() {

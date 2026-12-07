@@ -492,11 +492,37 @@ fn c_size_into(cx Checker, ty UInt32, var align Int, within List[Int]) Int? {
 		bytes := c_size_into(cx, field, field_align, deeper)
 		if bytes == null { return null }
 
-		size = (size + field_align - 1) / field_align * field_align + bytes
-		if field_align > align { align = field_align }
+		if st.is_c_union {
+			if bytes > size { size = bytes }
+			if field_align > align { align = field_align }
+		} else if st.is_c_packed {
+			size += bytes
+		} else {
+			size = (size + field_align - 1) / field_align * field_align + bytes
+			if field_align > align { align = field_align }
+		}
 	}
 
-	return (size + align - 1) / align * align
+	return if st.is_c_packed { size } else { (size + align - 1) / align * align }
+}
+
+// If `ty` is `CErrno[T]` or `CLastError[T]` from `@std/c.ms`, returns `T`, else
+// `TY_ERROR`.
+export fn c_errno_inner(cx Checker, ty UInt32) UInt32 {
+	if not is_struct_ty(ty) { return TY_ERROR }
+
+	st := cx.hir.structs[struct_idx(ty)]
+	if st.type_args.length() != 1 { return TY_ERROR }
+	if (
+		st.name.ends_with("__CErrno")
+		or st.name.ends_with("__CLastError")
+		or st.name.contains("__CErrno[")
+		or st.name.contains("__CLastError[")
+	) {
+		return st.type_args[0]
+	}
+
+	return TY_ERROR
 }
 
 // Reports C struct `ty` passed or returned by value by extern `name` (`what`: its

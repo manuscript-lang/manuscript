@@ -8,6 +8,7 @@
 #include "compiler/own/taken.h"
 #include "compiler/syntax/walk.h"
 #include "compiler/mir/mir_analysis.h"
+#include "compiler/mir/mir_c_abi.h"
 
 const MsCall *fn_find_call(const MsFacts *facts, MsNode node) {
   size_t lo = 0;
@@ -151,6 +152,13 @@ static MirValue arg_omitted(LowerFn *fn, const MsCall *call, uint32_t index) {
     return fn_c_array_zero(fn, fn_type(fn, param->ty));
   }
   MirTy ty = fn_type(fn, param->ty);
+  if (call->callee.kind == MS_REF_TYPE &&
+      mir_is_c_struct(fn->cx->module, fn_type(fn, ms_ty_result(&fn->cx->program->types, call->callee_ty)))) {
+    const MirValue z = fn_c_zero(fn, ty);
+    if (z != MIR_NONE) {
+      return z;
+    }
+  }
   if ((param->flags & MS_PARAM_LIFTED) != 0 && ty != MIR_VOID && mir_ty_data(fn->cx->module, ty)->kind != MK_OPT) {
     ty = mir_ty_opt(fn->cx->module, ty); /* an omittable parameter is passed as an optional */
   }
@@ -305,7 +313,10 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret)
   for (uint32_t index = 0; index < count; index++) {
     mir_params[index] = (MirParam){fn_type(fn, params[index].ty), (uint8_t)((params[index].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
-  const MsName name = mir_name(fn->cx->module, ms_names_span(fn->cx->program->names, symbol->name));
+  const MsSpan sym_span = symbol->decl != NULL && symbol->decl->kind == MS_D_FN && symbol->decl->u.fn.link_name.len != 0
+                              ? symbol->decl->u.fn.link_name
+                              : ms_names_span(fn->cx->program->names, symbol->name);
+  const MsName name = mir_name(fn->cx->module, sym_span);
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
   const MirExtern def = {.name = name,
                          .params = mir_params,
@@ -518,6 +529,9 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
     (void)fn_fail(fn, "a value of this type cannot be built by its name yet (MIR kind %d, %u arguments, first source %d)", (int)data->kind, call->arg_count, call->arg_count > 0 ? (int)call->args[0].source : -1);
     return MIR_NONE;
   }
+  if (fn->cx->module->type_defs.ptr[data->id].c_union) {
+    return fn_c_union_new(fn, call, args, ty);
+  }
   const MirImm imm = {.tag = MI_TYPE, .a = data->id};
   return fn_emit(fn, MOP_TypeNew, args, call->arg_count, imm, ty);
 }
@@ -617,6 +631,21 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
                            call->type_arg_count > 0 ? fn_type(fn, call->type_args[0]) : MIR_NONE, &checked) ||
       fn_signature_extern_call(fn, name, args, call->arg_count, ret, &checked)) {
     return checked;
+  }
+  MsTy errno_inner = MS_TY_NONE;
+  bool is_last_error = false;
+  if (fn_c_errno_info(fn, ms_facts_type(fn->facts, expr->id), &errno_inner, &is_last_error)) {
+    const MirTy inner_ret = fn_type(fn, errno_inner);
+    const uint32_t external = runtime_function(fn, &fn->cx->program->symbols.ptr[id], inner_ret);
+    const MirValue raw = mir_b_call_rt(&fn->b, external, args, call->arg_count);
+    const char *err_sym = is_last_error ? "msrt_c_last_error" : "msrt_c_errno";
+    const MirTy err_ty = is_last_error ? MIR_UINT32 : MIR_INT32;
+    const MirExtern err_def = {.name = mir_name(fn->cx->module, ms_span_of_text(err_sym)), .ret = err_ty, .role = MR_NONE};
+    const uint32_t err_ext = mir_extern_intern(fn->cx->module, &err_def);
+    const MirValue code = mir_b_call_rt(&fn->b, err_ext, NULL, 0);
+    const MirValue pair[2] = {raw, code};
+    const MirImm imm = {.tag = MI_TYPE, .a = mir_ty_data(fn->cx->module, ret)->id};
+    return fn_emit(fn, MOP_TypeNew, pair, 2, imm, ret);
   }
   const uint32_t external = runtime_function(fn, &fn->cx->program->symbols.ptr[id], ret);
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));

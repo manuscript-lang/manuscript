@@ -178,7 +178,7 @@ export type HirStruct {
 	is_c_ptr Bool = false
 	// An `extern type` with fields: a C struct, laid out as C lays out its fields, that
 	// crosses an `extern fn` by value.
-	is_c_struct Bool = false
+	is_c_struct, is_c_packed, is_c_union Bool = false
 	// Fixed-size C inline array `[N]T` (`c_array_len > 0`).
 	c_array_len, c_array_elem UInt32 = 0
 	iface_methods List[UInt32] = []

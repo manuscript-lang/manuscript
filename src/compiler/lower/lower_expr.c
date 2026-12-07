@@ -350,6 +350,9 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
     (void)fn_fail(fn, "a field is read from a record (found MIR kind %d)", (int)data->kind);
     return MIR_NONE;
   }
+  if (fn->cx->module->type_defs.ptr[data->id].c_union) {
+    return fn_c_union_get(fn, base, fn_type(fn, ms_facts_type(fn->facts, expr->id)));
+  }
   const MirImm imm = {.tag = MI_FIELD, .a = data->id, .b = ref->index};
   const MirTy read_ty = late.kind == MS_REF_FIELD ? fn->cx->module->type_defs.ptr[data->id].fields[ref->index].ty
                                                    : fn_type(fn, ms_facts_type(fn->facts, expr->id));

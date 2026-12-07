@@ -399,3 +399,22 @@ export fn c_memory[T](count Int) CMemory[T]! {
 
 	return ok(CMemory[T](count, mem.cast[T]()))
 }
+
+// The return value of an `extern fn` together with the C `errno` captured
+// immediately after the call. Valid only as the result type of an `extern fn`.
+export type CErrno[T] {
+	// The raw value returned by the C function.
+	value T
+	// The C `errno` captured immediately after the call.
+	code CInt
+}
+
+// The return value of an `extern fn` together with the OS last-error code
+// (`GetLastError()` on Windows, `errno` elsewhere) captured immediately after
+// the call. Valid only as the result type of an `extern fn`.
+export type CLastError[T] {
+	// The raw value returned by the C function.
+	value T
+	// The OS error code captured immediately after the call.
+	code UInt32
+}

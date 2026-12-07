@@ -12111,7 +12111,9 @@ fn resolve_call_args(
 	prechecked Map[Int, UInt32] = Map[Int, UInt32](),
 	param_modes List[UInt32] = [],
 	ret_escapes,
-	is_extern_c Bool = false,
+	is_extern_c,
+	c_struct_ctor,
+	c_union_ctor Bool = false,
 ) ResolvedCallArgs {
 	argc := ast.extra[ex].to_int()
 	total := param_names.length() - skip
@@ -12351,9 +12353,20 @@ fn resolve_call_args(
 			} else {
 				def_h
 			}
+		} else if c_union_ctor {
+			out[s] = HIR_NONE
 		} else if is_nullable_ty(param_types[p_idx]) {
 			out[s] = cx.hir.add_node(HK_NULL, param_types[p_idx], 0, 0, span.clone())
-		} else if is_c_array(cx, param_types[p_idx]) {
+		} else if (
+			is_c_array(cx, param_types[p_idx])
+			or (
+				c_struct_ctor
+				and is_struct_ty(param_types[p_idx])
+				and cx.hir.structs[
+					struct_idx(param_types[p_idx])
+				].is_c_struct
+			)
+		) {
 			out[s] = cx.hir.add_node(
 				HK_LIST_NEW,
 				param_types[p_idx],
@@ -12361,6 +12374,15 @@ fn resolve_call_args(
 				0,
 				span.clone(),
 			)
+		} else if c_struct_ctor {
+			fty := param_types[p_idx]
+			out[s] = if fty == TY_BOOL {
+				cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span.clone())
+			} else if fty == TY_FLOAT64 or fty == TY_FLOAT32 {
+				cx.hir.add_node(HK_FLOAT_LIT, fty, 0, 0, span.clone())
+			} else {
+				cx.hir.add_node(HK_INT_LIT, fty, 0, 0, span.clone())
+			}
 		} else if not cx.has_error_ty(param_types[p_idx]) {
 			report_missing_argument(
 				cx,
@@ -12794,6 +12816,22 @@ fn check_call(
 			s_decl = cx.struct_decl_nodes[s_id.to_int()]
 		}
 
+		if st.is_c_union {
+			if argc > 1 {
+				cx.report(
+					span.clone(),
+					"MS3000",
+					f"extern union {name} constructor takes at most one field; pass 0 arguments or one named field",
+				)
+			} else if argc == 1 and ast.tag(ast.extra[ex + 1]) != NK_NAMED_ARG {
+				cx.report(
+					ast.span(ast.extra[ex + 1]).clone(),
+					"MS3000",
+					f"extern union {name} constructor requires a named field, e.g. {name}(field: value)",
+				)
+			}
+		}
+
 		res := resolve_call_args(
 			cx,
 			ast,
@@ -12809,12 +12847,18 @@ fn check_call(
 			s_decl,
 			true,
 			prechecked,
+			c_struct_ctor: st.is_c_struct,
+			c_union_ctor: st.is_c_union,
 		)
 		args := res.args
 		hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 
 		for a in args {
-			if cx.hir.tag(a) == HK_LOCAL_GET and cx.needs_close(cx.hir.ty(a)) {
+			if (
+				a != HIR_NONE
+				and cx.hir.tag(a) == HK_LOCAL_GET
+				and cx.needs_close(cx.hir.ty(a))
+			) {
 				cx.moved_locals[cx.hir.lhs(a)] = true
 			}
 

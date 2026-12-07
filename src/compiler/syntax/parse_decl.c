@@ -155,11 +155,22 @@ MS_NODISCARD static bool fn_declaration(Parser *p, MsToken token, MsDecl **out) 
   return true;
 }
 
-/* `extern type Name[T]` is a runtime-backed type; a ':' body gives it the fields a constructor takes,
- * as a `type` does (`extern type List[T]:` with its `reserve` field). */
+/* `extern type Name[T]` is an opaque C type; a `{ ... }` body makes it a C struct, `extern packed type` a packed
+ * C struct, and `extern union` a C union. */
 MS_NODISCARD static bool extern_type_declaration(Parser *p, MsToken token, MsDecl **out) {
-  const size_t keyword = p->at + 1;
-  p->at += 2;
+  bool is_packed = false;
+  bool is_union = false;
+  size_t keyword = p->at + 1;
+  if (parse_ahead(p, 1).kind == MS_T_Name && parse_text_is(p, parse_ahead(p, 1), "packed")) {
+    is_packed = true;
+    keyword = p->at + 2;
+    p->at += 3;
+  } else if (parse_ahead(p, 1).kind == MS_T_Name && parse_text_is(p, parse_ahead(p, 1), "union")) {
+    is_union = true;
+    p->at += 2;
+  } else {
+    p->at += 2;
+  }
   MsToken name_tok = {0};
   if (!parse_need_token(p, MS_T_Name, &name_tok))
     return false;
@@ -169,11 +180,23 @@ MS_NODISCARD static bool extern_type_declaration(Parser *p, MsToken token, MsDec
     return false;
   if (parse_kind(p) == MS_T_BlockOpen) {
     p->at = keyword;
-    if (!type_declaration(p, parse_peek(p), out))
+    MsToken kw_tok = parse_peek(p);
+    kw_tok.kind = MS_T_Type;
+    if (!type_declaration(p, kw_tok, out))
       return false;
     (*out)->pos = token.pos; /* the declaration starts at `extern`, where its comment sits above */
     (*out)->u.type.external = true;
+    (*out)->u.type.packed = is_packed;
+    (*out)->u.type.is_union = is_union;
     return true;
+  }
+  if (is_packed) {
+    parse_fail(p, token, ms_span_of_text("`extern packed type` requires a `{ ... }` body of C fields"));
+    return false;
+  }
+  if (is_union) {
+    parse_fail(p, token, ms_span_of_text("`extern union` requires a `{ ... }` body of C fields"));
+    return false;
   }
   if (!parse_end(p))
     return false;
@@ -201,6 +224,26 @@ MS_NODISCARD static bool extern_fn_declaration(Parser *p, MsToken token, MsDecl 
   MsTypeRef *result = NULL;
   if (!parse_result_type(p, &result))
     return false;
+  MsSpan link_name = {0};
+  if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "from")) {
+    p->at++;
+    MsToken sym_tok = {0};
+    if (!parse_need_token(p, MS_T_String, &sym_tok))
+      return false;
+    if (!parse_single_line(p, sym_tok, "extern link symbols"))
+      return false;
+    TextParts parts = {0};
+    if (!parse_text_parts_of(p, sym_tok, &parts))
+      return false;
+    if (!parse_plain_text(parts, &link_name)) {
+      parse_fail(p, sym_tok, ms_span_of_text("extern link symbol cannot interpolate; write plain text without {…}"));
+      return false;
+    }
+    if (link_name.len == 0) {
+      parse_fail(p, sym_tok, ms_span_of_text("extern link symbol cannot be empty"));
+      return false;
+    }
+  }
   for (uint32_t index = 0; index < params.len; index++) {
     if (params.ptr[index]->ty != NULL && params.ptr[index]->ty->kind == MS_TYPE_FN) {
       params.ptr[index]->moving = true; /* the runtime keeps a function it is handed (a started promise's work) */
@@ -214,6 +257,7 @@ MS_NODISCARD static bool extern_fn_declaration(Parser *p, MsToken token, MsDecl 
     return false;
   MsDecl *d = parse_new_decl(p, token.pos, MS_D_FN);
   d->u.fn.name = parse_sym(p, name);
+  d->u.fn.link_name = link_name;
   d->u.fn.type_params = tps;
   d->u.fn.params = params;
   d->u.fn.result = result;
@@ -351,8 +395,12 @@ MS_NODISCARD bool parse_declaration(Parser *p, MsDecl **out) {
     return parse_receiver_method_ahead(p) ? method_declaration(p, token, out) : fn_declaration(p, token, out);
   }
   if (k == MS_T_Extern) {
-    return next_kind == MS_T_Type ? extern_type_declaration(p, token, out)
-                                  : extern_fn_declaration(p, token, out);
+    const MsToken next_tok = parse_ahead(p, 1);
+    const bool is_type_like =
+        next_kind == MS_T_Type ||
+        (next_kind == MS_T_Name && parse_text_is(p, next_tok, "union")) ||
+        (next_kind == MS_T_Name && parse_text_is(p, next_tok, "packed") && parse_ahead(p, 2).kind == MS_T_Type);
+    return is_type_like ? extern_type_declaration(p, token, out) : extern_fn_declaration(p, token, out);
   }
   if (k == MS_T_Test) {
     return test_declaration(p, token, false, out);

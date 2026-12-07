@@ -238,7 +238,7 @@ export type MirStruct {
 	// A C pointer from an `extern type` the program declares: never dropped.
 	is_foreign Bool = false
 	// An `extern type` with fields: C lays it out and it crosses a C call by value.
-	c_struct Bool = false
+	c_struct, c_packed, c_union Bool = false
 	// Fields stored as a pointer to a caller slot (non-escaping closure var captures).
 	field_is_ptr List[Bool] = []
 	// Fields that look at a value another owner holds (`&T`): never dropped or

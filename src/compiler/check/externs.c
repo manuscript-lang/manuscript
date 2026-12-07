@@ -145,9 +145,63 @@ static void check_nested_ptr(Body *body, MsPos pos, MsTy ty) {
   }
 }
 
+/* Whether `ty` is `CErrno[T]` or `CLastError[T]` from `@std/c.ms`; writes `T` to `*inner_out`. */
+static bool is_c_errno_wrapper(const Body *body, MsTy ty, MsTy *inner_out) {
+  const MsTyTable *types = &body->program->types;
+  const MsDef *def = body_def(body, ty);
+  if (def == NULL || def->symbol == 0 || ms_ty_arg_count(types, ty) != 1) {
+    return false;
+  }
+  const MsSymbol *sym = &body->program->symbols.ptr[def->symbol];
+  if (!ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[sym->module].id), "@std/c.ms")) {
+    return false;
+  }
+  const MsSpan name = ms_names_span(body->program->names, sym->name);
+  if (!ms_span_is_text(name, "CErrno") && !ms_span_is_text(name, "CLastError")) {
+    return false;
+  }
+  if (inner_out != NULL) {
+    *inner_out = ms_ty_args(types, ty)[0];
+  }
+  return true;
+}
+
 static void check_result(Body *body, const MsFunc *func, MsTy result) {
   const MsTyTable *types = &body->program->types;
   const MsPos pos = func->result->pos;
+  MsTy errno_inner = MS_TY_NONE;
+  if (is_c_errno_wrapper(body, result, &errno_inner)) {
+    if (ms_ty_is(types, errno_inner, MS_BUILTIN_Void)) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "extern result ");
+      ms_ty_show(&text, body->program->names, types, result);
+      ms_strbuild_append_text(&text, " cannot wrap Void; wrap the C return value type instead");
+      report(body, pos, text);
+      return;
+    }
+    if (is_raw_ptr(types, errno_inner)) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "extern result has non-null pointer type ");
+      ms_ty_show(&text, body->program->names, types, errno_inner);
+      ms_strbuild_append_text(&text, "; C may return null, so write ");
+      ms_ty_show(&text, body->program->names, types, errno_inner);
+      ms_strbuild_append_byte(&text, '?');
+      report(body, pos, text);
+      return;
+    }
+    if (!c_value(body, errno_inner) && !body_is_c_struct(body, errno_inner)) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "extern result ");
+      ms_ty_show(&text, body->program->names, types, result);
+      ms_strbuild_append_text(&text, " wraps non-C type ");
+      ms_ty_show(&text, body->program->names, types, errno_inner);
+      ms_strbuild_append_text(&text, "; CErrno and CLastError wrap sized numbers, Int, Float, Bool, nullable Ptr/ConstPtr, or C structs");
+      report(body, pos, text);
+      return;
+    }
+    check_nested_ptr(body, pos, errno_inner);
+    return;
+  }
   if (is_raw_ptr(types, result)) {
     MsStrBuild text = ms_strbuild_new();
     ms_strbuild_append_text(&text, "extern result has non-null pointer type ");
@@ -238,7 +292,7 @@ typedef struct Within {
 } Within;
 
 /* The C size of C value or C struct `ty` (`align` receives its alignment): each field at its natural alignment in
- * declaration order. Returns 0 when a nested C struct is cyclic or holds a non-C field (already reported). */
+ * declaration order (or packed / union layout). Returns 0 when cyclic or holding a non-C field. */
 static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within *up) {
   if (!body_is_c_struct(body, ty)) {
     if (!c_value(body, ty)) {
@@ -263,6 +317,9 @@ static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within 
     *align = elem_align;
     return elem_bytes * def->c_array_len;
   }
+  const MsDecl *decl = def->symbol != 0 ? body->program->symbols.ptr[def->symbol].decl : NULL;
+  const bool is_union = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.is_union;
+  const bool is_packed = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.packed;
   uint32_t size = 0;
   *align = 1;
   for (size_t index = 0; index < def->fields.len; index++) {
@@ -271,10 +328,17 @@ static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within 
     if (bytes == 0) {
       return 0;
     }
-    size = (size + field_align - 1) / field_align * field_align + bytes;
-    *align = field_align > *align ? field_align : *align;
+    if (is_union) {
+      size = bytes > size ? bytes : size;
+      *align = field_align > *align ? field_align : *align;
+    } else if (is_packed) {
+      size += bytes;
+    } else {
+      size = (size + field_align - 1) / field_align * field_align + bytes;
+      *align = field_align > *align ? field_align : *align;
+    }
   }
-  return (size + *align - 1) / *align * *align;
+  return is_packed ? size : (size + *align - 1) / *align * *align;
 }
 
 /* Reports C struct `ty` passed or returned by value (`what`: "passes parameter", named `name`, or "returns") when it
@@ -310,7 +374,12 @@ static void check_c_struct_bytes(Body *body, MsPos pos, const MsFunc *func, MsTy
 static void check_c_function(Body *body, const MsFunc *func, MsTy fn_ty) {
   const MsTyTable *types = &body->program->types;
   const size_t count = ms_ty_param_count(types, fn_ty);
-  const MsTy result = ms_ty_row(types, fn_ty)->result;
+  const MsTy raw_result = ms_ty_row(types, fn_ty)->result;
+  MsTy result = raw_result;
+  MsTy errno_inner = MS_TY_NONE;
+  if (raw_result != MS_TY_NONE && is_c_errno_wrapper(body, raw_result, &errno_inner)) {
+    result = errno_inner;
+  }
   bool any = result != MS_TY_NONE && body_is_c_struct(body, result);
   for (size_t index = 0; index < count && !any; index++) {
     any = body_is_c_struct(body, ms_ty_params(types, fn_ty)[index].ty);
@@ -342,7 +411,8 @@ void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty) {
     return;
   }
   const MsSpan name = ms_names_span(body->program->names, func->name);
-  if (ms_span_starts_with_text(name, "msrt_") || ms_span_starts_with_text(name, "msstd_")) {
+  const MsSpan sym_name = func->link_name.len != 0 ? func->link_name : name;
+  if (ms_span_starts_with_text(sym_name, "msrt_") || ms_span_starts_with_text(sym_name, "msstd_")) {
     MsStrBuild text = ms_strbuild_new();
     ms_strbuild_append_text(&text, "extern fn ");
     ms_strbuild_append(&text, name);
@@ -496,10 +566,33 @@ static bool is_c_module_type(const Body *body, MsTy ty, const char *name) {
 
 void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, const MsTy *arg_tys, size_t arg_count,
                        const MsTy *type_args, size_t type_arg_count) {
-  if (body->quiet || !body_reports(body) || (ref.kind != MS_REF_NATIVE && ref.kind != MS_REF_FUNCTION)) {
+  if (body->quiet || !body_reports(body) ||
+      (ref.kind != MS_REF_NATIVE && ref.kind != MS_REF_FUNCTION && ref.kind != MS_REF_TYPE)) {
     return;
   }
   const MsTyTable *types = &body->program->types;
+  if (ref.kind == MS_REF_TYPE) {
+    const MsDef *def = body_def(body, result);
+    const MsDecl *decl = def != NULL && def->symbol != 0 ? body->program->symbols.ptr[def->symbol].decl : NULL;
+    if (decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.is_union) {
+      if (expr->u.call.args.len > 1) {
+        MsStrBuild text = ms_strbuild_new();
+        ms_strbuild_append_text(&text, "extern union ");
+        ms_strbuild_append(&text, ms_names_span(body->program->names, decl->u.type.name));
+        ms_strbuild_append_text(&text, " constructor takes at most one field; pass 0 arguments or one named field");
+        report(body, expr->pos, text);
+      } else if (expr->u.call.args.len == 1 && !expr->u.call.args.ptr[0].has_name) {
+        MsStrBuild text = ms_strbuild_new();
+        ms_strbuild_append_text(&text, "extern union ");
+        ms_strbuild_append(&text, ms_names_span(body->program->names, decl->u.type.name));
+        ms_strbuild_append_text(&text, " constructor requires a named field, e.g. ");
+        ms_strbuild_append(&text, ms_names_span(body->program->names, decl->u.type.name));
+        ms_strbuild_append_text(&text, "(field: value)");
+        report(body, expr->u.call.args.ptr[0].value->pos, text);
+      }
+    }
+    return;
+  }
   if (ref.owner != MS_TY_NONE && is_raw_ptr(types, ref.owner) && is_raw_ptr(types, result)) {
     const MsExpr *callee = expr->u.call.callee;
     if (callee->kind == MS_E_APPLY) {
@@ -718,6 +811,14 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
 void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol) {
   const MsDef *def = symbol != NULL && symbol->ty != MS_TY_NONE ? body_def(body, symbol->ty) : NULL;
   if (def == NULL || body->quiet || !body_reports(body)) {
+    return;
+  }
+  if (decl->u.type.is_union && def->fields.len == 0) {
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append_text(&text, "extern union ");
+    ms_strbuild_append(&text, ms_names_span(body->program->names, decl->u.type.name));
+    ms_strbuild_append_text(&text, " must have at least one field");
+    report(body, decl->pos, text);
     return;
   }
   const MsTyTable *types = &body->program->types;

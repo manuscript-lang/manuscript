@@ -1,6 +1,7 @@
 /* compiler/lower/lower_types.c: checked types to MIR types. A type with variables is first rewritten by the
  * substitution of the instance being lowered, so MIR never sees a variable. */
 #include "compiler/lower/lower_internal.h"
+#include "compiler/mir/mir_c_abi.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/check/methods.h"
 #include "compiler/natives/native_sigs.h"
@@ -110,6 +111,31 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   }
   MirField *fields = lower_fields(cx, ty, def, def->fields.ptr, def->fields.len);
   const MsDecl *decl = def->symbol != 0 ? cx->program->symbols.ptr[def->symbol].decl : NULL;
+  if (decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.is_union) {
+    MirLayouts layouts;
+    mir_layouts_init(&layouts, cx->module);
+    uint32_t max_size = 1, max_align = 1;
+    for (size_t index = 0; index < def->fields.len; index++) {
+      const MirMemLayout fl = mir_c_layout(&layouts, fields[index].ty, NULL);
+      if (fl.size > max_size) max_size = fl.size;
+      if (fl.align > max_align) max_align = fl.align;
+    }
+    mir_layouts_free(&layouts);
+    const uint32_t word_size = max_align >= 8 ? 8 : max_align >= 4 ? 4 : max_align >= 2 ? 2 : 1;
+    const MirTy word_ty = word_size == 8 ? MIR_UINT64 : word_size == 4 ? MIR_UINT32 : word_size == 2 ? MIR_UINT16 : MIR_UINT8;
+    const uint32_t total = (max_size + word_size - 1) / word_size * word_size;
+    const uint32_t nwords = total / word_size;
+    MirField *words = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirField, (size_t)nwords + 1);
+    const MsName wname = mir_name(cx->module, ms_span_of_text("w"));
+    for (uint32_t w = 0; w < nwords; w++) {
+      words[w] = (MirField){wname, word_ty, 0, false};
+    }
+    cx->module->type_defs.ptr[id].c_struct = true;
+    cx->module->type_defs.ptr[id].c_union = true;
+    cx->module->type_defs.ptr[id].fields = words;
+    cx->module->type_defs.ptr[id].nfields = nwords;
+    return result;
+  }
   if (decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.fields.len == def->fields.len) {
     const size_t nargs = ms_ty_arg_count(&cx->program->types, ty);
     const LowerSubst subst = {def->variables.ptr, ms_ty_args(&cx->program->types, ty),
@@ -125,6 +151,7 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   }
   cx->module->type_defs.ptr[id].opaque = ms_check_def_opaque(cx->program, def);
   cx->module->type_defs.ptr[id].c_struct = ms_check_decl_is_c_struct(decl);
+  cx->module->type_defs.ptr[id].c_packed = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.packed;
   cx->module->type_defs.ptr[id].fields = fields;
   cx->module->type_defs.ptr[id].nfields = (uint32_t)def->fields.len;
   return result;
