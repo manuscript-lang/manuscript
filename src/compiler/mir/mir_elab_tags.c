@@ -147,10 +147,16 @@ static void tag_owner(ElCx *cx, const MirBlock **idom, const MirBlock **def_bloc
   mir_idlist_push(&cx->owners[scope], value);
 }
 
+/* The blocks that disown one value, newest first. */
+typedef struct DisownAt {
+  MirBlock block;
+  const struct DisownAt *next;
+} DisownAt;
+
 /* Whether `value` is disowned in block `block` or in the blocks that lead to it without a join. */
 static bool disowned_before(ElCx *cx, const MirBlock **idom, const MirPreds *preds, MirBits *seen,
-                            const MirBlock *first_disown, MirBlock block, MirValue value) {
-  if (first_disown[value] == MIR_NONE) {
+                            const DisownAt *const *disowns, MirBlock block, MirValue value) {
+  if (disowns[value] == NULL) {
     return false;
   }
   const MirFunc *func = cx->f;
@@ -172,16 +178,21 @@ static bool disowned_before(ElCx *cx, const MirBlock **idom, const MirPreds *pre
   /* A join between the disown and `block` (the branches of a short-circuit condition) hides it from the walk: it still
    * holds where the disowning block dominates `block`. */
   ensure_idom(cx, idom);
-  return mir_dominates(*idom, first_disown[value], block);
+  for (const DisownAt *at = disowns[value]; at != NULL; at = at->next) {
+    if (mir_dominates(*idom, at->block, block)) {
+      return true; /* an exit that disowns it on its own path (a failing call's) does not hide the one that dominates */
+    }
+  }
+  return false;
 }
 
 /* Tags the block parameter `param` fed by `arg` along an edge out of `block`; whether it was new. */
 static bool tag_param(ElCx *cx, const MirBlock **idom, const MirPreds *preds, MirBits *seen,
-                      const MirBlock *first_disown, MirBlock block, const MirBlockParam *param, MirValue arg) {
+                      const DisownAt *const *disowns, MirBlock block, const MirBlockParam *param, MirValue arg) {
   /* A disowned value left its scope: the parameter it feeds is the new owner's. The disown may sit in a
    * block this one follows without a join. */
   if (param->mode != MM_MOVE || !el_tagged(cx, arg) ||
-      disowned_before(cx, idom, preds, seen, first_disown, block, arg)) {
+      disowned_before(cx, idom, preds, seen, disowns, block, arg)) {
     return false;
   }
   const bool fresh = !el_tagged(cx, param->value);
@@ -199,7 +210,7 @@ static bool tag_param(ElCx *cx, const MirBlock **idom, const MirPreds *preds, Mi
 }
 
 /* A value that flows through a moving block parameter keeps its scope. */
-static void tag_params(ElCx *cx, const MirBlock **idom, const MirBlock *first_disown) {
+static void tag_params(ElCx *cx, const MirBlock **idom, const DisownAt *const *disowns) {
   const MirFunc *func = cx->f;
   const MirPreds preds = mir_preds(cx->ma, func);
   MirBits seen = mir_bits_new(cx->ma, (uint32_t)func->blocks.len);
@@ -211,7 +222,7 @@ static void tag_params(ElCx *cx, const MirBlock **idom, const MirBlock *first_di
         const MirTarget *target = mir_term_target_const(term, t);
         const MirBlockData *dest = &func->blocks.ptr[target->block];
         for (size_t k = 0; k < target->nargs && k < dest->params.len; k++) {
-          changed = tag_param(cx, idom, &preds, &seen, first_disown, (MirBlock)b, &dest->params.ptr[k],
+          changed = tag_param(cx, idom, &preds, &seen, disowns, (MirBlock)b, &dest->params.ptr[k],
                               target->args[k]) ||
                     changed;
         }
@@ -225,11 +236,11 @@ void el_tags(ElCx *cx) {
   const size_t nvalues = func->values.len;
   cx->tag_scope = MS_ARENA_NEW_ARRAY(cx->ma, int64_t, nvalues + 1);
   cx->tag_kind = MS_ARENA_NEW_ARRAY(cx->ma, int64_t, nvalues + 1);
-  MirBlock *first_disown = MS_ARENA_NEW_ARRAY(cx->ma, MirBlock, nvalues + 1);
+  const DisownAt **disowns = MS_ARENA_NEW_ARRAY(cx->ma, const DisownAt *, nvalues + 1);
   for (size_t i = 0; i <= nvalues; i++) {
     cx->tag_scope[i] = -1;
     cx->tag_kind[i] = -1;
-    first_disown[i] = MIR_NONE;
+    disowns[i] = NULL;
   }
   cx->nvalues0 = (uint32_t)nvalues;
   read_scopes(cx, func);
@@ -242,8 +253,11 @@ void el_tags(ElCx *cx) {
       const MirInst *inst = &insts->ptr[i];
       if (inst->op == MOP_ScopeDisown || inst->op == MOP_ScopeUnpin) {
         mir_bits_set(&disowned, inst->args[0]);
-        if (first_disown[inst->args[0]] == MIR_NONE) {
-          first_disown[inst->args[0]] = (MirBlock)b;
+        const DisownAt *seen_here = disowns[inst->args[0]];
+        if (seen_here == NULL || seen_here->block != (MirBlock)b) { /* one entry per block */
+          DisownAt *entry = MS_ARENA_NEW(cx->ma, DisownAt);
+          *entry = (DisownAt){.block = (MirBlock)b, .next = seen_here};
+          disowns[inst->args[0]] = entry;
         }
       }
       if (inst->op == MOP_ScopeOwn) {
@@ -251,7 +265,7 @@ void el_tags(ElCx *cx) {
       }
     }
   }
-  tag_params(cx, &idom, first_disown);
+  tag_params(cx, &idom, disowns);
 }
 
 /* A `drop.if` on an exit path the owner's definition does not dominate (an exit before the binding, in a loop whose
