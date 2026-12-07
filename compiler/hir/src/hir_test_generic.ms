@@ -428,6 +428,19 @@ test "a qualified arm over a nullable says a nullable has no qualified cases" {
 	expect_true(hir.diags[1].message.contains("a nullable has no qualified cases"))?
 }
 
+test "a qualified arm over a nullable that binds nothing reports only the qualifier" {
+	src := """
+		fn f(o Int?) Int {
+			match o {
+				Optional.some(_) => return 1
+				null => return 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 1)?
+}
+
 test "two instances of a generic enum are different types" {
 	src := """
 		enum Opt[T] {

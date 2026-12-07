@@ -10068,9 +10068,11 @@ fn check_match_arms(
 		// report it again.
 		if qualified_nullable_arm and ast.tag(pat_ast) == NK_CALL_EXPR {
 			qex := ast.rhs(pat_ast).to_int()
-			if ast.extra[qex].to_int() == 1 and ast.tag(
-				ast.extra[qex + 1]
-			) == NK_IDENT {
+			if (
+				ast.extra[qex].to_int() == 1
+				and ast.tag(ast.extra[qex + 1]) == NK_IDENT
+				and ast.lhs(ast.extra[qex + 1]) != 0
+			) {
 				bare_bind_def = nullable_arm_binding(
 					cx,
 					ast.strings.get(
