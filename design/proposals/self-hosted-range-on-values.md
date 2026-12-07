@@ -59,3 +59,13 @@
 
 - A refinement used outside the blocks it dominates would be unsound; the dominator-inherited map prevents that, and the verifier's dominance check already guarantees the values exist there.
 - Widening on a retreating edge that is not a natural loop; `retreats` already handles it for the old pass.
+
+## Result: dropped (measured)
+
+The stage 1 pass was built and unit tested (counted loop counter elided, unbounded counter kept,
+guard narrows only its branch, `INT64_MAX + 1` kept). On the kernel suite
+(`ms build bench/perf/kernels/ms/ms.toml --emit mir --opt`) it left 130 `add.chk`, `sub.chk` and
+`mul.chk` ops, the same as the slot-based pass alone, and the MIR was identical (7546 lines).
+The gate was "remove checks the old pass leaves"; it removed none, so the pass is not merged.
+The remaining checks depend on data (sums, products, loaded values), which stage 1 cannot bound.
+Stage 2 (trip counts) is the only part that could change this and needs its own measured case.
