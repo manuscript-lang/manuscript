@@ -75,12 +75,6 @@ fn push_str(var b BytesBuilder, s String) Void {
 	b.append_bytes(raw)
 }
 
-fn push_span(var b BytesBuilder, sp Span) Void {
-	b.append_uint32_le(sp.file)
-	b.append_uint32_le(sp.start)
-	b.append_uint32_le(sp.end)
-}
-
 fn push_u32_list(var b BytesBuilder, xs List[UInt32]) Void {
 	push_u32(b, xs.length())
 	for x in xs { b.append_uint32_le(x) }
@@ -217,14 +211,26 @@ fn push_block(var b BytesBuilder, blk MirBlock) Void {
 	push_bool(b, blk.leaves)
 }
 
-fn push_scope(var b BytesBuilder, sc MirScope) Void {
+fn push_scope(
+	var b BytesBuilder,
+	idx CguKeyIndex,
+	mir MirModule,
+	file_map Map[Int, Int],
+	sc MirScope,
+) Void {
 	push_str(b, sc.name)
 	b.append_uint32_le(sc.file)
 	b.append_uint32_le(sc.parent)
-	push_span(b, sc.call)
+	push_span_lines(b, idx, mir, sc.call, file_map)
 }
 
-fn push_func(var b BytesBuilder, f MirFunc) Void {
+fn push_func(
+	var b BytesBuilder,
+	idx CguKeyIndex,
+	mir MirModule,
+	file_map Map[Int, Int],
+	f MirFunc,
+) Void {
 	push_str(b, f.name)
 	push_bool(b, f.exported)
 	push_bool(b, f.is_extern)
@@ -239,7 +245,7 @@ fn push_func(var b BytesBuilder, f MirFunc) Void {
 	push_u32_list(b, f.b)
 	push_u32_list(b, f.extra)
 	push_u32(b, f.spans.length())
-	for sp in f.spans { push_span(b, sp) }
+	for sp in f.spans { push_span_lines(b, idx, mir, sp, file_map) }
 	push_u32(b, f.ints.length())
 	for n in f.ints { push_i64(b, n) }
 	push_str_list(b, f.strings)
@@ -259,9 +265,9 @@ fn push_func(var b BytesBuilder, f MirFunc) Void {
 	push_str(b, f.display)
 	push_bool_list(b, f.local_is_ptr)
 	push_u32(b, f.scopes.length())
-	for sc in f.scopes { push_scope(b, sc) }
+	for sc in f.scopes { push_scope(b, idx, mir, file_map, sc) }
 	push_u32_list(b, f.inst_scopes)
-	push_span(b, f.span)
+	push_span_lines(b, idx, mir, f.span, file_map)
 
 	var keys = f.edge_args.entries().map(e => e.key)
 	keys.sort()
@@ -284,13 +290,24 @@ export fn cranelift_object_key(
 	file_sources List[String],
 ) String {
 	var b = BytesBuilder()
-	push_str(b, "ms1-cl-obj-v1")
+	var idx = CguKeyIndex(cl_lib_id: "")
+	var file_map = Map[Int, Int]()
+
+	// The emitter reads a line table per file: the source's own when given, else the
+	// module's.
+	for fi in 0..mir.source_files.length() {
+		file_map[fi] = fi
+		if fi < file_sources.length() and not file_sources[fi].is_empty() {
+			note_emit_starts(idx, fi, file_sources[fi])
+		}
+	}
+
+	push_str(b, "ms1-cl-obj-v2")
 	push_str(b, compiler_id)
 	push_str(b, lib_identity(cl_lib))
 	push_str(b, triple)
 	push_str(b, dwarf_dir)
 	push_str_list(b, file_paths)
-	push_str_list(b, file_sources)
 	push_bool(b, mir.uses_runtime)
 	push_i64(b, mir.c_abi)
 	push_u32(b, mir.structs.length())
@@ -329,8 +346,6 @@ export fn cranelift_object_key(
 	}
 
 	push_str_list(b, mir.source_files)
-	push_u32(b, mir.source_line_starts.length())
-	for ls in mir.source_line_starts { push_u32_list(b, ls) }
 	push_bool_list(b, mir.parks)
 	push_u32_list(b, mir.boxed_opts)
 	push_bool_list(b, mir.owns_structs)
@@ -339,7 +354,7 @@ export fn cranelift_object_key(
 	push_u32(b, mir.fn_param_counts.length())
 	for n in mir.fn_param_counts { push_i64(b, n) }
 	push_u32(b, mir.funcs.length())
-	for f in mir.funcs { push_func(b, f) }
+	for f in mir.funcs { push_func(b, idx, mir, file_map, f) }
 	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
 }
 

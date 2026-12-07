@@ -1117,6 +1117,13 @@ fn unwind_exit_after(f MirFunc, insts List[UInt32], term UInt32, ii Int) Int {
 	exit := f.extra[f.b[term.to_int()].to_int()].to_int()
 	if exit >= f.blocks.length() or not f.blocks[exit].leaves { return -1 }
 
+	// The fault path is an edge of its own into the exit and passes what the branch's
+	// edge does, so a value the access or the test defines is not there to pass.
+	for arg in edge_args_of(f, term, 0) {
+		for k in ii..insts.length() {
+			if insts[k] == arg { return -1 }
+		}
+	}
 	return exit
 }
 
@@ -1132,7 +1139,8 @@ fn emit_index_check(
 	ln String,
 	var lines List[String],
 	fall_done Bool = false,
-	exit_block Int = -1,
+	exit_block,
+	mutator Int = -1,
 ) Void {
 	lines.append(f"  %il{id} = icmp ult i64 {idx}, {ln}")
 	lines.append(f"  br i1 %il{id}, label %in{id}, label %wr{id}, !prof !{LIKELY_NODE}")
@@ -1145,9 +1153,17 @@ fn emit_index_check(
 	lines.append(f"trap{id}:")
 
 	if module.uses_runtime {
-		lines.append(
-			f"  notail call void @msrt_post_index(i64 {idx}, i64 {ln}) nomerge"
-		)
+		// A list mutator names itself in the fault (the runtime's list-index fault);
+		// a read says only the index and the length.
+		if mutator >= 0 {
+			lines.append(
+				f"  notail call void @msrt_post_list_index(i64 {mutator}, i64 {idx}, i64 {ln}) nomerge"
+			)
+		} else {
+			lines.append(
+				f"  notail call void @msrt_post_index(i64 {idx}, i64 {ln}) nomerge"
+			)
+		}
 
 		if exit_block >= 0 {
 			// The unwinding test that follows would be taken: go to its exit.
@@ -1190,7 +1206,7 @@ fn emit_list_op(
 	if op == MOP_LIST_NEW_CAP {
 		// A reserve is a hint: below 0 it reserves nothing, past 2^27 items it is
 		// capped.
-		ety := llvm_ty_ctx(ctx, module, list_elem_ty(module, ty))
+		ety := llvm_item_ty(ctx, module, list_elem_ty(module, ty))
 		lines.append(
 			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
 		)
@@ -1212,7 +1228,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_APPEND {
 		lty := f.tys[a.to_int()]
-		ety := llvm_ty_ctx(ctx, module, list_elem_ty(module, lty))
+		ety := llvm_item_ty(ctx, module, list_elem_ty(module, lty))
 		lines.append(
 			f"  %sz{id} = ptrtoint ptr getelementptr ({ety}, ptr null, i32 1) to i64"
 		)
@@ -1249,12 +1265,12 @@ fn emit_list_op(
 		lines.append(
 			f"  %sl{id} = phi ptr [ %fs{id}, %la_fast{id} ], [ %gs{id}, %la_grow{id} ]"
 		)
-		lines.append(f"  store {ety} %v{b}, ptr %sl{id}")
+		lines.append(f"  store {ety} {item_operand(f, b, ety)}, ptr %sl{id}")
 		return true
 	}
 
 	if op == MOP_LIST_GET {
-		ety := llvm_ty_ctx(ctx, module, ty)
+		ety := llvm_item_ty(ctx, module, ty)
 		lines.append(f"  %ln{id} = extractvalue %MsList %v{a}, 1")
 
 		direct := module.uses_runtime and exit_block >= 0
@@ -1291,7 +1307,7 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_ELEM_ADDR {
-		ety := llvm_ty_ctx(ctx, module, ty)
+		ety := llvm_item_ty(ctx, module, ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
 		emit_index_check(ctx, module, f, id, f"%v{b}", f"%ln{id}", lines)
@@ -1304,7 +1320,7 @@ fn emit_list_op(
 
 	if op == MOP_LIST_SET {
 		lty := f.tys[a.to_int()]
-		ety := llvm_ty_ctx(ctx, module, list_elem_ty(module, lty))
+		ety := llvm_item_ty(ctx, module, list_elem_ty(module, lty))
 		ex := b.to_int()
 		idx_v := f.extra[ex]
 		val_v := f.extra[ex + 1]
@@ -1323,6 +1339,7 @@ fn emit_list_op(
 			lines,
 			fall,
 			if direct { exit_block } else { -1 },
+			2,
 		)
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(
@@ -1333,7 +1350,7 @@ fn emit_list_op(
 			if ty != MIR_TY_VOID {
 				lines.append(f"  %ov{id} = load {ety}, ptr %ep{id}")
 			}
-			lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
+			lines.append(f"  store {ety} {item_operand(f, val_v, ety)}, ptr %ep{id}")
 			lines.append(f"  br label %done{id}")
 			lines.append(f"done{id}:")
 			if ty != MIR_TY_VOID {
@@ -1346,7 +1363,7 @@ fn emit_list_op(
 			if ty != MIR_TY_VOID {
 				lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
 			}
-			lines.append(f"  store {ety} %v{val_v}, ptr %ep{id}")
+			lines.append(f"  store {ety} {item_operand(f, val_v, ety)}, ptr %ep{id}")
 		}
 
 		return true
@@ -1366,7 +1383,7 @@ fn emit_list_op(
 		// A list of optionals pops an optional: the element is the answer, as an
 		// optional of an optional is the optional itself.
 		elem_ty := list_elem_ty(module, f.tys[a.to_int()])
-		ety := llvm_ty_ctx(ctx, module, elem_ty)
+		ety := llvm_item_ty(ctx, module, elem_ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")
 		lines.append(f"  %em{id} = icmp eq i64 %ln{id}, 0")
@@ -1558,12 +1575,12 @@ fn emit_list_op(
 		lty := f.tys[a.to_int()]
 		elem_ty := list_elem_ty(module, lty)
 		ed := ctx_type_desc_sym(ctx, module, elem_ty)
-		ety := llvm_ty_ctx(ctx, module, elem_ty)
+		ety := llvm_item_ty(ctx, module, elem_ty)
 		ex := b.to_int()
 		idx_v := f.extra[ex]
 		val_v := f.extra[ex + 1]
 		lines.append(f"  %li{id} = alloca {ety}")
-		lines.append(f"  store {ety} %v{val_v}, ptr %li{id}")
+		lines.append(f"  store {ety} {item_operand(f, val_v, ety)}, ptr %li{id}")
 		lines.append(
 			f"  call void @msrt_list_insert(ptr %v{a}, ptr {ed}, i64 %v{idx_v}, ptr %li{id})"
 		)
@@ -3792,6 +3809,22 @@ fn emit_call_op(
 	}
 }
 
+// The LLVM type of a list item: a `void` item takes the byte a `void` takes inside a
+// `Result` or an optional.
+fn llvm_item_ty(ctx EmitCtx, module MirModule, ty UInt32) String {
+	if ty == MIR_TY_VOID { return "i8" }
+	return llvm_ty_ctx(ctx, module, ty)
+}
+
+// The operand text of a list item: a `void` value has no register (or none at all),
+// its byte is 0.
+fn item_operand(f MirFunc, v UInt32, ety String) String {
+	if ety == "i8" and (v == MIR_NONE or f.tys[v.to_int()] == MIR_TY_VOID) {
+		return "0"
+	}
+	return f"%v{v}"
+}
+
 fn emit_inst(
 	ctx EmitCtx,
 	module MirModule,
@@ -3914,6 +3947,13 @@ fn emit_inst(
 		return
 	}
 
+	// Every `void` is the same value: equal, never less or greater.
+	if op_ty_id == MIR_TY_VOID {
+		holds := op != MOP_CMP_NE and op != MOP_CMP_LT and op != MOP_CMP_GT
+		lines.append(f"  %v{id} = icmp {if holds { "eq" } else { "ne" }} i8 0, 0")
+		return
+	}
+
 	if op_ty_id == MIR_TY_FLOAT32 or op_ty_id == MIR_TY_FLOAT64 {
 		fpred := if op == MOP_CMP_EQ {
 			"oeq"
@@ -4008,17 +4048,27 @@ fn note_edges(
 	var incoming List[List[List[String]]],
 ) Void {
 	targets := term_targets(f, term)
-
 	for e in 0..targets.length() {
-		t := targets[e].to_int()
-		args := edge_args_of(f, term, e)
+		note_edge(f, term, e, label, incoming)
+	}
+}
 
-		for k in 0..args.length() {
-			while incoming[t].length() <= k {
-				incoming[t].append(List[String]())
-			}
-			incoming[t][k].append(f"[ %v{args[k]}, %{label} ]")
+// Records what edge `e` of `term` passes when it is taken from the LLVM block `label`.
+fn note_edge(
+	f MirFunc,
+	term UInt32,
+	e Int,
+	label String,
+	var incoming List[List[List[String]]],
+) Void {
+	t := term_targets(f, term)[e].to_int()
+	args := edge_args_of(f, term, e)
+
+	for k in 0..args.length() {
+		while incoming[t].length() <= k {
+			incoming[t].append(List[String]())
 		}
+		incoming[t][k].append(f"[ %v{args[k]}, %{label} ]")
 	}
 }
 
@@ -4259,17 +4309,13 @@ fn emit_iface_vtables(ctx EmitCtx, module MirModule, var lines List[String]) Voi
 						f"__iface_bi_{cty}_{isid}_{mi}",
 					)
 
-					if cfi < 0 and cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE {
-						cs_name := (
-							module
-							.structs[
-								(
-									cty
-									- MIR_TY_STRUCT_BASE
-								).to_int()
-							]
-							.name
-						)
+					if cfi < 0 and cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_LIST_BASE {
+						// A struct or an enum that implements the interface.
+						cs_name := if cty >= MIR_TY_ENUM_BASE {
+							module.enums[(cty - MIR_TY_ENUM_BASE).to_int()].name
+						} else {
+							module.structs[(cty - MIR_TY_STRUCT_BASE).to_int()].name
+						}
 						cfi = ctx_find_concrete_method(
 							ctx,
 							module,
@@ -4853,6 +4899,19 @@ fn emit_func_with_dbg(
 					next_is_unwind,
 					exit_block,
 				)
+
+				// A faulting access branches to the exit itself: an edge the exit's
+				// phis need to hear of, passing what the branch's edge would.
+				if (
+					module.uses_runtime
+					and exit_block >= 0
+					and (
+						f.ops[id.to_int()] == MOP_LIST_GET
+						or f.ops[id.to_int()] == MOP_LIST_SET
+					)
+				) {
+					note_edge(f, blk.term, 0, f"trap{id}", incoming)
+				}
 			}
 
 			if sp_id != 0 {
@@ -5043,6 +5102,7 @@ fn emit_llvm_prelude_decls(uses_runtime Bool, var lines List[String]) Void {
 	lines.append("declare void @msrt_post_int_overflow() noduplicate")
 	lines.append("declare void @msrt_post_int_range() noduplicate")
 	lines.append("declare void @msrt_post_index(i64, i64) noduplicate")
+	lines.append("declare void @msrt_post_list_index(i64, i64, i64) noduplicate")
 	lines.append("declare void @msrt_post_div_zero() noduplicate")
 	lines.append("declare void @msrt_post_div_overflow(i64, i64) noduplicate")
 	lines.append("declare void @msrt_post_rem_zero() noduplicate")
@@ -5292,12 +5352,12 @@ fn runtime_declared_set() Map[String, Bool] {
 	var declared = Map[String, Bool]()
 	for rt_sym in [
 		"exit", "msrt_alloc", "msrt_free", "msrt_start", "msrt_post_int_overflow",
-		"msrt_post_int_range", "msrt_post_index", "msrt_post_div_zero",
-		"msrt_post_div_overflow", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
-		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_uint_to_string",
-		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
-		"msrt_string_append", "msrt_string_extend", "msrt_string_close",
-		"msrt_string_eq", "msrt_string_hash", "msrt_string_length",
+		"msrt_post_int_range", "msrt_post_index", "msrt_post_list_index",
+		"msrt_post_div_zero", "msrt_post_div_overflow", "msrt_post_rem_zero",
+		"msrt_io_write_stdout_end", "msrt_io_write_stderr", "msrt_int_to_string",
+		"msrt_uint_to_string", "msrt_float_to_string", "msrt_float32_to_string",
+		"msrt_string_concat", "msrt_string_append", "msrt_string_extend",
+		"msrt_string_close", "msrt_string_eq", "msrt_string_hash", "msrt_string_length",
 		"msrt_string_scalar_text", "msrt_string_is_empty", "msrt_string_clone",
 		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
 		"msrt_string_slice", "msrt_string_view", "msrt_string_view_bytes",

@@ -8,13 +8,13 @@
 // differ. Parity with src/cli/fmt_command.c, with `--drop-labels`.
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
-	stderr, stdout from "@std/io/io.ms",
+	stderr from "@std/io/io.ms",
 	working_directory from "@std/os/env.ms",
 	canonicalize, exists, read_file, stat, write_file from "@std/os/fs.ms",
 	join, normalize from "@std/os/path.ms",
 
 	check_project_hir from "@hir/check_project.ms",
-	discover_files from "@project/discover.ms",
+	discover_files, nested_projects_hint from "@project/discover.ms",
 	load_project from "@project/loader.ms",
 	Manifest, load_manifest from "@project/manifest.ms",
 	plain_entry from "@tooling/diag_fmt.ms",
@@ -48,7 +48,7 @@ fn not_found(target String) Error {
 // The manifests a target stands for: the members of a workspace root (a manifest with
 // `[workspace]` and no `[project]` name), else the target's own manifest; null when the
 // target is not a manifest or a project directory.
-fn manifests_of(target String, directory Bool) List[Manifest]! {
+export fn manifests_of(target String, directory Bool) List[Manifest]! {
 	manifest := if directory { join([target.clone(), "ms.toml"]) } else { target.clone() }
 	var found = List[Manifest]()
 	if not manifest.ends_with(
@@ -222,9 +222,12 @@ fn run_fmt(options FmtOptions) Int! {
 	var status = 0
 
 	if outcomes.is_empty() and not options.json {
+		hint := if targets.length() == 1 { nested_projects_hint(targets[0]) } else { "" }
 		void (
 			stderr()
-			.write(f"ms fmt: no .ms files found in {targets.join(", ")}\n")
+			.write(
+				f"ms fmt: no .ms files found in {targets.join(", ")}{hint}\n"
+			)
 			.get()
 		)
 		return ok(1)
@@ -240,7 +243,7 @@ fn run_fmt(options FmtOptions) Int! {
 	}
 
 	if options.json {
-		void stdout().write(render(fmt_document(outcomes))).get()
+		print(render(fmt_document(outcomes)))
 	}
 	return ok(status)
 }

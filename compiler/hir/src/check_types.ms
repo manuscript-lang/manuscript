@@ -912,6 +912,7 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 		if not implements_iface(cx, ety, expected) { return node }
 
 		isid := struct_idx(expected)
+		var methods = List[UInt32]()
 
 		if is_struct_ty(ety) {
 			cs_name := cx.hir.structs[struct_idx(ety)].name.clone()
@@ -924,8 +925,10 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 				if sep != null {
 					mname := full.slice(sep + 2, full.length())
 					cfid := cx.fn_id(f"{cs_name}__{mname}")
+
 					if cfid != null {
 						cx.pending_funcs.append(cfid)
+						methods.append(cfid)
 					}
 				}
 			}
@@ -936,13 +939,16 @@ export fn coerce_expr(var cx Checker, node, expected UInt32, move span Span) UIn
 		}
 		cx.pending_iface_boxes.append(ety)
 		cx.pending_iface_boxes.append(isid.to_uint32() or 0)
-		return cx.hir.add_node(
+
+		boxed := cx.hir.add_node(
 			HK_IFACE_BOX,
 			expected,
 			node,
 			isid.to_uint32() or 0,
 			span,
 		)
+		cx.hir.iface_box_methods[boxed] = methods
+		return boxed
 	}
 
 	if (

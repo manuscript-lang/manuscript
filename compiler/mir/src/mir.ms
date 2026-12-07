@@ -327,6 +327,10 @@ export type MirFunc {
 	// empty otherwise.
 	display String = ""
 	local_is_ptr List[Bool] = []
+	// By local, as ownership decided it (`FnOwnFacts.owner_locals`): false for a local
+	// that only views another value or whose value copies. `verify_mir` rejects a drop
+	// of one. Empty for a function lowered without ownership facts.
+	owner_locals List[Bool] = []
 	scopes List[MirScope] = []
 	// The scope of each instruction, as long as the last instruction that has one; a
 	// shorter list means scope 0, so a pass that adds instructions needs no change.
@@ -564,6 +568,20 @@ export fn is_iface_thunk(name String) Bool {
 	}
 
 	return true
+}
+
+// Removes instruction `i` from the function: its opcode becomes 0 and its operands go
+// with it, so a dead instruction carries nothing (a callee index, an extra slot) that
+// would make equal code differ from one build to the next.
+export fn kill_inst(var f MirFunc, i Int) Void {
+	if f.ops[i] == MOP_IFACE_CALL {
+		slot := f.b[i].to_int() + 1
+		if slot < f.extra.length() { f.extra[slot] = 0 }
+	}
+
+	f.ops[i] = 0
+	f.a[i] = 0
+	f.b[i] = 0
 }
 
 // The values the edge of terminator `term` passes (`edge` 0 for a jump or the then

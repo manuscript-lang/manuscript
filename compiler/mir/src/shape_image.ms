@@ -386,7 +386,8 @@ fn record_shape(module MirModule, var b ShapeBuild, ty UInt32, base Shape) Shape
 	s.count = st.field_types.length()
 
 	for i in 0..st.field_types.length() {
-		thunk := if i < st.field_default_funcs.length() {
+		// A `Void` field holds nothing, so a decoder has no value to default.
+		thunk := if i < st.field_default_funcs.length() and st.field_types[i] != MIR_TY_VOID {
 			st.field_default_funcs[i].to_int()
 		} else {
 			0

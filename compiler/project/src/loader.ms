@@ -23,6 +23,7 @@ import (
 	Ast, NK_IMPORT_DECL, NK_MEMBER, ast_new from "@syntax/ast.ms",
 	AstHeader, decode_ast_header, decode_ast_verified from "@syntax/ast_codec.ms",
 	ManifestProblem, Module, ProjectGraph from "@syntax/graph.ms",
+	INVALID_UTF8, lossy_utf8, utf8_invalid_at from "@syntax/lex_helpers.ms",
 	parse from "@syntax/parser.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
@@ -92,6 +93,28 @@ fn existing_canon(path String) String? {
 fn fail_parse(id UInt32, move path, msg String) ParsedFile! => ok(
 	ParsedFile(id: id, path: path, source: "", ast: ast_new(), read_error: msg)
 )
+
+// A file that is not UTF-8: its text with U+FFFD in place of the bad bytes, and the one
+// parse diagnostic at the first bad byte.
+fn not_utf8_file(id UInt32, move path String, data Bytes, bad Int) ParsedFile {
+	var ast = ast_new()
+	at := bad.to_uint32() or 0
+	ast.diags.append(
+		Diagnostic(
+			"parse",
+			Span(id, at, at),
+			INVALID_UTF8.clone(),
+			code: "MS1000",
+		)
+	)
+	return ParsedFile(
+		id: id,
+		path: path,
+		source: lossy_utf8(data),
+		ast: ast,
+		read_error: "",
+	)
+}
 
 export type ParsedStd {
 	source String
@@ -263,13 +286,13 @@ fn parse_file_worker(
 		return fail_parse(id, path, msg)
 	}
 
-	text := raw_res.get().into_string()
-
-	if text == null {
-		msg := f"invalid UTF-8 in {path}"
-		return fail_parse(id, path, msg)
+	data := raw_res.get()
+	bad := utf8_invalid_at(data)
+	if bad < data.length() {
+		return ok(not_utf8_file(id, path, data, bad))
 	}
 
+	text := data.into_string() or ""
 	key := if not mod_dir.is_empty() and not compiler_id.is_empty() {
 		ast_mod_cache_key(compiler_id, text)
 	} else {
@@ -1314,19 +1337,8 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 	for m in graph.modules {
 		if m.source.is_empty() and m.ast.diags.is_empty() {
 			read_msg := f"cannot read {m.path}"
-			utf8_msg := f"invalid UTF-8 in {m.path}"
-
 			for raw in graph.diags {
-				if raw == utf8_msg {
-					out.append(
-						Diagnostic(
-							"parse",
-							Span(m.id, 0, 0),
-							raw.clone(),
-							code: "MS1001",
-						)
-					)
-				} else if raw == read_msg {
+				if raw == read_msg {
 					out.append(
 						Diagnostic(
 							"resolution",

@@ -3,7 +3,7 @@ import (
 	dirname from "@std/os/path.ms",
 	expect_equal from "@std/test/test.ms",
 
-	lint_project_effects from "./effects_project.ms",
+	lint_project_effects, written_name from "./effects_project.ms",
 	check_project_hir_tests from "@hir/check_project.ms",
 	Package from "@project/attach.ms",
 	load_project_with_tests from "@project/loader.ms",
@@ -109,4 +109,11 @@ test "blames the package manifest for an effect it does not declare" {
 	open := lint_project_effects(graph, hir, [allowed])
 	expect_equal(open.length(), 1)?
 	expect_equal(open[0].finding.message.contains("package's ms.toml"), false)?
+}
+
+test "a written name drops the module prefix and the instance key but keeps the method" {
+	expect_equal(written_name("m0__area"), "area")?
+	expect_equal(written_name("m3__ReadStream__M12_5__next"), "ReadStream.next")?
+	expect_equal(written_name("m0__keep__M3"), "keep")?
+	expect_equal(written_name("m0__parse__Mode"), "parse.Mode")?
 }

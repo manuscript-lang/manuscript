@@ -653,7 +653,12 @@ export fn emit_set_method(
 			}
 			o_addr := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
 			bt := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
-			__h19 := cx.hir.add_node(HK_LOCAL_GET, ety, el_id, 0, span.clone())
+
+			// The kept key is read from the key list again, not through `el_id`, so it
+			// is copied into the result instead of moving a view of the list's element.
+			__h19k := cx.hir.add_node(HK_LOCAL_GET, klty, ks_id, 0, span.clone())
+			__h19i := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())
+			__h19 := cx.hir.add_node(HK_LIST_GET, ety, __h19k, __h19i, span.clone())
 			hex := cx.hir.push_extra(__h19)
 			_v := cx.hir.push_extra(bt)
 			set_h := cx.hir.add_node(HK_MAP_SET, TY_VOID, o_addr, hex, span.clone())
@@ -733,7 +738,15 @@ export fn emit_set_method(
 				keep2 := cx.hir.add_node(HK_NOT, TY_BOOL, in_a, 0, span.clone())
 				o_addr2 := cx.hir.add_node(HK_LOCAL_ADDR, rty, out_id, 0, span.clone())
 				bt2 := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
-				__h34 := cx.hir.add_node(HK_LOCAL_GET, ety, el2_id, 0, span.clone())
+				__h34k := cx.hir.add_node(HK_LOCAL_GET, klty, ks2_id, 0, span.clone())
+				__h34i := cx.hir.add_node(
+					HK_LOCAL_GET,
+					TY_INT,
+					idx2_id,
+					0,
+					span.clone(),
+				)
+				__h34 := cx.hir.add_node(HK_LIST_GET, ety, __h34k, __h34i, span.clone())
 				hex2 := cx.hir.push_extra(__h34)
 				_v2 := cx.hir.push_extra(bt2)
 				set_h2 := cx.hir.add_node(
@@ -952,7 +965,9 @@ export fn emit_set_method(
 				0,
 				col_span.clone(),
 			)
-			__h66 := cx.hir.add_node(HK_LOCAL_GET, ety, el_id, 0, col_span.clone())
+			__h66k := cx.hir.add_node(HK_LOCAL_GET, klty, ks_id, 0, col_span.clone())
+			__h66i := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, col_span.clone())
+			__h66 := cx.hir.add_node(HK_LIST_GET, ety, __h66k, __h66i, col_span.clone())
 			hex := cx.hir.push_extra(__h66)
 			__h67 := cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, col_span.clone())
 			_v := cx.hir.push_extra(__h67)

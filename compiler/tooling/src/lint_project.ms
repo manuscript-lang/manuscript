@@ -35,7 +35,13 @@ export fn lint_project(
 		var findings = lint_source(module.path, module.source)
 		findings.extend(reached.filter(r => r.module == i).map(r => r.finding.clone()))
 		findings.extend(lint_typed(module.source, module.ast, hir, module.id, meta))
-		findings.sort((a, b) => a.start.to_int() - b.start.to_int())
+		findings.sort(
+			(a, b) => if a.start == b.start {
+				a.code.compare(b.code)
+			} else {
+				a.start.to_int() - b.start.to_int()
+			}
+		)
 		all.append(ModuleFindings(i, findings))
 	}
 

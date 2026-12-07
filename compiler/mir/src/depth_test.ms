@@ -10,12 +10,14 @@ import (
 	MIR_TY_STRUCT_BASE,
 	MOP_CALL,
 	MOP_ICONST,
+	MOP_IFACE_CALL,
 	MOP_LOCAL_LOAD,
 	MOP_RET,
 	MirEnum,
 	MirFunc,
 	MirModule,
 	MirStruct,
+	kill_inst,
 	mir_func_new from "./mir.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
@@ -140,6 +142,18 @@ test "a frame bound counts a tower of records exactly however deep it is" {
 	expect_equal(frame_bound(mir, mir.funcs[0]), 4 * 8 * 549755813888 + 8)?
 }
 
+test "a record value held in the frame counts its memory, not one word" {
+	// `leaf` loads its record parameter: the parameter's slot (4 words) and the loaded
+	// value's own memory (4 words) and the word that names it.
+	mir := MirModule(
+		funcs: [leaf(MIR_TY_STRUCT_BASE)],
+		structs: [
+			MirStruct(name: "Quad", field_types: [MIR_TY_INT].repeated(4))
+		],
+	)
+	expect_equal(frame_bound(mir, mir.funcs[0]), 32 + 8 + 32)?
+}
+
 test "a boxed enum is one word wherever it is held" {
 	var mir = MirModule(
 		funcs: [sized_frame("holder", MIR_TY_STRUCT_BASE)],
@@ -194,4 +208,34 @@ test "insert_stack_checks keeps owners_marked true after appending frame structs
 	expect_equal(mir.owns_structs.length(), mir.structs.length())?
 	expect_equal(mir.owns_enums.length(), mir.enums.length())?
 	expect_true(mir.owns_structs[1])?
+}
+
+test "a grow shim shows what its function shows, not a lambda's counter" {
+	var f = forwarding("__lam_6397", MIR_TY_INT, 0)
+	f.display = "main.closure"
+
+	var mir = MirModule(funcs: [f])
+	expect_true(insert_stack_checks(mir))?
+	expect_equal(mir.funcs[1].display, "main.closure.grow")?
+}
+
+test "a removed instruction keeps no callee index or interface method slot" {
+	var f = forwarding("callee", MIR_TY_INT, 7)
+	call := f.blocks[0].insts[1].to_int()
+	kill_inst(f, call)
+	expect_equal(f.ops[call], 0)?
+	expect_equal(f.a[call], 0)?
+	expect_equal(f.b[call], 0)?
+
+	var g = mir_func_new("g", false, 1, [MIR_TY_INT], MIR_TY_INT)
+	b := g.new_block()
+	x := g.emit(b, MOP_LOCAL_LOAD, MIR_TY_INT, 0, 0, span_none())
+	ex := g.push_extra(3)
+	_fn := g.push_extra(6522)
+	_argc := g.push_extra(1)
+	_arg := g.push_extra(x)
+	r := g.emit(b, MOP_IFACE_CALL, MIR_TY_INT, x, ex, span_none())
+	g.terminate(b, MOP_RET, r, 0, span_none())
+	kill_inst(g, r.to_int())
+	expect_equal(g.extra[ex.to_int() + 1], 0)?
 }

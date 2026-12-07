@@ -1,6 +1,5 @@
 // Core expression, statement, block, call, and generic instantiation checker.
 import (
-	Bytes from "@std/bytes.ms",
 	Os, os from "@std/os/system.ms",
 
 	C_OP_NONE,
@@ -283,138 +282,20 @@ import (
 	NK_WHILE,
 	TypeParamInfo,
 	UOP_NEG,
-	UOP_POS,
-	dedent_multiline from "@syntax/ast.ms",
+	UOP_POS from "@syntax/ast.ms",
+	fstr_body, fstr_expression, fstr_interpolations from "@syntax/fstring.ms",
 	parse_expr_source from "@syntax/parser.ms",
 	Diagnostic, Span from "@syntax/span.ms",
 )
 
-// The index of the `}` that closes the interpolation whose `{` is at `open`, or the
-// length of `bytes` when none does. A text literal inside the expression
-// (`f"{m["}"]}"`) hides its braces, as the lexer reads it.
-fn interpolation_close(bytes Bytes, open Int) Int {
-	n := bytes.length()
-	var depth = 1
-	var j = open + 1
-
-	while j < n {
-		c := bytes.get(j).to_int()
-
-		if c == 34 {
-			j = skip_text_literal(bytes, j)
-			continue
-		}
-
-		if c == 123 { depth += 1 }
-
-		if c == 125 {
-			depth -= 1
-			if depth == 0 { return j }
-		}
-
-		j += 1
-	}
-
-	return n
-}
-
-// The index just past the text literal whose opening `"` is at `at`. A raw literal has
-// no escapes; an `f` literal's own interpolations may hold literals too.
-fn skip_text_literal(bytes Bytes, at Int) Int {
-	n := bytes.length()
-	prefix := if at > 0 and (at < 2 or not is_ident_byte(bytes.get(at - 2).to_int())) {
-		bytes.get(at - 1).to_int()
-	} else {
-		0
-	}
-	is_raw := prefix == 114
-	is_fstr := prefix == 102
-	var j = at + 1
-
-	while j < n {
-		c := bytes.get(j).to_int()
-		if c == 34 { return j + 1 }
-
-		if c == 92 and not is_raw {
-			is_scalar := (
-				j + 2 < n
-				and bytes.get(j + 1).to_int() == 117
-				and bytes.get(j + 2).to_int() == 123
-			)
-			j += 2
-			while is_scalar and j < n and bytes.get(
-				j - 1
-			).to_int() != 125 { j += 1 }
-			continue
-		}
-
-		if c == 123 and is_fstr {
-			j = interpolation_close(bytes, j) + 1
-			continue
-		}
-
-		j += 1
-	}
-
-	return n
-}
-
-fn is_ident_byte(c Int) Bool {
-	return (
-		(c >= 48 and c <= 57)
-		or (c >= 65 and c <= 90)
-		or c == 95
-		or (c >= 97 and c <= 122)
-	)
-}
-
 fn collect_fstr_idents(raw_tok String, var out Map[String, Bool]) Void {
-	var raw = raw_tok.clone()
-	if (
-		raw_tok.starts_with("f\"")
-		and raw_tok.ends_with("\"")
-		and raw_tok.length() >= 3
-	) {
-		raw = raw_tok.slice(2, raw_tok.length() - 1)
-	}
+	raw := fstr_body(raw_tok)
 
-	bytes := raw.view_bytes()
-	n := bytes.length()
-	var i = 0
-
-	while i < n {
-		b := bytes.get(i).to_int()
-
-		if b == 92 and i + 1 < n {
-			is_scalar := (
-				bytes.get(i + 1).to_int() == 117
-				and i + 2 < n
-				and bytes.get(i + 2).to_int() == 123
-			)
-			i += 2
-			while is_scalar and i < n and bytes.get(i - 1).to_int() != 125 {
-				i += 1
-			}
-			continue
+	for found in fstr_interpolations(raw) {
+		sub_ast := parse_expr_source(raw.slice(found.open + 1, found.close))
+		if not sub_ast.decls.is_empty() {
+			collect_ident_names(sub_ast, sub_ast.decls[0], out)
 		}
-
-		if b == 123 {
-			close := interpolation_close(bytes, i)
-			j := close + 1
-
-			if close < n {
-				sub_src := raw.slice(i + 1, close)
-				sub_ast := parse_expr_source(sub_src)
-				if not sub_ast.decls.is_empty() {
-					collect_ident_names(sub_ast, sub_ast.decls[0], out)
-				}
-			}
-
-			i = j
-			continue
-		}
-
-		i += 1
 	}
 }
 
@@ -995,6 +876,9 @@ fn check_lambda(
 	saved_purity := cx.current_purity
 	saved_loop := cx.loop_depth
 	saved_infer := cx.inferring_ret
+	saved_partial := cx.partial_rets
+	cx.partial_rets = []
+
 	saved_in_lambda := cx.in_lambda
 	saved_lambda_span := cx.lambda_span.clone()
 	saved_lambda_param_reported := cx.lambda_param_reported
@@ -1075,6 +959,7 @@ fn check_lambda(
 
 	if ast.tag(body_ast) == NK_BLOCK {
 		blk := check_block(cx, ast, body_ast)
+		complete_partial_returns(cx)
 
 		if actual_ret == TY_ERROR {
 			if cx.current_ret != TY_ERROR {
@@ -1324,6 +1209,7 @@ fn check_lambda(
 	cx.moved_locals = saved_moved
 	cx.current_ret = saved_ret
 	cx.inferring_ret = saved_infer
+	cx.partial_rets = saved_partial
 	cx.in_lambda = saved_in_lambda
 	cx.lambda_span = saved_lambda_span
 	cx.lambda_param_reported = saved_lambda_param_reported
@@ -1897,6 +1783,62 @@ fn bound_member_span(span Span, fname String) Span {
 	return span.clone()
 }
 
+// A built-in collection method that changes its receiver, so its method value works on
+// the variable itself. The compiler expands these at each call, even when the standard
+// library declares a stub for the method (`BytesBuilder.append`).
+fn is_bound_builtin_mutator(tty UInt32, fname String) Bool {
+	return (
+		(
+			is_list_ty(tty)
+			and (
+				fname == "pop"
+				or fname == "clear"
+				or fname == "reverse"
+				or fname == "sort"
+				or fname == "append"
+				or fname == "insert"
+				or fname == "remove"
+				or fname == "set"
+				or fname == "splice"
+				or fname == "replace"
+				or fname == "swap"
+			)
+		)
+		or (
+			is_map_ty(tty)
+			and (
+				fname == "add"
+				or fname == "add_default"
+				or fname == "add_default_from"
+			)
+		)
+		or (
+			is_bytes_repr(tty)
+			and (
+				fname == "append"
+				or fname == "append_bytes"
+				or fname == "append_string"
+				or fname == "clear"
+			)
+		)
+	)
+}
+
+// The method the standard library declares for a method value. A built-in collection
+// mutator is expanded at each use instead, so its stub is not the method.
+fn declared_bound_fid(
+	cx Checker,
+	tty UInt32,
+	rname,
+	fname String,
+	fid_override UInt32?,
+) UInt32? {
+	if fid_override != null { return fid_override }
+	if is_bytes_repr(tty) and is_bound_builtin_mutator(tty, fname) { return null }
+
+	return lookup_bound_method_fid(cx, rname, fname)
+}
+
 fn try_bound_method(
 	var cx Checker,
 	ast Ast,
@@ -1917,7 +1859,7 @@ fn try_bound_method(
 		rname = type_show(cx.hir, tty)
 	}
 
-	fid := fid_override or lookup_bound_method_fid(cx, rname, fname)
+	fid := declared_bound_fid(cx, tty, rname, fname, fid_override)
 
 	if fid != null {
 		mf := cx.hir.funcs[fid.to_int()].clone()
@@ -2193,41 +2135,7 @@ fn try_bound_method(
 
 	// A method value that changes a collection works on the variable itself, so its
 	// environment is the variable's address.
-	mutating := (
-		(
-			is_list_ty(tty)
-			and (
-				fname == "pop"
-				or fname == "clear"
-				or fname == "reverse"
-				or fname == "sort"
-				or fname == "append"
-				or fname == "insert"
-				or fname == "remove"
-				or fname == "set"
-				or fname == "splice"
-				or fname == "replace"
-				or fname == "swap"
-			)
-		)
-		or (
-			is_map_ty(tty)
-			and (
-				fname == "add"
-				or fname == "add_default"
-				or fname == "add_default_from"
-			)
-		)
-		or (
-			is_bytes_repr(tty)
-			and (
-				fname == "append"
-				or fname == "append_bytes"
-				or fname == "append_string"
-				or fname == "clear"
-			)
-		)
-	)
+	mutating := is_bound_builtin_mutator(tty, fname)
 	is_coll_for_each := (
 		fname == "for_each"
 		and (is_list_ty(tty) or is_map_ty(tty) or is_set_ty(tty))
@@ -2582,7 +2490,7 @@ fn emit_indirect_call(
 		}
 
 		if pos_count >= ptypes.length() {
-			report_extra_argument(cx, ast.span(raw_a).clone())
+			report_extra_argument(cx, ast, raw_a)
 			void check_expr(cx, ast, raw_a)
 			pos_count += 1
 			continue
@@ -3166,6 +3074,7 @@ export fn instantiate_struct(
 			is_c_memory: base_st.is_c_memory,
 			is_c_fn: base_st.is_c_fn,
 			is_c_struct: base_st.is_c_struct,
+			is_c_memory: base_st.is_c_memory,
 		)
 	)
 
@@ -3573,7 +3482,7 @@ fn reserve_hint(var cx Checker, ast Ast, call UInt32) UInt32 {
 
 		if ast.tag(extra) != NK_NAMED_ARG {
 			void check_expr(cx, ast, extra)
-			report_extra_argument(cx, ast.span(extra).clone())
+			report_extra_argument(cx, ast, extra)
 		}
 	}
 
@@ -5753,7 +5662,15 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			expr = check_expr(cx, ast, expr_node)
 
 			inferred := cx.hir.ty(expr)
-			if not cx.has_error_ty(inferred) { cx.current_ret = inferred }
+
+			// `error(e)` has the value type `Never`: only the error type is known.
+			error_only := is_result_ty(inferred) and cx.result_ok(inferred) == TY_NEVER
+
+			if not cx.has_error_ty(inferred) and not error_only {
+				cx.current_ret = inferred
+			} else if is_result_ty(inferred) {
+				cx.partial_rets.append(expr)
+			}
 		} else {
 			ret_ty := cx.current_ret
 			expr = coerce_expr(
@@ -6078,6 +5995,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 				"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
 			)
 			ity = TY_ERROR
+		} else {
+			report_empty_literal_results(cx, ast, rhs_ast)
 		}
 
 		if cx.hir.tag(init) == HK_LOCAL_GET and cx.needs_close(ity) {
@@ -6728,6 +6647,36 @@ fn report_optional_try(var cx Checker, enclosing UInt32, move span Span) Void {
 	cx.report(span, "MS3000", msg)
 }
 
+// A lambda whose returns are all partly known results (`return error(e)` and
+// `return ok(v)`) has the result type the returns give together: the value type of
+// one and the error type of another. Each partial return takes that type.
+fn complete_partial_returns(var cx Checker) Void {
+	if cx.current_ret != TY_ERROR or cx.partial_rets.is_empty() { return }
+
+	var ok_ty = TY_ERROR
+	var err_ty = TY_ERROR
+
+	for r in cx.partial_rets {
+		rty := cx.hir.ty(r)
+		if ok_ty == TY_ERROR or ok_ty == TY_NEVER {
+			ok_ty = cx.result_ok(rty)
+		}
+		if err_ty == TY_ERROR {
+			err_ty = cx.result_err(rty)
+		}
+	}
+
+	if cx.has_error_ty(
+		ok_ty
+	) or cx.has_error_ty(err_ty) { return }
+
+	whole := cx.intern_result_ty(ok_ty, err_ty)
+	cx.current_ret = whole
+	for r in cx.partial_rets {
+		cx.hir.tys[r.to_int()] = whole
+	}
+}
+
 fn check_lambda_pending_tries(var cx Checker, start Int, actual_ret UInt32) Void {
 	for ni in start..cx.hir.tags.length() {
 		nt := cx.hir.tags[ni]
@@ -6888,6 +6837,11 @@ fn check_ok_builtin(
 		}
 	} else if is_result_ty(cx.current_ret) and cx.result_ok(cx.current_ret) == arg_ty {
 		cx.current_ret
+	} else if arg_ty == TY_NEVER {
+		// The value never arrives (`ok(panic(..))`), so nothing says what the success
+		// type is. `Never` would read as "unknown" to inference, as `error(..)`'s does;
+		// the success type is the one that holds nothing.
+		cx.make_result_ty(TY_VOID)
 	} else {
 		cx.make_result_ty(arg_ty)
 	}
@@ -7671,7 +7625,7 @@ fn check_builtin_method_call(
 				void check_expr(cx, ast, ast.rhs(raw_a))
 			} else {
 				if extra_pos >= pnames_b.length() {
-					report_extra_argument(cx, ast.span(raw_a).clone())
+					report_extra_argument(cx, ast, raw_a)
 					reported_extra = true
 				}
 
@@ -9623,7 +9577,7 @@ fn check_list_lit(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
 
 export fn check_expr(var cx Checker, ast Ast, node UInt32) UInt32 {
 	hid := check_expr_inner(cx, ast, node)
-	if hid != HIR_NONE and node != AST_NONE {
+	if hid != HIR_NONE and node != AST_NONE and not cx.in_interpolation {
 		cx.hir.record_ast_node(ast.span(node).file, node, hid)
 	}
 	return hid
@@ -10689,105 +10643,49 @@ fn check_match_arms(
 }
 
 fn check_fstr(var cx Checker, raw_tok String, move span Span) UInt32 {
-	raw := if (
-		raw_tok.starts_with("f\"\"\"")
-		and raw_tok.ends_with("\"\"\"")
-		and raw_tok.length() >= 7
-	) {
-		dedent_multiline(raw_tok.slice(4, raw_tok.length() - 3))
-	} else if (
-		raw_tok.starts_with("f\"")
-		and raw_tok.ends_with("\"")
-		and raw_tok.length() >= 3
-	) {
-		raw_tok.slice(2, raw_tok.length() - 1)
-	} else {
-		raw_tok.clone()
-	}
-	bytes := raw.view_bytes()
-	n := bytes.length()
+	raw := fstr_body(raw_tok)
+	n := raw.length()
 	var parts = List[UInt32]()
-	var i = 0
 	var lit_start = 0
 
-	while i < n {
-		b := bytes.get(i).to_int()
+	for found in fstr_interpolations(raw) {
+		if found.open > lit_start {
+			sid := cx.hir.strings.intern(unescape_str(raw.slice(lit_start, found.open)))
+			parts.append(cx.hir.add_node(HK_STR_LIT, TY_STRING, sid, 0, span.clone()))
+		}
 
-		if b == 92 and i + 1 < n {
-			// `\u{..}` is one escape: its braces are not an interpolation.
-			is_scalar := (
-				bytes.get(i + 1).to_int() == 117
-				and i + 2 < n
-				and bytes.get(i + 2).to_int() == 123
+		sub_ast := fstr_expression(raw, found, span.file, span.start)
+		base := span.start + ((found.open + 3).to_uint32() or 0)
+
+		if not sub_ast.diags.is_empty() {
+			var first = sub_ast.diags[0].clone()
+			first.span = Span(span.file, base + first.span.start, base + first.span.end)
+
+			open_col := column_at(cx, span.file, base - 1)
+			first.message = (
+				first.message.replace(
+					"found end of file",
+					"found end of line",
+				)
+				+ " ('{' at column "
+				+ open_col.to_string()
+				+ " "
+				+ INTERPOLATION_ADVICE
 			)
-			i += 2
-			while is_scalar and i < n and bytes.get(i - 1).to_int() != 125 {
-				i += 1
-			}
-			continue
+			cx.hir.diags.append(first)
+		} else if not sub_ast.decls.is_empty() {
+			outer := cx.in_interpolation
+			cx.in_interpolation = true
+
+			eh := check_expr(cx, sub_ast, sub_ast.decls[0])
+			cx.in_interpolation = outer
+
+			ety := cx.hir.ty(eh)
+			sh := emit_to_string(cx, eh, ety, span.clone())
+			if sh != HIR_NONE { parts.append(sh) }
 		}
 
-		if b == 123 {
-			if i > lit_start {
-				sid := cx.hir.strings.intern(unescape_str(raw.slice(lit_start, i)))
-				parts.append(
-					cx.hir.add_node(
-						HK_STR_LIT,
-						TY_STRING,
-						sid,
-						0,
-						span.clone(),
-					)
-				)
-			}
-
-			close := interpolation_close(bytes, i)
-			j := close + 1
-			sub_src := raw.slice(i + 1, close)
-			var sub_ast = parse_expr_source(sub_src)
-
-			// Each node of the interpolation sits where it is written: past the `f"`
-			// and the text before it.
-			base := span.start + ((i + 3).to_uint32() or 0)
-
-			for si in 0..sub_ast.spans.length() {
-				at := sub_ast.spans[si]
-				sub_ast.spans[si] = Span(span.file, base + at.start, base + at.end)
-			}
-
-			if not sub_ast.diags.is_empty() {
-				var found = sub_ast.diags[0].clone()
-				found.span = Span(
-					span.file,
-					base + found.span.start,
-					base + found.span.end,
-				)
-
-				open_col := column_at(cx, span.file, base - 1)
-				found.message = (
-					found.message.replace(
-						"found end of file",
-						"found end of line",
-					)
-					+ " ('{' at column "
-					+ open_col.to_string()
-					+ " "
-					+ INTERPOLATION_ADVICE
-				)
-				cx.hir.diags.append(found)
-			} else if not sub_ast.decls.is_empty() {
-				eh := check_expr(cx, sub_ast, sub_ast.decls[0])
-				ety := cx.hir.ty(eh)
-				sh := emit_to_string(cx, eh, ety, span.clone())
-				if sh != HIR_NONE { parts.append(sh) }
-			}
-
-			i = j
-			lit_start = j
-			continue
-		}
-
-		i += 1
+		lit_start = found.close + 1
 	}
 
 	if lit_start < n {
@@ -11350,6 +11248,63 @@ fn mutable_index_elem_ty(cx Checker, ast Ast, expr UInt32) UInt32 {
 	return TY_ERROR
 }
 
+// An empty list or map that is a result of the `match` or `if` an unannotated binding
+// starts from has no type of its own: `xs := match n { 0 => [] ... }` needs an
+// annotation as much as `xs := []` does.
+fn report_empty_literal_results(var cx Checker, ast Ast, expr UInt32) Void {
+	tag := ast.tag(expr)
+
+	if tag == NK_LIST_LIT and ast.rhs(expr) == 0 {
+		cx.report(
+			ast.span(expr).clone(),
+			"MS3080",
+			"cannot infer list element type; add an annotation, e.g. xs List[Int] := []",
+		)
+		return
+	}
+
+	if tag == NK_MAP_LIT and ast.rhs(expr) == 0 {
+		cx.report(
+			ast.span(expr).clone(),
+			"MS3080",
+			"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
+		)
+		return
+	}
+
+	if tag == NK_EXPR_STMT {
+		report_empty_literal_results(cx, ast, ast.lhs(expr))
+		return
+	}
+
+	if tag == NK_IF {
+		ex := ast.rhs(expr).to_int()
+		report_empty_literal_results(cx, ast, ast.extra[ex])
+		report_empty_literal_results(cx, ast, ast.extra[ex + 1])
+		return
+	}
+
+	if tag == NK_BLOCK {
+		cnt := ast.rhs(expr).to_int()
+		if cnt > 0 {
+			report_empty_literal_results(
+				cx,
+				ast,
+				ast.extra[ast.lhs(expr).to_int() + cnt - 1],
+			)
+		}
+		return
+	}
+
+	if tag != NK_MATCH { return }
+
+	ex := ast.rhs(expr).to_int()
+	arm_count := ast.extra[ex].to_int()
+	for ai in 0..arm_count {
+		report_empty_literal_results(cx, ast, ast.extra[ex + 1 + ai * 2 + 1])
+	}
+}
+
 fn is_diverging_or_rhs(ast Ast, expr UInt32) Bool {
 	t := ast.tag(expr)
 	if t == NK_RETURN or t == NK_BREAK or t == NK_CONTINUE { return true }
@@ -11722,7 +11677,23 @@ fn check_map_lit(
 	return cx.hir.add_node(HK_BLOCK, mty, bex, stmts.length().to_uint32() or 0, span)
 }
 
+// `check_expr` with the type the context expects. Most shapes end in `check_expr`, which
+// records the node; the ones that return early (a call, a lambda, a map literal, an
+// `if`) are recorded here, so the typed lint rules find the node of every expression.
 export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UInt32 {
+	hid := check_expr_expected_inner(cx, ast, node, expected)
+	if (
+		hid != HIR_NONE
+		and node != AST_NONE
+		and not cx.in_interpolation
+		and cx.hir.node_for_ast(ast.span(node).file, node) == HIR_NONE
+	) {
+		cx.hir.record_ast_node(ast.span(node).file, node, hid)
+	}
+	return hid
+}
+
+fn check_expr_expected_inner(var cx Checker, ast Ast, node, expected UInt32) UInt32 {
 	if node == AST_NONE { return check_expr(cx, ast, node) }
 	if ast.tag(node) == NK_CALL {
 		return check_call(cx, ast, node, ast.span(node).clone(), expected)
@@ -12297,7 +12268,7 @@ fn resolve_call_args(
 			}
 
 			if slot >= total {
-				report_extra_argument(cx, ast.span(raw_arg).clone())
+				report_extra_argument(cx, ast, raw_arg)
 				void check_expr(cx, ast, val_ast)
 				continue
 			}
@@ -12373,6 +12344,7 @@ fn resolve_call_args(
 		} else {
 			HIR_NONE
 		}
+		var def_first = HIR_NONE
 
 		if def_h == HIR_NONE {
 			saved_loc := cx.locals.clone()
@@ -12422,6 +12394,7 @@ fn resolve_call_args(
 				}
 			}
 
+			def_first = cx.hir.tags.length().to_uint32() or 0
 			def_h = eval_lazy_default(
 				cx,
 				decl_mod_id,
@@ -12466,6 +12439,7 @@ fn resolve_call_args(
 		}
 
 		if def_h != HIR_NONE {
+			if def_first != HIR_NONE { cx.hir.default_first[def_h] = def_first }
 			out[s] = if not is_struct and not callee_name.is_empty() {
 				cx.wrap_inline_scope(
 					callee_name.clone(),
@@ -12695,7 +12669,7 @@ fn check_call(
 	argc := ast.extra[ex].to_int()
 
 	if name == "print" {
-		if argc != 1 and argc != 2 {
+		if argc == 0 {
 			cx.report(span.clone(), "MS3000", "print expects 1 argument")
 			return cx.hir.add_node(HK_PRINT, TY_VOID, HIR_NONE, 0, span)
 		}
@@ -12729,6 +12703,21 @@ fn check_call(
 				check_expr(cx, ast, arg1_val),
 				TY_STRING,
 				span.clone(),
+			)
+		}
+
+		// Arguments past the optional `end` have no parameter; each is still checked.
+		for k in 2..argc {
+			extra := ast.extra[ex + 1 + k]
+			report_extra_argument(cx, ast, extra)
+			void check_expr(
+				cx,
+				ast,
+				if ast.tag(extra) == NK_NAMED_ARG {
+					ast.rhs(extra)
+				} else {
+					extra
+				}
 			)
 		}
 
@@ -12819,7 +12808,7 @@ fn check_call(
 
 			for k in 1..argc {
 				void check_expr(cx, ast, argument_value(ast, ast.extra[ex + 1 + k]))
-				report_extra_argument(cx, ast.span(ast.extra[ex + 1 + k]).clone())
+				report_extra_argument(cx, ast, ast.extra[ex + 1 + k])
 			}
 
 			if not bytes_argument_ok(cx, aty) {
@@ -12916,7 +12905,15 @@ fn check_call(
 		}
 
 		st := cx.hir.structs[target_sid.to_int()].clone()
+
 		if st.is_iface {
+			// The abstract `Self` of a type-set method: each member's copy of the
+			// method is checked with the member itself, which can be constructed.
+			set_bound := cx.bounded_var_declared_bounds.get(TY_STRUCT_BASE + target_sid)
+			if set_bound != null and cx.type_sets.contains(set_bound[0]) {
+				return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
+			}
+
 			return interface_construction(
 				cx,
 				type_show(cx.hir, TY_STRUCT_BASE + target_sid),

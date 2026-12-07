@@ -55,15 +55,18 @@ foreach(layer compiler tooling lsp cli lint)
 endforeach()
 
 # `cmake --build <dir> --target conform`: the conformance corpus (parse, check, run, test) and the command
-# fixtures, replayed against the ms built here, one `passed/total` line each (cmake/Conform.cmake).
+# fixtures, replayed against the ms built here (the fixtures with ms1, the self-hosted compiler, built into the unpacked distribution archive), one `passed/total` line each (cmake/Conform.cmake).
 # MS_CONFORM_ENFORCE=ON fails the target on any corpus difference; the command fixtures always must pass.
 # `conform-commands` replays only the command fixtures (tests/commands).
 option(MS_CONFORM_ENFORCE "Fail conform when a corpus phase has a difference" OFF)
 function(ms_conform_target name only comment)
   add_custom_target(${name}
-    COMMAND ${CMAKE_COMMAND} "-DMS=$<TARGET_FILE:ms>" "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
-      "-DENFORCE=${MS_CONFORM_ENFORCE}" "-DONLY=${only}" -P "${CMAKE_SOURCE_DIR}/cmake/Conform.cmake"
-    DEPENDS ms
+    COMMAND $<TARGET_FILE:ms> run tools/ms1.ms -- ms1
+    COMMAND ${CMAKE_COMMAND} "-DMS=$<TARGET_FILE:ms>" "-DUNDER_TEST=${CMAKE_SOURCE_DIR}/.artifacts/bootstrap/ms/bin/ms1${CMAKE_EXECUTABLE_SUFFIX}"
+      "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}" "-DENFORCE=${MS_CONFORM_ENFORCE}" "-DONLY=${only}"
+      -P "${CMAKE_SOURCE_DIR}/cmake/Conform.cmake"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    DEPENDS ms dist
     USES_TERMINAL
     COMMENT "${comment}")
 endfunction()
@@ -117,6 +120,15 @@ add_custom_target(selfhost-check
   DEPENDS ms dist
   USES_TERMINAL
   COMMENT "Replaying the conformance corpus with the self-hosted compiler")
+
+# The plain test fixtures run by ms1 from the counting-runtime distribution (`cmake --preset stats`, target `dist`, unpacked into
+# .artifacts/alloc-check) with libc allocation, so a block freed twice aborts instead of corrupting the heap. Main only in CI.
+add_custom_target(alloc-check
+  COMMAND $<TARGET_FILE:ms> run tools/alloc-check.ms
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  DEPENDS ms
+  USES_TERMINAL
+  COMMENT "Sweeping the test fixtures for double frees")
 
 # The self-hosted compiler builds itself: ms1 (built by the C ms) builds ms2 and ms2 builds ms3, and ms2 and ms3 must be byte-identical,
 # once for the LLVM backend (Release) and once for the Cranelift backend (Debug, starting from the Release ms1).

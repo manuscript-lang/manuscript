@@ -1,9 +1,11 @@
 // Structural and CFG verifier for packed SoA MIR.
 import (
+	build_cfg from "./cfg.ms",
 	MIR_NONE,
 	MOP_BLOCK_PARAM,
 	MOP_BRIF,
 	MOP_CALL,
+	MOP_DROP,
 	MOP_JMP,
 	MOP_LOCAL_ADDR,
 	MOP_LOCAL_LOAD,
@@ -42,6 +44,26 @@ export fn verify_mir(module MirModule) List[String] {
 		}
 
 		loc_count := f.local_types.length()
+
+		for b_idx in 0..blk_count {
+			for inst in f.blocks[b_idx].insts {
+				if f.ops[inst.to_int()] != MOP_DROP { continue }
+
+				lid := f.a[inst.to_int()].to_int()
+
+				// An assignment to a `var` parameter drops the value it overwrites.
+				is_var_param := lid < f.param_is_var.length() and f.param_is_var[lid]
+				if (
+					lid < f.owner_locals.length()
+					and not f.owner_locals[lid]
+					and not is_var_param
+				) {
+					errors.append(
+						f"{f.name}: bb{b_idx} drops local {lid}, which is a view or a copy and owns nothing"
+					)
+				}
+			}
+		}
 
 		for b_idx in 0..blk_count {
 			blk := f.blocks[b_idx]
@@ -95,92 +117,6 @@ export fn verify_mir(module MirModule) List[String] {
 	return errors
 }
 
-// The immediate dominator of each block reachable from block 0 (Cooper, Harvey and
-// Kennedy), -1 for an unreachable block; block 0 is its own.
-fn dominators(f MirFunc) List[Int] {
-	n := f.blocks.length()
-	var idom = [-1].repeated(n)
-	var order = List[Int]()
-	var rank = [-1].repeated(n)
-	var state = [0].repeated(n)
-	var stack = [0]
-	state[0] = 1
-
-	// Reverse post-order by depth-first search.
-	var post = List[Int]()
-	var next_succ = [0].repeated(n)
-
-	while not stack.is_empty() {
-		b := stack[stack.length() - 1]
-		succ := term_targets(f, f.blocks[b].term)
-
-		if next_succ[b] < succ.length() {
-			t := succ[next_succ[b]].to_int()
-			next_succ[b] += 1
-
-			if t < n and state[t] == 0 {
-				state[t] = 1
-				stack.append(t)
-			}
-		} else {
-			post.append(b)
-			void stack.pop()
-		}
-	}
-
-	for k in 0..post.length() {
-		b := post[post.length() - 1 - k]
-		rank[b] = k
-		order.append(b)
-	}
-
-	var preds = (0..n).map(_i => List[Int]())
-	for b in order {
-		for t in term_targets(f, f.blocks[b].term) {
-			if t.to_int() < n { preds[t.to_int()].append(b) }
-		}
-	}
-	idom[0] = 0
-
-	var changed = true
-
-	while changed {
-		changed = false
-
-		for b in order {
-			if b == 0 { continue }
-
-			var new_idom = -1
-
-			for p in preds[b] {
-				if idom[p] < 0 { continue }
-
-				if new_idom < 0 {
-					new_idom = p
-					continue
-				}
-
-				var x = p
-				var y = new_idom
-
-				while x != y {
-					while rank[x] > rank[y] { x = idom[x] }
-					while rank[y] > rank[x] { y = idom[y] }
-				}
-
-				new_idom = x
-			}
-
-			if new_idom != idom[b] {
-				idom[b] = new_idom
-				changed = true
-			}
-		}
-	}
-
-	return idom
-}
-
 fn dominates(idom List[Int], a, b Int) Bool {
 	var cur = b
 
@@ -197,7 +133,7 @@ fn dominates(idom List[Int], a, b Int) Bool {
 // is defined where it dominates its uses.
 fn verify_ssa(f MirFunc, var errors List[String]) Void {
 	n := f.blocks.length()
-	idom := dominators(f)
+	idom := build_cfg(f).idom
 	var def_blk = [-1].repeated(f.ops.length())
 	var def_pos = [0].repeated(f.ops.length())
 	if block_param_count(f, 0) > 0 {

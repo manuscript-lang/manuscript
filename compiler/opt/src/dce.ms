@@ -68,7 +68,8 @@ import (
 	block_param_count,
 	edge_args_of,
 	is_scalar_binop,
-	is_scalar_unop from "@mir/mir.ms",
+	is_scalar_unop,
+	kill_inst from "@mir/mir.ms",
 )
 
 export fn is_pure_op(op UInt8) Bool {
@@ -176,8 +177,21 @@ fn simplify_branches_and_thread(var f MirFunc) Void {
 
 		if op == MOP_BRIF {
 			ex := f.b[ti].to_int()
-			t1 := resolve_trampoline(f, f.extra[ex], edge_args_of(f, term, 0))
-			t2 := resolve_trampoline(f, f.extra[ex + 1], edge_args_of(f, term, 1))
+			first := f.extra[ex]
+			second := f.extra[ex + 1]
+			var t1 = resolve_trampoline(f, first, edge_args_of(f, term, 0))
+			var t2 = resolve_trampoline(f, second, edge_args_of(f, term, 1))
+
+			// A branch cannot reach one block twice with different arguments: the
+			// edge that threading changed keeps the block it had.
+			if t1.target == t2.target and t1.args != t2.args {
+				if t1.target != first {
+					t1 = Threaded(first, edge_args_of(f, term, 0))
+				} else {
+					t2 = Threaded(second, edge_args_of(f, term, 1))
+				}
+			}
+
 			f.extra[ex] = t1.target
 			f.extra[ex + 1] = t2.target
 			f.set_edge_args(term, 0, t1.args.clone())
@@ -383,7 +397,7 @@ export fn dead_code_sweep(var f MirFunc) Bool {
 	// Zero eliminated instruction opcodes so backend scans over f.ops
 	// (e.g. MOP_IFACE_BOX vtable discovery) never see ghost instructions.
 	for i in 1..f.ops.length() {
-		if not live[i] { f.ops[i] = 0 }
+		if not live[i] { kill_inst(f, i) }
 	}
 	return merged
 }
