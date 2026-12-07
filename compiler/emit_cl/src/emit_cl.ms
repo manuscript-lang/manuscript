@@ -75,6 +75,7 @@ import (
 	emit_sort_thunk_bodies,
 	emit_term,
 	load_val,
+	release_copies,
 	store_val,
 	unwinding_address,
 	zero_val from "./cl_inst.ms",
@@ -93,6 +94,7 @@ import (
 	dominance_order from "@mir/cfg.ms",
 	MirCguPlan, cgu_sort_cmp_sym from "@mir/cgu.ms",
 	display_fn_name from "@mir/display.ms",
+	read_ends from "@mir/lifetimes.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
 	MIR_TY_ENUM_BASE,
@@ -1518,6 +1520,7 @@ fn emit_cl_func(
 		sret_dst: sret_dst,
 		skip_store: skip_store,
 		ssa_slots: ssa_slots,
+		read_end: read_ends(f),
 	)
 
 	// A block parameter is a Cranelift block parameter, defined before any block runs.
@@ -1538,9 +1541,12 @@ fn emit_cl_func(
 
 		blk := f.blocks[b_idx]
 
-		for id in blk.insts {
+		for at in 0..blk.insts.length() {
+			id := blk.insts[at]
 			idx := id.to_int()
 			if f.ops[idx] == MOP_BLOCK_PARAM { continue }
+
+			release_copies(cx, at)
 
 			if idx < f.spans.length() {
 				sp := f.spans[idx]
@@ -1558,6 +1564,8 @@ fn emit_cl_func(
 
 			emit_inst(module, f, cx, dt, rt, id)
 		}
+
+		release_copies(cx, 2147483647)
 
 		t_idx := blk.term.to_int()
 
