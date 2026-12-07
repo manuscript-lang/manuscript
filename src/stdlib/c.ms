@@ -47,6 +47,13 @@ export extern type ConstPtr[T]
 // freed by Manuscript. A nullable function pointer is `CFn[F]?`.
 export extern type CFn[F]
 
+// Reports whether both function pointers hold the same address.
+fn CFn[F].equals(other CFn[F]) Bool { ... }
+
+// The address as a number, as C's `uintptr_t`. There is no way back: a number
+// never becomes a function pointer.
+fn CFn[F].address() UInt64 { ... }
+
 // Reads the C value or C struct at this address (unaligned). Reading through a
 // dangling pointer is undefined, as in C.
 // ms: effect ffi
