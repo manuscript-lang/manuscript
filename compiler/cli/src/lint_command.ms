@@ -18,6 +18,7 @@ import (
 	display_of from "./fmt_command.ms",
 	JsonDiag, diagnostics_document from "./report_json.ms",
 	Package from "@project/attach.ms",
+	lossy_utf8 from "@syntax/lex_helpers.ms",
 	PrintableDiag,
 	findings_document,
 	offset_to_pos,
@@ -25,6 +26,7 @@ import (
 	render_findings_terminal from "@tooling/diag_fmt.ms",
 	render from "@tooling/json_document.ms",
 	lint_printable from "@tooling/lint.ms",
+	lint_matches from "@tooling/lint_match.ms",
 	lint_project from "@tooling/lint_project.ms",
 )
 
@@ -183,6 +185,49 @@ export fn lint_checked(
 		lines,
 		warnings,
 		fixes,
+	)
+}
+
+// `--syntax`: the rules that need a parse and nothing else, over each file as given and
+// the code fences of each Markdown one. Code that does not parse is skipped; the check
+// owns it.
+export fn lint_syntax(targets List[String], json, deny_warnings Bool) LintRun {
+	var diags = List[PrintableDiag]()
+	var sources = Map[String, String]()
+	var unread = ""
+
+	for target in targets {
+		read := read_file(target).wait()
+
+		if read.is_error() {
+			unread += f"{target}:1:1: resolution: cannot read the file\n"
+			continue
+		}
+
+		source := lossy_utf8(read.get())
+		sources.add(target.clone(), source.clone())
+		for finding in lint_matches(target, source) {
+			diags.append(lint_printable(target, finding.clone()))
+		}
+	}
+
+	warnings := diags.filter(d => d.warning).length()
+	errors := diags.length() - warnings
+	code := if errors > 0 or not unread.is_empty() or (deny_warnings and warnings > 0) {
+		1
+	} else {
+		0
+	}
+	return LintRun(
+		code,
+		if json {
+			unread.clone()
+		} else {
+			unread + render_findings_terminal("", diags, sources, deny_warnings)
+		},
+		render(findings_document(diags, sources)),
+		[],
+		warnings,
 	)
 }
 

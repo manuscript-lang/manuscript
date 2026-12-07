@@ -214,6 +214,9 @@ export type Checker {
 	bound_self_local Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	result_index Map[String, UInt32] = Map[String, UInt32]()
 	inferring_ret Bool = false
+	// Inside the expression of an f-text interpolation, whose nodes number within their
+	// own tree, so they cannot be recorded by the module tree's node ids.
+	in_interpolation Bool = false
 	// Inside a lambda body: its result is not the enclosing function's.
 	in_lambda Bool = false
 	// Whether the lambda currently being checked escapes its call/statement (e.g.
