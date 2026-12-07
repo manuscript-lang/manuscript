@@ -1127,6 +1127,9 @@ fn emit_index_check(
 		)
 
 		if fall_done {
+			// The unwinding test that follows reads the byte here, where a fault was
+			// posted, and is the constant false where the index was in range.
+			lines.append(f"  %ut{id} = load i8, ptr %ubp")
 			lines.append(f"  br label %done{id}")
 		} else {
 			lines.append(leave_text(ctx, module, f))
@@ -1241,6 +1244,7 @@ fn emit_list_op(
 			lines.append(
 				f"  %v{id} = phi {ety} [ zeroinitializer, %trap{id} ], [ %lv{id}, %ok{id} ]"
 			)
+			lines.append(f"  %uw{id} = phi i8 [ %ut{id}, %trap{id} ], [ 0, %ok{id} ]")
 		} else {
 			lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
 		}
@@ -1288,6 +1292,7 @@ fn emit_list_op(
 					f"  %v{id} = phi {ety} [ zeroinitializer, %trap{id} ], [ %ov{id}, %ok{id} ]"
 				)
 			}
+			lines.append(f"  %uw{id} = phi i8 [ %ut{id}, %trap{id} ], [ 0, %ok{id} ]")
 		} else {
 			if ty != MIR_TY_VOID {
 				lines.append(f"  %v{id} = load {ety}, ptr %ep{id}")
@@ -4480,7 +4485,26 @@ fn emit_func_with_dbg(
 				and f.ops[blk.insts[ii + 1].to_int()] == MOP_UNWINDING
 			)
 			before := lines.length()
-			emit_inst(ctx, module, f, str_idx, id, lines, next_is_unwind)
+			after_checked_access := (
+				ii > 0
+				and module.uses_runtime
+				and f.ops[id.to_int()] == MOP_UNWINDING
+				and (
+					f.ops[
+						blk.insts[ii - 1].to_int()
+					] == MOP_LIST_GET
+					or f.ops[
+						blk.insts[ii - 1].to_int()
+					] == MOP_LIST_SET
+				)
+			)
+
+			if after_checked_access {
+				// The access already read the byte on its fault path only.
+				lines.append(f"  %v{id} = icmp ne i8 %uw{blk.insts[ii - 1]}, 0")
+			} else {
+				emit_inst(ctx, module, f, str_idx, id, lines, next_is_unwind)
+			}
 
 			if sp_id != 0 {
 				var any_call = false

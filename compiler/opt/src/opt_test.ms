@@ -617,3 +617,28 @@ test "range analysis sees the code a call brings in when the call is inlined" {
 	// `x + 1` is checked on its own, and proven once `i` is the bounded loop counter.
 	expect_false(has_op(opt.funcs[find_func(opt, "bump_all")], MOP_ADD_CHK))?
 }
+
+test "range analysis keeps a loop condition's bound in the blocks after a faulting access" {
+	src := """
+		export fn pairs(xs List[Int]) Int {
+			n := xs.length()
+			var t = 0
+			var i = 0
+			while i < n {
+				var j = i + 1
+				while j < n {
+					t = xs[j]
+					j += 1
+				}
+				i += 1
+			}
+			return t
+		}
+	"""
+	mir := lower_hir(check_ast(parse(0, src)))
+	opt := optimize_mir(mir)?
+	expect_equal(verify_mir(opt).length(), 0)?
+
+	// `j < n` bounds `j` below the largest Int, so `j += 1` after the access cannot overflow.
+	expect_false(has_op(opt.funcs[find_func(opt, "pairs")], MOP_ADD_CHK))?
+}
