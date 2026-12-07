@@ -7069,7 +7069,7 @@ fn emit_common_cgu_ir(
 			}
 		}
 
-		var opt_keys = opt_descs.keys()
+		var opt_keys = opt_descs.keys().clone()
 		opt_keys.sort((a, b) => a.to_int() - b.to_int())
 		for ot in opt_keys {
 			register_td_candidate(module, plan, ot, sym_to_ty, visited)

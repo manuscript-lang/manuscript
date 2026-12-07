@@ -6287,13 +6287,18 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 
 		if ty == TY_VOID {
 			self.drop_temps(hir, cond_mark, span.clone())
-			self.emit_drops_for(
-				hir,
-				hir.lhs(node),
-				false,
-				span.clone(),
-				run_closes: true,
-			)
+
+			// The sites keyed to a `?` are the scope ends of its error path, emitted
+			// there; the condition's value continuing must not drop them too.
+			if hir.tag(hir.lhs(node)) != HK_TRY {
+				self.emit_drops_for(
+					hir,
+					hir.lhs(node),
+					false,
+					span.clone(),
+					run_closes: true,
+				)
+			}
 		}
 
 		ex := hir.rhs(node).to_int()
