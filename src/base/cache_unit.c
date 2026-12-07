@@ -235,6 +235,106 @@ static void test_resolve_root_override(MsSpan tmp) {
   ms_strbuild_free(&override_dir);
 }
 
+static int64_t get_mtime_sec(MsSpan path) {
+  char *cstr = ms_alloc(path.len + 1);
+  for (size_t i = 0; i < path.len; i++) cstr[i] = (char)path.ptr[i];
+  cstr[path.len] = '\0';
+  uv_fs_t req;
+  const int rc = uv_fs_stat(NULL, &req, cstr, NULL);
+  const int64_t sec = rc == 0 ? (int64_t)req.statbuf.st_mtim.tv_sec : 0;
+  uv_fs_req_cleanup(&req);
+  ms_free(cstr);
+  return sec;
+}
+
+static void test_link_bucket_and_lru_prune(MsSpan tmp) {
+  MsStrBuild root = ms_strbuild_new();
+  ms_path_append_joined(&root, tmp, ms_span_of_text("link-cache"));
+  MsCache cache;
+  ms_cache_open(&cache, ms_strbuild_span(&root), ms_span_of_text("0123456789abcdef"), MS_CACHE_ON, 100);
+
+  uint8_t k1[MS_CACHE_KEY_LEN], k2[MS_CACHE_KEY_LEN], k3[MS_CACHE_KEY_LEN];
+  ms_cache_key_hex(ms_span_of_text("link-1"), k1);
+  ms_cache_key_hex(ms_span_of_text("link-2"), k2);
+  ms_cache_key_hex(ms_span_of_text("link-3"), k3);
+
+  const MsSpan blob = ms_span_of_text("mslink-v1\n0123456789abcdef0123456789abcdef\n1234567"); /* 50 bytes */
+  MsStrBuild got = ms_strbuild_new();
+  check(!ms_cache_link_lookup(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &got), "link miss before store");
+  check(ms_cache_link_store(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), blob), "link store k1");
+  check(ms_cache_link_lookup(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &got), "link hit after store");
+  check(ms_span_equal(ms_strbuild_span(&got), blob), "link bytes roundtrip");
+  ms_strbuild_free(&got);
+
+  /* VERIFY mode refuses cached link lookups and verifies byte equality. */
+  MsCache verify_cache;
+  ms_cache_open(&verify_cache, ms_strbuild_span(&root), ms_span_of_text("0123456789abcdef"), MS_CACHE_VERIFY, 100);
+  MsStrBuild vgot = ms_strbuild_new();
+  check(!ms_cache_link_lookup(&verify_cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &vgot),
+        "link lookup disabled in VERIFY mode");
+  ms_strbuild_free(&vgot);
+  MsStrBuild why = ms_strbuild_new();
+  check(ms_cache_link_verify_bytes(&verify_cache, ms_span_of(k1, MS_CACHE_KEY_LEN), blob, &why), "link verify match");
+  check(!ms_cache_link_verify_bytes(&verify_cache, ms_span_of(k1, MS_CACHE_KEY_LEN), ms_span_of_text("other"), &why),
+        "link verify mismatch");
+  check(ms_strbuild_length(&why) > 0, "link verify mismatch explains why");
+  ms_strbuild_free(&why);
+  ms_cache_close(&verify_cache);
+
+  /* LRU prune sweeps link/ bucket down to 80% while preserving kept keys. */
+  check(ms_cache_link_store(&cache, ms_span_of(k2, MS_CACHE_KEY_LEN), blob), "link store k2");
+  check(ms_cache_link_store(&cache, ms_span_of(k3, MS_CACHE_KEY_LEN), blob), "link store k3");
+  MsStrBuild p1 = ms_strbuild_new(), p2 = ms_strbuild_new(), p3 = ms_strbuild_new();
+  ms_cache_link_path(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &p1);
+  ms_cache_link_path(&cache, ms_span_of(k2, MS_CACHE_KEY_LEN), &p2);
+  ms_cache_link_path(&cache, ms_span_of(k3, MS_CACHE_KEY_LEN), &p3);
+  set_mtime(ms_strbuild_span(&p1), 1700000100.0);
+  set_mtime(ms_strbuild_span(&p2), 1700000200.0);
+  set_mtime(ms_strbuild_span(&p3), 1700000050.0);
+  const MsSpan keep[] = {ms_span_of(k3, MS_CACHE_KEY_LEN)};
+  ms_cache_prune(&cache, keep, 1);
+  check(!ms_file_is_regular(ms_strbuild_span(&p1)), "link oldest unkept evicted");
+  check(!ms_file_is_regular(ms_strbuild_span(&p2)), "link second unkept evicted");
+  check(ms_file_is_regular(ms_strbuild_span(&p3)), "link kept survives");
+  ms_strbuild_free(&p1);
+  ms_strbuild_free(&p2);
+  ms_strbuild_free(&p3);
+  ms_cache_close(&cache);
+  ms_strbuild_free(&root);
+}
+
+static void test_touch_throttling(MsSpan tmp) {
+  MsStrBuild root = ms_strbuild_new();
+  ms_path_append_joined(&root, tmp, ms_span_of_text("touch-throttle"));
+  MsCache cache;
+  ms_cache_open(&cache, ms_strbuild_span(&root), ms_span_of_text("0123456789abcdef"), MS_CACHE_ON, 1024 * 1024);
+  uint8_t key[MS_CACHE_KEY_LEN];
+  ms_cache_key_hex(ms_span_of_text("throttle-1"), key);
+  const MsSpan key_span = ms_span_of(key, MS_CACHE_KEY_LEN);
+  MsStrBuild stored = ms_strbuild_new();
+  check(ms_cache_store(&cache, key_span, ms_span_of_text("OBJBYTES"), &stored), "store for throttle");
+
+  uv_timespec64_t now;
+  check(uv_clock_gettime(UV_CLOCK_REALTIME, &now) == 0, "clock gettime");
+  const int64_t recent = now.tv_sec - 10;
+  set_mtime(ms_strbuild_span(&stored), (double)recent);
+  MsStrBuild out = ms_strbuild_new();
+  check(ms_cache_lookup(&cache, key_span, &out), "lookup recent hit");
+  check(get_mtime_sec(ms_strbuild_span(&stored)) == recent, "recent mtime not touched within 60s");
+  ms_strbuild_free(&out);
+
+  const int64_t stale = now.tv_sec - 120;
+  set_mtime(ms_strbuild_span(&stored), (double)stale);
+  MsStrBuild out2 = ms_strbuild_new();
+  check(ms_cache_lookup(&cache, key_span, &out2), "lookup stale hit");
+  check(get_mtime_sec(ms_strbuild_span(&stored)) >= now.tv_sec - 2, "stale mtime refreshed after 60s");
+  ms_strbuild_free(&out2);
+
+  ms_strbuild_free(&stored);
+  ms_cache_close(&cache);
+  ms_strbuild_free(&root);
+}
+
 int main(void) {
   MsString base = ms_temp_dir();
   MsString tmp = ms_string_empty();
@@ -245,6 +345,8 @@ int main(void) {
   test_store_lookup_verify_corrupt(ms_string_span(&tmp));
   test_generation_and_lru_prune(ms_string_span(&tmp));
   test_mod_bucket_and_lru_prune(ms_string_span(&tmp));
+  test_link_bucket_and_lru_prune(ms_string_span(&tmp));
+  test_touch_throttling(ms_string_span(&tmp));
   test_resolve_root_override(ms_string_span(&tmp));
 
   ms_path_remove_tree(ms_string_span(&tmp));

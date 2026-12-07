@@ -85,11 +85,11 @@ if(NOT EXISTS "${WORK}/.ms-cache")
 endif()
 
 run_checked("debug warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg2${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: [2-9][0-9]* hit, 0 miss")
-  message(FATAL_ERROR "expected multi-CGU warm Debug hit, got stderr:\n${LAST_ERR}")
+if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+  message(FATAL_ERROR "expected warm Debug link cache hit, got stderr:\n${LAST_ERR}")
 endif()
-if(NOT LAST_ERR MATCHES "mod cache: 4 hit, 0 miss")
-  message(FATAL_ERROR "expected warm mod cache (4 hit, 0 miss), got stderr:\n${LAST_ERR}")
+if(LAST_ERR MATCHES "ms build:   check" OR LAST_ERR MATCHES "ms build: codegen")
+  message(FATAL_ERROR "warm Debug link cache hit should skip check and codegen, got stderr:\n${LAST_ERR}")
 endif()
 
 run_checked("debug run" "${WORK}/dbg2${exe_suffix}")
@@ -98,8 +98,34 @@ if(NOT LAST_OUT MATCHES "55,37,56")
 endif()
 check_fault_trace("debug fault trace" "${WORK}/dbg2${exe_suffix}")
 
-# Edit only b.ms (new long string literal + return value): unaffected CGUs (a.ms, c.ms, main.ms, tables_set) must hit,
-# AND early cutoff must keep a.ms, c.ms, and main.ms hitting `.msmod` (3 hit, 1 miss)!
+# ms run also hits the warm .mslink cache.
+run_checked("debug ms run warm" "${MS_C}" run "${WORK}/ms.toml" --build-type Debug)
+if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+  message(FATAL_ERROR "expected ms run warm link cache hit, got stderr:\n${LAST_ERR}")
+endif()
+if(NOT LAST_OUT MATCHES "55,37,56")
+  message(FATAL_ERROR "warm ms run printed '${LAST_OUT}', expected '55,37,56'")
+endif()
+
+# Corrupt .mslink falls back cleanly to warm .msmod + .o hits and heals .mslink.
+file(GLOB_RECURSE link_files "${WORK}/.ms-cache/*.mslink")
+if(NOT link_files)
+  message(FATAL_ERROR "expected .mslink files under ${WORK}/.ms-cache")
+endif()
+foreach(lf IN LISTS link_files)
+  file(WRITE "${lf}" "CORRUPT_MSLINK_BYTES")
+endforeach()
+run_checked("corrupt mslink recovery" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg2b${exe_suffix}")
+if(NOT LAST_ERR MATCHES "cache: [2-9][0-9]* hit, 0 miss" OR NOT LAST_ERR MATCHES "mod cache: 4 hit, 0 miss")
+  message(FATAL_ERROR "expected corrupt .mslink to fall back to warm .msmod + .o hits, got stderr:\n${LAST_ERR}")
+endif()
+run_checked("healed mslink warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg2c${exe_suffix}")
+if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+  message(FATAL_ERROR "expected healed .mslink to hit, got stderr:\n${LAST_ERR}")
+endif()
+
+# Edit only b.ms (new long string literal + return value): misses .mslink, unaffected CGUs (a.ms, c.ms, main.ms,
+# tables_set) must hit, AND early cutoff must keep a.ms, c.ms, and main.ms hitting `.msmod` (3 hit, 1 miss)!
 file(WRITE "${WORK}/src/b.ms"
   "export fn extra_b(k Int) String {\n  if k <= 0 { return \"edited long string literal in b.ms shifting data ids\" }\n  return extra_b(k - 1)\n}\n\n"
   "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 8 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
@@ -119,7 +145,7 @@ endif()
 set(ENV{MS_CACHE} "verify")
 run_checked("debug verify" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg4${exe_suffix}")
 
-# 2. Release (LLVM per-file CGUs with MS_UNITS=2): cold miss -> warm hit -> 1-file edit hits unaffected CGUs -> verify -> fault trace.
+# 2. Release (LLVM per-file CGUs with MS_UNITS=2): cold miss -> warm .mslink hit -> deleted .o fallback -> 1-file edit -> verify.
 set(ENV{MS_CACHE} "on")
 set(ENV{MS_UNITS} "2")
 run_checked("release cold" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel1${exe_suffix}")
@@ -128,14 +154,32 @@ if(NOT LAST_ERR MATCHES "cache: 0 hit, [2-9][0-9]* miss")
 endif()
 
 run_checked("release warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel2${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: [2-9][0-9]* hit, 0 miss")
-  message(FATAL_ERROR "expected multi-CGU warm Release hit, got stderr:\n${LAST_ERR}")
+if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+  message(FATAL_ERROR "expected warm Release link cache hit, got stderr:\n${LAST_ERR}")
 endif()
 run_checked("release run" "${WORK}/rel2${exe_suffix}")
 if(NOT LAST_OUT MATCHES "55,38,56")
   message(FATAL_ERROR "warm Release binary printed '${LAST_OUT}', expected '55,38,56'")
 endif()
 check_fault_trace("release fault trace" "${WORK}/rel2${exe_suffix}")
+
+# Deleting one cached .o referenced by .mslink forces .mslink to fall back and recompile only that object.
+file(GLOB_RECURSE all_links "${WORK}/.ms-cache/*.mslink")
+foreach(lf IN LISTS all_links)
+  file(READ "${lf}" ldata)
+  string(REGEX MATCH "[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]" first_key "${ldata}")
+  file(GLOB_RECURSE matching_objs "${WORK}/.ms-cache/*/${first_key}.o")
+  foreach(mo IN LISTS matching_objs)
+    file(REMOVE "${mo}")
+  endforeach()
+endforeach()
+run_checked("release missing obj fallback" "${MS_C}" build "${WORK}/ms.toml" --build-type Release -o "${WORK}/rel2b${exe_suffix}")
+if(LAST_ERR MATCHES "link cache: hit")
+  message(FATAL_ERROR "expected .mslink miss after removing a referenced .o, got stderr:\n${LAST_ERR}")
+endif()
+if(NOT LAST_ERR MATCHES "cache: [2-9][0-9]* hit, 1 miss")
+  message(FATAL_ERROR "expected only 1 object miss after deleting one .o, got stderr:\n${LAST_ERR}")
+endif()
 
 file(WRITE "${WORK}/src/b.ms"
   "export fn extra_b(k Int) String {\n  if k <= 0 { return \"second edited long string literal in b.ms for release check\" }\n  return extra_b(k - 1)\n}\n\n"
@@ -254,8 +298,8 @@ if(NOT EXISTS "${WORK}/shared-ci-cache")
   message(FATAL_ERROR "expected MANUSCRIPT_CACHE_DIR ${WORK}/shared-ci-cache to be populated")
 endif()
 run_checked("override warm" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/ov2${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: [2-9][0-9]* hit, 0 miss" OR NOT LAST_ERR MATCHES "mod cache: 4 hit, 0 miss")
-  message(FATAL_ERROR "expected warm hits under MANUSCRIPT_CACHE_DIR, got stderr:\n${LAST_ERR}")
+if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+  message(FATAL_ERROR "expected warm link cache hit under MANUSCRIPT_CACHE_DIR, got stderr:\n${LAST_ERR}")
 endif()
 run_checked("override clean" "${MS_C}" clean "${WORK}/ms.toml")
 if(EXISTS "${WORK}/shared-ci-cache")

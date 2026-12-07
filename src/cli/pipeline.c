@@ -10,6 +10,7 @@
 #include "base/alloc.h"
 #include "base/cache.h"
 #include "base/clock.h"
+#include "base/dir.h"
 #include "base/env.h"
 #include "base/file.h"
 #include "base/path.h"
@@ -230,7 +231,7 @@ typedef uint8_t CacheKeyBytes[MS_CACHE_KEY_LEN];
 
 static bool verify_and_store_object(MsCache *cache, const uint8_t key[MS_CACHE_KEY_LEN], MsSpan obj_path,
                                     MsStrBuild *out_object, CacheKeyBytes *keep_keys, uint32_t *keep_count,
-                                    bool *any_stored, MsSpan *error) {
+                                    uint32_t *cached_objects, bool *any_stored, MsSpan *error) {
   const MsSpan key_span = ms_span_of(key, MS_CACHE_KEY_LEN);
   MsBytes fresh = {0};
   if (!ms_file_read(obj_path, &fresh)) {
@@ -254,6 +255,7 @@ static bool verify_and_store_object(MsCache *cache, const uint8_t key[MS_CACHE_K
       ms_strbuild_clear(out_object);
       ms_strbuild_append(out_object, ms_strbuild_span(&stored_path));
       __builtin_memcpy(keep_keys[(*keep_count)++], key, MS_CACHE_KEY_LEN);
+      (*cached_objects)++;
       *any_stored = true;
     }
     ms_strbuild_free(&stored_path);
@@ -264,8 +266,9 @@ static bool verify_and_store_object(MsCache *cache, const uint8_t key[MS_CACHE_K
 
 /* Compiles every missed LLVM CGU (and `tables_set.o` when `program->plan.multi`) into `objects[0..nobjects-1]`. */
 static bool make_objects(const MsLinkRequest *request, const BackendProgram *program, MsSpan llvm, MsCache *cache,
-                         MsString *scratch, MsStrBuild *objects, CacheKeyBytes *keep_keys, uint32_t *keep_count,
-                         uint32_t *hits, uint32_t *misses, bool *any_stored, MsSpan *error) {
+                         MsString *scratch, MsStrBuild *objects, CacheKeyBytes *ordered_keys,
+                         CacheKeyBytes *keep_keys, uint32_t *keep_count, uint32_t *cached_objects, uint32_t *hits,
+                         uint32_t *misses, bool *any_stored, MsSpan *error) {
   const bool debug = request->build_type == MS_BUILD_DEBUG;
   const bool use_cache = cache != NULL && cache->mode != MS_CACHE_OFF;
   const MsSpan triple = emit_host_triple();
@@ -284,6 +287,9 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
     const MsSpan ir_span = ms_strbuild_span(&program->units[u].ir);
     if (use_cache) {
       ms_cli_llvm_cgu_key(ms_string_span(&cache->compiler_id), llvm, triple, &opts, cgu, ir_span, unit_keys[u]);
+      if (ordered_keys != NULL) {
+        __builtin_memcpy(ordered_keys[u], unit_keys[u], MS_CACHE_KEY_LEN);
+      }
       if (cache->mode == MS_CACHE_ON) {
         MsStrBuild cached_path = ms_strbuild_new();
         if (ms_cache_lookup(cache, ms_span_of(unit_keys[u], MS_CACHE_KEY_LEN), &cached_path)) {
@@ -291,6 +297,7 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
           ms_strbuild_append(&objects[u], ms_strbuild_span(&cached_path));
           ms_strbuild_free(&cached_path);
           __builtin_memcpy(keep_keys[(*keep_count)++], unit_keys[u], MS_CACHE_KEY_LEN);
+          (*cached_objects)++;
           (*hits)++;
           continue;
         }
@@ -321,6 +328,9 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
     if (use_cache) {
       ms_cli_tables_set_key(ms_string_span(&cache->compiler_id), llvm, triple, "llvm", table_symbols, ncgus,
                             unit_keys[ncgus]);
+      if (ordered_keys != NULL) {
+        __builtin_memcpy(ordered_keys[ncgus], unit_keys[ncgus], MS_CACHE_KEY_LEN);
+      }
       if (cache->mode == MS_CACHE_ON) {
         MsStrBuild cached_path = ms_strbuild_new();
         if (ms_cache_lookup(cache, ms_span_of(unit_keys[ncgus], MS_CACHE_KEY_LEN), &cached_path)) {
@@ -328,6 +338,7 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
           ms_strbuild_append(&objects[ncgus], ms_strbuild_span(&cached_path));
           ms_strbuild_free(&cached_path);
           __builtin_memcpy(keep_keys[(*keep_count)++], unit_keys[ncgus], MS_CACHE_KEY_LEN);
+          (*cached_objects)++;
           (*hits)++;
           hit = true;
         } else {
@@ -388,12 +399,12 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
 
   for (uint32_t j = 0; ok && use_cache && j < miss_count; j++) {
     const uint32_t u = jobs[j].unit_index;
-    ok = verify_and_store_object(cache, unit_keys[u], jobs[j].object, &objects[u], keep_keys, keep_count, any_stored,
-                                 error);
+    ok = verify_and_store_object(cache, unit_keys[u], jobs[j].object, &objects[u], keep_keys, keep_count,
+                                 cached_objects, any_stored, error);
   }
   if (ok && use_cache && tables_set_missed) {
     ok = verify_and_store_object(cache, unit_keys[ncgus], ms_strbuild_span(&objects[ncgus]), &objects[ncgus],
-                                 keep_keys, keep_count, any_stored, error);
+                                 keep_keys, keep_count, cached_objects, any_stored, error);
   }
 
   for (uint32_t j = 0; j < miss_count; j++) {
@@ -445,21 +456,234 @@ BackendOptions ms_pipeline_backend_options(const MsLinkRequest *request) {
                           .cranelift = request->build_type == MS_BUILD_DEBUG ? cranelift_library() : ms_span_of(NULL, 0)};
 }
 
-static void open_pipeline_cache(const MsLinkRequest *request, MsCache *cache) {
-  const MsCacheMode mode = ms_cache_mode_from_env();
+typedef struct LinkTools {
+  MsStrBuild root;
+  MsStrBuild lld_installed;
+  MsStrBuild files_installed;
+  MsStrBuild runtime_installed;
+  MsStrBuild llvm_installed;
+  MsString lld_storage;
+  MsString files_storage;
+  MsString runtime_storage;
+  MsString llvm_storage;
+  MsSpan llvm;
+  MsSpan lld;
+  MsSpan files;
+  MsSpan runtime;
+} LinkTools;
+
+static void resolve_link_tools(bool static_libc, LinkTools *t) {
+  *t = (LinkTools){
+      .root = ms_strbuild_new(),
+      .lld_installed = ms_strbuild_new(),
+      .files_installed = ms_strbuild_new(),
+      .runtime_installed = ms_strbuild_new(),
+      .llvm_installed = ms_strbuild_new(),
+      .lld_storage = ms_string_empty(),
+      .files_storage = ms_string_empty(),
+      .runtime_storage = ms_string_empty(),
+      .llvm_storage = ms_string_empty(),
+  };
+  /* Installed beside its files, ms uses those; a build tree keeps the paths it was built with and PATH. */
+  const bool installed = ms_install_root(&t->root);
+  const MsSpan root_span = ms_strbuild_span(&t->root);
+  MsSpan lld_fallback = ms_span_of_text("lld");
+  MsSpan files_fallback = ms_span_of_text(MS_BUILD_FILES);
+  MsSpan runtime_fallback = ms_span_of_text(static_libc ? MS_BUILD_RUNTIME_STATIC : MS_BUILD_RUNTIME);
+  if (installed) {
+    ms_install_tool(root_span, "lld", &t->lld_installed);
+    ms_path_append_joined(&t->files_installed, root_span, ms_span_of_text("files"));
+    (void)ms_install_runtime(root_span, static_libc, &t->runtime_installed);
+    lld_fallback = ms_strbuild_span(&t->lld_installed);
+    files_fallback = ms_strbuild_span(&t->files_installed);
+    runtime_fallback = ms_strbuild_span(&t->runtime_installed);
+    ms_install_llvm(root_span, &t->llvm_installed);
+  } else {
+    ms_strbuild_append_text(&t->llvm_installed, MS_BUILD_LLVM); /* a build tree: the library `make build` fetched */
+  }
+  t->llvm = choose_llvm(ms_strbuild_span(&t->llvm_installed), &t->llvm_storage);
+  t->lld = setting("MS_LLD", lld_fallback, &t->lld_storage);
+  t->files = setting("MS_FILES", files_fallback, &t->files_storage);
+  t->runtime = setting("MS_RUNTIME", runtime_fallback, &t->runtime_storage);
+}
+
+static void free_link_tools(LinkTools *t) {
+  ms_string_release(&t->runtime_storage);
+  ms_string_release(&t->files_storage);
+  ms_string_release(&t->lld_storage);
+  ms_string_release(&t->llvm_storage);
+  ms_strbuild_free(&t->root);
+  ms_strbuild_free(&t->runtime_installed);
+  ms_strbuild_free(&t->files_installed);
+  ms_strbuild_free(&t->lld_installed);
+  ms_strbuild_free(&t->llvm_installed);
+}
+
+static void open_cache_for_path(MsSpan entry_file, MsCacheMode mode, MsCache *cache) {
   if (mode == MS_CACHE_OFF) {
     *cache = (MsCache){.mode = MS_CACHE_OFF};
     return;
-  }
-  MsSpan entry_file = request->source_path;
-  if (entry_file.len == 0 && request->program != NULL && request->entry < request->program->modules.len) {
-    entry_file = ms_names_span(request->program->names, request->program->modules.ptr[request->entry].file);
   }
   MsStrBuild cache_root = ms_strbuild_new();
   ms_cli_cache_root(entry_file, &cache_root);
   const MsSpan compiler_id = ms_cache_compiler_id(ms_span_of_text(MS_VERSION));
   ms_cache_open(cache, ms_strbuild_span(&cache_root), compiler_id, mode, ms_cache_max_bytes_from_env());
   ms_strbuild_free(&cache_root);
+}
+
+static void open_pipeline_cache(const MsLinkRequest *request, MsCache *cache) {
+  MsSpan entry_file = request->source_path;
+  if (entry_file.len == 0 && request->program != NULL && request->entry < request->program->modules.len) {
+    entry_file = ms_names_span(request->program->names, request->program->modules.ptr[request->entry].file);
+  }
+  open_cache_for_path(entry_file, ms_cache_mode_from_env(), cache);
+}
+
+static void compute_link_key(const MsGraph *graph, MsSpan compiler_id, MsSpan llvm, MsBuildType build_type, bool tests,
+                             bool bench, bool count_ops, uint8_t out_key[MS_CACHE_KEY_LEN]) {
+  const bool debug = build_type == MS_BUILD_DEBUG;
+  BackendOptions limits = {0};
+  unit_limits(&limits);
+  const MsLinkKeyOptions opts = {
+      .graph = graph,
+      .compiler_id = compiler_id,
+      .backend_path = debug ? cranelift_library() : llvm,
+      .triple = emit_host_triple(),
+      .build_type = (uint32_t)build_type,
+      .is_cranelift = debug,
+      .tests = tests,
+      .bench = bench,
+      .count_ops = count_ops || ops_from_environment(),
+      .wide_leaves = wide_leaves(debug),
+      .wide_hide = debug,
+      .poison_slots = poison_from_environment(),
+      .units = limits.units,
+      .unit_bytes = limits.unit_bytes,
+  };
+  ms_cli_link_manifest_key(&opts, out_key);
+}
+
+static void append_runtime_and_extra(MsSpan runtime, const MsGraph *graph, const MsSpan *extra, size_t extra_count,
+                                     MsSpanList *inputs) {
+  size_t start = 0;
+  for (size_t at = 0; at <= runtime.len; at++) {
+    if (at == runtime.len || runtime.ptr[at] == LIST_SEPARATOR) {
+      if (at > start) {
+        ms_span_list_push(inputs, ms_span_of(runtime.ptr + start, at - start));
+      }
+      start = at + 1;
+    }
+  }
+  for (size_t index = 0; graph != NULL && index < graph->link_count; index++) {
+    ms_span_list_push(inputs, graph->link_files[index]);
+  }
+  for (size_t index = 0; index < extra_count; index++) {
+    ms_span_list_push(inputs, extra[index]);
+  }
+}
+
+static bool copy_probe_enabled(void) {
+  MsString value = ms_string_empty();
+  const bool on = ms_env_get("MS_COPY_PROBE", &value) && ms_string_span(&value).len != 0;
+  ms_string_release(&value);
+  return on;
+}
+
+bool ms_pipeline_try_link_cached(const MsLinkCacheRequest *request, MsSpan *error) {
+  *error = (MsSpan){0};
+  if (request->graph == NULL || copy_probe_enabled()) return false;
+  const MsCacheMode mode = ms_cache_mode_from_env();
+  if (mode != MS_CACHE_ON) return false;
+
+  const bool report = ms_build_times_enabled();
+  int64_t mark = ms_clock_ns();
+  MsCache cache = {0};
+  const MsSpan source = request->source_path.len > 0
+                            ? request->source_path
+                            : ms_pipeline_source_path(request->graph, ms_pipeline_graph_entry_index(request->graph));
+  open_cache_for_path(source, mode, &cache);
+  if (cache.mode != MS_CACHE_ON) {
+    ms_cache_close(&cache);
+    return false;
+  }
+
+  LinkTools tools;
+  resolve_link_tools(request->static_libc, &tools);
+
+  uint8_t link_key[MS_CACHE_KEY_LEN];
+  compute_link_key(request->graph, ms_string_span(&cache.compiler_id), tools.llvm, request->build_type,
+                   request->tests, request->bench, request->count_ops, link_key);
+
+  MsStrBuild manifest = ms_strbuild_new();
+  bool hit = ms_cache_link_lookup(&cache, ms_span_of(link_key, MS_CACHE_KEY_LEN), &manifest);
+  CacheKeyBytes *obj_keys = NULL;
+  uint32_t nobjects = 0;
+  if (hit) {
+    hit = ms_cli_decode_link_manifest(ms_strbuild_span(&manifest), &obj_keys, &nobjects);
+  }
+  ms_strbuild_free(&manifest);
+
+  MsStrBuild *objects = hit ? ms_alloc((size_t)nobjects * sizeof *objects) : NULL;
+  for (uint32_t u = 0; hit && u < nobjects; u++) {
+    objects[u] = ms_strbuild_new();
+    if (!ms_cache_lookup(&cache, ms_span_of(obj_keys[u], MS_CACHE_KEY_LEN), &objects[u])) {
+      for (uint32_t k = 0; k <= u; k++) {
+        ms_strbuild_free(&objects[k]);
+      }
+      ms_free(objects);
+      objects = NULL;
+      hit = false;
+      break;
+    }
+  }
+  ms_free(obj_keys);
+
+  if (!hit) {
+    free_link_tools(&tools);
+    ms_cache_close(&cache);
+    return false;
+  }
+
+  if (report) {
+    (void)fprintf(stderr, "link cache: hit (%u objs)\n", nobjects);
+  }
+  ms_build_time_step(report, "  link-cache", &mark);
+
+  bool ok = true;
+  const MsSpan out_parent = ms_path_parent(request->output);
+  if (out_parent.len > 0 && !ms_dir_make_all(out_parent)) {
+    MsStrBuild detail = ms_strbuild_new();
+    ms_strbuild_append(&detail, out_parent);
+    ms_strbuild_append_text(&detail, "; check that its parent is writable");
+    ok = fail(error, "cannot create the output directory ", ms_strbuild_span(&detail));
+    ms_strbuild_free(&detail);
+  }
+  if (ok) {
+    MsSpanList inputs = {0};
+    for (uint32_t u = 1; u < nobjects; u++) {
+      ms_span_list_push(&inputs, ms_strbuild_span(&objects[u]));
+    }
+    append_runtime_and_extra(tools.runtime, request->graph, request->link, request->link_count, &inputs);
+    const LinkOptions link = {.lld = tools.lld, .llvm = tools.llvm, .files = tools.files,
+                              .strip = request->build_type == MS_BUILD_MINSIZEREL,
+                              .quick = request->build_type == MS_BUILD_DEBUG,
+                              .musl = request->static_libc};
+    const LinkRequest job = {.object = ms_strbuild_span(&objects[0]), .inputs = inputs.ptr, .input_count = inputs.len,
+                             .output = request->output, .temporary = request->temporary};
+    MsStrBuild link_why = ms_strbuild_new();
+    ok = link_executable(&link, &job, &link_why) || fail(error, "", ms_strbuild_span(&link_why));
+    ms_strbuild_free(&link_why);
+    ms_span_list_free(&inputs);
+    ms_build_time_step(report, "link", &mark);
+  }
+
+  for (uint32_t u = 0; u < nobjects; u++) {
+    ms_strbuild_free(&objects[u]);
+  }
+  ms_free(objects);
+  free_link_tools(&tools);
+  ms_cache_close(&cache);
+  return ok;
 }
 
 bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
@@ -476,44 +700,20 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
             fail(error, "", ms_strbuild_span(&why));
   ms_build_time_step(report, "codegen", &mark);
 
-  MsString lld_storage, files_storage, runtime_storage;
-  MsStrBuild lld_installed = ms_strbuild_new();
-  MsStrBuild files_installed = ms_strbuild_new(), runtime_installed = ms_strbuild_new();
+  LinkTools tools;
+  resolve_link_tools(request->static_libc, &tools);
   MsString scratch = ms_string_empty();
-  /* Installed beside its files, ms uses those; a build tree keeps the paths it was built with and PATH. */
-  MsStrBuild root = ms_strbuild_new();
-  const bool installed = ms_install_root(&root);
-  const MsSpan root_span = ms_strbuild_span(&root);
-  MsSpan lld_fallback = ms_span_of_text("lld");
-  MsSpan files_fallback = ms_span_of_text(MS_BUILD_FILES);
-  MsSpan runtime_fallback = ms_span_of_text(request->static_libc ? MS_BUILD_RUNTIME_STATIC : MS_BUILD_RUNTIME);
-  if (installed) {
-    ms_install_tool(root_span, "lld", &lld_installed);
-    ms_path_append_joined(&files_installed, root_span, ms_span_of_text("files"));
-    (void)ms_install_runtime(root_span, request->static_libc, &runtime_installed);
-    lld_fallback = ms_strbuild_span(&lld_installed);
-    files_fallback = ms_strbuild_span(&files_installed);
-    runtime_fallback = ms_strbuild_span(&runtime_installed);
-  }
-  MsString llvm_storage;
-  MsStrBuild llvm_installed = ms_strbuild_new();
-  if (installed) {
-    ms_install_llvm(root_span, &llvm_installed);
-  } else {
-    ms_strbuild_append_text(&llvm_installed, MS_BUILD_LLVM); /* a build tree: the library `make build` fetched */
-  }
-  const MsSpan llvm = choose_llvm(ms_strbuild_span(&llvm_installed), &llvm_storage);
-  const MsSpan lld = setting("MS_LLD", lld_fallback, &lld_storage);
-  const MsSpan files = setting("MS_FILES", files_fallback, &files_storage);
-  const MsSpan runtime = setting("MS_RUNTIME", runtime_fallback, &runtime_storage);
 
   const uint32_t nobjects = !ok ? 0u : (program.native ? program.nunits : program.plan.ncgus + (program.plan.multi ? 1u : 0u));
   MsStrBuild *objects = nobjects > 0 ? ms_alloc((size_t)nobjects * sizeof *objects) : NULL;
   for (uint32_t u = 0; u < nobjects; u++) {
     objects[u] = ms_strbuild_new();
   }
-  CacheKeyBytes *keep_keys = nobjects > 0 ? ms_alloc((size_t)nobjects * sizeof *keep_keys) : NULL;
+  CacheKeyBytes *ordered_keys = nobjects > 0 ? ms_alloc((size_t)nobjects * sizeof *ordered_keys) : NULL;
+  CacheKeyBytes *keep_keys = nobjects > 0 ? ms_alloc((size_t)(nobjects + 1) * sizeof *keep_keys) : NULL;
   uint32_t keep_count = 0;
+  uint32_t cached_objects = 0;
+  bool all_have_keys = cache.mode != MS_CACHE_OFF && nobjects > 0;
   uint32_t cache_hits = 0;
   uint32_t cache_misses = 0;
   bool any_stored = false;
@@ -521,13 +721,20 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   if (ok && program.native) {
     for (uint32_t u = 0; ok && u < program.nunits; u++) {
       const BackendUnit *unit = &program.units[u];
+      if (unit->has_key) {
+        __builtin_memcpy(ordered_keys[u], unit->cache_key, MS_CACHE_KEY_LEN);
+      } else {
+        all_have_keys = false;
+      }
       if (unit->cache_hit) {
         cache_hits++;
+        cached_objects++;
         __builtin_memcpy(keep_keys[keep_count++], unit->cache_key, MS_CACHE_KEY_LEN);
       } else if (cache.mode != MS_CACHE_OFF) {
         cache_misses++;
       }
       if (unit->cache_stored) {
+        cached_objects++;
         __builtin_memcpy(keep_keys[keep_count++], unit->cache_key, MS_CACHE_KEY_LEN);
         any_stored = true;
       }
@@ -545,8 +752,8 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
       }
     }
   } else if (ok) {
-    ok = make_objects(request, &program, llvm, &cache, &scratch, objects, keep_keys, &keep_count, &cache_hits,
-                      &cache_misses, &any_stored, error);
+    ok = make_objects(request, &program, tools.llvm, &cache, &scratch, objects, ordered_keys, keep_keys, &keep_count,
+                      &cached_objects, &cache_hits, &cache_misses, &any_stored, error);
   }
   if (ok && report && cache.mode != MS_CACHE_OFF) {
     (void)fprintf(stderr, "cache: %u hit, %u miss\n", cache_hits, cache_misses);
@@ -558,8 +765,8 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
     ms_span_list_push(&inputs, ms_strbuild_span(&objects[u]));
   }
   if (ok && nobjects > 0) {
-    collect_inputs(request, runtime, &inputs);
-    const LinkOptions link = {.lld = lld, .llvm = llvm, .files = files,
+    collect_inputs(request, tools.runtime, &inputs);
+    const LinkOptions link = {.lld = tools.lld, .llvm = tools.llvm, .files = tools.files,
                               .strip = request->build_type == MS_BUILD_MINSIZEREL,
                               .quick = request->build_type == MS_BUILD_DEBUG,
                               .musl = request->static_libc};
@@ -571,6 +778,29 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   }
   ms_span_list_free(&inputs);
   ms_build_time_step(report, "link", &mark);
+
+  if (ok && cache.mode != MS_CACHE_OFF && request->graph != NULL && all_have_keys) {
+    uint8_t link_key[MS_CACHE_KEY_LEN];
+    compute_link_key(request->graph, ms_string_span(&cache.compiler_id), tools.llvm, request->build_type,
+                     request->tests, request->bench, request->count_ops, link_key);
+    const MsSpan link_key_span = ms_span_of(link_key, MS_CACHE_KEY_LEN);
+    MsStrBuild manifest = ms_strbuild_new();
+    ms_cli_encode_link_manifest(ordered_keys, nobjects, &manifest);
+    if (cache.mode == MS_CACHE_VERIFY) {
+      MsStrBuild verify_why = ms_strbuild_new();
+      if (!ms_cache_link_verify_bytes(&cache, link_key_span, ms_strbuild_span(&manifest), &verify_why)) {
+        ok = fail(error, "", ms_strbuild_span(&verify_why));
+      }
+      ms_strbuild_free(&verify_why);
+    }
+    if (ok && cache.writable && cached_objects == nobjects) {
+      if (ms_cache_link_store(&cache, link_key_span, ms_strbuild_span(&manifest))) {
+        __builtin_memcpy(keep_keys[keep_count++], link_key, MS_CACHE_KEY_LEN);
+        any_stored = true;
+      }
+    }
+    ms_strbuild_free(&manifest);
+  }
 
   if (ok && any_stored && keep_count > 0) {
     MsSpan *keep_spans = ms_alloc((size_t)keep_count * sizeof *keep_spans);
@@ -588,16 +818,9 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
     ms_strbuild_free(&objects[u]);
   }
   ms_free(objects);
+  ms_free(ordered_keys);
   ms_free(keep_keys);
-  ms_string_release(&runtime_storage);
-  ms_strbuild_free(&root);
-  ms_strbuild_free(&runtime_installed);
-  ms_strbuild_free(&files_installed);
-  ms_strbuild_free(&lld_installed);
-  ms_string_release(&files_storage);
-  ms_string_release(&lld_storage);
-  ms_string_release(&llvm_storage);
-  ms_strbuild_free(&llvm_installed);
+  free_link_tools(&tools);
   ms_backend_program_free(&program);
   ms_strbuild_free(&why);
   ms_cache_close(&cache);
