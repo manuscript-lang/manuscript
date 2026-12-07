@@ -1139,7 +1139,8 @@ fn emit_index_check(
 	ln String,
 	var lines List[String],
 	fall_done Bool = false,
-	exit_block Int = -1,
+	exit_block,
+	mutator Int = -1,
 ) Void {
 	lines.append(f"  %il{id} = icmp ult i64 {idx}, {ln}")
 	lines.append(f"  br i1 %il{id}, label %in{id}, label %wr{id}, !prof !{LIKELY_NODE}")
@@ -1152,9 +1153,17 @@ fn emit_index_check(
 	lines.append(f"trap{id}:")
 
 	if module.uses_runtime {
-		lines.append(
-			f"  notail call void @msrt_post_index(i64 {idx}, i64 {ln}) nomerge"
-		)
+		// A list mutator names itself in the fault (the runtime's list-index fault);
+		// a read says only the index and the length.
+		if mutator >= 0 {
+			lines.append(
+				f"  notail call void @msrt_post_list_index(i64 {mutator}, i64 {idx}, i64 {ln}) nomerge"
+			)
+		} else {
+			lines.append(
+				f"  notail call void @msrt_post_index(i64 {idx}, i64 {ln}) nomerge"
+			)
+		}
 
 		if exit_block >= 0 {
 			// The unwinding test that follows would be taken: go to its exit.
@@ -1330,6 +1339,7 @@ fn emit_list_op(
 			lines,
 			fall,
 			if direct { exit_block } else { -1 },
+			2,
 		)
 		lines.append(f"  %dp{id} = extractvalue %MsList %lv{id}, 0")
 		lines.append(
@@ -4265,17 +4275,13 @@ fn emit_iface_vtables(ctx EmitCtx, module MirModule, var lines List[String]) Voi
 						f"__iface_bi_{cty}_{isid}_{mi}",
 					)
 
-					if cfi < 0 and cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_ENUM_BASE {
-						cs_name := (
-							module
-							.structs[
-								(
-									cty
-									- MIR_TY_STRUCT_BASE
-								).to_int()
-							]
-							.name
-						)
+					if cfi < 0 and cty >= MIR_TY_STRUCT_BASE and cty < MIR_TY_LIST_BASE {
+						// A struct or an enum that implements the interface.
+						cs_name := if cty >= MIR_TY_ENUM_BASE {
+							module.enums[(cty - MIR_TY_ENUM_BASE).to_int()].name
+						} else {
+							module.structs[(cty - MIR_TY_STRUCT_BASE).to_int()].name
+						}
 						cfi = ctx_find_concrete_method(
 							ctx,
 							module,
@@ -5062,6 +5068,7 @@ fn emit_llvm_prelude_decls(uses_runtime Bool, var lines List[String]) Void {
 	lines.append("declare void @msrt_post_int_overflow() noduplicate")
 	lines.append("declare void @msrt_post_int_range() noduplicate")
 	lines.append("declare void @msrt_post_index(i64, i64) noduplicate")
+	lines.append("declare void @msrt_post_list_index(i64, i64, i64) noduplicate")
 	lines.append("declare void @msrt_post_div_zero() noduplicate")
 	lines.append("declare void @msrt_post_div_overflow(i64, i64) noduplicate")
 	lines.append("declare void @msrt_post_rem_zero() noduplicate")
@@ -5311,12 +5318,12 @@ fn runtime_declared_set() Map[String, Bool] {
 	var declared = Map[String, Bool]()
 	for rt_sym in [
 		"exit", "msrt_alloc", "msrt_free", "msrt_start", "msrt_post_int_overflow",
-		"msrt_post_int_range", "msrt_post_index", "msrt_post_div_zero",
-		"msrt_post_div_overflow", "msrt_post_rem_zero", "msrt_io_write_stdout_end",
-		"msrt_io_write_stderr", "msrt_int_to_string", "msrt_uint_to_string",
-		"msrt_float_to_string", "msrt_float32_to_string", "msrt_string_concat",
-		"msrt_string_append", "msrt_string_extend", "msrt_string_close",
-		"msrt_string_eq", "msrt_string_hash", "msrt_string_length",
+		"msrt_post_int_range", "msrt_post_index", "msrt_post_list_index",
+		"msrt_post_div_zero", "msrt_post_div_overflow", "msrt_post_rem_zero",
+		"msrt_io_write_stdout_end", "msrt_io_write_stderr", "msrt_int_to_string",
+		"msrt_uint_to_string", "msrt_float_to_string", "msrt_float32_to_string",
+		"msrt_string_concat", "msrt_string_append", "msrt_string_extend",
+		"msrt_string_close", "msrt_string_eq", "msrt_string_hash", "msrt_string_length",
 		"msrt_string_scalar_text", "msrt_string_is_empty", "msrt_string_clone",
 		"msrt_string_contains", "msrt_string_starts_with", "msrt_string_ends_with",
 		"msrt_string_slice", "msrt_string_view", "msrt_string_view_bytes",

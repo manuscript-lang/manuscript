@@ -5,6 +5,7 @@
 import (
 	MIR_NONE,
 	MIR_TY_ENUM_BASE,
+	MIR_TY_LIST_BASE,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
 	MOP_CALL,
@@ -125,13 +126,24 @@ export fn add_iface_thunks(var module MirModule) Void {
 				if seen.contains(key) { continue }
 
 				seen.add(key, true)
-				if cty < MIR_TY_STRUCT_BASE or cty >= MIR_TY_ENUM_BASE { continue }
+				if cty < MIR_TY_STRUCT_BASE or cty >= MIR_TY_LIST_BASE { continue }
 				if isid >= module.structs.length() { continue }
 
-				cs_idx := (cty - MIR_TY_STRUCT_BASE).to_int()
-				if cs_idx >= module.structs.length() { continue }
+				// A struct or an enum that implements the interface.
+				is_enum := cty >= MIR_TY_ENUM_BASE
+				cs_idx := if is_enum {
+					(cty - MIR_TY_ENUM_BASE).to_int()
+				} else {
+					(cty - MIR_TY_STRUCT_BASE).to_int()
+				}
+				if is_enum and cs_idx >= module.enums.length() { continue }
+				if not is_enum and cs_idx >= module.structs.length() { continue }
 
-				cs_name := module.structs[cs_idx].name
+				cs_name := if is_enum {
+					module.enums[cs_idx].name
+				} else {
+					module.structs[cs_idx].name
+				}
 				methods := module.structs[isid].iface_methods.clone()
 
 				for mi in 0..methods.length() {

@@ -138,6 +138,17 @@ fn takes_env_by_address(body MirFunc) Bool {
 	return not body.param_is_var.is_empty() and body.param_is_var[0]
 }
 
+// Whether `op` makes an address: an environment that is one (a bound method's receiver)
+// is the very place the body works on, so a call passes it as it is.
+fn makes_address(op UInt8) Bool {
+	return (
+		op == MOP_LOCAL_ADDR
+		or op == MOP_FIELD_ADDR
+		or op == MOP_LIST_ELEM_ADDR
+		or op == MOP_MAP_ELEM_ADDR
+	)
+}
+
 // Makes the `call` instruction at `pos` of block `blk` a direct call of function
 // `target` with `args`. A `var` first parameter takes the environment by address: the
 // call gets a local that holds it, and the inlined body then reads that local.
@@ -155,15 +166,8 @@ fn call_directly(
 
 	if env_by_address {
 		env := args[0]
-		eop := f.ops[env.to_int()]
-		is_addr := (
-			eop == MOP_LOCAL_ADDR
-			or eop == MOP_FIELD_ADDR
-			or eop == MOP_LIST_ELEM_ADDR
-			or eop == MOP_MAP_ELEM_ADDR
-		)
 
-		if not is_addr {
+		if not makes_address(f.ops[env.to_int()]) {
 			spill := f.add_local(f.tys[env.to_int()])
 			_s := emit_before(
 				f,
@@ -558,7 +562,12 @@ fn specialise_call(
 		var passed = args.clone()
 
 		if env != MIR_NONE {
-			if takes_env_by_address(module.funcs[target]) {
+			if (
+				takes_env_by_address(module.funcs[target])
+				and not makes_address(
+					module.funcs[fi].ops[env.to_int()]
+				)
+			) {
 				spill := module.funcs[fi].add_local(env_ty)
 				_s := emit_before(
 					module.funcs[fi],
