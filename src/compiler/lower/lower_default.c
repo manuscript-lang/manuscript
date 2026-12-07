@@ -114,9 +114,11 @@ static const MsParam *declared_default(const MsDecl *decl, const MsParams *metho
 /* The parameter of a module-level function, written in `module`, whose default expression is node `node`: a call through a
  * function value names no callee, so the default is found from the node the checker recorded. */
 static const MsParam *function_default(const Lower *cx, uint32_t module, MsNode node) {
-  for (MsSymbolId id = 1; id < cx->program->symbols.len; id++) {
+  const MsSymbolId from = cx->program->modules.ptr[module].symbols_from;
+  const MsSymbolId to = cx->program->modules.ptr[module].symbols_to;
+  for (MsSymbolId id = from; id < to; id++) {
     const MsSymbol *symbol = &cx->program->symbols.ptr[id];
-    if (symbol->module != module || symbol->decl == NULL || symbol->decl->kind != MS_D_FN) {
+    if (symbol->decl == NULL || symbol->decl->kind != MS_D_FN) {
       continue;
     }
     const MsParam *found = declared_default(symbol->decl, NULL, 0, node);
@@ -129,9 +131,11 @@ static const MsParam *function_default(const Lower *cx, uint32_t module, MsNode 
 
 /* The parameter of an interface operation, written in `module`, whose default expression is node `node`. */
 static const MsParam *interface_default(const Lower *cx, uint32_t module, MsNode node) {
-  for (MsSymbolId id = 1; id < cx->program->symbols.len; id++) {
+  const MsSymbolId from = cx->program->modules.ptr[module].symbols_from;
+  const MsSymbolId to = cx->program->modules.ptr[module].symbols_to;
+  for (MsSymbolId id = from; id < to; id++) {
     const MsSymbol *symbol = &cx->program->symbols.ptr[id];
-    if (symbol->module != module || symbol->decl == NULL || symbol->decl->kind != MS_D_INTERFACE) {
+    if (symbol->decl == NULL || symbol->decl->kind != MS_D_INTERFACE) {
       continue;
     }
     for (uint32_t at = 0; at < symbol->decl->u.iface.methods.len; at++) {

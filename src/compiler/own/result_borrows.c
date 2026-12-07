@@ -902,6 +902,19 @@ const MsFunc *ms_own_find_func(const MsCheckProgram *program, const MsRef *ref) 
   if (entry != NULL) {
     return &entry->source->func;
   }
+  if (program->decl_symbols != NULL && ref->decl.module < program->decl_modules_len) {
+    const uint32_t base = program->decl_base[ref->decl.module];
+    if (ref->decl.node < program->decl_base[ref->decl.module + 1] - base) {
+      const MsSymbolId sid = program->decl_symbols[base + ref->decl.node];
+      if (sid != 0 && sid < program->symbols.len) {
+        const MsSymbol *sym = &program->symbols.ptr[sid];
+        if (sym->module == ref->decl.module && sym->decl != NULL && sym->decl->kind == MS_D_FN &&
+            sym->decl->id == ref->decl.node) {
+          return &sym->decl->u.fn;
+        }
+      }
+    }
+  }
   const MsModule *tree = program->modules.ptr[ref->decl.module].tree;
   for (uint32_t index = 0; index < tree->ndecls; index++) {
     const MsDecl *decl = tree->decls[index];
