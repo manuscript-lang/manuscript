@@ -281,6 +281,9 @@ export type HirFunc {
 	param_has_typevar List[Bool] = []
 	// True for abstract generic specializations retained for ownership checking.
 	is_abstract Bool = false
+	// The nodes made while its body was checked, `nodes_from` up to `nodes_to` (not
+	// included): its statements and the closes that end its scopes.
+	nodes_from, nodes_to UInt32 = 0
 }
 
 // The checked type of a module-level constant or of a type alias's target, by the
@@ -364,6 +367,12 @@ export type HirModule {
 	alias_types List[HirDeclType] = []
 	// Inline fault-trace scopes (default arguments and inlined stdlib methods).
 	inline_scopes List[HirInlineScope] = []
+	// The functions an interface box (`HK_IFACE_BOX`) makes callable through the
+	// interface, by the box node: the boxed type's methods.
+	iface_box_methods Map[UInt32, List[UInt32]] = Map[UInt32, List[UInt32]]()
+	// The first node of the nodes that make up a parameter default's value, by the id
+	// of the value's last node: the calls a call site that omits the argument makes.
+	default_first Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	// Checked HIR node id per AST node id for each user module (empty for stdlib).
 	ast_nodes List[List[UInt32]] = []
 	// Declared HIR function id per AST NK_FN_DECL node id for each module.

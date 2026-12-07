@@ -12097,6 +12097,7 @@ fn resolve_call_args(
 		} else {
 			HIR_NONE
 		}
+		var def_first = HIR_NONE
 
 		if def_h == HIR_NONE {
 			saved_loc := cx.locals.clone()
@@ -12146,6 +12147,7 @@ fn resolve_call_args(
 				}
 			}
 
+			def_first = cx.hir.tags.length().to_uint32() or 0
 			def_h = eval_lazy_default(
 				cx,
 				decl_mod_id,
@@ -12190,6 +12192,7 @@ fn resolve_call_args(
 		}
 
 		if def_h != HIR_NONE {
+			if def_first != HIR_NONE { cx.hir.default_first[def_h] = def_first }
 			out[s] = if not is_struct and not callee_name.is_empty() {
 				cx.wrap_inline_scope(
 					callee_name.clone(),
