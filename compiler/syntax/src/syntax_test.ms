@@ -930,3 +930,13 @@ test "type node spans end at the last token of the type" {
 		expect_true(not text.ends_with(" "))?
 	}
 }
+
+test "if statements allow else on a new line while if expressions require same-line else" {
+	stmt_src := "fn f(a, b Bool) Int {\n\tvar x = 0\n\tif a { x = 1 }\n\telse if b { x = 2 }\n\telse { x = 3 }\n\treturn x\n}\n"
+	stmt_ast := parse(0, stmt_src)
+	expect_equal(stmt_ast.diags.length(), 0)?
+
+	expr_src := "fn g(a Bool) Int {\n\tx := if a { 1 }\n\telse { 2 }\n\treturn x\n}\n"
+	expr_ast := parse(0, expr_src)
+	expect_true(not expr_ast.diags.is_empty())?
+}
