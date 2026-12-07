@@ -54,6 +54,7 @@ export NK_NAMED_ARG UInt8 := 52  // a=label_str_id, b=expr_node
 // Type expressions
 export NK_TYPE_REF UInt8 := 60  // a=name_id, b=extra_idx -> [flags, arg_count, args...]
 export NK_TYPE_FN UInt8 := 61  // a=extra_idx -> [param_count, params...], b=ret_type
+export NK_TYPE_ARRAY UInt8 := 62  // a=len (UInt32), b=elem_type_node
 // Unary ops
 export UOP_NEG UInt32 := 1
 export UOP_NOT UInt32 := 2

@@ -148,6 +148,7 @@ import (
 	is_result_ty,
 	is_struct_ty,
 	nullable_inner,
+	result_idx,
 	struct_idx from "@hir/types.ms",
 )
 
@@ -236,6 +237,10 @@ export type Flow {
 	// Locals whose own container or record storage is owned by this local even while
 	// their elements or `&` fields alias another owner (e.g. `rs := refs(names)`).
 	owns_self Set[UInt32] = Set[UInt32]()
+	// Borrowed-Ok `Result` (`&T!`) temporaries and locals whose owned `Err` payload
+	// must be dropped when `not is_ok` without dropping the borrowed `Ok` value.
+	err_only_temps Set[UInt32] = Set[UInt32]()
+	err_only_locals Set[UInt32] = Set[UInt32]()
 }
 
 // The block control reaches by returning; it has no events.
@@ -713,7 +718,49 @@ fn var Builder.operand(id UInt32, use UInt8) Void {
 	// A fresh value that is only read is used in place and dies with its statement.
 	if use == USE_READ and self.fresh(id) {
 		self.emit(FE_TEMP, NO_PLACE, id)
+	} else if use == USE_READ and self.fresh_borrow_result(id) {
+		self.flow.err_only_temps.add(id)
 	}
+}
+
+// Whether `id` is a call returning a borrowed-Ok `Result` (`&T!`) whose `Err` payload
+// is non-copy and owned by the caller even though `Ok` is a view.
+fn var Builder.fresh_borrow_result(id UInt32) Bool {
+	ty := self.hir.ty(id)
+	if not is_result_ty(ty) { return false }
+
+	ri := result_idx(ty)
+	if ri >= self.hir.result_errs.length() or self.copies(self.hir.result_errs[ri]) {
+		return false
+	}
+
+	tag := self.hir.tag(id)
+	if tag == HK_INLINE_SCOPE {
+		return self.fresh_borrow_result(self.hir.rhs(id))
+	}
+
+	if tag == HK_CALL {
+		callee := self.hir.lhs(id).to_int()
+		return callee < self.hir.funcs.length() and self.hir.funcs[callee].ret_borrow
+	}
+
+	if tag == HK_IFACE_CALL {
+		fid := self.hir.extra[self.hir.rhs(id).to_int() + 1].to_int()
+		return fid < self.hir.funcs.length() and self.hir.funcs[fid].ret_borrow
+	}
+
+	if tag == HK_INDIRECT_CALL {
+		cty := self.hir.ty(self.hir.lhs(id))
+		if not is_fn_ty(cty) { return false }
+
+		fi := fn_ty_idx(cty)
+		return (
+			fi < self.hir.fn_sig_ret_borrows.length()
+			and self.hir.fn_sig_ret_borrows[fi]
+		)
+	}
+
+	return false
 }
 
 fn var Builder.operands(ex, count Int, use UInt8) Void {
@@ -1449,7 +1496,11 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		// An error leaves the function. When `lhs` is a fresh temporary, `?` consumes
 		// it (moving the ok payload or returning the error), so `lhs` must not also be
 		// dropped as a separate temporary.
-		lhs_use := if self.fresh(lhs) { USE_TAKE } else { use }
+		lhs_use := if self.fresh(lhs) or self.fresh_borrow_result(lhs) {
+			USE_TAKE
+		} else {
+			use
+		}
 		self.operand(lhs, lhs_use)
 
 		fail := self.new_block()
@@ -2529,6 +2580,9 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 
 	if owns_storage {
 		self.flow.owns_self.add(into)
+	}
+	if self.fresh_borrow_result(value) {
+		self.flow.err_only_locals.add(into)
 	}
 	self.emit_view(FE_LOOK, src, node, into)
 	return true

@@ -4,7 +4,12 @@
 #include "compiler/mir/mir_analysis.h"
 
 MirValue fn_list(LowerFn *fn, const MsExpr *expr) {
-  MirTy list_ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
+  const MsTy checked_ty = ms_facts_type(fn->facts, expr->id);
+  MsTy c_elem = MS_TY_NONE;
+  if (fn_c_array_info(fn, checked_ty, NULL, &c_elem)) {
+    return fn_c_array_lit(fn, expr, fn_type(fn, checked_ty), fn_type(fn, c_elem));
+  }
+  MirTy list_ty = fn_type(fn, checked_ty);
   const MirTyData *data = mir_ty_data(fn->cx->module, list_ty);
   if (data->kind != MK_LIST && fn->hint != MIR_VOID && mir_ty_data(fn->cx->module, fn->hint)->kind == MK_LIST) {
     /* The checker left the literal's type open (`get_or([])`): the parameter it fills gives it. */
@@ -111,6 +116,12 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const MirValue at = fn_expr(fn, index, LW_BORROW);
   if (at == MIR_NONE) {
     return MIR_NONE;
+  }
+  uint32_t c_len = 0;
+  MsTy c_elem = MS_TY_NONE;
+  if (fn_c_array_info(fn, ms_facts_type(fn->facts, left->id), &c_len, &c_elem)) {
+    mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+    return fn_c_array_get(fn, list, at, container, c_len, fn_type(fn, c_elem));
   }
   if (data->kind == MK_BYTES) { /* a byte of a Bytes value */
     mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));

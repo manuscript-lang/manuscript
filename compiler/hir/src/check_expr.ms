@@ -8,6 +8,7 @@ import (
 	c_ptr_arg_root,
 	check_c_fn_call,
 	check_c_op_value,
+	is_c_array,
 	is_c_pointer,
 	report_c_construct,
 	report_c_value from "./c_ops.ms",
@@ -268,6 +269,7 @@ import (
 	NK_TRY,
 	NK_TYPED_BIND,
 	NK_TYPE_APPLY,
+	NK_TYPE_ARRAY,
 	NK_TYPE_DECL,
 	NK_TYPE_FN,
 	NK_TYPE_REF,
@@ -5018,8 +5020,11 @@ fn resolve_alias_target(var cx Checker, id UInt32, args List[UInt32]) UInt32 {
 
 	if info.mod_id == cx.c_mod_id and info.params.is_empty() {
 		if os() == Os.Windows {
-			if info.name == "CLong" { ty = TY_INT32 }
-			else if info.name == "CULong" { ty = TY_UINT32 }
+			if info.name == "CLong" {
+				ty = TY_INT32
+			} else if info.name == "CULong" {
+				ty = TY_UINT32
+			}
 		} else if cx.c_char_unsigned {
 			if info.name == "CChar" { ty = TY_UINT8 }
 		}
@@ -5147,6 +5152,59 @@ export fn resolve_type_node(var cx Checker, ast Ast, ty_node UInt32) UInt32 {
 		pmodes := (0..pc).map(k => ast.extra[ex + 1 + pc + k] % 4)
 		ret_b := rt_node != AST_NONE and type_node_is_borrow(ast, rt_node)
 		return cx.intern_fn_ty_full(pts, pvars, pmodes, rt, ret_b)
+	}
+
+	if ast.tag(ty_node) == NK_TYPE_ARRAY {
+		span := ast.span(ty_node).clone()
+
+		if not cx.allow_c_array {
+			cx.report(
+				span,
+				"MS3000",
+				"fixed-size array [N]T is only allowed in extern type fields; use List[T] or CMemory[T]",
+			)
+			return TY_ERROR
+		}
+
+		arr_len := ast.lhs(ty_node)
+
+		if arr_len == 0 {
+			cx.report(span, "MS3000", "fixed-size array length must be positive")
+			return TY_ERROR
+		}
+
+		elem := resolve_type_node(cx, ast, ast.rhs(ty_node))
+		if elem == TY_ERROR { return TY_ERROR }
+
+		for sid in 0..cx.hir.structs.length() {
+			st := cx.hir.structs[sid]
+			if st.c_array_len == arr_len and st.c_array_elem == elem {
+				return TY_STRUCT_BASE + (sid.to_uint32() or 0)
+			}
+		}
+
+		sid := cx.hir.structs.length().to_uint32() or 0
+		n := arr_len.to_int()
+		var fnames = List[String]()
+		var ftypes = List[UInt32]()
+
+		for k in 0..n {
+			fnames.append(f"_{k}")
+			ftypes.append(elem)
+		}
+
+		cx.hir.structs.append(
+			HirStruct(
+				id: sid,
+				name: f"__c_arr_{arr_len}_{elem}",
+				field_names: fnames,
+				field_types: ftypes,
+				is_c_struct: true,
+				c_array_len: arr_len,
+				c_array_elem: elem,
+			)
+		)
+		return TY_STRUCT_BASE + sid
 	}
 
 	if ast.tag(ty_node) != NK_TYPE_REF { return TY_ERROR }
@@ -6258,9 +6316,13 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 			if base_ptr != HIR_NONE {
 				lty := cx.hir.ty(base_ptr)
 
-				if is_list_ty(lty) {
+				if is_list_ty(lty) or is_c_array(cx, lty) {
 					idx_h := check_expr(cx, ast, ast.rhs(target))
-					ety := cx.list_elem(lty)
+					ety := if is_list_ty(lty) {
+						cx.list_elem(lty)
+					} else {
+						cx.hir.structs[struct_idx(lty)].c_array_elem
+					}
 					rhs := coerce_expr(cx, raw_rhs, ety, span.clone())
 					ex := cx.hir.push_extra(idx_h)
 					_r := cx.hir.push_extra(rhs)
@@ -8619,6 +8681,16 @@ fn check_member_call(
 
 	ex_m := ast.rhs(node).to_int()
 	argc_m := ast.extra[ex_m].to_int()
+
+	if is_c_array(cx, rty) and mname == "length" {
+		if argc_m != 0 {
+			cx.report(span.clone(), "MS3000", "length() takes no arguments")
+		}
+
+		arr_len := cx.hir.structs[struct_idx(rty)].c_array_len.to_int()
+		lit_idx := cx.hir.add_int(arr_len)
+		return cx.hir.add_node(HK_INT_LIT, TY_INT, lit_idx, 0, span)
+	}
 
 	if (
 		rty == TY_STRING
@@ -11933,6 +12005,33 @@ export fn check_expr_expected(var cx Checker, ast Ast, node, expected UInt32) UI
 		return result
 	}
 
+	if ast.tag(node) == NK_LIST_LIT and is_c_array(cx, expected) {
+		arr_len := cx.hir.structs[struct_idx(expected)].c_array_len
+		arr_elem := cx.hir.structs[struct_idx(expected)].c_array_elem
+		ex := ast.lhs(node).to_int()
+		cnt := ast.rhs(node).to_int()
+		span := ast.span(node).clone()
+		if cnt != arr_len.to_int() {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				f"fixed-size array [{arr_len}]{type_show(cx.hir, arr_elem)} expects {arr_len} elements, found {cnt}",
+			)
+		}
+
+		var elems = List[UInt32]()
+
+		for i in 0..cnt {
+			elem_ast := ast.extra[ex + i]
+			raw_e := check_expr_expected(cx, ast, elem_ast, arr_elem)
+			elems.append(coerce_expr(cx, raw_e, arr_elem, ast.span(elem_ast).clone()))
+		}
+
+		hir_ex := cx.hir.push_extra(elems.length().to_uint32() or 0)
+		for e in elems { _p := cx.hir.push_extra(e) }
+		return cx.hir.add_node(HK_LIST_LIT, expected, hir_ex, 0, span)
+	}
+
 	if ast.tag(node) == NK_LIST_LIT and is_list_ty(expected) {
 		ex := ast.lhs(node).to_int()
 		cnt := ast.rhs(node).to_int()
@@ -12023,19 +12122,29 @@ export fn caller_default_text(
 
 	starts := cx.hir.source_line_starts[file]
 	var line = 0
-	var line_start = 0
 
 	for i in 0..starts.length() {
 		if starts[i] > span.start { break }
 
 		line = i + 1
-		line_start = starts[i].to_int()
 	}
 
-	path := display_source_file(cx.hir.source_files[file])
+	full := cx.hir.source_files[file]
+	root_prefix := if cx.source_root.ends_with("/") {
+		cx.source_root.clone()
+	} else {
+		f"{cx.source_root}/"
+	}
+	path := if is_site and not cx.source_root.is_empty() and full.starts_with(
+		root_prefix
+	) {
+		full.slice(root_prefix.length(), full.length())
+	} else {
+		display_source_file(full)
+	}
 	if is_frame { return f"{path}:{line} in {caller_display_fn(cx.current_fn)}" }
 
-	col := span.start.to_int() - line_start + 1
+	col := column_at(cx, span.file, span.start)
 	return f"{path}:{line}:{col}"
 }
 
@@ -12470,6 +12579,14 @@ fn resolve_call_args(
 			}
 		} else if is_nullable_ty(param_types[p_idx]) {
 			out[s] = cx.hir.add_node(HK_NULL, param_types[p_idx], 0, 0, span.clone())
+		} else if is_c_array(cx, param_types[p_idx]) {
+			out[s] = cx.hir.add_node(
+				HK_LIST_NEW,
+				param_types[p_idx],
+				HIR_NONE,
+				0,
+				span.clone(),
+			)
 		} else if not cx.has_error_ty(param_types[p_idx]) {
 			report_missing_argument(
 				cx,
@@ -13327,6 +13444,12 @@ fn check_index_value(
 	move span Span,
 ) UInt32 {
 	tty := cx.hir.ty(target)
+
+	if is_c_array(cx, tty) {
+		at := checked_index(cx, ast, rhs_ast, idx)
+		elem := cx.hir.structs[struct_idx(tty)].c_array_elem
+		return cx.hir.add_node(HK_LIST_GET, elem, target, at, span)
+	}
 
 	if is_list_ty(tty) {
 		at := checked_index(cx, ast, rhs_ast, idx)

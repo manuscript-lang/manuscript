@@ -171,6 +171,8 @@ export type Checker {
 	method_fns Map[String, UInt32] = Map[String, UInt32]()
 	ambiguous_methods Set[String] = Set[String]()
 	body_nodes List[UInt32] = []
+	// The directory file names in reports are relative to (empty: the file name alone).
+	source_root String = ""
 	body_mod_ids List[Int] = []
 	fn_decl_nodes List[UInt32] = []
 	fn_substs List[Map[String, UInt32]] = []
@@ -261,6 +263,8 @@ export type Checker {
 	c_mod_id Int = -1
 	// True when the target's C `char` is unsigned (Linux arm64).
 	c_char_unsigned Bool = false
+	// True while resolving fields of an `extern type` (allows `[N]T`).
+	allow_c_array Bool = false
 	// `name :=` of each immutable local, for the fix on an assignment to it.
 	let_fix_spans Map[UInt32, Span] = Map[UInt32, Span]()
 	// The constants whose values are being checked, so a cycle is not followed.

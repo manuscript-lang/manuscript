@@ -549,13 +549,14 @@ fn inline_call_at(
 		)
 	}
 
-	// Split caller.blocks[blk_idx] at inst_pos.
-	head_insts := (0..inst_pos).map(k => caller.blocks[blk_idx].insts[k])
+	// Split caller.blocks[blk_idx] at inst_pos in place so head stays untouched.
 	tail_insts := ((inst_pos + 1)..caller.blocks[blk_idx].insts.length()).map(
 		k => caller.blocks[blk_idx].insts[k]
 	)
 	orig_term := caller.blocks[blk_idx].term
-	caller.blocks[blk_idx].insts = head_insts
+	while caller.blocks[blk_idx].insts.length() > inst_pos {
+		void caller.blocks[blk_idx].insts.pop()
+	}
 	caller.blocks[blk_idx].term = MIR_NONE
 	caller.ops[ci] = 0
 
@@ -762,25 +763,20 @@ export fn inline_module(var module MirModule) Void {
 		var blk_idx = 0
 
 		while blk_idx < caller.blocks.length() {
-			var inst_pos = 0
+			// Scan back-to-front so each splice moves only the short tail after the
+			// call instead of repeatedly copying all remaining calls in the block.
+			var inst_pos = caller.blocks[blk_idx].insts.length()
 
-			while inst_pos < caller.blocks[blk_idx].insts.length() {
+			while inst_pos > 0 {
+				inst_pos -= 1
+
 				id := caller.blocks[blk_idx].insts[inst_pos]
-
-				if caller.ops[id.to_int()] != MOP_CALL {
-					inst_pos += 1
-					continue
-				}
+				if caller.ops[id.to_int()] != MOP_CALL { continue }
 
 				callee_id := caller.a[id.to_int()].to_int()
-
-				if callee_id == fi or callee_id >= module.funcs.length() {
-					inst_pos += 1
-					continue
-				}
+				if callee_id == fi or callee_id >= module.funcs.length() { continue }
 
 				callee_size := live_insts[callee_id]
-
 				if not is_call_eligible(
 					caller,
 					fi,
@@ -794,7 +790,6 @@ export fn inline_module(var module MirModule) Void {
 					cur_insts,
 					orig_insts,
 				) {
-					inst_pos += 1
 					continue
 				}
 
@@ -807,12 +802,8 @@ export fn inline_module(var module MirModule) Void {
 				)
 				cur_insts += callee_size
 				did_inline = true
-				break
 			}
 
-			// After splicing at `inst_pos`, `caller.blocks[blk_idx]` holds only
-			// `head_insts` (which already had no eligible calls), while callee blocks
-			// and `cont_blk` sit at indices > `blk_idx` and will be visited in turn.
 			blk_idx += 1
 		}
 

@@ -149,6 +149,7 @@ import (
 	grow_module_strings, optimize_mir_in_place from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
+	load_project_files_with_tests from "@project/loader.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	parse from "@syntax/parser.ms",
@@ -215,7 +216,7 @@ fn compile_to_object(
 		return 1
 	}
 
-	own := check_ownership(hir)
+	own := check_ownership_parallel(hir)
 
 	if not own.diags.is_empty() {
 		for d in own.diags {
@@ -685,6 +686,12 @@ fn prune_build_cache(
 	cache_prune(cache, keep)
 }
 
+fn check_ownership_parallel(hir HirModule) OwnResult {
+	m_res := metrics()
+	workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+	return check_ownership(hir, [], [], workers)
+}
+
 fn build_unit(
 	unit LoadedUnit,
 	path,
@@ -708,7 +715,7 @@ fn build_unit(
 		)
 	}
 
-	own := unit.own.clone() or check_ownership(hir)
+	own := unit.own.clone() or check_ownership_parallel(hir)
 	if not own.diags.is_empty() {
 		return error(
 			Error(
@@ -2581,7 +2588,22 @@ fn main() Int {
 	return root.execute(resolved.get())
 }
 
-fn cmd_test(options TestOptions) Int {
+// The words after the first file, split where the command line had `--`: the files
+// before it join the first as roots of the test program, the words after it go to the
+// program.
+fn split_test_words(words, raw List[String]) List[List[String]] {
+	cut := raw.index_of("--") or raw.length() - 1
+	after := raw.length() - cut - 1
+	head := (words.length() - after).max(0)
+	return [(0..head).map(i => words[i].clone()), words.drop(head)]
+}
+
+fn cmd_test(given TestOptions) Int {
+	parts := split_test_words(given.args, arguments())
+	var options = given.clone()
+	options.args = parts[1].clone()
+
+	more_files := parts[0].clone()
 	if static_unsupported(options.static) { return 2 }
 
 	level := level_of(options.build_type) or ""
@@ -2594,7 +2616,11 @@ fn cmd_test(options TestOptions) Int {
 		return 2
 	}
 
-	graph_res := load_input_cached(options.file, true, build_times_enabled())
+	graph_res := if more_files.is_empty() {
+		load_input_cached(options.file, true, build_times_enabled())
+	} else {
+		load_project_files_with_tests(options.file, more_files)
+	}
 
 	if graph_res.is_error() {
 		note(graph_res.err().message)
@@ -2618,7 +2644,7 @@ fn cmd_test(options TestOptions) Int {
 		if options.json {
 			print(
 				unknown_test_report(picked.err().message).json(
-					source_root(options.file),
+					graph.source_root,
 					0,
 					1,
 				)
@@ -2652,7 +2678,7 @@ fn cmd_test(options TestOptions) Int {
 		report := no_match_report(names.length())
 
 		if options.json {
-			print(report.json(source_root(options.file), 1, 1))
+			print(report.json(graph.source_root, 1, 1))
 		} else {
 			void stdout().write(report.text.clone()).get()
 		}
@@ -2664,7 +2690,7 @@ fn cmd_test(options TestOptions) Int {
 		report := listing_report(names, selected)
 
 		if options.json {
-			print(report.json(source_root(options.file), 1, 0))
+			print(report.json(graph.source_root, 1, 0))
 		} else {
 			void stdout().write(report.text.clone()).get()
 		}
@@ -2694,7 +2720,7 @@ fn cmd_test(options TestOptions) Int {
 		report := empty_report(names.length())
 
 		if options.json {
-			print(report.json(source_root(options.file), repeat, 0))
+			print(report.json(graph.source_root, repeat, 0))
 		} else {
 			void stdout().write(report.text.clone()).get()
 		}
@@ -2762,7 +2788,7 @@ fn cmd_test(options TestOptions) Int {
 
 		if options.json {
 			if round == repeat - 1 {
-				print(report.json(source_root(options.file), repeat, status))
+				print(report.json(graph.source_root, repeat, status))
 			}
 		} else {
 			void stdout().write(report.text.clone()).get()
