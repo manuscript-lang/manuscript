@@ -37,27 +37,16 @@ typedef struct MsCalendar {
   MsString zone;
 } MsCalendar;
 
-/* ms-sig: msstd_time_duration_add(left: i64, other: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_add(int64_t left, int64_t other);
-/* ms-sig: msstd_time_duration_subtract(left: i64, other: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_subtract(int64_t left, int64_t other);
-/* ms-sig: msstd_time_duration_multiply(value: i64, factor: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_multiply(int64_t value, int64_t factor);
-/* ms-sig: msstd_time_duration_divide(value: i64, divisor: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_divide(int64_t value, int64_t divisor);
-/* ms-sig: msstd_time_duration_negate(value: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_negate(int64_t value);
-/* ms-sig: msstd_time_duration_abs(value: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_abs(int64_t value);
-/* ms-sig: msstd_time_duration_to_microseconds(value: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_to_microseconds(int64_t value);
-/* ms-sig: msstd_time_duration_to_milliseconds(value: i64) -> i64 @domain=time */
 int64_t msstd_time_duration_to_milliseconds(int64_t value);
-/* ms-sig: msstd_time_duration_to_seconds(value: i64) -> f64 @domain=time */
 double msstd_time_duration_to_seconds(int64_t value);
-/* ms-sig: msstd_time_duration_to_minutes(value: i64) -> f64 @domain=time */
 double msstd_time_duration_to_minutes(int64_t value);
-/* ms-sig: msstd_time_duration_to_hours(value: i64) -> f64 @domain=time */
 double msstd_time_duration_to_hours(int64_t value);
 
 /* ms-sig: msstd_time_instant_shift(value: *const Instant, duration: i64, out: *mut Instant) @domain=time */

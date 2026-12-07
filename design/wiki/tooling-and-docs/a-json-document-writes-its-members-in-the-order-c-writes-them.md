@@ -4,4 +4,4 @@ Conformance compares the `ms test --json` text of a sidecar fixture, so member o
 
 - `json_pretty_ordered` (`tools/ms1/tooling/src/json_out.ms`) re-orders the top-level members after the record is written; the order lists sit beside the documents (`report_json.ms`, `test_report.ms`), copied from `src/cli/test_document.c`, `run_command.c`, `build_command.c`. Test: `tools/ms1/cli/src/report_json_test.ms`.
 - Not done: nested members. `JsonDiag` writes `subcode` last, C writes it after `code`; `ms1 check --json` therefore still differs from C there.
-- Most of `tests/selfhost-baseline.txt` is not this: only the 43 sidecar fixtures read the JSON, the rest are missing ms1 features.
+- Most of `tools/ms1/scripts/selfhost-baseline.txt` is not this: only the 43 sidecar fixtures read the JSON, the rest are missing ms1 features.

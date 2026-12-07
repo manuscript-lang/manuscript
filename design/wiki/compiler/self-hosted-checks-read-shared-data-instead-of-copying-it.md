@@ -10,5 +10,5 @@ Verified (ms1, `ms1 check tools/repo-check.ms`, 2026-12-03): 220 ms fell to abou
 - `String.to_bytes()` copies; read-only code uses `view_bytes()`, and `s.length()` already counts bytes.
 
 Apply when: adding a pass or helper in `compiler/` that runs per module, per declaration or per token.
-Evidence: `tools/selfhost-bench.ms` (`--workload check-tool`), `valgrind --tool=callgrind` on `ms1 check`.
+Evidence: `tools/ms1/scripts/selfhost-bench.ms` (`--workload check-tool`), `valgrind --tool=callgrind` on `ms1 check`.
 Verify: `ms1 check tools/repo-check.ms` stays within about 2x of the C `ms`; a memcpy-heavy callgrind profile means a copy crept back.

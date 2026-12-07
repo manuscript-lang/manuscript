@@ -51,7 +51,6 @@ typedef struct MsFsEntry {
 
 /* Takes an admission permit for copying `bytes` for a pool job, parking while the pool is full. True when one is held
  * and msstd_fs_release must follow. */
-/* ms-sig: msstd_fs_admit(bytes: i64) -> u8 */
 uint8_t msstd_fs_admit(int64_t bytes);
 /* Returns a permit from msstd_fs_admit. */
 /* ms-sig: msstd_fs_release() */
