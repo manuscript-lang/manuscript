@@ -2125,10 +2125,14 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 		}
 	}
 
-	// `v := xs.first()` and `v := m.get(k)` view an entry of the collection.
+	// `v := xs.first()` and `v := m.get(k)` view an entry of the collection when non-copy.
 	is_view_get := vtag == HK_LIST_GET_OPT or vtag == HK_MAP_GET
 
-	if not self.flow.mutable[into.to_int()] and is_view_get {
+	if (
+		not self.flow.mutable[into.to_int()]
+		and not self.flow.copies[into.to_int()]
+		and is_view_get
+	) {
 		at := self.place_of(self.hir.lhs(value))
 
 		if at != NO_PLACE {
@@ -2178,7 +2182,7 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 		is_view_or := ltag == HK_LIST_GET_OPT or ltag == HK_MAP_GET
 
-		if is_view_or {
+		if is_view_or and not self.flow.copies[into.to_int()] {
 			at := self.place_of(self.hir.lhs(lhs))
 
 			if at != NO_PLACE {
