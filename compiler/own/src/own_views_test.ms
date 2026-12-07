@@ -359,3 +359,15 @@ test "var cannot take borrowed param or view and rejects ref assignment" {
 		)
 	)?
 }
+
+test "a copyable scalar read from a map owns its value" {
+	src := """
+		fn bump(var counts Map[String, Int], key String) String {
+			slot := counts.get(key) or 0
+			counts[key.clone()] = slot + 1
+			return f"{key}_{slot}"
+		}
+	"""
+	msgs := check_src(src)
+	expect_equal(msgs.length(), 0)?
+}

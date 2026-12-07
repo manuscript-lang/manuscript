@@ -3,7 +3,7 @@
 // not an owner. This is the whole use-after-move rule; the walk over HIR it replaces
 // carried the same state by hand.
 import (
-	param_span from "./facts.ms",
+	is_copy_type, param_span from "./facts.ms",
 	type_looks from "@flow/copies.ms",
 	Facts, NO_USE, back_step, live_out, overlap_use from "@flow/facts.ms",
 	ENV_SELF,
@@ -1121,7 +1121,8 @@ export fn check_moves(
 					}
 				}
 			} else if not flow.temps[lo] {
-				if facts.alias[lo].to_int() == lo {
+				// A copyable scalar owns its value, so it borrows nothing.
+				if facts.alias[lo].to_int() == lo and not is_copy_type(func.local_types[lo]) {
 					src := view_source_local(hir, func, cloned, rhs, flow.mutable[lo])
 
 					if src >= 0 and src < locals and src != lo {
