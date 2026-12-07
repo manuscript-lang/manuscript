@@ -393,7 +393,9 @@ export fn mir_result_err(m MirModule, ty UInt32) UInt32 {
 }
 
 // Whether `ty` is stored as a runtime byte list.
-export fn mir_is_bytes(ty UInt32) Bool => ty == MIR_TY_BYTES or ty == MIR_TY_BYTES_BUILDER
+export fn mir_is_bytes(
+	ty UInt32
+) Bool => (ty == MIR_TY_BYTES or ty == MIR_TY_BYTES_BUILDER)
 
 // The type code generation sees for a checker type: a call that never returns (`Never`)
 // has no value, so it is `Void`. Without this one rule a native such as `msrt_panic` is

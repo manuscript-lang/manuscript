@@ -2,7 +2,6 @@
 // leave that much room below the limit. A bound, not a layout: the backends lay values
 // out differently, and only the check needs to be on the safe side of both.
 import (
-	mir_is_bytes,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FN_BASE,
 	MIR_TY_LIST_BASE,
@@ -19,6 +18,7 @@ import (
 	MirFunc,
 	MirModule,
 	is_boxed_opt,
+	mir_is_bytes,
 	mir_result_err,
 	mir_result_ok
 ) from "./mir.ms"

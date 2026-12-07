@@ -4,7 +4,6 @@
 import (
 	display_fn_name from "./display.ms",
 	MIR_TY_BOOL,
-	mir_is_bytes,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -29,6 +28,7 @@ import (
 	MirEnum,
 	MirModule,
 	is_boxed_opt,
+	mir_is_bytes,
 	mir_result_err,
 	mir_result_ok from "./mir.ms",
 )

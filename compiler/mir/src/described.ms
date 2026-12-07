@@ -2,7 +2,6 @@
 // ends: the native's parameter kinds say which operands pass by address and where the
 // type descriptors go, which the written operands do not carry.
 import (
-	mir_is_bytes,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_LIST_BASE,
 	MIR_TY_MAP_BASE,
@@ -14,6 +13,7 @@ import (
 	MIR_TY_UINT8,
 	MIR_TY_VOID,
 	MirModule,
+	mir_is_bytes,
 	mir_result_ok from "./mir.ms",
 	NS_ADDR_IN,
 	NS_ADDR_MUT,

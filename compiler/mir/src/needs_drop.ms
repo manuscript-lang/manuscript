@@ -3,7 +3,6 @@
 // an owned field or payload that owns; that is a least fixed point over the type graph,
 // so a type that reaches itself is decided exactly and no depth cutoff is needed.
 import (
-	mir_is_bytes,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FN_BASE,
 	MIR_TY_LIST_BASE,
@@ -16,6 +15,7 @@ import (
 	MirModule,
 	MirStruct,
 	is_boxed_opt,
+	mir_is_bytes,
 	mir_result_err,
 	mir_result_ok
 ) from "./mir.ms"

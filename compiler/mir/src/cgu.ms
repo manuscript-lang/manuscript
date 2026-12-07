@@ -9,7 +9,6 @@ import (
 
 	is_number from "./display.ms",
 	MIR_TY_BOOL,
-	mir_is_bytes,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -50,6 +49,7 @@ import (
 	MirModule,
 	is_boxed_opt,
 	is_iface_thunk,
+	mir_is_bytes,
 	mir_is_result,
 	mir_result_err,
 	mir_result_ok from "./mir.ms",

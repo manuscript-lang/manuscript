@@ -92,7 +92,6 @@ import (
 	display_fn_name from "@mir/display.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
-	mir_is_bytes,
 	MIR_TY_ENUM_BASE,
 	MIR_TY_FLOAT32,
 	MIR_TY_FLOAT64,
@@ -151,6 +150,7 @@ import (
 	MOP_UNWINDING,
 	MirFunc,
 	MirModule,
+	mir_is_bytes,
 	mir_is_result,
 	mir_scope_of from "@mir/mir.ms",
 )
