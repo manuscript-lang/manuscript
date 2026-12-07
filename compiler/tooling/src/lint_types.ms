@@ -4,7 +4,7 @@
 import (
 	HK_CALL, HK_EXPR_STMT, HirFunc, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
-	TY_ENUM_BASE, TY_STRUCT_BASE from "@hir/types.ms",
+	TY_ENUM_BASE, TY_ERROR, TY_STRUCT_BASE from "@hir/types.ms",
 )
 
 // The type of the last HIR node written at each span of one source file, as shown. The
@@ -12,6 +12,8 @@ import (
 // a conversion) the span of the expression, and the last one is its value.
 export type TypeIndex {
 	names Map[Int, String]
+	// The checker's type id of the same node; rules decide on this, not on `names`.
+	ids Map[Int, UInt32] = Map[Int, UInt32]()
 	tags Map[Int, UInt8] = Map[Int, UInt8]()
 	// The function each call written at a span calls, and the function each declaration
 	// written at a span declares, by function id.
@@ -137,6 +139,7 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 			ty := hir.tys[i].to_int()
 			if not shown.contains(ty) { shown[ty] = type_show(hir, hir.tys[i]) }
 			files[span.file.to_int()].names[key] = shown[ty].clone()
+			files[span.file.to_int()].ids[key] = hir.tys[i]
 			files[span.file.to_int()].tags[key] = hir.tags[i]
 			if hir.tags[i] == HK_CALL {
 				files[span.file.to_int()].callees[key] = hir.a[i]
@@ -169,6 +172,12 @@ export fn type_indexes(hir HirModule) List[TypeIndex] {
 // The type written `[start, end)` as the checker shows it, or "" when it recorded none.
 export fn type_at(index TypeIndex, start, end UInt32) String {
 	return (index.names.get(span_key(start, end)) or "").clone()
+}
+
+// The checker's type id of the last HIR node written `[start, end)`, or `TY_ERROR` when
+// it recorded none.
+export fn type_id_at(index TypeIndex, start, end UInt32) UInt32 {
+	return index.ids.get(span_key(start, end)) or TY_ERROR
 }
 
 // The kind of the last HIR node written `[start, end)`, or 0 when the checker recorded
