@@ -658,3 +658,18 @@ test "a BytesBuilder is its own type, named as such in a mismatch" {
 	expect_equal(hir.diags.length(), 1)?
 	expect_true(hir.diags[0].message.contains("BytesBuilder"))?
 }
+
+test "BytesBuilder.build() returns Bytes" {
+	hir := check_ast(parse(0, """
+		fn demo() Int {
+			var out = BytesBuilder()
+			out.append(1)
+			built := out.build()
+			n Int := built
+			return n
+		}
+	"""))
+	expect_equal(hir.diags.length(), 1)?
+	expect_true(hir.diags[0].message.contains("found Bytes"))?
+	expect_true(not hir.diags[0].message.contains("BytesBuilder"))?
+}
