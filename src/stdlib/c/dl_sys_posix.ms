@@ -1,7 +1,8 @@
 // ms: allow_effect ffi
 
 // Loading shared libraries on Linux and macOS: `dlopen`, `dlsym`, `dlclose` and
-// `dlerror` (glibc keeps them in libdl, which every Linux program links).
+// `dlerror`. The Manuscript link step adds glibc's libdl; a `--static` musl program
+// cannot load libraries and gets the loader's error.
 import CChar, CInt, ConstPtr, Ptr, c_str from "@std/c.ms"
 
 extern fn dlopen(path ConstPtr[CChar]?, flags CInt) Ptr[Void]?

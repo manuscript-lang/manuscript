@@ -2556,7 +2556,8 @@ fn emit_indirect_call(
 	ret_ty := cx.hir.fn_sig_rets[fi]
 
 	// A `CFn[F]` is called through the C ABI, so `F` takes and returns C values.
-	if cty != cx.hir.ty(callee_h) {
+	is_cfn := cty != cx.hir.ty(callee_h)
+	if is_cfn {
 		check_c_signature(cx, "CFn", ptypes.clone(), ret_ty, span.clone())
 	}
 
@@ -2595,7 +2596,7 @@ fn emit_indirect_call(
 		// A call through a `CFn` reads a `.pointer()` argument as an `extern fn` call
 		// does.
 		c_ptr_before := cx.c_ptr_arg
-		cx.c_ptr_arg = if cty != cx.hir.ty(callee_h) {
+		cx.c_ptr_arg = if is_cfn {
 			c_ptr_arg_root(ast, raw_a)
 		} else {
 			AST_NONE

@@ -97,6 +97,6 @@ fn cosine(x Float64) Float64! {
 }
 ```
 
-A wrong `F` is undefined behavior, as it is in C. A `CFn` does not keep its library loaded: closing the `Library` (it closes when it goes out of scope) unloads it, and a `CFn` taken from it must not be called after that. A missing library or symbol is an error that carries the loader's own message.
+A wrong `F` is undefined behavior, as it is in C. A `CFn` does not keep its library loaded: closing the `Library` (it closes when it goes out of scope) unloads it, and a `CFn` taken from it must not be called after that. A program built with `--static` (musl) cannot load libraries: `open_library` returns the loader's error. A missing library or symbol is an error that carries the loader's own message.
 
 `ptr.to_fn[F]()` turns any `Ptr[T]` into a `CFn[F]` with the same address, for C functions that hand out function pointers as `void*`. It needs `ffi` and carries the same promise as `symbol`.

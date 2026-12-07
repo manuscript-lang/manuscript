@@ -51,9 +51,17 @@ test "C writes through a pointer argument of a looked-up function" {
 }
 
 test "the running program is a library" {
-	lib := open_program()?
-	if os() == Os.Windows { return ok(void) }
+	if os() == Os.Windows {
+		// An executable exports no C library symbols there; kernel32 stands in for it.
+		kernel32 := open_library("kernel32.dll")?
+		pid := kernel32.symbol[fn() UInt32]("GetCurrentProcessId")?
+		expect_true(pid() > 0)?
 
+		_program := open_program()?
+		return ok(void)
+	}
+
+	lib := open_program()?
 	strlen := lib.symbol[fn(ConstPtr[CChar]) CSize]("strlen")?
 	text := c_str("manuscript")?
 	expect_equal(strlen(text.pointer()), 10)?
