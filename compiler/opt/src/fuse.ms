@@ -6,6 +6,8 @@
 import (
 	dead_code_sweep from "./dce.ms",
 	forward_fold from "./forward.ms",
+	rewrite_inst_operands from "./ops.ms",
+	promote_locals from "./ssa.ms",
 	successors from "./unwind.ms",
 	MIR_NONE,
 	MIR_TY_BOOL,
@@ -15,6 +17,7 @@ import (
 	MOP_ADD_CHK,
 	MOP_AND,
 	MOP_BCONST,
+	MOP_BLOCK_PARAM,
 	MOP_BRIF,
 	MOP_CAST,
 	MOP_CMP_EQ,
@@ -44,6 +47,7 @@ import (
 	MOP_SUB_CHK,
 	MirEnum,
 	MirFunc,
+	block_param_count,
 	edge_args_of from "@mir/mir.ms",
 	operands_of from "@mir/operands.ms",
 	span_none from "@syntax/span.ms",
@@ -55,6 +59,7 @@ import (
 fn is_fusable_op(op UInt8) Bool {
 	return (
 		op == MOP_ICONST
+		or op == MOP_BLOCK_PARAM
 		or op == MOP_BCONST
 		or op == MOP_FCONST
 		or op == MOP_LOCAL_LOAD
@@ -319,7 +324,8 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	pterm := f.blocks[pre].term
 	if pterm == MIR_NONE or f.ops[pterm.to_int()] != MOP_JMP { return false }
 
-	// `x` sets up the reader: it copies the list, takes its length and enters the header.
+	// `x` sets up the reader: it copies the list, takes its length and enters the header,
+	// handing it the counter's start and the other carried values.
 	xterm := f.blocks[x].term
 	if xterm == MIR_NONE or f.ops[xterm.to_int()] != MOP_JMP { return false }
 
@@ -349,74 +355,58 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	}
 
 	if reader_stores.is_empty() or measure == MIR_NONE { return false }
+	if block_of(f, measure) != x or facts.users[measure.to_int()].length() != 1 { return false }
 
 	var rloads = List[UInt32]()
 	for loc in aliases {
 		rloads.extend(facts.loads[loc])
 	}
-	if facts.users[measure.to_int()].length() != 1 { return false }
 
-	len_store := facts.users[measure.to_int()][0]
-	if f.ops[len_store.to_int()] != MOP_LOCAL_STORE or block_of(f, len_store) != x { return false }
-	if block_of(f, measure) != x { return false }
+	// The reader's header: its parameters, then `counter < length`, then the body or
+	// the exit. The counter is the parameter the compare reads.
+	np := block_param_count(f, hr.to_uint32() or 0)
+	hrins := f.blocks[hr].insts.clone()
+	if hrins.length() != np + 1 or np == 0 { return false }
 
-	ll := f.a[len_store.to_int()].to_int()
-	if addr_taken[ll] or facts.stores[ll].length() != 1 or facts.loads[ll].length() != 1 { return false }
+	compare := hrins[np]
+	if f.ops[compare.to_int()] != MOP_CMP_LT or f.b[compare.to_int()] != measure { return false }
 
-	// The reader's header: counter < length, then the body or the exit.
-	hrins := f.blocks[hr].insts
-	if hrins.length() != 3 { return false }
-
-	counter_load := hrins[0]
-	length_load := hrins[1]
-	compare := hrins[2]
-	if f.ops[counter_load.to_int()] != MOP_LOCAL_LOAD { return false }
-	if (
-		f.ops[length_load.to_int()] != MOP_LOCAL_LOAD
-		or f.a[length_load.to_int()].to_int() != ll
-	) { return false }
-	if (
-		f.ops[compare.to_int()] != MOP_CMP_LT
-		or f.a[compare.to_int()] != counter_load
-		or f.b[compare.to_int()] != length_load
-	) {
-		return false
+	counter := f.a[compare.to_int()]
+	var kc = -1
+	for k in 0..np {
+		if hrins[k] == counter { kc = k }
 	}
+	if kc < 0 or f.ops[counter.to_int()] != MOP_BLOCK_PARAM { return false }
 
 	rterm := f.blocks[hr].term
 	if (
 		rterm == MIR_NONE
 		or f.ops[rterm.to_int()] != MOP_BRIF
 		or f.a[rterm.to_int()] != compare
+		or not edge_args_of(f, rterm, 0).is_empty()
+		or not edge_args_of(f, rterm, 1).is_empty()
 	) { return false }
 
 	rex := f.b[rterm.to_int()].to_int()
 	body0 := f.extra[rex].to_int()
 	exit := f.extra[rex + 1].to_int()
-	counter := f.a[counter_load.to_int()].to_int()
-	if (
-		addr_taken[counter]
-		or aliases.contains(counter)
-		or counter == ll
-		or counter == target
-	) { return false }
+	if block_param_count(f, exit.to_uint32() or 0) != 0 { return false }
+	if block_param_count(f, body0.to_uint32() or 0) != 0 { return false }
 
-	// The counter starts in `x` and steps by one in the one latch.
-	if facts.stores[counter].length() != 2 { return false }
+	// The counter starts at 0 in `x` and steps by one in the one latch.
+	if facts.preds[hr].length() != 2 { return false }
 
-	var step = MIR_NONE
-	var start = MIR_NONE
+	xargs := edge_args_of(f, xterm, 0)
+	if xargs.length() != np { return false }
 
-	for st in facts.stores[counter] {
-		if block_of(f, st) == x { start = st } else { step = st }
+	start := xargs[kc]
+	if f.ops[start.to_int()] != MOP_ICONST or f.ints[f.a[start.to_int()].to_int()] != 0 { return false }
+
+	var latch = -1
+	for p in facts.preds[hr] {
+		if p != x { latch = p }
 	}
-
-	if start == MIR_NONE or step == MIR_NONE { return false }
-
-	latch := block_of(f, step)
-	if latch < 0 or facts.preds[hr].length() != 2 or not facts.preds[hr].contains(
-		latch
-	) { return false }
+	if latch < 0 { return false }
 
 	lterm := f.blocks[latch].term
 	if (
@@ -425,52 +415,52 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 		or f.a[lterm.to_int()].to_int() != hr
 	) { return false }
 
-	bumped := f.b[step.to_int()]
+	largs := edge_args_of(f, lterm, 0)
+	if largs.length() != np { return false }
+
+	bumped := largs[kc]
 	bi := bumped.to_int()
 	if f.ops[bi] != MOP_ADD and f.ops[bi] != MOP_ADD_CHK { return false }
+	if f.a[bi] != counter { return false }
 
 	one := f.b[bi]
-	if (
-		f.ops[f.a[bi].to_int()] != MOP_LOCAL_LOAD
-		or f.a[f.a[bi].to_int()].to_int() != counter
-	) { return false }
 	if f.ops[one.to_int()] != MOP_ICONST or f.ints[f.a[one.to_int()].to_int()] != 1 { return false }
+
+	// The counter is read by the header, the step and element reads, and nothing else.
+	for u in facts.users[counter.to_int()] {
+		if u == compare or u == bumped { continue }
+		if f.ops[u.to_int()] != MOP_LIST_GET or f.b[u.to_int()] != counter { return false }
+	}
 
 	// The reader reads its list only by the counter: each load is an element read.
 	for ld in rloads {
-		if facts.users[ld.to_int()].is_empty() { continue }
-
 		for u in facts.users[ld.to_int()] {
 			ui := u.to_int()
-			if f.ops[ui] != MOP_LIST_GET or f.a[ui] != ld { return false }
-
-			idx := f.b[ui]
-			if (
-				f.ops[idx.to_int()] != MOP_LOCAL_LOAD
-				or f.a[idx.to_int()].to_int() != counter
-			) { return false }
+			if f.ops[ui] != MOP_LIST_GET or f.a[ui] != ld or f.b[ui] != counter { return false }
 		}
 	}
 
-	// The counter is read by the header, the step and element reads, and nothing else;
-	// the reader's list and counter are read only inside its body.
-	for ld in facts.loads[counter] {
-		for u in facts.users[ld.to_int()] {
-			ui := u.to_int()
-			if u == compare or u == bumped { continue }
-			if f.ops[ui] != MOP_LIST_GET { return false }
-		}
+	// The other parameters are plain values the reader carries; the rewrite keeps them
+	// in locals while the loops are joined and promotes them again.
+	for k in 0..np {
+		if k != kc and not is_scalar_ty(f.tys[hrins[k].to_int()]) { return false }
 	}
 
 	body_opt := region(f, body0, hr)
 	if body_opt == null { return false }
 
 	body := body_opt.clone()
+
 	for b in body {
 		for sc in successors(f, b) {
 			if sc != hr and not contains_block(body, sc) { return false }
 		}
+		for p in facts.preds[b] {
+			if p != hr and not contains_block(body, p) { return false }
+		}
 	}
+
+	if facts.preds[exit].length() != 1 or facts.preds[exit][0] != hr { return false }
 	if (
 		contains_block(body, x)
 		or contains_block(body, hb)
@@ -485,11 +475,6 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 
 	for ld in rloads {
 		if not contains_block(body, block_of(f, ld)) { return false }
-	}
-
-	for ld in facts.loads[counter] {
-		bl := block_of(f, ld)
-		if bl != hr and not contains_block(body, bl) { return false }
 	}
 
 	// What the fused loop holds must be plain: the builder's loop and the reader's.
@@ -534,9 +519,33 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 		}
 	}
 
+	// The reader runs inside the builder's loop, so it may use no value the builder's
+	// loop defines (a value of its header is the current iteration's, not the last).
+	var in_builder = f.ops.map(o => false)
+	for b in builder_all {
+		for id in f.blocks[b].insts {
+			in_builder[id.to_int()] = true
+		}
+	}
+
+	for b in reader_all {
+		for id in f.blocks[b].insts {
+			for v in operands_of(f, id) {
+				if v != MIR_NONE and in_builder[v.to_int()] { return false }
+			}
+		}
+		for v in term_operands(f, f.blocks[b].term) {
+			if in_builder[v.to_int()] { return false }
+		}
+	}
+
+	for a in xargs {
+		if in_builder[a.to_int()] { return false }
+	}
+
 	// The two loops share no local that either writes, except the ones the rewrite sets
 	// up.
-	var own = [target, ll, counter]
+	var own = [target]
 	own.extend(aliases)
 
 	mine := touched(f, facts, builder_all, own)
@@ -557,17 +566,92 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	// ---- the rewrite ----
 	elem := f.add_local(elem_ty)
 
-	// `x`'s setup, minus the list, its length and the counter's start, moves above the
-	// builder loop.
+	// The other carried values live in locals while the loops are one: stored where the
+	// reader was entered and stepped, loaded at the top of the body and of the exit.
+	var carried = List[UInt32]()
+	var body_loads = List[UInt32]()
+	var exit_loads = List[UInt32]()
+
+	for k in 0..np {
+		if k == kc {
+			carried.append(MIR_NONE)
+			continue
+		}
+
+		pty := f.tys[hrins[k].to_int()]
+		loc := f.add_local(pty)
+		carried.append(loc)
+		void f.emit(
+			x.to_uint32() or 0,
+			MOP_LOCAL_STORE,
+			MIR_TY_VOID,
+			loc,
+			xargs[k],
+			span_none(),
+		)
+		void f.emit(
+			latch.to_uint32() or 0,
+			MOP_LOCAL_STORE,
+			MIR_TY_VOID,
+			loc,
+			largs[k],
+			span_none(),
+		)
+
+		bl := f.emit(body0.to_uint32() or 0, MOP_LOCAL_LOAD, pty, loc, 0, span_none())
+		el := f.emit(exit.to_uint32() or 0, MOP_LOCAL_LOAD, pty, loc, 0, span_none())
+		body_loads.append(bl)
+		exit_loads.append(el)
+	}
+
+	// The loads were appended; they belong first in their blocks.
+	if not body_loads.is_empty() {
+		var head = body_loads.clone()
+		head.extend(f.blocks[body0].insts.filter(id => not body_loads.contains(id)))
+		f.blocks[body0].insts = head
+
+		var top = exit_loads.clone()
+		top.extend(f.blocks[exit].insts.filter(id => not exit_loads.contains(id)))
+		f.blocks[exit].insts = top
+	}
+
+	// The loads were appended; they belong first in their blocks.
+	if not body_loads.is_empty() {
+		f.blocks[body0].insts = put_first(f.blocks[body0].insts, body_loads)
+		f.blocks[exit].insts = put_first(f.blocks[exit].insts, exit_loads)
+	}
+
+	// A use of a carried value inside the body takes the body's load; one after it
+	// takes the exit's.
+	var in_body = f.ops.map(o => MIR_NONE)
+	var after_body = f.ops.map(o => MIR_NONE)
+	var q = 0
+
+	for k in 0..np {
+		if k == kc { continue }
+
+		in_body[hrins[k].to_int()] = body_loads[q]
+		after_body[hrins[k].to_int()] = exit_loads[q]
+		q += 1
+	}
+
+	for b in 0..f.blocks.length() {
+		if b == hr { continue }
+
+		if contains_block(body, b) {
+			rewrite_block(f, b, in_body)
+		} else {
+			rewrite_block(f, b, after_body)
+		}
+	}
+
+	// `x`'s setup, minus the list and its length, moves above the builder loop.
 	var setup = List[UInt32]()
 
 	for id in f.blocks[x].insts {
-		if (
-			id == loaded
-			or reader_stores.contains(id)
-			or id == measure
-			or id == len_store
-		) { continue }
+		if id == loaded or reader_stores.contains(
+			id
+		) or id == measure { continue }
 
 		setup.append(id)
 	}
@@ -598,6 +682,7 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	f.b[ai] = value
 	f.terminate(s.to_uint32() or 0, MOP_JMP, body0.to_uint32() or 0, 0, span_none())
 	f.a[lterm.to_int()] = after
+	f.set_edge_args(lterm, 0, [])
 
 	// An element read of the reader is the element stored.
 	for ld in rloads {
@@ -609,8 +694,9 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 		}
 	}
 
-	// The builder's exit goes straight to the reader's.
+	// The builder's exit goes straight to the reader's exit; the header is unreachable.
 	f.a[xterm.to_int()] = exit.to_uint32() or 0
+	f.set_edge_args(xterm, 0, [])
 
 	// The reader's list no longer exists: the drops of its names go with it.
 	for b in 0..f.blocks.length() {
@@ -629,6 +715,21 @@ fn fuse_pair(var f MirFunc, facts Facts, addr_taken List[Bool], app UInt32) Bool
 	}
 
 	return true
+}
+
+// Rewrites the operands of block `b` through `subst`.
+fn rewrite_block(var f MirFunc, b Int, subst List[UInt32]) Void {
+	for id in f.blocks[b].insts.clone() {
+		rewrite_inst_operands(f, id, subst)
+	}
+	rewrite_inst_operands(f, f.blocks[b].term, subst)
+}
+
+// `first` ahead of the rest of `insts`.
+fn put_first(insts, first List[UInt32]) List[UInt32] {
+	var out = first.clone()
+	out.extend(insts.filter(id => not first.contains(id)))
+	return out
 }
 
 // Fuses one builder/reader pair in `f`; whether it changed.
@@ -681,6 +782,8 @@ export fn fuse_lists(var f MirFunc, enums List[MirEnum]) Bool {
 
 	while fuse_once(f) {
 		changed = true
+		dead_code_sweep(f)
+		promote_locals(f)
 		forward_fold(f, enums)
 		dead_code_sweep(f)
 	}

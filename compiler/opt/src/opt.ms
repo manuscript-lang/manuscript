@@ -5,6 +5,7 @@ import (
 
 	dead_code_sweep from "./dce.ms",
 	forward_fold from "./forward.ms",
+	fuse_lists from "./fuse.ms",
 	inline_module, prune_dead_funcs from "./inline.ms",
 	range_elide_func from "./range.ms",
 	specialize_int_sorts from "./sort_order.ms",
@@ -137,7 +138,7 @@ export fn optimize_mir_in_place(
 	prune_dead_funcs(mir)
 
 	// The passes above read locals as memory; from here the scalar locals are values,
-	// and forwarding and dead-code removal clean up what that exposes. A pass moves
+	// and forwarding, list fusion and dead-code removal work on them. A pass moves
 	// above this line once it reads values.
 	promote_module_locals(mir)
 
@@ -146,6 +147,7 @@ export fn optimize_mir_in_place(
 
 		forward_fold(mir.funcs[idx], mir.enums)
 		dead_code_sweep(mir.funcs[idx])
+		void fuse_lists(mir.funcs[idx], mir.enums)
 	}
 }
 
