@@ -413,6 +413,21 @@ test "a nullable pattern reads a nullable's value and its null" {
 	expect_equal(hir.diags.length(), 0)?
 }
 
+test "a qualified arm over a nullable says a nullable has no qualified cases" {
+	src := """
+		fn f(o Int?) Int {
+			match o {
+				Optional.some(n) => return n
+				Optional.null => return 0
+			}
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 2)?
+	expect_true(hir.diags[0].message.contains("a nullable has no qualified cases"))?
+	expect_true(hir.diags[1].message.contains("a nullable has no qualified cases"))?
+}
+
 test "two instances of a generic enum are different types" {
 	src := """
 		enum Opt[T] {
