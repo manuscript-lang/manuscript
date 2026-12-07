@@ -8,6 +8,7 @@ import (
 	sha256 from "@std/crypto/crypto.ms",
 
 	CACHE_KEY_LEN, binary_id, sha256_hex_prefix from "@cache/binary_id.ms",
+	is_hex_name from "@cache/cache.ms",
 	MirCgu,
 	MirCguPlan,
 	cgu_fn_symbol_by_name,
@@ -49,6 +50,7 @@ import (
 	mir_is_result,
 	mir_result_ok from "@mir/mir.ms",
 	is_json_tree from "@mir/shape_image.ms",
+	ProjectGraph from "@syntax/graph.ms",
 	Span from "@syntax/span.ms",
 )
 
@@ -1017,4 +1019,122 @@ export fn cranelift_cgu_key(
 		file_paths,
 		file_sources,
 	)
+}
+
+// Decoded program link manifest (`.mslink`): whether the program links the runtime
+// archives and the ordered 32-hex object keys passed to `lld`.
+export type LinkManifest {
+	uses_runtime Bool
+	obj_keys List[String]
+}
+
+fn strip_cr(s String) String {
+	if s.ends_with("\r") { return s.view(0, s.length() - 1).clone() }
+	return s.clone()
+}
+
+// Encodes a `.mslink` manifest payload: `MSLK1 <0|1> <count>\n` followed by `<count>`
+// 32-hex object keys in exact linker order.
+export fn encode_link_manifest(uses_runtime Bool, obj_keys List[String]) Bytes {
+	var b = BytesBuilder()
+	rt := if uses_runtime { "1" } else { "0" }
+	b.append_bytes(f"MSLK1 {rt} {obj_keys.length()}\n".view_bytes())
+
+	for k in obj_keys {
+		b.append_bytes(k.view_bytes())
+		b.append(10)
+	}
+
+	return b.build()
+}
+
+// Strictly decodes a `.mslink` manifest payload. Strips at most one trailing `\r` per
+// line (Windows line endings) and rejects truncated payloads, `count <= 0`, non-32-hex
+// keys, or extra lines so any corruption degrades cleanly to a miss.
+export fn decode_link_manifest(data Bytes) LinkManifest? {
+	text := data.decode_utf8()
+	if text == null or not text.ends_with("\n") { return null }
+
+	body := text.view(0, text.length() - 1).clone()
+	lines := body.split("\n")
+	if lines.length() < 2 { return null }
+
+	header := strip_cr(lines[0].clone())
+	parts := header.split(" ")
+	if parts.length() != 3 or parts[0] != "MSLK1" { return null }
+	if parts[1] != "0" and parts[1] != "1" { return null }
+
+	count := parts[2].parse_int()
+	if count == null or count <= 0 or count != lines.length() - 1 { return null }
+
+	var keys = List[String](reserve: count)
+
+	for i in 1..lines.length() {
+		k := strip_cr(lines[i].clone())
+		if not is_hex_name(k, CACHE_KEY_LEN) { return null }
+
+		keys.append(k)
+	}
+
+	return LinkManifest(uses_runtime: parts[1] == "1", obj_keys: keys)
+}
+
+// Computes the 32-hex program cache key for a cleanly loaded `ProjectGraph` and build
+// mode, hashing every byte that influences checking, lowering, optimization, or `.o`
+// emission.
+export fn link_manifest_key(
+	compiler_id,
+	backend_lib_id,
+	triple,
+	level String,
+	tests,
+	need_main,
+	drops,
+	force_split Bool,
+	graph ProjectGraph,
+) String {
+	var b = BytesBuilder()
+	push_str(b, "ms1-link-manifest-v1")
+	push_str(b, compiler_id)
+	push_str(b, backend_lib_id)
+	push_str(b, triple)
+	push_str(b, level)
+	push_bool(b, tests)
+	push_bool(b, need_main)
+	push_bool(b, drops)
+	push_bool(b, force_split)
+	push_str(b, graph.stdlib_root)
+
+	var ss_keys = graph.stdlib_sources.keys().map(k => k.clone())
+	ss_keys.sort((x, y) => x.compare(y))
+	push_u32(b, ss_keys.length())
+
+	for k in ss_keys {
+		push_str(b, k)
+		push_str(b, graph.stdlib_sources.get(k) or "")
+	}
+
+	// Hash `graph.modules` in `0..len` index order (preserving `m.id`, entry
+	// `modules[0]`, and `dwarf_dir = dirname(modules[0].path)`).
+	push_u32(b, graph.modules.length())
+
+	for m in graph.modules {
+		b.append_uint32_le(m.id)
+		push_str(b, m.path)
+		push_bool(b, m.is_stdlib)
+		push_str(b, m.source)
+		push_u32_list(b, m.deps)
+
+		var sp_keys = m.spec_to_dep.keys().map(k => k.clone())
+		sp_keys.sort((x, y) => x.compare(y))
+		push_u32(b, sp_keys.length())
+
+		for sk in sp_keys {
+			push_str(b, sk)
+			b.append_uint32_le(m.spec_to_dep.get(sk) or 0)
+		}
+	}
+
+	push_u32_list(b, graph.topo_order)
+	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
 }

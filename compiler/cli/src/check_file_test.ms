@@ -11,7 +11,11 @@ import (
 	join from "@std/os/path.ms",
 	expect_contains, expect_equal, expect_true from "@std/test/test.ms",
 
-	check_file_report, check_input_entry, render_input from "./check_file.ms",
+	check_file_report,
+	check_input_entry,
+	check_loaded_graph,
+	load_graph_for_build,
+	render_input from "./check_file.ms",
 	CacheMode, cache_mod_path, cache_mod_store, open_cache from "@cache/cache.ms",
 	ModCacheConfig, ModCacheLog, load_project_cached from "@project/loader.ms",
 	encode_ast from "@syntax/ast_codec.ms",
@@ -152,5 +156,29 @@ test "load_project_cached hits on warm load, invalidates edited files, and recov
 	expect_equal(rec_log.hits, warm_log.hits - 1)?
 	expect_equal(rec_log.miss_keys.length(), 1)?
 	expect_equal(rec_graph.diags.length(), 0)?
+	void remove(root, true)
+}
+
+test "load_graph_for_build separates clean graph load from type checking and surfaces graph errors early" {
+	root := temporary_directory("ms-load-split-")?
+	good := join([root.clone(), "good.ms"])
+	write_file(good.clone(), "export fn main() Void {\n\treturn\n}\n").wait()?
+
+	loaded_good := load_graph_for_build(good, false, false)
+	expect_true(loaded_good.early == null)?
+	expect_true(loaded_good.graph != null)?
+
+	checked_good := check_loaded_graph(loaded_good, false, false, true)
+	expect_true(not checked_good.failed())?
+
+	bad_import := join([root.clone(), "bad_import.ms"])
+	write_file(
+		bad_import.clone(),
+		"import (missing from \"./nope.ms\")\nexport fn main() Void {\n\treturn\n}\n",
+	).wait()?
+
+	loaded_bad := load_graph_for_build(bad_import, false, false)
+	expect_true(loaded_bad.early != null)?
+	expect_true(loaded_bad.graph == null)?
 	void remove(root, true)
 }
