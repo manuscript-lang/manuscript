@@ -5,6 +5,8 @@
 #include <stdio.h>
 
 #include "base/env.h"
+#include "base/fatal.h"
+#include "base/parallel.h"
 #include "base/sort.h"
 
 static bool is_raw(const MirFunc *func) {
@@ -270,41 +272,127 @@ static void declare_runtime(MirModule *module, ElCx *shared) {
                                        MR_SHIELD_EXIT);
 }
 
-/* Whether any function is Raw, and whether a Raw function closes by hand or by a closing owner. */
-static bool scan(const MirModule *module, bool *closes) {
-  bool any_raw = false;
+/* Collects the indices of Raw functions and whether any Raw function closes by hand or by a closing owner. */
+static uint32_t scan_raw(const MirModule *module, uint32_t *raw_ids, bool *closes) {
+  uint32_t nraw = 0;
   for (size_t index = 0; index < module->funcs.len; index++) {
     const MirFunc *func = &module->funcs.ptr[index];
-    const bool raw = is_raw(func);
-    any_raw = any_raw || raw;
-    for (size_t b = 0; raw && b < func->blocks.len; b++) {
+    if (!is_raw(func)) {
+      continue;
+    }
+    raw_ids[nraw++] = (uint32_t)index;
+    for (size_t b = 0; !*closes && b < func->blocks.len; b++) {
       const MirInstList *insts = &func->blocks.ptr[b].insts;
       for (size_t i = 0; i < insts->len; i++) {
-        *closes = *closes || (insts->ptr[i].op == MOP_ScopeOwn && insts->ptr[i].imm.b >= 1);
+        if (insts->ptr[i].op == MOP_ScopeOwn && insts->ptr[i].imm.b >= 1) {
+          *closes = true;
+          break;
+        }
       }
     }
   }
-  return any_raw;
+  return nraw;
+}
+
+typedef struct ElabPool {
+  const MirModule *module;
+  const ElCx *shared;
+  MirFunc *work;
+  bool *oks;
+  MsStrBuild *errors;
+  MirModule views[MS_PARALLEL_MAX_WORKERS];
+  MsArena scratches[MS_PARALLEL_MAX_WORKERS];
+  bool started[MS_PARALLEL_MAX_WORKERS];
+} ElabPool;
+
+static void elab_worker(void *context, size_t worker, size_t idx) {
+  ElabPool *pool = context;
+  if (!pool->started[worker]) {
+    pool->views[worker] = *pool->module;
+    pool->views[worker].arena = ms_arena_new();
+    pool->scratches[worker] = ms_arena_new();
+    pool->started[worker] = true;
+  }
+  MirModule *view = &pool->views[worker];
+  MsArena *scratch = &pool->scratches[worker];
+  MsStrBuild message = ms_strbuild_new();
+  ElCx cx = *pool->shared;
+  cx.ma = scratch;
+  cx.m = view;
+  cx.error = &message;
+  /* `pool->module->funcs.ptr` stays untouched while `work[idx]` is rewritten, so recursive or sibling
+   * calls read the original function signatures without a stand-in or data race. */
+  const bool ok = elaborate_function(&cx, view, &pool->work[idx]);
+  pool->oks[idx] = ok;
+  if (!ok) {
+    ms_strbuild_append(&pool->errors[idx], ms_names_span(&view->names, pool->work[idx].name));
+    ms_strbuild_append_text(&pool->errors[idx], ": ");
+    ms_strbuild_append(&pool->errors[idx], ms_strbuild_span(&message));
+  }
+  ms_strbuild_free(&message);
+  ms_arena_reset(scratch);
 }
 
 bool mir_elaborate(MirModule *module, MsStrBuild *error) {
   ElCx shared = {.close = module->close,
                  .shield_enter = MIR_NONE,
                  .shield_exit = MIR_NONE};
+  MsArena top = ms_arena_new();
+  uint32_t *raw_ids = MS_ARENA_NEW_ARRAY(&top, uint32_t, module->funcs.len + 1);
   bool closes = false;
-  if (!scan(module, &closes)) {
+  const uint32_t nraw = scan_raw(module, raw_ids, &closes);
+  if (nraw == 0) {
+    ms_arena_free(&top);
     return true;
   }
   if (closes) {
     declare_runtime(module, &shared);
   }
-  MsArena scratch = ms_arena_new();
-  const size_t count = module->funcs.len;
+  MsString dump = ms_string_empty();
+  const bool dump_on = ms_env_get("MS_ELAB_DUMP", &dump) && ms_string_span(&dump).len != 0;
+  ms_string_release(&dump);
   bool ok = true;
-  for (size_t index = 0; index < count && ok; index++) {
-    ok = !is_raw(&module->funcs.ptr[index]) || run_one(module, (uint32_t)index, &shared, &scratch, error);
+  if (nraw < 8 || dump_on) {
+    MsArena scratch = ms_arena_new();
+    for (uint32_t k = 0; k < nraw && ok; k++) {
+      ok = run_one(module, raw_ids[k], &shared, &scratch, error);
+    }
+    ms_arena_free(&scratch);
+  } else {
+    ElabPool *pool = MS_ARENA_NEW(&top, ElabPool);
+    pool->module = module;
+    pool->shared = &shared;
+    pool->work = MS_ARENA_NEW_ARRAY(&top, MirFunc, nraw);
+    pool->oks = MS_ARENA_NEW_ARRAY(&top, bool, nraw);
+    pool->errors = MS_ARENA_NEW_ARRAY(&top, MsStrBuild, nraw);
+    for (uint32_t k = 0; k < nraw; k++) {
+      pool->work[k] = module->funcs.ptr[raw_ids[k]];
+      pool->errors[k] = ms_strbuild_new();
+    }
+    (void)ms_parallel_for(nraw, 8, elab_worker, pool);
+    for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) {
+      if (!pool->started[w]) {
+        continue;
+      }
+      ms_arena_free(&pool->scratches[w]);
+      ms_arena_absorb(&module->arena, &pool->views[w].arena);
+      MirModule expected = *module;
+      expected.arena = pool->views[w].arena;
+      if (!ms_span_equal(ms_span_of((const uint8_t *)&expected, sizeof expected),
+                         ms_span_of((const uint8_t *)&pool->views[w], sizeof pool->views[w]))) {
+        ms_fatal(MS_FATAL_INVARIANT, "mir_elaborate changed the module");
+      }
+    }
+    for (uint32_t k = 0; k < nraw; k++) {
+      module->funcs.ptr[raw_ids[k]] = pool->work[k];
+      if (!pool->oks[k] && ok) {
+        ok = false;
+        ms_strbuild_append(error, ms_strbuild_span(&pool->errors[k]));
+      }
+      ms_strbuild_free(&pool->errors[k]);
+    }
   }
-  ms_arena_free(&scratch);
+  ms_arena_free(&top);
   /* The helper references are consumed: later passes renumber functions. */
   for (size_t index = 0; ok && index < module->funcs.len; index++) {
     module->funcs.ptr[index].has_slot_result = false;
