@@ -55,7 +55,7 @@ foreach(layer compiler tooling lsp cli lint)
 endforeach()
 
 # `cmake --build <dir> --target conform`: the conformance corpus (parse, check, run, test) and the command
-# fixtures, replayed against ms1 (the self-hosted compiler, built into the unpacked distribution archive), one `passed/total` line each (cmake/Conform.cmake).
+# fixtures, replayed against the ms built here (the fixtures with ms1, the self-hosted compiler, built into the unpacked distribution archive), one `passed/total` line each (cmake/Conform.cmake).
 # MS_CONFORM_ENFORCE=ON fails the target on any corpus difference; the command fixtures always must pass.
 # `conform-commands` replays only the command fixtures (tests/commands).
 option(MS_CONFORM_ENFORCE "Fail conform when a corpus phase has a difference" OFF)
