@@ -139,7 +139,7 @@ set(MS_RUNTIME_STATIC_ARCHIVES \"${musl_archive_list}\")
       -P "${CMAKE_SOURCE_DIR}/cmake/MsPackage.cmake"
     DEPENDS ${executable} ms_llvm_shim ms_cranelift_shim COMMENT "Assembling the distribution archive" VERBATIM)
   add_custom_target(dist-smoke
-    COMMAND ${CMAKE_COMMAND} "-DDIST=${CMAKE_BINARY_DIR}/dist" "-DWORK=${CMAKE_BINARY_DIR}/dist-smoke"
+    COMMAND ${CMAKE_COMMAND} "-DDIST=${CMAKE_BINARY_DIR}/dist" "-DWORK=${CMAKE_BINARY_DIR}/dist-smoke" "-DSOURCE=${CMAKE_SOURCE_DIR}"
       -P "${CMAKE_SOURCE_DIR}/cmake/PackageSmoke.cmake"
     DEPENDS dist COMMENT "Building the hello example with the unpacked archive alone" VERBATIM)
   target_include_directories(${executable} PRIVATE "${CMAKE_BINARY_DIR}/generated")

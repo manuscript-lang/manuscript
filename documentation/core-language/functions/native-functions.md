@@ -9,6 +9,8 @@ weight = 3
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
+// ms: allow_effect ffi
+
 import expect_equal from "@std/test/test.ms"
 
 extern fn llabs(value Int) Int
@@ -79,4 +81,24 @@ test "a C struct crosses by value" {
 
 An extern has no body. It may be exported. It cannot be generic, take defaults or `var` parameters, or be a method.
 
-Pass `--link <file>` (repeatable) to `ms build`, `ms run`, `ms test`, or `ms bench` to link an object file or static library that defines `extern fn` symbols.
+Pass `--link <file>` (repeatable) to `ms build`, `ms run`, `ms test`, or `ms bench` to link an object file or static library that defines `extern fn` symbols. A project can list the same files in `ms.toml` under [`[link]`](../../developer-tooling/builds/project-configuration.md#native-files), with a table per OS.
+
+## Loading a library at run time
+
+`@std/c/dl.ms` loads a shared library after the program starts, with `dlopen` and `dlsym` on Linux and macOS and `LoadLibraryW` and `GetProcAddress` on Windows. `open_library(path)` opens one, `open_program()` opens the running program itself, and `lib.symbol[F](name)` looks up a function. The name alone says nothing about the signature, so you write it: `F` is the function type, and the result is a `CFn[F]` that you call like any function. A `CFn` is checked as an `extern fn` is: its parameters and result are C values, and `.pointer()` and `pointer_to(x)` work as arguments to it.
+
+<!-- manuscript-example: {"mode":"fragment"} -->
+```manuscript
+// ms: allow_effect ffi
+import open_library from "@std/c/dl.ms"
+
+fn cosine(x Float64) Float64! {
+    lib := open_library("libm.so.6")?
+    cos := lib.symbol[fn(Float64) Float64]("cos")?
+    return ok(cos(x))
+}
+```
+
+A wrong `F` is undefined behavior, as it is in C. A `CFn` does not keep its library loaded: closing the `Library` (it closes when it goes out of scope) unloads it, and a `CFn` taken from it must not be called after that. A program built with `--static` (musl) cannot load libraries: `open_library` returns the loader's error. A missing library or symbol is an error that carries the loader's own message.
+
+`ptr.to_fn[F]()` turns any `Ptr[T]` into a `CFn[F]` with the same address, for C functions that hand out function pointers as `void*`. It needs `ffi` and carries the same promise as `symbol`.

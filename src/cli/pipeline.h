@@ -13,6 +13,7 @@ typedef enum MsBuildType { MS_BUILD_DEBUG, MS_BUILD_RELEASE, MS_BUILD_MINSIZEREL
 typedef struct MsLinkRequest {
   MsCheckProgram *program; /* checked, without diagnostics */
   uint32_t entry;          /* the module declaring `main` */
+  const MsGraph *graph;    /* the loaded project: its [link] files go in before the `link` ones */
   MsSpan source_path;      /* real OS path of project root or entry file, for workspace-local `.ms-cache/` */
   MsBuildType build_type;
   MsSpan output;           /* the executable to write */

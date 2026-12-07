@@ -225,6 +225,19 @@ MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty) {
   return result;
 }
 
+MsTy body_call_signature(Body *body, MsPos pos, MsTy ty, bool *c_fn) {
+  const MsTyTable *types = &body->program->types;
+  if (ty == MS_TY_NONE || !ms_ty_is(types, ty, MS_BUILTIN_CFn) || ms_ty_arg_count(types, ty) != 1) {
+    return ty;
+  }
+  const MsTy signature = ms_ty_args(types, ty)[0];
+  *c_fn = true;
+  if (ms_ty_kind(types, signature) == MS_TY_FUNCTION) {
+    body_check_c_signature(body, pos, "CFn", signature);
+  }
+  return signature;
+}
+
 static bool name_target(Body *body, const MsExpr *callee, MsTy expected, Target *target) {
   const MsLocal *local = body_find_local(body, callee->u.sym);
   if (local != NULL) {
@@ -233,11 +246,11 @@ static bool name_target(Body *body, const MsExpr *callee, MsTy expected, Target 
     const MsTy shown = local->narrowed != MS_TY_NONE ? local->narrowed : local->ty;
     body_set_type(body, callee->id, shown);
     body_note_narrowing(body, callee, shown);
-    target->sig = shown;
+    target->sig = body_call_signature(body, callee->pos, shown, &target->c_fn);
     target->ast = local->fn_params;
     target->names = local->fn_names;
     target->ast_module = local->fn_module;
-    return shown != MS_TY_NONE && ms_ty_kind(&body->program->types, shown) == MS_TY_FUNCTION;
+    return target->sig != MS_TY_NONE && ms_ty_kind(&body->program->types, target->sig) == MS_TY_FUNCTION;
   }
   const MsSymbol *symbol = body_find_symbol(body, callee->u.sym);
   if (symbol == NULL && body->resolver.self != MS_TY_NONE &&
@@ -461,7 +474,7 @@ bool body_resolve_target(Body *body, const MsExpr *callee, MsTy expected, Target
   if (callee->kind == MS_E_MEMBER) {
     return member_target(body, callee, target);
   }
-  target->sig = body_expr(body, callee, MS_TY_NONE);
+  target->sig = body_call_signature(body, callee->pos, body_expr(body, callee, MS_TY_NONE), &target->c_fn);
   target->ref = (MsRef){0};
   return target->sig != MS_TY_NONE && ms_ty_kind(&body->program->types, target->sig) == MS_TY_FUNCTION;
 }

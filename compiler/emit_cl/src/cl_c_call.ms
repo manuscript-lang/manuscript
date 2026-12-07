@@ -6,18 +6,25 @@
 // C layout in a stack area, and the parts are loaded from (or stored to) that area.
 import (
 	cl_ext, cl_scalar_ty, type_layout from "./cl_abi.ms",
+	CL_BITCAST,
 	CL_EQ,
 	CL_EXT_NONE,
 	CL_F32,
 	CL_F64,
+	CL_FPROMOTE,
 	CL_I16,
 	CL_I32,
 	CL_I64,
 	CL_I8,
 	CL_NE,
 	CL_NOTRAP,
+	CL_SEXTEND,
+	CL_UEXTEND,
 	ms_cl_call,
+	ms_cl_call_indirect,
+	ms_cl_cast,
 	ms_cl_f64const,
+	ms_cl_func_addr,
 	ms_cl_icmp,
 	ms_cl_iconst,
 	ms_cl_load_mem,
@@ -25,10 +32,13 @@ import (
 	ms_cl_sig_new,
 	ms_cl_sig_param,
 	ms_cl_sig_ret,
+	ms_cl_sig_variadic,
 	ms_cl_stack_addr,
 	ms_cl_stack_slot,
 	ms_cl_store from "./cl_ffi.ms",
 	CArg,
+	C_ABI_APPLE_ARM64,
+	C_ABI_WIN64,
 	C_PART_F32,
 	C_PART_F64,
 	C_PART_I16,
@@ -44,7 +54,12 @@ import (
 	c_operand_order,
 	is_c_struct,
 	is_nullable_word_struct from "@mir/c_call.ms",
-	MIR_TY_BOOL, MIR_TY_STRUCT_BASE, MIR_TY_VOID, MirFunc, MirModule from "@mir/mir.ms",
+	MIR_TY_BOOL,
+	MIR_TY_INT32,
+	MIR_TY_STRUCT_BASE,
+	MIR_TY_VOID,
+	MirFunc,
+	MirModule from "@mir/mir.ms",
 )
 
 fn part_ty(kind Int) UInt32 {
@@ -282,8 +297,9 @@ fn struct_args(
 }
 
 // Calls extern `callee` (declared as `callee_id`) with argument values `args`; `out`
-// is the address of the result value for a struct result, else unused. Returns the
-// scalar result, or 0.
+// is the address of the result value for a struct result, else unused. A call through
+// a `CFn` has `indirect_addr` (a nonzero value) and the `indirect_sig` it states.
+// Returns the scalar result, or 0.
 export fn emit_c_call(
 	b UInt64,
 	module MirModule,
@@ -291,7 +307,9 @@ export fn emit_c_call(
 	callee_id UInt32,
 	args List[UInt32],
 	ty,
-	out UInt32,
+	out,
+	indirect_sig,
+	indirect_addr UInt32,
 ) UInt32 {
 	sig := c_classify(module, callee, module.c_abi)
 	var cargs List[UInt32] = []
@@ -328,7 +346,11 @@ export fn emit_c_call(
 	} else {
 		0
 	}
-	rets := ms_cl_call(b, callee_id, cargs, u32(nrets))
+	rets := if indirect_addr != 0 {
+		ms_cl_call_indirect(b, indirect_sig, indirect_addr, cargs, u32(nrets))
+	} else {
+		ms_cl_call(b, callee_id, cargs, u32(nrets))
+	}
 	if sig.ret.pass == C_PASS_PARTS {
 		for k in 0..rets.length() {
 			ms_cl_store(
@@ -359,6 +381,124 @@ export fn emit_c_call(
 	if is_nullable_word_struct(module, ty) {
 		i64_to_opt_ptr(b, rets[0], out, 0)
 		return 0
+	}
+
+	return rets[0]
+}
+
+// Calls variadic extern `callee` (declared as `callee_id`): `args` are its fixed
+// parameters and then this call's own arguments, all C scalars or pointers. The call
+// states its own signature and goes through the address, so one declaration serves
+// every call. System V x86-64 sets `%al` for a variadic signature. Apple's arm64 passes
+// each variadic argument in an 8-byte stack slot, which a signature cannot say: the
+// registers are used up with unused arguments first, so the variadic ones fall on the
+// stack, each widened to 8 bytes. Win64's callee reads a variadic double from its
+// integer slot. Returns the scalar result, or 0 (a pointer result is stored to `out`).
+export fn emit_variadic_call(
+	b,
+	c UInt64,
+	module MirModule,
+	callee MirFunc,
+	callee_id UInt32,
+	args List[UInt32],
+	ty,
+	out UInt32,
+) UInt32 {
+	sig := ms_cl_sig_new(c)
+	ms_cl_sig_variadic(c, sig)
+
+	apple := module.c_abi == C_ABI_APPLE_ARM64
+	var cargs List[UInt32] = []
+	var ints = 0
+	var floats = 0
+
+	for p in 0..args.length() {
+		pty := callee.local_types[p]
+		extra := p >= callee.nfixed
+
+		// The variadic arguments start on the stack: use up the registers first.
+		if p == callee.nfixed and apple {
+			while ints < 8 {
+				ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+				cargs.append(ms_cl_iconst(b, CL_I64, 0))
+				ints += 1
+			}
+
+			while floats < 8 {
+				ms_cl_sig_param(c, sig, CL_F64, CL_EXT_NONE)
+				cargs.append(ms_cl_f64const(b, 0.0))
+				floats += 1
+			}
+		}
+
+		if is_word_struct(module, pty) {
+			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+			cargs.append(ms_cl_load_mem(b, CL_I64, CL_NOTRAP, args[p], 0))
+			ints += 1
+			continue
+		}
+
+		cty := cl_scalar_ty(pty)
+
+		if cty == CL_F32 and extra {
+			// C promotes a variadic float to double.
+			ms_cl_sig_param(c, sig, CL_F64, CL_EXT_NONE)
+			cargs.append(ms_cl_cast(b, CL_FPROMOTE, CL_F64, args[p]))
+			floats += 1
+		} else if cty == CL_F64 and extra and module.c_abi == C_ABI_WIN64 {
+			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+			cargs.append(ms_cl_cast(b, CL_BITCAST, CL_I64, args[p]))
+			ints += 1
+		} else if cty == CL_F32 or cty == CL_F64 {
+			ms_cl_sig_param(c, sig, cty, CL_EXT_NONE)
+			cargs.append(args[p])
+			floats += 1
+		} else if cty == CL_I32 and extra and apple {
+			signed := pty == MIR_TY_INT32
+			ms_cl_sig_param(c, sig, CL_I64, CL_EXT_NONE)
+			cargs.append(
+				ms_cl_cast(
+					b,
+					if signed { CL_SEXTEND } else { CL_UEXTEND },
+					CL_I64,
+					args[p],
+				)
+			)
+			ints += 1
+		} else {
+			ms_cl_sig_param(c, sig, cty, cl_ext(pty))
+			cargs.append(args[p])
+			ints += 1
+		}
+	}
+
+	returns_word := is_word_struct(module, ty)
+	if ty != MIR_TY_VOID {
+		ms_cl_sig_ret(
+			c,
+			sig,
+			if returns_word { CL_I64 } else { cl_scalar_ty(ty) },
+			CL_EXT_NONE,
+		)
+	}
+
+	nrets := if ty == MIR_TY_VOID { 0 } else { 1 }
+	rets := ms_cl_call_indirect(
+		b,
+		sig,
+		ms_cl_func_addr(b, callee_id),
+		cargs,
+		u32(nrets),
+	)
+	if nrets == 0 { return 0 }
+
+	if returns_word {
+		ms_cl_store(b, CL_NOTRAP, rets[0], out, 0)
+		return 0
+	}
+
+	if ty == MIR_TY_BOOL {
+		return ms_cl_icmp(b, CL_NE, rets[0], ms_cl_iconst(b, CL_I8, 0))
 	}
 
 	return rets[0]

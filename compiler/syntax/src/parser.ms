@@ -1208,6 +1208,7 @@ fn var Parser.parse_param_group(
 		or next == TK_FN
 		or next == TK_LPAREN
 		or next == TK_AMP
+		or next == TK_LBRACKET
 		or is_contextual_name(next)
 	) {
 		self.error(
@@ -1393,7 +1394,23 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	var pstarts = List[UInt32]()
 	self.skip_newlines()
 
+	var is_variadic = false
+
 	while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
+		if is_extern and self.peek() == TK_ELLIPSIS and not pnames.is_empty() {
+			// `extern fn f(a CInt, ...)`: a C variadic function.
+			self.pos += 1
+			is_variadic = true
+			self.skip_newlines()
+
+			if self.peek() == TK_COMMA {
+				self.pos += 1
+				self.skip_newlines()
+			}
+
+			break
+		}
+
 		self.parse_param_group(
 			pnames,
 			ptypes,
@@ -1447,6 +1464,24 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	ret_id := self.ast.strings.intern(ret_name)
 	var body = AST_NONE
 	var is_bodiless = false
+	var extern_link = ""
+
+	if is_extern and self.peek() == TK_IDENT and self.peek_word() == "from" {
+		self.pos += 1
+
+		if self.peek() == TK_STRING {
+			sym_id := self.intern_string_advance()
+			sym := self.ast.strings.get(sym_id).clone()
+
+			if sym.is_empty() {
+				self.error("extern link symbol cannot be empty")
+			} else {
+				extern_link = sym
+			}
+		} else {
+			self.error("expected link symbol string after 'from'")
+		}
+	}
 
 	if not is_extern {
 		if self.peek() == TK_ARROW {
@@ -1550,6 +1585,12 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	decl_id := self.ast.add_node(NK_FN_DECL, name_id, extra_idx, self.span_from(start))
 	self.ast.add_type_params(decl_id, fn_tparams)
 	self.ast.name_spans[decl_id] = name_sp
+	if not extern_link.is_empty() {
+		self.ast.extern_link_names[decl_id] = extern_link
+	}
+	if is_variadic {
+		self.ast.variadic_decls.append(decl_id)
+	}
 
 	if recv_tparam_count > 0 {
 		self.ast.receiver_decls.append(decl_id)
@@ -2574,10 +2615,13 @@ fn Parser.looks_like_typed_bind() Bool {
 }
 
 // Whether the bracket at the cursor, closed, is followed by `:=` or `=`: a
-// destructuring pattern, which does not exist.
+// destructuring pattern, which does not exist. A `(` pattern needs a top-level comma:
+// `(1 + 2) = 1` is a plain assignment to a non-name target.
 fn Parser.looks_like_pattern_bind() Bool {
 	var i = self.pos
 	var depth = 0
+	var top_comma = false
+	paren := self.tokens.kinds[self.pos] == TK_LPAREN
 
 	while i < self.tokens.length() {
 		tk := self.tokens.kinds[i]
@@ -2589,8 +2633,10 @@ fn Parser.looks_like_pattern_bind() Bool {
 
 			if depth == 0 {
 				nxt := self.tokens.kinds[i + 1]
-				return nxt == TK_COLON_EQ or nxt == TK_EQ
+				return (nxt == TK_COLON_EQ or nxt == TK_EQ) and (top_comma or not paren)
 			}
+		} else if tk == TK_COMMA and depth == 1 {
+			top_comma = true
 		} else if tk == TK_EOF {
 			return false
 		}
@@ -4288,10 +4334,23 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 		}
 
 		var is_extern = false
+		var is_packed = false
+		var is_union = false
 
 		if parser.peek() == TK_EXTERN {
 			is_extern = true
 			parser.pos += 1
+
+			if (
+				parser.peek() == TK_IDENT
+				and parser.peek_word() == "packed"
+				and parser.peek_at(1) == TK_TYPE
+			) {
+				is_packed = true
+				parser.pos += 1
+			} else if parser.peek() == TK_IDENT and parser.peek_word() == "union" {
+				is_union = true
+			}
 		}
 
 		var opaque = false
@@ -4320,9 +4379,21 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 			if is_extern and parser.peek() == TK_LBRACE {
 				parser.error(EXTERN_BODY_MSG)
 			}
-			if d != AST_NONE { parser.ast.decls.append(d) }
-		} else if k == TK_TYPE {
+			if d != AST_NONE {
+				parser.ast.decls.append(d)
+			}
+		} else if k == TK_TYPE or is_union {
 			d := parser.parse_type_decl(exported, is_extern)
+
+			if (
+				d != AST_NONE
+				and (is_packed or is_union)
+				and parser.ast.tags[d.to_int()] == NK_EXTERN_TYPE
+			) {
+				what := if is_packed { "`extern packed type`" } else { "`extern union`" }
+				parser.error(f"{what} requires a `\{ ... \}` body of C fields")
+			}
+
 			if d != AST_NONE { parser.ast.decls.append(d) }
 		} else if k == TK_ENUM {
 			d := parser.parse_enum_decl(exported)
@@ -4354,9 +4425,17 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 		if opaque and parser.ast.decls.length() > decl_count {
 			parser.ast.opaque_decls.append(parser.ast.decls[decl_count])
 		}
+
 		if is_extern and parser.ast.decls.length() > decl_count {
 			parser.ast.extern_decls.append(parser.ast.decls[decl_count])
+			if is_packed {
+				parser.ast.packed_decls.append(parser.ast.decls[decl_count])
+			}
+			if is_union {
+				parser.ast.union_decls.append(parser.ast.decls[decl_count])
+			}
 		}
+
 		if parser.pos <= decl_start { parser.pos = decl_start + 1 }
 		parser.skip_newlines()
 	}

@@ -2979,6 +2979,12 @@ fn emit_closure_arith_op(
 	if op == MOP_CLOSURE {
 		fn_sym := ctx_fn_sym(ctx, module, a.to_int())
 
+		// The bare code address of a function (a `c_fn` entry), not a closure.
+		if ty == MIR_TY_INT {
+			lines.append(f"  %v{id} = ptrtoint ptr {fn_sym} to i64")
+			return true
+		}
+
 		if b == MIR_NONE {
 			lines.append(
 				f"  %c0_{id} = insertvalue \{ ptr, ptr \} undef, ptr {fn_sym}, 0"
@@ -3271,6 +3277,22 @@ fn emit_closure_arith_op(
 	return false
 }
 
+// How a call names `callee`: `@symbol`, or for a C variadic function its type (the
+// declared parameters, then `...`) before the symbol.
+fn callee_symbol_ref(
+	ctx EmitCtx,
+	module MirModule,
+	callee MirFunc,
+	kinds List[Int],
+	symbol String,
+) String {
+	if not callee.variadic { return f"@{symbol}" }
+
+	var types = extern_param_types(ctx, module, callee, kinds, callee.nfixed)
+	types.append("...")
+	return f"({types.join(", ")}) @{symbol}"
+}
+
 fn emit_call_op(
 	ctx EmitCtx,
 	module MirModule,
@@ -3286,9 +3308,17 @@ fn emit_call_op(
 	ex := b.to_int()
 	var argc = f.extra[ex].to_int()
 
+	// A call through a `CFn`: the first argument is the address, the rest are C's.
+	if callee.c_indirect {
+		c_args := (1..argc).map(c_ai => f.extra[ex + 1 + c_ai])
+		lines.append(f"  %cfp{id} = inttoptr i64 %v{f.extra[ex + 1]} to ptr")
+		emit_c_call(ctx, module, callee, f"%cfp{id}", c_args, id, ty, lines)
+		return
+	}
+
 	if callee.is_extern and c_sig_needed(module, callee) {
 		c_args := (0..argc).map(c_ai => f.extra[ex + 1 + c_ai])
-		emit_c_call(ctx, module, callee, callee.name, c_args, id, ty, lines)
+		emit_c_call(ctx, module, callee, f"@{callee.name}", c_args, id, ty, lines)
 		return
 	}
 
@@ -3323,6 +3353,10 @@ fn emit_call_op(
 			native_symbol(callee.name)
 		}
 		if tree { argc -= 1 }
+
+		// A call of a C variadic function names its type: the declared parameters, then
+		// `...`.
+		callee_ref := callee_symbol_ref(ctx, module, callee, kinds, callee_name)
 
 		while ai < argc {
 			arg_id := f.extra[ex + 1 + ai]
@@ -3554,20 +3588,20 @@ fn emit_call_op(
 		}
 
 		if ty == MIR_TY_VOID {
-			lines.append(f"  call void @{callee_name}({arg_strs.join(", ")})")
+			lines.append(f"  call void {callee_ref}({arg_strs.join(", ")})")
 		} else if is_extern_direct(ty) {
 			if ty == MIR_TY_BOOL {
 				lines.append(
-					f"  %er_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
+					f"  %er_{id} = call i8 {callee_ref}({arg_strs.join(", ")})"
 				)
 				lines.append(f"  %v{id} = icmp ne i8 %er_{id}, 0")
 			} else {
 				lines.append(
-					f"  %v{id} = call {llvm_ty_ctx(ctx, module, ty)} @{callee_name}({arg_strs.join(", ")})"
+					f"  %v{id} = call {llvm_ty_ctx(ctx, module, ty)} {callee_ref}({arg_strs.join(", ")})"
 				)
 			}
 		} else if is_word(module, ty) {
-			lines.append(f"  %ew_{id} = call i64 @{callee_name}({arg_strs.join(", ")})")
+			lines.append(f"  %ew_{id} = call i64 {callee_ref}({arg_strs.join(", ")})")
 			lines.append(
 				f"  %v{id} = insertvalue {llvm_ty_ctx(ctx, module, ty)} undef, i64 %ew_{id}, 0"
 			)
@@ -3598,7 +3632,7 @@ fn emit_call_op(
 
 				arg_strs.append(f"ptr %ee_{id}")
 				lines.append(
-					f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
+					f"  %eok_{id} = call i8 {callee_ref}({arg_strs.join(", ")})"
 				)
 				lines.append(f"  %eb_{id} = icmp eq i8 %eok_{id}, 0")
 				lines.append(f"  %ev_{id} = load %MsString, ptr %ee_{id}")
@@ -3632,7 +3666,7 @@ fn emit_call_op(
 					arg_strs.append(f"ptr %ee_{id}")
 				}
 				lines.append(
-					f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
+					f"  %eok_{id} = call i8 {callee_ref}({arg_strs.join(", ")})"
 				)
 				lines.append(f"  %ez_{id} = icmp eq i8 %eok_{id}, 0")
 				lines.append(f"  %en_{id} = icmp eq i8 %eok_{id}, 16")
@@ -3676,7 +3710,7 @@ fn emit_call_op(
 					arg_strs.append(f"ptr %ee_{id}")
 				}
 				lines.append(
-					f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})"
+					f"  %eok_{id} = call i8 {callee_ref}({arg_strs.join(", ")})"
 				)
 				lines.append(f"  %eb_{id} = icmp eq i8 %eok_{id}, 0")
 				lines.append(f"  %ov_{id} = load {ok_ty}, ptr %eo_{id}")
@@ -3710,7 +3744,7 @@ fn emit_call_op(
 			lines.append(f"  %eo_{id} = alloca {inner_ty}")
 			lines.append(f"  store {inner_ty} zeroinitializer, ptr %eo_{id}")
 			arg_strs.append(f"ptr %eo_{id}")
-			lines.append(f"  %eok_{id} = call i8 @{callee_name}({arg_strs.join(", ")})")
+			lines.append(f"  %eok_{id} = call i8 {callee_ref}({arg_strs.join(", ")})")
 			lines.append(f"  %eb_{id} = icmp ne i8 %eok_{id}, 0")
 			lines.append(f"  %ev_{id} = load {inner_ty}, ptr %eo_{id}")
 			lines.append(
@@ -3724,7 +3758,7 @@ fn emit_call_op(
 			lines.append(f"  %eo_{id} = alloca {rty}")
 			lines.append(f"  store {rty} zeroinitializer, ptr %eo_{id}")
 			arg_strs.append(f"ptr %eo_{id}")
-			lines.append(f"  call void @{callee_name}({arg_strs.join(", ")})")
+			lines.append(f"  call void {callee_ref}({arg_strs.join(", ")})")
 			lines.append(f"  %v{id} = load {rty}, ptr %eo_{id}")
 		}
 
@@ -5349,38 +5383,20 @@ fn runtime_declared_set() Map[String, Bool] {
 	return declared
 }
 
-fn emit_extern_func_decl(
+// The LLVM parameter types of extern `f` from its first `count` parameters (every one
+// for a function that is not variadic), then the descriptors a native takes after them.
+fn extern_param_types(
 	ctx EmitCtx,
 	module MirModule,
 	f MirFunc,
-	base_declared Map[String, Bool],
-	var declared Map[String, Bool],
-	var lines List[String],
-) Void {
-	kinds := described_kinds(module, f.name)
-	symbol := if kinds.is_empty() {
-		f.name.clone()
-	} else {
-		native_symbol(f.name)
-	}
-	if (
-		base_declared.contains(symbol)
-		or declared.contains(symbol)
-		or (kinds.is_empty() and f.name.contains("__"))
-	) { return }
-
-	declared[symbol.clone()] = true
-
-	if c_sig_needed(module, f) {
-		lines.append(c_declare(ctx, module, f, symbol))
-		return
-	}
-
+	kinds List[Int],
+	count Int,
+) List[String] {
 	var ptys = List[String]()
 	limit := described_count(kinds, f.ret_type)
 	var ki = 0
 
-	for p in 0..f.param_count.to_int() {
+	for p in 0..count {
 		pty := f.local_types[p]
 		is_var := p < f.param_is_var.length() and f.param_is_var[p]
 
@@ -5455,6 +5471,45 @@ fn emit_extern_func_decl(
 		ki += 1
 	}
 
+	return ptys
+}
+
+fn emit_extern_func_decl(
+	ctx EmitCtx,
+	module MirModule,
+	f MirFunc,
+	base_declared Map[String, Bool],
+	var declared Map[String, Bool],
+	var lines List[String],
+) Void {
+	if f.c_indirect { return }
+
+	kinds := described_kinds(module, f.name)
+	symbol := if kinds.is_empty() {
+		f.name.clone()
+	} else {
+		native_symbol(f.name)
+	}
+	if (
+		base_declared.contains(symbol)
+		or declared.contains(symbol)
+		or (kinds.is_empty() and f.name.contains("__"))
+	) { return }
+
+	declared[symbol.clone()] = true
+
+	if c_sig_needed(module, f) {
+		lines.append(c_declare(ctx, module, f, symbol))
+		return
+	}
+
+	var ptys = extern_param_types(
+		ctx,
+		module,
+		f,
+		kinds,
+		if f.variadic { f.nfixed } else { f.param_count.to_int() },
+	)
 	var rty_s = "void"
 
 	if f.ret_type == MIR_TY_VOID {
@@ -5486,6 +5541,9 @@ fn emit_extern_func_decl(
 		ptys.append("ptr")
 	}
 
+	if f.variadic {
+		ptys.append("...")
+	}
 	lines.append(f"declare {rty_s} @{symbol}({ptys.join(", ")})")
 }
 
@@ -5986,8 +6044,9 @@ export fn emit_llvm_ir(module MirModule) String {
 
 		var opt_descs = Map[UInt32, Layout]()
 		var ctors = Map[UInt32, Bool]()
+		var wrappers = Set[String]()
 		for st in shape_types {
-			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, lines)
+			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, wrappers, lines)
 		}
 		if not ctors.is_empty() {
 			lines.append(
@@ -7119,8 +7178,9 @@ fn emit_common_cgu_ir(
 		)
 
 		var ctors = Map[UInt32, Bool]()
+		var wrappers = Set[String]()
 		for st in shape_types {
-			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, common_body)
+			shape_table_ir_ctx(ctx, module, st, opt_descs, ctors, wrappers, common_body)
 		}
 
 		if not shape_eq_hash.is_empty() {

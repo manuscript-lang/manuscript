@@ -81,7 +81,7 @@ static bool unsupported_table(Reader *r, const TomlTable *table) {
   return manifest_fail_at(r, table->at,
                  manifest_formatted(r,
                            "unsupported manifest table [%a]; ms.toml supports only [project], [workspace], "
-                           "[aliases], [embed], [dependencies] and [effects]: %b",
+                           "[aliases], [embed], [dependencies], [effects] and [link]: %b",
                            table->name,
                            ms_span_of_text(package ? "rename it to [project] with name, source, and entry"
                                                    : "ms.toml has no other tables")));
@@ -188,7 +188,8 @@ static bool read_tables(Reader *r) {
     const TomlTable *table = &r->document->tables.ptr[t];
     const bool known = ms_span_is_text(table->name, "project") || ms_span_is_text(table->name, "aliases") ||
                        ms_span_is_text(table->name, "embed") || ms_span_is_text(table->name, "dependencies") ||
-                       ms_span_is_text(table->name, "effects") || ms_span_is_text(table->name, "workspace");
+                       ms_span_is_text(table->name, "effects") || ms_span_is_text(table->name, "workspace") ||
+                       manifest_link_table(table->name);
     if (!known) {
       return unsupported_table(r, table);
     }
@@ -304,6 +305,23 @@ static bool check_aliases(Reader *r) {
   return true;
 }
 
+static bool check_links(Reader *r) {
+  for (size_t i = 0; i < r->out->link_files.len; i++) {
+    MsLinkFile *file = &r->out->link_files.ptr[i];
+    MsProjectError cause = {0};
+    if (!resolve(r, file->path, &file->path, &cause)) {
+      return manifest_fail_at(r, file->at, manifest_formatted(r, "link file %a cannot be resolved: %b; [link] names native files inside "
+                                                                 "this project root, so create it or fix the path",
+                                                              file->path, ms_project_error_text(r->arena, &cause)));
+    }
+    if (!ms_file_is_regular(file->path)) {
+      return manifest_fail_at(r, file->at, manifest_formatted(r, "link file %a is not a file; build it first or fix the path in [link]",
+                                                              file->path, file->path));
+    }
+  }
+  return true;
+}
+
 static bool check_embeds(Reader *r) {
   for (size_t i = 0; i < r->out->embeds.len; i++) {
     MsManifestName *embed = &r->out->embeds.ptr[i];
@@ -396,7 +414,7 @@ static bool check_project(Reader *r) {
                                                   "source = \"src\" (add entry = \"src/main.ms\" for an executable)",
                                                ms_message_take_builder(r->arena, &missing), m->name));
   }
-  return check_source(r) && check_entry(r) && check_aliases(r) && manifest_check_packages(r) && check_embeds(r);
+  return check_source(r) && check_entry(r) && check_aliases(r) && manifest_check_packages(r) && check_embeds(r) && check_links(r);
 }
 
 bool ms_manifest_find(const ManifestNameList *list, MsSpan name, MsSpan *target) {
@@ -456,6 +474,7 @@ void ms_manifest_free(MsManifest *manifest) {
   manifest_name_list_free(&manifest->deps);
   manifest_name_list_free(&manifest->aliases);
   manifest_name_list_free(&manifest->embeds);
+  link_file_list_free(&manifest->link_files);
   dependency_list_free(&manifest->dependencies);
   manifest_name_list_free(&manifest->path_dependencies);
   allowed_effects_list_free(&manifest->allowed_effects);

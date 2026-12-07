@@ -574,6 +574,15 @@ MirValue fn_c_array_zero(LowerFn *fn, MirTy ty);
 MirValue fn_c_array_lit(LowerFn *fn, const MsExpr *expr, MirTy ty, MirTy elem_ty);
 MirValue fn_c_array_get(LowerFn *fn, MirValue arr, MirValue idx, MirTy arr_ty, uint32_t len, MirTy elem_ty);
 MirValue fn_c_array_set(LowerFn *fn, MirValue arr, MirValue idx, MirValue val, MirTy arr_ty, uint32_t len, MirTy elem_ty);
+MirValue fn_c_zero(LowerFn *fn, MirTy ty);
+MirValue fn_c_union_new(LowerFn *fn, const MsCall *call, const MirValue *args, MirTy ty);
+MirValue fn_c_union_get(LowerFn *fn, MirValue base, MirTy field_ty);
+MirValue fn_c_union_set(LowerFn *fn, MirValue value, MirTy union_ty);
+bool fn_c_errno_info(const LowerFn *fn, MsTy ty, MsTy *inner_out, bool *is_last_error);
+/* `CFn[F]`, a C function pointer (lower_c_callback.c): `c_fn(f)`, and a call through one. */
+MirValue fn_c_callback_address(LowerFn *fn, const MsExpr *expr);
+bool fn_is_c_function_pointer(LowerFn *fn, const MsExpr *callee);
+MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr);
 MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret);
 MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
 /* The runtime function a bodiless standard-library function `id` is, called with `arg_count` arguments. */
@@ -644,6 +653,7 @@ void fn_field_hole(LowerFn *fn, MirValue address, MirTy ty);
 bool fn_store_field_in_place(LowerFn *fn, const MsExpr *place, MirValue address, MirValue value);
 /* Reads the field `expr` names where it lies, when its record stays in a cell. */
 bool fn_read_field_in_place(LowerFn *fn, const MsExpr *expr, MirValue *value);
+bool fn_take_field_out(LowerFn *fn, const MsExpr *expr, MirValue *value);
 bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *ty);
 MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out);
 /* Evaluates the scalar index keys of `place` now, outermost first, so a later argument cannot run before them. */

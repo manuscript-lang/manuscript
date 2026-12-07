@@ -149,6 +149,8 @@ export extern fn ms_cl_free(c UInt64) Void
 // Signatures, declarations, data & DWARF
 export extern fn ms_cl_sig_new(c UInt64) UInt32
 
+export extern fn ms_cl_sig_variadic(c UInt64, sig UInt32) Void
+
 export extern fn ms_cl_sig_param(c UInt64, sig, ty, ext UInt32) Void
 
 export extern fn ms_cl_sig_ret(c UInt64, sig, ty, ext UInt32) Void

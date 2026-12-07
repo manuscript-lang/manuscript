@@ -325,8 +325,17 @@ bool fmt_token_space(const MsToken *tokens, size_t at) {
     const int closes = fmt_closes_parameter_list(tokens, at);
     return closes < 0 ? tokens[at].lo != tokens[at - 1].hi : closes == 1;
   }
+  if (previous == MS_T_RBracket && current == MS_T_Name && at >= 3 &&
+      tokens[at - 3].kind == MS_T_LBracket && tokens[at - 2].kind == MS_T_Number) {
+    return false; // `[N]T`: the element type touches `]`
+  }
   if (current == MS_T_LBracket && (previous == MS_T_Name || previous == MS_T_SelfKw ||
                                    previous == MS_T_RBracket || previous == MS_T_RParen)) {
+    if (previous == MS_T_Name) {
+      // `sun_path [108]CChar` is a name and its fixed-size array type, `xs[0]` an index or
+      // generic application: per-line spacing cannot tell them apart, so the authored gap decides.
+      return tokens[at].lo != tokens[at - 1].hi;
+    }
     return false;
   }
   if (previous == MS_T_Minus && minus_is_unary(tokens, at)) {

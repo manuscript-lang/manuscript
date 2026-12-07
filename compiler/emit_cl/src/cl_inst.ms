@@ -32,7 +32,8 @@ import (
 	cl_c_slot,
 	cl_c_store_struct_or_opt,
 	declare_c_sig,
-	emit_c_call from "./cl_c_call.ms",
+	emit_c_call,
+	emit_variadic_call from "./cl_c_call.ms",
 	ClDataTable, shape_table_data_id, type_desc_data_id from "./cl_data.ms",
 	CL_BAND,
 	CL_BOR,
@@ -2337,6 +2338,49 @@ fn emit_extern_call(
 	ex := bv.to_int()
 	var argc = f.extra[ex].to_int()
 
+	if callee.variadic {
+		v_args := (0..argc).map(v_ai => cx.vals[f.extra[ex + 1 + v_ai].to_int()])
+		out := if is_word_ty(module, ty) { zero_val(b, module, ty) } else { 0 }
+		v := emit_variadic_call(
+			b,
+			rt.c,
+			module,
+			callee,
+			extern_id(module, rt, callee, false),
+			v_args,
+			ty,
+			out,
+		)
+		cx.vals[i] = if out != 0 { out } else { v }
+		return
+	}
+
+	// A call through a `CFn`: the first argument is the address, the rest are C's.
+	if callee.c_indirect {
+		c_args := (1..argc).map(c_ai => cx.vals[f.extra[ex + 1 + c_ai].to_int()])
+		out := if is_c_struct(module, ty) or is_word_ty(module, ty) or is_nullable_word_struct(
+			module,
+			ty,
+		) {
+			zero_val(b, module, ty)
+		} else {
+			0
+		}
+		v := emit_c_call(
+			b,
+			module,
+			callee,
+			0,
+			c_args,
+			ty,
+			out,
+			declare_c_sig(rt.c, module, callee),
+			cx.vals[f.extra[ex + 1].to_int()],
+		)
+		cx.vals[i] = if out != 0 { out } else { v }
+		return
+	}
+
 	if c_sig_needed(module, callee) {
 		c_args := (0..argc).map(c_ai => cx.vals[f.extra[ex + 1 + c_ai].to_int()])
 		out := if is_c_struct(module, ty) or is_word_ty(module, ty) or is_nullable_word_struct(
@@ -2355,6 +2399,8 @@ fn emit_extern_call(
 			c_args,
 			ty,
 			out,
+			0,
+			0,
 		)
 		cx.vals[i] = if out != 0 { out } else { v }
 		return
@@ -3840,6 +3886,12 @@ export fn emit_inst(
 		ep_raw := ms_cl_load_mem(b, CL_I64, CL_NOTRAP_ALIGNED, clo, 8)
 		ep := ms_cl_binary(b, CL_BAND, ep_raw, ms_cl_iconst(b, CL_I64, -2))
 		_r := ms_cl_call(b, fn_id, [fp, ep], 0)
+		return
+	}
+
+	if op == MOP_CLOSURE and ty == MIR_TY_INT {
+		// The bare code address of a function (a `c_fn` entry), not a closure.
+		cx.vals[i] = ms_cl_func_addr(b, cx.fn_ids[a.to_int()])
 		return
 	}
 

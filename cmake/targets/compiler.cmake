@@ -107,7 +107,7 @@ ms_library(ms_check compiler/check
     imports.c resolve.c signatures.c methods.c implements.c properties.c bounds.c instantiate.c typevars.c types.c
     type_ops.c facts.c bodies.c exprs.c exprs_ops.c conversions.c calls.c call_target.c call_report.c type_members.c match.c
     mismatch.c native.c operands.c nullable_methods.c narrow.c members.c drop_labels.c test_fixture.c recursion.c order.c exprs_mismatch.c
-    try_check.c opaque.c externs.c mod_cache.c mod_encode.c mod_decode.c
+    try_check.c opaque.c externs.c externs_struct.c mod_cache.c mod_encode.c mod_decode.c
   LINK ms_base ms_syntax ms_project)
 
 ms_library(ms_own compiler/own
@@ -135,7 +135,7 @@ add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 
 ms_library(ms_lower compiler/lower
   SOURCES
-    lower_types.c lower_scope.c lower_unwind.c lower_func.c lower_expr.c lower_temporary.c lower_stmt.c lower_var_scan.c lower_destructure.c lower_field.c lower_call.c lower_var_slot.c lower_native.c lower_c.c lower_native_update.c
+    lower_types.c lower_scope.c lower_unwind.c lower_func.c lower_expr.c lower_temporary.c lower_stmt.c lower_var_scan.c lower_destructure.c lower_field.c lower_call.c lower_var_slot.c lower_native.c lower_c.c lower_c_callback.c lower_native_update.c
     lower_native_list.c lower_native_roles.c lower_scalar_ops.c lower_object.c lower_extern.c lower_conv.c lower_for.c lower_close.c lower_parts.c
     lower_temp.c lower_text.c lower_match.c lower_list.c lower_iflet.c lower_closure.c lower_captures.c
     lower_map_entry.c lower_or.c lower_assign_take.c lower_funcval.c lower_default.c lower_glue.c lower_hooks.c lower_result.c lower_tests.c lower_entry.c

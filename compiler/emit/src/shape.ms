@@ -395,6 +395,7 @@ export fn shape_table_ir_ctx(
 	ty UInt32,
 	var opts Map[UInt32, Layout],
 	var ctors Map[UInt32, Bool],
+	var wrappers Set[String],
 	var lines List[String],
 ) Void {
 	var b = ShapeBuild()
@@ -479,16 +480,24 @@ export fn shape_table_ir_ctx(
 			continue
 		}
 
+		// One wrapper per default function, shared by every table that names it: a
+		// table repeats the members of the tables nested in it, so a per-table
+		// wrapper made the object grow with the square of the type graph.
 		fn_sym := ctx_fn_sym(ctx, module, thunk - 1)
-		fty := llvm_ty_ctx(ctx, module, b.types[b.members[mi].shape])
-		lines.append(
-			f"define internal void @.shape_default.{stem}.{mi}(ptr %out, ptr %rec) \{"
-		)
-		lines.append(f"  %v = call {fty} {fn_sym}(ptr %rec)")
-		lines.append(f"  store {fty} %v, ptr %out")
-		lines.append("  ret void")
-		lines.append("}")
-		slots.append(f"ptr @.shape_default.{stem}.{mi}")
+		wrapper := f".shape_default.{thunk - 1}"
+
+		if not wrappers.contains(wrapper) {
+			wrappers.add(wrapper.clone())
+
+			fty := llvm_ty_ctx(ctx, module, b.types[b.members[mi].shape])
+			lines.append(f"define internal void @{wrapper}(ptr %out, ptr %rec) \{")
+			lines.append(f"  %v = call {fty} {fn_sym}(ptr %rec)")
+			lines.append(f"  store {fty} %v, ptr %out")
+			lines.append("  ret void")
+			lines.append("}")
+		}
+
+		slots.append(f"ptr @{wrapper}")
 	}
 
 	if slots.any(sl => sl != "ptr null") {
@@ -510,4 +519,7 @@ export fn shape_table_ir(
 	var opts Map[UInt32, Layout],
 	var ctors Map[UInt32, Bool],
 	var lines List[String],
-) Void => shape_table_ir_ctx(emit_ctx_single(), module, ty, opts, ctors, lines)
+) Void {
+	var wrappers = Set[String]()
+	shape_table_ir_ctx(emit_ctx_single(), module, ty, opts, ctors, wrappers, lines)
+}

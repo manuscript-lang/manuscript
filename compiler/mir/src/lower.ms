@@ -160,6 +160,7 @@ import (
 	C_OP_AS_CONST,
 	C_OP_BYTES_PTR,
 	C_OP_CAST,
+	C_OP_CFN,
 	C_OP_CMEM_PTR,
 	C_OP_CONST_POINTER_TO,
 	C_OP_CSTR_PTR,
@@ -170,6 +171,7 @@ import (
 	C_OP_POINTER_TO,
 	C_OP_READ,
 	C_OP_SIZE,
+	C_OP_TO_FN,
 	C_OP_WRITE from "@hir/c_ops.ms",
 	HIR_NONE,
 	HK_ADD_CHECKED,
@@ -328,6 +330,7 @@ import (
 	TY_UINT64,
 	TY_UINT8,
 	TY_VOID,
+	fn_ty_idx,
 	is_nullable_ty,
 	is_struct_ty,
 	nullable_inner,
@@ -346,6 +349,13 @@ type LowerShared {
 	scalar_fns Map[UInt32, UInt8] = Map[UInt32, UInt8]()
 	close_fns Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 	close_ret_tys Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	c_errno_fn, c_last_error_fn UInt32 = MIR_NONE
+	// `c_fn(f)`: the C-convention entry of each top-level function `f` handed to C, by
+	// `f`'s id, and the guard each entry calls first.
+	c_entries Map[UInt32, UInt32] = Map[UInt32, UInt32]()
+	c_enter_fn UInt32 = MIR_NONE
+	// A call through a `CFn[F]`: the callee-less signature of each `F`, by its type.
+	c_calls Map[UInt32, UInt32] = Map[UInt32, UInt32]()
 }
 
 type LowerFn {
@@ -712,7 +722,9 @@ fn var LowerFn.lower_c_op(
 	if op == C_OP_ADDRESS {
 		return self.func.emit(self.cur, MOP_CAST, TY_UINT64, address, 0, span)
 	}
-	if op == C_OP_CAST or op == C_OP_AS_CONST {
+
+	// A pointer and a function pointer are both one address word.
+	if op == C_OP_CAST or op == C_OP_AS_CONST or op == C_OP_TO_FN {
 		return self.c_pointer(ty, address, span)
 	}
 
@@ -822,23 +834,56 @@ fn c_elem_size_align(hir HirModule, ty UInt32, var align Int) Int {
 				return es * hir.structs[sid].c_array_len.to_int()
 			}
 
+			st := hir.structs[sid]
 			var size = 0
 			align = 1
 
-			for ft in hir.structs[sid].field_types {
+			for ft in st.field_types {
 				var fa = 1
 				fs := c_elem_size_align(hir, ft, fa)
-				size = (size + fa - 1) / fa * fa + fs
-				if fa > align { align = fa }
+
+				if st.is_c_union {
+					if fs > size { size = fs }
+					if fa > align { align = fa }
+				} else if st.is_c_packed {
+					size += fs
+				} else {
+					size = (size + fa - 1) / fa * fa + fs
+					if fa > align { align = fa }
+				}
 			}
 
-			return (size + align - 1) / align * align
+			return if st.is_c_packed { size } else { (size + align - 1) / align * align }
 		}
 	}
 
 	bytes := c_value_size(ty)
 	align = bytes
 	return bytes
+}
+
+fn hir_c_errno_inner(hir HirModule, ty UInt32) UInt32 {
+	if not is_struct_ty(ty) { return 0 }
+
+	st := hir.structs[struct_idx(ty)]
+	if st.type_args.length() != 1 { return 0 }
+	if (
+		st.name.ends_with("__CErrno")
+		or st.name.ends_with("__CLastError")
+		or st.name.contains("__CErrno[")
+		or st.name.contains("__CLastError[")
+	) {
+		return st.type_args[0]
+	}
+
+	return 0
+}
+
+fn hir_is_c_last_error(hir HirModule, ty UInt32) Bool {
+	if not is_struct_ty(ty) { return false }
+
+	st := hir.structs[struct_idx(ty)]
+	return st.name.ends_with("__CLastError") or st.name.contains("__CLastError[")
 }
 
 fn is_hir_c_array(hir HirModule, ty UInt32) Bool {
@@ -2841,6 +2886,30 @@ fn var LowerFn.lower_stmt_body(hir HirModule, node UInt32) Void {
 		fidx := hir.extra[ex]
 		val := self.lower_expr(hir, hir.extra[ex + 1])
 		self.emit_drops_for(hir, node, true, span.clone(), run_closes: true)
+
+		u_ty := self.func.local_types[lid.to_int()]
+
+		if is_struct_ty(u_ty) and hir.structs[struct_idx(u_ty)].is_c_union {
+			slot := self.c_zeroed_slot(hir, u_ty, span.clone())
+			_st := self.func.emit(
+				self.cur,
+				MOP_C_STORE,
+				TY_VOID,
+				slot,
+				val,
+				span.clone(),
+			)
+			updated := self.func.emit(self.cur, MOP_C_LOAD, u_ty, slot, 0, span.clone())
+			_ls := self.func.emit(
+				self.cur,
+				MOP_LOCAL_STORE,
+				TY_VOID,
+				lid,
+				updated,
+				span,
+			)
+			return
+		}
 
 		mex := self.func.push_extra(fidx)
 		_v := self.func.push_extra(val)
@@ -6547,6 +6616,31 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		return self.func.emit(self.cur, MOP_CLOSURE, ty, adapter, MIR_NONE, span)
 	}
 
+	if tag == HK_INDIRECT_CALL and hir_c_fn_sig(hir, hir.ty(hir.lhs(node))) != 0 {
+		// A call through a `CFn[F]`: C's convention, to the address the pointer holds.
+		sig_fn := (
+			self.shared.c_calls.get(
+				hir_c_fn_sig(hir, hir.ty(hir.lhs(node)))
+			)
+			or MIR_NONE
+		)
+		callee_v := self.lower_expr(hir, hir.lhs(node))
+		address := self.c_address(callee_v, span.clone())
+		ex := hir.rhs(node).to_int()
+		argc := hir.extra[ex].to_int()
+		cwb_mark := self.c_wb_dest.length()
+		argv := (0..argc).map(k => self.lower_expr(hir, hir.extra[ex + 1 + k]))
+		mex := self.func.push_extra((argc + 1).to_uint32() or 0)
+		_a := self.func.push_extra(address)
+		for av in argv { _p := self.func.push_extra(av) }
+
+		made := self.func.emit(self.cur, MOP_CALL, ty, sig_fn, mex, span.clone())
+
+		// What C wrote through a `pointer_to` argument goes back into its place.
+		self.finish_c_writebacks(cwb_mark, span)
+		return made
+	}
+
 	if tag == HK_INDIRECT_CALL {
 		callee_v := self.lower_expr(hir, hir.lhs(node))
 		ex := hir.rhs(node).to_int()
@@ -6586,6 +6680,30 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		ex := hir.rhs(node).to_int()
 		fc := hir.extra[ex].to_int()
 		st := hir.structs[sid.to_int()]
+
+		if st.is_c_union {
+			slot := self.c_zeroed_slot(hir, ty, span.clone())
+
+			for ui in 0..fc {
+				fnode := hir.extra[ex + 1 + ui]
+
+				if fnode != HIR_NONE {
+					fv := self.lower_expr(hir, fnode)
+					_st := self.func.emit(
+						self.cur,
+						MOP_C_STORE,
+						TY_VOID,
+						slot,
+						fv,
+						span.clone(),
+					)
+					break
+				}
+			}
+
+			return self.func.emit(self.cur, MOP_C_LOAD, ty, slot, 0, span)
+		}
+
 		var vals = List[UInt32]()
 		var field_flags = List[UInt32]()
 		var fi = 0
@@ -6671,6 +6789,42 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		lhs := hir.lhs(node)
 		before := self.pend_local.length()
 		target := self.lower_expr(hir, lhs)
+		lhs_ty := hir.ty(lhs)
+
+		if is_struct_ty(lhs_ty) and hir.structs[struct_idx(lhs_ty)].is_c_union {
+			slot := self.c_zeroed_slot(hir, lhs_ty, span.clone())
+			_st := self.func.emit(
+				self.cur,
+				MOP_C_STORE,
+				TY_VOID,
+				slot,
+				target,
+				span.clone(),
+			)
+
+			if ty == TY_BOOL {
+				byte := self.func.emit(
+					self.cur,
+					MOP_C_LOAD,
+					TY_UINT8,
+					slot,
+					0,
+					span.clone(),
+				)
+				at := self.func.add_int(0)
+				zero := self.func.emit(
+					self.cur,
+					MOP_ICONST,
+					TY_UINT8,
+					at,
+					0,
+					span.clone(),
+				)
+				return self.func.emit(self.cur, MOP_CMP_NE, TY_BOOL, byte, zero, span)
+			}
+
+			return self.func.emit(self.cur, MOP_C_LOAD, ty, slot, 0, span)
+		}
 
 		if self.temp_field_moves.contains(node) {
 			if hir.close_temps.contains(lhs) and self.pend_local.length() > before {
@@ -6713,6 +6867,21 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		ex := hir.rhs(node).to_int()
 		argc := hir.extra[ex].to_int()
 		cwb_mark := self.c_wb_dest.length()
+
+		// `c_fn(f)` is the address of `f`'s entry: the function value is never made.
+		if hir.funcs[callee.to_int()].c_op == C_OP_CFN {
+			entry := self.shared.c_entries.get(hir.lhs(hir.extra[ex + 1])) or MIR_NONE
+			addr := self.func.emit(
+				self.cur,
+				MOP_CLOSURE,
+				TY_INT,
+				entry,
+				MIR_NONE,
+				span.clone(),
+			)
+			return self.c_pointer(ty, addr, span)
+		}
+
 		var vals = List[UInt32]()
 		var vi = 0
 
@@ -6755,7 +6924,51 @@ fn var LowerFn.lower_expr_node(hir HirModule, node UInt32) UInt32 {
 		}
 
 		if raw_ty == 0 {
-			made := self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span.clone())
+			errno_inner := if hir.funcs[callee.to_int()].is_extern and hir.funcs[
+				callee.to_int()
+			].is_c_abi {
+				hir_c_errno_inner(hir, ty)
+			} else {
+				0
+			}
+			var made UInt32 = 0
+
+			if errno_inner != 0 {
+				raw_v := self.func.emit(
+					self.cur,
+					MOP_CALL,
+					errno_inner,
+					callee,
+					mex,
+					span.clone(),
+				)
+				is_last := hir_is_c_last_error(hir, ty)
+				err_fn := if is_last { self.shared.c_last_error_fn } else { self.shared.c_errno_fn }
+				err_ty := if is_last { TY_UINT32 } else { TY_INT32 }
+				eex := self.func.push_extra(0)
+				err_v := self.func.emit(
+					self.cur,
+					MOP_CALL,
+					err_ty,
+					err_fn,
+					eex,
+					span.clone(),
+				)
+				sex := self.func.push_extra(2)
+				_p1 := self.func.push_extra(raw_v)
+				_p2 := self.func.push_extra(err_v)
+				made = self.func.emit(
+					self.cur,
+					MOP_STRUCT_INIT,
+					ty,
+					(ty - MIR_TY_STRUCT_BASE),
+					sex,
+					span.clone(),
+				)
+			} else {
+				made = self.func.emit(self.cur, MOP_CALL, ty, callee, mex, span.clone())
+			}
+
 			self.finish_c_writebacks(cwb_mark, span.clone())
 
 			res := self.after_call(hir, node, made, span.clone())
@@ -7636,15 +7849,22 @@ fn lower_one_func(
 	move shared LowerShared,
 ) LowerShared {
 	ltypes := if f.is_extern { f.param_types.clone() } else { f.local_types.clone() }
+	errno_inner := if f.is_extern and f.is_c_abi { hir_c_errno_inner(hir, f.ret_type) } else { 0 }
+	mf_ret := if errno_inner != 0 { errno_inner } else { f.ret_type }
 	var mf = mir_func_new(
 		f.name.clone(),
 		f.exported,
 		f.param_names.length().to_uint32() or 0,
 		ltypes,
-		f.ret_type,
+		mf_ret,
 	)
-	mf.is_extern = f.is_extern or f.is_abstract
+
+	// An operation of @std/c.ms is lowered to instructions at each call, so it names no
+	// symbol to declare: it stays a function without blocks, which the emitters skip.
+	mf.is_extern = (f.is_extern or f.is_abstract) and f.c_op == C_OP_NONE
 	mf.c_abi = f.is_c_abi
+	mf.variadic = f.is_variadic or f.variadic_fixed >= 0
+	mf.nfixed = if f.variadic_fixed >= 0 { f.variadic_fixed } else { f.param_types.length() }
 	mf.param_is_var = f.param_is_var.clone()
 	mf.recv_move = (
 		f.recv_move
@@ -8181,6 +8401,106 @@ fn lower_desc_hash_hook(ty, hash_fid UInt32) MirFunc {
 	return mf
 }
 
+// The function type `F` of a `CFn[F]`, or 0 for any other type.
+fn hir_c_fn_sig(hir HirModule, ty UInt32) UInt32 {
+	if not is_struct_ty(ty) { return 0 }
+
+	st := hir.structs[struct_idx(ty)]
+	if not st.is_c_fn or st.type_args.length() != 1 { return 0 }
+
+	return st.type_args[0]
+}
+
+// The C-convention entry of `target`, which `c_fn(target)` hands to C: it checks the
+// thread first (`msrt_c_callback_enter`), then calls `target` with the C arguments.
+fn lower_c_entry(hir HirModule, target HirFunc, enter_fn UInt32) MirFunc {
+	// C passes a pointer as its address, where a function of ours takes a `Ptr` record:
+	// the entry takes the address and makes the record.
+	is_word := target.param_types.map(
+		t => is_struct_ty(t) and hir.structs[struct_idx(t)].is_word
+	)
+	ret_word := (
+		is_struct_ty(target.ret_type)
+		and hir.structs[struct_idx(target.ret_type)].is_word
+	)
+	var mf = mir_func_new(
+		f"__cfn_{target.name}",
+		false,
+		target.param_names.length().to_uint32() or 0,
+		(0..target.param_types.length()).map(
+			k => if is_word[k] { TY_INT } else { target.param_types[k] }
+		),
+		if ret_word { TY_INT } else { target.ret_type },
+	)
+	mf.span = target.span.clone()
+
+	entry := mf.new_block()
+	var lf = LowerFn(mf, entry, List[UInt32](), List[UInt32]())
+	span := target.span.clone()
+	gex := lf.func.push_extra(0)
+	_guard := lf.func.emit(lf.cur, MOP_CALL, TY_VOID, enter_fn, gex, span.clone())
+	var args = List[UInt32]()
+
+	for k in 0..target.param_types.length() {
+		raw := lf.func.emit(
+			lf.cur,
+			MOP_LOCAL_LOAD,
+			if is_word[k] { TY_INT } else { target.param_types[k] },
+			k.to_uint32() or 0,
+			0,
+			span.clone(),
+		)
+		args.append(
+			if is_word[k] {
+				lf.c_pointer(target.param_types[k], raw, span.clone())
+			} else {
+				raw
+			}
+		)
+	}
+
+	mex := lf.func.push_extra(args.length().to_uint32() or 0)
+	for a in args {
+		_p := lf.func.push_extra(a)
+	}
+
+	result := lf.func.emit(
+		lf.cur,
+		MOP_CALL,
+		target.ret_type,
+		target.id,
+		mex,
+		span.clone(),
+	)
+	ret_v := if target.ret_type == TY_VOID {
+		MIR_NONE
+	} else if ret_word {
+		lf.c_address(result, span.clone())
+	} else {
+		result
+	}
+	lf.func.terminate(lf.cur, MOP_RET, ret_v, 0, span)
+	return lf.func
+}
+
+// The callee-less signature of function type `sig`, for calls through a `CFn[sig]`:
+// the first argument of a call is the address, the rest are `sig`'s parameters.
+fn lower_c_call_sig(hir HirModule, sig UInt32, index Int) MirFunc {
+	fi := fn_ty_idx(sig)
+	ptypes := hir.fn_sig_params[fi].clone()
+	var mf = mir_func_new(
+		f"__c_call_{index}",
+		false,
+		ptypes.length().to_uint32() or 0,
+		ptypes,
+		hir.fn_sig_rets[fi],
+	)
+	mf.is_extern = true
+	mf.c_abi = true
+	mf.c_indirect = true
+	return mf
+}
+
 // The adapter of the plain function `target`: every function value takes its
 // environment first, which a plain function has no use for, so the adapter takes it and
 // forwards the remaining parameters. There is one per function, however often it is
@@ -8302,9 +8622,16 @@ export fn lower_hir_with_own(
 	}
 
 	var panic_fn = MIR_NONE
+	var c_errno_fn = MIR_NONE
+	var c_last_error_fn = MIR_NONE
+
 	for f in hir.funcs {
 		if f.is_extern and f.name == "msrt_panic" {
 			panic_fn = f.id
+		} else if f.is_extern and f.name == "msrt_c_errno" {
+			c_errno_fn = f.id
+		} else if f.is_extern and f.name == "msrt_c_last_error" {
+			c_last_error_fn = f.id
 		}
 	}
 
@@ -8366,6 +8693,49 @@ export fn lower_hir_with_own(
 		scope_close_local[hir.scope_closes[i]] = hir.scope_close_locals[i]
 	}
 
+	// `c_fn(f)` and calls through a `CFn[F]` need functions of their own: the entry C
+	// calls for each `f`, and one callee-less signature for each `F`.
+	var c_enter_fn = MIR_NONE
+	for f in hir.funcs {
+		if f.is_extern and f.name == "msrt_c_callback_enter" { c_enter_fn = f.id }
+	}
+
+	var c_entries = Map[UInt32, UInt32]()
+	var c_entry_targets = List[HirFunc]()
+	var c_sig_types = List[UInt32]()
+	var c_calls = Map[UInt32, UInt32]()
+	c_base := (hir.funcs.length() + adapted.length()).to_uint32() or 0
+
+	for n in 1..hir.tags.length() {
+		if hir.tags[n] == HK_CALL {
+			callee := hir.a[n].to_int()
+			if hir.funcs[callee].c_op != C_OP_CFN { continue }
+
+			arg := hir.extra[hir.b[n].to_int() + 1].to_int()
+			if hir.tags[arg] != HK_FN_VALUE or c_entries.contains(
+				hir.a[arg]
+			) { continue }
+
+			c_entries[hir.a[arg]] = c_base + (c_entry_targets.length().to_uint32() or 0)
+			c_entry_targets.append(hir.funcs[hir.a[arg].to_int()].clone())
+		} else if hir.tags[n] == HK_INDIRECT_CALL {
+			sig := hir_c_fn_sig(hir, hir.tys[hir.a[n].to_int()])
+			if sig == 0 or c_calls.contains(
+				sig
+			) { continue }
+
+			c_calls[sig] = c_sig_types.length().to_uint32() or 0
+			c_sig_types.append(sig)
+		}
+	}
+
+	// A call signature's function follows every entry, so its id is known only now.
+	c_calls_base := c_base + (c_entry_targets.length().to_uint32() or 0)
+	var c_call_ids = Map[UInt32, UInt32]()
+	for sig in c_sig_types {
+		c_call_ids[sig] = c_calls_base + c_calls[sig]
+	}
+
 	var shared = LowerShared(
 		scope_close_local: scope_close_local,
 		adapters: adapters,
@@ -8373,6 +8743,11 @@ export fn lower_hir_with_own(
 		scalar_fns: scalar_fns,
 		close_fns: close_fns,
 		close_ret_tys: close_ret_tys,
+		c_errno_fn: c_errno_fn,
+		c_last_error_fn: c_last_error_fn,
+		c_entries: c_entries,
+		c_enter_fn: c_enter_fn,
+		c_calls: c_call_ids,
 	)
 	empty_facts := FnOwnFacts(0, [], [], [])
 	var funcs = List[MirFunc]()
@@ -8412,6 +8787,12 @@ export fn lower_hir_with_own(
 
 	for target in adapted {
 		funcs.append(lower_adapter(hir, target))
+	}
+	for target in c_entry_targets {
+		funcs.append(lower_c_entry(hir, target, c_enter_fn))
+	}
+	for k in 0..c_sig_types.length() {
+		funcs.append(lower_c_call_sig(hir, c_sig_types[k], k))
 	}
 	name_closures(funcs)
 
@@ -8609,38 +8990,83 @@ export fn lower_hir_with_own(
 		enum_hash_hooks.append(hh)
 	}
 
-	structs := hir.structs.map(
-		s => MirStruct(
-			name: s.name.clone(),
-			field_types: s.field_types.clone(),
-			field_names: s.field_names.clone(),
-			field_default_funcs: default_funcs[s.id.to_int()].clone(),
-			is_iface: s.is_iface,
-			iface_methods: s.iface_methods.clone(),
-			is_word: s.is_word,
-			is_foreign: s.is_foreign,
-			c_struct: s.is_c_struct,
-			field_is_ptr: s.field_is_ptr.clone(),
-			field_looks: s.field_borrows.clone(),
-			close_fn: struct_close_fn_name(
-				hir,
-				s.id.to_int(),
-				shared.close_fns,
-			),
-			close_moves_self: struct_close_moves_self(
-				hir,
-				s.id.to_int(),
-				shared.close_fns,
-			),
-			field_closed: s.field_types.map(
-				ft => type_has_close(hir, shared.close_fns, ft, 0)
-			),
-			text_hook_fn: struct_text_hooks[s.id.to_int()],
-			json_hook_fn: struct_json_hooks[s.id.to_int()],
-			eq_hook_fn: struct_eq_hooks[s.id.to_int()],
-			hash_hook_fn: struct_hash_hooks[s.id.to_int()],
+	var structs = List[MirStruct]()
+
+	for s in hir.structs {
+		if s.is_c_union {
+			var align = 1
+			total := c_elem_size_align(hir, MIR_TY_STRUCT_BASE + s.id, align)
+			wsize := if align >= 8 { 8 } else if align >= 4 { 4 } else if align >= 2 { 2 } else { 1 }
+			wty := if wsize == 8 { TY_UINT64 } else if wsize == 4 { TY_UINT32 } else if wsize == 2 { TY_UINT16 } else { TY_UINT8 }
+			nwords := (total + wsize - 1) / wsize
+			var wtypes = List[UInt32]()
+			var wnames = List[String]()
+			var wdefs = List[UInt32]()
+			var wclosed = List[Bool]()
+
+			for _w in 0..nwords {
+				wtypes.append(wty)
+				wnames.append("w")
+				wdefs.append(0)
+				wclosed.append(false)
+			}
+
+			structs.append(
+				MirStruct(
+					name: s.name.clone(),
+					field_types: wtypes,
+					field_names: wnames,
+					field_default_funcs: wdefs,
+					c_struct: true,
+					c_union: true,
+					field_closed: wclosed,
+				)
+			)
+			continue
+		}
+
+		structs.append(
+			MirStruct(
+				name: s.name.clone(),
+				field_types: s.field_types.clone(),
+				field_names: s.field_names.clone(),
+				field_default_funcs: default_funcs[
+					s.id.to_int()
+				].clone(),
+				is_iface: s.is_iface,
+				iface_methods: s.iface_methods.clone(),
+				is_word: s.is_word,
+				is_foreign: s.is_foreign,
+				c_struct: s.is_c_struct,
+				c_packed: s.is_c_packed,
+				field_is_ptr: s.field_is_ptr.clone(),
+				field_looks: s.field_borrows.clone(),
+				close_fn: struct_close_fn_name(
+					hir,
+					s.id.to_int(),
+					shared.close_fns,
+				),
+				close_moves_self: struct_close_moves_self(
+					hir,
+					s.id.to_int(),
+					shared.close_fns,
+				),
+				field_closed: s.field_types.map(
+					ft => type_has_close(
+						hir,
+						shared.close_fns,
+						ft,
+						0,
+					)
+				),
+				text_hook_fn: struct_text_hooks[s.id.to_int()],
+				json_hook_fn: struct_json_hooks[s.id.to_int()],
+				eq_hook_fn: struct_eq_hooks[s.id.to_int()],
+				hash_hook_fn: struct_hash_hooks[s.id.to_int()],
+			)
 		)
-	)
+	}
+
 	var enums = List[MirEnum]()
 
 	for ei in 0..hir.enums.length() {

@@ -147,7 +147,7 @@ bool fn_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
   MirValue at = cell;
   for (uint32_t index = 0; index < count; index++) {
     const MirTyData *data = mir_ty_data(fn->cx->module, record_ty);
-    if (data->kind != MK_TYPE) {
+    if (data->kind != MK_TYPE || fn->cx->module->type_defs.ptr[data->id].c_union) {
       return false;
     }
     const MsRef *ref = ms_facts_ref(fn->facts, fields[index]->id);
@@ -400,6 +400,35 @@ bool fn_read_field_in_place(LowerFn *fn, const MsExpr *expr, MirValue *value) {
     fn_field_hole(fn, address, ty);
   }
   return true;
+}
+
+/* A field the read hands on (a move) out of a record that lies in its cell, where the record's layout does not let the
+ * field be addressed in place (a nested record's leaves lie at other offsets than the record has alone, after a small
+ * leaf): the record leaves its cell, the field leaves the record, and the record goes back with the hole
+ * `fn_field_hole` leaves, so a later assignment to the field drops nothing the new owner holds. False, with nothing
+ * emitted, when `expr` is no such field. */
+bool fn_take_field_out(LowerFn *fn, const MsExpr *expr, MirValue *value) {
+  const MirTy ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
+  if (fn->placing_member == expr || ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE || !mir_needs_drop(fn->cx->module, ty)) {
+    return false;
+  }
+  const MsExpr *fields[FIELD_PATH_MAX];
+  const MsExpr *root = NULL;
+  uint32_t count = 0;
+  MirValue slot;
+  MirTy slot_ty;
+  MirVar var;
+  if (!field_path(fn, expr, fields, &count, &root) || (!fn_closing_local(fn, root, &slot, &slot_ty) && !fn_closing_param(fn, root, &slot, &var))) {
+    return false;
+  }
+  MirValue record = MIR_NONE;
+  if (!fn_take_field(fn, expr, &record, value)) {
+    return false;
+  }
+  const MirImm of_type = {.tag = MI_TY, .a = ty};
+  const MirValue zero = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_type, MIR_PTR);
+  const MirValue hole = mir_b_emit(&fn->b, MOP_Take, &zero, 1, of_type, ty);
+  return fn_put_field(fn, expr, record, hole);
 }
 
 /* `self.value` in a method of a type set: `self` is the variable `Self`, so the checker knew no field. Once the call

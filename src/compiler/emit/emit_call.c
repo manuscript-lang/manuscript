@@ -574,7 +574,7 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   MsStrBuild args = ms_strbuild_new();
   char area[48];
   bool is_c = emit_extern_is_c(cx, def);
-  for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+  for (uint32_t arg = def->indirect ? 1 : 0; arg < inst->nargs; arg++) { /* a call through a `CFn` names its callee first */
     const MirTy param_ty = def->params[arg].ty;
     if (def->c_abi && param_ty != MIR_PTR && emit_rt_direct(cx, param_ty)) {
       const MsSpan leaves = emit_leaves(cx, param_ty);
@@ -607,6 +607,11 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   if (option) {
     return call_runtime_option(cx, inst, def, &args, area);
   }
+  uint32_t callee_cast = 0;
+  if (def->indirect) { /* a pointer is an `i64` here: the call wants an address */
+    callee_cast = cx->next++;
+    ms_strbuild_printf(cx->out, "  %%cfp%u = inttoptr i64 %%v%u to ptr\n", callee_cast, inst->args[0]);
+  }
   const EmitLeafKind *kind = direct && result.len == 1 ? emit_leaf_kind(result.ptr[0]) : NULL;
   bool runtime_float = kind != NULL && kind->widen == EMIT_FPEXT && !is_c; /* a double */
   bool narrow = kind != NULL && !ms_span_equal(ms_span_of_text(kind->reg), ms_span_of_text(kind->mem)) &&
@@ -618,7 +623,18 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   } else {
     ms_strbuild_append_text(cx->out, "  call void ");
   }
-  emit_symbol(cx->out, ms_names_span(&cx->module->names, def->name));
+  if (def->variadic) { /* a call of a variadic function names its type: the declared parameters, then `...` */
+    MsStrBuild fixed = ms_strbuild_new();
+    const bool none = emit_extern_param_types(cx, def, def->nfixed, &fixed);
+    ms_strbuild_printf(cx->out, "(%.*s%s...) ", (int)ms_strbuild_length(&fixed), (const char *)ms_strbuild_span(&fixed).ptr,
+                       none ? "" : ", ");
+    ms_strbuild_free(&fixed);
+  }
+  if (def->indirect) {
+    ms_strbuild_printf(cx->out, "%%cfp%u", callee_cast);
+  } else {
+    emit_symbol(cx->out, ms_names_span(&cx->module->names, def->name));
+  }
   ms_strbuild_append_byte(cx->out, '(');
   ms_strbuild_append(cx->out, ms_strbuild_span(&args));
   /* A call that ends its block in `unreachable`, or that posts a fault, keeps its own location: LLVM would

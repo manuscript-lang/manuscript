@@ -187,4 +187,4 @@ fn describe(shape Shape) String {
 
 ## Matching resource references
 
-Matching a borrowed value borrows its payloads. Matching an owned value at its last use can move its payloads, which transfers responsibility for their cleanup. Resource parts that are not moved still close. See [mutation and references](../types/references.md). [Destructuring](../types/destructuring.md) uses brackets or braces, while match cases use `Case(payload)`.
+Matching a borrowed value borrows its payloads. Matching an owned value at its last use can move its payloads, which transfers responsibility for their cleanup. Resource parts that are not moved still close. See [mutation and references](../types/references.md).

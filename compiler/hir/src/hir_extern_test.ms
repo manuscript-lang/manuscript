@@ -135,3 +135,19 @@ test "validates extern signatures, callbacks, and Result error payloads" {
 		hir.diags[6].message.contains("extern parameter f has type fn() Handle")
 	)?
 }
+
+test "a variadic extern call gets its own instance and a bad variadic argument is reported" {
+	ok := check_single(
+		"extern fn c_printf(fmt Int, ...) Int32 from \"printf\"\nfn f() Void {\n\t_a := c_printf(1, 2, 2.5)\n\t_b := c_printf(1)\n}\n"
+	)
+	expect_equal(ok.diags.length(), 0)?
+
+	instances := ok.funcs.filter(fn_info => fn_info.variadic_fixed == 1)
+	expect_equal(instances.length(), 1)?
+	expect_equal(instances[0].param_types.length(), 3)?
+
+	bad := check_single(
+		"extern fn c_printf(fmt Int, ...) Int32 from \"printf\"\nfn f() Void {\n\t_a := c_printf(1, \"text\")\n}\n"
+	)
+	expect_true(bad.diags.any(d => d.message.contains("which C does not pass through")))?
+}

@@ -1,4 +1,3 @@
-check diagnostics/names/testdiagnosticsstatecauseandfix-18
 check diagnostics/syntax/bitwise-operators
 check diagnostics/syntax/fix-prefix-try
 check diagnostics/syntax/fix-try-on-expression-has-no-fix
@@ -20,7 +19,6 @@ check diagnostics/syntax/ms1000-a-pipe-step-is-a-function-name-6
 check diagnostics/syntax/ms1000-a-pipe-step-is-a-function-name-7
 check diagnostics/syntax/ms1000-a-pipe-step-is-a-function-name-8
 check diagnostics/syntax/ms1000-a-pipe-step-is-a-function-name-9
-check diagnostics/syntax/ms1000-assignment-requires-a-local-binding-name-or
 check diagnostics/syntax/ms1000-let-was-removed-bind-with-x-value
 check diagnostics/syntax/ms1000-let-was-removed-bind-with-x-value-2
 check diagnostics/syntax/ms1000-let-was-removed-bind-with-x-value-3
@@ -39,15 +37,8 @@ check diagnostics/syntax/ms1000-try-was-replaced-by-a-postfix-write-9
 check diagnostics/syntax/range-operator-chain
 check diagnostics/types/c-fixed-array-checks
 check diagnostics/types/c-pointer-const-and-call-arg
-check diagnostics/types/c-pointer-has-no-constructor
-check diagnostics/types/c-pointer-non-null-boundary
-check diagnostics/types/c-pointer-read-needs-c-value
 check diagnostics/types/c-stage3-checks
-check diagnostics/types/c-struct-field-not-c-value
 parse format/foreign-multi-binding
 parse format/foreign-try-block
 run lang/ownership/partial-field-move-closes-rest
 run-debug lang/ownership/partial-field-move-closes-rest
-test lang/lists/contextual-generics
-test lang/misc/c-fixed-array
-test-debug lang/misc/c-fixed-array

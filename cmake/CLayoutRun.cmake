@@ -1,0 +1,30 @@
+# Compares the layouts the standard library's C bindings declare with the C compiler's own: a C program prints `sizeof`,
+# `_Alignof` and `offsetof` for each binding, and the Manuscript program next to it prints the same lines from
+# `c_size`, `c_align` and the bytes of a written struct, from a Debug (Cranelift) and a Release (LLVM) build:
+# `cmake -DMS_C=<ms> -DCC=<C compiler> -DSOURCE=<tests/checks/c-layout> -DWORK=<scratch dir> -P cmake/CLayoutRun.cmake`.
+cmake_minimum_required(VERSION 3.25)
+file(MAKE_DIRECTORY "${WORK}")
+if(CMAKE_HOST_WIN32)
+  set(c_file layout_windows.c)
+  set(exe "${WORK}/layout.exe")
+else()
+  set(c_file layout_posix.c)
+  set(exe "${WORK}/layout")
+endif()
+execute_process(COMMAND "${CC}" "${SOURCE}/${c_file}" -o "${exe}" RESULT_VARIABLE status ERROR_VARIABLE err)
+if(NOT status EQUAL 0)
+  message(FATAL_ERROR "cannot compile ${c_file}: ${err}")
+endif()
+execute_process(COMMAND "${exe}" RESULT_VARIABLE status OUTPUT_VARIABLE expected ERROR_VARIABLE err)
+if(NOT status EQUAL 0)
+  message(FATAL_ERROR "${c_file} failed: ${err}")
+endif()
+string(REPLACE "\r\n" "\n" expected "${expected}")
+foreach(build_type Debug Release)
+  execute_process(COMMAND "${MS_C}" run --build-type ${build_type} "${SOURCE}/main.ms"
+    WORKING_DIRECTORY "${WORK}" RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  string(REPLACE "\r\n" "\n" out "${out}")
+  if(NOT status EQUAL 0 OR NOT out STREQUAL expected)
+    message(FATAL_ERROR "${build_type}: exit '${status}'\n--- C compiler\n${expected}--- bindings\n${out}${err}")
+  endif()
+endforeach()

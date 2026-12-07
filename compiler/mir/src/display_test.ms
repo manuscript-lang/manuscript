@@ -112,3 +112,12 @@ test "is_trace_hidden_adapter matches __fnref_ and __bm_ adapters only" {
 	expect_equal(is_trace_hidden_adapter("m0__Item__run"), false)?
 	expect_equal(is_trace_hidden_adapter("main"), false)?
 }
+
+test "display_fn_name drops the counter of a compiler-made function" {
+	expect_equal(display_fn_name("__lam_5901"), ".lam")?
+	expect_equal(display_fn_name("__lam_5902"), ".lam")?
+	expect_equal(display_fn_name("__icopy_126"), ".icopy")?
+	expect_equal(display_fn_name("__default_169_4"), ".default")?
+	expect_equal(display_fn_name("__lam_5.body"), ".lam")?
+	expect_equal(display_fn_name("__lam_5.spec3"), ".lam")?
+}

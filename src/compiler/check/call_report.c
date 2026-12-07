@@ -149,7 +149,8 @@ static bool omittable(const Body *body, const Target *target, const MsTyParam *p
   const MsParams *declared = target->ast != NULL ? target->ast : target->names;
   const bool void_payload = target->ref.kind == MS_REF_CASE && ms_ty_param_count(types, target->sig) == 1 &&
                             (ms_ty_is(types, param->ty, MS_BUILTIN_Void) || ms_ty_kind(types, param->ty) == MS_TY_VARIABLE);
-  return void_payload || (param->flags & MS_PARAM_LIFTED) != 0 ||
+  const bool c_field = target->ref.kind == MS_REF_TYPE && body_is_c_struct(body, ms_ty_result(types, target->sig));
+  return void_payload || c_field || (param->flags & MS_PARAM_LIFTED) != 0 ||
          (declared != NULL ? index < declared->len && body_param_omittable(body, declared->ptr[index])
                            : ms_ty_is(types, param->ty, MS_BUILTIN_Nullable));
 }

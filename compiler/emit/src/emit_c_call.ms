@@ -440,11 +440,12 @@ fn plain_result(
 }
 
 // The call of extern `callee` with argument ids `args`, result `%v{id}` of type `ty`.
+// `target` is what is called: `@name`, or the pointer a `CFn` holds.
 export fn emit_c_call(
 	ctx EmitCtx,
 	module MirModule,
 	callee MirFunc,
-	symbol String,
+	target String,
 	args List[UInt32],
 	id,
 	ty UInt32,
@@ -486,7 +487,7 @@ export fn emit_c_call(
 		}
 	}
 
-	call := f"@{symbol}({strs.join(", ")})"
+	call := f"{target}({strs.join(", ")})"
 
 	if sig.ret.pass == C_PASS_SRET {
 		lines.append(f"  call void {call}")

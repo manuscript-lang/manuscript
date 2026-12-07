@@ -199,6 +199,9 @@ void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
 /* Literals (number, bool, void, text) and the unary and binary operators. */
 void body_report_decimal_literals(Body *body, const MsExpr *expr);
 MsTy body_literal(Body *body, const MsExpr *expr, MsTy expected);
+/* The type C gives a literal passed through `...`: Int32 (C `int`) for an integer literal tree, Float64 (`double`) for a
+ * fractional one, else MS_TY_NONE. */
+MsTy body_c_literal_type(Body *body, const MsExpr *expr);
 MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected);
 MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected);
 
@@ -218,6 +221,10 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
 
 /* externs.c: the signature of a user `extern fn`. */
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty);
+/* A call of a variadic `extern fn`: widens `target->sig` with one positional parameter per argument written past the
+ * declared ones, typed by the argument (bare literals and types C does not pass through `...` are reported). */
+struct Target;
+void body_extend_variadic(Body *body, const MsExpr *call, struct Target *target);
 /* A `Ptr[T]`/`ConstPtr[T]` get, set or step (`at`) needs a C value or C struct (externs.c). */
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver);
 /* The root call inside an `extern fn` argument (peeling chained `.at`/`.cast`/`.as_const`), and call checks for
@@ -231,6 +238,11 @@ bool body_is_c_function(const Body *body, const MsSymbol *symbol);
 void body_report_c_value(Body *body, MsPos pos, MsSpan name);
 /* A C pointer (`Ptr[T]`, `ConstPtr[T]`, or an `extern type` the program declares) named as a constructor: only C makes one. */
 void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
+/* Reports each parameter and the result of function type `fn_ty` that C cannot pass, for the operation `name`. */
+void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty);
+/* The function type a value of type `ty` is called through: `F` of a `CFn[F]` (checking that C can pass `F`'s
+ * parameters and result), else `ty` itself. */
+MsTy body_call_signature(Body *body, MsPos pos, MsTy ty, bool *c_fn);
 
 /* A C struct: an `extern type` with fields. Its fields must be C values or C structs, and it crosses an `extern fn` by
  * value, laid out as C lays out its fields. */

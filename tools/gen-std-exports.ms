@@ -41,10 +41,24 @@ fn collect_std_files(root, rel_dir String, var out List[String]) Void {
 
 		if entry.directory {
 			collect_std_files(root, rel, out)
-		} else if name.ends_with(".ms") and not name.ends_with("_test.ms") {
+		} else if (
+			name.ends_with(".ms")
+			and not name.ends_with("_test.ms")
+			and not is_target_file(name)
+		) {
 			out.append(rel)
 		}
 	}
+}
+
+// A per-target file (`dl_impl_posix.ms`, `x_linux_amd64.ms`) is imported by its plain
+// name, which the loader resolves, so it is not a module to suggest.
+fn is_target_file(name String) Bool {
+	stem := name.slice(0, name.length() - 3)
+	for suffix in ["_linux", "_macos", "_windows", "_posix", "_amd64", "_arm64"] {
+		if stem.ends_with(suffix) { return true }
+	}
+	return false
 }
 
 fn is_ident_ch(b UInt8) Bool {

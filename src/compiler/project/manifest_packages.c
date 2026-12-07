@@ -17,6 +17,7 @@ typedef struct ListKind {
 } ListKind;
 
 static const ListKind EFFECT_LIST = {"effect", "effects", "[\"std.net.*\", \"std.fs.read\"]", "\"std.net.*\"", false};
+static const ListKind LINK_LIST = {"file", "files", "[\"native/libgreet.a\"]", "\"native/libgreet.a\"", true};
 static const ListKind MEMBER_LIST = {"member", "members", "[\"app\", \"libs/*\"]", "\"app\"", true};
 
 static MsSpan text_of(Reader *r, MsStrBuild *builder) {
@@ -274,6 +275,44 @@ static bool read_dependency(Reader *r, const TomlEntry *entry) {
   return fail_prefixed(r, entry->value_at, text_of(r, &prefix), why);
 }
 
+#if defined(_WIN32)
+#define LINK_HOST "windows"
+#elif defined(__APPLE__)
+#define LINK_HOST "macos"
+#else
+#define LINK_HOST "linux"
+#endif
+
+bool manifest_link_table(MsSpan name) {
+  return ms_span_is_text(name, "link") || ms_span_is_text(name, "link.linux") || ms_span_is_text(name, "link.macos") ||
+         ms_span_is_text(name, "link.windows");
+}
+
+/* `[link] files = [...]` and `[link.<os>] files = [...]`: the native files that go into the executable, in this order.
+ * Only the table of the OS being built for counts, but every table is checked, so a mistake does not hide on another
+ * machine. */
+static bool link_entry(Reader *r, const TomlTable *table, const TomlEntry *entry) {
+  if (!ms_span_is_text(entry->key, "files")) {
+    return manifest_fail_at(r, entry->key_at,
+                            manifest_formatted(r, "unknown link key %a; [link] and [link.linux], [link.macos], "
+                                                  "[link.windows] accept files",
+                                               entry->key, entry->key));
+  }
+  const MsSpan *files = NULL;
+  size_t count = 0;
+  MsSpan why = {0};
+  if (!string_list(r, entry, &LINK_LIST, &files, &count, &why)) {
+    return fail_prefixed(r, entry->value_at, ms_span_of_text("files"), why);
+  }
+  if (!ms_span_is_text(table->name, "link") && !ms_span_is_text(table->name, "link." LINK_HOST)) {
+    return true;
+  }
+  for (size_t i = 0; i < count; i++) {
+    link_file_list_push(&r->out->link_files, (MsLinkFile){.path = files[i], .at = entry->value_at});
+  }
+  return true;
+}
+
 bool manifest_package_entry(Reader *r, const TomlTable *table, const TomlEntry *entry) {
   MsSpan why = {0};
   if (ms_span_is_text(table->name, "effects")) {
@@ -283,6 +322,9 @@ bool manifest_package_entry(Reader *r, const TomlTable *table, const TomlEntry *
     }
     allowed_effects_list_push(&r->out->allowed_effects, allowed);
     return check_package_name(r, entry);
+  }
+  if (manifest_link_table(table->name)) {
+    return link_entry(r, table, entry);
   }
   if (ms_span_is_text(table->name, "workspace")) {
     if (!ms_span_is_text(entry->key, "members")) {

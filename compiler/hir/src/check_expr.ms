@@ -3,14 +3,18 @@ import (
 	Os, os from "@std/os/system.ms",
 
 	C_OP_NONE,
+	c_fn_signature,
 	c_op_of,
 	c_ptr_arg_root,
 	check_c_fn_call,
 	check_c_op_value,
+	check_c_signature,
 	is_c_array,
 	is_c_pointer,
+	is_c_variadic_type,
 	report_c_construct,
-	report_c_value from "./c_ops.ms",
+	report_c_value,
+	variadic_literal_type from "./c_ops.ms",
 	alias_is_resolving,
 	begin_alias,
 	finish_alias,
@@ -2453,11 +2457,18 @@ fn emit_indirect_call(
 	lenient Bool,
 	move span Span,
 ) UInt32 {
-	cty := cx.hir.ty(callee_h)
+	cty := c_fn_signature(cx, cx.hir.ty(callee_h))
 	fi := fn_ty_idx(cty)
 	ptypes := cx.hir.fn_sig_params[fi].clone()
 	pvars := cx.hir.fn_sig_param_vars[fi].clone()
 	ret_ty := cx.hir.fn_sig_rets[fi]
+
+	// A `CFn[F]` is called through the C ABI, so `F` takes and returns C values.
+	is_cfn := cty != cx.hir.ty(callee_h)
+	if is_cfn {
+		check_c_signature(cx, "CFn", ptypes.clone(), ret_ty, span.clone())
+	}
+
 	argc := ast.extra[ex].to_int()
 	var args = List[UInt32]()
 	var pos_count = 0
@@ -2490,6 +2501,15 @@ fn emit_indirect_call(
 		is_v := pos_count < pvars.length() and pvars[pos_count]
 		var ah UInt32 = 0
 
+		// A call through a `CFn` reads a `.pointer()` argument as an `extern fn` call
+		// does.
+		c_ptr_before := cx.c_ptr_arg
+		cx.c_ptr_arg = if is_cfn {
+			c_ptr_arg_root(ast, raw_a)
+		} else {
+			AST_NONE
+		}
+
 		if is_v {
 			ah = check_var_expr(cx, ast, raw_a, pty, f"arg{pos_count}", span.clone())
 		} else if ast.tag(raw_a) == NK_LAMBDA and is_fn_context(pty) {
@@ -2508,6 +2528,7 @@ fn emit_indirect_call(
 			)
 		}
 
+		cx.c_ptr_arg = c_ptr_before
 		args.append(ah)
 		pos_count += 1
 	}
@@ -3061,8 +3082,9 @@ export fn instantiate_struct(
 			is_word: base_st.is_word,
 			is_foreign: base_st.is_foreign,
 			is_c_ptr: base_st.is_c_ptr,
-			is_c_struct: base_st.is_c_struct,
 			is_c_memory: base_st.is_c_memory,
+			is_c_fn: base_st.is_c_fn,
+			is_c_struct: base_st.is_c_struct,
 		)
 	)
 
@@ -4351,6 +4373,113 @@ fn is_uninstantiated_generic_struct(cx Checker, ty UInt32) Bool {
 	if mi >= cx.mod_asts.length() { return false }
 
 	return not cx.mod_asts[mi].type_params(decl).is_empty()
+}
+
+// The function a call of a C variadic `extern fn` goes to. Each call has its own
+// signature: the declared parameters, then one per argument written after them, typed
+// by the argument (an integer literal is C `int`, a fraction `double`). Every such
+// instance links to the one C symbol. A call with no extra arguments, or one that does
+// not check, keeps the declaration: the ordinary argument reading reports what is
+// wrong.
+fn variadic_instance(var cx Checker, base UInt32, ast Ast, ex Int) UInt32 {
+	fi := base.to_int()
+	info := cx.hir.funcs[fi].clone()
+	if not info.is_variadic { return base }
+
+	fixed := info.param_types.length()
+	argc := ast.extra[ex].to_int()
+	if argc <= fixed { return base }
+
+	var ptypes = info.param_types.clone()
+	var pnames = info.param_names.clone()
+	var pvars = info.param_is_var.clone()
+	var pmodes = info.param_modes.clone()
+	var pdefs = info.param_defaults.clone()
+
+	for k in fixed..argc {
+		arg := ast.extra[ex + 1 + k]
+
+		if ast.tag(arg) == NK_NAMED_ARG {
+			cx.report(
+				ast.span(arg).clone(),
+				"MS3000",
+				"a variadic argument takes no label; write the value alone",
+			)
+			return base
+		}
+
+		saved_diags := cx.hir.diags.length()
+		saved_cases := cx.unfixed_cases.length()
+		hint := variadic_literal_type(ast, arg)
+
+		// A `.pointer()` argument is read as the C call reads it.
+		c_ptr_before := cx.c_ptr_arg
+		cx.c_ptr_arg = c_ptr_arg_root(ast, arg)
+
+		arg_h := if hint != TY_ERROR {
+			coerce_expr(
+				cx,
+				check_expr_expected(cx, ast, arg, hint),
+				hint,
+				ast.span(arg).clone(),
+			)
+		} else {
+			check_expr(cx, ast, arg)
+		}
+		cx.c_ptr_arg = c_ptr_before
+
+		aty := cx.hir.ty(arg_h)
+		failed := cx.hir.diags.length() > saved_diags or cx.has_error_ty(aty)
+
+		// The argument is read again against the instance; this reading only types it.
+		while cx.unfixed_cases.length() > saved_cases {
+			void cx.unfixed_cases.pop()
+		}
+		while cx.hir.diags.length() > saved_diags {
+			void cx.hir.diags.pop()
+		}
+		if failed { return base }
+
+		if not is_c_variadic_type(cx, aty) {
+			cx.report(
+				ast.span(arg).clone(),
+				"MS3000",
+				f"variadic argument has type {type_show(cx.hir, aty)}, which C does not pass through `...`; use Int32, UInt32, Int, UInt64, Float64, or a Ptr/ConstPtr (C promotes narrower numbers, so widen first)",
+			)
+			return base
+		}
+
+		ptypes.append(aty)
+		pnames.append(f"_va{k}")
+		pvars.append(false)
+		pmodes.append(0)
+		pdefs.append(HIR_NONE)
+	}
+
+	var key = f"{fi}:variadic"
+	for t in ptypes { key += f":{t}" }
+
+	cached := cx.mono_funcs.get(key)
+	if cached != null { return cached }
+
+	id := cx.hir.funcs.length().to_uint32() or 0
+	cx.mono_funcs[key] = id
+	cx.body_nodes.append(cx.body_nodes[fi])
+	cx.body_mod_ids.append(cx.body_mod_ids[fi])
+	cx.fn_decl_nodes.append(cx.fn_decl_nodes[fi])
+	cx.fn_substs.append(cx.fn_substs[fi].clone())
+
+	var inst = info
+	inst.id = id
+	inst.param_types = ptypes
+	inst.param_names = pnames
+	inst.param_is_var = pvars
+	inst.param_modes = pmodes
+	inst.param_defaults = pdefs
+	inst.is_variadic = false
+	inst.variadic_fixed = fixed
+	cx.hir.funcs.append(inst)
+	return id
 }
 
 fn infer_generic_fn_call(
@@ -6100,6 +6229,11 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 
 		if ast.tag(target) == NK_INDEX {
 			base_ptr := check_lvalue_ptr(cx, ast, ast.lhs(target), span.clone())
+
+			if base_ptr == HIR_NONE and ast.tag(ast.lhs(target)) == NK_INDEX {
+				nested := assign_nested_c_array(cx, ast, target, raw_rhs, span.clone())
+				if nested != HIR_NONE { return nested }
+			}
 
 			if base_ptr != HIR_NONE {
 				lty := cx.hir.ty(base_ptr)
@@ -7917,6 +8051,14 @@ fn check_builtin_method_call(
 
 // A call of `map` or `filter` on a list: the lambda takes its parameter type from the
 // element.
+// The element type a `map` result must have when its target is a list: the lambda
+// body is checked against it, so a generic call in the body takes its type arguments
+// from the target.
+fn mapped_elem_hint(cx Checker, mname String, expected UInt32) UInt32 {
+	if mname != "map" or not is_list_ty(expected) { return TY_ERROR }
+	return cx.list_elem(expected)
+}
+
 fn check_list_map_filter_call(
 	var cx Checker,
 	ast Ast,
@@ -7928,6 +8070,7 @@ fn check_list_map_filter_call(
 	ex_m,
 	argc_m Int,
 	move span Span,
+	expected UInt32 = TY_ERROR,
 ) UInt32? {
 	raw_lam := ast.extra[ex_m + 1]
 	lam := if ast.tag(raw_lam) == NK_NAMED_ARG {
@@ -7943,6 +8086,7 @@ fn check_list_map_filter_call(
 	) {
 		pname := ast.strings.get(ast.extra[ast.lhs(lam).to_int() + 1]).clone()
 		ety := cx.list_elem(rty)
+		want_ret := mapped_elem_hint(cx, mname, expected)
 		saved := cx.locals.clone()
 		saved_ret := cx.current_ret
 		saved_in_lam := cx.in_lambda
@@ -7951,7 +8095,7 @@ fn check_list_map_filter_call(
 
 		body_start := cx.hir.tags.length()
 		item_loc := cx.declare_local(pname, ety, false)
-		body_h := check_expr(cx, ast, ast.rhs(lam))
+		body_h := check_expr_expected(cx, ast, ast.rhs(lam), want_ret)
 		check_lambda_pending_tries(cx, body_start, cx.hir.ty(body_h))
 		cx.current_ret = saved_ret
 		cx.in_lambda = saved_in_lam
@@ -7978,7 +8122,7 @@ fn check_list_map_filter_call(
 
 	if ast.tag(lam) == NK_LAMBDA {
 		ety := cx.list_elem(rty)
-		var exp_ret = TY_ERROR
+		var exp_ret = mapped_elem_hint(cx, mname, expected)
 		if mname == "filter" { exp_ret = TY_BOOL }
 
 		exp_fn := cx.intern_fn_ty([ety], exp_ret)
@@ -8096,6 +8240,7 @@ fn check_member_call(
 	node,
 	callee UInt32,
 	move span Span,
+	expected UInt32 = TY_ERROR,
 ) UInt32 {
 	var recv_ast = ast.lhs(callee)
 	mname := ast.strings.get(ast.rhs(callee)).clone()
@@ -8466,6 +8611,7 @@ fn check_member_call(
 			ex_m,
 			argc_m,
 			span.clone(),
+			expected,
 		)
 		if handled_check_list_map_filter_call != null { return handled_check_list_map_filter_call }
 	}
@@ -8943,6 +9089,17 @@ fn check_type_apply_call(
 			false,
 		)
 		args := res.args
+		if fn_info.c_op != C_OP_NONE {
+			check_c_fn_call(
+				cx,
+				fn_info.c_op,
+				node,
+				fn_info.c_type_arg,
+				args,
+				span.clone(),
+			)
+		}
+
 		hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 		for a in args {
 			_p := cx.hir.push_extra(a)
@@ -8975,7 +9132,13 @@ fn check_type_apply_call(
 }
 
 // A call of a written callee: a type application, a method, or a function value.
-fn check_call_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 {
+fn check_call_expr(
+	var cx Checker,
+	ast Ast,
+	node UInt32,
+	move span Span,
+	expected UInt32 = TY_ERROR,
+) UInt32 {
 	callee := ast.lhs(node)
 
 	if ast.tag(callee) == NK_TYPE_APPLY and ast.tag(ast.lhs(callee)) == NK_IDENT {
@@ -9038,18 +9201,19 @@ fn check_call_expr(var cx Checker, ast Ast, node UInt32, move span Span) UInt32 
 					or is_map_ty(rty)
 					or is_set_ty(rty)
 				) {
-					return check_member_call(cx, ast, node, member, span)
+					return check_member_call(cx, ast, node, member, span, expected)
 				}
 			}
 		}
 	}
 
 	if ast.tag(callee) == NK_MEMBER {
-		return check_member_call(cx, ast, node, callee, span)
+		return check_member_call(cx, ast, node, callee, span, expected)
 	}
 
 	callee_h := check_expr(cx, ast, callee)
-	if is_fn_ty(cx.hir.ty(callee_h)) {
+	sig_ty := c_fn_signature(cx, cx.hir.ty(callee_h))
+	if is_fn_ty(sig_ty) {
 		return emit_indirect_call(
 			cx,
 			ast,
@@ -11130,7 +11294,8 @@ fn mutable_index_elem_ty(cx Checker, ast Ast, expr UInt32) UInt32 {
 
 // An empty list or map that is a result of the `match` or `if` an unannotated binding
 // starts from has no type of its own: `xs := match n { 0 => [] ... }` needs an
-// annotation as much as `xs := []` does.
+// annotation as much as `xs := []` does. The first result fixes the type, so only an
+// empty first result is reported; a later empty one takes the type the first has.
 fn report_empty_literal_results(var cx Checker, ast Ast, expr UInt32) Void {
 	tag := ast.tag(expr)
 
@@ -11158,9 +11323,7 @@ fn report_empty_literal_results(var cx Checker, ast Ast, expr UInt32) Void {
 	}
 
 	if tag == NK_IF {
-		ex := ast.rhs(expr).to_int()
-		report_empty_literal_results(cx, ast, ast.extra[ex])
-		report_empty_literal_results(cx, ast, ast.extra[ex + 1])
+		report_empty_literal_results(cx, ast, ast.extra[ast.rhs(expr).to_int()])
 		return
 	}
 
@@ -11179,9 +11342,8 @@ fn report_empty_literal_results(var cx Checker, ast Ast, expr UInt32) Void {
 	if tag != NK_MATCH { return }
 
 	ex := ast.rhs(expr).to_int()
-	arm_count := ast.extra[ex].to_int()
-	for ai in 0..arm_count {
-		report_empty_literal_results(cx, ast, ast.extra[ex + 1 + ai * 2 + 1])
+	if ast.extra[ex] > 0 {
+		report_empty_literal_results(cx, ast, ast.extra[ex + 2])
 	}
 }
 
@@ -11580,6 +11742,9 @@ fn check_expr_expected_inner(var cx Checker, ast Ast, node, expected UInt32) UIn
 	}
 	if ast.tag(node) == NK_LAMBDA and is_fn_context(expected) {
 		return check_lambda(cx, ast, node, expected, ast.span(node).clone())
+	}
+	if ast.tag(node) == NK_CALL_EXPR and is_list_ty(expected) {
+		return check_call_expr(cx, ast, node, ast.span(node).clone(), expected)
 	}
 	if ast.tag(node) == NK_MAP_LIT and is_map_ty(expected) {
 		return check_map_lit(cx, ast, node, expected, ast.span(node).clone())
@@ -12085,7 +12250,9 @@ fn resolve_call_args(
 	prechecked Map[Int, UInt32] = Map[Int, UInt32](),
 	param_modes List[UInt32] = [],
 	ret_escapes,
-	is_extern_c Bool = false,
+	is_extern_c,
+	c_struct_ctor,
+	c_union_ctor Bool = false,
 ) ResolvedCallArgs {
 	argc := ast.extra[ex].to_int()
 	total := param_names.length() - skip
@@ -12328,9 +12495,20 @@ fn resolve_call_args(
 			} else {
 				def_h
 			}
+		} else if c_union_ctor {
+			out[s] = HIR_NONE
 		} else if is_nullable_ty(param_types[p_idx]) {
 			out[s] = cx.hir.add_node(HK_NULL, param_types[p_idx], 0, 0, span.clone())
-		} else if is_c_array(cx, param_types[p_idx]) {
+		} else if (
+			is_c_array(cx, param_types[p_idx])
+			or (
+				c_struct_ctor
+				and is_struct_ty(param_types[p_idx])
+				and cx.hir.structs[
+					struct_idx(param_types[p_idx])
+				].is_c_struct
+			)
+		) {
 			out[s] = cx.hir.add_node(
 				HK_LIST_NEW,
 				param_types[p_idx],
@@ -12338,6 +12516,15 @@ fn resolve_call_args(
 				0,
 				span.clone(),
 			)
+		} else if c_struct_ctor {
+			fty := param_types[p_idx]
+			out[s] = if fty == TY_BOOL {
+				cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 0, 0, span.clone())
+			} else if fty == TY_FLOAT64 or fty == TY_FLOAT32 {
+				cx.hir.add_node(HK_FLOAT_LIT, fty, 0, 0, span.clone())
+			} else {
+				cx.hir.add_node(HK_INT_LIT, fty, 0, 0, span.clone())
+			}
 		} else if not cx.has_error_ty(param_types[p_idx]) {
 			report_missing_argument(
 				cx,
@@ -12794,6 +12981,22 @@ fn check_call(
 			s_decl = cx.struct_decl_nodes[s_id.to_int()]
 		}
 
+		if st.is_c_union {
+			if argc > 1 {
+				cx.report(
+					span.clone(),
+					"MS3000",
+					f"extern union {name} constructor takes at most one field; pass 0 arguments or one named field",
+				)
+			} else if argc == 1 and ast.tag(ast.extra[ex + 1]) != NK_NAMED_ARG {
+				cx.report(
+					ast.span(ast.extra[ex + 1]).clone(),
+					"MS3000",
+					f"extern union {name} constructor requires a named field, e.g. {name}(field: value)",
+				)
+			}
+		}
+
 		res := resolve_call_args(
 			cx,
 			ast,
@@ -12809,12 +13012,18 @@ fn check_call(
 			s_decl,
 			true,
 			prechecked,
+			c_struct_ctor: st.is_c_struct,
+			c_union_ctor: st.is_c_union,
 		)
 		args := res.args
 		hir_ex := cx.hir.push_extra(args.length().to_uint32() or 0)
 
 		for a in args {
-			if cx.hir.tag(a) == HK_LOCAL_GET and cx.needs_close(cx.hir.ty(a)) {
+			if (
+				a != HIR_NONE
+				and cx.hir.tag(a) == HK_LOCAL_GET
+				and cx.needs_close(cx.hir.ty(a))
+			) {
 				cx.moved_locals[cx.hir.lhs(a)] = true
 			}
 
@@ -12852,7 +13061,11 @@ fn check_call(
 		TY_ERROR
 	}
 
-	if (local_fn != null and known == null and is_fn_ty(local_fn_ty)) {
+	if (
+		local_fn != null
+		and known == null
+		and is_fn_ty(c_fn_signature(cx, local_fn_ty))
+	) {
 		raw_lty := cx.local_types[local_fn.to_int()]
 		var callee_h = cx.hir.add_node(HK_LOCAL_GET, raw_lty, local_fn, 0, span.clone())
 		if is_nullable_ty(raw_lty) and local_fn_ty != raw_lty {
@@ -13120,11 +13333,20 @@ fn check_call(
 		return cx.hir.add_node(HK_LOCAL_GET, TY_ERROR, 0, 0, span)
 	}
 
-	fn_id := infer_generic_fn_call(cx, found, ast, ex, expected_ret, null, span.clone())
-	if fn_id == null {
+	fn_base := infer_generic_fn_call(
+		cx,
+		found,
+		ast,
+		ex,
+		expected_ret,
+		null,
+		span.clone(),
+	)
+	if fn_base == null {
 		return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
 	}
 
+	fn_id := variadic_instance(cx, fn_base, ast, ex)
 	cx.pending_funcs.append(fn_id)
 
 	fn_info := cx.hir.funcs[fn_id.to_int()].clone()
@@ -13206,6 +13428,63 @@ fn emit_bytes_index(var cx Checker, target, idx UInt32, move span Span) UInt32 {
 	g_b1 := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, b_id, 0, span.clone())
 	got := cx.hir.add_node(HK_LIST_GET, TY_UINT8, g_b1, adj, span.clone())
 	return cx.emit_block_expr(TY_UINT8, [d_b, d_i, d_l, got], span)
+}
+
+// `a[i][j] = v` where `a[i]` is itself a fixed array of a C struct: the row has no
+// address of its own, so copy it out, set the element, and store the row back. The
+// outer index is evaluated once.
+fn assign_nested_c_array(
+	var cx Checker,
+	ast Ast,
+	target,
+	raw_rhs UInt32,
+	move span Span,
+) UInt32 {
+	row_ast := ast.lhs(target)
+	outer_ptr := check_lvalue_ptr(cx, ast, ast.lhs(row_ast), span.clone())
+	if outer_ptr == HIR_NONE { return HIR_NONE }
+
+	outer_ty := cx.hir.ty(outer_ptr)
+	if not is_c_array(cx, outer_ty) { return HIR_NONE }
+
+	row_ty := cx.hir.structs[struct_idx(outer_ty)].c_array_elem
+	if not is_c_array(cx, row_ty) { return HIR_NONE }
+
+	elem_ty := cx.hir.structs[struct_idx(row_ty)].c_array_elem
+	tag_n := cx.hir.tags.length()
+	row_idx_h := check_expr(cx, ast, ast.rhs(row_ast))
+	row_idx_id := cx.declare_compiler(f"__nca_i_{tag_n}", cx.hir.ty(row_idx_h), false)
+	d_idx := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, row_idx_id, row_idx_h, span.clone())
+	g_idx_read := cx.hir.add_node(
+		HK_LOCAL_GET,
+		cx.hir.ty(row_idx_h),
+		row_idx_id,
+		0,
+		span.clone(),
+	)
+	read_at := checked_index(cx, ast, ast.rhs(row_ast), g_idx_read)
+	outer_val := check_expr(cx, ast, ast.lhs(row_ast))
+	row_val := cx.hir.add_node(HK_LIST_GET, row_ty, outer_val, read_at, span.clone())
+	row_id := cx.declare_compiler(f"__nca_r_{tag_n}", row_ty, true)
+	d_row := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, row_id, row_val, span.clone())
+	row_addr := cx.hir.add_node(HK_LOCAL_ADDR, row_ty, row_id, 0, span.clone())
+	col_h := check_expr(cx, ast, ast.rhs(target))
+	rhs := coerce_expr(cx, raw_rhs, elem_ty, span.clone())
+	set_ex := cx.hir.push_extra(col_h)
+	_set_v := cx.hir.push_extra(rhs)
+	set_col := cx.hir.add_node(HK_LIST_SET, TY_VOID, row_addr, set_ex, span.clone())
+	g_idx_write := cx.hir.add_node(
+		HK_LOCAL_GET,
+		cx.hir.ty(row_idx_h),
+		row_idx_id,
+		0,
+		span.clone(),
+	)
+	g_row := cx.hir.add_node(HK_LOCAL_GET, row_ty, row_id, 0, span.clone())
+	back_ex := cx.hir.push_extra(g_idx_write)
+	_back_v := cx.hir.push_extra(g_row)
+	set_row := cx.hir.add_node(HK_LIST_SET, TY_VOID, outer_ptr, back_ex, span.clone())
+	return cx.emit_block_expr(TY_VOID, [d_idx, d_row, set_col, set_row], span)
 }
 
 fn check_index_value(

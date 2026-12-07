@@ -150,6 +150,7 @@ enum { MS_GROUP_MAX = 32 };
 MS_NODISCARD bool parse_group_names(Parser *p, MsToken *names, size_t *n);
 MS_NODISCARD bool parse_name_type(Parser *p, MsToken name, MsTypeRef **out);
 MS_NODISCARD bool parse_parameters(Parser *p, bool defaults, bool inferred, MsParams *out);
+MS_NODISCARD bool parse_parameters_variadic(Parser *p, bool defaults, bool inferred, MsParams *out, bool *variadic);
 
 /* parse_decl_item.c */
 MS_NODISCARD bool parse_suite(Parser *p, MsStmts *out);

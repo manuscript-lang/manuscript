@@ -37,6 +37,14 @@ endif()
 add_test(NAME c_abi_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DCC=${CMAKE_C_COMPILER}
   -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/c-abi -DWORK=${CMAKE_BINARY_DIR}/src/cli/c-abi -P ${CMAKE_SOURCE_DIR}/cmake/CAbiRun.cmake)
 
+# A project's `[link]` files go into the executable (src/compiler/project/manifest_packages.c).
+add_test(NAME c_link_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DCC=${CMAKE_C_COMPILER}
+  -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/c-link -DWORK=${CMAKE_BINARY_DIR}/src/cli/c-link -P ${CMAKE_SOURCE_DIR}/cmake/CLinkRun.cmake)
+
+# The layouts `@std/c/posix.ms` and `win32.ms` declare equal what the C compiler computes.
+add_test(NAME c_layout_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DCC=${CMAKE_C_COMPILER}
+  -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/c-layout -DWORK=${CMAKE_BINARY_DIR}/src/cli/c-layout -P ${CMAKE_SOURCE_DIR}/cmake/CLayoutRun.cmake)
+
 # A build whose LLVM library cannot load fails with a message naming the setting, not a crash (#6843).
 add_test(NAME missing_tool COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK=${CMAKE_BINARY_DIR}/src/cli/missing-tool
   -DPROGRAM=${CMAKE_SOURCE_DIR}/tools/repo-check.ms -P ${CMAKE_SOURCE_DIR}/cmake/MissingToolRun.cmake)
