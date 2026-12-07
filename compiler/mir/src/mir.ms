@@ -302,6 +302,9 @@ export type MirFunc {
 	// (`MirStruct.c_struct`) passes by value as C passes it (`c_call.ms`).
 	c_abi Bool = false
 	param_is_var List[Bool] = []
+	// Whether parameter 0 (`self`) is taken by `move`: an interface vtable thunk
+	// calling this method frees the heap box after the call consumes the payload.
+	recv_move Bool = false
 	// The values of each constant list a MOP_LIST_CONST_VIEW names.
 	list_consts List[List[Int]] = []
 	// The function this one only calls, with its own parameters, and returns what it

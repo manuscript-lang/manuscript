@@ -43,10 +43,11 @@ fn owns(hir HirModule, func HirFunc, flow Flow, facts Facts, local Int) Bool {
 
 	lty := func.local_types[local]
 	iface := is_struct_ty(lty) and hir.structs[struct_idx(lty)].is_iface
+	owns_view_storage := iface or flow.owns_self.contains(local.to_uint32() or 0)
 	fn_local := is_fn_ty(lty) and local >= func.param_names.length()
 	if (
 		(flow.copies[local] and not fn_local)
-		or (not iface and facts.alias[local].to_int() != local)
+		or (not owns_view_storage and facts.alias[local].to_int() != local)
 	) {
 		return false
 	}

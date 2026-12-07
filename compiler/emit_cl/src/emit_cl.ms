@@ -448,8 +448,20 @@ fn emit_iface_thunks(
 						}
 					}
 
+					frees_box := not c_is_var and cf.recv_move
+
 					if has_sret(cf.ret_type) {
 						_r := ms_cl_call(b, fn_ids[cfi], cargs, 0)
+
+						if frees_box {
+							free_fn := rt_declare(
+								rt,
+								if rt.runtime { "msrt_free" } else { "free" },
+								[CL_I64],
+								CL_NO_RET,
+							)
+							_fr := ms_cl_call(b, free_fn, [self_ptr], 0)
+						}
 
 						if ret_sret and same_abi_ty(module, cf.ret_type, mf.ret_type) {
 							lay := type_layout(module, mf.ret_type)
@@ -460,9 +472,30 @@ fn emit_iface_thunks(
 						}
 					} else if cf.ret_type == MIR_TY_VOID {
 						_r := ms_cl_call(b, fn_ids[cfi], cargs, 0)
+
+						if frees_box {
+							free_fn := rt_declare(
+								rt,
+								if rt.runtime { "msrt_free" } else { "free" },
+								[CL_I64],
+								CL_NO_RET,
+							)
+							_fr := ms_cl_call(b, free_fn, [self_ptr], 0)
+						}
+
 						emit_thunk_return_zero(b, module, mf.ret_type, sret_p)
 					} else {
 						rets := ms_cl_call(b, fn_ids[cfi], cargs, 1)
+
+						if frees_box {
+							free_fn := rt_declare(
+								rt,
+								if rt.runtime { "msrt_free" } else { "free" },
+								[CL_I64],
+								CL_NO_RET,
+							)
+							_fr := ms_cl_call(b, free_fn, [self_ptr], 0)
+						}
 
 						if (
 							mf.ret_type != MIR_TY_VOID
