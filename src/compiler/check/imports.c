@@ -25,12 +25,43 @@ static bool find_module(const MsCheckProgram *program, MsName file, uint32_t *ou
   return false;
 }
 
+/* The bundled module an import of `path` loads on this target: `name_<os>_<arch>.ms`, `name_<os>.ms`, `name_posix.ms`,
+ * then `name.ms`, whichever the bundle holds first. */
+static MsName target_std_file(MsCheckProgram *program, MsSpan path) {
+  MsSpan name = {0};
+  MsStdSource source = {0};
+  const MsSpan extension = ms_span_of_text(".ms");
+  if (!ms_check_std_path(path, &name) || name.len <= extension.len ||
+      !ms_span_equal(ms_span_of(name.ptr + name.len - extension.len, extension.len), extension)) {
+    return ms_names_intern(program->names, path);
+  }
+  const char *suffixes[3];
+  const size_t count = ms_target_suffixes(suffixes);
+  for (size_t index = 0; index < count; index++) {
+    MsStrBuild variant = ms_strbuild_new();
+    ms_strbuild_append(&variant, ms_span_of(path.ptr, path.len - extension.len));
+    ms_strbuild_append_byte(&variant, '_');
+    ms_strbuild_append_text(&variant, suffixes[index]);
+    ms_strbuild_append(&variant, extension);
+    const MsSpan found = ms_strbuild_span(&variant);
+    MsSpan found_name = {0};
+    const bool exists = ms_check_std_path(found, &found_name) && ms_std_source_find(found_name, &source);
+    const MsName chosen = exists ? ms_names_intern(program->names, found) : 0;
+    ms_strbuild_free(&variant);
+    if (exists) {
+      return chosen;
+    }
+  }
+  return ms_names_intern(program->names, path);
+}
+
 /* Parses and adds the bundled module `path` unless it is already loaded; false when there is no such module. */
-static bool load_std_module(MsCheckProgram *program, MsSpan path, uint32_t *out) {
-  const MsName file = ms_names_intern(program->names, path);
+static bool load_std_module(MsCheckProgram *program, MsSpan requested, uint32_t *out) {
+  const MsName file = target_std_file(program, requested);
   if (find_module(program, file, out)) {
     return true;
   }
+  const MsSpan path = ms_names_span(program->names, file);
   MsSpan name = {0};
   MsStdSource source = {0};
   if (!ms_check_std_path(path, &name) || !ms_std_source_find(name, &source)) {
