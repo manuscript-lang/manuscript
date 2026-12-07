@@ -1,10 +1,10 @@
 // Checker tests for narrowing, Never, matches, and resource closing.
 import (
-	expect_equal, expect_false, expect_true from "@std/test/test.ms",
+	expect_equal, expect_true from "@std/test/test.ms",
 
 	check_ast from "./check.ms",
 	check_project_hir from "./check_project.ms",
-	HIR_NONE, HK_CALL, HK_LOCAL_ADDR, HK_WRITEBACK from "./hir.ms",
+	HIR_NONE, HK_CALL, HK_WRITEBACK from "./hir.ms",
 	type_show from "./type_show.ms",
 	TY_ANY, TY_NEVER from "./types.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",

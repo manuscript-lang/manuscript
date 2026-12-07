@@ -9,6 +9,8 @@ import (
 	HK_LOCAL_ADDR from "@hir/hir.ms",
 )
 
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.read
 fn std_diag_lines(src String) List[String] {
 	hir := check_source_with_std(src)
 	return hir.diags.map(d => f"{d.code}: {d.message}")
