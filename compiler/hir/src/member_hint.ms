@@ -402,7 +402,9 @@ export fn set_members_all_have(var cx Checker, ty UInt32, member String) Bool {
 		}
 	}
 
-	if leaves.is_empty() or not cx.type_sets.contains(bounds[0]) { return false }
+	if leaves.is_empty() or not cx.type_sets.contains(
+		bounds[0]
+	) { return false }
 
 	for leaf in leaves {
 		mty := cx.resolve_type(leaf)
@@ -425,9 +427,7 @@ export fn report_unknown_member(
 	on_field Bool = false,
 	unmet String = "",
 ) Void {
-	if cx.has_error_ty(
-		ty
-	) { return }
+	if cx.has_error_ty(ty) { return }
 	if set_members_all_have(cx, ty, member) { return }
 
 	removed := if is_nullable_ty(ty) { removed_nullable_write(member) } else { null }

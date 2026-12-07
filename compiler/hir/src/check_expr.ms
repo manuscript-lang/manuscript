@@ -12681,9 +12681,10 @@ fn check_call(
 		}
 
 		st := cx.hir.structs[target_sid.to_int()].clone()
+
 		if st.is_iface {
-			// The abstract `Self` of a type-set method: each member's copy of the method
-			// is checked with the member itself, which can be constructed.
+			// The abstract `Self` of a type-set method: each member's copy of the
+			// method is checked with the member itself, which can be constructed.
 			set_bound := cx.bounded_var_declared_bounds.get(TY_STRUCT_BASE + target_sid)
 			if set_bound != null and cx.type_sets.contains(set_bound[0]) {
 				return cx.hir.add_node(HK_NULL, TY_ERROR, 0, 0, span)
