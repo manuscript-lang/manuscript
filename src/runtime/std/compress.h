@@ -24,21 +24,13 @@ uint8_t msstd_compress_compress(const MsBytes *data, int64_t format, int64_t lev
  * out: *mut VecVal) -> u8 */
 uint8_t msstd_compress_decompress(const MsBytes *data, int64_t format, uint8_t has_max, int64_t max,
                                   MsBytes *out);
-/* ms-sig: msstd_compress_encoder_new(format: i64, level: i64, out: *mut *mut ObjCell<EncoderObj>) ->
- * u8 */
 uint8_t msstd_compress_encoder_new(int64_t format, int64_t level, void **out);
-/* ms-sig: msstd_compress_encoder_push(handle e: *const ObjCell<EncoderObj>, data: *const VecVal, out: *mut
- * VecVal) */
 void msstd_compress_encoder_push(void *handle, const MsBytes *data, MsBytes *out);
-/* ms-sig: msstd_compress_encoder_end(handle e: *const ObjCell<EncoderObj>, out: *mut VecVal) */
 void msstd_compress_encoder_end(void *handle, MsBytes *out);
 /* ms-sig: msstd_compress_decoder_new(format: i64, has_max: HasRaw, max: i64, out: *mut *mut
  * ObjCell<DecoderObj>) -> u8 */
 uint8_t msstd_compress_decoder_new(int64_t format, uint8_t has_max, int64_t max, void **out);
-/* ms-sig: msstd_compress_decoder_push(handle decoder: *const ObjCell<DecoderObj>, data: *const VecVal, out:
- * *mut VecVal) -> u8 */
 uint8_t msstd_compress_decoder_push(void *handle, const MsBytes *data, MsBytes *out);
-/* ms-sig: msstd_compress_decoder_end(handle decoder: *const ObjCell<DecoderObj>, out: *mut VecVal) -> u8 */
 uint8_t msstd_compress_decoder_end(void *handle, MsBytes *out);
 
 /* Span-taking entry points for runtime C callers (such as archive_zip.c). */

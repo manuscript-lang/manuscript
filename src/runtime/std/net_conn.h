@@ -20,11 +20,8 @@ bool ms_net_parse_literal(MsSpan address, struct sockaddr_storage *out);
 uint8_t msstd_net_listener_accept(const MsObj *handle, uint8_t has_timeout, int64_t timeout, MsObj **out, MsString *err);
 uint8_t msstd_net_listener_accept_raw(const MsObj *handle, uint8_t has_timeout, int64_t timeout, int64_t *out,
                                       MsString *err);
-/* ms-sig: msstd_net_listener_address(handle l: *const ObjCell<ListenerH>, out: *mut StrVal) */
 void msstd_net_listener_address(const MsObj *handle, MsString *out);
-/* ms-sig: msstd_net_listener_close(handle l: *const ObjCell<ListenerH>) */
 void msstd_net_listener_close(const MsObj *handle);
-/* ms-sig: msstd_net_listener_share(handle l: *const ObjCell<ListenerH>) -> *mut ObjCell<ListenerH> @end */
 MsObj *msstd_net_listener_share(const MsObj *handle);
 
 uint8_t msstd_net_connection_read(const MsObj *handle, uint8_t has_max, int64_t max, uint8_t has_timeout,
@@ -34,18 +31,12 @@ uint8_t msstd_net_connection_write_bytes(const MsObj *handle, const MsBytes *dat
 uint8_t msstd_net_connection_shutdown_write(const MsObj *handle, MsString *err);
 /* ms-sig: msstd_net_connection_close(handle c: *const ObjCell<ConnH>) */
 void msstd_net_connection_close(const MsObj *handle);
-/* ms-sig: msstd_net_connection_share(handle c: *const ObjCell<ConnH>) -> *mut ObjCell<ConnH> @end */
 MsObj *msstd_net_connection_share(const MsObj *handle);
-/* ms-sig: msstd_net_connection_alias(handle c: *const ObjCell<ConnH>) -> *mut ObjCell<ConnH> @end */
 MsObj *msstd_net_connection_alias(const MsObj *handle);
-/* ms-sig: msstd_net_connection_close_if_last(handle c: *const ObjCell<ConnH>) */
 void msstd_net_connection_close_if_last(const MsObj *handle);
-/* ms-sig: msstd_net_connection_local_address(handle c: *const ObjCell<ConnH>, out: *mut StrVal) */
 void msstd_net_connection_local_address(const MsObj *handle, MsString *out);
-/* ms-sig: msstd_net_connection_peer_address(handle c: *const ObjCell<ConnH>, out: *mut StrVal) */
 void msstd_net_connection_peer_address(const MsObj *handle, MsString *out);
 uint8_t msstd_net_connection_adopt(int64_t raw, MsObj **out, MsString *err);
-/* ms-sig: msstd_net_pending_release(raw: i64) */
 void msstd_net_pending_release(int64_t raw);
 
 /* Reads from a connection and appends what came to `out` (a negative timeout waits for ever); the transport read of

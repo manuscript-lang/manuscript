@@ -21,14 +21,9 @@ MsWsSession *ms_ws_connection_session(MsObj *connection, MsWsConfig *config, MsS
 /* A handle (a new reference) on `session`. */
 MsObj *ms_ws_handle_new(MsWsSession *session);
 
-/* ms-sig: msstd_websocket_share(handle s: *const ObjCell<SocketH>) -> *mut ObjCell<SocketH>
- * @end */
 MsObj *msstd_websocket_share(const MsObj *s);
 /* Closes the session when `s` is its last handle. */
-/* ms-sig: msstd_websocket_close_if_last(handle s: *const ObjCell<SocketH>) */
 void msstd_websocket_close_if_last(const MsObj *s);
-/* ms-sig: msstd_websocket_subprotocol(handle s: *const ObjCell<SocketH>, out: *mut StrVal)
- */
 void msstd_websocket_subprotocol(const MsObj *s, MsString *out);
 uint8_t msstd_websocket_ping_bytes(const MsObj *s, const MsBytes *data, MsString *err);
 uint8_t msstd_websocket_send_bytes(const MsObj *s, const MsBytes *data, uint8_t text, MsString *err);

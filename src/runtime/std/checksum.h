@@ -7,11 +7,8 @@
 #include "abi/status.h"
 #include "base/bytes.h"
 
-/* ms-sig: msstd_checksum_adler32_update(initial: i64, data: *const VecVal) -> i64 */
 int64_t msstd_checksum_adler32_update(int64_t initial, const MsBytes *data);
-/* ms-sig: msstd_checksum_crc32(data: *const VecVal) -> i64 */
 int64_t msstd_checksum_crc32(const MsBytes *data);
-/* ms-sig: msstd_checksum_crc32_update(initial: i64, data: *const VecVal) -> i64 */
 int64_t msstd_checksum_crc32_update(int64_t initial, const MsBytes *data);
 
 #endif

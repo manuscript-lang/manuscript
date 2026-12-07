@@ -18,7 +18,6 @@ void msrt_argv(MsList *out);
 
 int64_t msrt_start_nanos(void);
 
-/* ms-sig: msrt_args(out: *mut VecVal) */
 void msrt_args(MsList *out);
 
 /* ms-sig: msrt_exit_frees() -> u8 @end */

@@ -20,8 +20,6 @@ uint8_t msstd_regex_matches(const void *re, const MsString *text);
 /* Offsets: [start, end] of the first match (0 when there is none), then every match as flat pairs, then the
  * first match's slots (the slot count, then a pair per group, -1 and -1 for a group that did not take part)
  * and the slots of every match (the slot count once, then each match's pairs). */
-/* ms-sig: msstd_regex_find_span(handle re: *const ObjCell<Regex>, text: *const StrVal, out: *mut VecVal) ->
- * u8 @end */
 uint8_t msstd_regex_find_span(const void *re, const MsString *text, MsList *out);
 /* ms-sig: msstd_regex_find_all_spans(handle re: *const ObjCell<Regex>, text: *const StrVal, has_max: HasRaw,
  * max: i64, out: *mut VecVal) -> u8 @end */
@@ -42,15 +40,12 @@ uint8_t msstd_regex_capture_all_spans(const void *re, const MsString *text, uint
 /* ms-sig: msstd_regex_find_all(handle re: *const ObjCell<Regex>, text: *const StrVal, has_max: HasRaw, max:
  * i64, out: *mut VecVal) -> u8 @method=Regex.find_all @end */
 uint8_t msstd_regex_find_all(const void *re, const MsString *text, uint8_t has_max, int64_t max, MsList *out);
-/* ms-sig: msstd_regex_captures(handle re: *const ObjCell<Regex>, text: *const StrVal, out: *mut VecVal) @end */
 void msstd_regex_captures(const void *re, const MsString *text, MsList *out);
 /* ms-sig: msstd_regex_captures_all(handle re: *const ObjCell<Regex>, text: *const StrVal, has_max: HasRaw,
  * max: i64, out: *mut VecVal) -> u8 @end */
 uint8_t msstd_regex_captures_all(const void *re, const MsString *text, uint8_t has_max, int64_t max,
                                  MsList *out);
 /* The first match's named groups that took part, as name, text, name, text, ... in group order. */
-/* ms-sig: msstd_regex_named_capture_pairs(handle re: *const ObjCell<Regex>, text: *const StrVal, out: *mut
- * VecVal) @end */
 void msstd_regex_named_capture_pairs(const void *re, const MsString *text, MsList *out);
 /* ms-sig: msstd_regex_split(handle re: *const ObjCell<Regex>, text: *const StrVal, has_max: HasRaw, max: i64,
  * out: *mut VecVal) -> u8 @method=Regex.split @end */

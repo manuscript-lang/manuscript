@@ -656,9 +656,10 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
   }
   /* A plain enum handed to a number parameter of the signature is its case index. */
   MirValue scalars[NS_MAX_PARAMS];
-  const bool by_sig = sig != NULL && sig->count == call->arg_count && call->arg_count <= NS_MAX_PARAMS;
+  const bool bundled = sig == NULL && !ms_check_is_user_module(fn->cx->program, fn->cx->program->symbols.ptr[id].module);
+  const bool by_sig = (bundled || (sig != NULL && sig->count == call->arg_count)) && call->arg_count <= NS_MAX_PARAMS;
   for (uint32_t at = 0; by_sig && at < call->arg_count; at++) {
-    scalars[at] = sig->kinds[at] == NS_VALUE ? fn_native_scalar(fn, args[at]) : args[at];
+    scalars[at] = bundled || sig->kinds[at] == NS_VALUE ? fn_native_scalar(fn, args[at]) : args[at];
   }
   bool retyped = false;
   for (uint32_t at = 0; by_sig && at < call->arg_count; at++) {

@@ -46,7 +46,6 @@ void msrt_bytes_split(const MsList *b, const MsList *sep, MsList *out);
 void msrt_bytes_values(const MsList *b, MsList *out);
 /* ms-repr: Bytes bytes_buffer */
 /* ms-repr: BytesBuilder bytes_buffer */
-/* ms-sig: msrt_bytes_join(parts: *const VecVal, out: *mut VecVal) @end */
 void msrt_bytes_join(const MsList *parts, MsList *out);
 /* ms-sig: msrt_bytes_from_values(values: *const VecVal, out: *mut VecVal) @end */
 void msrt_bytes_from_values(const MsList *values, MsList *out);
@@ -57,10 +56,7 @@ void msrt_bytes_append(MsList *b, int64_t value);
 /* ms-sig: msrt_bytes_extend(b: *mut VecVal, values: *const VecVal)
  * @method=BytesBuilder.append_bytes */
 void msrt_bytes_extend(MsList *b, const MsList *values);
-/* ms-sig: msrt_bytes_builder_with_capacity(capacity: i64, out: *mut VecVal) @end */
 void msrt_bytes_builder_with_capacity(int64_t capacity, MsList *out);
-/* ms-sig: msrt_bytes_read_word(b: *const VecVal, at: i64, width: i64, little: u8, out: *mut i64) -> u8
- * */
 uint8_t msrt_bytes_read_word(const MsList *b, int64_t at, int64_t width, uint8_t little, int64_t *out);
 
 /* ms-sig: msrt_bytes_decode_utf8(b: *const VecVal, out: *mut StrVal) -> u8
@@ -97,7 +93,6 @@ void msrt_bytesbuilder_set(MsList *b, int64_t index, int64_t value);
 void msrt_bytesbuilder_view(const MsList *b, int64_t start, int64_t end, MsList *out);
 
 /* Copies `len` bytes from `src` into fresh Bytes (empty when `len <= 0`). */
-/* ms-sig: msrt_bytes_from_ptr(src: ptr, len: i64, out: *mut VecVal) @end */
 void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsList *out);
 
 #endif

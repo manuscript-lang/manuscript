@@ -9,10 +9,8 @@
 
 /* The columns the text takes in a terminal (ambiguous characters narrow); control characters and the line and
  * paragraph separators are STATUS_INVALID_DATA. */
-/* ms-sig: msstd_unicode_display_width(text: *const StrVal, out: *mut i64) -> u8 */
 uint8_t msstd_unicode_display_width(const MsString *text, int64_t *out);
 /* Whether the scalar has the Unicode general category "P", "S" or "M"; any other category is false. */
-/* ms-sig: msstd_unicode_in_category(value: i64, category: *const StrVal) -> u8 */
 uint8_t msstd_unicode_in_category(int64_t value, const MsString *category);
 uint8_t msstd_unicode_is_alphabetic(int64_t value);
 uint8_t msstd_unicode_is_alphanumeric(int64_t value);
@@ -22,7 +20,6 @@ uint8_t msstd_unicode_is_lowercase(int64_t value);
 uint8_t msstd_unicode_is_numeric(int64_t value);
 uint8_t msstd_unicode_is_uppercase(int64_t value);
 uint8_t msstd_unicode_is_whitespace(int64_t value);
-/* ms-sig: msstd_utf8_is_valid(data: *const VecVal) -> u8 */
 uint8_t msstd_utf8_is_valid(const MsList *data);
 
 #endif
