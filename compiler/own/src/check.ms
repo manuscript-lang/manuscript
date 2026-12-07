@@ -137,6 +137,7 @@ import (
 	HK_TRY,
 	HK_VALUE_CLONE,
 	HK_WHILE,
+	HK_WRITEBACK,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
 	declared_name from "@hir/type_show.ms",
@@ -252,6 +253,8 @@ type OwnChecker {
 	active_loop_depths List[Int] = []
 	active_loop_fields List[Int] = []
 	active_loop_items List[Int] = []
+	// Per active loop: it iterates only the keys of a map (`m.keys()`).
+	active_loop_keys List[Bool] = []
 	// Whether the current statement is followed by `break` or `return` in its block.
 	stmt_exits_break, stmt_exits_return Bool = false
 	// `var` locals initialized from a `&`-returning call that hold a view rather than owning.
@@ -286,6 +289,7 @@ fn var OwnChecker.err(node UInt32, move msg String) Void {
 			phase: "ownership",
 			span: self.hir.span(node).clone(),
 			message: msg,
+			code: "MS3000",
 		)
 	)
 }
@@ -296,6 +300,7 @@ fn var OwnChecker.move_err(node UInt32, move msg String) Void {
 			phase: "ownership",
 			span: self.hir.span(node).clone(),
 			message: msg,
+			code: "MS3000",
 		)
 	)
 }
@@ -958,6 +963,7 @@ fn var OwnChecker.check_loop_mutate(
 	at_node UInt32,
 	is_assign Bool,
 	mut_field Int = -1,
+	entry_value Bool = false,
 ) Bool {
 	if idx < 0 or idx >= self.root.length() { return false }
 	if self.stmt_exits_return or self.returning { return false }
@@ -976,6 +982,14 @@ fn var OwnChecker.check_loop_mutate(
 		) {
 			continue
 		}
+
+		// A loop over a map's keys reads key storage only: changing the value of a key
+		// that is there (`entry_value`) leaves the keys alone.
+		if (
+			entry_value
+			and i < self.active_loop_keys.length()
+			and self.active_loop_keys[i]
+		) { continue }
 
 		if (
 			self.stmt_exits_break
@@ -2238,6 +2252,7 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 					phase: "ownership",
 					span: self.func.span.clone(),
 					message: "a `&` result must be a part of a `hold` argument, but this body also puts a value it owns into the result; clone the part of the argument or keep only parts of the held argument",
+					code: "MS3000",
 				)
 			)
 			return
@@ -2287,6 +2302,7 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 						phase: "ownership",
 						span: self.func.span.clone(),
 						message: f"the result is a part of `{self.func.param_names[root]}`, so the signature must say `hold` for it; write `hold` before it, or return a `.clone()`",
+						code: "MS3000",
 					)
 				)
 				return
@@ -2367,6 +2383,7 @@ fn var OwnChecker.ref_result(value UInt32) Void {
 			phase: "ownership",
 			span: ref_sp,
 			message: "a `&` result must be a part of a `hold` argument, but this body returns a new value; remove the `&` or return a part of the held argument",
+			code: "MS3000",
 		)
 	)
 }
@@ -2892,6 +2909,7 @@ fn var OwnChecker.result_part(value UInt32) Void {
 			phase: "ownership",
 			span: self.func.span.clone(),
 			message: f"the result is a part of `{self.func.param_names[root]}`, so the signature must say `hold` for it; write `hold` before it, or return a `.clone()`",
+			code: "MS3000",
 		)
 	)
 }
@@ -3401,8 +3419,11 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 					cur = self.hir.extra[bex + bcnt - 1]
 				}
 
+				var entry_val = self.hir.tag(cur) == HK_MAP_ELEM_ADDR
+
 				if arg_blk != HIR_NONE {
 					ct := self.hir.tag(cur)
+					if ct == HK_MAP_ELEM_ADDR { entry_val = true }
 
 					if ct == HK_LOCAL_GET or ct == HK_LOCAL_ADDR {
 						init_n := self.block_local_init(arg_blk, self.hir.lhs(cur))
@@ -3431,6 +3452,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 						cur,
 						false,
 						self.first_field_of(cur),
+						entry_val,
 					)
 				}
 			}
@@ -3515,6 +3537,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 							"ownership",
 							self.hir.span(arg).clone(),
 							f"cannot move the resource `{place}` out of `{rname}`: a resource cannot be cloned, and it leaves `{rname}` only when `{rname}` is a local binding or a parameter and no type on the path has a `close` of its own; use `{place}` in place, move the whole `{rname}`, or take it with `part := {place}` and refill `{place} = ...` in the next statement",
+							code: "MS3000",
 						)
 					)
 					takes = false
@@ -3556,7 +3579,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		return
 	}
 
-	if tag == HK_PTR_STORE {
+	if tag == HK_PTR_STORE or tag == HK_WRITEBACK {
 		self.change(self.hir.lhs(id), id)
 
 		p := self.path_root(self.hir.lhs(id))
@@ -3570,18 +3593,9 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 	if tag == HK_LIST_SET {
 		ex := self.hir.rhs(id).to_int()
-
-		// Writing an entry binding back to its own place ends the borrow, not breaks
-		// it.
-		put := self.hir.extra[ex + 1]
-		writes_back := (
-			self.hir.tag(put) == HK_LOCAL_GET
-			and self.hir.lhs(put).to_int() < self.mutable.length()
-			and self.mutable[self.hir.lhs(put).to_int()]
-		)
-		if not writes_back { self.change(self.hir.lhs(id), id) }
+		self.change(self.hir.lhs(id), id)
 		self.check_expr(self.hir.extra[ex], false)
-		self.check_expr(put, not writes_back)
+		self.check_expr(self.hir.extra[ex + 1], true)
 		return
 	}
 
@@ -3589,23 +3603,15 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		ex := self.hir.rhs(id).to_int()
 		key := self.hir.extra[ex]
 		put := self.hir.extra[ex + 1]
-		writes_back := (
-			self.hir.tag(put) == HK_LOCAL_GET
-			and self.hir.lhs(put).to_int() < self.mutable.length()
-			and self.mutable[self.hir.lhs(put).to_int()]
-		)
 		self.check_ops_overlaps(id, [key, put], "[]=", false, false)
 
-		if not writes_back {
-			// An element assignment is its own statement wherever it is nested.
-			outer := self.stmt
-			self.stmt = HIR_NONE
-			self.change(self.hir.lhs(id), id)
-			self.stmt = outer
-		}
-
-		self.check_expr(key, not writes_back)
-		self.check_expr(put, not writes_back)
+		// An element assignment is its own statement wherever it is nested.
+		outer := self.stmt
+		self.stmt = HIR_NONE
+		self.change(self.hir.lhs(id), id)
+		self.stmt = outer
+		self.check_expr(key, true)
+		self.check_expr(put, true)
 		return
 	}
 
@@ -4296,6 +4302,11 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			self.active_loop_depths.append(self.loop_depths.length() + 1)
 			self.active_loop_fields.append(self.first_field_of(iter_target))
 			self.active_loop_items.append(item)
+			self.active_loop_keys.append(
+				iter_view != HIR_NONE and self.native_view_op(
+					iter_view
+				) == "keys"
+			)
 		}
 
 		self.check_loop(self.hir.extra[ex + 1], item)
@@ -4306,6 +4317,7 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			void self.active_loop_depths.pop()
 			void self.active_loop_fields.pop()
 			void self.active_loop_items.pop()
+			void self.active_loop_keys.pop()
 		}
 
 		self.ends[id] = self.clock
@@ -4486,6 +4498,7 @@ fn check_func_ownership(
 					phase: "ownership",
 					span: ref_sp,
 					message: "a `&` result points into an argument; mark that argument `hold`, or return an owned value",
+					code: "MS3000",
 				)
 			)
 		}
@@ -4569,6 +4582,7 @@ fn check_func_ownership(
 					phase: "ownership",
 					span: ref_sp,
 					message: "a `&` result points into an argument; mark that argument `hold`, or return an owned value",
+					code: "MS3000",
 				)
 			)
 		}
@@ -4595,6 +4609,7 @@ fn check_func_ownership(
 								pname,
 							),
 							message: f"`&fn` does not exist, so `{pname}` takes no `hold`; write `{pname} fn(...) Type` (or `move` if the body keeps it)",
+							code: "MS3000",
 						)
 					)
 				}
@@ -4616,6 +4631,7 @@ fn check_func_ownership(
 						phase: "ownership",
 						span: checker.func.span.clone(),
 						message: "the result is a part of a `hold` argument but its type is an owned value; write `&` before the result type to return the part, or return a `.clone()`",
+						code: "MS3000",
 					)
 				)
 			}

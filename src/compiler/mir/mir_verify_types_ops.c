@@ -129,9 +129,9 @@ static const char *mvt_slot(const MvtCx *c) {
 static const char *mvt_list_addr(const MvtCx *c) {
   MVT_TRY(mvt_arity(c, 2));
   MirTy elem = 0;
-  return mvt_want(mvt_list_elem(c, mvt_t(c, 0), &elem) && mvt_t(c, 1) == MIR_INT &&
+  return mvt_want((mvt_list_elem(c, mvt_t(c, 0), &elem) || mvt_t(c, 0) == MIR_BYTES) && mvt_t(c, 1) == MIR_INT &&
             mvt_res_is(c, MIR_PTR),
-          "list.addr takes a list and an index and yields a ptr to the element");
+          "list.addr takes a list or bytes and an index and yields a ptr to the element");
 }
 
 static bool mvt_access_width(const MirImm *im) {

@@ -1,0 +1,3 @@
+RUN bench.ms::fails
+FAIL bench.ms::fails: the bench reported no statistics
+1 benches, 1 failed

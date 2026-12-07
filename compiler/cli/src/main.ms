@@ -1,4 +1,3 @@
-// ms: allow_effect std.clock.sleep
 // ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.read
@@ -19,15 +18,34 @@ import (
 	Arg, Command, Flag, FlagKind, UsageStyle, command from "@std/cli/command.ms",
 	Promise, promise from "@std/concurrency/promise.ms",
 	panic from "@std/core.ms",
+	JsonValue from "@std/data/json.ms",
 	stderr, stdout from "@std/io/io.ms",
 	arguments, environment, working_directory from "@std/os/env.ms",
-	exists, read_file, remove, temporary_directory, write_file from "@std/os/fs.ms",
+	exists,
+	read_file,
+	remove,
+	stat,
+	temporary_directory,
+	write_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, metrics, os, system_info from "@std/os/system.ms",
 	host_tree, walk from "@std/os/tree.ms",
-	Instant, milliseconds, monotonic, now from "@std/time.ms",
+	Duration, Instant, monotonic, nanoseconds, parse_duration from "@std/time.ms",
 
+	BenchOptions,
+	BenchOutcome,
+	BenchReport,
+	BenchRun,
+	DEFAULT_TIMEOUT_NS,
+	bench_problem,
+	compare_baseline,
+	describe_limit,
+	describe_stats,
+	fail_over_of,
+	measurement,
+	read_baseline,
+	unknown_bench_problem from "./bench_report.ms",
 	CguKeyIndex,
 	build_cgu_key_index,
 	cranelift_cgu_key_indexed,
@@ -36,8 +54,9 @@ import (
 	decode_link_manifest,
 	encode_link_manifest,
 	link_manifest_key,
+	llvm_cgu_key_indexed,
+	llvm_common_key_indexed,
 	llvm_object_key,
-	llvm_object_key_with_id,
 	resolve_lib_identity,
 	tables_set_key_with_id from "./cache_keys.ms",
 	check_command from "./check_command.ms",
@@ -45,6 +64,7 @@ import (
 	build_times_enabled,
 	check_file_report,
 	check_input,
+	check_input_bench,
 	check_input_entry,
 	check_loaded_graph,
 	json_file_name,
@@ -53,21 +73,13 @@ import (
 	render_input,
 	report_time_step from "./check_file.ms",
 	clean_command, resolve_cache_root from "./clean_command.ms",
-	explain_command, looks_like_code from "./explain_command.ms",
 	fmt_command from "./fmt_command.ms",
 	dev_command, search_command from "./guide_command.ms",
 	help_route from "./help_command.ms",
 	init_command from "./init_command.ms",
 	resolve_invocation from "./invocation.ms",
 	Layout, discover, use_installed_stdlib from "./layout.ms",
-	map_command from "./map_command.ms",
 	add_command, install_command, remove_command from "./package_commands.ms",
-	ProfileRequest,
-	discard_bundle,
-	new_bundle,
-	profile_failure,
-	profile_program from "./profile_command.ms",
-	DEFAULT_TOP from "./profile_folded.ms",
 	BuildArtifact,
 	BuildDocument,
 	BuildMetadata,
@@ -78,17 +90,18 @@ import (
 	TestOptions,
 	decode_test_records,
 	empty_report,
+	first_fault,
 	listing_report,
 	no_match_report,
 	option_problem,
 	report_tests,
+	select_names,
 	select_tests,
 	shuffle_plan,
 	test_environment,
 	unknown_test_report from "./test_report.ms",
 	usage_problem from "./usage.ms",
 	MS_VERSION from "./version.ms",
-	wait_for_change, watch_loop, watch_signature, watched_paths from "./watch.ms",
 	compiler_id from "@cache/binary_id.ms",
 	Cache,
 	CacheMode,
@@ -102,7 +115,12 @@ import (
 	cache_store,
 	cache_verify_bytes,
 	open_cache from "@cache/cache.ms",
-	emit_llvm_cgus, emit_llvm_ir from "@emit/emit_llvm.ms",
+	LlvmCguShared,
+	emit_llvm_common_cgu_ir,
+	emit_llvm_ir,
+	emit_llvm_tables_set_ir,
+	emit_llvm_worker_cgu_ir,
+	prepare_llvm_cgu_shared from "@emit/emit_llvm.ms",
 	compile_llvm_ir, compile_llvm_ir_batch from "@emit/llvm_ffi.ms",
 	emit_cl_tables_set from "@emit_cl/cl_tables.ms",
 	emit_cl_cgu,
@@ -119,7 +137,8 @@ import (
 	runtime_link_args from "@link/link.ms",
 	lsp_command from "@lsp/command.ms",
 	C_ABI_AAPCS64, C_ABI_APPLE_ARM64, C_ABI_SYSV, C_ABI_WIN64 from "@mir/c_call.ms",
-	MirCguPlan, build_cgu_plan, should_split_module from "@mir/cgu.ms",
+	MirCgu, MirCguPlan, build_cgu_plan, should_split_module from "@mir/cgu.ms",
+	count_ops from "@mir/count_ops.ms",
 	insert_stack_checks from "@mir/depth.ms",
 	lower_hir_with_own from "@mir/lower.ms",
 	MirModule from "@mir/mir.ms",
@@ -127,7 +146,7 @@ import (
 	reachable_stubs from "@mir/stubs.ms",
 	verify_mir from "@mir/verify.ms",
 	prune_dead_funcs from "@opt/inline.ms",
-	grow_module_strings, optimize_mir from "@opt/opt.ms",
+	grow_module_strings, optimize_mir_in_place from "@opt/opt.ms",
 	check_ownership from "@own/check.ms",
 	OwnResult from "@own/facts.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
@@ -216,14 +235,14 @@ fn compile_to_object(
 	mir.c_abi = host_c_abi()
 
 	if opt {
-		opt_res := optimize_mir(mir)
+		m_res := metrics()
+		opt_workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+		opt_res := optimize_mir_in_place(mir, opt_workers)
 
 		if opt_res.is_error() {
 			note(opt_res.err().message)
 			return 1
 		}
-
-		mir = opt_res.get()
 
 		_checked := insert_stack_checks(mir)
 	}
@@ -275,6 +294,8 @@ type LoadedUnit {
 	file_sources List[String]
 	own OwnResult? = null
 	mod_keys List[String] = []
+	// Each block counts the operations it runs (`ms bench --ops`).
+	count_ops Bool = false
 }
 
 // The unit to build from a clean check.
@@ -316,7 +337,12 @@ fn load_unit_for(path String) LoadedUnit! {
 
 fn load_hir_for(path String, tests Bool) HirModule! {
 	if tests {
-		return ok(check_project_hir_tests(load_input_cached(path, true, false)?))
+		var graph = load_input_cached(path, true, false)?
+		graph.c_char_unsigned = (
+			os() == Os.Linux
+			and system_info().architecture == "arm64"
+		)
+		return ok(check_project_hir_tests(graph))
 	}
 
 	unit := load_unit_for(path)?
@@ -533,7 +559,7 @@ fn build_file(path, output, level String, link_libs List[String]) Void! {
 }
 
 // Like `build_file`, preserving structured `CheckedInput` diagnostics for `--json`
-// commands (`ms build --json`, `ms run --json`, `ms run --profile --json`).
+// commands (`ms build --json`, `ms run --json`).
 fn build_file_json(path, output, level String, link_libs List[String]) JsonBuildResult {
 	report := build_times_enabled()
 	var mark = monotonic()
@@ -603,6 +629,7 @@ fn build_hir(
 	output,
 	level String,
 	link_libs List[String],
+	count_ops Bool = false,
 ) Void! {
 	fpaths := hir.source_files.clone()
 	return build_unit(
@@ -611,6 +638,7 @@ fn build_hir(
 			dwarf_dir: ".",
 			file_paths: fpaths,
 			file_sources: [],
+			count_ops: count_ops,
 		),
 		path,
 		output,
@@ -712,16 +740,17 @@ fn build_unit(
 	}
 
 	if not debug {
-		opt_res := optimize_mir(mir)
+		m_res := metrics()
+		opt_workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+		opt_res := optimize_mir_in_place(mir, opt_workers)
 		if opt_res.is_error() { return error(opt_res.err().clone()) }
-
-		mir = opt_res.get()
 	} else {
 		prune_dead_funcs(mir)
 		grow_module_strings(mir)
 	}
 
 	report_time_step(report, "  opt", sub_mark)
+	if unit.count_ops { count_ops(mir) }
 
 	// A stage of every build, not an optimization: Debug skips the optimizer.
 	_checked := insert_stack_checks(mir)
@@ -1199,89 +1228,156 @@ fn build_unit(
 	}
 
 	plan := build_cgu_plan(mir, true)
-	outs := emit_llvm_cgus(mir, plan)
-	report_time_step(report, "codegen", mark)
-
 	var cache = open_build_cache(path)
 	use_cache := cache.mode != CacheMode.Off
-	has_tables_set := not outs.tables_set_ir.is_empty()
-	n_cgus := outs.cgu_irs.length()
-	n_units := n_cgus + (if has_tables_set { 1 } else { 0 })
+	dbg_on := mir.uses_runtime and not mir.source_files.is_empty()
+	n_cgus := plan.cgus.length()
+	n_units := n_cgus + (if dbg_on { 1 } else { 0 })
 	llvm_lib_id := if use_cache { resolve_lib_identity(llvm_lib) } else { "" }
-	var keys = (0..n_cgus).map(
-		i => if use_cache {
-			llvm_object_key_with_id(
+	var cgu_key_idx = if use_cache {
+		build_cgu_key_index(mir, plan, llvm_lib_id)
+	} else {
+		CguKeyIndex(cl_lib_id: "")
+	}
+	var keys = List[String](reserve: n_units)
+	var obj_paths = (0..n_units).map(_i => "")
+	var hits = 0
+	var common_miss = false
+	var worker_miss_ci = List[Int]()
+	var tables_miss = false
+	var table_syms = List[String]()
+	if dbg_on {
+		for cgu in plan.cgus {
+			table_syms.append(cgu.table_symbol.clone())
+		}
+	}
+
+	// Unit 0: `__ms_common`
+	if n_cgus > 0 {
+		ckey := if use_cache {
+			llvm_common_key_indexed(
+				cgu_key_idx,
 				cache.compiler_id,
 				llvm_lib_id,
 				triple,
 				"default<O3>",
 				3,
-				outs.cgu_irs[i],
+				mir,
+				plan,
 			)
 		} else {
 			""
 		}
-	)
-	if has_tables_set {
-		keys.append(
-			if use_cache {
-				llvm_object_key_with_id(
-					cache.compiler_id,
-					llvm_lib_id,
-					triple,
-					"",
-					0,
-					outs.tables_set_ir,
-				)
-			} else {
-				""
-			}
-		)
-	}
+		keys.append(ckey.clone())
 
-	var obj_paths = (0..n_units).map(_i => "")
-	var miss_indices = List[Int]()
-	var miss_irs = List[String]()
-	var hits = 0
-	var tables_miss = false
-
-	for i in 0..n_cgus {
-		if cache.mode == CacheMode.On {
-			hit := cache_lookup(cache, keys[i])
-
-			if hit != null {
-				hits += 1
-				obj_paths[i] = hit
-				continue
-			}
+		c_hit := if cache.mode == CacheMode.On {
+			cache_lookup(cache, ckey)
+		} else {
+			null
 		}
 
-		miss_indices.append(i)
-		miss_irs.append(outs.cgu_irs[i].clone())
+		if c_hit != null {
+			hits += 1
+			obj_paths[0] = c_hit
+		} else {
+			common_miss = true
+		}
 	}
 
-	if has_tables_set {
-		t_idx := n_cgus
+	// Units 1..N: glue shards and per-file worker CGUs (probe before emitting IR).
+	for ci in 1..n_cgus {
+		k := if use_cache {
+			llvm_cgu_key_indexed(
+				cgu_key_idx,
+				cache.compiler_id,
+				llvm_lib_id,
+				triple,
+				"default<O3>",
+				3,
+				mir,
+				plan,
+				plan.cgus[ci],
+			)
+		} else {
+			""
+		}
+		keys.append(k.clone())
+
+		hit := if cache.mode == CacheMode.On { cache_lookup(cache, k) } else { null }
+
+		if hit != null {
+			hits += 1
+			obj_paths[ci] = hit
+			continue
+		}
+
+		worker_miss_ci.append(ci)
+	}
+
+	// Final unit: ABI 4 `MsTableSet` aggregator over ALL CGUs (including CGU 0).
+	if dbg_on {
+		tkey := if use_cache {
+			tables_set_key_with_id(
+				cache.compiler_id,
+				llvm_lib_id,
+				triple,
+				"llvm",
+				table_syms,
+			)
+		} else {
+			""
+		}
+		keys.append(tkey.clone())
+
 		t_hit := if cache.mode == CacheMode.On {
-			cache_lookup(cache, keys[t_idx])
+			cache_lookup(cache, tkey)
 		} else {
 			null
 		}
 
 		if t_hit != null {
 			hits += 1
-			obj_paths[t_idx] = t_hit
+			obj_paths[n_cgus] = t_hit
 		} else {
 			tables_miss = true
 		}
 	}
+
+	var miss_indices = List[Int]()
+	var miss_irs = List[String]()
+
+	if common_miss or not worker_miss_ci.is_empty() {
+		shared := prepare_llvm_cgu_shared(mir, plan)
+
+		if common_miss {
+			miss_indices.append(0)
+			miss_irs.append(emit_llvm_common_cgu_ir(shared, mir, plan))
+		}
+
+		if not worker_miss_ci.is_empty() {
+			worker_irs := emit_llvm_worker_misses(shared, mir, plan, worker_miss_ci)?
+			miss_indices.append_all(worker_miss_ci)
+			miss_irs.append_all(worker_irs)
+		}
+	}
+
+	tables_set_ir := if tables_miss {
+		emit_llvm_tables_set_ir(table_syms)
+	} else {
+		""
+	}
+	report_time_step(report, "codegen", mark)
 
 	var tmp_dir = ""
 	var tmp_objs = List[String]()
 
 	if not miss_irs.is_empty() {
 		batch_res := compile_llvm_ir_batch(llvm_lib, triple, "default<O3>", 3, miss_irs)
-		if batch_res.is_error() { return error(batch_res.err().clone()) }
+
+		if batch_res.is_error() {
+			cleanup_temp_objs(tmp_objs, tmp_dir)
+			return error(batch_res.err().clone())
+		}
 
 		batch_objs := batch_res.get()
 
@@ -1319,7 +1415,7 @@ fn build_unit(
 
 	if tables_miss {
 		t_idx := n_cgus
-		t_res := compile_llvm_ir(llvm_lib, triple, "", 0, outs.tables_set_ir)
+		t_res := compile_llvm_ir(llvm_lib, triple, "", 0, tables_set_ir)
 
 		if t_res.is_error() {
 			cleanup_temp_objs(tmp_objs, tmp_dir)
@@ -1373,6 +1469,109 @@ fn build_unit(
 		)?
 	}
 	return linked
+}
+
+type LlvmMissItem {
+	pos Int
+	ir String
+}
+
+fn emit_llvm_worker_batch(
+	shared LlvmCguShared,
+	mir MirModule,
+	positions List[Int],
+	cgus List[MirCgu],
+) List[LlvmMissItem] {
+	var out = List[LlvmMissItem](reserve: positions.length())
+	for k in 0..positions.length() {
+		out.append(
+			LlvmMissItem(
+				pos: positions[k],
+				ir: emit_llvm_worker_cgu_ir(shared, mir, cgus[k]),
+			)
+		)
+	}
+	return out
+}
+
+fn emit_llvm_worker_misses(
+	shared LlvmCguShared,
+	mir MirModule,
+	plan MirCguPlan,
+	miss_ci List[Int],
+) List[String]! {
+	n := miss_ci.length()
+	m_res := metrics()
+	var workers = if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+	if workers < 1 { workers = 1 }
+	if workers > 8 { workers = 8 }
+
+	cap := n / 8
+	if workers > cap { workers = cap }
+
+	if workers <= 1 or n < 16 {
+		var out = List[String](reserve: n)
+		for ci in miss_ci {
+			out.append(emit_llvm_worker_cgu_ir(shared, mir, plan.cgus[ci]))
+		}
+		return ok(out)
+	}
+
+	var tasks = List[Promise[List[LlvmMissItem]]]()
+
+	// Spawn `workers - 1` background batches and execute batch 0 on the calling thread
+	// so the caller borrows `shared` and `mir` without an extra clone.
+	for w in 1..workers {
+		var w_pos = List[Int]()
+		var w_cgus = List[MirCgu]()
+		var i = w
+
+		while i < n {
+			w_pos.append(i)
+			w_cgus.append(plan.cgus[miss_ci[i]].clone())
+			i += workers
+		}
+
+		if w_pos.is_empty() { continue }
+
+		shared_c := shared.clone()
+		mir_c := mir.clone()
+		tasks.append(
+			promise(
+				() => ok(
+					emit_llvm_worker_batch(
+						shared_c,
+						mir_c,
+						w_pos,
+						w_cgus,
+					)
+				)
+			)
+		)
+	}
+
+	var results = (0..n).map(_i => "")
+	var local_i = 0
+
+	while local_i < n {
+		results[local_i] = emit_llvm_worker_cgu_ir(
+			shared,
+			mir,
+			plan.cgus[miss_ci[local_i]],
+		)
+		local_i += workers
+	}
+
+	for task in tasks {
+		done := task.wait()?
+
+		for item in done {
+			pos := item.pos
+			results[pos] = item.ir
+		}
+	}
+
+	return ok(results)
 }
 
 type ClMissItem {
@@ -1585,9 +1784,7 @@ type BuildOptions {
 
 type RunFlags {
 	file, build_type String
-	json, watch, static, profile, allocs Bool
-	out_dir String
-	top Int
+	json, static Bool
 	link List[String]
 	args List[String]
 }
@@ -1897,194 +2094,11 @@ fn say_run_json(
 	return code
 }
 
-// The message for a `--profile` option used without `--profile`, or an empty one.
-fn profile_option_misuse(options RunFlags) String {
-	hint := "run; run 'ms help run' for its options"
-	if options.allocs { return f"--allocs is valid only for ms run --profile, not ms {hint}" }
-	if options.top != -1 { return f"--top is valid only for ms run --profile, not ms {hint}" }
-	if not options.out_dir.is_empty() {
-		return "--out-dir is valid only for ms run --profile, not ms run; use -o for commands that write a file"
-	}
-
-	return ""
-}
-
-// `ms1 run --profile`: builds into a new bundle directory, runs with the sampling
-// profiler on and reports the busiest functions.
-fn cmd_profile(options RunFlags, level String) Int {
-	if options.watch {
-		note(
-			"--watch requires check, run, or test, not run --profile; use ms check --only types <file> --watch or ms run <file> --watch"
-		)
-		return 2
-	}
-
-	if not options.link.is_empty() {
-		note(
-			"--link requires build, run, test, or bench, not run --profile; remove the flag"
-		)
-		return 2
-	}
-
-	if options.static {
-		note(
-			"--static requires build, run, test, or bench, not run --profile; remove the flag"
-		)
-		return 2
-	}
-
-	if options.top == 0 or options.top < -1 {
-		note("invalid --top; use a positive integer")
-		return 2
-	}
-
-	request := ProfileRequest(
-		options.file.clone(),
-		build_type_name(level),
-		options.json,
-		options.allocs,
-		if options.top == -1 { DEFAULT_TOP } else { options.top },
-		options.args.clone(),
-	)
-	absolute := absolute_path(
-		if options.out_dir.is_empty() { "profile" } else { options.out_dir.clone() }
-	)
-	made := new_bundle(options.out_dir, absolute)
-	if made.is_error() {
-		return profile_failure(request, absolute, "artifact", made.err().message, false)
-	}
-
-	bundle := made.get()
-	var built Result[Void, Error] = ok(void)
-
-	if options.json {
-		res := build_file_json(options.file, bundle.program, level, [])
-		failed := res.compile_failed
-
-		if failed != null {
-			discard_bundle(bundle)
-			return say_run_json(
-				options.file,
-				1,
-				"",
-				"",
-				"compile_error",
-				render_input(failed, true, false).diagnostics.clone(),
-			)
-		}
-
-		built = res.built
-	} else {
-		built = build_file(options.file, bundle.program, level, [])
-	}
-
-	if built.is_error() {
-		note(built.err().message)
-		discard_bundle(bundle)
-		return profile_failure(request, absolute, "build", "the build failed", true)
-	}
-
-	if not write_build_metadata(bundle.program, level) {
-		return profile_failure(
-			request,
-			absolute,
-			"build",
-			"cannot write the build metadata beside the program",
-			false,
-		)
-	}
-
-	stamp := now()
-	return profile_program(bundle, request, stamp.seconds * 1000000000 + stamp.nanos)
-}
-
 // The path a run builds its program to inside the scratch directory `dir`; Windows only
 // runs a file named `.exe`.
 fn scratch_program(dir String) String {
 	if os() == Os.Windows { return f"{dir}/prog.exe" }
 	return f"{dir}/prog"
-}
-
-// `ms1 run --watch`: builds and starts the program, and after each saved change stops it and runs
-// the new build. A build that fails only reports; the loop ends with the process.
-fn watch_run(options RunFlags, level String) Int {
-	var reason = "started"
-
-	while true {
-		paths := watched_paths(options.file)
-		before := watch_signature(paths)
-		started := monotonic()
-		made := scratch_dir("ms1-run-")
-
-		if made.is_error() {
-			note(made.err().message)
-			return 1
-		}
-
-		folder := made.get()
-		bin := scratch_program(folder.path)
-		built := build_file(
-			options.file,
-			bin,
-			level,
-			link_inputs(options.link, options.static),
-		)
-		var changed = false
-		if built.is_error() { note(built.err().message) }
-
-		if not built.is_error() {
-			millis := monotonic().difference(started).nanos / 1000000
-			void stderr().write(f"ms: {reason} run in {millis} ms\n").get()
-			changed = run_until_change(bin, options.args.clone(), paths, before)
-		} else {
-			void stderr().write("ms: waiting for changes\n").get()
-		}
-
-		if not changed { wait_for_change(paths, before) }
-		reason = "restarted"
-	}
-}
-
-// Runs the program until it exits or a watched file changes (true: it was stopped).
-fn run_until_change(bin String, args, paths List[String], before String) Bool {
-	started := spawn(
-		bin,
-		args,
-		SpawnOptions(
-			stdin: Stdio.Inherit,
-			stdout: Stdio.Inherit,
-			stderr: Stdio.Inherit,
-		),
-	)
-
-	if started.is_error() {
-		note(started.err().message)
-		return false
-	}
-
-	var child = started.get()
-
-	while true {
-		status := child.wait(timeout: milliseconds(10))
-
-		if not status.is_error() {
-			void (
-				stderr()
-				.write(
-					f"ms: exited with status {status.get()}; waiting for changes\n"
-				)
-				.get()
-			)
-			return false
-		}
-
-		if watch_signature(paths) != before {
-			void child.kill()
-			void child.wait()
-			wait_for_change(paths, before)
-			return true
-		}
-	}
 }
 
 fn cmd_run(options RunFlags) Int {
@@ -2099,29 +2113,12 @@ fn cmd_run_inner(options RunFlags) Int {
 	if static_unsupported(options.static) { return 2 }
 
 	chosen := if options.build_type.is_empty() {
-		if options.profile { "release" } else { "debug" }
+		"debug"
 	} else {
 		options.build_type.clone()
 	}
 	level := level_of(chosen) or ""
 	if level == "" { return bad_build_type(chosen) }
-	if options.profile { return cmd_profile(options, level) }
-
-	misuse := profile_option_misuse(options)
-
-	if misuse != "" {
-		note(misuse)
-		return 2
-	}
-
-	if options.watch {
-		if options.json {
-			note("--watch does not take --json")
-			return 2
-		}
-
-		return watch_run(options, level)
-	}
 
 	tmp_res := scratch_dir("ms1-run-")
 
@@ -2239,7 +2236,7 @@ fn run_build_type_flag() Flag {
 		"build-type",
 		FlagKind.String,
 		default: "",
-		help: "Debug (Cranelift), Release or MinSizeRel (LLVM); default Debug, Release with --profile",
+		help: "Debug (Cranelift), Release or MinSizeRel (LLVM); default Debug",
 	)
 }
 
@@ -2274,6 +2271,89 @@ fn link_inputs(link List[String], static Bool) List[String] {
 	return inputs
 }
 
+fn bench_flags() List[Flag] {
+	return [
+		build_type_flag("Release"),
+		link_flag(),
+		static_flag(),
+		Flag(
+			"json",
+			FlagKind.Bool,
+			help: "Emit one versioned result with each bench's statistics",
+		),
+		Flag(
+			"time",
+			help: "Target duration of one sample (default 100ms; at least 1ms)",
+			default: "",
+		),
+		Flag(
+			"samples",
+			help: "Timed samples per bench (default 10)",
+			default: "",
+		),
+		Flag(
+			"iterations",
+			help: "Fixed iterations per sample; skips calibration",
+			default: "",
+		),
+		Flag(
+			"ops",
+			FlagKind.Bool,
+			help: "Count the MIR operations the program executes and run each bench once",
+		),
+		Flag(
+			"baseline",
+			help: "An earlier --json result; fail when a work count rose more than --fail-over",
+			default: "",
+		),
+		Flag(
+			"fail-over",
+			help: "Rise over the baseline a work count may have, in percent (default 3)",
+			default: "",
+		),
+		Flag(
+			"filter",
+			help: "Run only benches whose module::name contains text",
+			default: "",
+		),
+		Flag(
+			"timeout",
+			help: "Fail a bench that runs longer (default 10m; 0 disables)",
+			default: "",
+		),
+		Flag(
+			"bench",
+			FlagKind.List,
+			help: "Select exact module::name (repeatable)",
+		),
+		Flag(
+			"match",
+			help: "Include names matching a regular expression",
+			default: "",
+		),
+		Flag(
+			"exclude",
+			help: "Exclude names matching a regular expression",
+			default: "",
+		),
+		Flag(
+			"list",
+			FlagKind.Bool,
+			help: "List selected benches without running them",
+		),
+		Flag(
+			"fail-fast",
+			FlagKind.Bool,
+			help: "Stop after the first failed bench",
+		),
+		Flag(
+			"repeat",
+			help: "Run the selected benches count times",
+			default: "",
+		),
+	]
+}
+
 fn file_arg() Arg {
 	return Arg("file", help: "The .ms file, project directory or ms.toml")
 }
@@ -2305,7 +2385,6 @@ fn commands() Command {
 			lsp_command(MS_VERSION),
 			check_command(),
 			clean_command(),
-			map_command(),
 			search_command(),
 			dev_command(),
 			command[BuildOptions](
@@ -2357,32 +2436,6 @@ fn commands() Command {
 						"json",
 						FlagKind.Bool,
 						help: "Capture output and emit one versioned result",
-					),
-					Flag(
-						"watch",
-						FlagKind.Bool,
-						help: "Rebuild and restart after each saved source change",
-					),
-					Flag(
-						"profile",
-						FlagKind.Bool,
-						help: "Run with the sampling profiler and write a profile bundle",
-					),
-					Flag(
-						"out-dir",
-						help: "With --profile, the new bundle directory (default ./profile)",
-						default: "",
-					),
-					Flag(
-						"top",
-						FlagKind.Int,
-						help: "With --profile, rows in the text report (default 20)",
-						default: "-1",
-					),
-					Flag(
-						"allocs",
-						FlagKind.Bool,
-						help: "With --profile, also sample allocations",
 					),
 				],
 				args: [file_arg(), program_args()],
@@ -2441,11 +2494,6 @@ fn commands() Command {
 						help: "List selected tests without running them",
 					),
 					Flag(
-						"watch",
-						FlagKind.Bool,
-						help: "Rebuild and rerun after each saved source change",
-					),
-					Flag(
 						"verbose",
 						FlagKind.Bool,
 						help: "Print a RUN and PASS line for every test",
@@ -2472,7 +2520,14 @@ fn commands() Command {
 					),
 				],
 				args: [file_arg(), program_args()],
-				run: o => ok(run_test(o)),
+				run: o => ok(cmd_test(o)),
+			),
+			command[BenchOptions](
+				name: "bench",
+				about: "Build and run bench blocks",
+				flags: bench_flags(),
+				args: [file_arg(), program_args()],
+				run: o => ok(cmd_bench(o)),
 			),
 			command[FileOptions](
 				name: "load",
@@ -2498,19 +2553,6 @@ fn main() Int {
 	if args.length() == 1 and (args[0] == "--version" or args[0] == "-V") {
 		print(f"Manuscript {MS_VERSION}")
 		return 0
-	}
-
-	if not args.is_empty() and args[0] == "help" and args.length() > 1 {
-		if (
-			looks_like_code(args[1])
-			or (
-				args[1] == "--json"
-				and args.length() > 2
-				and looks_like_code(args[2])
-			)
-		) {
-			return explain_command(args.slice(1, args.length()).get().clone())
-		}
 	}
 
 	routed := help_route(args)
@@ -2539,20 +2581,6 @@ fn main() Int {
 	return root.execute(resolved.get())
 }
 
-// `ms1 test`; with --watch it reruns after each saved change.
-fn run_test(options TestOptions) Int {
-	if not options.watch { return cmd_test(options) }
-
-	if options.json or options.list {
-		note("--watch does not take --json or --list")
-		return 2
-	}
-
-	again := options.clone()
-	watch_loop(options.file, () => void cmd_test(again))
-	return 0
-}
-
 fn cmd_test(options TestOptions) Int {
 	if static_unsupported(options.static) { return 2 }
 
@@ -2573,7 +2601,8 @@ fn cmd_test(options TestOptions) Int {
 		return 1
 	}
 
-	graph := graph_res.get()
+	var graph = graph_res.get()
+	graph.c_char_unsigned = os() == Os.Linux and system_info().architecture == "arm64"
 
 	if not graph.diags.is_empty() {
 		for d in graph.diags { note(d) }
@@ -2756,6 +2785,432 @@ fn cmd_test(options TestOptions) Int {
 	void remove(bin)
 	void remove(records)
 	return status
+}
+
+// The directory a bench runs in: the project directory, or the file's.
+fn working_directory_of(file String) String {
+	absolute := absolute_path(file)
+	if absolute.ends_with("ms.toml") { return dirname(absolute) }
+
+	info := stat(absolute)
+	if info.is_ok() and info.get().is_directory() { return absolute }
+
+	return dirname(absolute)
+}
+
+// `ms1 bench`: builds the bench entry once, then runs each selected bench in its own
+// process and prints its statistics.
+fn cmd_bench(options BenchOptions) Int {
+	if static_unsupported(options.static) { return 2 }
+
+	level := level_of(options.build_type) or ""
+	if level == "" { return bad_build_type(options.build_type) }
+
+	problem := bench_problem(options)
+
+	if problem != null {
+		note(problem)
+		return 2
+	}
+
+	var earlier = Map[String, JsonValue]()
+
+	if not options.baseline.is_empty() {
+		// Before the build and the run, which can take minutes.
+		bytes := read_file(options.baseline.clone()).wait()
+		var text String? = null
+		if bytes.is_ok() { text = bytes.get().decode_utf8() }
+
+		if text == null {
+			note(
+				f"cannot read --baseline {options.baseline}; check that the file exists and can be read"
+			)
+			return 2
+		}
+
+		loaded := read_baseline(text or "", options.baseline)
+
+		if loaded.is_error() {
+			note(loaded.err().message)
+			return 2
+		}
+
+		earlier = loaded.get()
+	}
+
+	checked := check_input_bench(options.file)
+	root := source_root(options.file)
+	if checked.failed() {
+		return failed_bench_check(options, checked, root)
+	}
+
+	unit := unit_of(checked)
+	hir := unit.hir.clone()
+	names := hir.test_names.clone()
+	var report = BenchReport(
+		rows: [],
+		available: names.length(),
+		repeat: 1,
+		exit_code: 1,
+		nanos: 0,
+		source_root: root.clone(),
+		reason: "",
+		output: "",
+		listed: false,
+		completed: false,
+	)
+	picked := select_names(
+		names,
+		options.bench,
+		options.filter,
+		options.match,
+		options.exclude,
+		"bench",
+	)
+
+	if picked.is_error() {
+		note(picked.err().message)
+		report.reason = "no_match"
+		report.problems = [unknown_bench_problem(picked.err().message, "execution", "")]
+		report.repeat = 0
+		report.available = 0
+		if options.json { print(report.json()) }
+		return 1
+	}
+
+	selected := picked.get()
+	filtered := not (
+		options.filter.is_empty()
+		and options.bench.is_empty()
+		and options.match.is_empty()
+		and options.exclude.is_empty()
+	)
+	repeat := if options.list or options.repeat.is_empty() { 1 } else { options.repeat.parse_int() or 1 }
+	report.repeat = repeat
+
+	var out = ""
+
+	if selected.is_empty() and filtered {
+		out = f"no benches match selection ({names.length()} benches available); use --list to find full module::name identities\n"
+		report.reason = "no_match"
+		report.completed = true
+		return say_bench(options, report, out, 1)
+	}
+
+	if options.list {
+		out = selected.map(k => f"{names[k]}\n").join("")
+		report.rows = (0..selected.length()).map(
+			i => BenchRun(
+				i,
+				0,
+				names[selected[i]].clone(),
+				"not_run",
+				null,
+				null,
+			)
+		)
+		report.reason = "listed"
+		report.listed = true
+		report.completed = true
+		return say_bench(options, report, out, 0)
+	}
+
+	if selected.is_empty() {
+		out = "no bench blocks found: add bench blocks to bench.ms or *_bench.ms files in the project, or pass a .ms file\n0 benches, 0 failed\n"
+		report.reason = "no_benches"
+		report.completed = true
+		return say_bench(options, report, out, 0)
+	}
+
+	tmp_res := scratch_dir("ms1-bench-")
+	if tmp_res.is_error() {
+		return failed_bench_early(options, root, "execution", tmp_res.err().message)
+	}
+
+	folder := tmp_res.get()
+	bin := f"{folder.path}/bench"
+	var program = unit
+	program.count_ops = options.ops
+
+	built := build_unit(
+		program,
+		options.file,
+		bin,
+		level,
+		link_inputs(options.link, options.static),
+		"",
+	)
+	if built.is_error() {
+		return failed_bench_early(options, root, "build", built.err().message)
+	}
+
+	started := monotonic()
+	var failed = 0
+	var stopped = false
+
+	for round in 0..repeat {
+		for planned in selected {
+			if stopped {
+				report.rows.append(
+					BenchRun(
+						report.rows.length(),
+						0,
+						names[planned].clone(),
+						"not_run",
+						null,
+						null,
+					)
+				)
+				continue
+			}
+
+			say_line(options, out, f"RUN {names[planned]}\n")
+
+			began := monotonic()
+			outcome := run_one_bench(
+				options,
+				bin,
+				folder.path,
+				planned,
+				report.rows.length(),
+			)
+			nanos := monotonic().difference(began).nanos
+			index := report.rows.length()
+
+			if outcome.measured {
+				stats := outcome.stats or panic("a measured bench has statistics")
+				say_line(
+					options,
+					out,
+					f"BENCH {names[planned]}: {describe_stats(stats)}\n",
+				)
+				report.rows.append(
+					BenchRun(
+						index,
+						nanos,
+						names[planned].clone(),
+						"passed",
+						null,
+						stats.clone(),
+					)
+				)
+			} else {
+				failed += 1
+				say_line(options, out, f"FAIL {names[planned]}: {outcome.message}\n")
+				report.rows.append(
+					BenchRun(
+						index,
+						nanos,
+						names[planned].clone(),
+						"failed",
+						outcome.message.clone(),
+						null,
+					)
+				)
+
+				if options.fail_fast {
+					report.reason = "fail_fast"
+					stopped = true
+				}
+			}
+		}
+	}
+
+	report.nanos = monotonic().difference(started).nanos
+
+	var not_run = 0
+	for row in report.rows { if row.status == "not_run" { not_run += 1 } }
+
+	var summary = f"{report.rows.length() - not_run} benches, {failed} failed"
+	if not_run > 0 { summary = f"{summary}, {not_run} not run" }
+	say_line(options, out, f"{summary}\n")
+
+	var status = if failed > 0 { 1 } else { 0 }
+
+	if status == 0 and not options.baseline.is_empty() {
+		compared := compare_baseline(report.rows, earlier, fail_over_of(options) or 3.0)
+		for line in compared.lines { say_line(options, out, f"{line}\n") }
+		if compared.regressed { status = 1 }
+	}
+
+	report.completed = true
+	return say_bench(options, report, if options.json { out } else { "" }, status)
+}
+
+// A bench input that does not check: the diagnostics as text, or in the JSON document.
+fn failed_bench_check(options BenchOptions, checked CheckedInput, root String) Int {
+	report := render_input(checked, options.json, false)
+
+	if not options.json {
+		note(report.err.trim_end())
+		return 1
+	}
+
+	print(
+		BenchReport(
+			rows: [],
+			available: 0,
+			repeat: 0,
+			exit_code: 1,
+			nanos: 0,
+			source_root: root.clone(),
+			reason: "compile_error",
+			output: "",
+			listed: false,
+			completed: false,
+			problems: report.diagnostics.clone(),
+		).json()
+	)
+	return 1
+}
+
+// A run that stopped before any bench ran, in `phase` ("build" or "execution"): the
+// message on standard error, and in the JSON document as its one diagnostic.
+fn failed_bench_early(options BenchOptions, root, phase, message String) Int {
+	note(message)
+	if options.json {
+		print(
+			BenchReport(
+				rows: [],
+				available: 0,
+				repeat: 0,
+				exit_code: 1,
+				nanos: 0,
+				source_root: root.clone(),
+				reason: f"{phase}_error",
+				output: "",
+				listed: false,
+				completed: false,
+				problems: [
+					unknown_bench_problem(
+						message,
+						phase,
+						options.file,
+					)
+				],
+			).json()
+		)
+	}
+	return 1
+}
+
+// One line of a run: printed as it happens, or kept for the JSON document.
+fn say_line(options BenchOptions, var out String, line String) Void {
+	if options.json {
+		out = f"{out}{line}"
+		return
+	}
+
+	void stdout().write(line.clone()).get()
+}
+
+// Prints what a bench run wrote, as text or as its JSON document.
+fn say_bench(options BenchOptions, report BenchReport, text String, status Int) Int {
+	if options.json {
+		var finished = report.clone()
+		finished.exit_code = status
+		finished.output = text.clone()
+		print(finished.json())
+	} else {
+		void stdout().write(text.clone()).get()
+	}
+
+	return status
+}
+
+// Runs bench `planned` in its own process, which reports only its own statistics.
+fn run_one_bench(
+	options BenchOptions,
+	bin,
+	folder String,
+	planned,
+	round Int,
+) BenchOutcome {
+	records := f"{folder}/bench-results-{round}"
+	var env = Map[String, String]()
+	env.add("MS_TEST_SELECT", f"{planned}")
+	env.add("MS_TEST_RESULTS", records.clone())
+	if not options.time.is_empty() {
+		env.add(
+			"MS_BENCH_TIME_MS",
+			f"{parse_duration(options.time).get().nanos / 1000000}",
+		)
+	}
+	if not options.samples.is_empty() {
+		env.add("MS_BENCH_SAMPLES", options.samples.clone())
+	}
+	if not options.iterations.is_empty() {
+		env.add("MS_BENCH_ITERATIONS", options.iterations.clone())
+	}
+
+	if options.ops {
+		// The counter slows the program, and its count needs one run.
+		if options.iterations.is_empty() {
+			env.add("MS_BENCH_ITERATIONS", "1")
+		}
+		if options.samples.is_empty() {
+			env.add("MS_BENCH_SAMPLES", "1")
+		}
+	}
+
+	limit_nanos := if options.timeout.is_empty() {
+		DEFAULT_TIMEOUT_NS
+	} else {
+		parse_duration(options.timeout).get().nanos
+	}
+	limit Duration? := if limit_nanos > 0 { nanoseconds(limit_nanos) } else { null }
+	ran := run(
+		bin,
+		options.args.clone(),
+		RunOptions(
+			cwd: working_directory_of(options.file),
+			env: env,
+			timeout: limit,
+		),
+	).wait()
+
+	if ran.is_error() {
+		if ran.err().kind == "ETIMEDOUT" {
+			return BenchOutcome(
+				false,
+				f"timed out after {describe_limit(limit_nanos)}; the test was cancelled (use --timeout to change the limit, 0 disables it)",
+				null,
+			)
+		}
+		return BenchOutcome(false, ran.err().message.clone(), null)
+	}
+
+	res := ran.get()
+	problem := (res.stderr.decode_utf8() or "").trim_end()
+
+	if res.exit_code != 0 {
+		why := if res.exit_code < 0 {
+			"test process was terminated by a signal"
+		} else {
+			f"test process exited with status {res.exit_code}"
+		}
+		return BenchOutcome(
+			false,
+			if problem.is_empty() { why } else { problem.clone() },
+			null,
+		)
+	}
+
+	if not problem.is_empty() {
+		void stderr().write(f"{problem}\n").get()
+	}
+
+	recorded := read_file(records).wait()
+	var stats JsonValue? = null
+	if recorded.is_ok() { stats = measurement(recorded.get()) }
+	void remove(records)
+
+	if stats == null {
+		fault := if recorded.is_ok() { first_fault(recorded.get()) } else { null }
+		return BenchOutcome(false, fault or "the bench reported no statistics", null)
+	}
+
+	return BenchOutcome(true, "", stats)
 }
 
 extern fn exit(code UInt32) Void

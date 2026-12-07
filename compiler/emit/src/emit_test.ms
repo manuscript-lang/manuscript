@@ -29,6 +29,7 @@ import (
 	MOP_FCONST,
 	MOP_FIELD_GET,
 	MOP_ICONST,
+	MOP_IFACE_BOX,
 	MOP_LIST_CONST_VIEW,
 	MOP_LIST_GET,
 	MOP_LIST_NEW_CAP,
@@ -1094,4 +1095,84 @@ test "emit_llvm_cgus keeps unaffected per-file IR byte-identical across edits an
 	expect_true(o1.cgu_irs[2] != o2.cgu_irs[2])?
 	expect_true(o1.cgu_irs[0].contains("@ms_tables = external constant i8"))?
 	expect_true(o1.cgu_irs[0].contains("define i32 @main("))?
+}
+
+test "move-receiver interface vtable thunk frees heap box while borrowed method does not" {
+	iface_ty := MIR_TY_STRUCT_BASE + 0
+	box_ty := MIR_TY_STRUCT_BASE + 1
+	var iface_close = mir_func_new("Sink__close", false, 1, [iface_ty], MIR_TY_VOID)
+	iface_close.is_extern = true
+
+	var iface_peek = mir_func_new("Sink__peek", false, 1, [iface_ty], MIR_TY_INT)
+	iface_peek.is_extern = true
+
+	var box_close = mir_func_new("Box__close", false, 1, [box_ty], MIR_TY_VOID)
+	box_close.recv_move = true
+
+	cb := box_close.new_block()
+	box_close.terminate(cb, MOP_RET, MIR_NONE, 0, span_none())
+
+	var box_peek = mir_func_new("Box__peek", false, 1, [box_ty], MIR_TY_INT)
+	pb := box_peek.new_block()
+	zero := box_peek.emit(
+		pb,
+		MOP_ICONST,
+		MIR_TY_INT,
+		box_peek.add_int(0),
+		0,
+		span_none(),
+	)
+	box_peek.terminate(pb, MOP_RET, zero, 0, span_none())
+
+	var caller = mir_func_new("use_box", true, 1, [box_ty], MIR_TY_VOID)
+	bb := caller.new_block()
+	bval := caller.emit(bb, MOP_LOCAL_LOAD, box_ty, 0, 0, span_none())
+	_boxed := caller.emit(bb, MOP_IFACE_BOX, iface_ty, bval, 0, span_none())
+	caller.terminate(bb, MOP_RET, MIR_NONE, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [iface_close, iface_peek, box_close, box_peek, caller],
+			structs: [
+				MirStruct(
+					name: "Sink",
+					field_types: [],
+					is_iface: true,
+					iface_methods: [0, 1],
+				),
+				MirStruct(name: "Box", field_types: [MIR_TY_INT]),
+			],
+			uses_runtime: true,
+		)
+	)
+	expect_true(
+		ir.contains(
+			"call void @ms_fn_Box__close(%struct.Box %sv)\n  call void @msrt_free(ptr %self)\n  ret void"
+		)
+	)?
+	expect_true(ir.contains("call i64 @ms_fn_Box__peek(%struct.Box %sv)\n  ret i64 %r"))?
+}
+
+test "foreign is_word struct does not emit msrt_obj_drop on MOP_DROP" {
+	foreign_ty := MIR_TY_STRUCT_BASE + 0
+	var f = mir_func_new("drop_foreign", true, 1, [foreign_ty], MIR_TY_VOID)
+	bb := f.new_block()
+	_d := f.emit(bb, MOP_DROP, foreign_ty, 0, MIR_NONE, span_none())
+	f.terminate(bb, MOP_RET, MIR_NONE, 0, span_none())
+
+	ir := emit_llvm_ir(
+		MirModule(
+			funcs: [f],
+			structs: [
+				MirStruct(
+					name: "CHandle",
+					field_types: [MIR_TY_INT],
+					is_word: true,
+					is_foreign: true,
+				)
+			],
+			uses_runtime: true,
+		)
+	)
+	expect_true(not ir.contains("call void @msrt_obj_drop(ptr %dw_d"))?
 }

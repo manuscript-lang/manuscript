@@ -195,6 +195,12 @@ typedef struct LowerFn {
   uint32_t var_scan_len;
   bool *var_stores_owned; /* by local id: assigned a value other than a borrowing call's result */
   MsPos *var_last_store;  /* by local id: latest source position of a non-member assignment */
+  struct {
+    const MsExpr *place;
+    MirValue slot;
+    MirTy ty;
+  } c_writebacks[16]; /* pending `pointer_to(var place)` slots to copy back after the enclosing extern call */
+  uint32_t nc_writebacks;
 } LowerFn;
 
 /* Room for one more element of a per-function table (module arena memory): the tables are bounded only by memory. */
@@ -343,7 +349,7 @@ MirValue fn_own_temporary_in(LowerFn *fn, uint32_t scope, MsTy checked, MirValue
 MirValue fn_closing_operand(LowerFn *fn, const MsExpr *operand, MirValue value);
 MirValue fn_pending_own(LowerFn *fn, MsTy checked, MirValue value);
 /* The resources the other fields of record `base` hold, closed with the statement once field `moved` has left it; the mask of the fields taken out. */
-uint32_t fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_t type_id, uint32_t moved);
+MirImm fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_t type_id, uint32_t moved);
 MirValue fn_pending_take(LowerFn *fn, MirValue slot, MirTy ty);
 /* lower_temp.c: argument `index` of call `expr`, written as `written`, read as `value`: closed with its statement
  * when it is a borrowed temporary. */
@@ -555,12 +561,16 @@ MirValue fn_shape(LowerFn *fn, MirTy ty);
 bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
 /* The runtime function of `operation` on `owner` called with `args`, or the value itself for a conversion to its own type. */
 MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret);
-/* The operations of @std/c.ms (lower_c.c): `Ptr[T]`'s methods and the bodiless functions of the module. */
+/* The operations of @std/c.ms (lower_c.c): `Ptr[T]`/`ConstPtr[T]` methods and the bodiless functions of the module. */
 uint32_t fn_c_value_size(MirTy ty);
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id);
-MirValue fn_c_function(LowerFn *fn, MsSymbolId id, MirTy ret);
+bool fn_is_c_pointer_owner(LowerFn *fn, MsTy owner);
+MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsCall *call, const MirValue *args,
+                       uint32_t argc, MirTy ret);
+MirValue fn_c_pointer_method(LowerFn *fn, MsTy owner, const MirValue *args, uint32_t argc);
+bool fn_c_writebacks_finish(LowerFn *fn, uint32_t mark);
 MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret);
-MirValue fn_builtin_call(LowerFn *fn, const MsCall *call, const MirValue *args, MirTy ret);
+MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
 /* The runtime function a bodiless standard-library function `id` is, called with `arg_count` arguments. */
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret);
 

@@ -4,7 +4,7 @@
 // module: `@std/<mod>\tT:<type>\tV:<value>...`, in sorted path order.
 export STD_EXPORT_ROWS String := r"""
 @std/bytes.ms	T:Bytes	V:join	T:BytesBuilder	T:VarintRead
-@std/c.ms	T:Ptr	V:null_ptr
+@std/c.ms	T:CChar	T:CInt	T:CIntPtr	T:CLong	T:CLongLong	T:CMemory	T:CShort	T:CSize	T:CSSize	T:CStr	T:CUInt	T:CULong	T:CULongLong	T:CUShort	T:CWStr	T:ConstPtr	T:Ptr	V:bytes_ptr	V:c_align	V:c_memory	V:c_size	V:c_str	V:c_wstr	V:const_pointer_to	V:list_ptr	V:pointer_to
 @std/cli/command.ms	T:FlagKind	T:Flag	T:Arg	T:Matches	T:UsageStyle	T:Command	T:Parsed	V:command
 @std/cli/screen.ms	T:Screen	V:screen
 @std/cli/style.ms	T:Color	T:Style	V:style_start	V:paint	V:styled	V:strip_ansi	V:visible_width	V:wrap_text	V:truncate_text

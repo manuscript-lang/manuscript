@@ -20,6 +20,7 @@ import (
 	cache_prune,
 	open_cache from "@cache/cache.ms",
 	check_project_hir,
+	check_project_hir_bench,
 	check_project_hir_std,
 	check_project_hir_tests from "@hir/check_project.ms",
 	HirModule from "@hir/hir.ms",
@@ -41,7 +42,6 @@ import (
 	collect_graph_diags,
 	load_project,
 	load_project_cached,
-	load_project_overlay,
 	load_project_with_tests from "@project/loader.ms",
 	find_enclosing_manifest from "@project/manifest.ms",
 	NK_CONST_DECL,
@@ -344,33 +344,7 @@ export type CheckedProject {
 	packages List[Package]
 }
 
-// A project checked with some files read from `overlay` (by absolute path) in place of
-// the disk, and whether the check found nothing to report.
-export type OverlayChecked {
-	project CheckedProject
-	clean Bool
-}
-
-// Loads and checks the project of the manifest `file` with `overlay`'s texts in place
-// of the files they name: the base program of a diff.
-// ms: allow_effect std.env.read
-// ms: allow_effect std.fs.read
-export fn load_checked_overlay(
-	file String,
-	overlay Map[String, String],
-) OverlayChecked! {
-	graph := load_project_overlay(file, overlay.clone())?
-	hir := check_project_hir_tests(graph.clone())
-	clean := collect_graph_diags(graph).is_empty() and hir.diags.is_empty()
-	return ok(
-		OverlayChecked(
-			CheckedProject(graph, hir, attached_packages(file)),
-			clean,
-		)
-	)
-}
-
-// Loads and checks an input for read-only inspection passes (`ms search`, `ms map`)
+// Loads and checks an input for read-only inspection passes (`ms search`)
 // without creating or pruning `.ms-cache/`. A manifest brings its tests along when
 // `tests` is true.
 // ms: allow_effect std.env.read
@@ -663,7 +637,7 @@ export fn check_input(file String, all_std Bool) CheckedInput => check_input_tes
 )
 
 // As `check_input_tests(file, false, false)`, and requires the entry module to declare
-// a usable `fn main()` (for `ms build`, `ms run`, and `ms profile`).
+// a usable `fn main()` (for `ms build` and `ms run`).
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
@@ -676,6 +650,7 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 	false,
 	false,
 	true,
+	false,
 )
 
 // As `check_input`; `tests` also loads and checks the discovered tests of a manifest.
@@ -688,7 +663,20 @@ export fn check_input_entry(file String) CheckedInput => check_input_with_entry(
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
 export fn check_input_tests(file String, all_std, tests Bool) CheckedInput => (
-	check_input_with_entry(file, all_std, tests, false)
+	check_input_with_entry(file, all_std, tests, false, false)
+)
+
+// As `check_input_tests`, but the program's entry runs the `bench` blocks, found the
+// same way, instead of the `test` blocks (`ms bench`). A single file loads its own.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+export fn check_input_bench(file String) CheckedInput => (
+	check_input_with_entry(file, false, true, false, true)
 )
 
 // A loaded project graph ready either for a `.mslink` manifest lookup or for full
@@ -701,6 +689,8 @@ export type LoadedGraph {
 	graph ProjectGraph?
 	mod_keys List[String] = []
 	wrote_mods Bool = false
+	// The entry runs the `bench` blocks.
+	bench Bool = false
 }
 
 fn fill_input_modules(var input CheckedInput, graph ProjectGraph) Void {
@@ -735,7 +725,18 @@ fn fill_input_modules(var input CheckedInput, graph ProjectGraph) Void {
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
-export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph {
+export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph => (
+	load_graph(file, tests, prune, false)
+)
+
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+fn load_graph(file String, tests, prune, bench Bool) LoadedGraph {
 	report := build_times_enabled()
 	var mark = monotonic()
 	manifest := file.ends_with("ms.toml")
@@ -760,7 +761,7 @@ export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph {
 	var wrote_mods = false
 	graph_res := load_input(
 		file,
-		manifest and tests,
+		(manifest and tests) or bench,
 		missing,
 		report,
 		prune,
@@ -788,7 +789,14 @@ export fn load_graph_for_build(file String, tests, prune Bool) LoadedGraph {
 	}
 
 	if graph := graph_res {
-		return finish_loaded_graph(file, manifest, graph, active_mod_keys, wrote_mods)
+		return finish_loaded_graph(
+			file,
+			manifest,
+			graph,
+			active_mod_keys,
+			wrote_mods,
+			bench,
+		)
 	}
 
 	return LoadedGraph(
@@ -810,7 +818,8 @@ fn finish_loaded_graph(
 	manifest Bool,
 	move graph ProjectGraph,
 	active_mod_keys List[String],
-	wrote_mods Bool,
+	wrote_mods,
+	bench Bool,
 ) LoadedGraph {
 	manifest_problems := graph.problems.filter(p => (p.file.ends_with("ms.toml")))
 
@@ -894,6 +903,7 @@ fn finish_loaded_graph(
 		graph,
 		active_mod_keys.clone(),
 		wrote_mods,
+		bench,
 	)
 }
 
@@ -927,7 +937,9 @@ export fn check_loaded_graph(
 	input.mod_keys = loaded.mod_keys.clone()
 	fill_input_modules(input, graph)
 
-	hir := if loaded.manifest and tests {
+	hir := if loaded.bench {
+		check_project_hir_bench(graph)
+	} else if loaded.manifest and tests {
 		check_project_hir_tests(graph)
 	} else if all_std {
 		check_project_hir_std(graph)
@@ -973,8 +985,14 @@ export fn check_loaded_graph(
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.read
-fn check_input_with_entry(file String, all_std, tests, need_main Bool) CheckedInput {
-	loaded := load_graph_for_build(file, tests, not need_main)
+fn check_input_with_entry(
+	file String,
+	all_std,
+	tests,
+	need_main,
+	bench Bool,
+) CheckedInput {
+	loaded := load_graph(file, tests, not need_main, bench)
 	return check_loaded_graph(loaded, all_std, tests, need_main)
 }
 

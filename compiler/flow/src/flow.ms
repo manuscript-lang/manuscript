@@ -136,6 +136,7 @@ import (
 	HK_TRY,
 	HK_VALUE_CLONE,
 	HK_WHILE,
+	HK_WRITEBACK,
 	HirFunc,
 	HirModule from "@hir/hir.ms",
 	TY_NEVER,
@@ -222,12 +223,19 @@ export type Flow {
 	has_close List[Bool] = []
 	// Loop item locals iterating over a temporary (non-local) list.
 	temp_items Set[UInt32] = Set[UInt32]()
+	// Locals that name a whole owner through a narrowing (`m := loaded` where `loaded`
+	// was `M?`, or `loaded.get()`): a look, but of the whole value, so a field moved
+	// out of the name leaves the owner like a field moved out of the owner itself.
+	whole_looks Set[UInt32] = Set[UInt32]()
 	// `FE_MOVE` nodes on a `var` parameter occurring in the RHS of an assignment to
 	// that same parameter (`x = f(x)`).
 	self_assign_moves Set[UInt32] = Set[UInt32]()
 	// Additional held argument places borrowed by a call's `&` result binding, keyed by
 	// local index.
 	extra_looks Map[Int, List[UInt32]] = Map[Int, List[UInt32]]()
+	// Locals whose own container or record storage is owned by this local even while
+	// their elements or `&` fields alias another owner (e.g. `rs := refs(names)`).
+	owns_self Set[UInt32] = Set[UInt32]()
 }
 
 // The block control reaches by returning; it has no events.
@@ -1127,17 +1135,15 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		return
 	}
 
-	if tag == HK_PTR_STORE {
-		// Writing an entry view back to its own slot ends the borrow without moving it.
-		if (
-			self.hir.tag(rhs) == HK_LOCAL_GET
-			and self.entry_views.contains(self.hir.lhs(rhs))
-		) {
-			self.operand(rhs, USE_READ)
-			self.operand(lhs, USE_READ)
-			return
-		}
+	if tag == HK_WRITEBACK {
+		// Putting an entry view back into its own slot ends the borrow without moving
+		// it.
+		self.operand(rhs, USE_READ)
+		self.operand(lhs, USE_READ)
+		return
+	}
 
+	if tag == HK_PTR_STORE {
 		// A store through a named place replaces what was there.
 		self.operand(rhs, USE_TAKE)
 
@@ -1195,20 +1201,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_LIST_SET or tag == HK_MAP_SET or tag == HK_LIST_INSERT {
 		ex := rhs.to_int()
 		key := self.hir.extra[ex]
-
-		// Writing an entry view back to its own place ends the borrow, not breaks it.
 		put := self.hir.extra[ex + 1]
 
 		if tag == HK_MAP_SET {
-			if (
-				self.hir.tag(put) == HK_LOCAL_GET
-				and self.entry_views.contains(self.hir.lhs(put))
-			) {
-				self.operand(put, USE_READ)
-				self.operand(key, USE_READ)
-				return
-			}
-
 			if (self.hir.tag(key) == HK_LOCAL_GET and self.hir.tag(put) != HK_LOCAL_GET) {
 				self.operand(put, USE_TAKE)
 				self.operand(key, USE_TAKE)
@@ -1222,17 +1217,6 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		}
 
 		self.operand(key, USE_READ)
-
-		if (
-			tag != HK_LIST_INSERT
-			and self.hir.tag(put) == HK_LOCAL_GET
-			and self.entry_views.contains(self.hir.lhs(put))
-		) {
-			self.operand(put, USE_READ)
-			if tag == HK_LIST_SET { self.emit(FE_UNWIND, NO_PLACE, id) }
-			return
-		}
-
 		self.operand(put, USE_TAKE)
 		self.operand(lhs, USE_MUTATE)
 		if tag == HK_LIST_SET or tag == HK_LIST_INSERT {
@@ -2102,6 +2086,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 							}
 							self.read_block_depth -= 1
 							self.value_block_depth -= 1
+							if src == src_root {
+								self.flow.whole_looks.add(into)
+							}
 							self.emit_view(FE_LOOK, src, node, into)
 							return true
 						}
@@ -2341,7 +2328,12 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 	} else {
 		FE_BIND
 	}
-	if entry { self.entry_views.append(into) }
+	if entry {
+		self.entry_views.append(into)
+	}
+	if kind == FE_LOOK and unwrapped and not (entry or boxed or wrapped or capture) {
+		if src == src_root { self.flow.whole_looks.add(into) }
+	}
 	self.emit_view(kind, src, node, into, shown)
 	return true
 }
@@ -2417,10 +2409,12 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 	var src = NO_PLACE
 	var modes = List[UInt32]()
 	var looks = List[Bool]()
+	var owns_storage = false
 
 	if self.hir.tag(value) == HK_STRUCT_INIT {
 		if not type_looks(self.hir, self.hir.ty(value)) { return false }
 
+		owns_storage = true
 		looks = self.hir.structs[self.hir.lhs(value).to_int()].field_borrows.clone()
 
 		for i in 0..count {
@@ -2451,6 +2445,7 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 		}
 		if not borrows and not type_looks(self.hir, ret_t) { return false }
 
+		owns_storage = not borrows
 		if fi < self.hir.fn_sig_param_modes.length() {
 			modes = self.hir.fn_sig_param_modes[fi].clone()
 		}
@@ -2475,6 +2470,7 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 		borrows := self.hir.funcs[callee].ret_borrow
 		if not borrows and not type_looks(self.hir, self.hir.funcs[callee].ret_type) { return false }
 
+		owns_storage = not borrows
 		modes = self.hir.funcs[callee].param_modes.clone()
 
 		has_hold := modes.any(m => m == 2)
@@ -2517,7 +2513,7 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 		arg := self.hir.extra[ex + 1 + i]
 
 		if i == at {
-			if self.hir.tag(arg) == HK_BLOCK {
+			if self.hir.tag(arg) == HK_BLOCK or self.fresh(arg) {
 				self.operand(arg, USE_READ)
 			}
 			continue
@@ -2531,6 +2527,9 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 		self.operand(arg, if takes { USE_TAKE } else { USE_READ })
 	}
 
+	if owns_storage {
+		self.flow.owns_self.add(into)
+	}
 	self.emit_view(FE_LOOK, src, node, into)
 	return true
 }
@@ -2730,6 +2729,7 @@ fn var Builder.stmt(id UInt32) Void {
 			or tag == HK_LOCAL_SET
 			or tag == HK_FIELD_SET
 			or tag == HK_PTR_STORE
+			or tag == HK_WRITEBACK
 			or tag == HK_EXPR_STMT
 		)
 	)
@@ -3083,16 +3083,11 @@ fn var Builder.stmt_body(id UInt32) Void {
 			iter
 		}
 		source := self.place_of(src_node)
-		iter_use := if (
-			source == NO_PLACE
-			and not self.flow.copies[lhs.to_int()]
-			and self.hir.tag(iter) != HK_MAP_ENTRIES
-		) {
-			USE_TAKE
-		} else {
-			USE_READ
-		}
-		self.operand(iter, iter_use)
+
+		// Temporary list iterables (`source == NO_PLACE`) stay owned by the loop
+		// statement (`FE_TEMP`): `loop_over` records the item in `temp_items` so
+		// `drops.ms` leaves element drops to the list's temporary drop at loop exit.
+		self.operand(iter, USE_READ)
 		self.loop_over(
 			self.hir.extra[ex + 1],
 			id,
@@ -3606,7 +3601,7 @@ fn mark_loop_captured_promises(
 		return
 	}
 
-	if tag == HK_LIST_APPEND or tag == HK_PTR_STORE {
+	if tag == HK_LIST_APPEND or tag == HK_PTR_STORE or tag == HK_WRITEBACK {
 		mark_loop_captured_promises(hir, lhs, loop_locals, copies, closure_defs, bad)
 		mark_loop_captured_promises(hir, rhs, loop_locals, copies, closure_defs, bad)
 		return
@@ -3834,7 +3829,7 @@ fn local_promise_calls(
 			continue
 		}
 
-		if tag == HK_PTR_STORE {
+		if tag == HK_PTR_STORE or tag == HK_WRITEBACK {
 			mark_local_if_get(hir, rhs, escaped)
 			stack.append(lhs)
 			stack.append(rhs)

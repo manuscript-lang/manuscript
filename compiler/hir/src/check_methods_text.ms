@@ -639,7 +639,20 @@ export fn emit_bytes_method(
 	}
 
 	if mname == "build" and argc == 0 {
-		return recv_val
+		taken_id := cx.declare_compiler(
+			f"__build_{cx.hir.tags.length()}",
+			TY_BYTES,
+			false,
+		)
+		d_taken := cx.hir.add_node(
+			HK_LOCAL_DEF,
+			TY_VOID,
+			taken_id,
+			recv_val,
+			span.clone(),
+		)
+		g_taken := cx.hir.add_node(HK_LOCAL_GET, TY_BYTES, taken_id, 0, span.clone())
+		return cx.emit_block_expr(TY_BYTES, [d_taken, g_taken], span)
 	}
 
 	// The builder gives its bytes away and is left empty.

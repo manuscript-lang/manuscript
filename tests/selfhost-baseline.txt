@@ -19,7 +19,6 @@ check diagnostics/names/diag-wait-on-result
 check diagnostics/names/format-testformatexpressionlayouts-7
 check diagnostics/names/format-testformatexpressionlayouts-8
 check diagnostics/names/ms2001-declaration-listentry-reuses-a-prelude-name-rename
-check diagnostics/names/ms2001-fixture-is-available-only-in-tests-with
 check diagnostics/names/ms2001-unknown-binding-affine-declare-it-with-affine-2
 check diagnostics/names/ms2001-unknown-binding-entries-declare-it-with-entries
 check diagnostics/names/ms2001-unknown-binding-initial-account-balance-declare-it
@@ -606,7 +605,6 @@ test lang/control-flow/cl-12
 test lang/control-flow/learn-testing-3
 test lang/control-flow/library
 test lang/control-flow/stdlib-revamp
-test lang/control-flow/testclitestfilefixturelistanddefaulthooks-1
 test lang/control-flow/testclitestsharedrestserver-1
 test lang/control-flow/testintentionalfaultcontracts-1
 test lang/decimal/core-language-basics-numbers-and-booleans-4
@@ -625,7 +623,6 @@ test lang/faults/get-default-closes-unused
 test lang/faults/place-receiver-fault-order
 test lang/faults/promise-fault-frees-frame-values
 test lang/faults/replaced-close-fault-keeps-incoming
-test lang/faults/testing-fixture-teardown-on-skip
 test lang/faults/testmutationaliasesretainsplicefaults-1
 test lang/faults/type-argument-defaults
 test lang/faults/unsigned-multiply-fault-message
@@ -938,7 +935,6 @@ test lang/stdlib/terminal_decoder
 test lang/stdlib/terminal_style
 test lang/stdlib/test-sites
 test lang/stdlib/testing
-test lang/stdlib/testing-fixture
 test lang/stdlib/text-padding
 test lang/stdlib/time
 test lang/stdlib/tls
@@ -993,7 +989,6 @@ test-debug lang/control-flow/cl-12
 test-debug lang/control-flow/learn-testing-3
 test-debug lang/control-flow/library
 test-debug lang/control-flow/stdlib-revamp
-test-debug lang/control-flow/testclitestfilefixturelistanddefaulthooks-1
 test-debug lang/control-flow/testclitestsharedrestserver-1
 test-debug lang/decimal/core-language-basics-numbers-and-booleans-4
 test-debug lang/decimal/runtime-1
@@ -1010,7 +1005,6 @@ test-debug lang/faults/get-default-closes-unused
 test-debug lang/faults/place-receiver-fault-order
 test-debug lang/faults/promise-fault-frees-frame-values
 test-debug lang/faults/replaced-close-fault-keeps-incoming
-test-debug lang/faults/testing-fixture-teardown-on-skip
 test-debug lang/faults/testmutationaliasesretainsplicefaults-1
 test-debug lang/faults/type-argument-defaults
 test-debug lang/faults/unsigned-multiply-fault-message
@@ -1314,7 +1308,6 @@ test-debug lang/stdlib/template-exact-numbers
 test-debug lang/stdlib/terminal_style
 test-debug lang/stdlib/test-sites
 test-debug lang/stdlib/testing
-test-debug lang/stdlib/testing-fixture
 test-debug lang/stdlib/text-padding
 test-debug lang/stdlib/time
 test-debug lang/stdlib/tls

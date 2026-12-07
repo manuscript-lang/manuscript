@@ -5,7 +5,7 @@
 Formatter, LSP, CLI, diagnostics, documentation, site.
 
 - [A JSON document writes its members in the order C writes them](a-json-document-writes-its-members-in-the-order-c-writes-them.md): `json_pretty_ordered` fixes top-level order for test, run and build documents; nested `subcode` still differs.
-- [One command per job, with options for variants](one-command-per-job-with-options-for-variants.md): 23 subcommands became 15; `--only`, `--emit`, `--profile`, `--view` and `help <code>` replace the old names, with no aliases.
+- [One command per job, with options for variants](one-command-per-job-with-options-for-variants.md): 23 subcommands became 15; `--only`, `--only` and `--emit` replace the old names, with no aliases.
 - [Effects are implicit-deny comment directives](effects-are-implicit-deny-comment-directives.md): `allow_effect` permits, `effect` declares, `std.` tags on exported stdlib functions, MSL116 warns first.
 - [Packages are git dependencies pinned by lock and hash](packages-are-git-dependencies-pinned-by-lock-and-hash.md): `ms install` resolves versions (one copy per compatible range) and pins commit and content hash; builds then work offline; packages declare effects the importer allows.
 - [Embedded examples are checked by docs-check](embedded-examples-are-checked-by-docs-check.md): `tools/example-check.ms` runs every `manuscript-example` fence, so a syntax change cannot leave a stale one.
@@ -25,7 +25,6 @@ Formatter, LSP, CLI, diagnostics, documentation, site.
 - [Keep CLI and HTTP documentation with their packages](keep-cli-and-http-documentation-with-their-packages.md): the user explicitly removed the "Application hosts" section.
 - [Polish the documentation design without expanding its prose](polish-the-documentation-design-without-expanding-its-prose.md): the user selected Tailwind CSS and Vercel as documentation design references and asked not to add filler.
 - [Preserve OS argument identity before dispatch](preserve-os-argument-identity-before-dispatch.md): lossy conversion can select an existing replacement-character filename instead of the requested byte path.
-- [Profile native programs by Manuscript position](profile-native-programs-by-manuscript-position.md): `ms run --profile` replaces the debugger (the debugger and DAP are dropped).
 - [Project review must keep library internals behind their boundary](project-review-must-keep-library-internals-behind-their-boun.md): inspection deliberately includes bundled standard source modules.
 - [Readable formatting needs paragraphs while retaining inline guards](readable-formatting-needs-paragraphs-while-retaining-inline.md): the user's formatter request keeps inline `if` bodies and introduces natural reading boundaries around declarations, guard sections, substan…
 - [Sell the language through a story and concrete proof](sell-the-language-through-a-story-and-concrete-proof.md): unify README and website hero on "Simple like Go. Safe and fast like Rust." with "A compiled language for code written by agents." as the subline; keep technical proof concise and verifiable.
@@ -39,3 +38,5 @@ Formatter, LSP, CLI, diagnostics, documentation, site.
 - [Tooling change checklist](tooling-change-checklist.md): formatter, LSP, CLI, diagnostics, and debugging rules to check before editing tooling.
 - [Stdout errors include the final flush](stdout-errors-include-final-flush.md): small buffered writes and large direct writes fail at different points; neither failure may silently become a successful command.
 - [CLI durations truncate each component exactly](cli-durations-truncate-each-component-exactly.md): float rounding and summing fractions before truncation can admit budgets below the command's minimum.
+- [Keep the toolchain lean: no map, review, inspect, explain, watch or profile](keep-the-toolchain-lean-no-map-review-profile-watch.md): the cut list and why `ms search` stayed.
+- [Profile native programs by Manuscript position](profile-native-programs-by-manuscript-position.md): `ms run --profile` was cut (2026-12); the debug-information and native-debugger lessons still apply.

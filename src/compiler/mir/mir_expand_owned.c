@@ -82,12 +82,13 @@ static void release_alt_fields(OwnedCx *cx, MirValue value, uint32_t alt, uint32
 
 /* An indirect type is one pointer to a heap block whose map and set fields sit behind their own nullable
  * boxes: each box is freed, kept field or not, then the block. */
-static void release_type(OwnedCx *cx, MirValue value, uint32_t type, uint32_t mask) {
+static void release_type(OwnedCx *cx, MirValue value, const MirImm *im) {
+  const uint32_t type = im->a;
   const MirTypeDef *def = &cx->module->type_defs.ptr[type];
   for (uint32_t field = 0; field < def->nfields; field++) {
     const MirTy ty = def->fields[field].ty;
     const MirImm imm = {.tag = MI_FIELD, .a = type, .b = field};
-    if (!bit(mask, field) && !def->fields[field].borrowed && mir_needs_drop(cx->module, ty)) {
+    if (!mir_type_mask_has(cx->module, im, field) && !def->fields[field].borrowed && mir_needs_drop(cx->module, ty)) {
       drop_value(cx, push(cx, MOP_TypeGet, &value, 1, imm, ty));
     }
     if (def->indirect && mir_type_field_boxed(cx->layouts, ty)) {
@@ -118,7 +119,7 @@ static void expand_inst(OwnedCx *cx, const MirInst *inst) {
     release_alt_fields(cx, value, inst->imm.a, inst->imm.b, inst->imm.c < 32 ? 1u << inst->imm.c : 0);
     break;
   case MOP_AltRelease: release_alt_fields(cx, value, inst->imm.a, inst->imm.b, inst->imm.c); break;
-  default: release_type(cx, value, inst->imm.a, inst->imm.b); break; /* MOP_TypeRelease */
+  default: release_type(cx, value, &inst->imm); break; /* MOP_TypeRelease */
   }
 }
 

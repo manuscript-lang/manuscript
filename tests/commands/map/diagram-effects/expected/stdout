@@ -1,3 +1,0 @@
-EFFECTS VIEW: where each function's effects come from
-`- main  effects: std.console.write
-   `- core.print  effects: std.console.write

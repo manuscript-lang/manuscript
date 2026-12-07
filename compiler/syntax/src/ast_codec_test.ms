@@ -145,3 +145,15 @@ test "ast_codec rejects corrupt, bit-flipped, truncated, and oversized payloads 
 	huge.append(15)
 	expect_true(decode_ast(huge.build(), 1) == null)?
 }
+
+test "ast_codec keeps the bench blocks and their per counts" {
+	ast := parse(0, "test \"a\" {\n\tvoid 1\n}\nbench \"b\" per 7 {\n\tvoid 2\n}\n")
+	decoded := decode_ast(encode_ast(ast), 4)
+	expect_true(decoded != null)?
+
+	if decoded != null {
+		expect_equal(decoded.bench_decls, ast.bench_decls)?
+		expect_equal(decoded.bench_per, ast.bench_per)?
+		expect_equal(decoded.ints[decoded.bench_per[0].to_int()], 7)?
+	}
+}

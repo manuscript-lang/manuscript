@@ -1,11 +1,11 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	display_source_file from "./display.ms",
 	lower_hir, lower_hir_with_own from "./lower.ms",
 	MOP_CALL, MOP_DROP, MOP_ICONST, MOP_LIST_FREE_RAW, MOP_LOCAL_ADDR from "./mir.ms",
 	print_mir from "./print.ms",
 	verify_mir from "./verify.ms",
+	display_source_file from "@abi/source_path.ms",
 	check_ast from "@hir/check.ms",
 	check_ownership from "@own/check.ms",
 	parse from "@syntax/parser.ms",
@@ -321,4 +321,76 @@ test "map resource temporaries use valid iconst indices" {
 			expect_true(rf.a[i].to_int() < rf.ints.length())?
 		}
 	}
+}
+
+test "borrowed List of interface for-loop does not free list raw" {
+	src := """
+		interface Greeter {
+			fn tag() Int
+		}
+
+		type Item {
+			id Int
+		}
+
+		fn Item.tag() Int => self.id
+
+		fn sum_tags(items List[Greeter]) Int {
+			var total = 0
+			for g in items {
+				total += g.tag()
+			}
+			return total
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	fn_id := mir.funcs.find_index(f => f.name == "sum_tags") or -1
+	expect_true(fn_id >= 0)?
+
+	rf := mir.funcs[fn_id]
+	var free_raws = 0
+	for i in 0..rf.ops.length() {
+		if rf.ops[i] == MOP_LIST_FREE_RAW { free_raws += 1 }
+	}
+	expect_equal(free_raws, 0)?
+}
+
+test "owned for-loop frees remaining elements on try error exit" {
+	src := """
+		fn check(s String) Int! => ok(s.length())
+
+		fn sum_all(move items List[String]) Int! {
+			var total = 0
+			for s in items {
+				total += check(s)?
+			}
+			return ok(total)
+		}
+	"""
+	hir := check_ast(parse(0, src))
+	expect_equal(hir.diags.length(), 0)?
+
+	own := check_ownership(hir, [], [src])
+	expect_equal(own.diags.length(), 0)?
+
+	mir := lower_hir_with_own(hir, own, true)
+	expect_equal(verify_mir(mir).length(), 0)?
+
+	fn_id := mir.funcs.find_index(f => f.name == "sum_all") or -1
+	expect_true(fn_id >= 0)?
+
+	rf := mir.funcs[fn_id]
+	var free_raws = 0
+	for i in 0..rf.ops.length() {
+		if rf.ops[i] == MOP_LIST_FREE_RAW { free_raws += 1 }
+	}
+	expect_true(free_raws >= 2)?
 }

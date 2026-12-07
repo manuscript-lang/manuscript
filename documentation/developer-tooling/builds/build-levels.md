@@ -26,13 +26,13 @@ ms run main.ms --build-type Debug
 
 The two builds report `Built program` and `Built small-program`. The debug run prints `ready`.
 
-Use `Debug` for unoptimized code and fast Cranelift builds, `Release` for optimized LLVM code and profiles, and `MinSizeRel` for the smallest executable.
+Use `Debug` for unoptimized code and fast Cranelift builds, `Release` for optimized LLVM code, and `MinSizeRel` for the smallest executable.
 
 On Linux, the default executable runs on glibc 2.28 or newer. Use `--static` with `build`, `run`, `test`, or `bench` to produce a self-contained musl executable for deployment without a glibc dependency.
 
 ## Levels
 
-`build`, `run`, `test`, `bench`, and `ms run --profile` accept case-insensitive CMake-style names:
+`build`, `run`, `test`, and `bench` accept case-insensitive CMake-style names:
 
 | Level | Backend | Optimization | Symbol table |
 | --- | --- | --- | --- |
@@ -44,7 +44,7 @@ Every level links with `--gc-sections` (`-dead_strip` on macOS), which drops run
 
 ## Defaults and command behavior
 
-- The default is `Release` for `build`, `bench`, and `ms run --profile`, and `Debug` for `run` and `test`.
+- The default is `Release` for `build` and `bench`, and `Debug` for `run` and `test`.
 - Repeated build types, unknown levels, and build-type flags on source-only commands are rejected before compilation.
 - Flags after `--` go to the program.
-- `Debug` builds emit DWARF line tables, type descriptions, parameters, locals, and inlined frames; `Release` builds keep line tables and type descriptions, though optimization can reorder or remove operations. See [profiling and native debugging](../debugging/debugger-integration.md).
+- `Debug` builds emit DWARF line tables, type descriptions, parameters, locals, and inlined frames; `Release` builds keep line tables and type descriptions, though optimization can reorder or remove operations. See [native debugging](../debugging/debugger-integration.md).

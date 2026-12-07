@@ -7,13 +7,16 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	sha256 from "@std/crypto/crypto.ms",
 
+	display_source_file from "@abi/source_path.ms",
 	CACHE_KEY_LEN, binary_id, sha256_hex_prefix from "@cache/binary_id.ms",
 	is_hex_name from "@cache/cache.ms",
+	collect_worker_td_types from "@emit/emit_llvm.ms",
 	MirCgu,
 	MirCguPlan,
 	cgu_fn_symbol_by_name,
 	cgu_shape_sym,
 	cgu_tree_ctor_sym,
+	cgu_type_desc_sym,
 	cgu_type_key,
 	cgu_vtable_sym from "@mir/cgu.ms",
 	described_kinds,
@@ -22,9 +25,7 @@ import (
 	has_tree_ctor_kind,
 	native_symbol,
 	shape_addr_in_param from "@mir/described.ms",
-	display_fn_name,
-	display_source_file,
-	is_trace_hidden_adapter from "@mir/display.ms",
+	display_fn_name, is_trace_hidden_adapter from "@mir/display.ms",
 	MIR_TY_PROMISE_BASE,
 	MIR_TY_STRUCT_BASE,
 	MIR_TY_VOID,
@@ -49,6 +50,7 @@ import (
 	MirStruct,
 	mir_is_result,
 	mir_result_ok from "@mir/mir.ms",
+	enum_needs_drop, struct_needs_drop from "@mir/needs_drop.ms",
 	is_json_tree from "@mir/shape_image.ms",
 	ProjectGraph from "@syntax/graph.ms",
 	Span from "@syntax/span.ms",
@@ -182,6 +184,7 @@ fn push_struct(var b BytesBuilder, st MirStruct) Void {
 	push_u32_list(b, st.iface_methods)
 	push_bool(b, st.is_word)
 	push_bool(b, st.is_foreign)
+	push_bool(b, st.c_struct)
 	push_bool_list(b, st.field_is_ptr)
 	push_bool_list(b, st.field_looks)
 	push_str(b, st.close_fn)
@@ -224,6 +227,7 @@ fn push_func(var b BytesBuilder, f MirFunc) Void {
 	push_str(b, f.name)
 	push_bool(b, f.exported)
 	push_bool(b, f.is_extern)
+	push_bool(b, f.c_abi)
 	b.append_uint32_le(f.param_count)
 	push_u32_list(b, f.local_types)
 	b.append_uint32_le(f.ret_type)
@@ -242,6 +246,7 @@ fn push_func(var b BytesBuilder, f MirFunc) Void {
 	for blk in f.blocks { push_block(b, blk) }
 	push_bool(b, f.is_stub)
 	push_bool_list(b, f.param_is_var)
+	push_bool(b, f.recv_move)
 	push_u32(b, f.list_consts.length())
 
 	for lc in f.list_consts {
@@ -277,6 +282,7 @@ export fn cranelift_object_key(
 	push_str_list(b, file_paths)
 	push_str_list(b, file_sources)
 	push_bool(b, mir.uses_runtime)
+	push_i64(b, mir.c_abi)
 	push_u32(b, mir.structs.length())
 	for st in mir.structs { push_struct(b, st) }
 	push_u32(b, mir.enums.length())
@@ -375,6 +381,8 @@ export fn cranelift_common_key_indexed(
 		push_u32(b, vals.length())
 		for v in vals { push_i64(b, v) }
 	}
+
+	push_vtable_thunks(b, mir, plan)
 
 	// Hash every function's signature, canonical symbol, and non-body presence.
 	push_u32(b, mir.funcs.length())
@@ -603,6 +611,29 @@ fn push_ty_interned(
 	push_ty_key_indexed(b, idx, mir, plan, ty)
 }
 
+fn push_vtable_thunks(var b BytesBuilder, mir MirModule, plan MirCguPlan) Void {
+	var vt_keys = mir.vtable_thunks.keys().map(k => k.clone())
+	vt_keys.sort((x, y) => x.compare(y))
+	push_u32(b, vt_keys.length())
+
+	for k in vt_keys {
+		push_str(b, k)
+
+		v := mir.vtable_thunks.get(k) or 0
+		b.append_uint32_le(v)
+
+		vi := v.to_int()
+		push_str(
+			b,
+			if vi >= 0 and vi < plan.fn_symbols.length() {
+				plan.fn_symbols[vi].clone()
+			} else {
+				""
+			}
+		)
+	}
+}
+
 fn push_fn_sig_indexed(
 	var b BytesBuilder,
 	var idx CguKeyIndex,
@@ -611,6 +642,7 @@ fn push_fn_sig_indexed(
 	f MirFunc,
 ) Void {
 	push_bool(b, f.is_extern)
+	push_bool(b, f.c_abi)
 	b.append_uint32_le(f.param_count)
 	push_bool_list(b, f.param_is_var)
 	push_ty_key_indexed(b, idx, mir, plan, f.ret_type)
@@ -630,6 +662,7 @@ fn push_fn_sig_interned(
 	f MirFunc,
 ) Void {
 	push_bool(b, f.is_extern)
+	push_bool(b, f.c_abi)
 	b.append_uint32_le(f.param_count)
 	push_bool_list(b, f.param_is_var)
 	push_ty_interned(b, idx, local_tys, mir, plan, f.ret_type)
@@ -658,120 +691,45 @@ fn push_file_source_hash(
 	idx.file_source_hashes[gfi] = digest
 }
 
-// Computes the canonical, order-independent 32-hex cache key for one worker CGU object
-// emitted by `emit_cl_cgu`, using a shared `CguKeyIndex`.
-export fn cranelift_cgu_key_indexed(
+fn push_unmapped_dbg_file(
+	var b BytesBuilder,
+	mir MirModule,
+	fi Int,
+	need_lines Bool,
+) Void {
+	if fi >= 0 and fi < mir.source_files.length() {
+		push_str(b, display_source_file(mir.source_files[fi]))
+	} else {
+		push_str(b, "")
+	}
+
+	if need_lines {
+		push_bool(b, true)
+
+		if fi >= 0 and fi < mir.source_line_starts.length() {
+			push_u32_list(b, mir.source_line_starts[fi])
+		} else {
+			push_u32(b, 0)
+		}
+	} else {
+		push_bool(b, false)
+	}
+}
+
+fn push_cgu_func_bodies_interned(
+	var b BytesBuilder,
 	var idx CguKeyIndex,
-	compiler_id,
-	triple String,
+	var local_tys Map[UInt32, UInt32],
 	mir MirModule,
 	plan MirCguPlan,
 	cgu MirCgu,
-	dwarf_dir String,
-	file_paths,
-	file_sources List[String],
-) String {
-	var b = BytesBuilder()
-	var local_tys = Map[UInt32, UInt32]()
-	push_str(b, "ms1-cl-cgu-v2")
-	push_str(b, compiler_id)
-	push_str(b, idx.cl_lib_id)
-	push_str(b, triple)
-	push_bool(b, mir.uses_runtime)
-	push_str(b, dwarf_dir)
-	push_str(b, cgu.name)
-	push_str(b, cgu.table_symbol)
-	push_ty_interned(b, idx, local_tys, mir, plan, mir.error_struct_ty)
-	push_ty_interned(b, idx, local_tys, mir, plan, mir.native_failure_ty)
-
-	// Local files only (in canonical local order), hashing each file source once via
-	// its SHA-256 digest.
-	push_u32(b, cgu.local_files.length())
-
-	for gfi in cgu.local_files {
-		path := if gfi < file_paths.length() and not file_paths[gfi].is_empty() {
-			file_paths[gfi].clone()
-		} else if gfi < mir.source_files.length() {
-			mir.source_files[gfi].clone()
-		} else {
-			""
-		}
-		push_str(b, path)
-		push_str(
-			b,
-			if gfi < mir.source_files.length() {
-				display_source_file(mir.source_files[gfi])
-			} else {
-				""
-			}
-		)
-
-		if gfi < file_sources.length() and not file_sources[gfi].is_empty() {
-			push_bool(b, true)
-			push_file_source_hash(b, idx, gfi, file_sources[gfi])
-		} else {
-			push_bool(b, false)
-
-			if gfi < mir.source_line_starts.length() {
-				push_u32_list(b, mir.source_line_starts[gfi])
-			} else {
-				push_u32(b, 0)
-			}
-		}
-	}
-
-	// Used structs and enums (canonical keys + ownership flags).
-	push_u32(b, cgu.used_structs.length())
-
-	for si in cgu.used_structs {
-		push_str(b, plan.struct_keys[si])
-		push_bool(b, si < mir.owns_structs.length() and mir.owns_structs[si])
-
-		st := mir.structs[si]
-
-		if st.is_iface {
-			push_u32(b, st.iface_methods.length())
-			for mi in st.iface_methods {
-				push_fn_sig_interned(
-					b,
-					idx,
-					local_tys,
-					mir,
-					plan,
-					mir.funcs[mi.to_int()],
-				)
-			}
-		}
-	}
-
-	push_u32(b, cgu.used_enums.length())
-
-	for ei in cgu.used_enums {
-		push_str(b, plan.enum_keys[ei])
-		push_bool(b, ei < mir.owns_enums.length() and mir.owns_enums[ei])
-	}
-
-	// Referenced external & cross-CGU callees (canonical symbols & signatures only).
-	push_u32(b, cgu.ref_funcs.length())
-
-	for cid in cgu.ref_funcs {
-		cf := mir.funcs[cid]
-
-		if cf.is_extern {
-			push_str(b, cf.name)
-
-			kinds := described_kinds(mir, cf.name)
-			push_u32(b, kinds.length())
-			for k in kinds { push_i64(b, k) }
-		} else {
-			push_str(b, plan.fn_symbols[cid])
-		}
-
-		push_fn_sig_interned(b, idx, local_tys, mir, plan, cf)
-	}
-
+	hash_unmapped_dbg Bool,
+) Void {
 	// Owned functions (canonicalized bodies, zero global IDs).
 	push_u32(b, cgu.func_indices.length())
+
+	var seen_unmapped_name = Set[Int]()
+	var seen_unmapped_lines = Set[Int]()
 
 	for f_idx in cgu.func_indices {
 		f := mir.funcs[f_idx]
@@ -816,8 +774,32 @@ export fn cranelift_cgu_key_indexed(
 							plan.fn_symbols[cid].clone()
 						}
 					)
+
+					if op == MOP_CALL {
+						push_bool(b, f.tail_callee == cid)
+
+						if (
+							cf.is_extern
+							and mir_is_result(f.tys[i])
+							and native_symbol(
+								cf.name
+							) == "msstd_json_decode"
+							and is_json_tree(
+								mir,
+								mir_result_ok(
+									mir,
+									f.tys[i],
+								),
+							)
+						) {
+							pt_kinds := described_kinds(mir, "msstd_json_parse_tree")
+							push_u32(b, pt_kinds.length())
+							for pk in pt_kinds { push_i64(b, pk) }
+						}
+					}
 				} else {
 					push_str(b, "")
+					if op == MOP_CALL { push_bool(b, false) }
 				}
 
 				b.append_uint32_le(f.b[i])
@@ -958,12 +940,43 @@ export fn cranelift_cgu_key_indexed(
 				last_mapped = if m < 0 { 4294967295 } else { m.to_uint32() or 0 }
 			}
 
+			if hash_unmapped_dbg and last_mapped == 4294967295 {
+				need_lines := sp.start > 0
+
+				if need_lines and not seen_unmapped_lines.contains(fi) {
+					seen_unmapped_name.add(fi)
+					seen_unmapped_lines.add(fi)
+					push_unmapped_dbg_file(b, mir, fi, true)
+				} else if not need_lines and not seen_unmapped_name.contains(fi) {
+					seen_unmapped_name.add(fi)
+					push_unmapped_dbg_file(b, mir, fi, false)
+				}
+			}
+
 			b.append_uint32_le(last_mapped)
 			b.append_uint32_le(sp.start)
 			b.append_uint32_le(sp.end)
 		}
 
 		push_mapped_span(b, f.span, cgu.file_map)
+
+		if hash_unmapped_dbg {
+			ffi := f.span.file.to_int()
+
+			if not cgu.file_map.contains(ffi) {
+				need_lines := f.span.start > 0
+
+				if need_lines and not seen_unmapped_lines.contains(ffi) {
+					seen_unmapped_name.add(ffi)
+					seen_unmapped_lines.add(ffi)
+					push_unmapped_dbg_file(b, mir, ffi, true)
+				} else if not need_lines and not seen_unmapped_name.contains(ffi) {
+					seen_unmapped_name.add(ffi)
+					push_unmapped_dbg_file(b, mir, ffi, false)
+				}
+			}
+		}
+
 		push_u32(b, f.ints.length())
 		for n in f.ints { push_i64(b, n) }
 		push_str_list(b, f.strings)
@@ -982,15 +995,155 @@ export fn cranelift_cgu_key_indexed(
 			push_str(b, display_fn_name(sc.name))
 			push_bool(b, is_trace_hidden_adapter(sc.name))
 
-			mapped := cgu.file_map.get(sc.file.to_int()) or -1
+			sfi := sc.file.to_int()
+			mapped := cgu.file_map.get(sfi) or -1
 			push_i64(b, mapped)
+
+			if hash_unmapped_dbg and mapped < 0 and not seen_unmapped_name.contains(
+				sfi
+			) {
+				seen_unmapped_name.add(sfi)
+				push_unmapped_dbg_file(b, mir, sfi, false)
+			}
+
 			b.append_uint32_le(sc.parent)
 			push_mapped_span(b, sc.call, cgu.file_map)
+
+			if hash_unmapped_dbg {
+				cfi := sc.call.file.to_int()
+
+				if not cgu.file_map.contains(cfi) {
+					need_lines := sc.call.start > 0
+
+					if need_lines and not seen_unmapped_lines.contains(cfi) {
+						seen_unmapped_name.add(cfi)
+						seen_unmapped_lines.add(cfi)
+						push_unmapped_dbg_file(b, mir, cfi, true)
+					} else if not need_lines and not seen_unmapped_name.contains(cfi) {
+						seen_unmapped_name.add(cfi)
+						push_unmapped_dbg_file(b, mir, cfi, false)
+					}
+				}
+			}
 		}
 
 		push_u32_list(b, f.inst_scopes)
 	}
+}
 
+// Computes the canonical, order-independent 32-hex cache key for one worker CGU object
+// emitted by `emit_cl_cgu`, using a shared `CguKeyIndex`.
+export fn cranelift_cgu_key_indexed(
+	var idx CguKeyIndex,
+	compiler_id,
+	triple String,
+	mir MirModule,
+	plan MirCguPlan,
+	cgu MirCgu,
+	dwarf_dir String,
+	file_paths,
+	file_sources List[String],
+) String {
+	var b = BytesBuilder()
+	var local_tys = Map[UInt32, UInt32]()
+	push_str(b, "ms1-cl-cgu-v2")
+	push_str(b, compiler_id)
+	push_str(b, idx.cl_lib_id)
+	push_str(b, triple)
+	push_bool(b, mir.uses_runtime)
+	push_str(b, dwarf_dir)
+	push_str(b, cgu.name)
+	push_str(b, cgu.table_symbol)
+	push_ty_interned(b, idx, local_tys, mir, plan, mir.error_struct_ty)
+	push_ty_interned(b, idx, local_tys, mir, plan, mir.native_failure_ty)
+
+	// Local files only (in canonical local order), hashing each file source once via
+	// its SHA-256 digest.
+	push_u32(b, cgu.local_files.length())
+
+	for gfi in cgu.local_files {
+		path := if gfi < file_paths.length() and not file_paths[gfi].is_empty() {
+			file_paths[gfi].clone()
+		} else if gfi < mir.source_files.length() {
+			mir.source_files[gfi].clone()
+		} else {
+			""
+		}
+		push_str(b, path)
+		push_str(
+			b,
+			if gfi < mir.source_files.length() {
+				display_source_file(mir.source_files[gfi])
+			} else {
+				""
+			}
+		)
+
+		if gfi < file_sources.length() and not file_sources[gfi].is_empty() {
+			push_bool(b, true)
+			push_file_source_hash(b, idx, gfi, file_sources[gfi])
+		} else {
+			push_bool(b, false)
+
+			if gfi < mir.source_line_starts.length() {
+				push_u32_list(b, mir.source_line_starts[gfi])
+			} else {
+				push_u32(b, 0)
+			}
+		}
+	}
+
+	// Used structs and enums (canonical keys + ownership flags).
+	push_u32(b, cgu.used_structs.length())
+
+	for si in cgu.used_structs {
+		push_str(b, plan.struct_keys[si])
+		push_bool(b, si < mir.owns_structs.length() and mir.owns_structs[si])
+
+		st := mir.structs[si]
+
+		if st.is_iface {
+			push_u32(b, st.iface_methods.length())
+			for mi in st.iface_methods {
+				push_fn_sig_interned(
+					b,
+					idx,
+					local_tys,
+					mir,
+					plan,
+					mir.funcs[mi.to_int()],
+				)
+			}
+		}
+	}
+
+	push_u32(b, cgu.used_enums.length())
+
+	for ei in cgu.used_enums {
+		push_str(b, plan.enum_keys[ei])
+		push_bool(b, ei < mir.owns_enums.length() and mir.owns_enums[ei])
+	}
+
+	// Referenced external & cross-CGU callees (canonical symbols & signatures only).
+	push_u32(b, cgu.ref_funcs.length())
+
+	for cid in cgu.ref_funcs {
+		cf := mir.funcs[cid]
+
+		if cf.is_extern {
+			push_str(b, cf.name)
+
+			kinds := described_kinds(mir, cf.name)
+			push_u32(b, kinds.length())
+			for k in kinds { push_i64(b, k) }
+		} else {
+			push_str(b, plan.fn_symbols[cid])
+		}
+
+		push_fn_sig_interned(b, idx, local_tys, mir, plan, cf)
+	}
+
+	push_cgu_func_bodies_interned(b, idx, local_tys, mir, plan, cgu, false)
 	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
 }
 
@@ -1018,6 +1171,330 @@ export fn cranelift_cgu_key(
 		dwarf_dir,
 		file_paths,
 		file_sources,
+	)
+}
+
+// Computes the 32-hex MIR cache key for the multi-CGU LLVM `__ms_common` object using a
+// shared `CguKeyIndex`. Calls `collect_worker_td_types` (shared with
+// `emit_common_cgu_ir`) so pure function-body edits that do not introduce new
+// descriptors, vtables, shapes, or tree constructors cache-hit `__ms_common` without
+// emitting any LLVM IR.
+export fn llvm_common_key_indexed(
+	var idx CguKeyIndex,
+	compiler_id,
+	llvm_lib_id,
+	triple,
+	pipeline String,
+	opt_level Int,
+	mir MirModule,
+	plan MirCguPlan,
+) String {
+	var b = BytesBuilder()
+	dbg_on := mir.uses_runtime and not mir.source_files.is_empty()
+	push_str(b, "ms1-llvm-common-v1")
+	push_str(b, compiler_id)
+	push_str(b, llvm_lib_id)
+	push_str(b, triple)
+	push_str(b, pipeline)
+	push_u32(b, opt_level)
+	push_bool(b, mir.uses_runtime)
+	push_i64(b, mir.c_abi)
+	push_bool(b, dbg_on)
+	push_i64(b, plan.main_idx)
+	push_str(
+		b,
+		if not plan.cgus.is_empty() {
+			plan.cgus[0].table_symbol.clone()
+		} else {
+			""
+		}
+	)
+	push_str_list(b, plan.struct_ir_names)
+	push_str_list(b, plan.enum_ir_names)
+	push_u32(b, mir.structs.length())
+	for st in mir.structs { push_struct(b, st) }
+	push_u32(b, mir.enums.length())
+	for en in mir.enums { push_enum(b, en) }
+	push_u32_list(b, mir.list_elems)
+	push_u32_list(b, mir.map_keys)
+	push_u32_list(b, mir.map_vals)
+	push_u32_list(b, mir.promise_inners)
+	push_u32_list(b, mir.result_oks)
+	push_u32_list(b, mir.result_errs)
+	b.append_uint32_le(mir.error_struct_ty)
+	b.append_uint32_le(mir.native_failure_ty)
+	push_u32_list(b, mir.boxed_opts)
+	push_bool_list(b, mir.owns_structs)
+	push_bool_list(b, mir.owns_enums)
+	push_bool_list(b, mir.fn_arg_is_word)
+	push_u32(b, mir.fn_param_counts.length())
+	for n in mir.fn_param_counts { push_i64(b, n) }
+
+	var dn_keys = mir.described_natives.keys().map(k => k.clone())
+	dn_keys.sort((x, y) => x.compare(y))
+	push_u32(b, dn_keys.length())
+
+	for k in dn_keys {
+		push_str(b, k)
+
+		vals := mir.described_natives.get(k) or []
+		push_u32(b, vals.length())
+		for v in vals { push_i64(b, v) }
+	}
+
+	push_vtable_thunks(b, mir, plan)
+
+	// Hash every function's name, canonical symbol, body presence, and signature.
+	push_u32(b, mir.funcs.length())
+
+	for i in 0..mir.funcs.length() {
+		f := mir.funcs[i]
+		push_str(b, f.name)
+		push_str(b, plan.fn_symbols[i])
+		push_bool(b, f.blocks.is_empty())
+		push_fn_sig_indexed(b, idx, mir, plan, f)
+	}
+
+	// Hash the exact set of worker-referenced type descriptors (shared collector with
+	// `emit_common_cgu_ir`), plus vtables, shapes, and JSON tree constructors.
+	worker_tds := collect_worker_td_types(mir, plan)
+	push_u32(b, worker_tds.length())
+
+	for wt in worker_tds {
+		push_str(b, cgu_type_desc_sym(mir, plan, wt))
+		b.append_uint32_le(wt)
+	}
+
+	var vt_entries = List[String]()
+	var seen_vt = Set[String]()
+	var sh_entries = List[String]()
+	var seen_sh = Set[String]()
+	var jtc_entries = List[String]()
+	var seen_jtc = Set[String]()
+
+	for f in mir.funcs {
+		if f.is_extern or f.blocks.is_empty() { continue }
+
+		for i in 0..f.ops.length() {
+			op := f.ops[i]
+
+			if op == MOP_IFACE_BOX {
+				cty := f.tys[f.a[i].to_int()]
+				isid := f.b[i]
+				vt_sym := cgu_vtable_sym(mir, plan, cty, isid)
+
+				if not seen_vt.contains(vt_sym) {
+					seen_vt.add(vt_sym.clone())
+					vt_entries.append(f"{vt_sym}:{cty}:{isid}")
+				}
+			} else if op == MOP_CALL {
+				callee := mir.funcs[f.a[i].to_int()]
+				if not callee.is_extern { continue }
+
+				kinds := described_kinds(mir, callee.name)
+				is_tree := (
+					mir_is_result(f.tys[i])
+					and native_symbol(
+						callee.name
+					) == "msstd_json_decode"
+					and is_json_tree(
+						mir,
+						mir_result_ok(mir, f.tys[i]),
+					)
+				)
+
+				if is_tree or has_tree_ctor_kind(kinds) {
+					t := mir_result_ok(mir, f.tys[i])
+					jsym := cgu_tree_ctor_sym(mir, plan, t)
+
+					if not seen_jtc.contains(jsym) {
+						seen_jtc.add(jsym.clone())
+						jtc_entries.append(f"{jsym}:{t}")
+					}
+				}
+
+				if not has_shape_kind(kinds) { continue }
+
+				addr_idx := shape_addr_in_param(kinds)
+				st := if addr_idx >= 0 and addr_idx < callee.param_count.to_int() {
+					callee.local_types[addr_idx]
+				} else {
+					described_type(mir, false, MIR_TY_VOID, f.tys[i])
+				}
+				sh_sym := cgu_shape_sym(mir, plan, st)
+
+				if not seen_sh.contains(sh_sym) {
+					seen_sh.add(sh_sym.clone())
+					sh_entries.append(f"{sh_sym}:{st}")
+				}
+			}
+		}
+	}
+
+	push_str_list(b, vt_entries)
+	push_str_list(b, sh_entries)
+	push_str_list(b, jtc_entries)
+	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
+}
+
+export fn llvm_common_key(
+	compiler_id,
+	llvm_lib,
+	triple,
+	pipeline String,
+	opt_level Int,
+	mir MirModule,
+	plan MirCguPlan,
+) String {
+	llvm_lib_id := lib_identity(llvm_lib)
+	var idx = build_cgu_key_index(mir, plan, llvm_lib_id)
+	return llvm_common_key_indexed(
+		idx,
+		compiler_id,
+		llvm_lib_id,
+		triple,
+		pipeline,
+		opt_level,
+		mir,
+		plan,
+	)
+}
+
+// Computes the canonical, order-independent 32-hex MIR cache key for one worker CGU
+// object emitted by `emit_llvm_worker_cgu_ir`, using a shared `CguKeyIndex`. Probing
+// `.ms-cache/obj/` with this key before emitting LLVM IR lets Release builds skip both
+// IR emission and LLVM compilation for unchanged CGUs.
+export fn llvm_cgu_key_indexed(
+	var idx CguKeyIndex,
+	compiler_id,
+	llvm_lib_id,
+	triple,
+	pipeline String,
+	opt_level Int,
+	mir MirModule,
+	plan MirCguPlan,
+	cgu MirCgu,
+) String {
+	var b = BytesBuilder()
+	var local_tys = Map[UInt32, UInt32]()
+	dbg_on := mir.uses_runtime and not mir.source_files.is_empty()
+	push_str(b, "ms1-llvm-cgu-v1")
+	push_str(b, compiler_id)
+	push_str(b, llvm_lib_id)
+	push_str(b, triple)
+	push_str(b, pipeline)
+	push_u32(b, opt_level)
+	push_bool(b, mir.uses_runtime)
+	push_i64(b, mir.c_abi)
+	push_bool(b, dbg_on)
+	push_str(b, cgu.name)
+	push_str(b, cgu.table_symbol)
+	push_ty_interned(b, idx, local_tys, mir, plan, mir.error_struct_ty)
+	push_ty_interned(b, idx, local_tys, mir, plan, mir.native_failure_ty)
+	push_str(b, cgu_fn_symbol_by_name(plan, "__fn_slot_drop") or "")
+
+	if dbg_on {
+		push_u32(b, cgu.local_files.length())
+
+		for gfi in cgu.local_files {
+			if gfi < mir.source_files.length() {
+				push_str(b, mir.source_files[gfi])
+				push_str(b, display_source_file(mir.source_files[gfi]))
+			} else {
+				push_str(b, "")
+				push_str(b, "")
+			}
+
+			if gfi < mir.source_line_starts.length() {
+				push_u32_list(b, mir.source_line_starts[gfi])
+			} else {
+				push_u32(b, 0)
+			}
+		}
+	}
+
+	// Used structs and enums (canonical keys, IR names, ownership & drop flags).
+	push_u32(b, cgu.used_structs.length())
+
+	for si in cgu.used_structs {
+		push_str(b, plan.struct_keys[si])
+		push_str(b, plan.struct_ir_names[si])
+		push_bool(b, si < mir.owns_structs.length() and mir.owns_structs[si])
+		push_bool(b, struct_needs_drop(mir, si))
+
+		st := mir.structs[si]
+
+		if st.is_iface {
+			push_str(b, cgu_fn_symbol_by_name(plan, f"__iface_drop_{si}") or "")
+			push_str(b, cgu_fn_symbol_by_name(plan, f"__iface_copy_{si}") or "")
+			push_u32(b, st.iface_methods.length())
+			for mi in st.iface_methods {
+				push_fn_sig_interned(
+					b,
+					idx,
+					local_tys,
+					mir,
+					plan,
+					mir.funcs[mi.to_int()],
+				)
+			}
+		}
+	}
+
+	push_u32(b, cgu.used_enums.length())
+
+	for ei in cgu.used_enums {
+		push_str(b, plan.enum_keys[ei])
+		push_str(b, plan.enum_ir_names[ei])
+		push_bool(b, ei < mir.owns_enums.length() and mir.owns_enums[ei])
+		push_bool(b, enum_needs_drop(mir, ei))
+	}
+
+	// Referenced external & cross-CGU callees (canonical symbols & signatures only).
+	push_u32(b, cgu.ref_funcs.length())
+
+	for cid in cgu.ref_funcs {
+		cf := mir.funcs[cid]
+
+		if cf.is_extern {
+			push_str(b, cf.name)
+
+			kinds := described_kinds(mir, cf.name)
+			push_u32(b, kinds.length())
+			for k in kinds { push_i64(b, k) }
+		} else {
+			push_str(b, plan.fn_symbols[cid])
+		}
+
+		push_fn_sig_interned(b, idx, local_tys, mir, plan, cf)
+	}
+
+	push_cgu_func_bodies_interned(b, idx, local_tys, mir, plan, cgu, dbg_on)
+	return sha256_hex_prefix(b.build(), CACHE_KEY_LEN)
+}
+
+export fn llvm_cgu_key(
+	compiler_id,
+	llvm_lib,
+	triple,
+	pipeline String,
+	opt_level Int,
+	mir MirModule,
+	plan MirCguPlan,
+	cgu MirCgu,
+) String {
+	llvm_lib_id := lib_identity(llvm_lib)
+	var idx = build_cgu_key_index(mir, plan, llvm_lib_id)
+	return llvm_cgu_key_indexed(
+		idx,
+		compiler_id,
+		llvm_lib_id,
+		triple,
+		pipeline,
+		opt_level,
+		mir,
+		plan,
+		cgu,
 	)
 }
 

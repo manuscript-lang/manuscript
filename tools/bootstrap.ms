@@ -15,8 +15,9 @@ import (
 	hex_encode from "@std/data/encoding.ms",
 	StringifyOptions, stringify from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	arguments, working_directory from "@std/os/env.ms",
 	create_directory, exists, read_file from "@std/os/fs.ms",
+	is_absolute, resolve from "@std/os/path.ms",
 	RunOptions, run from "@std/os/process.ms",
 	monotonic, seconds from "@std/time.ms",
 
@@ -47,6 +48,15 @@ fn path_exists(path String) Bool {
 	return exists(path).get_or(false)
 }
 
+fn absolutize(path String) String {
+	if is_absolute(path) { return path.clone() }
+
+	cwd := working_directory()
+	if cwd.is_error() { return path.clone() }
+
+	return resolve(cwd.get(), [path.clone()]).get_or(path.clone())
+}
+
 fn first_existing(candidates List[String]) String? {
 	for candidate in candidates {
 		if not candidate.is_empty() and path_exists(candidate) {
@@ -57,12 +67,15 @@ fn first_existing(candidates List[String]) String? {
 }
 
 fn resolve_tool_var(explicit String?, env_name String, fallbacks List[String]) String? {
-	if explicit != null and not explicit.is_empty() { return explicit.clone() }
+	if explicit != null and not explicit.is_empty() { return absolutize(explicit) }
 
 	from_env := env(env_name, "")
-	if not from_env.is_empty() { return from_env }
+	if not from_env.is_empty() { return absolutize(from_env) }
 
-	return first_existing(fallbacks)
+	found := first_existing(fallbacks)
+	if found != null { return absolutize(found) }
+
+	return null
 }
 
 fn shared_lib_name(base String) String {

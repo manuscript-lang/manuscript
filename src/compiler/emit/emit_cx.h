@@ -70,6 +70,7 @@ typedef struct EmitCx {
   const EmitPoison *poison;   /* the fills of `func`, from emit_slot_pool; NULL when none */
   uint32_t npoison;
   bool volatile_loads;     /* the loads being written must stay where they are (the leaves of a held value) */
+  bool unaligned;          /* emit `, align 1` on loads and stores (C pointer get/set) */
   const char *tbaa;        /* `, !tbaa !N` for the list element access being written, or NULL */
   EmitDebug *debug;        /* source places for the fault tables, or NULL */
   const EmitTemps *temps;  /* the stack slots of `func` that live in one block; NULL when none */

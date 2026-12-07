@@ -25,7 +25,7 @@ static MirMemLayout c_layout_at(MirLayouts *layouts, MirTy ty, uint32_t *offsets
   const MirModule *module = layouts->module;
   if (!mir_is_c_struct(module, ty)) {
     const MsSpan leaves = mir_leaves(layouts, ty);
-    MirMemLayout layout = mir_mem_layout(leaves, offsets + *leaf);
+    MirMemLayout layout = mir_mem_layout(leaves, offsets != NULL ? offsets + *leaf : NULL);
     *leaf += (uint32_t)leaves.len;
     return layout;
   }
@@ -35,8 +35,10 @@ static MirMemLayout c_layout_at(MirLayouts *layouts, MirTy ty, uint32_t *offsets
     const uint32_t first = *leaf;
     const MirMemLayout inner = c_layout_at(layouts, def->fields[field].ty, offsets, leaf);
     size = (size + inner.align - 1) / inner.align * inner.align;
-    for (uint32_t at = first; at < *leaf; at++) {
-      offsets[at] += size;
+    if (offsets != NULL) {
+      for (uint32_t at = first; at < *leaf; at++) {
+        offsets[at] += size;
+      }
     }
     size += inner.size;
     align = inner.align > align ? inner.align : align;

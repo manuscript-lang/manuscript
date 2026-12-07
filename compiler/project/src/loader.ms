@@ -679,10 +679,12 @@ fn load_project_opts(
 	stdlib_root := find_stdlib_root(dirname(canon)) or ""
 
 	// The test entry calls the runtime's test runner, so a test build loads it with the
-	// project.
+	// project, and a `bench` block is timed by the bench driver.
 	if include_tests and not stdlib_root.is_empty() {
-		runner := resolve_stdlib_import(stdlib_root, "@std/internal/test_runner.ms")
-		if runner != null { seeds.append(runner) }
+		for spec in ["@std/internal/test_runner.ms", "@std/test/bench.ms"] {
+			driver := resolve_stdlib_import(stdlib_root, spec)
+			if driver != null { seeds.append(driver) }
+		}
 	}
 
 	// The prelude's methods on built-in types (`String.capitalize`, `List.to_set`) are
@@ -1059,6 +1061,7 @@ fn dfs_cycles(
 					"resolution",
 					Span(graph.modules[u].id, off, off),
 					f"cyclic module dependency {chain}; modules cannot import each other in a loop, so move the shared declarations into a third module that both import",
+					code: "MS2002",
 				)
 			)
 			void stack.pop()
@@ -1100,6 +1103,7 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 						problem.offset.to_uint32() or 0,
 					),
 					problem.message.clone(),
+					code: "MS2002",
 				)
 			)
 		}
@@ -1112,9 +1116,23 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 
 			for raw in graph.diags {
 				if raw == utf8_msg {
-					out.append(Diagnostic("parse", Span(m.id, 0, 0), raw.clone()))
+					out.append(
+						Diagnostic(
+							"parse",
+							Span(m.id, 0, 0),
+							raw.clone(),
+							code: "MS1001",
+						)
+					)
 				} else if raw == read_msg {
-					out.append(Diagnostic("resolution", Span(m.id, 0, 0), raw.clone()))
+					out.append(
+						Diagnostic(
+							"resolution",
+							Span(m.id, 0, 0),
+							raw.clone(),
+							code: "MS2002",
+						)
+					)
 				}
 			}
 		}
@@ -1165,6 +1183,7 @@ export fn collect_graph_diags(graph ProjectGraph) List[Diagnostic] {
 						"resolution",
 						Span(m.id, sp.start, sp.start),
 						unresolved_import_message(m.path, spec),
+						code: "MS2002",
 					)
 				)
 			}

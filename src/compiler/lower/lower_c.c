@@ -1,16 +1,275 @@
-/* compiler/lower/lower_c.c: the operations of @std/c.ms. A `Ptr[T]` is a C address: each operation is one MIR pointer
- * instruction, and a value read or written through it is a C value of `T`'s own size. */
+/* compiler/lower/lower_c.c: the operations of @std/c.ms. A `Ptr[T]`/`ConstPtr[T]` is a C address: each operation is
+ * MIR pointer arithmetic or unaligned loads/stores of a C value or C struct in C layout. */
 #include "compiler/lower/lower_fn.h"
 
-/* The size in memory of a value C can hold, or 0 for a type that has no C form. */
+#include "base/alloc.h"
+#include "compiler/mir/mir_c_abi.h"
+
+static bool is_nullable_c_ptr(const MirModule *m, MirTy ty) {
+  const MirTyData *d = mir_ty_data(m, ty);
+  return d->kind == MK_OPT && d->elem == MIR_PTR;
+}
+
+/* The size in memory of a scalar C value, or 0 for a type that has no scalar C form. */
 uint32_t fn_c_value_size(MirTy ty) {
   switch (ty) {
-  case MIR_INT: case MIR_UINT64: case MIR_FLOAT: case MIR_PTR: return 8;
-  case MIR_INT32: case MIR_UINT32: case MIR_FLOAT32: return 4;
-  case MIR_INT16: case MIR_UINT16: return 2;
-  case MIR_INT8: case MIR_UINT8: case MIR_BOOL: return 1;
-  default: return 0;
+  case MIR_INT:
+  case MIR_UINT64:
+  case MIR_FLOAT:
+  case MIR_PTR:
+    return 8;
+  case MIR_INT32:
+  case MIR_UINT32:
+  case MIR_FLOAT32:
+    return 4;
+  case MIR_INT16:
+  case MIR_UINT16:
+    return 2;
+  case MIR_INT8:
+  case MIR_UINT8:
+  case MIR_BOOL:
+    return 1;
+  default:
+    return 0;
   }
+}
+
+static uint32_t c_scalar_size(const MirModule *m, MirTy ty) {
+  return is_nullable_c_ptr(m, ty) ? 8 : fn_c_value_size(ty);
+}
+
+static uint32_t c_element_size(LowerFn *fn, MirTy ty) {
+  const uint32_t scalar = c_scalar_size(fn->cx->module, ty);
+  if (scalar != 0) {
+    return scalar;
+  }
+  if (!mir_is_c_struct(fn->cx->module, ty)) {
+    return 0;
+  }
+  MirLayouts layouts;
+  mir_layouts_init(&layouts, fn->cx->module);
+  const uint32_t size = mir_c_layout(&layouts, ty, NULL).size;
+  mir_layouts_free(&layouts);
+  return size;
+}
+
+static MirTy leaf_mir_ty(MirLeaf leaf) {
+  switch (leaf) {
+  case MIR_LEAF_I8:
+    return MIR_BOOL;
+  case MIR_LEAF_N8:
+    return MIR_INT8;
+  case MIR_LEAF_U8:
+    return MIR_UINT8;
+  case MIR_LEAF_N16:
+    return MIR_INT16;
+  case MIR_LEAF_U16:
+    return MIR_UINT16;
+  case MIR_LEAF_N32:
+    return MIR_INT32;
+  case MIR_LEAF_U32:
+    return MIR_UINT32;
+  case MIR_LEAF_F32:
+    return MIR_FLOAT32;
+  case MIR_LEAF_F64:
+    return MIR_FLOAT;
+  default:
+    return MIR_INT;
+  }
+}
+
+static MirValue ptr_offset(LowerFn *fn, MirValue base, uint32_t offset) {
+  if (offset == 0) {
+    return base;
+  }
+  const MirValue step = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)offset}, MIR_INT);
+  const MirValue pair[2] = {base, step};
+  return fn_emit(fn, MOP_PtrAdd, pair, 2, (MirImm){0}, MIR_PTR);
+}
+
+/* Reads a scalar C value or C struct from `ptr` using unaligned loads (`imm.b = 1`), normalizing Bool with `!= 0`. */
+static MirValue c_load_val(LowerFn *fn, MirValue ptr, MirTy ty) {
+  if (ty == MIR_BOOL) {
+    const MirValue byte = fn_emit(fn, MOP_Load, &ptr, 1, (MirImm){.tag = MI_TY, .a = MIR_UINT8, .b = 1}, MIR_UINT8);
+    const MirValue zero = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = 0}, MIR_UINT8);
+    const MirValue pair[2] = {byte, zero};
+    return fn_emit(fn, MOP_ICmp, pair, 2, (MirImm){.tag = MI_CC, .a = MCC_NE}, MIR_BOOL);
+  }
+  if (c_scalar_size(fn->cx->module, ty) != 0) {
+    return fn_emit(fn, MOP_Load, &ptr, 1, (MirImm){.tag = MI_TY, .a = ty, .b = 1}, ty);
+  }
+  if (!mir_is_c_struct(fn->cx->module, ty)) {
+    (void)fn_fail(fn, "Ptr.get needs a C value or C struct");
+    return MIR_NONE;
+  }
+  MirLayouts layouts;
+  mir_layouts_init(&layouts, fn->cx->module);
+  const MsSpan leaves = mir_leaves(&layouts, ty);
+  uint32_t *c_offs = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
+  uint32_t *ms_offs = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
+  (void)mir_c_layout(&layouts, ty, c_offs);
+  (void)mir_mem_layout(leaves, ms_offs);
+  const MirValue ms_slot = fn_emit(fn, MOP_Slot, NULL, 0, (MirImm){.tag = MI_TY, .a = ty}, MIR_PTR);
+  for (size_t i = 0; i < leaves.len; i++) {
+    const MirTy lty = leaf_mir_ty((MirLeaf)leaves.ptr[i]);
+    const MirValue lv = c_load_val(fn, ptr_offset(fn, ptr, c_offs[i]), lty);
+    const MirValue st[2] = {ptr_offset(fn, ms_slot, ms_offs[i]), lv};
+    (void)mir_b_emit(&fn->b, MOP_Store, st, 2, (MirImm){0}, MIR_NONE);
+  }
+  ms_free(c_offs);
+  ms_free(ms_offs);
+  mir_layouts_free(&layouts);
+  return fn_emit(fn, MOP_Load, &ms_slot, 1, (MirImm){.tag = MI_TY, .a = ty}, ty);
+}
+
+/* Writes a scalar C value or C struct `val` to `ptr` using unaligned stores (`imm.b = 1`). */
+static bool c_store_val(LowerFn *fn, MirValue ptr, MirValue val, MirTy ty) {
+  if (c_scalar_size(fn->cx->module, ty) != 0) {
+    const MirValue st[2] = {ptr, val};
+    (void)mir_b_emit(&fn->b, MOP_Store, st, 2, (MirImm){.tag = MI_NONE, .b = 1}, MIR_NONE);
+    return true;
+  }
+  if (!mir_is_c_struct(fn->cx->module, ty)) {
+    return fn_fail(fn, "Ptr.set needs a C value or C struct");
+  }
+  MirLayouts layouts;
+  mir_layouts_init(&layouts, fn->cx->module);
+  const MsSpan leaves = mir_leaves(&layouts, ty);
+  uint32_t *c_offs = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
+  uint32_t *ms_offs = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
+  (void)mir_c_layout(&layouts, ty, c_offs);
+  (void)mir_mem_layout(leaves, ms_offs);
+  const MirValue ms_slot = fn_emit(fn, MOP_Slot, NULL, 0, (MirImm){.tag = MI_TY, .a = ty}, MIR_PTR);
+  const MirValue init_st[2] = {ms_slot, val};
+  (void)mir_b_emit(&fn->b, MOP_Store, init_st, 2, (MirImm){0}, MIR_NONE);
+  for (size_t i = 0; i < leaves.len; i++) {
+    const MirTy lty = leaf_mir_ty((MirLeaf)leaves.ptr[i]);
+    const MirValue src = ptr_offset(fn, ms_slot, ms_offs[i]);
+    const MirValue lv = fn_emit(fn, MOP_Load, &src, 1, (MirImm){.tag = MI_TY, .a = lty}, lty);
+    const MirValue dst[2] = {ptr_offset(fn, ptr, c_offs[i]), lv};
+    (void)mir_b_emit(&fn->b, MOP_Store, dst, 2, (MirImm){.tag = MI_NONE, .b = 1}, MIR_NONE);
+  }
+  ms_free(c_offs);
+  ms_free(ms_offs);
+  mir_layouts_free(&layouts);
+  return true;
+}
+
+/* Allocates a zeroed stack slot large enough for the C layout of `ty`. */
+static MirValue c_layout_slot(LowerFn *fn, MirTy ty) {
+  if (c_scalar_size(fn->cx->module, ty) != 0) {
+    return fn_emit(fn, MOP_Slot, NULL, 0, (MirImm){.tag = MI_TY, .a = ty}, MIR_PTR);
+  }
+  const uint32_t bytes = c_element_size(fn, ty);
+  const uint32_t words = bytes == 0 ? 1 : (bytes + 7) / 8;
+  MirModule *m = fn->cx->module;
+  const uint32_t id = mir_add_type(m, mir_name(m, ms_span_of_text("__c_slot")));
+  MirField *fields = MS_ARENA_NEW_ARRAY(&m->arena, MirField, (size_t)words + 1);
+  for (uint32_t i = 0; i < words; i++) {
+    fields[i] = (MirField){mir_name(m, ms_span_of_text("w")), MIR_INT, 0, false};
+  }
+  m->type_defs.ptr[id].fields = fields;
+  m->type_defs.ptr[id].nfields = words;
+  m->type_defs.ptr[id].native = true;
+  return fn_emit(fn, MOP_Slot, NULL, 0, (MirImm){.tag = MI_TY, .a = mir_ty_type(m, id)}, MIR_PTR);
+}
+
+/* Returns `raw` when non-null, or aligned non-null sentinel `16` when null. */
+static MirValue non_null_sentinel(LowerFn *fn, MirValue raw) {
+  const MirValue is_null = fn_emit(fn, MOP_PtrIsNull, &raw, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue null_p = fn_emit(fn, MOP_PtrNull, NULL, 0, (MirImm){0}, MIR_PTR);
+  const MirValue step = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = 16}, MIR_INT);
+  const MirValue add[2] = {null_p, step};
+  const MirValue sentinel = fn_emit(fn, MOP_PtrAdd, add, 2, (MirImm){0}, MIR_PTR);
+  const MirValue sel[3] = {is_null, sentinel, raw};
+  return fn_emit(fn, MOP_Select, sel, 3, (MirImm){0}, MIR_PTR);
+}
+
+/* Reads the data pointer of a Bytes or List[T] value; returns non-null aligned sentinel `16` when null. */
+static MirValue list_or_bytes_data_ptr(LowerFn *fn, MirValue arg) {
+  const MirValue zero = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = 0}, MIR_INT);
+  const MirValue pair[2] = {arg, zero};
+  const MirValue raw = fn_emit(fn, MOP_ListAddrU, pair, 2, (MirImm){0}, MIR_PTR);
+  return non_null_sentinel(fn, raw);
+}
+
+static uint32_t c_element_align(LowerFn *fn, MirTy ty) {
+  const uint32_t scalar = c_scalar_size(fn->cx->module, ty);
+  if (scalar != 0) {
+    return scalar;
+  }
+  if (!mir_is_c_struct(fn->cx->module, ty)) {
+    return 0;
+  }
+  MirLayouts layouts;
+  mir_layouts_init(&layouts, fn->cx->module);
+  const uint32_t align = mir_c_layout(&layouts, ty, NULL).align;
+  mir_layouts_free(&layouts);
+  return align;
+}
+
+/* Whether `owner` is CStr, CWStr, or CMemory[T] declared in @std/c.ms. */
+bool fn_is_c_pointer_owner(LowerFn *fn, MsTy owner) {
+  const MsCheckProgram *program = fn->cx->program;
+  const MsTyTable *types = &program->types;
+  if (owner == MS_TY_NONE || ms_ty_kind(types, owner) != MS_TY_TYPE) {
+    return false;
+  }
+  const MsDef *def = ms_defs_get(&program->defs, ms_ty_row(types, owner)->def);
+  if (def == NULL) {
+    return false;
+  }
+  const MsSymbol *sym = &program->symbols.ptr[def->symbol];
+  if (!ms_span_is_text(ms_names_span(program->names, program->modules.ptr[sym->module].id), "@std/c.ms")) {
+    return false;
+  }
+  const MsSpan name = ms_names_span(program->names, sym->name);
+  return ms_span_is_text(name, "CStr") || ms_span_is_text(name, "CWStr") || ms_span_is_text(name, "CMemory");
+}
+
+/* Lowers CStr.pointer(), CWStr.pointer(), and CMemory[T].pointer() to a non-null C pointer. */
+MirValue fn_c_pointer_method(LowerFn *fn, MsTy owner, const MirValue *args, uint32_t argc) {
+  if (argc != 1) {
+    (void)fn_fail(fn, ".pointer() expects 1 argument (self)");
+    return MIR_NONE;
+  }
+  const MsCheckProgram *program = fn->cx->program;
+  const MsDef *def = ms_defs_get(&program->defs, ms_ty_row(&program->types, owner)->def);
+  const MsSpan name = ms_names_span(program->names, program->symbols.ptr[def->symbol].name);
+  const MirTy self_ty = mir_b_ty(&fn->b, args[0]);
+  const MirTyData *sd = mir_ty_data(fn->cx->module, self_ty);
+  const bool is_cmem = ms_span_is_text(name, "CMemory");
+  const uint32_t fidx = is_cmem ? 1u : 0u;
+  if (sd->kind != MK_TYPE || fn->cx->module->type_defs.ptr[sd->id].nfields <= fidx) {
+    (void)fn_fail(fn, ".pointer() receiver has no fields");
+    return MIR_NONE;
+  }
+  const MirTy f0_ty = fn->cx->module->type_defs.ptr[sd->id].fields[fidx].ty;
+  const MirValue f0 = fn_emit(fn, MOP_TypeGet, &args[0], 1, (MirImm){.tag = MI_FIELD, .a = sd->id, .b = fidx}, f0_ty);
+  if (!is_cmem) {
+    return list_or_bytes_data_ptr(fn, f0);
+  }
+  /* CMemory[T]: field 0 is Opt<Ptr>; return its pointer if present, else non-null sentinel 16. */
+  const MirValue is_some = fn_emit(fn, MOP_OptIsSome, &f0, 1, (MirImm){0}, MIR_BOOL);
+  const MirBlock b_some = mir_b_new_block(&fn->b);
+  const MirBlock b_none = mir_b_new_block(&fn->b);
+  const MirBlock b_join = mir_b_new_block(&fn->b);
+  const MirValue joined = mir_b_add_block_param(&fn->b, b_join, MIR_PTR, MM_BORROW);
+  mir_b_br_if(&fn->b, is_some, b_some, NULL, 0, b_none, NULL, 0);
+  mir_b_seal_block(&fn->b, b_some);
+  mir_b_seal_block(&fn->b, b_none);
+  mir_b_switch_to(&fn->b, b_some);
+  const MirValue raw = fn_emit(fn, MOP_OptGet, &f0, 1, (MirImm){0}, MIR_PTR);
+  mir_b_br(&fn->b, b_join, &raw, 1);
+  mir_b_switch_to(&fn->b, b_none);
+  const MirValue null_p = fn_emit(fn, MOP_PtrNull, NULL, 0, (MirImm){0}, MIR_PTR);
+  const MirValue step = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = 16}, MIR_INT);
+  const MirValue add[2] = {null_p, step};
+  const MirValue sentinel = fn_emit(fn, MOP_PtrAdd, add, 2, (MirImm){0}, MIR_PTR);
+  mir_b_br(&fn->b, b_join, &sentinel, 1);
+  mir_b_seal_block(&fn->b, b_join);
+  mir_b_switch_to(&fn->b, b_join);
+  return joined;
 }
 
 /* Whether the bodiless function `id` is one of @std/c.ms. */
@@ -20,58 +279,84 @@ bool fn_is_c_function(LowerFn *fn, MsSymbolId id) {
   return ms_span_is_text(ms_names_span(program->names, program->modules.ptr[symbol->module].id), "@std/c.ms");
 }
 
-MirValue fn_c_function(LowerFn *fn, MsSymbolId id, MirTy ret) {
+MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsCall *call, const MirValue *args,
+                       uint32_t argc, MirTy ret) {
+  (void)ret;
   const MsSpan name = ms_names_span(fn->cx->program->names, fn->cx->program->symbols.ptr[id].name);
-  if (ms_span_is_text(name, "null_ptr")) {
-    return fn_emit(fn, MOP_PtrNull, NULL, 0, (MirImm){0}, ret);
+  if ((ms_span_is_text(name, "c_size") || ms_span_is_text(name, "c_align")) && call != NULL &&
+      call->type_arg_count >= 1) {
+    const MirTy target = fn_type(fn, call->type_args[0]);
+    const uint32_t v = ms_span_is_text(name, "c_size") ? c_element_size(fn, target) : c_element_align(fn, target);
+    if (v == 0) {
+      (void)fn_fail(fn, "`%.*s` needs a C value or C struct", (int)name.len, (const char *)name.ptr);
+      return MIR_NONE;
+    }
+    return fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)v}, MIR_INT);
+  }
+  if ((ms_span_is_text(name, "bytes_ptr") || ms_span_is_text(name, "list_ptr")) && argc == 1) {
+    return list_or_bytes_data_ptr(fn, args[0]);
+  }
+  if ((ms_span_is_text(name, "pointer_to") || ms_span_is_text(name, "const_pointer_to")) && argc == 1) {
+    const bool mut = ms_span_is_text(name, "pointer_to");
+    const MsExpr *place = expr != NULL && expr->u.call.args.len >= 1 ? expr->u.call.args.ptr[0].value : NULL;
+    const MirTy val_ty = mir_b_ty(&fn->b, args[0]);
+    const MirValue slot = c_layout_slot(fn, val_ty);
+    if (!c_store_val(fn, slot, args[0], val_ty)) {
+      return MIR_NONE;
+    }
+    if (mut && place != NULL) {
+      if (fn->nc_writebacks >= 16) {
+        (void)fn_fail(fn, "too many pointer_to arguments in one call");
+        return MIR_NONE;
+      }
+      fn->c_writebacks[fn->nc_writebacks].place = place;
+      fn->c_writebacks[fn->nc_writebacks].slot = slot;
+      fn->c_writebacks[fn->nc_writebacks].ty = val_ty;
+      fn->nc_writebacks++;
+    }
+    return slot;
   }
   (void)fn_fail(fn, "@std/c.ms declares `%.*s`, which has no lowering", (int)name.len, (const char *)name.ptr);
   return MIR_NONE;
 }
 
-/* The C value type `ty` that `operation` reads or writes, or a failure naming the operation. */
-static bool c_value(LowerFn *fn, MsSpan operation, MirTy ty) {
-  if (fn_c_value_size(ty) != 0) {
-    return true;
+bool fn_c_writebacks_finish(LowerFn *fn, uint32_t mark) {
+  for (uint32_t i = mark; i < fn->nc_writebacks; i++) {
+    const MirValue loaded = c_load_val(fn, fn->c_writebacks[i].slot, fn->c_writebacks[i].ty);
+    if (loaded == MIR_NONE || !fn_put_place(fn, fn->c_writebacks[i].place, loaded)) {
+      fn->nc_writebacks = mark;
+      return false;
+    }
   }
-  (void)fn_fail(fn, "Ptr.%.*s needs a C value type", (int)operation.len, (const char *)operation.ptr);
-  return false;
+  fn->nc_writebacks = mark;
+  return true;
 }
 
 MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret) {
-  if (ms_span_is_text(operation, "is_null") && argc == 1) {
-    return fn_emit(fn, MOP_PtrIsNull, args, 1, (MirImm){0}, MIR_BOOL);
-  }
   if (ms_span_is_text(operation, "read") && argc == 1) {
-    if (!c_value(fn, operation, ret)) {
-      return MIR_NONE;
-    }
-    if (ret != MIR_BOOL) {
-      return fn_emit(fn, MOP_Load, args, 1, (MirImm){.tag = MI_TY, .a = ret}, ret);
-    }
-    /* A C `bool` is a byte, and any byte but 0 is true: the byte is read and compared, so `Bool` stays 0 or 1. */
-    const MirValue byte = fn_emit(fn, MOP_Load, args, 1, (MirImm){.tag = MI_TY, .a = MIR_UINT8}, MIR_UINT8);
-    const MirValue zero = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = 0}, MIR_UINT8);
-    const MirValue compared[2] = {byte, zero};
-    return fn_emit(fn, MOP_ICmp, compared, 2, (MirImm){.tag = MI_CC, .a = MCC_NE}, MIR_BOOL);
+    return c_load_val(fn, args[0], ret);
   }
   if (ms_span_is_text(operation, "write") && argc == 2) {
-    if (!c_value(fn, operation, mir_b_ty(&fn->b, args[1]))) {
+    if (!c_store_val(fn, args[0], args[1], mir_b_ty(&fn->b, args[1]))) {
       return MIR_NONE;
     }
-    (void)mir_b_emit(&fn->b, MOP_Store, args, 2, (MirImm){0}, MIR_NONE);
     return fn_emit(fn, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
   }
   if (ms_span_is_text(operation, "at") && argc == 2) {
     const MirTy element = fn_type(fn, ms_ty_args(&fn->cx->program->types, owner)[0]);
-    if (!c_value(fn, operation, element)) {
+    const uint32_t bytes = c_element_size(fn, element);
+    if (bytes == 0) {
+      (void)fn_fail(fn, "Ptr.at needs a C value or C struct");
       return MIR_NONE;
     }
-    const MirValue size = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = fn_c_value_size(element)}, MIR_INT);
+    const MirValue size = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)bytes}, MIR_INT);
     const MirValue scaled[2] = {args[1], size};
     const MirValue offset = fn_emit(fn, MOP_IMul, scaled, 2, (MirImm){0}, MIR_INT);
     const MirValue moved[2] = {args[0], offset};
     return fn_emit(fn, MOP_PtrAdd, moved, 2, (MirImm){0}, MIR_PTR);
+  }
+  if ((ms_span_is_text(operation, "cast") || ms_span_is_text(operation, "as_const")) && argc == 1) {
+    return args[0];
   }
   if (ms_span_is_text(operation, "equals") && argc == 2) {
     return fn_emit(fn, MOP_ICmp, args, 2, (MirImm){.tag = MI_CC, .a = MCC_EQ}, MIR_BOOL);

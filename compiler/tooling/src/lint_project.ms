@@ -5,7 +5,7 @@ import (
 	lint_source from "./lint.ms",
 	LintFinding from "./lint_finding.ms",
 	lint_typed from "./lint_typed.ms",
-	type_indexes from "./lint_types.ms",
+	type_meta from "./lint_types.ms",
 	HirModule from "@hir/hir.ms",
 	Package from "@project/attach.ms",
 	ProjectGraph from "@syntax/graph.ms",
@@ -24,7 +24,7 @@ export fn lint_project(
 	hir HirModule,
 	packages List[Package] = [],
 ) List[ModuleFindings] {
-	indexes := type_indexes(hir)
+	meta := type_meta(hir)
 	reached := lint_project_effects(graph, hir, packages)
 	var all = List[ModuleFindings]()
 
@@ -34,9 +34,7 @@ export fn lint_project(
 
 		var findings = lint_source(module.path, module.source)
 		findings.extend(reached.filter(r => r.module == i).map(r => r.finding.clone()))
-		if i < indexes.length() {
-			findings.extend(lint_typed(module.source, indexes[i].clone()))
-		}
+		findings.extend(lint_typed(module.source, module.ast, hir, module.id, meta))
 		findings.sort((a, b) => a.start.to_int() - b.start.to_int())
 		all.append(ModuleFindings(i, findings))
 	}

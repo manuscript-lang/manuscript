@@ -183,7 +183,7 @@ fn port_number(text String) Int! {
 }
 ```
 
-To keep the success value and discard the error, use [Result.to_optional](../errors/results.md#converting-success-to-an-optional).
+To keep the success value and discard the error, use [Result.to_optional](../errors/results.md#converting-success-to-a-nullable).
 
 ## Data modeling
 

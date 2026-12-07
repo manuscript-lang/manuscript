@@ -1,5 +1,6 @@
 // Multi-module project and on-demand stdlib type checker (ProjectGraph -> HirModule).
 import (
+	is_c_module from "./c_ops.ms",
 	resolved_alias from "./check_alias.ms",
 	check_default_type_arg_bounds,
 	check_empty_interface,
@@ -686,6 +687,7 @@ export fn check_project_hir(graph ProjectGraph) HirModule => check_project_hir_o
 	false,
 	false,
 	-1,
+	false,
 )
 
 // As `check_project_hir`, but checks every bundled standard-library body, not only
@@ -695,6 +697,7 @@ export fn check_project_hir_std(graph ProjectGraph) HirModule => check_project_h
 	false,
 	true,
 	-1,
+	false,
 )
 
 // As the two above (`all_std` for the standard library), and the generics of module
@@ -704,11 +707,17 @@ export fn check_project_hir_focus(
 	graph ProjectGraph,
 	all_std Bool,
 	focus Int,
-) HirModule => check_project_hir_opts(graph, false, all_std, focus)
+) HirModule => check_project_hir_opts(graph, false, all_std, focus, false)
 
 export fn check_project_hir_tests(
 	graph ProjectGraph
-) HirModule => check_project_hir_opts(graph, true, false, -1)
+) HirModule => check_project_hir_opts(graph, true, false, -1, false)
+
+// As `check_project_hir_tests`, but the entry runs the `bench` blocks, each timed by
+// the standard bench driver, instead of the `test` blocks.
+export fn check_project_hir_bench(
+	graph ProjectGraph
+) HirModule => check_project_hir_opts(graph, true, false, -1, true)
 
 fn report_declared_name(
 	var cx Checker,
@@ -736,8 +745,10 @@ fn check_project_hir_opts(
 	include_tests,
 	all_std Bool,
 	focus Int,
+	bench Bool,
 ) HirModule {
 	var cx = checker_new()
+	cx.c_char_unsigned = graph.c_char_unsigned
 	cx.stdlib_sources = graph.stdlib_sources.clone()
 
 	for m in graph.modules {
@@ -758,10 +769,19 @@ fn check_project_hir_opts(
 	cx.mod_asts = graph.modules.map(m => m.ast.clone())
 	cx.hir.source_files = graph.modules.map(m => m.path.clone())
 	cx.hir.source_line_starts = graph.modules.map(m => compute_line_starts(m.source))
+	cx.hir.ast_nodes = graph.modules.map(
+		m => if m.is_stdlib {
+			List[UInt32]()
+		} else {
+			(0..m.ast.tags.length()).map(_i => HIR_NONE)
+		}
+	)
+	cx.hir.ast_decls = graph.modules.map(_m => Map[UInt32, UInt32]())
 	cx.sources = graph.modules.map(m => if m.is_stdlib { "" } else { m.source.clone() })
 
 	for mi in 0..graph.modules.length() {
 		mod := graph.modules[mi]
+		if is_c_module(graph, mi) { cx.c_mod_id = mi }
 		if mod.is_stdlib { continue }
 
 		check_module_imports(cx, graph, mi)
@@ -824,6 +844,9 @@ fn check_project_hir_opts(
 	var test_fids = List[UInt32]()
 	var test_names = List[String]()
 	var test_mods = List[Int]()
+	var test_per = List[Int]()
+	var run_bench UInt32 = HIR_NONE
+	var run_bench_fixture UInt32? = null
 	var mod_fixtures = Map[Int, ModuleFixture]()
 	var run_files = HIR_NONE
 	var run_plain = HIR_NONE
@@ -840,6 +863,18 @@ fn check_project_hir_opts(
 			run_fixture = mod_fns[mi].get("run_fixture_file")
 		}
 
+		if bench {
+			for mi in 0..graph.modules.length() {
+				path := graph.modules[mi].path.replace("\\", "/")
+
+				if graph.modules[mi].is_stdlib and path.ends_with("/test/bench.ms") {
+					run_bench = mod_fns[mi].get("run_bench_block") or HIR_NONE
+					run_bench_fixture = mod_fns[mi].get("run_bench_fixture")
+					cx.bench_sink = mod_fns[mi].get("keep") or HIR_NONE
+				}
+			}
+		}
+
 		for i in 0..cx.hir.funcs.length() {
 			if cx.hir.funcs[i].name == "main" {
 				cx.hir.funcs[i].name = "__ms_user_main"
@@ -847,7 +882,17 @@ fn check_project_hir_opts(
 		}
 	}
 
-	register_tests(cx, graph, mod_fns, test_fids, test_names, test_mods, mod_fixtures)
+	register_tests(
+		cx,
+		graph,
+		mod_fns,
+		test_fids,
+		test_names,
+		test_mods,
+		test_per,
+		mod_fixtures,
+		bench,
+	)
 	check_all_defaults(cx, graph, mod_structs, mod_const_types)
 
 	if include_tests and not test_fids.is_empty() {
@@ -857,6 +902,9 @@ fn check_project_hir_opts(
 		if run_plain != HIR_NONE {
 			cx.pending_funcs.append(run_plain)
 		}
+		if run_bench != HIR_NONE {
+			cx.pending_funcs.append(run_bench)
+		}
 
 		rf_base := run_fixture
 
@@ -865,8 +913,17 @@ fn check_project_hir_opts(
 				var fx = mod_fixtures[mi].clone()
 				inst := instantiate_func(cx, rf_base, [fx.fixture_ty])
 				fx.runner_fid = inst
-				mod_fixtures[mi] = fx
 				cx.pending_funcs.append(inst)
+
+				timed_base := run_bench_fixture
+
+				if bench and timed_base != null {
+					timed := instantiate_func(cx, timed_base, [fx.fixture_ty])
+					fx.bench_fid = timed
+					cx.pending_funcs.append(timed)
+				}
+
+				mod_fixtures[mi] = fx
 			}
 		}
 	}
@@ -943,6 +1000,7 @@ fn check_project_hir_opts(
 			}
 
 			cx.type_subst = cx.fn_substs[i].clone()
+			cx.bench_stmt = cx.bench_last.get(i) or 0
 			cx.locals.clear()
 			cx.narrowed.clear()
 			cx.local_names.clear()
@@ -1093,8 +1151,10 @@ fn check_project_hir_opts(
 			cx,
 			test_fids,
 			test_mods,
+			test_per,
 			run_files,
 			run_plain,
+			run_bench,
 			mod_fixtures,
 		)
 	}

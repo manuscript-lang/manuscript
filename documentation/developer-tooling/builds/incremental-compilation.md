@@ -5,7 +5,7 @@ weight = 4
 
 # Install layout and build tools
 
-`ms build`, `run`, `test`, `bench`, and `ms run --profile` recompile the whole program on each invocation. There is no incremental object cache between builds.
+`ms build`, `run`, `test`, and `bench` recompile the whole program on each invocation. There is no incremental object cache between builds.
 
 Release archives place `ms` in `bin/` and its supporting files under `lib/ms/`:
 
@@ -24,7 +24,7 @@ Environment overrides take precedence over the installed layout:
 Output and temporary files:
 
 - `ms build` writes the executable you name and an adjacent `.ms-build.json` metadata file.
-- `ms run`, `ms test`, and `ms bench` link in temporary directories; `ms run --profile` copies the executable into its output directory.
+- `ms run`, `ms test`, and `ms bench` link in temporary directories.
 - `ms add` and `ms install` cache fetched git packages so subsequent builds work offline.
 
 See [project configuration](project-configuration.md), [build levels](build-levels.md), and [build and share a program](../how-it-works.md).

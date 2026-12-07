@@ -147,6 +147,7 @@ test "specialise_unused_generics checks generic fn even when already instantiate
 
 	fid := add_method(cx, "show", TY_INT, TY_INT)
 	cx.fn_decl_nodes.append(decl)
+	cx.body_nodes.append(AST_NONE)
 	cx.body_mod_ids.append(0)
 	cx.fn_substs.append(Map[String, UInt32]())
 

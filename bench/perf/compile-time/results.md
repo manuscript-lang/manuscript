@@ -2,6 +2,39 @@
 
 Script: `ms run bench/perf/tools/compile_time_incremental.ms` (generated project: 1,001 files, 122,957 lines, about 12,000 functions; each scenario edits one file, builds, restores it). 4 cores, Linux, one run per cell, so treat differences under 0.5 s as noise.
 
+## 2026-12-06, Stage 4b-2a (`compiler/opt` in-place parallel pass, O(N) deferred inlining, fast opcode bailouts, zero-alloc operand walks)
+
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `b60647aa`, self-hosted `ms1` (Release binary). Measured on the 164k-line self-hosted compiler (`compiler/cli/ms.toml`, 325 total modules, 283 Release / 298 Debug CGUs) and the 100-file Release/Debug synthetic project:
+
+| Workload & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses |
+| --- | --- | --- | --- |
+| `compiler/cli/ms.toml` (164k lines, 325 modules) Release | Cold | 293.0 s (`load` 166 ms, `check` 936 ms, `own` 1,039 ms, `lower` 343 ms, **`opt` 2,010 ms**, `verify` 145 ms, **`codegen` 5,396 ms**, `object` 285.0 s, `link` 246 ms) | `mod 325/0`, `obj 0/283` |
+| `compiler/cli/ms.toml` Release | Warm `.mslink` | **0.48 s** (`load` 210 ms, `link-cache` 32 ms, `link` 236 ms) | `mod 325/0`, `link cache: hit (283 objs)` |
+| `compiler/cli/ms.toml` Release | 1-file body edit (`clean_command.ms`) | **16.3 s** (`load` 197 ms, `frontend` 2,146 ms, `lower` 341 ms, **`opt` 1,920 ms**, `codegen` 3,344 ms, `object` 10.64 s, `link` 240 ms) | `mod 324/1`, `obj 280/3` |
+| `compiler/cli/ms.toml` Debug | Cold | 14.7 s (`load` 437 ms, `check` 936 ms, `own` 1,027 ms, `lower` 350 ms, `opt` 50 ms, `codegen` 769 ms, `object` 11.18 s, `link` 298 ms) | `mod 0/325`, `obj 0/298` |
+| `compiler/cli/ms.toml` Debug | Warm `.mslink` | **0.50 s** (`load` 207 ms, `link-cache` 32 ms, `link` 261 ms) | `mod 325/0`, `link cache: hit (298 objs)` |
+| `compiler/cli/ms.toml` Debug | 1-file body edit (`clean_command.ms`) | **3.88 s** (`frontend` 2,240 ms, `codegen` 773 ms, `object` 564 ms, `link` 300 ms) | `mod 324/1`, `obj 296/2` |
+| 100-file project Release | Cold | 1.14 s (`load` 25 ms, `frontend` 46 ms, `lower` 3.3 ms, **`opt` 10.1 ms**, `codegen` 44 ms, `object` 969 ms, `link` 80 ms) | `mod 0/100`, `obj 0/79`; `MS_CACHE=verify` passed |
+| 100-file project Debug | Cold | 0.34 s (`load` 19 ms, `frontend` 38 ms, `codegen` 7.3 ms, `object` 219 ms, `link` 79 ms) | `mod 100/0`, `obj 0/109`; `MS_CACHE=verify` passed |
+
+Compared to the Stage 4a `compiler/cli/ms.toml` baseline on the same VM (`opt` 2,634 ms, `codegen` 6,328 ms) — even after upstream fixpoint range analysis landed in the meantime — `optimize_mir_in_place` (zero `MirModule` clones, batch 0 in place on the calling thread, early `prune_dead_funcs`), O(N) deferred inlining substitution with cached `live_insts`, fast opcode presence bailouts in `strjoin`/`strgrow`/`splitview`/`fuse`/`range`, single-pass `range` when `loop_caps` is empty, and zero-allocation `mark_inst_operands`/`count_inst_uses` cut `ms1` Release `opt` by **24–27%** (`2,634 ms -> 1,920–2,010 ms`, >11× faster than C `ms`'s `22.4 s` on the same compiler). Combined with Stage 4a/4b-1 caching, a 1-file body edit on the 164k-line compiler runs in **3.88 s Debug** and **16.3 s Release** (`280/283` `.o` hits, 18× faster than cold), and zero-edit warm `.mslink` builds complete in **0.48 s Release / 0.50 s Debug**.
+
+## 2026-12-06, Stage 4b-1 (MIR-keyed Release CGU cache + parallel LLVM IR emission in `ms1`)
+
+2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `bb4592c6`, self-hosted `ms1` (Release binary). Multi-file synthetic projects exercising interfaces (`MOP_IFACE_BOX`, `MOP_IFACE_IS`, `MOP_IFACE_CALL`) and `List.sort`:
+
+| Workload & mode | Scenario | Wall / phase breakdown (`MS_BUILD_TIMES=1`) | Cache hits / misses |
+| --- | --- | --- | --- |
+| 100-file project Release | Cold | 1.21 s (`load` 26 ms, `frontend` 46 ms, `codegen` 47 ms, `object` 1,022 ms, `link` 93 ms) | `mod 0/100`, `obj 0/79` |
+| 100-file project Release | Warm `.mslink` | **0.14 s** (`load` 19 ms, `link-cache` 23 ms, `link` 94 ms) | `mod 100/0`, `link cache: hit (79 objs)` |
+| 100-file project Release | 1-file body edit (`m50.ms`) | **0.19 s** (`load` 16 ms, `frontend` 43 ms, `codegen` 30 ms, `object` 27 ms, `link` 90 ms) | `mod 99/1`, `obj 78/1`; `MS_CACHE=verify` passed |
+| 100-file project Debug | 1-file body edit (`m50.ms`) | **0.15 s** (`load` 20 ms, `frontend` 42 ms, `codegen` 10 ms, `object` 13 ms, `link` 81 ms) | `mod 99/1`, `obj 108/1`; `MS_CACHE=verify` passed |
+| 300-file project Release | Cold | 5.08 s (`load` 94 ms, `frontend` 165 ms, `codegen` 142 ms, `object` 4,674 ms, `link` 96 ms) | `mod 0/300`, `obj 0/306` |
+| 300-file project Release | Warm `.mslink` | **0.18 s** (`load` 34 ms, `link-cache` 40 ms, `link` 101 ms) | `mod 300/0`, `link cache: hit (306 objs)` |
+| 300-file project Release | 1-file body edit (`m150.ms`) | **0.32 s** (`load` 38 ms, `frontend` 108 ms, `codegen` 74 ms, `object` 32 ms, `link` 100 ms) | `mod 299/1`, `obj 305/1`; `MS_CACHE=verify` passed |
+
+Probing `.ms-cache/obj/` with canonical MIR keys before emitting LLVM IR skips IR generation for every unchanged worker CGU and `__ms_common`, cutting 1-file Release body edits on a 300-file project to **0.32 s** (16.1× faster than cold, 305/306 `.o` hits, `MS_CACHE=verify` 100% byte-identical) while emitting cold misses in parallel across cores. Splitting `emit_inst` into five focused category helpers also dropped its stack-check frame estimate from 422 KiB to well under `MS_STACK_SLOT` (512 KiB) so worker `Promise` tasks run without stack overflow.
+
 ## 2026-12-06, Stage 4a (`ms1` pass speedups #8337/#8340/#8341 + `.mslink` program link manifest)
 
 2-core Intel Xeon 2.30 GHz Linux amd64 VM, base `8905ae82`, self-hosted `ms1` (Release binary). Warm `.mslink` numbers are medians of 5 runs:

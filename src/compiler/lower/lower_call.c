@@ -305,7 +305,10 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret)
                          .nparams = count,
                          .ret = ret,
                          .role = (uint8_t)(sig != NULL && sig->keeps ? MR_KEEPS_SLOT : MR_NONE),
-                         .c_abi = ms_check_is_user_module(fn->cx->program, symbol->module)};
+                         .c_abi = ms_check_is_user_module(fn->cx->program, symbol->module) ||
+                                  ms_span_is_text(ms_names_span(fn->cx->program->names,
+                                                                fn->cx->program->modules.ptr[symbol->module].id),
+                                                  "@std/c.ms")};
   return mir_extern_intern(fn->cx->module, &def);
 }
 
@@ -712,7 +715,11 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
   /* An interface operation takes its `var` arguments in slots too: the vtable's method changes them there. */
   const bool dispatched = call->callee.kind == MS_REF_OPERATION && fn_call_callee(expr)->kind == MS_E_MEMBER &&
                           mir_ty_data(fn->cx->module, fn_type(fn, fn_read_type(fn, fn_call_callee(expr)->u.member.left)))->kind == MK_IFACE;
-  if (!lower_args(fn, expr, call, args, source || dispatched ? slots : NULL, &nslots, receiver_var, !source, held)) {
+  const bool c_fn = call->callee.kind == MS_REF_FUNCTION && is_bodiless_function(fn, call) &&
+                    fn_is_c_function(fn, fn_symbol_at(fn->cx, call->callee.decl));
+  const uint32_t cwb_mark = fn->nc_writebacks;
+  if (!lower_args(fn, expr, call, args, (source && !c_fn) || dispatched ? slots : NULL, &nslots, receiver_var, !source, held)) {
+    fn->nc_writebacks = cwb_mark;
     return MIR_NONE;
   }
   const MirTy ret = fn_type(fn, ms_facts_type(fn->facts, expr->id));
@@ -731,10 +738,11 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
     return fn_native_call(fn, expr, call, args, ret);
   }
   if (call->callee.kind == MS_REF_FUNCTION && is_bodiless_function(fn, call)) {
-    return fn_builtin_call(fn, call, args, ret);
+    return fn_builtin_call(fn, expr, call, args, ret);
   }
   if (!source) {
-    return call_runtime(fn, expr, call, args, ret);
+    const MirValue answer = call_runtime(fn, expr, call, args, ret);
+    return fn_c_writebacks_finish(fn, cwb_mark) ? answer : MIR_NONE;
   }
   MsTy bound[16] = {0};
   const MsTy *type_args = call->type_args;

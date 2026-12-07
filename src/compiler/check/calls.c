@@ -369,8 +369,11 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
     const bool defer_before = body->defer_uninferred;
     const uint32_t uninferred = body->uninferred;
     body->defer_uninferred = open; /* a case only the other arguments or the result can type waits for them */
+    const MsExpr *c_ptr_before = body->c_ptr_arg;
+    body->c_ptr_arg = body_c_ptr_arg_root(body, target->ref, arg->value);
     arg_tys[index] = open || by_hint ? body_expr(body, arg->value, literal || bare ? MS_TY_NONE : wanted)
                          : body_expect(body, arg->value, wanted, ms_strbuild_span(&context));
+    body->c_ptr_arg = c_ptr_before;
     body->quiet = quiet_before;
     body->defer_uninferred = defer_before;
     waited[index] = body->uninferred != uninferred;
@@ -943,6 +946,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
     matched.bound = shown;
     body_report_arguments(body, &target, expr, &matched);
     result = finish_call(body, expr, &target, arg_tys, &matched, expected, diagnostics_before);
+    body_check_c_call(body, expr, target.ref, result, arg_tys, matched.count, matched.bound, target.vars.len);
     /* an argument that already disagreed with the expected result's type is the one error: the call has that type */
     if (target.constructor && expected != MS_TY_NONE && body->program->diagnostics.len > diagnostics_before &&
         result != MS_TY_NONE && ms_ty_is(&body->program->types, result, MS_BUILTIN_Result) &&

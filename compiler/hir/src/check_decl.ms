@@ -496,8 +496,9 @@ export fn check_ast_impl(ast Ast) HirModule {
 
 		if (
 			decl_i != AST_NONE
-			and not ast.type_params(decl_i).is_empty()
-			and cx.fn_substs[i].is_empty()
+			and ast.type_params(decl_i).any(
+				tp => not cx.fn_substs[i].contains(tp)
+			)
 		) {
 			i += 1
 			continue

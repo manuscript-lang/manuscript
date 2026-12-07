@@ -176,7 +176,12 @@ static void put_imm_declared(PrintCx *cx, const MirImm *imm) {
   case MI_TYPEMASK: {
     const MirTypeDef *def = &module->type_defs.ptr[imm->a];
     put_name(cx, def->name);
-    put_masked(cx, def->fields, def->nfields, imm->b);
+    for (uint32_t index = 0; index < def->nfields; index++) {
+      if (mir_type_mask_has(module, imm, index)) {
+        put(cx, ".");
+        put_name(cx, def->fields[index].name);
+      }
+    }
     return;
   }
   case MI_VTABLE:

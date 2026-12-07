@@ -1,9 +1,9 @@
 // ms: allow_effect ffi
 
 // The fault tables the runtime reads to name functions and source lines in a trace
-// (`ms_tables`, the runtime's `MsTables`, ABI 2: no inlined-callee scopes). The library
-// reports each function's code size and the source place of every range of its code;
-// the table's addresses are relocations against the functions.
+// (`ms_tables`, the runtime's `MsTables`, ABI 2 or ABI 3 when inline scopes exist). The
+// library reports each function's code size and the source place of every range of its
+// code; the table's addresses are relocations against the functions.
 import (
 	Bytes from "@std/bytes.ms",
 
@@ -22,10 +22,9 @@ import (
 	ms_cl_load,
 	ms_cl_new,
 	ms_cl_wait from "./cl_ffi.ms",
+	display_source_file from "@abi/source_path.ms",
 	MirCgu from "@mir/cgu.ms",
-	display_fn_name,
-	display_source_file,
-	is_trace_hidden_adapter from "@mir/display.ms",
+	display_fn_name, is_trace_hidden_adapter from "@mir/display.ms",
 	MirFunc, MirModule from "@mir/mir.ms",
 )
 

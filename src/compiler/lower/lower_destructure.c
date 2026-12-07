@@ -81,7 +81,10 @@ bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
     return fn_fail(fn, "a field pattern binds a record");
   }
   const MirTypeDef *def = &module->type_defs.ptr[data->id];
-  uint32_t taken = 0;
+  const uint32_t nwords = (def->nfields + 31u) / 32u;
+  uint32_t inline_word = 0;
+  uint32_t *words = nwords <= 1 ? &inline_word : MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, uint32_t, nwords);
+  bool any_taken = false;
   for (uint32_t at = 0; at < pattern->u.fields.len; at++) {
     const MsPatternField *field = &pattern->u.fields.ptr[at];
     const MsSpan wanted = ms_names_span(fn->cx->program->names, field->name);
@@ -107,7 +110,8 @@ bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
       if (drops) {
         part = fn_emit(fn, MOP_MoveOut, &part, 1, (MirImm){0}, def->fields[found].ty);
       }
-      taken |= found < 32 ? UINT32_C(1) << found : 0;
+      words[found / 32u] |= UINT32_C(1) << (found % 32u);
+      any_taken = true;
       if (owner != NULL && !fn_scope_var_moved(fn, *owner, found, checked_record)) {
         owner = NULL; /* only a `var` record keeps what is left to its scope's end; any other owner releases it here */
       }
@@ -117,11 +121,16 @@ bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool o
     }
   }
   /* A resource the pattern leaves out is taken from the record too, and closes at the statement. */
-  if (owned && checked_record != MS_TY_NONE) {
-    taken = fn_close_left_fields(fn, value, checked_record, taken, owner, 0, MIR_NONE, NULL);
+  if (owned && checked_record != MS_TY_NONE && nwords > 0) {
+    const uint32_t closed = fn_close_left_fields(fn, value, checked_record, words[0], owner, 0, MIR_NONE, NULL);
+    if (closed != words[0]) {
+      words[0] = closed;
+      any_taken = true;
+    }
   }
-  if (taken != 0 && owner == NULL) {
-    (void)mir_b_emit(&fn->b, MOP_TypeRelease, &value, 1, (MirImm){.tag = MI_TYPEMASK, .a = data->id, .b = taken}, MIR_NONE);
+  if (any_taken && owner == NULL) {
+    const MirImm mask = mir_type_mask_make(fn->cx->module, data->id, words, nwords);
+    (void)mir_b_emit(&fn->b, MOP_TypeRelease, &value, 1, mask, MIR_NONE);
   }
   return true;
 }

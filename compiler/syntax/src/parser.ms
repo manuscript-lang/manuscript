@@ -212,6 +212,14 @@ type Parser {
 	// Token index where the statement being parsed began; tells `if` statements from
 	// `if` expressions.
 	stmt_pos Int
+	// Set between a `bench` header and its body block: that block's last statement may
+	// stand as a bare value, which the driver keeps so the work that computed it stays
+	// in the program.
+	bench_next Bool = false
+	// Whether the block being parsed is a bench body.
+	bench_body Bool = false
+	// Whether the block parsed last was a `{ ... }` bodiless stub.
+	ellipsis_body Bool = false
 }
 
 fn Parser.peek() UInt8 {
@@ -244,6 +252,23 @@ fn Parser.cur_span() Span {
 
 	return Span(self.file, self.tokens.starts[self.pos], self.tokens.ends[self.pos])
 }
+
+// End offset of the last non-newline token consumed before `self.pos`, or `fallback`.
+fn Parser.prev_end(fallback UInt32) UInt32 {
+	var i = self.pos - 1
+	while i >= 0 and i < self.tokens.length() and self.tokens.kinds[i] == TK_NEWLINE {
+		i -= 1
+	}
+
+	if i >= 0 and i < self.tokens.length() {
+		end := self.tokens.ends[i]
+		if end >= fallback { return end }
+	}
+
+	return fallback
+}
+
+fn Parser.span_from(start UInt32) Span => Span(self.file, start, self.prev_end(start))
 
 fn Parser.tok_text(idx Int) String {
 	s := self.tokens.starts[idx].to_int()
@@ -300,7 +325,13 @@ fn var Parser.error(message String) Void {
 	if not self.enter_panic() { return }
 
 	self.ast.diags.append(
-		Diagnostic("parse", self.cur_span(), message.clone(), has_end: true)
+		Diagnostic(
+			"parse",
+			self.cur_span(),
+			message.clone(),
+			code: "MS1000",
+			has_end: true,
+		)
 	)
 }
 
@@ -308,14 +339,16 @@ fn var Parser.error_at(move sp Span, message String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
-	self.ast.diags.append(Diagnostic("parse", sp, message.clone(), has_end: true))
+	self.ast.diags.append(
+		Diagnostic("parse", sp, message.clone(), code: "MS1000", has_end: true)
+	)
 }
 
 fn var Parser.error_point(move sp Span, message String) Void {
 	if self.has_error() { return }
 	if not self.enter_panic() { return }
 
-	self.ast.diags.append(Diagnostic("parse", sp, message.clone()))
+	self.ast.diags.append(Diagnostic("parse", sp, message.clone(), code: "MS1000"))
 }
 
 fn var Parser.error_fix(move sp Span, message, rep String) Void {
@@ -327,6 +360,7 @@ fn var Parser.error_fix(move sp Span, message, rep String) Void {
 			"parse",
 			sp.clone(),
 			message.clone(),
+			code: "MS1000",
 			has_end: true,
 			has_fix: true,
 			fix_span: sp,
@@ -404,7 +438,7 @@ fn var Parser.expect(kind UInt8, _what String) Bool {
 // reported and the declaration goes on unnamed.
 fn var Parser.expect_name() UInt32 {
 	found_kind := self.peek()
-	if found_kind == TK_IDENT or found_kind == TK_FIXTURE {
+	if found_kind == TK_IDENT {
 		return self.intern_advance()
 	}
 
@@ -516,7 +550,6 @@ fn Parser.starts_root_at(i Int) Bool {
 		or k == TK_ENUM
 		or k == TK_INTERFACE
 		or k == TK_TEST
-		or k == TK_FIXTURE
 	) { return true }
 
 	if k == TK_FN {
@@ -636,12 +669,7 @@ fn var Parser.parse_type() UInt32 {
 		rhs := self.parse_type_atom()
 		ex := self.ast.push_extra(base)
 		_r := self.ast.push_extra(rhs)
-		base = self.ast.add_node(
-			NK_TYPE_REF,
-			0,
-			ex,
-			Span(self.file, start, self.cur_span().end),
-		)
+		base = self.ast.add_node(NK_TYPE_REF, 0, ex, self.span_from(start))
 		self.ast.union_types.append(base)
 	}
 
@@ -710,12 +738,7 @@ fn var Parser.parse_type_atom() UInt32 {
 		for pm in pmodes {
 			_m := self.ast.push_extra(pm)
 		}
-		node = self.ast.add_node(
-			NK_TYPE_FN,
-			ex,
-			ret,
-			Span(self.file, start, self.cur_span().end),
-		)
+		node = self.ast.add_node(NK_TYPE_FN, ex, ret, self.span_from(start))
 	} else if is_contextual_name(self.peek()) {
 		node = self.parse_named_type(start, flags)
 		if node == AST_NONE { return AST_NONE }
@@ -731,12 +754,7 @@ fn var Parser.parse_type_atom() UInt32 {
 
 			ex := self.ast.push_extra(2)
 			_a := self.ast.push_extra(node)
-			node = self.ast.add_node(
-				NK_TYPE_REF,
-				0,
-				ex,
-				Span(self.file, start, self.cur_span().end),
-			)
+			node = self.ast.add_node(NK_TYPE_REF, 0, ex, self.span_from(start))
 		} else {
 			self.pos += 1
 
@@ -759,12 +777,7 @@ fn var Parser.parse_type_atom() UInt32 {
 			ex := self.ast.push_extra(3)
 			_a := self.ast.push_extra(node)
 			_e := self.ast.push_extra(err_ty)
-			node = self.ast.add_node(
-				NK_TYPE_REF,
-				0,
-				ex,
-				Span(self.file, start, self.cur_span().end),
-			)
+			node = self.ast.add_node(NK_TYPE_REF, 0, ex, self.span_from(start))
 		}
 	}
 
@@ -807,12 +820,7 @@ fn var Parser.parse_named_type(start, flags UInt32) UInt32 {
 	for ta in targs {
 		_t := self.ast.push_extra(ta)
 	}
-	return self.ast.add_node(
-		NK_TYPE_REF,
-		name_id,
-		ex,
-		Span(self.file, start, self.cur_span().end),
-	)
+	return self.ast.add_node(NK_TYPE_REF, name_id, ex, self.span_from(start))
 }
 
 // Whether a type node is one bare name (`T`, `Int`), not a written type such as
@@ -997,7 +1005,7 @@ fn var Parser.parse_import() UInt32 {
 		NK_IMPORT_DECL,
 		ex,
 		group_paths.length().to_uint32() or 0,
-		Span(self.file, start, self.cur_span().end),
+		self.span_from(start),
 	)
 }
 
@@ -1422,6 +1430,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 	}
 	ret_id := self.ast.strings.intern(ret_name)
 	var body = AST_NONE
+	var is_bodiless = false
 
 	if not is_extern {
 		if self.peek() == TK_ARROW {
@@ -1479,7 +1488,9 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 				body = self.ast.add_node(NK_BLOCK, ex, 1, arrow_span)
 			}
 		} else {
+			self.ellipsis_body = false
 			body = self.parse_block()
+			is_bodiless = self.ellipsis_body
 		}
 	}
 
@@ -1489,6 +1500,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		+ (if recv_var { 4 } else { 0 })
 		+ (if recv_move { 8 } else { 0 })
 		+ (if recv_hold { 16 } else { 0 })
+		+ (if is_bodiless { 32 } else { 0 })
 	)
 	flags := flags_int.to_uint32() or 0
 	extra_idx := self.ast.push_extra(ret_id)
@@ -1519,12 +1531,7 @@ fn var Parser.parse_fn(exported, is_extern Bool) UInt32 {
 		_ps := self.ast.push_extra(pst)
 	}
 
-	decl_id := self.ast.add_node(
-		NK_FN_DECL,
-		name_id,
-		extra_idx,
-		Span(self.file, start, self.cur_span().end),
-	)
+	decl_id := self.ast.add_node(NK_FN_DECL, name_id, extra_idx, self.span_from(start))
 	self.ast.add_type_params(decl_id, fn_tparams)
 	self.ast.name_spans[decl_id] = name_sp
 
@@ -1562,7 +1569,7 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 			NK_EXTERN_TYPE,
 			name_id,
 			flags,
-			Span(self.file, start, self.cur_span().end),
+			self.span_from(start),
 		)
 		self.ast.add_type_params(extern_id, tparams)
 		return extern_id
@@ -1576,7 +1583,7 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 			NK_TYPE_ALIAS,
 			name_id,
 			rhs,
-			Span(self.file, start, self.cur_span().end),
+			self.span_from(start),
 		)
 		self.ast.add_type_params(alias_id, tparams)
 		if exported { self.ast.exported_aliases.append(alias_id) }
@@ -1686,12 +1693,7 @@ fn var Parser.parse_type_decl(exported, is_extern Bool) UInt32 {
 		_fo := self.ast.push_extra(fs)
 	}
 
-	decl_id := self.ast.add_node(
-		NK_TYPE_DECL,
-		name_id,
-		ex,
-		Span(self.file, start, self.cur_span().end),
-	)
+	decl_id := self.ast.add_node(NK_TYPE_DECL, name_id, ex, self.span_from(start))
 	self.ast.add_type_params(decl_id, tparams)
 	return decl_id
 }
@@ -1820,12 +1822,7 @@ fn var Parser.parse_enum_decl(exported Bool) UInt32 {
 		}
 	}
 
-	decl_id := self.ast.add_node(
-		NK_ENUM_DECL,
-		name_id,
-		ex,
-		Span(self.file, start, self.cur_span().end),
-	)
+	decl_id := self.ast.add_node(NK_ENUM_DECL, name_id, ex, self.span_from(start))
 	self.ast.add_type_params(decl_id, tparams)
 	return decl_id
 }
@@ -1898,76 +1895,63 @@ fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 		_mp := self.ast.push_extra(m)
 	}
 
-	decl_id := self.ast.add_node(
-		NK_INTERFACE_DECL,
-		name_id,
-		ex,
-		Span(self.file, start, self.cur_span().end),
-	)
+	decl_id := self.ast.add_node(NK_INTERFACE_DECL, name_id, ex, self.span_from(start))
 	self.ast.add_type_params(decl_id, tparams)
 	return decl_id
 }
 
+PER_MSG String := "'per' takes a positive whole number of operations, e.g. bench \"sums a list\" per 1000:"
+
 fn var Parser.parse_test_decl() UInt32 {
 	start := self.cur_span().start
-	self.pos += 1  // `test` or `bench` or `fixture`
+	bench := self.peek() == TK_IDENT
+	self.pos += 1  // `test` or `bench`
 
 	var name_id UInt32 = 0
 
 	if self.peek() == TK_STRING or is_contextual_name(self.peek()) {
 		name_id = self.intern_advance()
-	} else if self.peek() != TK_LBRACE and self.peek() != TK_LPAREN {
+	} else if self.peek() != TK_LBRACE {
 		_name := self.expect(TK_STRING, "text in double quotes")
 	}
 
-	// Optional `fixture` params `fixture name(x Int) Type { ... }`
-	if self.peek() == TK_LPAREN {
-		self.pos += 1
-		self.skip_newlines()
+	var per = 1
 
-		var pn = List[UInt32]()
-		var pt = List[UInt32]()
-		var ptn = List[UInt32]()
-		var pv = List[UInt32]()
-		var pd = List[UInt32]()
-		var pm = List[UInt32]()
-		var ps = List[UInt32]()
-
-		while self.peek() != TK_RPAREN and self.peek() != TK_EOF {
-			self.parse_param_group(pn, pt, ptn, pv, pd, pm, ps)
-			self.skip_newlines()
-
-			if self.peek() == TK_COMMA {
-				self.pos += 1
-				self.skip_newlines()
-			} else {
-				break
-			}
-		}
-
-		_rp := self.expect(TK_RPAREN, "`)`")
-		if self.peek() != TK_LBRACE {
-			_rt := self.parse_type_atom()
-		}
-	}
-
-	if self.peek() == TK_IDENT and self.peek_word() == "per" {
+	if bench and self.peek() == TK_IDENT and self.peek_word() == "per" {
 		self.pos += 1
 
-		prev_nb := self.no_brace
-		self.no_brace = true
+		count_span := self.cur_span()
 
-		_per := self.parse_expr(1)
-		self.no_brace = prev_nb
+		if self.peek() != TK_INT {
+			self.error_at(count_span, PER_MSG.clone())
+			return AST_NONE
+		}
+
+		given := parse_int_literal(self.tok_text(self.pos).replace("_", ""))
+		self.pos += 1
+
+		if given < 1 {
+			self.error_at(count_span, PER_MSG.clone())
+			return AST_NONE
+		}
+
+		per = given
 	}
+
+	self.bench_next = bench
 
 	body := self.parse_block()
-	return self.ast.add_node(
-		NK_TEST_DECL,
-		name_id,
-		body,
-		Span(self.file, start, self.cur_span().end),
-	)
+	self.bench_next = false
+
+	decl := self.ast.add_node(NK_TEST_DECL, name_id, body, self.span_from(start))
+
+	if bench {
+		per_at := self.ast.add_int(per)
+		self.ast.bench_decls.append(decl)
+		self.ast.bench_per.append(per_at)
+	}
+
+	return decl
 }
 
 fn var Parser.parse_const_decl(exported Bool) UInt32 {
@@ -2004,12 +1988,7 @@ fn var Parser.parse_const_decl(exported Bool) UInt32 {
 	ex := self.ast.push_extra(flags)
 	_t := self.ast.push_extra(ty_node)
 	_i := self.ast.push_extra(init)
-	return self.ast.add_node(
-		NK_CONST_DECL,
-		name_id,
-		ex,
-		Span(self.file, start, self.cur_span().end),
-	)
+	return self.ast.add_node(NK_CONST_DECL, name_id, ex, self.span_from(start))
 }
 
 // ---- Blocks & Statements ----
@@ -2030,6 +2009,16 @@ fn var Parser.parse_block_in(value Bool) UInt32 {
 
 fn var Parser.parse_block_body() UInt32 {
 	start := self.cur_span().start
+	outer_bench := self.bench_body
+	self.bench_body = self.bench_next
+	self.bench_next = false
+
+	node := self.parse_block_statements(start)
+	self.bench_body = outer_bench
+	return node
+}
+
+fn var Parser.parse_block_statements(start UInt32) UInt32 {
 	if not self.expect(TK_LBRACE, "`{`") { return AST_NONE }
 
 	prev_nb := self.no_brace
@@ -2088,6 +2077,8 @@ fn var Parser.parse_block_body() UInt32 {
 		self.error_at(rbrace_span, EMPTY_BLOCK_MSG)
 		return AST_NONE
 	}
+
+	self.ellipsis_body = is_stub
 
 	ex := self.ast.extra.length().to_uint32() or 0
 	for s in stmts {
@@ -2302,32 +2293,17 @@ fn var Parser.parse_stmt() UInt32 {
 		) {
 			expr = self.parse_expr(1)
 		}
-		return self.ast.add_node(
-			NK_RETURN,
-			expr,
-			0,
-			Span(self.file, start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_RETURN, expr, 0, self.span_from(start))
 	}
 
 	if k == TK_BREAK {
 		self.pos += 1
-		return self.ast.add_node(
-			NK_BREAK,
-			0,
-			0,
-			Span(self.file, start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_BREAK, 0, 0, self.span_from(start))
 	}
 
 	if k == TK_CONTINUE {
 		self.pos += 1
-		return self.ast.add_node(
-			NK_CONTINUE,
-			0,
-			0,
-			Span(self.file, start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_CONTINUE, 0, 0, self.span_from(start))
 	}
 
 	if k == TK_LBRACKET or k == TK_LBRACE {
@@ -2343,7 +2319,7 @@ fn var Parser.parse_stmt() UInt32 {
 				items,
 				init,
 				bind_tag,
-				Span(self.file, start, self.cur_span().end),
+				self.span_from(start),
 			)
 		}
 
@@ -2352,12 +2328,7 @@ fn var Parser.parse_stmt() UInt32 {
 
 	if k == TK_VOID {
 		self.pos += 1
-		return self.ast.add_node(
-			NK_VOID_STMT,
-			AST_NONE,
-			0,
-			Span(self.file, start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_VOID_STMT, AST_NONE, 0, self.span_from(start))
 	}
 
 	if k == TK_FN and self.peek_at(1) != TK_LPAREN {
@@ -2459,11 +2430,7 @@ fn var Parser.parse_stmt() UInt32 {
 							NK_VAR,
 							gname,
 							ginit,
-							Span(
-								self.file,
-								start,
-								self.cur_span().end,
-							),
+							self.span_from(start),
 						)
 					)
 				} else {
@@ -2480,7 +2447,7 @@ fn var Parser.parse_stmt() UInt32 {
 				NK_BLOCK,
 				ex,
 				grp.length().to_uint32() or 0,
-				Span(self.file, start, self.cur_span().end),
+				self.span_from(start),
 			)
 		}
 
@@ -2492,7 +2459,7 @@ fn var Parser.parse_stmt() UInt32 {
 				items,
 				init,
 				NK_VAR,
-				Span(self.file, start, self.cur_span().end),
+				self.span_from(start),
 			)
 		}
 
@@ -2528,20 +2495,10 @@ fn var Parser.parse_stmt() UInt32 {
 			ex := self.ast.push_extra(1)
 			_t := self.ast.push_extra(ty_node)
 			_i := self.ast.push_extra(init)
-			return self.ast.add_node(
-				NK_TYPED_BIND,
-				name_id,
-				ex,
-				Span(self.file, start, self.cur_span().end),
-			)
+			return self.ast.add_node(NK_TYPED_BIND, name_id, ex, self.span_from(start))
 		}
 
-		var_node := self.ast.add_node(
-			NK_VAR,
-			name_id,
-			init,
-			Span(self.file, start, self.cur_span().end),
-		)
+		var_node := self.ast.add_node(NK_VAR, name_id, init, self.span_from(start))
 		self.ast.name_spans[var_node] = name_sp
 		return var_node
 	}
@@ -2561,12 +2518,7 @@ fn var Parser.parse_stmt() UInt32 {
 		}
 
 		body := self.parse_block()
-		return self.ast.add_node(
-			NK_WHILE,
-			cond,
-			body,
-			Span(self.file, start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_WHILE, cond, body, self.span_from(start))
 	}
 
 	if k == TK_FOR {
@@ -2618,7 +2570,7 @@ fn var Parser.parse_stmt() UInt32 {
 			and body != AST_NONE
 			and self.ast.tag(body) == NK_BLOCK
 		) {
-			sp := Span(self.file, start, self.cur_span().end)
+			sp := self.span_from(start)
 			pat_span := Span(self.file, pat_start, pat_end)
 			var combined = self.emit_destruct_stmts(
 				name_id,
@@ -2645,12 +2597,7 @@ fn var Parser.parse_stmt() UInt32 {
 
 		ex := self.ast.push_extra(iter)
 		_b := self.ast.push_extra(body)
-		return self.ast.add_node(
-			NK_FOR,
-			name_id,
-			ex,
-			Span(self.file, start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_FOR, name_id, ex, self.span_from(start))
 	}
 
 	// Immutable binding: `x := e` or typed `x Type := e`
@@ -2664,12 +2611,7 @@ fn var Parser.parse_stmt() UInt32 {
 		self.pos += 1
 
 		init := self.parse_expr(1)
-		let_node := self.ast.add_node(
-			NK_LET,
-			name_id,
-			init,
-			Span(self.file, start, self.cur_span().end),
-		)
+		let_node := self.ast.add_node(NK_LET, name_id, init, self.span_from(start))
 		self.ast.let_head_spans[let_node] = Span(self.file, head.start, head_end)
 		return let_node
 	}
@@ -2696,12 +2638,7 @@ fn var Parser.parse_stmt() UInt32 {
 		ex := self.ast.push_extra(0)
 		_t := self.ast.push_extra(ty_node)
 		_i := self.ast.push_extra(init)
-		return self.ast.add_node(
-			NK_TYPED_BIND,
-			name_id,
-			ex,
-			Span(self.file, start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_TYPED_BIND, name_id, ex, self.span_from(start))
 	}
 
 	// Destructuring binding `(a, b) := expr` or `{a, b} := expr`
@@ -2739,12 +2676,7 @@ fn var Parser.parse_stmt() UInt32 {
 		_rc := self.expect(close_tok, if k == TK_LPAREN { "`)`" } else { "`}`" })
 		_ce := self.expect(TK_COLON_EQ, "`:=`")
 		init := self.parse_expr(1)
-		return self.ast.add_node(
-			NK_LET,
-			0,
-			init,
-			Span(self.file, start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_LET, 0, init, self.span_from(start))
 	}
 
 	// Expression or assignment (`target = rhs`, `target += rhs`, ...)
@@ -2759,12 +2691,24 @@ fn var Parser.parse_stmt() UInt32 {
 		rhs := self.parse_expr(1)
 		var value = rhs
 		target_tag := self.ast.tag(lhs)
+		bad_ident := (
+			target_tag == NK_IDENT
+			and (
+				self.ast.strings.get(self.ast.lhs(lhs)) == "self"
+				or self.ast.strings.get(self.ast.lhs(lhs)) == "fixture"
+			)
+		)
 
 		if (
 			lhs != AST_NONE
-			and target_tag != NK_IDENT
-			and target_tag != NK_MEMBER
-			and target_tag != NK_INDEX
+			and (
+				bad_ident
+				or (
+					target_tag != NK_IDENT
+					and target_tag != NK_MEMBER
+					and target_tag != NK_INDEX
+				)
+			)
 		) {
 			self.error_at(self.tok_span(start_tok), ASSIGN_TARGET_MSG)
 			return AST_NONE
@@ -2781,16 +2725,11 @@ fn var Parser.parse_stmt() UInt32 {
 				NK_ASSIGN,
 				self.ast.lhs(lhs),
 				value,
-				Span(self.file, start, self.cur_span().end),
+				self.span_from(start),
 			)
 		}
 
-		return self.ast.add_node(
-			NK_ASSIGN_TARGET,
-			lhs,
-			value,
-			Span(self.file, start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_ASSIGN_TARGET, lhs, value, self.span_from(start))
 	}
 
 	// The operand of `void` is the statement after the marker and may be any
@@ -2802,6 +2741,7 @@ fn var Parser.parse_stmt() UInt32 {
 		and not voided
 		and lhs != AST_NONE
 		and not self.is_statement_expr(lhs)
+		and not (self.bench_body and self.peek_non_nl() == TK_RBRACE)
 	) {
 		var msg = if self.peek() == TK_COMMA { COMMA_STATEMENT_MSG.clone() } else { STANDALONE_MSG.clone() }
 
@@ -2814,12 +2754,7 @@ fn var Parser.parse_stmt() UInt32 {
 		return AST_NONE
 	}
 
-	return self.ast.add_node(
-		NK_EXPR_STMT,
-		lhs,
-		0,
-		Span(self.file, start, self.cur_span().end),
-	)
+	return self.ast.add_node(NK_EXPR_STMT, lhs, 0, self.span_from(start))
 }
 
 // A call, a call followed by `?`, a match, or an `if` statement may stand alone.
@@ -3147,12 +3082,7 @@ fn var Parser.parse_pipe(left UInt32) UInt32 {
 
 	if is_contextual_name(self.peek()) {
 		name_id := self.intern_advance()
-		callee = self.ast.add_node(
-			NK_IDENT,
-			name_id,
-			0,
-			Span(self.file, step_start, self.cur_span().end),
-		)
+		callee = self.ast.add_node(NK_IDENT, name_id, 0, self.span_from(step_start))
 	} else {
 		self.error(pipe_step_error(self.peek(), self.peek_word()))
 		return AST_NONE
@@ -3166,7 +3096,7 @@ fn var Parser.parse_pipe(left UInt32) UInt32 {
 			NK_MEMBER,
 			callee,
 			member_id,
-			Span(self.file, step_start, self.cur_span().end),
+			self.span_from(step_start),
 		)
 	}
 
@@ -3192,11 +3122,7 @@ fn var Parser.parse_pipe(left UInt32) UInt32 {
 						NK_NAMED_ARG,
 						lbl_id,
 						val_expr,
-						Span(
-							self.file,
-							lbl_start,
-							self.cur_span().end,
-						),
+						self.span_from(lbl_start),
 					)
 				)
 			} else {
@@ -3224,7 +3150,7 @@ fn var Parser.parse_pipe(left UInt32) UInt32 {
 		_a := self.ast.push_extra(arg)
 	}
 
-	span := Span(self.file, step_start, self.cur_span().end)
+	span := self.span_from(step_start)
 	var step = if self.ast.tag(callee) == NK_IDENT {
 		self.ast.add_node(NK_CALL, self.ast.lhs(callee), ex, span)
 	} else {
@@ -3409,7 +3335,7 @@ fn var Parser.parse_call_postfix(callee UInt32) UInt32 {
 					NK_NAMED_ARG,
 					lbl_id,
 					val_expr,
-					Span(self.file, lbl_start, self.cur_span().end),
+					self.span_from(lbl_start),
 				)
 			)
 		} else {
@@ -3435,7 +3361,7 @@ fn var Parser.parse_call_postfix(callee UInt32) UInt32 {
 		_a := self.ast.push_extra(arg)
 	}
 
-	span := Span(self.file, start, self.cur_span().end)
+	span := self.span_from(start)
 
 	// Preserve NK_CALL for simple identifier callees (used by compiler/hir Stage 1a).
 	if self.ast.tag(callee) == NK_IDENT {
@@ -3473,12 +3399,7 @@ fn var Parser.parse_bracket_postfix(target UInt32) UInt32 {
 		for ta in targs {
 			_t := self.ast.push_extra(ta)
 		}
-		return self.ast.add_node(
-			NK_TYPE_APPLY,
-			target,
-			ex,
-			Span(self.file, start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_TYPE_APPLY, target, ex, self.span_from(start))
 	}
 
 	self.pos += 1  // `[`
@@ -3493,12 +3414,7 @@ fn var Parser.parse_bracket_postfix(target UInt32) UInt32 {
 	}
 
 	_rb := self.expect(TK_RBRACKET, "`]`")
-	return self.ast.add_node(
-		NK_INDEX,
-		target,
-		idx,
-		Span(self.file, start, self.cur_span().end),
-	)
+	return self.ast.add_node(NK_INDEX, target, idx, self.span_from(start))
 }
 
 fn Parser.looks_like_type_args(after_member Bool) Bool {
@@ -3733,12 +3649,7 @@ fn var Parser.parse_primary() UInt32 {
 		_ht := self.ast.push_extra(0)
 		_pf := self.ast.push_extra(0)
 		_ps := self.ast.push_extra(pstart)
-		return self.ast.add_node(
-			NK_LAMBDA,
-			ex,
-			body,
-			Span(self.file, span.start, self.cur_span().end),
-		)
+		return self.ast.add_node(NK_LAMBDA, ex, body, self.span_from(span.start))
 	}
 
 	if (
@@ -3857,7 +3768,7 @@ fn var Parser.parse_short_lambda() UInt32 {
 					tmp_id,
 					items,
 					NK_LET,
-					Span(self.file, pstart, self.cur_span().end),
+					self.span_from(pstart),
 				)
 			)
 		} else if is_contextual_name(self.peek()) or self.peek() == TK_UNDERSCORE {
@@ -3935,12 +3846,7 @@ fn var Parser.parse_short_lambda() UInt32 {
 	for ps in pstarts {
 		_pp := self.ast.push_extra(ps)
 	}
-	return self.ast.add_node(
-		NK_LAMBDA,
-		ex,
-		body,
-		Span(self.file, start, self.cur_span().end),
-	)
+	return self.ast.add_node(NK_LAMBDA, ex, body, self.span_from(start))
 }
 
 fn var Parser.finish_lambda_body(body, start UInt32) UInt32 {
@@ -3959,7 +3865,7 @@ fn var Parser.finish_lambda_body(body, start UInt32) UInt32 {
 	self.pos += 1
 
 	rhs := self.parse_expr(1)
-	sp := Span(self.file, start, self.cur_span().end)
+	sp := self.span_from(start)
 	if op == TK_COLON_EQ and self.ast.tag(body) == NK_IDENT {
 		return self.ast.add_node(NK_LET, self.ast.lhs(body), rhs, sp)
 	}
@@ -4186,12 +4092,7 @@ fn var Parser.parse_fn_lambda() UInt32 {
 			_pd := self.ast.push_extra(d)
 		}
 	}
-	return self.ast.add_node(
-		NK_LAMBDA,
-		ex,
-		body,
-		Span(self.file, start, self.cur_span().end),
-	)
+	return self.ast.add_node(NK_LAMBDA, ex, body, self.span_from(start))
 }
 
 fn var Parser.parse_list_lit() UInt32 {
@@ -4230,7 +4131,7 @@ fn var Parser.parse_list_lit() UInt32 {
 		NK_LIST_LIT,
 		ex,
 		elems.length().to_uint32() or 0,
-		Span(self.file, start, self.cur_span().end),
+		self.span_from(start),
 	)
 }
 
@@ -4269,7 +4170,7 @@ fn var Parser.parse_map_lit() UInt32 {
 		NK_MAP_LIT,
 		ex,
 		(pairs.length() / 2).to_uint32() or 0,
-		Span(self.file, start, self.cur_span().end),
+		self.span_from(start),
 	)
 }
 
@@ -4398,12 +4299,7 @@ fn var Parser.parse_match() UInt32 {
 	for a in arms {
 		_p := self.ast.push_extra(a)
 	}
-	return self.ast.add_node(
-		NK_MATCH,
-		scrut,
-		ex,
-		Span(self.file, start, self.cur_span().end),
-	)
+	return self.ast.add_node(NK_MATCH, scrut, ex, self.span_from(start))
 }
 
 fn var Parser.parse_pattern() UInt32 {
@@ -4542,12 +4438,7 @@ fn var Parser.parse_if(value Bool) UInt32 {
 		name_id := if is_contextual_name(self.peek()) { self.intern_advance() } else { 0 }
 		_eq := self.expect(TK_EQ, "`=`")
 		val := self.parse_expr(1)
-		cond = self.ast.add_node(
-			NK_VAR,
-			name_id,
-			val,
-			Span(self.file, bstart, self.cur_span().end),
-		)
+		cond = self.ast.add_node(NK_VAR, name_id, val, self.span_from(bstart))
 		self.ast.name_spans[cond] = name_sp
 	} else if (
 		(self.peek() == TK_IDENT or self.peek() == TK_UNDERSCORE)
@@ -4559,12 +4450,7 @@ fn var Parser.parse_if(value Bool) UInt32 {
 		self.pos += 1  // `:=`
 
 		val := self.parse_expr(1)
-		cond = self.ast.add_node(
-			NK_LET,
-			name_id,
-			val,
-			Span(self.file, bstart, self.cur_span().end),
-		)
+		cond = self.ast.add_node(NK_LET, name_id, val, self.span_from(bstart))
 	} else {
 		cond = self.parse_expr(1)
 	}
@@ -4586,12 +4472,7 @@ fn var Parser.parse_if(value Bool) UInt32 {
 
 	ex := self.ast.push_extra(then_node)
 	_e := self.ast.push_extra(else_node)
-	return self.ast.add_node(
-		NK_IF,
-		cond,
-		ex,
-		Span(self.file, start, self.cur_span().end),
-	)
+	return self.ast.add_node(NK_IF, cond, ex, self.span_from(start))
 }
 
 fn Parser.looks_like_const_decl() Bool {
@@ -4786,11 +4667,7 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 		}
 
 		k := parser.peek()
-		is_test := (
-			k == TK_TEST
-			or k == TK_FIXTURE
-			or (k == TK_IDENT and parser.peek_word() == "bench")
-		)
+		is_test := (k == TK_TEST or (k == TK_IDENT and parser.peek_word() == "bench"))
 		decl_count := parser.ast.decls.length()
 
 		if k == TK_IMPORT {
@@ -4813,11 +4690,7 @@ export fn parse_chunk(file UInt32, source String, base_offset, base_line Int) As
 		} else if k == TK_INTERFACE {
 			d := parser.parse_interface_decl(exported)
 			if d != AST_NONE { parser.ast.decls.append(d) }
-		} else if (
-			k == TK_TEST
-			or k == TK_FIXTURE
-			or (k == TK_IDENT and parser.peek_word() == "bench")
-		) {
+		} else if (k == TK_TEST or (k == TK_IDENT and parser.peek_word() == "bench")) {
 			d := parser.parse_test_decl()
 			if d != AST_NONE {
 				parser.ast.decls.append(d)

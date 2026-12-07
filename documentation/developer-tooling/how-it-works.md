@@ -29,7 +29,7 @@ Arguments: 2
 
 `check` catches type errors, unformatted source and lint findings without running the application (`--only types` runs just the type check). `run` builds and starts it; arguments after `--` go to your program. `Debug` keeps the edit/run cycle quick.
 
-To rebuild after each saved change, use `ms run ms.toml --watch -- first second`. To see diagnostics while you type, [set up your editor](implementation.md).
+To see diagnostics while you type, [set up your editor](implementation.md).
 
 ## Build the executable
 
@@ -47,13 +47,12 @@ On Windows, name the output `my-app.exe` and run `.\my-app.exe first second`. `m
 
 Share the executable only with the platform you built it on. On Linux, the default target uses glibc 2.28 or newer. Use `ms build ms.toml --static -o my-app` for a self-contained musl executable. Files your program opens by path remain external: distribute them with the program, or [embed assets](builds/project-configuration.md#embedded-files) in the executable.
 
-The adjacent `my-app.ms-build.json` holds the compiler version, build level and backend (`llvm`); it is not needed to run the executable. Keep the source and debug artifacts if you want to [investigate a profile or debug source lines](debugging/debugger-integration.md).
+The adjacent `my-app.ms-build.json` holds the compiler version, build level and backend (`llvm`); it is not needed to run the executable. Keep the source and debug artifacts if you want to [investigate a debug source lines](debugging/debugger-integration.md).
 
 ## Check a change before sharing it {#one-binary}
 
 ```sh
 ms check --test ms.toml
-ms map ms.toml --format html -o code-map.html
 ```
 
 For the generated project, `ms check --test` reports:
@@ -65,7 +64,7 @@ lint   passed
 test   passed
 ```
 
-`check --test` checks types, formatting, lint and tests. Fix any failed step before you build the version you intend to share. It never rewrites files. The second command succeeds silently and writes an offline HTML map: open `code-map.html` to follow source, checked types and calls during review. See [the code-map workflow](implementation.md#interactive-code-map) for change overlays.
+`check --test` checks types, formatting, lint and tests. Fix any failed step before you build the version you intend to share. It never rewrites files.
 
 The same compiler includes the standard library, formatter, linter, language server and analysis tools. Source-only commands such as `check`, `fmt` and `map` need no native linker. For a repeatable team setup, use the same `ms` version and keep `ms.toml` with your source.
 
@@ -84,6 +83,6 @@ See [install layout and build tools](builds/incremental-compilation.md). Compili
 
 ## Rebuild after changes {#runtime-cache}
 
-`ms build`, `run`, `test`, `bench`, and `ms run --profile` compile the whole program fresh on each run using the installed tools and static runtime archives beside `ms`. See [install layout and build tools](builds/incremental-compilation.md) for layout details and package cache locations.
+`ms build`, `run`, `test`, and `bench` compile the whole program fresh on each run using the installed tools and static runtime archives beside `ms`. See [install layout and build tools](builds/incremental-compilation.md) for layout details and package cache locations.
 
 For the compiler's internal stages, see the contributor [compilation pipeline](https://github.com/manuscript-lang/manuscript/blob/main/documentation/contributing/compiler/frontend/pipeline.md).

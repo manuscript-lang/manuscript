@@ -215,6 +215,9 @@ export MOP_C_STORE UInt8 := 159  // a=address_val (Int), b=val_id (ty=MIR_TY_VOI
 export MOP_IFACE_IS UInt8 := 160  // a=iface_val, b=concrete_ty (ty=MIR_TY_BOOL): test whether boxed vtable matches concrete_ty
 export MOP_IFACE_UNBOX UInt8 := 161  // a=iface_val, b=0 (ty=concrete_ty): load concrete_ty value from iface data_ptr
 export MOP_IFACE_TO_STRING UInt8 := 162  // a=iface_val, b=iface_struct_id (ty=MIR_TY_STRING): dynamic to_string via vtable slot nm+3
+export MOP_C_SLOT UInt8 := 163  // a=bytes, b=0 (ty=MIR_TY_INT): zeroed C stack buffer address
+export MOP_C_DATA_PTR UInt8 := 164  // a=list_or_bytes_val, b=is_ptr (0=value, 1=local ptr) (ty=MIR_TY_INT): data ptr or sentinel 16
+export MOP_PTR_LOAD UInt8 := 165  // a=ptr_val, b=0 (ty=T): loads a Manuscript value from a local/field/element pointer
 
 export type MirStruct {
 	name String
@@ -299,6 +302,9 @@ export type MirFunc {
 	// (`MirStruct.c_struct`) passes by value as C passes it (`c_call.ms`).
 	c_abi Bool = false
 	param_is_var List[Bool] = []
+	// Whether parameter 0 (`self`) is taken by `move`: an interface vtable thunk
+	// calling this method frees the heap box after the call consumes the payload.
+	recv_move Bool = false
 	// The values of each constant list a MOP_LIST_CONST_VIEW names.
 	list_consts List[List[Int]] = []
 	// The function this one only calls, with its own parameters, and returns what it

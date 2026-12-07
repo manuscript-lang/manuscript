@@ -86,18 +86,6 @@ export type EachDocument {
 	results List[EachResult]
 }
 
-// One code of `ms help --json <code>`.
-export type ExplainEntry {
-	code, family, repair String
-	severity String?
-}
-
-// The document of `ms help --json <code>...`.
-export type ExplainDocument {
-	format Int
-	codes List[ExplainEntry]
-}
-
 // One library match of `ms search --json`.
 export type SearchMatch {
 	name, kind, definition, origin String
@@ -132,6 +120,30 @@ export type TestDocument {
 	format Int
 	source_root String
 	tests List[TestEntry]
+	summary TestSummary
+	completed Bool
+	exit_code Int
+	stdout String
+	diagnostics List[JsonDiag]
+	reason String?
+	listed Bool?
+	repeat Int?
+}
+
+// One bench of `ms bench --json`; `stats` holds nanoseconds per operation and the
+// runtime's work per operation.
+export type BenchEntry {
+	index, duration_ns Int
+	name, status String
+	failure String?
+	stats JsonValue?
+}
+
+// The document of `ms bench --json`.
+export type BenchDocument {
+	format Int
+	source_root String
+	benches List[BenchEntry]
 	summary TestSummary
 	completed Bool
 	exit_code Int
