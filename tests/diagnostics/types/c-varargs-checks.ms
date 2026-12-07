@@ -2,11 +2,11 @@
 // conform: phase=check
 // ms: allow_effect ffi
 
-import CChar, CInt, ConstPtr from "@std/c.ms"
+import CInt, ConstPtr from "@std/c.ms"
 
-extern fn c_printf(fmt ConstPtr[CChar], ...) CInt from "printf"
+extern fn c_printf(fmt ConstPtr[UInt8], ...) CInt from "printf"
 
-fn narrow(fmt ConstPtr[CChar]) Void {
+fn narrow(fmt ConstPtr[UInt8]) Void {
 	small Int16 := 3
 	flag Bool := true
 	single Float32 := 1.5
