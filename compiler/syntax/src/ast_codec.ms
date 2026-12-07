@@ -11,7 +11,7 @@ import (
 	DiagNote, Diagnostic, Span, span_none, string_table_new from "./span.ms",
 )
 
-export AST_CODEC_VERSION UInt32 := 1
+export AST_CODEC_VERSION UInt32 := 2
 AST_TRAILER_LEN Int := 8
 
 fn put_vu32(var b BytesBuilder, val UInt32) Void {
@@ -144,6 +144,8 @@ export fn encode_ast(ast Ast) Bytes {
 
 	put_span_map(b, ast.name_spans)
 	put_span_map(b, ast.let_head_spans)
+	put_u32_list(b, ast.bench_decls)
+	put_u32_list(b, ast.bench_per)
 	put_u32_list(b, ast.tparam_decls)
 	put_u32_list(b, ast.tparam_starts)
 	put_u32_list(b, ast.tparam_counts)
@@ -498,6 +500,8 @@ export fn decode_ast(raw Bytes, file_id UInt32) Ast? {
 
 	name_spans := get_span_map(data, r, file_id)
 	let_head_spans := get_span_map(data, r, file_id)
+	bench_decls := get_u32_list(data, r)
+	bench_per := get_u32_list(data, r)
 	tparam_decls := get_u32_list(data, r)
 	tparam_starts := get_u32_list(data, r)
 	tparam_counts := get_u32_list(data, r)
@@ -531,7 +535,8 @@ export fn decode_ast(raw Bytes, file_id UInt32) Ast? {
 
 	// Validate structural parallel-list invariants and top-level decl bounds.
 	if (
-		tparam_decls.length() != tparam_starts.length()
+		bench_decls.length() != bench_per.length()
+		or tparam_decls.length() != tparam_starts.length()
 		or tparam_decls.length() != tparam_counts.length()
 		or tparam_names.length() != tparam_bound_counts.length()
 		or tparam_names.length() != tparam_defaults.length()
@@ -558,6 +563,8 @@ export fn decode_ast(raw Bytes, file_id UInt32) Ast? {
 		diags: diags,
 		name_spans: name_spans,
 		let_head_spans: let_head_spans,
+		bench_decls: bench_decls,
+		bench_per: bench_per,
 		tparam_decls: tparam_decls,
 		tparam_starts: tparam_starts,
 		tparam_counts: tparam_counts,

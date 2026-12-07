@@ -88,6 +88,10 @@ export type Ast {
 	name_spans Map[UInt32, Span] = Map[UInt32, Span]()
 	// `name :=` of an immutable binding, the text a fix rewrites to `var name =`.
 	let_head_spans Map[UInt32, Span] = Map[UInt32, Span]()
+	// The `bench` blocks among the declarations, and for each the `ints` index of its
+	// `per` count (operations per iteration).
+	bench_decls List[UInt32] = []
+	bench_per List[UInt32] = []
 	tparam_decls List[UInt32] = []
 	tparam_starts List[UInt32] = []
 	tparam_counts List[UInt32] = []

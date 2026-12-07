@@ -212,6 +212,12 @@ type Parser {
 	// Token index where the statement being parsed began; tells `if` statements from
 	// `if` expressions.
 	stmt_pos Int
+	// Set between a `bench` header and its body block: that block's last statement may
+	// stand as a bare value, which the driver keeps so the work that computed it stays
+	// in the program.
+	bench_next Bool = false
+	// Whether the block being parsed is a bench body.
+	bench_body Bool = false
 }
 
 fn Parser.peek() UInt8 {
@@ -1908,8 +1914,11 @@ fn var Parser.parse_interface_decl(exported Bool) UInt32 {
 	return decl_id
 }
 
+PER_MSG String := "'per' takes a positive whole number of operations, e.g. bench \"sums a list\" per 1000:"
+
 fn var Parser.parse_test_decl() UInt32 {
 	start := self.cur_span().start
+	bench := self.peek() == TK_IDENT
 	self.pos += 1  // `test` or `bench` or `fixture`
 
 	var name_id UInt32 = 0
@@ -1951,23 +1960,48 @@ fn var Parser.parse_test_decl() UInt32 {
 		}
 	}
 
-	if self.peek() == TK_IDENT and self.peek_word() == "per" {
+	var per = 1
+
+	if bench and self.peek() == TK_IDENT and self.peek_word() == "per" {
 		self.pos += 1
 
-		prev_nb := self.no_brace
-		self.no_brace = true
+		count_span := self.cur_span()
 
-		_per := self.parse_expr(1)
-		self.no_brace = prev_nb
+		if self.peek() != TK_INT {
+			self.error_at(count_span, PER_MSG.clone())
+			return AST_NONE
+		}
+
+		given := parse_int_literal(self.tok_text(self.pos).replace("_", ""))
+		self.pos += 1
+
+		if given < 1 {
+			self.error_at(count_span, PER_MSG.clone())
+			return AST_NONE
+		}
+
+		per = given
 	}
 
+	self.bench_next = bench
+
 	body := self.parse_block()
-	return self.ast.add_node(
+	self.bench_next = false
+
+	decl := self.ast.add_node(
 		NK_TEST_DECL,
 		name_id,
 		body,
 		Span(self.file, start, self.cur_span().end),
 	)
+
+	if bench {
+		per_at := self.ast.add_int(per)
+		self.ast.bench_decls.append(decl)
+		self.ast.bench_per.append(per_at)
+	}
+
+	return decl
 }
 
 fn var Parser.parse_const_decl(exported Bool) UInt32 {
@@ -2030,6 +2064,16 @@ fn var Parser.parse_block_in(value Bool) UInt32 {
 
 fn var Parser.parse_block_body() UInt32 {
 	start := self.cur_span().start
+	outer_bench := self.bench_body
+	self.bench_body = self.bench_next
+	self.bench_next = false
+
+	node := self.parse_block_statements(start)
+	self.bench_body = outer_bench
+	return node
+}
+
+fn var Parser.parse_block_statements(start UInt32) UInt32 {
 	if not self.expect(TK_LBRACE, "`{`") { return AST_NONE }
 
 	prev_nb := self.no_brace
@@ -2802,6 +2846,7 @@ fn var Parser.parse_stmt() UInt32 {
 		and not voided
 		and lhs != AST_NONE
 		and not self.is_statement_expr(lhs)
+		and not (self.bench_body and self.peek_non_nl() == TK_RBRACE)
 	) {
 		var msg = if self.peek() == TK_COMMA { COMMA_STATEMENT_MSG.clone() } else { STANDALONE_MSG.clone() }
 

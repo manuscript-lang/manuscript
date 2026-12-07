@@ -679,10 +679,12 @@ fn load_project_opts(
 	stdlib_root := find_stdlib_root(dirname(canon)) or ""
 
 	// The test entry calls the runtime's test runner, so a test build loads it with the
-	// project.
+	// project, and a `bench` block is timed by the bench driver.
 	if include_tests and not stdlib_root.is_empty() {
-		runner := resolve_stdlib_import(stdlib_root, "@std/internal/test_runner.ms")
-		if runner != null { seeds.append(runner) }
+		for spec in ["@std/internal/test_runner.ms", "@std/test/bench.ms"] {
+			driver := resolve_stdlib_import(stdlib_root, spec)
+			if driver != null { seeds.append(driver) }
+		}
 	}
 
 	// The prelude's methods on built-in types (`String.capitalize`, `List.to_set`) are

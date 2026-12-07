@@ -83,12 +83,33 @@ fn TestReport.json(file String, repeat, exit_code Int) String {
 
 // The indices of the tests the options select, in order.
 export fn select_tests(names List[String], options TestOptions) List[Int]! {
+	return select_names(
+		names,
+		options.test,
+		options.filter,
+		options.match,
+		options.exclude,
+		"test",
+	)
+}
+
+// The indices of the names that pass the selection: `only` lists exact names, `filter`
+// is a substring, and `pattern` and `exclude` are regular expressions. `noun` words the
+// error for an exact name that does not exist.
+export fn select_names(
+	names,
+	only List[String],
+	filter,
+	pattern,
+	exclude,
+	noun String,
+) List[Int]! {
 	var out = List[Int]()
-	for wanted in options.test {
+	for wanted in only {
 		if not names.contains(wanted) {
 			return error(
 				Error(
-					f"unknown test \"{wanted}\"; use --list to find full module::name identities",
+					f"unknown {noun} \"{wanted}\"; use --list to find full module::name identities",
 					kind: "EINVAL",
 				)
 			)
@@ -97,16 +118,16 @@ export fn select_tests(names List[String], options TestOptions) List[Int]! {
 
 	for k in 0..names.length() {
 		name := names[k].clone()
-		if not options.filter.is_empty() and not name.contains(
-			options.filter
+		if not filter.is_empty() and not name.contains(
+			filter
 		) { continue }
-		if not options.test.is_empty() and not options.test.contains(
+		if not only.is_empty() and not only.contains(
 			name
 		) { continue }
-		if not options.match.is_empty() and not compile(options.match)?.matches(
+		if not pattern.is_empty() and not compile(pattern)?.matches(
 			name
 		) { continue }
-		if not options.exclude.is_empty() and compile(options.exclude)?.matches(
+		if not exclude.is_empty() and compile(exclude)?.matches(
 			name
 		) { continue }
 
