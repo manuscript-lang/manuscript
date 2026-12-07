@@ -4,7 +4,7 @@
 // carried the same state by hand.
 import (
 	param_span from "./facts.ms",
-	type_looks from "@flow/copies.ms",
+	type_copies, type_looks from "@flow/copies.ms",
 	Facts, NO_USE, back_step, live_out, overlap_use from "@flow/facts.ms",
 	ENV_SELF,
 	FE_BIND,
@@ -391,8 +391,15 @@ fn view_source_local(
 		return unwrap_local(hir, hir.lhs(cur))
 	}
 	if (
-		(is_mut and via_or and (tag == HK_MAP_GET or tag == HK_LIST_GET_OPT))
-		or (not is_mut and tag == HK_MAP_GET)
+		not type_copies(hir, hir.ty(node))
+		and (
+			(
+				is_mut
+				and via_or
+				and (tag == HK_MAP_GET or tag == HK_LIST_GET_OPT)
+			)
+			or (not is_mut and tag == HK_MAP_GET)
+		)
 	) {
 		return unwrap_local(hir, hir.lhs(cur))
 	}
