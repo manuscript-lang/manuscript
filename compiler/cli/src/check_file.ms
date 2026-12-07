@@ -10,6 +10,7 @@ import (
 	Instant, monotonic from "@std/time.ms",
 
 	resolve_cache_root from "./clean_command.ms",
+	display_of from "./fmt_command.ms",
 	JsonDiag, diagnostics_document from "./report_json.ms",
 	MS_VERSION from "./version.ms",
 	compiler_id from "@cache/binary_id.ms",
@@ -1137,10 +1138,40 @@ export fn check_file_report_std(
 	all_std Bool,
 ) CheckReport => render_input(check_input(file, all_std), json_mode, with_text)
 
+// As `check_file_report_std`, with the paths in the text shown relative to `shown_from`
+// (when it is not empty) the way a collection of inputs shows them.
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.read
+// ms: allow_effect std.fs.delete
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
+// ms: allow_effect std.system.read
+export fn check_file_report_shown(
+	file String,
+	json_mode,
+	with_text,
+	all_std Bool,
+	shown_from String,
+) CheckReport {
+	return render_input(check_input(file, all_std), json_mode, with_text, shown_from)
+}
+
+// `path` relative to `from` when `from` is given (the way a collection shows paths).
+fn shown_path(path, from String) String {
+	return if from.is_empty() { path.clone() } else { display_of(path, from) }
+}
+
 // The report of a check: its diagnostics as text, or as the format-1 JSON document.
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
-export fn render_input(input CheckedInput, json_mode, with_text Bool) CheckReport {
+export fn render_input(
+	input CheckedInput,
+	json_mode,
+	with_text Bool,
+	shown_from String = "",
+) CheckReport {
 	file := input.file.clone()
 	failure := input.failure
 	if failure != null {
@@ -1189,9 +1220,10 @@ export fn render_input(input CheckedInput, json_mode, with_text Bool) CheckRepor
 		} else {
 			""
 		}
-		compact.append(f"{fpath}:{start_lc.line}:{start_lc.column}: {d.message}")
+		shown := shown_path(fpath, shown_from)
+		compact.append(f"{shown}:{start_lc.line}:{start_lc.column}: {d.message}")
 		text_lines.append(
-			f"{fpath}:{start_lc.line}:{start_lc.column}: {norm_phase}: {d.message}{snip}"
+			f"{shown}:{start_lc.line}:{start_lc.column}: {norm_phase}: {d.message}{snip}"
 		)
 
 		var entry = JsonDiag(
@@ -1232,11 +1264,12 @@ export fn render_input(input CheckedInput, json_mode, with_text Bool) CheckRepor
 
 	ok_check := all_diags.is_empty()
 	mod_noun := if input.user_ids.length() == 1 { "module" } else { "modules" }
+	shown_file := shown_path(file, shown_from)
 	stdout_txt := if ok_check {
 		if file.ends_with("ms.toml") {
-			f"Checked {file} ({input.user_ids.length()} {mod_noun})\n"
+			f"Checked {shown_file} ({input.user_ids.length()} {mod_noun})\n"
 		} else {
-			f"Checked {file}\n"
+			f"Checked {shown_file}\n"
 		}
 	} else {
 		""
