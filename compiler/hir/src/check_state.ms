@@ -217,6 +217,9 @@ export type Checker {
 	// Inside the expression of an f-text interpolation, whose nodes number within their
 	// own tree, so they cannot be recorded by the module tree's node ids.
 	in_interpolation Bool = false
+	// Returned results of a lambda whose type is only partly known (`error(e)` knows
+	// its error type, `ok(v)` its value type): they are completed from one another.
+	partial_rets List[UInt32] = []
 	// Inside a lambda body: its result is not the enclosing function's.
 	in_lambda Bool = false
 	// Whether the lambda currently being checked escapes its call/statement (e.g.

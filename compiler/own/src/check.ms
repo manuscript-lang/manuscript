@@ -211,6 +211,18 @@ type OwnChecker {
 	// (a use that is not the start of a field path), likewise from the first pass.
 	field_seen Map[String, Int] = Map[String, Int]()
 	field_last Map[String, Int] = Map[String, Int]()
+	// Every visit count at which a field path is read, and the visit count where each
+	// block ends in its `return`, from the first pass: a field read after the `return`
+	// the current statement leads to is on another path.
+	field_uses Map[String, List[Int]] = Map[String, List[Int]]()
+	field_uses_prev Map[String, List[Int]] = Map[String, List[Int]]()
+	whole_uses Map[Int, List[Int]] = Map[Int, List[Int]]()
+	whole_uses_prev Map[Int, List[Int]] = Map[Int, List[Int]]()
+	block_exit Map[UInt32, Int] = Map[UInt32, Int]()
+	block_exit_prev Map[UInt32, Int] = Map[UInt32, Int]()
+	exit_clock Int = -1
+	// After a `break` the reads past the end of the loop are reachable again.
+	exit_resume Int = -1
 	whole_seen List[Int] = []
 	whole_last List[Int] = []
 	in_field Bool = false
@@ -407,7 +419,13 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 		self.seen_by[lo] = self.clock
 	}
 
-	if not self.in_field and not self.closing { self.whole_seen[idx] = self.clock }
+	if not self.in_field and not self.closing {
+		self.whole_seen[idx] = self.clock
+
+		var uses = self.whole_uses.get(idx) or List[Int]()
+		uses.append(self.clock)
+		self.whole_uses[idx] = uses
+	}
 
 	if self.broken[lo] != HIR_NONE {
 		self.broken[lo] = HIR_NONE
@@ -1157,6 +1175,39 @@ fn OwnChecker.looks_at(id UInt32) Bool {
 	return field < looks.length() and looks[field]
 }
 
+// Whether the local `owner` is used whole after the current visit, on a path the
+// current statement can still reach (see `field_read_after`).
+fn OwnChecker.whole_used_after(owner Int) Bool {
+	if self.exit_clock < 0 {
+		return owner < self.whole_last.length() and self.whole_last[owner] > self.clock
+	}
+
+	uses := self.whole_uses_prev.get(owner) or List[Int]()
+	return uses.any(c => self.reachable_after(c))
+}
+
+// Whether the visit `c`, after the current one, can run once the current statement
+// is done.
+fn OwnChecker.reachable_after(c Int) Bool {
+	return (
+		c > self.clock
+		and (
+			c <= self.exit_clock
+			or (self.exit_resume >= 0 and c > self.exit_resume)
+		)
+	)
+}
+
+// Whether the field path `key` is read after the current visit, on a path the
+// current statement can still reach: inside a block that ends in `return` or `break`,
+// only the reads up to it count (and, after a `break`, the reads past the loop).
+fn OwnChecker.field_read_after(key String) Bool {
+	if self.exit_clock < 0 { return (self.field_last.get(key) or 0) > self.clock }
+
+	uses := self.field_uses_prev.get(key) or List[Int]()
+	return uses.any(c => self.reachable_after(c))
+}
+
 // A field of a value someone else owns, handed to a new owner, would be copied
 // without a written `.clone()`.
 fn var OwnChecker.field_handed_on(id UInt32) Void {
@@ -1192,11 +1243,8 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 		not self.returning
 		and self.reassigning != root
 		and (
-			(
-				owner < self.whole_last.length()
-				and self.whole_last[owner] > self.clock
-			)
-			or (self.field_last.get(f"{root}:{path}") or 0) > self.clock
+			self.whole_used_after(owner)
+			or self.field_read_after(f"{root}:{path}")
 		)
 	)
 	var element = false
@@ -1242,7 +1290,7 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 		same_field_later := (
 			not self.returning
 			and self.reassigning != root
-			and (self.field_last.get(f"{root}:{path}") or 0) > self.clock
+			and self.field_read_after(f"{root}:{path}")
 		)
 		if (is_var_owner and later) or same_field_later {
 			self.move_err(
@@ -2025,13 +2073,15 @@ fn var OwnChecker.check_ops_overlaps(
 				for w in passing_writes[i] {
 					wr := if w >= 0 and w < self.root.length() { self.root[w] } else { w }
 
-					// A copy is read in source order: it keeps the value it had when
-					// its operand ran.
-					if (
-						all_reads[j] == wr
-						and wr >= 0
-						and not self.copies(self.hir.ty(ops[j]))
-					) {
+					// An argument that is a copy keeps the value it had when its
+					// operand ran; the receiver of a method is read in place, copy or
+					// not.
+					snapshot := (
+						self.copies(self.hir.ty(ops[j]))
+						and not (is_method and j == 0)
+					)
+
+					if all_reads[j] == wr and wr >= 0 and not snapshot {
 						overlap = true
 						break
 					}
@@ -3180,7 +3230,14 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		// record.
 		path := self.path_text(id)
 		named := not path.is_empty()
-		if named { self.field_seen[f"{self.path_root(id)}:{path}"] = self.clock }
+
+		if named {
+			key := f"{self.path_root(id)}:{path}"
+			var uses = self.field_uses.get(key) or List[Int]()
+			uses.append(self.clock)
+			self.field_uses[key.clone()] = uses
+			self.field_seen[key] = self.clock
+		}
 
 		was := self.in_field
 
@@ -3959,9 +4016,29 @@ fn var OwnChecker.check_block(block_id UInt32, move_last Bool = false) Void {
 		if t == HK_RETURN { last_ret = j }
 	}
 
+	prev_exit := self.exit_clock
+	prev_resume := self.exit_resume
+	last_exit := if last_ret >= 0 { last_ret } else { last_brk }
+
 	for i in 0..count {
 		self.stmt_exits_break = prev_brk or (i < last_brk)
 		self.stmt_exits_return = prev_ret or (i < last_ret)
+
+		if i < last_exit {
+			self.exit_clock = self.block_exit_prev.get(block_id) or -1
+			self.exit_resume = if last_ret >= 0 or self.active_loop_nodes.is_empty() {
+				-1
+			} else {
+				self.loop_end.get(
+					self.active_loop_nodes[
+						self.active_loop_nodes.length() - 1
+					]
+				) or -1
+			}
+		} else {
+			self.exit_clock = prev_exit
+			self.exit_resume = prev_resume
+		}
 
 		st := self.hir.extra[ex + i]
 
@@ -3970,8 +4047,12 @@ fn var OwnChecker.check_block(block_id UInt32, move_last Bool = false) Void {
 		} else {
 			self.check_stmt(st)
 		}
+
+		if i == last_exit { self.block_exit[block_id] = self.clock }
 	}
 
+	self.exit_resume = prev_resume
+	self.exit_clock = prev_exit
 	self.stmt_exits_break = prev_brk
 	self.stmt_exits_return = prev_ret
 	self.depth -= 1
@@ -4517,6 +4598,9 @@ fn check_func_ownership(
 	var last_use = List[Int]()
 	var loop_end = Map[UInt32, Int]()
 	var field_last = Map[String, Int]()
+	var field_uses = Map[String, List[Int]]()
+	var whole_uses = Map[Int, List[Int]]()
+	var block_exit = Map[UInt32, Int]()
 	var whole_last = List[Int]()
 	var last_by = List[Int]()
 	var reported_try = Set[UInt32]()
@@ -4539,6 +4623,9 @@ fn check_func_ownership(
 			loop_end.clone(),
 			closures.get(func.id) or HIR_NONE,
 		)
+		checker.field_uses_prev = field_uses.clone()
+		checker.whole_uses_prev = whole_uses.clone()
+		checker.block_exit_prev = block_exit.clone()
 
 		if (
 			checker.closure_at == HIR_NONE
@@ -4647,6 +4734,9 @@ fn check_func_ownership(
 			last_use = checker.seen.clone()
 			last_by = checker.seen_by.clone()
 			field_last = checker.field_seen.clone()
+			field_uses = checker.field_uses.clone()
+			whole_uses = checker.whole_uses.clone()
+			block_exit = checker.block_exit.clone()
 			whole_last = checker.whole_seen.clone()
 			loop_end = checker.ends.clone()
 			continue
