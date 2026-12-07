@@ -5865,6 +5865,8 @@ export fn emit_llvm_ir(module MirModule) String {
 		var shape_types = List[UInt32]()
 
 		for sf in module.funcs {
+			if sf.blocks.is_empty() { continue }
+
 			for si in 0..sf.ops.length() {
 				if sf.ops[si] != MOP_CALL { continue }
 
@@ -6982,6 +6984,8 @@ fn emit_common_cgu_ir(
 		var seen_shapes = Set[String]()
 
 		for sf in module.funcs {
+			if sf.blocks.is_empty() { continue }
+
 			for si in 0..sf.ops.length() {
 				if sf.ops[si] != MOP_CALL { continue }
 
