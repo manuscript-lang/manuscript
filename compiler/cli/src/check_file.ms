@@ -981,6 +981,42 @@ fn finish_loaded_graph(
 	)
 }
 
+// Adds the ownership facts and diagnostics to `input` when the checker found nothing
+// that stops the analysis.
+// ms: allow_effect std.system.read
+fn attach_ownership(var input CheckedInput, hir HirModule) Void {
+	if input.diags.any(d => d.late == false) { return }
+
+	tables := input.sources.map(source => build_line_table(source))
+	m_res := metrics()
+	own_workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
+	own := check_ownership(hir, tables, input.sources, own_workers)
+
+	if not own.diags.is_empty() {
+		input.diags = input.diags.filter(
+			d => not (d.late and d.message.starts_with("local binding "))
+		)
+		input.diags.extend(own.diags)
+	}
+
+	input.own = own
+}
+
+// The check of a test graph whose facts `hir` already holds: its diagnostics, and the
+// ownership facts when it has none that stop the analysis.
+// ms: allow_effect std.system.read
+export fn check_test_facts(
+	file String,
+	graph ProjectGraph,
+	hir HirModule,
+) CheckedInput {
+	var input = CheckedInput(file.clone(), false, null)
+	fill_input_modules(input, graph)
+	input.diags = hir.diags.clone()
+	attach_ownership(input, hir)
+	return input
+}
+
 // Finishes type checking, ownership analysis, and optional entry `main` validation
 // on a graph returned by `load_graph_for_build`.
 // ms: allow_effect std.clock.read
@@ -1053,30 +1089,8 @@ export fn check_loaded_graph(
 	}
 	report_time_step(report, "  check", mark)
 	input.diags = hir.diags.clone()
-
-	if not input.diags.any(d => not d.late) {
-		tables := input.sources.map(source => build_line_table(source))
-		m_res := metrics()
-		own_workers := if m_res.is_ok() {
-			m_res.get().available_parallelism
-		} else {
-			1
-		}
-		own := check_ownership(hir, tables, input.sources, own_workers)
-		report_time_step(report, "  own", mark)
-
-		if not own.diags.is_empty() {
-			input.diags = input.diags.filter(
-				d => not (
-					d.late
-					and d.message.starts_with("local binding ")
-				)
-			)
-			input.diags.extend(own.diags)
-		}
-
-		input.own = own
-	}
+	attach_ownership(input, hir)
+	report_time_step(report, "  own", mark)
 
 	if input.diags.is_empty() {
 		entry_err := require_entry_main(graph, hir, not need_main)

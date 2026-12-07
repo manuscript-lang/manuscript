@@ -1779,6 +1779,62 @@ fn bound_member_span(span Span, fname String) Span {
 	return span.clone()
 }
 
+// A built-in collection method that changes its receiver, so its method value works on
+// the variable itself. The compiler expands these at each call, even when the standard
+// library declares a stub for the method (`BytesBuilder.append`).
+fn is_bound_builtin_mutator(tty UInt32, fname String) Bool {
+	return (
+		(
+			is_list_ty(tty)
+			and (
+				fname == "pop"
+				or fname == "clear"
+				or fname == "reverse"
+				or fname == "sort"
+				or fname == "append"
+				or fname == "insert"
+				or fname == "remove"
+				or fname == "set"
+				or fname == "splice"
+				or fname == "replace"
+				or fname == "swap"
+			)
+		)
+		or (
+			is_map_ty(tty)
+			and (
+				fname == "add"
+				or fname == "add_default"
+				or fname == "add_default_from"
+			)
+		)
+		or (
+			is_bytes_repr(tty)
+			and (
+				fname == "append"
+				or fname == "append_bytes"
+				or fname == "append_string"
+				or fname == "clear"
+			)
+		)
+	)
+}
+
+// The method the standard library declares for a method value. A built-in collection
+// mutator is expanded at each use instead, so its stub is not the method.
+fn declared_bound_fid(
+	cx Checker,
+	tty UInt32,
+	rname,
+	fname String,
+	fid_override UInt32?,
+) UInt32? {
+	if fid_override != null { return fid_override }
+	if is_bytes_repr(tty) and is_bound_builtin_mutator(tty, fname) { return null }
+
+	return lookup_bound_method_fid(cx, rname, fname)
+}
+
 fn try_bound_method(
 	var cx Checker,
 	ast Ast,
@@ -1799,7 +1855,7 @@ fn try_bound_method(
 		rname = type_show(cx.hir, tty)
 	}
 
-	fid := fid_override or lookup_bound_method_fid(cx, rname, fname)
+	fid := declared_bound_fid(cx, tty, rname, fname, fid_override)
 
 	if fid != null {
 		mf := cx.hir.funcs[fid.to_int()].clone()
@@ -2075,41 +2131,7 @@ fn try_bound_method(
 
 	// A method value that changes a collection works on the variable itself, so its
 	// environment is the variable's address.
-	mutating := (
-		(
-			is_list_ty(tty)
-			and (
-				fname == "pop"
-				or fname == "clear"
-				or fname == "reverse"
-				or fname == "sort"
-				or fname == "append"
-				or fname == "insert"
-				or fname == "remove"
-				or fname == "set"
-				or fname == "splice"
-				or fname == "replace"
-				or fname == "swap"
-			)
-		)
-		or (
-			is_map_ty(tty)
-			and (
-				fname == "add"
-				or fname == "add_default"
-				or fname == "add_default_from"
-			)
-		)
-		or (
-			is_bytes_repr(tty)
-			and (
-				fname == "append"
-				or fname == "append_bytes"
-				or fname == "append_string"
-				or fname == "clear"
-			)
-		)
-	)
+	mutating := is_bound_builtin_mutator(tty, fname)
 	is_coll_for_each := (
 		fname == "for_each"
 		and (is_list_ty(tty) or is_map_ty(tty) or is_set_ty(tty))
@@ -3040,6 +3062,7 @@ export fn instantiate_struct(
 			is_foreign: base_st.is_foreign,
 			is_c_ptr: base_st.is_c_ptr,
 			is_c_struct: base_st.is_c_struct,
+			is_c_memory: base_st.is_c_memory,
 		)
 	)
 
@@ -3348,12 +3371,7 @@ fn instantiate_type_methods(
 
 		// A bodiless operation of a C pointer or CMemory is the compiler's own
 		// (`c_ops.ms`).
-		is_cmem := (
-			is_struct_ty(rty)
-			and cx.hir.structs[struct_idx(rty)].name.starts_with(
-				"CMemory__"
-			)
-		)
+		is_cmem := is_struct_ty(rty) and cx.hir.structs[struct_idx(rty)].is_c_memory
 		c_sym := if is_cmem { f"ms_c_cmemory_{raw_mname}" } else { f"ms_c_ptr_{raw_mname}" }
 		c_op := if (
 			(is_c_pointer(cx, rty) or is_cmem)
@@ -5858,6 +5876,8 @@ export fn check_stmt(var cx Checker, ast Ast, node UInt32) UInt32 {
 				"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
 			)
 			ity = TY_ERROR
+		} else {
+			report_empty_literal_results(cx, ast, rhs_ast)
 		}
 
 		if cx.hir.tag(init) == HK_LOCAL_GET and cx.needs_close(ity) {
@@ -6698,6 +6718,11 @@ fn check_ok_builtin(
 		}
 	} else if is_result_ty(cx.current_ret) and cx.result_ok(cx.current_ret) == arg_ty {
 		cx.current_ret
+	} else if arg_ty == TY_NEVER {
+		// The value never arrives (`ok(panic(..))`), so nothing says what the success
+		// type is. `Never` would read as "unknown" to inference, as `error(..)`'s does;
+		// the success type is the one that holds nothing.
+		cx.make_result_ty(TY_VOID)
 	} else {
 		cx.make_result_ty(arg_ty)
 	}
@@ -11101,6 +11126,63 @@ fn mutable_index_elem_ty(cx Checker, ast Ast, expr UInt32) UInt32 {
 	}
 
 	return TY_ERROR
+}
+
+// An empty list or map that is a result of the `match` or `if` an unannotated binding
+// starts from has no type of its own: `xs := match n { 0 => [] ... }` needs an
+// annotation as much as `xs := []` does.
+fn report_empty_literal_results(var cx Checker, ast Ast, expr UInt32) Void {
+	tag := ast.tag(expr)
+
+	if tag == NK_LIST_LIT and ast.rhs(expr) == 0 {
+		cx.report(
+			ast.span(expr).clone(),
+			"MS3080",
+			"cannot infer list element type; add an annotation, e.g. xs List[Int] := []",
+		)
+		return
+	}
+
+	if tag == NK_MAP_LIT and ast.rhs(expr) == 0 {
+		cx.report(
+			ast.span(expr).clone(),
+			"MS3080",
+			"cannot infer map key and value types; add an annotation, e.g. m Map[String, Int] := {}",
+		)
+		return
+	}
+
+	if tag == NK_EXPR_STMT {
+		report_empty_literal_results(cx, ast, ast.lhs(expr))
+		return
+	}
+
+	if tag == NK_IF {
+		ex := ast.rhs(expr).to_int()
+		report_empty_literal_results(cx, ast, ast.extra[ex])
+		report_empty_literal_results(cx, ast, ast.extra[ex + 1])
+		return
+	}
+
+	if tag == NK_BLOCK {
+		cnt := ast.rhs(expr).to_int()
+		if cnt > 0 {
+			report_empty_literal_results(
+				cx,
+				ast,
+				ast.extra[ast.lhs(expr).to_int() + cnt - 1],
+			)
+		}
+		return
+	}
+
+	if tag != NK_MATCH { return }
+
+	ex := ast.rhs(expr).to_int()
+	arm_count := ast.extra[ex].to_int()
+	for ai in 0..arm_count {
+		report_empty_literal_results(cx, ast, ast.extra[ex + 1 + ai * 2 + 1])
+	}
 }
 
 fn is_diverging_or_rhs(ast Ast, expr UInt32) Bool {
