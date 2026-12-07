@@ -118,49 +118,15 @@ static bool cleanup_slot_flagged(ElEm *em, uint32_t *at, MirValue value, MirValu
   return true;
 }
 
-/* Cleans up an owner whose close cannot fail: it closes only on the paths that still hold it. */
+/* Cleans up a memory-slot owner whose close cannot fail: it closes only on the paths that still hold it. */
 static bool cleanup_infallible(ElEm *em, uint32_t *at, MirValue value, ElSt kind, MirValue flag) {
-  const bool ptr = mir_value_ty(em->f, value) == MIR_PTR;
-  if (kind == EL_LIVE) {
-    if (ptr) {
-      return close_slot(em, *at, value);
-    }
-    if (!close_infallible(em, *at, value)) {
-      return false;
-    }
-    em_push(em, *at, MOP_Drop, &value, 1, mir_imm_none(), EM_NO_RESULT);
-    return true;
-  }
   if (el_is_part(kind)) {
     return el_fail(em->cx, "a partially moved closing owner");
   }
-  if (kind == EL_CLOSED || kind == EL_MAYBE_CLOSED) {
-    return close_slot(em, *at, value); /* closing again releases what the hand close left */
+  if (kind == EL_LIVE || kind == EL_CLOSED || kind == EL_MAYBE_CLOSED) {
+    return close_slot(em, *at, value); /* closing again releases what a hand close left */
   }
-  if (ptr && (kind == EL_MOVED || kind == EL_MAYBE || kind == EL_CLOSED_OR_MOVED)) {
-    return cleanup_slot_flagged(em, at, value, flag);
-  }
-  if (kind == EL_CLOSED_OR_MOVED) {
-    return el_fail(em->cx, "only a memory slot owner is closed by hand");
-  }
-  if (flag == MIR_NONE) {
-    return no_flag(em, false);
-  }
-  const MirValue args[2] = {flag, value};
-  if (kind == EL_MOVED) {
-    em_push(em, *at, MOP_DropIf, args, 2, mir_imm_none(), EM_NO_RESULT);
-    return true;
-  }
-  const MirBlock yes = em_new_block(em);
-  const MirBlock join = em_new_block(em);
-  em_condbr(em, *at, flag, yes, join);
-  if (!close_infallible(em, yes, value)) {
-    return false;
-  }
-  em_br(em, yes, join, NULL, 0);
-  em_push(em, join, MOP_DropIf, args, 2, mir_imm_none(), EM_NO_RESULT);
-  *at = join;
-  return true;
+  return cleanup_slot_flagged(em, at, value, flag);
 }
 
 /* ---- slot owners whose close returns a Result ---- */
@@ -284,99 +250,45 @@ static void release_part(ElEm *em, uint32_t at, MirValue value, ElSt kind) {
   em_push(em, at, MOP_AltRelease, &value, 1, imm, EM_NO_RESULT);
 }
 
-/* A maybe-moved closing owner: close it where the flag says it is still held. */
-static bool close_where_held(ElEm *em, uint32_t *at, MirValue value, MirValue flag, MirValue *code) {
-  uint32_t close = 0;
-  const MirValue args[2] = {flag, value};
-  MirBlock yes = 0, no = 0, join = 0;
-  split(em, *at, flag, &yes, &no, &join);
-  if (!em_closer(em, value, &close)) {
-    return false;
-  }
-  const MirValue called = em_push(em, yes, MOP_Call, &value, 1, em_imm_func(close), MIR_INT);
-  em_br(em, yes, join, &called, 1);
-  em_push(em, no, MOP_DropIf, args, 2, mir_imm_none(), EM_NO_RESULT);
-  const MirValue zero = em_iconst(em, no, 0);
-  em_br(em, no, join, &zero, 1);
-  *code = em_block_param(em, join, MIR_INT, MM_BORROW);
-  *at = join;
-  return true;
-}
-
-/* The failure code the close of a kind-1 owner returns, once its block is built. */
-static bool close_code(ElEm *em, uint32_t *at, MirValue value, ElSt kind, MirValue flag, MirValue *code) {
-  uint32_t close = 0;
-  const int64_t tag = em->cx->tag_kind[value];
-  *code = MIR_NONE;
-  if (el_is_part(kind)) {
-    if (tag != 0) {
-      return el_fail(em->cx, "a partially moved closing owner");
-    }
-    release_part(em, *at, value, kind);
-    return true;
-  }
-  if (kind == EL_CLOSED || kind == EL_MAYBE_CLOSED || kind == EL_CLOSED_OR_MOVED) {
-    return el_fail(em->cx, "only a memory slot owner is closed by hand");
-  }
-  if (kind == EL_LIVE && tag == 0) {
-    em_push(em, *at, MOP_Drop, &value, 1, mir_imm_none(), EM_NO_RESULT);
-    return true;
-  }
-  if (kind == EL_LIVE) {
-    if (!em_closer(em, value, &close)) {
-      return false;
-    }
-    *code = em_push(em, *at, MOP_Call, &value, 1, em_imm_func(close), MIR_INT);
-    return true;
-  }
-  if (flag == MIR_NONE) {
-    return no_flag(em, false);
-  }
-  if (kind == EL_MOVED || tag == 0) {
-    const MirValue args[2] = {flag, value};
-    em_push(em, *at, MOP_DropIf, args, 2, mir_imm_none(), EM_NO_RESULT);
-    return true;
-  }
-  return close_where_held(em, at, value, flag, code);
-}
-
 /* Cleans up a memory-slot owner: its close is fallible when the closing function says so. */
 static bool cleanup_slot_owner(ElEm *em, uint32_t *at, MirValue value, ElSt kind, MirValue flag,
                                MirValue *outcome) {
+  if (mir_value_ty(em->f, value) != MIR_PTR) {
+    return el_fail(em->cx, "only a memory slot owner has a close function");
+  }
   uint32_t close = 0;
-  if (mir_value_ty(em->f, value) == MIR_PTR) {
-    if (!em_closer(em, value, &close)) {
-      return false;
-    }
-    if (em->m->funcs.ptr[close].has_slot_result) {
-      return cleanup_fallible(em, at, value, kind, em->m->funcs.ptr[close].slot_result, outcome);
-    }
+  if (!em_closer(em, value, &close)) {
+    return false;
+  }
+  if (em->m->funcs.ptr[close].has_slot_result) {
+    return cleanup_fallible(em, at, value, kind, em->m->funcs.ptr[close].slot_result, outcome);
   }
   return cleanup_infallible(em, at, value, kind, flag);
 }
 
 /* Cleans up one owner whose move state is `kind`. `*outcome` is the first close failure so far. */
 static bool em_cleanup_one(ElEm *em, uint32_t *at, MirValue value, ElSt kind, MirValue *outcome) {
-  MirValue flag = MIR_NONE, code = MIR_NONE;
+  MirValue flag = MIR_NONE;
   (void)em_flag_of(&em->flags, value, &flag);
   if (em->cx->tag_kind[value] >= 2) {
     return cleanup_slot_owner(em, at, value, kind, flag, outcome);
   }
-  if (!close_code(em, at, value, kind, flag, &code)) {
-    return false;
-  }
-  if (code == MIR_NONE) {
+  if (el_is_part(kind)) {
+    release_part(em, *at, value, kind);
     return true;
   }
-  if (*outcome == MIR_NONE) {
-    *outcome = code;
+  if (kind == EL_CLOSED || kind == EL_MAYBE_CLOSED || kind == EL_CLOSED_OR_MOVED) {
+    return el_fail(em->cx, "only a memory slot owner is closed by hand");
+  }
+  if (kind == EL_LIVE) {
+    em_push(em, *at, MOP_Drop, &value, 1, mir_imm_none(), EM_NO_RESULT);
     return true;
   }
-  const MirValue zero = em_iconst(em, *at, 0);
-  const MirValue pair[2] = {*outcome, zero};
-  const MirValue failed = em_push(em, *at, MOP_ICmp, pair, 2, mir_imm_cc(MCC_NE), MIR_BOOL);
-  const MirValue pick[3] = {failed, *outcome, code};
-  *outcome = em_push(em, *at, MOP_Select, pick, 3, mir_imm_none(), MIR_INT);
+  if (flag == MIR_NONE) {
+    return no_flag(em, false);
+  }
+  const MirValue args[2] = {flag, value};
+  em_push(em, *at, MOP_DropIf, args, 2, mir_imm_none(), EM_NO_RESULT);
   return true;
 }
 
@@ -476,26 +388,16 @@ static bool cleanup_scope(ElEm *em, uint32_t *at, ElState *state, int64_t scope,
 
 /* ---- the scope end ---- */
 
-/* The failure test of the outcome of a scope: nonzero code, or an error `Result`. */
-static MirValue failed_test(ElEm *em, uint32_t at, MirValue first, bool by_result) {
-  if (by_result) {
-    return em_is_error(em, at, first);
-  }
-  const MirValue zero = em_iconst(em, at, 0);
-  const MirValue pair[2] = {first, zero};
-  return em_push(em, at, MOP_ICmp, pair, 2, mir_imm_cc(MCC_NE), MIR_BOOL);
-}
-
 /* What else is live when a failing close leaves the function: the owners the cleanup did not reach, latest
  * first. */
-static bool drop_rest(ElEm *em, uint32_t at, ElState *rest, bool by_result) {
+static bool drop_rest(ElEm *em, uint32_t at, ElState *rest) {
   uint32_t count = 0;
   const ElOwner *owners = el_owners(em->cx, rest, &count);
   for (uint32_t i = count; i-- > 0;) {
     const MirValue value = owners[i].v;
     MirValue flag = MIR_NONE;
     /* A fallible outcome consumes the value the function was about to return. */
-    if (by_result && em->pending == value) {
+    if (em->pending == value) {
       continue;
     }
     if (owners[i].st == EL_LIVE) {
@@ -511,12 +413,8 @@ static bool drop_rest(ElEm *em, uint32_t at, ElState *rest, bool by_result) {
   return true;
 }
 
-/* The value an error edge returns: the outcome itself, or a call to the function's close exit. */
-static bool error_result(ElEm *em, uint32_t at, MirValue outcome, bool by_result, MirValue *ret) {
-  *ret = outcome;
-  if (!by_result) {
-    return true;
-  }
+/* The value an error edge returns: a call to the function's close exit. */
+static bool error_result(ElEm *em, uint32_t at, MirValue outcome, MirValue *ret) {
   if (!em->f->has_close_exit) {
     return el_fail(em->cx, "a fallible close needs the function's close exit");
   }
@@ -529,18 +427,18 @@ static bool error_result(ElEm *em, uint32_t at, MirValue outcome, bool by_result
 }
 
 /* The error edge: the enclosing scopes' cleanup, then what else is live, then return. */
-static bool error_edge(ElEm *em, uint32_t at, ElState *state, int64_t scope, MirValue first, bool by_result) {
+static bool error_edge(ElEm *em, uint32_t at, ElState *state, int64_t scope, MirValue first) {
   ElCx *cx = em->cx;
   ElState rest = *state;
   MirValue outcome = first, ret = MIR_NONE;
   int64_t current = (uint64_t)scope < cx->nscopes && cx->has_parent[scope] ? cx->parent[scope] : -1;
   while (current >= 0) {
-    if (!cleanup_scope(em, &at, &rest, current, &outcome, by_result ? em->pending : MIR_NONE)) {
+    if (!cleanup_scope(em, &at, &rest, current, &outcome, em->pending)) {
       return false;
     }
     current = (uint64_t)current < cx->nscopes && cx->has_parent[current] ? cx->parent[current] : -1;
   }
-  if (!drop_rest(em, at, &rest, by_result) || !error_result(em, at, outcome, by_result, &ret)) {
+  if (!drop_rest(em, at, &rest) || !error_result(em, at, outcome, &ret)) {
     return false;
   }
   MirTerm *term = &em->f->blocks.ptr[at].term;
@@ -557,15 +455,12 @@ bool em_exit(ElEm *em, uint32_t *cur, ElState *state, int64_t scope) {
   if (first == MIR_NONE) {
     return true;
   }
-  const bool by_result = mir_value_ty(em->f, first) != MIR_INT;
-  const MirValue failed = failed_test(em, *cur, first, by_result);
+  const MirValue failed = em_is_error(em, *cur, first);
   const MirBlock err = em_new_block(em);
   const MirBlock after = em_new_block(em);
-  if (by_result) {
-    em_drop_owned(em, after, first);
-  }
+  em_drop_owned(em, after, first);
   em_condbr(em, *cur, failed, err, after);
-  if (!error_edge(em, err, state, scope, first, by_result)) {
+  if (!error_edge(em, err, state, scope, first)) {
     return false;
   }
   *cur = after;

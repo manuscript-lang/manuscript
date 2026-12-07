@@ -21,11 +21,6 @@ typedef struct ClOptions {
   const MirTableInfo *tables; /* when set, the object defines `ms_tables` for the runtime (needs `places`) */
 } ClOptions;
 
-/* Lowers `module` (after mir_name_symbols) and appends the object file's bytes to `object`. False when some function
- * could not be lowered or the library refused; `why` then lists one `name: reason` line per function. */
-bool clx_emit_module(const MirModule *module, const MirData *data, const MirGlue *glue, const ClOptions *options,
-                    MsStrBuild *object, MsStrBuild *why);
-
 /* Lowers one self-contained CGU `cgu` (using `"threads"="1"` when `multi` is true) into `object`. */
 bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,
                   const ClOptions *options, MsStrBuild *object, MsStrBuild *why);

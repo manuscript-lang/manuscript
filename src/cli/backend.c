@@ -233,7 +233,7 @@ static void run_emit_worker(void *arg) {
 static bool emit_llvm_cgus(const MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
                            const BackendOptions *options, MsStrBuild *why) {
   const EmitOptions emit = {.places = true,
-                            .wide_leaves = options->wide_leaves, .wide_hide = options->wide_hide,
+                            .wide_leaves = options->wide_leaves,
                             .poison_slots = options->poison_slots, .units = options->units,
                             .unit_bytes = options->unit_bytes};
   const bool single_unit = !emit_should_split_llvm(module, &emit);
@@ -259,7 +259,7 @@ static bool emit_llvm_cgus(const MirModule *module, const MirData *data, const M
     for (uint32_t u = 0; u < ncgus; u++) {
       BackendUnit *unit = &kept->units[u];
       ms_cli_llvm_mir_cgu_key(ms_string_span(&cache->compiler_id), options->llvm, triple, module, data, glue,
-                              &kept->plan.cgus[u], kept->plan.multi, &emit, true, options->llvm_debug,
+                              &kept->plan.cgus[u], kept->plan.multi, &emit, true,
                               options->llvm_vectorize, false, purity, module_src, unit->cache_key);
       unit->has_key = true;
       if (cache->mode == MS_CACHE_ON) {
@@ -329,10 +329,9 @@ static bool emit_program(MirModule *module, MirData *data, const MirGlue *glue, 
   mir_name_symbols(module);
   mir_data_name_symbols(module, data);
   if (kept == NULL) {
-    const EmitOptions emit = {.places = false, .wide_leaves = options->wide_leaves, .wide_hide = options->wide_hide,
+    const EmitOptions emit = {.places = false, .wide_leaves = options->wide_leaves,
                               .poison_slots = options->poison_slots, .units = 1, .unit_bytes = 0};
-    uint32_t units = 1;
-    if (!emit_module(module, data, glue, &emit, single_ir, &units, why)) {
+    if (!emit_module(module, data, glue, &emit, single_ir, why)) {
       return false;
     }
     emit_entry_main(module, false, single_ir);

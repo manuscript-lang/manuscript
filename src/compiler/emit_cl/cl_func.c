@@ -192,7 +192,7 @@ static void set_place(ClCx *cx, MirLoc loc, uint32_t body) {
   const uint32_t line = known ? loc.line : body;
   const uint32_t scope = known && loc.scope != 0 ? cx->scope_base + loc.scope : cx->body_scope;
   uint32_t file = known && loc.file != MIR_NONE ? loc.file : cx->func->loc.file;
-  if (cx->mod->cgu != NULL && file < cx->module->files.len) {
+  if (file < cx->module->files.len) {
     file = cx->mod->cgu->file_map[file];
   }
   cl_srcloc(cx->fb, file, line, scope);

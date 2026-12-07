@@ -284,7 +284,7 @@ static uint32_t scan_raw(const MirModule *module, uint32_t *raw_ids, bool *close
     for (size_t b = 0; !*closes && b < func->blocks.len; b++) {
       const MirInstList *insts = &func->blocks.ptr[b].insts;
       for (size_t i = 0; i < insts->len; i++) {
-        if (insts->ptr[i].op == MOP_ScopeOwn && insts->ptr[i].imm.b >= 1) {
+        if (insts->ptr[i].op == MOP_ScopeOwn && insts->ptr[i].imm.b >= 2) {
           *closes = true;
           break;
         }
@@ -334,8 +334,7 @@ static void elab_worker(void *context, size_t worker, size_t idx) {
 }
 
 bool mir_elaborate(MirModule *module, MsStrBuild *error) {
-  ElCx shared = {.close = module->close,
-                 .shield_enter = MIR_NONE,
+  ElCx shared = {.shield_enter = MIR_NONE,
                  .shield_exit = MIR_NONE};
   MsArena top = ms_arena_new();
   uint32_t *raw_ids = MS_ARENA_NEW_ARRAY(&top, uint32_t, module->funcs.len + 1);

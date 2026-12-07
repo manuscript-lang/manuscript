@@ -105,7 +105,7 @@ bool el_share_list(ElEm *em, uint32_t at, ElNode *tip) {
   uint32_t fresh = 0; /* the newest owners no chain holds yet */
   const ElNode *base = tip;
   while (base != NULL && base->block == MIR_NONE) {
-    if (base->bad || mh_has(&em->flagged, base->v)) {
+    if (mh_has(&em->flagged, base->v)) {
       return false;
     }
     fresh++;

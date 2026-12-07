@@ -38,10 +38,9 @@ static cl_reloc reloc_of(ClModule *mod, const MirReloc *reloc) {
 void clx_define_data(ClModule *mod) {
   const MirData *data = mod->data;
   const MirCgu *cgu = mod->cgu;
-  const bool defines = cgu == NULL || cgu->defines_data;
   MsStrBuild text = ms_strbuild_new();
   mod->syms = ms_alloc_zeroed((data->syms.len + 1) * sizeof(cl_data));
-  if (!defines) {
+  if (!cgu->defines_data) {
     for (uint32_t i = 0; i < cgu->nref_data; i++) {
       const uint32_t index = cgu->ref_data[i];
       const MirDataSym *sym = &data->syms.ptr[index];

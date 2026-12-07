@@ -324,14 +324,6 @@ bool fn_is_borrowed_view(LowerFn *fn, MirValue value) {
   return last != NULL && last->res != MIR_NONE && mir_result_borrowed(fn->cx->module, &fn->b.func, last);
 }
 
-/* The one switch of the rule against hidden copies: when true, a copy no `.clone()` asked for is a compile error.
- * Only a value that owns memory counts: a plain value is its own copy. */
-static const bool implicit_clone_is_error = true;
-
-bool lower_hidden_copies_allowed(void) {
-  return !implicit_clone_is_error;
-}
-
 MirValue fn_implicit_clone_at(LowerFn *fn, MirValue value, bool own, const char *site, int line) {
   if (value == MIR_NONE) {
     return MIR_NONE;
@@ -347,11 +339,9 @@ MirValue fn_implicit_clone_at(LowerFn *fn, MirValue value, bool own, const char 
       const char *base = strrchr(site, '/') != NULL ? strrchr(site, '/') + 1 : site; /* the lowering site that copied, by file name */
       (void)fprintf(stderr, "copy-probe\t%.*s:%u:%u\t%s:%d\n", (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col, base, line);
     }
-    if (implicit_clone_is_error) {
-      (void)fn_user_fail(fn, "%.*s:%u:%u: this value would be copied implicitly, but `.clone()` is the only copy; write `.clone()`, move it, or borrow it",
-                    (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col);
-      return MIR_NONE;
-    }
+    (void)fn_user_fail(fn, "%.*s:%u:%u: this value would be copied implicitly, but `.clone()` is the only copy; write `.clone()`, move it, or borrow it",
+                       (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col);
+    return MIR_NONE;
   }
   return own ? fn_emit(fn, MOP_Clone, &value, 1, (MirImm){0}, ty) : mir_b_emit(&fn->b, MOP_Clone, &value, 1, (MirImm){0}, ty);
 }
