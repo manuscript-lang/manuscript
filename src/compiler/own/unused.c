@@ -1,5 +1,5 @@
 /* compiler/own/unused.c: bindings that are never read (see unused.h). */
-#include "compiler/own/unused.h"
+#include "compiler/own/own_internal.h"
 
 #include "compiler/check/names.h"
 #include "compiler/check/scope_walk.h"
@@ -133,22 +133,22 @@ static const Plain *plain_mention(const Unused *pass, const Candidate *candidate
 }
 
 static void report(Unused *pass, const Candidate *candidate) {
-  const MsSpan name = ms_names_span(pass->program->names, candidate->name);
   const Plain *plain = plain_mention(pass, candidate);
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "local binding ");
-  ms_strbuild_append(&text, name);
   if (plain != NULL) {
-    ms_strbuild_printf(&text, " is never read: the string on line %u writes {", plain->pos.line);
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, "} as text, but only an f\"...\" string interpolates");
+    ms_own_reportf(pass->program, pass->module, candidate->pos,
+                   "local binding %N is never read: the string on line %u writes {%N} as text, but only an f\"...\" "
+                   "string interpolates",
+                   candidate->name, plain->pos.line, candidate->name);
   } else if (candidate->fed) {
-    ms_strbuild_append_text(&text, " is never read: it is only read to compute its own next value, so nothing observes it; "
-                                   "remove it, use it elsewhere, or name it with a leading '_' to ignore it");
+    ms_own_reportf(pass->program, pass->module, candidate->pos,
+                   "local binding %N is never read: it is only read to compute its own next value, so nothing observes it; "
+                   "remove it, use it elsewhere, or name it with a leading '_' to ignore it",
+                   candidate->name);
   } else {
-    ms_strbuild_append_text(&text, " is never read; remove it, use it, or name it with a leading '_' to ignore it");
+    ms_own_reportf(pass->program, pass->module, candidate->pos,
+                   "local binding %N is never read; remove it, use it, or name it with a leading '_' to ignore it",
+                   candidate->name);
   }
-  ms_check_report(pass->program, pass->module, candidate->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
 
 static void check_module(MsCheckProgram *program, uint32_t module) {

@@ -2,6 +2,7 @@
 #include "compiler/own/taken.h"
 
 #include "compiler/check/properties.h"
+#include "compiler/own/own_internal.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
 
@@ -162,13 +163,9 @@ static void report_function_modes(MsCheckProgram *program, uint32_t module, MsPa
     if (!param->holding || ty == MS_TY_NONE || ms_ty_kind(&program->types, ty) != MS_TY_FUNCTION) {
       continue;
     }
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "`&fn` does not exist, so `");
-    ms_strbuild_append(&text, ms_names_span(program->names, param->name));
-    ms_strbuild_append_text(&text, "` takes no `hold`; write `");
-    ms_strbuild_append(&text, ms_names_span(program->names, param->name));
-    ms_strbuild_append_text(&text, " fn(...) Type` (or `move` if the body keeps it)");
-    ms_check_report(program, module, param->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_own_reportf(program, module, param->pos,
+                   "`&fn` does not exist, so `%N` takes no `hold`; write `%N fn(...) Type` (or `move` if the body keeps it)",
+                   param->name, param->name);
   }
 }
 
@@ -186,13 +183,9 @@ static void report_params(MsCheckProgram *program, uint32_t module, MsNode node,
         ms_ty_kind(&program->types, ty) == MS_TY_FUNCTION) {
       continue;
     }
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "the body keeps `");
-    ms_strbuild_append(&text, ms_names_span(program->names, param->name));
-    ms_strbuild_append_text(&text, "`, so the signature must say so: write `move ");
-    ms_strbuild_append(&text, ms_names_span(program->names, param->name));
-    ms_strbuild_append_text(&text, " Type`, or keep `.clone()` of it");
-    ms_check_report(program, module, param->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_own_reportf(program, module, param->pos,
+                   "the body keeps `%N`, so the signature must say so: write `move %N Type`, or keep `.clone()` of it",
+                   param->name, param->name);
   }
 }
 

@@ -4,7 +4,7 @@
  * arguments as `Name[A, B]`. Only names whose meaning is certain without the signature passes are printed: a
  * primitive, a prelude type, a type parameter of the function, or a type, enum or interface of the module or one it
  * imports. An alias, a qualified name or a function type is refused, and the caller reports nothing. */
-#include "compiler/check/fallthrough.h"
+#include "compiler/check/check_internal.h"
 
 static const char *const PRELUDE[] = {"Nullable", "Result", "Error", "List", "Map", "Set"};
 

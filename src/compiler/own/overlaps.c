@@ -1,13 +1,9 @@
 /* compiler/own/overlaps.c: the operands of one call that overlap (see overlaps.h). */
-#include "compiler/own/overlaps.h"
+#include "compiler/own/own_internal.h"
 
 #include "compiler/check/methods.h"
 #include "compiler/natives/native_sigs.h"
-#include "compiler/own/bind.h"
-#include "compiler/own/callable.h"
 #include "compiler/own/class.h"
-#include "compiler/own/expr_text.h"
-#include "compiler/own/places.h"
 #include "compiler/syntax/parse.h"
 #include "compiler/syntax/walk.h"
 
@@ -269,7 +265,7 @@ static void lambda_held(Overlaps *pass, const MsExpr *lambda, HeldList *out) {
   Collect collect = {.pass = pass, .out = &writes};
   ms_walk_block(&(MsVisitor){.ctx = &collect, .stmt = collect_stmt, .expr = collect_expr, .leave_expr = collect_leave},
                 lambda->u.lambda.body);
-  MsBindingList captures = ms_bind_captures(pass->facts, lambda);
+  MsBindIdList captures = ms_bind_captures(pass->facts, lambda);
   for (size_t index = 0; index < captures.len; index++) {
     bool written = false;
     for (size_t at = 0; at < writes.len; at++) {
@@ -283,7 +279,7 @@ static void lambda_held(Overlaps *pass, const MsExpr *lambda, HeldList *out) {
       held_list_push(out, (Held){.place = ms_place_local(captures.ptr[index]), .write = false});
     }
   }
-  ms_binding_list_free(&captures);
+  ms_bind_id_list_free(&captures);
   place_list_free(&writes);
 }
 
@@ -394,9 +390,7 @@ static void check_overlap(Overlaps *pass, MsPos pos, MsSpan context, const Opera
     }
     MsStrBuild text = ms_strbuild_new();
     append_operand(pass, &text, operand);
-    ms_strbuild_append_text(&text, " of `");
-    ms_strbuild_append(&text, context);
-    ms_strbuild_append_text(&text, "` is moved or changed in place but overlaps ");
+    ms_own_appendf(pass->program, &text, " of `%S` is moved or changed in place but overlaps ", context);
     append_operand(pass, &text, &operands->ptr[other]);
     ms_strbuild_append_text(&text, "; a moved or changed value cannot also be read or changed through another operand, so pass "
                                    "distinct variables or clone one first");

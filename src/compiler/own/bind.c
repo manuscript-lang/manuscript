@@ -1,5 +1,5 @@
 /* compiler/own/bind.c: reading bindings out of the checker's facts. */
-#include "compiler/own/bind.h"
+#include "compiler/own/own_internal.h"
 #include "compiler/syntax/walk.h"
 
 bool ms_bind_of(const MsFacts *facts, MsNode node, uint32_t *binding) {
@@ -36,12 +36,12 @@ bool ms_bind_field_chain(const MsFacts *facts, MsArena *arena, const MsExpr *exp
 /* The node ids a lambda's own syntax spans, and the bindings it names, collected in one walk. */
 typedef struct CaptureScan {
   const MsFacts *facts;
-  MsBindingList seen; /* the nodes of the lambda: a binding site among them is bound inside it */
-  MsBindingList used;
+  MsBindIdList seen; /* the nodes of the lambda: a binding site among them is bound inside it */
+  MsBindIdList used;
 } CaptureScan;
 
 static void note_node(CaptureScan *scan, MsNode node) {
-  ms_binding_list_push(&scan->seen, node);
+  ms_bind_id_list_push(&scan->seen, node);
 }
 
 static void note_pattern(CaptureScan *scan, const MsPattern *pattern) {
@@ -83,25 +83,25 @@ static void scan_expr(void *context, const MsExpr *expr) {
   } else if (expr->kind == MS_E_NAME) {
     uint32_t binding = 0;
     if (ms_bind_of(scan->facts, expr->id, &binding)) {
-      ms_binding_list_push(&scan->used, binding);
+      ms_bind_id_list_push(&scan->used, binding);
     }
   }
 }
 
-MsBindingList ms_bind_captures(const MsFacts *facts, const MsExpr *lambda) {
+MsBindIdList ms_bind_captures(const MsFacts *facts, const MsExpr *lambda) {
   CaptureScan scan = {.facts = facts};
   const MsVisitor visitor = {.ctx = &scan, .stmt = scan_stmt, .expr = scan_expr};
   ms_walk_expr(&visitor, lambda);
-  MsBindingList captures = {0};
+  MsBindIdList captures = {0};
   for (size_t index = 0; index < scan.used.len; index++) {
     const uint32_t binding = scan.used.ptr[index];
-    const bool inside = ms_binding_list_contains(&scan.seen, binding);
-    if (!inside && !ms_binding_list_contains(&captures, binding)) {
-      ms_binding_list_push(&captures, binding);
+    const bool inside = ms_bind_id_list_contains(&scan.seen, binding);
+    if (!inside && !ms_bind_id_list_contains(&captures, binding)) {
+      ms_bind_id_list_push(&captures, binding);
     }
   }
-  ms_binding_list_free(&scan.used);
-  ms_binding_list_free(&scan.seen);
+  ms_bind_id_list_free(&scan.used);
+  ms_bind_id_list_free(&scan.seen);
   return captures;
 }
 

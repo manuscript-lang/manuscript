@@ -24,10 +24,6 @@ static bool not_bool(const Body *body, MsTy ty) {
          !ms_ty_is(types, ty, MS_BUILTIN_Never) && !ms_ty_has_variable(types, ty);
 }
 
-static void show(const Body *body, MsStrBuild *out, MsTy ty) {
-  ms_ty_show(out, body->program->names, &body->program->types, ty);
-}
-
 static void report(Body *body, const MsExpr *expr, MsStrBuild *text) {
   ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(text));
 }
@@ -36,11 +32,8 @@ void body_check_not(Body *body, const MsExpr *expr, MsTy operand) {
   if (!reporting(body) || !not_bool(body, operand)) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "not requires Bool, found ");
-  show(body, &text, operand);
-  ms_strbuild_append_text(&text, "; compare explicitly, e.g. not (x == 0)");
-  report(body, expr, &text);
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                   "not requires Bool, found %T; compare explicitly, e.g. not (x == 0)", operand);
 }
 
 void body_check_logical(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
@@ -50,23 +43,17 @@ void body_check_logical(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
   if (!reporting(body) || !known || (!not_bool(body, left) && !not_bool(body, right))) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "logical operands require Bool, found ");
-  show(body, &text, left);
-  ms_strbuild_append_text(&text, " and ");
-  show(body, &text, right);
   MsExpr *base = NULL, *key = NULL;
   const bool indexed = expr->op == MS_B_OR && ms_expr_index(expr->u.bin.left, &base, &key);
-  if (indexed && ms_ty_is(types, ms_facts_type(body->facts, base->id), MS_BUILTIN_Map)) {
-    ms_strbuild_append_text(&text, "; `m[key]` faults on a missing key: write `m.get_or(key, default)` for a fallback");
-  } else if (indexed && ms_ty_is(types, ms_facts_type(body->facts, base->id), MS_BUILTIN_List)) {
-    ms_strbuild_append_text(&text, "; `xs[i]` faults out of range: write `xs.get_or(i, default)` for a fallback");
-  } else if (expr->op == MS_B_OR && ms_ty_is(types, left, MS_BUILTIN_Result)) {
-    ms_strbuild_append_text(&text, "; `or` gives a default only to a nullable: write `.get_or(default)` on a Result, or `?` to pass its error on");
-  } else {
-    ms_strbuild_append_text(&text, "; compare explicitly, e.g. x != 0");
-  }
-  report(body, expr, &text);
+  const char *advice = (indexed && ms_ty_is(types, ms_facts_type(body->facts, base->id), MS_BUILTIN_Map))
+                           ? "; `m[key]` faults on a missing key: write `m.get_or(key, default)` for a fallback"
+                           : (indexed && ms_ty_is(types, ms_facts_type(body->facts, base->id), MS_BUILTIN_List))
+                                 ? "; `xs[i]` faults out of range: write `xs.get_or(i, default)` for a fallback"
+                                 : (expr->op == MS_B_OR && ms_ty_is(types, left, MS_BUILTIN_Result))
+                                       ? "; `or` gives a default only to a nullable: write `.get_or(default)` on a Result, or `?` to pass its error on"
+                                       : "; compare explicitly, e.g. x != 0";
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                   "logical operands require Bool, found %T and %T%s", left, right, advice);
 }
 
 /* ---- constant arithmetic ---- */
@@ -176,11 +163,8 @@ void body_check_literal_range(Body *body, const MsExpr *number, bool negated, Ms
     return;
   }
   MsStrBuild out = ms_strbuild_new();
-  ms_strbuild_append_text(&out, negated ? "literal -" : "literal ");
-  ms_strbuild_append(&out, text);
-  ms_strbuild_append_text(&out, " is out of range for ");
-  show(body, &out, ty);
-  ms_strbuild_append_text(&out, "; use a value between ");
+  ms_check_appendf(body->program, &out, "literal %s%S is out of range for %T; use a value between ",
+                   negated ? "-" : "", text, ty);
   append_wide(&out, range.low);
   ms_strbuild_append_text(&out, " and ");
   append_wide(&out, range.high);
@@ -193,9 +177,8 @@ void body_check_int64_literal(Body *body, const MsExpr *number, bool negated) {
   if (!reporting(body) || (literal_value(text, &value) && (value <= (Wide)INT64_MAX || (negated && value == (Wide)INT64_MAX + 1)))) {
     return;
   }
-  ms_check_report(body->program, body->module, number->pos, MS_CHECK_TYPE,
-                  ms_string_from_span(ms_span_of_text("Int literal is outside signed 64-bit range; use a value between "
-                                                      "-9223372036854775808 and 9223372036854775807, or BigInt")));
+  ms_check_reportf(body->program, body->module, number->pos, MS_CHECK_TYPE,
+                   "Int literal is outside signed 64-bit range; use a value between -9223372036854775808 and 9223372036854775807, or BigInt");
 }
 
 void body_check_float_literal(Body *body, const MsExpr *number, MsTy ty) {
@@ -211,10 +194,9 @@ void body_check_float_literal(Body *body, const MsExpr *number, MsTy ty) {
   if (finite) {
     return;
   }
-  ms_check_report(body->program, body->module, number->pos, MS_CHECK_TYPE,
-                  ms_string_from_span(ms_span_of_text(
-                      narrow ? "Float literal is outside finite binary32 range; use a smaller magnitude (about 3.4e38 at most)"
-                             : "Float literal is outside finite binary64 range; use a smaller magnitude (about 1.8e308 at most)")));
+  ms_check_reportf(body->program, body->module, number->pos, MS_CHECK_TYPE, "%s",
+                   narrow ? "Float literal is outside finite binary32 range; use a smaller magnitude (about 3.4e38 at most)"
+                          : "Float literal is outside finite binary64 range; use a smaller magnitude (about 1.8e308 at most)");
 }
 
 void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *list, const MsExpr *index) {
@@ -247,9 +229,8 @@ void body_check_constant_arithmetic(Body *body, const MsExpr *expr, MsTy ty) {
   Wide b = 0;
   Wide divisor = 1;
   if ((op == MS_B_DIV || op == MS_B_REM) && fold(body, expr->u.bin.right, range, &divisor) && divisor == 0) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "division by zero always faults; guard the divisor or use a nonzero constant");
-    report(body, expr, &text);
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                     "division by zero always faults; guard the divisor or use a nonzero constant");
     return;
   }
   Wide value = 0;
@@ -259,12 +240,8 @@ void body_check_constant_arithmetic(Body *body, const MsExpr *expr, MsTy ty) {
   }
   MsStrBuild text = ms_strbuild_new();
   append_wide(&text, a);
-  ms_strbuild_append_text(&text, " ");
-  ms_strbuild_append_text(&text, op_text(op));
-  ms_strbuild_append_text(&text, " ");
+  ms_check_appendf(body->program, &text, " %s ", op_text(op));
   append_wide(&text, b);
-  ms_strbuild_append_text(&text, " overflows ");
-  show(body, &text, ty);
-  ms_strbuild_append_text(&text, " and always faults; use a smaller value or a wider type such as BigInt");
+  ms_check_appendf(body->program, &text, " overflows %T and always faults; use a smaller value or a wider type such as BigInt", ty);
   report(body, expr, &text);
 }

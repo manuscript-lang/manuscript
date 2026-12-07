@@ -1,8 +1,7 @@
 /* compiler/check/mod_decode.c: fast bounds-checked binary `.msmod` decoder for C checker facts. */
-#include "compiler/check/mod_cache.h"
+#include "compiler/check/check_internal.h"
 
 #include "base/alloc.h"
-#include "compiler/check/facts_build.h"
 
 typedef struct Reader {
   const uint8_t *ptr;

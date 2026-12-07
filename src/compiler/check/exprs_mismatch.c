@@ -78,18 +78,14 @@ static const char *operator_text(MsBinaryOp op) {
   }
 }
 
-static void append_type(const Body *body, MsStrBuild *text, MsTy ty) {
-  ms_ty_show(text, body->program->names, &body->program->types, ty);
-}
-
 /* A nullable used where its payload is wanted. */
 static bool optional_hint(const Body *body, MsStrBuild *text, MsTy actual, MsTy other) {
   if (!is_optional(body, actual) || is_optional(body, other)) {
     return false;
   }
-  append_type(body, text, actual);
-  ms_strbuild_append_text(text, " may be absent; test it first with 'if x != null', "
-                                "or give a default with 'x or default'");
+  ms_check_appendf(body->program, text,
+                   "%T may be absent; test it first with 'if x != null', or give a default with 'x or default'",
+                   actual);
   return true;
 }
 
@@ -167,10 +163,7 @@ static bool all_digits(MsSpan text) {
 static void attach_rewrite(Body *body, const MsExpr *expr, MsSpan text, const char *suffix,
                            bool parenthesize) {
   MsStrBuild out = ms_strbuild_new();
-  ms_strbuild_append_text(&out, parenthesize ? "(" : "");
-  ms_strbuild_append(&out, text);
-  ms_strbuild_append_text(&out, parenthesize ? ")" : "");
-  ms_strbuild_append_text(&out, suffix);
+  ms_check_appendf(body->program, &out, "%s%S%s%s", parenthesize ? "(" : "", text, parenthesize ? ")" : "", suffix);
   ms_check_attach_fix(body->program, ms_expr_start(expr), expr->end, ms_strbuild_finish(&out));
   ms_strbuild_free(&out);
 }
@@ -238,16 +231,11 @@ bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsT
     return true;
   }
   MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "operator operands require the same independently known type, found ");
-  append_type(body, &text, left);
-  ms_strbuild_append_text(&text, " ");
-  ms_strbuild_append_text(&text, operator_text(op));
-  ms_strbuild_append_text(&text, " ");
-  append_type(body, &text, right);
-  ms_strbuild_append_text(&text, "; ");
+  ms_check_appendf(body->program, &text,
+                   "operator operands require the same independently known type, found %T %s %T; ",
+                   left, operator_text(op), right);
   append_hint(body, &text, op, left, right);
   ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
-  ms_strbuild_free(&text);
   attach_fix(body, expr, left, right);
   return true;
 }

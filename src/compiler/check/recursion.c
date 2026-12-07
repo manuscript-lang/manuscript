@@ -158,12 +158,10 @@ static void report_edge(Pass *pass, const Edge *edge) {
   if (edge->plain) {
     ms_strbuild_append_text(&text, "; a type may refer to itself only with the same type arguments (e.g. List[Node[T]] inside Node[T])");
   } else {
-    ms_strbuild_append_text(&text, " in ");
-    ms_strbuild_append(&text, ms_names_span(program->names, program->symbols.ptr[edge->owner].name));
+    ms_check_appendf(program, &text, " in %N", program->symbols.ptr[edge->owner].name);
     for (size_t index = 0; index < 2; index++) {
       if (edge->part[index] != MS_NAME_EMPTY) {
-        ms_strbuild_append_text(&text, ".");
-        ms_strbuild_append(&text, ms_names_span(program->names, edge->part[index]));
+        ms_check_appendf(program, &text, ".%N", edge->part[index]);
       }
     }
     ms_strbuild_append_text(&text, "; keep the same type arguments in the same positions along a recursive cycle");

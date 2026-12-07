@@ -1,5 +1,5 @@
 /* compiler/own/callable.c: shared classification of bound method values across ownership passes. */
-#include "compiler/own/callable.h"
+#include "compiler/own/own_internal.h"
 
 #include "compiler/check/methods.h"
 #include "compiler/natives/native_sigs.h"

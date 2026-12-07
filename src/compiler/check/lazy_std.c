@@ -15,7 +15,7 @@
 #include "compiler/check/hooks.h"
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
-#include "compiler/check/lazy_std.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/syntax/parse.h"
 #include "compiler/syntax/walk.h"
 

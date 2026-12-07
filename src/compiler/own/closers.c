@@ -1,7 +1,6 @@
 /* compiler/own/closers.c: fills the `closers` fact table (see closers.h). */
 #include "compiler/own/closers.h"
-#include "compiler/own/bind.h"
-#include "compiler/own/callable.h"
+#include "compiler/own/own_internal.h"
 #include "compiler/own/taken.h"
 #include "compiler/own/result_borrows.h"
 
@@ -19,7 +18,7 @@ typedef struct Closers {
   size_t first;        /* the first closer of the callable being walked */
   uint32_t lambdas;    /* lambdas open around the node being visited */
   uint32_t escaping;   /* of those, the lambdas that outlive the statement: they take what they capture */
-  MsBindingList own;   /* parameters of the lambdas visited: used in their body they are not captures */
+  MsBindIdList own;   /* parameters of the lambdas visited: used in their body they are not captures */
 } Closers;
 
 static bool is_last_read(const Closers *pass, const MsExpr *expr) {
@@ -456,7 +455,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     pass->lambdas++;
     pass->escaping += ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE ? 1u : 0u;
     for (size_t index = 0; index < expr->u.lambda.params.len; index++) {
-      ms_binding_list_push(&pass->own, expr->u.lambda.params.ptr[index]->id);
+      ms_bind_id_list_push(&pass->own, expr->u.lambda.params.ptr[index]->id);
     }
     /* A parameter the lambda's function type takes by `move` is owned by its body, as a function's is. */
     const MsTy fn_ty = ms_facts_type(pass->facts, expr->id);

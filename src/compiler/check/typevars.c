@@ -38,11 +38,8 @@ bool ms_check_intrinsic_type_param(const MsCheckProgram *program, MsName name) {
 }
 
 void ms_check_report_type_param(MsCheckProgram *program, uint32_t module, const MsTypeParam *param) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "duplicate or intrinsic type parameter ");
-  ms_strbuild_append(&text, ms_names_span(program->names, param->name));
-  ms_strbuild_append_text(&text, "; choose a different type parameter name");
-  ms_check_report(program, module, param->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+  ms_check_reportf(program, module, param->pos, MS_CHECK_RESOLUTION,
+                   "duplicate or intrinsic type parameter %N; choose a different type parameter name", param->name);
 }
 
 void ms_check_type_variables(MsCheckProgram *program, uint32_t module) {

@@ -239,14 +239,8 @@ void body_reject_nullable_method(Body *body, const MsExpr *call, const Target *t
   if (kind == REMOVED_NONE) {
     return;
   }
-  const char *write = write_text(kind);
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "a nullable has no method `");
-  ms_strbuild_append(&text, name);
-  ms_strbuild_append_text(&text, "`; write `");
-  ms_strbuild_append_text(&text, write);
-  ms_strbuild_append_text(&text, "`");
-  ms_check_report(body->program, body->module, callee->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(body->program, body->module, callee->pos, MS_CHECK_TYPE,
+                   "a nullable has no method `%S`; write `%s`", name, write_text(kind));
   attach_removed_fix(body, call, kind, target->receiver, name);
 }
 
@@ -282,13 +276,8 @@ static void report_present(Body *body, const MsExpr *whole, const MsExpr *name, 
   if (!body_reports(body) || body->quiet) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append(&text, ms_names_span(body->program->names, name->u.sym));
-  ms_strbuild_append_text(&text, " is present here, so ");
-  ms_strbuild_append_text(&text, what);
-  ms_strbuild_append_text(&text, "; write ");
-  ms_strbuild_append(&text, ms_names_span(body->program->names, name->u.sym));
-  ms_check_report(body->program, body->module, whole->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(body->program, body->module, whole->pos, MS_CHECK_TYPE,
+                   "%N is present here, so %s; write %N", name->u.sym, what, name->u.sym);
   MsSpan written = {0};
   if (slice(body, name, &written)) {
     MsStrBuild fix = ms_strbuild_new();
@@ -323,9 +312,8 @@ bool body_redundant_or(Body *body, const MsExpr *expr) {
   if (!body_reports(body) || body->quiet) {
     return true;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "the left of `or` is never null here, so the right is never used; write the left alone");
-  ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                   "the left of `or` is never null here, so the right is never used; write the left alone");
   MsSpan written = {0};
   if (slice(body, expr->u.bin.left, &written)) {
     MsStrBuild fix = ms_strbuild_new();
@@ -341,10 +329,9 @@ void body_report_if_unwrap(Body *body, const MsStmt *stmt) {
   if (!body_reports(body) || body->quiet || stmt->u.branch.is_mutable) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "a nullable is tested with `!= null`, not unwrapped by `if v := x`; "
-                                 "write `v := x` and then `if v != null { ... }`");
-  ms_check_report(body->program, body->module, stmt->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
+                   "a nullable is tested with `!= null`, not unwrapped by `if v := x`; "
+                   "write `v := x` and then `if v != null { ... }`");
   const MsExpr *cond = stmt->u.branch.cond;
   MsSpan written = {0};
   if (binding->kind != MS_P_NAME || stmt->pos.offset >= binding->pos.offset || cond->end.offset <= binding->pos.offset ||

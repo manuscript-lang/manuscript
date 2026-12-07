@@ -1,11 +1,9 @@
 /* compiler/own/look_stores.c: see look_stores.h. */
-#include "compiler/own/look_stores.h"
+#include "compiler/own/own_internal.h"
 
 #include "base/arena.h"
-#include "compiler/own/bind.h"
 #include "compiler/own/look_fields.h"
 #include "compiler/own/result_borrows.h"
-#include "compiler/own/scopes.h"
 #include "compiler/syntax/walk.h"
 
 enum { MAX_DEPTH = 16 };
@@ -391,25 +389,18 @@ static bool close_order_hazard(const MsOwnBinding *source, const MsOwnBinding *h
 }
 
 static void report(Stores *pass, const Store *store, const MsOwnBinding *source, bool drop_order) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "this stores a value that looks at `");
-  ms_strbuild_append(&text, ms_names_span(pass->program->names, source->name));
-  ms_strbuild_append_text(&text, "` (bound at ");
-  ms_strbuild_append_u64(&text, source->at.line);
-  ms_strbuild_append_text(&text, ":");
-  ms_strbuild_append_u64(&text, source->at.column);
   if (drop_order) {
-    ms_strbuild_append_text(&text, ") in a `Closeable` value declared earlier in the same block, so `");
-    ms_strbuild_append(&text, ms_names_span(pass->program->names, source->name));
-    ms_strbuild_append_text(&text, "` would drop before `close()` runs; declare `");
-    ms_strbuild_append(&text, ms_names_span(pass->program->names, source->name));
-    ms_strbuild_append_text(&text, "` before the `Closeable` holder, or store `.clone()` of the part you need");
+    ms_own_reportf(pass->program, pass->module, store->at,
+                   "this stores a value that looks at `%N` (bound at %u:%u) in a `Closeable` value declared earlier in the "
+                   "same block, so `%N` would drop before `close()` runs; declare `%N` before the `Closeable` holder, or "
+                   "store `.clone()` of the part you need",
+                   source->name, source->at.line, source->at.column, source->name, source->name);
   } else {
-    ms_strbuild_append_text(&text, ") in a place that is used after `");
-    ms_strbuild_append(&text, ms_names_span(pass->program->names, source->name));
-    ms_strbuild_append_text(&text, "` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need");
+    ms_own_reportf(pass->program, pass->module, store->at,
+                   "this stores a value that looks at `%N` (bound at %u:%u) in a place that is used after `%N` ends; declare "
+                   "the owner before the place that holds the view, or store `.clone()` of the part you need",
+                   source->name, source->at.line, source->at.column, source->name);
   }
-  ms_check_report(pass->program, pass->module, store->at, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
 
 static void judge(Stores *pass) {
