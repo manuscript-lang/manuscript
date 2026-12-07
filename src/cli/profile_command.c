@@ -586,7 +586,7 @@ static int build_and_profile(Profile *profile, MsCheckedInput *checked) {
   }
   MsSpan error = {0};
   const MsLinkRequest request = {.program = &checked->program, .entry = checked->entry,
-                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry),
+                                 .source_path = ms_pipeline_source_path(&checked->graph, checked->entry), .graph = &checked->graph,
                                  .build_type = invocation->build_type,
                                  .output = profile->program, .link = invocation->link.ptr, .link_count = invocation->link.len,
                                  .static_libc = invocation->static_libc};

@@ -79,4 +79,4 @@ test "a C struct crosses by value" {
 
 An extern has no body. It may be exported. It cannot be generic, take defaults or `var` parameters, or be a method.
 
-Pass `--link <file>` (repeatable) to `ms build`, `ms run`, `ms test`, or `ms bench` to link an object file or static library that defines `extern fn` symbols.
+Pass `--link <file>` (repeatable) to `ms build`, `ms run`, `ms test`, or `ms bench` to link an object file or static library that defines `extern fn` symbols. A project can list the same files in `ms.toml` under [`[link]`](../../developer-tooling/builds/project-configuration.md#native-files), with a table per OS.

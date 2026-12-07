@@ -4,7 +4,7 @@
 
 // What the package commands read of an `ms.toml`: its `[project]` keys,
 // `[dependencies]`,
-// `[effects]` and `[workspace]`, validated as src/compiler/project/manifest.c does. Each
+// `[effects]`, `[link]` and `[workspace]`, validated as src/compiler/project/manifest.c does. Each
 // error starts with the line and column of the table header, key or value it is about,
 // which `manifest_toml.ms` records while reading.
 import (
@@ -305,6 +305,10 @@ export fn read_manifest(file String) PackageManifest! {
 			or table.name == "dependencies"
 			or table.name == "effects"
 			or table.name == "workspace"
+			or table.name == "link"
+			or table.name == "link.linux"
+			or table.name == "link.macos"
+			or table.name == "link.windows"
 		)
 
 		if not known {
@@ -316,7 +320,7 @@ export fn read_manifest(file String) PackageManifest! {
 			return error(
 				error_at(
 					table.at,
-					f"unsupported manifest table [{table.name}]; ms.toml supports only [project], [workspace], [aliases], [embed], [dependencies] and [effects]: {hint}",
+					f"unsupported manifest table [{table.name}]; ms.toml supports only [project], [workspace], [aliases], [embed], [dependencies], [effects] and [link]: {hint}",
 				)
 			)
 		}
@@ -418,6 +422,29 @@ export fn read_manifest(file String) PackageManifest! {
 	manifest.dependencies = manifest.dependencies.sorted(
 		(a, b) => a.name.compare(b.name)
 	)
+
+	for name in ["link", "link.linux", "link.macos", "link.windows"] {
+		for entry in entries_of(document, name) {
+			if entry.key != "files" {
+				return error(
+					error_at(
+						entry.key_at,
+						f"unknown link key {entry.key}; [link] and [link.linux], [link.macos], [link.windows] accept files",
+					)
+				)
+			}
+
+			// Only the table of the OS being built for is read; every table is checked.
+			_files := string_list(
+				entry,
+				"file",
+				"files",
+				"[\"native/libgreet.a\"]",
+				"\"native/libgreet.a\"",
+				true,
+			).map_error(why => fail(entry.value_at, "files", why))?
+		}
+	}
 
 	for entry in entries_of(document, "effects") {
 		if not valid_alias(entry.key) or entry.key == "@std" {
@@ -590,6 +617,20 @@ test "an unknown project key is reported at the key" {
 test "a project value of the wrong type is reported at the value" {
 	message := failure_of("[project]\nname = 4\n")?
 	expect_equal(message, "2:8: name must be a string; write name = \"...\"")?
+}
+
+test "an unknown link key is reported at the key" {
+	message := failure_of(
+		"[project]\nname = \"app\"\nsource = \"src\"\n\n[link.macos]\nframeworks = [\"Security\"]\n"
+	)?
+	expect_true(message.starts_with("6:1: unknown link key frameworks; "))?
+}
+
+test "link files must be a list of strings" {
+	message := failure_of(
+		"[project]\nname = \"app\"\nsource = \"src\"\n\n[link]\nfiles = \"native/libgreet.a\"\n"
+	)?
+	expect_true(message.starts_with("6:9: files: files are a list of strings"))?
 }
 
 test "a bad version names its line and column" {

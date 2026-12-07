@@ -5,6 +5,7 @@ import (
 	TomlValue, parse from "@std/data/toml.ms",
 	canonicalize, exists, list, read_file from "@std/os/fs.ms",
 	dirname, join, normalize from "@std/os/path.ms",
+	Os, os from "@std/os/system.ms",
 )
 
 export type Manifest {
@@ -14,6 +15,8 @@ export type Manifest {
 	workspace_members List[String]
 	is_workspace Bool
 	embeds Map[String, String] = Map[String, String]()
+	// `[link] files`, then this OS's `[link.<os>] files`: canonical native files to link in order.
+	link_files List[String] = []
 }
 
 export fn as_str(v TomlValue?) String? {
@@ -105,6 +108,23 @@ export fn load_manifest(manifest_path String) Manifest! {
 		}
 	}
 
+	var link_files = List[String]()
+	link := as_table(top.get("link")) or Map[String, TomlValue]()
+
+	host := match os() {
+		Os.Windows => "windows"
+		Os.Macos => "macos"
+		_ => "linux"
+	}
+
+	host_link := as_table(link.get(host)) or Map[String, TomlValue]()
+	for rel in as_str_list(link.get("files")) {
+		link_files.append(canon_path(join([root.clone(), rel])))
+	}
+	for rel in as_str_list(host_link.get("files")) {
+		link_files.append(canon_path(join([root.clone(), rel])))
+	}
+
 	ws := as_table(top.get("workspace"))
 	var members = List[String]()
 	if ws != null {
@@ -124,6 +144,7 @@ export fn load_manifest(manifest_path String) Manifest! {
 			embeds: embeds,
 			workspace_members: members,
 			is_workspace: ws != null,
+			link_files: link_files,
 		)
 	)
 }
@@ -143,4 +164,21 @@ export fn find_enclosing_manifest(start_dir String) String? {
 	}
 
 	return null
+}
+
+// The native files the project that holds `file` (an `ms.toml`, a directory, or a
+// source file) links in; empty without a manifest.
+export fn project_link_files(file String) List[String] {
+	absolute := canon_path(file)
+	candidate := if absolute.ends_with("ms.toml") {
+		absolute
+	} else {
+		find_enclosing_manifest(dirname(absolute)) or ""
+	}
+	if candidate.is_empty() { return [] }
+
+	loaded := load_manifest(candidate)
+	if loaded.is_error() { return [] }
+
+	return loaded.get().link_files.clone()
 }
