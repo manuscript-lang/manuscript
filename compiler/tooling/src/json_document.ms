@@ -3,7 +3,7 @@
 import (
 	Data from "@std/core.ms",
 
-	json_pretty from "./json_out.ms",
+	json_pretty_diagnostics from "./json_out.ms",
 )
 
 // A place in a source file.
@@ -42,5 +42,5 @@ export type FindingsDocument {
 
 // `value` as indented JSON, the layout every command document uses.
 export fn render[T Data](value T) String {
-	return json_pretty(value).get()
+	return json_pretty_diagnostics(value).get()
 }

@@ -7,7 +7,7 @@
 // differ. Parity with src/cli/fmt_command.c, with `--drop-labels`.
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
-	stderr, stdout from "@std/io/io.ms",
+	stderr from "@std/io/io.ms",
 	working_directory from "@std/os/env.ms",
 	canonicalize, exists, read_file, stat, write_file from "@std/os/fs.ms",
 	join, normalize from "@std/os/path.ms",
@@ -242,7 +242,7 @@ fn run_fmt(options FmtOptions) Int! {
 	}
 
 	if options.json {
-		void stdout().write(render(fmt_document(outcomes))).get()
+		print(render(fmt_document(outcomes)))
 	}
 	return ok(status)
 }
