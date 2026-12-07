@@ -3,7 +3,7 @@
  * `c_fn(f)` is the address of an entry function made for `f`: it checks that C called it on a thread the runtime owns
  * (`msrt_c_callback_enter`), then calls `f` with the C arguments. A call of a `CFn` is a call of C through the address
  * the pointer holds, in C's convention. */
-#include <stdio.h>
+#include <string.h>
 
 #include "compiler/lower/lower_fn.h"
 #include "compiler/lower/lower_internal.h"
@@ -13,13 +13,11 @@
 static uint32_t callback_entry(LowerFn *fn, uint32_t callee) {
   MirModule *module = fn->cx->module;
   const MirFunc target = module->funcs.ptr[callee];
-  char text[256];
   const MsSpan callee_name = ms_names_span(&module->names, target.name);
-  const int length = snprintf(text, sizeof text, "cfn.%.*s", (int)callee_name.len, (const char *)callee_name.ptr);
-  if (length < 0 || (size_t)length >= sizeof text) {
-    (void)fn_fail(fn, "the name of a function handed to C is too long");
-    return MIR_NONE;
-  }
+  char *text = MS_ARENA_NEW_ARRAY(&module->arena, char, callee_name.len + sizeof "cfn.");
+  memcpy(text, "cfn.", 4);
+  memcpy(text + 4, callee_name.ptr, callee_name.len);
+  text[4 + callee_name.len] = '\0';
   const MsName name = mir_name(module, ms_span_of_text(text));
   for (uint32_t index = 0; index < module->funcs.len; index++) {
     if (module->funcs.ptr[index].name == name) {
