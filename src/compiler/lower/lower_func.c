@@ -717,19 +717,10 @@ static bool lower_body(Lower *cx, uint32_t index) {
   fn.returns_view = cx->module->funcs.ptr[instance.func].ret_view;
   const bool ok = fn_stmts(&fn, target->func->body) && !fn.failed;
   finish_body(&fn);
-  MirFunc built;
-  if (!mir_b_into_func(&fn.b, &built) || !ok) {
-    return !fn.failed ? lower_fail(cx, "a function could not be built") : false;
+  if (!lower_fn_finish(&fn, instance.func, ok, (MirFuncKind)fn.b.func.kind,
+                       (MirLinkage)cx->module->funcs.ptr[instance.func].linkage, "a function could not be built")) {
+    return false;
   }
-  MirFunc *slot = &cx->module->funcs.ptr[instance.func];
-  built.linkage = slot->linkage;
-  built.keeps_scoped = slot->keeps_scoped;
-  built.ret_borrowed = slot->ret_borrowed;
-  built.ret_view = slot->ret_view;
-  built.display = slot->display;
-  built.closer = slot->closer;
-  mir_func_release(slot);
-  *slot = built;
   cx->instances.ptr[index].lowered = true;
   return true;
 }
@@ -781,6 +772,73 @@ void lower_release(Lower *cx) {
   lower_glue_list_free(&cx->glues);
   lower_source_list_free(&cx->sources);
   mir_idlist_free(&cx->files);
+}
+
+/* ---- process entry (`main.entry` wrapper) ---- */
+
+enum { ENTRY_OK_CASE = 0, ENTRY_ERROR_CASE = 1, ENTRY_MESSAGE_FIELD = 0 };
+
+static void entry_report(Lower *cx, MirBuilder *b, const MirAltDef *def, uint32_t alt, MirValue result, MirBlock fail) {
+  mir_b_switch_to(b, fail);
+  const MirTy error_ty = def->cases[ENTRY_ERROR_CASE].fields[0].ty;
+  const MirValue error = mir_b_alt_get(b, result, alt, ENTRY_ERROR_CASE, 0, error_ty);
+  const MirValue message = mir_b_type_get(b, error, mir_ty_data(cx->module, error_ty)->id, ENTRY_MESSAGE_FIELD, MIR_STR);
+  const MirParam param = {MIR_STR, (uint8_t)MM_BORROW};
+  const uint32_t write = lower_rt_extern(cx, "msrt_io_write_stderr", &param, 1, MIR_VOID, false);
+  (void)mir_b_call_rt1(b, write, mir_b_str_cstr(b, "error: "));
+  (void)mir_b_call_rt1(b, write, message);
+  (void)mir_b_call_rt1(b, write, mir_b_str_cstr(b, "\n"));
+  mir_b_drop(b, result);
+  mir_b_ret(b, mir_b_iconst(b, 1));
+}
+
+static MirValue entry_success_status(Lower *cx, MirBuilder *b, const MirAltDef *def, uint32_t alt, MirValue result) {
+  const MirTy payload = def->cases[ENTRY_OK_CASE].nfields == 0 ? MIR_VOID : def->cases[ENTRY_OK_CASE].fields[0].ty;
+  const MirTyData *data = mir_ty_data(cx->module, payload);
+  const bool is_int = payload == MIR_INT;
+  if (!is_int && !(data->kind == MK_OPT && data->elem == MIR_INT)) {
+    return mir_b_iconst(b, 0);
+  }
+  const MirValue value = mir_b_alt_get(b, result, alt, ENTRY_OK_CASE, 0, payload);
+  if (is_int) {
+    return value;
+  }
+  const MirValue some = mir_b_opt_is_some(b, value);
+  const MirValue inner = mir_b_opt_get(b, value, MIR_INT);
+  return mir_b_select(b, some, inner, mir_b_iconst(b, 0));
+}
+
+static uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
+  const MirFunc *main = &cx->module->funcs.ptr[main_func];
+  const MirTyData *ret = mir_ty_data(cx->module, main->ret);
+  const bool is_result = main->ret != MIR_VOID && ret->kind == MK_ALT && cx->module->alts.ptr[ret->id].std == MSTD_RESULT;
+  if (main->nparams != 0 || (main->ret != MIR_VOID && !is_result)) {
+    return main_func;
+  }
+  MirBuilder b;
+  mir_b_init(&b, cx->module, mir_name(cx->module, ms_span_of_text("main.entry")), NULL, 0, MIR_INT);
+  const MirValue result = mir_b_call(&b, main_func, NULL, 0);
+  if (is_result) {
+    const MirAltDef *def = &cx->module->alts.ptr[ret->id];
+    const MirValue tag = mir_b_alt_tag(&b, result);
+    const MirValue failed = mir_b_icmp(&b, MCC_EQ, tag, mir_b_iconst(&b, ENTRY_ERROR_CASE));
+    const MirBlock fail = mir_b_new_block(&b);
+    const MirBlock done = mir_b_new_block(&b);
+    mir_b_cond_seal(&b, failed, fail, done);
+    entry_report(cx, &b, def, ret->id, result, fail);
+    mir_b_switch_to(&b, done);
+    const MirValue status = entry_success_status(cx, &b, def, ret->id, result);
+    mir_b_drop(&b, result);
+    mir_b_ret(&b, status);
+  } else {
+    mir_b_ret(&b, mir_b_iconst(&b, 0));
+  }
+  uint32_t id = MIR_NONE;
+  if (!mir_b_finish(&b, &id)) {
+    (void)lower_fail(cx, "the entry function could not be built");
+    return MIR_NONE;
+  }
+  return id;
 }
 
 bool ms_lower_program(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error) {
