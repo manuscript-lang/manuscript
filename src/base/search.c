@@ -412,8 +412,3 @@ size_t ms_rfind(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
   }
   return SIZE_MAX;
 }
-
-/* `ms_find` as a function, for callers that cannot inline it: the Manuscript `Bytes` searches. */
-size_t ms_find_at(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
-  return ms_find(hay, n, needle, m);
-}

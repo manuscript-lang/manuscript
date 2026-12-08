@@ -11,6 +11,8 @@
 /* ms-op: msrt_bytes_is_empty list_is_empty */
 /* ms-sig: msrt_bytes_copy(b: *const VecVal, out: *mut VecVal) @method=Bytes.values @end */
 const uint8_t *msrt_bytes_data(const MsList *b);
+int64_t msrt_bytes_find(const MsList *b, const MsList *v);
+int64_t msrt_bytes_rfind(const MsList *b, const MsList *v);
 void msrt_bytes_copy(const MsList *b, MsList *out);
 /* ms-sig: msrt_bytes_index_of_byte(b: *const VecVal, value: i64, start: i64, out: *mut i64) -> u8
  * */

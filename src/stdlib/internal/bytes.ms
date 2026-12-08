@@ -27,19 +27,8 @@ export extern fn msrt_bytes_join(parts List[Bytes]) Bytes
 // The C library's byte comparison: zero when the first `count` bytes of both are equal.
 export extern fn memcmp(left, right ConstPtr[UInt8], count Int) CInt
 
-// The first offset of the `needle_length` bytes at `needle` in the `length` bytes at
-// `hay`, or -1. An empty needle matches at 0.
-export extern fn ms_find_at(
-	hay ConstPtr[UInt8],
-	length Int,
-	needle ConstPtr[UInt8],
-	needle_length Int,
-) Int
+// The first offset of `needle` in `hay`, or -1; an empty needle matches at 0.
+export extern fn msrt_bytes_find(hay, needle Bytes) Int
 
-// The last such offset, or -1; an empty needle matches at `length`.
-export extern fn ms_rfind(
-	hay ConstPtr[UInt8],
-	length Int,
-	needle ConstPtr[UInt8],
-	needle_length Int,
-) Int
+// The last offset of `needle` in `hay`, or -1; an empty needle matches at the length.
+export extern fn msrt_bytes_rfind(hay, needle Bytes) Int

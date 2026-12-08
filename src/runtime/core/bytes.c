@@ -51,6 +51,16 @@ uint8_t msrt_bytes_index_of_byte(const MsBytes *b, int64_t value, int64_t start,
   return 1;
 }
 
+int64_t msrt_bytes_find(const MsBytes *b, const MsBytes *v) {
+  const size_t at = ms_find(b->ptr, b->len, v->ptr, v->len);
+  return at == SIZE_MAX ? -1 : (int64_t)at;
+}
+
+int64_t msrt_bytes_rfind(const MsBytes *b, const MsBytes *v) {
+  const size_t at = ms_rfind(b->ptr, b->len, v->ptr, v->len);
+  return at == SIZE_MAX ? -1 : (int64_t)at;
+}
+
 const uint8_t *msrt_bytes_data(const MsBytes *b) {
   return b->ptr;
 }

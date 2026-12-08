@@ -2,12 +2,12 @@ import (
 	ConstPtr from "@std/c.ms",
 
 	memcmp,
-	ms_find_at,
-	ms_rfind,
 	msrt_bits_bit_and,
 	msrt_bits_shift_right,
+	msrt_bytes_find,
 	msrt_bytes_join,
 	msrt_bytes_read_word,
+	msrt_bytes_rfind,
 	msrt_float32_from_bits,
 	msrt_float32_to_bits,
 	msrt_float_from_bits,
@@ -37,9 +37,8 @@ fn Bytes.clone() Bytes {
 fn move Bytes.into_string() String? { ... }
 
 // Tests whether `value` occurs as a byte subsequence.
-// ms: allow_effect ffi
 fn Bytes.contains(value Bytes) Bool {
-	return ms_find_at(self.data(), self.length(), value.data(), value.length()) >= 0
+	return msrt_bytes_find(self, value) >= 0
 }
 
 /*
@@ -82,9 +81,8 @@ fn Bytes.get_or(index Int, default UInt8) UInt8 {
 }
 
 // Returns the first matching byte offset or `null`; empty `value` matches at zero.
-// ms: allow_effect ffi
 fn Bytes.index_of(value Bytes) Int? {
-	at := ms_find_at(self.data(), self.length(), value.data(), value.length())
+	at := msrt_bytes_find(self, value)
 	if at < 0 { return null }
 
 	return at
@@ -96,9 +94,8 @@ fn Bytes.index_of_byte(value UInt8, start Int = 0) Int? { ... }
 
 // Returns the last matching byte offset or `null`; empty `value` matches at
 // length().
-// ms: allow_effect ffi
 fn Bytes.last_index_of(value Bytes) Int? {
-	at := ms_rfind(self.data(), self.length(), value.data(), value.length())
+	at := msrt_bytes_rfind(self, value)
 	if at < 0 { return null }
 
 	return at
