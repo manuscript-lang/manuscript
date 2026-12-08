@@ -19,6 +19,9 @@ MS_NODISCARD MS_NONNULL bool ms_file_read(MsSpan path, MsBytes *out);
 
 /* Closes a descriptor: 0, or a negative libuv code (the descriptor is gone either way). */
 int ms_file_close_fd(int fd);
+/* Creates `path` if missing and takes an advisory lock on it without waiting: shared or `exclusive`. On success `*fd`
+ * holds the lock until `ms_file_close_fd` (or the process ending) releases it; false when another holder blocks it. */
+MS_NODISCARD MS_NONNULL bool ms_file_try_lock(MsSpan path, bool exclusive, int *fd);
 /* Writes `data` as the whole file, creating or truncating it. */
 MS_NODISCARD bool ms_file_write(MsSpan path, MsSpan data);
 MS_NODISCARD bool ms_file_is_regular(MsSpan path);

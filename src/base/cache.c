@@ -76,7 +76,6 @@ static bool stat_info(MsSpan path, uint64_t *size_out, int64_t *mtime_ns_out, bo
   return ok;
 }
 
-static const int64_t STALE_GENERATION_NS = INT64_C(3600) * INT64_C(1000000000);
 static const int64_t TOUCH_INTERVAL_NS = INT64_C(60) * INT64_C(1000000000);
 
 static void touch_if_stale(MsSpan path, int64_t mtime_ns) {
@@ -385,6 +384,16 @@ void ms_cache_key_hex(MsSpan data, uint8_t out[MS_CACHE_KEY_LEN]) {
   }
 }
 
+/* Takes the lock file of the generation directory `gen`: shared by every compiler using it, exclusive for the one
+ * removing it. False when the lock is held otherwise or cannot be made. */
+static bool lock_generation(MsSpan gen, bool exclusive, int *fd) {
+  MsStrBuild path = ms_strbuild_new();
+  ms_path_append_joined(&path, gen, ms_span_of_text(".lock"));
+  const bool taken = ms_file_try_lock(ms_strbuild_span(&path), exclusive, fd);
+  ms_strbuild_free(&path);
+  return taken;
+}
+
 void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode mode, uint64_t max_bytes) {
   *cache = (MsCache){.mode = mode,
                      .root = ms_string_from_span(root),
@@ -412,6 +421,7 @@ void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode 
   cache->link_dir = ms_strbuild_finish(&link);
   cache->writable = ms_dir_make_all(ms_string_span(&cache->gen_dir));
   if (cache->writable) {
+    cache->locked = lock_generation(ms_string_span(&cache->gen_dir), false, &cache->lock_fd);
     int64_t mtime_ns = 0;
     if (stat_info(ms_string_span(&cache->gen_dir), NULL, &mtime_ns, NULL)) {
       touch_if_stale(ms_string_span(&cache->gen_dir), mtime_ns);
@@ -420,6 +430,8 @@ void ms_cache_open(MsCache *cache, MsSpan root, MsSpan compiler_id, MsCacheMode 
 }
 
 void ms_cache_close(MsCache *cache) {
+  if (cache->locked) (void)ms_file_close_fd(cache->lock_fd);
+  cache->locked = false;
   ms_string_release(&cache->root);
   ms_string_release(&cache->gen_dir);
   ms_string_release(&cache->obj_dir);
@@ -656,18 +668,13 @@ static void prune_generations(const MsCache *cache) {
   const size_t keep_others = MS_CACHE_KEEP_GENERATIONS > 1 ? MS_CACHE_KEEP_GENERATIONS - 1 : 0;
   if (count > keep_others) {
     ms_sort((uint8_t *)gens, count, sizeof *gens, compare_oldest_first, NULL);
-    int64_t now_ns = 0;
-    uv_timespec64_t now;
-    if (uv_clock_gettime(UV_CLOCK_REALTIME, &now) == 0) {
-      now_ns = (int64_t)now.tv_sec * INT64_C(1000000000) + (int64_t)now.tv_nsec;
-    }
     for (size_t i = 0; i < count - keep_others; i++) {
-      /* A generation another compiler used within the hour is live: its processes are still storing and linking
-       * objects there, and removing it under them fails their link. Only idle ones go. */
-      const bool idle = now_ns > 0 && gens[i].mtime_ns <= now_ns && (uint64_t)now_ns - (uint64_t)gens[i].mtime_ns >= (uint64_t)STALE_GENERATION_NS;
-      if (idle) {
-        ms_path_remove_tree(ms_string_span(&gens[i].path));
-      }
+      /* A generation some compiler holds open is live: its processes are still storing and linking objects there, and
+       * removing it under them fails their link. Only a generation nobody holds a lock on goes. */
+      int fd = -1;
+      if (!lock_generation(ms_string_span(&gens[i].path), true, &fd)) continue;
+      ms_path_remove_tree(ms_string_span(&gens[i].path));
+      (void)ms_file_close_fd(fd);
     }
   }
   for (size_t i = 0; i < count; i++) {

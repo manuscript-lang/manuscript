@@ -165,11 +165,22 @@ static void test_live_generation_survives_prune(MsSpan tmp) {
     ms_path_append_joined(&dirs[i], ms_strbuild_span(&root), ms_span_of_text(others[i]));
     check(ms_dir_make_all(ms_strbuild_span(&dirs[i])), "mkdir live gen");
   }
+  /* Two compilers hold the other generations open, as `ms build` does while it stores and links. */
+  MsCache holders[2];
+  for (size_t i = 0; i < 2; i++) {
+    ms_cache_open(&holders[i], ms_strbuild_span(&root), ms_span_of_text(others[i]), MS_CACHE_ON, 100);
+  }
   MsCache cache;
   ms_cache_open(&cache, ms_strbuild_span(&root), ms_span_of_text("dddddddddddddddd"), MS_CACHE_ON, 100);
   ms_cache_prune(&cache, NULL, 0);
   check(ms_dir_exists(ms_strbuild_span(&dirs[0])) && ms_dir_exists(ms_strbuild_span(&dirs[1])),
-        "generations used within the hour survive prune");
+        "generations a compiler holds open survive prune");
+  /* Once nobody holds them, the excess one goes. */
+  ms_cache_close(&holders[0]);
+  ms_cache_close(&holders[1]);
+  ms_cache_prune(&cache, NULL, 0);
+  check(ms_dir_exists(ms_strbuild_span(&dirs[0])) != ms_dir_exists(ms_strbuild_span(&dirs[1])),
+        "an unheld generation beyond the kept ones is removed");
   ms_strbuild_free(&dirs[0]);
   ms_strbuild_free(&dirs[1]);
   ms_cache_close(&cache);
