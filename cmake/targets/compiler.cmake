@@ -99,7 +99,7 @@ ms_library(ms_opt compiler/opt
   SOURCES
     opt_copyelim.c opt_fuse.c opt_inline.c
     opt_inline_closure.c opt_inline_iface.c opt_lastuse.c opt_pipeline.c opt_probe.c
-    opt_range.c opt_range_eval.c opt_range_len.c opt_range_prove.c opt_simplify.c
+    opt_range.c opt_range_eval.c opt_range_prove.c opt_simplify.c
     opt_simplify_fold.c opt_sortgen.c opt_strfast.c opt_strfuse.c opt_unwind.c
   LINK ms_mir ms_base m)
 

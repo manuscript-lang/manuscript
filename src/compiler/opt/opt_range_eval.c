@@ -1,4 +1,4 @@
-/* range: the transfer function, environments, and conditional branch refinements. */
+/* range: transfer function, environments, branch refinements, and edit collection. */
 #include "base/sort.h"
 #include "compiler/opt/opt_range.h"
 
@@ -9,8 +9,8 @@ void rg_corners(RgArith op, RgItv x, RgItv y, RgWide *lo, RgWide *hi) {
   RgWide mn = 0, mx = 0;
   for (int k = 0; k < 4; k++) {
     const RgWide r = op == RG_MUL ? xs[k >> 1] * ys[k & 1] : xs[k >> 1] / ys[k & 1];
-    if (k == 0 || r < mn) { mn = r; }
-    if (k == 0 || r > mx) { mx = r; }
+    if (k == 0 || r < mn) mn = r;
+    if (k == 0 || r > mx) mx = r;
   }
   *lo = mn;
   *hi = mx;
@@ -28,46 +28,39 @@ static RgItv rg_wrapped(bool exact, RgWide lo, RgWide hi) {
   return exact ? rg_clamp(lo, hi) : rg_exact_itv(lo, hi);
 }
 
+static void rg_sum_range(MirOp op, RgItv x, RgItv y, RgWide *lo, RgWide *hi) {
+  if (op == MOP_IAdd || op == MOP_IAddChk || op == MOP_UAddChk) {
+    *lo = (RgWide)x.lo + y.lo;
+    *hi = (RgWide)x.hi + y.hi;
+  } else if (op == MOP_ISub || op == MOP_ISubChk) {
+    *lo = (RgWide)x.lo - y.hi;
+    *hi = (RgWide)x.hi - y.lo;
+  } else {
+    rg_corners(RG_MUL, x, y, lo, hi);
+  }
+}
+
 static bool rg_eval_add_sub_mul(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
   RgItv x, y;
-  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) {
-    return false;
-  }
+  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
   const bool checked = inst->op == MOP_IAddChk || inst->op == MOP_ISubChk || inst->op == MOP_IMulChk;
-  const bool exact = checked || rg_is_exact(fa->f, inst->res);
   RgWide lo, hi;
-  if (inst->op == MOP_IAdd || inst->op == MOP_IAddChk) {
-    lo = (RgWide)x.lo + y.lo;
-    hi = (RgWide)x.hi + y.hi;
-  } else if (inst->op == MOP_ISub || inst->op == MOP_ISubChk) {
-    lo = (RgWide)x.lo - y.hi;
-    hi = (RgWide)x.hi - y.lo;
-  } else {
-    rg_corners(RG_MUL, x, y, &lo, &hi);
-  }
-  *out = rg_wrapped(exact, lo, hi);
+  rg_sum_range((MirOp)inst->op, x, y, &lo, &hi);
+  *out = rg_wrapped(checked || rg_is_exact(fa->f, inst->res), lo, hi);
   return true;
 }
 
 static bool rg_eval_unsigned(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
   RgItv x, y;
-  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) {
-    return false;
-  }
-  if (x.lo < 0 || y.lo < 0) {
-    *out = RG_TOP;
-    return true;
-  }
+  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
+  if (x.lo < 0 || y.lo < 0) { *out = RG_TOP; return true; }
   RgWide lo, hi;
-  if (inst->op == MOP_UAddChk) {
-    lo = (RgWide)x.lo + y.lo;
-    hi = (RgWide)x.hi + y.hi;
-  } else if (inst->op == MOP_USubChk) {
+  if (inst->op == MOP_USubChk) {
     lo = (RgWide)x.lo - y.hi;
     lo = lo > 0 ? lo : 0;
     hi = x.hi;
   } else {
-    rg_corners(RG_MUL, x, y, &lo, &hi);
+    rg_sum_range((MirOp)inst->op, x, y, &lo, &hi);
   }
   *out = rg_exact_itv(lo, hi);
   return true;
@@ -75,43 +68,20 @@ static bool rg_eval_unsigned(const RgFa *fa, const MirInst *inst, const RgEnv *e
 
 static bool rg_eval_div(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
   RgItv x, y;
-  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) {
-    return false;
-  }
+  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
   if (inst->op == MOP_SDiv || inst->op == MOP_SDivChk) {
     RgWide lo, hi;
-    if (y.lo > 0 || y.hi < 0) {
-      rg_corners(RG_DIV, x, y, &lo, &hi);
-      *out = rg_clamp(lo, hi);
-    } else {
-      *out = RG_TOP;
-    }
+    if (y.lo > 0 || y.hi < 0) { rg_corners(RG_DIV, x, y, &lo, &hi); *out = rg_clamp(lo, hi); }
+    else *out = RG_TOP;
     return true;
   }
   const RgWide ylo = y.lo < 0 ? -(RgWide)y.lo : y.lo, yhi = y.hi < 0 ? -(RgWide)y.hi : y.hi;
   const RgWide m = ylo > yhi ? ylo : yhi;
-  if (m == 0) {
-    *out = RG_TOP;
-    return true;
-  }
+  if (m == 0) { *out = RG_TOP; return true; }
   RgWide lo = -(m - 1), hi = m - 1;
-  if (x.lo >= 0) {
-    lo = 0;
-    hi = x.hi < hi ? x.hi : hi;
-  } else if (x.hi <= 0) {
-    hi = 0;
-    lo = x.lo > lo ? x.lo : lo;
-  }
+  if (x.lo >= 0) { lo = 0; hi = x.hi < hi ? x.hi : hi; }
+  else if (x.hi <= 0) { hi = 0; lo = x.lo > lo ? x.lo : lo; }
   *out = rg_clamp(lo, hi);
-  return true;
-}
-
-static bool rg_eval_neg(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
-  RgItv x;
-  if (!rg_get(fa, inst->args[0], env, &x)) {
-    return false;
-  }
-  *out = rg_wrapped(inst->op == MOP_INegChk || rg_is_exact(fa->f, inst->res), -(RgWide)x.hi, -(RgWide)x.lo);
   return true;
 }
 
@@ -122,35 +92,28 @@ static bool rg_eval_bool_logic(const RgFa *fa, const MirInst *inst, const RgEnv 
   }
   const bool points = rg_is_point(x) && rg_is_point(y);
   *out = RG_BOOL;
-  switch ((MirOp)inst->op) {
-  case MOP_And:
-    if (points) { *out = rg_point(x.lo & y.lo); }
-    else if (x.hi == 0 || y.hi == 0) { *out = rg_point(0); }
-    break;
-  case MOP_Or:
-    if (points) { *out = rg_point(x.lo | y.lo); }
-    else if (x.lo == 1 || y.lo == 1) { *out = rg_point(1); }
-    break;
-  case MOP_Xor:
-    if (points) { *out = rg_point(x.lo ^ y.lo); }
-    break;
-  default:
-    if (rg_is_point(x)) { *out = rg_point(1 - x.lo); }
-    break;
+  if (inst->op == MOP_And) {
+    if (points) *out = rg_point(x.lo & y.lo);
+    else if (x.hi == 0 || y.hi == 0) *out = rg_point(0);
+  } else if (inst->op == MOP_Or) {
+    if (points) *out = rg_point(x.lo | y.lo);
+    else if (x.lo == 1 || y.lo == 1) *out = rg_point(1);
+  } else if (inst->op == MOP_Xor) {
+    if (points) *out = rg_point(x.lo ^ y.lo);
+  } else if (rg_is_point(x)) {
+    *out = rg_point(1 - x.lo);
   }
   return true;
 }
 
 static bool rg_eval_int_bits(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
   RgItv x, y;
-  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) {
-    return false;
-  }
+  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
   *out = RG_TOP;
   if (inst->op == MOP_And) {
-    if (x.lo >= 0 && y.lo >= 0) { *out = (RgItv){0, x.hi < y.hi ? x.hi : y.hi}; }
-    else if (x.lo >= 0) { *out = (RgItv){0, x.hi}; }
-    else if (y.lo >= 0) { *out = (RgItv){0, y.hi}; }
+    if (x.lo >= 0 && y.lo >= 0) *out = (RgItv){0, x.hi < y.hi ? x.hi : y.hi};
+    else if (x.lo >= 0) *out = (RgItv){0, x.hi};
+    else if (y.lo >= 0) *out = (RgItv){0, y.hi};
   } else if (x.lo >= 0 && y.lo >= 0) {
     const uint64_t m = (uint64_t)(x.hi > y.hi ? x.hi : y.hi);
     *out = (RgItv){0, m == 0 ? 0 : (int64_t)(UINT64_MAX >> __builtin_clzll(m))};
@@ -160,9 +123,7 @@ static bool rg_eval_int_bits(const RgFa *fa, const MirInst *inst, const RgEnv *e
 
 static bool rg_eval_shift(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
   RgItv x, y;
-  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) {
-    return false;
-  }
+  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
   *out = RG_TOP;
   if (inst->op == MOP_Shl && rg_is_point(y) && y.lo >= 0 && y.lo < 63) {
     const RgWide scale = (RgWide)1 << y.lo;
@@ -186,6 +147,25 @@ static bool rg_int_range(const MirModule *m, MirTy ty, RgItv *out) {
   }
 }
 
+static bool rg_decide(const RgFa *fa, MirCc cc, MirValue a, MirValue b, RgItv x, RgItv y,
+                      const RgEnv *env, bool *result) {
+  bool lt, le, gt, ge;
+  rg_rel_known(fa, a, b, env, &lt, &le);
+  rg_rel_known(fa, b, a, env, &gt, &ge);
+  const bool ilt = x.hi < y.lo, ile = x.hi <= y.lo, igt = x.lo > y.hi, ige = x.lo >= y.hi;
+  const bool eq_true = (rg_is_point(x) && rg_is_point(y) && x.lo == y.lo) || rg_same_value(fa, a, b);
+  const bool ne_true = ilt || igt || lt || gt;
+  switch (cc) {
+  case MCC_LT: *result = ilt || lt; return *result || ige || ge;
+  case MCC_LE: *result = ile || le; return *result || igt || gt;
+  case MCC_GT: *result = igt || gt; return *result || ile || le;
+  case MCC_GE: *result = ige || ge; return *result || ilt || lt;
+  case MCC_EQ: *result = eq_true; return eq_true || ne_true;
+  case MCC_NE: *result = ne_true; return ne_true || eq_true;
+  default: return false;
+  }
+}
+
 static bool rg_eval_cmp(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv top, RgItv *out) {
   if (inst->imm.tag != MI_CC || !rg_tracked(fa->f->values.ptr[inst->args[0]]) ||
       !rg_tracked(fa->f->values.ptr[inst->args[1]])) {
@@ -193,81 +173,53 @@ static bool rg_eval_cmp(const RgFa *fa, const MirInst *inst, const RgEnv *env, R
     return true;
   }
   RgItv x, y;
-  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) {
-    return false;
-  }
+  if (!rg_get(fa, inst->args[0], env, &x) || !rg_get(fa, inst->args[1], env, &y)) return false;
   bool holds = false;
-  const bool known = rg_decide(fa, (MirCc)inst->imm.a, inst->args[0], inst->args[1], x, y, env, &holds);
-  *out = known ? rg_point(holds ? 1 : 0) : RG_BOOL;
-  return true;
-}
-
-static bool rg_eval_select(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
-  RgItv c, x, y;
-  if (!rg_get(fa, inst->args[0], env, &c) || !rg_get(fa, inst->args[1], env, &x) ||
-      !rg_get(fa, inst->args[2], env, &y)) {
-    return false;
-  }
-  *out = rg_is_point(c) ? (c.lo != 0 ? x : y) : rg_join(x, y);
+  *out = rg_decide(fa, (MirCc)inst->imm.a, inst->args[0], inst->args[1], x, y, env, &holds)
+           ? rg_point(holds ? 1 : 0) : RG_BOOL;
   return true;
 }
 
 static RgItv rg_eval_alt_tag(const RgFa *fa, const MirInst *inst, RgItv top) {
   const MirTyData *d = mir_ty_data(fa->m, fa->f->values.ptr[inst->args[0]]);
-  if (d->kind != MK_ALT) {
-    return top;
-  }
+  if (d->kind != MK_ALT) return top;
   const int64_t n = fa->m->alts.ptr[d->id].ncases;
   return (RgItv){0, n - 1 > 0 ? n - 1 : 0};
 }
 
 bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) {
-  if (inst->res == MIR_NONE) {
-    return false;
-  }
+  if (inst->res == MIR_NONE) return false;
   const MirTy ty = fa->f->values.ptr[inst->res];
-  if (!rg_tracked(ty)) {
-    return false;
-  }
-  const RgItv top = rg_type_top(ty);
-  const RgItv len = {0, (int64_t)1 << RGE_LEN_MAX_SHIFT};
+  if (!rg_tracked(ty)) return false;
+  const RgItv top = rg_type_top(ty), len = {0, (int64_t)1 << RGE_LEN_MAX_SHIFT};
   int64_t n = 0;
-  RgItv r;
+  RgItv c, x, y, r;
   switch ((MirOp)inst->op) {
-  case MOP_IConst:
-    *out = inst->imm.tag == MI_INT ? rg_point(inst->imm.i) : top;
-    return true;
-  case MOP_BConst:
-    *out = inst->imm.tag == MI_BOOL ? rg_point(inst->imm.a != 0 ? 1 : 0) : top;
-    return true;
-  case MOP_IAdd: case MOP_IAddChk: case MOP_ISub: case MOP_ISubChk: case MOP_IMul:
-  case MOP_IMulChk:
+  case MOP_IConst: *out = inst->imm.tag == MI_INT ? rg_point(inst->imm.i) : top; return true;
+  case MOP_BConst: *out = inst->imm.tag == MI_BOOL ? rg_point(inst->imm.a != 0 ? 1 : 0) : top; return true;
+  case MOP_IAdd: case MOP_IAddChk: case MOP_ISub: case MOP_ISubChk: case MOP_IMul: case MOP_IMulChk:
     return rg_eval_add_sub_mul(fa, inst, env, out);
   case MOP_INeg: case MOP_INegChk:
-    return rg_eval_neg(fa, inst, env, out);
+    if (!rg_get(fa, inst->args[0], env, &x)) return false;
+    *out = rg_wrapped(inst->op == MOP_INegChk || rg_is_exact(fa->f, inst->res), -(RgWide)x.hi, -(RgWide)x.lo);
+    return true;
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
     return rg_eval_unsigned(fa, inst, env, out);
   case MOP_SDiv: case MOP_SDivChk: case MOP_SRem: case MOP_SRemChk:
     return rg_eval_div(fa, inst, env, out);
   case MOP_And: case MOP_Or: case MOP_Xor:
     return ty == MIR_BOOL ? rg_eval_bool_logic(fa, inst, env, out) : rg_eval_int_bits(fa, inst, env, out);
-  case MOP_Not:
-    return rg_eval_bool_logic(fa, inst, env, out);
-  case MOP_Shl: case MOP_Sshr:
-    return rg_eval_shift(fa, inst, env, out);
-  case MOP_ICmp:
-    return rg_eval_cmp(fa, inst, env, top, out);
-  case MOP_B2I:
-    *out = (RgItv){0, 255};
-    return true;
+  case MOP_Not: return rg_eval_bool_logic(fa, inst, env, out);
+  case MOP_Shl: case MOP_Sshr: return rg_eval_shift(fa, inst, env, out);
+  case MOP_ICmp: return rg_eval_cmp(fa, inst, env, top, out);
+  case MOP_B2I: *out = (RgItv){0, 255}; return true;
   case MOP_Select:
-    return rg_eval_select(fa, inst, env, out);
-  case MOP_ListLen:
-    *out = rg_list_length(fa, inst->args[0], &n) ? rg_point(n) : len;
+    if (!rg_get(fa, inst->args[0], env, &c) || !rg_get(fa, inst->args[1], env, &x) ||
+        !rg_get(fa, inst->args[2], env, &y)) return false;
+    *out = rg_is_point(c) ? (c.lo != 0 ? x : y) : rg_join(x, y);
     return true;
-  case MOP_StrBytes:
-    *out = len;
-    return true;
+  case MOP_ListLen: *out = rg_list_length(fa, inst->args[0], &n) ? rg_point(n) : len; return true;
+  case MOP_StrBytes: *out = len; return true;
   case MOP_Conv:
     *out = ty == MIR_INT && rg_int_range(fa->m, fa->f->values.ptr[inst->args[0]], &r) ? r : top;
     return true;
@@ -278,12 +230,8 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
       *out = (RgItv){fa->f->entry[2 * slot], fa->f->entry[2 * slot + 1]};
     }
     return true;
-  case MOP_AltTag:
-    *out = rg_eval_alt_tag(fa, inst, top);
-    return true;
-  default:
-    *out = top;
-    return true;
+  case MOP_AltTag: *out = rg_eval_alt_tag(fa, inst, top); return true;
+  default: *out = top; return true;
   }
 }
 
@@ -293,19 +241,10 @@ static uint32_t rg_env_find(const RgEnv *e, MirValue v) {
   uint32_t lo = 0, hi = e->nent;
   while (lo < hi) {
     const uint32_t mid = lo + (hi - lo) / 2;
-    if (e->ent[mid].v < v) { lo = mid + 1; }
-    else { hi = mid; }
+    if (e->ent[mid].v < v) lo = mid + 1;
+    else hi = mid;
   }
   return lo;
-}
-
-static bool rg_env_lookup(const RgEnv *e, MirValue v, RgItv *out) {
-  const uint32_t at = rg_env_find(e, v);
-  if (at < e->nent && e->ent[at].v == v) {
-    *out = e->ent[at].itv;
-    return true;
-  }
-  return false;
 }
 
 void rg_env_narrow(RgEnv *e, MirValue v, RgWide lo, RgWide hi) {
@@ -317,24 +256,19 @@ void rg_env_narrow(RgEnv *e, MirValue v, RgWide lo, RgWide hi) {
     return;
   }
   const RgItv itv = rg_meet(RG_TOP, fresh, &met) ? met : fresh;
-  if (e->nent == e->cent) {
-    e->ent = (RgEnt *)opt_grow(e->arena, e->ent, e->nent, &e->cent, sizeof(RgEnt));
-  }
+  if (e->nent == e->cent) e->ent = (RgEnt *)opt_grow(e->arena, e->ent, e->nent, &e->cent, sizeof(RgEnt));
   __builtin_memmove(&e->ent[at + 1], &e->ent[at], (size_t)(e->nent - at) * sizeof(RgEnt));
   e->ent[at] = (RgEnt){v, itv};
   e->nent++;
 }
 
 static void rg_env_add_rel(RgEnv *e, MirValue a, MirValue b, bool strict) {
-  RgRel r = {a, b, strict};
-  OPT_PUSH(e->arena, e->rel, e->nrel, e->crel, RgRel, r);
+  OPT_PUSH(e->arena, e->rel, e->nrel, e->crel, RgRel, ((RgRel){a, b, strict}));
 }
 
 static bool rg_env_has_rel(const RgEnv *e, const RgRel *r) {
   for (uint32_t i = 0; i < e->nrel; i++) {
-    if (e->rel[i].a == r->a && e->rel[i].b == r->b && e->rel[i].strict == r->strict) {
-      return true;
-    }
+    if (e->rel[i].a == r->a && e->rel[i].b == r->b && e->rel[i].strict == r->strict) return true;
   }
   return false;
 }
@@ -356,48 +290,23 @@ static RgEnv rg_env_clone(MsArena *arena, const RgEnv *src) {
 
 /* ---- value facts and pruning ---- */
 
-const MirInst *rg_def_inst(const RgFa *fa, MirValue v) {
-  if (v >= fa->nv || fa->def_blk[v] == MIR_NONE) {
-    return NULL;
-  }
-  return &fa->f->blocks.ptr[fa->def_blk[v]].insts.ptr[fa->def_idx[v]];
-}
-
-bool rg_constant(const RgFa *fa, MirValue v, int64_t *out) {
-  const MirInst *i = rg_def_inst(fa, v);
-  if (i == NULL || i->op != MOP_IConst || i->imm.tag != MI_INT) {
-    return false;
-  }
-  *out = i->imm.i;
-  return true;
-}
-
 static bool rg_bconst(const RgFa *fa, MirValue v, bool *out) {
   const MirInst *i = rg_def_inst(fa, v);
-  if (i == NULL || i->op != MOP_BConst || i->imm.tag != MI_BOOL) {
-    return false;
-  }
+  if (i == NULL || i->op != MOP_BConst || i->imm.tag != MI_BOOL) return false;
   *out = i->imm.a != 0;
   return true;
 }
 
-uint32_t rg_class(const RgFa *fa, MirValue v) {
-  return fa->lenof[v] != MIR_NONE ? fa->lenof[v] : fa->lengths[v];
-}
-
-bool rg_tracked(MirTy ty) { return ty == MIR_INT || ty == MIR_BOOL || ty == MIR_UINT64; }
-
 static RgItv rg_unsigned(MirTy ty, RgItv itv) { return ty == MIR_UINT64 && itv.lo < 0 ? RG_TOP : itv; }
 
 bool rg_get(const RgFa *fa, MirValue v, const RgEnv *env, RgItv *out) {
-  if (!fa->has_base[v]) {
-    return false;
-  }
+  if (!fa->has_base[v]) return false;
   const MirTy ty = fa->f->values.ptr[v];
   RgItv b = rg_unsigned(ty, fa->base[v]);
   if (env->nent != 0) {
-    RgItv r, met;
-    if (rg_env_lookup(env, v, &r) && rg_meet(b, rg_unsigned(ty, r), &met)) {
+    const uint32_t at = rg_env_find(env, v);
+    RgItv met;
+    if (at < env->nent && env->ent[at].v == v && rg_meet(b, rg_unsigned(ty, env->ent[at].itv), &met)) {
       b = met;
     }
   }
@@ -410,9 +319,7 @@ static bool rg_prune_live(const RgFa *fa, MirValue v, uint32_t pos) {
 }
 
 static bool rg_prune_reach(const RgFa *fa, MirValue v, uint32_t pos) {
-  if (rg_prune_live(fa, v, pos)) {
-    return true;
-  }
+  if (rg_prune_live(fa, v, pos)) return true;
   const MirInst *d = rg_def_inst(fa, v);
   int64_t c = 0;
   return d != NULL && (d->op == MOP_IAdd || d->op == MOP_IAddChk || d->op == MOP_ISub ||
@@ -424,42 +331,27 @@ static bool rg_has_u32(const uint32_t *v, uint32_t n, uint32_t x) {
   uint32_t lo = 0, hi = n;
   while (lo < hi) {
     const uint32_t mid = lo + (hi - lo) / 2;
-    if (v[mid] == x) { return true; }
-    if (v[mid] < x) { lo = mid + 1; }
-    else { hi = mid; }
+    if (v[mid] == x) return true;
+    if (v[mid] < x) lo = mid + 1;
+    else hi = mid;
   }
   return false;
 }
 
-static int64_t rg_cmp_u32(uint8_t *env, const uint8_t *x, const uint8_t *y) {
-  (void)env;
-  const uint32_t a = *(const uint32_t *)(const void *)x, b = *(const uint32_t *)(const void *)y;
-  return (a > b) - (a < b);
-}
-
 static void rg_prune(RgFa *fa, RgEnv *env, uint32_t bi) {
-  if (env->nent == 0 && env->nrel == 0) {
-    return;
-  }
+  if (env->nent == 0 && env->nrel == 0) return;
   const uint32_t pos = fa->rpo_pos[bi];
   uint32_t kept = 0;
   for (uint32_t i = 0; i < env->nent; i++) {
-    if (rg_prune_live(fa, env->ent[i].v, pos)) {
-      env->ent[kept++] = env->ent[i];
-    }
+    if (rg_prune_live(fa, env->ent[i].v, pos)) env->ent[kept++] = env->ent[i];
   }
   env->nent = kept;
-  if (env->nrel == 0) {
-    return;
-  }
-  uint32_t *starts = RG_NEW(rg_tmp(fa), uint32_t, (size_t)env->nrel + 1);
-  uint32_t nstarts = 0;
+  if (env->nrel == 0) return;
+  uint32_t *starts = RG_NEW(rg_tmp(fa), uint32_t, (size_t)env->nrel + 1), nstarts = 0;
   for (uint32_t i = 0; i < env->nrel; i++) {
-    if (rg_prune_reach(fa, env->rel[i].b, pos)) {
-      starts[nstarts++] = rg_class(fa, env->rel[i].a);
-    }
+    if (rg_prune_reach(fa, env->rel[i].b, pos)) starts[nstarts++] = rg_class(fa, env->rel[i].a);
   }
-  ms_sort((uint8_t *)starts, nstarts, sizeof *starts, rg_cmp_u32, NULL);
+  ms_sort((uint8_t *)starts, nstarts, sizeof *starts, opt_cmp_u32, NULL);
   kept = 0;
   for (uint32_t i = 0; i < env->nrel; i++) {
     const RgRel *r = &env->rel[i];
@@ -491,12 +383,8 @@ RgEnv rg_edge_env(RgFa *fa, MsArena *arena, const RgEdge *e) {
 static const RgEdge *rg_entry_edge(const RgFa *fa, uint32_t bi) {
   const RgEdge *entry = NULL;
   for (uint32_t k = fa->in_start[bi]; k < fa->in_start[bi + 1]; k++) {
-    if (mir_tree_dominates(&fa->dom, bi, fa->in[k].pred)) {
-      continue;
-    }
-    if (entry != NULL) {
-      return NULL;
-    }
+    if (mir_tree_dominates(&fa->dom, bi, fa->in[k].pred)) continue;
+    if (entry != NULL) return NULL;
     entry = &fa->in[k];
   }
   return entry;
@@ -504,10 +392,7 @@ static const RgEdge *rg_entry_edge(const RgFa *fa, uint32_t bi) {
 
 void rg_build_env(RgFa *fa, uint32_t bi, RgEnv *out) {
   MsArena *arena = &fa->gen[fa->round & 1];
-  if (bi == 0) {
-    *out = (RgEnv){.arena = arena};
-    return;
-  }
+  if (bi == 0) { *out = (RgEnv){.arena = arena}; return; }
   const RgEnv *parent = &fa->envs[fa->idom[bi]];
   if (parent->nent == 0 && parent->nrel == 0) {
     *out = (RgEnv){.arena = arena};
@@ -517,25 +402,17 @@ void rg_build_env(RgFa *fa, uint32_t bi, RgEnv *out) {
   }
   const RgEdge *edge = fa->in_start[bi + 1] - fa->in_start[bi] == 1 ? &fa->in[fa->in_start[bi]]
                                                                       : rg_entry_edge(fa, bi);
-  if (edge != NULL) {
-    rg_apply_edge(fa, out, edge->pred, edge);
-  }
+  if (edge != NULL) rg_apply_edge(fa, out, edge->pred, edge);
 }
 
 static bool rg_refine_param(RgFa *fa, MirValue cond, bool truth, RgEnv *env) {
-  if (fa->param_blk[cond] == MIR_NONE) {
-    return false;
-  }
+  if (fa->param_blk[cond] == MIR_NONE) return false;
   const uint32_t bi = fa->param_blk[cond], pi = fa->param_idx[cond];
   const uint32_t n = fa->in_start[bi + 1] - fa->in_start[bi];
   for (uint32_t k = fa->in_start[bi]; k < fa->in_start[bi + 1]; k++) {
-    if (fa->rpo_pos[fa->in[k].pred] >= fa->rpo_pos[bi]) {
-      return true;
-    }
+    if (fa->rpo_pos[fa->in[k].pred] >= fa->rpo_pos[bi]) return true;
   }
-  if (n == 0) {
-    return true;
-  }
+  if (n == 0) return true;
   const RgEdge *viable = NULL;
   uint32_t nviable = 0;
   for (uint32_t k = fa->in_start[bi]; k < fa->in_start[bi + 1]; k++) {
@@ -545,27 +422,19 @@ static bool rg_refine_param(RgFa *fa, MirValue cond, bool truth, RgEnv *env) {
       nviable++;
     }
   }
-  if (nviable != 1) {
-    return true;
-  }
+  if (nviable != 1) return true;
   RgEnv e = rg_edge_env(fa, rg_tmp(fa), viable);
   rg_refine_cond(fa, viable->args[pi], truth, &e);
-  for (uint32_t i = 0; i < e.nent; i++) {
-    rg_env_narrow(env, e.ent[i].v, e.ent[i].itv.lo, e.ent[i].itv.hi);
-  }
+  for (uint32_t i = 0; i < e.nent; i++) rg_env_narrow(env, e.ent[i].v, e.ent[i].itv.lo, e.ent[i].itv.hi);
   for (uint32_t i = 0; i < e.nrel; i++) {
-    if (!rg_env_has_rel(env, &e.rel[i])) {
-      rg_env_add_rel(env, e.rel[i].a, e.rel[i].b, e.rel[i].strict);
-    }
+    if (!rg_env_has_rel(env, &e.rel[i])) rg_env_add_rel(env, e.rel[i].a, e.rel[i].b, e.rel[i].strict);
   }
   return true;
 }
 
 static bool rg_arm_can(const RgFa *fa, MirValue v, MirCc cc, int64_t k, bool truth, uint32_t depth) {
   int64_t c = 0;
-  if (rg_constant(fa, v, &c)) {
-    return mir_cc_holds(cc, c, k) == truth;
-  }
+  if (rg_constant(fa, v, &c)) return mir_cc_holds(cc, c, k) == truth;
   const MirInst *d = rg_def_inst(fa, v);
   if (d != NULL && d->op == MOP_Select && depth > 0) {
     return rg_arm_can(fa, d->args[1], cc, k, truth, depth - 1) ||
@@ -577,178 +446,210 @@ static bool rg_arm_can(const RgFa *fa, MirValue v, MirCc cc, int64_t k, bool tru
 static void rg_refine_select(RgFa *fa, MirValue v, MirCc cc, int64_t k, bool truth, RgEnv *env,
                              uint32_t depth) {
   const MirInst *d = rg_def_inst(fa, v);
-  if (d == NULL || d->op != MOP_Select || depth == 0) {
-    return;
+  if (d == NULL || d->op != MOP_Select || depth == 0) return;
+  const bool cx = rg_arm_can(fa, d->args[1], cc, k, truth, 3);
+  const bool cy = rg_arm_can(fa, d->args[2], cc, k, truth, 3);
+  if (cx != cy) {
+    rg_refine_cond(fa, d->args[0], cx, env);
+    rg_refine_select(fa, cx ? d->args[1] : d->args[2], cc, k, truth, env, depth - 1);
   }
-  const MirValue c = d->args[0], x = d->args[1], y = d->args[2];
-  const bool cx = rg_arm_can(fa, x, cc, k, truth, 3), cy = rg_arm_can(fa, y, cc, k, truth, 3);
-  if (cx && !cy) {
-    rg_refine_cond(fa, c, true, env);
-    rg_refine_select(fa, x, cc, k, truth, env, depth - 1);
-  } else if (cy && !cx) {
-    rg_refine_cond(fa, c, false, env);
-    rg_refine_select(fa, y, cc, k, truth, env, depth - 1);
-  }
-}
-
-static void rg_refine_select_cond(RgFa *fa, const MirInst *inst, bool truth, RgEnv *env) {
-  const MirValue c = inst->args[0], x = inst->args[1], y = inst->args[2];
-  bool bx = false, by = false;
-  const bool hx = rg_bconst(fa, x, &bx), hy = rg_bconst(fa, y, &by);
-  if (hx && bx && !truth) {
-    rg_refine_cond(fa, c, false, env);
-    rg_refine_cond(fa, y, false, env);
-  } else if (hy && !by && truth) {
-    rg_refine_cond(fa, c, true, env);
-    rg_refine_cond(fa, x, true, env);
-  } else if (hx && !bx && truth) {
-    rg_refine_cond(fa, c, false, env);
-    rg_refine_cond(fa, y, true, env);
-  } else if (hy && by && !truth) {
-    rg_refine_cond(fa, c, true, env);
-    rg_refine_cond(fa, x, false, env);
-  }
-}
-
-static void rg_refine_ucmp(RgFa *fa, MirCc cc, MirValue a, MirValue b, RgEnv *env) {
-  RgItv ia, ib;
-  if (!rg_get(fa, a, env, &ia) || !rg_get(fa, b, env, &ib)) {
-    return;
-  }
-  if (cc == MCC_ULT && ib.lo >= 0) { rg_env_narrow(env, a, 0, (RgWide)ib.hi - 1); }
-  else if (cc == MCC_ULE && ib.lo >= 0) { rg_env_narrow(env, a, 0, ib.hi); }
-  else if (cc == MCC_UGT && ia.lo >= 0) { rg_env_narrow(env, b, 0, (RgWide)ia.hi - 1); }
-  else if (cc == MCC_UGE && ia.lo >= 0) { rg_env_narrow(env, b, 0, ia.hi); }
 }
 
 static bool rg_narrow_step(const RgFa *fa, MirValue *v, RgWide *lo, RgWide *hi, RgEnv *env) {
   const MirInst *i = rg_def_inst(fa, *v);
-  if (i == NULL || (i->op != MOP_IAddChk && i->op != MOP_ISubChk)) {
-    return false;
-  }
+  if (i == NULL || (i->op != MOP_IAddChk && i->op != MOP_ISubChk)) return false;
   int64_t k0 = 0, k1 = 0;
   const bool c0 = rg_constant(fa, i->args[0], &k0), c1 = rg_constant(fa, i->args[1], &k1);
-  if (c0 == c1) {
-    return false;
-  }
+  if (c0 == c1) return false;
   MirValue p = c1 ? i->args[0] : i->args[1];
   RgWide plo = *lo + k1, phi = *hi + k1;
-  if (i->op == MOP_IAddChk) {
-    plo = *lo - (c1 ? k1 : k0);
-    phi = *hi - (c1 ? k1 : k0);
-  } else if (!c1) {
-    plo = (RgWide)k0 - *hi;
-    phi = (RgWide)k0 - *lo;
-  }
+  if (i->op == MOP_IAddChk) { plo = *lo - (c1 ? k1 : k0); phi = *hi - (c1 ? k1 : k0); }
+  else if (!c1) { plo = (RgWide)k0 - *hi; phi = (RgWide)k0 - *lo; }
   rg_env_narrow(env, p, plo, phi);
-  *v = p;
-  *lo = plo;
-  *hi = phi;
+  *v = p; *lo = plo; *hi = phi;
   return true;
 }
 
 static void rg_narrow_back(const RgFa *fa, RgEnv *env, MirValue v, RgWide lo, RgWide hi) {
   rg_env_narrow(env, v, lo, hi);
-  for (int step = 0; step < 3 && rg_narrow_step(fa, &v, &lo, &hi, env); step++) {
-  }
+  for (int step = 0; step < 3 && rg_narrow_step(fa, &v, &lo, &hi, env); step++) {}
 }
 
 static void rg_refine_ne(const RgFa *fa, RgEnv *env, MirValue a, RgItv ia, RgItv ib) {
-  if (!rg_is_point(ib)) {
-    return;
-  }
-  if (ia.lo == ib.lo) {
-    rg_narrow_back(fa, env, a, (RgWide)ia.lo + 1, INT64_MAX);
-  } else if (ia.hi == ib.lo) {
-    rg_narrow_back(fa, env, a, INT64_MIN, (RgWide)ia.hi - 1);
-  }
+  if (!rg_is_point(ib)) return;
+  if (ia.lo == ib.lo) rg_narrow_back(fa, env, a, (RgWide)ia.lo + 1, INT64_MAX);
+  else if (ia.hi == ib.lo) rg_narrow_back(fa, env, a, INT64_MIN, (RgWide)ia.hi - 1);
 }
 
 static void rg_refine_cmp(RgFa *fa, MirCc cc, MirValue a, MirValue b, RgEnv *env) {
   RgItv ia, ib;
-  if (!rg_get(fa, a, env, &ia) || !rg_get(fa, b, env, &ib)) {
+  if (!rg_get(fa, a, env, &ia) || !rg_get(fa, b, env, &ib)) return;
+  if (cc >= MCC_ULT) {
+    if (cc == MCC_ULT && ib.lo >= 0) rg_env_narrow(env, a, 0, (RgWide)ib.hi - 1);
+    else if (cc == MCC_ULE && ib.lo >= 0) rg_env_narrow(env, a, 0, ib.hi);
+    else if (cc == MCC_UGT && ia.lo >= 0) rg_env_narrow(env, b, 0, (RgWide)ia.hi - 1);
+    else if (cc == MCC_UGE && ia.lo >= 0) rg_env_narrow(env, b, 0, ia.hi);
     return;
   }
-  const RgWide al = ia.lo, ah = ia.hi, bl = ib.lo, bh = ib.hi;
-  const RgWide min = INT64_MIN, max = INT64_MAX;
-  switch (cc) {
-  case MCC_LT:
-    rg_narrow_back(fa, env, a, min, bh - 1);
-    rg_narrow_back(fa, env, b, al + 1, max);
-    rg_env_add_rel(env, a, b, true);
-    break;
-  case MCC_LE:
-    rg_narrow_back(fa, env, a, min, bh);
-    rg_narrow_back(fa, env, b, al, max);
-    rg_env_add_rel(env, a, b, false);
-    break;
-  case MCC_GT:
-    rg_narrow_back(fa, env, a, bl + 1, max);
-    rg_narrow_back(fa, env, b, min, ah - 1);
-    rg_env_add_rel(env, b, a, true);
-    break;
-  case MCC_GE:
-    rg_narrow_back(fa, env, a, bl, max);
-    rg_narrow_back(fa, env, b, min, ah);
-    rg_env_add_rel(env, b, a, false);
-    break;
-  case MCC_EQ:
-    rg_narrow_back(fa, env, a, bl, bh);
-    rg_narrow_back(fa, env, b, al, ah);
+  if (cc == MCC_GT || cc == MCC_GE) {
+    MirValue t = a; a = b; b = t;
+    RgItv it = ia; ia = ib; ib = it;
+    cc = cc == MCC_GT ? MCC_LT : MCC_LE;
+  }
+  if (cc == MCC_LT || cc == MCC_LE) {
+    const RgWide adj = cc == MCC_LT ? 1 : 0;
+    rg_narrow_back(fa, env, a, INT64_MIN, (RgWide)ib.hi - adj);
+    rg_narrow_back(fa, env, b, (RgWide)ia.lo + adj, INT64_MAX);
+    rg_env_add_rel(env, a, b, cc == MCC_LT);
+  } else if (cc == MCC_EQ) {
+    rg_narrow_back(fa, env, a, ib.lo, ib.hi);
+    rg_narrow_back(fa, env, b, ia.lo, ia.hi);
     rg_env_add_rel(env, a, b, false);
     rg_env_add_rel(env, b, a, false);
-    break;
-  case MCC_NE:
+  } else if (cc == MCC_NE) {
     rg_refine_ne(fa, env, a, ia, ib);
     rg_refine_ne(fa, env, b, ib, ia);
-    break;
-  default:
-    break;
   }
 }
 
 void rg_refine_cond(RgFa *fa, MirValue cond, bool truth, RgEnv *env) {
-  if (rg_refine_param(fa, cond, truth, env)) {
-    return;
-  }
+  if (rg_refine_param(fa, cond, truth, env)) return;
   const MirInst *inst = rg_def_inst(fa, cond);
-  if (inst == NULL) {
-    return;
-  }
-  switch ((MirOp)inst->op) {
-  case MOP_ICmp:
-    if (inst->imm.tag == MI_CC) {
-      const MirCc cc = (MirCc)inst->imm.a;
-      if (cc >= MCC_ULT) {
-        rg_refine_ucmp(fa, truth ? cc : mir_cc_negated(cc), inst->args[0], inst->args[1], env);
-        break;
-      }
-      int64_t k = 0;
-      if (rg_constant(fa, inst->args[1], &k)) {
-        rg_refine_select(fa, inst->args[0], cc, k, truth, env, 4);
-      }
-      rg_refine_cmp(fa, truth ? cc : mir_cc_negated(cc), inst->args[0], inst->args[1], env);
+  if (inst == NULL) return;
+  if (inst->op == MOP_ICmp && inst->imm.tag == MI_CC) {
+    const MirCc cc = (MirCc)inst->imm.a;
+    int64_t k = 0;
+    if (cc < MCC_ULT && rg_constant(fa, inst->args[1], &k)) {
+      rg_refine_select(fa, inst->args[0], cc, k, truth, env, 4);
     }
-    break;
-  case MOP_Select:
-    rg_refine_select_cond(fa, inst, truth, env);
-    break;
-  case MOP_Not:
+    rg_refine_cmp(fa, truth ? cc : mir_cc_negated(cc), inst->args[0], inst->args[1], env);
+  } else if (inst->op == MOP_Select) {
+    bool bx = false, by = false;
+    const bool hx = rg_bconst(fa, inst->args[1], &bx), hy = rg_bconst(fa, inst->args[2], &by);
+    if ((hx && bx != truth) || (hy && by != truth)) {
+      const bool take_x = !(hx && bx != truth);
+      rg_refine_cond(fa, inst->args[0], take_x, env);
+      rg_refine_cond(fa, inst->args[take_x ? 1 : 2], truth, env);
+    }
+  } else if (inst->op == MOP_Not) {
     rg_refine_cond(fa, inst->args[0], !truth, env);
-    break;
-  case MOP_And:
-    if (truth) {
-      rg_refine_cond(fa, inst->args[0], true, env);
-      rg_refine_cond(fa, inst->args[1], true, env);
-    }
-    break;
-  case MOP_Or:
-    if (!truth) {
-      rg_refine_cond(fa, inst->args[0], false, env);
-      rg_refine_cond(fa, inst->args[1], false, env);
-    }
-    break;
-  default:
-    break;
+  } else if ((inst->op == MOP_And && truth) || (inst->op == MOP_Or && !truth)) {
+    rg_refine_cond(fa, inst->args[0], truth, env);
+    rg_refine_cond(fa, inst->args[1], truth, env);
   }
+}
+
+/* ---- edits ---- */
+
+typedef struct RgSite {
+  RgFa *fa;
+  RgEdits *out;
+  uint32_t bi, ii;
+  const MirInst *inst;
+  const RgEnv *env;
+} RgSite;
+
+static void rg_push_edit(RgFa *fa, RgEdits *out, RgEdit e) {
+  OPT_PUSH(&fa->arena, out->v, out->n, out->cap, RgEdit, e);
+}
+
+static void rg_edit_op(const RgSite *s, MirOp op) {
+  rg_push_edit(s->fa, s->out, (RgEdit){.kind = RG_EDIT_OP, .op = (uint8_t)op, .block = s->bi, .index = s->ii});
+}
+
+static void rg_edit_arith(const RgSite *s, bool is_signed) {
+  RgItv x, y;
+  if (!rg_get(s->fa, s->inst->args[0], s->env, &x) || !rg_get(s->fa, s->inst->args[1], s->env, &y)) return;
+  if (!is_signed && (x.lo < 0 || y.lo < 0)) return;
+  RgWide lo, hi;
+  const MirOp raw = (MirOp)s->inst->op;
+  rg_sum_range(raw, x, y, &lo, &hi);
+  const bool safe = raw == MOP_USubChk ? x.lo >= y.hi
+                    : (rg_fits(lo, hi) || (is_signed && rg_flat_index_fits(s->fa, s->inst, s->bi, s->ii, s->env)));
+  if (!safe) return;
+  MirOp op = MOP_IMul;
+  if (raw == MOP_IAddChk || raw == MOP_UAddChk) op = MOP_IAdd;
+  else if (raw == MOP_ISubChk || raw == MOP_USubChk) op = MOP_ISub;
+  rg_edit_op(s, op);
+}
+
+static void rg_edit_inst(const RgSite *s) {
+  RgItv x, y;
+  int64_t n = 0;
+  switch ((MirOp)s->inst->op) {
+  case MOP_ListLen:
+    if (rg_list_length(s->fa, s->inst->args[0], &n)) {
+      rg_push_edit(s->fa, s->out, (RgEdit){.kind = RG_EDIT_INT, .block = s->bi, .index = s->ii, .value = n});
+    }
+    break;
+  case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk: rg_edit_arith(s, true); break;
+  case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk: rg_edit_arith(s, false); break;
+  case MOP_INegChk:
+    if (rg_get(s->fa, s->inst->args[0], s->env, &x) && x.lo != INT64_MIN) rg_edit_op(s, MOP_INeg);
+    break;
+  case MOP_SDivChk: case MOP_SRemChk:
+    if (rg_get(s->fa, s->inst->args[0], s->env, &x) && rg_get(s->fa, s->inst->args[1], s->env, &y) &&
+        (y.lo > 0 || y.hi < 0) && (!(y.lo <= -1 && -1 <= y.hi) || x.lo > INT64_MIN)) {
+      rg_edit_op(s, s->inst->op == MOP_SDivChk ? MOP_SDiv : MOP_SRem);
+    }
+    break;
+  case MOP_ListGet: case MOP_ListAddr:
+    if (rg_get(s->fa, s->inst->args[1], s->env, &x) &&
+        rg_index_in_bounds(s->fa, s->inst->args[1], s->inst->args[0], s->bi, s->ii, s->env)) {
+      rg_edit_op(s, s->inst->op == MOP_ListAddr ? MOP_ListAddrU : MOP_ListGetU);
+    }
+    break;
+  case MOP_ICmp:
+    if (s->inst->res != MIR_NONE && s->fa->has_base[s->inst->res] && rg_is_point(s->fa->base[s->inst->res])) {
+      rg_push_edit(s->fa, s->out, (RgEdit){.kind = RG_EDIT_BOOL, .op = s->fa->base[s->inst->res].lo != 0,
+                                           .block = s->bi, .index = s->ii});
+    }
+    break;
+  default: break;
+  }
+}
+
+static bool rg_fold_term(RgFa *fa, const MirTerm *t, const RgEnv *env, MirTerm *out) {
+  RgItv v;
+  if (t->kind == MT_CONDBR && rg_get(fa, t->value, env, &v) && rg_is_point(v)) {
+    *out = (MirTerm){.kind = MT_BR, .value = MIR_NONE, .a = v.lo != 0 ? t->a : t->b};
+    return true;
+  }
+  if (t->kind != MT_SWITCH || !rg_get(fa, t->value, env, &v)) return false;
+  if (rg_is_point(v)) {
+    const MirTarget *hit = &t->b;
+    for (uint32_t k = 0; k < t->ncases; k++) {
+      if (t->cases[k].value == v.lo) { hit = &t->cases[k].target; break; }
+    }
+    *out = (MirTerm){.kind = MT_BR, .value = MIR_NONE, .a = *hit};
+    return true;
+  }
+  MirCase *kept = RG_ZNEW(&fa->arena, MirCase, t->ncases + 1);
+  uint32_t n = 0;
+  for (uint32_t k = 0; k < t->ncases; k++) {
+    if (v.lo <= t->cases[k].value && t->cases[k].value <= v.hi) kept[n++] = t->cases[k];
+  }
+  if (n == t->ncases) return false;
+  *out = n == 0 ? (MirTerm){.kind = MT_BR, .value = MIR_NONE, .a = t->b} : *t;
+  if (n != 0) { out->cases = kept; out->ncases = n; }
+  return true;
+}
+
+void rg_collect_edits(RgFa *fa, RgEdits *out) {
+  for (uint32_t r = 0; r < fa->nrpo; r++) {
+    const uint32_t bi = fa->rpo[r];
+    const MirBlockData *blk = &fa->f->blocks.ptr[bi];
+    const RgEnv *env = &fa->envs[bi];
+    for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
+      rg_tmp_reset(fa);
+      const RgSite site = {fa, out, bi, ii, &blk->insts.ptr[ii], env};
+      rg_edit_inst(&site);
+    }
+    rg_tmp_reset(fa);
+    MirTerm folded;
+    if (rg_fold_term(fa, &blk->term, env, &folded)) {
+      rg_push_edit(fa, out, (RgEdit){.kind = RG_EDIT_TERM, .block = bi, .term = folded});
+    }
+  }
+  rg_tmp_reset(fa);
 }
