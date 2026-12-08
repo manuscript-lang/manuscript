@@ -323,6 +323,7 @@ typedef struct LowerFn {
   uint32_t native_arg_moves;
   MirTy native_value_ty;
   uint32_t native_moves;
+  bool native_borrows; /* the declaration of the standard operation being called returns a view of its receiver */
   uint32_t update_thunk;
   MirTy update_map;
   bool temps;

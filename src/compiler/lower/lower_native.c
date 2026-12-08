@@ -50,7 +50,8 @@ static uint32_t runtime_extern(LowerFn *fn, MsName name, const MirValue *args, u
   fn->native_moves = 0;
   const MsSpan text = ms_names_span(&fn->cx->module->names, name);
   const MsNativeSig *sig = ms_native_sig_find(text);
-  const bool views = sig != NULL && sig->borrows;
+  const bool views = fn->native_borrows || (sig != NULL && sig->borrows);
+  fn->native_borrows = false;
   const MirExtern def = {.name = name, .params = params, .nparams = nargs, .ret = ret,
                          .twin = (uint8_t)fn_native_twin(sig),
                          .fresh = !views && mir_needs_drop(fn->cx->module, ret), .pure = pure,
@@ -733,6 +734,7 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
     }
   }
   MirValue result;
+  fn->native_borrows = ms_ty_result_ref(&fn->cx->program->types, call->callee_ty);
   fn->native_arg_moves = 0; /* the operands the declaration takes (`move value: T`) */
   for (uint32_t index = 1; index < call->arg_count && index < 32; index++) {
     fn->native_arg_moves |= (call->args[index].flags & MS_PARAM_MOVE) != 0 ? 1u << index : 0;
@@ -757,6 +759,7 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   const bool done = taken || through != MIR_NONE ? fn_native_through(fn, through, owner, operation, call->arg_count, args, ret, &result)
                           : fn_native_on(fn, receiver, owner, operation, call->arg_count, args, ret, &result);
   fn->native_arg_moves = 0;
+  fn->native_borrows = false;
   if (done) {
     return result;
   }
