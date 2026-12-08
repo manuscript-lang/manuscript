@@ -14,8 +14,12 @@ import (
 	msrt_bytes_read_word,
 	msrt_bytes_reversed,
 	msrt_bytes_rfind,
+	msrt_bytes_slice,
 	msrt_bytes_split,
 	msrt_bytes_with_value,
+	msrt_bytesbuilder_clear,
+	msrt_bytesbuilder_reserve,
+	msrt_bytesbuilder_set,
 	msrt_float32_from_bits,
 	msrt_float32_to_bits,
 	msrt_float_from_bits,
@@ -63,7 +67,9 @@ Selects [start, end) in bytes; negative bounds are relative to the end.
 Bounds outside 0 <= start <= end <= length() return an `Error` of kind `ERANGE`.
 The result is a new copy; `view` borrows instead.
 */
-fn Bytes.slice(start, end Int) Bytes! { ... }
+fn Bytes.slice(start, end Int) Bytes! {
+	return msrt_bytes_slice(self, start, end)
+}
 
 /*
 Borrows [start, end) of the receiver without copying; negative bounds are relative to the end.
@@ -384,11 +390,15 @@ fn var BytesBuilder.drain_string() String? { ... }
 fn BytesBuilder.length() Int { ... }
 
 // Removes every appended byte and keeps the allocated capacity for reuse.
-fn var BytesBuilder.clear() Void { ... }
+fn var BytesBuilder.clear() Void {
+	msrt_bytesbuilder_clear(self)
+}
 
 // Makes room for `extra` more bytes, so appends up to that count do not reallocate. The
 // bytes and length are unchanged; `extra` of zero or below does nothing.
-fn var BytesBuilder.reserve(extra Int) Void { ... }
+fn var BytesBuilder.reserve(extra Int) Void {
+	msrt_bytesbuilder_reserve(self, extra)
+}
 
 // Borrows [start, end) of the appended bytes without copying; negative bounds are
 // relative to the end. Bounds outside 0 <= start <= end <= length() fault. The builder
@@ -404,7 +414,9 @@ fn BytesBuilder.get(index Int) UInt8 {
 // Overwrites the appended byte at `index` in place, for patching a length prefix or
 // header after the content is written. Negative indexes are relative to the end; an
 // out-of-range index faults.
-fn var BytesBuilder.set(index Int, value UInt8) Void { ... }
+fn var BytesBuilder.set(index Int, value UInt8) Void {
+	msrt_bytesbuilder_set(self, index, value.to_int())
+}
 
 // Appends one signed byte.
 fn var BytesBuilder.append_int8(value Int8) Void {
