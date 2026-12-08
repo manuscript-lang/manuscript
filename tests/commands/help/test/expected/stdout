@@ -22,7 +22,7 @@ Options:
   --runs <count>       Cases per property test from @std/test/property.ms (default 100)
   --seed <seed>        Start property tests at this integer seed to replay a failure
   --fuzz <duration>    Run each property for this long, with fresh seeds, instead of a fixed case count; disables the default --timeout
-  --build-type <level>  Debug, Release, or MinSizeRel (case-insensitive)
+  --build-type <level>  Debug, Release, MinSizeRel, or ReleaseFast (case-insensitive)
   --link <file>         Link an object or static library that defines `extern fn` symbols (repeatable)
   --static              Linux: link a static musl executable instead of the system glibc
   Default build type: Debug (light LLVM optimization, builds faster); use --build-type Release for full optimization

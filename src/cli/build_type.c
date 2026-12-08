@@ -1,7 +1,7 @@
 /* Owns build_type.h. */
 #include "cli/build_type.h"
 
-static const char *const NAMES[] = {"Debug", "Release", "MinSizeRel"};
+static const char *const NAMES[] = {"Debug", "Release", "MinSizeRel", "ReleaseFast"};
 
 const char *ms_build_type_name(MsBuildType type) {
   return NAMES[type];
@@ -24,7 +24,7 @@ bool ms_build_type_parse(MsSpan name, MsBuildType fallback, MsBuildType *out) {
     *out = fallback;
     return true;
   }
-  for (int type = MS_BUILD_DEBUG; type <= MS_BUILD_MINSIZEREL; type++) {
+  for (int type = MS_BUILD_DEBUG; type <= MS_BUILD_RELEASEFAST; type++) {
     if (equal_ignoring_case(name, NAMES[type])) {
       *out = (MsBuildType)type;
       return true;
