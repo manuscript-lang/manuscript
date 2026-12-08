@@ -79,11 +79,6 @@ typedef struct Body {
   const MsExpr *c_ptr_arg; /* root call allowed to be pointer_to/const_pointer_to/bytes_ptr/list_ptr in current extern arg */
 } Body;
 
-/* ---- test_fixture.c ---- */
-
-/* Checks the module's `make_fixture`, and sets `body->fixture_ty`. */
-void ms_check_test_fixture(Body *body);
-
 /* ---- bodies.c ---- */
 
 /* Types every function, method, test and constant of `module`; fills its facts. */
@@ -115,16 +110,6 @@ void body_set_ref(Body *body, MsNode node, MsRef ref);
 
 /* The primitive type `builtin`. */
 MsTy body_primitive(Body *body, MsBuiltin builtin);
-
-/* ---- narrow.c ---- */
-
-size_t body_narrow_mark(const Body *body);
-void body_narrow_reset(Body *body, size_t mark);
-/* Narrows the nullable locals `cond` being `truth` shows present, until the matching reset. */
-void body_narrow(Body *body, const MsExpr *cond, bool truth);
-bool body_block_exits(const Body *body, MsStmts stmts);
-void body_note_narrowing(Body *body, const MsExpr *expr, MsTy read);
-bool body_use_is_narrowed(const Body *body, const MsExpr *expr);
 
 /* ---- exprs.c ---- */
 
@@ -161,6 +146,9 @@ MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty);
 MsRef body_symbol_ref(const Body *body, const MsSymbol *symbol);
 /* A prelude type (`List`, `Map`, `nullable`, ...) applied to `count` arguments. */
 MsTy body_std_type(Body *body, const char *name, const MsTy *args, size_t count);
+void body_resolve_type_args(Body *body, MsTypeRef *const *refs, uint32_t count, MsTyList *out);
+/* Whether `ty` names a type variable the enclosing body does not own: an open variable of a call being inferred. */
+bool body_has_foreign_variable(const Body *body, MsTy ty);
 
 /* ---- mismatch.c ---- */
 
@@ -170,29 +158,39 @@ bool body_expr_is_atomic(const MsExpr *expr);
 /* Whether `ty` is the type of a bare `none` with no target, and the report that it cannot be inferred. */
 bool body_is_none_type(const Body *body, MsTy ty);
 void body_report_uninferred_none(Body *body, MsPos pos);
+void body_report_empty_literal(Body *body, const MsExpr *expr);
 MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, MsSpan context);
 /* The check alone, for an expression typed by the caller. */
 void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, MsSpan context);
+/* Records the implicit conversion (interface view, optional wrap, function value) an expression of type `actual`
+ * needs where `expected` is wanted; nothing when none applies or the types already agree. */
+void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
+/* Reports binary operands that cannot share one type (`Int + String`, `Int + Int?`); false when they can. */
+bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsTy right);
+/* Whether `ty` is unknown or holds an invalid type, to depth `depth` (mismatch.c). */
+bool holds_invalid(const MsTyTable *types, MsTy ty, int depth);
 
 /* ---- match.c ---- */
 
 MsTy body_match(Body *body, const MsExpr *expr, MsTy expected);
-
-/* Whether `ty` names a type variable the enclosing body does not own: an open variable of a call being inferred. */
-bool body_has_foreign_variable(const Body *body, MsTy ty);
-void body_report_empty_literal(Body *body, const MsExpr *expr);
-void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner);
-void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bool call);
+void body_check_try(Body *body, const MsExpr *expr, MsTy operand);
+void body_check_for_stream(Body *body, MsPos pos, MsTy next_result);
+void body_check_pending_try(Body *body, size_t start, MsTy result);
+void body_check_call_statement(Body *body, const MsStmt *stmt, MsTy value);
+/* Reports `what` when `ty` is an opaque type declared in another module; true when it did. */
+bool body_opaque_denied(Body *body, MsPos pos, MsTy ty, MsSpan what);
+bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, const char *fmt, ...);
+size_t body_narrow_mark(const Body *body);
+void body_narrow_reset(Body *body, size_t mark);
+/* Narrows the nullable locals `cond` being `truth` shows present, until the matching reset. */
+void body_narrow(Body *body, const MsExpr *cond, bool truth);
+bool body_block_exits(const Body *body, MsStmts stmts);
+void body_note_narrowing(Body *body, const MsExpr *expr, MsTy read);
+bool body_use_is_narrowed(const Body *body, const MsExpr *expr);
 
 /* ---- calls.c ---- */
 
 MsTy body_call(Body *body, const MsExpr *expr, MsTy expected);
-
-/* ---- conversions.c ---- */
-
-/* Records the implicit conversion (interface view, optional wrap, function value) an expression of type `actual`
- * needs where `expected` is wanted; nothing when none applies or the types already agree. */
-void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
 
 /* ---- exprs_ops.c ---- */
 
@@ -204,20 +202,18 @@ MsTy body_literal(Body *body, const MsExpr *expr, MsTy expected);
 MsTy body_c_literal_type(Body *body, const MsExpr *expr);
 MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected);
 MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected);
+/* A constant index outside a list literal always faults. */
+void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *list, const MsExpr *index);
 
 /* bodies.c: the type of a module constant, computed once. */
 MsTy body_constant_type(const Body *body, const MsSymbol *symbol);
-
-/* ---- exprs_mismatch.c ---- */
-
-/* Reports binary operands that cannot share a type (`Int + String`, `Int + Int?`); false when they can. */
-/* Whether `ty` is unknown or holds an invalid type, to depth `depth` (mismatch.c). */
-bool holds_invalid(const MsTyTable *types, MsTy ty, int depth);
 
 /* members.c: a member the receiver does not have. */
 bool body_report_type_member(Body *body, MsPos pos, MsTy owner, MsName name, bool call);
 bool body_report_primitive_member(Body *body, const MsExpr *left, MsPos pos, MsName name, bool call);
 void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver);
+void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner);
+void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bool call);
 
 /* externs.c: the signature of a user `extern fn`. */
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty);
@@ -254,24 +250,5 @@ bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem);
 bool body_is_c_memory(const Body *body, MsTy ty);
 MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected);
 bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result);
-
-/* operands.c: operands that cannot work whatever their values. */
-void body_check_not(Body *body, const MsExpr *expr, MsTy operand);
-void body_check_literal_range(Body *body, const MsExpr *number, bool negated, MsTy ty);
-/* An Int literal must fit a signed 64-bit integer (a negated one may reach the minimum): a larger one is a BigInt. */
-void body_check_int64_literal(Body *body, const MsExpr *number, bool negated);
-/* A float literal must be finite in its type: binary32 when `ty` is Float32, else binary64. */
-void body_check_float_literal(Body *body, const MsExpr *number, MsTy ty);
-void body_check_try(Body *body, const MsExpr *expr, MsTy operand);
-void body_check_for_stream(Body *body, MsPos pos, MsTy next_result);
-void body_check_pending_try(Body *body, size_t start, MsTy result);
-/* Reports `what` when `ty` is an opaque type declared in another module; true when it did. */
-bool body_opaque_denied(Body *body, MsPos pos, MsTy ty, MsSpan what);
-void body_check_call_statement(Body *body, const MsStmt *stmt, MsTy value);
-void body_check_logical(Body *body, const MsExpr *expr, MsTy left, MsTy right);
-/* A constant index outside a list literal always faults. */
-void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *list, const MsExpr *index);
-void body_check_constant_arithmetic(Body *body, const MsExpr *expr, MsTy ty);
-bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsTy right);
 
 #endif

@@ -98,9 +98,9 @@ ms_library(ms_check compiler/check
     import_fix.c scope_walk.c names.c effects_scan.c
     effects_reach.c check.c declare.c
     imports.c resolve.c signatures.c methods.c implements.c properties.c instantiate.c types.c
-    bodies.c exprs.c exprs_ops.c conversions.c calls.c call_target.c call_report.c type_members.c match.c
-    mismatch.c operands.c nullable_methods.c narrow.c members.c test_fixture.c exprs_mismatch.c
-    try_check.c opaque.c externs.c externs_native.c externs_struct.c mod_cache.c mod_codec.c
+    bodies.c exprs.c exprs_ops.c calls.c call_target.c call_report.c match.c
+    mismatch.c nullable_methods.c members.c
+    externs.c externs_native.c externs_struct.c mod_cache.c mod_codec.c
   LINK ms_base ms_syntax ms_project)
 
 ms_library(ms_own compiler/own
