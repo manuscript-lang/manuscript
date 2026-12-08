@@ -41,7 +41,7 @@ MirValue fn_list(LowerFn *fn, const MsExpr *expr) {
     } /* a fresh owner stays the scope's until `list.lit` consumes it: a later element may unwind */
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  return fn_emit(fn, MOP_ListLit, items, count, (MirImm){0}, list_ty);
+  return fn_emit(fn, MOP_ListLit, items, count, mir_imm_none(), list_ty);
 }
 
 /* The value of a list element that is an integer literal (`7`, `-7`); false for anything else. */
@@ -90,8 +90,8 @@ MirValue fn_constant_list_view(LowerFn *fn, const MsExpr *expr) {
       return MIR_NONE;
     }
   }
-  const MirImm id = {.tag = MI_INT, .i = constant_list_id(fn->cx->module, values, count)};
-  return mir_b_emit(&fn->b, MOP_ListConstView, NULL, 0, id, list_ty);
+  return mir_b_emit0(&fn->b, MOP_ListConstView, mir_imm_int((int64_t)constant_list_id(fn->cx->module, values, count)),
+                     list_ty);
 }
 
 /* `list[index]`: the element, borrowed from the list; a droppable element wanted as an owner is cloned. */
@@ -125,16 +125,14 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   }
   if (data->kind == MK_BYTES) { /* a byte of a Bytes value */
     mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-    const MirValue pair[2] = {list, at};
-    return fn_checked_emit(fn, MOP_ListGet, pair, 2, (MirImm){0}, MIR_UINT8);
+    return fn_checked_emit2(fn, MOP_ListGet, list, at, mir_imm_none(), MIR_UINT8);
   }
   if (data->kind != MK_LIST) {
     (void)fn_fail(fn, "only a list or bytes can be indexed for now");
     return MIR_NONE;
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  const MirValue args[2] = {list, at};
-  const MirValue element = fn_checked_emit(fn, MOP_ListGet, args, 2, (MirImm){0}, data->elem);
+  const MirValue element = fn_checked_emit2(fn, MOP_ListGet, list, at, mir_imm_none(), data->elem);
   if (want == LW_MOVE && mir_needs_drop(fn->cx->module, data->elem)) {
     return fn_implicit_clone(fn, element, true);
   }
@@ -144,10 +142,9 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
 /* An empty collection of type `ty` held in a slot the function's scope no longer owns: the slot a builder fills. */
 static MirValue collection_slot(LowerFn *fn, MirTy ty) {
   const MirValue empty = fn_empty_map(fn, ty);
-  (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &empty, 1, (MirImm){0}, MIR_NONE);
-  const MirValue slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, (MirImm){.tag = MI_TY, .a = ty}, MIR_PTR);
-  const MirValue created[2] = {slot, empty};
-  (void)mir_b_emit(&fn->b, MOP_Put, created, 2, (MirImm){0}, MIR_NONE);
+  mir_b_disown(&fn->b, empty);
+  const MirValue slot = mir_b_slot(&fn->b, ty);
+  mir_b_put(&fn->b, slot, empty);
   return slot;
 }
 
@@ -166,11 +163,10 @@ static ListLoop list_loop_begin(LowerFn *fn, MirValue list) {
   const MirValue zero = mir_b_iconst(&fn->b, 0);
   mir_b_br(&fn->b, head, &zero, 1);
   mir_b_switch_to(&fn->b, head);
-  const MirValue length = mir_b_emit(&fn->b, MOP_ListLen, &list, 1, (MirImm){0}, MIR_INT);
-  mir_b_br_if(&fn->b, mir_b_icmp(&fn->b, MCC_LT, index, length), body, NULL, 0, exit, NULL, 0);
-  mir_b_seal_block(&fn->b, body);
+  const MirValue length = mir_b_list_len(&fn->b, list);
+  mir_b_cond(&fn->b, mir_b_icmp(&fn->b, MCC_LT, index, length), body, exit);
   mir_b_seal_block(&fn->b, exit);
-  mir_b_switch_to(&fn->b, body);
+  mir_b_enter(&fn->b, body);
   return (ListLoop){head, exit, index};
 }
 
@@ -192,20 +188,15 @@ MirValue fn_set_from_list(LowerFn *fn, MirValue values, MirTy ty) {
     return MIR_NONE;
   }
   const MirTy elem_ty = list->elem;
-  const MirImm set_imm = {.tag = MI_TY, .a = ty};
-  const MirImm elem_imm = {.tag = MI_TY, .a = elem_ty};
   const MirValue set_slot = collection_slot(fn, ty);
-  const MirValue desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, elem_imm, MIR_PTR);
+  const MirValue desc = mir_b_type_desc(&fn->b, elem_ty);
   const ListLoop loop = list_loop_begin(fn, values);
-  const MirValue at[2] = {values, loop.index};
-  const MirValue element = fn_checked_emit(fn, MOP_ListGet, at, 2, (MirImm){0}, elem_ty);
-  const MirValue key_slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, elem_imm, MIR_PTR);
-  const MirValue stored[2] = {key_slot, element};
-  (void)mir_b_emit(&fn->b, MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
-  const MirValue add_args[3] = {set_slot, desc, key_slot};
-  (void)fn_runtime_call(fn, mir_name(module, ms_span_of_text("msrt_set_add_copy")), add_args, 3, MIR_VOID);
+  const MirValue element = fn_checked_emit2(fn, MOP_ListGet, values, loop.index, mir_imm_none(), elem_ty);
+  const MirValue key_slot = mir_b_slot(&fn->b, elem_ty);
+  mir_b_store(&fn->b, key_slot, element);
+  (void)fn_rt_cstr3(fn, "msrt_set_add_copy", set_slot, desc, key_slot, MIR_VOID);
   list_loop_end(fn, loop);
-  return fn_emit(fn, MOP_Take, &set_slot, 1, set_imm, ty);
+  return fn_take(fn, set_slot, ty);
 }
 
 /* `list.group_by(key)`: a map from each distinct key to the (cloned) elements that produced it, in first-seen order.
@@ -222,60 +213,43 @@ bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *ou
   const MirTy key_ty = map->args[0];
   const MirTy group_ty = map->args[1];
   const MirTy elem_ty = list->elem;
-  const MirImm map_imm = {.tag = MI_TY, .a = ret};
-  const MirImm key_imm = {.tag = MI_TY, .a = key_ty};
-  const MirImm group_imm = {.tag = MI_TY, .a = group_ty};
   const MirValue map_slot = collection_slot(fn, ret);
-  const MirValue key_desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, key_imm, MIR_PTR);
-  const MirValue group_desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, group_imm, MIR_PTR);
+  const MirValue key_desc = mir_b_type_desc(&fn->b, key_ty);
+  const MirValue group_desc = mir_b_type_desc(&fn->b, group_ty);
   const ListLoop loop = list_loop_begin(fn, args[0]);
-  const MirValue at[2] = {args[0], loop.index};
-  const MirValue element = fn_checked_emit(fn, MOP_ListGet, at, 2, (MirImm){0}, elem_ty);
-  const MirValue call[2] = {args[1], element};
-  const MirValue key = mir_b_emit(&fn->b, MOP_CallInd, call, 2, (MirImm){0}, key_ty);
-  const MirValue probe = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, key_imm, MIR_PTR);
-  const MirValue looked[2] = {probe, key};
-  (void)mir_b_emit(&fn->b, MOP_Store, looked, 2, (MirImm){0}, MIR_NONE);
-  const MirValue current = mir_b_emit(&fn->b, MOP_Load, &map_slot, 1, map_imm, ret);
+  const MirValue element = fn_checked_emit2(fn, MOP_ListGet, args[0], loop.index, mir_imm_none(), elem_ty);
+  const MirValue key = mir_b_emit2(&fn->b, MOP_CallInd, args[1], element, mir_imm_none(), key_ty);
+  const MirValue probe = mir_b_slot(&fn->b, key_ty);
+  mir_b_store(&fn->b, probe, key);
+  const MirValue current = mir_b_load(&fn->b, map_slot, ret);
   const MirValue probe_args[4] = {current, key_desc, group_desc, probe};
-  const MirValue found = fn_runtime_call(fn, mir_name(module, ms_span_of_text("msrt_map_get_ptr")), probe_args, 4, MIR_PTR);
-  const MirValue absent = mir_b_emit(&fn->b, MOP_PtrIsNull, &found, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue found = fn_runtime_call(fn, fn_rt_name(fn, "msrt_map_get_ptr"), probe_args, 4, MIR_PTR);
+  const MirValue absent = mir_b_ptr_is_null(&fn->b, found);
   const MirBlock add = mir_b_new_block(&fn->b);
   const MirBlock grow = mir_b_new_block(&fn->b);
   const MirBlock next = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, absent, add, NULL, 0, grow, NULL, 0);
-  mir_b_seal_block(&fn->b, add);
-  mir_b_seal_block(&fn->b, grow);
+  mir_b_cond(&fn->b, absent, add, grow);
   const bool owns = mir_needs_drop(module, elem_ty);
-  mir_b_switch_to(&fn->b, add);
-  const MirValue fresh = mir_b_emit(&fn->b, MOP_ListLit, NULL, 0, (MirImm){0}, group_ty);
-  const MirValue first = owns ? mir_b_emit(&fn->b, MOP_Clone, &element, 1, (MirImm){0}, elem_ty) : element;
-  const MirValue started_args[2] = {fresh, first};
-  const MirValue started = mir_b_emit(&fn->b, MOP_ListPush, started_args, 2, (MirImm){0}, group_ty);
-  const MirValue key_slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, key_imm, MIR_PTR);
-  const MirValue key_put[2] = {key_slot, key};
-  (void)mir_b_emit(&fn->b, MOP_Put, key_put, 2, (MirImm){0}, MIR_NONE);
-  const MirValue group_slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, group_imm, MIR_PTR);
-  const MirValue group_put[2] = {group_slot, started};
-  (void)mir_b_emit(&fn->b, MOP_Put, group_put, 2, (MirImm){0}, MIR_NONE);
+  mir_b_enter(&fn->b, add);
+  const MirValue fresh = mir_b_emit0(&fn->b, MOP_ListLit, mir_imm_none(), group_ty);
+  const MirValue first = owns ? mir_b_clone(&fn->b, element, elem_ty) : element;
+  const MirValue started = mir_b_emit2(&fn->b, MOP_ListPush, fresh, first, mir_imm_none(), group_ty);
+  const MirValue key_slot = mir_b_slot(&fn->b, key_ty);
+  mir_b_put(&fn->b, key_slot, key);
+  const MirValue group_slot = mir_b_slot(&fn->b, group_ty);
+  mir_b_put(&fn->b, group_slot, started);
   const MirValue add_args[5] = {map_slot, key_desc, group_desc, key_slot, group_slot};
-  (void)fn_runtime_call(fn, mir_name(module, ms_span_of_text("msrt_map_add")), add_args, 5, MIR_VOID);
-  mir_b_br(&fn->b, next, NULL, 0);
-  mir_b_switch_to(&fn->b, grow);
-  const MirValue taken = mir_b_emit(&fn->b, MOP_Take, &found, 1, group_imm, group_ty);
-  const MirValue more = owns ? mir_b_emit(&fn->b, MOP_Clone, &element, 1, (MirImm){0}, elem_ty) : element;
-  const MirValue grown_args[2] = {taken, more};
-  const MirValue grown = mir_b_emit(&fn->b, MOP_ListPush, grown_args, 2, (MirImm){0}, group_ty);
-  const MirValue back[2] = {found, grown};
-  (void)mir_b_emit(&fn->b, MOP_Put, back, 2, (MirImm){0}, MIR_NONE);
-  if (mir_needs_drop(module, key_ty)) {
-    (void)mir_b_emit(&fn->b, MOP_Drop, &key, 1, (MirImm){0}, MIR_NONE);
-  }
-  mir_b_br(&fn->b, next, NULL, 0);
-  mir_b_seal_block(&fn->b, next);
-  mir_b_switch_to(&fn->b, next);
+  (void)fn_runtime_call(fn, fn_rt_name(fn, "msrt_map_add"), add_args, 5, MIR_VOID);
+  mir_b_jmp(&fn->b, next);
+  mir_b_enter(&fn->b, grow);
+  const MirValue taken = mir_b_take(&fn->b, found, group_ty);
+  const MirValue more = owns ? mir_b_clone(&fn->b, element, elem_ty) : element;
+  const MirValue grown = mir_b_emit2(&fn->b, MOP_ListPush, taken, more, mir_imm_none(), group_ty);
+  mir_b_put(&fn->b, found, grown);
+  mir_b_drop_if_owned(&fn->b, key);
+  mir_b_jmp_enter(&fn->b, next);
   list_loop_end(fn, loop);
-  *out = fn_emit(fn, MOP_Take, &map_slot, 1, map_imm, ret);
+  *out = fn_take(fn, map_slot, ret);
   return true;
 }
 
@@ -292,31 +266,29 @@ bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue 
   const MirTy entry_ty = list->elem;
   const MirTy key_ty = map->args[0];
   const MirTy value_ty = map->args[1];
-  const MirImm map_imm = {.tag = MI_TY, .a = ret};
-  const MirImm key_imm = {.tag = MI_TY, .a = key_ty};
-  const MirImm value_imm = {.tag = MI_TY, .a = value_ty};
   const MirValue map_slot = collection_slot(fn, ret);
-  const MirValue key_desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, key_imm, MIR_PTR);
-  const MirValue value_desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, value_imm, MIR_PTR);
+  const MirValue key_desc = mir_b_type_desc(&fn->b, key_ty);
+  const MirValue value_desc = mir_b_type_desc(&fn->b, value_ty);
   const ListLoop loop = list_loop_begin(fn, args[0]);
-  const MirValue at[2] = {args[0], loop.index};
-  const MirValue entry = fn_checked_emit(fn, MOP_ListGet, at, 2, (MirImm){0}, entry_ty);
-  const MirImm key_field = {.tag = MI_FIELD, .a = entry_data->id, .b = 0};
-  const MirImm value_field = {.tag = MI_FIELD, .a = entry_data->id, .b = 1};
-  MirValue key = mir_b_emit(&fn->b, MOP_TypeGet, &entry, 1, key_field, key_ty);
-  MirValue value = mir_b_emit(&fn->b, MOP_TypeGet, &entry, 1, value_field, value_ty);
-  key = mir_needs_drop(module, key_ty) ? mir_b_emit(&fn->b, MOP_Clone, &key, 1, (MirImm){0}, key_ty) : key;
-  value = mir_needs_drop(module, value_ty) ? mir_b_emit(&fn->b, MOP_Clone, &value, 1, (MirImm){0}, value_ty) : value;
-  const MirValue key_slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, key_imm, MIR_PTR);
-  const MirValue value_slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, value_imm, MIR_PTR);
-  const MirValue key_put[2] = {key_slot, key};
-  const MirValue value_put[2] = {value_slot, value};
-  (void)mir_b_emit(&fn->b, mir_needs_drop(module, key_ty) ? MOP_Put : MOP_Store, key_put, 2, (MirImm){0}, MIR_NONE);
-  (void)mir_b_emit(&fn->b, mir_needs_drop(module, value_ty) ? MOP_Put : MOP_Store, value_put, 2, (MirImm){0}, MIR_NONE);
+  const MirValue entry = fn_checked_emit2(fn, MOP_ListGet, args[0], loop.index, mir_imm_none(), entry_ty);
+  MirValue key = mir_b_type_get(&fn->b, entry, entry_data->id, 0, key_ty);
+  MirValue value = mir_b_type_get(&fn->b, entry, entry_data->id, 1, value_ty);
+  const bool owns_key = mir_needs_drop(module, key_ty);
+  const bool owns_value = mir_needs_drop(module, value_ty);
+  if (owns_key) {
+    key = mir_b_clone(&fn->b, key, key_ty);
+  }
+  if (owns_value) {
+    value = mir_b_clone(&fn->b, value, value_ty);
+  }
+  const MirValue key_slot = mir_b_slot(&fn->b, key_ty);
+  const MirValue value_slot = mir_b_slot(&fn->b, value_ty);
+  mir_b_store_or_put(&fn->b, key_slot, key, owns_key);
+  mir_b_store_or_put(&fn->b, value_slot, value, owns_value);
   const MirValue add_args[5] = {map_slot, key_desc, value_desc, key_slot, value_slot};
-  (void)fn_runtime_call(fn, mir_name(module, ms_span_of_text("msrt_map_add")), add_args, 5, MIR_VOID);
+  (void)fn_runtime_call(fn, fn_rt_name(fn, "msrt_map_add"), add_args, 5, MIR_VOID);
   list_loop_end(fn, loop);
-  *out = fn_emit(fn, MOP_Take, &map_slot, 1, map_imm, ret);
+  *out = fn_take(fn, map_slot, ret);
   return true;
 }
 
@@ -331,25 +303,18 @@ MirValue fn_map_literal(LowerFn *fn, const MsExpr *expr) {
     (void)fn_fail(fn, "a map literal is not typed as a map");
     return MIR_NONE;
   }
-  const MirValue empty = fn_empty_map(fn, ty);
-  (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &empty, 1, (MirImm){0}, MIR_NONE);
-  const MirImm of_map = {.tag = MI_TY, .a = ty};
-  const MirValue map = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_map, MIR_PTR);
-  const MirValue created[2] = {map, empty};
-  (void)mir_b_emit(&fn->b, MOP_Put, created, 2, (MirImm){0}, MIR_NONE);
-  const MirImm key_ty = {.tag = MI_TY, .a = data->args[0]};
-  const MirImm value_ty = {.tag = MI_TY, .a = data->args[1]};
-  const MsName add = mir_name(fn->cx->module, ms_span_of_text("msrt_map_add"));
+  const MirValue map = collection_slot(fn, ty);
+  const MsName add = fn_rt_name(fn, "msrt_map_add");
   for (uint32_t at = 0; at < expr->u.map.len; at++) {
     const MirValue key = fn_operand_slot(fn, expr->u.map.ptr[at].key, false);
     const MirValue value = key == MIR_NONE ? MIR_NONE : fn_operand_slot(fn, expr->u.map.ptr[at].value, false);
     if (value == MIR_NONE) {
       return MIR_NONE;
     }
-    const MirValue key_desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, key_ty, MIR_PTR);
-    const MirValue value_desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, value_ty, MIR_PTR);
+    const MirValue key_desc = mir_b_type_desc(&fn->b, data->args[0]);
+    const MirValue value_desc = mir_b_type_desc(&fn->b, data->args[1]);
     const MirValue operands[5] = {map, key_desc, value_desc, key, value};
     (void)fn_runtime_call(fn, add, operands, 5, MIR_VOID);
   }
-  return fn_emit(fn, MOP_Take, &map, 1, of_map, ty);
+  return fn_take(fn, map, ty);
 }

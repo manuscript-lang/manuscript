@@ -14,13 +14,7 @@ typedef struct MsInvocation {
   MsSpanList link;     /* --link: extra objects and static libraries */
   MsSpanList arguments; /* for the program (run), or the test executable's selection options and `--` arguments */
   MsBuildType build_type;
-  MsSpan format, view, entity, diff; /* `ms map`; empty when absent */
-  int64_t depth;       /* `ms map --depth`; 0 when absent */
-  int64_t top;         /* `ms run --profile --top`; 0 for the default */
-  bool json, watch, static_libc;
-  bool allocs;         /* `ms run --profile --allocs` */
-  MsSpan explain, effect; /* `ms map --view review --explain`, `--effect` */
-  bool all;            /* `ms map --view review --all` */
+  bool json, static_libc;
 } MsInvocation;
 
 /* Reads `argv` (the arguments after the command name) for `command`: a command that takes a source input. Returns 0, or the exit
@@ -29,12 +23,12 @@ int ms_invocation_parse(MsArena *arena, const char *command, int argc, char **ar
 
 void ms_invocation_free(MsInvocation *invocation);
 
-/* Whether a flag is followed by a value that is not an input: the options above plus `--limit`, `--explain` and
- * `--effect`, which only their own commands parse. */
+/* Whether a flag is followed by a value that is not an input: the options above plus `--limit`, which only
+ * `ms search` parses. */
 bool ms_invocation_skips_value(MsSpan flag);
 
-/* How the user spells an internal command: `emit` is `build --emit`, `profile` is `run --profile`, and `diagram`, `review` and
- * `inspect` are `map`. Messages say "ms <shown>"; the help page is the one that documents it. */
+/* How the user spells an internal command: `emit` is `build --emit`. Messages say "ms <shown>"; the help page is the one
+ * that documents it. */
 MsSpan ms_command_shown(MsSpan command);
 MsSpan ms_command_help_page(MsSpan command);
 

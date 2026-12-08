@@ -21,6 +21,8 @@ const TomlEntry *manifest_find_entry(const Reader *r, const char *table, MsSpan 
 
 /* An entry of [dependencies], [effects] or [workspace]. */
 bool manifest_package_entry(Reader *r, const TomlTable *table, const TomlEntry *entry);
+/* Whether `name` is `link` or one of its per-OS tables. */
+bool manifest_link_table(MsSpan name);
 /* [project] effects: the list of effect patterns. */
 bool manifest_project_effects(Reader *r, const TomlEntry *entry);
 /* [project] version. */

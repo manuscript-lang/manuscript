@@ -8,6 +8,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Large programs compile as parallel LLVM modules](large-programs-compile-as-parallel-llvm-modules.md): `emit_units.c` splits large Release modules across cores (`MS_UNITS`).
 - [Per-function MIR passes run on every core](per-function-mir-passes-run-on-every-core.md): `opt_parallel_funcs` runs `function_passes`, `simplify`, and `unwind thread` in parallel.
 - [Release builds keep functions internal so LLVM can specialize them](release-builds-keep-functions-internal-so-llvm-can-specialize-them.md): `emit_header` exports only `export` symbols and entry; fault tables use assembly labels.
+- [Optimized MIR is cached by its encoded input](optimized-mir-is-cached-by-its-encoded-input.md): `mir_codec` and `optimize_cached`; keep the codec in step with MIR structures.
 - [Runtime fast paths are generated MIR with a runtime twin](runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md): `opt_strfast`, `opt_viewfast`, `opt_bytesfast`, and `opt_probe` inline common paths by role.
 - [Strings record their spare room in the length word](strings-record-their-spare-room-in-the-length-word.md): bits 31..60 hold spare capacity for in-place `opt_appendfast` appends.
 - [Name lookups in a function are indexed, not scanned](name-lookups-in-a-function-are-indexed-not-scanned.md): per-name scope index keeps large-function checking fast.
@@ -30,6 +31,8 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Lowering must honor checker conversions and avoid probing with side effects](lowering-must-honor-checker-conversions-and-avoid-probing-wi.md): preserve implicit conversions during lowering.
 - [Moves and closes work on the owner's storage, never a copy](moves-and-closes-work-on-the-owner-s-storage-never-a-copy.md): moves, partial field moves, dynamic `move` calls, and idempotent closes.
 - [Emitted copies are moves between cells, and each kind is audited](emitted-copies-are-moves-between-cells-each-one-audited.md): `make memcpy-check` audit.
+- [The C compiler builds ms1 in Debug with the verifier on](the-c-compiler-builds-ms1-in-debug-with-the-verifier-on.md): block parameters keep the declaring scope; a narrowed optional match at its last use takes its payload.
+- [A name bound from an `if` that picks between calls owns it](a-name-bound-from-an-if-that-picks-between-calls-owns-it.md): `fresh_value` must see through `match` and `if` arms, or `.get()` of the bound Result double frees.
 - [A new owner takes a move or a written clone, never a hidden copy](a-new-owner-takes-a-move-or-a-written-clone-never-a-hidden-copy.md): `MS_COPY_PROBE` and `make copy-check`.
 - [The callee owns what it is handed, and the ownership verifier runs in every build](callee-owns-and-the-ownership-verifier-runs-in-every-build.md)
 - [Small natives are tagged `ms-op` and lowered to MIR, not called](small-natives-are-tagged-ms-op-and-lowered-to-mir.md): inline `ms-op` natives vs runtime calls.
@@ -44,6 +47,8 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Self-hosted LLVM emitter: entry-block allocas, own-layout shape tables](self-hosted-llvm-emits-allocas-in-the-entry-block-and-shape-tables-of-its-own-layout.md): `hoist_allocas`, `shape.ms`, caller defaults.
 - [LLVM facts need pointer provenance, and TBAA stays coarse](llvm-facts-need-pointer-provenance-and-tbaa-stays-coarse.md): TBAA classes and vectorization constraints.
 - [Debug frames are allocas plus one spill per cross-block value](debug-frames-are-allocas-plus-one-spill-per-cross-block-value.md): slot sharing, wide cells, stack stubs, and in-place `var` cells.
+- [A `var` that hands on its payload needs a slot; an `if` over borrowed parameters views](a-var-that-hands-on-its-payload-or-an-arm-needs-a-slot-or-a-view.md): two ownership fixes and one open double close.
+- [Cranelift keeps wide values in stack cells](cranelift-keeps-wide-values-in-stack-cells.md): bulk copies instead of a load and store per leaf; 22 s to 14 s on the ms1 Debug build.
 - [There are no function-size tiers in the emitter](there-are-no-function-size-tiers-in-the-emitter.md): compile large functions normally; diagnose slow passes with `-time-passes`.
 - [A call not declared fresh pins its argument slots](a-call-not-declared-fresh-pins-its-argument-slots.md): pinning prevents clobbering inline-string views.
 - [Backends lower; the stack-depth protocol and layouts live in MIR](backends-only-lower-language-logic-lives-in-mir.md): `mir_depth.c` and shared layouts.
@@ -61,12 +66,12 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [Checker-made nodes must not look like source](checker-cleanup-nodes-sit-after-their-expression-and-runtime-externs-are-synthetic.md): `emit_discard_close`, `HirFunc.synthetic`.
 - [The finite generic pass reports growing recursion](the-finite-generic-pass-mirrors-recursion-c-and-keeps-unbounded-types-uninstantiated.md): `check_finite.ms`, MS3040, `unbounded_structs`.
 - [The self-hosted checker resolves type aliases on first use](the-self-hosted-checker-resolves-aliases-on-first-use-in-their-own-module.md): `check_alias.ms`, `enter_module`, MS2002.
-- [The self-hosted ownership checker follows aliases, scopes and last uses](the-self-hosted-ownership-checker-follows-aliases-not-types.md): `compiler/own/src/check.ms` two-pass walk and the HIR facts it needs.
+- [The self-hosted ownership checker follows aliases, scopes and last uses](the-self-hosted-ownership-checker-follows-aliases-not-types.md): `tools/ms1/own/src/check.ms` two-pass walk and the HIR facts it needs.
 - [The self-hosted compiler unwinds a cancelled task at the calls that may park](the-self-hosted-compiler-unwinds-a-cancelled-task-at-parking-calls.md): park analysis, the exit block, and what is not closed.
 - [An unwinding test goes when nothing before it left the byte set](an-unwinding-test-goes-when-nothing-before-it-left-the-byte-set.md): which drops and reads set the byte, and the list-length facts.
 - [A generic call reads lambda arguments after the other arguments](a-generic-call-reads-lambda-arguments-after-the-other-arguments.md): MS3080, optional function contexts, and what is still open.
 - [Self-hosted checks read shared data instead of copying it](self-hosted-checks-read-shared-data-instead-of-copying-it.md): module scopes, one check per input, per-file line index, `view_bytes`.
-- [Whether a type needs a drop is decided once in MIR](whether-a-type-needs-a-drop-is-decided-once-in-mir.md): exact fixed point in `compiler/mir/src/needs_drop.ms`; no per-backend depth cutoff.
+- [Whether a type needs a drop is decided once in MIR](whether-a-type-needs-a-drop-is-decided-once-in-mir.md): exact fixed point in `tools/ms1/mir/src/needs_drop.ms`; no per-backend depth cutoff.
 - [Ownership and drops read one flow graph per function](ownership-and-drops-read-one-flow-graph-per-function.md): `compiler/flow` events, move states and liveness; the single source for diagnostics and drops.
 - [A C struct crosses a call by the shared classifier](a-c-struct-crosses-by-the-shared-classifier.md): which `extern type` is a C struct, and why every back end follows one classifier.
 - [An extern type with no repr line is a one-word runtime handle](an-extern-type-without-a-repr-line-is-a-one-word-runtime-handle.md): why a handle read back empty or freed is a representation bug, not a drop bug.
@@ -159,7 +164,10 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [An error leaves the rest of a statement to be read](an-error-leaves-the-rest-of-a-statement-to-be-read.md): for over an unknown name, assignment order, arithmetic beside an error.
 - [A valued `if` hands its branches on](a-valued-if-hands-its-branches-on.md): a branch value is an operand of the `if`, so `Ok(out)` takes `out`; fixes the `slice(..)?` double free.
 - [A view is never dropped by its holder](a-view-is-never-dropped-by-its-holder.md): borrowed struct fields, `for` items from a borrowing `next`, `&` interface results and fields of list entries are views, not owners.
+- [Closing a name bound to a field view is rejected](closing-a-name-bound-to-a-field-view-is-rejected.md): `inner := h.inner` is a view; `inner.close()` would close the field twice.
 - [A nullable has no methods and says what to write](a-nullable-has-no-methods-and-says-what-to-write.md)
 - [A foreign keyword or reserved word says what to write](a-foreign-keyword-or-reserved-word-says-what-to-write.md)
 - [Per-file CGUs need order-independent symbols and keys](per-file-cgus-need-order-independent-symbols-and-keys.md): canonical symbols/boxing, `canonical_source_path` buckets, `Span(0,0,0)` filtering, cross-CGU exports, `--build-id=sha1`, and non-optional `EmitCtx.plan`.
 - [`bench --ops` counts follow each compiler's MIR shape](mir-ops-counts-follow-the-mir-shape-of-each-compiler.md): C counts SSA MIR, ms1 counts slot-form MIR; not comparable across compilers.
+- [A function pointer comes from a pointer by `to_fn`](a-function-pointer-comes-from-a-pointer-by-to-fn.md): `dlsym` results become `CFn[F]` through one cast op; `CFn` calls take `.pointer()` arguments; dl tests run with ms1 in `dist-smoke`.
+- [Ownership diagnostics offer clone last](ownership-diagnostics-offer-clone-last.md)

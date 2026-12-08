@@ -25,7 +25,7 @@
 ## Detailed design
 
 - **Emitter** (`emit_llvm.ms`): remove `noinline`, drop the `blockaddress` call-site list, attach `!DILocation` with scope to every call and fault site (as C already does for `.loc`), declare `DISubprogram` per function with its display name (`display_fn_name`).
-- **Reader** (new `compiler/link/src/dwarf.ms`, under 1000 lines): ELF, Mach-O and COFF section lookup; `.debug_line` v4/v5 state machine; `.debug_info` walk for `DW_TAG_subprogram` and `DW_TAG_inlined_subroutine` (`low_pc`, `high_pc` or `DW_AT_ranges`, `abstract_origin`, `call_file`, `call_line`). Output: `MsFuncEntry`, `MsLineEntry`, `MsScopeEntry`, `line_scopes`.
+- **Reader** (new `tools/ms1/link/src/dwarf.ms`, under 1000 lines): ELF, Mach-O and COFF section lookup; `.debug_line` v4/v5 state machine; `.debug_info` walk for `DW_TAG_subprogram` and `DW_TAG_inlined_subroutine` (`low_pc`, `high_pc` or `DW_AT_ranges`, `abstract_origin`, `call_file`, `call_line`). Output: `MsFuncEntry`, `MsLineEntry`, `MsScopeEntry`, `line_scopes`.
 - **Tables**: placed in the program's data as now; the extra object is passed to lld with the rest.
 - **Stages**: (1) emitter without `noinline` and the reader, MIR inliner still on, trace fixtures identical; (2) MIR inliner and scopes off for LLVM, `fib` and kernels re-measured against C; (3) delete the MIR inliner's frame machinery once nothing needs it (the closure, thunk and sort specialisations stay as MIR passes, since they create code LLVM cannot).
 

@@ -43,7 +43,7 @@ entry = "./src/main.ms"
 - `name` names the project; `source` is its source directory.
 - `entry` is the executable entry file. Omit it for a library; an empty or invalid entry is an error. There is no default.
 - All manifest paths resolve relative to the directory containing `ms.toml`. The entry is not relative to `source`.
-- The manifest has only these tables: `[project]`, `[workspace]`, `[aliases]`, `[embed]`, `[dependencies]` and `[effects]`. Unknown or duplicate tables and keys are rejected.
+- The manifest has only these tables: `[project]`, `[workspace]`, `[aliases]`, `[embed]`, `[dependencies]`, `[effects]` and `[link]`. Unknown or duplicate tables and keys are rejected.
 - `ms.toml` is TOML. Strings are quoted, effects are lists of strings (`["std.net.*"]`), and a dependency is a table (`{ url = "...", tag = "v1" }`, or `{ path = "..." }` for a [workspace](#workspaces) member). Quote keys that start with `@`.
 - Application modules are found by following imports from the entry, not listed in the manifest.
 - The compiler supplies the prelude and version-matched `@std` modules. To reuse other Manuscript source, use [packages](#packages).
@@ -83,6 +83,34 @@ This example uses `get()` because the file and its UTF-8 contents are known at b
 - Symbolic links, names that are not valid UTF-8, and names that differ only by letter case are errors. A file may be at most 16 MiB and a directory 64 MiB in total.
 - The program stores the files as raw bytes in read-only data, alongside the program code and lookup metadata. Editing, adding or removing a file rebuilds the program.
 - An embed name cannot also be an alias.
+
+## Native files
+
+`[link]` names the native objects and static libraries that define a project's `extern fn` symbols, so `ms build`, `ms run`, `ms test` and `ms bench` need no `--link` flag:
+
+```toml
+[link]
+files = ["native/libgreet.a"]
+
+[link.windows]
+files = ["native/greet-win.lib"]
+```
+
+- `[link] files` is for every OS. `[link.linux]`, `[link.macos]` and `[link.windows]` add the files for that OS, after the common ones. Only the table of the OS being built for is used, but every table is checked for its shape.
+- Each file is a path below the project root and must exist when the manifest is read. The files go to the linker in the order listed, before any `--link` files, and after the program's own code.
+- Only a project's own `ms.toml` is read. A dependency's `[link]` table is not used, because a package holds source only.
+- `[link]` takes no system library names or frameworks: the linker sees the runtime, the standard C library and the files you list. Build a system library into an archive and list that.
+
+## Files for one OS or CPU
+
+An import of `./name.ms` (or an alias or dependency file) loads the first of these that exists next to it, for the OS and CPU being built for:
+
+1. `name_<os>_<arch>.ms`, such as `name_linux_arm64.ms`
+2. `name_<os>.ms`, such as `name_windows.ms`
+3. `name_posix.ms`, on Linux and macOS
+4. `name.ms`
+
+`<os>` is `linux`, `macos` or `windows`, and `<arch>` is `amd64` or `arm64`. Use it for `extern` declarations whose types or constants differ by target. Each variant must export the names its importers use; there is no `if` on the OS. A module with no variant is loaded as before. The error and fault locations name the file that was loaded.
 
 ## Commands and module discovery
 

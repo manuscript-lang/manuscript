@@ -32,11 +32,6 @@ static int64_t outcome(size_t row) {
 
 static int64_t earliest(int64_t a, int64_t b) { return a < b ? a : b; }
 
-int64_t ms_promise_outcome(MsPromise id) {
-  const ptrdiff_t row = promise_row_of(id);
-  return row < 0 ? MS_PROMISE_CLOSED : outcome((size_t)row);
-}
-
 void ms_promise_watch(MsPromise id, uint64_t token) {
   const ptrdiff_t row = promise_row_of(id);
   if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING) {
@@ -45,6 +40,20 @@ void ms_promise_watch(MsPromise id, uint64_t token) {
   }
   watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, promise_table.hot.ptr[row].generation, token});
   promise_table.hot.ptr[row].flags |= FLAG_WATCHED;
+}
+
+int64_t ms_promise_watch_outcome(MsPromise id, uint64_t token) {
+  const ptrdiff_t row = promise_row_of(id);
+  if (row < 0) {
+    return MS_PROMISE_CLOSED;
+  }
+  const int64_t code = outcome((size_t)row);
+  if (code >= 0) {
+    return code;
+  }
+  watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, promise_table.hot.ptr[row].generation, token});
+  promise_table.hot.ptr[row].flags |= FLAG_WATCHED;
+  return -1;
 }
 
 /* ms_promise_wait, which also says in `*settled` the row the outcome was read from (-1 when there is none). */
@@ -215,7 +224,7 @@ static bool set_tokens(const MsPromise *ids, size_t count, uint64_t from, uint64
     }
     if (to != 0 && promise_table.hot.ptr[row].token != 0) {
       (void)set_tokens(ids, at, to, 0);
-      promise_fail("promise: another task is already waiting on this promise");
+      promise_fail("another task is already waiting on this promise");
       return false;
     }
     if (to != 0 || promise_table.hot.ptr[row].token == from) {
@@ -257,7 +266,7 @@ static int64_t wait_any_mixed(const MsPromise *ids, size_t count, int64_t timeou
     }
     const uint64_t token = ms_token_new(MS_TOKEN_REMOTE);
     if (token == 0) {
-      promise_fail("promise: out of wait tokens");
+      promise_fail("out of wait tokens");
       return 0;
     }
     if (!set_tokens(ids, count, 0, token)) {
@@ -309,7 +318,7 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
     }
     const uint64_t token = ms_token_new(elsewhere ? MS_TOKEN_REMOTE : 0);
     if (token == 0) {
-      promise_fail("promise: out of wait tokens");
+      promise_fail("out of wait tokens");
       return 0;
     }
     if (!set_tokens(ids, count, 0, token)) {

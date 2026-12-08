@@ -124,9 +124,9 @@ MirValue fn_take_from_temporary(LowerFn *fn, const MsExpr *expr, MirValue value)
         return MIR_NONE;
     }
     /* The answer is the temporary itself: it is taken out first, then the temporary's owner steps aside. */
-    const MirValue answer = fn_emit(fn, MOP_MoveOut, &value, 1, (MirImm){0}, mir_b_ty(&fn->b, value));
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &temporary, 1, (MirImm){0}, MIR_NONE);
-    (void)mir_b_emit(&fn->b, MOP_Forget, &temporary, 1, (MirImm){0}, MIR_NONE);
+    const MirValue answer = fn_move_out(fn, value, mir_b_ty(&fn->b, value));
+    mir_b_disown(&fn->b, temporary);
+    mir_b_forget(&fn->b, temporary);
     return answer;
   }
   const MsExpr *receiver = fn_call_callee(expr)->kind == MS_E_MEMBER ? fn_call_callee(expr)->u.member.left : NULL;

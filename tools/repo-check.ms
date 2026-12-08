@@ -3,6 +3,7 @@
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.run
+// ms: allow_effect std.system.read
 
 // Repository invariants that no compiler or test run enforces (`make repo-check`):
 //   - every tracked .ms source is formatted (`ms fmt --check`),
@@ -19,10 +20,11 @@
 // when the checked-in file differs. MS names the ms to run. Usage:
 //   ms run tools/repo-check.ms [-- licenses [--check]]
 import (
+	Promise, promise from "@std/concurrency/promise.ms",
 	arguments, working_directory from "@std/os/env.ms",
 	read_file, write_file from "@std/os/fs.ms",
+	system_info from "@std/os/system.ms",
 
-	compiler_issues from "./compiler-rules.ms",
 	capture, env, file_sha256, note, run_program, tool_ms from "./lib.ms",
 	native_type_issues from "./native-type-rules.ms",
 	stdlib_issues from "./stdlib-rules.ms",
@@ -55,7 +57,6 @@ fn unlinted(path String) Bool {
 		or path.starts_with("examples/tooling-demo/")
 		or path.starts_with("examples/postgres-service/")
 		or path.starts_with("website/screenshots/screencast/")
-		or path == "tests/docs/diagram/enum-rendering.ms"
 		or path == "tests/docs/syntax.ms"
 		or path == "tests/lsp/workspace/needs.ms"
 		or path == "tools/count-check-selftest/rejected.ms"
@@ -89,9 +90,10 @@ fn text_of(path String) String {
 
 // ---- formatting and nested matches ----
 
-// Runs `ms <command> <paths...>` in batches so the command line stays short.
-fn run_in_batches(ms String, head, paths List[String]) Int {
-	var failing = 0
+// The command lines that run `ms <head...> <paths...>` over `paths` in batches, so each
+// command line stays short.
+fn batches(head, paths List[String]) List[List[String]] {
+	var found = List[List[String]]()
 	var at = 0
 
 	while at < paths.length() {
@@ -99,11 +101,67 @@ fn run_in_batches(ms String, head, paths List[String]) Int {
 		var end = at + 200
 		if end > paths.length() { end = paths.length() }
 		arguments.extend(paths.slice(at, end).get())
-		if run_program(ms.clone(), arguments) != 0 { failing += 1 }
+		found.append(arguments)
 		at = end
 	}
 
+	return found
+}
+
+// Runs each of `commands` with `ms` one after another and counts the ones that fail.
+fn run_chunk(ms String, commands List[List[String]]) Int {
+	var failing = 0
+	for arguments in commands {
+		if run_program(ms.clone(), arguments.clone()) != 0 { failing += 1 }
+	}
 	return failing
+}
+
+// Runs every command with `ms`, as many at once as there are logical processors (at
+// most 8), and counts the ones that fail. The commands are independent checks of
+// different files, so the wall time falls with the processors instead of adding up.
+fn run_parallel(ms String, commands List[List[String]]) Int {
+	var jobs = system_info().cpu_count
+	if jobs > 8 { jobs = 8 }
+	if jobs < 1 { jobs = 1 }
+
+	count := jobs
+
+	// A promise reads its captures until it is dropped, so the chunks outlive the loop
+	// that starts them.
+	chunks := (0..count).map(
+		worker => (0..commands.length()).filter(
+			index => index % count == worker
+		).map(index => commands[index].clone())
+	)
+	var tasks = List[Promise[Int]]()
+
+	for worker in 0..count {
+		tool := ms.clone()
+		mine := chunks[worker].clone()
+		tasks.append(promise(() => ok(run_chunk(tool, mine))))
+	}
+
+	return tasks.map(task => task.wait().get_or(1)).sum()
+}
+
+// The directories (with a trailing slash) of the projects, each holding an `ms.toml`,
+// that are ours.
+fn project_dirs(files List[String]) List[String] {
+	return files.filter(
+		path => path.ends_with("/ms.toml") and not skipped(path.clone())
+	).map(path => (path.cut_suffix("ms.toml") or path).clone())
+}
+
+// The directory of the innermost project that holds `path`, or "" when none does.
+fn innermost_project(path String, dirs List[String]) String {
+	var best = ""
+	for dir in dirs {
+		if path.starts_with(dir) and dir.length() > best.length() {
+			best = dir.clone()
+		}
+	}
+	return best
 }
 
 // The files with one of `extensions` that are ours.
@@ -213,11 +271,6 @@ fn release_pins() List[String] {
 		issues.append(
 			f"extensions/vscode/package.json version {declared} disagrees with .msversion"
 		)
-	}
-
-	pinned := text_of("compiler/cli/src/version.ms")
-	if not pinned.contains(f"\"{version}\"") {
-		issues.append(f"compiler/cli/src/version.ms does not name .msversion {version}")
 	}
 	return issues
 }
@@ -693,31 +746,39 @@ fn main() Int {
 		return 1
 	}
 
-	var failing = 0
-	failing += run_in_batches(
-		ms.clone(),
-		["fmt", "--check"],
-		sources(files.clone(), [".ms"]),
+	// Formatting, lint and the syntax-only lint look at the same files independently,
+	// so all their batches run together. A project lints all its modules in one
+	// session, which is far cheaper than naming its files, where every file lints the
+	// modules it imports again; only the projects that hold a deliberate probe
+	// (`unlinted`) are linted file by file.
+	all_ms := sources(files.clone(), [".ms"])
+	dirs := project_dirs(files.clone())
+	probed := all_ms.filter(path => unlinted(path.clone())).map(
+		path => innermost_project(path.clone(), dirs.clone())
+	)
+	whole := dirs.filter(dir => not probed.contains(dir.clone()))
+	loose := all_ms.filter(path => not unlinted(path.clone())).filter(
+		path => not whole.contains(
+			innermost_project(path.clone(), dirs.clone())
+		)
+	)
+	lint := ["check", "--only", "lint", "--deny-warnings"]
+	var commands = batches(["fmt", "--check"], all_ms.clone())
+	commands = commands.concat(batches(lint.clone(), loose))
+	commands = commands.concat(whole.map(dir => lint.concat([f"{dir}ms.toml"])))
+	commands = commands.concat(
+		batches(
+			["check", "--only", "lint", "--syntax"],
+			sources(files, [".ms", ".md"]),
+		)
 	)
 
-	linted := sources(files.clone(), [".ms"]).filter(path => not unlinted(path.clone()))
-	failing += run_in_batches(
-		ms.clone(),
-		["check", "--only", "lint", "--deny-warnings"],
-		linted,
-	)
-	failing += run_in_batches(
-		ms.clone(),
-		["check", "--only", "lint", "--syntax"],
-		sources(files, [".ms", ".md"]),
-	)
-
+	failing := run_parallel(ms.clone(), commands)
 	var issues = release_pins()
 	issues = issues.concat(stdlib_issues(files.clone()))
 	issues = issues.concat(native_type_issues(files.clone()))
 	issues = issues.concat(workflow_triggers())
 	issues = issues.concat(wiki_issues(files.clone()))
-	issues = issues.concat(compiler_issues(files.clone()))
 	issues = issues.concat(conflict_marker_issues(files.clone()))
 	for issue in issues {
 		note(issue.clone())

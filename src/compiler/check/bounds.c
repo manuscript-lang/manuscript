@@ -1,10 +1,6 @@
 /* compiler/check/bounds.c: bound checks of type arguments and their diagnostics. */
-#include "compiler/check/bounds.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/program.h"
-
-static void show(MsCheckProgram *program, MsStrBuild *out, MsTy ty) {
-  ms_ty_show(out, program->names, &program->types, ty);
-}
 
 static bool holds_function(const MsTyTable *types, MsTy ty) {
   if (ms_ty_kind(types, ty) == MS_TY_FUNCTION) {
@@ -26,15 +22,10 @@ static bool is_collection(const MsTyTable *types, MsTy ty) {
 
 static void type_set_message(MsCheckProgram *program, MsTy ty, MsTy set, MsStrBuild *out) {
   const MsTyTable *types = &program->types;
-  show(program, out, ty);
-  ms_strbuild_append_text(out, " is not a member of the type set ");
-  ms_strbuild_append(out, ms_names_span(program->names, ms_ty_row(types, set)->name));
-  ms_strbuild_append_text(out, "; its members are ");
+  ms_check_appendf(program, out, "%T is not a member of the type set %N; its members are ",
+                   ty, ms_ty_row(types, set)->name);
   for (size_t index = 0; index < ms_ty_arg_count(types, set); index++) {
-    if (index > 0) {
-      ms_strbuild_append_text(out, ", ");
-    }
-    show(program, out, ms_ty_args(types, set)[index]);
+    ms_check_appendf(program, out, "%s%T", index > 0 ? ", " : "", ms_ty_args(types, set)[index]);
   }
 }
 
@@ -46,10 +37,7 @@ void ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, 
     return;
   }
   MsStrBuild prefix = ms_strbuild_new();
-  show(program, &prefix, ty);
-  ms_strbuild_append_text(&prefix, " does not satisfy ");
-  show(program, &prefix, bound);
-  ms_strbuild_append_text(&prefix, "; ");
+  ms_check_appendf(program, &prefix, "%T does not satisfy %T; ", ty, bound);
   const MsSpan lead = ms_strbuild_span(&prefix);
   const bool variable = ms_ty_kind(types, ty) == MS_TY_VARIABLE;
   MsStrBuild path = ms_strbuild_new();
@@ -58,35 +46,23 @@ void ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, 
   if (ms_ty_is(types, bound, MS_BUILTIN_Data) && ms_check_data_blocker(program, ty, &path, &reason, &part)) {
     ms_check_data_message(program, ty, reason, part, ms_strbuild_span(&path), out);
   } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && ms_builtin_is_float(ms_ty_builtin(types, ty))) {
-    show(program, out, ty);
-    ms_strbuild_append_text(out, " does not satisfy Hashable; Float has no Hashable implementation, so wrap it in a "
-                                 "type with an Int or String key, or use Decimal");
+    ms_check_appendf(program, out, "%T does not satisfy Hashable; Float has no Hashable implementation, so wrap it in a "
+                                   "type with an Int or String key, or use Decimal", ty);
   } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && is_collection(types, ty)) {
-    ms_strbuild_append(out, lead);
-    ms_strbuild_append_text(out, "collections have no Hashable implementation, so use a type as the key or join the "
-                                 "elements into a String");
+    ms_check_appendf(program, out, "%Scollections have no Hashable implementation, so use a type as the key or join the "
+                                   "elements into a String", lead);
   } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && ms_check_closeable(program, ty)) {
-    ms_strbuild_append(out, lead);
-    ms_strbuild_append_text(out, "it is or holds a Closeable resource, which is closed once by its owner and cannot "
-                                 "be a set element or map key; key on a plain value such as an Int id instead");
+    ms_check_appendf(program, out, "%Sit is or holds a Closeable resource, which is closed once by its owner and cannot "
+                                   "be a set element or map key; key on a plain value such as an Int id instead", lead);
   } else if (ms_ty_is(types, bound, MS_BUILTIN_Clonable) && !variable) {
-    ms_strbuild_append(out, lead);
-    ms_strbuild_append_text(out, "it is or holds ");
-    ms_strbuild_append_text(out, ms_check_closeable(program, ty) ? "a Closeable resource, which has one owner and closes once"
-                                 : holds_function(types, ty)     ? "a function value, which owns its captures and has one owner"
-                                                                 : "a native value without a `clone` of its own, which has one owner");
-    ms_strbuild_append_text(out, ", so it cannot be cloned; move it, or use it in place");
+    ms_check_appendf(program, out, "%Sit is or holds %s, so it cannot be cloned; move it, or use it in place", lead,
+                     ms_check_closeable(program, ty) ? "a Closeable resource, which has one owner and closes once"
+                     : holds_function(types, ty)     ? "a function value, which owns its captures and has one owner"
+                                                     : "a native value without a `clone` of its own, which has one owner");
   } else if (ms_ty_kind(types, ty) == MS_TY_TYPE || ms_ty_kind(types, ty) == MS_TY_ALTERNATIVE) {
-    ms_strbuild_append(out, lead);
-    ms_strbuild_append_text(out, "give ");
-    show(program, out, ty);
-    ms_strbuild_append_text(out, " the methods ");
-    show(program, out, bound);
-    ms_strbuild_append_text(out, " declares, or ");
-    ms_strbuild_append_text(out, alternative);
+    ms_check_appendf(program, out, "%Sgive %T the methods %T declares, or %s", lead, ty, bound, alternative);
   } else {
-    ms_strbuild_append(out, lead);
-    ms_strbuild_append_text(out, alternative);
+    ms_check_appendf(program, out, "%S%s", lead, alternative);
   }
   ms_strbuild_free(&path);
   ms_strbuild_free(&prefix);

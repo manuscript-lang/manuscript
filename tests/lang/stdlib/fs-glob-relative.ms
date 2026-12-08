@@ -50,6 +50,13 @@ test "glob keeps dot named and parent query results relative to their root" {
 	)?
 	expect_equal(
 		matched_paths(
+			f"{directory.path()}/src/deep/..",
+			GlobOptions(patterns: ["../*.txt"]),
+		)?,
+		["../a.txt", "../café.txt"],
+	)?
+	expect_equal(
+		matched_paths(
 			".",
 			GlobOptions(patterns: ["**/*.txt"], exclude: ["src/**"]),
 		)?,

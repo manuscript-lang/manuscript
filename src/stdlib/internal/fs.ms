@@ -8,9 +8,7 @@ import (
 	FileHandle,
 	FileInfo,
 	FileSystemInfo,
-	PathEntry,
-	RawWatcher,
-	TemporaryDirectory from "@std/os/fs.ms",
+	RawWatcher from "@std/os/fs.ms",
 	Duration, Timestamp from "@std/time.ms",
 )
 
@@ -23,39 +21,11 @@ export extern type NativeDirectory
 // The runtime handle behind a `FileWatcher`.
 export extern type NativeWatcher
 
-// The runtime handle behind a `TemporaryDirectory`.
-export extern type NativeTemporary
-
-// Copies a file or tree. `flags` has recursive 1, replace 2, error on an existing
-// destination 4, dereference 8, preserve timestamps 16 and verbatim symlinks 32;
-// `clone` is 0 (none), 1 (try) or 2 (force); `filter` is called with the source and
-// destination of each entry and skips it when it returns False.
-export extern fn msstd_fs_copy(
-	source,
-	destination String,
-	flags,
-	clone Int,
-	max_entries,
-	max_bytes Int?,
-	filter(fn(String, String) Bool)?,
-) Void!
-
-// The sorted matches of `patterns` under `path` that `exclude` and the filter do not
-// leave out; the filter is called with an entry's path, name, directory flag and
-// symlink flag and skips the entry when it returns True.
-export extern fn msstd_fs_glob_entries(
-	path String,
-	patterns,
-	exclude List[String],
-	follow_links Bool,
-	max_entries,
-	max_results Int?,
-	filter(fn(String, String, Bool, Bool) Bool)?,
-) List[PathEntry]!
-
 export extern fn msstd_io_close(file NativeFile) Void!
 
 export extern fn msstd_fs_file_clone(file NativeFile) FileHandle!
+
+export extern fn msstd_fs_file_clone_into(output, input NativeFile) Void!
 
 export extern fn msstd_io_read(file NativeFile, max_bytes Int?) Bytes?!
 
@@ -107,12 +77,6 @@ export extern fn msstd_fs_file_set_times(
 	modified Timestamp,
 ) Void!
 
-export extern fn msstd_fs_file_read_lines(
-	file NativeFile,
-	max_bytes,
-	max_lines Int?,
-) List[String]!
-
 export extern fn msstd_fs_directory_read(dir NativeDirectory) DirectoryEntry?!
 
 export extern fn msstd_fs_directory_path(dir NativeDirectory) String
@@ -123,21 +87,17 @@ export extern fn msstd_fs_watch_next(watcher NativeWatcher) List[FileEvent]?!
 
 export extern fn msstd_fs_watch_close(watcher NativeWatcher) Void
 
-export extern fn msstd_fs_temporary_path(temporary NativeTemporary) String
+export extern fn msstd_fs_canonicalize(path Bytes) Bytes!
 
-export extern fn msstd_fs_temporary_close(temporary NativeTemporary) Void!
+export extern fn msstd_fs_create_directory(path Bytes, recursive Bool) Void!
 
-export extern fn msstd_fs_canonicalize(path String) String!
-
-export extern fn msstd_fs_create_directory(path String, recursive Bool) Void!
-
-export extern fn msstd_fs_create_link(path, target String) Void!
+export extern fn msstd_fs_create_link(path, target Bytes) Void!
 
 export extern fn msstd_fs_read_file(path String, max_bytes Int?) Bytes!
 
-export extern fn msstd_fs_read_link(path String) String!
+export extern fn msstd_fs_read_link(path Bytes) Bytes!
 
-export extern fn msstd_fs_remove(path String, recursive Bool) Void!
+export extern fn msstd_fs_remove(path Bytes, recursive Bool) Void!
 
 export extern fn msstd_fs_rename(source, destination String) Void!
 
@@ -145,13 +105,15 @@ export extern fn msstd_fs_temporary_root() String
 
 export extern fn msstd_fs_temporary_directory(prefix String) String!
 
+export extern fn msstd_fs_temporary_remove(path String) Void!
+
 export extern fn msstd_fs_write_file(path String, data Bytes, replace Bool) Void!
 
 export extern fn msstd_fs_access(path String, mode Int) Void!
 
 export extern fn msstd_fs_append_file(path String, data Bytes) Void!
 
-export extern fn msstd_fs_chmod(path String, mode Int, follow Bool) Void!
+export extern fn msstd_fs_chmod(path Bytes, mode Int, follow Bool) Void!
 
 export extern fn msstd_fs_chown(path String, uid, gid Int, follow Bool) Void!
 
@@ -163,20 +125,20 @@ export extern fn msstd_fs_truncate(path String, size Int) Void!
 
 export extern fn msstd_fs_hard_link(source, destination String) Void!
 
-export extern fn msstd_fs_open(path, flags String, mode Int) FileHandle!
+export extern fn msstd_fs_open(path Bytes, flags String, mode Int) NativeFile!
 
 export extern fn msstd_fs_directory_open(path String) Directory!
 
-export extern fn msstd_fs_temporary_open(prefix String) TemporaryDirectory!
-
-export extern fn msstd_fs_stat(path String, follow Bool) FileInfo!
+export extern fn msstd_fs_stat(path Bytes, follow Bool) FileInfo!
 
 export extern fn msstd_fs_exists(path String, follow Bool) Int!
 
 export extern fn msstd_fs_list(path String, max_entries Int?) List[DirectoryEntry]!
 
+export extern fn msstd_fs_scandir(path Bytes) List[Bytes]!
+
 export extern fn msstd_fs_set_times(
-	path String,
+	path Bytes,
 	accessed,
 	modified Timestamp,
 	follow Bool,

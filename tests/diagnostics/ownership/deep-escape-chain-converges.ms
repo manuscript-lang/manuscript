@@ -62,4 +62,4 @@ fn main() Void {
 	print(s)
 	print(f())
 }
-// expect-error: MS3000 61:14 this closure outlives the statement, so it takes `s` with it, but `s` is used again at 62:11; capture `s.clone()` to keep the original
+// expect-error: MS3000 61:14 this closure outlives the statement, so it takes `s` with it, but `s` is used again at 62:11; move it at its last use, or `s.clone()` only if the original is still needed

@@ -1,12 +1,13 @@
 /* runtime/std/ws_handshake.c: the opening handshake of RFC 6455 and the origin policy of the server upgrade.
  * Pure functions over parsed heads: the server exchange and the client do the I/O. */
+#include <openssl/evp.h>
+#include <openssl/rand.h>
+
 #include "base/alloc.h"
 #include "base/chars.h"
-#include "runtime/std/crypto.h"
 #include "runtime/std/encoding.h"
 #include "runtime/std/http_h1.h"
 #include "runtime/std/http_wire.h"
-#include "runtime/std/random.h"
 #include "runtime/std/ws.h"
 
 #define GUID "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -16,8 +17,12 @@ static void ms_ws_accept_key(MsSpan challenge, MsStrBuild *out) {
   MsBytes input = ms_bytes_from_span(challenge);
   const MsSpan guid = ms_span_of_text(GUID);
   __builtin_memcpy(ms_list_extend(&input, 1, guid.len), guid.ptr, guid.len);
+  unsigned char sha[20];
+  unsigned int sha_len = 0;
   MsBytes digest = {0};
-  msstd_crypto_digest(1, &input, &digest); /* SHA-1 */
+  if (EVP_Digest(input.ptr, input.len, sha, &sha_len, EVP_sha1(), NULL) == 1) {
+    digest = ms_bytes_from_span(ms_span_of(sha, sha_len));
+  }
   MsString text = ms_string_empty();
   msstd_encoding_base64_encode(&digest, 0, 1, &text);
   ms_strbuild_append_string(out, &text);
@@ -28,21 +33,16 @@ static void ms_ws_accept_key(MsSpan challenge, MsStrBuild *out) {
 
 bool ms_ws_generate_key(MsStrBuild *out) {
   uint8_t bytes[16];
-  MsBytes random = {0};
-  MsString err = ms_string_empty();
-  const bool ok = msstd_random_os_bytes(16, &random, &err) == MS_STATUS_OK && random.len == 16;
-  ms_string_release(&err);
-  if (ok) {
-    __builtin_memcpy(bytes, random.ptr, 16);
-    MsBytes raw = ms_bytes_from_span(ms_span_of(bytes, 16));
-    MsString text = ms_string_empty();
-    msstd_encoding_base64_encode(&raw, 0, 1, &text);
-    ms_strbuild_append_string(out, &text);
-    ms_string_release(&text);
-    ms_bytes_free(&raw);
+  if (RAND_bytes(bytes, (int)sizeof bytes) != 1) {
+    return false;
   }
-  ms_bytes_free(&random);
-  return ok;
+  MsBytes raw = ms_bytes_from_span(ms_span_of(bytes, sizeof bytes));
+  MsString text = ms_string_empty();
+  msstd_encoding_base64_encode(&raw, 0, 1, &text);
+  ms_strbuild_append_string(out, &text);
+  ms_string_release(&text);
+  ms_bytes_free(&raw);
+  return true;
 }
 
 /* Whether `text` is the base64 text of exactly 16 bytes. */

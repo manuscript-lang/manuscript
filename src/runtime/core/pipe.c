@@ -153,7 +153,6 @@ typedef struct PipeCell {
   /* Read by every writer, written rarely. */
   alignas(LINE) _Atomic uint32_t live_generation; /* of the live pipe, 0 when none */
   _Atomic MsPromise waiting;                      /* the read promise waiting for a value, 0 when none */
-  atomic_bool flush_pending;                      /* some flush promise waits for the queue to fall */
   _Atomic uint32_t open_writers; /* mirror of `writers`: a writer queues before it closes, so a reader that sees 0
                                     (acquire) sees every value queued */
 
@@ -371,7 +370,6 @@ static MsPromise *take_flushes(PipeCell *cell, size_t *count) {
   cell->flushes = NULL;
   cell->flush_count = 0;
   cell->flush_cap = 0;
-  atomic_store(&cell->flush_pending, false);
   return ids;
 }
 
@@ -388,7 +386,6 @@ static void flushes_add(PipeCell *cell, MsPromise id) {
     cell->flushes = ms_realloc(cell->flushes, cell->flush_cap * sizeof(MsPromise));
   }
   cell->flushes[cell->flush_count++] = id;
-  atomic_store(&cell->flush_pending, true);
 }
 
 static void flushes_remove(PipeCell *cell, MsPromise id) {
@@ -400,9 +397,6 @@ static void flushes_remove(PipeCell *cell, MsPromise id) {
       }
       break;
     }
-  }
-  if (cell->flush_count == 0) {
-    atomic_store(&cell->flush_pending, false);
   }
 }
 
@@ -448,7 +442,7 @@ int64_t msrt_pipe_new(int64_t capacity) {
   const size_t index = registry_take();
   PipeCell *cell = index == SIZE_MAX ? NULL : cell_at(index);
   if (cell == NULL) {
-    fault_text("pipe: too many pipes are open at once");
+    fault_text("too many pipes are open at once");
     return 0;
   }
   ms_spin_lock(&cell->lock);
@@ -459,7 +453,6 @@ int64_t msrt_pipe_new(int64_t capacity) {
   cell->reader_open = true;
   cell->flush_count = 0;
   atomic_store(&cell->waiting, 0);
-  atomic_store(&cell->flush_pending, false);
   atomic_store(&cell->open_writers, 1);
   atomic_store_explicit(&cell->live_generation, cell->generation, memory_order_release);
   const int64_t id = (int64_t)cell->generation << 32 | (int64_t)(index + 1);
@@ -544,7 +537,7 @@ int64_t msrt_pipe_read(int64_t pipe) {
   }
   if (atomic_load_explicit(&cell->waiting, memory_order_acquire) != 0) {
     cell_unlock(cell);
-    fault_text("pipe: a read is already waiting");
+    fault_text("a read is already waiting");
     ms_promise_io_done(id); /* a posted fault: the caller leaves, and the promise ends empty */
     return id;
   }
@@ -645,11 +638,7 @@ int64_t msrt_pipe_flush(int64_t pipe) {
   bool waits = false;
   if (cell != NULL && cell->reader_open && backlog(cell) > cell->capacity) {
     flushes_add(cell, id);
-    atomic_thread_fence(memory_order_seq_cst);
-    waits = backlog(cell) > cell->capacity;
-    if (!waits) { /* the reader caught up while this flush registered */
-      flushes_remove(cell, id);
-    }
+    waits = true;
   }
   if (waits) {
     ms_promise_set_remote_wake(id);
@@ -694,7 +683,6 @@ void msrt_pipe_close_reader(int64_t pipe) {
   ring_clear(&cell->front);
   ring_clear(&cell->local);
   atomic_store_explicit(&cell->queue_len, 0, memory_order_relaxed);
-  atomic_store(&cell->flush_pending, false);
   MsPromise *flushes = cell->flushes;
   const size_t count = cell->flush_count;
   cell->flushes = NULL;

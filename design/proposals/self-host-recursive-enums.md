@@ -39,7 +39,7 @@ This is the C choice (`MIR_ALT_BOXED`, `MS_SHAPE_BOXED`). Moves stay pointer-siz
 
 ### 1. Which enums are boxed
 
-`MirEnum` gets `boxed Bool`. A new `compiler/mir/src/boxing.ms` sets it once, after lowering has built `module.enums`, with the C rule (`mir_boxing.c`):
+`MirEnum` gets `boxed Bool`. A new `tools/ms1/mir/src/boxing.ms` sets it once, after lowering has built `module.enums`, with the C rule (`mir_boxing.c`):
 
 - An enum is boxed when it reaches itself by value through its case fields. The walk passes through records, optionals, results and other enums, and stops at lists, maps, strings, functions and interfaces (they hold their own storage).
 - Another boxed enum is one pointer, so the walk stops there. A provisional answer is stored while an enum is being decided so mutual recursion terminates, and a depth limit turns a pathological type into an error, not a hang.

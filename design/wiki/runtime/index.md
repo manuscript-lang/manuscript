@@ -59,6 +59,7 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [Perf paths need a macOS and Windows equivalent](perf-paths-need-a-macos-and-windows-equivalent.md): functional parity across Linux, macOS, and Windows.
 - [ChaCha and BLAKE2 stay in Manuscript](chacha-and-blake2-stay-in-manuscript.md): keep in `.ms` and improve general compiler/runtime paths.
 - [The lock-free pipe lane is unused and enabling it gains nothing](the-lock-free-pipe-lane-is-unused-and-enabling-it-gains-nothing.md): `pipe()` uses the locked lane.
+- [A libm function binds directly under its C name, unless an `ms-op` lowers it to an instruction](a-libm-function-binds-directly-unless-the-compiler-lowers-it.md): `internal/libm.ms`; `ms-op` natives stay.
 - [An extern declared `T!` is a native with a u8 status and trailing out slots](an-extern-that-returns-a-result-is-a-u8-status-plus-out-slots.md): `status` + `// ms: status` mappings in `core.ms`.
 - [The C runtime takes idle HTTP connections by claiming their finished read](c-runtime-takes-idle-connections-by-claiming-their-finished-read.md): move finished reads on stalled threads via `http_serve_steal.c`.
 - [A BigInt compares by value inside a list, a map or an optional](a-bigint-compares-by-value-inside-collections.md): descriptor/shape walk compares BigInt values.
@@ -66,3 +67,4 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [UTF-8 validation retries the ASCII word check after every scalar](utf8-validation-retries-the-ascii-word-check-after-every-scalar.md): rejected validation and `ascii_decode` fast paths, with numbers.
 - [Set and Bool-map inserts copy the entry by constant size](set-and-bool-map-inserts-copy-the-entry-by-constant-size.md): constant-size Int/String insert paths in `map.c`; 460 M to 281 M instructions.
 - [Frame tables are made at the first report, not at start-up](frame-tables-are-made-at-the-first-report.md): lazy join/sort; 12 ms off every run of a large program.
+- [A bundled extern must match its ms-sig operand for operand](a-bundled-extern-must-match-its-ms-sig-operand-for-operand.md): the checker compares each std `extern fn` with its runtime prototype; found a missing presence flag on `read_lines`.

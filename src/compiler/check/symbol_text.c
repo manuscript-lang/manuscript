@@ -1,5 +1,5 @@
 /* compiler/check/symbol_text.c: naming symbols in diagnostics. */
-#include "compiler/check/symbol_text.h"
+#include "compiler/check/check_internal.h"
 
 bool ms_symbol_is_constant(const MsSymbol *symbol) {
   return symbol->decl != NULL && symbol->decl->kind == MS_D_CONST;

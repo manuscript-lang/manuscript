@@ -4,7 +4,7 @@
  * declaration also gets its (still empty) definition and nominal type, so later passes can name it before its
  * fields are resolved. A name already in scope is a duplicate. */
 #include "abi/prelude.h"
-#include "compiler/check/lazy_std.h"
+#include "compiler/check/check_internal.h"
 #include "base/alloc.h"
 #include "compiler/check/program.h"
 
@@ -115,6 +115,83 @@ void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsChec
   ms_check_diag_list_push(&program->diagnostics,
                           (MsCheckDiag){.module = module, .pos = pos, .phase = phase, .message = message,
                                         .stage = program->stage});
+}
+
+void ms_check_appendf_va(const MsCheckProgram *program, MsStrBuild *out, MsCheckFmtExt ext, const char *fmt,
+                         va_list *ap) {
+  for (const char *p = fmt; *p != '\0'; p++) {
+    if (*p != '%') {
+      ms_strbuild_append_byte(out, (uint8_t)*p);
+      continue;
+    }
+    p++;
+    if (*p == '\0') {
+      break;
+    }
+    if (ext != NULL && ext(out, program, *p, ap)) {
+      continue;
+    }
+    switch (*p) {
+    case '%':
+      ms_strbuild_append_byte(out, '%');
+      break;
+    case 's': {
+      const char *text = va_arg(*ap, const char *);
+      if (text != NULL) {
+        ms_strbuild_append_text(out, text);
+      }
+      break;
+    }
+    case 'S':
+      ms_strbuild_append(out, va_arg(*ap, MsSpan));
+      break;
+    case 'N':
+      ms_strbuild_append(out, ms_names_span(program->names, va_arg(*ap, MsName)));
+      break;
+    case 'T':
+      ms_ty_show(out, program->names, &program->types, va_arg(*ap, MsTy));
+      break;
+    case 'u':
+      ms_strbuild_append_u64(out, va_arg(*ap, unsigned));
+      break;
+    case 'd':
+      ms_strbuild_append_i64(out, va_arg(*ap, int));
+      break;
+    case 'z':
+      if (p[1] == 'u') {
+        p++;
+        ms_strbuild_append_u64(out, (uint64_t)va_arg(*ap, size_t));
+      }
+      break;
+    case 'l':
+      if (p[1] == 'l' && p[2] == 'u') {
+        p += 2;
+        ms_strbuild_append_u64(out, va_arg(*ap, uint64_t));
+      }
+      break;
+    default:
+      ms_strbuild_append_byte(out, '%');
+      ms_strbuild_append_byte(out, (uint8_t)*p);
+      break;
+    }
+  }
+}
+
+void ms_check_appendf(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  ms_check_appendf_va(program, out, NULL, fmt, &ap);
+  va_end(ap);
+}
+
+void ms_check_reportf(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
+                      const char *fmt, ...) {
+  MsStrBuild text = ms_strbuild_new();
+  va_list ap;
+  va_start(ap, fmt);
+  ms_check_appendf_va(program, &text, NULL, fmt, &ap);
+  va_end(ap);
+  ms_check_report(program, module, pos, phase, ms_strbuild_finish(&text));
 }
 
 void ms_check_defer(MsCheckProgram *program, size_t from) {
@@ -246,11 +323,9 @@ static void declare_nominal(MsCheckProgram *program, MsSymbol *symbol, MsTyKind 
 }
 
 static void report_duplicate(MsCheckProgram *program, uint32_t module, const MsDecl *decl, MsName name) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "duplicate or intrinsic name ");
-  ms_strbuild_append(&text, ms_names_span(program->names, name));
-  ms_strbuild_append_text(&text, "; this name is already declared, imported, or built in, so rename one of them");
-  ms_check_report(program, module, decl->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+  ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,
+                   "duplicate or intrinsic name %N; this name is already declared, imported, or built in, so rename one of them",
+                   name);
 }
 
 /* Whether `name` is declared by the prelude, which every module sees under that name. */
@@ -260,14 +335,9 @@ static bool is_prelude_name(const MsCheckProgram *program, MsName name) {
 }
 
 static void report_prelude_reuse(MsCheckProgram *program, uint32_t module, const MsDecl *decl, MsName name) {
-  MsStrBuild text = ms_strbuild_new();
-  const MsSpan span = ms_names_span(program->names, name);
-  ms_strbuild_append_text(&text, "declaration ");
-  ms_strbuild_append(&text, span);
-  ms_strbuild_append_text(&text, " reuses a prelude name; rename it, because ");
-  ms_strbuild_append(&text, span);
-  ms_strbuild_append_text(&text, " always refers to the standard declaration");
-  ms_check_report(program, module, decl->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+  ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,
+                   "declaration %N reuses a prelude name; rename it, because %N always refers to the standard declaration",
+                   name, name);
 }
 
 /* The prelude's constructor names: a module declaration cannot reuse one. */
@@ -278,14 +348,9 @@ static bool is_prelude_constructor(const MsCheckProgram *program, MsName name) {
 }
 
 static void report_constructor_reuse(MsCheckProgram *program, uint32_t module, const MsDecl *decl, MsName name) {
-  MsStrBuild text = ms_strbuild_new();
-  const MsSpan span = ms_names_span(program->names, name);
-  ms_strbuild_append_text(&text, "declaration ");
-  ms_strbuild_append(&text, span);
-  ms_strbuild_append_text(&text, " reuses a prelude constructor name; rename it, because ");
-  ms_strbuild_append(&text, span);
-  ms_strbuild_append_text(&text, " always refers to the prelude case");
-  ms_check_report(program, module, decl->pos, MS_CHECK_RESOLUTION, ms_strbuild_finish(&text));
+  ms_check_reportf(program, module, decl->pos, MS_CHECK_RESOLUTION,
+                   "declaration %N reuses a prelude constructor name; rename it, because %N always refers to the prelude case",
+                   name, name);
 }
 
 void ms_check_declare(MsCheckProgram *program, uint32_t module) {
@@ -311,11 +376,8 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
     }
     if (ms_check_is_user_module(program, module) && decl->kind == MS_D_TYPE && decl->u.type.external &&
         decl->u.type.type_params.len != 0) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "extern type ");
-      ms_strbuild_append(&text, ms_names_span(program->names, name));
-      ms_strbuild_append_text(&text, " cannot be generic; declare one extern type per native handle");
-      ms_check_report(program, module, decl->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_reportf(program, module, decl->pos, MS_CHECK_TYPE,
+                       "extern type %N cannot be generic; declare one extern type per native handle", name);
     }
     MsSymbol symbol = {.name = name, .id = ms_check_unique_id(program, "symbol"), .kind = symbol_kind(decl),
                        .native = decl->kind == MS_D_FN && decl->u.fn.external ? MS_NATIVE_EXTERN

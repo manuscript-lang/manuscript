@@ -1,5 +1,5 @@
 /* compiler/own/changes.c: changing a value its owner did not declare changeable (see changes.h). */
-#include "compiler/own/changes.h"
+#include "compiler/own/own_internal.h"
 
 #include "compiler/check/mutate_fix.h"
 #include "compiler/check/scope_walk.h"
@@ -12,28 +12,6 @@ typedef struct Changes {
   const MsExpr *closure;      /* the last lambda reported as changing a capture */
   const MsBinding *captured;  /* ... and the binding it changed */
 } Changes;
-
-/* The local name a place expression (`b`, `b.f`, `b.xs[i]`) is rooted at, or false. */
-static bool place_root(const MsExpr *expr, const MsExpr **root) {
-  const MsExpr *at = expr;
-  for (;;) {
-    MsExpr *left = NULL;
-    MsExpr *index = NULL;
-    if (at->kind == MS_E_MEMBER) {
-      at = at->u.member.left;
-    } else if (ms_expr_index(at, &left, &index)) {
-      at = left;
-    } else {
-      break;
-    }
-  }
-  *root = at;
-  return at->kind == MS_E_NAME;
-}
-
-static void append_name(const Changes *pass, MsStrBuild *text, MsName name) {
-  ms_strbuild_append(text, ms_names_span(pass->program->names, name));
-}
 
 /* A parameter gains the keyword in front of it: `var ` inserted where it is written. */
 static bool parameter_fix(MsPos decl, MsVarFix *fix) {
@@ -50,10 +28,7 @@ static void report(Changes *pass, const MsExpr *place, const MsExpr *root, const
   if (place->end.offset > pass->source.len) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "cannot change `");
-  ms_strbuild_append(&text, (MsSpan){pass->source.ptr + start, length});
-  ms_strbuild_append_text(&text, "`: ");
+  const MsSpan written = {pass->source.ptr + start, length};
   const bool parameter = binding->kind == MS_BK_PARAM;
   const bool receiver = binding->kind == MS_BK_SELF;
   const MsMethod *method = NULL; /* the method whose receiver it is */
@@ -62,24 +37,21 @@ static void report(Changes *pass, const MsExpr *place, const MsExpr *root, const
     method = candidate->pos.offset == binding->decl.offset ? candidate : method;
   }
   if (receiver) {
-    ms_strbuild_append_text(&text, "this method does not change its receiver; write `fn var` in its declaration to allow that");
+    ms_own_reportf(pass->program, pass->module, at,
+                   "cannot change `%S`: this method does not change its receiver; write `fn var` in its declaration to allow that",
+                   written);
   } else if (parameter) {
-    ms_strbuild_append_text(&text, "parameter `");
-    append_name(pass, &text, binding->name);
-    ms_strbuild_append_text(&text, "` is not declared var; write `var ");
-    append_name(pass, &text, binding->name);
-    ms_strbuild_append_text(&text, " <Type>` in the signature");
+    ms_own_reportf(pass->program, pass->module, at,
+                   "cannot change `%S`: parameter `%N` is not declared var; write `var %N <Type>` in the signature",
+                   written, binding->name, binding->name);
   } else {
-    ms_strbuild_append_text(&text, "`");
-    append_name(pass, &text, binding->name);
-    ms_strbuild_append_text(&text, "` is an immutable binding, immutable including its contents; declare it `var ");
-    append_name(pass, &text, binding->name);
-    ms_strbuild_append_text(&text, "` to change it");
+    ms_own_reportf(pass->program, pass->module, at,
+                   "cannot change `%S`: `%N` is an immutable binding, immutable including its contents; declare it `var %N` to change it",
+                   written, binding->name, binding->name);
   }
   MsVarFix fix = {0};
   const bool has_fix = receiver ? (method != NULL && parameter_fix(method->var_at, &fix))
                        : parameter ? parameter_fix(binding->decl, &fix) : ms_var_fix(pass->source, binding->decl, &fix);
-  ms_check_report(pass->program, pass->module, at, MS_CHECK_TYPE, ms_strbuild_finish(&text));
   if (has_fix) {
     ms_check_attach_fix(pass->program, fix.pos, fix.end, fix.replacement);
   }
@@ -96,8 +68,8 @@ static bool refuses_change(const MsBinding *binding, bool by_argument) {
 
 /* `by_argument`: the place is passed as a `var` argument, which a method may do with its own receiver. */
 static void check_place(Changes *pass, const MsExpr *place, const MsBindingList *scope, bool by_argument) {
-  const MsExpr *root = NULL;
-  if (!place_root(place, &root)) {
+  const MsExpr *root = ms_own_place_root(place, NULL);
+  if (root->kind != MS_E_NAME) {
     return;
   }
   const MsBinding *binding = ms_scope_lookup(scope, root->u.sym);
@@ -123,20 +95,15 @@ static void visit_expr(void *context, const MsExpr *expr, const MsBindingList *s
   if (fact == NULL) {
     return;
   }
-  const MsExpr *callee = expr->u.call.callee;
   for (uint32_t index = 0; index < fact->arg_count; index++) {
     const MsCallArg *arg = &fact->args[index];
-    if (arg->source != MS_ARG_WRITTEN || (arg->flags & MS_PARAM_VAR) == 0) {
+    if ((arg->flags & MS_PARAM_VAR) == 0) {
       continue;
     }
-    if (callee->kind == MS_E_MEMBER && arg->node.node == callee->u.member.left->id) {
-      check_place(pass, callee->u.member.left, scope, false);
-      continue;
-    }
-    for (uint32_t at = 0; at < expr->u.call.args.len; at++) {
-      if (expr->u.call.args.ptr[at].value->id == arg->node.node) {
-        check_place(pass, expr->u.call.args.ptr[at].value, scope, true);
-      }
+    bool is_recv = false;
+    const MsExpr *value = ms_own_call_arg_expr(expr, arg, &is_recv);
+    if (value != NULL) {
+      check_place(pass, value, scope, !is_recv);
     }
   }
 }

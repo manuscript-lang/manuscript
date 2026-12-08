@@ -2,6 +2,8 @@
 
 # One command per job, with options for variants
 
+Superseded in part: `map`, `run --profile`, `help <code>` and `--watch` were cut later (see [keep the toolchain lean](keep-the-toolchain-lean-no-map-review-profile-watch.md)).
+
 Decision (2026-11-26, Chinmay): the `ms` CLI had 23 subcommands; it now has 15. A variant of one job is an option, not a command: `check` runs types, fmt and lint (`--only types|lint|fmt` picks one, `--test` adds the tests), `build --emit mir|ir` replaces `emit`, `run --profile` replaces `profile`, `map --view ...` replaces `diagram`, `review` and `inspect`, `help <code>` replaces `explain`, `search` replaces `search_symbol`, and `dev doc` holds the internal docgen input. The old names were removed with no aliases, as asked.
 
 Verified: options that belong to one step (`--fix`, `--watch`, `--std`, `--with-text`, `--each`, `--syntax`, several inputs, and the `--json` schema of the type check) need `--only`; bare `ms check --json` is the multi-step document. Scripts that only want the type check must say `--only types`, or a formatting finding fails them.

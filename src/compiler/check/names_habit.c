@@ -1,5 +1,5 @@
 /* compiler/check/names_habit.c: the hints for names borrowed from other languages (see names_hint.h). */
-#include "compiler/check/names_habit.h"
+#include "compiler/check/check_internal.h"
 
 typedef struct Habit {
   const char *names[10]; /* NULL-terminated */

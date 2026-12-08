@@ -32,7 +32,7 @@ fn Capture.spawn(
 	arguments List[String],
 	options SpawnOptions,
 ) Subprocess! {
-	return error(Error("process: service unavailable", kind: "EAGAIN"))
+	return error(Error("service unavailable", kind: "EAGAIN"))
 }
 
 fn generic_run[T Commands](service T) Bytes! {
@@ -56,7 +56,7 @@ fn Override.spawn(
 	arguments List[String],
 	options SpawnOptions,
 ) Subprocess! {
-	return error(Error("process: service unavailable", kind: "EAGAIN"))
+	return error(Error("service unavailable", kind: "EAGAIN"))
 }
 
 test "concrete implementation defaults and interface defaults stay distinct" {
@@ -140,10 +140,10 @@ test "Base64 defaults support stored functions and explicit alphabets" {
 	decode := base64_decode
 	expect_equal((decode("/w==", false, true, 1)?), bytes)?
 
-	invalid Bytes! := error(Error("encoding: invalid data", kind: "EBADMSG"))
+	invalid Bytes! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(base64_decode("_w=="), invalid)?
 
-	limited Bytes! := error(Error("encoding: limit exceeded", kind: "EOVERFLOW"))
+	limited Bytes! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(base64_decode("/w==", max_bytes: 0), limited)?
 }
 
@@ -170,7 +170,7 @@ test "Commands defaults cross concrete bound view and generic boundaries" {
 		42,
 	)?
 
-	invalid CommandOutput! := error(Error("process: invalid input", kind: "EINVAL"))
+	invalid CommandOutput! := error(Error("invalid input", kind: "EINVAL"))
 	native := run
 	expect_equal(native("", []).wait(), invalid)?
 }

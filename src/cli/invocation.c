@@ -30,10 +30,9 @@ int ms_usage_error(MsArena *arena, MsSpan message) {
 }
 
 static const char *const VALUE_OPTIONS[] = {
-    "-o",        "--output",    "--out-dir", "--build-type", "--timeout",  "--filter",  "--test",  "--bench",
+    "-o",        "--output",    "--build-type", "--timeout",  "--filter",  "--test",  "--bench",
     "--match",   "--exclude",   "--repeat",  "--shuffle",    "--runs",     "--seed",    "--fuzz",  "--time",
-    "--samples", "--iterations", "--baseline", "--fail-over", "--format",  "--view",    "--entity", "--depth",
-    "--diff",    "--top",       "--link",    "--explain",    "--effect"};
+    "--samples", "--iterations", "--baseline", "--fail-over", "--link"};
 
 /* Whether `flag` is an option that consumes the next argument as its value. */
 static bool ms_invocation_takes_value(MsSpan flag) {
@@ -147,7 +146,7 @@ static int timeout_or_filter(Parser *p, MsSpan flag, bool inline_value, MsSpan i
 static int build_type_option(Parser *p, bool inline_value, MsSpan inline_text) {
   MsSpan value = {0};
   if (!required_value(p, inline_value, inline_text, &value)) {
-    return usage(p, "--build-type requires a build type; use Debug, Release, or MinSizeRel", (MsSpan){0}, (MsSpan){0});
+    return usage(p, "--build-type requires a build type; use Debug, Release, MinSizeRel, or ReleaseFast", (MsSpan){0}, (MsSpan){0});
   }
   if (p->raw.build_type_name.len > 0) {
     return usage(p, "--build-type may only be specified once; remove the duplicate flag", (MsSpan){0}, (MsSpan){0});
@@ -158,81 +157,17 @@ static int build_type_option(Parser *p, bool inline_value, MsSpan inline_text) {
 
 static int path_option(Parser *p, MsSpan flag, bool inline_value, MsSpan inline_text) {
   MsSpan value = {0};
-  const bool out_dir = ms_span_is_text(flag, "--out-dir");
   if (!required_value(p, inline_value, inline_text, &value)) {
-    return ms_usage_error(p->arena, ms_message_format(p->arena, "%S requires a path argument, e.g. %S %s", flag, flag,
-                                                      out_dir ? "profile-bundle" : "out.txt"));
-  }
-  const bool profile = ms_span_is_text(p->command, "profile");
-  if (out_dir && !profile) {
-    return usage(p, "--out-dir is valid only for ms run --profile, not ms %S; use -o for commands that write a file",
-                 ms_command_shown(p->command), (MsSpan){0});
-  }
-  if (!out_dir && profile) {
-    return usage(p, "%S is not valid for ms run --profile; use --out-dir for the bundle directory", flag, (MsSpan){0});
+    return ms_usage_error(p->arena, ms_message_format(p->arena, "%S requires a path argument, e.g. %S out.txt", flag, flag));
   }
   p->out->output = value;
   return 0;
 }
 
-/* `--format`, `--view`, `--entity`, `--diff`, `--depth` and `--top`: the options of `diagram` and `profile`. */
-static int tool_option(Parser *p, MsSpan flag, bool inline_value, MsSpan inline_text) {
-  MsSpan value = {0};
-  const bool review = ms_span_is_text(p->command, "review");
-  if (ms_span_is_text(flag, "--all")) {
-    p->out->all = true;
-    return 0;
-  }
-  if (ms_span_is_text(flag, "--format")) {
-    if (!required_value(p, inline_value, inline_text, &value)) {
-      if (review) {
-        return usage(p, "%S requires a value; run 'ms help map' for examples", flag, (MsSpan){0});
-      }
-      return usage(p, "--format requires a name, e.g. --format mermaid", (MsSpan){0}, (MsSpan){0});
-    }
-    /* `text` is the plain-text format's name; `ascii` is its older spelling */
-    p->out->format = ms_span_is_text(value, "text") ? ms_span_of_text("ascii") : value;
-    return 0;
-  }
-  if (!required_value(p, inline_value, inline_text, &value)) {
-    return usage(p, "%S requires a value; run 'ms help %S' for examples", flag,
-                 ms_span_of_text(ms_span_is_text(flag, "--top") ? "run" : "map"));
-  }
-  if (ms_span_is_text(flag, "--explain")) {
-    p->out->explain = value;
-  } else if (ms_span_is_text(flag, "--effect")) {
-    p->out->effect = value;
-  } else if (ms_span_is_text(flag, "--view")) {
-    p->out->view = value;
-  } else if (ms_span_is_text(flag, "--entity")) {
-    p->out->entity = value;
-  } else if (ms_span_is_text(flag, "--diff")) {
-    p->out->diff = value;
-  } else {
-    int64_t number = 0;
-    if (!ms_invocation_parse_int(value, &number) || number <= 0) {
-      return usage(p, "invalid %S; use a positive integer", flag, (MsSpan){0});
-    }
-    *(ms_span_is_text(flag, "--depth") ? &p->out->depth : &p->out->top) = number;
-  }
-  return 0;
-}
-
-static bool is_tool_option(MsSpan flag) {
-  static const char *const NAMES[] = {"--format", "--view", "--entity", "--diff", "--depth", "--top",
-                                         "--explain", "--effect", "--all"};
-  for (size_t i = 0; i < sizeof NAMES / sizeof NAMES[0]; i++) {
-    if (ms_span_is_text(flag, NAMES[i])) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /* An argument that is no known option: another test input, or a usage error. */
 static int other_argument(Parser *p, MsSpan arg) {
   const bool program_args = ms_span_is_text(p->command, "run") || ms_span_is_text(p->command, "test") ||
-                            ms_span_is_text(p->command, "bench") || ms_span_is_text(p->command, "profile");
+                            ms_span_is_text(p->command, "bench");
   if (arg.len == 0 || arg.ptr[0] != '-') {
     if (ms_span_is_text(p->command, "test")) {
       if (arg.len == 0) {
@@ -254,12 +189,8 @@ static int other_argument(Parser *p, MsSpan arg) {
 
 static int flag_option(Parser *p, MsSpan flag, bool inline_value, MsSpan value) {
   MsInvocation *out = p->out;
-  if (ms_span_is_text(flag, "--watch")) {
-    out->watch = true;
-  } else if (ms_span_is_text(flag, "--static")) {
+  if (ms_span_is_text(flag, "--static")) {
     out->static_libc = true;
-  } else if (ms_span_is_text(flag, "--allocs")) {
-    out->allocs = true;
   } else if (ms_span_is_text(flag, "--json")) {
     out->json = true;
   } else if (ms_span_is_text(flag, "--list") || ms_span_is_text(flag, "--fail-fast") || ms_span_is_text(flag, "--ops") ||
@@ -314,10 +245,7 @@ static int one_option(Parser *p, bool *done) {
   if (ms_span_is_text(flag, "--timeout") || ms_span_is_text(flag, "--filter")) {
     return timeout_or_filter(p, flag, inline_value, value);
   }
-  if (is_tool_option(flag)) {
-    return tool_option(p, flag, inline_value, value);
-  }
-  if (ms_span_is_text(flag, "-o") || ms_span_is_text(flag, "--output") || ms_span_is_text(flag, "--out-dir")) {
+  if (ms_span_is_text(flag, "-o") || ms_span_is_text(flag, "--output")) {
     return path_option(p, flag, inline_value, value);
   }
   return other_argument(p, arg);
@@ -364,19 +292,9 @@ void ms_invocation_free(MsInvocation *invocation) {
 }
 
 MsSpan ms_command_shown(MsSpan command) {
-  if (ms_span_is_text(command, "emit")) return ms_span_of_text("build --emit");
-  if (ms_span_is_text(command, "profile")) return ms_span_of_text("run --profile");
-  if (ms_span_is_text(command, "diagram")) return ms_span_of_text("map");
-  if (ms_span_is_text(command, "review")) return ms_span_of_text("map --view review");
-  if (ms_span_is_text(command, "inspect")) return ms_span_of_text("map --view inspect");
-  return command;
+  return ms_span_is_text(command, "emit") ? ms_span_of_text("build --emit") : command;
 }
 
 MsSpan ms_command_help_page(MsSpan command) {
-  if (ms_span_is_text(command, "emit")) return ms_span_of_text("build");
-  if (ms_span_is_text(command, "profile")) return ms_span_of_text("run");
-  if (ms_span_is_text(command, "diagram") || ms_span_is_text(command, "review") || ms_span_is_text(command, "inspect")) {
-    return ms_span_of_text("map");
-  }
-  return command;
+  return ms_span_is_text(command, "emit") ? ms_span_of_text("build") : command;
 }

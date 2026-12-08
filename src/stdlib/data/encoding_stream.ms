@@ -56,7 +56,7 @@ type Base64Decoding {
 
 fn var Base64Decoding.step(move value String, var out List[Bytes]) Void! {
 	if self.ended and not value.is_empty() {
-		return error(Error("encoding: invalid data", kind: "EBADMSG"))
+		return error(Error("invalid data", kind: "EBADMSG"))
 	}
 
 	text := self.tail.concat(value)
@@ -74,7 +74,7 @@ fn var Base64Decoding.step(move value String, var out List[Bytes]) Void! {
 
 		if not self.tail.is_empty() {
 			self.tail = ""
-			return error(Error("encoding: invalid data", kind: "EBADMSG"))
+			return error(Error("invalid data", kind: "EBADMSG"))
 		}
 	}
 

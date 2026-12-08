@@ -10,7 +10,7 @@ test "a file name past the host limit reports ENAMETOOLONG on every platform" {
 	path := f"{dir.path()}/{"a".repeat(300)}"
 	read := expect_error(read_file(path).wait())?
 	expect_equal(read.kind, "ENAMETOOLONG")?
-	expect_equal(read.message.starts_with("filesystem: file name too long"), true)?
+	expect_equal(read.message.starts_with("file name too long"), true)?
 
 	written := expect_error(write_file(path, "x").wait())?
 	expect_equal(written.kind, "ENAMETOOLONG")?

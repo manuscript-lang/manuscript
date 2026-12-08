@@ -38,8 +38,7 @@ static MirRole string_role(MsSpan name) {
 static MirRole probe_role(const MirModule *module, MsSpan name, MirTy first) {
   const bool set = ms_span_is_text(name, "msrt_set_contains");
   const bool map = ms_span_is_text(name, "msrt_map_contains") || ms_span_is_text(name, "msrt_map_get") ||
-                   ms_span_is_text(name, "msrt_map_get_ptr") ||
-                   ms_span_is_text(name, "msrt_map_get_or");
+                   ms_span_is_text(name, "msrt_map_get_ptr");
   const MirTyData *data = mir_ty_data(module, first);
   if ((!set && !map) || data->kind != MK_OBJ || data->obj_class != MIR_OBJ_COLLECTION || data->nargs < (set ? 1u : 2u)) {
     return MR_NONE;
@@ -52,7 +51,7 @@ static MirRole probe_role(const MirModule *module, MsSpan name, MirTy first) {
   }
   /* A lookup that answers an address or a presence reads no value; one that copies the value out reads a word. */
   const MirTy value = data->args[1];
-  const bool reads_word = ms_span_is_text(name, "msrt_map_get") || ms_span_is_text(name, "msrt_map_get_or");
+  const bool reads_word = ms_span_is_text(name, "msrt_map_get");
   if (data->nargs != 2 || (reads_word && value != MIR_INT && value != MIR_FLOAT)) {
     return MR_NONE;
   }

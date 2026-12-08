@@ -1,8 +1,25 @@
 import (
+	ConstPtr from "@std/c.ms",
+
+	memcmp,
 	msrt_bits_bit_and,
 	msrt_bits_shift_right,
+	msrt_bytes_concat,
+	msrt_bytes_copy,
+	msrt_bytes_decode_utf8,
+	msrt_bytes_decode_utf8_range,
+	msrt_bytes_find,
+	msrt_bytes_index_of_byte,
 	msrt_bytes_join,
 	msrt_bytes_read_word,
+	msrt_bytes_reversed,
+	msrt_bytes_rfind,
+	msrt_bytes_slice,
+	msrt_bytes_split,
+	msrt_bytes_with_value,
+	msrt_bytesbuilder_clear,
+	msrt_bytesbuilder_reserve,
+	msrt_bytesbuilder_set,
 	msrt_float32_from_bits,
 	msrt_float32_to_bits,
 	msrt_float_from_bits,
@@ -32,21 +49,27 @@ fn Bytes.clone() Bytes {
 fn move Bytes.into_string() String? { ... }
 
 // Tests whether `value` occurs as a byte subsequence.
-fn Bytes.contains(value Bytes) Bool { ... }
+fn Bytes.contains(value Bytes) Bool {
+	return msrt_bytes_find(self, value) >= 0
+}
 
 /*
 Splits at every occurrence of `separator` and returns the parts as a new list.
 Empty parts are kept, so empty data with a nonempty separator yields one empty Bytes.
 An empty separator yields one Bytes per byte, and no parts for empty data.
 */
-fn Bytes.split(separator Bytes) List[Bytes] { ... }
+fn Bytes.split(separator Bytes) List[Bytes] {
+	return msrt_bytes_split(self, separator)
+}
 
 /*
 Selects [start, end) in bytes; negative bounds are relative to the end.
 Bounds outside 0 <= start <= end <= length() return an `Error` of kind `ERANGE`.
 The result is a new copy; `view` borrows instead.
 */
-fn Bytes.slice(start, end Int) Bytes! { ... }
+fn Bytes.slice(start, end Int) Bytes! {
+	return msrt_bytes_slice(self, start, end)
+}
 
 /*
 Borrows [start, end) of the receiver without copying; negative bounds are relative to the end.
@@ -74,48 +97,90 @@ fn Bytes.get_or(index Int, default UInt8) UInt8 {
 }
 
 // Returns the first matching byte offset or `null`; empty `value` matches at zero.
-fn Bytes.index_of(value Bytes) Int? { ... }
+fn Bytes.index_of(value Bytes) Int? {
+	at := msrt_bytes_find(self, value)
+	if at < 0 { return null }
+
+	return at
+}
 
 // Returns the first offset at or after `start` holding the byte `value`, or `null`.
 // A `start` past length() gives `null`; a negative `start` counts as zero.
-fn Bytes.index_of_byte(value UInt8, start Int = 0) Int? { ... }
+fn Bytes.index_of_byte(value UInt8, start Int = 0) Int? {
+	return msrt_bytes_index_of_byte(self, value.to_int(), start)
+}
 
 // Returns the last matching byte offset or `null`; empty `value` matches at
 // length().
-fn Bytes.last_index_of(value Bytes) Int? { ... }
+fn Bytes.last_index_of(value Bytes) Int? {
+	at := msrt_bytes_rfind(self, value)
+	if at < 0 { return null }
+
+	return at
+}
 
 // Tests whether the receiver begins with these bytes.
-fn Bytes.starts_with(prefix Bytes) Bool { ... }
+// ms: allow_effect ffi
+fn Bytes.starts_with(prefix Bytes) Bool {
+	n := prefix.length()
+	return n <= self.length() and memcmp(self.data(), prefix.data(), n) == 0
+}
 
 // Tests whether the receiver ends with these bytes.
-fn Bytes.ends_with(suffix Bytes) Bool { ... }
+// ms: allow_effect ffi
+fn Bytes.ends_with(suffix Bytes) Bool {
+	n := suffix.length()
+	return (
+		n <= self.length()
+		and memcmp(
+			self.view(self.length() - n, self.length()).data(),
+			suffix.data(),
+			n,
+		) == 0
+	)
+}
+
+// The first byte's address, valid while the receiver is alive and unchanged.
+fn Bytes.data() ConstPtr[UInt8] { ... }
 
 // Returns a reversed copy without changing the receiver.
-fn Bytes.reversed() Bytes { ... }
+fn Bytes.reversed() Bytes {
+	return msrt_bytes_reversed(self)
+}
 
 // Returns a copy with one byte replaced; negative indexes are relative to the end.
 // An out-of-range index faults.
-fn Bytes.with_value(index Int, value UInt8) Bytes { ... }
+fn Bytes.with_value(index Int, value UInt8) Bytes {
+	return msrt_bytes_with_value(self, index, value.to_int())
+}
 
 // Tests whether the receiver contains no bytes.
 fn Bytes.is_empty() Bool { ... }
 
 // Returns a fresh mutable list of unsigned byte values; changing it leaves the
 // Bytes unchanged.
-fn Bytes.values() List[UInt8] { ... }
+fn Bytes.values() List[UInt8] {
+	return msrt_bytes_copy(self)
+}
 
 // Returns concatenated bytes without changing either operand.
-fn Bytes.concat(other Bytes) Bytes { ... }
+fn Bytes.concat(other Bytes) Bytes {
+	return msrt_bytes_concat(self, other)
+}
 
 // Returns the number of bytes, not the number of Unicode characters.
 fn Bytes.length() Int { ... }
 
 // Decodes valid UTF-8 as text, or returns `null` when the bytes are invalid.
-fn Bytes.decode_utf8() String? { ... }
+fn Bytes.decode_utf8() String? {
+	return msrt_bytes_decode_utf8(self)
+}
 
 // Decodes [start, end) as `decode_utf8` does, without copying the range into a new
 // Bytes first. Bounds outside 0 <= start <= end <= length() raise a fault.
-fn Bytes.decode_utf8_range(start, end Int) String? { ... }
+fn Bytes.decode_utf8_range(start, end Int) String? {
+	return msrt_bytes_decode_utf8_range(self, start, end)
+}
 
 // Reads one signed byte at `at`; a missing byte returns an `Error` of kind
 // `ERANGE`. Offsets are absolute, so a negative `at` is out of range.
@@ -222,7 +287,7 @@ An offset outside 0 <= at <= length() returns `ERANGE`; input that ends before t
 */
 fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 	if at < 0 or at > self.length() {
-		return error(Error("binary: invalid varint offset", kind: "ERANGE"))
+		return error(Error("invalid varint offset", kind: "ERANGE"))
 	}
 
 	remaining := self.length() - at
@@ -230,12 +295,12 @@ fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 
 	for i in 0..10 {
 		if i >= remaining {
-			return error(Error("binary: incomplete varint", kind: "EBADMSG"))
+			return error(Error("incomplete varint", kind: "EBADMSG"))
 		}
 
 		byte := self.get(at + i).to_int()
 		if i == 9 and byte > 1 {
-			return error(Error("binary: varint overflows 64 bits", kind: "ERANGE"))
+			return error(Error("varint overflows 64 bits", kind: "ERANGE"))
 		}
 
 		word = msrt_bits_bit_or(
@@ -245,7 +310,7 @@ fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 		if byte < 128 { return ok(VarintRead(unsigned_word(word), at + i + 1)) }
 	}
 
-	return error(Error("binary: varint overflows 64 bits", kind: "ERANGE"))
+	return error(Error("varint overflows 64 bits", kind: "ERANGE"))
 }
 
 // Reads a signed 64-bit zigzag integer: the encoded values 0, 1, 2, 3 decode to 0,
@@ -325,11 +390,15 @@ fn var BytesBuilder.drain_string() String? { ... }
 fn BytesBuilder.length() Int { ... }
 
 // Removes every appended byte and keeps the allocated capacity for reuse.
-fn var BytesBuilder.clear() Void { ... }
+fn var BytesBuilder.clear() Void {
+	msrt_bytesbuilder_clear(self)
+}
 
 // Makes room for `extra` more bytes, so appends up to that count do not reallocate. The
 // bytes and length are unchanged; `extra` of zero or below does nothing.
-fn var BytesBuilder.reserve(extra Int) Void { ... }
+fn var BytesBuilder.reserve(extra Int) Void {
+	msrt_bytesbuilder_reserve(self, extra)
+}
 
 // Borrows [start, end) of the appended bytes without copying; negative bounds are
 // relative to the end. Bounds outside 0 <= start <= end <= length() fault. The builder
@@ -345,7 +414,9 @@ fn BytesBuilder.get(index Int) UInt8 {
 // Overwrites the appended byte at `index` in place, for patching a length prefix or
 // header after the content is written. Negative indexes are relative to the end; an
 // out-of-range index faults.
-fn var BytesBuilder.set(index Int, value UInt8) Void { ... }
+fn var BytesBuilder.set(index Int, value UInt8) Void {
+	msrt_bytesbuilder_set(self, index, value.to_int())
+}
 
 // Appends one signed byte.
 fn var BytesBuilder.append_int8(value Int8) Void {
@@ -495,7 +566,7 @@ fn unsigned_word(raw Int) UInt64 {
 // Reads the full word and preserves its unsigned upper half.
 fn read_uint64(data Bytes, at Int, little Bool) UInt64! {
 	if at < 0 or at > data.length() - 8 {
-		return error(Error("binary: out of range", kind: "ERANGE"))
+		return error(Error("out of range", kind: "ERANGE"))
 	}
 	return ok(unsigned_word(msrt_bytes_read_word(data, at, 8, little)?))
 }

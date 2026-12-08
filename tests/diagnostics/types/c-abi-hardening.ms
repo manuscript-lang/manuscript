@@ -9,7 +9,7 @@ extern type BadPtrField {
 }
 
 extern type ArrBox {
-	vals[4] Int32
+	vals[4]Int32
 }
 
 extern fn bad_ptr_param(p Ptr[String]) Void
@@ -33,6 +33,6 @@ export fn main() Int {
 	box.vals[0] = 9
 
 	var bad_list List[Ptr[Ptr[Int32]]?] = []
-	take_void(list_ptr(bad_list).cast[Void]())
+	take_void(list_ptr(bad_list))
 	return 0
 }

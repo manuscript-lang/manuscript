@@ -10,7 +10,7 @@ export fn main() Int {
 	if numbers != null {
 		read := numbers.read
 		make := pointer_to[Int32]
-		numbers.write(1)
+		void numbers.read()
 	}
 
 	return 0

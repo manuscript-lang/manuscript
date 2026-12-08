@@ -88,32 +88,6 @@ jobs:
       # Live blocks and cleanup order of tests/checks/ownership-counts, on every platform the build job runs.
       - if: ${{ !cancelled() }}
         run: cmake --build --preset ci --target count-check
-      # The self-hosted compiler against the corpus, on main only (about 9 minutes, over the pull request budget): it
-      # fails when a fixture fails that tests/selfhost-baseline.txt does not list.
-      - if: ${{ !cancelled() && env.PR != 'true' && matrix.os == 'linux' && matrix.arch == 'amd64' }}
-        run: cmake --build --preset ci --target selfhost-check
-      # The plain test fixtures run by ms1 with libc allocation (the counting runtime), where a block freed twice aborts
-      # instead of corrupting the heap and hanging a test program at exit. Linux amd64, main only.
-      - if: ${{ !cancelled() && env.PR != 'true' && matrix.os == 'linux' && matrix.arch == 'amd64' }}
-        run: |
-          cmake --preset stats
-          cmake --build --preset stats --target dist
-          mkdir -p .artifacts/alloc-check
-          tar xzf .artifacts/build/stats/dist/manuscript-*-linux-amd64.tar.gz -C .artifacts/alloc-check --strip-components=1
-          cmake --build --preset ci --target alloc-check
-      # ms1 builds ms2 and ms2 builds ms3, byte-identical, for the LLVM (Release) and Cranelift (Debug) backends, on every
-      # platform the build job runs on main (about 10 minutes).
-      - if: ${{ !cancelled() && env.PR != 'true' }}
-        run: cmake --build --preset ci --target bootstrap
-      # A failed fixed point keeps the stage binaries so the differing bytes can be inspected.
-      - if: ${{ failure() && env.PR != 'true' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: bootstrap-stages-${{ matrix.os }}-${{ matrix.arch }}
-          path: |
-            .artifacts/bootstrap-stage/ms2
-            .artifacts/bootstrap-stage/ms3
-          retention-days: 3
       - if: always()
         uses: ./.github/actions/save-caches
 

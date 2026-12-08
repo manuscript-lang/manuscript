@@ -36,7 +36,20 @@ static inline MS_ALWAYS_INLINE void keep_started(Cold *cold, const MsString *sit
 }
 
 static inline MS_ALWAYS_INLINE void reset_row(size_t row) {
-  promise_table.cold.ptr[row] = (Cold){.deadline = NO_TIME, .limit = NO_TIME, .fd = -1, .started = ms_string_empty()};
+  Cold *const cold = &promise_table.cold.ptr[row];
+  cold->result = NULL;
+  cold->small_result = false;
+  cold->desc = NULL;
+  cold->closure = NULL;
+  cold->task = 0;
+  cold->creator = 0;
+  cold->deadline = NO_TIME;
+  cold->limit = NO_TIME;
+  cold->retry = NULL;
+  cold->fd = -1;
+  cold->report = (MsFaultText){0};
+  cold->cancel = 0;
+  cold->started = ms_string_empty();
   Hot *const hot = &promise_table.hot.ptr[row];
   hot->flags = 0;
   hot->token = 0;
@@ -419,7 +432,7 @@ static void work_ended(MsPromise id, MsGuardStatus status, MsFaultText message) 
       hot->state = status == MS_GUARD_CANCELLED || interrupted ? STATE_CANCELLED : STATE_FAILED;
     }
     if (hot->state == STATE_FAILED && cold->report.bytes == NULL) {
-      static const char text[] = "promise: the work ended without a result";
+      static const char text[] = "the work ended without a result";
       cold->report.bytes = ms_alloc(sizeof text - 1);
       __builtin_memcpy(cold->report.bytes, text, sizeof text - 1);
       cold->report.length = sizeof text - 1;
@@ -483,7 +496,7 @@ static bool start_task(MsPromise id, MsObj *closure, const MsString *site) {
     promise_release_started(cold);
     msrt_obj_drop(closure);
     ms_promise_drop(id);
-    promise_fail("promise: cannot start the work: out of stacks");
+    promise_fail("cannot start the work: out of stacks");
     return false;
   }
   promise_table.cold.ptr[row].task = task;
@@ -496,8 +509,13 @@ static inline MS_ALWAYS_INLINE bool queue_work(MsPromise id, MsObj *closure, con
   const size_t row = promise_new_row(id);
   Cold *const cold = &promise_table.cold.ptr[row];
   Hot *const hot = &promise_table.hot.ptr[row];
+  const bool single = ms_workers_limit() <= 1;
   /* Stress mode queues every start aged, so any idle isolate may take it. */
-  if (!ms_queue_push(ms_sched()->isolate, (uint64_t)id, closure, ms_workers_stress(), &cold->queue_sequence)) {
+  const bool pushed = single
+                          ? ms_queue_push_local(ms_sched()->isolate, (uint64_t)id, closure, &cold->queue_sequence)
+                          : ms_queue_push(ms_sched()->isolate, (uint64_t)id, closure, ms_workers_stress(),
+                                          &cold->queue_sequence);
+  if (!pushed) {
     return false;
   }
   cold->closure = closure;
@@ -505,7 +523,7 @@ static inline MS_ALWAYS_INLINE bool queue_work(MsPromise id, MsObj *closure, con
   cold->started_at = ms_started_next();
   keep_started(cold, site);
   link_started(row);
-  if (ms_workers_limit() <= 1) {
+  if (single) {
     /* No other thread can take it: it reads as deferred work its waiter runs, and starts at the next switch. */
     hot->flags |= FLAG_DEFERRED | FLAG_QUEUED;
     ms_sched_note_queued();
@@ -545,6 +563,7 @@ static bool send_work(MsPromise id, MsObj *closure, const MsString *site, uint32
   cold->creator = ms_task_current();
   cold->started_at = ms_started_next();
   cold->runner = target;
+  cold->runner_task = 0;
   keep_started(cold, site);
   link_started(row);
   hot->flags |= FLAG_REMOTE | FLAG_REMOTE_WAKE | FLAG_SPREAD;
@@ -579,8 +598,11 @@ MsPromise ms_promise_start_spread(MsObj *closure, const MsString *site) {
 static inline MS_ALWAYS_INLINE bool claim_row(size_t row, MsPromise id) {
   Hot *const hot = &promise_table.hot.ptr[row];
   Cold *const cold = &promise_table.cold.ptr[row];
+  const bool single = (hot->flags & FLAG_REMOTE_WAKE) == 0;
   hot->flags &= (uint16_t)~FLAG_QUEUED;
-  const bool ours = ms_queue_remove(ms_sched()->isolate, (uint64_t)id, cold->queue_sequence);
+  const bool ours = single
+                        ? ms_queue_remove_local(ms_sched()->isolate, (uint64_t)id, cold->queue_sequence)
+                        : ms_queue_remove(ms_sched()->isolate, (uint64_t)id, cold->queue_sequence);
   if (cold->creator != 0 && ours) {
     unlink_started(row, cold->creator);
     cold->creator = 0;
@@ -589,6 +611,7 @@ static inline MS_ALWAYS_INLINE bool claim_row(size_t row, MsPromise id) {
     hot->flags &= (uint16_t)~FLAG_DEFERRED;
     hot->flags |= FLAG_REMOTE;
     cold->closure = NULL; /* the isolate that took it owns the closure now */
+    cold->runner_task = 0;
   }
   return ours;
 }
@@ -739,7 +762,7 @@ bool promise_run_taken(MsPromise id, MsObj *closure) {
   if (ms_task_spawn(taken_entry, taken, MS_SPAWN_DETACHED, 0, &status) != 0) {
     return true;
   }
-  static const char text[] = "promise: cannot start the work: out of stacks";
+  static const char text[] = "cannot start the work: out of stacks";
   MsFaultText message = {.bytes = ms_alloc(sizeof text - 1), .length = sizeof text - 1};
   __builtin_memcpy(message.bytes, text, sizeof text - 1);
   msrt_obj_drop(closure);

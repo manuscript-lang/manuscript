@@ -71,26 +71,16 @@ static bool finish(Lower *cx, LowerFn *fn, uint32_t slot, MirValue result) {
   return true;
 }
 
-static MirValue load_at(LowerFn *fn, MirValue address, MirTy ty) {
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
-  return mir_b_emit(&fn->b, MOP_Load, &address, 1, of_type, ty);
-}
-
 /* The hash of one value: the runtime hashes it by its descriptor from a slot that holds it. */
 static MirValue hash_value(LowerFn *fn, MirValue value) {
   const MirTy ty = mir_b_ty(&fn->b, value);
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
-  const MirValue desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, of_type, MIR_PTR);
-  const MirValue slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_type, MIR_PTR);
-  const MirValue stored[2] = {slot, value};
-  (void)mir_b_emit(&fn->b, MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
-  const MirValue operands[2] = {desc, slot};
-  return fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text("msrt_slot_hash")), operands, 2, MIR_INT);
+  const MirValue desc = mir_b_type_desc(&fn->b, ty);
+  const MirValue slot = mir_b_slot_with(&fn->b, ty, value, false);
+  return fn_rt_cstr2(fn, "msrt_slot_hash", desc, slot, MIR_INT);
 }
 
 static MirValue combine(LowerFn *fn, MirValue seed, MirValue next) {
-  const MirValue operands[2] = {seed, next};
-  return fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text("msrt_hash_combine")), operands, 2, MIR_INT);
+  return fn_rt_cstr2(fn, "msrt_hash_combine", seed, next, MIR_INT);
 }
 
 static MirValue hash_record(LowerFn *fn, MirValue value, MirTy ty) {
@@ -98,8 +88,7 @@ static MirValue hash_record(LowerFn *fn, MirValue value, MirTy ty) {
   const MirTypeDef *def = &fn->cx->module->type_defs.ptr[id];
   MirValue hash = mir_b_iconst(&fn->b, 0);
   for (uint32_t field = 0; field < def->nfields; field++) {
-    const MirImm imm = {.tag = MI_FIELD, .a = id, .b = field};
-    const MirValue item = mir_b_emit(&fn->b, MOP_TypeGet, &value, 1, imm, def->fields[field].ty);
+    const MirValue item = mir_b_type_get(&fn->b, value, id, field, def->fields[field].ty);
     hash = combine(fn, hash, hash_value(fn, item));
   }
   return hash;
@@ -108,23 +97,19 @@ static MirValue hash_record(LowerFn *fn, MirValue value, MirTy ty) {
 /* Whether it holds a value, then that value. */
 static MirValue hash_opt(LowerFn *fn, MirValue value, MirTy ty) {
   const MirTy payload = mir_ty_data(fn->cx->module, ty)->elem;
-  const MirValue some = mir_b_emit(&fn->b, MOP_OptIsSome, &value, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue some = mir_b_opt_is_some(&fn->b, value);
   const MirBlock join = mir_b_new_block(&fn->b);
   const MirValue result = mir_b_add_block_param(&fn->b, join, MIR_INT, MM_BORROW);
   const MirBlock present = mir_b_new_block(&fn->b);
   const MirBlock absent = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, some, present, NULL, 0, absent, NULL, 0);
-  mir_b_seal_block(&fn->b, present);
-  mir_b_seal_block(&fn->b, absent);
-  mir_b_switch_to(&fn->b, present);
-  const MirValue item = mir_b_emit(&fn->b, MOP_OptGet, &value, 1, (MirImm){0}, payload);
+  mir_b_cond_enter(&fn->b, some, present, absent);
+  const MirValue item = mir_b_opt_get(&fn->b, value, payload);
   const MirValue full = combine(fn, mir_b_iconst(&fn->b, 1), hash_value(fn, item));
   mir_b_br(&fn->b, join, &full, 1);
   mir_b_switch_to(&fn->b, absent);
   const MirValue none = mir_b_iconst(&fn->b, 0);
   mir_b_br(&fn->b, join, &none, 1);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_enter(&fn->b, join);
   return result;
 }
 
@@ -132,33 +117,28 @@ static MirValue hash_opt(LowerFn *fn, MirValue value, MirTy ty) {
 static MirValue hash_alt(LowerFn *fn, MirValue value, MirTy ty) {
   const uint32_t id = mir_ty_data(fn->cx->module, ty)->id;
   const MirAltDef *alt = &fn->cx->module->alts.ptr[id];
-  const MirValue tag = mir_b_emit(&fn->b, MOP_AltTag, &value, 1, (MirImm){0}, MIR_INT);
+  const MirValue tag = mir_b_alt_tag(&fn->b, value);
   const MirBlock join = mir_b_new_block(&fn->b);
   const MirValue result = mir_b_add_block_param(&fn->b, join, MIR_INT, MM_BORROW);
   const MirValue start = hash_value(fn, tag);
   for (uint32_t kase = 0; kase < alt->ncases; kase++) {
     const MirBlock here = mir_b_new_block(&fn->b);
     const MirBlock next = mir_b_new_block(&fn->b);
-    mir_b_br_if(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, tag, mir_b_iconst(&fn->b, kase)), here, NULL, 0, next, NULL, 0);
-    mir_b_seal_block(&fn->b, here);
-    mir_b_seal_block(&fn->b, next);
-    mir_b_switch_to(&fn->b, here);
+    mir_b_cond_enter(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, tag, mir_b_iconst(&fn->b, kase)), here, next);
     MirValue hash = start;
     for (uint32_t at = 0; at < alt->cases[kase].nfields; at++) {
       const MirTy field_ty = alt->cases[kase].fields[at].ty;
       if (field_ty == MIR_VOID) {
         continue;
       }
-      const MirImm imm = {.tag = MI_ALTFIELD, .a = id, .b = kase, .c = at};
-      const MirValue item = mir_b_emit(&fn->b, MOP_AltGet, &value, 1, imm, field_ty);
+      const MirValue item = mir_b_alt_get(&fn->b, value, id, kase, at, field_ty);
       hash = combine(fn, hash, hash_value(fn, item));
     }
     mir_b_br(&fn->b, join, &hash, 1);
     mir_b_switch_to(&fn->b, next);
   }
   mir_b_br(&fn->b, join, &start, 1);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_enter(&fn->b, join);
   return result;
 }
 
@@ -170,10 +150,9 @@ static bool lower_glue(Lower *cx, uint32_t index) {
   mir_b_params(&eq.b, args, 2);
   const MsTy checked = lower_source_type(cx, glue.ty);
   const uint32_t own_equals = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(cx, checked, MS_PROPERTY_EQUAL);
-  const MirValue left = load_at(&eq, args[0], glue.ty);
-  const MirValue right = load_at(&eq, args[1], glue.ty);
-  const MirValue operands[2] = {left, right};
-  const MirValue same = own_equals != MIR_NONE ? mir_b_call(&eq.b, own_equals, operands, 2)
+  const MirValue left = mir_b_load(&eq.b, args[0], glue.ty);
+  const MirValue right = mir_b_load(&eq.b, args[1], glue.ty);
+  const MirValue same = own_equals != MIR_NONE ? mir_b_call2(&eq.b, own_equals, left, right)
                                                : fn_compare_values(&eq, MS_B_EQ, left, right);
   if (!finish(cx, &eq, glue.eq, same)) {
     return false;
@@ -182,10 +161,10 @@ static bool lower_glue(Lower *cx, uint32_t index) {
   LowerFn hash = fn_begin_reserved(cx, &hash_reserved);
   MirValue slot[1];
   mir_b_params(&hash.b, slot, 1);
-  const MirValue value = load_at(&hash, slot[0], glue.ty);
+  const MirValue value = mir_b_load(&hash.b, slot[0], glue.ty);
   const uint8_t kind = mir_ty_data(cx->module, glue.ty)->kind;
   const uint32_t own_hash = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(cx, checked, MS_PROPERTY_HASHABLE);
-  const MirValue result = own_hash != MIR_NONE ? mir_b_call(&hash.b, own_hash, &value, 1)
+  const MirValue result = own_hash != MIR_NONE ? mir_b_call1(&hash.b, own_hash, value)
                           : kind == MK_ALT   ? hash_alt(&hash, value, glue.ty)
                           : kind == MK_OPT ? hash_opt(&hash, value, glue.ty)
                                            : hash_record(&hash, value, glue.ty);
@@ -240,8 +219,7 @@ bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue righ
     if (method == MIR_NONE || funcs[method].nparams != 2 || funcs[method].params[1].ty != mir_b_ty(&fn->b, right)) {
       return false;
     }
-    const MirValue operands[2] = {left, right};
-    *answer = mir_b_call(&fn->b, method, operands, 2);
+    *answer = mir_b_call2(&fn->b, method, left, right);
     fn_own_result(fn, *answer);
     return true;
   }
@@ -253,8 +231,7 @@ bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue righ
   if (method == MIR_NONE || funcs[method].nparams != 2 || funcs[method].ret != MIR_INT) {
     return false;
   }
-  const MirValue operands[2] = {left, right};
-  const MirValue order = mir_b_call(&fn->b, method, operands, 2);
+  const MirValue order = mir_b_call2(&fn->b, method, left, right);
   *answer = order == MIR_NONE ? order : mir_b_icmp(&fn->b, cc, order, mir_b_iconst(&fn->b, 0));
   return true;
 }

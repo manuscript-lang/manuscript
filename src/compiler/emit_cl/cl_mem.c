@@ -7,47 +7,34 @@
 /* Memory the program owns cannot trap, and every access here is a plain one. */
 #define CLX_MEM CL_NOTRAP
 
-void clx_load_leaf(ClCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, cl_val base, int32_t offset) {
+cl_val clx_load_at(ClCx *cx, MirLeaf leaf, cl_val base, int32_t offset) {
   cl_fn *f = cx->fb;
-  cl_val loaded;
   switch (leaf) {
   case MIR_LEAF_I64:
-    loaded = cl_load(f, CL_I64, CLX_MEM, base, offset);
-    break;
+    return cl_load(f, CL_I64, CLX_MEM, base, offset);
   case MIR_LEAF_F64:
-    loaded = cl_load(f, CL_F64, CLX_MEM, base, offset);
-    break;
+    return cl_load(f, CL_F64, CLX_MEM, base, offset);
   case MIR_LEAF_I8:
-    loaded = cl_load(f, CL_I8, CLX_MEM, base, offset);
-    break;
+    return cl_load(f, CL_I8, CLX_MEM, base, offset);
   case MIR_LEAF_N8:
-    loaded = cl_load_ext(f, 8, 1, CL_I64, CLX_MEM, base, offset);
-    break;
+    return cl_load_ext(f, 8, 1, CL_I64, CLX_MEM, base, offset);
   case MIR_LEAF_N16:
-    loaded = cl_load_ext(f, 16, 1, CL_I64, CLX_MEM, base, offset);
-    break;
+    return cl_load_ext(f, 16, 1, CL_I64, CLX_MEM, base, offset);
   case MIR_LEAF_N32:
-    loaded = cl_load_ext(f, 32, 1, CL_I64, CLX_MEM, base, offset);
-    break;
+    return cl_load_ext(f, 32, 1, CL_I64, CLX_MEM, base, offset);
   case MIR_LEAF_U8:
-    loaded = cl_load_ext(f, 8, 0, CL_I64, CLX_MEM, base, offset);
-    break;
+    return cl_load_ext(f, 8, 0, CL_I64, CLX_MEM, base, offset);
   case MIR_LEAF_U16:
-    loaded = cl_load_ext(f, 16, 0, CL_I64, CLX_MEM, base, offset);
-    break;
+    return cl_load_ext(f, 16, 0, CL_I64, CLX_MEM, base, offset);
   case MIR_LEAF_U32:
-    loaded = cl_load_ext(f, 32, 0, CL_I64, CLX_MEM, base, offset);
-    break;
+    return cl_load_ext(f, 32, 0, CL_I64, CLX_MEM, base, offset);
   default: /* MIR_LEAF_F32 */
-    loaded = cl_cast(f, CL_FPROMOTE, CL_F64, cl_load(f, CL_F32, CLX_MEM, base, offset));
-    break;
+    return cl_cast(f, CL_FPROMOTE, CL_F64, cl_load(f, CL_F32, CLX_MEM, base, offset));
   }
-  clx_set(cx, dst, index, loaded);
 }
 
-void clx_store_leaf(ClCx *cx, MirLeaf leaf, MirValue src, uint32_t index, cl_val base, int32_t offset) {
+void clx_store_at(ClCx *cx, MirLeaf leaf, cl_val v, cl_val base, int32_t offset) {
   cl_fn *f = cx->fb;
-  const cl_val v = clx_get(cx, src, index);
   switch (leaf) {
   case MIR_LEAF_I64:
   case MIR_LEAF_F64:
@@ -72,8 +59,20 @@ void clx_store_leaf(ClCx *cx, MirLeaf leaf, MirValue src, uint32_t index, cl_val
   }
 }
 
+void clx_load_leaf(ClCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, cl_val base, int32_t offset) {
+  clx_set(cx, dst, index, clx_load_at(cx, leaf, base, offset));
+}
+
+void clx_store_leaf(ClCx *cx, MirLeaf leaf, MirValue src, uint32_t index, cl_val base, int32_t offset) {
+  clx_store_at(cx, leaf, clx_get(cx, src, index), base, offset);
+}
+
 void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load) {
   MsSpan leaves = clx_value_leaves(cx, value);
+  if (clx_is_wide(cx, value)) {
+    clx_copy_cell_bytes(cx, value, base, load);
+    return;
+  }
   size_t bytes = 0;
   if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) {
     ms_fatal(MS_FATAL_OVERFLOW, "leaf count");

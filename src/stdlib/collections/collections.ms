@@ -207,7 +207,9 @@ fn var List[T].clear() Void {
 fn var List[T].truncate(length Int) Void { ... }
 
 // Returns a new list of the zero-based indexes 0 through length() - 1.
-fn List[T].keys() List[Int] { ... }
+fn List[T].keys() List[Int] {
+	return range(0, self.length())
+}
 
 // Adds `value` at the end in place.
 fn var List[T].append(move value T) Void { ... }
@@ -1125,10 +1127,10 @@ export type SearchResult {
 export fn filled[T Clonable](value T, count Int, max_items Int?) List[T]! {
 	limit := max_items or 9223372036854775807
 	if count < 0 or limit < 0 {
-		return error(Error("collection: invalid input", kind: "EINVAL"))
+		return error(Error("invalid input", kind: "EINVAL"))
 	}
 	if count > limit or count > MAX_LIST_ITEMS {
-		return error(Error("collection: limit exceeded", kind: "EOVERFLOW"))
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}
 
 	return ok([value.clone()].repeated(count))

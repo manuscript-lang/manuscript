@@ -61,15 +61,12 @@ typedef struct EmitCx {
   const bool *narrow;      /* per value: a block parameter carried in 32 bits (emit_narrow.c); NULL outside a function */
   const bool *low;         /* per value: a result computed on 32 bits (emit_narrow.c); NULL when none */
   uint32_t wide_leaves;    /* a value of more leaves than this lives in a stack cell (emit_wide.c); 0 for never */
-  bool wide_hide;          /* those cells are hidden from LLVM: volatile leaf loads and an opaque `asm` */
   EmitWide *wide;          /* the values of `func` that do; NULL when none */
   const uint32_t *cell_bytes; /* the shared cells of `func`: bytes of each */
-  const bool *cell_escape;    /* per cell: holds a value, so its address is hidden from LLVM's promotion to registers */
   uint32_t ncells;
   bool poison_slots;          /* MS_POISON_SLOTS: write 0xDD over a cell where its occupant is last read */
   const EmitPoison *poison;   /* the fills of `func`, from emit_slot_pool; NULL when none */
   uint32_t npoison;
-  bool volatile_loads;     /* the loads being written must stay where they are (the leaves of a held value) */
   bool unaligned;          /* emit `, align 1` on loads and stores (C pointer get/set) */
   const char *tbaa;        /* `, !tbaa !N` for the list element access being written, or NULL */
   EmitDebug *debug;        /* source places for the fault tables, or NULL */
@@ -156,6 +153,8 @@ bool emit_extern_is_c(const EmitCx *cx, const MirExtern *def);
 /* The name of the frame slot of argument `arg` of a call (`%p…` copies, `%x…` addresses), shared when calls share. */
 void emit_arg_slot_name(const EmitCx *cx, const MirInst *inst, char out[static 48], char prefix, uint32_t block,
                         uint32_t index, uint32_t arg);
+/* Appends the LLVM types of the first `count` parameters of `def`; true when there are none. */
+bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, MsStrBuild *out);
 /* Appends one argument of a runtime call: the leaves of `value` when `type` passes directly, else the address of the
  * copy written to `area`. `c_float` passes a Float32 as a C `float`. */
 void emit_rt_argument(EmitCx *cx, MsStrBuild *args, MirTy type, MirValue value, const char *area, bool c_float);

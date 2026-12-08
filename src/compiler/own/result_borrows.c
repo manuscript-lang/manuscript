@@ -6,7 +6,7 @@
 #include "base/alloc.h"
 #include "compiler/check/properties.h"
 #include "compiler/natives/native_sigs.h"
-#include "compiler/own/bind.h"
+#include "compiler/own/own_internal.h"
 #include "compiler/own/class.h"
 #include "compiler/syntax/walk.h"
 
@@ -64,7 +64,7 @@ typedef struct Pass {
   bool look_receiver; /* the method's receiver is a look record: a `&` result keeps its sources, not the receiver */
   MsName self_name;
   const MsExpr *lambda; /* the closure being judged: only its own parameters are positions, a captured one is not */
-  MsBindingList captures; /* the bindings the closure captures: a part of one stays with the closure */
+  MsBindIdList captures; /* the bindings the closure captures: a part of one stays with the closure */
   const MsTy *written; /* by node of this module: the type a written type resolved to (MS_TY_NONE, which is 0, if none) */
 } Pass;
 
@@ -155,11 +155,10 @@ static void view_kept_looks(Pass *pass, const MsExpr *call) {
   }
   for (uint32_t index = 0; index < call->u.call.args.len; index++) {
     const MsExpr *value = call->u.call.args.ptr[index].value;
-    for (uint32_t at = 0; at < fact->arg_count; at++) {
-      if (fact->args[at].source == MS_ARG_WRITTEN && fact->args[at].node.node == value->id &&
-          (fact->args[at].flags & MS_PARAM_MOVE) != 0 && ms_own_look_record(pass->program, ms_facts_type(pass->facts, value->id))) {
-        add_view(pass, receiver->local, value);
-      }
+    const MsCallArg *arg = ms_own_call_arg_for(fact, value, NULL);
+    if (arg != NULL && (arg->flags & MS_PARAM_MOVE) != 0 &&
+        ms_own_look_record(pass->program, ms_facts_type(pass->facts, value->id))) {
+      add_view(pass, receiver->local, value);
     }
   }
 }
@@ -182,7 +181,7 @@ static void view_expr(void *ctx, const MsExpr *expr) {
 static bool captured(const Pass *pass, const MsExpr *name) {
   uint32_t binding = 0;
   return pass->lambda != NULL && name->kind == MS_E_NAME && ms_bind_of(pass->facts, name->id, &binding) &&
-         ms_binding_list_contains(&pass->captures, binding) &&
+         ms_bind_id_list_contains(&pass->captures, binding) &&
          !ms_own_look_record(pass->program, ms_facts_type(pass->facts, name->id)); /* a captured look has its own report */
 }
 
@@ -500,9 +499,8 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
   const uint64_t declared = declared_mask(pass, func, method);
   const uint64_t holds = declared & ~MS_RESULT_BORROWED;
   if ((declared & MS_RESULT_BORROWED) != 0 && holds == 0) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "a `&` result points into an argument; mark that argument `hold`, or return an owned value");
-    ms_check_report(pass->program, module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_own_reportf(pass->program, module, pos,
+                   "a `&` result points into an argument; mark that argument `hold`, or return an owned value");
     return;
   }
   const Reached reached = reached_by(pass, params, body, MS_TY_NONE);
@@ -517,44 +515,39 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
       continue;
     }
     const bool is_self = pass->method && position == 0;
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "the result is a part of `");
-    ms_strbuild_append_text(&text, is_self ? "self" : "");
+    MsSpan param_name = ms_span_of_text("self");
     if (!is_self) {
       const uint32_t index = position - (pass->method ? 1u : 0u);
       if (index >= params.len) {
-        ms_strbuild_free(&text);
         return;
       }
-      ms_strbuild_append(&text, ms_names_span(pass->program->names, params.ptr[index]->name));
+      param_name = ms_names_span(pass->program->names, params.ptr[index]->name);
     }
-    ms_strbuild_append_text(&text, "`, so the signature must say `hold` for it; write `hold` before it, or return a `.clone()`");
-    ms_check_report(pass->program, module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_own_reportf(pass->program, module, pos,
+                   "the result is a part of `%S`, so the signature must say `hold` for it; write `hold` before it and `&` before the result type so the caller borrows it, or build a new value",
+                   param_name);
     return;
   }
   if ((declared & MS_RESULT_BORROWED) == 0 && (used & holds) != 0 &&
       !holds_interface(&pass->program->types, written_type(pass, func->result))) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "the result is a part of a `hold` argument but its type is an owned value; write `&` before the "
-                                   "result type to return the part, or return a `.clone()`");
-    ms_check_report(pass->program, module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_own_reportf(pass->program, module, pos,
+                   "the result is a part of a `hold` argument but its type is an owned value; write `&` before the "
+                   "result type to return the part as a borrow, or build a new value");
     return;
   }
   if ((declared & MS_RESULT_BORROWED) != 0 && used == 0 && !reached.all.owned) {
     return;
   }
   if ((declared & MS_RESULT_BORROWED) != 0 && reached.mixed && (used & holds) != 0) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "a `&` result must be a part of a `hold` argument, but this body also puts a value it owns "
-                                   "into the result; clone the part of the argument or keep only parts of the held argument");
-    ms_check_report(pass->program, module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_own_reportf(pass->program, module, pos,
+                   "a `&` result must be a part of a `hold` argument, but this body also puts a value it owns "
+                   "into the result; clone the part of the argument or keep only parts of the held argument");
     return;
   }
   if ((declared & MS_RESULT_BORROWED) != 0 && (used & holds) == 0) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "a `&` result must be a part of a `hold` argument, but this body returns a new value; "
-                                   "remove the `&` or return a part of the held argument");
-    ms_check_report(pass->program, module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_own_reportf(pass->program, module, pos,
+                   "a `&` result must be a part of a `hold` argument, but this body returns a new value; "
+                   "remove the `&` or return a part of the held argument");
   }
 }
 
@@ -567,13 +560,10 @@ static bool report_mixed(Pass *pass, uint32_t module, MsNode node, MsParams para
   if (!reached.known || reached.borrowed == NULL || reached.fresh == NULL) {
     return false;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "this function returns a reference into its arguments at ");
-  ms_strbuild_append_u64(&text, reached.borrowed->pos.line);
-  ms_strbuild_append_text(&text, ":");
-  ms_strbuild_append_u64(&text, reached.borrowed->pos.column);
-  ms_strbuild_append_text(&text, " but a new value here; return `.clone()` of the part there, or build a new value on every path");
-  ms_check_report(pass->program, module, reached.fresh->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_own_reportf(pass->program, module, reached.fresh->pos,
+                 "this function returns a reference into its arguments at %u:%u but a new value here; return "
+                 "a new value on every path, or a borrow on every path (`&` result)",
+                 reached.borrowed->pos.line, reached.borrowed->pos.column);
   if (node < pass->facts->node_count) {
     pass->facts->result_borrows[node] = 0; /* callers see an owner, so one mistake is reported once */
   }
@@ -592,7 +582,7 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   const bool returns_ref = ms_ty_result_ref(types, ty);
   const MsParams params = expr->u.lambda.params;
   const MsExpr *outer = pass->lambda;
-  const MsBindingList outer_captures = pass->captures;
+  const MsBindIdList outer_captures = pass->captures;
   pass->lambda = expr;
   pass->captures = ms_bind_captures(pass->facts, expr);
   pass->views.len = 0;
@@ -608,7 +598,7 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
     used |= value->kind == MS_E_CALL ? 0 : classify(pass, value).mask;
   }
   expr_ptr_list_free(&returns.values);
-  ms_binding_list_free(&pass->captures);
+  ms_bind_id_list_free(&pass->captures);
   pass->lambda = outer;
   pass->captures = outer_captures;
   uint64_t handed = function_positions(pass, params);
@@ -619,22 +609,19 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
   }
   used &= ~handed & ~MS_RESULT_BORROWED;
   if ((used & CAPTURED) != 0) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "the closure's result is a part of a value it captures, but a closure returns a new value; return a "
-                                   "`.clone()` of the part");
-    ms_check_report(pass->program, pass->self_module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_own_reportf(pass->program, pass->self_module, expr->pos,
+                   "the closure's result is a part of a value it captures, but a closure returns a new value; build one from the part, or use the part in place without returning it");
     return;
   }
   for (uint32_t index = 0; index < params.len && index < 63; index++) {
     if ((used & (UINT64_C(1) << index)) == 0) {
       continue;
     }
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "the closure's result is a part of `");
-    ms_strbuild_append(&text, ms_names_span(pass->program->names, params.ptr[index]->name));
-    ms_strbuild_append_text(&text, returns_ref ? "`, which is not marked `hold`; mark the parameter `hold` or return a `.clone()` of the part"
-                                               : "`, but a closure returns a new value; return a `.clone()` of the part");
-    ms_check_report(pass->program, pass->self_module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_own_reportf(pass->program, pass->self_module, expr->pos,
+                   returns_ref
+                       ? "the closure's result is a part of `%N`, which is not marked `hold`; mark the parameter `hold` so the result borrows it"
+                       : "the closure's result is a part of `%N`, but a closure returns a new value; build one from the part, or use the part in place",
+                   params.ptr[index]->name);
     return;
   }
 }
@@ -662,6 +649,19 @@ static void free_all_written_types(const MsCheckProgram *program, MsTy **written
   ms_free(written);
 }
 
+static void mixed_callable(void *ctx, const MsOwnCallable *c) {
+  Pass *pass = ctx;
+  pass->method = c->method != NULL;
+  pass->call_views = true;
+  pass->look_receiver = c->method != NULL && pass->written != NULL &&
+                        ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
+  pass->self_node = c->node;
+  const MsPos pos = c->method != NULL ? c->method->pos : c->decl->pos;
+  if (!report_mixed(pass, pass->self_module, c->node, c->params, c->body, c->func->result)) {
+    report_declared(pass, pass->self_module, pos, c->func, c->method);
+  }
+}
+
 void ms_own_mixed_returns(MsCheckProgram *program, MsClassifier *classes) {
   MsTy **all_written = all_written_types(program);
   const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
@@ -678,24 +678,7 @@ void ms_own_mixed_returns(MsCheckProgram *program, MsClassifier *classes) {
       pass.method = false;
       pass.call_views = true;
       ms_walk_decl(&(MsVisitor){.ctx = &pass, .expr = report_lambda}, decl);
-      if (decl->kind == MS_D_FN) {
-        pass.method = false;
-        pass.call_views = true;
-        pass.self_node = decl->id;
-        if (!report_mixed(&pass, module, decl->id, decl->u.fn.params, decl->u.fn.body, decl->u.fn.result)) {
-          report_declared(&pass, module, decl->pos, &decl->u.fn, NULL);
-        }
-      }
-      for (uint32_t at = 0; decl->kind == MS_D_IMPL && at < decl->u.impl.methods.len; at++) {
-        const MsMethod *method = decl->u.impl.methods.ptr[at];
-        pass.method = true;
-        pass.call_views = true;
-        pass.look_receiver = pass.written != NULL && ms_own_look_record(program, written_type(&pass, decl->u.impl.receiver));
-        pass.self_node = method->id;
-        if (!report_mixed(&pass, module, method->id, method->func.params, method->func.body, method->func.result)) {
-          report_declared(&pass, module, method->pos, &method->func, method);
-        }
-      }
+      (void)ms_own_decl_callables(decl, MS_OWN_CALL_DEFERRED, mixed_callable, &pass);
     }
     view_list_free(&pass.views);
   }
@@ -708,31 +691,28 @@ static void store(MsFacts *facts, MsNode node, uint64_t mask) {
   }
 }
 
+static void result_borrow_callable(void *ctx, const MsOwnCallable *c) {
+  Pass *pass = ctx;
+  pass->method = c->method != NULL;
+  pass->call_views = true;
+  pass->look_receiver = c->method != NULL && pass->written != NULL &&
+                        ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
+  pass->self_node = c->node;
+  store(&pass->program->modules.ptr[pass->self_module].facts, c->node, declared_mask(pass, c->func, c->method));
+}
+
 void ms_own_result_borrows(MsCheckProgram *program) {
   MsTy **written = all_written_types(program);
   const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
   for (uint32_t module = 0; module < program->modules.len; module++) {
     MsFacts *facts = &program->modules.ptr[module].facts;
     const MsModule *tree = program->modules.ptr[module].tree;
+    if (facts->result_borrows == NULL) {
+      continue;
+    }
     Pass pass = {.program = program, .facts = facts, .self_module = module,
                  .self_name = self_name, .written = written[module]};
-    for (uint32_t index = 0; facts->result_borrows != NULL && index < tree->ndecls; index++) {
-      const MsDecl *decl = tree->decls[index];
-      if (decl->kind == MS_D_FN) {
-        pass.method = false;
-        pass.call_views = true;
-        pass.self_node = decl->id;
-        store(facts, decl->id, declared_mask(&pass, &decl->u.fn, NULL));
-      }
-      for (uint32_t at = 0; decl->kind == MS_D_IMPL && at < decl->u.impl.methods.len; at++) {
-        const MsMethod *method = decl->u.impl.methods.ptr[at];
-        pass.method = true;
-        pass.call_views = true;
-        pass.look_receiver = pass.written != NULL && ms_own_look_record(program, written_type(&pass, decl->u.impl.receiver));
-        pass.self_node = method->id;
-        store(facts, method->id, declared_mask(&pass, &method->func, method));
-      }
-    }
+    ms_own_module_callables(tree, MS_OWN_CALL_DEFERRED, result_borrow_callable, &pass);
   }
   free_all_written_types(program, written);
 }
@@ -757,6 +737,9 @@ static bool flat_argument(const MsCheckProgram *program, MsTy ty) {
  * does not say `@borrows` and every argument is flat. */
 static bool external_function_is_fresh(const MsCheckProgram *program, const MsCall *call, const MsFunc *func) {
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(program->names, func->name));
+  if (sig == NULL) { /* a declaration the table does not describe: its own `hold` and `&` say what the result keeps */
+    return ms_own_result_borrow_mask(program, call->callee.decl.module, call->callee.decl.node) == 0;
+  }
   /* A result that holds only plain data (`Void!`, `Int`) cannot hold a part of an argument. */
   const MsTyTable *types = &program->types;
   MsTy result = ms_ty_result(types, call->callee_ty);
@@ -901,6 +884,19 @@ const MsFunc *ms_own_find_func(const MsCheckProgram *program, const MsRef *ref) 
   const MsMethodEntry *entry = ms_check_method_at(program, ref->decl.module, ref->decl.node);
   if (entry != NULL) {
     return &entry->source->func;
+  }
+  if (program->decl_symbols != NULL && ref->decl.module < program->decl_modules_len) {
+    const uint32_t base = program->decl_base[ref->decl.module];
+    if (ref->decl.node < program->decl_base[ref->decl.module + 1] - base) {
+      const MsSymbolId sid = program->decl_symbols[base + ref->decl.node];
+      if (sid != 0 && sid < program->symbols.len) {
+        const MsSymbol *sym = &program->symbols.ptr[sid];
+        if (sym->module == ref->decl.module && sym->decl != NULL && sym->decl->kind == MS_D_FN &&
+            sym->decl->id == ref->decl.node) {
+          return &sym->decl->u.fn;
+        }
+      }
+    }
   }
   const MsModule *tree = program->modules.ptr[ref->decl.module].tree;
   for (uint32_t index = 0; index < tree->ndecls; index++) {

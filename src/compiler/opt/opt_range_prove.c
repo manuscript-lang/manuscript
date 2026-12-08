@@ -191,10 +191,11 @@ static void rg_carry_goal_facts(const RgFa *fa, RgGoal goal, uint32_t bi, const 
  * it too. */
 static bool rg_prove_param(RgProof *p, MirValue v, RgGoal goal, RgWide d, const RgEnv *env) {
   RgFa *fa = p->fa;
-  const uint32_t bi = fa->param_blk[v], pi = fa->param_idx[v];
+  const uint32_t bi = fa->param_blk[v];
   if (bi == MIR_NONE || fa->in_start[bi] == fa->in_start[bi + 1] || p->nassumed == RGP_ASSUMED) {
     return false;
   }
+  const uint32_t pi = fa->param_idx[v];
   p->assumed[p->nassumed++] = (RgAssumed){v, goal, d};
   bool all = true;
   for (uint32_t k = fa->in_start[bi]; all && k < fa->in_start[bi + 1]; k++) {

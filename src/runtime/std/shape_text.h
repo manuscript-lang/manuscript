@@ -18,13 +18,13 @@ void ms_shape_text_at(const MsShapeTable *table, uint32_t shape, const void *val
 typedef void (*MsShapeBigIntText)(const void *cell, MsString *out);
 void ms_shape_text_set_bigint(MsShapeBigIntText text);
 
-/* ms-sig: msstd_test_repr(shape: *const ShapeTable, value: *const u8, out: *mut StrVal) @domain=test @end */
+/* ms-sig: msstd_test_repr(shape: *const ShapeTable, value: *const u8, out: *mut StrVal) @end */
 void msstd_test_repr(const MsShapeTable *table, const void *value, MsString *out);
 
-/* ms-sig: msstd_value_text(shape: *const ShapeTable, value: *const u8, out: *mut StrVal) @domain=string @end */
+/* ms-sig: msstd_value_text(shape: *const ShapeTable, value: *const u8, out: *mut StrVal) @end */
 void msstd_value_text(const MsShapeTable *table, const void *value, MsString *out);
 
-/* ms-sig: msstd_value_to_string(shape: *const ShapeTable, value: *const u8, out: *mut StrVal) @domain=string @end */
+/* ms-sig: msstd_value_to_string(shape: *const ShapeTable, value: *const u8, out: *mut StrVal) @end */
 void msstd_value_to_string(const MsShapeTable *table, const void *value, MsString *out);
 
 #endif

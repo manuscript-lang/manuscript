@@ -16,14 +16,10 @@
 
 typedef struct ClOptions {
   bool export_all; /* every function gets an external symbol (needed when fault tables name them) */
+  uint32_t wide_leaves; /* a value of more leaves than this lives in a stack cell; 0 for never */
   bool places;     /* record each instruction's source line (DWARF line table and ranges for the fault tables) */
   const MirTableInfo *tables; /* when set, the object defines `ms_tables` for the runtime (needs `places`) */
 } ClOptions;
-
-/* Lowers `module` (after mir_name_symbols) and appends the object file's bytes to `object`. False when some function
- * could not be lowered or the library refused; `why` then lists one `name: reason` line per function. */
-bool clx_emit_module(const MirModule *module, const MirData *data, const MirGlue *glue, const ClOptions *options,
-                    MsStrBuild *object, MsStrBuild *why);
 
 /* Lowers one self-contained CGU `cgu` (using `"threads"="1"` when `multi` is true) into `object`. */
 bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,

@@ -11,12 +11,12 @@ test "random bytes returns the requested count and rejects out-of-range counts" 
 	expect_equal((random_bytes(16)?).length(), 16)?
 	expect_equal((random_bytes(0)?).length(), 0)?
 
-	invalid Int! := error(Error("random: invalid input", kind: "EINVAL"))
+	invalid Int! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(random_bytes(-1).map(bytes => bytes.length()), invalid)?
 }
 
 test "secure_int stays in range and rejects an empty range" {
-	invalid Int! := error(Error("random: invalid input", kind: "EINVAL"))
+	invalid Int! := error(Error("invalid input", kind: "EINVAL"))
 	expect_equal(secure_int(3, 3), invalid)?
 	expect_equal((secure_int(-2, 3)?) >= -2 and (secure_int(-2, 3)?) < 3, true)?
 	expect_equal((secure_int(-3, -2)?), -3)?
@@ -36,7 +36,7 @@ test "float shuffle and choice use operating system entropy" {
 
 	shuffled := shuffle([1, 2, 3, 4, 5])?
 	expect_equal(
-		shuffled.sorted(fn(left Int, right Int) Int => left - right),
+		shuffled.sorted(fn(left, right Int) Int => left - right),
 		[1, 2, 3, 4, 5],
 	)?
 	expect_equal(choice([7])?, 7)?

@@ -5,10 +5,12 @@ weight = 3
 
 # Native functions
 
-`extern fn` declares a function whose body is native code linked into the program. The Manuscript name is the symbol name, so `extern fn llabs(value Int) Int` calls the native symbol `llabs`. To use another Manuscript name, wrap the extern in an ordinary function.
+`extern fn` declares a function whose body is native code linked into the program. The Manuscript name is the symbol name, so `extern fn llabs(value Int) Int` calls the native symbol `llabs`. To use another Manuscript name, declare the extern in its own module under the C name and import it with `as`: `import llabs as c_llabs from "./c.ms"`. Writing `from "symbol"` after an extern is an error.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
+// ms: allow_effect ffi
+
 import expect_equal from "@std/test/test.ms"
 
 extern fn llabs(value Int) Int
@@ -49,14 +51,14 @@ test "C pointers pass to C as is" {
     numbers := calloc(2, 4)
     expect_true(numbers != null)?
     if numbers != null {
-        numbers.at(1).write(7)
-        expect_equal(numbers.at(1).read(), 7)?
+        expect_equal(numbers.as_const().read(), 0)?
+        expect_equal(numbers.as_const().copy(2).length(), 2)?
         free(numbers)
     }
 }
 ```
 
-`p.read()`, `p.write(value)` (on `Ptr[T]` only), and `p.at(index)` work on C values (sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`) and C structs, using unaligned loads and stores. `p.at(index)` is C's `p + index`, `p.cast[U]()` reinterprets the pointee type, `p.as_const()` widens `Ptr[T]` to `ConstPtr[T]`, and `p.address()` returns the address as `UInt64` (one-way). Inside an `extern fn` call argument, `pointer_to(x)`, `const_pointer_to(x)`, `bytes_ptr(b)`, and `list_ptr(xs)` pass temporary C pointers without allowing them to escape.
+A raw pointer is a handle you pass to C, so safe code never steps through or writes into memory by address. `p.read()` reads the one element a pointer points at, and `p.copy(count)` copies `count` elements into a `List`; both work on C values (sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`) and C structs, using unaligned loads, and `count` is your claim about the memory. There is no `write` and no stepping: to write memory, use a `CMemory` (bounds-checked `get` and `set`), or let a C function do the write. There is no pointer arithmetic: to start a buffer at an offset, pass `bytes_ptr(data.view(start, end))`, a checked borrow. Wrap C code in a small module of your own and export safe types, so raw pointers stay inside it. `p.as_const()` widens `Ptr[T]` to `ConstPtr[T]`, and `p.address()` returns the address as `UInt64` (one-way). Inside an `extern fn` call argument, `pointer_to(x)`, `const_pointer_to(x)`, `bytes_ptr(b)`, and `list_ptr(xs)` pass temporary C pointers without allowing them to escape. There is no pointer cast. As in C, a `Ptr[T]` or `ConstPtr[T]` stands for a `void*` parameter (`Ptr[Void]`, `ConstPtr[Void]`) of an `extern fn` call, and a `Ptr[Void]` that C returns converts to a `Ptr[T]` where you declare the type (`typed Ptr[Int32] := raw`). A read-only pointer never becomes mutable.
 
 An `extern type` with fields is a C struct: its fields are laid out as C lays them out, in declaration order, and it passes to and from C by value, as the platform's C calling convention says, up to 16 bytes; a bigger one goes through a `Ptr`. Its fields are sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`, and other C structs. C's `div` returns its `div_t` by value:
 
@@ -79,4 +81,24 @@ test "a C struct crosses by value" {
 
 An extern has no body. It may be exported. It cannot be generic, take defaults or `var` parameters, or be a method.
 
-Pass `--link <file>` (repeatable) to `ms build`, `ms run`, `ms test`, or `ms bench` to link an object file or static library that defines `extern fn` symbols.
+Pass `--link <file>` (repeatable) to `ms build`, `ms run`, `ms test`, or `ms bench` to link an object file or static library that defines `extern fn` symbols. A project can list the same files in `ms.toml` under [`[link]`](../../developer-tooling/builds/project-configuration.md#native-files), with a table per OS.
+
+## Loading a library at run time
+
+`@std/c/dl.ms` loads a shared library after the program starts, with `dlopen` and `dlsym` on Linux and macOS and `LoadLibraryW` and `GetProcAddress` on Windows. `open_library(path)` opens one, `open_program()` opens the running program itself, and `lib.symbol[F](name)` looks up a function. The name alone says nothing about the signature, so you write it: `F` is the function type, and the result is a `CFn[F]` that you call like any function. A `CFn` is checked as an `extern fn` is: its parameters and result are C values, and `.pointer()` and `pointer_to(x)` work as arguments to it.
+
+<!-- manuscript-example: {"mode":"fragment"} -->
+```manuscript
+// ms: allow_effect ffi
+import open_library from "@std/c/dl.ms"
+
+fn cosine(x Float64) Float64! {
+    lib := open_library("libm.so.6")?
+    cos := lib.symbol[fn(Float64) Float64]("cos")?
+    return ok(cos(x))
+}
+```
+
+A wrong `F` is undefined behavior, as it is in C. A `CFn` does not keep its library loaded: closing the `Library` (it closes when it goes out of scope) unloads it, and a `CFn` taken from it must not be called after that. A program built with `--static` (musl) cannot load libraries: `open_library` returns the loader's error. A missing library or symbol is an error that carries the loader's own message.
+
+`ptr.to_fn[F]()` turns any `Ptr[T]` into a `CFn[F]` with the same address, for C functions that hand out function pointers as `void*`. It needs `ffi` and carries the same promise as `symbol`.

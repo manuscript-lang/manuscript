@@ -53,6 +53,24 @@ typedef enum ClPost {
   CLX_POST_INDEX, CLX_POST_FAULT_POSTED, CLX_POST_COUNT
 } ClPost;
 
+/* A value of more than `wide_leaves` leaves lives in a stack cell: its leaves lie in memory at their offsets in the
+ * leaf layout, each instruction that reads one loads it just before itself, and a copy of the whole value is one
+ * `cl_copy`. A function parameter that arrives as an address uses that address as its cell. A block parameter is the
+ * address of the argument's cell, copied into a cell of its own when the block starts. */
+typedef struct ClCell {
+  bool wide;           /* the value lives in a cell */
+  bool made;           /* the cell has an address */
+  bool is_slot;        /* the address is that of `slot` (made on use), else `addr` is it */
+  cl_slot slot;
+  cl_val addr;
+  cl_val incoming;     /* a block parameter: the address of the argument's cell */
+  bool has_incoming;
+  uint32_t *offsets;   /* byte offset of each leaf in the cell */
+  uint32_t bytes;      /* size of the cell */
+  bool local;          /* made by an instruction and read only by later ones of its block: its slot is pooled */
+  uint32_t def_block, last_use; /* when `local`: the block, and the last instruction (or terminator) reading it */
+} ClCell;
+
 typedef struct ClCx {
   ClModule *mod;
   const MirModule *module;
@@ -61,6 +79,12 @@ typedef struct ClCx {
   MirLayouts *layouts;
   cl_fn *fb;
   const char *why;         /* the reason an instruction cannot be lowered; static text */
+  uint32_t wide_leaves;    /* a value of more leaves than this lives in a stack cell; 0 for never */
+  ClCell *cells;        /* per value of `func` */
+  struct ClTemp { cl_slot slot; uint32_t bytes; } *temps; /* the copies a jump passes by address, reused by jumps */
+  uint32_t ntemps, cap_temps, temps_used;
+  struct ClPooled { cl_slot slot; uint32_t bytes; bool busy; } *pool; /* slots of local cells, reused after their last read */
+  uint32_t npool, cap_pool;
   cl_val *regs;         /* the leaves of every value, one after another; see `first` */
   uint32_t *first;         /* per value: index of its first leaf in `regs` */
   cl_block *blocks;     /* per MIR block */
@@ -90,23 +114,48 @@ cl_type clx_value_reg_type(ClCx *cx, MirValue value);
 bool clx_is_indirect(ClCx *cx, MirTy type);
 uint32_t clx_slot_bytes(ClCx *cx, MirTy type);
 /* The Cranelift value of leaf `leaf` of `value`, and setting it. */
-cl_val clx_get(const ClCx *cx, MirValue value, uint32_t leaf);
+cl_val clx_get(ClCx *cx, MirValue value, uint32_t leaf);
 void clx_set(ClCx *cx, MirValue value, uint32_t leaf, cl_val reg);
 /* The one value of a one-leaf operand. */
-cl_val clx_arg(const ClCx *cx, const MirInst *inst, uint32_t arg);
+cl_val clx_arg(ClCx *cx, const MirInst *inst, uint32_t arg);
 /* The i64 constant `k`. */
 cl_val clx_const(ClCx *cx, int64_t k);
 /* Widens a loaded leaf to its register type and narrows a register for a store. */
 
 /* ---- memory (cl_mem.c) ---- */
 
+/* A leaf loaded from `base + offset` widened to its register type, and a register value stored there narrowed. */
+cl_val clx_load_at(ClCx *cx, MirLeaf leaf, cl_val base, int32_t offset);
+void clx_store_at(ClCx *cx, MirLeaf leaf, cl_val value, cl_val base, int32_t offset);
 /* Loads leaf `leaf` of `dst` from `base + offset`, and stores it. */
 void clx_load_leaf(ClCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, cl_val base, int32_t offset);
 void clx_store_leaf(ClCx *cx, MirLeaf leaf, MirValue src, uint32_t index, cl_val base, int32_t offset);
 /* Reads (`load`) or writes the leaves of `value` at `base`. */
 void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load);
+/* Whether `value` lives in a cell, and the address of that cell. */
+bool clx_is_wide(const ClCx *cx, MirValue value);
+cl_val clx_cell(ClCx *cx, MirValue value);
+/* Makes the cell of `value` the address `addr` (a parameter that arrived as one). */
+void clx_cell_is(ClCx *cx, MirValue value, cl_val addr);
+/* Copies the bytes of the leaves of wide `value` between its cell and `base` (`load`: into the cell). */
+void clx_copy_cell_bytes(ClCx *cx, MirValue value, cl_val base, bool load);
+/* Leaves [to, to+count) of `dst` take leaves [from, from+count) of `src`: one copy when both are cells laid out
+ * alike, else leaf by leaf. */
+void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count);
+/* Leaves [from, from+count) of `dst` become zero. */
+void clx_zero_run(ClCx *cx, MirValue dst, uint32_t from, uint32_t count);
+/* Takes a pooled slot for local wide value `value` when its defining instruction starts, and gives back the slots of
+ * the values whose last reader is instruction `index` of its block, or all of them when a block starts. */
+void clx_cell_define(ClCx *cx, MirValue value);
+void clx_cells_release(ClCx *cx, const MirInst *inst, uint32_t index);
+void clx_cells_release_all(ClCx *cx);
+/* The plan of the function's values: which live in cells. */
+void clx_plan_cells(ClCx *cx);
+void clx_free_cells(ClCx *cx);
 /* A zeroed stack slot of `bytes` bytes: its address. */
 cl_val clx_slot(ClCx *cx, uint32_t bytes);
+/* A temporary of `bytes` bytes that lives until the jump being lowered ends: its address. */
+cl_val clx_edge_temp(ClCx *cx, uint32_t bytes);
 /* The leaf `dst` leaf `to` takes leaf `from` of `src`, converting between leaf types when they differ. */
 void clx_copy_leaf(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from);
 void clx_zero_leaf(ClCx *cx, MirValue dst, uint32_t index, MirLeaf leaf);
@@ -194,6 +243,8 @@ const char *clx_c_name(MsStrBuild *text, MsSpan name);
 
 /* The Cranelift function of runtime function `external`, declared on first use. */
 cl_func clx_extern_func(ClModule *mod, uint32_t external);
+/* The signature a call of `def` states: a call through a `CFn` goes by address, so it cannot name a declaration. */
+cl_sig clx_extern_signature(ClCx *cx, const MirExtern *def);
 /* A runtime function the lowering calls by name: the module's own declaration when it lists one, else `nargs` i64
  * parameters and an i64 result when `has_result`. */
 cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool has_result);

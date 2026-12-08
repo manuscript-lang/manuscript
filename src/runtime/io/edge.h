@@ -41,8 +41,6 @@ bool ms_edge_arm(MsEdge *edge, int fd, uint32_t bits, MsIoRing *ring);
 /* Drops the interest of `fd` (the registration stays). */
 void ms_edge_disarm(MsEdge *edge, int fd);
 
-/* Ends the registration of `fd`. */
-void ms_edge_forget(MsEdge *edge, int fd);
 /* Ends the registration of `fd` only if it still belongs to `cookie` (safe after the descriptor was moved or closed). */
 void ms_edge_forget_cookie(MsEdge *edge, int fd, uint64_t cookie);
 

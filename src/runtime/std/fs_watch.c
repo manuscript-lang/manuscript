@@ -11,7 +11,7 @@
 #include "runtime/core/isolate.h"
 #include "runtime/core/task.h"
 #include "runtime/std/fs.h"
-#include "runtime/std/fs_tree.h"
+#include "runtime/std/fs_job.h"
 #include "runtime/sys/fs.h"
 
 enum {
@@ -19,6 +19,44 @@ enum {
   MAX_EVENT_CAPACITY = 1048576,
   MAX_DEPTH = 4096,
 };
+
+static void watch_names_push(MsStrBuild *names, MsSpan name) {
+  ms_strbuild_append(names, ms_span_of((const uint8_t *)&name.len, sizeof name.len));
+  ms_strbuild_append(names, name);
+}
+
+static bool watch_names_next(MsSpan names, size_t *cursor, MsSpan *name) {
+  if (*cursor >= names.len || names.len - *cursor < sizeof(size_t)) return false;
+  const size_t length = (size_t)ms_load64(names.ptr + *cursor);
+  const size_t start = *cursor + sizeof(size_t);
+  if (names.len - start < length) return false;
+  *name = ms_span_of(names.ptr + start, length);
+  *cursor = start + length;
+  return true;
+}
+
+static bool watch_names_read(MsSpan directory, MsStrBuild *names, MsFail *fail) {
+  size_t at = 0;
+  if (directory.len == 0 || ms_span_find(directory, ms_span_of((const uint8_t *)"\0", 1), &at)) {
+    ms_fail_status(fail, MS_STATUS_INVALID_INPUT);
+    return false;
+  }
+  MsOsText text = ms_os_text_new(directory);
+  uv_fs_t request;
+  const int code = uv_fs_scandir(NULL, &request, text.ptr, 0, NULL);
+  ms_os_text_free(&text);
+  if (code < 0) {
+    ms_fail_uv(fail, code, "open", directory);
+    uv_fs_req_cleanup(&request);
+    return false;
+  }
+  uv_dirent_t entry;
+  while (uv_fs_scandir_next(&request, &entry) != UV_EOF) {
+    watch_names_push(names, ms_span_of_text(entry.name));
+  }
+  uv_fs_req_cleanup(&request);
+  return true;
+}
 
 static const char *event_kind(bool rename) { return rename ? "rename" : "change"; }
 
@@ -79,10 +117,10 @@ static bool snapshot_visit(MsSpan path, size_t depth, bool recursive, int64_t ma
     return true;
   }
   MsStrBuild names = ms_strbuild_new();
-  bool ok = ms_fs_names_read(path, &names, fail);
+  bool ok = watch_names_read(path, &names, fail);
   size_t cursor = 0;
   MsSpan name;
-  while (ok && ms_fs_names_next(ms_strbuild_span(&names), &cursor, &name)) {
+  while (ok && watch_names_next(ms_strbuild_span(&names), &cursor, &name)) {
     MsStrBuild child = ms_strbuild_new();
     ms_path_join(path, name, &child);
     ok = snapshot_visit(ms_strbuild_span(&child), depth + 1, recursive, max, snapshot, fail);
@@ -403,10 +441,10 @@ static void tree_add(MsFsWatcher *watcher, MsSpan path, size_t depth, MsFail *fa
     return;
   }
   MsStrBuild names = ms_strbuild_new();
-  bool ok = ms_fs_names_read(path, &names, fail);
+  bool ok = watch_names_read(path, &names, fail);
   size_t cursor = 0;
   MsSpan name;
-  while (ok && ms_fs_names_next(ms_strbuild_span(&names), &cursor, &name)) {
+  while (ok && watch_names_next(ms_strbuild_span(&names), &cursor, &name)) {
     MsStrBuild child = ms_strbuild_new();
     ms_path_join(path, name, &child);
     tree_add(watcher, ms_strbuild_span(&child), depth + 1, fail);
@@ -420,10 +458,10 @@ static void tree_add(MsFsWatcher *watcher, MsSpan path, size_t depth, MsFail *fa
 static void report_existing(MsFsWatcher *watcher, MsSpan directory, size_t depth) {
   MsFail ignored = ms_fail_new();
   MsStrBuild names = ms_strbuild_new();
-  if (depth <= MAX_DEPTH && ms_fs_names_read(directory, &names, &ignored)) {
+  if (depth <= MAX_DEPTH && watch_names_read(directory, &names, &ignored)) {
     size_t cursor = 0;
     MsSpan name;
-    while (ms_fs_names_next(ms_strbuild_span(&names), &cursor, &name)) {
+    while (watch_names_next(ms_strbuild_span(&names), &cursor, &name)) {
       MsStrBuild child = ms_strbuild_new();
       ms_path_join(directory, name, &child);
       const MsSpan full = ms_strbuild_span(&child);

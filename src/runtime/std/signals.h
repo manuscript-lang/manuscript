@@ -9,12 +9,9 @@
 #include "base/list.h"
 #include "base/string.h"
 
-/* ms-sig: msstd_process_watch_signals(signals: *const VecVal, has_capacity: HasRaw, capacity: i64, out: *mut *mut ObjCell<Watcher>, err: ErrSlot) -> u8 @domain=process */
 uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_capacity, int64_t capacity, MsObj **out,
                                     MsString *err);
-/* ms-sig: msstd_process_signal_next(handle h: *mut ObjCell<Watcher>, out: *mut i64, err: ErrSlot) -> u8 @domain=process */
 uint8_t msstd_process_signal_next(MsObj *object, int64_t *out, MsString *err);
-/* ms-sig: msstd_process_signal_close(handle h: *mut ObjCell<Watcher>) @domain=process */
 void msstd_process_signal_close(MsObj *object);
 
 #endif

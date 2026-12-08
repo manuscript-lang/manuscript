@@ -8,16 +8,10 @@
 #include "base/bytes.h"
 #include "base/string.h"
 
-/* ms-sig: msstd_encoding_base64_decode(text: *const StrVal, url_safe: u8, has_max: HasRaw, max: i64, out:
- * *mut VecVal) -> u8 @domain=encoding @end */
 uint8_t msstd_encoding_base64_decode(const MsString *text, uint8_t url_safe, uint8_t has_max, int64_t max,
                                      MsBytes *out);
-/* ms-sig: msstd_encoding_base64_decode_unpadded(text: *const StrVal, url_safe: u8, has_max: HasRaw, max: i64,
- * out: *mut VecVal) -> u8 @domain=encoding @end */
 uint8_t msstd_encoding_base64_decode_unpadded(const MsString *text, uint8_t url_safe, uint8_t has_max,
                                               int64_t max, MsBytes *out);
-/* ms-sig: msstd_encoding_base64_encode(data: *const VecVal, url_safe: u8, padded: u8, out: *mut StrVal)
- * @domain=encoding @end */
 void msstd_encoding_base64_encode(const MsBytes *data, uint8_t url_safe, uint8_t padded, MsString *out);
 
 #endif

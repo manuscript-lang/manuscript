@@ -25,7 +25,7 @@ Options:
   --version   Print the compiler version
 
 Native build levels:
-  --build-type <Debug|Release|MinSizeRel>
+  --build-type <Debug|Release|MinSizeRel|ReleaseFast>
   Default: Release
 
 Start with:

@@ -242,7 +242,7 @@ static void test_decode_record(void) {
     printf("FAIL missing field accepted\n");
     failures++;
   }
-  expect_reason("missing field", &reason, "JSON: invalid data: at $: missing field \"age\"");
+  expect_reason("missing field", &reason, "invalid data: at $: missing field \"age\"");
   if (decode(&table, "{\"name\": \"Al\", \"age\": 3, \"x\": 1}", false, &person, &reason) == 0) {
     printf("FAIL unknown field accepted\n");
     failures++;
@@ -259,7 +259,7 @@ static void test_decode_record(void) {
     printf("FAIL kind mismatch accepted\n");
     failures++;
   }
-  expect_reason("kind mismatch", &reason, "JSON: invalid data: at $.name: expected string, found number");
+  expect_reason("kind mismatch", &reason, "invalid data: at $.name: expected string, found number");
   free(b.image);
 }
 
@@ -290,7 +290,7 @@ static void test_decode_containers(void) {
     printf("FAIL bad list accepted\n");
     failures++;
   }
-  expect_reason("list element", &reason, "JSON: invalid data: at $[1]: expected number, found string");
+  expect_reason("list element", &reason, "invalid data: at $[1]: expected number, found string");
   free(b.image);
 
   Builder m = {0};

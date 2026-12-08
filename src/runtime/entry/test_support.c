@@ -60,26 +60,6 @@ static bool write_whole(uv_file file, MsSpan data) {
   return written >= 0 && (size_t)written == data.len;
 }
 
-/* One byte to the descriptor MS_TEST_WAKE names (a handle on Windows), so the supervisor knows a record
- * arrived. Nothing without the variable. */
-static void ring_bell(void) {
-  static _Atomic int64_t bell = -2; /* -2: not read yet, -1: none */
-  int64_t descriptor = atomic_load_explicit(&bell, memory_order_relaxed);
-  if (descriptor == -2) {
-    descriptor = env_number("MS_TEST_WAKE");
-#ifdef _WIN32
-    if (descriptor >= 0) {
-      descriptor = uv_open_osfhandle((uv_os_fd_t)(uintptr_t)descriptor);
-    }
-#endif
-    atomic_store_explicit(&bell, descriptor, memory_order_relaxed);
-  }
-  if (descriptor >= 0) {
-    static const uint8_t byte = 1;
-    (void)write_whole((uv_file)descriptor, ms_span_of(&byte, 1));
-  }
-}
-
 void msrt_test_record(const MsString *path, const MsString *text) {
   MsOsText name = ms_os_text_new(ms_string_span(path));
   uv_fs_t request;
@@ -90,9 +70,7 @@ void msrt_test_record(const MsString *path, const MsString *text) {
   if (file < 0) {
     return;
   }
-  if (write_whole(file, ms_string_span(text))) {
-    ring_bell();
-  }
+  (void)write_whole(file, ms_string_span(text));
   (void)ms_file_close_fd(file);
 }
 

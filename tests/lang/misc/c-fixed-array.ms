@@ -8,15 +8,15 @@ import (
 
 extern type SockAddrUn {
 	sun_family UInt16
-	sun_path[108] CChar
+	sun_path[108]CChar
 }
 
 extern type SmallArr {
-	vals[4] Int32
+	vals[4]Int32
 }
 
 extern type NestedArr {
-	mat[2][3] Int16
+	mat[2][3]Int16
 }
 
 extern type Point2 {
@@ -24,7 +24,7 @@ extern type Point2 {
 }
 
 extern type Poly2 {
-	pts[2] Point2
+	pts[2]Point2
 }
 
 extern fn memset(dst Ptr[Void], ch CInt, n UInt64) Ptr[Void]?
@@ -75,7 +75,7 @@ test "fixed array literal init, nested arrays, and struct elements" {
 
 test "fixed array round-trips through C pointer" {
 	var s = SmallArr(vals: [1, 2, 3, 4])
-	void memset(pointer_to(s).cast[Void](), 0, 8)
+	void memset(pointer_to(s), 0, 8)
 	expect_equal(s.vals[0], 0)?
 	expect_equal(s.vals[1], 0)?
 	expect_equal(s.vals[2], 3)?
@@ -103,7 +103,7 @@ test "fixed array compound assign, expression-bodied set, and pointer_to single-
 		return 2
 	}
 
-	void memset(pointer_to(s.vals[idx()]).cast[Void](), 0, 4)
+	void memset(pointer_to(s.vals[idx()]), 0, 4)
 	expect_equal(calls, 1)?
 	expect_equal(s.vals[2], 0)?
 	expect_equal(s.vals[3], 40)?

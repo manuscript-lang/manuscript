@@ -240,11 +240,6 @@ static int fmt_closes_parameter_list(const MsToken *tokens, size_t count) {
   return one_fn || named_fn;
 }
 
-static bool fmt_after_operand(MsTok previous) {
-  return previous == MS_T_Plus || previous == MS_T_Minus || previous == MS_T_Star || previous == MS_T_Slash ||
-         previous == MS_T_Percent;
-}
-
 /* Whether the `-` before tokens[at] is a sign: the first token, or after anything that does not end an operand (an
  * operator, opener, keyword such as `and`, `if` or `in`, or the `=>` of an arm or closure). */
 static bool minus_is_unary(const MsToken *tokens, size_t at) {
@@ -307,7 +302,7 @@ bool fmt_token_space(const MsToken *tokens, size_t at) {
       previous == MS_T_Dot) {
     return false;
   }
-  if (current == MS_T_Assign && fmt_after_operand(previous) &&
+  if (current == MS_T_Assign && fmt_is_arith(previous) &&
       tokens[at - 1].end.offset == tokens[at].pos.offset) {
     return false; // the two tokens of a compound assignment such as +=
   }
@@ -325,8 +320,17 @@ bool fmt_token_space(const MsToken *tokens, size_t at) {
     const int closes = fmt_closes_parameter_list(tokens, at);
     return closes < 0 ? tokens[at].lo != tokens[at - 1].hi : closes == 1;
   }
+  if (previous == MS_T_RBracket && current == MS_T_Name && at >= 3 &&
+      tokens[at - 3].kind == MS_T_LBracket && tokens[at - 2].kind == MS_T_Number) {
+    return false; // `[N]T`: the element type touches `]`
+  }
   if (current == MS_T_LBracket && (previous == MS_T_Name || previous == MS_T_SelfKw ||
                                    previous == MS_T_RBracket || previous == MS_T_RParen)) {
+    if (previous == MS_T_Name) {
+      // `sun_path [108]CChar` is a name and its fixed-size array type, `xs[0]` an index or
+      // generic application: per-line spacing cannot tell them apart, so the authored gap decides.
+      return tokens[at].lo != tokens[at - 1].hi;
+    }
     return false;
   }
   if (previous == MS_T_Minus && minus_is_unary(tokens, at)) {

@@ -7,8 +7,6 @@
 
 #include "runtime/core/scheduler.h"
 
-enum { SIGNAL_INTERRUPT = 2 };
-
 static MsUnwind *running(void) { return &ms_task_running()->unwind; }
 
 /* ---- cancellation and shields ---- */
@@ -33,11 +31,10 @@ static void shield_lower(MsUnwind *unwind) {
   }
 }
 
-/* The cancel flag a task has when no shield holds it: the larger of a stop request (unless a stop shield holds
- * it back) and a cancel aimed at the task. */
+/* The cancel flag a task has when no shield holds it: the larger of a stop request and a cancel aimed at the
+ * task. */
 static uint8_t unshielded_flag(const MsUnwind *unwind) {
-  const bool stop_held = atomic_load_explicit(&unwind->hdr.stop_shield, memory_order_relaxed) > 0;
-  const uint8_t stop = stop_held ? 0 : ms_sched_stop_request();
+  const uint8_t stop = ms_sched_stop_request();
   return stop > unwind->task_cancel ? stop : unwind->task_cancel;
 }
 
@@ -90,7 +87,7 @@ void ms_cancel_deliver(void) {
 }
 
 /* The flag is the task's own, set and cleared on its thread, so no exchange is needed. */
-bool ms_unwinding_take(void) {
+MS_ALWAYS_INLINE bool ms_unwinding_take(void) {
   MsTaskHdr *const hdr = &running()->hdr;
   if (atomic_load_explicit(&hdr->unwinding, memory_order_relaxed) == 0) {
     return false;
@@ -103,7 +100,7 @@ bool ms_unwinding(void) { return atomic_load_explicit(&running()->hdr.unwinding,
 
 /* ---- guards ---- */
 
-uint64_t ms_started_next(void) { return ++running()->started; }
+MS_ALWAYS_INLINE uint64_t ms_started_next(void) { return ++running()->started; }
 
 static void end_started(uint64_t mark) {
   const MsSched *const sched = ms_sched();
@@ -112,7 +109,7 @@ static void end_started(uint64_t mark) {
   }
 }
 
-MsGuardStatus ms_guard_call(void (*code)(void *), void *data, MsFaultText *message) {
+MS_ALWAYS_INLINE MsGuardStatus ms_guard_call(void (*code)(void *), void *data, MsFaultText *message) {
   MsUnwind *const unwind = running();
   if (message != NULL) {
     *message = (MsFaultText){0};

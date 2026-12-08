@@ -16,25 +16,25 @@ test "text conversions and quoting" {
 	(
 		expect_equal(
 			expect_error(unquote("abc"))?,
-			Error("string: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(unquote("\"a\"b\""))?,
-			Error("string: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(unquote("\"\\q\""))?,
-			Error("string: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
 		expect_equal(
 			expect_error(unquote("\"\\u{d800}\""))?,
-			Error("string: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	)
 	(
@@ -85,7 +85,7 @@ test "text Unicode escapes reject signs nonhex digits and excess width" {
 		(
 			expect_equal(
 				expect_error(unquote(text))?,
-				Error("string: invalid input", kind: "EINVAL"),
+				Error("invalid input", kind: "EINVAL"),
 			)?
 		)
 	}

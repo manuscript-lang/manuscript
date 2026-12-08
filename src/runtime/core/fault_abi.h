@@ -20,8 +20,6 @@ MS_NORETURN void msrt_fault_posted(void);
 
 /* ms-sig: msrt_panic(message: *const StrVal) @end */
 void msrt_panic(const MsString *message);
-MS_NORETURN void msrt_fault_int_overflow(void);
-MS_NORETURN void msrt_fault_int_range(void);
 
 /* ---- shields and cancellation ---- */
 
@@ -30,16 +28,15 @@ void msrt_shield_enter(void);
 /* ms-sig: msrt_shield_exit() @end */
 void msrt_shield_exit(void);
 /* The program's modules branch on `unwinding` after a call that can park. */
-/* ms-sig: msrt_unwinding_pause() @domain=unwind @end */
+/* ms-sig: msrt_unwinding_pause() @end */
 void msrt_unwinding_pause(void);
-/* ms-sig: msrt_unwinding_resume() @domain=unwind @end */
+/* ms-sig: msrt_unwinding_resume() @end */
 void msrt_unwinding_resume(void);
-/* ms-sig: msrt_unwinding() -> u8 @domain=unwind @end */
+/* ms-sig: msrt_unwinding() -> u8 @end */
 uint8_t msrt_unwinding(void);
 /* Where compiled code receives a native's failing `status`: ends the call as cancelled (ms_cancel_deliver) when
  * the status is MS_STATUS_CANCELLED or the task has a stop pending, so a layer that turned the cancel into another
  * failure does not hide it. Otherwise it does nothing. */
-/* ms-sig: msrt_native_failed(status: u8) @domain=unwind @end */
 void msrt_native_failed(uint8_t status);
 
 #endif

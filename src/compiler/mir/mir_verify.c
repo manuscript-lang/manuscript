@@ -11,8 +11,10 @@
 #include "compiler/mir/mir_verify_internal.h"
 
 #include <stdarg.h>
+#include <stdatomic.h>
 
 #include "base/message.h"
+#include "base/parallel.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/mir/mir_print.h"
 
@@ -478,19 +480,67 @@ static void mv_check_declarations(MirVerifyErrors *errs, const MirModule *m) {
   }
 }
 
+typedef struct MvPool {
+  const MirModule *m;
+  const bool *drops;
+  bool require_locs;
+  atomic_bool any_error;
+  MirLayouts layouts[MS_PARALLEL_MAX_WORKERS];
+  MirVerifyErrors errs[MS_PARALLEL_MAX_WORKERS];
+  bool started[MS_PARALLEL_MAX_WORKERS];
+} MvPool;
+
+static void mv_worker(void *context, size_t worker, size_t index) {
+  MvPool *pool = context;
+  if (!pool->started[worker]) {
+    mir_layouts_init(&pool->layouts[worker], pool->m);
+    pool->errs[worker] = (MirVerifyErrors){0};
+    pool->started[worker] = true;
+  }
+  MirVerifyErrors *local = &pool->errs[worker];
+  mv_function(local, pool->m, &pool->m->funcs.ptr[index], pool->drops, &pool->layouts[worker], pool->require_locs);
+  if (local->errors.len != 0) {
+    atomic_store_explicit(&pool->any_error, true, memory_order_relaxed);
+    local->errors.len = 0;
+  }
+  ms_arena_reset(&local->arena);
+  if (pool->layouts[worker].failed || pool->layouts[worker].boxing.failed) {
+    mir_layouts_free(&pool->layouts[worker]);
+    mir_layouts_init(&pool->layouts[worker], pool->m);
+  }
+}
+
 bool mir_verify_module(const MirModule *m, bool require_locs, MirVerifyErrors *out) {
   mv_check_declarations(out, m);
   MsArena scratch = ms_arena_new();
-  MirLayouts layouts;
-  mir_layouts_init(&layouts, m);
   bool *drops = MS_ARENA_NEW_ARRAY(&scratch, bool, m->types.kinds.len + 1);
   for (uint32_t t = 0; t < m->types.kinds.len; t++) {
     drops[t] = mir_needs_drop(m, t);
   }
-  for (uint32_t i = 0; i < m->funcs.len; i++) {
-    mv_function(out, m, &m->funcs.ptr[i], drops, &layouts, require_locs);
+  bool run_serial = m->funcs.len < 16;
+  if (!run_serial) {
+    MvPool *pool = MS_ARENA_NEW(&scratch, MvPool);
+    pool->m = m;
+    pool->drops = drops;
+    pool->require_locs = require_locs;
+    atomic_init(&pool->any_error, false);
+    (void)ms_parallel_for(m->funcs.len, 16, mv_worker, pool);
+    for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) {
+      if (pool->started[w]) {
+        mir_verify_errors_free(&pool->errs[w]);
+        mir_layouts_free(&pool->layouts[w]);
+      }
+    }
+    run_serial = atomic_load_explicit(&pool->any_error, memory_order_relaxed);
   }
-  mir_layouts_free(&layouts);
+  if (run_serial) {
+    MirLayouts layouts;
+    mir_layouts_init(&layouts, m);
+    for (uint32_t i = 0; i < m->funcs.len; i++) {
+      mv_function(out, m, &m->funcs.ptr[i], drops, &layouts, require_locs);
+    }
+    mir_layouts_free(&layouts);
+  }
   ms_arena_free(&scratch);
   return out->errors.len == 0;
 }

@@ -6,7 +6,7 @@ Builds link with the linker bundled in ms on every platform; no C compiler or SD
 Options:
   -o, --output <path>  Executable path (default: ./program; ./program.exe on Windows)
   --json              Emit one versioned build result and artifact inventory
-  --build-type <level>  Debug, Release, or MinSizeRel (case-insensitive)
+  --build-type <level>  Debug, Release, MinSizeRel, or ReleaseFast (case-insensitive)
   --link <file>         Link an object or static library that defines `extern fn` symbols (repeatable)
   --static              Linux: link a static musl executable instead of the system glibc
   --emit <form>        Print the lowered program as text instead of building: mir (the intermediate code) or ir (the LLVM IR of the back end)

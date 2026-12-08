@@ -10,9 +10,10 @@
 #include <stdatomic.h>
 
 #include "base/strbuild.h"
-#include "runtime/std/compress.h"
 #include "runtime/std/http_client.h"
 #include "runtime/std/http_sync.h"
+
+typedef struct MsGunzip MsGunzip;
 
 enum {
   MS_HTTP_DEFAULT_MAX_HEADER_BYTES = 1 << 20,

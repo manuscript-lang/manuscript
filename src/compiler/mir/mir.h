@@ -11,6 +11,8 @@
 #ifndef MS_COMPILER_MIR_MIR_H
 #define MS_COMPILER_MIR_MIR_H
 
+#include <stdatomic.h>
+
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/list.h"
@@ -58,13 +60,14 @@ typedef enum MirTyKind {
 typedef enum MirObjClass { MIR_OBJ_HANDLE = 0, MIR_OBJ_COLLECTION, MIR_OBJ_VALUE } MirObjClass;
 
 typedef struct MirTyData {
-  uint8_t kind;      /* a MirTyKind */
-  uint8_t obj_class; /* MK_OBJ: a MirObjClass */
-  bool ret_borrowed; /* MK_FN: the function returns a `&` view rather than an owned value */
-  uint32_t id;       /* MK_TYPE, MK_ALT, MK_IFACE */
-  MirTy elem;        /* MK_LIST, MK_OPT; the result of MK_FN */
-  MsName name;       /* MK_OBJ: the runtime's name */
-  const MirTy *args; /* MK_OBJ, MK_FN: in the module arena */
+  uint8_t kind;             /* a MirTyKind */
+  uint8_t obj_class;        /* MK_OBJ: a MirObjClass */
+  bool ret_borrowed;        /* MK_FN: the function returns a `&` view rather than an owned value */
+  _Atomic uint8_t drop_cache; /* 0 = unknown, 1 = no drop, 2 = needs drop */
+  uint32_t id;              /* MK_TYPE, MK_ALT, MK_IFACE */
+  MirTy elem;               /* MK_LIST, MK_OPT; the result of MK_FN */
+  MsName name;              /* MK_OBJ: the runtime's name */
+  const MirTy *args;        /* MK_OBJ, MK_FN: in the module arena */
   uint32_t nargs;
   uint64_t owned;
 } MirTyData;
@@ -362,6 +365,8 @@ typedef struct MirTypeDef {
   bool native;   /* an extern type the runtime reads and writes by address (`@repr=inline<N>`): words, no fields to name */
   bool decimal;  /* the standard `Decimal`: its shape is a number written and read as digits */
   bool c_struct; /* an `extern type` with fields: C lays it out and it crosses a C call by value (mir_c_abi.h) */
+  bool c_packed; /* `extern packed type`: fields are laid out at alignment 1 with no padding */
+  bool c_union;  /* `extern union`: backed by word-aligned storage; all C fields sit at offset 0 */
   uint32_t text_fn1; /* 1 + the function `fn(slot, out)` that writes the type's own `to_string` text, for its shape; 0 for none */
   uint32_t json_fn1; /* 1 + the function `fn(slot, writer) -> u8` that writes its own `to_json` document; 0 for none */
 } MirTypeDef;
@@ -442,6 +447,9 @@ typedef struct MirExtern {
   MirTy ret;
   bool noreturn, pure, fresh, leaf, reads;
   bool views; /* `@borrows`: a result of its first argument's type is a view of it and owns nothing */
+  bool variadic; /* a C variadic function: the first `nfixed` params are declared, the rest are this call's arguments */
+  uint32_t nfixed;
+  bool indirect; /* a call through a `CFn`: parameter 0 is the address called, the rest are the C function's */
   bool c_abi; /* a C function the program declares: a record of C values passes by value as a C struct (mir_c_abi.h) */
   uint8_t role; /* a MirRole */
   uint8_t twin; /* a MirTwin */
@@ -497,7 +505,7 @@ typedef struct MirModule {
   MirFuncList funcs;
   uint32_t entry; /* function id or MIR_NONE */
   uint32_t inline_base; /* instruction count up to which the optimiser inlines a callee; set by mir_optimize; 0 for the default */
-  uint32_t close; /* the `fn(move T) -> int` that kind-1 `scope.own` owners close with, or MIR_NONE */
+  bool drops_cached; /* true once type_defs and alts are populated, so mir_needs_drop may memoize declaration types */
   /* Declaration index by name id, MIR_NONE where the name declares nothing; the first declaration wins. */
   MirIdList by_func, by_type, by_extern;
 } MirModule;
@@ -562,6 +570,8 @@ void mir_add_desc_glue(MirModule *module, MirTy type, uint32_t eq, uint32_t hash
 
 /* Rebuilds the function name index after functions were removed or moved. */
 void mir_funcs_reindex(MirModule *module);
+/* Rebuilds the by-name index of functions, types and externs from their lists (after a module is decoded). */
+void mir_decls_reindex(MirModule *module);
 
 /* Lookups by name; MIR_NONE when absent. */
 uint32_t mir_func_by_name(const MirModule *module, MsName name);
@@ -598,5 +608,32 @@ MirBlockData mir_block_empty(void); /* no parameters or instructions, ends in `u
 static inline MirTy mir_value_ty(const MirFunc *func, MirValue value) {
   return func->values.ptr[value];
 }
+
+/* ---- immediate constructors ---- */
+
+static inline MirImm mir_imm_none(void) { return (MirImm){0}; }
+static inline MirImm mir_imm_int(int64_t value) { return (MirImm){.tag = MI_INT, .i = value}; }
+static inline MirImm mir_imm_cc(MirCc cc) { return (MirImm){.tag = MI_CC, .a = (uint32_t)cc}; }
+static inline MirImm mir_imm_ext(uint32_t external) { return (MirImm){.tag = MI_EXT, .a = external}; }
+static inline MirImm mir_imm_ty(MirTy ty) { return (MirImm){.tag = MI_TY, .a = ty}; }
+static inline MirImm mir_imm_type(uint32_t def) { return (MirImm){.tag = MI_TYPE, .a = def}; }
+static inline MirImm mir_imm_field(uint32_t def, uint32_t field_idx) {
+  return (MirImm){.tag = MI_FIELD, .a = def, .b = field_idx};
+}
+static inline MirImm mir_imm_case(uint32_t alt, uint32_t kase) {
+  return (MirImm){.tag = MI_CASE, .a = alt, .b = kase};
+}
+static inline MirImm mir_imm_altfield(uint32_t alt, uint32_t kase, uint32_t field_idx) {
+  return (MirImm){.tag = MI_ALTFIELD, .a = alt, .b = kase, .c = field_idx};
+}
+static inline MirImm mir_imm_altmask(uint32_t alt, uint32_t kase, uint32_t mask) {
+  return (MirImm){.tag = MI_ALTMASK, .a = alt, .b = kase, .c = mask};
+}
+static inline MirImm mir_imm_typemask(uint32_t def, uint32_t mask) {
+  return (MirImm){.tag = MI_TYPEMASK, .a = def, .b = mask};
+}
+static inline MirImm mir_imm_str(uint32_t id) { return (MirImm){.tag = MI_STR, .a = id}; }
+static inline MirImm mir_imm_func(uint32_t func) { return (MirImm){.tag = MI_FUNC, .a = func}; }
+static inline MirImm mir_imm_idx(uint32_t idx) { return (MirImm){.tag = MI_IDX, .a = idx}; }
 
 #endif

@@ -5,8 +5,6 @@
 
 #include "abi/layout.h"
 
-#define STRING_STATIC_WORD ((uint64_t)MS_STRING_TAG_STATIC << MS_STRING_TAG_SHIFT)
-
 /* Writes `%o<n>i` = whether the string is inline (kind bits 01). */
 static void string_is_inline(EmitCx *cx, uint32_t number, MirValue text) {
   ms_strbuild_printf(cx->out, "  %%o%uk = lshr i64 %%v%u.1, %d\n  %%o%ui = icmp eq i64 %%o%uk, %u\n", number, text,

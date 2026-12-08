@@ -21,6 +21,7 @@ typedef enum MirGlueKind {
   MG_CLOSURE_CLONE,
   MG_BLOCK_DROP,
   MG_BLOCK_CLONE,
+  MG_BLOCK_CLONE_DENY,
   MG_SLOT_DROP,
   MG_SLOT_COPY
 } MirGlueKind;

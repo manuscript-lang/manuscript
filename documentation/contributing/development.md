@@ -19,14 +19,12 @@ make verify
 - `make build` configures and builds the `ci` preset into `.artifacts/build/ci/src/cli/ms`; `cmake --preset release` builds the release `ms` that CI packages.
 - `make docs`, `make licenses`, and `ms fmt` write corrections and generated output explicitly.
 
-`make ms1` builds the self-hosted compiler with the C `ms` into `.artifacts/bootstrap/ms/bin/ms1`, beside the unpacked distribution archive, so it finds the runtime, LLVM, Cranelift and lld without environment variables; `make ms2` has ms1 rebuild itself, and `make bootstrap` adds the ms2 == ms3 fixed-point check. The distribution archive ships `bin/ms1` beside `bin/ms`. A copy of ms1 elsewhere finds its files from `MS_HOME` (an install prefix), from inside the repository, or from the first `ms` on `PATH`.
+The C `ms` is the compiler; `tools/ms1/` is an experimental self-hosted compiler and benchmark workload ([tools/ms1/README.md](../../tools/ms1/README.md)). ms1 has no root build targets: its scripts live in `tools/ms1/scripts/` and build it with the C `ms` by hand (see its README).
 
 `make repo-check` runs `tools/repo-check.ms` with the built `ms` (it also runs in pull request CI): `ms fmt --check` over the repository's `.ms` files, `ms check --only lint --syntax` for nested matches in `.ms` files and Markdown fences (`manuscript`, `ms`, `text`; a `// manuscript:allow-nested-match <reason>` line before a match allows a fixture), `ms check --only lint --deny-warnings` over repository `.ms` sources, the `.msversion` calendar version and VS Code extension pin, the `ci.yml` triggers, wiki index/link integrity, the standard-library rules in `tools/stdlib-rules.ms`, and the license inventory. Keep examples and remedies flat; see [flat match flow](../core-language/control-flow/pattern-matching.md#keep-match-flow-flat).
 
 - Allowance: a deliberate regression puts `// manuscript:allow-nested-match <reason>` before one inner match in a `tests/*.ms` fixture.
 - Each allowance covers one match; implementation and documentation cannot opt out.
-
-The program-map tests run actual CLI data through the page's pure JavaScript functions; they do not boot a browser or DOM. After `make build`, run `node --test tests/docs/diagram/*.test.cjs` for this check alone. It uses the CLI built in `.artifacts/build/ci`, or the executable at `MS_BIN`.
 
 For a focused edit, first run the test that exercises the changed behavior. Use the full gate before merging compiler or runtime changes:
 

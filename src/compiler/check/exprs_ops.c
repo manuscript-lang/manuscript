@@ -233,6 +233,11 @@ static int literal_tree(const Body *body, const MsExpr *expr) {
   return left == 0 || right == 0 ? 0 : (left > right ? left : right);
 }
 
+MsTy body_c_literal_type(Body *body, const MsExpr *expr) {
+  const int kind = literal_tree(body, expr);
+  return kind == 1 ? body_primitive(body, MS_BUILTIN_Int32) : (kind == 2 ? body_primitive(body, MS_BUILTIN_Float64) : MS_TY_NONE);
+}
+
 /* The sized type of `other` when an unsuffixed literal tree beside it should take that type. */
 static MsTy literal_hint(const Body *body, const MsExpr *expr, MsTy other) {
   const int kind = literal_tree(body, expr);
@@ -285,17 +290,14 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected) {
       if (op == MS_U_NEG && (builtin == MS_BUILTIN_UInt8 || builtin == MS_BUILTIN_UInt16 || builtin == MS_BUILTIN_UInt32 ||
                              builtin == MS_BUILTIN_UInt64) &&
           body_reports(body) && !body->quiet) {
-        MsStrBuild text = ms_strbuild_new();
-        ms_strbuild_append_text(&text, "unary - is not defined for ");
-        ms_ty_show(&text, body->program->names, &body->program->types, value);
-        ms_strbuild_append_text(&text, "; subtract from zero with a wider signed type, e.g. 0 - x.to_int()");
-        ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                         "unary - is not defined for %T; subtract from zero with a wider signed type, e.g. 0 - x.to_int()",
+                         value);
       }
     } else if (!is_invalid(body, value) && !ms_ty_is(types, value, MS_BUILTIN_Never) && body_reports(body) && !body->quiet) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, op == MS_U_NEG ? "unary - requires a numeric operand, found " : "unary + requires a numeric operand, found ");
-      ms_ty_show(&text, body->program->names, types, value);
-      ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "unary %s requires a numeric operand, found %T",
+                       op == MS_U_NEG ? "-" : "+", value);
     }
   }
   body_set_type(body, expr->id, ty);
@@ -382,15 +384,9 @@ static MsTy equality_type(Body *body, const MsExpr *expr, MsTy left, MsTy right)
   const MsTy common = right_optional && !left_optional ? right : left;
   if (common != MS_TY_NONE && !is_invalid(body, common) && body_reports(body) && !body->quiet &&
       !ms_check_property(body->program, common, MS_PROPERTY_EQUAL)) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "equality requires Equal operands; ");
-    ms_ty_show(&text, body->program->names, types, common);
-    ms_strbuild_append_text(&text, " has no equality, so give it 'fn ");
-    ms_ty_show(&text, body->program->names, types, common);
-    ms_strbuild_append_text(&text, ".equals(other: ");
-    ms_ty_show(&text, body->program->names, types, common);
-    ms_strbuild_append_text(&text, ") Bool' or compare fields");
-    ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                     "equality requires Equal operands; %T has no equality, so give it 'fn %T.equals(other: %T) Bool' or compare fields",
+                     common, common, common);
   }
   return body_primitive(body, MS_BUILTIN_Bool);
 }
@@ -404,25 +400,21 @@ static MsTy ordering_type(Body *body, const MsExpr *expr, MsTy operand) {
   if (operand != MS_TY_NONE && !is_invalid(body, operand) && comparable != MS_TY_NONE &&
       !ms_ty_is(&program->types, operand, MS_BUILTIN_Never) && !is_numeric(body, operand) &&
       !ms_check_implements(program, operand, comparable) && body_reports(body) && !body->quiet) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "ordering requires Comparable operands; ");
-    ms_ty_show(&text, program->names, &program->types, operand);
     const MsTyKind kind = ms_ty_kind(&program->types, operand);
     const bool own = (kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE) && ms_ty_builtin(&program->types, operand) == MS_BUILTIN_NONE;
     if (kind == MS_TY_VARIABLE) {
-      ms_strbuild_append_text(&text, " has no order; bound it where it is declared, as in `[");
-      ms_ty_show(&text, program->names, &program->types, operand);
-      ms_strbuild_append_text(&text, " Comparable]`");
+      ms_check_reportf(program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "ordering requires Comparable operands; %T has no order; bound it where it is declared, as in `[%T Comparable]`",
+                       operand, operand);
     } else if (own) {
-      ms_strbuild_append_text(&text, " has no order; compare a field that has one, or give it 'fn ");
-      ms_ty_show(&text, program->names, &program->types, operand);
-      ms_strbuild_append_text(&text, ".compare(other ");
-      ms_ty_show(&text, program->names, &program->types, operand);
-      ms_strbuild_append_text(&text, ") Int'");
+      ms_check_reportf(program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "ordering requires Comparable operands; %T has no order; compare a field that has one, or give it 'fn %T.compare(other %T) Int'",
+                       operand, operand, operand);
     } else {
-      ms_strbuild_append_text(&text, " has no order; compare values that have one, such as numbers or text");
+      ms_check_reportf(program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "ordering requires Comparable operands; %T has no order; compare values that have one, such as numbers or text",
+                       operand);
     }
-    ms_check_report(program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
   }
   return body_primitive(body, MS_BUILTIN_Bool);
 }
@@ -438,16 +430,8 @@ static MsTy nullable_or_type(Body *body, const MsExpr *expr, MsTy left, MsTy rig
     return payload; /* `x or panic(..)`, `x or fail()`: the right side never gives a value */
   }
   if (right != MS_TY_NONE && !is_invalid(body, right) && body_reports(body) && !body->quiet) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "`or` on ");
-    ms_ty_show(&text, body->program->names, &body->program->types, left);
-    ms_strbuild_append_text(&text, " needs ");
-    ms_ty_show(&text, body->program->names, &body->program->types, payload);
-    ms_strbuild_append_text(&text, " or ");
-    ms_ty_show(&text, body->program->names, &body->program->types, left);
-    ms_strbuild_append_text(&text, " on the right, found ");
-    ms_ty_show(&text, body->program->names, &body->program->types, right);
-    ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                     "`or` on %T needs %T or %T on the right, found %T", left, payload, left, right);
   }
   return payload;
 }
@@ -458,19 +442,16 @@ static MsTy arithmetic_type(Body *body, const MsExpr *expr, MsBinaryOp op, MsTy 
   if (left != right || !(is_numeric(body, left) || (text && op == MS_B_ADD) || span)) {
     if (!holds_invalid(&body->program->types, left, 6) && !holds_invalid(&body->program->types, right, 6) &&
         body_reports(body) && !body->quiet) {
-      ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE,
-                      ms_string_from_span(ms_span_of_text("arithmetic requires numeric operands")));
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "arithmetic requires numeric operands");
     }
     return left == right ? left : MS_TY_NONE;
   }
   const MsBuiltin builtin = ms_ty_builtin(&body->program->types, left);
   if (op == MS_B_REM && (ms_builtin_is_float(builtin) || builtin == MS_BUILTIN_Decimal) && body_reports(body) &&
       !body->quiet) {
-    MsStrBuild message = ms_strbuild_new();
-    ms_strbuild_append_text(&message, "remainder requires integer operands, found ");
-    ms_ty_show(&message, body->program->names, &body->program->types, left);
-    ms_strbuild_append_text(&message, "; convert to Int or use math functions");
-    ms_check_report(body->program, body->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&message));
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                     "remainder requires integer operands, found %T; convert to Int or use math functions", left);
   }
   return left;
 }

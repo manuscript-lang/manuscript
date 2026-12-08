@@ -1,7 +1,7 @@
 /* reactor.c: the scheduler's descriptor poller on libuv (see reactor.h).
  *
  * Owns one loop per scheduler thread. Each watched descriptor has a row: a uv_poll_t that exists only while the
- * descriptor is watched, or until ms_io_forget when it was watched with MS_IO_BIT_KEEP. A watch is one-shot and
+ * descriptor is watched. A watch is one-shot and
  * level-like: libuv reports readiness at the next pass, and the row stops itself once it has reported. Callbacks
  * only push MsIoReady entries (ring.h) naming the descriptor and its readiness bits; ms_io_wait pops them after the
  * pass.
@@ -32,7 +32,6 @@ struct MsIoRow {
   MsIoRow *next_free; /* links the free list, meaningful only while the row is on it */
   int fd;
   bool started; /* the handle is polling */
-  bool keep;    /* survives its event until ms_io_forget */
 };
 
 MS_LIST_DEFINE(RowTable, row_table, MsIoRow *)
@@ -314,7 +313,6 @@ static MsIoWatch watch_refused(MsIoReactor *reactor, int fd, uint32_t events) {
     reactor->rows.ptr[fd] = row;
   }
   row->writes = writes;
-  row->keep = (events & MS_IO_BIT_KEEP) != 0;
   ms_io_refused_add(reactor->refused, fd, writes);
   row->started = true;
   return MS_IO_WATCH_ARMED;
@@ -383,7 +381,6 @@ MsIoWatch ms_io_watch(int fd, uint32_t events) {
     }
     reactor->rows.ptr[fd] = row;
   }
-  row->keep = (events & MS_IO_BIT_KEEP) != 0;
   if (uv_poll_start(&row->handle, interest_of(events), on_poll) != 0) {
     row_discard(reactor, row);
     return MS_IO_WATCH_FAILED;
@@ -396,22 +393,6 @@ void ms_io_unwatch(int fd) {
   MsIoReactor *reactor = thread_reactor;
   if (reactor != NULL && reactor->edge != NULL) {
     ms_edge_disarm(reactor->edge, fd);
-  }
-  MsIoRow *row = reactor == NULL ? NULL : row_find(reactor, fd);
-  if (row == NULL) {
-    return;
-  }
-  if (row->keep) {
-    row_stop(reactor, row);
-  } else {
-    row_discard(reactor, row);
-  }
-}
-
-void ms_io_forget(int fd) {
-  MsIoReactor *reactor = thread_reactor;
-  if (reactor != NULL && reactor->edge != NULL) {
-    ms_edge_forget(reactor->edge, fd);
   }
   MsIoRow *row = reactor == NULL ? NULL : row_find(reactor, fd);
   if (row != NULL) {

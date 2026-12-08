@@ -20,7 +20,6 @@ void ms_run_free(MsRun *run); /* NULL is allowed */
 /* Ends what is finished after an exit or a closed pipe (loop thread). */
 void ms_run_progress(MsChild *child);
 
-/* ms-sig: msstd_process_command_run(program: *const StrVal, arguments: *const VecVal, input: *const VecVal, has_max: HasRaw, max: i64, has_timeout: HasRaw, timeout_ns: i64, has_cwd: HasRaw, cwd: *const StrVal, env_names: *const VecVal, env_values: *const VecVal, out: *mut CommandOut, err: ErrSlot) -> u8 @domain=process */
 uint8_t msstd_process_command_run(const MsString *program, const MsList *arguments, const MsList *input, uint8_t has_max,
                                   int64_t max, uint8_t has_timeout, int64_t timeout_ns, uint8_t has_cwd,
                                   const MsString *cwd, const MsList *env_names, const MsList *env_values,

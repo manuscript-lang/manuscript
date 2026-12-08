@@ -18,6 +18,10 @@
  * `aged`: it may be taken at the first look. */
 MS_NODISCARD bool ms_queue_push(uint32_t isolate, uint64_t id, void *work, bool aged, uint64_t *sequence)
     MS_NONNULL_ARGS(5);
+/* Single-isolate fast paths when no other thread can steal from `isolate`'s queue (ms_workers_limit() <= 1). */
+MS_NODISCARD bool ms_queue_push_local(uint32_t isolate, uint64_t id, void *work, uint64_t *sequence)
+    MS_NONNULL_ARGS(4);
+MS_NODISCARD bool ms_queue_remove_local(uint32_t isolate, uint64_t id, uint64_t sequence);
 /* Removes `id`, pushed with `sequence`, from `isolate`'s queue; true when it was there (it is the caller's to run),
  * false when a thief took it. Constant time: the sequence gives the entry's place. */
 MS_NODISCARD bool ms_queue_remove(uint32_t isolate, uint64_t id, uint64_t sequence);
@@ -32,9 +36,6 @@ MS_NODISCARD bool ms_queue_steal(uint32_t isolate, int64_t now_ns, int64_t beat_
                                  int64_t *oldest_out) MS_NONNULL_ARGS(4, 5);
 /* At least how many entries wait on `isolate`: one the owner removed is counted until the next look passes it. */
 size_t ms_queue_length(uint32_t isolate);
-/* A look at `now_ns`: dates the entries no look has seen and answers when the oldest was first seen (INT64_MAX when
- * none). */
-int64_t ms_queue_oldest(uint32_t isolate, int64_t now_ns);
 /* Frees the queue of `isolate` (its owner is gone); each entry still queued goes to `drop` (may be NULL). */
 void ms_queue_release(uint32_t isolate, void (*drop)(void *work));
 

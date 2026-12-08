@@ -23,10 +23,10 @@ test "stream compositions preserve line endings and EOF" {
 }
 
 test "streams enforce byte limits and preserve original errors" {
-	limited Bytes! := error(Error("I/O: limit exceeded", kind: "EOVERFLOW"))
+	limited Bytes! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(read_all(memory("abc"), 2), limited)?
 
-	closed Bytes! := error(Error("I/O: resource is closed", kind: "EBADF"))
+	closed Bytes! := error(Error("resource is closed", kind: "EBADF"))
 	expect_equal(read_all(closed_reader(), null), closed)?
 }
 

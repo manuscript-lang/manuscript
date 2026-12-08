@@ -21,7 +21,7 @@ licenses-check: repo-check
 # Each of these runs tools/<name>.ms with the built ms; the tool's header comment says what it checks.
 TOOLS := doctor view-matrix scaling-check leak-check cancel-sweep perf-counts resource-matrix close-matrix copy-check memcpy-check removed-check stress-sched
 
-.PHONY: build ms1 ms2 bootstrap conform conform-release verify verify-full repo-check licenses licenses-check docs docs-check docs-coverage book book-check dist dist-check bench-check perf perf-list perf-check stdlib-bench poison-check ownership-fuzz bench-gate count-check vscode-package vscode-install $(TOOLS)
+.PHONY: build conform conform-release verify verify-full repo-check licenses licenses-check docs docs-check docs-coverage book book-check dist dist-check bench-check perf perf-list perf-check stdlib-bench poison-check ownership-fuzz bench-gate count-check vscode-package vscode-install $(TOOLS)
 
 # Configures and builds the `ci` preset (src/README.md); `ms` lands in $(MS).
 build:
@@ -29,15 +29,6 @@ build:
 	cmake --build --preset ci
 	@cmake --build --preset ci --target llvm-lib >/dev/null || echo "warning: the shared LLVM library was not fetched; ms cannot compile until it is (make llvm-lib retries)"
 	@cmake --build --preset ci --target cranelift-lib >/dev/null || echo "warning: the shared Cranelift library was not fetched; Debug builds fail until it is (make cranelift-lib retries)"
-
-# The self-hosted compiler: ms1 is built by the C ms, ms2 by ms1. Both land in .artifacts/bootstrap/ms/bin beside the unpacked
-# distribution archive and run as they are (tools/ms1.ms); `bootstrap` adds the ms2 == ms3 fixed-point check (tools/bootstrap.ms).
-ms1 ms2: build
-	cmake --build --preset ci --target dist
-	$(MS) run tools/ms1.ms -- $@
-
-bootstrap: build
-	cmake --build --preset ci --target bootstrap
 
 # The conformance corpus replayed with the ms just built (tools/conform-run.ms).
 conform: build

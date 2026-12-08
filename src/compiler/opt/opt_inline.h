@@ -19,8 +19,9 @@
 #define OPT_INLINE_SPECIALIZE_MAX_SIZE 400u
 #define OPT_INLINE_SPECIALIZE_BUDGET 16384u
 
-/* A directed graph over `n` nodes in compressed rows. A node flagged `indirect` also has an edge
- * to every one of `itargets`, after its own. */
+/* A directed graph over `n` nodes in compressed rows. When `indirect` is non-NULL and `nit > 0`,
+ * a virtual hub node `n` connects every node flagged `indirect` to every node in `itargets` in
+ * O(N + nit) edges rather than O(N * nit). */
 typedef struct OptInlineGraph {
   uint32_t n;
   uint32_t *off; /* n + 1 row starts into `to` */
@@ -36,6 +37,9 @@ uint32_t opt_inline_edge(const OptInlineGraph *g, uint32_t v, uint32_t k);
 OptInlineGraph opt_inline_direct_graph(MsArena *arena, const MirModule *m);
 /* Per node: whether it lies on a cycle. */
 bool *opt_inline_cyclic(MsArena *arena, const OptInlineGraph *g);
+/* Inlines only direct calls to `MINL_ALWAYS` functions and drops dead functions; used by passes
+ * that synthesize `inline(always)` fast-path helpers after the main inliner has already run. */
+bool opt_inline_always(MirModule *m);
 
 /* Whether inlining `callee` into `caller` would mix explicit-cancel states unsoundly. */
 /* Replaces the call at instruction `ii` of block `bi` with a copy of `callee`; returns the

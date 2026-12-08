@@ -44,19 +44,47 @@ bool ms_header_valid_value(MsSpan value) {
   return ms_utf8_is_valid(value.ptr, value.len);
 }
 
+/* RFC 9110 tchar canonicalization tables: valid tchars map to their upper/lower form, non-tchars map to 0. */
+static const uint8_t CANON_UPPER[256] = {
+    ['!'] = '!', ['#'] = '#', ['$'] = '$', ['%'] = '%', ['&'] = '&', ['\''] = '\'', ['*'] = '*', ['+'] = '+',
+    ['-'] = '-', ['.'] = '.', ['0'] = '0', ['1'] = '1', ['2'] = '2', ['3'] = '3', ['4'] = '4', ['5'] = '5',
+    ['6'] = '6', ['7'] = '7', ['8'] = '8', ['9'] = '9', ['A'] = 'A', ['B'] = 'B', ['C'] = 'C', ['D'] = 'D',
+    ['E'] = 'E', ['F'] = 'F', ['G'] = 'G', ['H'] = 'H', ['I'] = 'I', ['J'] = 'J', ['K'] = 'K', ['L'] = 'L',
+    ['M'] = 'M', ['N'] = 'N', ['O'] = 'O', ['P'] = 'P', ['Q'] = 'Q', ['R'] = 'R', ['S'] = 'S', ['T'] = 'T',
+    ['U'] = 'U', ['V'] = 'V', ['W'] = 'W', ['X'] = 'X', ['Y'] = 'Y', ['Z'] = 'Z', ['^'] = '^', ['_'] = '_',
+    ['`'] = '`', ['a'] = 'A', ['b'] = 'B', ['c'] = 'C', ['d'] = 'D', ['e'] = 'E', ['f'] = 'F', ['g'] = 'G',
+    ['h'] = 'H', ['i'] = 'I', ['j'] = 'J', ['k'] = 'K', ['l'] = 'L', ['m'] = 'M', ['n'] = 'N', ['o'] = 'O',
+    ['p'] = 'P', ['q'] = 'Q', ['r'] = 'R', ['s'] = 'S', ['t'] = 'T', ['u'] = 'U', ['v'] = 'V', ['w'] = 'W',
+    ['x'] = 'X', ['y'] = 'Y', ['z'] = 'Z', ['|'] = '|', ['~'] = '~',
+};
+
+static const uint8_t CANON_LOWER[256] = {
+    ['!'] = '!', ['#'] = '#', ['$'] = '$', ['%'] = '%', ['&'] = '&', ['\''] = '\'', ['*'] = '*', ['+'] = '+',
+    ['-'] = '-', ['.'] = '.', ['0'] = '0', ['1'] = '1', ['2'] = '2', ['3'] = '3', ['4'] = '4', ['5'] = '5',
+    ['6'] = '6', ['7'] = '7', ['8'] = '8', ['9'] = '9', ['A'] = 'a', ['B'] = 'b', ['C'] = 'c', ['D'] = 'd',
+    ['E'] = 'e', ['F'] = 'f', ['G'] = 'g', ['H'] = 'h', ['I'] = 'i', ['J'] = 'j', ['K'] = 'k', ['L'] = 'l',
+    ['M'] = 'm', ['N'] = 'n', ['O'] = 'o', ['P'] = 'p', ['Q'] = 'q', ['R'] = 'r', ['S'] = 's', ['T'] = 't',
+    ['U'] = 'u', ['V'] = 'v', ['W'] = 'w', ['X'] = 'x', ['Y'] = 'y', ['Z'] = 'z', ['^'] = '^', ['_'] = '_',
+    ['`'] = '`', ['a'] = 'a', ['b'] = 'b', ['c'] = 'c', ['d'] = 'd', ['e'] = 'e', ['f'] = 'f', ['g'] = 'g',
+    ['h'] = 'h', ['i'] = 'i', ['j'] = 'j', ['k'] = 'k', ['l'] = 'l', ['m'] = 'm', ['n'] = 'n', ['o'] = 'o',
+    ['p'] = 'p', ['q'] = 'q', ['r'] = 'r', ['s'] = 's', ['t'] = 't', ['u'] = 'u', ['v'] = 'v', ['w'] = 'w',
+    ['x'] = 'x', ['y'] = 'y', ['z'] = 'z', ['|'] = '|', ['~'] = '~',
+};
+
 /* Writes the canonical spelling of `name` (the same length) to `out`. */
-static void canonical_into(MsSpan name, uint8_t *out) {
-  bool upper = true;
-  bool token = true;
-  for (size_t i = 0; i < name.len; i++) {
-    const uint8_t b = name.ptr[i];
-    const uint8_t lower = b | 0x20;
-    token = token && ms_header_token_byte(b);
-    out[i] = lower >= 'a' && lower <= 'z' ? (upper ? lower ^ 0x20 : lower) : b;
-    upper = b == '-';
-  }
-  if (!token) { /* a name that is not a token keeps its spelling */
-    __builtin_memcpy(out, name.ptr, name.len);
+static void canonical_into(MsSpan name, uint8_t *restrict out) {
+  const uint8_t *restrict src = name.ptr;
+  const size_t len = name.len;
+  const uint8_t *tbl = CANON_UPPER;
+  for (size_t i = 0; i < len; i++) {
+    const uint8_t b = src[i];
+    const uint8_t c = tbl[b];
+    if (__builtin_expect(c == 0, 0)) {
+      __builtin_memcpy(out, src, len); /* a name that is not a token keeps its spelling */
+      return;
+    }
+    out[i] = c;
+    tbl = b == '-' ? CANON_UPPER : CANON_LOWER;
   }
 }
 
@@ -282,36 +310,103 @@ MsSpan ms_headers_group_value(const MsHeaders *headers, size_t group, size_t ind
   return text_of(headers, *value_at(headers, group_at(headers, group)->first + index));
 }
 
+static inline int span_compare_fast(MsSpan a, MsSpan b) {
+  const size_t n = a.len < b.len ? a.len : b.len;
+  if (n > 0) {
+    if (a.ptr[0] != b.ptr[0]) {
+      return (int)a.ptr[0] - (int)b.ptr[0];
+    }
+    if (n > 1) {
+      const int cmp = __builtin_memcmp(a.ptr + 1, b.ptr + 1, n - 1);
+      if (cmp != 0) {
+        return cmp;
+      }
+    }
+  }
+  return a.len == b.len ? 0 : a.len < b.len ? -1 : 1;
+}
+
 MsHeaders *ms_headers_from_received(const MsHeaderField *fields, size_t count) {
   MsHeaders *headers = ms_headers_new();
+  if (count == 0) {
+    return headers;
+  }
   size_t bytes = 0;
   for (size_t i = 0; i < count; i++) {
     bytes += fields[i].name.len + fields[i].value.len;
   }
-  ms_list_reserve(&headers->text, 1, bytes);
+  if (bytes > 0) {
+    ms_list_reserve(&headers->text, 1, bytes);
+  }
   ms_list_reserve(&headers->groups, sizeof(Group), count);
   ms_list_reserve(&headers->values, sizeof(Slice), count);
+  uint8_t *const text_ptr = headers->text.ptr;
+  Group *const groups = (Group *)(void *)headers->groups.ptr;
+  Slice *const values = (Slice *)(void *)headers->values.ptr;
+  size_t text_len = 0;
+  size_t group_count = 0;
+  size_t value_count = 0;
   for (size_t i = 0; i < count; i++) {
-    const Slice name = {.at = headers->text.len, .len = fields[i].name.len};
-    canonical_into(fields[i].name, ms_list_extend(&headers->text, 1, name.len));
-    const MsSpan spelled = text_of(headers, name);
+    const MsSpan raw_name = fields[i].name;
+    const MsSpan raw_value = fields[i].value;
+    const Slice name = {.at = text_len, .len = raw_name.len};
+    if (raw_name.len > 0) {
+      canonical_into(raw_name, text_ptr + text_len);
+    }
+    const MsSpan spelled = ms_span_of(name.len > 0 ? text_ptr + name.at : NULL, name.len);
     size_t low = 0; /* groups stay sorted, and a canonical spelling is the same bytes for every case */
-    size_t high = headers->groups.len;
+    size_t high = group_count;
     int order = 1;
-    while (low < high && order != 0) {
+    while (low < high) {
       const size_t mid = low + (high - low) / 2;
-      order = ms_span_compare(spelled, ms_headers_group_name(headers, mid));
-      low = order > 0 ? mid + 1 : low;
-      high = order < 0 ? mid : high;
-      if (order == 0) {
-        headers->text.len = name.at; /* the group already holds this spelling */
-        push_value(headers, group_at(headers, mid), store(headers, fields[i].value));
+      const Group *g = &groups[mid];
+      order = span_compare_fast(spelled, ms_span_of(g->name.len > 0 ? text_ptr + g->name.at : NULL, g->name.len));
+      if (order > 0) {
+        low = mid + 1;
+      } else if (order < 0) {
+        high = mid;
+      } else {
+        /* the group already holds this spelling: store only the value and insert into the group's run */
+        const Slice val = {.at = text_len, .len = raw_value.len};
+        if (raw_value.len > 0) {
+          __builtin_memcpy(text_ptr + text_len, raw_value.ptr, raw_value.len);
+          text_len += raw_value.len;
+        }
+        Group *hit = &groups[mid];
+        const size_t at = hit->first + hit->count;
+        if (at < value_count) {
+          __builtin_memmove(values + at + 1, values + at, (value_count - at) * sizeof(Slice));
+          for (size_t j = 0; j < group_count; j++) {
+            if (j != mid && groups[j].first >= at) {
+              groups[j].first++;
+            }
+          }
+        }
+        values[at] = val;
+        value_count++;
+        hit->count++;
+        break;
       }
     }
     if (order != 0) {
-      insert_group(headers, low, name, store(headers, fields[i].value));
+      text_len += name.len;
+      const Slice val = {.at = text_len, .len = raw_value.len};
+      if (raw_value.len > 0) {
+        __builtin_memcpy(text_ptr + text_len, raw_value.ptr, raw_value.len);
+        text_len += raw_value.len;
+      }
+      values[value_count] = val;
+      if (low < group_count) {
+        __builtin_memmove(groups + low + 1, groups + low, (group_count - low) * sizeof(Group));
+      }
+      groups[low] = (Group){.name = name, .first = value_count, .count = 1};
+      value_count++;
+      group_count++;
     }
   }
+  headers->text.len = text_len;
+  headers->groups.len = group_count;
+  headers->values.len = value_count;
   return headers;
 }
 

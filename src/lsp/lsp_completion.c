@@ -18,7 +18,7 @@
 #include "compiler/project/manifest.h"
 #include "compiler/project/project.h"
 #include "compiler/syntax/parse.h"
-#include "tooling/facts.h"
+#include "tooling/inspect.h"
 #include "compiler/check/scope_walk.h"
 #include "tooling/doc_comment.h"
 

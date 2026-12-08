@@ -82,8 +82,8 @@ fn via_for_outer(xs List[String]) Void {
 	}
 	print(held.text)
 }
-// expect-error: MS3000 21:9 this stores a value that looks at `inner` (bound at 20:9) in a place that is used after `inner` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need
-// expect-error: MS3000 34:9 this stores a value that looks at `inner` (bound at 32:9) in a place that is used after `inner` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need
-// expect-error: MS3000 48:9 this stores a value that looks at `inner` (bound at 47:9) in a place that is used after `inner` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need
-// expect-error: MS3000 59:9 this stores a value that looks at `inner` (bound at 58:9) in a place that is used after `inner` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need
-// expect-error: MS3000 72:9 this stores a value that looks at `item` (bound at 71:5) in a place that is used after `item` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need
+// expect-error: MS3000 21:9 this stores a value that looks at `inner` (bound at 20:9) in a place that is used after `inner` ends; declare the owner before the place that holds the view, or end the holder's use before the owner ends
+// expect-error: MS3000 34:9 this stores a value that looks at `inner` (bound at 32:9) in a place that is used after `inner` ends; declare the owner before the place that holds the view, or end the holder's use before the owner ends
+// expect-error: MS3000 48:9 this stores a value that looks at `inner` (bound at 47:9) in a place that is used after `inner` ends; declare the owner before the place that holds the view, or end the holder's use before the owner ends
+// expect-error: MS3000 59:9 this stores a value that looks at `inner` (bound at 58:9) in a place that is used after `inner` ends; declare the owner before the place that holds the view, or end the holder's use before the owner ends
+// expect-error: MS3000 72:9 this stores a value that looks at `item` (bound at 71:5) in a place that is used after `item` ends; declare the owner before the place that holds the view, or end the holder's use before the owner ends

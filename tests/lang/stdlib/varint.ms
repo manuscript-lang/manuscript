@@ -113,7 +113,7 @@ test "signed varints round trip common values and extrema" {
 		expect_equal(decoded.next_offset, data.length())?
 	}
 
-	for value in - 512..513 {
+	for value in -512..513 {
 		expect_equal((signed(value).varint(0)?).value, value)?
 	}
 }
@@ -163,7 +163,7 @@ test "each proper prefix of a minimal multibyte varint is incomplete" {
 			expect_varint_error(
 				data.slice(0, end)?,
 				0,
-				Error("binary: incomplete varint", kind: "EBADMSG"),
+				Error("incomplete varint", kind: "EBADMSG"),
 			)?
 		}
 
@@ -172,7 +172,7 @@ test "each proper prefix of a minimal multibyte varint is incomplete" {
 			expect_varint_error(
 				prefixed.slice(0, end)?,
 				1,
-				Error("binary: incomplete varint", kind: "EBADMSG"),
+				Error("incomplete varint", kind: "EBADMSG"),
 			)?
 		}
 	}
@@ -181,22 +181,14 @@ test "each proper prefix of a minimal multibyte varint is incomplete" {
 test "varint offset errors are distinct from missing input" {
 	data := Bytes([0, 1])
 	for at in [-9223372036854775808, -1, 3, 9223372036854775807] {
-		expect_varint_error(
-			data,
-			at,
-			Error("binary: invalid varint offset", kind: "ERANGE"),
-		)?
+		expect_varint_error(data, at, Error("invalid varint offset", kind: "ERANGE"))?
 	}
 	expect_varint_error(
 		data,
 		data.length(),
-		Error("binary: incomplete varint", kind: "EBADMSG"),
+		Error("incomplete varint", kind: "EBADMSG"),
 	)?
-	expect_varint_error(
-		Bytes([]),
-		0,
-		Error("binary: incomplete varint", kind: "EBADMSG"),
-	)?
+	expect_varint_error(Bytes([]), 0, Error("incomplete varint", kind: "EBADMSG"))?
 }
 
 test "the tenth byte can only be zero or one" {
@@ -204,15 +196,11 @@ test "the tenth byte can only be zero or one" {
 
 	for byte in 2..256 {
 		data := prefix.concat(Bytes([(byte.to_uint8() or 0)]))
-		expect_varint_error(
-			data,
-			0,
-			Error("binary: varint overflows 64 bits", kind: "ERANGE"),
-		)?
+		expect_varint_error(data, 0, Error("varint overflows 64 bits", kind: "ERANGE"))?
 		expect_varint_error(
 			data.concat(Bytes([0])),
 			0,
-			Error("binary: varint overflows 64 bits", kind: "ERANGE"),
+			Error("varint overflows 64 bits", kind: "ERANGE"),
 		)?
 	}
 
@@ -229,25 +217,17 @@ test "continuation-only data stops at the representation bound" {
 
 	for length in 0..10 {
 		prefix := out.drain()
-		expect_varint_error(
-			prefix,
-			0,
-			Error("binary: incomplete varint", kind: "EBADMSG"),
-		)?
+		expect_varint_error(prefix, 0, Error("incomplete varint", kind: "EBADMSG"))?
 		out.append_bytes(prefix)
 		out.append(128)
 	}
 
 	ten := out.build()
-	expect_varint_error(
-		ten,
-		0,
-		Error("binary: varint overflows 64 bits", kind: "ERANGE"),
-	)?
+	expect_varint_error(ten, 0, Error("varint overflows 64 bits", kind: "ERANGE"))?
 	expect_varint_error(
 		ten.concat(Bytes([0])),
 		0,
-		Error("binary: varint overflows 64 bits", kind: "ERANGE"),
+		Error("varint overflows 64 bits", kind: "ERANGE"),
 	)?
 }
 
@@ -286,7 +266,7 @@ test "unsigned fixed-width codecs cover the entire UInt64 range" {
 		nested := outer.slice(8, 16)?
 		expect_equal(nested.uint64_be(0)?, value)?
 
-		nested_range UInt64! := error(Error("binary: out of range", kind: "ERANGE"))
+		nested_range UInt64! := error(Error("out of range", kind: "ERANGE"))
 		expect_equal(nested.uint64_be(1), nested_range)?
 	}
 
@@ -304,7 +284,7 @@ test "unsigned fixed-width codecs cover the entire UInt64 range" {
 }
 
 test "unsigned fixed-width reads reject missing bytes and extreme offsets" {
-	expected UInt64! := error(Error("binary: out of range", kind: "ERANGE"))
+	expected UInt64! := error(Error("out of range", kind: "ERANGE"))
 	data := Bytes([0, 0, 0, 0, 0, 0, 0, 0])
 
 	for at in [-9223372036854775808, -1, 1, 8, 9223372036854775807] {
@@ -321,16 +301,16 @@ test "unsigned fixed-width reads reject missing bytes and extreme offsets" {
 
 test "varint diagnostics describe the error without echoing input" {
 	expect_equal(
-		Error("binary: invalid varint offset", kind: "ERANGE").message,
-		"binary: invalid varint offset",
+		Error("invalid varint offset", kind: "ERANGE").message,
+		"invalid varint offset",
 	)?
 	expect_equal(
-		Error("binary: incomplete varint", kind: "EBADMSG").message,
-		"binary: incomplete varint",
+		Error("incomplete varint", kind: "EBADMSG").message,
+		"incomplete varint",
 	)?
 	expect_equal(
-		Error("binary: varint overflows 64 bits", kind: "ERANGE").message,
-		"binary: varint overflows 64 bits",
+		Error("varint overflows 64 bits", kind: "ERANGE").message,
+		"varint overflows 64 bits",
 	)?
 }
 // expect-exit: 0

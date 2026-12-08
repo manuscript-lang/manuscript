@@ -1,3 +1,4 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.clock.sleep
 
@@ -9,28 +10,28 @@ import (
 	ReadStream from "@std/io/io.ms",
 
 	msrt_promise_sleep from "@std/internal/promises.ms",
-	msstd_time_clock_now,
-	msstd_time_duration_abs,
-	msstd_time_duration_add,
-	msstd_time_duration_divide,
-	msstd_time_duration_multiply,
-	msstd_time_duration_negate,
-	msstd_time_duration_subtract,
-	msstd_time_duration_to_hours,
-	msstd_time_duration_to_microseconds,
-	msstd_time_duration_to_milliseconds,
-	msstd_time_duration_to_minutes,
-	msstd_time_duration_to_seconds,
-	msstd_time_from_local,
-	msstd_time_instant_compare,
-	msstd_time_instant_difference,
-	msstd_time_instant_shift,
-	msstd_time_local_from_calendar,
-	msstd_time_parse_timestamp,
-	msstd_time_timestamp_calendar,
-	msstd_time_timestamp_format,
-	msstd_time_timestamp_to_string,
-	msstd_time_wall_clock_now from "@std/internal/time.ms",
+	time_clock_now,
+	time_duration_abs,
+	time_duration_add,
+	time_duration_divide,
+	time_duration_multiply,
+	time_duration_negate,
+	time_duration_subtract,
+	time_duration_to_hours,
+	time_duration_to_microseconds,
+	time_duration_to_milliseconds,
+	time_duration_to_minutes,
+	time_duration_to_seconds,
+	time_from_local,
+	time_instant_compare,
+	time_instant_difference,
+	time_instant_shift,
+	time_local_from_calendar,
+	time_parse_timestamp,
+	time_timestamp_calendar,
+	time_timestamp_format,
+	time_timestamp_to_string,
+	time_wall_clock_now from "@std/internal/time.ms",
 	load, local_name from "@std/internal/zone.ms",
 )
 
@@ -48,33 +49,33 @@ fn Duration.to_json() JsonValue {
 
 // Adds signed nanoseconds; a result outside Duration's representable range faults.
 fn Duration.add(other Duration) Duration {
-	return Duration(nanos: msstd_time_duration_add(self.nanos, other.nanos))
+	return Duration(nanos: time_duration_add(self.nanos, other.nanos))
 }
 
 // Subtracts signed nanoseconds; a result outside Duration's representable range
 // faults.
 fn Duration.subtract(other Duration) Duration {
-	return Duration(nanos: msstd_time_duration_subtract(self.nanos, other.nanos))
+	return Duration(nanos: time_duration_subtract(self.nanos, other.nanos))
 }
 
 // Multiplies by an integer factor; overflow faults.
 fn Duration.multiply(factor Int) Duration {
-	return Duration(nanos: msstd_time_duration_multiply(self.nanos, factor))
+	return Duration(nanos: time_duration_multiply(self.nanos, factor))
 }
 
 // Divides by a nonzero integer, truncating toward zero; zero faults.
 fn Duration.divide(divisor Int) Duration {
-	return Duration(nanos: msstd_time_duration_divide(self.nanos, divisor))
+	return Duration(nanos: time_duration_divide(self.nanos, divisor))
 }
 
 // Negates this duration; the minimum Duration faults.
 fn Duration.negate() Duration {
-	return Duration(nanos: msstd_time_duration_negate(self.nanos))
+	return Duration(nanos: time_duration_negate(self.nanos))
 }
 
 // Returns the absolute value; the minimum Duration faults.
 fn Duration.abs() Duration {
-	return Duration(nanos: msstd_time_duration_abs(self.nanos))
+	return Duration(nanos: time_duration_abs(self.nanos))
 }
 
 // Returns -1 when this duration is shorter than `other`, 0 when equal and 1 when
@@ -121,12 +122,12 @@ fn Duration.to_nanoseconds() Int {
 
 // Converts this duration to an integer number of microseconds.
 fn Duration.to_microseconds() Int {
-	return msstd_time_duration_to_microseconds(self.nanos)
+	return time_duration_to_microseconds(self.nanos)
 }
 
 // Converts this duration to an integer number of milliseconds.
 fn Duration.to_milliseconds() Int {
-	return msstd_time_duration_to_milliseconds(self.nanos)
+	return time_duration_to_milliseconds(self.nanos)
 }
 
 // Returns human text such as `1m30.5s`, `250ms`, `1.5µs`, `-2h0m0s`, or `0s`; string
@@ -158,17 +159,17 @@ fn Duration.to_string() String {
 
 // Converts this duration to floating-point seconds.
 fn Duration.to_seconds() Float {
-	return msstd_time_duration_to_seconds(self.nanos)
+	return time_duration_to_seconds(self.nanos)
 }
 
 // Converts this duration to floating-point minutes.
 fn Duration.to_minutes() Float {
-	return msstd_time_duration_to_minutes(self.nanos)
+	return time_duration_to_minutes(self.nanos)
 }
 
 // Converts this duration to floating-point hours.
 fn Duration.to_hours() Float {
-	return msstd_time_duration_to_hours(self.nanos)
+	return time_duration_to_hours(self.nanos)
 }
 
 // An instant on a monotonic clock; it is not a calendar timestamp.
@@ -181,19 +182,19 @@ export type Instant {
 
 // Shifts this monotonic instant by a duration.
 fn Instant.shift(duration Duration) Instant {
-	return msstd_time_instant_shift(self, duration.nanos)
+	return time_instant_shift(self, duration.nanos)
 }
 
 // Returns this instant minus `other`: the time elapsed since `other`, negative when
 // `other` is later.
 fn Instant.difference(other Instant) Duration {
-	return Duration(nanos: msstd_time_instant_difference(self, other))
+	return Duration(nanos: time_instant_difference(self, other))
 }
 
 // Returns -1 when this instant is earlier than `other`, 0 when equal and 1 when
 // later. Instants from different clock domains fault.
 fn Instant.compare(other Instant) Int {
-	return msstd_time_instant_compare(self, other)
+	return time_instant_compare(self, other)
 }
 
 // Returns the lesser of this value and `other`, or this value when they compare
@@ -225,7 +226,7 @@ fn hold Instant.clamp(hold low, high Instant) &Instant {
 }
 
 fn out_of_range() Error {
-	return Error("time: value out of range", kind: "ERANGE")
+	return Error("value out of range", kind: "ERANGE")
 }
 
 // Whole seconds and a nanosecond remainder of a nanosecond count, which may lie
@@ -280,7 +281,7 @@ export type Timestamp {
 
 // Formats this timestamp in RFC 3339 form.
 fn Timestamp.to_string() String {
-	return msstd_time_timestamp_to_string(self)
+	return time_timestamp_to_string(self)
 }
 
 // Writes the RFC 3339 text as a JSON string.
@@ -430,7 +431,7 @@ fn hold Timestamp.clamp(hold low, high Timestamp) &Timestamp {
 fn Timestamp.calendar(zone String) Date! {
 	resolved := load(zone)?
 	at := resolved.at(self.seconds)
-	return ok(msstd_time_timestamp_calendar(self, at.offset, at.abbreviation))
+	return ok(time_timestamp_calendar(self, at.offset, at.abbreviation))
 }
 
 /*
@@ -443,7 +444,7 @@ An unknown zone returns `EINVAL`.
 fn Timestamp.format(pattern, zone String) String! {
 	resolved := load(zone)?
 	at := resolved.at(self.seconds)
-	return ok(msstd_time_timestamp_format(self, pattern, at.offset, at.abbreviation))
+	return ok(time_timestamp_format(self, pattern, at.offset, at.abbreviation))
 }
 
 // Date and time fields of a timestamp in one time zone.
@@ -531,12 +532,12 @@ fn CalendarDate.days_between(other CalendarDate) Int {
 // `ERANGE` if the result falls outside `0001-01-01` through `9999-12-31`.
 fn CalendarDate.add_days(days Int) CalendarDate! {
 	if days < -3652059 or days > 3652059 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	target := days_from_civil(self.year, self.month, self.day) + days
 	if target < -719162 or target > 2932896 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	return ok(civil_from_days(target))
@@ -547,12 +548,12 @@ fn CalendarDate.add_days(days Int) CalendarDate! {
 // Returns `ERANGE` if the result falls outside years 1 through 9999.
 fn CalendarDate.add_months(months Int) CalendarDate! {
 	if months < -120000 or months > 120000 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	total := (self.year - 1) * 12 + (self.month - 1) + months
 	if total < 0 or total > 119987 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	year := total / 12 + 1
@@ -566,12 +567,12 @@ fn CalendarDate.add_months(months Int) CalendarDate! {
 // years 1 through 9999.
 fn CalendarDate.add_years(years Int) CalendarDate! {
 	if years < -10000 or years > 10000 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	year := self.year + years
 	if year < 1 or year > 9999 {
-		return error(Error("time: date out of range", kind: "ERANGE"))
+		return error(Error("date out of range", kind: "ERANGE"))
 	}
 
 	day := self.day.min(days_in_month(year, self.month))
@@ -601,10 +602,10 @@ fn CalendarDate.to_timestamp(zone String = "UTC") Timestamp! {
 // Invalid dates (such as February 29 in a non-leap year) return `EINVAL`.
 export fn calendar_date(year, month, day Int) CalendarDate! {
 	if year < 1 or year > 9999 or month < 1 or month > 12 {
-		return error(Error("time: invalid calendar date", kind: "EINVAL"))
+		return error(Error("invalid calendar date", kind: "EINVAL"))
 	}
 	if day < 1 or day > days_in_month(year, month) {
-		return error(Error("time: invalid calendar date", kind: "EINVAL"))
+		return error(Error("invalid calendar date", kind: "EINVAL"))
 	}
 
 	return ok(CalendarDate(year: year, month: month, day: day))
@@ -615,17 +616,17 @@ export fn calendar_date(year, month, day Int) CalendarDate! {
 export fn parse_date(text String) CalendarDate! {
 	raw := text.view_bytes()
 	if raw.length() != 10 or raw.get(4) != 45 or raw.get(7) != 45 {
-		return error(Error("time: invalid date", kind: "EBADMSG"))
+		return error(Error("invalid date", kind: "EBADMSG"))
 	}
 
 	y := parse_ascii_digits(raw, 0, 4)
 	m := parse_ascii_digits(raw, 5, 2)
 	d := parse_ascii_digits(raw, 8, 2)
 	if y == null or m == null or d == null {
-		return error(Error("time: invalid date", kind: "EBADMSG"))
+		return error(Error("invalid date", kind: "EBADMSG"))
 	}
 	if y < 1 or m < 1 or m > 12 or d < 1 or d > days_in_month(y, m) {
-		return error(Error("time: invalid date", kind: "EBADMSG"))
+		return error(Error("invalid date", kind: "EBADMSG"))
 	}
 
 	return ok(CalendarDate(year: y, month: m, day: d))
@@ -759,14 +760,14 @@ A well-formed span outside -9223372036854775808 through 9223372036854775807 nano
 export fn parse_duration(text String) Duration! {
 	data := text.view_bytes()
 	size := data.length()
-	if size == 0 { return error(Error("time: invalid data", kind: "EBADMSG")) }
+	if size == 0 { return error(Error("invalid data", kind: "EBADMSG")) }
 
 	var pos = 0
 	negative := data.get(0).to_int() == 45
 	if negative or data.get(
 		0
 	).to_int() == 43 { pos += 1 }
-	if pos == size { return error(Error("time: invalid data", kind: "EBADMSG")) }
+	if pos == size { return error(Error("invalid data", kind: "EBADMSG")) }
 	if size - pos == 1 and data.get(pos).to_int() == 48 { return ok(nanoseconds(0)) }
 
 	// Accumulate negatively: the minimum Duration has no positive counterpart.
@@ -813,9 +814,9 @@ export fn parse_duration(text String) Duration! {
 
 		fraction_end := pos
 		if not has_whole and fraction_start == fraction_end {
-			return error(Error("time: invalid data", kind: "EBADMSG"))
+			return error(Error("invalid data", kind: "EBADMSG"))
 		}
-		if pos == size { return error(Error("time: invalid data", kind: "EBADMSG")) }
+		if pos == size { return error(Error("invalid data", kind: "EBADMSG")) }
 
 		var scale = 0
 		suffix := data.get(pos).to_int()
@@ -834,7 +835,7 @@ export fn parse_duration(text String) Duration! {
 			}
 		} else if suffix == 110 or suffix == 117 {
 			if pos == size or data.get(pos).to_int() != 115 {
-				return error(Error("time: invalid data", kind: "EBADMSG"))
+				return error(Error("invalid data", kind: "EBADMSG"))
 			}
 
 			scale = if suffix == 110 { 1 } else { 1000 }
@@ -846,13 +847,13 @@ export fn parse_duration(text String) Duration! {
 				or data.get(pos).to_int() != second
 				or data.get(pos + 1).to_int() != 115
 			) {
-				return error(Error("time: invalid data", kind: "EBADMSG"))
+				return error(Error("invalid data", kind: "EBADMSG"))
 			}
 
 			scale = 1000
 			pos += 2
 		} else {
-			return error(Error("time: invalid data", kind: "EBADMSG"))
+			return error(Error("invalid data", kind: "EBADMSG"))
 		}
 
 		// Continue syntax validation after overflow, but skip further arithmetic.
@@ -889,14 +890,14 @@ export fn parse_duration(text String) Duration! {
 		}
 	}
 
-	if overflow { return error(Error("time: value out of range", kind: "ERANGE")) }
+	if overflow { return error(Error("value out of range", kind: "ERANGE")) }
 
 	return ok(nanoseconds(if negative { total } else { -total }))
 }
 
 // Parses an RFC 3339 timestamp with an explicit time zone.
 export fn parse_timestamp(text String) Timestamp! {
-	return msstd_time_parse_timestamp(text)
+	return time_parse_timestamp(text)
 }
 
 /*
@@ -915,7 +916,7 @@ export fn from_calendar(
 	zone String,
 ) Timestamp! {
 	resolved := load(zone)?
-	local := msstd_time_local_from_calendar(
+	local := time_local_from_calendar(
 		year,
 		month,
 		day,
@@ -924,7 +925,7 @@ export fn from_calendar(
 		second,
 		nanosecond,
 	)?
-	return msstd_time_from_local(local, nanosecond, resolved.offset_for_local(local))
+	return time_from_local(local, nanosecond, resolved.offset_for_local(local))
 }
 
 // Returns the host's local time zone name, or `UTC` when it cannot be determined.
@@ -947,10 +948,10 @@ export fn sleep(duration Duration) Promise[Void] {
 // extra nanoseconds into the seconds.
 export fn timestamp(seconds, nanoseconds Int) Timestamp! {
 	if nanoseconds < 0 or nanoseconds >= 1000000000 {
-		return error(Error("time: value out of range", kind: "ERANGE"))
+		return error(Error("value out of range", kind: "ERANGE"))
 	}
 	if seconds < -62135596800 or seconds > 253402300799 {
-		return error(Error("time: value out of range", kind: "ERANGE"))
+		return error(Error("value out of range", kind: "ERANGE"))
 	}
 
 	return ok(Timestamp(seconds: seconds, nanos: nanoseconds))
@@ -961,14 +962,14 @@ export fn timestamp(seconds, nanoseconds Int) Timestamp! {
 // calendar date.
 // ms: effect std.clock.read
 export fn monotonic() Instant {
-	return msstd_time_clock_now()
+	return time_clock_now()
 }
 
 // Returns the current calendar time as a UTC Timestamp with nanosecond precision.
 // It can jump when the system clock is adjusted, so use `monotonic` for elapsed time.
 // ms: effect std.clock.read
 export fn now() Timestamp {
-	return msstd_time_wall_clock_now()
+	return time_wall_clock_now()
 }
 
 // A point on the monotonic clock to wait for or check against, such as the end of a

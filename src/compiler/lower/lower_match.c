@@ -82,10 +82,10 @@ static bool closes_binding(LowerFn *fn, const MsArm *arm, uint32_t at, MsTy payl
 static void take_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint32_t kase, bool closes_rest) {
   const MirModule *module = fn->cx->module;
   const MsRef *ref = ms_facts_ref(fn->facts, arm->id);
-  (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &match->scrutinee, 1, (MirImm){0}, MIR_NONE);
+  mir_b_disown(&fn->b, match->scrutinee);
   if (match->kind == MK_OPT) {
     const MirTy elem = mir_ty_data(module, match->ty)->elem;
-    const MirValue item = mir_b_emit(&fn->b, MOP_OptUnbox, &match->scrutinee, 1, (MirImm){0}, elem);
+    const MirValue item = mir_b_opt_unbox(&fn->b, match->scrutinee, elem);
     const MsTy payload = payload_type(fn, match, 1, 0);
     /* A binding the arm moves a field out of is not closed whole: the arm's scope releases what is left of it. */
     const bool names_resource = closes_rest && payload != MS_TY_NONE && fn_temp_closes(fn, payload) &&
@@ -107,8 +107,7 @@ static void take_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
     if (closes_rest && ms_span_is_text(ms_names_span(fn->cx->program->names, arm->bindings.ptr[at].name), "_")) {
       continue; /* left out: closed below with the other fields the arm does not name */
     }
-    const MirImm imm = {.tag = MI_ALTFIELD, .a = id, .b = kase, .c = at};
-    const MirValue field = mir_b_emit(&fn->b, MOP_AltTake, &match->scrutinee, 1, imm, def->fields[at].ty);
+    const MirValue field = mir_b_alt_take(&fn->b, match->scrutinee, id, kase, at, def->fields[at].ty);
     const MsTy payload = payload_type(fn, match, kase, at);
     mask |= UINT32_C(1) << at;
     const uint32_t local = ref->local + at;
@@ -138,13 +137,11 @@ static void take_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
         lower_part_close(fn->cx, payload) == MIR_NONE) {
       continue;
     }
-    const MirImm imm = {.tag = MI_ALTFIELD, .a = id, .b = kase, .c = at};
-    const MirValue field = mir_b_emit(&fn->b, MOP_AltTake, &match->scrutinee, 1, imm, def->fields[at].ty);
+    const MirValue field = mir_b_alt_take(&fn->b, match->scrutinee, id, kase, at, def->fields[at].ty);
     mask |= UINT32_C(1) << at;
-    lower_close_check(&fn->b, mir_b_call(&fn->b, lower_part_close(fn->cx, payload), &field, 1));
+    lower_close_check(&fn->b, mir_b_call1(&fn->b, lower_part_close(fn->cx, payload), field));
   }
-  const MirImm taken = {.tag = MI_ALTMASK, .a = id, .b = kase, .c = mask};
-  (void)mir_b_emit(&fn->b, MOP_AltRelease, &match->scrutinee, 1, taken, MIR_NONE);
+  mir_b_alt_release(&fn->b, match->scrutinee, id, kase, mask);
 }
 
 /* A binding that only views the scrutinee's payload: handing it on copies it. */
@@ -168,7 +165,7 @@ static void bind_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
         elem = match->ty;
         item = match->scrutinee;
       } else {
-        item = mir_b_emit(&fn->b, MOP_OptGet, &match->scrutinee, 1, (MirImm){0}, elem);
+        item = mir_b_opt_get(&fn->b, match->scrutinee, elem);
       }
       mir_b_def_var(&fn->b, fn_local(fn, ref->local, elem), item);
       view_binding(fn, ref->local, elem);
@@ -178,8 +175,7 @@ static void bind_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
   const uint32_t id = mir_ty_data(module, match->ty)->id;
   const MirCaseDef *def = &module->alts.ptr[id].cases[kase];
   for (uint32_t at = 0; at < arm->bindings.len && at < def->nfields; at++) {
-    const MirImm imm = {.tag = MI_ALTFIELD, .a = id, .b = kase, .c = at};
-    const MirValue field = mir_b_emit(&fn->b, MOP_AltGet, &match->scrutinee, 1, imm, def->fields[at].ty);
+    const MirValue field = mir_b_alt_get(&fn->b, match->scrutinee, id, kase, at, def->fields[at].ty);
     mir_b_def_var(&fn->b, fn_local(fn, ref->local + at, def->fields[at].ty), field);
     view_binding(fn, ref->local + at, def->fields[at].ty);
   }
@@ -195,8 +191,8 @@ static bool is_type_arm(const LowerFn *fn, const MsArm *arm) {
 static void bind_concrete(LowerFn *fn, const Match *match, const MsArm *arm) {
   const MsRef *ref = ms_facts_ref(fn->facts, arm->id);
   const MirTy ty = fn_type(fn, ms_facts_type(fn->facts, arm->id));
-  const MirValue data = mir_b_emit(&fn->b, MOP_IfaceData, &match->scrutinee, 1, (MirImm){0}, MIR_PTR);
-  const MirValue value = mir_b_emit(&fn->b, MOP_Load, &data, 1, (MirImm){.tag = MI_TY, .a = ty}, ty);
+  const MirValue data = mir_b_emit1(&fn->b, MOP_IfaceData, match->scrutinee, mir_imm_none(), MIR_PTR);
+  const MirValue value = mir_b_load(&fn->b, data, ty);
   mir_b_def_var(&fn->b, fn_local(fn, ref->local, ty), value);
   view_binding(fn, ref->local, ty);
 }
@@ -218,7 +214,7 @@ static bool lower_arm(LowerFn *fn, Match *match, const MsArm *arm) {
     if (named && arm->bindings.len > 0 && !(match->kind == MK_OPT && kase != 1)) {
       take_payload(fn, match, arm, kase, true);
     } else {
-      lower_close_check(&fn->b, mir_b_call(&fn->b, lower_part_close(fn->cx, match->checked), &owned, 1));
+      lower_close_check(&fn->b, mir_b_call1(&fn->b, lower_part_close(fn->cx, match->checked), owned));
     }
   } else if (named && arm->bindings.len > 0) {
     const bool takes_all = match->owned_resource && (match->kind == MK_OPT ||
@@ -236,7 +232,7 @@ static bool lower_arm(LowerFn *fn, Match *match, const MsArm *arm) {
     ok = ok && value != MIR_NONE;
     if (match->has_result && value != MIR_NONE) {
       if (!match->borrows && mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
-        (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &value, 1, (MirImm){0}, MIR_NONE);
+        mir_b_disown(&fn->b, value);
       }
       mir_b_def_var(&fn->b, match->result, value);
     }
@@ -246,15 +242,9 @@ static bool lower_arm(LowerFn *fn, Match *match, const MsArm *arm) {
     return ok;
   }
   fn_scope_end(fn);
-  mir_b_br(&fn->b, match->join, NULL, 0);
+  mir_b_jmp(&fn->b, match->join);
   match->joined = true;
   return ok;
-}
-
-static void enter(LowerFn *fn, MirBlock block) {
-  mir_b_seal_block(&fn->b, block);
-  mir_b_switch_to(&fn->b, block);
-  fn->terminated = false;
 }
 
 /* Switches on the scrutinee's tag to the arms' blocks. */
@@ -274,15 +264,15 @@ static void dispatch_tag(LowerFn *fn, const Match *match, const MsExpr *expr, co
   }
   MirValue tag = MIR_NONE;
   if (match->kind == MK_OPT) {
-    const MirValue some = mir_b_emit(&fn->b, MOP_OptIsSome, &match->scrutinee, 1, (MirImm){0}, MIR_BOOL);
+    const MirValue some = mir_b_opt_is_some(&fn->b, match->scrutinee);
     tag = mir_b_select(&fn->b, some, mir_b_iconst(&fn->b, 1), mir_b_iconst(&fn->b, 0));
   } else {
-    tag = mir_b_emit(&fn->b, MOP_AltTag, &match->scrutinee, 1, (MirImm){0}, MIR_INT);
+    tag = mir_b_alt_tag(&fn->b, match->scrutinee);
   }
   const MirBlock none = fallback == MIR_NONE ? mir_b_new_block(&fn->b) : fallback;
   mir_b_switch(&fn->b, tag, cases, ncases, none);
   if (fallback == MIR_NONE) {
-    enter(fn, none);
+    fn_enter(fn, none);
     mir_b_unreachable(&fn->b);
   }
 }
@@ -300,16 +290,15 @@ static bool dispatch_types(LowerFn *fn, const Match *match, const MsExpr *expr, 
     if (vtable == MIR_NONE) {
       return fn_fail(fn, "a value cannot be viewed as this interface: a method of the interface has no body for its type");
     }
-    const MirImm imm = {.tag = MI_VTABLE, .a = vtable};
-    const MirValue same = mir_b_emit(&fn->b, MOP_IfaceIs, &match->scrutinee, 1, imm, MIR_BOOL);
+    const MirValue same = mir_b_emit1(&fn->b, MOP_IfaceIs, match->scrutinee, (MirImm){.tag = MI_VTABLE, .a = vtable}, MIR_BOOL);
     const MirBlock next = mir_b_new_block(&fn->b);
-    mir_b_br_if(&fn->b, same, blocks[index], NULL, 0, next, NULL, 0);
-    enter(fn, next);
+    mir_b_cond(&fn->b, same, blocks[index], next);
+    fn_enter(fn, next);
   }
   if (fallback == MIR_NONE) {
     mir_b_unreachable(&fn->b);
   } else {
-    mir_b_br(&fn->b, fallback, NULL, 0);
+    mir_b_jmp(&fn->b, fallback);
   }
   return true;
 }
@@ -330,13 +319,13 @@ static bool dispatch_literals(LowerFn *fn, const Match *match, const MsExpr *exp
     const MirValue same = match->ty == MIR_STR ? fn_compare_values(fn, MS_B_EQ, match->scrutinee, literal)
                                                : mir_b_icmp(&fn->b, MCC_EQ, match->scrutinee, literal);
     const MirBlock next = mir_b_new_block(&fn->b);
-    mir_b_br_if(&fn->b, same, blocks[index], NULL, 0, next, NULL, 0);
-    enter(fn, next);
+    mir_b_cond(&fn->b, same, blocks[index], next);
+    fn_enter(fn, next);
   }
   if (fallback == MIR_NONE) {
     mir_b_unreachable(&fn->b);
   } else {
-    mir_b_br(&fn->b, fallback, NULL, 0);
+    mir_b_jmp(&fn->b, fallback);
   }
   return true;
 }
@@ -369,7 +358,11 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
    * they bind (a binding handed on is moved, not copied). */
   const MsExpr *tried = expr->u.match.scrutinee;
   const bool takes = tried->kind == MS_E_UNARY && tried->op == MS_U_TRY && tried->u.bin.left->kind == MS_E_CALL;
-  Match match = {.scrutinee = fn_expr(fn, expr->u.match.scrutinee, takes ? LW_MOVE : LW_BORROW)};
+  /* A narrowed optional name read for the last time hands its payload to the arms, as it does to `?`: reading it in
+   * place would give the arms a borrow of a payload they then take apart. */
+  const bool hands_on = tried->kind == MS_E_NAME && fn->facts->last != NULL && fn->facts->last[tried->id] != 0 &&
+                        fn_read_type(fn, tried) != ms_facts_type(fn->facts, tried->id);
+  Match match = {.scrutinee = fn_expr(fn, expr->u.match.scrutinee, takes || hands_on ? LW_MOVE : LW_BORROW)};
   if (match.scrutinee == MIR_NONE) {
     return MIR_NONE;
   }
@@ -439,10 +432,10 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     dispatch_tag(fn, &match, expr, blocks);
   }
   for (uint32_t index = 0; index < narms && ok; index++) {
-    enter(fn, blocks[index]);
+    fn_enter(fn, blocks[index]);
     ok = lower_arm(fn, &match, expr->u.match.arms.ptr[index]);
   }
-  enter(fn, match.join);
+  fn_enter(fn, match.join);
   if (!ok) {
     return MIR_NONE;
   }

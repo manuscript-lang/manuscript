@@ -1,4 +1,4 @@
-/* Directory cursors and scoped temporary directories of @std/fs: handles the program closes, or drops. */
+/* Directory cursors of @std/fs: handles the program closes, or drops. */
 #define _POSIX_C_SOURCE 200809L /* libuv's headers need the POSIX types under -std=c17 */
 
 #include "base/alloc.h"
@@ -147,53 +147,4 @@ void msstd_fs_directory_close(MsObj *handle) { directory_close_now((MsFsDirector
 
 void msstd_fs_directory_path(const MsObj *handle, MsString *out) {
   *out = ms_string_clone(&((const MsFsDirectory *)(const void *)handle)->path);
-}
-
-/* ---- temporary directories ---- */
-
-typedef struct MsFsTemporary {
-  MsObj header;
-  MsString path;
-  bool closed;
-} MsFsTemporary;
-
-static void temporary_drop(MsObj *object) {
-  MsFsTemporary *handle = (MsFsTemporary *)object;
-  ms_string_release(&handle->path);
-  ms_free(handle);
-}
-
-uint8_t msstd_fs_temporary_open(const MsString *prefix, MsObj **out, MsString *err) {
-  MsFail fail = ms_fail_new();
-  MsStrBuild path = ms_strbuild_new();
-  if (ms_fs_make_temporary_directory(&fail, ms_string_span(prefix), &path)) {
-    MsFsTemporary *handle = ms_alloc_zeroed(sizeof *handle);
-    handle->header.drop = temporary_drop;
-    handle->path = ms_strbuild_finish(&path);
-    *out = &handle->header;
-  }
-  ms_strbuild_free(&path);
-  return ms_fail_finish(&fail, err);
-}
-
-void msstd_fs_temporary_path(const MsObj *handle, MsString *out) {
-  *out = ms_string_clone(&((const MsFsTemporary *)(const void *)handle)->path);
-}
-
-static void remove_tree_job(void *data) {
-  MsFsJob *job = data;
-  ms_fs_remove_tree(&job->fail, job->path);
-}
-
-uint8_t msstd_fs_temporary_close(MsObj *handle, MsString *err) {
-  MsFsTemporary *temporary = (MsFsTemporary *)handle;
-  MsFsJob job = ms_fs_job(&temporary->path);
-  if (!temporary->closed) {
-    ms_fs_run(&job, remove_tree_job);
-    if (!ms_fail_failed(&job.fail)) {
-      temporary->closed = true;
-    }
-  }
-  const uint8_t status = ms_fs_job_finish(&job, ms_span_of(NULL, 0), err);
-  return status;
 }

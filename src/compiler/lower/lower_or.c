@@ -26,10 +26,10 @@ static MirValue lower_or_view(LowerFn *fn, const MsExpr *expr, MirValue left, Mi
   const MirVar either = mir_b_declare_var(&fn->b, opt_ty, MM_BORROW);
   const MirVar holder = mir_b_declare_var(&fn->b, opt_ty, MM_MOVE);
   (void)some_block;
-  const MirValue empty = mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, opt_ty);
+  const MirValue empty = mir_b_opt_none(&fn->b, opt_ty);
   mir_b_def_var(&fn->b, either, left);
   mir_b_def_var(&fn->b, holder, empty);
-  mir_b_br(&fn->b, join, NULL, 0);
+  mir_b_jmp(&fn->b, join);
   mir_b_switch_to(&fn->b, null_block);
   (void)fn_scope_begin(fn);
   const bool saved_temps = fn->temps;
@@ -42,19 +42,17 @@ static MirValue lower_or_view(LowerFn *fn, const MsExpr *expr, MirValue left, Mi
     return MIR_NONE;
   }
   if (!place) {
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &other, 1, (MirImm){0}, MIR_NONE);
+    mir_b_disown(&fn->b, other);
   }
-  const MirValue held = mir_b_emit(&fn->b, place ? MOP_OptView : MOP_OptSome, &other, 1, (MirImm){0}, opt_ty);
+  const MirValue held = place ? mir_b_opt_view(&fn->b, other, opt_ty) : mir_b_opt_some(&fn->b, other, opt_ty);
   mir_b_def_var(&fn->b, either, held);
-  mir_b_def_var(&fn->b, holder, place ? mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, opt_ty) : held);
+  mir_b_def_var(&fn->b, holder, place ? mir_b_opt_none(&fn->b, opt_ty) : held);
   fn_scope_end(fn);
-  mir_b_br(&fn->b, join, NULL, 0);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_jmp_enter(&fn->b, join);
   const MirValue kept = mir_b_use_var(&fn->b, holder);
   fn_own(fn, fn_scope(fn), kept);
   const MirValue chosen = mir_b_use_var(&fn->b, either);
-  return mir_b_emit(&fn->b, MOP_OptGet, &chosen, 1, (MirImm){0}, result_ty);
+  return mir_b_opt_get(&fn->b, chosen, result_ty);
 }
 
 /* `x or d` over a nullable `x` whose default is nullable too, read in place with `d` a name: both answers are views already,
@@ -62,16 +60,14 @@ static MirValue lower_or_view(LowerFn *fn, const MsExpr *expr, MirValue left, Mi
 static MirValue lower_or_nullable_view(LowerFn *fn, const MsExpr *expr, MirValue left, MirTy opt_ty, MirBlock null_block, MirBlock join) {
   const MirVar either = mir_b_declare_var(&fn->b, opt_ty, MM_BORROW);
   mir_b_def_var(&fn->b, either, left);
-  mir_b_br(&fn->b, join, NULL, 0);
+  mir_b_jmp(&fn->b, join);
   mir_b_switch_to(&fn->b, null_block);
   const MirValue other = fn_expr(fn, expr->u.bin.right, LW_BORROW);
   if (other == MIR_NONE) {
     return MIR_NONE;
   }
   mir_b_def_var(&fn->b, either, other);
-  mir_b_br(&fn->b, join, NULL, 0);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_jmp_enter(&fn->b, join);
   return mir_b_use_var(&fn->b, either);
 }
 
@@ -104,14 +100,11 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const MirTy opt_ty = mir_b_ty(&fn->b, left);
   const bool fresh_left = entry == MIR_NONE && (fn_fresh_owner(fn, left) || (named->kind == MS_E_CALL && !fn_call_views_argument(fn, named) && fn_owns_result(fn, left))); /* asked where `left` was made, before the branch */
   const MirVar result = mir_b_declare_var(&fn->b, result_ty, MM_MOVE);
-  const MirValue present = mir_b_emit(&fn->b, MOP_OptIsSome, &left, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue present = mir_b_opt_is_some(&fn->b, left);
   const MirBlock some_block = mir_b_new_block(&fn->b);
   const MirBlock null_block = mir_b_new_block(&fn->b);
   const MirBlock join = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, present, some_block, NULL, 0, null_block, NULL, 0);
-  mir_b_seal_block(&fn->b, some_block);
-  mir_b_seal_block(&fn->b, null_block);
-  mir_b_switch_to(&fn->b, some_block);
+  mir_b_cond_enter(&fn->b, present, some_block, null_block);
   /* A temporary (`f()?`, a call) gives its payload up; a name or field gives it up only where it is moved. */
   const bool place = named->kind == MS_E_NAME || named->kind == MS_E_MEMBER || named->kind == MS_E_INDEX;
   const bool owns = (fresh_left && (named->kind != MS_E_NAME || moving)) || (named->kind == MS_E_CALL && moving) ||
@@ -135,7 +128,7 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     payload = fn_take_payload(fn, left, &payload_ty);
   } else {
     payload_ty = mir_ty_data(fn->cx->module, opt_ty)->elem;
-    payload = mir_b_emit(&fn->b, MOP_OptGet, &left, 1, (MirImm){0}, payload_ty);
+    payload = mir_b_opt_get(&fn->b, left, payload_ty);
     if (mir_needs_drop(fn->cx->module, payload_ty) && !view_only) {
       payload = fn_implicit_clone(fn, payload, true);
       if (payload == MIR_NONE) {
@@ -144,13 +137,13 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     }
   }
   if (mir_b_ty(&fn->b, payload) != result_ty) { /* the result is nullable too: `x or y` with `y: T?` */
-    payload = mir_b_emit(&fn->b, MOP_OptSome, &payload, 1, (MirImm){0}, result_ty);
+    payload = mir_b_opt_some(&fn->b, payload, result_ty);
   }
   if ((mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, payload))) && !view_only) {
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &payload, 1, (MirImm){0}, MIR_NONE);
+    mir_b_disown(&fn->b, payload);
   }
   mir_b_def_var(&fn->b, result, payload);
-  mir_b_br(&fn->b, join, NULL, 0);
+  mir_b_jmp(&fn->b, join);
   mir_b_switch_to(&fn->b, null_block);
   (void)fn_scope_begin(fn);
   const bool saved_temps = fn->temps;
@@ -160,8 +153,7 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   if (fn->terminated) { /* `x or panic(..)`: the right side never returns, so only the present branch reaches the join */
     fn->nopen--;
     fn->terminated = false;
-    mir_b_seal_block(&fn->b, join);
-    mir_b_switch_to(&fn->b, join);
+    mir_b_enter(&fn->b, join);
     const MirValue only = mir_b_use_var(&fn->b, result);
     if ((mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, only))) && !view_only) {
       fn_own(fn, fn_scope(fn), only);
@@ -172,16 +164,14 @@ MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     return MIR_NONE;
   }
   if (mir_b_ty(&fn->b, other) != result_ty) {
-    other = mir_b_emit(&fn->b, MOP_OptSome, &other, 1, (MirImm){0}, result_ty);
+    other = mir_b_opt_some(&fn->b, other, result_ty);
   }
   if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, other))) {
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &other, 1, (MirImm){0}, MIR_NONE);
+    mir_b_disown(&fn->b, other);
   }
   mir_b_def_var(&fn->b, result, other);
   fn_scope_end(fn);
-  mir_b_br(&fn->b, join, NULL, 0);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_jmp_enter(&fn->b, join);
   const MirValue joined = mir_b_use_var(&fn->b, result);
   if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, joined))) {
     fn_own(fn, fn_scope(fn), joined);
@@ -200,9 +190,7 @@ MirValue fn_lower_logical(LowerFn *fn, const MsExpr *expr) {
   const MirBlock decided = mir_b_new_block(&fn->b);
   const MirBlock join = mir_b_new_block(&fn->b);
   const MirValue result = mir_b_add_block_param(&fn->b, join, MIR_BOOL, MM_BORROW);
-  mir_b_br_if(&fn->b, left, is_and ? rhs : decided, NULL, 0, is_and ? decided : rhs, NULL, 0);
-  mir_b_seal_block(&fn->b, rhs);
-  mir_b_seal_block(&fn->b, decided);
+  mir_b_cond_seal(&fn->b, left, is_and ? rhs : decided, is_and ? decided : rhs);
   mir_b_switch_to(&fn->b, decided);
   const MirValue known = mir_b_bconst(&fn->b, !is_and);
   mir_b_br(&fn->b, join, &known, 1);
@@ -217,7 +205,6 @@ MirValue fn_lower_logical(LowerFn *fn, const MsExpr *expr) {
     return MIR_NONE;
   }
   mir_b_br(&fn->b, join, &right, 1);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_enter(&fn->b, join);
   return result;
 }

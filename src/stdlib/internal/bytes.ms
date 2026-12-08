@@ -1,4 +1,7 @@
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	CInt, ConstPtr from "@std/c.ms",
+)
 
 /*
 Fixed-width number codecs for Bytes and BytesBuilder, written in Manuscript over one word reader and four float bit casts.
@@ -20,3 +23,49 @@ export extern fn msrt_bits_bit_and(left, right Int) Int
 export extern fn msrt_bits_shift_right(value, count Int) Int
 
 export extern fn msrt_bytes_join(parts List[Bytes]) Bytes
+
+// The C library's byte comparison: zero when the first `count` bytes of both are equal.
+export extern fn memcmp(left, right ConstPtr[UInt8], count Int) CInt
+
+// The first offset of `needle` in `hay`, or -1; an empty needle matches at 0.
+export extern fn msrt_bytes_find(hay, needle Bytes) Int
+
+// The last offset of `needle` in `hay`, or -1; an empty needle matches at the length.
+export extern fn msrt_bytes_rfind(hay, needle Bytes) Int
+
+// The bytes in reverse order, as a new value.
+export extern fn msrt_bytes_reversed(hold bytes Bytes) Bytes
+
+// The bytes with the one at `index` replaced; `index` is checked by the caller.
+export extern fn msrt_bytes_with_value(hold bytes Bytes, index, value Int) Bytes
+
+// The bytes of `bytes` followed by those of `other`, as a new value.
+export extern fn msrt_bytes_concat(hold bytes, other Bytes) Bytes
+
+// Every part of `bytes` between occurrences of `separator`.
+export extern fn msrt_bytes_split(hold bytes, separator Bytes) List[Bytes]
+
+// One UInt8 per byte.
+export extern fn msrt_bytes_copy(hold bytes Bytes) List[UInt8]
+
+// The offset of the first byte equal to `value` at or after `start`, or none.
+export extern fn msrt_bytes_index_of_byte(hold bytes Bytes, value, start Int) Int?
+
+// The bytes as text, or none when they are not valid UTF-8.
+export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
+
+// The bytes in `[start, end)` as text, or none when the range or the bytes are invalid.
+export extern fn msrt_bytes_decode_utf8_range(hold bytes Bytes, start, end Int) String?
+
+// The bytes in `[start, end)` as a new value; bounds outside the length are an `ERANGE`
+// error.
+export extern fn msrt_bytes_slice(hold bytes Bytes, start, end Int) Bytes!
+
+// Empties the builder and keeps its buffer.
+export extern fn msrt_bytesbuilder_clear(var builder BytesBuilder) Void
+
+// Makes room for `extra` more bytes; zero or below does nothing.
+export extern fn msrt_bytesbuilder_reserve(var builder BytesBuilder, extra Int) Void
+
+// Overwrites the appended byte at `index`; an index or value out of range faults.
+export extern fn msrt_bytesbuilder_set(var builder BytesBuilder, index, value Int) Void

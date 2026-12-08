@@ -1,6 +1,5 @@
 /* compiler/check/constants.c: what a module-level constant may contain, and constant cycles. */
-#include "compiler/check/constants.h"
-#include "compiler/check/symbol_text.h"
+#include "compiler/check/check_internal.h"
 
 typedef struct Constants {
   MsCheckProgram *program;
@@ -19,20 +18,14 @@ static const MsSymbol *find_symbol(const Constants *pass, MsName name) {
 }
 
 static void reject(Constants *pass, MsPos pos) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "a constant takes literals, operators, collections, and other constants; "
-                                 "compute this value in a function");
-  ms_check_report(pass->program, pass->module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(pass->program, pass->module, pos, MS_CHECK_TYPE,
+                   "a constant takes literals, operators, collections, and other constants; compute this value in a function");
 }
 
 static void reject_name(Constants *pass, const MsExpr *expr, const MsSymbol *symbol) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "a constant can refer only to other constants, but ");
-  ms_strbuild_append(&text, ms_names_span(pass->program->names, expr->u.sym));
-  ms_strbuild_append_text(&text, " is a ");
-  ms_strbuild_append_text(&text, ms_symbol_description(pass->module, symbol));
-  ms_strbuild_append_text(&text, "; compute the value in a function");
-  ms_check_report(pass->program, pass->module, expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(pass->program, pass->module, expr->pos, MS_CHECK_TYPE,
+                   "a constant can refer only to other constants, but %N is a %s; compute the value in a function",
+                   expr->u.sym, ms_symbol_description(pass->module, symbol));
 }
 
 static bool acceptable(Constants *pass, const MsExpr *expr);
@@ -175,11 +168,9 @@ static void report_cycle(Constants *pass, MsSymbolId id) {
   }
   pass->reported[id] = true;
   const MsSymbol *symbol = &pass->program->symbols.ptr[id];
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "constant ");
-  ms_strbuild_append(&text, ms_names_span(pass->program->names, symbol->name));
-  ms_strbuild_append_text(&text, " depends on itself; break the cycle or compute the value in a function");
-  ms_check_report(pass->program, pass->module, symbol->decl->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_check_reportf(pass->program, pass->module, symbol->decl->pos, MS_CHECK_TYPE,
+                   "constant %N depends on itself; break the cycle or compute the value in a function",
+                   symbol->name);
 }
 
 static void visit(Constants *pass, MsSymbolId id) {

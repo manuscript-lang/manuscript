@@ -126,9 +126,7 @@ static void alt_retag(ClCx *cx, const MirInst *inst, bool to_variant) {
     moved = cl_cast(f, CL_IREDUCE, CL_I8, moved);
   }
   clx_set(cx, inst->res, 0, moved);
-  for (uint32_t leaf = 1; leaf < to.len; leaf++) {
-    clx_copy_leaf(cx, inst->res, leaf, inst->args[0], leaf);
-  }
+  clx_copy_run(cx, inst->res, 1, inst->args[0], 1, (uint32_t)to.len - 1);
 }
 
 /* `alt.plain` of an alternative with no borrowed `error` case keeps its tag. */
@@ -140,18 +138,12 @@ static void alt_plain(ClCx *cx, const MirInst *inst) {
     alt_retag(cx, inst, false);
     return;
   }
-  const uint32_t count = (uint32_t)clx_value_leaves(cx, inst->res).len;
-  for (uint32_t leaf = 0; leaf < count; leaf++) {
-    clx_copy_leaf(cx, inst->res, leaf, inst->args[0], leaf);
-  }
+  clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)clx_value_leaves(cx, inst->res).len);
 }
 
 /* `opt.none`: absent is all zero, except that a string's second word keeps the static tag. */
 static void opt_none(ClCx *cx, const MirInst *inst) {
-  const MsSpan leaves = clx_value_leaves(cx, inst->res);
-  for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-    clx_zero_leaf(cx, inst->res, leaf, (MirLeaf)leaves.ptr[leaf]);
-  }
+  clx_zero_run(cx, inst->res, 0, (uint32_t)clx_value_leaves(cx, inst->res).len);
   if (mir_is_str_like(cx->layouts, clx_value_type(cx, inst->res))) {
     clx_set(cx, inst->res, 1, clx_const(cx, (int64_t)NONE_STRING_WORD));
   }
@@ -192,9 +184,7 @@ static void opt_some(ClCx *cx, const MirInst *inst) {
     at = 1;
   }
   const uint32_t count = (uint32_t)clx_value_leaves(cx, inst->args[0]).len;
-  for (uint32_t leaf = 0; leaf < count; leaf++) {
-    clx_copy_leaf(cx, inst->res, at + leaf, inst->args[0], leaf);
-  }
+  clx_copy_run(cx, inst->res, at, inst->args[0], 0, count);
 }
 
 /* `opt.get`: the payload of an optional known to hold one. */
@@ -206,9 +196,7 @@ static void opt_get(ClCx *cx, const MirInst *inst) {
   }
   const uint32_t skip = mir_opt_has_flag(cx->layouts, clx_value_type(cx, inst->args[0])) ? 1 : 0;
   const uint32_t count = (uint32_t)clx_value_leaves(cx, inst->res).len;
-  for (uint32_t leaf = 0; leaf < count; leaf++) {
-    clx_copy_leaf(cx, inst->res, leaf, inst->args[0], skip + leaf);
-  }
+  clx_copy_run(cx, inst->res, 0, inst->args[0], skip, count);
 }
 
 bool clx_option_op(ClCx *cx, const MirInst *inst, bool *handled) {

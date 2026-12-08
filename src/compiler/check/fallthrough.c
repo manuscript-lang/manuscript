@@ -1,5 +1,5 @@
 /* compiler/check/fallthrough.c: the reachable-fallthrough pass (see fallthrough.h). */
-#include "compiler/check/fallthrough.h"
+#include "compiler/check/check_internal.h"
 
 /* Whether control can reach the end of a statement: yes, no, or maybe (a call that may never return). */
 typedef enum Reach { REACH_NO, REACH_MAYBE, REACH_YES } Reach;
@@ -148,13 +148,10 @@ static Flow statement_flow(const Ctx *ctx, const MsStmt *stmt) {
 }
 
 static void report(MsCheckProgram *program, uint32_t module, MsPos pos, MsStrBuild *type) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "reachable fallthrough in function returning ");
-  ms_strbuild_append(&text, ms_strbuild_span(type));
-  ms_strbuild_append_text(&text, "; end every path with 'return <");
-  ms_strbuild_append(&text, ms_strbuild_span(type));
-  ms_strbuild_append_text(&text, ">' (or make the last branch return)");
-  ms_check_report(program, module, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  const MsSpan span = ms_strbuild_span(type);
+  ms_check_reportf(program, module, pos, MS_CHECK_TYPE,
+                   "reachable fallthrough in function returning %S; end every path with 'return <%S>' (or make the last branch return)",
+                   span, span);
   program->diagnostics.ptr[program->diagnostics.len - 1].ends_decl = true;
 }
 

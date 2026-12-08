@@ -141,18 +141,6 @@ void ms_promise_on_cancel(MsPromise id, int64_t cancel) {
   }
 }
 
-void ms_promise_drain(MsPromise id, int64_t drain, int64_t grace_ns) {
-  if (promise_is_foreign(id)) {
-    ms_remote_drain(id, drain, grace_ns);
-    return;
-  }
-  const ptrdiff_t row = promise_row_of(id);
-  if (row >= 0) {
-    promise_table.cold.ptr[row].drain = drain;
-    promise_table.cold.ptr[row].grace = grace_ns;
-  }
-}
-
 void ms_promise_limit(MsPromise id, int64_t timeout_ns) {
   if (promise_is_foreign(id)) {
     ms_remote_limit(id, timeout_ns);
@@ -189,23 +177,6 @@ uint32_t promise_park_on(MsPromise id, int64_t at_ns) {
     ms_token_post(earlier, 1);
   }
   return result;
-}
-
-/* Ends the work of a pending promise: a promise with a drain switch is told first and cancelled only when its grace
- * runs out; any other is cancelled now. */
-static void give_notice(MsPromise id, size_t row) {
-  Cold *const cold = &promise_table.cold.ptr[row];
-  const int64_t drain = cold->drain;
-  if (drain == 0) {
-    promise_request_cancel(id);
-    return;
-  }
-  cold->drain = 0;
-  const int64_t now = ms_sched_now();
-  if (cold->grace >= 0 && (cold->limit == NO_TIME || cold->grace < cold->limit - now)) {
-    ms_promise_limit(id, cold->grace);
-  }
-  ms_cancel_fire(drain);
 }
 
 /* Whether the row holds a result nobody took. */
@@ -257,7 +228,7 @@ bool ms_promise_end(MsPromise id) {
   }
   if (promise_table.cold.ptr[found].closure != NULL || (promise_table.hot.ptr[found].flags & FLAG_REMOTE) != 0) {
     if (promise_table.hot.ptr[found].state == STATE_PENDING) {
-      give_notice(id, (size_t)found);
+      promise_request_cancel(id);
     }
     ms_shield_enter();
     while ((found = promise_row_of(id)) >= 0 &&
@@ -272,14 +243,18 @@ bool ms_promise_end(MsPromise id) {
 
 /* Frees the settled row: its result, start line, report and watches. */
 MS_ALWAYS_INLINE void promise_free_row(size_t row) {
-  promise_release_result(row);
-  promise_release_started(&promise_table.cold.ptr[row]);
-  ms_fault_text_free(&promise_table.cold.ptr[row].report);
-  if ((promise_table.hot.ptr[row].flags & FLAG_WATCHED) != 0) {
+  Cold *const cold = &promise_table.cold.ptr[row];
+  if (cold->result != NULL || cold->small_result) {
+    promise_release_result(row);
+  }
+  promise_release_started(cold);
+  ms_fault_text_free(&cold->report);
+  Hot *const hot = &promise_table.hot.ptr[row];
+  if ((hot->flags & FLAG_WATCHED) != 0) {
     promise_post_watches(row);
   }
-  promise_table.hot.ptr[row].state = STATE_FREE;
-  if (promise_table.hot.ptr[row].generation < GENERATION_MASK) {
+  hot->state = STATE_FREE;
+  if (hot->generation < GENERATION_MASK) {
     row_list_push(&promise_table.free_rows, (uint32_t)row);
   } /* else the row has used every generation: it is never reused, so an old id of it can never match a new promise */
 }

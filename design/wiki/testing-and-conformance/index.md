@@ -23,3 +23,4 @@ Test layers, conformance corpus, fuzzing, and fixtures.
 - [Random programs with a Python model find ownership bugs the corpus misses](random-programs-with-a-python-model-find-ownership-bugs.md): differential grammar fuzzing against a reference model.
 - [The counting runtime is the stats preset](the-counting-runtime-is-the-stats-preset.md): `cmake --preset stats` drives leak, cancel, and count gates (0 corpus leaks).
 - [Replaying the corpus against a self-hosted `ms` needs `MS_STDLIB_DIR`](self-hosted-conformance-needs-the-stdlib-directory.md): the runner clears the environment, so imports of `@std/...` fail.
+- [The C `ms` replays the command fixtures](the-c-ms-replays-the-command-fixtures.md): `conform` no longer builds ms1; a fixture the two disagree on is a real difference.

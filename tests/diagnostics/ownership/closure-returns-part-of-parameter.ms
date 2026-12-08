@@ -10,4 +10,4 @@ export fn main() Int {
 	names := people.map(p => p.name)
 	return names.length()
 }
-// expect-error: MS3000 10:25 the closure's result is a part of `p`, but a closure returns a new value; return a `.clone()` of the part
+// expect-error: MS3000 10:25 the closure's result is a part of `p`, but a closure returns a new value; build one from the part, or use the part in place

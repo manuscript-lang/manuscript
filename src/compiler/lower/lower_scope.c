@@ -38,8 +38,7 @@ uint32_t fn_scope_begin(LowerFn *fn) {
   const uint32_t id = fn->next_scope++;
   /* The parent is stored plus one so that zero means none. */
   const uint32_t parent_plus_one = fn->nopen > 0 ? fn->open[fn->nopen - 1] + 1 : 0;
-  const MirImm imm = {.tag = MI_SCOPE, .a = id, .b = parent_plus_one};
-  (void)mir_b_emit(&fn->b, MOP_ScopeBegin, NULL, 0, imm, MIR_NONE);
+  (void)mir_b_emit0(&fn->b, MOP_ScopeBegin, (MirImm){.tag = MI_SCOPE, .a = id, .b = parent_plus_one}, MIR_NONE);
   uint32_t closes_cap = fn->open_cap; /* both arrays grow together, from the same capacity */
   fn->open = fn_grow(fn, fn->open, &closes_cap, fn->nopen, sizeof(uint32_t));
   fn->open_closes = fn_grow(fn, fn->open_closes, &fn->open_cap, fn->nopen, sizeof(uint32_t));
@@ -82,19 +81,17 @@ static void settle_moved_vars(LowerFn *fn, uint32_t scope, uint32_t closes_seq, 
     MsTy checked = entry->checked;
     MirBlock join = 0;
     if (mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value))->kind == MK_OPT) { /* a nullable record settles its record, if any */
-      const MirValue some = mir_b_emit(&fn->b, MOP_OptIsSome, &value, 1, (MirImm){0}, MIR_BOOL);
+      const MirValue some = mir_b_opt_is_some(&fn->b, value);
       const MirBlock present = mir_b_new_block(&fn->b), absent = mir_b_new_block(&fn->b);
       join = mir_b_new_block(&fn->b);
-      mir_b_br_if(&fn->b, some, present, NULL, 0, absent, NULL, 0);
-      mir_b_seal_block(&fn->b, absent);
-      mir_b_switch_to(&fn->b, absent);
+      mir_b_cond(&fn->b, some, present, absent);
+      mir_b_enter(&fn->b, absent);
       if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
-        (void)mir_b_emit(&fn->b, MOP_Drop, &value, 1, (MirImm){0}, MIR_NONE); /* nothing is in it, but the value is released */
+        mir_b_drop(&fn->b, value); /* nothing is in it, but the value is released */
       }
-      mir_b_br(&fn->b, join, NULL, 0);
-      mir_b_seal_block(&fn->b, present);
-      mir_b_switch_to(&fn->b, present);
-      value = mir_b_emit(&fn->b, MOP_OptUnbox, &value, 1, (MirImm){0}, fn_record_ty(fn, mir_b_ty(&fn->b, value)));
+      mir_b_jmp(&fn->b, join);
+      mir_b_enter(&fn->b, present);
+      value = mir_b_opt_unbox(&fn->b, value, fn_record_ty(fn, mir_b_ty(&fn->b, value)));
       MsTyTable *types = &fn->cx->program->types;
       checked = checked != MS_TY_NONE && ms_ty_is(types, checked, MS_BUILTIN_Nullable) ? ms_ty_args(types, checked)[0] : checked;
     }
@@ -105,12 +102,9 @@ static void settle_moved_vars(LowerFn *fn, uint32_t scope, uint32_t closes_seq, 
       handled |= fn_close_left_fields(fn, value, checked, 0, NULL, entry->moved, mir_b_use_var(&fn->b, entry->mask),
                                       entry->partial != 0 ? &parts : NULL);
     }
-    const MirImm mask = {.tag = MI_TYPEMASK, .a = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value))->id, .b = handled};
-    (void)mir_b_emit(&fn->b, MOP_TypeRelease, &value, 1, mask, MIR_NONE);
+    mir_b_type_release(&fn->b, value, mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value))->id, handled);
     if (join != 0) {
-      mir_b_br(&fn->b, join, NULL, 0);
-      mir_b_seal_block(&fn->b, join);
-      mir_b_switch_to(&fn->b, join);
+      mir_b_jmp_enter(&fn->b, join);
     }
   }
 }
@@ -229,13 +223,12 @@ static void emit_end(LowerFn *fn, uint32_t scope, uint32_t keep) {
    * left to release; the others settle after it, once the scope's owners are done. */
   const uint32_t closes_seq = fn->open_closes[depth];
   settle_moved_vars(fn, scope, closes_seq, true);
-  const MirImm imm = {.tag = MI_SCOPE, .a = scope, .b = 0};
-  (void)mir_b_emit(&fn->b, MOP_ScopeEnd, NULL, 0, imm, MIR_NONE);
+  (void)mir_b_emit0(&fn->b, MOP_ScopeEnd, (MirImm){.tag = MI_SCOPE, .a = scope, .b = 0}, MIR_NONE);
   settle_moved_vars(fn, scope, closes_seq, false);
   for (uint32_t at = 0; at < fn->nowned_vars; at++) {
     LowerOwnedVar *entry = &fn->owned_vars[at];
     if (entry->pinned != MIR_NONE && scope_depth(fn, entry->scope) < keep) {
-      (void)mir_b_emit(&fn->b, MOP_ScopeUnpin, &entry->pinned, 1, (MirImm){0}, MIR_NONE);
+      (void)mir_b_emit1(&fn->b, MOP_ScopeUnpin, entry->pinned, mir_imm_none(), MIR_NONE);
       entry->pinned = MIR_NONE;
     }
   }
@@ -263,9 +256,8 @@ void fn_scope_pop(LowerFn *fn) {
 static void put_var_params(LowerFn *fn) {
   for (uint32_t at = 0; at < fn->nvar_params; at++) {
     const LowerVarParam *param = &fn->var_params[at];
-    const MirValue stored[2] = {param->slot, mir_b_use_var(&fn->b, param->var)};
-    (void)mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, param->ty) ? MOP_Put : MOP_Store, stored, 2,
-                     (MirImm){0}, MIR_NONE);
+    mir_b_store_or_put(&fn->b, param->slot, mir_b_use_var(&fn->b, param->var),
+                       mir_needs_drop(fn->cx->module, param->ty));
   }
 }
 
@@ -283,8 +275,7 @@ void fn_scope_unwind(LowerFn *fn, uint32_t keep) {
 }
 
 void fn_own(LowerFn *fn, uint32_t scope, MirValue value) {
-  const MirImm imm = {.tag = MI_SCOPE, .a = scope, .b = 0};
-  (void)mir_b_emit(&fn->b, MOP_ScopeOwn, &value, 1, imm, MIR_NONE);
+  mir_b_emit1(&fn->b, MOP_ScopeOwn, value, (MirImm){.tag = MI_SCOPE, .a = scope, .b = 0}, MIR_NONE);
 }
 
 void fn_own_result(LowerFn *fn, MirValue result) {
@@ -324,14 +315,6 @@ bool fn_is_borrowed_view(LowerFn *fn, MirValue value) {
   return last != NULL && last->res != MIR_NONE && mir_result_borrowed(fn->cx->module, &fn->b.func, last);
 }
 
-/* The one switch of the rule against hidden copies: when true, a copy no `.clone()` asked for is a compile error.
- * Only a value that owns memory counts: a plain value is its own copy. */
-static const bool implicit_clone_is_error = true;
-
-bool lower_hidden_copies_allowed(void) {
-  return !implicit_clone_is_error;
-}
-
 MirValue fn_implicit_clone_at(LowerFn *fn, MirValue value, bool own, const char *site, int line) {
   if (value == MIR_NONE) {
     return MIR_NONE;
@@ -347,17 +330,15 @@ MirValue fn_implicit_clone_at(LowerFn *fn, MirValue value, bool own, const char 
       const char *base = strrchr(site, '/') != NULL ? strrchr(site, '/') + 1 : site; /* the lowering site that copied, by file name */
       (void)fprintf(stderr, "copy-probe\t%.*s:%u:%u\t%s:%d\n", (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col, base, line);
     }
-    if (implicit_clone_is_error) {
-      (void)fn_user_fail(fn, "%.*s:%u:%u: this value would be copied implicitly, but `.clone()` is the only copy; write `.clone()`, move it, or borrow it",
-                    (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col);
-      return MIR_NONE;
-    }
+    (void)fn_user_fail(fn, "%.*s:%u:%u: this value would be copied implicitly, and nothing copies behind your back; borrow it (a plain parameter or `&` view reads it in place), move it at its last use, or, only if a second owner is truly needed, write `.clone()`",
+                       (int)file.len, (const char *)file.ptr, fn->b.loc.line, fn->b.loc.col);
+    return MIR_NONE;
   }
-  return own ? fn_emit(fn, MOP_Clone, &value, 1, (MirImm){0}, ty) : mir_b_emit(&fn->b, MOP_Clone, &value, 1, (MirImm){0}, ty);
+  return own ? fn_clone(fn, value, ty) : mir_b_clone(&fn->b, value, ty);
 }
 
 MirValue fn_relay_clone(LowerFn *fn, MirValue value) {
-  return mir_b_emit(&fn->b, MOP_Clone, &value, 1, (MirImm){0}, mir_b_ty(&fn->b, value));
+  return mir_b_clone(&fn->b, value, mir_b_ty(&fn->b, value));
 }
 
 bool fn_owns_result(LowerFn *fn, MirValue value) {

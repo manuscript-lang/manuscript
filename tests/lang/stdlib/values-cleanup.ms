@@ -58,14 +58,14 @@ test "nullable lazy fallbacks preserve nested absence and payload identity" {
 }
 
 test "Result propagation and Error views preserve concrete causes" {
-	failed Int! := error(Error("JSON: invalid data", kind: "EBADMSG"))
+	failed Int! := error(Error("invalid data", kind: "EBADMSG"))
 	expect_equal(propagate(failed), failed)?
 
 	success Int! := ok(3)
 	expected Int! := ok(4)
 	expect_equal(propagate(success), expected)?
 
-	view Error := Error("JSON: invalid data", kind: "EBADMSG")
+	view Error := Error("invalid data", kind: "EBADMSG")
 	expect_not_equal(view.message.length(), 0)?
 	expect_equal(view.kind, "EBADMSG")?
 }

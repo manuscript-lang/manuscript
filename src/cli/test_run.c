@@ -11,7 +11,7 @@
 #include "base/process.h"
 #include "cli/test_document.h"
 #include "cli/test_records.h"
-#include "cli/watch.h"
+#include "cli/clock.h"
 
 enum { GRACE_MS = 1000, NANOS_PER_MS = 1000000 };
 
@@ -32,7 +32,7 @@ static bool supervise(void *context) {
     test_records_read(r, ms_bytes_span(&bytes));
   }
   ms_bytes_free(&bytes);
-  const uint64_t now = watch_now_ms();
+  const uint64_t now = clock_now_ms();
   bool late = false;
   for (size_t t = 0; s->limit_ms > 0 && t < r->total; t++) {
     if (r->running[t] && now - r->began_ms[t] >= s->limit_ms) {

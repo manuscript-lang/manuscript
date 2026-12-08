@@ -3,7 +3,7 @@
 * Status: **Proposed** (2026-12-07, main at `23fc20d4`); skeptical review applied: soundness reads, narrowing, stage 3 rewritten, measurement gate
 * Authors: [Claude](https://claude.ai/code)
 * Builds on: [self-hosted-mir-ssa](self-hosted-mir-ssa.md), [range-fixpoint](range-fixpoint.md), [range-list-length](range-list-length.md)
-* Implementation: `compiler/opt/src/range_ssa.ms` (new), `compiler/opt/src/opt.ms`
+* Implementation: `tools/ms1/opt/src/range_ssa.ms` (new), `tools/ms1/opt/src/opt.ms`
 
 ## Summary
 
@@ -39,9 +39,9 @@
 
 | Component | Change | Test |
 | --- | --- | --- |
-| `compiler/opt/src/range_ssa.ms` (new) | the analysis and rewrite | `range_ssa_test.ms`: counted loop; nested loops; a value that overflows (stays checked); a join of two refined arms; a guard whose target has two predecessors (no refinement); a use after the guard; an infeasible branch; `t_blk == e_blk`; a countdown loop; two latches; a `c += 65536` loop that keeps its check; a bound near `INT64_MAX`; a non-`Int` value |
-| `compiler/opt/src/opt.ms` | run it after `promote_module_locals` | `opt_test.ms`; conform `run` phases both backends |
-| `compiler/opt/src/range*.ms` | retired in stage 4 | |
+| `tools/ms1/opt/src/range_ssa.ms` (new) | the analysis and rewrite | `range_ssa_test.ms`: counted loop; nested loops; a value that overflows (stays checked); a join of two refined arms; a guard whose target has two predecessors (no refinement); a use after the guard; an infeasible branch; `t_blk == e_blk`; a countdown loop; two latches; a `c += 65536` loop that keeps its check; a bound near `INT64_MAX`; a non-`Int` value |
+| `tools/ms1/opt/src/opt.ms` | run it after `promote_module_locals` | `opt_test.ms`; conform `run` phases both backends |
+| `tools/ms1/opt/src/range*.ms` | retired in stage 4 | |
 
 ## Alternatives considered
 

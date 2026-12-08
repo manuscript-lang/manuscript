@@ -66,7 +66,7 @@ Increment the counter before any `continue` that would skip its update.
 
 ## Iterable types and binding
 
-The iterable is evaluated once. Traversal borrows the collection for the loop body; mutating, reassigning, or moving that collection while the borrow is live is rejected. The loop variable is one immutable name per iteration, or a list or record pattern (see [Destructuring the element](#destructuring-the-element)); it takes no annotation. Supported iterables:
+The iterable is evaluated once. Traversal borrows the collection for the loop body; mutating, reassigning, or moving that collection while the borrow is live is rejected. The loop variable is one immutable name per iteration; it takes no annotation. Supported iterables:
 
 | Iterable | Iteration binding type | Traversal order |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ The iterable is evaluated once. Traversal borrows the collection for the loop bo
 | `Map[K, V]` | `MapEntry[K, V]` | Key insertion order |
 | `Iterator[T]` implementation | `T` | Order of `next()` results |
 
-`MapEntry[K, V]` is a record with `key K` and `value V`. Iterating needs no import; only constructing one does (`@std/collections/collections.ms`). It is a record rather than a positional pair, so destructure it with `{key, value}` rather than `[key, value]`. The entry is borrowed from the map, not copied.
+`MapEntry[K, V]` is a record with `key K` and `value V`. Iterating needs no import; only constructing one does (`@std/collections/collections.ms`). Read its parts as `entry.key` and `entry.value`. The entry is borrowed from the map, not copied.
 
 `for e in m.entries()`, `m.values()` and `m.keys()` visit the map directly, without building a list, when the body does not change the map. When the body does change the map, the list is built first, so the loop sees the entries as they were.
 

@@ -37,7 +37,6 @@ import (
 
 	NativeDirectory,
 	NativeFile,
-	NativeTemporary,
 	NativeWatcher,
 	msstd_fs_access,
 	msstd_fs_admit,
@@ -45,7 +44,6 @@ import (
 	msstd_fs_canonicalize,
 	msstd_fs_chmod,
 	msstd_fs_chown,
-	msstd_fs_copy,
 	msstd_fs_create_directory,
 	msstd_fs_create_link,
 	msstd_fs_directory_close,
@@ -59,7 +57,6 @@ import (
 	msstd_fs_file_data_sync,
 	msstd_fs_file_read_at,
 	msstd_fs_file_read_file,
-	msstd_fs_file_read_lines,
 	msstd_fs_file_read_vectors,
 	msstd_fs_file_seek,
 	msstd_fs_file_set_times,
@@ -70,7 +67,6 @@ import (
 	msstd_fs_file_unlock,
 	msstd_fs_file_write_at,
 	msstd_fs_file_write_vectors,
-	msstd_fs_glob_entries,
 	msstd_fs_hard_link,
 	msstd_fs_list,
 	msstd_fs_open,
@@ -82,10 +78,8 @@ import (
 	msstd_fs_set_times,
 	msstd_fs_stat,
 	msstd_fs_stat_filesystem,
-	msstd_fs_temporary_close,
 	msstd_fs_temporary_directory,
-	msstd_fs_temporary_open,
-	msstd_fs_temporary_path,
+	msstd_fs_temporary_remove,
 	msstd_fs_temporary_root,
 	msstd_fs_truncate,
 	msstd_fs_watch,
@@ -96,6 +90,7 @@ import (
 	msstd_io_close,
 	msstd_io_read,
 	msstd_io_write_bytes from "@std/internal/fs.ms",
+	fs_copy, fs_glob_entries from "@std/internal/fs_tree.ms",
 )
 
 // The name and kind flags for one child returned by a directory listing.
@@ -397,7 +392,51 @@ fn FileHandle.set_times(accessed, modified Timestamp) Void! {
 // `max_bytes` or lines than `max_lines` returns EOVERFLOW. A negative `max_bytes`
 // or `max_lines` returns EINVAL.
 fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
-	return msstd_fs_file_read_lines(self.native, max_bytes, max_lines)
+	if max_bytes != null and max_bytes < 0 { return error(invalid_input()) }
+	if max_lines != null and max_lines < 0 { return error(invalid_input()) }
+
+	data := self.read_file(max_bytes)?
+	text := data.into_string()
+	if text == null { return error(Error("invalid data", kind: "EBADMSG")) }
+
+	raw := text.view_bytes()
+	len := raw.length()
+	var line_count = 0
+	var count_at = 0
+	var terminated = true
+
+	while count_at < len {
+		nl := raw.index_of_byte(10, count_at)
+		line_count += 1
+
+		if nl == null {
+			terminated = false
+			break
+		}
+
+		count_at = nl + 1
+	}
+
+	if max_lines != null and line_count > max_lines {
+		return error(Error("limit exceeded", kind: "EOVERFLOW"))
+	}
+
+	var out = List[String]()
+	var start = 0
+
+	while start < len {
+		nl := raw.index_of_byte(10, start)
+		at_newline := nl != null
+		i := nl or len
+		var end = i
+		if (at_newline or terminated) and end > start and raw[end - 1] == 13 {
+			end -= 1
+		}
+		out.append(text.view(start, end).clone())
+		start = i + 1
+	}
+
+	return ok(out)
 }
 
 // Chunks of a file from its current position, until the end.
@@ -508,21 +547,22 @@ fn watch_stream(move watcher RawWatcher) ReadStream[FileEvent] {
 
 // A temporary directory whose contents are removed when it is closed.
 export opaque type TemporaryDirectory {
-	// The runtime handle for the directory; it is released by `close` and owned by this
-	// value.
-	native NativeTemporary
+	// The absolute path of the temporary directory, removed when closed.
+	dir String
 }
 
 // Removes the directory and everything inside it.
 // Safe to call repeatedly.
 fn move TemporaryDirectory.close() Void! {
-	void msstd_fs_temporary_close(self.native)
+	if not self.dir.is_empty() {
+		void msstd_fs_temporary_remove(self.dir)
+	}
 }
 
 // Returns the absolute path of the directory, created under the host's temporary
 // root.
 fn TemporaryDirectory.path() String {
-	return msstd_fs_temporary_path(self.native)
+	return self.dir.clone()
 }
 
 // One filesystem change and the affected path.
@@ -665,57 +705,7 @@ export fn glob(
 	options GlobOptions,
 	move exclude (fn(PathEntry) Bool)? = null,
 ) List[PathEntry]! {
-	return msstd_fs_glob_entries(
-		path,
-		options.patterns,
-		options.exclude,
-		options.follow_links,
-		options.max_entries,
-		options.max_results,
-		excluding(exclude),
-	)
-}
-
-// The native walk calls its filter with the fields of a `PathEntry`; this adapts the
-// caller's predicate.
-fn excluding(
-	move exclude (fn(PathEntry) Bool)?
-) (fn(String, String, Bool, Bool) Bool)? {
-	if exclude != null {
-		return fn(path, name String, directory, symlink Bool) Bool {
-			return exclude(
-				PathEntry(
-					path: path.clone(),
-					entry: DirectoryEntry(
-						name: name.clone(),
-						directory: directory,
-						symlink: symlink,
-					),
-				)
-			)
-		}
-	}
-	return null
-}
-
-// The bits of the native copy's flags: recursive 1, replace 2, error on an existing
-// destination 4, dereference 8, preserve timestamps 16, verbatim symlinks 32.
-fn copy_flags(options CopyOptions) Int {
-	var flags = 4
-	if options.recursive { flags += 1 }
-	if options.replace { flags += 2 }
-	if options.dereference { flags += 8 }
-	if options.preserve_timestamps { flags += 16 }
-	if options.verbatim_symlinks { flags += 32 }
-	return flags
-}
-
-fn clone_code(mode CloneMode) Int {
-	match mode {
-		Off => return 0
-		Prefer => return 1
-		Require => return 2
-	}
+	return fs_glob_entries(path, options, exclude)
 }
 
 /*
@@ -734,33 +724,31 @@ copy("a.txt", "b.txt", CopyOptions(replace: true))?
 // ms: effect std.fs.read
 // ms: effect std.fs.write
 export fn copy(source, destination String, options CopyOptions = CopyOptions()) Void! {
-	return msstd_fs_copy(
-		source,
-		destination,
-		copy_flags(options),
-		clone_code(options.clone),
-		options.max_entries,
-		options.max_bytes,
-		options.filter,
-	)
+	return fs_copy(source, destination, options)
 }
 
 // Resolves symlinks and returns the canonical absolute path.
 // ms: effect std.fs.read
 export fn canonicalize(path String) String! {
-	return msstd_fs_canonicalize(path)
+	raw := msstd_fs_canonicalize(path.view_bytes())?
+	text := raw.into_string()
+	if text == null {
+		return error(Error(f"operation not supported: {path}", kind: "ENOTSUP"))
+	}
+
+	return ok(text)
 }
 
 // Creates one directory; recursive defaults to False, requiring its parent to exist.
 // ms: effect std.fs.write
 export fn create_directory(path String, recursive Bool = false) Void! {
-	return msstd_fs_create_directory(path, recursive)
+	return msstd_fs_create_directory(path.view_bytes(), recursive)
 }
 
 // Creates a symbolic link at `path` pointing to `target`.
 // ms: effect std.fs.write
 export fn create_symlink(path, target String) Void! {
-	return msstd_fs_create_link(path, target)
+	return msstd_fs_create_link(path.view_bytes(), target.view_bytes())
 }
 
 // Lists a directory in native order. A directory with more than `max_entries` entries
@@ -788,11 +776,11 @@ fn move WritePermit.close() Void! {
 }
 
 fn already_exists() Error {
-	return Error("filesystem: already exists", kind: "EEXIST")
+	return Error("already exists", kind: "EEXIST")
 }
 
 fn invalid_input() Error {
-	return Error("filesystem: invalid input", kind: "EINVAL")
+	return Error("invalid input", kind: "EINVAL")
 }
 
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`
@@ -807,7 +795,13 @@ export fn read_file(path String, max_bytes Int? = null) Promise[Bytes] {
 // A path that is not a link returns EINVAL.
 // ms: effect std.fs.read
 export fn read_symlink(path String) String! {
-	return msstd_fs_read_link(path)
+	raw := msstd_fs_read_link(path.view_bytes())?
+	text := raw.into_string()
+	if text == null {
+		return error(Error(f"operation not supported: {path}", kind: "ENOTSUP"))
+	}
+
+	return ok(text)
 }
 
 // Removes a file or an empty directory. With `recursive`, it removes a directory and
@@ -815,7 +809,7 @@ export fn read_symlink(path String) String! {
 // path returns ENOENT, except that a recursive removal of a missing path succeeds.
 // ms: effect std.fs.delete
 export fn remove(path String, recursive Bool = false) Void! {
-	return msstd_fs_remove(path, recursive)
+	return msstd_fs_remove(path.view_bytes(), recursive)
 }
 
 // Moves `source` to `destination` using the operating system's rename, applying its
@@ -831,7 +825,7 @@ export fn rename(source, destination String) Void! {
 // target and False describes the link itself.
 // ms: effect std.fs.read
 export fn stat(path String, follow_links Bool = true) FileInfo! {
-	return msstd_fs_stat(path, follow_links)
+	return msstd_fs_stat(path.view_bytes(), follow_links)
 }
 
 // Reports whether `path` names anything. A missing path (ENOENT) or a missing directory
@@ -915,7 +909,7 @@ fn append_held(path String, data Bytes, held Bool) Void! {
 // which returns ENOTSUP on hosts lacking this operation.
 // ms: effect std.fs.write
 export fn chmod(path String, mode Int, follow_links Bool = true) Void! {
-	return msstd_fs_chmod(path, mode, follow: follow_links)
+	return msstd_fs_chmod(path.view_bytes(), mode, follow: follow_links)
 }
 
 // Sets the owning user and group of `path` by numeric id; -1 leaves that id unchanged.
@@ -944,7 +938,12 @@ export fn set_times(
 	modified Timestamp,
 	follow_links Bool = true,
 ) Void! {
-	return msstd_fs_set_times(path, accessed, modified, follow: follow_links)
+	return msstd_fs_set_times(
+		path.view_bytes(),
+		accessed,
+		modified,
+		follow: follow_links,
+	)
 }
 
 // Creates `destination` as another name for the file at `source`. An existing
@@ -985,7 +984,12 @@ export fn open(
 	mode OpenMode = OpenMode.Read,
 	options OpenOptions = OpenOptions(),
 ) FileHandle! {
-	return msstd_fs_open(path, open_flags(mode, options.exclusive), options.permissions)
+	native := msstd_fs_open(
+		path.view_bytes(),
+		open_flags(mode, options.exclusive),
+		options.permissions,
+	)?
+	return ok(FileHandle(native: native))
 }
 
 // Opens `path` as a directory cursor that yields one child per `read` in native order;
@@ -1226,7 +1230,7 @@ export fn watch(
 // `temporary_directory`.
 // ms: effect std.fs.write
 export fn temporary(prefix String) TemporaryDirectory! {
-	return msstd_fs_temporary_open(prefix)
+	return ok(TemporaryDirectory(dir: temporary_directory(prefix)?))
 }
 
 // Returns capacity and free-space statistics for the filesystem containing `path`.

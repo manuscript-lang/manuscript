@@ -1,3 +1,4 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.random.read
 
@@ -21,7 +22,7 @@ import (
 	draw_float,
 	draw_int,
 	draw_shuffle,
-	msstd_random_os_bytes from "@std/internal/random.ms",
+	os_bytes from "@std/internal/random.ms",
 )
 
 // Returns a secure integer from the operating system's entropy, at least `min` and
@@ -113,7 +114,7 @@ export fn choice[T](hold values List[T]) &T?! {
 // ms: effect std.random.read
 export fn sample[T Clonable](values List[T], count Int) List[T]! {
 	if count < 0 or count > values.length() {
-		return error(Error("random: invalid input", kind: "EINVAL"))
+		return error(Error("invalid input", kind: "EINVAL"))
 	}
 
 	var order = positions(if count == 0 { 0 } else { values.length() })
@@ -136,7 +137,7 @@ export fn weighted_choice[T](hold values List[T], weights List[Float]) &T?! {
 	if values.is_empty() and weights.is_empty() { return ok(null) }
 
 	total := weight_total(values.length(), weights)
-	if total == 0.0 { return error(Error("random: invalid input", kind: "EINVAL")) }
+	if total == 0.0 { return error(Error("invalid input", kind: "EINVAL")) }
 
 	point := float()?
 	return ok(values[weighted_position(weights, point, total)])
@@ -219,7 +220,7 @@ fn scaled_weighted_position(weights List[Float], unit_draw Float) Int {
 // chunks.
 // ms: effect std.random.read
 export fn random_bytes(count Int) Bytes! {
-	return msstd_random_os_bytes(count)
+	return os_bytes(count)
 }
 
 /*

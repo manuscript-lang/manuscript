@@ -35,11 +35,6 @@ static uint32_t finish(Lower *cx, LowerFn *fn, uint32_t slot, MirValue result) {
   return slot;
 }
 
-static MirValue receiver(LowerFn *fn, MirValue address, MirTy ty) {
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
-  return mir_b_emit(&fn->b, MOP_Load, &address, 1, of_type, ty);
-}
-
 /* `fn(slot, out)`: the type's own text, moved into the string `out` addresses. */
 static uint32_t text_hook(Lower *cx, MirTy ty, uint32_t method) {
   const uint32_t slot = reserve(cx, "shape.text", MIR_VOID);
@@ -47,10 +42,9 @@ static uint32_t text_hook(Lower *cx, MirTy ty, uint32_t method) {
   LowerFn fn = fn_begin_reserved(cx, &reserved);
   MirValue args[2];
   mir_b_params(&fn.b, args, 2);
-  MirValue self = receiver(&fn, args[0], ty);
-  const MirValue text = mir_b_call(&fn.b, method, &self, 1);
-  const MirValue stored[2] = {args[1], text};
-  (void)mir_b_emit(&fn.b, MOP_Put, stored, 2, (MirImm){0}, MIR_NONE);
+  const MirValue self = mir_b_load(&fn.b, args[0], ty);
+  const MirValue text = mir_b_call1(&fn.b, method, self);
+  mir_b_put(&fn.b, args[1], text);
   return finish(cx, &fn, slot, MIR_NONE);
 }
 
@@ -62,17 +56,13 @@ static uint32_t json_hook(Lower *cx, MirTy ty, MirTy tree_ty, uint32_t method) {
   LowerFn fn = fn_begin_reserved(cx, &reserved);
   MirValue args[2];
   mir_b_params(&fn.b, args, 2);
-  MirValue self = receiver(&fn, args[0], ty);
-  const MirValue tree = mir_b_call(&fn.b, method, &self, 1);
-  const MirImm tree_imm = {.tag = MI_TY, .a = tree_ty};
-  const MirValue holder = mir_b_emit(&fn.b, MOP_Slot, NULL, 0, tree_imm, MIR_PTR);
-  const MirValue stored[2] = {holder, tree};
-  (void)mir_b_emit(&fn.b, MOP_Put, stored, 2, (MirImm){0}, MIR_NONE);
-  const MirValue table = mir_b_emit(&fn.b, MOP_Shape, NULL, 0, tree_imm, MIR_PTR);
-  const MirValue operands[3] = {args[1], table, holder};
-  const MirValue status = fn_runtime_call(&fn, mir_name(cx->module, ms_span_of_text("msstd_json_w_value")), operands, 3, MIR_UINT8);
-  const MirValue back = mir_b_emit(&fn.b, MOP_Take, &holder, 1, tree_imm, tree_ty);
-  (void)mir_b_emit(&fn.b, MOP_Drop, &back, 1, (MirImm){0}, MIR_NONE);
+  const MirValue self = mir_b_load(&fn.b, args[0], ty);
+  const MirValue tree = mir_b_call1(&fn.b, method, self);
+  const MirValue holder = mir_b_slot_with(&fn.b, tree_ty, tree, true);
+  const MirValue table = mir_b_emit0(&fn.b, MOP_Shape, mir_imm_ty(tree_ty), MIR_PTR);
+  const MirValue status = fn_rt_cstr3(&fn, "msstd_json_w_value", args[1], table, holder, MIR_UINT8);
+  const MirValue back = mir_b_take(&fn.b, holder, tree_ty);
+  mir_b_drop(&fn.b, back);
   return finish(cx, &fn, slot, status);
 }
 
@@ -191,6 +181,5 @@ static void lower_shape_hooks(Lower *cx, MirTy ty) {
 
 MirValue fn_shape(LowerFn *fn, MirTy ty) {
   lower_shape_hooks(fn->cx, ty);
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
-  return mir_b_emit(&fn->b, MOP_Shape, NULL, 0, of_type, MIR_PTR);
+  return mir_b_emit0(&fn->b, MOP_Shape, mir_imm_ty(ty), MIR_PTR);
 }

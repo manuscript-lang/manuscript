@@ -6,7 +6,7 @@ Builds link with the linker bundled in ms on every platform; no C compiler or SD
 
 Options:
   --json                Capture output and emit one versioned result; a runtime fault is reported as data
-  --build-type <level>  Debug, Release, or MinSizeRel (case-insensitive)
+  --build-type <level>  Debug, Release, MinSizeRel, or ReleaseFast (case-insensitive)
   --link <file>         Link an object or static library that defines `extern fn` symbols (repeatable)
   --static              Linux: link a static musl executable instead of the system glibc
   Default build type: Debug (light LLVM optimization, builds faster); use --build-type Release for full optimization

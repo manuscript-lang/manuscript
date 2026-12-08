@@ -19,7 +19,7 @@
 #include "cli/test_document.h"
 #include "cli/test_options.h"
 #include "cli/test_records.h"
-#include "cli/watch.h"
+#include "cli/clock.h"
 
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2, DEFAULT_BENCH_TIMEOUT_MS = 600000, NANOS_PER_MS = 1000000 };
 
@@ -172,7 +172,7 @@ typedef struct Limit {
 
 static bool past_limit(void *context) {
   Limit *limit = context;
-  limit->expired = limit->expired || (limit->limit_ms > 0 && watch_now_ms() - limit->began_ms >= limit->limit_ms);
+  limit->expired = limit->expired || (limit->limit_ms > 0 && clock_now_ms() - limit->began_ms >= limit->limit_ms);
   return limit->expired;
 }
 
@@ -209,7 +209,7 @@ static Outcome run_one(MsArena *arena, MsSpan executable, MsSpan working, const 
   for (size_t i = 0; i < options->program.len; i++) {
     ms_span_list_push(&argv, options->program.ptr[i]);
   }
-  Limit limit = {.began_ms = watch_now_ms(), .limit_ms = (uint64_t)options->timeout_ms};
+  Limit limit = {.began_ms = clock_now_ms(), .limit_ms = (uint64_t)options->timeout_ms};
   const MsProcessSpec spec = {.argv = argv.ptr, .argc = argv.len, .directory = working, .env = env.ptr, .envc = env.len,
                               .log_path = printed, .error_path = errors, .supervise = past_limit,
                               .supervise_context = &limit};
@@ -352,9 +352,9 @@ static size_t run_plan(const Run *run, const MsTestOptions *options, size_t repe
     const MsSpan name = run->names->ptr[index];
     DocumentCase *row = &run->document->cases[p];
     print_line(arena, "RUN %S\n", name, (MsSpan){0});
-    const uint64_t began = watch_now_ms();
+    const uint64_t began = clock_now_ms();
     const Outcome outcome = run_one(arena, run->executable, run->working, options, index, run->names->len, run->folder, p);
-    row->nanos = (int64_t)(watch_now_ms() - began) * NANOS_PER_MS;
+    row->nanos = (int64_t)(clock_now_ms() - began) * NANOS_PER_MS;
     if (outcome.measured) {
       print_line(arena, "BENCH %S: ", name, (MsSpan){0});
       print_line(arena, "%S\n", describe_stats(arena, outcome.stats), (MsSpan){0});
@@ -390,7 +390,7 @@ static int build_and_run(Run *run, const MsTestOptions *options, MsSpan input, i
   run->executable = ms_message_format(arena, MS_TEMP_PROGRAM, run->folder, (MsSpan){0});
   const MsInvocation *invocation = run->invocation;
   const MsLinkRequest request = {.program = &run->checked->program, .entry = run->checked->entry,
-                                 .source_path = ms_pipeline_source_path(&run->checked->graph, run->checked->entry),
+                                 .source_path = ms_pipeline_source_path(&run->checked->graph, run->checked->entry), .graph = &run->checked->graph,
                                  .build_type = invocation->build_type, .output = run->executable,
                                  .link = invocation->link.ptr, .link_count = invocation->link.len,
                                  .static_libc = invocation->static_libc, .temporary = true, .tests = true, .bench = true,
@@ -403,9 +403,9 @@ static int build_and_run(Run *run, const MsTestOptions *options, MsSpan input, i
     return 0;
   }
   const char *reason = "";
-  const uint64_t began = watch_now_ms();
+  const uint64_t began = clock_now_ms();
   const size_t failed = run_plan(run, options, options->repeat, &reason);
-  run->document->nanos = (int64_t)(watch_now_ms() - began) * NANOS_PER_MS;
+  run->document->nanos = (int64_t)(clock_now_ms() - began) * NANOS_PER_MS;
   run->document->reason = ms_span_of_text(reason);
   ms_path_remove_tree(run->folder);
   ms_string_release(&directory);

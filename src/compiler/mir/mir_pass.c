@@ -105,22 +105,6 @@ MirInst mir_inst(MirOp op, MirImm imm, MirValue res, MirLoc loc, MirValue *args,
   return (MirInst){.op = (uint8_t)op, .imm = imm, .res = res, .loc = loc, .args = args, .nargs = count};
 }
 
-MirImm mir_imm_none(void) {
-  return (MirImm){.tag = MI_NONE};
-}
-
-MirImm mir_imm_int(int64_t value) {
-  return (MirImm){.tag = MI_INT, .i = value};
-}
-
-MirImm mir_imm_cc(MirCc cc) {
-  return (MirImm){.tag = MI_CC, .a = (uint32_t)cc};
-}
-
-MirImm mir_imm_ext(uint32_t external) {
-  return (MirImm){.tag = MI_EXT, .a = external};
-}
-
 MirFunc mir_func_stand_in(MirModule *module, const MirFunc *func) {
   MirFunc stand_in;
   mir_func_init(module, &stand_in, MS_NAME_EMPTY, func->params, func->nparams, func->ret);

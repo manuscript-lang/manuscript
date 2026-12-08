@@ -141,13 +141,6 @@ void ms_edge_disarm(MsEdge *edge, int fd) {
   }
 }
 
-void ms_edge_forget(MsEdge *edge, int fd) {
-  if (fd >= 0 && (size_t)fd < edge->rows.len && edge->rows.ptr[fd].cookie != 0) {
-    (void)epoll_ctl(edge->epoll, EPOLL_CTL_DEL, fd, NULL);
-    edge->rows.ptr[fd] = (EdgeRow){0};
-  }
-}
-
 void ms_edge_forget_cookie(MsEdge *edge, int fd, uint64_t cookie) {
   if (fd >= 0 && (size_t)fd < edge->rows.len && edge->rows.ptr[fd].cookie == cookie) {
     (void)epoll_ctl(edge->epoll, EPOLL_CTL_DEL, fd, NULL);
@@ -228,10 +221,6 @@ bool ms_edge_arm(MsEdge *edge, int fd, uint32_t bits, MsIoRing *ring) {
   return false;
 }
 void ms_edge_disarm(MsEdge *edge, int fd) {
-  (void)edge;
-  (void)fd;
-}
-void ms_edge_forget(MsEdge *edge, int fd) {
   (void)edge;
   (void)fd;
 }

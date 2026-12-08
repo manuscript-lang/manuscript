@@ -1,22 +1,19 @@
 // ms: allow_effect std.clock.read
+// ms: allow_effect ffi
 
 import (
 	Bytes, BytesBuilder, join from "@std/bytes.ms",
 	ReadStream, through from "@std/io/io.ms",
 
-	ArchiveLimits,
-	NativeDecoder,
-	NativeEncoder,
-	msstd_archive_pack,
-	msstd_archive_unpack,
-	msstd_compress_compress,
-	msstd_compress_decoder_end,
-	msstd_compress_decoder_new,
-	msstd_compress_decoder_push,
-	msstd_compress_decompress,
-	msstd_compress_encoder_end,
-	msstd_compress_encoder_new,
-	msstd_compress_encoder_push from "@std/internal/archive.ms",
+	archive_pack, archive_unpack from "@std/internal/archive.ms",
+	ZlibDecoder,
+	ZlibEncoder,
+	zlib_compress,
+	zlib_decoder_inactive,
+	zlib_decoder_new,
+	zlib_decompress,
+	zlib_encoder_inactive,
+	zlib_encoder_new from "@std/internal/compress.ms",
 )
 
 // One file or directory in an archive. Paths use forward slashes.
@@ -64,7 +61,7 @@ export fn pack(
 	format ArchiveFormat,
 	max_bytes Int? = null,
 ) Bytes! {
-	return msstd_archive_pack(entries, archive_format_code(format), max_bytes)
+	return archive_pack(entries, archive_format_code(format), max_bytes)
 }
 
 // Decodes archive `data` in `format`, applying the entry and size limits in
@@ -74,12 +71,13 @@ export fn unpack(
 	format ArchiveFormat,
 	options ArchiveOptions = ArchiveOptions(),
 ) List[ArchiveEntry]! {
-	limits := ArchiveLimits(
-		max_entries: options.max_entries,
-		max_entry_bytes: options.max_entry_bytes,
-		max_total_bytes: options.max_bytes,
+	return archive_unpack(
+		data,
+		archive_format_code(format),
+		options.max_entries,
+		options.max_entry_bytes,
+		options.max_bytes,
 	)
-	return msstd_archive_unpack(data, archive_format_code(format), limits)
 }
 
 // A compression format. `Deflate` is raw DEFLATE without a wrapper.
@@ -114,7 +112,7 @@ export fn compress(
 	format CompressionFormat,
 	options CompressOptions = CompressOptions(),
 ) Bytes! {
-	return msstd_compress_compress(
+	return zlib_compress(
 		data,
 		compression_format_code(format),
 		options.level,
@@ -129,37 +127,46 @@ export fn decompress(
 	format CompressionFormat,
 	max_bytes Int? = null,
 ) Bytes! {
-	return msstd_compress_decompress(data, compression_format_code(format), max_bytes)
+	return zlib_decompress(data, compression_format_code(format), max_bytes)
 }
 
-type Compressing {
-	encoder NativeEncoder?
+type CompressingSource {
+	input ReadStream[Bytes]
+	encoder ZlibEncoder
+	finished Bool
 	failure Error?
 }
 
-fn var Compressing.step(move value Bytes, var out List[Bytes]) Void! {
+fn var CompressingSource.next() Bytes?! {
+	if self.finished { return ok(null) }
+
 	failure := self.failure
 	if failure != null { return error(failure.clone()) }
 
-	encoder := self.encoder
+	while true {
+		step := self.input.next()?
+		chunk := step
 
-	if encoder != null {
-		packed := msstd_compress_encoder_push(encoder, value)
-		if not packed.is_empty() {
-			out.append(packed)
+		if chunk != null {
+			packed := self.encoder.push(chunk)
+			if not packed.is_empty() { return ok(packed) }
+		} else {
+			self.finished = true
+
+			tail := self.encoder.end()
+			enc := self.encoder
+			self.encoder = zlib_encoder_inactive()
+			void enc.close()
+			if not tail.is_empty() { return ok(tail) }
+
+			return ok(null)
 		}
 	}
 }
 
-fn var Compressing.finish(var out List[Bytes]) Void! {
-	failure := self.failure
-	if failure != null { return error(failure.clone()) }
-
-	encoder := self.encoder
-	if encoder != null {
-		out.append(msstd_compress_encoder_end(encoder))
-	}
-	self.encoder = null
+fn move CompressingSource.close() Void! {
+	void self.encoder.close()
+	return self.input.close()
 }
 
 // Compresses a byte stream into `format`, chunk by chunk, holding only the codec's
@@ -170,47 +177,86 @@ export fn compressed(
 	format CompressionFormat,
 	level Int = 6,
 ) ReadStream[Bytes] {
-	made := msstd_compress_encoder_new(compression_format_code(format), level)
-	var step = Compressing(encoder: null, failure: null)
-
-	if made.is_error() {
-		step.failure = made.err().clone()
-	} else {
-		step.encoder = made.get()
+	made := zlib_encoder_new(compression_format_code(format), level)
+	var cause Error? = if made.is_error() { made.err().clone() } else { null }
+	if encoder := made {
+		return ReadStream[Bytes](
+			CompressingSource(
+				input: input,
+				encoder: encoder,
+				finished: false,
+				failure: null,
+			)
+		)
 	}
 
-	return through[Bytes, Bytes](input, step)
+	return ReadStream[Bytes](
+		CompressingSource(
+			input: input,
+			encoder: zlib_encoder_inactive(),
+			finished: false,
+			failure: cause,
+		)
+	)
 }
 
-type Decompressing {
-	decoder NativeDecoder?
+type DecompressingSource {
+	input ReadStream[Bytes]
+	decoder ZlibDecoder
+	finished Bool
 	failure Error?
 }
 
-fn var Decompressing.step(move value Bytes, var out List[Bytes]) Void! {
+fn var DecompressingSource.next() Bytes?! {
+	if self.finished { return ok(null) }
+
 	failure := self.failure
 	if failure != null { return error(failure.clone()) }
 
-	decoder := self.decoder
+	while true {
+		step := self.input.next()?
+		chunk := step
 
-	if decoder != null {
-		plain := msstd_compress_decoder_push(decoder, value)?
-		if not plain.is_empty() { out.append(plain) }
+		if chunk != null {
+			res := self.decoder.push(chunk)
+
+			if res.is_error() {
+				err := res.err().clone()
+				self.failure = err.clone()
+
+				dec := self.decoder
+				self.decoder = zlib_decoder_inactive()
+				void dec.close()
+				return error(err)
+			}
+
+			plain := res.get_or(Bytes([]))
+			if not plain.is_empty() { return ok(plain) }
+		} else {
+			self.finished = true
+
+			res := self.decoder.end()
+			dec := self.decoder
+			self.decoder = zlib_decoder_inactive()
+			void dec.close()
+
+			if res.is_error() {
+				err := res.err().clone()
+				self.failure = err.clone()
+				return error(err)
+			}
+
+			plain := res.get_or(Bytes([]))
+			if not plain.is_empty() { return ok(plain) }
+
+			return ok(null)
+		}
 	}
 }
 
-fn var Decompressing.finish(var out List[Bytes]) Void! {
-	failure := self.failure
-	if failure != null { return error(failure.clone()) }
-
-	decoder := self.decoder
-
-	if decoder != null {
-		plain := msstd_compress_decoder_end(decoder)?
-		if not plain.is_empty() { out.append(plain) }
-	}
-
-	self.decoder = null
+fn move DecompressingSource.close() Void! {
+	void self.decoder.close()
+	return self.input.close()
 }
 
 // Decompresses a byte stream from `format`, chunk by chunk. Malformed or truncated
@@ -222,16 +268,27 @@ export fn decompressed(
 	format CompressionFormat,
 	max_bytes Int? = null,
 ) ReadStream[Bytes] {
-	made := msstd_compress_decoder_new(compression_format_code(format), max_bytes)
-	var step = Decompressing(decoder: null, failure: null)
-
-	if made.is_error() {
-		step.failure = made.err().clone()
-	} else {
-		step.decoder = made.get()
+	made := zlib_decoder_new(compression_format_code(format), max_bytes)
+	var cause Error? = if made.is_error() { made.err().clone() } else { null }
+	if decoder := made {
+		return ReadStream[Bytes](
+			DecompressingSource(
+				input: input,
+				decoder: decoder,
+				finished: false,
+				failure: null,
+			)
+		)
 	}
 
-	return through[Bytes, Bytes](input, step)
+	return ReadStream[Bytes](
+		DecompressingSource(
+			input: input,
+			decoder: zlib_decoder_inactive(),
+			finished: false,
+			failure: cause,
+		)
+	)
 }
 
 // Internal: reads the octal (or base-256) size field of a tar header block; -1 when
@@ -339,7 +396,7 @@ type TarEntries {
 // Internal: fails with `EOVERFLOW` when a member of `size` data bytes exceeds
 // `max_entry_bytes` or would take the archive past `max_bytes`.
 fn TarEntries.check_size(size Int) Void! {
-	over Void! := error(Error("archive: limit exceeded", kind: "EOVERFLOW"))
+	over Void! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	most := self.options.max_entry_bytes
 	if most != null {
 		if size > most { return over }
@@ -367,7 +424,7 @@ fn TarEntries.member_length(ended Bool) Int! {
 		flag := block.get_or(156, 0).to_int()
 		var size = tar_size(block)
 		var padded = 0
-		if size < 0 { return error(Error("archive: invalid archive", kind: "EBADMSG")) }
+		if size < 0 { return error(Error("invalid archive", kind: "EBADMSG")) }
 
 		// 'x', 'g', 'L' and 'K' carry data for the header that follows them.
 		extension := flag == 120 or flag == 103 or flag == 76 or flag == 75
@@ -416,7 +473,7 @@ fn TarEntries.member_length(ended Bool) Int! {
 // Internal: applies `unpack`'s whole-archive path rules across members: no duplicate
 // path, no file that is also a directory, and no entry below a file.
 fn var TarEntries.admit(path String, directory Bool) Void! {
-	invalid Void! := error(Error("archive: invalid archive", kind: "EBADMSG"))
+	invalid Void! := error(Error("invalid archive", kind: "EBADMSG"))
 	if self.names.contains(
 		path.clone()
 	) { return invalid }
@@ -475,14 +532,14 @@ fn var TarEntries.drain(var out List[ArchiveEntry], ended Bool) Void! {
 		most := self.options.max_entries
 		if most != null {
 			if self.count > most {
-				return error(Error("archive: limit exceeded", kind: "EOVERFLOW"))
+				return error(Error("limit exceeded", kind: "EOVERFLOW"))
 			}
 		}
 
 		most := self.options.max_bytes
 		if most != null {
 			if self.total > most {
-				return error(Error("archive: limit exceeded", kind: "EOVERFLOW"))
+				return error(Error("limit exceeded", kind: "EOVERFLOW"))
 			}
 		}
 	}
@@ -501,7 +558,7 @@ fn var TarEntries.finish(var out List[ArchiveEntry]) Void! {
 	self.drain(out, true)?
 	if self.done or self.buffer.is_empty() { return ok() }
 
-	return error(Error("archive: truncated tar", kind: "EBADMSG"))
+	return error(Error("truncated tar", kind: "EBADMSG"))
 }
 
 // Reads the entries of a tar byte stream one at a time, for archives too big to hold

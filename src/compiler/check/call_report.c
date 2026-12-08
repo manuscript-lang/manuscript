@@ -4,7 +4,7 @@
  * parameter twice, and a parameter left without an argument. The unmatched arguments are still typed so their
  * own diagnostics and facts exist. */
 #include "compiler/check/call_internal.h"
-#include "compiler/check/suggest.h"
+#include "compiler/check/check_internal.h"
 
 static MsPos advance(MsPos pos, size_t bytes) {
   return (MsPos){pos.offset + (uint32_t)bytes, pos.line, pos.column + (uint32_t)bytes};
@@ -99,33 +99,28 @@ static void report_extra(Body *body, const Target *target, const MsExpr *call, c
   const MsExpr *callee = call->u.call.callee;
   const bool get = callee->kind == MS_E_MEMBER &&
                    ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "get");
-  MsStrBuild text = ms_strbuild_new();
   if (get && !*hinted) {
     *hinted = true;
-    ms_strbuild_append_text(&text, "too many positional arguments; `get` takes no fallback, write `get_or` to supply "
-                                   "one; did you mean 'get_or'?");
-    report_text(body, call->pos, 3, &text);
+    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
+                     "too many positional arguments; `get` takes no fallback, write `get_or` to supply one; did you mean 'get_or'?");
+    ms_check_attach_end(body->program, advance(call->pos, 3));
   } else if (!*hinted) {
-    ms_strbuild_append_text(&text, "too many positional arguments; every parameter is already supplied, so remove "
-                                   "this argument");
-    report_text(body, arg->pos, 0, &text);
+    ms_check_reportf(body->program, body->module, arg->pos, MS_CHECK_TYPE,
+                     "too many positional arguments; every parameter is already supplied, so remove this argument");
   }
   (void)target;
-  ms_strbuild_free(&text);
 }
 
 static void report_labelled(Body *body, const Target *target, const MsArg *arg, ArgState state) {
   const MsSpan name = ms_names_span(body->program->names, arg->name);
-  MsStrBuild text = ms_strbuild_new();
   if (state == ARG_DUPLICATE) {
-    ms_strbuild_append_text(&text, "duplicate argument ");
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, "; pass each argument once");
-  } else {
-    ms_strbuild_append_text(&text, "unknown argument ");
-    ms_strbuild_append(&text, name);
-    unknown_hint(body, target, name, &text);
+    ms_check_reportf(body->program, body->module, arg->pos, MS_CHECK_TYPE,
+                     "duplicate argument %S; pass each argument once", name);
+    return;
   }
+  MsStrBuild text = ms_strbuild_new();
+  ms_check_appendf(body->program, &text, "unknown argument %S", name);
+  unknown_hint(body, target, name, &text);
   report_text(body, arg->pos, 0, &text);
   ms_strbuild_free(&text);
 }
@@ -149,7 +144,8 @@ static bool omittable(const Body *body, const Target *target, const MsTyParam *p
   const MsParams *declared = target->ast != NULL ? target->ast : target->names;
   const bool void_payload = target->ref.kind == MS_REF_CASE && ms_ty_param_count(types, target->sig) == 1 &&
                             (ms_ty_is(types, param->ty, MS_BUILTIN_Void) || ms_ty_kind(types, param->ty) == MS_TY_VARIABLE);
-  return void_payload || (param->flags & MS_PARAM_LIFTED) != 0 ||
+  const bool c_field = target->ref.kind == MS_REF_TYPE && body_is_c_struct(body, ms_ty_result(types, target->sig));
+  return void_payload || c_field || (param->flags & MS_PARAM_LIFTED) != 0 ||
          (declared != NULL ? index < declared->len && body_param_omittable(body, declared->ptr[index])
                            : ms_ty_is(types, param->ty, MS_BUILTIN_Nullable));
 }
@@ -164,25 +160,20 @@ static void report_missing(Body *body, const Target *target, const MsExpr *call,
     return; /* a type argument nothing fixes is reported as one that cannot be inferred */
   }
   MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "missing argument ");
   const bool positional = target_positional(body, target, index);
   if (positional) {
-    ms_strbuild_printf(&text, "%zu", index + 1);
+    ms_check_appendf(body->program, &text, "missing argument %zu: ", index + 1);
   } else {
-    ms_strbuild_append(&text, param_name(body, target, index));
+    ms_check_appendf(body->program, &text, "missing argument %S: ", param_name(body, target, index));
   }
-  ms_strbuild_append_text(&text, ": ");
   append_param_type(body, &text, shown);
   if (target->name.len != 0) {
-    ms_strbuild_append_text(&text, " in call to ");
-    ms_strbuild_append(&text, target->name);
+    ms_check_appendf(body->program, &text, " in call to %S", target->name);
   }
   if (positional) {
     ms_strbuild_append_text(&text, "; pass it positionally, without a label");
   } else {
-    ms_strbuild_append_text(&text, "; add '");
-    ms_strbuild_append(&text, param_name(body, target, index));
-    ms_strbuild_append_text(&text, ": <");
+    ms_check_appendf(body->program, &text, "; add '%S: <", param_name(body, target, index));
     append_param_type(body, &text, shown);
     ms_strbuild_append_text(&text, ">'");
   }
@@ -237,15 +228,12 @@ void body_report_arguments(Body *body, const Target *target, const MsExpr *call,
     body->quiet = quiet;
     if (report && bytes_arg && !empty && got != MS_TY_NONE && ms_ty_kind(&body->program->types, got) != MS_TY_INVALID &&
         !is_bytes_list(body, got)) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "expected List[UInt8] or List[Int], found ");
-      ms_ty_show(&text, body->program->names, &body->program->types, got);
-      ms_strbuild_append_text(&text, " (in argument of Bytes)");
-      if (ms_ty_is(&body->program->types, got, MS_BUILTIN_String)) {
-        ms_strbuild_append_text(&text, "; to encode a String as UTF-8 bytes, call `.to_bytes()`");
-      }
-      report_text(body, arg->value->pos, 0, &text);
-      ms_strbuild_free(&text);
+      ms_check_reportf(body->program, body->module, arg->value->pos, MS_CHECK_TYPE,
+                       "expected List[UInt8] or List[Int], found %T (in argument of Bytes)%s",
+                       got,
+                       ms_ty_is(&body->program->types, got, MS_BUILTIN_String)
+                           ? "; to encode a String as UTF-8 bytes, call `.to_bytes()`"
+                           : "");
     }
   }
   const MsTyTable *types = &body->program->types;

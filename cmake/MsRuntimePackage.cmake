@@ -135,11 +135,10 @@ set(MS_RUNTIME_STATIC_ARCHIVES \"${musl_archive_list}\")
       "-DMS_EXE=$<TARGET_FILE:${executable}>" "-DFILES=${files}" "-DLIST=${CMAKE_BINARY_DIR}/generated/ms_runtime_list.cmake"
       "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}" "-DBINARY_DIR=${CMAKE_BINARY_DIR}" "-DOS=${CMAKE_SYSTEM_NAME}"
       "-DARCH=${CMAKE_SYSTEM_PROCESSOR}" "-DOUT=${CMAKE_BINARY_DIR}/dist"
-      "-DMS_LLVM_SHIM=$<TARGET_FILE:ms_llvm_shim>" "-DMS_CRANELIFT_SHIM=$<TARGET_FILE:ms_cranelift_shim>"
       -P "${CMAKE_SOURCE_DIR}/cmake/MsPackage.cmake"
-    DEPENDS ${executable} ms_llvm_shim ms_cranelift_shim COMMENT "Assembling the distribution archive" VERBATIM)
+    DEPENDS ${executable} COMMENT "Assembling the distribution archive" VERBATIM)
   add_custom_target(dist-smoke
-    COMMAND ${CMAKE_COMMAND} "-DDIST=${CMAKE_BINARY_DIR}/dist" "-DWORK=${CMAKE_BINARY_DIR}/dist-smoke"
+    COMMAND ${CMAKE_COMMAND} "-DDIST=${CMAKE_BINARY_DIR}/dist" "-DWORK=${CMAKE_BINARY_DIR}/dist-smoke" "-DSOURCE=${CMAKE_SOURCE_DIR}"
       -P "${CMAKE_SOURCE_DIR}/cmake/PackageSmoke.cmake"
     DEPENDS dist COMMENT "Building the hello example with the unpacked archive alone" VERBATIM)
   target_include_directories(${executable} PRIVATE "${CMAKE_BINARY_DIR}/generated")
@@ -227,6 +226,7 @@ function(ms_add_musl_runtime)
     list(APPEND musl_inputs ${tp_inputs})
   endforeach()
   list(APPEND musl_inputs
+    "${CMAKE_SOURCE_DIR}/src/runtime/core/ucd.bin"
     "${CMAKE_SOURCE_DIR}/src/runtime/std/tzdata.bin"
     "${CMAKE_SOURCE_DIR}/src/third_party/libpsl_data/suffixes_dafsa.h"
     "${CMAKE_SOURCE_DIR}/src/third_party/c-libs.lock")

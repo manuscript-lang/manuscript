@@ -204,7 +204,7 @@ test "expanded packages run through compiler" {
 }
 
 test "malformed and bounded inputs return errors" {
-	failure1 Bytes! := error(Error("encoding: invalid data", kind: "EBADMSG"))
+	failure1 Bytes! := error(Error("invalid data", kind: "EBADMSG"))
 	(
 		expect_equal(
 			base64_decode(text: "Zh==", url_safe: false, max_bytes: 10),
@@ -212,7 +212,7 @@ test "malformed and bounded inputs return errors" {
 		)?
 	)
 
-	failure2 Bytes! := error(Error("encoding: limit exceeded", kind: "EOVERFLOW"))
+	failure2 Bytes! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(hex_decode(text: "abcd", max_bytes: 1), failure2)?
 
 	limits := JsonOptions(max_bytes: 100, max_depth: 2, max_values: 10)
@@ -220,11 +220,11 @@ test "malformed and bounded inputs return errors" {
 	(
 		expect_equal(
 			failure3.err().message,
-			"JSON: invalid data: line 1, column 14: duplicate object key",
+			"invalid data: line 1, column 14: duplicate object key",
 		)?
 	)
 
-	failure4 JsonValue! := error(Error("JSON: limit exceeded", kind: "EOVERFLOW"))
+	failure4 JsonValue! := error(Error("limit exceeded", kind: "EOVERFLOW"))
 	expect_equal(parse(text: "[[[]]]", options: limits), failure4)?
 }
 // expect-exit: 0

@@ -18,13 +18,14 @@
 #include "cli/search_symbol_command.h"
 #include "cli/bench_command.h"
 #include "cli/clean_command.h"
+#include "cli/run_command.h"
 #include "cli/test_command.h"
 
 enum { EXIT_USAGE = 2 };
 
 /* Commands the `ms` command line accepts. Borrowed static strings. */
 static const char *const COMMANDS[] = {
-    "check",   "fmt",    "build",  "run",    "test", "bench", "clean", "map",
+    "check",   "fmt",    "build",  "run",    "test", "bench", "clean",
     "init",    "install", "add",   "remove", "search", "lsp", "help",  "dev",
 };
 
@@ -76,11 +77,10 @@ static int dispatch(int argc, char **argv) {
   if (ms_cstr_equal(argv[1], "check")) return ms_check_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "fmt")) return ms_fmt_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "build")) return ms_build_route(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "run")) return ms_run_route(argc - 2, argv + 2);
+  if (ms_cstr_equal(argv[1], "run")) return ms_run_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "test")) return ms_test_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "bench")) return ms_bench_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "clean")) return ms_clean_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "map")) return ms_map_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "dev")) return ms_dev_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "search")) return ms_search_symbol_command(argc - 2, argv + 2);
   if (ms_cstr_equal(argv[1], "lsp")) return ms_lsp_command(argc - 2, argv + 2);

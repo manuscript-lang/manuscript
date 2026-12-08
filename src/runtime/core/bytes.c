@@ -31,46 +31,11 @@ static bool check_byte(const char *what, int64_t value) {
   return false;
 }
 
-void msrt_bytes_drop(MsBytes *b) {
-  ms_bytes_free(b); /* a view borrows its storage and frees nothing */
-}
-
 void msrt_bytes_copy(const MsBytes *b, MsBytes *out) {
   *out = ms_bytes_from_span(ms_bytes_span(b));
 }
 
-int64_t msrt_bytes_length(const MsBytes *b) {
-  return (int64_t)b->len;
-}
-
-uint8_t msrt_bytes_is_empty(const MsBytes *b) {
-  return b->len == 0;
-}
-
 /* ---- search ---- */
-
-static bool find_bytes(const MsBytes *b, const MsBytes *v, size_t *out) {
-  const size_t at = ms_find(b->ptr, b->len, v->ptr, v->len);
-  if (at == SIZE_MAX) {
-    return false;
-  }
-  *out = at;
-  return true;
-}
-
-uint8_t msrt_bytes_contains(const MsBytes *b, const MsBytes *v) {
-  size_t at = 0;
-  return find_bytes(b, v, &at);
-}
-
-uint8_t msrt_bytes_index_of(const MsBytes *b, const MsBytes *v, int64_t *out) {
-  size_t at = 0;
-  if (!find_bytes(b, v, &at)) {
-    return 0;
-  }
-  *out = (int64_t)at;
-  return 1;
-}
 
 /* `index_of_byte(value, start)`: the first offset at or after `start` holding `value`. */
 uint8_t msrt_bytes_index_of_byte(const MsBytes *b, int64_t value, int64_t start, int64_t *out) {
@@ -86,25 +51,18 @@ uint8_t msrt_bytes_index_of_byte(const MsBytes *b, int64_t value, int64_t start,
   return 1;
 }
 
-uint8_t msrt_bytes_last_index_of(const MsBytes *b, const MsBytes *v, int64_t *out) {
+int64_t msrt_bytes_find(const MsBytes *b, const MsBytes *v) {
+  const size_t at = ms_find(b->ptr, b->len, v->ptr, v->len);
+  return at == SIZE_MAX ? -1 : (int64_t)at;
+}
+
+int64_t msrt_bytes_rfind(const MsBytes *b, const MsBytes *v) {
   const size_t at = ms_rfind(b->ptr, b->len, v->ptr, v->len);
-  if (at == SIZE_MAX) {
-    return 0;
-  }
-  *out = (int64_t)at;
-  return 1;
+  return at == SIZE_MAX ? -1 : (int64_t)at;
 }
 
-uint8_t msrt_bytes_starts_with(const MsBytes *b, const MsBytes *v) {
-  return v->len <= b->len && (v->len == 0 || __builtin_memcmp(b->ptr, v->ptr, v->len) == 0);
-}
-
-uint8_t msrt_bytes_ends_with(const MsBytes *b, const MsBytes *v) {
-  return v->len <= b->len && (v->len == 0 || __builtin_memcmp(b->ptr + b->len - v->len, v->ptr, v->len) == 0);
-}
-
-uint8_t msrt_bytes_eq(const MsBytes *a, const MsBytes *b) {
-  return a->len == b->len && (a->len == 0 || __builtin_memcmp(a->ptr, b->ptr, a->len) == 0);
+const uint8_t *msrt_bytes_data(const MsBytes *b) {
+  return b->ptr;
 }
 
 /* ---- reads and views ---- */
@@ -166,8 +124,6 @@ void msrt_bytes_with_value(const MsBytes *b, int64_t index, int64_t value, MsByt
 
 /* ---- builder access ---- */
 
-int64_t msrt_bytesbuilder_length(const MsBytes *b) { return (int64_t)b->len; }
-
 /* Empties the builder and keeps its buffer. */
 void msrt_bytesbuilder_clear(MsBytes *b) { b->len = 0; }
 
@@ -188,11 +144,6 @@ void msrt_bytesbuilder_set(MsBytes *b, int64_t index, int64_t value) {
     return;
   }
   b->ptr[position] = (uint8_t)value;
-}
-
-/* `view(start, end)`: borrows the appended bytes, valid until the builder next changes. */
-void msrt_bytesbuilder_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
-  msrt_bytes_view(b, start, end, out);
 }
 
 /* ---- building ---- */
@@ -273,15 +224,6 @@ void msrt_bytes_split(const MsBytes *b, const MsBytes *sep, MsList *out) {
     start += found + sep->len;
   }
   *out = parts;
-}
-
-/* `values()` and `Bytes(values)`: a `List[UInt8]` stores one byte per element, the layout of the bytes. */
-void msrt_bytes_values(const MsBytes *b, MsBytes *out) {
-  msrt_bytes_copy(b, out);
-}
-
-void msrt_bytes_from_values(const MsBytes *values, MsBytes *out) {
-  msrt_bytes_copy(values, out);
 }
 
 /* `Bytes([...])` of a list of Ints: each element narrowed to its low byte. */
@@ -372,4 +314,15 @@ uint8_t msrt_bytes_read_word(const MsBytes *b, int64_t at, int64_t width, uint8_
   }
   *out = (int64_t)raw;
   return MS_STATUS_OK;
+}
+
+void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsBytes *out) {
+  if (len <= 0 || src == NULL) {
+    *out = empty_bytes;
+    return;
+  }
+  const size_t size = (size_t)len;
+  uint8_t *buffer = ms_alloc(size);
+  __builtin_memcpy(buffer, src, size);
+  *out = (MsBytes){.ptr = buffer, .len = size, .cap = size};
 }

@@ -1,9 +1,11 @@
+// ms: allow_effect ffi
+
 import (
 	Bytes from "@std/bytes.ms",
 
-	msstd_time_system_zone,
-	msstd_time_system_zone_file,
-	msstd_time_zone_data from "@std/internal/time.ms",
+	time_system_zone,
+	time_system_zone_file,
+	time_zone_data from "@std/internal/time.ms",
 )
 
 // Time zones for @std/time: UTC, fixed offsets such as `+05:30`, the host's local zone
@@ -139,11 +141,11 @@ fn Zone.offset_for_local(local Int) Int {
 }
 
 fn bad_zone() Error {
-	return Error("time: invalid zone data", kind: "EBADMSG")
+	return Error("invalid zone data", kind: "EBADMSG")
 }
 
 fn unknown_zone() Error {
-	return Error("time: unknown zone", kind: "EINVAL")
+	return Error("unknown zone", kind: "EINVAL")
 }
 
 // Division and remainder that round toward negative infinity.
@@ -598,7 +600,7 @@ fn named(name String) Zone! {
 		"windows/"
 	) { return error(unknown_zone()) }
 
-	data := msstd_time_zone_data(name)
+	data := time_zone_data(name)
 	if data.is_empty() { return error(unknown_zone()) }
 
 	return from_tzif(name, data, false)
@@ -606,11 +608,11 @@ fn named(name String) Zone! {
 
 // The host's zone from the system's setting; UTC when it cannot be told.
 fn host_zone() Zone {
-	spec := msstd_time_system_zone()
+	spec := time_system_zone()
 
 	if spec.starts_with("windows:") {
 		iana := (
-			msstd_time_zone_data(
+			time_zone_data(
 				f"windows/{spec.view(8, spec.length())}"
 			).decode_utf8()
 			or ""
@@ -638,7 +640,7 @@ fn host_zone() Zone {
 		if zone := named(spec.view(5, spec.length())) { return zone }
 	}
 
-	file := msstd_time_system_zone_file().get_or("".to_bytes())
+	file := time_system_zone_file().get_or("".to_bytes())
 	if not file.is_empty() {
 		if zone := from_tzif("", file, true) { return zone }
 	}

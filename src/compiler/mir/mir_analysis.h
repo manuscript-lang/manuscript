@@ -147,7 +147,7 @@ void mir_narrow_range(const MirModule *module, MirTy from, MirTy to, int64_t *lo
 MS_NODISCARD MS_NONNULL bool mir_sized_result_range(const MirModule *module, const MirFunc *func,
                                                     const MirInst *inst, int64_t *lo, int64_t *hi);
 
-/* ---- editing (mir_edit.c) ---- */
+/* ---- editing ---- */
 
 /* The interned name `<base><suffix>`. */
 MsName mir_name_suffixed(MirModule *module, MsName base, MsSpan suffix);

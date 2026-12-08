@@ -38,14 +38,14 @@ test "library results compose with failure values without a reporting implementa
 	expect_equal(number, 300)?
 	expect_equal(
 		(expect_error(read_number(Bytes([128])))?),
-		InputFailure.Binary(Error("binary: incomplete varint", kind: "EBADMSG")),
+		InputFailure.Binary(Error("incomplete varint", kind: "EBADMSG")),
 	)?
 
 	duration := expect_ok(read_duration("1.5us"))?
 	expect_equal(duration.to_nanoseconds(), 1500)?
 	expect_equal(
 		(expect_error(read_duration("invalid"))?),
-		InputFailure.Time(Error("time: invalid data", kind: "EBADMSG")),
+		InputFailure.Time(Error("invalid data", kind: "EBADMSG")),
 	)?
 }
 

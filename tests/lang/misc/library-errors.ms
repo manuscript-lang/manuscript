@@ -36,7 +36,7 @@ test "library errors carry a kind callers can branch on" {
 			expect_equal(describe_error(cause), "malformed input")?
 			expect_equal(
 				cause.message,
-				"JSON: invalid data: line 1, column 2: unexpected end of input",
+				"invalid data: line 1, column 2: unexpected end of input",
 			)?
 		}
 	}
@@ -51,7 +51,7 @@ test "propagation with try forwards the same Error" {
 	}
 
 	expect_equal(cause.kind, "EBADMSG")?
-	expect_equal(cause.message, "encoding: invalid data")?
+	expect_equal(cause.message, "invalid data")?
 }
 
 test "an Error built by hand has a message, a kind and details" {

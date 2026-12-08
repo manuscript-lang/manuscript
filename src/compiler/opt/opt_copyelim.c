@@ -125,36 +125,53 @@ bool cpe_first_after(const CpeBlockUses *u, const MirBlockData *b, MirValue v, u
 CpeBorrows cpe_borrows_of(MsArena *arena, const MirModule *m, const MirFunc *f,
                bool strict) {
   CpeBorrows br = {MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->values.len + 2), NULL};
-  __builtin_memset(br.start, 0, sizeof(uint32_t) * ((size_t)f->values.len + 2));
-  for (int pass = 0; pass < 2; pass++) {
-    uint32_t *fill = NULL;
-    if (pass == 1) {
-      for (uint32_t v = 0; v <= f->values.len; v++) {
-        br.start[v + 1] += br.start[v];
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *inst = &blk->insts.ptr[i];
+      if (inst->res == MIR_NONE || inst->nargs == 0) {
+        continue;
       }
-      br.list = MS_ARENA_NEW_ARRAY(arena, MirValue, (size_t)br.start[f->values.len + 1] + 1);
-      fill = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->values.len + 1);
-      __builtin_memcpy(fill, br.start, sizeof(uint32_t) * ((size_t)f->values.len + 1));
+      MirMode mode = MM_BORROW;
+      const bool has = mir_result_mode(m, f, inst, &mode);
+      /* A result that borrows, or (loosely) an owned view; strictly, only an owned one that
+       * has a result mode at all. */
+      const bool borrows = strict ? has && (mode != MM_MOVE || mir_result_views(m, f, inst))
+                    : (has && mode != MM_MOVE) || mir_result_views(m, f, inst);
+      if (!borrows) {
+        continue;
+      }
+      for (uint32_t k = 0; k < inst->nargs; k++) {
+        br.start[inst->args[k] + 1]++;
+      }
     }
-    for (uint32_t b = 0; b < f->blocks.len; b++) {
-      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-        const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
-        MirMode mode = MM_BORROW;
-        const bool has = mir_result_mode(m, f, inst, &mode);
-        /* A result that borrows, or (loosely) an owned view; strictly, only an owned one that
-         * has a result mode at all. */
-        const bool borrows = strict ? has && (mode != MM_MOVE || mir_result_views(m, f, inst))
-                      : (has && mode != MM_MOVE) || mir_result_views(m, f, inst);
-        if (inst->res == MIR_NONE || !borrows) {
-          continue;
-        }
-        for (uint32_t k = 0; k < inst->nargs; k++) {
-          if (pass == 0) {
-            br.start[inst->args[k] + 1]++;
-          } else {
-            br.list[fill[inst->args[k]]++] = inst->res;
-          }
-        }
+  }
+  for (uint32_t v = 0; v <= f->values.len; v++) {
+    br.start[v + 1] += br.start[v];
+  }
+  const uint32_t total = br.start[f->values.len + 1];
+  if (total == 0) {
+    return br;
+  }
+  br.list = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirValue, (size_t)total + 1);
+  uint32_t *fill = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)f->values.len + 1);
+  __builtin_memcpy(fill, br.start, sizeof(uint32_t) * ((size_t)f->values.len + 1));
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *inst = &blk->insts.ptr[i];
+      if (inst->res == MIR_NONE || inst->nargs == 0) {
+        continue;
+      }
+      MirMode mode = MM_BORROW;
+      const bool has = mir_result_mode(m, f, inst, &mode);
+      const bool borrows = strict ? has && (mode != MM_MOVE || mir_result_views(m, f, inst))
+                    : (has && mode != MM_MOVE) || mir_result_views(m, f, inst);
+      if (!borrows) {
+        continue;
+      }
+      for (uint32_t k = 0; k < inst->nargs; k++) {
+        br.list[fill[inst->args[k]]++] = inst->res;
       }
     }
   }
@@ -182,24 +199,31 @@ void cpe_hold(const CpeBorrows *br, MirValue v, uint32_t nvalues, bool *held,
 /* Values that may be interface views (`iface.borrow`, `iface.view`, a view returner's result) or
  * hold one: an owned value whose payload is borrowed from elsewhere. A copy of such a value owns
  * its payload, so the copy is never turned into a move or a take of the source. */
-static void cpe_taint_view_returners(const MirModule *m, const MirFunc *f, bool *tainted) {
+static bool cpe_taint_seed(const MirModule *m, const MirFunc *f, bool *tainted) {
+  bool any = false;
   for (uint32_t b = 0; b < f->blocks.len; b++) {
-    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-      const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
-      if (inst->op != MOP_CallRt || inst->imm.tag != MI_EXT ||
-        m->externs.ptr[inst->imm.a].role != MR_VIEW_RESULT) {
-        continue;
-      }
-      for (uint32_t k = 0; k < inst->nargs; k++) {
-        if (mir_value_ty(f, inst->args[k]) == MIR_PTR) {
-          tainted[inst->args[k]] = true;
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *inst = &blk->insts.ptr[i];
+      if (inst->op == MOP_CallRt && inst->imm.tag == MI_EXT &&
+          m->externs.ptr[inst->imm.a].role == MR_VIEW_RESULT) {
+        for (uint32_t k = 0; k < inst->nargs; k++) {
+          if (mir_value_ty(f, inst->args[k]) == MIR_PTR) {
+            tainted[inst->args[k]] = true;
+            any = true;
+          }
         }
+      }
+      if (inst->res != MIR_NONE && mir_result_views(m, f, inst)) {
+        tainted[inst->res] = true;
+        any = true;
       }
     }
   }
+  return any;
 }
 
-static bool cpe_taint_inst(const MirModule *m, const MirFunc *f, const MirInst *inst, bool *tainted) {
+static bool cpe_taint_inst(const MirInst *inst, bool *tainted) {
   bool changed = false;
   if ((inst->op == MOP_Put || inst->op == MOP_Store) && inst->nargs >= 2 &&
     tainted[inst->args[1]] && !tainted[inst->args[0]]) {
@@ -209,24 +233,21 @@ static bool cpe_taint_inst(const MirModule *m, const MirFunc *f, const MirInst *
   if (inst->res == MIR_NONE || tainted[inst->res]) {
     return changed;
   }
-  bool hit = mir_result_views(m, f, inst);
-  if (!hit && inst->op != MOP_Clone && !mir_op_is_call((MirOp)inst->op)) {
-    for (uint32_t k = 0; k < inst->nargs && !hit; k++) {
-      hit = tainted[inst->args[k]];
+  if (inst->op != MOP_Clone && !mir_op_is_call((MirOp)inst->op)) {
+    for (uint32_t k = 0; k < inst->nargs; k++) {
+      if (tainted[inst->args[k]]) {
+        tainted[inst->res] = true;
+        return true;
+      }
     }
-  }
-  if (hit) {
-    tainted[inst->res] = true;
-    changed = true;
   }
   return changed;
 }
 
-static bool cpe_taint_block(const MirModule *m, const MirFunc *f, const MirBlockData *blk,
-             bool *tainted) {
+static bool cpe_taint_block(const MirFunc *f, const MirBlockData *blk, bool *tainted) {
   bool changed = false;
   for (uint32_t i = 0; i < blk->insts.len; i++) {
-    changed |= cpe_taint_inst(m, f, &blk->insts.ptr[i], tainted);
+    changed |= cpe_taint_inst(&blk->insts.ptr[i], tainted);
   }
   for (uint32_t t = 0; t < mir_term_ntargets(&blk->term); t++) {
     const MirTarget *target = mir_term_target_const(&blk->term, t);
@@ -243,13 +264,14 @@ static bool cpe_taint_block(const MirModule *m, const MirFunc *f, const MirBlock
 
 bool *cpe_view_tainted(MsArena *arena, const MirModule *m, const MirFunc *f) {
   bool *tainted = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)f->values.len + 1);
-  __builtin_memset(tainted, 0, sizeof(bool) * ((size_t)f->values.len + 1));
-  cpe_taint_view_returners(m, f, tainted);
+  if (!cpe_taint_seed(m, f, tainted)) {
+    return tainted;
+  }
   bool changed = true;
   while (changed) {
     changed = false;
     for (uint32_t b = 0; b < f->blocks.len; b++) {
-      changed |= cpe_taint_block(m, f, &f->blocks.ptr[b], tainted);
+      changed |= cpe_taint_block(f, &f->blocks.ptr[b], tainted);
     }
   }
   return tainted;
@@ -356,73 +378,103 @@ bool cpe_has_op(const MirFunc *f, MirOp op) {
   return false;
 }
 
-/* A copy of a string literal is the literal: literals are inline or static, never owned, so the copy allocates nothing
- * and its drop frees nothing (`print`'s default `end` cloned and freed "\n" on every call). The copy's uses read the
- * literal, and the drops of either go. */
-static bool cpe_literal_copies(MsArena *arena, const MirModule *m, MirFunc *f) {
-  bool *literal = cpe_new_flags(arena, f);
-  MirValue *copy_of = cpe_new_values(arena, f, MIR_NONE);
-  bool found = false;
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirInstList *insts = &f->blocks.ptr[b].insts;
-    for (uint32_t i = 0; i < insts->len; i++) {
-      const MirInst *inst = &insts->ptr[i];
-      if (inst->op == MOP_StrLit) {
-        literal[inst->res] = true;
-      } else if (inst->op == MOP_Clone && inst->res != MIR_NONE && literal[inst->args[0]]) {
-        copy_of[inst->res] = inst->args[0];
-        found = true;
+/* ---- a copy of a value that never changes ---- */
+
+/* Values that stay valid and unchanged for the whole function: borrowed parameters and borrowed
+ * projections of them. */
+static bool *cpe_stable_values(MsArena *arena, const MirFunc *f) {
+  bool *stable = cpe_new_flags(arena, f);
+  for (uint32_t p = 0; p < f->blocks.ptr[0].params.len; p++) {
+    stable[f->blocks.ptr[0].params.ptr[p].value] = f->blocks.ptr[0].params.ptr[p].mode == MM_BORROW;
+  }
+  MirBlock *order = NULL;
+  const uint32_t n = mir_rpo(arena, f, &order);
+  /* Definitions precede uses in reverse post-order, so one sweep suffices. */
+  for (uint32_t k = 0; k < n; k++) {
+    const MirBlockData *b = &f->blocks.ptr[order[k]];
+    for (uint32_t i = 0; i < b->insts.len; i++) {
+      const MirInst *inst = &b->insts.ptr[i];
+      const bool projection = inst->op == MOP_TypeGet || inst->op == MOP_AltGet ||
+                  inst->op == MOP_OptGet || inst->op == MOP_ListGet ||
+                  inst->op == MOP_ListGetNn || inst->op == MOP_ListGetU;
+      if (projection && inst->res != MIR_NONE && stable[inst->args[0]]) {
+        stable[inst->res] = true;
       }
     }
   }
-  if (!found) {
-    return false;
-  }
-  /* A copy that is moved on (a call that takes it, a branch argument, a return) must stay owned. */
+  return stable;
+}
+
+/* Keeps an alias only while every use of the copy is a read-only operand or one of its drops. */
+static void cpe_prune_aliases(MsArena *arena, const MirModule *m, const MirFunc *f,
+              MirValue *alias) {
+  uint32_t widest = 1;
   for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *block = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < block->insts.len; i++) {
-      const MirInst *inst = &block->insts.ptr[i];
-      if (inst->op == MOP_Drop) {
-        continue;
-      }
-      MirMode modes[16];
-      const bool known = inst->nargs <= 16;
-      if (known) {
-        mir_arg_modes(m, f, inst, modes);
-      }
-      for (uint32_t a = 0; a < inst->nargs; a++) {
-        if (!known || modes[a] != MM_BORROW) {
-          copy_of[inst->args[a]] = MIR_NONE;
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      widest = f->blocks.ptr[b].insts.ptr[i].nargs > widest ? f->blocks.ptr[b].insts.ptr[i].nargs : widest;
+    }
+  }
+  MirMode *modes = MS_ARENA_NEW_ARRAY(arena, MirMode, (size_t)widest + 1);
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
+      mir_arg_modes(m, f, inst, modes);
+      for (uint32_t k = 0; k < inst->nargs; k++) {
+        if (alias[inst->args[k]] != MIR_NONE && modes[k] != MM_BORROW &&
+          inst->op != MOP_Drop) {
+          alias[inst->args[k]] = MIR_NONE;
         }
       }
-    }
-    const MirTerm *term = &block->term;
-    if (term->value != MIR_NONE) {
-      copy_of[term->value] = MIR_NONE;
-    }
-    for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
-      const MirTarget *edge = mir_term_target_const(term, k);
-      for (uint32_t a = 0; a < edge->nargs; a++) {
-        copy_of[edge->args[a]] = MIR_NONE;
+      if (inst->op == MOP_DropIf && inst->nargs > 1) {
+        alias[inst->args[1]] = MIR_NONE;
       }
     }
   }
-  cpe_apply_rename(f, copy_of, true);
+}
+
+static void cpe_clear_term(void *ctx, MirValue v) {
+  ((MirValue *)ctx)[v] = MIR_NONE;
+}
+
+/* Replaces each copy of a stable value by its source and removes the copies and their drops. */
+static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
+  const bool *stable = cpe_stable_values(arena, f);
+  MirValue *alias = cpe_new_values(arena, f, MIR_NONE);
+  bool any = false;
   for (uint32_t b = 0; b < f->blocks.len; b++) {
-    MirInstList *insts = &f->blocks.ptr[b].insts;
-    size_t out = 0;
-    for (uint32_t i = 0; i < insts->len; i++) {
-      const MirInst *inst = &insts->ptr[i];
-      const bool gone = (inst->op == MOP_Clone && inst->res != MIR_NONE && copy_of[inst->res] != MIR_NONE) ||
-                        (inst->op == MOP_Drop && inst->nargs == 1 && literal[inst->args[0]]);
-      if (!gone) {
-        insts->ptr[out++] = *inst;
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
+      if (inst->op == MOP_Clone && inst->res != MIR_NONE && stable[inst->args[0]]) {
+        alias[inst->res] = inst->args[0];
+        any = true;
       }
     }
-    insts->len = out;
   }
-  return true;
+  if (!any) {
+    return false;
+  }
+  cpe_prune_aliases(arena, m, f, alias);
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    mir_term_each_value(&f->blocks.ptr[b].term, cpe_clear_term, alias);
+  }
+  bool changed = false;
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    MirBlockData *blk = &f->blocks.ptr[b];
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *inst = &blk->insts.ptr[i];
+      const bool gone = (inst->op == MOP_Clone && inst->res != MIR_NONE &&
+               alias[inst->res] != MIR_NONE) ||
+               (inst->op == MOP_Drop && alias[inst->args[0]] != MIR_NONE);
+      changed |= gone;
+      if (!gone) {
+        blk->insts.ptr[kept++] = *inst;
+      }
+    }
+    blk->insts.len = kept;
+  }
+  cpe_apply_rename(f, alias, false);
+  return changed;
 }
 
 bool opt_copyelim_func(MirModule *m, MirFunc *f) {
@@ -430,14 +482,10 @@ bool opt_copyelim_func(MirModule *m, MirFunc *f) {
     return false;
   }
   MsArena arena = ms_arena_new();
-  bool changed = cpe_literal_copies(&arena, m, f);
-  changed |= cpe_alias_stable(&arena, m, f);
+  bool changed = cpe_alias_stable(&arena, m, f);
   changed |= cpe_move_dead_sources(&arena, m, f);
   changed |= cpe_move_across(&arena, m, f);
-  changed |= cpe_borrow_local_copies(&arena, m, f);
   changed |= cpe_unbox_dead_sources(&arena, m, f);
-  changed |= cpe_unbox_dead_options(&arena, m, f);
-  changed |= cpe_unbox_across(&arena, m, f);
   ms_arena_free(&arena);
   return changed;
 }

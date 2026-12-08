@@ -12,13 +12,13 @@
 
 /* ---- shared constructors ---- */
 
-/* Raises the fault "string: limit exceeded". */
+/* Raises the fault "limit exceeded". */
 static void msrt_string_limit_fault(void) {
-  ms_fault_text(MS_FAULT_KIND_FAULT, "string: limit exceeded");
+  ms_fault_text(MS_FAULT_KIND_FAULT, "limit exceeded");
 }
 
 void msrt_string_limit_post(void) {
-  ms_fault_post_text(MS_FAULT_KIND_FAULT, "string: limit exceeded");
+  ms_fault_post_text(MS_FAULT_KIND_FAULT, "limit exceeded");
 }
 
 /* a + b, raising the fault past the string limit (for callers compiled code reaches; natives use the _post forms). */

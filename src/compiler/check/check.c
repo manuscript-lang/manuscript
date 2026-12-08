@@ -1,18 +1,9 @@
 /* compiler/check/check.c: the checker's entry point; runs the passes over a module graph in order. */
-#include "compiler/check/fallthrough.h"
-#include "compiler/check/message_fixes.h"
-#include "compiler/check/order.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/body.h"
-#include "compiler/check/constants.h"
-#include "compiler/check/exports.h"
 #include "compiler/check/methods.h"
-#include "compiler/check/mutate.h"
-#include "compiler/check/lazy_std.h"
-#include "compiler/check/mod_cache.h"
 #include "compiler/check/std_cache.h"
 #include "compiler/check/names.h"
-#include "compiler/check/returns.h"
-#include "compiler/check/shadow.h"
 #include "compiler/check/program.h"
 
 static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *graph, const MsCheckOptions *opts) {
@@ -74,6 +65,11 @@ static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *
   }
   for (uint32_t index = 0; index < program->modules.len; index++) {
     if (!ms_check_is_user_module(program, index)) {
+      ms_check_aliases(program, index);
+    }
+  }
+  for (uint32_t index = 0; index < program->modules.len; index++) {
+    if (!ms_check_is_user_module(program, index)) {
       ms_check_signatures(program, index);
     }
   }
@@ -90,6 +86,7 @@ static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *
     ms_check_report_imports(program, index, graph->modules[index].source);
     program->stage = MS_STAGE_DECLARATIONS;
     ms_check_type_variables(program, index);
+    ms_check_aliases(program, index);
     ms_check_signatures(program, index);
     ms_check_methods(program, index);
     ms_check_constants(program, index);

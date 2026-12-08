@@ -1,12 +1,12 @@
 ms_executable(ms cli
   SOURCES
-    install_layout.c pipeline.c backend.c command_routes.c emit_command.c diagram_command.c review_command.c search_symbol_command.c doc_command.c search_project.c
-    fault_record.c inspect_command.c main.c check_command.c check_all_command.c fmt_command.c
+    install_layout.c pipeline.c backend.c command_routes.c emit_command.c search_symbol_command.c doc_command.c search_project.c
+    fault_record.c main.c check_command.c check_all_command.c fmt_command.c
     check_fix.c check_selection.c display.c files.c fmt_targets.c fmt_labels.c init_command.c
     invocation.c invocation_rules.c build_type.c build_command.c run_command.c test_command.c test_document.c
-    bench_command.c profile_command.c profile_folded.c test_options.c test_records.c test_run.c watch.c package_cache.c
+    bench_command.c test_options.c test_records.c test_run.c clock.c package_cache.c
     package_commands.c package_fetch.c package_git.c package_validate.c help_command.c help_text.c
-    explain_command.c clean_command.c cache_keys.c
+    clean_command.c cache_keys.c
   LINK ms_base ms_syntax ms_project ms_check ms_lower ms_mir ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp ms_std_text)
 file(STRINGS ${CMAKE_SOURCE_DIR}/.msversion MS_VERSION_TEXT LIMIT_COUNT 1)
 target_compile_definitions(ms PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
@@ -36,6 +36,14 @@ endif()
 # C structs passed to and returned from C functions by value, on both back ends (mir_c_abi.c).
 add_test(NAME c_abi_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DCC=${CMAKE_C_COMPILER}
   -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/c-abi -DWORK=${CMAKE_BINARY_DIR}/src/cli/c-abi -P ${CMAKE_SOURCE_DIR}/cmake/CAbiRun.cmake)
+
+# A project's `[link]` files go into the executable (src/compiler/project/manifest_packages.c).
+add_test(NAME c_link_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DCC=${CMAKE_C_COMPILER}
+  -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/c-link -DWORK=${CMAKE_BINARY_DIR}/src/cli/c-link -P ${CMAKE_SOURCE_DIR}/cmake/CLinkRun.cmake)
+
+# The layouts `@std/c/posix.ms` and `win32.ms` declare equal what the C compiler computes.
+add_test(NAME c_layout_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DCC=${CMAKE_C_COMPILER}
+  -DSOURCE=${CMAKE_SOURCE_DIR}/tests/checks/c-layout -DWORK=${CMAKE_BINARY_DIR}/src/cli/c-layout -P ${CMAKE_SOURCE_DIR}/cmake/CLayoutRun.cmake)
 
 # A build whose LLVM library cannot load fails with a message naming the setting, not a crash (#6843).
 add_test(NAME missing_tool COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK=${CMAKE_BINARY_DIR}/src/cli/missing-tool
@@ -73,14 +81,6 @@ add_test(NAME std_checkout COMMAND ms check --only types ${MS_STD_FILES})
 add_test(NAME package_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK=${CMAKE_BINARY_DIR}/src/cli/package
   -P ${CMAKE_SOURCE_DIR}/cmake/PackageRun.cmake)
 
-# The folded-stack conversion of `ms run --profile`, without the compiler.
-ms_executable(profile_folded_unit cli SOURCES profile_folded_unit.c profile_folded.c LINK ms_base)
-add_test(NAME driver_profile_folded COMMAND profile_folded_unit)
-
-# `ms run --profile` end to end: a program that burns CPU is built, run under the sampler and turned into a bundle.
-add_test(NAME profile_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK=${CMAKE_BINARY_DIR}/src/cli/profile
-  -DTOOL_DIR=${MS_COMPILER_BIN} -P ${CMAKE_SOURCE_DIR}/cmake/ProfileRun.cmake)
-
 # `ms bench` end to end: a real bench block is built and run, and the report's shape is checked.
 add_test(NAME bench_run COMMAND ${CMAKE_COMMAND} -DMS_C=$<TARGET_FILE:ms> -DWORK=${CMAKE_BINARY_DIR}/src/cli/bench
   -DTOOL_DIR=${MS_COMPILER_BIN} -P ${CMAKE_SOURCE_DIR}/cmake/BenchRun.cmake)
@@ -113,6 +113,12 @@ set_tests_properties(lsp_parity PROPERTIES ENVIRONMENT "MS=$<TARGET_FILE:ms>")
 add_test(NAME fuzz_syntax COMMAND ms run ${CMAKE_SOURCE_DIR}/tools/fuzz-syntax-selftest.ms
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(fuzz_syntax PROPERTIES ENVIRONMENT "MS=$<TARGET_FILE:ms>")
+
+# Loading shared libraries at run time (@std/c/dl.ms): a `CFn` from `Ptr.to_fn`, called with LLVM (Release) and Cranelift (Debug).
+foreach(build_type Release Debug)
+  add_test(NAME dl_${build_type} COMMAND ms test ${CMAKE_SOURCE_DIR}/tests/checks/dl/dl_test.ms --build-type ${build_type}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+endforeach()
 
 # The embedded-example check (docs-check) accepts a current example and rejects one in a removed syntax.
 add_test(NAME example_check_accepts_current COMMAND ms run ${CMAKE_SOURCE_DIR}/tools/example-check.ms -- tests/checks/examples/current.md

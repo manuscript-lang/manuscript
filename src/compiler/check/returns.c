@@ -1,7 +1,6 @@
 /* compiler/check/returns.c: the return-statement pass (see returns.h). */
-#include "compiler/check/returns.h"
+#include "compiler/check/check_internal.h"
 
-#include "compiler/check/fallthrough.h"
 
 typedef struct Returns {
   MsCheckProgram *program;
@@ -17,14 +16,12 @@ static void report_bare(Returns *pass, const MsStmt *stmt) {
   }
   MsStrBuild type = ms_strbuild_new();
   if (ms_fall_type_text(pass->program, pass->module, pass->func, pass->func->result, &type)) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "bare return requires Void or Void!; this function returns ");
-    ms_strbuild_append(&text, ms_strbuild_span(&type));
     const MsTypeRef *result = pass->func->result;
     const bool is_result = ms_span_is_text(ms_names_span(pass->program->names, result->name), "Result");
-    ms_strbuild_append_text(&text, is_result ? ", so write 'return ok(value)' for success or 'return error(e)' for failure"
-                                             : ", so write 'return <value>'");
-    ms_check_report(pass->program, pass->module, stmt->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+    ms_check_reportf(pass->program, pass->module, stmt->pos, MS_CHECK_TYPE,
+                     "bare return requires Void or Void!; this function returns %S, so write %s",
+                     ms_strbuild_span(&type),
+                     is_result ? "'return ok(value)' for success or 'return error(e)' for failure" : "'return <value>'");
   }
   ms_strbuild_free(&type);
 }

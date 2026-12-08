@@ -18,13 +18,22 @@ static const MirAltDef *result_def(const LowerFn *fn, MirTy ty, uint32_t *id) {
 }
 
 static MirValue build_case(LowerFn *fn, uint32_t alt, uint32_t which, MirValue payload, MirTy ty) {
-  const MirImm imm = {.tag = MI_CASE, .a = alt, .b = which};
   const bool has_field = fn->cx->module->alts.ptr[alt].cases[which].nfields > 0;
   if (payload == MIR_NONE && has_field) {
     payload = mir_b_unit(&fn->b);
   }
   const bool view = has_field && (fn->cx->module->alts.ptr[alt].borrowed >> which & 1u) != 0;
-  return fn_emit(fn, view ? MOP_AltView : MOP_AltNew, &payload, payload == MIR_NONE ? 0 : 1, imm, ty);
+  return fn_emit(fn, view ? MOP_AltView : MOP_AltNew, &payload, payload == MIR_NONE ? 0 : 1, mir_imm_case(alt, which),
+                 ty);
+}
+
+static void return_absent(LowerFn *fn, const MirTyData *ret) {
+  MirValue absent = ret->kind == MK_OPT ? mir_b_opt_none(&fn->b, fn->ret) : fn_default_result(fn);
+  if (absent != MIR_NONE) {
+    mir_b_disown(&fn->b, absent);
+  }
+  fn_scope_unwind(fn, 0);
+  mir_b_ret(&fn->b, absent);
 }
 
 /* Whether the end of the body may be reached: a function that returns a value has returned on every path the
@@ -46,7 +55,7 @@ MirValue fn_view_as_plain(LowerFn *fn, MirValue result, MirTy plain) {
       fn->cx->module->alts.ptr[mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, result))->id].borrowed == 0) {
     return result;
   }
-  const MirValue read = mir_b_emit(&fn->b, MOP_AltPlain, &result, 1, (MirImm){0}, plain);
+  const MirValue read = mir_b_emit1(&fn->b, MOP_AltPlain, result, mir_imm_none(), plain);
   fn->viewed = fn_grow(fn, fn->viewed, &fn->cviewed, fn->nviewed, sizeof(*fn->viewed));
   fn->viewed[fn->nviewed].plain = read;
   fn->viewed[fn->nviewed++].owner = result;
@@ -99,7 +108,7 @@ bool fn_return_view(LowerFn *fn, const MsExpr *expr, MirValue *out) {
   }
   /* A Result an argument holds, handed on whole: both cases view what it keeps, so nothing is copied. */
   if (handed != MIR_NONE && mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, handed))->kind == MK_ALT) {
-    *out = fn_emit(fn, MOP_AltBorrow, &handed, 1, (MirImm){0}, fn->ret);
+    *out = fn_emit1(fn, MOP_AltBorrow, handed, mir_imm_none(), fn->ret);
     return true;
   }
   *out = MIR_NONE;
@@ -128,7 +137,7 @@ MirValue fn_result_wrap(LowerFn *fn, MirValue value) {
   const MirValue wrapped = empty ? build_case(fn, alt, OK_CASE, MIR_NONE, fn->ret)
                                  : build_case(fn, alt, is_ok ? OK_CASE : ERR_CASE, value, fn->ret);
   /* The function returns it, so the scope that owns every fresh result must not drop it. */
-  (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &wrapped, 1, (MirImm){0}, MIR_NONE);
+  mir_b_disown(&fn->b, wrapped);
   return wrapped;
 }
 
@@ -141,22 +150,15 @@ static MirValue try_optional(LowerFn *fn, const MsExpr *expr, MirValue value) {
     return fn_fail(fn, "`?` on a nullable needs a function that returns a nullable or nothing") ? MIR_NONE : MIR_NONE;
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  const MirValue present = mir_b_emit(&fn->b, MOP_OptIsSome, &value, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue present = mir_b_opt_is_some(&fn->b, value);
   const MirBlock some_block = mir_b_new_block(&fn->b);
   const MirBlock none_block = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, present, some_block, NULL, 0, none_block, NULL, 0);
-  mir_b_seal_block(&fn->b, some_block);
-  mir_b_seal_block(&fn->b, none_block);
+  mir_b_cond_seal(&fn->b, present, some_block, none_block);
   mir_b_switch_to(&fn->b, none_block);
-  MirValue absent = ret->kind == MK_OPT ? mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, fn->ret) : fn_default_result(fn);
-  if (absent != MIR_NONE) {
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &absent, 1, (MirImm){0}, MIR_NONE);
-  }
-  fn_scope_unwind(fn, 0);
-  mir_b_ret(&fn->b, absent);
+  return_absent(fn, ret);
   mir_b_switch_to(&fn->b, some_block);
   const MirTy payload = mir_ty_data(fn->cx->module, opt_ty)->elem;
-  return mir_b_emit(&fn->b, MOP_OptGet, &value, 1, (MirImm){0}, payload);
+  return mir_b_opt_get(&fn->b, value, payload);
 }
 
 /* `place?.change()` where `place` is a field that lies in its record and holds a boxed optional (a recursive record's
@@ -171,22 +173,15 @@ static bool try_boxed_payload(LowerFn *fn, const MsExpr *expr, const MsExpr *pla
     return false;
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  const MirValue held = mir_b_emit(&fn->b, MOP_Load, &home, 1, (MirImm){.tag = MI_TY, .a = opt_ty}, opt_ty);
-  const MirValue present = mir_b_emit(&fn->b, MOP_OptIsSome, &held, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue held = mir_b_load(&fn->b, home, opt_ty);
+  const MirValue present = mir_b_opt_is_some(&fn->b, held);
   const MirBlock some_block = mir_b_new_block(&fn->b);
   const MirBlock none_block = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, present, some_block, NULL, 0, none_block, NULL, 0);
-  mir_b_seal_block(&fn->b, some_block);
-  mir_b_seal_block(&fn->b, none_block);
+  mir_b_cond_seal(&fn->b, present, some_block, none_block);
   mir_b_switch_to(&fn->b, none_block);
-  MirValue absent = ret->kind == MK_OPT ? mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, fn->ret) : fn_default_result(fn);
-  if (absent != MIR_NONE) {
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &absent, 1, (MirImm){0}, MIR_NONE);
-  }
-  fn_scope_unwind(fn, 0);
-  mir_b_ret(&fn->b, absent);
+  return_absent(fn, ret);
   mir_b_switch_to(&fn->b, some_block);
-  const MirValue slot = mir_b_emit(&fn->b, MOP_OptAddr, &held, 1, (MirImm){0}, MIR_PTR);
+  const MirValue slot = mir_b_emit1(&fn->b, MOP_OptAddr, held, mir_imm_none(), MIR_PTR);
   *out = (VarSlot){place, slot, opt->elem, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
   return true;
 }
@@ -211,9 +206,9 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
     if (payload == MIR_NONE || field == NULL || owner == NULL || owner->kind != MK_TYPE) {
       return MIR_NONE;
     }
-    home = mir_b_emit(&fn->b, MOP_PtrField, &payload, 1, (MirImm){.tag = MI_FIELD, .a = owner->id, .b = field->index}, MIR_PTR);
+    home = mir_b_ptr_field(&fn->b, payload, owner->id, field->index);
     const MirTy element = fn_type(fn, ms_facts_type(fn->facts, place->id));
-    taken = mir_b_emit(&fn->b, MOP_Take, &home, 1, (MirImm){.tag = MI_TY, .a = element}, element);
+    taken = mir_b_take(&fn->b, home, element);
   } else if (fn_field_address(fn, place, &home) && try_boxed_payload(fn, expr, place, home, out)) {
     return out->slot;
   } else if (fn_list_element_addr(fn, place, &home)) { /* an optional element: taken out of its place in the list, put back there */
@@ -221,7 +216,7 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
       return MIR_NONE;
     }
     const MirTy element = fn_type(fn, ms_facts_type(fn->facts, place->id));
-    taken = mir_b_emit(&fn->b, MOP_Take, &home, 1, (MirImm){.tag = MI_TY, .a = element}, element);
+    taken = mir_b_take(&fn->b, home, element);
   } else if (!fn_take_field(fn, place, &record, &taken) && !fn_take_place(fn, place, &taken)) {
     return MIR_NONE;
   }
@@ -234,36 +229,26 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
     return fn_fail(fn, "`?` on a nullable needs a function that returns a nullable or nothing") ? MIR_NONE : MIR_NONE;
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  const MirValue present = mir_b_emit(&fn->b, MOP_OptIsSome, &taken, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue present = mir_b_opt_is_some(&fn->b, taken);
   const MirBlock some_block = mir_b_new_block(&fn->b);
   const MirBlock none_block = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, present, some_block, NULL, 0, none_block, NULL, 0);
-  mir_b_seal_block(&fn->b, some_block);
-  mir_b_seal_block(&fn->b, none_block);
+  mir_b_cond_seal(&fn->b, present, some_block, none_block);
   mir_b_switch_to(&fn->b, none_block);
   if (home != MIR_NONE) {
-    const MirValue stored[2] = {home, taken};
-    (void)mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, opt_ty) ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
+    mir_b_store_or_put(&fn->b, home, taken, mir_needs_drop(fn->cx->module, opt_ty));
     if (outer != NULL && !fn_var_slots_back(fn, outer, 1)) { /* `a`'s payload goes back before the function returns */
       return MIR_NONE;
     }
   } else if (!(record != MIR_NONE ? fn_put_field(fn, place, record, taken) : fn_put_place(fn, place, taken))) {
     return MIR_NONE;
   }
-  MirValue absent = ret->kind == MK_OPT ? mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, fn->ret) : fn_default_result(fn);
-  if (absent != MIR_NONE) {
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &absent, 1, (MirImm){0}, MIR_NONE);
-  }
-  fn_scope_unwind(fn, 0);
-  mir_b_ret(&fn->b, absent);
+  return_absent(fn, ret);
   mir_b_switch_to(&fn->b, some_block);
   /* The slot owns the payload while the call runs, and the writeback makes the nullable again from it. */
-  const MirValue payload = mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, opt->elem) ? MOP_OptUnbox : MOP_OptGet, &taken, 1,
-                                      (MirImm){0}, opt->elem);
-  const MirImm of_type = {.tag = MI_TY, .a = opt->elem};
-  const MirValue slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_type, MIR_PTR);
-  const MirValue stored[2] = {slot, payload};
-  (void)mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, opt->elem) ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
+  const bool owns_elem = mir_needs_drop(fn->cx->module, opt->elem);
+  const MirValue payload = owns_elem ? mir_b_opt_unbox(&fn->b, taken, opt->elem) : mir_b_opt_get(&fn->b, taken, opt->elem);
+  const MirValue slot = mir_b_slot(&fn->b, opt->elem);
+  mir_b_store_or_put(&fn->b, slot, payload, owns_elem);
   *out = (VarSlot){place, slot, opt->elem, record, false, home, opt_ty, outer};
   return slot;
 }
@@ -271,8 +256,7 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
 /* Returns `err` as the failure of the function (or of the call whose default omitted the `?`): its scope is unwound. */
 static bool relay_error(LowerFn *fn, MirValue err, uint32_t ret_alt, MirTy ret, bool borrows_out, const DefaultExit *leaves) {
   const MirValue failed = build_case(fn, ret_alt, borrows_out ? ERR_CASE + 1 : ERR_CASE, err, ret);
-  const MirImm none = {0};
-  (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &failed, 1, none, MIR_NONE);
+  mir_b_disown(&fn->b, failed);
   if (leaves != NULL) {
     fn_scope_unwind(fn, leaves->keep);
     mir_b_br(&fn->b, leaves->join, &failed, 1);
@@ -290,21 +274,16 @@ static bool relay_error(LowerFn *fn, MirValue err, uint32_t ret_alt, MirTy ret, 
 static bool return_variant_error(LowerFn *fn, MirValue variant, MirTy err_ty, uint32_t ret_alt, MirTy ret,
                                  bool borrows_out, const DefaultExit *leaves) {
   const uint32_t id = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, variant))->id;
-  const MirValue tag = mir_b_emit(&fn->b, MOP_AltTag, &variant, 1, (MirImm){0}, MIR_INT);
+  const MirValue tag = mir_b_alt_tag(&fn->b, variant);
   const MirValue built = mir_b_icmp(&fn->b, MCC_EQ, tag, mir_b_iconst(&fn->b, ERR_CASE));
   const MirBlock owned_block = mir_b_new_block(&fn->b);
   const MirBlock held_block = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, built, owned_block, NULL, 0, held_block, NULL, 0);
-  mir_b_seal_block(&fn->b, owned_block);
-  mir_b_seal_block(&fn->b, held_block);
-  mir_b_switch_to(&fn->b, owned_block);
-  const MirImm taken = {.tag = MI_ALTFIELD, .a = id, .b = ERR_CASE, .c = 0};
-  if (!relay_error(fn, mir_b_emit(&fn->b, MOP_AltTake, &variant, 1, taken, err_ty), ret_alt, ret, false, leaves)) {
+  mir_b_cond_enter(&fn->b, built, owned_block, held_block);
+  if (!relay_error(fn, mir_b_alt_take(&fn->b, variant, id, ERR_CASE, 0, err_ty), ret_alt, ret, false, leaves)) {
     return false;
   }
   mir_b_switch_to(&fn->b, held_block);
-  const MirImm held = {.tag = MI_ALTFIELD, .a = id, .b = ERR_CASE + 1, .c = 0};
-  const MirValue borrowed = mir_b_emit(&fn->b, MOP_AltGet, &variant, 1, held, err_ty);
+  const MirValue borrowed = mir_b_alt_get(&fn->b, variant, id, ERR_CASE + 1, 0, err_ty);
   return relay_error(fn, borrows_out ? borrowed : fn_relay_clone(fn, borrowed), ret_alt, ret, borrows_out, leaves);
 }
 
@@ -325,7 +304,6 @@ bool fn_return_error(LowerFn *fn, MirValue value) {
   if (err_ty != ret_err) {
     return fn_fail(fn, "`try` of a Result whose error type differs from the function's is not lowered yet");
   }
-  const MirImm err_imm = {.tag = MI_ALTFIELD, .a = alt, .b = ERR_CASE, .c = 0};
   /* The error moves out of an operand the function owns, which its scope then drops without it. */
   const bool drops = mir_needs_drop(fn->cx->module, err_ty);
   const bool owned = drops && fn_fresh_owner(fn, value);
@@ -336,7 +314,7 @@ bool fn_return_error(LowerFn *fn, MirValue value) {
   if (variant != MIR_NONE) {
     return return_variant_error(fn, variant, err_ty, ret_alt, ret, borrows_out, leaves);
   }
-  MirValue err = mir_b_emit(&fn->b, owned ? MOP_AltTake : MOP_AltGet, &value, 1, err_imm, err_ty);
+  MirValue err = mir_b_alt_load_or_take(&fn->b, value, alt, ERR_CASE, 0, err_ty, owned);
   if (drops && !owned && !borrows_out) {
     err = fn_relay_clone(fn, err); /* a Result something else owns (a borrowed parameter) keeps its error: the relay copies it */
   }
@@ -372,13 +350,11 @@ MirValue fn_try(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     return MIR_NONE;
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  const MirValue tag = mir_b_emit(&fn->b, MOP_AltTag, &value, 1, (MirImm){0}, MIR_INT);
+  const MirValue tag = mir_b_alt_tag(&fn->b, value);
   const MirValue is_ok = mir_b_icmp(&fn->b, MCC_EQ, tag, mir_b_iconst(&fn->b, OK_CASE));
   const MirBlock ok_block = mir_b_new_block(&fn->b);
   const MirBlock err_block = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, is_ok, ok_block, NULL, 0, err_block, NULL, 0);
-  mir_b_seal_block(&fn->b, ok_block);
-  mir_b_seal_block(&fn->b, err_block);
+  mir_b_cond_seal(&fn->b, is_ok, ok_block, err_block);
   mir_b_switch_to(&fn->b, err_block);
   if (!fn_return_error(fn, value)) {
     return MIR_NONE;
@@ -388,15 +364,14 @@ MirValue fn_try(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   if (ok->nfields == 0) {
     return mir_b_unit(&fn->b);
   }
-  const MirImm ok_imm = {.tag = MI_ALTFIELD, .a = alt, .b = OK_CASE, .c = 0};
   /* A payload of a Result nothing else owns moves out of it, so that its new owner closes it. */
   const bool takes = fresh && mir_needs_drop(fn->cx->module, ok->fields[0].ty);
-  const MirValue payload = fn_emit(fn, takes ? MOP_AltTake : MOP_AltGet, &value, 1, ok_imm, ok->fields[0].ty);
+  const MirValue payload = fn_emit1(fn, takes ? MOP_AltTake : MOP_AltGet, value, mir_imm_altfield(alt, OK_CASE, 0),
+                                    ok->fields[0].ty);
   if (fresh) {
     /* The payload was all the `ok` case held: the Result is finished here, so a path that skipped this `?` (an
      * `if` around it) joins one that ran it with nothing left half-moved, and a plain payload leaves no drop. */
-    const MirImm taken = {.tag = MI_ALTMASK, .a = alt, .b = OK_CASE, .c = 1};
-    (void)mir_b_emit(&fn->b, MOP_AltRelease, &value, 1, taken, MIR_NONE);
+    mir_b_alt_release(&fn->b, value, alt, OK_CASE, 1);
   }
   return payload;
 }
@@ -420,14 +395,14 @@ MirValue fn_unary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const MirTy ty = mir_b_ty(&fn->b, operand);
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   if (expr->op == MS_U_NOT) {
-    return mir_b_emit(&fn->b, MOP_Xor, (MirValue[]){operand, mir_b_bconst(&fn->b, true)}, 2, (MirImm){0}, MIR_BOOL);
+    return mir_b_emit2(&fn->b, MOP_Xor, operand, mir_b_bconst(&fn->b, true), mir_imm_none(), MIR_BOOL);
   }
   if (ty == MIR_FLOAT || ty == MIR_FLOAT32) {
-    return mir_b_emit(&fn->b, MOP_FNeg, &operand, 1, (MirImm){0}, ty);
+    return mir_b_emit1(&fn->b, MOP_FNeg, operand, mir_imm_none(), ty);
   }
   MirValue negated;
   if (expr->op == MS_U_NEG && fn_object_negate(fn, operand, &negated)) {
     return negated;
   }
-  return fn_emit(fn, MOP_INegChk, &operand, 1, (MirImm){0}, ty);
+  return fn_emit1(fn, MOP_INegChk, operand, mir_imm_none(), ty);
 }

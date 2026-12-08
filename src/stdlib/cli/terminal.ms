@@ -630,7 +630,7 @@ fn RawTerminal.write(text String) Void! {
 // return `EINVAL`.
 fn RawTerminal.move_cursor(row, column Int) Void! {
 	if row < 0 or column < 0 or row > max_position or column > max_position {
-		return error(Error("terminal: position out of range", kind: "EINVAL"))
+		return error(Error("position out of range", kind: "EINVAL"))
 	}
 	return self.write(f"{esc}[{row + 1};{column + 1}H")
 }
@@ -651,7 +651,7 @@ fn RawTerminal.move_by(rows, columns Int) Void! {
 // Moves the cursor to a zero-based column of its current row.
 fn RawTerminal.move_to_column(column Int) Void! {
 	if column < 0 or column > max_position {
-		return error(Error("terminal: position out of range", kind: "EINVAL"))
+		return error(Error("position out of range", kind: "EINVAL"))
 	}
 	return self.write(f"{esc}[{column + 1}G")
 }

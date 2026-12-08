@@ -18,12 +18,8 @@ bool mir_drops_plain_memory(const MirModule *module, MirTy ty);
 /* A copy of `args` in the module's arena. */
 MirValue *mir_args_copy(MirModule *module, const MirValue *args, uint32_t count);
 
-/* Instruction and immediate constructors; the argument array is borrowed, so pass an arena copy. */
+/* Instruction constructors; the argument array is borrowed, so pass an arena copy. */
 MirInst mir_inst(MirOp op, MirImm imm, MirValue res, MirLoc loc, MirValue *args, uint32_t count);
-MirImm mir_imm_none(void);
-MirImm mir_imm_int(int64_t value);
-MirImm mir_imm_cc(MirCc cc);
-MirImm mir_imm_ext(uint32_t external);
 
 /* Appends to `block` an instruction with the given operands (copied into the module arena) and, unless `ty` is
  * MIR_NONE, a fresh result of that type; returns the result or MIR_NONE. */

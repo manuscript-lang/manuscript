@@ -1,4 +1,4 @@
-/* compiler/mir/mir_json_tree.h: the constructor thunk of an untyped JSON tree (mir_json_tree.c). */
+/* compiler/mir/mir_json_tree.h: the constructor thunk of an untyped JSON tree (mir_glue_emit.c). */
 #ifndef MS_COMPILER_MIR_MIR_JSON_TREE_H
 #define MS_COMPILER_MIR_MIR_JSON_TREE_H
 

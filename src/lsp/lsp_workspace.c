@@ -9,7 +9,7 @@
 #include "base/path.h"
 #include "compiler/syntax/parse.h"
 #include "lsp/lsp_analysis.h"
-#include "tooling/facts.h"
+#include "tooling/inspect.h"
 
 static uint8_t lower(uint8_t byte) { return byte >= 'A' && byte <= 'Z' ? (uint8_t)(byte + 32) : byte; }
 

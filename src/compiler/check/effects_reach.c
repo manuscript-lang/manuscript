@@ -2,7 +2,7 @@
  * check. */
 #include "base/sort.h"
 #include "compiler/check/effects_directives.h"
-#include "compiler/check/effects_graph.h"
+#include "compiler/check/check_internal.h"
 
 /* The distinct declared effect names of all nodes, sorted. */
 static uint32_t collect_names(const MsReachNode *nodes, uint32_t count, MsArena *arena, const MsSpan **names) {
@@ -96,6 +96,9 @@ static Callers build_callers(const MsReachGraph *graph, MsArena *arena) {
 /* Hands the effects `callee` shows to one caller; true when the caller shows more than before. */
 static bool pass_up(MsReachGraph *graph, uint32_t callee, uint32_t caller) {
   const bool keeps_own = row_any(&graph->declared, caller);
+  const bool shields = graph->nodes[caller].shields_ffi && graph->ffi_bit != MS_REACH_NONE;
+  const uint32_t ffi_word = shields ? graph->ffi_bit / 64 : 0;
+  const uint64_t ffi_mask = shields ? (UINT64_C(1) << (graph->ffi_bit % 64)) : 0;
   const uint32_t words = graph->out.words;
   bool grew = false;
   for (uint32_t word = 0; word < words; word++) {
@@ -106,8 +109,12 @@ static bool pass_up(MsReachGraph *graph, uint32_t callee, uint32_t caller) {
     }
     graph->inner.data[(size_t)caller * words + word] |= fresh;
     if (!keeps_own) {
-      graph->out.data[(size_t)caller * words + word] |= fresh;
-      grew = true;
+      const uint64_t shown = (shields && word == ffi_word) ? (fresh & ~ffi_mask) : fresh;
+      const uint64_t added = shown & ~graph->out.data[(size_t)caller * words + word];
+      if (added != 0) {
+        graph->out.data[(size_t)caller * words + word] |= added;
+        grew = true;
+      }
     }
   }
   return grew;
@@ -231,12 +238,14 @@ static MsReachViolation make_violation(MsReachGraph *graph, uint32_t node, uint3
                             .package_cap = package_cap};
 }
 
-/* Whether `node` has a direct edge to a callee that declares effect `bit`. */
+/* Whether `node` has a direct edge to a callee that declares effect `bit` (or an unshielded @std/ wrapper carrying it). */
 static bool directly_reaches(const MsReachGraph *graph, uint32_t node, uint32_t bit) {
   const MsReachNode *callable = &graph->nodes[node];
   for (uint32_t edge = 0; edge < callable->edge_count; edge++) {
     const uint32_t target = ms_reach_target(graph, callable->edges[edge].callee);
-    if (target != UINT32_MAX && ms_bits_has(&graph->declared, target, bit)) {
+    if (target != MS_REACH_NONE &&
+        (ms_bits_has(&graph->declared, target, bit) ||
+         (!graph->nodes[target].project && ms_bits_has(&graph->out, target, bit)))) {
       return true;
     }
   }
@@ -277,8 +286,14 @@ static void find_violations(MsReachGraph *graph, MsArena *arena, MsReach *reach)
 }
 
 static MsReachGraph build_graph(const MsReachNode *nodes, uint32_t count, MsArena *arena) {
-  MsReachGraph graph = {.nodes = nodes, .count = count};
+  MsReachGraph graph = {.nodes = nodes, .count = count, .ffi_bit = MS_REACH_NONE};
   graph.name_count = collect_names(nodes, count, arena, &graph.names);
+  for (uint32_t bit = 0; bit < graph.name_count; bit++) {
+    if (ms_span_is_text(graph.names[bit], "ffi")) {
+      graph.ffi_bit = bit;
+      break;
+    }
+  }
   const uint32_t words = (graph.name_count + 63) / 64;
   graph.declared = new_rows(arena, count, words);
   graph.inner = new_rows(arena, count, words);

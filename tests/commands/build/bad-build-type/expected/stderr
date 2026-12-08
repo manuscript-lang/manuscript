@@ -1,1 +1,1 @@
-unknown build type "Fast"; expected Debug, Release, or MinSizeRel
+unknown build type "Fast"; expected Debug, Release, MinSizeRel, or ReleaseFast

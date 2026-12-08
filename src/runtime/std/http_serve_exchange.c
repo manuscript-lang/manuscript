@@ -8,7 +8,6 @@
 #include "base/chars.h"
 #include "runtime/core/unwind.h"
 #include "runtime/std/http_serve_internal.h"
-#include "runtime/std/time_internal.h"
 
 enum { CHUNK = 65536, DRAIN_LIMIT = 256 * 1024 };
 
@@ -456,7 +455,7 @@ uint8_t ms_exchange_send(MsExchange *exchange, int64_t status, const MsHeaders *
 /* Answers a refused upgrade and marks the exchange. */
 static void reject_upgrade(MsExchange *exchange, const MsWsRejected *rejected) {
   MsBytes response = {0};
-  ms_ws_rejected_response(rejected, ms_clock_realtime().seconds, false, &response);
+  ms_ws_rejected_response(rejected, ms_serve_realtime_seconds(), false, &response);
   MsString ignored = ms_string_empty();
   (void)send_bytes(exchange, ms_bytes_span(&response), &ignored);
   ms_string_release(&ignored);
@@ -681,7 +680,7 @@ size_t ms_exchange_h2_fields(MsExchange *exchange, MsSpan first, int64_t length,
   }
   if (!has_date) {
     MsStrBuild date = ms_strbuild_new();
-    ms_h1_http_date(&date, ms_clock_realtime().seconds);
+    ms_h1_http_date(&date, ms_serve_realtime_seconds());
     add_field(&list, ms_span_of_text("date"), ms_strbuild_span(&date));
     ms_strbuild_free(&date);
   }

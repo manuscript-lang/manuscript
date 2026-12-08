@@ -1,0 +1,10 @@
+[project]
+name = "c-link"
+source = "src"
+entry = "src/main.ms"
+
+[link]
+files = ["native/greet.o"]
+
+# cmake/CLinkRun.cmake appends a table for the OS running the test (naming native/extra.o) and a table for another OS (naming
+# a file that does not exist): the first is linked, the second is checked for its shape but its files are not looked up.

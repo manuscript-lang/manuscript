@@ -77,7 +77,7 @@ fn summary(events List[SseEvent]) String {
 	).join(";")
 }
 
-fn expect(source String, want String) Void! {
+fn expect(source, want String) Void! {
 	for parts in splits(source.to_bytes()) {
 		got := summary(decode(parts)?)
 		if got != want {
@@ -197,7 +197,7 @@ test "a read failure is the stream's error and events before it arrive" {
 			Chunks(
 				["data: a\n\n".to_bytes()],
 				0,
-				Error("I/O: closed", kind: "EBADF"),
+				Error("closed", kind: "EBADF"),
 			)
 		)
 	)

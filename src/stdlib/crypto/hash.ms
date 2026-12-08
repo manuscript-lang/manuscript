@@ -1,3 +1,4 @@
+// ms: allow_effect std.clock.read
 // ms: allow_effect std.random.read
 
 // Non-cryptographic hashes and checksums: FNV, CRC-64 and a seeded hash for hash

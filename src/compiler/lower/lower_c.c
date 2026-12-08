@@ -460,7 +460,8 @@ MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirVa
     const MirValue moved[2] = {args[0], offset};
     return fn_emit(fn, MOP_PtrAdd, moved, 2, (MirImm){0}, MIR_PTR);
   }
-  if ((ms_span_is_text(operation, "cast") || ms_span_is_text(operation, "as_const")) && argc == 1) {
+  if ((ms_span_is_text(operation, "as_const") || ms_span_is_text(operation, "to_fn")) && argc == 1) {
+    /* a pointer and a function pointer are both one address word */
     return args[0];
   }
   if (ms_span_is_text(operation, "equals") && argc == 2) {
@@ -472,3 +473,84 @@ MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirVa
   (void)fn_fail(fn, "Ptr.%.*s has no lowering", (int)operation.len, (const char *)operation.ptr);
   return MIR_NONE;
 }
+
+MirValue fn_c_zero(LowerFn *fn, MirTy ty) {
+  const MirTyData *data = mir_ty_data(fn->cx->module, ty);
+  if (ty == MIR_BOOL) {
+    return fn_emit(fn, MOP_BConst, NULL, 0, (MirImm){.tag = MI_BOOL, .i = 0}, MIR_BOOL);
+  }
+  if (ty == MIR_FLOAT || ty == MIR_FLOAT32) {
+    return fn_emit(fn, MOP_FConst, NULL, 0, (MirImm){.tag = MI_FLOAT, .i = 0}, ty);
+  }
+  if (fn_c_value_size(ty) != 0 && ty != MIR_PTR) {
+    return fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = 0}, ty);
+  }
+  if (data->kind == MK_OPT) {
+    return fn_emit(fn, MOP_OptNone, NULL, 0, (MirImm){0}, ty);
+  }
+  if (mir_is_c_struct(fn->cx->module, ty)) {
+    return fn_c_array_zero(fn, ty);
+  }
+  return MIR_NONE;
+}
+
+MirValue fn_c_union_new(LowerFn *fn, const MsCall *call, const MirValue *args, MirTy ty) {
+  const MirValue slot = c_zeroed_slot(fn, ty);
+  for (uint32_t i = 0; i < call->arg_count; i++) {
+    if (call->args[i].source == MS_ARG_WRITTEN && args[i] != MIR_NONE) {
+      if (!c_store_val(fn, slot, args[i], mir_b_ty(&fn->b, args[i]))) {
+        return MIR_NONE;
+      }
+      break;
+    }
+  }
+  return c_load_val(fn, slot, ty);
+}
+
+MirValue fn_c_union_get(LowerFn *fn, MirValue base, MirTy field_ty) {
+  const MirTy union_ty = mir_b_ty(&fn->b, base);
+  const MirValue slot = c_layout_slot(fn, union_ty);
+  if (!c_store_val(fn, slot, base, union_ty)) {
+    return MIR_NONE;
+  }
+  return c_load_val(fn, slot, field_ty);
+}
+
+MirValue fn_c_union_set(LowerFn *fn, MirValue value, MirTy union_ty) {
+  const MirValue slot = c_zeroed_slot(fn, union_ty);
+  if (!c_store_val(fn, slot, value, mir_b_ty(&fn->b, value))) {
+    return MIR_NONE;
+  }
+  return c_load_val(fn, slot, union_ty);
+}
+
+bool fn_c_errno_info(const LowerFn *fn, MsTy ty, MsTy *inner_out, bool *is_last_error) {
+  const MsTyTable *types = &fn->cx->program->types;
+  if (ty == MS_TY_NONE || ms_ty_arg_count(types, ty) != 1) {
+    return false;
+  }
+  const MsTyRow *row = ms_ty_row(types, ty);
+  const MsDef *def = row->def != 0 ? ms_defs_get(&fn->cx->program->defs, row->def) : NULL;
+  if (def == NULL || def->symbol == 0) {
+    return false;
+  }
+  const MsSymbol *sym = &fn->cx->program->symbols.ptr[def->symbol];
+  if (!ms_span_is_text(ms_names_span(fn->cx->program->names, fn->cx->program->modules.ptr[sym->module].id),
+                       "@std/c.ms")) {
+    return false;
+  }
+  const MsSpan name = ms_names_span(fn->cx->program->names, sym->name);
+  const bool is_errno = ms_span_is_text(name, "CErrno");
+  const bool is_last = ms_span_is_text(name, "CLastError");
+  if (!is_errno && !is_last) {
+    return false;
+  }
+  if (inner_out != NULL) {
+    *inner_out = ms_ty_args(types, ty)[0];
+  }
+  if (is_last_error != NULL) {
+    *is_last_error = is_last;
+  }
+  return true;
+}
+

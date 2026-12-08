@@ -5,8 +5,6 @@
 
 #include "abi/layout.h"
 
-#define STRING_STATIC_WORD ((uint64_t)MS_STRING_TAG_STATIC << MS_STRING_TAG_SHIFT)
-
 static cl_val kind_is_inline(ClCx *cx, MirValue text) {
   cl_fn *f = cx->fb;
   return cl_icmp(f, CL_EQ, cl_ushr(f, clx_get(cx, text, 1), clx_const(cx, MS_STRING_TAG_SHIFT)),

@@ -10,4 +10,4 @@ export fn main() Int {
 	}
 	return ys[0].length() + ys.length()
 }
-// expect-error: MS3000 9:9 cannot change `xs` while `ys` borrows it (binding of a part of it, at 7:5); finish using `ys` before this, or give `ys` its own value by ending its initializer with `.clone()`
+// expect-error: MS3000 9:9 cannot change `xs` while `ys` borrows it (binding of a part of it, at 7:5); finish using `ys` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value

@@ -42,22 +42,39 @@ export extern type Ptr[T]
 // the address, and is never freed by Manuscript. Nullable pointers are `ConstPtr[T]?`.
 export extern type ConstPtr[T]
 
+// A C function pointer: the address of a function with C's calling convention and
+// the signature `F`, such as `CFn[fn(CInt, CInt) CInt]`. It copies freely and is never
+// freed by Manuscript. A nullable function pointer is `CFn[F]?`.
+export extern type CFn[F]
+
+// Reports whether both function pointers hold the same address.
+fn CFn[F].equals(other CFn[F]) Bool { ... }
+
+// The address as a number, as C's `uintptr_t`. There is no way back: a number
+// never becomes a function pointer.
+fn CFn[F].address() UInt64 { ... }
+
 // Reads the C value or C struct at this address (unaligned). Reading through a
 // dangling pointer is undefined, as in C.
 // ms: effect ffi
 fn Ptr[T].read() T { ... }
 
-// Writes `value` at this address (unaligned).
+// Writes `value` at this address (unaligned). Internal to this module: outside it,
+// write through a `CMemory` or let a C function do the write.
 // ms: effect ffi
 fn Ptr[T].write(value T) Void { ... }
 
-// The pointer `index` elements past this one, as `p + index` in C.
+// The pointer `index` elements past this one, as `p + index` in C. Internal to this
+// module: to start a buffer at an offset, pass `bytes_ptr(data.view(start, end))`.
 // ms: effect ffi
 fn Ptr[T].at(index Int) Ptr[T] { ... }
 
-// Reinterprets this pointer as a mutable pointer to `U` (`U` is a C type or `Void`).
+// Reinterprets this address as a C function pointer with signature `F`, as C casts the
+// `void*` that `dlsym` returns. The caller vouches that a function of that signature
+// lives at the address; a wrong `F` is undefined, as in C. Calling the result checks
+// `F` takes and returns C values.
 // ms: effect ffi
-fn Ptr[T].cast[U]() Ptr[U] { ... }
+fn Ptr[T].to_fn[F]() CFn[F] { ... }
 
 // Widens this mutable pointer to a read-only `ConstPtr[T]`.
 fn Ptr[T].as_const() ConstPtr[T] { ... }
@@ -78,13 +95,29 @@ fn Ptr[T].to_string() String {
 // ms: effect ffi
 fn ConstPtr[T].read() T { ... }
 
-// The read-only pointer `index` elements past this one, as `p + index` in C.
+// The read-only pointer `index` elements past this one, as `p + index` in C. Outside
+// this module it is only an offset inside an `extern fn` call argument.
 // ms: effect ffi
 fn ConstPtr[T].at(index Int) ConstPtr[T] { ... }
 
-// Reinterprets this read-only pointer as a read-only pointer to `U`.
+// Copies `count` elements starting at this address into a new `List`. You vouch for
+// `count`: C does not record how many elements a pointer reaches. A negative `count` faults.
 // ms: effect ffi
-fn ConstPtr[T].cast[U]() ConstPtr[U] { ... }
+fn ConstPtr[T].copy(count Int) List[T] {
+	if count < 0 {
+		panic(f"copy: negative count {count}")
+	}
+
+	var out List[T] = []
+	var i = 0
+
+	while i < count {
+		out.append(self.at(i).read())
+		i += 1
+	}
+
+	return out
+}
 
 // Reports whether both pointers hold the same address.
 fn ConstPtr[T].equals(other ConstPtr[T]) Bool { ... }
@@ -100,15 +133,14 @@ fn ConstPtr[T].to_string() String {
 // Copies bytes from a NUL-terminated C string up to (excluding) the first `0` byte.
 // ms: effect ffi
 fn ConstPtr[CChar].to_bytes() Bytes {
-	bytes := self.cast[UInt8]()
 	var out = BytesBuilder()
 	var i = 0
 
 	while true {
-		b := bytes.at(i).read()
+		b := self.at(i).read()
 		if b == 0 { break }
 
-		out.append(b)
+		out.append(((b.to_int() + 256) % 256).to_uint8() or 0)
 		i += 1
 	}
 
@@ -167,6 +199,12 @@ fn ConstPtr[UInt16].decode_utf16() String? {
 	return out.build().decode_utf8()
 }
 
+// The C function pointer of top-level function `f`, for C to call back. `f` takes and
+// returns C values, and C may call it only on a thread the Manuscript runtime owns;
+// on any other thread the process aborts.
+// ms: effect ffi
+export fn c_fn[F](f F) CFn[F] { ... }
+
 // The size in bytes of C value or C struct `T` in C memory layout (`sizeof(T)`).
 export fn c_size[T]() Int { ... }
 
@@ -195,7 +233,7 @@ export fn bytes_ptr(bytes Bytes) ConstPtr[UInt8] { ... }
 export fn list_ptr[T](var list List[T]) Ptr[T] { ... }
 
 // An owned, NUL-terminated UTF-8 byte buffer for passing strings to C APIs.
-export type CStr {
+export opaque type CStr {
 	// The NUL-terminated UTF-8 bytes backing this C string.
 	data Bytes
 }
@@ -231,7 +269,7 @@ export fn c_str(text String) CStr! {
 }
 
 // An owned, NUL-terminated UTF-16LE buffer for passing wide strings to Win32 APIs.
-export type CWStr {
+export opaque type CWStr {
 	// The NUL-terminated UTF-16LE code units backing this wide string.
 	units List[UInt16]
 }
@@ -304,9 +342,11 @@ extern fn calloc(count, size UInt64) Ptr[Void]?
 
 extern fn free(ptr Ptr[Void]) Void
 
+extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], size UInt64) Ptr[Void]?
+
 // An owned, zero-initialized C heap buffer of `T` elements. Single-owner,
 // non-`Clonable`, and freed automatically when closed or dropped.
-export type CMemory[T] {
+export opaque type CMemory[T] {
 	// The number of `T` elements allocated in this buffer.
 	len Int
 	// The underlying C heap allocation, or `null` when `len` is zero.
@@ -354,16 +394,16 @@ fn CMemory[T].to_bytes() Bytes {
 
 	if p != null and self.len > 0 {
 		total := self.len * c_size[T]()
-		src := p.as_const().cast[UInt8]()
-		var out = BytesBuilder()
+		var copy List[UInt8] = []
 		var i = 0
 
 		while i < total {
-			out.append(src.at(i).read())
+			copy.append(0)
 			i += 1
 		}
 
-		return out.build()
+		void memcpy(list_ptr(copy), p, total.to_uint64() or 0)
+		return Bytes(copy)
 	}
 
 	return Bytes()
@@ -378,7 +418,7 @@ fn CMemory[T].pointer() Ptr[T] { ... }
 fn move CMemory[T].close() Void {
 	p := self.raw
 	if p != null {
-		free(p.cast[Void]())
+		free(p)
 	}
 }
 
@@ -397,5 +437,25 @@ export fn c_memory[T](count Int) CMemory[T]! {
 		return error(Error("c_memory: out of memory"))
 	}
 
-	return ok(CMemory[T](count, mem.cast[T]()))
+	typed Ptr[T] := mem
+	return ok(CMemory[T](count, typed))
+}
+
+// The return value of an `extern fn` together with the C `errno` captured
+// immediately after the call. Valid only as the result type of an `extern fn`.
+export type CErrno[T] {
+	// The raw value returned by the C function.
+	value T
+	// The C `errno` captured immediately after the call.
+	code CInt
+}
+
+// The return value of an `extern fn` together with the OS last-error code
+// (`GetLastError()` on Windows, `errno` elsewhere) captured immediately after
+// the call. Valid only as the result type of an `extern fn`.
+export type CLastError[T] {
+	// The raw value returned by the C function.
+	value T
+	// The OS error code captured immediately after the call.
+	code UInt32
 }

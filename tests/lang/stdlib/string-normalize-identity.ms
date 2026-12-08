@@ -19,20 +19,20 @@ test "ASCII identity covers every byte and preserves exact byte budgets" {
 		expect_equal(form.normalize(text, 128).get(), text.clone())?
 		expect_equal(
 			form.normalize(text, 127).err(),
-			Error("string: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 		expect_equal(
 			form.normalize(text, 0).err(),
-			Error("string: limit exceeded", kind: "EOVERFLOW"),
+			Error("limit exceeded", kind: "EOVERFLOW"),
 		)?
 		expect_equal(
 			form.normalize(text, -1).err(),
-			Error("string: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 		expect_equal(form.normalize("", 0).get(), "")?
 		expect_equal(
 			form.normalize("", -1).err(),
-			Error("string: invalid input", kind: "EINVAL"),
+			Error("invalid input", kind: "EINVAL"),
 		)?
 	}
 }
@@ -42,15 +42,15 @@ test "ASCII identity retains spelling validation before normalization" {
 		for form in ["", "nfc", "NFC\u{0}", "UNKNOWN"] {
 			expect_equal(
 				text.normalize(form).err(),
-				Error("string: invalid input", kind: "EINVAL"),
+				Error("invalid input", kind: "EINVAL"),
 			)?
 			expect_equal(
 				text.normalize(form, 0).err(),
-				Error("string: invalid input", kind: "EINVAL"),
+				Error("invalid input", kind: "EINVAL"),
 			)?
 			expect_equal(
 				text.normalize(form, -1).err(),
-				Error("string: invalid input", kind: "EINVAL"),
+				Error("invalid input", kind: "EINVAL"),
 			)?
 		}
 	}

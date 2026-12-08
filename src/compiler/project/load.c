@@ -3,6 +3,7 @@
 #include <errno.h>
 
 #include "base/dir.h"
+#include "base/fatal.h"
 #include "base/file.h"
 #include "base/path.h"
 #include "base/utf8.h"
@@ -37,7 +38,8 @@ typedef struct Loader {
   MsSpanList active;  /* canonical paths being loaded, for cycle text */
   MsSpanList loaded;  /* canonical path of modules[i] */
   GraphDiagList diagnostics;
-  bool recover; /* MsLoadOptions.recover */
+  bool recover;      /* MsLoadOptions.recover */
+  bool imports_only; /* MsLoadOptions.imports_only */
   MsSpan entry_std_name;  /* MsLoadOptions.entry_std_name */
   MsSpan entry_canonical; /* the entry file's canonical path, once resolved */
 } Loader;
@@ -316,7 +318,13 @@ static bool load_imports(Loader *loader, MsSpan canonical, MsSpan file, const Ms
 static bool load(Loader *loader, MsSpan canonical, MsSpan file, int32_t *index, Failure *failure) {
   MsSpan text = {0};
   MsModule module = {0};
-  if (!read_source(loader, canonical, &text, failure) || !parse_source(loader, file, text, &module, failure)) {
+  if (!read_source(loader, canonical, &text, failure)) {
+    return false;
+  }
+  bool deferred = false;
+  if (loader->imports_only && !loader->recover && ms_parse_imports_only(loader->arena, loader->names, text, &module)) {
+    deferred = true;
+  } else if (!parse_source(loader, file, text, &module, failure)) {
     return false;
   }
   int32_t *targets = ms_arena_alloc_array(loader->arena, sizeof(int32_t), _Alignof(int32_t),
@@ -332,7 +340,8 @@ static bool load(Loader *loader, MsSpan canonical, MsSpan file, int32_t *index, 
                                                                     ? loader->entry_std_name
                                                                     : checkout_std_name(canonical),
                                                      .syntax = module,
-                                                     .targets = targets});
+                                                     .targets = targets,
+                                                     .deferred_parse = deferred});
   ms_span_list_push(&loader->loaded, canonical);
   return true;
 }
@@ -365,9 +374,12 @@ static void finish(Loader *loader, MsGraph *out) {
   out->count = loader->modules.len;
   out->modules = ms_arena_alloc_array(loader->arena, sizeof(MsGraphModule), _Alignof(MsGraphModule),
                                       loader->modules.len == 0 ? 1 : loader->modules.len);
+  bool any_deferred = false;
   for (size_t i = 0; i < loader->modules.len; i++) {
     out->modules[i] = loader->modules.ptr[i];
+    any_deferred = any_deferred || out->modules[i].deferred_parse;
   }
+  out->deferred_parse = any_deferred;
 }
 
 /* A strict load that failed: the diagnostics found on the way, then the failure. */
@@ -440,12 +452,20 @@ static bool read_governing_manifest(MsArena *arena, MsSpan absolute, MsSpan root
   return ms_manifest_read(arena, path, manifest, error) && ms_package_attach(arena, manifest, error);
 }
 
-static void describe_manifest(const MsManifest *manifest, MsGraph *out) {
+static void describe_manifest(MsArena *arena, const MsManifest *manifest, MsGraph *out) {
   out->project_root = manifest->root;
   out->configuration = manifest->configuration;
   out->library = manifest->entry.len == 0;
   out->manifest_file = manifest->file;
   out->manifest_position = manifest->location;
+  if (manifest->link_files.len > 0) {
+    MsSpan *files = MS_ARENA_NEW_ARRAY(arena, MsSpan, manifest->link_files.len);
+    for (size_t i = 0; i < manifest->link_files.len; i++) {
+      files[i] = manifest->link_files.ptr[i].path;
+    }
+    out->link_files = files;
+    out->link_count = manifest->link_files.len;
+  }
 }
 
 /* The packages the graph reaches, with the effects each declares. */
@@ -599,11 +619,12 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
                    .manifest = governed ? &manifest : NULL,
                    .root = governed ? manifest.root : root,
                    .recover = options != NULL && options->recover,
+                   .imports_only = options != NULL && options->imports_only,
                    .entry_std_name = options == NULL ? (MsSpan){0} : options->entry_std_name};
   out->source_root = loader.root;
   const bool is_manifest = ms_span_is_text(ms_path_file_name(absolute), "ms.toml");
   if (is_manifest) {
-    describe_manifest(&manifest, out);
+    describe_manifest(arena, &manifest, out);
   }
   if (governed) {
     describe_packages(arena, &manifest, out);
@@ -614,4 +635,32 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
   ms_span_list_free(&loader.active);
   ms_span_list_free(&loader.loaded);
   ms_manifest_free(&manifest);
+}
+
+void ms_project_finish_parse(MsArena *arena, MsNames *names, MsGraph *graph) {
+  if (!graph->deferred_parse) {
+    return;
+  }
+  Loader loader = {.arena = arena, .names = names};
+  for (size_t i = 0; i < graph->count; i++) {
+    MsGraphModule *m = &graph->modules[i];
+    if (!m->deferred_parse) {
+      continue;
+    }
+    MsModule full = {0};
+    Failure failure = {0};
+    if (!parse_source(&loader, m->name, m->source, &full, &failure)) {
+      fail_load(&loader, graph, failure_diag(&failure, m->name, start_position()));
+      graph->deferred_parse = false;
+      graph_diag_list_free(&loader.diagnostics);
+      return;
+    }
+    if (full.nimports != m->syntax.nimports) {
+      ms_fatal(MS_FATAL_INVARIANT, "deferred parse import count mismatch");
+    }
+    m->syntax = full;
+    m->deferred_parse = false;
+  }
+  graph->deferred_parse = false;
+  graph_diag_list_free(&loader.diagnostics);
 }

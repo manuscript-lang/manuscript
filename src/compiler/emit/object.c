@@ -6,12 +6,6 @@
 #include "compiler/emit/asm_tables.h"
 #include "compiler/llvm/llvm_inproc.h"
 
-/* A Debug build optimizes lightly: SROA, early CSE, instruction combining and CFG simplification keep frames as small
- * as `default<O2>` does (measured on a 30 MB program: 0.2% apart) for about a fifth of the optimizer's time; the code generator
- * pairs it with -O1, the basic register allocator and no machine scheduler, which cost no frame size. FastISel is
- * not used: it changes the line a fault trace reports. */
-static const char debug_pipeline[] = "-passes=function(sroa,early-cse,simplifycfg,instcombine<no-verify-fixpoint>,sroa,simplifycfg)";
-
 /* The assembly `text` as an IR module of `module asm` lines, which the code generator assembles into the object. */
 static void wrap_assembly(MsSpan triple, MsSpan text, MsStrBuild *ir) {
   ms_strbuild_append_text(ir, "target triple = \"");
@@ -65,10 +59,9 @@ static bool write_object(MsSpan object, const LlvmBuffer *buffer, MsStrBuild *wh
 static bool inproc_generate(const ObjectOptions *options, MsSpan triple, MsSpan ir, MsSpan object, ObjectCode *code,
                             MsStrBuild *why) {
   LlvmSettings settings = {.library = options->llvm, .triple = triple,
-                           .pipeline = !options->speed ? NULL : options->debug ? debug_pipeline + sizeof("-passes=") - 1 : "default<O3>",
+                           .pipeline = !options->speed ? NULL : "default<O3>",
                            .vectorize = options->vectorize, .verify = options->verify,
-                           .codegen_level = options->speed ? (options->debug ? 1 : 3) : 0,
-                           .fast_codegen = options->debug,
+                           .codegen_level = options->speed ? 3 : 0,
                            .assembly = options->tables != NULL};
   LlvmBuffer first = {0};
   const bool ok = llvm_compile(&settings, ir, &first, why);
@@ -85,16 +78,12 @@ static bool inproc_finish(const ObjectOptions *options, MsSpan triple, MsSpan ob
   MsStrBuild text = ms_strbuild_new();
   MsStrBuild wrapped = ms_strbuild_new();
   const MsSpan asm_span = ms_span_of((const uint8_t *)code->data, code->size);
-  bool ok = options->cgu != NULL
-                ? link_asm_tables_cgu(&arena, options->module, options->cgu, options->tables, asm_span, &text, why)
-                : link_asm_tables(&arena, options->module, options->tables, asm_span, options->unit, options->units,
-                                  &text, why);
+  bool ok = link_asm_tables_cgu(&arena, options->module, options->cgu, options->tables, asm_span, &text, why);
   LlvmBuffer second = {0};
   if (ok) {
     wrap_assembly(triple, ms_strbuild_span(&text), &wrapped);
     LlvmSettings plain = {.library = options->llvm, .triple = triple,
-                          .codegen_level = options->speed ? (options->debug ? 1 : 3) : 0,
-                          .fast_codegen = options->debug};
+                          .codegen_level = options->speed ? 3 : 0};
     ok = llvm_compile(&plain, ms_strbuild_span(&wrapped), &second, why) && write_object(object, &second, why);
   }
   llvm_buffer_free(&second);

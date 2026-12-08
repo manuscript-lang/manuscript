@@ -1,40 +1,50 @@
 /* Helpers shared by the optimiser's passes. */
 #include <stdatomic.h>
 
+#include "base/env.h"
 #include "base/fatal.h"
 #include "base/parallel.h"
 #include "compiler/opt/opt_util.h"
 
 /* Removes the instructions flagged in `dead[block][index]` from every block. */
 void opt_sweep_dead(MirFunc *f, bool *const *dead, MsArena *arena) {
+  (void)arena;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     MirBlockData *b = &f->blocks.ptr[bi];
-    uint32_t *list = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)b->insts.len + 1);
-    uint32_t n = 0;
+    const bool *flags = dead[bi];
+    uint32_t kept = 0;
     for (uint32_t ii = 0; ii < b->insts.len; ii++) {
-      if (dead[bi][ii]) {
-        list[n++] = ii;
+      if (!flags[ii]) {
+        if (kept != ii) {
+          b->insts.ptr[kept] = b->insts.ptr[ii];
+        }
+        kept++;
       }
     }
-    if (n > 0) {
-      mir_block_remove(b, list, n);
-    }
+    b->insts.len = kept;
   }
 }
 
 /* One cleared flag per instruction of each block, for opt_sweep_dead. */
 bool **opt_dead_flags(MsArena *arena, const MirFunc *f) {
-  bool **dead = MS_ARENA_NEW_ARRAY(arena, bool *, (size_t)f->blocks.len + 1);
+  size_t total = 0;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    dead[bi] = MS_ARENA_NEW_ARRAY(arena, bool, f->blocks.ptr[bi].insts.len);
+    total += f->blocks.ptr[bi].insts.len;
+  }
+  bool *buf = MS_ARENA_NEW_ARRAY(arena, bool, total + 1);
+  bool **dead = MS_ARENA_NEW_ARRAY_UNINIT(arena, bool *, (size_t)f->blocks.len + 1);
+  size_t off = 0;
+  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+    dead[bi] = buf + off;
+    off += f->blocks.ptr[bi].insts.len;
   }
   return dead;
 }
 
 OptSubst opt_subst_new(MsArena *arena, uint32_t nvalues) {
   OptSubst s = {MS_ARENA_NEW_ARRAY_UNINIT(arena, MirValue, nvalues), nvalues, 0}; /* set below */
-  for (uint32_t v = 0; v < nvalues; v++) {
-    s.to[v] = MIR_NONE;
+  if (nvalues > 0) {
+    __builtin_memset(s.to, 0xFF, (size_t)nvalues * sizeof *s.to);
   }
   return s;
 }
@@ -273,4 +283,37 @@ bool opt_for_each_func(MirModule *m, bool (*pass)(MirModule *view, MirFunc *f, v
   atomic_init(&each.changed, false);
   opt_parallel_funcs(m, 16, each_func_step, &each);
   return atomic_load(&each.changed);
+}
+
+static MsString off_list;
+
+void opt_pass_off_load(void) {
+  if (!ms_env_get("MS_OPT_OFF", &off_list)) {
+    off_list = ms_string_empty();
+  }
+}
+
+void opt_config_append(MsStrBuild *out) {
+  opt_pass_off_load();
+  const MsSpan list = ms_string_span(&off_list);
+  for (unsigned shift = 0; shift < 32; shift += 8) {
+    ms_strbuild_append_byte(out, (uint8_t)(list.len >> shift));
+  }
+  ms_strbuild_append(out, list);
+}
+
+bool opt_pass_off(const char *name) {
+  const MsSpan list = ms_string_span(&off_list);
+  for (size_t at = 0; at < list.len;) {
+    size_t end = at;
+    while (end < list.len && list.ptr[end] != ',') {
+      end++;
+    }
+    const MsSpan part = ms_span_of(list.ptr + at, end - at);
+    if (ms_span_is_text(part, name) || ms_span_is_text(part, "all")) {
+      return true;
+    }
+    at = end + 1;
+  }
+  return false;
 }

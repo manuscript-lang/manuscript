@@ -18,14 +18,6 @@ int64_t msrt_string_compare(const MsString *a, const MsString *b) {
   return ms_string_compare(a, b);
 }
 
-uint8_t msrt_string_is_empty(const MsString *s) {
-  return ms_string_is_empty(s);
-}
-
-int64_t msrt_string_length(const MsString *s) {
-  return (int64_t)ms_string_length(s);
-}
-
 uint8_t msrt_string_starts_with(const MsString *a, const MsString *v) {
   return ms_span_starts_with(msrt_text(a), msrt_text(v));
 }

@@ -10,4 +10,4 @@ fn result() String {
 export fn main() Int {
 	return result().length()
 }
-// expect-error: MS3000 7:17 cannot return a view of `text`: a returned `String` is owned and a view only borrows `text`; copy it with `.clone()` after the view
+// expect-error: MS3000 7:17 cannot return a view of `text`: a returned `String` is owned and a view only borrows `text`; return the owner itself (`move` it at its last use), build the result directly, or return the view with a `hold` parameter and `&` result so the caller borrows it too

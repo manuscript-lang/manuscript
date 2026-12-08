@@ -114,6 +114,47 @@ MS_ALWAYS_INLINE bool ms_queue_push(uint32_t isolate, uint64_t id, void *work, b
   return true;
 }
 
+MS_ALWAYS_INLINE bool ms_queue_push_local(uint32_t isolate, uint64_t id, void *work, uint64_t *sequence) {
+  Queue *const queue = queue_of(isolate);
+  if (queue == NULL || id == 0) {
+    return false;
+  }
+  const uint64_t tail = atomic_load_explicit(&queue->tail, memory_order_relaxed);
+  const uint64_t head = atomic_load_explicit(&queue->head, memory_order_relaxed);
+  if (tail - head >= queue->capacity) {
+    make_room(queue, tail);
+  }
+  Entry *const entry = entry_at(queue, tail);
+  entry->at = NOT_SEEN;
+  entry->work = work;
+  atomic_store_explicit(&entry->id, id, memory_order_relaxed);
+  *sequence = tail;
+  atomic_store_explicit(&queue->tail, tail + 1, memory_order_relaxed);
+  return true;
+}
+
+MS_ALWAYS_INLINE bool ms_queue_remove_local(uint32_t isolate, uint64_t id, uint64_t sequence) {
+  Queue *const queue = queue_of(isolate);
+  if (queue == NULL || queue->capacity == 0) {
+    return false;
+  }
+  Entry *const entry = entry_at(queue, sequence);
+  if (atomic_load_explicit(&entry->id, memory_order_relaxed) != id) {
+    return false;
+  }
+  atomic_store_explicit(&entry->id, 0, memory_order_relaxed);
+  uint64_t head = atomic_load_explicit(&queue->head, memory_order_relaxed);
+  if (sequence == head) {
+    const uint64_t tail = atomic_load_explicit(&queue->tail, memory_order_relaxed);
+    head++;
+    while (head < tail && atomic_load_explicit(&entry_at(queue, head)->id, memory_order_relaxed) == 0) {
+      head++;
+    }
+    atomic_store_explicit(&queue->head, head, memory_order_relaxed);
+  }
+  return true;
+}
+
 MS_ALWAYS_INLINE bool ms_queue_remove(uint32_t isolate, uint64_t id, uint64_t sequence) {
   Queue *const queue = queue_of(isolate);
   if (queue == NULL || queue->capacity == 0) {
@@ -190,20 +231,6 @@ size_t ms_queue_length(uint32_t isolate) {
   const uint64_t tail = atomic_load(&queue->tail);
   const uint64_t head = head_of(queue);
   return tail > head ? (size_t)(tail - head) : 0;
-}
-
-int64_t ms_queue_oldest(uint32_t isolate, int64_t now_ns) {
-  Queue *const queue = queue_of(isolate);
-  if (queue == NULL) {
-    return INT64_MAX;
-  }
-  ms_spin_lock(&queue->lock);
-  const uint64_t tail = tail_of(queue);
-  const uint64_t head = trim(queue, tail);
-  date_unseen(queue, head, tail, now_ns);
-  const int64_t oldest = head < tail ? entry_at(queue, head)->at : INT64_MAX;
-  ms_spin_unlock(&queue->lock);
-  return oldest;
 }
 
 void ms_queue_release(uint32_t isolate, void (*drop)(void *work)) {

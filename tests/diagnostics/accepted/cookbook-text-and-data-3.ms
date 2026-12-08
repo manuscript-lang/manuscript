@@ -9,20 +9,17 @@ import (
 )
 
 fn run() Result[Void, Error] {
-	url := ok_or(arguments().first(), Error("HTTP: invalid input", kind: "EINVAL"))?
+	url := ok_or(arguments().first(), Error("invalid input", kind: "EINVAL"))?
 	response := request(
 		HttpMethod.Get,
 		url,
 		options: RequestOptions(headers: headers(), max_bytes: 1048576),
 	)?
 	if response.metadata().status != 200 {
-		return error(Error("HTTP: invalid data", kind: "EBADMSG"))
+		return error(Error("invalid data", kind: "EBADMSG"))
 	}
 
-	text := ok_or(
-		response.body.decode_utf8(),
-		Error("HTTP: invalid data", kind: "EBADMSG"),
-	)?
+	text := ok_or(response.body.decode_utf8(), Error("invalid data", kind: "EBADMSG"))?
 	stdout().write(text)?
 	return stdout().flush()
 }

@@ -32,6 +32,7 @@ typedef struct MsFsJob {
 } MsFsJob;
 
 MsFsJob ms_fs_job(const MsString *path);
+MsFsJob ms_fs_job_bytes(const MsBytes *path);
 /* Ends a native: frees the job, then returns its status with `err` filled (ms_fail_finish_at). A stop request is
  * delivered by unwinding, which never returns, so the job is freed first; the caller must not touch it afterwards. */
 uint8_t ms_fs_job_finish(MsFsJob *job, MsSpan detail, MsString *err);
@@ -61,26 +62,13 @@ MS_NODISCARD bool ms_fs_text_ok(MsSpan bytes);
 void ms_fs_info_fill(MsFsInfo *out, const uv_stat_t *stat);
 bool ms_fs_is_directory(const uv_stat_t *stat);
 bool ms_fs_is_regular(const uv_stat_t *stat);
-bool ms_fs_is_link(const uv_stat_t *stat);
 bool ms_fs_same_file(const uv_stat_t *a, const uv_stat_t *b);
 
 /* Runs one libuv call to its end: a synchronous request, cleaned up. Each returns 0 or a negative UV_* code. */
 int ms_fs_stat_path(const char *path, bool follow, uv_stat_t *out);
-/* The same for a path as bytes: UV_EINVAL for an empty path or one with a NUL. */
-int ms_fs_stat_bytes(MsSpan path, bool follow, uv_stat_t *out);
 int ms_fs_fstat(uv_file fd, uv_stat_t *out);
 /* Opens a path with libuv flags and permissions: the descriptor, or a negative UV_* code. */
 int ms_fs_open(const char *path, int flags, int mode);
-int ms_fs_remove_one(const char *path);
-/* A directory with permissions 0700. */
-int ms_fs_make_directory(const char *path);
-int ms_fs_realpath(const char *path, MsStrBuild *out);
-
-/* Removes the tree at `path` without following links; a missing path is already removed. */
-void ms_fs_remove_tree(MsFail *fail, MsSpan path);
-/* A new directory in the temporary directory named from `pattern` (a `*` marks the random digits); its path is left in
- * `out`. */
-bool ms_fs_make_temporary_directory(MsFail *fail, MsSpan pattern, MsStrBuild *out);
 
 /* Reads to the end of `fd` into `out`, failing with MS_STATUS_LIMIT_EXCEEDED past `max` bytes. A cancellable read checks
  * for a stop request between reads (a pool thread must not) and waits for a pipe or device to be readable. `at` is the

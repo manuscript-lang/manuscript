@@ -7,7 +7,6 @@ import (
 
 fn check_const(p ConstPtr[Int32]) Void {
 	p.write(1)
-	void p.cast[String]()
 }
 
 export fn main() Int {
@@ -24,3 +23,8 @@ export fn main() Int {
 	void p4
 	return 0
 }
+// expect-error: MS2001 9:7 unknown or ambiguous member write on ConstPtr[Int32]; available: address, at, copy, equals, read, to_string
+// expect-error: MS3000 16:11 `pointer_to` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps
+// expect-error: MS3000 17:11 `const_pointer_to` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps
+// expect-error: MS3000 18:11 `bytes_ptr` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps
+// expect-error: MS3000 19:11 `list_ptr` may only appear as a direct argument to an `extern fn` call; use CMemory for memory C keeps

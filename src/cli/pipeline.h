@@ -8,11 +8,12 @@
 #include "compiler/check/program.h"
 #include "compiler/project/project.h"
 
-typedef enum MsBuildType { MS_BUILD_DEBUG, MS_BUILD_RELEASE, MS_BUILD_MINSIZEREL } MsBuildType;
+typedef enum MsBuildType { MS_BUILD_DEBUG, MS_BUILD_RELEASE, MS_BUILD_MINSIZEREL, MS_BUILD_RELEASEFAST } MsBuildType;
 
 typedef struct MsLinkRequest {
   MsCheckProgram *program; /* checked, without diagnostics */
   uint32_t entry;          /* the module declaring `main` */
+  const MsGraph *graph;    /* the loaded project: its [link] files go in before `link`, and `.mslink` manifest caching */
   MsSpan source_path;      /* real OS path of project root or entry file, for workspace-local `.ms-cache/` */
   MsBuildType build_type;
   MsSpan output;           /* the executable to write */
@@ -24,6 +25,32 @@ typedef struct MsLinkRequest {
   bool temporary;          /* the executable is run once and discarded (`run`, `test`, `bench`), so nothing debugs it */
   bool count_ops;          /* count executed MIR operations (`MS_COUNT_OPS=1` asks for it too) */
 } MsLinkRequest;
+
+typedef struct MsLinkCacheRequest {
+  const MsGraph *graph;
+  MsSpan source_path;
+  MsBuildType build_type;
+  MsSpan output;
+  const MsSpan *link;
+  size_t link_count;
+  bool static_libc;
+  bool tests;
+  bool bench;
+  bool temporary;
+  bool count_ops;
+} MsLinkCacheRequest;
+
+static inline uint32_t ms_pipeline_graph_entry_index(const MsGraph *graph) {
+  if (graph == NULL || graph->count == 0) {
+    return 0;
+  }
+  for (size_t i = 0; i < graph->count; i++) {
+    if (ms_span_equal(graph->modules[i].name, graph->entry)) {
+      return (uint32_t)i;
+    }
+  }
+  return (uint32_t)(graph->count - 1);
+}
 
 static inline MsSpan ms_pipeline_source_path(const MsGraph *graph, uint32_t entry) {
   if (graph == NULL) {
@@ -40,6 +67,11 @@ static inline MsSpan ms_pipeline_source_path(const MsGraph *graph, uint32_t entr
   }
   return ms_span_of(NULL, 0);
 }
+
+/* Attempts a cached link directly from `.mslink` + cached `.o` files, skipping type-check, ownership, MIR, and LLVM.
+ * Returns true on a cache hit that linked `output`. Returns false on a miss (`error->len == 0`) or on a link/output
+ * error (`error->len > 0`). */
+bool ms_pipeline_try_link_cached(const MsLinkCacheRequest *request, MsSpan *error);
 
 /* Builds the executable. On failure returns false and `error` (valid until the next call) says what failed.
  *

@@ -48,7 +48,7 @@ bool fn_made_by_call(const LowerFn *fn, MirValue value) {
 static void leave_with_undef(LowerFn *fn) {
   MirValue undef = MIR_NONE;
   if (fn->b.func.ret != MIR_VOID) {
-    undef = mir_b_emit(&fn->b, MOP_Undef, NULL, 0, fn->returns_borrow ? mir_imm_int(1) : mir_imm_none(), fn->b.func.ret);
+    undef = mir_b_emit0(&fn->b, MOP_Undef, fn->returns_borrow ? mir_imm_int(1) : mir_imm_none(), fn->b.func.ret);
   }
   mir_b_ret(&fn->b, undef);
 }
@@ -65,12 +65,12 @@ void fn_unwind_exit(LowerFn *fn) {
   }
   const uint32_t pause = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding_pause"), NULL, 0, MIR_VOID, false, MR_NONE);
   const uint32_t resume = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding_resume"), NULL, 0, MIR_VOID, false, MR_NONE);
-  (void)mir_b_emit(&fn->b, MOP_CallRt, NULL, 0, (MirImm){.tag = MI_EXT, .a = pause}, MIR_VOID);
+  (void)mir_b_call_rt(&fn->b, pause, NULL, 0);
   const bool was_leaving = fn->leaving;
   fn->leaving = true;
   fn_scope_unwind(fn, 0);
   fn->leaving = was_leaving;
-  (void)mir_b_emit(&fn->b, MOP_CallRt, NULL, 0, (MirImm){.tag = MI_EXT, .a = resume}, MIR_VOID);
+  (void)mir_b_call_rt(&fn->b, resume, NULL, 0);
   leave_with_undef(fn);
 }
 
@@ -111,26 +111,23 @@ void fn_unwind_site_forgetting(LowerFn *fn, MirValue result, const LowerTaken *f
     fn->cx->unwinding = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
   }
   /* A fresh result is not owned by any scope yet: it is, for the exit, and the next branch disowns it again. */
-  const MirValue set = mir_b_emit(&fn->b, MOP_CallRt, NULL, 0, (MirImm){.tag = MI_EXT, .a = fn->cx->unwinding}, MIR_BOOL);
+  const MirValue set = mir_b_call_rt(&fn->b, fn->cx->unwinding, NULL, 0);
   const MirBlock leave = mir_b_new_block(&fn->b);
   const MirBlock next = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, set, leave, NULL, 0, next, NULL, 0);
-  mir_b_seal_block(&fn->b, leave);
-  mir_b_seal_block(&fn->b, next);
-  mir_b_switch_to(&fn->b, leave);
+  mir_b_cond(&fn->b, set, leave, next);
+  mir_b_enter(&fn->b, leave);
   fn->b.func.blocks.ptr[leave].cold = true; /* the exit is out of line: the byte is almost never set */
   for (uint32_t each = 0; each < nforget; each++) { /* a value taken out of its slot goes back: the slot closes it */
-    const MirValue put[2] = {forget[each].slot, forget[each].value};
-    (void)mir_b_emit(&fn->b, MOP_Store, put, 2, (MirImm){0}, MIR_NONE);
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &forget[each].value, 1, (MirImm){0}, MIR_NONE);
-    (void)mir_b_emit(&fn->b, MOP_Forget, &forget[each].value, 1, (MirImm){0}, MIR_NONE);
+    mir_b_store(&fn->b, forget[each].slot, forget[each].value);
+    mir_b_disown(&fn->b, forget[each].value);
+    mir_b_forget(&fn->b, forget[each].value);
   }
   if (dead_result) {
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &result, 1, (MirImm){0}, MIR_NONE);
-    (void)mir_b_emit(&fn->b, MOP_Forget, &result, 1, (MirImm){0}, MIR_NONE); /* dead: nothing to release */
+    mir_b_disown(&fn->b, result);
+    mir_b_forget(&fn->b, result); /* dead: nothing to release */
   }
   fn_unwind_exit(fn);
-  mir_b_switch_to(&fn->b, next);
+  mir_b_enter(&fn->b, next);
   fn->site_value = made ? result : MIR_NONE;
   fn->site_block = made_in;
   fn->site_index = made_at;
@@ -143,16 +140,14 @@ void fn_fault_site(LowerFn *fn, MirValue result) {
   if (made == NULL || !mir_op_has_fault_site((MirOp)made->op) || fn->terminated || fn->failed) {
     return;
   }
-  const MirValue site = mir_b_emit(&fn->b, MOP_FaultSite, &result, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue site = mir_b_emit1(&fn->b, MOP_FaultSite, result, mir_imm_none(), MIR_BOOL);
   const MirBlock leave = mir_b_new_block(&fn->b);
   const MirBlock next = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, site, leave, NULL, 0, next, NULL, 0);
-  mir_b_seal_block(&fn->b, leave);
-  mir_b_seal_block(&fn->b, next);
-  mir_b_switch_to(&fn->b, leave);
+  mir_b_cond(&fn->b, site, leave, next);
+  mir_b_enter(&fn->b, leave);
   fn->b.func.blocks.ptr[leave].cold = true;
   fn_unwind_exit(fn);
-  mir_b_switch_to(&fn->b, next);
+  mir_b_enter(&fn->b, next);
 }
 
 /* An instruction that can fault, and the exit its fault leaves by. */

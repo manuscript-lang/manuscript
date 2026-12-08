@@ -1,9 +1,7 @@
 /* compiler/own/relays.c: borrowed results that would leave as owned ones (see relays.h). */
-#include "compiler/own/relays.h"
+#include "compiler/own/own_internal.h"
 
-#include "compiler/own/bind.h"
 #include "compiler/own/class.h"
-#include "compiler/own/expr_text.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
 
@@ -21,22 +19,11 @@ typedef struct Relays {
   const MsFacts *facts;
   const MsExpr *callee; /* the name of the call just entered: written as a callee, not used as a value */
   const MsExpr *applied; /* the name of the type application just entered, which checks as a whole */
-  MsBindingList views;   /* locals bound to a borrowed part of a parameter: they borrow it too */
+  MsBindIdList views;   /* locals bound to a borrowed part of a parameter: they borrow it too */
   ErrorMemoList *memo;   /* shared across modules: memoized callee_may_hold_error results */
   uint64_t moving;       /* parameters (and `fn move` receiver 0) owned by the callable */
   bool ref_result;       /* the callable being walked answers a `&` result: a borrowed error leaves as a borrow */
 } Relays;
-
-static uint64_t moving_mask(const MsFacts *facts, MsParams params, bool consuming) {
-  uint64_t moving = consuming ? UINT64_C(1) : 0; /* the receiver of a consuming method is parameter 0 */
-  for (uint32_t at = 0; at < params.len; at++) {
-    const MsRef *ref = ms_facts_ref(facts, params.ptr[at]->id);
-    if (params.ptr[at]->moving && ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 64) {
-      moving |= UINT64_C(1) << ref->local;
-    }
-  }
-  return moving;
-}
 
 static bool owns_memory(const Relays *pass, MsTy ty) {
   return ty != MS_TY_NONE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY;
@@ -44,22 +31,14 @@ static bool owns_memory(const Relays *pass, MsTy ty) {
 
 /* A parameter, a field of one, or a local bound to one, that the function only borrows. */
 static bool is_borrowed_param_place(const Relays *pass, const MsExpr *place) {
-  const MsExpr *root = place;
-  while (root->kind == MS_E_MEMBER) {
-    root = root->u.member.left;
-  }
+  const MsExpr *root = ms_own_member_root(place);
   const MsRef *ref = root->kind == MS_E_NAME ? ms_facts_ref(pass->facts, root->id) : NULL;
   if (ref == NULL) {
     return false;
   }
   if (ref->kind == MS_REF_LOCAL) {
     uint32_t binding = 0;
-    for (size_t index = 0; ms_bind_of(pass->facts, root->id, &binding) && index < pass->views.len; index++) {
-      if (pass->views.ptr[index] == binding) {
-        return true;
-      }
-    }
-    return false;
+    return ms_bind_of(pass->facts, root->id, &binding) && ms_bind_id_list_contains(&pass->views, binding);
   }
   return ref->kind == MS_REF_PARAM && !(ref->local < 64 && (pass->moving >> ref->local & 1u) != 0);
 }
@@ -184,14 +163,11 @@ static bool borrows_a_place(const Relays *pass, const MsExpr *call_expr) {
   }
   const uint64_t mask = ms_own_result_borrow_mask(pass->program, call->callee.decl.module, call->callee.decl.node);
   for (uint32_t index = 0; index < call->arg_count && index < 63; index++) {
-    if ((mask & (UINT64_C(1) << index)) == 0 || call->args[index].source != MS_ARG_WRITTEN) {
-      continue;
-    }
-    for (uint32_t at = 0; at < call_expr->u.call.args.len; at++) {
-      const MsExpr *written = call_expr->u.call.args.ptr[at].value;
-      if (written->id == call->args[index].node.node && is_named_place(pass, written)) {
-        return true;
-      }
+    bool is_recv = false;
+    const MsExpr *written = (mask & (UINT64_C(1) << index)) != 0 ? ms_own_call_arg_expr(call_expr, &call->args[index], &is_recv)
+                                                                : NULL;
+    if (written != NULL && !is_recv && is_named_place(pass, written)) {
+      return true;
     }
   }
   return false;
@@ -212,14 +188,17 @@ static bool relays_borrowed_error(const Relays *pass, const MsExpr *operand) {
 }
 
 static void report_try(Relays *pass, const MsExpr *try_expr, const MsExpr *operand) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, operand->kind == MS_E_CALL ? "the result of `" : "`");
-  ms_own_expr_text(&text, pass->program->names, operand);
-  ms_strbuild_append_text(&text, operand->kind == MS_E_CALL ? "` is a borrow of its arguments, so `?` cannot move its error out; write `"
-                                                             : "` is a borrow, so `?` cannot move its error out; write `");
-  ms_own_expr_text(&text, pass->program->names, operand);
-  ms_strbuild_append_text(&text, ".clone()?` to relay a copy, or take it from an owner");
-  ms_check_report(pass->program, pass->module, try_expr->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  if (operand->kind == MS_E_CALL) {
+    ms_own_reportf(pass->program, pass->module, try_expr->pos,
+                   "the result of `%E` is a borrow of its arguments, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`; "
+                   "`%E.clone()?` relays a copy only as a last resort",
+                   operand, operand);
+  } else {
+    ms_own_reportf(pass->program, pass->module, try_expr->pos,
+                   "`%E` is a borrow, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`; "
+                   "`%E.clone()?` relays a copy only as a last resort",
+                   operand, operand);
+  }
 }
 
 /* A function that returns a borrow of its arguments, named as a value: the function type's result is owned. */
@@ -234,12 +213,10 @@ static void check_function_value(Relays *pass, const MsExpr *name, const MsExpr 
       !owns_memory(pass, ms_ty_result(types, ty))) {
     return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "`");
-  ms_own_expr_text(&text, pass->program->names, name);
-  ms_strbuild_append_text(&text, "` returns a borrow of its arguments, so as a function value its result would be a hidden copy; "
-                                 "wrap it in a closure that returns `.clone()` of the call");
-  ms_check_report(pass->program, pass->module, name->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
+  ms_own_reportf(pass->program, pass->module, name->pos,
+                 "`%E` returns a borrow of its arguments, so as a function value its result would be a hidden copy; call it "
+                 "directly, or use it in place in a closure that reads the result without keeping it",
+                 name);
 }
 
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
@@ -248,7 +225,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value != NULL &&
       (stmt->u.bind.value->kind == MS_E_NAME || stmt->u.bind.value->kind == MS_E_MEMBER) &&
       is_borrowed_param_place(pass, stmt->u.bind.value) && ms_bind_of(pass->facts, stmt->u.bind.pattern->id, &binding)) {
-    ms_binding_list_push(&pass->views, binding);
+    ms_bind_id_list_push(&pass->views, binding);
   }
 }
 
@@ -270,6 +247,16 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   }
 }
 
+static void relay_callable(void *ctx, const MsOwnCallable *c) {
+  Relays *pass = ctx;
+  const MsVisitor visitor = {.ctx = pass, .expr = visit_expr, .stmt = visit_stmt};
+  pass->ref_result = c->func != NULL && ms_own_result_is_borrowed(pass->program, pass->module, c->node);
+  pass->moving = c->func != NULL ? ms_own_moving_mask(pass->facts, c->params, c->consuming) : 0;
+  ms_walk_callable(&visitor, c->params, c->body);
+  pass->ref_result = false;
+  pass->moving = 0;
+}
+
 void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
   ErrorMemoList memo = {0};
   for (uint32_t module = 0; module < program->user_modules && module < (uint32_t)program->modules.len; module++) {
@@ -281,31 +268,11 @@ void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
     const MsModule *tree = program->modules.ptr[module].tree;
     const MsVisitor visitor = {.ctx = &pass, .expr = visit_expr, .stmt = visit_stmt};
     for (uint32_t index = 0; index < tree->ndecls; index++) {
-      const MsDecl *decl = tree->decls[index];
-      if (decl->kind == MS_D_FN && decl->u.fn.deferred) {
-        continue;
+      if (!ms_own_decl_callables(tree->decls[index], MS_OWN_CALL_TESTS, relay_callable, &pass)) {
+        ms_walk_decl(&visitor, tree->decls[index]);
       }
-      if (decl->kind == MS_D_FN) {
-        pass.ref_result = ms_own_result_is_borrowed(program, module, decl->id);
-        pass.moving = moving_mask(pass.facts, decl->u.fn.params, false);
-        ms_walk_callable(&visitor, decl->u.fn.params, decl->u.fn.body);
-      } else if (decl->kind == MS_D_IMPL) {
-        for (uint32_t at = 0; at < decl->u.impl.methods.len; at++) {
-          const MsMethod *method = decl->u.impl.methods.ptr[at];
-          if (method->func.deferred) {
-            continue;
-          }
-          pass.ref_result = ms_own_result_is_borrowed(program, module, method->id);
-          pass.moving = moving_mask(pass.facts, method->func.params, method->consuming);
-          ms_walk_callable(&visitor, method->func.params, method->func.body);
-        }
-      } else {
-        ms_walk_decl(&visitor, decl);
-      }
-      pass.ref_result = false;
-      pass.moving = 0;
     }
-    ms_binding_list_free(&pass.views);
+    ms_bind_id_list_free(&pass.views);
   }
   error_memo_list_free(&memo);
 }

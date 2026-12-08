@@ -86,6 +86,39 @@ static inline MS_ALWAYS_INLINE MsMapProbe probe_inline(const MsMap *map, const M
       return probe;
     }
     probe.entry = ms_table_find(&desc_keys, key, map, layout, key_slot, probe.hash);
+    if (is_unwinding()) {
+      probe.entry = MS_MAP_NO_ENTRY;
+    }
+  }
+  return probe;
+}
+
+static inline MS_ALWAYS_INLINE MsMapProbe probe_slot_inline(const MsMap *map, const MsTypeDesc *key,
+                                                            const MsMapLayout *layout, const uint8_t *key_slot,
+                                                            size_t *slot_out, bool *unwound) {
+  MsMapProbe probe = {0, MS_MAP_NO_ENTRY};
+  *slot_out = SIZE_MAX;
+  *unwound = false;
+  if (key->kind == MS_KIND_INT) {
+    probe.hash = ms_table_hash(&int_keys, key, key_slot);
+    probe.entry = ms_table_find_slot(&int_keys, key, map, layout, key_slot, probe.hash, slot_out);
+  } else if (key->kind == MS_KIND_STRING) {
+    probe.hash = ms_table_hash(&string_keys, key, key_slot);
+    probe.entry = ms_table_find_slot(&string_keys, key, map, layout, key_slot, probe.hash, slot_out);
+  } else if (key->kind == MS_KIND_POD && key->eq == NULL && key->hash == NULL) {
+    probe.hash = ms_table_hash(&blob_keys, key, key_slot);
+    probe.entry = ms_table_find_slot(&blob_keys, key, map, layout, key_slot, probe.hash, slot_out);
+  } else {
+    probe.hash = ms_table_hash(&desc_keys, key, key_slot);
+    if (is_unwinding()) {
+      *unwound = true;
+      return probe;
+    }
+    probe.entry = ms_table_find_slot(&desc_keys, key, map, layout, key_slot, probe.hash, slot_out);
+    if (is_unwinding()) {
+      *unwound = true;
+      probe.entry = MS_MAP_NO_ENTRY;
+    }
   }
   return probe;
 }
@@ -99,9 +132,21 @@ bool ms_map_has(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value
   if (map->len == 0) {
     return false;
   }
+  if (value == NULL) {
+    if (key->kind == MS_KIND_INT) {
+      const MsMapLayout layout = {.key_offset = 8, .value_offset = 16, .stride = 16, .key_size = 8, .value_size = 0};
+      const uint64_t hash = ms_table_hash(&int_keys, NULL, key_slot);
+      return ms_table_find(&int_keys, NULL, map, &layout, key_slot, hash) != MS_MAP_NO_ENTRY;
+    }
+    if (key->kind == MS_KIND_STRING) {
+      const MsMapLayout layout = {.key_offset = 8, .value_offset = 24, .stride = 24, .key_size = 16, .value_size = 0};
+      const uint64_t hash = ms_table_hash(&string_keys, NULL, key_slot);
+      return ms_table_find(&string_keys, NULL, map, &layout, key_slot, hash) != MS_MAP_NO_ENTRY;
+    }
+  }
   const MsMapLayout layout = ms_map_layout(key, value);
   const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);
-  return !is_unwinding() && probe.entry != MS_MAP_NO_ENTRY;
+  return probe.entry != MS_MAP_NO_ENTRY;
 }
 
 const uint8_t *ms_map_get(const MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value,
@@ -111,7 +156,7 @@ const uint8_t *ms_map_get(const MsMap *map, const MsTypeDesc *key, const MsTypeD
   }
   const MsMapLayout layout = ms_map_layout(key, value);
   const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);
-  if (probe.entry == MS_MAP_NO_ENTRY || is_unwinding()) {
+  if (probe.entry == MS_MAP_NO_ENTRY) {
     return NULL;
   }
   return ms_table_entry(map, &layout, probe.entry) + layout.value_offset;
@@ -131,16 +176,17 @@ static inline MS_ALWAYS_INLINE void insert_int_plain(MsMap *map, const uint8_t *
                                                      size_t size) {
   const MsMapLayout layout = {.key_offset = 8, .value_offset = 16, .stride = 24, .key_size = 8, .value_size = size};
   const uint64_t hash = ms_table_hash(&int_keys, NULL, key_slot);
-  const size_t found = ms_table_find(&int_keys, NULL, map, &layout, key_slot, hash);
+  size_t slot = SIZE_MAX;
+  const size_t found = ms_table_find_slot(&int_keys, NULL, map, &layout, key_slot, hash, &slot);
   if (found != MS_MAP_NO_ENTRY) {
     __builtin_memcpy(ms_table_entry(map, &layout, found) + layout.value_offset, value_slot, size);
     return;
   }
-  uint8_t *entry = ms_table_next_entry(map, &layout);
+  uint8_t *entry = ms_table_next_entry_slot(map, &layout, &slot);
   ms_store64(entry, hash);
   ms_store64(entry + layout.key_offset, ms_load64(key_slot));
   __builtin_memcpy(entry + layout.value_offset, value_slot, size);
-  ms_table_publish(map, hash);
+  ms_table_publish_at(map, hash, slot);
 }
 
 /* A `String` key with a plain value of `size` bytes: constant 32-byte stride, no descriptor reads, and no value drop. */
@@ -148,7 +194,8 @@ static inline MS_ALWAYS_INLINE void insert_str_plain(MsMap *map, uint8_t *key_sl
                                                      size_t size) {
   const MsMapLayout layout = {.key_offset = 8, .value_offset = 24, .stride = 32, .key_size = 16, .value_size = size};
   const uint64_t hash = ms_table_hash(&string_keys, NULL, key_slot);
-  const size_t found = ms_table_find(&string_keys, NULL, map, &layout, key_slot, hash);
+  size_t slot = SIZE_MAX;
+  const size_t found = ms_table_find_slot(&string_keys, NULL, map, &layout, key_slot, hash, &slot);
   if (found != MS_MAP_NO_ENTRY) {
     MsString *incoming = (MsString *)(void *)key_slot;
     if ((incoming->tagged >> MS_STRING_TAG_SHIFT) == 0) {
@@ -157,11 +204,11 @@ static inline MS_ALWAYS_INLINE void insert_str_plain(MsMap *map, uint8_t *key_sl
     __builtin_memcpy(ms_table_entry(map, &layout, found) + layout.value_offset, value_slot, size);
     return;
   }
-  uint8_t *entry = ms_table_next_entry(map, &layout);
+  uint8_t *entry = ms_table_next_entry_slot(map, &layout, &slot);
   ms_store64(entry, hash);
   __builtin_memcpy(entry + layout.key_offset, key_slot, 16);
   __builtin_memcpy(entry + layout.value_offset, value_slot, size);
-  ms_table_publish(map, hash);
+  ms_table_publish_at(map, hash, slot);
 }
 
 void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot,
@@ -187,8 +234,10 @@ void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, u
     }
   }
   const MsMapLayout layout = ms_map_layout(key, value);
-  const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);
-  if (is_unwinding()) {
+  size_t slot = SIZE_MAX;
+  bool unwound = false;
+  const MsMapProbe probe = probe_slot_inline(map, key, &layout, key_slot, &slot, &unwound);
+  if (unwound) {
     ms_slot_drop(key, key_slot);
     if (value != NULL) {
       ms_slot_drop(value, value_slot);
@@ -204,29 +253,67 @@ void ms_map_insert(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, u
     }
     return;
   }
-  uint8_t *entry = ms_table_next_entry(map, &layout);
+  uint8_t *entry = ms_table_next_entry_slot(map, &layout, &slot);
   ms_store64(entry, probe.hash);
   ms_copy_slot(entry + layout.key_offset, key_slot, layout.key_size);
   if (value != NULL) {
     ms_copy_slot(entry + layout.value_offset, value_slot, layout.value_size);
   }
-  ms_table_publish(map, probe.hash);
+  ms_table_publish_at(map, probe.hash, slot);
+}
+
+static inline MS_ALWAYS_INLINE bool insert_if_absent_int_set(MsMap *map, const uint8_t *key_slot) {
+  const MsMapLayout layout = {.key_offset = 8, .value_offset = 16, .stride = 16, .key_size = 8, .value_size = 0};
+  const uint64_t hash = ms_table_hash(&int_keys, NULL, key_slot);
+  size_t slot = SIZE_MAX;
+  if (ms_table_find_slot(&int_keys, NULL, map, &layout, key_slot, hash, &slot) != MS_MAP_NO_ENTRY) {
+    return false;
+  }
+  uint8_t *entry = ms_table_next_entry_slot(map, &layout, &slot);
+  ms_store64(entry, hash);
+  ms_store64(entry + layout.key_offset, ms_load64(key_slot));
+  ms_table_publish_at(map, hash, slot);
+  return true;
+}
+
+static inline MS_ALWAYS_INLINE bool insert_if_absent_str_set(MsMap *map, const uint8_t *key_slot) {
+  const MsMapLayout layout = {.key_offset = 8, .value_offset = 24, .stride = 24, .key_size = 16, .value_size = 0};
+  const uint64_t hash = ms_table_hash(&string_keys, NULL, key_slot);
+  size_t slot = SIZE_MAX;
+  if (ms_table_find_slot(&string_keys, NULL, map, &layout, key_slot, hash, &slot) != MS_MAP_NO_ENTRY) {
+    return false;
+  }
+  uint8_t *entry = ms_table_next_entry_slot(map, &layout, &slot);
+  ms_store64(entry, hash);
+  __builtin_memcpy(entry + layout.key_offset, key_slot, 16);
+  ms_table_publish_at(map, hash, slot);
+  return true;
 }
 
 bool ms_map_insert_if_absent(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, uint8_t *key_slot,
                              uint8_t *value_slot) {
+  if (value == NULL) {
+    if (key->kind == MS_KIND_INT) {
+      return insert_if_absent_int_set(map, key_slot);
+    }
+    if (key->kind == MS_KIND_STRING) {
+      return insert_if_absent_str_set(map, key_slot);
+    }
+  }
   const MsMapLayout layout = ms_map_layout(key, value);
-  const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);
-  if (is_unwinding() || probe.entry != MS_MAP_NO_ENTRY) {
+  size_t slot = SIZE_MAX;
+  bool unwound = false;
+  const MsMapProbe probe = probe_slot_inline(map, key, &layout, key_slot, &slot, &unwound);
+  if (unwound || probe.entry != MS_MAP_NO_ENTRY) {
     return false;
   }
-  uint8_t *entry = ms_table_next_entry(map, &layout);
+  uint8_t *entry = ms_table_next_entry_slot(map, &layout, &slot);
   ms_store64(entry, probe.hash);
   ms_copy_slot(entry + layout.key_offset, key_slot, layout.key_size);
   if (value != NULL) {
     ms_copy_slot(entry + layout.value_offset, value_slot, layout.value_size);
   }
-  ms_table_publish(map, probe.hash);
+  ms_table_publish_at(map, probe.hash, slot);
   return true;
 }
 
@@ -236,7 +323,7 @@ bool ms_map_remove(MsMap *map, const MsTypeDesc *key, const MsTypeDesc *value, c
   }
   const MsMapLayout layout = ms_map_layout(key, value);
   const MsMapProbe probe = probe_inline(map, key, &layout, key_slot);
-  if (probe.entry == MS_MAP_NO_ENTRY || is_unwinding()) {
+  if (probe.entry == MS_MAP_NO_ENTRY) {
     return false;
   }
   uint8_t *entry = ms_table_entry(map, &layout, probe.entry);

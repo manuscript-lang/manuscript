@@ -22,52 +22,55 @@ ms_library(ms_core runtime/core
   SOURCES
     alloc.c stats.c context.c stack.c timers.c queue.c frames.c record.c isolate.c watch.c unwind.c fault.c sched.c
     segment.c park.c token.c task.c fault_kept.c fault_abi.c task_abi.c obj.c promise.c promise_end.c
-    promise_wait.c promise_abi.c promise_remote.c group.c pipe.c cancel.c worker.c drop_queue.c release.c
+    promise_wait.c promise_abi.c promise_remote.c group.c pipe.c cancel.c worker.c drop_queue.c release.c c_abi.c
   LINK ms_sys ms_base mimalloc)
 # Tasks, promises and the queue call each other on every start and wait: they compile as one unit so those calls
 # inline. The other core files stay separate, so a file-local name there never meets one here.
 set(ms_core_hot queue.c sched.c token.c timers.c task.c task_abi.c promise.c promise_end.c promise_wait.c promise_abi.c
-    promise_remote.c cancel.c worker.c isolate.c)
+    promise_remote.c cancel.c worker.c isolate.c unwind.c)
 list(TRANSFORM ms_core_hot PREPEND "${CMAKE_SOURCE_DIR}/src/runtime/core/")
 set_target_properties(ms_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP)
 set_source_files_properties(${ms_core_hot} PROPERTIES UNITY_GROUP scheduling)
 
+# Embedded Unicode 17.0.0 property/case/normalization blob (src/runtime/core/ucd.bin).
+set(ucd_c ${MS_GEN}/ucd.c)
+add_custom_command(
+  OUTPUT ${ucd_c}
+  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_SOURCE_DIR}/src/runtime/core/ucd.bin -DOUTPUT=${ucd_c} -DSYMBOL=ms_ucd
+          -P ${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake
+  DEPENDS ${CMAKE_SOURCE_DIR}/src/runtime/core/ucd.bin ${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake
+  COMMENT "Embedding ucd.bin")
+
 # Value natives of the runtime core: strings, bytes, lists, maps, numbers and text formatting.
 ms_library(ms_values runtime/core
   SOURCES
-    bits.c bytes.c bytes_text.c index_fault.c list.c list_derive.c list_edit.c list_fault.c
-    list_range.c map.c num.c num_sized.c num_text.c set.c slot.c sort.c sort_ints.c string_case.c
+    bytes.c bytes_text.c index_fault.c list.c list_derive.c list_edit.c list_fault.c
+    map.c num.c num_text.c set.c slot.c sort.c sort_ints.c string_case.c
     string_cut.c string_lists.c string_join.c string_make.c string_normalize.c string_quote.c string_query.c
-    string_split.c unicode_case_tables.c unicode_norm_index.c unicode_norm_leaf.c unicode_norm_pool.c
-    unicode_norm_records.c
+    string_split.c ${ucd_c}
   LINK ms_base)
 
 # The process entry: msrt_start, the arguments, the exit and stop hooks.
 ms_library(ms_entry runtime/entry
   SOURCES
-    args.c profile.c start.c stop_hooks.c test_support.c
+    args.c start.c stop_hooks.c test_support.c
   LINK ms_abi ms_base ms_sys ms_io ms_core uv)
 
-ms_executable(profile_unit runtime/entry SOURCES profile_unit.c LINK ms_entry)
-add_test(NAME entry_profile COMMAND profile_unit)
 
 # Natives of the standard library modules, built on base and the vendored libraries.
 ms_library(ms_std_text runtime/std
   SOURCES
     regex_abi.c regex_engine.c regex_replace.c regex_scan.c regex_screen.c regex_text.c shape_equal.c shape_text.c
-    unicode.c unicode_width.c
   LINK ms_base ms_values pcre2)
 
-# @std/data: json (scanner, document handle, tree builder, writer), checksum (zlib), encoding, html and archive.
+# @std/data: json (scanner, document handle, tree builder, writer), encoding and html.
 ms_library(ms_std_data runtime/std
   SOURCES
-    json_doc.c json_scalar.c json_scan.c json_tree.c json_write.c shape_json_write.c shape_json_read.c checksum.c
-    encoding.c archive.c archive_tar.c
-    archive_zip.c
-  LINK ms_base ms_values ms_std_text ms_std_compress zlib)
+    json_doc.c json_scalar.c json_scan.c json_tree.c json_write.c shape_json_write.c shape_json_read.c
+    encoding.c
+  LINK ms_base ms_values ms_std_text)
 
-# @std/time: durations, instants, clocks, RFC 3339 text, calendar fields, the host zone setting and the zone database
-# (tzdata.bin, built by tools/tzdata/pack.py).
+# @std/time: embedded zone database (tzdata.bin, built by tools/tzdata/pack.py).
 set(tzdata_c ${MS_GEN}/tzdata.c)
 add_custom_command(
   OUTPUT ${tzdata_c}
@@ -77,38 +80,13 @@ add_custom_command(
   COMMENT "Embedding tzdata.bin")
 ms_library(ms_std_time runtime/std
   SOURCES
-    time.c time_civil.c time_clock.c time_system.c time_text.c time_zone.c ${tzdata_c}
+    ${tzdata_c}
   LINK ms_base)
 
-# @std/math: libm functions and the wide-word helpers.
-ms_library(ms_std_math runtime/std
-  SOURCES
-    stdmath.c
-  LINK ms_base m)
-
-# @std/random: operating system entropy through libcrypto, and the version-7 UUID stamp sequence.
+# @std/random: atomic version-7 UUID stamp sequence.
 ms_library(ms_std_random runtime/std
   SOURCES
-    random.c
-  LINK ms_base openssl_crypto)
-
-# @std/io/archive compression: gzip, zlib and raw deflate on zlib, whole-buffer and streaming.
-ms_library(ms_std_compress runtime/std
-  SOURCES
-    compress.c
-  LINK ms_base ms_values zlib)
-
-# @std/crypto: digests, HMAC, key derivation, AES, Ed25519, ECDSA, ECDH and RSA on libcrypto.
-ms_library(ms_std_crypto runtime/std
-  SOURCES
-    crypto.c crypto_asym.c
-  LINK ms_base ms_values openssl_crypto)
-
-# @std/os/path: glob compilation and matching, with brace expansion.
-ms_library(ms_std_path runtime/std
-  SOURCES
-    path_brace.c path_glob.c path_syntax.c
-  LINK ms_base)
+    random.c)
 
 # @std/math BigInt and Decimal: arbitrary-precision integers on libcrypto's BIGNUM, with an NTT multiply for wide products.
 ms_library(ms_std_bignum runtime/std
@@ -143,12 +121,12 @@ ms_library(ms_std_ws runtime/std
   SOURCES
     ws_abi.c ws_dial.c http_network.c http_serve_conn.c http_serve_steal.c http_serve_exchange.c http_serve_h2.c
     http_serve_h2_exchange.c http_serve_abi.c
-  LINK ms_base ms_values ms_core ms_std_net ms_std_sockets)
+  LINK ms_base ms_values ms_core uv ms_std_net ms_std_sockets)
 
 # @std/fs natives that work on paths: whole files, metadata, listing, directories, removal, links, attributes.
 ms_library(ms_std_fs runtime/std
   SOURCES
-    fs_job.c fs_read.c fs_stat.c fs_ops.c fs_dir.c stream.c file.c fs_tree.c fs_copy.c fs_glob.c fs_watch.c io.c
+    fs_job.c fs_read.c fs_stat.c fs_ops.c fs_dir.c stream.c file.c fs_watch.c io.c
     streams.c terminal.c terminal_read.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
@@ -159,10 +137,10 @@ ms_library(ms_std_net runtime/std
     http_client_abi.c http_client_send.c http_engine.c http_exchange.c http_redirect.c http_url.c http_headers.c
     http_sniff.c http_sync.c http_target.c net.c net_addr.c net_ip.c ws_decode.c ws_frame.c ws_handshake.c
     ws_session.c ws_receive.c tls_cert.c tls_dn.c tls_pem.c
-  LINK ms_base ms_values ms_std_time ms_std_random ms_std_data ms_std_crypto ms_std_compress ms_sys uv llhttp curl nghttp2 zlib openssl_crypto)
+  LINK ms_base ms_values ms_std_data ms_sys uv llhttp curl nghttp2 zlib openssl_crypto)
 
 # The libcrypto users compile against OpenSSL's generated headers, so they wait for its build.
-foreach(target ms_std_random ms_std_crypto ms_std_bignum ms_std_net)
+foreach(target ms_std_bignum ms_std_net)
   add_dependencies(${target} openssl_build)
 endforeach()
 
@@ -174,9 +152,9 @@ add_test(NAME core_unit COMMAND core_unit)
 
 # ld64 resolves archive members in any order, and CMake has no RESCAN link group for it.
 if(APPLE)
-  set(shape_libs ms_std_text ms_std_data ms_std_bignum ms_std_compress zlib ms_values ms_core ms_sys)
+  set(shape_libs ms_std_text ms_std_data ms_std_bignum zlib ms_values ms_core ms_sys)
 else()
-  set(shape_libs "$<LINK_GROUP:RESCAN,ms_std_text,ms_std_data,ms_std_bignum,ms_std_compress,zlib,ms_values,ms_core,ms_sys>")
+  set(shape_libs "$<LINK_GROUP:RESCAN,ms_std_text,ms_std_data,ms_std_bignum,zlib,ms_values,ms_core,ms_sys>")
 endif()
 ms_executable(shape_unit runtime/std SOURCES shape_unit.c LINK ${shape_libs} m)
 add_test(NAME std_shape COMMAND shape_unit)
@@ -188,8 +166,8 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
-  ms_std_time ms_std_math ms_std_random ms_std_compress ms_std_crypto ms_std_path ms_std_bignum ms_std_system
-  ms_std_net ms_std_sockets ms_std_ws ms_std_process ms_std_fs)
+  ms_std_time m ms_std_random openssl_crypto ms_std_bignum ms_std_system
+  ms_std_net ms_std_sockets ms_std_ws ms_std_process ms_std_fs zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.
   set(glibc_compat sys/glibc_stat.c sys/glibc_start.c)

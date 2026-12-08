@@ -1,19 +1,12 @@
 /* compiler/own/own.c: the entry point of the ownership check. */
 #include "compiler/own/own.h"
 
-#include "compiler/own/borrows.h"
-#include "compiler/own/changes.h"
+#include "compiler/own/own_internal.h"
 #include "compiler/own/class.h"
 #include "compiler/own/closers.h"
-#include "compiler/own/escapes.h"
-#include "compiler/own/look_stores.h"
 #include "compiler/own/result_borrows.h"
 #include "compiler/own/moves.h"
-#include "compiler/own/overlaps.h"
-#include "compiler/own/relays.h"
 #include "compiler/own/taken.h"
-#include "compiler/own/unused.h"
-#include "compiler/own/uses.h"
 
 void ms_own_check(MsCheckProgram *program) {
   const bool checked_clean = program->diagnostics.len == 0; /* an unresolved name leaves its uses unknown */

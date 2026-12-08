@@ -22,12 +22,11 @@ static MirValue emit1(LowerFn *fn, MirOp op, MirValue operand, MirTy ty) {
 static MirValue float_const(LowerFn *fn, double value, MirTy ty) {
   MirImm imm = {.tag = MI_FLOAT};
   __builtin_memcpy(&imm.i, &value, sizeof value);
-  return mir_b_emit(&fn->b, MOP_FConst, NULL, 0, imm, ty);
+  return mir_b_emit0(&fn->b, MOP_FConst, imm, ty);
 }
 
 static MirValue fcmp(LowerFn *fn, MirCc cc, MirValue left, MirValue right) {
-  const MirValue operands[2] = {left, right};
-  return mir_b_emit(&fn->b, MOP_FCmp, operands, 2, (MirImm){.tag = MI_CC, .a = (uint32_t)cc}, MIR_BOOL);
+  return mir_b_emit2(&fn->b, MOP_FCmp, left, right, mir_imm_cc(cc), MIR_BOOL);
 }
 
 /* `1` when `cc` holds and `0` otherwise, as an Int. */
@@ -91,8 +90,7 @@ static bool float_is_finite(LowerFn *fn, const MirValue *args, uint32_t argc, Mi
   if (!is_float(ty) || ret != MIR_BOOL) {
     return false;
   }
-  const MirValue operands[2] = {args[0], args[0]};
-  const MirValue difference = mir_b_emit(&fn->b, MOP_FSub, operands, 2, (MirImm){0}, ty);
+  const MirValue difference = mir_b_binop(&fn->b, MOP_FSub, args[0], args[0]);
   *out = fcmp(fn, MCC_EQ, difference, float_const(fn, 0.0, ty));
   return true;
 }
@@ -192,7 +190,7 @@ static bool float_bits_of(LowerFn *fn, int64_t width, const MirValue *args, uint
   if (argc != 1 || !is_float(mir_b_ty(&fn->b, args[0])) || ret != MIR_INT) {
     return false;
   }
-  *out = mir_b_emit(&fn->b, MOP_FBits, args, 1, (MirImm){.tag = MI_INT, .i = width}, MIR_INT);
+  *out = mir_b_emit1(&fn->b, MOP_FBits, args[0], mir_imm_int(width), MIR_INT);
   return true;
 }
 
@@ -210,7 +208,7 @@ static bool float_from_bits_of(LowerFn *fn, int64_t width, const MirValue *args,
   if (argc != 1 || mir_b_ty(&fn->b, args[0]) != MIR_INT || !is_float(ret)) {
     return false;
   }
-  *out = mir_b_emit(&fn->b, MOP_BitsF, args, 1, (MirImm){.tag = MI_INT, .i = width}, ret);
+  *out = mir_b_emit1(&fn->b, MOP_BitsF, args[0], mir_imm_int(width), ret);
   return true;
 }
 
@@ -313,6 +311,64 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
   }
   if (ms_span_is_text(op, "str_bytes") || ms_span_is_text(op, "str_is_empty")) {
     return length(fn, MOP_StrBytes, MIR_STR, ms_span_is_text(op, "str_is_empty"), args, argc, ret, out);
+  }
+  return false;
+}
+
+static bool int_radix_text(LowerFn *fn, const MirValue *args, uint32_t argc, int64_t radix_val, MirTy ret, MirValue *out) {
+  const MirTy ty = argc == 1 ? mir_b_ty(&fn->b, args[0]) : MIR_NONE;
+  if (!is_int(ty) || ret != MIR_STR) {
+    return false;
+  }
+  const MirValue val = ty == MIR_INT || ty == MIR_UINT64 ? args[0] : emit1(fn, MOP_Conv, args[0], MIR_INT);
+  const MirValue radix = mir_b_iconst(&fn->b, radix_val);
+  const MirValue slot = fn_emit(fn, MOP_Slot, NULL, 0, (MirImm){.tag = MI_TY, .a = MIR_STR}, MIR_PTR);
+  const char *name = ty == MIR_UINT64 ? "msrt_uint_to_string_radix" : "msrt_int_to_string_radix";
+  const MirValue call_args[3] = {val, radix, slot};
+  const uint32_t ext = fn_runtime_extern(fn, mir_name(fn->cx->module, ms_span_of_text(name)), call_args, 3, MIR_UINT8);
+  (void)mir_b_call_rt(&fn->b, ext, call_args, 3);
+  *out = fn_emit(fn, MOP_Take, &slot, 1, (MirImm){.tag = MI_TY, .a = MIR_STR}, MIR_STR);
+  return true;
+}
+
+bool fn_inline_scalar_method(LowerFn *fn, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
+  if (argc == 0) {
+    return false;
+  }
+  const MirTy ty = mir_b_ty(&fn->b, args[0]);
+  if (is_int(ty)) {
+    if (ms_span_is_text(operation, "compare")) return int_compare(fn, args, argc, ret, out);
+    if (ms_span_is_text(operation, "sign")) return int_sign(fn, args, argc, ret, out);
+    if (ms_span_is_text(operation, "abs")) return (ty == MIR_INT ? int_abs : sized_abs)(fn, args, argc, ret, out);
+    if (ms_span_is_text(operation, "to_float") || ms_span_is_text(operation, "to_float32")) {
+      return (ty == MIR_UINT64 ? uint_to_float : int_to_float)(fn, args, argc, ret, out);
+    }
+    if (ms_span_is_text(operation, "to_int") || ms_span_is_text(operation, "to_int8") ||
+        ms_span_is_text(operation, "to_int16") || ms_span_is_text(operation, "to_int32") ||
+        ms_span_is_text(operation, "to_int64") || ms_span_is_text(operation, "to_uint8") ||
+        ms_span_is_text(operation, "to_uint16") || ms_span_is_text(operation, "to_uint32") ||
+        ms_span_is_text(operation, "to_uint64")) {
+      if (argc == 1 && is_int(ret) && ty == ret) {
+        *out = args[0];
+        return true;
+      }
+      return (mir_ty_data(fn->cx->module, ret)->kind == MK_OPT ? int_narrow : int_widen)(fn, args, argc, ret, out);
+    }
+    if (ms_span_is_text(operation, "to_hex")) return int_radix_text(fn, args, argc, 16, ret, out);
+    if (ms_span_is_text(operation, "to_binary")) return int_radix_text(fn, args, argc, 2, ret, out);
+    return false;
+  }
+  if (is_float(ty)) {
+    if (ms_span_is_text(operation, "is_nan")) return float_is_nan(fn, args, argc, ret, out);
+    if (ms_span_is_text(operation, "is_finite")) return float_is_finite(fn, args, argc, ret, out);
+    if (ms_span_is_text(operation, "compare")) return float_compare(fn, args, argc, ret, out);
+    if (ms_span_is_text(operation, "abs")) return float_unary(fn, MOP_FAbs, args, argc, ret, out);
+    if (ms_span_is_text(operation, "sign")) return float_sign(fn, args, argc, ret, out);
+    if (ms_span_is_text(operation, "to_float") || ms_span_is_text(operation, "to_float64")) {
+      return float_widen(fn, args, argc, ret, out);
+    }
+    if (ms_span_is_text(operation, "truncate_to_int")) return float_truncate_to_int(fn, args, argc, ret, out);
+    return false;
   }
   return false;
 }

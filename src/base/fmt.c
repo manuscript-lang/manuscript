@@ -3,9 +3,7 @@
 #include "base/fmt_sink.h"
 
 bool ms_fmt_u64(uint64_t value, uint8_t *out, size_t capacity, size_t *length) {
-  MsFmtSink sink = ms_fmt_sink_new(out, capacity);
-  ms_fmt_sink_put_unsigned(&sink, value);
-  return ms_fmt_sink_finish(&sink, length);
+  return ms_fmt_write_decimal(ms_span_mut_of(out, capacity), value, length);
 }
 
 size_t ms_fmt_i64_fixed(int64_t value, uint8_t out[static MS_FMT_INTEGER_CAPACITY]) {
@@ -13,20 +11,24 @@ size_t ms_fmt_i64_fixed(int64_t value, uint8_t out[static MS_FMT_INTEGER_CAPACIT
   out[0] = '-'; /* overwritten by the first digit of a value that is not negative */
   /* The magnitude of INT64_MIN is 2^63, which only the unsigned negation represents. */
   const uint64_t magnitude = negative ? UINT64_C(0) - (uint64_t)value : (uint64_t)value;
-  size_t written = 0;
-  /* The room is the capacity less the sign, which holds the 19 digits of a magnitude below 2^63 and the 20 of
-   * a UInt64 never written here. */
-  const MsSpanMut room =
-      ms_span_mut_of(out + (negative ? 1 : 0), MS_FMT_INTEGER_CAPACITY - (negative ? 1 : 0));
-  const bool fitted = ms_fmt_write_decimal(room, magnitude, &written);
-  (void)fitted; /* a magnitude of at most 2^63 has at most 19 digits */
+  const size_t written = ms_fmt_write_decimal_unchecked(out + (negative ? 1 : 0), magnitude);
   return written + (negative ? 1 : 0);
 }
 
 bool ms_fmt_i64(int64_t value, uint8_t *out, size_t capacity, size_t *length) {
-  MsFmtSink sink = ms_fmt_sink_new(out, capacity);
-  ms_fmt_sink_put_signed(&sink, value);
-  return ms_fmt_sink_finish(&sink, length);
+  if (value >= 0) {
+    return ms_fmt_write_decimal(ms_span_mut_of(out, capacity), (uint64_t)value, length);
+  }
+  if (out == NULL || capacity == 0) {
+    return false;
+  }
+  out[0] = '-';
+  size_t written = 0;
+  if (!ms_fmt_write_decimal(ms_span_mut_of(out + 1, capacity - 1), UINT64_C(0) - (uint64_t)value, &written)) {
+    return false;
+  }
+  *length = written + 1;
+  return true;
 }
 
 #define MS_RADIX_MIN 2

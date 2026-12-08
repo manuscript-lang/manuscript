@@ -90,8 +90,7 @@ static uint32_t lower_test(TestRun *run, uint32_t module_index, const MsDecl *de
     /* The fixture is the test's `var` parameter: copied in here, put back at every exit. */
     const MirTy held_ty = fn_type(&fn, fixture);
     const bool owns = mir_needs_drop(cx->module, held_ty);
-    const MirImm of_type = {.tag = MI_TY, .a = held_ty};
-    const MirValue held = mir_b_emit(&fn.b, owns ? MOP_Take : MOP_Load, &values[1], 1, of_type, held_ty);
+    const MirValue held = mir_b_load_or_take(&fn.b, values[1], held_ty, owns);
     fn.param_vars[0] = mir_b_declare_var(&fn.b, held_ty, owns ? MM_MOVE : MM_BORROW);
     mir_b_def_var(&fn.b, fn.param_vars[0], held);
     fn.var_params = fn_grow(&fn, fn.var_params, &fn.var_params_cap, fn.nvar_params, sizeof(LowerVarParam));
@@ -122,8 +121,7 @@ static uint32_t lower_test(TestRun *run, uint32_t module_index, const MsDecl *de
 }
 
 static MirValue closure_value(LowerFn *fn, uint32_t func, MirTy ty) {
-  const MirImm imm = {.tag = MI_FUNC, .a = func};
-  return fn_emit(fn, MOP_ClosureNew, NULL, 0, imm, ty);
+  return fn_emit0(fn, MOP_ClosureNew, mir_imm_func(func), ty);
 }
 
 static MirValue list_of(LowerFn *fn, MirValue *items, uint32_t count, MirTy list_ty) {
@@ -135,10 +133,10 @@ static MirValue list_of(LowerFn *fn, MirValue *items, uint32_t count, MirTy list
   }
   if (mir_needs_drop(fn->cx->module, data->elem)) {
     for (uint32_t index = 0; index < count; index++) {
-      (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &items[index], 1, (MirImm){0}, MIR_NONE); /* the list owns it */
+      mir_b_disown(&fn->b, items[index]); /* the list owns it */
     }
   }
-  return fn_emit(fn, MOP_ListLit, items, count, (MirImm){0}, list_ty);
+  return fn_emit(fn, MOP_ListLit, items, count, mir_imm_none(), list_ty);
 }
 
 /* The closure of one `bench` block: `run_bench_block(body, operations)`, the standard driver that repeats and times
@@ -152,12 +150,11 @@ static uint32_t bench_closure(TestRun *run, uint32_t module_index, uint32_t body
   mir_b_params(&fn.b, &env, 1);
   const MirValue closure = closure_value(&fn, body, run->test_fn);
   if (cx->module->funcs.ptr[run->driver].params[0].mode == MM_MOVE) {
-    (void)mir_b_emit(&fn.b, MOP_ScopeDisown, &closure, 1, (MirImm){0}, MIR_NONE); /* the driver owns it */
+    mir_b_disown(&fn.b, closure); /* the driver owns it */
   }
-  const MirValue args[2] = {closure, mir_b_iconst(&fn.b, per)};
-  const MirValue result = mir_b_call(&fn.b, run->driver, args, 2);
+  const MirValue result = mir_b_call2(&fn.b, run->driver, closure, mir_b_iconst(&fn.b, per));
   fn_own_result(&fn, result);
-  (void)mir_b_emit(&fn.b, MOP_ScopeDisown, &result, 1, (MirImm){0}, MIR_NONE);
+  mir_b_disown(&fn.b, result);
   fn_scope_unwind(&fn, 0);
   mir_b_ret(&fn.b, result);
   return end_fn(&fn, slot, true) ? slot : MIR_NONE;
@@ -181,12 +178,12 @@ static uint32_t bench_fixture_closure(TestRun *run, uint32_t module_index, uint3
   mir_b_params(&fn.b, values, 2);
   const MirValue closure = closure_value(&fn, body, test_fn);
   if (cx->module->funcs.ptr[driver].params[0].mode == MM_MOVE) {
-    (void)mir_b_emit(&fn.b, MOP_ScopeDisown, &closure, 1, (MirImm){0}, MIR_NONE); /* the driver owns it */
+    mir_b_disown(&fn.b, closure); /* the driver owns it */
   }
   const MirValue args[3] = {closure, mir_b_iconst(&fn.b, per), values[1]};
   const MirValue result = mir_b_call(&fn.b, driver, args, 3);
   fn_own_result(&fn, result);
-  (void)mir_b_emit(&fn.b, MOP_ScopeDisown, &result, 1, (MirImm){0}, MIR_NONE);
+  mir_b_disown(&fn.b, result);
   fn_scope_unwind(&fn, 0);
   mir_b_ret(&fn.b, result);
   return end_fn(&fn, slot, true) ? slot : MIR_NONE;
@@ -360,9 +357,9 @@ static uint32_t lower_entry(TestRun *run, const uint32_t *runners, uint32_t coun
     closures[index] = closure_value(&fn, runners[index], run->runner_fn);
   }
   const MirValue list = list_of(&fn, closures, count, files_fn.params[0].ty);
-  const MirValue result = mir_b_call(&fn.b, run->run_files, &list, 1);
+  const MirValue result = mir_b_call1(&fn.b, run->run_files, list);
   fn_own_result(&fn, result);
-  (void)mir_b_emit(&fn.b, MOP_ScopeDisown, &result, 1, (MirImm){0}, MIR_NONE);
+  mir_b_disown(&fn.b, result);
   fn_scope_unwind(&fn, 0);
   mir_b_ret(&fn.b, result);
   MirFunc built;
