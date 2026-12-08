@@ -21,7 +21,7 @@
 #include "base/alloc.h"
 #include "base/cstr.h"
 #include "base/strbuild.h"
-#include "runtime/core/release.h"
+#include "runtime/core/alloc.h"
 #include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
 #include "runtime/std/fail.h"

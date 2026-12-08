@@ -12,7 +12,7 @@
 #include "base/utf8.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/list.h"
-#include "runtime/core/stats.h"
+#include "runtime/core/alloc.h"
 
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "ucd.bin assumes a little-endian host");
 

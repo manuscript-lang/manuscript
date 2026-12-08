@@ -5,10 +5,9 @@
 #include "abi/layout.h"
 #include "runtime/core/frames.h"
 #include "runtime/core/isolate.h"
-#include "runtime/core/queue.h"
+#include "runtime/core/scheduler.h"
 #include "runtime/core/fault.h"
-#include "runtime/core/release.h"
-#include "runtime/core/timers.h"
+#include "runtime/core/alloc.h"
 #include "runtime/sys/sys.h"
 
 static int failures = 0;

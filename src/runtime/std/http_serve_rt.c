@@ -17,12 +17,9 @@
 #include "base/list.h"
 #include "base/string.h"
 #include "runtime/core/isolate.h"
-#include "runtime/core/obj.h"
-#include "runtime/core/release.h"
+#include "runtime/core/alloc.h"
 #include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
-#include "runtime/core/watch.h"
-#include "runtime/core/worker.h"
 #include "runtime/std/net_rt.h"
 #include "runtime/sys/spin.h"
 

@@ -4,7 +4,7 @@
 #include "base/alloc.h"
 #include "base/hash.h"
 #include "runtime/core/fault.h"
-#include "runtime/core/scratch.h"
+#include "runtime/core/alloc.h"
 #include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
 
