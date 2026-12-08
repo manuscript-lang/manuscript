@@ -332,7 +332,10 @@ void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
 
 /* A whole list or bytes header moves between a slot and registers: tagged as header memory, which no scalar list
  * element aliases, so a store of an element does not make the loop reload the header from its slot. */
-static const char *header_tbaa(const EmitCx *cx, MirValue value) {
+static const char *header_tbaa(const EmitCx *cx, const MirInst *inst, MirValue value) {
+  if (inst->imm.b == 2) { /* a field of a builder header reached through a pointer: see `ob_load_header` */
+    return ", !tbaa !900004";
+  }
   const MirTyKind kind = (MirTyKind)mir_ty_data(cx->module, emit_value_type(cx, value))->kind;
   return kind == MK_LIST || kind == MK_BYTES ? ", !tbaa !900004" : NULL;
 }
@@ -348,7 +351,7 @@ static void emit_load(EmitCx *cx, const MirInst *inst) {
                        mir_type_mem(cx->layouts, emit_value_type(cx, inst->res)).size);
     return;
   }
-  cx->tbaa = header_tbaa(cx, inst->res);
+  cx->tbaa = header_tbaa(cx, inst, inst->res);
   cx->unaligned = inst->imm.b == 1;
   emit_load_value(cx, inst->res, base);
   cx->unaligned = false;
@@ -365,7 +368,7 @@ static void emit_store(EmitCx *cx, const MirInst *inst) {
                        mir_type_mem(cx->layouts, emit_value_type(cx, inst->args[1])).size);
     return;
   }
-  cx->tbaa = header_tbaa(cx, inst->args[1]);
+  cx->tbaa = header_tbaa(cx, inst, inst->args[1]);
   cx->unaligned = inst->imm.b == 1;
   if (inst->op == MOP_Put && inst->imm.tag == MI_INT) {
     /* The one leaf that differs from what the place holds (the length of a list that had room for the element). */
