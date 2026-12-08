@@ -156,15 +156,10 @@ bool opt_inline(MirModule *m);
 
 /* ---- simplify sub-passes ---- */
 
-bool opt_simplify_shields(MirModule *m, MirFunc *f);
-bool opt_simplify_put_takes(MirFunc *f);
-bool opt_simplify_dead_owned(MirModule *m, MirFunc *f);
 bool opt_simplify_fold(MirModule *m, MirFunc *f);
 bool opt_simplify_phis_func(MirModule *m, MirFunc *f);
 bool opt_simplify_branches(MirModule *m, MirFunc *f);
 bool opt_simplify_cse(MirModule *m, MirFunc *f);
-bool opt_simplify_map_probes(MirModule *m, MirFunc *f);
-bool opt_simplify_is_map_probe(const MirModule *m, const MirInst *i);
 
 /* ---- inliner ---- */
 
