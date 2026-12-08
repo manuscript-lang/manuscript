@@ -569,6 +569,9 @@ bool fn_is_c_pointer_owner(LowerFn *fn, MsTy owner);
 MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsCall *call, const MirValue *args,
                        uint32_t argc, MirTy ret);
 MirValue fn_c_pointer_method(LowerFn *fn, MsTy owner, const MirValue *args, uint32_t argc);
+bool fn_is_c_memory(LowerFn *fn, MsTy owner);
+MirValue fn_c_memory_get(LowerFn *fn, MirValue memory, MirValue index, MirTy elem_ty);
+MirValue fn_c_memory_set(LowerFn *fn, MirValue memory, MirValue index, MirValue value);
 bool fn_c_writebacks_finish(LowerFn *fn, uint32_t mark);
 bool fn_c_array_info(const LowerFn *fn, MsTy ty, uint32_t *len, MsTy *elem);
 MirValue fn_c_array_zero(LowerFn *fn, MirTy ty);

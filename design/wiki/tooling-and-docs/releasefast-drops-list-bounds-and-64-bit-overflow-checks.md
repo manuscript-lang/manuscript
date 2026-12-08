@@ -4,4 +4,5 @@
 
 - Sized integers (`Int8` to `UInt32`) keep their check: there is no op that wraps to a width. Division keeps its check.
 - Measured 2026-12-08 on the perf suite (best of 7, 4 cores): interp 203 to 149 ms, lz 141 to 125, dispatch 276 to 253; the rest within noise.
-- Still checked: division, null, `panic`, fixed-size C array indexes (lowering emits a plain branch to `msrt_panic`), and checks written by hand in the standard library (`CMemory.get`). Dropping those needs a marker the compiler can see; a hand-written `if ... { panic }` has none.
+- `bounds.chk index, length` is the one MIR op for every other index check: `CMemory[T]` (`memory[i]`, `get`, `set` are bodiless in `c.ms`, lowered by `fn_c_memory_get/set`) and fixed-size C arrays. `mir_expand` turns it into the compare and fault, or into nothing when checks are off. A check written by hand with `if ... { panic }` would not vanish, so do not write one for an index: lower to `bounds.chk`.
+- Still checked: division, null, `panic`.
