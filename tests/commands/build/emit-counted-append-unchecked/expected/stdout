@@ -20,16 +20,16 @@ b0:
   %1: bytes = bytes 0 !0:4:15
   %2: bytes = clone %1 !0:4:15
   %3: ptr = slot bytes !0:4:15
-  %4: ptr = slot bytes !2:394:5:2
-  put %4, %2 !2:394:5:2
-  %5: void = call.rt @msrt_bytesbuilder_reserve (%4, %0) !2:394:5:2
-  %6: bytes = take bytes %4 !2:394:5:2
-  %7: bool = call.rt @msrt_unwinding () !2:394:5:2
-  br_if %7, b1(), b2() !2:394:5:2
+  %4: ptr = slot bytes !2:399:5:2
+  put %4, %2 !2:399:5:2
+  %5: void = call.rt @msrt_bytesbuilder_reserve (%4, %0) !2:399:5:2
+  %6: bytes = take bytes %4 !2:399:5:2
+  %7: bool = call.rt @msrt_unwinding () !2:399:5:2
+  br_if %7, b1(), b2() !2:399:5:2
 b1():
-  %8: void = call.rt @msrt_unwinding_pause () !2:394:5:2
-  put %3, %6 !2:394:5:2
-  %9: void = call.rt @msrt_unwinding_resume () !2:394:5:2
+  %8: void = call.rt @msrt_unwinding_pause () !2:399:5:2
+  put %3, %6 !2:399:5:2
+  %9: void = call.rt @msrt_unwinding_resume () !2:399:5:2
   %10: void = call.rt @msrt_unwinding_pause () !0:5:9
   %11: bytes = take bytes %3
   drop %11
@@ -37,7 +37,7 @@ b1():
   %13: bytes = undef !0:5:9
   ret %13 !0:5:9
 b2():
-  put %3, %6 !2:394:5:2
+  put %3, %6 !2:399:5:2
   %14: int = iconst 0 !0:6:5
   %15: int = iconst 1 !0:6:5
   br b3(%14) !0:6:5
