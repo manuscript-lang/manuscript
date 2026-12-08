@@ -89,7 +89,7 @@ static void post_view_bounds(int64_t start, int64_t end, size_t length) {
 }
 
 /* `view(start, end)`: borrows `[start, end)` of the receiver's storage (a view, `cap == 0`, never freed). */
-void msrt_bytes_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
+static inline void view_of(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
   size_t from = 0;
   size_t to = 0;
   if (!ms_resolve_bounds(b->len, start, end, &from, &to)) {
@@ -97,6 +97,15 @@ void msrt_bytes_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out)
     return;
   }
   *out = from == to ? empty_bytes : ms_bytes_view(ms_span_of(b->ptr + from, to - from));
+}
+
+void msrt_bytes_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
+  view_of(b, start, end, out);
+}
+
+/* `BytesBuilder.view(start, end)`: the same borrow of the appended bytes. */
+void msrt_bytesbuilder_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
+  view_of(b, start, end, out);
 }
 
 void msrt_bytes_with_value(const MsBytes *b, int64_t index, int64_t value, MsBytes *out) {
@@ -263,13 +272,12 @@ void msrt_bytes_join(const MsList *parts, MsBytes *out) {
 }
 
 /* `BytesBuilder.append(value)`. */
-void msrt_bytes_append(MsBytes *b, int64_t value) {
-  const uint8_t byte = (uint8_t)value; /* a UInt8: the checker and the inline push never pass anything else */
-  ms_list_push(b, 1, &byte);
+void msrt_bytesbuilder_append(MsBytes *b, uint8_t value) {
+  ms_list_push(b, 1, &value);
 }
 
 /* `BytesBuilder.append_bytes(values)`. */
-void msrt_bytes_extend(MsBytes *b, const MsBytes *values) {
+void msrt_bytesbuilder_append_bytes(MsBytes *b, const MsBytes *values) {
   if (values->len == 0) {
     return;
   }

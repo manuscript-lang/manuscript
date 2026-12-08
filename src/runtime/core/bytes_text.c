@@ -64,3 +64,12 @@ void msrt_bytesbuilder_build(MsBytes *b, MsBytes *out) {
   *out = *b;
   *b = (MsBytes){0};
 }
+
+void msrt_bytesbuilder_drain(MsBytes *b, MsBytes *out) {
+  msrt_bytesbuilder_build(b, out);
+}
+
+/* `BytesBuilder.drain_string()`: the appended bytes as text, taken like `Bytes.into_string`. */
+uint8_t msrt_bytesbuilder_drain_string(MsBytes *b, MsString *out) {
+  return msrt_bytes_decode_utf8_take(b, out);
+}

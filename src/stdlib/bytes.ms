@@ -6,6 +6,7 @@ import (
 	msrt_bytes_copy,
 	msrt_bytes_decode_utf8,
 	msrt_bytes_decode_utf8_range,
+	msrt_bytes_decode_utf8_take,
 	msrt_bytes_find,
 	msrt_bytes_index_of_byte,
 	msrt_bytes_join,
@@ -15,6 +16,7 @@ import (
 	msrt_bytes_split,
 	msrt_bytes_with_value,
 	msrt_bytesbuilder_clear,
+	msrt_bytesbuilder_drain_string,
 	msrt_bytesbuilder_reserve,
 	msrt_bytesbuilder_set,
 	msrt_float32_from_bits,
@@ -42,7 +44,9 @@ fn Bytes.clone() Bytes {
 // Decodes the bytes as UTF-8 text, or returns `null` when they are not valid. The bytes
 // move into the string without a copy, so the receiver is consumed; `decode_utf8`
 // borrows and copies instead.
-fn move Bytes.into_string() String? { ... }
+fn move Bytes.into_string() String? {
+	return msrt_bytes_decode_utf8_take(self)
+}
 
 // Tests whether `value` occurs as a byte subsequence.
 fn Bytes.contains(value Bytes) Bool {
@@ -378,7 +382,9 @@ fn var BytesBuilder.drain() Bytes { ... }
 
 // Returns the bytes appended so far as text without copying them, or `null` when they
 // are not valid UTF-8. The builder is empty afterwards either way, and keeps no buffer.
-fn var BytesBuilder.drain_string() String? { ... }
+fn var BytesBuilder.drain_string() String? {
+	return msrt_bytesbuilder_drain_string(self)
+}
 
 // Returns the number of bytes appended so far.
 fn BytesBuilder.length() Int { ... }

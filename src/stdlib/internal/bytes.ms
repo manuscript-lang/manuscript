@@ -62,3 +62,29 @@ export extern fn msrt_bytesbuilder_reserve(var builder BytesBuilder, extra Int) 
 
 // Overwrites the appended byte at `index`; an index or value out of range faults.
 export extern fn msrt_bytesbuilder_set(var builder BytesBuilder, index, value Int) Void
+
+// Borrows `[start, end)` of `bytes`; a bound outside the bytes faults.
+export extern fn msrt_bytes_view(hold bytes Bytes, start, end Int) &Bytes
+
+// Borrows `[start, end)` of the appended bytes of `builder`; a bound outside them faults.
+export extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end Int) &Bytes
+
+// Appends one byte to `builder`.
+export extern fn msrt_bytesbuilder_append(var builder BytesBuilder, value UInt8) Void
+
+// Appends the bytes of `values` to `builder`.
+export extern fn msrt_bytesbuilder_append_bytes(var builder BytesBuilder, hold values Bytes) Void
+
+// The appended bytes of `builder`, which is left empty.
+export extern fn msrt_bytesbuilder_build(var builder BytesBuilder) Bytes
+
+// The appended bytes of `builder`, which is left empty; the same as `msrt_bytesbuilder_build`.
+export extern fn msrt_bytesbuilder_drain(var builder BytesBuilder) Bytes
+
+// The bytes as text without a copy, or none when they are not valid UTF-8. The bytes are
+// consumed either way.
+export extern fn msrt_bytes_decode_utf8_take(var bytes Bytes) String?
+
+// The appended bytes of `builder` as text without a copy, or none when they are not valid
+// UTF-8. The builder is left empty either way.
+export extern fn msrt_bytesbuilder_drain_string(var builder BytesBuilder) String?
