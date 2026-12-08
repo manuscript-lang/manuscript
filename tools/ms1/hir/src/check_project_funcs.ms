@@ -53,6 +53,7 @@ import (
 	is_result_ty,
 	is_set_ty,
 	is_struct_ty,
+	nullable_inner,
 	struct_idx,
 	type_display from "./types.ms",
 	AST_NONE,
@@ -572,13 +573,28 @@ fn reportable_extern_error(cx Checker, err_ty UInt32) Bool {
 }
 
 fn extern_type_name(hir HirModule, ty UInt32) String {
-	if is_nullable_ty(ty) { return "Nullable" }
+	if is_nullable_ty(ty) {
+		inner := nullable_inner(ty)
+		if is_struct_ty(inner) and hir.structs[struct_idx(inner)].is_c_ptr {
+			return type_show(hir, ty)
+		}
+
+		return "Nullable"
+	}
+
 	if is_result_ty(ty) { return "Result" }
 	if is_list_ty(ty) { return "List" }
 	if is_map_ty(ty) { return "Map" }
 	if is_set_ty(ty) { return "Set" }
 	if is_promise_ty(ty) { return "Promise" }
-	if is_struct_ty(ty) { return declared_name(hir.structs[struct_idx(ty)].name) }
+
+	if is_struct_ty(ty) {
+		st := hir.structs[struct_idx(ty)]
+		if st.is_c_ptr { return type_show(hir, ty) }
+
+		return declared_name(st.name)
+	}
+
 	if is_enum_ty(ty) { return declared_name(hir.enums[enum_idx(ty)].name) }
 	if is_fn_ty(ty) { return type_show(hir, ty) }
 
@@ -716,6 +732,7 @@ fn validate_extern_fn(
 	pnames List[String],
 	ptypes List[UInt32],
 	pvars List[Bool],
+	pmodes List[UInt32],
 	ret_node,
 	ret_ty UInt32,
 ) Void {
@@ -750,6 +767,7 @@ fn validate_extern_fn(
 		pn := pnames[poff + i]
 		ty := ptypes[poff + i]
 		is_var := pvars[poff + i]
+		pmode := if poff + i < pmodes.length() { pmodes[poff + i] } else { 0.to_uint32() or 0 }
 		has_def := read_fn_param_default(mod.ast, ex, pcount, i) != AST_NONE
 		pstart := mod.ast.fn_param_start(decl, i)
 		pspan := Span(decl_span.file, pstart, pstart)
@@ -762,7 +780,14 @@ fn validate_extern_fn(
 				"MS3000",
 				f"extern parameter {pn} cannot be var; a native borrows its arguments",
 			)
-		} else if has_def and not is_nullable_ty(ty) {
+		} else if (pmode == 1 and not is_fn_ty(ty)) or pmode == 2 {
+			kind := if pmode == 1 { "move" } else { "hold" }
+			cx.report(
+				pspan,
+				"MS3000",
+				f"extern parameter {pn} cannot be {kind}; a native borrows its arguments",
+			)
+		} else if has_def {
 			cx.report(
 				pspan,
 				"MS3000",
@@ -1306,6 +1331,7 @@ export fn register_project_funcs(
 						pnames,
 						ptypes,
 						pvars,
+						pmodes,
 						ret_node,
 						ret_ty,
 					)

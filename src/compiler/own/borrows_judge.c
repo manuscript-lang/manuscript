@@ -24,7 +24,7 @@ static MsName call_name(const MsExpr *call) {
 /* A `get` that reads an element of its receiver in place: the position would own an element the receiver keeps. */
 static void report_kept_read(Borrows *pass, const MsExpr *kept) {
   ms_own_reportf(pass->program, pass->module, kept->pos,
-                 "`%E` reads an element that `%E` keeps, and this position would own it too; store `.clone()` of it, or use it in place",
+                 "`%E` reads an element that `%E` keeps, and this position would own it too; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort",
                  kept, kept->u.call.callee->u.member.left);
 }
 
@@ -46,8 +46,8 @@ static void report_keep(Borrows *pass, const Keep *keep) {
   const MsCall *fact = ms_facts_call(pass->facts, base->id);
   const bool native = fact != NULL && fact->callee.kind != MS_REF_METHOD && fact->callee.kind != MS_REF_FUNCTION;
   ms_own_reportf(pass->program, pass->module, keep->kept->pos,
-                 native ? "`%N` borrows `%S`, which this position would keep; store `.clone()` of it, or use it in place"
-                        : "`%N` returns a reference into `%S`, which this position would keep; store `.clone()` of it, or use it in place",
+                 native ? "`%N` borrows `%S`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort"
+                        : "`%N` returns a reference into `%S`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort",
                  native ? call_name(base) : call_name(keep->kept), source_text(pass, keep->source.place));
 }
 
@@ -60,7 +60,7 @@ static void report(Borrows *pass, const Borrow *borrow, const Change *change, Ms
   const MsSpan written = {pass->source.ptr + start.offset, change->end - start.offset};
   if (borrow->loop) {
     ms_own_reportf(pass->program, pass->module, at,
-                   "cannot %s `%S` while the loop at %u:%u iterates it; apply the change after the loop, or loop over a `.clone()` of it",
+                   "cannot %s `%S` while the loop at %u:%u iterates it; apply the change after the loop, or loop over indexes (`for i in 0..xs.length()`); a `.clone()` to loop over copies everything",
                    verb, written, borrow->at.line, borrow->at.column);
     return;
   }
@@ -70,15 +70,15 @@ static void report(Borrows *pass, const Borrow *borrow, const Change *change, Ms
                                             : "borrows it (binding of a part of it, at";
   if (borrow->captured) {
     ms_own_reportf(pass->program, pass->module, at,
-                   "cannot %s `%S` while `%N` %s %u:%u); finish using `%N` before this, or capture a clone: bind `.clone()` of the value first and capture that binding",
+                   "cannot %s `%S` while `%N` %s %u:%u); finish using `%N` before this, or reorder so the change comes after its last use",
                    verb, written, borrow->name, role, borrow->at.line, borrow->at.column, borrow->name);
   } else if (borrow->method_value) {
     ms_own_reportf(pass->program, pass->module, at,
-                   "cannot %s `%S` while `%N` %s %u:%u); finish using `%N` before this, or build `%N` from a clone: bind `.clone()` of the captured value first and capture that binding",
+                   "cannot %s `%S` while `%N` %s %u:%u); finish using `%N` before this, or reorder so the change comes after its last use",
                    verb, written, borrow->name, role, borrow->at.line, borrow->at.column, borrow->name, borrow->name);
   } else {
     ms_own_reportf(pass->program, pass->module, at,
-                   "cannot %s `%S` while `%N` %s %u:%u); finish using `%N` before this, or give `%N` its own value by ending its initializer with `.clone()`",
+                   "cannot %s `%S` while `%N` %s %u:%u); finish using `%N` before this, or reorder so the change comes after its last use; end its initializer with `.clone()` only if it needs its own value",
                    verb, written, borrow->name, role, borrow->at.line, borrow->at.column, borrow->name, borrow->name);
   }
 }
@@ -143,7 +143,7 @@ void ms_borrows_judge(Borrows *pass, MsStmts body) {
       if (pass->kept.ptr[at] == change->lambda && !changes_resource(pass, change) && change->end > change->pos.offset && change->end <= pass->source.len) {
         const MsSpan change_span = {pass->source.ptr + change->pos.offset, change->end - change->pos.offset};
         ms_own_reportf(pass->program, pass->module, change->at,
-                       "this closure is kept by the runtime (a promise), so it only reads what it captures, but it changes `%S`; clone the value inside the closure, or send changes through a pipe to one owner",
+                       "this closure is kept by the runtime (a promise), so it only reads what it captures, but it changes `%S`; send changes through a pipe to one owner, or build the changed value inside the closure and return it",
                        change_span);
         break;
       }
@@ -232,8 +232,7 @@ void ms_borrows_note_if_var(Borrows *pass, const MsStmt *stmt) {
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_append_text(&text, "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `");
   ms_own_expr_text(&text, pass->program->names, cond);
-  ms_strbuild_append_text(&text, "` is not one; read the payload by testing `if value != null { ... }`, then use `var copy = x.clone()` for an independent "
-                                 "mutable copy, or write the changed value back");
+  ms_strbuild_append_text(&text, "` is not one; read the payload by testing `if value != null { ... }`, then write the changed value back with `place[key] = value`, or use `var copy = x.clone()` only if you need an independent mutable copy");
   ms_check_report(pass->program, pass->module, stmt->u.branch.binding->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }
 

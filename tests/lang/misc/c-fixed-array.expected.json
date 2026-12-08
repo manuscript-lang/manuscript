@@ -28,19 +28,24 @@
           "index": 3,
           "name": "c-fixed-array.ms::fixed array round-trips through C pointer",
           "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "c-fixed-array.ms::fixed array compound assign, expression-bodied set, and pointer_to single-eval index",
+          "status": "passed"
         }
       ],
       "summary": {
-        "available": 4,
-        "selected": 4,
-        "passed": 4,
+        "available": 5,
+        "selected": 5,
+        "passed": 5,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "4 tests, 0 failed\n",
+      "stdout": "5 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [

@@ -4,9 +4,9 @@ Strings, collections and records have one owner; enums follow their payload. Int
 
 - **Reading borrows.** A plain parameter, `x := y`, a loop variable, a match payload and `xs[i]` read in place. The owner stays yours but cannot change while a borrow is in use.
 - **Changing is declared.** `var p T` in a signature lets the body change the argument; `var y = x.part` borrows exclusively, so changes reach `x`. Call sites write neither: `add(names, user)`.
-- **Keeping is declared.** Storing a value (a field, a collection, a return that is not a part of an argument) takes it, so the parameter says `move p T`. The caller's name is dead after the call; the argument moves at its last use, or pass `.clone()` to keep the original.
-- **Results that are part of an argument say so.** `fn hold User.name() &String` returns a borrow of the receiver; `hold` marks the argument the result keeps using, `&` marks the result (no space after `&`). A result without `&` is a new value. A body that returns a part of any argument without `hold` and `&` is an error: write them, or return `.clone()`. `nullable` and `Result` carry borrowed payloads the same way: `fn hold Box.find(key String) &Item?`.
-- **An owned value may go where a borrow is expected, never the reverse.** A borrow (a loop variable, an element, a `split` piece) cannot go into a `move` parameter or an owned slot: `.clone()` it.
+- **Keeping is declared.** Storing a value (a field, a collection, a return that is not a part of an argument) takes it, so the parameter says `move p T`. The caller's name is dead after the call; the argument moves at its last use; reorder so the move is last, and pass `.clone()` only if the original is still needed after it.
+- **Results that are part of an argument say so.** `fn hold User.name() &String` returns a borrow of the receiver; `hold` marks the argument the result keeps using, `&` marks the result (no space after `&`). A result without `&` is a new value. A body that returns a part of any argument without `hold` and `&` is an error: write them, or build a new value. `nullable` and `Result` carry borrowed payloads the same way: `fn hold Box.find(key String) &Item?`.
+- **An owned value may go where a borrow is expected, never the reverse.** A borrow (a loop variable, an element, a `split` piece) cannot go into a `move` parameter or an owned slot: read it in place, ask the caller to `move` the owner, and clone only when the data must outlive the source.
 - **Function-typed parameters take no `move`, `hold` or `&`.** The compiler decides from what the callee does with the function.
 
 <!-- manuscript-example: {"mode":"check"} -->
@@ -47,7 +47,7 @@ Closeable closes at scope end unless moved. Declare `fn move Type.close() Void!`
 
 ## Borrow errors and their fixes
 
-A loop variable, a parameter and an element read are borrowed, so storing one needs `.clone()`; reading one needs nothing. The error "is a view of another value, not an owner, and cannot be moved here" means write `x.clone()`, declare the parameter `move`, or use `x` only where it is read.
+A loop variable, a parameter and an element read are borrowed, so reading one needs nothing and costs nothing. Storing one needs an owner: declare the parameter `move`, keep an index instead, or `.clone()` as a last resort. The error "is a view of another value, not an owner, and cannot be moved here" means read `x` in place, declare the parameter `move`, or clone only if a copy must outlive the source.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

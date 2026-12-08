@@ -199,7 +199,7 @@ fn main() Void {
 
 ## 4. One owner: borrow, `var` to change, `move` to keep, clone to copy
 
-Borrowing is the default: a plain parameter reads its argument in place and the caller keeps it. A function that changes its argument says `var` (`fn add_gift(var cart Cart)`); one that stores it says `move` (`fn archive(move cart Cart, ...)`). Calls write neither: `add_gift(cart)`. A moved value is dead afterwards, so pass `.clone()` when the original is still needed. `.clone()` is the only copy, so scanning for it shows where data is duplicated.
+Borrowing is the default: a plain parameter reads its argument in place and the caller keeps it. A function that changes its argument says `var` (`fn add_gift(var cart Cart)`); one that stores it says `move` (`fn archive(move cart Cart, ...)`). Calls write neither: `add_gift(cart)`. A moved value is dead afterwards, so pass `.clone()` when the original is still needed. `.clone()` is the only copy and a last resort: each one allocates, so prefer a borrow, a move at the last use or a view.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -232,9 +232,9 @@ fn main() Void {
 }
 ```
 
-- "`x` is moved here but used again": store `x.clone()`, or move it at its last use.
-- "`x` is a view of another value, not an owner, and cannot be moved here": a loop variable, an element read and a parameter that is not `move` are borrowed; `.clone()` before storing, or declare the parameter `move`.
-- "the result is a part of `u`, so the signature must say `hold`": a function that returns part of an argument writes `fn hold User.name() &String` (the result keeps the owner frozen), or returns `.clone()` of the part.
+- "`x` is moved here but used again": move it at its last use (reorder); clone only if two owners are needed.
+- "`x` is a view of another value, not an owner, and cannot be moved here": a loop variable, an element read and a parameter that is not `move` are borrowed; declare the parameter `move`, or read it in place; clone only if the copy must outlive the source.
+- "the result is a part of `u`, so the signature must say `hold`": a function that returns part of an argument writes `fn hold User.name() &String` (the result keeps the owner frozen); build a new value only if the caller must own it.
 - "parameter `c` is not declared var": changing a parameter needs `var c Cart` in the signature.
 - Numbers, booleans and payload-free enums copy; this only matters for text, lists, maps and records.
 

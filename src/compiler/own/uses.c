@@ -151,7 +151,7 @@ static bool moves_out_of_borrowed_result(const Uses *pass, const MsExpr *expr) {
     return false;
   }
   ms_own_reportf(pass->program, pass->module, expr->pos,
-                 "this field belongs to a borrowed call result, which keeps owning it; end it with `.clone()` to take a copy");
+                 "this field belongs to a borrowed call result, which keeps owning it; use the field in place, bind the whole result and read the field from that, or `move` the owner; `.clone()` only if you need a second owner");
   return true;
 }
 
@@ -274,7 +274,7 @@ static void visit_call(Uses *pass, const MsExpr *call) {
     if (pass->report && ms_own_look_record(pass->program, ms_facts_type(pass->facts, receiver->id))) {
       ms_own_reportf(pass->program, pass->module, call->pos,
                      "a value with a `&` field looks at another value, so it has no copy of its own; "
-                     "clone the part you need, such as its items");
+                     "read its parts in place, or copy only the part you need, such as its items");
     }
     if ((receiver->kind == MS_E_NAME || receiver->kind == MS_E_MEMBER) && place_root(pass, receiver)) {
       pass->facts->uses[receiver->id] = MS_USE_CLONE;

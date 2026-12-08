@@ -10,6 +10,7 @@ import (
 	check_c_op_value,
 	check_c_signature,
 	is_c_array,
+	is_c_pointee,
 	is_c_pointer,
 	is_c_variadic_type,
 	report_c_construct,
@@ -9055,19 +9056,39 @@ fn check_type_apply_call(
 			}
 		}
 
-		mono_fid := if all_ok {
-			instantiate_func(cx, f_id, targs)
-		} else {
-			f_id
-		}
-		cx.pending_funcs.append(mono_fid)
-
-		fn_info := cx.hir.funcs[mono_fid.to_int()].clone()
 		f_mod := if f_id.to_int() < cx.body_mod_ids.length() {
 			cx.body_mod_ids[f_id.to_int()]
 		} else {
 			-1
 		}
+		var bad_c_mem = false
+
+		if (
+			all_ok
+			and f_mod == cx.c_mod_id
+			and cx.hir.funcs[f_id.to_int()].name == "c_memory"
+			and not targs.is_empty()
+			and targs[0] != TY_ERROR
+			and not is_c_pointee(cx, targs[0])
+		) {
+			cx.report(
+				span.clone(),
+				"MS3000",
+				f"`c_memory` needs a C value or C struct, not {type_show(cx.hir, targs[0])}",
+			)
+			bad_c_mem = true
+		}
+
+		mono_fid := if all_ok {
+			instantiate_func(cx, f_id, targs)
+		} else {
+			f_id
+		}
+		if not bad_c_mem {
+			cx.pending_funcs.append(mono_fid)
+		}
+
+		fn_info := cx.hir.funcs[mono_fid.to_int()].clone()
 		f_decl := if f_id.to_int() < cx.fn_decl_nodes.length() {
 			cx.fn_decl_nodes[f_id.to_int()]
 		} else {
@@ -11198,6 +11219,17 @@ fn lvalue_ptr_in(var cx Checker, ast Ast, expr, place UInt32, move span Span) UI
 		if is_list_ty(lty) {
 			idx_h := check_expr(cx, ast, ast.rhs(expr))
 			ety := cx.list_elem(lty)
+			return cx.hir.add_node(HK_LIST_ELEM_ADDR, ety, base_ptr, idx_h, span)
+		}
+
+		if is_c_array(cx, lty) {
+			idx_h := coerce_expr(
+				cx,
+				check_expr(cx, ast, ast.rhs(expr)),
+				TY_INT,
+				span.clone(),
+			)
+			ety := cx.hir.structs[struct_idx(lty)].c_array_elem
 			return cx.hir.add_node(HK_LIST_ELEM_ADDR, ety, base_ptr, idx_h, span)
 		}
 

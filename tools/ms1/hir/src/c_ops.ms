@@ -163,21 +163,52 @@ fn nested_ptr_into(cx Checker, whole, ty UInt32) String {
 	return f"nested C pointer {type_show(cx.hir, whole)} must be nullable; write {type_show(cx.hir, inner)}? inside the pointer"
 }
 
-// A value C holds in memory: a sized number, `Int`, `Float`, `Bool`, or a C pointer
-// (`Ptr`/`ConstPtr` or `?`).
-export fn is_c_value(cx Checker, ty UInt32) Bool {
+// Whether `ty` is a valid pointee behind `Ptr[T]` / `ConstPtr[T]`.
+fn c_ptr_target_ok(cx Checker, ty UInt32, depth Int) Bool {
+	if depth > 16 or ty == 0 { return false }
+	if ty == TY_ERROR or ty == TY_VOID { return true }
+
+	if is_c_pointer(cx, ty) or is_nullable_c_pointer(cx, ty) {
+		inner := if is_nullable_c_pointer(cx, ty) { nullable_inner(ty) } else { ty }
+		args := cx.hir.structs[struct_idx(inner)].type_args
+		if args.is_empty() { return false }
+
+		return c_ptr_target_ok(cx, args[0], depth + 1)
+	}
+
 	return (
 		is_numeric_type(ty)
 		or ty == TY_BOOL
-		or is_c_pointer(cx, ty)
-		or is_nullable_c_pointer(cx, ty)
+		or is_c_struct(cx, ty)
+		or is_opaque_extern(cx, ty)
 	)
 }
 
+// A value C holds in memory: a sized number, `Int`, `Float`, `Bool`, or a C pointer
+// (`Ptr`/`ConstPtr` or `?`) pointing at a valid C type.
+export fn is_c_value(cx Checker, ty UInt32) Bool {
+	if is_c_pointer(cx, ty) or is_nullable_c_pointer(cx, ty) {
+		inner := if is_nullable_c_pointer(cx, ty) { nullable_inner(ty) } else { ty }
+		args := cx.hir.structs[struct_idx(inner)].type_args
+		if args.is_empty() { return false }
+
+		return c_ptr_target_ok(cx, args[0], 0)
+	}
+
+	return is_numeric_type(ty) or ty == TY_BOOL
+}
+
 // A value that can live behind a `Ptr[T]`/`ConstPtr[T]` for
-// read/write/at/pointer_to/list_ptr.
+// read/write/at/pointer_to/c_size/c_align/c_memory.
 export fn is_c_pointee(cx Checker, ty UInt32) Bool {
-	return is_c_value(cx, ty) or is_c_struct(cx, ty)
+	return (
+		(
+			is_c_value(cx, ty)
+			and not is_c_pointer(cx, ty)
+			and not has_non_null_nested_ptr(cx, ty)
+		)
+		or is_c_struct(cx, ty)
+	)
 }
 
 // Whether `ty` is an opaque user `extern type`.
@@ -388,11 +419,18 @@ export fn check_c_fn_call(
 
 		if is_list_ty(aty) {
 			elem := cx.list_elem(aty)
-			if elem != TY_ERROR and not is_c_pointee(cx, elem) {
+			if (
+				elem != TY_ERROR
+				and (
+					not is_c_value(cx, elem)
+					or is_c_pointer(cx, elem)
+					or has_non_null_nested_ptr(cx, elem)
+				)
+			) {
 				cx.report(
 					span,
 					"MS3000",
-					f"`list_ptr` needs a List of a C value or C struct, not List[{type_show(cx.hir, elem)}]",
+					f"`list_ptr` needs a List of C values (sized number, Int, Float, Bool, or nullable Ptr/ConstPtr), not {type_show(cx.hir, elem)}",
 				)
 			}
 		}
@@ -428,6 +466,7 @@ export fn is_c_struct(cx Checker, ty UInt32) Bool {
 		sid >= 0
 		and sid < cx.hir.structs.length()
 		and cx.hir.structs[sid].is_c_struct
+		and not cx.hir.structs[sid].field_types.is_empty()
 	)
 }
 

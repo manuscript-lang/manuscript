@@ -1,0 +1,137 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "field s of C struct BadPtrField has type Ptr[String]?, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr and other C structs (extern types with fields)",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 7,
+          "column": 5,
+          "offset": 149
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "nested C pointer Ptr[Ptr[Ptr[Int32]]?]? must be nullable; write Ptr[Int32]? inside the pointer",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 8,
+          "column": 5,
+          "offset": 165
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "extern parameter p has type Ptr[String], which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, Lists of them, and functions of them",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 15,
+          "column": 25,
+          "offset": 258
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "extern result has type Ptr[String]?, which cannot cross the native boundary; an extern returns sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, and Lists of them, Void, or a Result of one",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 17,
+          "column": 25,
+          "offset": 303
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "nested C pointer Ptr[Ptr[Ptr[Int32]]?] must be nullable; write Ptr[Int32]? inside the pointer",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 19,
+          "column": 30,
+          "offset": 346
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "nested C pointer Ptr[Ptr[Ptr[Int32]]?]? must be nullable; write Ptr[Int32]? inside the pointer",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 21,
+          "column": 30,
+          "offset": 406
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "extern parameter x cannot be move; a native borrows its arguments",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 23,
+          "column": 25,
+          "offset": 454
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "extern parameter x cannot be hold; a native borrows its arguments",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 25,
+          "column": 25,
+          "offset": 493
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "extern parameter p cannot have a default; the native symbol takes every argument",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 27,
+          "column": 28,
+          "offset": 535
+        }
+      },
+      {
+        "code": "MS3060",
+        "phase": "type",
+        "message": "cannot assign through immutable binding box; declare it with 'var box = ...'",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 33,
+          "column": 9,
+          "offset": 665
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`list_ptr` needs a List of C values (sized number, Int, Float, Bool, or nullable Ptr/ConstPtr), not Ptr[Ptr[Int32]]?",
+        "position": {
+          "file": "c-abi-hardening.ms",
+          "line": 36,
+          "column": 15,
+          "offset": 731
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/c-abi-hardening.ms:7:5: type: field s of C struct BadPtrField has type Ptr[String]?, which C cannot hold; a C struct's fields are sized numbers, Int, Float, Bool, Ptr and other C structs (extern types with fields)\n   |\n 7 |     s Ptr[String]?\n   |     ^\n<DIR>/c-abi-hardening.ms:8:5: type: nested C pointer Ptr[Ptr[Ptr[Int32]]?]? must be nullable; write Ptr[Int32]? inside the pointer\n   |\n 8 |     deep Ptr[Ptr[Ptr[Int32]]?]?\n   |     ^\n<DIR>/c-abi-hardening.ms:15:25: type: extern parameter p has type Ptr[String], which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, Lists of them, and functions of them\n    |\n 15 | extern fn bad_ptr_param(p Ptr[String]) Void\n    |                         ^\n<DIR>/c-abi-hardening.ms:17:25: type: extern result has type Ptr[String]?, which cannot cross the native boundary; an extern returns sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, and Lists of them, Void, or a Result of one\n    |\n 17 | extern fn bad_ptr_ret() Ptr[String]?\n    |                         ^\n<DIR>/c-abi-hardening.ms:19:30: type: nested C pointer Ptr[Ptr[Ptr[Int32]]?] must be nullable; write Ptr[Int32]? inside the pointer\n    |\n 19 | extern fn deep_nonnull_param(p Ptr[Ptr[Ptr[Int32]]?]) Void\n    |                              ^\n<DIR>/c-abi-hardening.ms:21:30: type: nested C pointer Ptr[Ptr[Ptr[Int32]]?]? must be nullable; write Ptr[Int32]? inside the pointer\n    |\n 21 | extern fn deep_nonnull_ret() Ptr[Ptr[Ptr[Int32]]?]?\n    |                              ^\n<DIR>/c-abi-hardening.ms:23:25: type: extern parameter x cannot be move; a native borrows its arguments\n    |\n 23 | extern fn bad_move(move x Int32) Void\n    |                         ^\n<DIR>/c-abi-hardening.ms:25:25: type: extern parameter x cannot be hold; a native borrows its arguments\n    |\n 25 | extern fn bad_hold(hold x Int32) Void\n    |                         ^\n<DIR>/c-abi-hardening.ms:27:28: type: extern parameter p cannot have a default; the native symbol takes every argument\n    |\n 27 | extern fn bad_null_default(p Ptr[Int32]? = null) Void\n    |                            ^\n<DIR>/c-abi-hardening.ms:33:9: type: cannot assign through immutable binding box; declare it with 'var box = ...'\n    |\n 33 |     box.vals[0] = 9\n    |         ^\n<DIR>/c-abi-hardening.ms:36:15: type: `list_ptr` needs a List of C values (sized number, Int, Float, Bool, or nullable Ptr/ConstPtr), not Ptr[Ptr[Int32]]?\n    |\n 36 |     take_void(list_ptr(bad_list))\n    |               ^\n11 errors; fix them and re-run\n"
+    }
+  }
+}

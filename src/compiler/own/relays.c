@@ -190,13 +190,13 @@ static bool relays_borrowed_error(const Relays *pass, const MsExpr *operand) {
 static void report_try(Relays *pass, const MsExpr *try_expr, const MsExpr *operand) {
   if (operand->kind == MS_E_CALL) {
     ms_own_reportf(pass->program, pass->module, try_expr->pos,
-                   "the result of `%E` is a borrow of its arguments, so `?` cannot move its error out; write `%E.clone()?` "
-                   "to relay a copy, or take it from an owner",
+                   "the result of `%E` is a borrow of its arguments, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`; "
+                   "`%E.clone()?` relays a copy only as a last resort",
                    operand, operand);
   } else {
     ms_own_reportf(pass->program, pass->module, try_expr->pos,
-                   "`%E` is a borrow, so `?` cannot move its error out; write `%E.clone()?` to relay a copy, or take it "
-                   "from an owner",
+                   "`%E` is a borrow, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`; "
+                   "`%E.clone()?` relays a copy only as a last resort",
                    operand, operand);
   }
 }
@@ -214,8 +214,8 @@ static void check_function_value(Relays *pass, const MsExpr *name, const MsExpr 
     return;
   }
   ms_own_reportf(pass->program, pass->module, name->pos,
-                 "`%E` returns a borrow of its arguments, so as a function value its result would be a hidden copy; wrap "
-                 "it in a closure that returns `.clone()` of the call",
+                 "`%E` returns a borrow of its arguments, so as a function value its result would be a hidden copy; call it "
+                 "directly, or use it in place in a closure that reads the result without keeping it",
                  name);
 }
 

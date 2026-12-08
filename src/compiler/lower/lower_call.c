@@ -196,7 +196,8 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
     /* Phases: the written values, then the `var` slots, then the defaults, which may read a `var` parameter. */
     const uint32_t phase = by_slot ? 1 : (arg->source == MS_ARG_DEFAULT ? 2 : 0);
     const bool receiver_place = index == 0 && (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_NATIVE) && arg->source == MS_ARG_WRITTEN;
-    if ((by_slot || receiver_place) && step < call->arg_count) { /* the keys of its place run where it is written, once */
+    const bool var_place = arg->source == MS_ARG_WRITTEN && (arg->flags & MS_PARAM_VAR) != 0;
+    if ((by_slot || receiver_place || var_place) && step < call->arg_count) { /* the keys of its place run where it is written, once */
       const MsExpr *written = fn_written_arg(expr, arg->node.node);
       if (written != NULL) {
         fn_presolve_keys(fn, written);
@@ -753,7 +754,7 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
         if (updated == MIR_NONE || !fn_put_place(fn, target_arr, updated)) {
           return MIR_NONE;
         }
-        return MIR_NONE;
+        return fn_emit(fn, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
       }
     }
   }
