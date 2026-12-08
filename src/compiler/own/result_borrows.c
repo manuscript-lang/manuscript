@@ -155,11 +155,10 @@ static void view_kept_looks(Pass *pass, const MsExpr *call) {
   }
   for (uint32_t index = 0; index < call->u.call.args.len; index++) {
     const MsExpr *value = call->u.call.args.ptr[index].value;
-    for (uint32_t at = 0; at < fact->arg_count; at++) {
-      if (fact->args[at].source == MS_ARG_WRITTEN && fact->args[at].node.node == value->id &&
-          (fact->args[at].flags & MS_PARAM_MOVE) != 0 && ms_own_look_record(pass->program, ms_facts_type(pass->facts, value->id))) {
-        add_view(pass, receiver->local, value);
-      }
+    const MsCallArg *arg = ms_own_call_arg_for(fact, value, NULL);
+    if (arg != NULL && (arg->flags & MS_PARAM_MOVE) != 0 &&
+        ms_own_look_record(pass->program, ms_facts_type(pass->facts, value->id))) {
+      add_view(pass, receiver->local, value);
     }
   }
 }
@@ -651,6 +650,19 @@ static void free_all_written_types(const MsCheckProgram *program, MsTy **written
   ms_free(written);
 }
 
+static void mixed_callable(void *ctx, const MsOwnCallable *c) {
+  Pass *pass = ctx;
+  pass->method = c->method != NULL;
+  pass->call_views = true;
+  pass->look_receiver = c->method != NULL && pass->written != NULL &&
+                        ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
+  pass->self_node = c->node;
+  const MsPos pos = c->method != NULL ? c->method->pos : c->decl->pos;
+  if (!report_mixed(pass, pass->self_module, c->node, c->params, c->body, c->func->result)) {
+    report_declared(pass, pass->self_module, pos, c->func, c->method);
+  }
+}
+
 void ms_own_mixed_returns(MsCheckProgram *program, MsClassifier *classes) {
   MsTy **all_written = all_written_types(program);
   const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
@@ -667,24 +679,7 @@ void ms_own_mixed_returns(MsCheckProgram *program, MsClassifier *classes) {
       pass.method = false;
       pass.call_views = true;
       ms_walk_decl(&(MsVisitor){.ctx = &pass, .expr = report_lambda}, decl);
-      if (decl->kind == MS_D_FN) {
-        pass.method = false;
-        pass.call_views = true;
-        pass.self_node = decl->id;
-        if (!report_mixed(&pass, module, decl->id, decl->u.fn.params, decl->u.fn.body, decl->u.fn.result)) {
-          report_declared(&pass, module, decl->pos, &decl->u.fn, NULL);
-        }
-      }
-      for (uint32_t at = 0; decl->kind == MS_D_IMPL && at < decl->u.impl.methods.len; at++) {
-        const MsMethod *method = decl->u.impl.methods.ptr[at];
-        pass.method = true;
-        pass.call_views = true;
-        pass.look_receiver = pass.written != NULL && ms_own_look_record(program, written_type(&pass, decl->u.impl.receiver));
-        pass.self_node = method->id;
-        if (!report_mixed(&pass, module, method->id, method->func.params, method->func.body, method->func.result)) {
-          report_declared(&pass, module, method->pos, &method->func, method);
-        }
-      }
+      (void)ms_own_decl_callables(decl, MS_OWN_CALL_DEFERRED, mixed_callable, &pass);
     }
     view_list_free(&pass.views);
   }
@@ -697,31 +692,28 @@ static void store(MsFacts *facts, MsNode node, uint64_t mask) {
   }
 }
 
+static void result_borrow_callable(void *ctx, const MsOwnCallable *c) {
+  Pass *pass = ctx;
+  pass->method = c->method != NULL;
+  pass->call_views = true;
+  pass->look_receiver = c->method != NULL && pass->written != NULL &&
+                        ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
+  pass->self_node = c->node;
+  store(&pass->program->modules.ptr[pass->self_module].facts, c->node, declared_mask(pass, c->func, c->method));
+}
+
 void ms_own_result_borrows(MsCheckProgram *program) {
   MsTy **written = all_written_types(program);
   const MsName self_name = ms_names_intern(program->names, ms_span_of_text("self"));
   for (uint32_t module = 0; module < program->modules.len; module++) {
     MsFacts *facts = &program->modules.ptr[module].facts;
     const MsModule *tree = program->modules.ptr[module].tree;
+    if (facts->result_borrows == NULL) {
+      continue;
+    }
     Pass pass = {.program = program, .facts = facts, .self_module = module,
                  .self_name = self_name, .written = written[module]};
-    for (uint32_t index = 0; facts->result_borrows != NULL && index < tree->ndecls; index++) {
-      const MsDecl *decl = tree->decls[index];
-      if (decl->kind == MS_D_FN) {
-        pass.method = false;
-        pass.call_views = true;
-        pass.self_node = decl->id;
-        store(facts, decl->id, declared_mask(&pass, &decl->u.fn, NULL));
-      }
-      for (uint32_t at = 0; decl->kind == MS_D_IMPL && at < decl->u.impl.methods.len; at++) {
-        const MsMethod *method = decl->u.impl.methods.ptr[at];
-        pass.method = true;
-        pass.call_views = true;
-        pass.look_receiver = pass.written != NULL && ms_own_look_record(program, written_type(&pass, decl->u.impl.receiver));
-        pass.self_node = method->id;
-        store(facts, method->id, declared_mask(&pass, &method->func, method));
-      }
-    }
+    ms_own_module_callables(tree, MS_OWN_CALL_DEFERRED, result_borrow_callable, &pass);
   }
   free_all_written_types(program, written);
 }

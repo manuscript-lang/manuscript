@@ -32,5 +32,6 @@ MsClass ms_class_of(MsClassifier *classifier, MsTy ty);
 
 /* Whether the value of `expr` is something other than a plain copy: it has a known type that moves. */
 bool ms_class_owns_memory(const MsFacts *facts, MsClassifier *classifier, const MsExpr *expr);
+bool ms_class_holds_memory(MsClassifier *classifier, MsTy ty);
 
 #endif

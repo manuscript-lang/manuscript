@@ -85,27 +85,26 @@ static void add_closer(Closers *pass, MsNode node, MsRefKind ref_kind, uint32_t 
   ms_closer_list_push(&pass->facts->closers, closer);
 }
 
-/* The names a destructuring binds close like a plain binding of the same type, when the part is taken from the
- * record or list the pattern reads; lowering decides which parts it takes. */
-static void add_pattern_closers(Closers *pass, const MsPattern *pattern, bool is_var) {
-  if (pattern->kind == MS_P_NAME) {
-    const MsRef *ref = ms_facts_ref(pass->facts, pattern->id);
-    if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-      const size_t before = pass->facts->closers.len;
-      add_closer(pass, pattern->id, MS_REF_LOCAL, ref->local, ms_facts_type(pass->facts, pattern->id));
-      if (is_var && pass->facts->closers.len > before) {
-        pass->facts->closers.ptr[before].flags |= MS_CLOSER_VAR;
-      }
-    }
-  } else if (pattern->kind == MS_P_LIST) {
-    for (uint32_t at = 0; at < pattern->u.list.len; at++) {
-      add_pattern_closers(pass, pattern->u.list.ptr[at], is_var);
-    }
-  } else {
-    for (uint32_t at = 0; at < pattern->u.fields.len; at++) {
-      add_pattern_closers(pass, pattern->u.fields.ptr[at].pattern, is_var);
+typedef struct PatternCloser {
+  Closers *pass;
+  bool is_var;
+} PatternCloser;
+
+static void on_pattern_closer(void *ctx, const MsPattern *pattern) {
+  PatternCloser *pc = ctx;
+  const MsRef *ref = ms_facts_ref(pc->pass->facts, pattern->id);
+  if (ref != NULL && ref->kind == MS_REF_LOCAL) {
+    const size_t before = pc->pass->facts->closers.len;
+    add_closer(pc->pass, pattern->id, MS_REF_LOCAL, ref->local, ms_facts_type(pc->pass->facts, pattern->id));
+    if (pc->is_var && pc->pass->facts->closers.len > before) {
+      pc->pass->facts->closers.ptr[before].flags |= MS_CLOSER_VAR;
     }
   }
+}
+
+static void add_pattern_closers(Closers *pass, const MsPattern *pattern, bool is_var) {
+  PatternCloser pc = {.pass = pass, .is_var = is_var};
+  ms_walk_pattern(pattern, on_pattern_closer, &pc);
 }
 
 /* `xs.first()` or `xs.last()` on a list: the element is read in place, so the list keeps and closes it. */
@@ -289,21 +288,12 @@ static int64_t compare(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   return left < right ? -1 : left > right;
 }
 
-/* Whether `node` is the parameter of a lambda visited: its index is its own, so an outer parameter of the same index is not it. */
-static bool is_lambda_param(const Closers *pass, MsNode node) {
-  for (size_t index = 0; index < pass->own.len; index++) {
-    if (pass->own.ptr[index] == node) {
-      return true;
-    }
-  }
-  return false;
-}
-
 static MsCloser *find_ref(Closers *pass, const MsRef *ref) {
   for (size_t index = pass->first; index < pass->facts->closers.len; index++) {
     MsCloser *closer = &pass->facts->closers.ptr[index];
     if (closer->ref_kind == ref->kind && closer->local == ref->local &&
-        !(ref->kind == MS_REF_PARAM && closer->node != ref->decl.node && is_lambda_param(pass, closer->node))) {
+        !(ref->kind == MS_REF_PARAM && closer->node != ref->decl.node &&
+          ms_bind_id_list_contains(&pass->own, closer->node))) {
       return closer;
     }
   }
@@ -317,50 +307,38 @@ static void flag(Closers *pass, const MsRef *ref, uint16_t flags) {
   }
 }
 
-/* A member assigned in a closed `var`, and a `var` argument or receiver, change the binding in place. */
 static void flag_root(Closers *pass, const MsExpr *place, uint16_t flags) {
-  const MsExpr *root = place;
-  while (root->kind == MS_E_MEMBER) {
-    root = root->u.member.left;
-  }
+  const MsExpr *root = ms_own_member_root(place);
   if (root->kind == MS_E_NAME) {
     flag(pass, ms_facts_ref(pass->facts, root->id), flags);
   }
 }
 
-/* A call that returns a value which may hold a resource (or whose type is not known yet) may take a part out of
- * a holder it is given, or called on: a holder closes whole only when no call does. */
-/* Whether `call` leaves the holder `value` whole: its result is a view of it, or the callee changes it in place (a
- * `var` argument, a mutating method), so what it hands out leaves the holder consistent. */
 static bool keeps_holder(const Closers *pass, const MsExpr *call, const MsExpr *value) {
   const MsCall *fact = ms_facts_call(pass->facts, call->id);
-  for (uint32_t index = 0; fact != NULL && index < fact->arg_count; index++) {
-    if (fact->args[index].source != MS_ARG_WRITTEN || fact->args[index].node.node != value->id) {
-      continue;
-    }
-    if (ms_own_call_borrows(pass->program, fact, index) || (fact->args[index].flags & MS_PARAM_VAR) != 0) {
+  uint32_t index = 0;
+  const MsCallArg *arg = fact != NULL ? ms_own_call_arg_for(fact, value, &index) : NULL;
+  if (arg == NULL) {
+    return false;
+  }
+  if (ms_own_call_borrows(pass->program, fact, index) || (arg->flags & MS_PARAM_VAR) != 0) {
+    return true;
+  }
+  if (fact->callee.kind == MS_REF_METHOD) {
+    const MsMethodEntry *entry = ms_check_method_at(pass->program, fact->callee.decl.module, fact->callee.decl.node);
+    if (entry != NULL && entry->source->mutating && !entry->source->consuming) {
       return true;
-    }
-    if (fact->callee.kind == MS_REF_METHOD) {
-      const MsMethodEntry *entry = ms_check_method_at(pass->program, fact->callee.decl.module, fact->callee.decl.node);
-      if (entry != NULL && entry->source->mutating && !entry->source->consuming) {
-        return true;
-      }
     }
   }
   return false;
 }
 
-/* A parameter the callable owns (`move`) hands its payload out through a view of it at its last use; a borrowed
- * parameter has no closer, so flagging it changes nothing. */
 static bool names_param(const Closers *pass, const MsExpr *place) {
   const MsRef *ref = place->kind == MS_E_NAME ? ms_facts_ref(pass->facts, place->id) : NULL;
   return ref != NULL && ref->kind == MS_REF_PARAM;
 }
 
 static void flag_taken_by(Closers *pass, const MsExpr *call) {
-  /* `value.get()` handed on takes the payload out of `value` at that call, which lowering does on the path that
-   * reaches it: the paths that do not still close `value`. */
   if (ms_facts_use(pass->facts, call->id) == MS_USE_MOVE &&
       ms_own_native_get(pass->program, pass->facts, call) == MS_NATIVE_GET_PAYLOAD) {
     return;
@@ -370,8 +348,6 @@ static void flag_taken_by(Closers *pass, const MsExpr *call) {
       !(ms_ty_has_variable(&pass->program->types, result) || ms_check_holds_resource(pass->program, result))) {
     return;
   }
-  /* A constructor (`error(cause)`, `Pair(a, b)`) stores each argument whole: no part of one leaves it, and the use that
-   * moves a name flags it moved. */
   const MsRef *callee = ms_facts_ref(pass->facts, call->u.call.callee->id);
   const bool constructor = callee != NULL && (callee->kind == MS_REF_TYPE || callee->kind == MS_REF_CASE);
   for (uint32_t index = 0; index < call->u.call.args.len; index++) {
@@ -380,7 +356,6 @@ static void flag_taken_by(Closers *pass, const MsExpr *call) {
       continue;
     }
     const MsTy arg_ty = ms_facts_type(pass->facts, arg->id);
-    /* An argument that holds no resource has none to hand to the result. */
     if (arg_ty != MS_TY_NONE && !ms_ty_has_variable(&pass->program->types, arg_ty) &&
         !ms_check_holds_resource(pass->program, arg_ty)) {
       continue;
@@ -390,7 +365,8 @@ static void flag_taken_by(Closers *pass, const MsExpr *call) {
     }
   }
   if (call->u.call.callee->kind == MS_E_MEMBER &&
-      (!keeps_holder(pass, call, call->u.call.callee->u.member.left) || names_param(pass, call->u.call.callee->u.member.left))) {
+      (!keeps_holder(pass, call, call->u.call.callee->u.member.left) ||
+       names_param(pass, call->u.call.callee->u.member.left))) {
     flag_root(pass, call->u.call.callee->u.member.left, MS_CLOSER_TAKEN);
   }
 }
@@ -406,18 +382,7 @@ static void visit_call_changes(Closers *pass, const MsExpr *call) {
           : NULL;
   for (uint32_t index = 0; index < fact->arg_count; index++) {
     const MsCallArg *arg = &fact->args[index];
-    const MsExpr *written = NULL;
-    if (arg->source != MS_ARG_WRITTEN) {
-      continue;
-    }
-    for (uint32_t at = 0; at < call->u.call.args.len; at++) {
-      if (call->u.call.args.ptr[at].value->id == arg->node.node) {
-        written = call->u.call.args.ptr[at].value;
-      }
-    }
-    if (written == NULL && call->u.call.callee->kind == MS_E_MEMBER && call->u.call.callee->u.member.left->id == arg->node.node) {
-      written = call->u.call.callee->u.member.left;
-    }
+    const MsExpr *written = ms_own_call_arg_expr(call, arg, NULL);
     const MsMethodEntry *entry = index == 0 ? method_entry : NULL;
     if (written != NULL && ((arg->flags & MS_PARAM_VAR) != 0 || (entry != NULL && entry->source->mutating))) {
       flag_root(pass, written, MS_CLOSER_MUTATED);
@@ -430,7 +395,6 @@ static void visit_stmt_changes(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.member_target && stmt->u.assign.target != NULL) {
     flag_root(pass, stmt->u.assign.target, MS_CLOSER_MUTATED);
     if (stmt->u.assign.target->kind == MS_E_MEMBER && !stmt->u.assign.has_compound) {
-      /* A field that holds a resource closes the value an assignment replaces. */
       add_closer(pass, stmt->u.assign.target->id, MS_REF_LOCAL, 0, ms_facts_type(pass->facts, stmt->u.assign.target->id));
     }
   } else if (stmt->kind == MS_S_FOR && is_last_read(pass, stmt->u.each.iter)) {
@@ -448,7 +412,6 @@ static void visit_stmt_changes(void *ctx, const MsStmt *stmt) {
   }
 }
 
-/* The uses of a closed binding that decide how its scope may close it. */
 static void visit_expr(void *ctx, const MsExpr *expr) {
   Closers *pass = ctx;
   if (expr->kind == MS_E_LAMBDA) {
@@ -457,7 +420,6 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     for (size_t index = 0; index < expr->u.lambda.params.len; index++) {
       ms_bind_id_list_push(&pass->own, expr->u.lambda.params.ptr[index]->id);
     }
-    /* A parameter the lambda's function type takes by `move` is owned by its body, as a function's is. */
     const MsTy fn_ty = ms_facts_type(pass->facts, expr->id);
     const MsTyTable *types = &pass->program->types;
     for (uint32_t index = 0; fn_ty != MS_TY_NONE && ms_ty_kind(types, fn_ty) == MS_TY_FUNCTION &&
@@ -490,39 +452,30 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   }
   if (expr->kind == MS_E_CALL && expr->u.call.callee->kind == MS_E_MEMBER && expr->u.call.args.len == 0 &&
       expr->u.call.callee->u.member.left->kind == MS_E_NAME && is_last_read(pass, expr->u.call.callee->u.member.left) &&
-      ms_own_native_get(pass->program, pass->facts, expr) == MS_NATIVE_GET_PAYLOAD) { /* `r.get()` at the last read of `r` may take the payload out of it: a `var` then moves */
+      ms_own_native_get(pass->program, pass->facts, expr) == MS_NATIVE_GET_PAYLOAD) {
     flag(pass, ms_facts_ref(pass->facts, expr->u.call.callee->u.member.left->id), MS_CLOSER_MOVED);
   }
   if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY && expr->u.bin.left->kind == MS_E_NAME &&
-      ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE) { /* `r?` moves the payload out of the Result `r` */
+      ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE) {
     flag(pass, ms_facts_ref(pass->facts, expr->u.bin.left->id), MS_CLOSER_PARTIAL);
-  }
-  const MsExpr *root = expr;
-  while (root->kind == MS_E_MEMBER) {
-    root = root->u.member.left;
   }
   if (expr->kind != MS_E_NAME && expr->kind != MS_E_MEMBER) {
     return;
   }
+  const MsExpr *root = ms_own_member_root(expr);
   const MsRef *ref = root->kind == MS_E_NAME ? ms_facts_ref(pass->facts, root->id) : NULL;
   if (ref == NULL || (ref->kind != MS_REF_LOCAL && ref->kind != MS_REF_PARAM)) {
     return;
   }
-  bool own_param = false;
-  for (size_t index = 0; index < pass->own.len; index++) {
-    own_param = own_param || pass->own.ptr[index] == ref->decl.node;
-  }
-  if (pass->lambdas != 0 && !own_param) { /* a lambda's own parameter is not a capture: its uses are its body's */
-    /* A local a lambda that outlives the statement captures moves into it, on the paths that build the lambda, and its
-     * scope closes it on the others; any other capture leaves the ownership to the closure. */
+  const bool own_param = ms_bind_id_list_contains(&pass->own, ref->decl.node);
+  if (pass->lambdas != 0 && !own_param) {
     if (pass->escaping != 0 && ref->kind == MS_REF_LOCAL) {
       flag(pass, ref, MS_CLOSER_MOVED);
     } else if (pass->escaping != 0 || ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE) {
       flag(pass, ref, MS_CLOSER_PARTIAL);
-    } /* a lambda that stays in its maker only reads the capture in place: the scope still closes it */
+    }
   } else if (ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE) {
     const MsExpr *inner = ms_own_unwrap_callable(expr);
-    /* A method value that leaves its maker carries its receiver along: the whole binding moves into the closure. */
     const bool method_value = ms_own_is_method_value(pass->facts, inner) && inner->u.member.left->kind == MS_E_NAME;
     flag(pass, ref, method_value || expr->kind == MS_E_NAME ? MS_CLOSER_MOVED : MS_CLOSER_PARTIAL);
   }
@@ -536,19 +489,20 @@ static void leave_expr(void *ctx, const MsExpr *expr) {
   }
 }
 
-static void callable(Closers *pass, MsNode node, const MsMethod *method, MsParams params, MsStmts body) {
+static void on_callable(void *ctx, const MsOwnCallable *c) {
+  Closers *pass = ctx;
   pass->first = pass->facts->closers.len;
   pass->lambdas = 0;
   pass->escaping = 0;
   pass->own.len = 0;
-  if (method != NULL) {
-    add_receiver(pass, method);
+  if (c->method != NULL) {
+    add_receiver(pass, c->method);
   }
-  add_params(pass, params, ms_own_taken_mask(pass->program, pass->module, node));
+  add_params(pass, c->params, ms_own_taken_mask(pass->program, pass->module, c->node));
   const MsVisitor binds = {.ctx = pass, .stmt = visit_stmt, .expr = visit_match};
-  ms_walk_callable(&binds, params, body);
+  ms_walk_callable(&binds, c->params, c->body);
   const MsVisitor uses = {.ctx = pass, .stmt = visit_stmt_changes, .expr = visit_expr, .leave_expr = leave_expr};
-  ms_walk_callable(&uses, params, body);
+  ms_walk_callable(&uses, c->params, c->body);
 }
 
 void ms_own_closers(MsCheckProgram *program, MsClassifier *classes) {
@@ -556,22 +510,8 @@ void ms_own_closers(MsCheckProgram *program, MsClassifier *classes) {
   for (uint32_t module = 0; module < program->modules.len; module++) {
     pass.facts = &program->modules.ptr[module].facts;
     pass.module = module;
-    const MsModule *tree = program->modules.ptr[module].tree;
-    for (uint32_t index = 0; index < tree->ndecls; index++) {
-      const MsDecl *decl = tree->decls[index];
-      if (decl->kind == MS_D_FN && !decl->u.fn.deferred) {
-        callable(&pass, decl->id, NULL, decl->u.fn.params, decl->u.fn.body);
-      }
-      if (decl->kind == MS_D_TEST) {
-        callable(&pass, decl->id, NULL, (MsParams){0}, decl->u.test.body);
-      }
-      for (uint32_t at = 0; decl->kind == MS_D_IMPL && at < decl->u.impl.methods.len; at++) {
-        const MsMethod *method = decl->u.impl.methods.ptr[at];
-        if (!method->func.deferred) {
-          callable(&pass, method->id, method, method->func.params, method->func.body);
-        }
-      }
-    }
+    ms_own_module_callables(program->modules.ptr[module].tree, MS_OWN_CALL_TESTS, on_callable, &pass);
     ms_sort((uint8_t *)(void *)pass.facts->closers.ptr, pass.facts->closers.len, sizeof(MsCloser), compare, NULL);
   }
+  ms_bind_id_list_free(&pass.own);
 }

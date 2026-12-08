@@ -6,18 +6,7 @@
 
 /* Whether the changed place belongs to a resource: a promise that captured one at its last use owns it. */
 static bool changes_resource(const Borrows *pass, const Change *change) {
-  const MsExpr *at = change->place;
-  for (;;) {
-    MsExpr *left = NULL;
-    MsExpr *index = NULL;
-    if (at != NULL && at->kind == MS_E_MEMBER) {
-      at = at->u.member.left;
-    } else if (at != NULL && ms_expr_index(at, &left, &index)) {
-      at = left;
-    } else {
-      break;
-    }
-  }
+  const MsExpr *at = ms_own_place_root(change->place, NULL);
   return at != NULL && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, at->id));
 }
 
