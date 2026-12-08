@@ -212,10 +212,27 @@ static MirValue checked_index(LowerFn *fn, MirValue index, MirValue length, int6
   return index;
 }
 
-static void native_precheck(LowerFn *fn, const MsNativeSig *sig, MsTy owner, uint32_t argc, const MirValue *args) {
+static const MsSymbol *declared_native(LowerFn *fn, MsName name);
+
+/* The check the standard library declares beside the native `name` (`msrt_list_set` has `msrt_list_set_check`), or
+ * 0: the native's own argument validation, called first so that a fault leaves an owned operand with the caller. */
+static MsName native_check_of(LowerFn *fn, MsName name) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append(&text, ms_names_span(&fn->cx->module->names, name));
+  ms_strbuild_append_text(&text, "_check");
+  const MsName check = mir_name(fn->cx->module, ms_strbuild_span(&text));
+  ms_strbuild_free(&text);
+  return declared_native(fn, check) != NULL ? check : 0;
+}
+
+static void native_precheck(LowerFn *fn, const MsNativeSig *sig, MsName name, MsTy owner, uint32_t argc, const MirValue *args) {
   MsTyTable *types = &fn->cx->program->types;
-  if (sig == NULL || sig->checks == NULL || argc < 2 || !ms_ty_is(types, owner, MS_BUILTIN_List) ||
+  if (argc < 2 || !ms_ty_is(types, owner, MS_BUILTIN_List) ||
       !mir_needs_drop(fn->cx->module, mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[0]))->elem)) {
+    return;
+  }
+  const MsName check = sig != NULL ? (sig->checks != NULL ? fn_rt_name(fn, sig->checks) : 0) : native_check_of(fn, name);
+  if (check == 0) {
     return;
   }
   MirValue checked[4];
@@ -226,7 +243,7 @@ static void native_precheck(LowerFn *fn, const MsNativeSig *sig, MsTy owner, uin
       checked[count++] = args[at];
     }
   }
-  (void)fn_runtime_call(fn, fn_rt_name(fn, sig->checks), checked, count, MIR_VOID);
+  (void)fn_runtime_call(fn, check, checked, count, MIR_VOID);
   const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
   LowerTaken taken[LOWER_MAX_ARGS];
   uint32_t ntaken = 0;
@@ -597,7 +614,7 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
           mir_ty_data(fn->cx->module, list_elem)->elem == mir_b_ty(&fn->b, args[index])) {
         operands[index] = mir_b_opt_some(&fn->b, args[index], list_elem); /* a `T?` element takes a `T` */
       }
-      const bool moved = by_address && index < 32 && (fn->native_arg_moves >> index & 1u) != 0 &&
+      const bool moved = index < 32 && (fn->native_arg_moves >> index & 1u) != 0 &&
                          mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, operands[index])); /* `move value: T` */
       if (moved) {
         fn->native_moves |= 1u << out->count;
@@ -620,6 +637,9 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
         continue;
       }
       out->wanted[out->count++] = by_address ? fn_spill_operand(fn, operands[index], moved) : operands[index];
+      if (moved && !by_address) {
+        mir_b_disown(&fn->b, operands[index]); /* `move replacement List[T]`: the native owns it from here */
+      }
       if (!described && mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, operands[index])) && kind->nargs > 0) {
         out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->args[0]); /* the key (a set's element) */
         if (kind->nargs > 1) {
@@ -634,13 +654,15 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
     }
     out->mutating = (params[0].flags & MS_PARAM_VAR) != 0;
     const MirTyData *result = mir_ty_data(fn->cx->module, ret);
-    if (!described && result->kind == MK_OPT && symbol->decl->u.fn.type_params.len > 0) {
+    /* Only a declared `T?` is a status and a payload; a `T` that happens to be optional is the C result as it is. */
+    const bool optional = result->kind == MK_OPT && ms_ty_unwrap_nullable(&program->types, ms_ty_result(&program->types, symbol->ty)) != MS_TY_NONE;
+    if (!described && optional && symbol->decl->u.fn.type_params.len > 0) {
       out->wanted[out->count++] = mir_b_type_desc(&fn->b, result->elem); /* a descriptor of the payload comes before the out pointer */
     }
     /* `pop` of a list of `T?` answers `T?`, not `T??`: the payload is the whole element. */
-    const bool whole = result->kind == MK_OPT && list_elem != MIR_NONE && ret == list_elem;
+    const bool whole = optional && list_elem != MIR_NONE && ret == list_elem;
     fn->native_value_ty = whole ? ret : fn->native_value_ty;
-    out->result_slot = result->kind == MK_OPT ? mir_b_slot(&fn->b, whole ? ret : result->elem) : MIR_NONE;
+    out->result_slot = optional ? mir_b_slot(&fn->b, whole ? ret : result->elem) : MIR_NONE;
     return true;
   }
   return false;
@@ -722,7 +744,7 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
   MsName name;
   fn_note_value_type(fn, args, argc);
   const MsNativeSig *sig = native_sig_of(fn, owner, operation, &name);
-  native_precheck(fn, sig, owner, argc, args);
+  native_precheck(fn, sig, name, owner, argc, args);
   const char *op = fn_native_op(ms_names_span(&fn->cx->module->names, name));
   if (op != NULL && fn_inline_scalar_op(fn, op, args, argc, ret, out)) {
     return true;

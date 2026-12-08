@@ -192,9 +192,9 @@ static bool check_index_op(int64_t op, int64_t length, int64_t index, bool allow
   return inside;
 }
 
-void msrt_list_check_set(int64_t length, int64_t index) { (void)check_index_op(2, length, index, false); }
-void msrt_list_check_replace(int64_t length, int64_t index) { (void)check_index_op(4, length, index, false); }
-void msrt_list_check_insert(int64_t length, int64_t index) { (void)check_index_op(0, length, index, true); }
+void msrt_list_set_check(int64_t length, int64_t index) { (void)check_index_op(2, length, index, false); }
+void msrt_list_replace_check(int64_t length, int64_t index) { (void)check_index_op(4, length, index, false); }
+void msrt_list_insert_check(int64_t length, int64_t index) { (void)check_index_op(0, length, index, true); }
 
 void msrt_list_insert(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e) {
   if (!check_index_op(0, (int64_t)v->len, index, true)) return;
@@ -319,7 +319,7 @@ static bool splice_inside(int64_t length, int64_t start, int64_t count) {
   return true;
 }
 
-void msrt_list_check_splice(int64_t length, int64_t start, int64_t count) { (void)splice_inside(length, start, count); }
+void msrt_list_splice_check(int64_t length, int64_t start, int64_t count) { (void)splice_inside(length, start, count); }
 
 static void splice_into(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *replacement,
                         MsList *taken) {
@@ -381,7 +381,7 @@ void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end,
   msrt_list_splice_take(v, d, start, end - start, &none, out);
 }
 
-void msrt_list_check_fill(int64_t length, int64_t start, int64_t end) {
+void msrt_list_fill_check(int64_t length, int64_t start, int64_t end) {
   (void)check_bounds("List.fill", (size_t)length, start, end);
 }
 

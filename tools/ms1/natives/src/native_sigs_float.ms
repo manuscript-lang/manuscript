@@ -612,7 +612,7 @@ export fn native_sigs_float() List[NativeSig] {
 			false,
 			true,
 			false,
-			"msrt_list_check_fill",
+			"msrt_list_fill_check",
 			"",
 		),
 		NativeSig(
@@ -651,7 +651,7 @@ export fn native_sigs_float() List[NativeSig] {
 			false,
 			true,
 			false,
-			"msrt_list_check_insert",
+			"msrt_list_insert_check",
 			"",
 		),
 		NativeSig(
