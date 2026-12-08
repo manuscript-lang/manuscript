@@ -4,6 +4,7 @@ import (
 	msstd_decimal_add,
 	msstd_decimal_compare,
 	msstd_decimal_divide,
+	msstd_decimal_from_int,
 	msstd_decimal_multiply,
 	msstd_decimal_negate,
 	msstd_decimal_parse,
@@ -142,5 +143,10 @@ Text that is empty, malformed, has more than 34 significant digits, or has an ex
 Nothing is rounded.
 */
 export fn parse_decimal(text String) Decimal! {
-	return msstd_decimal_parse(text)
+	var value = msstd_decimal_from_int(0)
+	if msstd_decimal_parse(text, value) != 0 {
+		return error(Error("invalid input", kind: "EINVAL"))
+	}
+
+	return ok(value)
 }
