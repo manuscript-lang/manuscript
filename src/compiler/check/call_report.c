@@ -276,15 +276,15 @@ static bool uninferable(const Body *body, const MsInstance *instance, const MsTy
                            ms_span_find(message, ms_span_of_text(" is not a member of the type set "), &found);
   if (body->quiet ||
       !(unmet_bound || ms_span_starts_with_text(message, "cannot infer type argument")) ||
-      !body_only_callback_diagnostics(body->program, before) || holds_invalid(types, body->result, 6) ||
-      holds_invalid(types, callee, 6)) {
+      !body_only_callback_diagnostics(body->program, before) || ms_ty_has_invalid(types, body->result) ||
+      ms_ty_has_invalid(types, callee)) {
     return false;
   }
   if (body->program->diagnostics.len > before) {
     return true;
   }
   for (size_t index = 0; index < count; index++) {
-    if (matched->slot[index] >= 0 && holds_invalid(types, arg_tys[index], 6)) {
+    if (matched->slot[index] >= 0 && ms_ty_has_invalid(types, arg_tys[index])) {
       return false;
     }
   }
@@ -354,7 +354,7 @@ void body_report_conflict(Body *body, const MsExpr *call, const Target *target, 
 bool body_report_inference_failure(Body *body, const MsExpr *call, const Target *target, const MsInstance *instance,
                                    const MsTy *written, const Matched *matched, MsTy expected,
                                    size_t diagnostics_before, MsTy *partial) {
-  if ((expected != MS_TY_NONE && holds_invalid(&body->program->types, expected, 6)) ||
+  if ((expected != MS_TY_NONE && ms_ty_has_invalid(&body->program->types, expected)) ||
       !uninferable(body, instance, written, matched, diagnostics_before, target->sig)) {
     return false;
   }
@@ -470,26 +470,22 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
 typedef enum Removed { REMOVED_NONE, REMOVED_IS_NULL, REMOVED_IS_PRESENT, REMOVED_OR, REMOVED_OR_CALL, REMOVED_UNWRAP, REMOVED_OK_OR, REMOVED_GET } Removed;
 
 static Removed removed_kind(MsSpan name, size_t nargs) {
-  if (ms_span_is_text(name, "is_none") && nargs == 0) {
-    return REMOVED_IS_NULL;
-  }
-  if (ms_span_is_text(name, "is_some") && nargs == 0) {
-    return REMOVED_IS_PRESENT;
-  }
-  if ((ms_span_is_text(name, "get_or") || ms_span_is_text(name, "get")) && nargs == 1) {
-    return REMOVED_OR;
-  }
-  if ((ms_span_is_text(name, "get_or_else") || ms_span_is_text(name, "or_else")) && nargs == 1) {
-    return REMOVED_OR_CALL;
-  }
-  if ((ms_span_is_text(name, "map") || ms_span_is_text(name, "and_then") || ms_span_is_text(name, "ok_or_else")) && nargs == 1) {
-    return REMOVED_UNWRAP;
-  }
-  if (ms_span_is_text(name, "get") && nargs == 0) {
-    return REMOVED_GET;
-  }
-  if (ms_span_is_text(name, "ok_or") && nargs == 1) {
-    return REMOVED_OK_OR;
+  static const struct {
+    const char *name;
+    uint8_t nargs;
+    Removed kind;
+  } k_removed[] = {
+      {"is_none", 0, REMOVED_IS_NULL},     {"is_some", 0, REMOVED_IS_PRESENT},
+      {"get_or", 1, REMOVED_OR},           {"get", 1, REMOVED_OR},
+      {"get_or_else", 1, REMOVED_OR_CALL}, {"or_else", 1, REMOVED_OR_CALL},
+      {"map", 1, REMOVED_UNWRAP},          {"and_then", 1, REMOVED_UNWRAP},
+      {"ok_or_else", 1, REMOVED_UNWRAP},   {"get", 0, REMOVED_GET},
+      {"ok_or", 1, REMOVED_OK_OR},
+  };
+  for (size_t i = 0; i < sizeof k_removed / sizeof k_removed[0]; i++) {
+    if (k_removed[i].nargs == nargs && ms_span_is_text(name, k_removed[i].name)) {
+      return k_removed[i].kind;
+    }
   }
   return REMOVED_NONE;
 }
@@ -641,13 +637,16 @@ static bool fix_text(const Body *body, const MsExpr *call, Removed kind, const M
 }
 
 static const char *write_text(Removed kind) {
-  return kind == REMOVED_UNWRAP ? "if x != null { ... }` and use `x"
-         : kind == REMOVED_GET  ? "if x != null { ... }` and use `x`, `x or d` for a fallback, or `x or panic(\"...\")"
-         : kind == REMOVED_OK_OR ? "ok_or(x, cause)"
-         : kind == REMOVED_IS_NULL ? "x == null"
-         : kind == REMOVED_IS_PRESENT ? "x != null"
-         : kind == REMOVED_OR ? "x or d"
-                              : "x or compute()";
+  static const char *const k_text[] = {
+      [REMOVED_IS_NULL] = "x == null",
+      [REMOVED_IS_PRESENT] = "x != null",
+      [REMOVED_OR] = "x or d",
+      [REMOVED_OR_CALL] = "x or compute()",
+      [REMOVED_UNWRAP] = "if x != null { ... }` and use `x",
+      [REMOVED_OK_OR] = "ok_or(x, cause)",
+      [REMOVED_GET] = "if x != null { ... }` and use `x`, `x or d` for a fallback, or `x or panic(\"...\")",
+  };
+  return k_text[kind];
 }
 
 const char *body_removed_nullable_method(MsSpan name) {
@@ -680,8 +679,7 @@ void body_reject_nullable_method(Body *body, const MsExpr *call, const Target *t
   }
   const MsTyTable *types = &body->program->types;
   const MsTy receiver = ms_facts_type(body->facts, target->receiver->id);
-  if (receiver == MS_TY_NONE || !ms_ty_is(types, receiver, MS_BUILTIN_Nullable) || ms_ty_arg_count(types, receiver) != 1 ||
-      body_use_is_narrowed(body, target->receiver)) {
+  if (ms_ty_unwrap_nullable(types, receiver) == MS_TY_NONE || body_use_is_narrowed(body, target->receiver)) {
     return;
   }
   const MsSpan name = ms_names_span(body->program->names, callee->u.member.name);
@@ -707,7 +705,7 @@ void body_fix_removed_nullable_call(Body *body, const MsExpr *call) {
   body->quiet = true;
   const MsTy receiver = body_expr(body, callee->u.member.left, MS_TY_NONE);
   body->quiet = false;
-  if (receiver != MS_TY_NONE && ms_ty_is(&body->program->types, receiver, MS_BUILTIN_Nullable)) {
+  if (ms_ty_unwrap_nullable(&body->program->types, receiver) != MS_TY_NONE) {
     attach_removed_fix(body, call, kind, callee->u.member.left, name);
   }
 }

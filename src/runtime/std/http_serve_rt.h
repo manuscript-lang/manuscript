@@ -17,17 +17,12 @@ void *ms_serve_int_to_ptr(int64_t v);
 uint8_t msstd_serve_rt_new(const MsObj *listener, int64_t max_requests, int64_t max_body, int64_t max_response,
                            int64_t max_header, int64_t timeout_ns, int64_t grace_ns, void *tls_ctx, MsObj *handler,
                            void (*conn_entry)(void *), void (*h2_drop)(void *), MsObj **out, MsString *err);
-/* ms-sig: msstd_serve_rt_spec(handle s: *const ObjCell<ServeRtServing>) -> *mut ObjCell<ServeRtSpec> @end */
 MsObj *msstd_serve_rt_spec(const MsObj *serving);
-/* ms-sig: msstd_serve_rt_address(handle s: *const ObjCell<ServeRtServing>, out: *mut StrVal) */
 void msstd_serve_rt_address(const MsObj *serving, MsString *out);
 uint8_t msstd_serve_rt_accept(const MsObj *serving, MsObj **out, MsString *err);
 uint8_t msstd_serve_rt_worker_new(const MsObj *spec, MsObj **out, MsString *err);
-/* ms-sig: msstd_serve_rt_worker_adopt(handle w: *const ObjCell<ServeRtWorker>, handle a: *const ObjCell<ServeRtAccepted>) */
 void msstd_serve_rt_worker_adopt(const MsObj *worker, const MsObj *accepted);
-/* ms-sig: msstd_serve_rt_worker_close(handle w: *const ObjCell<ServeRtWorker>) */
 void msstd_serve_rt_worker_close(const MsObj *worker);
-/* ms-sig: msstd_serve_rt_release(handle s: *const ObjCell<ServeRtServing>) */
 void msstd_serve_rt_release(const MsObj *serving);
 int64_t ms_serve_rt_conn_get(const void *c, int64_t which);
 void ms_serve_rt_conn_set(void *c, int64_t which, int64_t val);
@@ -43,7 +38,6 @@ uint8_t ms_serve_rt_conn_write_ptr(void *c, const uint8_t *ptr, int64_t len, int
 void ms_serve_rt_conn_shutdown_write(void *c);
 void ms_serve_rt_conn_drain_peer(void *c);
 void ms_serve_rt_conn_close(void *c);
-/* ms-sig: msstd_serve_rt_conn_hijack(conn: i64) -> *mut ObjCell<ConnH> @end */
 MsObj *msstd_serve_rt_conn_hijack(int64_t conn_addr);
 uint8_t msstd_serve_rt_conn_take_hijacked(int64_t conn_addr, MsObj **out, MsString *err);
 int32_t ms_serve_rt_call_handler(void *c, int64_t exchange_addr, int64_t deadline_ns, uint8_t watch_peer);

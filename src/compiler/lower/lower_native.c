@@ -50,11 +50,10 @@ static uint32_t runtime_extern(LowerFn *fn, MsName name, const MirValue *args, u
   fn->native_moves = 0;
   const MsSpan text = ms_names_span(&fn->cx->module->names, name);
   const MsNativeSig *sig = ms_native_sig_find(text);
-  const bool views = sig != NULL && sig->borrows;
+  const bool views = (fn->native_view_of != 0 && name == fn->native_view_of) || (sig != NULL && sig->borrows);
   const MirExtern def = {.name = name, .params = params, .nparams = nargs, .ret = ret,
-                         .twin = (uint8_t)fn_native_twin(sig),
                          .fresh = !views && mir_needs_drop(fn->cx->module, ret), .pure = pure,
-                         .leaf = sig != NULL && sig->leaf, .views = views,
+                         .views = views,
                          .role = (uint8_t)(views ? MR_VIEW_RESULT
                                            : sig != NULL && sig->keeps ? MR_KEEPS_SLOT
                                            : fn_native_takes_dying(sig) ? MR_TAKES_DYING
@@ -537,18 +536,104 @@ static const MsNativeSig *native_sig_of(LowerFn *fn, MsTy owner, MsSpan operatio
   return named != NULL ? named : ms_native_sig_find(ms_names_span(&fn->cx->module->names, *name));
 }
 
+/* The standard library's `extern fn` declaration of the native called `name`, or NULL. */
+static const MsSymbol *declared_native(LowerFn *fn, MsName name) {
+  const MsSpan wanted = ms_names_span(&fn->cx->module->names, name);
+  MsCheckProgram *program = fn->cx->program;
+  for (size_t at = 0; at < program->symbols.len; at++) {
+    const MsSymbol *symbol = &program->symbols.ptr[at];
+    if (symbol->decl != NULL && symbol->decl->kind == MS_D_FN && symbol->decl->u.fn.external &&
+        !ms_check_is_user_module(program, symbol->module) && ms_span_equal(ms_names_span(program->names, symbol->name), wanted)) {
+      return symbol;
+    }
+  }
+  return NULL;
+}
+
 bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy ret) {
   MsName name;
   const MsNativeSig *sig = native_sig_of(fn, owner, operation, &name);
-  return sig != NULL && mutates_receiver(sig, ret);
+  if (sig != NULL) {
+    return mutates_receiver(sig, ret);
+  }
+  const MsSymbol *declared = declared_native(fn, name);
+  return declared != NULL && ms_ty_param_count(&fn->cx->program->types, declared->ty) > 0 &&
+         (ms_ty_params(&fn->cx->program->types, declared->ty)[0].flags & MS_PARAM_VAR) != 0;
+}
+
+typedef struct DeclaredCall {
+  MirValue wanted[8];
+  uint32_t count;
+  bool mutating;         /* the first parameter is `var`: the native writes the receiver in place */
+  MirValue result_slot;  /* where a result that is not a scalar is written, else none */
+} DeclaredCall;
+
+/* A native the standard library declares as an `extern fn` (`msrt_list_take[T](hold list List[T], count Int) List[T]`):
+ * the arguments of the C call the declaration implies. A parameter whose type is a type variable passes by address, the
+ * descriptor of the first list's element follows that list, a `var` first parameter is the receiver the native writes
+ * in place, a scalar result is the C return, and any other result is written through a trailing out pointer. */
+static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, DeclaredCall *out) {
+  MsCheckProgram *program = fn->cx->program;
+  const MsSymbol *symbol = declared_native(fn, name);
+  if (symbol != NULL) {
+    const MsTyParam *params = ms_ty_params(&program->types, symbol->ty);
+    if (ms_ty_param_count(&program->types, symbol->ty) != argc || argc == 0 || argc > 6) {
+      return false;
+    }
+    bool described = false;
+    out->count = 0;
+    for (uint32_t index = 0; index < argc; index++) {
+      const bool by_address = ms_ty_variable(&program->types, params[index].ty) != NULL;
+      const bool moved = by_address && index < 32 && (fn->native_arg_moves >> index & 1u) != 0 &&
+                         mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, args[index])); /* `move value: T` */
+      if (moved) {
+        fn->native_moves |= 1u << out->count;
+      }
+      out->wanted[out->count++] = by_address ? fn_spill_operand(fn, args[index], moved) : args[index];
+      const MirTyData *kind = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[index]));
+      if (!described && kind->kind == MK_LIST) {
+        out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->elem);
+        described = true;
+      }
+    }
+    out->mutating = (params[0].flags & MS_PARAM_VAR) != 0;
+    out->result_slot = ret == MIR_VOID || mir_is_scalar(fn->cx->module, ret) ? MIR_NONE : mir_b_slot(&fn->b, ret);
+    return described;
+  }
+  return false;
+}
+
+/* Calls `name` with `wanted`: through `slot` when the caller holds the receiver in one, in place when the receiver is a
+ * place the native may change, on a fresh receiver it owns, or plainly. */
+static MirValue dispatch_call(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsName name, const MirValue *args,
+                              uint32_t argc, MirValue *wanted, uint32_t count, MirTy ret, MirValue result_slot, bool mutates) {
+  MirValue out;
+  if (slot != MIR_NONE && mutates) {
+    wanted[0] = slot;
+    out = call_native(fn, name, wanted, count, ret, result_slot);
+  } else if (mutates && (fn_place_changeable(fn, place) || is_try_place(fn, place))) {
+    out = call_changing(fn, place, name, wanted, count, ret, result_slot);
+  } else if (mutates && argc > 0 && wanted[0] == args[0] && fn_fresh_owner(fn, args[0])) {
+    const MirTy ty = mir_b_ty(&fn->b, args[0]);
+    const MirValue owned = fn_temp_closes(fn, owner) ? fn_pending_own(fn, owner, args[0]) : MIR_NONE;
+    if (owned != MIR_NONE) {
+      wanted[0] = owned;
+      out = call_native(fn, name, wanted, count, ret, result_slot);
+    } else {
+      const MirValue held = mir_b_slot_with(&fn->b, ty, args[0], true);
+      mir_b_disown(&fn->b, args[0]);
+      wanted[0] = held;
+      out = call_native(fn, name, wanted, count, ret, result_slot);
+      fn_own(fn, fn_scope(fn), mir_b_take(&fn->b, held, ty));
+    }
+  } else {
+    out = call_native(fn, name, wanted, count, ret, result_slot);
+  }
+  return out;
 }
 
 static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
                       const MirValue *args, MirTy ret, MirValue *out) {
-  if (ms_span_is_text(operation, "split") && argc == 2 && slot == MIR_NONE &&
-      ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_String)) {
-    operation = ms_span_of_text("split_view");
-  }
   if (ms_span_is_text(operation, "slice") && ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_List)) {
     operation = ms_span_of_text("slice_view");
   }
@@ -585,6 +670,12 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
     if (argc == 0) {
       return false;
     }
+    DeclaredCall declared;
+    if (declared_arguments(fn, name, args, argc, ret, &declared)) {
+      *out = dispatch_call(fn, place, slot, owner, name, args, argc, declared.wanted, declared.count, ret, declared.result_slot,
+                           declared.mutating);
+      return *out != MIR_NONE;
+    }
     *out = fn_value_operation(fn, operation, args, argc, ret);
     return *out != MIR_NONE;
   }
@@ -609,27 +700,8 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
       *out = scalar_at_inline(fn, name, sig, args, wanted, count, ret);
       return true;
     }
-    if (slot != MIR_NONE && mutates_receiver(sig, ret)) {
-      wanted[0] = slot;
-      *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-    } else if (mutates_receiver(sig, ret) && (fn_place_changeable(fn, place) || is_try_place(fn, place))) {
-      *out = call_changing(fn, place, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-    } else if (mutates_receiver(sig, ret) && argc > 0 && wanted[0] == args[0] && fn_fresh_owner(fn, args[0])) {
-      const MirTy ty = mir_b_ty(&fn->b, args[0]);
-      const MirValue owned = fn_temp_closes(fn, owner) ? fn_pending_own(fn, owner, args[0]) : MIR_NONE;
-      if (owned != MIR_NONE) {
-        wanted[0] = owned;
-        *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-      } else {
-        const MirValue held = mir_b_slot_with(&fn->b, ty, args[0], true);
-        mir_b_disown(&fn->b, args[0]);
-        wanted[0] = held;
-        *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-        fn_own(fn, fn_scope(fn), mir_b_take(&fn->b, held, ty));
-      }
-    } else {
-      *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-    }
+    *out = dispatch_call(fn, place, slot, owner, name, args, argc, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret),
+                         mutates_receiver(sig, ret));
     return true;
   }
   *out = fn_runtime_call(fn, name, args, argc, ret);
@@ -733,6 +805,7 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
     }
   }
   MirValue result;
+  fn->native_view_of = ms_own_result_is_view(fn->cx->program, call) ? runtime_name(fn, owner, operation) : 0;
   fn->native_arg_moves = 0; /* the operands the declaration takes (`move value: T`) */
   for (uint32_t index = 1; index < call->arg_count && index < 32; index++) {
     fn->native_arg_moves |= (call->args[index].flags & MS_PARAM_MOVE) != 0 ? 1u << index : 0;
@@ -758,14 +831,18 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
                           : fn_native_on(fn, receiver, owner, operation, call->arg_count, args, ret, &result);
   fn->native_arg_moves = 0;
   if (done) {
+    fn->native_view_of = 0;
     return result;
   }
   const bool universal = via_bound || (ms_native_sig_find(ms_names_span(&fn->cx->module->names, runtime_name(fn, owner, operation))) == NULL &&
                                        is_universal_operation(fn, owner, operation));
   if (universal && standard_form(fn, args, call->arg_count, ret, &result)) {
+    fn->native_view_of = 0;
     return result; /* the operation every value has, with no runtime function of its own */
   }
-  return fn_native_default(fn, owner, operation, call->arg_count, args, ret);
+  result = fn_native_default(fn, owner, operation, call->arg_count, args, ret);
+  fn->native_view_of = 0;
+  return result;
 }
 
 MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret) {

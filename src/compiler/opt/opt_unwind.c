@@ -1,15 +1,14 @@
 /* opt_unwind.c: drops dead unwinding checks (`opt_unwind_sites`), removes pause/resume pairs & shares bare exits
  * (`opt_unwind_pairs`), deduplicates closing tails (`opt_unwind_tails`), and threads known-byte edges
  * (`opt_unwind_thread`). */
-#include <stdlib.h>
-
 #include "base/safe.h"
+#include "base/sort.h"
 #include "compiler/opt/opt_internal.h"
 
 enum { UT_CHAIN = 8 };
 
 static bool is_unwinding_call(const MirModule *m, const MirInst *inst) {
-  return inst->op == MOP_CallRt && inst->imm.tag == MI_EXT && m->externs.ptr[inst->imm.a].role == MR_UNWINDING;
+  return opt_ext_role(m, inst) == MR_UNWINDING;
 }
 
 static bool calls_named(const MirModule *m, const MirInst *inst, MsName want) {
@@ -48,7 +47,7 @@ static SiteState walk_block(const MirModule *m, const bool *parks, MirFunc *f, s
     } else if (inst->op == MOP_FaultSite) {
       faulted = true;
       site = inst->res;
-    } else if (inst->op != MOP_FaultSite && mir_inst_parks(m, parks, inst)) {
+    } else if (mir_inst_parks(m, parks, inst)) {
       pending = true;
     }
   }
@@ -151,6 +150,7 @@ static bool tail_exit(MsArena *arena, const MirModule *m, const MirBlockData *b,
   if (b->params.len != 0 || !leaves || b->insts.len == 0) {
     return false;
   }
+  uint32_t *closing = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, b->insts.len);
   uint32_t count = 0;
   bool paused = false;
   for (uint32_t k = 0; k < b->insts.len; k++) {
@@ -169,17 +169,10 @@ static bool tail_exit(MsArena *arena, const MirModule *m, const MirBlockData *b,
         }
       }
     }
-    count++;
+    closing[count++] = k;
   }
   if (!paused) {
     return false;
-  }
-  uint32_t *closing = MS_ARENA_NEW_ARRAY(arena, uint32_t, count);
-  uint32_t at = 0;
-  for (uint32_t k = 0; k < b->insts.len; k++) {
-    if (!is_bookkeeping(&b->insts.ptr[k])) {
-      closing[at++] = k;
-    }
   }
   *out_closing = closing;
   *nclosing = count;
@@ -206,13 +199,9 @@ static bool tail_same(const MirBlockData *x, const uint32_t *xc, uint32_t nx, co
   }
   for (uint32_t c = 0; c < nx; c++) {
     const MirInst *p = &x->insts.ptr[xc[c]], *q = &y->insts.ptr[yc[c]];
-    if (p->op != q->op || p->nargs != q->nargs || !opt_imm_eq(&p->imm, &q->imm)) {
+    if (p->op != q->op || p->nargs != q->nargs || !opt_imm_eq(&p->imm, &q->imm) ||
+        (p->nargs > 0 && __builtin_memcmp(p->args, q->args, p->nargs * sizeof *p->args) != 0)) {
       return false;
-    }
-    for (uint32_t a = 0; a < p->nargs; a++) {
-      if (p->args[a] != q->args[a]) {
-        return false;
-      }
     }
   }
   return true;
@@ -222,11 +211,6 @@ typedef struct TailKey {
   uint64_t hash;
   uint32_t block;
 } TailKey;
-
-static int tail_key_cmp(const void *x, const void *y) {
-  const TailKey *p = x, *q = y;
-  return p->hash != q->hash ? (p->hash < q->hash ? -1 : 1) : (p->block < q->block ? -1 : p->block > q->block);
-}
 
 static void strip_to_shared(MirBlockData *b, MirBlock shared) {
   size_t out = 0;
@@ -252,7 +236,7 @@ static bool share_tails(const MirModule *m, MirFunc *f, MsName pause, MsName res
       keys[nkeys++] = (TailKey){tail_hash(b, closing[bi], nclosing[bi]), (uint32_t)bi};
     }
   }
-  qsort(keys, nkeys, sizeof keys[0], tail_key_cmp);
+  ms_sort((uint8_t *)keys, nkeys, sizeof keys[0], opt_cmp_u64, NULL);
   bool changed = false;
   for (size_t at = 0; at < nkeys;) {
     size_t end = at + 1;
@@ -397,33 +381,8 @@ static UtState edge_state(const Ut *t, const MirPreds *preds, MirBlock p, uint32
 
 typedef struct UtUses {
   uint32_t nv;
-  uint32_t *off;
-  MirBlock *blocks;
+  OptIdList *by_val;
 } UtUses;
-
-typedef struct UtCountCx {
-  const bool *tracked;
-  uint32_t nv;
-  MirBlock cur;
-  MirBlock *last;
-  uint32_t *counts;
-  MirBlock *blocks;
-  bool fill;
-} UtCountCx;
-
-static void note_val(UtCountCx *cx, MirValue v) {
-  if (v > cx->nv || !cx->tracked[v] || cx->last[v] == cx->cur) {
-    return;
-  }
-  cx->last[v] = cx->cur;
-  if (cx->fill) {
-    cx->blocks[cx->counts[v]++] = cx->cur;
-  } else {
-    cx->counts[v + 1]++;
-  }
-}
-
-static void note_term_val(void *context, MirValue v) { note_val((UtCountCx *)context, v); }
 
 static bool candidate(const Ut *t, MirBlock c) {
   const MirBlockData *cb = &t->f->blocks.ptr[c];
@@ -433,6 +392,14 @@ static bool candidate(const Ut *t, MirBlock c) {
   }
   const MirBlock yes = cb->term.a.block, no = cb->term.b.block;
   return yes != no && yes != c && no != c;
+}
+
+static void note_use(MsArena *arena, const bool *tracked, uint32_t nv, MirBlock *last, OptIdList *by_val, MirBlock b,
+                     MirValue v) {
+  if (v <= nv && tracked[v] && last[v] != b) {
+    last[v] = b;
+    opt_id_push(arena, &by_val[v], b);
+  }
 }
 
 static UtUses build_param_uses(MsArena *arena, const Ut *t, const MirBlock *order, uint32_t reachable) {
@@ -455,32 +422,26 @@ static UtUses build_param_uses(MsArena *arena, const Ut *t, const MirBlock *orde
   if (!any) {
     return u;
   }
-  u.off = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nv + 2);
-  MirBlock *last = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, (size_t)nv + 1);
-  for (uint32_t pass = 0; pass < 2; pass++) {
-    __builtin_memset(last, 0xFF, sizeof(MirBlock) * ((size_t)nv + 1));
-    uint32_t *cursor = pass == 0 ? u.off : MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)nv + 2);
-    if (pass == 1) {
-      __builtin_memcpy(cursor, u.off, sizeof(uint32_t) * ((size_t)nv + 2));
-    }
-    UtCountCx cx = {.tracked = tracked, .nv = nv, .last = last, .counts = cursor, .blocks = u.blocks, .fill = pass == 1};
-    for (uint32_t i = 0; i < reachable; i++) {
-      const MirBlock b = order[i];
-      cx.cur = b;
-      const MirBlockData *blk = &f->blocks.ptr[b];
-      for (size_t k = 0; k < blk->insts.len; k++) {
-        const MirInst *in = &blk->insts.ptr[k];
-        for (uint32_t a = 0; a < in->nargs; a++) {
-          note_val(&cx, in->args[a]);
-        }
+  u.by_val = MS_ARENA_NEW_ARRAY(arena, OptIdList, (size_t)nv + 1);
+  MirBlock *last = opt_new_u32_none(arena, (size_t)nv + 1);
+  for (uint32_t i = 0; i < reachable; i++) {
+    const MirBlock b = order[i];
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (size_t k = 0; k < blk->insts.len; k++) {
+      const MirInst *in = &blk->insts.ptr[k];
+      for (uint32_t a = 0; a < in->nargs; a++) {
+        note_use(arena, tracked, nv, last, u.by_val, b, in->args[a]);
       }
-      mir_term_each_value(&blk->term, note_term_val, &cx);
     }
-    if (pass == 0) {
-      for (uint32_t v = 0; v <= nv; v++) {
-        u.off[v + 1] += u.off[v];
+    const MirTerm *tm = &blk->term;
+    if ((tm->kind == MT_RET || tm->kind == MT_CONDBR || tm->kind == MT_SWITCH) && tm->value != MIR_NONE) {
+      note_use(arena, tracked, nv, last, u.by_val, b, tm->value);
+    }
+    for (uint32_t s = 0; s < mir_term_ntargets(tm); s++) {
+      const MirTarget *tg = mir_term_target_const(tm, s);
+      for (uint32_t a = 0; a < tg->nargs; a++) {
+        note_use(arena, tracked, nv, last, u.by_val, b, tg->args[a]);
       }
-      u.blocks = MS_ARENA_NEW_ARRAY(arena, MirBlock, (size_t)u.off[nv + 1] + 1);
     }
   }
   return u;
@@ -492,14 +453,14 @@ static bool in_region(const MirPreds *preds, const MirDomTree *dom, MirBlock tar
 
 static bool params_local(const Ut *t, const MirPreds *preds, const MirDomTree *dom, const UtUses *uses, MirBlock c) {
   const MirBlockData *cb = &t->f->blocks.ptr[c];
-  if (cb->params.len == 0 || uses->off == NULL) {
+  if (cb->params.len == 0 || uses->by_val == NULL) {
     return true;
   }
   const MirBlock yes = cb->term.a.block, no = cb->term.b.block;
   for (uint32_t i = 0; i < cb->params.len; i++) {
-    const MirValue q = cb->params.ptr[i].value;
-    for (uint32_t k = uses->off[q]; k < uses->off[q + 1]; k++) {
-      const MirBlock b = uses->blocks[k];
+    const OptIdList *list = &uses->by_val[cb->params.ptr[i].value];
+    for (uint32_t k = 0; k < list->n; k++) {
+      const MirBlock b = list->v[k];
       if (b != c && dom->idom[b] != MIR_NONE && !in_region(preds, dom, yes, b) && !in_region(preds, dom, no, b)) {
         return false;
       }
@@ -519,28 +480,27 @@ static UtSide side_of(Ut *t, const MirPreds *preds, const MirDomTree *dom, const
   MirFunc *f = t->f;
   const MirBlockData *cb = &f->blocks.ptr[c];
   UtSide side = {.target = target};
-  if (cb->params.len == 0 || uses->off == NULL || mir_preds_count(preds, target) != 1) {
+  if (cb->params.len == 0 || uses->by_val == NULL || mir_preds_count(preds, target) != 1) {
     return side;
   }
-  side.index = MS_ARENA_NEW_ARRAY(&t->m->arena, uint32_t, (size_t)cb->params.len + 1);
   for (uint32_t i = 0; i < cb->params.len; i++) {
     const MirValue q = cb->params.ptr[i].value;
-    bool used = false;
-    for (uint32_t k = uses->off[q]; k < uses->off[q + 1] && !used; k++) {
-      const MirBlock b = uses->blocks[k];
-      used = b != c && dom->idom[b] != MIR_NONE && in_region(preds, dom, target, b);
-    }
-    if (!used) {
-      continue;
-    }
-    const MirValue v = mir_new_value(f, mir_value_ty(f, q));
-    mir_block_param_list_push(&f->blocks.ptr[target].params, (MirBlockParam){.value = v, .mode = cb->params.ptr[i].mode});
-    side.index[side.n++] = i;
-    for (uint32_t k = uses->off[q]; k < uses->off[q + 1]; k++) {
-      const MirBlock b = uses->blocks[k];
-      if (b != c && dom->idom[b] != MIR_NONE && in_region(preds, dom, target, b)) {
-        opt_block_replace_val(&f->blocks.ptr[b], q, v);
+    const OptIdList *list = &uses->by_val[q];
+    MirValue v = MIR_NONE;
+    for (uint32_t k = 0; k < list->n; k++) {
+      const MirBlock b = list->v[k];
+      if (b == c || dom->idom[b] == MIR_NONE || !in_region(preds, dom, target, b)) {
+        continue;
       }
+      if (v == MIR_NONE) {
+        if (side.index == NULL) {
+          side.index = MS_ARENA_NEW_ARRAY(&t->m->arena, uint32_t, (size_t)cb->params.len + 1);
+        }
+        v = mir_new_value(f, mir_value_ty(f, q));
+        mir_block_param_list_push(&f->blocks.ptr[target].params, (MirBlockParam){.value = v, .mode = cb->params.ptr[i].mode});
+        side.index[side.n++] = i;
+      }
+      opt_block_replace_val(&f->blocks.ptr[b], q, v);
     }
   }
   return side;
@@ -603,36 +563,38 @@ static bool thread_into(Ut *t, const MirPreds *preds, const MirDomTree *dom, con
   return true;
 }
 
-static bool thread_func(Ut *t) {
+static bool thread_one(MirModule *view, MirFunc *f) {
+  MsName resume = MS_NAME_EMPTY;
+  if (!ms_names_find(&view->names, ms_span_of_text("msrt_unwinding_resume"), &resume)) {
+    return false;
+  }
+  Ut t = {.m = view, .f = f, .resume = resume};
   bool changed = false;
-  const uint32_t max_rounds = (uint32_t)t->f->blocks.len + 16u;
+  const uint32_t max_rounds = (uint32_t)f->blocks.len + 16u;
   for (uint32_t round = 0; round < max_rounds; round++) {
     MsArena arena = ms_arena_new();
-    const OptDom cfg = opt_dom_build(&arena, t->f);
-    MirBlock *const order = cfg.order;
-    const uint32_t reachable = cfg.reachable;
-    const MirPreds preds = cfg.preds;
-    const MirDomTree dom = mir_dom_tree(&arena, t->f, order, reachable, cfg.idom);
-    const UtUses uses = build_param_uses(&arena, t, order, reachable);
-    bool *touched = MS_ARENA_NEW_ARRAY(&arena, bool, t->f->blocks.len + 1);
+    const OptDom cfg = opt_dom_build(&arena, f);
+    const MirDomTree dom = mir_dom_tree(&arena, f, cfg.order, cfg.reachable, cfg.idom);
+    const UtUses uses = build_param_uses(&arena, &t, cfg.order, cfg.reachable);
+    bool *touched = MS_ARENA_NEW_ARRAY(&arena, bool, f->blocks.len + 1);
     bool did = false;
-    for (uint32_t i = 0; i < reachable; i++) {
-      const MirBlock c = order[i];
-      if (touched[c] || !candidate(t, c)) {
+    for (uint32_t i = 0; i < cfg.reachable; i++) {
+      const MirBlock c = cfg.order[i];
+      if (touched[c] || !candidate(&t, c)) {
         continue;
       }
-      const MirBlock yes = t->f->blocks.ptr[c].term.a.block, no = t->f->blocks.ptr[c].term.b.block;
+      const MirBlock yes = f->blocks.ptr[c].term.a.block, no = f->blocks.ptr[c].term.b.block;
       bool conflict = touched[yes] || touched[no];
-      for (uint32_t pi = 0; pi < mir_preds_count(&preds, c) && !conflict; pi++) {
-        conflict = touched[mir_pred(&preds, c, pi)];
+      for (uint32_t pi = 0; pi < mir_preds_count(&cfg.preds, c) && !conflict; pi++) {
+        conflict = touched[mir_pred(&cfg.preds, c, pi)];
       }
-      if (conflict || !thread_into(t, &preds, &dom, &uses, c)) {
+      if (conflict || !thread_into(&t, &cfg.preds, &dom, &uses, c)) {
         continue;
       }
       did = true;
       touched[c] = touched[yes] = touched[no] = true;
-      for (uint32_t pi = 0; pi < mir_preds_count(&preds, c); pi++) {
-        touched[mir_pred(&preds, c, pi)] = true;
+      for (uint32_t pi = 0; pi < mir_preds_count(&cfg.preds, c); pi++) {
+        touched[mir_pred(&cfg.preds, c, pi)] = true;
       }
     }
     ms_arena_free(&arena);
@@ -644,13 +606,8 @@ static bool thread_func(Ut *t) {
   return changed;
 }
 
-static bool thread_one(MirModule *view, MirFunc *f, void *context) {
-  Ut t = {.m = view, .f = f, .resume = *(const MsName *)context};
-  return thread_func(&t);
-}
-
 bool opt_unwind_thread(MirModule *m) {
   MsName resume = MS_NAME_EMPTY;
   return ms_names_find(&m->names, ms_span_of_text("msrt_unwinding_resume"), &resume) &&
-         opt_for_each_func(m, thread_one, &resume);
+         opt_for_each_func(m, thread_one);
 }

@@ -1,5 +1,6 @@
 /* compiler/own/moves.c: a moved value used again (see own_internal.h). */
 #include "base/alloc.h"
+#include "base/sort.h"
 #include "compiler/check/methods.h"
 #include "compiler/own/own_internal.h"
 
@@ -167,17 +168,17 @@ static void scan_capture_stmt(void *ctx, const MsStmt *stmt) {
   }
 }
 
+static int64_t cmp_u32(uint8_t *env, const uint8_t *a, const uint8_t *b) {
+  (void)env;
+  uint32_t x = 0, y = 0;
+  __builtin_memcpy(&x, a, sizeof x);
+  __builtin_memcpy(&y, b, sizeof y);
+  return x < y ? -1 : x > y;
+}
+
 static void check_lambda(const Moves *pass, const MsExpr *lambda) {
   MsBindIdList captures = ms_bind_captures(pass->facts, lambda);
-  for (size_t i = 0; i < captures.len; i++) {
-    for (size_t j = i + 1; j < captures.len; j++) {
-      if (captures.ptr[j] < captures.ptr[i]) {
-        const uint32_t swap = captures.ptr[i];
-        captures.ptr[i] = captures.ptr[j];
-        captures.ptr[j] = swap;
-      }
-    }
-  }
+  ms_sort((uint8_t *)(void *)captures.ptr, captures.len, sizeof *captures.ptr, cmp_u32, NULL);
   for (size_t i = 0; i < captures.len; i++) {
     CaptureUseScan scan = {.facts = pass->facts, .binding = captures.ptr[i]};
     ms_walk_expr(&(MsVisitor){.ctx = &scan, .expr = scan_capture_expr, .stmt = scan_capture_stmt}, lambda);
@@ -278,12 +279,6 @@ static void check_handed_on(Moves *pass, const MsExpr *value, bool any_data) {
 
 static bool owner_at_last_use(Moves *pass, const MsExpr *name, bool allow_var);
 
-static MsSpan place_text(const Moves *pass, const MsExpr *expr) {
-  const MsSpan source = pass->program->modules.ptr[pass->module].source;
-  const MsPos start = ms_expr_start(expr);
-  return (MsSpan){source.ptr + start.offset, expr->end.offset - start.offset};
-}
-
 static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   uint32_t binding = 0;
   MsExpr *left = NULL, *at = NULL;
@@ -312,7 +307,7 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   if (leaves || (resource && !element && !var_kept && !flag_has(pass, binding, BF_BORROWED))) {
     return;
   }
-  const MsSpan place_span = place_text(pass, value);
+  const MsSpan place_span = ms_own_place_text(pass->program->modules.ptr[pass->module].source, value);
   MsStrBuild text = ms_strbuild_new();
   if (looks) {
     ms_own_appendf(pass->program, &text,
@@ -335,14 +330,8 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
 
 static void check_new_owner(Moves *pass, const MsExpr *value);
 
-static bool is_optional_or(const Moves *pass, const MsExpr *value) {
-  return value->kind == MS_E_BINARY && value->op == MS_B_OR &&
-         ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.left->id), MS_BUILTIN_Nullable) &&
-         !ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, value->u.bin.right->id), MS_BUILTIN_Never);
-}
-
 static void check_branch_owner(Moves *pass, const MsExpr *value) {
-  if (is_optional_or(pass, value)) {
+  if (ms_own_is_optional_or(pass->program, pass->facts, value)) {
     check_new_owner(pass, value->u.bin.left);
     check_new_owner(pass, value->u.bin.right);
   } else if (value->kind == MS_E_MATCH) {
@@ -388,11 +377,12 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
         check_place_handed_on(pass, stmt->u.expr);
       }
       check_branch_owner(pass, stmt->u.expr);
-    } else if (is_optional_or(pass, stmt->u.expr)) {
+    } else if (ms_own_is_optional_or(pass->program, pass->facts, stmt->u.expr)) {
       check_new_owner(pass, stmt->u.expr->u.bin.left);
     }
   }
-  if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.value != NULL && is_optional_or(pass, stmt->u.bind.value)) {
+  if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.value != NULL &&
+      ms_own_is_optional_or(pass->program, pass->facts, stmt->u.bind.value)) {
     check_new_owner(pass, stmt->u.bind.value->u.bin.left);
   }
   const bool assign = stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && !stmt->u.assign.has_compound;
@@ -447,16 +437,9 @@ static bool call_borrows_place(Moves *pass, const MsExpr *value, bool consume_la
     if (!ms_own_call_borrows(pass->program, call, pos)) {
       continue;
     }
-    if (pos == 0 && consume_last) {
-      const MsExpr *callee = value->u.call.callee;
-      const MsTyTable *types = &pass->program->types;
-      const MsTy held = callee->kind == MS_E_MEMBER ? ms_facts_type(pass->facts, callee->u.member.left->id) : MS_TY_NONE;
-      const bool unwraps = held != MS_TY_NONE && ms_ty_arg_count(types, held) != 0 &&
-                           (ms_ty_is(types, held, MS_BUILTIN_Nullable) || ms_ty_is(types, held, MS_BUILTIN_Result)) &&
-                           ms_ty_args(types, held)[0] == ms_facts_type(pass->facts, value->id);
-      if (unwraps && mark_last_use(pass, callee->u.member.left)) {
-        return false;
-      }
+    if (pos == 0 && consume_last && ms_own_takes_payload(pass->program, pass->facts, value) &&
+        mark_last_use(pass, value->u.call.callee->u.member.left)) {
+      return false;
     }
     const MsExpr *borrowed = ms_own_call_arg_expr(value, &call->args[pos], NULL);
     if (borrowed != NULL &&
@@ -660,7 +643,7 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
     return;
   }
   if (value->kind == MS_E_MEMBER && flag_has(pass, binding, BF_VAR) && ms_check_holds_resource(pass->program, ty)) {
-    const MsSpan place = place_text(pass, value);
+    const MsSpan place = ms_own_place_text(pass->program->modules.ptr[pass->module].source, value);
     ms_own_reportf(pass->program, pass->module, value->pos,
                    "`var %N` cannot take the resource `%S`: it would leave `%N` with a hole; use it in place, or take it with `part := %S` and refill `%S = ...` in the next statement",
                    stmt->u.bind.pattern->u.name, place, root->u.sym, place, place);
@@ -670,7 +653,7 @@ static void note_var_borrow(Moves *pass, const MsStmt *stmt) {
   if (!part && !flag_has(pass, binding, BF_VARPARAM | BF_PLAINPARAM)) {
     return;
   }
-  const MsSpan place = place_text(pass, value);
+  const MsSpan place = ms_own_place_text(pass->program->modules.ptr[pass->module].source, value);
   MsStrBuild text = ms_strbuild_new();
   ms_own_appendf(pass->program, &text, "`var %N` cannot take `%S`%s, and a `var` is a value of its own; ",
                  stmt->u.bind.pattern->u.name, place, part ? ": it is borrowed" : ": the caller keeps it");
@@ -739,9 +722,7 @@ static void note_var(void *ctx, const MsStmt *stmt) {
                            (flag_has(pass, cb, BF_BORROWED | BF_PLAINPARAM | BF_VARPARAM) ||
                             (!pass->instance && ms_facts_use(pass->facts, c->id) != MS_USE_MOVE));
     if (stmt->u.branch.is_mutable && c->kind == MS_E_NAME && !pass->instance && !mark_last_use(pass, c)) {
-      ms_own_reportf(pass->program, pass->module, stmt->u.branch.binding->pos,
-                     "`if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `%E` is not one; read the payload by testing `if value != null { ... }`, then write the changed value back with `place[key] = value`, or use `var copy = x.clone()` only if you need an independent mutable copy",
-                     c);
+      ms_own_note_if_var(pass->program, pass->module, stmt->u.branch.binding->pos, c);
     } else if (stmt->u.branch.is_mutable && stmt->u.branch.binding->kind == MS_P_NAME &&
                ms_own_probe_parts(pass->program, pass->facts, stmt, &probe, &probe_key)) {
       flag_set(pass, stmt->u.branch.binding->id, BF_BORROWED);

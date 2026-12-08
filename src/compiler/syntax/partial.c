@@ -2,11 +2,11 @@
 #include "base/chars.h"
 #include "base/list.h"
 #include "base/sort.h"
-#include "compiler/syntax/parse.h"
+#include "compiler/syntax/parse_internal.h"
 
 MS_LIST_DEFINE(DiagList, diag_list, MsDiag)
-MS_LIST_DEFINE(LineList, line_list, MsSpan)
-MS_LIST_DEFINE(OffsetList, offset_list, size_t)
+MS_LIST_DEFINE(SpanLineList, span_line_list, MsSpan)
+MS_LIST_DEFINE(PosOffsetList, pos_offset_list, size_t)
 MS_LIST_DEFINE(ImportBuf, import_buf, MsImport)
 MS_LIST_DEFINE(DeclBuf, decl_buf, MsDecl *)
 MS_LIST_DEFINE(RangeBuf, range_buf, MsOffsetRange)
@@ -27,10 +27,10 @@ MS_LIST_DEFINE(ProbeList, probe_list, Probe)
 
 typedef struct Split {
   MsSpan source;
-  LineList lines;
+  SpanLineList lines;
   bool *roots;
   bool *continuations;
-  OffsetList starts;
+  PosOffsetList starts;
   ProbeList probes;
   size_t attempted_start;
   size_t continuation_end;
@@ -196,7 +196,7 @@ static bool single_root(const MsModule *module) {
 
 /* ---- statement recovery ---- */
 
-static void split_lines(const uint8_t *ro, uint8_t *rw, size_t len, LineList *lines, MsSpanMut *mut_lines,
+static void split_lines(const uint8_t *ro, uint8_t *rw, size_t len, SpanLineList *lines, MsSpanMut *mut_lines,
                         size_t *nmut) {
   const uint8_t *bytes = ro != NULL ? ro : rw;
   size_t start = 0;
@@ -204,7 +204,7 @@ static void split_lines(const uint8_t *ro, uint8_t *rw, size_t len, LineList *li
     if ((i == len && start < len) || (i < len && bytes[i] == '\n')) {
       size_t end = i < len ? i + 1 : len;
       if (lines != NULL) {
-        line_list_push(lines, ms_span_of(ro + start, end - start));
+        span_line_list_push(lines, ms_span_of(ro + start, end - start));
       } else {
         mut_lines[(*nmut)++] = ms_span_mut_of(rw + start, end - start);
       }
@@ -473,7 +473,7 @@ static void find_starts(Partial *partial, Split *split) {
         continue;
       }
     }
-    offset_list_push(&split->starts, offset);
+    pos_offset_list_push(&split->starts, offset);
     split->last_start_index = index;
     offset += line.len;
   }
@@ -610,7 +610,7 @@ bool ms_parse_partial(MsArena *arena, MsNames *names, MsSpan source, MsModule *m
     diag_list_push(&result.diags, first);
   } else {
     split.starts.ptr[0] = 0;
-    offset_list_push(&split.starts, source.len);
+    pos_offset_list_push(&split.starts, source.len);
     parse_chunks(&partial, &split, &result);
   }
   export_module(arena, &result, module);
@@ -621,8 +621,8 @@ bool ms_parse_partial(MsArena *arena, MsNames *names, MsSpan source, MsModule *m
   range_buf_free(&result.omitted);
   range_buf_free(&result.recovered);
   diag_list_free(&result.diags);
-  line_list_free(&split.lines);
-  offset_list_free(&split.starts);
+  span_line_list_free(&split.lines);
+  pos_offset_list_free(&split.starts);
   probe_list_free(&split.probes);
   return false;
 }

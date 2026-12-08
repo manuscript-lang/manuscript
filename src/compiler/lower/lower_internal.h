@@ -323,6 +323,7 @@ typedef struct LowerFn {
   uint32_t native_arg_moves;
   MirTy native_value_ty;
   uint32_t native_moves;
+  MsName native_view_of; /* the runtime function of the standard operation being called when its declaration returns a view, else 0 */
   uint32_t update_thunk;
   MirTy update_map;
   bool temps;
@@ -499,7 +500,6 @@ MirValue fn_empty_map(LowerFn *fn, MirTy ty);
 bool fn_signature_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out);
 MirRole fn_native_role(const MirModule *module, MsSpan name, MirTy first);
 struct MsNativeSig;
-MirTwin fn_native_twin(const struct MsNativeSig *sig);
 bool fn_native_takes_dying(const struct MsNativeSig *sig);
 uint32_t fn_runtime_extern(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
 bool fn_native_on(LowerFn *fn, const MsExpr *place, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret, MirValue *out);
@@ -526,6 +526,7 @@ bool fn_object_negate(LowerFn *fn, MirValue operand, MirValue *out);
 bool fn_object_binary(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirValue *out);
 void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs);
 bool fn_is_result_kind(uint8_t kind);
+MirValue fn_spill_operand(LowerFn *fn, MirValue value, bool moved);
 bool fn_signature_arguments(LowerFn *fn, const struct MsNativeSig *sig, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out, uint32_t *count);
 MirValue fn_scalar_result_slot(LowerFn *fn, const struct MsNativeSig *sig, MirTy ret);
 bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);

@@ -1,11 +1,9 @@
-/* Owns ms.lock, the package cache, tree hashing, package specs, and semantic version requirements. */
+/* compiler/project/lock.c: package specs, semver requirements, ms.lock, cache index, and workspaces. */
 #include "compiler/project/project_internal.h"
 
 #include "base/chars.h"
-#include "base/dir.h"
 #include "base/env.h"
 #include "base/file.h"
-#include "base/message.h"
 #include "base/path.h"
 #include "base/sha256.h"
 #include "base/sort.h"
@@ -27,47 +25,36 @@ bool ms_package_is_hex(MsSpan text, size_t len) {
   return true;
 }
 
-static bool has_byte(MsSpan text, const char *set) {
-  for (size_t i = 0; i < text.len; i++) {
-    for (const char *c = set; *c != 0; c++) {
-      if (text.ptr[i] == (uint8_t)*c) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 bool ms_package_check_spec(MsArena *arena, MsSpan spec, MsSpan *why) {
   MsSpan url = {0}, tag = {0};
-  const bool split = ms_project_split_byte(spec, '#', &url, &tag);
-  if (!split || url.len == 0 || tag.len == 0 || ms_project_has_control(spec, true)) {
-    *why = ms_message_format(arena,
-                             "invalid dependency %S; write \"<git url>#<tag or commit>\", for example "
-                             "\"https://github.com/acme/pg.git#v1.0.0\"",
-                             ms_project_quote(arena, spec));
-    return false;
+  if (!ms_project_split_byte(spec, '#', &url, &tag) || url.len == 0 || tag.len == 0 ||
+      ms_project_has_control(spec, true)) {
+    return ms_project_fail_spanf(arena, why,
+                                 "invalid dependency %S; write \"<git url>#<tag or commit>\", for example "
+                                 "\"https://github.com/acme/pg.git#v1.0.0\"",
+                                 ms_project_quote(arena, spec));
   }
   if (!ms_span_starts_with_text(url, "https://") && !ms_span_starts_with_text(url, "file://")) {
-    *why = ms_message_format(arena,
-                             "dependency URL %S must start with https:// (or file:// for a local repository); other "
-                             "git transports are not supported",
-                             ms_project_quote(arena, url));
-    return false;
+    return ms_project_fail_spanf(arena, why,
+                                 "dependency URL %S must start with https:// (or file:// for a local repository); other "
+                                 "git transports are not supported",
+                                 ms_project_quote(arena, url));
   }
   size_t unused = 0;
-  const bool dots = ms_span_find(tag, ms_span_of_text(".."), &unused);
-  if (tag.ptr[0] == '-' || dots || has_byte(tag, "~^:?*[\\") || tag.ptr[0] == '/' || tag.ptr[tag.len - 1] == '/') {
-    *why = ms_message_format(arena, "dependency tag %S is not a plain tag name or full commit",
-                             ms_project_quote(arena, tag));
-    return false;
+  bool bad = tag.ptr[0] == '-' || tag.ptr[0] == '/' || tag.ptr[tag.len - 1] == '/' ||
+             ms_span_find(tag, ms_span_of_text(".."), &unused);
+  for (size_t i = 0; !bad && i < tag.len; i++) {
+    for (const char *c = "~^:?*[\\"; *c != 0; c++) {
+      bad = bad || tag.ptr[i] == (uint8_t)*c;
+    }
   }
-  return true;
+  return !bad || ms_project_fail_spanf(arena, why, "dependency tag %S is not a plain tag name or full commit",
+                                       ms_project_quote(arena, tag));
 }
 
 /* ---- semver & requirements ---- */
 
-static bool number(MsSpan part, uint64_t *out) {
+static bool parse_uint(MsSpan part, uint64_t *out) {
   if (part.len == 0 || (part.len > 1 && part.ptr[0] == '0')) {
     return false;
   }
@@ -76,11 +63,11 @@ static bool number(MsSpan part, uint64_t *out) {
     if (!ms_ascii_is_digit(part.ptr[i])) {
       return false;
     }
-    const uint64_t digit = (uint64_t)(part.ptr[i] - '0');
-    if (value > (UINT64_MAX - digit) / 10) {
+    const uint64_t d = (uint64_t)(part.ptr[i] - '0');
+    if (value > (UINT64_MAX - d) / 10) {
       return false;
     }
-    value = value * 10 + digit;
+    value = value * 10 + d;
   }
   *out = value;
   return true;
@@ -95,83 +82,70 @@ static bool all_digits(MsSpan id) {
   return true;
 }
 
-static bool identifier(MsSpan id) {
-  if (id.len == 0) {
-    return false;
-  }
-  for (size_t i = 0; i < id.len; i++) {
-    if (!ms_ascii_is_alnum(id.ptr[i]) && id.ptr[i] != '-') {
-      return false;
-    }
-  }
-  return !(all_digits(id) && id.len > 1 && id.ptr[0] == '0');
-}
-
-static bool split_once(MsSpan text, uint8_t separator, MsSpan *before, MsSpan *after) {
+static bool parse_pre(MsArena *arena, MsSpan text, const MsSpan **ids, size_t *count) {
+  size_t n = 1;
   for (size_t i = 0; i < text.len; i++) {
-    if (text.ptr[i] == separator) {
-      *before = ms_span_of(text.ptr, i);
-      *after = ms_span_of(text.ptr + i + 1, text.len - i - 1);
-      return true;
-    }
+    n += text.ptr[i] == '.';
   }
-  return false;
-}
-
-static size_t split_all(MsArena *arena, MsSpan text, uint8_t separator, const MsSpan **out) {
-  size_t count = 1;
-  for (size_t i = 0; i < text.len; i++) {
-    count += text.ptr[i] == separator;
-  }
-  MsSpan *pieces = MS_ARENA_NEW_ARRAY(arena, MsSpan, count);
-  size_t start = 0;
-  size_t at = 0;
-  for (size_t i = 0; i <= text.len; i++) {
-    if (i == text.len || text.ptr[i] == separator) {
-      pieces[at++] = ms_span_of(text.ptr + start, i - start);
+  MsSpan *pieces = MS_ARENA_NEW_ARRAY(arena, MsSpan, n);
+  for (size_t i = 0, start = 0, at = 0; i <= text.len; i++) {
+    if (i == text.len || text.ptr[i] == '.') {
+      const MsSpan id = ms_span_of(text.ptr + start, i - start);
+      if (id.len == 0 || (all_digits(id) && id.len > 1 && id.ptr[0] == '0')) {
+        return false;
+      }
+      for (size_t j = 0; j < id.len; j++) {
+        if (!ms_ascii_is_alnum(id.ptr[j]) && id.ptr[j] != '-') {
+          return false;
+        }
+      }
+      pieces[at++] = id;
       start = i + 1;
     }
   }
-  *out = pieces;
-  return count;
-}
-
-static bool identifiers(MsArena *arena, MsSpan text, const MsSpan **ids, size_t *count) {
-  *count = split_all(arena, text, '.', ids);
-  for (size_t i = 0; i < *count; i++) {
-    if (!identifier((*ids)[i])) {
-      return false;
-    }
-  }
+  *ids = pieces;
+  *count = n;
   return true;
 }
 
+static bool parse_ver_nums(MsSpan numbers, uint64_t val[3], uint8_t *parts, uint8_t min_parts) {
+  uint8_t n = 0;
+  for (size_t start = 0, i = 0; i <= numbers.len; i++) {
+    if (i == numbers.len || numbers.ptr[i] == '.') {
+      if (n == 3 || !parse_uint(ms_span_of(numbers.ptr + start, i - start), &val[n])) {
+        return false;
+      }
+      n++;
+      start = i + 1;
+    }
+  }
+  *parts = n;
+  return n >= min_parts;
+}
+
 bool ms_version_parse(MsArena *arena, MsSpan text, MsVersion *out, MsSpan *why) {
-  const char *bad = "%S is not a version; write three numbers such as 1.2.3 (a suffix such as -rc.1 is allowed)";
+  static const char BAD[] = "%S is not a version; write three numbers such as 1.2.3 (a suffix such as -rc.1 is allowed)";
   MsSpan numbers = text, pre = {0};
-  const bool has_pre = split_once(text, '-', &numbers, &pre);
-  const MsSpan *parts = NULL;
-  const size_t count = split_all(arena, numbers, '.', &parts);
-  MsVersion version = {0};
-  if (count != 3 || !number(parts[0], &version.major) || !number(parts[1], &version.minor) ||
-      !number(parts[2], &version.patch)) {
-    *why = ms_message_format(arena, bad, ms_project_quote(arena, text));
-    return false;
+  const bool has_pre = ms_project_split_byte(text, '-', &numbers, &pre);
+  uint64_t val[3] = {0};
+  uint8_t parts = 0;
+  MsVersion v = {0};
+  if (!parse_ver_nums(numbers, val, &parts, 3) || (has_pre && !parse_pre(arena, pre, &v.pre, &v.npre))) {
+    return ms_project_fail_spanf(arena, why, BAD, ms_project_quote(arena, text));
   }
-  if (has_pre && !identifiers(arena, pre, &version.pre, &version.npre)) {
-    *why = ms_message_format(arena, bad, ms_project_quote(arena, text));
-    return false;
-  }
-  *out = version;
+  v.major = val[0];
+  v.minor = val[1];
+  v.patch = val[2];
+  *out = v;
   return true;
 }
 
 bool ms_version_of_tag(MsArena *arena, MsSpan tag, MsVersion *out) {
-  MsSpan why = {0};
+  MsSpan unused = {0};
   if (tag.len != 0 && tag.ptr[0] == 'v') {
     tag = ms_span_of(tag.ptr + 1, tag.len - 1);
   }
-  return ms_version_parse(arena, tag, out, &why);
+  return ms_version_parse(arena, tag, out, &unused);
 }
 
 MsBucket ms_version_bucket(const MsVersion *version) {
@@ -186,32 +160,17 @@ bool ms_bucket_equal(MsBucket a, MsBucket b) {
   return a.kind == b.kind && a.number == b.number;
 }
 
-static int compare_numbers(uint64_t a, uint64_t b) {
+static int cmp_u64(uint64_t a, uint64_t b) {
   return a < b ? -1 : a > b;
 }
 
-static int compare_pre(const MsSpan *a, size_t na, const MsSpan *b, size_t nb) {
-  for (size_t i = 0; i < na && i < nb; i++) {
-    uint64_t x = 0, y = 0;
-    const bool x_number = all_digits(a[i]) && number(a[i], &x);
-    const bool y_number = all_digits(b[i]) && number(b[i], &y);
-    const int order = (x_number && y_number) ? compare_numbers(x, y)
-                    : (x_number != y_number) ? (x_number ? -1 : 1)
-                                             : ms_span_compare(a[i], b[i]);
-    if (order != 0) {
-      return order;
-    }
-  }
-  return compare_numbers(na, nb);
-}
-
 int ms_version_compare(const MsVersion *a, const MsVersion *b) {
-  int order = compare_numbers(a->major, b->major);
+  int order = cmp_u64(a->major, b->major);
   if (order == 0) {
-    order = compare_numbers(a->minor, b->minor);
+    order = cmp_u64(a->minor, b->minor);
   }
   if (order == 0) {
-    order = compare_numbers(a->patch, b->patch);
+    order = cmp_u64(a->patch, b->patch);
   }
   if (order != 0) {
     return order;
@@ -219,151 +178,105 @@ int ms_version_compare(const MsVersion *a, const MsVersion *b) {
   if (a->npre == 0 || b->npre == 0) {
     return a->npre == b->npre ? 0 : (a->npre == 0 ? 1 : -1);
   }
-  return compare_pre(a->pre, a->npre, b->pre, b->npre);
+  for (size_t i = 0; i < a->npre && i < b->npre; i++) {
+    uint64_t x = 0, y = 0;
+    const bool xn = all_digits(a->pre[i]) && parse_uint(a->pre[i], &x);
+    const bool yn = all_digits(b->pre[i]) && parse_uint(b->pre[i], &y);
+    order = (xn && yn) ? cmp_u64(x, y) : (xn != yn) ? (xn ? -1 : 1) : ms_span_compare(a->pre[i], b->pre[i]);
+    if (order != 0) {
+      return order;
+    }
+  }
+  return cmp_u64(a->npre, b->npre);
 }
 
-static void append_pre(MsStrBuild *out, const MsSpan *pre, size_t npre) {
-  if (npre == 0) {
-    return;
+static void append_ver_parts(MsStrBuild *out, const MsVersion *v, uint8_t parts) {
+  ms_strbuild_printf(out, "%llu", (unsigned long long)v->major);
+  if (parts > 1) {
+    ms_strbuild_printf(out, ".%llu", (unsigned long long)v->minor);
   }
-  ms_strbuild_append_byte(out, '-');
-  for (size_t i = 0; i < npre; i++) {
-    if (i != 0) {
-      ms_strbuild_append_byte(out, '.');
+  if (parts > 2) {
+    ms_strbuild_printf(out, ".%llu", (unsigned long long)v->patch);
+  }
+  if (v->npre > 0) {
+    ms_strbuild_append_byte(out, '-');
+    for (size_t i = 0; i < v->npre; i++) {
+      if (i != 0) {
+        ms_strbuild_append_byte(out, '.');
+      }
+      ms_strbuild_append(out, v->pre[i]);
     }
-    ms_strbuild_append(out, pre[i]);
   }
 }
 
 void ms_version_append(MsStrBuild *out, const MsVersion *version) {
-  ms_strbuild_printf(out, "%llu.%llu.%llu", (unsigned long long)version->major,
-                     (unsigned long long)version->minor, (unsigned long long)version->patch);
-  append_pre(out, version->pre, version->npre);
-}
-
-static MsSpan requirement_error(MsArena *arena, MsSpan text, const char *why) {
-  return ms_message_format(arena, "%S is not a version requirement: %s", ms_project_quote(arena, text), why);
-}
-
-static bool requirement_numbers(MsArena *arena, MsSpan numbers, MsRequirement *out) {
-  const MsSpan *parts = NULL;
-  const size_t count = split_all(arena, numbers, '.', &parts);
-  uint64_t value[3] = {0, 0, 0};
-  if (count > 3) {
-    return false;
-  }
-  for (size_t i = 0; i < count; i++) {
-    if (!number(parts[i], &value[i])) {
-      return false;
-    }
-  }
-  out->major = value[0];
-  out->has_minor = count > 1;
-  out->minor = value[1];
-  out->has_patch = count > 2;
-  out->patch = value[2];
-  return true;
+  append_ver_parts(out, version, 3);
 }
 
 bool ms_requirement_parse(MsArena *arena, MsSpan text, MsRequirement *out, MsSpan *why) {
-  MsRequirement requirement = {.op = MS_REQ_CARET};
+  MsRequirement req = {.op = MS_REQ_CARET};
   MsSpan rest = text;
   if (text.len != 0 && (text.ptr[0] == '^' || text.ptr[0] == '~' || text.ptr[0] == '=')) {
-    requirement.op = text.ptr[0] == '^' ? MS_REQ_CARET : text.ptr[0] == '~' ? MS_REQ_TILDE : MS_REQ_EXACT;
+    req.op = text.ptr[0] == '^' ? MS_REQ_CARET : text.ptr[0] == '~' ? MS_REQ_TILDE : MS_REQ_EXACT;
     rest = ms_span_of(text.ptr + 1, text.len - 1);
   }
   MsSpan numbers = rest, pre = {0};
-  if (split_once(rest, '-', &numbers, &pre) && !identifiers(arena, pre, &requirement.pre, &requirement.npre)) {
-    *why = requirement_error(arena, text, "the suffix after - is not a pre-release name");
-    return false;
+  const char *err = NULL;
+  uint64_t val[3] = {0};
+  if (ms_project_split_byte(rest, '-', &numbers, &pre) && !parse_pre(arena, pre, &req.ver.pre, &req.ver.npre)) {
+    err = "the suffix after - is not a pre-release name";
+  } else if (!parse_ver_nums(numbers, val, &req.parts, 1)) {
+    err = "write one to three numbers such as 1, 1.2 or 1.2.3, with an optional ^, ~ or =";
+  } else if (req.ver.npre != 0 && req.parts < 3) {
+    err = "a pre-release needs all three numbers";
+  } else if (val[0] == 0 && req.parts < 2) {
+    err = "0 alone covers incompatible releases; write 0.4 or 0.4.1";
+  } else if (val[0] == 0 && req.parts >= 2 && val[1] == 0 && req.parts < 3) {
+    err = "0.0 alone covers incompatible releases; write 0.0.3";
   }
-  if (!requirement_numbers(arena, numbers, &requirement)) {
-    *why = requirement_error(arena, text,
-                             "write one to three numbers such as 1, 1.2 or 1.2.3, with an optional ^, ~ or =");
-    return false;
+  if (err != NULL) {
+    return ms_project_fail_spanf(arena, why, "%S is not a version requirement: %s", ms_project_quote(arena, text), err);
   }
-  if (requirement.npre != 0 && !requirement.has_patch) {
-    *why = requirement_error(arena, text, "a pre-release needs all three numbers");
-    return false;
-  }
-  if (requirement.major == 0 && !requirement.has_minor) {
-    *why = requirement_error(arena, text, "0 alone covers incompatible releases; write 0.4 or 0.4.1");
-    return false;
-  }
-  if (requirement.major == 0 && requirement.has_minor && requirement.minor == 0 && !requirement.has_patch) {
-    *why = requirement_error(arena, text, "0.0 alone covers incompatible releases; write 0.0.3");
-    return false;
-  }
-  *out = requirement;
+  req.ver.major = val[0];
+  req.ver.minor = val[1];
+  req.ver.patch = val[2];
+  *out = req;
   return true;
 }
 
-MsBucket ms_requirement_bucket(const MsRequirement *requirement) {
-  if (requirement->major > 0) {
-    return (MsBucket){MS_BUCKET_MAJOR, requirement->major};
-  }
-  return (requirement->has_minor && requirement->minor > 0)
-             ? (MsBucket){MS_BUCKET_MINOR, requirement->minor}
-             : (MsBucket){MS_BUCKET_PATCH, requirement->has_patch ? requirement->patch : 0};
-}
-
-static bool exact_matches(const MsRequirement *requirement, const MsVersion *version, int order_to_floor) {
-  if (requirement->has_minor && requirement->has_patch) {
-    return order_to_floor == 0;
-  }
-  return !requirement->has_minor || version->minor == requirement->minor;
-}
-
 bool ms_requirement_matches(const MsRequirement *requirement, const MsVersion *version) {
-  if ((version->npre != 0 && requirement->npre == 0) ||
-      !ms_bucket_equal(ms_version_bucket(version), ms_requirement_bucket(requirement))) {
+  if ((version->npre != 0 && requirement->ver.npre == 0) ||
+      !ms_bucket_equal(ms_version_bucket(version), ms_version_bucket(&requirement->ver))) {
     return false;
   }
-  const MsVersion floor = {.major = requirement->major,
-                           .minor = requirement->has_minor ? requirement->minor : 0,
-                           .patch = requirement->has_patch ? requirement->patch : 0,
-                           .pre = requirement->pre,
-                           .npre = requirement->npre};
-  const int order = ms_version_compare(version, &floor);
+  const int order = ms_version_compare(version, &requirement->ver);
   if (order < 0) {
     return false;
   }
   if (requirement->op == MS_REQ_EXACT) {
-    return exact_matches(requirement, version, order);
+    return requirement->parts == 3 ? order == 0 : requirement->parts < 2 || version->minor == requirement->ver.minor;
   }
   if (requirement->op == MS_REQ_TILDE) {
-    return !requirement->has_minor || version->minor == requirement->minor;
+    return requirement->parts < 2 || version->minor == requirement->ver.minor;
   }
-  return requirement->major != 0 || !(requirement->has_minor && requirement->minor == 0) || order == 0;
+  return requirement->ver.major != 0 || !(requirement->parts >= 2 && requirement->ver.minor == 0) || order == 0;
 }
 
 void ms_requirement_append(MsStrBuild *out, const MsRequirement *requirement) {
-  const char *op = requirement->op == MS_REQ_CARET ? "^" : requirement->op == MS_REQ_TILDE ? "~" : "=";
-  ms_strbuild_append_text(out, op);
-  ms_strbuild_printf(out, "%llu", (unsigned long long)requirement->major);
-  if (requirement->has_minor) {
-    ms_strbuild_printf(out, ".%llu", (unsigned long long)requirement->minor);
-  }
-  if (requirement->has_patch) {
-    ms_strbuild_printf(out, ".%llu", (unsigned long long)requirement->patch);
-  }
-  append_pre(out, requirement->pre, requirement->npre);
+  ms_strbuild_append_text(out, requirement->op == MS_REQ_CARET ? "^" : requirement->op == MS_REQ_TILDE ? "~" : "=");
+  append_ver_parts(out, &requirement->ver, requirement->parts);
 }
 
 /* ---- lock file & package cache ---- */
-
-static bool find_text(MsSpan text, const char *needle, size_t *at) {
-  return ms_span_find(text, ms_span_of_text(needle), at);
-}
 
 MsSpan ms_lock_repo_key(MsArena *arena, MsSpan url) {
   size_t at = 0;
   bool local = false;
   MsSpan rest = url;
-  if (find_text(url, "://", &at)) {
+  if (ms_span_find(url, ms_span_of_text("://"), &at)) {
     local = ms_span_is_text(ms_span_of(url.ptr, at), "file");
     rest = ms_span_of(url.ptr + at + 3, url.len - at - 3);
-  } else if (find_text(url, "git@", &at) && at == 0 && find_text(url, ":", &at)) {
+  } else if (ms_span_starts_with_text(url, "git@") && ms_span_find(url, ms_span_of_text(":"), &at)) {
     rest = ms_span_of(url.ptr + at + 1, url.len - at - 1);
   }
   while (rest.len > 0 && rest.ptr[rest.len - 1] == '/') {
@@ -394,17 +307,12 @@ MsSpan ms_lock_copy_id(MsArena *arena, MsSpan url, MsSpan reference) {
 }
 
 bool ms_lock_id_of_spec(MsArena *arena, MsSpan spec, MsSpan *id) {
-  MsSpan url = {0}, reference = {0};
-  if (!ms_project_split_byte(spec, '#', &url, &reference)) {
+  MsSpan url = {0}, ref = {0};
+  if (!ms_project_split_byte(spec, '#', &url, &ref)) {
     return false;
   }
-  *id = ms_lock_copy_id(arena, url, reference);
+  *id = ms_lock_copy_id(arena, url, ref);
   return true;
-}
-
-bool ms_lock_entry_version(MsArena *arena, const MsLockEntry *entry, MsVersion *out) {
-  MsSpan url = {0}, reference = {0};
-  return ms_project_split_byte(entry->spec, '#', &url, &reference) && ms_version_of_tag(arena, reference, out);
 }
 
 bool ms_lock_entry_in_bucket(MsArena *arena, const MsLockEntry *e, MsSpan prefix, MsBucket bucket, bool by_spec,
@@ -428,17 +336,6 @@ bool ms_lock_entry_in_bucket(MsArena *arena, const MsLockEntry *e, MsSpan prefix
   return true;
 }
 
-static MsSpan trimmed(MsSpan text) {
-  while (text.len > 0 && (text.ptr[0] == ' ' || text.ptr[0] == '\t' || text.ptr[0] == '\r')) {
-    text = ms_span_of(text.ptr + 1, text.len - 1);
-  }
-  while (text.len > 0 &&
-         (text.ptr[text.len - 1] == ' ' || text.ptr[text.len - 1] == '\t' || text.ptr[text.len - 1] == '\r')) {
-    text.len--;
-  }
-  return text;
-}
-
 static bool next_word(MsSpan *rest, MsSpan *word) {
   size_t start = 0;
   while (start < rest->len && rest->ptr[start] <= ' ') {
@@ -456,83 +353,53 @@ static bool next_word(MsSpan *rest, MsSpan *word) {
   return true;
 }
 
-typedef struct LockLine {
-  MsSpan key, spec, revision, hash;
-} LockLine;
-
-static bool split_line(MsSpan line, LockLine *out) {
-  MsSpan left = {0}, right = {0};
-  if (!ms_project_split_byte(line, '=', &left, &right)) {
-    return false;
-  }
-  out->key = ms_project_unquote(trimmed(left));
-  MsSpan value = ms_project_unquote(trimmed(right));
-  MsSpan extra = {0};
-  return out->key.len != 0 && !ms_project_has_control(out->key, true) && next_word(&value, &out->spec) &&
-         next_word(&value, &out->revision) && next_word(&value, &out->hash) && !next_word(&value, &extra);
-}
-
-static bool parse_line(MsArena *arena, size_t number, MsSpan raw, MsLockEntry *out, MsSpan *error) {
-  LockLine line = {0};
-  if (!split_line(raw, &line) || !ms_span_starts_with_text(line.hash, "sha256:")) {
-    *error = ms_message_format(arena,
-                               "ms.lock line %z is not `\"@name\" = \"url#tag revision sha256:hash\"`; delete "
-                               "ms.lock and run ms install to pin again",
-                               number);
-    return false;
-  }
-  const MsSpan hash = ms_span_of(line.hash.ptr + 7, line.hash.len - 7);
-  if (!ms_package_is_hex(line.revision, 40) || !ms_package_is_hex(hash, 64)) {
-    *error = ms_message_format(arena,
-                               "ms.lock line %z must hold a 40-digit commit and a 64-digit sha256, both lowercase "
-                               "hexadecimal; delete ms.lock and run ms install to pin again",
-                               number);
-    return false;
-  }
-  MsSpan why = {0}, id = {0};
-  if (!ms_package_check_spec(arena, line.spec, &why)) {
-    *error = ms_message_format(arena, "ms.lock line %z: %S", number, why);
-    return false;
-  }
-  if (!ms_lock_id_of_spec(arena, line.spec, &id) || !ms_span_equal(id, line.key)) {
-    *error = ms_message_format(arena,
-                               "ms.lock line %z is keyed %S, but its source is %S; delete ms.lock and run ms "
-                               "install to pin again",
-                               number, line.key, line.spec);
-    return false;
-  }
-  *out = (MsLockEntry){.id = ms_arena_copy(arena, line.key), .spec = ms_arena_copy(arena, line.spec),
-                       .revision = ms_arena_copy(arena, line.revision), .sha256 = ms_arena_copy(arena, hash)};
-  return true;
-}
-
 static bool read_lines(MsArena *arena, MsSpan text, MsLockList *out, MsSpan *error) {
-  size_t number = 0, start = 0;
-  while (start <= text.len) {
+  for (size_t number = 0, start = 0; start <= text.len;) {
     size_t end = start;
     while (end < text.len && text.ptr[end] != '\n') {
       end++;
     }
     number++;
-    const MsSpan line = trimmed(ms_span_of(text.ptr + start, end - start));
+    const MsSpan line = ms_span_trim(ms_span_of(text.ptr + start, end - start));
     start = end + 1;
     if (line.len == 0 || line.ptr[0] == '#') {
       continue;
     }
-    MsLockEntry entry = {0};
-    if (!parse_line(arena, number, line, &entry, error)) {
-      return false;
+    MsSpan left = {0}, right = {0}, spec = {0}, rev = {0}, hash = {0}, extra = {0};
+    const MsSpan key = ms_project_split_byte(line, '=', &left, &right) ? ms_project_unquote(ms_span_trim(left)) : (MsSpan){0};
+    MsSpan value = ms_project_unquote(ms_span_trim(right));
+    if (key.len == 0 || ms_project_has_control(key, true) || !next_word(&value, &spec) || !next_word(&value, &rev) ||
+        !next_word(&value, &hash) || next_word(&value, &extra) || !ms_span_starts_with_text(hash, "sha256:")) {
+      return ms_project_fail_spanf(arena, error,
+                                   "ms.lock line %z is not `\"@name\" = \"url#tag revision sha256:hash\"`; delete "
+                                   "ms.lock and run ms install to pin again",
+                                   number);
     }
-    for (size_t i = 0; i < out->len; i++) {
-      if (ms_span_equal(out->ptr[i].id, entry.id)) {
-        *error = ms_message_format(arena,
+    hash = ms_span_of(hash.ptr + 7, hash.len - 7);
+    if (!ms_package_is_hex(rev, 40) || !ms_package_is_hex(hash, 64)) {
+      return ms_project_fail_spanf(arena, error,
+                                   "ms.lock line %z must hold a 40-digit commit and a 64-digit sha256, both lowercase "
+                                   "hexadecimal; delete ms.lock and run ms install to pin again",
+                                   number);
+    }
+    MsSpan why = {0}, id = {0};
+    if (!ms_package_check_spec(arena, spec, &why)) {
+      return ms_project_fail_spanf(arena, error, "ms.lock line %z: %S", number, why);
+    }
+    if (!ms_lock_id_of_spec(arena, spec, &id) || !ms_span_equal(id, key)) {
+      return ms_project_fail_spanf(arena, error,
+                                   "ms.lock line %z is keyed %S, but its source is %S; delete ms.lock and run ms "
+                                   "install to pin again",
+                                   number, key, spec);
+    }
+    if (ms_project_find_key(out->ptr, out->len, sizeof(MsLockEntry), id) != NULL) {
+      return ms_project_fail_spanf(arena, error,
                                    "ms.lock line %z repeats %S; a merge may have kept both sides, so delete ms.lock "
                                    "and run ms install to pin again",
-                                   number, entry.id);
-        return false;
-      }
+                                   number, id);
     }
-    ms_lock_list_push(out, entry);
+    ms_lock_list_push(out, (MsLockEntry){.id = ms_arena_copy(arena, key), .spec = ms_arena_copy(arena, spec),
+                                         .revision = ms_arena_copy(arena, rev), .sha256 = ms_arena_copy(arena, hash)});
   }
   return true;
 }
@@ -545,8 +412,7 @@ bool ms_lock_read(MsArena *arena, MsSpan root, MsLockList *out, MsSpan *error) {
   }
   MsBytes bytes = {0};
   if (!ms_file_read(name, &bytes)) {
-    *error = ms_message_format(arena, "open %S: cannot read it", name);
-    return false;
+    return ms_project_fail_spanf(arena, error, "open %S: cannot read it", name);
   }
   const bool ok = read_lines(arena, ms_project_strip_bom(ms_bytes_span(&bytes), NULL), out, error);
   ms_bytes_free(&bytes);
@@ -561,15 +427,10 @@ MsSpan ms_lock_text(MsArena *arena, const MsLockEntry *entries, size_t count) {
   ms_strbuild_append_text(&text, "# Written by `ms install`. Commit it: it pins each package to a commit and a "
                                  "content hash.\n");
   for (size_t i = 0; i < count; i++) {
-    ms_strbuild_append_text(&text, "\"");
-    ms_strbuild_append(&text, entries[i].id);
-    ms_strbuild_append_text(&text, "\" = \"");
-    ms_strbuild_append(&text, entries[i].spec);
-    ms_strbuild_append_byte(&text, ' ');
-    ms_strbuild_append(&text, entries[i].revision);
-    ms_strbuild_append_text(&text, " sha256:");
-    ms_strbuild_append(&text, entries[i].sha256);
-    ms_strbuild_append_text(&text, "\"\n");
+    ms_strbuild_printf(&text, "\"%.*s\" = \"%.*s %.*s sha256:%.*s\"\n", (int)entries[i].id.len,
+                       (const char *)entries[i].id.ptr, (int)entries[i].spec.len, (const char *)entries[i].spec.ptr,
+                       (int)entries[i].revision.len, (const char *)entries[i].revision.ptr,
+                       (int)entries[i].sha256.len, (const char *)entries[i].sha256.ptr);
   }
   return ms_message_take_builder(arena, &text);
 }
@@ -589,21 +450,19 @@ MsSpan ms_lock_cache_dir(MsArena *arena) {
 #ifdef _WIN32
   found = env_text("LOCALAPPDATA", &base);
 #endif
-  if (!found && env_text("XDG_CACHE_HOME", &base)) {
-    found = true;
-  }
-  if (!found && env_text("HOME", &base)) {
+  if (!found && !env_text("XDG_CACHE_HOME", &base) && env_text("HOME", &base)) {
     const MsSpan dot_cache = ms_project_join(arena, ms_string_span(&base), ms_span_of_text(".cache"));
     ms_string_release(&base);
     base = ms_string_from_span(dot_cache);
+    found = true;
+  } else if (found || ms_string_length(&base) > 0) {
     found = true;
   }
   if (!found) {
     base = ms_temp_dir();
   }
-  const MsSpan result =
-      ms_project_join(arena, ms_project_join(arena, ms_string_span(&base), ms_span_of_text("ms")),
-                      ms_span_of_text("packages"));
+  const MsSpan result = ms_project_join(arena, ms_project_join(arena, ms_string_span(&base), ms_span_of_text("ms")),
+                                        ms_span_of_text("packages"));
   ms_string_release(&base);
   return result;
 }
@@ -612,80 +471,62 @@ MsSpan ms_lock_index_path(MsArena *arena, MsSpan cache, MsSpan hash) {
   return ms_message_format(arena, "%S.index", ms_project_join(arena, cache, hash));
 }
 
-typedef struct Collect {
-  MsArena *arena;
-  MsList files;
-  MsSpan *error;
-} Collect;
-
-static bool collect_dir(Collect *c, MsSpan directory, MsSpan prefix);
-
-static bool collect_entry(Collect *c, MsSpan directory, MsSpan prefix, const MsDirEntry *entry) {
-  const MsSpan name = ms_string_span(&entry->name);
-  if (prefix.len == 0 && ms_span_is_text(name, ".git")) {
-    return true;
-  }
-  const MsSpan relative = ms_message_format(c->arena, "%S%S", prefix, name);
-  if (entry->kind == MS_PATH_SYMLINK) {
-    *c->error = ms_message_format(c->arena,
-                                  "package contains the symbolic link %S; a package holds regular files only",
-                                  relative);
-    return false;
-  }
-  if (entry->kind == MS_PATH_DIRECTORY) {
-    return collect_dir(c, ms_project_join(c->arena, directory, name), ms_message_format(c->arena, "%S/", relative));
-  }
-  ms_list_push(&c->files, sizeof(MsSpan), &relative);
-  return true;
-}
-
-static bool collect_dir(Collect *c, MsSpan directory, MsSpan prefix) {
+static bool collect_dir(MsArena *arena, MsSpanList *files, MsSpan directory, MsSpan prefix, MsSpan *error) {
   MsDirEntryList entries = {0};
   if (!ms_project_dir_list(directory, &entries, NULL, NULL)) {
-    *c->error = ms_message_format(c->arena, "read directory %S: cannot list it", directory);
-    return false;
+    return ms_project_fail_spanf(arena, error, "read directory %S: cannot list it", directory);
   }
   bool ok = true;
   for (size_t i = 0; ok && i < entries.len; i++) {
-    ok = collect_entry(c, directory, prefix, &entries.ptr[i]);
+    const MsSpan name = ms_string_span(&entries.ptr[i].name);
+    if (prefix.len == 0 && ms_span_is_text(name, ".git")) {
+      continue;
+    }
+    const MsSpan relative = ms_message_format(arena, "%S%S", prefix, name);
+    if (entries.ptr[i].kind == MS_PATH_SYMLINK) {
+      ok = ms_project_fail_spanf(arena, error,
+                                 "package contains the symbolic link %S; a package holds regular files only", relative);
+    } else if (entries.ptr[i].kind == MS_PATH_DIRECTORY) {
+      ok = collect_dir(arena, files, ms_project_join(arena, directory, name),
+                       ms_message_format(arena, "%S/", relative), error);
+    } else {
+      ms_span_list_push(files, relative);
+    }
   }
   ms_dir_entries_free(&entries);
   return ok;
 }
 
 bool ms_lock_index_tree(MsArena *arena, MsSpan directory, MsSpan *index, MsSpan *error) {
-  Collect c = {.arena = arena, .error = error};
-  if (!collect_dir(&c, directory, (MsSpan){0})) {
-    ms_list_free(&c.files);
+  MsSpanList files = {0};
+  if (!collect_dir(arena, &files, directory, (MsSpan){0}, error)) {
+    ms_span_list_free(&files);
     return false;
   }
-  MsSpan *files = (MsSpan *)(void *)c.files.ptr;
-  ms_sort((uint8_t *)files, c.files.len, sizeof(MsSpan), ms_sort_compare_spans, NULL);
+  ms_sort((uint8_t *)files.ptr, files.len, sizeof(MsSpan), ms_sort_compare_spans, NULL);
   MsStrBuild text = ms_strbuild_new();
   size_t total = 0;
   bool ok = true;
-  for (size_t i = 0; ok && i < c.files.len; i++) {
+  for (size_t i = 0; ok && i < files.len; i++) {
     MsBytes bytes = {0};
-    if (!ms_file_read(ms_project_join(arena, directory, files[i]), &bytes)) {
-      *error = ms_message_format(arena, "read %S: cannot read it", files[i]);
-      ok = false;
+    if (!ms_file_read(ms_project_join(arena, directory, files.ptr[i]), &bytes)) {
+      ok = ms_project_fail_spanf(arena, error, "read %S: cannot read it", files.ptr[i]);
     } else {
       total += bytes.len;
       uint8_t digest[MS_SHA256_HEX_LEN];
       ms_sha256_hex(ms_bytes_span(&bytes), digest);
-      ms_strbuild_append(&text, files[i]);
+      ms_strbuild_append(&text, files.ptr[i]);
       ms_strbuild_append_byte(&text, 0);
       ms_strbuild_append(&text, ms_span_of(digest, sizeof(digest)));
       ms_strbuild_append_byte(&text, '\n');
       ms_bytes_free(&bytes);
       if (total > kMaxPackageBytes) {
-        *error = ms_message_format(arena, "package is larger than %u MiB; a package holds source only",
+        ok = ms_project_fail_spanf(arena, error, "package is larger than %u MiB; a package holds source only",
                                    (unsigned)(kMaxPackageBytes >> 20));
-        ok = false;
       }
     }
   }
-  ms_list_free(&c.files);
+  ms_span_list_free(&files);
   if (ok) {
     *index = ms_message_from_builder(arena, &text);
   }
@@ -698,3 +539,187 @@ MsSpan ms_lock_hash_index(MsArena *arena, MsSpan index) {
   ms_sha256_hex(index, digest);
   return ms_arena_copy(arena, ms_span_of(digest, sizeof(digest)));
 }
+
+/* ---- workspaces ---- */
+
+const MsWorkspaceMember *ms_workspace_member_by_dir(const WorkspaceMemberList *members, MsSpan dir) {
+  for (size_t i = 0; i < members->len; i++) {
+    if (ms_span_equal(members->ptr[i].root, dir)) {
+      return &members->ptr[i];
+    }
+  }
+  return NULL;
+}
+
+static bool expand_member(MsArena *arena, MsSpan root, MsSpan pattern, MsSpanList *dirs, MsProjectError *error) {
+  const bool wildcard = ms_span_ends_with_text(pattern, "/*");
+  const MsSpan base = wildcard ? ms_span_of(pattern.ptr, pattern.len - 2) : pattern;
+  bool star = false;
+  for (size_t i = 0; i < base.len; i++) {
+    star = star || base.ptr[i] == '*';
+  }
+  const char *err = NULL;
+  MsSpan parent = {0};
+  if (base.len == 0 || ms_path_is_absolute(base) || ms_path_escapes(base) || star) {
+    err = "is not a relative directory inside the workspace";
+  } else if (!ms_project_real_path(arena, ms_project_join(arena, root, base), &parent, NULL)) {
+    err = "does not exist";
+  } else if (!ms_project_path_within(root, parent)) {
+    err = "leaves the workspace root";
+  }
+  if (err != NULL) {
+    return ms_project_failf(arena, error,
+                            "workspace member %S %s; write a directory below the workspace root "
+                            "such as \"app\" or \"libs/*\"",
+                            ms_project_quote(arena, pattern), err);
+  }
+  if (!wildcard) {
+    ms_span_list_push(dirs, parent);
+    return true;
+  }
+  MsDirEntryList entries = {0};
+  if (!ms_project_dir_list(parent, &entries, error, "read directory")) {
+    return false;
+  }
+  MsSpanList children = {0};
+  bool ok = true;
+  for (size_t i = 0; ok && i < entries.len; i++) {
+    const MsSpan name = ms_string_span(&entries.ptr[i].name);
+    const MsSpan path = ms_project_join(arena, parent, name);
+    MsSpan real = {0};
+    if (name.len == 0 || name.ptr[0] == '.' ||
+        !ms_file_is_regular(ms_project_join(arena, path, ms_span_of_text("ms.toml")))) {
+      continue;
+    }
+    ok = ms_project_real_path(arena, path, &real, error);
+    if (ok && ms_project_path_within(root, real)) {
+      ms_span_list_push(&children, real);
+    }
+  }
+  ms_dir_entries_free(&entries);
+  if (ok) {
+    ms_sort((uint8_t *)children.ptr, children.len, sizeof(MsSpan), ms_sort_compare_spans, NULL);
+    for (size_t i = 0; i < children.len; i++) {
+      ms_span_list_push(dirs, children.ptr[i]);
+    }
+  }
+  ms_span_list_free(&children);
+  return ok;
+}
+
+static bool read_member(MsArena *arena, MsSpan root, MsSpan dir, const WorkspaceMemberList *seen, MsManifest *project,
+                        MsProjectError *error) {
+  MsProjectError cause = {0};
+  const MsSpan shown = ms_project_relative_or(arena, root, dir, false, false);
+  if (!ms_manifest_read(arena, ms_project_join(arena, dir, ms_span_of_text("ms.toml")), project, &cause)) {
+    return ms_project_failf(arena, error, "workspace member %S: %S", shown, ms_project_error_text(arena, &cause));
+  }
+  if (!ms_span_equal(dir, root) && ms_file_is_regular(ms_project_join(arena, dir, ms_span_of_text("ms.lock")))) {
+    return ms_project_failf(arena, error,
+                            "workspace member %S has its own ms.lock, which is never read; the "
+                            "workspace keeps one ms.lock at %S, so delete the member's",
+                            shown, root);
+  }
+  if (project->name.len == 0) {
+    return ms_project_failf(arena, error,
+                            "workspace member %S has no [project]; a member is a project with a name and source", shown);
+  }
+  const MsWorkspaceMember *dup = ms_project_find_key(seen->ptr, seen->len, sizeof(MsWorkspaceMember), project->name);
+  if (dup != NULL) {
+    return ms_project_failf(arena, error,
+                            "workspace members %S and %S are both named %S; rename one in [project]",
+                            ms_project_relative_or(arena, root, dup->root, false, false), shown,
+                            ms_project_quote(arena, project->name));
+  }
+  return true;
+}
+
+static bool ms_workspace_read(MsArena *arena, const MsManifest *root_project, MsWorkspace *out, MsProjectError *error) {
+  _Static_assert(offsetof(MsWorkspaceMember, name) == 0, "MsWorkspaceMember.name must be at offset 0");
+  *out = (MsWorkspace){.root = root_project->root};
+  MsSpanList dirs = {0};
+  if (root_project->name.len != 0) {
+    ms_span_list_push(&dirs, root_project->root);
+  }
+  for (size_t i = 0; i < root_project->members.len; i++) {
+    if (!expand_member(arena, root_project->root, root_project->members.ptr[i], &dirs, error)) {
+      ms_span_list_free(&dirs);
+      return false;
+    }
+  }
+  if (dirs.len == 0) {
+    ms_span_list_free(&dirs);
+    return ms_project_error_message(error, ms_span_of_text("workspace lists no members; name each member directory under "
+                                                           "[workspace], such as members = [\"app\", \"libs/*\"]"));
+  }
+  bool ok = true;
+  for (size_t i = 0; i < dirs.len && ok; i++) {
+    if (ms_workspace_member_by_dir(&out->members, dirs.ptr[i]) != NULL) {
+      continue;
+    }
+    MsManifest project = {0};
+    ok = read_member(arena, root_project->root, dirs.ptr[i], &out->members, &project, error);
+    if (ok) {
+      workspace_member_list_push(&out->members, (MsWorkspaceMember){.name = project.name, .root = dirs.ptr[i]});
+    }
+    ms_manifest_free(&project);
+  }
+  ms_span_list_free(&dirs);
+  return ok;
+}
+
+MsSpan ms_workspace_manifest(MsArena *arena, const MsWorkspaceMember *member) {
+  return ms_project_join(arena, member->root, ms_span_of_text("ms.toml"));
+}
+
+void ms_workspace_free(MsWorkspace *workspace) {
+  workspace_member_list_free(&workspace->members);
+}
+
+bool ms_workspace_find(MsArena *arena, MsSpan manifest, MsWorkspace *out, bool *found, MsProjectError *error) {
+  *found = false;
+  MsSpan here = {0};
+  if (!ms_project_real_path(arena, ms_path_parent(manifest), &here, error)) {
+    return false;
+  }
+  for (MsSpan dir = here;;) {
+    MsManifest root = {0};
+    MsProjectError unused = {0};
+    if (ms_file_is_regular(ms_project_join(arena, dir, ms_span_of_text("ms.toml"))) &&
+        ms_manifest_read(arena, ms_project_join(arena, dir, ms_span_of_text("ms.toml")), &root, &unused) &&
+        root.is_workspace) {
+      MsWorkspace workspace = {0};
+      const bool ok = ms_workspace_read(arena, &root, &workspace, error);
+      const bool mine = ok && (ms_span_equal(dir, here) || ms_workspace_member_by_dir(&workspace.members, here) != NULL);
+      ms_manifest_free(&root);
+      if (!ok || !mine) {
+        ms_workspace_free(&workspace);
+        return ok;
+      }
+      *out = workspace;
+      *found = true;
+      return true;
+    }
+    ms_manifest_free(&root);
+    const MsSpan parent = ms_path_parent(dir);
+    if (parent.len == 0 || parent.len == dir.len) {
+      return true;
+    }
+    dir = parent;
+  }
+}
+
+bool ms_workspace_root_members(MsArena *arena, MsSpan manifest, MsWorkspace *out, bool *found, MsProjectError *error) {
+  *found = false;
+  if (!ms_span_is_text(ms_path_file_name(manifest), "ms.toml") || !ms_file_is_regular(manifest)) {
+    return true;
+  }
+  MsManifest root = {0};
+  MsProjectError unused = {0};
+  const bool only_members = ms_manifest_read(arena, manifest, &root, &unused) && root.is_workspace && root.name.len == 0;
+  const bool ok = !only_members || ms_workspace_read(arena, &root, out, error);
+  *found = only_members && ok;
+  ms_manifest_free(&root);
+  return ok;
+}
+

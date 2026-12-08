@@ -319,4 +319,22 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
 /* The built-in primitive type for `builtin`. */
 MsTy resolver_primitive(MsCheckProgram *program, MsBuiltin builtin);
 
+/* Shared incremental cache graph, sorted dependency hashing, and prune helpers (mod_cache.c). */
+typedef struct MsModIdItem {
+  uint32_t module;
+  MsSpan id;
+} MsModIdItem;
+
+struct MsSha256;
+void ms_check_build_mod_id_scope(const MsCheckProgram *program, MsScope *out);
+MS_NODISCARD bool ms_check_find_module_by_id(const MsCheckProgram *program, const MsScope *by_id, MsSpan id_span,
+                                            uint32_t *out_module);
+void ms_check_hash_sorted_mods(struct MsSha256 *h, MsModIdItem *items, size_t n, const uint8_t (*hashes)[64]);
+void ms_check_cache_finish(struct MsCache *store, const char *label, uint32_t hits, uint32_t misses,
+                           const uint8_t (*keys)[32], const bool *eligible, uint32_t nuser, bool defer_prune,
+                           MsStrBuild *keep_keys_out, bool *any_stored_out, bool stored_now);
+
+/* Removes `name:` from an argument written `name: name` when the call binds the same parameter without it (`ms fmt --drop-labels`). */
+MsSpan ms_drop_redundant_labels(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsSpan source);
+
 #endif

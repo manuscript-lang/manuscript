@@ -18,58 +18,58 @@ void msrt_string_append(const MsString *a, const MsString *b, MsString *out);
 void msrt_string_reserve(MsString *s, int64_t bytes);
 void msrt_string_repeat(const MsString *s, int64_t count, MsString *out);
 void msrt_string_reverse(const MsString *a, MsString *out);
-/* ms-sig: msrt_string_trim(s: *const StrVal, out: *mut StrVal) @borrows @leaf */
+/* ms-sig: msrt_string_trim(s: *const StrVal, out: *mut StrVal) */
 void msrt_string_trim(const MsString *s, MsString *out);
-/* ms-sig: msrt_string_trim_start(s: *const StrVal, out: *mut StrVal) @borrows @leaf */
+/* ms-sig: msrt_string_trim_start(s: *const StrVal, out: *mut StrVal) */
 void msrt_string_trim_start(const MsString *s, MsString *out);
-/* ms-sig: msrt_string_trim_end(s: *const StrVal, out: *mut StrVal) @borrows @leaf */
+/* ms-sig: msrt_string_trim_end(s: *const StrVal, out: *mut StrVal) */
 void msrt_string_trim_end(const MsString *s, MsString *out);
 void msrt_string_slice(const MsString *s, int64_t start, int64_t end, MsString *out);
-/* ms-sig: msrt_string_view(s: *const StrVal, start: i64, end: i64, out: *mut StrVal) @borrows
+/* ms-sig: msrt_string_view(s: *const StrVal, start: i64, end: i64, out: *mut StrVal)
  * */
 void msrt_string_view(const MsString *s, int64_t start, int64_t end, MsString *out);
 int64_t msrt_string_hash(const MsString *s);
-/* ms-sig: msrt_string_eq(a: *const StrVal, b: *const StrVal) -> u8 @leaf @end */
+/* ms-sig: msrt_string_eq(a: *const StrVal, b: *const StrVal) -> u8 @end */
 uint8_t msrt_string_eq(const MsString *a, const MsString *b);
-/* ms-sig: msrt_string_compare(a: *const StrVal, b: *const StrVal) -> i64 @leaf @end */
+/* ms-sig: msrt_string_compare(a: *const StrVal, b: *const StrVal) -> i64 @end */
 int64_t msrt_string_compare(const MsString *a, const MsString *b);
 /* ms-op: msrt_string_is_empty str_is_empty */
 /* ms-op: msrt_string_length str_bytes */
-/* ms-sig: msrt_string_starts_with(a: *const StrVal, v: *const StrVal) -> u8 @leaf @end */
+/* ms-sig: msrt_string_starts_with(a: *const StrVal, v: *const StrVal) -> u8 @end */
 uint8_t msrt_string_starts_with(const MsString *a, const MsString *v);
-/* ms-sig: msrt_string_ends_with(a: *const StrVal, v: *const StrVal) -> u8 @leaf @end */
+/* ms-sig: msrt_string_ends_with(a: *const StrVal, v: *const StrVal) -> u8 @end */
 uint8_t msrt_string_ends_with(const MsString *a, const MsString *v);
-/* ms-sig: msrt_string_scalar_length(s: *const StrVal) -> i64 @leaf @end */
+/* ms-sig: msrt_string_scalar_length(s: *const StrVal) -> i64 @end */
 int64_t msrt_string_scalar_length(const MsString *s);
-/* ms-sig: msrt_string_contains(a: *const StrVal, v: *const StrVal) -> u8 @leaf @end */
+/* ms-sig: msrt_string_contains(a: *const StrVal, v: *const StrVal) -> u8 @end */
 uint8_t msrt_string_contains(const MsString *a, const MsString *v);
-/* ms-sig: msrt_string_count(a: *const StrVal, v: *const StrVal) -> i64 @leaf @end */
+/* ms-sig: msrt_string_count(a: *const StrVal, v: *const StrVal) -> i64 @end */
 int64_t msrt_string_count(const MsString *a, const MsString *v);
 /* ms-sig: msrt_string_index_of(a: *const StrVal, v: *const StrVal, out: *mut i64) -> u8
- * @leaf @end */
+ * @end */
 uint8_t msrt_string_index_of(const MsString *a, const MsString *v, int64_t *out);
 /* ms-sig: msrt_string_last_index_of(a: *const StrVal, v: *const StrVal, out: *mut i64) -> u8
- * @leaf @end */
+ * @end */
 uint8_t msrt_string_last_index_of(const MsString *a, const MsString *v, int64_t *out);
 /* The scalar at byte offset `at` of `s` as an inline string; `for c in s.chars()` reads each scalar this way and
  * advances by its length. `at` is the start of a scalar of the valid text.
- * ms-sig: msrt_string_scalar_text(s: *const StrVal, at: i64, out: *mut StrVal) @leaf @end */
+ * ms-sig: msrt_string_scalar_text(s: *const StrVal, at: i64, out: *mut StrVal) @end */
 void msrt_string_scalar_text(const MsString *s, int64_t at, MsString *out);
 void msrt_string_chars(const MsString *s, MsList *out);
-/* ms-sig: msrt_string_lines(s: *const StrVal, out: *mut VecVal) @borrows @end */
+/* ms-sig: msrt_string_lines(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_lines(const MsString *s, MsList *out);
-/* ms-sig: msrt_string_fields(s: *const StrVal, out: *mut VecVal) @borrows @end */
+/* ms-sig: msrt_string_fields(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_fields(const MsString *s, MsList *out);
 void msrt_string_scalar_values(const MsString *s, MsList *out);
 uint8_t msrt_string_from_scalars(const MsList *values, MsString *out);
 /* ms-sig: msrt_string_to_bytes(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_to_bytes(const MsString *s, MsList *out);
-/* ms-sig: msrt_string_into_bytes(s: *mut StrVal, out: *mut VecVal) @leaf @end */
+/* ms-sig: msrt_string_into_bytes(s: *mut StrVal, out: *mut VecVal) @end */
 void msrt_string_into_bytes(MsString *s, MsList *out);
-/* ms-sig: msrt_string_view_bytes(s: *const StrVal, out: *mut VecVal) @borrows @end */
+/* ms-sig: msrt_string_view_bytes(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_view_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_index_any(s: *const StrVal, set: *const StrVal, out: *mut i64) -> u8
- * @leaf @end */
+ * @end */
 uint8_t msrt_string_index_any(const MsString *s, const MsString *set, int64_t *out);
 void msrt_string_trim_chars(const MsString *s, const MsString *set, uint8_t from_start, uint8_t from_end,
                             MsString *out);

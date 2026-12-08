@@ -273,8 +273,8 @@ static void declare_symbols(Builder *b, uint32_t module) {
           const MsSpan method_name = ms_occ_name_text(b, method->func.name);
           ms_occ_add(b, operation_key(b, id, method->func.name), method_name, module, header(source, method->pos.offset, method_name),
               true, false,
-              ms_check_replace_type(&b->program->types, def->operations.ptr[op].ty, symbol->ty,
-                                    resolver_primitive(b->program, MS_BUILTIN_SelfType)),
+              ms_ty_replace(&b->program->types, def->operations.ptr[op].ty, symbol->ty,
+                            resolver_primitive(b->program, MS_BUILTIN_SelfType)),
               0, true);
         }
       }

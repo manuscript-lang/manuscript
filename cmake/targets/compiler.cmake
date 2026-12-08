@@ -24,9 +24,8 @@ ms_library(ms_native_sigs compiler/natives
 
 ms_library(ms_syntax compiler/syntax
   SOURCES
-    diag.c format.c format_edits.c format_group.c format_layout.c format_lines.c lex.c lex_scan.c
-    lex_text.c parse.c parse_bind.c parse_core.c parse_decl.c parse_expr.c parse_primary.c parse_stmt.c
-    parse_type.c partial.c token.c walk.c
+    diag.c format.c format_layout.c format_passes.c lex.c lex_scan.c parse.c parse_decl.c parse_expr.c
+    parse_primary.c parse_stmt.c parse_type.c partial.c token.c walk.c
   LINK ms_base)
 
 # The bundled standard library is generated from src/stdlib/ at build time.
@@ -48,7 +47,7 @@ add_custom_command(
   COMMENT "Indexing bundled function bodies")
 ms_library(ms_project compiler/project
   SOURCES
-    attach.c load.c lock.c manifest.c project.c resolve.c solve.c toml.c ${std_embedded} ${std_bodies}
+    load.c lock.c manifest.c project.c solve.c toml.c ${std_embedded} ${std_bodies}
   LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm
@@ -84,12 +83,11 @@ ms_library(ms_link compiler/link
 
 ms_library(ms_check compiler/check
   SOURCES
-    import_fix.c scope_walk.c names.c effects_scan.c
-    effects_reach.c check.c declare.c
+    import_fix.c scope_walk.c names.c effects.c
+    check.c declare.c
     imports.c resolve.c signatures.c methods.c implements.c properties.c types.c
     bodies.c exprs.c exprs_ops.c calls.c call_target.c call_report.c match.c
-    mismatch.c members.c
-    externs.c externs_struct.c mod_cache.c mod_codec.c
+    diagnose.c externs.c mod_cache.c mod_codec.c
   LINK ms_base ms_syntax ms_project)
 
 ms_library(ms_own compiler/own
@@ -99,10 +97,10 @@ ms_library(ms_own compiler/own
 
 ms_library(ms_opt compiler/opt
   SOURCES
-    opt_bytesfast.c opt_copyelim.c opt_fuse.c opt_inline.c opt_inline_args.c
+    opt_copyelim.c opt_fuse.c opt_inline.c
     opt_inline_closure.c opt_inline_iface.c opt_lastuse.c opt_pipeline.c opt_probe.c
-    opt_range.c opt_range_eval.c opt_range_len.c opt_range_prove.c opt_simplify.c opt_simplify_cfg.c
-    opt_simplify_fold.c opt_sortgen.c opt_sortgen_drift.c opt_strfast.c opt_strfuse.c opt_unwind.c
+    opt_range.c opt_range_eval.c opt_range_prove.c opt_simplify.c
+    opt_simplify_fold.c opt_sortgen.c opt_strfast.c opt_strfuse.c opt_unwind.c
   LINK ms_mir ms_base m)
 
 ms_executable(opt_unit compiler/opt SOURCES opt_fuse_unit.c LINK ms_opt ms_mir ms_base)

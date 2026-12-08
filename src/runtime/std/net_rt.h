@@ -148,7 +148,6 @@ uint8_t ms_net_connection_append(const MsObj *handle, int64_t timeout_ns, MsByte
 uint8_t msstd_net_connection_read(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to, MsBytes *out, MsString *err);
 uint8_t msstd_net_connection_write_bytes(const MsObj *h, const MsBytes *data, uint8_t has_to, int64_t to, MsString *err);
 uint8_t msstd_net_connection_shutdown_write(const MsObj *h, MsString *err);
-/* ms-sig: msstd_net_connection_close(handle c: *const ObjCell<ConnH>) */
 void msstd_net_connection_close(const MsObj *h);
 uint8_t msstd_net_connection_is_closed(const MsObj *h);
 MsObj *msstd_net_connection_share(const MsObj *h);
@@ -169,7 +168,6 @@ MsObj *msstd_net_listener_share(const MsObj *h);
 uint8_t msstd_net_datagram_receive(const MsObj *h, uint8_t has_max, int64_t max, uint8_t has_to, int64_t to, MsDatagramWire *out, MsString *err);
 uint8_t msstd_net_datagram_send_ip(const MsObj *h, const MsBytes *d, const MsString *ip, int64_t port, uint8_t v6, uint8_t has_to, int64_t to, MsString *err);
 void msstd_net_datagram_address(const MsObj *h, MsString *out);
-/* ms-sig: msstd_net_datagram_close(handle sock: *const ObjCell<DgramH>) */
 void msstd_net_datagram_close(const MsObj *h);
 void msstd_net_datagram_close_if_last(const MsObj *h);
 MsObj *msstd_net_datagram_share(const MsObj *h);
@@ -194,10 +192,7 @@ MsNetFilter *ms_net_network_filter(const MsObj *net);
 bool ms_net_network_adopt_client(const MsObj *net, MsObj *client);
 void ms_net_network_forget_client(const MsObj *net, MsObj *client);
 bool ms_http_client_handle_closed(const MsObj *handle);
-/* ms-sig: msstd_http_client_close(handle c: *const ObjCell<ClientH>) */
 void msstd_http_client_close(const MsObj *c);
-/* ms-sig: msstd_http_client_share(handle c: *const ObjCell<ClientH>) -> *mut ObjCell<ClientH>
- * @end */
 MsObj *msstd_http_client_share(const MsObj *c);
 
 uint8_t msstd_curl_client_open(const MsObj *net, uint8_t lim_red, int64_t max_red, uint8_t lim_idle, int64_t max_idle,

@@ -5,11 +5,8 @@
 
 /* ---- layout helpers ---- */
 
-/* Whether the next code line begins with '.', which continues the statement on the current
- * line. Blank and comment-only lines are skipped. */
 static bool continues_next(const Scanner *s) {
-  size_t n = s->n;
-  size_t i = s->offset;
+  size_t n = s->n, i = s->offset;
   if (i >= n) {
     return false;
   }
@@ -57,7 +54,6 @@ static bool continues_next(const Scanner *s) {
   return false;
 }
 
-/* Skips the blanks at the start of a line; a tab counts as four columns. */
 static void read_leading_space(Scanner *s) {
   size_t at = s->offset;
   while (at < s->n && ms_ascii_is_blank(s->src[at])) {
@@ -70,7 +66,6 @@ static void read_leading_space(Scanner *s) {
   s->offset = at;
 }
 
-/* Consumes a line that holds no code (a comment or an empty line) and sets *skipped. */
 static bool skip_blank_line(Scanner *s, bool *skipped) {
   *skipped = true;
   if (lex_at_line_comment(s)) {
@@ -93,7 +88,6 @@ static bool skip_blank_line(Scanner *s, bool *skipped) {
 
 /* ---- end of a line ---- */
 
-/* The wrapper's closing parenthesis ends an interpolation's tokens. */
 static bool close_virtual_paren(Scanner *s) {
   if (!s->virtual_paren || s->offset != s->n) {
     return true;
@@ -108,43 +102,20 @@ static bool close_virtual_paren(Scanner *s) {
   return true;
 }
 
-/* Ends the line: it continues (`.` or `|` next) or ends its statement. */
 static void end_line(Scanner *s, size_t line_start) {
   if (s->tokens.len <= line_start) {
     return;
   }
   if (s->delimiters.len == 0 || s->delimiters.ptr[s->delimiters.len - 1] == 'B') {
-    if (lex_last_kind(s) != MS_T_BlockClose && !continues_next(s)) {
+    int last = s->tokens.ptr[s->tokens.len - 1].kind;
+    if (last != MS_T_BlockClose && !continues_next(s)) {
       lex_emit_layout(s, MS_T_Newline);
     }
   } else if (s->groups.len != 0 && s->groups.ptr[s->groups.len - 1] == s->delimiters.len) {
-    /* A `var (` group holds one binding per line, so its lines end like statements even
-     * though a delimiter is open. */
     lex_emit_layout(s, MS_T_Newline);
   }
 }
 
-static bool fail_unterminated_delimiter(Scanner *s) {
-  s->open_at_end = true;
-  uint8_t open = lex_open_char(s->delimiters.ptr[s->delimiters.len - 1]);
-  MsPos opener = s->opened.ptr[s->opened.len - 1];
-  MsSpan message = ms_message_format(
-      s->arena,
-      "unterminated delimiter '%c' opened at line %u:%u; add the matching '%c' before the end of the file",
-      open, opener.line, opener.column, lex_closer_of(open));
-  lex_new_diag(s, lex_pos(s), message)->opener_line = opener.line;
-  return false;
-}
-
-static bool finish_input(Scanner *s) {
-  if (s->delimiters.len != 0) {
-    return fail_unterminated_delimiter(s);
-  }
-  lex_emit_layout(s, MS_T_Eof);
-  return true;
-}
-
-/* The delimiter stacks at the start of a line, kept so a line that fails to lex can be dropped whole. */
 typedef struct Snapshot {
   uint8_t *delimiters;
   MsPos *opened;
@@ -153,32 +124,29 @@ typedef struct Snapshot {
 } Snapshot;
 
 static Snapshot snapshot_take(Scanner *s) {
-  Snapshot copy = {.ndelimiters = s->delimiters.len, .nopened = s->opened.len, .ngroups = s->groups.len};
-  copy.delimiters = MS_ARENA_NEW_ARRAY(s->arena, uint8_t, copy.ndelimiters + 1);
-  copy.opened = MS_ARENA_NEW_ARRAY(s->arena, MsPos, copy.nopened + 1);
-  copy.groups = MS_ARENA_NEW_ARRAY(s->arena, size_t, copy.ngroups + 1);
-  __builtin_memcpy(copy.delimiters, s->delimiters.ptr, copy.ndelimiters * sizeof(uint8_t));
-  __builtin_memcpy(copy.opened, s->opened.ptr, copy.nopened * sizeof(MsPos));
-  __builtin_memcpy(copy.groups, s->groups.ptr, copy.ngroups * sizeof(size_t));
-  return copy;
+  Snapshot c = {.ndelimiters = s->delimiters.len, .nopened = s->opened.len, .ngroups = s->groups.len};
+  c.delimiters = MS_ARENA_NEW_ARRAY(s->arena, uint8_t, c.ndelimiters + 1);
+  c.opened = MS_ARENA_NEW_ARRAY(s->arena, MsPos, c.nopened + 1);
+  c.groups = MS_ARENA_NEW_ARRAY(s->arena, size_t, c.ngroups + 1);
+  __builtin_memcpy(c.delimiters, s->delimiters.ptr, c.ndelimiters * sizeof(uint8_t));
+  __builtin_memcpy(c.opened, s->opened.ptr, c.nopened * sizeof(MsPos));
+  __builtin_memcpy(c.groups, s->groups.ptr, c.ngroups * sizeof(size_t));
+  return c;
 }
 
-static void snapshot_restore(Scanner *s, const Snapshot *copy) {
-  s->delimiters.len = 0;
-  s->opened.len = 0;
-  s->groups.len = 0;
-  for (size_t at = 0; at < copy->ndelimiters; at++) {
-    byte_list_push(&s->delimiters, copy->delimiters[at]);
+static void snapshot_restore(Scanner *s, const Snapshot *c) {
+  s->delimiters.len = s->opened.len = s->groups.len = 0;
+  for (size_t i = 0; i < c->ndelimiters; i++) {
+    lex_byte_list_push(&s->delimiters, c->delimiters[i]);
   }
-  for (size_t at = 0; at < copy->nopened; at++) {
-    pos_list_push(&s->opened, copy->opened[at]);
+  for (size_t i = 0; i < c->nopened; i++) {
+    lex_pos_list_push(&s->opened, c->opened[i]);
   }
-  for (size_t at = 0; at < copy->ngroups; at++) {
-    size_list_push(&s->groups, copy->groups[at]);
+  for (size_t i = 0; i < c->ngroups; i++) {
+    lex_size_list_push(&s->groups, c->groups[i]);
   }
 }
 
-/* Scans the whole source. Returns false with the diagnostic in s->diag on the first error. */
 MS_NODISCARD static bool run(Scanner *s) {
   while (s->offset < s->n) {
     read_leading_space(s);
@@ -208,7 +176,22 @@ MS_NODISCARD static bool run(Scanner *s) {
       lex_advance(s);
     }
   }
-  return finish_input(s);
+  if (s->delimiters.len != 0) {
+    s->open_at_end = true;
+    uint8_t raw = s->delimiters.ptr[s->delimiters.len - 1];
+    uint8_t open = raw == 'B' ? '{' : raw;
+    uint8_t closer = open == '(' ? ')' : open == '[' ? ']' : '}';
+    MsPos opener = s->opened.ptr[s->opened.len - 1];
+    lex_new_diag(s, lex_pos(s),
+                 ms_message_format(s->arena,
+                                   "unterminated delimiter '%c' opened at line %u:%u; add the matching '%c' "
+                                   "before the end of the file",
+                                   open, opener.line, opener.column, closer))
+        ->opener_line = opener.line;
+    return false;
+  }
+  lex_emit_layout(s, MS_T_Eof);
+  return true;
 }
 
 /* ---- entry points ---- */
@@ -224,24 +207,23 @@ static void scanner_init(Scanner *s, MsArena *arena, MsSpan text, const uint32_t
 }
 
 static void scanner_free(Scanner *s) {
-  token_list_free(&s->tokens);
-  byte_list_free(&s->delimiters);
-  size_list_free(&s->groups);
-  pos_list_free(&s->opened);
-  pos_list_free(&s->interpolations);
-  range_list_free(&s->strings);
-  range_list_free(&s->interps);
-  range_list_free(&s->blocks);
+  lex_token_list_free(&s->tokens);
+  lex_byte_list_free(&s->delimiters);
+  lex_size_list_free(&s->groups);
+  lex_pos_list_free(&s->opened);
+  lex_pos_list_free(&s->interpolations);
+  lex_range_list_free(&s->strings);
+  lex_range_list_free(&s->interps);
+  lex_range_list_free(&s->blocks);
 }
 
 static int64_t compare_ranges(uint8_t *env, const uint8_t *left, const uint8_t *right) {
   (void)env;
-  const MsByteRange *a = (const void *)left;
-  const MsByteRange *b = (const void *)right;
+  const MsByteRange *a = (const void *)left, *b = (const void *)right;
   return a->start < b->start ? -1 : a->start > b->start;
 }
 
-static void sort_ranges(RangeList *ranges) {
+static void sort_ranges(LexRangeList *ranges) {
   if (ranges->len != 0) {
     ms_sort((uint8_t *)ranges->ptr, ranges->len, sizeof(MsByteRange), compare_ranges, NULL);
   }
@@ -259,40 +241,37 @@ static bool has_crlf(MsSpan source) {
 
 size_t ms_lex_count_newlines(MsSpan source) {
   size_t count = 0;
-  for (size_t index = 0; index < source.len; index++) {
-    count += source.ptr[index] == '\n';
+  for (size_t i = 0; i < source.len; i++) {
+    count += source.ptr[i] == '\n';
   }
   return count;
 }
 
-/* Replaces CRLF with LF and records, per normalised line, how many CR bytes precede it. The result is
- * `source` itself, with no offsets, when the source has no CRLF. */
 static MsSpan normalize_source(MsArena *arena, MsSpan source, const uint32_t **offsets) {
   *offsets = NULL;
   if (!has_crlf(source)) {
     return source;
   }
-  uint8_t *destination = ms_arena_alloc(arena, source.len + 1, 1);
+  uint8_t *dst = ms_arena_alloc(arena, source.len + 1, 1);
   uint32_t *line_offsets = MS_ARENA_NEW_ARRAY(arena, uint32_t, ms_lex_count_newlines(source) + 1);
   size_t written = 0, lines = 1;
   uint32_t removed = 0;
-  for (size_t index = 0; index < source.len; index++) {
-    uint8_t byte = source.ptr[index];
-    if (byte == '\r' && index + 1 < source.len && source.ptr[index + 1] == '\n') {
+  for (size_t i = 0; i < source.len; i++) {
+    uint8_t b = source.ptr[i];
+    if (b == '\r' && i + 1 < source.len && source.ptr[i + 1] == '\n') {
       continue;
     }
-    destination[written++] = byte;
-    if (byte == '\n') {
-      removed += index > 0 && source.ptr[index - 1] == '\r';
+    dst[written++] = b;
+    if (b == '\n') {
+      removed += i > 0 && source.ptr[i - 1] == '\r';
       line_offsets[lines++] = removed;
     }
   }
-  destination[written] = 0;
+  dst[written] = 0;
   *offsets = line_offsets;
-  return ms_span_of(destination, written);
+  return ms_span_of(dst, written);
 }
 
-/* Copies a scratch list into the arena; the result is never NULL. */
 void *ms_lex_copy_out(MsArena *arena, const void *items, size_t count, size_t size, size_t alignment) {
   size_t bytes = 0;
   if (!ms_size_mul(count, size, &bytes)) {
@@ -322,19 +301,15 @@ static void export_lexed(Scanner *s, const uint32_t *offsets, MsLexed *out) {
   out->bounds.line_offsets = offsets;
 }
 
-static bool fail_source(MsDiag *diag, MsPos pos, const char *message) {
-  *diag = (MsDiag){.pos = pos, .message = ms_span_of_text(message)};
-  return false;
-}
-
 bool ms_lex(MsArena *arena, MsSpan source, MsLexed *out, MsDiag *diag) {
   return ms_lex_at(arena, source, 0, 0, out, diag);
 }
 
 bool ms_lex_source_ok(MsSpan source, uint32_t base_offset, uint32_t base_line, MsDiag *diag) {
   if (ms_span_starts_with_text(source, "\xEF\xBB\xBF")) {
-    return fail_source(diag, (MsPos){base_offset, base_line + 1, 1},
-                       "a byte-order mark is not allowed; save the file as UTF-8 without BOM");
+    *diag = (MsDiag){.pos = {base_offset, base_line + 1, 1},
+                     .message = ms_span_of_text("a byte-order mark is not allowed; save the file as UTF-8 without BOM")};
+    return false;
   }
   const size_t bad = ms_utf8_invalid_at(source.ptr, source.len);
   if (bad == source.len) {
@@ -342,13 +317,14 @@ bool ms_lex_source_ok(MsSpan source, uint32_t base_offset, uint32_t base_line, M
   }
   MsPos at = {base_offset + (uint32_t)bad, base_line + 1, 1};
   bool leading = true;
-  for (size_t index = 0; index < bad; index++) {
-    const uint8_t byte = source.ptr[index];
-    leading = byte == '\n' || (leading && ms_ascii_is_blank(byte));
-    at.line += byte == '\n' ? 1u : 0u;
-    at.column = byte == '\n' ? 1u : at.column + (leading && byte == '\t' ? 4u : 1u);
+  for (size_t i = 0; i < bad; i++) {
+    const uint8_t b = source.ptr[i];
+    leading = b == '\n' || (leading && ms_ascii_is_blank(b));
+    at.line += b == '\n';
+    at.column = b == '\n' ? 1u : at.column + (leading && b == '\t' ? 4u : 1u);
   }
-  return fail_source(diag, at, "source must be valid UTF-8; re-save the file with UTF-8 encoding");
+  *diag = (MsDiag){.pos = at, .message = ms_span_of_text("source must be valid UTF-8; re-save the file with UTF-8 encoding")};
+  return false;
 }
 
 bool ms_lex_at(MsArena *arena, MsSpan source, uint32_t base_offset, uint32_t base_line, MsLexed *out,
@@ -361,7 +337,7 @@ bool ms_lex_at(MsArena *arena, MsSpan source, uint32_t base_offset, uint32_t bas
   MsSpan text = normalize_source(arena, source, &offsets);
   Scanner s;
   scanner_init(&s, arena, text, offsets, diag);
-  token_list_reserve(&s.tokens, text.len / 4 + 8);
+  lex_token_list_reserve(&s.tokens, text.len / 4 + 8);
   s.base_offset = base_offset;
   s.base_line = base_line;
   s.line = base_line + 1;
@@ -389,17 +365,16 @@ bool ms_lex_interpolation(MsArena *arena, MsSpan source, size_t origin, const Ms
                           MsToken **tokens, size_t *count, MsDiag *diag) {
   Scanner s;
   scanner_init(&s, arena, source, NULL, diag);
-  token_list_reserve(&s.tokens, source.len / 4 + 8);
+  lex_token_list_reserve(&s.tokens, source.len / 4 + 8);
   s.cached = bounds;
   s.boundary_origin = origin;
   s.virtual_paren = true;
-  byte_list_push(&s.delimiters, '(');
-  pos_list_push(&s.opened, (MsPos){0, 1, 1});
+  lex_byte_list_push(&s.delimiters, '(');
+  lex_pos_list_push(&s.opened, (MsPos){0, 1, 1});
   if (!run(&s)) {
     scanner_free(&s);
     return false;
   }
-  /* Drop the wrapper's closing parenthesis: it sits just before Newline and Eof. */
   size_t closing = s.tokens.len - 3;
   __builtin_memmove(&s.tokens.ptr[closing], &s.tokens.ptr[closing + 1],
                     (s.tokens.len - closing - 1) * sizeof(MsToken));
@@ -412,47 +387,15 @@ bool ms_lex_interpolation(MsArena *arena, MsSpan source, size_t origin, const Ms
 
 /* ---- recovery continuations and string/comment skimming ---- */
 
+typedef struct Continuations {
+  size_t depth, first_token;
+  bool invalid_text_header;
+  uint32_t leading_line;
+} Continuations;
+
 static bool prefixes_text(const Scanner *s, const char *prefix) {
   return lex_starts_with(s, s->offset, prefix) && !(s->offset > 0 && ms_ascii_is_ident(s->src[s->offset - 1]));
 }
-
-static void skip_line_comment(Scanner *s) {
-  while (s->offset < s->n && s->src[s->offset] != '\n') {
-    lex_advance(s);
-  }
-}
-
-/* Comments do not nest; malformed comments stay opaque to their closer or EOF so strict lex reports them. */
-static void skip_block_comment(Scanner *s) {
-  lex_advance(s);
-  lex_advance(s);
-  while (s->offset < s->n) {
-    if (lex_starts_with(s, s->offset, "*/")) {
-      lex_advance(s);
-      lex_advance(s);
-      return;
-    }
-    lex_advance(s);
-  }
-}
-
-static void skip_raw_line(Scanner *s) {
-  lex_advance(s);
-  lex_advance(s);
-  while (s->offset < s->n) {
-    uint8_t byte = lex_advance(s);
-    if (byte == '"' || byte == '\n') {
-      return;
-    }
-  }
-}
-
-typedef struct Continuations {
-  size_t depth;
-  bool invalid_text_header;
-  uint32_t leading_line;
-  size_t first_token;
-} Continuations;
 
 static void skip_multiline(Scanner *s, Continuations *c) {
   bool raw = s->src[s->offset] == 'r';
@@ -490,13 +433,31 @@ static void skip_multiline(Scanner *s, Continuations *c) {
 
 static void skip_one(Scanner *s, Continuations *c) {
   if (lex_at_line_comment(s)) {
-    skip_line_comment(s);
+    while (s->offset < s->n && s->src[s->offset] != '\n') {
+      lex_advance(s);
+    }
   } else if (lex_at_block_comment(s)) {
-    skip_block_comment(s);
+    lex_advance(s);
+    lex_advance(s);
+    while (s->offset < s->n) {
+      if (lex_starts_with(s, s->offset, "*/")) {
+        lex_advance(s);
+        lex_advance(s);
+        return;
+      }
+      lex_advance(s);
+    }
   } else if (prefixes_text(s, "f\"")) {
     lex_advance(s);
   } else if (prefixes_text(s, "r\"") && !lex_starts_with(s, s->offset + 2, "\"\"")) {
-    skip_raw_line(s);
+    lex_advance(s);
+    lex_advance(s);
+    while (s->offset < s->n) {
+      uint8_t b = lex_advance(s);
+      if (b == '"' || b == '\n') {
+        return;
+      }
+    }
   } else if (lex_starts_with(s, s->offset, "r\"\"\"") || lex_starts_with(s, s->offset, "\"\"\"")) {
     skip_multiline(s, c);
   } else if (s->src[s->offset] == '"') {
@@ -512,6 +473,8 @@ static void skip_one(Scanner *s, Continuations *c) {
     }
   }
 }
+
+MS_LIST_DEFINE(SkimList, skim_list, MsSkimSpan)
 
 bool *ms_lex_continuations(MsArena *arena, MsSpan source, const bool *roots, size_t nroots, size_t *nlines) {
   const uint32_t *offsets = NULL;
@@ -538,12 +501,6 @@ bool *ms_lex_continuations(MsArena *arena, MsSpan source, const bool *roots, siz
   return lines;
 }
 
-static size_t source_offset(const Scanner *s, size_t offset, uint32_t line) {
-  return s->line_offsets == NULL ? offset : offset + s->line_offsets[line - 1];
-}
-
-MS_LIST_DEFINE(SkimList, skim_list, MsSkimSpan)
-
 size_t ms_lex_skim(MsArena *arena, MsSpan source, MsSkimSpan **out) {
   const uint32_t *offsets = NULL;
   MsSpan text = normalize_source(arena, source, &offsets);
@@ -565,8 +522,9 @@ size_t ms_lex_skim(MsArena *arena, MsSpan source, MsSkimSpan **out) {
     if (!comment && !text_start) {
       continue;
     }
-    skim_list_push(&spans, ((MsSkimSpan){comment ? MS_SKIM_COMMENT : MS_SKIM_TEXT,
-                                         source_offset(&s, start, line), source_offset(&s, s.offset, s.line)}));
+    const size_t lo = s.line_offsets == NULL ? start : start + s.line_offsets[line - 1];
+    const size_t hi = s.line_offsets == NULL ? s.offset : s.offset + s.line_offsets[s.line - 1];
+    skim_list_push(&spans, ((MsSkimSpan){comment ? MS_SKIM_COMMENT : MS_SKIM_TEXT, lo, hi}));
   }
   *out = ms_lex_copy_out(arena, spans.ptr, spans.len, sizeof(MsSkimSpan), _Alignof(MsSkimSpan));
   const size_t count = spans.len;

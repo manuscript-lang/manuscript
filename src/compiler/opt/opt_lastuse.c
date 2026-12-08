@@ -23,24 +23,28 @@ typedef struct LuPending {
   uint32_t n, cap;
 } LuPending;
 
+typedef struct LuVal {
+  LuList uses, term_uses, pending_blocks;
+  bool slot;
+  uint32_t fam_gen;
+} LuVal;
+
+typedef struct LuBlk {
+  bool *removed;
+  LuPending pending;
+  LuList preds;
+  uint32_t lid_gen, lid, drop_gen, drop_at, cons_gen, cons_at;
+} LuBlk;
+
 typedef struct LuCtx {
   MirModule *m;
   MirFunc *f;
   MsArena *arena;
   MirMode *modes;
-  uint32_t nvcap, nbcap;
-  LuList *uses, *term_uses, *pending_blocks, *preds;
-  bool *slots, **removed;
-  LuPending *pending;
-  uint32_t *fam_gen, *lid_gen, *lid, *drop_gen, *drop_at, *cons_gen, *cons_at;
-  uint32_t *order_scratch, *stack_scratch;
-  uint32_t gen;
+  uint32_t nvcap, nbcap, gen;
+  LuVal *val;
+  LuBlk *blk;
 } LuCtx;
-
-typedef struct LuTermCtx {
-  LuCtx *x;
-  uint32_t block;
-} LuTermCtx;
 
 typedef struct LuFamily {
   MsArena *arena;
@@ -53,11 +57,17 @@ typedef struct LuPlace {
   LuPos pos;
 } LuPlace;
 
+typedef struct LuRegBlk {
+  LuPos end, lo, last;
+  bool any, has_last;
+} LuRegBlk;
+
 typedef struct LuRegion {
   uint32_t nb, *order;
-  LuPos *end, *lo, *last;
-  bool *any, *has_last;
+  LuRegBlk *rb;
 } LuRegion;
+
+enum { LU_LIVE_IN = 1, LU_LIVE_OUT = 2, LU_OWNED_IN = 4, LU_OWNED_OUT = 8, LU_CONSUMED = 16 };
 
 typedef struct LuRun {
   LuCtx *x;
@@ -67,7 +77,7 @@ typedef struct LuRun {
   LuFamily fam;
   uint64_t *existing;
   LuRegion r;
-  bool *live_in, *live_out, *owned_in, *owned_out, *consumed;
+  uint8_t *st;
 } LuRun;
 
 typedef struct LuPlan {
@@ -95,7 +105,7 @@ static inline LuPos lu_at(uint32_t i) { return (LuPos){(uint64_t)i + 1, 0}; }
 static inline LuPos lu_start(void) { return (LuPos){0, 0}; }
 static inline uint32_t lu_blk(uint64_t u) { return (uint32_t)(u >> 32); }
 static inline uint32_t lu_idx(uint64_t u) { return (uint32_t)u; }
-static inline bool lu_live(const LuCtx *x, uint32_t bi, uint32_t ii) { return !x->removed[bi][ii]; }
+static inline bool lu_live(const LuCtx *x, uint32_t bi, uint32_t ii) { return !x->blk[bi].removed[ii]; }
 
 static int lu_cmp(LuPos a, LuPos b) {
   return a.idx != b.idx ? (a.idx < b.idx ? -1 : 1) : (a.after != b.after ? (a.after < b.after ? -1 : 1) : 0);
@@ -116,33 +126,14 @@ static void lu_fit(LuCtx *x) {
   const MirFunc *f = x->f;
   if (f->values.len > x->nvcap) {
     const uint32_t cap = (uint32_t)(f->values.len + f->values.len / 2 + 8);
-    x->uses = lu_regrow(x->arena, x->uses, x->nvcap, cap, sizeof(LuList));
-    x->term_uses = lu_regrow(x->arena, x->term_uses, x->nvcap, cap, sizeof(LuList));
-    x->pending_blocks = lu_regrow(x->arena, x->pending_blocks, x->nvcap, cap, sizeof(LuList));
-    x->slots = lu_regrow(x->arena, x->slots, x->nvcap, cap, sizeof(bool));
-    x->fam_gen = lu_regrow(x->arena, x->fam_gen, x->nvcap, cap, sizeof(uint32_t));
+    x->val = lu_regrow(x->arena, x->val, x->nvcap, cap, sizeof(LuVal));
     x->nvcap = cap;
   }
   if (f->blocks.len > x->nbcap) {
     const uint32_t cap = (uint32_t)(f->blocks.len + f->blocks.len / 2 + 8);
-    x->removed = lu_regrow(x->arena, x->removed, x->nbcap, cap, sizeof(bool *));
-    x->pending = lu_regrow(x->arena, x->pending, x->nbcap, cap, sizeof(LuPending));
-    x->preds = lu_regrow(x->arena, x->preds, x->nbcap, cap, sizeof(LuList));
-    x->lid_gen = lu_regrow(x->arena, x->lid_gen, x->nbcap, cap, sizeof(uint32_t));
-    x->lid = lu_regrow(x->arena, x->lid, x->nbcap, cap, sizeof(uint32_t));
-    x->drop_gen = lu_regrow(x->arena, x->drop_gen, x->nbcap, cap, sizeof(uint32_t));
-    x->drop_at = lu_regrow(x->arena, x->drop_at, x->nbcap, cap, sizeof(uint32_t));
-    x->cons_gen = lu_regrow(x->arena, x->cons_gen, x->nbcap, cap, sizeof(uint32_t));
-    x->cons_at = lu_regrow(x->arena, x->cons_at, x->nbcap, cap, sizeof(uint32_t));
-    x->order_scratch = lu_regrow(x->arena, x->order_scratch, x->nbcap, cap, sizeof(uint32_t));
-    x->stack_scratch = lu_regrow(x->arena, x->stack_scratch, x->nbcap, cap, sizeof(uint32_t));
+    x->blk = lu_regrow(x->arena, x->blk, x->nbcap, cap, sizeof(LuBlk));
     x->nbcap = cap;
   }
-}
-
-static void lu_note_term_use(void *ctx, MirValue v) {
-  LuTermCtx *t = ctx;
-  lu_push(t->x->arena, &t->x->term_uses[v], t->block);
 }
 
 static void lu_index(LuCtx *x) {
@@ -151,21 +142,27 @@ static void lu_index(LuCtx *x) {
   lu_fit(x);
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
-    x->removed[bi] = MS_ARENA_NEW_ARRAY(x->arena, bool, (size_t)b->insts.len + 1);
+    x->blk[bi].removed = MS_ARENA_NEW_ARRAY(x->arena, bool, (size_t)b->insts.len + 1);
     for (uint32_t ii = 0; ii < b->insts.len; ii++) {
       const MirInst *inst = &b->insts.ptr[ii];
       maxargs = inst->nargs > maxargs ? inst->nargs : maxargs;
       if (inst->op == MOP_Slot && inst->res != MIR_NONE) {
-        x->slots[inst->res] = true;
+        x->val[inst->res].slot = true;
       }
       for (uint32_t k = 0; k < inst->nargs; k++) {
-        lu_push(x->arena, &x->uses[inst->args[k]], ((uint64_t)bi << 32) | ii);
+        lu_push(x->arena, &x->val[inst->args[k]].uses, ((uint64_t)bi << 32) | ii);
       }
     }
-    LuTermCtx tc = {x, bi};
-    mir_term_each_value(&b->term, lu_note_term_use, &tc);
-    for (uint32_t s = 0; s < mir_term_ntargets(&b->term); s++) {
-      lu_push(x->arena, &x->preds[mir_term_target_const(&b->term, s)->block], bi);
+    const MirTerm *t = &b->term;
+    if ((t->kind == MT_RET || t->kind == MT_CONDBR || t->kind == MT_SWITCH) && t->value != MIR_NONE) {
+      lu_push(x->arena, &x->val[t->value].term_uses, bi);
+    }
+    for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
+      const MirTarget *tg = mir_term_target_const(t, s);
+      for (uint32_t a = 0; a < tg->nargs; a++) {
+        lu_push(x->arena, &x->val[tg->args[a]].term_uses, bi);
+      }
+      lu_push(x->arena, &x->blk[tg->block].preds, bi);
     }
   }
   x->modes = MS_ARENA_NEW_ARRAY(x->arena, MirMode, maxargs);
@@ -194,7 +191,7 @@ static LuGroup *lu_group(MsArena *a, LuPending *p, uint64_t anchor) {
 }
 
 static void lu_insert_pending(LuCtx *x, uint32_t bi, LuPos pos, MirValue v) {
-  LuGroup *g = lu_group(x->arena, &x->pending[bi], pos.idx);
+  LuGroup *g = lu_group(x->arena, &x->blk[bi].pending, pos.idx);
   if (g->n == g->cap) {
     g->v = opt_grow(x->arena, g->v, g->n, &g->cap, sizeof(MirValue));
   }
@@ -202,8 +199,8 @@ static void lu_insert_pending(LuCtx *x, uint32_t bi, LuPos pos, MirValue v) {
   __builtin_memmove(&g->v[at + 1], &g->v[at], sizeof(MirValue) * (g->n - at));
   g->v[at] = v;
   g->n++;
-  if (!lu_has(&x->pending_blocks[v], bi)) {
-    lu_push(x->arena, &x->pending_blocks[v], bi);
+  if (!lu_has(&x->val[v].pending_blocks, bi)) {
+    lu_push(x->arena, &x->val[v].pending_blocks, bi);
   }
 }
 
@@ -216,10 +213,10 @@ static void lu_apply(LuCtx *x) {
   MirFunc *f = x->f;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     MirBlockData *b = &f->blocks.ptr[bi];
-    const LuPending *p = &x->pending[bi];
+    const LuPending *p = &x->blk[bi].pending;
     bool any_removed = false;
     for (uint32_t k = 0; k < b->insts.len; k++) {
-      any_removed |= x->removed[bi][k];
+      any_removed |= x->blk[bi].removed[k];
     }
     if (p->n == 0 && !any_removed) {
       continue;
@@ -238,7 +235,7 @@ static void lu_apply(LuCtx *x) {
     }
     for (uint32_t k = 0; k < b->insts.len; k++) {
       const MirInst inst = b->insts.ptr[k];
-      if (!x->removed[bi][k]) {
+      if (!x->blk[bi].removed[k]) {
         out[n++] = inst;
       }
       if (gi < p->n && p->g[gi].anchor == (uint64_t)k + 1) {
@@ -259,16 +256,16 @@ static inline bool lu_is_scalar(const MirModule *m, MirTy t) {
 }
 
 static void lu_add(LuCtx *x, LuFamily *fam, MirValue r) {
-  if (x->fam_gen[r] == x->gen) {
+  if (x->val[r].fam_gen == x->gen) {
     return;
   }
-  x->fam_gen[r] = x->gen;
+  x->val[r].fam_gen = x->gen;
   OPT_PUSH(fam->arena, fam->v, fam->n, fam->vcap, MirValue, r);
   OPT_PUSH(fam->arena, fam->work, fam->nwork, fam->wcap, MirValue, r);
 }
 
 static inline bool lu_store_view(const LuCtx *x, const MirInst *i, MirValue w) {
-  return i->op == MOP_Store && i->nargs > 1 && i->args[1] == w && x->slots[i->args[0]];
+  return i->op == MOP_Store && i->nargs > 1 && i->args[1] == w && x->val[i->args[0]].slot;
 }
 
 static void lu_family_call(LuCtx *x, LuFamily *fam, const MirInst *i) {
@@ -277,7 +274,7 @@ static void lu_family_call(LuCtx *x, LuFamily *fam, const MirInst *i) {
   const bool fresh = i->imm.tag == MI_EXT && m->externs.ptr[i->imm.a].fresh;
   if (!fresh) {
     for (uint32_t a = 0; a < i->nargs; a++) {
-      if (x->slots[i->args[a]]) {
+      if (x->val[i->args[a]].slot) {
         lu_add(x, fam, i->args[a]);
       }
     }
@@ -308,8 +305,9 @@ static void lu_family(LuCtx *x, MsArena *ca, LuFamily *fam, MirValue v, uint32_t
   }
   while (fam->nwork > 0) {
     const MirValue w = fam->work[--fam->nwork];
-    for (uint32_t k = 0; k < x->uses[w].n; k++) {
-      const uint32_t bi = lu_blk(x->uses[w].v[k]), ii = lu_idx(x->uses[w].v[k]);
+    const LuVal *vw = &x->val[w];
+    for (uint32_t k = 0; k < vw->uses.n; k++) {
+      const uint32_t bi = lu_blk(vw->uses.v[k]), ii = lu_idx(vw->uses.v[k]);
       if (!lu_live(x, bi, ii)) {
         continue;
       }
@@ -325,8 +323,8 @@ static void lu_family(LuCtx *x, MsArena *ca, LuFamily *fam, MirValue v, uint32_t
         lu_add(x, fam, i->res);
       }
     }
-    for (uint32_t k = 0; k < x->term_uses[w].n; k++) {
-      const MirTerm *t = &f->blocks.ptr[x->term_uses[w].v[k]].term;
+    for (uint32_t k = 0; k < vw->term_uses.n; k++) {
+      const MirTerm *t = &f->blocks.ptr[vw->term_uses.v[k]].term;
       for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
         const MirTarget *tg = mir_term_target_const(t, s);
         for (uint32_t a = 0; a < tg->nargs; a++) {
@@ -365,10 +363,10 @@ static void lu_add_edge(LuCtx *x, MirValue v, uint32_t pred, uint32_t slot) {
   }
   const MirBlock nbk = mir_new_block(f);
   lu_fit(x);
-  lu_push(x->arena, &x->preds[nbk], pred);
-  for (uint32_t k = 0; k < x->preds[dest].n; k++) {
-    if (x->preds[dest].v[k] == pred) {
-      x->preds[dest].v[k] = nbk;
+  lu_push(x->arena, &x->blk[nbk].preds, pred);
+  for (uint32_t k = 0; k < x->blk[dest].preds.n; k++) {
+    if (x->blk[dest].preds.v[k] == pred) {
+      x->blk[dest].preds.v[k] = nbk;
       break;
     }
   }
@@ -376,14 +374,14 @@ static void lu_add_edge(LuCtx *x, MirValue v, uint32_t pred, uint32_t slot) {
   for (uint32_t k = 0; k < np; k++) {
     const MirValue val = mir_new_value(f, tys[k]);
     lu_fit(x);
-    lu_push(x->arena, &x->term_uses[val], nbk);
+    lu_push(x->arena, &x->val[val].term_uses, nbk);
     mir_block_param_list_push(&f->blocks.ptr[nbk].params, (MirBlockParam){val, modes[k]});
     fwd[k] = val;
   }
   MirBlockData *nb = &f->blocks.ptr[nbk];
   mir_inst_list_push(&nb->insts, lu_drop_inst(m, v, loc));
-  x->removed[nbk] = MS_ARENA_NEW_ARRAY(x->arena, bool, 1);
-  lu_push(x->arena, &x->uses[v], ((uint64_t)nbk << 32) | 0);
+  x->blk[nbk].removed = MS_ARENA_NEW_ARRAY(x->arena, bool, 1);
+  lu_push(x->arena, &x->val[v].uses, ((uint64_t)nbk << 32) | 0);
   opt_term_set_br(&nb->term, (MirTarget){dest, fwd, np});
   nb->term_loc = loc;
   mir_term_target(&f->blocks.ptr[pred].term, slot)->block = nbk;
@@ -391,26 +389,23 @@ static void lu_add_edge(LuCtx *x, MirValue v, uint32_t pred, uint32_t slot) {
 
 /* ---- per-candidate region analysis ---- */
 
-static int64_t lu_cmp_u32(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  const uint32_t x = *(const uint32_t *)(const void *)a, y = *(const uint32_t *)(const void *)b;
-  return (x > y) - (x < y);
+static inline uint32_t lu_local(const LuCtx *x, uint32_t b) {
+  return x->blk[b].lid_gen == x->gen ? x->blk[b].lid : MIR_NONE;
 }
-
-static inline uint32_t lu_local(const LuCtx *x, uint32_t b) { return x->lid_gen[b] == x->gen ? x->lid[b] : MIR_NONE; }
 
 static inline bool lu_ret_of(const MirFunc *f, uint32_t bi, MirValue v) {
   return f->blocks.ptr[bi].term.kind == MT_RET && f->blocks.ptr[bi].term.value == v;
 }
 
 static void lu_note_use(LuRegion *r, uint32_t l, LuPos p) {
-  if (lu_cmp(p, r->end[l]) >= 0) {
+  LuRegBlk *rb = &r->rb[l];
+  if (lu_cmp(p, rb->end) >= 0) {
     return;
   }
-  r->any[l] = true;
-  if (lu_cmp(p, r->lo[l]) >= 0 && (!r->has_last[l] || lu_cmp(p, r->last[l]) > 0)) {
-    r->last[l] = p;
-    r->has_last[l] = true;
+  rb->any = true;
+  if (lu_cmp(p, rb->lo) >= 0 && (!rb->has_last || lu_cmp(p, rb->last) > 0)) {
+    rb->last = p;
+    rb->has_last = true;
   }
 }
 
@@ -419,7 +414,7 @@ static bool lu_passes(const LuCtx *x, uint32_t bi) {
   for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
     const MirTarget *tg = mir_term_target_const(t, s);
     for (uint32_t a = 0; a < tg->nargs; a++) {
-      if (x->fam_gen[tg->args[a]] == x->gen) {
+      if (x->val[tg->args[a]].fam_gen == x->gen) {
         return true;
       }
     }
@@ -431,8 +426,9 @@ static bool lu_leaks(const LuRun *run) {
   const LuCtx *x = run->x;
   for (uint32_t fi = 0; fi < run->fam.n; fi++) {
     const MirValue w = run->fam.v[fi];
-    for (uint32_t k = 0; k < x->uses[w].n; k++) {
-      const uint32_t bi = lu_blk(x->uses[w].v[k]), ii = lu_idx(x->uses[w].v[k]);
+    const LuList *u = &x->val[w].uses;
+    for (uint32_t k = 0; k < u->n; k++) {
+      const uint32_t bi = lu_blk(u->v[k]), ii = lu_idx(u->v[k]);
       if (!lu_live(x, bi, ii)) {
         continue;
       }
@@ -453,18 +449,20 @@ static bool lu_leaks(const LuRun *run) {
 static void lu_scan_drops(LuRun *run) {
   LuCtx *x = run->x;
   const MirValue v = run->v;
-  run->existing = MS_ARENA_NEW_ARRAY(run->ca, uint64_t, x->uses[v].n + 1);
-  for (uint32_t k = 0; k < x->uses[v].n; k++) {
-    const uint32_t bi = lu_blk(x->uses[v].v[k]), ii = lu_idx(x->uses[v].v[k]);
+  const LuList *u = &x->val[v].uses;
+  run->existing = MS_ARENA_NEW_ARRAY(run->ca, uint64_t, u->n + 1);
+  for (uint32_t k = 0; k < u->n; k++) {
+    const uint32_t bi = lu_blk(u->v[k]), ii = lu_idx(u->v[k]);
     if (!lu_live(x, bi, ii)) {
       continue;
     }
     const MirInst *i = &x->f->blocks.ptr[bi].insts.ptr[ii];
+    LuBlk *b = &x->blk[bi];
     if (i->op == MOP_Drop) {
-      run->existing[run->nexisting++] = x->uses[v].v[k];
-      if (x->drop_gen[bi] != x->gen || ii < x->drop_at[bi]) {
-        x->drop_gen[bi] = x->gen;
-        x->drop_at[bi] = ii;
+      run->existing[run->nexisting++] = u->v[k];
+      if (b->drop_gen != x->gen || ii < b->drop_at) {
+        b->drop_gen = x->gen;
+        b->drop_at = ii;
       }
       continue;
     }
@@ -473,17 +471,17 @@ static void lu_scan_drops(LuRun *run) {
     for (uint32_t a = 0; a < i->nargs; a++) {
       consumes |= i->args[a] == v && x->modes[a] == MM_MOVE;
     }
-    if (consumes && (x->cons_gen[bi] != x->gen || ii < x->cons_at[bi])) {
-      x->cons_gen[bi] = x->gen;
-      x->cons_at[bi] = ii;
+    if (consumes && (b->cons_gen != x->gen || ii < b->cons_at)) {
+      b->cons_gen = x->gen;
+      b->cons_at = ii;
     }
   }
 }
 
 static void lu_enter(LuRun *run, uint32_t *stack, uint32_t *nstack, uint32_t b) {
   LuCtx *x = run->x;
-  if (x->lid_gen[b] != x->gen) {
-    x->lid_gen[b] = x->gen;
+  if (x->blk[b].lid_gen != x->gen) {
+    x->blk[b].lid_gen = x->gen;
     run->r.order[run->r.nb++] = b;
     stack[(*nstack)++] = b;
   }
@@ -493,61 +491,59 @@ static void lu_walk_region(LuRun *run) {
   LuCtx *x = run->x;
   const MirFunc *f = x->f;
   LuRegion *r = &run->r;
-  r->order = x->order_scratch;
-  uint32_t *stack = x->stack_scratch, nstack = 0;
+  r->order = MS_ARENA_NEW_ARRAY_UNINIT(run->ca, uint32_t, f->blocks.len + 1);
+  uint32_t *stack = MS_ARENA_NEW_ARRAY_UNINIT(run->ca, uint32_t, f->blocks.len + 1), nstack = 0;
   r->order[r->nb++] = run->db;
-  x->lid_gen[run->db] = x->gen;
+  x->blk[run->db].lid_gen = x->gen;
   for (uint32_t fi = 0; fi < run->fam.n; fi++) {
-    const MirValue w = run->fam.v[fi];
-    for (uint32_t k = 0; k < x->uses[w].n; k++) {
-      const uint32_t bi = lu_blk(x->uses[w].v[k]), ii = lu_idx(x->uses[w].v[k]);
+    const LuVal *vw = &x->val[run->fam.v[fi]];
+    for (uint32_t k = 0; k < vw->uses.n; k++) {
+      const uint32_t bi = lu_blk(vw->uses.v[k]), ii = lu_idx(vw->uses.v[k]);
       const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
       if (lu_live(x, bi, ii) && !(i->op == MOP_Drop && i->args[0] == run->v)) {
         lu_enter(run, stack, &nstack, bi);
       }
     }
-    for (uint32_t k = 0; k < x->pending_blocks[w].n; k++) {
-      lu_enter(run, stack, &nstack, (uint32_t)x->pending_blocks[w].v[k]);
+    for (uint32_t k = 0; k < vw->pending_blocks.n; k++) {
+      lu_enter(run, stack, &nstack, (uint32_t)vw->pending_blocks.v[k]);
     }
-    for (uint32_t k = 0; k < x->term_uses[w].n; k++) {
-      lu_enter(run, stack, &nstack, (uint32_t)x->term_uses[w].v[k]);
+    for (uint32_t k = 0; k < vw->term_uses.n; k++) {
+      lu_enter(run, stack, &nstack, (uint32_t)vw->term_uses.v[k]);
     }
   }
   while (nstack > 0) {
     const uint32_t b = stack[--nstack];
-    for (uint32_t k = 0; k < x->preds[b].n; k++) {
-      const uint32_t p = (uint32_t)x->preds[b].v[k];
-      if (p != run->db && x->drop_gen[p] != x->gen && x->cons_gen[p] != x->gen) {
+    const LuList *preds = &x->blk[b].preds;
+    for (uint32_t k = 0; k < preds->n; k++) {
+      const uint32_t p = (uint32_t)preds->v[k];
+      if (p != run->db && x->blk[p].drop_gen != x->gen && x->blk[p].cons_gen != x->gen) {
         lu_enter(run, stack, &nstack, p);
       }
     }
   }
-  ms_sort((uint8_t *)r->order, r->nb, sizeof(uint32_t), lu_cmp_u32, NULL);
+  ms_sort((uint8_t *)r->order, r->nb, sizeof(uint32_t), opt_cmp_u32, NULL);
   for (uint32_t l = 0; l < r->nb; l++) {
-    x->lid[r->order[l]] = l;
+    x->blk[r->order[l]].lid = l;
   }
-  run->dl = x->lid[run->db];
+  run->dl = x->blk[run->db].lid;
 }
 
 static void lu_fill_uses(LuRun *run) {
   LuCtx *x = run->x;
   LuRegion *r = &run->r;
   const uint32_t nb = r->nb;
-  r->end = MS_ARENA_NEW_ARRAY(run->ca, LuPos, nb);
-  r->lo = MS_ARENA_NEW_ARRAY(run->ca, LuPos, nb);
-  r->last = MS_ARENA_NEW_ARRAY(run->ca, LuPos, nb);
-  r->any = MS_ARENA_NEW_ARRAY(run->ca, bool, nb);
-  r->has_last = MS_ARENA_NEW_ARRAY(run->ca, bool, nb);
+  r->rb = MS_ARENA_NEW_ARRAY(run->ca, LuRegBlk, nb);
   for (uint32_t l = 0; l < nb; l++) {
     const uint32_t bi = r->order[l];
-    r->end[l] = x->drop_gen[bi] == x->gen ? lu_at(x->drop_at[bi]) : (LuPos){UINT64_MAX, UINT32_MAX};
-    r->lo[l] = bi == run->db ? lu_at(run->di == MIR_NONE ? 0 : run->di + 1) : lu_start();
-    r->last[l] = lu_start();
+    r->rb[l].end = x->blk[bi].drop_gen == x->gen ? lu_at(x->blk[bi].drop_at) : (LuPos){UINT64_MAX, UINT32_MAX};
+    r->rb[l].lo = bi == run->db ? lu_at(run->di == MIR_NONE ? 0 : run->di + 1) : lu_start();
+    r->rb[l].last = lu_start();
   }
   for (uint32_t fi = 0; fi < run->fam.n; fi++) {
     const MirValue w = run->fam.v[fi];
-    for (uint32_t k = 0; k < x->uses[w].n; k++) {
-      const uint32_t bi = lu_blk(x->uses[w].v[k]), ii = lu_idx(x->uses[w].v[k]), l = lu_local(x, bi);
+    const LuVal *vw = &x->val[w];
+    for (uint32_t k = 0; k < vw->uses.n; k++) {
+      const uint32_t bi = lu_blk(vw->uses.v[k]), ii = lu_idx(vw->uses.v[k]), l = lu_local(x, bi);
       if (!lu_live(x, bi, ii) || l == MIR_NONE) {
         continue;
       }
@@ -556,9 +552,9 @@ static void lu_fill_uses(LuRun *run) {
         lu_note_use(r, l, lu_at(ii));
       }
     }
-    for (uint32_t k = 0; k < x->pending_blocks[w].n; k++) {
-      const uint32_t bi = (uint32_t)x->pending_blocks[w].v[k], l = lu_local(x, bi);
-      const LuPending *p = &x->pending[bi];
+    for (uint32_t k = 0; k < vw->pending_blocks.n; k++) {
+      const uint32_t bi = (uint32_t)vw->pending_blocks.v[k], l = lu_local(x, bi);
+      const LuPending *p = &x->blk[bi].pending;
       for (uint32_t gi = 0; l != MIR_NONE && gi < p->n; gi++) {
         for (uint32_t d = 0; d < p->g[gi].n; d++) {
           if (p->g[gi].v[d] == w) {
@@ -573,25 +569,24 @@ static void lu_fill_uses(LuRun *run) {
 static void lu_liveness(LuRun *run) {
   const LuCtx *x = run->x;
   const uint32_t nb = run->r.nb;
-  run->live_in = MS_ARENA_NEW_ARRAY(run->ca, bool, nb);
-  run->live_out = MS_ARENA_NEW_ARRAY(run->ca, bool, nb);
+  run->st = MS_ARENA_NEW_ARRAY(run->ca, uint8_t, nb);
   for (bool again = true; again;) {
     again = false;
     for (uint32_t l = nb; l-- > 0;) {
       const uint32_t bi = run->r.order[l];
       bool out = false;
-      if (x->drop_gen[bi] != x->gen) {
+      if (x->blk[bi].drop_gen != x->gen) {
         out = lu_passes(x, bi);
         const MirTerm *t = &x->f->blocks.ptr[bi].term;
         for (uint32_t s = 0; s < mir_term_ntargets(t) && !out; s++) {
           const uint32_t sl = lu_local(x, mir_term_target_const(t, s)->block);
-          out = sl != MIR_NONE && run->live_in[sl];
+          out = sl != MIR_NONE && (run->st[sl] & LU_LIVE_IN) != 0;
         }
       }
-      const bool inn = l != run->dl && (out || run->r.any[l] || lu_ret_of(x->f, bi, run->v));
-      if (out != run->live_out[l] || inn != run->live_in[l]) {
-        run->live_out[l] = out;
-        run->live_in[l] = inn;
+      const bool inn = l != run->dl && (out || run->r.rb[l].any || lu_ret_of(x->f, bi, run->v));
+      const uint8_t bits = (uint8_t)((inn ? LU_LIVE_IN : 0) | (out ? LU_LIVE_OUT : 0));
+      if ((run->st[l] & (LU_LIVE_IN | LU_LIVE_OUT)) != bits) {
+        run->st[l] = (uint8_t)((run->st[l] & ~(LU_LIVE_IN | LU_LIVE_OUT)) | bits);
         again = true;
       }
     }
@@ -601,33 +596,35 @@ static void lu_liveness(LuRun *run) {
 static void lu_ownership(LuRun *run) {
   const LuCtx *x = run->x;
   const uint32_t nb = run->r.nb;
-  run->owned_in = MS_ARENA_NEW_ARRAY(run->ca, bool, nb);
-  run->owned_out = MS_ARENA_NEW_ARRAY(run->ca, bool, nb);
-  run->consumed = MS_ARENA_NEW_ARRAY(run->ca, bool, nb);
   for (uint32_t l = 0; l < nb; l++) {
     const uint32_t bi = run->r.order[l];
-    run->consumed[l] = x->cons_gen[bi] == x->gen || lu_ret_of(x->f, bi, run->v);
-  }
-  run->owned_out[run->dl] = !run->consumed[run->dl] && x->drop_gen[run->db] != x->gen;
-  uint32_t *st = MS_ARENA_NEW_ARRAY(run->ca, uint32_t, (size_t)nb + 2);
-  for (uint32_t p = 0; p < nb; p++) {
-    const MirTerm *t = &x->f->blocks.ptr[run->r.order[p]].term;
-    for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
-      const uint32_t sl = lu_local(x, mir_term_target_const(t, s)->block);
-      if (sl != MIR_NONE) {
-        st[sl + 1]++;
-      }
+    if (x->blk[bi].cons_gen == x->gen || lu_ret_of(x->f, bi, run->v)) {
+      run->st[l] |= LU_CONSUMED;
     }
   }
-  uint32_t *fill = opt_csr_prefix(run->ca, st, nb);
-  uint64_t *edge = MS_ARENA_NEW_ARRAY(run->ca, uint64_t, (size_t)st[nb] + 1);
-  for (uint32_t p = 0; p < nb; p++) {
-    const MirTerm *t = &x->f->blocks.ptr[run->r.order[p]].term;
-    for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
-      const uint32_t sl = lu_local(x, mir_term_target_const(t, s)->block);
-      if (sl != MIR_NONE) {
-        edge[fill[sl]++] = ((uint64_t)p << 32) | s;
+  if (!(run->st[run->dl] & LU_CONSUMED) && x->blk[run->db].drop_gen != x->gen) {
+    run->st[run->dl] |= LU_OWNED_OUT;
+  }
+  uint32_t *st = MS_ARENA_NEW_ARRAY(run->ca, uint32_t, (size_t)nb + 2), *fill = NULL;
+  uint64_t *edge = NULL;
+  for (uint32_t pass = 0; pass < 2; pass++) {
+    for (uint32_t p = 0; p < nb; p++) {
+      const MirTerm *t = &x->f->blocks.ptr[run->r.order[p]].term;
+      for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
+        const uint32_t sl = lu_local(x, mir_term_target_const(t, s)->block);
+        if (sl == MIR_NONE) {
+          continue;
+        }
+        if (pass == 0) {
+          st[sl + 1]++;
+        } else {
+          edge[fill[sl]++] = ((uint64_t)p << 32) | s;
+        }
       }
+    }
+    if (pass == 0) {
+      fill = opt_csr_prefix(run->ca, st, nb);
+      edge = MS_ARENA_NEW_ARRAY(run->ca, uint64_t, (size_t)st[nb] + 1);
     }
   }
   for (bool again = true; again;) {
@@ -636,12 +633,13 @@ static void lu_ownership(LuRun *run) {
       bool inn = false;
       for (uint32_t k = st[l]; l != run->dl && !inn && k < st[l + 1]; k++) {
         const uint32_t p = lu_blk(edge[k]), si = lu_idx(edge[k]);
-        inn = run->owned_out[p] && !lu_edge_consumes(x->f, run->r.order[p], si, run->v);
+        inn = (run->st[p] & LU_OWNED_OUT) && !lu_edge_consumes(x->f, run->r.order[p], si, run->v);
       }
-      const bool out = (inn || l == run->dl) && !run->consumed[l] && x->drop_gen[run->r.order[l]] != x->gen;
-      if (inn != run->owned_in[l] || out != run->owned_out[l]) {
-        run->owned_in[l] = inn;
-        run->owned_out[l] = out;
+      const bool out =
+          (inn || l == run->dl) && !(run->st[l] & LU_CONSUMED) && x->blk[run->r.order[l]].drop_gen != x->gen;
+      const uint8_t bits = (uint8_t)((inn ? LU_OWNED_IN : 0) | (out ? LU_OWNED_OUT : 0));
+      if ((run->st[l] & (LU_OWNED_IN | LU_OWNED_OUT)) != bits) {
+        run->st[l] = (uint8_t)((run->st[l] & ~(LU_OWNED_IN | LU_OWNED_OUT)) | bits);
         again = true;
       }
     }
@@ -671,14 +669,15 @@ static bool lu_candidate(LuCtx *x, MirValue v, uint32_t db, uint32_t di) {
                    MS_ARENA_NEW_ARRAY(&ca, uint64_t, (size_t)total_succ + 1), 0, 0};
     for (uint32_t l = 0; l < run.r.nb; l++) {
       const uint32_t bi = run.r.order[l];
-      if (!(l == run.dl || (run.owned_in[l] && run.live_in[l])) || run.consumed[l]) {
+      if (!(l == run.dl || (run.st[l] & (LU_OWNED_IN | LU_LIVE_IN)) == (LU_OWNED_IN | LU_LIVE_IN)) ||
+          (run.st[l] & LU_CONSUMED)) {
         continue;
       }
-      if (!run.live_out[l]) {
+      if (!(run.st[l] & LU_LIVE_OUT)) {
         const uint8_t tk = x->f->blocks.ptr[bi].term.kind;
         if (tk != MT_FAULT && tk != MT_UNREACHABLE) {
-          if (run.r.has_last[l]) {
-            plan.place[plan.nplace++] = (LuPlace){bi, run.r.last[l]};
+          if (run.r.rb[l].has_last) {
+            plan.place[plan.nplace++] = (LuPlace){bi, run.r.rb[l].last};
           } else if (bi == run.db) {
             plan.place[plan.nplace++] = (LuPlace){bi, run.di == MIR_NONE ? lu_start() : lu_at(run.di)};
           }
@@ -688,13 +687,13 @@ static bool lu_candidate(LuCtx *x, MirValue v, uint32_t db, uint32_t di) {
       const MirTerm *t = &x->f->blocks.ptr[bi].term;
       for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
         const uint32_t sl = lu_local(x, mir_term_target_const(t, s)->block);
-        if (!(sl != MIR_NONE && run.live_in[sl]) && !lu_edge_consumes(x->f, bi, s, run.v)) {
+        if (!(sl != MIR_NONE && (run.st[sl] & LU_LIVE_IN)) && !lu_edge_consumes(x->f, bi, s, run.v)) {
           plan.edges[plan.nedges++] = ((uint64_t)bi << 32) | s;
         }
       }
     }
     for (uint32_t k = 0; k < run.nexisting; k++) {
-      x->removed[lu_blk(run.existing[k])][lu_idx(run.existing[k])] = true;
+      x->blk[lu_blk(run.existing[k])].removed[lu_idx(run.existing[k])] = true;
     }
     for (uint32_t k = 0; k < plan.nplace; k++) {
       lu_insert_pending(x, plan.place[k].block, plan.place[k].pos, v);
@@ -717,26 +716,23 @@ bool opt_lastuse_func(MirModule *m, MirFunc *f) {
   MsArena arena = ms_arena_new();
   bool changed = false;
   bool *dropped = MS_ARENA_NEW_ARRAY(&arena, bool, (size_t)f->values.len + 1);
-  uint32_t ncands = 0;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
       const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
       if (inst->op == MOP_Drop) {
         dropped[inst->args[0]] = true;
       }
-      ncands += inst->res != MIR_NONE;
     }
-    ncands += f->blocks.ptr[bi].params.len;
   }
-  LuCand *cands = MS_ARENA_NEW_ARRAY(&arena, LuCand, (size_t)ncands + 1);
-  uint32_t n = 0;
+  LuCand *cands = NULL;
+  uint32_t n = 0, cap = 0;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     for (uint32_t k = 0; k < b->params.len; k++) {
       const MirValue p = b->params.ptr[k].value;
       const MirTy t = f->values.ptr[p];
       if (b->params.ptr[k].mode == MM_MOVE && dropped[p] && mir_is_plain_memory(m, t, false) && mir_needs_drop(m, t)) {
-        cands[n++] = (LuCand){p, bi, MIR_NONE};
+        OPT_PUSH(&arena, cands, n, cap, LuCand, ((LuCand){p, bi, MIR_NONE}));
       }
     }
     for (uint32_t ii = 0; ii < b->insts.len; ii++) {
@@ -747,7 +743,7 @@ bool opt_lastuse_func(MirModule *m, MirFunc *f) {
       }
       const MirTy t = f->values.ptr[inst->res];
       if (mir_is_plain_memory(m, t, false) && mir_needs_drop(m, t)) {
-        cands[n++] = (LuCand){inst->res, bi, ii};
+        OPT_PUSH(&arena, cands, n, cap, LuCand, ((LuCand){inst->res, bi, ii}));
       }
     }
   }
@@ -762,10 +758,3 @@ bool opt_lastuse_func(MirModule *m, MirFunc *f) {
   ms_arena_free(&arena);
   return changed;
 }
-
-static bool lastuse_step(MirModule *view, MirFunc *f, void *context) {
-  (void)context;
-  return opt_lastuse_func(view, f);
-}
-
-bool opt_lastuse(MirModule *m) { return opt_for_each_func(m, lastuse_step, NULL); }

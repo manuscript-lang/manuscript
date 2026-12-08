@@ -1,7 +1,6 @@
 /* compiler/check/scope_walk.c: scope-keeping AST walk plus mutability, shadowing, fallthrough, and return checks. */
 #include "compiler/check/scope_walk.h"
 #include "compiler/check/check_internal.h"
-#include "compiler/check/mutate_fix.h"
 
 #include "base/alloc.h"
 
@@ -755,92 +754,61 @@ void ms_check_fallthrough(MsCheckProgram *program, uint32_t module, const MsDecl
 
 /* ---- return-statement pass ---- */
 
-typedef struct Returns {
-  MsCheckProgram *program;
-  uint32_t module;
-  const MsFunc *func;
-} Returns;
-
-static void returns_walk_stmts(Returns *pass, MsStmts body);
-
-static void report_bare(Returns *pass, const MsStmt *stmt) {
-  if (fall_is_unit(pass->program, pass->func->result)) {
-    return;
-  }
-  MsStrBuild type = ms_strbuild_new();
-  if (fall_type_text(pass->program, pass->module, pass->func, pass->func->result, &type)) {
-    const MsTypeRef *result = pass->func->result;
-    const bool is_result = ms_span_is_text(ms_names_span(pass->program->names, result->name), "Result");
-    ms_check_reportf(pass->program, pass->module, stmt->pos, MS_CHECK_TYPE,
-                     "bare return requires Void or Void!; this function returns %S, so write %s",
-                     ms_strbuild_span(&type),
-                     is_result ? "'return ok(value)' for success or 'return error(e)' for failure" : "'return <value>'");
-  }
-  ms_strbuild_free(&type);
-}
-
-/* The arms of a match used as a statement or as a value hold statements that can return. */
-static void returns_walk_expr(Returns *pass, const MsExpr *expr) {
-  if (expr == NULL || expr->kind != MS_E_MATCH) {
-    return;
-  }
-  for (uint32_t index = 0; index < expr->u.match.arms.len; index++) {
-    returns_walk_stmts(pass, expr->u.match.arms.ptr[index]->body);
-  }
-}
-
-static void returns_walk_stmt(Returns *pass, const MsStmt *stmt) {
-  switch ((MsStmtKind)stmt->kind) {
-  case MS_S_RETURN:
-    if (stmt->u.expr == NULL) {
-      report_bare(pass, stmt);
-    }
-    returns_walk_expr(pass, stmt->u.expr);
-    return;
-  case MS_S_CALL:
-    returns_walk_expr(pass, stmt->u.expr);
-    return;
-  case MS_S_BIND:
-    returns_walk_expr(pass, stmt->u.bind.value);
-    return;
-  case MS_S_IF:
-    returns_walk_stmts(pass, stmt->u.branch.body);
-    returns_walk_stmts(pass, stmt->u.branch.else_body);
-    return;
-  case MS_S_WHILE:
-    returns_walk_stmts(pass, stmt->u.loop.body);
-    return;
-  case MS_S_FOR:
-    returns_walk_stmts(pass, stmt->u.each.body);
-    return;
-  case MS_S_ASSIGN:
-  case MS_S_BREAK:
-  case MS_S_CONTINUE:
-    return;
-  }
-}
-
-static void returns_walk_stmts(Returns *pass, MsStmts body) {
+static void returns_walk(MsCheckProgram *program, uint32_t module, const MsFunc *func, MsStmts body) {
   for (uint32_t index = 0; index < body.len; index++) {
-    returns_walk_stmt(pass, body.ptr[index]);
+    const MsStmt *stmt = body.ptr[index];
+    const MsExpr *expr = NULL;
+    switch ((MsStmtKind)stmt->kind) {
+    case MS_S_RETURN:
+      if (stmt->u.expr == NULL && !fall_is_unit(program, func->result)) {
+        MsStrBuild type = ms_strbuild_new();
+        if (fall_type_text(program, module, func, func->result, &type)) {
+          const bool is_result = ms_span_is_text(ms_names_span(program->names, func->result->name), "Result");
+          ms_check_reportf(program, module, stmt->pos, MS_CHECK_TYPE,
+                           "bare return requires Void or Void!; this function returns %S, so write %s",
+                           ms_strbuild_span(&type),
+                           is_result ? "'return ok(value)' for success or 'return error(e)' for failure"
+                                     : "'return <value>'");
+        }
+        ms_strbuild_free(&type);
+      }
+      expr = stmt->u.expr;
+      break;
+    case MS_S_CALL:
+      expr = stmt->u.expr;
+      break;
+    case MS_S_BIND:
+      expr = stmt->u.bind.value;
+      break;
+    case MS_S_IF:
+      returns_walk(program, module, func, stmt->u.branch.body);
+      returns_walk(program, module, func, stmt->u.branch.else_body);
+      continue;
+    case MS_S_WHILE:
+      returns_walk(program, module, func, stmt->u.loop.body);
+      continue;
+    case MS_S_FOR:
+      returns_walk(program, module, func, stmt->u.each.body);
+      continue;
+    case MS_S_ASSIGN:
+    case MS_S_BREAK:
+    case MS_S_CONTINUE:
+      continue;
+    }
+    if (expr != NULL && expr->kind == MS_E_MATCH) {
+      for (uint32_t arm = 0; arm < expr->u.match.arms.len; arm++) {
+        returns_walk(program, module, func, expr->u.match.arms.ptr[arm]->body);
+      }
+    }
   }
-}
-
-static void returns_walk_function(Returns *pass, const MsFunc *func) {
-  if (func->external || func->result == NULL) {
-    return;
-  }
-  pass->func = func;
-  returns_walk_stmts(pass, func->body);
 }
 
 void ms_check_returns(MsCheckProgram *program, uint32_t module) {
-  Returns pass = {.program = program, .module = module};
   const MsModule *tree = program->modules.ptr[module].tree;
   for (uint32_t index = 0; index < tree->ndecls; index++) {
     const MsDecl *decl = tree->decls[index];
-    if (decl->kind == MS_D_FN) {
-      returns_walk_function(&pass, &decl->u.fn);
+    if (decl->kind == MS_D_FN && !decl->u.fn.external && decl->u.fn.result != NULL) {
+      returns_walk(program, module, &decl->u.fn, decl->u.fn.body);
     }
   }
 }

@@ -163,6 +163,12 @@ static bool field_of_assigned_owner(const Uses *pass, const MsExpr *expr) {
   return owner_ref != NULL && owner_ref->kind == MS_REF_LOCAL && owner_ref->local == pass->assigned;
 }
 
+static void set_use(Uses *pass, MsNode id, uint8_t use) {
+  if (!pass->report && id < pass->facts->node_count) {
+    pass->facts->uses[id] = use;
+  }
+}
+
 /* `value.get()` of a nullable or Result the callable owns, handed on: the payload leaves `value`. The call carries the
  * move, since the lowering of `value` itself reads it in place and takes the payload out at the call. */
 static bool payload_of_owner(Uses *pass, const MsExpr *expr) {
@@ -175,7 +181,7 @@ static bool payload_of_owner(Uses *pass, const MsExpr *expr) {
       ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
     return false;
   }
-  pass->facts->uses[expr->id] = MS_USE_MOVE;
+  set_use(pass, expr->id, MS_USE_MOVE);
   return true;
 }
 
@@ -186,7 +192,7 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
   }
   if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY) {
     if (expr->u.bin.left->kind == MS_E_NAME && place_root(pass, expr->u.bin.left)) {
-      pass->facts->uses[expr->id] = MS_USE_MOVE;
+      set_use(pass, expr->id, MS_USE_MOVE);
     }
     return;
   }
@@ -200,8 +206,8 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
     if (named->kind == MS_E_NAME && place_root(pass, named) && ty != MS_TY_NONE &&
         ms_class_of(pass->classes, ty) != MS_CLASS_COPY &&
         ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, named->id), MS_BUILTIN_Nullable)) {
-      pass->facts->uses[expr->id] = MS_USE_MOVE;
-      pass->facts->uses[named->id] = MS_USE_MOVE;
+      set_use(pass, expr->id, MS_USE_MOVE);
+      set_use(pass, named->id, MS_USE_MOVE);
     }
     return;
   }
@@ -217,7 +223,7 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
     return;
   }
   if (field_of_assigned_owner(pass, expr)) {
-    pass->facts->uses[expr->id] = MS_USE_MOVE;
+    set_use(pass, expr->id, MS_USE_MOVE);
     return;
   }
   const bool temporary = expr->kind == MS_E_MEMBER && part_of_fresh_call(pass, expr);
@@ -228,7 +234,7 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
   if (ty == MS_TY_NONE || ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
     return;
   }
-  pass->facts->uses[expr->id] = MS_USE_MOVE;
+  set_use(pass, expr->id, MS_USE_MOVE);
 }
 
 /* Whether every arm of the `if` or `match` yields a parameter the callable does not own, so the binding of the result
@@ -273,7 +279,7 @@ static void visit_call(Uses *pass, const MsExpr *call) {
                      "read its parts in place, or copy only the part you need, such as its items");
     }
     if ((receiver->kind == MS_E_NAME || receiver->kind == MS_E_MEMBER) && place_root(pass, receiver)) {
-      pass->facts->uses[receiver->id] = MS_USE_CLONE;
+      set_use(pass, receiver->id, MS_USE_CLONE);
     }
     return;
   }
@@ -284,7 +290,7 @@ static void visit_call(Uses *pass, const MsExpr *call) {
     uint32_t arg_idx = 0;
     const MsCallArg *arg = fact == NULL ? NULL : ms_own_call_arg_for(fact, value, &arg_idx);
     if (constructor && stored_param(pass, value)) {
-      pass->facts->uses[value->id] = MS_USE_MOVE;
+      set_use(pass, value->id, MS_USE_MOVE);
     }
     if (arg != NULL && ms_own_look_field(pass->program, fact, arg_idx)) {
       continue;
@@ -453,7 +459,7 @@ static void borrow_expr(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
   uint32_t binding = 0;
   if (expr->kind == MS_E_NAME && ms_bind_of(pass->facts, expr->id, &binding)) {
-    pass->facts->uses[expr->id] = MS_USE_BORROW;
+    set_use(pass, expr->id, MS_USE_BORROW);
   }
   for (uint32_t arm = 0; expr->kind == MS_E_MATCH && !owned_name(pass, expr->u.match.scrutinee) &&
                          arm < expr->u.match.arms.len;
@@ -484,7 +490,7 @@ static void consume_scrutinees(void *ctx, const MsExpr *expr) {
     const MsRef *bound = ms_facts_ref(pass->facts, one->id);
     for (uint32_t at = 0; bound != NULL && bound->kind == MS_REF_CASE && at < one->bindings.len; at++) {
       if (ms_bind_id_list_contains(&pass->moved, bound->local + at)) {
-        pass->facts->uses[expr->u.match.scrutinee->id] = MS_USE_MOVE;
+        set_use(pass, expr->u.match.scrutinee->id, MS_USE_MOVE);
       }
     }
   }
@@ -655,8 +661,18 @@ static void consume_loops(void *ctx, const MsStmt *stmt) {
   const MsRef *list_ref = ms_facts_ref(pass->facts, iter->id);
   const bool owned = resource || (list_ref != NULL && list_ref->kind == MS_REF_LOCAL);
   if ((moved.found && owned) || (resource && last_use_outside_loops(pass, pass->params, pass->body, stmt, iter))) {
-    pass->facts->uses[iter->id] = MS_USE_MOVE;
+    set_use(pass, iter->id, MS_USE_MOVE);
   }
+}
+
+static void prep_stmt(void *ctx, const MsStmt *stmt) {
+  collect_views(ctx, stmt);
+  note_swap_stmt(ctx, stmt);
+}
+
+static void prep_expr(void *ctx, const MsExpr *expr) {
+  borrow_expr(ctx, expr);
+  note_swap_expr(ctx, expr);
 }
 
 static void note_changed_input(void *ctx, const MsExpr *expr) {
@@ -690,6 +706,17 @@ static bool needs_marking(Uses *pass, MsParams params, MsStmts body) {
   return pass->dirty;
 }
 
+static bool consume_enter_stmt(void *ctx, const MsStmt *stmt) {
+  if (stmt->kind != MS_S_FOR) {
+    return false;
+  }
+  const MsVisitor v = {.ctx = ctx, .expr = consume_scrutinees, .enter_stmt = consume_enter_stmt};
+  ms_walk_expr(&v, stmt->u.each.iter);
+  ms_walk_block(&v, stmt->u.each.body);
+  consume_loops(ctx, stmt);
+  return true;
+}
+
 static void mark_callable(void *ctx, const MsOwnCallable *c) {
   Uses *pass = ctx;
   if (!needs_marking(pass, c->params, c->body)) {
@@ -705,19 +732,21 @@ static void mark_callable(void *ctx, const MsOwnCallable *c) {
   pass->cand_places.len = 0;
   pass->pending_places.len = 0;
   pass->moving = ms_own_moving_mask(pass->facts, c->params, c->consuming);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = collect_views, .expr = borrow_expr}, c->params, c->body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = note_swap_stmt, .expr = note_swap_expr}, c->params, c->body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = visit_expr}, c->params, c->body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_moved_names}, c->params, c->body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = consume_scrutinees}, c->params, c->body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = consume_loops}, c->params, c->body);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = prep_stmt, .expr = prep_expr}, c->params, c->body);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = visit_expr,
+                                .leave_expr = pass->report ? NULL : note_moved_names},
+                   c->params, c->body);
+  if (!pass->report) {
+    ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = consume_scrutinees, .enter_stmt = consume_enter_stmt},
+                     c->params, c->body);
+  }
 }
 
 static void mark_module(Uses *pass, const MsModule *tree) {
   for (uint32_t index = 0; index < tree->ndecls; index++) {
     const MsDecl *decl = tree->decls[index];
     if (!ms_own_decl_callables(decl, MS_OWN_CALL_TESTS, mark_callable, pass)) {
-      ms_walk_decl(&(MsVisitor){.ctx = pass, .stmt = collect_views, .expr = borrow_expr}, decl);
+      ms_walk_decl(&(MsVisitor){.ctx = pass, .stmt = prep_stmt, .expr = prep_expr}, decl);
       ms_walk_decl(&(MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = visit_expr}, decl);
     }
   }
@@ -728,8 +757,8 @@ static void run_uses(MsCheckProgram *program, MsClassifier *classes, bool report
     if (program->modules.ptr[module].own_cached) {
       continue;
     }
-    Uses pass = {.program = program, .module = module, .report = report, .seen = seen, .classes = classes, .facts = &program->modules.ptr[module].facts,
-                 .names = program->names, .assigned = UINT32_MAX};
+    Uses pass = {.program = program, .module = module, .report = report, .seen = seen, .classes = classes,
+                 .facts = &program->modules.ptr[module].facts, .names = program->names, .assigned = UINT32_MAX};
     if (pass.facts->uses == NULL) {
       continue;
     }
@@ -755,7 +784,6 @@ void ms_own_uses_seen_free(MsUsesSeen *seen) {
   }
 }
 
-/* Records the columns as the run left them. */
 static MsUsesSeen *take_seen(MsCheckProgram *program, MsUsesSeen *old) {
   const unsigned runs = old == NULL ? 1 : old->runs + 1;
   ms_own_uses_seen_free(old);
@@ -795,34 +823,5 @@ void ms_own_uses(MsCheckProgram *program, MsClassifier *classes, MsUsesSeen **se
 }
 
 void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes) {
-  /* The borrowed-result masks exist only now, so the walk runs again with them; what it marks is already settled. */
-  size_t total = 0;
-  for (uint32_t module = 0; module < program->modules.len; module++) {
-    if (program->modules.ptr[module].own_cached) continue;
-    total += program->modules.ptr[module].facts.uses == NULL ? 0 : program->modules.ptr[module].facts.node_count;
-  }
-  uint8_t *saved = malloc(total == 0 ? 1 : total);
-  size_t at = 0;
-  for (uint32_t module = 0; saved != NULL && module < program->modules.len; module++) {
-    if (program->modules.ptr[module].own_cached) continue;
-    const MsFacts *facts = &program->modules.ptr[module].facts;
-    if (facts->uses != NULL) {
-      memcpy(saved + at, facts->uses, facts->node_count);
-      at += facts->node_count;
-    }
-  }
-  if (saved == NULL) {
-    return;
-  }
   run_uses(program, classes, true, NULL);
-  at = 0;
-  for (uint32_t module = 0; module < program->modules.len; module++) {
-    if (program->modules.ptr[module].own_cached) continue;
-    const MsFacts *facts = &program->modules.ptr[module].facts;
-    if (facts->uses != NULL) {
-      memcpy(facts->uses, saved + at, facts->node_count);
-      at += facts->node_count;
-    }
-  }
-  free(saved);
 }

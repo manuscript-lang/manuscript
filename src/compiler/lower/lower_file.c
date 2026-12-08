@@ -6,6 +6,7 @@
 #include "base/sha256.h"
 #include "base/sort.h"
 #include "compiler/own/own.h"
+#include "compiler/syntax/walk.h"
 
 static void hash_u8(MsSha256 *ctx, uint8_t v) { ms_sha256_update(ctx, ms_span_of(&v, 1)); }
 
@@ -234,37 +235,83 @@ static void hash_decl_slice(MsSha256 *ctx, MsSpan source, uint32_t start, uint32
   }
 }
 
+typedef struct BorrowSummaryWalk {
+  const MsFacts *facts;
+  MsSpan source;
+  MsSha256 *ctx;
+  bool has_resource_closer;
+} BorrowSummaryWalk;
+
+static void walk_borrow_summary_stmt(void *env, const MsStmt *stmt) {
+  BorrowSummaryWalk *w = env;
+  if (stmt->kind == MS_S_BIND) {
+    const MsCloser *closer = ms_facts_closer(w->facts, stmt->u.bind.pattern->id);
+    if (closer != NULL && (closer->flags & MS_CLOSER_DROP) == 0) {
+      w->has_resource_closer = true;
+    }
+  } else if (stmt->kind == MS_S_RETURN) {
+    hash_u8(w->ctx, 1);
+    if (stmt->u.expr != NULL && stmt->pos.offset <= stmt->u.expr->end.offset &&
+        stmt->u.expr->end.offset <= w->source.len) {
+      hash_decl_slice(w->ctx, w->source, stmt->pos.offset, stmt->u.expr->end.offset);
+    } else {
+      hash_u8(w->ctx, 0);
+    }
+  }
+}
+
+/* For non-generic `result_borrows` callables, callers only read `borrows_result()` (which inspects non-drop
+ * closer bindings and `return` expressions), never the rest of the body. */
+static void hash_borrow_body_summary(MsSha256 *ctx, const MsModuleInfo *info, const MsFunc *func) {
+  BorrowSummaryWalk walk = {.facts = &info->facts, .source = info->source, .ctx = ctx, .has_resource_closer = false};
+  const MsVisitor visitor = {.ctx = &walk, .stmt = walk_borrow_summary_stmt};
+  ms_walk_block(&visitor, func->body);
+  hash_u8(ctx, walk.has_resource_closer ? 2 : 3);
+}
+
 static void compute_self_dep_hash(const MsCheckProgram *program, uint32_t module, uint8_t out[MS_SHA256_HEX_LEN]) {
   const MsModuleInfo *info = &program->modules.ptr[module];
   const MsModule *tree = info->tree;
   MsSha256 ctx;
   ms_sha256_init(&ctx);
-  ms_sha256_update(&ctx, ms_span_of_text("ms-file-self-dep-v1"));
+  ms_sha256_update(&ctx, ms_span_of_text("ms-file-self-dep-v2"));
   for (uint32_t i = 0; tree != NULL && i < tree->ndecls; i++) {
     const MsDecl *d = tree->decls[i];
     const uint32_t decl_end = i + 1 < tree->ndecls ? tree->decls[i + 1]->pos.offset : (uint32_t)info->source.len;
     if (d->kind == MS_D_FN) {
       const MsFunc *f = &d->u.fn;
-      const bool generic = f->type_params.len > 0;
-      const bool borrowed = ms_own_result_is_borrowed(program, module, d->id);
-      if (generic || borrowed) {
-        hash_u8(&ctx, generic ? 1 : 2);
+      if (f->type_params.len > 0) {
+        hash_u8(&ctx, 1);
         hash_span(&ctx, ms_names_span(program->names, f->name));
         hash_decl_slice(&ctx, info->source, d->pos.offset, decl_end);
+      } else if (ms_own_result_is_borrowed(program, module, d->id)) {
+        hash_u8(&ctx, 2);
+        hash_span(&ctx, ms_names_span(program->names, f->name));
+        hash_borrow_body_summary(&ctx, info, f);
       }
     } else if (d->kind == MS_D_IMPL) {
       const bool impl_gen = d->u.impl.bounds.len > 0 ||
                             (d->u.impl.receiver != NULL && d->u.impl.receiver->args.len > 0);
-      bool any = impl_gen;
-      for (uint32_t k = 0; !any && k < d->u.impl.methods.len; k++) {
-        const MsMethod *meth = d->u.impl.methods.ptr[k];
-        if (meth->func.type_params.len > 0 || ms_own_result_is_borrowed(program, module, meth->id)) {
-          any = true;
-        }
-      }
-      if (any) {
+      if (impl_gen) {
         hash_u8(&ctx, 3);
         hash_decl_slice(&ctx, info->source, d->pos.offset, decl_end);
+      } else {
+        for (uint32_t k = 0; k < d->u.impl.methods.len; k++) {
+          const MsMethod *meth = d->u.impl.methods.ptr[k];
+          if (meth->func.type_params.len > 0) {
+            const uint32_t meth_end =
+                k + 1 < d->u.impl.methods.len ? d->u.impl.methods.ptr[k + 1]->pos.offset : decl_end;
+            hash_u8(&ctx, 4);
+            hash_u32(&ctx, k);
+            hash_span(&ctx, ms_names_span(program->names, meth->func.name));
+            hash_decl_slice(&ctx, info->source, meth->pos.offset, meth_end);
+          } else if (ms_own_result_is_borrowed(program, module, meth->id)) {
+            hash_u8(&ctx, 5);
+            hash_u32(&ctx, k);
+            hash_span(&ctx, ms_names_span(program->names, meth->func.name));
+            hash_borrow_body_summary(&ctx, info, &meth->func);
+          }
+        }
       }
     }
   }

@@ -5,7 +5,7 @@ blob 0 ""
 extern @msrt_unwinding() -> bool leaf unwinding
 extern @msrt_unwinding_pause() -> void
 extern @msrt_unwinding_resume() -> void
-extern @msrt_bytes_append(ptr, uint8) -> void leaf bytes_append
+extern @msrt_bytes_append(ptr, uint8) -> void bytes_append
 extern @msrt_bytesbuilder_build(ptr) -> bytes fresh
 extern @msstd_value_to_string(ptr, ptr) -> str fresh
 extern @msrt_io_write_stdout_end(str, str) -> void
@@ -26,7 +26,7 @@ b0:
   br b1(%4) !0:5:5
 b1(%7: int):
   %8: bool = icmp.lt %7, %0 !0:5:5
-  br_if %8, b2(), b6() !0:5:5
+  br_if %8, b2(), b8() !0:5:5
 b2():
   %9: int = iconst 251 !0:6:9
   %10: int = srem %7, %9 !0:6:9
@@ -40,38 +40,49 @@ b4():
   %14: uint8 = iconst 0 !0:6:31
   br b5(%14) !0:6:31
 b5(%15: move uint8):
-  br b10(%3, %15) !0:6:13
+  br b12(%3, %15) !0:6:13
 b6():
-  %16: bytes = take bytes %3 !0:8:5
-  %17: ptr = slot bytes !0:8:16
-  put %17, %16 !0:8:16
-  %18: bytes = call.rt @msrt_bytesbuilder_build (%17) !0:8:16
-  %19: bool = call.rt @msrt_unwinding () !0:8:16
-  br_if %19, b7(), b8() !0:8:16
+  %16: void = call.rt @msrt_unwinding_pause () !0:6:13
+  %17: bytes = take bytes %3
+  drop %17
+  %18: void = call.rt @msrt_unwinding_resume () !0:6:13
+  %19: bytes = undef !0:6:13
+  ret %19 !0:6:13
 b7():
-  forget %18 !0:8:16
-  %20: bytes = undef !0:8:16
-  ret %20 !0:8:16
+  %20: int = iadd %7, %5 !0:5:5
+  br b1(%20) !0:5:5
 b8():
-  ret %18 !0:8:16
-b9(%21: void):
-  %22: int = iadd %7, %5 !0:5:5
-  br b1(%22) !0:5:5
-b10(%23: ptr, %24: uint8):
-  %25: int = conv %24 !0:6:13
-  %26: ptr = load ptr %23 !0:6:13
-  %27: int = iconst 8 !0:6:13
-  %28: ptr = ptr.add %23, %27 !0:6:13
-  %29: int = load int %28 !0:6:13
-  %30: ptr = ptr.add %26, %29 !0:6:13
-  ptr.storeu 1 %30, %25 !0:6:13
-  %31: int = iconst 8 !0:6:13
-  %32: ptr = ptr.add %23, %31 !0:6:13
-  %33: int = iconst 1 !0:6:13
-  %34: int = iadd %29, %33 !0:6:13
-  store %32, %34 !0:6:13
-  %35: void = void !0:6:13
-  br b9(%35) !0:6:13
+  %21: bytes = take bytes %3 !0:8:5
+  %22: ptr = slot bytes !0:8:16
+  put %22, %21 !0:8:16
+  %23: bytes = call.rt @msrt_bytesbuilder_build (%22) !0:8:16
+  %24: bool = call.rt @msrt_unwinding () !0:8:16
+  br_if %24, b9(), b10() !0:8:16
+b9():
+  forget %23 !0:8:16
+  %25: bytes = undef !0:8:16
+  ret %25 !0:8:16
+b10():
+  ret %23 !0:8:16
+b11(%26: void):
+  %27: bool = call.rt @msrt_unwinding () !0:6:13
+  br_if %27, b6(), b7() !0:6:13
+b12(%28: ptr, %29: uint8):
+  %30: int = conv %29 !0:6:13
+  %31: ptr = load ptr %28 !0:6:13
+  %32: int = iconst 8 !0:6:13
+  %33: ptr = ptr.add %28, %32 !0:6:13
+  %34: int = load int %33 !0:6:13
+  %35: ptr = ptr.add %31, %34 !0:6:13
+  ptr.storeu 1 %35, %30 !0:6:13
+  %36: int = iconst 8 !0:6:13
+  %37: ptr = ptr.add %28, %36 !0:6:13
+  %38: int = iconst 1 !0:6:13
+  %39: int = iadd %34, %38 !0:6:13
+  store %37, %39 !0:6:13
+  %40: void = void !0:6:13
+  br b11(%40) !0:6:13
+  scope "close.drop.5" 4294967295 0 0
   scope "bytes_append_reserved" 4294967295 0 6
   name %0 "n" param 0
 }
@@ -90,22 +101,22 @@ b2():
   drop %1 !0:12:20:1
   %4: str = str "\n" !0:12:20:2
   %5: str = clone %4 !0:12:20:2
-  %6: ptr = shape int !1:199:36:3
-  %7: ptr = slot int !1:199:36:3
-  store %7, %3 !1:199:36:3
-  %8: str = call.rt @msstd_value_to_string (%6, %7) !1:199:36:3
-  %9: bool = call.rt @msrt_unwinding () !1:199:36:3
-  br_if %9, b3(), b4() !1:199:36:3
+  %6: ptr = shape int !1:239:36:3
+  %7: ptr = slot int !1:239:36:3
+  store %7, %3 !1:239:36:3
+  %8: str = call.rt @msstd_value_to_string (%6, %7) !1:239:36:3
+  %9: bool = call.rt @msrt_unwinding () !1:239:36:3
+  br_if %9, b3(), b4() !1:239:36:3
 b3():
-  drop %5 !1:199:36:3
-  forget %8 !1:199:36:3
-  br b5() !1:199:36:3
+  drop %5 !1:239:36:3
+  forget %8 !1:239:36:3
+  br b5() !1:239:36:3
 b4():
-  %10: void = call.rt @msrt_io_write_stdout_end (%8, %5) !1:199:5:3
-  drop %5 !1:199:5:3
-  drop %8 !1:199:5:3
-  %11: bool = call.rt @msrt_unwinding () !1:199:5:3
-  br b5() !1:199:5:3
+  %10: void = call.rt @msrt_io_write_stdout_end (%8, %5) !1:239:5:3
+  drop %5 !1:239:5:3
+  drop %8 !1:239:5:3
+  %11: bool = call.rt @msrt_unwinding () !1:239:5:3
+  br b5() !1:239:5:3
 b5():
   %12: int = iconst 0
   ret %12

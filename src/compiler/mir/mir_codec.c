@@ -401,7 +401,6 @@ static void c_extern(Codec *c, MirExtern *ext) {
   c_bool(c, &ext->indirect);
   c_bool(c, &ext->c_abi);
   c_u8(c, &ext->role);
-  c_u8(c, &ext->twin);
 }
 
 /* ---- the module ---- */

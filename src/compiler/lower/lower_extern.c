@@ -68,7 +68,9 @@ MirValue fn_move_out_of_scope(LowerFn *fn, MirValue value) {
   return value;
 }
 
-static MirValue spill_scalar(LowerFn *fn, MirValue value, bool moved) {
+/* The address the native reads `value` from: a scalar or a value held by address goes in a slot of its own (owning it
+ * when `moved`); any other value is its own address. */
+MirValue fn_spill_operand(LowerFn *fn, MirValue value, bool moved) {
   const MirTy ty = mir_b_ty(&fn->b, value);
   if (!mir_is_scalar(fn->cx->module, ty) && !spilled_by_address(fn, value)) {
     return value;
@@ -209,7 +211,7 @@ bool fn_signature_arguments(LowerFn *fn, const MsNativeSig *sig, const MirValue 
       if (taken && spilled_by_address(fn, operand)) {
         operand = fn_move_out_of_scope(fn, operand);
       }
-      out[used++] = kind == NS_ADDR_IN || kind == NS_ADDR_MUT ? spill_scalar(fn, operand, taken)
+      out[used++] = kind == NS_ADDR_IN || kind == NS_ADDR_MUT ? fn_spill_operand(fn, operand, taken)
                     : kind == NS_VALUE                         ? fn_native_scalar(fn, operand)
                                                                : operand;
     } else {
@@ -738,11 +740,7 @@ bool fn_native_takes_dying(const struct MsNativeSig *sig) {
     taker = ms_native_sig_find(ms_strbuild_span(&text));
     ms_strbuild_free(&text);
   }
-  return taker != NULL && taker->leaf && taker->count > 0 &&
+  return taker != NULL && taker->count > 0 &&
          taker->kinds[0] == (sig->kinds[0] == NS_VEC_IN ? NS_VEC_MUT : NS_STR_MUT);
 }
 
-MirTwin fn_native_twin(const struct MsNativeSig *sig) {
-  return sig != NULL && sig->twin != NULL && ms_span_is_text(ms_span_of_text(sig->twin), "split_view") ? MTW_SPLIT_VIEW
-                                                                                                       : MTW_NONE;
-}

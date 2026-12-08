@@ -80,4 +80,17 @@ const MsBinding *ms_scope_lookup(const MsBindingList *scope, MsName name);
 
 void ms_scope_walk_module(const MsModule *tree, const MsScopeVisitor *visitor, MsNames *names);
 
+void ms_check_names(MsCheckProgram *program, uint32_t module);
+
+/* Whether any enum of any loaded module has a case called `name`. */
+bool ms_check_is_case_name(const MsCheckProgram *program, MsName name);
+
+typedef struct MsVarFix {
+  MsPos pos, end;
+  MsString replacement; /* owned */
+} MsVarFix;
+
+/* Rewrites `name := v` / `name: T := v` at `decl` into `var` form (`x: T` gains `var`), or returns false. */
+bool ms_var_fix(MsSpan source, MsPos decl, MsVarFix *fix);
+
 #endif

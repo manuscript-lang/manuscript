@@ -15,44 +15,6 @@
 
 /* ---- types ---- */
 
-MsTy ms_check_replace_type(MsTyTable *types, MsTy ty, MsTy from, MsTy to) {
-  if (ty == from) {
-    return to;
-  }
-  const MsTyRow row = *ms_ty_row(types, ty);
-  if (row.arg_count == 0 && row.param_count == 0 && row.result == MS_TY_NONE) {
-    return ty;
-  }
-  MsTyList args = {0};
-  MsTyParamList params = {0};
-  bool changed = false;
-  for (uint32_t index = 0; index < row.arg_count; index++) {
-    const MsTy before = types->args_pool.ptr[row.args_at + index];
-    const MsTy after = ms_check_replace_type(types, before, from, to);
-    changed = changed || after != before;
-    ms_ty_list_push(&args, after);
-  }
-  for (uint32_t index = 0; index < row.param_count; index++) {
-    MsTyParam param = types->params_pool.ptr[row.params_at + index];
-    const MsTy after = ms_check_replace_type(types, param.ty, from, to);
-    changed = changed || after != param.ty;
-    param.ty = after;
-    ms_ty_param_list_push(&params, param);
-  }
-  const MsTy result = row.result == MS_TY_NONE ? MS_TY_NONE : ms_check_replace_type(types, row.result, from, to);
-  MsTy out = ty;
-  if (changed || result != row.result) {
-    const MsTyDesc desc = {.name = row.name, .id = row.id, .kind = (MsTyKind)row.kind,
-                           .builtin = (MsBuiltin)row.builtin, .def = row.def, .args = args.ptr,
-                           .arg_count = row.arg_count, .params = params.ptr, .param_count = row.param_count,
-                           .result = result, .result_ref = row.result_ref};
-    out = ms_ty_intern(types, &desc);
-  }
-  ms_ty_list_free(&args);
-  ms_ty_param_list_free(&params);
-  return out;
-}
-
 /* The definition of an interface type, or NULL for any other type. */
 static const MsDef *contract_def(const MsCheckProgram *program, MsTy contract) {
   const MsTyRow *row = ms_ty_row(&program->types, contract);
@@ -361,45 +323,21 @@ static bool builtin_comparable(const MsTyTable *types, MsTy ty) {
          builtin == MS_BUILTIN_Decimal || builtin == MS_BUILTIN_BigInt || builtin == MS_BUILTIN_Timestamp;
 }
 
-static size_t shape_slot(const MsPropertyMemo *memo, uint64_t key) {
-  size_t at = (size_t)(key * 0x9E3779B97F4A7C15ull >> 32) & (memo->shape_cap - 1);
-  while (memo->shapes[at].stamp != 0 && memo->shapes[at].key != key) {
-    at = (at + 1) & (memo->shape_cap - 1);
-  }
-  return at;
-}
-
-static void shape_grow(MsPropertyMemo *memo) {
-  MsShapeSlot *old = memo->shapes;
-  const size_t old_cap = memo->shape_cap;
-  memo->shape_cap = old_cap == 0 ? 256 : old_cap * 2;
-  memo->shapes = ms_alloc_zeroed(memo->shape_cap * sizeof *memo->shapes);
-  for (size_t index = 0; index < old_cap; index++) {
-    if (old[index].stamp != 0) {
-      memo->shapes[shape_slot(memo, old[index].key)] = old[index];
-    }
-  }
-  ms_free(old);
-}
-
 /* Whether `receiver` meets the shape of `contract`, remembered until the method table grows. */
 static bool shape_met(MsCheckProgram *program, MsTy receiver, MsTy contract) {
   MsPropertyMemo *memo = &program->properties;
   const uint64_t key = (uint64_t)receiver << 32 | contract;
   const uint32_t stamp = (uint32_t)program->methods.len + 1;
-  if (memo->shape_cap != 0) {
-    const MsShapeSlot *slot = &memo->shapes[shape_slot(memo, key)];
-    if (slot->stamp == stamp && slot->key == key) {
-      return slot->result;
-    }
+  if (memo->shape_stamp != stamp) {
+    ms_shape_map_free(&memo->shapes);
+    memo->shape_stamp = stamp;
+  }
+  const uint8_t *cached = ms_shape_map_get(&memo->shapes, key);
+  if (cached != NULL) {
+    return *cached != 0;
   }
   const bool met = ms_check_shape_gap(program, receiver, contract, NULL);
-  if ((memo->shape_len + 1) * 2 > memo->shape_cap) {
-    shape_grow(memo);
-  }
-  MsShapeSlot *slot = &memo->shapes[shape_slot(memo, key)];
-  memo->shape_len += slot->stamp == 0;
-  *slot = (MsShapeSlot){.key = key, .stamp = stamp, .result = met};
+  ms_shape_map_put(&memo->shapes, key, met ? 1 : 0);
   return met;
 }
 
@@ -612,19 +550,6 @@ bool ms_check_standard_operation(MsCheckProgram *program, MsName name, MsTy rece
 
 /* ---- bound checks of type arguments (from bounds.c) ---- */
 
-static bool holds_function(const MsTyTable *types, MsTy ty) {
-  if (ms_ty_kind(types, ty) == MS_TY_FUNCTION) {
-    return true;
-  }
-  const MsTy *args = ms_ty_args(types, ty);
-  for (size_t index = 0; index < ms_ty_arg_count(types, ty); index++) {
-    if (holds_function(types, args[index])) {
-      return true;
-    }
-  }
-  return false;
-}
-
 static bool is_collection(const MsTyTable *types, MsTy ty) {
   return ms_ty_is(types, ty, MS_BUILTIN_List) || ms_ty_is(types, ty, MS_BUILTIN_Map) ||
          ms_ty_is(types, ty, MS_BUILTIN_Set);
@@ -666,9 +591,9 @@ void ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, 
                                    "be a set element or map key; key on a plain value such as an Int id instead", lead);
   } else if (ms_ty_is(types, bound, MS_BUILTIN_Clonable) && !variable) {
     ms_check_appendf(program, out, "%Sit is or holds %s, so it cannot be cloned; move it, or use it in place", lead,
-                     ms_check_closeable(program, ty) ? "a Closeable resource, which has one owner and closes once"
-                     : holds_function(types, ty)     ? "a function value, which owns its captures and has one owner"
-                                                     : "a native value without a `clone` of its own, which has one owner");
+                     ms_check_closeable(program, ty)             ? "a Closeable resource, which has one owner and closes once"
+                     : ms_ty_holds_kind(types, ty, MS_TY_FUNCTION) ? "a function value, which owns its captures and has one owner"
+                                                                   : "a native value without a `clone` of its own, which has one owner");
   } else if (ms_ty_kind(types, ty) == MS_TY_TYPE || ms_ty_kind(types, ty) == MS_TY_ALTERNATIVE) {
     ms_check_appendf(program, out, "%Sgive %T the methods %T declares, or %s", lead, ty, bound, alternative);
   } else {
