@@ -4,7 +4,6 @@
 #include "base/file.h"
 #include "base/path.h"
 #include "base/message.h"
-#include "compiler/project/manifest.h"
 #include "compiler/project/project_internal.h"
 
 enum { OS_ENOENT = 2, OS_EACCES = 13, OS_ENOTDIR = 20 };

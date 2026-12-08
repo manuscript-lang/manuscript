@@ -9,8 +9,7 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
-#include "compiler/project/lock.h"
-#include "compiler/project/package.h"
+#include "compiler/project/manifest.h"
 #include "compiler/project/project.h"
 #include "cli/package_validate.h"
 

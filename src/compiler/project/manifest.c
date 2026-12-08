@@ -1,6 +1,5 @@
 /* compiler/project/manifest.c: ms.toml validation, The TOML syntax errors are this reader's own wording. */
-#include "compiler/project/manifest.h"
-#include "compiler/project/manifest_internal.h"
+#include "compiler/project/project_internal.h"
 
 #include <errno.h>
 

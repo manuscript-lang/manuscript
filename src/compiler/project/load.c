@@ -10,8 +10,6 @@
 #include "base/path.h"
 #include "base/utf8.h"
 #include "base/message.h"
-#include "compiler/project/manifest.h"
-#include "compiler/project/package.h"
 #include "compiler/project/project_internal.h"
 #include "compiler/syntax/parse.h"
 

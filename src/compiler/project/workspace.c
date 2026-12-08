@@ -1,5 +1,5 @@
 /* compiler/project/workspace.c: workspaces: the members a root `ms.toml` names. */
-#include "compiler/project/workspace.h"
+#include "compiler/project/project_internal.h"
 
 #include <errno.h>
 
@@ -9,7 +9,6 @@
 #include "base/path.h"
 #include "base/sort.h"
 #include "base/string.h"
-#include "compiler/project/project_internal.h"
 
 static bool fail_message(MsProjectError *error, MsSpan message) {
   ms_project_error_message(error, message);

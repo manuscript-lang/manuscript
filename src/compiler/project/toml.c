@@ -1,5 +1,5 @@
 /* compiler/project/toml.c: the TOML subset of ms.toml (see toml.h). */
-#include "compiler/project/toml.h"
+#include "compiler/project/project_internal.h"
 #include "base/chars.h"
 
 #include "base/strbuild.h"

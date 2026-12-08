@@ -6,10 +6,7 @@
 #include "base/path.h"
 #include "base/sha256.h"
 #include "base/sort.h"
-#include "compiler/project/attach_internal.h"
-#include "compiler/project/lock.h"
-#include "compiler/project/solve.h"
-#include "compiler/project/workspace.h"
+#include "compiler/project/project_internal.h"
 
 /* The most nested packages one project may pull in a chain. */
 enum { kMaxDepth = 8 };

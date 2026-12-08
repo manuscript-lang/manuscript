@@ -2,8 +2,7 @@
  * downloads of what was picked. */
 #include "base/message.h"
 #include "base/sort.h"
-#include "compiler/project/package.h"
-#include "compiler/project/solve_internal.h"
+#include "compiler/project/project_internal.h"
 
 static bool satisfies(const MsDependency *dep, const MsVersion *version) {
   return version != NULL && dep->kind == MS_SOURCE_VERSION && ms_requirement_matches(&dep->requirement, version);

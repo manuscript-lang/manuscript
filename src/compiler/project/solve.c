@@ -1,5 +1,5 @@
 /* Owns the rounds of the resolver (solve.h): collecting the requirements, comparing picks, and the final copies. */
-#include "compiler/project/solve_internal.h"
+#include "compiler/project/project_internal.h"
 
 #include "base/message.h"
 #include "base/sort.h"

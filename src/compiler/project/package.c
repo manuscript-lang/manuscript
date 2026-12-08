@@ -1,8 +1,7 @@
 /* compiler/project/package.c: package specs and the lock file. */
-#include "compiler/project/package.h"
+#include "compiler/project/project_internal.h"
 
 #include "base/message.h"
-#include "compiler/project/project_internal.h"
 
 bool ms_package_is_hex(MsSpan text, size_t len) {
   if (text.len != len) {

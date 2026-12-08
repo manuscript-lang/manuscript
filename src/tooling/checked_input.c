@@ -11,7 +11,7 @@
 #include "base/path.h"
 #include "base/sort.h"
 #include "compiler/own/own.h"
-#include "compiler/project/workspace.h"
+#include "compiler/project/manifest.h"
 #include "compiler/syntax/diag_json.h"
 
 #ifndef MS_VERSION

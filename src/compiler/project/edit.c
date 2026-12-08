@@ -1,11 +1,10 @@
 /* Owns the text edits of ms.toml for `ms add` and `ms remove` (edit.h): whole lines are inserted or removed, so every
  * comment and the formatting of the rest of the file stay. A comment or blank line belongs to the item that follows
  * it, so removing an item removes the notes written above it. */
-#include "compiler/project/edit.h"
+#include "compiler/project/project_internal.h"
 
 #include "base/strbuild.h"
 #include "base/message.h"
-#include "compiler/project/manifest_internal.h"
 
 /* The text with LF line endings, split into lines. */
 typedef struct Lines {

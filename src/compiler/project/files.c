@@ -6,8 +6,7 @@
 #include "base/file.h"
 #include "base/path.h"
 #include "base/message.h"
-#include "compiler/project/manifest.h"
-#include "compiler/project/workspace.h"
+#include "compiler/project/project_internal.h"
 
 static bool stat_failure(MsArena *arena, MsSpan target, MsProjectError *error) {
   MsString real = ms_string_empty();

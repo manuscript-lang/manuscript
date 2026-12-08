@@ -1,6 +1,6 @@
 /* Owns ms.lock and the package cache of lock.h: ids, reading and writing the lock, the cache directory and the index
  * of a package tree. */
-#include "compiler/project/lock.h"
+#include "compiler/project/project_internal.h"
 
 #include "base/dir.h"
 #include "base/env.h"
@@ -9,8 +9,6 @@
 #include "base/path.h"
 #include "base/sha256.h"
 #include "base/sort.h"
-#include "compiler/project/package.h"
-#include "compiler/project/project_internal.h"
 
 enum { kMaxPackageBytes = 64 << 20 };
 

@@ -1,6 +1,6 @@
 /* Owns the effect patterns of package.h and the check of what a project allows a package. */
 #include "base/message.h"
-#include "compiler/project/attach_internal.h"
+#include "compiler/project/project_internal.h"
 
 /* Whether the effect pattern `declared` is inside what the pattern `allowed` permits. */
 static bool ms_package_pattern_covers(MsSpan allowed, MsSpan declared) {

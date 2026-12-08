@@ -7,8 +7,7 @@
 #include "base/string.h"
 #include "base/sort.h"
 #include "base/message.h"
-#include "compiler/project/manifest_internal.h"
-#include "compiler/project/package.h"
+#include "compiler/project/project_internal.h"
 
 /* What a manifest string list holds, for its errors and what it may contain. */
 typedef struct ListKind {

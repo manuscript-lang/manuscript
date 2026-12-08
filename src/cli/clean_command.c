@@ -9,7 +9,7 @@
 #include "base/dir.h"
 #include "base/file.h"
 #include "base/path.h"
-#include "compiler/project/workspace.h"
+#include "compiler/project/manifest.h"
 
 enum { STATUS_OK = 0, STATUS_FAILED = 1, STATUS_USAGE = 2, MAX_ANCESTOR_STEPS = 64 };
 

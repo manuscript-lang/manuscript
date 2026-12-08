@@ -9,7 +9,7 @@
 #include "base/sort.h"
 #include "base/utf8.h"
 #include "base/message.h"
-#include "compiler/project/manifest.h"
+#include "compiler/project/project_internal.h"
 
 enum { MAX_FILE_MIB = 16, MAX_TOTAL_MIB = 64, MIB = 1024 * 1024 };
 
