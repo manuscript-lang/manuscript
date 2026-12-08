@@ -1,7 +1,6 @@
 module "main"
 file 0 "src/main.ms"
 file 1 "@std/core.ms"
-file 2 "@std/bytes.ms"
 blob 0 ""
 extern @msrt_unwinding() -> bool leaf unwinding
 extern @msrt_unwinding_pause() -> void
@@ -10,9 +9,9 @@ extern @msrt_bytes_append(ptr, uint8) -> void leaf bytes_append
 extern @msrt_bytesbuilder_build(ptr) -> bytes fresh
 extern @msstd_value_to_string(ptr, ptr) -> str fresh
 extern @msrt_io_write_stdout_end(str, str) -> void
-extern @msrt_bytesbuilder_reserve(ptr, int) -> void bytes_reserve
 extern @msrt_shield_enter() -> void leaf shield_enter
 extern @msrt_shield_exit() -> void leaf shield_exit
+extern @msrt_bytesbuilder_reserve(ptr, int) -> void bytes_reserve
 entry @main.entry
 
 fn @fill(%0: int) -> bytes !0:0:0 {
@@ -20,96 +19,77 @@ b0:
   %1: bytes = bytes 0 !0:4:15
   %2: bytes = clone %1 !0:4:15
   %3: ptr = slot bytes !0:4:15
-  %4: ptr = slot bytes !2:399:5:2
-  put %4, %2 !2:399:5:2
-  %5: void = call.rt @msrt_bytesbuilder_reserve (%4, %0) !2:399:5:2
-  %6: bytes = take bytes %4 !2:399:5:2
-  %7: bool = call.rt @msrt_unwinding () !2:399:5:2
-  br_if %7, b1(), b2() !2:399:5:2
-b1():
-  %8: void = call.rt @msrt_unwinding_pause () !2:399:5:2
-  put %3, %6 !2:399:5:2
-  %9: void = call.rt @msrt_unwinding_resume () !2:399:5:2
-  %10: void = call.rt @msrt_unwinding_pause () !0:5:9
-  %11: bytes = take bytes %3
-  drop %11
-  %12: void = call.rt @msrt_unwinding_resume () !0:5:9
-  %13: bytes = undef !0:5:9
-  ret %13 !0:5:9
+  put %3, %2 !0:4:15
+  %4: int = iconst 0 !0:5:5
+  %5: int = iconst 1 !0:5:5
+  %6: void = call.rt @msrt_bytesbuilder_reserve (%3, %0) !0:5:5
+  br b1(%4) !0:5:5
+b1(%7: int):
+  %8: bool = icmp.lt %7, %0 !0:5:5
+  br_if %8, b2(), b6() !0:5:5
 b2():
-  put %3, %6 !2:399:5:2
-  %14: int = iconst 0 !0:6:5
-  %15: int = iconst 1 !0:6:5
-  br b3(%14) !0:6:5
-b3(%16: int):
-  %17: bool = icmp.lt %16, %0 !0:6:5
-  br_if %17, b4(), b8() !0:6:5
+  %9: int = iconst 251 !0:6:9
+  %10: int = srem %7, %9 !0:6:9
+  %11: opt<uint8> = inarrow.opt %10 !0:6:31
+  %12: bool = opt.is_some %11 !0:6:31
+  br_if %12, b3(), b4() !0:6:31
+b3():
+  %13: uint8 = opt.unbox %11 !0:6:31
+  br b5(%13) !0:6:31
 b4():
-  %18: int = iconst 251 !0:7:9
-  %19: int = srem %16, %18 !0:7:9
-  %20: opt<uint8> = inarrow.opt %19 !0:7:31
-  %21: bool = opt.is_some %20 !0:7:31
-  br_if %21, b5(), b6() !0:7:31
-b5():
-  %22: uint8 = opt.unbox %20 !0:7:31
-  br b7(%22) !0:7:31
+  %14: uint8 = iconst 0 !0:6:31
+  br b5(%14) !0:6:31
+b5(%15: move uint8):
+  br b10(%3, %15) !0:6:13
 b6():
-  %23: uint8 = iconst 0 !0:7:31
-  br b7(%23) !0:7:31
-b7(%24: move uint8):
-  br b12(%3, %24) !0:7:13
+  %16: bytes = take bytes %3 !0:8:5
+  %17: ptr = slot bytes !0:8:16
+  put %17, %16 !0:8:16
+  %18: bytes = call.rt @msrt_bytesbuilder_build (%17) !0:8:16
+  %19: bool = call.rt @msrt_unwinding () !0:8:16
+  br_if %19, b7(), b8() !0:8:16
+b7():
+  forget %18 !0:8:16
+  %20: bytes = undef !0:8:16
+  ret %20 !0:8:16
 b8():
-  %25: bytes = take bytes %3 !0:9:5
-  %26: ptr = slot bytes !0:9:16
-  put %26, %25 !0:9:16
-  %27: bytes = call.rt @msrt_bytesbuilder_build (%26) !0:9:16
-  %28: bool = call.rt @msrt_unwinding () !0:9:16
-  br_if %28, b9(), b10() !0:9:16
-b9():
-  forget %27 !0:9:16
-  %29: bytes = undef !0:9:16
-  ret %29 !0:9:16
-b10():
-  ret %27 !0:9:16
-b11(%30: void):
-  %31: int = iadd %16, %15 !0:6:5
-  br b3(%31) !0:6:5
-b12(%32: ptr, %33: uint8):
-  %34: int = conv %33 !0:7:13
-  %35: ptr = load ptr %32 !0:7:13
-  %36: int = iconst 8 !0:7:13
-  %37: ptr = ptr.add %32, %36 !0:7:13
-  %38: int = load int %37 !0:7:13
-  %39: ptr = ptr.add %35, %38 !0:7:13
-  ptr.storeu 1 %39, %34 !0:7:13
-  %40: int = iconst 8 !0:7:13
-  %41: ptr = ptr.add %32, %40 !0:7:13
-  %42: int = iconst 1 !0:7:13
-  %43: int = iadd %38, %42 !0:7:13
-  store %41, %43 !0:7:13
-  %44: void = void !0:7:13
-  br b11(%44) !0:7:13
-  scope "close.drop.5" 4294967295 0 0
-  scope "BytesBuilder.reserve" 2 0 5
-  scope "bytes_append_reserved" 4294967295 0 7
+  ret %18 !0:8:16
+b9(%21: void):
+  %22: int = iadd %7, %5 !0:5:5
+  br b1(%22) !0:5:5
+b10(%23: ptr, %24: uint8):
+  %25: int = conv %24 !0:6:13
+  %26: ptr = load ptr %23 !0:6:13
+  %27: int = iconst 8 !0:6:13
+  %28: ptr = ptr.add %23, %27 !0:6:13
+  %29: int = load int %28 !0:6:13
+  %30: ptr = ptr.add %26, %29 !0:6:13
+  ptr.storeu 1 %30, %25 !0:6:13
+  %31: int = iconst 8 !0:6:13
+  %32: ptr = ptr.add %23, %31 !0:6:13
+  %33: int = iconst 1 !0:6:13
+  %34: int = iadd %29, %33 !0:6:13
+  store %32, %34 !0:6:13
+  %35: void = void !0:6:13
+  br b9(%35) !0:6:13
+  scope "bytes_append_reserved" 4294967295 0 6
   name %0 "n" param 0
-  name %0 "extra" param 2
 }
 
 fn @main.entry() -> int export {
 b0:
-  %0: int = iconst 10 !0:13:5:1
-  %1: bytes = call @fill (%0) !0:13:11:1
-  %2: bool = call.rt @msrt_unwinding () !0:13:11:1
-  br_if %2, b1(), b2() !0:13:11:1
+  %0: int = iconst 10 !0:12:5:1
+  %1: bytes = call @fill (%0) !0:12:11:1
+  %2: bool = call.rt @msrt_unwinding () !0:12:11:1
+  br_if %2, b1(), b2() !0:12:11:1
 b1():
-  forget %1 !0:13:11:1
-  br b5() !0:13:11:1
+  forget %1 !0:12:11:1
+  br b5() !0:12:11:1
 b2():
-  %3: int = list.len %1 !0:13:20:1
-  drop %1 !0:13:20:1
-  %4: str = str "\n" !0:13:20:2
-  %5: str = clone %4 !0:13:20:2
+  %3: int = list.len %1 !0:12:20:1
+  drop %1 !0:12:20:1
+  %4: str = str "\n" !0:12:20:2
+  %5: str = clone %4 !0:12:20:2
   %6: ptr = shape int !1:199:36:3
   %7: ptr = slot int !1:199:36:3
   store %7, %3 !1:199:36:3
@@ -130,8 +110,8 @@ b5():
   %12: int = iconst 0
   ret %12
   scope "main" 0 0 0
-  scope "print" 1 1 13
-  scope "print" 1 1 13
+  scope "print" 1 1 12
+  scope "print" 1 1 12
   name %3 "value" param 3
   name %5 "end" param 3
 }

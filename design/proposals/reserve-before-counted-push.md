@@ -2,7 +2,7 @@
 
 * Status: **Proposed** (2026-12-07, checked at `da5839d4`); skeptical review: approve with changes (pass slot, cost experiment, reserve limits), applied below
 * Authors: [Claude](https://claude.ai/code)
-* Implementation: not yet implemented
+* Implementation: `src/compiler/opt/opt_pushreserve.c`; the pass emits the reserve itself when the loop has none (the loop must append once on every iteration), and reuses one the program wrote
 * Issue: #8542
 * Direction: "lets do the optimizer pass" (Chinmay, 2026-12-07)
 
