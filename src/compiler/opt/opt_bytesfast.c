@@ -525,10 +525,11 @@ static bool pr_function(MirModule *m, uint32_t fi, PrHelper **helpers, uint32_t 
   MsArena arena = ms_arena_new();
   PrCtx c = {.m = m, .f = f, .arena = &arena, .nb = (uint32_t)f->blocks.len};
   bool changed = false;
-  c.preds = mir_preds(&arena, f);
-  MirBlock *order = NULL;
-  const uint32_t reachable = mir_rpo(&arena, f, &order);
-  c.idom = mir_dominators(&arena, f, order, reachable, &c.preds);
+  const OptDom dom = opt_dom_build(&arena, f);
+  c.preds = dom.preds;
+  MirBlock *const order = dom.order;
+  const uint32_t reachable = dom.reachable;
+  c.idom = dom.idom;
   opt_defs(&arena, f, &c.def, &c.def_block);
   for (uint32_t oi = 0; oi < reachable; oi++) {
     const MirBlock u = order[oi];

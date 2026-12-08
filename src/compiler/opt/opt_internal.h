@@ -110,7 +110,32 @@ typedef struct OptIncoming {
 
 OptIncoming opt_incoming_args(MsArena *arena, const MirFunc *f);
 bool opt_param_single_val(const OptIncoming *in, uint32_t row, MirValue p, const uint32_t *map, uint32_t *out);
+uint32_t *opt_csr_prefix(MsArena *arena, uint32_t *start, uint32_t n);
+bool opt_propagate_param_vals(const MirFunc *f, const OptIncoming *in, uint32_t *map);
+void opt_drop_block_params(MirModule *m, MirFunc *f, const uint32_t *base, const bool *drop);
 bool *opt_non_load_uses(MsArena *arena, const MirFunc *f);
+
+typedef struct OptDom {
+  MirPreds preds;
+  MirBlock *order, *idom;
+  uint32_t reachable;
+} OptDom;
+
+OptDom opt_dom_build(MsArena *arena, const MirFunc *f);
+
+enum { OPT_CACHE_KEYS = 7 };
+typedef struct OptCacheEntry {
+  uint64_t k[OPT_CACHE_KEYS];
+  uint32_t val;
+} OptCacheEntry;
+
+typedef struct OptCache {
+  OptCacheEntry *v;
+  uint32_t n, cap;
+} OptCache;
+
+uint32_t opt_cache_get(const OptCache *c, const uint64_t *k, uint32_t nk);
+void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint32_t val);
 
 typedef struct OptFieldTab {
   uint32_t mask;

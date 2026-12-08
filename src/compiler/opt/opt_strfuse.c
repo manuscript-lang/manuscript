@@ -497,11 +497,8 @@ static uint32_t find_take_sites(MsArena *arena, const MirModule *m, const MirFun
     return 0;
   }
   const MirBits owned = mir_owned_values(arena, m, f, true);
-  MirBlock *order = NULL;
-  const uint32_t reachable = mir_rpo(arena, f, &order);
-  const MirPreds preds = mir_preds(arena, f);
-  const MirBlock *idom = mir_dominators(arena, f, order, reachable, &preds);
-  const MirDomTree tree = mir_dom_tree(arena, f, order, reachable, idom);
+  const OptDom dom = opt_dom_build(arena, f);
+  const MirDomTree tree = mir_dom_tree(arena, f, dom.order, dom.reachable, dom.idom);
   const uint32_t insts_total = mir_inst_count(f);
   TakeSite *sites = MS_ARENA_NEW_ARRAY(arena, TakeSite, insts_total + 1);
   DropAt *drops = MS_ARENA_NEW_ARRAY(arena, DropAt, insts_total + 1);

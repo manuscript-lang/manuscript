@@ -608,11 +608,11 @@ static bool thread_func(Ut *t) {
   const uint32_t max_rounds = (uint32_t)t->f->blocks.len + 16u;
   for (uint32_t round = 0; round < max_rounds; round++) {
     MsArena arena = ms_arena_new();
-    MirBlock *order = NULL;
-    const uint32_t reachable = mir_rpo(&arena, t->f, &order);
-    const MirPreds preds = mir_preds(&arena, t->f);
-    const MirBlock *idom = mir_dominators(&arena, t->f, order, reachable, &preds);
-    const MirDomTree dom = mir_dom_tree(&arena, t->f, order, reachable, idom);
+    const OptDom cfg = opt_dom_build(&arena, t->f);
+    MirBlock *const order = cfg.order;
+    const uint32_t reachable = cfg.reachable;
+    const MirPreds preds = cfg.preds;
+    const MirDomTree dom = mir_dom_tree(&arena, t->f, order, reachable, cfg.idom);
     const UtUses uses = build_param_uses(&arena, t, order, reachable);
     bool *touched = MS_ARENA_NEW_ARRAY(&arena, bool, t->f->blocks.len + 1);
     bool did = false;

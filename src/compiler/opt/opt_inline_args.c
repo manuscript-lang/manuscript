@@ -3,19 +3,10 @@
 
 /* ---- closure arguments ---- */
 
-typedef struct IcMadeEntry {
-  uint32_t callee, code, param, copy;
-} IcMadeEntry;
-
-typedef struct IcMade {
-  IcMadeEntry *v;
-  uint32_t n, cap;
-} IcMade;
-
 typedef struct IcSpecialize {
   MirModule *m;
   MsArena *arena;
-  IcMade made;
+  OptCache made;
   uint32_t spent, ncyc;
   const bool *cyc;
   OptInlineGraph graph;
@@ -27,20 +18,6 @@ typedef struct IcSortEdit {
   MirValue addr;
   uint32_t thunk, code;
 } IcSortEdit;
-
-static uint32_t ic_made_find(const IcMade *t, uint32_t a, uint32_t b, uint32_t c) {
-  for (uint32_t i = 0; i < t->n; i++) {
-    if (t->v[i].callee == a && t->v[i].code == b && t->v[i].param == c) {
-      return t->v[i].copy;
-    }
-  }
-  return MIR_NONE;
-}
-
-static void ic_made_add(MsArena *arena, IcMade *t, uint32_t a, uint32_t b, uint32_t c, uint32_t copy) {
-  const IcMadeEntry e = {a, b, c, copy};
-  OPT_PUSH(arena, t->v, t->n, t->cap, IcMadeEntry, e);
-}
 
 static MirValue *ic_split_param(MirModule *m, MirFunc *f, const MirFunc *g, uint32_t i) {
   const uint32_t nc = g->ncaptures;
@@ -77,9 +54,7 @@ static void ic_specialized_callee(MirModule *m, uint32_t callee, uint32_t g, uin
   const MirLoc loc = f->loc;
   MirValue *caps = ic_split_param(m, f, code, i);
   const MirValue k = mir_new_value(f, ty);
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    opt_block_replace_val(&f->blocks.ptr[b], old, k);
-  }
+  mir_func_replace_uses(f, old, k);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     if (f->blocks.ptr[b].term.kind == MT_RET) {
       const MirInst drop = opt_inst_make(m, MOP_Drop, &k, 1, (MirImm){0}, MIR_NONE, f->blocks.ptr[b].term_loc);
@@ -148,7 +123,8 @@ static bool ic_specializable(const IcSpecialize *s, uint32_t fi, uint32_t ci) {
 }
 
 static uint32_t ic_specialized(IcSpecialize *s, uint32_t c, uint32_t g, uint32_t i) {
-  const uint32_t have = ic_made_find(&s->made, c, g, i);
+  const uint64_t key[3] = {c, g, i};
+  const uint32_t have = opt_cache_get(&s->made, key, 3);
   if (have != MIR_NONE) {
     return have;
   }
@@ -161,7 +137,7 @@ static uint32_t ic_specialized(IcSpecialize *s, uint32_t c, uint32_t g, uint32_t
   }
   s->spent += size;
   const uint32_t id = mir_add_func(s->m, &copy);
-  ic_made_add(s->arena, &s->made, c, g, i, id);
+  opt_cache_put(s->arena, &s->made, key, 3, id);
   return id;
 }
 
@@ -331,7 +307,7 @@ static bool ic_sort_retarget(MirFunc *f, MirValue addr, uint32_t spec) {
 
 bool opt_inline_specialize_sort_thunks(MirModule *m) {
   MsArena arena = ms_arena_new();
-  IcMade made = {0};
+  OptCache made = {0};
   bool changed = false;
   const uint32_t nfuncs = (uint32_t)m->funcs.len;
   for (uint32_t fi = 0; fi < nfuncs; fi++) {
@@ -342,14 +318,15 @@ bool opt_inline_specialize_sort_thunks(MirModule *m) {
     IcSortEdit *edits = NULL;
     const uint32_t n = ic_sort_edits(&arena, &m->funcs.ptr[fi], thunks, codes, &edits);
     for (uint32_t e = 0; e < n; e++) {
-      uint32_t spec = ic_made_find(&made, edits[e].thunk, edits[e].code, 0);
+      const uint64_t key[2] = {edits[e].thunk, edits[e].code};
+      uint32_t spec = opt_cache_get(&made, key, 2);
       MirFunc thunk;
       if (spec == MIR_NONE && !ic_specialized_thunk(m, edits[e].thunk, edits[e].code, &thunk)) {
         continue;
       }
       if (spec == MIR_NONE) {
         spec = mir_add_func(m, &thunk);
-        ic_made_add(&arena, &made, edits[e].thunk, edits[e].code, 0, spec);
+        opt_cache_put(&arena, &made, key, 2, spec);
       }
       changed |= ic_sort_retarget(&m->funcs.ptr[fi], edits[e].addr, spec);
     }

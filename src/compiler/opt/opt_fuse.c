@@ -862,11 +862,10 @@ static bool fuse_function(MirModule *m, MirFunc *f, MsName pause_name, MsName re
     }
   }
   c.uses = mir_use_counts(&arena, f);
-  c.preds = mir_preds(&arena, f);
+  const OptDom dom = opt_dom_build(&arena, f);
+  c.preds = dom.preds;
   c.stack = MS_ARENA_NEW_ARRAY(&arena, MirBlock, (size_t)f->blocks.len + 1);
-  MirBlock *order = NULL;
-  const uint32_t count = mir_rpo(&arena, f, &order);
-  c.idom = mir_dominators(&arena, f, order, count, &c.preds);
+  c.idom = dom.idom;
   c.owned = mir_owned_values(&arena, m, f, false);
   bool done = false;
   for (MirBlock r = 1; r < f->blocks.len && !done; r++) {

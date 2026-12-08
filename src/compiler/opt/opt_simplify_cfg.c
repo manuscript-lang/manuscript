@@ -4,57 +4,13 @@
 
 /* ---- block parameters ---- */
 
-/* The edges entering each block as targets: block b's are `edge[start[b]..start[b + 1]]`. */
-static const MirTarget **sf_incoming(MsArena *arena, const MirFunc *f, uint32_t **start) {
-  uint32_t *st = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->blocks.len + 1);
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    const MirTerm *t = &f->blocks.ptr[bi].term;
-    for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
-      st[mir_term_target_const(t, s)->block + 1]++;
-    }
-  }
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    st[b + 1] += st[b];
-  }
-  uint32_t *fill = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)f->blocks.len + 1);
-  __builtin_memcpy(fill, st, sizeof(uint32_t) * f->blocks.len);
-  const MirTarget **edge = MS_ARENA_NEW_ARRAY_UNINIT(arena, const MirTarget *, (size_t)st[f->blocks.len] + 1);
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    const MirTerm *t = &f->blocks.ptr[bi].term;
-    for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
-      const MirTarget *tg = mir_term_target_const(t, s);
-      edge[fill[tg->block]++] = tg;
-    }
-  }
-  *start = st;
-  return edge;
-}
-
-static MirValue sf_single_incoming(const MirTarget *const *edge, const uint32_t *start,
-                                   uint32_t bi, uint32_t pi, MirValue self) {
-  MirValue single = MIR_NONE;
-  for (uint32_t k = start[bi]; k < start[bi + 1]; k++) {
-    const MirValue a = edge[k]->args[pi];
-    if (a == self) {
-      continue;
-    }
-    if (single == MIR_NONE) {
-      single = a;
-    } else if (single != a) {
-      return MIR_NONE;
-    }
-  }
-  return single;
-}
-
 typedef struct SfParams {
   MirModule *m;
   MirFunc *f;
-  const MirTarget **edge;
-  uint32_t *start;
+  OptIncoming in;
   MirBlock *defb;
   uint32_t *uses;
-  uint8_t **drop;
+  bool *drop;
   OptSubst subst;
   bool any;
 } SfParams;
@@ -63,32 +19,20 @@ static void sf_classify_params(SfParams *s, uint32_t bi) {
   const MirBlockData *b = &s->f->blocks.ptr[bi];
   for (uint32_t pi = 0; pi < b->params.len; pi++) {
     const MirBlockParam *p = &b->params.ptr[pi];
+    const uint32_t slot = s->in.base[bi] + pi;
     const bool droppable = mir_needs_drop(s->m, s->f->values.ptr[p->value]);
     if (s->uses[p->value] == 0 && (p->mode != MM_MOVE || !droppable)) {
-      s->drop[bi][pi] = 1;
+      s->drop[slot] = true;
       s->any = true;
       continue;
     }
-    if (s->start[bi + 1] == s->start[bi]) {
-      continue;
-    }
-    const MirValue v = sf_single_incoming(s->edge, s->start, bi, pi, p->value);
-    if (v != MIR_NONE && s->defb[v] != bi) {
+    MirValue v = MIR_NONE;
+    if (opt_param_single_val(&s->in, slot, p->value, NULL, &v) && s->defb[v] != bi) {
       opt_subst_set(&s->subst, p->value, v);
-      s->drop[bi][pi] = 1;
+      s->drop[slot] = true;
       s->any = true;
     }
   }
-}
-
-static void sf_remove_args(MirTarget *t, const uint8_t *drop, uint32_t nparams) {
-  uint32_t kept = 0;
-  for (uint32_t k = 0; k < t->nargs; k++) {
-    if (k >= nparams || !drop[k]) {
-      t->args[kept++] = t->args[k];
-    }
-  }
-  t->nargs = kept;
 }
 
 /* Removes block parameters that always receive one value (or themselves), and parameters nobody
@@ -106,42 +50,19 @@ bool opt_simplify_phis_func(MirModule *m, MirFunc *f) {
   SfParams s = {
     .m = m,
     .f = f,
+    .in = opt_incoming_args(&arena, f),
     .defb = opt_def_blocks(&arena, f),
     .uses = mir_use_counts(&arena, f),
     .subst = opt_subst_new(&arena, (uint32_t)f->values.len),
   };
-  s.edge = sf_incoming(&arena, f, &s.start);
-  const size_t total_params = f->blocks.ptr[0].params.len + non_entry_params;
-  uint8_t *drop_buf = MS_ARENA_NEW_ARRAY(&arena, uint8_t, total_params + 1);
-  s.drop = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint8_t *, (size_t)f->blocks.len + 1);
-  size_t off = 0;
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    s.drop[bi] = drop_buf + off;
-    off += f->blocks.ptr[bi].params.len;
-  }
+  s.drop = MS_ARENA_NEW_ARRAY(&arena, bool, (size_t)s.in.base[f->blocks.len] + 1);
   for (uint32_t bi = 1; bi < f->blocks.len; bi++) {
     if (f->blocks.ptr[bi].params.len > 0) {
       sf_classify_params(&s, bi);
     }
   }
   if (s.any) {
-    for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-      MirTerm *t = &f->blocks.ptr[bi].term;
-      for (uint32_t k = 0; k < mir_term_ntargets(t); k++) {
-        MirTarget *tg = mir_term_target(t, k);
-        sf_remove_args(tg, s.drop[tg->block], (uint32_t)f->blocks.ptr[tg->block].params.len);
-      }
-    }
-    for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-      MirBlockData *b = &f->blocks.ptr[bi];
-      uint32_t kept = 0;
-      for (uint32_t pi = 0; pi < b->params.len; pi++) {
-        if (!s.drop[bi][pi]) {
-          b->params.ptr[kept++] = b->params.ptr[pi];
-        }
-      }
-      b->params.len = kept;
-    }
+    opt_drop_block_params(m, f, s.in.base, s.drop);
     opt_subst_apply(f, &s.subst);
   }
   ms_arena_free(&arena);
@@ -569,27 +490,20 @@ bool opt_simplify_cse(MirModule *m, MirFunc *f) {
   if (f->blocks.len == 1) {
     sb_number_block(&c, 0);
   } else {
-    MirBlock *order = NULL;
-    const uint32_t count = mir_rpo(&arena, f, &order);
-    const MirPreds preds = mir_preds(&arena, f);
-    const MirBlock *idom = mir_dominators(&arena, f, order, count, &preds);
+    const OptDom dom = opt_dom_build(&arena, f);
     uint32_t *cstart = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)f->blocks.len + 2);
-    for (uint32_t k = 0; k < count; k++) {
-      const uint32_t i = order[k];
-      if (i != 0 && idom[i] != MIR_NONE) {
-        cstart[idom[i] + 1]++;
+    for (uint32_t k = 0; k < dom.reachable; k++) {
+      const uint32_t i = dom.order[k];
+      if (i != 0 && dom.idom[i] != MIR_NONE) {
+        cstart[dom.idom[i] + 1]++;
       }
     }
-    for (uint32_t b = 0; b < f->blocks.len; b++) {
-      cstart[b + 1] += cstart[b];
-    }
-    uint32_t *fill = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, (size_t)f->blocks.len + 1);
-    __builtin_memcpy(fill, cstart, sizeof(uint32_t) * f->blocks.len);
+    uint32_t *fill = opt_csr_prefix(&arena, cstart, (uint32_t)f->blocks.len);
     uint32_t *child = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, (size_t)cstart[f->blocks.len] + 1);
-    for (uint32_t k = 0; k < count; k++) {
-      const uint32_t i = order[k];
-      if (i != 0 && idom[i] != MIR_NONE) {
-        child[fill[idom[i]]++] = i;
+    for (uint32_t k = 0; k < dom.reachable; k++) {
+      const uint32_t i = dom.order[k];
+      if (i != 0 && dom.idom[i] != MIR_NONE) {
+        child[fill[dom.idom[i]]++] = i;
       }
     }
     const uint64_t exit_bit = UINT64_C(1) << 63;

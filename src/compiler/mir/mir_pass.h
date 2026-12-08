@@ -12,6 +12,9 @@
 uint32_t mir_extern_get(MirModule *module, MsSpan name, const MirTy *params, uint32_t nparams, MirTy ret,
                         bool leaf, MirRole role);
 
+/* Whether a value of `ty` is plain memory (`allow_ptr`: pointers count as plain when dropping memory). */
+bool mir_is_plain_memory(const MirModule *module, MirTy ty, bool allow_ptr);
+
 /* Whether dropping a value of `ty` only returns memory (no file, connection or closure). */
 bool mir_drops_plain_memory(const MirModule *module, MirTy ty);
 

@@ -487,13 +487,10 @@ static void rl_csr(MsArena *a, uint32_t total, const uint32_t *key, const uint32
   for (uint32_t e = 0; e < ne; e++) {
     s[key[e] + 1]++;
   }
-  for (uint32_t n = 0; n < total; n++) {
-    s[n + 1] += s[n];
-  }
-  uint32_t *fill = RG_ZNEW(a, uint32_t, (size_t)total + 1);
+  uint32_t *fill = opt_csr_prefix(a, s, total);
   uint32_t *l = RG_ZNEW(a, uint32_t, (size_t)ne + 1);
   for (uint32_t e = 0; e < ne; e++) {
-    l[s[key[e]] + fill[key[e]]++] = item[e];
+    l[fill[key[e]]++] = item[e];
   }
   *start = s;
   *list = l;
