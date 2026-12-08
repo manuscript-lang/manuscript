@@ -26,11 +26,8 @@ typedef enum MsRequirementOp { MS_REQ_CARET, MS_REQ_TILDE, MS_REQ_EXACT } MsRequ
 
 typedef struct MsRequirement {
   MsRequirementOp op;
-  uint64_t major;
-  bool has_minor, has_patch;
-  uint64_t minor, patch;
-  const MsSpan *pre;
-  size_t npre;
+  MsVersion ver;
+  uint8_t parts;
 } MsRequirement;
 
 MS_NODISCARD bool ms_requirement_parse(MsArena *arena, MsSpan text, MsRequirement *out, MsSpan *why);
@@ -122,12 +119,6 @@ typedef struct MsManifest {
 MS_NODISCARD bool ms_manifest_read(MsArena *arena, MsSpan filename, MsManifest *out, MsProjectError *error);
 
 void ms_manifest_free(MsManifest *manifest);
-
-/* The package that holds `path` (the longest matching root), or NULL. */
-const MsPackage *ms_manifest_package_of(const MsManifest *manifest, MsSpan path);
-
-/* The manifest whose aliases and dependencies apply to imports written in `importer`. */
-const MsManifest *ms_manifest_scope(const MsManifest *manifest, MsSpan importer);
 
 /* The target of alias or embed `name` (with its `@`), or false. */
 MS_NODISCARD bool ms_manifest_find(const ManifestNameList *list, MsSpan name, MsSpan *target);
