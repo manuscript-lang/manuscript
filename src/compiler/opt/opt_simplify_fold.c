@@ -352,8 +352,11 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     }
     return true;
   }
-  case MOP_I2F:
-    return sf_ci(e, inst->args[0], &p) ? sf_set_float(fold, inst, (double)p) : true;
+  case MOP_I2F: {
+    if (!sf_ci(e, inst->args[0], &p)) { return true; }
+    const bool narrow = inst->res != MIR_NONE && e->f->values.ptr[inst->res] == MIR_FLOAT32;
+    return sf_set_float(fold, inst, narrow ? (double)(float)p : (double)p);
+  }
   case MOP_B2I:
     return sf_ci(e, inst->args[0], &p) ? sf_set_int(fold, inst, p) : true;
   case MOP_OptIsSome: case MOP_OptGet: {
