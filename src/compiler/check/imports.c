@@ -25,18 +25,10 @@ static bool find_module(const MsCheckProgram *program, MsName file, uint32_t *ou
   return false;
 }
 
-/* The bundled module an import of `path` loads on this target: `name_<os>_<arch>.ms`, `name_<os>.ms`, `name_posix.ms`,
- * then `name.ms`, whichever the bundle holds first. */
-static MsName target_std_file(MsCheckProgram *program, MsSpan path) {
-  MsSpan name = {0};
-  MsStdSource source = {0};
+static bool try_std_suffixes(MsCheckProgram *program, MsSpan path, const char *const *suffixes, size_t count,
+                             MsName *chosen) {
   const MsSpan extension = ms_span_of_text(".ms");
-  if (!ms_check_std_path(path, &name) || name.len <= extension.len ||
-      !ms_span_equal(ms_span_of(name.ptr + name.len - extension.len, extension.len), extension)) {
-    return ms_names_intern(program->names, path);
-  }
-  const char *suffixes[3];
-  const size_t count = ms_target_suffixes(suffixes);
+  MsStdSource source = {0};
   for (size_t index = 0; index < count; index++) {
     MsStrBuild variant = ms_strbuild_new();
     ms_strbuild_append(&variant, ms_span_of(path.ptr, path.len - extension.len));
@@ -46,9 +38,89 @@ static MsName target_std_file(MsCheckProgram *program, MsSpan path) {
     const MsSpan found = ms_strbuild_span(&variant);
     MsSpan found_name = {0};
     const bool exists = ms_check_std_path(found, &found_name) && ms_std_source_find(found_name, &source);
-    const MsName chosen = exists ? ms_names_intern(program->names, found) : 0;
+    const MsName resolved = exists ? ms_names_intern(program->names, found) : 0;
     ms_strbuild_free(&variant);
     if (exists) {
+      *chosen = resolved;
+      return true;
+    }
+  }
+  return false;
+}
+
+/* When checking or hovering a target-variant file (such as `*_posix.ms` on Windows) whose `@std/` import has no plain
+ * file, fall back to the target family implied by the importing file's suffix. Returns 0 for non-variant files. */
+static size_t importer_target_suffixes(MsSpan importer, const char *suffixes[4]) {
+  static const char *const LINUX_AMD64[] = {"linux_amd64", "linux", "posix"};
+  static const char *const LINUX_ARM64[] = {"linux_arm64", "linux", "posix"};
+  static const char *const MACOS_AMD64[] = {"macos_amd64", "macos", "posix"};
+  static const char *const MACOS_ARM64[] = {"macos_arm64", "macos", "posix"};
+  static const char *const WINDOWS_AMD64[] = {"windows_amd64", "windows"};
+  static const char *const WINDOWS_ARM64[] = {"windows_arm64", "windows"};
+  static const char *const LINUX[] = {"linux_amd64", "linux_arm64", "linux", "posix"};
+  static const char *const MACOS[] = {"macos_arm64", "macos_amd64", "macos", "posix"};
+  static const char *const POSIX[] = {"posix", "linux", "linux_amd64", "macos"};
+  static const char *const WINDOWS[] = {"windows_amd64", "windows_arm64", "windows"};
+  static const struct {
+    const char *tag;
+    const char *const *list;
+    size_t count;
+  } CASES[] = {
+      {"_linux_amd64", LINUX_AMD64, MS_COUNT_OF(LINUX_AMD64)},
+      {"_linux_arm64", LINUX_ARM64, MS_COUNT_OF(LINUX_ARM64)},
+      {"_macos_amd64", MACOS_AMD64, MS_COUNT_OF(MACOS_AMD64)},
+      {"_macos_arm64", MACOS_ARM64, MS_COUNT_OF(MACOS_ARM64)},
+      {"_windows_amd64", WINDOWS_AMD64, MS_COUNT_OF(WINDOWS_AMD64)},
+      {"_windows_arm64", WINDOWS_ARM64, MS_COUNT_OF(WINDOWS_ARM64)},
+      {"_linux", LINUX, MS_COUNT_OF(LINUX)},
+      {"_macos", MACOS, MS_COUNT_OF(MACOS)},
+      {"_posix", POSIX, MS_COUNT_OF(POSIX)},
+      {"_windows", WINDOWS, MS_COUNT_OF(WINDOWS)},
+  };
+  const MsSpan extension = ms_span_of_text(".ms");
+  if (importer.len <= extension.len || !ms_span_ends_with(importer, extension)) {
+    return 0;
+  }
+  const MsSpan stem = ms_span_of(importer.ptr, importer.len - extension.len);
+  for (size_t i = 0; i < MS_COUNT_OF(CASES); i++) {
+    const MsSpan tag = ms_span_of_text(CASES[i].tag);
+    if (stem.len > tag.len && ms_span_ends_with(stem, tag)) {
+      const uint8_t before = stem.ptr[stem.len - tag.len - 1];
+      if (before == '/' || before == '\\') {
+        continue;
+      }
+      for (size_t j = 0; j < CASES[i].count; j++) {
+        suffixes[j] = CASES[i].list[j];
+      }
+      return CASES[i].count;
+    }
+  }
+  return 0;
+}
+
+/* The bundled module an import of `path` loads on this target: `name_<os>_<arch>.ms`, `name_<os>.ms`, `name_posix.ms`,
+ * then `name.ms`, whichever the bundle holds first (falling back to the importer's suffix target when needed). */
+static MsName target_std_file(MsCheckProgram *program, MsSpan importer, MsSpan path) {
+  MsSpan name = {0};
+  MsStdSource source = {0};
+  const MsSpan extension = ms_span_of_text(".ms");
+  if (!ms_check_std_path(path, &name) || name.len <= extension.len ||
+      !ms_span_equal(ms_span_of(name.ptr + name.len - extension.len, extension.len), extension)) {
+    return ms_names_intern(program->names, path);
+  }
+  const char *host_suffixes[3];
+  const size_t host_count = ms_target_suffixes(host_suffixes);
+  MsName chosen = 0;
+  if (try_std_suffixes(program, path, host_suffixes, host_count, &chosen)) {
+    return chosen;
+  }
+  if (ms_std_source_find(name, &source)) {
+    return ms_names_intern(program->names, path);
+  }
+  if (importer.len > 0) {
+    const char *fallback[4];
+    const size_t fallback_count = importer_target_suffixes(importer, fallback);
+    if (fallback_count > 0 && try_std_suffixes(program, path, fallback, fallback_count, &chosen)) {
       return chosen;
     }
   }
@@ -56,8 +128,8 @@ static MsName target_std_file(MsCheckProgram *program, MsSpan path) {
 }
 
 /* Parses and adds the bundled module `path` unless it is already loaded; false when there is no such module. */
-static bool load_std_module(MsCheckProgram *program, MsSpan requested, uint32_t *out) {
-  const MsName file = target_std_file(program, requested);
+static bool load_std_module(MsCheckProgram *program, MsSpan importer, MsSpan requested, uint32_t *out) {
+  const MsName file = target_std_file(program, importer, requested);
   if (find_module(program, file, out)) {
     return true;
   }
@@ -139,16 +211,16 @@ static bool has_fixture(const MsCheckProgram *program) {
 void ms_check_load_std(MsCheckProgram *program) {
   for (size_t index = 0; index < MS_COUNT_OF(PRELUDE_MODULES); index++) {
     uint32_t loaded = 0;
-    (void)load_std_module(program, ms_span_of_text(PRELUDE_MODULES[index]), &loaded);
+    (void)load_std_module(program, (MsSpan){0}, ms_span_of_text(PRELUDE_MODULES[index]), &loaded);
   }
   if (has_tests(program)) {
     uint32_t loaded = 0;
-    (void)load_std_module(program, ms_span_of_text("@std/internal/test_runner.ms"), &loaded);
+    (void)load_std_module(program, (MsSpan){0}, ms_span_of_text("@std/internal/test_runner.ms"), &loaded);
     if (has_bench(program)) {
-      (void)load_std_module(program, ms_span_of_text("@std/test/bench.ms"), &loaded);
+      (void)load_std_module(program, (MsSpan){0}, ms_span_of_text("@std/test/bench.ms"), &loaded);
     }
     if (has_fixture(program)) {
-      (void)load_std_module(program, ms_span_of_text("@std/test/test.ms"), &loaded);
+      (void)load_std_module(program, (MsSpan){0}, ms_span_of_text("@std/test/test.ms"), &loaded);
     }
   }
   if (program->all_std) {
@@ -159,22 +231,23 @@ void ms_check_load_std(MsCheckProgram *program) {
       ms_strbuild_append_text(&path, "@std/");
       ms_strbuild_append(&path, sources[index].name);
       uint32_t loaded = 0;
-      (void)load_std_module(program, ms_strbuild_span(&path), &loaded);
+      (void)load_std_module(program, (MsSpan){0}, ms_strbuild_span(&path), &loaded);
       ms_strbuild_free(&path);
     }
   }
   for (uint32_t module = 0; module < program->modules.len; module++) {
     const MsModule *tree = program->modules.ptr[module].tree;
+    const MsSpan importer = ms_names_span(program->names, program->modules.ptr[module].file);
     for (uint32_t index = 0; index < tree->nimports; index++) {
       MsSpan name = {0};
       uint32_t loaded = 0;
       if (ms_check_std_path(tree->imports[index].path, &name)) {
-        (void)load_std_module(program, tree->imports[index].path, &loaded);
+        (void)load_std_module(program, importer, tree->imports[index].path, &loaded);
       }
     }
     if (module + 1 == program->modules.len) {
       uint32_t loaded = 0;
-      (void)load_std_module(program, ms_span_of_text("@std/string.ms"), &loaded);
+      (void)load_std_module(program, (MsSpan){0}, ms_span_of_text("@std/string.ms"), &loaded);
     }
   }
 }
@@ -185,7 +258,7 @@ static bool import_target(MsCheckProgram *program, uint32_t module, uint32_t ind
   const MsSpan path = info->tree->imports[index].path;
   MsSpan name = {0};
   if (ms_check_std_path(path, &name)) {
-    return load_std_module(program, path, target);
+    return load_std_module(program, ms_names_span(program->names, info->file), path, target);
   }
   if (info->targets == NULL || info->targets[index] < 0) {
     return false;

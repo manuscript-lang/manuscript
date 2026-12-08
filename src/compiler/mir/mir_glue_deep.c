@@ -61,6 +61,21 @@ uint32_t mirgl_make_block_clone(MirModule *module, MirTy ty) {
   return mirgl_finish(&b);
 }
 
+/* `fn(block) -> block`: faults when an interface holding a Closeable resource is cloned. */
+uint32_t mirgl_make_block_clone_deny(MirModule *module) {
+  const MirTy str_param = MIR_STR;
+  const uint32_t post =
+      mir_extern_get(module, ms_span_of_text("msrt_panic"), &str_param, 1, MIR_VOID, false, MR_POSTS_FAULT);
+  MirBuilder b;
+  mir_b_init(&b, module, mirgl_name(module, module->funcs.len, "block_clone_deny"), &ptr_param, 1, MIR_PTR);
+  MirValue block;
+  mir_b_params(&b, &block, 1);
+  const MirValue msg = mir_b_str_cstr(&b, "copy of a value that has one owner");
+  (void)mirgl_call_rt(&b, post, &msg, 1);
+  mir_b_fault(&b, MF_POSTED);
+  return mirgl_finish(&b);
+}
+
 /* ---- deep recursion ---- */
 
 /* The slot drop or slot copy of `ty` the wrapper calls: the one already made, else a new one recorded now. */

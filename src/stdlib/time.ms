@@ -1,3 +1,4 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.clock.sleep
 
@@ -9,28 +10,28 @@ import (
 	ReadStream from "@std/io/io.ms",
 
 	msrt_promise_sleep from "@std/internal/promises.ms",
-	msstd_time_clock_now,
-	msstd_time_duration_abs,
-	msstd_time_duration_add,
-	msstd_time_duration_divide,
-	msstd_time_duration_multiply,
-	msstd_time_duration_negate,
-	msstd_time_duration_subtract,
-	msstd_time_duration_to_hours,
-	msstd_time_duration_to_microseconds,
-	msstd_time_duration_to_milliseconds,
-	msstd_time_duration_to_minutes,
-	msstd_time_duration_to_seconds,
-	msstd_time_from_local,
-	msstd_time_instant_compare,
-	msstd_time_instant_difference,
-	msstd_time_instant_shift,
-	msstd_time_local_from_calendar,
-	msstd_time_parse_timestamp,
-	msstd_time_timestamp_calendar,
-	msstd_time_timestamp_format,
-	msstd_time_timestamp_to_string,
-	msstd_time_wall_clock_now from "@std/internal/time.ms",
+	time_clock_now,
+	time_duration_abs,
+	time_duration_add,
+	time_duration_divide,
+	time_duration_multiply,
+	time_duration_negate,
+	time_duration_subtract,
+	time_duration_to_hours,
+	time_duration_to_microseconds,
+	time_duration_to_milliseconds,
+	time_duration_to_minutes,
+	time_duration_to_seconds,
+	time_from_local,
+	time_instant_compare,
+	time_instant_difference,
+	time_instant_shift,
+	time_local_from_calendar,
+	time_parse_timestamp,
+	time_timestamp_calendar,
+	time_timestamp_format,
+	time_timestamp_to_string,
+	time_wall_clock_now from "@std/internal/time.ms",
 	load, local_name from "@std/internal/zone.ms",
 )
 
@@ -48,33 +49,33 @@ fn Duration.to_json() JsonValue {
 
 // Adds signed nanoseconds; a result outside Duration's representable range faults.
 fn Duration.add(other Duration) Duration {
-	return Duration(nanos: msstd_time_duration_add(self.nanos, other.nanos))
+	return Duration(nanos: time_duration_add(self.nanos, other.nanos))
 }
 
 // Subtracts signed nanoseconds; a result outside Duration's representable range
 // faults.
 fn Duration.subtract(other Duration) Duration {
-	return Duration(nanos: msstd_time_duration_subtract(self.nanos, other.nanos))
+	return Duration(nanos: time_duration_subtract(self.nanos, other.nanos))
 }
 
 // Multiplies by an integer factor; overflow faults.
 fn Duration.multiply(factor Int) Duration {
-	return Duration(nanos: msstd_time_duration_multiply(self.nanos, factor))
+	return Duration(nanos: time_duration_multiply(self.nanos, factor))
 }
 
 // Divides by a nonzero integer, truncating toward zero; zero faults.
 fn Duration.divide(divisor Int) Duration {
-	return Duration(nanos: msstd_time_duration_divide(self.nanos, divisor))
+	return Duration(nanos: time_duration_divide(self.nanos, divisor))
 }
 
 // Negates this duration; the minimum Duration faults.
 fn Duration.negate() Duration {
-	return Duration(nanos: msstd_time_duration_negate(self.nanos))
+	return Duration(nanos: time_duration_negate(self.nanos))
 }
 
 // Returns the absolute value; the minimum Duration faults.
 fn Duration.abs() Duration {
-	return Duration(nanos: msstd_time_duration_abs(self.nanos))
+	return Duration(nanos: time_duration_abs(self.nanos))
 }
 
 // Returns -1 when this duration is shorter than `other`, 0 when equal and 1 when
@@ -121,12 +122,12 @@ fn Duration.to_nanoseconds() Int {
 
 // Converts this duration to an integer number of microseconds.
 fn Duration.to_microseconds() Int {
-	return msstd_time_duration_to_microseconds(self.nanos)
+	return time_duration_to_microseconds(self.nanos)
 }
 
 // Converts this duration to an integer number of milliseconds.
 fn Duration.to_milliseconds() Int {
-	return msstd_time_duration_to_milliseconds(self.nanos)
+	return time_duration_to_milliseconds(self.nanos)
 }
 
 // Returns human text such as `1m30.5s`, `250ms`, `1.5µs`, `-2h0m0s`, or `0s`; string
@@ -158,17 +159,17 @@ fn Duration.to_string() String {
 
 // Converts this duration to floating-point seconds.
 fn Duration.to_seconds() Float {
-	return msstd_time_duration_to_seconds(self.nanos)
+	return time_duration_to_seconds(self.nanos)
 }
 
 // Converts this duration to floating-point minutes.
 fn Duration.to_minutes() Float {
-	return msstd_time_duration_to_minutes(self.nanos)
+	return time_duration_to_minutes(self.nanos)
 }
 
 // Converts this duration to floating-point hours.
 fn Duration.to_hours() Float {
-	return msstd_time_duration_to_hours(self.nanos)
+	return time_duration_to_hours(self.nanos)
 }
 
 // An instant on a monotonic clock; it is not a calendar timestamp.
@@ -181,19 +182,19 @@ export type Instant {
 
 // Shifts this monotonic instant by a duration.
 fn Instant.shift(duration Duration) Instant {
-	return msstd_time_instant_shift(self, duration.nanos)
+	return time_instant_shift(self, duration.nanos)
 }
 
 // Returns this instant minus `other`: the time elapsed since `other`, negative when
 // `other` is later.
 fn Instant.difference(other Instant) Duration {
-	return Duration(nanos: msstd_time_instant_difference(self, other))
+	return Duration(nanos: time_instant_difference(self, other))
 }
 
 // Returns -1 when this instant is earlier than `other`, 0 when equal and 1 when
 // later. Instants from different clock domains fault.
 fn Instant.compare(other Instant) Int {
-	return msstd_time_instant_compare(self, other)
+	return time_instant_compare(self, other)
 }
 
 // Returns the lesser of this value and `other`, or this value when they compare
@@ -280,7 +281,7 @@ export type Timestamp {
 
 // Formats this timestamp in RFC 3339 form.
 fn Timestamp.to_string() String {
-	return msstd_time_timestamp_to_string(self)
+	return time_timestamp_to_string(self)
 }
 
 // Writes the RFC 3339 text as a JSON string.
@@ -430,7 +431,7 @@ fn hold Timestamp.clamp(hold low, high Timestamp) &Timestamp {
 fn Timestamp.calendar(zone String) Date! {
 	resolved := load(zone)?
 	at := resolved.at(self.seconds)
-	return ok(msstd_time_timestamp_calendar(self, at.offset, at.abbreviation))
+	return ok(time_timestamp_calendar(self, at.offset, at.abbreviation))
 }
 
 /*
@@ -443,7 +444,7 @@ An unknown zone returns `EINVAL`.
 fn Timestamp.format(pattern, zone String) String! {
 	resolved := load(zone)?
 	at := resolved.at(self.seconds)
-	return ok(msstd_time_timestamp_format(self, pattern, at.offset, at.abbreviation))
+	return ok(time_timestamp_format(self, pattern, at.offset, at.abbreviation))
 }
 
 // Date and time fields of a timestamp in one time zone.
@@ -896,7 +897,7 @@ export fn parse_duration(text String) Duration! {
 
 // Parses an RFC 3339 timestamp with an explicit time zone.
 export fn parse_timestamp(text String) Timestamp! {
-	return msstd_time_parse_timestamp(text)
+	return time_parse_timestamp(text)
 }
 
 /*
@@ -915,7 +916,7 @@ export fn from_calendar(
 	zone String,
 ) Timestamp! {
 	resolved := load(zone)?
-	local := msstd_time_local_from_calendar(
+	local := time_local_from_calendar(
 		year,
 		month,
 		day,
@@ -924,7 +925,7 @@ export fn from_calendar(
 		second,
 		nanosecond,
 	)?
-	return msstd_time_from_local(local, nanosecond, resolved.offset_for_local(local))
+	return time_from_local(local, nanosecond, resolved.offset_for_local(local))
 }
 
 // Returns the host's local time zone name, or `UTC` when it cannot be determined.
@@ -961,14 +962,14 @@ export fn timestamp(seconds, nanoseconds Int) Timestamp! {
 // calendar date.
 // ms: effect std.clock.read
 export fn monotonic() Instant {
-	return msstd_time_clock_now()
+	return time_clock_now()
 }
 
 // Returns the current calendar time as a UTC Timestamp with nanosecond precision.
 // It can jump when the system clock is adjusted, so use `monotonic` for elapsed time.
 // ms: effect std.clock.read
 export fn now() Timestamp {
-	return msstd_time_wall_clock_now()
+	return time_wall_clock_now()
 }
 
 // A point on the monotonic clock to wait for or check against, such as the end of a

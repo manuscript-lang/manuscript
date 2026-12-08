@@ -1,8 +1,8 @@
 /* runtime/std/ws_frame.c: frame encoding, close payloads and the permessage-deflate transforms. */
+#include <openssl/rand.h>
 #include <zlib.h>
 
 #include "base/alloc.h"
-#include "runtime/std/random.h"
 #include "runtime/std/ws.h"
 
 static bool is_close_code(uint16_t c) {
@@ -116,14 +116,7 @@ size_t ms_ws_mask_bytes(const uint8_t key[4], size_t pos, uint8_t *data, size_t 
 
 /* A fresh masking key from the operating system; false when it has none. */
 static bool ms_ws_new_mask_key(uint8_t key[4]) {
-  int64_t raw = 0;
-  MsString err = ms_string_empty();
-  const bool ok = msstd_random_os_u64(&raw, &err) == MS_STATUS_OK;
-  if (ok) {
-    __builtin_memcpy(key, &raw, 4);
-  }
-  ms_string_release(&err);
-  return ok;
+  return RAND_bytes(key, 4) == 1;
 }
 
 /* Appends one frame; a masked frame (`key` not null) carries the payload XORed with the key. */

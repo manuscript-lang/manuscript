@@ -1,3 +1,4 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.random.read
 
@@ -21,7 +22,7 @@ import (
 	draw_float,
 	draw_int,
 	draw_shuffle,
-	msstd_random_os_bytes from "@std/internal/random.ms",
+	os_bytes from "@std/internal/random.ms",
 )
 
 // Returns a secure integer from the operating system's entropy, at least `min` and
@@ -219,7 +220,7 @@ fn scaled_weighted_position(weights List[Float], unit_draw Float) Int {
 // chunks.
 // ms: effect std.random.read
 export fn random_bytes(count Int) Bytes! {
-	return msstd_random_os_bytes(count)
+	return os_bytes(count)
 }
 
 /*

@@ -1,6 +1,5 @@
 /* runtime/std/http_h1_write.c: the writers of response heads and chunked bodies. */
 #include "runtime/std/http_h1.h"
-#include "runtime/std/time_internal.h"
 
 typedef struct StatusName {
   uint16_t code;
@@ -124,24 +123,41 @@ static void append_two_digits(MsStrBuild *out, int64_t value) {
   ms_strbuild_append_byte(out, (uint8_t)('0' + value % 10));
 }
 
+static int64_t floor_div(int64_t a, int64_t b) {
+  const int64_t quotient = a / b;
+  return (a % b != 0 && (a < 0) != (b < 0)) ? quotient - 1 : quotient;
+}
+
+static int64_t floor_mod(int64_t a, int64_t b) { return a - floor_div(a, b) * b; }
+
 static void format_http_date(MsStrBuild *out, int64_t unix_seconds) {
   static const char *const DAYS[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
   static const char *const MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-  const MsCivil civil = ms_civil_of(unix_seconds, 0);
-  ms_strbuild_append_text(out, DAYS[civil.weekday]);
+  const int64_t days = floor_div(unix_seconds, 86400);
+  const int64_t rest = floor_mod(unix_seconds, 86400);
+  const int64_t z = days + 719468;
+  const int64_t era = floor_div(z, 146097);
+  const int64_t doe = z - era * 146097;
+  const int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const int64_t mp = (5 * doy + 2) / 153;
+  const int64_t day = doy - (153 * mp + 2) / 5 + 1;
+  const int64_t month = mp < 10 ? mp + 3 : mp - 9;
+  const int64_t year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+  ms_strbuild_append_text(out, DAYS[floor_mod(days + 4, 7)]);
   ms_strbuild_append_text(out, ", ");
-  append_two_digits(out, civil.day);
+  append_two_digits(out, day);
   ms_strbuild_append_byte(out, ' ');
-  ms_strbuild_append_text(out, MONTHS[civil.month - 1]);
+  ms_strbuild_append_text(out, MONTHS[month - 1]);
   ms_strbuild_append_byte(out, ' ');
-  ms_strbuild_append_i64(out, civil.year);
+  ms_strbuild_append_i64(out, year);
   ms_strbuild_append_byte(out, ' ');
-  append_two_digits(out, civil.hour);
+  append_two_digits(out, rest / 3600);
   ms_strbuild_append_byte(out, ':');
-  append_two_digits(out, civil.minute);
+  append_two_digits(out, rest % 3600 / 60);
   ms_strbuild_append_byte(out, ':');
-  append_two_digits(out, civil.second);
+  append_two_digits(out, rest % 60);
   ms_strbuild_append_text(out, " GMT");
 }
 

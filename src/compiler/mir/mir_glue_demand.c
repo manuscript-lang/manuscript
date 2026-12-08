@@ -68,7 +68,7 @@ static void merge(MirBits *into, const MirBits *from) {
 
 /* The types a descriptor key reaches through its inner descriptors, as slot-glue types (into `slots`) and
  * the interface payload types of the vtables (into `blocks`). */
-static void descriptor_types(const MirModule *module, MirBits *slots, MirBits *blocks) {
+static void descriptor_types(const MirModule *module, MirBits *slots, MirBits *blocks, bool *block_clone_deny) {
   MirLayouts layouts;
   mir_layouts_init(&layouts, module);
   MirIdList keys = {0}, seen = {0};
@@ -105,7 +105,12 @@ static void descriptor_types(const MirModule *module, MirBits *slots, MirBits *b
     want(slots, plan.slot_glue);
   }
   for (size_t index = 0; index < module->vtables.len; index++) {
-    want(blocks, module->vtables.ptr[index].data_ty);
+    const MirVtable *vtable = &module->vtables.ptr[index];
+    if (vtable->close_drop != 0) {
+      *block_clone_deny = true;
+    } else {
+      want(blocks, vtable->data_ty);
+    }
   }
   mir_idlist_free(&keys);
   mir_idlist_free(&seen);
@@ -126,7 +131,8 @@ void mirgl_demand_types(MsArena *arena, const MirModule *module, GlDemand *deman
   }
   demand->slots = mir_bits_new(arena, ntypes);
   demand->blocks = mir_bits_new(arena, ntypes);
-  descriptor_types(module, &demand->slots, &demand->blocks);
+  demand->block_clone_deny = false;
+  descriptor_types(module, &demand->slots, &demand->blocks, &demand->block_clone_deny);
   /* The slot and block functions call the drop and clone of their types. */
   MirBits addressed = mir_bits_new(arena, ntypes), closed = mir_bits_new(arena, ntypes);
   merge(&addressed, &demand->slots);
