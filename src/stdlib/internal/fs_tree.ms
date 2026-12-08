@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	decode_first from "@std/data/utf8.ms",

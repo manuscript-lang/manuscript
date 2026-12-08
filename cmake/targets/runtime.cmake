@@ -63,7 +63,7 @@ ms_library(ms_std_text runtime/std
 # @std/data: json (scanner, reader, writer) and base64.
 ms_library(ms_std_data runtime/std
   SOURCES
-    json_read.c json_write.c
+    json_bridge.c
   LINK ms_base ms_values ms_std_text)
 
 # @std/time: embedded zone database (tzdata.bin, built by tools/tzdata/pack.py).
@@ -79,15 +79,10 @@ ms_library(ms_std_time runtime/std
     ${tzdata_c}
   LINK ms_base)
 
-# @std/random: atomic version-7 UUID stamp sequence.
-ms_library(ms_std_random runtime/std
-  SOURCES
-    random.c)
-
 # @std/math BigInt and Decimal: arbitrary-precision integers on libcrypto's BIGNUM.
 ms_library(ms_std_bignum runtime/std
   SOURCES
-    bigint.c decimal.c
+    bignum.c
   LINK ms_base ms_values ms_std_text openssl_crypto m)
 
 # @std/os/system, environment, child processes, signals, and process queries.
@@ -138,7 +133,7 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
-  ms_std_time m ms_std_random openssl_crypto ms_std_bignum
+  ms_std_time m openssl_crypto ms_std_bignum
   ms_std_net ms_std_process ms_std_fs zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.

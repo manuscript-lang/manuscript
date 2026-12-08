@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",

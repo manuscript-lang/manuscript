@@ -1,16 +1,10 @@
-/* ms_rt/shape_json.h: JSON text of a value, written and read through its shape table (abi/shape.h). The
- * encoding rules are those of @std/data/json: records are objects (an absent optional field is left out),
- * an alternative is its case name when bare and `{"Case": {fields}}` otherwise, a map is an object keyed by
- * the text of its keys, a set is an array, Bytes are standard base64, BigInt and Decimal are numbers, and a
- * value without a JSON form (a function, an object handle, an opaque value) is `null` in a list, left out
- * of an object, and an error at the root or under `strict`. */
+/* ms_rt/shape_json.h: JSON serialization and decoding through shape tables (abi/shape.h). */
 #ifndef MS_RUNTIME_STD_SHAPE_JSON_H
 #define MS_RUNTIME_STD_SHAPE_JSON_H
 
 #include "abi/shape.h"
 
-/* A native handle that is written and read as a string (an IP address, a CIDR range), found by the runtime's name
- * for it in the shape of an object. `text` fills `out` from the handle; `parse` builds the handle from the text. */
+/* Native handle encoded/decoded as JSON text, resolved by shape name. */
 typedef struct MsObjectCodec {
   const char *name;
   void (*text)(const MsObj *object, MsString *out);
