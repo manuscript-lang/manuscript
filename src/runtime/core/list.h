@@ -105,10 +105,7 @@ void msrt_list_drop(const MsList *v, const MsTypeDesc *d, int64_t count, MsList 
 void msrt_list_concat(const MsList *a, const MsTypeDesc *d, const MsList *b, MsList *out);
 void msrt_list_repeated(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
 void msrt_list_extend(MsList *v, const MsTypeDesc *d, const MsList *other);
-/* ms-sig: msrt_list_distinct(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @end */
 void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out);
-/* ms-sig: msrt_list_join_fast(v: *const VecVal, d: ElemDesc, sep: *const StrVal, out: *mut StrVal) -> u8
- * */
 uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString *sep, MsString *out);
 void msrt_list_to_set(const MsList *v, const MsTypeDesc *d, MsMap *out);
 /* ms-sig: msrt_list_sort_in_place(v: *mut VecVal, d: ElemDesc, cmp: CmpFn, env: *mut u8) @method=List.sort */

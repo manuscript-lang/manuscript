@@ -596,18 +596,33 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
       }
       out->wanted[out->count++] = by_address ? fn_spill_operand(fn, args[index], moved) : args[index];
       const MirTyData *kind = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[index]));
-      if (!described && kind->kind == MK_LIST) {
-        out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->elem);
+      if (!described && (kind->kind == MK_LIST || by_address) && (kind->kind == MK_LIST || symbol->decl->u.fn.type_params.len > 0)) {
+        out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->kind == MK_LIST ? kind->elem : mir_b_ty(&fn->b, args[index]));
         described = true;
       }
     }
     out->mutating = (params[0].flags & MS_PARAM_VAR) != 0;
-    (void)described;
     const MirTyData *result = mir_ty_data(fn->cx->module, ret);
+    if (!described && result->kind == MK_OPT && symbol->decl->u.fn.type_params.len > 0) {
+      out->wanted[out->count++] = mir_b_type_desc(&fn->b, result->elem); /* a descriptor of the payload comes before the out pointer */
+    }
     out->result_slot = result->kind == MK_OPT ? mir_b_slot(&fn->b, result->elem) : MIR_NONE;
     return true;
   }
   return false;
+}
+
+/* A direct call of a generic `extern fn` the standard library declares (`msrt_list_distinct[T](values List[T])`): built
+ * from the declaration like a method call of the same native, so a type variable never reaches a C signature. */
+bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
+  const MsSymbol *symbol = declared_native(fn, name);
+  DeclaredCall declared;
+  if (symbol == NULL || symbol->decl->u.fn.type_params.len == 0 || ms_native_sig_find(ms_names_span(&fn->cx->module->names, name)) != NULL ||
+      !declared_arguments(fn, name, args, argc, ret, &declared)) {
+    return false;
+  }
+  *out = call_native(fn, name, declared.wanted, declared.count, ret, declared.result_slot);
+  return *out != MIR_NONE;
 }
 
 /* Calls `name` with `wanted`: through `slot` when the caller holds the receiver in one, in place when the receiver is a
