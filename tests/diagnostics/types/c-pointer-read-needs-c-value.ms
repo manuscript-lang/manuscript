@@ -27,5 +27,5 @@ export fn main() Int {
 }
 // expect-error: MS3000 10:18 ConstPtr.copy needs a pointer to a C value or C struct (sized number, Int, Float, Bool, nullable Ptr/ConstPtr, or C struct), but ConstPtr[T] points at T
 // expect-error: MS3000 14:14 ConstPtr.copy needs a pointer to a C value or C struct (sized number, Int, Float, Bool, nullable Ptr/ConstPtr, or C struct), but ConstPtr[String] points at String
-// expect-error: MS3000 18:7 Ptr.write is not available here: copy C memory out with `p.copy(count)`, keep memory you write in a `CMemory`, or let a C function do the write; to start a buffer at an offset, pass `bytes_ptr(data.view(start, end))`
+// expect-error: MS2001 18:7 unknown or ambiguous member write on Ptr[String]; available: address, as_const, equals, read, to_fn, to_string
 // expect-error: MS3000 24:14 Ptr.read needs a pointer to a C value or C struct (sized number, Int, Float, Bool, nullable Ptr/ConstPtr, or C struct), but Ptr[CFile] points at CFile

@@ -293,6 +293,25 @@ MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsC
     }
     return fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)v}, MIR_INT);
   }
+  if ((ms_span_is_text(name, "ptr_at") || ms_span_is_text(name, "const_ptr_at")) && argc == 2 && call != NULL &&
+      call->type_arg_count >= 1) {
+    const uint32_t bytes = c_element_size(fn, fn_type(fn, call->type_args[0]));
+    if (bytes == 0) {
+      (void)fn_fail(fn, "`%.*s` needs a C value or C struct", (int)name.len, (const char *)name.ptr);
+      return MIR_NONE;
+    }
+    const MirValue size = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)bytes}, MIR_INT);
+    const MirValue scaled[2] = {args[1], size};
+    const MirValue offset = fn_emit(fn, MOP_IMul, scaled, 2, (MirImm){0}, MIR_INT);
+    const MirValue moved[2] = {args[0], offset};
+    return fn_emit(fn, MOP_PtrAdd, moved, 2, (MirImm){0}, MIR_PTR);
+  }
+  if (ms_span_is_text(name, "ptr_write") && argc == 2) {
+    if (!c_store_val(fn, args[0], args[1], mir_b_ty(&fn->b, args[1]))) {
+      return MIR_NONE;
+    }
+    return fn_emit(fn, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
+  }
   if ((ms_span_is_text(name, "bytes_ptr") || ms_span_is_text(name, "list_ptr")) && argc == 1) {
     return list_or_bytes_data_ptr(fn, args[0]);
   }
@@ -437,28 +456,9 @@ MirValue fn_c_array_set(LowerFn *fn, MirValue arr, MirValue idx, MirValue val, M
   return c_load_val(fn, slot, arr_ty);
 }
 
-MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret) {
+MirValue fn_ptr_operation(LowerFn *fn, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret) {
   if (ms_span_is_text(operation, "read") && argc == 1) {
     return c_load_val(fn, args[0], ret);
-  }
-  if (ms_span_is_text(operation, "write") && argc == 2) {
-    if (!c_store_val(fn, args[0], args[1], mir_b_ty(&fn->b, args[1]))) {
-      return MIR_NONE;
-    }
-    return fn_emit(fn, MOP_VoidConst, NULL, 0, (MirImm){0}, MIR_VOID);
-  }
-  if (ms_span_is_text(operation, "at") && argc == 2) {
-    const MirTy element = fn_type(fn, ms_ty_args(&fn->cx->program->types, owner)[0]);
-    const uint32_t bytes = c_element_size(fn, element);
-    if (bytes == 0) {
-      (void)fn_fail(fn, "Ptr.at needs a C value or C struct");
-      return MIR_NONE;
-    }
-    const MirValue size = fn_emit(fn, MOP_IConst, NULL, 0, (MirImm){.tag = MI_INT, .i = (int64_t)bytes}, MIR_INT);
-    const MirValue scaled[2] = {args[1], size};
-    const MirValue offset = fn_emit(fn, MOP_IMul, scaled, 2, (MirImm){0}, MIR_INT);
-    const MirValue moved[2] = {args[0], offset};
-    return fn_emit(fn, MOP_PtrAdd, moved, 2, (MirImm){0}, MIR_PTR);
   }
   if ((ms_span_is_text(operation, "as_const") || ms_span_is_text(operation, "to_fn")) && argc == 1) {
     /* a pointer and a function pointer are both one address word */
