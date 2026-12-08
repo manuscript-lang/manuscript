@@ -1,6 +1,5 @@
 /* compiler/mir/mir_analysis.c: ownership modes, CFG traversals, dominators, value sets, ranges, frame analysis, and editing helpers. */
-#include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_pass.h"
+#include "compiler/mir/mir_internal.h"
 
 #include "base/fatal.h"
 #include "base/strbuild.h"
@@ -691,6 +690,24 @@ void mir_block_remove(MirBlockData *block, const uint32_t *dead, uint32_t ndead)
 uint32_t mir_entry_insert_at(const MirFunc *func) {
   const MirInstList *entry = &func->blocks.ptr[0].insts;
   return entry->len > 0 && entry->ptr[0].op == MOP_DepthEnter ? 1u : 0u;
+}
+
+bool mir_func_is_raw(const MirFunc *func, bool *closes) {
+  bool raw = false;
+  for (size_t b = 0; b < func->blocks.len; b++) {
+    const MirInstList *insts = &func->blocks.ptr[b].insts;
+    for (size_t i = 0; i < insts->len; i++) {
+      const MirOp op = (MirOp)insts->ptr[i].op;
+      if (op == MOP_ScopeBegin || op == MOP_ScopeOwn || op == MOP_ScopeEnd ||
+          op == MOP_ScopeDisown || op == MOP_ScopeUnpin || op == MOP_ScopeMark) {
+        raw = true;
+        if (closes == NULL) return true;
+        if (op == MOP_ScopeOwn && insts->ptr[i].imm.b >= 2) *closes = true;
+        if (*closes) return true;
+      }
+    }
+  }
+  return raw;
 }
 
 static void free_block_lists(MirBlockData *block) {

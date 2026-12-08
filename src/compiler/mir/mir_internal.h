@@ -74,6 +74,7 @@ bool posmap_same_values(const PosMap *x, const PosMap *y);
 
 /* ---- passes (elaborate, depth, expand, descriptors, glue, lower_ops) ---- */
 
+bool mir_func_is_raw(const MirFunc *func, bool *closes);
 bool mir_elaborate(MirModule *module, MsStrBuild *error);
 bool mir_depth_mark(MirModule *module);
 bool mir_depth_lower(MirModule *module);
