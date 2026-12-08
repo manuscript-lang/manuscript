@@ -550,6 +550,11 @@ static const MsSymbol *declared_native(LowerFn *fn, MsName name) {
   return NULL;
 }
 
+/* The standard operation `operation` of `owner` returns a view of its receiver: the next call of it builds a view result. */
+void fn_native_returns_view(LowerFn *fn, MsTy owner, MsSpan operation, bool view) {
+  fn->native_view_of = view ? runtime_name(fn, owner, operation) : 0;
+}
+
 bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy ret) {
   MsName name;
   const MsNativeSig *sig = native_sig_of(fn, owner, operation, &name);
@@ -563,9 +568,9 @@ bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy
 
 typedef struct DeclaredCall {
   MirValue wanted[8];
+  MirValue result_slot;  /* where an `T?` result's payload is written after the status the native returns, else none */
   uint32_t count;
   bool mutating;         /* the first parameter is `var`: the native writes the receiver in place */
-  MirValue result_slot;  /* where a result that is not a scalar is written, else none */
 } DeclaredCall;
 
 /* A native the standard library declares as an `extern fn` (`msrt_list_take[T](hold list List[T], count Int) List[T]`):
@@ -597,8 +602,10 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
       }
     }
     out->mutating = (params[0].flags & MS_PARAM_VAR) != 0;
-    out->result_slot = ret == MIR_VOID || mir_is_scalar(fn->cx->module, ret) ? MIR_NONE : mir_b_slot(&fn->b, ret);
-    return described;
+    (void)described;
+    const MirTyData *result = mir_ty_data(fn->cx->module, ret);
+    out->result_slot = result->kind == MK_OPT ? mir_b_slot(&fn->b, result->elem) : MIR_NONE;
+    return true;
   }
   return false;
 }
@@ -672,7 +679,7 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
     }
     DeclaredCall declared;
     if (declared_arguments(fn, name, args, argc, ret, &declared)) {
-      *out = dispatch_call(fn, place, slot, owner, name, args, argc, declared.wanted, declared.count, ret, declared.result_slot,
+      *out = dispatch_call(fn, place, slot, owner, name, args, argc, declared.wanted, declared.count, ret, declared.result_slot, /* the back end writes a non-scalar result through the out pointer */
                            declared.mutating);
       return *out != MIR_NONE;
     }

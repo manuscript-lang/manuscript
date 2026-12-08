@@ -709,12 +709,14 @@ static MirValue bound_native_method(LowerFn *fn, const MsExpr *expr, MirTy fn_ty
     }
   }
   MirValue result = MIR_NONE;
+  fn_native_returns_view(&body, owner, operation, reserved.ret_borrowed);
   bool done = changes ? fn_native_through(&body, address, owner, operation, data->nargs + 1, args, reserved.ret, &result)
                       : fn_native_on(&body, NULL, owner, operation, data->nargs + 1, args, reserved.ret, &result);
   if (!done && !changes && !body.failed) {
     result = fn_native_default(&body, owner, operation, data->nargs + 1, args, reserved.ret);
     done = result != MIR_NONE || reserved.ret == MIR_VOID;
   }
+  fn_native_returns_view(&body, owner, operation, false);
   if (!done || body.failed) {
     (void)fn_fail(fn, "the operation `%.*s` cannot be used as a value yet", (int)operation.len, (const char *)operation.ptr);
     return MIR_NONE;

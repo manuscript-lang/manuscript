@@ -610,3 +610,58 @@ fn UInt32.clone() UInt32 {
 fn UInt64.clone() UInt64 {
 	return self
 }
+
+// Whether `a` and `b` hold the same text.
+extern fn msrt_string_eq(hold a, b String) Bool
+
+// The order of `a` against `b` by bytes: negative, zero or positive.
+extern fn msrt_string_compare(hold a, b String) Int
+
+// Whether `a` begins with `v`.
+extern fn msrt_string_starts_with(hold a, v String) Bool
+
+// Whether `a` ends with `v`.
+extern fn msrt_string_ends_with(hold a, v String) Bool
+
+// The number of Unicode scalars in `s`.
+extern fn msrt_string_scalar_length(hold s String) Int
+
+// Whether `v` occurs in `a`.
+extern fn msrt_string_contains(hold a, v String) Bool
+
+// How many times `v` occurs in `a`, without overlap.
+extern fn msrt_string_count(hold a, v String) Int
+
+// `s` without leading and trailing white space, borrowed from `s`.
+extern fn msrt_string_trim(hold s String) &String
+
+// `s` without leading white space, borrowed from `s`.
+extern fn msrt_string_trim_start(hold s String) &String
+
+// `s` without trailing white space, borrowed from `s`.
+extern fn msrt_string_trim_end(hold s String) &String
+
+// The bytes of `s` from `start` up to `end`, borrowed from `s`; a bound outside the
+// text or inside a scalar faults.
+extern fn msrt_string_view(hold s String, start, end Int) &String
+
+// The scalar at byte offset `at` of `s`, which is the start of a scalar of the text.
+extern fn msrt_string_scalar_text(hold s String, at Int) String
+
+// The lines of `s`, each borrowed from `s`.
+extern fn msrt_string_lines(hold s String) List[&String]
+
+// The bytes of `s` as a copy.
+extern fn msrt_string_to_bytes(hold s String) Bytes
+
+// The bytes of `s`, borrowed from `s`.
+extern fn msrt_string_view_bytes(hold s String) &Bytes
+
+// The byte offset of the first `v` in `a`, or none.
+extern fn msrt_string_index_of(hold a, v String) Int?
+
+// The byte offset of the last `v` in `a`, or none.
+extern fn msrt_string_last_index_of(hold a, v String) Int?
+
+// The byte offset of the first scalar of `s` that is in `set`, or none.
+extern fn msrt_string_index_any(hold s, set String) Int?
