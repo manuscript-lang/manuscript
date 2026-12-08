@@ -578,9 +578,8 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
   /* One type parameter: its shape table comes first and operands declared as that parameter go by address. */
   StatusGeneric generic = {.type_arg = call->type_arg_count == 1 ? fn_type(fn, call->type_args[0]) : MIR_NONE};
   const MsTyTable *types = &fn->cx->program->types;
-  const MsTyParam *declared = ms_ty_params(types, sym->ty);
-  for (uint32_t index = 0; generic.type_arg != MIR_NONE && index < call->arg_count && index < ms_ty_param_count(types, sym->ty) && index < 32; index++) {
-    generic.by_address |= ms_ty_row(types, declared[index].ty)->kind == MS_TY_VARIABLE ? 1u << index : 0;
+  for (uint32_t index = 0; generic.type_arg != MIR_NONE && index < call->arg_count && index < 32; index++) {
+    generic.by_address |= ms_ty_row(types, declared_param(types, call, index)->ty)->kind == MS_TY_VARIABLE ? 1u << index : 0;
   }
   const bool status = fn_status_call(fn, name, sym->module, args, call->arg_count, ret, &generic, &checked);
   fn->native_arg_moves = 0;
