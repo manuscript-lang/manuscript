@@ -254,55 +254,6 @@ static void lu_apply(LuCtx *x) {
 
 /* ---- classification and family ---- */
 
-static bool lu_plain(const MirModule *m, MirTy t, uint32_t *seen, uint32_t gen) {
-  const MirTyData *d = mir_ty_data(m, t);
-  switch ((MirTyKind)d->kind) {
-  case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
-  case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT:
-  case MK_FLOAT32: case MK_STR: case MK_BYTES:
-    return true;
-  case MK_PTR: case MK_FN: case MK_IFACE:
-    return false;
-  case MK_LIST: case MK_OPT:
-    return lu_plain(m, d->elem, seen, gen);
-  case MK_OBJ:
-    if (d->obj_class == MIR_OBJ_HANDLE) {
-      return false;
-    }
-    for (uint32_t i = 0; i < d->nargs; i++) {
-      if (!lu_plain(m, d->args[i], seen, gen)) {
-        return false;
-      }
-    }
-    return true;
-  case MK_TYPE:
-    if (seen[t] == gen) {
-      return true;
-    }
-    seen[t] = gen;
-    for (uint32_t i = 0; i < m->type_defs.ptr[d->id].nfields; i++) {
-      if (!lu_plain(m, m->type_defs.ptr[d->id].fields[i].ty, seen, gen)) {
-        return false;
-      }
-    }
-    return true;
-  case MK_ALT:
-    if (seen[t] == gen) {
-      return true;
-    }
-    seen[t] = gen;
-    for (uint32_t c = 0; c < m->alts.ptr[d->id].ncases; c++) {
-      for (uint32_t i = 0; i < m->alts.ptr[d->id].cases[c].nfields; i++) {
-        if (!lu_plain(m, m->alts.ptr[d->id].cases[c].fields[i].ty, seen, gen)) {
-          return false;
-        }
-      }
-    }
-    return true;
-  }
-  return false;
-}
-
 static inline bool lu_is_scalar(const MirModule *m, MirTy t) {
   return mir_ty_data(m, t)->kind == MK_VOID || mir_is_scalar(m, t);
 }
@@ -668,11 +619,7 @@ static void lu_ownership(LuRun *run) {
       }
     }
   }
-  for (uint32_t l = 0; l < nb; l++) {
-    st[l + 1] += st[l];
-  }
-  uint32_t *fill = MS_ARENA_NEW_ARRAY(run->ca, uint32_t, (size_t)nb + 1);
-  __builtin_memcpy(fill, st, sizeof(uint32_t) * nb);
+  uint32_t *fill = opt_csr_prefix(run->ca, st, nb);
   uint64_t *edge = MS_ARENA_NEW_ARRAY(run->ca, uint64_t, (size_t)st[nb] + 1);
   for (uint32_t p = 0; p < nb; p++) {
     const MirTerm *t = &x->f->blocks.ptr[run->r.order[p]].term;
@@ -782,14 +729,13 @@ bool opt_lastuse_func(MirModule *m, MirFunc *f) {
     ncands += f->blocks.ptr[bi].params.len;
   }
   LuCand *cands = MS_ARENA_NEW_ARRAY(&arena, LuCand, (size_t)ncands + 1);
-  uint32_t *seen = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)m->types.kinds.len + 1);
-  uint32_t stamp = 0, n = 0;
+  uint32_t n = 0;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     for (uint32_t k = 0; k < b->params.len; k++) {
       const MirValue p = b->params.ptr[k].value;
       const MirTy t = f->values.ptr[p];
-      if (b->params.ptr[k].mode == MM_MOVE && dropped[p] && lu_plain(m, t, seen, ++stamp) && mir_needs_drop(m, t)) {
+      if (b->params.ptr[k].mode == MM_MOVE && dropped[p] && mir_is_plain_memory(m, t, false) && mir_needs_drop(m, t)) {
         cands[n++] = (LuCand){p, bi, MIR_NONE};
       }
     }
@@ -800,7 +746,7 @@ bool opt_lastuse_func(MirModule *m, MirFunc *f) {
         continue;
       }
       const MirTy t = f->values.ptr[inst->res];
-      if (lu_plain(m, t, seen, ++stamp) && mir_needs_drop(m, t)) {
+      if (mir_is_plain_memory(m, t, false) && mir_needs_drop(m, t)) {
         cands[n++] = (LuCand){inst->res, bi, ii};
       }
     }

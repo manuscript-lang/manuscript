@@ -4,41 +4,113 @@
 
 #include "compiler/syntax/pos.h"
 
+enum {
+  MS_TF_CTX = 1 << 0,
+  MS_TF_TYPE = 1 << 1,
+  MS_TF_OPEN = 1 << 2,
+  MS_TF_CLOSE = 1 << 3,
+  MS_TF_CMP = 1 << 4,
+  MS_TF_ARITH = 1 << 5,
+  MS_TF_MAP_PREV = 1 << 6,
+  MS_TF_END_OPERAND = 1 << 7,
+  MS_TF_LAYOUT = 1 << 8,
+};
+
 #define MS_TOKENS(X)                                                                                         \
-  X(Comment, "#comment")                                                                                     \
-  X(Newline, "NEWLINE")                                                                                      \
-  X(BlockOpen, "{")                                                                                        \
-  X(BlockClose, "}")                                                                                        \
-  X(Eof, "EOF")                                                                                              \
-  X(Name, "NAME") X(Number, "NUMBER") X(String, "STRING") X(And, "and") X(Break, "break")                    \
-      X(Continue, "continue") X(Else, "else") X(Enum, "enum") X(Export, "export") X(Extern, "extern")        \
-          X(False, "false") X(Fixture, "fixture") X(Fn, "fn") X(For, "for") X(If, "if")      \
-              X(Import, "import") X(In, "in") X(Interface, "interface") X(Match, "match") X(Not, "not")      \
-                  X(Or, "or") X(Return, "return") X(SelfKw, "self") X(Test, "test") X(True, "true")          \
-                      X(Type, "type") X(Void, "void") X(Var, "var") X(While, "while")          \
-                          X(Underscore, "_") X(LParen, "(") X(RParen, ")") X(LBracket, "[") X(RBracket, "]") \
-                              X(LBrace, "{") X(RBrace, "}") X(Colon, ":") X(Comma, ",") X(Dot, ".")          \
-                                  X(Plus, "+") X(Minus, "-") X(Star, "*") X(Slash, "/") X(Percent, "%")      \
-                                      X(Lt, "<") X(Gt, ">") X(Assign, "=") X(Amp, "&") X(Pipe, "|")          \
-                                          X(Ellipsis, "...") X(DotDot, "..") X(Question, "?") X(Bang, "!")   \
-                                              X(ColonAssign, ":=") X(Arrow, "->") X(FatArrow, "=>") X(EqEq, "==")              \
-                                                  X(NotEq, "!=") X(Le, "<=") X(Ge, ">=") X(Caret, "^") X(Tilde, "~") X(Shl, "<<") X(Shr, ">>") X(Ushr, ">>>")
+  X(Comment, "#comment", 0, 0)                                                                               \
+  X(Newline, "NEWLINE", MS_TF_LAYOUT, 0)                                                                     \
+  X(BlockOpen, "{", 0, 0)                                                                                    \
+  X(BlockClose, "}", MS_TF_END_OPERAND, 0)                                                                   \
+  X(Eof, "EOF", MS_TF_LAYOUT, 0)                                                                             \
+  X(Name, "NAME", MS_TF_TYPE | MS_TF_END_OPERAND, 0)                                                         \
+  X(Number, "NUMBER", MS_TF_END_OPERAND, 0)                                                                  \
+  X(String, "STRING", MS_TF_END_OPERAND, 0)                                                                  \
+  X(And, "and", MS_TF_MAP_PREV, 2)                                                                           \
+  X(Break, "break", MS_TF_CTX, 0)                                                                            \
+  X(Continue, "continue", MS_TF_CTX, 0)                                                                      \
+  X(Else, "else", 0, 0)                                                                                      \
+  X(Enum, "enum", MS_TF_CTX, 0)                                                                              \
+  X(Export, "export", MS_TF_CTX, 0)                                                                          \
+  X(Extern, "extern", MS_TF_CTX, 0)                                                                          \
+  X(False, "false", MS_TF_END_OPERAND, 0)                                                                    \
+  X(Fixture, "fixture", MS_TF_CTX, 0)                                                                        \
+  X(Fn, "fn", MS_TF_TYPE, 0)                                                                                 \
+  X(For, "for", MS_TF_CTX | MS_TF_MAP_PREV, 0)                                                               \
+  X(If, "if", MS_TF_CTX, 0)                                                                                  \
+  X(Import, "import", MS_TF_CTX, 0)                                                                          \
+  X(In, "in", MS_TF_CTX | MS_TF_MAP_PREV, 0)                                                                 \
+  X(Interface, "interface", MS_TF_CTX, 0)                                                                    \
+  X(Match, "match", MS_TF_CTX, 0)                                                                            \
+  X(Not, "not", MS_TF_MAP_PREV, 0)                                                                           \
+  X(Or, "or", MS_TF_MAP_PREV, 1)                                                                             \
+  X(Return, "return", MS_TF_CTX | MS_TF_MAP_PREV, 0)                                                         \
+  X(SelfKw, "self", MS_TF_END_OPERAND, 0)                                                                    \
+  X(Test, "test", MS_TF_CTX, 0)                                                                              \
+  X(True, "true", MS_TF_END_OPERAND, 0)                                                                      \
+  X(Type, "type", MS_TF_CTX, 0)                                                                              \
+  X(Void, "void", 0, 0)                                                                                      \
+  X(Var, "var", MS_TF_TYPE, 0)                                                                               \
+  X(While, "while", MS_TF_CTX, 0)                                                                            \
+  X(Underscore, "_", 0, 0)                                                                                   \
+  X(LParen, "(", MS_TF_TYPE | MS_TF_OPEN | MS_TF_MAP_PREV, 0)                                                \
+  X(RParen, ")", MS_TF_TYPE | MS_TF_CLOSE | MS_TF_END_OPERAND, 0)                                            \
+  X(LBracket, "[", MS_TF_TYPE | MS_TF_OPEN | MS_TF_MAP_PREV, 0)                                              \
+  X(RBracket, "]", MS_TF_TYPE | MS_TF_CLOSE | MS_TF_END_OPERAND, 0)                                          \
+  X(LBrace, "{", MS_TF_OPEN, 0)                                                                              \
+  X(RBrace, "}", MS_TF_CLOSE | MS_TF_END_OPERAND, 0)                                                         \
+  X(Colon, ":", MS_TF_MAP_PREV, 0)                                                                           \
+  X(Comma, ",", MS_TF_TYPE | MS_TF_MAP_PREV, 0)                                                              \
+  X(Dot, ".", MS_TF_TYPE, 0)                                                                                 \
+  X(Plus, "+", MS_TF_ARITH | MS_TF_MAP_PREV, 10)                                                             \
+  X(Minus, "-", MS_TF_ARITH | MS_TF_MAP_PREV, 10)                                                            \
+  X(Star, "*", MS_TF_ARITH | MS_TF_MAP_PREV, 11)                                                             \
+  X(Slash, "/", MS_TF_ARITH | MS_TF_MAP_PREV, 11)                                                            \
+  X(Percent, "%", MS_TF_ARITH | MS_TF_MAP_PREV, 11)                                                          \
+  X(Lt, "<", MS_TF_CMP | MS_TF_MAP_PREV, 4)                                                                  \
+  X(Gt, ">", MS_TF_CMP | MS_TF_MAP_PREV, 4)                                                                  \
+  X(Assign, "=", MS_TF_MAP_PREV, 0)                                                                          \
+  X(Amp, "&", MS_TF_ARITH | MS_TF_MAP_PREV, 8)                                                               \
+  X(Pipe, "|", MS_TF_ARITH | MS_TF_MAP_PREV, 6)                                                              \
+  X(Ellipsis, "...", 0, 0)                                                                                   \
+  X(DotDot, "..", 0, 0)                                                                                      \
+  X(Question, "?", MS_TF_TYPE | MS_TF_END_OPERAND, 0)                                                        \
+  X(Bang, "!", MS_TF_TYPE, 0)                                                                                \
+  X(ColonAssign, ":=", MS_TF_MAP_PREV, 0)                                                                    \
+  X(Arrow, "->", 0, 0)                                                                                       \
+  X(FatArrow, "=>", 0, 0)                                                                                    \
+  X(EqEq, "==", MS_TF_CMP | MS_TF_MAP_PREV, 4)                                                               \
+  X(NotEq, "!=", MS_TF_CMP | MS_TF_MAP_PREV, 4)                                                              \
+  X(Le, "<=", MS_TF_CMP | MS_TF_MAP_PREV, 4)                                                                 \
+  X(Ge, ">=", MS_TF_CMP | MS_TF_MAP_PREV, 4)                                                                 \
+  X(Caret, "^", MS_TF_ARITH | MS_TF_MAP_PREV, 7)                                                             \
+  X(Tilde, "~", MS_TF_MAP_PREV, 0)                                                                           \
+  X(Shl, "<<", MS_TF_ARITH | MS_TF_MAP_PREV, 9)                                                              \
+  X(Shr, ">>", MS_TF_ARITH | MS_TF_MAP_PREV, 9)                                                              \
+  X(Ushr, ">>>", MS_TF_ARITH | MS_TF_MAP_PREV, 9)
 
 typedef enum MsTok {
-#define X(name, text) MS_T_##name,
+#define X(name, text, flags, prec) MS_T_##name,
   MS_TOKENS(X)
 #undef X
       MS_T_COUNT
 } MsTok;
 
+typedef struct MsTokMeta {
+  const char *str;
+  uint16_t flags;
+  uint8_t prec;
+} MsTokMeta;
+
+extern const MsTokMeta ms_tok_meta[MS_T_COUNT];
+
 /* The display text of a kind (a static string). */
-const char *ms_tok_str(MsTok kind);
+static inline const char *ms_tok_str(MsTok kind) { return ms_tok_meta[kind].str; }
 
 /* Maps an identifier-shaped word to its keyword kind, or MS_T_Name. */
 MsTok ms_tok_from_word(MsSpan word);
 
 /* A keyword that is an ordinary name where a member or field name is expected. */
-bool ms_tok_is_contextual(MsTok kind);
+static inline bool ms_tok_is_contextual(MsTok kind) { return (ms_tok_meta[kind].flags & MS_TF_CTX) != 0; }
 
 /* One token. The text is source[lo..hi] of the CRLF-normalised source; layout tokens have an empty range. */
 typedef struct MsToken {

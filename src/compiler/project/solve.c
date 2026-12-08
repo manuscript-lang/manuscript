@@ -96,16 +96,13 @@ MsSpan ms_dependency_describe(MsArena *arena, const MsDependency *dependency) {
 
 /* A requirement that names the release before `v`, as a hint in an error. */
 static MsSpan earlier(MsArena *arena, const MsVersion *v) {
-  MsStrBuild text = ms_strbuild_new();
   if (v->patch > 0) {
-    ms_strbuild_printf(&text, "%llu.%llu.%llu", (unsigned long long)v->major, (unsigned long long)v->minor,
-                       (unsigned long long)(v->patch - 1));
-  } else if (v->minor > 0) {
-    ms_strbuild_printf(&text, "%llu.%llu", (unsigned long long)v->major, (unsigned long long)(v->minor - 1));
-  } else {
-    ms_strbuild_printf(&text, "%llu", (unsigned long long)(v->major > 0 ? v->major - 1 : 0));
+    return ms_message_format(arena, "%z.%z.%z", (size_t)v->major, (size_t)v->minor, (size_t)(v->patch - 1));
   }
-  return ms_message_take_builder(arena, &text);
+  if (v->minor > 0) {
+    return ms_message_format(arena, "%z.%z", (size_t)v->major, (size_t)(v->minor - 1));
+  }
+  return ms_message_format(arena, "%z", (size_t)(v->major > 0 ? v->major - 1 : 0));
 }
 
 static MsSpan version_text(MsArena *arena, const MsVersion *version) {
@@ -194,17 +191,6 @@ static const TagSet *tags_of(Solver *s, MsSpan url) {
   return &s->tags.ptr[s->tags.len - 1];
 }
 
-static MsSpan joined(Solver *s, const MsSpan *parts, size_t count, const char *separator) {
-  MsStrBuild text = ms_strbuild_new();
-  for (size_t i = 0; i < count; i++) {
-    if (i > 0) {
-      ms_strbuild_append_text(&text, separator);
-    }
-    ms_strbuild_append(&text, parts[i]);
-  }
-  return ms_message_take_builder(s->arena, &text);
-}
-
 static bool fail_no_tag(Solver *s, MsSpan repo, const AskPointerList *members, const TagSet *listed, MsBucket bucket) {
   MsSpan *asked = MS_ARENA_NEW_ARRAY(s->arena, MsSpan, members->len + 1);
   bool by_one = false;
@@ -221,12 +207,13 @@ static bool fail_no_tag(Solver *s, MsSpan repo, const AskPointerList *members, c
   for (size_t i = 0; i < listed->count; i++) {
     available[i] = version_text(s->arena, &listed->tags[i].version);
   }
-  const MsSpan asked_text = joined(s, asked, members->len, " and ");
+  const MsSpan asked_text = ms_project_join_spans(s->arena, asked, members->len, " and ", false);
   if (members->len > 1 && by_one) {
     return solver_fail(s, ms_message_format(s->arena, "%S: %S; no tag satisfies all of them (tags: %S)", repo,
-                                            asked_text, joined(s, available, listed->count, ", ")));
+                                            asked_text, ms_project_join_spans(s->arena, available, listed->count, ", ", false)));
   }
-  const MsSpan names = listed->count == 0 ? ms_span_of_text("none") : joined(s, available, listed->count, ", ");
+  const MsSpan names = listed->count == 0 ? ms_span_of_text("none")
+                                          : ms_project_join_spans(s->arena, available, listed->count, ", ", false);
   return solver_fail(s, ms_message_format(s->arena, "no tag of %S satisfies %S (tags: %S)", repo, asked_text, names));
 }
 
@@ -357,15 +344,9 @@ static bool has_nested_non_https(Solver *s, const AskPointerList *list) {
 static bool locked_tag(Solver *s, MsSpan repo, MsBucket bucket, const AskPointerList *members, MsSpan *tag) {
   const MsSpan prefix = ms_message_format(s->arena, "%S@", repo);
   for (size_t i = 0; i < s->request->nold; i++) {
-    const MsLockEntry *entry = &s->request->old[i];
-    MsSpan id = {0}, url = {0}, candidate = {0};
-    MsVersion version = {0};
-    if (!ms_lock_id_of_spec(s->arena, entry->spec, &id) || !ms_span_starts_with(id, prefix) ||
-        !ms_lock_entry_version(s->arena, entry, &version) || !ms_bucket_equal(ms_version_bucket(&version), bucket) ||
-        !ms_project_split_spec(entry->spec, &url, &candidate)) {
-      continue;
-    }
-    if (tag_satisfies(s, members, candidate)) {
+    MsSpan candidate = {0};
+    if (ms_lock_entry_in_bucket(s->arena, &s->request->old[i], prefix, bucket, true, &candidate, NULL) &&
+        tag_satisfies(s, members, candidate)) {
       *tag = candidate;
       return true;
     }
@@ -534,16 +515,6 @@ static bool choices_equal(const ChoiceList *a, const ChoiceList *b) {
   return true;
 }
 
-static int64_t compare_copies(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  return ms_span_compare(((const MsCopy *)(const void *)a)->id, ((const MsCopy *)(const void *)b)->id);
-}
-
-static int64_t compare_names(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  return ms_span_compare(((const MsRootName *)(const void *)a)->alias, ((const MsRootName *)(const void *)b)->alias);
-}
-
 static const Choice *choice_of(const Solver *s, const Ask *ask) {
   Group group = {.repo = ask->repo};
   if (ask->dep->kind == MS_SOURCE_VERSION) {
@@ -586,6 +557,7 @@ static bool is_root(const Solver *s, MsSpan asker) {
 }
 
 static bool add_names(Solver *s, MsResolved *out) {
+  _Static_assert(offsetof(MsRootName, alias) == 0, "MsRootName.alias must be at offset 0");
   out->roots = MS_ARENA_NEW_ARRAY(s->arena, MsRootName, s->asks.len + 1);
   for (size_t i = 0; i < s->asks.len; i++) {
     const Ask *ask = &s->asks.ptr[i];
@@ -608,16 +580,17 @@ static bool add_names(Solver *s, MsResolved *out) {
       out->roots[out->nroots++] = name;
     }
   }
-  ms_sort((uint8_t *)out->roots, out->nroots, sizeof(MsRootName), compare_names, NULL);
+  ms_sort((uint8_t *)out->roots, out->nroots, sizeof(MsRootName), ms_sort_compare_spans, NULL);
   return true;
 }
 
 static bool finish(Solver *s, MsResolved *out) {
+  _Static_assert(offsetof(MsCopy, id) == 0, "MsCopy.id must be at offset 0");
   out->copies = MS_ARENA_NEW_ARRAY(s->arena, MsCopy, s->chosen.len + 1);
   for (size_t i = 0; i < s->chosen.len; i++) {
     add_copy(s, out, &out->ncopies, &s->chosen.ptr[i]);
   }
-  ms_sort((uint8_t *)out->copies, out->ncopies, sizeof(MsCopy), compare_copies, NULL);
+  ms_sort((uint8_t *)out->copies, out->ncopies, sizeof(MsCopy), ms_sort_compare_spans, NULL);
   return add_names(s, out);
 }
 

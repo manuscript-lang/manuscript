@@ -68,22 +68,6 @@ static inline int32_t lay_lookup(const Layout *l, const uint32_t *table, uint32_
 
 /* ---- which groups hold parameters ---- */
 
-static void lay_parameters(Layout *l, MsParams params);
-
-static void lay_type(Layout *l, const MsTypeRef *t) {
-  if (t == NULL) {
-    return;
-  }
-  if (t->kind == MS_TYPE_NAMED) {
-    for (uint32_t i = 0; i < t->args.len; i++) {
-      lay_type(l, t->args.ptr[i]);
-    }
-  } else {
-    lay_parameters(l, t->params);
-    lay_type(l, t->result);
-  }
-}
-
 /* Offset of the token that starts `p`: its `var` or `move` keyword when it has one, else its name. */
 static uint32_t lay_param_start(const Layout *l, const MsParam *p) {
   const char *keyword;
@@ -101,57 +85,14 @@ static uint32_t lay_param_start(const Layout *l, const MsParam *p) {
   return (uint32_t)(before.len - ms_span_of_text(keyword).len);
 }
 
-static void lay_parameters(Layout *l, MsParams params) {
+static void flags_params(void *ctx, MsParams params) {
+  Layout *l = ctx;
   if (params.len > 0) {
     const int32_t g = lay_lookup(l, l->by_item, lay_param_start(l, params.ptr[0]));
     if (g >= 0) {
       lay_group_at(l, (size_t)g)->parameters = true;
       lay_group_at(l, (size_t)g)->items = true;
     }
-  }
-  for (uint32_t i = 0; i < params.len; i++) {
-    lay_type(l, params.ptr[i]->ty);
-  }
-}
-
-static void lay_func(Layout *l, const MsFunc *f) {
-  lay_parameters(l, f->params);
-  lay_type(l, f->result);
-}
-
-static void lay_declaration(Layout *l, const MsDecl *d) {
-  switch ((MsDeclKind)d->kind) {
-  case MS_D_FN:
-    lay_func(l, &d->u.fn);
-    break;
-  case MS_D_TYPE:
-    for (uint32_t i = 0; i < d->u.type.fields.len; i++) {
-      lay_type(l, d->u.type.fields.ptr[i]->ty);
-    }
-    break;
-  case MS_D_ENUM:
-    for (uint32_t i = 0; i < d->u.enumeration.cases.len; i++) {
-      lay_parameters(l, d->u.enumeration.cases.ptr[i]->fields);
-    }
-    break;
-  case MS_D_ALIAS:
-    for (uint32_t i = 0; i < d->u.alias.targets.len; i++) {
-      lay_type(l, d->u.alias.targets.ptr[i]);
-    }
-    break;
-  case MS_D_INTERFACE:
-    for (uint32_t i = 0; i < d->u.iface.methods.len; i++) {
-      lay_func(l, &d->u.iface.methods.ptr[i]->func);
-    }
-    break;
-  case MS_D_IMPL:
-    for (uint32_t i = 0; i < d->u.impl.methods.len; i++) {
-      lay_func(l, &d->u.impl.methods.ptr[i]->func);
-    }
-    break;
-  case MS_D_CONST:
-  case MS_D_TEST:
-    break;
   }
 }
 
@@ -313,12 +254,8 @@ static size_t lay_flat_width(const Layout *l, Nodes nodes) {
 
 /* Splits at the first-level `separator` tokens: slices of `nodes`, pushed on `parts` as Nodes. */
 static bool lay_separator_matches(MsTok kind, MsTok separator) {
-  if (kind == separator) {
-    return true;
-  }
-  MsBinaryOp a, b;
-  return parse_binary_op(kind, &a) && parse_binary_op(separator, &b) &&
-         ms_binary_precedence(a) == ms_binary_precedence(b) && ms_binary_precedence(a) >= 9;
+  return kind == separator ||
+         (ms_tok_meta[kind].prec >= 9 && ms_tok_meta[kind].prec == ms_tok_meta[separator].prec);
 }
 
 static void lay_split(Nodes nodes, MsTok separator, NodesList *parts) {
@@ -428,8 +365,8 @@ static int lay_precedence(Nodes nodes, size_t index) {
   if (kind == MS_T_Dot) {
     return lay_optional_dot(nodes, index) ? -1 : 12;
   }
-  MsBinaryOp op;
-  return parse_binary_op(kind, &op) ? ms_binary_precedence(op) : -1;
+  const int p = ms_tok_meta[kind].prec;
+  return p > 0 ? p : -1;
 }
 
 /* The operator the layout breaks at: the lowest precedence one among the first-level nodes, and
@@ -804,9 +741,6 @@ static void flags_expr(void *ctx, const MsExpr *e) {
     }
     break;
   }
-  case MS_E_LAMBDA:
-    lay_parameters(l, e->u.lambda.params);
-    break;
   default:
     break;
   }
@@ -890,9 +824,8 @@ bool fmt_expression_layout(Fmt *f, MsSpan source, MsSpan *out) {
   size_t at = 0;
   const Nodes nodes = lay_sequence_tree(&l, with_comments, ntokens, &at, &code, -1);
   token_list_free(&code);
-  const MsVisitor visitor = {.ctx = &l, .expr = flags_expr};
+  const MsVisitor visitor = {.ctx = &l, .expr = flags_expr, .params = flags_params};
   for (uint32_t i = 0; i < module.ndecls; i++) {
-    lay_declaration(&l, module.decls[i]);
     ms_walk_decl(&visitor, module.decls[i]);
   }
   MsStrBuild output = {0};

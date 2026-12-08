@@ -334,8 +334,6 @@ static void af_spill(MirBuilder *b, MirValue a, MirValue piece, AfWords *w) {
   w->one = mir_b_iconst(b, 1);
 }
 
-static MirValue af_or(MirBuilder *b, MirValue x, MirValue y) { return mir_b_binop(b, MOP_Or, x, y); }
-
 static MirValue af_ascii(MirBuilder *b, const AfWords *w, MirValue inline_piece) {
   const MirValue a_flag = ob_int(b, MOP_And, w->aw1, OPT_STR_ASCII);
   const MirValue b_flag = ob_int(b, MOP_And, w->bw1, OPT_STR_ASCII);
@@ -343,37 +341,27 @@ static MirValue af_ascii(MirBuilder *b, const AfWords *w, MirValue inline_piece)
   const MirValue b_flagged = mir_b_icmp(b, MCC_NE, b_flag, w->zero);
   const MirValue high0 = ob_int(b, MOP_And, w->bw0, (int64_t)UINT64_C(0x8080808080808080));
   const MirValue high1 = ob_int(b, MOP_And, w->bw1, INT64_C(0x0080808080808080));
-  const MirValue bits_ascii = mir_b_icmp(b, MCC_EQ, af_or(b, high0, high1), w->zero);
-  return af_or(b, a_plain, mir_b_select(b, inline_piece, bits_ascii, b_flagged));
+  const MirValue bits_ascii = mir_b_icmp(b, MCC_EQ, ob_or(b, high0, high1), w->zero);
+  return ob_or(b, a_plain, mir_b_select(b, inline_piece, bits_ascii, b_flagged));
 }
 
 static MirValue af_condition(MirBuilder *b, const AfWords *w, MirValue *la, MirValue *lb, MirValue *inline_piece) {
-  const MirValue atag = ob_int(b, MOP_Ushr, w->aw1, OPT_STR_TAG_SHIFT);
-  const MirValue owned = mir_b_icmp(b, MCC_EQ, atag, w->zero);
-  *la = ob_int(b, MOP_And, w->aw1, OPT_STR_LEN_MASK);
-  const MirValue has_text = mir_b_icmp(b, MCC_GT, *la, w->zero);
-  const MirValue btag = ob_int(b, MOP_Ushr, w->bw1, OPT_STR_TAG_SHIFT);
-  *inline_piece = mir_b_icmp(b, MCC_EQ, btag, w->one);
-  MirValue inline_len = ob_int(b, MOP_Ushr, w->bw1, OPT_STR_INLINE_LEN_SHIFT);
-  inline_len = ob_int(b, MOP_And, inline_len, OPT_STR_INLINE_MAX);
-  const MirValue flat_len = ob_int(b, MOP_And, w->bw1, OPT_STR_LEN_MASK);
-  *lb = mir_b_select(b, *inline_piece, inline_len, flat_len);
-  const MirValue some = mir_b_icmp(b, MCC_GT, *lb, w->zero);
-  const MirValue short_piece = ob_icmp_k(b, MCC_LE, *lb, AF_MAX_PIECE);
-  MirValue spare = ob_int(b, MOP_Ushr, w->aw1, OPT_STR_SPARE_SHIFT);
-  spare = ob_int(b, MOP_And, spare, OPT_STR_SPARE_FIELD);
-  const MirValue room = mir_b_icmp(b, MCC_GE, spare, *lb);
+  const MirValue owned = mir_b_icmp(b, MCC_EQ, ob_str_tag(b, w->aw1), w->zero);
+  *la = ob_str_flat_len(b, w->aw1);
+  *inline_piece = ob_str_is_inline(b, w->bw1);
+  *lb = mir_b_select(b, *inline_piece, ob_str_inline_len(b, w->bw1), ob_str_flat_len(b, w->bw1));
+  MirValue spare = ob_int(b, MOP_And, ob_int(b, MOP_Ushr, w->aw1, OPT_STR_SPARE_SHIFT), OPT_STR_SPARE_FIELD);
   const MirValue end = mir_b_binop(b, MOP_IAdd, w->aw0, *la);
-  const MirValue below = mir_b_icmp(b, MCC_LT, w->bw0, w->aw0);
-  const MirValue above = mir_b_icmp(b, MCC_GT, w->bw0, end);
-  const MirValue apart = af_or(b, *inline_piece, af_or(b, below, above));
-  const MirValue ascii = af_ascii(b, w, *inline_piece);
-  MirValue ok = owned;
-  const MirValue rest[6] = {has_text, some, short_piece, room, apart, ascii};
-  for (uint32_t i = 0; i < 6; i++) {
-    ok = ob_and(b, ok, rest[i]);
-  }
-  return ok;
+  const MirValue apart =
+      ob_or(b, *inline_piece, ob_or(b, mir_b_icmp(b, MCC_LT, w->bw0, w->aw0), mir_b_icmp(b, MCC_GT, w->bw0, end)));
+  const MirValue conds[7] = {owned,
+                             mir_b_icmp(b, MCC_GT, *la, w->zero),
+                             mir_b_icmp(b, MCC_GT, *lb, w->zero),
+                             ob_icmp_k(b, MCC_LE, *lb, AF_MAX_PIECE),
+                             mir_b_icmp(b, MCC_GE, spare, *lb),
+                             apart,
+                             af_ascii(b, w, *inline_piece)};
+  return ob_all(b, conds, 7);
 }
 
 static uint32_t af_build(MirModule *m, uint32_t slow) {
@@ -497,11 +485,8 @@ static uint32_t find_take_sites(MsArena *arena, const MirModule *m, const MirFun
     return 0;
   }
   const MirBits owned = mir_owned_values(arena, m, f, true);
-  MirBlock *order = NULL;
-  const uint32_t reachable = mir_rpo(arena, f, &order);
-  const MirPreds preds = mir_preds(arena, f);
-  const MirBlock *idom = mir_dominators(arena, f, order, reachable, &preds);
-  const MirDomTree tree = mir_dom_tree(arena, f, order, reachable, idom);
+  const OptDom dom = opt_dom_build(arena, f);
+  const MirDomTree tree = mir_dom_tree(arena, f, dom.order, dom.reachable, dom.idom);
   const uint32_t insts_total = mir_inst_count(f);
   TakeSite *sites = MS_ARENA_NEW_ARRAY(arena, TakeSite, insts_total + 1);
   DropAt *drops = MS_ARENA_NEW_ARRAY(arena, DropAt, insts_total + 1);

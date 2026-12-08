@@ -59,16 +59,7 @@ static bool ic_alias_sweep(const MirFunc *f, const OptIncoming *in, MirValue *al
       }
     }
   }
-  for (uint32_t b = 1; b < f->blocks.len; b++) {
-    for (uint32_t j = 0; j < f->blocks.ptr[b].params.len; j++) {
-      const MirValue p = f->blocks.ptr[b].params.ptr[j].value;
-      uint32_t root = MIR_NONE;
-      if (alias[p] == MIR_NONE && opt_param_single_val(in, in->base[b] + j, p, alias, &root)) {
-        alias[p] = root;
-        grew = true;
-      }
-    }
-  }
+  grew |= opt_propagate_param_vals(f, in, alias);
   return grew;
 }
 
@@ -147,35 +138,8 @@ static bool ic_delete_dead(MirModule *m, MirFunc *f, IcDelete *d) {
     }
     changed |= kept != blk->insts.len;
     blk->insts.len = kept;
-    for (uint32_t k = 0; k < mir_term_ntargets(&blk->term); k++) {
-      MirTarget *t = mir_term_target(&blk->term, k);
-      uint32_t tkept = 0;
-      MirValue *args = NULL;
-      for (uint32_t j = 0; j < t->nargs; j++) {
-        if (d->dead_param[d->base[t->block] + j]) {
-          continue;
-        }
-        if (args == NULL) {
-          args = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, (size_t)t->nargs + 1);
-        }
-        args[tkept++] = t->args[j];
-      }
-      if (tkept != t->nargs) {
-        t->args = args != NULL ? args : MS_ARENA_NEW_ARRAY(&m->arena, MirValue, 1);
-        t->nargs = tkept;
-      }
-    }
   }
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    MirBlockData *blk = &f->blocks.ptr[b];
-    uint32_t pkept = 0;
-    for (uint32_t j = 0; j < blk->params.len; j++) {
-      if (!d->dead_param[d->base[b] + j]) {
-        blk->params.ptr[pkept++] = blk->params.ptr[j];
-      }
-    }
-    blk->params.len = pkept;
-  }
+  opt_drop_block_params(m, f, d->base, d->dead_param);
   return changed;
 }
 
@@ -204,37 +168,27 @@ bool ic_delete_unused(MirModule *m, uint32_t fi) {
 
 /* ---- closure body and capture fusion ---- */
 
-typedef struct IcEnvUse {
-  MirValue env;
-  bool used;
-} IcEnvUse;
-
-static void ic_env_term(void *ctx, MirValue v) {
-  IcEnvUse *u = ctx;
-  u->used = u->used || v == u->env;
-}
-
 static bool ic_env_escapes(const MirFunc *f, MirValue env) {
-  IcEnvUse u = {.env = env};
-  for (uint32_t b = 0; b < f->blocks.len && !u.used; b++) {
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      const bool cap = in->op == MOP_ClosureCap && in->imm.tag == MI_IDX && in->res != MIR_NONE;
-      for (uint32_t a = 0; a < in->nargs && !cap; a++) {
-        u.used = u.used || in->args[a] == env;
+      if (in->op == MOP_ClosureCap && in->imm.tag == MI_IDX && in->res != MIR_NONE) {
+        continue;
+      }
+      if (opt_inst_uses(in, env)) {
+        return true;
       }
     }
-    mir_term_each_value(&f->blocks.ptr[b].term, ic_env_term, &u);
+    if (opt_term_uses(&f->blocks.ptr[b].term, env)) {
+      return true;
+    }
   }
-  return u.used;
+  return false;
 }
 
 bool ic_closure_usable(const MirFunc *f) {
   return f->kind == MFK_CLOSURE && f->blocks.len > 0 && !ic_env_escapes(f, f->blocks.ptr[0].params.ptr[0].value);
 }
-
-static MirValue ic_sub(const MirValue *sub, MirValue v) { return sub[v] == MIR_NONE ? v : sub[v]; }
-static void ic_subst_term(void *ctx, MirValue *v) { *v = ic_sub(ctx, *v); }
 
 static bool ic_closure_body(MirModule *m, const MirFunc *f, MirFunc *out) {
   if (!ic_closure_usable(f)) {
@@ -242,8 +196,7 @@ static bool ic_closure_body(MirModule *m, const MirFunc *f, MirFunc *out) {
   }
   opt_func_deep_clone(m, f, out);
   MsArena arena = ms_arena_new();
-  MirValue *sub = MS_ARENA_NEW_ARRAY(&arena, MirValue, f->values.len);
-  __builtin_memset(sub, 0xff, sizeof(MirValue) * f->values.len);
+  OptSubst sub = opt_subst_new(&arena, (uint32_t)f->values.len);
   MirValue *cap = MS_ARENA_NEW_ARRAY(&arena, MirValue, (size_t)f->ncaptures + 1);
   for (uint32_t k = 0; k < f->ncaptures; k++) {
     cap[k] = mir_new_value(out, f->captures[k]);
@@ -254,22 +207,14 @@ static bool ic_closure_body(MirModule *m, const MirFunc *f, MirFunc *out) {
     for (uint32_t i = 0; i < blk->insts.len; i++) {
       const MirInst *in = &blk->insts.ptr[i];
       if (in->op == MOP_ClosureCap && in->imm.tag == MI_IDX && in->res != MIR_NONE) {
-        sub[in->res] = cap[in->imm.a];
+        opt_subst_set(&sub, in->res, cap[in->imm.a]);
       } else {
         blk->insts.ptr[kept++] = *in;
       }
     }
     blk->insts.len = kept;
   }
-  for (uint32_t b = 0; b < out->blocks.len; b++) {
-    for (uint32_t i = 0; i < out->blocks.ptr[b].insts.len; i++) {
-      MirInst *in = &out->blocks.ptr[b].insts.ptr[i];
-      for (uint32_t a = 0; a < in->nargs; a++) {
-        in->args[a] = ic_sub(sub, in->args[a]);
-      }
-    }
-    mir_term_each_use(&out->blocks.ptr[b].term, ic_subst_term, sub);
-  }
+  opt_subst_apply(out, &sub);
   MirBlockData *entry = &out->blocks.ptr[0];
   MirBlockParam *params = MS_ARENA_NEW_ARRAY(&m->arena, MirBlockParam, (size_t)entry->params.len + f->ncaptures);
   for (uint32_t k = 0; k < f->ncaptures; k++) {
@@ -292,16 +237,6 @@ static bool ic_closure_body(MirModule *m, const MirFunc *f, MirFunc *out) {
   return true;
 }
 
-typedef struct CfUse {
-  MirValue value;
-  bool used;
-} CfUse;
-
-static void cf_term(void *ctx, MirValue v) {
-  CfUse *u = ctx;
-  u->used = u->used || v == u->value;
-}
-
 static MirValue cf_called_capture(const MirFunc *w, uint32_t k) {
   MirValue cap = MIR_NONE;
   for (uint32_t b = 0; b < w->blocks.len; b++) {
@@ -318,17 +253,20 @@ static MirValue cf_called_capture(const MirFunc *w, uint32_t k) {
   if (cap == MIR_NONE) {
     return MIR_NONE;
   }
-  CfUse use = {.value = cap};
-  for (uint32_t b = 0; b < w->blocks.len && !use.used; b++) {
+  for (uint32_t b = 0; b < w->blocks.len; b++) {
     for (uint32_t i = 0; i < w->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &w->blocks.ptr[b].insts.ptr[i];
       for (uint32_t a = 0; a < in->nargs; a++) {
-        use.used = use.used || (in->args[a] == cap && !(in->op == MOP_CallInd && a == 0));
+        if (in->args[a] == cap && !(in->op == MOP_CallInd && a == 0)) {
+          return MIR_NONE;
+        }
       }
     }
-    mir_term_each_value(&w->blocks.ptr[b].term, cf_term, &use);
+    if (opt_term_uses(&w->blocks.ptr[b].term, cap)) {
+      return MIR_NONE;
+    }
   }
-  return use.used ? MIR_NONE : cap;
+  return cap;
 }
 
 static bool *cf_named_elsewhere(MsArena *arena, const MirModule *m) {
@@ -426,25 +364,20 @@ static uint32_t cf_fuse(MirModule *m, uint32_t wi, uint32_t ci, uint32_t k) {
   return mir_add_func(m, &out);
 }
 
-typedef struct CfEntry {
-  uint32_t outer, inner, capture, copy;
-} CfEntry;
-
 typedef struct CfMade {
-  CfEntry *v;
-  uint32_t n, cap, nnamed;
+  OptCache cache;
+  uint32_t nnamed;
   const bool *named;
 } CfMade;
 
 static uint32_t cf_copy(MirModule *m, MsArena *arena, CfMade *made, uint32_t wi, uint32_t ci, uint32_t k) {
-  for (uint32_t i = 0; i < made->n; i++) {
-    if (made->v[i].outer == wi && made->v[i].inner == ci && made->v[i].capture == k) {
-      return made->v[i].copy;
-    }
+  const uint64_t key[3] = {wi, ci, k};
+  const uint32_t have = opt_cache_get(&made->cache, key, 3);
+  if (have != MIR_NONE) {
+    return have;
   }
   const uint32_t copy = cf_fuse(m, wi, ci, k);
-  const CfEntry e = {wi, ci, k, copy};
-  OPT_PUSH(arena, made->v, made->n, made->cap, CfEntry, e);
+  opt_cache_put(arena, &made->cache, key, 3, copy);
   return copy;
 }
 

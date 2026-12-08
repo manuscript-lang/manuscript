@@ -467,29 +467,18 @@ static void sg_use_difference_sort(MirModule *m, uint32_t fi, const SgSite *s, b
   mir_block_insert(&f->blocks.ptr[s->block], s->index, &konst);
 }
 
-typedef struct SgMade {
-  uint32_t *g, *sort;
-  uint32_t n, cap;
-} SgMade;
-
-static uint32_t sg_drift_for(MsArena *arena, SgMade *made, MirModule *m, uint32_t g, MirTy elem) {
-  for (uint32_t i = 0; i < made->n; i++) {
-    if (made->g[i] == g) {
-      return made->sort[i];
-    }
+static uint32_t sg_drift_for(MsArena *arena, OptCache *made, MirModule *m, uint32_t g, MirTy elem) {
+  const uint64_t key = g;
+  const uint32_t have = opt_cache_get(made, &key, 1);
+  if (have != MIR_NONE) {
+    return have;
   }
   const uint32_t sort = opt_sortgen_drift(m, g, elem);
-  if (made->n == made->cap) {
-    uint32_t cap2 = made->cap;
-    made->g = opt_grow(arena, made->g, made->n, &cap2, sizeof(uint32_t));
-    made->sort = opt_grow(arena, made->sort, made->n, &made->cap, sizeof(uint32_t));
-  }
-  made->g[made->n] = g;
-  made->sort[made->n++] = sort;
+  opt_cache_put(arena, made, &key, 1, sort);
   return sort;
 }
 
-static void sg_rewrite_site(MsArena *arena, SgMade *made, MirModule *m, uint32_t fi, const SgSite *s) {
+static void sg_rewrite_site(MsArena *arena, OptCache *made, MirModule *m, uint32_t fi, const SgSite *s) {
   bool desc = false;
   if (s->in_place && mir_needs_drop(m, s->elem)) {
     const uint32_t sort = sg_drift_for(arena, made, m, s->g, s->elem);
@@ -538,7 +527,7 @@ static void sg_rewrite_site(MsArena *arena, SgMade *made, MirModule *m, uint32_t
 bool opt_sortgen(MirModule *m) {
   bool changed = false;
   MsArena arena = ms_arena_new();
-  SgMade made = {0};
+  OptCache made = {0};
   const uint32_t nfuncs = (uint32_t)m->funcs.len;
   for (uint32_t fi = 0; fi < nfuncs; fi++) {
     const SgKnown known = sg_scan(&arena, m, &m->funcs.ptr[fi]);

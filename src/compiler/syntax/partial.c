@@ -196,14 +196,6 @@ static bool single_root(const MsModule *module) {
 
 /* ---- statement recovery ---- */
 
-static size_t count_newlines(MsSpan text) {
-  size_t count = 0;
-  for (size_t i = 0; i < text.len; i++) {
-    count += text.ptr[i] == '\n';
-  }
-  return count;
-}
-
 static void split_lines(const uint8_t *ro, uint8_t *rw, size_t len, LineList *lines, MsSpanMut *mut_lines,
                         size_t *nmut) {
   const uint8_t *bytes = ro != NULL ? ro : rw;
@@ -226,7 +218,7 @@ static Buffer buffer_of(Partial *partial, MsSpan chunk) {
   if (chunk.len != 0) {
     __builtin_memcpy(buffer.text, chunk.ptr, chunk.len);
   }
-  buffer.lines = MS_ARENA_NEW_ARRAY(partial->arena, MsSpanMut, count_newlines(chunk) + 1);
+  buffer.lines = MS_ARENA_NEW_ARRAY(partial->arena, MsSpanMut, ms_lex_count_newlines(chunk) + 1);
   split_lines(NULL, buffer.text, buffer.length, NULL, buffer.lines, &buffer.nlines);
   return buffer;
 }
@@ -547,7 +539,7 @@ static void parse_chunks(Partial *partial, Split *split, Result *result) {
   for (size_t i = 0; i + 1 < split->starts.len; i++) {
     size_t start = split->starts.ptr[i];
     size_t end = split->starts.ptr[i + 1];
-    line_offset += (uint32_t)count_newlines(slice(split->source, previous, start));
+    line_offset += (uint32_t)ms_lex_count_newlines(slice(split->source, previous, start));
     previous = start;
     MsSpan chunk = slice(split->source, start, end);
     MsChunk where = {.base_offset = (uint32_t)start, .base_line = line_offset, .first_id = result->node_count};
@@ -580,26 +572,19 @@ static void parse_chunks(Partial *partial, Split *split, Result *result) {
   }
 }
 
-static void *copy_buf(MsArena *arena, const void *items, size_t count, size_t size, size_t alignment) {
-  void *copy = ms_arena_alloc(arena, count == 0 ? size : count * size, alignment);
-  if (count != 0) {
-    __builtin_memcpy(copy, items, count * size);
-  }
-  return copy;
-}
-
 static void export_module(MsArena *arena, const Result *result, MsModule *module) {
   *module = (MsModule){.node_count = result->node_count};
   module->nimports = (uint32_t)result->imports.len;
-  module->imports = copy_buf(arena, result->imports.ptr, result->imports.len, sizeof(MsImport), _Alignof(MsImport));
+  module->imports =
+      ms_lex_copy_out(arena, result->imports.ptr, result->imports.len, sizeof(MsImport), _Alignof(MsImport));
   module->ndecls = (uint32_t)result->decls.len;
-  module->decls = copy_buf(arena, result->decls.ptr, result->decls.len, sizeof(MsDecl *), _Alignof(MsDecl *));
+  module->decls = ms_lex_copy_out(arena, result->decls.ptr, result->decls.len, sizeof(MsDecl *), _Alignof(MsDecl *));
   module->nomitted = (uint32_t)result->omitted.len;
   module->omitted =
-      copy_buf(arena, result->omitted.ptr, result->omitted.len, sizeof(MsOffsetRange), _Alignof(MsOffsetRange));
+      ms_lex_copy_out(arena, result->omitted.ptr, result->omitted.len, sizeof(MsOffsetRange), _Alignof(MsOffsetRange));
   module->nrecovered = (uint32_t)result->recovered.len;
   module->recovered =
-      copy_buf(arena, result->recovered.ptr, result->recovered.len, sizeof(MsOffsetRange), _Alignof(MsOffsetRange));
+      ms_lex_copy_out(arena, result->recovered.ptr, result->recovered.len, sizeof(MsOffsetRange), _Alignof(MsOffsetRange));
 }
 
 bool ms_parse_partial(MsArena *arena, MsNames *names, MsSpan source, MsModule *module, MsDiag **diags,
@@ -629,7 +614,7 @@ bool ms_parse_partial(MsArena *arena, MsNames *names, MsSpan source, MsModule *m
     parse_chunks(&partial, &split, &result);
   }
   export_module(arena, &result, module);
-  *diags = copy_buf(arena, result.diags.ptr, result.diags.len, sizeof(MsDiag), _Alignof(MsDiag));
+  *diags = ms_lex_copy_out(arena, result.diags.ptr, result.diags.len, sizeof(MsDiag), _Alignof(MsDiag));
   *ndiags = result.diags.len;
   import_buf_free(&result.imports);
   decl_buf_free(&result.decls);

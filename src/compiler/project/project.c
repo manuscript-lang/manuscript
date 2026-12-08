@@ -32,26 +32,22 @@ static void append_errno_text(MsStrBuild *out, int os_error) {
 }
 
 MsSpan ms_project_error_text(MsArena *arena, const MsProjectError *error) {
-  MsStrBuild text = ms_strbuild_new();
-  switch (error->kind) {
-  case MS_PERR_NONE:
-    break;
-  case MS_PERR_PATH:
-    ms_strbuild_append(&text, error->op);
-    ms_strbuild_append_byte(&text, ' ');
-    ms_strbuild_append(&text, error->path);
-    ms_strbuild_append_text(&text, ": ");
-    append_errno_text(&text, error->os_error);
-    break;
-  case MS_PERR_MESSAGE:
-    ms_strbuild_append(&text, error->message);
-    break;
-  case MS_PERR_MANIFEST:
-    ms_strbuild_append(&text, error->file);
-    ms_strbuild_printf(&text, ":%u:%u: ", error->position.line, error->position.column);
-    ms_strbuild_append(&text, error->message);
-    break;
+  if (error->kind == MS_PERR_NONE) {
+    return (MsSpan){0};
   }
+  if (error->kind == MS_PERR_MESSAGE) {
+    return error->message;
+  }
+  if (error->kind == MS_PERR_MANIFEST) {
+    return ms_message_format(arena, "%S:%u:%u: %S", error->file, (unsigned)error->position.line,
+                             (unsigned)error->position.column, error->message);
+  }
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append(&text, error->op);
+  ms_strbuild_append_byte(&text, ' ');
+  ms_strbuild_append(&text, error->path);
+  ms_strbuild_append_text(&text, ": ");
+  append_errno_text(&text, error->os_error);
   return ms_message_take_builder(arena, &text);
 }
 
@@ -82,15 +78,116 @@ MsSpan ms_project_strip_bom(MsSpan text, size_t *bom) {
   return has ? ms_span_of(text.ptr + 3, text.len - 3) : text;
 }
 
-bool ms_project_split_spec(MsSpan spec, MsSpan *url, MsSpan *reference) {
-  for (size_t i = 0; i < spec.len; i++) {
-    if (spec.ptr[i] == '#') {
-      *url = ms_span_of(spec.ptr, i);
-      *reference = ms_span_of(spec.ptr + i + 1, spec.len - i - 1);
+bool ms_project_split_byte(MsSpan text, uint8_t sep, MsSpan *before, MsSpan *after) {
+  for (size_t i = 0; i < text.len; i++) {
+    if (text.ptr[i] == sep) {
+      *before = ms_span_of(text.ptr, i);
+      *after = ms_span_of(text.ptr + i + 1, text.len - i - 1);
       return true;
     }
   }
   return false;
+}
+
+MsSpan ms_project_unquote(MsSpan text) {
+  while (text.len > 0 && text.ptr[0] == '"') {
+    text = ms_span_of(text.ptr + 1, text.len - 1);
+  }
+  while (text.len > 0 && text.ptr[text.len - 1] == '"') {
+    text.len--;
+  }
+  return text;
+}
+
+bool ms_project_has_control(MsSpan text, bool reject_space) {
+  for (size_t i = 0; i < text.len; i++) {
+    const uint8_t b = text.ptr[i];
+    if (b < 0x20 || b == 0x7f || (reject_space && b == ' ')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ms_project_path_within(MsSpan root, MsSpan path) {
+  return ms_span_starts_with(path, root) &&
+         (path.len == root.len || path.ptr[root.len] == '/' || (root.len != 0 && root.ptr[root.len - 1] == '/'));
+}
+
+bool ms_project_path_inside(MsSpan root, MsSpan path) {
+  MsStrBuild relative = ms_strbuild_new();
+  const bool inside = ms_path_relative(&relative, root, path) && !ms_path_escapes(ms_strbuild_span(&relative));
+  ms_strbuild_free(&relative);
+  return inside;
+}
+
+MsSpan ms_project_relative_or(MsArena *arena, MsSpan base, MsSpan path, bool inside_only, bool keep_dot) {
+  MsStrBuild relative = ms_strbuild_new();
+  if (!ms_path_relative(&relative, base, path)) {
+    ms_strbuild_free(&relative);
+    return path;
+  }
+  const MsSpan rel = ms_strbuild_span(&relative);
+  if ((inside_only && ms_path_escapes(rel)) || (!keep_dot && ms_span_is_text(rel, "."))) {
+    ms_strbuild_free(&relative);
+    return path;
+  }
+  return ms_message_take_builder(arena, &relative);
+}
+
+MsSpan ms_project_dir_of(MsSpan path) {
+  const MsSpan parent = ms_path_parent(path);
+  return parent.len == 0 && ms_path_is_absolute(path) ? ms_span_of_text("/") : parent;
+}
+
+bool ms_project_real_parent(MsArena *arena, MsSpan absolute, MsSpan *dir, MsProjectError *error) {
+  const MsSpan parent = ms_path_parent(absolute);
+  const MsSpan target = parent.len == 0 ? ms_span_of_text("/") : parent;
+  if (!ms_project_real_path(arena, target, dir, NULL)) {
+    if (error != NULL) {
+      ms_project_error_path(error, "lstat", ms_arena_copy(arena, target), errno);
+    }
+    return false;
+  }
+  return true;
+}
+
+bool ms_project_overlay_find(const MsOverlay *overlay, MsSpan path, MsSpan *text_out) {
+  for (size_t i = 0; overlay != NULL && i < overlay->count; i++) {
+    if (ms_span_equal(overlay->files[i].path, path)) {
+      if (text_out != NULL) {
+        *text_out = overlay->files[i].text;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+MsSpan ms_project_join_spans(MsArena *arena, const MsSpan *items, size_t count, const char *sep, bool quote) {
+  MsStrBuild text = ms_strbuild_new();
+  for (size_t i = 0; i < count; i++) {
+    if (i > 0) {
+      ms_strbuild_append_text(&text, sep);
+    }
+    ms_strbuild_append(&text, quote ? ms_project_quote(arena, items[i]) : items[i]);
+  }
+  return ms_message_take_builder(arena, &text);
+}
+
+bool ms_project_enclosing_manifest(MsArena *arena, MsSpan dir, MsSpan *manifest) {
+  for (MsSpan current = dir;;) {
+    const MsSpan candidate = ms_project_join(arena, current, ms_span_of_text("ms.toml"));
+    if (ms_file_is_regular(candidate)) {
+      *manifest = candidate;
+      return true;
+    }
+    const MsSpan parent = ms_path_parent(current);
+    if (parent.len == 0 || parent.len == current.len) {
+      return false;
+    }
+    current = parent;
+  }
 }
 
 bool ms_project_span_in(const MsSpan *items, size_t count, MsSpan item) {
@@ -307,12 +404,7 @@ bool ms_project_skips_name(MsSpan name) {
 }
 
 static bool is_nested_project(MsArena *arena, MsSpan directory) {
-  (void)arena;
-  MsStrBuild manifest = ms_strbuild_new();
-  ms_path_append_joined(&manifest, directory, ms_span_of_text("ms.toml"));
-  const bool nested = ms_file_is_regular(ms_strbuild_span(&manifest));
-  ms_strbuild_free(&manifest);
-  return nested;
+  return ms_file_is_regular(ms_project_join(arena, directory, ms_span_of_text("ms.toml")));
 }
 
 /* A link to a directory is never followed. */
@@ -328,16 +420,25 @@ static int64_t entry_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   return by_name != 0 ? by_name : (x->kind == MS_PATH_DIRECTORY) - (y->kind == MS_PATH_DIRECTORY);
 }
 
+bool ms_project_dir_list(MsSpan dir, MsDirEntryList *out, MsProjectError *error, const char *op) {
+  if (!ms_dir_list(dir, out)) {
+    if (error != NULL) {
+      ms_project_error_path(error, op, dir, errno);
+    }
+    ms_dir_entries_free(out);
+    return false;
+  }
+  ms_sort((uint8_t *)out->ptr, out->len, sizeof(MsDirEntry), entry_order, NULL);
+  return true;
+}
+
 enum { NESTED_DEPTH = 6, NESTED_SHOWN = 4 };
 
-/* The directories below `dir` that hold their own ms.toml, as paths relative to the walk's start (`prefix`), not
- * descending into one. */
 static void collect_nested(MsArena *arena, MsSpan dir, MsSpan prefix, size_t depth, MsSpanList *found) {
   MsDirEntryList entries = {0};
-  if (depth > NESTED_DEPTH || !ms_dir_list(dir, &entries)) {
+  if (depth > NESTED_DEPTH || !ms_project_dir_list(dir, &entries, NULL, NULL)) {
     return;
   }
-  ms_sort((uint8_t *)entries.ptr, entries.len, sizeof(MsDirEntry), entry_order, NULL);
   for (size_t i = 0; i < entries.len; i++) {
     const MsSpan name = ms_string_span(&entries.ptr[i].name);
     if (entries.ptr[i].kind != MS_PATH_DIRECTORY || ms_project_skips_name(name)) {
@@ -360,19 +461,13 @@ MsSpan ms_project_nested_hint(MsArena *arena, MsSpan dir) {
   if (found.len == 0) {
     return (MsSpan){0};
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "; it holds the projects ");
-  for (size_t i = 0; i < found.len && i < NESTED_SHOWN; i++) {
-    ms_strbuild_append_text(&text, i == 0 ? "" : ", ");
-    ms_strbuild_append(&text, found.ptr[i]);
-  }
-  if (found.len > NESTED_SHOWN) {
-    ms_strbuild_printf(&text, " and %zu more", found.len - NESTED_SHOWN);
-  }
-  ms_strbuild_append_text(&text, ", so name one's ms.toml or run the command inside one");
-  const MsSpan copy = ms_message_take_builder(arena, &text);
+  const size_t shown = found.len < NESTED_SHOWN ? found.len : NESTED_SHOWN;
+  const MsSpan listed = ms_project_join_spans(arena, found.ptr, shown, ", ", false);
+  const MsSpan extra =
+      found.len > NESTED_SHOWN ? ms_message_format(arena, " and %z more", found.len - NESTED_SHOWN) : (MsSpan){0};
   ms_span_list_free(&found);
-  return copy;
+  return ms_message_format(arena, "; it holds the projects %S%S, so name one's ms.toml or run the command inside one",
+                           listed, extra);
 }
 
 static bool enters(const Scan *scan, MsSpan scan_root, bool all, MsSpan path, MsSpan name) {
@@ -387,12 +482,12 @@ static bool walk_entry(Scan *scan, MsSpan scan_root, bool all, MsSpan path, MsSp
 
 static bool walk_children(Scan *scan, MsSpan scan_root, bool all, MsSpan path) {
   MsDirEntryList entries = {0};
-  if (!ms_dir_list(path, &entries)) {
-    ms_project_error_path(scan->error, "open", ms_arena_copy(scan->arena, path), errno);
-    ms_dir_entries_free(&entries);
+  if (!ms_project_dir_list(path, &entries, scan->error, "open")) {
+    if (scan->error != NULL) {
+      scan->error->path = ms_arena_copy(scan->arena, scan->error->path);
+    }
     return false;
   }
-  ms_sort((uint8_t *)entries.ptr, entries.len, sizeof(MsDirEntry), entry_order, NULL);
   bool ok = true;
   for (size_t i = 0; ok && i < entries.len; i++) {
     const MsDirEntry *entry = &entries.ptr[i];
@@ -402,14 +497,13 @@ static bool walk_children(Scan *scan, MsSpan scan_root, bool all, MsSpan path) {
       continue;
     }
     if (!ms_utf8_is_valid(name.ptr, name.len)) {
-      const bool irrelevant = entry->kind == MS_PATH_DIRECTORY ? name.ptr[0] == '.'
-                                                              : !(is_test_name(name) || (all && ms_span_ends_with_text(name, ".ms")));
-      if (!irrelevant) {
-        MsStrBuild text = ms_strbuild_new();
-        ms_strbuild_append_text(&text, "discovered source path \"");
-        ms_strbuild_append(&text, full);
-        ms_strbuild_append_text(&text, "\" is not valid UTF-8; rename the file or directory using valid UTF-8");
-        ms_project_error_message(scan->error, ms_message_take_builder(scan->arena, &text));
+      if (!(entry->kind == MS_PATH_DIRECTORY ? name.ptr[0] == '.'
+                                             : !(is_test_name(name) || (all && ms_span_ends_with_text(name, ".ms"))))) {
+        ms_project_error_message(
+            scan->error,
+            ms_message_format(scan->arena,
+                              "discovered source path \"%S\" is not valid UTF-8; rename the file or directory using valid UTF-8",
+                              full));
         ok = false;
       }
       continue;

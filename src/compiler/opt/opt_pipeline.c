@@ -322,6 +322,18 @@ bool *opt_blocks_between(MsArena *arena, const MirFunc *f, const MirPreds *preds
   return forward;
 }
 
+uint32_t *opt_csr_prefix(MsArena *arena, uint32_t *start, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    start[i + 1] += start[i];
+  }
+  uint32_t *fill = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)n + 1);
+  if (n > 0) {
+    __builtin_memcpy(fill, start, sizeof(uint32_t) * n);
+  }
+  fill[n] = n > 0 ? start[n] : 0;
+  return fill;
+}
+
 OptIncoming opt_incoming_args(MsArena *arena, const MirFunc *f) {
   OptIncoming in = {0};
   in.base = MS_ARENA_NEW_ARRAY(arena, uint32_t, f->blocks.len + 1);
@@ -330,8 +342,8 @@ OptIncoming opt_incoming_args(MsArena *arena, const MirFunc *f) {
   }
   const uint32_t rows = in.base[f->blocks.len];
   in.off = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)rows + 2);
+  uint32_t *fill = NULL;
   for (uint32_t pass = 0; pass < 2; pass++) {
-    uint32_t *cursor = pass == 0 ? NULL : MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)rows + 1);
     for (uint32_t b = 0; b < f->blocks.len; b++) {
       const MirTerm *term = &f->blocks.ptr[b].term;
       for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
@@ -341,15 +353,13 @@ OptIncoming opt_incoming_args(MsArena *arena, const MirFunc *f) {
           if (pass == 0) {
             in.off[row + 1]++;
           } else {
-            in.args[in.off[row] + cursor[row]++] = t->args[j];
+            in.args[fill[row]++] = t->args[j];
           }
         }
       }
     }
     if (pass == 0) {
-      for (uint32_t r = 0; r < rows; r++) {
-        in.off[r + 1] += in.off[r];
-      }
+      fill = opt_csr_prefix(arena, in.off, rows);
       in.args = MS_ARENA_NEW_ARRAY(arena, MirValue, (size_t)in.off[rows] + 1);
     }
   }
@@ -366,12 +376,92 @@ bool opt_param_single_val(const OptIncoming *in, uint32_t row, MirValue p, const
     if (v == p) {
       continue;
     }
-    if (map[v] == MIR_NONE || (*out != MIR_NONE && *out != map[v])) {
+    const uint32_t mv = map != NULL ? map[v] : v;
+    if (mv == MIR_NONE || (*out != MIR_NONE && *out != mv)) {
       return false;
     }
-    *out = map[v];
+    *out = mv;
   }
   return *out != MIR_NONE;
+}
+
+bool opt_propagate_param_vals(const MirFunc *f, const OptIncoming *in, uint32_t *map) {
+  bool grew = false;
+  for (uint32_t b = 1; b < f->blocks.len; b++) {
+    for (uint32_t j = 0; j < f->blocks.ptr[b].params.len; j++) {
+      const MirValue p = f->blocks.ptr[b].params.ptr[j].value;
+      uint32_t v = MIR_NONE;
+      if (map[p] == MIR_NONE && opt_param_single_val(in, in->base[b] + j, p, map, &v)) {
+        map[p] = v;
+        grew = true;
+      }
+    }
+  }
+  return grew;
+}
+
+void opt_drop_block_params(MirModule *m, MirFunc *f, const uint32_t *base, const bool *drop) {
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t k = 0; k < mir_term_ntargets(&blk->term); k++) {
+      MirTarget *t = mir_term_target(&blk->term, k);
+      const uint32_t np = (uint32_t)f->blocks.ptr[t->block].params.len;
+      uint32_t kept = 0;
+      for (uint32_t j = 0; j < t->nargs; j++) {
+        kept += j >= np || !drop[base[t->block] + j];
+      }
+      if (kept == t->nargs) {
+        continue;
+      }
+      MirValue *args = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, (size_t)kept + 1);
+      uint32_t w = 0;
+      for (uint32_t j = 0; j < t->nargs; j++) {
+        if (j >= np || !drop[base[t->block] + j]) {
+          args[w++] = t->args[j];
+        }
+      }
+      t->args = args;
+      t->nargs = kept;
+    }
+  }
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    MirBlockData *blk = &f->blocks.ptr[b];
+    uint32_t pkept = 0;
+    for (uint32_t j = 0; j < blk->params.len; j++) {
+      if (!drop[base[b] + j]) {
+        blk->params.ptr[pkept++] = blk->params.ptr[j];
+      }
+    }
+    blk->params.len = pkept;
+  }
+}
+
+OptDom opt_dom_build(MsArena *arena, const MirFunc *f) {
+  OptDom d = {.preds = mir_preds(arena, f)};
+  d.reachable = mir_rpo(arena, f, &d.order);
+  d.idom = mir_dominators(arena, f, d.order, d.reachable, &d.preds);
+  return d;
+}
+
+uint32_t opt_cache_get(const OptCache *c, const uint64_t *k, uint32_t nk) {
+  for (uint32_t i = 0; i < c->n; i++) {
+    bool eq = true;
+    for (uint32_t j = 0; j < nk && eq; j++) {
+      eq = c->v[i].k[j] == k[j];
+    }
+    if (eq) {
+      return c->v[i].val;
+    }
+  }
+  return MIR_NONE;
+}
+
+void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint32_t val) {
+  OptCacheEntry e = {.val = val};
+  for (uint32_t j = 0; j < nk; j++) {
+    e.k[j] = k[j];
+  }
+  OPT_PUSH(a, c->v, c->n, c->cap, OptCacheEntry, e);
 }
 
 static void mark_term_flag_cb(void *ctx, MirValue v) {

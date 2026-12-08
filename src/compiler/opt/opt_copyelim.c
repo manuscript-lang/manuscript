@@ -40,12 +40,8 @@ static CpeUses cpe_operand_uses(MsArena *arena, const MirFunc *f) {
       }
     }
   }
-  for (uint32_t v = 0; v <= f->values.len; v++) {
-    u.start[v + 1] += u.start[v];
-  }
+  uint32_t *fill = opt_csr_prefix(arena, u.start, (uint32_t)f->values.len + 1);
   u.at = MS_ARENA_NEW_ARRAY(arena, CpePos, (size_t)u.start[f->values.len + 1] + 1);
-  uint32_t *fill = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->values.len + 1);
-  __builtin_memcpy(fill, u.start, sizeof(uint32_t) * ((size_t)f->values.len + 1));
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
@@ -150,16 +146,12 @@ static CpeBorrows cpe_borrows_of(MsArena *arena, const MirModule *m, const MirFu
       }
     }
   }
-  for (uint32_t v = 0; v <= f->values.len; v++) {
-    br.start[v + 1] += br.start[v];
-  }
+  uint32_t *fill = opt_csr_prefix(arena, br.start, (uint32_t)f->values.len + 1);
   const uint32_t total = br.start[f->values.len + 1];
   if (total == 0) {
     return br;
   }
   br.list = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirValue, (size_t)total + 1);
-  uint32_t *fill = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)f->values.len + 1);
-  __builtin_memcpy(fill, br.start, sizeof(uint32_t) * ((size_t)f->values.len + 1));
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     const MirBlockData *blk = &f->blocks.ptr[b];
     for (uint32_t i = 0; i < blk->insts.len; i++) {
@@ -465,20 +457,14 @@ static void cpe_term_reads(void *ctx, MirValue v) {
 }
 
 static CpeFlow cpe_flow(MsArena *arena, const MirModule *m, const MirFunc *f) {
-  CpeFlow fl = {cpe_new_flags(arena, f), NULL, MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->values.len + 1), {0},
-                {0}};
-  for (uint32_t v = 0; v <= f->values.len; v++) {
-    fl.home[v] = UINT32_MAX;
-  }
+  CpeFlow fl = {cpe_new_flags(arena, f), NULL, opt_def_blocks(arena, f), {0}, {0}};
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     for (uint32_t p = 0; p < b->params.len; p++) {
-      fl.home[b->params.ptr[p].value] = bi;
       fl.owned[b->params.ptr[p].value] = b->params.ptr[p].mode == MM_MOVE;
     }
     for (uint32_t i = 0; i < b->insts.len; i++) {
       if (b->insts.ptr[i].res != MIR_NONE) {
-        fl.home[b->insts.ptr[i].res] = bi;
         MirMode mode = MM_BORROW;
         if (mir_result_mode(m, f, &b->insts.ptr[i], &mode) && mode == MM_MOVE) {
           fl.owned[b->insts.ptr[i].res] = true;

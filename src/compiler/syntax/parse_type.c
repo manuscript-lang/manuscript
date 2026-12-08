@@ -478,7 +478,6 @@ MS_NODISCARD static bool parameter(Parser *p, bool defaults, bool inferred) {
   if (!parse_group_names(p, names, &nnames)) /* a lambda groups too: `fn(row, col Int)` is what `ms fmt` writes */
     return false;
   const MsToken last = names[nnames - 1];
-  const size_t type_at = p->at;
   if (!inferred || parse_kind(p) == MS_T_Colon || parse_starts_type(parse_kind(p))) {
     if (!parse_name_type(p, last, &ty))
       return false;
@@ -499,33 +498,28 @@ MS_NODISCARD static bool parameter(Parser *p, bool defaults, bool inferred) {
     implied = def != NULL;
   }
   const size_t end = p->at;
-  for (size_t i = 0; i + 1 < nnames; i++) {
-    /* `width, height Int = 0`: each earlier name reads the same type and default again. */
-    MsTypeRef *own_ty = NULL;
-    MsExpr *own_def = NULL;
-    bool own_implied = false;
-    p->at = type_at;
-    if (!parse_name_type(p, names[i], &own_ty))
-      return false;
-    if (has_default) {
-      p->at = def_at + 1;
-      if (!parse_expression(p, 0, &own_def))
-        return false;
-    } else if (defaults) {
-      own_def = parse_implicit_none(p, own_ty);
-      own_implied = own_def != NULL;
+  for (size_t i = 0; i < nnames; i++) {
+    /* `width, height Int = 0`: clone the parsed type and re-read any default expression per parameter. */
+    const bool is_last = i + 1 == nnames;
+    MsTypeRef *own_ty = is_last || ty == NULL ? ty : parse_copy_type(p, ty);
+    MsExpr *own_def = def;
+    bool own_implied = implied;
+    if (!is_last) {
+      if (has_default) {
+        p->at = def_at + 1;
+        if (!parse_expression(p, 0, &own_def))
+          return false;
+      } else if (defaults && own_ty != NULL) {
+        own_def = parse_implicit_none(p, own_ty);
+        own_implied = own_def != NULL;
+      }
     }
-    MsParam *earlier = parse_mk_param(p, names[i].pos, parse_sym(p, names[i]), own_ty, own_def, is_mutable, moving);
-    earlier->implied_default = own_implied;
-    earlier->holding = holding;
-    parse_push_ptr(p, earlier);
+    MsParam *param = parse_mk_param(p, names[i].pos, parse_sym(p, names[i]), own_ty, own_def, is_mutable, moving);
+    param->implied_default = own_implied;
+    param->holding = holding;
+    parse_push_ptr(p, param);
   }
   p->at = end;
-  name = last;
-  MsParam *param = parse_mk_param(p, name.pos, parse_sym(p, name), ty, def, is_mutable, moving);
-  param->implied_default = implied;
-  param->holding = holding;
-  parse_push_ptr(p, param);
   return true;
 }
 

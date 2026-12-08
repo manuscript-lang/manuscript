@@ -226,6 +226,7 @@ MS_NODISCARD bool parse_binding(Parser *p, bool is_mutable, const MsPos *group, 
 MS_NODISCARD bool parse_binding_group(Parser *p, MsToken keyword, MsStmts *out);
 MS_NODISCARD bool parse_statements(Parser *p, bool allow_value);
 MsTypeRefs parse_copy_types(Parser *p, MsTypeRefs types);
+MsTypeRef *parse_copy_type(Parser *p, const MsTypeRef *t);
 MsExpr *parse_index_set(Parser *p, MsPos pos, MsExpr *left, MsExpr *index, MsExpr *value, bool reread);
 MS_NODISCARD bool parse_assign_target(Parser *p, MsToken start, MsExpr *e, MsStmt *st);
 bool parse_compound_assignment(const Parser *p);

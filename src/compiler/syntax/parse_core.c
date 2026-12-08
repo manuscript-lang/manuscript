@@ -144,60 +144,46 @@ static MsSpan need_name_hint(Parser *p, MsToken found) {
 }
 
 static MsSpan need_hint(Parser *p, const char *kd, MsToken found) {
-  MsSpan found_text = parse_text(p, found);
   MsTok fk = (MsTok)found.kind;
   if (parse_previous(p).kind == MS_T_Question && fk != MS_T_Newline && fk != MS_T_Eof) {
     return ms_span_of_text(TERNARY_HINT);
   }
-  if (kind_is(kd, "{")) {
-    if (fk == MS_T_Name && ms_span_is_text(found_text, "is")) {
-      return ms_span_of_text(IS_HINT);
-    }
-    if (fk == MS_T_Colon) {
-      return ms_span_of_text("; a ':' no longer opens a block: write the body in braces on the same line as its "
-                             "header, as in if c { ... } or fn f() Int { ... }");
-    }
-    return ms_span_of_text("; block headers (fn, if, else, for, while, match, type, enum, interface, test) end "
-                           "with '{' on the same line, and the block closes with '}'");
-  }
-  if (kind_is(kd, ")"))
-    return ms_span_of_text("; close the parenthesis, separating items with commas");
-  if (kind_is(kd, "]")) {
-    if (fk == MS_T_For) {
-      return ms_span_of_text("; there are no comprehensions: build the list with map and filter, e.g. "
-                             "items.filter(x => x > 0).map(x => x * 2)");
-    }
-    return ms_span_of_text("; close the bracket, separating items with commas");
-  }
-  if (kind_is(kd, "}"))
-    return ms_span_of_text("; close the block or map with '}'; map entries are separated with commas");
-  if (kind_is(kd, "(")) {
-    if (fk == MS_T_Lt) {
-      return ms_span_of_text("; type parameters use square brackets, e.g. fn identity[T](value T) T { ... }");
-    }
-    return ms_span_of_text("; a call or parameter list starts with '('");
-  }
-  if (kind_is(kd, "from")) {
-    if (fk == MS_T_Comma) {
-      return ms_span_of_text("; to import several names, write import a, b from \"path.ms\", or import (a "
-                             "from \"a.ms\", b from \"b.ms\") for several modules");
-    }
-    return ms_span_of_text("; imports read: import name from \"path.ms\"");
-  }
-  if (kind_is(kd, "in"))
-    return ms_span_of_text("; loops read: for item in items { ... }");
-  if (kind_is(kd, "=") && fk == MS_T_Newline) {
-    return ms_span_of_text("; every binding needs an initial value, e.g. var count Int = 0");
-  }
-  if (kind_is(kd, ":=") && fk == MS_T_Newline) {
-    return ms_span_of_text("; a binding needs a value: write name := value, or name Type := value; closure "
-                           "parameters with a type go in parentheses, as in fn(n Int) Int => n + 1");
+  if (kind_is(kd, "{") && fk == MS_T_Name && parse_text_is(p, found, "is")) {
+    return ms_span_of_text(IS_HINT);
   }
   if (kind_is(kd, "NAME")) {
     return need_name_hint(p, found);
   }
-  if (kind_is(kd, "NEWLINE"))
-    return ms_span_of_text("; end the statement with a line break");
+  static const struct {
+    const char *kd;
+    int found;
+    const char *msg;
+  } hints[] = {
+      {"{", MS_T_Colon,
+       "; a ':' no longer opens a block: write the body in braces on the same line as its header, as in if c { ... } or fn f() Int { ... }"},
+      {"{", -1,
+       "; block headers (fn, if, else, for, while, match, type, enum, interface, test) end with '{' on the same line, and the block closes with '}'"},
+      {")", -1, "; close the parenthesis, separating items with commas"},
+      {"]", MS_T_For,
+       "; there are no comprehensions: build the list with map and filter, e.g. items.filter(x => x > 0).map(x => x * 2)"},
+      {"]", -1, "; close the bracket, separating items with commas"},
+      {"}", -1, "; close the block or map with '}'; map entries are separated with commas"},
+      {"(", MS_T_Lt, "; type parameters use square brackets, e.g. fn identity[T](value T) T { ... }"},
+      {"(", -1, "; a call or parameter list starts with '('"},
+      {"from", MS_T_Comma,
+       "; to import several names, write import a, b from \"path.ms\", or import (a from \"a.ms\", b from \"b.ms\") for several modules"},
+      {"from", -1, "; imports read: import name from \"path.ms\""},
+      {"in", -1, "; loops read: for item in items { ... }"},
+      {"=", MS_T_Newline, "; every binding needs an initial value, e.g. var count Int = 0"},
+      {":=", MS_T_Newline,
+       "; a binding needs a value: write name := value, or name Type := value; closure parameters with a type go in parentheses, as in fn(n Int) Int => n + 1"},
+      {"NEWLINE", -1, "; end the statement with a line break"},
+  };
+  for (size_t i = 0; i < MS_COUNT_OF(hints); i++) {
+    if (kind_is(kd, hints[i].kd) && (hints[i].found < 0 || hints[i].found == (int)fk)) {
+      return ms_span_of_text(hints[i].msg);
+    }
+  }
   return ms_span_of_text("");
 }
 
@@ -481,24 +467,7 @@ bool parse_balanced_followed_by(const Parser *p, size_t open_at, MsTok next_kind
 
 /* ---- type-bracket map, operator table, and foreign declaration table ---- */
 
-static bool type_token(MsTok k) {
-  switch (k) {
-  case MS_T_Name:
-  case MS_T_Dot:
-  case MS_T_LBracket:
-  case MS_T_RBracket:
-  case MS_T_Comma:
-  case MS_T_Question:
-  case MS_T_Bang:
-  case MS_T_Fn:
-  case MS_T_Var:
-  case MS_T_LParen:
-  case MS_T_RParen:
-    return true;
-  default:
-    return false;
-  }
-}
+static bool type_token(MsTok k) { return (ms_tok_meta[k].flags & MS_TF_TYPE) != 0; }
 
 typedef struct OpenBracket {
   size_t at;
@@ -533,29 +502,19 @@ uint64_t *parse_compute_type_brackets(MsArena *arena, const MsToken *tokens, siz
   return bits;
 }
 
-typedef struct BinOpInfo {
-  MsTok tok;
-  uint8_t prec;
-  bool arith;
-  const char *str;
-} BinOpInfo;
-
-static const BinOpInfo BIN_OPS[] = {
-    [MS_B_OR] = {MS_T_Or, 1, false, "or"},         [MS_B_AND] = {MS_T_And, 2, false, "and"},
-    [MS_B_EQ] = {MS_T_EqEq, 4, false, "=="},       [MS_B_NE] = {MS_T_NotEq, 4, false, "!="},
-    [MS_B_LT] = {MS_T_Lt, 4, false, "<"},          [MS_B_GT] = {MS_T_Gt, 4, false, ">"},
-    [MS_B_LE] = {MS_T_Le, 4, false, "<="},         [MS_B_GE] = {MS_T_Ge, 4, false, ">="},
-    [MS_B_ADD] = {MS_T_Plus, 10, true, "+"},       [MS_B_SUB] = {MS_T_Minus, 10, true, "-"},
-    [MS_B_MUL] = {MS_T_Star, 11, true, "*"},       [MS_B_DIV] = {MS_T_Slash, 11, true, "/"},
-    [MS_B_REM] = {MS_T_Percent, 11, true, "%"},    [MS_B_BITAND] = {MS_T_Amp, 8, true, "&"},
-    [MS_B_BITOR] = {MS_T_Pipe, 6, true, "|"},      [MS_B_BITXOR] = {MS_T_Caret, 7, true, "^"},
-    [MS_B_SHL] = {MS_T_Shl, 9, true, "<<"},        [MS_B_SHR] = {MS_T_Shr, 9, true, ">>"},
-    [MS_B_USHR] = {MS_T_Ushr, 9, true, ">>>"},
+static const uint8_t BIN_OP_TOK[] = {
+    [MS_B_OR] = MS_T_Or,       [MS_B_AND] = MS_T_And,     [MS_B_EQ] = MS_T_EqEq,
+    [MS_B_NE] = MS_T_NotEq,    [MS_B_LT] = MS_T_Lt,       [MS_B_GT] = MS_T_Gt,
+    [MS_B_LE] = MS_T_Le,       [MS_B_GE] = MS_T_Ge,       [MS_B_ADD] = MS_T_Plus,
+    [MS_B_SUB] = MS_T_Minus,   [MS_B_MUL] = MS_T_Star,    [MS_B_DIV] = MS_T_Slash,
+    [MS_B_REM] = MS_T_Percent, [MS_B_BITAND] = MS_T_Amp,  [MS_B_BITOR] = MS_T_Pipe,
+    [MS_B_BITXOR] = MS_T_Caret, [MS_B_SHL] = MS_T_Shl,    [MS_B_SHR] = MS_T_Shr,
+    [MS_B_USHR] = MS_T_Ushr,
 };
 
 bool parse_binary_op(MsTok k, MsBinaryOp *op) {
-  for (size_t i = 0; i < MS_COUNT_OF(BIN_OPS); i++) {
-    if (BIN_OPS[i].tok == k) {
+  for (size_t i = 0; i < MS_COUNT_OF(BIN_OP_TOK); i++) {
+    if (BIN_OP_TOK[i] == k) {
       *op = (MsBinaryOp)i;
       return true;
     }
@@ -564,12 +523,7 @@ bool parse_binary_op(MsTok k, MsBinaryOp *op) {
 }
 
 bool parse_arith_op(MsTok k, MsBinaryOp *op) {
-  MsBinaryOp tmp;
-  if (parse_binary_op(k, &tmp) && BIN_OPS[tmp].arith) {
-    *op = tmp;
-    return true;
-  }
-  return false;
+  return (ms_tok_meta[k].flags & MS_TF_ARITH) != 0 && parse_binary_op(k, op);
 }
 
 const char *ms_unary_str(MsUnaryOp op) {
@@ -577,13 +531,9 @@ const char *ms_unary_str(MsUnaryOp op) {
   return op < MS_COUNT_OF(s) ? s[op] : "try";
 }
 
-const char *ms_binary_str(MsBinaryOp op) {
-  return BIN_OPS[op].str;
-}
+const char *ms_binary_str(MsBinaryOp op) { return ms_tok_meta[BIN_OP_TOK[op]].str; }
 
-int ms_binary_precedence(MsBinaryOp op) {
-  return BIN_OPS[op].prec;
-}
+int ms_binary_precedence(MsBinaryOp op) { return ms_tok_meta[BIN_OP_TOK[op]].prec; }
 
 bool parse_foreign_declaration(Parser *p, MsToken t, MsSpan *message, const char **replacement) {
   if (t.kind == MS_T_Var) {

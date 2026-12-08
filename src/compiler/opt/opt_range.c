@@ -56,7 +56,7 @@ static void rg_visit_edge(RgFa *fa, uint32_t bi, uint8_t kind, int64_t key, cons
   if (fill == NULL) {
     fa->in_start[t->block + 1]++;
   } else {
-    fa->in[fa->in_start[t->block] + fill[t->block]++] = (RgEdge){bi, kind, key, t->args, t->nargs};
+    fa->in[fill[t->block]++] = (RgEdge){bi, kind, key, t->args, t->nargs};
   }
 }
 
@@ -80,11 +80,8 @@ static void rg_init_edges(RgFa *fa) {
   for (uint32_t r = 0; r < fa->nrpo; r++) {
     rg_for_each_edge(fa, fa->rpo[r], NULL);
   }
-  for (uint32_t b = 0; b < fa->nb; b++) {
-    fa->in_start[b + 1] += fa->in_start[b];
-  }
+  uint32_t *fill = opt_csr_prefix(&fa->arena, fa->in_start, fa->nb);
   fa->in = RG_NEW(&fa->arena, RgEdge, (size_t)fa->in_start[fa->nb] + 1);
-  uint32_t *fill = RG_ZNEW(&fa->arena, uint32_t, (size_t)fa->nb + 1);
   for (uint32_t r = 0; r < fa->nrpo; r++) {
     rg_for_each_edge(fa, fa->rpo[r], fill);
   }
@@ -151,9 +148,10 @@ void rg_fa_init(RgFa *fa, const MirModule *m, const MirFunc *f) {
   *fa = (RgFa){.m = m, .f = f, .nv = (uint32_t)f->values.len, .nb = (uint32_t)f->blocks.len};
   fa->lengths = rg_length_origins(&fa->arena, m, f);
   rg_init_defs(fa);
-  MirPreds preds = mir_preds(&fa->arena, f);
-  fa->nrpo = mir_rpo(&fa->arena, f, &fa->rpo);
-  fa->idom = mir_dominators(&fa->arena, f, fa->rpo, fa->nrpo, &preds);
+  const OptDom dom = opt_dom_build(&fa->arena, f);
+  fa->rpo = dom.order;
+  fa->nrpo = dom.reachable;
+  fa->idom = dom.idom;
   fa->dom = mir_dom_tree(&fa->arena, f, fa->rpo, fa->nrpo, fa->idom);
   fa->rpo_pos = RG_ZNEW(&fa->arena, uint32_t, (size_t)fa->nb + 1);
   for (uint32_t r = 0; r < fa->nrpo; r++) {

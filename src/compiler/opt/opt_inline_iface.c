@@ -337,16 +337,7 @@ static uint32_t *ii_known_vtables(MsArena *arena, const MirModule *m, const MirF
         }
       }
     }
-    for (uint32_t b = 1; b < f->blocks.len; b++) {
-      for (uint32_t j = 0; j < f->blocks.ptr[b].params.len; j++) {
-        const MirValue p = f->blocks.ptr[b].params.ptr[j].value;
-        uint32_t v = MIR_NONE;
-        if (vt[p] == MIR_NONE && opt_param_single_val(&incoming, incoming.base[b] + j, p, vt, &v)) {
-          vt[p] = v;
-          grew = true;
-        }
-      }
-    }
+    grew |= opt_propagate_param_vals(f, &incoming, vt);
   }
   return vt;
 }
@@ -448,26 +439,6 @@ bool opt_inline_ifaces(MirModule *m) {
 
 /* ---- specialising callees taking known-vtable interface arguments ---- */
 
-typedef struct IiMadeEntry {
-  uint32_t callee, vt, param, field, copy;
-} IiMadeEntry;
-
-typedef struct IiMade {
-  IiMadeEntry *v;
-  uint32_t n, cap;
-} IiMade;
-
-static uint32_t ii_made_find(const IiMade *t, uint32_t callee, uint32_t vt, uint32_t param,
-                             uint32_t field) {
-  for (uint32_t i = 0; i < t->n; i++) {
-    const IiMadeEntry *e = &t->v[i];
-    if (e->callee == callee && e->vt == vt && e->param == param && e->field == field) {
-      return e->copy;
-    }
-  }
-  return MIR_NONE;
-}
-
 static bool ii_calls_candidate(const MirFunc *f, uint32_t fi, const bool *candidate, uint32_t count) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
@@ -493,7 +464,7 @@ bool opt_inline_specialize_iface_args(MirModule *m) {
   for (uint32_t fi = 0; fi < orig_count; fi++) {
     ii_fields_scan(&fields, &arena, m, &m->funcs.ptr[fi]);
   }
-  IiMade made = {0};
+  OptCache made = {0};
   uint32_t spent = 0;
   bool changed = false;
   bool *candidate = MS_ARENA_NEW_ARRAY(&arena, bool, (size_t)orig_count + 1);
@@ -553,7 +524,8 @@ bool opt_inline_specialize_iface_args(MirModule *m) {
         if (picked_param == MIR_NONE) {
           continue;
         }
-        uint32_t copy_id = ii_made_find(&made, ci, picked_vt, picked_param, picked_field);
+        const uint64_t key[4] = {ci, picked_vt, picked_param, picked_field};
+        uint32_t copy_id = opt_cache_get(&made, key, 4);
         if (copy_id == MIR_NONE) {
           if (spent + size > OPT_INLINE_SPECIALIZE_BUDGET) {
             continue;
@@ -564,13 +536,11 @@ bool opt_inline_specialize_iface_args(MirModule *m) {
           copy_id = mir_add_func(m, &copy);
           call = &m->funcs.ptr[fi].blocks.ptr[b].insts.ptr[i];
           if (!ii_devirt_func(m, copy_id, &fields, picked_param, picked_field, picked_vt)) {
-            const IiMadeEntry e = {ci, picked_vt, picked_param, picked_field, ci};
-            OPT_PUSH(&arena, made.v, made.n, made.cap, IiMadeEntry, e);
+            opt_cache_put(&arena, &made, key, 4, ci);
             continue;
           }
           spent += size;
-          const IiMadeEntry e = {ci, picked_vt, picked_param, picked_field, copy_id};
-          OPT_PUSH(&arena, made.v, made.n, made.cap, IiMadeEntry, e);
+          opt_cache_put(&arena, &made, key, 4, copy_id);
         }
         if (copy_id != ci) {
           call->imm.a = copy_id;

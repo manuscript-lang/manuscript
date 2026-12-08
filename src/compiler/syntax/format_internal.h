@@ -216,34 +216,16 @@ static inline MsSpan fmt_tail(const MsStrBuild *builder, size_t from) {
 
 /* ---- tokens ---- */
 
-static inline bool fmt_layout_token(MsTok kind) {
-  return kind == MS_T_Newline || kind == MS_T_Eof;
-}
+static inline bool fmt_layout_token(MsTok kind) { return (ms_tok_meta[kind].flags & MS_TF_LAYOUT) != 0; }
 
 static inline MsSpan fmt_token_text(MsSpan source, const MsToken *t) {
   return fmt_slice(source, t->lo, t->hi);
 }
 
-static inline bool fmt_is_comparison(MsTok k) {
-  return k == MS_T_EqEq || k == MS_T_NotEq || k == MS_T_Lt || k == MS_T_Gt || k == MS_T_Le || k == MS_T_Ge;
-}
-
-/* Defined in parse_core.c (parse_internal.h). */
-bool parse_binary_op(MsTok k, MsBinaryOp *op);
-bool parse_arith_op(MsTok k, MsBinaryOp *op);
-
-static inline bool fmt_is_arith(MsTok k) {
-  MsBinaryOp op;
-  return parse_arith_op(k, &op);
-}
-
-static inline bool fmt_is_open(MsTok k) {
-  return k == MS_T_LParen || k == MS_T_LBracket || k == MS_T_LBrace;
-}
-
-static inline bool fmt_is_close(MsTok k) {
-  return k == MS_T_RParen || k == MS_T_RBracket || k == MS_T_RBrace;
-}
+static inline bool fmt_is_comparison(MsTok k) { return (ms_tok_meta[k].flags & MS_TF_CMP) != 0; }
+static inline bool fmt_is_arith(MsTok k) { return (ms_tok_meta[k].flags & MS_TF_ARITH) != 0; }
+static inline bool fmt_is_open(MsTok k) { return (ms_tok_meta[k].flags & MS_TF_OPEN) != 0; }
+static inline bool fmt_is_close(MsTok k) { return (ms_tok_meta[k].flags & MS_TF_CLOSE) != 0; }
 
 /* Whether a space separates `tokens[at - 1]` and `tokens[at]` on one line of code. */
 bool fmt_token_space(const MsToken *tokens, size_t at);

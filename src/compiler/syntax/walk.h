@@ -19,6 +19,7 @@ typedef struct MsVisitor {
   void (*expr)(void *ctx, const MsExpr *expr);
   bool (*enter_expr)(void *ctx, const MsExpr *expr); /* return true to skip children and leave_expr */
   void (*leave_expr)(void *ctx, const MsExpr *expr); /* after the children, arm bodies included */
+  void (*params)(void *ctx, MsParams params);        /* parameter lists and enum payloads when set */
 } MsVisitor;
 
 void ms_walk_decl(const MsVisitor *v, const MsDecl *decl);

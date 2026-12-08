@@ -24,32 +24,33 @@ uint32_t mir_extern_get(MirModule *module, MsSpan name, const MirTy *params, uin
 
 /* ---- plain memory ---- */
 
-static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path);
+static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool allow_ptr);
 
-static bool plain_all(const MirModule *module, MirTy ty, const MirTy *types, uint32_t count, MirTyList *path) {
+static bool plain_all(const MirModule *module, MirTy ty, const MirTy *types, uint32_t count, MirTyList *path,
+                      bool allow_ptr) {
   mir_tylist_push(path, ty);
   bool plain = true;
   for (uint32_t index = 0; index < count && plain; index++) {
-    plain = plain_in(module, types[index], path);
+    plain = plain_in(module, types[index], path, allow_ptr);
   }
   mir_tylist_truncate(path, path->len - 1);
   return plain;
 }
 
 static bool plain_fields(const MirModule *module, MirTy ty, const MirField *fields, uint32_t count,
-                         MirTyList *path) {
+                         MirTyList *path, bool allow_ptr) {
   mir_tylist_push(path, ty);
   bool plain = true;
   for (uint32_t index = 0; index < count && plain; index++) {
-    plain = plain_in(module, fields[index].ty, path);
+    plain = plain_in(module, fields[index].ty, path, allow_ptr);
   }
   mir_tylist_truncate(path, path->len - 1);
   return plain;
 }
 
-static bool plain_alt(const MirModule *module, MirTy ty, const MirAltDef *def, MirTyList *path) {
+static bool plain_alt(const MirModule *module, MirTy ty, const MirAltDef *def, MirTyList *path, bool allow_ptr) {
   for (uint32_t index = 0; index < def->ncases; index++) {
-    if (!plain_fields(module, ty, def->cases[index].fields, def->cases[index].nfields, path)) {
+    if (!plain_fields(module, ty, def->cases[index].fields, def->cases[index].nfields, path, allow_ptr)) {
       return false;
     }
   }
@@ -57,7 +58,7 @@ static bool plain_alt(const MirModule *module, MirTy ty, const MirAltDef *def, M
 }
 
 /* `path` is the types being examined, so a recursive type counts as plain on its second visit. */
-static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path) {
+static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool allow_ptr) {
   for (size_t index = 0; index < path->len; index++) {
     if (path->ptr[index] == ty) {
       return true;
@@ -67,29 +68,33 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path) {
   switch ((MirTyKind)data->kind) {
   case MK_FN: case MK_IFACE:
     return false;
+  case MK_PTR:
+    return allow_ptr;
   case MK_OBJ:
-    return data->obj_class != MIR_OBJ_HANDLE && plain_all(module, ty, data->args, data->nargs, path);
+    return data->obj_class != MIR_OBJ_HANDLE && plain_all(module, ty, data->args, data->nargs, path, allow_ptr);
   case MK_LIST: case MK_OPT:
-    return plain_all(module, ty, &data->elem, 1, path);
+    return plain_all(module, ty, &data->elem, 1, path, allow_ptr);
   case MK_TYPE:
     return plain_fields(module, ty, module->type_defs.ptr[data->id].fields,
-                        module->type_defs.ptr[data->id].nfields, path);
+                        module->type_defs.ptr[data->id].nfields, path, allow_ptr);
   case MK_ALT:
-    return plain_alt(module, ty, &module->alts.ptr[data->id], path);
+    return plain_alt(module, ty, &module->alts.ptr[data->id], path, allow_ptr);
   case MK_VOID: case MK_BOOL: case MK_INT: case MK_FLOAT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_FLOAT32: case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_STR:
-  case MK_BYTES: case MK_PTR:
+  case MK_BYTES:
     return true;
   }
-  return true;
+  return false;
 }
 
-bool mir_drops_plain_memory(const MirModule *module, MirTy ty) {
+bool mir_is_plain_memory(const MirModule *module, MirTy ty, bool allow_ptr) {
   MirTyList path = {0};
-  const bool plain = plain_in(module, ty, &path);
+  const bool plain = plain_in(module, ty, &path, allow_ptr);
   mir_tylist_free(&path);
   return plain;
 }
+
+bool mir_drops_plain_memory(const MirModule *module, MirTy ty) { return mir_is_plain_memory(module, ty, true); }
 
 /* ---- constructors ---- */
 

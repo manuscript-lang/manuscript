@@ -1,8 +1,6 @@
 /* compiler/project/attach.c: workspaces, package effect checks, and attaching locked/workspace packages. */
 #include "compiler/project/project_internal.h"
 
-#include <errno.h>
-
 #include "base/dir.h"
 #include "base/file.h"
 #include "base/message.h"
@@ -18,22 +16,6 @@ static bool fail_message(MsProjectError *error, MsSpan message) {
   return false;
 }
 
-static bool within(MsSpan root, MsSpan dir) {
-  if (!ms_span_starts_with(dir, root)) {
-    return false;
-  }
-  return dir.len == root.len || dir.ptr[root.len] == '/' || (root.len != 0 && root.ptr[root.len - 1] == '/');
-}
-
-static MsSpan relative_or(MsArena *arena, MsSpan root, MsSpan dir) {
-  MsStrBuild relative = ms_strbuild_new();
-  if (!ms_path_relative(&relative, root, dir) || ms_span_is_text(ms_strbuild_span(&relative), ".")) {
-    ms_strbuild_free(&relative);
-    return dir;
-  }
-  return ms_message_take_builder(arena, &relative);
-}
-
 static bool member_error(MsArena *arena, MsProjectError *error, MsSpan pattern, const char *why) {
   return fail_message(error, ms_message_format(arena,
                                                "workspace member %S %s; write a directory below the workspace root "
@@ -43,12 +25,12 @@ static bool member_error(MsArena *arena, MsProjectError *error, MsSpan pattern, 
 
 static bool wildcard_members(MsArena *arena, MsSpan root, MsSpan parent, MsSpanList *dirs, MsProjectError *error) {
   MsDirEntryList entries = {0};
-  if (!ms_dir_list(parent, &entries)) {
-    ms_project_error_path(error, "read directory", parent, errno);
+  if (!ms_project_dir_list(parent, &entries, error, "read directory")) {
     return false;
   }
   MsSpanList children = {0};
-  for (size_t i = 0; i < entries.len; i++) {
+  bool ok = true;
+  for (size_t i = 0; ok && i < entries.len; i++) {
     const MsSpan name = ms_string_span(&entries.ptr[i].name);
     const MsSpan path = ms_project_join(arena, parent, name);
     MsSpan real = {0};
@@ -56,24 +38,20 @@ static bool wildcard_members(MsArena *arena, MsSpan root, MsSpan parent, MsSpanL
         !ms_file_is_regular(ms_project_join(arena, path, ms_span_of_text("ms.toml")))) {
       continue;
     }
-    if (!ms_project_real_path(arena, path, &real, error)) {
-      ms_span_list_free(&children);
-      ms_dir_entries_free(&entries);
-      return false;
-    }
-    if (within(root, real)) {
+    ok = ms_project_real_path(arena, path, &real, error);
+    if (ok && ms_project_path_within(root, real)) {
       ms_span_list_push(&children, real);
     }
   }
   ms_dir_entries_free(&entries);
-  if (children.len > 1) {
+  if (ok) {
     ms_sort((uint8_t *)children.ptr, children.len, sizeof(MsSpan), ms_sort_compare_spans, NULL);
-  }
-  for (size_t i = 0; i < children.len; i++) {
-    ms_span_list_push(dirs, children.ptr[i]);
+    for (size_t i = 0; i < children.len; i++) {
+      ms_span_list_push(dirs, children.ptr[i]);
+    }
   }
   ms_span_list_free(&children);
-  return true;
+  return ok;
 }
 
 static bool expand_member(MsArena *arena, MsSpan root, MsSpan pattern, MsSpanList *dirs, MsProjectError *error) {
@@ -90,7 +68,7 @@ static bool expand_member(MsArena *arena, MsSpan root, MsSpan pattern, MsSpanLis
   if (!ms_project_real_path(arena, ms_project_join(arena, root, base), &parent, NULL)) {
     return member_error(arena, error, pattern, "does not exist");
   }
-  if (!within(root, parent)) {
+  if (!ms_project_path_within(root, parent)) {
     return member_error(arena, error, pattern, "leaves the workspace root");
   }
   if (!wildcard) {
@@ -112,7 +90,7 @@ static bool listed(const WorkspaceMemberList *members, MsSpan dir) {
 static bool read_member(MsArena *arena, MsSpan root, MsSpan dir, const WorkspaceMemberList *seen, MsManifest *project,
                         MsProjectError *error) {
   MsProjectError cause = {0};
-  const MsSpan shown = relative_or(arena, root, dir);
+  const MsSpan shown = ms_project_relative_or(arena, root, dir, false, false);
   if (!ms_manifest_read(arena, ms_project_join(arena, dir, ms_span_of_text("ms.toml")), project, &cause)) {
     return fail_message(error, ms_message_format(arena, "workspace member %S: %S", shown,
                                                  ms_project_error_text(arena, &cause)));
@@ -134,8 +112,8 @@ static bool read_member(MsArena *arena, MsSpan root, MsSpan dir, const Workspace
       return fail_message(error, ms_message_format(arena,
                                                    "workspace members %S and %S are both named %S; rename one in "
                                                    "[project]",
-                                                   relative_or(arena, root, seen->ptr[i].root), shown,
-                                                   ms_project_quote(arena, project->name)));
+                                                   ms_project_relative_or(arena, root, seen->ptr[i].root, false, false),
+                                                   shown, ms_project_quote(arena, project->name)));
     }
   }
   return true;
@@ -281,17 +259,6 @@ static const MsAllowedEffects *allowed_for(const MsManifest *scope, MsSpan alias
   return NULL;
 }
 
-static MsSpan debug_list(MsArena *arena, const MsSpan *items, size_t count) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_byte(&text, '[');
-  for (size_t i = 0; i < count; i++) {
-    ms_strbuild_append_text(&text, i == 0 ? "" : ", ");
-    ms_strbuild_append(&text, ms_project_quote(arena, items[i]));
-  }
-  ms_strbuild_append_byte(&text, ']');
-  return ms_message_take_builder(arena, &text);
-}
-
 static bool attach_check_effects(MsArena *arena, const MsManifest *scope, MsSpan alias, MsSpan id, MsSpan asker,
                                  const MsManifest *package, MsProjectError *error) {
   const MsSpan prefix = ms_span_of_text("workspace/");
@@ -317,11 +284,12 @@ static bool attach_check_effects(MsArena *arena, const MsManifest *scope, MsSpan
   }
   if (asker.len != 0 && ms_package_uncovered(scope->effects, scope->neffects, package->effects, package->neffects,
                                              &missing)) {
-    ms_project_error_message(error,
-                             ms_message_format(arena,
-                                               "%S may use %S, but %S declares only %S; a package cannot hand a "
-                                               "dependency effects it does not have itself",
-                                               label, missing, asker, debug_list(arena, scope->effects, scope->neffects)));
+    ms_project_error_message(
+        error, ms_message_format(arena,
+                                 "%S may use %S, but %S declares only [%S]; a package cannot hand a "
+                                 "dependency effects it does not have itself",
+                                 label, missing, asker,
+                                 ms_project_join_spans(arena, scope->effects, scope->neffects, ", ", true)));
     return false;
   }
   return true;
@@ -438,8 +406,8 @@ static const MsLockEntry *locked_for(Wiring *w, const MsDependency *dep) {
   const MsBucket bucket = ms_requirement_bucket(&dep->requirement);
   for (size_t i = 0; i < w->lock.len; i++) {
     MsVersion version = {0};
-    if (ms_span_starts_with(w->lock.ptr[i].id, prefix) && ms_lock_entry_version(w->arena, &w->lock.ptr[i], &version) &&
-        ms_bucket_equal(ms_version_bucket(&version), bucket) && ms_requirement_matches(&dep->requirement, &version)) {
+    if (ms_lock_entry_in_bucket(w->arena, &w->lock.ptr[i], prefix, bucket, false, NULL, &version) &&
+        ms_requirement_matches(&dep->requirement, &version)) {
       return &w->lock.ptr[i];
     }
   }
@@ -470,7 +438,7 @@ static bool check_copy(Wiring *w, MsSpan id, const MsLockEntry *entry, const MsM
     return fail(w, ms_message_format(w->arena, "package %S declares [embed]; a package holds source only", id));
   }
   MsSpan url = {0}, ref = {0};
-  if (ms_project_split_spec(entry->spec, &url, &ref)) {
+  if (ms_project_split_byte(entry->spec, '#', &url, &ref)) {
     MsSpan message = {0};
     if (!ms_resolve_check_version(w->arena, "package", url, ref, package, &message)) {
       return fail(w, message);
@@ -621,12 +589,8 @@ static bool check_alias_collisions(Wiring *w, const MsManifest *project) {
   return true;
 }
 
-static int64_t compare_packages(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  return ms_span_compare(((const MsPackage *)(const void *)a)->id, ((const MsPackage *)(const void *)b)->id);
-}
-
 static bool attach_in(Wiring *w, MsManifest *project) {
+  _Static_assert(offsetof(MsPackage, id) == 0, "MsPackage.id must be at offset 0");
   MsSpan lock_error = {0};
   const MsSpan manifest_path = ms_project_join(w->arena, project->root, ms_span_of_text("ms.toml"));
   if (!ms_workspace_find(w->arena, manifest_path, &w->workspace, &w->in_workspace, w->error) ||
@@ -640,7 +604,7 @@ static bool attach_in(Wiring *w, MsManifest *project) {
   if (!wire(w, project, (MsSpan){0})) {
     return false;
   }
-  ms_sort((uint8_t *)w->loaded.ptr, w->loaded.len, sizeof(MsPackage), compare_packages, NULL);
+  ms_sort((uint8_t *)w->loaded.ptr, w->loaded.len, sizeof(MsPackage), ms_sort_compare_spans, NULL);
   project->packages = MS_ARENA_NEW_ARRAY(w->arena, MsPackage, w->loaded.len + 1);
   for (size_t i = 0; i < w->loaded.len; i++) {
     project->packages[i] = w->loaded.ptr[i];

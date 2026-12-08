@@ -400,28 +400,27 @@ bool ms_plain_index_target(const MsExpr *left, const MsExpr *index) {
   return plain_chain(left) && plain_index(index);
 }
 
-static MsTypeRef *copy_type(Parser *p, const MsTypeRef *t);
-
 MsTypeRefs parse_copy_types(Parser *p, MsTypeRefs types) {
   MsTypeRefs out = {NULL, types.len};
   out.ptr = MS_ARENA_NEW_ARRAY(p->arena, MsTypeRef *, types.len ? types.len : 1);
   for (uint32_t i = 0; i < types.len; i++) {
-    out.ptr[i] = copy_type(p, types.ptr[i]);
+    out.ptr[i] = parse_copy_type(p, types.ptr[i]);
   }
   return out;
 }
 
-static MsTypeRef *copy_type(Parser *p, const MsTypeRef *t) {
+MsTypeRef *parse_copy_type(Parser *p, const MsTypeRef *t) {
   MsTypeRef *c = MS_ARENA_NEW(p->arena, MsTypeRef);
   c->id = parse_new_id(p);
   c->pos = t->pos;
   c->kind = t->kind;
+  c->is_ref = t->is_ref;
   if (t->kind == MS_TYPE_NAMED) {
     c->name = t->name;
     c->args = parse_copy_types(p, t->args);
   } else if (t->kind == MS_TYPE_ARRAY) {
     c->array_len = t->array_len;
-    c->result = copy_type(p, t->result);
+    c->result = parse_copy_type(p, t->result);
   } else {
     c->params.len = t->params.len;
     c->params.ptr = MS_ARENA_NEW_ARRAY(p->arena, MsParam *, t->params.len ? t->params.len : 1);
@@ -431,13 +430,14 @@ static MsTypeRef *copy_type(Parser *p, const MsTypeRef *t) {
       m->id = parse_new_id(p);
       m->pos = q->pos;
       m->name = q->name;
-      m->ty = q->ty != NULL ? copy_type(p, q->ty) : NULL;
+      m->ty = q->ty != NULL ? parse_copy_type(p, q->ty) : NULL;
       m->def = q->def; /* the Rust clone keeps the same ids too */
       m->is_mutable = q->is_mutable;
       m->moving = q->moving;
+      m->holding = q->holding;
       c->params.ptr[i] = m;
     }
-    c->result = copy_type(p, t->result);
+    c->result = parse_copy_type(p, t->result);
   }
   return c;
 }
