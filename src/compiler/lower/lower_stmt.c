@@ -5,55 +5,10 @@
 #include "compiler/own/own.h"
 #include "compiler/mir/mir_analysis.h"
 
-/* Whether `local` is a nullable that a later read narrows (`v != null` then `v`): the read may take its payload on one
- * path only, so the binding is a variable the scope tracks across paths. */
-typedef struct NarrowedScan {
-  const LowerFn *fn;
-  uint32_t local;
-  bool found;
-} NarrowedScan;
-
-static void narrowed_expr(void *ctx, const MsExpr *expr) {
-  NarrowedScan *scan = ctx;
-  if (expr->kind != MS_E_NAME || scan->found) {
-    return;
-  }
-  const MsRef *ref = ms_facts_ref(scan->fn->facts, expr->id);
-  if (ref == NULL || ref->kind != MS_REF_LOCAL || ref->local != scan->local) {
-    return;
-  }
-  const MsConversion *list = scan->fn->facts->conversions.ptr, *last = ms_facts_conversion(scan->fn->facts, expr->id);
-  for (size_t idx = last != NULL ? (size_t)(last - list) + 1 : 0; idx-- > 0 && list[idx].node == expr->id;) {
-    scan->found |= list[idx].kind == MS_CONV_NARROW;
-  }
-}
-
-static bool narrowed_local(const LowerFn *fn, uint32_t local, MirTy ty) {
-  if (mir_ty_data(fn->cx->module, ty)->kind != MK_OPT) {
-    return false;
-  }
-  NarrowedScan scan = {.fn = fn, .local = local};
-  const MsVisitor visitor = {.ctx = &scan, .expr = narrowed_expr};
-  if (fn->func != NULL) {
-    ms_walk_block(&visitor, fn->func->body);
-  } else if (fn->lambda != NULL) {
-    ms_walk_block(&visitor, fn->lambda->expr->u.lambda.body);
-  }
-  return scan.found;
-}
-
-static MirValue take_value(LowerFn *fn, const MsExpr *expr) {
-  const MirValue value = fn_expr(fn, expr, LW_MOVE);
-  return value;
-}
-
-/* A `var` local of a type that needs a drop owns its current value: assignment moves the new value in and drops
- * the old one, and the scope that declared it owns what it holds where the scope ends. */
 static bool var_owns(const LowerFn *fn, MirVar var) {
   return fn->b.vars.ptr[var].mode == MM_MOVE;
 }
 
-/* Whether the result of `call` is a part of an operand that is itself a call result (`make().get()`): that value dies with the statement. */
 static bool borrows_call_temporary(LowerFn *fn, const MsExpr *call) {
   const MsCall *fact = ms_facts_call(fn->facts, call->id);
   const MsExpr *callee = fn_call_callee(call);
@@ -69,16 +24,12 @@ static bool borrows_call_temporary(LowerFn *fn, const MsExpr *call) {
   return false;
 }
 
-/* Whether a call reads a value that dies with the statement (`make().get()`): a result that borrows from it
- * cannot outlive the statement. */
 static bool call_reads_temporary(const MsFacts *facts, const MsExpr *call) {
   const MsExpr *callee = fn_call_callee(call);
-  if (callee->kind == MS_E_MEMBER && callee->u.member.left->kind == MS_E_CALL) {
+  if (callee->kind == MS_E_MEMBER && (callee->u.member.left->kind == MS_E_CALL ||
+                                      (callee->u.member.left->kind == MS_E_NAME && facts != NULL &&
+                                       facts->last != NULL && facts->last[callee->u.member.left->id] != 0))) {
     return true;
-  }
-  if (callee->kind == MS_E_MEMBER && callee->u.member.left->kind == MS_E_NAME && facts != NULL &&
-      facts->last != NULL && facts->last[callee->u.member.left->id] != 0) {
-    return true; /* an owner at its last use dies with the call */
   }
   for (uint32_t index = 0; index < call->u.call.args.len; index++) {
     if (call->u.call.args.ptr[index].value->kind == MS_E_CALL) {
@@ -88,18 +39,11 @@ static bool call_reads_temporary(const MsFacts *facts, const MsExpr *call) {
   return false;
 }
 
-/* Whether `value` is the `none` just built: it holds nothing, so the binding that takes it owns all of it. */
 static bool is_empty_optional(const LowerFn *fn, MirValue value) {
   const MirInst *made = fn_just_made(fn, value);
-  if (made == NULL) {
-    return false;
-  }
-  const MirOp op = (MirOp)made->op;
-  return op == MOP_OptNone;
+  return made != NULL && (MirOp)made->op == MOP_OptNone;
 }
 
-/* The parameters of the method a binding's value is, whose defaults a call through the name may leave out (a lambda applies
- * its own defaults in its body). */
 static const MsParams *bound_value_params(LowerFn *fn, const MsExpr *value) {
   const bool member = value->kind == MS_E_MEMBER || (value->kind == MS_E_APPLY && value->u.apply.left->kind == MS_E_MEMBER);
   const MsRef *ref = member ? ms_facts_ref(fn->facts, value->id) : NULL;
@@ -107,45 +51,6 @@ static const MsParams *bound_value_params(LowerFn *fn, const MsExpr *value) {
   return entry != NULL ? &entry->source->func.params : NULL;
 }
 
-/* `b := m.get(k)` over a resource: a nullable that views the entry in place, `none` when the key is absent, so the
- * binding borrows what the map keeps instead of copying it. MIR_NONE (nothing emitted) for any other call. */
-MirValue fn_map_get_view(LowerFn *fn, const MsExpr *call) {
-  if (!ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, call->id))) {
-    return MIR_NONE;
-  }
-  return fn_map_entry_view(fn, call);
-}
-
-/* `m.get(k)` of any value type, read in place: a nullable that views the entry, `none` when the key is absent. MIR_NONE
- * (nothing emitted) for any other call. */
-MirValue fn_map_entry_view(LowerFn *fn, const MsExpr *call) {
-  if (ms_own_native_get(fn->cx->program, fn->facts, call) != MS_NATIVE_GET_MAP) {
-    return MIR_NONE;
-  }
-  /* A nullable value is stored as it is and the answer does not wrap it again (`V??` is `V?`), so the entry is the answer. */
-  const MsTy map_ty = ms_facts_type(fn->facts, call->u.call.callee->u.member.left->id);
-  const MirTy answer_ty = fn_type(fn, ms_facts_type(fn->facts, call->id));
-  const MirTy stored_ty = map_ty == MS_TY_NONE || ms_ty_arg_count(&fn->cx->program->types, map_ty) != 2
-                              ? MIR_VOID : fn_type(fn, ms_ty_args(&fn->cx->program->types, map_ty)[1]);
-  const bool wraps = stored_ty != MIR_VOID && mir_ty_data(fn->cx->module, answer_ty)->elem == stored_ty;
-  if (!wraps && answer_ty != stored_ty) {
-    return MIR_NONE;
-  }
-  const MsExpr *receiver = call->u.call.callee->u.member.left;
-  const MirValue map = fn_expr(fn, receiver, LW_BORROW);
-  MirTy entry_ty = MIR_VOID;
-  const MirValue address = map == MIR_NONE ? MIR_NONE : fn_entry_address(fn, map, call->u.call.args.ptr[0].value, &entry_ty);
-  if (address == MIR_NONE) {
-    return MIR_NONE;
-  }
-  const MirTy opt_ty = fn_type(fn, ms_facts_type(fn->facts, call->id));
-  LowerPick pick = lower_pick_begin(&fn->b, mir_b_ptr_is_null(&fn->b, address), opt_ty, MM_BORROW);
-  lower_pick_else(&fn->b, &pick, mir_b_opt_none(&fn->b, opt_ty));
-  const MirValue entry = mir_b_load(&fn->b, address, entry_ty);
-  return lower_pick_end(&fn->b, &pick, wraps ? mir_b_opt_view(&fn->b, entry, opt_ty) : entry);
-}
-
-/* `{a, b} := value`: the parts go to their names, taken out of the value when it is given up. */
 static bool bind_pattern(LowerFn *fn, const MsStmt *stmt) {
   const MsPattern *pattern = stmt->u.bind.pattern;
   MirValue source = fn_expr(fn, stmt->u.bind.value, LW_BORROW);
@@ -153,16 +58,13 @@ static bool bind_pattern(LowerFn *fn, const MsStmt *stmt) {
   MirValue taken = MIR_NONE;
   if (source != MIR_NONE && stmt->u.bind.value->kind == MS_E_NAME &&
       fn_closing_move(fn, stmt->u.bind.value, source, &taken)) {
-    /* A record destructured out of a closing slot hands its parts to the names: the slot gives the record up. */
     return fn_bind_parts(fn, pattern, taken, true, NULL, stmt->u.bind.is_mutable, false, ms_facts_type(fn->facts, stmt->u.bind.value->id));
   }
-  const MsRef *read = ms_facts_ref(fn->facts, stmt->u.bind.value->id); /* the parts of a view (`p := xs[0]`) are not its to give */
-  const bool from_var = source != MIR_NONE && !stmt->u.bind.is_mutable && fn_owned_local(fn, stmt->u.bind.value, &owner) && !(read != NULL && read->kind == MS_REF_LOCAL && fn->local_owns != NULL && read->local < fn->nvars && fn->local_owns[read->local] == 2);
-  /* A `var` pattern takes its parts out of a record that is given up (a fresh result, or a name read for the last time)
-   * instead of copying them: a resource part has no copy. */
+  const MsRef *read = ms_facts_ref(fn->facts, stmt->u.bind.value->id);
+  const bool from_var = source != MIR_NONE && !stmt->u.bind.is_mutable && fn_owned_local(fn, stmt->u.bind.value, &owner) &&
+                        !(read != NULL && read->kind == MS_REF_LOCAL && fn->local_owns != NULL && read->local < fn->nvars && fn->local_owns[read->local] == 2);
   const bool gives_up = fn_fresh_owner(fn, source) ||
                         (stmt->u.bind.value->kind == MS_E_NAME && ms_facts_use(fn->facts, stmt->u.bind.value->id) == MS_USE_MOVE);
-  /* A record of resources that holds nothing to drop is still given up when it is a temporary: its parts close here. */
   const MsExprKind kind = (MsExprKind)stmt->u.bind.value->kind;
   const bool temporary = source != MIR_NONE && kind != MS_E_NAME && kind != MS_E_MEMBER && kind != MS_E_INDEX &&
                          fn_temp_closes(fn, ms_facts_type(fn->facts, stmt->u.bind.value->id)) && fn_owns_result(fn, source);
@@ -172,14 +74,11 @@ static bool bind_pattern(LowerFn *fn, const MsStmt *stmt) {
                     ms_facts_type(fn->facts, stmt->u.bind.value->id));
 }
 
-/* `var x = xs[i]` and `var x = m[k]`: `x` names the entry. Returns true when it does; a failure leaves `fn->failed` set. */
 static bool bind_entry_view(LowerFn *fn, const MsStmt *stmt) {
   const MsPattern *pattern = stmt->u.bind.pattern;
-  /* `var x = xs[i]` and `var x = m[k]` borrow the entry exclusively, unless it is a number: `x` names the entry, so what is
-   * changed through `x` changes the entry, whatever happens to the index or key afterwards. */
   MsExpr *container = NULL, *key = NULL;
   const MsRef *ref = ms_facts_ref(fn->facts, pattern->id);
-  const MirTy entry = fn_type(fn, ms_facts_type(fn->facts, pattern->id));
+  const MirTy entry = fn_node_ty(fn, pattern->id);
   if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn_entry_read_parts(fn, stmt->u.bind.value, &container, &key) &&
       mir_ty_data(fn->cx->module, entry)->kind != MK_VOID && !mir_is_scalar(fn->cx->module, entry)) {
     MirValue address = MIR_NONE;
@@ -189,7 +88,7 @@ static bool bind_entry_view(LowerFn *fn, const MsStmt *stmt) {
       fn->closing_var[ref->local] = true;
       fn->closing_types[ref->local] = ty;
       if (fn->shared != NULL) {
-        fn->shared[ref->local] = LOWER_SHARED_BORROWED; /* the entry's owner holds it: a change here replaces it there */
+        fn->shared[ref->local] = LOWER_SHARED_BORROWED;
       }
       return true;
     }
@@ -202,74 +101,61 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   if (pattern->kind != MS_P_NAME) {
     return bind_pattern(fn, stmt);
   }
-  if (stmt->u.bind.is_mutable && fn->closing != NULL) {
-    if (bind_entry_view(fn, stmt)) {
-      return !fn->failed;
-    }
-    if (fn->failed) {
-      return false;
-    }
+  if (stmt->u.bind.is_mutable && fn->closing != NULL && bind_entry_view(fn, stmt)) {
+    return !fn->failed;
   }
-  /* A name bound to another name borrows it unless the checker marked the read a move (the source is assigned while
-   * the binding lives); anything else, and every `var`, is a new owner. */
-  const MsExprKind kind = (MsExprKind)stmt->u.bind.value->kind;
-  MsExpr *index_container = NULL;
-  MsExpr *index_key = NULL;
-  /* A field of a call's result (`name := make().field`) leaves the temporary that dies with the statement. */
-  const bool of_temporary = kind == MS_E_MEMBER && stmt->u.bind.value->u.member.left->kind == MS_E_CALL;
-  /* `x or panic(..)` hands out the payload of `x` or never returns: the name views it, as it views a part of `x` */
+  if (stmt->u.bind.is_mutable && fn->closing != NULL && fn->failed) {
+    return false;
+  }
   const MsExpr *bound = stmt->u.bind.value;
+  const MsExprKind kind = (MsExprKind)bound->kind;
+  MsExpr *index_container = NULL, *index_key = NULL;
+  const bool of_temporary = kind == MS_E_MEMBER && bound->u.member.left->kind == MS_E_CALL;
   const bool or_never = kind == MS_E_BINARY && bound->op == MS_B_OR && fn_call_never(fn, bound->u.bin.right) &&
                         ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, bound->u.bin.left->id), MS_BUILTIN_Nullable);
-  /* `xs.first() or d` views the part of `xs` or the default, which a holder the scope owns keeps */
   const bool or_view = kind == MS_E_BINARY && bound->op == MS_B_OR && bound->u.bin.left->kind == MS_E_CALL &&
                        fn_call_views_argument(fn, bound->u.bin.left);
-  const bool hands_over = kind == MS_E_NAME && fn_slot_hands_over(fn, stmt->u.bind.value);
+  const bool hands_over = kind == MS_E_NAME && fn_slot_hands_over(fn, bound);
   bool borrow = !hands_over && !stmt->u.bind.is_mutable && !of_temporary &&
-                (kind == MS_E_NAME || kind == MS_E_MEMBER || or_never || or_view || (kind == MS_E_MATCH && fn_match_names_places(fn, stmt->u.bind.value)) || ms_expr_index(stmt->u.bind.value, &index_container, &index_key)) &&
-                ms_facts_use(fn->facts, stmt->u.bind.value->id) != MS_USE_MOVE;
-  /* A `var` bound to a declared function's view result holds the view: it owns nothing, so a later assignment only
-   * replaces the reference. */
-  const MsCall *called = kind == MS_E_CALL ? ms_facts_call(fn->facts, stmt->u.bind.value->id) : NULL;
+                (kind == MS_E_NAME || kind == MS_E_MEMBER || or_never || or_view || (kind == MS_E_MATCH && fn_match_names_places(fn, bound)) || ms_expr_index(bound, &index_container, &index_key)) &&
+                ms_facts_use(fn->facts, bound->id) != MS_USE_MOVE;
+  const MsCall *called = kind == MS_E_CALL ? ms_facts_call(fn->facts, bound->id) : NULL;
   const bool view_var = stmt->u.bind.is_mutable && called != NULL &&
                         (called->callee.kind == MS_REF_FUNCTION || called->callee.kind == MS_REF_METHOD) &&
                         ms_own_result_is_borrowed(fn->cx->program, called->callee.decl.module, called->callee.decl.node) &&
-                        !call_reads_temporary(fn->facts, stmt->u.bind.value) &&
+                        !call_reads_temporary(fn->facts, bound) &&
                         !fn_var_stores_owned(fn, ms_facts_ref(fn->facts, pattern->id)->local);
   const bool from_call = (!stmt->u.bind.is_mutable || view_var) && kind == MS_E_CALL;
-  /* A function bound to a name may take the type that lets its omittable parameters be left out. */
   const MsTy bound_ty = ms_facts_type(fn->facts, pattern->id);
   const MirTy saved_hint = fn->hint;
   if (kind == MS_E_NAME && bound_ty != MS_TY_NONE && ms_ty_kind(&fn->cx->program->types, bound_ty) == MS_TY_FUNCTION) {
     fn->hint = fn_type(fn, bound_ty);
   }
-  fn->moving_field = !borrow && !stmt->u.bind.is_mutable && kind == MS_E_MEMBER ? stmt->u.bind.value : NULL;
+  fn->moving_field = !borrow && !stmt->u.bind.is_mutable && kind == MS_E_MEMBER ? bound : NULL;
   fn->has_last_receiver = false;
-  MirValue value = from_call ? fn_map_get_view(fn, stmt->u.bind.value) : MIR_NONE;
+  MirValue value = from_call ? fn_map_get_view(fn, bound) : MIR_NONE;
   if (value != MIR_NONE) {
     borrow = true;
   } else if (!fn->failed) {
-    value = borrow || from_call ? fn_expr(fn, stmt->u.bind.value, LW_BORROW) : take_value(fn, stmt->u.bind.value);
+    value = fn_expr(fn, bound, borrow || from_call ? LW_BORROW : LW_MOVE);
   }
   fn->moving_field = NULL;
   const MsRef *bound_ref = value != MIR_NONE ? ms_facts_ref(fn->facts, pattern->id) : NULL;
-  const MsParams *bound_params = bound_ref != NULL ? bound_value_params(fn, stmt->u.bind.value) : NULL;
+  const MsParams *bound_params = bound_ref != NULL ? bound_value_params(fn, bound) : NULL;
   if (bound_params != NULL && fn->nbound_self < MS_COUNT_OF(fn->bound_self)) {
-    /* A lambda or method value keeps the defaults of its parameters; one that reads `self` reads the receiver it captured. */
     fn->bound_self[fn->nbound_self].local = bound_ref->local;
     fn->bound_self[fn->nbound_self].params = bound_params;
     fn->bound_self[fn->nbound_self].vars = fn->has_last_receiver ? fn->last_vars : (LowerSubst){0};
     fn->bound_self[fn->nbound_self++].receiver = fn->has_last_receiver ? fn->last_receiver : MIR_NONE;
   }
   fn->has_last_receiver = false;
-  if (from_call && value != MIR_NONE && fn_is_borrowed_view(fn, value)) { /* a call whose result borrows */
-    /* A part kept past the statement is taken out of the dying temporary (`s := make().get()`), so a later move is no copy. */
-    const bool temporary = call_reads_temporary(fn->facts, stmt->u.bind.value);
-    const MirValue owned = temporary ? fn_take_from_temporary(fn, stmt->u.bind.value, value) : MIR_NONE;
-    const bool views_resource = owned == MIR_NONE && temporary && fn_view_keeps_resource(fn, stmt->u.bind.value, ms_facts_type(fn->facts, pattern->id));
+  if (from_call && value != MIR_NONE && fn_is_borrowed_view(fn, value)) {
+    const bool temporary = call_reads_temporary(fn->facts, bound);
+    const MirValue owned = temporary ? fn_take_from_temporary(fn, bound, value) : MIR_NONE;
+    const bool views_resource = owned == MIR_NONE && temporary && fn_view_keeps_resource(fn, bound, bound_ty);
     if (!views_resource && owned == MIR_NONE && temporary &&
-        fn_closer_for(fn, ms_facts_closer(fn->facts, pattern->id), ms_facts_type(fn->facts, pattern->id)) &&
-        (borrows_call_temporary(fn, stmt->u.bind.value) || mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value)))) {
+        fn_closer_for(fn, ms_facts_closer(fn->facts, pattern->id), bound_ty) &&
+        (borrows_call_temporary(fn, bound) || mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value)))) {
       value = fn_implicit_clone(fn, value, true);
     } else {
       borrow = owned == MIR_NONE;
@@ -277,7 +163,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
     }
   }
   fn->hint = saved_hint;
-  if (view_var && borrow && value != MIR_NONE) { /* the view of a place that outlives the statement: the `var` holds just the reference */
+  if (view_var && borrow && value != MIR_NONE) {
     mir_b_def_var(&fn->b, fn_local(fn, ms_facts_ref(fn->facts, pattern->id)->local, mir_b_ty(&fn->b, value)), value);
     return !fn->failed;
   }
@@ -287,40 +173,36 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   const MirTy ty = mir_b_ty(&fn->b, value);
   const uint32_t local = ms_facts_ref(fn->facts, pattern->id)->local;
   const MsCloser *closer = ms_facts_closer(fn->facts, pattern->id);
-  /* A name that converts to a new value (a type to its nullable) owns that value, though it reads another name. */
   MirVar read = 0;
-  /* A name read as the owning `var`'s current value is not a new value, whatever op wrote the `var` last. */
-  const bool reads_var = borrow && kind == MS_E_NAME && fn_owned_local(fn, stmt->u.bind.value, &read) && var_owns(fn, read) &&
+  const bool reads_var = borrow && kind == MS_E_NAME && fn_owned_local(fn, bound, &read) && var_owns(fn, read) &&
                          mir_b_use_var(&fn->b, read) == value;
   const bool fresh = !reads_var && (hands_over || fn_fresh_owner(fn, value) || is_empty_optional(fn, value));
   const bool shared = stmt->u.bind.is_mutable && fn->shared != NULL && local < fn->nvars && fn->shared[local] != 0 &&
                       fn->closing != NULL;
   const bool in_cell = stmt->u.bind.is_mutable && fn->closing != NULL && local < fn->nvars &&
                        mir_ty_data(fn->cx->module, ty)->kind == MK_TYPE;
-  if (shared || in_cell || ((!borrow || fresh) && fn_closer_for(fn, closer, ms_facts_type(fn->facts, pattern->id)) &&
+  if (shared || in_cell || ((!borrow || fresh) && fn_closer_for(fn, closer, bound_ty) &&
                  (!mir_needs_drop(fn->cx->module, ty) || fresh))) {
     return fn_bind_closing_in(fn, fn->bind_scope != 0 ? fn->bind_scope - 1 : fn_scope(fn), local,
-                              ms_facts_type(fn->facts, pattern->id), value, stmt->u.bind.is_mutable);
+                              bound_ty, value, stmt->u.bind.is_mutable);
   }
-  /* `text := json` over the owning `var` `json` that is not assigned again: the name is the same owner under another name, so
-   * a loop reads the variable and the carry stays one owner. */
   MirVar alias_of = 0;
-  const MsRef *alias_ref = kind == MS_E_NAME ? ms_facts_ref(fn->facts, stmt->u.bind.value->id) : NULL;
+  const MsRef *alias_ref = kind == MS_E_NAME ? ms_facts_ref(fn->facts, bound->id) : NULL;
   if (!stmt->u.bind.is_mutable && alias_ref != NULL && alias_ref->kind == MS_REF_LOCAL && local < fn->nvars && fn->vars[local] == 0 &&
-      mir_needs_drop(fn->cx->module, ty) && fn_owned_local(fn, stmt->u.bind.value, &alias_of) && var_owns(fn, alias_of) &&
-      mir_b_use_var(&fn->b, alias_of) == value && !fn_closer_for(fn, closer, ms_facts_type(fn->facts, pattern->id)) &&
+      mir_needs_drop(fn->cx->module, ty) && fn_owned_local(fn, bound, &alias_of) && var_owns(fn, alias_of) &&
+      mir_b_use_var(&fn->b, alias_of) == value && !fn_closer_for(fn, closer, bound_ty) &&
       !fn_stored_after(fn, alias_ref->local, stmt->pos)) {
     fn->vars[local] = alias_of + 1;
     return !fn->failed;
   }
-  const bool owns_fields = fn_leaves_fields(fn, local, ty) && fn_owns_fields(fn, ty, ms_facts_type(fn->facts, pattern->id)); /* a record whose fields leave keeps the rest in a variable */
+  const bool owns_fields = fn_leaves_fields(fn, local, ty) && fn_owns_fields(fn, ty, bound_ty);
   const bool fields_leave = !stmt->u.bind.is_mutable && (fresh || (!borrow && !mir_needs_drop(fn->cx->module, ty))) && owns_fields;
   if (reads_var && !stmt->u.bind.is_mutable && owns_fields && fn->vars[local] == 0) {
-    fn->vars[local] = read + 1; /* `moved := record` is the same owner under another name */
+    fn->vars[local] = read + 1;
     return !fn->failed;
   }
   if ((stmt->u.bind.is_mutable || fields_leave ||
-       ((!borrow || fresh) && kind != MS_E_NAME && (fresh || !fn_is_borrowed_view(fn, value)) && narrowed_local(fn, local, ty))) &&
+       ((!borrow || fresh) && kind != MS_E_NAME && (fresh || !fn_is_borrowed_view(fn, value)) && fn_narrowed_local(fn, local, ty))) &&
       (mir_needs_drop(fn->cx->module, ty) || fields_leave)) {
     if (local >= fn->nvars) {
       return fn_fail(fn, "a local binding is outside the function's locals");
@@ -328,24 +210,16 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
     fn->vars[local] = mir_b_declare_var(&fn->b, ty, MM_MOVE) + 1;
     mir_b_disown(&fn->b, value);
     mir_b_def_var(&fn->b, fn->vars[local] - 1, value);
-    /* The name outlives the statement's own scope (`bind_scope`), which ends right after it. */
     const uint32_t owner_scope = fn->bind_scope != 0 ? fn->bind_scope - 1 : fn_scope(fn);
-    return fn_scope_own_var_in(fn, owner_scope, fn->vars[local] - 1, fields_leave ? ms_facts_type(fn->facts, pattern->id) : MS_TY_NONE) && !fn->failed;
+    return fn_scope_own_var_in(fn, owner_scope, fn->vars[local] - 1, fields_leave ? bound_ty : MS_TY_NONE) && !fn->failed;
   }
-  if (fn->local_owns != NULL && local < fn->nvars && (!borrow || fresh) && !stmt->u.bind.is_mutable &&
-      mir_needs_drop(fn->cx->module, ty)) {
-    fn->local_owns[local] = 1; /* a value the scope owns: an escaping closure may take it */
-  } else if (fn->local_owns != NULL && local < fn->nvars && borrow && !fresh && !stmt->u.bind.is_mutable &&
-             mir_needs_drop(fn->cx->module, ty)) {
-    fn->local_owns[local] = 2; /* a view of another owner's value: moving it out copies it */
+  if (fn->local_owns != NULL && local < fn->nvars && !stmt->u.bind.is_mutable && mir_needs_drop(fn->cx->module, ty)) {
+    fn->local_owns[local] = (!borrow || fresh) ? 1 : 2;
   }
   if (!stmt->u.bind.is_mutable && local < fn->nvars && fn->vars[local] == 0 && mir_needs_drop(fn->cx->module, ty)) {
-    /* An owned binding that is never assigned again has one value everywhere it is read: no loop or join carries it
-     * as a block parameter, which would hide the owner from a later move. */
     fn->vars[local] = mir_b_declare_single(&fn->b, ty, MM_BORROW) + 1;
   }
   if (fn->bind_scope != 0 && fresh && !stmt->u.bind.is_mutable && mir_needs_drop(fn->cx->module, ty)) {
-    /* The statement's temporaries close where it ends; the name it binds outlives them, so the scope outside owns it. */
     mir_b_disown(&fn->b, value);
     fn_own(fn, fn->bind_scope - 1, value);
   }
@@ -586,8 +460,8 @@ static bool expr_reads_local(const MsFacts *facts, const MsExpr *expr, uint32_t 
 
 static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
   if (stmt->u.assign.member_target) {
-    fn_presolve_keys(fn, stmt->u.assign.target); /* the target's indices run before the value, once */
-    const MirValue value = take_value(fn, stmt->u.assign.value);
+    fn_presolve_keys(fn, stmt->u.assign.target);
+    const MirValue value = fn_expr(fn, stmt->u.assign.value, LW_MOVE);
     if (value == MIR_NONE) {
       return false;
     }
@@ -595,7 +469,6 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
     if (stmt->u.assign.has_compound && (!update_map_entry(fn, stmt->u.assign.target, value, &done) || done)) {
       return done && !fn->failed;
     }
-    /* A field of a list or map element is stored where the element lies, not in a copy put back over it. */
     MirValue element_field = MIR_NONE;
     const MsExpr *target = stmt->u.assign.target;
     if (target->kind == MS_E_MEMBER && fn_element_field_address(fn, target, &element_field)) {
@@ -603,7 +476,6 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
     }
     return fn_put_place(fn, target, value);
   }
-  /* A name target records its local on the statement, a member target on its expression. */
   const MsRef *ref = ms_facts_ref(fn->facts, stmt->u.assign.target != NULL ? stmt->u.assign.target->id : stmt->id);
   MirVar var = 0;
   bool resource = false;
@@ -615,13 +487,11 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
     }
     const uint32_t target_id = stmt->u.assign.target != NULL ? stmt->u.assign.target->id : stmt->id;
     const MsTy target_ty = ms_facts_type(fn->facts, target_id);
-    /* The record leaves its cell for the statement only when the new value is built from it (`x = f(x)`). Any other
-     * assignment goes through the cell's scope entry, which knows whether an earlier move already emptied the cell. */
     const bool gave_up = ref != NULL && ref->kind == MS_REF_LOCAL && stmt->u.assign.value != NULL &&
                          expr_reads_local(fn->facts, stmt->u.assign.value, ref->local) &&
                          fn_cell_gives_up(fn, ref, assigned, target_ty);
     fn->nmoved_names = 0;
-    const MirValue value = take_value(fn, stmt->u.assign.value);
+    const MirValue value = fn_expr(fn, stmt->u.assign.value, LW_MOVE);
     if (gave_up) {
       if (value == MIR_NONE) {
         fn->cell_old_at = 0;
@@ -644,18 +514,17 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
   fn->refilling_var = var + 1;
   const MirValue advanced = fn_take_field_of_old(fn, stmt, var);
   fn->refilling_var = advanced != MIR_NONE ? 0 : fn->refilling_var;
-  if (advanced != MIR_NONE) { /* the old value is gone: nothing is left to drop */
+  if (advanced != MIR_NONE) {
     mir_b_def_var(&fn->b, var, advanced);
     return !fn->failed;
   }
-  /* A `var` that holds a view takes the next view the same way: the old reference just ends. */
   const MsExpr *stored = stmt->u.assign.value;
   const MsCall *called = stored != NULL && stored->kind == MS_E_CALL ? ms_facts_call(fn->facts, stored->id) : NULL;
   const bool view_store = !var_owns(fn, var) && called != NULL &&
                           (called->callee.kind == MS_REF_FUNCTION || called->callee.kind == MS_REF_METHOD) &&
                           ms_own_result_is_borrowed(fn->cx->program, called->callee.decl.module, called->callee.decl.node) &&
                           !call_reads_temporary(fn->facts, stored);
-  const MirValue value = view_store ? fn_expr(fn, stored, LW_BORROW) : take_value(fn, stored);
+  const MirValue value = fn_expr(fn, stored, view_store ? LW_BORROW : LW_MOVE);
   fn->refilling_var = 0;
   if (value == MIR_NONE) {
     return false;
@@ -663,43 +532,37 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
   if (var_owns(fn, var)) {
     const MirValue old = mir_b_use_var(&fn->b, var);
     mir_b_disown(&fn->b, value);
-    bool handed_on = false; /* `x = f(x)` moved the old value into the new one */
+    bool handed_on = false;
     for (uint32_t at = 0; at < fn->nmoved_names; at++) {
       handed_on |= fn->moved_names[at] == old;
     }
     const uint32_t target_id = stmt->u.assign.target != NULL ? stmt->u.assign.target->id : stmt->id;
     const MsTy checked = ms_facts_type(fn->facts, target_id);
-    if (handed_on) {
-      /* nothing is left to release */
-    } else if (checked != MS_TY_NONE && ms_own_closer_of(fn->cx->program, fn_subst(fn, checked), &(MsCloser){0})) {
-      if (!fn_close_replaced(fn, checked, old)) { /* a resource the assignment replaces closes, it is not dropped */
-        return false;
+    if (!handed_on) {
+      if (checked != MS_TY_NONE && ms_own_closer_of(fn->cx->program, fn_subst(fn, checked), &(MsCloser){0})) {
+        if (!fn_close_replaced(fn, checked, old)) {
+          return false;
+        }
+      } else {
+        mir_b_drop(&fn->b, old);
       }
-    } else {
-      mir_b_drop(&fn->b, old);
     }
   }
-  /* A compound assignment's value already reads the target (`a += b` is `a = a + b`). */
   mir_b_def_var(&fn->b, var, value);
   return !fn->failed;
 }
 
-/* What a function returns when it ends without a value: nothing, except the entry declared Void, which returns
- * the status 0. */
 MirValue fn_default_result(LowerFn *fn) {
   if (mir_ty_data(fn->cx->module, fn->ret)->kind == MK_OPT) {
-    return mir_b_opt_none(&fn->b, fn->ret); /* a nullable function that returns nothing returns none */
+    return mir_b_opt_none(&fn->b, fn->ret);
   }
   return fn->ret == MIR_INT && fn->b.func.ret == MIR_INT && fn->decl_void ? mir_b_iconst(&fn->b, 0) : MIR_NONE;
 }
 
-/* A view lender's `return`: the value is read where it lives, and a reference to an interface value somebody else owns
- * (a parameter, a field of one, an element) is boxed by `iface.own`, so the caller owns a box of its own and never the
- * payload. A moved name, a fresh value and another lender's result are already owned. */
 static MirValue view_return(LowerFn *fn, const MsExpr *expr) {
   const bool place = expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER || expr->kind == MS_E_INDEX;
   if (place && ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE && !fn_names_borrowed_place(fn, expr)) {
-    return take_value(fn, expr);
+    return fn_expr(fn, expr, LW_MOVE);
   }
   const MirValue value = fn_expr(fn, expr, LW_BORROW);
   if (value == MIR_NONE || fn->terminated || fn_fresh_owner(fn, value)) {
@@ -709,7 +572,6 @@ static MirValue view_return(LowerFn *fn, const MsExpr *expr) {
   if (mir_ty_data(fn->cx->module, ty)->kind == MK_IFACE) {
     return fn_emit1(fn, MOP_IfaceOwn, value, mir_imm_none(), ty);
   }
-  /* An optional interface that is a reference is copied whole: the copy owns its payload. */
   return mir_needs_drop(fn->cx->module, ty) ? fn_implicit_clone(fn, value, true) : value;
 }
 
@@ -721,8 +583,9 @@ static bool lower_return(LowerFn *fn, const MsStmt *stmt) {
     }
     mir_b_disown(&fn->b, value);
   } else if (stmt->u.expr != NULL) {
-    value = fn->returns_borrow ? fn_expr(fn, stmt->u.expr, LW_BORROW) : fn->returns_view ? view_return(fn, stmt->u.expr) : take_value(fn, stmt->u.expr);
-    if (fn->terminated) { /* the expression never returns: `return panic(...)` */
+    value = fn->returns_borrow ? fn_expr(fn, stmt->u.expr, LW_BORROW)
+                               : fn->returns_view ? view_return(fn, stmt->u.expr) : fn_expr(fn, stmt->u.expr, LW_MOVE);
+    if (fn->terminated) {
       return !fn->failed;
     }
     if (value == MIR_NONE) {
@@ -731,7 +594,6 @@ static bool lower_return(LowerFn *fn, const MsStmt *stmt) {
     mir_b_disown(&fn->b, value);
   }
   value = fn_result_wrap(fn, value);
-  /* `return x` over an owning `var` hands its value on: the unwind must not own it again. */
   MirVar returned = 0;
   const bool hands_on = stmt->u.expr != NULL && stmt->u.expr->kind == MS_E_NAME && value != MIR_NONE &&
                         ms_facts_use(fn->facts, stmt->u.expr->id) == MS_USE_MOVE && fn_owned_local(fn, stmt->u.expr, &returned) &&

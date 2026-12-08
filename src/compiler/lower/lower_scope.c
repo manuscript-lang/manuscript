@@ -696,13 +696,9 @@ void fn_fault_site(LowerFn *fn, MirValue result) {
     return;
   }
   const MirValue site = mir_b_emit1(&fn->b, MOP_FaultSite, result, mir_imm_none(), MIR_BOOL);
-  const MirBlock leave = mir_b_new_block(&fn->b);
-  const MirBlock next = mir_b_new_block(&fn->b);
-  mir_b_cond(&fn->b, site, leave, next);
-  mir_b_enter(&fn->b, leave);
-  fn->b.func.blocks.ptr[leave].cold = true;
+  const MirBlock next = lower_branch_fail(&fn->b, site, true, true);
   fn_unwind_exit(fn);
-  mir_b_enter(&fn->b, next);
+  mir_b_switch_to(&fn->b, next);
 }
 
 MirValue fn_checked_emit(LowerFn *fn, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirTy ty) {
@@ -711,7 +707,46 @@ MirValue fn_checked_emit(LowerFn *fn, MirOp op, const MirValue *args, uint32_t n
   return result;
 }
 
-/* ---- per-body local assignment scan ---- */
+/* ---- per-body local scans ---- */
+
+static void walk_fn_body(const LowerFn *fn, const MsVisitor *visitor) {
+  if (fn->func != NULL) {
+    ms_walk_block(visitor, fn->func->body);
+  } else if (fn->lambda != NULL) {
+    ms_walk_block(visitor, fn->lambda->expr->u.lambda.body);
+  }
+}
+
+typedef struct NarrowedScan {
+  const LowerFn *fn;
+  uint32_t local;
+  bool found;
+} NarrowedScan;
+
+static void narrowed_expr(void *ctx, const MsExpr *expr) {
+  NarrowedScan *scan = ctx;
+  if (expr->kind != MS_E_NAME || scan->found) {
+    return;
+  }
+  const MsRef *ref = ms_facts_ref(scan->fn->facts, expr->id);
+  if (ref == NULL || ref->kind != MS_REF_LOCAL || ref->local != scan->local) {
+    return;
+  }
+  const MsConversion *list = scan->fn->facts->conversions.ptr, *last = ms_facts_conversion(scan->fn->facts, expr->id);
+  for (size_t idx = last != NULL ? (size_t)(last - list) + 1 : 0; idx-- > 0 && list[idx].node == expr->id;) {
+    scan->found |= list[idx].kind == MS_CONV_NARROW;
+  }
+}
+
+bool fn_narrowed_local(const LowerFn *fn, uint32_t local, MirTy ty) {
+  if (mir_ty_data(fn->cx->module, ty)->kind != MK_OPT) {
+    return false;
+  }
+  NarrowedScan scan = {.fn = fn, .local = local};
+  const MsVisitor visitor = {.ctx = &scan, .expr = narrowed_expr};
+  walk_fn_body(fn, &visitor);
+  return scan.found;
+}
 
 static bool pos_after(MsPos a, MsPos b) {
   return a.line > b.line || (a.line == b.line && a.column > b.column);
@@ -753,11 +788,7 @@ static void ensure_var_scan(LowerFn *fn) {
   fn->var_stores_owned = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, bool, fn->var_scan_len);
   fn->var_last_store = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MsPos, fn->var_scan_len);
   const MsVisitor visitor = {.ctx = fn, .stmt = note_store};
-  if (fn->func != NULL) {
-    ms_walk_block(&visitor, fn->func->body);
-  } else if (fn->lambda != NULL) {
-    ms_walk_block(&visitor, fn->lambda->expr->u.lambda.body);
-  }
+  walk_fn_body(fn, &visitor);
 }
 
 bool fn_var_stores_owned(LowerFn *fn, uint32_t local) {

@@ -111,28 +111,13 @@ static bool is_range(const LowerFn *fn, const MsExpr *iter) {
   return ms_span_is_text(name, "..");
 }
 
-/* `text.chars()` on a String written as the iterable: the loop reads each scalar from the string, with no list of
- * them. */
-static const MsExpr *chars_receiver(const LowerFn *fn, const MsExpr *iter) {
-  if (iter->kind != MS_E_CALL || iter->u.call.args.len != 0 || iter->u.call.callee->kind != MS_E_MEMBER ||
-      !ms_span_is_text(ms_names_span(fn->cx->program->names, iter->u.call.callee->u.member.name), "chars")) {
+static const MsExpr *string_method_receiver(const LowerFn *fn, const MsExpr *iter, uint32_t argc, const char *method) {
+  if (iter->kind != MS_E_CALL || iter->u.call.args.len != argc || iter->u.call.callee->kind != MS_E_MEMBER ||
+      !ms_span_is_text(ms_names_span(fn->cx->program->names, iter->u.call.callee->u.member.name), method)) {
     return NULL;
   }
   const MsExpr *receiver = iter->u.call.callee->u.member.left;
-  const MsTy type = fn_node_checked(fn, receiver->id);
-  return ms_ty_is(&fn->cx->program->types, type, MS_BUILTIN_String) ? receiver : NULL;
-}
-
-/* `text.split(sep)` on a String written as the iterable: the loop reads each piece from the text by byte offset, with
- * no list of them. The pieces view the text in place, as in `native_on`; the checker keeps them from outliving it. */
-static const MsExpr *split_receiver(const LowerFn *fn, const MsExpr *iter) {
-  if (iter->kind != MS_E_CALL || iter->u.call.args.len != 1 || iter->u.call.callee->kind != MS_E_MEMBER ||
-      !ms_span_is_text(ms_names_span(fn->cx->program->names, iter->u.call.callee->u.member.name), "split")) {
-    return NULL;
-  }
-  const MsExpr *receiver = iter->u.call.callee->u.member.left;
-  const MsTy type = fn_node_checked(fn, receiver->id);
-  return ms_ty_is(&fn->cx->program->types, type, MS_BUILTIN_String) ? receiver : NULL;
+  return ms_ty_is(&fn->cx->program->types, fn_node_checked(fn, receiver->id), MS_BUILTIN_String) ? receiver : NULL;
 }
 
 static bool source_chars(LowerFn *fn, const MsExpr *receiver, ForSource *src) {
@@ -783,11 +768,7 @@ static bool try_for_map_borrowed(LowerFn *fn, const MsStmt *stmt, const MsRef *b
   }
   mir_b_def_var(&fn->b, fn_local(fn, binding->local, elem_ty), item);
   const bool ok = fn_stmts(fn, stmt->u.each.body);
-  if (!fn->terminated) {
-    fn_scope_end(fn);
-  } else {
-    fn->nopen--;
-  }
+  fn_scope_finish(fn);
   fn->nloops--;
   if (!fn->terminated) {
     mir_b_jmp(&fn->b, step);
@@ -819,8 +800,8 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   if (map_handled) {
     return true;
   }
-  const MsExpr *chars = chars_receiver(fn, iter);
-  const MsExpr *split = split_receiver(fn, iter);
+  const MsExpr *chars = string_method_receiver(fn, iter, 0, "chars");
+  const MsExpr *split = string_method_receiver(fn, iter, 1, "split");
   const MirTy iter_ty = is_range(fn, iter) || chars != NULL || split != NULL ? MIR_INT : fn_type(fn, fn_read_type(fn, iter));
   const MirTyData *iter_data = mir_ty_data(fn->cx->module, iter_ty);
   const bool collection = mir_ty_is_map_or_set(fn->cx->module, iter_ty);

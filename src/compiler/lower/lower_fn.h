@@ -449,6 +449,7 @@ bool fn_default_param_place(const LowerFn *fn, const MsExpr *place, uint32_t *at
 /* `m.get(k)` over a resource as a nullable that views the entry; MIR_NONE (nothing emitted) for any other call. */
 MirValue fn_map_get_view(LowerFn *fn, const MsExpr *call);
 MirValue fn_map_entry_view(LowerFn *fn, const MsExpr *call);
+bool fn_narrowed_local(const LowerFn *fn, uint32_t local, MirTy ty);
 /* Whether a `var` is ever stored a value other than a borrowing call's result. */
 bool fn_var_stores_owned(LowerFn *fn, uint32_t local);
 /* Whether the local is assigned after `after` in the function's text. */
@@ -498,7 +499,6 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
 bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirCc cc, MirValue *answer);
 MirValue fn_set_from_list(LowerFn *fn, MirValue values, MirTy ty);
 MirValue fn_map_literal(LowerFn *fn, const MsExpr *expr);
-MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key, MirTy ty, LowerWant want);
 bool fn_set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, MirValue value);
 MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key, MirTy *entry_ty);
 void fn_drop_and_store(LowerFn *fn, MirValue address, MirTy ty, MirValue value);

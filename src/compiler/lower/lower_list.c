@@ -1,7 +1,117 @@
-/* compiler/lower/lower_list.c: list literals. Each element is evaluated left to right and the list takes ownership
- * of it: a droppable element that is only borrowed (a name, a literal) is cloned first. */
+/* compiler/lower/lower_list.c: list/map literals, indexing, map views, and collection builders. */
 #include "compiler/lower/lower_fn.h"
 #include "compiler/mir/mir_analysis.h"
+#include "compiler/own/own.h"
+#include "compiler/check/properties.h"
+
+void fn_fault_missing_key(LowerFn *fn, MirValue key, MirTy key_ty) {
+  const MirValue missing = mir_b_load(&fn->b, key, key_ty);
+  const MirValue text = fn_value_repr(fn, missing, key_ty);
+  const MirValue prefix_lit = mir_b_str_cstr(&fn->b, "map key not found: ");
+  const MirValue message = fn_rt_cstr2(fn, "msrt_string_concat", prefix_lit, text, MIR_STR);
+  (void)fn_rt_cstr1(fn, "msrt_panic", message, MIR_VOID);
+  fn_unwind_exit(fn);
+}
+
+static MirValue map_get_ptr(LowerFn *fn, MirValue map, const MirTyData *data, const MsExpr *key_expr, MirValue *key_out) {
+  const MirValue key = fn_operand_slot(fn, key_expr, true);
+  if (key == MIR_NONE) {
+    return MIR_NONE;
+  }
+  if (key_out != NULL) {
+    *key_out = key;
+  }
+  const MirValue probe[4] = {map, mir_b_type_desc(&fn->b, data->args[0]), mir_b_type_desc(&fn->b, data->args[1]), key};
+  return fn_runtime_call(fn, fn_rt_name(fn, "msrt_map_get_ptr"), probe, 4, MIR_PTR);
+}
+
+static MirValue map_index(LowerFn *fn, MirValue map, const MsExpr *key_expr, MirTy ty, LowerWant want) {
+  const MirTyData *data = mir_ty_data(fn->cx->module, ty);
+  if (want == LW_BORROW) {
+    MirValue key = MIR_NONE;
+    const MirValue address = map_get_ptr(fn, map, data, key_expr, &key);
+    if (address == MIR_NONE) {
+      return MIR_NONE;
+    }
+    const MirBlock found = lower_branch_fail(&fn->b, mir_b_ptr_is_null(&fn->b, address), true, false);
+    fn_fault_missing_key(fn, key, data->args[0]);
+    mir_b_switch_to(&fn->b, found);
+    return mir_b_load(&fn->b, address, data->args[1]);
+  }
+  const MirValue key = fn_operand_slot(fn, key_expr, true);
+  if (key == MIR_NONE) {
+    return MIR_NONE;
+  }
+  const MirValue key_desc = mir_b_type_desc(&fn->b, data->args[0]);
+  const MirValue value_desc = mir_b_type_desc(&fn->b, data->args[1]);
+  const MirValue out = mir_b_slot(&fn->b, data->args[1]);
+  const MirValue operands[5] = {map, key_desc, value_desc, key, out};
+  const MirValue found = fn_runtime_call(fn, fn_rt_name(fn, "msrt_map_get"), operands, 5, MIR_BOOL);
+  const bool owns_value = mir_needs_drop(fn->cx->module, data->args[1]);
+  const MirBlock hit = lower_branch_fail(&fn->b, found, false, false);
+  fn_fault_missing_key(fn, key, data->args[0]);
+  mir_b_switch_to(&fn->b, hit);
+  return fn_load_or_take(fn, out, data->args[1], owns_value);
+}
+
+MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key_expr, MirTy *entry_ty) {
+  const MirTy ty = mir_b_ty(&fn->b, container);
+  const MirTyData *data = mir_ty_data(fn->cx->module, ty);
+  if (mir_ty_is_map_or_set(fn->cx->module, ty) && data->nargs >= 2) {
+    const MirValue address = map_get_ptr(fn, container, data, key_expr, NULL);
+    if (address == MIR_NONE) {
+      return MIR_NONE;
+    }
+    *entry_ty = data->args[1];
+    return address;
+  }
+  if (data->kind != MK_LIST) {
+    (void)fn_fail(fn, "only a list or a map can be probed");
+    return MIR_NONE;
+  }
+  const MirValue at = fn_expr(fn, key_expr, LW_BORROW);
+  if (at == MIR_NONE) {
+    return MIR_NONE;
+  }
+  const MirValue zero = mir_b_iconst(&fn->b, 0);
+  const MirValue length = mir_b_list_len(&fn->b, container);
+  const MirValue not_negative = mir_b_icmp(&fn->b, MCC_GE, at, zero);
+  const MirValue below = mir_b_icmp(&fn->b, MCC_LT, at, length);
+  const MirValue inside = mir_b_select(&fn->b, not_negative, below, mir_b_bconst(&fn->b, false));
+  LowerPick pick = lower_pick_begin(&fn->b, inside, MIR_PTR, MM_BORROW);
+  const MirValue found = mir_b_emit2(&fn->b, MOP_ListAddrU, container, at, mir_imm_none(), MIR_PTR);
+  lower_pick_else(&fn->b, &pick, found);
+  *entry_ty = data->elem;
+  return lower_pick_end(&fn->b, &pick, mir_b_ptr_null(&fn->b));
+}
+
+MirValue fn_map_get_view(LowerFn *fn, const MsExpr *call) {
+  return ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, call->id)) ? fn_map_entry_view(fn, call) : MIR_NONE;
+}
+
+MirValue fn_map_entry_view(LowerFn *fn, const MsExpr *call) {
+  if (ms_own_native_get(fn->cx->program, fn->facts, call) != MS_NATIVE_GET_MAP) {
+    return MIR_NONE;
+  }
+  const MsTy map_ty = ms_facts_type(fn->facts, call->u.call.callee->u.member.left->id);
+  const MirTy answer_ty = fn_node_ty(fn, call->id);
+  const MirTy stored_ty = map_ty == MS_TY_NONE || ms_ty_arg_count(&fn->cx->program->types, map_ty) != 2
+                              ? MIR_VOID : fn_type(fn, ms_ty_args(&fn->cx->program->types, map_ty)[1]);
+  const bool wraps = stored_ty != MIR_VOID && mir_ty_data(fn->cx->module, answer_ty)->elem == stored_ty;
+  if (!wraps && answer_ty != stored_ty) {
+    return MIR_NONE;
+  }
+  const MirValue map = fn_expr(fn, call->u.call.callee->u.member.left, LW_BORROW);
+  MirTy entry_ty = MIR_VOID;
+  const MirValue address = map == MIR_NONE ? MIR_NONE : fn_entry_address(fn, map, call->u.call.args.ptr[0].value, &entry_ty);
+  if (address == MIR_NONE) {
+    return MIR_NONE;
+  }
+  LowerPick pick = lower_pick_begin(&fn->b, mir_b_ptr_is_null(&fn->b, address), answer_ty, MM_BORROW);
+  lower_pick_else(&fn->b, &pick, mir_b_opt_none(&fn->b, answer_ty));
+  const MirValue entry = mir_b_load(&fn->b, address, entry_ty);
+  return lower_pick_end(&fn->b, &pick, wraps ? mir_b_opt_view(&fn->b, entry, answer_ty) : entry);
+}
 
 MirValue fn_list(LowerFn *fn, const MsExpr *expr) {
   const MsTy checked_ty = ms_facts_type(fn->facts, expr->id);
@@ -111,7 +221,7 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const MirTyData *data = mir_ty_data(fn->cx->module, container);
   if (mir_ty_is_map_or_set(fn->cx->module, container) && data->nargs >= 2) {
     mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-    return fn_map_index(fn, list, index, container, want);
+    return map_index(fn, list, index, container, want);
   }
   const MirValue at = fn_expr(fn, index, LW_BORROW);
   if (at == MIR_NONE) {

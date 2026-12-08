@@ -91,12 +91,10 @@ static void take_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
     const bool names_resource = closes_rest && payload != MS_TY_NONE && fn_temp_closes(fn, payload) &&
                                 lower_part_close(fn->cx, payload) != MIR_NONE && !fn_leaves_fields(fn, ref->local, elem);
     if (names_resource || closes_binding(fn, arm, 0, payload)) {
-      (void)fn_bind_closing(fn, ref->local, payload, item, false); /* the arm closes it where it ends */
+      (void)fn_bind_closing(fn, ref->local, payload, item, false);
       return;
     }
-    if (mir_needs_drop(module, elem)) {
-      fn_own(fn, fn_scope(fn), item);
-    }
+    fn_own_if_drop(fn, item);
     mir_b_def_var(&fn->b, fn_local(fn, ref->local, elem), item);
     return;
   }
@@ -105,7 +103,7 @@ static void take_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
   uint32_t mask = 0;
   for (uint32_t at = 0; at < arm->bindings.len && at < def->nfields; at++) {
     if (closes_rest && ms_span_is_text(ms_names_span(fn->cx->program->names, arm->bindings.ptr[at].name), "_")) {
-      continue; /* left out: closed below with the other fields the arm does not name */
+      continue;
     }
     const MirValue field = mir_b_alt_take(&fn->b, match->scrutinee, id, kase, at, def->fields[at].ty);
     const MsTy payload = payload_type(fn, match, kase, at);
@@ -115,22 +113,19 @@ static void take_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
     const bool names_resource = closes_rest && payload != MS_TY_NONE && fn_temp_closes(fn, payload) &&
                                 lower_part_close(fn->cx, payload) != MIR_NONE && !leaves;
     if (names_resource || closes_binding(fn, arm, at, payload)) {
-      (void)fn_bind_closing(fn, ref->local + at, payload, field, false); /* the arm closes it where it ends */
+      (void)fn_bind_closing(fn, local, payload, field, false);
       continue;
     }
     if (leaves) {
-      /* A field of the binding moves on at its last use: the variable keeps the rest, released with the arm's scope. */
       fn->vars[local] = mir_b_declare_var(&fn->b, def->fields[at].ty, MM_MOVE) + 1;
       mir_b_def_var(&fn->b, fn->vars[local] - 1, field);
       (void)fn_scope_own_var_in(fn, fn_scope(fn), fn->vars[local] - 1, payload);
       continue;
     }
-    if (mir_needs_drop(module, def->fields[at].ty)) {
-      fn_own(fn, fn_scope(fn), field);
-    }
+    fn_own_if_drop(fn, field);
     mir_b_def_var(&fn->b, fn_local(fn, local, def->fields[at].ty), field);
   }
-  for (uint32_t index = def->nfields; closes_rest && index > 0; index--) { /* what the arm leaves out closes now, last field first */
+  for (uint32_t index = def->nfields; closes_rest && index > 0; index--) {
     const uint32_t at = index - 1;
     const MsTy payload = payload_type(fn, match, kase, at);
     if ((mask & (UINT32_C(1) << at)) != 0 || payload == MS_TY_NONE || !fn_temp_closes(fn, payload) ||
@@ -144,7 +139,6 @@ static void take_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
   mir_b_alt_release(&fn->b, match->scrutinee, id, kase, mask);
 }
 
-/* A binding that only views the scrutinee's payload: handing it on copies it. */
 static void view_binding(LowerFn *fn, uint32_t local, MirTy ty) {
   if (fn->local_owns != NULL && local < fn->nvars && mir_needs_drop(fn->cx->module, ty)) {
     fn->local_owns[local] = 2;
@@ -161,7 +155,7 @@ static void bind_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
       const MsTyTable *types = &fn->cx->program->types;
       const bool whole = match->checked != MS_TY_NONE && ms_ty_arg_count(types, match->checked) == 1 &&
                          fn_type(fn, ms_ty_args(types, match->checked)[0]) == match->ty;
-      if (whole) { /* `T?` of a nullable `T` is `T`: the value is its own payload */
+      if (whole) {
         elem = match->ty;
         item = match->scrutinee;
       } else {
@@ -181,19 +175,16 @@ static void bind_payload(LowerFn *fn, const Match *match, const MsArm *arm, uint
   }
 }
 
-/* Whether an arm over an interface value names a type: the arm the value's own type selects. */
 static bool is_type_arm(const LowerFn *fn, const MsArm *arm) {
   const MsRef *ref = ms_facts_ref(fn->facts, arm->id);
   return ref != NULL && ref->kind == MS_REF_TYPE;
 }
 
-/* The arm's binding: the interface value's payload read as the type the arm names, a view of what the value holds. */
 static void bind_concrete(LowerFn *fn, const Match *match, const MsArm *arm) {
   const MsRef *ref = ms_facts_ref(fn->facts, arm->id);
-  const MirTy ty = fn_type(fn, ms_facts_type(fn->facts, arm->id));
+  const MirTy ty = fn_node_ty(fn, arm->id);
   const MirValue data = mir_b_emit1(&fn->b, MOP_IfaceData, match->scrutinee, mir_imm_none(), MIR_PTR);
-  const MirValue value = mir_b_load(&fn->b, data, ty);
-  mir_b_def_var(&fn->b, fn_local(fn, ref->local, ty), value);
+  mir_b_def_var(&fn->b, fn_local(fn, ref->local, ty), mir_b_load(&fn->b, data, ty));
   view_binding(fn, ref->local, ty);
 }
 
@@ -208,8 +199,6 @@ static bool lower_arm(LowerFn *fn, Match *match, const MsArm *arm) {
   MirValue owned = MIR_NONE;
   const bool last = !match->borrows && match->last_ref != NULL && fn_closing_take(fn, match->last_ref, viewed, &owned);
   if (last) {
-    /* The last read of a resource-holding name: the arm takes the value from its slot and closes what it does not
-     * name, in this order, before its body runs. */
     match->scrutinee = owned;
     if (named && arm->bindings.len > 0 && !(match->kind == MK_OPT && kase != 1)) {
       take_payload(fn, match, arm, kase, true);
@@ -246,7 +235,6 @@ static bool lower_arm(LowerFn *fn, Match *match, const MsArm *arm) {
   return ok;
 }
 
-/* Switches on the scrutinee's tag to the arms' blocks. */
 static void dispatch_tag(LowerFn *fn, const Match *match, const MsExpr *expr, const MirBlock *blocks) {
   MsArena *arena = &fn->cx->module->arena;
   const uint32_t narms = expr->u.match.arms.len;
@@ -261,13 +249,9 @@ static void dispatch_tag(LowerFn *fn, const Match *match, const MsExpr *expr, co
       fallback = blocks[index];
     }
   }
-  MirValue tag = MIR_NONE;
-  if (match->kind == MK_OPT) {
-    const MirValue some = mir_b_opt_is_some(&fn->b, match->scrutinee);
-    tag = mir_b_select(&fn->b, some, mir_b_iconst(&fn->b, 1), mir_b_iconst(&fn->b, 0));
-  } else {
-    tag = mir_b_alt_tag(&fn->b, match->scrutinee);
-  }
+  const MirValue tag = match->kind == MK_OPT
+                           ? mir_b_select(&fn->b, mir_b_opt_is_some(&fn->b, match->scrutinee), mir_b_iconst(&fn->b, 1), mir_b_iconst(&fn->b, 0))
+                           : mir_b_alt_tag(&fn->b, match->scrutinee);
   const MirBlock none = fallback == MIR_NONE ? mir_b_new_block(&fn->b) : fallback;
   mir_b_switch(&fn->b, tag, cases, ncases, none);
   if (fallback == MIR_NONE) {
@@ -276,20 +260,29 @@ static void dispatch_tag(LowerFn *fn, const Match *match, const MsExpr *expr, co
   }
 }
 
-/* Tests each type arm in turn against the interface value's vtable, then falls to the wildcard arm. */
-static bool dispatch_types(LowerFn *fn, const Match *match, const MsExpr *expr, const MirBlock *blocks) {
+static bool dispatch_types_or_literals(LowerFn *fn, const Match *match, const MsExpr *expr, const MirBlock *blocks, bool is_types) {
   MirBlock fallback = MIR_NONE;
   for (uint32_t index = 0; index < expr->u.match.arms.len; index++) {
     const MsArm *arm = expr->u.match.arms.ptr[index];
-    if (!is_type_arm(fn, arm)) {
+    if (is_types ? !is_type_arm(fn, arm) : !is_literal(arm->path)) {
       fallback = fallback == MIR_NONE ? blocks[index] : fallback;
       continue;
     }
-    const uint32_t vtable = lower_vtable(fn->cx, &fn->subst, ms_facts_type(fn->facts, arm->id), match->checked);
-    if (vtable == MIR_NONE) {
-      return fn_fail(fn, "a value cannot be viewed as this interface: a method of the interface has no body for its type");
+    MirValue same;
+    if (is_types) {
+      const uint32_t vtable = lower_vtable(fn->cx, &fn->subst, ms_facts_type(fn->facts, arm->id), match->checked);
+      if (vtable == MIR_NONE) {
+        return fn_fail(fn, "a value cannot be viewed as this interface: a method of the interface has no body for its type");
+      }
+      same = mir_b_emit1(&fn->b, MOP_IfaceIs, match->scrutinee, (MirImm){.tag = MI_VTABLE, .a = vtable}, MIR_BOOL);
+    } else {
+      const MirValue literal = fn_expr(fn, arm->path, LW_BORROW);
+      if (literal == MIR_NONE) {
+        return false;
+      }
+      same = match->ty == MIR_STR ? fn_compare_values(fn, MS_B_EQ, match->scrutinee, literal)
+                                  : mir_b_icmp(&fn->b, MCC_EQ, match->scrutinee, literal);
     }
-    const MirValue same = mir_b_emit1(&fn->b, MOP_IfaceIs, match->scrutinee, (MirImm){.tag = MI_VTABLE, .a = vtable}, MIR_BOOL);
     const MirBlock next = mir_b_new_block(&fn->b);
     mir_b_cond(&fn->b, same, blocks[index], next);
     fn_enter(fn, next);
@@ -302,50 +295,20 @@ static bool dispatch_types(LowerFn *fn, const Match *match, const MsExpr *expr, 
   return true;
 }
 
-/* Tests each literal arm in turn, then falls to the wildcard arm. */
-static bool dispatch_literals(LowerFn *fn, const Match *match, const MsExpr *expr, const MirBlock *blocks) {
-  MirBlock fallback = MIR_NONE;
-  for (uint32_t index = 0; index < expr->u.match.arms.len; index++) {
-    const MsExpr *path = expr->u.match.arms.ptr[index]->path;
-    if (!is_literal(path)) {
-      fallback = fallback == MIR_NONE ? blocks[index] : fallback;
-      continue;
-    }
-    const MirValue literal = fn_expr(fn, path, LW_BORROW);
-    if (literal == MIR_NONE) {
-      return false;
-    }
-    const MirValue same = match->ty == MIR_STR ? fn_compare_values(fn, MS_B_EQ, match->scrutinee, literal)
-                                               : mir_b_icmp(&fn->b, MCC_EQ, match->scrutinee, literal);
-    const MirBlock next = mir_b_new_block(&fn->b);
-    mir_b_cond(&fn->b, same, blocks[index], next);
-    fn_enter(fn, next);
-  }
-  if (fallback == MIR_NONE) {
-    mir_b_unreachable(&fn->b);
-  } else {
-    mir_b_jmp(&fn->b, fallback);
-  }
-  return true;
-}
-
-/* Whether every arm of a `match` or `if` either leaves the function or yields a name or a field read in place, and one
- * yields: read as a borrow, the result views whichever place the arm names, a payload an arm binds included. */
 bool fn_match_names_places(const LowerFn *fn, const MsExpr *expr) {
   bool yields = false;
   for (uint32_t index = 0; index < expr->u.match.arms.len; index++) {
     const MsArm *arm = expr->u.match.arms.ptr[index];
     if (arm->value == NULL) {
-      const bool leaves = arm->body.len != 0 && arm->body.ptr[arm->body.len - 1]->kind == MS_S_RETURN;
-      if (!leaves) {
+      if (arm->body.len == 0 || arm->body.ptr[arm->body.len - 1]->kind != MS_S_RETURN) {
         return false;
       }
       continue;
     }
     const MsExprKind kind = (MsExprKind)arm->value->kind;
-    const bool literal = fn_is_text_literal(arm->value); /* static text is viewed, never copied */
-    if (arm->body.len != 0 || (kind != MS_E_NAME && kind != MS_E_MEMBER && !literal) || ms_facts_use(fn->facts, arm->value->id) == MS_USE_MOVE) {
-      return false; /* a name the arm gives up is moved out, not viewed */
+    if (arm->body.len != 0 || (kind != MS_E_NAME && kind != MS_E_MEMBER && !fn_is_text_literal(arm->value)) ||
+        ms_facts_use(fn->facts, arm->value->id) == MS_USE_MOVE) {
+      return false;
     }
     yields = true;
   }
@@ -353,15 +316,11 @@ bool fn_match_names_places(const LowerFn *fn, const MsExpr *expr) {
 }
 
 MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
-  /* `match call()? { v => .. }`: the payload of a Result nothing else owns moves out into the match, so its arms own what
-   * they bind (a binding handed on is moved, not copied). */
-  const MsExpr *tried = expr->u.match.scrutinee;
-  const bool takes = tried->kind == MS_E_UNARY && tried->op == MS_U_TRY && tried->u.bin.left->kind == MS_E_CALL;
-  /* A narrowed optional name read for the last time hands its payload to the arms, as it does to `?`: reading it in
-   * place would give the arms a borrow of a payload they then take apart. */
-  const bool hands_on = tried->kind == MS_E_NAME && fn_is_last(fn, tried->id) &&
-                        fn_read_type(fn, tried) != ms_facts_type(fn->facts, tried->id);
-  Match match = {.scrutinee = fn_expr(fn, expr->u.match.scrutinee, takes || hands_on ? LW_MOVE : LW_BORROW)};
+  const MsExpr *subject = expr->u.match.scrutinee;
+  const bool takes = subject->kind == MS_E_UNARY && subject->op == MS_U_TRY && subject->u.bin.left->kind == MS_E_CALL;
+  const bool hands_on = subject->kind == MS_E_NAME && fn_is_last(fn, subject->id) &&
+                        fn_read_type(fn, subject) != ms_facts_type(fn->facts, subject->id);
+  Match match = {.scrutinee = fn_expr(fn, subject, takes || hands_on ? LW_MOVE : LW_BORROW)};
   if (match.scrutinee == MIR_NONE) {
     return MIR_NONE;
   }
@@ -370,15 +329,9 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     fn_own_if_drop(fn, match.scrutinee);
   }
   match.ty = mir_b_ty(&fn->b, match.scrutinee);
-  match.checked = ms_facts_type(fn->facts, expr->u.match.scrutinee->id);
-  if (match.checked != MS_TY_NONE) { /* inside a generic instance the scrutinee's type names its variables: use the instance's */
-    match.checked = fn_subst(fn, match.checked);
-  }
+  match.checked = fn_node_checked(fn, subject->id);
   match.kind = mir_ty_data(fn->cx->module, match.ty)->kind;
-  const MsExpr *subject = expr->u.match.scrutinee;
-  /* An owner read for the last time (the checker marks it) gives its payloads to the arms: what an arm hands on moves, it is not a copy. */
   const bool last_owner = subject->kind == MS_E_NAME && fn_is_last(fn, subject->id);
-  /* A move consumes by the checked type; an owner's last read leaves a resource to the slot it is taken from (below). */
   match.consumed = (match.kind == MK_ALT || match.kind == MK_OPT) &&
                    ((subject->kind == MS_E_NAME &&
                      ((ms_facts_use(fn->facts, subject->id) == MS_USE_MOVE && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, subject->id))) ||
@@ -387,32 +340,28 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   match.owned_resource = !match.consumed && subject->kind == MS_E_NAME && ms_facts_use(fn->facts, subject->id) == MS_USE_MOVE &&
                          (match.kind == MK_ALT || match.kind == MK_OPT);
   if (!match.consumed && subject->kind == MS_E_NAME && (match.kind == MK_ALT || match.kind == MK_OPT) &&
-      fn_is_last(fn, subject->id) && match.checked != MS_TY_NONE &&
+      last_owner && match.checked != MS_TY_NONE &&
       ms_check_holds_resource(fn->cx->program, match.checked) && lower_part_close(fn->cx, match.checked) != MIR_NONE) {
     match.last_ref = ms_facts_ref(fn->facts, subject->id);
   }
   if (!match.consumed && subject->kind == MS_E_CALL && (match.kind == MK_ALT || match.kind == MK_OPT) && fn->temps &&
       match.checked != MS_TY_NONE && fn_temp_closes(fn, match.checked) && fn_type(fn, match.checked) == match.ty &&
       fn_owns_result(fn, match.scrutinee)) {
-    /* A resource a call made and the arms only view: it closes with the statement, whichever arm runs. */
     match.scrutinee = fn_own_temporary(fn, match.checked, match.scrutinee);
   }
   MirValue taken = MIR_NONE;
   if (subject->kind == MS_E_NAME && (match.kind == MK_ALT || match.kind == MK_OPT) &&
       (fn_closing_move(fn, subject, match.scrutinee, &taken) ||
        (match.consumed && fn_closing_take(fn, ms_facts_ref(fn->facts, subject->id), match.scrutinee, &taken)))) {
-    /* A value in a closing slot that the match consumes: the slot gives it up, and the arms own what they bind. */
     match.scrutinee = taken;
     match.consumed = true;
   }
   const bool literal = match.ty == MIR_INT || match.ty == MIR_BOOL || match.ty == MIR_STR;
   if (match.kind != MK_ALT && match.kind != MK_OPT && match.kind != MK_IFACE && !literal) {
-    (void)fn_fail(fn, "`match` over this type is not lowered yet");
-    return MIR_NONE;
+    return fn_fail(fn, "`match` over this type is not lowered yet") ? MIR_NONE : MIR_NONE;
   }
   const uint32_t narms = expr->u.match.arms.len;
   MirBlock *blocks = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirBlock, narms + 1);
-  /* A `match` used as a statement has no type, and so no result. */
   const MsTy result = ms_facts_type(fn->facts, expr->id);
   const MirTy result_ty = result == MS_TY_NONE ? MIR_VOID : fn_type(fn, result);
   match.has_result = result_ty != MIR_VOID;
@@ -423,10 +372,8 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     blocks[index] = mir_b_new_block(&fn->b);
   }
   bool ok = true;
-  if (match.kind == MK_IFACE) {
-    ok = dispatch_types(fn, &match, expr, blocks);
-  } else if (literal) {
-    ok = dispatch_literals(fn, &match, expr, blocks);
+  if (match.kind == MK_IFACE || literal) {
+    ok = dispatch_types_or_literals(fn, &match, expr, blocks, match.kind == MK_IFACE);
   } else {
     dispatch_tag(fn, &match, expr, blocks);
   }
@@ -439,18 +386,16 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     return MIR_NONE;
   }
   if (!match.joined) {
-    /* Every arm leaves: nothing reaches what follows. */
-    const MirValue none = mir_b_unit(&fn->b);
     mir_b_unreachable(&fn->b);
     fn->terminated = true;
-    return none;
+    return mir_b_unit(&fn->b);
   }
   if (!match.has_result) {
     return mir_b_unit(&fn->b);
   }
   const MirValue joined = mir_b_use_var(&fn->b, match.result);
   if (!match.borrows) {
-    fn_own_if_drop(fn, joined); /* the arms' values met in one owner: the enclosing scope drops it, or the one who takes it */
+    fn_own_if_drop(fn, joined);
   }
   return joined;
 }
