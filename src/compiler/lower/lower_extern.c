@@ -738,7 +738,7 @@ bool fn_native_takes_dying(const struct MsNativeSig *sig) {
     taker = ms_native_sig_find(ms_strbuild_span(&text));
     ms_strbuild_free(&text);
   }
-  return taker != NULL && taker->leaf && taker->count > 0 &&
+  return taker != NULL && taker->count > 0 &&
          taker->kinds[0] == (sig->kinds[0] == NS_VEC_IN ? NS_VEC_MUT : NS_STR_MUT);
 }
 
