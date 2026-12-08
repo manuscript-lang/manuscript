@@ -5,11 +5,6 @@ import (
 	jpeg_dct_matrix,
 	jpeg_zeros,
 	jpeg_zigzag from "@std/image/jpeg_tables.ms",
-	bit_and,
-	bit_or,
-	shift_left,
-	shift_right,
-	shift_right_unsigned from "@std/math/math.ms",
 )
 
 // ---- JPEG encoder ----
@@ -89,23 +84,23 @@ type JpegWriter {
 }
 
 fn var JpegWriter.put(code, size Int) Void {
-	self.acc = bit_or(shift_left(self.acc, size), code)
+	self.acc = (self.acc << size) | code
 	self.count += size
 
 	while self.count >= 8 {
-		b := bit_and(shift_right_unsigned(self.acc, self.count - 8), 255)
+		b := (self.acc >>> (self.count - 8)) & 255
 		self.out.append(byte(b))
 		if b == 255 { self.out.append(byte(0)) }
 		self.count -= 8
 	}
 
-	self.acc = bit_and(self.acc, shift_left(1, self.count) - 1)
+	self.acc = self.acc & ((1 << self.count) - 1)
 }
 
 // Pads the partial byte with 1-bits, as the format requires before a marker.
 fn var JpegWriter.align() Void {
 	if self.count > 0 {
-		self.put(shift_left(1, 8 - self.count) - 1, 8 - self.count)
+		self.put((1 << (8 - self.count)) - 1, 8 - self.count)
 	}
 }
 
@@ -194,7 +189,7 @@ fn jpeg_emit(var w JpegWriter, levels List[Int], previous Int, dc, ac JpegCodes)
 	size := bit_length(diff)
 	w.put(dc.code[size], dc.size[size])
 	if size > 0 {
-		w.put(if diff >= 0 { diff } else { diff + shift_left(1, size) - 1 }, size)
+		w.put(if diff >= 0 { diff } else { diff + (1 << size) - 1 }, size)
 	}
 
 	var run = 0
@@ -213,7 +208,7 @@ fn jpeg_emit(var w JpegWriter, levels List[Int], previous Int, dc, ac JpegCodes)
 			n := bit_length(v)
 			symbol := run * 16 + n
 			w.put(ac.code[symbol], ac.size[symbol])
-			w.put(if v >= 0 { v } else { v + shift_left(1, n) - 1 }, n)
+			w.put(if v >= 0 { v } else { v + (1 << n) - 1 }, n)
 			run = 0
 		}
 	}
@@ -222,8 +217,8 @@ fn jpeg_emit(var w JpegWriter, levels List[Int], previous Int, dc, ac JpegCodes)
 }
 
 fn put16_be(var out BytesBuilder, value Int) Void {
-	out.append(byte(bit_and(shift_right_unsigned(value, 8), 255)))
-	out.append(byte(bit_and(value, 255)))
+	out.append(byte((value >>> 8) & 255))
+	out.append(byte(value & 255))
 }
 
 fn jpeg_marker(var out BytesBuilder, marker Int, body Bytes) Void {
@@ -316,18 +311,9 @@ export fn jpeg_encode(
 				r := pixels[at].to_int()
 				g := pixels[at + 1].to_int()
 				b := pixels[at + 2].to_int()
-				luma[y * pw + x] = shift_right(
-					19595 * r + 38470 * g + 7471 * b + 32768,
-					16,
-				)
-				cb[y * pw + x] = shift_right(
-					0 - 11059 * r - 21709 * g + 32768 * b + 8421376,
-					16,
-				)
-				cr[y * pw + x] = shift_right(
-					32768 * r - 27439 * g - 5329 * b + 8421376,
-					16,
-				)
+				luma[y * pw + x] = (19595 * r + 38470 * g + 7471 * b + 32768) >> 16
+				cb[y * pw + x] = (0 - 11059 * r - 21709 * g + 32768 * b + 8421376) >> 16
+				cr[y * pw + x] = (32768 * r - 27439 * g - 5329 * b + 8421376) >> 16
 			} else {
 				luma[y * pw + x] = pixels[at].to_int()
 			}

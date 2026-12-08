@@ -7,11 +7,6 @@
 import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
-	bit_and,
-	bit_or,
-	bit_xor,
-	shift_left,
-	shift_right_unsigned,
 	wrapping_multiply from "@std/math/math.ms",
 	secure_int from "@std/random.ms",
 )
@@ -24,12 +19,9 @@ These hashes spread keys over buckets; they detect nothing adversarial and authe
 export fn fnv1a32(data Bytes) UInt32 {
 	var hash = 2166136261
 	for index in 0..data.length() {
-		hash = bit_and(
-			wrapping_multiply(
-				bit_xor(hash, data.get(index).to_int()),
-				16777619,
-			),
-			4294967295,
+		hash = (
+			wrapping_multiply(hash ^ data.get(index).to_int(), 16777619)
+			&4294967295
 		)
 	}
 	return hash.to_uint32() or 0
@@ -40,9 +32,9 @@ export fn fnv1a32(data Bytes) UInt32 {
 export fn fnv1_32(data Bytes) UInt32 {
 	var hash = 2166136261
 	for index in 0..data.length() {
-		hash = bit_xor(
-			bit_and(wrapping_multiply(hash, 16777619), 4294967295),
-			data.get(index).to_int(),
+		hash = (
+			(wrapping_multiply(hash, 16777619) & 4294967295)
+			^ data.get(index).to_int()
 		)
 	}
 	return hash.to_uint32() or 0
@@ -53,7 +45,7 @@ export fn fnv1_32(data Bytes) UInt32 {
 export fn fnv1a64(data Bytes) UInt64 {
 	var hash = -3750763034362895579
 	for index in 0..data.length() {
-		hash = wrapping_multiply(bit_xor(hash, data.get(index).to_int()), 1099511628211)
+		hash = wrapping_multiply(hash ^ data.get(index).to_int(), 1099511628211)
 	}
 	return unsigned(hash)
 }
@@ -63,7 +55,7 @@ export fn fnv1a64(data Bytes) UInt64 {
 export fn fnv1_64(data Bytes) UInt64 {
 	var hash = -3750763034362895579
 	for index in 0..data.length() {
-		hash = bit_xor(wrapping_multiply(hash, 1099511628211), data.get(index).to_int())
+		hash = wrapping_multiply(hash, 1099511628211) ^ data.get(index).to_int()
 	}
 	return unsigned(hash)
 }
@@ -95,10 +87,10 @@ fn crc64_tables(poly, count Int) List[Int] {
 		var crc = b
 
 		for bit in 0..8 {
-			low := bit_and(crc, 1)
-			crc = shift_right_unsigned(crc, 1)
+			low := crc & 1
+			crc = crc >>> 1
 			if low == 1 {
-				crc = bit_xor(crc, poly)
+				crc = crc ^ poly
 			}
 		}
 
@@ -108,10 +100,7 @@ fn crc64_tables(poly, count Int) List[Int] {
 	for k in 1..count {
 		for b in 0..256 {
 			prev := tables[(k - 1) * 256 + b]
-			tables[k * 256 + b] = bit_xor(
-				tables[bit_and(prev, 255)],
-				shift_right_unsigned(prev, 8),
-			)
+			tables[k * 256 + b] = tables[prev & 255] ^ (prev >>> 8)
 		}
 	}
 
@@ -134,7 +123,7 @@ export type Crc64 {
 fn var Crc64.update(data Bytes) Void {
 	poly := self.polynomial.reflected()
 	length := data.length()
-	var crc = bit_xor(self.state, -1)
+	var crc = self.state ^ (-1)
 	var index = 0
 
 	if length >= 256 {
@@ -147,50 +136,31 @@ fn var Crc64.update(data Bytes) Void {
 			// table advances it through the bytes that follow in the block.
 			var word = 0
 			for k in 0..8 {
-				word = bit_or(word, shift_left(data.get(index + k).to_int(), 8 * k))
+				word = word | (data.get(index + k).to_int() << (8 * k))
 			}
-			crc = bit_xor(crc, word)
+			crc = crc ^ word
 
 			var next = 0
 			for k in 0..8 {
-				next = bit_xor(
-					next,
-					tables[
-						(7 - k) * 256 + bit_and(
-							shift_right_unsigned(
-								crc,
-								8 * k,
-							),
-							255,
-						)
-					],
-				)
+				next = next ^ tables[(7 - k) * 256 + ((crc >>> (8 * k)) & 255)]
 			}
 			crc = next
 			index += 8
 		}
 
 		while index < length {
-			crc = bit_xor(
-				tables[
-					bit_and(
-						bit_xor(crc, data.get(index).to_int()),
-						255,
-					)
-				],
-				shift_right_unsigned(crc, 8),
-			)
+			crc = tables[(crc ^ data.get(index).to_int()) & 255] ^ (crc >>> 8)
 			index += 1
 		}
 	} else {
 		while index < length {
-			crc = bit_xor(crc, data.get(index).to_int())
+			crc = crc ^ data.get(index).to_int()
 
 			for bit in 0..8 {
-				low := bit_and(crc, 1)
-				crc = shift_right_unsigned(crc, 1)
+				low := crc & 1
+				crc = crc >>> 1
 				if low == 1 {
-					crc = bit_xor(crc, poly)
+					crc = crc ^ poly
 				}
 			}
 
@@ -198,7 +168,7 @@ fn var Crc64.update(data Bytes) Void {
 		}
 	}
 
-	self.state = bit_xor(crc, -1)
+	self.state = crc ^ (-1)
 }
 
 // Returns the current checksum without resetting or otherwise changing it.
@@ -228,25 +198,19 @@ export type MapHash {
 // Hashes the bytes with this seed. A final 64-bit avalanche step makes every output
 // bit depend on all input bits.
 fn MapHash.hash(data Bytes) UInt64 {
-	var state = bit_xor(self.seed, -3750763034362895579)
+	var state = self.seed ^ (-3750763034362895579)
 
 	for index in 0..data.length() {
 		state = wrapping_multiply(
-			bit_xor(state, data.get(index).to_int()),
+			state ^ data.get(index).to_int(),
 			-7046029254386353131,
 		)
-		state = bit_xor(state, shift_right_unsigned(state, 29))
+		state = state ^ (state >>> 29)
 	}
 
-	state = wrapping_multiply(
-		bit_xor(state, shift_right_unsigned(state, 33)),
-		-49064778989728563,
-	)
-	state = wrapping_multiply(
-		bit_xor(state, shift_right_unsigned(state, 33)),
-		-4265267296055464877,
-	)
-	return unsigned(bit_xor(state, shift_right_unsigned(state, 33)))
+	state = wrapping_multiply(state ^ (state >>> 33), -49064778989728563)
+	state = wrapping_multiply(state ^ (state >>> 33), -4265267296055464877)
+	return unsigned(state ^ (state >>> 33))
 }
 
 // Hashes a string's UTF-8 bytes with this seed.
@@ -275,7 +239,7 @@ export fn crc64_of(move input ReadStream[Bytes], polynomial Crc64Polynomial) UIn
 
 // 64-bit state is held in an Int; this reads its bit pattern as an unsigned word.
 fn unsigned(raw Int) UInt64 {
-	high := shift_right_unsigned(raw, 32).to_uint64() or 0
-	low := bit_and(raw, 4294967295).to_uint64() or 0
+	high := (raw >>> 32).to_uint64() or 0
+	low := (raw & 4294967295).to_uint64() or 0
 	return high * 4294967296 + low
 }

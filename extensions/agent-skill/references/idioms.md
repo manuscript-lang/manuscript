@@ -6,7 +6,7 @@ Pick the section for the task: data and reports (1 to 2), failure and ownership 
 
 ## 1. Model data with `type` and `enum`, match every case
 
-A record holds the facts; an enum names the states and carries what each state needs. `match` covers every case, so adding a case makes the compiler point at each function to update; use `_ =>` only for "everything else". Derive values with a pipeline (`xs | .filter(f) | .map(g) | .sum()`); use a `for` loop when building a Map or changing a `var`.
+A record holds the facts; an enum names the states and carries what each state needs. `match` covers every case, so adding a case makes the compiler point at each function to update; use `_ =>` only for "everything else". Derive values with a pipeline (`xs.filter(f).map(g).sum()`); use a `for` loop when building a Map or changing a `var`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -578,7 +578,7 @@ fn main() Void {
 
 ## 9. Read input as a stream, count with a Map
 
-Standard input, files and sockets are streams. `stdin() | lines | collect(null)?` reads every line into a List, in a function that returns a Result. Count with `counts.add(key.clone(), counts.get_or(key, 0) + 1)`, then sort and slice the entries.
+Standard input, files and sockets are streams. `collect(lines(stdin()))?` reads every line into a List, in a function that returns a Result. Count with `counts.add(key.clone(), counts.get_or(key, 0) + 1)`, then sort and slice the entries.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

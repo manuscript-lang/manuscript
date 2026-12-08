@@ -73,6 +73,18 @@ static const char *operator_text(MsBinaryOp op) {
     return "*";
   case MS_B_DIV:
     return "/";
+  case MS_B_BITAND:
+    return "&";
+  case MS_B_BITOR:
+    return "|";
+  case MS_B_BITXOR:
+    return "^";
+  case MS_B_SHL:
+    return "<<";
+  case MS_B_SHR:
+    return ">>";
+  case MS_B_USHR:
+    return ">>>";
   default:
     return "%";
   }
@@ -198,7 +210,9 @@ static MsBinaryOp op_of(const MsExpr *expr) {
 
 /* The operator's own width in the source. */
 static size_t operator_length(MsBinaryOp op) {
-  return op == MS_B_ADD || op == MS_B_SUB || op == MS_B_MUL || op == MS_B_DIV || op == MS_B_REM ? 1 : 2;
+  const bool one = op == MS_B_ADD || op == MS_B_SUB || op == MS_B_MUL || op == MS_B_DIV || op == MS_B_REM ||
+                   op == MS_B_BITAND || op == MS_B_BITOR || op == MS_B_BITXOR;
+  return one ? 1 : 2;
 }
 
 static bool is_compound(const Body *body, const MsExpr *expr) {

@@ -4,28 +4,6 @@
 
 /* ---- rendering ---- */
 
-/* A line starting with `.` after a flow step applies to the whole flow so far. Joined onto the
- * previous line it must read `| .name(...)`, since `step.name` would instead select a member of the
- * step. */
-typedef struct FlowPrefix {
-  int previous; /* token kind, or -1 */
-  bool has_pipe;
-} FlowPrefix;
-
-static bool flow_advance(FlowPrefix *flow, const Node *node, uint32_t last_line) {
-  const bool joined = node->tok.kind == MS_T_Dot && last_line != 0 && last_line != node->tok.pos.line &&
-                      flow->has_pipe && flow->previous != MS_T_Pipe;
-  // Only preceding code in the current comma-separated item contributes.
-  if (node->group < 0 && node->tok.kind == MS_T_Comma) {
-    flow->previous = -1;
-    flow->has_pipe = false;
-  } else if (!fmt_layout_token((MsTok)node->tok.kind) && node->tok.kind != MS_T_Comment) {
-    flow->previous = node->tok.kind;
-    flow->has_pipe = flow->has_pipe || node->tok.kind == MS_T_Pipe;
-  }
-  return joined;
-}
-
 /* The `.` of `?.`: a line cannot start with `?.`, so a chain never breaks there. */
 static bool lay_optional_dot(Nodes nodes, size_t index) {
   return nodes.ptr[index].tok.kind == MS_T_Dot && index > 0 && nodes.ptr[index - 1].tok.kind == MS_T_Question;
@@ -33,20 +11,14 @@ static bool lay_optional_dot(Nodes nodes, size_t index) {
 
 static void lay_flat(const Layout *l, Nodes nodes, MsStrBuild *out) {
   const size_t start = ms_strbuild_length(out);
-  uint32_t last_line = 0;
-  FlowPrefix flow = {.previous = -1};
   for (size_t i = 0; i < nodes.len; i++) {
     const Node *node = &nodes.ptr[i];
-    const bool joined = flow_advance(&flow, node, last_line);
     if (lay_is_trivia(node)) {
       continue;
     }
-    if (joined) {
-      ms_strbuild_append_text(out, " | ");
-    } else if (ms_strbuild_length(out) != start && node->space) {
+    if (ms_strbuild_length(out) != start && node->space) {
       ms_strbuild_append_byte(out, (uint8_t)(' '));
     }
-    last_line = node->group >= 0 ? lay_group_at(l, (size_t)node->group)->close.pos.line : node->tok.pos.line;
     if (node->group >= 0) {
       const Group *g = lay_group_at(l, (size_t)node->group);
       fmt_put(out, lay_text(l, &g->open));
@@ -80,6 +52,10 @@ static bool lay_separator_matches(MsTok kind, MsTok separator) {
   case MS_T_Plus:
   case MS_T_Minus:
     return kind == MS_T_Plus || kind == MS_T_Minus;
+  case MS_T_Shl:
+  case MS_T_Shr:
+  case MS_T_Ushr:
+    return kind == MS_T_Shl || kind == MS_T_Shr || kind == MS_T_Ushr;
   case MS_T_Star:
   case MS_T_Slash:
   case MS_T_Percent:
@@ -177,12 +153,10 @@ static Nodes lay_trim_trailing_comma(Nodes nodes) {
   return (Nodes){nodes.ptr, (size_t)last};
 }
 
-/* The binding level of the operator at nodes[index] (pipe 0, `or` 1, ... member dot 6), or -1 when the
+/* The binding level of the operator at nodes[index] (`or` 1, ... member dot 10), or -1 when the
  * node is not one the layout breaks at. */
 static int lay_precedence(Nodes nodes, size_t index) {
   switch ((MsTok)nodes.ptr[index].tok.kind) {
-  case MS_T_Pipe:
-    return 0;
   case MS_T_Or:
     return 1;
   case MS_T_And:
@@ -194,15 +168,25 @@ static int lay_precedence(Nodes nodes, size_t index) {
   case MS_T_Le:
   case MS_T_Ge:
     return 3;
+  case MS_T_Pipe:
+    return 4;
+  case MS_T_Caret:
+    return 5;
+  case MS_T_Amp:
+    return 6;
+  case MS_T_Shl:
+  case MS_T_Shr:
+  case MS_T_Ushr:
+    return 7;
   case MS_T_Plus:
   case MS_T_Minus:
-    return 4;
+    return 8;
   case MS_T_Star:
   case MS_T_Slash:
   case MS_T_Percent:
-    return 5;
+    return 9;
   case MS_T_Dot:
-    return lay_optional_dot(nodes, index) ? -1 : 6;
+    return lay_optional_dot(nodes, index) ? -1 : 10;
   default:
     return -1;
   }
@@ -212,7 +196,7 @@ static int lay_precedence(Nodes nodes, size_t index) {
  * how many of it there are. -1 for none. */
 static int lay_layout_operators(Nodes nodes, size_t *count_out) {
   int selected = -1;
-  int level = 7;
+  int level = 11;
   size_t count = 0;
   for (size_t index = 0; index < nodes.len; index++) {
     const Node *node = &nodes.ptr[index];
@@ -400,8 +384,8 @@ static bool lay_has_comment(Nodes nodes) {
   return false;
 }
 
-/* The operator a group breaks at, or -1. `*flow` is set for a long pipe flow, which breaks at each pipe. */
-static int lay_group_breaker(const Group *g, Nodes nodes, MsSpan flat, size_t column, bool *flow) {
+/* The operator a group breaks at, or -1. */
+static int lay_group_breaker(const Group *g, Nodes nodes) {
   size_t count;
   int breaker = lay_layout_operators(nodes, &count);
   if (g->items || (breaker == MS_T_Dot && count < 2)) {
@@ -410,14 +394,7 @@ static int lay_group_breaker(const Group *g, Nodes nodes, MsSpan flat, size_t co
   if (breaker >= 0 && fmt_is_comparison((MsTok)breaker)) {
     breaker = -1; // keep each comparison together as one operand
   }
-  // A flow of three or more stages that is not short reads one stage per line.
-  size_t pipes = 0;
-  for (size_t i = 0; i < nodes.len; i++) {
-    pipes += nodes.ptr[i].group < 0 && nodes.ptr[i].tok.kind == MS_T_Pipe;
-  }
-  *flow = !g->callee && !g->parameters && g->open.kind == MS_T_LParen && pipes >= 2 &&
-          column + fmt_chars(flat) > FMT_FLOW_WIDTH;
-  return *flow ? MS_T_Pipe : breaker;
+  return breaker;
 }
 
 void lay_group(const Layout *l, size_t gid, size_t indent, size_t column, size_t following, MsStrBuild *out) {
@@ -430,10 +407,8 @@ void lay_group(const Layout *l, size_t gid, size_t indent, size_t column, size_t
   const MsSpan flat = fmt_take(l->fmt, &flat_buf);
   const size_t suffix = lay_suffix_width(l, g, following);
   bool force = g->force || column + fmt_chars(flat) + suffix > FMT_WIDTH;
-  bool force_flow = false;
-  int breaker = lay_group_breaker(g, nodes, flat, column, &force_flow);
-  force = force || force_flow || lay_has_comment(nodes);
-  const bool flow = force_flow;
+  int breaker = lay_group_breaker(g, nodes);
+  force = force || lay_has_comment(nodes);
   NodesList parts_buf = {0};
   lay_split(nodes, MS_T_Comma, &parts_buf);
   size_t nparts = parts_buf.len;
@@ -475,7 +450,7 @@ void lay_group(const Layout *l, size_t gid, size_t indent, size_t column, size_t
     }
     parts = parts_buf.ptr;
   }
-  const bool trailing = comma_separated && !flow && (g->items || g->parameters || g->list) &&
+  const bool trailing = comma_separated && (g->items || g->parameters || g->list) &&
                         (g->open.kind == MS_T_LParen || g->open.kind == MS_T_LBracket);
   lay_group_items(l, g, nodes, parts, nparts, trailing, indent, out);
   nodes_list_free(&parts_buf);
@@ -525,10 +500,8 @@ static void lay_sequence(const Layout *l, Nodes nodes, size_t indent, size_t col
   bool pending = false;
   bool suite = false;
   uint32_t last_line = 0;
-  FlowPrefix flow = {.previous = -1};
   for (size_t index = 0; index < nodes.len; index++) {
     const Node *node = &nodes.ptr[index];
-    const bool joined = flow_advance(&flow, node, last_line);
     if (fmt_layout_token((MsTok)node->tok.kind)) {
       pending = pending || node->tok.kind == MS_T_Newline;
       suite = suite || node->tok.kind == MS_T_Newline;
@@ -566,8 +539,6 @@ static void lay_sequence(const Layout *l, Nodes nodes, size_t indent, size_t col
       }
     } else if (comment) {
       seq_write(&w, ms_span_of_text("  "));
-    } else if (joined) {
-      seq_write(&w, ms_span_of_text(" | "));
     } else if (node->space) {
       seq_write(&w, ms_span_of_text(" "));
     }

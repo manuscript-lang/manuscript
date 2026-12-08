@@ -264,6 +264,20 @@ static MsTy try_type(Body *body, MsTy operand) {
   return optional || result ? ms_ty_args(types, operand)[0] : MS_TY_NONE;
 }
 
+/* An operand of a bitwise operator: a sized or plain integer. Anything else is reported once, with the type. */
+static bool bitwise_operand(Body *body, const MsExpr *expr, MsTy operand, const char *symbol) {
+  if (operand != MS_TY_NONE && ms_builtin_is_int(ms_ty_builtin(&body->program->types, operand))) {
+    return true;
+  }
+  if (operand != MS_TY_NONE && !is_invalid(body, operand) && !ms_ty_is(&body->program->types, operand, MS_BUILTIN_Never) &&
+      body_reports(body) && !body->quiet) {
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                     "bitwise %s requires integer operands, found %T; Float, Decimal and BigInt have no bitwise operators",
+                     symbol, operand);
+  }
+  return false;
+}
+
 MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected) {
   const MsUnaryOp op = (MsUnaryOp)expr->op;
   const MsExpr *operand = expr->u.bin.left;
@@ -272,11 +286,12 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected) {
     ty = negated_literal(body, expr, expected);
   } else {
     const bool signed_op = op == MS_U_NEG || op == MS_U_PLUS;
+    const bool bit_op = op == MS_U_BITNOT;
     const MsTyTable *types = &body->program->types;
     const MsTy wrapped = expected != MS_TY_NONE && ms_ty_is(types, expected, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, expected) == 1
                              ? ms_ty_args(types, expected)[0]
                              : expected; /* a literal takes the sized type an optional wraps */
-    const MsTy hint = signed_op ? literal_hint(body, operand, wrapped) : MS_TY_NONE;
+    const MsTy hint = signed_op || bit_op ? literal_hint(body, operand, wrapped) : MS_TY_NONE;
     const MsTy value = body_expr(body, operand, hint);
     if (op == MS_U_NOT) {
       body_check_not(body, expr, value);
@@ -284,6 +299,8 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected) {
     } else if (op == MS_U_TRY) {
       body_check_try(body, expr, value);
       ty = try_type(body, value);
+    } else if (op == MS_U_BITNOT) {
+      ty = bitwise_operand(body, expr, value, "~") ? value : MS_TY_NONE;
     } else if (is_numeric(body, value)) {
       ty = value;
       const MsBuiltin builtin = ms_ty_builtin(&body->program->types, value);
@@ -333,6 +350,12 @@ static void operand_types(Body *body, const MsExpr *expr, MsTy expected, MsTy *l
   if (expected != MS_TY_NONE && ms_ty_is(&body->program->types, expected, MS_BUILTIN_Nullable) &&
       ms_ty_arg_count(&body->program->types, expected) == 1) {
     expected = ms_ty_args(&body->program->types, expected)[0]; /* literals take the sized type an optional wraps */
+  }
+  if (op == MS_B_SHL || op == MS_B_SHR || op == MS_B_USHR) {
+    /* The count is an Int whatever the type shifted: it never takes the sized type of the value. */
+    *left = body_expr(body, l, literal_hint(body, l, expected));
+    *right = body_expr(body, r, body_primitive(body, MS_BUILTIN_Int));
+    return;
   }
   const MsTy hint = arithmetic ? literal_hint(body, l, expected) : MS_TY_NONE;
   if (hint != MS_TY_NONE && literal_hint(body, r, expected) != MS_TY_NONE) {
@@ -486,6 +509,29 @@ static MsTy none_comparison(Body *body, const MsExpr *expr) {
   return body_primitive(body, MS_BUILTIN_Bool);
 }
 
+/* `a & b`, `a | b` and `a ^ b` over two integers of one type. */
+static MsTy bitwise_type(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
+  const MsBinaryOp op = (MsBinaryOp)expr->op;
+  if (!bitwise_operand(body, expr, left, ms_binary_str(op)) || !bitwise_operand(body, expr, right, ms_binary_str(op))) {
+    return MS_TY_NONE;
+  }
+  return left;
+}
+
+/* `a << n` and `a >> n`: an integer shifted by an Int count; the result has the type of `a`. */
+static MsTy shift_type(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
+  const char *symbol = ms_binary_str((MsBinaryOp)expr->op);
+  if (!bitwise_operand(body, expr, left, symbol)) {
+    return MS_TY_NONE;
+  }
+  if (right != MS_TY_NONE && !is_invalid(body, right) && !ms_ty_is(&body->program->types, right, MS_BUILTIN_Int) &&
+      body_reports(body) && !body->quiet) {
+    ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                     "the count of a '%s' shift is an Int, found %T; convert the count to an Int first", symbol, right);
+  }
+  return left;
+}
+
 MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
   const MsBinaryOp op = (MsBinaryOp)expr->op;
   if ((op == MS_B_EQ || op == MS_B_NE) && (body_is_none_name(body, expr->u.bin.left) || body_is_none_name(body, expr->u.bin.right))) {
@@ -510,8 +556,12 @@ MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
     ty = body_primitive(body, MS_BUILTIN_Bool);
   } else if (is_invalid(body, left) || is_invalid(body, right)) {
     ty = is_comparison(op) ? body_primitive(body, MS_BUILTIN_Bool) : MS_TY_NONE;
+  } else if (op == MS_B_SHL || op == MS_B_SHR || op == MS_B_USHR) {
+    ty = shift_type(body, expr, left, right);
   } else if (body_report_operand_mismatch(body, expr, left, right)) {
     ty = is_comparison(op) ? body_primitive(body, MS_BUILTIN_Bool) : MS_TY_NONE;
+  } else if (op == MS_B_BITAND || op == MS_B_BITOR || op == MS_B_BITXOR) {
+    ty = bitwise_type(body, expr, left, right);
   } else if (op == MS_B_EQ || op == MS_B_NE) {
     ty = equality_type(body, expr, left, right);
   } else if (is_comparison(op)) {

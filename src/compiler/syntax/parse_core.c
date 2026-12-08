@@ -330,15 +330,21 @@ void parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan mes
   parse_fail_fix_range(p, first, last, message, replacement);
 }
 
-void parse_and_and(Parser *p, MsToken first) {
-  MsToken n = parse_ahead(p, 1);
-  if (n.kind != MS_T_Amp || n.pos.offset != first.end.offset) {
-    parse_fail(p, first, ms_span_of_text("'&' is not an operator; write 'and' for logical and; " MS_NO_BITWISE_HINT));
-    return;
+/* Reports `&&` or `||` written for the word operators `and` and `or`, and returns whether it did. */
+bool parse_doubled_operator(Parser *p, MsToken first) {
+  if (first.kind != MS_T_Amp && first.kind != MS_T_Pipe) {
+    return false;
   }
-  MsToken last = n;
+  MsToken last = parse_ahead(p, 1);
+  if (last.kind != first.kind || last.pos.offset != first.end.offset) {
+    return false;
+  }
+  const bool logical_and = first.kind == MS_T_Amp;
   parse_fail_word_operator(p, first, last,
-                           ms_span_of_text("'&&' is not an operator; write 'and' for logical and"), "and");
+                           ms_span_of_text(logical_and ? "'&&' is not an operator; write 'and' for logical and"
+                                                       : "'||' is not an operator; write 'or' for logical or"),
+                           logical_and ? "and" : "or");
+  return true;
 }
 
 MS_NODISCARD bool parse_need_token(Parser *p, MsTok k, MsToken *out) {
@@ -492,8 +498,7 @@ MS_NODISCARD bool parse_end(Parser *p) {
     return true;
   }
   MsToken t = parse_peek(p);
-  if (t.kind == MS_T_Amp) {
-    parse_and_and(p, t);
+  if (parse_doubled_operator(p, t)) {
     return false;
   }
   if (t.kind == MS_T_Arrow) {

@@ -12,10 +12,6 @@ import (
 	BigInt,
 	add_with_carry,
 	big_int_of_int,
-	bit_and,
-	bit_not,
-	bit_or,
-	bit_xor,
 	ceil,
 	copy_sign,
 	count_ones,
@@ -39,9 +35,6 @@ import (
 	rotate_right,
 	round,
 	round_to_even,
-	shift_left,
-	shift_right,
-	shift_right_unsigned,
 	sqrt,
 	subtract_with_borrow,
 	trailing_zeros,
@@ -371,20 +364,20 @@ test "bit operations match BigInt two's complement" {
 	for a in int_boundaries() {
 		for b in int_boundaries() {
 			expect_equal(
-				big_int_of_int(bit_and(a, b)),
+				big_int_of_int(a & b),
 				big_int_of_int(a).bit_and(big_int_of_int(b)),
 			)?
 			expect_equal(
-				big_int_of_int(bit_or(a, b)),
+				big_int_of_int(a | b),
 				big_int_of_int(a).bit_or(big_int_of_int(b)),
 			)?
 			expect_equal(
-				big_int_of_int(bit_xor(a, b)),
+				big_int_of_int(a ^ b),
 				big_int_of_int(a).bit_xor(big_int_of_int(b)),
 			)?
 		}
 
-		expect_equal(big_int_of_int(bit_not(a)), big_int_of_int(a).bit_not())?
+		expect_equal(big_int_of_int(~a), big_int_of_int(a).bit_not())?
 	}
 }
 
@@ -392,9 +385,9 @@ test "shifts and rotations agree with exact arithmetic at every count" {
 	for a in int_boundaries() {
 		for count in [0, 1, 2, 31, 32, 33, 62, 63] {
 			shifted := wrap64(big_int_of_int(a).shift_left(count)?)?
-			expect_equal(big_int_of_int(shift_left(a, count)), shifted)?
+			expect_equal(big_int_of_int(a << count), shifted)?
 			expect_equal(
-				big_int_of_int(shift_right(a, count)),
+				big_int_of_int(a >> count),
 				big_int_of_int(a).shift_right(count)?,
 			)?
 
@@ -407,10 +400,7 @@ test "shifts and rotations agree with exact arithmetic at every count" {
 				big_int_of_int(a)
 			}
 			logical := word.shift_right(count)?
-			expect_equal(
-				big_int_of_int(shift_right_unsigned(a, count)),
-				wrap64(logical)?,
-			)?
+			expect_equal(big_int_of_int(a >>> count), wrap64(logical)?)?
 		}
 	}
 }

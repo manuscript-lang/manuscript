@@ -4,15 +4,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CInt, CSize, Ptr, pointer_to from "@std/c.ms",
-	bit_and,
-	bit_or,
-	bit_xor,
-	max_int,
-	min_int,
-	shift_left,
-	shift_right_unsigned,
-	wrapping_add,
-	wrapping_subtract from "@std/math/math.ms",
+	max_int, min_int, wrapping_add, wrapping_subtract from "@std/math/math.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 )
@@ -74,7 +66,7 @@ fn draw_below(min, width Int) Int! {
 	var rest = width
 
 	while rest != 0 {
-		rest = shift_right_unsigned(rest, 1)
+		rest = rest >>> 1
 		bits += 1
 	}
 
@@ -82,11 +74,11 @@ fn draw_below(min, width Int) Int! {
 
 	while true {
 		raw := os_u64()?
-		n := shift_right_unsigned(raw, shift)
+		n := raw >>> shift
 
 		// Unsigned comparison: flipping the sign bit orders the 64-bit patterns as
 		// signed Ints.
-		if bit_xor(n, min_int) < bit_xor(width, min_int) {
+		if (n ^ min_int) < (width ^ min_int) {
 			return ok(wrapping_add(min, n))
 		}
 	}
@@ -115,10 +107,10 @@ export fn draw_uuid() String! {
 	for i in 0..16 {
 		var byte = data.get(i).to_int()
 		if i == 6 {
-			byte = bit_or(bit_and(byte, 15), 64)
+			byte = (byte & 15) | 64
 		}
 		if i == 8 {
-			byte = bit_or(bit_and(byte, 63), 128)
+			byte = (byte & 63) | 128
 		}
 		if i == 4 or i == 6 or i == 8 or i == 10 {
 			out.append(45)
@@ -133,7 +125,7 @@ export fn draw_uuid() String! {
 // A Float at least 0.0 and below 1.0 with 53 random bits.
 // ms: effect std.random.read
 export fn draw_float() Float! {
-	bits := draw_below(0, shift_left(1, 53))?
+	bits := draw_below(0, 1 << 53)?
 	return ok(bits.to_float() / 9007199254740992.0)
 }
 

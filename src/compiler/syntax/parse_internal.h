@@ -14,8 +14,10 @@
 
 /* Binding power of the operand of a prefix `not` or `try`. */
 enum { PREFIX_OPERAND = 3 };
-/* Precedence of `..`: above comparisons, below `+` and `-`. */
+/* Precedence of `..`: above comparisons, below the bitwise operators. */
 enum { RANGE_LEVEL = 5 };
+/* Binding power of the operand of a prefix `-`, `+` or `~`: above every binary operator. */
+enum { UNARY_OPERAND = 12 };
 
 MS_LIST_DEFINE(ScratchList, scratch_list, uint8_t)
 MS_LIST_DEFINE(OffsetList, offset_list, MsOffsetRange)
@@ -100,7 +102,7 @@ void parse_fail(Parser *p, MsToken t, MsSpan message);
 void parse_fail_fix_range(Parser *p, MsToken first, MsToken last, MsSpan message, MsSpan replacement);
 void parse_fail_fix(Parser *p, MsToken t, MsSpan message, MsSpan replacement);
 void parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan message, const char *word);
-void parse_and_and(Parser *p, MsToken first);
+bool parse_doubled_operator(Parser *p, MsToken first);
 MS_NODISCARD bool parse_need_token(Parser *p, MsTok k, MsToken *out);
 MS_NODISCARD bool parse_need(Parser *p, MsTok k);
 MS_NODISCARD bool parse_need_from(Parser *p);

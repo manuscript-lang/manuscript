@@ -1,6 +1,6 @@
 /* Owns the arithmetic carried in 32 bits.
  *
- * A loop-carried `Int` that the program masks to 32 bits on every pass (`bit_and(x, 0xFFFF_FFFF)`) is a 32-bit
+ * A loop-carried `Int` that the program masks to 32 bits on every pass (`x & 0xFFFF_FFFF`) is a 32-bit
  * wrapping value that happens to sit in an `i64`. LLVM does not shrink such a recurrence itself, and a masked
  * `i64` recurrence is not a reduction, so the loop stays scalar. Two things are written in 32 bits instead:
  *

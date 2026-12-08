@@ -7,7 +7,6 @@ import (
 	too_big,
 	unsupported,
 	zeroed from "@std/image/codec.ms",
-	bit_and, shift_left, shift_right_unsigned from "@std/math/math.ms",
 )
 
 // ---- BMP ----
@@ -26,14 +25,14 @@ fn signed32(value Int) Int {
 
 fn mask_shift(mask Int) Int {
 	var shift = 0
-	while bit_and(shift_right_unsigned(mask, shift), 1) == 0 { shift += 1 }
+	while ((mask >>> shift) & 1) == 0 { shift += 1 }
 	return shift
 }
 
 // Extracts a bit-field channel at `shift` with maximum value `peak` and scales it to
 // eight bits.
 fn mask_channel(value, shift, peak Int) Int {
-	return (bit_and(shift_right_unsigned(value, shift), peak) * 255 + peak / 2) / peak
+	return (((value >>> shift) & peak) * 255 + peak / 2) / peak
 }
 
 // Decodes an uncompressed BMP, or a 32-bit BMP with bit-field masks, into a raster of 3
@@ -98,8 +97,8 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 	var palette_size = 0
 
 	if bits <= 8 {
-		palette_size = if colors == 0 { shift_left(1, bits) } else { colors }
-		if palette_size > shift_left(1, bits) {
+		palette_size = if colors == 0 { (1 << bits) } else { colors }
+		if palette_size > (1 << bits) {
 			return error(bad("BMP palette too large"))
 		}
 	}
@@ -141,8 +140,8 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 	for k in 0..4 {
 		if masks[k] != 0 {
 			shift := mask_shift(masks[k])
-			peak := shift_right_unsigned(masks[k], shift)
-			if bit_and(peak, peak + 1) != 0 {
+			peak := masks[k] >>> shift
+			if (peak & (peak + 1)) != 0 {
 				return error(unsupported("BMP non-contiguous bit field"))
 			}
 
@@ -158,7 +157,7 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 	// Each channel needs bits of its own.
 	for k in 1..4 {
 		for j in 0..k {
-			if bit_and(masks[j], masks[k]) != 0 {
+			if (masks[j] & masks[k]) != 0 {
 				return error(bad("BMP bit fields overlap"))
 			}
 		}
@@ -201,12 +200,9 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 			} else {
 				bit := x * bits
 				shift := 8 - bits - bit % 8
-				index := bit_and(
-					shift_right_unsigned(
-						data.get(base + bit / 8).to_int(),
-						shift,
-					),
-					shift_left(1, bits) - 1,
+				index := (
+					(data.get(base + bit / 8).to_int() >>> shift)
+					& ((1 << bits) - 1)
 				)
 				if index >= palette_size {
 					return error(bad("BMP palette index out of range"))
@@ -237,13 +233,13 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 }
 
 fn put16(var out BytesBuilder, value Int) Void {
-	out.append(byte(bit_and(value, 255)))
-	out.append(byte(bit_and(shift_right_unsigned(value, 8), 255)))
+	out.append(byte(value & 255))
+	out.append(byte((value >>> 8) & 255))
 }
 
 fn put32(var out BytesBuilder, value Int) Void {
-	put16(out, bit_and(value, 65535))
-	put16(out, bit_and(shift_right_unsigned(value, 16), 65535))
+	put16(out, value & 65535)
+	put16(out, (value >>> 16) & 65535)
 }
 
 // Encodes pixels as a 24-bit BMP, or as a 32-bit BMP when `channels` is 2 or 4 (alpha).

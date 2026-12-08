@@ -603,6 +603,10 @@ MirValue fn_value_operation(LowerFn *fn, MsSpan operation, const MirValue *args,
 /* The text of `value` of MIR type `ty` through the type's shape (`msstd_value_text`). */
 MirValue fn_value_text(LowerFn *fn, MirValue value, MirTy ty);
 MirValue fn_value_repr(LowerFn *fn, MirValue value, MirTy ty);
+/* `&`, `|`, `^`, `<<` and `>>` over two integers (the count of a shift is an Int), and `~` over one. */
+bool fn_is_bitwise_op(MsBinaryOp op);
+MirValue fn_bitwise_binary(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right);
+MirValue fn_bitwise_not(LowerFn *fn, MirValue operand);
 /* Unary operators, `try`, and the Result of a failable function (lower_result.c). */
 MirValue fn_string_concat(LowerFn *fn, MirValue left, MirValue right);
 MirValue fn_unary(LowerFn *fn, const MsExpr *expr, LowerWant want);

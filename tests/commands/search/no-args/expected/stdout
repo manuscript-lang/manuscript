@@ -59,7 +59,7 @@ log          LogLevel, Logger +7
 big          BigFloat, BigRat +12
 complex      Complex, PolarParts +2
 decimal      Decimal, RoundingMode +1
-math         BigInt, BinaryFloatParts +98
+math         BigInt, BinaryFloatParts +91
 statistics   BinCounts, Regression +12
 fetch        FetchBody, FetchOptions +6
 http         ClientResponse, HttpClient +19

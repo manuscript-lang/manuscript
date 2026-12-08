@@ -1,9 +1,8 @@
-/* Owns expressions: operators, pipes, ranges, and match and if expressions. */
+/* Owns expressions: operators, ranges, and match and if expressions. */
 #include "compiler/syntax/parse_internal.h"
 
 const char PARSE_TRY_REMOVED[] =
-    "'try' was replaced by a postfix '?': write f(x)? instead of try f(x), and x | step? instead of x | try "
-    "step";
+    "'try' was replaced by a postfix '?': write f(x)? instead of try f(x)";
 
 /* ---- expressions ---- */
 
@@ -81,96 +80,7 @@ static MsExpr *range_call(Parser *p, MsExpr *start, MsExpr *stop) {
   return parse_mk_call(p, pos, callee, args, 2);
 }
 
-/* A pipe step that is a function name: `| f`, `| f(a: 1)`, `| f.g(a: 1)`. */
-MS_NODISCARD static bool pipe_named_step(Parser *p, MsExpr *lhs, MsExpr **out) {
-  MsToken name = parse_peek(p);
-  if (name.kind != MS_T_Name) {
-    const char *hint = "";
-    if (name.kind == MS_T_Newline) {
-      hint = "; to continue a flow on the next line, end this line before '|' and start the next line with "
-             "'|'";
-    } else if (name.kind == MS_T_Number) {
-      hint = "; " MS_NO_BITWISE_HINT;
-    }
-    MsSpan dn = parse_describe(p, name);
-    parse_fail(p, name,
-               parse_fmt(p,
-                         "a pipe step is a function name, a call without its first argument, or a "
-                         "'.method' step; write x | f, x | f(a: 1), or x | .method(a: 1), found %S%s",
-                         dn, hint));
-    return false;
-  }
-  p->at++;
-  MsExpr *callee = parse_mk_name(p, name.pos, parse_sym(p, name));
-  size_t links = 0;
-  /* A '.' on a later line continues the flow and applies to the step's result. */
-  while (parse_kind(p) == MS_T_Dot && parse_peek(p).pos.line == p->tokens[p->at - 1].pos.line) {
-    if (!parse_link(p, &links))
-      return false;
-    p->at++;
-    MsToken member = {0};
-    if (!parse_need_token(p, MS_T_Name, &member))
-      return false;
-    callee = parse_mk_member(p, member.pos, callee, parse_sym(p, member));
-  }
-  if (parse_kind(p) == MS_T_LBracket) {
-    MsSpan n = parse_text(p, name);
-    parse_fail(p, parse_peek(p),
-               parse_fmt(p,
-                         "a pipe step cannot take type arguments; bind the instance to a name first, e.g. "
-                         "step := %S[Int], then write x | step",
-                         n));
-    return false;
-  }
-  Args rest = {NULL, 0};
-  if (parse_take(p, MS_T_LParen)) {
-    if (!parse_call_arguments(p, &rest))
-      return false;
-  }
-  MsArg *args = MS_ARENA_NEW_ARRAY(p->arena, MsArg, rest.len + 1);
-  args[0] = (MsArg){lhs->pos, false, 0, lhs};
-  if (rest.len != 0) {
-    __builtin_memcpy(args + 1, rest.ptr, rest.len * sizeof(MsArg));
-  }
-  *out = parse_mk_call(p, name.pos, callee, args, rest.len + 1);
-  return true;
-}
-
-/* Parses one `| step` after `lhs` and desugars it to the ordinary expression the step names. */
-MS_NODISCARD static bool parse_pipe(Parser *p, MsExpr *lhs, MsExpr **out) {
-  p->at++;
-  if (parse_kind(p) == MS_T_Pipe) {
-    MsToken t = parse_peek(p);
-    MsToken first = parse_previous(p);
-    parse_fail_word_operator(
-        p, first, t,
-        ms_span_of_text(
-            "'||' is not an operator; write 'or' for logical or, and '|' only to start a pipe step"),
-        "or");
-    return false;
-  }
-  if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "try") &&
-      parse_ahead(p, 1).kind != MS_T_LParen) {
-    parse_fail(p, parse_peek(p), ms_span_of_text(PARSE_TRY_REMOVED));
-    return false;
-  }
-  MsExpr *step;
-  if (parse_kind(p) == MS_T_Dot) {
-    if (!parse_postfix(p, lhs, &step))
-      return false;
-  } else if (!pipe_named_step(p, lhs, &step)) {
-    return false;
-  }
-  if (parse_kind(p) == MS_T_Question) {
-    MsToken question = parse_peek(p);
-    p->at++;
-    step = parse_mk_unary(p, question.pos, MS_U_TRY, step);
-  }
-  *out = step;
-  return true;
-}
-
-/* The first operand: a prefix `not`, `+` or `-` with its operand, or a primary expression. */
+/* The first operand: a prefix `not`, `+`, `-` or `~` with its operand, or a primary expression. */
 MS_NODISCARD static bool leading_operand(Parser *p, int min, MsExpr **out) {
   MsToken t = parse_peek(p);
   if (t.kind == MS_T_Not && min > PREFIX_OPERAND) {
@@ -184,40 +94,20 @@ MS_NODISCARD static bool leading_operand(Parser *p, int min, MsExpr **out) {
     fail_try(p, t);
     return false;
   }
-  if (t.kind != MS_T_Not && t.kind != MS_T_Plus && t.kind != MS_T_Minus) {
+  if (t.kind != MS_T_Not && t.kind != MS_T_Plus && t.kind != MS_T_Minus && t.kind != MS_T_Tilde) {
     return parse_primary(p, out);
   }
   p->at++;
   MsUnaryOp op = MS_U_NOT;
   int binding_power = PREFIX_OPERAND;
   if (t.kind != MS_T_Not) {
-    op = t.kind == MS_T_Plus ? MS_U_PLUS : MS_U_NEG;
-    binding_power = 8;
+    op = t.kind == MS_T_Plus ? MS_U_PLUS : t.kind == MS_T_Tilde ? MS_U_BITNOT : MS_U_NEG;
+    binding_power = UNARY_OPERAND;
   }
   MsExpr *operand = NULL;
   if (!parse_expression(p, binding_power, &operand))
     return false;
   *out = parse_mk_unary(p, t.pos, op, operand);
-  return true;
-}
-
-/* `e | step`, then a member access or call chain on the result. */
-MS_NODISCARD static bool pipe_operator(Parser *p, MsExpr **e, size_t *links) {
-  if (!parse_link(p, links))
-    return false;
-  if (!parse_pipe(p, *e, e))
-    return false;
-  if (parse_kind(p) == MS_T_Dot) {
-    if (!parse_postfix(p, *e, e))
-      return false;
-  }
-  MsBinaryOp ignored;
-  if (parse_binary_op(parse_kind(p), &ignored)) {
-    parse_fail(p, parse_peek(p),
-               ms_span_of_text("a pipe has the lowest precedence; parenthesize it to use its result in an "
-                               "operator, e.g. (x | f) == y"));
-    return false;
-  }
   return true;
 }
 
@@ -273,18 +163,16 @@ MS_NODISCARD static bool expression_inner(Parser *p, int min, MsExpr **out) {
     if (parse_compound_assignment(p)) {
       break;
     }
-    if (op.kind == MS_T_Amp) {
-      parse_and_and(p, op);
-      return false;
-    }
-    if (op.kind == MS_T_Pipe || op.kind == MS_T_DotDot) {
-      if (min > (op.kind == MS_T_Pipe ? 0 : RANGE_LEVEL)) {
+    if (op.kind == MS_T_DotDot) {
+      if (min > RANGE_LEVEL) {
         break;
       }
-      bool ok = op.kind == MS_T_Pipe ? pipe_operator(p, &e, &links) : range_operator(p, &e);
-      if (!ok)
+      if (!range_operator(p, &e))
         return false;
       continue;
+    }
+    if (parse_doubled_operator(p, op)) {
+      return false;
     }
     MsBinaryOp bop;
     if (!parse_binary_op((MsTok)op.kind, &bop)) {
@@ -582,7 +470,7 @@ MS_NODISCARD static bool match_arm(Parser *p, MsArm **out) {
   bool bare = false;
   MsExpr *path = NULL;
   if (starts_literal_pattern(p)) {
-    if (!parse_expression(p, 1, &path)) /* stops before a `|`, which pattern_extra reports */
+    if (!parse_expression(p, ms_binary_precedence(MS_B_BITOR) + 1, &path)) /* stops before a `|`, which pattern_extra reports */
       return false;
   } else if (parse_take(p, MS_T_Underscore)) {
     path = parse_mk_name(p, start.pos, parse_intern(p, "_"));

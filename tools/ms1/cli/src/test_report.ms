@@ -5,11 +5,7 @@
 // do.
 import (
 	Bytes from "@std/bytes.ms",
-	bit_and,
-	bit_xor,
-	shift_right_unsigned,
-	wrapping_add,
-	wrapping_multiply from "@std/math/math.ms",
+	wrapping_add, wrapping_multiply from "@std/math/math.ms",
 	compile from "@std/regex.ms",
 	parse_duration from "@std/time.ms",
 
@@ -330,27 +326,21 @@ export fn report_tests(
 // src/cli/test_document.c.
 export fn shuffle_plan(plan List[Int], seed Int) List[Int] {
 	var order = plan.clone()
-	var state = bit_xor(seed, -7046029254386353131)
+	var state = seed ^ (-7046029254386353131)
 	var i = order.length() - 1
 
 	while i >= 1 {
 		state = wrapping_add(state, -7046029254386353131)
 
 		var z = state
-		z = wrapping_multiply(
-			bit_xor(z, shift_right_unsigned(z, 30)),
-			-4658895280553007687,
-		)
-		z = wrapping_multiply(
-			bit_xor(z, shift_right_unsigned(z, 27)),
-			-7723592293110705685,
-		)
-		z = bit_xor(z, shift_right_unsigned(z, 31))
+		z = wrapping_multiply(z ^ (z >>> 30), -4658895280553007687)
+		z = wrapping_multiply(z ^ (z >>> 27), -7723592293110705685)
+		z = z ^ (z >>> 31)
 
 		bound := i + 1
 
 		// z as an unsigned number, modulo bound.
-		at := (shift_right_unsigned(z, 1) % bound * 2 + bit_and(z, 1)) % bound
+		at := ((z >>> 1) % bound * 2 + (z & 1)) % bound
 		held := order[i]
 		order[i] = order[at]
 		order[at] = held

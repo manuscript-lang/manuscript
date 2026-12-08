@@ -1,8 +1,4 @@
-import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
-
-	msrt_bits_bit_and, msrt_bits_bit_xor from "@std/internal/math.ms",
-)
+import Bytes, BytesBuilder from "@std/bytes.ms"
 
 BLOCK := 512
 NAME_FIELD := 100
@@ -175,16 +171,16 @@ fn parse_numeric(data Bytes, start, width Int) Int! {
 	if width <= 0 { return ok(0) }
 
 	lead := data.get(start).to_int()
-	if msrt_bits_bit_and(lead, 128) == 0 { return parse_octal(data, start, width) }
+	if (lead & 128) == 0 { return parse_octal(data, start, width) }
 
-	inverse := if msrt_bits_bit_and(lead, 64) != 0 { 255 } else { 0 }
+	inverse := if (lead & 64) != 0 { 255 } else { 0 }
 	top_limit := 72057594037927935.to_uint64() or 0
 	mult256 := 256.to_uint64() or 1
 	var x = 0.to_uint64() or 0
 
 	for i in 0..width {
-		var c = msrt_bits_bit_xor(data.get(start + i).to_int(), inverse)
-		if i == 0 { c = msrt_bits_bit_and(c, 127) }
+		var c = data.get(start + i).to_int() ^ inverse
+		if i == 0 { c = (c & 127) }
 		if x > top_limit { return error(invalid_data()) }
 
 		x = x * mult256 + (c.to_uint64() or 0)

@@ -4,7 +4,6 @@
 // vtables with Cranelift data/function relocations.
 import (
 	Bytes from "@std/bytes.ms",
-	bit_and, shift_right_unsigned from "@std/math/math.ms",
 
 	TY_ERROR_VAL,
 	declare_internal_sig,
@@ -154,7 +153,7 @@ fn push_u32_le(var out List[UInt8], v UInt32) Void {
 
 fn push_i64_le(var out List[UInt8], v Int) Void {
 	for k in 0..8 {
-		out.append(int_to_u8(bit_and(shift_right_unsigned(v, 8 * k), 255)))
+		out.append(int_to_u8((v >>> (8 * k)) & 255))
 	}
 }
 

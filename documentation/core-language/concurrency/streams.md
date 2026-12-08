@@ -57,7 +57,7 @@ fn dump(rows List[String], var out WriteStream[String]) Void! {
 
 ## Pipelines
 
-Each step in `@std/io/steps.ms` takes its input first and by move, so a pipeline is the `|` operator and a reusable pipeline is an ordinary function. A step pulls its input only inside its own `next`, so a slow consumer slows every step and the source, and nothing reads ahead:
+Each step in `@std/io/steps.ms` takes its input first and by move, so a pipeline is nested calls such as `collect(lines(source))` and a reusable pipeline is an ordinary function. A step pulls its input only inside its own `next`, so a slow consumer slows every step and the source, and nothing reads ahead:
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript

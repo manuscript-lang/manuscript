@@ -1,12 +1,4 @@
-import (
-	bit_and,
-	bit_not,
-	bit_or,
-	bit_xor,
-	count_ones,
-	shift_left,
-	trailing_zeros
-) from "@std/math/math.ms"
+import count_ones, trailing_zeros from "@std/math/math.ms"
 
 /*
 A set of small non-negative integers stored one bit each: 8 bytes per 64 candidates, with O(1) add, remove and contains.
@@ -36,7 +28,7 @@ fn var BitSet.add(index Int) Void! {
 	while self.words.length() <= word {
 		self.words.append(0)
 	}
-	self.words.set(word, bit_or(self.words[word], shift_left(1, index % 64)))
+	self.words.set(word, self.words[word] | (1 << (index % 64)))
 }
 
 // Removes an index; absent and out-of-range indexes change nothing.
@@ -44,14 +36,14 @@ fn var BitSet.remove(index Int) Void {
 	if index < 0 or index / 64 >= self.words.length() { return }
 
 	word := index / 64
-	self.words.set(word, bit_and(self.words[word], bit_not(shift_left(1, index % 64))))
+	self.words.set(word, self.words[word] & (~(1 << (index % 64))))
 	trim(self)
 }
 
 // Reports whether the index is a member; out-of-range indexes are not members.
 fn BitSet.contains(index Int) Bool {
 	if index < 0 or index / 64 >= self.words.length() { return false }
-	return bit_and(self.words[index / 64], shift_left(1, index % 64)) != 0
+	return (self.words[index / 64] & (1 << (index % 64))) != 0
 }
 
 // Returns the number of members.
@@ -76,7 +68,7 @@ fn BitSet.next(from Int = 0) Int? {
 	var word = start / 64
 	if word >= self.words.length() { return null }
 
-	var bits = bit_and(self.words[word], shift_left(-1, start % 64))
+	var bits = self.words[word] & ((-1) << (start % 64))
 
 	while true {
 		if bits != 0 { return word * 64 + trailing_zeros(bits) }
@@ -98,7 +90,7 @@ fn BitSet.values() List[Int] {
 		while bits != 0 {
 			low := trailing_zeros(bits)
 			out.append(word * 64 + low)
-			bits = bit_and(bits, bit_not(shift_left(1, low)))
+			bits = bits & (~(1 << low))
 		}
 	}
 
@@ -129,7 +121,7 @@ fn BitSet.symmetric_difference(other BitSet) BitSet {
 fn BitSet.is_subset_of(other BitSet) Bool {
 	for word in 0..self.words.length() {
 		right := other.words.get_or(word, 0)
-		if bit_and(self.words[word], bit_not(right)) != 0 { return false }
+		if (self.words[word] & (~right)) != 0 { return false }
 	}
 
 	return true
@@ -144,7 +136,7 @@ fn BitSet.is_superset_of(other BitSet) Bool {
 fn BitSet.is_disjoint_from(other BitSet) Bool {
 	count := self.words.length().min(other.words.length())
 	for word in 0..count {
-		if bit_and(self.words[word], other.words[word]) != 0 { return false }
+		if (self.words[word] & other.words[word]) != 0 { return false }
 	}
 	return true
 }
@@ -172,15 +164,15 @@ fn combine(first, second BitSet, mode Int) BitSet {
 	for word in 0..count {
 		left := if word < first.words.length() { first.words[word] } else { 0 }
 		right := if word < second.words.length() { second.words[word] } else { 0 }
-		var merged = bit_or(left, right)
+		var merged = left | right
 		if mode == 1 {
-			merged = bit_and(left, right)
+			merged = left & right
 		}
 		if mode == 2 {
-			merged = bit_and(left, bit_not(right))
+			merged = left & (~right)
 		}
 		if mode == 3 {
-			merged = bit_xor(left, right)
+			merged = left ^ right
 		}
 		out.append(merged)
 	}

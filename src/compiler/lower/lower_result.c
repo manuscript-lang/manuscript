@@ -394,6 +394,9 @@ MirValue fn_unary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   }
   const MirTy ty = mir_b_ty(&fn->b, operand);
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+  if (expr->op == MS_U_BITNOT) {
+    return fn_bitwise_not(fn, operand);
+  }
   if (expr->op == MS_U_NOT) {
     return mir_b_emit2(&fn->b, MOP_Xor, operand, mir_b_bconst(&fn->b, true), mir_imm_none(), MIR_BOOL);
   }

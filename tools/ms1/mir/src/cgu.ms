@@ -5,7 +5,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	sha256 from "@std/crypto/crypto.ms",
-	bit_and, shift_right from "@std/math/math.ms",
 
 	is_number from "./display.ms",
 	MIR_TY_BOOL,
@@ -110,11 +109,11 @@ fn sha256_prefix(data Bytes, hex_len Int) String {
 		if written >= hex_len { break }
 
 		b := digest.get(i).to_int()
-		out.append(hex_nibble(shift_right(b, 4)))
+		out.append(hex_nibble(b >> 4))
 		written += 1
 		if written >= hex_len { break }
 
-		out.append(hex_nibble(bit_and(b, 15)))
+		out.append(hex_nibble(b & 15))
 		written += 1
 	}
 

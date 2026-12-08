@@ -3,7 +3,6 @@
 import (
 	BigInt,
 	big_int_of_int,
-	bit_xor,
 	copy_sign,
 	exp2,
 	fma,
@@ -16,7 +15,6 @@ import (
 	reverse_bits,
 	reverse_bytes,
 	round_to_even,
-	shift_left,
 	sign_bit,
 	wrapping_multiply from "@std/math/math.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
@@ -27,12 +25,9 @@ test "bit and byte reversal map every position in a 64-bit pattern" {
 	expect_equal(reverse_bytes(-1), -1)?
 
 	for position in 0..64 {
-		value := shift_left(1, position)
-		expect_equal(reverse_bits(value), shift_left(1, 63 - position))?
-		expect_equal(
-			reverse_bytes(value),
-			shift_left(1, (7 - position / 8) * 8 + position % 8),
-		)?
+		value := 1 << position
+		expect_equal(reverse_bits(value), 1 << (63 - position))?
+		expect_equal(reverse_bytes(value), 1 << ((7 - position / 8) * 8 + position % 8))?
 	}
 
 	var value = 81985529216486895
@@ -40,10 +35,7 @@ test "bit and byte reversal map every position in a 64-bit pattern" {
 	for unused in 0..256 {
 		expect_equal(reverse_bits(reverse_bits(value)), value)?
 		expect_equal(reverse_bytes(reverse_bytes(value)), value)?
-		value = bit_xor(
-			wrapping_multiply(value, 6364136223846793005),
-			-7046029254386353131,
-		)
+		value = wrapping_multiply(value, 6364136223846793005) ^ (-7046029254386353131)
 	}
 }
 

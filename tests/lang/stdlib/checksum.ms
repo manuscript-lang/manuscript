@@ -3,7 +3,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	crc32 from "@std/data/checksum.ms",
-	bit_xor, shift_right_unsigned from "@std/math/math.ms",
 	expect_equal from "@std/test/test.ms",
 )
 
@@ -12,18 +11,18 @@ fn reference(data Bytes) UInt32 {
 	var crc = 4294967295
 
 	for index in 0..data.length() {
-		crc = bit_xor(crc, data.get(index).to_int())
+		crc = crc ^ data.get(index).to_int()
 
 		for bit in 0..8 {
 			low := crc % 2
-			crc = shift_right_unsigned(crc, 1)
+			crc = crc >>> 1
 			if low == 1 {
-				crc = bit_xor(crc, 3988292384)
+				crc = crc ^ 3988292384
 			}
 		}
 	}
 
-	return bit_xor(crc, 4294967295).to_uint32() or 0
+	return (crc ^ 4294967295).to_uint32() or 0
 }
 
 test "IEEE CRC32 known text vectors retain unsigned results" {

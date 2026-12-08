@@ -643,6 +643,15 @@ static MirValue lower_binary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   if (expr->op == MS_B_AND || expr->op == MS_B_OR) {
     return fn_lower_logical(fn, expr);
   }
+  if (fn_is_bitwise_op((MsBinaryOp)expr->op)) {
+    const MirValue left = fn_expr(fn, expr->u.bin.left, LW_BORROW);
+    const MirValue right = left == MIR_NONE ? MIR_NONE : fn_expr(fn, expr->u.bin.right, LW_BORROW);
+    if (right == MIR_NONE) {
+      return MIR_NONE;
+    }
+    mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+    return fn_bitwise_binary(fn, (MsBinaryOp)expr->op, left, right);
+  }
   BinaryOps ops;
   if (!binary_ops((MsBinaryOp)expr->op, &ops)) {
     (void)fn_fail(fn, "this binary operator is not lowered yet");

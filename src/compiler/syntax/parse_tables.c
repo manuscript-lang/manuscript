@@ -106,6 +106,24 @@ bool parse_binary_op(MsTok k, MsBinaryOp *op) {
   case MS_T_Percent:
     *op = MS_B_REM;
     return true;
+  case MS_T_Amp:
+    *op = MS_B_BITAND;
+    return true;
+  case MS_T_Pipe:
+    *op = MS_B_BITOR;
+    return true;
+  case MS_T_Caret:
+    *op = MS_B_BITXOR;
+    return true;
+  case MS_T_Shl:
+    *op = MS_B_SHL;
+    return true;
+  case MS_T_Shr:
+    *op = MS_B_SHR;
+    return true;
+  case MS_T_Ushr:
+    *op = MS_B_USHR;
+    return true;
   default:
     return false;
   }
@@ -118,6 +136,12 @@ bool parse_arith_op(MsTok k, MsBinaryOp *op) {
   case MS_T_Star:
   case MS_T_Slash:
   case MS_T_Percent:
+  case MS_T_Amp:
+  case MS_T_Pipe:
+  case MS_T_Caret:
+  case MS_T_Shl:
+  case MS_T_Shr:
+  case MS_T_Ushr:
     return parse_binary_op(k, op);
   default:
     return false;
@@ -136,13 +160,15 @@ const char *ms_unary_str(MsUnaryOp op) {
     return "-";
   case MS_U_PLUS:
     return "+";
+  case MS_U_BITNOT:
+    return "~";
   default:
     return "try";
   }
 }
 
 const char *ms_binary_str(MsBinaryOp op) {
-  static const char *const s[] = {"or", "and", "==", "!=", "<", ">", "<=", ">=", "+", "-", "*", "/", "%"};
+  static const char *const s[] = {"or", "and", "==", "!=", "<", ">", "<=", ">=", "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>"};
   return s[op];
 }
 
@@ -159,11 +185,21 @@ int ms_binary_precedence(MsBinaryOp op) {
   case MS_B_LE:
   case MS_B_GE:
     return 4;
+  case MS_B_BITOR:
+    return 6;
+  case MS_B_BITXOR:
+    return 7;
+  case MS_B_BITAND:
+    return 8;
+  case MS_B_SHL:
+  case MS_B_SHR:
+  case MS_B_USHR:
+    return 9;
   case MS_B_ADD:
   case MS_B_SUB:
-    return 6;
+    return 10;
   default:
-    return 7;
+    return 11;
   }
 }
 

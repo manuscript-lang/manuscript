@@ -2,8 +2,6 @@ import (
 	ConstPtr from "@std/c.ms",
 
 	memcmp,
-	msrt_bits_bit_and,
-	msrt_bits_shift_right,
 	msrt_bytes_concat,
 	msrt_bytes_copy,
 	msrt_bytes_decode_utf8,
@@ -24,7 +22,6 @@ import (
 	msrt_float32_to_bits,
 	msrt_float_from_bits,
 	msrt_float_to_bits from "@std/internal/bytes.ms",
-	msrt_bits_bit_or, msrt_bits_shift_left from "@std/internal/math.ms",
 )
 
 // An immutable sequence of bytes, such as `"hello".to_bytes()`. Use `decode_utf8()` to
@@ -303,10 +300,7 @@ fn Bytes.uvarint(at Int) VarintRead[UInt64]! {
 			return error(Error("varint overflows 64 bits", kind: "ERANGE"))
 		}
 
-		word = msrt_bits_bit_or(
-			word,
-			msrt_bits_shift_left(msrt_bits_bit_and(byte, 127), i * 7),
-		)
+		word = word | ((byte & 127) << (i * 7))
 		if byte < 128 { return ok(VarintRead(unsigned_word(word), at + i + 1)) }
 	}
 
@@ -541,12 +535,7 @@ export type VarintRead[T] {
 fn put_word(var out BytesBuilder, value, width Int, little Bool) Void {
 	for i in 0..width {
 		place := if little { i } else { width - 1 - i }
-		out.append(
-			msrt_bits_bit_and(
-				msrt_bits_shift_right(value, 8 * place),
-				255,
-			).to_uint8() or 0
-		)
+		out.append(((value >> (8 * place)) & 255).to_uint8() or 0)
 	}
 }
 

@@ -1,7 +1,6 @@
 import (
 	stdin from "@std/io/io.ms",
 	read_all from "@std/io/streams.ms",
-	bit_and, bit_not, bit_or, bit_xor from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 )
 
@@ -872,11 +871,11 @@ fn var Vm.alu(op, d, s Int) Int {
 		return wrap(d - q * s)
 	}
 
-	if op == 6 { return bit_and(d, s) }
-	if op == 7 { return bit_or(d, s) }
-	if op == 8 { return bit_xor(d, s) }
+	if op == 6 { return (d & s) }
+	if op == 7 { return (d | s) }
+	if op == 8 { return (d ^ s) }
 
-	c := bit_and(s, 31)
+	c := s & 31
 	p := self.pow2[c]
 	if op == 9 { return wrap(d * p) }
 
@@ -887,7 +886,7 @@ fn var Vm.alu(op, d, s Int) Int {
 
 	if d >= 0 { return d / p }
 
-	return bit_not(bit_not(d) / p)
+	return ~((~d) / p)
 }
 
 fn var Vm.step() Void {
@@ -928,7 +927,7 @@ fn var Vm.step() Void {
 	} else if op == 13 {
 		self.regs[ar] = wrap(-self.regs[ar])
 	} else if op == 14 {
-		self.regs[ar] = bit_not(self.regs[ar])
+		self.regs[ar] = ~self.regs[ar]
 	} else if op == 15 {
 		self.regs[ar] = wrap(self.regs[ar] + 1)
 	} else if op == 16 {

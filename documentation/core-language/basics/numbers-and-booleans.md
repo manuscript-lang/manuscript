@@ -58,6 +58,35 @@ fn literals() Void {
 }
 ```
 
+## Bitwise operators
+
+`&`, `|`, `^`, `~`, `<<`, `>>` and `>>>` work on every integer type (`Int`, `Int8` to `Int32`, `UInt8` to `UInt64`). `&`, `|` and `^` need two operands of one type, and `~` flips every bit of its type, so `~x` on a `UInt8` stays within 0 to 255. Bitwise operators bind tighter than comparison: `flags & mask == 0` tests `(flags & mask)`. Compound forms `&=`, `|=`, `^=`, `<<=`, `>>=` and `>>>=` exist like `+=`. `Float`, `Decimal` and `BigInt` have none; `BigInt` keeps its `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_left` and `shift_right` methods.
+
+A shift takes an `Int` count whatever the type of the value:
+
+- `<<` discards the bits shifted out of the type, so `UInt8 200 << 1` is 144 and `Int8 -100 << 1` is 56.
+- `>>` is arithmetic for signed types (it copies the sign bit) and logical for unsigned types.
+- `>>>` is always logical: it fills with zeros, treating a signed value as its bit pattern (`-16 >>> 60` is 15).
+- A count of 64 or more shifts every bit out: the result is 0, or -1 for `>>` of a negative signed value. A negative count faults.
+- `>>` and `>>>` of the same unsigned value agree.
+
+<!-- manuscript-example: {"mode":"run","stdout":"48\n252\n204\n-241\n1024\n15\n1\n"} -->
+```manuscript
+fn main() Void {
+    a := 0xF0
+    b := 0x3C
+    print(a & b)
+    print(a | b)
+    print(a ^ b)
+    print(~a)
+    print(1 << 10)
+    print(-16 >>> 60)
+    print(if a & 0x80 == 0x80 { 1 } else { 0 })
+}
+```
+
+For rotations and bit counts use `rotate_left`, `rotate_right`, `count_ones`, `leading_zeros`, `trailing_zeros` and `reverse_bits` from `@std/math/math.ms`.
+
 ## Sized numbers
 
 `Int8`, `Int16`, `Int32` and `Float32` occupy 1, 2, 4 and 4 bytes in lists, user types, optionals, enums, maps and sets; locals and arguments keep full-width registers, so only storage shrinks. A `List[Int8]` of fifty million elements takes one eighth of the memory of a `List[Int]`.
@@ -157,7 +186,7 @@ Validate expected bad input with [expected failures](../errors/results.md); see 
 
 ### BigInt
 
-`BigInt` (from `@std/math/math.ms`) is an arbitrary-precision signed integer; it cannot overflow. It supports `+ - * / %`, unary `-`, and `< <= > >= == !=`. Both operands must be `BigInt`: `BigInt + Int` is a type error, so convert with `big_int_of_int(n)`. `/` truncates toward zero, `%` takes the sign of the dividend, and either by zero is a fault; `divide` and `remainder` return a `Result` instead. There are no bitwise operators; use `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_left`, and `shift_right`.
+`BigInt` (from `@std/math/math.ms`) is an arbitrary-precision signed integer; it cannot overflow. It supports `+ - * / %`, unary `-`, and `< <= > >= == !=`. Both operands must be `BigInt`: `BigInt + Int` is a type error, so convert with `big_int_of_int(n)`. `/` truncates toward zero, `%` takes the sign of the dividend, and either by zero is a fault; `divide` and `remainder` return a `Result` instead. It has no bitwise operators; its methods are `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_left`, and `shift_right`.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript

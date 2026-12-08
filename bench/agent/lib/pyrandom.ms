@@ -1,10 +1,7 @@
 // Python's `random.Random` (Mersenne Twister) for integer seeds, so the generators
 // reproduce the cases CPython's `random` module produced. Covers `randint`,
 // `randrange`, `choice`, `random` and `sample`.
-import (
-	panic from "@std/core.ms",
-	bit_and, bit_xor, shift_left, shift_right from "@std/math/math.ms",
-)
+import panic from "@std/core.ms"
 
 N := 624
 MASK := 0xFFFFFFFF
@@ -14,7 +11,7 @@ export type Random {
 	index Int
 }
 
-fn u32(value Int) Int => bit_and(value, MASK)
+fn u32(value Int) Int => (value & MASK)
 
 fn init_genrand(seed Int) List[Int] {
 	var mt = List[Int](reserve: N)
@@ -22,7 +19,7 @@ fn init_genrand(seed Int) List[Int] {
 
 	for i in 1..N {
 		prev := mt[i - 1]
-		mt.append(u32(1812433253 * bit_xor(prev, shift_right(prev, 30)) + i))
+		mt.append(u32(1812433253 * (prev ^ (prev >> 30)) + i))
 	}
 
 	return mt
@@ -37,12 +34,7 @@ export fn seeded(seed Int) Random {
 
 	while k > 0 {
 		prev := mt[i - 1]
-		mt[i] = u32(
-			bit_xor(
-				mt[i],
-				bit_xor(prev, shift_right(prev, 30)) * 1664525,
-			) + seed + j
-		)
+		mt[i] = u32((mt[i] ^ ((prev ^ (prev >> 30)) * 1664525)) + seed + j)
 		i += 1
 		j += 1
 
@@ -59,12 +51,7 @@ export fn seeded(seed Int) Random {
 
 	while k > 0 {
 		prev := mt[i - 1]
-		mt[i] = u32(
-			bit_xor(
-				mt[i],
-				bit_xor(prev, shift_right(prev, 30)) * 1566083941,
-			) - i
-		)
+		mt[i] = u32((mt[i] ^ ((prev ^ (prev >> 30)) * 1566083941)) - i)
 		i += 1
 
 		if i >= N {
@@ -81,9 +68,9 @@ export fn seeded(seed Int) Random {
 
 fn twist(var mt List[Int]) Void {
 	for kk in 0..N {
-		y := bit_and(mt[kk], 0x80000000) + bit_and(mt[(kk + 1) % N], 0x7FFFFFFF)
-		var next = bit_xor(mt[(kk + 397) % N], shift_right(y, 1))
-		if bit_and(y, 1) == 1 { next = bit_xor(next, 0x9908B0DF) }
+		y := (mt[kk] & 0x80000000) + (mt[(kk + 1) % N] & 0x7FFFFFFF)
+		var next = mt[(kk + 397) % N] ^ (y >> 1)
+		if (y & 1) == 1 { next = (next ^ 0x9908B0DF) }
 		mt[kk] = next
 	}
 }
@@ -97,10 +84,10 @@ fn var Random.next_u32() Int {
 	word := self.state[self.index]
 	self.index += 1
 
-	y1 := bit_xor(word, shift_right(word, 11))
-	y2 := bit_xor(y1, bit_and(shift_left(y1, 7), 0x9D2C5680))
-	y3 := bit_xor(y2, bit_and(shift_left(y2, 15), 0xEFC60000))
-	return bit_xor(y3, shift_right(y3, 18))
+	y1 := word ^ (word >> 11)
+	y2 := y1 ^ ((y1 << 7) & 0x9D2C5680)
+	y3 := y2 ^ ((y2 << 15) & 0xEFC60000)
+	return y3 ^ (y3 >> 18)
 }
 
 // A uniform integer in `0..n` by rejection, as CPython's `_randbelow`.
@@ -112,11 +99,11 @@ fn var Random.below(n Int) Int {
 
 	while m > 0 {
 		bits += 1
-		m = shift_right(m, 1)
+		m = m >> 1
 	}
 
-	var r = shift_right(self.next_u32(), 32 - bits)
-	while r >= n { r = shift_right(self.next_u32(), 32 - bits) }
+	var r = self.next_u32() >> (32 - bits)
+	while r >= n { r = (self.next_u32() >> (32 - bits)) }
 	return r
 }
 
@@ -128,8 +115,8 @@ fn var Random.randrange(low, high Int) Int => low + self.below(high - low)
 
 // A uniform float in `0.0..1.0` from 53 random bits.
 fn var Random.random() Float {
-	a := shift_right(self.next_u32(), 5)
-	b := shift_right(self.next_u32(), 6)
+	a := self.next_u32() >> 5
+	b := self.next_u32() >> 6
 	return (a.to_float() * 67108864.0 + b.to_float()) / 9007199254740992.0
 }
 

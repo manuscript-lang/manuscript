@@ -245,8 +245,7 @@ static bool length(LowerFn *fn, MirOp op, MirTy operand, bool empty, const MirVa
   return true;
 }
 
-/* One MIR instruction on Int operands: the standard wrapper has already checked a shift count, and a rotation takes
- * its count modulo 64. */
+/* One MIR instruction on Int operands: a rotation takes its count modulo 64. */
 static bool bit_op(LowerFn *fn, MirOp op, uint32_t operands, const MirValue *args, uint32_t argc, MirTy ret,
                    MirValue *out) {
   if (argc != operands || ret != MIR_INT || mir_b_ty(&fn->b, args[0]) != MIR_INT) {
@@ -261,10 +260,8 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     const char *name;
     MirOp op;
     uint32_t operands;
-  } bits[] = {{"and", MOP_And, 2},       {"or", MOP_Or, 2},         {"xor", MOP_Xor, 2},       {"shl", MOP_Shl, 2},
-              {"sshr", MOP_Sshr, 2},     {"ushr", MOP_Ushr, 2},     {"rotl", MOP_Rotl, 2},     {"rotr", MOP_Rotr, 2},
-              {"popcnt", MOP_Popcnt, 1}, {"clz", MOP_Clz, 1},       {"ctz", MOP_Ctz, 1},       {"iadd", MOP_IAdd, 2},
-              {"isub", MOP_ISub, 2},     {"imul", MOP_IMul, 2}};
+  } bits[] = {{"rotl", MOP_Rotl, 2},     {"rotr", MOP_Rotr, 2},     {"popcnt", MOP_Popcnt, 1}, {"clz", MOP_Clz, 1},
+              {"ctz", MOP_Ctz, 1},       {"iadd", MOP_IAdd, 2},     {"isub", MOP_ISub, 2},     {"imul", MOP_IMul, 2}};
   static const struct {
     const char *name;
     MirOp op;

@@ -9,7 +9,6 @@ import (
 	unsupported,
 	zeroed from "@std/image/codec.ms",
 	CompressionFormat, compress, decompress from "@std/io/archive.ms",
-	bit_and, shift_left, shift_right_unsigned from "@std/math/math.ms",
 )
 
 // ---- PNG ----
@@ -184,7 +183,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 			idat.append_bytes(data.view(body, body + length))
 		} else if kind == CHUNK_IEND {
 			have_end = true
-		} else if bit_and(data.get(at + 4).to_int(), 32) == 0 {
+		} else if (data.get(at + 4).to_int() & 32) == 0 {
 			return error(unsupported("critical PNG chunk"))
 		}
 
@@ -251,7 +250,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 
 	var pixels = zeroed(count * m)
 	step := if bits_per_pixel < 8 { 1 } else { bits_per_pixel / 8 }
-	top := shift_left(1, depth) - 1
+	top := (1 << depth) - 1
 	var pos = 0
 
 	for pass in png_passes(interlaced) {
@@ -304,13 +303,7 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 						v = cur[px]
 					} else {
 						bit := px * depth
-						v = bit_and(
-							shift_right_unsigned(
-								cur[bit / 8],
-								8 - depth - bit % 8,
-							),
-							top,
-						)
+						v = (cur[bit / 8] >>> (8 - depth - bit % 8)) & top
 					}
 
 					if color == 3 {
@@ -389,10 +382,10 @@ export fn decode_png(data Bytes, max_pixels Int?) Raster! {
 }
 
 fn put_be32(var out BytesBuilder, value Int) Void {
-	out.append(byte(bit_and(shift_right_unsigned(value, 24), 255)))
-	out.append(byte(bit_and(shift_right_unsigned(value, 16), 255)))
-	out.append(byte(bit_and(shift_right_unsigned(value, 8), 255)))
-	out.append(byte(bit_and(value, 255)))
+	out.append(byte((value >>> 24) & 255))
+	out.append(byte((value >>> 16) & 255))
+	out.append(byte((value >>> 8) & 255))
+	out.append(byte(value & 255))
 }
 
 fn png_chunk(var out BytesBuilder, kind String, body Bytes) Void {

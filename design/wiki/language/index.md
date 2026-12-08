@@ -4,6 +4,7 @@
 
 Syntax, types, imports, removals, and language decisions.
 
+- [Bitwise operators replace the math functions, and `|` is free because the pipe is gone](bitwise-operators-replace-the-math-functions-and-the-pipe-is-gone.md): `& | ^ ~ << >> >>>` on integers, shift counts, precedence below shifts.
 - [Imports rename with `as`](imports-rename-with-as.md): `import a as b from "path"` binds an export under another name; `name` is the export, `local` the binding.
 - [Keywords are names after a dot and as field labels](keywords-are-names-after-a-dot-and-as-field-labels.md): contextual keywords (`break`, `continue`, `type`, etc.) are valid after `.` and as labels/typed param names.
 - [`Void` is the nothing type and the `void` keyword](void-is-the-nothing-type-and-keyword.md): `Unit` was renamed; `void expr` drops a result.

@@ -39,7 +39,7 @@ fn tally(lines List[String]) Map[String, Int] {
 ## Write it this way
 
 - **Data:** a `type` for facts, an `enum` for states, `match` covering every case. Defaults and named arguments instead of builder code.
-- **Transformation:** a pipeline (`xs | .filter(f) | .map(g) | .sum()`) to derive values; a `for` loop to build a Map or change a `var`. A named function beats a one-use closure.
+- **Transformation:** a pipeline (`xs.filter(f).map(g).sum()`) to derive values; a `for` loop to build a Map or change a `var`. A named function beats a one-use closure.
 - **Ownership:** borrow when reading, `var` when changing, `move` when storing. `.clone()` is the last resort and costs time and memory. Order of preference: borrow in place, move at the last use, keep a view or an index, and only then clone.
 - **Short forms:** `print(x)`, not `stdout().write`. `0..n`, `[0].repeated(n)`, `.map`, `.filter`, `.any`, `.all`, `.sum()`, `xs.extend(ys)` instead of loops that build or accumulate. `x := if c { a } else { b }`, `m.get_or(k, d)`, `xs[i]`, `s.is_empty()`, `a.max(b)`, `for _round in` for an unused name, `"""` for multi-line text.
 - **Failure:** `T!` for what can fail, `return ok(v)` / `return error(Error("what"))`, `?` to propagate, and in a test `f()?` to read a Result. `T?` when absence is normal. Do not write `call().get()` as a statement (it faults on error): use `call()?` (`main` may return `Void!`), or `void call()` to ignore the outcome.
@@ -87,7 +87,7 @@ fn main() Void! {
 - Text: `"plain"` never interpolates (braces are literal), `f"total {n}"` interpolates, `r"\d+"` is raw, `"""` and `r"""` open multi-line text on the next line.
 - Effects: a function is pure unless a comment permits what it reaches. `main` and `test` may do anything; any other function that prints, reads a file, the clock or the network needs `// ms: allow_effect std.console.write` (`std.fs.read`, `std.fs.write`, `std.clock.read`, `std.net...`) above it, and so does each caller on the way. Lint reports a missing one as a warning that names the exact line.
 - Iteration over your own data: a record with a `&` field (a *look*) and `fn var next() &T?` works in `for` with no copies. There is no stdlib cursor type; write the record when you need one.
-- Not in the language: no `~ & | ^ << >>` operators (`bit_and`, `bit_or`, `bit_not`, `shift_left`, `shift_right` from `@std/math/math.ms`); no `let`, no `assert` (import `expect_equal`, `expect_true` from `@std/test/test.ms`, call with `?`), no `x is Case` (use `match`), no static or constructor methods (write a free function `new_store()`), no `fn var` on a free function (use `var` on the parameter), no `export` on methods (they travel with the type), no tuples (a `type`), no references to functions (a function is not a value to borrow or move). An unused binding is an error: write `_name`. Closeable values clean up at scope end; there is no GC.
+- Not in the language: no `let`, no `assert` (import `expect_equal`, `expect_true` from `@std/test/test.ms`, call with `?`), no `x is Case` (use `match`), no static or constructor methods (write a free function `new_store()`), no `fn var` on a free function (use `var` on the parameter), no `export` on methods (they travel with the type), no tuples (a `type`), no references to functions (a function is not a value to borrow or move). An unused binding is an error: write `_name`. Closeable values clean up at scope end; there is no GC.
 
 ## Compiler rules
 

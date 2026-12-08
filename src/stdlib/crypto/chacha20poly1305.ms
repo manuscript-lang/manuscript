@@ -1,13 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	constant_time_equal from "@std/crypto/crypto.ms",
-	bit_and,
-	bit_not,
-	bit_or,
-	bit_xor,
-	shift_left,
-	shift_right,
-	shift_right_unsigned from "@std/math/math.ms",
 )
 
 /*
@@ -28,7 +21,7 @@ export fn chacha20(key, nonce Bytes, counter Int, data Bytes) Bytes! {
 }
 
 fn limbs_load(data Bytes, at, shift Int) Int {
-	return shift_right_unsigned(le32(data, at), shift)
+	return le32(data, at) >>> shift
 }
 
 // Computes the Poly1305 one-time authenticator (RFC 8439) of `data` with a 32-byte
@@ -39,11 +32,11 @@ export fn poly1305(key, data Bytes) Bytes! {
 	if key.length() != 32 { return error(Error("crypto: invalid input", kind: "EINVAL")) }
 
 	mask := 67108863
-	r0 := bit_and(le32(key, 0), 67108863)
-	r1 := bit_and(limbs_load(key, 3, 2), 67108611)
-	r2 := bit_and(limbs_load(key, 6, 4), 67092735)
-	r3 := bit_and(limbs_load(key, 9, 6), 66076671)
-	r4 := bit_and(limbs_load(key, 12, 8), 1048575)
+	r0 := le32(key, 0) & 67108863
+	r1 := limbs_load(key, 3, 2) & 67108611
+	r2 := limbs_load(key, 6, 4) & 67092735
+	r3 := limbs_load(key, 9, 6) & 66076671
+	r4 := limbs_load(key, 12, 8) & 1048575
 	s1 := r1 * 5
 	s2 := r2 * 5
 	s3 := r3 * 5
@@ -76,119 +69,96 @@ export fn poly1305(key, data Bytes) Bytes! {
 		}
 
 		m := chunk.build()
-		h0 += bit_and(le32(m, 0), mask)
-		h1 += bit_and(limbs_load(m, 3, 2), mask)
-		h2 += bit_and(limbs_load(m, 6, 4), mask)
-		h3 += bit_and(limbs_load(m, 9, 6), mask)
-		h4 += bit_or(limbs_load(m, 12, 8), hibit)
+		h0 += le32(m, 0) & mask
+		h1 += limbs_load(m, 3, 2) & mask
+		h2 += limbs_load(m, 6, 4) & mask
+		h3 += limbs_load(m, 9, 6) & mask
+		h4 += limbs_load(m, 12, 8) | hibit
 
 		var d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1
 		var d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2
 		var d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3
 		var d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4
 		var d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0
-		var carry = shift_right_unsigned(d0, 26)
-		h0 = bit_and(d0, mask)
+		var carry = d0 >>> 26
+		h0 = d0 & mask
 		d1 += carry
-		carry = shift_right_unsigned(d1, 26)
-		h1 = bit_and(d1, mask)
+		carry = d1 >>> 26
+		h1 = d1 & mask
 		d2 += carry
-		carry = shift_right_unsigned(d2, 26)
-		h2 = bit_and(d2, mask)
+		carry = d2 >>> 26
+		h2 = d2 & mask
 		d3 += carry
-		carry = shift_right_unsigned(d3, 26)
-		h3 = bit_and(d3, mask)
+		carry = d3 >>> 26
+		h3 = d3 & mask
 		d4 += carry
-		carry = shift_right_unsigned(d4, 26)
-		h4 = bit_and(d4, mask)
+		carry = d4 >>> 26
+		h4 = d4 & mask
 		h0 += carry * 5
-		carry = shift_right_unsigned(h0, 26)
-		h0 = bit_and(h0, mask)
+		carry = h0 >>> 26
+		h0 = h0 & mask
 		h1 += carry
 		position += 16
 	}
 
-	var carry = shift_right_unsigned(h1, 26)
-	h1 = bit_and(h1, mask)
+	var carry = h1 >>> 26
+	h1 = h1 & mask
 	h2 += carry
-	carry = shift_right_unsigned(h2, 26)
-	h2 = bit_and(h2, mask)
+	carry = h2 >>> 26
+	h2 = h2 & mask
 	h3 += carry
-	carry = shift_right_unsigned(h3, 26)
-	h3 = bit_and(h3, mask)
+	carry = h3 >>> 26
+	h3 = h3 & mask
 	h4 += carry
-	carry = shift_right_unsigned(h4, 26)
-	h4 = bit_and(h4, mask)
+	carry = h4 >>> 26
+	h4 = h4 & mask
 	h0 += carry * 5
-	carry = shift_right_unsigned(h0, 26)
-	h0 = bit_and(h0, mask)
+	carry = h0 >>> 26
+	h0 = h0 & mask
 	h1 += carry
 
 	var g0 = h0 + 5
-	carry = shift_right_unsigned(g0, 26)
-	g0 = bit_and(g0, mask)
+	carry = g0 >>> 26
+	g0 = g0 & mask
 
 	var g1 = h1 + carry
-	carry = shift_right_unsigned(g1, 26)
-	g1 = bit_and(g1, mask)
+	carry = g1 >>> 26
+	g1 = g1 & mask
 
 	var g2 = h2 + carry
-	carry = shift_right_unsigned(g2, 26)
-	g2 = bit_and(g2, mask)
+	carry = g2 >>> 26
+	g2 = g2 & mask
 
 	var g3 = h3 + carry
-	carry = shift_right_unsigned(g3, 26)
-	g3 = bit_and(g3, mask)
+	carry = g3 >>> 26
+	g3 = g3 & mask
 
 	g4 := h4 + carry - 67108864
 
 	// g4 is negative exactly when h < 2^130 - 5, so keep h in that case. The choice is
 	// a mask, not a branch, so the time taken does not depend on the secret
 	// accumulator.
-	keep := shift_right(g4, 63)
-	take := bit_not(keep)
-	h0 = bit_or(bit_and(h0, keep), bit_and(g0, take))
-	h1 = bit_or(bit_and(h1, keep), bit_and(g1, take))
-	h2 = bit_or(bit_and(h2, keep), bit_and(g2, take))
-	h3 = bit_or(bit_and(h3, keep), bit_and(g3, take))
-	h4 = bit_or(bit_and(h4, keep), bit_and(bit_and(g4, mask), take))
+	keep := g4 >> 63
+	take := ~keep
+	h0 = (h0 & keep) | (g0 & take)
+	h1 = (h1 & keep) | (g1 & take)
+	h2 = (h2 & keep) | (g2 & take)
+	h3 = (h3 & keep) | (g3 & take)
+	h4 = (h4 & keep) | (g4 & mask & take)
 
 	word_mask := 4294967295
-	var f0 = bit_and(bit_or(h0, shift_left(h1, 26)), word_mask) + le32(key, 16)
-	var f1 = (
-		bit_and(
-			bit_or(shift_right_unsigned(h1, 6), shift_left(h2, 20)),
-			word_mask,
-		)
-		+ le32(key, 20)
-	)
-	var f2 = (
-		bit_and(
-			bit_or(shift_right_unsigned(h2, 12), shift_left(h3, 14)),
-			word_mask,
-		)
-		+ le32(key, 24)
-	)
-	var f3 = (
-		bit_and(
-			bit_or(shift_right_unsigned(h3, 18), shift_left(h4, 8)),
-			word_mask,
-		)
-		+ le32(key, 28)
-	)
-	f1 += shift_right_unsigned(f0, 32)
-	f2 += shift_right_unsigned(f1, 32)
-	f3 += shift_right_unsigned(f2, 32)
+	var f0 = ((h0 | (h1 << 26)) & word_mask) + le32(key, 16)
+	var f1 = ((((h1 >>> 6) | (h2 << 20)) & word_mask) + le32(key, 20))
+	var f2 = ((((h2 >>> 12) | (h3 << 14)) & word_mask) + le32(key, 24))
+	var f3 = ((((h3 >>> 18) | (h4 << 8)) & word_mask) + le32(key, 28))
+	f1 += f0 >>> 32
+	f2 += f1 >>> 32
+	f3 += f2 >>> 32
 
 	var out = BytesBuilder()
 	for word in [f0, f1, f2, f3] {
 		for offset in 0..4 {
-			out.append(
-				bit_and(
-					shift_right_unsigned(word, 8 * offset),
-					255,
-				).to_uint8() or 0
-			)
+			out.append(((word >>> (8 * offset)) & 255).to_uint8() or 0)
 		}
 	}
 	return ok(out.build())
@@ -204,12 +174,7 @@ fn pad16(var out BytesBuilder, length Int) Void {
 
 fn put_le64(var out BytesBuilder, value Int) Void {
 	for offset in 0..8 {
-		out.append(
-			bit_and(
-				shift_right_unsigned(value, 8 * offset),
-				255,
-			).to_uint8() or 0
-		)
+		out.append(((value >>> (8 * offset)) & 255).to_uint8() or 0)
 	}
 }
 
@@ -266,19 +231,13 @@ export fn chacha20poly1305_open(key, nonce, sealed, associated_data Bytes) Bytes
 }
 
 fn rotl32(value, count Int) Int {
-	return bit_and(
-		bit_or(
-			shift_left(value, count),
-			shift_right_unsigned(value, 32 - count),
-		),
-		4294967295,
-	)
+	return ((value << count) | (value >>> (32 - count))) & 4294967295
 }
 
 fn le32(data Bytes, at Int) Int {
 	var value = 0
 	for offset in 0..4 {
-		value = bit_or(value, shift_left(data.get(at + offset).to_int(), 8 * offset))
+		value = value | (data.get(at + offset).to_int() << (8 * offset))
 	}
 	return value
 }
@@ -288,14 +247,14 @@ fn quarter(var state List[Int], a, b, c, d Int) Void {
 	var vb = state[b]
 	var vc = state[c]
 	var vd = state[d]
-	va = bit_and(va + vb, 4294967295)
-	vd = rotl32(bit_xor(vd, va), 16)
-	vc = bit_and(vc + vd, 4294967295)
-	vb = rotl32(bit_xor(vb, vc), 12)
-	va = bit_and(va + vb, 4294967295)
-	vd = rotl32(bit_xor(vd, va), 8)
-	vc = bit_and(vc + vd, 4294967295)
-	vb = rotl32(bit_xor(vb, vc), 7)
+	va = (va + vb) & 4294967295
+	vd = rotl32(vd ^ va, 16)
+	vc = (vc + vd) & 4294967295
+	vb = rotl32(vb ^ vc, 12)
+	va = (va + vb) & 4294967295
+	vd = rotl32(vd ^ va, 8)
+	vc = (vc + vd) & 4294967295
+	vb = rotl32(vb ^ vc, 7)
 	state.set(a, va)
 	state.set(b, vb)
 	state.set(c, vc)
@@ -332,7 +291,7 @@ fn keystream(initial List[Int]) List[Int] {
 	}
 
 	for index in 0..16 {
-		state.set(index, bit_and(state[index] + initial[index], 4294967295))
+		state.set(index, (state[index] + initial[index]) & 4294967295)
 	}
 	return state
 }
@@ -344,12 +303,7 @@ fn block(key Bytes, counter Int, nonce Bytes) Bytes {
 	var out = BytesBuilder()
 	for word in words {
 		for offset in 0..4 {
-			out.append(
-				bit_and(
-					shift_right_unsigned(word, 8 * offset),
-					255,
-				).to_uint8() or 0
-			)
+			out.append(((word >>> (8 * offset)) & 255).to_uint8() or 0)
 		}
 	}
 	return out.build()
@@ -377,13 +331,8 @@ fn xor_stream(key Bytes, counter Int, nonce, data Bytes) Bytes {
 		for word in keystream(state) {
 			for offset in 0..4 {
 				if position < data.length() {
-					pad := bit_and(shift_right_unsigned(word, 8 * offset), 255)
-					out.append(
-						bit_xor(
-							data.get(position).to_int(),
-							pad,
-						).to_uint8() or 0
-					)
+					pad := (word >>> (8 * offset)) & 255
+					out.append((data.get(position).to_int() ^ pad).to_uint8() or 0)
 					position += 1
 				}
 			}

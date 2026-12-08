@@ -22,7 +22,7 @@
                                       X(Lt, "<") X(Gt, ">") X(Assign, "=") X(Amp, "&") X(Pipe, "|")          \
                                           X(Ellipsis, "...") X(DotDot, "..") X(Question, "?") X(Bang, "!")   \
                                               X(ColonAssign, ":=") X(Arrow, "->") X(FatArrow, "=>") X(EqEq, "==")              \
-                                                  X(NotEq, "!=") X(Le, "<=") X(Ge, ">=")
+                                                  X(NotEq, "!=") X(Le, "<=") X(Ge, ">=") X(Caret, "^") X(Tilde, "~") X(Shl, "<<") X(Shr, ">>") X(Ushr, ">>>")
 
 typedef enum MsTok {
 #define X(name, text) MS_T_##name,

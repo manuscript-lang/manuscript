@@ -2,7 +2,6 @@
 // conform: phase=test
 import (
 	panic from "@std/core.ms",
-	bit_and, bit_or, bit_xor from "@std/math/math.ms",
 	expect_equal from "@std/test/test.ms",
 )
 
@@ -10,7 +9,7 @@ fn rolling_sum(code List[UInt32]) Int {
 	var acc = 0
 	for round in 0..5 {
 		for word in code {
-			acc = bit_and(acc + word.to_int() * 31 + round, 0xFFFF_FFFF)
+			acc = (acc + word.to_int() * 31 + round) & 0xFFFF_FFFF
 		}
 	}
 	return acc
@@ -19,7 +18,7 @@ fn rolling_sum(code List[UInt32]) Int {
 fn rolling_product(values List[Int]) Int {
 	var acc = 0
 	for value in values {
-		acc = bit_and(acc * 31 + value, 0xFFFF_FFFF)
+		acc = (acc * 31 + value) & 0xFFFF_FFFF
 	}
 	return acc
 }
@@ -33,7 +32,7 @@ fn mixed_ops(count Int) Mixed {
 	var total = 0
 
 	for i in 0..count {
-		acc = bit_and(bit_or(bit_xor(acc - i * 40503, i * 128), 3), 0xFFFF)
+		acc = (((acc - i * 40503) ^ (i * 128)) | 3) & 0xFFFF
 		total += acc
 	}
 
@@ -43,11 +42,7 @@ fn mixed_ops(count Int) Mixed {
 test "a sum masked to 32 bits wraps like 32-bit arithmetic" {
 	var code = List[UInt32]()
 	for i in 0..64 {
-		code.append(
-			bit_and(i * 2654435761, 0xFFFF_FFFF).to_uint32() or panic(
-				"in range"
-			)
-		)
+		code.append(((i * 2654435761) & 0xFFFF_FFFF).to_uint32() or panic("in range"))
 	}
 	expect_equal(rolling_sum(code), 1117492512)?
 }

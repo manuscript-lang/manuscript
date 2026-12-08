@@ -5,18 +5,6 @@
 
 #include "base/safe.h"
 
-/* ms-op: msrt_bits_bit_and and */
-int64_t msrt_bits_bit_and(int64_t left, int64_t right);
-/* ms-op: msrt_bits_bit_or or */
-int64_t msrt_bits_bit_or(int64_t left, int64_t right);
-/* ms-op: msrt_bits_bit_xor xor */
-int64_t msrt_bits_bit_xor(int64_t left, int64_t right);
-/* ms-op: msrt_bits_shift_left shl */
-int64_t msrt_bits_shift_left(int64_t value, int64_t count);
-/* ms-op: msrt_bits_shift_right sshr */
-int64_t msrt_bits_shift_right(int64_t value, int64_t count);
-/* ms-op: msrt_bits_shift_right_unsigned ushr */
-int64_t msrt_bits_shift_right_unsigned(int64_t value, int64_t count);
 /* ms-op: msrt_bits_rotate_left rotl */
 int64_t msrt_bits_rotate_left(int64_t value, int64_t count);
 /* ms-op: msrt_bits_rotate_right rotr */

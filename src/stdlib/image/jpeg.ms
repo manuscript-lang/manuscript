@@ -12,11 +12,6 @@ import (
 	jpeg_dct_matrix,
 	jpeg_zeros,
 	jpeg_zigzag from "@std/image/jpeg_tables.ms",
-	bit_and,
-	bit_or,
-	shift_left,
-	shift_right,
-	shift_right_unsigned from "@std/math/math.ms",
 )
 
 // ---- JPEG ----
@@ -78,7 +73,7 @@ fn var JpegBits.bit(data Bytes) Int {
 	}
 
 	self.count -= 1
-	return bit_and(shift_right_unsigned(self.acc, self.count), 1)
+	return (self.acc >>> self.count) & 1
 }
 
 fn var JpegBits.receive(data Bytes, n Int) Int {
@@ -111,7 +106,7 @@ fn var JpegBits.symbol(data Bytes, table JpegHuffman) Int {
 
 fn jpeg_extend(value, size Int) Int {
 	if size == 0 { return 0 }
-	if value < shift_left(1, size - 1) { return value - shift_left(1, size) + 1 }
+	if value < (1 << (size - 1)) { return value - (1 << size) + 1 }
 
 	return value
 }
@@ -133,7 +128,7 @@ fn build_huffman(counts, values List[Int]) JpegHuffman! {
 		code += counts[length - 1]
 		zi += counts[length - 1]
 		if counts[length - 1] > 0 { maxcode[length] = code - 1 }
-		if code > shift_left(1, length) {
+		if code > (1 << length) {
 			return error(bad("oversubscribed Huffman table"))
 		}
 
@@ -217,10 +212,10 @@ fn jpeg_block(
 			}
 
 			comp.pred += jpeg_extend(bits.receive(data, t), t)
-			comp.coef[base] = comp.pred * shift_left(1, scan.al)
+			comp.coef[base] = comp.pred * (1 << scan.al)
 		} else {
 			if bits.bit(data) == 1 {
-				comp.coef[base] = bit_or(comp.coef[base], shift_left(1, scan.al))
+				comp.coef[base] = comp.coef[base] | (1 << scan.al)
 			}
 		}
 
@@ -252,13 +247,13 @@ fn jpeg_block(
 
 				comp.coef[base + jpeg_zigzag[zi]] = (
 					jpeg_extend(bits.receive(data, size), size)
-					* shift_left(1, scan.al)
+					* (1 << scan.al)
 				)
 				zi += 1
 			} else if r == 15 {
 				zi += 16
 			} else {
-				bits.eobrun = shift_left(1, r)
+				bits.eobrun = 1 << r
 				if r > 0 { bits.eobrun += bits.receive(data, r) }
 				bits.eobrun -= 1
 				break
@@ -269,7 +264,7 @@ fn jpeg_block(
 	}
 
 	// AC refinement.
-	p1 := shift_left(1, scan.al)
+	p1 := 1 << scan.al
 	m1 := 0 - p1
 	var zi = scan.ss
 
@@ -284,7 +279,7 @@ fn jpeg_block(
 			if rs % 16 != 0 {
 				value = if bits.bit(data) == 1 { p1 } else { m1 }
 			} else if r != 15 {
-				bits.eobrun = shift_left(1, r)
+				bits.eobrun = 1 << r
 				if r > 0 { bits.eobrun += bits.receive(data, r) }
 				break
 			}
@@ -293,7 +288,7 @@ fn jpeg_block(
 				at := base + jpeg_zigzag[zi]
 
 				if comp.coef[at] != 0 {
-					if bits.bit(data) == 1 and bit_and(comp.coef[at], p1) == 0 {
+					if bits.bit(data) == 1 and (comp.coef[at] & p1) == 0 {
 						comp.coef[at] += if comp.coef[at] >= 0 { p1 } else { m1 }
 					}
 				} else {
@@ -322,7 +317,7 @@ fn jpeg_block(
 		while zi <= scan.se {
 			at := base + jpeg_zigzag[zi]
 			if comp.coef[at] != 0 {
-				if bits.bit(data) == 1 and bit_and(comp.coef[at], p1) == 0 {
+				if bits.bit(data) == 1 and (comp.coef[at] & p1) == 0 {
 					comp.coef[at] += if comp.coef[at] >= 0 { p1 } else { m1 }
 				}
 			}
@@ -362,8 +357,8 @@ fn jpeg_plane(comp JpegComponent) List[UInt8] {
 						odd += jpeg_dct_matrix[x * 8 + 2 * k + 1] * c[2 * k + 1]
 					}
 
-					tmp[y * 8 + x] = shift_right(even + odd + 32, 6)
-					tmp[y * 8 + 7 - x] = shift_right(even - odd + 32, 6)
+					tmp[y * 8 + x] = (even + odd + 32) >> 6
+					tmp[y * 8 + 7 - x] = (even - odd + 32) >> 6
 				}
 			}
 
@@ -383,16 +378,10 @@ fn jpeg_plane(comp JpegComponent) List[UInt8] {
 					}
 
 					plane[(by * 8 + y) * stride + bx * 8 + x] = byte(
-						shift_right(
-							even + odd + 131072,
-							18,
-						) + 128
+						((even + odd + 131072) >> 18) + 128
 					)
 					plane[(by * 8 + 7 - y) * stride + bx * 8 + x] = byte(
-						shift_right(
-							even - odd + 131072,
-							18,
-						) + 128
+						((even - odd + 131072) >> 18) + 128
 					)
 				}
 			}
@@ -1062,13 +1051,13 @@ fn jpeg_sample(
 }
 
 fn ycc_red(y, cr Int) Int {
-	return y + shift_right(91881 * (cr - 128) + 32768, 16)
+	return y + ((91881 * (cr - 128) + 32768) >> 16)
 }
 
 fn ycc_green(y, cb, cr Int) Int {
-	return y - shift_right(22554 * (cb - 128) + 46802 * (cr - 128) + 32768, 16)
+	return y - ((22554 * (cb - 128) + 46802 * (cr - 128) + 32768) >> 16)
 }
 
 fn ycc_blue(y, cb Int) Int {
-	return y + shift_right(116130 * (cb - 128) + 32768, 16)
+	return y + ((116130 * (cb - 128) + 32768) >> 16)
 }

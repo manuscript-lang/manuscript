@@ -17,7 +17,7 @@ import (
 
 fn count_orders(path String) Int! {
     file := open(path)?
-    rows := collect(file.reader()? | lines)?
+    rows := collect(lines(file.reader()?))?
     if rows.is_empty() {
         return error(Error(f"{path} is empty", kind: "EBADMSG"))
     }
