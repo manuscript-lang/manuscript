@@ -41,37 +41,6 @@ typedef struct CpeDead {
   uint32_t n, cap;
 } CpeDead;
 
-/* What a scan of one block's instructions found for the source `v`: a drop ending the path at
- * `*drop_at`, an instruction reading what was borrowed from `v` (the path is not clean), or
- * nothing (the block passes `v` on untouched). */
-typedef enum CpeScan { CE_SCAN_PASSES, CE_SCAN_DROP, CE_SCAN_READ } CpeScan;
-
-typedef struct CpeHeld {
-  const bool *held;
-  bool used;
-} CpeHeld;
-
-/* The facts `cpe_move_across` reads about a function. */
-typedef struct CpeFlow {
-  bool *owned;
-  uint32_t *home;
-  CpeBorrows borrows;
-  bool *tainted;
-  MirPreds preds;
-} CpeFlow;
-
-/* What the copy-elimination of one function reads. */
-typedef struct CpeLocal {
-  const MirModule *m;
-  const MirFunc *f;
-  CpeUses at;
-  CpePos *defs;
-  uint32_t *uses;     /* operand and terminator uses per value */
-  uint32_t *unstable; /* per block, prefix counts of memory-writing instructions; see `cpe_unstable` */
-  uint32_t *unstable_base;
-  MirMode *modes;     /* scratch for one instruction's argument modes */
-} CpeLocal;
-
 /* A field taken out of the dying type: the load, its copy, and the field. */
 typedef struct CpeTaken {
   uint32_t get, copy, field;
@@ -91,15 +60,8 @@ void cpe_remove_insts(MsArena *arena, MirFunc *f, CpeDead *dead);
 void cpe_apply_rename(MirFunc *f, MirValue *rename, bool terms);
 MirValue *cpe_new_values(MsArena *arena, const MirFunc *f, MirValue fill);
 bool *cpe_new_flags(MsArena *arena, const MirFunc *f);
-CpeFlow cpe_flow(MsArena *arena, const MirModule *m, const MirFunc *f);
-bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint32_t bc, uint32_t i, MirValue v, const bool *held,
-               bool *seen, CpePos *work, uint32_t *visited, uint32_t *nvisited, CpeDead *drops);
-bool cpe_entered_elsewhere(const CpeFlow *fl, uint32_t bc, const bool *seen, const uint32_t *visited, uint32_t nvisited);
-bool cpe_unbox_across(MsArena *arena, MirModule *m, MirFunc *f);
 bool cpe_move_dead_sources(MsArena *arena, const MirModule *m, MirFunc *f);
 bool cpe_move_across(MsArena *arena, const MirModule *m, MirFunc *f);
-bool cpe_borrow_local_copies(MsArena *arena, const MirModule *m, MirFunc *f);
-bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f);
 bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f);
 bool cpe_take_type_fields(MsArena *arena, MirModule *m, MirFunc *f);
 

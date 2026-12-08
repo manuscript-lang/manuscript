@@ -22,25 +22,23 @@
  * pass's output. `range` found nothing on a second run in any of 480 programs (the benchmark suite, the
  * yaml library, fixtures): the second and third `range` runs were a quarter of the per-function time. The rest go
  * again after `simplify` changed the function. */
-typedef enum FuncPass { FP_OPTPARAM, FP_SIMPLIFY, FP_COPYELIM, FP_RANGE, FP_COUNT } FuncPass;
+typedef enum FuncPass { FP_SIMPLIFY, FP_COPYELIM, FP_RANGE, FP_COUNT } FuncPass;
 
 #define FP_BIT(p) (1u << (p))
 #define FP_ALL (FP_BIT(FP_COUNT) - 1u)
 
 static const uint32_t func_pass_enabled_by[FP_COUNT] = {
-    [FP_OPTPARAM] = FP_BIT(FP_SIMPLIFY),
     [FP_SIMPLIFY] = FP_ALL & ~FP_BIT(FP_SIMPLIFY),
     [FP_COPYELIM] = FP_BIT(FP_SIMPLIFY),
     [FP_RANGE] = 0,
 };
 
 static bool run_func_pass(MirModule *m, MirFunc *f, FuncPass pass) {
-  static const char *const names[FP_COUNT] = {"optparam", "simplify", "copyelim", "range"};
+  static const char *const names[FP_COUNT] = {"simplify", "copyelim", "range"};
   if (opt_pass_off(names[pass])) {
     return false;
   }
   switch (pass) {
-  case FP_OPTPARAM: return opt_optparam_func(m, f);
   case FP_SIMPLIFY: return opt_simplify_func(m, f);
   case FP_COPYELIM: return opt_copyelim_func(m, f);
   case FP_RANGE: return opt_range_func(m, f);

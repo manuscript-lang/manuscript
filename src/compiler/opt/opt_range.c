@@ -196,8 +196,6 @@ static void rg_init_accesses(RgFa *fa) {
 void rg_fa_init(RgFa *fa, const MirModule *m, const MirFunc *f) {
   *fa = (RgFa){.m = m, .f = f, .nv = (uint32_t)f->values.len, .nb = (uint32_t)f->blocks.len};
   fa->lengths = rg_length_origins(&fa->arena, m, f);
-  rg_alias_loop_lists(&fa->tmp, m, f, fa->lengths);
-  rg_tmp_reset(fa);
   rg_init_defs(fa);
   MirPreds preds = mir_preds(&fa->arena, f);
   fa->nrpo = mir_rpo(&fa->arena, f, &fa->rpo);

@@ -65,6 +65,20 @@ bool cpe_move_dead_sources(MsArena *arena, const MirModule *m, MirFunc *f) {
 
 /* ---- a copy that is the last use of its source on every path ---- */
 
+typedef enum CpeScan { CE_SCAN_PASSES, CE_SCAN_DROP, CE_SCAN_READ } CpeScan;
+
+typedef struct CpeHeld {
+  const bool *held;
+  bool used;
+} CpeHeld;
+
+typedef struct CpeFlow {
+  bool *owned;
+  uint32_t *home;
+  CpeBorrows borrows;
+  bool *tainted;
+  MirPreds preds;
+} CpeFlow;
 
 static CpeScan cpe_scan(const MirBlockData *blk, uint32_t from, MirValue v, const bool *held,
            uint32_t *drop_at) {
@@ -83,16 +97,14 @@ static CpeScan cpe_scan(const MirBlockData *blk, uint32_t from, MirValue v, cons
   return CE_SCAN_PASSES;
 }
 
-
 static void cpe_term_reads(void *ctx, MirValue v) {
   CpeHeld *h = ctx;
   h->used |= h->held[v];
 }
 
-
 /* The owned values of `f`, where each is defined, and what borrows from each (an owned result
  * that is a view borrows from its operands too). */
-CpeFlow cpe_flow(MsArena *arena, const MirModule *m, const MirFunc *f) {
+static CpeFlow cpe_flow(MsArena *arena, const MirModule *m, const MirFunc *f) {
   CpeFlow fl = {cpe_new_flags(arena, f), MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->values.len + 1), {0},
         NULL, {0}};
   for (uint32_t v = 0; v <= f->values.len; v++) {
@@ -123,7 +135,7 @@ CpeFlow cpe_flow(MsArena *arena, const MirModule *m, const MirFunc *f) {
 /* The paths from the copy `(bc, i)` of `v`: each ends in a drop of `v` and reads nothing borrowed
  * from it. Collects the drops; `*seen` marks the blocks reached and `visited[0..*nvisited)` lists them.
  * False when a path is not clean. */
-bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint32_t bc, uint32_t i,
+static bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint32_t bc, uint32_t i,
           MirValue v, const bool *held, bool *seen, CpePos *work, uint32_t *visited, uint32_t *nvisited,
           CpeDead *drops) {
   uint32_t top = 0;
@@ -162,7 +174,7 @@ bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint32_t bc,
 }
 
 /* Whether a block reached by the paths is also entered from outside them. */
-bool cpe_entered_elsewhere(const CpeFlow *fl, uint32_t bc, const bool *seen, const uint32_t *visited,
+static bool cpe_entered_elsewhere(const CpeFlow *fl, uint32_t bc, const bool *seen, const uint32_t *visited,
                 uint32_t nvisited) {
   for (uint32_t vi = 0; vi < nvisited; vi++) {
     const uint32_t x = visited[vi];
