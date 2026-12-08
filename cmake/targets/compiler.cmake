@@ -62,8 +62,7 @@ ms_library(ms_llvm_shim compiler/llvm
 
 ms_library(ms_emit compiler/emit
   SOURCES
-    emit.c emit_func.c emit_ops.c emit_mem.c emit_values.c emit_containers.c
-    emit_call.c emit_c_call.c emit_passes.c emit_wide.c emit_copies.c emit_debug.c
+    emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_passes.c emit_wide.c emit_debug.c
   LINK ms_mir ms_llvm ms_base)
 
 ms_library(ms_emit_cl compiler/emit_cl
