@@ -228,7 +228,7 @@ struct Target;
 void body_extend_variadic(Body *body, const MsExpr *call, struct Target *target);
 /* A `Ptr[T]`/`ConstPtr[T]` get, set or step (`at`) needs a C value or C struct (externs.c). */
 void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver);
-/* The root call inside an `extern fn` argument (peeling chained `.at`/`.as_const`), and call checks for
+/* The root call inside an `extern fn` argument (peeling a chained `.as_const`), and call checks for
  * @std/c.ms operations (`pointer_to`, `const_pointer_to`, `bytes_ptr`, `list_ptr`). */
 bool body_void_pointer_assignable(const Body *body, MsTy actual, MsTy expected); /* C's `void*` rule */
 bool body_is_c_call(const Body *body, MsRef ref, bool c_fn); /* the callee reads its arguments as C does */
