@@ -148,7 +148,8 @@ uint8_t msstd_json_w_value(void *writer, const MsShapeTable *table, const void *
 }
 uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8_t has_max_bytes,
                              int64_t max_bytes, uint8_t has_indent, int64_t indent, uint8_t strict,
-                             uint8_t html_safe, MsString *out) {
+                             uint8_t html_safe, MsString *out, MsString *err) {
+  if (err != NULL) *err = ms_string_empty();
   const JsonWriteCb cb = (JsonWriteCb)atomic_load_explicit(&g_json_write_cb, memory_order_acquire);
   if (cb == NULL) return MS_STATUS_FAILED;
   uint8_t lost = 0, written_ok = 0;
