@@ -193,16 +193,18 @@ static void sf_affix(MirBuilder *b, uint32_t slow_ext, bool end, bool equal) {
   const MirBlock wide = mir_b_new_block(b), mid = mir_b_new_block(b), tiny = mir_b_new_block(b);
   const MirBlock no = mir_b_new_block(b), check = mir_b_new_block(b);
   const MirBlock four_check = mir_b_new_block(b), four = mir_b_new_block(b);
-  const MirValue text_slot = ob_mem_slot(b, text, MIR_STR), part_slot = ob_mem_slot(b, part, MIR_STR);
   if (equal) {
+    /* Separate non-escaping slots let LLVM SROA scalarize the inline fast path. */
+    const MirValue text_words = ob_mem_slot(b, text, MIR_STR), part_words = ob_mem_slot(b, part, MIR_STR);
     const MirBlock both = mir_b_new_block(b), other = mir_b_new_block(b);
-    const MirValue tw1 = ob_load(b, text_slot, OPT_STR_WORD, MIR_INT);
-    const MirValue pw1 = ob_load(b, part_slot, OPT_STR_WORD, MIR_INT);
+    const MirValue tw1 = ob_load(b, text_words, OPT_STR_WORD, MIR_INT);
+    const MirValue pw1 = ob_load(b, part_words, OPT_STR_WORD, MIR_INT);
     mir_b_cond_enter(b, ob_and(b, ob_str_is_inline(b, tw1), ob_str_is_inline(b, pw1)), both, other);
-    const MirValue same_low = mir_b_icmp(b, MCC_EQ, ob_load(b, text_slot, 0, MIR_INT), ob_load(b, part_slot, 0, MIR_INT));
+    const MirValue same_low = mir_b_icmp(b, MCC_EQ, ob_load(b, text_words, 0, MIR_INT), ob_load(b, part_words, 0, MIR_INT));
     mir_b_ret(b, ob_and(b, same_low, mir_b_icmp(b, MCC_EQ, tw1, pw1)));
     mir_b_switch_to(b, other);
   }
+  const MirValue text_slot = ob_mem_slot(b, text, MIR_STR), part_slot = ob_mem_slot(b, part, MIR_STR);
   const ObStrBytes t = ob_str_bytes(b, text_slot), p = ob_str_bytes(b, part_slot);
   mir_b_cond_seal(b, mir_b_icmp(b, equal ? MCC_NE : MCC_GT, p.len, t.len), no, check);
   mir_b_switch_to(b, check);
