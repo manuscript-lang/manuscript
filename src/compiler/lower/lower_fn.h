@@ -191,7 +191,7 @@ typedef struct LowerFn {
   const LowerLambda *lambda; /* the lambda whose body this is, or NULL */
   MirVar *cap_vars;           /* a lambda body: the variable holding each capture */
   uint32_t local_count; /* the current block ended in a return: the statements after it are unreachable */
-  bool var_scan_done;   /* lower_var_scan.c: body assignments indexed once on first query */
+  bool var_scan_done;   /* lower_scope.c: body assignments indexed once on first query */
   uint32_t var_scan_len;
   bool *var_stores_owned; /* by local id: assigned a value other than a borrowing call's result */
   MsPos *var_last_store;  /* by local id: latest source position of a non-member assignment */
@@ -222,9 +222,15 @@ void fn_env_install(LowerFn *fn, const LowerOuterEnv *env);
 
 /* ---- scopes (lower_scope.c) ---- */
 
-/* A function in the first module's facts for the reserved MIR function `reserved`, with its outermost scope open: the
- * start of a generated function (glue, hooks) that has no source of its own. */
-LowerFn fn_begin_reserved(Lower *cx, const MirFunc *reserved);
+/* A function in module `module_index`'s facts for reserved MIR function `reserved`, with its outermost scope open. */
+LowerFn lower_fn_begin(Lower *cx, uint32_t module_index, const MirFunc *reserved, MirFuncKind kind, uint32_t nvars,
+                       bool init_closing);
+bool lower_fn_finish(LowerFn *fn, uint32_t slot, bool ok, MirFuncKind kind, MirLinkage linkage, const char *err);
+void fn_bind_var_param(LowerFn *fn, MirVar *var_out, MirValue addr, MirTy ty);
+/* Convenience wrapper for generated functions without source variables in module 0 (`glue`, `hooks`). */
+static inline LowerFn fn_begin_reserved(Lower *cx, const MirFunc *reserved) {
+  return lower_fn_begin(cx, 0, reserved, MFK_NORMAL, 16, false);
+}
 /* Opens a scope inside the current one and returns its id. */
 uint32_t fn_scope_begin(LowerFn *fn);
 /* Closes the innermost scope: its owners are dropped or closed where it ends. */
@@ -261,10 +267,8 @@ typedef struct LowerPartMoves {
 uint32_t fn_close_left_fields(LowerFn *fn, MirValue value, MsTy record, uint32_t taken, const MirVar *owner, uint32_t maybe,
                               MirValue flag, const LowerPartMoves *parts);
 void fn_scope_var_released(LowerFn *fn, MirVar var, bool released);
-/* The descriptor a native's signature names (`kind` is NS_ELEM_DESC, NS_KEY_DESC or NS_VAL_DESC) of the first collection among `args`. */
 bool fn_is_list(LowerFn *fn, const MsExpr *expr);
 MirValue fn_native_scalar(LowerFn *fn, MirValue operand);
-bool fn_descriptor_argument(LowerFn *fn, uint8_t kind, const MirValue *args, uint32_t nargs, MirValue *out);
 /* The field `expr` (field number `index`) of an owned variable (`name.field`) or of one of its fields (`name.field.part`)
  * leaves it: records the move; false when the record is not an owned variable. */
 bool fn_move_field(LowerFn *fn, const MsExpr *expr, uint32_t index);
@@ -374,7 +378,10 @@ static inline const MsExpr *fn_call_callee(const MsExpr *call) {
              ? callee->u.apply.left
              : callee;
 }
-bool fn_shape_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out);
+static inline bool fn_shape_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret,
+                                        MirValue *out) {
+  (void)fn; (void)name; (void)args; (void)nargs; (void)ret; (void)out; return false;
+}
 bool fn_value_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirTy first_type_arg,
                           MirValue *out);
 enum { LOWER_MAX_ARGS = 64 }; /* the most arguments a call lowers: a record constructor takes one per field */
@@ -400,9 +407,6 @@ bool fn_slot_hands_over(const LowerFn *fn, const MsExpr *name);
 /* A value an assignment replaced: the innermost scope closes it where it ends. */
 bool fn_close_replaced(LowerFn *fn, MsTy checked, MirValue old);
 
-/* The scope no longer drops `value`: its new owner does. */
-void fn_disown(LowerFn *fn, MirValue value);
-
 /* Binds the names of `pattern` to the parts of `value` (lower_destructure.c). */
 bool fn_bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bool owned, const MirVar *owner,
                    bool reassignable, bool part_owned, MsTy checked_record);
@@ -421,7 +425,6 @@ bool fn_closing_move(LowerFn *fn, const MsExpr *name, MirValue view, MirValue *t
 
 /* ---- places (lower_stmt.c) ---- */
 
-/* Whether `place` is an owning `var` local or a member path rooted in one. */
 /* Whether `place` is an owning variable (or a path in one): a value a `var` call can change in place. */
 bool fn_place_changeable(LowerFn *fn, const MsExpr *place);
 /* As `fn_place_changeable`, or a member path through the `?` of such a place (`n?.next`): the receiver of `n?.next?.change()`. */
@@ -429,7 +432,7 @@ bool fn_try_place_changeable(LowerFn *fn, const MsExpr *place);
 /* The owned value of an owning `var` local or a member or element path, for a change that `fn_put_place` stores back. */
 bool fn_late_field(LowerFn *fn, const MsExpr *expr, MsRef *out);
 bool fn_take_place(LowerFn *fn, const MsExpr *place, MirValue *out);
-/* After a call: test the unwinding byte and leave through the scope exit when it is set (lower_unwind.c). */
+/* After a call: test the unwinding byte and leave through the scope exit when it is set (lower_scope.c). */
 /* The instruction that made `value` when nothing but unwind-site tests came after it, else NULL. */
 const MirInst *fn_just_made(const LowerFn *fn, MirValue value);
 bool fn_made_by_call(const LowerFn *fn, MirValue value);
@@ -480,10 +483,9 @@ MirRole fn_native_role(const MirModule *module, MsSpan name, MirTy first);
 struct MsNativeSig;
 MirTwin fn_native_twin(const struct MsNativeSig *sig);
 bool fn_native_takes_dying(const struct MsNativeSig *sig);
-/* `Map.update`'s runtime call as an in-line probe plus a call of the change thunk (lower_native_update.c). False when it does not apply. */
+/* `Map.update`'s runtime call as an in-line probe plus a call of the change thunk (lower_native_list.c). False when it does not apply. */
 bool fn_update_in_line(LowerFn *fn, MsName name, const MirValue *wanted, uint32_t count);
 uint32_t fn_runtime_extern(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
-/* A map literal: an empty map the entries are added to through `msrt_map_add`. */
 /* A standard operation of the type `owner` as its runtime native; false when the runtime has none by that name. */
 bool fn_native_on(LowerFn *fn, const MsExpr *place, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args,
                   MirTy ret, MirValue *out);
@@ -499,7 +501,6 @@ bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy
 bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
                const MirValue *args, MirTy ret, MirValue *out);
 bool lists_in_place(LowerFn *fn, const MsExpr *expr);
-/* The `sort.cmp` thunk the runtime sort calls for comparator type `closure` over `elem`s; MIR_NONE on failure. */
 /* An operand in a slot of its own, for a native that reads or takes it by address; `lookup` only borrows it. */
 MirValue fn_operand_slot(LowerFn *fn, const MsExpr *expr, bool lookup);
 uint32_t fn_sort_thunk(LowerFn *fn, MirTy elem, MirTy closure);
@@ -508,13 +509,12 @@ uint32_t fn_update_thunk(LowerFn *fn, MirTy value, MirTy closure);
 bool fn_list_append(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirValue *out);
 bool fn_list_pop(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirTy ret, MirValue *out);
 bool fn_list_swap(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirValue *out);
-struct MsNativeSig;
 void fn_native_precheck(LowerFn *fn, const struct MsNativeSig *sig, MsTy owner, uint32_t argc, const MirValue *args);
 bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirTy ret, MirValue *out);
-bool fn_list_set_closing(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, uint32_t argc,
-                         const MirValue *args, MirValue *out);
+bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local,
+                              bool include_element_field, MirValue *addr);
 bool fn_native_closing_take(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
-                                const MirValue *args, MirValue *out);
+                              const MirValue *args, MirValue *out);
 /* `left op right` over two values of one standard type (lower_expr.c). */
 MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right);
 bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirCc cc, MirValue *answer);
@@ -523,11 +523,12 @@ MirValue fn_map_literal(LowerFn *fn, const MsExpr *expr);
 MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key, MirTy ty, LowerWant want);
 bool fn_set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, MirValue value);
 MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key, MirTy *entry_ty);
+void fn_drop_and_store(LowerFn *fn, MirValue address, MirTy ty, MirValue value);
 void fn_fault_missing_key(LowerFn *fn, MirValue key, MirTy key_ty);
-/* `cur = n.next` over a payload view of `cur` (lower_assign_take.c): the new value, or MIR_NONE when not that shape. */
+/* `cur = n.next` over a payload view of `cur` (lower_field.c): the new value, or MIR_NONE when not that shape. */
 MirValue fn_take_field_of_old(LowerFn *fn, const MsStmt *stmt, MirVar var);
 bool fn_take_field_into_slot(LowerFn *fn, const MsStmt *stmt, const MsRef *ref, MsName name, bool *done);
-/* `x or d` over a nullable `x` (lower_or.c). */
+/* `x or d` over a nullable `x` (lower_result.c). */
 MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want);
 /* Whether a call's result is a part of one of its arguments (`xs.first()`), which the caller's owner keeps. */
 bool fn_call_views_argument(const LowerFn *fn, const MsExpr *call);
@@ -681,7 +682,7 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want);
 MirValue fn_list(LowerFn *fn, const MsExpr *expr);
 /* A borrowed view of the static data of a list literal of integer literals, or MIR_NONE when it is not one. */
 MirValue fn_constant_list_view(LowerFn *fn, const MsExpr *expr);
-/* `if x := value { ... }` (lower_iflet.c): whether the value holds a payload, and binding the payload. */
+/* `if x := value { ... }` (lower_result.c): whether the value holds a payload, and binding the payload. */
 MirValue fn_iflet_test(LowerFn *fn, MirValue value);
 bool fn_iflet_bind(LowerFn *fn, const MsPattern *pattern, MirValue value, bool owns);
 bool fn_iflet_owns(LowerFn *fn, const MsStmt *stmt);
@@ -758,5 +759,14 @@ static inline MirValue fn_rt_cstr3(LowerFn *fn, const char *text, MirValue a, Mi
 }
 static inline void fn_switch_to(LowerFn *fn, MirBlock blk) { mir_b_switch_to(&fn->b, blk); fn->terminated = false; }
 static inline void fn_enter(LowerFn *fn, MirBlock blk) { mir_b_enter(&fn->b, blk); fn->terminated = false; }
+static inline MsTy fn_subst(const LowerFn *fn, MsTy ty) {
+  return ms_ty_subst(&fn->cx->program->types, ty, fn->subst.vars, fn->subst.args, fn->subst.count);
+}
+static inline void fn_disown(LowerFn *fn, MirValue value) { mir_b_disown(&fn->b, value); }
+static inline void fn_own_if_drop(LowerFn *fn, MirValue value) {
+  if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, value))) {
+    fn_own(fn, fn_scope(fn), value);
+  }
+}
 
 #endif

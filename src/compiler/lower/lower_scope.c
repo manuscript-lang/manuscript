@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <string.h>
 #include "compiler/mir/mir_analysis.h"
+#include "compiler/mir/mir_pass.h"
+#include "compiler/own/result_borrows.h"
+#include "compiler/syntax/walk.h"
 
 /* Doubles `*items` (arena memory, so the old block is simply left) until it holds one more element than `used`. */
 void *fn_grow(LowerFn *fn, void *items, uint32_t *cap, uint32_t used, size_t size) {
@@ -412,16 +415,332 @@ bool fn_fresh_owner(LowerFn *fn, MirValue value) {
   return false;
 }
 
-LowerFn fn_begin_reserved(Lower *cx, const MirFunc *reserved) {
+uint32_t lower_ptr_reserve(Lower *cx, const char *what, uint32_t nparams, MirTy ret) {
+  MirParam *params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)nparams + 1);
+  for (uint32_t at = 0; at < nparams; at++) {
+    params[at] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
+  }
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_printf(&text, "%s.%zu", what, (size_t)cx->module->funcs.len);
+  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
+  ms_strbuild_free(&text);
+  MirFunc func;
+  mir_func_init(cx->module, &func, name, params, nparams, ret);
+  func.linkage = ML_INTERNAL;
+  return mir_add_func(cx->module, &func);
+}
+
+bool lower_install_built(Lower *cx, uint32_t slot, MirBuilder *b, bool ok, MirFuncKind kind, MirLinkage linkage) {
+  MirFunc built = {0};
+  if (!mir_b_into_func(b, &built) || !ok) {
+    mir_func_release(&built);
+    return false;
+  }
+  MirFunc *target = &cx->module->funcs.ptr[slot];
+  built.linkage = (uint8_t)linkage;
+  built.kind = (uint8_t)kind;
+  built.ret_borrowed = target->ret_borrowed;
+  built.keeps_scoped = built.keeps_scoped || target->keeps_scoped;
+  built.ret_view = built.ret_view || target->ret_view;
+  if (built.display == MS_NAME_EMPTY) {
+    built.display = target->display;
+  }
+  if (!built.closer) {
+    built.closer = target->closer;
+  }
+  if (built.captures == NULL && target->captures != NULL) {
+    built.captures = target->captures;
+    built.ncaptures = target->ncaptures;
+  }
+  built.scoped = built.scoped || target->scoped;
+  if (built.capture_closers == NULL && target->capture_closers != NULL) {
+    built.capture_closers = target->capture_closers;
+    built.ncapture_closers = target->ncapture_closers;
+  }
+  mir_func_release(target);
+  *target = built;
+  return true;
+}
+
+LowerSubst lower_subst_copy(MsArena *arena, LowerSubst subst) {
+  if (subst.count == 0) {
+    return subst;
+  }
+  MsTy *vars = MS_ARENA_NEW_ARRAY(arena, MsTy, subst.count * 2 + 1);
+  for (size_t index = 0; index < subst.count; index++) {
+    vars[index] = subst.vars[index];
+    vars[subst.count + index] = subst.args[index];
+  }
+  return (LowerSubst){vars, vars + subst.count, subst.count};
+}
+
+uint32_t lower_rt_extern(Lower *cx, const char *name, const MirParam *params, uint32_t count, MirTy ret, bool leaf) {
+  MirParam small[8];
+  MirParam *copy = count == 0 ? NULL : count <= 8 ? small : MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, count);
+  for (uint32_t index = 0; index < count; index++) {
+    copy[index] = params[index];
+  }
+  const MirExtern def = {
+      .name = mir_name(cx->module, ms_span_of_text(name)), .params = copy, .nparams = count, .ret = ret, .leaf = leaf};
+  return mir_extern_intern(cx->module, &def);
+}
+
+uint32_t lower_drop_thunk(Lower *cx, const char *prefix, MirTy ty) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_printf(&text, "%s.%u", prefix, (unsigned)ty);
+  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
+  ms_strbuild_free(&text);
+  const uint32_t found = mir_func_by_name(cx->module, name);
+  if (found != MIR_NONE) {
+    return found;
+  }
+  const MirParam param = {MIR_PTR, (uint8_t)MM_BORROW};
+  MirBuilder b;
+  mir_b_init(&b, cx->module, name, &param, 1, MIR_VOID);
+  b.func.linkage = ML_INTERNAL;
+  MirValue slot = MIR_NONE;
+  mir_b_params(&b, &slot, 1);
+  const MirValue value = mir_b_take(&b, slot, ty);
+  mir_b_drop(&b, value);
+  mir_b_ret(&b, mir_b_unit(&b));
+  uint32_t id = MIR_NONE;
+  return mir_b_finish(&b, &id) ? id : MIR_NONE;
+}
+
+LowerFn lower_fn_begin(Lower *cx, uint32_t module_index, const MirFunc *reserved, MirFuncKind kind, uint32_t nvars,
+                       bool init_closing) {
   LowerFn fn = {.cx = cx,
-                .facts = &cx->program->modules.ptr[0].facts,
-                .module_index = 0,
-                .file = lower_file(cx, 0),
-                .ret = reserved->ret};
+                .facts = &cx->program->modules.ptr[module_index].facts,
+                .module_index = module_index,
+                .file = lower_file(cx, module_index),
+                .ret = reserved->ret,
+                .nvars = nvars};
   mir_b_init(&fn.b, cx->module, reserved->name, reserved->params, reserved->nparams, reserved->ret);
+  fn.b.func.kind = (uint8_t)kind;
+  fn.b.func.ret_borrowed = reserved->ret_borrowed;
+  fn.b.func.captures = reserved->captures;
+  fn.b.func.ncaptures = reserved->ncaptures;
   fn.b.func.loc = (MirLoc){fn.file, 0, 0, 0};
   (void)fn_scope_begin(&fn);
-  fn.nvars = 16;
-  fn.vars = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirVar, (size_t)fn.nvars + 1);
+  if (nvars != 0 || init_closing) {
+    fn.vars = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirVar, (size_t)nvars + 1);
+  }
+  if (init_closing) {
+    fn.local_owns = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, (size_t)nvars + 1);
+    fn_init_closing(&fn);
+  }
   return fn;
+}
+
+bool lower_fn_finish(LowerFn *fn, uint32_t slot, bool ok, MirFuncKind kind, MirLinkage linkage, const char *err) {
+  if (!lower_install_built(fn->cx, slot, &fn->b, ok && !fn->failed, kind, linkage)) {
+    return !fn->failed && err != NULL ? lower_fail(fn->cx, "%s", err) : false;
+  }
+  return true;
+}
+
+void fn_bind_var_param(LowerFn *fn, MirVar *var_out, MirValue addr, MirTy ty) {
+  const bool owns = mir_needs_drop(fn->cx->module, ty);
+  const MirValue held = mir_b_load_or_take(&fn->b, addr, ty, owns);
+  *var_out = mir_b_declare_var(&fn->b, ty, owns ? MM_MOVE : MM_BORROW);
+  mir_b_def_var(&fn->b, *var_out, held);
+  fn->var_params = fn_grow(fn, fn->var_params, &fn->var_params_cap, fn->nvar_params, sizeof(LowerVarParam));
+  fn->var_params[fn->nvar_params++] = (LowerVarParam){*var_out, addr, ty};
+}
+
+/* ---- unwind / fault sites (`msrt_unwinding`, `fn_unwind_exit`) ---- */
+
+const MirInst *fn_just_made(const LowerFn *fn, MirValue value) {
+  if (value == MIR_NONE) {
+    return NULL;
+  }
+  const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
+  if (insts->len > 0 && insts->ptr[insts->len - 1].res == value) {
+    return &insts->ptr[insts->len - 1];
+  }
+  if (fn->site_value == value && fn->site_block < fn->b.func.blocks.len) {
+    const MirInstList *made = &fn->b.func.blocks.ptr[fn->site_block].insts;
+    return fn->site_index < made->len && made->ptr[fn->site_index].res == value ? &made->ptr[fn->site_index] : NULL;
+  }
+  return NULL;
+}
+
+bool fn_made_by_call(const LowerFn *fn, MirValue value) {
+  if (value == MIR_NONE) {
+    return false;
+  }
+  const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
+  size_t at = insts->len;
+  while (at > 0 && insts->ptr[at - 1].res == MIR_NONE) {
+    at--;
+  }
+  if (at == 0 || insts->ptr[at - 1].res != value) {
+    return false;
+  }
+  const MirInst *call = &insts->ptr[at - 1];
+  if (call->op == MOP_CallRt && call->imm.tag == MI_EXT && fn->cx->module->externs.ptr[call->imm.a].leaf) {
+    return false;
+  }
+  const MirOp op = (MirOp)call->op;
+  return op == MOP_Call || op == MOP_CallInd || op == MOP_CallRt || op == MOP_CallMethod;
+}
+
+static void leave_with_undef(LowerFn *fn) {
+  MirValue undef = MIR_NONE;
+  if (fn->b.func.ret != MIR_VOID) {
+    undef = mir_b_emit0(&fn->b, MOP_Undef, fn->returns_borrow ? mir_imm_int(1) : mir_imm_none(), fn->b.func.ret);
+  }
+  mir_b_ret(&fn->b, undef);
+}
+
+void fn_unwind_exit(LowerFn *fn) {
+  if (fn->leaving) {
+    mir_b_fault(&fn->b, MF_POSTED);
+    return;
+  }
+  const uint32_t pause = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding_pause"), NULL, 0, MIR_VOID, false, MR_NONE);
+  const uint32_t resume = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding_resume"), NULL, 0, MIR_VOID, false, MR_NONE);
+  (void)mir_b_call_rt(&fn->b, pause, NULL, 0);
+  const bool was_leaving = fn->leaving;
+  fn->leaving = true;
+  fn_scope_unwind(fn, 0);
+  fn->leaving = was_leaving;
+  (void)mir_b_call_rt(&fn->b, resume, NULL, 0);
+  leave_with_undef(fn);
+}
+
+void fn_unwind_site(LowerFn *fn, MirValue result) { fn_unwind_site_forgetting(fn, result, NULL, 0); }
+
+void fn_unwind_site_forgetting(LowerFn *fn, MirValue result, const LowerTaken *forget, uint32_t nforget) {
+  if (result != MIR_NONE && fn->sited == result + 1) {
+    return;
+  }
+  fn->sited = result == MIR_NONE ? 0 : result + 1;
+  const MirInstList *before = &fn->b.func.blocks.ptr[fn->b.cur].insts;
+  size_t at = before->len;
+  while (result != MIR_NONE && at > 0 && before->ptr[at - 1].res != result && before->ptr[at - 1].res == MIR_NONE) {
+    at--;
+  }
+  const bool made = result != MIR_NONE && at > 0 && before->ptr[at - 1].res == result;
+  const uint32_t made_at = made ? (uint32_t)at - 1 : 0;
+  const MirBlock made_in = fn->b.cur;
+  if (made) {
+    const MirOp op = (MirOp)before->ptr[made_at].op;
+    if (op == MOP_TypeNew || op == MOP_IfaceNew || op == MOP_AltNew || op == MOP_OptSome) {
+      return;
+    }
+  }
+  bool dead_result = false;
+  if (made) {
+    const MirInst *call = &before->ptr[made_at];
+    MirMode mode = MM_BORROW;
+    dead_result = (call->op == MOP_Call || call->op == MOP_CallInd || call->op == MOP_CallMethod || call->op == MOP_CallRt) &&
+                  mir_result_mode(fn->cx->module, &fn->b.func, call, &mode) && mode == MM_MOVE;
+  }
+  if (fn->terminated || fn->failed || fn->b.func.closer) {
+    return;
+  }
+  if (fn->cx->unwinding == MIR_NONE) {
+    fn->cx->unwinding = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
+  }
+  const MirValue set = mir_b_call_rt(&fn->b, fn->cx->unwinding, NULL, 0);
+  const MirBlock leave = mir_b_new_block(&fn->b);
+  const MirBlock next = mir_b_new_block(&fn->b);
+  mir_b_cond(&fn->b, set, leave, next);
+  mir_b_enter(&fn->b, leave);
+  fn->b.func.blocks.ptr[leave].cold = true;
+  for (uint32_t each = 0; each < nforget; each++) {
+    mir_b_store(&fn->b, forget[each].slot, forget[each].value);
+    mir_b_disown(&fn->b, forget[each].value);
+    mir_b_forget(&fn->b, forget[each].value);
+  }
+  if (dead_result) {
+    mir_b_disown(&fn->b, result);
+    mir_b_forget(&fn->b, result);
+  }
+  fn_unwind_exit(fn);
+  mir_b_enter(&fn->b, next);
+  fn->site_value = made ? result : MIR_NONE;
+  fn->site_block = made_in;
+  fn->site_index = made_at;
+}
+
+void fn_fault_site(LowerFn *fn, MirValue result) {
+  const MirInst *made = fn_just_made(fn, result);
+  if (made == NULL || !mir_op_has_fault_site((MirOp)made->op) || fn->terminated || fn->failed) {
+    return;
+  }
+  const MirValue site = mir_b_emit1(&fn->b, MOP_FaultSite, result, mir_imm_none(), MIR_BOOL);
+  const MirBlock leave = mir_b_new_block(&fn->b);
+  const MirBlock next = mir_b_new_block(&fn->b);
+  mir_b_cond(&fn->b, site, leave, next);
+  mir_b_enter(&fn->b, leave);
+  fn->b.func.blocks.ptr[leave].cold = true;
+  fn_unwind_exit(fn);
+  mir_b_enter(&fn->b, next);
+}
+
+MirValue fn_checked_emit(LowerFn *fn, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirTy ty) {
+  const MirValue result = mir_b_emit(&fn->b, op, args, nargs, imm, ty);
+  fn_fault_site(fn, result);
+  return result;
+}
+
+/* ---- per-body local assignment scan ---- */
+
+static bool pos_after(MsPos a, MsPos b) {
+  return a.line > b.line || (a.line == b.line && a.column > b.column);
+}
+
+static void note_store(void *ctx, const MsStmt *stmt) {
+  LowerFn *fn = ctx;
+  if (stmt->kind != MS_S_ASSIGN || stmt->u.assign.member_target) {
+    return;
+  }
+  const MsRef *ref = ms_facts_ref(fn->facts, stmt->u.assign.target != NULL ? stmt->u.assign.target->id : stmt->id);
+  if (ref == NULL || ref->kind != MS_REF_LOCAL || ref->local >= fn->var_scan_len) {
+    return;
+  }
+  const uint32_t local = ref->local;
+  if (pos_after(stmt->pos, fn->var_last_store[local])) {
+    fn->var_last_store[local] = stmt->pos;
+  }
+  if (!fn->var_stores_owned[local]) {
+    const MsExpr *stored = stmt->u.assign.value;
+    const MsCall *called = stored != NULL && stored->kind == MS_E_CALL && !stmt->u.assign.has_compound
+                               ? ms_facts_call(fn->facts, stored->id)
+                               : NULL;
+    fn->var_stores_owned[local] =
+        called == NULL || (called->callee.kind != MS_REF_FUNCTION && called->callee.kind != MS_REF_METHOD) ||
+        !ms_own_result_is_borrowed(fn->cx->program, called->callee.decl.module, called->callee.decl.node);
+  }
+}
+
+static void ensure_var_scan(LowerFn *fn) {
+  if (fn->var_scan_done) {
+    return;
+  }
+  fn->var_scan_done = true;
+  fn->var_scan_len = fn->nvars;
+  if (fn->var_scan_len == 0) {
+    return;
+  }
+  fn->var_stores_owned = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, bool, fn->var_scan_len);
+  fn->var_last_store = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MsPos, fn->var_scan_len);
+  const MsVisitor visitor = {.ctx = fn, .stmt = note_store};
+  if (fn->func != NULL) {
+    ms_walk_block(&visitor, fn->func->body);
+  } else if (fn->lambda != NULL) {
+    ms_walk_block(&visitor, fn->lambda->expr->u.lambda.body);
+  }
+}
+
+bool fn_var_stores_owned(LowerFn *fn, uint32_t local) {
+  ensure_var_scan(fn);
+  return local < fn->var_scan_len && fn->var_stores_owned[local];
+}
+
+bool fn_stored_after(LowerFn *fn, uint32_t local, MsPos after) {
+  ensure_var_scan(fn);
+  return local < fn->var_scan_len && pos_after(fn->var_last_store[local], after);
 }

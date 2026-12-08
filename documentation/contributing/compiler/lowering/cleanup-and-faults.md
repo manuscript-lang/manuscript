@@ -18,4 +18,4 @@ The backend implements [scope-exit order](../../../core-language/cleanup/scopes.
 - Reassignment closes the replaced resource before the new owned value takes its place.
 - Checked stack exhaustion reports a fault and runs cleanup; out-of-memory termination has no cleanup guarantee. See [programming faults](../../../core-language/errors/faults.md#runaway-recursion).
 
-The close helpers in `src/compiler/lower/lower_close.c` and the guarded unwind entries in `src/compiler/lower/lower_unwind.c` implement these paths; validate them with the resource and ownership tests, not just successful compilation.
+The close helpers in `src/compiler/lower/lower_close.c` and the guarded unwind entries in `src/compiler/lower/lower_scope.c` implement these paths; validate them with the resource and ownership tests, not just successful compilation.
