@@ -26,7 +26,6 @@ void msrt_list_insert(MsList *v, const MsTypeDesc *d, int64_t index, const uint8
 uint8_t msrt_list_pop(MsList *v, const MsTypeDesc *d, uint8_t *out);
 void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e);
 void msrt_list_replace(MsList *v, const MsTypeDesc *d, int64_t index, uint8_t *e, uint8_t *out);
-/* ms-sig: msrt_list_remove_take(v: *mut VecVal, d: ElemDesc, index: i64, out: *mut VecVal) @keeps */
 void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList *taken);
 void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j);
 void msrt_list_remove(MsList *v, const MsTypeDesc *d, int64_t index);

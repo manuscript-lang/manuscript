@@ -638,7 +638,7 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
       }
       out->wanted[out->count++] = by_address ? fn_spill_operand(fn, operands[index], moved) : operands[index];
       if (moved && !by_address) {
-        mir_b_disown(&fn->b, operands[index]); /* `move replacement List[T]`: the native owns it from here */
+        out->wanted[out->count - 1] = fn_move_out_of_scope(fn, operands[index]); /* `move replacement List[T]`: the native owns it */
       }
       if (!described && mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, operands[index])) && kind->nargs > 0) {
         out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->args[0]); /* the key (a set's element) */
