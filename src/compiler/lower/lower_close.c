@@ -664,26 +664,6 @@ LowerFnLocals fn_locals_save(const LowerFn *fn) {
   return (LowerFnLocals){fn->vars, fn->local_owns, fn->closing, fn->closing_var, fn->shared, fn->holds_value, fn->closing_types, fn->nvars};
 }
 
-void fn_locals_fresh(LowerFn *fn, uint32_t nvars) {
-  fn->nvars = nvars;
-  fn->vars = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirVar, (size_t)nvars + 1);
-  fn->local_owns = NULL;
-  fn->shared = NULL;
-  fn->holds_value = NULL;
-  fn_init_closing(fn);
-}
-
-void fn_locals_restore(LowerFn *fn, const LowerFnLocals *saved) {
-  fn->vars = saved->vars;
-  fn->local_owns = saved->local_owns;
-  fn->closing = saved->closing;
-  fn->closing_var = saved->closing_var;
-  fn->shared = saved->shared;
-  fn->holds_value = saved->holds_value;
-  fn->closing_types = saved->closing_types;
-  fn->nvars = saved->nvars;
-}
-
 /* The owned value of `base`, a place a part of it is assigned in: an owning local's value is taken out (stored
  * back by `fn_put_place`), a member or element path's value is copied. */
 bool fn_take_place(LowerFn *fn, const MsExpr *base, MirValue *out) {

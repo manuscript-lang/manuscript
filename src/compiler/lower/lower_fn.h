@@ -209,9 +209,6 @@ void *fn_grow(LowerFn *fn, void *items, uint32_t *cap, uint32_t used, size_t siz
 void fn_loop_push(LowerFn *fn, MirBlock break_to, MirBlock continue_to);
 
 LowerFnLocals fn_locals_save(const LowerFn *fn);
-/* Replaces the tables with empty ones for `nvars` locals (closing slots included). */
-void fn_locals_fresh(LowerFn *fn, uint32_t nvars);
-void fn_locals_restore(LowerFn *fn, const LowerFnLocals *saved);
 /* The environment now in force, and putting one back: a writeback registered outside a default argument runs in its own. */
 LowerOuterEnv fn_env_capture(const LowerFn *fn);
 void fn_env_install(LowerFn *fn, const LowerOuterEnv *env);
@@ -596,19 +593,10 @@ bool fn_return_error(LowerFn *fn, MirValue value);
 /* `value` (MIR_NONE for a Void ok) as the function's Result; other functions' values pass through. */
 bool fn_end_is_reachable(LowerFn *fn);
 MirValue fn_result_wrap(LowerFn *fn, MirValue value);
-/* Lambdas and calls of function values (lower_closure.c). */
+/* Lambdas and calls of function values (lower_closure.c, lower_funcval.c). */
 MirValue fn_lambda(LowerFn *fn, const MsExpr *expr);
 /* Marks the locals of `body` that a lambda written in it changes: they live in slots the lambda borrows. */
 void fn_find_shared(LowerFn *fn, MsStmts body);
-
-/* The parameters and locals of `fn` that `lambda` reads (lower_captures.c); false when a capture is not lowered yet. */
-bool find_captures(LowerFn *fn, const MsExpr *lambda, LowerCapture **out, uint32_t *count);
-
-/* Whether `lambda` changes each of `captures`: `changed` gets one flag per capture. */
-bool capture_changes(LowerFn *fn, const MsExpr *lambda, const LowerCapture *captures, uint32_t count, bool *changed);
-
-/* Whether `sym` is a parameter of `lambda` itself rather than something it captures. */
-bool is_own_param(const LowerFn *fn, const MsExpr *lambda, MsName sym, const MsRef *ref);
 /* Reserves the closure function of function type `fn_ty` with `count` captures (their types in `captures`). */
 uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const LowerCapture *captures, uint32_t count);
 /* The position of the interface operation the member `callee` names (`index` when it is not a member). */
