@@ -6,11 +6,6 @@
 #include "base/bytes.h"
 #include "base/string.h"
 
-/* ms-repr: Bytes bytes_buffer */
-/* ms-repr: BytesBuilder bytes_buffer */
-/* ms-op: msrt_bytes_length list_len */
-/* ms-op: msrt_bytes_is_empty list_is_empty */
-/* ms-op: msrt_bytesbuilder_length list_len */
 
 const uint8_t *msrt_bytes_data(const MsList *b);
 int64_t msrt_bytes_find(const MsList *b, const MsList *v);

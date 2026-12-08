@@ -528,6 +528,8 @@ void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs);
 bool fn_is_result_kind(uint8_t kind);
 MirValue fn_spill_operand(LowerFn *fn, MirValue value, bool moved);
 uint32_t fn_closure_thunk(LowerFn *fn, MirTy closure, bool replaces);
+const char *fn_native_op(MsSpan name);
+const char *fn_native_repr(MsSpan type);
 /* `type_arg` is the first type argument: a result of that type is `T?` of a nullable `T`, which the native writes whole. */
 bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirTy type_arg,
                               MirValue *out);

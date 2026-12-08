@@ -7,7 +7,6 @@
 #include "base/string.h"
 
 typedef struct MsBigCell MsBigCell;
-/* ms-repr: BigInt value */
 
 void *ms_big_bn_dup(const MsBigCell *a);
 

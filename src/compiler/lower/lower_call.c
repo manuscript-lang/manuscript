@@ -621,7 +621,7 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
   }
   const uint32_t external = runtime_function(fn, sym, ret, call->callee_ty);
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
-  const char *op = ms_native_op_find(ms_names_span(&fn->cx->module->names, name));
+  const char *op = fn_native_op(ms_names_span(&fn->cx->module->names, name));
   if (op != NULL && fn_inline_scalar_op(fn, op, args, call->arg_count, ret, &checked)) {
     return checked;
   }
