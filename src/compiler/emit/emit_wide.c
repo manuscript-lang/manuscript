@@ -6,7 +6,6 @@
  * its own and no phi: each edge copies the argument's cell into it. A parameter that arrives as an address is read
  * from that address. Cells that are never live together share storage (emit_slot_pool). */
 #include "compiler/emit/emit_cx.h"
-#include "compiler/emit/emit_func.h"
 
 #include "base/alloc.h"
 #include "base/fatal.h"

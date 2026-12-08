@@ -122,8 +122,6 @@ cl_val clx_const(ClCx *cx, int64_t k);
 /* ---- memory (cl_mem.c) ---- */
 
 /* A leaf loaded from `base + offset` widened to its register type, and a register value stored there narrowed. */
-cl_val clx_load_at(ClCx *cx, MirLeaf leaf, cl_val base, int32_t offset);
-void clx_store_at(ClCx *cx, MirLeaf leaf, cl_val value, cl_val base, int32_t offset);
 /* Loads leaf `leaf` of `dst` from `base + offset`, and stores it. */
 void clx_load_leaf(ClCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, cl_val base, int32_t offset);
 void clx_store_leaf(ClCx *cx, MirLeaf leaf, MirValue src, uint32_t index, cl_val base, int32_t offset);
@@ -133,7 +131,6 @@ void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load);
 bool clx_is_wide(const ClCx *cx, MirValue value);
 cl_val clx_cell(ClCx *cx, MirValue value);
 /* Makes the cell of `value` the address `addr` (a parameter that arrived as one). */
-void clx_cell_is(ClCx *cx, MirValue value, cl_val addr);
 /* Copies the bytes of the leaves of wide `value` between its cell and `base` (`load`: into the cell). */
 void clx_copy_cell_bytes(ClCx *cx, MirValue value, cl_val base, bool load);
 /* Leaves [to, to+count) of `dst` take leaves [from, from+count) of `src`: one copy when both are cells laid out
@@ -143,16 +140,9 @@ void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t fr
 void clx_zero_run(ClCx *cx, MirValue dst, uint32_t from, uint32_t count);
 /* Takes a pooled slot for local wide value `value` when its defining instruction starts, and gives back the slots of
  * the values whose last reader is instruction `index` of its block, or all of them when a block starts. */
-void clx_cell_define(ClCx *cx, MirValue value);
-void clx_cells_release(ClCx *cx, const MirInst *inst, uint32_t index);
-void clx_cells_release_all(ClCx *cx);
 /* The plan of the function's values: which live in cells. */
-void clx_plan_cells(ClCx *cx);
-void clx_free_cells(ClCx *cx);
 /* A zeroed stack slot of `bytes` bytes: its address. */
-cl_val clx_slot(ClCx *cx, uint32_t bytes);
 /* A temporary of `bytes` bytes that lives until the jump being lowered ends: its address. */
-cl_val clx_edge_temp(ClCx *cx, uint32_t bytes);
 /* The leaf `dst` leaf `to` takes leaf `from` of `src`, converting between leaf types when they differ. */
 void clx_copy_leaf(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from);
 void clx_zero_leaf(ClCx *cx, MirValue dst, uint32_t index, MirLeaf leaf);
@@ -168,25 +158,19 @@ void clx_frame_areas(ClCx *cx);
 /* The type a runtime function takes or returns a leaf in. */
 cl_type clx_rt_leaf_type(MirLeaf leaf, bool is_c);
 /* The shared result area, made when first needed. */
-cl_val clx_result_area(ClCx *cx);
 /* The copy slot of argument `arg` of a call: the shared one for its position, or a new one of `bytes`. */
-cl_val clx_arg_slot(ClCx *cx, const MirInst *inst, uint32_t arg, uint32_t bytes);
 /* Widens the narrow register `raw` a runtime or C function returned for `leaf`. */
-cl_val clx_widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c);
 
 /* ---- calls of C functions that pass structs by value (cl_c_call.c) ---- */
 
 /* The bytes the copy of argument `param` (UINT32_MAX: the result) of C function `def` needs in C layout, or 0 when it is
  * not a C struct. */
-uint32_t clx_c_slot_bytes(ClCx *cx, const MirExtern *def, uint32_t param);
 /* Adds scalar leaf `leaf` to Cranelift signature `sig` at its C width with sign/zero extension. */
 void clx_c_scalar_param(cl *cl, cl_sig sig, MirLeaf leaf);
 /* Converts register value `v` of scalar leaf `leaf` to its C width for a C call argument. */
-cl_val clx_c_scalar_arg(ClCx *cx, MirLeaf leaf, cl_val v);
 /* The signature of C function `def` when it passes a struct (true), else false. */
 bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out);
 /* A call of the C function `inst` names when it passes a struct; `*done` is false (nothing built) otherwise. */
-bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done);
 
 /* Ends the current block with a check: when `condition` (an i8) holds the program calls fault function `post` with the
  * i64 `args` and leaves by the exit of the instruction being lowered, or ends when it has none; otherwise it
@@ -222,21 +206,16 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled);
 /* ---- static data (cl_data.c) ---- */
 
 /* Declares and defines every data symbol of the module's MirData (or imports only referenced data for a CGU). */
-void clx_define_data(ClModule *mod);
-void clx_free_data(ClModule *mod);
 bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled);
 /* The address of what `ref` names, as a value. */
-cl_val clx_ref_address(ClCx *cx, MirRef ref);
 
 /* ---- fault tables (cl_tables.c) ---- */
 
 /* Waits for the functions and defines `tables_data` as the fault tables of the module or CGU. */
-bool clx_define_tables(ClModule *mod, const MirTableInfo *info, cl_data tables_data, MsStrBuild *why);
 
 /* ---- the module (cl_module.c) ---- */
 
 /* A NUL-terminated copy of a name, in `text`. */
-const char *clx_c_name(MsStrBuild *text, MsSpan name);
 
 /* The Cranelift function of runtime function `external`, declared on first use. */
 cl_func clx_extern_func(ClModule *mod, uint32_t external);
@@ -246,5 +225,9 @@ cl_sig clx_extern_signature(ClCx *cx, const MirExtern *def);
  * parameters and an i64 result when `has_result`. */
 cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool has_result);
 cl_func clx_post_func(ClModule *mod, ClPost post);
+
+
+/* Lowering one function to Cranelift IR. */
+bool clx_lower_function(ClCx *cx);
 
 #endif

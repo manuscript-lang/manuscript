@@ -49,7 +49,7 @@
 - **`MOP_Slot(MI_INT)` primitive:** Extend `MOP_Slot` to accept `MI_INT` (unzeroed `align 16` byte slot) and guard all readers (`mir_verify_types.c:137`, `mir_slot_scope.c:73` skip pooling, `mir_depth.c:176`, `opt_fuse.c:313`, `emit_call.c:187,291`, `emit_memory.c:268` skip `memset`, `cl_mem.c:93` `align 4` & skip `cl_fill`).
 - **`ClosureNew` expansion (`mir_lower_ops.c`):** Allow `PTR -> MK_FN` in `MOP_Conv` (`mir_verify_types.c:290`), expand `ClosureNew` in `lower_function` between `drop_empty_framed_closures` and `lower_inst` (`mir_lower_ops.c:383-403`), and drop `const MirGlue *glue` and `cx->framed` from `emit/`, `emit_cl/`, `mir_cgu.*`, and `cli/cache_keys.*`.
 
-### O(N) LLVM phi splicing, 3 `emit/` bug fixes, & `63 -> 25` file consolidation
+#### O(N) LLVM phi splicing, 3 `emit/` bug fixes, & `63 -> 27` file consolidation
 
 - **Phi splicing (`emit_func.c`):** Track `cur_block`/`cur_index`/`cur_part` on `EmitCx` (dropping `EmitSite *`); record `phi_pos[b]` right after `"b%u:\n"` for non-entry, non-forwarded blocks with non-wide params and `last[b] = cur_part` at block end, then splice `emit_phis` in one O(N) forward copy before `emit_forward_copies`.
 - **Deletes piece counting:** Removes `count_pieces`, `emit_pieces`, `emit_record_pieces`, and `emit_call_splits`.
@@ -64,7 +64,7 @@
 | --- | --- | --- |
 | `src/compiler/mir/` | `-10` ops, `NarrowChk`/`SDivChk`/`SRemChk` & `ClosureNew` expand, `Slot(MI_INT)` | `ctest --preset ci` (`mir_*`) |
 | `src/compiler/lower/`, `opt/` | Remove `F32Round`/`BytesPush`/`StrByte`/`OptViewAt`; update `MirCc` & range/len | `MS_OPT_VERIFY=1`, `make count-check` |
-| `src/compiler/emit/`, `emit_cl/` | O(N) phi splicing, 3 bug fixes, drop `MirGlue`/expanded ops, `63 -> 25` files | `make conform`, `conform-release`, `memcpy-check` |
+| `src/compiler/emit/`, `emit_cl/` | O(N) phi splicing, 3 bug fixes, drop `MirGlue`/expanded ops, `63 -> 27` files | `make conform`, `conform-release`, `memcpy-check` |
 | `src/cli/`, `cmake/`, `design/` | Update 3 CLI headers & `cache_keys`; update budget/wiki docs | `cmake --build --preset ci --target lint`, `repo-check` |
 
 ## Alternatives considered

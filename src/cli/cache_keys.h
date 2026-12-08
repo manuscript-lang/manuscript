@@ -4,7 +4,6 @@
 
 #include "base/cache.h"
 #include "compiler/emit/emit.h"
-#include "compiler/emit/object.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/mir/mir_cgu.h"
 

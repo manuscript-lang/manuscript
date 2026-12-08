@@ -9,10 +9,9 @@
 #ifndef MS_COMPILER_EMIT_EMIT_CX_H
 #define MS_COMPILER_EMIT_EMIT_CX_H
 
-#include "base/strbuild.h"
-#include "compiler/mir/mir.h"
+#include "base/arena.h"
+#include "compiler/emit/emit.h"
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
 #include "compiler/mir/mir_layout.h"
 
@@ -20,9 +19,9 @@
 /* The frame slot an inline string's two words are written to so its bytes have an address. */
 #define STR_DATA_BYTES 16u
 
-typedef struct EmitDebug EmitDebug;
 typedef struct EmitTemps EmitTemps;
 typedef struct EmitWide EmitWide;
+typedef struct EmitDebug EmitDebug;
 
 /* A fill: `bytes` of `cell` after instruction `index` of `block`. */
 typedef struct EmitPoison {
@@ -34,6 +33,7 @@ typedef struct EmitPoison {
 /* Branch weights: the first target of a conditional branch is unlikely, or the second is. */
 #define EMIT_PROF_FIRST_COLD 900006
 #define EMIT_PROF_SECOND_COLD 900007
+
 
 typedef struct EmitCx {
   const MirModule *module;
@@ -174,7 +174,6 @@ void emit_define_data(EmitCx *cx, bool define);
 /* A call of the code at register `callee` (NULL: the MIR function `inst` names), `lead` first when given. */
 void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const char *lead);
 /* Writes `%q<n> = getelementptr i8, ptr <base>, i64 offset` and names it in `out`. */
-void emit_offset_pointer(EmitCx *cx, const char *base, uint32_t offset, char *out, size_t capacity);
 /* Closures, function addresses, interfaces, records, options, lists, strings, calls. */
 bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled);
@@ -212,8 +211,6 @@ bool emit_wide_opt_none(EmitCx *cx, MirValue value);
 void emit_load_value(EmitCx *cx, MirValue value, const char *base);
 /* Tells LLVM the integer `value` of slot `slot` (a parameter, then a capture) lies in the interval the entry-ranges step recorded. */
 void emit_entry_assume(EmitCx *cx, MirValue value, uint32_t slot);
-void emit_assume_range(EmitCx *cx, MirValue value, int64_t lo, int64_t hi);
-void emit_block_facts(EmitCx *cx, uint32_t block); /* the same for the integer parameters of a block the range pass bounded */
 void emit_alt_payload_run(EmitCx *cx, const MirInst *inst, uint32_t *first, uint32_t *end, uint32_t *operand,
                           uint32_t *source);
 /* After the cells are pooled: a held value that only becomes the payload of the `alt.new` after it is built where the
@@ -229,7 +226,6 @@ bool emit_wide_edge_copies(const EmitCx *cx, const MirTerm *term, uint32_t index
 /* The block an edge to `block` reaches in the text: a block holding only `forget`s and a branch is not written. */
 uint32_t emit_block_target(const EmitCx *cx, uint32_t block);
 /* Fills `cx->forward` for the function being written. */
-void emit_plan_forwards(EmitCx *cx, MsArena *arena);
 void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index);
 bool emit_wide_return(EmitCx *cx, MirValue value);
 bool emit_wide_held(const EmitCx *cx, MirValue value);
@@ -242,9 +238,73 @@ bool emit_wide_shares_cell(const EmitCx *cx, MirValue first, MirValue second);
 bool emit_wide_same_cell(const EmitCx *cx, MirValue first, MirValue second);
 
 /* The one-block shape: a branch on `condition`, the code of its side, a join. */
-typedef struct EmitIf {
-  uint32_t id;
-  uint32_t head, join; /* the pieces before and after, for the phis that name them */
-} EmitIf;
+
+
+/* Functions, declarations, passes, debug metadata, and assembly tables. */
+/* Writes the terminator of block `from`; false with `cx->why` set when it cannot. */
+/* The small blocks that carry the repeated edges of `term`. */
+/* The phis of block `block`; `last` is the final piece number of every block. */
+
+/* Plans what the current function carries in 32 bits (`cx->narrow`, `cx->low`; emit_narrow.c). Needs the edge
+ * tables and the constants. */
+void emit_plan_narrow(EmitCx *cx, MsArena *arena);
+/* The `trunc` of what each edge of `term` hands a narrowed parameter. */
+void emit_narrow_edges(EmitCx *cx, const MirTerm *term, uint32_t from);
+
+
+/* Fills the edges-into-each-block tables of `cx` for the current function, in `arena`. */
+
+/* Replaces every use of a value that only copies another register by the register, and drops the copy. */
+void emit_forward_copies(MsStrBuild *body);
+
+/* Drops the lines that define a register by a pure operation when nothing names the register. */
+void emit_drop_dead_definitions(MsStrBuild *body);
+
+/* Writes function `index` of the module; false with `cx->why` set when it cannot. */
+bool emit_function(EmitCx *cx, uint32_t index);
+
+/* Writes an external `declare` for function `index` (used by per-file CGUs for cross-CGU calls). */
+void emit_function_decl(EmitCx *cx, uint32_t index);
+
+bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, MsStrBuild *out);
+
+/* Source places for fault tables: marks instructions with `!dbg !DILocation(line: <line>, column: <scope>)`
+ * so LLVM writes `.loc file line scope` for each instruction, and `link_asm_tables_cgu` turns them into
+ * line ranges. The column carries the module-wide scope number. */
+struct EmitDebug {
+  MsStrBuild nodes; /* the numbered metadata lines of the subprograms and locations */
+  uint32_t next;    /* the next free metadata number */
+  uint32_t subprogram; /* the subprogram of the function being written */
+  uint32_t cached;  /* the DILocation node of `cached_line`/`cached_column`, 0 when none */
+  uint32_t cached_line, cached_column, cached_scope;
+  uint32_t *file_nodes;  /* per module file: its DIFile node, 0 until first used */
+  uint32_t *block_nodes; /* per module file: the scope of the current function's lines from it, 0 until used */
+  uint32_t nfiles;
+  uint32_t basic_types[16]; /* per scalar MirTyKind: its DIBasicType node, 0 until used */
+  uint32_t func_file;    /* the module file of the function being written, MIR_NONE when unknown */
+};
+
+void emit_debug_init(EmitDebug *debug);
+void emit_debug_free(EmitDebug *debug);
+/* Starts the subprogram of function `index` and returns its metadata number. */
+uint32_t emit_debug_subprogram(EmitCx *cx, uint32_t index);
+/* Puts the source place `loc` on the text written to `cx->out` since byte `from`. */
+void emit_debug_place(EmitCx *cx, size_t from, MirLoc loc);
+/* At the start of the entry block: a `llvm.dbg.value` for each by-value scalar parameter that has a source name. */
+void emit_debug_params(EmitCx *cx);
+/* The metadata that closes the module. */
+void emit_debug_finish(const EmitCx *cx, MsSpan source);
+
+/* Fault tables as assembly: scans `llc` assembly to place function/source labels and appends `MsTables` data. */
+
+
+/* Rewrites `assembly` into `out` and appends the tables for one self-contained CGU `cgu` (its table symbol is
+ * `cgu->table_symbol`; does not emit `MsTableSet`). `module` is renamed (mir_name_symbols) and `info` was made
+ * before that. A function LLVM removed, or one that is not in this assembly, is left out of the tables. */
+bool link_asm_tables_cgu(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
+                         MsSpan assembly, MsStrBuild *out, MsStrBuild *why);
+
+/* Appends assembly defining `ms_tables` (`MsTableSet` ABI 4) referencing every symbol in `table_symbols[0..count-1]`. */
+void link_asm_tables_set(const MsSpan *table_symbols, uint32_t count, MsStrBuild *out);
 
 #endif

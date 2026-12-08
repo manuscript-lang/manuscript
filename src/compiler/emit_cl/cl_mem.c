@@ -1,13 +1,88 @@
-/* Owns loads, stores and copies of leaves, and the memory operations on them (see cl_cx.h). */
 #include "compiler/emit_cl/cl_cx.h"
 
 #include "base/alloc.h"
 #include "base/fatal.h"
+#include "abi/layout.h"
+
+static cl_val clx_load_at(ClCx *cx, MirLeaf leaf, cl_val base, int32_t offset);
+static void clx_store_at(ClCx *cx, MirLeaf leaf, cl_val v, cl_val base, int32_t offset);
+
+/* Owns what Cranelift needs to know about leaves: their register types, the value table of the function being
+ * lowered, and widening (see cl_cx.h). */
+
+MsSpan clx_leaves(ClCx *cx, MirTy type) {
+  return mir_leaves(cx->layouts, type);
+}
+
+MirTy clx_value_type(const ClCx *cx, MirValue value) {
+  return mir_value_ty(cx->func, value);
+}
+
+MsSpan clx_value_leaves(ClCx *cx, MirValue value) {
+  return clx_leaves(cx, clx_value_type(cx, value));
+}
+
+cl_type clx_reg_type(MirLeaf leaf) {
+  switch (leaf) {
+  case MIR_LEAF_F64:
+  case MIR_LEAF_F32:
+    return CL_F64;
+  case MIR_LEAF_I8:
+    return CL_I8;
+  default:
+    return CL_I64;
+  }
+}
+
+cl_type clx_value_reg_type(ClCx *cx, MirValue value) {
+  MsSpan leaves = clx_value_leaves(cx, value);
+  return leaves.len == 1 ? clx_reg_type(leaves.ptr[0]) : CL_I64;
+}
+
+bool clx_is_indirect(ClCx *cx, MirTy type) {
+  return mir_type_mem(cx->layouts, type).size > CLX_DIRECT_BYTES;
+}
+
+uint32_t clx_slot_bytes(ClCx *cx, MirTy type) {
+  uint32_t size = mir_type_mem(cx->layouts, type).size;
+  if (size < 8) {
+    size = 8;
+  }
+  return (size + 7U) / 8U * 8U;
+}
+
+cl_val clx_get(ClCx *cx, MirValue value, uint32_t leaf) {
+  if (cx->cells != NULL && cx->cells[value].wide) {
+    const ClCell *cell = &cx->cells[value];
+    return clx_load_at(cx, clx_value_leaves(cx, value).ptr[leaf], clx_cell(cx, value), (int32_t)cell->offsets[leaf]);
+  }
+  return cx->regs[cx->first[value] + leaf];
+}
+
+void clx_set(ClCx *cx, MirValue value, uint32_t leaf, cl_val reg) {
+  if (cx->cells != NULL && cx->cells[value].wide) {
+    const ClCell *cell = &cx->cells[value];
+    clx_store_at(cx, clx_value_leaves(cx, value).ptr[leaf], reg, clx_cell(cx, value), (int32_t)cell->offsets[leaf]);
+    return;
+  }
+  cx->regs[cx->first[value] + leaf] = reg;
+}
+
+cl_val clx_arg(ClCx *cx, const MirInst *inst, uint32_t arg) {
+  return clx_get(cx, inst->args[arg], 0);
+}
+
+cl_val clx_const(ClCx *cx, int64_t k) {
+  return cl_i64const(cx->fb, k);
+}
+
+/* Owns loads, stores and copies of leaves, and the memory operations on them (see cl_cx.h). */
+
 
 /* Memory the program owns cannot trap, and every access here is a plain one. */
 #define CLX_MEM CL_NOTRAP
 
-cl_val clx_load_at(ClCx *cx, MirLeaf leaf, cl_val base, int32_t offset) {
+static cl_val clx_load_at(ClCx *cx, MirLeaf leaf, cl_val base, int32_t offset) {
   cl_fn *f = cx->fb;
   switch (leaf) {
   case MIR_LEAF_I64:
@@ -33,7 +108,7 @@ cl_val clx_load_at(ClCx *cx, MirLeaf leaf, cl_val base, int32_t offset) {
   }
 }
 
-void clx_store_at(ClCx *cx, MirLeaf leaf, cl_val v, cl_val base, int32_t offset) {
+static void clx_store_at(ClCx *cx, MirLeaf leaf, cl_val v, cl_val base, int32_t offset) {
   cl_fn *f = cx->fb;
   switch (leaf) {
   case MIR_LEAF_I64:
@@ -90,7 +165,7 @@ void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load) {
 }
 
 /* A zeroed slot: padding bytes compare equal when a descriptor compares a slot as bytes. */
-cl_val clx_slot(ClCx *cx, uint32_t bytes) {
+static cl_val clx_slot(ClCx *cx, uint32_t bytes) {
   cl_val address = cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, bytes, 3), 0);
   cl_fill(cx->fb, address, 0, bytes);
   return address;
@@ -171,6 +246,223 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   case MOP_PtrField:
     return lower_ptr_field(cx, inst);
+  default:
+    *handled = false;
+    return true;
+  }
+}
+
+/* Owns the unchecked list operations: the index is in range or the length is known; the layout is the one the
+ * runtime uses. A list is three leaves: the address of its elements, its length and its capacity. */
+
+
+static MirTy list_elem(const ClCx *cx, MirTy list_type) {
+  const MirTyData *data = mir_ty_data(cx->module, list_type);
+  return data->kind == MK_BYTES ? MIR_UINT8 : data->elem;
+}
+
+/* The address of element `index` of a list at `list`, `size` bytes apart. */
+static cl_val element_base(ClCx *cx, MirValue list, cl_val index, uint32_t size) {
+  return cl_iadd(cx->fb, clx_get(cx, list, 0), cl_imul(cx->fb, index, clx_const(cx, size)));
+}
+
+/* The result takes the address and capacity of `from`; the caller writes the length. */
+static void copy_list(ClCx *cx, const MirInst *inst, MirValue from) {
+  clx_copy_leaf(cx, inst->res, 0, from, 0);
+  clx_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, from, MIR_LIST_CAP_LEAF);
+}
+
+/* `list.new`: a block of `capacity` elements, none for capacity 0 (the null pointer owns nothing). */
+static void list_new(ClCx *cx, const MirInst *inst, uint32_t size) {
+  cl_fn *f = cx->fb;
+  const cl_val capacity = clx_arg(cx, inst, 0);
+  const ClIf branch = clx_if_begin(cx, cl_icmp(f, CL_NE, capacity, clx_const(cx, 0)), 1);
+  const cl_func alloc = clx_runtime_func(cx->mod, "msrt_alloc", 1, true);
+  cl_val block = cl_call1(f, alloc, (cl_val[]){cl_imul(f, capacity, clx_const(cx, size > 0 ? size : 1))}, 1);
+  cl_val joined[CLX_IF_WORDS];
+  clx_if_end(cx, &branch, &block, joined);
+  clx_set(cx, inst->res, 0, joined[0]);
+  clx_set(cx, inst->res, MIR_LIST_LEN_LEAF, clx_const(cx, 0));
+  clx_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[0], 0);
+}
+
+/* `list.lit`: a block holding the operands, or the empty list for none. */
+static void list_lit(ClCx *cx, const MirInst *inst, uint32_t size) {
+  if (inst->nargs == 0) {
+    for (uint32_t leaf = 0; leaf < 3; leaf++) {
+      clx_set(cx, inst->res, leaf, clx_const(cx, 0));
+    }
+    return;
+  }
+  const cl_val block = clx_alloc(cx, inst->nargs * (size > 0 ? size : 1));
+  clx_set(cx, inst->res, 0, block);
+  for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+    clx_leaves_at(cx, inst->args[arg], cl_iadd(cx->fb, block, clx_const(cx, arg * size)), false);
+  }
+  clx_set(cx, inst->res, MIR_LIST_LEN_LEAF, clx_const(cx, inst->nargs));
+  clx_set(cx, inst->res, MIR_LIST_CAP_LEAF, clx_const(cx, inst->nargs));
+}
+
+/* `list.grow`: a block of capacity 0 is a view or empty; it is never resized, a fresh block is made. */
+static void list_grow(ClCx *cx, const MirInst *inst, uint32_t size) {
+  cl_fn *f = cx->fb;
+  const cl_val view = cl_icmp(f, CL_EQ, clx_get(cx, inst->args[0], MIR_LIST_CAP_LEAF), clx_const(cx, 0));
+  const cl_val old = cl_select(f, view, clx_const(cx, 0), clx_get(cx, inst->args[0], 0));
+  const cl_val bytes = cl_imul(f, clx_arg(cx, inst, 1), clx_const(cx, size > 0 ? size : 1));
+  const cl_func grow = clx_runtime_func(cx->mod, "msrt_realloc", 2, true);
+  clx_set(cx, inst->res, 0, cl_call1(f, grow, (cl_val[]){old, bytes}, 2));
+  clx_copy_leaf(cx, inst->res, MIR_LIST_LEN_LEAF, inst->args[0], MIR_LIST_LEN_LEAF);
+  clx_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[1], 0);
+}
+
+static void list_write(ClCx *cx, const MirInst *inst, uint32_t size) {
+  cl_fn *f = cx->fb;
+  switch ((MirOp)inst->op) {
+  case MOP_ListSetU:
+    copy_list(cx, inst, inst->args[0]);
+    clx_copy_leaf(cx, inst->res, MIR_LIST_LEN_LEAF, inst->args[0], MIR_LIST_LEN_LEAF);
+    clx_leaves_at(cx, inst->args[2], element_base(cx, inst->args[0], clx_get(cx, inst->args[1], 0), size), false);
+    return;
+  case MOP_ListPushU:
+    copy_list(cx, inst, inst->args[0]);
+    clx_set(cx, inst->res, MIR_LIST_LEN_LEAF, cl_iadd(f, clx_get(cx, inst->args[0], MIR_LIST_LEN_LEAF), clx_const(cx, 1)));
+    clx_leaves_at(cx, inst->args[1], element_base(cx, inst->args[0], clx_get(cx, inst->args[0], MIR_LIST_LEN_LEAF), size),
+                 false);
+    return;
+  case MOP_ListDropLast:
+    copy_list(cx, inst, inst->args[0]);
+    clx_set(cx, inst->res, MIR_LIST_LEN_LEAF, cl_isub(f, clx_get(cx, inst->args[0], MIR_LIST_LEN_LEAF), clx_const(cx, 1)));
+    return;
+  default:
+    list_grow(cx, inst, size);
+  }
+}
+
+static void list_read(ClCx *cx, const MirInst *inst) {
+  const MirTy elem = list_elem(cx, clx_value_type(cx, inst->args[0]));
+  const cl_val at = element_base(cx, inst->args[0], clx_get(cx, inst->args[1], 0), mir_type_mem(cx->layouts, elem).size);
+  if (inst->op == MOP_ListAddrU) {
+    clx_set(cx, inst->res, 0, at);
+    return;
+  }
+  clx_leaves_at(cx, inst->res, at, true);
+}
+
+bool clx_list_op(ClCx *cx, const MirInst *inst, bool *handled) {
+  *handled = true;
+  switch ((MirOp)inst->op) {
+  case MOP_ListNew:
+    list_new(cx, inst, mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->res)));
+    return true;
+  case MOP_ListLit:
+    list_lit(cx, inst, mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->res)));
+    return true;
+  case MOP_ListSetU:
+  case MOP_ListPushU:
+  case MOP_ListDropLast:
+  case MOP_ListGrow:
+    list_write(cx, inst, mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->args[0])));
+    return true;
+  case MOP_ListGetU:
+  case MOP_ListTake:
+  case MOP_ListAddrU:
+    list_read(cx, inst);
+    return true;
+  case MOP_ListLen:
+    clx_copy_leaf(cx, inst->res, 0, inst->args[0], MIR_LIST_LEN_LEAF);
+    return true;
+  case MOP_ListCap:
+    clx_copy_leaf(cx, inst->res, 0, inst->args[0], MIR_LIST_CAP_LEAF);
+    return true;
+  default:
+    *handled = false;
+    return true;
+  }
+}
+
+/* Owns the string byte operations and constant byte and list data. A string is two words: the address (or, inline,
+ * its first eight bytes) and the tagged word: bit 63 static, bit 62 inline, bit 61 ASCII, an inline length in bits 56
+ * to 59, a long string's byte length in the low 31 bits. */
+
+
+static cl_val kind_is_inline(ClCx *cx, MirValue text) {
+  cl_fn *f = cx->fb;
+  return cl_icmp(f, CL_EQ, cl_ushr(f, clx_get(cx, text, 1), clx_const(cx, MS_STRING_TAG_SHIFT)),
+                    clx_const(cx, MS_STRING_TAG_INLINE));
+}
+
+static cl_val inline_length(ClCx *cx, MirValue text) {
+  cl_fn *f = cx->fb;
+  return cl_band(f, cl_ushr(f, clx_get(cx, text, 1), clx_const(cx, MS_STRING_INLINE_SHIFT)),
+                    clx_const(cx, MS_STRING_INLINE_MAX));
+}
+
+static cl_val long_length(ClCx *cx, MirValue text) {
+  return cl_band(cx->fb, clx_get(cx, text, 1), clx_const(cx, (int64_t)MS_STRING_LENGTH_MASK));
+}
+
+/* `str.bytes`: the byte length, from the inline length bits or the long length bits. */
+static void string_bytes(ClCx *cx, const MirInst *inst) {
+  const MirValue text = inst->args[0];
+  clx_set(cx, inst->res, 0, cl_select(cx->fb, kind_is_inline(cx, text), inline_length(cx, text), long_length(cx, text)));
+}
+
+/* The address of the bytes of `text`: an inline string's bytes are its two words, written to the 16 bytes at `cell`
+ * first; any other string is read at its address. */
+static cl_val text_address(ClCx *cx, MirValue text, cl_val cell) {
+  cl_fn *f = cx->fb;
+  cl_store(f, CL_NOTRAP, clx_get(cx, text, 0), cell, 0);
+  cl_store(f, CL_NOTRAP, clx_get(cx, text, 1), cell, 8);
+  return cl_select(f, kind_is_inline(cx, text), cell, clx_get(cx, text, 0));
+}
+
+static cl_val text_cell(ClCx *cx) {
+  return cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, 16, 3), 0);
+}
+
+/* `str.data`: the address of the bytes, in a cell of the frame of its own: the address may be kept. */
+static void string_data(ClCx *cx, const MirInst *inst) {
+  clx_set(cx, inst->res, 0, text_address(cx, inst->args[0], text_cell(cx)));
+}
+
+/* `bytes`, `list.const.view`: constant data, borrowed (capacity 0, nothing frees it). */
+static bool const_data(ClCx *cx, const MirInst *inst) {
+  const uint32_t id = (uint32_t)inst->imm.i;
+  const bool is_bytes = inst->op == MOP_BytesLit;
+  const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
+  if (count == 0) {
+    for (uint32_t leaf = 0; leaf < 3; leaf++) {
+      clx_set(cx, inst->res, leaf, clx_const(cx, 0));
+    }
+    return true;
+  }
+  const uint32_t symbol = is_bytes ? cx->mod->data->blobs.ptr[id] : cx->mod->data->list_consts.ptr[id];
+  if (symbol == MIR_NONE) {
+    cx->why = "constant data without a symbol";
+    return false;
+  }
+  const cl_val source = cl_data_addr(cx->fb, cx->mod->syms[symbol]);
+  clx_set(cx, inst->res, 0, source);
+  clx_set(cx, inst->res, 2, clx_const(cx, 0));
+  clx_set(cx, inst->res, 1, clx_const(cx, count));
+  return true;
+}
+
+bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
+  *handled = true;
+  switch ((MirOp)inst->op) {
+  case MOP_StrBytes:
+    string_bytes(cx, inst);
+    return true;
+  case MOP_StrData:
+    string_data(cx, inst);
+    return true;
+  case MOP_MemCopy:
+    cl_copy_dyn(cx->fb, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2));
+    return true;
+  case MOP_BytesLit:
+  case MOP_ListConstView:
+    return const_data(cx, inst);
   default:
     *handled = false;
     return true;

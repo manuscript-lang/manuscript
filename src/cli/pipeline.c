@@ -17,7 +17,6 @@
 #include "base/process.h"
 #include "compiler/link/link.h"
 #include "compiler/llvm/llvm_inproc.h"
-#include "compiler/emit/object.h"
 #include "cli/backend.h"
 #include "cli/cache_keys.h"
 #include "cli/clean_command.h"
