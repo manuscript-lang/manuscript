@@ -588,7 +588,7 @@ bool fn_c_errno_info(const LowerFn *fn, MsTy ty, MsTy *inner_out, bool *is_last_
 MirValue fn_c_callback_address(LowerFn *fn, const MsExpr *expr);
 bool fn_is_c_function_pointer(LowerFn *fn, const MsExpr *callee);
 MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr);
-MirValue fn_ptr_operation(LowerFn *fn, MsTy owner, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret);
+MirValue fn_ptr_operation(LowerFn *fn, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret);
 MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
 /* The runtime function a bodiless standard-library function `id` is, called with `arg_count` arguments. */
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret);

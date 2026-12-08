@@ -860,7 +860,7 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   const MsTy read = ms_ty_subst(&fn->cx->program->types, fn_read_type(fn, callee->u.member.left), fn->subst.vars, fn->subst.args, fn->subst.count);
   if (ms_ty_is(declared_types, read, MS_BUILTIN_Ptr) || ms_ty_is(declared_types, read, MS_BUILTIN_ConstPtr) ||
       ms_ty_is(declared_types, read, MS_BUILTIN_CFn)) {
-    return fn_ptr_operation(fn, read, operation, args, call->arg_count, ret); /* a C pointer's own instructions */
+    return fn_ptr_operation(fn, operation, args, call->arg_count, ret); /* a C pointer's own instructions */
   }
   if (fn_is_c_memory(fn, read) && ms_span_is_text(operation, "get") && call->arg_count == 2) {
     return fn_c_memory_get(fn, args[0], args[1], ret);

@@ -1,6 +1,6 @@
 # `extern fn` speaks the C ABI
 
-> Update (2026-12-08): `Ptr.write` and `at` are internal to `@std/c.ms`; `ConstPtr.copy(count)` replaces element loops, and `CMemory`/`CStr`/`CWStr` are opaque. See [the wiki page](../wiki/language/there-is-no-pointer-cast-c-void-pointer-rule-instead.md).
+> Update (2026-12-08): `Ptr.write` and `at` no longer exist as methods (private helpers in `@std/c.ms` back `CMemory` and `copy`); `ConstPtr.copy(count)` replaces element loops, and `CMemory`/`CStr`/`CWStr` are opaque. See [the wiki page](../wiki/language/there-is-no-pointer-cast-c-void-pointer-rule-instead.md).
 
 * Status: **Approved (revised)** (2026-12-06, checked against `b4088527`). Stage 1 implemented and verified on all 6 CI platforms (#8294, #8309, #8317, #8330, #8335, #8336, #8339). Skeptical review applied (const/mut pointer split, `CList` cut, `main` `ffi` gate, non-null enforcement, per-target files over constant-`if`, `CLastError` `UInt32`).
 * Authors: Antigravity for [Chinmay](https://github.com/chinmaymk)
