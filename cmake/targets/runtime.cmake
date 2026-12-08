@@ -88,12 +88,6 @@ ms_library(ms_std_random runtime/std
   SOURCES
     random.c)
 
-# @std/os/path: glob compilation and matching, with brace expansion.
-ms_library(ms_std_path runtime/std
-  SOURCES
-    path_brace.c path_glob.c path_syntax.c
-  LINK ms_base)
-
 # @std/math BigInt and Decimal: arbitrary-precision integers on libcrypto's BIGNUM, with an NTT multiply for wide products.
 ms_library(ms_std_bignum runtime/std
   SOURCES
@@ -132,7 +126,7 @@ ms_library(ms_std_ws runtime/std
 # @std/fs natives that work on paths: whole files, metadata, listing, directories, removal, links, attributes.
 ms_library(ms_std_fs runtime/std
   SOURCES
-    fs_job.c fs_read.c fs_stat.c fs_ops.c fs_dir.c stream.c file.c fs_tree.c fs_copy.c fs_glob.c fs_watch.c io.c
+    fs_job.c fs_read.c fs_stat.c fs_ops.c fs_dir.c stream.c file.c fs_watch.c io.c
     streams.c terminal.c terminal_read.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
@@ -172,7 +166,7 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
-  ms_std_time m ms_std_random openssl_crypto ms_std_path ms_std_bignum ms_std_system
+  ms_std_time m ms_std_random openssl_crypto ms_std_bignum ms_std_system
   ms_std_net ms_std_sockets ms_std_ws ms_std_process ms_std_fs zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.

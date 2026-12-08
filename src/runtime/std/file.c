@@ -7,6 +7,7 @@
 
 #include "base/alloc.h"
 #include "base/utf8.h"
+#include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
 #include "runtime/io/pool.h"
 #include "runtime/std/fs_job.h"
@@ -77,8 +78,8 @@ static void open_job(void *data) {
   job->found = true;
 }
 
-uint8_t msstd_fs_open(const MsString *path, const MsString *mode_text, int64_t mode, MsObj **out, MsString *err) {
-  MsFsJob job = ms_fs_job(path);
+uint8_t msstd_fs_open(const MsBytes *path, const MsString *mode_text, int64_t mode, MsObj **out, MsString *err) {
+  MsFsJob job = ms_fs_job_bytes(path);
   int flags = 0;
   if (!flags_of_mode(ms_string_span(mode_text), &flags) || mode < 0 || mode > FILE_MAX_PERMISSIONS) {
     ms_fail_status(&job.fail, MS_STATUS_INVALID_INPUT);
@@ -88,7 +89,14 @@ uint8_t msstd_fs_open(const MsString *path, const MsString *mode_text, int64_t m
     ms_fs_run(&job, open_job);
   }
   if (job.found && !ms_fail_failed(&job.fail)) {
-    *out = &ms_stream_file((uv_file)(intptr_t)job.handle, flags, job.path)->header;
+    MsStrBuild safe = ms_strbuild_new();
+    MsSpan name = job.path;
+    if (name.len != 0 && !ms_fs_text_ok(name)) {
+      ms_fs_append_lossy(&safe, name);
+      name = ms_strbuild_span(&safe);
+    }
+    *out = &ms_stream_file((uv_file)(intptr_t)job.handle, flags, name)->header;
+    ms_strbuild_free(&safe);
   }
   const uint8_t status = ms_fs_job_finish(&job, job.path, err);
   return status;
@@ -102,6 +110,35 @@ uint8_t msstd_fs_file_clone(const MsObj *handle, MsObj **out, MsString *err) {
     ms_fail_status(&fail, MS_STATUS_CLOSED);
   } else if (ms_stream_duplicate(stream, &copy, &fail)) {
     *out = &copy->header;
+  }
+  return ms_fail_finish(&fail, err);
+}
+
+typedef struct CloneFileJob {
+  uv_file output;
+  uv_file input;
+  int code;
+} CloneFileJob;
+
+static void clone_file_job(void *data) {
+  CloneFileJob *job = data;
+  job->code = ms_sys_fs_clone_file(job->output, job->input);
+}
+
+uint8_t msstd_fs_file_clone_into(MsObj *output_handle, MsObj *input_handle, MsString *err) {
+  MsStream *output = stream_of(output_handle);
+  MsStream *input = stream_of(input_handle);
+  MsFail fail = ms_fail_new();
+  if (ms_stream_admit(output, MS_STREAM_WRITE, &fail) && ms_stream_admit(input, MS_STREAM_READ, &fail)) {
+    CloneFileJob job = {.output = output->fd, .input = input->fd, .code = 0};
+    if (ms_pool_on_thread() || ms_task_count() <= 1 || ms_task_others_stalled()) {
+      clone_file_job(&job);
+    } else if (ms_pool_run_shielded(clone_file_job, &job) != MS_POOL_DONE) {
+      ms_fail_text(&fail, "cancelled");
+    }
+    if (!ms_fail_failed(&fail) && job.code != 0) {
+      fail_file(output, &fail, "ioctl", job.code);
+    }
   }
   return ms_fail_finish(&fail, err);
 }
@@ -744,65 +781,5 @@ uint8_t msstd_fs_file_set_times(MsObj *handle, const MsFsTimestamp *accessed, co
       fail_file(stream, &fail, "chtimes", code);
     }
   }
-  return ms_fail_finish(&fail, err);
-}
-
-/* ---- lines ---- */
-
-/* The remaining text split on `\n`, a trailing `\r` removed from each terminated line; a final unterminated segment
- * keeps a trailing `\r` as content. Counts the lines first so a limit fails before anything is built. */
-static size_t count_lines(MsSpan data, bool *terminated) {
-  size_t lines = 0;
-  size_t start = 0;
-  *terminated = true;
-  while (start < data.len) {
-    const uint8_t *nl = __builtin_memchr(data.ptr + start, '\n', data.len - start);
-    if (nl == NULL) {
-      lines += 1;
-      *terminated = false;
-      break;
-    }
-    lines += 1;
-    start = (size_t)(nl - data.ptr) + 1;
-  }
-  return lines;
-}
-
-static void write_lines(MsSpan data, bool terminated, MsList *out) {
-  size_t start = 0;
-  while (start < data.len) {
-    const uint8_t *nl = __builtin_memchr(data.ptr + start, '\n', data.len - start);
-    const bool at_newline = nl != NULL;
-    const size_t i = at_newline ? (size_t)(nl - data.ptr) : data.len;
-    size_t end = i;
-    if ((at_newline || terminated) && end > start && data.ptr[end - 1] == '\r') {
-      end -= 1;
-    }
-    const MsString line = ms_string_from_span(ms_span_of(data.ptr + start, end - start));
-    ms_list_push(out, sizeof line, &line);
-    start = i + 1;
-  }
-}
-
-uint8_t msstd_fs_file_read_lines(MsObj *handle, uint8_t has_max_bytes, int64_t max_bytes, uint8_t has_max_lines,
-                                 int64_t max_lines, MsList *out, MsString *err) {
-  MsFail fail = ms_fail_new();
-  MsBytes data = {0};
-  if (!ms_fs_limit(has_max_bytes, max_bytes, &max_bytes) || !ms_fs_limit(has_max_lines, max_lines, &max_lines)) {
-    ms_fail_status(&fail, MS_STATUS_INVALID_INPUT);
-  } else if (read_to_end(stream_of(handle), max_bytes, &data, &fail)) {
-    const MsSpan text = ms_bytes_span(&data);
-    bool terminated = true;
-    const size_t lines = count_lines(text, &terminated);
-    if (!ms_fs_text_ok(text)) {
-      ms_fail_status(&fail, MS_STATUS_INVALID_DATA);
-    } else if ((int64_t)lines > max_lines) {
-      ms_fail_status(&fail, MS_STATUS_LIMIT_EXCEEDED);
-    } else {
-      ms_list_reserve(out, sizeof(MsString), lines);
-      write_lines(text, terminated, out);
-    }
-  }
-  ms_bytes_free(&data);
   return ms_fail_finish(&fail, err);
 }

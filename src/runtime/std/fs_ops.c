@@ -13,7 +13,7 @@ enum { MAX_DEPTH = 4096 };
 
 /* ---- libuv calls, run to their end ---- */
 
-int ms_fs_make_directory(const char *path) {
+static int ms_fs_make_directory(const char *path) {
   uv_fs_t request;
   const int code = uv_fs_mkdir(NULL, &request, path, 0700, NULL);
   uv_fs_req_cleanup(&request);
@@ -35,7 +35,7 @@ static int remove_directory(const char *path) {
 }
 
 /* os.Remove: the path as a file, then as an empty directory. */
-int ms_fs_remove_one(const char *path) {
+static int ms_fs_remove_one(const char *path) {
   const int first = remove_file(path);
   if (first == 0) {
     return 0;
@@ -48,7 +48,7 @@ int ms_fs_remove_one(const char *path) {
 }
 
 /* The absolute, canonical form of an existing path, appended to `out`. */
-int ms_fs_realpath(const char *path, MsStrBuild *out) {
+static int ms_fs_realpath(const char *path, MsStrBuild *out) {
   uv_fs_t request;
   const int code = uv_fs_realpath(NULL, &request, path, NULL);
   if (code == 0) {
@@ -125,8 +125,8 @@ static void create_directory_job(void *data) {
   }
 }
 
-uint8_t msstd_fs_create_directory(const MsString *path, uint8_t recursive, MsString *err) {
-  MsFsJob job = ms_fs_job(path);
+uint8_t msstd_fs_create_directory(const MsBytes *path, uint8_t recursive, MsString *err) {
+  MsFsJob job = ms_fs_job_bytes(path);
   job.flag = recursive;
   ms_fs_run(&job, create_directory_job);
   const uint8_t status = ms_fs_job_finish(&job, job.path, err);
@@ -189,7 +189,7 @@ static int remove_tree_at(MsSpan path, size_t depth, MsFail *fail) {
   return code;
 }
 
-void ms_fs_remove_tree(MsFail *fail, MsSpan path) {
+static void ms_fs_remove_tree(MsFail *fail, MsSpan path) {
   if (ms_fail_poll_cancel(fail)) {
     return;
   }
@@ -340,8 +340,8 @@ static void remove_job(void *data) {
   ms_strbuild_free(&target);
 }
 
-uint8_t msstd_fs_remove(const MsString *path, uint8_t recursive, MsString *err) {
-  MsFsJob job = ms_fs_job(path);
+uint8_t msstd_fs_remove(const MsBytes *path, uint8_t recursive, MsString *err) {
+  MsFsJob job = ms_fs_job_bytes(path);
   job.flag = recursive;
   ms_fs_run(&job, remove_job);
   const uint8_t status = ms_fs_job_finish(&job, job.path, err);
@@ -417,9 +417,9 @@ uint8_t msstd_fs_hard_link(const MsString *source, const MsString *destination, 
   return status;
 }
 
-uint8_t msstd_fs_create_link(const MsString *path, const MsString *target, MsString *err) {
-  MsFsJob job = ms_fs_job(path);
-  job.other = ms_string_span(target);
+uint8_t msstd_fs_create_link(const MsBytes *path, const MsBytes *target, MsString *err) {
+  MsFsJob job = ms_fs_job_bytes(path);
+  job.other = ms_bytes_span(target);
   ms_fs_run(&job, create_link_job);
   const uint8_t status = ms_fs_job_finish(&job, job.path, err);
   return status;
@@ -436,19 +436,17 @@ static void read_link_job(void *data) {
   ms_os_text_free(&path);
   if (code != 0) {
     ms_fs_job_fail(job, code, "readlink", job->path);
-  } else if (!ms_fs_text_ok(ms_span_of_text((const char *)request.ptr))) {
-    ms_fail_status(&job->fail, MS_STATUS_UNSUPPORTED);
   } else {
     ms_strbuild_append_text(&job->text, (const char *)request.ptr);
   }
   uv_fs_req_cleanup(&request);
 }
 
-uint8_t msstd_fs_read_link(const MsString *path, MsString *out, MsString *err) {
-  MsFsJob job = ms_fs_job(path);
+uint8_t msstd_fs_read_link(const MsBytes *path, MsBytes *out, MsString *err) {
+  MsFsJob job = ms_fs_job_bytes(path);
   ms_fs_run(&job, read_link_job);
   if (!ms_fail_failed(&job.fail)) {
-    *out = ms_strbuild_finish(&job.text);
+    *out = ms_bytes_from_span(ms_strbuild_span(&job.text));
   }
   const uint8_t status = ms_fs_job_finish(&job, job.path, err);
   return status;
@@ -464,16 +462,14 @@ static void canonicalize_job(void *data) {
   ms_os_text_free(&path);
   if (code != 0) {
     ms_fs_job_fail(job, code, "lstat", job->path);
-  } else if (!ms_fs_text_ok(ms_strbuild_span(&job->text))) {
-    ms_fail_status(&job->fail, MS_STATUS_UNSUPPORTED);
   }
 }
 
-uint8_t msstd_fs_canonicalize(const MsString *path, MsString *out, MsString *err) {
-  MsFsJob job = ms_fs_job(path);
+uint8_t msstd_fs_canonicalize(const MsBytes *path, MsBytes *out, MsString *err) {
+  MsFsJob job = ms_fs_job_bytes(path);
   ms_fs_run(&job, canonicalize_job);
   if (!ms_fail_failed(&job.fail)) {
-    *out = ms_strbuild_finish(&job.text);
+    *out = ms_bytes_from_span(ms_strbuild_span(&job.text));
   }
   const uint8_t status = ms_fs_job_finish(&job, job.path, err);
   return status;
@@ -558,7 +554,7 @@ static void split_pattern(MsSpan pattern, MsSpan *prefix, MsSpan *suffix) {
   *suffix = star < pattern.len ? ms_span_of(pattern.ptr + star + 1, pattern.len - star - 1) : ms_span_of(NULL, 0);
 }
 
-bool ms_fs_make_temporary_directory(MsFail *fail, MsSpan pattern, MsStrBuild *out) {
+static bool ms_fs_make_temporary_directory(MsFail *fail, MsSpan pattern, MsStrBuild *out) {
   if (!valid_prefix(pattern)) {
     ms_fail_status(fail, MS_STATUS_INVALID_INPUT);
     return false;
@@ -609,6 +605,17 @@ uint8_t msstd_fs_temporary_directory(const MsString *pattern, MsString *out, MsS
   return ms_fail_finish(&fail, err);
 }
 
+static void temporary_remove_job(void *data) {
+  MsFsJob *job = data;
+  ms_fs_remove_tree(&job->fail, job->path);
+}
+
+uint8_t msstd_fs_temporary_remove(const MsString *path, MsString *err) {
+  MsFsJob job = ms_fs_job(path);
+  ms_fs_run(&job, temporary_remove_job);
+  return ms_fs_job_finish(&job, ms_span_of(NULL, 0), err);
+}
+
 /* ---- attributes ---- */
 
 static void chmod_job(void *data) {
@@ -635,8 +642,8 @@ static void chmod_job(void *data) {
   ms_os_text_free(&path);
 }
 
-uint8_t msstd_fs_chmod(const MsString *path, int64_t mode, uint8_t follow, MsString *err) {
-  MsFsJob job = ms_fs_job(path);
+uint8_t msstd_fs_chmod(const MsBytes *path, int64_t mode, uint8_t follow, MsString *err) {
+  MsFsJob job = ms_fs_job_bytes(path);
   job.number = mode;
   job.flag = follow;
   ms_fs_run(&job, chmod_job);
@@ -752,9 +759,9 @@ static void set_times_job(void *data) {
   }
 }
 
-uint8_t msstd_fs_set_times(const MsString *path, const MsFsTimestamp *accessed, const MsFsTimestamp *modified,
+uint8_t msstd_fs_set_times(const MsBytes *path, const MsFsTimestamp *accessed, const MsFsTimestamp *modified,
                            uint8_t follow, MsString *err) {
-  MsFsJob job = ms_fs_job(path);
+  MsFsJob job = ms_fs_job_bytes(path);
   job.times[0] = *accessed;
   job.times[1] = *modified;
   job.flag = follow;

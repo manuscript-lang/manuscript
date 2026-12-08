@@ -15,6 +15,11 @@ MsFsJob ms_fs_job(const MsString *path) {
   return job;
 }
 
+MsFsJob ms_fs_job_bytes(const MsBytes *path) {
+  MsFsJob job = {.path = ms_bytes_span(path), .fail = ms_fail_new(), .text = ms_strbuild_new()};
+  return job;
+}
+
 static void ms_fs_job_free(MsFsJob *job) {
   ms_fail_free(&job->fail);
   ms_strbuild_free(&job->text);
@@ -24,8 +29,16 @@ static void ms_fs_job_free(MsFsJob *job) {
 uint8_t ms_fs_job_finish(MsFsJob *job, MsSpan detail, MsString *err) {
   MsFail fail = job->fail;
   job->fail = ms_fail_new();
+  MsStrBuild safe = ms_strbuild_new();
+  MsSpan passed = detail;
+  if (detail.len != 0 && !ms_fs_text_ok(detail)) {
+    ms_fs_append_lossy(&safe, detail);
+    passed = ms_strbuild_span(&safe);
+  }
   ms_fs_job_free(job);
-  return ms_fail_finish_at(&fail, detail, err);
+  const uint8_t status = ms_fail_finish_at(&fail, passed, err);
+  ms_strbuild_free(&safe);
+  return status;
 }
 
 uint8_t ms_fs_job_finish_pair(MsFsJob *job, MsString *err) {
@@ -64,6 +77,13 @@ bool ms_fs_open_path(MsFsJob *job, MsSpan path, MsOsText *out) {
 }
 
 void ms_fs_job_fail(MsFsJob *job, int code, const char *operation, MsSpan path) {
+  if (path.len != 0 && !ms_fs_text_ok(path)) {
+    MsStrBuild safe = ms_strbuild_new();
+    ms_fs_append_lossy(&safe, path);
+    ms_fail_uv(&job->fail, code, operation, ms_strbuild_span(&safe));
+    ms_strbuild_free(&safe);
+    return;
+  }
   ms_fail_uv(&job->fail, code, operation, path);
 }
 
