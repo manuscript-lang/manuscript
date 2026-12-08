@@ -28,13 +28,6 @@ typedef struct ImportStatement {
 } ImportStatement;
 MS_LIST_DEFINE(StatementList, statement_list, ImportStatement)
 
-static int64_t str_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  const MsSpan *x = (const void *)a;
-  const MsSpan *y = (const void *)b;
-  return ms_span_compare(*x, *y);
-}
-
 typedef struct MergedImport {
   MsSpan path;
   SpanList names;
@@ -42,11 +35,10 @@ typedef struct MergedImport {
 MS_LIST_DEFINE(MergedList, merged_list, MergedImport)
 
 static int64_t merged_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
   const MergedImport *x = (const void *)a;
   const MergedImport *y = (const void *)b;
   const int sections = fmt_import_section(x->path) - fmt_import_section(y->path);
-  return sections != 0 ? sections : str_order(env, (const uint8_t *)&x->path, (const uint8_t *)&y->path);
+  return sections != 0 ? sections : ms_sort_compare_spans(env, (const uint8_t *)&x->path, (const uint8_t *)&y->path);
 }
 
 /* The names joined by ", ". */
@@ -196,7 +188,7 @@ static void fmt_sort_names(SpanList *names) {
   if (n <= 1) {
     return;
   }
-  ms_sort((uint8_t *)items, n, sizeof *items, str_order, NULL);
+  ms_sort((uint8_t *)items, n, sizeof *items, ms_sort_compare_spans, NULL);
   size_t kept = 1;
   for (size_t j = 1; j < n; j++) {
     if (!fmt_eq(items[j], items[kept - 1])) {
@@ -562,25 +554,7 @@ static int fmt_closes_parameter_list(const MsToken *tokens, size_t count) {
 /* Whether the `-` before tokens[at] is a sign: the first token, or after anything that does not end an operand (an
  * operator, opener, keyword such as `and`, `if` or `in`, or the `=>` of an arm or closure). */
 static bool minus_is_unary(const MsToken *tokens, size_t at) {
-  if (at == 1) {
-    return true;
-  }
-  switch ((MsTok)tokens[at - 2].kind) {
-  case MS_T_Name:
-  case MS_T_Number:
-  case MS_T_String:
-  case MS_T_True:
-  case MS_T_False:
-  case MS_T_SelfKw:
-  case MS_T_RParen:
-  case MS_T_RBracket:
-  case MS_T_RBrace:
-  case MS_T_BlockClose:
-  case MS_T_Question:
-    return false;
-  default:
-    return true;
-  }
+  return at == 1 || (ms_tok_meta[tokens[at - 2].kind].flags & MS_TF_END_OPERAND) == 0;
 }
 
 bool fmt_token_space(const MsToken *tokens, size_t at) {

@@ -72,4 +72,7 @@ size_t ms_bounds_interp_end(const MsBounds *bounds, size_t start);
 /* Position after advancing from `from` to `to` through normalised text, restoring CR bytes. */
 MsPos ms_bounds_restore_offset(const MsBounds *bounds, MsPos from, MsPos to);
 
+size_t ms_lex_count_newlines(MsSpan source);
+void *ms_lex_copy_out(MsArena *arena, const void *items, size_t count, size_t size, size_t alignment);
+
 #endif

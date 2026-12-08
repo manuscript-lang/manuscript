@@ -1,15 +1,11 @@
 /* Owns the token kind table: display texts, keyword lookup and contextual keywords. */
 #include "compiler/syntax/token.h"
 
-static const char *const TOKEN_TEXT[] = {
-#define X(name, text) text,
+const MsTokMeta ms_tok_meta[MS_T_COUNT] = {
+#define X(name, text, flags, prec) {text, flags, prec},
     MS_TOKENS(X)
 #undef X
 };
-
-const char *ms_tok_str(MsTok kind) {
-  return TOKEN_TEXT[kind];
-}
 
 typedef struct Keyword {
   const char *word;
@@ -76,28 +72,4 @@ MsTok ms_tok_from_word(MsSpan word) {
     }
   }
   return MS_T_Name;
-}
-
-bool ms_tok_is_contextual(MsTok kind) {
-  switch (kind) {
-  case MS_T_Break:
-  case MS_T_Continue:
-  case MS_T_Enum:
-  case MS_T_Export:
-  case MS_T_Extern:
-  case MS_T_Fixture:
-  case MS_T_For:
-  case MS_T_If:
-  case MS_T_Import:
-  case MS_T_In:
-  case MS_T_Interface:
-  case MS_T_Match:
-  case MS_T_Return:
-  case MS_T_Test:
-  case MS_T_Type:
-  case MS_T_While:
-    return true;
-  default:
-    return false;
-  }
 }

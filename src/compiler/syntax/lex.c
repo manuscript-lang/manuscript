@@ -257,7 +257,7 @@ static bool has_crlf(MsSpan source) {
   return false;
 }
 
-static size_t count_newlines(MsSpan source) {
+size_t ms_lex_count_newlines(MsSpan source) {
   size_t count = 0;
   for (size_t index = 0; index < source.len; index++) {
     count += source.ptr[index] == '\n';
@@ -273,7 +273,7 @@ static MsSpan normalize_source(MsArena *arena, MsSpan source, const uint32_t **o
     return source;
   }
   uint8_t *destination = ms_arena_alloc(arena, source.len + 1, 1);
-  uint32_t *line_offsets = MS_ARENA_NEW_ARRAY(arena, uint32_t, count_newlines(source) + 1);
+  uint32_t *line_offsets = MS_ARENA_NEW_ARRAY(arena, uint32_t, ms_lex_count_newlines(source) + 1);
   size_t written = 0, lines = 1;
   uint32_t removed = 0;
   for (size_t index = 0; index < source.len; index++) {
@@ -293,7 +293,7 @@ static MsSpan normalize_source(MsArena *arena, MsSpan source, const uint32_t **o
 }
 
 /* Copies a scratch list into the arena; the result is never NULL. */
-static void *copy_out(MsArena *arena, const void *items, size_t count, size_t size, size_t alignment) {
+void *ms_lex_copy_out(MsArena *arena, const void *items, size_t count, size_t size, size_t alignment) {
   size_t bytes = 0;
   if (!ms_size_mul(count, size, &bytes)) {
     ms_fatal(MS_FATAL_OVERFLOW, "lexer output size overflows");
@@ -309,15 +309,15 @@ static void export_lexed(Scanner *s, const uint32_t *offsets, MsLexed *out) {
   sort_ranges(&s->strings);
   sort_ranges(&s->interps);
   out->source = ms_span_of(s->src, s->n);
-  out->tokens = copy_out(s->arena, s->tokens.ptr, s->tokens.len, sizeof(MsToken), _Alignof(MsToken));
+  out->tokens = ms_lex_copy_out(s->arena, s->tokens.ptr, s->tokens.len, sizeof(MsToken), _Alignof(MsToken));
   out->ntokens = s->tokens.len;
-  out->blocks = copy_out(s->arena, s->blocks.ptr, s->blocks.len, sizeof(MsByteRange), _Alignof(MsByteRange));
+  out->blocks = ms_lex_copy_out(s->arena, s->blocks.ptr, s->blocks.len, sizeof(MsByteRange), _Alignof(MsByteRange));
   out->nblocks = s->blocks.len;
   out->bounds.strings =
-      copy_out(s->arena, s->strings.ptr, s->strings.len, sizeof(MsByteRange), _Alignof(MsByteRange));
+      ms_lex_copy_out(s->arena, s->strings.ptr, s->strings.len, sizeof(MsByteRange), _Alignof(MsByteRange));
   out->bounds.nstrings = s->strings.len;
   out->bounds.interps =
-      copy_out(s->arena, s->interps.ptr, s->interps.len, sizeof(MsByteRange), _Alignof(MsByteRange));
+      ms_lex_copy_out(s->arena, s->interps.ptr, s->interps.len, sizeof(MsByteRange), _Alignof(MsByteRange));
   out->bounds.ninterps = s->interps.len;
   out->bounds.line_offsets = offsets;
 }
@@ -404,7 +404,7 @@ bool ms_lex_interpolation(MsArena *arena, MsSpan source, size_t origin, const Ms
   __builtin_memmove(&s.tokens.ptr[closing], &s.tokens.ptr[closing + 1],
                     (s.tokens.len - closing - 1) * sizeof(MsToken));
   s.tokens.len--;
-  *tokens = copy_out(arena, s.tokens.ptr, s.tokens.len, sizeof(MsToken), _Alignof(MsToken));
+  *tokens = ms_lex_copy_out(arena, s.tokens.ptr, s.tokens.len, sizeof(MsToken), _Alignof(MsToken));
   *count = s.tokens.len;
   scanner_free(&s);
   return true;
@@ -519,7 +519,7 @@ bool *ms_lex_continuations(MsArena *arena, MsSpan source, const bool *roots, siz
   MsDiag scratch = {0};
   Scanner s;
   scanner_init(&s, arena, text, offsets, &scratch);
-  size_t count = count_newlines(source) + 1;
+  size_t count = ms_lex_count_newlines(source) + 1;
   bool *lines = MS_ARENA_NEW_ARRAY(arena, bool, count);
   Continuations c = {0};
   while (s.offset < s.n) {
@@ -568,7 +568,7 @@ size_t ms_lex_skim(MsArena *arena, MsSpan source, MsSkimSpan **out) {
     skim_list_push(&spans, ((MsSkimSpan){comment ? MS_SKIM_COMMENT : MS_SKIM_TEXT,
                                          source_offset(&s, start, line), source_offset(&s, s.offset, s.line)}));
   }
-  *out = copy_out(arena, spans.ptr, spans.len, sizeof(MsSkimSpan), _Alignof(MsSkimSpan));
+  *out = ms_lex_copy_out(arena, spans.ptr, spans.len, sizeof(MsSkimSpan), _Alignof(MsSkimSpan));
   const size_t count = spans.len;
   skim_list_free(&spans);
   scanner_free(&s);

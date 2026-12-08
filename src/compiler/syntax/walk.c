@@ -1,8 +1,30 @@
 /* Source-order walker (ms/walk.h). */
 #include "compiler/syntax/walk.h"
 
-static void walk_params(const MsVisitor *v, MsParams params) {
+static void walk_params(const MsVisitor *v, MsParams params, bool call_hook);
+
+static void walk_type(const MsVisitor *v, const MsTypeRef *t) {
+  if (t == NULL || v->params == NULL) {
+    return;
+  }
+  if (t->kind == MS_TYPE_NAMED) {
+    for (uint32_t i = 0; i < t->args.len; i++) {
+      walk_type(v, t->args.ptr[i]);
+    }
+  } else if (t->kind == MS_TYPE_ARRAY) {
+    walk_type(v, t->result);
+  } else {
+    walk_params(v, t->params, true);
+    walk_type(v, t->result);
+  }
+}
+
+static void walk_params(const MsVisitor *v, MsParams params, bool call_hook) {
+  if (call_hook && v->params != NULL) {
+    v->params(v->ctx, params);
+  }
   for (uint32_t i = 0; i < params.len; i++) {
+    walk_type(v, params.ptr[i]->ty);
     if (params.ptr[i]->def != NULL) {
       ms_walk_expr(v, params.ptr[i]->def);
     }
@@ -12,6 +34,7 @@ static void walk_params(const MsVisitor *v, MsParams params) {
 static void walk_methods(const MsVisitor *v, MsMethod *const *methods, uint32_t count) {
   for (uint32_t i = 0; i < count; i++) {
     ms_walk_callable(v, methods[i]->func.params, methods[i]->func.body);
+    walk_type(v, methods[i]->func.result);
   }
 }
 
@@ -19,15 +42,23 @@ void ms_walk_decl(const MsVisitor *v, const MsDecl *d) {
   switch ((MsDeclKind)d->kind) {
   case MS_D_FN:
     ms_walk_callable(v, d->u.fn.params, d->u.fn.body);
+    walk_type(v, d->u.fn.result);
     break;
   case MS_D_CONST:
     ms_walk_expr(v, d->u.konst.value);
     break;
   case MS_D_TYPE:
-    walk_params(v, d->u.type.fields);
+    walk_params(v, d->u.type.fields, false);
     break;
   case MS_D_ENUM:
+    for (uint32_t i = 0; i < d->u.enumeration.cases.len; i++) {
+      walk_params(v, d->u.enumeration.cases.ptr[i]->fields, true);
+    }
+    break;
   case MS_D_ALIAS:
+    for (uint32_t i = 0; i < d->u.alias.targets.len; i++) {
+      walk_type(v, d->u.alias.targets.ptr[i]);
+    }
     break;
   case MS_D_INTERFACE:
     walk_methods(v, d->u.iface.methods.ptr, d->u.iface.methods.len);
@@ -42,7 +73,7 @@ void ms_walk_decl(const MsVisitor *v, const MsDecl *d) {
 }
 
 void ms_walk_callable(const MsVisitor *v, MsParams params, MsStmts body) {
-  walk_params(v, params);
+  walk_params(v, params, true);
   ms_walk_block(v, body);
 }
 
@@ -155,6 +186,7 @@ static void walk_children(const MsVisitor *v, const MsExpr *e) {
     break;
   case MS_E_LAMBDA:
     ms_walk_callable(v, e->u.lambda.params, e->u.lambda.body);
+    walk_type(v, e->u.lambda.result);
     break;
   case MS_E_CALL:
     ms_walk_expr(v, e->u.call.callee);

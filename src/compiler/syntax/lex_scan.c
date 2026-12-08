@@ -511,18 +511,8 @@ static bool brace_destructures(const Scanner *s) {
 /* Whether a `{` here opens a map literal: it follows a token that expects an operand. Anywhere
  * else it opens a block (or a destructuring pattern). */
 static bool brace_is_map(const Scanner *s) {
-  static const bool map_prev[MS_T_COUNT] = {
-      [MS_T_LParen] = true,      [MS_T_LBracket] = true, [MS_T_Comma] = true,  [MS_T_Assign] = true,
-      [MS_T_ColonAssign] = true, [MS_T_Colon] = true,    [MS_T_Return] = true, [MS_T_For] = true,
-      [MS_T_Plus] = true,        [MS_T_Minus] = true,    [MS_T_Star] = true,   [MS_T_Slash] = true,
-      [MS_T_Percent] = true,     [MS_T_EqEq] = true,     [MS_T_NotEq] = true,  [MS_T_Lt] = true,
-      [MS_T_Gt] = true,          [MS_T_Le] = true,       [MS_T_Ge] = true,     [MS_T_And] = true,
-      [MS_T_Or] = true,          [MS_T_Not] = true,      [MS_T_In] = true,     [MS_T_Pipe] = true,
-      [MS_T_Amp] = true,         [MS_T_Caret] = true,    [MS_T_Tilde] = true,  [MS_T_Shl] = true,
-      [MS_T_Shr] = true,         [MS_T_Ushr] = true,
-  };
   int last = lex_last_kind(s);
-  return last >= 0 && last < MS_T_COUNT && map_prev[last];
+  return last >= 0 && last < MS_T_COUNT && (ms_tok_meta[last].flags & MS_TF_MAP_PREV) != 0;
 }
 
 static void open_delimiter(Scanner *s, MsPos pos, uint8_t b) {

@@ -473,18 +473,6 @@ MS_NODISCARD static bool parse_module(Parser *p, ImportList *imports, DeclList *
   return true;
 }
 
-static void *copy_out(MsArena *arena, const void *items, size_t count, size_t size, size_t alignment) {
-  size_t bytes = 0;
-  if (!ms_size_mul(count, size, &bytes)) {
-    ms_fatal(MS_FATAL_OVERFLOW, "module size overflows");
-  }
-  void *copy = ms_arena_alloc(arena, bytes ? bytes : 1, alignment);
-  if (bytes != 0) {
-    __builtin_memcpy(copy, items, bytes);
-  }
-  return copy;
-}
-
 bool ms_parse(MsArena *arena, MsNames *names, MsSpan source, MsModule *out, MsDiag *diag) {
   return ms_parse_chunk(arena, names, source, (MsChunk){0}, out, diag);
 }
@@ -655,13 +643,13 @@ static bool parse_file(MsArena *arena, MsNames *names, MsSpan source, MsChunk ch
   bool ok = parse_module(&p, &imports, &decls);
   if (ok) {
     out->nimports = (uint32_t)imports.len;
-    out->imports = copy_out(arena, imports.ptr, imports.len, sizeof(MsImport), _Alignof(MsImport));
+    out->imports = ms_lex_copy_out(arena, imports.ptr, imports.len, sizeof(MsImport), _Alignof(MsImport));
     out->ndecls = (uint32_t)decls.len;
-    out->decls = copy_out(arena, decls.ptr, decls.len, sizeof(MsDecl *), _Alignof(MsDecl *));
+    out->decls = ms_lex_copy_out(arena, decls.ptr, decls.len, sizeof(MsDecl *), _Alignof(MsDecl *));
     out->node_count = p.next_id;
     out->nredundant_error = (uint32_t)st.redundant.len;
-    out->redundant_error = copy_out(arena, st.redundant.ptr, st.redundant.len, sizeof(MsOffsetRange),
-                                    _Alignof(MsOffsetRange));
+    out->redundant_error = ms_lex_copy_out(arena, st.redundant.ptr, st.redundant.len, sizeof(MsOffsetRange),
+                                           _Alignof(MsOffsetRange));
   }
   free_stacks(&st);
   import_list_free(&imports);
@@ -687,7 +675,7 @@ bool ms_parse_bodies(MsArena *arena, MsNames *names, MsSpan source, const MsBody
       }
       seen.ptr[kept++] = seen.ptr[at];
     }
-    *log = copy_out(arena, seen.ptr, kept, sizeof(MsBodyRange), _Alignof(MsBodyRange));
+    *log = ms_lex_copy_out(arena, seen.ptr, kept, sizeof(MsBodyRange), _Alignof(MsBodyRange));
     *nlog = kept;
   }
   body_list_free(&seen);
