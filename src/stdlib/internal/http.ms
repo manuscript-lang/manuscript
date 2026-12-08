@@ -1,6 +1,7 @@
 import (
-	Bytes from "@std/bytes.ms",
-	HttpHeaders, HttpServerOptions from "@std/net/http.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
+	TlsOptions from "@std/net/tls.ms",
 
 	NativeConnection, NativeNetwork from "@std/internal/net.ms",
 )
@@ -8,8 +9,6 @@ import (
 export extern type NativeHttpClient
 
 export extern type NativeCurlTransfer
-
-export extern type NativeExchange
 
 export extern type NativeServing
 
@@ -69,104 +68,168 @@ export extern fn msstd_curl_transfer_discard(t NativeCurlTransfer) Void
 
 export extern fn msstd_curl_transfer_close(t NativeCurlTransfer) Void
 
-export extern fn msstd_http_serving_new(
+export extern fn msstd_serve_rt_new(
 	address String,
-	options HttpServerOptions,
-	handler fn(move NativeExchange) Int
+	max_requests,
+	max_body,
+	max_response,
+	max_header,
+	timeout_ns,
+	grace_ns Int,
+	has_tls Bool,
+	tls TlsOptions,
+	move handler fn(Int) Int,
+	conn_entry,
+	h2_drop CFn[fn(Ptr[Void]) Void]
 ) NativeServing!
 
-// Another handle on the same serving, for a connection promise to own.
-// What one worker needs from the serving, as plain data a worker promise owns.
-export extern fn msstd_http_serving_spec(serving NativeServing) NativeWorkerSpec
+export extern fn msstd_serve_rt_spec(serving NativeServing) NativeWorkerSpec
 
-export extern fn msstd_http_serving_address(serving NativeServing) String
+export extern fn msstd_serve_rt_address(serving NativeServing) String
 
-// The next connection, owned by the returned handle until a worker adopts it.
-export extern fn msstd_http_serving_accept(serving NativeServing) NativeAccepted!
+export extern fn msstd_serve_rt_accept(serving NativeServing) NativeAccepted!
 
-// A worker engine on the calling thread; it adopts connections and serves them from the
-// poller.
-export extern fn msstd_http_serving_worker(spec NativeWorkerSpec) NativeWorker!
+export extern fn msstd_serve_rt_worker_new(spec NativeWorkerSpec) NativeWorker!
 
-// Takes the connection out of `accepted`; a closed worker leaves it there to close with
-// the handle.
-export extern fn msstd_http_worker_adopt(
+export extern fn msstd_serve_rt_worker_adopt(
 	worker NativeWorker,
 	accepted NativeAccepted,
 ) Void
 
-// Drains the worker's connections and ends it.
-export extern fn msstd_http_worker_close(worker NativeWorker) Void
+export extern fn msstd_serve_rt_worker_close(worker NativeWorker) Void
 
-export extern fn msstd_http_serving_release(serving NativeServing) Void
+export extern fn msstd_serve_rt_release(serving NativeServing) Void
 
-export extern fn msstd_http_exchange_close(handle NativeExchange) Void
+export extern fn msstd_serve_rt_conn_hijack(conn Int) NativeConnection
 
-export extern fn msstd_http_exchange_headers(handle NativeExchange) HttpHeaders
+export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) NativeConnection?!
 
-export extern fn msstd_http_exchange_method(handle NativeExchange) String
+export extern fn ms_serve_realtime_seconds() Int
 
-export extern fn msstd_http_exchange_path(handle NativeExchange) String
+export extern fn ms_serve_deadline_after(timeout_ns Int) Int
 
-export extern fn msstd_http_exchange_protocol(handle NativeExchange) String
+export extern fn ms_serve_ptr_to_int(p ConstPtr[Void]) Int
 
-export extern fn msstd_http_exchange_query(handle NativeExchange) String
+export extern fn ms_serve_int_to_ptr(v Int) Ptr[Void]
 
-export extern fn msstd_http_exchange_read(handle NativeExchange, max_bytes Int?) Bytes?!
+export extern fn ms_serve_rt_conn_get(conn Ptr[Void], which Int) Int
 
-export extern fn msstd_http_exchange_send_headers(
-	handle NativeExchange,
-	status Int,
-	headers HttpHeaders,
-) Void!
+export extern fn ms_serve_rt_conn_set(conn Ptr[Void], which, val Int) Void
 
-export extern fn msstd_http_exchange_send(
-	handle NativeExchange,
-	status Int,
-	headers HttpHeaders,
-	body Bytes,
-) Void!
+export extern fn ms_serve_rt_conn_admit(conn Ptr[Void]) UInt8
 
-export extern fn msstd_http_exchange_write(handle NativeExchange, data String) Void!
+export extern fn ms_serve_rt_conn_unadmit(conn Ptr[Void]) Void
 
-export extern fn msstd_http_exchange_write_bytes(
-	handle NativeExchange,
-	data Bytes,
-) Void!
+export extern fn ms_serve_rt_conn_idle_list(conn Ptr[Void]) Void
 
-export extern fn msstd_http_exchange_share(handle NativeExchange) NativeExchange
+export extern fn ms_serve_rt_conn_idle_unlist(conn Ptr[Void]) UInt8
 
-export extern fn msstd_http_exchange_hijacked(handle NativeExchange) NativeConnection?!
+export extern fn ms_serve_rt_conn_handshake(conn Ptr[Void], timeout_ns Int) UInt8
 
-export extern fn msstd_http_exchange_upgrade_flags(handle NativeExchange) Int
+export extern fn msstd_serve_rt_conn_unread(conn Ptr[Void]) Bytes
 
-export extern fn msstd_http_exchange_reject_upgrade(
-	handle NativeExchange,
-	response Bytes,
+export extern fn ms_serve_rt_conn_consume(conn Ptr[Void], n Int) Void
+
+export extern fn ms_serve_rt_conn_fill(conn Ptr[Void], deadline_ns Int) UInt8
+
+export extern fn ms_serve_rt_conn_write_ptr(
+	conn Ptr[Void],
+	ptr ConstPtr[UInt8]?,
+	len,
+	deadline_ns Int,
+) UInt8
+
+export extern fn ms_serve_rt_conn_shutdown_write(conn Ptr[Void]) Void
+
+export extern fn ms_serve_rt_conn_drain_peer(conn Ptr[Void]) Void
+
+export extern fn ms_serve_rt_conn_close(conn Ptr[Void]) Void
+
+export extern fn ms_serve_rt_call_handler(
+	conn Ptr[Void],
+	exchange_addr,
+	deadline_ns Int,
+	watch_peer UInt8,
+) Int32
+
+export extern fn ms_serve_slots_new() Ptr[Void]?
+
+export extern fn ms_serve_slots_free(slots Ptr[Void]?) Void
+
+export extern fn msstd_serve_slot_swap_bb(
+	slots Ptr[Void],
+	idx Int,
+	var val BytesBuilder,
 ) Void
 
-export extern fn msstd_http_exchange_hijack(
-	handle NativeExchange,
-	response Bytes,
-) NativeConnection!
+export extern fn msstd_serve_slot_swap_ints(
+	slots Ptr[Void],
+	idx Int,
+	var val List[Int],
+) Void
 
-export extern fn msstd_http_exchange_take_leftover(handle NativeExchange) Bytes
+export extern fn msstd_serve_slot_swap_str(
+	slots Ptr[Void],
+	idx Int,
+	var val String,
+) Void
 
-export extern fn msstd_http_headers_append(
-	headers HttpHeaders,
-	name String,
-	value Bytes,
-) Void!
+export extern fn msstd_serve_slot_clone_bb(slots Ptr[Void], idx Int) BytesBuilder
 
-export extern fn msstd_http_headers_values(value HttpHeaders, name String) List[Bytes]?
+export extern fn msstd_serve_slot_clone_ints(slots Ptr[Void], idx Int) List[Int]
 
-export extern fn msstd_http_headers_names(value HttpHeaders) List[String]
+export extern fn msstd_serve_slot_clone_str(slots Ptr[Void], idx Int) String
 
-export extern fn msstd_http_headers_remove(value HttpHeaders, name String) Bool
+export extern fn msstd_serve_copy_bb(src Ptr[Void], len Int) BytesBuilder
 
-export extern fn msstd_http_headers_clone(value HttpHeaders) HttpHeaders
+export extern fn msstd_serve_copy_ints(src Ptr[Void], len Int) List[Int]
 
-export extern fn msstd_http_headers_new() HttpHeaders
+export extern fn msstd_serve_copy_str(src Ptr[Void], len Int) String
+
+export extern fn ms_serve_rt_conn_take_h2(conn Ptr[Void]) Ptr[Void]?
+
+export extern fn ms_serve_rt_conn_set_h2_state(
+	conn,
+	session,
+	ng_session Ptr[Void]?,
+	writer_token UInt64,
+) Void
+
+export extern fn ms_serve_rt_spawn(
+	entry CFn[fn(Ptr[Void]) Void],
+	arg Ptr[Void],
+	detached UInt8,
+) UInt64
+
+export extern fn ms_serve_rt_task_cancel(handle UInt64) Void
+
+export extern fn ms_serve_rt_task_join(handle UInt64) Void
+
+export extern fn ms_serve_rt_token_new() UInt64
+
+export extern fn ms_serve_rt_token_park_at(token UInt64, deadline_ns Int) Int32
+
+export extern fn ms_serve_rt_token_post(token UInt64) Void
+
+export extern fn ms_serve_rt_token_free(token UInt64) Void
+
+export extern fn ms_serve_rt_shield_enter() Void
+
+export extern fn ms_serve_rt_shield_exit() Void
+
+export extern fn ms_serve_h2_set_on_header(
+	callbacks Ptr[Void],
+	cb CFn[
+		fn(
+			Ptr[Void],
+			Int32,
+			ConstPtr[UInt8],
+			CSize,
+			ConstPtr[UInt8],
+			CSize,
+		) CInt
+	],
+) Void
 
 // The scheduler threads the runtime starts at most.
 export extern fn msrt_runtime_limit() Int

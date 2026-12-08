@@ -11,14 +11,15 @@ import (
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	zlib_ws_deflate, zlib_ws_inflate from "@std/internal/compress.ms",
-	NativeExchange,
-	msstd_http_exchange_headers,
-	msstd_http_exchange_hijack,
-	msstd_http_exchange_hijacked,
-	msstd_http_exchange_method,
-	msstd_http_exchange_reject_upgrade,
-	msstd_http_exchange_take_leftover,
-	msstd_http_exchange_upgrade_flags from "@std/internal/http.ms",
+	ms_serve_int_to_ptr, ms_serve_ptr_to_int from "@std/internal/http.ms",
+	serve_exchange_hijack,
+	serve_exchange_hijacked,
+	serve_exchange_method,
+	serve_exchange_reject_upgrade,
+	serve_exchange_set_ws_shared,
+	serve_exchange_take_leftover,
+	serve_exchange_upgrade_flags,
+	serve_exchange_ws_shared from "@std/internal/http_serve.ms",
 	msrt_bits_bit_xor from "@std/internal/math.ms",
 	NativeConnection,
 	NativeNetwork,
@@ -137,10 +138,6 @@ extern type WsShared {
 	head, tail Ptr[WsQueueNode]?
 }
 
-extern type WsGuardSlot {
-	shared Ptr[WsShared]?
-}
-
 type ShieldGuard {
 	active Bool
 }
@@ -209,27 +206,27 @@ fn move FlushGuard.close() Void! {
 }
 
 export type WsExchangeRef {
-	slot Ptr[WsGuardSlot]?
+	exchange_addr Int
 }
 
 export type WsExchangeGuard {
-	exchange NativeExchange
-	slot Ptr[WsGuardSlot]?
+	exchange_addr Int
 }
 
 fn move WsExchangeGuard.close() Void! {
-	slot := self.slot
-	self.slot = null
+	addr := self.exchange_addr
+	self.exchange_addr = 0
 
-	if slot != null {
-		sh := slot.read().shared
+	if addr != 0 {
+		sh_addr := serve_exchange_ws_shared(addr)
 
-		if sh != null {
-			close_hijacked(sh, self.exchange)
-			ws_shared_release(sh)
+		if sh_addr != 0 {
+			serve_exchange_set_ws_shared(addr, 0)
+
+			s Ptr[WsShared] := ms_serve_int_to_ptr(sh_addr)
+			close_hijacked(s, addr)
+			ws_shared_release(s)
 		}
-
-		free(slot)
 	}
 }
 
@@ -655,10 +652,6 @@ fn store_node(dst Ptr[WsQueueNode], value WsQueueNode) Void {
 	void memcpy(dst, const_pointer_to(value), to_csize(c_size[WsQueueNode]()))
 }
 
-fn store_slot(dst Ptr[WsGuardSlot], value WsGuardSlot) Void {
-	void memcpy(dst, const_pointer_to(value), to_csize(c_size[WsGuardSlot]()))
-}
-
 fn lock_of(shared Ptr[WsShared]) Ptr[Void]? {
 	return shared.read().lock
 }
@@ -807,38 +800,34 @@ fn ws_shared_release_handle(sh Ptr[WsShared], conn NativeConnection) Void {
 	ws_shared_release(sh)
 }
 
-fn close_hijacked(sh Ptr[WsShared], exchange NativeExchange) Void {
-	if conn := msstd_http_exchange_hijacked(exchange) {
-		if conn != null { ws_close_session(sh, conn) }
+fn close_hijacked(sh Ptr[WsShared], exchange_addr Int) Void {
+	if res := serve_exchange_hijacked(exchange_addr) {
+		if res != null { ws_close_session(sh, res) }
 	}
 }
 
-export fn ws_guard_new(move exchange NativeExchange) WsExchangeGuard {
-	raw := calloc(1, to_csize(c_size[WsGuardSlot]()))
-
-	if raw != null {
-		slot Ptr[WsGuardSlot] := raw
-		return WsExchangeGuard(exchange: exchange, slot: slot)
-	}
-
-	return WsExchangeGuard(exchange: exchange, slot: null)
+export fn ws_guard_new(exchange_addr Int) WsExchangeGuard {
+	return WsExchangeGuard(exchange_addr: exchange_addr)
 }
 
 export fn ws_guard_ptr(guard WsExchangeGuard) WsExchangeRef {
-	return WsExchangeRef(slot: guard.slot)
+	return WsExchangeRef(exchange_addr: guard.exchange_addr)
 }
 
-export fn ws_guard_close_now(ws_ref WsExchangeRef, exchange NativeExchange) Void {
-	slot := ws_ref.slot
-	if slot == null { return }
+export fn ws_guard_close_now(ws_ref WsExchangeRef, exchange_addr Int) Void {
+	if exchange_addr == 0 { return }
 
-	sh := slot.read().shared
-	if sh != null { close_hijacked(sh, exchange) }
+	sh_addr := serve_exchange_ws_shared(exchange_addr)
+
+	if sh_addr != 0 {
+		s Ptr[WsShared] := ms_serve_int_to_ptr(sh_addr)
+		close_hijacked(s, exchange_addr)
+	}
 }
 
 fn ws_guard_attach(ws_ref WsExchangeRef, sh Ptr[WsShared]) Void {
-	slot := ws_ref.slot
-	if slot == null { return }
+	addr := ws_ref.exchange_addr
+	if addr == 0 { return }
 
 	lock := lock_of(sh)
 	if lock == null { return }
@@ -849,7 +838,7 @@ fn ws_guard_attach(ws_ref WsExchangeRef, sh Ptr[WsShared]) Void {
 	s.refs += 1
 	store_shared(sh, s)
 	ms_http_mutex_unlock(lock)
-	store_slot(slot, WsGuardSlot(shared: sh))
+	serve_exchange_set_ws_shared(addr, ms_serve_ptr_to_int(sh))
 }
 
 fn is_control_opcode(opcode Int) Bool {
@@ -1855,7 +1844,8 @@ export fn ws_dial(
 }
 
 export fn ws_server_upgrade(
-	exchange NativeExchange,
+	exchange_addr Int,
+	hdrs HttpHeaders,
 	allowed_origins,
 	subprotocols List[String],
 	max_message_bytes Int?,
@@ -1865,7 +1855,7 @@ export fn ws_server_upgrade(
 		return error(Error("invalid input", kind: "EINVAL"))
 	}
 
-	flags := msstd_http_exchange_upgrade_flags(exchange)
+	flags := serve_exchange_upgrade_flags(exchange_addr)
 	if flags % 2 == 0 { return error(Error("invalid input", kind: "EINVAL")) }
 
 	for proto in subprotocols {
@@ -1876,8 +1866,7 @@ export fn ws_server_upgrade(
 
 	tls := (flags / 2) % 2 == 1
 	http11 := (flags / 4) % 2 == 1
-	method := msstd_http_exchange_method(exchange)
-	hdrs := msstd_http_exchange_headers(exchange)
+	method := serve_exchange_method(exchange_addr)
 	hosts := hdrs.get_all("Host")
 	host := if hosts.is_empty() { "" } else { hosts[0].clone() }
 	outcome := ws_accept_request(
@@ -1891,15 +1880,15 @@ export fn ws_server_upgrade(
 	)
 
 	if not outcome.ok {
-		msstd_http_exchange_reject_upgrade(
-			exchange,
+		serve_exchange_reject_upgrade(
+			exchange_addr,
 			ws_rejected_response(outcome.status),
 		)
 		return error(Error(outcome.message.clone(), kind: "EIO"))
 	}
 
-	conn := msstd_http_exchange_hijack(exchange, outcome.response)?
-	leftover := msstd_http_exchange_take_leftover(exchange)
+	conn := serve_exchange_hijack(exchange_addr, outcome.response)?
+	leftover := serve_exchange_take_leftover(exchange_addr)
 	sh := ws_shared_new(false)
 
 	if sh == null {

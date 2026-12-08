@@ -26,15 +26,15 @@ import (
 	NativeWorker,
 	NativeWorkerSpec,
 	msrt_runtime_limit,
-	msstd_http_serving_accept,
-	msstd_http_serving_address,
-	msstd_http_serving_new,
-	msstd_http_serving_release,
-	msstd_http_serving_spec,
-	msstd_http_serving_worker,
-	msstd_http_worker_adopt,
-	msstd_http_worker_close from "@std/internal/http.ms",
+	msstd_serve_rt_accept,
+	msstd_serve_rt_address,
+	msstd_serve_rt_release,
+	msstd_serve_rt_spec,
+	msstd_serve_rt_worker_adopt,
+	msstd_serve_rt_worker_close,
+	msstd_serve_rt_worker_new from "@std/internal/http.ms",
 	http_client_open, http_one_shot_request from "@std/internal/http_client.ms",
+	http_serving_new from "@std/internal/http_serve.ms",
 	NativeConnection,
 	NativeDatagramSocket,
 	NativeListener,
@@ -743,8 +743,18 @@ export fn serve(
 	move handler fn(var HttpExchange) Void!,
 	options HttpServerOptions = HttpServerOptions()
 ) HttpServer! {
-	serving := msstd_http_serving_new(address, options, native_handler(handler))?
-	bound := msstd_http_serving_address(serving)
+	serving := http_serving_new(
+		address,
+		options.max_requests,
+		options.max_body_bytes,
+		options.max_response_bytes,
+		options.max_header_bytes,
+		options.timeout,
+		options.grace,
+		options.tls,
+		native_handler(handler),
+	)?
+	bound := msstd_serve_rt_address(serving)
 	listening := ServingHandle(serving: serving)
 
 	// The accept loop owns the listener; each worker owns a share of the options and
@@ -767,7 +777,7 @@ type ServingHandle {
 }
 
 fn move ServingHandle.close() Void! {
-	msstd_http_serving_release(self.serving)
+	msstd_serve_rt_release(self.serving)
 }
 
 // One worker's HTTP engine, which owns its connections as poller registrations rather
@@ -777,7 +787,7 @@ type WorkerHandle {
 }
 
 fn move WorkerHandle.close() Void! {
-	msstd_http_worker_close(self.worker)
+	msstd_serve_rt_worker_close(self.worker)
 }
 
 // The accept loop's pipes and workers. Its close, which runs when the loop returns, is
@@ -815,7 +825,7 @@ fn accept_loop(listening ServingHandle, count Int) Void! {
 		queue := pipe[NativeAccepted](1024)
 		accepting.deals.append(queue.writer())
 
-		spec := msstd_http_serving_spec(listening.serving)
+		spec := msstd_serve_rt_spec(listening.serving)
 		accepting.workers.append(start_worker(spec, queue))
 		i += 1
 	}
@@ -827,7 +837,7 @@ fn accept_loop(listening ServingHandle, count Int) Void! {
 	var pause = 5000000
 
 	while true {
-		accepted := msstd_http_serving_accept(listening.serving)
+		accepted := msstd_serve_rt_accept(listening.serving)
 
 		if accepted.is_error() {
 			if accepted.err().kind == "EBADF" { return ok() }
@@ -862,7 +872,7 @@ fn start_worker(
 // Runs one worker on the thread the runtime placed this promise on: it adopts each
 // connection it is dealt, and the poller drives them from there.
 fn serve_worker(spec NativeWorkerSpec, input Pipe[NativeAccepted]) Void! {
-	engine := WorkerHandle(worker: msstd_http_serving_worker(spec)?)
+	engine := WorkerHandle(worker: msstd_serve_rt_worker_new(spec)?)
 
 	while true {
 		item := input.receive()
@@ -871,7 +881,7 @@ fn serve_worker(spec NativeWorkerSpec, input Pipe[NativeAccepted]) Void! {
 		raw := item.get()
 
 		if raw != null {
-			msstd_http_worker_adopt(engine.worker, raw)
+			msstd_serve_rt_worker_adopt(engine.worker, raw)
 		} else {
 			break
 		}

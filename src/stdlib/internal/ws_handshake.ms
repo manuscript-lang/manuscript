@@ -5,14 +5,10 @@ import (
 	CInt, CSize, CUInt, ConstPtr, Ptr, bytes_ptr, pointer_to from "@std/c.ms",
 	base64_encode from "@std/data/encoding.ms",
 	is_valid from "@std/data/utf8.ms",
-	HttpHeaders from "@std/net/http.ms",
+	HttpHeaders, headers from "@std/net/http.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
 	sha1_digest from "@std/internal/crypto.ms",
-	msstd_http_headers_append,
-	msstd_http_headers_names,
-	msstd_http_headers_new,
-	msstd_http_headers_values from "@std/internal/http.ms",
 )
 
 WS_GUID := "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -322,7 +318,7 @@ fn line_has_token(line, value Bytes) Bool {
 }
 
 fn token_list_contains(fields HttpHeaders, name, value String) Bool {
-	lines := msstd_http_headers_values(fields, name)
+	lines := fields.get_all_bytes(name)
 	if lines == null { return false }
 
 	needle := value.view_bytes()
@@ -402,7 +398,7 @@ fn find_deflate(fields HttpHeaders) DeflateOffer {
 		server_no_context_takeover: false,
 		client_no_context_takeover: false,
 	)
-	lines := msstd_http_headers_values(fields, "Sec-WebSocket-Extensions")
+	lines := fields.get_all_bytes("Sec-WebSocket-Extensions")
 	if lines == null { return offer }
 
 	for line in lines {
@@ -427,7 +423,7 @@ fn trim_ows(s Bytes) Bytes {
 }
 
 fn select_subprotocol(fields HttpHeaders, offered List[String]) String {
-	lines := msstd_http_headers_values(fields, "Sec-WebSocket-Protocol")
+	lines := fields.get_all_bytes("Sec-WebSocket-Protocol")
 	if lines == null or lines.is_empty() { return "" }
 
 	line := trim_ows(lines[0])
@@ -467,7 +463,7 @@ fn origin_allowed(
 	tls Bool,
 	allowed List[String],
 ) Bool {
-	origins := msstd_http_headers_values(fields, "Origin")
+	origins := fields.get_all_bytes("Origin")
 	if origins == null or origins.is_empty() { return true }
 
 	origin := origins[0]
@@ -546,7 +542,7 @@ export fn ws_accept_request(
 	}
 
 	if not token_list_contains(fields, "Sec-WebSocket-Version", "13") {
-		has := msstd_http_headers_values(fields, "Sec-WebSocket-Version") != null
+		has := fields.contains("Sec-WebSocket-Version")
 		return reject_outcome(
 			if has { 426 } else { 400 },
 			"websocket: 'Sec-WebSocket-Version' header must include 13",
@@ -557,7 +553,7 @@ export fn ws_accept_request(
 		return reject_outcome(403, "websocket: request origin not allowed")
 	}
 
-	keys := msstd_http_headers_values(fields, "Sec-WebSocket-Key")
+	keys := fields.get_all_bytes("Sec-WebSocket-Key")
 	if keys == null or keys.length() != 1 or not valid_challenge_key(keys[0]) {
 		return reject_outcome(
 			400,
@@ -782,7 +778,7 @@ export fn ws_parse_url(url String) ParsedWsUrl? {
 }
 
 export fn ws_handshake_headers_valid(fields HttpHeaders) Bool {
-	for name in msstd_http_headers_names(fields) {
+	for name in fields.names() {
 		nb := name.view_bytes()
 		if (
 			not ws_valid_token(nb)
@@ -794,7 +790,7 @@ export fn ws_handshake_headers_valid(fields HttpHeaders) Bool {
 			return false
 		}
 
-		vals := msstd_http_headers_values(fields, name)
+		vals := fields.get_all_bytes(name)
 		if vals != null {
 			for val in vals {
 				if not ws_valid_header_value(val) { return false }
@@ -871,9 +867,9 @@ export fn ws_build_client_request(
 
 	var agent = "ms-http".to_bytes()
 
-	for name in msstd_http_headers_names(fields) {
+	for name in fields.names() {
 		nb := name.view_bytes()
-		vals := msstd_http_headers_values(fields, name)
+		vals := fields.get_all_bytes(name)
 
 		if vals != null {
 			for val in vals {
@@ -974,21 +970,22 @@ fn parse_status_line(line Bytes) Int? {
 }
 
 export fn ws_parse_response_head(buf Bytes, limit Int) ParsedHead {
-	empty := msstd_http_headers_new()
 	first_crlf := find_crlf(buf, 0)
 	if first_crlf == null {
 		return ParsedHead(
 			kind: if buf.length() > limit { 2 } else { 0 },
 			status: 0,
-			fields: empty,
+			fields: headers(),
 			used: 0,
 		)
 	}
 
 	status := parse_status_line(buf.view(0, first_crlf))
-	if status == null { return ParsedHead(kind: 2, status: 0, fields: empty, used: 0) }
+	if status == null {
+		return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
+	}
 
-	parsed := msstd_http_headers_new()
+	var parsed = headers()
 	var pos = first_crlf + 2
 
 	while true {
@@ -1003,34 +1000,34 @@ export fn ws_parse_response_head(buf Bytes, limit Int) ParsedHead {
 
 		first_b := line.get(0).to_int()
 		if first_b == 32 or first_b == 9 {
-			return ParsedHead(kind: 2, status: 0, fields: empty, used: 0)
+			return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
 		}
 
 		colon := line.index_of_byte(58)
 		if colon == null {
-			return ParsedHead(kind: 2, status: 0, fields: empty, used: 0)
+			return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
 		}
 
 		name_bytes := line.view(0, colon)
 		if not ws_valid_token(name_bytes) {
-			return ParsedHead(kind: 2, status: 0, fields: empty, used: 0)
+			return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
 		}
 
 		val_bytes := trim_ows(line.view(colon + 1, line.length()).clone())
 		if not ws_valid_header_value(val_bytes) {
-			return ParsedHead(kind: 2, status: 0, fields: empty, used: 0)
+			return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
 		}
 
 		name_str := name_bytes.decode_utf8() or ""
-		if msstd_http_headers_append(parsed, name_str, val_bytes).is_error() {
-			return ParsedHead(kind: 2, status: 0, fields: empty, used: 0)
+		if parsed.append_bytes(name_str, val_bytes).is_error() {
+			return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
 		}
 	}
 
 	return ParsedHead(
 		kind: if buf.length() > limit { 2 } else { 0 },
 		status: 0,
-		fields: empty,
+		fields: headers(),
 		used: 0,
 	)
 }
@@ -1047,7 +1044,7 @@ export fn ws_check_response(
 	key String,
 	offered List[String],
 ) WsCheckOutcome {
-	accept_vals := msstd_http_headers_values(fields, "Sec-WebSocket-Accept")
+	accept_vals := fields.get_all_bytes("Sec-WebSocket-Accept")
 	var accept = Bytes([])
 	if accept_vals != null {
 		if not accept_vals.is_empty() {
@@ -1055,7 +1052,7 @@ export fn ws_check_response(
 		}
 	}
 
-	proto_vals := msstd_http_headers_values(fields, "Sec-WebSocket-Protocol")
+	proto_vals := fields.get_all_bytes("Sec-WebSocket-Protocol")
 	var protocol = ""
 	if proto_vals != null {
 		if not proto_vals.is_empty() {

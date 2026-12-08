@@ -116,12 +116,11 @@ if(WIN32)
   target_link_libraries(ms_std_sockets PUBLIC iphlpapi) # GetNetworkParams: the host's DNS servers
 endif()
 
-# The WebSocket natives, over the connections of ms_std_sockets.
+# The WebSocket and HTTP server runtime natives, over the connections of ms_std_sockets.
 ms_library(ms_std_ws runtime/std
   SOURCES
-    http_serve_conn.c http_serve_steal.c http_serve_exchange.c http_serve_h2.c
-    http_serve_h2_exchange.c http_serve_abi.c
-  LINK ms_base ms_values ms_core uv ms_std_net ms_std_sockets)
+    http_serve_rt.c
+  LINK ms_base ms_values ms_core uv ms_std_net ms_std_sockets nghttp2)
 
 # @std/fs natives that work on paths: whole files, metadata, listing, directories, removal, links, attributes.
 ms_library(ms_std_fs runtime/std
@@ -130,12 +129,11 @@ ms_library(ms_std_fs runtime/std
     streams.c terminal.c terminal_read.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
-# @std/net: HTTP client engine, server framing, IP/network natives.
+# @std/net: HTTP client engine and IP/network natives.
 ms_library(ms_std_net runtime/std
   SOURCES
-    http_abi.c http_curl.c http_h1.c http_h1_body.c http_h1_framing.c http_h1_write.c h2.c h2_send.c
-    http_headers.c http_sniff.c http_target.c net.c net_addr.c net_ip.c
-  LINK ms_base ms_values ms_std_data ms_sys ms_core uv llhttp curl nghttp2 zlib openssl_crypto)
+    http_curl.c net.c net_addr.c net_ip.c
+  LINK ms_base ms_values ms_std_data ms_sys ms_core uv curl nghttp2 zlib openssl_crypto)
 
 # The libcrypto users compile against OpenSSL's generated headers, so they wait for its build.
 foreach(target ms_std_bignum ms_std_net)
