@@ -255,6 +255,4 @@ static inline uint32_t ob_finish(MirBuilder *b) {
   return mir_b_finish(b, &id) ? id : MIR_NONE;
 }
 
-#define ob_br_if mir_b_cond_seal
-
 #endif
