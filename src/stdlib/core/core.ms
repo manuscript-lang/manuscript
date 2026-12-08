@@ -291,6 +291,14 @@ export extern fn msrt_list_drain[T](var list List[T], start, end Int) List[T]
 // Copies the elements from `start` up to `end` over `list` from `target` on.
 export extern fn msrt_list_copy_within[T](var list List[T], target, start, end Int) Void
 
+// Orders `list` stably by `compare`. The compiler passes the descriptor of `T` after
+// `list`, and the closure as a comparison callback with its environment.
+export extern fn msrt_list_sort[T](var list List[T], compare fn(T, T) Int) Void
+
+// A new list of the elements of `list` ordered stably by `compare`; passed like
+// `msrt_list_sort`.
+export extern fn msrt_list_sorted[T](hold list List[T], compare fn(T, T) Int) List[T]
+
 /*
 Writes `value` as text, followed by `end` (a newline unless given), to standard output. `print(chunk, end: "")` streams text without a newline.
 A type that declares its own `to_string()` prints that text, also when nested in a list or map; other records print structurally.
