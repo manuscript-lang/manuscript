@@ -1,35 +1,20 @@
-/* compiler/check/effects_reach.h: declared effects, and which project callables reach an effect no scope
- * permits.
+/* compiler/check/effects_reach.h: declared effects and effect reachability over a checked program.
  *
- * Callables are nodes of a graph whose edges are the callables each references (calls, function values,
- * closure bodies). A callable that declares effects (`// ms: effect NAME`) shows callers its declared names
- * instead of what its body reaches. A project callable other than the entry reaches an effect it is not
- * permitted when no `allow_effect` line (on it, then in its file header) matches, and a fetched package's
- * manifest caps what its callables may reach.
+ * Callables are functions, methods, types, and constants whose edges are referenced callables (calls,
+ * function values, closure bodies, interface views, and bounded generic instantiations). A callable declaring
+ * `// ms: effect NAME` shields callers behind its declared names; project callables require `allow_effect`
+ * scopes (and package manifest caps) for every effect they reach.
  *
- * Effect names intern to bit positions and each callable owns a fixed-width row of one flat bit matrix;
- * propagation is a worklist over caller lists.
- *
- * Ownership: every output array and the spans in it live in the arena given to ms_effects_resolve; spans of
- * the input (names, labels) are borrowed and must outlive the result. */
+ * Ownership: every output array and span lives in the arena passed to ms_check_effects; the program must
+ * outlive the result. */
 #ifndef MS_COMPILER_CHECK_EFFECTS_REACH_H
 #define MS_COMPILER_CHECK_EFFECTS_REACH_H
 
 #include "base/arena.h"
+#include "base/strbuild.h"
 #include "compiler/syntax/pos.h"
 
-/* A scope of `allow_effect` patterns; `present` is false when no line was written (everything permitted by
- * this scope). */
-typedef struct MsEffectScope {
-  bool present;
-  const MsSpan *patterns;
-  uint32_t count;
-} MsEffectScope;
-
-typedef struct MsReachEdge {
-  MsName callee; /* the id of the referenced callable */
-  MsPos pos;     /* its first reference in the caller, in source order */
-} MsReachEdge;
+typedef struct MsCheckProgram MsCheckProgram;
 
 /* Purity tier of a callable, derived from declared effects and indirect capability calls. */
 typedef enum MsPurity {
@@ -37,26 +22,6 @@ typedef enum MsPurity {
   MS_PURITY_AMBIENT_PURE, /* no ambient effects, but invokes a capability interface or function value */
   MS_PURITY_EFFECTFUL     /* reaches one or more declared effects */
 } MsPurity;
-
-typedef struct MsReachNode {
-  MsName id;
-  MsName file;
-  MsSpan label; /* display name: `save`, or `Receiver.method` */
-  MsPos pos;
-  uint32_t module;    /* declaring module index */
-  uint32_t decl_node; /* declaring AST node id */
-  bool project; /* a project callable is checked; a standard-library one only contributes effects */
-  bool entry;   /* `main` is the boundary: it may perform everything */
-  bool indirect_call; /* body invokes an interface operation or function value */
-  bool shields_ffi;   /* bundled @std/ helper permitting literal `ffi` without propagating it to callers */
-  const MsSpan *declared;
-  uint32_t declared_count;
-  MsEffectScope allow_fn;   /* lines directly above the callable */
-  MsEffectScope allow_file; /* lines in the file header */
-  MsEffectScope cap;        /* a fetched package's manifest effects: no line can widen them */
-  const MsReachEdge *edges;
-  uint32_t edge_count;
-} MsReachNode;
 
 /* A project callable that reaches an effect no scope permits. */
 typedef struct MsReachViolation {
@@ -94,9 +59,13 @@ typedef struct MsReach {
   uint32_t directive_issue_count;
 } MsReach;
 
-MsReach ms_effects_resolve(const MsReachNode *nodes, uint32_t count, MsArena *arena);
+/* Runs the effects scan after ms_check_graph. */
+MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena);
 
 /* Returns the node index for `(module, decl_node)`, or UINT32_MAX when absent. */
 uint32_t ms_reach_find(const MsReach *reach, uint32_t module, uint32_t decl_node);
+
+/* The text of one violation as `ms check --only lint` words it, without file position: "`f` reaches e: f -> g; ...". */
+void ms_effect_message(MsStrBuild *out, MsSpan label, const MsReachViolation *violation);
 
 #endif

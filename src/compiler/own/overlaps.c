@@ -3,28 +3,16 @@
 
 #include "compiler/syntax/parse.h"
 
-typedef enum StepKind { STEP_FIELD, STEP_ELEMENT, STEP_INDEX } StepKind;
-typedef struct Step {
-  StepKind kind;
-  MsName name;
-  uint64_t index;
-} Step;
-typedef struct Place {
-  uint32_t root;
-  const Step *steps;
-  uint32_t count;
-} Place;
-
 typedef enum Mode { MODE_BORROW, MODE_MOVE, MODE_MUTATE } Mode;
 typedef enum OperandKind { OP_RECEIVER, OP_CALLEE, OP_ARGUMENT } OperandKind;
 
 typedef struct Held {
-  Place place;
+  MsOwnPlace place;
   bool write;
 } Held;
 
 MS_LIST_DEFINE(HeldList, held_list, Held)
-MS_LIST_DEFINE(PlaceList, place_list, Place)
+MS_LIST_DEFINE(PlaceList, place_list, MsOwnPlace)
 
 typedef struct BoundFn {
   uint32_t binding;
@@ -45,7 +33,6 @@ MS_LIST_DEFINE(OperandList, operand_list, Operand)
 typedef struct Overlaps {
   MsCheckProgram *program;
   MsClassifier *classes;
-  MsArena *arena;
   uint32_t module;
   const MsFacts *facts;
   MsSpan source;
@@ -56,96 +43,8 @@ static MsSpan name_span(const Overlaps *pass, MsName name) {
   return ms_names_span(pass->program->names, name);
 }
 
-static Place place_then(MsArena *arena, Place place, Step step) {
-  Step *steps = MS_ARENA_NEW_ARRAY(arena, Step, (size_t)place.count + 1);
-  for (uint32_t i = 0; i < place.count; i++) {
-    steps[i] = place.steps[i];
-  }
-  steps[place.count] = step;
-  return (Place){.root = place.root, .steps = steps, .count = place.count + 1};
-}
-
-static bool place_overlaps(const Place *a, const Place *b) {
-  if (a->root != b->root) {
-    return false;
-  }
-  const uint32_t shared = a->count < b->count ? a->count : b->count;
-  for (uint32_t i = 0; i < shared; i++) {
-    const Step *sa = &a->steps[i];
-    const Step *sb = &b->steps[i];
-    if (sa->kind == STEP_INDEX && sb->kind == STEP_INDEX) {
-      if (sa->index != sb->index) {
-        return false;
-      }
-    } else if (sa->kind == STEP_FIELD && sb->kind == STEP_FIELD) {
-      if (sa->name != sb->name) {
-        return false;
-      }
-    } else if (sa->kind == STEP_FIELD || sb->kind == STEP_FIELD) {
-      return false;
-    }
-  }
-  return true;
-}
-
-static bool literal_index(const Overlaps *pass, const MsExpr *index, uint64_t *value) {
-  if (index->kind != MS_E_NUMBER) {
-    return false;
-  }
-  const MsSpan text = ms_names_span(pass->program->names, index->u.sym);
-  unsigned base = 10;
-  size_t at = 0;
-  if (text.len > 2 && text.ptr[0] == '0' && (text.ptr[1] == 'x' || text.ptr[1] == 'b')) {
-    base = text.ptr[1] == 'x' ? 16 : 2;
-    at = 2;
-  }
-  uint64_t number = 0;
-  for (; at < text.len; at++) {
-    const char c = (char)text.ptr[at];
-    const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-    if (c == '_') {
-      continue;
-    }
-    if (digit < 0 || (unsigned)digit >= base || number > (UINT64_MAX - (uint64_t)digit) / base) {
-      return false;
-    }
-    number = number * base + (uint64_t)digit;
-  }
-  *value = number;
-  return true;
-}
-
-static bool place_of(Overlaps *pass, const MsExpr *expr, Place *out) {
-  MsExpr *left = NULL;
-  MsExpr *index = NULL;
-  uint32_t binding = 0;
-  if (expr->kind == MS_E_NAME) {
-    if (!ms_bind_of(pass->facts, expr->id, &binding)) {
-      return false;
-    }
-    *out = (Place){.root = binding};
-    return true;
-  }
-  if (expr->kind == MS_E_MEMBER) {
-    Place base;
-    if (!place_of(pass, expr->u.member.left, &base)) {
-      return false;
-    }
-    *out = place_then(pass->arena, base, (Step){.kind = STEP_FIELD, .name = expr->u.member.name});
-    return true;
-  }
-  if (ms_expr_index(expr, &left, &index)) {
-    Place base;
-    if (!place_of(pass, left, &base)) {
-      return false;
-    }
-    uint64_t at = 0;
-    const Step step = literal_index(pass, index, &at) ? (Step){.kind = STEP_INDEX, .index = at}
-                                                        : (Step){.kind = STEP_ELEMENT};
-    *out = place_then(pass->arena, base, step);
-    return true;
-  }
-  return false;
+static bool place_of(const Overlaps *pass, const MsExpr *expr, MsOwnPlace *out) {
+  return ms_own_place_of(pass->facts, pass->program->names, expr, true, out);
 }
 
 static bool is_copy(Overlaps *pass, const MsExpr *expr) {
@@ -154,13 +53,12 @@ static bool is_copy(Overlaps *pass, const MsExpr *expr) {
 }
 
 static void selecting_keys(Overlaps *pass, const MsExpr *expr, HeldList *out) {
-  MsExpr *left = NULL;
-  MsExpr *index = NULL;
+  MsExpr *left = NULL, *index = NULL;
   if (expr->kind == MS_E_MEMBER) {
     selecting_keys(pass, expr->u.member.left, out);
   } else if (ms_expr_index(expr, &left, &index)) {
     selecting_keys(pass, left, out);
-    Place key;
+    MsOwnPlace key;
     if (!is_copy(pass, index) && place_of(pass, index, &key)) {
       held_list_push(out, (Held){.place = key, .write = false});
     }
@@ -171,7 +69,7 @@ static void held_of(Overlaps *pass, const MsExpr *expr, Mode mode, HeldList *out
   if (expr->kind == MS_E_LAMBDA || (mode != MODE_MUTATE && is_copy(pass, expr))) {
     return;
   }
-  Place place;
+  MsOwnPlace place;
   if (place_of(pass, expr, &place)) {
     held_list_push(out, (Held){.place = place, .write = mode != MODE_BORROW});
     selecting_keys(pass, expr, out);
@@ -215,7 +113,7 @@ static void own_writes(Overlaps *pass, const MsExpr *call, PlaceList *out) {
       continue;
     }
     const Mode mode = is_recv ? receiver_mode(pass, call, &fact->args[i]) : mode_of_flags(fact->args[i].flags);
-    Place place;
+    MsOwnPlace place;
     if (mode != MODE_BORROW && place_of(pass, value, &place)) {
       place_list_push(out, place);
     }
@@ -233,7 +131,7 @@ static void collect_stmt(void *context, const MsStmt *stmt) {
   if (collect->lambdas != 0 || stmt->kind != MS_S_ASSIGN) {
     return;
   }
-  Place place;
+  MsOwnPlace place;
   if (stmt->u.assign.member_target) {
     if (place_of(collect->pass, stmt->u.assign.target, &place)) {
       place_list_push(collect->out, place);
@@ -242,7 +140,7 @@ static void collect_stmt(void *context, const MsStmt *stmt) {
   }
   const MsRef *ref = ms_facts_ref(collect->pass->facts, stmt->id);
   if (ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_PARAM)) {
-    place_list_push(collect->out, (Place){.root = ref->decl.node});
+    place_list_push(collect->out, (MsOwnPlace){.root = ref->decl.node});
   }
 }
 
@@ -300,7 +198,7 @@ static bool callable_held(Overlaps *pass, const MsExpr *expr, HeldList *out, uin
     return true;
   }
   if (ms_own_is_method_value(pass->facts, inner)) {
-    Place recv;
+    MsOwnPlace recv;
     if (place_of(pass, inner->u.member.left, &recv)) {
       const bool write = ms_own_method_mutates(pass->program, pass->facts, inner, true);
       if (write || !is_copy(pass, inner->u.member.left)) {
@@ -354,14 +252,14 @@ static void append_operand(const Overlaps *pass, MsStrBuild *out, const Operand 
                  operand->expr);
 }
 
-static bool clashes(const OperandList *operands, size_t first, const Place *place, bool held, size_t *other) {
+static bool clashes(const OperandList *operands, size_t first, const MsOwnPlace *place, bool held, size_t *other) {
   for (size_t i = 0; i < operands->len; i++) {
     if (i == first) {
       continue;
     }
     for (size_t at = 0; at < operands->ptr[i].held.len; at++) {
       const Held *entry = &operands->ptr[i].held.ptr[at];
-      if (place_overlaps(&entry->place, place) && (held || !entry->write || entry->place.count != 0)) {
+      if (ms_own_places_overlap(&entry->place, place) && (held || !entry->write || entry->place.count != 0)) {
         *other = i;
         return true;
       }
@@ -440,7 +338,7 @@ static void visit_call(Overlaps *pass, const MsExpr *call) {
     }
   } else if (callee->kind == MS_E_NAME) {
     uint32_t binding = 0;
-    Place place;
+    MsOwnPlace place;
     if (ms_bind_of(pass->facts, callee->id, &binding) && place_of(pass, callee, &place)) {
       Operand *op = add_operand(&operands, OP_CALLEE, callee);
       held_list_push(&op->held, (Held){.place = place, .write = false});
@@ -480,12 +378,11 @@ static void visit_expr(void *context, const MsExpr *expr) {
 }
 
 void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes) {
-  MsArena arena = ms_arena_new();
   for (uint32_t module = 0; module < (uint32_t)program->modules.len; module++) {
     if (program->modules.ptr[module].own_cached) {
       continue;
     }
-    Overlaps pass = {.program = program, .classes = classes, .arena = &arena, .module = module,
+    Overlaps pass = {.program = program, .classes = classes, .module = module,
                      .facts = &program->modules.ptr[module].facts, .source = program->modules.ptr[module].source};
     const MsModule *tree = program->modules.ptr[module].tree;
     const MsVisitor collector = {.ctx = &pass, .stmt = collect_bound_stmt};
@@ -497,17 +394,11 @@ void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes) {
     }
     bound_fn_list_free(&pass.bound_fns);
   }
-  ms_arena_free(&arena);
 }
 
 /* ---- borrowed error relays & function value escapes ---- */
 
-typedef struct ErrorMemoEntry {
-  uint64_t key;
-  uint8_t state; /* 1 = visiting, 2 = false, 3 = true */
-} ErrorMemoEntry;
-
-MS_LIST_DEFINE(ErrorMemoList, error_memo_list, ErrorMemoEntry)
+MS_MAP_DEFINE(ErrorMemo, error_memo, uint64_t, uint8_t, ms_hash_u64_key, ms_equal_u64_key)
 
 typedef struct Relays {
   MsCheckProgram *program;
@@ -517,7 +408,7 @@ typedef struct Relays {
   const MsExpr *callee;
   const MsExpr *applied;
   MsBindIdList views;
-  ErrorMemoList *memo;
+  ErrorMemo *memo;
   uint64_t moving;
   bool ref_result;
 } Relays;
@@ -549,20 +440,11 @@ typedef struct ErrorScan {
   const MsCheckProgram *program;
   const MsFacts *facts;
   MsParams params;
-  ErrorMemoList *memo;
+  ErrorMemo *memo;
   bool found;
 } ErrorScan;
 
-static bool callee_may_hold_error(const MsCheckProgram *program, ErrorMemoList *memo, const MsCall *call);
-
-static ErrorMemoEntry *memo_find(ErrorMemoList *memo, uint64_t key) {
-  for (size_t i = 0; i < memo->len; i++) {
-    if (memo->ptr[i].key == key) {
-      return &memo->ptr[i];
-    }
-  }
-  return NULL;
-}
+static bool callee_may_hold_error(const MsCheckProgram *program, ErrorMemo *memo, const MsCall *call);
 
 static bool is_unmoved_place(const ErrorScan *scan, const MsExpr *expr) {
   MsExpr *left = NULL, *at = NULL;
@@ -621,27 +503,25 @@ static void scan_expr(void *ctx, const MsExpr *expr) {
   }
 }
 
-static bool callee_may_hold_error_func(const MsCheckProgram *program, ErrorMemoList *memo, uint32_t module,
+static bool callee_may_hold_error_func(const MsCheckProgram *program, ErrorMemo *memo, uint32_t module,
                                        MsNode node, const MsFunc *func) {
   if (func == NULL || func->external || func->bodiless || module >= program->modules.len) {
     return false;
   }
   const uint64_t key = ((uint64_t)module << 32) | node;
-  ErrorMemoEntry *entry = memo_find(memo, key);
-  if (entry != NULL) {
-    return entry->state == 3;
+  const uint8_t *cached = error_memo_get(memo, key);
+  if (cached != NULL) {
+    return *cached == 3;
   }
-  const size_t slot = memo->len;
-  error_memo_list_push(memo, (ErrorMemoEntry){.key = key, .state = 1});
+  error_memo_put(memo, key, 1);
   ErrorScan scan = {.program = program, .facts = &program->modules.ptr[module].facts, .params = func->params,
                     .memo = memo, .found = false};
-  const MsVisitor visitor = {.ctx = &scan, .stmt = scan_stmt, .expr = scan_expr};
-  ms_walk_callable(&visitor, func->params, func->body);
-  memo->ptr[slot].state = scan.found ? 3 : 2;
+  ms_walk_callable(&(MsVisitor){.ctx = &scan, .stmt = scan_stmt, .expr = scan_expr}, func->params, func->body);
+  error_memo_put(memo, key, scan.found ? 3 : 2);
   return scan.found;
 }
 
-static bool callee_may_hold_error(const MsCheckProgram *program, ErrorMemoList *memo, const MsCall *call) {
+static bool callee_may_hold_error(const MsCheckProgram *program, ErrorMemo *memo, const MsCall *call) {
   const MsFunc *func = call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_METHOD ? ms_own_find_func(program, &call->callee) : NULL;
   return callee_may_hold_error_func(program, memo, call->callee.decl.module, call->callee.decl.node, func);
 }
@@ -748,7 +628,7 @@ static void relay_callable(void *ctx, const MsOwnCallable *c) {
 }
 
 void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
-  ErrorMemoList memo = {0};
+  ErrorMemo memo = {0};
   for (uint32_t module = 0; module < program->user_modules && module < (uint32_t)program->modules.len; module++) {
     if (!ms_check_is_user_module(program, module) || program->modules.ptr[module].own_cached) {
       continue;
@@ -764,12 +644,12 @@ void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
     }
     ms_bind_id_list_free(&pass.views);
   }
-  error_memo_list_free(&memo);
+  error_memo_free(&memo);
 }
 
 typedef struct ErrorHoldCtx {
   const MsCheckProgram *program;
-  ErrorMemoList *memo;
+  ErrorMemo *memo;
   uint32_t module;
   uint8_t *out_bits;
   uint32_t node_count;
@@ -789,7 +669,7 @@ void ms_own_module_error_holds(const MsCheckProgram *program, uint32_t module, u
   if (module >= program->modules.len || program->modules.ptr[module].tree == NULL) {
     return;
   }
-  ErrorMemoList memo = {0};
+  ErrorMemo memo = {0};
   ErrorHoldCtx ctx = {
       .program = program,
       .memo = &memo,
@@ -798,5 +678,5 @@ void ms_own_module_error_holds(const MsCheckProgram *program, uint32_t module, u
       .node_count = node_count,
   };
   ms_own_module_callables(program->modules.ptr[module].tree, 0, record_error_hold, &ctx);
-  error_memo_list_free(&memo);
+  error_memo_free(&memo);
 }

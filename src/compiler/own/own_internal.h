@@ -88,92 +88,32 @@ typedef void (*MsOwnCallableFn)(void *ctx, const MsOwnCallable *callable);
 bool ms_own_decl_callables(const MsDecl *decl, unsigned flags, MsOwnCallableFn fn, void *ctx);
 void ms_own_module_callables(const MsModule *tree, unsigned flags, MsOwnCallableFn fn, void *ctx);
 
-/* ---- borrows & internal state ---- */
+/* ---- places & shared ownership helpers ---- */
 
-void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes);
+typedef enum MsOwnStepKind { MS_STEP_FIELD, MS_STEP_ELEMENT, MS_STEP_INDEX } MsOwnStepKind;
 
-typedef struct Borrow {
-  uint32_t binding; /* the borrowing binding */
+typedef struct MsOwnStep {
+  MsOwnStepKind kind;
   MsName name;
-  MsPos at;       /* where it is bound */
-  uint32_t after; /* the offset its initializer ends at */
-  bool mutable_;
-  bool alias;        /* bound from a bare name the binding takes (`b := s`, `s` not read again) */
-  bool loop;         /* the variable of a `for`: the loop keeps the source frozen for its whole body */
-  bool captured;     /* a closure or promise reads it through a capture */
-  bool method_value; /* a method read as a value (`f := xs.any`): keeps its receiver until last called */
-  uint32_t root;     /* the binding it borrows from */
-  const MsExpr *place; /* the part of it that is borrowed */
-  uint32_t parts;    /* bit i: the view covers storage of type argument i of its receiver; 0 for all */
-} Borrow;
+  uint64_t index;
+} MsOwnStep;
 
-typedef struct Change {
+typedef struct MsOwnPlace {
+  const MsExpr *root_expr;
   uint32_t root;
-  MsPos pos;
-  uint32_t end;
-  MsNode node;
-  bool moved;
-  bool assign;
-  MsPos at;
-  const MsExpr *place;
-  const MsExpr *lambda;
-  uint32_t via_binding;
-  MsNode via_node;
-  bool value_write;
-} Change;
+  MsOwnStep steps[32];
+  uint8_t count;
+  bool overflow;
+} MsOwnPlace;
 
-typedef struct ViewVar {
-  uint32_t binding;
-} ViewVar;
-
-typedef struct Source {
-  uint32_t root;
-  const MsExpr *place;
-  const MsExpr *call;
-  uint32_t parts;
-} Source;
-
-typedef struct Keep {
-  const MsExpr *kept;
-  Source source;
-  bool returned;
-} Keep;
-
-typedef struct Local {
-  uint32_t binding;
-  const MsExpr *lambda;
-} Local;
-
-MS_LIST_DEFINE(LambdaList, lambda_list, const MsExpr *)
-MS_LIST_DEFINE(SourceList, source_list, Source)
-MS_LIST_DEFINE(KeepList, keep_list, Keep)
-MS_LIST_DEFINE(BorrowList, borrow_list, Borrow)
-MS_LIST_DEFINE(ChangeList, change_list, Change)
-MS_LIST_DEFINE(ViewVarList, view_var_list, ViewVar)
-MS_LIST_DEFINE(LocalList, local_list, Local)
-
-typedef struct Borrows {
-  MsCheckProgram *program;
-  MsClassifier *classes;
-  uint32_t module;
-  MsFacts *facts;
-  MsSpan source;
-  BorrowList borrows;
-  ChangeList changes;
-  ViewVarList view_vars;
-  LocalList closures;
-  LambdaList kept;
-  KeepList keeps;
-  SourceList extra;
-  bool ref_result;
-  uint32_t lambdas;
-  const MsExpr *outer;
-} Borrows;
-
-bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild *text);
-bool ms_borrows_lends_collection(const Borrows *pass, const MsExpr *call);
-void ms_borrows_note_if_var(Borrows *pass, const MsStmt *stmt);
-void ms_borrows_judge(Borrows *pass, MsStmts body);
+bool ms_own_place_of(const MsFacts *facts, const MsNames *names, const MsExpr *expr, bool track_indices, MsOwnPlace *out);
+bool ms_own_places_overlap(const MsOwnPlace *a, const MsOwnPlace *b);
+MsSpan ms_own_place_text(MsSpan source, const MsExpr *expr);
+bool ms_own_is_optional_or(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *value);
+bool ms_own_takes_payload(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
+void ms_own_note_if_var(MsCheckProgram *program, uint32_t module, MsPos pos, const MsExpr *cond);
+const MsMethodEntry *ms_own_close_method(MsCheckProgram *program, MsTy ty, MsName close_name);
+bool ms_own_writes_name(const MsTypeRef *t, MsName name);
 
 /* ---- backward liveness ---- */
 
@@ -206,6 +146,7 @@ void ms_liveness_free(MsLiveness *liveness);
 
 /* ---- ownership subpasses ---- */
 
+void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes);
 void ms_own_changes(MsCheckProgram *program);
 void ms_own_escapes(MsCheckProgram *program);
 void ms_own_look_stores(MsCheckProgram *program);
@@ -215,8 +156,7 @@ void ms_own_module_error_holds(const MsCheckProgram *program, uint32_t module, u
 void ms_own_unused(MsCheckProgram *program);
 void ms_own_closers(MsCheckProgram *program, MsClassifier *classes);
 void ms_own_moves(MsCheckProgram *program, MsClassifier *classes);
-void ms_own_result_borrows(MsCheckProgram *program);
-void ms_own_mixed_returns(MsCheckProgram *program, MsClassifier *classes);
+void ms_own_result_borrows(MsCheckProgram *program, MsClassifier *classes, bool check_mixed);
 bool ms_own_taken(MsCheckProgram *program);
 void ms_own_taken_report(MsCheckProgram *program);
 

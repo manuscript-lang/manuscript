@@ -9,6 +9,7 @@
 #ifndef MS_COMPILER_CHECK_PROPERTIES_H
 #define MS_COMPILER_CHECK_PROPERTIES_H
 
+#include "base/map.h"
 #include "compiler/check/methods.h"
 
 typedef enum MsProperty { MS_PROPERTY_EQUAL, MS_PROPERTY_HASHABLE, MS_PROPERTY_CLONABLE, MS_PROPERTY_DATA } MsProperty;
@@ -34,18 +35,13 @@ typedef struct MsHeld {
 
 MS_LIST_DEFINE(MsHeldList, ms_held_list, MsHeld)
 
-/* Whether a receiver implements a contract by shape, in an open-addressing table keyed by the pair: `stamp` is the
- * method-table size + 1 the answer was computed at, and 0 marks an empty slot. */
-typedef struct MsShapeSlot {
-  uint64_t key;
-  uint32_t stamp;
-  bool result;
-} MsShapeSlot;
+/* Whether a receiver implements a contract by shape, keyed by `(receiver << 32) | contract` until `shape_stamp`
+ * changes (the method-table size + 1). */
+MS_MAP_DEFINE(MsShapeMap, ms_shape_map, uint64_t, uint8_t, ms_hash_u64_key, ms_equal_u64_key)
 
 typedef struct MsPropertyMemo {
-  MsShapeSlot *shapes;
-  size_t shape_cap; /* a power of two, or 0 */
-  size_t shape_len;
+  MsShapeMap shapes;
+  uint32_t shape_stamp;
   MsHeldList held;
   MsTyList shared_sets; /* implements.c: (contract, type set) pairs of the standard interfaces bounded by a type set */
   MsWordList std_types; /* implements.c: (name, symbol) pairs of the standard library's type symbols */

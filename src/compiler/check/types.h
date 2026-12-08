@@ -172,6 +172,10 @@ static inline bool ms_ty_is_invalid(const MsTyTable *table, MsTy ty) {
   return ms_ty_kind(table, ty) == MS_TY_INVALID;
 }
 
+static inline bool ms_ty_has_invalid(const MsTyTable *table, MsTy ty) {
+  return ms_ty_row(table, ty)->has_invalid;
+}
+
 static inline bool ms_ty_has_variable(const MsTyTable *table, MsTy ty) {
   return ms_ty_row(table, ty)->open;
 }
@@ -182,6 +186,22 @@ static inline size_t ms_ty_arg_count(const MsTyTable *table, MsTy ty) {
 
 static inline const MsTy *ms_ty_args(const MsTyTable *table, MsTy ty) {
   return table->args_pool.ptr + ms_ty_row(table, ty)->args_at;
+}
+
+static inline MsTy ms_ty_unwrap_nullable(const MsTyTable *table, MsTy ty) {
+  return ms_ty_is(table, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(table, ty) == 1 ? ms_ty_args(table, ty)[0]
+                                                                                      : MS_TY_NONE;
+}
+
+static inline MsTy ms_ty_unwrap_result(const MsTyTable *table, MsTy ty, MsTy *err) {
+  if (!ms_ty_is(table, ty, MS_BUILTIN_Result) || ms_ty_arg_count(table, ty) != 2) {
+    return MS_TY_NONE;
+  }
+  const MsTy *args = ms_ty_args(table, ty);
+  if (err != NULL) {
+    *err = args[1];
+  }
+  return args[0];
 }
 
 static inline size_t ms_ty_param_count(const MsTyTable *table, MsTy ty) {
@@ -212,6 +232,15 @@ void ms_ty_show_canonical(MsStrBuild *out, const MsNames *names, const MsTyTable
 /* `ty` with each variable `vars[i]` replaced by `args[i]`, through arguments, parameters and results; `ty`
  * itself when nothing changes. Variables match by identity. New types are interned in the table. */
 MsTy ms_ty_subst(MsTyTable *table, MsTy ty, const MsTy *vars, const MsTy *args, size_t count);
+
+/* `ty` with each occurrence of `from` (including non-variable types such as interface Self) replaced by `to`. */
+MsTy ms_ty_replace(MsTyTable *table, MsTy ty, MsTy from, MsTy to);
+
+/* Whether `ty` is `target` or mentions it anywhere in its arguments, parameters or result. */
+bool ms_ty_mentions(const MsTyTable *table, MsTy ty, MsTy target);
+
+/* Whether `ty` has `kind` or holds a type of `kind` anywhere in its type arguments. */
+bool ms_ty_holds_kind(const MsTyTable *table, MsTy ty, MsTyKind kind);
 
 /* ---- nominal definitions ---- */
 

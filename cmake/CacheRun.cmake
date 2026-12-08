@@ -227,6 +227,47 @@ if(NOT LAST_OUT MATCHES "19,true")
   message(FATAL_ERROR "gen_probe 2 printed '${LAST_OUT}', expected '19,true' (stale caller .o after generic body edit)")
 endif()
 
+# 1c. Per-file Debug: shifting AST node IDs in a dependency that exports a borrowing function and a
+# close() method must NOT invalidate downstream own_cache or .o files, and hydrated closers must still run.
+set(SHIFT_WORK "${WORK}/shift_probe")
+file(MAKE_DIRECTORY "${SHIFT_WORK}/src")
+file(WRITE "${SHIFT_WORK}/ms.toml" "[project]\nname = \"shift_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
+file(WRITE "${SHIFT_WORK}/src/lib.ms"
+  "export type Pair { label String }\n"
+  "export type Handle { id Int }\n"
+  "export fn bump(n Int) Int {\n  return n + 1\n}\n"
+  "export fn first_label(hold p Pair) &String {\n  return p.label\n}\n"
+  "fn move Handle.close() Void! {\n  print(f\"closed:{self.id}\")\n}\n")
+file(WRITE "${SHIFT_WORK}/src/main.ms"
+  "import Pair, Handle, bump, first_label from \"./lib.ms\"\n"
+  "fn main() Void! {\n  h := Handle(id: 7)\n  p := Pair(label: \"ok\")\n  print(f\"{bump(1)},{first_label(p)},{h.id}\")\n}\n")
+run_checked("shift_probe cold" "${MS_C}" build "${SHIFT_WORK}/ms.toml" --build-type Debug -o "${SHIFT_WORK}/s1${exe_suffix}")
+run_checked("shift_probe run 1" "${SHIFT_WORK}/s1${exe_suffix}")
+if(NOT LAST_OUT MATCHES "2,ok" OR NOT LAST_OUT MATCHES "closed:7")
+  message(FATAL_ERROR "shift_probe 1 printed '${LAST_OUT}', expected '2,ok' and 'closed:7'")
+endif()
+# Insert new statements into bump() above first_label() and Handle.close(), shifting their AST node IDs.
+file(WRITE "${SHIFT_WORK}/src/lib.ms"
+  "export type Pair { label String }\n"
+  "export type Handle { id Int }\n"
+  "export fn bump(n Int) Int {\n  var t = n\n  t = t + 1\n  return t + 1\n}\n"
+  "export fn first_label(hold p Pair) &String {\n  return p.label\n}\n"
+  "fn move Handle.close() Void! {\n  print(f\"closed:{self.id}\")\n}\n")
+run_checked("shift_probe node-shift edit" "${MS_C}" build "${SHIFT_WORK}/ms.toml" --build-type Debug -o "${SHIFT_WORK}/s2${exe_suffix}")
+if(NOT LAST_ERR MATCHES "mod cache: 1 hit, 1 miss")
+  message(FATAL_ERROR "expected mod cache 1 hit, 1 miss after body shift in lib.ms, got stderr:\n${LAST_ERR}")
+endif()
+if(NOT LAST_ERR MATCHES "own cache: 1 hit, 1 miss")
+  message(FATAL_ERROR "expected own cache 1 hit, 1 miss after AST node-ID shift in lib.ms, got stderr:\n${LAST_ERR}")
+endif()
+if(NOT LAST_ERR MATCHES "cache: 2 hit, 1 miss")
+  message(FATAL_ERROR "expected exact 1-file .o miss (2 hit, 1 miss) after AST node-ID shift in lib.ms, got stderr:\n${LAST_ERR}")
+endif()
+run_checked("shift_probe run 2" "${SHIFT_WORK}/s2${exe_suffix}")
+if(NOT LAST_OUT MATCHES "3,ok" OR NOT LAST_OUT MATCHES "closed:7")
+  message(FATAL_ERROR "shift_probe 2 printed '${LAST_OUT}', expected '3,ok' and 'closed:7'")
+endif()
+
 # 2. Release (LLVM per-file CGUs with MS_UNITS=2): cold miss -> warm .mslink hit -> deleted .o fallback -> 1-file edit -> verify.
 set(ENV{MS_CACHE} "on")
 set(ENV{MS_UNITS} "2")
