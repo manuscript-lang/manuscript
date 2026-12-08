@@ -15,13 +15,13 @@ add_test(NAME sys_standard_fds COMMAND standard_fds_unit)
 
 ms_library(ms_io runtime/io
   SOURCES
-    ring.c edge.c reactor.c refused.c pool.c stdout.c stop.c ${MS_OS_DIR}/platform.c
+    reactor.c io_services.c
   LINK ms_abi ms_base ms_sys uv)
 
 ms_library(ms_core runtime/core
   SOURCES
-    alloc.c stats.c context.c stack.c timers.c queue.c frames.c record.c isolate.c watch.c unwind.c fault.c sched.c
-    segment.c park.c token.c task.c fault_kept.c fault_abi.c task_abi.c obj.c promise.c promise_end.c
+    alloc.c stats.c context.c stack.c timers.c queue.c frames.c isolate.c watch.c unwind.c fault.c sched.c
+    segment.c park.c token.c task.c task_abi.c obj.c promise.c promise_end.c
     promise_wait.c promise_abi.c promise_remote.c group.c pipe.c cancel.c worker.c drop_queue.c release.c c_abi.c
   LINK ms_sys ms_base mimalloc)
 # Tasks, promises and the queue call each other on every start and wait: they compile as one unit so those calls
@@ -50,7 +50,7 @@ ms_library(ms_values runtime/core
 # The process entry: msrt_start, the arguments, the exit and stop hooks.
 ms_library(ms_entry runtime/entry
   SOURCES
-    args.c start.c stop_hooks.c test_support.c
+    start.c
   LINK ms_abi ms_base ms_sys ms_io ms_core uv)
 
 

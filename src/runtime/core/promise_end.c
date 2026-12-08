@@ -3,7 +3,6 @@
 
 #include "runtime/core/cancel.h"
 #include "runtime/core/fault.h"
-#include "runtime/core/fault_kept.h"
 #include "runtime/core/group.h"
 #include "runtime/core/isolate.h"
 #include "runtime/core/promise_remote.h"
