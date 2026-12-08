@@ -7,11 +7,39 @@
 #include "compiler/mir/mir_tables.h"
 
 #include "base/alloc.h"
+#include "base/arena.h"
+#include "base/parallel.h"
 #include "base/sha256.h"
 #include "base/sort.h"
 #include "base/strbuild.h"
 
 enum { FUNC_HASH_HEX = 12, DATA_HASH_HEX = 16, DATA_CONVERGE_ROUNDS = 4 };
+
+typedef struct TyNameCache {
+  MsArena arena;
+  MsSpan *names;
+  size_t len;
+} TyNameCache;
+
+static void ty_name_cache_init(TyNameCache *tc, const MirModule *module) {
+  tc->arena = ms_arena_new();
+  tc->len = module->types.kinds.len;
+  tc->names = ms_alloc((tc->len + 1) * sizeof *tc->names);
+  MsStrBuild scratch = ms_strbuild_new();
+  for (size_t i = 0; i < tc->len; i++) {
+    ms_strbuild_clear(&scratch);
+    mir_print_ty(module, (MirTy)i, &scratch);
+    tc->names[i] = ms_arena_copy(&tc->arena, ms_strbuild_span(&scratch));
+  }
+  ms_strbuild_free(&scratch);
+}
+
+static void ty_name_cache_free(TyNameCache *tc) {
+  ms_free(tc->names);
+  ms_arena_free(&tc->arena);
+  tc->names = NULL;
+  tc->len = 0;
+}
 
 static void hash_u8(MsSha256 *ctx, uint8_t value) {
   ms_sha256_update(ctx, ms_span_of(&value, 1));
@@ -38,11 +66,10 @@ static void hash_span(MsSha256 *ctx, MsSpan span) {
   ms_sha256_update(ctx, span);
 }
 
-static void hash_ty(MsSha256 *ctx, const MirModule *module, MirTy ty, MsStrBuild *scratch) {
+static void hash_ty(MsSha256 *ctx, const TyNameCache *tc, MirTy ty) {
   hash_u32(ctx, mir_ty_scope(ty));
-  ms_strbuild_clear(scratch);
-  mir_print_ty(module, mir_ty_unscoped(ty), scratch);
-  hash_span(ctx, ms_strbuild_span(scratch));
+  const MirTy base = mir_ty_unscoped(ty);
+  hash_span(ctx, base < tc->len ? tc->names[base] : ms_span_of(NULL, 0));
 }
 
 static bool is_digit(uint8_t c) {
@@ -125,20 +152,20 @@ static void canonical_stem(MsSpan raw, bool synthesized, MsStrBuild *out, bool *
 }
 
 /* Hashes a function's canonical signature (and canonical stem for target functions) without raw global IDs. */
-static void hash_func_sig(MsSha256 *ctx, const MirModule *module, const MirFunc *fn, MsStrBuild *scratch) {
+static void hash_func_sig(MsSha256 *ctx, const MirFunc *fn, const TyNameCache *tc) {
   hash_u8(ctx, fn->kind);
   hash_u8(ctx, fn->glue ? 1 : 0);
   hash_u8(ctx, fn->ret_borrowed ? 1 : 0);
   hash_u8(ctx, fn->ret_view ? 1 : 0);
-  hash_ty(ctx, module, fn->ret, scratch);
+  hash_ty(ctx, tc, fn->ret);
   hash_u32(ctx, fn->nparams);
   for (uint32_t i = 0; i < fn->nparams; i++) {
-    hash_ty(ctx, module, fn->params[i].ty, scratch);
+    hash_ty(ctx, tc, fn->params[i].ty);
     hash_u8(ctx, fn->params[i].mode);
   }
   hash_u32(ctx, fn->ncaptures);
   for (uint32_t i = 0; i < fn->ncaptures; i++) {
-    hash_ty(ctx, module, fn->captures[i], scratch);
+    hash_ty(ctx, tc, fn->captures[i]);
   }
 }
 
@@ -152,8 +179,8 @@ static void hash_target_shape(MsSha256 *ctx, const MirTarget *t) {
 
 /* Hashes normalized instruction shape (opcodes, operand value ids, type names, literal/blob contents,
  * callee stems+sigs, terminator targets, and source line/col) with ZERO raw global IDs. */
-static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const MirFunc *fn, MsStrBuild *scratch) {
-  MsStrBuild callee_stem = ms_strbuild_new();
+static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const MirFunc *fn, const TyNameCache *tc,
+                                 MsStrBuild *callee_stem) {
   hash_u32(ctx, fn->loc.line);
   hash_u32(ctx, fn->loc.col);
   hash_u64(ctx, (uint64_t)fn->blocks.len);
@@ -163,7 +190,7 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
     for (size_t i = 0; i < blk->params.len; i++) {
       hash_u32(ctx, blk->params.ptr[i].value);
       hash_u8(ctx, blk->params.ptr[i].mode);
-      hash_ty(ctx, module, mir_value_ty(fn, blk->params.ptr[i].value), scratch);
+      hash_ty(ctx, tc, mir_value_ty(fn, blk->params.ptr[i].value));
     }
     hash_u64(ctx, (uint64_t)blk->insts.len);
     for (size_t i = 0; i < blk->insts.len; i++) {
@@ -175,7 +202,7 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
         hash_u32(ctx, inst->args[a]);
       }
       if (inst->res != MIR_NONE) {
-        hash_ty(ctx, module, mir_value_ty(fn, inst->res), scratch);
+        hash_ty(ctx, tc, mir_value_ty(fn, inst->res));
       }
       hash_u8(ctx, inst->imm.tag);
       if (inst->op == MOP_BytesLit) {
@@ -214,10 +241,10 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
           bool gen = false;
           const bool synth = target->glue || target->loc.file >= module->files.len;
           const MsName raw_name = target->display != MS_NAME_EMPTY ? target->display : target->name;
-          canonical_stem(ms_names_span(&module->names, raw_name), synth, &callee_stem, &gen);
-          hash_span(ctx, ms_strbuild_span(&callee_stem));
+          canonical_stem(ms_names_span(&module->names, raw_name), synth, callee_stem, &gen);
+          hash_span(ctx, ms_strbuild_span(callee_stem));
           if (target->loc.file < module->files.len) hash_span(ctx, module->files.ptr[target->loc.file]);
-          hash_func_sig(ctx, module, target, scratch);
+          hash_func_sig(ctx, target, tc);
         }
         break;
       case MI_EXT:
@@ -226,7 +253,7 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
         }
         break;
       case MI_TY:
-        hash_ty(ctx, module, (MirTy)inst->imm.a, scratch);
+        hash_ty(ctx, tc, (MirTy)inst->imm.a);
         break;
       case MI_TYPE:
         if (inst->imm.a < module->type_defs.len) {
@@ -291,7 +318,6 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
       hash_target_shape(ctx, &blk->term.cases[c].target);
     }
   }
-  ms_strbuild_free(&callee_stem);
 }
 
 typedef struct FuncCand {
@@ -314,7 +340,7 @@ static int64_t cmp_func_cand(uint8_t *env, const uint8_t *a, const uint8_t *b) {
 }
 
 static void compute_func_digest(const MirModule *module, const MirFunc *func, MsSpan stem, bool include_body,
-                                MsStrBuild *scratch, uint8_t out[FUNC_HASH_HEX]) {
+                                const TyNameCache *tc, MsStrBuild *callee_stem, uint8_t out[FUNC_HASH_HEX]) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
   hash_span(&ctx, ms_span_of_text(include_body ? "ms-fn-sym-b-v1" : "ms-fn-sym-v1"));
@@ -324,21 +350,48 @@ static void compute_func_digest(const MirModule *module, const MirFunc *func, Ms
     hash_span(&ctx, ms_span_of(NULL, 0));
   }
   hash_span(&ctx, stem);
-  hash_func_sig(&ctx, module, func, scratch);
+  hash_func_sig(&ctx, func, tc);
   if (include_body) {
-    hash_normalized_body(&ctx, module, func, scratch);
+    hash_normalized_body(&ctx, module, func, tc, callee_stem);
   }
   uint8_t full[MS_SHA256_HEX_LEN];
   ms_sha256_finish_hex(&ctx, full);
   __builtin_memcpy(out, full, FUNC_HASH_HEX);
 }
 
+typedef struct NameSymPool {
+  const MirModule *module;
+  const TyNameCache *tc;
+  const uint32_t *internal_ids;
+  MsStrBuild *stems;
+  FuncCand *cands;
+  MsStrBuild scratch[MS_PARALLEL_MAX_WORKERS];
+} NameSymPool;
+
+static void name_sym_worker(void *ctx, size_t worker, size_t pos) {
+  NameSymPool *p = ctx;
+  const uint32_t index = p->internal_ids[pos];
+  const MirFunc *func = &p->module->funcs.ptr[index];
+  bool generated = false;
+  const bool synthesized = func->glue || func->loc.file >= p->module->files.len;
+  canonical_stem(ms_names_span(&p->module->names, func->name), synthesized, &p->stems[index], &generated);
+  const bool include_body =
+      generated || func->glue || func->kind != MFK_NORMAL || func->loc.file >= p->module->files.len;
+  FuncCand c = {.index = index, .hashed_body = include_body};
+  compute_func_digest(p->module, func, ms_strbuild_span(&p->stems[index]), include_body, p->tc, &p->scratch[worker],
+                      c.digest);
+  p->cands[pos] = c;
+}
+
 void mir_name_symbols(MirModule *module) {
   const uint32_t nfuncs = (uint32_t)module->funcs.len;
+  TyNameCache tc;
+  ty_name_cache_init(&tc, module);
   MsStrBuild *stems = ms_alloc((size_t)(nfuncs + 1) * sizeof *stems);
+  uint32_t *internal_ids = ms_alloc((size_t)(nfuncs + 1) * sizeof *internal_ids);
   FuncCand *cands = ms_alloc((size_t)(nfuncs + 1) * sizeof *cands);
-  MsStrBuild scratch = ms_strbuild_new();
   MsStrBuild candidate = ms_strbuild_new();
+  MsStrBuild rehash_scratch = ms_strbuild_new();
   MsNames used;
   ms_names_init(&used);
 
@@ -346,6 +399,7 @@ void mir_name_symbols(MirModule *module) {
   if (module->entry < nfuncs) {
     (void)ms_names_intern(&used, ms_span_of_text(MIR_ENTRY_SYMBOL));
   }
+  uint32_t ninternal = 0;
   for (uint32_t index = 0; index < nfuncs; index++) {
     stems[index] = ms_strbuild_new();
     MirFunc *func = &module->funcs.ptr[index];
@@ -356,26 +410,16 @@ void mir_name_symbols(MirModule *module) {
       func->name = mir_name(module, ms_span_of_text(MIR_ENTRY_SYMBOL));
     } else if (func->linkage == ML_EXPORT) {
       (void)ms_names_intern(&used, ms_names_span(&module->names, func->name));
+    } else {
+      internal_ids[ninternal++] = index;
     }
   }
 
-  /* Pass 1: compute canonical stems & primary digests for all internal functions. Normal user functions omit
-   * their body hash so editing a body does not rename its symbol or invalidate callers; generated/glue/specialized
-   * duplicates include their normalized body hash so they disambiguate order-independently. */
-  uint32_t ninternal = 0;
-  for (uint32_t index = 0; index < nfuncs; index++) {
-    const MirFunc *func = &module->funcs.ptr[index];
-    if (index == module->entry || func->linkage == ML_EXPORT) {
-      continue;
-    }
-    bool generated = false;
-    const bool synthesized = func->glue || func->loc.file >= module->files.len;
-    canonical_stem(ms_names_span(&module->names, func->name), synthesized, &stems[index], &generated);
-    const bool include_body = generated || func->glue || func->kind != MFK_NORMAL || func->loc.file >= module->files.len;
-    FuncCand c = {.index = index, .hashed_body = include_body};
-    compute_func_digest(module, func, ms_strbuild_span(&stems[index]), include_body, &scratch, c.digest);
-    cands[ninternal++] = c;
-  }
+  /* Pass 1: compute canonical stems & primary digests for all internal functions in parallel. */
+  NameSymPool pool = {.module = module, .tc = &tc, .internal_ids = internal_ids, .stems = stems, .cands = cands};
+  for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) pool.scratch[w] = ms_strbuild_new();
+  (void)ms_parallel_for(ninternal, 32, name_sym_worker, &pool);
+  for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) ms_strbuild_free(&pool.scratch[w]);
 
   /* Detect any Pass 1 collisions (e.g. closure-specialized callees sharing name+sig) and rehash colliding
    * entries with `include_body = true` so they disambiguate stably without order-dependent `.1` suffixes. */
@@ -391,8 +435,8 @@ void mir_name_symbols(MirModule *module) {
         for (uint32_t k = i; k < j; k++) {
           if (!cands[k].hashed_body) {
             const uint32_t fi = cands[k].index;
-            compute_func_digest(module, &module->funcs.ptr[fi], ms_strbuild_span(&stems[fi]), true, &scratch,
-                                cands[k].digest);
+            compute_func_digest(module, &module->funcs.ptr[fi], ms_strbuild_span(&stems[fi]), true, &tc,
+                                &rehash_scratch, cands[k].digest);
             cands[k].hashed_body = true;
             rehashed = true;
           }
@@ -429,10 +473,12 @@ void mir_name_symbols(MirModule *module) {
     ms_strbuild_free(&stems[index]);
   }
   ms_free(stems);
+  ms_free(internal_ids);
   ms_free(cands);
   ms_names_free(&used);
   ms_strbuild_free(&candidate);
-  ms_strbuild_free(&scratch);
+  ms_strbuild_free(&rehash_scratch);
+  ty_name_cache_free(&tc);
 }
 
 /* Builds a canonical semantic provenance tag for each `MirDataSym` (desc type name, shape type name,
@@ -484,6 +530,141 @@ static void build_data_provenance(const MirModule *module, const MirData *data, 
   ms_strbuild_free(&scratch);
 }
 
+typedef struct DataHashPool {
+  const MirModule *module;
+  const MirData *data;
+  const MsStrBuild *prov;
+  uint8_t (*cur)[DATA_HASH_HEX];
+  uint8_t (*next)[DATA_HASH_HEX];
+  size_t count;
+  bool any_reloc[MS_PARALLEL_MAX_WORKERS];
+} DataHashPool;
+
+static void data_round0_worker(void *ctx, size_t worker, size_t i) {
+  (void)worker;
+  DataHashPool *p = ctx;
+  const MirDataSym *sym = &p->data->syms.ptr[i];
+  MsSha256 h;
+  ms_sha256_init(&h);
+  hash_span(&h, ms_span_of_text("ms-data-r0-v1"));
+  hash_span(&h, ms_strbuild_span(&p->prov[i]));
+  hash_u32(&h, sym->size);
+  hash_u32(&h, sym->align);
+  hash_u8(&h, sym->writable ? 1 : 0);
+  hash_span(&h, sym->bytes);
+  hash_u32(&h, sym->nrelocs);
+  for (uint32_t r = 0; r < sym->nrelocs; r++) {
+    const MirReloc *rel = &sym->relocs[r];
+    hash_u32(&h, rel->offset);
+    hash_u8(&h, (uint8_t)rel->to.kind);
+    if (rel->to.kind == MREF_FUNC && rel->to.index < p->module->funcs.len) {
+      hash_span(&h, ms_names_span(&p->module->names, p->module->funcs.ptr[rel->to.index].name));
+    } else if (rel->to.kind == MREF_RUNTIME) {
+      hash_span(&h, rel->to.runtime);
+    }
+  }
+  uint8_t full[MS_SHA256_HEX_LEN];
+  ms_sha256_finish_hex(&h, full);
+  __builtin_memcpy(p->cur[i], full, DATA_HASH_HEX);
+}
+
+static void data_prop_worker(void *ctx, size_t worker, size_t i) {
+  DataHashPool *p = ctx;
+  const MirDataSym *sym = &p->data->syms.ptr[i];
+  MsSha256 h;
+  ms_sha256_init(&h);
+  hash_span(&h, ms_span_of_text("ms-data-prop-v1"));
+  hash_span(&h, ms_span_of(p->cur[i], DATA_HASH_HEX));
+  for (uint32_t r = 0; r < sym->nrelocs; r++) {
+    const MirReloc *rel = &sym->relocs[r];
+    if (rel->to.kind == MREF_DATA && rel->to.index < p->count) {
+      p->any_reloc[worker] = true;
+      hash_u32(&h, rel->offset);
+      hash_span(&h, ms_span_of(p->cur[rel->to.index], DATA_HASH_HEX));
+    }
+  }
+  uint8_t full[MS_SHA256_HEX_LEN];
+  ms_sha256_finish_hex(&h, full);
+  __builtin_memcpy(p->next[i], full, DATA_HASH_HEX);
+}
+
+typedef struct DataOrderItem {
+  uint32_t old_idx;
+  MsSpan name;
+} DataOrderItem;
+
+static int64_t cmp_data_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
+  (void)env;
+  DataOrderItem left, right;
+  __builtin_memcpy(&left, a, sizeof left);
+  __builtin_memcpy(&right, b, sizeof right);
+  const int64_t c = ms_span_compare(left.name, right.name);
+  if (c != 0) return c;
+  return left.old_idx < right.old_idx ? -1 : (left.old_idx > right.old_idx ? 1 : 0);
+}
+
+static void remap_id_list(MirIdList *list, const uint32_t *old_to_new, size_t count) {
+  for (size_t i = 0; i < list->len; i++) {
+    if (list->ptr[i] < count) {
+      list->ptr[i] = old_to_new[list->ptr[i]];
+    }
+  }
+}
+
+static void remap_desc_map(MirDescMap *map, const uint32_t *old_to_new, size_t count) {
+  size_t cursor = 0;
+  MirTy key = 0;
+  MirRef *val = NULL;
+  while (mir_desc_map_next(map, &cursor, &key, &val)) {
+    if (val->kind == MREF_DATA && val->index < count) {
+      val->index = old_to_new[val->index];
+    }
+  }
+}
+
+/* Sorts `data->syms` canonically by `sym->name` and remaps every `MREF_DATA` index so emitters and cache keys
+ * observe identical order regardless of symbol discovery order. */
+static void sort_data_syms(MirData *data) {
+  const size_t count = data->syms.len;
+  if (count <= 1) return;
+  DataOrderItem *order = ms_alloc(count * sizeof *order);
+  for (size_t i = 0; i < count; i++) {
+    order[i] = (DataOrderItem){.old_idx = (uint32_t)i, .name = data->syms.ptr[i].name};
+  }
+  ms_sort((uint8_t *)order, count, sizeof *order, cmp_data_order, NULL);
+
+  uint32_t *old_to_new = ms_alloc(count * sizeof *old_to_new);
+  MirDataSym *sorted = ms_alloc(count * sizeof *sorted);
+  for (size_t i = 0; i < count; i++) {
+    old_to_new[order[i].old_idx] = (uint32_t)i;
+    sorted[i] = data->syms.ptr[order[i].old_idx];
+  }
+  __builtin_memcpy(data->syms.ptr, sorted, count * sizeof *sorted);
+  ms_free(sorted);
+  ms_free(order);
+
+  for (size_t i = 0; i < count; i++) {
+    MirDataSym *sym = &data->syms.ptr[i];
+    for (uint32_t r = 0; r < sym->nrelocs; r++) {
+      if (sym->relocs[r].to.kind == MREF_DATA && sym->relocs[r].to.index < count) {
+        sym->relocs[r].to.index = old_to_new[sym->relocs[r].to.index];
+      }
+    }
+  }
+  remap_id_list(&data->vtables, old_to_new, count);
+  remap_id_list(&data->blobs, old_to_new, count);
+  remap_id_list(&data->list_consts, old_to_new, count);
+  remap_id_list(&data->strings, old_to_new, count);
+  for (size_t i = 0; i < data->units.len; i++) {
+    if (data->units.ptr[i].sym < count) {
+      data->units.ptr[i].sym = old_to_new[data->units.ptr[i].sym];
+    }
+  }
+  remap_desc_map(&data->descs, old_to_new, count);
+  remap_desc_map(&data->shapes, old_to_new, count);
+  ms_free(old_to_new);
+}
+
 void mir_data_name_symbols(MirModule *module, MirData *data) {
   if (data == NULL || data->syms.len == 0) {
     return;
@@ -498,61 +679,26 @@ void mir_data_name_symbols(MirModule *module, MirData *data) {
   uint8_t (*cur)[DATA_HASH_HEX] = ms_alloc(count * sizeof *cur);
   uint8_t (*next)[DATA_HASH_HEX] = ms_alloc(count * sizeof *next);
 
-  /* Round 0: own content, semantic provenance, and resolved function/runtime relocations. */
-  for (size_t i = 0; i < count; i++) {
-    const MirDataSym *sym = &data->syms.ptr[i];
-    MsSha256 ctx;
-    ms_sha256_init(&ctx);
-    hash_span(&ctx, ms_span_of_text("ms-data-r0-v1"));
-    hash_span(&ctx, ms_strbuild_span(&prov[i]));
-    hash_u32(&ctx, sym->size);
-    hash_u32(&ctx, sym->align);
-    hash_u8(&ctx, sym->writable ? 1 : 0);
-    hash_span(&ctx, sym->bytes);
-    hash_u32(&ctx, sym->nrelocs);
-    for (uint32_t r = 0; r < sym->nrelocs; r++) {
-      const MirReloc *rel = &sym->relocs[r];
-      hash_u32(&ctx, rel->offset);
-      hash_u8(&ctx, (uint8_t)rel->to.kind);
-      if (rel->to.kind == MREF_FUNC && rel->to.index < module->funcs.len) {
-        hash_span(&ctx, ms_names_span(&module->names, module->funcs.ptr[rel->to.index].name));
-      } else if (rel->to.kind == MREF_RUNTIME) {
-        hash_span(&ctx, rel->to.runtime);
-      }
-    }
-    uint8_t full[MS_SHA256_HEX_LEN];
-    ms_sha256_finish_hex(&ctx, full);
-    __builtin_memcpy(cur[i], full, DATA_HASH_HEX);
-  }
+  DataHashPool pool = {.module = module, .data = data, .prov = prov, .cur = cur, .next = next, .count = count};
+  (void)ms_parallel_for(count, 64, data_round0_worker, &pool);
 
   /* Iterative rounds propagate MREF_DATA target digests across multi-hop reloc graphs (shapes -> hooks -> descs). */
   for (unsigned round = 0; round < DATA_CONVERGE_ROUNDS; round++) {
-    bool any_data_reloc = false;
-    for (size_t i = 0; i < count; i++) {
-      const MirDataSym *sym = &data->syms.ptr[i];
-      MsSha256 ctx;
-      ms_sha256_init(&ctx);
-      hash_span(&ctx, ms_span_of_text("ms-data-prop-v1"));
-      hash_span(&ctx, ms_span_of(cur[i], DATA_HASH_HEX));
-      for (uint32_t r = 0; r < sym->nrelocs; r++) {
-        const MirReloc *rel = &sym->relocs[r];
-        if (rel->to.kind == MREF_DATA && rel->to.index < count) {
-          any_data_reloc = true;
-          hash_u32(&ctx, rel->offset);
-          hash_span(&ctx, ms_span_of(cur[rel->to.index], DATA_HASH_HEX));
-        }
-      }
-      uint8_t full[MS_SHA256_HEX_LEN];
-      ms_sha256_finish_hex(&ctx, full);
-      __builtin_memcpy(next[i], full, DATA_HASH_HEX);
+    __builtin_memset(pool.any_reloc, 0, sizeof pool.any_reloc);
+    (void)ms_parallel_for(count, 64, data_prop_worker, &pool);
+    uint8_t (*tmp)[DATA_HASH_HEX] = pool.cur;
+    pool.cur = pool.next;
+    pool.next = tmp;
+    bool any = false;
+    for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) {
+      any = any || pool.any_reloc[w];
     }
-    uint8_t (*tmp)[DATA_HASH_HEX] = cur;
-    cur = next;
-    next = tmp;
-    if (!any_data_reloc) {
+    if (!any) {
       break;
     }
   }
+  cur = pool.cur;
+  next = pool.next;
 
   MsNames used;
   ms_names_init(&used);
@@ -574,6 +720,8 @@ void mir_data_name_symbols(MirModule *module, MirData *data) {
       }
     }
   }
+
+  sort_data_syms(data);
 
   for (size_t i = 0; i < count; i++) {
     ms_strbuild_free(&prov[i]);

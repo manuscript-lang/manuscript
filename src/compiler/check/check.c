@@ -121,7 +121,7 @@ static void check_graph(MsCheckProgram *program, MsNames *names, const MsGraph *
                         ownership_from);
     }
   }
-  ms_mod_cache_end(&mod_cache);
+  ms_mod_cache_end(&mod_cache, opts->defer_mod_prune, opts->mod_keep_keys, opts->mod_any_stored);
   if (lazy_std) {
     ms_check_restore_reached(program);
   }

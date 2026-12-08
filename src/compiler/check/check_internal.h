@@ -319,8 +319,8 @@ MS_NODISCARD bool ms_mod_cache_try_load(MsModCache *mc, MsCheckProgram *program,
 void ms_mod_cache_save(MsModCache *mc, MsCheckProgram *program, uint32_t module, size_t bindings_from,
                        size_t type_refs_from, size_t pending_bounds_from, size_t diags_from, size_t ownership_from);
 
-/* Releases temporary tables, prunes cache when misses were written, and reports `mod cache` when timing is enabled. */
-void ms_mod_cache_end(MsModCache *mc);
+/* Releases temporary tables, optionally exports active keys or prunes when misses were written, and reports timing. */
+void ms_mod_cache_end(MsModCache *mc, bool defer_prune, MsStrBuild *keep_keys_out, bool *any_stored_out);
 
 /* Resolves a module id string (`file` or `@std/...`) to its index in `program` in O(1), or false. */
 MS_NODISCARD bool ms_mod_find_by_id(const MsModIndex *index, const MsCheckProgram *program, MsSpan id_span,

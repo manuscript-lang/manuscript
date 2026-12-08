@@ -625,19 +625,33 @@ void ms_mod_cache_save(MsModCache *mc, MsCheckProgram *program, uint32_t module,
   ms_strbuild_free(&encoded);
 }
 
-void ms_mod_cache_end(MsModCache *mc) {
-  if (mc->active && mc->misses > 0 && mc->store != NULL && mc->store->writable) {
-    MsSpan *keep = ms_alloc(((size_t)mc->user_modules + 1) * sizeof *keep);
-    size_t keep_count = 0;
-    for (uint32_t m = 0; m < mc->user_modules; m++) {
-      if (mc->eligible[m]) keep[keep_count++] = ms_span_of(mc->keys[m], MS_CACHE_KEY_LEN);
+void ms_mod_cache_end(MsModCache *mc, bool defer_prune, MsStrBuild *keep_keys_out, bool *any_stored_out) {
+  if (mc->active) {
+    if (any_stored_out != NULL && mc->misses > 0) {
+      *any_stored_out = true;
     }
-    ms_cache_prune(mc->store, keep, keep_count);
-    ms_free(keep);
+    if (keep_keys_out != NULL) {
+      for (uint32_t m = 0; m < mc->user_modules; m++) {
+        if (mc->eligible[m]) {
+          ms_strbuild_append(keep_keys_out, ms_span_of(mc->keys[m], MS_CACHE_KEY_LEN));
+        }
+      }
+    }
+    if (!defer_prune && mc->misses > 0 && mc->store != NULL && mc->store->writable) {
+      MsSpan *keep = ms_alloc(((size_t)mc->user_modules + 1) * sizeof *keep);
+      size_t keep_count = 0;
+      for (uint32_t m = 0; m < mc->user_modules; m++) {
+        if (mc->eligible[m]) keep[keep_count++] = ms_span_of(mc->keys[m], MS_CACHE_KEY_LEN);
+      }
+      ms_cache_prune(mc->store, keep, keep_count);
+      ms_free(keep);
+    }
+    if (ms_build_times_enabled() && (mc->hits > 0 || mc->misses > 0)) {
+      (void)fprintf(stderr, "mod cache: %u hit, %u miss\n", mc->hits, mc->misses);
+    }
+    index_free(&mc->index);
+    ms_free(mc->keys);
+    ms_free(mc->eligible);
   }
-  if (mc->active && ms_build_times_enabled() && (mc->hits > 0 || mc->misses > 0)) {
-    (void)fprintf(stderr, "mod cache: %u hit, %u miss\n", mc->hits, mc->misses);
-  }
-  if (mc->active) { index_free(&mc->index); ms_free(mc->keys); ms_free(mc->eligible); }
   *mc = (MsModCache){0};
 }

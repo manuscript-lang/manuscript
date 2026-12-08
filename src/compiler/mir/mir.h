@@ -123,7 +123,7 @@ static inline bool mir_op_has_fault_site(MirOp op) {
   case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk: case MOP_INegChk:
   case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk:
   case MOP_SDivChk: case MOP_SRemChk: case MOP_UDivChk: case MOP_URemChk:
-  case MOP_NarrowChk:
+  case MOP_NarrowChk: case MOP_BoundsChk:
   case MOP_ListGet: case MOP_ListAddr:
     return true;
   default:
@@ -432,7 +432,7 @@ typedef enum MirRole {
   MR_BYTES_READ_WORD, MR_BYTES_INDEX_OF_BYTE, MR_STRING_PARSE_INT, MR_STRING_CONTAINS,
   MR_STRING_STARTS_WITH, MR_STRING_ENDS_WITH, MR_STRING_COMPARE,
   MR_STRING_SCALAR_AT, MR_SET_PROBE_STR, MR_STRING_SCALAR_TEXT, MR_STRING_TO_BYTES,
-  MR_KEEPS_SLOT, MR_LIST_SORT_IN_PLACE,
+  MR_KEEPS_SLOT, MR_LIST_SORT_IN_PLACE, MR_BYTES_RESERVE,
   MR_POSTS_FAULT /* posts a fault: the block then leaves by its exit, and each post keeps its own location */
 } MirRole;
 

@@ -59,16 +59,6 @@ fn CFn[F].address() UInt64 { ... }
 // ms: effect ffi
 fn Ptr[T].read() T { ... }
 
-// Writes `value` at this address (unaligned). Internal to this module: outside it,
-// write through a `CMemory` or let a C function do the write.
-// ms: effect ffi
-fn Ptr[T].write(value T) Void { ... }
-
-// The pointer `index` elements past this one, as `p + index` in C. Internal to this
-// module: to start a buffer at an offset, pass `bytes_ptr(data.view(start, end))`.
-// ms: effect ffi
-fn Ptr[T].at(index Int) Ptr[T] { ... }
-
 // Reinterprets this address as a C function pointer with signature `F`, as C casts the
 // `void*` that `dlsym` returns. The caller vouches that a function of that signature
 // lives at the address; a wrong `F` is undefined, as in C. Calling the result checks
@@ -95,11 +85,6 @@ fn Ptr[T].to_string() String {
 // ms: effect ffi
 fn ConstPtr[T].read() T { ... }
 
-// The read-only pointer `index` elements past this one, as `p + index` in C. Outside
-// this module it is only an offset inside an `extern fn` call argument.
-// ms: effect ffi
-fn ConstPtr[T].at(index Int) ConstPtr[T] { ... }
-
 // Copies `count` elements starting at this address into a new `List`. You vouch for
 // `count`: C does not record how many elements a pointer reaches. A negative `count` faults.
 // ms: effect ffi
@@ -112,7 +97,7 @@ fn ConstPtr[T].copy(count Int) List[T] {
 	var i = 0
 
 	while i < count {
-		out.append(self.at(i).read())
+		out.append(const_ptr_at(self, i).read())
 		i += 1
 	}
 
@@ -137,7 +122,7 @@ fn ConstPtr[CChar].to_bytes() Bytes {
 	var i = 0
 
 	while true {
-		b := self.at(i).read()
+		b := const_ptr_at(self, i).read()
 		if b == 0 { break }
 
 		out.append(((b.to_int() + 256) % 256).to_uint8() or 0)
@@ -162,7 +147,7 @@ fn ConstPtr[UInt16].decode_utf16() String? {
 	var i = 0
 
 	while true {
-		unit := self.at(i).read().to_int()
+		unit := const_ptr_at(self, i).read().to_int()
 		if unit == 0 { break }
 
 		i += 1
@@ -170,7 +155,7 @@ fn ConstPtr[UInt16].decode_utf16() String? {
 		var cp = unit
 
 		if unit >= 0xD800 and unit <= 0xDBFF {
-			low := self.at(i).read().to_int()
+			low := const_ptr_at(self, i).read().to_int()
 			if low < 0xDC00 or low > 0xDFFF { return null }
 
 			i += 1
@@ -338,6 +323,11 @@ export fn c_wstr(text String) CWStr! {
 	return ok(CWStr(units))
 }
 
+// The read-only pointer `index` elements past `p`, with no bounds. Private to this
+// module.
+// ms: effect ffi
+fn const_ptr_at[T](p ConstPtr[T], index Int) ConstPtr[T] { ... }
+
 extern fn calloc(count, size UInt64) Ptr[Void]?
 
 extern fn free(ptr Ptr[Void]) Void
@@ -358,35 +348,13 @@ fn CMemory[T].length() Int {
 	return self.len
 }
 
-// Reads the element at `index`, faulting if `index` is out of bounds.
-fn CMemory[T].get(index Int) T {
-	if index < 0 or index >= self.len {
-		panic(f"CMemory index {index} out of bounds for length {self.len}")
-	}
+// Reads the element at `index`; `memory[index]` is the same read. Faults if `index`
+// is out of bounds; a negative index is out of bounds.
+fn CMemory[T].get(index Int) T { ... }
 
-	p := self.raw
-	if p != null {
-		return p.at(index).read()
-	}
-
-	panic("CMemory buffer is empty")
-}
-
-// Writes `value` at `index`, faulting if `index` is out of bounds.
-fn var CMemory[T].set(index Int, value T) Void {
-	if index < 0 or index >= self.len {
-		panic(f"CMemory index {index} out of bounds for length {self.len}")
-	}
-
-	p := self.raw
-
-	if p != null {
-		p.at(index).write(value)
-		return
-	}
-
-	panic("CMemory buffer is empty")
-}
+// Writes `value` at `index`; `memory[index] = value` is the same write. Faults if
+// `index` is out of bounds.
+fn var CMemory[T].set(index Int, value T) Void { ... }
 
 // Copies the raw bytes of this buffer into a new `Bytes` value.
 fn CMemory[T].to_bytes() Bytes {

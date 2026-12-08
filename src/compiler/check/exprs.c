@@ -704,10 +704,14 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   const bool list = ms_ty_is(types, receiver, MS_BUILTIN_List) && ms_ty_arg_count(types, receiver) == 1;
   MsTy c_arr_elem = MS_TY_NONE;
   const bool c_arr = body_c_array_info(body, receiver, NULL, &c_arr_elem);
+  const bool memory = body_is_c_memory(body, receiver);
   const MsTy key = map ? ms_ty_args(types, receiver)[0] : body_primitive(body, MS_BUILTIN_Int);
-  (void)((list || map || c_arr || ms_ty_is(types, receiver, MS_BUILTIN_Bytes)) ? body_expect(body, index, key, (MsSpan){0}) : body_expr(body, index, key));
+  (void)((list || map || c_arr || memory || ms_ty_is(types, receiver, MS_BUILTIN_Bytes)) ? body_expect(body, index, key, (MsSpan){0}) : body_expr(body, index, key));
   if (c_arr) {
     return c_arr_elem;
+  }
+  if (memory) {
+    return ms_ty_args(types, receiver)[0];
   }
   if (list) {
     body_check_constant_index(body, expr, left, index);
@@ -725,7 +729,7 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
                      ms_ty_is(types, receiver, MS_BUILTIN_String)
                          ? "indexing a String by integer is not supported; use for c in s.chars(), s.scalar_at(offset, "
                            "default) at a byte offset, or s.slice(start, end)"
-                         : "indexing requires List[T], Map[K, V] or Bytes; use the receiver's lookup method for other "
+                         : "indexing requires List[T], Map[K, V], Bytes or CMemory[T]; use the receiver's lookup method for other "
                            "types");
   }
   return MS_TY_NONE;

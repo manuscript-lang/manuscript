@@ -4,6 +4,8 @@
 #include "compiler/lower/lower_fn.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_layout.h"
+#include "compiler/own/entry.h"
+#include "compiler/own/result_borrows.h"
 
 enum { OK_CASE = 0, ERR_CASE = 1 };
 
@@ -408,4 +410,371 @@ MirValue fn_unary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     return negated;
   }
   return fn_emit1(fn, MOP_INegChk, operand, mir_imm_none(), ty);
+}
+
+/* ---- `x or d`, logical operators, `if x := v`, and map/list entry probes ---- */
+
+bool fn_call_views_argument(const LowerFn *fn, const MsExpr *call) {
+  const MsCall *fact = ms_facts_call(fn->facts, call->id);
+  if (fact == NULL) {
+    return false;
+  }
+  for (uint32_t position = 0; position <= fact->arg_count; position++) {
+    if (ms_own_call_borrows(fn->cx->program, fact, position)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static MirValue lower_or_view(LowerFn *fn, const MsExpr *expr, MirValue left, MirValue present, MirTy opt_ty, MirTy result_ty,
+                              MirBlock some_block, MirBlock null_block, MirBlock join) {
+  (void)present;
+  const MirVar either = mir_b_declare_var(&fn->b, opt_ty, MM_BORROW);
+  const MirVar holder = mir_b_declare_var(&fn->b, opt_ty, MM_MOVE);
+  (void)some_block;
+  const MirValue empty = mir_b_opt_none(&fn->b, opt_ty);
+  mir_b_def_var(&fn->b, either, left);
+  mir_b_def_var(&fn->b, holder, empty);
+  mir_b_jmp(&fn->b, join);
+  mir_b_switch_to(&fn->b, null_block);
+  (void)fn_scope_begin(fn);
+  const bool saved_temps = fn->temps;
+  fn->temps = saved_temps || fn_expr_has_temporary(fn, expr->u.bin.right);
+  const bool place = expr->u.bin.right->kind == MS_E_NAME;
+  MirValue other = fn_expr(fn, expr->u.bin.right, place ? LW_BORROW : LW_MOVE);
+  fn->temps = saved_temps;
+  if (other == MIR_NONE) {
+    return MIR_NONE;
+  }
+  if (!place) {
+    mir_b_disown(&fn->b, other);
+  }
+  const MirValue held = place ? mir_b_opt_view(&fn->b, other, opt_ty) : mir_b_opt_some(&fn->b, other, opt_ty);
+  mir_b_def_var(&fn->b, either, held);
+  mir_b_def_var(&fn->b, holder, place ? mir_b_opt_none(&fn->b, opt_ty) : held);
+  fn_scope_end(fn);
+  mir_b_jmp_enter(&fn->b, join);
+  const MirValue kept = mir_b_use_var(&fn->b, holder);
+  fn_own(fn, fn_scope(fn), kept);
+  const MirValue chosen = mir_b_use_var(&fn->b, either);
+  return mir_b_opt_get(&fn->b, chosen, result_ty);
+}
+
+static MirValue lower_or_nullable_view(LowerFn *fn, const MsExpr *expr, MirValue left, MirTy opt_ty, MirBlock null_block, MirBlock join) {
+  const MirVar either = mir_b_declare_var(&fn->b, opt_ty, MM_BORROW);
+  mir_b_def_var(&fn->b, either, left);
+  mir_b_jmp(&fn->b, join);
+  mir_b_switch_to(&fn->b, null_block);
+  const MirValue other = fn_expr(fn, expr->u.bin.right, LW_BORROW);
+  if (other == MIR_NONE) {
+    return MIR_NONE;
+  }
+  mir_b_def_var(&fn->b, either, other);
+  mir_b_jmp_enter(&fn->b, join);
+  return mir_b_use_var(&fn->b, either);
+}
+
+MirValue fn_lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
+  const MirTy result_ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
+  const MsExpr *named = expr->u.bin.left;
+  const bool unwrapped = want == LW_MOVE && named->kind == MS_E_UNARY && named->op == MS_U_TRY;
+  const bool nullable_view = want == LW_BORROW && expr->u.bin.right->kind == MS_E_NAME &&
+                             ms_facts_type(fn->facts, expr->id) == ms_facts_type(fn->facts, named->id);
+  const bool never_rhs = ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, expr->u.bin.right->id), MS_BUILTIN_Never);
+  const bool probe_view = fn->or_view == expr && never_rhs;
+  const bool moving = !nullable_view && !probe_view &&
+                      (unwrapped || (named->kind == MS_E_CALL && ms_facts_use(fn->facts, named->id) == MS_USE_MOVE) ||
+                       (named->kind == MS_E_NAME &&
+                        (fn->narrow_take == expr || ms_facts_use(fn->facts, named->id) == MS_USE_MOVE ||
+                         ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE ||
+                         (fn->facts->last != NULL && fn->facts->last[named->id] != 0))));
+  const bool entry_read = want == LW_BORROW && !moving && named->kind == MS_E_CALL &&
+                          ms_own_native_get(fn->cx->program, fn->facts, named) == MS_NATIVE_GET_MAP;
+  const MsTy answered = entry_read ? ms_facts_type(fn->facts, named->id) : MS_TY_NONE;
+  const bool plain_entry = entry_read && ms_ty_arg_count(&fn->cx->program->types, answered) == 1;
+  const MirValue entry = plain_entry ? fn_map_entry_view(fn, named) : MIR_NONE;
+  const MirValue left = entry != MIR_NONE ? entry : fn_expr(fn, named, moving ? LW_MOVE : LW_BORROW);
+  if (left == MIR_NONE || result_ty == MIR_VOID) {
+    return MIR_NONE;
+  }
+  const MirTy opt_ty = mir_b_ty(&fn->b, left);
+  const bool fresh_left = entry == MIR_NONE &&
+                          (fn_fresh_owner(fn, left) ||
+                           (named->kind == MS_E_CALL && !fn_call_views_argument(fn, named) && fn_owns_result(fn, left)));
+  const MirVar result = mir_b_declare_var(&fn->b, result_ty, MM_MOVE);
+  const MirValue present = mir_b_opt_is_some(&fn->b, left);
+  const MirBlock some_block = mir_b_new_block(&fn->b);
+  const MirBlock null_block = mir_b_new_block(&fn->b);
+  const MirBlock join = mir_b_new_block(&fn->b);
+  mir_b_cond_enter(&fn->b, present, some_block, null_block);
+  const bool place = named->kind == MS_E_NAME || named->kind == MS_E_MEMBER || named->kind == MS_E_INDEX;
+  const bool owns = (fresh_left && (named->kind != MS_E_NAME || moving)) || (named->kind == MS_E_CALL && moving) ||
+                    (!place && named->kind != MS_E_CALL && fresh_left);
+  const bool view_only = !owns && (fn->or_view == expr || want == LW_BORROW) && never_rhs &&
+                         ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE;
+  if (!owns && !view_only && want == LW_BORROW && !never_rhs && mir_ty_data(fn->cx->module, opt_ty)->elem == result_ty &&
+      mir_needs_drop(fn->cx->module, result_ty) && !ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, expr->id))) {
+    return lower_or_view(fn, expr, left, present, opt_ty, result_ty, some_block, null_block, join);
+  }
+  if (!view_only && want == LW_BORROW && !never_rhs && result_ty == opt_ty && mir_needs_drop(fn->cx->module, opt_ty) &&
+      expr->u.bin.right->kind == MS_E_NAME) {
+    return lower_or_nullable_view(fn, expr, left, opt_ty, null_block, join);
+  }
+  MirTy payload_ty = MIR_VOID;
+  MirValue payload;
+  if (owns) {
+    payload = fn_take_payload(fn, left, &payload_ty);
+  } else {
+    payload_ty = mir_ty_data(fn->cx->module, opt_ty)->elem;
+    payload = mir_b_opt_get(&fn->b, left, payload_ty);
+    if (mir_needs_drop(fn->cx->module, payload_ty) && !view_only) {
+      payload = fn_implicit_clone(fn, payload, true);
+      if (payload == MIR_NONE) {
+        return MIR_NONE;
+      }
+    }
+  }
+  if (mir_b_ty(&fn->b, payload) != result_ty) {
+    payload = mir_b_opt_some(&fn->b, payload, result_ty);
+  }
+  if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, payload)) && !view_only) {
+    mir_b_disown(&fn->b, payload);
+  }
+  mir_b_def_var(&fn->b, result, payload);
+  mir_b_jmp(&fn->b, join);
+  mir_b_switch_to(&fn->b, null_block);
+  (void)fn_scope_begin(fn);
+  const bool saved_temps = fn->temps;
+  fn->temps = saved_temps || fn_expr_has_temporary(fn, expr->u.bin.right);
+  MirValue other = fn_expr(fn, expr->u.bin.right, LW_MOVE);
+  fn->temps = saved_temps;
+  if (fn->terminated) {
+    fn->nopen--;
+    fn->terminated = false;
+    mir_b_enter(&fn->b, join);
+    const MirValue only = mir_b_use_var(&fn->b, result);
+    if (!view_only) {
+      fn_own_if_drop(fn, only);
+    }
+    return only;
+  }
+  if (other == MIR_NONE) {
+    return MIR_NONE;
+  }
+  if (mir_b_ty(&fn->b, other) != result_ty) {
+    other = mir_b_opt_some(&fn->b, other, result_ty);
+  }
+  if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, other))) {
+    mir_b_disown(&fn->b, other);
+  }
+  mir_b_def_var(&fn->b, result, other);
+  fn_scope_end(fn);
+  mir_b_jmp_enter(&fn->b, join);
+  const MirValue joined = mir_b_use_var(&fn->b, result);
+  fn_own_if_drop(fn, joined);
+  return joined;
+}
+
+MirValue fn_lower_logical(LowerFn *fn, const MsExpr *expr) {
+  const bool is_and = expr->op == MS_B_AND;
+  const MirValue left = fn_expr(fn, expr->u.bin.left, LW_BORROW);
+  if (left == MIR_NONE) {
+    return MIR_NONE;
+  }
+  const MirBlock rhs = mir_b_new_block(&fn->b);
+  const MirBlock decided = mir_b_new_block(&fn->b);
+  const MirBlock join = mir_b_new_block(&fn->b);
+  const MirValue result = mir_b_add_block_param(&fn->b, join, MIR_BOOL, MM_BORROW);
+  mir_b_cond_seal(&fn->b, left, is_and ? rhs : decided, is_and ? decided : rhs);
+  mir_b_switch_to(&fn->b, decided);
+  const MirValue known = mir_b_bconst(&fn->b, !is_and);
+  mir_b_br(&fn->b, join, &known, 1);
+  mir_b_switch_to(&fn->b, rhs);
+  (void)fn_scope_begin(fn);
+  const bool saved_temps = fn->temps;
+  fn->temps = saved_temps || fn_expr_has_temporary(fn, expr->u.bin.right);
+  const MirValue right = fn_expr(fn, expr->u.bin.right, LW_BORROW);
+  fn->temps = saved_temps;
+  fn_scope_end(fn);
+  if (right == MIR_NONE) {
+    return MIR_NONE;
+  }
+  mir_b_br(&fn->b, join, &right, 1);
+  mir_b_enter(&fn->b, join);
+  return result;
+}
+
+static bool holds_payload(LowerFn *fn, MirValue value) {
+  const MirTy ty = mir_b_ty(&fn->b, value);
+  uint32_t alt = 0;
+  if (mir_ty_data(fn->cx->module, ty)->kind == MK_OPT || result_def(fn, ty, &alt) != NULL) {
+    return true;
+  }
+  return fn_fail(fn, "`if` with a binding tests a nullable or a Result");
+}
+
+MirValue fn_iflet_test(LowerFn *fn, MirValue value) {
+  if (!holds_payload(fn, value)) {
+    return MIR_NONE;
+  }
+  const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value));
+  if (data->kind == MK_OPT) {
+    return mir_b_opt_is_some(&fn->b, value);
+  }
+  const MirValue tag = mir_b_alt_tag(&fn->b, value);
+  return mir_b_icmp(&fn->b, MCC_EQ, tag, mir_b_iconst(&fn->b, OK_CASE));
+}
+
+bool fn_iflet_owns(LowerFn *fn, const MsStmt *stmt) {
+  const MsExpr *cond = stmt->u.branch.cond;
+  const bool tried_call = cond->kind == MS_E_UNARY && cond->op == MS_U_TRY && cond->u.bin.left->kind == MS_E_CALL;
+  const bool fresh = cond->kind == MS_E_CALL || tried_call ||
+                     (cond->kind == MS_E_NAME && (ms_facts_use(fn->facts, cond->id) == MS_USE_MOVE ||
+                                                  (fn->facts->last != NULL && fn->facts->last[cond->id] != 0)));
+  const bool writes_back = stmt->u.branch.is_mutable && cond->kind != MS_E_CALL;
+  return fresh && !writes_back && stmt->u.branch.binding->kind == MS_P_NAME;
+}
+
+MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty) {
+  const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value));
+  mir_b_disown(&fn->b, value);
+  if (data->kind == MK_OPT) {
+    *ty = data->elem;
+    return mir_b_opt_unbox(&fn->b, value, *ty);
+  }
+  *ty = fn->cx->module->alts.ptr[data->id].cases[OK_CASE].fields[0].ty;
+  const MirValue payload = mir_b_alt_take(&fn->b, value, data->id, OK_CASE, 0, *ty);
+  mir_b_alt_release(&fn->b, value, data->id, OK_CASE, 1);
+  return payload;
+}
+
+static bool bind_local_value(LowerFn *fn, uint32_t local, MirTy ty, MirValue value, bool owns) {
+  if (mir_needs_drop(fn->cx->module, ty)) {
+    if (owns) {
+      fn_own(fn, fn_scope(fn), value);
+    }
+    if (fn->local_owns != NULL && local < fn->nvars) {
+      fn->local_owns[local] = owns ? 1 : 2;
+    }
+  }
+  mir_b_def_var(&fn->b, fn_local(fn, local, ty), value);
+  return !fn->failed;
+}
+
+bool fn_iflet_bind(LowerFn *fn, const MsPattern *pattern, MirValue value, bool owns) {
+  const MsRef *ref = ms_facts_ref(fn->facts, pattern->id);
+  if (pattern->kind != MS_P_NAME || ref == NULL || ref->kind != MS_REF_LOCAL) {
+    return fn_fail(fn, "only a name can be bound by `if` for now");
+  }
+  const MirModule *module = fn->cx->module;
+  const MirTyData *data = mir_ty_data(module, mir_b_ty(&fn->b, value));
+  const MirTy value_ty = mir_b_ty(&fn->b, value);
+  const MsTy bound = ms_facts_type(fn->facts, pattern->id);
+  if (data->kind == MK_OPT && bound != MS_TY_NONE && fn_type(fn, bound) == value_ty) {
+    if (owns) {
+      mir_b_disown(&fn->b, value);
+    }
+    return bind_local_value(fn, ref->local, value_ty, value, owns);
+  }
+  if (owns && !fn_owns_result(fn, value)) {
+    owns = false;
+  }
+  MirTy ty = MIR_VOID;
+  if (owns) {
+    const MirValue payload = fn_take_payload(fn, value, &ty);
+    const MsTy checked = ms_facts_type(fn->facts, pattern->id);
+    const MsCloser *closer = ms_facts_closer(fn->facts, pattern->id);
+    if (fn_closer_for(fn, closer, checked)) {
+      return fn_bind_closing(fn, ref->local, checked, payload, closer != NULL && (closer->flags & MS_CLOSER_VAR) != 0);
+    }
+    return bind_local_value(fn, ref->local, ty, payload, true);
+  }
+  MirValue payload = MIR_NONE;
+  if (data->kind == MK_OPT) {
+    ty = data->elem;
+    payload = mir_b_opt_get(&fn->b, value, ty);
+  } else {
+    const MirCaseDef *ok = &module->alts.ptr[data->id].cases[OK_CASE];
+    ty = ok->nfields > 0 ? ok->fields[0].ty : MIR_VOID;
+    payload = mir_b_alt_get(&fn->b, value, data->id, OK_CASE, 0, ty);
+  }
+  return bind_local_value(fn, ref->local, ty, payload, false);
+}
+
+bool fn_probe_parts(const LowerFn *fn, const MsStmt *stmt, MsExpr **left, MsExpr **index) {
+  return ms_own_probe_parts(fn->cx->program, fn->facts, stmt, left, index);
+}
+
+bool fn_probe_begin(LowerFn *fn, const MsStmt *stmt, MirValue *cond, MirValue *address, MirTy *ty) {
+  MsExpr *left = NULL;
+  MsExpr *index = NULL;
+  if (!fn_probe_parts(fn, stmt, &left, &index)) {
+    return fn_fail(fn, "this bracket is not an index");
+  }
+  const MirValue container = fn_expr(fn, left, LW_BORROW);
+  if (container == MIR_NONE) {
+    return false;
+  }
+  *address = fn_entry_address(fn, container, index, ty);
+  if (*address == MIR_NONE) {
+    return false;
+  }
+  const MirValue absent = mir_b_ptr_is_null(&fn->b, *address);
+  *cond = mir_b_not(&fn->b, absent);
+  return true;
+}
+
+bool fn_probe_bind(LowerFn *fn, const MsStmt *stmt, MirValue address, MirTy ty) {
+  const MsRef *ref = ms_facts_ref(fn->facts, stmt->u.branch.binding->id);
+  if (stmt->u.branch.binding->kind != MS_P_NAME || ref == NULL || ref->kind != MS_REF_LOCAL) {
+    return fn_fail(fn, "only a name can be bound by `if` for now");
+  }
+  const MirVar var = fn_local(fn, ref->local, ty);
+  const MirValue value = mir_b_load_or_take(&fn->b, address, ty, mir_needs_drop(fn->cx->module, ty));
+  mir_b_def_var(&fn->b, var, value);
+  fn->writebacks = fn_grow(fn, fn->writebacks, &fn->writebacks_cap, fn->nwritebacks, sizeof(LowerWriteback));
+  fn->writebacks[fn->nwritebacks++] = (LowerWriteback){.var = var, .address = address, .ty = ty, .depth = fn->nopen, .env = fn->nouter};
+  return !fn->failed;
+}
+
+bool fn_lend_writeback(LowerFn *fn, VarSlot *lent) {
+  fn->writebacks = fn_grow(fn, fn->writebacks, &fn->writebacks_cap, fn->nwritebacks, sizeof(LowerWriteback));
+  fn->writebacks[fn->nwritebacks++] = (LowerWriteback){.depth = fn->nopen, .env = fn->nouter, .lent = lent};
+  return true;
+}
+
+static void put_writeback_here(LowerFn *fn, const LowerWriteback *back) {
+  if (back->lent != NULL) {
+    (void)fn_var_slots_back(fn, back->lent, 1);
+    return;
+  }
+  mir_b_store_or_put(&fn->b, back->address, mir_b_use_var(&fn->b, back->var),
+                     mir_needs_drop(fn->cx->module, back->ty));
+}
+
+static void put_writeback(LowerFn *fn, const LowerWriteback *back) {
+  if (back->env == fn->nouter) {
+    put_writeback_here(fn, back);
+    return;
+  }
+  const LowerOuterEnv inner = fn_env_capture(fn);
+  fn_env_install(fn, &fn->outer[back->env]);
+  put_writeback_here(fn, back);
+  fn_env_install(fn, &inner);
+}
+
+void fn_writebacks_put(LowerFn *fn, uint32_t keep) {
+  for (uint32_t at = fn->nwritebacks; at > 0; at--) {
+    if (fn->writebacks[at - 1].depth > keep) {
+      put_writeback(fn, &fn->writebacks[at - 1]);
+    }
+  }
+}
+
+void fn_probe_end(LowerFn *fn, bool falls_out) {
+  const LowerWriteback *back = &fn->writebacks[--fn->nwritebacks];
+  if (falls_out) {
+    put_writeback(fn, back);
+  }
 }

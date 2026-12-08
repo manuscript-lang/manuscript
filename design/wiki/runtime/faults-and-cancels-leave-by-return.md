@@ -8,5 +8,5 @@ Decision (Chinmay, 2026-11-24): posted faults (`ms_fault_post*` -> `MsUnwind.pen
 - **Optimizer & compile-time scaling:** `opt_unwind_thread`, `opt_unwind_sites` (also post-inline; `@leaf` externs skip sites), `opt_unwind_pairs`, and `opt_unwind_tails` prune/share cold unwind exits, and `mir_elab_emit.c` shares plain-drop exit chains. Any call that posts (`msrt_panic`, `ms_fault_post*`) must carry `MR_POSTS_FAULT` (`nomerge`) so LLVM does not merge fault sites and shift trace lines.
 
 Apply when: adding a runtime fault, a native that can post/park, or changing unwind lowering/opt passes.
-Evidence: `src/runtime/core/unwind.c`, `src/runtime/core/fault.c`, `src/compiler/lower/lower_unwind.c`, `tools/cancel-sweep.ms`.
+Evidence: `src/runtime/core/unwind.c`, `src/runtime/core/fault.c`, `src/compiler/lower/lower_scope.c`, `tools/cancel-sweep.ms`.
 Verify: `make leak-check`, `make cancel-sweep`, `ctest -R mir_verify`, `tests/lang/functions/long-function-compiles-linearly.ms`.

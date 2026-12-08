@@ -384,29 +384,6 @@ static bool for_body(LowerFn *fn, const MsStmt *stmt, const ForSource *src, MirV
 
 /* ---- any iterator ---- */
 
-/* `fn close(slot: ptr)`: drops the value a slot holds, for the loop that owns an iterator. */
-static uint32_t drop_close_for(Lower *cx, MirTy ty) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "drop.%u", (unsigned)ty);
-  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
-  const uint32_t found = mir_func_by_name(cx->module, name);
-  if (found != MIR_NONE) {
-    return found;
-  }
-  MirBuilder b;
-  const MirParam param = {MIR_PTR, (uint8_t)MM_BORROW};
-  mir_b_init(&b, cx->module, name, &param, 1, MIR_VOID);
-  b.func.linkage = ML_INTERNAL;
-  MirValue slot = MIR_NONE;
-  mir_b_params(&b, &slot, 1);
-  const MirValue value = mir_b_take(&b, slot, ty);
-  mir_b_drop(&b, value);
-  mir_b_ret(&b, mir_b_unit(&b));
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&b, &id) ? id : MIR_NONE;
-}
-
 /* The slot an iterator loop advances. An iterator held in a variable is advanced in place: its value sits in a slot
  * for the loop, and goes back to the variable when the loop ends. Any other source is moved into a slot the loop owns.
  * Returns MIR_NONE after a failure. */
@@ -439,7 +416,7 @@ static MirValue iterator_slot(LowerFn *fn, const MsExpr *iter, bool on_variable,
   }
   const MirValue slot = mir_b_slot_with(&fn->b, iter_ty, value, owns);
   if (owns) {
-    const uint32_t close = drop_close_for(fn->cx, iter_ty);
+    const uint32_t close = lower_drop_thunk(fn->cx, "drop", iter_ty);
     if (close == MIR_NONE) {
       (void)fn_fail(fn, "the iterator close function was not built");
       return MIR_NONE;
@@ -750,15 +727,6 @@ static MapIterKind map_iter_source(const LowerFn *fn, const MsExpr *iter, const 
   return MAP_ITER_NONE;
 }
 
-static uint32_t map_iter_extern(Lower *cx, const char *name, const MirParam *params, uint32_t count, MirTy ret) {
-  MirParam *own = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, count);
-  for (uint32_t i = 0; i < count; i++) {
-    own[i] = params[i];
-  }
-  const MirExtern def = {.name = mir_name(cx->module, ms_span_of_text(name)), .params = own, .nparams = count, .ret = ret, .leaf = true};
-  return mir_extern_intern(cx->module, &def);
-}
-
 static bool try_for_map_borrowed(LowerFn *fn, const MsStmt *stmt, const MsRef *binding, bool *handled) {
   *handled = false;
   const MsExpr *iter = stmt->u.each.iter;
@@ -806,8 +774,8 @@ static bool try_for_map_borrowed(LowerFn *fn, const MsStmt *stmt, const MsRef *b
   }
   const MirParam on_map = {map_ty, (uint8_t)MM_BORROW}, ptr = {MIR_PTR, (uint8_t)MM_BORROW}, num = {MIR_INT, (uint8_t)MM_BORROW};
   const MirParam entry_params[] = {on_map, ptr, ptr, num, ptr, ptr};
-  const uint32_t count_fn = map_iter_extern(fn->cx, "msrt_map_slot_count", &on_map, 1, MIR_INT);
-  const uint32_t entry_fn = map_iter_extern(fn->cx, "msrt_map_entry_ptrs", entry_params, 6, MIR_BOOL);
+  const uint32_t count_fn = lower_rt_extern(fn->cx, "msrt_map_slot_count", &on_map, 1, MIR_INT, true);
+  const uint32_t entry_fn = lower_rt_extern(fn->cx, "msrt_map_entry_ptrs", entry_params, 6, MIR_BOOL, true);
   const MirValue kd = mir_b_type_desc(&fn->b, key_ty);
   const MirValue vd = mir_b_type_desc(&fn->b, val_ty);
   const MirValue kp = mir_b_slot(&fn->b, MIR_PTR);

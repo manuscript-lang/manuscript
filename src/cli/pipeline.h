@@ -24,6 +24,10 @@ typedef struct MsLinkRequest {
   bool bench;              /* with `tests`: the runner over the `bench` blocks instead */
   bool temporary;          /* the executable is run once and discarded (`run`, `test`, `bench`), so nothing debugs it */
   bool count_ops;          /* count executed MIR operations (`MS_COUNT_OPS=1` asks for it too) */
+  const MsSpan *test_names; /* optional: test/bench names stored in `mslink-v2` */
+  size_t test_name_count;
+  MsSpan mod_keep_keys;    /* optional: packed 32-hex `.msmod` keys to pin alongside `.o`/`.mslink` during prune */
+  bool mod_any_stored;     /* true when `.msmod` wrote at least one entry */
 } MsLinkRequest;
 
 typedef struct MsLinkCacheRequest {
@@ -68,9 +72,13 @@ static inline MsSpan ms_pipeline_source_path(const MsGraph *graph, uint32_t entr
   return ms_span_of(NULL, 0);
 }
 
-/* Attempts a cached link directly from `.mslink` + cached `.o` files, skipping type-check, ownership, MIR, and LLVM.
- * Returns true on a cache hit that linked `output`. Returns false on a miss (`error->len == 0`) or on a link/output
- * error (`error->len > 0`). */
+/* Probes `.mslink` for a `ms test` / `ms bench` graph loaded with `imports_only`. Returns true and appends the
+ * cached `file::name` test/bench names to `out_tests` when the manifest and all referenced `.o` files hit. */
+MS_NODISCARD bool ms_pipeline_probe_test_names(const MsLinkCacheRequest *request, MsArena *arena,
+                                               MsSpanList *out_tests);
+
+/* Attempts a cached link directly from `.mslink` + cached `.o` files (or skips `lld` via output stamp on an
+ * unchanged non-temporary `ms build`). Returns true on hit; false on miss (`error->len == 0`) or error. */
 bool ms_pipeline_try_link_cached(const MsLinkCacheRequest *request, MsSpan *error);
 
 /* Builds the executable. On failure returns false and `error` (valid until the next call) says what failed.

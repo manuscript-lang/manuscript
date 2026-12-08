@@ -552,20 +552,7 @@ void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
   const MsTy element = ms_ty_args(types, receiver)[0];
   const bool in_c_std =
       ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[body->module].id), "@std/c.ms");
-  /* Writing and stepping through raw memory stay in @std/c.ms, behind `CMemory` and `copy`, which know their length.
-   * An offset into a buffer is `Bytes.view` (a checked borrow), not pointer arithmetic. */
-  if (!in_c_std && (ms_span_is_text(operation, "write") || ms_span_is_text(operation, "at"))) {
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, ms_ty_is(types, receiver, MS_BUILTIN_ConstPtr) ? "ConstPtr." : "Ptr.");
-    ms_strbuild_append(&text, operation);
-    ms_strbuild_append_text(&text, " is not available here: copy C memory out with `p.copy(count)`, keep memory you write in a "
-                                   "`CMemory`, or let a C function do the write; to start a buffer at an offset, pass "
-                                   "`bytes_ptr(data.view(start, end))`");
-    externs_report(body, callee->pos, text);
-    return;
-  }
-  if ((!ms_span_is_text(operation, "read") && !ms_span_is_text(operation, "write") && !ms_span_is_text(operation, "at") &&
-       !ms_span_is_text(operation, "copy")) ||
+  if ((!ms_span_is_text(operation, "read") && !ms_span_is_text(operation, "copy")) ||
       c_pointee_ok(body, element) || (in_c_std && ms_ty_kind(types, element) == MS_TY_VARIABLE)) {
     return;
   }
@@ -631,6 +618,10 @@ static bool is_c_module_type(const Body *body, MsTy ty, const char *name) {
   const MsSymbol *sym = &body->program->symbols.ptr[def->symbol];
   return ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[sym->module].id), "@std/c.ms") &&
          ms_span_is_text(ms_names_span(body->program->names, sym->name), name);
+}
+
+bool body_is_c_memory(const Body *body, MsTy ty) {
+  return is_c_module_type(body, ty, "CMemory");
 }
 
 /* A type C promotes variadic arguments to: 32- and 64-bit integers, Float64, or a C pointer. */

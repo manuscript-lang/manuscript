@@ -129,6 +129,7 @@ static int execute(const RunContext *context, MsSpan executable, MsSpan director
 
 static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheckedInput *checked) {
   RunContext context = {.arena = arena, .invocation = invocation};
+  checked->defer_cache_prune = true;
   const MsLoadOptions load = {.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON};
   const bool loaded = ms_checked_input_load_graph(arena, checked, invocation->filename, MS_INPUT_PROGRAM, &load);
   context.source_root = checked->graph.source_root;
@@ -161,7 +162,9 @@ static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheck
                                    .graph = &checked->graph,
                                    .build_type = invocation->build_type, .output = executable,
                                    .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                   .static_libc = invocation->static_libc, .temporary = true};
+                                   .static_libc = invocation->static_libc, .temporary = true,
+                                   .mod_keep_keys = ms_strbuild_span(&checked->mod_keep_keys),
+                                   .mod_any_stored = checked->mod_any_stored};
     status = ms_pipeline_link(&request, &error) ? execute(&context, executable, folder)
                                                 : report_error(&context, "build", error);
   }

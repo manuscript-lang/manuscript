@@ -161,7 +161,8 @@ static void test_mod_bucket_and_lru_prune(MsSpan tmp) {
   ms_cache_key_hex(ms_span_of_text("mod-2"), k2);
   ms_cache_key_hex(ms_span_of_text("mod-3"), k3);
 
-  const MsSpan blob = ms_span_of_text("MSMD0123456789012345678901234567890123456789012345"); /* 50 bytes */
+  /* Non-repeating 50-byte blob (~59 bytes with MSZ1 header) so 3 entries exceed max_bytes=100. */
+  const MsSpan blob = ms_span_of_text("MSMDabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()");
   MsStrBuild got = ms_strbuild_new();
   check(!ms_cache_mod_lookup(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &got), "mod miss before store");
   check(ms_cache_mod_store(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), blob), "mod store k1");
@@ -180,7 +181,7 @@ static void test_mod_bucket_and_lru_prune(MsSpan tmp) {
   ms_strbuild_free(&why);
   ms_cache_close(&verify_cache);
 
-  /* LRU prune sweeps mod/ bucket down to 80% while preserving kept keys. */
+  /* LRU prune sweeps mod/ bucket down to 80% while preserving kept keys, and removes stale .tmp.* files. */
   check(ms_cache_mod_store(&cache, ms_span_of(k2, MS_CACHE_KEY_LEN), blob), "mod store k2");
   check(ms_cache_mod_store(&cache, ms_span_of(k3, MS_CACHE_KEY_LEN), blob), "mod store k3");
   MsStrBuild p1 = ms_strbuild_new(), p2 = ms_strbuild_new(), p3 = ms_strbuild_new();
@@ -190,11 +191,34 @@ static void test_mod_bucket_and_lru_prune(MsSpan tmp) {
   set_mtime(ms_strbuild_span(&p1), 1700000100.0);
   set_mtime(ms_strbuild_span(&p2), 1700000200.0);
   set_mtime(ms_strbuild_span(&p3), 1700000050.0);
+  MsStrBuild stale_tmp = ms_strbuild_new();
+  ms_path_append_joined(&stale_tmp, ms_path_parent(ms_strbuild_span(&p1)), ms_span_of_text(".tmp.99999.0.orphan"));
+  check(ms_file_write(ms_strbuild_span(&stale_tmp), ms_span_of_text("partial")), "write stale tmp");
+  set_mtime(ms_strbuild_span(&stale_tmp), 1700000000.0);
+
   const MsSpan keep[] = {ms_span_of(k3, MS_CACHE_KEY_LEN)};
   ms_cache_prune(&cache, keep, 1);
   check(!ms_file_is_regular(ms_strbuild_span(&p1)), "mod oldest unkept evicted");
   check(!ms_file_is_regular(ms_strbuild_span(&p2)), "mod second unkept evicted");
   check(ms_file_is_regular(ms_strbuild_span(&p3)), "mod kept survives");
+  check(!ms_file_is_regular(ms_strbuild_span(&stale_tmp)), "stale .tmp removed by prune");
+  ms_strbuild_free(&stale_tmp);
+
+  /* Corrupt LZ4-framed .msmod returns false on lookup. */
+  const uint8_t bad_lz4[] = {'M', 'S', 'Z', '1', 50, 0, 0, 0, 1, 0x40, 'a', 'b', 'c', 'd', 0, 0};
+  check(ms_file_write(ms_strbuild_span(&p3), ms_span_of(bad_lz4, sizeof bad_lz4)), "corrupt mod entry");
+  MsStrBuild bad_out = ms_strbuild_new();
+  check(!ms_cache_mod_lookup(&cache, ms_span_of(k3, MS_CACHE_KEY_LEN), &bad_out), "corrupt lz4 mod is a miss");
+  ms_strbuild_free(&bad_out);
+
+  /* Stamp store/lookup roundtrip. */
+  MsStrBuild stamp_out = ms_strbuild_new();
+  check(!ms_cache_stamp_lookup(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &stamp_out), "stamp miss before store");
+  check(ms_cache_stamp_store(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), ms_span_of_text("stamp-v1\n")), "stamp store");
+  check(ms_cache_stamp_lookup(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &stamp_out), "stamp hit after store");
+  check(ms_span_equal(ms_strbuild_span(&stamp_out), ms_span_of_text("stamp-v1\n")), "stamp roundtrip");
+  ms_strbuild_free(&stamp_out);
+
   ms_strbuild_free(&p1);
   ms_strbuild_free(&p2);
   ms_strbuild_free(&p3);
