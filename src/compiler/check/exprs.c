@@ -675,7 +675,11 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   const bool c_arr = body_c_array_info(body, receiver, NULL, &c_arr_elem);
   const bool memory = body_is_c_memory(body, receiver);
   const MsTy key = map ? ms_ty_args(types, receiver)[0] : body_primitive(body, MS_BUILTIN_Int);
-  (void)((list || map || c_arr || memory || ms_ty_is(types, receiver, MS_BUILTIN_Bytes)) ? body_expect(body, index, key, (MsSpan){0}) : body_expr(body, index, key));
+  if (!map && (list || c_arr || memory || ms_ty_is(types, receiver, MS_BUILTIN_Bytes))) {
+    body_subscript(body, index);
+  } else {
+    (void)(map ? body_expect(body, index, key, (MsSpan){0}) : body_expr(body, index, key));
+  }
   if (c_arr) {
     return c_arr_elem;
   }
