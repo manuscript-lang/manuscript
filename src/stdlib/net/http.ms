@@ -11,13 +11,7 @@ import (
 
 	NativeExchange,
 	NativeHttpClient,
-	NativeResponseBody,
-	msstd_http_body_close,
-	msstd_http_body_metadata,
-	msstd_http_body_read,
-	msstd_http_body_read_all,
 	msstd_http_client_close,
-	msstd_http_client_request_bytes,
 	msstd_http_exchange_close,
 	msstd_http_exchange_headers,
 	msstd_http_exchange_method,
@@ -36,6 +30,10 @@ import (
 	msstd_http_headers_new,
 	msstd_http_headers_remove,
 	msstd_http_headers_values from "@std/internal/http.ms",
+	CurlBody,
+	CurlBodyReader,
+	curl_body_reader,
+	http_client_send from "@std/internal/http_client.ms",
 	WsExchangeRef,
 	ws_guard_close_now,
 	ws_guard_new,
@@ -210,6 +208,7 @@ fn move HttpClient.close() Void! {
 // Sends the request, with `body` as text or `Bytes`, and returns the response with its
 // body as a stream. `max_response_bytes` bounds the body (null sets no limit) and
 // `timeout` bounds the whole exchange (null waits without limit).
+// ms: allow_effect ffi
 fn HttpClient.request(
 	method HttpMethod,
 	url String,
@@ -231,6 +230,7 @@ fn HttpClient.request(
 
 // Sends `body` as `Bytes` and returns the native response, for callers that buffer the
 // whole response body with `RawResponse.read_all`.
+// ms: allow_effect ffi
 fn HttpClient.request_raw(
 	method HttpMethod,
 	url String,
@@ -239,7 +239,7 @@ fn HttpClient.request_raw(
 	max_response_bytes Int? = null,
 	timeout Duration? = null,
 ) RawResponse! {
-	return msstd_http_client_request_bytes(
+	got := http_client_send(
 		self.native,
 		method.to_string(),
 		url,
@@ -247,12 +247,14 @@ fn HttpClient.request_raw(
 		body,
 		max_response_bytes,
 		timeout,
-	)
+	)?
+	return ok(RawResponse(native: got))
 }
 
 // Reads `body` to its end, then sends it as the request body. The upload is buffered,
 // not streamed, so the whole body must fit in memory.
 // ms: allow_effect std.clock.read
+// ms: allow_effect ffi
 fn HttpClient.request_stream(
 	method HttpMethod,
 	url String,
@@ -557,27 +559,29 @@ export type HttpServerOptions {
 // call returns an independent copy.
 export opaque type RawResponse {
 	// The runtime handle; it is released by `close` and owned by this value.
-	native NativeResponseBody
+	native CurlBody
 }
 
 // Cancels the rest of the response and releases its connection. Safe to call
 // repeatedly; reads afterwards return EBADF. A fully read body lets the connection
 // be reused.
+// ms: allow_effect ffi
 fn move RawResponse.close() Void! {
-	msstd_http_body_close(self.native)
+	return self.native.close()
 }
 
 // Returns an independent copy of the response head (status and headers), including
 // after close.
 fn RawResponse.metadata() HttpResponseMetadata {
-	return msstd_http_body_metadata(self.native)
+	return self.native.metadata()
 }
 
 // Reads the rest of the body into one value, bounded by the request's
 // `max_response_bytes`. A plain HTTP/1.1 body of known length arrives straight into
 // the result without intermediate copies.
+// ms: allow_effect ffi
 fn RawResponse.read_all() Bytes! {
-	return msstd_http_body_read_all(self.native)
+	return self.native.read_all()
 }
 
 // A client response: the head and the body as a stream. Closing or dropping the body
@@ -597,22 +601,27 @@ fn move StreamingResponse.close() Void! {
 }
 
 type ResponseSource {
-	raw RawResponse
+	reader CurlBodyReader
 }
 
+// ms: allow_effect ffi
 fn var ResponseSource.next() Bytes?! {
-	return msstd_http_body_read(self.raw.native, null)
+	return self.reader.next_chunk()
 }
 
+// ms: allow_effect ffi
 fn move ResponseSource.close() Void! {
-	return self.raw.close()
+	return self.reader.close()
 }
 
+// ms: allow_effect ffi
 fn response(move raw RawResponse) StreamingResponse {
 	metadata := raw.metadata()
 	return StreamingResponse(
 		metadata: metadata,
-		body: ReadStream[Bytes](ResponseSource(raw)),
+		body: ReadStream[Bytes](
+			ResponseSource(reader: curl_body_reader(raw.native))
+		),
 	)
 }
 

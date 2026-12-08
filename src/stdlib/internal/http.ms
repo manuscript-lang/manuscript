@@ -1,15 +1,13 @@
 import (
 	Bytes from "@std/bytes.ms",
-	HttpHeaders,
-	HttpResponseMetadata,
-	HttpServerOptions,
-	RawResponse from "@std/net/http.ms",
-	Duration from "@std/time.ms",
+	HttpHeaders, HttpServerOptions from "@std/net/http.ms",
 
-	NativeConnection from "@std/internal/net.ms",
+	NativeConnection, NativeNetwork from "@std/internal/net.ms",
 )
 
 export extern type NativeHttpClient
+
+export extern type NativeCurlTransfer
 
 export extern type NativeExchange
 
@@ -21,21 +19,55 @@ export extern type NativeWorker
 
 export extern type NativeAccepted
 
-export extern type NativeResponseBody
-
 export extern fn msstd_http_client_close(handle NativeHttpClient) Void
 
 export extern fn msstd_http_client_share(handle NativeHttpClient) NativeHttpClient
 
-export extern fn msstd_http_client_request_bytes(
-	handle NativeHttpClient,
+export extern fn msstd_curl_client_open(
+	net NativeNetwork,
+	limit_redirects Bool,
+	max_redirects Int,
+	limit_idle Bool,
+	max_idle,
+	max_header_bytes Int,
+	expire_idle Bool,
+	idle_timeout_ns Int,
+	decompress,
+	cookies Bool,
+	roots_pem,
+	cert_pem,
+	key_pem String,
+) NativeHttpClient!
+
+export extern fn msstd_curl_client_detach(net NativeNetwork, c NativeHttpClient) Void
+
+export extern fn msstd_curl_client_is_closed(c NativeHttpClient) Bool
+
+export extern fn msstd_curl_client_host_allowed(c NativeHttpClient, host String) Bool
+
+export extern fn msstd_curl_client_max_redirects(c NativeHttpClient) Int
+
+export extern fn msstd_curl_client_decompress(c NativeHttpClient) Bool
+
+export extern fn msstd_curl_transfer_start(
+	c NativeHttpClient,
 	method,
-	url String,
-	headers HttpHeaders,
+	url,
+	host String,
+	header_lines List[String],
 	body Bytes,
-	max_response_bytes Int?,
-	timeout Duration?,
-) RawResponse!
+	send_body,
+	has_deadline Bool,
+	deadline_ns Int,
+) NativeCurlTransfer!
+
+export extern fn msstd_curl_transfer_head(t NativeCurlTransfer) Bytes
+
+export extern fn msstd_curl_transfer_read(t NativeCurlTransfer, max Int) Bytes?!
+
+export extern fn msstd_curl_transfer_discard(t NativeCurlTransfer) Void
+
+export extern fn msstd_curl_transfer_close(t NativeCurlTransfer) Void
 
 export extern fn msstd_http_serving_new(
 	address String,
@@ -119,16 +151,6 @@ export extern fn msstd_http_exchange_hijack(
 ) NativeConnection!
 
 export extern fn msstd_http_exchange_take_leftover(handle NativeExchange) Bytes
-
-export extern fn msstd_http_body_close(handle NativeResponseBody) Void
-
-export extern fn msstd_http_body_metadata(
-	handle NativeResponseBody
-) HttpResponseMetadata
-
-export extern fn msstd_http_body_read(handle NativeResponseBody, max_bytes Int?) Bytes?!
-
-export extern fn msstd_http_body_read_all(handle NativeResponseBody) Bytes!
 
 export extern fn msstd_http_headers_append(
 	headers HttpHeaders,

@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include "base/alloc.h"
-#include "runtime/std/http_client_abi.h"
+#include "runtime/std/http_curl.h"
 #include "runtime/std/net_conn.h"
 #include "runtime/std/net_core.h"
 #include "runtime/std/net_filter.h"

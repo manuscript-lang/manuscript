@@ -1,6 +1,5 @@
 import (
 	Bytes from "@std/bytes.ms",
-	ClientResponse, HttpClient, HttpClientOptions, HttpHeaders from "@std/net/http.ms",
 	Cidr, IpAddress from "@std/net/ip.ms",
 	Datagram, Listener, Network from "@std/net/net.ms",
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
@@ -148,11 +147,6 @@ export extern fn msstd_net_network_connect_unix(
 	timeout Duration?,
 ) NativeConnection!
 
-export extern fn msstd_net_network_http_client(
-	net NativeNetwork,
-	options HttpClientOptions,
-) HttpClient!
-
 export extern fn msstd_net_network_listen(net NativeNetwork, address String) Listener!
 
 export extern fn msstd_net_network_listen_tls(
@@ -170,16 +164,6 @@ export extern fn msstd_net_network_lookup(
 	max_records Int?,
 	timeout Duration?,
 ) List[String]!
-
-export extern fn msstd_net_network_request_bytes(
-	net NativeNetwork,
-	method,
-	url String,
-	headers HttpHeaders,
-	body Bytes,
-	max_response_bytes Int?,
-	timeout Duration?,
-) ClientResponse!
 
 export extern fn msstd_net_network_is_open(net NativeNetwork) Bool
 

@@ -34,6 +34,7 @@ import (
 	msstd_http_serving_worker,
 	msstd_http_worker_adopt,
 	msstd_http_worker_close from "@std/internal/http.ms",
+	http_client_open, http_one_shot_request from "@std/internal/http_client.ms",
 	NativeConnection,
 	NativeDatagramSocket,
 	NativeListener,
@@ -66,12 +67,10 @@ import (
 	msstd_net_network_connect,
 	msstd_net_network_connect_tls_config,
 	msstd_net_network_connect_unix,
-	msstd_net_network_http_client,
 	msstd_net_network_listen,
 	msstd_net_network_listen_tls,
 	msstd_net_network_listen_unix,
 	msstd_net_network_lookup,
-	msstd_net_network_request_bytes,
 	msstd_net_network_restrict,
 	msstd_net_network_with_resolver,
 	msstd_net_pending_release from "@std/internal/net.ms",
@@ -431,7 +430,7 @@ fn Network.connect_unix(path String, timeout Duration? = null) Connection! {
 // network, so its restrictions and resolver apply to every request and redirect.
 // Invalid or negative options return EINVAL. Closing the network closes the client.
 fn Network.http_client(options HttpClientOptions = HttpClientOptions()) HttpClient! {
-	return msstd_net_network_http_client(self.native, options)
+	return ok(HttpClient(native: http_client_open(self.native, options)?))
 }
 
 // Listens for TCP connections on `address` (`host:port`; port 0 picks a free port).
@@ -483,7 +482,7 @@ fn Network.request(
 	body Writable = "",
 	options RequestOptions = RequestOptions(),
 ) ClientResponse! {
-	return msstd_net_network_request_bytes(
+	return http_one_shot_request(
 		self.native,
 		method.to_string(),
 		url,
