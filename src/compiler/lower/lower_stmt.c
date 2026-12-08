@@ -1,7 +1,7 @@
 /* compiler/lower/lower_stmt.c: statements: bindings, assignment, calls, return, if, while, break, continue. */
 #include "compiler/syntax/walk.h"
 #include "compiler/check/properties.h"
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/own/own.h"
 #include "compiler/mir/mir_analysis.h"
 

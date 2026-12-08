@@ -3,7 +3,7 @@
  * arithmetic and folds, hoists and vectorises it; the runtime keeps the heavy operations (text, parsing, memory).
  * An operation returns false, emitting nothing, when its operands are not the types it expects, and the caller then
  * calls the native. A fault keeps the message and the location the native gave it. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/natives/native_sigs.h"
 
 typedef struct IntShape {

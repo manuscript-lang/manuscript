@@ -1,7 +1,7 @@
 /* compiler/lower/lower_text.c: interpolated text. The pieces are evaluated left to right and joined by one call with
  * the role `MR_STRING_JOIN`, any number of pieces, an integer piece passed as an Int; `mir_expand` replaces it with the
  * length sum, the allocation and the copies. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/natives/native_sigs.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_pass.h"

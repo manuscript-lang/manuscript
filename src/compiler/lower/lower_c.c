@@ -1,6 +1,6 @@
 /* compiler/lower/lower_c.c: the operations of @std/c.ms. A `Ptr[T]`/`ConstPtr[T]` is a C address: each operation is
  * MIR pointer arithmetic or unaligned loads/stores of a C value or C struct in C layout. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 
 #include "base/alloc.h"
 #include "compiler/mir/mir_analysis.h"

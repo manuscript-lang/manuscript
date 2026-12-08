@@ -1,6 +1,6 @@
 /* compiler/lower/lower_call.c: calls to module functions (with their type arguments and default arguments)
  * and to runtime functions declared `extern fn`. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/syntax/parse.h"
 #include "compiler/natives/native_sigs.h"
 #include "compiler/own/own.h"

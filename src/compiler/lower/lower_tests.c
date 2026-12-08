@@ -3,7 +3,7 @@
  * selected test indices and the results path, and calls `run_plain_file` with the file's tests as closures that
  * return `Void!`, and their global indices. A file with a `make_fixture` factory calls `run_fixture_file` instead: its
  * tests take the fixture as a `var` parameter, and the fixture type's hook methods become closures. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir_analysis.h"
 

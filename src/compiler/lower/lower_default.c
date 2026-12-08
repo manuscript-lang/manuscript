@@ -1,7 +1,7 @@
 /* compiler/lower/lower_default.c: argument defaults of a call, and record field defaults. A field written `port: Int = 8080` has a function
  * `fn(out, record) Void` that builds the default in place at `out`; the shape table of the type names it, so a
  * parse that finds no member builds the default as a call of the type does. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/natives/native_sigs.h"

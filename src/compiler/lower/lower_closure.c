@@ -5,7 +5,7 @@
  * `closure.new`, and queues the body; the body is lowered after the maker (lower_lambda_bodies), with each capture
  * read once from the environment at its start. A lambda that changes a captured variable, or holds a lambda,
  * is not lowered yet. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"

@@ -4,7 +4,7 @@
  * close serves the scope end and an unwinding fault. A fallible close hands its Result to the function's close
  * exit, which returns the error, or faults when the function has no error to return. */
 #include <stdio.h>
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_pass.h"
 #include "compiler/check/properties.h"
@@ -124,13 +124,10 @@ static uint32_t add_exit(Lower *cx, MirTy ret, MsTy ret_checked, MirTy outcome_t
   /* A pending result that holds a resource closes it before the fault, through the checked type: it is part of the name. */
   const bool closes_pending = pending && ret_checked != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_checked) &&
                               lower_parts_supported(cx, ret_checked);
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "%s.%u.%u", pending ? "close.exit.pending" : "close.exit", (unsigned)ret, (unsigned)outcome_ty);
-  if (closes_pending) {
-    ms_strbuild_printf(&text, ".t%u", (unsigned)ret_checked);
-  }
-  const MsName name = mir_name(module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
+  const char *kind = pending ? "close.exit.pending" : "close.exit";
+  const MsName name = closes_pending
+                          ? lower_fmt_name(cx, "%s.%u.%u.t%u", kind, (unsigned)ret, (unsigned)outcome_ty, (unsigned)ret_checked)
+                          : lower_fmt_name(cx, "%s.%u.%u", kind, (unsigned)ret, (unsigned)outcome_ty);
   const uint32_t found = mir_func_by_name(module, name);
   if (found != MIR_NONE) {
     return found;

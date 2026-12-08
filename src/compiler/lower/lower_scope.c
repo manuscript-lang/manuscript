@@ -1,7 +1,7 @@
 /* compiler/lower/lower_scope.c: ownership scopes. Lowering marks where each owned value belongs (`scope.own`)
  * and where each scope ends (`scope.end`); drop elaboration (mir_elab) turns the markers into drops, closes and
  * drop flags on the paths that still hold the value. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 
 #include <stdarg.h>
 #include <stdio.h>

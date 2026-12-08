@@ -1,7 +1,7 @@
 /* compiler/lower/lower_funcval.c: function values whose parameters a call may leave out, and calls of function values.
  * A parameter the function type lets a caller omit crosses it as an optional: a call fills a missing argument with
  * none, and the function takes a none to its default. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"

@@ -2,7 +2,7 @@
  * `look(Door("x"))`) has no name, so nothing closes it at a scope end; it closes where its statement ends. A
  * statement with such a temporary gets a scope of its own, and the temporary lives in a slot that scope owns. */
 #include "compiler/check/properties.h"
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"
@@ -104,7 +104,7 @@ static bool temp_type(LowerFn *fn, const MsExpr *expr, uint32_t index, const MsE
       part_of_place(fn, written, 0)) {
     return false;
   }
-  const MsTy result = fn_subst(fn, ms_facts_type(fn->facts, expr->id));
+  const MsTy result = fn_node_checked(fn, expr->id);
   if (result == MS_TY_NONE || (ms_check_holds_resource(fn->cx->program, result) && fn->temps_keep &&
                                ms_own_call_borrows(fn->cx->program, call, index) && fn_call_answers_argument(fn, expr))) {
     return false;
@@ -132,14 +132,14 @@ static bool member_temp_type(LowerFn *fn, const MsExpr *member, MsTy *checked) {
   const bool nullable_or = base->kind == MS_E_BINARY && base->op == MS_B_OR &&
                            ms_ty_is(types, ms_facts_type(fn->facts, base->u.bin.left->id), MS_BUILTIN_Nullable);
   if (nullable_or && ref != NULL && ref->kind == MS_REF_FIELD) {
-    *checked = fn_subst(fn, ms_facts_type(fn->facts, base->id));
+    *checked = fn_node_checked(fn, base->id);
     return *checked != MS_TY_NONE && fn_temp_closes(fn, *checked);
   }
   if (base->kind != MS_E_CALL || ref == NULL || ref->kind != MS_REF_FIELD) {
     return false;
   }
-  const MsTy field = fn_subst(fn, ms_facts_type(fn->facts, member->id));
-  *checked = fn_subst(fn, ms_facts_type(fn->facts, base->id));
+  const MsTy field = fn_node_checked(fn, member->id);
+  *checked = fn_node_checked(fn, base->id);
   const bool kept = !ms_check_holds_resource(fn->cx->program, field) || ms_facts_use(fn->facts, member->id) != MS_USE_MOVE;
   const MsCall *call = ms_facts_call(fn->facts, base->id);
   const MsFunc *callee = call != NULL ? ms_own_find_func(fn->cx->program, &call->callee) : NULL;
@@ -184,7 +184,7 @@ static bool index_temp_type(LowerFn *fn, const MsExpr *index, MsTy *checked) {
   if (!ms_expr_index(index, &left, &at) || left->kind != MS_E_CALL || ms_facts_use(fn->facts, index->id) == MS_USE_MOVE) {
     return false;
   }
-  *checked = fn_subst(fn, ms_facts_type(fn->facts, left->id));
+  *checked = fn_node_checked(fn, left->id);
   return *checked != MS_TY_NONE && ms_ty_is(&fn->cx->program->types, *checked, MS_BUILTIN_List) && fn_temp_closes(fn, *checked);
 }
 
@@ -192,7 +192,7 @@ static bool operand_temp_type(LowerFn *fn, const MsExpr *operand, MsTy *checked)
   if (operand->kind != MS_E_CALL) {
     return false;
   }
-  *checked = fn_subst(fn, ms_facts_type(fn->facts, operand->id));
+  *checked = fn_node_checked(fn, operand->id);
   return *checked != MS_TY_NONE && fn_temp_closes(fn, *checked);
 }
 
@@ -351,7 +351,7 @@ bool fn_stmt_keeps_resource(LowerFn *fn, const MsStmt *stmt) {
     return false;
   }
   const MsNode node = binds ? stmt->u.bind.pattern->id : stmt->u.expr != NULL ? stmt->u.expr->id : 0;
-  const MsTy kept = node == 0 ? MS_TY_NONE : fn_subst(fn, ms_facts_type(fn->facts, node));
+  const MsTy kept = node == 0 ? MS_TY_NONE : fn_node_checked(fn, node);
   return kept != MS_TY_NONE && ms_check_holds_resource(fn->cx->program, kept);
 }
 
@@ -371,7 +371,7 @@ bool fn_stmt_has_temporary(LowerFn *fn, const MsStmt *stmt) {
   const bool discarded = target != NULL && target->kind == MS_P_NAME && ms_span_is_text(ms_names_span(fn->cx->program->names, target->u.name), "_");
   if ((stmt->kind == MS_S_BIND && !discarded) || stmt->kind == MS_S_RETURN) {
     const MsNode node = stmt->kind == MS_S_BIND ? stmt->u.bind.pattern->id : value->id;
-    const MsTy bound = fn_subst(fn, ms_facts_type(fn->facts, node));
+    const MsTy bound = fn_node_checked(fn, node);
     if (bound == MS_TY_NONE) {
       return false;
     }
@@ -390,7 +390,7 @@ bool fn_stmt_has_temporary(LowerFn *fn, const MsStmt *stmt) {
 
 MirImm fn_close_rest(LowerFn *fn, const MsExpr *member, MirValue base, uint32_t type_id, uint32_t moved) {
   MsCheckProgram *program = fn->cx->program;
-  MsTy owner = fn_subst(fn, ms_facts_type(fn->facts, member->u.member.left->id));
+  MsTy owner = fn_node_checked(fn, member->u.member.left->id);
   owner = owner != MS_TY_NONE && ms_ty_is(&program->types, owner, MS_BUILTIN_Nullable) ? ms_ty_args(&program->types, owner)[0] : owner;
   const MsDef *def = owner != MS_TY_NONE ? ms_check_def_of(program, owner) : NULL;
   const MirTypeDef *record = &fn->cx->module->type_defs.ptr[type_id];

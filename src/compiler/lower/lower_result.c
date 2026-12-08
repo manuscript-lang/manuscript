@@ -1,7 +1,7 @@
 /* compiler/lower/lower_result.c: unary operators, `try`, and the Result a failable function returns. A function
  * whose result is a Result returns `ok(value)` for a value of the ok type and `err(error)` for any other; `try e`
  * returns the error of a failed `e` from the function and otherwise is the ok payload. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/own/own.h"

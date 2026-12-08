@@ -5,7 +5,7 @@
  * in memory (the list and the index of the first element not yet taken); the loop owner `close` thunk releases
  * what the loop never reached, wherever the loop ends. The checker records the loop variable's local on the
  * statement node. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"

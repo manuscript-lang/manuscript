@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include "base/fatal.h"
 #include "base/env.h"
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"

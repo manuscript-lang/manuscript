@@ -1,6 +1,6 @@
 /* compiler/lower/lower_expr.c: expressions: literals, names, arithmetic and comparison. */
 #include "base/float_parse.h"
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include <stdlib.h>
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/own/own.h"

@@ -2,7 +2,7 @@
  * boolean is compared with each literal arm in turn. An arm's bindings read the case's payload in place, and its
  * value joins the other arms' through a variable. */
 #include "compiler/check/properties.h"
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 
 typedef struct Match {
   MirValue scrutinee;

@@ -1,5 +1,5 @@
 /* compiler/lower/lower_list.c: list/map literals, indexing, map views, and collection builders. */
-#include "compiler/lower/lower_fn.h"
+#include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/own/own.h"
 #include "compiler/check/properties.h"
