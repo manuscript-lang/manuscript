@@ -26,4 +26,4 @@ fn main() Void {
 	k := keep(r.main)
 	print(f"{r.side.id} {k.id}")
 }
-// expect-error: MS3000 26:17 `r.main` belongs to `r`, so a new owner would close it a second time; use it in place, or use the field at the last use of the record to move it
+// expect-error: MS3000 26:17 `r.main` belongs to `r`, so a new owner would close it a second time; use it in place, or move it by using the field at the last use of the record
