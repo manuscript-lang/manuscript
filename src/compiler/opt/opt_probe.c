@@ -66,14 +66,12 @@ static MirValue pb_fold(MirBuilder *b, MirValue x, int64_t m) {
 
 static MirValue pb_string_hash(MirBuilder *b, MirModule *m, MirValue key, MirValue k) {
   const MirValue w0 = ob_load(b, key, 0, MIR_INT), w1 = ob_load(b, key, OPT_STR_WORD, MIR_INT);
-  const MirValue is_inline = ob_icmp_k(b, MCC_EQ, ob_int(b, MOP_Ushr, w1, OPT_STR_TAG_SHIFT), 1);
   const MirBlock shorter = mir_b_new_block(b), longer = mir_b_new_block(b), done = mir_b_new_block(b);
-  const MirVar hash = mir_b_declare_var(b, MIR_INT, MM_BORROW);
-  mir_b_cond_seal(b, is_inline, shorter, longer);
+  const MirVar hash = ob_var(b, MIR_INT, mir_b_iconst(b, 0));
+  mir_b_cond_seal(b, ob_str_is_inline(b, w1), shorter, longer);
   mir_b_switch_to(b, longer);
-  const MirValue size = ob_int(b, MOP_And, w1, OPT_STR_LEN_MASK);
+  const MirValue size = ob_str_flat_len(b, w1);
   const MirBlock fold_in = mir_b_new_block(b), call = mir_b_new_block(b);
-  const MirBlock header = mir_b_new_block(b), body = mir_b_new_block(b), tail = mir_b_new_block(b);
   mir_b_cond_seal(b, ob_icmp_k(b, MCC_GE, size, 16), fold_in, call);
   mir_b_switch_to(b, call);
   const MirTy str_param[1] = {MIR_STR};
@@ -82,26 +80,20 @@ static MirValue pb_string_hash(MirBuilder *b, MirModule *m, MirValue key, MirVal
   mir_b_jmp(b, done);
   mir_b_switch_to(b, fold_in);
   const MirValue data = ob_load(b, key, 0, MIR_PTR);
-  const MirValue h0 = ob_int(b, MOP_Xor, ob_int(b, MOP_IMul, size, PB_K1), PB_K0);
-  const MirVar acc = mir_b_declare_var(b, MIR_INT, MM_BORROW), at = mir_b_declare_var(b, MIR_INT, MM_BORROW);
-  mir_b_def_var(b, acc, h0);
-  mir_b_def_var(b, at, mir_b_iconst(b, 0));
-  mir_b_jmp(b, header);
-  mir_b_switch_to(b, header);
-  const MirValue i = mir_b_use_var(b, at);
-  const MirValue end = ob_int(b, MOP_IAdd, i, 8);
-  mir_b_cond_enter(b, mir_b_icmp(b, MCC_LE, end, size), body, tail);
+  const MirVar acc = ob_ivar(b, ob_int(b, MOP_Xor, ob_int(b, MOP_IMul, size, PB_K1), PB_K0));
+  const MirVar at = ob_ivar(b, mir_b_iconst(b, 0));
+  const ObLoop loop = ob_loop(b);
+  const MirValue i = mir_b_use_var(b, at), end = ob_int(b, MOP_IAdd, i, 8);
+  ob_brk_if(b, mir_b_icmp(b, MCC_GT, end, size), loop.exit);
   const MirValue word = ob_loadu(b, ob_past(b, data, i), 8);
   mir_b_def_var(b, acc, pb_fold(b, mir_b_binop(b, MOP_Xor, mir_b_use_var(b, acc), word), PB_K1));
   mir_b_def_var(b, at, end);
-  mir_b_jmp(b, header);
-  mir_b_seal_block(b, header);
-  mir_b_switch_to(b, tail);
+  ob_loop_end(b, &loop);
   const MirValue last = ob_loadu(b, ob_past(b, data, ob_int(b, MOP_ISub, size, 8)), 8);
   mir_b_def_var(b, hash, pb_fold(b, mir_b_binop(b, MOP_Xor, mir_b_use_var(b, acc), last), PB_K0));
   mir_b_jmp(b, done);
   mir_b_switch_to(b, shorter);
-  const MirValue n = ob_int(b, MOP_And, ob_int(b, MOP_Ushr, w1, OPT_STR_INLINE_LEN_SHIFT), OPT_STR_INLINE_MAX);
+  const MirValue n = ob_str_inline_len(b, w1);
   const MirValue high = ob_int(b, MOP_And, w1, (INT64_C(1) << OPT_STR_INLINE_LEN_SHIFT) - 1);
   const MirValue s0 = ob_int(b, MOP_Xor, ob_int(b, MOP_IMul, n, PB_K1), PB_K0);
   const MirValue h1 = pb_fold(b, mir_b_binop(b, MOP_Xor, s0, w0), PB_K1);
@@ -113,8 +105,7 @@ static MirValue pb_string_hash(MirBuilder *b, MirModule *m, MirValue key, MirVal
 
 static MirValue pb_text_matches(MirBuilder *b, MirModule *m, MirValue slot, MirValue key, MirValue k, MirValue h) {
   const MirBlock words = mir_b_new_block(b), compare = mir_b_new_block(b), matched = mir_b_new_block(b);
-  const MirVar verdict = mir_b_declare_var(b, MIR_BOOL, MM_BORROW);
-  mir_b_def_var(b, verdict, mir_b_bconst(b, false));
+  const MirVar verdict = ob_var(b, MIR_BOOL, mir_b_bconst(b, false));
   mir_b_cond_enter(b, mir_b_icmp(b, MCC_EQ, ob_load(b, slot, 0, MIR_INT), h), words, matched);
   const MirValue e0 = mir_b_icmp(b, MCC_EQ, ob_load(b, slot, 8, MIR_INT), ob_load(b, key, 0, MIR_INT));
   const MirValue e1 = mir_b_icmp(b, MCC_EQ, ob_load(b, slot, 16, MIR_INT), ob_load(b, key, 8, MIR_INT));
@@ -122,17 +113,14 @@ static MirValue pb_text_matches(MirBuilder *b, MirModule *m, MirValue slot, MirV
   mir_b_cond_seal(b, ob_and(b, e0, e1), matched, compare);
   mir_b_switch_to(b, compare);
   const MirValue sw = ob_load(b, slot, 16, MIR_INT), kw = ob_load(b, key, 8, MIR_INT);
-  const MirValue sn = ob_int(b, MOP_And, sw, OPT_STR_LEN_MASK), kn = ob_int(b, MOP_And, kw, OPT_STR_LEN_MASK);
+  const MirValue sn = ob_str_flat_len(b, sw), kn = ob_str_flat_len(b, kw);
   const MirValue one = mir_b_iconst(b, 1);
-  const MirValue sf = mir_b_icmp(b, MCC_NE, ob_int(b, MOP_Ushr, sw, OPT_STR_TAG_SHIFT), one);
-  const MirValue kf = mir_b_icmp(b, MCC_NE, ob_int(b, MOP_Ushr, kw, OPT_STR_TAG_SHIFT), one);
-  const MirValue conds[3] = {mir_b_icmp(b, MCC_EQ, sn, kn), ob_icmp_k(b, MCC_GE, sn, 16), ob_icmp_k(b, MCC_LE, sn, 32)};
-  MirValue wide = ob_and(b, sf, kf);
-  for (uint32_t i = 0; i < 3; i++) {
-    wide = ob_and(b, wide, conds[i]);
-  }
+  const MirValue conds[5] = {mir_b_icmp(b, MCC_NE, ob_str_tag(b, sw), one),
+                             mir_b_icmp(b, MCC_NE, ob_str_tag(b, kw), one),
+                             mir_b_icmp(b, MCC_EQ, sn, kn), ob_icmp_k(b, MCC_GE, sn, 16),
+                             ob_icmp_k(b, MCC_LE, sn, 32)};
   const MirBlock blocks = mir_b_new_block(b), general = mir_b_new_block(b);
-  mir_b_cond_enter(b, wide, blocks, general);
+  mir_b_cond_enter(b, ob_all(b, conds, 5), blocks, general);
   const MirValue sp = ob_load(b, slot, 8, MIR_PTR), kp = ob_load(b, key, 0, MIR_PTR);
   const MirValue offsets[4] = {MIR_NONE, mir_b_iconst(b, 8), ob_int(b, MOP_ISub, sn, 16), ob_int(b, MOP_ISub, sn, 8)};
   MirValue all = mir_b_bconst(b, true);
@@ -153,26 +141,15 @@ static MirValue pb_text_matches(MirBuilder *b, MirModule *m, MirValue slot, MirV
 }
 
 static MirValue pb_find(MirBuilder *b, MirModule *m, const PbShape *shape, MirValue map, MirValue key, MirValue text) {
-  const MirValue null = mir_b_ptr_null(b);
   const MirBlock go = mir_b_new_block(b), hit = mir_b_new_block(b), miss = mir_b_new_block(b);
-  const MirValue len = ob_load(b, map, PB_LEN, MIR_INT);
-  mir_b_cond_seal(b, ob_icmp_k(b, MCC_EQ, len, 0), miss, go);
+  mir_b_cond_seal(b, ob_icmp_k(b, MCC_EQ, ob_load(b, map, PB_LEN, MIR_INT), 0), miss, go);
   mir_b_switch_to(b, go);
   const MirValue k = shape->text ? text : ob_load(b, key, 0, MIR_INT);
-  MirValue h;
-  if (shape->text) {
-    h = pb_string_hash(b, m, key, k);
-  } else {
-    const MirValue x = ob_int(b, MOP_Xor, k, PB_K0);
-    h = mir_b_binop(b, MOP_Xor, ob_int(b, MOP_IMul, x, PB_K1), mir_b_binop(b, MOP_UMulHi, x, mir_b_iconst(b, PB_K1)));
-  }
+  MirValue h = shape->text ? pb_string_hash(b, m, key, k) : pb_fold(b, ob_int(b, MOP_Xor, k, PB_K0), PB_K1);
   h = ob_int(b, MOP_Or, h, PB_LIVE);
-  const MirValue index = ob_load(b, map, PB_INDEX, MIR_PTR);
-  const MirValue slots = ob_load(b, map, PB_SLOTS, MIR_PTR);
+  const MirValue index = ob_load(b, map, PB_INDEX, MIR_PTR), slots = ob_load(b, map, PB_SLOTS, MIR_PTR);
   const MirValue mask = ob_load(b, map, PB_MASK, MIR_INT);
-  const MirValue start = ob_and(b, mir_b_binop(b, MOP_Xor, h, ob_int(b, MOP_Ushr, h, 32)), mask);
-  const MirVar pos = mir_b_declare_var(b, MIR_INT, MM_BORROW);
-  mir_b_def_var(b, pos, start);
+  const MirVar pos = ob_ivar(b, ob_and(b, mir_b_binop(b, MOP_Xor, h, ob_int(b, MOP_Ushr, h, 32)), mask));
   const MirBlock header = mir_b_new_block(b), tagged = mir_b_new_block(b), check = mir_b_new_block(b);
   const MirBlock next = mir_b_new_block(b);
   mir_b_jmp(b, header);
@@ -192,10 +169,9 @@ static MirValue pb_find(MirBuilder *b, MirModule *m, const PbShape *shape, MirVa
   mir_b_def_var(b, pos, ob_and(b, ob_int(b, MOP_IAdd, at, 1), mask));
   mir_b_jmp(b, header);
   mir_b_seal_block(b, header);
-  const MirVar out = mir_b_declare_var(b, MIR_PTR, MM_BORROW);
+  const MirVar out = ob_var(b, MIR_PTR, mir_b_ptr_null(b));
   const MirBlock done = mir_b_new_block(b);
   mir_b_switch_to(b, miss);
-  mir_b_def_var(b, out, null);
   mir_b_jmp(b, done);
   mir_b_switch_to(b, hit);
   mir_b_def_var(b, out, ob_add(b, slot, shape->value_at));
@@ -210,31 +186,19 @@ static MirValue pb_answer(MirBuilder *b, PbAnswer answer, MirValue p, MirValue o
   }
   const MirValue missing = mir_b_ptr_is_null(b, p);
   if (answer == PA_GET_OR) {
-    const MirBlock hit = mir_b_new_block(b), miss = mir_b_new_block(b), done = mir_b_new_block(b);
-    const MirVar word = mir_b_declare_var(b, MIR_INT, MM_BORROW);
-    mir_b_cond_seal(b, missing, miss, hit);
-    mir_b_switch_to(b, hit);
-    mir_b_def_var(b, word, ob_load(b, p, 0, MIR_INT));
-    mir_b_jmp(b, done);
-    mir_b_switch_to(b, miss);
-    mir_b_def_var(b, word, ob_load(b, fallback, 0, MIR_INT));
-    mir_b_jmp(b, done);
-    mir_b_enter(b, done);
-    mir_b_store(b, out, mir_b_use_var(b, word));
+    const ObPick pick = ob_pick(b, MIR_INT, missing);
+    ob_pick_else(b, &pick, ob_load(b, fallback, 0, MIR_INT));
+    mir_b_store(b, out, ob_pick_end(b, &pick, ob_load(b, p, 0, MIR_INT)));
     return MIR_NONE;
   }
   if (answer == PA_CONTAINS) {
     return mir_b_not(b, missing);
   }
-  const MirBlock copy = mir_b_new_block(b), done = mir_b_new_block(b);
-  const MirVar verdict = mir_b_declare_var(b, MIR_BOOL, MM_BORROW);
-  mir_b_def_var(b, verdict, mir_b_bconst(b, false));
-  mir_b_cond_seal(b, missing, done, copy);
-  mir_b_switch_to(b, copy);
+  const MirVar verdict = ob_var(b, MIR_BOOL, mir_b_bconst(b, false));
+  const MirBlock done = ob_if(b, mir_b_not(b, missing));
   mir_b_store(b, out, ob_load(b, p, 0, MIR_INT));
   mir_b_def_var(b, verdict, mir_b_bconst(b, true));
-  mir_b_jmp(b, done);
-  mir_b_enter(b, done);
+  mir_b_jmp_enter(b, done);
   return mir_b_use_var(b, verdict);
 }
 
@@ -248,7 +212,7 @@ static uint32_t pb_build(MirModule *m, const PbShape *shape, PbAnswer answer, Mi
   ms_strbuild_free(&name);
   MirValue ps[4];
   mir_b_params(&b, ps, nparams);
-  const MirValue map = map_ty != MIR_PTR ? mir_b_slot_with(&b, map_ty, ps[0], false) : ps[0];
+  const MirValue map = ob_mem_slot(&b, ps[0], map_ty);
   MirValue key = ps[1], text = MIR_NONE;
   if (shape->text && key_ty == MIR_PTR) {
     text = ob_load(&b, key, 0, MIR_STR);
@@ -259,9 +223,7 @@ static uint32_t pb_build(MirModule *m, const PbShape *shape, PbAnswer answer, Mi
   const MirValue p = pb_find(&b, m, shape, map, key, text);
   MirValue result = pb_answer(&b, answer, p, answer == PA_GET_OR ? ps[3] : ps[2], ps[2]);
   if (ret == MIR_UINT8) {
-    const MirValue one = ob_flag(&b, MIR_UINT8, 1);
-    const MirValue zero = ob_flag(&b, MIR_UINT8, 0);
-    result = mir_b_select(&b, result, one, zero);
+    result = mir_b_select(&b, result, ob_flag(&b, MIR_UINT8, 1), ob_flag(&b, MIR_UINT8, 0));
   }
   mir_b_ret(&b, result);
   return ob_finish(&b);
@@ -284,18 +246,9 @@ static bool pb_probe_of(const MirModule *m, uint32_t e, PbShape *shape, PbAnswer
   return true;
 }
 
-typedef struct PbHelper {
-  int64_t stride, value_at;
-  uint8_t role;
-  PbAnswer answer;
-  MirTy map_ty, key_ty, ret;
-  uint32_t func;
-} PbHelper;
-
 bool opt_probe(MirModule *m) {
   const uint32_t original = (uint32_t)m->funcs.len;
-  PbHelper *helpers = NULL;
-  uint32_t nhelpers = 0, chelpers = 0;
+  OptCache helpers = {0};
   bool changed = false;
   MirLayouts layouts;
   bool layouts_ready = false;
@@ -322,22 +275,15 @@ bool opt_probe(MirModule *m) {
         if (key_ty != MIR_PTR && !(shape.text && key_ty == MIR_STR)) {
           continue;
         }
-        uint32_t helper = MIR_NONE;
-        for (uint32_t h = 0; h < nhelpers; h++) {
-          if (helpers[h].stride == shape.stride && helpers[h].value_at == shape.value_at && helpers[h].role == role &&
-              helpers[h].answer == answer && helpers[h].map_ty == map_ty && helpers[h].key_ty == key_ty &&
-              helpers[h].ret == m->externs.ptr[inst->imm.a].ret) {
-            helper = helpers[h].func;
-          }
-        }
+        const MirTy ret = m->externs.ptr[inst->imm.a].ret;
+        const uint64_t key[7] = {(uint64_t)shape.stride, (uint64_t)shape.value_at, role, answer, map_ty, key_ty, ret};
+        uint32_t helper = opt_cache_get(&helpers, key, 7);
         if (helper == MIR_NONE) {
-          helper = pb_build(m, &shape, answer, map_ty, key_ty, m->externs.ptr[inst->imm.a].ret);
+          helper = pb_build(m, &shape, answer, map_ty, key_ty, ret);
           if (helper == MIR_NONE) {
             continue;
           }
-          OPT_PUSH(&m->arena, helpers, nhelpers, chelpers, PbHelper,
-                   ((PbHelper){shape.stride, shape.value_at, role, answer, map_ty, key_ty,
-                               m->externs.ptr[inst->imm.a].ret, helper}));
+          opt_cache_put(&m->arena, &helpers, key, 7, helper);
           inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
         }
         const uint32_t kept = answer == PA_GET_OR ? 4 : answer == PA_GET ? 3 : 2;

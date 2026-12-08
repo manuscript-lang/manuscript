@@ -271,6 +271,16 @@ static inline MirValue ob_int(MirBuilder *b, MirOp op, MirValue x, int64_t y) {
 
 static inline MirValue ob_and(MirBuilder *b, MirValue x, MirValue y) { return mir_b_binop(b, MOP_And, x, y); }
 
+static inline MirValue ob_or(MirBuilder *b, MirValue x, MirValue y) { return mir_b_binop(b, MOP_Or, x, y); }
+
+static inline MirValue ob_all(MirBuilder *b, const MirValue *xs, uint32_t n) {
+  MirValue acc = xs[0];
+  for (uint32_t i = 1; i < n; i++) {
+    acc = ob_and(b, acc, xs[i]);
+  }
+  return acc;
+}
+
 static inline MirValue ob_icmp_k(MirBuilder *b, MirCc cc, MirValue x, int64_t y) {
   return mir_b_icmp(b, cc, x, mir_b_iconst(b, y));
 }
@@ -281,6 +291,104 @@ static inline MirValue ob_flag(MirBuilder *b, MirTy ty, int64_t v) {
   }
   const MirValue n = mir_b_iconst(b, v);
   return ty == MIR_INT ? n : mir_b_emit1(b, MOP_Conv, n, mir_imm_none(), ty);
+}
+
+static inline MirVar ob_var(MirBuilder *b, MirTy ty, MirValue init) {
+  const MirVar v = mir_b_declare_var(b, ty, MM_BORROW);
+  mir_b_def_var(b, v, init);
+  return v;
+}
+
+static inline MirVar ob_ivar(MirBuilder *b, MirValue init) { return ob_var(b, MIR_INT, init); }
+
+static inline MirBlock ob_if(MirBuilder *b, MirValue cond) {
+  const MirBlock t = mir_b_new_block(b), join = mir_b_new_block(b);
+  mir_b_cond(b, cond, t, join);
+  mir_b_enter(b, t);
+  return join;
+}
+
+static inline MirBlock ob_if_ret(MirBuilder *b, MirValue cond) {
+  const MirBlock t = mir_b_new_block(b), rest = mir_b_new_block(b);
+  mir_b_cond_enter(b, cond, t, rest);
+  return rest;
+}
+
+typedef struct ObPick {
+  MirBlock other, join;
+  MirValue out;
+} ObPick;
+
+static inline ObPick ob_pick(MirBuilder *b, MirTy ty, MirValue cond) {
+  const MirBlock ta = mir_b_new_block(b), tc = mir_b_new_block(b), join = mir_b_new_block(b);
+  const MirValue out = mir_b_add_block_param(b, join, ty, MM_BORROW);
+  mir_b_cond_enter(b, cond, ta, tc);
+  return (ObPick){tc, join, out};
+}
+
+static inline void ob_pick_else(MirBuilder *b, const ObPick *p, MirValue first) {
+  mir_b_br(b, p->join, &first, 1);
+  mir_b_switch_to(b, p->other);
+}
+
+static inline MirValue ob_pick_end(MirBuilder *b, const ObPick *p, MirValue second) {
+  mir_b_br(b, p->join, &second, 1);
+  mir_b_enter(b, p->join);
+  return p->out;
+}
+
+typedef struct ObLoop {
+  MirBlock head, exit;
+} ObLoop;
+
+static inline ObLoop ob_loop(MirBuilder *b) {
+  const MirBlock head = mir_b_new_block(b), exit = mir_b_new_block(b);
+  mir_b_jmp(b, head);
+  mir_b_switch_to(b, head);
+  return (ObLoop){head, exit};
+}
+
+static inline void ob_loop_end(MirBuilder *b, const ObLoop *l) {
+  mir_b_jmp(b, l->head);
+  mir_b_seal_block(b, l->head);
+  mir_b_enter(b, l->exit);
+}
+
+static inline void ob_brk_if(MirBuilder *b, MirValue cond, MirBlock exit) {
+  const MirBlock go = mir_b_new_block(b);
+  mir_b_cond(b, cond, exit, go);
+  mir_b_enter(b, go);
+}
+
+static inline MirValue ob_mem_slot(MirBuilder *b, MirValue v, MirTy ty) {
+  return ty == MIR_PTR ? v : mir_b_slot_with(b, ty, v, false);
+}
+
+static inline void ob_store_pair(MirBuilder *b, MirValue out, MirValue lo, MirValue hi) {
+  mir_b_store(b, out, lo);
+  mir_b_store(b, ob_add(b, out, OPT_STR_WORD), hi);
+}
+
+static inline MirValue ob_byte_at(MirBuilder *b, MirValue p, MirValue i) { return ob_loadu(b, ob_past(b, p, i), 1); }
+
+static inline MirValue ob_str_tag(MirBuilder *b, MirValue w1) { return ob_int(b, MOP_Ushr, w1, OPT_STR_TAG_SHIFT); }
+static inline MirValue ob_str_is_inline(MirBuilder *b, MirValue w1) {
+  return ob_icmp_k(b, MCC_EQ, ob_str_tag(b, w1), 1);
+}
+static inline MirValue ob_str_inline_len(MirBuilder *b, MirValue w1) {
+  return ob_int(b, MOP_And, ob_int(b, MOP_Ushr, w1, OPT_STR_INLINE_LEN_SHIFT), OPT_STR_INLINE_MAX);
+}
+static inline MirValue ob_str_flat_len(MirBuilder *b, MirValue w1) { return ob_int(b, MOP_And, w1, OPT_STR_LEN_MASK); }
+
+typedef struct ObStrBytes {
+  MirValue data, len;
+} ObStrBytes;
+
+static inline ObStrBytes ob_str_bytes(MirBuilder *b, MirValue slot) {
+  const MirValue w0 = ob_load(b, slot, 0, MIR_PTR), w1 = ob_load(b, slot, OPT_STR_WORD, MIR_INT);
+  const MirValue inl = ob_str_is_inline(b, w1);
+  return (ObStrBytes){mir_b_select(b, inl, slot, w0),
+                      mir_b_select(b, inl, ob_str_inline_len(b, w1), ob_str_flat_len(b, w1))};
 }
 
 static inline uint32_t ob_finish(MirBuilder *b) {
