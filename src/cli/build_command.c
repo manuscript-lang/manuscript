@@ -156,7 +156,9 @@ static int link_program(const BuildReport *report, MsCheckedInput *checked) {
                                  .graph = &checked->graph,
                                  .build_type = invocation->build_type, .output = report->output,
                                  .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                 .static_libc = invocation->static_libc};
+                                 .static_libc = invocation->static_libc,
+                                 .mod_keep_keys = ms_strbuild_span(&checked->mod_keep_keys),
+                                 .mod_any_stored = checked->mod_any_stored};
   if (!ms_dir_make_all(ms_path_parent(report->output))) {
     return fail(report, "build",
                 ms_message_format(report->arena, "cannot create the output directory %S; check that its parent is writable", ms_path_parent(report->output)));
@@ -171,7 +173,7 @@ static int build(MsArena *arena, const MsInvocation *invocation) {
   BuildReport report = {.arena = arena, .invocation = invocation,
                         .display = invocation->output.len > 0 ? invocation->output : ms_span_of_text("program")};
   report.output = ms_cli_absolute(arena, report.display);
-  MsCheckedInput checked = {0};
+  MsCheckedInput checked = {.defer_cache_prune = true};
   int status = 0;
   bool linked_from_cache = false;
   const MsLoadOptions load = {.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON};

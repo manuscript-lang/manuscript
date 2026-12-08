@@ -24,6 +24,9 @@ typedef struct MsCheckedInput {
   FindingList findings; /* empty when the input compiles */
   uint32_t entry;       /* the program module that holds `main` */
   bool checked;         /* `program` is initialised */
+  bool defer_cache_prune; /* set true by linking commands so mod+obj+link prune together once */
+  bool mod_any_stored;    /* true when `.msmod` wrote at least one entry */
+  MsStrBuild mod_keep_keys; /* packed 32-hex active `.msmod` keys when `defer_cache_prune` is set */
   int64_t load_start_ns;
 } MsCheckedInput;
 

@@ -24,6 +24,7 @@ uint32_t opt_sortgen_drift(MirModule *m, uint32_t g, MirTy elem); /* the generat
 bool opt_sortgen(MirModule *m);   /* sorts by a known comparator run as generated code */
 bool opt_viewfast(MirModule *m);  /* `String.view`, `String.slice` and `Bytes.view` run inline for a range inside the text */
 bool opt_strfast(MirModule *m);   /* the common cases of the string runtime functions run inline */
+bool opt_pushreserve(MirModule *m); /* an append in a loop that ran `reserve` for its whole count skips the capacity test */
 bool opt_bytesfast(MirModule *m); /* a fixed-width `Bytes` read and a byte search run inline in the common case */
 bool opt_splitview(MirModule *m); /* a split read only in place makes no heap list: first piece, or pieces in the frame */
 bool opt_probe(MirModule *m);     /* a map or set lookup of a fixed layout runs as a probe loop in the caller */

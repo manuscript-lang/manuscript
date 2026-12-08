@@ -22,6 +22,7 @@
 #include "cli/cache_keys.h"
 #include "cli/clean_command.h"
 #include "cli/install_layout.h"
+#include "cli/link_manifest.h"
 #include "compiler/emit/emit.h"
 #include "ms_runtime_paths.h"
 
@@ -325,8 +326,8 @@ static bool make_objects(const MsLinkRequest *request, const BackendProgram *pro
     }
     bool hit = false;
     if (use_cache) {
-      ms_cli_tables_set_key(ms_string_span(&cache->compiler_id), llvm, triple, "llvm", table_symbols, ncgus,
-                            unit_keys[ncgus]);
+      ms_cli_tables_set_key(ms_string_span(&cache->compiler_id), ms_cli_backend_binary_id(false, llvm), triple, "llvm",
+                            table_symbols, ncgus, unit_keys[ncgus]);
       if (ordered_keys != NULL) {
         __builtin_memcpy(ordered_keys[ncgus], unit_keys[ncgus], MS_CACHE_KEY_LEN);
       }
@@ -589,6 +590,53 @@ static bool copy_probe_enabled(void) {
   return on;
 }
 
+bool ms_pipeline_probe_test_names(const MsLinkCacheRequest *request, MsArena *arena, MsSpanList *out_tests) {
+  if (request->graph == NULL || copy_probe_enabled()) return false;
+  const MsCacheMode mode = ms_cache_mode_from_env();
+  if (mode != MS_CACHE_ON) return false;
+
+  MsCache cache = {0};
+  const MsSpan source = request->source_path.len > 0
+                            ? request->source_path
+                            : ms_pipeline_source_path(request->graph, ms_pipeline_graph_entry_index(request->graph));
+  open_cache_for_path(source, mode, &cache);
+  if (cache.mode != MS_CACHE_ON) {
+    ms_cache_close(&cache);
+    return false;
+  }
+
+  LinkTools tools;
+  resolve_link_tools(request->static_libc, &tools);
+  uint8_t link_key[MS_CACHE_KEY_LEN];
+  compute_link_key(request->graph, ms_string_span(&cache.compiler_id), tools.llvm, request->build_type,
+                   request->tests, request->bench, request->count_ops, link_key);
+
+  MsStrBuild manifest = ms_strbuild_new();
+  bool hit = ms_cache_link_lookup(&cache, ms_span_of(link_key, MS_CACHE_KEY_LEN), &manifest);
+  CacheKeyBytes *obj_keys = NULL;
+  uint32_t nobjects = 0;
+  const size_t saved_len = out_tests->len;
+  if (hit) {
+    hit = ms_cli_decode_link_manifest(ms_strbuild_span(&manifest), &obj_keys, &nobjects, arena, out_tests);
+  }
+  ms_strbuild_free(&manifest);
+
+  for (uint32_t u = 0; hit && u < nobjects; u++) {
+    MsStrBuild probe = ms_strbuild_new();
+    if (!ms_cache_lookup(&cache, ms_span_of(obj_keys[u], MS_CACHE_KEY_LEN), &probe)) {
+      hit = false;
+    }
+    ms_strbuild_free(&probe);
+  }
+  ms_free(obj_keys);
+  if (!hit) {
+    out_tests->len = saved_len;
+  }
+  free_link_tools(&tools);
+  ms_cache_close(&cache);
+  return hit;
+}
+
 bool ms_pipeline_try_link_cached(const MsLinkCacheRequest *request, MsSpan *error) {
   *error = (MsSpan){0};
   if (request->graph == NULL || copy_probe_enabled()) return false;
@@ -614,12 +662,35 @@ bool ms_pipeline_try_link_cached(const MsLinkCacheRequest *request, MsSpan *erro
   compute_link_key(request->graph, ms_string_span(&cache.compiler_id), tools.llvm, request->build_type,
                    request->tests, request->bench, request->count_ops, link_key);
 
+  const MsOutputStampInputs stamp_in = {
+      .link_key = link_key,
+      .lld = tools.lld,
+      .files = tools.files,
+      .runtime = tools.runtime,
+      .graph = request->graph,
+      .extra_link = request->link,
+      .extra_link_count = request->link_count,
+      .static_libc = request->static_libc,
+      .strip = request->build_type == MS_BUILD_MINSIZEREL,
+      .quick = request->build_type == MS_BUILD_DEBUG,
+      .output = request->output,
+  };
+  if (!request->temporary && ms_cli_output_stamp_hit(&cache, &stamp_in, NULL)) {
+    if (report) {
+      (void)fprintf(stderr, "link cache: hit (output up to date)\n");
+    }
+    ms_build_time_step(report, "  link-cache", &mark);
+    free_link_tools(&tools);
+    ms_cache_close(&cache);
+    return true;
+  }
+
   MsStrBuild manifest = ms_strbuild_new();
   bool hit = ms_cache_link_lookup(&cache, ms_span_of(link_key, MS_CACHE_KEY_LEN), &manifest);
   CacheKeyBytes *obj_keys = NULL;
   uint32_t nobjects = 0;
   if (hit) {
-    hit = ms_cli_decode_link_manifest(ms_strbuild_span(&manifest), &obj_keys, &nobjects);
+    hit = ms_cli_decode_link_manifest(ms_strbuild_span(&manifest), &obj_keys, &nobjects, NULL, NULL);
   }
   ms_strbuild_free(&manifest);
 
@@ -675,6 +746,9 @@ bool ms_pipeline_try_link_cached(const MsLinkCacheRequest *request, MsSpan *erro
     ms_strbuild_free(&link_why);
     ms_span_list_free(&inputs);
     ms_build_time_step(report, "link", &mark);
+    if (ok && !request->temporary) {
+      (void)ms_cli_output_stamp_save(&cache, &stamp_in, NULL);
+    }
   }
 
   for (uint32_t u = 0; u < nobjects; u++) {
@@ -712,13 +786,13 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
     objects[u] = ms_strbuild_new();
   }
   CacheKeyBytes *ordered_keys = nobjects > 0 ? ms_alloc((size_t)nobjects * sizeof *ordered_keys) : NULL;
-  CacheKeyBytes *keep_keys = nobjects > 0 ? ms_alloc((size_t)(nobjects + 1) * sizeof *keep_keys) : NULL;
+  CacheKeyBytes *keep_keys = nobjects > 0 ? ms_alloc((size_t)(nobjects + 2) * sizeof *keep_keys) : NULL;
   uint32_t keep_count = 0;
   uint32_t cached_objects = 0;
   bool all_have_keys = cache.mode != MS_CACHE_OFF && nobjects > 0;
   uint32_t cache_hits = 0;
   uint32_t cache_misses = 0;
-  bool any_stored = false;
+  bool any_stored = request->mod_any_stored;
 
   if (ok && program.native) {
     for (uint32_t u = 0; ok && u < program.nunits; u++) {
@@ -787,7 +861,7 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
                      request->tests, request->bench, request->count_ops, link_key);
     const MsSpan link_key_span = ms_span_of(link_key, MS_CACHE_KEY_LEN);
     MsStrBuild manifest = ms_strbuild_new();
-    ms_cli_encode_link_manifest(ordered_keys, nobjects, &manifest);
+    ms_cli_encode_link_manifest(ordered_keys, nobjects, request->test_names, request->test_name_count, &manifest);
     if (cache.mode == MS_CACHE_VERIFY) {
       MsStrBuild verify_why = ms_strbuild_new();
       if (!ms_cache_link_verify_bytes(&cache, link_key_span, ms_strbuild_span(&manifest), &verify_why)) {
@@ -800,16 +874,41 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
         __builtin_memcpy(keep_keys[keep_count++], link_key, MS_CACHE_KEY_LEN);
         any_stored = true;
       }
+      if (!request->temporary) {
+        const MsOutputStampInputs stamp_in = {
+            .link_key = link_key,
+            .lld = tools.lld,
+            .files = tools.files,
+            .runtime = tools.runtime,
+            .graph = request->graph,
+            .extra_link = request->link,
+            .extra_link_count = request->link_count,
+            .static_libc = request->static_libc,
+            .strip = request->build_type == MS_BUILD_MINSIZEREL,
+            .quick = request->build_type == MS_BUILD_DEBUG,
+            .output = request->output,
+        };
+        uint8_t stamp_key[MS_CACHE_KEY_LEN];
+        if (ms_cli_output_stamp_save(&cache, &stamp_in, stamp_key)) {
+          __builtin_memcpy(keep_keys[keep_count++], stamp_key, MS_CACHE_KEY_LEN);
+          any_stored = true;
+        }
+      }
     }
     ms_strbuild_free(&manifest);
   }
 
-  if (ok && any_stored && keep_count > 0) {
-    MsSpan *keep_spans = ms_alloc((size_t)keep_count * sizeof *keep_spans);
+  const size_t mod_key_count = request->mod_keep_keys.len / MS_CACHE_KEY_LEN;
+  if (ok && any_stored && (keep_count > 0 || mod_key_count > 0)) {
+    const size_t total_keep = (size_t)keep_count + mod_key_count;
+    MsSpan *keep_spans = ms_alloc(total_keep * sizeof *keep_spans);
     for (uint32_t i = 0; i < keep_count; i++) {
       keep_spans[i] = ms_span_of(keep_keys[i], MS_CACHE_KEY_LEN);
     }
-    ms_cache_prune(&cache, keep_spans, keep_count);
+    for (size_t i = 0; i < mod_key_count; i++) {
+      keep_spans[keep_count + i] = ms_span_of(request->mod_keep_keys.ptr + i * MS_CACHE_KEY_LEN, MS_CACHE_KEY_LEN);
+    }
+    ms_cache_prune(&cache, keep_spans, total_keep);
     ms_free(keep_spans);
   }
   if (ms_string_span(&scratch).len != 0) {

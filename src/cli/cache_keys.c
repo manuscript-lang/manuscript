@@ -75,6 +75,40 @@ static MsSpan cached_binary_id(CachedBinaryId *slot, MsSpan path) {
 static CachedBinaryId llvm_id_cache = {0};
 static CachedBinaryId cl_id_cache = {0};
 
+MsSpan ms_cli_backend_binary_id(bool is_cranelift, MsSpan path) {
+  return cached_binary_id(is_cranelift ? &cl_id_cache : &llvm_id_cache, path);
+}
+
+void ms_cli_canon_scratch_free(MsCanonKeyScratch *sc) {
+  if (!sc->ready) return;
+  ms_free(sc->ty_stamp);
+  ms_free(sc->ty_local);
+  ms_free(sc->type_def_stamp);
+  ms_free(sc->type_def_local);
+  ms_free(sc->alt_stamp);
+  ms_free(sc->alt_local);
+  ms_free(sc->iface_stamp);
+  ms_free(sc->iface_local);
+  *sc = (MsCanonKeyScratch){0};
+}
+
+static void canon_scratch_ensure(MsCanonKeyScratch *sc, const MirModule *module) {
+  if (sc->ready) return;
+  const size_t nty = module->types.kinds.len;
+  const size_t ntd = module->type_defs.len;
+  const size_t nalt = module->alts.len;
+  const size_t niface = module->ifaces.len;
+  sc->ty_stamp = ms_alloc_zeroed((nty + 1) * sizeof *sc->ty_stamp);
+  sc->ty_local = ms_alloc((nty + 1) * sizeof *sc->ty_local);
+  sc->type_def_stamp = ms_alloc_zeroed((ntd + 1) * sizeof *sc->type_def_stamp);
+  sc->type_def_local = ms_alloc((ntd + 1) * sizeof *sc->type_def_local);
+  sc->alt_stamp = ms_alloc_zeroed((nalt + 1) * sizeof *sc->alt_stamp);
+  sc->alt_local = ms_alloc((nalt + 1) * sizeof *sc->alt_local);
+  sc->iface_stamp = ms_alloc_zeroed((niface + 1) * sizeof *sc->iface_stamp);
+  sc->iface_local = ms_alloc((niface + 1) * sizeof *sc->iface_local);
+  sc->ready = true;
+}
+
 static uint32_t local_file(const MirModule *module, const MirCgu *cgu, uint32_t file) {
   if (file >= module->files.len) {
     return MIR_NONE;
@@ -118,16 +152,15 @@ static void hash_cgu_table_inputs(MsSha256 *ctx, const MirModule *module, const 
   }
 }
 
-void ms_cli_tables_set_key(MsSpan compiler_id, MsSpan backend_path, MsSpan triple,
+void ms_cli_tables_set_key(MsSpan compiler_id, MsSpan backend_id, MsSpan triple,
                            const char *backend_tag, const MsSpan *table_symbols, uint32_t count,
                            uint8_t out_key[MS_CACHE_KEY_LEN]) {
-  CachedBinaryId *slot = ms_span_is_text(ms_span_of_text(backend_tag), "cl") ? &cl_id_cache : &llvm_id_cache;
   MsSha256 ctx;
   ms_sha256_init(&ctx);
   hash_text(&ctx, "ms-tables-set-v1");
   hash_text(&ctx, backend_tag);
   hash_span(&ctx, compiler_id);
-  hash_span(&ctx, cached_binary_id(slot, backend_path));
+  hash_span(&ctx, backend_id);
   hash_span(&ctx, triple);
   hash_u32(&ctx, count);
   for (uint32_t i = 0; i < count; i++) {
@@ -136,7 +169,7 @@ void ms_cli_tables_set_key(MsSpan compiler_id, MsSpan backend_path, MsSpan tripl
   finish_key(&ctx, out_key);
 }
 
-/* ---- canonicalized MIR hashing for per-file Cranelift CGUs ---- */
+/* ---- canonicalized MIR hashing for per-file CGUs ---- */
 
 typedef struct CanonHash {
   MsSha256 *ctx;
@@ -145,10 +178,8 @@ typedef struct CanonHash {
   const MirGlue *glue;
   const MirCgu *cgu;
   bool multi;
-  uint32_t *ty_local;
-  uint32_t *type_def_local;
-  uint32_t *alt_local;
-  uint32_t *iface_local;
+  MsCanonKeyScratch *sc;
+  uint32_t gen;
   uint32_t next_ty;
   uint32_t next_type_def;
   uint32_t next_alt;
@@ -207,12 +238,13 @@ static void hash_type_def_canon(CanonHash *h, uint32_t id) {
     hash_u32(h->ctx, id);
     return;
   }
-  if (h->type_def_local[id] != UINT32_MAX) {
+  if (h->sc->type_def_stamp[id] == h->gen) {
     hash_u8(h->ctx, 1);
-    hash_u32(h->ctx, h->type_def_local[id]);
+    hash_u32(h->ctx, h->sc->type_def_local[id]);
     return;
   }
-  h->type_def_local[id] = h->next_type_def++;
+  h->sc->type_def_stamp[id] = h->gen;
+  h->sc->type_def_local[id] = h->next_type_def++;
   const MirTypeDef *td = &h->module->type_defs.ptr[id];
   hash_u8(h->ctx, 2);
   hash_name(h->ctx, &h->module->names, td->name);
@@ -232,12 +264,13 @@ static void hash_alt_def_canon(CanonHash *h, uint32_t id) {
     hash_u32(h->ctx, id);
     return;
   }
-  if (h->alt_local[id] != UINT32_MAX) {
+  if (h->sc->alt_stamp[id] == h->gen) {
     hash_u8(h->ctx, 1);
-    hash_u32(h->ctx, h->alt_local[id]);
+    hash_u32(h->ctx, h->sc->alt_local[id]);
     return;
   }
-  h->alt_local[id] = h->next_alt++;
+  h->sc->alt_stamp[id] = h->gen;
+  h->sc->alt_local[id] = h->next_alt++;
   const MirAltDef *alt = &h->module->alts.ptr[id];
   hash_u8(h->ctx, 2);
   hash_name(h->ctx, &h->module->names, alt->name);
@@ -257,12 +290,13 @@ static void hash_iface_def_canon(CanonHash *h, uint32_t id) {
     hash_u32(h->ctx, id);
     return;
   }
-  if (h->iface_local[id] != UINT32_MAX) {
+  if (h->sc->iface_stamp[id] == h->gen) {
     hash_u8(h->ctx, 1);
-    hash_u32(h->ctx, h->iface_local[id]);
+    hash_u32(h->ctx, h->sc->iface_local[id]);
     return;
   }
-  h->iface_local[id] = h->next_iface++;
+  h->sc->iface_stamp[id] = h->gen;
+  h->sc->iface_local[id] = h->next_iface++;
   const MirIfaceDef *iface = &h->module->ifaces.ptr[id];
   hash_u8(h->ctx, 2);
   hash_name(h->ctx, &h->module->names, iface->name);
@@ -290,12 +324,13 @@ static void hash_ty_canon(CanonHash *h, MirTy ty) {
     hash_u32(h->ctx, base);
     return;
   }
-  if (h->ty_local[base] != UINT32_MAX) {
+  if (h->sc->ty_stamp[base] == h->gen) {
     hash_u8(h->ctx, 1);
-    hash_u32(h->ctx, h->ty_local[base]);
+    hash_u32(h->ctx, h->sc->ty_local[base]);
     return;
   }
-  h->ty_local[base] = h->next_ty++;
+  h->sc->ty_stamp[base] = h->gen;
+  h->sc->ty_local[base] = h->next_ty++;
   const MirTyData *td = h->module->types.kinds.ptr[base];
   hash_u8(h->ctx, 2);
   hash_u8(h->ctx, td->kind);
@@ -629,20 +664,10 @@ static void hash_func_canon(CanonHash *h, const MirFunc *fn) {
 }
 
 static void hash_mir_cgu_canon(MsSha256 *ctx, const MirModule *module, const MirData *data, const MirGlue *glue,
-                               const MirCgu *cgu, bool multi, const uint8_t *func_pure) {
-  CanonHash h = {.ctx = ctx, .module = module, .data = data, .glue = glue, .cgu = cgu, .multi = multi};
-  const size_t nty = module->types.kinds.len;
-  const size_t ntd = module->type_defs.len;
-  const size_t nalt = module->alts.len;
-  const size_t niface = module->ifaces.len;
-  h.ty_local = ms_alloc((nty + 1) * sizeof *h.ty_local);
-  h.type_def_local = ms_alloc((ntd + 1) * sizeof *h.type_def_local);
-  h.alt_local = ms_alloc((nalt + 1) * sizeof *h.alt_local);
-  h.iface_local = ms_alloc((niface + 1) * sizeof *h.iface_local);
-  for (size_t i = 0; i < nty; i++) h.ty_local[i] = UINT32_MAX;
-  for (size_t i = 0; i < ntd; i++) h.type_def_local[i] = UINT32_MAX;
-  for (size_t i = 0; i < nalt; i++) h.alt_local[i] = UINT32_MAX;
-  for (size_t i = 0; i < niface; i++) h.iface_local[i] = UINT32_MAX;
+                               const MirCgu *cgu, bool multi, const uint8_t *func_pure, MsCanonKeyScratch *sc) {
+  canon_scratch_ensure(sc, module);
+  const uint32_t gen = ++sc->gen;
+  CanonHash h = {.ctx = ctx, .module = module, .data = data, .glue = glue, .cgu = cgu, .multi = multi, .sc = sc, .gen = gen};
 
   if (cgu->defines_main) {
     hash_bool(ctx, module->entry < module->funcs.len);
@@ -720,22 +745,17 @@ static void hash_mir_cgu_canon(MsSha256 *ctx, const MirModule *module, const Mir
       hash_bool(ctx, sym->writable);
     }
   }
-
-  ms_free(h.ty_local);
-  ms_free(h.type_def_local);
-  ms_free(h.alt_local);
-  ms_free(h.iface_local);
 }
 
-void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_path, MsSpan triple,
+void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_id, MsSpan triple,
                        const MirModule *module, const MirData *data, const MirGlue *glue,
                        const MirCgu *cgu, bool multi, const ClOptions *options,
-                       uint8_t out_key[MS_CACHE_KEY_LEN]) {
+                       MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
   hash_text(&ctx, "ms-cl-cgu-v1");
   hash_span(&ctx, compiler_id);
-  hash_span(&ctx, cached_binary_id(&cl_id_cache, cranelift_path));
+  hash_span(&ctx, cranelift_id);
   hash_span(&ctx, triple);
   hash_bool(&ctx, multi);
   hash_bool(&ctx, options->export_all);
@@ -745,21 +765,21 @@ void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_path, MsSpan triple,
   hash_bool(&ctx, cgu->defines_data);
   hash_bool(&ctx, cgu->defines_main);
   hash_cgu_table_inputs(&ctx, module, cgu, options->tables != NULL ? &cgu->tables : NULL);
-  hash_mir_cgu_canon(&ctx, module, data, glue, cgu, multi, NULL);
+  hash_mir_cgu_canon(&ctx, module, data, glue, cgu, multi, NULL, scratch);
   finish_key(&ctx, out_key);
 }
 
-void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_path, MsSpan triple,
+void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
                              const MirModule *module, const MirData *data, const MirGlue *glue,
                              const MirCgu *cgu, bool multi, const EmitOptions *emit_opts,
                              bool opt_speed, bool opt_vectorize, bool opt_verify,
                              const uint8_t *func_pure, MsSpan module_source_name,
-                             uint8_t out_key[MS_CACHE_KEY_LEN]) {
+                             MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
   hash_text(&ctx, "ms-llvm-mir-cgu-v1");
   hash_span(&ctx, compiler_id);
-  hash_span(&ctx, cached_binary_id(&llvm_id_cache, llvm_path));
+  hash_span(&ctx, llvm_id);
   hash_span(&ctx, triple);
   hash_bool(&ctx, emit_host_windows());
   hash_bool(&ctx, multi);
@@ -777,99 +797,6 @@ void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_path, MsSpan triple
   hash_bool(&ctx, cgu->defines_data);
   hash_bool(&ctx, cgu->defines_main);
   hash_cgu_table_inputs(&ctx, module, cgu, &cgu->tables);
-  hash_mir_cgu_canon(&ctx, module, data, glue, cgu, multi, func_pure);
+  hash_mir_cgu_canon(&ctx, module, data, glue, cgu, multi, func_pure, scratch);
   finish_key(&ctx, out_key);
-}
-
-void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_CACHE_KEY_LEN]) {
-  CachedBinaryId *slot = opts->is_cranelift ? &cl_id_cache : &llvm_id_cache;
-  MsSha256 ctx;
-  ms_sha256_init(&ctx);
-  hash_text(&ctx, "ms-c-link-manifest-v1");
-  hash_span(&ctx, opts->compiler_id);
-  hash_bool(&ctx, opts->is_cranelift);
-  hash_span(&ctx, cached_binary_id(slot, opts->backend_path));
-  hash_span(&ctx, opts->triple);
-  hash_u32(&ctx, opts->build_type);
-  hash_bool(&ctx, opts->tests);
-  hash_bool(&ctx, opts->bench);
-  hash_bool(&ctx, opts->count_ops);
-  hash_u32(&ctx, opts->wide_leaves);
-  hash_bool(&ctx, opts->poison_slots);
-  hash_u32(&ctx, opts->units);
-  hash_u64(&ctx, opts->unit_bytes);
-
-  const MsGraph *g = opts->graph;
-  hash_span(&ctx, g->entry);
-  hash_span(&ctx, g->source_root);
-  hash_bool(&ctx, g->library);
-  hash_u64(&ctx, (uint64_t)g->count);
-  for (size_t i = 0; i < g->count; i++) {
-    const MsGraphModule *m = &g->modules[i];
-    hash_span(&ctx, m->name);
-    hash_span(&ctx, m->path);
-    hash_span(&ctx, m->std_name);
-    hash_bool(&ctx, m->missing);
-    hash_span(&ctx, m->source);
-    hash_u32(&ctx, m->syntax.nimports);
-    for (uint32_t j = 0; j < m->syntax.nimports; j++) {
-      hash_u32(&ctx, m->targets != NULL ? (uint32_t)m->targets[j] : (uint32_t)MS_NO_MODULE);
-    }
-  }
-  hash_u64(&ctx, (uint64_t)g->package_count);
-  for (size_t i = 0; i < g->package_count; i++) {
-    const MsGraphPackage *p = &g->packages[i];
-    hash_span(&ctx, p->prefix);
-    hash_span(&ctx, p->spec);
-    hash_bool(&ctx, p->member);
-    hash_u64(&ctx, (uint64_t)p->effect_count);
-    for (size_t e = 0; e < p->effect_count; e++) {
-      hash_span(&ctx, p->effects[e]);
-    }
-  }
-  finish_key(&ctx, out_key);
-}
-
-static const char LINK_MANIFEST_HEADER[] = "mslink-v1\n";
-
-void ms_cli_encode_link_manifest(const uint8_t (*obj_keys)[MS_CACHE_KEY_LEN], uint32_t count, MsStrBuild *out) {
-  ms_strbuild_append_text(out, LINK_MANIFEST_HEADER);
-  for (uint32_t i = 0; i < count; i++) {
-    ms_strbuild_append(out, ms_span_of(obj_keys[i], MS_CACHE_KEY_LEN));
-    ms_strbuild_append_byte(out, '\n');
-  }
-}
-
-static bool is_lower_hex_key(const uint8_t *p) {
-  for (size_t i = 0; i < MS_CACHE_KEY_LEN; i++) {
-    const uint8_t c = p[i];
-    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
-  }
-  return true;
-}
-
-bool ms_cli_decode_link_manifest(MsSpan bytes, uint8_t (**out_keys)[MS_CACHE_KEY_LEN], uint32_t *out_count) {
-  *out_keys = NULL;
-  *out_count = 0;
-  const size_t hdr_len = sizeof(LINK_MANIFEST_HEADER) - 1;
-  const size_t stride = MS_CACHE_KEY_LEN + 1;
-  if (bytes.len <= hdr_len) return false;
-  if (!ms_span_equal(ms_span_of(bytes.ptr, hdr_len), ms_span_of((const uint8_t *)LINK_MANIFEST_HEADER, hdr_len))) {
-    return false;
-  }
-  const size_t body_len = bytes.len - hdr_len;
-  if (body_len % stride != 0) return false;
-  const size_t count = body_len / stride;
-  if (count == 0 || count > 65536) return false;
-  for (size_t i = 0; i < count; i++) {
-    const uint8_t *line = bytes.ptr + hdr_len + i * stride;
-    if (line[MS_CACHE_KEY_LEN] != '\n' || !is_lower_hex_key(line)) return false;
-  }
-  uint8_t (*keys)[MS_CACHE_KEY_LEN] = ms_alloc(count * sizeof *keys);
-  for (size_t i = 0; i < count; i++) {
-    __builtin_memcpy(keys[i], bytes.ptr + hdr_len + i * stride, MS_CACHE_KEY_LEN);
-  }
-  *out_keys = keys;
-  *out_count = (uint32_t)count;
-  return true;
 }
