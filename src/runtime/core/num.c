@@ -64,6 +64,20 @@ uint8_t msrt_numbers_parse_int(const MsString *text, int64_t radix, int64_t *out
 }
 
 uint8_t msrt_string_parse_int(const MsString *s, int64_t *out) {
+  MsSpan d = msrt_text(s);
+  if (d.len == 0) return 0;
+  const bool neg = d.ptr[0] == '-';
+  if (neg || d.ptr[0] == '+') { d.ptr++; d.len--; if (d.len == 0) return 0; }
+  if (d.len <= 18) {
+    uint64_t mag = 0;
+    for (size_t i = 0; i < d.len; i++) {
+      const uint32_t c = (uint32_t)d.ptr[i] - '0';
+      if (c > 9) return 0;
+      mag = mag * 10 + c;
+    }
+    *out = neg ? (int64_t)(UINT64_C(0) - mag) : (int64_t)mag;
+    return 1;
+  }
   return msrt_numbers_parse_int(s, 10, out) == MS_STATUS_OK;
 }
 

@@ -25,18 +25,6 @@ static MS_ALWAYS_INLINE uint64_t byte_mask_8(const uint8_t *p, uint64_t pattern)
   return ~(((x & low7) + low7) | x | low7);
 }
 
-static MS_ALWAYS_INLINE uint64_t next_word_mask(MsSpan text, uint8_t sep, uint64_t pattern, size_t *at) {
-  if (*at + 8 <= text.len) return byte_mask_8(text.ptr + *at, pattern);
-  if (text.len >= 8) {
-    const uint64_t m = byte_mask_8(text.ptr + text.len - 8, pattern) & (~UINT64_C(0) << ((8 - (text.len - *at)) * 8));
-    *at = text.len - 8;
-    return m;
-  }
-  uint64_t m = 0;
-  for (size_t k = 0; k < text.len; k++) m |= (uint64_t)(text.ptr[k] == sep) << (k * 8 + 7);
-  return m;
-}
-
 static void split_into(const MsString *s, const MsString *sep, MsList *out) {
   const MsSpan text = msrt_text(s), separator = msrt_text(sep);
   MsStringList list = {0};
@@ -50,13 +38,32 @@ static void split_into(const MsString *s, const MsString *sep, MsList *out) {
   } else if (separator.len == 1) {
     const uint8_t sb = separator.ptr[0];
     if (text.len <= SPLIT_COUNT_TEXT_MAX) ms_string_list_reserve(&list, ms_count(text.ptr, text.len, &sb, 1) + 1);
-    const uint64_t pat = UINT64_C(0x0101010101010101) * sb;
     size_t start = 0;
-    for (size_t at = 0; at < text.len; at += 8) {
-      for (uint64_t m = next_word_mask(text, sb, pat, &at); m != 0; m &= m - 1) {
-        const size_t end = at + (size_t)__builtin_ctzll(m) / 8;
-        ms_string_list_push(&list, make_piece(between(text, start, end)));
-        start = end + 1;
+    if (text.len < 8) {
+      for (size_t i = 0; i < text.len; i++) {
+        if (text.ptr[i] == sb) {
+          ms_string_list_push(&list, make_piece(between(text, start, i)));
+          start = i + 1;
+        }
+      }
+    } else {
+      const uint64_t pat = UINT64_C(0x0101010101010101) * sb;
+      size_t at = 0;
+      for (; at + 8 <= text.len; at += 8) {
+        for (uint64_t m = byte_mask_8(text.ptr + at, pat); m != 0; m &= m - 1) {
+          const size_t end = at + (size_t)__builtin_ctzll(m) / 8;
+          ms_string_list_push(&list, make_piece(between(text, start, end)));
+          start = end + 1;
+        }
+      }
+      if (at < text.len) {
+        const size_t tail = text.len - 8;
+        uint64_t m = byte_mask_8(text.ptr + tail, pat) & (~UINT64_C(0) << ((8 - (text.len - at)) * 8));
+        for (; m != 0; m &= m - 1) {
+          const size_t end = tail + (size_t)__builtin_ctzll(m) / 8;
+          ms_string_list_push(&list, make_piece(between(text, start, end)));
+          start = end + 1;
+        }
       }
     }
     ms_string_list_push(&list, make_piece(between(text, start, text.len)));
@@ -78,14 +85,34 @@ static void split_into(const MsString *s, const MsString *sep, MsList *out) {
 void msrt_string_split(const MsString *s, const MsString *sep, MsList *out) { split_into(s, sep, out); }
 
 static bool split_into_buffer(MsSpan text, uint8_t sep, MsString *buffer, size_t *count) {
-  const uint64_t pat = UINT64_C(0x0101010101010101) * sep;
   size_t start = 0, pieces = 0;
-  for (size_t at = 0; at < text.len; at += 8) {
-    for (uint64_t m = next_word_mask(text, sep, pat, &at); m != 0; m &= m - 1) {
+  if (text.len < 8) {
+    for (size_t i = 0; i < text.len; i++) {
+      if (text.ptr[i] != sep) continue;
       if (pieces == SPLIT_FRAME_PIECES) return false;
-      const size_t end = at + (size_t)__builtin_ctzll(m) / 8;
-      buffer[pieces++] = make_piece(between(text, start, end));
-      start = end + 1;
+      buffer[pieces++] = make_piece(between(text, start, i));
+      start = i + 1;
+    }
+  } else {
+    const uint64_t pat = UINT64_C(0x0101010101010101) * sep;
+    size_t at = 0;
+    for (; at + 8 <= text.len; at += 8) {
+      for (uint64_t m = byte_mask_8(text.ptr + at, pat); m != 0; m &= m - 1) {
+        if (pieces == SPLIT_FRAME_PIECES) return false;
+        const size_t end = at + (size_t)__builtin_ctzll(m) / 8;
+        buffer[pieces++] = make_piece(between(text, start, end));
+        start = end + 1;
+      }
+    }
+    if (at < text.len) {
+      const size_t tail = text.len - 8;
+      uint64_t m = byte_mask_8(text.ptr + tail, pat) & (~UINT64_C(0) << ((8 - (text.len - at)) * 8));
+      for (; m != 0; m &= m - 1) {
+        if (pieces == SPLIT_FRAME_PIECES) return false;
+        const size_t end = tail + (size_t)__builtin_ctzll(m) / 8;
+        buffer[pieces++] = make_piece(between(text, start, end));
+        start = end + 1;
+      }
     }
   }
   if (pieces == SPLIT_FRAME_PIECES) return false;
