@@ -36,7 +36,6 @@ bool ms_http_client_handle_closed(const MsObj *handle);
  * when no request ever ran. */
 void ms_http_engine_release_all(void);
 
-/* ms-sig: msstd_http_client_close(handle c: *const ObjCell<ClientH>) */
 void msstd_http_client_close(const MsObj *c);
 /* ms-sig: msstd_http_client_share(handle c: *const ObjCell<ClientH>) -> *mut ObjCell<ClientH>
  * @end */
@@ -52,9 +51,7 @@ uint8_t msstd_http_client_request_bytes(const MsObj *c, const MsString *method, 
                                         int64_t max, uint8_t has_timeout, int64_t timeout, MsObj **out,
                                         MsString *err);
 
-/* ms-sig: msstd_http_body_close(handle b: *const ObjCell<BodyH>) */
 void msstd_http_body_close(const MsObj *b);
-/* ms-sig: msstd_http_body_metadata(handle b: *const ObjCell<BodyH>, out: *mut MetadataWire) */
 void msstd_http_body_metadata(const MsObj *b, MsHttpMetadataOut *out);
 /* The end of the body is MS_STATUS_NONE. */
 uint8_t msstd_http_body_read(const MsObj *b, uint8_t has_max, int64_t max, MsBytes *out, MsString *err);
