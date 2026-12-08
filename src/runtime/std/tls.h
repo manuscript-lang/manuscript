@@ -31,7 +31,6 @@ MsString ms_tls_dn_text(const X509_NAME *name);
 /* ---- natives (tls_cert.c) ---- */
 
 /* A parsed certificate in the layout of `CertificateInfo`. */
-/* ms-sig: msstd_tls_parse_certificates(pem: *const StrVal, has_max: HasRaw, max: i64, out: *mut VecVal) -> u8 */
 uint8_t msstd_tls_parse_certificates(const MsString *pem, uint8_t has_max, int64_t max, MsList *out);
 uint8_t msstd_tls_verify_certificates(const MsString *chain_pem, const MsString *roots_pem,
                                       const MsString *server_name, const MsTimestamp *now);
