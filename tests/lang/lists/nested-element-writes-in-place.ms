@@ -32,10 +32,10 @@ test "a nested write changes one element and no other" {
 	expect_equal(g[2], [0, 15, 0])?
 }
 
-test "a negative index counts from the end of both lists" {
+test "the last index of both lists is written through its length" {
 	var g = grid(3)
-	g[-1][-1] = 5
-	g[-3][-2] = 6
+	g[g.length() - 1][g[0].length() - 1] = 5
+	g[0][1] = 6
 	expect_equal(g[2][2], 5)?
 	expect_equal(g[0][1], 6)?
 }

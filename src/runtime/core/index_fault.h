@@ -10,7 +10,7 @@ void msrt_post_index(int64_t index, int64_t length);
 /* A bad index of a list mutator over `length` elements; `operation` names the mutator for the message. */
 void msrt_post_list_index(int64_t operation, int64_t index, int64_t length);
 
-/* "<operation>: index must be between -L and L-1 (negative indexes count from the end), found N", or the
+/* "<operation>: index must be between 0 and L-1, found N", or the
  * empty-collection spelling when `length` is 0. */
 void msrt_post_collection_index(const char *operation, int64_t length, int64_t index);
 

@@ -1,7 +1,7 @@
 /* compiler/mir/mir_expand.c: safety checks, list growth, and ownership shorthands as explicit MIR, so the back ends only lower.
  *
- * Run once after `unwind`, on the module a back end is about to compile. A checked list access becomes the
- * arithmetic that counts a negative index from the end, a compare of the index against the length, a branch to
+ * Run once after `unwind`, on the module a back end is about to compile. A checked list access becomes a
+ * compare of the index against the length (one unsigned comparison: a negative index is out of range), a branch to
  * a block that reports the fault, and the unchecked access (`list.get.u`, `list.set.u`, and
  * `list.addr.u`). `list.push` becomes a test for a full list, growth to the next capacity (4 when empty, else double) with `list.grow`, and `list.push.u`. With
  * `checks` off the branches are left out, and 64-bit add, subtract, multiply and negate wrap. Division and sized-integer
@@ -25,18 +25,16 @@ static bool is_join(const MirModule *module, const MirInst *inst) {
 
 static bool expands(const MirModule *module, const MirInst *inst) {
   const MirOp op = (MirOp)inst->op;
-  return is_join(module, inst) || op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListAddr ||
-         op == MOP_ListPush || op == MOP_BoundsChk;
+  return is_join(module, inst) || op == MOP_ListGet || op == MOP_ListAddr || op == MOP_ListPush ||
+         op == MOP_BoundsChk;
 }
-
-static bool wraps_index(MirOp op) { return op == MOP_ListGet || op == MOP_ListAddr; }
 
 static uint32_t continuations(MirOp op, bool checks) {
   if (op == MOP_ListPush) {
     return 2;
   }
   return (op == MOP_CallRt || !checks) ? 0
-         : (op == MOP_ListGet || op == MOP_ListGetNn || op == MOP_ListAddr || op == MOP_BoundsChk) ? 1 : 0;
+         : (op == MOP_ListGet || op == MOP_ListAddr || op == MOP_BoundsChk) ? 1 : 0;
 }
 
 typedef struct Expander {
@@ -118,7 +116,7 @@ static uint32_t post_fn(Expander *e, uint32_t *cached, const char *name, const M
 }
 
 static MirOp unchecked_op(MirOp op) {
-  return (op == MOP_ListGet || op == MOP_ListGetNn) ? MOP_ListGetU : MOP_ListAddrU;
+  return op == MOP_ListGet ? MOP_ListGetU : MOP_ListAddrU;
 }
 
 static MirBlock push_exit_bad(Expander *e, const MirInst *inst, MirBlock join_at, uint32_t post,
@@ -181,57 +179,6 @@ static MirInst unchecked_inst(Expander *e, const MirInst *inst, MirValue idx) {
   return mir_inst(unchecked_op((MirOp)inst->op), inst->imm, inst->res, inst->loc, args, inst->nargs);
 }
 
-static void expand_wrapping_access(Expander *e, const MirInst *inst, const MirInst *site, MirBlockData *cur,
-                                   MirValue len) {
-  const MirLoc loc = inst->loc;
-  const MirValue list_index = inst->args[1];
-  const MirValue fast = emit_cmp(e, cur, MOP_UICmp, MCC_LT, list_index, len, loc);
-  const MirBlock first_at = e->next++;
-  MirBlock slow_at = first_at, second_at = 0, join_at = 0;
-  if (site != NULL) {
-    slow_at = e->next++;
-    second_at = e->next++;
-    join_at = e->next++;
-  } else {
-    second_at = e->next++;
-  }
-  MirBlockData slow = mir_block_empty();
-  slow.term_loc = loc;
-  const MirValue wrapped = emit_pure2(e, &slow, MOP_IAdd, list_index, len, loc);
-  const MirValue ok = emit_cmp(e, &slow, MOP_UICmp, MCC_LT, wrapped, len, loc);
-  const MirValue report[2] = {list_index, len};
-  if (site != NULL) {
-    const MirTy ints[2] = {MIR_INT, MIR_INT};
-    const MirBlock bad_at =
-        push_exit_bad(e, inst, join_at, post_fn(e, &e->post_index, "msrt_post_index", ints, 2), report, 2);
-    cur->term = (MirTerm){.kind = MT_CONDBR, .value = fast, .a = {.block = first_at}, .b = {.block = slow_at}};
-    mir_block_list_push(&e->out, *cur);
-    push_exit_good(e, inst, unchecked_inst(e, inst, list_index), join_at);
-    slow.term = (MirTerm){.kind = MT_CONDBR, .value = ok, .a = {.block = second_at}, .b = {.block = bad_at}};
-    mir_block_list_push(&e->out, slow);
-    push_exit_good(e, inst, unchecked_inst(e, inst, wrapped), join_at);
-    *cur = make_exit_join(e, inst, site);
-    return;
-  }
-  const MirBlock to_fault = e->fault_base + (MirBlock)e->faults.len;
-  mir_block_list_push(&e->faults, index_fault_block(e, list_index, len, loc));
-  e->faults.ptr[e->faults.len - 1].cold = true;
-  const MirBlock ready_at = second_at;
-  cur->term = (MirTerm){.kind = MT_CONDBR, .value = fast,
-                        .a = {.block = ready_at, .args = mir_args_copy(e->module, &list_index, 1), .nargs = 1},
-                        .b = {.block = slow_at}};
-  mir_block_list_push(&e->out, *cur);
-  slow.term = (MirTerm){.kind = MT_CONDBR, .value = ok,
-                        .a = {.block = ready_at, .args = mir_args_copy(e->module, &wrapped, 1), .nargs = 1},
-                        .b = {.block = to_fault}};
-  mir_block_list_push(&e->out, slow);
-  const MirValue param = mir_new_value(e->func, MIR_INT);
-  MirBlockData ready = mir_block_empty();
-  mir_block_param_list_push(&ready.params, (MirBlockParam){param, MM_MOVE});
-  mir_inst_list_push(&ready.insts, unchecked_inst(e, inst, param));
-  *cur = ready;
-}
-
 /* `bounds.chk index, length`: the compare of the index against the length as an unsigned number (a negative index is
  * a large one), a fault when it fails, and the index passed on. With the checks off only the pass-on is left. */
 static void expand_bounds(Expander *e, const MirInst *inst, MirBlockData *cur) {
@@ -260,27 +207,12 @@ static void expand_bounds(Expander *e, const MirInst *inst, MirBlockData *cur) {
 }
 
 static void expand_access(Expander *e, const MirInst *inst, MirBlockData *cur) {
-  const MirOp op = (MirOp)inst->op;
   const MirLoc loc = inst->loc;
   const MirValue list = inst->args[0], index = inst->args[1];
-  const bool wraps = wraps_index(op);
   MirValue len = MIR_NONE;
-  if (e->checks || wraps) {
-    len = emit(e, cur, MOP_ListLen, &list, 1, mir_imm_none(), MIR_INT, loc);
-  }
-  if (wraps && e->checks) {
-    expand_wrapping_access(e, inst, site_of(e, inst), cur, len);
-    return;
-  }
-  MirValue wrapped_index = index;
-  if (wraps) {
-    const MirValue zero = emit_int(e, cur, 0, loc);
-    const MirValue negative = emit_cmp(e, cur, MOP_ICmp, MCC_LT, index, zero, loc);
-    const MirValue wrapped = emit_pure2(e, cur, MOP_IAdd, index, len, loc);
-    wrapped_index = emit_select(e, cur, negative, wrapped, index, loc);
-  }
   if (e->checks) {
-    const MirValue ok = emit_cmp(e, cur, MOP_UICmp, MCC_LT, wrapped_index, len, loc);
+    len = emit(e, cur, MOP_ListLen, &list, 1, mir_imm_none(), MIR_INT, loc);
+    const MirValue ok = emit_cmp(e, cur, MOP_UICmp, MCC_LT, index, len, loc);
     const MirInst *site = site_of(e, inst);
     if (site != NULL) {
       const MirTy ints[2] = {MIR_INT, MIR_INT};
@@ -290,13 +222,13 @@ static void expand_access(Expander *e, const MirInst *inst, MirBlockData *cur) {
           push_exit_bad(e, inst, join_at, post_fn(e, &e->post_index, "msrt_post_index", ints, 2), report, 2);
       cur->term = (MirTerm){.kind = MT_CONDBR, .value = ok, .a = {.block = good_at}, .b = {.block = to_bad}};
       mir_block_list_push(&e->out, *cur);
-      push_exit_good(e, inst, unchecked_inst(e, inst, wrapped_index), join_at);
+      push_exit_good(e, inst, unchecked_inst(e, inst, index), join_at);
       *cur = make_exit_join(e, inst, site);
       return;
     }
     guard(e, cur, ok, index_fault_block(e, index, len, loc));
   }
-  mir_inst_list_push(&cur->insts, unchecked_inst(e, inst, wrapped_index));
+  mir_inst_list_push(&cur->insts, unchecked_inst(e, inst, index));
 }
 
 static MirValue emit_new_cap(Expander *e, MirBlockData *block, MirValue cap, MirLoc loc) {
@@ -487,7 +419,7 @@ static uint32_t block_continuations(Expander *e, const MirBlockData *block, bool
     const MirOp op = (MirOp)inst->op;
     const uint32_t more = continuations(op, checks) + (push_put(e, block, index) ? 1 : 0);
     const bool exits = more == 1 && site_of(e, inst) != NULL;
-    count += (more == 1 && wraps_index(op)) ? (exits ? 4u : 2u) : (exits ? 2u : more);
+    count += exits ? 2u : more;
   }
   clear_block_sites(e, block);
   return count;

@@ -114,8 +114,8 @@ Mutators update the receiver in place and return Void; a `:=` binding cannot be 
 
 List details:
 
-- `set(index:, value:)` and `remove(index:)` accept negative indexes and fault on invalid ones.
-- `replace(index:, value:)` stores `value` and returns the element that was there; `swap(i:, j:)` exchanges two elements. Both accept negative indexes and fault on invalid ones.
+- `set(index:, value:)` and `remove(index:)` fault on an index outside `0 <= index < length()`.
+- `replace(index:, value:)` stores `value` and returns the element that was there; `swap(i:, j:)` exchanges two elements. Both fault on an index outside `0 <= index < length()`.
 - `replace` and `swap` move elements without copying them. They take an element out of a list of owned values (`items.replace(0, null)` on a `List[T?]`) or reorder it without `.clone()`.
 - `insert(index:, value:)` places the value before `index`. Valid indexes run from `-length()` to `length()`, and `length()` appends.
 - `pop()` removes and returns the last element, or returns `null` when the list is empty.
@@ -132,7 +132,7 @@ values.append(3)
 
 Clones copy nested values too. `map`, `filter`, `concat`, `sorted`, `reversed`, and set algebra return independent owned results (Bytes `reversed()` too).
 
-List `slice` returns `Result[List[T], Error]` with strict bounds `0 <= start <= end <= length()` after resolving negative bounds from the end; otherwise an `Error` of kind `"ERANGE"`. See the [half-open slice rules](../basics/text-and-bytes.md#half-open-slices).
+List `slice` returns `Result[List[T], Error]` with strict bounds `0 <= start <= end <= length()` (a negative bound is invalid); otherwise an `Error` of kind `"ERANGE"`. See the [half-open slice rules](../basics/text-and-bytes.md#half-open-slices).
 
 A collection loop or non-escaping callback borrows the receiver for the traversal. The checker rejects mutation, reassignment, or a move of that receiver while the borrow is live. To mutate the original while traversing independent data, make an explicit `.clone()` first.
 
@@ -209,7 +209,7 @@ A List keeps its identity and backing kind through generics, types, nullable, Re
 | `Set[T]` | `find_last` uses the same predicate and payload result, searching from the end |
 | `Set[T]` | `any(predicate fn(T) Bool) Bool`; `all` uses the same predicate |
 
-An empty constructor needs explicit type arguments or a complete expected application, and creates fresh storage. `values[index]` is the element at an index, where negative indexes count from the end. An index out of range faults. Pass a default to avoid the fault: `values.get_or(0, 0)` needs no length check. `Bytes[index]` indexes bytes the same way. A size above the maximum `Int` faults.
+An empty constructor needs explicit type arguments or a complete expected application, and creates fresh storage. `values[index]` is the element at an index. A negative index, or one past the last element, faults. To read the last element, write `values[values.length() - 1]` or call `values.last()`. Pass a default to avoid the fault: `values.get_or(0, 0)` needs no length check. `Bytes[index]` indexes bytes the same way. A size above the maximum `Int` faults.
 
 `Map.add(key, value)` inserts or replaces and returns Void. Replacing an equal map key keeps its original key and position; adding an existing set element changes nothing. Removing an entry and adding it again moves it to the end. Equality ignores insertion order.
 

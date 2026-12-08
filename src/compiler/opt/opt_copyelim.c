@@ -396,7 +396,7 @@ static bool *cpe_stable_values(MsArena *arena, const MirFunc *f) {
       const MirInst *inst = &b->insts.ptr[i];
       const bool projection = inst->op == MOP_TypeGet || inst->op == MOP_AltGet ||
                   inst->op == MOP_OptGet || inst->op == MOP_ListGet ||
-                  inst->op == MOP_ListGetNn || inst->op == MOP_ListGetU;
+                  inst->op == MOP_ListGetU;
       if (projection && inst->res != MIR_NONE && stable[inst->args[0]]) {
         stable[inst->res] = true;
       }

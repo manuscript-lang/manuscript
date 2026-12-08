@@ -32,7 +32,7 @@ fn names_of(m Map[String, Int]) List[String] {
 export fn main() Int {
 	var xs = [1, 2, 3, 4, 5, 6, 7, 8]
 	print(window(xs, 2, 5))
-	print(window(xs, -3, 8))
+	print(window(xs, 5, 8))
 	print(xs.slice(3, 9).is_ok())
 
 	kept := keep_window(xs, 1, 4)

@@ -63,13 +63,12 @@ test "JSON accessors read nested objects without copying subtrees" {
 	expect_true(user_field(d, "missing") == null)?
 }
 
-test "JSON at indexes arrays from either end" {
+test "JSON at indexes arrays from the front" {
 	d := doc()
 	expect_equal(tag(d, 0), "a")?
-	expect_equal(tag(d, -1), "c")?
-	expect_equal(tag(d, -3), "a")?
+	expect_equal(tag(d, 2), "c")?
 	expect_true(tag(d, 3) == null)?
-	expect_true(tag(d, -4) == null)?
+	expect_true(tag(d, -1) == null)?
 }
 
 test "JSON borrowed list and map views match the tree" {

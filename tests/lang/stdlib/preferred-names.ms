@@ -83,11 +83,11 @@ fn remove_generic[T Hashable](var items Set[T], value T) Void {
 test "list names mutate in place and retain shallow copies" {
 	var items = [1, 2, 3]
 	copied := items.clone()
-	items.set(-1, 4)
+	items.set(items.length() - 1, 4)
 	items.remove(0)
 	expect_false((items != [2, 4] or copied != [1, 2, 3]))?
 	items.set(0, value: 8)
-	items.remove(-1)
+	items.remove(items.length() - 1)
 	items.remove(0)
 	items.append(9)
 	expect_equal(items, [9])?
@@ -149,7 +149,7 @@ test "explicit views and bound views preserve native mutation" {
 	view.set(0, 7)
 	view.append(4)
 	view.set(1, 9)
-	view.remove(-1)
+	view.remove(3)
 	view.remove(0)
 	view.append(5)
 	expect_equal(view.reversed(), [5, 3, 9])?

@@ -1,42 +1,43 @@
-/* base/index.h: Manuscript's index rules, shared by lists, bytes and strings. An index may be negative and
- * then counts from the end; a slice has two such bounds. Each resolver returns false when the result is out
- * of range and leaves its outputs alone. */
+/* base/index.h: Manuscript's index rules, shared by lists and bytes. An index is a position from 0 up to the
+ * length; a negative one is out of range (write `xs[xs.length() - 1]` for the last element). Each resolver is one
+ * unsigned comparison and returns false when the result is out of range, leaving its outputs alone. */
 #ifndef MS_BASE_INDEX_H
 #define MS_BASE_INDEX_H
 
 #include "base/safe.h"
 
+/* Whether `index` names an element of `length`. */
+MS_NODISCARD static inline bool ms_index_inside(size_t length, int64_t index) {
+  return (uint64_t)index < (uint64_t)length;
+}
+
 /* Resolves `index` against `length` to a position below `length`. */
 MS_NODISCARD MS_NONNULL static inline bool ms_resolve_index(size_t length, int64_t index, size_t *out) {
-  const int64_t position = index < 0 ? (int64_t)length + index : index;
-  if (position < 0 || (uint64_t)position >= length) {
+  if (!ms_index_inside(length, index)) {
     return false;
   }
-  *out = (size_t)position;
+  *out = (size_t)index;
   return true;
 }
 
 /* Resolves `index` to a position up to and including `length` (the place after the last element). */
 MS_NODISCARD MS_NONNULL static inline bool ms_resolve_insert_index(size_t length, int64_t index,
                                                                    size_t *out) {
-  const int64_t position = index < 0 ? (int64_t)length + index : index;
-  if (position < 0 || (uint64_t)position > length) {
+  if ((uint64_t)index > (uint64_t)length) {
     return false;
   }
-  *out = (size_t)position;
+  *out = (size_t)index;
   return true;
 }
 
-/* Resolves the bounds start..end of a slice against `length`; both may be negative. */
+/* Resolves the bounds start..end of a slice against `length`: 0 <= start <= end <= length. */
 MS_NODISCARD MS_NONNULL static inline bool ms_resolve_bounds(size_t length, int64_t start, int64_t end,
                                                              size_t *from, size_t *to) {
-  const int64_t first = start < 0 ? (int64_t)length + start : start;
-  const int64_t last = end < 0 ? (int64_t)length + end : end;
-  if (first < 0 || last < first || (uint64_t)last > length) {
+  if (start < 0 || end < start || (uint64_t)end > (uint64_t)length) {
     return false;
   }
-  *from = (size_t)first;
-  *to = (size_t)last;
+  *from = (size_t)start;
+  *to = (size_t)end;
   return true;
 }
 

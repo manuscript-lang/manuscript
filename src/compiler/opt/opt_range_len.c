@@ -386,7 +386,7 @@ static void rl_list_result(RgLen *c, const MirInst *i) {
     return;
   }
   uint32_t origin = r;
-  if ((i->op == MOP_ListGet || i->op == MOP_ListGetNn || i->op == MOP_ListGetU) && i->nargs > 1) {
+  if ((i->op == MOP_ListGet || i->op == MOP_ListGetU) && i->nargs > 1) {
     /* Reading the same element of the same (immutable) list twice yields lists of one length. */
     origin = rl_map_first(&c->reads, ((uint64_t)i->args[0] << 32) | i->args[1], r);
   }

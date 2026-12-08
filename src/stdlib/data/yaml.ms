@@ -2019,7 +2019,10 @@ fn block_string(
 		// quadratic.
 		pieces := result.split("\n")
 		var trailing = 0
-		while (trailing < pieces.length() and pieces.get_or(-1 - trailing, "x") == "") { trailing += 1 }
+		while (
+			trailing < pieces.length()
+			and pieces.get_or(pieces.length() - 1 - trailing, "x") == ""
+		) { trailing += 1 }
 		if trailing == pieces.length() { trailing -= 1 }
 		result = result.slice(0, (result.length() - trailing))
 		if (mode != "-" and content and final_break) {

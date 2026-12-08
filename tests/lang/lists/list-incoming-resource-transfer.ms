@@ -304,11 +304,11 @@ fn succeeding_try(move log String) Void! {
 	items.set(value: Door(2, log), index: valid_later()?)
 }
 
-test "valid negative end and named owner transfers preserve single close" {
+test "valid named owner transfers preserve single close" {
 	for op in [0, 1, 2] {
-		tmp := temporary("list-negative-ok-")?
+		tmp := temporary("list-named-ok-")?
 		log := f"{tmp.path()}/log"
-		named(log.clone(), op, -1)
+		named(log.clone(), op, 0)
 		expect_equal((events(log)?), "1,2,")?
 	}
 

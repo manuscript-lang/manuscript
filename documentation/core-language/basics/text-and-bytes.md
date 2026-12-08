@@ -135,8 +135,8 @@ All slice operations include `start` and exclude `end`. Let `n` be the receiver'
 | Operation | Bounds and result |
 | --- | --- |
 | `String.slice(start:, end:)` | Add `n` to each negative bound, then clamp each to `0..n`. A start at or past the end gives `""`. A bound inside a scalar moves inward (start forward, end backward), so the result is whole characters. Returns a `String`; it never fails. |
-| `List.slice(start:, end:)` | Add `n` to each negative bound, then require `0 <= start <= end <= n`. Invalid bounds return an `Error` of kind `"ERANGE"`; success is a new owned List with independent storage. |
-| `Bytes.slice(start:, end:)` | Add `n` to each negative bound, then require `0 <= start <= end <= n`. Invalid bounds return an `Error` of kind `"ERANGE"`; success is an owned copy of the selected bytes. |
+| `List.slice(start:, end:)` | Require `0 <= start <= end <= n`. Invalid bounds, negative ones included, return an `Error` of kind `"ERANGE"`; success is a new owned List with independent storage. |
+| `Bytes.slice(start:, end:)` | Require `0 <= start <= end <= n`. Invalid bounds, negative ones included, return an `Error` of kind `"ERANGE"`; success is an owned copy of the selected bytes. |
 
 `String.view(start, end)` takes the same byte bounds as `slice` and borrows the range without copying. `Bytes.view(start, end)` does the same for bytes. A bound outside the receiver, or inside a scalar of a String, raises a fault, not an `Error`. The receiver must stay unchanged while the view is used, and storing or returning a view is rejected. Call `.clone()` on the view to keep an independent value. Use `String.slice` when you want an owned copy that never faults.
 
@@ -161,7 +161,7 @@ For example, `"draft draft".replace("draft", "ready")` produces `"ready ready"`,
 | `String`, `Bytes` | `String.into_bytes() Bytes` and `Bytes.into_string() String?` consume the receiver and reuse its buffer, so a large value is not copied; `to_bytes` and `decode_utf8` borrow and copy |
 | `Bytes` | `values() List[UInt8]`; a fresh mutable list of the bytes, one byte per element |
 
-`to_bytes` encodes UTF-8. `Bytes.decode_utf8` succeeds exactly for valid UTF-8 and returns `null` otherwise. `get(index)`, `get_or(index, default)` and `data[index]` return the byte as `UInt8`; convert with `to_int()` for arithmetic. Negative indexes count from the end. `get` and `[]` fault when the index is out of range, while `get_or` returns its default. Bytes are immutable, so `data[i] = v` is rejected.
+`to_bytes` encodes UTF-8. `Bytes.decode_utf8` succeeds exactly for valid UTF-8 and returns `null` otherwise. `get(index)`, `get_or(index, default)` and `data[index]` return the byte as `UInt8`; convert with `to_int()` for arithmetic.`get` and `[]` fault when the index is out of range, while `get_or` returns its default. Bytes are immutable, so `data[i] = v` is rejected.
 
 `Bytes(values:)` copies its list, and `data.values()` (like the free function `values(data:)` in `@std/bytes.ms`) returns a fresh copy; editing either never changes the Bytes. `values` is a method, not a data field.
 

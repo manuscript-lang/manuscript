@@ -789,7 +789,7 @@ fn pax_header_name(name Bytes) Bytes {
 				and seg.get(1).to_int() == 46
 			) {
 				if not stack.is_empty() {
-					last := stack[-1]
+					last := stack[stack.length() - 1]
 
 					if not (
 						last.length() == 2

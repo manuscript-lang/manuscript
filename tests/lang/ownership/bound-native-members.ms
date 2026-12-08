@@ -26,7 +26,7 @@ test "string members" {
 
 test "list members" {
 	var xs = [1, 2, 3]
-	xs.set(index: -1, value: 9)
+	xs.set(index: 2, value: 9)
 	expect_true(xs[2] == 9)?
 	expect_true(replace_first(xs: xs, value: 5)[0] == 5)?
 	expect_true(xs.contains(value: 9))?

@@ -32,8 +32,7 @@ test "indexed reads follow the front" {
 	expect_equal(d.get(0), "a")?
 	expect_equal(d.get(3), "d")?
 	expect_equal(d.get(4), null)?
-	expect_equal(d.get(-1), "d")?
-	expect_equal(d.get(-5), null)?
+	expect_equal(d.get(-1), null)?
 }
 
 test "wraps around and grows past the first buffer" {

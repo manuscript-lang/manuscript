@@ -105,8 +105,7 @@ MsString msrt_list_slice_error(int64_t start, int64_t end, size_t length) {
   ms_strbuild_append_text(&message, ") of a list with ");
   ms_strbuild_append_i64(&message, (int64_t)length);
   ms_strbuild_append_text(&message,
-                          " items: bounds must satisfy 0 <= start <= end <= length (negative bounds "
-                          "count from the end)");
+                          " items: bounds must satisfy 0 <= start <= end <= length");
   return ms_strbuild_finish(&message);
 }
 

@@ -137,7 +137,7 @@ Output:
 
 ## Walking a Deque, Queue or PriorityQueue
 
-These containers are not iterable. Walk one by position with `length()` and `get(index)`, which returns an optional (`null` when out of range, negative indexes count from the end):
+These containers are not iterable. Walk one by position with `length()` and `get(index)`, which returns an optional (`null` when out of range):
 
 <!-- manuscript-example: {"mode":"run","stdout":"11\n12\n"} -->
 ```manuscript

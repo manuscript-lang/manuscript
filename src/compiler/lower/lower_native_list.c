@@ -104,26 +104,20 @@ bool fn_list_pop(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue
   return true;
 }
 
-/* `index` counted from the end when negative, checked against `length`: out of range faults with `kind` (the runtime's
- * `List` fault kind of the operation) and the code after it runs only for an index inside the list. */
+/* `index` checked against `length` with one unsigned comparison (a negative index is out of range): out of range faults
+ * with `kind` (the runtime's `List` fault kind of the operation) and the code after it runs only for an index inside
+ * the list. */
 static MirValue checked_index(LowerFn *fn, MirValue index, MirValue length, int64_t kind) {
-  /* An index inside the list is one unsigned comparison; only another one takes the block that counts from the end. */
-  const MirBlock slow = mir_b_new_block(&fn->b);
   const MirBlock hit = mir_b_new_block(&fn->b);
   const MirBlock miss = mir_b_new_block(&fn->b);
-  const MirValue at = mir_b_add_block_param(&fn->b, hit, MIR_INT, MM_MOVE);
   const MirValue inside = mir_b_emit2(&fn->b, MOP_UICmp, index, length, mir_imm_cc(MCC_LT), MIR_BOOL);
-  mir_b_br_if(&fn->b, inside, hit, &index, 1, slow, NULL, 0);
-  mir_b_enter(&fn->b, slow);
-  const MirValue wrapped = mir_b_binop(&fn->b, MOP_IAdd, index, length);
-  const MirValue wrapped_inside = mir_b_emit2(&fn->b, MOP_UICmp, wrapped, length, mir_imm_cc(MCC_LT), MIR_BOOL);
-  mir_b_br_if(&fn->b, wrapped_inside, hit, &wrapped, 1, miss, NULL, 0);
+  mir_b_br_if(&fn->b, inside, hit, NULL, 0, miss, NULL, 0);
   mir_b_seal_block(&fn->b, hit);
   mir_b_enter(&fn->b, miss);
   (void)fn_rt_cstr3(fn, "msrt_post_list_index", mir_b_iconst(&fn->b, kind), index, length, MIR_VOID);
   fn_unwind_exit(fn); /* the posted fault leaves by the exit that closes what is owned here */
   mir_b_switch_to(&fn->b, hit);
-  return at;
+  return index;
 }
 
 /* A list native that takes an owned argument and faults on a bad one (`@checks=`) would leave the argument owned by

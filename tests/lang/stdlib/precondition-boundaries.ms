@@ -8,9 +8,9 @@ import (
 	expect_equal, expect_false from "@std/test/test.ms",
 )
 
-test "byte updates retain relative bounds and immutable storage" {
+test "byte updates retain bounds and immutable storage" {
 	bytes := Bytes([0, 255])
-	expect_equal(bytes.with_value(-2, 255), Bytes([255, 255]))?
+	expect_equal(bytes.with_value(0, 255), Bytes([255, 255]))?
 	expect_equal(bytes.with_value(1, 0), Bytes([0, 0]))?
 	expect_equal(bytes, Bytes([0, 255]))?
 	expect_equal(bytes.get_or(-3, 7), 7)?
@@ -25,9 +25,9 @@ test "byte updates retain relative bounds and immutable storage" {
 
 test "list boundaries retain mutation truncation and empty ranges" {
 	var list = [1, 2]
-	list.set(-2, 0)
+	list.set(0, 0)
 	expect_equal(list, [0, 2])?
-	list.remove(-1)
+	list.remove(list.length() - 1)
 	expect_false(list != [0] or list != [0])?
 	list.splice(1, 0, [1, 2])
 	list.fill(9, 3, 3)

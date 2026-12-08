@@ -297,7 +297,7 @@ static bool rg_eval_other(const RgFa *fa, const MirInst *inst, const RgEnv *env,
   case MOP_ListLen:
     *out = rg_list_length(fa, inst->args[0], &n) ? rg_point(n) : len;
     return true;
-  case MOP_ListGet: case MOP_ListGetNn: case MOP_ListGetU:
+  case MOP_ListGet: case MOP_ListGetU:
     *out = top;
     return true;
   case MOP_Conv:
@@ -339,7 +339,7 @@ bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out) 
   case MOP_And: case MOP_Or: case MOP_Xor: case MOP_Not: case MOP_Shl: case MOP_Sshr:
     return rg_eval_bitwise(fa, inst, env, ty, out);
   case MOP_ICmp: case MOP_B2I: case MOP_Select: case MOP_ListLen: case MOP_ListGet:
-  case MOP_ListGetNn: case MOP_ListGetU:
+  case MOP_ListGetU:
   case MOP_StrBytes: case MOP_Conv: case MOP_AltTag: case MOP_ClosureCap:
     return rg_eval_other(fa, inst, env, ty, top, out);
   default:
