@@ -46,6 +46,24 @@ static MsName object_function(LowerFn *fn, MsName type, const char *word) {
   return name;
 }
 
+/* Whether the standard library declares `name` as an `extern fn`: the runtime function an operator on a value object calls. */
+static bool object_function_declared(const LowerFn *fn, MsName name) {
+  const MsSpan wanted = ms_names_span(&fn->cx->module->names, name);
+  if (ms_native_sig_find(wanted) != NULL) {
+    return true; /* a native the table still describes */
+  }
+  const MsSymbolList *symbols = &fn->cx->program->symbols;
+  for (size_t at = 0; at < symbols->len; at++) {
+    const MsSymbol *symbol = &symbols->ptr[at];
+    if (symbol->decl != NULL && symbol->decl->kind == MS_D_FN && symbol->decl->u.fn.external &&
+        !ms_check_is_user_module(fn->cx->program, symbol->module) &&
+        ms_span_equal(ms_names_span(fn->cx->program->names, symbol->name), wanted)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* The name of a standard value type an operator is written on: a value object, or an inline native record. */
 static bool value_type_name(const LowerFn *fn, MirTy type, MsName *name) {
   const MirTyData *data = mir_ty_data(fn->cx->module, type);
@@ -66,7 +84,7 @@ bool fn_object_negate(LowerFn *fn, MirValue operand, MirValue *out) {
     return false;
   }
   const MsName name = object_function(fn, type, "negate");
-  if (ms_native_sig_find(ms_names_span(&fn->cx->module->names, name)) == NULL) {
+  if (!object_function_declared(fn, name)) {
     return false;
   }
   *out = fn_runtime_call(fn, name, &operand, 1, mir_b_ty(&fn->b, operand));
@@ -80,12 +98,12 @@ bool fn_object_binary(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right,
     return false;
   }
   MsName name = object_function(fn, type, info.word);
-  if (ms_native_sig_find(ms_names_span(&fn->cx->module->names, name)) == NULL) {
+  if (!object_function_declared(fn, name)) {
     if (info.fallback == NULL) {
       return false;
     }
     name = object_function(fn, type, info.fallback);
-    if (ms_native_sig_find(ms_names_span(&fn->cx->module->names, name)) == NULL) {
+    if (!object_function_declared(fn, name)) {
       return false;
     }
     if (op == MS_B_EQ || op == MS_B_NE) {

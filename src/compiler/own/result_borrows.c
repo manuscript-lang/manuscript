@@ -746,6 +746,9 @@ static bool flat_argument(const MsCheckProgram *program, MsTy ty) {
  * does not say `@borrows` and every argument is flat. */
 static bool external_function_is_fresh(const MsCheckProgram *program, const MsCall *call, const MsFunc *func) {
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(program->names, func->name));
+  if (sig == NULL) { /* a declaration the table does not describe: its own `hold` and `&` say what the result keeps */
+    return ms_own_result_borrow_mask(program, call->callee.decl.module, call->callee.decl.node) == 0;
+  }
   /* A result that holds only plain data (`Void!`, `Int`) cannot hold a part of an argument. */
   const MsTyTable *types = &program->types;
   MsTy result = ms_ty_result(types, call->callee_ty);

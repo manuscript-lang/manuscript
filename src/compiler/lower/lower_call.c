@@ -5,6 +5,7 @@
 #include "compiler/own/entry.h"
 #include "compiler/natives/native_sigs.h"
 #include "compiler/own/look_fields.h"
+#include "compiler/own/result_borrows.h"
 #include "compiler/own/taken.h"
 #include "compiler/syntax/walk.h"
 #include "compiler/mir/mir_analysis.h"
@@ -317,10 +318,15 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret,
   const MsName name = mir_name(fn->cx->module, ms_names_span(fn->cx->program->names, symbol->name));
   const MsSpan sym_name = ms_names_span(&fn->cx->module->names, name);
   const MsNativeSig *sig = ms_native_sig_find(sym_name);
+  /* A bundled extern the table does not describe answers a fresh owner unless its declaration writes `hold` or `&`. */
+  const bool bundled = sig == NULL && symbol->decl != NULL && !ms_check_is_user_module(fn->cx->program, symbol->module);
+  const bool fresh = bundled && mir_needs_drop(fn->cx->module, ret) &&
+                     ms_own_result_borrow_mask(fn->cx->program, symbol->module, symbol->decl->id) == 0;
   const MirExtern def = {.name = name,
                          .params = mir_params,
                          .nparams = count,
                          .ret = ret,
+                         .fresh = fresh,
                          .variadic = variadic,
                          .nfixed = variadic ? (uint32_t)ms_ty_param_count(types, symbol->ty) : count,
                          .role = (uint8_t)(sig != NULL && sig->keeps ? MR_KEEPS_SLOT : MR_NONE),
