@@ -2,6 +2,8 @@ import (
 	ConstPtr from "@std/c.ms",
 
 	memcmp,
+	ms_find_at,
+	ms_rfind,
 	msrt_bits_bit_and,
 	msrt_bits_shift_right,
 	msrt_bytes_join,
@@ -35,7 +37,10 @@ fn Bytes.clone() Bytes {
 fn move Bytes.into_string() String? { ... }
 
 // Tests whether `value` occurs as a byte subsequence.
-fn Bytes.contains(value Bytes) Bool { ... }
+// ms: allow_effect ffi
+fn Bytes.contains(value Bytes) Bool {
+	return ms_find_at(self.data(), self.length(), value.data(), value.length()) >= 0
+}
 
 /*
 Splits at every occurrence of `separator` and returns the parts as a new list.
@@ -77,7 +82,13 @@ fn Bytes.get_or(index Int, default UInt8) UInt8 {
 }
 
 // Returns the first matching byte offset or `null`; empty `value` matches at zero.
-fn Bytes.index_of(value Bytes) Int? { ... }
+// ms: allow_effect ffi
+fn Bytes.index_of(value Bytes) Int? {
+	at := ms_find_at(self.data(), self.length(), value.data(), value.length())
+	if at < 0 { return null }
+
+	return at
+}
 
 // Returns the first offset at or after `start` holding the byte `value`, or `null`.
 // A `start` past length() gives `null`; a negative `start` counts as zero.
@@ -85,7 +96,13 @@ fn Bytes.index_of_byte(value UInt8, start Int = 0) Int? { ... }
 
 // Returns the last matching byte offset or `null`; empty `value` matches at
 // length().
-fn Bytes.last_index_of(value Bytes) Int? { ... }
+// ms: allow_effect ffi
+fn Bytes.last_index_of(value Bytes) Int? {
+	at := ms_rfind(self.data(), self.length(), value.data(), value.length())
+	if at < 0 { return null }
+
+	return at
+}
 
 // Tests whether the receiver begins with these bytes.
 // ms: allow_effect ffi

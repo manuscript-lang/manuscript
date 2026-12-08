@@ -28,6 +28,8 @@ static inline size_t ms_find(const uint8_t *hay, size_t n, const uint8_t *needle
   return ms_find_big(hay, n, needle, m);
 }
 
+size_t ms_find_at(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m);
+
 /* The last offset of the m bytes at needle in the n bytes at hay (an empty needle matches at n), or SIZE_MAX.
  */
 size_t ms_rfind(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m);

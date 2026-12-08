@@ -12,16 +12,9 @@
 /* ms-sig: msrt_bytes_copy(b: *const VecVal, out: *mut VecVal) @method=Bytes.values @end */
 const uint8_t *msrt_bytes_data(const MsList *b);
 void msrt_bytes_copy(const MsList *b, MsList *out);
-/* ms-sig: msrt_bytes_contains(b: *const VecVal, v: *const VecVal) -> u8 @end */
-uint8_t msrt_bytes_contains(const MsList *b, const MsList *v);
-/* ms-sig: msrt_bytes_index_of(b: *const VecVal, v: *const VecVal, out: *mut i64) -> u8 @end */
-uint8_t msrt_bytes_index_of(const MsList *b, const MsList *v, int64_t *out);
 /* ms-sig: msrt_bytes_index_of_byte(b: *const VecVal, value: i64, start: i64, out: *mut i64) -> u8
  * */
 uint8_t msrt_bytes_index_of_byte(const MsList *b, int64_t value, int64_t start, int64_t *out);
-/* ms-sig: msrt_bytes_last_index_of(b: *const VecVal, v: *const VecVal, out: *mut i64) -> u8
- * */
-uint8_t msrt_bytes_last_index_of(const MsList *b, const MsList *v, int64_t *out);
 /* ms-sig: msrt_bytes_slice(b: *const VecVal, start: i64, end: i64, out: *mut VecVal) -> u8
  * */
 uint8_t msrt_bytes_slice(const MsList *b, int64_t start, int64_t end, MsList *out);
