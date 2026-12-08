@@ -1,4 +1,4 @@
-import Bytes from "@std/bytes.ms"
+import Bytes, BytesBuilder from "@std/bytes.ms"
 
 // An expected failure as a plain value: a message, a short code callers can branch on,
 // and string details. Build one like any record:
@@ -687,3 +687,26 @@ extern fn msrt_int_to_string_radix(value, radix Int) String?
 
 // `value` read as unsigned, as text in base `radix`; passed like `msrt_int_to_string_radix`.
 extern fn msrt_uint_to_string_radix(value UInt64, radix Int) String?
+
+// Borrows `[start, end)` of `bytes`; a bound outside the bytes faults.
+extern fn msrt_bytes_view(hold bytes Bytes, start, end Int) &Bytes
+
+// Borrows `[start, end)` of the appended bytes of `builder`; a bound outside them
+// faults.
+extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end Int) &Bytes
+
+// Appends one byte to `builder`.
+extern fn msrt_bytesbuilder_append(var builder BytesBuilder, value UInt8) Void
+
+// Appends the bytes of `values` to `builder`.
+extern fn msrt_bytesbuilder_append_bytes(
+	var builder BytesBuilder,
+	hold values Bytes,
+) Void
+
+// The appended bytes of `builder`, which is left empty.
+extern fn msrt_bytesbuilder_build(var builder BytesBuilder) Bytes
+
+// The appended bytes of `builder`, which is left empty; the same as
+// `msrt_bytesbuilder_build`.
+extern fn msrt_bytesbuilder_drain(var builder BytesBuilder) Bytes
