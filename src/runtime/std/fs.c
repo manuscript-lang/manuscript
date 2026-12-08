@@ -1,22 +1,77 @@
 /* Consolidated @std/fs, @std/io, and descriptor stream shims on libuv. */
 #define _POSIX_C_SOURCE 200809L /* libuv's headers need POSIX types under -std=c17 */
 
-#include "runtime/std/fs.h"
-
 #include <limits.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
+#include <uv.h>
 
 #include "base/alloc.h"
+#include "base/bytes.h"
+#include "base/desc.h"
 #include "base/file.h"
+#include "base/list.h"
+#include "base/ostext.h"
 #include "base/path.h"
+#include "base/strbuild.h"
+#include "base/string.h"
 #include "base/utf8.h"
+#include "runtime/core/isolate.h"
 #include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
 #include "runtime/io/pool.h"
 #include "runtime/io/stdout.h"
 #include "runtime/std/fail.h"
 #include "runtime/sys/fs.h"
+
+#define MS_FS_UNLIMITED INT64_MAX
+
+typedef struct MsFsStatRaw {
+  int64_t size, mode, block_size, blocks, rdev, device, inode, links, uid, gid;
+  int64_t m_sec, m_ns, a_sec, a_ns, c_sec, c_ns, b_sec, b_ns, created_present;
+} MsFsStatRaw;
+_Static_assert(sizeof(MsFsStatRaw) == 152, "NativeStat layout");
+
+typedef struct MsFsDirEntry { MsBytes name; int64_t kind; } MsFsDirEntry;
+_Static_assert(sizeof(MsFsDirEntry) == 32, "NativeDirEntry layout");
+
+typedef struct MsFsTimestamp { int64_t seconds, nanos; } MsFsTimestamp;
+typedef struct MsFsFilesystem { int64_t kind, block_size, blocks, blocks_free, blocks_available, files, files_free; } MsFsFilesystem;
+typedef struct MsFsEvent { MsString path, kind; } MsFsEvent;
+
+uint8_t msstd_fs_admit(int64_t bytes);
+void msstd_fs_release(void);
+uint8_t msstd_fs_stat_raw(const MsBytes *path, uint8_t follow, MsFsStatRaw *out, MsString *err);
+uint8_t msstd_fs_exists(const MsString *path, uint8_t follow, int64_t *out, MsString *err);
+uint8_t msstd_fs_stat_filesystem(const MsString *path, MsFsFilesystem *out, MsString *err);
+uint8_t msstd_fs_scandir_typed(const MsBytes *path, MsList *out, MsString *err);
+uint8_t msstd_fs_path_op(int64_t op, const MsBytes *path, const MsBytes *other, int64_t a, int64_t b, uint8_t follow, MsString *err);
+uint8_t msstd_fs_read_link(const MsBytes *path, MsBytes *out, MsString *err);
+uint8_t msstd_fs_canonicalize(const MsBytes *path, MsBytes *out, MsString *err);
+uint8_t msstd_fs_set_times(const MsBytes *path, const MsFsTimestamp *accessed, const MsFsTimestamp *modified, uint8_t follow, MsString *err);
+uint8_t msstd_fs_wait_tick(int64_t interval_ns, MsString *err);
+uint8_t msstd_fs_read_file(const MsString *path, uint8_t has_max, int64_t max, MsBytes *out, MsString *err);
+uint8_t msstd_fs_write_file(const MsString *path, const MsBytes *data, uint8_t replace, MsString *err);
+uint8_t msstd_fs_append_file(const MsString *path, const MsBytes *data, MsString *err);
+uint8_t msstd_fs_open(const MsBytes *path, int64_t mode_code, int64_t mode, MsObj **out, MsString *err);
+uint8_t msstd_fs_file_clone(const MsObj *handle, MsObj **out, MsString *err);
+uint8_t msstd_fs_file_clone_into(MsObj *output, MsObj *input, MsString *err);
+uint8_t msstd_io_read(MsObj *handle, uint8_t has_max, int64_t max, MsBytes *out, MsString *err);
+uint8_t msstd_io_write_bytes(MsObj *handle, const MsBytes *data, MsString *err);
+uint8_t msstd_io_close(MsObj *handle, MsString *err);
+uint8_t msstd_fs_file_pread(MsObj *handle, int64_t offset, int64_t max_bytes, uint8_t positioned, MsBytes *out, MsString *err);
+uint8_t msstd_fs_file_pwrite(MsObj *handle, int64_t offset, const MsBytes *data, uint8_t positioned, MsString *err);
+uint8_t msstd_fs_file_read_file(MsObj *handle, uint8_t has_max, int64_t max, MsBytes *out, MsString *err);
+uint8_t msstd_fs_file_seek(MsObj *handle, int64_t offset, int64_t origin, int64_t *out, MsString *err);
+uint8_t msstd_fs_file_stat_raw(MsObj *handle, MsFsStatRaw *out, MsString *err);
+void msstd_fs_file_name(const MsObj *handle, MsString *out);
+uint8_t msstd_fs_file_op(MsObj *handle, int64_t op, int64_t a, int64_t b, int64_t *out, MsString *err);
+uint8_t msstd_fs_file_set_times(MsObj *handle, const MsFsTimestamp *accessed, const MsFsTimestamp *modified, MsString *err);
+uint8_t msstd_io_stdout_status(uint8_t flush, MsString *err);
+uint8_t msstd_fs_watch_native(const MsString *path, uint8_t recursive, uint8_t has_events, int64_t events, const MsString *overflow, MsObj **out, MsString *err);
+uint8_t msstd_fs_watch_next(MsObj *handle, MsList *out, MsString *err);
+void msstd_fs_watch_close(MsObj *handle);
 
 enum {
   READ_CHUNK = 32 * 1024, READ_LARGEST = 1 << 20, READ_KNOWN_LIMIT = 1 << 28,
@@ -26,11 +81,11 @@ enum {
 
 static int uv_done(uv_fs_t *req, int code) { uv_fs_req_cleanup(req); return code; }
 static int uv_open_fd(const char *path, int flags, int mode) { uv_fs_t r; return uv_done(&r, uv_fs_open(NULL, &r, path, flags, mode, NULL)); }
-bool ms_fs_is_directory(const uv_stat_t *st) { return (st->st_mode & 0170000u) == 0040000u; }
+static bool ms_fs_is_directory(const uv_stat_t *st) { return (st->st_mode & 0170000u) == 0040000u; }
 static bool is_regular(const uv_stat_t *st) { return (st->st_mode & 0170000u) == 0100000u; }
-bool ms_fs_text_ok(MsSpan bytes) { return ms_utf8_is_valid(bytes.ptr, bytes.len); }
+static bool ms_fs_text_ok(MsSpan bytes) { return ms_utf8_is_valid(bytes.ptr, bytes.len); }
 
-int ms_fs_stat_path(const char *path, bool follow, uv_stat_t *out) {
+static int ms_fs_stat_path(const char *path, bool follow, uv_stat_t *out) {
   uv_fs_t r;
   const int code = follow ? uv_fs_stat(NULL, &r, path, NULL) : uv_fs_lstat(NULL, &r, path, NULL);
   if (code == 0) *out = r.statbuf;
@@ -41,13 +96,13 @@ int ms_fs_stat_path(const char *path, bool follow, uv_stat_t *out) {
   return code;
 }
 
-int ms_fs_fstat(uv_file fd, uv_stat_t *out) {
+static int ms_fs_fstat(uv_file fd, uv_stat_t *out) {
   uv_fs_t r; const int code = uv_fs_fstat(NULL, &r, fd, NULL);
   if (code == 0) *out = r.statbuf;
   return uv_done(&r, code);
 }
 
-void ms_fs_append_lossy(MsStrBuild *out, MsSpan bytes) {
+static void ms_fs_append_lossy(MsStrBuild *out, MsSpan bytes) {
   if (ms_utf8_is_valid(bytes.ptr, bytes.len)) { ms_strbuild_append(out, bytes); return; }
   for (size_t at = 0; at < bytes.len;) {
     const MsRune r = ms_utf8_decode(bytes.ptr + at, bytes.len - at);
@@ -57,7 +112,7 @@ void ms_fs_append_lossy(MsStrBuild *out, MsSpan bytes) {
   }
 }
 
-bool ms_fs_limit(uint8_t present, int64_t value, int64_t *out) {
+static bool ms_fs_limit(uint8_t present, int64_t value, int64_t *out) {
   *out = present == 0 ? MS_FS_UNLIMITED : value; return present == 0 || value >= 0;
 }
 
@@ -127,18 +182,6 @@ uint8_t msstd_fs_admit(int64_t bytes) {
   return held ? 1 : 0;
 }
 void msstd_fs_release(void) { ms_pool_release(); }
-
-void msstd_fs_tmpdir(MsString *out) {
-  char buf[1024]; size_t sz = sizeof buf; char *grown = NULL, *ptr = buf; int code = uv_os_tmpdir(buf, &sz);
-  if (code == UV_ENOBUFS) { grown = ms_alloc(sz); ptr = grown; code = uv_os_tmpdir(grown, &sz); }
-  if (code == 0) { ms_path_from_os(ptr, sz); *out = ms_string_from_span(ms_span_of((const uint8_t *)ptr, sz)); } else *out = ms_string_empty();
-  ms_free(grown);
-}
-
-int64_t msstd_fs_random_u32(void) {
-  uint32_t v = 0; uv_random_t r;
-  return uv_random(NULL, &r, &v, sizeof v, 0, NULL) == 0 ? (int64_t)v : (int64_t)(uint32_t)uv_hrtime();
-}
 
 uint8_t msstd_fs_wait_tick(int64_t interval_ns, MsString *err) {
   MsFail fail = ms_fail_new();
@@ -597,15 +640,252 @@ uint8_t msstd_fs_file_set_times(MsObj *h, const MsFsTimestamp *acc, const MsFsTi
   return ms_fail_finish(&fail, err);
 }
 
-uint8_t msstd_io_redirect_null(int64_t which, MsString *err) {
-  MsFail fail = ms_fail_new();
-  if (which < 0 || which >= 3) ms_fail_status(&fail, MS_STATUS_INVALID_INPUT);
-  else { ms_stdout_flush(); const int code = ms_sys_fs_redirect_null((int)which); if (code != 0) ms_fail_uv_text(&fail, code, "redirect", ms_span_of_text("standard stream")); }
-  return ms_fail_finish(&fail, err);
-}
-
 uint8_t msstd_io_stdout_status(uint8_t flush, MsString *err) {
   MsFail fail = ms_fail_new(); if (flush != 0) ms_stdout_flush();
   const int32_t code = ms_stdout_error(); if (code != 0) ms_fail_text(&fail, strerror(code));
   return ms_fail_finish(&fail, err);
+}
+
+/* ---- File watching (libuv uv_fs_event on a dedicated loop thread) ---- */
+
+enum { DEFAULT_EVENT_CAPACITY = 128, MAX_EVENT_CAPACITY = 1048576, MAX_DEPTH = 4096 };
+typedef struct WatchEvent { MsString path; bool rename, rescan; } WatchEvent;
+typedef struct WatchRow { uv_fs_event_t handle; struct WatchRow *next; struct MsFsWatcher *owner; MsString path; bool is_directory, rescan; } WatchRow;
+typedef struct MsFsWatcher {
+  MsObj header; uint64_t token; uv_mutex_t lock; WatchEvent *queue; size_t head, count, capacity;
+  MsString terminal_text, root; uv_loop_t loop; uv_async_t stop, rescan; uv_thread_t thread; WatchRow *rows;
+  uint8_t terminal; bool recursive, closed, ended, lock_ready, ignore_overflow, rescan_overflow, loop_ready, stop_ready, rescan_ready, thread_started, ready;
+} MsFsWatcher;
+
+static void watcher_wake(MsFsWatcher *w) {
+  if (!w->lock_ready) return;
+  uv_mutex_lock(&w->lock); if (w->token != 0) ms_token_post_remote(w->token, 1); uv_mutex_unlock(&w->lock);
+}
+
+static bool watcher_wait(MsFsWatcher *w, uint64_t tok, int64_t timeout_ns, uint32_t *res) {
+  uint64_t val = 0; *res = 0; (void)ms_token_park(tok, timeout_ns, &val, res);
+  uv_mutex_lock(&w->lock); w->token = 0; uv_mutex_unlock(&w->lock);
+  (void)ms_token_free(tok); return (*res & MS_WAIT_CANCELLED) == 0;
+}
+
+static void set_terminal(MsFsWatcher *w, uint8_t status, const char *text) {
+  uv_mutex_lock(&w->lock);
+  if (w->terminal == MS_STATUS_OK) { w->terminal = status; if (text != NULL) w->terminal_text = ms_string_from_span(ms_span_of_text(text)); }
+  uv_mutex_unlock(&w->lock); watcher_wake(w);
+}
+
+static void queue_event(MsFsWatcher *w, MsSpan path, bool rename) {
+  uv_mutex_lock(&w->lock);
+  for (size_t i = 0; i < w->count; i++) {
+    const WatchEvent *ev = &w->queue[(w->head + i) % w->capacity];
+    if (!ev->rescan && ev->rename == rename && ms_span_equal(ms_string_span(&ev->path), path)) { uv_mutex_unlock(&w->lock); return; }
+  }
+  if (w->count >= w->capacity) {
+    if (w->rescan_overflow) {
+      for (size_t i = 0; i < w->count; i++) ms_string_release(&w->queue[(w->head + i) % w->capacity].path);
+      w->head = 0; w->count = 1; w->queue[0] = (WatchEvent){.path = ms_string_clone(&w->root), .rescan = true};
+    } else if (!w->ignore_overflow && w->terminal == MS_STATUS_OK) w->terminal = MS_STATUS_LIMIT_EXCEEDED;
+  } else {
+    w->queue[(w->head + w->count) % w->capacity] = (WatchEvent){.path = ms_string_from_span(path), .rename = rename}; w->count++;
+  }
+  uv_mutex_unlock(&w->lock); watcher_wake(w);
+}
+
+static void row_closed(uv_handle_t *h) { WatchRow *r = (WatchRow *)h; ms_string_release(&r->path); ms_free(r); }
+static void row_close(WatchRow *r) { uv_fs_event_stop(&r->handle); uv_close((uv_handle_t *)&r->handle, row_closed); }
+static int lstat_bytes(MsSpan path, uv_stat_t *out) { MsOsText t = ms_os_text_new(path); const int c = ms_fs_stat_path(t.ptr, false, out); ms_os_text_free(&t); return c; }
+static void watch_event(uv_fs_event_t *handle, const char *filename, int events, int status);
+
+static void tree_add(MsFsWatcher *w, MsSpan path, size_t depth, MsFail *fail) {
+  uv_stat_t st; const int code = lstat_bytes(path, &st);
+  if (code != 0) { ms_fail_uv(fail, code, "lstat", path); return; }
+  const bool is_dir = ms_fs_is_directory(&st);
+  if (depth > 0 && !is_dir) return;
+  bool have = false;
+  for (WatchRow *r = w->rows; r != NULL && !have; r = r->next) have = ms_span_equal(ms_string_span(&r->path), path);
+  if (!have) {
+    WatchRow *r = ms_alloc_zeroed(sizeof *r); r->path = ms_string_from_span(path); r->owner = w; r->is_directory = is_dir;
+    MsOsText text = ms_os_text_new(path); int rc = uv_fs_event_init(&w->loop, &r->handle);
+    if (rc != 0) { ms_os_text_free(&text); ms_string_release(&r->path); ms_free(r); ms_fail_uv(fail, rc, "watch", path); return; }
+    rc = uv_fs_event_start(&r->handle, watch_event, text.ptr, (ms_sys_fs_watch_recursive() && w->recursive && is_dir) ? UV_FS_EVENT_RECURSIVE : 0);
+    ms_os_text_free(&text);
+    if (rc != 0) { uv_close((uv_handle_t *)&r->handle, row_closed); ms_fail_uv(fail, rc, "watch", path); return; }
+    r->next = w->rows; w->rows = r;
+  }
+  if (!is_dir || !w->recursive || ms_sys_fs_watch_recursive() || depth > MAX_DEPTH) return;
+  MsOsText dir_text = ms_os_text_new(path); uv_fs_t req; const int sc = uv_fs_scandir(NULL, &req, dir_text.ptr, 0, NULL); ms_os_text_free(&dir_text);
+  if (sc < 0) { ms_fail_uv(fail, sc, "open", path); uv_fs_req_cleanup(&req); return; }
+  uv_dirent_t ent;
+  while (!ms_fail_failed(fail) && uv_fs_scandir_next(&req, &ent) != UV_EOF) {
+    MsStrBuild child = ms_strbuild_new(); ms_path_join(path, ms_span_of_text(ent.name), &child);
+    tree_add(w, ms_strbuild_span(&child), depth + 1, fail); ms_strbuild_free(&child);
+  }
+  uv_fs_req_cleanup(&req);
+}
+
+static void report_existing(MsFsWatcher *w, MsSpan directory, size_t depth) {
+  if (depth > MAX_DEPTH) return;
+  MsOsText dir_text = ms_os_text_new(directory); uv_fs_t req; const int sc = uv_fs_scandir(NULL, &req, dir_text.ptr, 0, NULL); ms_os_text_free(&dir_text);
+  if (sc < 0) { uv_fs_req_cleanup(&req); return; }
+  uv_dirent_t ent;
+  while (uv_fs_scandir_next(&req, &ent) != UV_EOF) {
+    MsStrBuild child = ms_strbuild_new(); ms_path_join(directory, ms_span_of_text(ent.name), &child);
+    const MsSpan full = ms_strbuild_span(&child);
+    if (ms_fs_text_ok(full)) {
+      queue_event(w, full, true);
+      uv_stat_t st; if (lstat_bytes(full, &st) == 0 && ms_fs_is_directory(&st)) report_existing(w, full, depth + 1);
+    }
+    ms_strbuild_free(&child);
+  }
+  uv_fs_req_cleanup(&req);
+}
+
+static void watch_event(uv_fs_event_t *handle, const char *filename, int events, int status) {
+  WatchRow *row = (WatchRow *)handle; MsFsWatcher *w = row->owner;
+  const bool dropped = filename == NULL && ms_sys_fs_watch_drops_batches() && (status == 0 || status == UV_UNKNOWN);
+  if (status < 0 && !dropped) { set_terminal(w, MS_STATUS_FAILED, uv_strerror(status)); return; }
+  if (dropped) { queue_event(w, ms_string_span(&row->path), false); if (w->recursive && row->is_directory) { row->rescan = true; (void)uv_async_send(&w->rescan); } return; }
+  const char *prefix = ms_sys_fs_watch_ready_prefix();
+  if (filename != NULL && prefix[0] != '\0' && ms_span_starts_with_text(ms_span_of_text(filename), prefix)) { uv_mutex_lock(&w->lock); w->ready = true; uv_mutex_unlock(&w->lock); watcher_wake(w); return; }
+  const MsSpan own = ms_string_span(&row->path);
+  bool self = !row->is_directory || filename == NULL || filename[0] == '\0';
+  if (!self && ms_sys_fs_watch_names_self() && ms_span_equal(ms_span_of_text(filename), ms_path_base(own))) {
+    MsStrBuild c = ms_strbuild_new(); uv_stat_t cst; ms_path_join(own, ms_path_base(own), &c);
+    self = lstat_bytes(ms_strbuild_span(&c), &cst) != 0; ms_strbuild_free(&c);
+  }
+  MsStrBuild full_buf = ms_strbuild_new();
+  if (self) ms_strbuild_append(&full_buf, own); else ms_path_join(own, ms_span_of_text(filename), &full_buf);
+  const MsSpan full = ms_strbuild_span(&full_buf);
+  if (!ms_fs_text_ok(full)) { ms_strbuild_free(&full_buf); set_terminal(w, MS_STATUS_UNSUPPORTED, NULL); return; }
+  const bool rename = (events & UV_RENAME) != 0; uv_stat_t st; const bool exists = lstat_bytes(full, &st) == 0;
+  bool fresh = rename && exists && w->recursive && ms_fs_is_directory(&st);
+  if (rename && !ms_sys_fs_watch_recursive()) {
+    if (!exists) {
+      WatchRow **link = &w->rows;
+      while (*link != NULL) {
+        WatchRow *r = *link; const MsSpan rspan = ms_string_span(&r->path);
+        if (ms_span_equal(rspan, full) || (rspan.len > full.len && ms_span_starts_with(rspan, full) && ms_path_is_separator(rspan.ptr[full.len]))) { *link = r->next; row_close(r); }
+        else link = &r->next;
+      }
+      fresh = false;
+    } else if (fresh) {
+      MsFail fail = ms_fail_new(); tree_add(w, full, 1, &fail); fresh = !ms_fail_failed(&fail);
+      if (ms_fail_failed(&fail) && fail.status != MS_STATUS_NOT_FOUND)
+        set_terminal(w, fail.status, fail.status == MS_STATUS_FAILED ? (const char *)ms_string_span(&fail.message).ptr : NULL);
+      ms_fail_free(&fail);
+    }
+  }
+  if (prefix[0] != '\0' && self && exists && row->is_directory && filename != NULL && filename[0] != '\0') { ms_strbuild_free(&full_buf); return; }
+  queue_event(w, full, rename); if (fresh) report_existing(w, full, 0);
+  if (self && !exists && ms_span_equal(ms_string_span(&w->root), full)) { uv_mutex_lock(&w->lock); w->ended = true; uv_mutex_unlock(&w->lock); watcher_wake(w); }
+  ms_strbuild_free(&full_buf);
+}
+
+static void stop_closed(uv_handle_t *h) { (void)h; }
+static void rescan_requested(uv_async_t *h) {
+  MsFsWatcher *w = h->data;
+  for (WatchRow *r = w->rows; r != NULL; r = r->next) if (r->rescan) { r->rescan = false; report_existing(w, ms_string_span(&r->path), 0); }
+}
+static void stop_requested(uv_async_t *h) {
+  MsFsWatcher *w = h->data; WatchRow *r = w->rows; w->rows = NULL;
+  while (r != NULL) { WatchRow *nx = r->next; row_close(r); r = nx; }
+  if (w->stop_ready) { w->stop_ready = false; uv_close((uv_handle_t *)&w->stop, stop_closed); }
+  if (w->rescan_ready) { w->rescan_ready = false; uv_close((uv_handle_t *)&w->rescan, stop_closed); }
+}
+static void watch_thread(void *arg) { (void)uv_run(&((MsFsWatcher *)arg)->loop, UV_RUN_DEFAULT); }
+
+static void native_shutdown(MsFsWatcher *w) {
+  if (w->thread_started) { (void)uv_async_send(&w->stop); uv_thread_join(&w->thread); w->thread_started = false; }
+  else if (w->loop_ready) { uv_async_t dummy = {.data = w}; stop_requested(&dummy); (void)uv_run(&w->loop, UV_RUN_DEFAULT); }
+  if (w->loop_ready) { (void)uv_loop_close(&w->loop); w->loop_ready = false; }
+}
+
+static void watcher_drop(MsObj *obj) {
+  MsFsWatcher *w = (MsFsWatcher *)obj; native_shutdown(w);
+  for (size_t i = 0; w->queue != NULL && i < w->count; i++) ms_string_release(&w->queue[(w->head + i) % w->capacity].path);
+  ms_free(w->queue); ms_string_release(&w->terminal_text); ms_string_release(&w->root);
+  if (w->lock_ready) uv_mutex_destroy(&w->lock);
+  ms_free(w);
+}
+
+static void native_wait_ready(MsFsWatcher *w, MsSpan root) {
+  enum { READY_TRIES = 50, READY_SLICE_NS = 100000000 };
+  uv_stat_t st; if (lstat_bytes(root, &st) != 0 || !ms_fs_is_directory(&st)) return;
+  MsStrBuild name = ms_strbuild_new(), path = ms_strbuild_new();
+  ms_strbuild_append_text(&name, ms_sys_fs_watch_ready_prefix()); ms_strbuild_append_u64(&name, (uint64_t)uv_os_getpid());
+  ms_path_join(root, ms_strbuild_span(&name), &path); MsOsText text = ms_os_text_new(ms_strbuild_span(&path));
+  for (int i = 0; i < READY_TRIES; i++) {
+    uv_fs_t req; const int fd = uv_fs_open(NULL, &req, text.ptr, UV_FS_O_CREAT | UV_FS_O_WRONLY, 0600, NULL); uv_fs_req_cleanup(&req);
+    if (fd < 0) break;
+    (void)uv_fs_close(NULL, &req, (uv_file)fd, NULL); uv_fs_req_cleanup(&req);
+    uv_mutex_lock(&w->lock); const uint64_t tok = w->ready ? 0 : (w->token = ms_token_new(MS_TOKEN_REMOTE)); uv_mutex_unlock(&w->lock);
+    uint32_t res = 0; if (tok == 0 || !watcher_wait(w, tok, READY_SLICE_NS, &res)) break;
+  }
+  uv_fs_t req; (void)uv_fs_unlink(NULL, &req, text.ptr, NULL); uv_fs_req_cleanup(&req);
+  ms_os_text_free(&text); ms_strbuild_free(&path); ms_strbuild_free(&name);
+}
+
+uint8_t msstd_fs_watch_native(const MsString *path, uint8_t recursive, uint8_t has_events, int64_t events, const MsString *overflow, MsObj **out, MsString *err) {
+  MsFail fail = ms_fail_new(); const MsSpan root = ms_string_span(path), ov = ms_string_span(overflow);
+  const int64_t cap = has_events != 0 ? events : DEFAULT_EVENT_CAPACITY;
+  if (root.len == 0 || cap <= 0 || cap > MAX_EVENT_CAPACITY || (!ms_span_is_text(ov, "error") && !ms_span_is_text(ov, "ignore") && !ms_span_is_text(ov, "rescan"))) {
+    ms_fail_status(&fail, MS_STATUS_INVALID_INPUT); return ms_fail_finish_at(&fail, root, err);
+  }
+  MsFsWatcher *w = ms_alloc_zeroed(sizeof *w); w->header.drop = watcher_drop;
+  w->terminal_text = ms_string_empty(); w->root = ms_string_from_span(root); w->lock_ready = uv_mutex_init(&w->lock) == 0;
+  if (!w->lock_ready) ms_fail_text(&fail, "watch: cannot initialise");
+  else {
+    w->recursive = recursive != 0; w->capacity = (size_t)cap; w->ignore_overflow = ms_span_is_text(ov, "ignore");
+    w->rescan_overflow = ms_span_is_text(ov, "rescan"); w->queue = ms_alloc_zeroed(w->capacity * sizeof(WatchEvent));
+    if (uv_loop_init(&w->loop) != 0) ms_fail_text(&fail, "watch: cannot create an event loop");
+    else {
+      w->loop_ready = true; w->stop.data = w; w->rescan.data = w;
+      if (uv_async_init(&w->loop, &w->stop, stop_requested) != 0 || uv_async_init(&w->loop, &w->rescan, rescan_requested) != 0)
+        ms_fail_text(&fail, "watch: cannot create an event loop");
+      else {
+        w->stop_ready = true; w->rescan_ready = true; tree_add(w, root, 0, &fail);
+        if (!ms_fail_failed(&fail)) {
+          if (uv_thread_create(&w->thread, watch_thread, w) != 0) ms_fail_status(&fail, MS_STATUS_UNSUPPORTED);
+          else { w->thread_started = true; if (ms_sys_fs_watch_ready_prefix()[0] != '\0') native_wait_ready(w, root); }
+        }
+      }
+    }
+  }
+  if (ms_fail_failed(&fail)) watcher_drop(&w->header); else *out = &w->header;
+  return ms_fail_finish_at(&fail, root, err);
+}
+
+uint8_t msstd_fs_watch_next(MsObj *handle, MsList *out, MsString *err) {
+  MsFsWatcher *w = (MsFsWatcher *)handle; MsFail fail = ms_fail_new();
+  for (;;) {
+    uv_mutex_lock(&w->lock);
+    if (w->closed) { uv_mutex_unlock(&w->lock); ms_fail_status(&fail, MS_STATUS_CLOSED); return ms_fail_finish(&fail, err); }
+    if (w->terminal != MS_STATUS_OK) {
+      const uint8_t st = w->terminal; MsString text = w->terminal_text; w->terminal = MS_STATUS_OK; w->terminal_text = ms_string_empty(); uv_mutex_unlock(&w->lock);
+      if (st == MS_STATUS_FAILED) { fail.status = MS_STATUS_FAILED; fail.message = ms_string_is_empty(&text) ? ms_string_from_span(ms_span_of_text("watch failed")) : text; }
+      else { ms_fail_status(&fail, st); ms_string_release(&text); }
+      return ms_fail_finish(&fail, err);
+    }
+    if (w->count > 0) {
+      WatchEvent ev = w->queue[w->head]; w->head = (w->head + 1) % w->capacity; w->count--; uv_mutex_unlock(&w->lock);
+      const MsFsEvent item = {.path = ev.path, .kind = ms_string_from_span(ms_span_of_text(ev.rescan ? "rescan" : (ev.rename ? "rename" : "change")))};
+      ms_list_push(out, sizeof item, &item); ms_fail_free(&fail); *err = ms_string_empty(); return MS_STATUS_OK;
+    }
+    if (w->ended) { uv_mutex_unlock(&w->lock); ms_fail_free(&fail); *err = ms_string_empty(); return MS_STATUS_NONE; }
+    const uint64_t tok = (w->token = ms_token_new(MS_TOKEN_REMOTE)); uv_mutex_unlock(&w->lock);
+    if (ms_fail_poll_cancel(&fail) || ms_task_read_limit_passed()) {
+      const bool lim = ms_task_read_limit_passed() && !ms_fail_failed(&fail);
+      uv_mutex_lock(&w->lock); w->token = 0; uv_mutex_unlock(&w->lock); (void)ms_token_free(tok);
+      if (lim) ms_fail_status(&fail, MS_STATUS_TIMED_OUT);
+      return ms_fail_finish(&fail, err);
+    }
+    uint32_t res = 0; if (!watcher_wait(w, tok, -1, &res)) { ms_fail_text(&fail, "cancelled"); return ms_fail_finish(&fail, err); }
+  }
+}
+
+void msstd_fs_watch_close(MsObj *handle) {
+  MsFsWatcher *w = (MsFsWatcher *)handle;
+  if (w->closed) return;
+  if (w->lock_ready) { uv_mutex_lock(&w->lock); w->closed = true; uv_mutex_unlock(&w->lock); } else w->closed = true;
+  watcher_wake(w); native_shutdown(w);
 }

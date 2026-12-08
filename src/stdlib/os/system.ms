@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 import (
 	IpFamily from "@std/net/ip.ms",
 	Duration from "@std/time.ms",

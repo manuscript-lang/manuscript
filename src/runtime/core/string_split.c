@@ -261,25 +261,6 @@ void msrt_string_replace(const MsString *s, const MsString *old, const MsString 
   *out = finish_for_total(total, small, res);
 }
 
-void msrt_string_replace_first(const MsString *s, const MsString *old, const MsString *replacement, MsString *out) {
-  const MsSpan text = msrt_text(s), old_text = msrt_text(old), rep = msrt_text(replacement);
-  size_t at = 0;
-  if (old_text.len != 0) {
-    at = ms_find(text.ptr, text.len, old_text.ptr, old_text.len);
-    if (at == SIZE_MAX) { *out = ms_string_clone(s); return; }
-  }
-  size_t total = 0;
-  if (!replaced_length(text.len, 1, old_text.len, rep.len, &total)) return;
-  uint8_t small[MS_STRING_INLINE_MAX + 1];
-  MsString res;
-  uint8_t *dst = alloc_for_total(total, small, &res);
-  if (dst == NULL) return;
-  dst = write_bytes(dst, between(text, 0, at));
-  dst = write_bytes(dst, rep);
-  (void)write_bytes(dst, between(text, at + old_text.len, text.len));
-  *out = finish_for_total(total, small, res);
-}
-
 void msrt_string_replace_take(MsString *s, const MsString *old, const MsString *replacement, MsString *out) {
   const MsSpan old_text = msrt_text(old), with = msrt_text(replacement);
   if (!msrt_string_owns(s) || old_text.len == 0 || with.len > old_text.len) {

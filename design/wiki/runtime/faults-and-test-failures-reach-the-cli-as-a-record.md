@@ -2,7 +2,7 @@
 
 # Faults and test failures reach the CLI as a record
 
-Decision: a fault or failed test is reported to the CLI as a structured `Record` (`src/runtime/core/record.c`, read by `src/cli/fault_record.c`: kind code, message, frames, cleanup faults, test site) written to the file `MS_FAULT_RECORD` names, tagged with the writer's pid. The human text on standard error is unchanged and is never parsed. A new fault family is a fault kind in `src/abi/fault.h` and a call at the entry point that raises it, not a substring test on the message.
+Decision: a fault or failed test is reported to the CLI as a structured `Record` (`src/runtime/core/fault.c`, read by `src/cli/fault_record.c`: kind code, message, frames, cleanup faults, test site) written to the file `MS_FAULT_RECORD` names, tagged with the writer's pid. The human text on standard error is unchanged and is never parsed. A new fault family is a fault kind in `src/abi/fault.h` and a call at the entry point that raises it, not a substring test on the message.
 
 A failed `expect_*`/`fail` carries its `file:line:column` in `Error.details["site"]`, so wrappers that rebuild an error (a property check) pass `details` on instead of the runtime matching messages. The test runner reports through `msrt_test_failure(message, details)`.
 

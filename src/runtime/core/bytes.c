@@ -175,24 +175,6 @@ uint8_t msrt_bytes_decode_utf8_take(MsBytes *b, MsString *out) {
   return 1;
 }
 
-uint8_t msrt_bytes_decode_utf8_range(const MsBytes *b, int64_t start, int64_t end, MsString *out) {
-  if (start < 0 || end < start || (uint64_t)end > b->len) {
-    MsStrBuild message = ms_strbuild_new();
-    ms_strbuild_append_text(&message, "Bytes.decode_utf8_range: bounds ");
-    ms_strbuild_append_i64(&message, start);
-    ms_strbuild_append_text(&message, "..");
-    ms_strbuild_append_i64(&message, end);
-    ms_strbuild_append_text(&message, " are outside 0..");
-    ms_strbuild_append_i64(&message, (int64_t)b->len);
-    ms_fault_post_built(MS_FAULT_KIND_FAULT, &message);
-    return 0;
-  }
-  const MsSpan part = ms_span_of(b->ptr + start, (size_t)(end - start));
-  if (!ms_utf8_is_valid(part.ptr, part.len)) return 0;
-  *out = msrt_string_make(part);
-  return 1;
-}
-
 void msrt_bytesbuilder_build(MsBytes *b, MsBytes *out) {
   *out = *b;
   *b = empty_bytes;

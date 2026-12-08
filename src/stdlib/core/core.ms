@@ -182,47 +182,6 @@ extern fn msrt_io_write_stdout_end(text, end String) Void
 // asked to stop.
 extern fn msrt_native_failed(status UInt8) Void
 
-// The compiler passes the descriptor of `T` after `list`, and `probe` by address.
-export extern fn msrt_list_contains[T](hold list List[T], probe T) Bool
-
-// The first position of `probe` in `list`, or null. The compiler passes the descriptor
-// of
-// `T` after `list`, and `probe` by address.
-extern fn msrt_list_index_of[T](hold list List[T], probe T) Int?
-
-// The last position of `probe` in `list`, or null; passed like `msrt_list_index_of`.
-extern fn msrt_list_last_index_of[T](hold list List[T], probe T) Int?
-
-// `list` repeated `count` times, as the method `repeated`. The compiler passes the
-// descriptor of `T` after `list`.
-extern fn msrt_list_repeated[T](hold list List[T], count Int) List[T]
-
-// `list` without its first `count` elements, as the method `drop`; passed like
-// `msrt_list_repeated`.
-extern fn msrt_list_drop[T](hold list List[T], count Int) List[T]
-
-// The first `count` elements of `list` as a copy. The compiler passes the descriptor of
-// `T` after `list`; a result that is not a scalar is written through a trailing out
-// pointer.
-export extern fn msrt_list_take[T](hold list List[T], count Int) List[T]
-
-// Consecutive copies of `size` elements of `list`, the last possibly shorter; empty for
-// a `size` of zero or less.
-export extern fn msrt_list_chunks[T](hold list List[T], size Int) List[List[T]]
-
-// Every run of `size` consecutive elements of `list` as an overlapping copy; empty when
-// `list` is shorter.
-export extern fn msrt_list_windows[T](hold list List[T], size Int) List[List[T]]
-
-// `list` followed by `other`, as a copy.
-export extern fn msrt_list_concat[T](hold list, other List[T]) List[T]
-
-// Reverses `list` in place.
-export extern fn msrt_list_reverse[T](var list List[T]) Void
-
-// Appends copies of the elements of `other` to `list`.
-export extern fn msrt_list_extend[T](var list List[T], hold other List[T]) Void
-
 // Puts `value` first in `list`, which takes it.
 export extern fn msrt_list_prepend[T](var list List[T], move value T) Void
 
@@ -235,6 +194,43 @@ export extern fn msrt_list_append[T](var list List[T], move value T) Void
 // Removes and returns the last element of `list`, or null when it is empty.
 export extern fn msrt_list_pop[T](var list List[T]) T?
 
+// Puts `value` at `index` of `list`, which takes it. A fault leaves `value` with the
+// caller;
+// `msrt_list_insert_check` is called first.
+export extern fn msrt_list_insert[T](var list List[T], index Int, move value T) Void
+
+// Whether `index` can take an insert into a list of `length` elements; faults when not.
+extern fn msrt_list_insert_check(length, index Int) Void
+
+// Replaces the element at `index` of `list` with `value`, which `list` takes.
+export extern fn msrt_list_set[T](var list List[T], index Int, move value T) Void
+
+// Whether `index` is inside a list of `length` elements; faults when not.
+extern fn msrt_list_set_check(length, index Int) Void
+
+// Replaces the element at `index` of `list` with `value` and returns the old element.
+export extern fn msrt_list_replace[T](var list List[T], index Int, move value T) T
+
+// As `msrt_list_set_check`, for `replace`.
+extern fn msrt_list_replace_check(length, index Int) Void
+
+// Replaces `count` elements of `list` from `start` with those of `replacement`, which
+// the call consumes.
+export extern fn msrt_list_splice[T](
+	var list List[T],
+	start,
+	count Int,
+	move replacement List[T],
+) Void
+
+// Whether `count` elements fit in a list of `length` elements from `start`; faults when
+// not.
+extern fn msrt_list_splice_check(length, start, count Int) Void
+
+// Removes the element of `list` at `index` and returns it in a list of one, for the
+// caller to close.
+export extern fn msrt_list_remove_take[T](var list List[T], index Int) List[T]
+
 // Removes the element of `list` at `index`.
 export extern fn msrt_list_remove[T](var list List[T], index Int) Void
 
@@ -243,9 +239,6 @@ export extern fn msrt_list_truncate[T](var list List[T], length Int) Void
 
 // Removes the elements of `list` from `start` up to `end` and returns them.
 export extern fn msrt_list_drain[T](var list List[T], start, end Int) List[T]
-
-// Copies the elements from `start` up to `end` over `list` from `target` on.
-export extern fn msrt_list_copy_within[T](var list List[T], target, start, end Int) Void
 
 // Orders `list` stably by `compare`. The compiler passes the descriptor of `T` after
 // `list`, and the closure as a comparison callback with its environment.
@@ -696,9 +689,6 @@ extern fn msrt_string_index_of(hold a, v String) Int?
 // The byte offset of the last `v` in `a`, or none.
 extern fn msrt_string_last_index_of(hold a, v String) Int?
 
-// The byte offset of the first scalar of `s` that is in `set`, or none.
-extern fn msrt_string_index_any(hold s, set String) Int?
-
 // `value` as text in base `radix` (2 to 36), or null when `radix` is outside that range.
 extern fn msrt_int_to_string_radix(value, radix Int) String?
 
@@ -791,24 +781,3 @@ extern fn msrt_set_reserve[T Hashable](var set Set[T], extra Int) Void
 
 // Copies of the values in insertion order.
 extern fn msrt_set_values[T Hashable](hold set Set[T]) List[T]
-
-// The values of `set` and `other`, `set` first.
-extern fn msrt_set_union[T Hashable](hold set, other Set[T]) Set[T]
-
-// The values of `set` that `other` also holds.
-extern fn msrt_set_intersection[T Hashable](hold set, other Set[T]) Set[T]
-
-// The values of `set` that `other` lacks.
-extern fn msrt_set_difference[T Hashable](hold set, other Set[T]) Set[T]
-
-// The values held by exactly one of `set` and `other`.
-extern fn msrt_set_symmetric_difference[T Hashable](hold set, other Set[T]) Set[T]
-
-// Whether every value of `set` is in `other`.
-extern fn msrt_set_is_subset_of[T Hashable](hold set, other Set[T]) Bool
-
-// Whether every value of `other` is in `set`.
-extern fn msrt_set_is_superset_of[T Hashable](hold set, other Set[T]) Bool
-
-// Whether `set` and `other` share no value.
-extern fn msrt_set_is_disjoint_from[T Hashable](hold set, other Set[T]) Bool

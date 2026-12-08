@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 import (
 	Bytes from "@std/bytes.ms",
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",

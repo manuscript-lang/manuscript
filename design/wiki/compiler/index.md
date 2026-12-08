@@ -35,7 +35,7 @@ Checking, lowering, MIR, LLVM and Cranelift emission, build, and fault sites.
 - [A name bound from an `if` that picks between calls owns it](a-name-bound-from-an-if-that-picks-between-calls-owns-it.md): `fresh_value` must see through `match` and `if` arms, or `.get()` of the bound Result double frees.
 - [A new owner takes a move or a written clone, never a hidden copy](a-new-owner-takes-a-move-or-a-written-clone-never-a-hidden-copy.md): `MS_COPY_PROBE` and `make copy-check`.
 - [The callee owns what it is handed, and the ownership verifier runs in every build](callee-owns-and-the-ownership-verifier-runs-in-every-build.md)
-- [Small natives are tagged `ms-op` and lowered to MIR, not called](small-natives-are-tagged-ms-op-and-lowered-to-mir.md): inline `ms-op` natives vs runtime calls.
+- [Small natives are listed in `lower_intrinsics.c` and lowered to MIR, not called](small-natives-are-tagged-ms-op-and-lowered-to-mir.md): inline `native_ops` natives vs runtime calls.
 - [Native omissions are declared in the standard declaration](native-omissions-are-declared-in-the-standard-declaration.md): defaults live on `src/stdlib/*.ms` declarations.
 - [Omitted library entries must stay empty through module loading](omitted-library-entries-must-stay-empty-through-module-loadi.md): libraries omit entry points in `ms.toml`.
 - [Promises borrow their captures and never change them](promises-borrow-their-captures-and-never-change-them.md): local vs escaping `Promise` capture ownership.

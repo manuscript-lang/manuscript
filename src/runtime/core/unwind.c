@@ -1,94 +1,67 @@
-/* Shields, cancellation and guards of the running task. See unwind.h.
- *
- * Every function acts on the running task's MsUnwind, which lives in its record: switching tasks changes which
- * state these functions see, with nothing to save or restore.
- */
+/* Shields, cancellation and guards of the running task. See unwind.h. */
 #include "runtime/core/unwind.h"
 
 #include "runtime/core/scheduler.h"
 
-static MsUnwind *running(void) { return &ms_task_running()->unwind; }
+static inline MsUnwind *unwind_running(void) { return &ms_task_running()->unwind; }
 
-/* ---- cancellation and shields ---- */
-
-/* Raises the shield depth by one. Only the task's own thread writes the depth (other threads read it), so a load and a
- * store do; an atomic add is a locked instruction on x86, about 9 ns each on the 2026-11-23 benchmark machine. */
-static void shield_raise(MsUnwind *unwind) {
-  atomic_store_explicit(&unwind->hdr.shield, atomic_load_explicit(&unwind->hdr.shield, memory_order_relaxed) + 1,
-                        memory_order_relaxed);
-}
-
-/* Lowers the shield depth by one. The store that opens the shield is sequentially consistent, as is the read of
- * the stop request in unshielded_flag that follows it: a concurrent stop records its request and then reads the
- * depth, so either that read sees the open shield or this task sees the request, and a stop is never lost. One
- * store that is also the barrier is cheaper than a store and a fence. */
-static void shield_lower(MsUnwind *unwind) {
-  const uint32_t depth = atomic_load_explicit(&unwind->hdr.shield, memory_order_relaxed) - 1;
-  if (depth == 0) {
-    atomic_store(&unwind->hdr.shield, 0);
-  } else {
-    atomic_store_explicit(&unwind->hdr.shield, depth, memory_order_relaxed);
+static void unwind_refresh_flag(MsUnwind *u) {
+  uint8_t flag = 0;
+  if (atomic_load_explicit(&u->hdr.shield, memory_order_relaxed) == 0) {
+    const uint8_t stop = ms_sched_stop_request();
+    flag = stop > u->task_cancel ? stop : u->task_cancel;
   }
-}
-
-/* The cancel flag a task has when no shield holds it: the larger of a stop request and a cancel aimed at the
- * task. */
-static uint8_t unshielded_flag(const MsUnwind *unwind) {
-  const uint8_t stop = ms_sched_stop_request();
-  return stop > unwind->task_cancel ? stop : unwind->task_cancel;
-}
-
-static void refresh_flag(MsUnwind *unwind) {
-  const uint8_t flag =
-    atomic_load_explicit(&unwind->hdr.shield, memory_order_relaxed) == 0 ? unshielded_flag(unwind) : 0;
-  atomic_store_explicit(&unwind->hdr.cancel, flag, memory_order_relaxed);
+  atomic_store_explicit(&u->hdr.cancel, flag, memory_order_relaxed);
 }
 
 void ms_cancel_set_task(uint8_t value) {
-  MsUnwind *const unwind = running();
-  unwind->task_cancel = value;
-  refresh_flag(unwind);
+  MsUnwind *const u = unwind_running();
+  u->task_cancel = value;
+  unwind_refresh_flag(u);
 }
 
-uint8_t ms_cancel_flag(void) { return atomic_load_explicit(&running()->hdr.cancel, memory_order_relaxed); }
+uint8_t ms_cancel_flag(void) { return atomic_load_explicit(&unwind_running()->hdr.cancel, memory_order_relaxed); }
 
 void ms_shield_enter(void) {
-  MsUnwind *const unwind = running();
-  /* Inside a shield the closes run as on a normal exit: a delivered unwind is out of their sight until it ends. */
-  const bool outermost = atomic_load_explicit(&unwind->hdr.shield, memory_order_relaxed) == 0;
-  shield_raise(unwind);
-  if (outermost && ms_unwinding_take()) {
-    unwind->held_unwinding = true;
+  MsUnwind *const u = unwind_running();
+  const uint32_t d = atomic_load_explicit(&u->hdr.shield, memory_order_relaxed);
+  atomic_store_explicit(&u->hdr.shield, d + 1, memory_order_relaxed);
+  if (d == 0 && ms_unwinding_take()) {
+    u->held_unwinding = true;
   }
-  atomic_store_explicit(&unwind->hdr.cancel, 0, memory_order_relaxed);
+  atomic_store_explicit(&u->hdr.cancel, 0, memory_order_relaxed);
 }
 
 void ms_shield_exit(void) {
-  MsUnwind *const unwind = running();
-  if (atomic_load_explicit(&unwind->hdr.shield, memory_order_relaxed) > 0) {
-    shield_lower(unwind);
+  MsUnwind *const u = unwind_running();
+  const uint32_t d = atomic_load_explicit(&u->hdr.shield, memory_order_relaxed);
+  if (d > 0) {
+    if (d - 1 == 0) {
+      atomic_store(&u->hdr.shield, 0); /* seq_cst: matches stop handler ordering */
+    } else {
+      atomic_store_explicit(&u->hdr.shield, d - 1, memory_order_relaxed);
+    }
   }
-  refresh_flag(unwind);
-  if (unwind->held_unwinding && atomic_load_explicit(&unwind->hdr.shield, memory_order_relaxed) == 0) {
-    unwind->held_unwinding = false;
+  unwind_refresh_flag(u);
+  if (u->held_unwinding && atomic_load_explicit(&u->hdr.shield, memory_order_relaxed) == 0) {
+    u->held_unwinding = false;
     ms_cancel_deliver();
   }
 }
 
-bool ms_shielded(void) { return atomic_load_explicit(&running()->hdr.shield, memory_order_relaxed) > 0; }
+bool ms_shielded(void) { return atomic_load_explicit(&unwind_running()->hdr.shield, memory_order_relaxed) > 0; }
 
 void ms_cancel_deliver(void) {
-  MsUnwind *const unwind = running();
-  if (atomic_load_explicit(&unwind->hdr.shield, memory_order_relaxed) > 0) {
-    unwind->held_unwinding = true;
+  MsUnwind *const u = unwind_running();
+  if (atomic_load_explicit(&u->hdr.shield, memory_order_relaxed) > 0) {
+    u->held_unwinding = true;
     return;
   }
-  atomic_store_explicit(&unwind->hdr.unwinding, 1, memory_order_relaxed);
+  atomic_store_explicit(&u->hdr.unwinding, 1, memory_order_relaxed);
 }
 
-/* The flag is the task's own, set and cleared on its thread, so no exchange is needed. */
 MS_ALWAYS_INLINE bool ms_unwinding_take(void) {
-  MsTaskHdr *const hdr = &running()->hdr;
+  MsTaskHdr *const hdr = &unwind_running()->hdr;
   if (atomic_load_explicit(&hdr->unwinding, memory_order_relaxed) == 0) {
     return false;
   }
@@ -96,40 +69,32 @@ MS_ALWAYS_INLINE bool ms_unwinding_take(void) {
   return true;
 }
 
-bool ms_unwinding(void) { return atomic_load_explicit(&running()->hdr.unwinding, memory_order_relaxed) != 0; }
-
-/* ---- guards ---- */
-
-MS_ALWAYS_INLINE uint64_t ms_started_next(void) { return ++running()->started; }
-
-static void end_started(uint64_t mark) {
-  const MsSched *const sched = ms_sched();
-  if (sched->hooks.end_started != NULL) {
-    sched->hooks.end_started(mark);
-  }
-}
+bool ms_unwinding(void) { return atomic_load_explicit(&unwind_running()->hdr.unwinding, memory_order_relaxed) != 0; }
+MS_ALWAYS_INLINE uint64_t ms_started_next(void) { return ++unwind_running()->started; }
 
 MS_ALWAYS_INLINE MsGuardStatus ms_guard_call(void (*code)(void *), void *data, MsFaultText *message) {
-  MsUnwind *const unwind = running();
+  MsUnwind *const u = unwind_running();
   if (message != NULL) {
     *message = (MsFaultText){0};
   }
-  const uint64_t mark = unwind->started;
+  const uint64_t mark = u->started;
   code(data);
   if (!ms_unwinding_take()) {
     return MS_GUARD_OK;
   }
-  /* The frames above have taken their exits and returned: what is left running was started by none of them. */
-  unwind->held_unwinding = false;
-  end_started(mark);
-  if (unwind->pending.detail == NULL) {
+  u->held_unwinding = false;
+  const MsSched *const sched = ms_sched();
+  if (sched->hooks.end_started != NULL) {
+    sched->hooks.end_started(mark);
+  }
+  if (u->pending.detail == NULL) {
     return MS_GUARD_CANCELLED;
   }
   if (message != NULL) {
-    *message = unwind->pending;
+    *message = u->pending;
   } else {
-    ms_fault_text_release(&unwind->pending);
+    ms_fault_text_release(&u->pending);
   }
-  unwind->pending = (MsFaultText){0};
+  u->pending = (MsFaultText){0};
   return MS_GUARD_FAULT;
 }

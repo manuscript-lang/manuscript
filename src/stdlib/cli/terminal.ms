@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 /*
 Terminal detection, size, and raw input with cursor and screen control, on Linux, macOS and Windows.
 

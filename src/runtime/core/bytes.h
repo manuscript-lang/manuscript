@@ -6,11 +6,6 @@
 #include "base/bytes.h"
 #include "base/string.h"
 
-/* ms-repr: Bytes bytes_buffer */
-/* ms-repr: BytesBuilder bytes_buffer */
-/* ms-op: msrt_bytes_length list_len */
-/* ms-op: msrt_bytes_is_empty list_is_empty */
-/* ms-op: msrt_bytesbuilder_length list_len */
 
 const uint8_t *msrt_bytes_data(const MsList *b);
 int64_t msrt_bytes_find(const MsList *b, const MsList *v);
@@ -29,7 +24,6 @@ uint8_t msrt_bytes_read_word(const MsList *b, int64_t at, int64_t width, uint8_t
 uint8_t msrt_bytes_decode_utf8(const MsList *b, MsString *out);
 uint8_t msrt_bytes_decode_utf8_take(MsList *b, MsString *out);
 uint8_t msrt_bytesbuilder_drain_string(MsList *b, MsString *out);
-uint8_t msrt_bytes_decode_utf8_range(const MsList *b, int64_t start, int64_t end, MsString *out);
 void msrt_bytesbuilder_build(MsList *b, MsList *out);
 void msrt_bytesbuilder_drain(MsList *b, MsList *out);
 void msrt_bytesbuilder_clear(MsList *b);

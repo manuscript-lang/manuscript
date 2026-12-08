@@ -4,15 +4,6 @@
 
 #include "base/string.h"
 
-/* ms-op: msrt_float_from_bits bits_float */
-/* ms-op: msrt_float_to_bits float_bits */
-/* ms-op: msrt_float32_from_bits float32_bits_float */
-/* ms-op: msrt_float32_to_bits float32_bits */
-/* ms-op: msrt_float_truncate_to_int ftruncate_int */
-/* ms-op: msstd_math_ceil fceil */
-/* ms-op: msstd_math_floor ffloor */
-/* ms-op: msstd_math_sqrt fsqrt */
-/* ms-op: msstd_math_truncate ftrunc */
 uint8_t msrt_float_to_float32(double v, float *out);
 void msrt_float_to_precision(double v, int64_t digits, MsString *out);
 void msrt_float_to_exponential(double v, int64_t digits, MsString *out);

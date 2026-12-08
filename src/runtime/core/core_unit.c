@@ -6,7 +6,7 @@
 #include "runtime/core/frames.h"
 #include "runtime/core/isolate.h"
 #include "runtime/core/queue.h"
-#include "runtime/core/record.h"
+#include "runtime/core/fault.h"
 #include "runtime/core/release.h"
 #include "runtime/core/timers.h"
 #include "runtime/sys/sys.h"
