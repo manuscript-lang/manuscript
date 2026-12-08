@@ -291,6 +291,16 @@ static bool function_params_open(Body *body, const Target *target, MsTy param, c
   return false;
 }
 
+/* Whether the call is `xs[i] = value` on a list, Bytes or CMemory: its first argument is a subscript position. */
+static bool subscript_store(const Body *body, const MsExpr *call, const Target *target) {
+  const MsExpr *callee = call->u.call.callee;
+  if (callee->kind != MS_E_MEMBER || target->receiver == NULL ||
+      !ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), MS_INDEX_SET)) {
+    return false;
+  }
+  return !ms_ty_is(&body->program->types, ms_facts_type(body->facts, target->receiver->id), MS_BUILTIN_Map);
+}
+
 /* A number literal (`0`, `-1`, `2.5`). */
 static bool is_number_literal(const MsExpr *expr) {
   if (expr->kind == MS_E_UNARY && expr->op == MS_U_NEG) {
@@ -387,7 +397,10 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
     const bool c_call_before = body->c_call_arg;
     body->c_call_arg = body_is_c_call(body, target->ref, target->c_fn);
     body->c_ptr_arg = body_c_ptr_arg_root(body, target->ref, arg->value, target->c_fn);
-    arg_tys[index] = open || by_hint ? body_expr(body, arg->value, literal || bare ? MS_TY_NONE : wanted)
+    const bool position = !open && !by_hint && written == 0 && subscript_store(body, call, target) &&
+                          ms_ty_is(types, wanted, MS_BUILTIN_Int);
+    arg_tys[index] = position ? body_subscript(body, arg->value)
+                     : open || by_hint ? body_expr(body, arg->value, literal || bare ? MS_TY_NONE : wanted)
                          : body_expect(body, arg->value, wanted, ms_strbuild_span(&context));
     body->c_ptr_arg = c_ptr_before;
     body->c_call_arg = c_call_before;

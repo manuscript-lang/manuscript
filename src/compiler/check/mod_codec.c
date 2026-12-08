@@ -489,7 +489,7 @@ static void c_conv(Codec *c, MsConversion *cv, uint32_t node_count, uint32_t *pr
   c_ty_ref(c, &cv->from);
   c_ty_ref(c, &cv->to);
   if (!c->enc) {
-    if (!c->in.ok || cv->node >= node_count || (has_prev && cv->node < *prev_node) || ckind > MS_CONV_NARROW) {
+    if (!c->in.ok || cv->node >= node_count || (has_prev && cv->node < *prev_node) || ckind > MS_CONV_UINT_INDEX) {
       c->in.ok = false; return;
     }
     *prev_node = cv->node;

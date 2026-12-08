@@ -268,6 +268,7 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected);
 MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected);
 /* A constant index outside a list literal always faults. */
 void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *list, const MsExpr *index);
+MsTy body_subscript(Body *body, const MsExpr *index);
 
 /* bodies.c: the type of a module constant, computed once. */
 MsTy body_constant_type(const Body *body, const MsSymbol *symbol);

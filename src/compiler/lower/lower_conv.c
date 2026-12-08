@@ -350,6 +350,9 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
     }
     return mir_b_opt_view(&fn->b, value, to);
   }
+  if (conversion->kind == MS_CONV_UINT_INDEX) {
+    return mir_b_emit1(&fn->b, MOP_Conv, value, mir_imm_none(), MIR_INT);
+  }
   if (conversion->kind == MS_CONV_NARROW) {
     /* A nullable local read where `v != null` holds: the payload of the same value, a view while the binding keeps it. */
     const MirTy payload = fn_type(fn, conversion->to);

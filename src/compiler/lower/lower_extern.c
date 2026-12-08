@@ -671,7 +671,7 @@ static MirRole string_role(MsSpan name) {
   static const struct {
     const char *name;
     MirRole role;
-  } table[] = {{"msrt_bytes_append", MR_BYTES_APPEND},
+  } table[] = {{"msrt_bytesbuilder_append", MR_BYTES_APPEND},
                {"msrt_bytes_concat", MR_BYTES_CONCAT},
                {"msrt_list_sorted", MR_LIST_SORTED},
                {"msrt_list_sort_in_place", MR_LIST_SORT_IN_PLACE},
