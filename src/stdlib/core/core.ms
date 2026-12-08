@@ -185,6 +185,22 @@ extern fn msrt_native_failed(status UInt8) Void
 // The compiler passes the descriptor of `T` after `list`, and `probe` by address.
 export extern fn msrt_list_contains[T](hold list List[T], probe T) Bool
 
+// The first `count` elements of `list` as a copy. The compiler passes the descriptor of
+// `T` after `list`; a result that is not a scalar is written through a trailing out
+// pointer.
+export extern fn msrt_list_take[T](hold list List[T], count Int) List[T]
+
+// Consecutive copies of `size` elements of `list`, the last possibly shorter; empty for
+// a `size` of zero or less.
+export extern fn msrt_list_chunks[T](hold list List[T], size Int) List[List[T]]
+
+// Every run of `size` consecutive elements of `list` as an overlapping copy; empty when
+// `list` is shorter.
+export extern fn msrt_list_windows[T](hold list List[T], size Int) List[List[T]]
+
+// `list` followed by `other`, as a copy.
+export extern fn msrt_list_concat[T](hold list, other List[T]) List[T]
+
 /*
 Writes `value` as text, followed by `end` (a newline unless given), to standard output. `print(chunk, end: "")` streams text without a newline.
 A type that declares its own `to_string()` prints that text, also when nested in a list or map; other records print structurally.

@@ -22,13 +22,9 @@ void msrt_list_drop(MsList *v, const MsTypeDesc *d);
 void msrt_list_copy(const MsList *v, const MsTypeDesc *d, MsList *out);
 /* `List.chunks(size)`: consecutive copies of `size` elements, the last possibly shorter; empty for a `size` of
  * zero or less. `out` is a list of lists. */
-/* ms-sig: msrt_list_chunks(v: *const VecVal, d: ElemDesc, size: i64, out: *mut VecVal)
- * */
 void msrt_list_chunks(const MsList *v, const MsTypeDesc *d, int64_t size, MsList *out);
 /* `List.windows(size)`: every run of `size` consecutive elements as an overlapping copy; empty when the list is
  * shorter than `size` or `size` is zero or less. */
-/* ms-sig: msrt_list_windows(v: *const VecVal, d: ElemDesc, size: i64, out: *mut VecVal)
- * */
 void msrt_list_windows(const MsList *v, const MsTypeDesc *d, int64_t size, MsList *out);
 /* ms-sig: msrt_list_shadow(v: *const VecVal, d: ElemDesc, out: *mut VecVal) @end */
 void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out);
@@ -117,15 +113,11 @@ uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int
  * ErrSlot) -> u8 @borrows @end */
 uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
                              MsString *err);
-/* ms-sig: msrt_list_take(v: *const VecVal, d: ElemDesc, count: i64, out: *mut VecVal)
- * */
 void msrt_list_take(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
 /* ms-sig: msrt_list_drop_n(v: *const VecVal, d: ElemDesc, count: i64, out: *mut VecVal)
  * @method=List.drop */
 void msrt_list_drop_n(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);
-/* ms-sig: msrt_list_concat(a: *const VecVal, b: *const VecVal, d: ElemDesc, out: *mut VecVal)
- * */
-void msrt_list_concat(const MsList *a, const MsList *b, const MsTypeDesc *d, MsList *out);
+void msrt_list_concat(const MsList *a, const MsTypeDesc *d, const MsList *b, MsList *out);
 /* ms-sig: msrt_list_repeat(v: *const VecVal, d: ElemDesc, count: i64, out: *mut VecVal)
  * @method=List.repeated */
 void msrt_list_repeat(const MsList *v, const MsTypeDesc *d, int64_t count, MsList *out);

@@ -89,7 +89,7 @@ static size_t concat_capacity(size_t a_len, size_t b_len, size_t total) {
   return doubled > total ? doubled : total;
 }
 
-void msrt_list_concat(const MsList *a, const MsList *b, const MsTypeDesc *d, MsList *out) {
+void msrt_list_concat(const MsList *a, const MsTypeDesc *d, const MsList *b, MsList *out) {
   size_t total = 0;
   if (!msrt_list_checked_add(a->len, b->len, &total)) {
     *out = empty_list;
