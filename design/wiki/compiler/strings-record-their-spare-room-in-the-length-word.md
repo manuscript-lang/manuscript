@@ -10,7 +10,7 @@ Verified (2026-11-16, `design/proposals/string-spare-room.md`): an owned string 
 
 ## The inline append (stage two)
 
-`src/compiler/opt/opt_appendfast.c` rewrites each `string_append` into a call of one generated `inline(always)` function, then the inliner runs again. The fast path needs an owned receiver with recorded room, a piece of 1 to 16 bytes that is inline or flat and not inside the receiver's text, and an ASCII flag that stays true; it writes the bytes with the new `ptr.storeu` op (overlapping 8, 4 or 1 byte stores), the NUL and the length word. Anything else calls `msrt_string_append`. `s += "ab"` 200k times: 32.0M to 5.0M instructions (C 2.4M).
+`opt_appendfast` (`src/compiler/opt/opt_strfuse.c`) rewrites each `string_append` into a call of one generated `inline(always)` function, then the inliner runs again. The fast path needs an owned receiver with recorded room, a piece of 1 to 16 bytes that is inline or flat and not inside the receiver's text, and an ASCII flag that stays true; it writes the bytes with the new `ptr.storeu` op (overlapping 8, 4 or 1 byte stores), the NUL and the length word. Anything else calls `msrt_string_append`. `s += "ab"` 200k times: 32.0M to 5.0M instructions (C 2.4M).
 
 - A literal must carry the ASCII flag or a flagged receiver always takes the slow path (the first version measured no gain because `"ab"` was unflagged). Both backends now flag ASCII literals; `str.ascii_len` of a long literal answers its length.
 - Keep the reads of the two strings' address words as `int` for the overlap compare and as `ptr` for the copy: comparing a `ptr` with an `int` panics the LLVM builder.

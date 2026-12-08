@@ -194,6 +194,19 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
 bool opt_inline_ifaces(MirModule *m);
 bool opt_inline_specialize_iface_args(MirModule *m);
 
+typedef struct IcKnown {
+  uint32_t n;
+  uint32_t *code;
+  const MirValue **caps;
+  uint32_t *ncaps;
+  uint32_t count;
+} IcKnown;
+
+bool ic_known_has(const IcKnown *k, MirValue v);
+IcKnown ic_known_aliased(MsArena *arena, const MirModule *m, const MirFunc *f);
+bool ic_delete_unused(MirModule *m, uint32_t fi);
+bool ic_closure_usable(const MirFunc *f);
+
 /* ---- fast-path builder helpers ---- */
 
 enum {
