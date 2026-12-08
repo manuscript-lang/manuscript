@@ -12,6 +12,10 @@ void msrt_panic(const MsString *message) {
   ms_fault_post(MS_FAULT_KIND_FAULT, ms_string_span(message)); /* returns: the caller leaves by its exit */
 }
 
+void msrt_post_fault(int64_t kind, const MsString *message) {
+  ms_fault_post((MsFaultKind)kind, ms_string_span(message));
+}
+
 void msrt_post_int_overflow(void) {
   ms_fault_post_text(MS_FAULT_KIND_OVERFLOW,
                      "Int overflow; the result does not fit in signed 64 bits, so bound the operands or use BigInt");

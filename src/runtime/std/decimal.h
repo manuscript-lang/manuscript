@@ -1,4 +1,4 @@
-/* runtime/std/decimal.h: Decimal (inline24) compiler/shape ABI and OpenSSL split/pack helpers. */
+/* runtime/std/decimal.h: Decimal (inline24) representation, parser, conversions, and BigInt split/pack. */
 #ifndef MS_RUNTIME_STD_DECIMAL_H
 #define MS_RUNTIME_STD_DECIMAL_H
 
@@ -14,17 +14,10 @@ typedef struct MsDecimal {
 } MsDecimal;
 /* ms-repr: Decimal inline24 */
 
-void msstd_decimal_add(const MsDecimal *a, const MsDecimal *b, MsDecimal *out);
-void msstd_decimal_subtract(const MsDecimal *a, const MsDecimal *b, MsDecimal *out);
-void msstd_decimal_multiply(const MsDecimal *a, const MsDecimal *b, MsDecimal *out);
-void msstd_decimal_divide(const MsDecimal *a, const MsDecimal *b, MsDecimal *out);
 void msstd_decimal_negate(const MsDecimal *a, MsDecimal *out);
-int64_t msstd_decimal_compare(const MsDecimal *a, const MsDecimal *b);
 uint8_t msstd_decimal_parse(const MsString *text, MsDecimal *out);
 void msstd_decimal_from_int(int64_t n, MsDecimal *out);
 void msstd_decimal_from_uint(int64_t n, MsDecimal *out);
-double msstd_decimal_to_float(const MsDecimal *a);
-void msstd_decimal_to_string(const MsDecimal *a, MsString *out);
 MsBigCell *msstd_decimal_split(const MsDecimal *d, int64_t *exp_out);
 uint8_t msstd_decimal_from_big(const MsBigCell *coeff, int64_t exp, MsDecimal *out);
 

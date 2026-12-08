@@ -1,5 +1,6 @@
 import (
 	Bytes from "@std/bytes.ms",
+	BigInt, big_int_of_int from "@std/math/math.ms",
 	DirectoryEntry, FileEvent, FileInfo, FileKind, RawWatcher from "@std/os/fs.ms",
 	normalize from "@std/os/path.ms",
 	Duration, Timestamp from "@std/time.ms",
@@ -34,9 +35,6 @@ import (
 	overflow_fs,
 	valid_fs_bytes,
 	wrap_fs_error from "@std/internal/fs_tree.ms",
-	msstd_bigint_from_int,
-	msstd_bigint_from_seconds_nanos,
-	msstd_bigint_from_u64 from "@std/internal/math.ms",
 	path_host_windows from "@std/internal/path_host.ms",
 )
 
@@ -46,6 +44,20 @@ WATCH_MAX_EVENTS := 1048576
 
 // NOTE: Keep this module free of `// ms: effect` annotations so
 // `TemporaryDirectory.close()` preserves its caller's `std.fs.write` effect.
+
+fn bigint_from_u64(value Int) BigInt {
+	if value >= 0 { return big_int_of_int(value) }
+	return big_int_of_int(value >>> 1) * big_int_of_int(2) + big_int_of_int(value & 1)
+}
+
+fn bigint_from_seconds_nanos(seconds, nanoseconds Int) BigInt {
+	if seconds == 0 { return big_int_of_int(nanoseconds) }
+
+	scaled := big_int_of_int(seconds) * big_int_of_int(1000000000)
+	if nanoseconds == 0 { return scaled }
+
+	return scaled + big_int_of_int(nanoseconds)
+}
 
 export fn fs_open_mode_code(flags String) Int {
 	if flags == "r" { return 0 }
@@ -101,29 +113,26 @@ export fn fs_build_file_info(name String, raw NativeStat) FileInfo {
 		Timestamp(0, 0)
 	}
 	exact := {
-		"size": msstd_bigint_from_int(raw.size),
-		"mode": msstd_bigint_from_int(raw.mode),
-		"device": msstd_bigint_from_u64(raw.device),
-		"inode": msstd_bigint_from_u64(raw.inode),
-		"links": msstd_bigint_from_u64(raw.links),
-		"uid": msstd_bigint_from_u64(raw.uid),
-		"gid": msstd_bigint_from_u64(raw.gid),
-		"block_size": msstd_bigint_from_int(raw.block_size),
-		"blocks": msstd_bigint_from_int(raw.blocks),
-		"rdev": msstd_bigint_from_u64(raw.rdev),
-		"accessed_ns": msstd_bigint_from_seconds_nanos(
+		"size": big_int_of_int(raw.size),
+		"mode": big_int_of_int(raw.mode),
+		"device": bigint_from_u64(raw.device),
+		"inode": bigint_from_u64(raw.inode),
+		"links": bigint_from_u64(raw.links),
+		"uid": bigint_from_u64(raw.uid),
+		"gid": bigint_from_u64(raw.gid),
+		"block_size": big_int_of_int(raw.block_size),
+		"blocks": big_int_of_int(raw.blocks),
+		"rdev": bigint_from_u64(raw.rdev),
+		"accessed_ns": bigint_from_seconds_nanos(
 			accessed.seconds,
 			accessed.nanos,
 		),
-		"modified_ns": msstd_bigint_from_seconds_nanos(
+		"modified_ns": bigint_from_seconds_nanos(
 			modified.seconds,
 			modified.nanos,
 		),
-		"changed_ns": msstd_bigint_from_seconds_nanos(
-			changed.seconds,
-			changed.nanos,
-		),
-		"created_ns": msstd_bigint_from_seconds_nanos(
+		"changed_ns": bigint_from_seconds_nanos(changed.seconds, changed.nanos),
+		"created_ns": bigint_from_seconds_nanos(
 			created_ts.seconds,
 			created_ts.nanos,
 		)

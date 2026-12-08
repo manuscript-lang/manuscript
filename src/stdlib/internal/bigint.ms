@@ -2,22 +2,63 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	bytes_ptr, list_ptr from "@std/c.ms",
+	CInt, CSize, ConstPtr, Ptr, bytes_ptr, list_ptr from "@std/c.ms",
 	panic from "@std/core.ms",
 	BigInt from "@std/math/math.ms",
 
 	ldexp, log2 from "@std/internal/libm.ms",
 	msrt_bigint_to_string,
-	msstd_big_abs,
-	msstd_big_bits,
-	msstd_big_from_le,
-	msstd_big_is_pow2,
-	msstd_big_lshift,
-	msstd_big_rshift_mag,
-	msstd_big_sign,
-	msstd_big_to_le,
-	msstd_bigint_from_int from "@std/internal/math.ms",
+	msrt_post_fault,
+	msstd_big_bn,
+	msstd_big_wrap,
+	msstd_bn_ctx,
+	msstd_bn_is_no_inverse,
+	msstd_bn_must from "@std/internal/math.ms",
 )
+
+extern fn BN_new() Ptr[Void]?
+
+extern fn BN_free(a Ptr[Void]?) Void
+
+extern fn BN_dup(a ConstPtr[Void]?) Ptr[Void]?
+
+extern fn BN_add(r Ptr[Void], a, b ConstPtr[Void]) CInt
+
+extern fn BN_sub(r Ptr[Void], a, b ConstPtr[Void]) CInt
+
+extern fn BN_mul(r Ptr[Void], a, b ConstPtr[Void], ctx Ptr[Void]) CInt
+
+extern fn BN_div(dv, rem Ptr[Void]?, m, d ConstPtr[Void], ctx Ptr[Void]) CInt
+
+extern fn BN_nnmod(r Ptr[Void], m, d ConstPtr[Void], ctx Ptr[Void]) CInt
+
+extern fn BN_cmp(a, b ConstPtr[Void]) CInt
+
+extern fn BN_mod_exp(r Ptr[Void], a, p, m ConstPtr[Void], ctx Ptr[Void]) CInt
+
+extern fn BN_mod_inverse(ret Ptr[Void]?, a, n ConstPtr[Void], ctx Ptr[Void]) Ptr[Void]?
+
+extern fn BN_lshift(r Ptr[Void], a ConstPtr[Void], n CInt) CInt
+
+extern fn BN_rshift(r Ptr[Void], a ConstPtr[Void], n CInt) CInt
+
+extern fn BN_set_negative(b Ptr[Void], n CInt) Void
+
+extern fn BN_is_negative(b ConstPtr[Void]) CInt
+
+extern fn BN_is_zero(a ConstPtr[Void]) CInt
+
+extern fn BN_is_one(a ConstPtr[Void]) CInt
+
+extern fn BN_num_bits(a ConstPtr[Void]) CInt
+
+extern fn BN_clear_bit(a Ptr[Void], n CInt) CInt
+
+extern fn BN_lebin2bn(s ConstPtr[UInt8], len CInt, ret Ptr[Void]?) Ptr[Void]?
+
+extern fn BN_bn2lebinpad(a ConstPtr[Void], to Ptr[UInt8], tolen CInt) CInt
+
+extern fn memset(dst Ptr[UInt8], c CInt, n CSize) Ptr[UInt8]?
 
 MAX_BITS := 16777216
 I64_MAX := 9223372036854775807
@@ -33,6 +74,312 @@ fn eoverflow[T]() T! {
 
 fn ebadmsg[T]() T! {
 	return error(Error("invalid data", kind: "EBADMSG"))
+}
+
+fn bn_ok(ok Bool) Void {
+	c0 CInt := 0
+	c1 CInt := 1
+	msstd_bn_must(if ok { c1 } else { c0 })
+}
+
+fn bn_new() Ptr[Void] {
+	p := BN_new()
+	if p != null { return p }
+
+	msstd_bn_must(0)
+	panic("bignum: out of memory")
+}
+
+fn bn_dup_ptr(p ConstPtr[Void]) Ptr[Void] {
+	r := BN_dup(p)
+	if r != null { return r }
+
+	msstd_bn_must(0)
+	panic("bignum: out of memory")
+}
+
+fn bn_dup_val(hold a BigInt) Ptr[Void] {
+	p := msstd_big_bn(a)
+	if p != null { return bn_dup_ptr(p) }
+
+	return bn_new()
+}
+
+fn big_clone(a BigInt) BigInt {
+	p := msstd_big_bn(a)
+	if p == null { return msstd_big_wrap(null) }
+
+	return msstd_big_wrap(bn_dup_ptr(p))
+}
+
+fn msstd_big_sign(hold a BigInt) Int {
+	p := msstd_big_bn(a)
+	if p == null { return 0 }
+
+	return if BN_is_negative(p).to_int() != 0 { -1 } else { 1 }
+}
+
+fn msstd_big_bits(hold a BigInt) Int {
+	p := msstd_big_bn(a)
+	if p != null { return BN_num_bits(p).to_int() }
+
+	return 0
+}
+
+fn msstd_big_abs(a BigInt) BigInt {
+	p := msstd_big_bn(a)
+	if p != null and BN_is_negative(p).to_int() != 0 { return msstd_bigint_negate(a) }
+
+	return big_clone(a)
+}
+
+fn msstd_big_is_pow2(hold a BigInt) UInt8 {
+	p := msstd_big_bn(a)
+	if p == null { return 0 }
+
+	b := BN_num_bits(p).to_int()
+	if b < 2 { return 0 }
+
+	t := bn_dup_ptr(p)
+	msstd_bn_must(BN_clear_bit(t, (b - 1).to_int32() or 0))
+
+	yes := BN_is_zero(t.as_const()).to_int() != 0
+	BN_free(t)
+	return if yes { 1 } else { 0 }
+}
+
+fn msstd_big_lshift(a BigInt, count Int) BigInt {
+	p := msstd_big_bn(a)
+	if p == null { return msstd_big_wrap(null) }
+
+	r := bn_new()
+	msstd_bn_must(BN_lshift(r, p, count.to_int32() or 0))
+	return msstd_big_wrap(r)
+}
+
+fn msstd_big_rshift_mag(a BigInt, count Int) BigInt {
+	p := msstd_big_bn(a)
+	if p == null or count >= BN_num_bits(p).to_int() { return msstd_big_wrap(null) }
+
+	r := bn_new()
+	msstd_bn_must(BN_rshift(r, p, count.to_int32() or 0))
+	BN_set_negative(r, 0)
+	return msstd_big_wrap(r)
+}
+
+fn msstd_big_to_le(hold a BigInt, var dst List[UInt8], len Int) Int {
+	if len <= 0 { return 0 }
+
+	p := msstd_big_bn(a)
+
+	if p != null {
+		res := BN_bn2lebinpad(p, list_ptr(dst), len.to_int32() or 0).to_int()
+		bn_ok(res >= 0)
+		return (BN_num_bits(p).to_int() + 7) / 8
+	}
+
+	w0 UInt64 := 0
+	void memset(list_ptr(dst), 0, len.to_uint64() or w0)
+	return 0
+}
+
+fn msstd_big_from_le(neg UInt8, src Bytes, len Int) BigInt {
+	if len <= 0 { return msstd_big_wrap(null) }
+
+	bn := BN_lebin2bn(bytes_ptr(src), len.to_int32() or 0, null)
+	bn_ok(bn != null)
+	if bn == null { return msstd_big_wrap(null) }
+
+	if BN_is_zero(bn.as_const()).to_int() != 0 {
+		BN_free(bn)
+		return msstd_big_wrap(null)
+	}
+
+	if neg != 0 { BN_set_negative(bn, 1) }
+	return msstd_big_wrap(bn)
+}
+
+export fn msstd_bigint_from_int(value Int) BigInt {
+	if value == 0 { return msstd_big_wrap(null) }
+
+	w0 UInt64 := 0
+	w1 UInt64 := 1
+	mag := if value < 0 {
+		((-(value + 1)).to_uint64() or w0) + w1
+	} else {
+		value.to_uint64() or w0
+	}
+	var bb = BytesBuilder()
+	bb.append_uint64_le(mag)
+
+	raw := bb.build()
+	return msstd_big_from_le(if value < 0 { 1 } else { 0 }, raw, 8)
+}
+
+export fn msstd_bigint_add(a, b BigInt) BigInt {
+	ca := msstd_big_bn(a)
+	if ca == null { return big_clone(b) }
+
+	cb := msstd_big_bn(b)
+	if cb == null { return big_clone(a) }
+
+	r := bn_new()
+	msstd_bn_must(BN_add(r, ca, cb))
+	return msstd_big_wrap(r)
+}
+
+export fn msstd_bigint_subtract(a, b BigInt) BigInt {
+	cb := msstd_big_bn(b)
+	if cb == null { return big_clone(a) }
+
+	ca := msstd_big_bn(a)
+	if ca == null { return msstd_bigint_negate(b) }
+
+	r := bn_new()
+	msstd_bn_must(BN_sub(r, ca, cb))
+	return msstd_big_wrap(r)
+}
+
+export fn msstd_bigint_multiply(a, b BigInt) BigInt {
+	ca := msstd_big_bn(a)
+	if ca == null { return msstd_big_wrap(null) }
+
+	cb := msstd_big_bn(b)
+	if cb == null { return msstd_big_wrap(null) }
+
+	r := bn_new()
+	msstd_bn_must(BN_mul(r, ca, cb, msstd_bn_ctx()))
+	return msstd_big_wrap(r)
+}
+
+export fn msstd_bigint_quotient(a, b BigInt) BigInt {
+	cb := msstd_big_bn(b)
+
+	if cb == null {
+		msrt_post_fault(4, "BigInt./: division by zero; right must be nonzero, found 0")
+		return msstd_big_wrap(null)
+	}
+
+	ca := msstd_big_bn(a)
+	if ca == null { return msstd_big_wrap(null) }
+
+	q := bn_new()
+	msstd_bn_must(BN_div(q, null, ca, cb, msstd_bn_ctx()))
+	return msstd_big_wrap(q)
+}
+
+export fn msstd_bigint_modulo(a, b BigInt) BigInt {
+	cb := msstd_big_bn(b)
+
+	if cb == null {
+		msrt_post_fault(4, "BigInt.%: division by zero; right must be nonzero, found 0")
+		return msstd_big_wrap(null)
+	}
+
+	ca := msstd_big_bn(a)
+	if ca == null { return msstd_big_wrap(null) }
+
+	rem := bn_new()
+	msstd_bn_must(BN_div(null, rem, ca, cb, msstd_bn_ctx()))
+	return msstd_big_wrap(rem)
+}
+
+export fn msstd_bigint_compare(hold a, b BigInt) Int {
+	ca := msstd_big_bn(a)
+	cb := msstd_big_bn(b)
+
+	if ca == null {
+		if cb == null { return 0 }
+		return if BN_is_negative(cb).to_int() != 0 { 1 } else { -1 }
+	}
+
+	if cb == null { return if BN_is_negative(ca).to_int() != 0 { -1 } else { 1 } }
+
+	return BN_cmp(ca, cb).to_int()
+}
+
+export fn msstd_bigint_negate(a BigInt) BigInt {
+	ca := msstd_big_bn(a)
+	if ca == null { return msstd_big_wrap(null) }
+
+	r := bn_dup_ptr(ca)
+	BN_set_negative(r, if BN_is_negative(ca).to_int() != 0 { 0 } else { 1 })
+	return msstd_big_wrap(r)
+}
+
+export fn msstd_bigint_gcd(a, b BigInt) BigInt {
+	if msstd_big_bn(a) == null and msstd_big_bn(b) == null {
+		return msstd_big_wrap(null)
+	}
+
+	ctx := msstd_bn_ctx()
+	var l = bn_dup_val(a)
+	var s = bn_dup_val(b)
+	var r = bn_new()
+	BN_set_negative(l, 0)
+	BN_set_negative(s, 0)
+
+	while BN_is_zero(s.as_const()).to_int() == 0 {
+		msstd_bn_must(BN_div(null, r, l.as_const(), s.as_const(), ctx))
+
+		tmp := l
+		l = s
+		s = r
+		r = tmp
+	}
+
+	BN_free(s)
+	BN_free(r)
+	return msstd_big_wrap(l)
+}
+
+export fn msstd_bigint_pow_mod(a, exp, mod BigInt) BigInt! {
+	ce := msstd_big_bn(exp)
+	if ce != null and BN_is_negative(ce).to_int() != 0 { return einval() }
+
+	cm := msstd_big_bn(mod)
+	if cm == null or BN_is_negative(cm).to_int() != 0 { return einval() }
+
+	ctx := msstd_bn_ctx()
+	base := bn_new()
+	res := bn_new()
+	av := bn_dup_val(a)
+	ev := bn_dup_val(exp)
+	bn_ok(
+		BN_nnmod(base, av.as_const(), cm, ctx).to_int() != 0 and BN_mod_exp(
+			res,
+			base.as_const(),
+			ev.as_const(),
+			cm,
+			ctx,
+		).to_int() != 0
+	)
+	BN_free(av)
+	BN_free(ev)
+	BN_free(base)
+	return ok(msstd_big_wrap(res))
+}
+
+export fn msstd_bigint_inverse_mod(a, mod BigInt) BigInt? {
+	cm := msstd_big_bn(mod)
+	if cm == null or BN_is_negative(cm).to_int() != 0 { return null }
+	if BN_is_one(cm).to_int() != 0 { return msstd_big_wrap(null) }
+
+	ctx := msstd_bn_ctx()
+	base := bn_new()
+	av := bn_dup_val(a)
+	msstd_bn_must(BN_nnmod(base, av.as_const(), cm, ctx))
+	BN_free(av)
+
+	res := BN_mod_inverse(null, base.as_const(), cm, ctx)
+	BN_free(base)
+
+	if res == null {
+		void msstd_bn_is_no_inverse()
+		return null
+	}
+
+	return msstd_big_wrap(res)
 }
 
 export fn msstd_bigint_sign(hold a BigInt) Int {
@@ -103,7 +450,7 @@ export fn msstd_bigint_to_int(hold a BigInt) Int? {
 
 	zero UInt8 := 0
 	var buf = [zero].repeated(8)
-	void msstd_big_to_le(a, list_ptr(buf), 8)
+	void msstd_big_to_le(a, buf, 8)
 
 	mag := u64_word_from_le(buf, 8)
 	w1 UInt64 := 1
@@ -130,7 +477,7 @@ export fn msstd_bigint_to_float(hold a BigInt) Float {
 
 	if bits <= 64 {
 		var buf = [zero].repeated(8)
-		void msstd_big_to_le(a, list_ptr(buf), 8)
+		void msstd_big_to_le(a, buf, 8)
 
 		mag := u64_word_from_le(buf, 8).to_float()
 		return if s < 0 { -mag } else { mag }
@@ -139,12 +486,12 @@ export fn msstd_bigint_to_float(hold a BigInt) Float {
 	shift := bits - 64
 	top := msstd_big_rshift_mag(a, shift)
 	var tbuf = [zero].repeated(8)
-	void msstd_big_to_le(top, list_ptr(tbuf), 8)
+	void msstd_big_to_le(top, tbuf, 8)
 
 	var word = u64_word_from_le(tbuf, 8)
 	nbytes := (bits + 7) / 8
 	var raw = [zero].repeated(nbytes)
-	void msstd_big_to_le(a, list_ptr(raw), nbytes)
+	void msstd_big_to_le(a, raw, nbytes)
 
 	full := shift / 8
 	var sticky = false
@@ -178,7 +525,7 @@ fn exceeds_log2_limit(hold a BigInt, bits, exponent Int) Bool {
 	top := msstd_big_rshift_mag(a, shift)
 	zero UInt8 := 0
 	var buf = [zero].repeated(8)
-	void msstd_big_to_le(top, list_ptr(buf), 8)
+	void msstd_big_to_le(top, buf, 8)
 
 	top_f := u64_word_from_le(buf, 8).to_float()
 	if top_f <= 0.0 { return false }
@@ -270,7 +617,7 @@ export fn msstd_bigint_shift_right(hold a BigInt, count Int) BigInt! {
 	zero UInt8 := 0
 	nbytes := (bits + 7) / 8
 	var raw = [zero].repeated(nbytes)
-	void msstd_big_to_le(a, list_ptr(raw), nbytes)
+	void msstd_big_to_le(a, raw, nbytes)
 
 	full := count / 8
 	var dropped = false
@@ -296,7 +643,7 @@ fn to_twos_le(hold a BigInt, len Int) List[UInt8] {
 	var out = [zero].repeated(len)
 	if msstd_big_sign(a) == 0 { return out }
 
-	void msstd_big_to_le(a, list_ptr(out), len)
+	void msstd_big_to_le(a, out, len)
 	if msstd_big_sign(a) > 0 { return out }
 
 	var carry = 1
@@ -342,7 +689,7 @@ fn bitwise_op(hold a, b BigInt, op Int) BigInt {
 	}
 
 	bbytes := Bytes(out)
-	return msstd_big_from_le(if neg { 1 } else { 0 }, bytes_ptr(bbytes), len)
+	return msstd_big_from_le(if neg { 1 } else { 0 }, bbytes, len)
 }
 
 export fn msstd_bigint_bit_and(hold a, b BigInt) BigInt {
@@ -486,7 +833,7 @@ export fn msstd_bigint_parse(text String, radix Int, max_digits Int?) BigInt! {
 		}
 
 		mb := Bytes(mag)
-		return ok(msstd_big_from_le(if neg { 1 } else { 0 }, bytes_ptr(mb), nbytes))
+		return ok(msstd_big_from_le(if neg { 1 } else { 0 }, mb, nbytes))
 	}
 
 	spec := chunk_spec(radix)
@@ -521,7 +868,7 @@ fn format_pow2(hold a BigInt, radix Int, neg Bool) String {
 	nbytes := (count * bpd) / 8 + 1
 	zero UInt8 := 0
 	var mag = [zero].repeated(nbytes)
-	void msstd_big_to_le(a, list_ptr(mag), nbytes)
+	void msstd_big_to_le(a, mag, nbytes)
 
 	dbytes := DIGITS.view_bytes()
 	var out = BytesBuilder()
