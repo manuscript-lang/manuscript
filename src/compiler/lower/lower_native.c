@@ -544,6 +544,38 @@ bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy
   return sig != NULL && mutates_receiver(sig, ret);
 }
 
+/* A native the standard library declares as a generic `extern fn` (`msrt_list_contains[T](hold list List[T], probe T)`):
+ * called with the C ABI the declaration implies. A parameter whose type is a type variable passes by address, and the
+ * descriptor of the list's element follows the first parameter, as the C prototype lists them. */
+static bool declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
+  const MsSpan wanted = ms_names_span(&fn->cx->module->names, name);
+  MsCheckProgram *program = fn->cx->program;
+  for (size_t at = 0; at < program->symbols.len; at++) {
+    const MsSymbol *symbol = &program->symbols.ptr[at];
+    if (symbol->decl == NULL || symbol->decl->kind != MS_D_FN || !symbol->decl->u.fn.external ||
+        ms_check_is_user_module(program, symbol->module) || !ms_span_equal(ms_names_span(program->names, symbol->name), wanted)) {
+      continue;
+    }
+    const MsTyParam *params = ms_ty_params(&program->types, symbol->ty);
+    const MirTyData *list = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[0]));
+    if (ms_ty_param_count(&program->types, symbol->ty) != argc || argc == 0 || list->kind != MK_LIST || argc > 7) {
+      return false;
+    }
+    MirValue call[8];
+    uint32_t count = 0;
+    for (uint32_t index = 0; index < argc; index++) {
+      const bool by_address = ms_ty_variable(&program->types, params[index].ty) != NULL;
+      call[count++] = by_address ? mir_b_slot_with(&fn->b, mir_b_ty(&fn->b, args[index]), args[index], false) : args[index];
+      if (index == 0) {
+        call[count++] = mir_b_type_desc(&fn->b, list->elem);
+      }
+    }
+    *out = fn_runtime_call(fn, name, call, count, ret);
+    return *out != MIR_NONE;
+  }
+  return false;
+}
+
 static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
                       const MirValue *args, MirTy ret, MirValue *out) {
   if (ms_span_is_text(operation, "split") && argc == 2 && slot == MIR_NONE &&
@@ -585,6 +617,9 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
   if (sig == NULL) {
     if (argc == 0) {
       return false;
+    }
+    if (declared_generic_call(fn, name, args, argc, ret, out)) {
+      return true;
     }
     *out = fn_value_operation(fn, operation, args, argc, ret);
     return *out != MIR_NONE;

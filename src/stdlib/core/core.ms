@@ -182,6 +182,9 @@ extern fn msrt_io_write_stdout_end(text, end String) Void
 // asked to stop.
 extern fn msrt_native_failed(status UInt8) Void
 
+// The compiler passes the descriptor of `T` after `list`, and `probe` by address.
+export extern fn msrt_list_contains[T](hold list List[T], probe T) Bool
+
 /*
 Writes `value` as text, followed by `end` (a newline unless given), to standard output. `print(chunk, end: "")` streams text without a newline.
 A type that declares its own `to_string()` prints that text, also when nested in a list or map; other records print structurally.

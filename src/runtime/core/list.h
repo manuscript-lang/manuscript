@@ -60,7 +60,6 @@ uint8_t msrt_list_index_of(const MsList *v, const MsTypeDesc *d, const uint8_t *
 /* ms-sig: msrt_list_last_index_of(v: *const VecVal, d: ElemDesc, probe: *const u8, out: *mut i64) -> u8
  * */
 uint8_t msrt_list_last_index_of(const MsList *v, const MsTypeDesc *d, const uint8_t *probe, int64_t *out);
-/* ms-sig: msrt_list_contains(v: *const VecVal, d: ElemDesc, probe: *const u8) -> u8 @end */
 uint8_t msrt_list_contains(const MsList *v, const MsTypeDesc *d, const uint8_t *probe);
 /* ms-sig: msrt_list_prepend(v: *mut VecVal, d: ElemDesc, e: *const u8) @end */
 void msrt_list_prepend(MsList *v, const MsTypeDesc *d, const uint8_t *e);
