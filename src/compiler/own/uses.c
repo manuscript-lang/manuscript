@@ -1,5 +1,4 @@
 /* compiler/own/uses.c: fills the `uses` fact column (see uses.h). */
-#include "compiler/own/look_fields.h"
 #include "compiler/own/own_internal.h"
 
 #include <stdlib.h>
@@ -7,9 +6,6 @@
 
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
-#include "compiler/own/class.h"
-#include "compiler/own/result_borrows.h"
-#include "compiler/own/taken.h"
 #include "compiler/syntax/walk.h"
 
 typedef struct PlaceCand {

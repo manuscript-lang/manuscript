@@ -96,8 +96,8 @@ ms_library(ms_check compiler/check
 
 ms_library(ms_own compiler/own
   SOURCES
-    class.c own.c own_util.c unused.c changes.c borrows.c borrows_judge.c look_stores.c uses.c escapes.c moves.c
-    closers.c taken.c result_borrows.c look_fields.c entry.c live.c overlaps.c relays.c
+    own.c unused.c changes.c borrows.c borrows_judge.c look_stores.c uses.c escapes.c moves.c
+    closers.c taken.c result_borrows.c live.c overlaps.c relays.c
   LINK ms_base ms_syntax ms_project ms_check ms_native_sigs)
 
 ms_library(ms_opt compiler/opt

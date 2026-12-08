@@ -5,7 +5,6 @@
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/natives/native_sigs.h"
-#include "compiler/own/taken.h"
 #include "compiler/syntax/walk.h"
 
 uint32_t lower_field_default(Lower *cx, uint32_t module, const MsExpr *expr, MirTy ty, MirTy record, const LowerSubst *subst) {

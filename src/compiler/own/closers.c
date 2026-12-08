@@ -1,8 +1,5 @@
 /* compiler/own/closers.c: fills the `closers` fact table (see closers.h). */
-#include "compiler/own/closers.h"
 #include "compiler/own/own_internal.h"
-#include "compiler/own/taken.h"
-#include "compiler/own/result_borrows.h"
 
 #include "base/sort.h"
 #include "compiler/check/methods.h"

@@ -2,7 +2,7 @@
  * substitution of the instance being lowered, so MIR never sees a variable. */
 #include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_c_abi.h"
-#include "compiler/own/result_borrows.h"
+#include "compiler/own/own.h"
 #include "compiler/check/methods.h"
 #include "compiler/natives/native_sigs.h"
 

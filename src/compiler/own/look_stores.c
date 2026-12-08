@@ -2,8 +2,6 @@
 #include "compiler/own/own_internal.h"
 
 #include "compiler/check/properties.h"
-#include "compiler/own/look_fields.h"
-#include "compiler/own/result_borrows.h"
 
 enum { MAX_DEPTH = 16 };
 

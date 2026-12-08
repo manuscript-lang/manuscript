@@ -2,8 +2,7 @@
 #include "compiler/syntax/walk.h"
 #include "compiler/check/properties.h"
 #include "compiler/lower/lower_fn.h"
-#include "compiler/own/closers.h"
-#include "compiler/own/result_borrows.h"
+#include "compiler/own/own.h"
 #include "compiler/mir/mir_analysis.h"
 
 /* Whether `local` is a nullable that a later read narrows (`v != null` then `v`): the read may take its payload on one

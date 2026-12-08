@@ -2,11 +2,8 @@
  * and to runtime functions declared `extern fn`. */
 #include "compiler/lower/lower_fn.h"
 #include "compiler/syntax/parse.h"
-#include "compiler/own/entry.h"
 #include "compiler/natives/native_sigs.h"
-#include "compiler/own/look_fields.h"
-#include "compiler/own/result_borrows.h"
-#include "compiler/own/taken.h"
+#include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_c_abi.h"

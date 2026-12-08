@@ -5,11 +5,8 @@
 #include "base/fatal.h"
 #include "base/env.h"
 #include "compiler/lower/lower_fn.h"
-#include "compiler/own/closers.h"
 #include "compiler/mir/mir_layout.h"
-#include "compiler/own/moves.h"
-#include "compiler/own/result_borrows.h"
-#include "compiler/own/taken.h"
+#include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"
 #include "compiler/mir/mir_analysis.h"
 

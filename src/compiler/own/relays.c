@@ -1,8 +1,6 @@
 /* compiler/own/relays.c: borrowed results that would leave as owned ones (see relays.h). */
 #include "compiler/own/own_internal.h"
 
-#include "compiler/own/class.h"
-#include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
 
 typedef struct ErrorMemoEntry {

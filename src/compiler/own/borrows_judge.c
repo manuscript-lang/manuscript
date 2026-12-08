@@ -2,7 +2,6 @@
 #include "compiler/own/own_internal.h"
 
 #include "compiler/check/methods.h"
-#include "compiler/own/look_fields.h"
 
 /* Whether the changed place belongs to a resource: a promise that captured one at its last use owns it. */
 static bool changes_resource(const Borrows *pass, const Change *change) {

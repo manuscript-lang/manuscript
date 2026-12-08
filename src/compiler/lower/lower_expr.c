@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/syntax/walk.h"
-#include "compiler/own/result_borrows.h"
+#include "compiler/own/own.h"
 #include "compiler/check/properties.h"
 
 /* The value of a number spelling: decimal, `0x`, `0b` or `0o` digits with `_` separators, up to 64 bits (a

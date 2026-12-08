@@ -2,7 +2,6 @@
 #include "compiler/own/own_internal.h"
 
 #include "base/map.h"
-#include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
 
 typedef struct Callable {

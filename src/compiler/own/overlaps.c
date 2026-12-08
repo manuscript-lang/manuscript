@@ -1,7 +1,6 @@
 /* compiler/own/overlaps.c: the operands of one call that overlap (see overlaps.h). */
 #include "compiler/own/own_internal.h"
 
-#include "compiler/own/class.h"
 #include "compiler/syntax/parse.h"
 
 typedef enum StepKind { STEP_FIELD, STEP_ELEMENT, STEP_INDEX } StepKind;

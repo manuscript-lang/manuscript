@@ -9,10 +9,28 @@
 #include "base/strbuild.h"
 #include "compiler/check/facts.h"
 #include "compiler/check/program.h"
-#include "compiler/own/class.h"
-#include "compiler/own/result_borrows.h"
+#include "compiler/own/own.h"
 #include "compiler/syntax/ast.h"
 #include "compiler/syntax/walk.h"
+
+/* ---- value classes ---- */
+
+typedef enum MsClass { MS_CLASS_COPY, MS_CLASS_MOVE } MsClass;
+
+MS_LIST_DEFINE(MsClassMemo, ms_class_memo, uint8_t)
+
+typedef struct MsClassifier {
+  MsCheckProgram *program;
+  MsClassMemo memo; /* owned: by type; 0 unknown, 1 + class, MS_CLASS_ACTIVE while computing */
+  uint32_t depth;   /* nesting of class computations in progress */
+  uint32_t cuts;    /* recursion cuts so far */
+} MsClassifier;
+
+MsClassifier ms_class_new(MsCheckProgram *program);
+void ms_class_free(MsClassifier *classifier);
+MsClass ms_class_of(MsClassifier *classifier, MsTy ty);
+bool ms_class_owns_memory(const MsFacts *facts, MsClassifier *classifier, const MsExpr *expr);
+bool ms_class_holds_memory(MsClassifier *classifier, MsTy ty);
 
 /* No node: node ids start at 0, so the sentinel is the largest id. */
 #define MS_NO_NODE ((MsNode)UINT32_MAX)
@@ -67,8 +85,6 @@ typedef struct MsOwnCallable {
 
 typedef void (*MsOwnCallableFn)(void *ctx, const MsOwnCallable *callable);
 
-/* Iterates callables inside `decl` (always returning true for MS_D_FN / MS_D_IMPL, and for MS_D_TEST when
- * MS_OWN_CALL_TESTS is set; deferred fns/methods are skipped unless MS_OWN_CALL_DEFERRED is set). */
 bool ms_own_decl_callables(const MsDecl *decl, unsigned flags, MsOwnCallableFn fn, void *ctx);
 void ms_own_module_callables(const MsModule *tree, unsigned flags, MsOwnCallableFn fn, void *ctx);
 
@@ -188,7 +204,7 @@ void ms_live_compute_queries(const MsFacts *facts, const MsNames *names, MsStmts
                              size_t query_count);
 void ms_liveness_free(MsLiveness *liveness);
 
-/* ---- remaining ownership subpasses ---- */
+/* ---- ownership subpasses ---- */
 
 void ms_own_changes(MsCheckProgram *program);
 void ms_own_escapes(MsCheckProgram *program);
@@ -196,6 +212,12 @@ void ms_own_look_stores(MsCheckProgram *program);
 void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes);
 void ms_own_relays(MsCheckProgram *program, MsClassifier *classes);
 void ms_own_unused(MsCheckProgram *program);
+void ms_own_closers(MsCheckProgram *program, MsClassifier *classes);
+void ms_own_moves(MsCheckProgram *program, MsClassifier *classes);
+void ms_own_result_borrows(MsCheckProgram *program);
+void ms_own_mixed_returns(MsCheckProgram *program, MsClassifier *classes);
+bool ms_own_taken(MsCheckProgram *program);
+void ms_own_taken_report(MsCheckProgram *program);
 
 typedef struct MsUsesSeen MsUsesSeen;
 void ms_own_uses(MsCheckProgram *program, MsClassifier *classes, MsUsesSeen **seen);

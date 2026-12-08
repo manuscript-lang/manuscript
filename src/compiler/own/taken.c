@@ -1,9 +1,6 @@
 /* compiler/own/taken.c: see taken.h. */
-#include "compiler/own/taken.h"
-
 #include "compiler/check/properties.h"
 #include "compiler/own/own_internal.h"
-#include "compiler/own/result_borrows.h"
 #include "compiler/syntax/walk.h"
 
 typedef struct Scan {
