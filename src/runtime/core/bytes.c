@@ -49,7 +49,7 @@ int64_t msrt_bytes_rfind(const MsBytes *b, const MsBytes *v) {
   return at == SIZE_MAX ? -1 : (int64_t)at;
 }
 
-void msrt_bytes_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
+static inline void view_of(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
   size_t from = 0, to = 0;
   if (!ms_resolve_bounds(b->len, start, end, &from, &to)) {
     MsStrBuild message = ms_strbuild_new();
@@ -64,6 +64,11 @@ void msrt_bytes_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out)
   }
   *out = from == to ? empty_bytes : ms_bytes_view(ms_span_of(b->ptr + from, to - from));
 }
+
+void msrt_bytes_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) { view_of(b, start, end, out); }
+
+/* `BytesBuilder.view(start, end)`: the same borrow of the appended bytes. */
+void msrt_bytesbuilder_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) { view_of(b, start, end, out); }
 
 void msrt_bytesbuilder_clear(MsBytes *b) { b->len = 0; }
 
@@ -118,12 +123,11 @@ void msrt_bytes_from_ints(const MsList *values, MsBytes *out) {
   *out = (MsBytes){.ptr = narrowed, .len = values->len, .cap = values->len};
 }
 
-void msrt_bytes_append(MsBytes *b, int64_t value) {
-  const uint8_t byte = (uint8_t)value;
-  ms_list_push(b, 1, &byte);
+void msrt_bytesbuilder_append(MsBytes *b, uint8_t value) {
+  ms_list_push(b, 1, &value);
 }
 
-void msrt_bytes_extend(MsBytes *b, const MsBytes *values) {
+void msrt_bytesbuilder_append_bytes(MsBytes *b, const MsBytes *values) {
   if (values->len != 0) __builtin_memcpy(ms_list_extend(b, 1, values->len), values->ptr, values->len);
 }
 
@@ -193,3 +197,8 @@ void msrt_bytesbuilder_build(MsBytes *b, MsBytes *out) {
   *out = *b;
   *b = empty_bytes;
 }
+
+void msrt_bytesbuilder_drain(MsBytes *b, MsBytes *out) { msrt_bytesbuilder_build(b, out); }
+
+/* `BytesBuilder.drain_string()`: the appended bytes as text, taken like `Bytes.into_string`. */
+uint8_t msrt_bytesbuilder_drain_string(MsBytes *b, MsString *out) { return msrt_bytes_decode_utf8_take(b, out); }
