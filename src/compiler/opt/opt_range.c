@@ -1,33 +1,11 @@
-/* Range analysis and check elimination.
+/* Range analysis, check elimination, and interprocedural `entry_ranges` seeding.
  *
- * A sparse interval analysis over `Int` and `Bool` SSA values (i64 intervals, Booleans as `0..=1`)
- * followed by rewrites that remove checks the analysis proves redundant:
- *
- *  - `iadd.chk`/`isub.chk`/`imul.chk`/`ineg.chk` become the unchecked forms when the exact result
- *    interval fits in `i64`;
- *  - `sdiv.chk`/`srem.chk` become `sdiv`/`srem` when the divisor is provably nonzero and not `-1`
- *    (or the dividend is provably not `i64::MIN`);
- *  - `list.get` becomes `list.get.u` when the index is provably non-negative and below the length;
- *  - `icmp` with a decided result becomes `bconst`, a `br_if` on a decided condition becomes `br`,
- *    and `switch` cases outside the scrutinee's interval are dropped.
- *
- * How facts are found: block parameters join the intervals passed on every incoming edge; at loop
- * headers the join widens to a large threshold and then the type bound after a few growing rounds,
- * and a few narrowing rounds recover precision. Conditional edges refine the compared values
- * (opt_range_refine.c); `idx < list.len l` is proved by a goal-directed search (opt_range_prove.c).
- * An element access that has run proves its index below the length for every later access at the same index value
- * of a list with the same length origin (`rg_access_before`): the first one checks, the rest do not.
- * An induction variable is bounded by the upper bound of the value it is guarded by, because the
- * guard refines the value that feeds the back edge. `list.len` results lie in `0..=2^47`.
- *
- * Bounded counters: a loop-carried `Int` that starts in a small range (`|v| <= 2^40`) and
- * otherwise changes only by one constant step of size at most `2^16` in one direction per
- * iteration is assumed to stay within `i64::MAX/2` (or `i64::MIN/2`). Reaching that bound takes
- * more than `2^46` iterations, so no physically possible run overflows such a counter. This is the
- * one assumption beyond a pure proof.
- *
- * Environments are sorted arrays in two arenas: the round being built and the one before it,
- * which back edges still read.  */
+ * A sparse interval analysis over `Int`, `Bool`, and bounded `UInt64` SSA values, followed by
+ * rewrites removing redundant overflow, div-by-zero, bounds checks, decided `icmp`, `br_if`, and
+ * dead `switch` arms. Bounded counters (`|init| <= 2^40`, constant/bounded step `<= 2^16`) keep
+ * monotonic half-ranges; checked accesses prove index < length for matching length origins.
+ * `opt_entry_ranges` computes call/closure entry intervals before per-function passes run. */
+#include "base/parallel.h"
 #include "compiler/opt/opt_range.h"
 
 enum {
@@ -35,9 +13,10 @@ enum {
   RG_WIDEN_AFTER = 3,
   RG_MAX_ROUNDS = 60,
   RG_NARROW_ROUNDS = 3,
+  EN_CHANGES_MAX = 4,
+  EN_ROUNDS_MAX = 256,
 };
 #define RG_COUNTER_INIT_MAX ((int64_t)1 << 40)
-/* The bound a growing interval widens to before the type bound (`2^56`). */
 #define RG_WIDEN_LIMIT ((int64_t)1 << 56)
 
 /* ---- setup ---- */
@@ -72,41 +51,34 @@ static void rg_init_defs(RgFa *fa) {
   }
 }
 
-/* Calls `visit(ctx, kind, key, target)` for each edge out of block `bi`. */
-typedef void (*RgEdgeFn)(RgFa *fa, uint32_t bi, uint8_t kind, int64_t key, const MirTarget *t,
-           uint32_t *fill);
-
-static void rg_for_each_edge(RgFa *fa, uint32_t bi, RgEdgeFn fn, uint32_t *fill) {
-  const MirTerm *t = &fa->f->blocks.ptr[bi].term;
-  if (t->kind == MT_BR) {
-    fn(fa, bi, RG_PLAIN, 0, &t->a, fill);
-  } else if (t->kind == MT_CONDBR) {
-    fn(fa, bi, RG_THEN, 0, &t->a, fill);
-    fn(fa, bi, RG_ELSE, 0, &t->b, fill);
-  } else if (t->kind == MT_SWITCH) {
-    for (uint32_t k = 0; k < t->ncases; k++) {
-      fn(fa, bi, RG_CASE, t->cases[k].value, &t->cases[k].target, fill);
-    }
-    fn(fa, bi, RG_DEFAULT, 0, &t->b, fill);
-  }
-}
-
-/* Counts the edge into its target block, or, given the fill cursors, stores it. */
-static void rg_record_edge(RgFa *fa, uint32_t bi, uint8_t kind, int64_t key, const MirTarget *t,
-            uint32_t *fill) {
+static void rg_visit_edge(RgFa *fa, uint32_t bi, uint8_t kind, int64_t key, const MirTarget *t,
+                          uint32_t *fill) {
   if (fill == NULL) {
     fa->in_start[t->block + 1]++;
-    return;
+  } else {
+    fa->in[fa->in_start[t->block] + fill[t->block]++] = (RgEdge){bi, kind, key, t->args, t->nargs};
   }
-  RgEdge *e = &fa->in[fa->in_start[t->block] + fill[t->block]++];
-  *e = (RgEdge){bi, kind, key, t->args, t->nargs};
 }
 
-/* The edges into each block, in reverse post-order of the blocks they leave. */
+static void rg_for_each_edge(RgFa *fa, uint32_t bi, uint32_t *fill) {
+  const MirTerm *t = &fa->f->blocks.ptr[bi].term;
+  if (t->kind == MT_BR) {
+    rg_visit_edge(fa, bi, RG_PLAIN, 0, &t->a, fill);
+  } else if (t->kind == MT_CONDBR) {
+    rg_visit_edge(fa, bi, RG_THEN, 0, &t->a, fill);
+    rg_visit_edge(fa, bi, RG_ELSE, 0, &t->b, fill);
+  } else if (t->kind == MT_SWITCH) {
+    for (uint32_t k = 0; k < t->ncases; k++) {
+      rg_visit_edge(fa, bi, RG_CASE, t->cases[k].value, &t->cases[k].target, fill);
+    }
+    rg_visit_edge(fa, bi, RG_DEFAULT, 0, &t->b, fill);
+  }
+}
+
 static void rg_init_edges(RgFa *fa) {
   fa->in_start = RG_ZNEW(&fa->arena, uint32_t, (size_t)fa->nb + 2);
   for (uint32_t r = 0; r < fa->nrpo; r++) {
-    rg_for_each_edge(fa, fa->rpo[r], rg_record_edge, NULL);
+    rg_for_each_edge(fa, fa->rpo[r], NULL);
   }
   for (uint32_t b = 0; b < fa->nb; b++) {
     fa->in_start[b + 1] += fa->in_start[b];
@@ -114,7 +86,7 @@ static void rg_init_edges(RgFa *fa) {
   fa->in = RG_NEW(&fa->arena, RgEdge, (size_t)fa->in_start[fa->nb] + 1);
   uint32_t *fill = RG_ZNEW(&fa->arena, uint32_t, (size_t)fa->nb + 1);
   for (uint32_t r = 0; r < fa->nrpo; r++) {
-    rg_for_each_edge(fa, fa->rpo[r], rg_record_edge, fill);
+    rg_for_each_edge(fa, fa->rpo[r], fill);
   }
 }
 
@@ -133,10 +105,6 @@ static void rg_term_read(void *ctx, MirValue v) {
   rg_note_read(c->fa, v, c->pos);
 }
 
-/* The reverse-postorder position of the last block that reads each value, by length class. A fact
- * about a value no block at or after a position reads is dropped from the environments built
- * there, so they stay as large as what is live (a chain of many loops would otherwise make the
- * pass quadratic). */
 static void rg_init_last_read(RgFa *fa) {
   fa->last_read = RG_ZNEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
   for (uint32_t r = 0; r < fa->nrpo; r++) {
@@ -151,43 +119,30 @@ static void rg_init_last_read(RgFa *fa) {
   }
 }
 
-static void rg_init_squares(RgFa *fa) {
+static bool rg_is_element_access(MirOp op) {
+  return op == MOP_ListGet || op == MOP_ListGetU || op == MOP_ListSetU ||
+         op == MOP_ListAddr || op == MOP_ListAddrU;
+}
+
+static void rg_init_squares_and_accesses(RgFa *fa) {
   fa->sq_head = RG_NEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
+  fa->acc_head = RG_NEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
   __builtin_memset(fa->sq_head, 0xFF, ((size_t)fa->nv + 1) * sizeof(uint32_t));
+  __builtin_memset(fa->acc_head, 0xFF, ((size_t)fa->nv + 1) * sizeof(uint32_t));
   for (uint32_t bi = 0; bi < fa->nb; bi++) {
-    for (uint32_t ii = 0; ii < fa->f->blocks.ptr[bi].insts.len; ii++) {
-      const MirInst *i = &fa->f->blocks.ptr[bi].insts.ptr[ii];
+    const MirBlockData *b = &fa->f->blocks.ptr[bi];
+    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
+      const MirInst *i = &b->insts.ptr[ii];
       if (i->op == MOP_IMulChk && i->args[0] == i->args[1]) {
         const RgSquare sq = {bi, ii, fa->sq_head[i->args[0]]};
         fa->sq_head[i->args[0]] = fa->nsq;
         OPT_PUSH(&fa->arena, fa->squares, fa->nsq, fa->csq, RgSquare, sq);
       }
-    }
-  }
-}
-
-static bool rg_is_element_access(MirOp op) {
-  switch (op) {
-  case MOP_ListGet: case MOP_ListGetU:
-  case MOP_ListSetU: case MOP_ListAddr: case MOP_ListAddrU:
-    return true;
-  default:
-    return false;
-  }
-}
-
-static void rg_init_accesses(RgFa *fa) {
-  fa->acc_head = RG_NEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
-  __builtin_memset(fa->acc_head, 0xFF, ((size_t)fa->nv + 1) * sizeof(uint32_t));
-  for (uint32_t bi = 0; bi < fa->nb; bi++) {
-    for (uint32_t ii = 0; ii < fa->f->blocks.ptr[bi].insts.len; ii++) {
-      const MirInst *i = &fa->f->blocks.ptr[bi].insts.ptr[ii];
-      if (!rg_is_element_access((MirOp)i->op) || i->nargs < 2 || fa->lengths[i->args[0]] == MIR_NONE) {
-        continue;
+      if (rg_is_element_access((MirOp)i->op) && i->nargs >= 2 && fa->lengths[i->args[0]] != MIR_NONE) {
+        const RgAccess access = {bi, ii, fa->acc_head[i->args[1]], fa->lengths[i->args[0]]};
+        fa->acc_head[i->args[1]] = fa->nacc;
+        OPT_PUSH(&fa->arena, fa->accesses, fa->nacc, fa->cacc, RgAccess, access);
       }
-      const RgAccess access = {bi, ii, fa->acc_head[i->args[1]], fa->lengths[i->args[0]]};
-      fa->acc_head[i->args[1]] = fa->nacc;
-      OPT_PUSH(&fa->arena, fa->accesses, fa->nacc, fa->cacc, RgAccess, access);
     }
   }
 }
@@ -219,8 +174,7 @@ void rg_fa_init(RgFa *fa, const MirModule *m, const MirFunc *f) {
       }
     }
   }
-  rg_init_squares(fa);
-  rg_init_accesses(fa);
+  rg_init_squares_and_accesses(fa);
   fa->envs = RG_ZNEW(&fa->arena, RgEnv, (size_t)fa->nb + 1);
   fa->widen = RG_ZNEW(&fa->arena, uint32_t, (size_t)fa->nv + 1);
 }
@@ -232,20 +186,16 @@ void rg_fa_free(RgFa *fa) {
   ms_arena_free(&fa->tmp);
 }
 
-/* ---- block parameters ---- */
+/* ---- block parameters and fixpoint ---- */
 
-/* The constant `c` for which `a = p + c`, if `a` is such an add or subtract (or a select between
- * such a step and no step). */
 static bool rg_step_of(const RgFa *fa, MirValue a, MirValue p, int64_t *out) {
   const MirInst *i = rg_def_inst(fa, a);
   if (i == NULL) {
     return false;
   }
   if (i->op == MOP_IAdd || i->op == MOP_IAddChk) {
-    if (i->args[0] == p) {
-      return rg_constant(fa, i->args[1], out);
-    }
-    return i->args[1] == p && rg_constant(fa, i->args[0], out);
+    return i->args[0] == p ? rg_constant(fa, i->args[1], out)
+                           : (i->args[1] == p && rg_constant(fa, i->args[0], out));
   }
   if ((i->op == MOP_ISub || i->op == MOP_ISubChk) && i->args[0] == p) {
     int64_t c = 0;
@@ -258,10 +208,9 @@ static bool rg_step_of(const RgFa *fa, MirValue a, MirValue p, int64_t *out) {
   if (i->op != MOP_Select) {
     return false;
   }
-  /* A conditional step (`if c { p += k }` after if-conversion) steps by `k` or not at all. */
   int64_t x = 0, y = 0;
   if ((i->args[1] != p && !rg_step_of(fa, i->args[1], p, &x)) ||
-    (i->args[2] != p && !rg_step_of(fa, i->args[2], p, &y))) {
+      (i->args[2] != p && !rg_step_of(fa, i->args[2], p, &y))) {
     return false;
   }
   if (x == 0 && y != 0) {
@@ -275,8 +224,6 @@ static bool rg_step_of(const RgFa *fa, MirValue a, MirValue p, int64_t *out) {
   return false;
 }
 
-/* The interval of the amount `a` adds to or subtracts from `p`, when `a` is `p + q` or `p - q` with
- * `q` a value whose range is known (a widened byte, a bounded index). */
 static bool rg_step_range(const RgFa *fa, MirValue a, MirValue p, const RgEnv *env, RgItv *out) {
   const MirInst *i = rg_def_inst(fa, a);
   if (i == NULL) {
@@ -311,27 +258,14 @@ static bool rg_step_range(const RgFa *fa, MirValue a, MirValue p, const RgEnv *e
 
 static uint64_t rg_abs_u64(int64_t v) { return v < 0 ? 0 - (uint64_t)v : (uint64_t)v; }
 
-/* How the incoming arguments of a parameter step it: counts per direction, whether every argument
- * is a bounded step or a small initial value, and the join of the initial values. */
 typedef struct RgCounter {
   int ups, downs, mixed;
   bool ok, has_others;
   RgItv others;
 } RgCounter;
 
-static void rg_note_step(RgCounter *c, RgItv s) {
-  if (s.lo >= 0) {
-    c->ups++;
-  } else if (s.hi <= 0) {
-    c->downs++;
-  } else {
-    c->mixed++;
-  }
-}
-
-/* One incoming edge's contribution to the counter shape of parameter `p`. */
 static void rg_note_edge(const RgFa *fa, RgCounter *c, MirValue p, MirValue a, const RgEnv *env,
-           bool has_itv, RgItv itv) {
+                         bool has_itv, RgItv itv) {
   int64_t k = 0;
   RgItv s = RG_TOP;
   bool has_step = rg_step_of(fa, a, p, &k);
@@ -348,15 +282,15 @@ static void rg_note_edge(const RgFa *fa, RgCounter *c, MirValue p, MirValue a, c
       c->ok = false;
     }
   } else if ((s.lo != 0 || s.hi != 0) && rg_abs_u64(s.lo) <= RG_COUNTER_STEP_MAX &&
-       rg_abs_u64(s.hi) <= RG_COUNTER_STEP_MAX) {
-    rg_note_step(c, s);
+             rg_abs_u64(s.hi) <= RG_COUNTER_STEP_MAX) {
+    if (s.lo >= 0) { c->ups++; }
+    else if (s.hi <= 0) { c->downs++; }
+    else { c->mixed++; }
   } else {
     c->ok = false;
   }
 }
 
-/* The interval of block parameter `pi` of block `bi`: the join of what its incoming edges pass, or
- * for a bounded counter the half range it stays in. False when no edge passes a known interval. */
 static bool rg_param_itv(RgFa *fa, uint32_t bi, uint32_t pi, RgItv *out) {
   const MirValue p = fa->f->blocks.ptr[bi].params.ptr[pi].value;
   RgItv acc = RG_TOP;
@@ -390,10 +324,6 @@ static bool rg_param_itv(RgFa *fa, uint32_t bi, uint32_t pi, RgItv *out) {
   return has_acc;
 }
 
-/* A bound that keeps growing jumps to a large threshold that arithmetic on it cannot wrap
- * (`2 * x + 1`), and only to the type bound if it outgrows that. Jumping straight to the type
- * bound makes such a step wrap to top, and the other bound is lost with it in a cycle that
- * narrowing cannot repair. */
 static RgItv rg_widen_step(RgFa *fa, MirValue v, RgItv old, RgItv fresh) {
   const RgItv joined = rg_join(old, fresh);
   if (rg_itv_eq(joined, old)) {
@@ -411,8 +341,6 @@ static RgItv rg_widen_step(RgFa *fa, MirValue v, RgItv old, RgItv fresh) {
   }
   return r;
 }
-
-/* ---- the fixpoint ---- */
 
 static bool rg_set_base(RgFa *fa, MirValue v, RgItv next) {
   if (fa->has_base[v] && rg_itv_eq(fa->base[v], next)) {
@@ -445,7 +373,6 @@ static bool rg_pass_params(RgFa *fa, uint32_t bi, bool narrow) {
   return changed;
 }
 
-/* One round over the blocks in reverse post-order; returns whether any interval changed. */
 static bool rg_fa_pass(RgFa *fa, bool narrow) {
   bool changed = false;
   ms_arena_reset(&fa->gen[fa->round & 1]);
@@ -479,11 +406,8 @@ static bool rg_has_back_edge(const RgFa *fa) {
   return false;
 }
 
-/* Computes the fixpoint; false when it did not converge (no facts may be used). */
 bool rg_fa_solve(RgFa *fa) {
   if (!rg_has_back_edge(fa)) {
-    /* In an acyclic CFG visited in RPO, every predecessor's env and base are final before the
-     * successor runs, so a single pass reaches the exact fixpoint with consistent envs. */
     rg_fa_pass(fa, false);
     return true;
   }
@@ -501,7 +425,6 @@ bool rg_fa_solve(RgFa *fa) {
       break;
     }
   }
-  /* Make envs and bases mutually consistent if the last narrowing round changed a base. */
   if (narrowed_last) {
     rg_fa_pass(fa, true);
   }
@@ -534,12 +457,10 @@ static void rg_apply_edit(MirModule *m, MirFunc *f, uint64_t *exact, const RgEdi
   } else {
     inst->op = MOP_IConst;
     inst->nargs = 0;
-    inst->imm = (MirImm){.tag = MI_INT, .i = e->value};
+    inst->imm = mir_imm_int(e->value);
   }
 }
 
-/* Applies the edits and records the values proved not to wrap (in a fresh set: the old one may be
- * shared with a copy of the function). */
 static void rg_apply_edits(MirModule *m, MirFunc *f, const RgEdits *edits) {
   const uint32_t words = (uint32_t)((f->values.len + 63) / 64 + 1);
   uint64_t *exact = MS_ARENA_NEW_ARRAY(&m->arena, uint64_t, words);
@@ -558,8 +479,6 @@ static void rg_apply_edits(MirModule *m, MirFunc *f, const RgEdits *edits) {
   }
 }
 
-/* Records the interval of each loop and join parameter the analysis bounded, for the emitter to hand to LLVM:
- * a test the pass folded away was the only way LLVM could see the bound. Returns whether the list changed. */
 static bool rg_record_facts(RgFa *fa, MirModule *m, MirFunc *f) {
   uint32_t n = 0;
   MirFact *facts = MS_ARENA_NEW_ARRAY(&fa->tmp, MirFact, (size_t)fa->nv + 1);
@@ -567,7 +486,6 @@ static bool rg_record_facts(RgFa *fa, MirModule *m, MirFunc *f) {
     if (f->values.ptr[v] != MIR_INT || !fa->has_base[v] || fa->param_blk[v] == 0xFFFFFFFFu) {
       continue;
     }
-    /* A bound at the widening limit is where the analysis gave up, not a fact. */
     RgItv x = fa->base[v];
     x.lo = x.lo <= -RG_WIDEN_LIMIT ? INT64_MIN : x.lo;
     x.hi = x.hi >= RG_WIDEN_LIMIT ? INT64_MAX : x.hi;
@@ -577,15 +495,15 @@ static bool rg_record_facts(RgFa *fa, MirModule *m, MirFunc *f) {
   }
   bool same = n == f->nfacts;
   for (uint32_t i = 0; same && i < n; i++) {
-    same = facts[i].value == f->facts[i].value && facts[i].lo == f->facts[i].lo && facts[i].hi == f->facts[i].hi;
+    same = facts[i].value == f->facts[i].value && facts[i].lo == f->facts[i].lo &&
+           facts[i].hi == f->facts[i].hi;
   }
   if (same) {
     return false;
   }
   if (n != 0) {
-    MirFact *copy = MS_ARENA_NEW_ARRAY(&m->arena, MirFact, n);
-    __builtin_memcpy(copy, facts, sizeof(MirFact) * n);
-    f->facts = copy;
+    f->facts = MS_ARENA_NEW_ARRAY(&m->arena, MirFact, n);
+    __builtin_memcpy(f->facts, facts, sizeof(MirFact) * n);
   } else {
     f->facts = NULL;
   }
@@ -606,8 +524,7 @@ static bool rg_has_work(const MirFunc *f) {
       switch ((MirOp)blk->insts.ptr[ii].op) {
       case MOP_ListLen: case MOP_IAddChk: case MOP_ISubChk: case MOP_IMulChk:
       case MOP_UAddChk: case MOP_USubChk: case MOP_UMulChk: case MOP_INegChk:
-      case MOP_SDivChk: case MOP_SRemChk: case MOP_ListGet:
-      case MOP_ListAddr: case MOP_ICmp:
+      case MOP_SDivChk: case MOP_SRemChk: case MOP_ListGet: case MOP_ListAddr: case MOP_ICmp:
         return true;
       default:
         break;
@@ -617,7 +534,6 @@ static bool rg_has_work(const MirFunc *f) {
   return false;
 }
 
-/* Runs the pass over one function; returns whether it changed. */
 bool opt_range_func(MirModule *m, MirFunc *f) {
   if (!rg_has_work(f)) {
     return false;
@@ -633,9 +549,290 @@ bool opt_range_func(MirModule *m, MirFunc *f) {
   if (changed) {
     rg_apply_edits(m, f, &edits);
   }
-  if (solved && f->entry != NULL) { /* seeding is what folds a guard LLVM would have used */
+  if (solved && f->entry != NULL) {
     changed = rg_record_facts(&fa, m, f) || changed;
   }
   rg_fa_free(&fa);
   return changed;
+}
+
+/* ---- entry_ranges seeding ---- */
+
+typedef struct EntryCx {
+  MirModule *m;
+  bool *unsafe, *tracked, *has_tracked_call, *dirty, *reached;
+  int64_t **tab;
+  uint8_t **moves;
+} EntryCx;
+
+static uint32_t en_slot_count(const MirFunc *f) { return f->nparams + f->ncaptures; }
+
+static MirTy en_slot_type(const MirFunc *f, uint32_t slot) {
+  return slot < f->nparams ? f->params[slot].ty : f->captures[slot - f->nparams];
+}
+
+static bool en_slot_tracked(const MirFunc *f, uint32_t slot) {
+  if (f->kind == MFK_CLOSURE && slot < f->nparams) {
+    return false;
+  }
+  const MirTy ty = en_slot_type(f, slot);
+  return ty == MIR_INT || ty == MIR_BOOL;
+}
+
+static RgItv en_slot_top(const MirFunc *f, uint32_t slot) {
+  return en_slot_type(f, slot) == MIR_BOOL ? RG_BOOL : RG_TOP;
+}
+
+static void en_mark_unsafe(EntryCx *cx) {
+  const MirModule *m = cx->m;
+  opt_external_roots(m, cx->unsafe);
+  for (uint32_t i = 0; i < m->funcs.len; i++) {
+    const MirFunc *f = &m->funcs.ptr[i];
+    for (uint32_t k = 0; k < f->ncapture_closers; k++) {
+      cx->unsafe[f->capture_closers[k].func] = true;
+    }
+    if (f->has_slot_result) { cx->unsafe[f->slot_result] = true; }
+    if (f->has_close_exit) {
+      cx->unsafe[f->close_exit[0]] = true;
+      cx->unsafe[f->close_exit[1]] = true;
+    }
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      for (uint32_t k = 0; k < f->blocks.ptr[b].insts.len; k++) {
+        const MirInst *in = &f->blocks.ptr[b].insts.ptr[k];
+        if (in->imm.tag != MI_FUNC) {
+          continue;
+        }
+        const bool closure = m->funcs.ptr[in->imm.a].kind == MFK_CLOSURE;
+        if (!(in->op == MOP_Call && !closure) && !(in->op == MOP_ClosureNew && closure)) {
+          cx->unsafe[in->imm.a] = true;
+        }
+      }
+    }
+  }
+}
+
+static void en_mark_tracked_calls(EntryCx *cx) {
+  const MirModule *m = cx->m;
+  for (uint32_t i = 0; i < m->funcs.len; i++) {
+    const MirFunc *f = &m->funcs.ptr[i];
+    bool any = false;
+    for (uint32_t b = 0; b < f->blocks.len && !any; b++) {
+      const MirBlockData *blk = &f->blocks.ptr[b];
+      for (uint32_t k = 0; k < blk->insts.len; k++) {
+        const MirInst *in = &blk->insts.ptr[k];
+        if (in->imm.tag == MI_FUNC && (in->op == MOP_Call || in->op == MOP_ClosureNew) &&
+            !cx->unsafe[in->imm.a] && cx->tracked[in->imm.a]) {
+          any = true;
+          break;
+        }
+      }
+    }
+    cx->has_tracked_call[i] = any;
+  }
+}
+
+static bool en_join_slot(EntryCx *cx, uint32_t callee, uint32_t slot, RgItv x) {
+  const MirFunc *g = &cx->m->funcs.ptr[callee];
+  int64_t *t = cx->tab[callee];
+  if (t[2 * slot] > t[2 * slot + 1]) {
+    t[2 * slot] = x.lo;
+    t[2 * slot + 1] = x.hi;
+    return true;
+  }
+  const RgItv old = {t[2 * slot], t[2 * slot + 1]};
+  RgItv now = rg_join(old, x);
+  if (rg_itv_eq(now, old)) {
+    return false;
+  }
+  if (++cx->moves[callee][slot] > EN_CHANGES_MAX) {
+    now = en_slot_top(g, slot);
+  }
+  t[2 * slot] = now.lo;
+  t[2 * slot + 1] = now.hi;
+  return true;
+}
+
+typedef struct EntryUpdate {
+  uint32_t callee, slot;
+  RgItv itv;
+} EntryUpdate;
+
+typedef struct EntryUpdates {
+  EntryUpdate *v;
+  uint32_t n, cap;
+} EntryUpdates;
+
+typedef struct EntryPool {
+  const MirModule *m;
+  const bool *unsafe, *tracked;
+  const uint32_t *work;
+  EntryUpdates *out;
+  MsArena arenas[MS_PARALLEL_MAX_WORKERS];
+  bool started[MS_PARALLEL_MAX_WORKERS];
+} EntryPool;
+
+static void en_worker(void *context, size_t worker, size_t index) {
+  EntryPool *pool = context;
+  if (!pool->started[worker]) {
+    pool->arenas[worker] = ms_arena_new();
+    pool->started[worker] = true;
+  }
+  MsArena *arena = &pool->arenas[worker];
+  const MirModule *m = pool->m;
+  const MirFunc *f = &m->funcs.ptr[pool->work[index]];
+  EntryUpdates u = {0};
+  RgFa fa;
+  rg_fa_init(&fa, m, f);
+  const bool solved = rg_fa_solve(&fa);
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t k = 0; k < blk->insts.len; k++) {
+      const MirInst *in = &blk->insts.ptr[k];
+      if (in->imm.tag != MI_FUNC || (in->op != MOP_Call && in->op != MOP_ClosureNew)) {
+        continue;
+      }
+      const uint32_t g = in->imm.a;
+      if (pool->unsafe[g] || !pool->tracked[g]) {
+        continue;
+      }
+      const MirFunc *callee = &m->funcs.ptr[g];
+      const uint32_t base = in->op == MOP_Call ? 0 : callee->nparams;
+      bool pushed = false;
+      for (uint32_t a = 0; a < in->nargs && base + a < en_slot_count(callee); a++) {
+        if (!en_slot_tracked(callee, base + a)) {
+          continue;
+        }
+        RgItv x = RG_TOP;
+        if (!solved || !rg_get(&fa, in->args[a], &fa.envs[b], &x)) {
+          x = en_slot_top(callee, base + a);
+        }
+        const EntryUpdate item = {g, base + a, x};
+        OPT_PUSH(arena, u.v, u.n, u.cap, EntryUpdate, item);
+        pushed = true;
+      }
+      if (!pushed) {
+        const EntryUpdate item = {g, UINT32_MAX, RG_TOP};
+        OPT_PUSH(arena, u.v, u.n, u.cap, EntryUpdate, item);
+      }
+    }
+  }
+  rg_fa_free(&fa);
+  pool->out[index] = u;
+}
+
+bool opt_entry_ranges(MirModule *m) {
+  const size_t n = m->funcs.len;
+  MsArena arena = ms_arena_new();
+  EntryCx cx = {
+    .m = m,
+    .unsafe = MS_ARENA_NEW_ARRAY(&arena, bool, n + 1),
+    .tracked = MS_ARENA_NEW_ARRAY(&arena, bool, n + 1),
+    .has_tracked_call = MS_ARENA_NEW_ARRAY(&arena, bool, n + 1),
+    .dirty = MS_ARENA_NEW_ARRAY(&arena, bool, n + 1),
+    .reached = MS_ARENA_NEW_ARRAY(&arena, bool, n + 1),
+    .tab = MS_ARENA_NEW_ARRAY(&arena, int64_t *, n + 1),
+    .moves = MS_ARENA_NEW_ARRAY(&arena, uint8_t *, n + 1),
+  };
+  for (size_t i = 0; i < n; i++) {
+    const MirFunc *f = &m->funcs.ptr[i];
+    const uint32_t slots = en_slot_count(f);
+    cx.dirty[i] = true;
+    for (uint32_t s = 0; s < slots && !cx.tracked[i]; s++) {
+      cx.tracked[i] = en_slot_tracked(f, s);
+    }
+    cx.tab[i] = MS_ARENA_NEW_ARRAY(&arena, int64_t, 2 * (size_t)slots + 2);
+    cx.moves[i] = MS_ARENA_NEW_ARRAY(&arena, uint8_t, (size_t)slots + 1);
+    for (uint32_t s = 0; s < slots; s++) {
+      cx.tab[i][2 * s] = 1;
+      cx.tab[i][2 * s + 1] = 0;
+    }
+  }
+  en_mark_unsafe(&cx);
+  en_mark_tracked_calls(&cx);
+  uint32_t *work = MS_ARENA_NEW_ARRAY(&arena, uint32_t, n + 1);
+  EntryUpdates *out = MS_ARENA_NEW_ARRAY(&arena, EntryUpdates, n + 1);
+  bool progress = true;
+  for (int round = 0; round < EN_ROUNDS_MAX && progress; round++) {
+    progress = false;
+    uint32_t nwork = 0;
+    MsArena round_arena = ms_arena_new();
+    for (uint32_t fi = 0; fi < n; fi++) {
+      if (!cx.dirty[fi] || (cx.tracked[fi] && !cx.unsafe[fi] && !cx.reached[fi])) {
+        continue;
+      }
+      cx.dirty[fi] = false;
+      progress = true;
+      if (!cx.has_tracked_call[fi]) {
+        continue;
+      }
+      MirFunc *f = &m->funcs.ptr[fi];
+      const uint32_t slots = en_slot_count(f);
+      int64_t *seed = MS_ARENA_NEW_ARRAY(&round_arena, int64_t, 2 * (size_t)slots + 2);
+      for (uint32_t s = 0; s < slots; s++) {
+        const bool known = !cx.unsafe[fi] && cx.tab[fi][2 * s] <= cx.tab[fi][2 * s + 1];
+        const RgItv x = known ? (RgItv){cx.tab[fi][2 * s], cx.tab[fi][2 * s + 1]} : en_slot_top(f, s);
+        seed[2 * s] = x.lo;
+        seed[2 * s + 1] = x.hi;
+      }
+      f->entry = seed;
+      f->nentry = slots;
+      work[nwork++] = fi;
+    }
+    if (nwork > 0) {
+      EntryPool *pool = MS_ARENA_NEW(&round_arena, EntryPool);
+      pool->m = m;
+      pool->unsafe = cx.unsafe;
+      pool->tracked = cx.tracked;
+      pool->work = work;
+      pool->out = out;
+      (void)ms_parallel_for(nwork, 4, en_worker, pool);
+      for (uint32_t idx = 0; idx < nwork; idx++) {
+        MirFunc *f = &m->funcs.ptr[work[idx]];
+        f->entry = NULL;
+        f->nentry = 0;
+        const EntryUpdates *u = &out[idx];
+        for (uint32_t k = 0; k < u->n; k++) {
+          const EntryUpdate *item = &u->v[k];
+          cx.reached[item->callee] = true;
+          if (item->slot != UINT32_MAX && en_join_slot(&cx, item->callee, item->slot, item->itv)) {
+            cx.dirty[item->callee] = true;
+          }
+        }
+      }
+      for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) {
+        if (pool->started[w]) {
+          ms_arena_free(&pool->arenas[w]);
+        }
+      }
+    }
+    ms_arena_free(&round_arena);
+  }
+  const bool settled = !progress;
+  bool any = false;
+  for (uint32_t fi = 0; settled && fi < n; fi++) {
+    MirFunc *f = &m->funcs.ptr[fi];
+    const uint32_t slots = en_slot_count(f);
+    if (cx.unsafe[fi] || !cx.reached[fi] || slots == 0) {
+      continue;
+    }
+    int64_t *out_tab = MS_ARENA_NEW_ARRAY(&m->arena, int64_t, 2 * (size_t)slots);
+    bool narrowed = false;
+    for (uint32_t s = 0; s < slots; s++) {
+      const RgItv top = en_slot_top(f, s);
+      RgItv x = {cx.tab[fi][2 * s], cx.tab[fi][2 * s + 1]};
+      if (!en_slot_tracked(f, s) || x.lo > x.hi) {
+        x = top;
+      }
+      narrowed = narrowed || !rg_itv_eq(x, top);
+      out_tab[2 * s] = x.lo;
+      out_tab[2 * s + 1] = x.hi;
+    }
+    if (narrowed) {
+      f->entry = out_tab;
+      f->nentry = slots;
+      any = true;
+    }
+  }
+  ms_arena_free(&arena);
+  return any;
 }

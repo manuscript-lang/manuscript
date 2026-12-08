@@ -3,8 +3,7 @@
 
 #include "compiler/mir/mir_pass.h"
 #include "compiler/mir/mir_verify.h"
-#include "compiler/opt/opt_pass.h"
-#include "compiler/opt/opt_util.h"
+#include "compiler/opt/opt_internal.h"
 
 static int failures = 0;
 

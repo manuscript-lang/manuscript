@@ -1,19 +1,11 @@
 /* The `inline` pass: bottom-up inlining of direct calls, removal of functions that became
  * unreferenced, and removal of `depth.enter` from functions that cannot take part in
- * recursion. A callee is inlined when it is a plain function outside every direct-call cycle (or
- * on one that another function checks) and either carries `inline(always)` or is small enough and,
- * if it has a loop, called from inside one. Callees are processed before callers, so a caller sees
- * the already inlined body of its callee.; the closure
- * halves are in opt_inline_closure.c. Positions keep their scope numbers: the C function has no
- * scope table to nest the callee's under. */
+ * recursion. Closure specialisation/inlining are in opt_inline_args.c and opt_inline_closure.c;
+ * interface devirtualisation/origin tracing are in opt_inline_iface.c. */
+#include "compiler/opt/opt_internal.h"
 
-#include "compiler/opt/opt_inline.h"
-#include "compiler/opt/opt_simplify.h"
-
-/* Extra allowance when the callee has a single call site, and per constant argument. */
 #define IL_SINGLE_CALLER_BONUS 400u
 #define IL_CONST_ARG_BONUS 5u
-/* Largest self-recursive function unrolled once into itself. */
 #define IL_SELF_UNROLL_MAX_SIZE 40u
 
 /* ---- graphs ---- */
@@ -49,8 +41,7 @@ static bool il_call_target(const MirInst *inst, uint32_t *callee) {
 OptInlineGraph opt_inline_direct_graph(MsArena *arena, const MirModule *m) {
   OptInlineGraph g = {.n = (uint32_t)m->funcs.len};
   g.off = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)g.n + 1);
-  uint32_t total = 0;
-  uint32_t cap = 0;
+  uint32_t total = 0, cap = 0;
   for (uint32_t fi = 0; fi < g.n; fi++) {
     g.off[fi] = total;
     const MirFunc *f = &m->funcs.ptr[fi];
@@ -68,8 +59,7 @@ OptInlineGraph opt_inline_direct_graph(MsArena *arena, const MirModule *m) {
 }
 
 typedef struct IlSccs {
-  uint32_t *nodes; /* the components' nodes, each component's in pop order */
-  uint32_t *start; /* ncomps + 1 offsets into `nodes` */
+  uint32_t *nodes, *start;
   uint32_t ncomps;
 } IlSccs;
 
@@ -127,19 +117,20 @@ static void il_tarjan_from(IlTarjan *t, uint32_t root) {
   }
 }
 
-/* Strongly connected components, callees (successors) first. */
 static IlSccs il_sccs(MsArena *arena, const OptInlineGraph *g) {
   const uint32_t n = il_graph_nodes(g);
-  IlTarjan t = {.g = g};
-  t.index = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);
+  IlTarjan t = {
+    .g = g,
+    .index = MS_ARENA_NEW_ARRAY(arena, uint32_t, n),
+    .low = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
+    .stack = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
+    .wv = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
+    .wk = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
+    .on = MS_ARENA_NEW_ARRAY_UNINIT(arena, bool, n),
+    .out = {.nodes = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
+            .start = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)n + 1)},
+  };
   __builtin_memset(t.index, 0xff, sizeof(uint32_t) * n);
-  t.low = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);
-  t.stack = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);
-  t.wv = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);
-  t.wk = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);
-  t.on = MS_ARENA_NEW_ARRAY_UNINIT(arena, bool, n);
-  t.out.nodes = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n);
-  t.out.start = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)n + 1);
   for (uint32_t root = 0; root < n; root++) {
     if (t.index[root] == MIR_NONE) {
       il_tarjan_from(&t, root);
@@ -169,7 +160,6 @@ bool *opt_inline_cyclic(MsArena *arena, const OptInlineGraph *g) {
   return il_cyclic_from_sccs(arena, g, &s);
 }
 
-/* Per block: whether it lies on a cycle of the control-flow graph. */
 static bool *opt_blocks_in_loops(MsArena *arena, const MirFunc *f) {
   OptInlineGraph g = {.n = (uint32_t)f->blocks.len};
   g.off = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)g.n + 1);
@@ -188,21 +178,15 @@ static bool *opt_blocks_in_loops(MsArena *arena, const MirFunc *f) {
   return opt_inline_cyclic(arena, &g);
 }
 
-/* The nodes that keep their recursion check: every cycle passes through one of them. They are the
- * targets of the depth-first back edges, found from `entry` first so a recursion is checked where
- * it is entered from outside. */
 static bool *il_cycle_breakers(MsArena *arena, const OptInlineGraph *g, uint32_t entry) {
   const uint32_t n = il_graph_nodes(g);
-  uint8_t *state = MS_ARENA_NEW_ARRAY(arena, uint8_t, n); /* 0 unvisited, 1 on the stack, 2 done */
+  uint8_t *state = MS_ARENA_NEW_ARRAY(arena, uint8_t, n);
   bool *out = MS_ARENA_NEW_ARRAY(arena, bool, n);
   uint32_t *sv = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);
   uint32_t *sk = MS_ARENA_NEW_ARRAY(arena, uint32_t, n);
   const uint32_t first = entry == MIR_NONE ? 0u : 1u;
   for (uint32_t r = 0; r < g->n + first; r++) {
-    uint32_t root = r;
-    if (first == 1) {
-      root = r == 0 ? entry : r - 1;
-    }
+    const uint32_t root = first == 1 ? (r == 0 ? entry : r - 1) : r;
     if (state[root] != 0) {
       continue;
     }
@@ -230,22 +214,12 @@ static bool *il_cycle_breakers(MsArena *arena, const OptInlineGraph *g, uint32_t
   return out;
 }
 
-/* ---- editing helpers ---- */
-
-static MirValue *il_copy_args(MirModule *m, const MirValue *args, uint32_t n) {
-  MirValue *out = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, (size_t)n + 1);
-  if (n > 0) {
-    __builtin_memcpy(out, args, sizeof(MirValue) * n);
-  }
-  return out;
-}
-
 /* ---- inlining one call ---- */
 
 typedef struct IlMap {
-  const MirValue *value; /* callee value -> value in the caller */
-  const MirBlock *block; /* callee block -> block in the caller */
-  uint32_t scope_base;   /* the caller's scope count before the callee's were added */
+  const MirValue *value;
+  const MirBlock *block;
+  uint32_t scope_base;
 } IlMap;
 
 static MirTarget il_map_target(MirModule *m, const IlMap *map, const MirTarget *t) {
@@ -257,8 +231,6 @@ static MirTarget il_map_target(MirModule *m, const IlMap *map, const MirTarget *
   return out;
 }
 
-/* A position the callee does not know (a generated thunk) is the call's own, so a fault there
- * reports the call line; the callee's scopes sit after one scope for the callee itself. */
 static MirLoc il_map_loc(const IlMap *map, MirLoc l, MirLoc call) {
   if (l.line == 0 && l.scope == 0) {
     return call;
@@ -278,10 +250,8 @@ static MirInst il_map_inst(MirModule *m, const IlMap *map, const MirInst *in, Mi
   return out;
 }
 
-/* The mapped terminator of callee block `cb`; a `ret` becomes a branch to `cont` carrying the
- * result, a missing one a fresh `void` appended to `insts`. */
 static MirTerm il_map_term(MirModule *m, MirFunc *f, const IlMap *map, const MirBlockData *cb,
-             MirBlock cont, MirLoc call_loc, MirBlockData *dst) {
+                           MirBlock cont, MirLoc call_loc, MirBlockData *dst) {
   MirTerm t = cb->term;
   switch (cb->term.kind) {
   case MT_BR:
@@ -306,10 +276,9 @@ static MirTerm il_map_term(MirModule *m, MirFunc *f, const IlMap *map, const Mir
     if (arg == MIR_NONE) {
       arg = mir_new_value(f, MIR_VOID);
       dst->insts.ptr[dst->insts.len++] =
-        opt_inst_make(m, MOP_VoidConst, NULL, 0, (MirImm){0}, arg,
-               il_map_loc(map, cb->term_loc, call_loc));
+        opt_inst_make(m, MOP_VoidConst, NULL, 0, (MirImm){0}, arg, il_map_loc(map, cb->term_loc, call_loc));
     }
-    opt_term_set_br(&t, (MirTarget){.block = cont, .args = il_copy_args(m, &arg, 1), .nargs = 1});
+    opt_term_set_br(&t, (MirTarget){.block = cont, .args = mir_args_copy(m, &arg, 1), .nargs = 1});
     break;
   }
   default:
@@ -319,7 +288,7 @@ static MirTerm il_map_term(MirModule *m, MirFunc *f, const IlMap *map, const Mir
 }
 
 static void il_fill_block(MirModule *m, MirFunc *f, const IlMap *map, const MirBlockData *cb,
-             MirBlock at, MirBlock cont, const MirInst *call) {
+                          MirBlock at, MirBlock cont, const MirInst *call) {
   MirBlockData blk = mir_block_empty();
   blk.cold = cb->cold;
   for (uint32_t i = 0; i < cb->params.len; i++) {
@@ -327,8 +296,6 @@ static void il_fill_block(MirModule *m, MirFunc *f, const IlMap *map, const MirB
                               (MirBlockParam){map->value[cb->params.ptr[i].value], cb->params.ptr[i].mode});
   }
   mir_inst_list_reserve(&blk.insts, cb->insts.len + 1);
-  /* An inlined body has no frame of its own: its recursion check belongs to the out-of-line
-   * entry. */
   for (uint32_t i = 0; i < cb->insts.len; i++) {
     const MirInst *in = &cb->insts.ptr[i];
     if (in->op != MOP_DepthEnter) {
@@ -340,11 +307,11 @@ static void il_fill_block(MirModule *m, MirFunc *f, const IlMap *map, const MirB
   f->blocks.ptr[at] = blk;
 }
 
-/* The callee's positions become a scope called from the call's position; scopes the callee
- * already carries (its own inlined callees) nest beneath it. Returns the new scope's index. */
 static uint32_t il_add_scopes(MirFunc *f, const MirFunc *callee, const MirInst *call) {
   const uint32_t base = (uint32_t)f->scopes.len;
-  mir_scope_list_push(&f->scopes, ((MirScope){callee->display != MS_NAME_EMPTY ? callee->display : callee->name, callee->loc.file, call->loc.scope, call->loc.line}));
+  mir_scope_list_push(&f->scopes,
+                      ((MirScope){callee->display != MS_NAME_EMPTY ? callee->display : callee->name,
+                                  callee->loc.file, call->loc.scope, call->loc.line}));
   for (uint32_t k = 0; k < callee->scopes.len; k++) {
     MirScope s = callee->scopes.ptr[k];
     s.parent += base + 1;
@@ -353,11 +320,8 @@ static uint32_t il_add_scopes(MirFunc *f, const MirFunc *callee, const MirInst *
   return base;
 }
 
-/* The callee's names follow its values, in the frame that scope shows. A parameter has no value of
- * its own once the body is inlined: the argument it receives carries the name, and the debugger
- * shows it only inside the callee's frame. */
-static void il_add_names(MirFunc *f, const MirFunc *callee, const MirInst *call,
-            const MirValue *values, uint32_t base) {
+static void il_add_names(MirFunc *f, const MirFunc *callee, const MirInst *call, const MirValue *values,
+                         uint32_t base) {
   const MirBlockData *entry = &callee->blocks.ptr[0];
   for (uint32_t k = 0; k < callee->names.len; k++) {
     MirNamedValue n = callee->names.ptr[k];
@@ -375,7 +339,7 @@ static void il_add_names(MirFunc *f, const MirFunc *callee, const MirInst *call,
 }
 
 uint32_t opt_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, const MirFunc *callee,
-           bool ret_own) {
+                       bool ret_own) {
   const MirInst call = f->blocks.ptr[bi].insts.ptr[ii];
   MirBlockData *head = &f->blocks.ptr[bi];
   const uint32_t ntail = (uint32_t)(head->insts.len - ii - 1);
@@ -390,7 +354,6 @@ uint32_t opt_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, const
   head->insts.len = ii;
   const MirBlock cont = mir_new_block(f);
   f->blocks.ptr[cont] = rest;
-
   MsArena scratch = ms_arena_new();
   const uint32_t scope_base = il_add_scopes(f, callee, &call);
   MirValue *values = MS_ARENA_NEW_ARRAY(&scratch, MirValue, (size_t)callee->values.len + 1);
@@ -415,9 +378,10 @@ uint32_t opt_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, const
 
 /* ---- choosing call sites ---- */
 
-typedef struct IlSite { uint32_t ii, callee; } IlSite;
+typedef struct IlSite {
+  uint32_t ii, callee;
+} IlSite;
 
-/* Cached per-function properties for inlining heuristics; invalidated when a function is modified. */
 typedef struct IlInfo {
   uint32_t size;
   bool valid, has_loop, frame_free, uses_list;
@@ -426,19 +390,15 @@ typedef struct IlInfo {
 typedef struct IlRun {
   MirModule *m;
   MsArena *arena;
-  uint32_t fi;
+  uint32_t fi, budget, grown, nconsts, cconsts, npicks, cpicks;
   const bool *cyc;
-  const uint32_t *comp; /* the strongly connected component of each function */
-  const uint32_t *sites; /* call sites of each function in the module */
-  IlInfo *info;          /* per-function cached properties, invalidated on modification */
+  const uint32_t *comp, *sites;
+  IlInfo *info;
   bool only_self, has_unroll;
-  MirFunc unroll; /* the body copied into its own recursive calls */
-  uint32_t budget, grown;
-  uint8_t *consts; /* values defined by a constant instruction */
-  uint32_t nconsts, cconsts;
-  bool *in_loop; /* per block of `fi`, computed once on first need: inlining at another site neither adds nor removes a cycle through an existing block; NULL until needed */
+  MirFunc unroll;
+  uint8_t *consts;
+  bool *in_loop;
   IlSite *picks;
-  uint32_t npicks, cpicks;
 } IlRun;
 
 static bool il_is_const_op(uint8_t op) {
@@ -447,8 +407,6 @@ static bool il_is_const_op(uint8_t op) {
 
 static void il_note_consts(IlRun *r, uint32_t first_block) {
   const MirFunc *f = &r->m->funcs.ptr[r->fi];
-  /* The table grows by doubling: copying it whole for every inlined call made a long function
-   * quadratic. */
   if (r->consts == NULL || f->values.len > r->cconsts) {
     uint32_t cap = r->cconsts == 0 ? 64 : r->cconsts;
     while (cap < f->values.len) {
@@ -472,8 +430,6 @@ static void il_note_consts(IlRun *r, uint32_t first_block) {
   }
 }
 
-/* Whether the function has a loop: an edge to a block at or before its source in reverse
- * post-order. */
 static bool il_has_loop(const MirFunc *f) {
   MsArena arena = ms_arena_new();
   MirBlock *order = NULL;
@@ -498,17 +454,11 @@ static bool il_has_check(const MirFunc *f) {
   return f->blocks.len > 0 && f->blocks.ptr[0].insts.len > 0 && f->blocks.ptr[0].insts.ptr[0].op == MOP_DepthEnter;
 }
 
-/* Whether `f` needs no stack of its own: no slot and no call, whose argument copies live in the frame. Inlined
- * into a recursive function anything else grows the frame of every level. */
 static bool il_frame_free(const MirFunc *f) {
   for (size_t b = 0; b < f->blocks.len; b++) {
     for (size_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       switch ((MirOp)f->blocks.ptr[b].insts.ptr[i].op) {
-      case MOP_Slot:
-      case MOP_Call:
-      case MOP_CallInd:
-      case MOP_CallMethod:
-      case MOP_CallRt:
+      case MOP_Slot: case MOP_Call: case MOP_CallInd: case MOP_CallMethod: case MOP_CallRt:
         return false;
       default:
         break;
@@ -518,8 +468,6 @@ static bool il_frame_free(const MirFunc *f) {
   return true;
 }
 
-/* Whether `f` takes or returns a list: inlining a loop-bearing list stage outside an outer loop lets `opt_fuse`
- * merge adjacent list stages without bloating unrelated functions. */
 static bool il_uses_list(const MirModule *m, const MirFunc *f) {
   if (mir_ty_data(m, f->ret)->kind == MK_LIST) {
     return true;
@@ -545,7 +493,6 @@ static const IlInfo *il_func_info(IlRun *r, uint32_t gi) {
   return info;
 }
 
-/* Whether a small enough, auto-hinted callee at `inst` (in block `bi`) is worth inlining. */
 static bool il_auto_ok(IlRun *r, uint32_t bi, const MirInst *inst, const IlInfo *info) {
   if (info->has_loop) {
     if (r->in_loop == NULL) {
@@ -558,7 +505,7 @@ static bool il_auto_ok(IlRun *r, uint32_t bi, const MirInst *inst, const IlInfo 
   }
   uint32_t limit = r->m->inline_base != 0 ? r->m->inline_base : OPT_INLINE_BASE_THRESHOLD;
   if (r->m->funcs.ptr[r->fi].runs_once && limit > OPT_INLINE_COMPACT_THRESHOLD) {
-    limit = OPT_INLINE_COMPACT_THRESHOLD; /* a test body runs once: only a call that costs no more than its copy is inlined */
+    limit = OPT_INLINE_COMPACT_THRESHOLD;
   }
   if (r->sites[inst->imm.a] == 1) {
     limit += IL_SINGLE_CALLER_BONUS;
@@ -569,7 +516,6 @@ static bool il_auto_ok(IlRun *r, uint32_t bi, const MirInst *inst, const IlInfo 
   return info->size <= limit && r->grown + info->size <= r->budget;
 }
 
-/* Whether the call `inst` in block `bi` is inlined. */
 static bool il_choose(IlRun *r, uint32_t bi, const MirInst *inst) {
   const uint32_t gi = inst->imm.a;
   const MirModule *m = r->m;
@@ -583,47 +529,24 @@ static bool il_choose(IlRun *r, uint32_t bi, const MirInst *inst) {
   if (callee->blocks.len == 0) {
     return false;
   }
-  /* A callee on a cycle inlines once its check is gone: every cycle through it still passes a
-   * checked function, which never inlines. */
   const bool inlinable_kind = callee->kind == MFK_NORMAL || callee->kind == MFK_METHOD ||
                               (callee->kind == MFK_CLOSURE && callee->ncaptures == 0);
   if (gi == r->fi || (r->cyc[gi] && il_has_check(callee)) || !inlinable_kind) {
     return false;
   }
-  /* A callee on a cycle copies its own recursive calls with it, and each later round would copy them again: from
-   * outside its cycle it inlines only on request (`inline(always)`), so a recursion is never peeled without bound. */
   if (r->cyc[gi] && r->comp[gi] != r->comp[r->fi] && callee->inline_hint != MINL_ALWAYS) {
     return false;
   }
   const IlInfo *info = il_func_info(r, gi);
-  bool ok = false;
-  if (callee->inline_hint == MINL_ALWAYS) {
-    ok = true;
-  } else if (callee->inline_hint == MINL_AUTO && (!r->cyc[r->fi] || info->frame_free)) {
-    ok = il_auto_ok(r, bi, inst, info);
-  }
+  bool ok = callee->inline_hint == MINL_ALWAYS ||
+            (callee->inline_hint == MINL_AUTO && (!r->cyc[r->fi] || info->frame_free) &&
+             il_auto_ok(r, bi, inst, info));
   if (ok) {
     r->grown += info->size;
   }
   return ok;
 }
 
-static void il_pick(IlRun *r, uint32_t ii, uint32_t gi) {
-  if (r->npicks == r->cpicks) {
-    const uint32_t cap = r->cpicks == 0 ? 8 : r->cpicks * 2;
-    IlSite *grown = MS_ARENA_NEW_ARRAY(r->arena, IlSite, cap);
-    if (r->npicks > 0) {
-      __builtin_memcpy(grown, r->picks, sizeof(IlSite) * r->npicks);
-    }
-    r->picks = grown;
-    r->cpicks = cap;
-  }
-  r->picks[r->npicks++] = (IlSite){ii, gi};
-}
-
-/* Chooses every site in block `bi`, then inlines from the last: each split moves only the
- * instructions up to the previous split. Callee constants never reach a later call's arguments, so
- * the choices match inlining one site at a time. */
 static bool il_inline_block(IlRun *r, uint32_t bi) {
   MirFunc *f = &r->m->funcs.ptr[r->fi];
   r->npicks = 0;
@@ -631,7 +554,8 @@ static bool il_inline_block(IlRun *r, uint32_t bi) {
     const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
     uint32_t gi = 0;
     if (il_call_target(inst, &gi) && il_choose(r, bi, inst)) {
-      il_pick(r, ii, gi);
+      const IlSite site = {ii, gi};
+      OPT_PUSH(r->arena, r->picks, r->npicks, r->cpicks, IlSite, site);
     }
   }
   for (uint32_t k = r->npicks; k > 0; k--) {
@@ -639,16 +563,11 @@ static bool il_inline_block(IlRun *r, uint32_t bi) {
     const MirFunc *callee = (s.callee == r->fi && r->has_unroll) ? &r->unroll : &r->m->funcs.ptr[s.callee];
     const bool ret_own = mir_needs_drop(r->m, callee->ret) && !callee->ret_borrowed;
     const MirBlock cont = opt_inline_at(r->m, f, bi, s.ii, callee, ret_own);
-    /* Only the call definition is replaced; existing constants keep their ids when the tail
-     * moves. Fresh callee definitions follow the continuation block. */
     il_note_consts(r, cont + 1);
   }
   return r->npicks > 0;
 }
 
-/* The body of a small directly self-recursive function, to be copied into its own recursive calls
- * once: each copy runs without a call, a frame or a recursion check of its own. The function then
- * takes `inline(never)`, so the unrolling happens once however often the pass runs. */
 static bool il_unrollable(const MirModule *m, uint32_t fi) {
   const MirFunc *f = &m->funcs.ptr[fi];
   if (f->inline_hint != MINL_AUTO || f->kind != MFK_NORMAL) {
@@ -664,17 +583,23 @@ static bool il_unrollable(const MirModule *m, uint32_t fi) {
   return calls > 0 && calls <= 2 && mir_inst_count(f) <= IL_SELF_UNROLL_MAX_SIZE;
 }
 
-/* Inlines the call sites of `fi` its heuristics choose; with `only_self`, only its own calls (the
- * unrolling). */
 static bool il_inline_sites(MirModule *m, MsArena *arena, uint32_t fi, const bool *cyc, const uint32_t *comp,
-              const uint32_t *sites, IlInfo *info, bool only_self) {
-  IlRun r = {.m = m, .arena = arena, .fi = fi, .cyc = cyc, .comp = comp, .sites = sites, .info = info,
-       .only_self = only_self};
-  r.has_unroll = il_unrollable(m, fi);
+                            const uint32_t *sites, IlInfo *info, bool only_self) {
+  IlRun r = {
+    .m = m,
+    .arena = arena,
+    .fi = fi,
+    .budget = mir_inst_count(&m->funcs.ptr[fi]) * OPT_INLINE_GROWTH_FACTOR + OPT_INLINE_GROWTH_SLACK,
+    .cyc = cyc,
+    .comp = comp,
+    .sites = sites,
+    .info = info,
+    .only_self = only_self,
+    .has_unroll = il_unrollable(m, fi),
+  };
   if (r.has_unroll) {
     opt_func_deep_clone(m, &m->funcs.ptr[fi], &r.unroll);
   }
-  r.budget = mir_inst_count(&m->funcs.ptr[fi]) * OPT_INLINE_GROWTH_FACTOR + OPT_INLINE_GROWTH_SLACK;
   il_note_consts(&r, 0);
   bool changed = false;
   for (uint32_t bi = (uint32_t)m->funcs.ptr[fi].blocks.len; bi > 0; bi--) {
@@ -688,16 +613,6 @@ static bool il_inline_sites(MirModule *m, MsArena *arena, uint32_t fi, const boo
   }
   if (changed) {
     info[fi].valid = false;
-  }
-  return changed;
-}
-
-static bool il_inline_into(MirModule *m, MsArena *arena, uint32_t fi, const bool *cyc, const uint32_t *comp,
-             const uint32_t *sites, IlInfo *info) {
-  bool changed = il_inline_sites(m, arena, fi, cyc, comp, sites, info, false);
-  /* Inlining a sibling on the cycle can leave the function directly self-recursive and small. */
-  if (m->funcs.ptr[fi].inline_hint == MINL_AUTO && il_unrollable(m, fi)) {
-    changed |= il_inline_sites(m, arena, fi, cyc, comp, sites, info, true);
   }
   return changed;
 }
@@ -720,7 +635,11 @@ static bool il_inline_calls(MirModule *m) {
   }
   bool changed = false;
   for (uint32_t j = 0; j < g.n; j++) {
-    changed |= il_inline_into(m, &arena, s.nodes[j], cyc, comp, sites, info);
+    const uint32_t fi = s.nodes[j];
+    changed |= il_inline_sites(m, &arena, fi, cyc, comp, sites, info, false);
+    if (m->funcs.ptr[fi].inline_hint == MINL_AUTO && il_unrollable(m, fi)) {
+      changed |= il_inline_sites(m, &arena, fi, cyc, comp, sites, info, true);
+    }
   }
   ms_arena_free(&arena);
   return changed;
@@ -762,12 +681,6 @@ static bool il_has_indirect_call(const MirModule *m, const MirFunc *f) {
   return false;
 }
 
-/* Removes depth accounting from every function that does not need it to bound the stack: a
- * function on no cycle, or on a cycle that another function already checks. Indirect calls
- * (closures, interfaces, runtime callbacks) may reach any closure or method function, so they are
- * edges to all of them. Runs after the last inlining: an inlined body drops its check, so merging
- * an unchecked function into a checked one is fine but the reverse would leave a cycle with none.
- * `early` keeps the check of an acyclic function, so its size is unchanged for the inliner. */
 static bool il_strip_depth(MirModule *m, bool early) {
   MsArena arena = ms_arena_new();
   OptInlineGraph g = opt_inline_direct_graph(&arena, m);
@@ -779,8 +692,6 @@ static bool il_strip_depth(MirModule *m, bool early) {
       itargets[g.nit++] = i;
     }
   }
-  /* A descriptor's equality and hash functions are called by the runtime, which reaches them again through the
-   * descriptors of the fields: a recursive type recurses through them with no direct call. */
   for (size_t k = 0; k < m->desc_glue.len; k++) {
     itargets[g.nit++] = m->desc_glue.ptr[k].eq;
     itargets[g.nit++] = m->desc_glue.ptr[k].hash;
@@ -841,7 +752,6 @@ bool opt_inline_always(MirModule *m) {
   bool any = false;
   for (uint32_t fi = 0; fi < n; fi++) {
     const MirFunc *f = &m->funcs.ptr[fi];
-    /* Skip empty bodies and cycle-breaker functions that still hold MOP_DepthEnter. */
     if (f->inline_hint == MINL_ALWAYS && f->kind == MFK_NORMAL && f->blocks.len > 0 && !il_has_check(f)) {
       is_always[fi] = true;
       any = true;
@@ -849,7 +759,6 @@ bool opt_inline_always(MirModule *m) {
   }
   bool changed = false;
   if (any) {
-    /* Flatten nested MINL_ALWAYS helpers first so callers see final helper bodies regardless of index order. */
     for (uint32_t round = 0; round < 8; round++) {
       bool step = false;
       for (uint32_t fi = 0; fi < n; fi++) {
@@ -881,12 +790,9 @@ bool opt_inline(MirModule *m) {
     changed |= opt_sortgen(m);
   }
   changed |= opt_inline_specialize_closure_args(m);
-  /* A recursive cycle keeps one check; the unchecked functions on it then inline like any other. */
   changed |= il_strip_depth(m, true);
   changed |= il_inline_calls(m);
-  /* A call that inlining just moved into its caller may now pass a closure or interface the caller makes. */
   changed |= opt_inline_specialize_closure_args(m);
-  /* Peel nested interface/stream stages up to 4 levels deep; stops immediately when none apply. */
   for (uint32_t round = 0; round < 4; round++) {
     bool step = opt_inline_specialize_iface_args(m);
     step |= opt_inline_ifaces(m);
@@ -896,7 +802,6 @@ bool opt_inline(MirModule *m) {
     changed = true;
     changed |= il_inline_calls(m);
   }
-  /* Before the closures are opened: a fused wrapper calls the inner code directly, which the next round inlines. */
   changed |= opt_inline_fuse_captured(m);
   changed |= opt_inline_closures(m);
   changed |= il_strip_depth(m, false);
