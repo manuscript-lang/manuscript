@@ -54,10 +54,17 @@ fn CFn[F].equals(other CFn[F]) Bool { ... }
 // never becomes a function pointer.
 fn CFn[F].address() UInt64 { ... }
 
-// Reads the C value or C struct at this address (unaligned). Reading through a
-// dangling pointer is undefined, as in C.
+// Reads the C value or C struct at this address (unaligned), as a copy. To read one
+// field of a C struct in place, write `p.field`. Reading through a dangling pointer is
+// undefined, as in C.
 // ms: effect ffi
 fn Ptr[T].read() T { ... }
+
+// Writes the C value or C struct `value` at this address (unaligned). To write one
+// field of a C struct in place, write `p.field = value`. Writing through a dangling
+// pointer is undefined, as in C.
+// ms: effect ffi
+fn Ptr[T].write(value T) Void { ... }
 
 // Reinterprets this address as a C function pointer with signature `F`, as C casts the
 // `void*` that `dlsym` returns. The caller vouches that a function of that signature

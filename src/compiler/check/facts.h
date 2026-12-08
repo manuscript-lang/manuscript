@@ -167,6 +167,8 @@ static inline MsUse ms_facts_use(const MsFacts *facts, MsNode node) {
 /* The call or conversion recorded for `node`, or NULL. */
 const MsCall *ms_facts_call(const MsFacts *facts, MsNode node);
 const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node);
+/* The type `node` is read as: its narrowed payload type where `v != null` holds, else its own type. */
+MsTy ms_facts_read_type(const MsFacts *facts, MsNode node);
 /* The closer of the binding site `node`, or NULL when its type is not closed at scope end. */
 const MsCloser *ms_facts_closer(const MsFacts *facts, MsNode node);
 

@@ -123,7 +123,8 @@ static void scan_stmt(void *ctx, const MsStmt *stmt) {
     declare_pattern(scan, stmt->u.branch.binding);
   } else if (stmt->kind == MS_S_FOR && ref != NULL) {
     declare(scan, ref->local);
-  } else if (stmt->kind == MS_S_ASSIGN) {
+  } else if (stmt->kind == MS_S_ASSIGN && !(stmt->u.assign.target != NULL && fn_is_c_place(scan->fn, stmt->u.assign.target))) {
+    /* a write through a captured pointer changes C memory, not the capture */
     const MsExpr *root = strip_place_root(stmt->u.assign.target, false);
     const MsRef *target = ms_facts_ref(scan->fn->facts, root != NULL && root->kind == MS_E_NAME ? root->id : stmt->id);
     /* A target that is a bare name is kept in the statement's `name`, not as an expression. */
@@ -183,7 +184,11 @@ static void scan_var_args(void *ctx, const MsExpr *expr) {
     if ((call->args[index].flags & MS_PARAM_VAR) == 0 || call->args[index].source != MS_ARG_WRITTEN) {
       continue;
     }
-    const MsExpr *root = strip_place_root(fn_written_arg(expr, call->args[index].node.node), true);
+    const MsExpr *written = fn_written_arg(expr, call->args[index].node.node);
+    if (written != NULL && fn_is_c_place(scan->fn, written)) {
+      continue; /* C memory behind a pointer changes, not the capture */
+    }
+    const MsExpr *root = strip_place_root(written, true);
     mark_changed(scan, root != NULL && root->kind == MS_E_NAME ? ms_facts_ref(scan->fn->facts, root->id) : NULL,
                  root != NULL && root->kind == MS_E_NAME ? root->u.sym : 0);
   }

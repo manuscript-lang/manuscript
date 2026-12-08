@@ -739,6 +739,26 @@ const MsExpr *ms_own_place_root(const MsExpr *expr, bool *indexed) {
   return expr;
 }
 
+/* The pointer `place` lies behind in C memory (`p.f`, `p.inner.buf[i]`): its type, `Ptr[T]` or `ConstPtr[T]`, or
+ * MS_TY_NONE when `place` is not in C memory. Changing such a place changes no binding: the pointer stays as it is. */
+MsTy ms_own_place_pointer(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *place) {
+  MsExpr *left = NULL, *index = NULL;
+  while (place != NULL) {
+    if (place->kind == MS_E_MEMBER) {
+      const MsTy ty = ms_facts_read_type(facts, place->u.member.left->id);
+      if (ms_ty_is(&program->types, ty, MS_BUILTIN_Ptr) || ms_ty_is(&program->types, ty, MS_BUILTIN_ConstPtr)) {
+        return ty;
+      }
+      place = place->u.member.left;
+    } else if (ms_expr_index(place, &left, &index)) {
+      place = left;
+    } else {
+      return MS_TY_NONE;
+    }
+  }
+  return MS_TY_NONE;
+}
+
 const MsExpr *ms_own_call_arg_expr(const MsExpr *call, const MsCallArg *arg, bool *is_receiver) {
   if (is_receiver != NULL) {
     *is_receiver = false;

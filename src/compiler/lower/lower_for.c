@@ -359,7 +359,7 @@ static MirValue iterator_slot(LowerFn *fn, const MsExpr *iter, bool on_variable,
   if (on_variable && closing_at != UINT32_MAX) {
     /* A resource variable is advanced where it lives, so the body can still name it (`input.close()`). */
     const MirValue slot = fn->closing[closing_at];
-    *held = (VarSlot){NULL, slot, MIR_VOID, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
+    *held = (VarSlot){NULL, slot, MIR_VOID, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL, false};
     return slot;
   }
   if (on_variable) {

@@ -328,6 +328,33 @@ MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected) {
   return expected;
 }
 
+/* The binding a C array element set changes: the root of `place`, or NULL when `place` lies in C memory behind a
+ * `Ptr` or `ConstPtr`, which changes no binding (a write through a `ConstPtr` is reported at `pos`). */
+static const MsExpr *array_set_root(Body *body, const MsExpr *place, MsPos pos) {
+  MsExpr *container = NULL, *key = NULL;
+  while (ms_expr_index(place, &container, &key)) {
+    place = container;
+  }
+  const bool saved_quiet = body->quiet;
+  while (place->kind == MS_E_MEMBER) {
+    body->quiet = true;
+    const MsTy left = body_expr(body, place->u.member.left, MS_TY_NONE);
+    body->quiet = saved_quiet;
+    if (ms_ty_is(&body->program->types, left, MS_BUILTIN_ConstPtr)) {
+      ms_check_reportf(body->program, body->module, pos, MS_CHECK_TYPE,
+                       "cannot assign through a ConstPtr, which is read-only; take a Ptr[T] to write C memory");
+    }
+    if (body_is_raw_ptr(&body->program->types, left)) {
+      return NULL;
+    }
+    place = place->u.member.left;
+    while (ms_expr_index(place, &container, &key)) {
+      place = container;
+    }
+  }
+  return place;
+}
+
 bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
   const MsExpr *callee = call->u.call.callee;
   if (callee->kind != MS_E_MEMBER) {
@@ -356,19 +383,11 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
     return true;
   }
   if (!body->quiet) {
-    const MsExpr *root = callee->u.member.left;
-    MsExpr *container = NULL, *key = NULL;
-    while (root != NULL) {
-      if (root->kind == MS_E_MEMBER) {
-        root = root->u.member.left;
-      } else if (ms_expr_index(root, &container, &key)) {
-        root = container;
-      } else {
-        break;
-      }
-    }
+    const MsExpr *root = array_set_root(body, callee->u.member.left, call->pos);
     const MsLocal *local = root != NULL && root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
-    if (local != NULL && !local->is_var) {
+    if (root == NULL) {
+      /* C memory behind a pointer: no binding changes */
+    } else if (local != NULL && !local->is_var) {
       const MsSpan lname = ms_names_span(body->program->names, local->name);
       ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
                        "cannot assign through immutable binding %S; declare it with 'var %S = ...'", lname, lname);
@@ -716,7 +735,9 @@ void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
   }
   const MsSpan operation = ms_names_span(body->program->names, callee->u.member.name);
   const MsTy element = ms_ty_args(types, receiver)[0];
-  if ((!ms_span_is_text(operation, "read") && !ms_span_is_text(operation, "copy")) || c_pointee_ok(body, element) ||
+  const bool moves_value =
+      ms_span_is_text(operation, "read") || ms_span_is_text(operation, "write") || ms_span_is_text(operation, "copy");
+  if (!moves_value || c_pointee_ok(body, element) ||
       (is_std_c_module(body, body->module) && ms_ty_kind(types, element) == MS_TY_VARIABLE)) {
     return;
   }

@@ -64,6 +64,7 @@ void ms_own_reportf(MsCheckProgram *program, uint32_t module, MsPos pos, const c
 
 const MsExpr *ms_own_member_root(const MsExpr *expr);
 const MsExpr *ms_own_place_root(const MsExpr *expr, bool *indexed);
+MsTy ms_own_place_pointer(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *place);
 const MsExpr *ms_own_call_arg_expr(const MsExpr *call, const MsCallArg *arg, bool *is_receiver);
 const MsCallArg *ms_own_call_arg_for(const MsCall *fact, const MsExpr *value, uint32_t *index);
 uint64_t ms_own_moving_mask(const MsFacts *facts, MsParams params, bool consuming);

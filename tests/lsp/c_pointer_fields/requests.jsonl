@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"$ROOT_URI","capabilities":{}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT_URI/main.ms","languageId":"manuscript","version":1,"text":"// ms: allow_effect ffi\nimport Ptr from \"@std/c.ms\"\n\nextern type Rec {\n\tz Int64\n}\n\nfn set(p Ptr[Rec]) Void {\n\tp.z = p.z + 1\n}\n\nfn get(r Rec) Int64 {\n\treturn r.z\n}\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/references","params":{"textDocument":{"uri":"$ROOT_URI/main.ms"},"position":{"line":4,"character":1},"context":{"includeDeclaration":true}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{"textDocument":{"uri":"$ROOT_URI/main.ms"},"position":{"line":8,"character":3}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"$ROOT_URI/main.ms"},"position":{"line":8,"character":9}}}
+{"jsonrpc":"2.0","id":5,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

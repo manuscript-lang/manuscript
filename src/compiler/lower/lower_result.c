@@ -167,7 +167,7 @@ static bool try_boxed_payload(LowerFn *fn, const MsExpr *expr, const MsExpr *pla
   return_absent(fn, ret);
   mir_b_switch_to(&fn->b, some_block);
   *out = (VarSlot){place, mir_b_emit1(&fn->b, MOP_Conv, held, mir_imm_none(), MIR_PTR),
-                   opt->elem, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
+                   opt->elem, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL, false};
   return true;
 }
 
@@ -221,7 +221,7 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
   const MirValue payload = owns_elem ? mir_b_opt_unbox(&fn->b, taken, opt->elem) : mir_b_opt_get(&fn->b, taken, opt->elem);
   const MirValue slot = mir_b_slot(&fn->b, opt->elem);
   mir_b_store_or_put(&fn->b, slot, payload, owns_elem);
-  *out = (VarSlot){place, slot, opt->elem, record, false, home, opt_ty, outer};
+  *out = (VarSlot){place, slot, opt->elem, record, false, home, opt_ty, outer, false};
   return slot;
 }
 

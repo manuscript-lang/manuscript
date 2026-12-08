@@ -405,6 +405,5 @@ MirValue fn_convert(LowerFn *fn, const MsExpr *expr, MirValue value) {
 }
 
 MsTy fn_read_type(const LowerFn *fn, const MsExpr *expr) {
-  const MsConversion *conversion = find_conversion(fn->facts, expr->id);
-  return conversion != NULL && conversion->kind == MS_CONV_NARROW ? conversion->to : ms_facts_type(fn->facts, expr->id);
+  return ms_facts_read_type(fn->facts, expr->id);
 }

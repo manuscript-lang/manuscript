@@ -469,8 +469,11 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
     if (stmt->u.assign.has_compound && (!update_map_entry(fn, stmt->u.assign.target, value, &done) || done)) {
       return done && !fn->failed;
     }
-    MirValue element_field = MIR_NONE;
     const MsExpr *target = stmt->u.assign.target;
+    if (fn_is_c_place(fn, target)) {
+      return fn_c_place_write(fn, target, value) && !fn->failed;
+    }
+    MirValue element_field = MIR_NONE;
     if (target->kind == MS_E_MEMBER && fn_element_field_address(fn, target, &element_field)) {
       return fn_store_field_in_place(fn, target, element_field, value);
     }

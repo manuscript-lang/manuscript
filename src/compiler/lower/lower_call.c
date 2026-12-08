@@ -697,6 +697,10 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
       if (ms_span_is_text(mname, "length")) {
         return fn_expr(fn, recv, LW_BORROW) == MIR_NONE ? MIR_NONE : mir_b_iconst(&fn->b, (int64_t)c_len);
       }
+      if (ms_span_is_text(mname, MS_INDEX_SET) && expr->u.call.args.len == 2 && fn_is_c_place(fn, recv)) {
+        return fn_c_place_set_element(fn, recv, expr->u.call.args.ptr[0].value, expr->u.call.args.ptr[1].value)
+                   ? mir_b_unit(&fn->b) : MIR_NONE;
+      }
       if (ms_span_is_text(mname, MS_INDEX_SET) && expr->u.call.args.len == 2) {
         const MirValue arr = fn_expr(fn, recv, LW_BORROW);
         const MirValue idx = arr == MIR_NONE ? MIR_NONE : fn_expr(fn, expr->u.call.args.ptr[0].value, LW_BORROW);

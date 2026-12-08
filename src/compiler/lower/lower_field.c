@@ -765,15 +765,18 @@ MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSl
       return MIR_NONE;
     }
     element = mir_b_ptr_field(&fn->b, fn->default_base, data->id, named->local);
-    *out = (VarSlot){NULL, element, MIR_VOID, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
+    *out = (VarSlot){NULL, element, MIR_VOID, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL, false};
     return element;
   }
   if (fn_default_var_slot(fn, place, &element)) { /* a default passing on a `var` parameter of its own call */
-    *out = (VarSlot){NULL, element, MIR_VOID, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
+    *out = (VarSlot){NULL, element, MIR_VOID, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL, false};
     return element;
   }
+  if (fn_is_c_place(fn, place)) {
+    return fn_c_place_var_slot(fn, place, out);
+  }
   if (fn_mutable_place_address(fn, place, true, true, &element)) {
-    *out = (VarSlot){place, element, MIR_NONE, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
+    *out = (VarSlot){place, element, MIR_NONE, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL, false};
     return element;
   }
   MsExpr *indexed = NULL, *index_key = NULL;
@@ -800,7 +803,7 @@ MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSl
     if (owned != MIR_NONE && fn->temps && checked != MS_TY_NONE) {
       const MirValue kept = fn_pending_own(fn, checked, owned);
       if (kept != MIR_NONE) {
-        *out = (VarSlot){NULL, kept, mir_b_ty(&fn->b, owned), MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
+        *out = (VarSlot){NULL, kept, mir_b_ty(&fn->b, owned), MIR_NONE, true, MIR_NONE, MIR_NONE, NULL, false};
         return kept;
       }
     }
@@ -817,7 +820,7 @@ MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSl
   }
   const MirTy ty = mir_b_ty(&fn->b, owned);
   const MirValue slot = mir_b_slot_with(&fn->b, ty, owned, mir_needs_drop(fn->cx->module, ty));
-  *out = (VarSlot){is_place ? place : NULL, slot, ty, record, false, MIR_NONE, MIR_NONE, NULL};
+  *out = (VarSlot){is_place ? place : NULL, slot, ty, record, false, MIR_NONE, MIR_NONE, NULL, false};
   return slot;
 }
 
@@ -847,6 +850,9 @@ static bool put_back(LowerFn *fn, VarSlot *slots, uint32_t count, uint32_t at, M
 static bool slot_back(LowerFn *fn, VarSlot *slots, uint32_t count, uint32_t at) {
   if (slots[at].in_place) {
     return true;
+  }
+  if (slots[at].c_memory) {
+    return fn_c_place_back(fn, &slots[at]);
   }
   const MirValue updated = mir_b_load_or_take(&fn->b, slots[at].slot, slots[at].ty,
                                               mir_needs_drop(fn->cx->module, slots[at].ty));

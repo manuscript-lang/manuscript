@@ -573,6 +573,14 @@ MirValue fn_c_callback_address(LowerFn *fn, const MsExpr *expr);
 bool fn_is_c_function_pointer(LowerFn *fn, const MsExpr *callee);
 MirValue fn_call_c_function_pointer(LowerFn *fn, const MsExpr *expr);
 MirValue fn_ptr_operation(LowerFn *fn, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret);
+/* A field or fixed-array element in C memory reached through a `Ptr`, `ConstPtr` or `CMemory` element: its address,
+ * a read (one load) and a write (one store). */
+bool fn_is_c_place(LowerFn *fn, const MsExpr *expr);
+MirValue fn_c_place_address(LowerFn *fn, const MsExpr *place);
+MirValue fn_c_place_read(LowerFn *fn, const MsExpr *place);
+bool fn_c_place_write(LowerFn *fn, const MsExpr *place, MirValue value);
+/* `array[key] = value` for a fixed C array `array` that is itself a C place: one store where the element lies. */
+bool fn_c_place_set_element(LowerFn *fn, const MsExpr *array, const MsExpr *key, const MsExpr *value);
 MirValue fn_builtin_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
 MirValue fn_builtin_named(LowerFn *fn, MsSymbolId id, uint32_t arg_count, const MirValue *args, MirTy ret);
 
@@ -608,10 +616,14 @@ typedef struct VarSlot {
   MirTy ty;
   MirValue record; /* record `place` is a field of, taken by `fn_take_field`, else MIR_NONE */
   bool in_place;   /* `slot` is an in-place address: nothing goes back */
-  MirValue home;   /* list-element address for `place?` receiver, else MIR_NONE */
+  MirValue home;   /* list-element address for `place?` receiver, the address of a `c_memory` place, else MIR_NONE */
   MirTy optional;  /* optional holding `ty` when changed by a `place?` receiver, else MIR_NONE */
   struct VarSlot *outer; /* `a?.b?.change()`: outer `a` payload slot filled back after this */
+  bool c_memory;         /* `place` is a C place (`p.f`): the slot's value goes back to C memory at `home` */
 } VarSlot;
+/* `var` argument `place`, a C place: a slot holding its value, which `fn_c_place_back` stores where it lies. */
+MirValue fn_c_place_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out);
+bool fn_c_place_back(LowerFn *fn, const VarSlot *slot);
 bool fn_list_element_addr(LowerFn *fn, const MsExpr *place, MirValue *addr);
 bool fn_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr);
 bool fn_element_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr);

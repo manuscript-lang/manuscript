@@ -58,7 +58,52 @@ test "C pointers pass to C as is" {
 }
 ```
 
-A raw pointer is a handle you pass to C, so safe code never steps through or writes into memory by address. `p.read()` reads the one element a pointer points at, and `p.copy(count)` copies `count` elements into a `List`; both work on C values (sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`) and C structs, using unaligned loads, and `count` is your claim about the memory. There is no `write` and no stepping: to write memory, use a `CMemory` (bounds-checked `memory[i]`, `memory[i] = v`, `get`, and `set`), or let a C function do the write. There is no pointer arithmetic: to start a buffer at an offset, pass `bytes_ptr(data.view(start, end))`, a checked borrow. Wrap C code in a small module of your own and export safe types, so raw pointers stay inside it. `p.as_const()` widens `Ptr[T]` to `ConstPtr[T]`, and `p.address()` returns the address as `UInt64` (one-way). Inside an `extern fn` call argument, `pointer_to(x)`, `const_pointer_to(x)`, `bytes_ptr(b)`, and `list_ptr(xs)` pass temporary C pointers without allowing them to escape. There is no pointer cast. As in C, a `Ptr[T]` or `ConstPtr[T]` stands for a `void*` parameter (`Ptr[Void]`, `ConstPtr[Void]`) of an `extern fn` call, and a `Ptr[Void]` that C returns converts to a `Ptr[T]` where you declare the type (`typed Ptr[Int32] := raw`). A read-only pointer never becomes mutable.
+A raw pointer is a handle you pass to C. `p.read()` copies the one value a pointer points at, `p.write(v)` stores one, and `p.copy(count)` copies `count` elements into a `List`; they work on C values (sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`) and C structs, using unaligned loads and stores, and `count` is your claim about the memory. There is no stepping and no pointer arithmetic: to start a buffer at an offset, pass `bytes_ptr(data.view(start, end))`, a checked borrow. Wrap C code in a small module of your own and export safe types, so raw pointers stay inside it. `p.as_const()` widens `Ptr[T]` to `ConstPtr[T]`, and `p.address()` returns the address as `UInt64` (one-way). Inside an `extern fn` call argument, `pointer_to(x)`, `const_pointer_to(x)`, `bytes_ptr(b)`, and `list_ptr(xs)` pass temporary C pointers without allowing them to escape. There is no pointer cast. As in C, a `Ptr[T]` or `ConstPtr[T]` stands for a `void*` parameter (`Ptr[Void]`, `ConstPtr[Void]`) of an `extern fn` call, and a `Ptr[Void]` that C returns converts to a `Ptr[T]` where you declare the type (`typed Ptr[Int32] := raw`). A read-only pointer never becomes mutable.
+
+### Fields in C memory
+
+A field of a C struct is read and written where it lies: `p.status` is one load and `p.status = 200` is one store, with nothing else copied. This works through a `Ptr[T]`, through a `ConstPtr[T]` for reads only, and on an element of a `CMemory` (`memory[i].status`), and it reaches nested structs and fixed arrays (`p.inner.x`, `p.buf[2]`, bounds-checked). Writing through a pointer needs no `var` on the pointer, which does not change; a `CMemory` element needs `var memory`, which owns it.
+
+<!-- manuscript-example: {"mode":"test"} -->
+```manuscript
+// ms: allow_effect ffi
+import (
+    ConstPtr, Ptr, c_size from "@std/c.ms",
+    expect_equal from "@std/test/test.ms",
+)
+
+extern type Counter {
+    hits Int64
+    last Int32
+}
+
+extern fn calloc(count, size UInt64) Ptr[Void]?
+
+extern fn free(memory Ptr[Void]) Void
+
+fn record(counter Ptr[Counter], value Int32) Void {
+    counter.hits += 1
+    counter.last = value
+}
+
+fn hits(counter ConstPtr[Counter]) Int64 {
+    return counter.hits
+}
+
+test "fields are changed in C memory" {
+    raw := calloc(1, (c_size[Counter]()).to_uint64() or 0)
+    if raw == null { return }
+
+    counter Ptr[Counter] := raw
+    record(counter, 7)
+    record(counter, 9)
+    expect_equal(hits(counter.as_const()), 2)?
+    expect_equal(counter.last, 9)?
+    free(raw)
+}
+```
+
+A pointer can dangle, so who owns the memory decides the rule. Memory Manuscript allocates is a `CMemory`: `memory[i].f` needs `memory` alive, which the checker proves, so it needs no `ffi`. Memory C owns is reached by a `Ptr`, and only C knows when it frees it: every `p.f`, `read`, and `write` needs the `ffi` effect, and reading or writing through a dangling pointer is undefined, as in C. Manuscript never makes a dangling pointer itself: the pointers it creates live for one `extern fn` call, and a field access hands out a copy of the field, never a view into C memory.
 
 An `extern type` with fields is a C struct: its fields are laid out as C lays them out, in declaration order, and it passes to and from C by value, as the platform's C calling convention says, up to 16 bytes; a bigger one goes through a `Ptr`. Its fields are sized numbers, `Int`, `Float`, `Bool`, `Ptr?`/`ConstPtr?`, and other C structs. C's `div` returns its `div_t` by value:
 

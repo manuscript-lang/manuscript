@@ -306,6 +306,9 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
                   expr->pos.line, expr->pos.column);
     return MIR_NONE;
   }
+  if (fn_is_c_place(fn, expr)) {
+    return fn_c_place_read(fn, expr);
+  }
   MirValue in_place = MIR_NONE;
   if (late.kind != MS_REF_FIELD && (fn_read_field_in_place(fn, expr, &in_place) || fn_take_field_out(fn, expr, &in_place))) {
     return in_place;

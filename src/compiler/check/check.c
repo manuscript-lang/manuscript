@@ -95,6 +95,11 @@ const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node) {
   FIND_BY_NODE(&facts->conversions, node);
 }
 
+MsTy ms_facts_read_type(const MsFacts *facts, MsNode node) {
+  const MsConversion *conversion = ms_facts_conversion(facts, node);
+  return conversion != NULL && conversion->kind == MS_CONV_NARROW ? conversion->to : ms_facts_type(facts, node);
+}
+
 const MsCloser *ms_facts_closer(const MsFacts *facts, MsNode node) {
   FIND_BY_NODE(&facts->closers, node);
 }

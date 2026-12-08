@@ -612,7 +612,14 @@ static bool refuses_change(const MsBinding *binding, bool by_argument) {
 /* `by_argument`: the place is passed as a `var` argument, which a method may do with its own receiver. */
 static void changes_check_place(Changes *pass, const MsExpr *place, const MsBindingList *scope, bool by_argument) {
   const MsExpr *root = ms_own_place_root(place, NULL);
-  if (root->kind != MS_E_NAME) {
+  const MsTy pointer = ms_own_place_pointer(pass->program, &pass->program->modules.ptr[pass->module].facts, place);
+  const bool c_memory = pointer != MS_TY_NONE;
+  if (ms_ty_is(&pass->program->types, pointer, MS_BUILTIN_ConstPtr)) {
+    ms_own_reportf(pass->program, pass->module, place->pos,
+                   "cannot assign through a ConstPtr, which is read-only; take a Ptr[T] to write C memory");
+    return;
+  }
+  if (root->kind != MS_E_NAME || c_memory) { /* a write through a pointer changes C memory, not a binding */
     return;
   }
   const MsBinding *binding = ms_scope_lookup(scope, root->u.sym);
