@@ -6,21 +6,25 @@
 #include "base/strbuild.h"
 #include "compiler/project/manifest.h"
 
-/* ---- paths, diagnostics, discovery, embed & local import resolution ---- */
+/* ---- shared project helpers, paths & diagnostics ---- */
 
-/* The absolute, cleaned spelling of `target`; false, with `error` set, when the working directory is unknown. */
 MS_NODISCARD bool ms_project_absolute_path(MsArena *arena, MsSpan target, MsSpan *absolute, MsProjectError *error);
-
 void ms_project_error_message(MsProjectError *error, MsSpan message);
 void ms_project_error_path(MsProjectError *error, const char *op, MsSpan path, int os_error);
+MsSpan ms_project_join(MsArena *arena, MsSpan base, MsSpan name);
+/* Canonicalizes `path` into `*out`; fills an `lstat` error when `error != NULL` and returns false on failure. */
+MS_NODISCARD bool ms_project_real_path(MsArena *arena, MsSpan path, MsSpan *out, MsProjectError *error);
+MsSpan ms_project_strip_bom(MsSpan text, size_t *bom);
+bool ms_project_split_spec(MsSpan spec, MsSpan *url, MsSpan *reference);
+bool ms_project_span_in(const MsSpan *items, size_t count, MsSpan item);
+
+/* ---- import resolution, discovery & [embed] ---- */
 
 MS_NODISCARD bool ms_project_resolve_in(MsArena *arena, const MsManifest *manifest, MsSpan root,
                                         const MsOverlay *overlay, MsSpan importer, MsSpan path,
                                         MsSpan *canonical, MsProjectError *error);
-
 MS_NODISCARD bool ms_project_source_path(MsArena *arena, MsSpan root, MsSpan path, const MsOverlay *overlay,
                                          MsSpan *canonical, MsProjectError *error);
-
 MsSpan ms_project_explain(MsArena *arena, const MsProjectError *error, MsSpan import_path);
 MsSpan ms_project_explain_absolute(MsArena *arena, const MsProjectError *error, MsSpan import_path);
 
@@ -33,7 +37,7 @@ MsSpan ms_project_embed_module_path(MsArena *arena, MsSpan root, MsSpan name);
 MS_NODISCARD bool ms_project_embed_of(MsArena *arena, const MsManifest *manifest, MsSpan canonical,
                                       MsSpan *name, MsSpan *directory);
 
-/* ---- TOML subset ---- */
+/* ---- TOML subset & manifest validation ---- */
 
 typedef struct TomlTable {
   MsSpan name;
@@ -72,32 +76,12 @@ typedef struct TomlDocument {
 MS_NODISCARD bool toml_parse(MsArena *arena, MsSpan text, size_t bom, TomlDocument *out, MsPos *error_at,
                              MsSpan *error_text);
 void toml_free(TomlDocument *document);
-
-/* ---- manifest reader ---- */
-
-typedef struct Reader {
-  MsArena *arena;
-  MsManifest *out;
-  const TomlDocument *document;
-  MsProjectError *error;
-} Reader;
-
-bool manifest_fail_at(Reader *r, MsPos at, MsSpan message);
-MsSpan manifest_formatted(Reader *r, const char *format, MsSpan a, MsSpan b);
 bool manifest_valid_alias(MsSpan key);
-const TomlEntry *manifest_find_entry(const Reader *r, const char *table, MsSpan key);
-bool manifest_package_entry(Reader *r, const TomlTable *table, const TomlEntry *entry);
-bool manifest_link_table(MsSpan name);
-bool manifest_project_effects(Reader *r, const TomlEntry *entry);
-bool manifest_project_version(Reader *r, const TomlEntry *entry, MsSpan text);
-void manifest_sort_packages(MsManifest *manifest);
-bool manifest_check_packages(Reader *r);
 
-/* ---- internal workspace & semver ---- */
+/* ---- workspaces, semver, packages, lock & solver internals ---- */
 
 MS_NODISCARD bool ms_workspace_root_members(MsArena *arena, MsSpan manifest, MsWorkspace *out, bool *found,
                                             MsProjectError *error);
-const MsWorkspaceMember *ms_workspace_member_at(const MsWorkspace *workspace, MsSpan dir);
 
 MS_NODISCARD bool ms_version_parse(MsArena *arena, MsSpan text, MsVersion *out, MsSpan *why);
 MS_NODISCARD bool ms_version_of_tag(MsArena *arena, MsSpan tag, MsVersion *out);
@@ -109,82 +93,18 @@ bool ms_requirement_matches(const MsRequirement *requirement, const MsVersion *v
 void ms_requirement_append(MsStrBuild *out, const MsRequirement *requirement);
 bool ms_bucket_equal(MsBucket a, MsBucket b);
 
-/* ---- internal package specs, attach & lock ---- */
-
 MS_NODISCARD bool ms_package_check_spec(MsArena *arena, MsSpan spec, MsSpan *why);
 MS_NODISCARD bool ms_package_attach(MsArena *arena, MsManifest *project, MsProjectError *error);
 MS_NODISCARD bool ms_package_verify_file(MsArena *arena, const MsPackage *package, MsSpan relative, MsSpan bytes,
                                          MsProjectError *error);
-bool attach_check_effects(MsArena *arena, const MsManifest *scope, MsSpan alias, MsSpan id, MsSpan asker,
-                          const MsManifest *package, MsProjectError *error);
 
 MsSpan ms_lock_repo_key(MsArena *arena, MsSpan url);
 MsSpan ms_lock_copy_id(MsArena *arena, MsSpan url, MsSpan reference);
 MS_NODISCARD bool ms_lock_id_of_spec(MsArena *arena, MsSpan spec, MsSpan *id);
 MS_NODISCARD bool ms_lock_entry_version(MsArena *arena, const MsLockEntry *entry, MsVersion *out);
 
-/* ---- internal dependency solver ---- */
-
 MS_NODISCARD bool ms_resolve_check_version(MsArena *arena, const char *what, MsSpan url, MsSpan reference,
                                            const MsManifest *manifest, MsSpan *error);
 MsSpan ms_dependency_describe(MsArena *arena, const MsDependency *dependency);
-
-typedef struct Ask {
-  MsSpan asker; /* `the project` or a copy's id */
-  MsSpan alias;
-  const MsDependency *dep;
-  MsSpan repo;
-  bool nested;
-} Ask;
-
-typedef struct Group {
-  MsSpan repo;
-  bool has_bucket;
-  MsBucket bucket;
-} Group;
-
-typedef struct Choice {
-  Group group;
-  MsSpan url;
-  MsSpan reference;
-} Choice;
-
-typedef struct Download {
-  MsSpan url;
-  MsSpan reference;
-  MsFetched fetched;
-} Download;
-
-typedef struct VersionTag {
-  MsVersion version;
-  MsSpan tag;
-} VersionTag;
-
-typedef struct TagSet {
-  MsSpan repo;
-  VersionTag *tags;
-  size_t count;
-} TagSet;
-
-MS_LIST_DEFINE(AskList, ask_list, Ask)
-MS_LIST_DEFINE(ChoiceList, choice_list, Choice)
-MS_LIST_DEFINE(DownloadList, download_list, Download)
-MS_LIST_DEFINE(TagSetList, tag_set_list, TagSet)
-MS_LIST_DEFINE(AskPointerList, ask_pointer_list, const Ask *)
-
-typedef struct Solver {
-  MsArena *arena;
-  const MsResolveRequest *request;
-  AskList asks;
-  ChoiceList chosen;
-  DownloadList downloads;
-  TagSetList tags;
-  MsSpan *error;
-} Solver;
-
-bool span_in_list(const MsSpan *names, size_t count, MsSpan name);
-const Download *find_download(const Solver *s, MsSpan url, MsSpan reference);
-bool solver_fail(Solver *s, MsSpan message);
-bool solver_choose(Solver *s, ChoiceList *next);
 
 #endif

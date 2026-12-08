@@ -1,12 +1,16 @@
-/* compiler/project/resolve.c: local import paths to canonical files inside the project root. */
+/* compiler/project/resolve.c: local import paths to canonical files inside the project root, and [embed] modules. */
 #include <errno.h>
 
+#include "base/alloc.h"
+#include "base/dir.h"
 #include "base/file.h"
-#include "base/path.h"
 #include "base/message.h"
+#include "base/path.h"
+#include "base/sort.h"
+#include "base/utf8.h"
 #include "compiler/project/project_internal.h"
 
-enum { OS_ENOENT = 2, OS_EACCES = 13, OS_ENOTDIR = 20 };
+enum { OS_ENOENT = 2, OS_EACCES = 13, OS_ENOTDIR = 20, MAX_FILE_MIB = 16, MAX_TOTAL_MIB = 64, MIB = 1024 * 1024 };
 
 static bool message(MsArena *arena, MsProjectError *error, MsStrBuild *text) {
   ms_project_error_message(error, ms_message_take_builder(arena, text));
@@ -20,10 +24,7 @@ static bool fail_text(MsArena *arena, MsProjectError *error, const char *text) {
 
 static MsSpan directory_of(MsSpan path) {
   const MsSpan parent = ms_path_parent(path);
-  if (parent.len == 0 && ms_path_is_absolute(path)) {
-    return ms_span_of_text("/");
-  }
-  return parent;
+  return parent.len == 0 && ms_path_is_absolute(path) ? ms_span_of_text("/") : parent;
 }
 
 static bool last_element_is_name(MsSpan path) {
@@ -63,11 +64,7 @@ static size_t declared_names(MsArena *arena, const MsManifest *manifest, MsSpan 
   for (size_t i = 0; i < total; i++) {
     const MsSpan name = i < manifest->aliases.len ? manifest->aliases.ptr[i].name
                                                   : manifest->deps.ptr[i - manifest->aliases.len].name;
-    bool known = false;
-    for (size_t j = 0; j < count; j++) {
-      known = known || ms_span_equal(all[j], name);
-    }
-    if (!known) {
+    if (!ms_project_span_in(all, count, name)) {
       all[count++] = name;
     }
   }
@@ -180,7 +177,7 @@ static bool bare_error(MsArena *arena, MsSpan path, MsProjectError *error) {
 /* The path an import `path` written in `importer` names, before symbolic links are resolved. `manifest` holds
  * the aliases and embeds, or is NULL for a standalone file. */
 static bool ms_project_import_target(MsArena *arena, const MsManifest *manifest, MsSpan importer, MsSpan path,
-                              MsSpan *target, MsProjectError *error) {
+                                     MsSpan *target, MsProjectError *error) {
   size_t at = 0;
   if (ms_span_find(path, ms_span_of_text("\\"), &at)) {
     return fail_text(arena, error,
@@ -241,10 +238,8 @@ static bool overlay_path(MsArena *arena, MsSpan path, const MsOverlay *overlay, 
   if (!ms_file_real_path(directory_of(path), &parent)) {
     return false;
   }
-  MsStrBuild joined = ms_strbuild_new();
-  ms_path_append_joined(&joined, ms_string_span(&parent), ms_path_file_name(path));
+  *canonical = ms_project_join(arena, ms_string_span(&parent), ms_path_file_name(path));
   ms_string_release(&parent);
-  *canonical = ms_message_take_builder(arena, &joined);
   return overlay_has(overlay, path) || overlay_has(overlay, *canonical);
 }
 
@@ -266,18 +261,8 @@ static bool escapes_root(MsArena *arena, MsSpan root, MsSpan canonical, MsSpan p
 
 bool ms_project_source_path(MsArena *arena, MsSpan root, MsSpan path, const MsOverlay *overlay,
                             MsSpan *canonical, MsProjectError *error) {
-  MsStrBuild joined = ms_strbuild_new();
-  if (ms_path_is_absolute(path)) {
-    ms_strbuild_append(&joined, path);
-  } else {
-    ms_path_append_joined(&joined, root, path);
-  }
-  const MsSpan full = ms_message_take_builder(arena, &joined);
-  MsString real = ms_string_empty();
-  if (ms_file_real_path(full, &real)) {
-    *canonical = ms_arena_copy(arena, ms_string_span(&real));
-    ms_string_release(&real);
-  } else {
+  const MsSpan full = ms_path_is_absolute(path) ? path : ms_project_join(arena, root, path);
+  if (!ms_project_real_path(arena, full, canonical, NULL)) {
     const int os_error = errno;
     const bool absent = os_error == OS_ENOENT && overlay != NULL && overlay->count != 0;
     if (!absent || !overlay_path(arena, full, overlay, canonical)) {
@@ -401,12 +386,7 @@ size_t ms_target_suffixes(const char *suffixes[3]) {
 /* The module an import of `target` loads on this target: `name_<os>_<arch>.ms`, `name_<os>.ms`, `name_posix.ms`
  * (Linux and macOS), then `name.ms` itself, whichever exists first. A module with no suffixed file is unchanged. */
 static MsSpan target_file(MsArena *arena, MsSpan root, MsSpan original) {
-  MsSpan target = original;
-  if (!ms_path_is_absolute(target)) {
-    MsStrBuild joined = ms_strbuild_new();
-    ms_path_append_joined(&joined, root, target);
-    target = ms_message_take_builder(arena, &joined);
-  }
+  const MsSpan target = ms_path_is_absolute(original) ? original : ms_project_join(arena, root, original);
   MsSpan found = {0};
   const char *suffixes[3];
   const size_t count = ms_target_suffixes(suffixes);
@@ -431,6 +411,330 @@ bool ms_project_resolve_in(MsArena *arena, const MsManifest *manifest, MsSpan ro
     return true;
   }
   const MsSpan base = confinement_root(manifest, root, importer, path, target);
-  return ms_project_source_path(arena, base, target_file(arena, base, target), overlay,
-                                canonical, error);
+  return ms_project_source_path(arena, base, target_file(arena, base, target), overlay, canonical, error);
+}
+
+/* ---- [embed] generated modules ---- */
+
+static const char PRELUDE[] =
+    "import (\n"
+    "\tBytes from \"@std/bytes.ms\",\n"
+    "\tEmbeddedTree, embedded_tree, msstd_embed_bytes from \"@std/os/tree.ms\",\n"
+    ")\n"
+    "// Generated from an [embed] table of ms.toml; edit the files in the directory, not this\n"
+    "// module. The compiler places the bytes of each file in the program's read-only data;\n"
+    "// making the tree costs one map entry per file, and a read copies only the file asked\n"
+    "// for.\n";
+
+typedef struct Found {
+  MsSpan path;   /* below the embedded root */
+  MsSpan source; /* on disk */
+  bool directory;
+} Found;
+
+MS_LIST_DEFINE(FoundList, found_list, Found)
+
+typedef struct Walk {
+  MsArena *arena;
+  FoundList found;
+  MsProjectError *error;
+} Walk;
+
+static bool walk_failure(Walk *w, MsStrBuild *text) {
+  ms_project_error_message(w->error, ms_message_take_builder(w->arena, text));
+  return false;
+}
+
+static int64_t entry_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
+  (void)env;
+  const MsDirEntry *x = (const void *)a;
+  const MsDirEntry *y = (const void *)b;
+  return ms_span_compare(ms_string_span(&x->name), ms_string_span(&y->name));
+}
+
+static bool walk_directory(Walk *w, MsSpan root, MsSpan relative);
+
+static bool walk_entry(Walk *w, MsSpan root, MsSpan relative, const MsDirEntry *entry) {
+  const MsSpan name = ms_string_span(&entry->name);
+  const MsSpan path = relative.len == 0 ? ms_arena_copy(w->arena, name) : ms_project_join(w->arena, relative, name);
+  const MsSpan source = ms_project_join(w->arena, root, path);
+  MsStrBuild text = ms_strbuild_new();
+  if (entry->kind == MS_PATH_SYMLINK) {
+    ms_strbuild_append_text(&text, "embedded ");
+    ms_strbuild_append(&text, path);
+    ms_strbuild_append_text(&text, " is a symbolic link; copy the file into the directory instead, since links are not followed");
+    return walk_failure(w, &text);
+  }
+  if (entry->kind != MS_PATH_FILE && entry->kind != MS_PATH_DIRECTORY) {
+    ms_strbuild_append_text(&text, "embedded ");
+    ms_strbuild_append(&text, path);
+    ms_strbuild_append_text(&text, " is neither a file nor a directory; remove it");
+    return walk_failure(w, &text);
+  }
+  ms_strbuild_free(&text);
+  const bool directory = entry->kind == MS_PATH_DIRECTORY;
+  found_list_push(&w->found, (Found){.path = path, .source = source, .directory = directory});
+  return !directory || walk_directory(w, root, path);
+}
+
+static bool walk_directory(Walk *w, MsSpan root, MsSpan relative) {
+  const MsSpan directory = relative.len == 0 ? root : ms_project_join(w->arena, root, relative);
+  MsDirEntryList entries = {0};
+  if (!ms_dir_list(directory, &entries)) {
+    ms_project_error_path(w->error, "read directory", directory, errno);
+    ms_dir_entries_free(&entries);
+    return false;
+  }
+  ms_sort((uint8_t *)entries.ptr, entries.len, sizeof(MsDirEntry), entry_order, NULL);
+  bool ok = true;
+  for (size_t i = 0; ok && i < entries.len; i++) {
+    const MsSpan name = ms_string_span(&entries.ptr[i].name);
+    if (!ms_utf8_is_valid(name.ptr, name.len)) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "embedded name in ");
+      ms_strbuild_append(&text, directory);
+      ms_strbuild_append_text(&text, " is not valid UTF-8; rename it");
+      ok = walk_failure(w, &text);
+    } else {
+      ok = walk_entry(w, root, relative, &entries.ptr[i]);
+    }
+  }
+  ms_dir_entries_free(&entries);
+  return ok;
+}
+
+static int64_t compare_folded_path(uint8_t *env, const uint8_t *left, const uint8_t *right) {
+  const Found *found = (const Found *)(const void *)env;
+  const MsSpan a = found[*(const size_t *)(const void *)left].path;
+  const MsSpan b = found[*(const size_t *)(const void *)right].path;
+  const size_t n = a.len < b.len ? a.len : b.len;
+  for (size_t i = 0; i < n; i++) {
+    const uint8_t x = a.ptr[i] >= 'A' && a.ptr[i] <= 'Z' ? (uint8_t)(a.ptr[i] + 32) : a.ptr[i];
+    const uint8_t y = b.ptr[i] >= 'A' && b.ptr[i] <= 'Z' ? (uint8_t)(b.ptr[i] + 32) : b.ptr[i];
+    if (x != y) {
+      return x < y ? -1 : 1;
+    }
+  }
+  return a.len < b.len ? -1 : a.len > b.len ? 1 : 0;
+}
+
+static bool check_case(Walk *w) {
+  if (w->found.len < 2) {
+    return true;
+  }
+  size_t *order = ms_alloc_zeroed(w->found.len * sizeof(size_t));
+  for (size_t i = 0; i < w->found.len; i++) {
+    order[i] = i;
+  }
+  ms_sort((uint8_t *)order, w->found.len, sizeof(size_t), compare_folded_path, (uint8_t *)w->found.ptr);
+  bool ok = true;
+  for (size_t i = 1; i < w->found.len; i++) {
+    if (compare_folded_path((uint8_t *)w->found.ptr, (const uint8_t *)&order[i - 1], (const uint8_t *)&order[i]) == 0) {
+      const size_t first = order[i - 1] < order[i] ? order[i] : order[i - 1];
+      const size_t second = order[i - 1] < order[i] ? order[i - 1] : order[i];
+      MsStrBuild text = ms_strbuild_new();
+      ms_strbuild_append_text(&text, "embedded ");
+      ms_strbuild_append(&text, w->found.ptr[first].path);
+      ms_strbuild_append_text(&text, " and ");
+      ms_strbuild_append(&text, w->found.ptr[second].path);
+      ms_strbuild_append_text(&text, " differ only by letter case; rename one so the program behaves the same on every filesystem");
+      ok = walk_failure(w, &text);
+      break;
+    }
+  }
+  ms_free(order);
+  return ok;
+}
+
+static void append_base64(MsStrBuild *out, MsSpan data) {
+  static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  for (size_t at = 0; at < data.len; at += 3) {
+    const size_t left = data.len - at;
+    const uint32_t n = ((uint32_t)data.ptr[at] << 16) | ((left > 1 ? (uint32_t)data.ptr[at + 1] : 0) << 8) |
+                       (left > 2 ? (uint32_t)data.ptr[at + 2] : 0);
+    for (size_t i = 0; i < 4; i++) {
+      ms_strbuild_append_byte(out, i <= left ? (uint8_t)alphabet[(n >> (18 - 6 * i)) & 63] : '=');
+    }
+  }
+}
+
+static bool append_escaped(MsStrBuild *out, MsSpan text, MsString *refusal) {
+  for (size_t i = 0; i < text.len; i++) {
+    const uint8_t c = text.ptr[i];
+    if (c < 0x20 || c == 0x7f) {
+      MsStrBuild msg = ms_strbuild_new();
+      ms_strbuild_append_text(&msg, "embedded name \"");
+      ms_strbuild_append(&msg, text);
+      ms_strbuild_append_text(&msg, "\" has a control character; rename it");
+      *refusal = ms_strbuild_finish(&msg);
+      return false;
+    }
+    if (c == '"' || c == '\\') {
+      ms_strbuild_append_byte(out, '\\');
+    }
+    ms_strbuild_append_byte(out, c);
+  }
+  return true;
+}
+
+typedef struct Emit {
+  MsStrBuild loads;
+  MsStrBuild paths;
+  MsStrBuild dirs;
+  size_t files, directories;
+  uint64_t total;
+} Emit;
+
+static bool emit_failure(Walk *w, const char *head, MsSpan name, const char *tail) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append_text(&text, head);
+  ms_strbuild_append(&text, name);
+  ms_strbuild_append_text(&text, tail);
+  return walk_failure(w, &text);
+}
+
+static bool emit_file(Walk *w, Emit *emit, const Found *item, MsSpan path_literal, MsSpan name) {
+  MsBytes data = {0};
+  if (!ms_file_read(item->source, &data)) {
+    ms_project_error_path(w->error, "read", item->source, errno);
+    return false;
+  }
+  const bool too_big = data.len > (uint64_t)MAX_FILE_MIB * MIB;
+  emit->total += data.len;
+  if (too_big || emit->total > (uint64_t)MAX_TOTAL_MIB * MIB) {
+    ms_bytes_free(&data);
+    return too_big ? emit_failure(w, "embedded ", item->path, " is larger than 16 MiB; keep large data outside the program")
+                   : emit_failure(w, "embedded ", name, " holds more than 64 MiB; keep large data outside the program");
+  }
+  ms_strbuild_printf(&emit->loads, "fn file_%zu() Bytes {\n    return msstd_embed_bytes(\"", emit->files);
+  append_base64(&emit->loads, ms_bytes_span(&data));
+  ms_strbuild_append_text(&emit->loads, "\")\n}\n\n");
+  ms_strbuild_append_text(&emit->paths, emit->files == 0 ? "" : "\\n");
+  ms_strbuild_append(&emit->paths, path_literal);
+  emit->files++;
+  ms_bytes_free(&data);
+  return true;
+}
+
+static bool emit_item(Walk *w, Emit *emit, const Found *item, MsSpan name) {
+  MsStrBuild literal = ms_strbuild_new();
+  MsString refusal = ms_string_empty();
+  if (!append_escaped(&literal, item->path, &refusal)) {
+    ms_strbuild_free(&literal);
+    ms_project_error_message(w->error, ms_arena_copy(w->arena, ms_string_span(&refusal)));
+    ms_string_release(&refusal);
+    return false;
+  }
+  bool ok = true;
+  if (item->directory) {
+    ms_strbuild_append_text(&emit->dirs, emit->directories++ == 0 ? "" : "\\n");
+    ms_strbuild_append(&emit->dirs, ms_strbuild_span(&literal));
+  } else {
+    ok = emit_file(w, emit, item, ms_strbuild_span(&literal), name);
+  }
+  ms_strbuild_free(&literal);
+  return ok;
+}
+
+enum { DISPATCH_LEAF = 32 };
+
+static void emit_halves(MsStrBuild *out, size_t first, size_t last, size_t depth) {
+  if (last - first == 1) {
+    for (size_t i = 0; i < depth; i++) {
+      ms_strbuild_append_text(out, "    ");
+    }
+    ms_strbuild_printf(out, "return file_%zu()\n", first);
+    return;
+  }
+  const size_t middle = first + (last - first) / 2;
+  for (size_t i = 0; i < depth; i++) {
+    ms_strbuild_append_text(out, "    ");
+  }
+  ms_strbuild_printf(out, "if index < %zu {\n", middle);
+  emit_halves(out, first, middle, depth + 1);
+  for (size_t i = 0; i < depth; i++) {
+    ms_strbuild_append_text(out, "    ");
+  }
+  ms_strbuild_append_text(out, "}\n");
+  emit_halves(out, middle, last, depth);
+}
+
+static void emit_load(MsStrBuild *out, size_t first, size_t last) {
+  const size_t middle = first + (last - first) / 2;
+  if (last - first > DISPATCH_LEAF) {
+    emit_load(out, first, middle);
+    emit_load(out, middle, last);
+  }
+  ms_strbuild_printf(out, "fn load_%zu_%zu(index Int) Bytes {\n", first, last);
+  if (last - first > DISPATCH_LEAF) {
+    ms_strbuild_printf(out, "    if index < %zu {\n        return load_%zu_%zu(index)\n    }\n    return load_%zu_%zu(index)\n}\n\n",
+                       middle, first, middle, middle, last);
+  } else {
+    emit_halves(out, first, last, 1);
+    ms_strbuild_append_text(out, "}\n\n");
+  }
+}
+
+bool ms_project_embed_generate(MsArena *arena, MsSpan name, MsSpan directory, MsSpan *source,
+                               MsProjectError *error) {
+  Walk walk = {.arena = arena, .error = error};
+  Emit emit = {.loads = ms_strbuild_new(), .paths = ms_strbuild_new(), .dirs = ms_strbuild_new()};
+  bool ok = walk_directory(&walk, directory, (MsSpan){0}) && check_case(&walk);
+  for (size_t i = 0; ok && i < walk.found.len; i++) {
+    ok = emit_item(&walk, &emit, &walk.found.ptr[i], name);
+  }
+  if (ok) {
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append_text(&text, PRELUDE);
+    ms_strbuild_append(&text, ms_strbuild_span(&emit.loads));
+    if (emit.files > 0) {
+      emit_load(&text, 0, emit.files);
+      ms_strbuild_printf(&text, "fn load(index Int) Bytes {\n    return load_0_%zu(index)\n}\n", emit.files);
+    } else {
+      ms_strbuild_append_text(&text, "fn load(index Int) Bytes {\n    return msstd_embed_bytes(\"\")\n}\n");
+    }
+    ms_strbuild_append_text(&text, "\nexport fn files() EmbeddedTree {\n"
+                                   "    var indexes = Map[String, Int]()\n    var directories = Set[String]()\n"
+                                   "    directories.add(\"\")\n");
+    if (emit.files > 0) {
+      ms_strbuild_append_text(&text, "    var number = 0\n    for path in \"");
+      ms_strbuild_append(&text, ms_strbuild_span(&emit.paths));
+      ms_strbuild_append_text(&text, "\".split(\"\\n\") {\n        indexes.add(path, number)\n        number += 1\n    }\n");
+    }
+    if (emit.directories > 0) {
+      ms_strbuild_append_text(&text, "    for path in \"");
+      ms_strbuild_append(&text, ms_strbuild_span(&emit.dirs));
+      ms_strbuild_append_text(&text, "\".split(\"\\n\") {\n        directories.add(path)\n    }\n");
+    }
+    ms_strbuild_append_text(&text, "    return embedded_tree(indexes, directories, load)\n}\n");
+    *source = ms_message_take_builder(arena, &text);
+  }
+  ms_strbuild_free(&emit.loads);
+  ms_strbuild_free(&emit.paths);
+  ms_strbuild_free(&emit.dirs);
+  found_list_free(&walk.found);
+  return ok;
+}
+
+MsSpan ms_project_embed_module_path(MsArena *arena, MsSpan root, MsSpan name) {
+  MsStrBuild text = ms_strbuild_new();
+  ms_strbuild_append(&text, root);
+  ms_strbuild_append_text(&text, "/.ms-embed/");
+  ms_strbuild_append(&text, ms_span_of(name.ptr + (name.len > 0 && name.ptr[0] == '@' ? 1 : 0),
+                                       name.len - (name.len > 0 && name.ptr[0] == '@' ? 1 : 0)));
+  ms_strbuild_append_text(&text, ".ms");
+  return ms_message_take_builder(arena, &text);
+}
+
+bool ms_project_embed_of(MsArena *arena, const MsManifest *manifest, MsSpan canonical, MsSpan *name,
+                         MsSpan *directory) {
+  for (size_t i = 0; manifest != NULL && i < manifest->embeds.len; i++) {
+    const MsManifestName *embed = &manifest->embeds.ptr[i];
+    if (ms_span_equal(ms_project_embed_module_path(arena, manifest->root, embed->name), canonical)) {
+      *name = embed->name;
+      *directory = embed->target;
+      return true;
+    }
+  }
+  return false;
 }

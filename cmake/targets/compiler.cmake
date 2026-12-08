@@ -48,8 +48,7 @@ add_custom_command(
   COMMENT "Indexing bundled function bodies")
 ms_library(ms_project compiler/project
   SOURCES
-    discover.c edit.c embed.c files.c lock.c load.c manifest.c manifest_packages.c project.c package.c resolve.c
-    attach.c attach_effects.c semver.c solve.c solve_choose.c toml.c workspace.c ${std_embedded} ${std_bodies}
+    attach.c load.c lock.c manifest.c project.c resolve.c solve.c toml.c ${std_embedded} ${std_bodies}
   LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm
