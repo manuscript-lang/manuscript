@@ -7,7 +7,11 @@
 
 /* ---- diagnostic code and subcode classification ---- */
 
-static const MsSubcode SUBCODES[] = {
+typedef struct Subcode {
+  const char *family, *needle, *code;
+} Subcode;
+
+static const Subcode SUBCODES[] = {
     {"MS2001", "unknown binding", "MS2001.1"},
     {"MS2001", "unknown type", "MS2001.2"},
     {"MS2001", "unknown or ambiguous member", "MS2001.3"},
@@ -36,7 +40,18 @@ static const MsSubcode SUBCODES[] = {
     {"MS3000", "type arguments, found ", "MS3000.20"},
 };
 
-static const char *const TYPE_RULES[][2] = {
+typedef const char *const CodeRule[2];
+
+static CodeRule PARSE_RULES[] = {
+    {"indent", "MS1002"}, {"suite", "MS1002"},   {"tabs", "MS1002"},
+    {"UTF-8", "MS1001"},  {"scalar", "MS1001"},  {"escape", "MS1001"}, {"literal", "MS1001"},
+};
+
+static CodeRule RESOLUTION_RULES[] = {
+    {"module", "MS2002"}, {"import", "MS2002"}, {"path", "MS2002"}, {"alias", "MS2002"},
+};
+
+static CodeRule TYPE_RULES[] = {
     {"duplicate argument", "MS3002"},
     {"missing argument", "MS3003"},
     {"unknown argument", "MS3004"},
@@ -59,65 +74,45 @@ static bool contains(MsSpan text, const char *needle) {
   return ms_find(text.ptr, text.len, pattern.ptr, pattern.len) != SIZE_MAX;
 }
 
-/* The text before the first occurrence of `separator`, or all of it. */
 static MsSpan before(MsSpan text, const char *separator) {
   MsSpan pattern = ms_span_of_text(separator);
   size_t at = ms_find(text.ptr, text.len, pattern.ptr, pattern.len);
   return at == SIZE_MAX ? text : ms_span_of(text.ptr, at);
 }
 
-static const char *parse_code(MsSpan cause) {
-  if (ms_span_starts_with_text(cause, "string-literal match patterns")) {
-    return "MS1000";
-  }
-  if (contains(cause, "indent") || contains(cause, "suite") || contains(cause, "tabs")) {
-    return "MS1002";
-  }
-  bool literal = contains(cause, "UTF-8") || contains(cause, "scalar") || contains(cause, "escape") ||
-                 contains(cause, "literal");
-  return literal ? "MS1001" : "MS1000";
-}
-
-static const char *resolution_code(MsSpan cause) {
-  if (ms_span_starts_with_text(cause, "redundant prelude import ")) {
-    return "MS2003";
-  }
-  bool module = contains(cause, "module") || contains(cause, "import") || contains(cause, "path") ||
-                contains(cause, "alias");
-  return module ? "MS2002" : "MS2001";
-}
-
-static const char *type_code(MsSpan cause) {
-  for (size_t index = 0; index < MS_COUNT_OF(TYPE_RULES); index++) {
-    if (contains(cause, TYPE_RULES[index][0])) {
-      return TYPE_RULES[index][1];
+static const char *match_code(MsSpan cause, CodeRule *rules, size_t n, const char *fallback) {
+  for (size_t i = 0; i < n; i++) {
+    if (contains(cause, rules[i][0])) {
+      return rules[i][1];
     }
   }
-  return "MS3000";
+  return fallback;
 }
 
 const char *ms_code_for(const char *phase, MsSpan message) {
-  /* Messages read "<cause>; <fix>"; a trailing " (in <use site>)" is not part of the rule. */
   MsSpan cause = before(before(message, "; "), " (in ");
   MsSpan name = ms_span_of_text(phase);
   if (ms_span_is_text(name, "parse")) {
-    return parse_code(cause);
+    return ms_span_starts_with_text(cause, "string-literal match patterns")
+               ? "MS1000"
+               : match_code(cause, PARSE_RULES, MS_COUNT_OF(PARSE_RULES), "MS1000");
   }
   if (ms_span_is_text(name, "resolution")) {
-    return resolution_code(cause);
+    return ms_span_starts_with_text(cause, "redundant prelude import ")
+               ? "MS2003"
+               : match_code(cause, RESOLUTION_RULES, MS_COUNT_OF(RESOLUTION_RULES), "MS2001");
   }
   if (ms_span_is_text(name, "type")) {
-    return type_code(cause);
+    return match_code(cause, TYPE_RULES, MS_COUNT_OF(TYPE_RULES), "MS3000");
   }
   return ms_span_is_text(name, "lowering") ? "MS4000" : "MS0000";
 }
 
-const MsSubcode *ms_subcode_for(const char *family, MsSpan message) {
+static const char *subcode_for(const char *family, MsSpan message) {
   MsSpan cause = before(message, "; ");
-  for (size_t index = 0; index < MS_COUNT_OF(SUBCODES); index++) {
-    if (ms_span_is_text(ms_span_of_text(family), SUBCODES[index].family) &&
-        contains(cause, SUBCODES[index].needle)) {
-      return &SUBCODES[index];
+  for (size_t i = 0; i < MS_COUNT_OF(SUBCODES); i++) {
+    if (ms_span_is_text(ms_span_of_text(family), SUBCODES[i].family) && contains(cause, SUBCODES[i].needle)) {
+      return SUBCODES[i].code;
     }
   }
   return NULL;
@@ -125,8 +120,8 @@ const MsSubcode *ms_subcode_for(const char *family, MsSpan message) {
 
 /* ---- JSON diagnostic formatting ---- */
 
-static void indent(MsStrBuild *out, size_t spaces) {
-  for (size_t index = 0; index < spaces; index++) {
+static void spaces_out(MsStrBuild *out, size_t n) {
+  for (size_t i = 0; i < n; i++) {
     ms_strbuild_append_byte(out, ' ');
   }
 }
@@ -146,7 +141,7 @@ void ms_json_string(MsStrBuild *out, MsSpan text) {
     static const struct {
       uint32_t ch;
       const char *esc;
-    } escapes[] = {{'"', "\\\""},  {'\\', "\\\\"}, {'\n', "\\n"}, {'\r', "\\r"},
+    } escapes[] = {{'"', "\\\""}, {'\\', "\\\\"}, {'\n', "\\n"}, {'\r', "\\r"},
                    {'\t', "\\t"}, {0x08, "\\b"},  {0x0c, "\\f"}};
     const char *esc = NULL;
     for (size_t i = 0; i < MS_COUNT_OF(escapes); i++) {
@@ -169,7 +164,7 @@ void ms_json_string(MsStrBuild *out, MsSpan text) {
 }
 
 static void member(MsStrBuild *out, size_t depth, const char *name, uint64_t value, bool last) {
-  indent(out, depth * 2);
+  spaces_out(out, depth * 2);
   ms_strbuild_append_byte(out, '"');
   ms_strbuild_append_text(out, name);
   ms_strbuild_append_text(out, "\": ");
@@ -179,14 +174,14 @@ static void member(MsStrBuild *out, size_t depth, const char *name, uint64_t val
 
 void ms_json_position(MsStrBuild *out, MsSpan file, MsPos pos, size_t depth) {
   ms_strbuild_append_text(out, "{\n");
-  indent(out, (depth + 1) * 2);
+  spaces_out(out, (depth + 1) * 2);
   ms_strbuild_append_text(out, "\"file\": ");
   ms_json_string(out, file);
   ms_strbuild_append_text(out, ",\n");
   member(out, depth + 1, "line", pos.line, false);
   member(out, depth + 1, "column", pos.column, false);
   member(out, depth + 1, "offset", pos.offset, true);
-  indent(out, depth * 2);
+  spaces_out(out, depth * 2);
   ms_strbuild_append_byte(out, '}');
 }
 
@@ -219,11 +214,11 @@ static void diag_finish(MsStrBuild *out, MsSpan file, const MsDiag *diag) {
 
 void ms_json_diag(MsStrBuild *out, MsSpan file, const char *phase, const MsDiag *diag) {
   const char *family = ms_code_for(phase, diag->message);
-  const MsSubcode *kind = ms_subcode_for(family, diag->message);
+  const char *subcode = subcode_for(family, diag->message);
   ms_strbuild_append_text(out, "    {\n      \"code\": ");
   ms_json_string(out, ms_span_of_text(family));
-  if (kind != NULL) {
-    text_field(out, "subcode", ms_span_of_text(kind->code));
+  if (subcode != NULL) {
+    text_field(out, "subcode", ms_span_of_text(subcode));
   }
   text_field(out, "phase", ms_span_of_text(phase));
   diag_finish(out, file, diag);

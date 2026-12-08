@@ -1,12 +1,255 @@
-/* syntax/format_layout.c: expression group tree, wrapping, and rendering. */
+/* syntax/format_layout.c: statement grouping, expression group tree, wrapping, and rendering. */
 #include "compiler/syntax/format_internal.h"
 #include "compiler/syntax/walk.h"
+
+/* ---- statement expression grouping ---- */
+
+typedef struct Call {
+  size_t open, close;
+} Call;
+MS_LIST_DEFINE(CallList, call_list, Call)
+
+typedef struct Grouper {
+  Fmt *fmt;
+  MsSpan source;
+  const MsToken *tokens;
+  size_t ntokens;
+  size_t *pairs;
+  EditList edits;
+  bool strip;
+} Grouper;
+
+static size_t group_start_of(const Grouper *g, uint32_t offset) {
+  size_t low = 0, high = g->ntokens;
+  while (low < high) {
+    const size_t mid = low + (high - low) / 2;
+    if (g->tokens[mid].pos.offset <= offset) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low == 0 || g->tokens[low - 1].pos.offset != offset ? FMT_NONE : low - 1;
+}
+
+static MsSpan group_flat(const Grouper *g, size_t from, size_t to) {
+  MsStrBuild flat = {0};
+  fmt_tokens_flat(g->source, g->tokens, from, to, &flat);
+  return fmt_take(g->fmt, &flat);
+}
+
+static void group_unwrap_chain(Grouper *g, size_t start) {
+  const MsToken *tokens = g->tokens;
+  const size_t close = g->pairs[start];
+  if (close == FMT_NONE || tokens[start].kind != MS_T_LParen) {
+    return;
+  }
+  if (start > 0) {
+    switch ((MsTok)tokens[start - 1].kind) {
+    case MS_T_Assign:
+    case MS_T_ColonAssign:
+    case MS_T_Return:
+    case MS_T_Newline:
+    case MS_T_BlockOpen:
+    case MS_T_BlockClose: break;
+    default: return;
+    }
+  }
+  if (close + 1 < g->ntokens) {
+    switch ((MsTok)tokens[close + 1].kind) {
+    case MS_T_Newline:
+    case MS_T_BlockClose:
+    case MS_T_Colon:
+    case MS_T_Eof: break;
+    default: return;
+    }
+  }
+  int depth = 0, dots = 0;
+  for (size_t i = start + 1; i < close; i++) {
+    const MsTok k = (MsTok)tokens[i].kind;
+    if (FMT_HAS(k, MS_TF_OPEN)) {
+      depth++;
+    } else if (FMT_HAS(k, MS_TF_CLOSE)) {
+      depth--;
+    } else if (k == MS_T_Dot && depth == 0) {
+      dots++;
+    } else if (k == MS_T_Newline || k == MS_T_BlockOpen || k == MS_T_BlockClose || k == MS_T_Fn || k == MS_T_If ||
+               k == MS_T_Else || (depth == 0 && (k == MS_T_And || k == MS_T_Or || FMT_HAS(k, MS_TF_CMP) ||
+                                                 FMT_HAS(k, MS_TF_ARITH)))) {
+      return;
+    }
+  }
+  const MsSpan inner = fmt_slice(g->source, tokens[start].hi, tokens[close].lo);
+  if (dots >= 1 && !fmt_has_text(inner, "//") && tokens[start + 1].kind != MS_T_Dot) {
+    edit_list_push(&g->edits,
+                   ((FmtEdit){.from = tokens[start].lo, .to = tokens[close].hi, .text = group_flat(g, start + 1, close)}));
+  }
+}
+
+static bool group_hugs(const Grouper *g, size_t start, size_t column, const CallList *calls) {
+  MsStrBuild buf = {0};
+  bool fits = false;
+  for (size_t c = 0; c < calls->len && !fits; c++) {
+    ms_strbuild_clear(&buf);
+    fmt_tokens_flat(g->source, g->tokens, start, calls->ptr[c].open + 1, &buf);
+    fits = column + ms_strbuild_length(&buf) <= FMT_WIDTH;
+  }
+  ms_strbuild_free(&buf);
+  return fits;
+}
+
+static void group_wrap(Grouper *g, size_t start, uint32_t limit) {
+  if (g->strip) {
+    return;
+  }
+  const MsToken *tokens = g->tokens;
+  CallList calls = {0};
+  size_t end = start;
+  int booleans = 0, dots = 0, operators = 0;
+  bool wrappable = true;
+  while (end < g->ntokens && tokens[end].pos.offset < limit) {
+    const size_t close = g->pairs[end];
+    if (close != FMT_NONE) {
+      if (tokens[end].kind == MS_T_LParen && close > end + 3) {
+        call_list_push(&calls, ((Call){end, close}));
+      }
+      end = close + 1;
+      continue;
+    }
+    const MsTok kind = (MsTok)tokens[end].kind;
+    if (FMT_HAS(kind, MS_TF_LAYOUT)) {
+      wrappable = false;
+      break;
+    }
+    if (kind == MS_T_And || kind == MS_T_Or) {
+      booleans++;
+    } else if (kind == MS_T_Dot) {
+      dots++;
+    } else if (FMT_HAS(kind, MS_TF_ARITH | MS_TF_CMP)) {
+      operators++;
+    }
+    end++;
+  }
+  if (!wrappable || end == start) {
+    call_list_free(&calls);
+    return;
+  }
+  const int ops = booleans + operators;
+  const size_t column = tokens[start].pos.column - 1;
+  size_t width = column + fmt_chars(group_flat(g, start, end)) + (end < g->ntokens && tokens[end].kind == MS_T_Colon);
+  const bool hugs = ops == 0 && group_hugs(g, start, column, &calls);
+  call_list_free(&calls);
+  if (width > FMT_WIDTH && !hugs && (ops > 0 || dots >= 2)) {
+    edit_list_push(&g->edits,
+                   ((FmtEdit){.from = tokens[start].lo, .order = g->edits.len, .text = ms_span_of_text("(")}));
+    edit_list_push(
+        &g->edits,
+        ((FmtEdit){.from = tokens[end - 1].hi, .order = g->edits.len, .close = true, .text = ms_span_of_text(")")}));
+  }
+}
+
+static size_t group_value_start(const Grouper *g, const MsStmt *s, const MsExpr *value, size_t start) {
+  const MsToken *tokens = g->tokens;
+  switch ((MsStmtKind)s->kind) {
+  case MS_S_IF:
+    start += 1;
+    if (s->u.branch.binding != NULL) {
+      while (tokens[start].kind != MS_T_Assign && tokens[start].kind != MS_T_ColonAssign) {
+        start++;
+      }
+      start++;
+    }
+    break;
+  case MS_S_WHILE: start += 1; break;
+  case MS_S_RETURN: start += tokens[start].kind == MS_T_Return; break;
+  case MS_S_BIND:
+    if (tokens[start].kind == MS_T_Void) {
+      start += 1;
+      break;
+    }
+    MS_FALLTHROUGH;
+  case MS_S_ASSIGN:
+  case MS_S_FOR: {
+    const bool is_for = s->kind == MS_S_FOR;
+    while (is_for ? tokens[start].kind != MS_T_In
+                  : (tokens[start].kind != MS_T_Assign && tokens[start].kind != MS_T_ColonAssign)) {
+      if (g->pairs[start] != FMT_NONE) {
+        start = g->pairs[start];
+      }
+      start++;
+    }
+    start++;
+    break;
+  }
+  case MS_S_CALL:
+    for (size_t at = start; at < g->ntokens && tokens[at].pos.offset < value->end.offset;) {
+      if (g->pairs[at] != FMT_NONE) {
+        at = g->pairs[at] + 1;
+        continue;
+      }
+      if (tokens[at].kind == MS_T_Assign) {
+        return at + 1;
+      }
+      at++;
+    }
+    return start;
+  default: break;
+  }
+  return start;
+}
+
+static void group_stmt(void *ctx, const MsStmt *s) {
+  Grouper *g = ctx;
+  const MsExpr *value = fmt_is_destructure_head(s) ? NULL : fmt_statement_value(s);
+  if (value == NULL || fmt_suite_expression(value)) {
+    return;
+  }
+  const size_t start = group_start_of(g, s->pos.offset);
+  if (start == FMT_NONE || g->tokens[start].kind == MS_T_String || g->tokens[start].kind == MS_T_Fn) {
+    return;
+  }
+  group_wrap(g, group_value_start(g, s, value, start), value->end.offset);
+}
+
+bool fmt_group_statement_expressions(Fmt *f, MsSpan source, bool strip, MsSpan *out) {
+  MsLexed lexed;
+  if (!fmt_lex(f, source, &lexed)) {
+    return false;
+  }
+  size_t *pairs = MS_ARENA_NEW_ARRAY(f->arena, size_t, lexed.ntokens + 1);
+  (void)fmt_match_pairs(lexed.tokens, lexed.ntokens, false, pairs);
+  Grouper g = {.fmt = f, .source = source, .tokens = lexed.tokens, .ntokens = lexed.ntokens, .pairs = pairs, .strip = strip};
+  if (strip) {
+    for (size_t start = 0; start < lexed.ntokens; start++) {
+      group_unwrap_chain(&g, start);
+    }
+    (void)fmt_apply_edit_list(f, source, &g.edits, false, out);
+    return true;
+  }
+  MsModule module;
+  if (!fmt_parse(f, source, &module)) {
+    return false;
+  }
+  const MsVisitor visitor = {.ctx = &g, .stmt = group_stmt};
+  for (uint32_t i = 0; i < module.ndecls; i++) {
+    const MsDecl *d = module.decls[i];
+    if (d->kind == MS_D_CONST && !fmt_suite_expression(d->u.konst.value)) {
+      const size_t start = group_start_of(&g, d->u.konst.init_pos.offset);
+      if (start != FMT_NONE) {
+        group_wrap(&g, start, d->u.konst.value->end.offset);
+      }
+    }
+    ms_walk_decl(&visitor, d);
+  }
+  (void)fmt_apply_edit_list(f, source, &g.edits, true, out);
+  return true;
+}
 
 /* ---- group tree types ---- */
 
 typedef struct Node {
   MsToken tok;
-  int32_t group; /* index into the layout's groups, or -1 */
+  int32_t group;
   bool space;
 } Node;
 MS_LIST_DEFINE(NodeList, node_list, Node)
@@ -20,92 +263,53 @@ MS_LIST_DEFINE(NodesList, nodes_list, Nodes)
 typedef struct Group {
   MsToken open, close;
   Nodes nodes;
-  bool force;
-  bool parameters;
-  bool items;
-  bool list;
+  bool force, parameters, items, list;
 } Group;
 MS_LIST_DEFINE(GroupList, group_list, Group)
 
 typedef struct Layout {
   Fmt *fmt;
-  MsArena *arena; /* the tree */
+  MsArena *arena;
   MsSpan src;
   const MsSpan *lines;
   size_t nlines;
   GroupList groups;
-  uint32_t *by_open; /* by offset of an opening token: group index + 1 */
-  uint32_t *by_item; /* by offset of a group's first item: group index + 1 */
+  uint32_t *by_open, *by_item;
 } Layout;
 
-static inline Group *lay_group_at(const Layout *l, size_t gid) {
-  return &((Group *)l->groups.ptr)[gid];
-}
+static inline Group *lay_group_at(const Layout *l, size_t gid) { return &((Group *)l->groups.ptr)[gid]; }
+static inline MsSpan lay_text(const Layout *l, const MsToken *t) { return fmt_token_text(l->src, t); }
+static inline bool lay_is_trivia(const Node *n) { return FMT_HAS(n->tok.kind, MS_TF_LAYOUT) || n->tok.kind == MS_T_Comment; }
+static inline int32_t lay_lookup(const Layout *l, const uint32_t *t, uint32_t off) { return off <= l->src.len ? (int32_t)t[off] - 1 : -1; }
 
-static inline MsSpan lay_text(const Layout *l, const MsToken *t) {
-  return fmt_slice(l->src, t->lo, t->hi);
-}
-
-static inline bool lay_is_comment(const Node *n) {
-  return n->tok.kind == MS_T_Comment;
-}
-
-static inline bool lay_is_trivia(const Node *n) {
-  return fmt_layout_token((MsTok)n->tok.kind) || lay_is_comment(n);
-}
-
-static inline size_t lay_line_indent(const Layout *l, uint32_t line) {
-  return fmt_indent_of(l->lines[line - 1]);
-}
-
-static inline uint32_t *lay_slot(const Layout *l, uint32_t *table, uint32_t offset) {
-  return offset <= l->src.len ? &table[offset] : NULL;
-}
-
-static inline int32_t lay_lookup(const Layout *l, const uint32_t *table, uint32_t offset) {
-  return offset <= l->src.len ? (int32_t)table[offset] - 1 : -1;
-}
-
-/* ---- which groups hold parameters ---- */
-
-/* Offset of the token that starts `p`: its `var` or `move` keyword when it has one, else its name. */
-static uint32_t lay_param_start(const Layout *l, const MsParam *p) {
-  const char *keyword;
-  if (p->moving) {
-    keyword = "move";
-  } else if (p->is_mutable) {
-    keyword = "var";
-  } else {
-    return p->pos.offset;
-  }
-  const MsSpan before = fmt_trim_end(fmt_slice(l->src, 0, p->pos.offset));
-  if (!fmt_ends(before, keyword)) {
-    return p->pos.offset;
-  }
-  return (uint32_t)(before.len - ms_span_of_text(keyword).len);
-}
+/* ---- tokens and parameter markers ---- */
 
 static void flags_params(void *ctx, MsParams params) {
   Layout *l = ctx;
-  if (params.len > 0) {
-    const int32_t g = lay_lookup(l, l->by_item, lay_param_start(l, params.ptr[0]));
-    if (g >= 0) {
-      lay_group_at(l, (size_t)g)->parameters = true;
-      lay_group_at(l, (size_t)g)->items = true;
+  if (params.len == 0) {
+    return;
+  }
+  const MsParam *p = params.ptr[0];
+  uint32_t off = p->pos.offset;
+  if (p->moving || p->is_mutable) {
+    const char *kw = p->moving ? "move" : "var";
+    const MsSpan before = fmt_trim_end(fmt_slice(l->src, 0, off));
+    if (ms_span_ends_with_text(before, kw)) {
+      off = (uint32_t)(before.len - ms_span_of_text(kw).len);
     }
+  }
+  const int32_t g = lay_lookup(l, l->by_item, off);
+  if (g >= 0) {
+    lay_group_at(l, (size_t)g)->parameters = true;
+    lay_group_at(l, (size_t)g)->items = true;
   }
 }
 
-/* ---- tokens and trees ---- */
-
-/* The tokens with each line's trailing `//` comment added as a Comment token. Comments are
- * recovered only outside lexer tokens, so `//` and interpolation inside strings never become
- * formatter instructions. */
 static MsToken *lay_layout_tokens(Layout *l, const MsToken *tokens, size_t ntokens, size_t *count) {
   uint32_t *last = MS_ARENA_NEW_ARRAY(l->arena, uint32_t, l->nlines + 2);
   memset(last, 0, (l->nlines + 2) * sizeof *last);
   for (size_t i = 0; i < ntokens; i++) {
-    if (!fmt_layout_token((MsTok)tokens[i].kind) && tokens[i].pos.line <= l->nlines) {
+    if (!FMT_HAS(tokens[i].kind, MS_TF_LAYOUT) && tokens[i].pos.line <= l->nlines) {
       last[tokens[i].pos.line] = tokens[i].pos.column - 1 + (tokens[i].hi - tokens[i].lo);
     }
   }
@@ -115,27 +319,25 @@ static MsToken *lay_layout_tokens(Layout *l, const MsToken *tokens, size_t ntoke
     const MsSpan line = l->lines[index];
     const size_t tail = last[index + 1];
     if (tail <= line.len) {
-      const size_t at = fmt_find(fmt_slice(line, tail, line.len), ms_span_of_text("//"));
+      const size_t at = fmt_find_text(fmt_slice(line, tail, line.len), "//");
       if (at != FMT_NONE) {
         const size_t column = tail + at;
         const MsSpan text = fmt_trim_end_set(fmt_slice(line, column, line.len), " \t");
-        MsToken comment = {.kind = MS_T_Comment,
-                           .lo = (uint32_t)(offset + column),
-                           .hi = (uint32_t)(offset + column + text.len)};
-        comment.pos = (MsPos){(uint32_t)(offset + column), (uint32_t)index + 1, (uint32_t)column + 1};
-        comment.end = comment.pos;
-        token_list_push(&comments, comment);
+        MsPos pos = {(uint32_t)(offset + column), (uint32_t)index + 1, (uint32_t)column + 1};
+        token_list_push(&comments, ((MsToken){.kind = MS_T_Comment,
+                                              .lo = (uint32_t)(offset + column),
+                                              .hi = (uint32_t)(offset + column + text.len),
+                                              .pos = pos,
+                                              .end = pos}));
       }
     }
     offset += line.len + 1;
   }
-  const MsToken *found = comments.ptr;
-  const size_t nfound = comments.len;
-  MsToken *result = MS_ARENA_NEW_ARRAY(l->arena, MsToken, ntokens + nfound + 1);
+  MsToken *result = MS_ARENA_NEW_ARRAY(l->arena, MsToken, ntokens + comments.len + 1);
   size_t n = 0, next = 0;
   for (size_t i = 0; i < ntokens; i++) {
-    while (next < nfound && found[next].pos.offset <= tokens[i].pos.offset) {
-      result[n++] = found[next++];
+    while (next < comments.len && comments.ptr[next].pos.offset <= tokens[i].pos.offset) {
+      result[n++] = comments.ptr[next++];
     }
     result[n++] = tokens[i];
   }
@@ -150,11 +352,10 @@ static Nodes lay_sequence_tree(Layout *l, const MsToken *tokens, size_t ntokens,
   while (*at < ntokens && (int)tokens[*at].kind != close_kind) {
     const MsToken token = tokens[*at];
     (*at)++;
-    Node node = {.tok = token, .group = -1, .space = false};
-    if (!fmt_layout_token((MsTok)token.kind) && token.kind != MS_T_Comment) {
+    Node node = {.tok = token, .group = -1};
+    if (!FMT_HAS(token.kind, MS_TF_LAYOUT) && token.kind != MS_T_Comment) {
       token_list_push(code, token);
-      const size_t n = code->len;
-      node.space = n > 1 && fmt_token_space(code->ptr, n - 1);
+      node.space = code->len > 1 && fmt_token_space(code->ptr, code->len - 1);
     }
     const int end = token.kind == MS_T_LParen   ? MS_T_RParen
                   : token.kind == MS_T_LBracket ? MS_T_RBracket
@@ -162,38 +363,30 @@ static Nodes lay_sequence_tree(Layout *l, const MsToken *tokens, size_t ntokens,
                                                 : -1;
     if (end >= 0) {
       bool items = token.kind != MS_T_LParen;
-      const size_t ncode = code->len;
-      if (ncode > 1) {
-        const MsToken *before = &code->ptr[ncode - 2];
-        items = items || before->kind == MS_T_Name || before->kind == MS_T_RParen ||
-                before->kind == MS_T_RBracket || before->kind == MS_T_Fn;
+      if (code->len > 1) {
+        const MsTok bk = (MsTok)code->ptr[code->len - 2].kind;
+        items = items || bk == MS_T_Name || bk == MS_T_RParen || bk == MS_T_RBracket || bk == MS_T_Fn;
       }
       const Nodes children = lay_sequence_tree(l, tokens, ntokens, at, code, end);
-      const MsToken close_token = tokens[*at];
+      const MsToken close_token = tokens[(*at)++];
       token_list_push(code, close_token);
-      (*at)++;
-      // Only a nested suite keeps a group multi-line; authored line breaks otherwise
-      // collapse when the group fits.
       bool force = false;
       for (size_t i = 0; i < children.len; i++) {
         force = force || children.ptr[i].tok.kind == MS_T_Newline;
       }
       const size_t gid = l->groups.len;
-      *lay_slot(l, l->by_open, token.pos.offset) = (uint32_t)gid + 1;
+      if (token.pos.offset <= l->src.len) {
+        l->by_open[token.pos.offset] = (uint32_t)gid + 1;
+      }
       for (size_t i = 0; i < children.len; i++) {
         if (!lay_is_trivia(&children.ptr[i])) {
-          uint32_t *slot = lay_slot(l, l->by_item, children.ptr[i].tok.pos.offset);
-          if (slot != NULL) {
-            *slot = (uint32_t)gid + 1;
+          if (children.ptr[i].tok.pos.offset <= l->src.len) {
+            l->by_item[children.ptr[i].tok.pos.offset] = (uint32_t)gid + 1;
           }
           break;
         }
       }
-      group_list_push(&l->groups, ((Group){.open = token,
-                                           .close = close_token,
-                                           .nodes = children,
-                                           .force = force,
-                                           .items = items}));
+      group_list_push(&l->groups, ((Group){.open = token, .close = close_token, .nodes = children, .force = force, .items = items}));
       node.group = (int32_t)gid;
     }
     node_list_push(&nodes, node);
@@ -210,7 +403,6 @@ static Nodes lay_sequence_tree(Layout *l, const MsToken *tokens, size_t ntokens,
 
 /* ---- rendering ---- */
 
-/* The `.` of `?.`: a line cannot start with `?.`, so a chain never breaks there. */
 static bool lay_optional_dot(Nodes nodes, size_t index) {
   return nodes.ptr[index].tok.kind == MS_T_Dot && index > 0 && nodes.ptr[index - 1].tok.kind == MS_T_Question;
 }
@@ -223,27 +415,19 @@ static void lay_flat(const Layout *l, Nodes nodes, MsStrBuild *out) {
       continue;
     }
     if (ms_strbuild_length(out) != start && node->space) {
-      ms_strbuild_append_byte(out, (uint8_t)(' '));
+      ms_strbuild_append_byte(out, ' ');
     }
     if (node->group >= 0) {
       const Group *g = lay_group_at(l, (size_t)node->group);
-      fmt_put(out, lay_text(l, &g->open));
+      ms_strbuild_append(out, lay_text(l, &g->open));
       lay_flat(l, g->nodes, out);
-      fmt_put(out, lay_text(l, &g->close));
+      ms_strbuild_append(out, lay_text(l, &g->close));
     } else {
-      fmt_put(out, lay_text(l, &node->tok));
+      ms_strbuild_append(out, lay_text(l, &node->tok));
     }
   }
 }
 
-/* The flat text of `nodes` as a string in the arena. */
-static MsSpan lay_flat_text(const Layout *l, Nodes nodes) {
-  MsStrBuild out = {0};
-  lay_flat(l, nodes, &out);
-  return fmt_take(l->fmt, &out);
-}
-
-/* The width in scalars of the flat text of `nodes`. */
 static size_t lay_flat_width(const Layout *l, Nodes nodes) {
   MsStrBuild out = {0};
   lay_flat(l, nodes, &out);
@@ -252,7 +436,6 @@ static size_t lay_flat_width(const Layout *l, Nodes nodes) {
   return width;
 }
 
-/* Splits at the first-level `separator` tokens: slices of `nodes`, pushed on `parts` as Nodes. */
 static bool lay_separator_matches(MsTok kind, MsTok separator) {
   return kind == separator ||
          (ms_tok_meta[kind].prec >= 9 && ms_tok_meta[kind].prec == ms_tok_meta[separator].prec);
@@ -270,7 +453,6 @@ static void lay_split(Nodes nodes, MsTok separator, NodesList *parts) {
     size_t end = i;
     if (separator == MS_T_Comma) {
       end++;
-      // A trailing comment explains the item before this comma.
       while (end < nodes.len && nodes.ptr[end].tok.kind == MS_T_Comment &&
              nodes.ptr[end].tok.pos.line == node->tok.pos.line) {
         end++;
@@ -293,13 +475,12 @@ static size_t lay_split_breaker(Nodes nodes, int breaker, NodesList *parts) {
   return parts->len;
 }
 
-/* Pack atomic list values into rows using their printed width. */
 static bool lay_simple_items(const Nodes *parts, size_t count) {
   for (size_t p = 0; p < count; p++) {
     size_t values = 0;
     for (size_t i = 0; i < parts[p].len; i++) {
       const Node *node = &parts[p].ptr[i];
-      if (fmt_layout_token((MsTok)node->tok.kind) || node->tok.kind == MS_T_Comma) {
+      if (FMT_HAS(node->tok.kind, MS_TF_LAYOUT) || node->tok.kind == MS_T_Comma) {
         continue;
       }
       if (node->group >= 0 || node->tok.kind == MS_T_Comment) {
@@ -314,9 +495,6 @@ static bool lay_simple_items(const Nodes *parts, size_t count) {
   return count > 1;
 }
 
-/* The part of a source line after a parameter list that belongs to the same signature: the return
- * type, up to the suite colon, or up to the comma or closing delimiter that ends an enclosing
- * parameter. */
 static MsSpan lay_signature_tail(MsSpan tail) {
   int depth = 0;
   for (size_t i = 0; i < tail.len; i++) {
@@ -344,11 +522,9 @@ static bool lay_has_comment(Nodes nodes) {
   return false;
 }
 
-/* Drops an authored trailing comma when the group has no comments or suites, so a group that
- * collapses onto one line reads cleanly. */
 static Nodes lay_trim_trailing_comma(Nodes nodes) {
   ptrdiff_t last = (ptrdiff_t)nodes.len - 1;
-  while (last >= 0 && fmt_layout_token((MsTok)nodes.ptr[last].tok.kind)) {
+  while (last >= 0 && FMT_HAS(nodes.ptr[last].tok.kind, MS_TF_LAYOUT)) {
     last--;
   }
   if (last < 0 || nodes.ptr[last].group >= 0 || nodes.ptr[last].tok.kind != MS_T_Comma ||
@@ -358,38 +534,26 @@ static Nodes lay_trim_trailing_comma(Nodes nodes) {
   return (Nodes){nodes.ptr, (size_t)last};
 }
 
-/* The binding level of the operator at nodes[index] (`or` 1, ... member dot 12), or -1 when the
- * node is not one the layout breaks at. */
-static int lay_precedence(Nodes nodes, size_t index) {
-  const MsTok kind = (MsTok)nodes.ptr[index].tok.kind;
-  if (kind == MS_T_Dot) {
-    return lay_optional_dot(nodes, index) ? -1 : 12;
-  }
-  const int p = ms_tok_meta[kind].prec;
-  return p > 0 ? p : -1;
-}
-
-/* The operator the layout breaks at: the lowest precedence one among the first-level nodes, and
- * how many of it there are. -1 for none. */
 static int lay_layout_operators(Nodes nodes, size_t *count_out) {
-  int selected = -1;
-  int level = 13;
+  int selected = -1, level = 13;
   size_t count = 0;
   for (size_t index = 0; index < nodes.len; index++) {
     const Node *node = &nodes.ptr[index];
     if (node->tok.kind == MS_T_Newline || node->tok.kind == MS_T_Fn) {
       *count_out = 0;
-      return -1; // operators here belong to a callable body or type
+      return -1;
     }
     if (node->group >= 0) {
       continue;
     }
-    const int p = lay_precedence(nodes, index);
+    const MsTok kind = (MsTok)node->tok.kind;
+    const int p = kind == MS_T_Dot ? (lay_optional_dot(nodes, index) ? -1 : 12)
+                                   : (ms_tok_meta[kind].prec > 0 ? ms_tok_meta[kind].prec : -1);
     if (p < 0) {
       continue;
     }
     if (p < level) {
-      selected = node->tok.kind;
+      selected = (int)kind;
       level = p;
       count = 1;
     } else if (p == level) {
@@ -402,68 +566,8 @@ static int lay_layout_operators(Nodes nodes, size_t *count_out) {
 
 static void lay_item(const Layout *l, Nodes nodes, size_t indent, MsStrBuild *out);
 static void lay_group(const Layout *l, size_t gid, size_t indent, size_t column, size_t following, MsStrBuild *out);
-static void lay_sequence(const Layout *l, Nodes nodes, size_t indent, size_t column, bool prefix,
-                         MsStrBuild *out);
+static void lay_sequence(const Layout *l, Nodes nodes, size_t indent, size_t column, bool prefix, MsStrBuild *out);
 
-/* The items of a broken group, one per line, with a trailing comma when `trailing`. */
-static void lay_group_items(const Layout *l, const Group *g, Nodes nodes, const Nodes *parts, size_t nparts,
-                            bool trailing, size_t indent, MsStrBuild *out) {
-  // A comma after a callback body would belong to the body.
-  for (size_t i = 0; i < nodes.len; i++) {
-    trailing = trailing && nodes.ptr[i].tok.kind != MS_T_Comment && nodes.ptr[i].tok.kind != MS_T_Fn;
-  }
-  for (size_t i = 0; i < nparts; i++) {
-    const size_t start = ms_strbuild_length(out);
-    ms_strbuild_append_byte(out, (uint8_t)('\n'));
-    lay_item(l, parts[i], indent + 4, out);
-    if (ms_strbuild_length(out) == start + 1) {
-      out->bytes.len = start;
-    } else if (trailing && i + 1 == nparts) {
-      bool has_layout = false;
-      for (size_t k = 0; k < parts[i].len; k++) {
-        has_layout = has_layout || fmt_layout_token((MsTok)parts[i].ptr[k].tok.kind);
-      }
-      if (!has_layout) {
-        ms_strbuild_append_byte(out, (uint8_t)(','));
-      }
-    }
-  }
-  ms_strbuild_append_byte(out, (uint8_t)('\n'));
-  fmt_spaces(out, indent);
-  fmt_put(out, lay_text(l, &g->close));
-}
-
-/* The width after a group's closing delimiter that shares its last line. */
-static size_t lay_suffix_width(const Layout *l, const Group *g, size_t following) {
-  if (!g->parameters) {
-    return following;
-  }
-  const MsSpan line = l->lines[g->close.pos.line - 1];
-  const size_t from = g->close.pos.column - 1 + (g->close.hi - g->close.lo);
-  // A callback body and enclosing arguments do not belong to its signature, and neither do
-  // sibling parameters after a function-typed parameter.
-  return from <= line.len ? fmt_chars(lay_signature_tail(fmt_slice(line, from, line.len))) : 0;
-}
-
-/* Writes the group on one line when its contents lay out without a break: a child's complexity
- * or width can expand the containing argument. */
-static bool lay_try_one_line(const Layout *l, const Group *g, Nodes nodes, size_t indent, size_t column,
-                             MsStrBuild *out) {
-  MsStrBuild trial = {0};
-  lay_sequence(l, nodes, indent, column + (g->open.hi - g->open.lo), false, &trial);
-  const bool one_line = fmt_find_byte(fmt_tail(&trial, 0), '\n') == FMT_NONE;
-  if (one_line) {
-    fmt_put(out, lay_text(l, &g->open));
-    fmt_put(out, fmt_tail(&trial, 0));
-    fmt_put(out, lay_text(l, &g->close));
-  }
-  ms_strbuild_free(&trial);
-  return one_line;
-}
-
-/* Width of the text after a group on its line, up to the next group that has its own continuation
- * boundary: its contents must not force this group (such as a list before a map callback) to
- * expand as well. */
 static size_t lay_following_width(const Layout *l, Nodes rest, bool clause) {
   NodeList tail = {0};
   for (size_t i = 0; i < rest.len; i++) {
@@ -483,16 +587,11 @@ static size_t lay_following_width(const Layout *l, Nodes rest, bool clause) {
     node_list_push(&tail, next);
   }
   const Nodes nodes = {tail.ptr, tail.len};
-  size_t following = lay_flat_width(l, nodes);
-  if (nodes.len > 0 && nodes.ptr[0].space) {
-    following++;
-  }
+  const size_t following = lay_flat_width(l, nodes) + (nodes.len > 0 && nodes.ptr[0].space);
   node_list_free(&tail);
   return following;
 }
 
-/* An item's enclosing delimiters already allow continuation lines. Break its operators directly
- * rather than inserting another pair of parentheses. */
 static void lay_item(const Layout *l, Nodes nodes, size_t indent, MsStrBuild *out) {
   size_t count;
   const int breaker = lay_layout_operators(nodes, &count);
@@ -511,82 +610,91 @@ static void lay_item(const Layout *l, Nodes nodes, size_t indent, MsStrBuild *ou
       start = i + 1;
     }
   }
-  if (!long_line || (breaker == MS_T_Dot && count < 2) || fmt_is_comparison((MsTok)breaker)) {
-    fmt_put(out, fmt_tail(&text, 0)); // keep comparison operands together
+  if (!long_line || (breaker == MS_T_Dot && count < 2) || FMT_HAS(breaker, MS_TF_CMP)) {
+    ms_strbuild_append(out, fmt_tail(&text, 0));
     ms_strbuild_free(&text);
     return;
   }
   ms_strbuild_free(&text);
   NodesList parts = {0};
   lay_split(nodes, (MsTok)breaker, &parts);
-  const Nodes *list = parts.ptr;
   for (size_t index = 0; index < parts.len; index++) {
     if (index > 0) {
-      ms_strbuild_append_byte(out, (uint8_t)('\n'));
+      ms_strbuild_append_byte(out, '\n');
     }
-    lay_sequence(l, list[index], indent, indent, true, out);
+    lay_sequence(l, parts.ptr[index], indent, indent, true, out);
   }
   nodes_list_free(&parts);
 }
 
 static void lay_packed(const Layout *l, const Group *g, const Nodes *parts, size_t nparts, size_t indent,
                        MsStrBuild *out) {
-  fmt_put(out, lay_text(l, &g->open));
+  ms_strbuild_append(out, lay_text(l, &g->open));
   size_t column = 0;
   for (size_t i = 0; i < nparts; i++) {
-    const MsSpan text = lay_flat_text(l, parts[i]);
+    MsStrBuild flat = {0};
+    lay_flat(l, parts[i], &flat);
+    const MsSpan text = fmt_take(l->fmt, &flat);
     const size_t width = fmt_chars(text);
     if (column == 0 || column + 1 + width > FMT_WIDTH) {
-      ms_strbuild_append_byte(out, (uint8_t)('\n'));
+      ms_strbuild_append_byte(out, '\n');
       fmt_spaces(out, indent + 4);
       column = indent + 4;
     } else {
-      ms_strbuild_append_byte(out, (uint8_t)(' '));
+      ms_strbuild_append_byte(out, ' ');
       column += 1;
     }
-    fmt_put(out, text);
+    ms_strbuild_append(out, text);
     column += width;
   }
-  ms_strbuild_append_byte(out, (uint8_t)('\n'));
+  ms_strbuild_append_byte(out, '\n');
   fmt_spaces(out, indent);
-  fmt_put(out, lay_text(l, &g->close));
-}
-
-/* The operator a group breaks at, or -1. */
-static int lay_group_breaker(const Group *g, Nodes nodes) {
-  size_t count;
-  int breaker = lay_layout_operators(nodes, &count);
-  if (g->items || (breaker == MS_T_Dot && count < 2) || (breaker >= 0 && fmt_is_comparison((MsTok)breaker))) {
-    breaker = -1; // keep each comparison or item group intact
-  }
-  return breaker;
+  ms_strbuild_append(out, lay_text(l, &g->close));
 }
 
 static void lay_group(const Layout *l, size_t gid, size_t indent, size_t column, size_t following, MsStrBuild *out) {
   const Group *g = lay_group_at(l, gid);
   const Nodes nodes = lay_trim_trailing_comma(g->nodes);
   MsStrBuild flat_buf = {0};
-  fmt_put(&flat_buf, lay_text(l, &g->open));
+  ms_strbuild_append(&flat_buf, lay_text(l, &g->open));
   lay_flat(l, nodes, &flat_buf);
-  fmt_put(&flat_buf, lay_text(l, &g->close));
+  ms_strbuild_append(&flat_buf, lay_text(l, &g->close));
   const MsSpan flat = fmt_take(l->fmt, &flat_buf);
-  const size_t suffix = lay_suffix_width(l, g, following);
-  bool force = g->force || column + fmt_chars(flat) + suffix > FMT_WIDTH || lay_has_comment(nodes);
-  const int breaker = lay_group_breaker(g, nodes);
+  size_t suffix = following;
+  if (g->parameters) {
+    const MsSpan line = l->lines[g->close.pos.line - 1];
+    const size_t from = g->close.pos.column - 1 + (g->close.hi - g->close.lo);
+    suffix = from <= line.len ? fmt_chars(lay_signature_tail(fmt_slice(line, from, line.len))) : 0;
+  }
+  const bool force = g->force || column + fmt_chars(flat) + suffix > FMT_WIDTH || lay_has_comment(nodes);
+  size_t count;
+  int breaker = lay_layout_operators(nodes, &count);
+  if (g->items || (breaker == MS_T_Dot && count < 2) || (breaker >= 0 && FMT_HAS(breaker, MS_TF_CMP))) {
+    breaker = -1;
+  }
   NodesList parts_buf = {0};
   lay_split(nodes, MS_T_Comma, &parts_buf);
   size_t nparts = parts_buf.len;
   if (nparts == 0) {
-    fmt_put(out, flat);
+    ms_strbuild_append(out, flat);
     nodes_list_free(&parts_buf);
     return;
   }
   const bool comma_separated = nparts > 1;
   if (!force) {
-    if (lay_try_one_line(l, g, nodes, indent, column, out)) {
+    MsStrBuild trial = {0};
+    lay_sequence(l, nodes, indent, column + (g->open.hi - g->open.lo), false, &trial);
+    size_t nl = 0;
+    const bool one_line = !ms_span_find_byte(fmt_tail(&trial, 0), '\n', &nl);
+    if (one_line) {
+      ms_strbuild_append(out, lay_text(l, &g->open));
+      ms_strbuild_append(out, fmt_tail(&trial, 0));
+      ms_strbuild_append(out, lay_text(l, &g->close));
+      ms_strbuild_free(&trial);
       nodes_list_free(&parts_buf);
       return;
     }
+    ms_strbuild_free(&trial);
   }
   nparts = lay_split_breaker(nodes, breaker, &parts_buf);
   const Nodes *parts = parts_buf.ptr;
@@ -595,34 +703,51 @@ static void lay_group(const Layout *l, size_t gid, size_t indent, size_t column,
     nodes_list_free(&parts_buf);
     return;
   }
-  // Keep an opener's trailing comment on its original line.
-  fmt_put(out, lay_text(l, &g->open));
+  ms_strbuild_append(out, lay_text(l, &g->open));
   if (nodes.len > 0 && nodes.ptr[0].tok.kind == MS_T_Comment &&
       nodes.ptr[0].tok.pos.line == g->open.pos.line) {
     ms_strbuild_append_text(out, "  ");
-    fmt_put(out, lay_text(l, &nodes.ptr[0].tok));
+    ms_strbuild_append(out, lay_text(l, &nodes.ptr[0].tok));
     const Nodes remaining = {nodes.ptr + 1, nodes.len - 1};
     lay_split(remaining, MS_T_Comma, &parts_buf);
     nparts = lay_split_breaker(remaining, breaker, &parts_buf);
     parts = parts_buf.ptr;
   }
-  const bool trailing = comma_separated && (g->items || g->parameters || g->list) &&
-                        (g->open.kind == MS_T_LParen || g->open.kind == MS_T_LBracket);
-  lay_group_items(l, g, nodes, parts, nparts, trailing, indent, out);
+  bool trailing = comma_separated && (g->items || g->parameters || g->list) &&
+                  (g->open.kind == MS_T_LParen || g->open.kind == MS_T_LBracket);
+  for (size_t i = 0; i < nodes.len; i++) {
+    trailing = trailing && nodes.ptr[i].tok.kind != MS_T_Comment && nodes.ptr[i].tok.kind != MS_T_Fn;
+  }
+  for (size_t i = 0; i < nparts; i++) {
+    const size_t start = ms_strbuild_length(out);
+    ms_strbuild_append_byte(out, '\n');
+    lay_item(l, parts[i], indent + 4, out);
+    if (ms_strbuild_length(out) == start + 1) {
+      out->bytes.len = start;
+    } else if (trailing && i + 1 == nparts) {
+      bool has_layout = false;
+      for (size_t k = 0; k < parts[i].len; k++) {
+        has_layout = has_layout || FMT_HAS(parts[i].ptr[k].tok.kind, MS_TF_LAYOUT);
+      }
+      if (!has_layout) {
+        ms_strbuild_append_byte(out, ',');
+      }
+    }
+  }
+  ms_strbuild_append_byte(out, '\n');
+  fmt_spaces(out, indent);
+  ms_strbuild_append(out, lay_text(l, &g->close));
   nodes_list_free(&parts_buf);
 }
 
-/* The writer of `sequence`: output text plus the column and indentation of its last line. */
 typedef struct SeqWriter {
   MsStrBuild *out;
-  size_t start;
-  size_t column;
-  size_t line_indent;
+  size_t start, column, line_indent;
 } SeqWriter;
 
 static void seq_measure_from(SeqWriter *w, size_t start) {
   const MsSpan text = fmt_tail(w->out, start);
-  const size_t newline = fmt_rfind_byte(text, '\n');
+  const size_t newline = ms_rfind(text.ptr, text.len, (const uint8_t *)"\n", 1);
   if (newline != FMT_NONE) {
     const MsSpan tail = fmt_slice(text, newline + 1, text.len);
     w->column = fmt_chars(tail);
@@ -634,22 +759,16 @@ static void seq_measure_from(SeqWriter *w, size_t start) {
 
 static void seq_write(SeqWriter *w, MsSpan text) {
   const size_t start = ms_strbuild_length(w->out);
-  fmt_put(w->out, text);
+  ms_strbuild_append(w->out, text);
   seq_measure_from(w, start);
 }
 
-static bool seq_is_empty(const SeqWriter *w) {
-  return ms_strbuild_length(w->out) == w->start;
-}
-
-static void lay_sequence(const Layout *l, Nodes nodes, size_t indent, size_t column, bool prefix,
-                         MsStrBuild *out) {
+static void lay_sequence(const Layout *l, Nodes nodes, size_t indent, size_t column, bool prefix, MsStrBuild *out) {
   SeqWriter w = {.out = out, .start = ms_strbuild_length(out), .column = column, .line_indent = indent};
   int64_t first_indent = 0;
   for (size_t i = 0; i < nodes.len; i++) {
-    // A leading comment may sit off the code's indentation.
     if (!lay_is_trivia(&nodes.ptr[i])) {
-      first_indent = (int64_t)lay_line_indent(l, nodes.ptr[i].tok.pos.line);
+      first_indent = (int64_t)fmt_indent_of(l->lines[nodes.ptr[i].tok.pos.line - 1]);
       break;
     }
   }
@@ -657,22 +776,21 @@ static void lay_sequence(const Layout *l, Nodes nodes, size_t indent, size_t col
   uint32_t last_line = 0;
   for (size_t index = 0; index < nodes.len; index++) {
     const Node *node = &nodes.ptr[index];
-    if (fmt_layout_token((MsTok)node->tok.kind)) {
+    if (FMT_HAS(node->tok.kind, MS_TF_LAYOUT)) {
       pending = pending || node->tok.kind == MS_T_Newline;
       suite = suite || node->tok.kind == MS_T_Newline;
       continue;
     }
+    const bool empty = ms_strbuild_length(w.out) == w.start;
     const bool comment = node->tok.kind == MS_T_Comment;
-    if (comment && last_line != node->tok.pos.line && !seq_is_empty(&w)) {
+    if (comment && last_line != node->tok.pos.line && !empty) {
       pending = true;
     }
-    if (!seq_is_empty(&w) && !pending && !suite && last_line != 0 && last_line != node->tok.pos.line) {
-      // An original line break joins this line to the output line. A suite opened here is
-      // indented relative to the line that holds its header.
-      first_indent = (int64_t)lay_line_indent(l, node->tok.pos.line);
+    if (!empty && !pending && !suite && last_line != 0 && last_line != node->tok.pos.line) {
+      first_indent = (int64_t)fmt_indent_of(l->lines[node->tok.pos.line - 1]);
     }
-    if (seq_is_empty(&w) || pending) {
-      if (!seq_is_empty(&w)) {
+    if (empty || pending) {
+      if (!empty) {
         seq_write(&w, ms_span_of_text("\n"));
         for (uint32_t line = last_line + 1; line < node->tok.pos.line; line++) {
           if (fmt_is_blank(l->lines[line - 1])) {
@@ -684,10 +802,10 @@ static void lay_sequence(const Layout *l, Nodes nodes, size_t indent, size_t col
       w.line_indent = indent;
       if (suite) {
         const int64_t shifted =
-            (int64_t)indent + (int64_t)lay_line_indent(l, node->tok.pos.line) - first_indent;
+            (int64_t)indent + (int64_t)fmt_indent_of(l->lines[node->tok.pos.line - 1]) - first_indent;
         w.line_indent = shifted > 0 ? (size_t)shifted : 0;
       }
-      if (prefix || !seq_is_empty(&w)) {
+      if (prefix || !empty) {
         const size_t start = ms_strbuild_length(out);
         fmt_spaces(out, w.line_indent);
         seq_measure_from(&w, start);
@@ -698,8 +816,7 @@ static void lay_sequence(const Layout *l, Nodes nodes, size_t indent, size_t col
       seq_write(&w, ms_span_of_text(" "));
     }
     if (node->group >= 0) {
-      const Nodes rest = {nodes.ptr + index + 1, nodes.len - index - 1};
-      const size_t following = lay_following_width(l, rest, false);
+      const size_t following = lay_following_width(l, (Nodes){nodes.ptr + index + 1, nodes.len - index - 1}, false);
       const size_t start = ms_strbuild_length(out);
       lay_group(l, (size_t)node->group, w.line_indent, w.column, following, out);
       seq_measure_from(&w, start);
@@ -716,12 +833,7 @@ static void lay_sequence(const Layout *l, Nodes nodes, size_t indent, size_t col
 
 static void flags_expr(void *ctx, const MsExpr *e) {
   Layout *l = ctx;
-  switch ((MsExprKind)e->kind) {
-  case MS_E_CALL: {
-    if (e->u.call.args.len == 0) {
-      return;
-    }
-    // Interpolation is part of one atomic string token.
+  if (e->kind == MS_E_CALL && e->u.call.args.len > 0) {
     const int32_t g = lay_lookup(l, l->by_item, e->u.call.args.ptr[0].pos.offset);
     if (g < 0) {
       return;
@@ -732,17 +844,11 @@ static void flags_expr(void *ctx, const MsExpr *e) {
         lay_group_at(l, (size_t)g)->force = true;
       }
     }
-    break;
-  }
-  case MS_E_LIST: {
+  } else if (e->kind == MS_E_LIST) {
     const int32_t g = lay_lookup(l, l->by_open, e->pos.offset);
     if (g >= 0) {
       lay_group_at(l, (size_t)g)->list = true;
     }
-    break;
-  }
-  default:
-    break;
   }
 }
 
@@ -751,15 +857,13 @@ static bool lay_import_clauses(MsSpan text, Nodes nodes, size_t index, const Gro
     return false;
   }
   for (size_t k = 0; k < g->nodes.len; k++) {
-    if (g->nodes.ptr[k].tok.kind == MS_T_Name && fmt_is(fmt_token_text(text, &g->nodes.ptr[k].tok), "from")) {
+    if (g->nodes.ptr[k].tok.kind == MS_T_Name && ms_span_is_text(fmt_token_text(text, &g->nodes.ptr[k].tok), "from")) {
       return true;
     }
   }
   return false;
 }
 
-/* The width that follows group `index` on its closing line. Only a method call in a chain counts
- * what follows it; other groups (type arguments, clause patterns) keep their own line. */
 static size_t lay_group_following(const Layout *l, MsSpan text, Nodes nodes, size_t index, const Group *g) {
   if (g->open.kind != MS_T_LParen) {
     return 0;
@@ -768,35 +872,11 @@ static size_t lay_group_following(const Layout *l, MsSpan text, Nodes nodes, siz
     return lay_following_width(l, (Nodes){nodes.ptr + index + 1, nodes.len - index - 1}, true);
   }
   if (index >= 1 && nodes.ptr[index - 1].tok.kind == MS_T_Import) {
-    // The `from "path"` clause shares the closing line.
     const MsSpan rest = fmt_slice(text, g->close.hi, text.len);
-    const size_t end = fmt_find_byte(rest, '\n');
-    return fmt_chars(end == FMT_NONE ? rest : fmt_slice(rest, 0, end));
+    size_t end = 0;
+    return fmt_chars(ms_span_find_byte(rest, '\n', &end) ? fmt_slice(rest, 0, end) : rest);
   }
   return 0;
-}
-
-/* Renders every group of `nodes` flat or broken into `output`, copying the text between them. */
-static void layout_render(const Layout *l, MsSpan text, Nodes nodes, MsStrBuild *output) {
-  size_t offset = 0;
-  for (size_t index = 0; index < nodes.len; index++) {
-    if (nodes.ptr[index].group < 0) {
-      continue;
-    }
-    const size_t gid = (size_t)nodes.ptr[index].group;
-    const Group *g = lay_group_at(l, gid);
-    if (lay_import_clauses(text, nodes, index, g)) {
-      continue;
-    }
-    fmt_put(output, fmt_slice(text, offset, g->open.lo));
-    const MsSpan so_far = fmt_tail(output, 0);
-    const size_t newline = fmt_rfind_byte(so_far, '\n');
-    const MsSpan line = newline == FMT_NONE ? so_far : fmt_slice(so_far, newline + 1, so_far.len);
-    lay_group(l, gid, fmt_indent_of(line), fmt_chars(line), lay_group_following(l, text, nodes, index, g),
-              output);
-    offset = g->close.hi;
-  }
-  fmt_put(output, fmt_slice(text, offset, text.len));
 }
 
 bool fmt_expression_layout(Fmt *f, MsSpan source, MsSpan *out) {
@@ -829,7 +909,24 @@ bool fmt_expression_layout(Fmt *f, MsSpan source, MsSpan *out) {
     ms_walk_decl(&visitor, module.decls[i]);
   }
   MsStrBuild output = {0};
-  layout_render(&l, text, nodes, &output);
+  size_t offset = 0;
+  for (size_t index = 0; index < nodes.len; index++) {
+    if (nodes.ptr[index].group < 0) {
+      continue;
+    }
+    const size_t gid = (size_t)nodes.ptr[index].group;
+    const Group *g = lay_group_at(&l, gid);
+    if (lay_import_clauses(text, nodes, index, g)) {
+      continue;
+    }
+    ms_strbuild_append(&output, fmt_slice(text, offset, g->open.lo));
+    const MsSpan so_far = fmt_tail(&output, 0);
+    const size_t newline = ms_rfind(so_far.ptr, so_far.len, (const uint8_t *)"\n", 1);
+    const MsSpan line = newline == FMT_NONE ? so_far : fmt_slice(so_far, newline + 1, so_far.len);
+    lay_group(&l, gid, fmt_indent_of(line), fmt_chars(line), lay_group_following(&l, text, nodes, index, g), &output);
+    offset = g->close.hi;
+  }
+  ms_strbuild_append(&output, fmt_slice(text, offset, text.len));
   *out = fmt_take(f, &output);
   span_list_free(&line_buf);
   group_list_free(&l.groups);
