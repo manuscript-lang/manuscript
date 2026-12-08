@@ -69,9 +69,6 @@ interface StringOperations {
 	// Returns a list with one String for each Unicode scalar, in order. The result
 	// borrows the receiver: use it in place, or `.clone()` it to keep it.
 	hold fn chars() List[&String]
-	// Reverses the order of Unicode scalars, so a combining sequence or grapheme
-	// cluster can come out reordered.
-	fn reverse() String
 	// Returns -1, 0 or 1 in lexical scalar order, without locale or normalization.
 	fn compare(other String) Int
 	// Splits at LF and CRLF, keeping interior empty lines and any standalone CR.
@@ -95,9 +92,6 @@ interface StringOperations {
 	// Repeats the text `count` times. A count of zero or below, or empty text, gives
 	// empty text. Output beyond the string limit faults, as `concat` does.
 	fn repeat(count Int) String
-	// Replaces the first occurrence of `old`; text without a match is unchanged. An
-	// empty `old` matches at the start, so `new` is inserted there.
-	fn replace_first(old, new String) String
 	/*
     Replaces every nonoverlapping occurrence of `old`, scanning left to right; inserted text is not rescanned.
     An empty `old` matches at each scalar boundary, so `"ab".replace("", "-")` is `"-a-b-"`.
@@ -106,8 +100,6 @@ interface StringOperations {
 	fn replace(old, new String) String
 	// Counts the Unicode scalar values by scanning the text.
 	fn scalar_length() Int
-	// Returns each Unicode scalar value as an integer.
-	fn scalar_values() List[Int]
 	// Splits at every exact separator, keeping empty pieces. Empty text with a nonempty
 	// separator yields `[""]`; an empty separator splits into scalars. The pieces
 	// borrow the receiver: use them in place, or `.clone()` the result to keep it.

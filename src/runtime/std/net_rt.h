@@ -66,25 +66,14 @@ bool ms_net_filter_host_allowed(const MsNetFilter *f, MsSpan folded_host, bool i
 bool ms_net_filter_ip_allowed(const MsNetFilter *f, uint8_t v6, const uint8_t b[16]);
 bool ms_net_filter_address_allowed(const MsNetFilter *f, const struct sockaddr *address);
 
-/* ---- TLS contexts, sessions, and handshake engine (net_tls.c) ---- */
+/* ---- TLS contexts, sessions, and handshake engine ---- */
 typedef struct MsNetTlsCtx MsNetTlsCtx;
 typedef struct MsNetTls MsNetTls;
 typedef enum MsNetTlsStep { MS_NET_TLS_DONE = 1, MS_NET_TLS_WANT_IO = 0, MS_NET_TLS_ERROR = -1, MS_NET_TLS_CLOSED = -2 } MsNetTlsStep;
 
 MsNetTlsCtx *ms_net_tls_ctx_retain(MsNetTlsCtx *ctx);
 void ms_net_tls_ctx_release(MsNetTlsCtx *ctx);
-void ms_net_tls_ctx_setup(void *ssl_ctx, uint8_t server);
-int32_t ms_net_tls_ctx_add_chain(void *ssl_ctx, void *x509);
-int32_t ms_net_tls_ctx_system_roots(void *ssl_ctx);
-void *ms_net_tls_ctx_wrap(void *ssl_ctx, uint8_t has_alpn, uint8_t server, const uint8_t *alpn, int64_t alpn_len);
-uint8_t ms_net_ssl_verified(const void *ssl);
-void *ms_net_conn_ssl(const MsObj *handle);
-void ms_net_listener_set_tls(const MsObj *listener, void *ctx);
-
-void ms_net_tls_free(MsNetTls *tls);
 void ms_net_tls_incoming(MsNetTls *tls, MsSpan data);
-size_t ms_net_tls_outgoing(MsNetTls *tls, uint8_t *buffer, size_t capacity);
-size_t ms_net_tls_outgoing_pending(const MsNetTls *tls);
 MsNetTlsStep ms_net_tls_read(MsNetTls *tls, uint8_t *buffer, size_t capacity, size_t *count);
 MsNetTlsStep ms_net_tls_write(MsNetTls *tls, const uint8_t *data, size_t length, size_t *count);
 void ms_net_tls_shutdown(MsNetTls *tls);

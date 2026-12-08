@@ -1,3 +1,5 @@
+import panic from "@std/core.ms"
+
 /*
 An ordered mutable collection with indexing, iteration and transformations.
 Start with a literal such as `["docs", "release"]`; use `var` when you want to append, remove or replace items.
@@ -61,7 +63,16 @@ Later elements shift down. Values left in spare backing capacity are not cleared
 fn var List[T].remove(index Int) Void { ... }
 
 // Reverses this list in place.
-fn var List[T].reverse() Void { ... }
+fn var List[T].reverse() Void {
+	var lo = 0
+	var hi = self.length() - 1
+
+	while lo < hi {
+		self.swap(lo, hi)
+		lo += 1
+		hi -= 1
+	}
+}
 
 // Sorts the list in place, stably, in the order `compare` defines, as `sorted` does.
 // Comparable elements also have `sort()` without a comparator. Example:
@@ -386,13 +397,51 @@ fn hold List[T].find_last(predicate fn(T) Bool) &T? {
 // Sets the elements in [start, end) to copies of `value` in place. Bounds must
 // satisfy 0 <= start <= end <= length(); a negative or larger bound faults.
 // An empty range changes nothing.
-fn var List[T Clonable].fill(move value T, start, end Int) Void { ... }
+fn var List[T Clonable].fill(move value T, start, end Int) Void {
+	n := self.length()
+	if start < 0 or end < start or end > n {
+		panic(
+			f"List.fill: start/end must satisfy 0 <= start <= end <= {n}; found start {start} and end {end}"
+		)
+	}
+	if start == end { return }
+
+	for i in start..(end - 1) {
+		self.set(i, value.clone())
+	}
+	self.set(end - 1, value)
+}
 
 // Copies the elements in [start, end) to begin at index `target`, in place. The
 // list never grows: copying stops at the end of the list. Source bounds must
 // satisfy 0 <= start <= end <= length() and a target must be within 0 through
 // length(); otherwise the call faults.
-fn var List[T Clonable].copy_within(target, start, end Int) Void { ... }
+fn var List[T Clonable].copy_within(target, start, end Int) Void {
+	n := self.length()
+	if start < 0 or end < start or end > n {
+		panic(
+			f"List.copy_within: start/end must satisfy 0 <= start <= end <= {n}; found start {start} and end {end}"
+		)
+	}
+	if target < 0 or target > n {
+		panic(f"List.copy_within: target must be between 0 and {n}, found {target}")
+	}
+	if start == end or target == n { return }
+
+	wanted := end - start
+	rem := n - target
+	count := if wanted < rem { wanted } else { rem }
+	var snap = List[T](reserve: count)
+	for k in 0..count {
+		snap.append(self[start + k].clone())
+	}
+	snap.reverse()
+
+	for k in 0..count {
+		item := snap.pop()
+		if item != null { self.set(target + k, item) }
+	}
+}
 
 // Returns a new list of `ListEntry` records pairing each zero-based index with its
 // element, in order.
@@ -406,7 +455,12 @@ fn List[T Clonable].entries() List[ListEntry[T]] {
 
 // Returns a new list holding this list's elements followed by `other`; neither
 // operand is changed.
-fn List[T Clonable].concat(other List[T]) List[T] { ... }
+fn List[T Clonable].concat(other List[T]) List[T] {
+	var out = List[T](reserve: self.length() + other.length())
+	out.extend(self)
+	out.extend(other)
+	return out
+}
 
 // Pairs elements by position into fresh `Pair` records, stopping at the shorter
 // list; both lists are unchanged.
@@ -707,12 +761,27 @@ fn List[T Clonable].sorted_by_key[K Comparable](key fn(T) K) List[T] {
 // Returns a new list holding the elements `count` times over, in order. A `count` of
 // zero or below gives an empty list. Example: `[1, 2].repeated(2)` is
 // `[1, 2, 1, 2]`.
-fn List[T Clonable].repeated(count Int) List[T] { ... }
+fn List[T Clonable].repeated(count Int) List[T] {
+	n := self.length()
+	if count <= 0 or n == 0 { return [] }
+
+	if count > 9223372036854775807 / n { panic("list size overflow") }
+
+	var out = List[T](reserve: n * count)
+	for round in 0..count {
+		out.extend(self)
+	}
+	return out
+}
 
 // Appends a copy of every element of `other`, in order, to this list in place;
 // `other` is unchanged. The argument cannot be the receiver. Example: after
 // `var xs = [1]`, `xs.extend([2, 3])` leaves `xs` as `[1, 2, 3]`.
-fn var List[T Clonable].extend(other List[T]) Void { ... }
+fn var List[T Clonable].extend(other List[T]) Void {
+	for x in other {
+		self.append(x.clone())
+	}
+}
 
 // A mutable key-value collection that remembers insertion order. Keys use their
 // `Hashable` implementation to decide equality.
@@ -1065,28 +1134,104 @@ fn Set[T].all(predicate fn(T) Bool) Bool {
 
 // Returns a new set with this set's values followed by the values only in `other`,
 // in insertion order.
-fn Set[T].union(other Set[T]) Set[T] { ... }
+fn Set[T].union(other Set[T]) Set[T] {
+	var out = Set[T]()
+	out.reserve(self.length() + other.length())
+
+	var left = self.values()
+	left.reverse()
+
+	while true {
+		item := left.pop()
+		if item == null { break }
+
+		out.add(item)
+	}
+
+	var right = other.values()
+	right.reverse()
+
+	while true {
+		item := right.pop()
+		if item == null { break }
+
+		out.add(item)
+	}
+
+	return out
+}
 
 // Returns a new set of this set's values that are also in `other`, in this set's
 // insertion order.
-fn Set[T].intersection(other Set[T]) Set[T] { ... }
+fn Set[T].intersection(other Set[T]) Set[T] {
+	var out = Set[T]()
+	if other.is_empty() { return out }
+
+	var left = self.values()
+	left.reverse()
+
+	while true {
+		item := left.pop()
+		if item == null { break }
+
+		if other.contains(item) { out.add(item) }
+	}
+
+	return out
+}
 
 // Returns a new set of this set's values that are not in `other`, in this set's
 // insertion order.
-fn Set[T].difference(other Set[T]) Set[T] { ... }
+fn Set[T].difference(other Set[T]) Set[T] {
+	var out = Set[T]()
+	var left = self.values()
+	left.reverse()
+
+	while true {
+		item := left.pop()
+		if item == null { break }
+
+		if not other.contains(item) { out.add(item) }
+	}
+
+	return out
+}
 
 // Returns a new set of the values that are in exactly one of the two sets. Neither
 // set changes.
-fn Set[T].symmetric_difference(other Set[T]) Set[T] { ... }
+fn Set[T].symmetric_difference(other Set[T]) Set[T] {
+	var out = self.difference(other)
+	var right = other.values()
+	right.reverse()
+
+	while true {
+		item := right.pop()
+		if item == null { break }
+
+		if not self.contains(item) { out.add(item) }
+	}
+
+	return out
+}
 
 // Reports whether every value of this set is also in `other`.
-fn Set[T].is_subset_of(other Set[T]) Bool { ... }
+fn Set[T].is_subset_of(other Set[T]) Bool {
+	if self.length() > other.length() { return false }
+	return self.all(v => other.contains(v))
+}
 
 // Reports whether every value of `other` is also in this set.
-fn Set[T].is_superset_of(other Set[T]) Bool { ... }
+fn Set[T].is_superset_of(other Set[T]) Bool {
+	return other.is_subset_of(self)
+}
 
 // Reports whether the two sets have no value in common.
-fn Set[T].is_disjoint_from(other Set[T]) Bool { ... }
+fn Set[T].is_disjoint_from(other Set[T]) Bool {
+	if self.is_empty() or other.is_empty() { return true }
+	if self.length() <= other.length() { return self.all(v => not other.contains(v)) }
+
+	return other.all(v => not self.contains(v))
+}
 
 // Removes all values in place.
 fn var Set[T].clear() Void { ... }
