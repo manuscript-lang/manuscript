@@ -67,7 +67,7 @@ ms_library(ms_emit compiler/emit
 
 ms_library(ms_emit_cl compiler/emit_cl
   SOURCES
-    cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_mem.c cl_values.c cl_call.c
+    cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_call.c
   LINK ms_mir ms_base)
 
 ms_library(ms_cranelift_shim compiler/emit_cl
