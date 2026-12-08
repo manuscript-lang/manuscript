@@ -28,4 +28,7 @@ typedef struct MirDescPlan {
 /* How a descriptor for `key` (a type under an implementation scope) is made. */
 MirDescPlan mir_desc_plan(const MirModule *module, MirLayouts *layouts, MirTy key);
 
+/* Generates equality and hash thunks (`desc.eq` and `desc.hash`) for aggregate descriptors in `module`. */
+void mir_desc_glue(MirModule *module);
+
 #endif

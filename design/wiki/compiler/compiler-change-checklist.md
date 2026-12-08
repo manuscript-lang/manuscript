@@ -19,7 +19,7 @@ Use for `src/compiler/` (`syntax`, `project`, `natives`, `check`, `own`, `lower`
 - Lower in source evaluation order, including defaults and cleanup on every exit (`src/abi/README.md` records layouts and ABI).
 - `var` field arguments (`f(var self.out)`) change in place when they do not overlap another `var` argument; long scalar list literals lower as static `memcpy` data rather than huge functions.
 - Keep passes linear (or n log n) in source size ([lesson](compiler-passes-use-the-right-algorithm-and-data-structure-f.md)).
-- Drop/clone glue (`mir_glue*.c`, `mir_desc_glue.c`) generates MIR helpers only for types the program drops or clones; MIR passes/emitters read extern roles (`MR_*` in `mir.h`) and flags (`pure`, `fresh`, `reads`, `retains`) from `src/compiler/natives`, never function names.
+- Drop/clone glue (`mir_glue*.c`, `mir_desc.c`) generates MIR helpers only for types the program drops or clones; MIR passes/emitters read extern roles (`MR_*` in `mir.h`) and flags (`pure`, `fresh`, `reads`, `retains`) from `src/compiler/natives`, never function names.
 - Run `ctest --preset ci`, `cmake --build --preset ci --target lint`, `make repo-check`, and `make conform`; run `make perf-counts` after changing generated glue or inlined helpers.
 
 ## Syntax and parsing

@@ -1,6 +1,6 @@
 /* compiler/mir/mir_pipeline.c: see mir_pipeline.h. */
 #include "compiler/mir/mir_pipeline.h"
-#include "compiler/mir/mir_desc_glue.h"
+#include "compiler/mir/mir_desc.h"
 
 #include "compiler/mir/mir_count_ops.h"
 #include "compiler/mir/mir_depth.h"
