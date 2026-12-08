@@ -217,7 +217,9 @@ bool emit_narrow_inst(EmitCx *cx, const MirInst *inst) {
   return true;
 }
 
-/* compiler/emit/emit_dead.c: drops the register definitions nothing reads.
+/* ---- dead pure definitions ----
+ *
+ * Drops the register definitions nothing reads.
  *
  * The emitter writes a MIR value's register where the value is made, and a use that takes the value through a stack
  * cell, a held result or a cell's address reads the cell and not the register: the `load`, `ptrtoint` or `add` that

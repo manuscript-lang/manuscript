@@ -56,8 +56,8 @@ typedef struct EmitCx {
   const MirBlock *forward; /* per block: where a block that emits nothing leads (MIR_NONE for the others); NULL outside a function */
   bool unwind_byte;        /* the function tests the `unwinding` byte: its address is `%ubp`, made once in the entry block */
   const int64_t *iconst;   /* per value: that constant */
-  const bool *narrow;      /* per value: a block parameter carried in 32 bits (emit_narrow.c); NULL outside a function */
-  const bool *low;         /* per value: a result computed on 32 bits (emit_narrow.c); NULL when none */
+  const bool *narrow;      /* per value: a block parameter carried in 32 bits (emit_passes.c); NULL outside a function */
+  const bool *low;         /* per value: a result computed on 32 bits (emit_passes.c); NULL when none */
   uint32_t wide_leaves;    /* a value of more leaves than this lives in a stack cell (emit_wide.c); 0 for never */
   EmitWide *wide;          /* the values of `func` that do; NULL when none */
   const uint32_t *cell_bytes; /* the shared cells of `func`: bytes of each */
@@ -76,7 +76,7 @@ typedef struct EmitCx {
   bool slot_scopes;        /* mark where each one-block slot starts and stops living */
 } EmitCx;
 
-/* ---- leaves and names (emit_leaf.c) ---- */
+/* ---- leaves and memory (emit_mem.c) ---- */
 
 /* How LLVM sees one kind of leaf: the register type, the type in memory, and how a loaded value widens. */
 typedef enum EmitWiden { EMIT_SAME, EMIT_SEXT, EMIT_ZEXT, EMIT_BOOL, EMIT_FPEXT } EmitWiden;
@@ -104,8 +104,6 @@ bool emit_is_indirect(EmitCx *cx, MirTy type);
 uint32_t emit_slot_bytes(EmitCx *cx, MirTy type);
 /* Appends the name of function `id`'s symbol. */
 void emit_function_symbol(const EmitCx *cx, uint32_t id);
-
-/* ---- memory (emit_memory.c) ---- */
 
 /* A pointer operand: its text, with the `%`. */
 typedef struct EmitAddr {
@@ -225,11 +223,10 @@ void emit_wide_loads(EmitCx *cx);
 bool emit_wide_edge_copies(const EmitCx *cx, const MirTerm *term, uint32_t index);
 /* The block an edge to `block` reaches in the text: a block holding only `forget`s and a branch is not written. */
 uint32_t emit_block_target(const EmitCx *cx, uint32_t block);
-/* Fills `cx->forward` for the function being written. */
 void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index);
 bool emit_wide_return(EmitCx *cx, MirValue value);
 bool emit_wide_held(const EmitCx *cx, MirValue value);
-/* Writes `inst` on 32 bits when emit_narrow.c planned it that way; false for any other instruction. */
+/* Writes `inst` on 32 bits when emit_passes.c planned it that way; false for any other instruction. */
 bool emit_narrow_inst(EmitCx *cx, const MirInst *inst);
 bool emit_wide_result(EmitCx *cx, MirValue value, char *out, size_t capacity);
 bool emit_wide_address(const EmitCx *cx, MirValue value, char *out, size_t capacity);
@@ -237,22 +234,13 @@ bool emit_wide_address(const EmitCx *cx, MirValue value, char *out, size_t capac
 bool emit_wide_shares_cell(const EmitCx *cx, MirValue first, MirValue second);
 bool emit_wide_same_cell(const EmitCx *cx, MirValue first, MirValue second);
 
-/* The one-block shape: a branch on `condition`, the code of its side, a join. */
+/* ---- passes, functions, declarations, debug metadata, and assembly tables ---- */
 
-
-/* Functions, declarations, passes, debug metadata, and assembly tables. */
-/* Writes the terminator of block `from`; false with `cx->why` set when it cannot. */
-/* The small blocks that carry the repeated edges of `term`. */
-/* The phis of block `block`; `last` is the final piece number of every block. */
-
-/* Plans what the current function carries in 32 bits (`cx->narrow`, `cx->low`; emit_narrow.c). Needs the edge
+/* Plans what the current function carries in 32 bits (`cx->narrow`, `cx->low`; emit_passes.c). Needs the edge
  * tables and the constants. */
 void emit_plan_narrow(EmitCx *cx, MsArena *arena);
 /* The `trunc` of what each edge of `term` hands a narrowed parameter. */
 void emit_narrow_edges(EmitCx *cx, const MirTerm *term, uint32_t from);
-
-
-/* Fills the edges-into-each-block tables of `cx` for the current function, in `arena`. */
 
 /* Replaces every use of a value that only copies another register by the register, and drops the copy. */
 void emit_forward_copies(MsStrBuild *body);

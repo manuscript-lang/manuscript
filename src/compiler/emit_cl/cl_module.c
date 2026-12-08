@@ -120,7 +120,7 @@ cl_func clx_extern_func(ClModule *mod, uint32_t external) {
   }
   const MirModule *module = mod->module;
   /* The module keeps one entry per signature, so a name may be listed twice: one declaration serves both.
-   * In multi-CGU mode, deduplicate only against this CGU's referenced externs (matching emit_decl.c) so
+   * In multi-CGU mode, deduplicate only against this CGU's referenced externs (matching emit.c) so
    * unrelated files never alter this CGU's declared signature. */
   if (mod->multi) {
     for (uint32_t i = 0; i < mod->cgu->nref_externs; i++) {

@@ -141,7 +141,7 @@ static void free_header(ClCx *cx, cl_val base, int32_t offset) {
   clx_if_end(cx, &branch, NULL, joined);
 }
 
-/* `type.set`, `type.fill`: the new field value replaces the old in place and the result is the same pointer. */
+/* `type.set`: the new field value replaces the old in place and the result is the same pointer. */
 static void indirect_set(ClCx *cx, const MirInst *inst) {
   const MirRecordBlock block =
       mir_record_block(cx->layouts, mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]))->id);

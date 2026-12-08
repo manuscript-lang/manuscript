@@ -300,7 +300,7 @@ void emit_debug_finish(const EmitCx *cx, MsSpan source) {
   ms_strbuild_append(out, ms_strbuild_span(&debug->nodes));
 }
 
-/* Owns reading the assembly and placing labels (see asm_scan.h). */
+/* ---- assembly scanner ---- */
 
 static const char *asm_local_prefix(AsmFormat format) {
   return format == ASM_MACHO ? "L" : ".L";
@@ -545,7 +545,7 @@ static bool asm_scan(AsmScan *scan, MsSpan text, MsStrBuild *why) {
   return true;
 }
 
-/* Owns writing the fault tables as assembly data (see asm_tables.h). */
+/* ---- assembly fault tables ---- */
 
 
 enum { TABLES_SET_VERSION = 4 }; /* MS_TABLES_SET of the runtime */

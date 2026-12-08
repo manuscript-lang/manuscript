@@ -32,7 +32,7 @@ void emit_entry_main(const MirModule *module, bool tables, MsStrBuild *out) {
                      tables ? "@ms_tables = external global i8\n" : "", tables ? "@ms_tables" : "null");
 }
 
-/* Owns the purity hint (see emit_hints.h). */
+/* Owns the purity hint. */
 
 
 static void emit_hints_init(EmitHints *hints, const MirModule *module) {
@@ -293,7 +293,7 @@ static void emit_declarations(EmitCx *cx) {
   ms_strbuild_append_text(cx->out, intrinsics);
 }
 
-/* Owns the object step: optimize the IR and generate the object through the loaded LLVM library (see object.h). */
+/* Owns the object step: optimize the IR and generate the object through the loaded LLVM library. */
 
 
 /* The assembly `text` as an IR module of `module asm` lines, which the code generator assembles into the object. */

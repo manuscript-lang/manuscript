@@ -2,7 +2,7 @@
 
 # Lowering borrows what the checker already holds as a borrow
 
-Decision: container reads and `hold`/`&T` results the ownership checker holds as lexical borrows must not copy (`src/compiler/lower/lower_conv.c`, `lower_native*.c`). Lowering reads entries in place (`msrt_map_get_ptr`, `list.get.u`) and wraps nullable borrows in `opt.view` (a borrowed optional that is never dropped), while boxed recursive optionals use `opt.view_at(addr)` (`elem_origin`, `list.addr`).
+Decision: container reads and `hold`/`&T` results the ownership checker holds as lexical borrows must not copy (`src/compiler/lower/lower_conv.c`, `lower_native*.c`). Lowering reads entries in place (`msrt_map_get_ptr`, `list.get.u`) and wraps nullable borrows in `opt.view` (a borrowed optional that is never dropped), while boxed recursive optionals convert element addresses via `conv` (`elem_origin`, `list.addr`).
 
 - **Indexing:** `m[k]` read as a borrow (a receiver such as `m[k].append(x)`, a field read) views the entry through `msrt_map_get_ptr`; only an owned read copies. A copying read there made appends to a `Map[K, List[V]]` group quadratic (element-types `nested-generics`, 2026-11-29).
 - **Interfaces:** Converting a borrowed value to an interface builds a view (`iface.borrow`, vtable tag 1) that frees only the box on drop, except mutating (`var fn`) interfaces which keep copying.

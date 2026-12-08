@@ -159,7 +159,7 @@ static bool is_dropping_set(const LowerCx *cx, const MirFunc *func, const MirIns
   return def->indirect && mir_needs_drop(cx->module, def->fields[inst->imm.b].ty);
 }
 
-/* Fuses block clones (bytes and non-owning lists) and record indirect-field drops (`type.set` -> `type.get` + `drop` + `type.fill`). */
+/* Fuses block clones (bytes and non-owning lists) and record indirect-field drops (`type.set` -> `type.get` + `drop` + `type.set`). */
 static void expand_clones_and_sets(LowerCx *cx, MirFunc *func) {
   for (size_t bi = 0; bi < func->blocks.len; bi++) {
     MirInstList out = {0};

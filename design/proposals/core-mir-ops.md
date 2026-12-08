@@ -2,7 +2,7 @@
 
 * Status: **Approved** (2026-12-08, checked against `f70d49fc`; skeptical review passed after dropping `MirInst.flags` arithmetic/list collapse, keeping `UDivChk`/`URemChk` in backends, adding `OptViewAt` borrow/length and verifier rules, fixing `Slot(MI_INT)` and 3 `emit/` bug-fix specs, and sizing all 27 merged backend files `<= 770` lines)
 * Authors: [Chinmay](https://github.com/chinmaymk)
-* Implementation: not yet implemented (Stage 4 of [c-compiler-line-budgets.md](c-compiler-line-budgets.md))
+* Implementation: implemented in this PR (Stage 4 of [c-compiler-line-budgets.md](c-compiler-line-budgets.md))
 * Extracted from: [c-compiler-line-budgets.md](c-compiler-line-budgets.md)
 * Direction: keep in-process LLVM Release + Cranelift Debug, zero feature/diagnostic/benchmark regressions, Linux/macOS/Windows parity, and `ms_lint` 1,000-line file cap (Chinmay).
 
@@ -46,8 +46,8 @@
 - **`NarrowChk` expansion:** Compute `mir_narrow_range(MIR_INT, res_ty, &lo, &hi)`, test unsigned range (`ISub(x, lo) <=u (hi - lo)`), `guard` -> `msrt_post_int_range()`, then emit `MOP_Conv` to `res_ty`.
 - **`SDivChk` dual-fault expansion:** Check `b == 0 -> msrt_post_div_zero()`, then `a == lo && b == -1 -> msrt_post_int_range()` (when `mir_sized_result_range`) else `a == INT64_MIN && b == -1 -> msrt_post_div_overflow(a, b)`, supporting `site != NULL` with `more = 2` (2 checks + `join_at`), then plain `MOP_SDiv`.
 - **`SRemChk` expansion:** Check `b == 0 -> msrt_post_rem_zero()`, then `m = (b == -1)`, `d = Select(m, 1, b)`, `r = MOP_SRem(a, d)`, `Select(m, 0, r)`.
-- **`MOP_Slot(MI_INT)` primitive:** Extend `MOP_Slot` to accept `MI_INT` (unzeroed `align 16` byte slot) and guard all readers (`mir_verify_types.c:137`, `mir_slot_scope.c:73` skip pooling, `mir_depth.c:176`, `opt_fuse.c:313`, `emit_call.c:187,291`, `emit_memory.c:268` skip `memset`, `cl_mem.c:93` `align 4` & skip `cl_fill`).
-- **`ClosureNew` expansion (`mir_lower_ops.c`):** Allow `PTR -> MK_FN` in `MOP_Conv` (`mir_verify_types.c:290`), expand `ClosureNew` in `lower_function` between `drop_empty_framed_closures` and `lower_inst` (`mir_lower_ops.c:383-403`), and drop `const MirGlue *glue` and `cx->framed` from `emit/`, `emit_cl/`, `mir_cgu.*`, and `cli/cache_keys.*`.
+- **`MOP_Slot(MI_INT)` primitive:** Extend `MOP_Slot` to accept `MI_INT` (unzeroed `align 16` byte slot) and guard all readers (`mir_verify_types.c:137`, `mir_slot_scope.c:73` skip pooling, `mir_depth.c:176`, `opt_fuse.c:313`, `emit_call.c:187,291`, `emit_mem.c` skip `memset`, `cl_mem.c` `align_shift = 4` (16-byte alignment) & skip `cl_fill`).
+- **`ClosureNew` expansion (`mir_lower_ops.c`):** Allow `PTR -> MK_FN` in `MOP_Conv` (`mir_verify_types.c:290`), expand `ClosureNew` in `lower_closures` (`mir_lower_ops.c`), and drop `const MirGlue *glue` and `cx->framed` from `emit/`, `emit_cl/`, `mir_cgu.*`, and `cli/cache_keys.*`.
 
 #### O(N) LLVM phi splicing, 3 `emit/` bug fixes, & `63 -> 27` file consolidation
 

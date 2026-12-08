@@ -10,7 +10,7 @@ Verified (yaml parse program, 2026-11-13; kept in the C emitter): a record flatt
 - A recursive function checks the stack with `llvm.frameaddress` against the limit cell and reruns itself on a grown stack when below it (`emit_call.c`, `emit_ops.c`).
 - Terminology: the compiler says "type" for a `type Name { ... }` declaration. `record` survives only for unrelated things (fault records, zip and DNS records). Tooling output (`ms map --view inspect`, `ms diff`, docgen, selectors like `file#type#Name`) also says `"type"`; aliases are `"alias"`. Do not add new uses of "record" for user types.
 
-Sized integers in MIR (Chinmay, 2026-11-13): `iadd.chk`, `isub.chk`, `imul.chk`, `ineg.chk` and `sdiv.chk` on `Int8` to `UInt32` fault when the result leaves the type's range, so no separate range op follows; `narrow.chk` is `Int` to a sized integer (expanded to explicit branches in `mir_expand.c` before backend emission). The constant folder and verifier apply the same rule.
+Sized integers in MIR (Chinmay, 2026-11-13): `iadd.chk`, `isub.chk`, `imul.chk`, `ineg.chk` and `sdiv.chk` on `Int8` to `UInt32` fault when the result leaves the type's range, so no separate range op follows; `narrow.chk` is `Int` to a sized integer (`narrow.chk`, `sdiv.chk`, and `srem.chk` expand to explicit branches in `mir_expand.c` before backend emission). The constant folder and verifier apply the same rule.
 
 Apply when: adding ops to the emitter, or changing how it passes large values across calls.
 Evidence: [wide values proposal](../../proposals/wide-values-in-memory.md), `src/compiler/emit/README.md`.
