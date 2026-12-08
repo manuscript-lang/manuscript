@@ -226,6 +226,15 @@ export extern fn msrt_list_extend[T](var list List[T], hold other List[T]) Void
 // Puts `value` first in `list`, which takes it.
 export extern fn msrt_list_prepend[T](var list List[T], move value T) Void
 
+// Exchanges the elements at `i` and `j` of `list`.
+export extern fn msrt_list_swap[T](var list List[T], i, j Int) Void
+
+// Puts `value` last in `list`, which takes it.
+export extern fn msrt_list_append[T](var list List[T], move value T) Void
+
+// Removes and returns the last element of `list`, or null when it is empty.
+export extern fn msrt_list_pop[T](var list List[T]) T?
+
 // Removes the element of `list` at `index`.
 export extern fn msrt_list_remove[T](var list List[T], index Int) Void
 

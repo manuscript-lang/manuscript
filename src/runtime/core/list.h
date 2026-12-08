@@ -25,13 +25,10 @@ int64_t msrt_list_length(const MsList *v);
 /* ms-sig: msrt_list_is_empty(v: *const VecVal) -> u8 @end */
 /* ms-op: msrt_list_is_empty list_is_empty */
 uint8_t msrt_list_is_empty(const MsList *v);
-/* ms-sig: msrt_list_append(v: *mut VecVal, d: ElemDesc, e: *const u8) @op=list.push
- * @inline=list_append */
 void msrt_list_append(MsList *v, const MsTypeDesc *d, const uint8_t *e);
 void msrt_list_prepend(MsList *v, const MsTypeDesc *d, const uint8_t *e);
 /* ms-sig: msrt_list_insert(v: *mut VecVal, d: ElemDesc, index: i64, e: *const u8) @keeps @checks=msrt_list_check_insert @end */
 void msrt_list_insert(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e);
-/* ms-sig: msrt_list_pop(v: *mut VecVal, d: ElemDesc, out: *mut u8) -> u8 @inline=list_pop @end */
 uint8_t msrt_list_pop(MsList *v, const MsTypeDesc *d, uint8_t *out);
 /* ms-sig: msrt_list_set(v: *mut VecVal, d: ElemDesc, index: i64, e: *const u8) @keeps @checks=msrt_list_check_set @inline=list_set */
 void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e);
@@ -40,7 +37,6 @@ void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t 
 void msrt_list_replace(MsList *v, const MsTypeDesc *d, int64_t index, uint8_t *e, uint8_t *out);
 /* ms-sig: msrt_list_remove_take(v: *mut VecVal, d: ElemDesc, index: i64, out: *mut VecVal) @keeps */
 void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList *taken);
-/* ms-sig: msrt_list_swap(v: *mut VecVal, d: ElemDesc, i: i64, j: i64) @keeps @inline=list_swap @end */
 void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j);
 void msrt_list_remove(MsList *v, const MsTypeDesc *d, int64_t index);
 void msrt_list_reverse(MsList *v, const MsTypeDesc *d);

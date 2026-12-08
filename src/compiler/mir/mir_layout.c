@@ -1,73 +1,46 @@
-/* compiler/mir/mir_layout.c: recursive boxing, flattened shapes, alternative slots, and memory layouts. */
-#include "compiler/mir/mir_layout.h"
+/* compiler/mir/mir_layout.c: boxing, flattened shapes, memory layouts, C ABI struct classification, and backend layout queries. */
+#include "compiler/mir/mir_c_abi.h"
+#include "compiler/mir/mir_internal.h"
 
+#include "base/alloc.h"
 #include "base/sort.h"
 #include "base/strbuild.h"
-#include "compiler/mir/mir_analysis.h"
 
 MS_LIST_DEFINE(MirLeafList, mir_leaf_list, MirLeaf)
 
 /* ---- boxing of recursive alternatives and optionals ---- */
 
-typedef struct BoxKey {
-  uint32_t id;
-  MsSpan name;
-} BoxKey;
-
-static int64_t cmp_box_key(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  BoxKey left, right;
-  __builtin_memcpy(&left, a, sizeof left);
-  __builtin_memcpy(&right, b, sizeof right);
-  const int64_t c = ms_span_compare(left.name, right.name);
-  return c != 0 ? c : (left.id < right.id ? -1 : (left.id > right.id ? 1 : 0));
-}
-
 static bool mir_boxing_alt(MirBoxing *boxing, uint32_t alt);
 static bool mir_boxing_opt(MirBoxing *boxing, MirTy inner);
 
-/* Pre-populates recursive boxing decisions in canonical alphabetical order so mutual recursion breaks identically. */
 static void precompute_boxing(MirBoxing *boxing) {
   const MirModule *module = boxing->module;
-  const size_t nalts = module->alts.len;
-  const size_t ntypes = module->types.kinds.len;
+  const size_t nalts = module->alts.len, ntypes = module->types.kinds.len;
   size_t nopts = 0;
-  for (size_t i = 0; i < ntypes; i++) {
-    nopts += module->types.kinds.ptr[i]->kind == MK_OPT ? 1 : 0;
-  }
-  if (nalts == 0 && nopts == 0) {
-    return;
-  }
+  for (size_t i = 0; i < ntypes; i++) nopts += module->types.kinds.ptr[i]->kind == MK_OPT ? 1 : 0;
+  if (nalts == 0 && nopts == 0) return;
   MsArena tmp = ms_arena_new();
   if (nalts > 0) {
-    BoxKey *keys = MS_ARENA_NEW_ARRAY(&tmp, BoxKey, nalts);
+    MirIdSpan *keys = MS_ARENA_NEW_ARRAY(&tmp, MirIdSpan, nalts);
     for (size_t i = 0; i < nalts; i++) {
-      keys[i] = (BoxKey){.id = (uint32_t)i, .name = ms_names_span(&module->names, module->alts.ptr[i].name)};
+      keys[i] = (MirIdSpan){(uint32_t)i, ms_names_span(&module->names, module->alts.ptr[i].name)};
     }
-    if (nalts > 1) {
-      ms_sort((uint8_t *)keys, nalts, sizeof *keys, cmp_box_key, NULL);
-    }
-    for (size_t i = 0; i < nalts; i++) {
-      (void)mir_boxing_alt(boxing, keys[i].id);
-    }
+    if (nalts > 1) ms_sort((uint8_t *)keys, nalts, sizeof *keys, mir_cmp_id_span, NULL);
+    for (size_t i = 0; i < nalts; i++) (void)mir_boxing_alt(boxing, keys[i].id);
   }
   if (nopts > 0) {
     MsStrBuild scratch = ms_strbuild_new();
-    BoxKey *keys = MS_ARENA_NEW_ARRAY(&tmp, BoxKey, nopts);
+    MirIdSpan *keys = MS_ARENA_NEW_ARRAY(&tmp, MirIdSpan, nopts);
     size_t at = 0;
     for (size_t i = 0; i < ntypes; i++) {
       const MirTyData *td = module->types.kinds.ptr[i];
       if (td->kind != MK_OPT) continue;
       ms_strbuild_clear(&scratch);
       mir_print_ty(module, td->elem, &scratch);
-      keys[at++] = (BoxKey){.id = td->elem, .name = ms_arena_copy(&tmp, ms_strbuild_span(&scratch))};
+      keys[at++] = (MirIdSpan){td->elem, ms_arena_copy(&tmp, ms_strbuild_span(&scratch))};
     }
-    if (at > 1) {
-      ms_sort((uint8_t *)keys, at, sizeof *keys, cmp_box_key, NULL);
-    }
-    for (size_t i = 0; i < at; i++) {
-      (void)mir_boxing_opt(boxing, keys[i].id);
-    }
+    if (at > 1) ms_sort((uint8_t *)keys, at, sizeof *keys, mir_cmp_id_span, NULL);
+    for (size_t i = 0; i < at; i++) (void)mir_boxing_opt(boxing, keys[i].id);
     ms_strbuild_free(&scratch);
   }
   ms_arena_free(&tmp);
@@ -88,14 +61,8 @@ static void mir_boxing_free(MirBoxing *boxing) {
 static bool reaches_by_value(MirBoxing *boxing, MirTy from, MirTy target, MirTyList *seen);
 
 static bool reaches_through(MirBoxing *boxing, MirTy child, MirTy target, MirTyList *seen) {
-  if (child == target) {
-    return true;
-  }
-  for (size_t index = 0; index < seen->len; index++) {
-    if (seen->ptr[index] == child) {
-      return false;
-    }
-  }
+  if (child == target) return true;
+  for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == child) return false;
   mir_tylist_push(seen, child);
   const MirTyData *data = mir_ty_data(boxing->module, child);
   if ((data->kind == MK_ALT && mir_boxing_alt(boxing, data->id)) ||
@@ -106,19 +73,12 @@ static bool reaches_through(MirBoxing *boxing, MirTy child, MirTy target, MirTyL
 }
 
 static bool reaches_in_fields(MirBoxing *boxing, const MirField *fields, uint32_t count, MirTy target, MirTyList *seen) {
-  for (uint32_t index = 0; index < count; index++) {
-    if (reaches_through(boxing, fields[index].ty, target, seen)) {
-      return true;
-    }
-  }
+  for (uint32_t i = 0; i < count; i++) if (reaches_through(boxing, fields[i].ty, target, seen)) return true;
   return false;
 }
 
 static bool reaches_by_value(MirBoxing *boxing, MirTy from, MirTy target, MirTyList *seen) {
-  if (boxing->depth >= MIR_LAYOUT_MAX_DEPTH) {
-    boxing->failed = true;
-    return false;
-  }
+  if (boxing->depth >= MIR_LAYOUT_MAX_DEPTH) { boxing->failed = true; return false; }
   boxing->depth++;
   const MirModule *module = boxing->module;
   const MirTyData *data = mir_ty_data(module, from);
@@ -146,12 +106,8 @@ static bool contains_itself(MirBoxing *boxing, MirTy target) {
 }
 
 static bool boxing_check(MirBoxing *boxing, uint8_t *cache, uint32_t id, size_t limit, MirTyData key) {
-  if (id >= limit) {
-    return false;
-  }
-  if (cache[id] != 0) {
-    return cache[id] == 2;
-  }
+  if (id >= limit) return false;
+  if (cache[id] != 0) return cache[id] == 2;
   cache[id] = 1;
   MirTy type = 0;
   const bool boxed = mir_ty_find(boxing->module, &key, &type) && contains_itself(boxing, type);
@@ -196,15 +152,11 @@ uint32_t mir_leaf_size(MirLeaf leaf) {
 MirMemLayout mir_mem_layout(MsSpan leaves, uint32_t *offsets) {
   uint64_t offset = 0;
   uint32_t align = 1;
-  for (size_t index = 0; index < leaves.len; index++) {
-    const uint32_t width = mir_leaf_size(leaves.ptr[index]);
-    if (width > align) {
-      align = width;
-    }
+  for (size_t i = 0; i < leaves.len; i++) {
+    const uint32_t width = mir_leaf_size(leaves.ptr[i]);
+    if (width > align) align = width;
     offset = (offset + width - 1) / width * width;
-    if (offsets != NULL) {
-      offsets[index] = (uint32_t)offset;
-    }
+    if (offsets != NULL) offsets[i] = (uint32_t)offset;
     offset += width;
   }
   return (MirMemLayout){.size = (uint32_t)((offset + align - 1) / align * align), .align = align};
@@ -231,14 +183,9 @@ bool mir_layouts_alt_boxed(MirLayouts *layouts, uint32_t alt) { return mir_boxin
 bool mir_layouts_opt_boxed(MirLayouts *layouts, MirTy inner) { return mir_boxing_opt(&layouts->boxing, inner); }
 
 static void layout_append(MirLayouts *layouts, MirLeafList *list, MsSpan leaves) {
-  if (list->len + leaves.len > MIR_LAYOUT_MAX_LEAVES) {
-    layouts->failed = true;
-    return;
-  }
+  if (list->len + leaves.len > MIR_LAYOUT_MAX_LEAVES) { layouts->failed = true; return; }
   MirLeaf *room = mir_leaf_list_extend(list, leaves.len);
-  if (leaves.len != 0) {
-    __builtin_memcpy(room, leaves.ptr, leaves.len);
-  }
+  if (leaves.len != 0) __builtin_memcpy(room, leaves.ptr, leaves.len);
 }
 
 static MsSpan layout_keep(MirLayouts *layouts, const MirLeafList *list) {
@@ -262,9 +209,7 @@ bool mir_is_str_like(const MirLayouts *layouts, MirTy ty) {
 }
 
 bool mir_opt_is_nullable(MirLayouts *layouts, MirTy inner) {
-  if (mir_boxing_opt(&layouts->boxing, inner)) {
-    return true;
-  }
+  if (mir_boxing_opt(&layouts->boxing, inner)) return true;
   const MirTyData *data = mir_ty_data(layouts->module, inner);
   return data->kind == MK_PTR || data->kind == MK_FN || (data->kind == MK_OBJ && !layout_is_map_or_set(data));
 }
@@ -273,20 +218,14 @@ MsSpan mir_leaves(MirLayouts *layouts, MirTy ty) { return mir_shape(layouts, ty)
 
 static MirShape record_shape(MirLayouts *layouts, const MirField *fields, uint32_t count) {
   MirLeafList list = {0};
-  for (uint32_t index = 0; index < count; index++) {
-    layout_append(layouts, &list, mir_leaves(layouts, fields[index].ty));
-  }
+  for (uint32_t i = 0; i < count; i++) layout_append(layouts, &list, mir_leaves(layouts, fields[i].ty));
   const MirShape shape = plain_shape(layout_keep(layouts, &list));
   mir_leaf_list_free(&list);
   return shape;
 }
 
 static uint32_t slot_kind(MirLeaf leaf) {
-  for (uint32_t kind = 0; kind < MIR_LEAF_COUNT; kind++) {
-    if (slot_kinds[kind] == leaf) {
-      return kind;
-    }
-  }
+  for (uint32_t k = 0; k < MIR_LEAF_COUNT; k++) if (slot_kinds[k] == leaf) return k;
   return 0;
 }
 
@@ -294,36 +233,30 @@ static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
   const MirAltDef *def = &layouts->module->alts.ptr[alt];
   MsSpan *cases = MS_ARENA_NEW_ARRAY(&layouts->arena, MsSpan, (size_t)def->ncases + 1);
   uint32_t most[MIR_LEAF_COUNT] = {0}, total = 0;
-  for (uint32_t index = 0; index < def->ncases; index++) {
-    cases[index] = record_shape(layouts, def->cases[index].fields, def->cases[index].nfields).leaves;
+  for (uint32_t i = 0; i < def->ncases; i++) {
+    cases[i] = record_shape(layouts, def->cases[i].fields, def->cases[i].nfields).leaves;
     uint32_t seen[MIR_LEAF_COUNT] = {0};
-    for (size_t leaf = 0; leaf < cases[index].len; leaf++) {
-      const uint32_t kind = slot_kind(cases[index].ptr[leaf]);
-      if (++seen[kind] > most[kind]) {
-        most[kind] = seen[kind];
-      }
+    for (size_t l = 0; l < cases[i].len; l++) {
+      const uint32_t k = slot_kind(cases[i].ptr[l]);
+      if (++seen[k] > most[k]) most[k] = seen[k];
     }
-    total += (uint32_t)cases[index].len;
+    total += (uint32_t)cases[i].len;
   }
   MirLeafList block = {0};
   mir_leaf_list_push(&block, MIR_LEAF_I64);
   uint32_t next[MIR_LEAF_COUNT] = {0};
-  for (uint32_t kind = 0; kind < MIR_LEAF_COUNT; kind++) {
-    next[kind] = (uint32_t)block.len;
-    for (uint32_t count = 0; count < most[kind]; count++) {
-      mir_leaf_list_push(&block, slot_kinds[kind]);
-    }
+  for (uint32_t k = 0; k < MIR_LEAF_COUNT; k++) {
+    next[k] = (uint32_t)block.len;
+    for (uint32_t c = 0; c < most[k]; c++) mir_leaf_list_push(&block, slot_kinds[k]);
   }
   uint32_t *start = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, (size_t)def->ncases + 1);
   uint32_t *slots = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, (size_t)total + 1);
   uint32_t at = 0;
-  for (uint32_t index = 0; index < def->ncases; index++) {
+  for (uint32_t i = 0; i < def->ncases; i++) {
     uint32_t cursor[MIR_LEAF_COUNT];
     __builtin_memcpy(cursor, next, sizeof cursor);
-    start[index] = at;
-    for (size_t leaf = 0; leaf < cases[index].len; leaf++) {
-      slots[at++] = cursor[slot_kind(cases[index].ptr[leaf])]++;
-    }
+    start[i] = at;
+    for (size_t l = 0; l < cases[i].len; l++) slots[at++] = cursor[slot_kind(cases[i].ptr[l])]++;
   }
   start[def->ncases] = at;
   MirShape shape = {.slot_start = start, .slots = slots, .block = layout_keep(layouts, &block)};
@@ -363,12 +296,8 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
     return def->indirect ? plain_shape(one_word_span()) : record_shape(layouts, def->fields, def->nfields);
   }
   case MK_OPT: {
-    if (mir_opt_is_nullable(layouts, data->elem)) {
-      return plain_shape(one_word_span());
-    }
-    if (mir_is_str_like(layouts, ty)) {
-      return plain_shape(ms_span_of(words, 2));
-    }
+    if (mir_opt_is_nullable(layouts, data->elem)) return plain_shape(one_word_span());
+    if (mir_is_str_like(layouts, ty)) return plain_shape(ms_span_of(words, 2));
     MirLeafList list = {0};
     mir_leaf_list_push(&list, MIR_LEAF_I8);
     layout_append(layouts, &list, mir_leaves(layouts, data->elem));
@@ -386,9 +315,7 @@ const MirShape *mir_shape(MirLayouts *layouts, MirTy ty) {
     layouts->failed = true;
     return &empty_shape;
   }
-  if (layouts->state[ty] != 0) {
-    return &layouts->shapes[ty];
-  }
+  if (layouts->state[ty] != 0) return &layouts->shapes[ty];
   layouts->depth++;
   const MirTyData *data = mir_ty_data(layouts->module, ty);
   if (data->kind == MK_ALT && mir_boxing_alt(&layouts->boxing, data->id)) {
@@ -403,39 +330,29 @@ const MirShape *mir_shape(MirLayouts *layouts, MirTy ty) {
 
 MirMemLayout mir_type_mem(MirLayouts *layouts, MirTy ty) { return mir_mem_layout(mir_leaves(layouts, ty), NULL); }
 
-/* ---- alternatives, record blocks, closures, runtime ABI flags ---- */
-
 const MirAltFields *mir_alt_fields(MirLayouts *layouts, uint32_t alt) {
   static const MirAltFields none = {0};
-  if (alt >= layouts->module->alts.len) {
-    layouts->failed = true;
-    return &none;
-  }
-  if (layouts->alt_fields_state[alt] != 0) {
-    return &layouts->alt_fields[alt];
-  }
-  const MirTyData key = {.kind = MK_ALT, .id = alt};
+  if (alt >= layouts->module->alts.len) { layouts->failed = true; return &none; }
+  if (layouts->alt_fields_state[alt] != 0) return &layouts->alt_fields[alt];
   MirTy ty = 0;
-  if (!mir_ty_find(layouts->module, &key, &ty)) {
+  if (!mir_ty_find(layouts->module, &(MirTyData){.kind = MK_ALT, .id = alt}, &ty)) {
     layouts->failed = true;
     return &none;
   }
   const MirShape *shape = mir_shape(layouts, ty);
   const MirAltDef *def = &layouts->module->alts.ptr[alt];
   uint32_t total = 0;
-  for (uint32_t index = 0; index < def->ncases; index++) {
-    total += def->cases[index].nfields;
-  }
+  for (uint32_t i = 0; i < def->ncases; i++) total += def->cases[i].nfields;
   uint32_t *case_start = MS_ARENA_NEW_ARRAY(&layouts->arena, uint32_t, (size_t)def->ncases + 1);
   MirAltField *fields = MS_ARENA_NEW_ARRAY(&layouts->arena, MirAltField, (size_t)total + 1);
   uint32_t next = 0;
-  for (uint32_t index = 0; index < def->ncases && shape->slot_start != NULL; index++) {
-    case_start[index] = next;
-    uint32_t at = shape->slot_start[index];
-    for (uint32_t field = 0; field < def->cases[index].nfields; field++) {
-      const MirTy field_ty = def->cases[index].fields[field].ty;
-      const uint32_t width = (uint32_t)mir_leaves(layouts, field_ty).len;
-      fields[next++] = (MirAltField){.ty = field_ty, .leaves = shape->slots + at, .nleaves = width};
+  for (uint32_t i = 0; i < def->ncases && shape->slot_start != NULL; i++) {
+    case_start[i] = next;
+    uint32_t at = shape->slot_start[i];
+    for (uint32_t f = 0; f < def->cases[i].nfields; f++) {
+      const MirTy fty = def->cases[i].fields[f].ty;
+      const uint32_t width = (uint32_t)mir_leaves(layouts, fty).len;
+      fields[next++] = (MirAltField){.ty = fty, .leaves = shape->slots + at, .nleaves = width};
       at += width;
     }
   }
@@ -449,12 +366,8 @@ bool mir_alt_slot_source(const MirAltFields *fields, uint32_t case_index, uint32
                          uint32_t *leaf) {
   const uint32_t first = fields->case_start[case_index];
   for (uint32_t field = first; field < fields->case_start[case_index + 1]; field++) {
-    for (uint32_t index = 0; index < fields->fields[field].nleaves; index++) {
-      if (fields->fields[field].leaves[index] == slot) {
-        *operand = field - first;
-        *leaf = index;
-        return true;
-      }
+    for (uint32_t i = 0; i < fields->fields[field].nleaves; i++) {
+      if (fields->fields[field].leaves[i] == slot) { *operand = field - first; *leaf = i; return true; }
     }
   }
   return false;
@@ -468,9 +381,7 @@ bool mir_opt_has_flag(MirLayouts *layouts, MirTy opt) {
 
 bool mir_boxed_block_size(MirLayouts *layouts, MirTy ty, uint32_t *size) {
   const MirShape *shape = mir_shape(layouts, ty);
-  if (shape->alt != MIR_ALT_BOXED) {
-    return false;
-  }
+  if (shape->alt != MIR_ALT_BOXED) return false;
   *size = mir_mem_layout(shape->block, NULL).size;
   return true;
 }
@@ -482,10 +393,10 @@ MirRecordBlock mir_record_block(MirLayouts *layouts, uint32_t type_id) {
   uint32_t *starts = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)block.def->nfields + 1);
   bool *boxed = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)block.def->nfields + 1);
   uint32_t at = 0;
-  for (uint32_t index = 0; index < block.def->nfields; index++) {
-    starts[index] = at;
-    boxed[index] = mir_type_field_boxed(layouts, block.def->fields[index].ty);
-    const MsSpan leaves = boxed[index] ? one_word_span() : mir_leaves(layouts, block.def->fields[index].ty);
+  for (uint32_t i = 0; i < block.def->nfields; i++) {
+    starts[i] = at;
+    boxed[i] = mir_type_field_boxed(layouts, block.def->fields[i].ty);
+    const MsSpan leaves = boxed[i] ? one_word_span() : mir_leaves(layouts, block.def->fields[i].ty);
     layout_append(layouts, &list, leaves);
     at += (uint32_t)leaves.len;
   }
@@ -506,14 +417,14 @@ static uint32_t field_offset_at(MirLayouts *layouts, uint32_t type_id, uint32_t 
       has_inner ? &layouts->module->type_defs.ptr[mir_ty_data(layouts->module, def->fields[field].ty)->id] : NULL;
   MirLeafList all = {0};
   uint32_t start = 0;
-  for (uint32_t index = 0; index < def->nfields; index++) {
-    if (index == field) {
+  for (uint32_t i = 0; i < def->nfields; i++) {
+    if (i == field) {
       start = (uint32_t)all.len;
       for (uint32_t before = 0; has_inner && before < inner; before++) {
         start += (uint32_t)mir_leaves(layouts, inner_def->fields[before].ty).len;
       }
     }
-    layout_append(layouts, &all, mir_leaves(layouts, def->fields[index].ty));
+    layout_append(layouts, &all, mir_leaves(layouts, def->fields[i].ty));
   }
   uint32_t offset = 0;
   if (start < all.len) {
@@ -541,16 +452,13 @@ MirClosureLayout mir_closure_layout(MirLayouts *layouts, const MirFunc *func) {
   const uint32_t count = func->kind == MFK_CLOSURE ? func->ncaptures : 0;
   MirCaptureSlot *slots = MS_ARENA_NEW_ARRAY(&layouts->arena, MirCaptureSlot, (size_t)count + 1);
   uint64_t offset = MIR_CLOSURE_CAPTURES_OFFSET;
-  for (uint32_t index = 0; index < count; index++) {
-    const MsSpan leaves = mir_leaves(layouts, func->captures[index]);
+  for (uint32_t i = 0; i < count; i++) {
+    const MsSpan leaves = mir_leaves(layouts, func->captures[i]);
     const MirMemLayout mem = mir_mem_layout(leaves, NULL);
     offset = (offset + mem.align - 1) / mem.align * mem.align;
-    slots[index] = (MirCaptureSlot){.ty = func->captures[index], .offset = (uint32_t)offset, .leaves = leaves};
+    slots[i] = (MirCaptureSlot){.ty = func->captures[i], .offset = (uint32_t)offset, .leaves = leaves};
     offset += mem.size;
-    if (offset > UINT32_MAX / 2) {
-      layouts->failed = true;
-      offset = UINT32_MAX / 2;
-    }
+    if (offset > UINT32_MAX / 2) { layouts->failed = true; offset = UINT32_MAX / 2; }
   }
   return (MirClosureLayout){.captures = slots, .ncaptures = count, .size = (uint32_t)((offset + 7) / 8 * 8)};
 }
@@ -560,12 +468,283 @@ bool mir_rt_direct(const MirModule *module, MirLayouts *layouts, MirTy ty) {
   switch ((MirTyKind)data->kind) {
   case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT:
-  case MK_FLOAT32: case MK_PTR: case MK_FN: case MK_IFACE:
-    return true;
+  case MK_FLOAT32: case MK_PTR: case MK_FN: case MK_IFACE: return true;
   case MK_OBJ: return data->obj_class != MIR_OBJ_COLLECTION;
   case MK_OPT: return mir_opt_is_nullable(layouts, data->elem) || mir_is_scalar(module, data->elem);
-  case MK_STR: case MK_BYTES: case MK_TYPE: case MK_ALT: case MK_LIST:
+  default: return false;
+  }
+}
+
+/* ---- C struct ABI classification (merged from mir_c_abi.c) ---- */
+
+MirCAbi mir_c_abi_host(void) {
+#if defined(__APPLE__) && defined(__aarch64__)
+  return MIR_CABI_APPLE_ARM64;
+#elif defined(__aarch64__) || defined(_M_ARM64)
+  return MIR_CABI_AAPCS64;
+#elif defined(_WIN32)
+  return MIR_CABI_WIN64;
+#else
+  return MIR_CABI_SYSV;
+#endif
+}
+
+bool mir_is_c_struct(const MirModule *module, MirTy ty) {
+  const MirTyData *data = mir_ty_data(module, ty);
+  return data->kind == MK_TYPE && module->type_defs.ptr[data->id].c_struct;
+}
+
+static MirMemLayout c_layout_at(MirLayouts *layouts, MirTy ty, uint32_t *offsets, uint32_t *leaf) {
+  const MirModule *module = layouts->module;
+  if (!mir_is_c_struct(module, ty)) {
+    const MsSpan leaves = mir_leaves(layouts, ty);
+    const MirMemLayout layout = mir_mem_layout(leaves, offsets != NULL ? offsets + *leaf : NULL);
+    *leaf += (uint32_t)leaves.len;
+    return layout;
+  }
+  const MirTypeDef *def = &module->type_defs.ptr[mir_ty_data(module, ty)->id];
+  uint32_t size = 0, align = 1;
+  for (uint32_t field = 0; field < def->nfields; field++) {
+    const uint32_t first = *leaf;
+    const MirMemLayout inner = c_layout_at(layouts, def->fields[field].ty, offsets, leaf);
+    if (!def->c_packed) size = (size + inner.align - 1) / inner.align * inner.align;
+    if (offsets != NULL) for (uint32_t at = first; at < *leaf; at++) offsets[at] += size;
+    size += inner.size;
+    if (!def->c_packed && inner.align > align) align = inner.align;
+  }
+  return (MirMemLayout){.size = def->c_packed ? size : (size + align - 1) / align * align, .align = align};
+}
+
+MirMemLayout mir_c_layout(MirLayouts *layouts, MirTy ty, uint32_t *offsets) {
+  uint32_t leaf = 0;
+  return c_layout_at(layouts, ty, offsets, &leaf);
+}
+
+static bool float_leaf(MirLeaf leaf) { return leaf == MIR_LEAF_F64 || leaf == MIR_LEAF_F32; }
+
+typedef struct CRegs {
+  uint32_t ints, floats, used_ints, used_floats;
+} CRegs;
+
+typedef struct CStruct {
+  MsSpan leaves;
+  uint32_t *offsets;
+  MirMemLayout layout;
+} CStruct;
+
+static void c_take(CRegs *regs, uint32_t ints, uint32_t floats) {
+  regs->ints -= ints;
+  regs->floats -= floats;
+  regs->used_ints += ints;
+  regs->used_floats += floats;
+}
+
+static uint8_t int_part(uint32_t bytes) {
+  return bytes <= 1 ? MIR_CPART_I8 : bytes <= 2 ? MIR_CPART_I16 : bytes <= 4 ? MIR_CPART_I32 : MIR_CPART_I64;
+}
+
+static void to_memory(const CStruct *s, MirCArg *arg) {
+  arg->pass = MIR_CPASS_PARTS;
+  arg->memory = true;
+  arg->nparts = 0;
+  for (uint32_t eight = 0; eight < (s->layout.size + 7) / 8; eight++) {
+    arg->parts[arg->nparts++] = (MirCPart){MIR_CPART_I64, eight * 8};
+  }
+}
+
+static void sysv(const CStruct *s, MirCArg *arg, CRegs *regs, bool result) {
+  const uint32_t count = (s->layout.size + 7) / 8;
+  uint32_t ints = 0, floats = 0;
+  for (uint32_t eight = 0; eight < count; eight++) {
+    bool integer = false;
+    uint32_t end = 0, nfloat = 0;
+    for (size_t at = 0; at < s->leaves.len; at++) {
+      if (s->offsets[at] / 8 != eight) continue;
+      integer = integer || !float_leaf(s->leaves.ptr[at]);
+      nfloat += float_leaf(s->leaves.ptr[at]);
+      const uint32_t leaf_end = s->offsets[at] + mir_leaf_size(s->leaves.ptr[at]) - eight * 8;
+      if (leaf_end > end) end = leaf_end;
+    }
+    MirCPart *part = &arg->parts[arg->nparts++];
+    part->offset = eight * 8;
+    if (integer) { part->kind = int_part(end); ints++; }
+    else { part->kind = end <= 4 && nfloat == 1 ? MIR_CPART_F32 : MIR_CPART_F64; floats++; }
+  }
+  arg->pass = MIR_CPASS_PARTS;
+  if (result) return;
+  if (ints > regs->ints || floats > regs->floats) { to_memory(s, arg); return; }
+  c_take(regs, ints, floats);
+}
+
+static void aapcs64(const CStruct *s, MirCArg *arg, CRegs *regs, bool result, bool apple) {
+  bool hfa = s->leaves.len >= 1 && s->leaves.len <= 4 && float_leaf(s->leaves.ptr[0]);
+  for (size_t at = 1; hfa && at < s->leaves.len; at++) hfa = s->leaves.ptr[at] == s->leaves.ptr[0];
+  arg->pass = MIR_CPASS_PARTS;
+  if (hfa) {
+    const uint32_t count = (uint32_t)s->leaves.len;
+    for (uint32_t at = 0; at < count; at++) {
+      arg->parts[arg->nparts++] =
+          (MirCPart){s->leaves.ptr[at] == MIR_LEAF_F32 ? MIR_CPART_F32 : MIR_CPART_F64, s->offsets[at]};
+    }
+    if (result) return;
+    if (count > regs->floats) {
+      regs->floats = 0;
+      if (apple) arg->memory = true;
+      else to_memory(s, arg);
+      return;
+    }
+    c_take(regs, 0, count);
+    return;
+  }
+  const uint32_t count = (s->layout.size + 7) / 8;
+  for (uint32_t eight = 0; eight < count; eight++) arg->parts[arg->nparts++] = (MirCPart){MIR_CPART_I64, eight * 8};
+  if (result) return;
+  if (count > regs->ints) { regs->ints = 0; to_memory(s, arg); return; }
+  c_take(regs, count, 0);
+}
+
+static void win64(const CStruct *s, MirCArg *arg, bool result) {
+  const uint32_t sz = s->layout.size;
+  if (sz == 1 || sz == 2 || sz == 4 || sz == 8) {
+    arg->pass = MIR_CPASS_PARTS;
+    arg->parts[arg->nparts++] = (MirCPart){int_part(sz), 0};
+  } else {
+    arg->pass = result ? MIR_CPASS_SRET : MIR_CPASS_ADDRESS;
+  }
+}
+
+static void classify_struct(MirLayouts *layouts, MirTy ty, MirCAbi abi, MirCArg *arg, CRegs *regs, bool result) {
+  const MsSpan leaves = mir_leaves(layouts, ty);
+  uint32_t *offsets = ms_alloc(sizeof(uint32_t) * (leaves.len + 1u));
+  const CStruct s = {leaves, offsets, mir_c_layout(layouts, ty, offsets)};
+  *arg = (MirCArg){.size = s.layout.size, .align = s.layout.align};
+  if (abi == MIR_CABI_SYSV) sysv(&s, arg, regs, result);
+  else if (abi == MIR_CABI_WIN64) win64(&s, arg, result);
+  else aapcs64(&s, arg, regs, result, abi == MIR_CABI_APPLE_ARM64);
+  ms_free(offsets);
+}
+
+static bool take_plain(MirLayouts *layouts, MirTy ty, CRegs *regs) {
+  const MsSpan leaves = mir_leaves(layouts, ty);
+  uint32_t *left = ty != MIR_PTR && leaves.len == 1 && float_leaf(leaves.ptr[0]) ? &regs->floats : &regs->ints;
+  if (*left == 0) return false;
+  c_take(regs, left == &regs->ints, left == &regs->floats);
+  return true;
+}
+
+bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, MirCSig *sig) {
+  const MirModule *module = layouts->module;
+  if (!def->c_abi) return false;
+  bool any = mir_is_c_struct(module, def->ret);
+  for (uint32_t p = 0; p < def->nparams && !any; p++) any = mir_is_c_struct(module, def->params[p].ty);
+  if (!any) return false;
+  const CRegs all = abi == MIR_CABI_SYSV ? (CRegs){6, 8, 0, 0} : (CRegs){8, 8, 0, 0};
+  CRegs regs = all;
+  sig->ret = (MirCArg){.pass = MIR_CPASS_PLAIN};
+  sig->any_memory = false;
+  if (mir_is_c_struct(module, def->ret)) classify_struct(layouts, def->ret, abi, &sig->ret, &regs, true);
+  for (uint32_t p = 0; p < def->nparams; p++) {
+    const MirTy ty = def->params[p].ty;
+    MirCArg *arg = &sig->params[p];
+    *arg = (MirCArg){.pass = MIR_CPASS_PLAIN};
+    if (mir_is_c_struct(module, ty)) classify_struct(layouts, ty, abi, arg, &regs, false);
+    else if (abi != MIR_CABI_WIN64) arg->memory = !take_plain(layouts, ty, &regs);
+    sig->any_memory = sig->any_memory || arg->memory;
+  }
+  sig->free_ints = (uint8_t)(all.ints - regs.used_ints);
+  sig->free_floats = (uint8_t)(all.floats - regs.used_floats);
+  return true;
+}
+
+bool mir_c_sig(MirLayouts *layouts, const MirExtern *def, MirCSig *sig) {
+  sig->params = ms_alloc(sizeof(MirCArg) * (def->nparams + 1u));
+  if (!mir_c_classify(layouts, def, mir_c_abi_host(), sig)) {
+    ms_free(sig->params);
+    sig->params = NULL;
     return false;
   }
-  return false;
+  return true;
+}
+
+void mir_c_sig_free(MirCSig *sig) {
+  ms_free(sig->params);
+  sig->params = NULL;
+}
+
+uint32_t mir_c_slot_bytes(MirLayouts *layouts, const MirExtern *def, uint32_t param) {
+  MirCSig sig;
+  if (!mir_c_sig(layouts, def, &sig)) return 0;
+  const MirCArg *arg = param == UINT32_MAX ? &sig.ret : &sig.params[param];
+  const uint32_t bytes = arg->pass == MIR_CPASS_PLAIN ? 0 : mir_c_area_bytes(arg);
+  mir_c_sig_free(&sig);
+  return bytes;
+}
+
+uint32_t mir_c_operand_order(const MirCSig *sig, uint32_t nparams, uint32_t *order) {
+  uint32_t count = 0;
+  for (uint32_t p = 0; p < nparams; p++) if (!sig->params[p].memory) order[count++] = p;
+  if (!sig->any_memory) return count;
+  order[count++] = MIR_C_FILLERS;
+  for (uint32_t p = 0; p < nparams; p++) if (sig->params[p].memory) order[count++] = p;
+  return count;
+}
+
+static bool plain_ok(MirLayouts *layouts, MirTy type) {
+  return mir_ty_data(layouts->module, type)->kind == MK_VOID || type == MIR_PTR ||
+         (mir_rt_direct(layouts->module, layouts, type) && mir_leaves(layouts, type).len == 1);
+}
+
+bool mir_c_plain_ok(MirLayouts *layouts, const MirExtern *def, const MirCSig *sig) {
+  bool ok = sig->ret.pass != MIR_CPASS_PLAIN || plain_ok(layouts, def->ret);
+  for (uint32_t p = 0; ok && p < def->nparams; p++) {
+    ok = sig->params[p].pass != MIR_CPASS_PLAIN || plain_ok(layouts, def->params[p].ty);
+  }
+  return ok;
+}
+
+/* ---- backend layout queries shared by emit and emit_cl ---- */
+
+uint32_t mir_slot_bytes(MirLayouts *layouts, MirTy ty) {
+  uint32_t size = mir_type_mem(layouts, ty).size;
+  if (size < 8) size = 8;
+  return (size + 7U) / 8U * 8U;
+}
+
+bool mir_rt_scalar_option(MirLayouts *layouts, MirTy ty) {
+  return mir_ty_data(layouts->module, ty)->kind == MK_OPT &&
+         mir_rt_direct(layouts->module, layouts, ty) && mir_leaves(layouts, ty).len == 2;
+}
+
+bool mir_func_emit_ok(MirLayouts *layouts, const MirFunc *func, const char **why) {
+  for (uint32_t v = 0; v < func->values.len; v++) (void)mir_leaves(layouts, func->values.ptr[v]);
+  if (layouts->failed) { *why = "type layout"; return false; }
+  for (uint32_t b = 0; b < func->blocks.len; b++) {
+    const MirTerm *term = &func->blocks.ptr[b].term;
+    for (uint32_t edge = 0; edge < mir_term_ntargets(term); edge++) {
+      if (mir_term_target_const(term, edge)->block == 0) {
+        *why = "entry block is a branch target";
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool mir_record_field_span(MirLayouts *layouts, MirTy ty, uint32_t field, uint32_t *start, uint32_t *count) {
+  const MirModule *m = layouts->module;
+  const MirTyData *data = mir_ty_data(m, ty);
+  if (data->kind != MK_TYPE || m->type_defs.ptr[data->id].indirect) return false;
+  const MirTypeDef *def = &m->type_defs.ptr[data->id];
+  *start = 0;
+  for (uint32_t earlier = 0; earlier < field; earlier++) {
+    *start += (uint32_t)mir_leaves(layouts, def->fields[earlier].ty).len;
+  }
+  *count = (uint32_t)mir_leaves(layouts, def->fields[field].ty).len;
+  return true;
+}
+
+uint32_t *mir_block_offsets(MsArena *arena, const MirShape *shape) {
+  uint32_t *offsets = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)shape->block.len + 1);
+  (void)mir_mem_layout(shape->block, offsets);
+  return offsets;
 }

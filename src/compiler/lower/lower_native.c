@@ -227,9 +227,9 @@ static void native_precheck(LowerFn *fn, const MsNativeSig *sig, MsTy owner, uin
     }
   }
   (void)fn_runtime_call(fn, fn_rt_name(fn, sig->checks), checked, count, MIR_VOID);
+  const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
   LowerTaken taken[LOWER_MAX_ARGS];
   uint32_t ntaken = 0;
-  const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
   for (uint32_t at = 1; at < argc && ntaken < LOWER_MAX_ARGS; at++) {
     for (size_t index = insts->len; index > 0; index--) {
       const MirInst *inst = &insts->ptr[index - 1];
@@ -586,40 +586,49 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
       return false;
     }
     bool described = false;
+    MirTy list_elem = MIR_NONE;
+    MirValue operands[6];
+    __builtin_memcpy(operands, args, argc * sizeof operands[0]);
     out->count = 0;
     for (uint32_t index = 0; index < argc; index++) {
       const bool by_address = ms_ty_variable(&program->types, params[index].ty) != NULL;
+      if (by_address && list_elem != MIR_NONE && mir_b_ty(&fn->b, args[index]) != list_elem &&
+          mir_ty_data(fn->cx->module, list_elem)->kind == MK_OPT &&
+          mir_ty_data(fn->cx->module, list_elem)->elem == mir_b_ty(&fn->b, args[index])) {
+        operands[index] = mir_b_opt_some(&fn->b, args[index], list_elem); /* a `T?` element takes a `T` */
+      }
       const bool moved = by_address && index < 32 && (fn->native_arg_moves >> index & 1u) != 0 &&
-                         mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, args[index])); /* `move value: T` */
+                         mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, operands[index])); /* `move value: T` */
       if (moved) {
         fn->native_moves |= 1u << out->count;
       }
-      const MirTyData *kind = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[index]));
+      const MirTyData *kind = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, operands[index]));
       if (kind->kind == MK_FN && ms_ty_row(&program->types, params[index].ty)->kind == MS_TY_FUNCTION) { /* a closure parameter: the callback that calls it, then the closure as its environment */
         const MsTyTable *types = &program->types;
         const MsTy declared = params[index].ty;
         const bool replaces = ms_ty_param_count(types, declared) == 1 && ms_ty_params(types, declared)[0].ty == ms_ty_row(types, declared)->result;
-        const uint32_t thunk = fn_closure_thunk(fn, mir_b_ty(&fn->b, args[index]), replaces);
+        const uint32_t thunk = fn_closure_thunk(fn, mir_b_ty(&fn->b, operands[index]), replaces);
         if (thunk == MIR_NONE) {
           return false;
         }
-        if (replaces && index > 0 && mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, args[0]))) {
+        if (replaces && index > 0 && mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, operands[0]))) {
           fn->update_thunk = thunk; /* `Map.update` runs the callback in line when the key is present */
-          fn->update_map = mir_b_ty(&fn->b, args[0]);
+          fn->update_map = mir_b_ty(&fn->b, operands[0]);
         }
         out->wanted[out->count++] = fn_emit0(fn, MOP_FuncAddr, mir_imm_func(thunk), MIR_PTR);
-        out->wanted[out->count++] = args[index];
+        out->wanted[out->count++] = operands[index];
         continue;
       }
-      out->wanted[out->count++] = by_address ? fn_spill_operand(fn, args[index], moved) : args[index];
-      if (!described && mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, args[index])) && kind->nargs > 0) {
+      out->wanted[out->count++] = by_address ? fn_spill_operand(fn, operands[index], moved) : operands[index];
+      if (!described && mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, operands[index])) && kind->nargs > 0) {
         out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->args[0]); /* the key (a set's element) */
         if (kind->nargs > 1) {
           out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->args[1]);
         }
         described = true;
       } else if (!described && (kind->kind == MK_LIST || by_address) && (kind->kind == MK_LIST || symbol->decl->u.fn.type_params.len > 0)) {
-        out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->kind == MK_LIST ? kind->elem : mir_b_ty(&fn->b, args[index]));
+        out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->kind == MK_LIST ? kind->elem : mir_b_ty(&fn->b, operands[index]));
+        list_elem = kind->kind == MK_LIST ? kind->elem : MIR_NONE;
         described = true;
       }
     }
@@ -628,7 +637,10 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
     if (!described && result->kind == MK_OPT && symbol->decl->u.fn.type_params.len > 0) {
       out->wanted[out->count++] = mir_b_type_desc(&fn->b, result->elem); /* a descriptor of the payload comes before the out pointer */
     }
-    out->result_slot = result->kind == MK_OPT ? mir_b_slot(&fn->b, result->elem) : MIR_NONE;
+    /* `pop` of a list of `T?` answers `T?`, not `T??`: the payload is the whole element. */
+    const bool whole = result->kind == MK_OPT && list_elem != MIR_NONE && ret == list_elem;
+    fn->native_value_ty = whole ? ret : fn->native_value_ty;
+    out->result_slot = result->kind == MK_OPT ? mir_b_slot(&fn->b, whole ? ret : result->elem) : MIR_NONE;
     return true;
   }
   return false;
@@ -676,6 +688,18 @@ static MirValue dispatch_call(LowerFn *fn, const MsExpr *place, MirValue slot, M
   return out;
 }
 
+/* The list natives lowered in line when the receiver is a place (`set`, `swap`, `append`, `pop`): the same checked
+ * element access the native performs, without the call. */
+static bool list_inline(LowerFn *fn, const MsExpr *place, MirValue slot, MsName name, uint32_t argc, const MirValue *args,
+                        MirTy ret, MirValue *out) {
+  const MsSpan runtime = ms_names_span(&fn->cx->module->names, name);
+  return (ms_span_is_text(runtime, "msrt_list_set") && argc == 3 && list_set(fn, place, slot, args, ret, out)) ||
+         (ms_span_is_text(runtime, "msrt_list_replace") && argc == 3 && list_set(fn, place, slot, args, ret, out)) ||
+         (ms_span_is_text(runtime, "msrt_list_swap") && argc == 3 && list_swap(fn, place, slot, args, out)) ||
+         (ms_span_is_text(runtime, "msrt_list_append") && argc == 2 && list_append(fn, place, slot, args, out)) ||
+         (ms_span_is_text(runtime, "msrt_list_pop") && argc == 1 && list_pop(fn, place, slot, args, ret, out));
+}
+
 static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
                       const MirValue *args, MirTy ret, MirValue *out) {
   if (ms_span_is_text(operation, "slice") && ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_List)) {
@@ -710,6 +734,9 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
   if (sig == NULL && argc == 2 && ms_span_is_text(operation, "group_by") && fn_list_group_by(fn, args, ret, out)) {
     return true;
   }
+  if (list_inline(fn, place, slot, name, argc, args, ret, out)) {
+    return true;
+  }
   if (sig == NULL) {
     if (argc == 0) {
       return false;
@@ -722,15 +749,6 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
     }
     *out = fn_value_operation(fn, operation, args, argc, ret);
     return *out != MIR_NONE;
-  }
-  if (sig->inline_op != NULL) {
-    const MsSpan inline_op = ms_span_of_text(sig->inline_op);
-    if ((ms_span_is_text(inline_op, "list_set") && argc == 3 && list_set(fn, place, slot, args, ret, out)) ||
-        (ms_span_is_text(inline_op, "list_swap") && argc == 3 && list_swap(fn, place, slot, args, out)) ||
-        (ms_span_is_text(inline_op, "list_append") && argc == 2 && list_append(fn, place, slot, args, out)) ||
-        (ms_span_is_text(inline_op, "list_pop") && argc == 1 && list_pop(fn, place, slot, args, ret, out))) {
-      return true;
-    }
   }
   if (sig->status && mir_ty_data(fn->cx->module, ret)->kind == MK_ALT && slot == MIR_NONE &&
       fn_status_call(fn, name, UINT32_MAX, args, argc, ret, out)) {
