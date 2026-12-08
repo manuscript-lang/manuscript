@@ -144,7 +144,7 @@ static bool close_slot(ElEm *em, uint32_t at, MirValue value) {
 
 static bool em_close_result(ElEm *em, uint32_t at, MirValue value, uint32_t close, MirValue *result) {
   uint32_t closer = 0;
-  return emit_shielded_close(em, at, value, close, em_closer(em, value, &closer) ? closer : 0, result);
+  return em_closer(em, value, &closer) && emit_shielded_close(em, at, value, close, closer, result);
 }
 
 static bool close_replaced(ElEm *em, uint32_t at, MirValue value) {
@@ -195,7 +195,7 @@ static bool em_refill(ElEm *em, uint32_t *at, MirValue value, bool has_state, El
   return emit_flagged_slot_close(em, at, value, flag, true);
 }
 
-/* ---- shared unwind drop chains (formerly mir_elab_chain.c) ---- */
+/* ---- shared unwind drop chains ---- */
 
 static bool el_exit_tail(const ElEm *em, const MirBlockData *old, size_t at, ElTail *tail) {
   const MirInstList *insts = &old->insts;
@@ -316,7 +316,7 @@ static bool el_share_list(ElEm *em, uint32_t at, ElNode *tip) {
   return true;
 }
 
-/* ---- cleanup at scope end (formerly mir_elab_close.c) ---- */
+/* ---- cleanup at scope end ---- */
 
 static MirValue em_is_error(ElEm *em, uint32_t at, MirValue result) {
   const MirValue tag = em_push(em, at, MOP_AltTag, &result, 1, mir_imm_none(), MIR_INT);
@@ -601,7 +601,7 @@ static bool em_exit(ElEm *em, uint32_t *cur, ElState *state, int64_t scope) {
   return true;
 }
 
-/* ---- edges (formerly mir_elab_edge.c) ---- */
+/* ---- edges ---- */
 
 typedef struct EmEdge {
   MirValue *args;
@@ -732,7 +732,7 @@ static bool em_edges(ElEm *em, uint32_t cur, const ElState *state, MirTerm *term
   return true;
 }
 
-/* ---- block rebuilding (formerly mir_elab_block.c) ---- */
+/* ---- block rebuilding ---- */
 
 static void known_flags(ElEm *em, uint32_t block, const ElState *state) {
   const uint64_t *owners = mh_keys(em->cx->ma, &em->ckeys);

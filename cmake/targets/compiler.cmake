@@ -1,11 +1,10 @@
 ms_library(ms_mir compiler/mir
   SOURCES
-    mir_pipeline.c mir_verify.c mir_verify_own.c mir_verify_types.c mir_count_ops.c mir_depth.c mir_c_abi.c
-    mir_elab.c mir_elab_state.c mir_elab_emit.c mir_hash.c mir_persist.c mir_print.c mir_print_func.c mir_print_ty.c mir_lower_ops.c
-    mir_lower_ops_blocks.c mir_expand.c mir_expand_owned.c mir_tables.c mir_data.c mir_data_const.c mir_desc.c
-    mir_glue.c mir_glue_emit.c mir_analysis.c
-    mir_boxing.c mir_edit.c mir_builder.c mir_frames.c mir_layout.c mir_module.c mir_codec.c mir_pass.c mir_shape.c
-    mir_shape_table.c mir_slot_scope.c mir_symbols.c mir_cgu.c mir_types.c
+    mir_pipeline.c mir_verify.c mir_verify_own.c mir_verify_types.c mir_depth.c mir_c_abi.c
+    mir_elab.c mir_elab_state.c mir_elab_emit.c mir_hash.c mir_persist.c mir_print.c mir_lower_ops.c
+    mir_expand.c mir_tables.c mir_data.c mir_desc.c mir_glue.c mir_glue_emit.c mir_analysis.c
+    mir_builder.c mir_layout.c mir_module.c mir_codec.c mir_pass.c mir_shape_table.c mir_slot_scope.c
+    mir_symbols.c mir_cgu.c
   LINK ms_base)
 
 # The runtime natives' parameter lists, generated from the ms-sig comments of src/runtime. The table is read by

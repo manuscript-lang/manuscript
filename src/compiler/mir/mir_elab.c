@@ -8,7 +8,7 @@
 #include "base/parallel.h"
 #include "base/sort.h"
 
-/* ---- implicit owners (formerly mir_elab_implicit.c) ---- */
+/* ---- implicit owners ---- */
 
 static MirBits named_values(MsArena *ma, const MirFunc *func) {
   MirBits named = mir_bits_new(ma, (uint32_t)func->values.len + 1);
@@ -89,7 +89,7 @@ static void own_implicit(const ElCx *cx, MirModule *module, MirFunc *func, const
   }
 }
 
-/* ---- scope tags (formerly mir_elab_tags.c) ---- */
+/* ---- scope tags ---- */
 
 static void list_remove(MirIdList *list, MirValue value) {
   size_t kept = 0;

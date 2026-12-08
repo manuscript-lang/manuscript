@@ -4,7 +4,7 @@
 
 Verified (2026-11-29): the C port reads `TypeDef.indirect` in MIR, both emitters and the shape table, but nothing sets it, so `Error` is inline (11 words) and `Result[T, Error]` is about 97 bytes. Everything below about the indirect representation describes the Rust port.
 
-A prototype that set the flag (in `lower_record`) made a three-stage `map` stream 10% faster, but it was rejected. The suite under callgrind was flat, a fallible recursive frame grew from 0x68 to 0x98, and every `Error` paid an allocation. Review also found two problems. `xs[0].details.clear()` on a list element moved the field out and then put it back with `type.set`, whose expansion drops the old field (`mir_lower_ops_blocks.c`), so it double-freed. Drop glue also needed a null check for a blank `Error` put back into a cell. Revisit only with a realistic fallible workload that gains, and fix the put-back to use `type.fill` first.
+A prototype that set the flag (in `lower_record`) made a three-stage `map` stream 10% faster, but it was rejected. The suite under callgrind was flat, a fallible recursive frame grew from 0x68 to 0x98, and every `Error` paid an allocation. Review also found two problems. `xs[0].details.clear()` on a list element moved the field out and then put it back with `type.set`, whose expansion drops the old field (`mir_lower_ops.c`), so it double-freed. Drop glue also needed a null check for a blank `Error` put back into a cell. Revisit only with a realistic fallible workload that gains, and fix the put-back to use `type.fill` first.
 
 ## Temporary slots are shared between blocks
 
