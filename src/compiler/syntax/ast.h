@@ -1,10 +1,15 @@
-/* The untyped syntax tree. Node shapes, positions and
- * node ids (dense per module, allocated in the same order). Nodes live in the parse arena and are
- * referenced by pointer; lists are (pointer, length) pairs of node pointers. */
+/* The untyped syntax tree. Node shapes, positions and node ids (dense per module, allocated in the same order).
+ * Nodes live in the parse arena and are referenced by pointer; lists are (pointer, length) slices. */
 #ifndef MS_SYNTAX_AST_H
 #define MS_SYNTAX_AST_H
 
 #include "compiler/syntax/pos.h"
+
+#define MS_SLICE(T)                                                                                                   \
+  struct {                                                                                                            \
+    T *ptr;                                                                                                           \
+    uint32_t len;                                                                                                     \
+  }
 
 typedef struct MsTypeRef MsTypeRef;
 typedef struct MsExpr MsExpr;
@@ -12,10 +17,7 @@ typedef struct MsStmt MsStmt;
 typedef struct MsParam MsParam;
 typedef struct MsPattern MsPattern;
 
-typedef struct {
-  MsTypeRef **ptr;
-  uint32_t len;
-} MsTypeRefs;
+typedef MS_SLICE(MsTypeRef *) MsTypeRefs;
 
 typedef struct MsTypeParam {
   uint32_t id;
@@ -25,26 +27,11 @@ typedef struct MsTypeParam {
   MsTypeRef *def; /* default type argument, or NULL */
 } MsTypeParam;
 
-typedef struct {
-  MsParam **ptr;
-  uint32_t len;
-} MsParams;
-typedef struct {
-  MsStmt **ptr;
-  uint32_t len;
-} MsStmts;
-typedef struct {
-  MsExpr **ptr;
-  uint32_t len;
-} MsExprs;
-typedef struct {
-  MsPattern **ptr;
-  uint32_t len;
-} MsPatterns;
-typedef struct {
-  MsTypeParam **ptr;
-  uint32_t len;
-} MsTypeParams;
+typedef MS_SLICE(MsParam *) MsParams;
+typedef MS_SLICE(MsStmt *) MsStmts;
+typedef MS_SLICE(MsExpr *) MsExprs;
+typedef MS_SLICE(MsPattern *) MsPatterns;
+typedef MS_SLICE(MsTypeParam *) MsTypeParams;
 
 /* ---- types ---- */
 
@@ -148,10 +135,7 @@ typedef struct MsArm {
   uint32_t id;
   MsPos pos;
   MsExpr *path;
-  struct {
-    MsArmBinding *ptr;
-    uint32_t len;
-  } bindings;
+  MS_SLICE(MsArmBinding) bindings;
   MsStmts body;
   MsExpr *value; /* final expression, or NULL (yields Void) */
   bool from_if;
@@ -166,10 +150,7 @@ struct MsExpr {
   union {
     MsName sym; /* NUMBER (spelling), NAME */
     bool flag;  /* BOOL */
-    struct {
-      MsTextPart *ptr;
-      uint32_t len;
-    } text;
+    MS_SLICE(MsTextPart) text;
     struct {
       MsExpr *left;
       MsName name;
@@ -183,10 +164,7 @@ struct MsExpr {
       MsExpr *left, *right; /* INDEX (left, index), BINARY; PROBE and UNARY use left */
     } bin;
     MsExprs list;
-    struct {
-      MsMapEntry *ptr;
-      uint32_t len;
-    } map;
+    MS_SLICE(MsMapEntry) map;
     struct {
       MsParams params;
       MsTypeRef *result;
@@ -194,24 +172,16 @@ struct MsExpr {
     } lambda;
     struct {
       MsExpr *callee;
-      struct {
-        MsArg *ptr;
-        uint32_t len;
-      } args;
+      MS_SLICE(MsArg) args;
     } call;
     struct {
       MsExpr *scrutinee;
-      struct {
-        MsArm **ptr;
-        uint32_t len;
-      } arms;
+      MS_SLICE(MsArm *) arms;
     } match;
   } u;
 };
 
-/* The receiver and index of `left[index]`, however the bracket was parsed: an index, or an
- * application whose one bracket entry also reads as a value (`xs[i]` before name resolution says
- * `xs` is a value). False for any other expression. */
+/* The receiver and index of `left[index]`, however the bracket was parsed. False for any other expression. */
 static inline bool ms_expr_index(const MsExpr *e, MsExpr **left, MsExpr **index) {
   if (e->kind == MS_E_INDEX) {
     *left = e->u.bin.left;
@@ -243,10 +213,7 @@ struct MsPattern {
   union {
     MsName name;
     MsPatterns list;
-    struct {
-      MsPatternField *ptr;
-      uint32_t len;
-    } fields;
+    MS_SLICE(MsPatternField) fields;
   } u;
 };
 
@@ -304,13 +271,11 @@ struct MsStmt {
 
 /* ---- declarations ---- */
 
-/* Where a function body sits in its file and which node ids it uses, so it can be parsed apart from the file
- * (parse.h, `ms_parse_body`). `start` is the offset of its `{` or `=>`, `end` the offset after its last token. */
 typedef struct MsBodyRange {
   uint32_t start, end;
-  uint32_t line;                 /* lines before the one holding `start` */
-  uint32_t first_id, end_id;     /* the body's nodes are numbered first_id..end_id */
-  bool arrow;                    /* written `=> expression` */
+  uint32_t line;             /* lines before the one holding `start` */
+  uint32_t first_id, end_id; /* the body's nodes are numbered first_id..end_id */
+  bool arrow;                /* written `=> expression` */
 } MsBodyRange;
 
 typedef struct MsFunc {
@@ -320,13 +285,12 @@ typedef struct MsFunc {
   MsTypeRef *result;
   MsStmts body;
   bool external;
-  bool variadic; /* `extern fn f(a CInt, ...)`: a C variadic function; calls add arguments after the parameters */
-  bool bodiless; /* declared with the body `...`: the runtime provides it */
-  bool deferred; /* the body is set aside until a call reaches it (check/check.c): not a bodiless function */
-  MsBodyRange lazy; /* when `end` is nonzero, the unparsed body of a deferred function */
+  bool variadic; /* `extern fn f(a CInt, ...)`: C variadic */
+  bool bodiless; /* declared with the body `...`: provided by runtime */
+  bool deferred; /* body set aside until reached */
+  MsBodyRange lazy;
 } MsFunc;
 
-/* Whether the function has a source body to run, checked yet or not: false for an external or bodiless one. */
 static inline bool ms_func_has_body(const MsFunc *func) {
   return !func->external && (func->body.len > 0 || func->deferred);
 }
@@ -336,16 +300,11 @@ typedef struct MsMethod {
   MsPos pos;
   MsPos var_at;
   MsFunc func;
-  bool mutating;
-  bool consuming;
-  bool holding; /* `fn hold T.m()`: the result keeps using the receiver */
+  bool mutating, consuming, holding;
   MsTypeRefs receiver_args;
 } MsMethod;
 
-/* The method that holds `func` as its `func` member. */
 static inline const MsMethod *ms_method_of_func(const MsFunc *func) {
-  /* The members of a method are laid out at their own alignment, so the step back to the method is aligned
-   * too. */
   return __builtin_assume_aligned((const char *)func - offsetof(MsMethod, func), _Alignof(MsMethod));
 }
 
@@ -389,10 +348,7 @@ typedef struct MsDecl {
     struct {
       MsName name;
       MsTypeParams type_params;
-      struct {
-        MsCase **ptr;
-        uint32_t len;
-      } cases;
+      MS_SLICE(MsCase *) cases;
       bool opaque;
     } enumeration;
     struct {
@@ -403,18 +359,12 @@ typedef struct MsDecl {
     struct {
       MsName name;
       MsTypeParams type_params;
-      struct {
-        MsMethod **ptr;
-        uint32_t len;
-      } methods;
+      MS_SLICE(MsMethod *) methods;
     } iface;
     struct {
       MsTypeRef *receiver;
       MsTypeParams bounds;
-      struct {
-        MsMethod **ptr;
-        uint32_t len;
-      } methods;
+      MS_SLICE(MsMethod *) methods;
     } impl;
     struct {
       MsSpan name;
@@ -427,12 +377,8 @@ typedef struct MsDecl {
 
 typedef struct MsImport {
   uint32_t id;
-  MsPos pos;    /* the `import` keyword */
-  MsPos clause; /* first name of this binding's clause */
-  MsPos name_pos; /* the exported name as the module declares it */
-  MsName name;
-  MsPos local_pos; /* the name this module uses: the `as` name, else the exported name */
-  MsName local;
+  MsPos pos, clause, name_pos, local_pos;
+  MsName name, local;
   MsSpan path;
 } MsImport;
 
@@ -441,19 +387,15 @@ typedef struct MsModule {
   uint32_t nimports;
   MsDecl **decls;
   uint32_t ndecls;
-  uint32_t node_count; /* node ids are 0..node_count */
-  /* Editor recovery only: the source ranges of declarations left out, and the spans that parsed after
-   * blanking invalid statements. */
+  uint32_t node_count;
   MsOffsetRange *omitted;
   uint32_t nomitted;
   MsOffsetRange *recovered;
   uint32_t nrecovered;
-  /* The `Error` of each written `T!Error`: it is the default error type, so `T!` says the same. */
   MsOffsetRange *redundant_error;
   uint32_t nredundant_error;
 } MsModule;
 
-/* The name a declaration introduces, or false for impl and test declarations. */
 static inline bool ms_decl_name(const MsDecl *decl, MsName *name) {
   switch ((MsDeclKind)decl->kind) {
   case MS_D_FN: *name = decl->u.fn.name; return true;
@@ -468,7 +410,6 @@ static inline bool ms_decl_name(const MsDecl *decl, MsName *name) {
   return false;
 }
 
-/* Whether the declaration carries an implementation: a body, an `extern fn`, a constant, alias or test. */
 static inline bool ms_decl_has_body(const MsDecl *decl) {
   switch ((MsDeclKind)decl->kind) {
   case MS_D_FN: return decl->u.fn.body.len > 0 || decl->u.fn.deferred || decl->u.fn.external;
@@ -487,16 +428,6 @@ static inline bool ms_decl_has_body(const MsDecl *decl) {
   case MS_D_INTERFACE: return false;
   }
   return false;
-}
-
-/* Whether every import of `module` is from the standard library (`@std/`). */
-static inline bool ms_module_only_std_imports(const MsModule *module) {
-  for (uint32_t i = 0; i < module->nimports; i++) {
-    if (!ms_span_starts_with_text(module->imports[i].path, "@std/")) {
-      return false;
-    }
-  }
-  return true;
 }
 
 #endif

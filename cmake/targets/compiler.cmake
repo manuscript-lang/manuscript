@@ -24,9 +24,8 @@ ms_library(ms_native_sigs compiler/natives
 
 ms_library(ms_syntax compiler/syntax
   SOURCES
-    diag.c format.c format_edits.c format_group.c format_layout.c format_lines.c lex.c lex_scan.c
-    lex_text.c parse.c parse_bind.c parse_core.c parse_decl.c parse_expr.c parse_primary.c parse_stmt.c
-    parse_type.c partial.c token.c walk.c
+    diag.c format.c format_layout.c format_passes.c lex.c lex_scan.c parse.c parse_decl.c parse_expr.c
+    parse_primary.c parse_stmt.c parse_type.c partial.c token.c walk.c
   LINK ms_base)
 
 # The bundled standard library is generated from src/stdlib/ at build time.
@@ -48,7 +47,7 @@ add_custom_command(
   COMMENT "Indexing bundled function bodies")
 ms_library(ms_project compiler/project
   SOURCES
-    attach.c load.c lock.c manifest.c project.c resolve.c solve.c toml.c ${std_embedded} ${std_bodies}
+    load.c lock.c manifest.c project.c solve.c toml.c ${std_embedded} ${std_bodies}
   LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm

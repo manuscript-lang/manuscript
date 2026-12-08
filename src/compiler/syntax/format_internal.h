@@ -1,155 +1,105 @@
-/* syntax/format_internal.h: what the formatter's files share: the context of one `ms_format` call, text
- * helpers over spans, and the entry points of the passes. A pass takes source text and returns new text;
- * parse and lex results live in a scratch arena the pass frees, so only the strings it returns stay
- * allocated. Private to the formatter. */
+/* syntax/format_internal.h: shared formatter state, span/token helpers, edit splicer, and pass entry points. */
 #ifndef MS_SYNTAX_FORMAT_INTERNAL_H
 #define MS_SYNTAX_FORMAT_INTERNAL_H
 
-#include <stdlib.h>
 #include <string.h>
 
 #include "base/chars.h"
 #include "base/list.h"
+#include "base/message.h"
 #include "base/search.h"
 #include "base/strbuild.h"
 #include "base/utf8.h"
 #include "compiler/syntax/ast.h"
 #include "compiler/syntax/lex.h"
-#include "base/message.h"
 #include "compiler/syntax/parse.h"
 
 enum { FMT_WIDTH = 88 };
 #define FMT_NONE SIZE_MAX
+#define FMT_HAS(kind, flag) ((ms_tok_meta[(MsTok)(kind)].flags & (flag)) != 0)
+#define fmt_has_text(hay, needle)                                                                                    \
+  (ms_find((hay).ptr, (hay).len, (const uint8_t *)(needle), __builtin_strlen(needle)) != FMT_NONE)
+#define fmt_find_text(hay, needle)                                                                                   \
+  ms_find((hay).ptr, (hay).len, (const uint8_t *)(needle), __builtin_strlen(needle))
 
-/* One formatting run: where result strings live, the names the parser interns, and the first syntax error. */
-/* A text that parsed or lexed, with its result: the passes hand each other the same text, so each is read once. */
 typedef struct FmtParsed {
-  MsSpan text; /* a copy the result's spans point into */
+  MsSpan text;
   MsModule module;
   MsLexed lexed;
-  bool has_module;
-  bool has_lexed;
+  bool has_module, has_lexed;
 } FmtParsed;
 
 typedef struct Fmt {
   MsArena *arena;
   MsNames *names;
   MsDiag diag;
-  MsArena memo;       /* owns the cached texts and their results, until the run ends */
-  FmtParsed *parsed;  /* the texts seen so far, a short list */
-  size_t nparsed;
-  size_t cap_parsed;
+  MsArena memo;
+  FmtParsed *parsed;
+  size_t nparsed, cap_parsed;
 } Fmt;
 
-/* The entry for `source`, added empty when new. */
-FmtParsed *fmt_parsed_entry(Fmt *f, MsSpan source);
-
 MS_LIST_DEFINE(SpanList, span_list, MsSpan)
-MS_LIST_DEFINE(RangeList, range_list, MsByteRange)
-MS_LIST_DEFINE(U32List, u32_list, uint32_t)
 MS_LIST_DEFINE(TokenList, token_list, MsToken)
 MS_LIST_DEFINE(IndexList, index_list, size_t)
 
-/* ---- text ---- */
+typedef struct FmtEdit {
+  size_t from, to, order;
+  bool close;
+  MsSpan text;
+} FmtEdit;
+MS_LIST_DEFINE(EditList, edit_list, FmtEdit)
+
+FmtParsed *fmt_parsed_entry(Fmt *f, MsSpan source);
 
 static inline MsSpan fmt_slice(MsSpan s, size_t from, size_t to) {
-  return ms_span_of(s.ptr + from, to - from);
+  return from >= to ? (MsSpan){0} : ms_span_of(s.ptr + from, to - from);
 }
 
-static inline bool fmt_eq(MsSpan a, MsSpan b) {
-  return ms_span_equal(a, b);
+static inline MsSpan fmt_token_text(MsSpan source, const MsToken *t) {
+  return fmt_slice(source, t->lo, t->hi);
 }
 
-static inline bool fmt_is(MsSpan s, const char *text) {
-  return ms_span_is_text(s, text);
-}
-
-static inline bool fmt_starts(MsSpan s, const char *prefix) {
-  return ms_span_starts_with_text(s, prefix);
-}
-
-static inline bool fmt_ends(MsSpan s, const char *suffix) {
-  return ms_span_ends_with_text(s, suffix);
-}
-
-/* The offset of the first `needle` in `hay` (an empty needle matches at 0), or FMT_NONE. */
-static inline size_t fmt_find(MsSpan hay, MsSpan needle) {
-  return ms_find(hay.ptr, hay.len, needle.ptr, needle.len);
-}
-
-static inline bool fmt_contains(MsSpan hay, const char *needle) {
-  return fmt_find(hay, ms_span_of_text(needle)) != FMT_NONE;
-}
-
-static inline size_t fmt_find_byte(MsSpan s, uint8_t byte) {
-  return ms_find(s.ptr, s.len, &byte, 1);
-}
-
-/* The offset of the last `byte`, or FMT_NONE. */
-static inline size_t fmt_rfind_byte(MsSpan s, uint8_t byte) {
-  return ms_rfind(s.ptr, s.len, &byte, 1);
-}
-
-/* ---- scalars ---- */
-
-/* Scalars in the text, as Rust's `chars().count()`. */
 static inline size_t fmt_chars(MsSpan s) {
   size_t count = 0;
-  for (size_t index = 0; index < s.len; index++) {
-    count += !ms_utf8_is_continuation(s.ptr[index]);
+  for (size_t i = 0; i < s.len; i++) {
+    count += !ms_utf8_is_continuation(s.ptr[i]);
   }
   return count;
 }
 
-/* The scalar at byte `at` of valid UTF-8 and its width. */
 static inline size_t fmt_scalar_at(MsSpan s, size_t at, uint32_t *scalar) {
-  MsRune rune = ms_utf8_decode(s.ptr + at, s.len - at);
+  const MsRune rune = ms_utf8_decode(s.ptr + at, s.len - at);
   *scalar = rune.rune;
   return rune.width;
 }
 
-/* The scalar that ends at byte `to` and its width. */
-static inline size_t fmt_scalar_before(MsSpan s, size_t to, uint32_t *scalar) {
-  size_t from = to - 1;
-  while (from > 0 && ms_utf8_is_continuation(s.ptr[from])) {
-    from--;
-  }
-  *scalar = ms_utf8_decode(s.ptr + from, to - from).rune;
-  return to - from;
-}
-
-static inline bool fmt_in_set(uint8_t byte, const char *set) {
-  MsSpan members = ms_span_of_text(set);
-  return byte != 0 && ms_find(members.ptr, members.len, &byte, 1) != SIZE_MAX;
-}
-
-/* Rust's `trim_start_matches` and `trim_end_matches` over a set of ASCII characters. */
 static inline MsSpan fmt_trim_start_set(MsSpan s, const char *set) {
+  const MsSpan members = ms_span_of_text(set);
   size_t from = 0;
-  while (from < s.len && fmt_in_set(s.ptr[from], set)) {
+  while (from < s.len && s.ptr[from] != 0 && ms_span_has_byte(members, s.ptr[from])) {
     from++;
   }
   return fmt_slice(s, from, s.len);
 }
 
 static inline MsSpan fmt_trim_end_set(MsSpan s, const char *set) {
+  const MsSpan members = ms_span_of_text(set);
   size_t to = s.len;
-  while (to > 0 && fmt_in_set(s.ptr[to - 1], set)) {
+  while (to > 0 && s.ptr[to - 1] != 0 && ms_span_has_byte(members, s.ptr[to - 1])) {
     to--;
   }
   return fmt_slice(s, 0, to);
 }
 
-/* Rust's `trim_start`, `trim_end` and `trim`: Unicode White_Space. */
 static inline MsSpan fmt_trim_start(MsSpan s) {
   size_t from = 0;
   while (from < s.len) {
     uint32_t scalar = 0;
-    size_t width = fmt_scalar_at(s, from, &scalar);
+    const size_t w = fmt_scalar_at(s, from, &scalar);
     if (!ms_utf8_is_space(scalar)) {
       break;
     }
-    from += width;
+    from += w;
   }
   return fmt_slice(s, from, s.len);
 }
@@ -157,12 +107,14 @@ static inline MsSpan fmt_trim_start(MsSpan s) {
 static inline MsSpan fmt_trim_end(MsSpan s) {
   size_t to = s.len;
   while (to > 0) {
-    uint32_t scalar = 0;
-    size_t width = fmt_scalar_before(s, to, &scalar);
-    if (!ms_utf8_is_space(scalar)) {
+    size_t from = to - 1;
+    while (from > 0 && ms_utf8_is_continuation(s.ptr[from])) {
+      from--;
+    }
+    if (!ms_utf8_is_space(ms_utf8_decode(s.ptr + from, to - from).rune)) {
       break;
     }
-    to -= width;
+    to = from;
   }
   return fmt_slice(s, 0, to);
 }
@@ -175,71 +127,31 @@ static inline bool fmt_is_blank(MsSpan s) {
   return fmt_trim(s).len == 0;
 }
 
-/* Leading spaces of a line. */
 static inline size_t fmt_indent_of(MsSpan line) {
   return line.len - fmt_trim_start_set(line, " ").len;
 }
 
-/* ---- building strings ---- */
-
-/* A copy of `s` in the arena. */
-static inline MsSpan fmt_copy(Fmt *f, MsSpan s) {
-  return ms_arena_copy(f->arena, s);
-}
-
-/* The builder's text moved into the arena; the builder is freed. */
 static inline MsSpan fmt_take(Fmt *f, MsStrBuild *builder) {
-  MsSpan text = fmt_copy(f, ms_strbuild_span(builder));
-  ms_strbuild_free(builder);
-  return text;
-}
-
-static inline void fmt_put(MsStrBuild *builder, MsSpan s) {
-  ms_strbuild_append(builder, s);
+  return ms_message_take_builder(f->arena, builder);
 }
 
 static inline void fmt_spaces(MsStrBuild *builder, size_t count) {
-  for (size_t index = 0; index < count; index++) {
+  for (size_t i = 0; i < count; i++) {
     ms_strbuild_append_byte(builder, ' ');
   }
 }
 
-/* The bytes of the builder after offset `from`. */
 static inline MsSpan fmt_tail(const MsStrBuild *builder, size_t from) {
-  MsSpan all = ms_strbuild_span(builder);
-  /* An empty builder is a null pointer. A tail from 0 is the whole span, with no addition. */
-  if (from == 0) {
-    return all;
-  }
-  return ms_span_of(all.ptr + from, all.len - from);
+  const MsSpan all = ms_strbuild_span(builder);
+  return from == 0 ? all : fmt_slice(all, from, all.len);
 }
 
-/* ---- tokens ---- */
-
-static inline bool fmt_layout_token(MsTok kind) { return (ms_tok_meta[kind].flags & MS_TF_LAYOUT) != 0; }
-
-static inline MsSpan fmt_token_text(MsSpan source, const MsToken *t) {
-  return fmt_slice(source, t->lo, t->hi);
-}
-
-static inline bool fmt_is_comparison(MsTok k) { return (ms_tok_meta[k].flags & MS_TF_CMP) != 0; }
-static inline bool fmt_is_arith(MsTok k) { return (ms_tok_meta[k].flags & MS_TF_ARITH) != 0; }
-static inline bool fmt_is_open(MsTok k) { return (ms_tok_meta[k].flags & MS_TF_OPEN) != 0; }
-static inline bool fmt_is_close(MsTok k) { return (ms_tok_meta[k].flags & MS_TF_CLOSE) != 0; }
-
-/* Whether a space separates `tokens[at - 1]` and `tokens[at]` on one line of code. */
-bool fmt_token_space(const MsToken *tokens, size_t at);
-
-/* ---- parsing and lexing ---- */
-
-/* Copies the text of a diagnostic out of the scratch arena that is about to be freed. */
 static inline bool fmt_failed(Fmt *f) {
-  f->diag.message = fmt_copy(f, f->diag.message);
-  f->diag.replacement = fmt_copy(f, f->diag.replacement);
+  f->diag.message = ms_arena_copy(f->arena, f->diag.message);
+  f->diag.replacement = ms_arena_copy(f->arena, f->diag.replacement);
   return false;
 }
 
-/* Parses `source` into `module`, whose nodes live in `f->memo`. False with f->diag filled on error. */
 static inline bool fmt_parse(Fmt *f, MsSpan source, MsModule *module) {
   FmtParsed *entry = fmt_parsed_entry(f, source);
   if (!entry->has_module) {
@@ -264,37 +176,24 @@ static inline bool fmt_lex(Fmt *f, MsSpan source, MsLexed *lexed) {
   return true;
 }
 
-/* ---- syntax helpers shared by the passes ---- */
+/* ---- shared formatter helpers & passes ---- */
 
-/* A lambda whose body is a suite of several statements. */
 bool fmt_block_lambda(const MsExpr *e);
-/* The statement's value expression, or NULL. */
 const MsExpr *fmt_statement_value(const MsStmt *s);
-/* A lambda or a written match, seen through prefix operators. */
 bool fmt_suite_expression(const MsExpr *e);
-/* Whether the parser made this binding for a destructuring `for` or lambda parameter. */
 bool fmt_is_destructure_head(const MsStmt *s);
 
-/* ---- edits ---- */
-
-/* A source edit: replace [from, to) with `text`. */
-typedef struct FmtEdit {
-  size_t from, to;
-  MsSpan text;
-} FmtEdit;
-MS_LIST_DEFINE(EditList, edit_list, FmtEdit)
-
-/* The source with source-ordered, nonoverlapping edits applied. */
 MsSpan fmt_apply_edits(Fmt *f, MsSpan source, const FmtEdit *edits, size_t count);
-/* Sorts `edits` by start offset, drops overlapping later edits, applies them and frees `*edits`. */
-bool fmt_sort_and_apply_edits(Fmt *f, MsSpan source, EditList *edits, MsSpan *out);
-
-/* ---- passes & shared helpers ---- */
-
+bool fmt_apply_edit_list(Fmt *f, MsSpan source, EditList *edits, bool merge_inserts, MsSpan *out);
+bool fmt_match_pairs(const MsToken *tokens, size_t ntokens, bool include_blocks, size_t *pairs);
+bool fmt_token_space(const MsToken *tokens, size_t at);
+void fmt_tokens_flat(MsSpan source, const MsToken *tokens, size_t from, size_t to, MsStrBuild *out);
 size_t fmt_split_lines(MsSpan text, SpanList *lines);
+bool fmt_apply_line_shifts(Fmt *f, const MsSpan *lines, size_t nlines, const int64_t *shift, bool preserve_blank,
+                           SpanList *out);
+
 bool fmt_compact(Fmt *f, const MsModule *module, MsSpan source, MsSpan *out);
 bool fmt_normalize_blocks(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens, MsSpan *out);
-/* Joins neighbouring fields, parameters and payload names that share a type: `width, height Int`. */
 bool fmt_group_names(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens, MsSpan *out);
 int fmt_import_section(MsSpan path);
 bool fmt_group_imports(Fmt *f, MsSpan source, const MsToken *tokens, size_t ntokens, MsSpan *out);
