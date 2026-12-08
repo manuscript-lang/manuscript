@@ -380,7 +380,10 @@ static inline const MsExpr *fn_call_callee(const MsExpr *call) {
              ? callee->u.apply.left
              : callee;
 }
-bool fn_shape_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out);
+static inline bool fn_shape_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret,
+                                        MirValue *out) {
+  (void)fn; (void)name; (void)args; (void)nargs; (void)ret; (void)out; return false;
+}
 bool fn_value_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirTy first_type_arg,
                           MirValue *out);
 enum { LOWER_MAX_ARGS = 64 }; /* the most arguments a call lowers: a record constructor takes one per field */
@@ -517,10 +520,10 @@ bool fn_list_swap(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValu
 struct MsNativeSig;
 void fn_native_precheck(LowerFn *fn, const struct MsNativeSig *sig, MsTy owner, uint32_t argc, const MirValue *args);
 bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirTy ret, MirValue *out);
-bool fn_list_set_closing(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, uint32_t argc,
-                         const MirValue *args, MirValue *out);
+bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local,
+                              bool include_element_field, MirValue *addr);
 bool fn_native_closing_take(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
-                                const MirValue *args, MirValue *out);
+                              const MirValue *args, MirValue *out);
 /* `left op right` over two values of one standard type (lower_expr.c). */
 MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right);
 bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirCc cc, MirValue *answer);
@@ -529,6 +532,7 @@ MirValue fn_map_literal(LowerFn *fn, const MsExpr *expr);
 MirValue fn_map_index(LowerFn *fn, MirValue map, const MsExpr *key, MirTy ty, LowerWant want);
 bool fn_set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, MirValue value);
 MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key, MirTy *entry_ty);
+void fn_drop_and_store(LowerFn *fn, MirValue address, MirTy ty, MirValue value);
 void fn_fault_missing_key(LowerFn *fn, MirValue key, MirTy key_ty);
 /* `cur = n.next` over a payload view of `cur` (lower_assign_take.c): the new value, or MIR_NONE when not that shape. */
 MirValue fn_take_field_of_old(LowerFn *fn, const MsStmt *stmt, MirVar var);
