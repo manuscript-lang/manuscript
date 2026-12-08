@@ -63,6 +63,7 @@ static MsSpan primitive_documentation(MsSpan id) {
       {"UInt16", "Unsigned 16-bit whole numbers (0 to 65535); arithmetic faults when the result leaves the range."},
       {"UInt32", "Unsigned 32-bit whole numbers (0 to 4294967295); arithmetic faults when the result leaves the range."},
       {"UInt64", "Unsigned 64-bit whole numbers (0 to 18446744073709551615); arithmetic faults when the result leaves the range."},
+      {"UInt", "Unsigned 64-bit whole numbers; the same type as UInt64. Lengths, counts, capacities and indexes use it."},
       {"Float32", "Binary32 floating-point values; each operation rounds to binary32, and literals need a Float32 type to adopt it."},
       {"Float64", "Binary64 floating-point values; the same type as Float."},
       {"String", "UTF-8 text addressed by byte offsets; length is bytes, scalar_length counts Unicode scalars, and chars() walks scalars."},

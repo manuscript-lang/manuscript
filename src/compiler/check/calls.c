@@ -291,6 +291,28 @@ static bool function_params_open(Body *body, const Target *target, MsTy param, c
   return false;
 }
 
+/* A number literal (`0`, `-1`, `2.5`). */
+static bool is_number_literal(const MsExpr *expr) {
+  if (expr->kind == MS_E_UNARY && expr->op == MS_U_NEG) {
+    expr = expr->u.bin.left;
+  }
+  return expr->kind == MS_E_NUMBER;
+}
+
+/* A number literal passed for a parameter that is one of the callee's own variables: it adopts the type the other
+ * arguments fix (`0..count` counts in count's type), so it is typed after them. */
+static bool adopts_late(const Target *target, MsTy param, const MsExpr *value) {
+  if (!is_number_literal(value)) {
+    return false;
+  }
+  for (size_t at = 0; at < target->vars.len; at++) {
+    if (target->vars.ptr[at] == param) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* Types the written arguments in parameter order; returns the type of each parameter's argument. */
 static void type_args(Body *body, const Target *target, const MsExpr *call, const Matched *matched, MsTy *arg_tys,
                       MsTy *bound, const MsTy *hint) {
@@ -302,6 +324,10 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
   bool has_lambda = false;
   for (size_t at = 0; at < nargs; at++) {
     has_lambda = has_lambda || call->u.call.args.ptr[at].value->kind == MS_E_LAMBDA;
+    for (size_t slot = 0; slot < matched->count && !has_lambda; slot++) {
+      has_lambda = matched->slot[slot] == (int32_t)at &&
+                   adopts_late(target, ms_ty_params(types, target->sig)[slot].ty, call->u.call.args.ptr[at].value);
+    }
   }
   /* Without a function literal only the first pass types anything; the later passes would only scan. */
   const size_t rounds = has_lambda ? nargs * (nargs + 1) : nargs;
@@ -317,16 +343,23 @@ static void type_args(Body *body, const Target *target, const MsExpr *call, cons
     }
     const MsTy param = ms_ty_params(types, target->sig)[index].ty;
     const MsArg *arg = &call->u.call.args.ptr[matched->slot[index]];
-    if ((arg->value->kind == MS_E_LAMBDA) != (pass >= 1) || typed[written]) {
+    const bool lambda = arg->value->kind == MS_E_LAMBDA;
+    if ((lambda || adopts_late(target, param, arg->value)) != (pass >= 1) || typed[written]) {
       continue;
     }
-    if (pass >= 1 && pass < nargs && function_params_open(body, target, param, bound)) {
+    if (lambda && pass < nargs && function_params_open(body, target, param, bound)) {
       continue; /* a function literal whose parameters another function literal fixes waits for it */
     }
     typed[written] = true;
     MsStrBuild context = ms_strbuild_new();
     body_argument_context(body, target, index, &context);
     MsTy wanted = expected_param(body, target, param, bound);
+    if (adopts_late(target, param, arg->value)) {
+      /* A literal adopts a number type another argument fixed; beside any other type it stands alone, and the mismatch is
+       * reported on that argument. */
+      const MsBuiltin fixed = ms_ty_builtin(types, wanted);
+      wanted = ms_builtin_is_int(fixed) || ms_builtin_is_float(fixed) ? wanted : param;
+    }
     bool open = mentions_vars(types, wanted, &target->vars);
     bool by_hint = false; /* only the call's expected result closes the parameter: a function argument is judged later */
     if (open && (!is_own_variable(target, wanted) || (target->constructor && ms_ty_is(types, ms_ty_result(types, target->sig), MS_BUILTIN_Result) && hint_for(target, wanted, hint) != MS_TY_NONE))) {
