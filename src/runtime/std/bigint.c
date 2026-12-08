@@ -35,6 +35,12 @@ BN_CTX *ms_bn_ctx(void) {
 }
 
 static void cell_text(const void *c, MsString *out) { msrt_bigint_to_string((const MsBigCell *)c, out); }
+static uint8_t cell_equal(const void *a, const void *b) {
+  return msstd_bigint_equal((const MsBigCell *)a, (const MsBigCell *)b);
+}
+static uint64_t cell_hash(const void *c) { return ms_bigint_hash((const MsBigCell *)c); }
+static const MsShapeBigIntOps big_ops = {cell_text, cell_equal, cell_hash};
+
 static MsObj *cell_clone(MsObj *o) {
   atomic_fetch_add_explicit(&((MsBigCell *)o)->refs, 1, memory_order_relaxed);
   return o;
@@ -47,7 +53,7 @@ static void cell_drop(MsObj *o) {
 }
 
 MsBigCell *ms_big_from_bn(BIGNUM *bn) {
-  ms_shape_text_set_bigint(cell_text);
+  ms_shape_set_bigint(&big_ops);
   if (bn != NULL && BN_is_zero(bn)) { BN_free(bn); bn = NULL; }
   MsBigCell *c = ms_alloc(sizeof *c);
   *c = (MsBigCell){.header = {.clone = cell_clone, .drop = cell_drop}, .bn = bn, .refs = 1};

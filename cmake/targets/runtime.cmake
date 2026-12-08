@@ -60,14 +60,13 @@ ms_library(ms_entry runtime/entry
 # Natives of the standard library modules, built on base and the vendored libraries.
 ms_library(ms_std_text runtime/std
   SOURCES
-    regex_rt.c shape_equal.c shape_text.c
+    regex_rt.c shape.c
   LINK ms_base ms_values pcre2)
 
-# @std/data: json (scanner, document handle, tree builder, writer), encoding and html.
+# @std/data: json (scanner, reader, writer) and base64.
 ms_library(ms_std_data runtime/std
   SOURCES
-    json_doc.c json_scalar.c json_scan.c json_tree.c json_write.c shape_json_write.c shape_json_read.c
-    encoding.c
+    json_read.c json_write.c
   LINK ms_base ms_values ms_std_text)
 
 # @std/time: embedded zone database (tzdata.bin, built by tools/tzdata/pack.py).
