@@ -10,7 +10,7 @@
 #include "base/fmt.h"
 #include "base/list.h"
 #include "base/map.h"
-#include "runtime/core/string_support.h"
+#include "runtime/core/string.h"
 #include "runtime/core/task.h"
 #include "runtime/std/shape_json.h"
 #include "runtime/std/shape_text.h"

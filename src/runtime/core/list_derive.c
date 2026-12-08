@@ -5,7 +5,7 @@
 #include "base/index.h"
 #include "runtime/core/list_support.h"
 #include "runtime/core/scratch.h"
-#include "runtime/core/string_support.h"
+#include "runtime/core/string.h"
 
 #define FIRST_CAPACITY 4
 #define DISTINCT_HASH_THRESHOLD 16

@@ -18,8 +18,6 @@ export extern fn msrt_float32_from_bits(bits Int) Float
 
 export extern fn msrt_float32_to_bits(value Float) Int
 
-export extern fn msrt_bytes_join(parts List[Bytes]) Bytes
-
 // The C library's byte comparison: zero when the first `count` bytes of both are equal.
 export extern fn memcmp(left, right ConstPtr[UInt8], count Int) CInt
 
@@ -29,14 +27,8 @@ export extern fn msrt_bytes_find(hay, needle Bytes) Int
 // The last offset of `needle` in `hay`, or -1; an empty needle matches at the length.
 export extern fn msrt_bytes_rfind(hay, needle Bytes) Int
 
-// The bytes with the one at `index` replaced; `index` is checked by the caller.
-export extern fn msrt_bytes_with_value(hold bytes Bytes, index, value Int) Bytes
-
 // The bytes of `bytes` followed by those of `other`, as a new value.
 export extern fn msrt_bytes_concat(hold bytes, other Bytes) Bytes
-
-// Every part of `bytes` between occurrences of `separator`.
-export extern fn msrt_bytes_split(hold bytes, separator Bytes) List[Bytes]
 
 // One UInt8 per byte.
 export extern fn msrt_bytes_copy(hold bytes Bytes) List[UInt8]
@@ -49,10 +41,6 @@ export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
 
 // The bytes in `[start, end)` as text, or none when the range or the bytes are invalid.
 export extern fn msrt_bytes_decode_utf8_range(hold bytes Bytes, start, end Int) String?
-
-// The bytes in `[start, end)` as a new value; bounds outside the length are an `ERANGE`
-// error.
-export extern fn msrt_bytes_slice(hold bytes Bytes, start, end Int) Bytes!
 
 // Empties the builder and keeps its buffer.
 export extern fn msrt_bytesbuilder_clear(var builder BytesBuilder) Void

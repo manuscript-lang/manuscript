@@ -111,6 +111,23 @@ export enum NormalizationForm {
 	Nfkd
 }
 
+// Normalizes the text to `form` (`"NFC"`, `"NFD"`, `"NFKC"`, `"NFKD"`).
+fn String.normalize(form String, max_bytes Int?) String! {
+	var kind = 0
+
+	if form == "NFD" {
+		kind = 1
+	} else if form == "NFKC" {
+		kind = 2
+	} else if form == "NFKD" {
+		kind = 3
+	} else if form != "NFC" {
+		return error(Error("invalid input", kind: "EINVAL"))
+	}
+
+	return msrt_string_normalize_kind(self, kind, max_bytes)
+}
+
 // Normalizes `text` to this form, with the same budget and errors as
 // `String.normalize`. When `max_bytes` is omitted or `null` the output is not
 // bounded; a supplied bound counts UTF-8 bytes.

@@ -5,7 +5,7 @@
 #include "base/strbuild.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/num.h"
-#include "runtime/core/string_support.h"
+#include "runtime/core/string.h"
 
 /* ---- to_string ---- */
 

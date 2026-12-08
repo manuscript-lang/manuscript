@@ -3,7 +3,7 @@
 #include "base/chars.h"
 #include "base/float_parse.h"
 #include "runtime/core/num.h"
-#include "runtime/core/string_support.h"
+#include "runtime/core/string.h"
 
 /* Float.to_float32(): present flag, value through out only when present. A finite value too large for
  * binary32 is absent; NaN and infinities convert unchanged. */

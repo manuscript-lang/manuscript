@@ -7,7 +7,7 @@
 #include "base/map.h"
 #include "base/strbuild.h"
 #include "runtime/core/num.h"
-#include "runtime/core/string_text.h"
+#include "runtime/core/string.h"
 #include "runtime/std/shape_text.h"
 
 enum { MAX_TEXT_DEPTH = 64, MAX_EQ_DEPTH = 256 };
