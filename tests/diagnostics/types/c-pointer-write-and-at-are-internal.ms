@@ -19,6 +19,6 @@ fn forge() CMemory[Int32] {
 fn offset_for_c(dst, src Ptr[Int32]) Void {
 	void memcpy(dst.at(1), src.at(2), 4)
 }
-// expect-error: MS3000 10:14 Ptr.at is not available here: copy C memory out with `p.copy(count)`, keep memory you write in a `CMemory`, or let a C function do the write
-// expect-error: MS3000 14:7 Ptr.write is not available here: copy C memory out with `p.copy(count)`, keep memory you write in a `CMemory`, or let a C function do the write
-// expect-error: MS3000 18:12 CMemory[T] is opaque outside @std/c.ms: it cannot be constructed here; use the functions @std/c.ms exports
+// expect-error: MS3000 8:14 Ptr.at is not available here: copy C memory out with `p.copy(count)`, keep memory you write in a `CMemory`, or let a C function do the write
+// expect-error: MS3000 12:7 Ptr.write is not available here: copy C memory out with `p.copy(count)`, keep memory you write in a `CMemory`, or let a C function do the write
+// expect-error: MS3000 16:12 CMemory[T] is opaque outside @std/c.ms: it cannot be constructed here; use the functions @std/c.ms exports
