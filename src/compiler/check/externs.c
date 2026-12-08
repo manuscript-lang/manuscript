@@ -19,6 +19,13 @@ static bool user_extern(const Body *body, MsTy ty) {
          ms_check_is_user_module(body->program, body->program->symbols.ptr[def->symbol].module);
 }
 
+/* An opaque `extern type`, from the standard library or a user module: a valid C pointee. */
+static bool opaque_extern(const Body *body, MsTy ty) {
+  const MsTyTable *types = &body->program->types;
+  const MsDef *def = body_def(body, ty);
+  return ms_ty_kind(types, ty) == MS_TY_NATIVE && ms_ty_arg_count(types, ty) == 0 && def != NULL && def->symbol != 0;
+}
+
 /* A non-null C pointer (`Ptr[T]` or `ConstPtr[T]`). */
 bool externs_is_raw_ptr(const MsTyTable *types, MsTy ty) {
   return (ms_ty_is(types, ty, MS_BUILTIN_Ptr) || ms_ty_is(types, ty, MS_BUILTIN_ConstPtr)) &&
@@ -66,7 +73,7 @@ static bool c_ptr_target_ok(const Body *body, MsTy ty) {
   if (externs_is_raw_ptr(types, ty) || is_nullable_ptr(types, ty)) {
     return c_ptr_target_ok(body, ptr_pointee(types, ty));
   }
-  return c_scalar_value(body, ty) || body_is_c_struct(body, ty) || user_extern(body, ty) ||
+  return c_scalar_value(body, ty) || body_is_c_struct(body, ty) || opaque_extern(body, ty) ||
          ms_ty_is(types, ty, MS_BUILTIN_Void);
 }
 
