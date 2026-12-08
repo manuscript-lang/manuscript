@@ -22,15 +22,37 @@ extern fn msstd_sys_cpu_count() Int
 
 extern fn msstd_sys_query_text(kind Int) String!
 
+extern fn msstd_system_network_interfaces_raw() List[NetworkInterface]!
+
+extern fn msstd_process_memory_stat(constrained Int) Int
+
+extern fn msstd_process_uptime() Int
+
 export extern fn msstd_system_constants() Map[String, Int]
 
 export extern fn msstd_system_user_info() UserInfo!
 
-export extern fn msstd_system_network_interfaces() List[NetworkInterface]!
-
 export extern fn msstd_system_cpus() List[CpuInfo]!
 
 export extern fn msstd_system_metrics() MetricsSnapshot!
+
+export fn msstd_system_network_interfaces() List[NetworkInterface]! {
+	var items = msstd_system_network_interfaces_raw()?
+	var i = 1
+
+	while i < items.length() {
+		var j = i
+
+		while j > 0 and items[j - 1].scope_id > items[j].scope_id {
+			items.swap(j - 1, j)
+			j -= 1
+		}
+
+		i += 1
+	}
+
+	return ok(items)
+}
 
 export fn msstd_system_os() Int {
 	return msstd_sys_platform_bits() & 3
@@ -88,11 +110,17 @@ export fn msstd_system_machine() String! {
 	return msstd_sys_query_text(4)
 }
 
-export extern fn msstd_process_available_memory() Int!
+export fn msstd_process_available_memory() Int! {
+	return ok(msstd_process_memory_stat(0))
+}
 
-export extern fn msstd_process_constrained_memory() Int!
+export fn msstd_process_constrained_memory() Int! {
+	return ok(msstd_process_memory_stat(1))
+}
 
-export extern fn msstd_process_elapsed() Duration!
+export fn msstd_process_elapsed() Duration! {
+	return ok(Duration(nanos: msstd_process_uptime()))
+}
 
 export extern fn msstd_process_memory_usage() MemoryUsage!
 

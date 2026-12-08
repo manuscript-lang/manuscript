@@ -93,22 +93,16 @@ ms_library(ms_std_bignum runtime/std
     bigint.c decimal.c
   LINK ms_base ms_values ms_std_text openssl_crypto m)
 
-# @std/os/system and the process environment: host names, users, CPUs, memory, priorities and network interfaces, one libuv call each (no event loop).
-ms_library(ms_std_system runtime/std
-  SOURCES
-    system.c process_env.c
-  LINK ms_base ms_values uv)
-
-# @std/process natives that need the scheduler or the OS beyond libuv: ids, groups, title, usage, signal watchers.
+# @std/os/system, environment, child processes, signals, and process queries.
 ms_library(ms_std_process runtime/std
   SOURCES
-    fail.c process.c process_memory.c signals.c command.c child.c run.c spawn.c
+    fail.c system.c process_memory.c proc.c
   LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
 
-# @std/fs natives that work on paths: whole files, metadata, listing, directories, removal, links, attributes.
+# @std/fs, descriptor streams, and raw terminal natives.
 ms_library(ms_std_fs runtime/std
   SOURCES
-    fs.c fs_watch.c streams.c terminal.c terminal_read.c
+    fs.c fs_watch.c streams.c terminal.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
 # @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.
@@ -147,7 +141,7 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
-  ms_std_time m ms_std_random openssl_crypto ms_std_bignum ms_std_system
+  ms_std_time m ms_std_random openssl_crypto ms_std_bignum
   ms_std_net ms_std_process ms_std_fs zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.

@@ -1,5 +1,7 @@
 export extern fn msrt_args() List[String]
 
+export extern fn msrt_argv() List[String]
+
 export extern fn msstd_process_change_directory(path String) Void!
 
 export extern fn msstd_process_environment_map() Map[String, String]!
