@@ -123,6 +123,10 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
     return fn_c_array_get(fn, list, at, container, c_len, fn_type(fn, c_elem));
   }
+  if (fn_is_c_memory(fn, ms_facts_type(fn->facts, left->id))) { /* `memory[i]` is the checked `memory.get(i)` */
+    mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+    return fn_c_memory_get(fn, list, at, fn_type(fn, ms_ty_args(&fn->cx->program->types, ms_facts_type(fn->facts, left->id))[0]));
+  }
   if (data->kind == MK_BYTES) { /* a byte of a Bytes value */
     mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
     return fn_checked_emit2(fn, MOP_ListGet, list, at, mir_imm_none(), MIR_UINT8);

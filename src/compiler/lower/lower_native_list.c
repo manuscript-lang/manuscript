@@ -39,34 +39,16 @@ static bool list_put(LowerFn *fn, const MsExpr *place, MirValue slot, MirValue r
   return true;
 }
 
-/* The address of the list that `place` names when it is a field of a record that lies in its cell (`context.rows.append(x)`)
- * or an element of a list lying in a variable, field or element (`rows[i].append(x)`), else MIR_NONE. */
 static MirValue list_element_slot(LowerFn *fn, const MsExpr *place) {
-  MsExpr *container = NULL;
-  MsExpr *key = NULL;
   MirValue field = MIR_NONE;
-  if (place != NULL && place->kind == MS_E_MEMBER && fn_field_address(fn, place, &field)) {
-    return field;
+  return fn_mutable_place_address(fn, place, false, true, &field) ? field : MIR_NONE;
+}
+
+static bool list_prepare(LowerFn *fn, const MsExpr *place, MirValue *slot) {
+  if (*slot == MIR_NONE) {
+    *slot = list_element_slot(fn, place);
   }
-  if (place != NULL && place->kind == MS_E_MEMBER && fn_element_field_address(fn, place, &field)) {
-    return field; /* a field of an element of a list or map held in place */
-  }
-  MirTy entry_ty;
-  if (place != NULL && ms_expr_index(place, &container, &key) && !fn_is_list(fn, container) && fn_place_address(fn, place, &field, &entry_ty)) {
-    return field; /* an entry of a map held in place (`m[k].append(x)`) */
-  }
-  if (place == NULL || !ms_expr_index(place, &container, &key) || !fn_is_list(fn, container)) {
-    return MIR_NONE;
-  }
-  if (!lists_in_place(fn, container)) { /* an element of a list in a map entry (`g[k][i].append(x)`) */
-    return fn_place_changeable(fn, container) && fn_place_address(fn, place, &field, &entry_ty) ? field : MIR_NONE;
-  }
-  const MirValue list = fn_expr(fn, container, LW_BORROW);
-  const MirValue at = list == MIR_NONE ? MIR_NONE : fn_expr(fn, key, LW_BORROW);
-  if (at == MIR_NONE) {
-    return MIR_NONE;
-  }
-  return fn_checked_emit2(fn, MOP_ListAddr, list, at, mir_imm_none(), MIR_PTR);
+  return list_changeable(fn, place, *slot);
 }
 
 /* `list.append(value)`: the list grows in line (a full list calls the grow block) and the updated list goes back. */
@@ -75,13 +57,8 @@ bool fn_list_append(LowerFn *fn, const MsExpr *place, MirValue slot, const MirVa
   const MirTyData *list = mir_ty_data(fn->cx->module, list_ty);
   MirValue owned;
   MirValue record;
-  if (list->kind != MK_LIST || mir_b_ty(&fn->b, args[1]) != list->elem) {
-    return false;
-  }
-  if (slot == MIR_NONE) {
-    slot = list_element_slot(fn, place);
-  }
-  if (!list_changeable(fn, place, slot) || !list_take(fn, place, slot, list_ty, &owned, &record)) {
+  if (list->kind != MK_LIST || mir_b_ty(&fn->b, args[1]) != list->elem ||
+      !list_prepare(fn, place, &slot) || !list_take(fn, place, slot, list_ty, &owned, &record)) {
     return false;
   }
   const MirValue updated = mir_b_emit2(&fn->b, MOP_ListPush, owned, args[1], mir_imm_none(), list_ty);
@@ -95,15 +72,10 @@ bool fn_list_pop(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue
   const MirTy list_ty = mir_b_ty(&fn->b, args[0]);
   const MirTyData *list = mir_ty_data(fn->cx->module, list_ty);
   const MirTyData *result = mir_ty_data(fn->cx->module, ret);
-  if (list->kind != MK_LIST || result->kind != MK_OPT || result->elem != list->elem) {
-    return false;
-  }
-  if (slot == MIR_NONE) {
-    slot = list_element_slot(fn, place);
-  }
   MirValue owned;
   MirValue record;
-  if (!list_changeable(fn, place, slot) || !list_take(fn, place, slot, list_ty, &owned, &record)) {
+  if (list->kind != MK_LIST || result->kind != MK_OPT || result->elem != list->elem ||
+      !list_prepare(fn, place, &slot) || !list_take(fn, place, slot, list_ty, &owned, &record)) {
     return false;
   }
   const MirBlock some = mir_b_new_block(&fn->b), none = mir_b_new_block(&fn->b), join = mir_b_new_block(&fn->b);
@@ -203,13 +175,7 @@ bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue
   const MirTyData *list = mir_ty_data(fn->cx->module, list_ty);
   const bool replace = ret != MIR_VOID;
   if (list->kind != MK_LIST || mir_needs_drop(fn->cx->module, list->elem) || mir_b_ty(&fn->b, args[2]) != list->elem ||
-      (replace && ret != list->elem)) {
-    return false;
-  }
-  if (slot == MIR_NONE) {
-    slot = list_element_slot(fn, place);
-  }
-  if (!list_changeable(fn, place, slot)) {
+      (replace && ret != list->elem) || !list_prepare(fn, place, &slot)) {
     return false;
   }
   const MirValue length = mir_b_list_len(&fn->b, args[0]);
@@ -229,13 +195,7 @@ bool fn_list_set(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue
 bool fn_list_swap(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValue *args, MirValue *out) {
   const MirTy list_ty = mir_b_ty(&fn->b, args[0]);
   const MirTyData *list = mir_ty_data(fn->cx->module, list_ty);
-  if (list->kind != MK_LIST || mir_needs_drop(fn->cx->module, list->elem)) {
-    return false;
-  }
-  if (slot == MIR_NONE) {
-    slot = list_element_slot(fn, place);
-  }
-  if (!list_changeable(fn, place, slot)) {
+  if (list->kind != MK_LIST || mir_needs_drop(fn->cx->module, list->elem) || !list_prepare(fn, place, &slot)) {
     return false;
   }
   const MirValue length = mir_b_list_len(&fn->b, args[0]);
@@ -254,31 +214,6 @@ bool fn_list_swap(LowerFn *fn, const MsExpr *place, MirValue slot, const MirValu
   return list_put(fn, place, slot, record, updated);
 }
 
-/* `list.set(index, value)` on resources: the element it replaces closes, so the set is a `replace` whose old element
- * the scope closes (the incoming value is still held by its closing slot until the replace stored it). */
-bool fn_list_set_closing(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, uint32_t argc,
-                             const MirValue *args, MirValue *out) {
-  MsTyTable *types = &fn->cx->program->types;
-  if (argc != 3 || !ms_ty_is(types, owner, MS_BUILTIN_List) || fn->closing == NULL) {
-    return false;
-  }
-  const MsTy elem = ms_ty_subst(types, ms_ty_args(types, owner)[0], fn->subst.vars, fn->subst.args, fn->subst.count);
-  if (!fn_temp_closes(fn, elem)) {
-    return false;
-  }
-  MirValue old = MIR_NONE;
-  if (!native_on(fn, place, slot, owner, ms_span_of_text("replace"), argc, args, mir_b_ty(&fn->b, args[2]), &old) ||
-      old == MIR_NONE) {
-    return false;
-  }
-  fn_unwind_site(fn, old); /* a bad index posts: the incoming value is still owned, and the result is dead */
-  if (!fn_close_replaced(fn, elem, old)) {
-    return false;
-  }
-  *out = mir_b_unit(&fn->b);
-  return true;
-}
-
 /* The list type `List[elem]`, built from any list type of the program. */
 static MsTy list_of(LowerFn *fn, MsTy elem) {
   MsTyTable *types = &fn->cx->program->types;
@@ -293,36 +228,51 @@ static MsTy list_of(LowerFn *fn, MsTy elem) {
   return MS_TY_NONE;
 }
 
-/* A native that drops what it removes (`remove`, `splice`, a map's `add` over a key, `remove`, `clear`), on resources:
- * the `_take` form moves the removed values out in a list, and the list closes where the scope ends, last first. */
+/* A native that drops what it replaces or removes (`set`, `remove`, `splice`, a map's `add` over a key, `remove`,
+ * `clear`) on resources: replaced values move out instead (single element for `set`/`replace`, else a `_take` list) and
+ * close when the scope ends, last first. */
 bool fn_native_closing_take(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
-                                  const MirValue *args, MirValue *out) {
+                            const MirValue *args, MirValue *out) {
+  static const struct {
+    bool is_list;
+    const char *op;
+    uint32_t argc;
+    const char *take_op;
+    bool single_elem;
+  } ops[] = {{true, "set", 3, "replace", true},
+             {true, "remove", 2, "remove_take", false},
+             {true, "splice", 4, "splice_take", false},
+             {false, "remove", 2, "remove_take", false},
+             {false, "add", 3, "add_take", false},
+             {false, "clear", 1, "clear_take", false}};
   MsTyTable *types = &fn->cx->program->types;
   const bool is_list = ms_ty_is(types, owner, MS_BUILTIN_List);
   const bool is_map = ms_ty_is(types, owner, MS_BUILTIN_Map);
-  const bool wanted = (is_list && ((ms_span_is_text(operation, "remove") && argc == 2) ||
-                                   (ms_span_is_text(operation, "splice") && argc == 4))) ||
-                      (is_map && ((ms_span_is_text(operation, "remove") && argc == 2) ||
-                                  (ms_span_is_text(operation, "add") && argc == 3) ||
-                                  (ms_span_is_text(operation, "clear") && argc == 1)));
-  if (!wanted || fn->closing == NULL || (!is_list && ms_ty_arg_count(types, owner) != 2)) {
+  if ((!is_list && (!is_map || ms_ty_arg_count(types, owner) != 2)) || fn->closing == NULL) {
+    return false;
+  }
+  uint32_t match = MS_COUNT_OF(ops);
+  for (uint32_t at = 0; at < MS_COUNT_OF(ops); at++) {
+    if (ops[at].is_list == is_list && ops[at].argc == argc && ms_span_is_text(operation, ops[at].op)) {
+      match = at;
+      break;
+    }
+  }
+  if (match == MS_COUNT_OF(ops)) {
     return false;
   }
   const MsTy elem = ms_ty_subst(types, ms_ty_args(types, owner)[is_list ? 0 : 1], fn->subst.vars, fn->subst.args, fn->subst.count);
   if (!fn_temp_closes(fn, elem)) {
     return false;
   }
-  const MsTy removed = is_list ? owner : list_of(fn, elem);
+  const MsTy removed = ops[match].single_elem ? elem : (is_list ? owner : list_of(fn, elem));
   if (removed == MS_TY_NONE) {
     return false;
   }
-  const MirTy taken_ty = fn_type(fn, ms_ty_subst(types, removed, fn->subst.vars, fn->subst.args, fn->subst.count));
-  const char *name = ms_span_is_text(operation, "remove") ? "remove_take"
-                     : ms_span_is_text(operation, "splice") ? "splice_take"
-                     : ms_span_is_text(operation, "add")    ? "add_take"
-                                                            : "clear_take";
+  const MirTy taken_ty = ops[match].single_elem ? mir_b_ty(&fn->b, args[2])
+                                                : fn_type(fn, ms_ty_subst(types, removed, fn->subst.vars, fn->subst.args, fn->subst.count));
   MirValue taken = MIR_NONE;
-  if (!native_on(fn, place, slot, owner, ms_span_of_text(name), argc, args, taken_ty, &taken) || taken == MIR_NONE) {
+  if (!native_on(fn, place, slot, owner, ms_span_of_text(ops[match].take_op), argc, args, taken_ty, &taken) || taken == MIR_NONE) {
     return false;
   }
   fn_unwind_site(fn, taken); /* before the removed values are owned: a fault leaves them dead */
@@ -365,14 +315,49 @@ uint32_t fn_update_thunk(LowerFn *fn, MirTy value, MirTy closure) {
   const MirValue next = mir_b_emit2(&b, MOP_CallInd, args[0], old, mir_imm_none(), value);
   const bool owns = mir_needs_drop(fn->cx->module, value);
   if (owns) { /* the old value is released where it lies: it is borrowed here, not owned */
-    MirParam drop_params[2] = {{MIR_PTR, MM_BORROW}, {MIR_PTR, MM_BORROW}};
-    const MirExtern drop = {.name = mir_name(fn->cx->module, ms_span_of_text("msrt_slot_drop")), .params = drop_params,
-                            .nparams = 2, .ret = MIR_VOID};
+    const MirParam drop_params[2] = {{MIR_PTR, MM_BORROW}, {MIR_PTR, MM_BORROW}};
     const MirValue desc = mir_b_type_desc(&b, value);
-    (void)mir_b_call_rt2(&b, mir_extern_intern(fn->cx->module, &drop), desc, args[1]);
+    (void)mir_b_call_rt2(&b, lower_rt_extern(fn->cx, "msrt_slot_drop", drop_params, 2, MIR_VOID, false), desc, args[1]);
   }
   mir_b_store_or_put(&b, args[1], next, owns);
   mir_b_ret(&b, mir_b_unit(&b));
   uint32_t id = MIR_NONE;
   return mir_b_finish(&b, &id) ? id : MIR_NONE;
+}
+
+/* `Map.update` on a map the optimiser can probe (`opt_probe`): the entry of a present key is found in line and its value
+ * changed there by the thunk; only an absent key calls the runtime, which appends the entry. */
+bool fn_update_in_line(LowerFn *fn, MsName name, const MirValue *wanted, uint32_t count) {
+  const uint32_t thunk = fn->update_thunk;
+  const MirTy map_ty = fn->update_map;
+  fn->update_thunk = MIR_NONE;
+  if (thunk == MIR_NONE || count != 7 || !ms_span_is_text(ms_names_span(&fn->cx->module->names, name), "msrt_map_update") ||
+      mir_b_ty(&fn->b, wanted[0]) != MIR_PTR) {
+    return false;
+  }
+  const MsSpan probe_text = ms_span_of_text("msrt_map_get_ptr");
+  const MirRole role = fn_native_role(fn->cx->module, probe_text, map_ty);
+  if (role == MR_NONE || mir_needs_drop(fn->cx->module, mir_ty_data(fn->cx->module, map_ty)->args[1])) {
+    return false;
+  }
+  MirParam *params = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, 4);
+  for (uint32_t at = 0; at < 4; at++) {
+    params[at] = (MirParam){mir_b_ty(&fn->b, wanted[at]), MM_BORROW};
+  }
+  const MirExtern def = {.name = mir_name(fn->cx->module, probe_text), .params = params, .nparams = 4, .ret = MIR_PTR,
+                         .role = (uint8_t)role};
+  const MirValue probe_args[4] = {wanted[0], wanted[1], wanted[2], wanted[3]};
+  const MirValue entry = mir_b_call_rt(&fn->b, mir_extern_intern(fn->cx->module, &def), probe_args, 4);
+  const MirValue absent = mir_b_ptr_is_null(&fn->b, entry);
+  const MirBlock miss = mir_b_new_block(&fn->b);
+  const MirBlock hit = mir_b_new_block(&fn->b);
+  const MirBlock join = mir_b_new_block(&fn->b);
+  mir_b_cond(&fn->b, absent, miss, hit);
+  mir_b_enter(&fn->b, hit);
+  (void)mir_b_call2(&fn->b, thunk, wanted[6], entry);
+  mir_b_jmp(&fn->b, join);
+  mir_b_enter(&fn->b, miss);
+  (void)fn_runtime_call(fn, name, wanted, count, MIR_VOID);
+  mir_b_jmp_enter(&fn->b, join);
+  return true;
 }

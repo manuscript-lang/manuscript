@@ -252,6 +252,7 @@ MsTy body_call_signature(Body *body, MsPos pos, MsTy ty, bool *c_fn);
 bool body_is_c_struct(const Body *body, MsTy ty);
 void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol);
 bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem);
+bool body_is_c_memory(const Body *body, MsTy ty);
 MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected);
 bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result);
 

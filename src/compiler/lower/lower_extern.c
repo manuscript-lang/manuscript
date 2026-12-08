@@ -10,14 +10,14 @@
 
 /* ---- externs that return `T!` ---- */
 
-/* The stdlib function that builds the `Error` of a failed status, or MIR_NONE when core is not loaded. */
-static uint32_t status_error_function(LowerFn *fn) {
+/* The stdlib function named `name`, or MIR_NONE when core is not loaded. */
+static uint32_t find_native_source_fn(LowerFn *fn, const char *name) {
   Lower *cx = fn->cx;
   const MsSymbolList *symbols = &cx->program->symbols;
   for (MsSymbolId id = 1; id < symbols->len; id++) {
     const MsSymbol *symbol = &symbols->ptr[id];
     if (symbol->kind == MS_SYMBOL_FN && symbol->native == MS_NATIVE_SOURCE &&
-        ms_span_is_text(ms_names_span(cx->program->names, symbol->name), "msstd_status_error")) {
+        ms_span_is_text(ms_names_span(cx->program->names, symbol->name), name)) {
       const LowerTarget target = lower_symbol_target(cx, id);
       return lower_instance(cx, &target, NULL, 0, &fn->subst);
     }
@@ -28,16 +28,7 @@ static uint32_t status_error_function(LowerFn *fn) {
 /* The `Error` an `ok_or` call that leaves its cause out answers: kind ENOENT, naming the file and line of the call. */
 MirValue fn_missing_value(LowerFn *fn, MsPos at) {
   Lower *cx = fn->cx;
-  const MsSymbolList *symbols = &cx->program->symbols;
-  uint32_t build = MIR_NONE;
-  for (MsSymbolId id = 1; id < symbols->len && build == MIR_NONE; id++) {
-    const MsSymbol *symbol = &symbols->ptr[id];
-    if (symbol->kind == MS_SYMBOL_FN && symbol->native == MS_NATIVE_SOURCE &&
-        ms_span_is_text(ms_names_span(cx->program->names, symbol->name), "status_error_text")) {
-      const LowerTarget target = lower_symbol_target(cx, id);
-      build = lower_instance(cx, &target, NULL, 0, &fn->subst);
-    }
-  }
+  const uint32_t build = find_native_source_fn(fn, "status_error_text");
   if (build == MIR_NONE) {
     return fn_fail(fn, "`ok_or` without a cause needs core's Error builder"), MIR_NONE;
   }
@@ -182,7 +173,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
     return false;
   }
   const uint32_t operands = derived ? nargs : sig->count - tail;
-  const uint32_t error_function = status_error_function(fn);
+  const uint32_t error_function = find_native_source_fn(fn, "msstd_status_error");
   if (error_function == MIR_NONE) {
     return false;
   }
@@ -330,37 +321,11 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   return true;
 }
 
-/* ---- externs that read a value through its shape ---- */
+/* ---- externs that move one generic value or read one through its shape ---- */
 
-/* `msstd_test_repr[T](value)`: a native whose first parameter is the shape table gets the table of its first
- * operand's type, and an operand it reads through an address goes into a slot (a borrow). False when `sig` does not
- * take a shape table. */
-bool fn_shape_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out) {
-  const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
-  if (sig == NULL || sig->status || sig->count == 0 || sig->kinds[0] != NS_SHAPE || nargs == 0 || nargs + 2 > NS_MAX_PARAMS) {
-    return false;
-  }
-  const MirTy shape_ty = mir_b_ty(&fn->b, args[0]);
-  MirValue wanted[NS_MAX_PARAMS];
-  uint32_t count = 0;
-  wanted[count++] = fn_shape(fn, shape_ty);
-  for (uint32_t source = 0; source < nargs; source++) {
-    const MirTy ty = mir_b_ty(&fn->b, args[source]);
-    if (count < sig->count && sig->kinds[count] == NS_ADDR_IN) {
-      wanted[count++] = mir_b_slot_with(&fn->b, ty, args[source], false);
-    } else {
-      wanted[count++] = args[source];
-    }
-  }
-  *out = fn_runtime_call(fn, name, wanted, count, ret);
-  return true;
-}
-
-/* ---- externs that move one value of a generic type in or out ---- */
-
-/* A generic value `msrt_promise_put[T](id, move value: T, failed)` hands the runtime the address of an owned slot
- * holding the value and the descriptor of its type; `msrt_promise_take[T](id) T?` gets a slot of the payload type
- * and answers whether it filled it. Returns false when `sig` takes no value descriptor. */
+/* A generic value `msrt_promise_put[T](id, move value: T, failed)`, `msrt_promise_take[T](id) T?`, or a shape-reading
+ * extern (`msstd_test_repr`, `msstd_value_equals`): fills shape/descriptor parameters, spills address operands, and
+ * converts trailing status+out optional returns. False when `sig` takes neither a value descriptor nor a shape table. */
 bool fn_value_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirTy first_type_arg,
                           MirValue *out) {
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
@@ -376,6 +341,9 @@ bool fn_value_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32
   }
   const MirTyData *optional = mir_ty_data(fn->cx->module, ret);
   const bool takes_out = optional->kind == MK_OPT && sig->count > 0 && sig->kinds[sig->count - 1] == NS_ADDR_MUT;
+  if (sig->status && !takes_out) {
+    return false;
+  }
   MirValue wanted[NS_MAX_PARAMS];
   uint32_t used = 0;
   uint32_t next = 0;
@@ -383,15 +351,25 @@ bool fn_value_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32
   MirTy value_ty = takes_out ? (first_type_arg == ret ? ret : optional->elem) : MIR_NONE;
   MirValue out_slot = MIR_NONE;
   uint32_t shape_at = NS_MAX_PARAMS;
+  bool has_shape = false;
   for (uint32_t at = 0; at < sig->count; at++) {
     const uint8_t kind = sig->kinds[at];
     if (kind == NS_SHAPE) {
-      shape_at = used++; /* the table of the value the next address operand holds, filled once its type is known */
-    } else if (kind == NS_ADDR_IN && shape_at != NS_MAX_PARAMS && next < nargs) {
-      /* A borrowed value read through the shape table: it goes into a slot of its own. */
-      value_ty = mir_b_ty(&fn->b, args[next]);
-      wanted[used++] = mir_b_slot_with(&fn->b, value_ty, args[next++], false);
-    } else if (kind == NS_STR_MUT && shape_at != NS_MAX_PARAMS && at + 1 == sig->count && ret == MIR_STR) {
+      has_shape = true;
+      if (at + 1 < sig->count && sig->kinds[at + 1] == NS_ADDR_IN && next < nargs) {
+        value_ty = mir_b_ty(&fn->b, args[next]);
+        wanted[used++] = fn_shape(fn, value_ty);
+      } else {
+        shape_at = used++; /* filled once the operand's type is known */
+      }
+    } else if (kind == NS_ADDR_IN && has_shape && next < nargs) {
+      const MirValue arg = args[next++];
+      const MirTy arg_ty = mir_b_ty(&fn->b, arg);
+      if (value_ty == MIR_NONE) {
+        value_ty = arg_ty;
+      }
+      wanted[used++] = mir_b_slot_with(&fn->b, arg_ty, arg, false);
+    } else if (kind == NS_STR_MUT && has_shape && at + 1 == sig->count && ret == MIR_STR) {
       continue; /* the String result the runtime writes */
     } else if (kind == NS_VALUE_DESC) {
       if (value_ty == MIR_NONE) {
@@ -420,32 +398,107 @@ bool fn_value_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32
     return false;
   }
   if (shape_at != NS_MAX_PARAMS) {
+    if (value_ty == MIR_NONE) {
+      if (nargs == 0) {
+        return false;
+      }
+      value_ty = mir_b_ty(&fn->b, args[0]);
+    }
     wanted[shape_at] = fn_shape(fn, value_ty);
   }
   if (!takes_out) {
     *out = fn_runtime_call(fn, name, wanted, used, ret);
     return true;
   }
-  const uint32_t external = fn_runtime_extern(fn, name, wanted, used, MIR_UINT8);
-  const MirValue status = mir_b_call_rt(&fn->b, external, wanted, used);
-  const MirValue zero = mir_b_emit0(&fn->b, MOP_IConst, mir_imm_int(0), MIR_UINT8);
-  const MirValue present = mir_b_icmp(&fn->b, MCC_NE, status, zero);
-  const MirBlock some_block = mir_b_new_block(&fn->b);
-  const MirBlock none_block = mir_b_new_block(&fn->b);
-  const MirBlock join = mir_b_new_block(&fn->b);
-  const MirValue result = mir_b_add_block_param(&fn->b, join, ret, MM_MOVE);
-  mir_b_cond_enter(&fn->b, present, some_block, none_block);
-  const MirValue value = mir_b_load_or_take(&fn->b, out_slot, value_ty, mir_needs_drop(fn->cx->module, value_ty));
-  /* A nullable payload (`T?` of `T = Int?`) is its own optional: the value read is the answer. */
-  const MirValue some = value_ty == ret ? value : mir_b_opt_some(&fn->b, value, ret);
-  mir_b_br(&fn->b, join, &some, 1);
-  mir_b_switch_to(&fn->b, none_block);
-  const MirValue none = mir_b_opt_none(&fn->b, ret);
-  mir_b_br(&fn->b, join, &none, 1);
-  mir_b_enter(&fn->b, join);
-  if (mir_needs_drop(fn->cx->module, ret)) {
-    fn_own(fn, fn_scope(fn), result);
-  }
-  *out = result;
+  fn->native_value_ty = value_ty;
+  *out = fn_optional_from_status(fn, name, wanted, used, ret, out_slot);
+  fn->native_value_ty = MIR_NONE;
   return true;
+}
+
+/* ---- optimizer roles and twin tags for runtime functions ---- */
+
+static MirRole string_role(MsSpan name) {
+  static const struct {
+    const char *name;
+    MirRole role;
+  } table[] = {{"msrt_bytes_append", MR_BYTES_APPEND},
+               {"msrt_bytes_concat", MR_BYTES_CONCAT},
+               {"msrt_list_sorted", MR_LIST_SORTED},
+               {"msrt_list_sort_in_place", MR_LIST_SORT_IN_PLACE},
+               {"msrt_bytes_read_word", MR_BYTES_READ_WORD},
+               {"msrt_bytes_index_of_byte", MR_BYTES_INDEX_OF_BYTE},
+               {"msrt_string_parse_int", MR_STRING_PARSE_INT},
+               {"msrt_string_contains", MR_STRING_CONTAINS},
+               {"msrt_string_eq", MR_STRING_EQ},
+               {"msrt_string_compare", MR_STRING_COMPARE},
+               {"msrt_string_starts_with", MR_STRING_STARTS_WITH},
+               {"msrt_string_ends_with", MR_STRING_ENDS_WITH},
+               {"msrt_string_slice", MR_STRING_SLICE},
+               {"msrt_string_scalar_at", MR_STRING_SCALAR_AT},
+               {"msrt_string_to_bytes", MR_STRING_TO_BYTES},
+               {"msrt_bytesbuilder_reserve", MR_BYTES_RESERVE}};
+  for (size_t at = 0; at < sizeof table / sizeof table[0]; at++) {
+    if (ms_span_is_text(name, table[at].name)) {
+      return table[at].role;
+    }
+  }
+  return MR_NONE;
+}
+
+static MirRole probe_role(const MirModule *module, MsSpan name, MirTy first) {
+  const bool set = ms_span_is_text(name, "msrt_set_contains");
+  const bool map = ms_span_is_text(name, "msrt_map_contains") || ms_span_is_text(name, "msrt_map_get") ||
+                   ms_span_is_text(name, "msrt_map_get_ptr");
+  const MirTyData *data = mir_ty_data(module, first);
+  if ((!set && !map) || data->kind != MK_OBJ || data->obj_class != MIR_OBJ_COLLECTION || data->nargs < (set ? 1u : 2u)) {
+    return MR_NONE;
+  }
+  if (set) {
+    if (data->nargs != 1) {
+      return MR_NONE;
+    }
+    return data->args[0] == MIR_INT ? MR_SET_PROBE_INT : data->args[0] == MIR_STR ? MR_SET_PROBE_STR : MR_NONE;
+  }
+  const MirTy value = data->args[1];
+  const bool reads_word = ms_span_is_text(name, "msrt_map_get");
+  if (data->nargs != 2 || (reads_word && value != MIR_INT && value != MIR_FLOAT)) {
+    return MR_NONE;
+  }
+  return data->args[0] == MIR_INT ? MR_MAP_PROBE_INT : data->args[0] == MIR_STR ? MR_MAP_PROBE_STR : MR_NONE;
+}
+
+MirRole fn_native_role(const MirModule *module, MsSpan name, MirTy first) {
+  if (ms_span_is_text(name, "msrt_panic")) {
+    return MR_POSTS_FAULT;
+  }
+  const MirRole probe = probe_role(module, name, first);
+  return probe != MR_NONE ? probe : string_role(name);
+}
+
+bool fn_native_takes_dying(const struct MsNativeSig *sig) {
+  if (sig == NULL || sig->count == 0 || (sig->kinds[0] != NS_VEC_IN && sig->kinds[0] != NS_STR_IN)) {
+    return false;
+  }
+  char stack[128];
+  const size_t length = __builtin_strlen(sig->name);
+  const MsNativeSig *taker = NULL;
+  if (length + 6 <= sizeof stack) {
+    __builtin_memcpy(stack, sig->name, length);
+    __builtin_memcpy(stack + length, "_take", 6);
+    taker = ms_native_sig_find(ms_span_of((const uint8_t *)stack, length + 5));
+  } else {
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append(&text, ms_span_of((const uint8_t *)sig->name, length));
+    ms_strbuild_append_text(&text, "_take");
+    taker = ms_native_sig_find(ms_strbuild_span(&text));
+    ms_strbuild_free(&text);
+  }
+  return taker != NULL && taker->leaf && taker->count > 0 &&
+         taker->kinds[0] == (sig->kinds[0] == NS_VEC_IN ? NS_VEC_MUT : NS_STR_MUT);
+}
+
+MirTwin fn_native_twin(const struct MsNativeSig *sig) {
+  return sig != NULL && sig->twin != NULL && ms_span_is_text(ms_span_of_text(sig->twin), "split_view") ? MTW_SPLIT_VIEW
+                                                                                                       : MTW_NONE;
 }

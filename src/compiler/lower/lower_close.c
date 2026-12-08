@@ -293,29 +293,6 @@ static MirValue own_slot(LowerFn *fn, MirTy ty, MirValue value, uint32_t silent)
   return own_slot_in(fn, fn_scope(fn), ty, value, silent);
 }
 
-/* `fn(slot)`: takes the value the slot holds and drops it. */
-static uint32_t drop_thunk(Lower *cx, MirTy ty) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "close.drop.%u", (unsigned)ty);
-  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
-  const uint32_t found = mir_func_by_name(cx->module, name);
-  if (found != MIR_NONE) {
-    return found;
-  }
-  MirBuilder b;
-  const MirParam param = {MIR_PTR, (uint8_t)MM_BORROW};
-  mir_b_init(&b, cx->module, name, &param, 1, MIR_VOID);
-  b.func.linkage = ML_INTERNAL;
-  MirValue slot = MIR_NONE;
-  mir_b_params(&b, &slot, 1);
-  const MirValue value = mir_b_take(&b, slot, ty);
-  mir_b_drop(&b, value);
-  mir_b_ret(&b, mir_b_unit(&b));
-  uint32_t id = MIR_NONE;
-  return mir_b_finish(&b, &id) ? id : MIR_NONE;
-}
-
 /* The silent close thunk for the type `checked` (in the function's terms), with its exits made. A type that is not
  * Closeable closes its parts. */
 static bool prepare_method(LowerFn *fn, MsTy checked, MirTy ty, bool fields_only, uint32_t *silent, uint32_t *method_out) {
@@ -323,7 +300,7 @@ static bool prepare_method(LowerFn *fn, MsTy checked, MirTy ty, bool fields_only
   const MsTy concrete = ms_ty_subst(&cx->program->types, checked, fn->subst.vars, fn->subst.args, fn->subst.count);
   MsCloser plain;
   if (!ms_own_closer_of(cx->program, concrete, &plain)) { /* a `var` that only drops its value */
-    *silent = drop_thunk(cx, ty);
+    *silent = lower_drop_thunk(cx, "close.drop", ty);
     return *silent != MIR_NONE || fn_fail(fn, "the drop of a variable could not be lowered");
   }
   const bool parts = fields_only || (!ms_check_closeable(cx->program, concrete) && ms_ty_kind(&cx->program->types, concrete) != MS_TY_CONTRACT);

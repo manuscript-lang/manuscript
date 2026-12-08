@@ -568,11 +568,7 @@ static bool update_map_entry(LowerFn *fn, const MsExpr *place, MirValue value, b
   if (address == MIR_NONE) {
     return false;
   }
-  const bool owns = mir_needs_drop(fn->cx->module, entry_ty);
-  if (owns) {
-    mir_b_drop(&fn->b, mir_b_take(&fn->b, address, entry_ty));
-  }
-  mir_b_store_or_put(&fn->b, address, value, owns);
+  fn_drop_and_store(fn, address, entry_ty, value);
   *done = true;
   return !fn->failed;
 }

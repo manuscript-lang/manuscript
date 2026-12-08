@@ -10,7 +10,7 @@
 /* ---- finding the captures ---- */
 
 typedef struct Scan {
-  const LowerFn *fn;
+  LowerFn *fn;
   const MsExpr *root;
   uint8_t *declared; /* by local id: bound inside the lambda */
   uint32_t nvars;
@@ -90,18 +90,11 @@ static void push_sym(Scan *scan, const MsExpr *name, const MsRef *ref, MsName sy
     return;
   }
   if (scan->nnames == scan->cnames) {
-    scan->cnames = scan->cnames == 0 ? 16 : scan->cnames * 2;
-    const MsExpr **names = MS_ARENA_NEW_ARRAY(&scan->fn->cx->module->arena, const MsExpr *, scan->cnames);
-    const MsRef **refs = MS_ARENA_NEW_ARRAY(&scan->fn->cx->module->arena, const MsRef *, scan->cnames);
-    MsName *syms = MS_ARENA_NEW_ARRAY(&scan->fn->cx->module->arena, MsName, scan->cnames);
-    for (uint32_t index = 0; index < scan->nnames; index++) {
-      names[index] = scan->names[index];
-      refs[index] = scan->refs[index];
-      syms[index] = scan->syms[index];
-    }
-    scan->names = names;
-    scan->refs = refs;
-    scan->syms = syms;
+    uint32_t next = scan->cnames;
+    scan->names = fn_grow(scan->fn, scan->names, &next, scan->nnames, sizeof(const MsExpr *));
+    next = scan->cnames;
+    scan->refs = fn_grow(scan->fn, scan->refs, &next, scan->nnames, sizeof(const MsRef *));
+    scan->syms = fn_grow(scan->fn, scan->syms, &scan->cnames, scan->nnames, sizeof(MsName));
   }
   scan->names[scan->nnames] = name;
   scan->syms[scan->nnames] = sym;
@@ -115,14 +108,7 @@ static void push_name(Scan *scan, const MsExpr *name, const MsRef *ref) {
 static void scan_expr(void *ctx, const MsExpr *expr) {
   Scan *scan = ctx;
   if (expr->kind == MS_E_LAMBDA && expr != scan->root) {
-    if (scan->ninner == scan->cinner) {
-      scan->cinner = scan->cinner == 0 ? 16 : scan->cinner * 2;
-      const MsExpr **grown = MS_ARENA_NEW_ARRAY(&scan->fn->cx->module->arena, const MsExpr *, scan->cinner);
-      for (uint32_t index = 0; index < scan->ninner; index++) {
-        grown[index] = scan->inner[index];
-      }
-      scan->inner = grown;
-    }
+    scan->inner = fn_grow(scan->fn, scan->inner, &scan->cinner, scan->ninner, sizeof(const MsExpr *));
     scan->inner[scan->ninner++] = expr;
   } else if (expr->kind == MS_E_MATCH) {
     for (uint32_t index = 0; index < expr->u.match.arms.len; index++) {

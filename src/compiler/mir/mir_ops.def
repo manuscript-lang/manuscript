@@ -25,6 +25,7 @@ MIR_OP(URemChk, "urem.chk", MIR_K_NONE, 1, MIR_E_FAULTS)
 MIR_OP(SDiv, "sdiv", MIR_K_NONE, 1, 0)
 MIR_OP(SRem, "srem", MIR_K_NONE, 1, 0)
 MIR_OP(NarrowChk, "narrow.chk", MIR_K_NONE, 1, MIR_E_FAULTS)
+MIR_OP(BoundsChk, "bounds.chk", MIR_K_NONE, 1, MIR_E_FAULTS) /* `index`, `length`: faults unless 0 <= index < length; yields the index */
 MIR_OP(F32Round, "f32.round", MIR_K_NONE, 1, 0)
 MIR_OP(Conv, "conv", MIR_K_NONE, 1, 0)
 MIR_OP(INarrowOpt, "inarrow.opt", MIR_K_NONE, 1, 0)

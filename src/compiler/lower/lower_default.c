@@ -9,27 +9,8 @@
 #include "compiler/syntax/walk.h"
 
 uint32_t lower_field_default(Lower *cx, uint32_t module, const MsExpr *expr, MirTy ty, MirTy record, const LowerSubst *subst) {
-  MirParam *params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, 3);
-  params[0] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
-  params[1] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "default.%zu", (size_t)cx->module->funcs.len);
-  const MsName name = mir_name(cx->module, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
-  MirFunc func;
-  mir_func_init(cx->module, &func, name, params, 2, MIR_VOID);
-  func.linkage = ML_INTERNAL;
-  const uint32_t id = mir_add_func(cx->module, &func);
-  LowerSubst copy = subst != NULL ? *subst : (LowerSubst){0};
-  if (copy.count != 0) {
-    MsTy *vars = MS_ARENA_NEW_ARRAY(&cx->program->arena, MsTy, copy.count * 2 + 1);
-    for (size_t index = 0; index < copy.count; index++) {
-      vars[index] = copy.vars[index];
-      vars[copy.count + index] = copy.args[index];
-    }
-    copy.vars = vars;
-    copy.args = vars + copy.count;
-  }
+  const uint32_t id = lower_ptr_reserve(cx, "default", 2, MIR_VOID);
+  const LowerSubst copy = lower_subst_copy(&cx->program->arena, subst != NULL ? *subst : (LowerSubst){0});
   lower_default_list_push(&cx->defaults, (LowerDefault){expr, module, id, ty, record, copy, false});
   return id;
 }
@@ -37,25 +18,16 @@ uint32_t lower_field_default(Lower *cx, uint32_t module, const MsExpr *expr, Mir
 static bool lower_default(Lower *cx, uint32_t index) {
   const LowerDefault item = cx->defaults.ptr[index];
   const MirFunc reserved = cx->module->funcs.ptr[item.func];
-  LowerFn fn = {.cx = cx,
-                .facts = &cx->program->modules.ptr[item.module].facts,
-                .module_index = item.module,
-                .file = lower_file(cx, item.module),
-                .subst = item.subst,
-                .ret = MIR_VOID,
-                .hint = item.ty,
-                .default_record_ty = item.record};
-  mir_b_init(&fn.b, cx->module, reserved.name, reserved.params, reserved.nparams, MIR_VOID);
-  fn.b.func.loc = (MirLoc){fn.file, 0, 0, 0};
-  (void)fn_scope_begin(&fn);
+  LowerFn fn = lower_fn_begin(cx, item.module, &reserved, MFK_NORMAL, 16, false);
+  fn.subst = item.subst;
+  fn.hint = item.ty;
+  fn.default_record_ty = item.record;
   MirValue params[2];
   mir_b_params(&fn.b, params, 2);
   fn.default_base = params[1];
-  fn.nvars = 16;
-  fn.vars = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirVar, (size_t)fn.nvars + 1);
   mir_b_set_loc(&fn.b, fn_loc(&fn, item.expr->pos));
   MirValue value = fn_expr(&fn, item.expr, LW_MOVE);
-  bool ok = value != MIR_NONE && !fn.failed;
+  const bool ok = value != MIR_NONE && !fn.failed;
   if (ok) {
     const MirTy ty = mir_b_ty(&fn.b, value);
     const bool owns = mir_needs_drop(cx->module, ty);
@@ -66,13 +38,9 @@ static bool lower_default(Lower *cx, uint32_t index) {
     fn_scope_unwind(&fn, 0);
     mir_b_ret(&fn.b, MIR_NONE);
   }
-  MirFunc built;
-  if (!mir_b_into_func(&fn.b, &built) || !ok) {
-    return !fn.failed ? lower_fail(cx, "a field default could not be built") : false;
+  if (!lower_fn_finish(&fn, item.func, ok, MFK_NORMAL, ML_INTERNAL, "a field default could not be built")) {
+    return false;
   }
-  built.linkage = ML_INTERNAL;
-  mir_func_release(&cx->module->funcs.ptr[item.func]);
-  cx->module->funcs.ptr[item.func] = built;
   cx->defaults.ptr[index].lowered = true;
   return true;
 }

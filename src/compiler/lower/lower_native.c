@@ -9,13 +9,17 @@
 #include "compiler/natives/native_sigs.h"
 #include "compiler/mir/mir_analysis.h"
 
-static MsName runtime_name(LowerFn *fn, MsTy receiver, MsSpan operation) {
+static MsSpan receiver_type_span(const LowerFn *fn, MsTy receiver) {
   const MsTyTable *types = &fn->cx->program->types;
+  const char *builtin_name = ms_builtin_name(ms_ty_builtin(types, receiver));
+  return builtin_name[0] != '\0' ? ms_span_of_text(builtin_name)
+                                 : ms_names_span(fn->cx->program->names, ms_ty_row(types, receiver)->name);
+}
+
+static MsName runtime_name(LowerFn *fn, MsTy receiver, MsSpan operation) {
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_append_text(&text, "msrt_");
-  const char *builtin_name = ms_builtin_name(ms_ty_builtin(types, receiver));
-  const MsSpan type_span = builtin_name[0] != '\0' ? ms_span_of_text(builtin_name)
-                                                   : ms_names_span(fn->cx->program->names, ms_ty_row(types, receiver)->name);
+  const MsSpan type_span = receiver_type_span(fn, receiver);
   for (size_t i = 0; i < type_span.len; i++) {
     const uint8_t ch = type_span.ptr[i];
     ms_strbuild_append_byte(&text, (uint8_t)(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch));
@@ -480,28 +484,33 @@ bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *t
   return true;
 }
 
+bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_closing_local,
+                              bool include_element_field, MirValue *addr) {
+  *addr = MIR_NONE;
+  if (place == NULL) {
+    return false;
+  }
+  if (fn_list_element_addr(fn, place, addr)) {
+    return true;
+  }
+  MirTy entry_ty = MIR_VOID;
+  if (include_closing_local && fn_closing_local(fn, place, addr, &entry_ty)) {
+    return true;
+  }
+  if (place->kind == MS_E_MEMBER &&
+      (fn_field_address(fn, place, addr) || (include_element_field && fn_element_field_address(fn, place, addr)))) {
+    return true;
+  }
+  MsExpr *container = NULL;
+  MsExpr *key = NULL;
+  return ms_expr_index(place, &container, &key) && !fn_is_list(fn, container) &&
+         fn_place_address(fn, place, addr, &entry_ty);
+}
+
 /* A native that changes its receiver (`var` list or string): the receiver's value moves into a slot, the native
  * writes through the slot's address, and the value in the slot goes back to the place. `wanted[0]` is replaced. */
 static MirValue call_changing(LowerFn *fn, const MsExpr *place, MsName name, MirValue *wanted, uint32_t count,
                               MirTy ret, MirValue result_slot) {
-  /* An element of a list: the native changes it where it lies, through the element's address. */
-  MirValue element = MIR_NONE;
-  if (fn_list_element_addr(fn, place, &element)) {
-    if (element == MIR_NONE) {
-      return MIR_NONE;
-    }
-    wanted[0] = element;
-    return call_native(fn, name, wanted, count, ret, result_slot);
-  }
-  /* An entry of a map held in place: the native changes it where it lies, at the entry's address. */
-  MsExpr *entry_map = NULL;
-  MsExpr *entry_key = NULL;
-  MirTy entry_ty = MIR_VOID;
-  if (place != NULL && ms_expr_index(place, &entry_map, &entry_key) && !fn_is_list(fn, entry_map) &&
-      fn_place_address(fn, place, &element, &entry_ty)) {
-    wanted[0] = element;
-    return call_native(fn, name, wanted, count, ret, result_slot);
-  }
   if (is_try_place(fn, place)) {
     VarSlot var;
     const MirValue slot = fn_try_var_slot(fn, place, &var);
@@ -512,17 +521,12 @@ static MirValue call_changing(LowerFn *fn, const MsExpr *place, MsName name, Mir
     const MirValue result = call_native(fn, name, wanted, count, ret, result_slot);
     return fn_var_slots_back(fn, &var, 1) ? result : MIR_NONE;
   }
-  /* A resource local lives in its closing slot: the native changes it there, with no move out and back around the call. */
-  MirValue cell;
-  MirTy cell_ty;
-  if (fn_closing_local(fn, place, &cell, &cell_ty)) {
-    wanted[0] = cell;
-    return call_native(fn, name, wanted, count, ret, result_slot);
-  }
-  /* So does a field of one: the native changes it where it lies, and the local's close stays registered meanwhile. */
-  MirValue field;
-  if (place->kind == MS_E_MEMBER && fn_field_address(fn, place, &field)) {
-    wanted[0] = field;
+  MirValue element = MIR_NONE;
+  if (fn_mutable_place_address(fn, place, true, false, &element)) {
+    if (element == MIR_NONE) {
+      return MIR_NONE;
+    }
+    wanted[0] = element;
     return call_native(fn, name, wanted, count, ret, result_slot);
   }
   MirValue owned;
@@ -673,10 +677,7 @@ static const MsNativeSig *native_sig_of(LowerFn *fn, MsTy owner, MsSpan operatio
     }
   }
   /* A standard type with no builtin id (an extern type such as BytesBuilder) is named by its declaration. */
-  const char *builtin_name = ms_builtin_name(ms_ty_builtin(types, owner));
-  const MsSpan type_name = builtin_name[0] != '\0' ? ms_span_of_text(builtin_name)
-                                                   : ms_names_span(fn->cx->program->names, ms_ty_row(types, owner)->name);
-  const MsNativeSig *named = ms_native_sig_find_method(type_name, operation);
+  const MsNativeSig *named = ms_native_sig_find_method(receiver_type_span(fn, owner), operation);
   *name = named != NULL ? mir_name(fn->cx->module, ms_span_of_text(named->name)) : runtime_name(fn, owner, operation);
   return named != NULL ? named : ms_native_sig_find(ms_names_span(&fn->cx->module->names, *name));
 }
@@ -700,9 +701,6 @@ bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSp
   /* `List.slice` is declared `&List[T]!`: its result views the elements in place, so no element is copied. */
   if (ms_span_is_text(operation, "slice") && ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_List)) {
     operation = ms_span_of_text("slice_view");
-  }
-  if (ms_span_is_text(operation, "set") && fn_list_set_closing(fn, place, slot, owner, argc, args, out)) {
-    return true;
   }
   if (fn_native_closing_take(fn, place, slot, owner, operation, argc, args, out)) {
     return true;
@@ -746,21 +744,14 @@ bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSp
     *out = fn_value_operation(fn, operation, args, argc, ret);
     return *out != MIR_NONE;
   }
-  if (sig->inline_op != NULL && ms_span_is_text(ms_span_of_text(sig->inline_op), "list_set") && argc == 3 &&
-      fn_list_set(fn, place, slot, args, ret, out)) {
-    return true; /* `set`, or `replace` when the result is the element */
-  }
-  if (sig->inline_op != NULL && ms_span_is_text(ms_span_of_text(sig->inline_op), "list_swap") && argc == 3 &&
-      fn_list_swap(fn, place, slot, args, out)) {
-    return true;
-  }
-  if (sig->inline_op != NULL && ms_span_is_text(ms_span_of_text(sig->inline_op), "list_append") && argc == 2 &&
-      fn_list_append(fn, place, slot, args, out)) {
-    return true;
-  }
-  if (sig->inline_op != NULL && ms_span_is_text(ms_span_of_text(sig->inline_op), "list_pop") && argc == 1 &&
-      fn_list_pop(fn, place, slot, args, ret, out)) {
-    return true;
+  if (sig->inline_op != NULL) {
+    const MsSpan inline_op = ms_span_of_text(sig->inline_op);
+    if ((ms_span_is_text(inline_op, "list_set") && argc == 3 && fn_list_set(fn, place, slot, args, ret, out)) ||
+        (ms_span_is_text(inline_op, "list_swap") && argc == 3 && fn_list_swap(fn, place, slot, args, out)) ||
+        (ms_span_is_text(inline_op, "list_append") && argc == 2 && fn_list_append(fn, place, slot, args, out)) ||
+        (ms_span_is_text(inline_op, "list_pop") && argc == 1 && fn_list_pop(fn, place, slot, args, ret, out))) {
+      return true;
+    }
   }
   if (sig->status && mir_ty_data(fn->cx->module, ret)->kind == MK_ALT && slot == MIR_NONE &&
       fn_status_call(fn, name, UINT32_MAX, args, argc, ret, out)) {
@@ -870,6 +861,12 @@ MirValue fn_native_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   if (ms_ty_is(declared_types, read, MS_BUILTIN_Ptr) || ms_ty_is(declared_types, read, MS_BUILTIN_ConstPtr) ||
       ms_ty_is(declared_types, read, MS_BUILTIN_CFn)) {
     return fn_ptr_operation(fn, read, operation, args, call->arg_count, ret); /* a C pointer's own instructions */
+  }
+  if (fn_is_c_memory(fn, read) && ms_span_is_text(operation, "get") && call->arg_count == 2) {
+    return fn_c_memory_get(fn, args[0], args[1], ret);
+  }
+  if (fn_is_c_memory(fn, read) && ms_span_is_text(operation, "set") && call->arg_count == 3) {
+    return fn_c_memory_set(fn, args[0], args[1], args[2]);
   }
   if (ms_span_is_text(operation, "pointer") && fn_is_c_pointer_owner(fn, read)) {
     return fn_c_pointer_method(fn, read, args, call->arg_count);
