@@ -1,4 +1,4 @@
-/* range: the state and helpers its source files share (opt_range*.c); see opt_range.c for the algorithm. */
+/* range: shared state and interfaces across opt_range.c, opt_range_eval.c, and opt_range_prove.c. */
 #ifndef MS_COMPILER_OPT_OPT_RANGE_H
 #define MS_COMPILER_OPT_OPT_RANGE_H
 
@@ -6,16 +6,8 @@
 
 __extension__ typedef __int128 RgWide;
 
-/* ---- arena helpers ---- */
-
-/* Zeroed storage for `n` elements of `elem` bytes. */
-static inline void *rg_zalloc(MsArena *a, size_t n, size_t elem) {
-  return ms_arena_alloc_array(a, elem, 16, n);
-}
-#define RG_ZNEW(a, T, n) ((T *)rg_zalloc((a), (n), sizeof(T)))
-
-/* Storage for `n` elements the caller fills before reading. */
-#define RG_NEW(a, T, n) ((T *)ms_arena_alloc((a), (n) * sizeof(T), 16))
+#define RG_ZNEW(a, T, n) MS_ARENA_NEW_ARRAY((a), T, (n))
+#define RG_NEW(a, T, n) MS_ARENA_NEW_ARRAY_UNINIT((a), T, (n))
 
 /* ---- intervals ---- */
 
@@ -33,43 +25,30 @@ static inline RgItv rg_join(RgItv x, RgItv y) {
 }
 static inline bool rg_itv_eq(RgItv x, RgItv y) { return x.lo == y.lo && x.hi == y.hi; }
 
-/* The intersection; false when it is empty. */
 static inline bool rg_meet(RgItv x, RgItv y, RgItv *out) {
-  const int64_t lo = x.lo > y.lo ? x.lo : y.lo;
-  const int64_t hi = x.hi < y.hi ? x.hi : y.hi;
-  if (lo > hi) {
-    return false;
-  }
+  const int64_t lo = x.lo > y.lo ? x.lo : y.lo, hi = x.hi < y.hi ? x.hi : y.hi;
+  if (lo > hi) return false;
   *out = (RgItv){lo, hi};
   return true;
 }
 
 static inline bool rg_fits(RgWide lo, RgWide hi) { return lo >= INT64_MIN && hi <= INT64_MAX; }
 
-/* An exact range clamped to `i64` (checked operations fault outside it). */
 static inline RgItv rg_clamp(RgWide lo, RgWide hi) {
-  if (lo < INT64_MIN) {
-    lo = INT64_MIN;
-  }
-  if (hi > INT64_MAX) {
-    hi = INT64_MAX;
-  }
+  if (lo < INT64_MIN) lo = INT64_MIN;
+  if (hi > INT64_MAX) hi = INT64_MAX;
   return lo > hi ? RG_TOP : (RgItv){(int64_t)lo, (int64_t)hi};
 }
 
-/* An exact range, or top when it leaves `i64` (wrapping operations). */
 static inline RgItv rg_exact_itv(RgWide lo, RgWide hi) {
   return rg_fits(lo, hi) ? (RgItv){(int64_t)lo, (int64_t)hi} : RG_TOP;
 }
 
 typedef enum RgArith { RG_MUL, RG_DIV } RgArith;
-/* The least and greatest of `x op y` over the four corners. */
 void rg_corners(RgArith op, RgItv x, RgItv y, RgWide *lo, RgWide *hi);
 
 /* ---- environments ---- */
 
-/* What is known at a program point: intervals of values (sorted by value) and relations
- * `a < b` (strict) or `a <= b` between values. Storage comes from `arena`. */
 typedef struct RgEnt {
   MirValue v;
   RgItv itv;
@@ -90,15 +69,14 @@ typedef struct RgEnv {
 
 void rg_env_narrow(RgEnv *e, MirValue v, RgWide lo, RgWide hi);
 
-/* ---- the analysis ---- */
+/* ---- analysis state ---- */
 
 typedef enum RgEdgeKind { RG_PLAIN, RG_THEN, RG_ELSE, RG_CASE, RG_DEFAULT } RgEdgeKind;
 
-/* One edge into a block: the branching block, how the edge is taken and the block arguments. */
 typedef struct RgEdge {
   uint32_t pred;
   uint8_t kind;
-  int64_t key; /* RG_CASE: the case value */
+  int64_t key;
   const MirValue *args;
   uint32_t nargs;
 } RgEdge;
@@ -107,7 +85,6 @@ typedef struct RgSquare {
   uint32_t block, index, next;
 } RgSquare;
 
-/* An element access of a list of length origin `origin` at the index value it is keyed by. */
 typedef struct RgAccess {
   uint32_t block, index, next;
   MirValue origin;
@@ -118,71 +95,67 @@ typedef struct RgFa {
   const MirFunc *f;
   uint32_t nv, nb, nrpo;
   MirBlock *rpo, *idom;
-  MirDomTree dom; /* the dominator tree as intervals: a dominance query is two compares */
+  MirDomTree dom;
   uint32_t *rpo_pos;
-  /* The instruction that defines each value (MIR_NONE for a parameter) and, for a parameter of
-   * a block other than the entry, the block and position. */
-  uint32_t *def_blk, *def_idx, *param_blk, *param_idx;
-  /* The checked squares `y * y` by `y`: each fits in an `i64` on every path through it, which
-   * bounds `x * y + j` for `x, j < y`. */
+  /* Defining instruction (NULL for parameters) and defining block, plus non-entry block params. */
+  const MirInst **def_inst;
+  MirBlock *def_blk;
+  uint32_t *param_blk, *param_idx;
   uint32_t *sq_head;
   RgSquare *squares;
   uint32_t nsq, csq;
-  /* The element accesses by index value. A checked access that has run proves its index below the length of
-   * every list of that length origin, so a later access with the same index needs no check of its own. */
   uint32_t *acc_head;
   RgAccess *accesses;
   uint32_t nacc, cacc;
-  uint32_t *in_start; /* block b's incoming edges are in[in_start[b]..in_start[b + 1]] */
+  uint32_t *in_start;
   RgEdge *in;
   RgItv *base;
   uint8_t *has_base;
   RgEnv *envs;
   uint32_t *widen;
-  MirValue *lenof;   /* length origin of a `list.len` result, MIR_NONE for other values */
-  MirValue *lengths; /* length origin of each value */
-  uint32_t *last_read; /* by class: the last block position that reads it */
-  MsArena arena;       /* the function's analysis */
-  MsArena gen[2];      /* the environments of this round and the last */
-  MsArena tmp;         /* scratch that dies with the query that made it */
+  MirValue *lenof, *lengths;
+  uint32_t *last_read;
+  MsArena arena, gen[2], tmp;
   uint32_t round;
 } RgFa;
 
-/* The scratch arena. Nothing frees it while a query runs: its owner calls `rg_tmp_reset` between
- * queries, when no environment made in it is still in use. */
 static inline MsArena *rg_tmp(RgFa *fa) { return &fa->tmp; }
 static inline void rg_tmp_reset(RgFa *fa) { ms_arena_reset(&fa->tmp); }
 
-const MirInst *rg_def_inst(const RgFa *fa, MirValue v);
-bool rg_constant(const RgFa *fa, MirValue v, int64_t *out);
-uint32_t rg_class(const RgFa *fa, MirValue v);
-bool rg_get(const RgFa *fa, MirValue v, const RgEnv *env, RgItv *out);
-bool rg_tracked(MirTy ty);
-RgEnv rg_edge_env(RgFa *fa, MsArena *arena, const RgEdge *e);
-void rg_build_env(RgFa *fa, uint32_t bi, RgEnv *out);
-void rg_refine_cond(RgFa *fa, MirValue cond, bool truth, RgEnv *env);
-bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out);
+static inline bool rg_term_has_val(const MirTerm *t) {
+  return (t->kind == MT_CONDBR || t->kind == MT_SWITCH || t->kind == MT_RET) && t->value != MIR_NONE;
+}
 
-/* The analysis of one function (opt_range.c): `rg_fa_solve` is false when it gave up. */
-void rg_fa_init(RgFa *fa, const MirModule *m, const MirFunc *f);
-bool rg_fa_solve(RgFa *fa);
-void rg_fa_free(RgFa *fa);
+static inline const MirInst *rg_def_inst(const RgFa *fa, MirValue v) {
+  return v < fa->nv ? fa->def_inst[v] : NULL;
+}
 
-/* ---- length origins (opt_range_len.c) ---- */
+static inline bool rg_constant(const RgFa *fa, MirValue v, int64_t *out) {
+  const MirInst *i = rg_def_inst(fa, v);
+  if (i == NULL || i->op != MOP_IConst || i->imm.tag != MI_INT) return false;
+  *out = i->imm.i;
+  return true;
+}
 
-MirValue *rg_length_origins(MsArena *arena, const MirModule *m, const MirFunc *f);
-void rg_counted_lists(const RgFa *fa, MirValue *lenof);
+static inline uint32_t rg_class(const RgFa *fa, MirValue v) {
+  return fa->lenof[v] != MIR_NONE ? fa->lenof[v] : fa->lengths[v];
+}
 
-/* ---- proofs (opt_range_prove.c) ---- */
+static inline bool rg_tracked(MirTy ty) { return ty == MIR_INT || ty == MIR_BOOL || ty == MIR_UINT64; }
+
+static inline bool rg_same_value(const RgFa *fa, MirValue a, MirValue b) {
+  return a == b || (fa->lenof[a] != MIR_NONE && fa->lenof[b] == fa->lenof[a]);
+}
+
+/* ---- edits ---- */
 
 typedef enum RgEditKind { RG_EDIT_OP, RG_EDIT_BOOL, RG_EDIT_INT, RG_EDIT_TERM } RgEditKind;
 
 typedef struct RgEdit {
-  uint8_t kind;
-  uint8_t op; /* RG_EDIT_OP: the new MirOp; RG_EDIT_BOOL: the value */
+  uint8_t kind, op;
   uint32_t block, index;
-  int64_t value; /* RG_EDIT_INT */
-  MirTerm term;  /* RG_EDIT_TERM */
+  int64_t value;
+  MirTerm term;
 } RgEdit;
 
 typedef struct RgEdits {
@@ -190,9 +163,24 @@ typedef struct RgEdits {
   uint32_t n, cap;
 } RgEdits;
 
-void rg_collect_edits(RgFa *fa, RgEdits *out);
-bool rg_decide(const RgFa *fa, MirCc cc, MirValue a, MirValue b, RgItv x, RgItv y,
-       const RgEnv *env, bool *result);
+/* opt_range.c */
+void rg_fa_init(RgFa *fa, const MirModule *m, const MirFunc *f);
+bool rg_fa_solve(RgFa *fa);
+void rg_fa_free(RgFa *fa);
 bool rg_list_length(const RgFa *fa, MirValue v, int64_t *out);
+
+/* opt_range_eval.c */
+bool rg_get(const RgFa *fa, MirValue v, const RgEnv *env, RgItv *out);
+RgEnv rg_edge_env(RgFa *fa, MsArena *arena, const RgEdge *e);
+void rg_build_env(RgFa *fa, uint32_t bi, RgEnv *out);
+void rg_refine_cond(RgFa *fa, MirValue cond, bool truth, RgEnv *env);
+bool rg_eval(const RgFa *fa, const MirInst *inst, const RgEnv *env, RgItv *out);
+void rg_collect_edits(RgFa *fa, RgEdits *out);
+
+/* opt_range_prove.c */
+MirValue *rg_length_origins(MsArena *arena, const MirModule *m, const MirFunc *f);
+void rg_rel_known(const RgFa *fa, MirValue a, MirValue b, const RgEnv *env, bool *lt, bool *le);
+bool rg_flat_index_fits(const RgFa *fa, const MirInst *inst, uint32_t bi, uint32_t ii, const RgEnv *env);
+bool rg_index_in_bounds(RgFa *fa, MirValue idx, MirValue list, uint32_t bi, uint32_t ii, const RgEnv *env);
 
 #endif
