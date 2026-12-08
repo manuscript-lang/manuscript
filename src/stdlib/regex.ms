@@ -5,8 +5,13 @@ import (
 	msstd_regex_captures_all,
 	msstd_regex_compile,
 	msstd_regex_find_all_spans,
+	msstd_regex_find_all,
 	msstd_regex_find_span,
-	msstd_regex_named_capture_pairs
+	msstd_regex_matches,
+	msstd_regex_named_capture_pairs,
+	msstd_regex_replace_all,
+	msstd_regex_replace_template,
+	msstd_regex_split
 ) from "@std/internal/string.ms"
 
 // A compiled regular expression that can be reused across input strings.
@@ -14,17 +19,23 @@ export extern type Regex
 
 // Tests whether any match occurs; anchor the pattern explicitly to require a
 // whole-string match.
-fn Regex.matches(text String) Bool { ... }
+fn Regex.matches(text String) Bool {
+	return msstd_regex_matches(self, text)
+}
 
 // Returns the text of each nonoverlapping match in order, without capture groups.
 // A supplied `max_matches` is a strict budget: more matches return an error rather
 // than a truncated list. Zero-width matches follow the engine's rules.
-fn Regex.find_all(text String, max_matches Int?) List[String]! { ... }
+fn Regex.find_all(text String, max_matches Int?) List[String]! {
+	return msstd_regex_find_all(self, text, max_matches)
+}
 
 // Replaces every nonoverlapping match with `replacement`, used literally: `$` and
 // capture names are not expanded. `max_bytes` optionally bounds the UTF-8 output; a
 // negative bound returns `EINVAL` and exceeding it returns `EOVERFLOW`.
-fn Regex.replace_all(text, replacement String, max_bytes Int?) String! { ... }
+fn Regex.replace_all(text, replacement String, max_bytes Int?) String! {
+	return msstd_regex_replace_all(self, text, replacement, max_bytes)
+}
 
 // Returns the first match as [whole, group1, ...]; groups that did not participate
 // are "". Empty list when nothing matches.
@@ -63,11 +74,15 @@ fn Regex.find_span(text String) RegexSpan? {
 
 // Splits text around every match, always returning at least one piece. max_pieces
 // is a strict budget like find_all's.
-fn Regex.split(text String, max_pieces Int?) List[String]! { ... }
+fn Regex.split(text String, max_pieces Int?) List[String]! {
+	return msstd_regex_split(self, text, max_pieces)
+}
 
 // Like `replace_all`, but expands `$1`, `${name}` and `$$` in `template` from each
 // match. The syntax is Rust's: write `${1}x`, not `$1x`.
-fn Regex.replace_template(text, template String, max_bytes Int?) String! { ... }
+fn Regex.replace_template(text, template String, max_bytes Int?) String! {
+	return msstd_regex_replace_template(self, text, template, max_bytes)
+}
 
 // Returns the byte range of each match in `find_all` order, without copying the
 // matched text. `max_matches` is a strict output budget: a negative value returns

@@ -27,6 +27,16 @@ export extern fn msrt_string_trim_chars(
 
 export extern fn msstd_regex_compile(pattern String) Regex!
 
+export extern fn msstd_regex_matches(re Regex, text String) Bool
+
+export extern fn msstd_regex_find_all(re Regex, text String, max_matches Int?) List[String]!
+
+export extern fn msstd_regex_split(re Regex, text String, max_pieces Int?) List[String]!
+
+export extern fn msstd_regex_replace_all(re Regex, text, replacement String, max_bytes Int?) String!
+
+export extern fn msstd_regex_replace_template(re Regex, text, template String, max_bytes Int?) String!
+
 export extern fn msstd_regex_find_span(re Regex, text String) List[Int]?
 
 export extern fn msstd_regex_captures(re Regex, text String) List[String]
