@@ -84,3 +84,27 @@ test "fixed array round-trips through C pointer" {
 		expect_equal(mem.get(0).vals[0], 0)?
 	}
 }
+
+fn set_first(var s SmallArr, v Int32) Void {
+	s.vals[0] = v
+}
+
+test "fixed array compound assign, expression-bodied set, and pointer_to single-eval index" {
+	var s = SmallArr(vals: [10, 20, 30, 40])
+	set_first(s, 99)
+	expect_equal(s.vals[0], 99)?
+	s.vals[1] += 5
+	expect_equal(s.vals[1], 25)?
+
+	var calls = 0
+
+	idx := () => {
+		calls += 1
+		return 2
+	}
+
+	void memset(pointer_to(s.vals[idx()]), 0, 4)
+	expect_equal(calls, 1)?
+	expect_equal(s.vals[2], 0)?
+	expect_equal(s.vals[3], 40)?
+}

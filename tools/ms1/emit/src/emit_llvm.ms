@@ -34,7 +34,7 @@ import (
 	MS_STACK_CELL_LIMIT,
 	MS_STACK_REGION from "@abi/abi.ms",
 	display_source_file from "@abi/source_path.ms",
-	C_EXT_SIGN, C_EXT_ZERO, c_ext, c_sig_needed from "@mir/c_call.ms",
+	C_EXT_SIGN, C_EXT_ZERO, c_ext, c_sig_needed, is_c_struct from "@mir/c_call.ms",
 	MirCgu, MirCguPlan, cgu_is_runtime_desc_sym, cgu_type_desc_sym from "@mir/cgu.ms",
 	collection_desc_type,
 	described_count,
@@ -1307,6 +1307,39 @@ fn emit_list_op(
 	}
 
 	if op == MOP_LIST_ELEM_ADDR {
+		base_ty := f.tys[a.to_int()]
+
+		if is_c_struct(module, base_ty) {
+			arr_len := (
+				module
+				.structs[(base_ty - MIR_TY_STRUCT_BASE).to_int()]
+				.field_types
+				.length()
+			)
+			ety := llvm_ty_ctx(ctx, module, ty)
+			lines.append(f"  %coob{id} = icmp uge i64 %v{b}, {arr_len}")
+			lines.append(
+				f"  br i1 %coob{id}, label %coob_fail_{id}, label %coob_ok_{id}"
+			)
+			lines.append(f"coob_fail_{id}:")
+
+			if module.uses_runtime {
+				lines.append(
+					f"  notail call void @msrt_post_index(i64 %v{b}, i64 {arr_len}) nomerge"
+				)
+				lines.append(leave_text(ctx, module, f))
+			} else {
+				lines.append(f"  call void @exit(i32 {MS_EXIT_ABORT})")
+				lines.append("  unreachable")
+			}
+
+			lines.append(f"coob_ok_{id}:")
+			lines.append(
+				f"  %v{id} = getelementptr inbounds {ety}, ptr %v{a}, i64 %v{b}"
+			)
+			return true
+		}
+
 		ety := llvm_item_ty(ctx, module, ty)
 		lines.append(f"  %lv{id} = load %MsList, ptr %v{a}")
 		lines.append(f"  %ln{id} = extractvalue %MsList %lv{id}, 1")

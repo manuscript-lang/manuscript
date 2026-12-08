@@ -151,3 +151,21 @@ test "a variadic extern call gets its own instance and a bad variadic argument i
 	)
 	expect_true(bad.diags.any(d => d.message.contains("which C does not pass through")))?
 }
+
+test "rejects move, hold, and explicit nullable default on extern fn" {
+	hir_move := check_single("extern fn take(move x Int32) Void\n")
+	expect_equal(hir_move.diags.length(), 1)?
+	expect_true(hir_move.diags[0].message.contains("extern parameter x cannot be move"))?
+
+	hir_hold := check_single("extern fn keep(hold x Int32) Void\n")
+	expect_equal(hir_hold.diags.length(), 1)?
+	expect_true(hir_hold.diags[0].message.contains("extern parameter x cannot be hold"))?
+
+	hir_def := check_single("extern fn def_opt(x Int? = null) Void\n")
+	expect_equal(hir_def.diags.length(), 1)?
+	expect_true(
+		hir_def.diags[0].message.contains(
+			"extern parameter x cannot have a default"
+		)
+	)?
+}

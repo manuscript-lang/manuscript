@@ -86,6 +86,35 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
   }
   (void)body_expr(body, callee->u.member.left, MS_TY_NONE);
   if (is_set) {
+    if (body_reports(body) && !body->quiet) {
+      const MsExpr *root = callee->u.member.left;
+      MsExpr *container = NULL;
+      MsExpr *key = NULL;
+      while (root != NULL) {
+        if (root->kind == MS_E_MEMBER) {
+          root = root->u.member.left;
+        } else if (ms_expr_index(root, &container, &key)) {
+          root = container;
+        } else {
+          break;
+        }
+      }
+      const MsLocal *local = root != NULL && root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
+      if (local == NULL || !local->is_var) {
+        MsStrBuild text = ms_strbuild_new();
+        if (local != NULL) {
+          const MsSpan lname = ms_names_span(body->program->names, local->name);
+          ms_strbuild_append_text(&text, "cannot assign through immutable binding ");
+          ms_strbuild_append(&text, lname);
+          ms_strbuild_append_text(&text, "; declare it with 'var ");
+          ms_strbuild_append(&text, lname);
+          ms_strbuild_append_text(&text, " = ...'");
+        } else {
+          ms_strbuild_append_text(&text, "cannot assign to element of a non-mutable fixed-size array");
+        }
+        externs_report(body, call->pos, text);
+      }
+    }
     if (call->u.call.args.len >= 2) {
       (void)body_expect(body, call->u.call.args.ptr[0].value, body_primitive(body, MS_BUILTIN_Int), (MsSpan){0});
       (void)body_expect(body, call->u.call.args.ptr[1].value, elem, (MsSpan){0});

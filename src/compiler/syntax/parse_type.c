@@ -260,11 +260,15 @@ MS_NODISCARD static bool typ_inner(Parser *p, MsTypeRef **out) {
     for (size_t i = 0; i < text.len; i++) {
       if (text.ptr[i] == '_')
         continue;
-      if (text.ptr[i] < '0' || text.ptr[i] > '9' || len > 1000000u) {
+      if (text.ptr[i] < '0' || text.ptr[i] > '9') {
         parse_fail(p, len_tok, ms_span_of_text("fixed-size array length must be a decimal integer"));
         return false;
       }
       len = len * 10u + (uint64_t)(text.ptr[i] - '0');
+      if (len > 1000000u) {
+        parse_fail(p, len_tok, ms_span_of_text("fixed-size array length exceeds maximum (1000000)"));
+        return false;
+      }
     }
     if (!parse_need(p, MS_T_RBracket))
       return false;
