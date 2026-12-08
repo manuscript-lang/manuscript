@@ -18,7 +18,6 @@ uint8_t msrt_bytes_slice(const MsList *b, int64_t start, int64_t end, MsList *ou
 /* ms-sig: msrt_bytes_view(b: *const VecVal, start: i64, end: i64, out: *mut VecVal) @borrows
  * @method=BytesBuilder.view */
 void msrt_bytes_view(const MsList *b, int64_t start, int64_t end, MsList *out);
-void msrt_bytes_reversed(const MsList *b, MsList *out);
 void msrt_bytes_with_value(const MsList *b, int64_t index, int64_t value, MsList *out);
 void msrt_bytes_concat(const MsList *a, const MsList *b, MsList *out);
 /* ms-sig: msrt_bytes_concat_grow(a: *const VecVal, b: *const VecVal, out: *mut VecVal) @end */
