@@ -5,21 +5,13 @@
 
 #include "base/safe.h"
 
-/* ms-op: msrt_bits_rotate_left rotl */
 int64_t msrt_bits_rotate_left(int64_t value, int64_t count);
-/* ms-op: msrt_bits_rotate_right rotr */
 int64_t msrt_bits_rotate_right(int64_t value, int64_t count);
-/* ms-op: msrt_bits_count_ones popcnt */
 int64_t msrt_bits_count_ones(int64_t value);
-/* ms-op: msrt_bits_leading_zeros clz */
 int64_t msrt_bits_leading_zeros(int64_t value);
-/* ms-op: msrt_bits_trailing_zeros ctz */
 int64_t msrt_bits_trailing_zeros(int64_t value);
-/* ms-op: msrt_bits_wrapping_add iadd */
 int64_t msrt_bits_wrapping_add(int64_t left, int64_t right);
-/* ms-op: msrt_bits_wrapping_subtract isub */
 int64_t msrt_bits_wrapping_subtract(int64_t left, int64_t right);
-/* ms-op: msrt_bits_wrapping_multiply imul */
 int64_t msrt_bits_wrapping_multiply(int64_t left, int64_t right);
 
 #endif

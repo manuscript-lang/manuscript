@@ -528,6 +528,8 @@ void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs);
 bool fn_is_result_kind(uint8_t kind);
 MirValue fn_spill_operand(LowerFn *fn, MirValue value, bool moved);
 uint32_t fn_closure_thunk(LowerFn *fn, MirTy closure, bool replaces);
+const char *fn_native_op(MsSpan name);
+const char *fn_native_repr(MsSpan type);
 bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
 void fn_native_returns_view(LowerFn *fn, MsTy owner, MsSpan operation, bool view);
 bool fn_signature_arguments(LowerFn *fn, const struct MsNativeSig *sig, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out, uint32_t *count);

@@ -57,39 +57,3 @@ const MsNativeSig *ms_native_sig_find_method(MsSpan type, MsSpan operation) {
   }
   return NULL;
 }
-
-const char *ms_native_repr_find(MsSpan type) {
-  unsigned lo = 0;
-  unsigned hi = ms_native_repr_count;
-  while (lo < hi) {
-    const unsigned mid = lo + (hi - lo) / 2;
-    const int64_t cmp = cmp_span_cstr(type, ms_native_reprs[mid].type);
-    if (cmp == 0) {
-      return ms_native_reprs[mid].repr;
-    }
-    if (cmp < 0) {
-      hi = mid;
-    } else {
-      lo = mid + 1;
-    }
-  }
-  return NULL;
-}
-
-const char *ms_native_op_find(MsSpan name) {
-  unsigned lo = 0;
-  unsigned hi = ms_native_op_count;
-  while (lo < hi) {
-    const unsigned mid = lo + (hi - lo) / 2;
-    const int64_t cmp = cmp_span_cstr(name, ms_native_ops[mid].name);
-    if (cmp == 0) {
-      return ms_native_ops[mid].op;
-    }
-    if (cmp < 0) {
-      hi = mid;
-    } else {
-      lo = mid + 1;
-    }
-  }
-  return NULL;
-}

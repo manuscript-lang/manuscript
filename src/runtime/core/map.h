@@ -5,8 +5,6 @@
 #include "base/desc.h"
 #include "base/map.h"
 
-/* ms-repr: Map collection */
-/* ms-repr: Set collection */
 
 void msrt_slot_drop(const MsTypeDesc *d, uint8_t *slot);
 void msrt_slot_copy(const MsTypeDesc *d, const uint8_t *src, uint8_t *dst);
