@@ -315,7 +315,8 @@ static void sg_rewrite_call(MirModule *m, MirFunc *f, const SgSite *site, uint32
                                          : sg_push_to(&s, MOP_Clone, &first, 1, mir_imm_none(), out);
     const MirValue flag = sg_push(&s, MOP_IConst, NULL, 0, mir_imm_int(desc ? 1 : 0), MIR_INT);
     const MirValue run_args[2] = {list, flag};
-    (void)sg_push_to(&s, MOP_CallRt, run_args, 2, mir_imm_ext(int_ext), site->in_place ? out : MIR_NONE);
+    const MirValue void_res = site->in_place ? out : mir_new_value(f, MIR_VOID);
+    (void)sg_push_to(&s, MOP_CallRt, run_args, 2, mir_imm_ext(int_ext), void_res);
     sg_splice(&f->blocks.ptr[site->block], site->index, s.insts, s.n);
     return;
   }
@@ -348,7 +349,8 @@ static void sg_rewrite_call(MirModule *m, MirFunc *f, const SgSite *site, uint32
     const MirValue zero = sg_push(&s, MOP_IConst, NULL, 0, mir_imm_int(0), MIR_INT);
     const MirValue env = sg_comparator_env(&s, closure, site->elem, site->captures);
     const MirValue run_args[5] = {buf, work, zero, len, env};
-    (void)sg_push_to(&s, MOP_Call, run_args, 5, mir_imm_func(sort), site->in_place ? out : MIR_NONE);
+    (void)sg_push_to(&s, MOP_Call, run_args, 5, mir_imm_func(sort),
+                     site->in_place ? out : mir_new_value(f, MIR_VOID));
     (void)sg_push(&s, MOP_Drop, &buf, 1, mir_imm_none(), MIR_NONE);
   }
   sg_splice(&f->blocks.ptr[site->block], site->index, s.insts, s.n);
