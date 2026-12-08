@@ -536,55 +536,100 @@ static const MsNativeSig *native_sig_of(LowerFn *fn, MsTy owner, MsSpan operatio
   return named != NULL ? named : ms_native_sig_find(ms_names_span(&fn->cx->module->names, *name));
 }
 
-bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy ret) {
-  MsName name;
-  const MsNativeSig *sig = native_sig_of(fn, owner, operation, &name);
-  return sig != NULL && mutates_receiver(sig, ret);
-}
-
-/* A native the standard library declares as an `extern fn` (`msrt_list_take[T](hold list List[T], count Int) List[T]`):
- * called with the C ABI the declaration implies. A parameter whose type is a type variable passes by address, the
- * descriptor of the first list's element follows that list, a scalar result is the C return, and any other result is
- * written through a trailing out pointer. */
-static bool declared_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
+/* The standard library's `extern fn` declaration of the native called `name`, or NULL. */
+static const MsSymbol *declared_native(LowerFn *fn, MsName name) {
   const MsSpan wanted = ms_names_span(&fn->cx->module->names, name);
   MsCheckProgram *program = fn->cx->program;
   for (size_t at = 0; at < program->symbols.len; at++) {
     const MsSymbol *symbol = &program->symbols.ptr[at];
-    if (symbol->decl == NULL || symbol->decl->kind != MS_D_FN || !symbol->decl->u.fn.external ||
-        ms_check_is_user_module(program, symbol->module) || !ms_span_equal(ms_names_span(program->names, symbol->name), wanted)) {
-      continue;
+    if (symbol->decl != NULL && symbol->decl->kind == MS_D_FN && symbol->decl->u.fn.external &&
+        !ms_check_is_user_module(program, symbol->module) && ms_span_equal(ms_names_span(program->names, symbol->name), wanted)) {
+      return symbol;
     }
+  }
+  return NULL;
+}
+
+bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation, MirTy ret) {
+  MsName name;
+  const MsNativeSig *sig = native_sig_of(fn, owner, operation, &name);
+  if (sig != NULL) {
+    return mutates_receiver(sig, ret);
+  }
+  const MsSymbol *declared = declared_native(fn, name);
+  return declared != NULL && ms_ty_param_count(&fn->cx->program->types, declared->ty) > 0 &&
+         (ms_ty_params(&fn->cx->program->types, declared->ty)[0].flags & MS_PARAM_VAR) != 0;
+}
+
+typedef struct DeclaredCall {
+  MirValue wanted[8];
+  uint32_t count;
+  bool mutating;         /* the first parameter is `var`: the native writes the receiver in place */
+  MirValue result_slot;  /* where a result that is not a scalar is written, else none */
+} DeclaredCall;
+
+/* A native the standard library declares as an `extern fn` (`msrt_list_take[T](hold list List[T], count Int) List[T]`):
+ * the arguments of the C call the declaration implies. A parameter whose type is a type variable passes by address, the
+ * descriptor of the first list's element follows that list, a `var` first parameter is the receiver the native writes
+ * in place, a scalar result is the C return, and any other result is written through a trailing out pointer. */
+static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, DeclaredCall *out) {
+  MsCheckProgram *program = fn->cx->program;
+  const MsSymbol *symbol = declared_native(fn, name);
+  if (symbol != NULL) {
     const MsTyParam *params = ms_ty_params(&program->types, symbol->ty);
     if (ms_ty_param_count(&program->types, symbol->ty) != argc || argc == 0 || argc > 6) {
       return false;
     }
-    MirValue call[8];
-    uint32_t count = 0;
     bool described = false;
+    out->count = 0;
     for (uint32_t index = 0; index < argc; index++) {
       const bool by_address = ms_ty_variable(&program->types, params[index].ty) != NULL;
-      call[count++] = by_address ? mir_b_slot_with(&fn->b, mir_b_ty(&fn->b, args[index]), args[index], false) : args[index];
+      const bool moved = by_address && index < 32 && (fn->native_arg_moves >> index & 1u) != 0 &&
+                         mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, args[index])); /* `move value: T` */
+      if (moved) {
+        fn->native_moves |= 1u << out->count;
+      }
+      out->wanted[out->count++] = by_address ? fn_spill_operand(fn, args[index], moved) : args[index];
       const MirTyData *kind = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[index]));
       if (!described && kind->kind == MK_LIST) {
-        call[count++] = mir_b_type_desc(&fn->b, kind->elem);
+        out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->elem);
         described = true;
       }
     }
-    if (!described) {
-      return false;
-    }
-    if (ret == MIR_VOID || mir_is_scalar(fn->cx->module, ret)) {
-      *out = fn_runtime_call(fn, name, call, count, ret);
-      return *out != MIR_NONE;
-    }
-    const MirValue slot = mir_b_slot(&fn->b, ret);
-    call[count++] = slot;
-    (void)fn_runtime_call(fn, name, call, count, MIR_VOID);
-    *out = fn_load_or_take(fn, slot, ret, mir_needs_drop(fn->cx->module, ret));
-    return true;
+    out->mutating = (params[0].flags & MS_PARAM_VAR) != 0;
+    out->result_slot = ret == MIR_VOID || mir_is_scalar(fn->cx->module, ret) ? MIR_NONE : mir_b_slot(&fn->b, ret);
+    return described;
   }
   return false;
+}
+
+/* Calls `name` with `wanted`: through `slot` when the caller holds the receiver in one, in place when the receiver is a
+ * place the native may change, on a fresh receiver it owns, or plainly. */
+static MirValue dispatch_call(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsName name, const MirValue *args,
+                              uint32_t argc, MirValue *wanted, uint32_t count, MirTy ret, MirValue result_slot, bool mutates) {
+  MirValue out;
+  if (slot != MIR_NONE && mutates) {
+    wanted[0] = slot;
+    out = call_native(fn, name, wanted, count, ret, result_slot);
+  } else if (mutates && (fn_place_changeable(fn, place) || is_try_place(fn, place))) {
+    out = call_changing(fn, place, name, wanted, count, ret, result_slot);
+  } else if (mutates && argc > 0 && wanted[0] == args[0] && fn_fresh_owner(fn, args[0])) {
+    const MirTy ty = mir_b_ty(&fn->b, args[0]);
+    const MirValue owned = fn_temp_closes(fn, owner) ? fn_pending_own(fn, owner, args[0]) : MIR_NONE;
+    if (owned != MIR_NONE) {
+      wanted[0] = owned;
+      out = call_native(fn, name, wanted, count, ret, result_slot);
+    } else {
+      const MirValue held = mir_b_slot_with(&fn->b, ty, args[0], true);
+      mir_b_disown(&fn->b, args[0]);
+      wanted[0] = held;
+      out = call_native(fn, name, wanted, count, ret, result_slot);
+      fn_own(fn, fn_scope(fn), mir_b_take(&fn->b, held, ty));
+    }
+  } else {
+    out = call_native(fn, name, wanted, count, ret, result_slot);
+  }
+  return out;
 }
 
 static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc,
@@ -625,8 +670,11 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
     if (argc == 0) {
       return false;
     }
-    if (declared_call(fn, name, args, argc, ret, out)) {
-      return true;
+    DeclaredCall declared;
+    if (declared_arguments(fn, name, args, argc, ret, &declared)) {
+      *out = dispatch_call(fn, place, slot, owner, name, args, argc, declared.wanted, declared.count, ret, declared.result_slot,
+                           declared.mutating);
+      return *out != MIR_NONE;
     }
     *out = fn_value_operation(fn, operation, args, argc, ret);
     return *out != MIR_NONE;
@@ -652,27 +700,8 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
       *out = scalar_at_inline(fn, name, sig, args, wanted, count, ret);
       return true;
     }
-    if (slot != MIR_NONE && mutates_receiver(sig, ret)) {
-      wanted[0] = slot;
-      *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-    } else if (mutates_receiver(sig, ret) && (fn_place_changeable(fn, place) || is_try_place(fn, place))) {
-      *out = call_changing(fn, place, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-    } else if (mutates_receiver(sig, ret) && argc > 0 && wanted[0] == args[0] && fn_fresh_owner(fn, args[0])) {
-      const MirTy ty = mir_b_ty(&fn->b, args[0]);
-      const MirValue owned = fn_temp_closes(fn, owner) ? fn_pending_own(fn, owner, args[0]) : MIR_NONE;
-      if (owned != MIR_NONE) {
-        wanted[0] = owned;
-        *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-      } else {
-        const MirValue held = mir_b_slot_with(&fn->b, ty, args[0], true);
-        mir_b_disown(&fn->b, args[0]);
-        wanted[0] = held;
-        *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-        fn_own(fn, fn_scope(fn), mir_b_take(&fn->b, held, ty));
-      }
-    } else {
-      *out = call_native(fn, name, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret));
-    }
+    *out = dispatch_call(fn, place, slot, owner, name, args, argc, wanted, count, ret, fn_scalar_result_slot(fn, sig, ret),
+                         mutates_receiver(sig, ret));
     return true;
   }
   *out = fn_runtime_call(fn, name, args, argc, ret);
