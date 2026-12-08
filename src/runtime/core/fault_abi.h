@@ -18,21 +18,15 @@ void msrt_post_div_overflow(int64_t a, int64_t b);
 
 MS_NORETURN void msrt_fault_posted(void);
 
-/* ms-sig: msrt_panic(message: *const StrVal) @end */
 void msrt_panic(const MsString *message);
 
 /* ---- shields and cancellation ---- */
 
-/* ms-sig: msrt_shield_enter() @end */
 void msrt_shield_enter(void);
-/* ms-sig: msrt_shield_exit() @end */
 void msrt_shield_exit(void);
 /* The program's modules branch on `unwinding` after a call that can park. */
-/* ms-sig: msrt_unwinding_pause() @end */
 void msrt_unwinding_pause(void);
-/* ms-sig: msrt_unwinding_resume() @end */
 void msrt_unwinding_resume(void);
-/* ms-sig: msrt_unwinding() -> u8 @end */
 uint8_t msrt_unwinding(void);
 /* Where compiled code receives a native's failing `status`: ends the call as cancelled (ms_cancel_deliver) when
  * the status is MS_STATUS_CANCELLED or the task has a stop pending, so a layer that turned the cancel into another

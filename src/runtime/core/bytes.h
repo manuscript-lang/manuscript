@@ -20,13 +20,11 @@ uint8_t msrt_bytes_slice(const MsList *b, int64_t start, int64_t end, MsList *ou
 void msrt_bytes_view(const MsList *b, int64_t start, int64_t end, MsList *out);
 void msrt_bytes_with_value(const MsList *b, int64_t index, int64_t value, MsList *out);
 void msrt_bytes_concat(const MsList *a, const MsList *b, MsList *out);
-/* ms-sig: msrt_bytes_concat_grow(a: *const VecVal, b: *const VecVal, out: *mut VecVal) @end */
 void msrt_bytes_concat_grow(MsList *a, const MsList *b, MsList *out);
 void msrt_bytes_split(const MsList *b, const MsList *sep, MsList *out);
 /* ms-repr: Bytes bytes_buffer */
 /* ms-repr: BytesBuilder bytes_buffer */
 void msrt_bytes_join(const MsList *parts, MsList *out);
-/* ms-sig: msrt_bytes_from_ints(values: *const VecVal, out: *mut VecVal) @end */
 void msrt_bytes_from_ints(const MsList *values, MsList *out);
 /* ms-sig: msrt_bytes_append(b: *mut VecVal, value: i64) @method=BytesBuilder.append @leaf @end */
 void msrt_bytes_append(MsList *b, int64_t value);
