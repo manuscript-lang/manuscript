@@ -88,10 +88,10 @@ ms_library(ms_std_random runtime/std
   SOURCES
     random.c)
 
-# @std/math BigInt and Decimal: arbitrary-precision integers on libcrypto's BIGNUM, with an NTT multiply for wide products.
+# @std/math BigInt and Decimal: arbitrary-precision integers on libcrypto's BIGNUM.
 ms_library(ms_std_bignum runtime/std
   SOURCES
-    bignum.c bignum_ntt.c bignum_text.c bigint.c decimal.c decimal_text.c
+    bigint.c decimal.c
   LINK ms_base ms_values ms_std_text openssl_crypto m)
 
 # @std/os/system and the process environment: host names, users, CPUs, memory, priorities and network interfaces, one libuv call each (no event loop).

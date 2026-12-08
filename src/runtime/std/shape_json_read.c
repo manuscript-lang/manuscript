@@ -208,7 +208,7 @@ static bool decode_digits(const Decode *state, const MsShape *shape, uint32_t id
     status = msstd_decimal_parse(&text, (MsDecimal *)(void *)slot);
   } else {
     MsBigCell *big = NULL;
-    status = msstd_bigint_parse(&text, 10, 0, 0, &big);
+    status = ms_bigint_parse_dec(&text, &big);
     if (status == MS_STATUS_OK) {
       memcpy(slot, &big, sizeof big);
     }

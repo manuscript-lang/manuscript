@@ -1,0 +1,637 @@
+// ms: allow_effect ffi
+
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	bytes_ptr, list_ptr from "@std/c.ms",
+	panic from "@std/core.ms",
+	BigInt from "@std/math/math.ms",
+
+	ldexp, log2 from "@std/internal/libm.ms",
+	msrt_bigint_to_string,
+	msstd_big_abs,
+	msstd_big_bits,
+	msstd_big_from_le,
+	msstd_big_is_pow2,
+	msstd_big_lshift,
+	msstd_big_rshift_mag,
+	msstd_big_sign,
+	msstd_big_to_le,
+	msstd_bigint_from_int from "@std/internal/math.ms",
+)
+
+MAX_BITS := 16777216
+I64_MAX := 9223372036854775807
+DIGITS := "0123456789abcdefghijklmnopqrstuvwxyz"
+
+fn einval[T]() T! {
+	return error(Error("invalid input", kind: "EINVAL"))
+}
+
+fn eoverflow[T]() T! {
+	return error(Error("limit exceeded", kind: "EOVERFLOW"))
+}
+
+fn ebadmsg[T]() T! {
+	return error(Error("invalid data", kind: "EBADMSG"))
+}
+
+export fn msstd_bigint_sign(hold a BigInt) Int {
+	return msstd_big_sign(a)
+}
+
+export fn msstd_bigint_abs(hold a BigInt) BigInt {
+	return msstd_big_abs(a)
+}
+
+export fn msstd_bigint_bit_not(hold a BigInt) BigInt {
+	return -a - msstd_bigint_from_int(1)
+}
+
+export fn msstd_bigint_divide(hold a, b BigInt) BigInt! {
+	if msstd_big_sign(b) == 0 { return einval() }
+	return ok(a / b)
+}
+
+export fn msstd_bigint_remainder(hold a, b BigInt) BigInt! {
+	if msstd_big_sign(b) == 0 { return einval() }
+	return ok(a % b)
+}
+
+export fn msstd_bigint_lcm(hold a, b BigInt) BigInt {
+	if msstd_big_sign(a) == 0 or msstd_big_sign(b) == 0 {
+		return msstd_bigint_from_int(0)
+	}
+	return msstd_big_abs((a / a.gcd(b)) * b)
+}
+
+export fn msstd_bigint_sqrt(hold a BigInt) BigInt! {
+	s := msstd_big_sign(a)
+	if s < 0 { return einval() }
+	if s == 0 { return ok(msstd_bigint_from_int(0)) }
+
+	var x = msstd_big_lshift(msstd_bigint_from_int(1), (msstd_big_bits(a) + 1) / 2)
+	var y = msstd_big_rshift_mag(x + a / x, 1)
+
+	while y.compare(x) < 0 {
+		x = y
+		y = msstd_big_rshift_mag(x + a / x, 1)
+	}
+
+	return ok(x)
+}
+
+fn u64_word_from_le(buf List[UInt8], nbytes Int) UInt64 {
+	var word UInt64 = 0
+	w0 UInt64 := 0
+	var i = nbytes - 1
+
+	while i >= 0 {
+		part := buf[i].to_int().to_uint64() or w0
+		word = (word << 8) | part
+		i -= 1
+	}
+
+	return word
+}
+
+export fn msstd_bigint_to_int(hold a BigInt) Int? {
+	s := msstd_big_sign(a)
+	if s == 0 { return 0 }
+
+	bits := msstd_big_bits(a)
+	if bits > 64 { return null }
+
+	zero UInt8 := 0
+	var buf = [zero].repeated(8)
+	void msstd_big_to_le(a, list_ptr(buf), 8)
+
+	mag := u64_word_from_le(buf, 8)
+	w1 UInt64 := 1
+	hi_bit := w1 << 63
+
+	if s < 0 {
+		if mag > hi_bit { return null }
+		if mag == hi_bit { return -I64_MAX - 1 }
+
+		return -(mag.to_int() or 0)
+	}
+
+	if mag >= hi_bit { return null }
+
+	return mag.to_int()
+}
+
+export fn msstd_bigint_to_float(hold a BigInt) Float {
+	s := msstd_big_sign(a)
+	if s == 0 { return 0.0 }
+
+	bits := msstd_big_bits(a)
+	zero UInt8 := 0
+
+	if bits <= 64 {
+		var buf = [zero].repeated(8)
+		void msstd_big_to_le(a, list_ptr(buf), 8)
+
+		mag := u64_word_from_le(buf, 8).to_float()
+		return if s < 0 { -mag } else { mag }
+	}
+
+	shift := bits - 64
+	top := msstd_big_rshift_mag(a, shift)
+	var tbuf = [zero].repeated(8)
+	void msstd_big_to_le(top, list_ptr(tbuf), 8)
+
+	var word = u64_word_from_le(tbuf, 8)
+	nbytes := (bits + 7) / 8
+	var raw = [zero].repeated(nbytes)
+	void msstd_big_to_le(a, list_ptr(raw), nbytes)
+
+	full := shift / 8
+	var sticky = false
+
+	for k in 0..full {
+		if raw[k] != zero {
+			sticky = true
+			break
+		}
+	}
+
+	rem := shift % 8
+	if not sticky and rem > 0 and (raw[full].to_int() & ((1 << rem) - 1)) != 0 {
+		sticky = true
+	}
+
+	if sticky {
+		w1 UInt64 := 1
+		word = word | w1
+	}
+
+	mag := ldexp(word.to_float(), shift.to_int32() or 0)
+	return if s < 0 { -mag } else { mag }
+}
+
+fn exceeds_log2_limit(hold a BigInt, bits, exponent Int) Bool {
+	if bits <= 1 { return false }
+	if bits - 1 >= (MAX_BITS + exponent - 1) / exponent { return true }
+
+	shift := if bits > 64 { bits - 64 } else { 0 }
+	top := msstd_big_rshift_mag(a, shift)
+	zero UInt8 := 0
+	var buf = [zero].repeated(8)
+	void msstd_big_to_le(top, list_ptr(buf), 8)
+
+	top_f := u64_word_from_le(buf, 8).to_float()
+	if top_f <= 0.0 { return false }
+
+	return (
+		exponent.to_float() * (log2(top_f) + shift.to_float()) > (
+			MAX_BITS.to_float()
+			+ 1.001
+		)
+	)
+}
+
+export fn msstd_bigint_pow(hold a BigInt, exponent Int) BigInt! {
+	if exponent < 0 { return einval() }
+	if exponent == 0 { return ok(msstd_bigint_from_int(1)) }
+
+	bits := msstd_big_bits(a)
+
+	if exponent == 1 {
+		if bits > MAX_BITS { return eoverflow() }
+		return ok(
+			msstd_big_abs(a) * msstd_bigint_from_int(
+				if msstd_big_sign(a) < 0 { -1 } else { 1 }
+			)
+		)
+	}
+
+	if bits == 0 { return ok(msstd_bigint_from_int(0)) }
+
+	s := msstd_big_sign(a)
+	odd := (exponent & 1) != 0
+	if bits == 1 {
+		return ok(msstd_bigint_from_int(if s < 0 and odd { -1 } else { 1 }))
+	}
+
+	if msstd_big_is_pow2(a) != 0 {
+		k := bits - 1
+		if exponent > (MAX_BITS - 1) / k { return eoverflow() }
+
+		mag := msstd_big_lshift(msstd_bigint_from_int(1), k * exponent)
+		return ok(if s < 0 and odd { -mag } else { mag })
+	}
+
+	if exceeds_log2_limit(a, bits, exponent) { return eoverflow() }
+
+	var base = a.clone()
+	var res = msstd_bigint_from_int(1)
+	var exp = exponent
+
+	while exp > 0 {
+		if (exp & 1) != 0 {
+			res *= base
+		}
+		exp = exp >>> 1
+		if exp > 0 {
+			base *= base
+		}
+	}
+
+	if msstd_big_bits(res) > MAX_BITS { return eoverflow() }
+
+	return ok(res)
+}
+
+export fn msstd_bigint_shift_left(hold a BigInt, count Int) BigInt! {
+	if count < 0 { return einval() }
+	if msstd_big_sign(a) == 0 { return ok(msstd_bigint_from_int(0)) }
+
+	bits := msstd_big_bits(a)
+	if count > MAX_BITS or bits + count > MAX_BITS { return eoverflow() }
+
+	return ok(msstd_big_lshift(a, count))
+}
+
+export fn msstd_bigint_shift_right(hold a BigInt, count Int) BigInt! {
+	if count < 0 { return einval() }
+
+	s := msstd_big_sign(a)
+	if s == 0 { return ok(msstd_bigint_from_int(0)) }
+
+	bits := msstd_big_bits(a)
+	if count >= bits {
+		return ok(msstd_bigint_from_int(if s < 0 { -1 } else { 0 }))
+	}
+
+	mag := msstd_big_rshift_mag(a, count)
+	if s > 0 { return ok(mag) }
+
+	zero UInt8 := 0
+	nbytes := (bits + 7) / 8
+	var raw = [zero].repeated(nbytes)
+	void msstd_big_to_le(a, list_ptr(raw), nbytes)
+
+	full := count / 8
+	var dropped = false
+
+	for k in 0..full {
+		if raw[k] != zero {
+			dropped = true
+			break
+		}
+	}
+
+	rem := count % 8
+	if not dropped and rem > 0 and (raw[full].to_int() & ((1 << rem) - 1)) != 0 {
+		dropped = true
+	}
+	if dropped { return ok(-mag - msstd_bigint_from_int(1)) }
+
+	return ok(-mag)
+}
+
+fn to_twos_le(hold a BigInt, len Int) List[UInt8] {
+	zero UInt8 := 0
+	var out = [zero].repeated(len)
+	if msstd_big_sign(a) == 0 { return out }
+
+	void msstd_big_to_le(a, list_ptr(out), len)
+	if msstd_big_sign(a) > 0 { return out }
+
+	var carry = 1
+
+	for i in 0..len {
+		inv := (~out[i].to_int()) & 255
+		sum := inv + carry
+		out[i] = (sum & 255).to_uint8() or zero
+		carry = sum >>> 8
+	}
+
+	return out
+}
+
+fn bitwise_op(hold a, b BigInt, op Int) BigInt {
+	ba := msstd_big_bits(a)
+	bb := msstd_big_bits(b)
+	mb := if ba > bb { ba } else { bb }
+	len := mb / 8 + 1
+	la := to_twos_le(a, len)
+	lb := to_twos_le(b, len)
+	zero UInt8 := 0
+	var out = [zero].repeated(len)
+
+	for i in 0..len {
+		va := la[i].to_int()
+		vb := lb[i].to_int()
+		res := if op == 0 { va & vb } else if op == 1 { va | vb } else { va ^ vb }
+		out[i] = res.to_uint8() or zero
+	}
+
+	neg := (out[len - 1].to_int() & 128) != 0
+
+	if neg {
+		var carry = 1
+
+		for i in 0..len {
+			inv := (~out[i].to_int()) & 255
+			sum := inv + carry
+			out[i] = (sum & 255).to_uint8() or zero
+			carry = sum >>> 8
+		}
+	}
+
+	bbytes := Bytes(out)
+	return msstd_big_from_le(if neg { 1 } else { 0 }, bytes_ptr(bbytes), len)
+}
+
+export fn msstd_bigint_bit_and(hold a, b BigInt) BigInt {
+	return bitwise_op(a, b, 0)
+}
+
+export fn msstd_bigint_bit_or(hold a, b BigInt) BigInt {
+	return bitwise_op(a, b, 1)
+}
+
+export fn msstd_bigint_bit_xor(hold a, b BigInt) BigInt {
+	return bitwise_op(a, b, 2)
+}
+
+fn digit_of(byte Int) Int {
+	if byte >= 48 and byte <= 57 { return byte - 48 }
+	if byte >= 97 and byte <= 122 { return byte - 87 }
+	if byte >= 65 and byte <= 90 { return byte - 55 }
+
+	return 255
+}
+
+fn chunk_spec(radix Int) List[Int] {
+	var k = 0
+	var p = 1
+	limit := 1152921504606846976 / radix
+
+	while p <= limit {
+		p *= radix
+		k += 1
+	}
+
+	return [k, p]
+}
+
+fn parse_linear(raw Bytes, start, end, radix, chunk, chunk_pow Int) BigInt {
+	var acc = msstd_bigint_from_int(0)
+	c_big := msstd_bigint_from_int(chunk_pow)
+	var at = start
+
+	while at < end {
+		take := if end - at < chunk { end - at } else { chunk }
+		var word = 0
+		var sc = 1
+
+		for i in 0..take {
+			word = word * radix + digit_of(raw.get(at + i).to_int())
+			sc *= radix
+		}
+
+		mul_b := if take == chunk { c_big.clone() } else { msstd_bigint_from_int(sc) }
+		acc = acc * mul_b + msstd_bigint_from_int(word)
+		at += take
+	}
+
+	return acc
+}
+
+fn parse_dc(
+	raw Bytes,
+	start,
+	end,
+	radix,
+	chunk,
+	chunk_pow Int,
+	powers List[BigInt],
+	max_lvl Int,
+) BigInt {
+	if end - start <= chunk * 8 {
+		return parse_linear(raw, start, end, radix, chunk, chunk_pow)
+	}
+
+	var lvl = 0
+	while lvl + 1 < max_lvl and (chunk << (lvl + 1)) < end - start {
+		lvl += 1
+	}
+
+	lo_len := chunk << lvl
+	if lo_len >= end - start {
+		return parse_linear(raw, start, end, radix, chunk, chunk_pow)
+	}
+
+	mid := end - lo_len
+	hi := parse_dc(raw, start, mid, radix, chunk, chunk_pow, powers, lvl)
+	lo := parse_dc(raw, mid, end, radix, chunk, chunk_pow, powers, lvl)
+	return hi * powers[lvl] + lo
+}
+
+export fn msstd_bigint_parse(text String, radix Int, max_digits Int?) BigInt! {
+	lim := max_digits or I64_MAX
+	if radix < 2 or radix > 36 or lim < 0 { return einval() }
+
+	raw := text.view_bytes()
+	total := raw.length()
+	var start = 0
+	var neg = false
+
+	if total > 0 {
+		first := raw.get(0).to_int()
+
+		if first == 45 or first == 43 {
+			neg = first == 45
+			start = 1
+		}
+	}
+
+	len := total - start
+	if len > lim { return eoverflow() }
+	if len == 0 { return ebadmsg() }
+
+	for i in start..total {
+		if digit_of(raw.get(i).to_int()) >= radix { return ebadmsg() }
+	}
+
+	if (radix & (radix - 1)) == 0 {
+		var bpd = 1
+		while (1 << bpd) < radix { bpd += 1 }
+
+		nbytes := (len * bpd + 7) / 8 + 1
+		zero UInt8 := 0
+		var mag = [zero].repeated(nbytes)
+
+		for i in 0..len {
+			v := digit_of(raw.get(total - 1 - i).to_int())
+			base_bit := i * bpd
+
+			for k in 0..bpd {
+				if ((v >>> k) & 1) != 0 {
+					bit := base_bit + k
+					byte_idx := bit / 8
+					bit_idx := bit % 8
+					mag[byte_idx] = (
+						(
+							mag[byte_idx].to_int()
+							| (1 << bit_idx)
+						).to_uint8()
+						or zero
+					)
+				}
+			}
+		}
+
+		mb := Bytes(mag)
+		return ok(msstd_big_from_le(if neg { 1 } else { 0 }, bytes_ptr(mb), nbytes))
+	}
+
+	spec := chunk_spec(radix)
+	chunk := spec[0]
+	cpow := spec[1]
+	var val = msstd_bigint_from_int(0)
+
+	if len <= chunk * 8 {
+		val = parse_linear(raw, start, total, radix, chunk, cpow)
+	} else {
+		var powers = [msstd_bigint_from_int(cpow)]
+		var step = chunk
+
+		while step * 2 < len {
+			last := powers[powers.length() - 1].clone()
+			powers.append(last * last)
+			step *= 2
+		}
+
+		val = parse_dc(raw, start, total, radix, chunk, cpow, powers, powers.length())
+	}
+
+	return ok(if neg { -val } else { val })
+}
+
+fn format_pow2(hold a BigInt, radix Int, neg Bool) String {
+	var bpd = 1
+	while (1 << bpd) < radix { bpd += 1 }
+
+	bits := msstd_big_bits(a)
+	count := if bits == 0 { 1 } else { (bits + bpd - 1) / bpd }
+	nbytes := (count * bpd) / 8 + 1
+	zero UInt8 := 0
+	var mag = [zero].repeated(nbytes)
+	void msstd_big_to_le(a, list_ptr(mag), nbytes)
+
+	dbytes := DIGITS.view_bytes()
+	var out = BytesBuilder()
+	if neg { out.append(45) }
+
+	var i = count - 1
+
+	while i >= 0 {
+		var dig = 0
+		base_bit := i * bpd
+
+		for k in 0..bpd {
+			bit := base_bit + k
+			byte_v := mag[bit / 8].to_int()
+			dig = dig | (((byte_v >>> (bit % 8)) & 1) << k)
+		}
+
+		out.append(dbytes.get(dig))
+		i -= 1
+	}
+
+	return out.drain_string() or ""
+}
+
+fn format_leaf(val, radix, pad Int, var out BytesBuilder) Void {
+	dbytes := DIGITS.view_bytes()
+	var tmp List[UInt8] = []
+	var v = val
+
+	while v > 0 {
+		tmp.append(dbytes.get(v % radix))
+		v /= radix
+	}
+
+	while tmp.length() < pad {
+		tmp.append(48)
+	}
+
+	if tmp.is_empty() and pad == 0 {
+		out.append(48)
+		return
+	}
+
+	var i = tmp.length() - 1
+
+	while i >= 0 {
+		out.append(tmp[i])
+		i -= 1
+	}
+}
+
+fn format_dc(
+	hold a BigInt,
+	radix,
+	chunk Int,
+	powers List[BigInt],
+	lvl,
+	pad Int,
+	var out BytesBuilder,
+) Void {
+	if lvl == 0 {
+		v := msstd_bigint_to_int(a) or 0
+		format_leaf(v, radix, pad, out)
+		return
+	}
+
+	lo_digits := chunk << (lvl - 1)
+
+	if a.compare(powers[lvl - 1]) < 0 {
+		if pad > lo_digits {
+			zeros := pad - lo_digits
+			for _z in 0..zeros { out.append(48) }
+			format_dc(a, radix, chunk, powers, lvl - 1, lo_digits, out)
+		} else {
+			format_dc(a, radix, chunk, powers, lvl - 1, pad, out)
+		}
+
+		return
+	}
+
+	q := a / powers[lvl - 1]
+	r := a % powers[lvl - 1]
+	hi_pad := if pad > lo_digits { pad - lo_digits } else { 0 }
+	format_dc(q, radix, chunk, powers, lvl - 1, hi_pad, out)
+	format_dc(r, radix, chunk, powers, lvl - 1, lo_digits, out)
+}
+
+export fn msstd_bigint_to_string_radix(hold a BigInt, radix Int) String {
+	if radix < 2 or radix > 36 {
+		panic(f"BigInt.to_string_radix: radix must be between 2 and 36, found {radix}")
+	}
+
+	s := msstd_big_sign(a)
+	if s == 0 { return "0" }
+	if radix == 10 { return msrt_bigint_to_string(a) }
+	if (radix & (radix - 1)) == 0 { return format_pow2(a, radix, s < 0) }
+
+	abs_a := msstd_big_abs(a)
+	spec := chunk_spec(radix)
+	chunk := spec[0]
+	cpow := spec[1]
+	var powers = [msstd_bigint_from_int(cpow)]
+
+	while powers[powers.length() - 1].compare(abs_a) <= 0 {
+		last := powers[powers.length() - 1].clone()
+		powers.append(last * last)
+	}
+
+	var out = BytesBuilder()
+	if s < 0 { out.append(45) }
+	format_dc(abs_a, radix, chunk, powers, powers.length(), 0, out)
+	return out.drain_string() or ""
+}

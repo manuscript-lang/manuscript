@@ -13,9 +13,9 @@ import (
 	msstd_process_environment_is_set,
 	msstd_process_environment_map,
 	msstd_process_set_environment,
-	msstd_process_working_directory,
-	msstd_system_home_directory from "@std/internal/env.ms",
+	msstd_process_working_directory from "@std/internal/env.ms",
 	msstd_fs_read_file from "@std/internal/fs.ms",
+	msstd_system_home_directory from "@std/internal/system.ms",
 )
 
 // Returns the startup arguments the host supplied, excluding the executable path.

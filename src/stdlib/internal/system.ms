@@ -16,18 +16,13 @@ export type MetricsSnapshot {
 	available_parallelism Int
 }
 
-export extern fn msstd_system_endianness() String
+extern fn msstd_sys_platform_bits() Int
 
-export extern fn msstd_system_end_of_line() String
+extern fn msstd_sys_cpu_count() Int
 
-export extern fn msstd_system_dev_null() String
-
-// The case index of `Os`: 0 Linux, 1 Macos, 2 Windows, 3 Other.
-export extern fn msstd_system_os() Int
+extern fn msstd_sys_query_text(kind Int) String!
 
 export extern fn msstd_system_constants() Map[String, Int]
-
-export extern fn msstd_system_info() SystemInfo
 
 export extern fn msstd_system_user_info() UserInfo!
 
@@ -37,15 +32,61 @@ export extern fn msstd_system_cpus() List[CpuInfo]!
 
 export extern fn msstd_system_metrics() MetricsSnapshot!
 
-export extern fn msstd_system_hostname() String!
+export fn msstd_system_os() Int {
+	return msstd_sys_platform_bits() & 3
+}
 
-export extern fn msstd_system_machine() String!
+export fn msstd_system_endianness() String {
+	if (msstd_sys_platform_bits() & 8) != 0 { return "BE" }
+	return "LE"
+}
 
-export extern fn msstd_system_os_release() String!
+export fn msstd_system_end_of_line() String {
+	if msstd_system_os() == 2 { return "\r\n" }
+	return "\n"
+}
 
-export extern fn msstd_system_os_version() String!
+export fn msstd_system_dev_null() String {
+	if msstd_system_os() == 2 { return "\\\\.\\nul" }
+	return "/dev/null"
+}
 
-export extern fn msstd_system_home_directory() String!
+fn os_name_of(code Int) String {
+	if code == 2 { return "windows" }
+	if code == 1 { return "darwin" }
+
+	return "linux"
+}
+
+export fn msstd_system_info() SystemInfo {
+	bits := msstd_sys_platform_bits()
+	arch := if (bits & 4) != 0 { "arm64".clone() } else { "amd64".clone() }
+	return SystemInfo(
+		os: os_name_of(bits & 3),
+		architecture: arch,
+		cpu_count: msstd_sys_cpu_count(),
+	)
+}
+
+export fn msstd_system_hostname() String! {
+	return msstd_sys_query_text(0)
+}
+
+export fn msstd_system_home_directory() String! {
+	return msstd_sys_query_text(1)
+}
+
+export fn msstd_system_os_release() String! {
+	return msstd_sys_query_text(2)
+}
+
+export fn msstd_system_os_version() String! {
+	return msstd_sys_query_text(3)
+}
+
+export fn msstd_system_machine() String! {
+	return msstd_sys_query_text(4)
+}
 
 export extern fn msstd_process_available_memory() Int!
 
