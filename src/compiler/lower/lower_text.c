@@ -163,10 +163,16 @@ MirValue fn_value_operation(LowerFn *fn, MsSpan operation, const MirValue *args,
   if (nargs == 1 && ms_span_is_text(operation, "to_string") && receiver == MIR_STR) {
     return fn_clone(fn, args[0], MIR_STR);
   }
-  const MsName name = lower_fmt_name(fn->cx, "msstd_value_%.*s", (int)operation.len, (const char *)operation.ptr);
-  if (ms_native_sig_find(ms_names_span(&fn->cx->module->names, name)) == NULL) {
+  /* The operations a value answers through its shape table: `msstd_value_<operation>` of the runtime. */
+  static const char *const shape_operations[] = {"text", "to_string", "equals", "hash"};
+  bool shaped = false;
+  for (size_t at = 0; at < sizeof shape_operations / sizeof shape_operations[0]; at++) {
+    shaped = shaped || ms_span_is_text(operation, shape_operations[at]);
+  }
+  if (!shaped) {
     return MIR_NONE;
   }
+  const MsName name = lower_fmt_name(fn->cx, "msstd_value_%.*s", (int)operation.len, (const char *)operation.ptr);
   MirValue operands[5];
   operands[0] = fn_shape(fn, receiver);
   for (uint32_t at = 0; at < nargs; at++) {

@@ -612,13 +612,16 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
     }
     out->mutating = (params[0].flags & MS_PARAM_VAR) != 0;
     const MirTyData *result = mir_ty_data(fn->cx->module, ret);
-    if (!described && result->kind == MK_OPT && symbol->decl->u.fn.type_params.len > 0) {
-      out->wanted[out->count++] = mir_b_type_desc(&fn->b, result->elem); /* a descriptor of the payload comes before the out pointer */
+    /* `pop` of a list of `T?` answers `T?`, not `T??`, and `take[T]` of a nullable `T` answers `T`: the payload is the whole value. */
+    const bool whole = (result->kind == MK_OPT && list_elem != MIR_NONE && ret == list_elem) ||
+                       (fn->native_value_ty == ret && symbol->decl->u.fn.type_params.len > 0);
+    const bool optional = result->kind == MK_OPT || whole;
+    const MirTy payload = whole ? ret : result->elem;
+    if (!described && optional && symbol->decl->u.fn.type_params.len > 0) {
+      out->wanted[out->count++] = mir_b_type_desc(&fn->b, payload); /* a descriptor of the payload comes before the out pointer */
     }
-    /* `pop` of a list of `T?` answers `T?`, not `T??`: the payload is the whole element. */
-    const bool whole = result->kind == MK_OPT && list_elem != MIR_NONE && ret == list_elem;
     fn->native_value_ty = whole ? ret : fn->native_value_ty;
-    out->result_slot = result->kind == MK_OPT ? mir_b_slot(&fn->b, whole ? ret : result->elem) : MIR_NONE;
+    out->result_slot = optional ? mir_b_slot(&fn->b, payload) : MIR_NONE;
     return true;
   }
   return false;

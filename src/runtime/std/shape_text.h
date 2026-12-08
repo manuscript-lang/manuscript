@@ -25,15 +25,11 @@ void ms_shape_set_bigint(const MsShapeBigIntOps *ops);
 /* ms-sig: msstd_test_repr(shape: *const ShapeTable, value: *const u8, out: *mut StrVal) @end */
 void msstd_test_repr(const MsShapeTable *table, const void *value, MsString *out);
 
-/* ms-sig: msstd_value_text(shape: *const ShapeTable, value: *const u8, out: *mut StrVal) @end */
 void msstd_value_text(const MsShapeTable *table, const void *value, MsString *out);
 
-/* ms-sig: msstd_value_to_string(shape: *const ShapeTable, value: *const u8, out: *mut StrVal) @end */
 void msstd_value_to_string(const MsShapeTable *table, const void *value, MsString *out);
 
-/* ms-sig: msstd_value_equals(shape: *const ShapeTable, a: *const u8, b: *const u8) -> bool @end */
 uint8_t msstd_value_equals(const MsShapeTable *table, const void *a, const void *b);
-/* ms-sig: msstd_value_hash(shape: *const ShapeTable, value: *const u8) -> i64 @end */
 int64_t msstd_value_hash(const MsShapeTable *table, const void *value);
 
 static inline int64_t ms_shape_read_signed(const MsShape *shape, const uint8_t *slot) {
