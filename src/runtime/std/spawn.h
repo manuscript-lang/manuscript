@@ -7,8 +7,6 @@
 #include "base/list.h"
 #include "base/string.h"
 
-/* ms-sig: msstd_process_command_spawn(program: *const StrVal, arguments: *const VecVal, stdin: i64, stdout: i64, stderr: i64, has_cwd: HasRaw, cwd: *const StrVal, env_names: *const VecVal, env_values: *const VecVal, out: *mut *mut ObjCell<Child>, err: ErrSlot) -> u8 */
-/* ms-sig: msstd_process_command_spawn(program: *const StrVal, arguments: *const VecVal, stdin: i64, stdout: i64, stderr: i64, has_cwd: HasRaw, cwd: *const StrVal, env_names: *const VecVal, env_values: *const VecVal, out: *mut *mut ObjCell<Child>, err: ErrSlot) -> u8 */
 uint8_t msstd_process_command_spawn(const MsString *program, const MsList *arguments, int64_t stdin_mode,
                                     int64_t stdout_mode, int64_t stderr_mode, uint8_t has_cwd, const MsString *cwd,
                                     const MsList *env_names, const MsList *env_values, MsObj **out, MsString *err);

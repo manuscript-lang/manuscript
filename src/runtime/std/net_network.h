@@ -21,8 +21,6 @@ uint8_t msstd_net_network_lookup(const MsObj *net, const MsString *name, uint8_t
                                  uint8_t has_timeout, int64_t timeout, MsList *out, MsString *err);
 /* Returns DnsRecord values (net_dns.h). Addresses come from the system resolver unless the network has one of its own;
  * the other kinds ask the DNS servers of resolv.conf, or the network's, and are unsupported where the host lists none. */
-/* ms-sig: msstd_net_network_resolve(handle net: *const ObjCell<NetH>, name: *const StrVal, kind: i64, has_max: HasRaw, max: i64, has_timeout: HasRaw, timeout: i64, out: *mut VecVal, err: ErrSlot) -> u8 */
-/* ms-sig: msstd_net_network_resolve(handle net: *const ObjCell<NetH>, name: *const StrVal, kind: i64, has_max: HasRaw, max: i64, has_timeout: HasRaw, timeout: i64, out: *mut VecVal, err: ErrSlot) -> u8 */
 uint8_t msstd_net_network_resolve(const MsObj *net, const MsString *name, int64_t kind, uint8_t has_max, int64_t max,
                                   uint8_t has_timeout, int64_t timeout, MsList *out, MsString *err);
 uint8_t msstd_net_network_restrict(const MsObj *net, const MsList *hosts, const MsList *cidrs, uint8_t allow_listen,

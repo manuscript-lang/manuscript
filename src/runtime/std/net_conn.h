@@ -29,7 +29,6 @@ uint8_t msstd_net_connection_read(const MsObj *handle, uint8_t has_max, int64_t 
 uint8_t msstd_net_connection_write_bytes(const MsObj *handle, const MsBytes *data, uint8_t has_timeout, int64_t timeout,
                                          MsString *err);
 uint8_t msstd_net_connection_shutdown_write(const MsObj *handle, MsString *err);
-/* ms-sig: msstd_net_connection_close(handle c: *const ObjCell<ConnH>) */
 void msstd_net_connection_close(const MsObj *handle);
 MsObj *msstd_net_connection_share(const MsObj *handle);
 MsObj *msstd_net_connection_alias(const MsObj *handle);
