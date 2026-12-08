@@ -37,29 +37,6 @@ void msrt_bytes_copy(const MsBytes *b, MsBytes *out) {
 
 /* ---- search ---- */
 
-static bool find_bytes(const MsBytes *b, const MsBytes *v, size_t *out) {
-  const size_t at = ms_find(b->ptr, b->len, v->ptr, v->len);
-  if (at == SIZE_MAX) {
-    return false;
-  }
-  *out = at;
-  return true;
-}
-
-uint8_t msrt_bytes_contains(const MsBytes *b, const MsBytes *v) {
-  size_t at = 0;
-  return find_bytes(b, v, &at);
-}
-
-uint8_t msrt_bytes_index_of(const MsBytes *b, const MsBytes *v, int64_t *out) {
-  size_t at = 0;
-  if (!find_bytes(b, v, &at)) {
-    return 0;
-  }
-  *out = (int64_t)at;
-  return 1;
-}
-
 /* `index_of_byte(value, start)`: the first offset at or after `start` holding `value`. */
 uint8_t msrt_bytes_index_of_byte(const MsBytes *b, int64_t value, int64_t start, int64_t *out) {
   const size_t from = start > 0 ? (size_t)start : 0;
@@ -74,13 +51,14 @@ uint8_t msrt_bytes_index_of_byte(const MsBytes *b, int64_t value, int64_t start,
   return 1;
 }
 
-uint8_t msrt_bytes_last_index_of(const MsBytes *b, const MsBytes *v, int64_t *out) {
+int64_t msrt_bytes_find(const MsBytes *b, const MsBytes *v) {
+  const size_t at = ms_find(b->ptr, b->len, v->ptr, v->len);
+  return at == SIZE_MAX ? -1 : (int64_t)at;
+}
+
+int64_t msrt_bytes_rfind(const MsBytes *b, const MsBytes *v) {
   const size_t at = ms_rfind(b->ptr, b->len, v->ptr, v->len);
-  if (at == SIZE_MAX) {
-    return 0;
-  }
-  *out = (int64_t)at;
-  return 1;
+  return at == SIZE_MAX ? -1 : (int64_t)at;
 }
 
 const uint8_t *msrt_bytes_data(const MsBytes *b) {
