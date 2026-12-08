@@ -723,7 +723,7 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
   fn_note_value_type(fn, args, argc);
   const MsNativeSig *sig = native_sig_of(fn, owner, operation, &name);
   native_precheck(fn, sig, owner, argc, args);
-  const char *op = ms_native_op_find(ms_names_span(&fn->cx->module->names, name));
+  const char *op = fn_native_op(ms_names_span(&fn->cx->module->names, name));
   if (op != NULL && fn_inline_scalar_op(fn, op, args, argc, ret, out)) {
     return true;
   }

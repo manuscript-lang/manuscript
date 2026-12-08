@@ -12,7 +12,6 @@ typedef struct MsDecimal {
   int64_t high;
   int64_t exponent;
 } MsDecimal;
-/* ms-repr: Decimal inline24 */
 
 void msstd_decimal_negate(const MsDecimal *a, MsDecimal *out);
 uint8_t msstd_decimal_parse(const MsString *text, MsDecimal *out);

@@ -3,7 +3,7 @@
 // The native-type rule of `make repo-check` (tools/repo-check.ms):
 // `src/abi/native_types.json` is the declaration of the native types. The self-hosted
 // compiler (ms1) reads it through tools/ms1/scripts/gen-abi.ms, while C `ms` reads the
-// `ms-repr:` comments of src/runtime and the `// ms: data` comments of src/stdlib, so
+// `native_reprs` table of the lowering and the `// ms: data` comments of src/stdlib, so
 // the three must agree. A type the schema lists as data, or with a
 // `repr`, must carry the same comment, and a comment must have a schema entry.
 import (
@@ -50,17 +50,24 @@ fn leading_name(text String) String {
 	return text.slice(0, end).clone()
 }
 
-// The `ms-repr: <Type> <repr>` pairs of a runtime header, as `Type repr` strings.
-fn header_reprs(text String) List[String] {
+// The `{"Type", "repr"}` entries of `native_reprs` in the lowering's table, as
+// `Type repr` strings.
+fn table_reprs(text String) List[String] {
 	var out = List[String]()
+	var inside = false
 
 	for line in text.lines() {
-		at := line.index_of("ms-repr: ")
-		if at == null { continue }
+		if line.contains("native_reprs[]") {
+			inside = true
+			continue
+		}
 
-		words := line.slice(at + 9, line.length()).trim().split(" ")
-		if words.length() >= 2 {
-			out.append(f"{words[0]} {leading_name(words[1])}")
+		if not inside { continue }
+		if line.trim().starts_with("}") { break }
+
+		quoted := line.split("\"")
+		if quoted.length() >= 4 {
+			out.append(f"{quoted[1]} {leading_name(quoted[3])}")
 		}
 	}
 
@@ -111,8 +118,8 @@ export fn native_type_issues(files List[String]) List[String] {
 	var comment_data = Set[String]()
 
 	for path in files {
-		if path.starts_with("src/runtime/") and path.ends_with(".h") {
-			for pair in header_reprs(text_of(path.clone())) {
+		if path == "src/compiler/lower/lower_intrinsics.c" {
+			for pair in table_reprs(text_of(path.clone())) {
 				comment_reprs.add(pair)
 			}
 		}
@@ -138,14 +145,14 @@ export fn native_type_issues(files List[String]) List[String] {
 	for pair in schema_reprs.values() {
 		if not comment_reprs.contains(pair) {
 			issues.append(
-				f"src/abi/native_types.json gives `{pair}` but no src/runtime header says `ms-repr: {pair}`"
+				f"src/abi/native_types.json gives `{pair}` but `native_reprs` in src/compiler/lower/lower_intrinsics.c does not list it"
 			)
 		}
 	}
 	for pair in comment_reprs.values() {
 		if not schema_reprs.contains(pair) {
 			issues.append(
-				f"`ms-repr: {pair}` in src/runtime has no matching entry in src/abi/native_types.json"
+				f"`native_reprs` lists `{pair}` but there is no matching entry in src/abi/native_types.json"
 			)
 		}
 	}

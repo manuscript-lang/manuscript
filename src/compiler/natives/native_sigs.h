@@ -60,32 +60,6 @@ extern const unsigned ms_native_method_count;
 /* The signature of the native called `name`, or NULL. */
 const MsNativeSig *ms_native_sig_find(MsSpan name);
 
-/* A native lowering writes out as MIR instead of calling it, from its `ms-op: <native> <operation>` comment; the
- * operations are listed in lower_scalar_ops.c. The comment names no parameter types: lowering sees the operands. */
-typedef struct MsNativeOp {
-  const char *name;
-  const char *op;
-} MsNativeOp;
-
-extern const MsNativeOp ms_native_ops[];
-extern const unsigned ms_native_op_count;
-
-/* The operation of the native called `name`, or NULL. */
-const char *ms_native_op_find(MsSpan name);
-
-/* How the runtime represents an extern type, from its `ms-repr: <Type> <repr>` comment: `bytes_buffer` (a Bytes buffer),
- * `inline<N>` (a plain value of N bytes it reads and writes by address), `collection` (a multi-word collection object),
- * or `value` (an immutable value object). NULL for a default handle object. */
-typedef struct MsNativeRepr {
-  const char *type;
-  const char *repr;
-} MsNativeRepr;
-
-extern const MsNativeRepr ms_native_reprs[];
-extern const unsigned ms_native_repr_count;
-
-const char *ms_native_repr_find(MsSpan type);
-
 /* The native an operation of a type is declared `@method=` for (`List`, `drop`), or NULL. */
 const MsNativeSig *ms_native_sig_find_method(MsSpan type, MsSpan operation);
 

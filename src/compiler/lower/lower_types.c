@@ -271,7 +271,7 @@ static MirTy lower_native(Lower *cx, MsTy ty) {
   if (c_pointer_type(cx, ty)) {
     return MIR_PTR; /* a C pointer: passed as is, never dropped, since Manuscript did not allocate it */
   }
-  const char *declared = ms_native_repr_find(ms_names_span(cx->program->names, ms_ty_row(table, ty)->name));
+  const char *declared = fn_native_repr(ms_names_span(cx->program->names, ms_ty_row(table, ty)->name));
   const MsSpan repr = declared != NULL ? ms_span_of_text(declared) : (MsSpan){0};
   if (ms_span_is_text(repr, "bytes_buffer")) {
     return MIR_BYTES;

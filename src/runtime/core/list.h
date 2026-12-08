@@ -19,10 +19,8 @@ void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out);
 void msrt_list_free_raw(MsList *v);
 void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d);
 /* ms-sig: msrt_list_length(v: *const VecVal) -> i64 @end */
-/* ms-op: msrt_list_length list_len */
 int64_t msrt_list_length(const MsList *v);
 /* ms-sig: msrt_list_is_empty(v: *const VecVal) -> u8 @end */
-/* ms-op: msrt_list_is_empty list_is_empty */
 uint8_t msrt_list_is_empty(const MsList *v);
 void msrt_list_append(MsList *v, const MsTypeDesc *d, const uint8_t *e);
 void msrt_list_prepend(MsList *v, const MsTypeDesc *d, const uint8_t *e);

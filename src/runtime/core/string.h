@@ -68,8 +68,6 @@ void msrt_string_view(const MsString *s, int64_t start, int64_t end, MsString *o
 int64_t msrt_string_hash(const MsString *s);
 uint8_t msrt_string_eq(const MsString *a, const MsString *b);
 int64_t msrt_string_compare(const MsString *a, const MsString *b);
-/* ms-op: msrt_string_is_empty str_is_empty */
-/* ms-op: msrt_string_length str_bytes */
 uint8_t msrt_string_starts_with(const MsString *a, const MsString *v);
 uint8_t msrt_string_ends_with(const MsString *a, const MsString *v);
 int64_t msrt_string_scalar_length(const MsString *s);
