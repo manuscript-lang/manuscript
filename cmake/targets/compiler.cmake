@@ -80,17 +80,9 @@ ms_library(ms_cranelift_shim compiler/emit_cl
     cranelift_inproc.c cranelift_shim.c
   LINK ms_base)
 
-# One linker per OS family.
-if(WIN32)
-  set(link_os link_windows.c)
-elseif(APPLE)
-  set(link_os link_macos.c macho.c sdk_stubs.c)
-else()
-  set(link_os link_linux.c glibc_stubs.c glibc_table.c)
-endif()
 ms_library(ms_link compiler/link
   SOURCES
-    link.c link_job.c ${link_os}
+    link.c link_hosts.c
   LINK ms_llvm ms_base)
 
 ms_library(ms_check compiler/check
