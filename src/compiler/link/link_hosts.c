@@ -44,7 +44,7 @@ bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
 
 bool link_host_finish(LinkJob *job, bool linked, MsStrBuild *why) {
   MsSpan output = job->request->output;
-  if (!linked || ms_file_is_regular(output) || ms_path_ext(output).len > 0) {
+  if (!linked || ms_file_is_regular(output) || ms_path_ext(ms_path_file_name(output)).len > 0) {
     return true;
   }
   MsString renamed = link_suffix(output, ".exe");

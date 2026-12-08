@@ -1,4 +1,4 @@
-/* compiler/own/overlaps.c: the operands of one call that overlap (see overlaps.h). */
+/* compiler/own/overlaps.c: overlapping call operands and borrowed error relays (see own_internal.h). */
 #include "compiler/own/own_internal.h"
 
 #include "compiler/syntax/parse.h"

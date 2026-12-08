@@ -1,6 +1,5 @@
 /* compiler/own/live.c: backward liveness of local bindings and live-place set operations. */
 #include "compiler/own/own_internal.h"
-#include "compiler/check/methods.h"
 
 #include "base/sort.h"
 #include "compiler/syntax/parse.h"

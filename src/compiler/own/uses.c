@@ -1,4 +1,4 @@
-/* compiler/own/uses.c: fills the `uses` fact column (see uses.h). */
+/* compiler/own/uses.c: fills the `uses` fact column (see own_internal.h). */
 #include "compiler/own/own_internal.h"
 
 #include <stdlib.h>

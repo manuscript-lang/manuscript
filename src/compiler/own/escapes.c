@@ -1,4 +1,4 @@
-/* compiler/own/escapes.c: which closures escape (see escapes.h). */
+/* compiler/own/escapes.c: which closures escape and parameter transfer modes (see own_internal.h). */
 #include "compiler/own/own_internal.h"
 
 #include "base/map.h"

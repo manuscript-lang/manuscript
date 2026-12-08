@@ -1,4 +1,4 @@
-/* compiler/own/borrows.c: a source changed while a binding borrowing it is still used (see borrows.h). */
+/* compiler/own/borrows.c: a source changed while a binding borrowing it is still used (see own_internal.h). */
 #include "compiler/own/own_internal.h"
 
 #include "compiler/check/methods.h"
