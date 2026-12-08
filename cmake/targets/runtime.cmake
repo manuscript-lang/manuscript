@@ -60,7 +60,7 @@ ms_library(ms_entry runtime/entry
 # Natives of the standard library modules, built on base and the vendored libraries.
 ms_library(ms_std_text runtime/std
   SOURCES
-    regex_abi.c regex_engine.c regex_replace.c regex_scan.c regex_screen.c regex_text.c shape_equal.c shape_text.c
+    regex_rt.c shape_equal.c shape_text.c
   LINK ms_base ms_values pcre2)
 
 # @std/data: json (scanner, document handle, tree builder, writer), encoding and html.

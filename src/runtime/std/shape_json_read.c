@@ -232,8 +232,7 @@ static bool decode_bytes(const Decode *state, const MsShape *shape, uint32_t id,
   }
   const MsString text = ms_string_view(ms_json_text_span(state->doc, id));
   MsBytes bytes;
-  const uint8_t status = msstd_encoding_base64_decode(&text, 0, 0, 0, &bytes);
-  if (status != MS_STATUS_OK) {
+  if (!ms_encoding_b64_decode_std(&text, &bytes)) {
     return misfit(state, id, shape);
   }
   memcpy(slot, &bytes, sizeof bytes);

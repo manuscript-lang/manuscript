@@ -2,10 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	msrt_bytes_read_word from "@std/internal/bytes.ms",
-	msrt_bytes_builder_with_capacity,
-	msstd_encoding_base64_decode,
-	msstd_encoding_base64_decode_unpadded,
-	msstd_encoding_base64_encode from "@std/internal/encoding.ms",
+	msrt_bytes_builder_with_capacity from "@std/internal/encoding.ms",
 )
 
 /*
@@ -353,6 +350,15 @@ export fn base32_decode(
 	return ok(out.build())
 }
 
+fn b64_has_ws(data Bytes) Bool {
+	for i in 0..data.length() {
+		b := data.get(i).to_int()
+		if b == 13 or b == 10 or b == 9 or b == 32 { return true }
+	}
+
+	return false
+}
+
 /*
 Decodes standard Base64 by default; set `url_safe: true` for the URL-safe alphabet.
 `padded: false` expects text without `=` and rejects `=`. Whitespace and nonzero unused bits are always rejected.
@@ -364,10 +370,75 @@ export fn base64_decode(
 	padded Bool = true,
 	max_bytes Int? = null,
 ) Bytes! {
-	if not padded {
-		return msstd_encoding_base64_decode_unpadded(text, url_safe, max_bytes)
+	if is_negative(max_bytes) { return invalid_input() }
+
+	room := budget(max_bytes)
+	raw := text.view_bytes()
+	n := raw.length()
+	var count = n
+	var decoded_len = 0
+
+	if padded {
+		var padding = 0
+		while padding < n and raw.get(
+			n - 1 - padding
+		) == 61 { padding += 1 }
+		if padding > 2 or n % 4 != 0 { return invalid_data() }
+
+		decoded_len = (n / 4) * 3 - padding
+
+		if decoded_len > room {
+			if b64_has_ws(raw) { return invalid_data() }
+			return limit_exceeded()
+		}
+
+		count = n - padding
+	} else {
+		if n % 4 == 1 { return invalid_data() }
+
+		decoded_len = (n / 4) * 3 + ((n % 4) * 6) / 8
+		if decoded_len > room { return limit_exceeded() }
 	}
-	return msstd_encoding_base64_decode(text, url_safe, max_bytes)
+
+	if decoded_len == 0 { return ok(Bytes([])) }
+
+	table := if url_safe { BASE64_URL_VALUES } else { BASE64_VALUES }
+	var out = msrt_bytes_builder_with_capacity(decoded_len)
+	var i = 0
+
+	while i + 4 <= count {
+		a := table[raw.get(i).to_int()]
+		b := table[raw.get(i + 1).to_int()]
+		c := table[raw.get(i + 2).to_int()]
+		d := table[raw.get(i + 3).to_int()]
+		if ((a | b | c | d) & 128) != 0 { return invalid_data() }
+
+		g := ((a & 63) << 18) | ((b & 63) << 12) | ((c & 63) << 6) | (d & 63)
+		out.append(((g >>> 16) & 255).to_uint8() or 0)
+		out.append(((g >>> 8) & 255).to_uint8() or 0)
+		out.append((g & 255).to_uint8() or 0)
+		i += 4
+	}
+
+	rem := count - i
+
+	if rem == 2 {
+		a := table[raw.get(i).to_int()]
+		b := table[raw.get(i + 1).to_int()]
+		if ((a | b) & 128) != 0 or (b & 15) != 0 { return invalid_data() }
+
+		out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
+	} else if rem == 3 {
+		a := table[raw.get(i).to_int()]
+		b := table[raw.get(i + 1).to_int()]
+		c := table[raw.get(i + 2).to_int()]
+		if ((a | b | c) & 128) != 0 or (c & 3) != 0 { return invalid_data() }
+
+		out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
+		out.append(((((b & 63) << 4) | ((c & 63) >>> 2)) & 255).to_uint8() or 0)
+	}
+
+	return ok(out.build())
 }
 
 // The budget as a count: no budget is the largest `Int`, and a negative budget stays
@@ -383,7 +454,48 @@ fn budget(max_bytes Int?) Int {
 // and `padded: false` to omit `=`. Example:
 // `base64_encode("f".to_bytes(), padded: false)` returns `"Zg"`.
 export fn base64_encode(data Bytes, url_safe Bool = false, padded Bool = true) String {
-	return msstd_encoding_base64_encode(data, url_safe, padded)
+	n := data.length()
+	if n == 0 { return "" }
+
+	symbols := if url_safe { BASE64_URL_SYMBOLS } else { BASE64_SYMBOLS }
+	full := (n / 3) * 4
+	rem := n % 3
+	out_len := full + if rem == 0 { 0 } else if padded { 4 } else { rem + 1 }
+	var out = msrt_bytes_builder_with_capacity(out_len)
+	var i = 0
+
+	while i + 3 <= n {
+		g := (
+			(data.get(i).to_int() << 16)
+			| (data.get(i + 1).to_int() << 8)
+			| data.get(i + 2).to_int()
+		)
+		out.append(symbols[(g >>> 18) & 63])
+		out.append(symbols[(g >>> 12) & 63])
+		out.append(symbols[(g >>> 6) & 63])
+		out.append(symbols[g & 63])
+		i += 3
+	}
+
+	if rem == 1 {
+		b0 := data.get(i).to_int()
+		out.append(symbols[(b0 >>> 2) & 63])
+		out.append(symbols[((b0 & 3) << 4) & 63])
+
+		if padded {
+			out.append(61)
+			out.append(61)
+		}
+	} else if rem == 2 {
+		b0 := data.get(i).to_int()
+		b1 := data.get(i + 1).to_int()
+		out.append(symbols[(b0 >>> 2) & 63])
+		out.append(symbols[(((b0 & 3) << 4) | ((b1 >>> 4) & 15)) & 63])
+		out.append(symbols[((b1 & 15) << 2) & 63])
+		if padded { out.append(61) }
+	}
+
+	return out.build().decode_utf8() or ""
 }
 
 // Decodes hexadecimal text, upper or lower case. Odd length or a non-hex character
@@ -716,3 +828,50 @@ ASCII85_VALUES List[Int] := [
 fn encoding_invalid_data() Error {
 	return Error("invalid data", kind: "EBADMSG")
 }
+
+BASE64_SYMBOLS List[UInt8] := [
+	65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
+	86, 87, 88, 89, 90, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
+	110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52,
+	53, 54, 55, 56, 57, 43, 47
+]
+BASE64_URL_SYMBOLS List[UInt8] := [
+	65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
+	86, 87, 88, 89, 90, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
+	110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52,
+	53, 54, 55, 56, 57, 45, 95
+]
+BASE64_VALUES List[Int] := [
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 62, 255, 255, 255, 63, 52, 53, 54, 55,
+	56, 57, 58, 59, 60, 61, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7,
+	8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 255, 255, 255,
+	255, 255, 255, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
+	43, 44, 45, 46, 47, 48, 49, 50, 51, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255
+]
+BASE64_URL_VALUES List[Int] := [
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 62, 255, 255, 52, 53, 54, 55,
+	56, 57, 58, 59, 60, 61, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7,
+	8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 255, 255, 255,
+	255, 63, 255, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
+	43, 44, 45, 46, 47, 48, 49, 50, 51, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+	255, 255, 255, 255, 255
+]

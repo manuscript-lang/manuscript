@@ -1,17 +1,11 @@
-/* ms_rt/encoding.h: the Base64 natives of @std/data/encoding (src/runtime/std/encoding.c). Decoders return a status (0
- * ok, 1 InvalidInput, 3 LimitExceeded, 4 InvalidData) and always write `out`: empty unless the call succeeds.
- * `has_max`/`max` bound the decoded size. Symbols are listed in src/runtime/symbols/encoding.txt. */
+/* runtime/std/encoding.h: minimal standard Base64 encode/decode helpers used by shape_json_{read,write}.c. */
 #ifndef MS_RUNTIME_STD_ENCODING_H
 #define MS_RUNTIME_STD_ENCODING_H
 
-#include "abi/status.h"
 #include "base/bytes.h"
 #include "base/string.h"
 
-uint8_t msstd_encoding_base64_decode(const MsString *text, uint8_t url_safe, uint8_t has_max, int64_t max,
-                                     MsBytes *out);
-uint8_t msstd_encoding_base64_decode_unpadded(const MsString *text, uint8_t url_safe, uint8_t has_max,
-                                              int64_t max, MsBytes *out);
-void msstd_encoding_base64_encode(const MsBytes *data, uint8_t url_safe, uint8_t padded, MsString *out);
+bool ms_encoding_b64_decode_std(const MsString *text, MsBytes *out);
+void ms_encoding_b64_encode_std(const MsBytes *data, MsString *out);
 
 #endif
