@@ -245,7 +245,7 @@ static NumberKind number_kind(MsSpan text) {
   return NUMBER_INT;
 }
 
-static bool numeric_variable(Body *body, MsTy ty, bool integer) {
+static bool numeric_variable(const Body *body, MsTy ty, bool integer) {
   MsTyTable *types = &body->program->types;
   if (ms_ty_kind(types, ty) != MS_TY_VARIABLE) {
     return false;
@@ -406,7 +406,10 @@ MsTy body_c_literal_type(Body *body, const MsExpr *expr) {
 
 static MsTy literal_hint(const Body *body, const MsExpr *expr, MsTy other) {
   const int kind = literal_tree(body, expr);
-  return ((kind == 1 && is_sized_int(body, other)) || (kind == 2 && is_sized_float(body, other))) ? other : MS_TY_NONE;
+  return ((kind == 1 && (is_sized_int(body, other) || numeric_variable(body, other, true))) ||
+          (kind == 2 && (is_sized_float(body, other) || numeric_variable(body, other, false))))
+             ? other
+             : MS_TY_NONE;
 }
 
 /* ---- unary & binary ---- */

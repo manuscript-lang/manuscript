@@ -25,7 +25,7 @@ Integer literals are `Int`, written in decimal, `0x` hexadecimal or `0b` binary.
 | --- | --- |
 | `Int` | Signed 64-bit integer with checked arithmetic; `Int64` is the same type |
 | `Int8`, `Int16`, `Int32` | Signed integers of that width with checked arithmetic |
-| `UInt8`, `UInt16`, `UInt32`, `UInt64` | Unsigned integers of that width (0 to 255, 65535, 4294967295, 18446744073709551615) with checked arithmetic |
+| `UInt8`, `UInt16`, `UInt32`, `UInt64` | Unsigned integers of that width (0 to 255, 65535, 4294967295, 18446744073709551615) with checked arithmetic; `UInt` is the same type as `UInt64`, as `Int` is for `Int64` |
 | `Float` | IEEE 754 binary64; `Float64` is another name for it |
 | `Float32` | IEEE 754 binary32; every operation rounds to binary32 |
 | `Decimal` | Base-10, 34 significant digits, round half to even |

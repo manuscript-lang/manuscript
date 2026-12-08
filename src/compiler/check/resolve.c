@@ -72,9 +72,10 @@ void resolver_enter_symbol(Resolver *resolver, const MsSymbol *symbol) {
 }
 
 MsTy resolver_primitive(MsCheckProgram *program, MsBuiltin builtin) {
-  /* `Int64` and `Float64` are the same types as `Int` and `Float` (the default widths). */
+  /* `Int64`, `Float64` and `UInt` are the same types as `Int`, `Float` and `UInt64` (the default widths). */
   const MsBuiltin same = builtin == MS_BUILTIN_Int64 ? MS_BUILTIN_Int
-                         : builtin == MS_BUILTIN_Float64 ? MS_BUILTIN_Float : builtin;
+                         : builtin == MS_BUILTIN_Float64 ? MS_BUILTIN_Float
+                         : builtin == MS_BUILTIN_UInt ? MS_BUILTIN_UInt64 : builtin;
   const MsName name = ms_names_intern(program->names, ms_span_of_text(ms_builtin_name(same)));
   const MsTyDesc desc = {.name = name, .id = name, .kind = MS_TY_PRIMITIVE, .builtin = same};
   return ms_ty_intern(&program->types, &desc);
@@ -138,7 +139,7 @@ static MsSpan type_habit(MsSpan name) {
 /* The type names a misspelling could mean: type variables, primitives, the prelude and the module's own and imported types. */
 static void type_candidates(const Resolver *resolver, MsSpanList *out) {
   static const char *const PRIMITIVES[] = {"Int",   "Int8",   "Int16",  "Int32",   "Int64",   "UInt8",   "UInt16",
-                                           "UInt32", "UInt64", "Float",  "Float32", "Float64", "Bool",    "String", "Void"};
+                                           "UInt32", "UInt64", "UInt", "Float",  "Float32", "Float64", "Bool",    "String", "Void"};
   const MsCheckProgram *program = resolver->program;
   for (size_t index = 0; index < resolver->names.len; index++) {
     ms_span_list_push(out, ms_names_span(program->names, resolver->names.ptr[index]));

@@ -335,7 +335,17 @@ void body_report_conflict(Body *body, const MsExpr *call, const Target *target, 
   for (size_t at = 0; at < target->vars.len; at++) {
     bare = bare || target->vars.ptr[at] == param;
   }
-  if (!(bare && arg->value->kind == MS_E_NUMBER)) {
+  /* A number literal and a non-number argument of one variable: the literal is the number, so the other argument is the
+   * mismatch (`0.."x"` expects an Int where "x" stands), reported as an assignment, not as a conflict. */
+  bool beside_literal = false;
+  for (size_t at = 0; bare && at < matched->count; at++) {
+    const bool other = at != instance->conflict && matched->slot[at] >= 0 &&
+                       ms_ty_params(&body->program->types, target->sig)[at].ty == param;
+    beside_literal = beside_literal || (other && call->u.call.args.ptr[matched->slot[at]].value->kind == MS_E_NUMBER);
+  }
+  const MsBuiltin shown = ms_ty_builtin(&body->program->types, arg_tys[instance->conflict]);
+  const bool number = ms_builtin_is_int(shown) || ms_builtin_is_float(shown);
+  if (!(bare && (arg->value->kind == MS_E_NUMBER || (beside_literal && !number)))) {
     ms_check_report(body->program, body->module, arg->pos, MS_CHECK_TYPE,
                     ms_string_from_span(ms_string_span(&instance->message)));
   }

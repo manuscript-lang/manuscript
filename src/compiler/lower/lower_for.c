@@ -111,6 +111,16 @@ static bool is_range(const LowerFn *fn, const MsExpr *iter) {
   return ms_span_is_text(name, "..");
 }
 
+/* The counter type of a `from..to` loop: Int or UInt, the types a counter walks without a list. Any other integer type walks
+ * the list `..` builds. */
+static bool counter_range(LowerFn *fn, const MsExpr *iter, MirTy *type) {
+  if (!is_range(fn, iter)) {
+    return false;
+  }
+  *type = fn_type(fn, fn_read_type(fn, iter->u.call.args.ptr[0].value));
+  return *type == MIR_INT || *type == MIR_UINT64;
+}
+
 static const MsExpr *string_method_receiver(const LowerFn *fn, const MsExpr *iter, uint32_t argc, const char *method) {
   if (iter->kind != MS_E_CALL || iter->u.call.args.len != argc || iter->u.call.callee->kind != MS_E_MEMBER ||
       !ms_span_is_text(ms_names_span(fn->cx->program->names, iter->u.call.callee->u.member.name), method)) {
@@ -184,7 +194,7 @@ static bool source_range(LowerFn *fn, const MsExpr *iter, ForSource *src) {
   if (from == MIR_NONE || to == MIR_NONE) {
     return false;
   }
-  *src = (ForSource){.start = from, .len = to, .elem = MIR_INT, .range = true};
+  *src = (ForSource){.start = from, .len = to, .elem = fn_type(fn, fn_read_type(fn, iter->u.call.args.ptr[0].value)), .range = true};
   return true;
 }
 
@@ -802,7 +812,9 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   }
   const MsExpr *chars = string_method_receiver(fn, iter, 0, "chars");
   const MsExpr *split = string_method_receiver(fn, iter, 1, "split");
-  const MirTy iter_ty = is_range(fn, iter) || chars != NULL || split != NULL ? MIR_INT : fn_type(fn, fn_read_type(fn, iter));
+  MirTy counter_ty = MIR_INT;
+  const bool counted = counter_range(fn, iter, &counter_ty);
+  const MirTy iter_ty = counted || chars != NULL || split != NULL ? MIR_INT : fn_type(fn, fn_read_type(fn, iter));
   const MirTyData *iter_data = mir_ty_data(fn->cx->module, iter_ty);
   const bool collection = mir_ty_is_map_or_set(fn->cx->module, iter_ty);
   if (iter_ty != MIR_INT && iter_data->kind != MK_LIST && !collection) {
@@ -811,7 +823,7 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   ForSource src;
   const bool sourced = chars != NULL ? source_chars(fn, chars, &src)
                        : split != NULL ? source_split(fn, split, iter->u.call.args.ptr[0].value, &src)
-                       : is_range(fn, iter) ? source_range(fn, iter, &src) : source_list(fn, iter, &src);
+                       : counted ? source_range(fn, iter, &src) : source_list(fn, iter, &src);
   if (!sourced) {
     return false;
   }
@@ -820,8 +832,10 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
     const MirValue list = src.cursor ? cursor_list(fn, &src) : src.list;
     src.len = mir_b_list_len(&fn->b, list);
   }
-  const MirValue one = mir_b_iconst(&fn->b, 1);
-  const MirVar index = mir_b_declare_var(&fn->b, MIR_INT, MM_BORROW);
+  const MirTy index_ty = src.range ? counter_ty : MIR_INT;
+  const MirValue one = index_ty == MIR_INT ? mir_b_iconst(&fn->b, 1)
+                                           : mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = 1}, index_ty);
+  const MirVar index = mir_b_declare_var(&fn->b, index_ty, MM_BORROW);
   mir_b_def_var(&fn->b, index, src.start);
   const MirBlock head = mir_b_new_block(&fn->b);
   const MirBlock body = mir_b_new_block(&fn->b);
@@ -829,7 +843,8 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   const MirBlock exit = mir_b_new_block(&fn->b);
   mir_b_jmp(&fn->b, head);
   fn_switch_to(fn, head);
-  const MirValue more = mir_b_icmp(&fn->b, MCC_LT, mir_b_use_var(&fn->b, index), src.len);
+  const MirValue more =
+      mir_b_icmp(&fn->b, index_ty == MIR_UINT64 ? MCC_ULT : MCC_LT, mir_b_use_var(&fn->b, index), src.len);
   mir_b_cond(&fn->b, more, body, exit);
   fn_enter(fn, body);
   const bool ok = for_body(fn, stmt, &src, index, one, step, exit, binding->local);

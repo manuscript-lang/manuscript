@@ -1131,17 +1131,22 @@ export fn filled[T Clonable](value T, count Int, max_items Int?) List[T]! {
 // The largest list a native allocation accepts.
 MAX_LIST_ITEMS := 268435456
 
-// Creates the integers from `start` up to but excluding `end`, counting by one. It is
-// written `start..end`; the name `range` is not importable. The list is empty when
+// Creates the integers from `start` up to but excluding `end`, counting by one; both
+// bounds share one integer type, and a literal bound takes the other's. It is written
+// `start..end`; the name `range` is not importable. The list is empty when
 // `end <= start`. A loop such as `for index in 0..count:` runs as a counter without
 // allocating the list. Storing a list of more than about 268 million items is a
 // fault.
-fn range(start, end Int) List[Int] {
-	var out = List[Int](reserve: if end > start { end - start } else { 0 })
+fn range[T RangeInteger & Clonable](start, end T) List[T] {
+	// The length is only a capacity hint: a Float is exact up to 2^53 items, far beyond
+	// the 2^28 a list can hold, and it cannot overflow at any width (`end - start`
+	// can).
+	room := (end.to_float() - start.to_float()).truncate_to_int() or 0
+	var out = List[T](reserve: if room > 0 { room } else { 0 })
 	var next = start
 
 	while next < end {
-		out.append(next)
+		out.append(next.clone())
 		next += 1
 	}
 
@@ -1179,5 +1184,7 @@ fn reverse_span[T](var items List[T], start, end Int) Void {
 
 import msrt_list_distinct, msrt_list_join_fast from "@std/internal/collections.ms"
 
+// The integer types a range counts over.
+type RangeInteger = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64
 // The built-in integer and float types: the element types `sum` adds.
 export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Float | Float32

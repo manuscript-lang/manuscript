@@ -1,7 +1,7 @@
 Standard modules (prelude needs no import).
 `ms search <module>` lists one, `ms search <module>.<Name>` shows a declaration, `ms search <words>` searches.
 
-prelude      Bool, Clonable, Comparable +26
+prelude      Bool, Clonable, Comparable +27
 bytes        Bytes, BytesBuilder +2
 c            CChar, CErrno, CFn, CInt +26
 dl           Library, open_library +1
