@@ -99,3 +99,32 @@ test "appends after the loop use the builder as usual" {
 	}
 	expect_equal(out.build().length(), 102)?
 }
+
+fn plain(n Int) Bytes {
+	var out = BytesBuilder()
+	for at in 0..n {
+		out.append((at % 251).to_uint8() or 0)
+	}
+	return out.build()
+}
+
+fn sparse(n Int) Bytes {
+	var out = BytesBuilder()
+	for at in 0..n {
+		if at % 1000 == 0 {
+			out.append(7)
+		}
+	}
+	return out.build()
+}
+
+test "a loop with no reserve reserves its count itself" {
+	expect_equal(plain(0).length(), 0)?
+	expect_equal(plain(-5).length(), 0)?
+	expect_equal(plain(300).length(), 300)?
+	expect_equal(plain(300)[299], 48)?
+}
+
+test "a loop that does not append every step keeps growing as needed" {
+	expect_equal(sparse(5000).length(), 5)?
+}

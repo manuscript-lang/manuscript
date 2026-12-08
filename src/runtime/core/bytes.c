@@ -99,16 +99,6 @@ void msrt_bytes_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out)
   *out = from == to ? empty_bytes : ms_bytes_view(ms_span_of(b->ptr + from, to - from));
 }
 
-void msrt_bytes_reversed(const MsBytes *b, MsBytes *out) {
-  msrt_bytes_copy(b, out);
-  for (size_t front = 0, back = out->len; front + 1 < back; front++) {
-    back--;
-    const uint8_t held = out->ptr[front];
-    out->ptr[front] = out->ptr[back];
-    out->ptr[back] = held;
-  }
-}
-
 void msrt_bytes_with_value(const MsBytes *b, int64_t index, int64_t value, MsBytes *out) {
   size_t position = 0;
   if (!ms_resolve_index(b->len, index, &position)) {

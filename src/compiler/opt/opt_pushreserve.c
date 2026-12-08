@@ -422,6 +422,33 @@ static uint32_t pr_build_helper(MirModule *m, uint32_t slow_ext, const MirExtern
   return mir_b_finish(&b, &id) ? id : MIR_NONE;
 }
 
+/* `reserve(slot, N)` at the end of the loop's entry block, where `N` is the loop's trip count. */
+static void pr_hoist_reserve(MirModule *m, MirFunc *f, const PrLoop *loop, MirValue slot) {
+  uint32_t ext = MIR_NONE;
+  for (uint32_t e = 0; e < m->externs.len; e++) {
+    if (m->externs.ptr[e].role == MR_BYTES_RESERVE) {
+      ext = e;
+    }
+  }
+  if (ext == MIR_NONE) {
+    MirParam *params = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, 2);
+    params[0] = (MirParam){MIR_PTR, MM_BORROW};
+    params[1] = (MirParam){MIR_INT, MM_BORROW};
+    MirExtern def = {0};
+    def.name = mir_name(m, ms_span_of_text("msrt_bytesbuilder_reserve"));
+    def.params = params;
+    def.nparams = 2;
+    def.ret = MIR_VOID;
+    def.role = MR_BYTES_RESERVE;
+    ext = mir_extern_intern(m, &def);
+  }
+  MirBlockData *entry = &f->blocks.ptr[loop->entry];
+  const MirValue args[2] = {slot, loop->bound};
+  const MirInst call = opt_inst_make(m, MOP_CallRt, args, 2, mir_imm_ext(ext), mir_new_value(f, MIR_VOID),
+                                     entry->insts.len > 0 ? entry->insts.ptr[entry->insts.len - 1].loc : (MirLoc){0});
+  mir_block_insert(entry, (uint32_t)entry->insts.len, &call);
+}
+
 static bool pr_function(MirModule *m, uint32_t fi, PrHelper **helpers, uint32_t *nhelpers, uint32_t *chelpers) {
   MirFunc *f = &m->funcs.ptr[fi];
   if (f->blocks.len < 3) {
@@ -474,12 +501,14 @@ static bool pr_function(MirModule *m, uint32_t fi, PrHelper **helpers, uint32_t 
     }
     /* The one append, and the slot it appends to. */
     const MirInst *append = NULL;
+    MirBlock append_block = MIR_NONE;
     uint32_t appends = 0;
     for (MirBlock b = 0; b < c.nb; b++) {
       for (uint32_t i = 0; loop.body[b] && i < f->blocks.ptr[b].insts.len; i++) {
         const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
         if (inst->op == MOP_CallRt && m->externs.ptr[inst->imm.a].role == MR_BYTES_APPEND) {
           append = inst;
+          append_block = b;
           appends++;
         }
       }
@@ -494,8 +523,17 @@ static bool pr_function(MirModule *m, uint32_t fi, PrHelper **helpers, uint32_t 
       continue;
     }
     MirBlock origin = MIR_NONE;
-    if (!pr_loop_uses_only(&c, &loop, slot, append) || pr_room_before(&c, &loop, slot, &origin) != loop.bound ||
-        origin == MIR_NONE) {
+    if (!pr_loop_uses_only(&c, &loop, slot, append)) {
+      continue;
+    }
+    const MirValue room = pr_room_before(&c, &loop, slot, &origin);
+    if (room == MIR_NONE && mir_dominates(c.idom, append_block, latch)) {
+      /* No reserve, and every iteration appends once: reserve the trip count at the end of the entry block. */
+      pr_hoist_reserve(m, f, &loop, slot);
+      changed = true;
+      break;
+    }
+    if (room != loop.bound || origin == MIR_NONE) {
       continue;
     }
     /* The loop may start again only after the reserve ran again: the reserve lies in every loop around the entry. */
@@ -504,8 +542,8 @@ static bool pr_function(MirModule *m, uint32_t fi, PrHelper **helpers, uint32_t 
       again = again || (c.bodies[k][loop.entry] && !c.bodies[k][origin]);
     }
     /* The blocks that can run between the reserve and the loop's start are off the path the room was read along. */
-    bool *between = pr_between(&c, origin, loop.entry);
-    if (again || pr_uses_off_path(&c, &loop, between, slot)) {
+    bool *between = origin == loop.entry ? NULL : pr_between(&c, origin, loop.entry); /* a reserve at the entry's end has nothing between */
+    if (again || (between != NULL && pr_uses_off_path(&c, &loop, between, slot))) {
       continue;
     }
     uint32_t helper = MIR_NONE;
@@ -547,7 +585,9 @@ bool opt_pushreserve(MirModule *m) {
   uint32_t nhelpers = 0, chelpers = 0;
   bool changed = false;
   for (uint32_t fi = 0; fi < original; fi++) {
-    changed |= pr_function(m, fi, &helpers, &nhelpers, &chelpers);
+    while (pr_function(m, fi, &helpers, &nhelpers, &chelpers)) { /* one loop per call: its tables describe the function as it was */
+      changed = true;
+    }
   }
   return changed;
 }

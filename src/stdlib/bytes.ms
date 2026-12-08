@@ -10,7 +10,6 @@ import (
 	msrt_bytes_index_of_byte,
 	msrt_bytes_join,
 	msrt_bytes_read_word,
-	msrt_bytes_reversed,
 	msrt_bytes_rfind,
 	msrt_bytes_slice,
 	msrt_bytes_split,
@@ -138,7 +137,12 @@ fn Bytes.data() ConstPtr[UInt8] { ... }
 
 // Returns a reversed copy without changing the receiver.
 fn Bytes.reversed() Bytes {
-	return msrt_bytes_reversed(self)
+	n := self.length()
+	var out = BytesBuilder()
+	for at in 0..n {
+		out.append(self[n - 1 - at])
+	}
+	return out.build()
 }
 
 // Returns a copy with one byte replaced.
