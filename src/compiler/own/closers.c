@@ -1,4 +1,4 @@
-/* compiler/own/closers.c: fills the `closers` fact table (see closers.h). */
+/* compiler/own/closers.c: fills the `closers` fact table (see own.h). */
 #include "compiler/own/own_internal.h"
 
 #include "base/sort.h"

@@ -1,4 +1,4 @@
-/* compiler/own/moves.c: a moved value used again (see moves.h). */
+/* compiler/own/moves.c: a moved value used again (see own_internal.h). */
 #include "base/alloc.h"
 #include "compiler/check/methods.h"
 #include "compiler/own/own_internal.h"
