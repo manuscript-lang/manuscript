@@ -1,7 +1,8 @@
 /* Owns the effects rules of lint.h: MSL116 (a project function reaches an effect no `// ms: allow_effect` line
  * permits, with mechanical `--fix`) and MSL136 (malformed, reserved, or widening `// ms:` directives). */
 #include "base/strbuild.h"
-#include "compiler/check/effects_scan.h"
+#include "compiler/check/effects_reach.h"
+#include "compiler/check/program.h"
 #include "tooling/lint.h"
 
 /* The source of `file` in `program`, or an empty span when not found. */

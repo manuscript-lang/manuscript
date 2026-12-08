@@ -159,8 +159,10 @@ void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy exp
 void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
 /* Reports binary operands that cannot share one type (`Int + String`, `Int + Int?`); false when they can. */
 bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsTy right);
-/* Whether `ty` is unknown or holds an invalid type, to depth `depth` (mismatch.c). */
-bool holds_invalid(const MsTyTable *types, MsTy ty, int depth);
+static inline bool holds_invalid(const MsTyTable *types, MsTy ty, int depth) {
+  (void)depth;
+  return ms_ty_has_invalid(types, ty);
+}
 
 /* ---- match.c ---- */
 
@@ -281,7 +283,12 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
 void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner);
 void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bool call);
 
-/* ---- externs.c / externs_struct.c ---- */
+/* ---- externs.c ---- */
+
+static inline bool body_is_raw_ptr(const MsTyTable *types, MsTy ty) {
+  return (ms_ty_is(types, ty, MS_BUILTIN_Ptr) || ms_ty_is(types, ty, MS_BUILTIN_ConstPtr)) &&
+         ms_ty_arg_count(types, ty) == 1;
+}
 
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty);
 void body_extend_variadic(Body *body, const MsExpr *call, Target *target);
@@ -295,15 +302,8 @@ void body_report_c_value(Body *body, MsPos pos, MsSpan name);
 void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
 void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty);
 
-bool externs_is_raw_ptr(const MsTyTable *types, MsTy ty);
-bool externs_c_value(const Body *body, MsTy ty);
-void externs_type_name(Body *body, MsStrBuild *out, MsTy ty);
-void externs_check_nested_ptr(Body *body, MsPos pos, MsTy ty);
-void externs_report(Body *body, MsPos pos, MsStrBuild text);
-
 bool body_is_c_struct(const Body *body, MsTy ty);
 void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol);
-void body_check_c_struct_bytes(Body *body, MsPos pos, MsName fn_name, MsTy ty, const char *what, MsSpan param_name);
 bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem);
 bool body_is_c_memory(const Body *body, MsTy ty);
 MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected);

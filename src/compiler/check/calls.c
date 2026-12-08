@@ -110,7 +110,7 @@ static void result_hint(Body *body, const Target *target, MsTy expected, MsTy *h
       ms_ty_arg_count(types, expected) == 1 && !ms_ty_is(types, result, MS_BUILTIN_Nullable)) {
     expected = ms_ty_args(types, expected)[0]; /* a value wrapped as an optional is typed as its payload */
   }
-  if (body->c_call_arg && expected != MS_TY_NONE && externs_is_raw_ptr(types, expected) &&
+  if (body->c_call_arg && expected != MS_TY_NONE && body_is_raw_ptr(types, expected) &&
       ms_ty_is(types, ms_ty_args(types, expected)[0], MS_BUILTIN_Void)) {
     return; /* a C `void*` parameter takes a pointer to anything: it says nothing about the pointee */
   }

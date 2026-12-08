@@ -64,27 +64,6 @@ void ms_methods_free(MsMethodList *methods) {
 
 /* ---- receivers ---- */
 
-/* Whether `ty` is `variable` or mentions it. */
-static bool mentions(const MsTyTable *types, MsTy ty, MsTy variable) {
-  if (ty == variable) {
-    return true;
-  }
-  if (!ms_ty_has_variable(types, ty)) {
-    return false;
-  }
-  for (size_t index = 0; index < ms_ty_arg_count(types, ty); index++) {
-    if (mentions(types, ms_ty_args(types, ty)[index], variable)) {
-      return true;
-    }
-  }
-  for (size_t index = 0; index < ms_ty_param_count(types, ty); index++) {
-    if (mentions(types, ms_ty_params(types, ty)[index].ty, variable)) {
-      return true;
-    }
-  }
-  return ms_ty_result(types, ty) != MS_TY_NONE && mentions(types, ms_ty_result(types, ty), variable);
-}
-
 /* Whether the module writes a type, enum or interface declaration named `name`. */
 static bool declared_here(const MsCheckProgram *program, uint32_t module, const MsDecl *impl, MsName name) {
   (void)impl;
@@ -504,7 +483,7 @@ static void add_block(Context *context, const MsDecl *decl) {
     receiver = resolver_type(resolver, decl->u.impl.receiver);
     receiver_end = program->diagnostics.len;
     for (size_t at = 0; at < context->fresh.len; at++) {
-      if (mentions(&program->types, receiver, context->fresh.ptr[at])) {
+      if (ms_ty_mentions(&program->types, receiver, context->fresh.ptr[at])) {
         ms_ty_list_push(&context->open, context->fresh.ptr[at]);
       }
     }
@@ -595,24 +574,29 @@ void ms_check_methods(MsCheckProgram *program, uint32_t module) {
 
 /* ---- lookup ---- */
 
-bool ms_check_unify(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count,
-                    MsTy *bound) {
+bool ms_check_unify_ext(const MsTyTable *types, MsTy pattern, MsTy actual, const MsTy *vars, size_t count,
+                        MsTy *bound, bool tolerant) {
+  if (tolerant && (ms_ty_is_invalid(types, actual) || ms_ty_is_invalid(types, pattern))) {
+    return true;
+  }
   for (size_t index = 0; index < count; index++) {
     if (vars[index] != pattern) {
       continue;
     }
     if (bound[index] != MS_TY_NONE) {
-      if (bound[index] == actual) {
+      if (bound[index] == actual || (tolerant && ms_ty_is_invalid(types, bound[index]))) {
         return true;
+      }
+      if (tolerant) {
+        return false;
       }
       /* `T?` is `T` or null, and `T??` is `T?`: the optional `Int?` unifies with `T?` as `T = Int` and as `T = Int?`,
        * so a variable bound one way takes the other. */
-      const bool bound_wraps = ms_ty_is(types, bound[index], MS_BUILTIN_Nullable) && ms_ty_arg_count(types, bound[index]) == 1;
-      if (bound_wraps && ms_ty_args(types, bound[index])[0] == actual) {
+      const MsTy bound_inner = ms_ty_unwrap_nullable(types, bound[index]);
+      if (bound_inner != MS_TY_NONE && bound_inner == actual) {
         return true;
       }
-      if (ms_ty_is(types, actual, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, actual) == 1 &&
-          ms_ty_args(types, actual)[0] == bound[index]) {
+      if (ms_ty_unwrap_nullable(types, actual) == bound[index]) {
         bound[index] = actual;
         return true;
       }
@@ -628,26 +612,30 @@ bool ms_check_unify(const MsTyTable *types, MsTy pattern, MsTy actual, const MsT
   const MsTyRow *want = ms_ty_row(types, pattern);
   const MsTyRow *have = ms_ty_row(types, actual);
   if (want->id != have->id || want->kind != have->kind || want->arg_count != have->arg_count ||
-      want->param_count != have->param_count || want->result_ref != have->result_ref) {
+      want->param_count != have->param_count || (!tolerant && want->result_ref != have->result_ref)) {
     return false;
   }
   for (uint32_t index = 0; index < want->arg_count; index++) {
-    if (!ms_check_unify(types, ms_ty_args(types, pattern)[index], ms_ty_args(types, actual)[index], vars, count,
-                        bound)) {
+    if (!ms_check_unify_ext(types, ms_ty_args(types, pattern)[index], ms_ty_args(types, actual)[index], vars, count,
+                            bound, tolerant)) {
       return false;
     }
   }
   for (uint32_t index = 0; index < want->param_count; index++) {
     const MsTyParam *left = &ms_ty_params(types, pattern)[index];
     const MsTyParam *right = &ms_ty_params(types, actual)[index];
-    if ((left->flags & ~MS_PARAM_LIFTED) != (right->flags & ~MS_PARAM_LIFTED) ||
-        !ms_check_unify(types, left->ty, right->ty, vars, count, bound)) {
+    if ((!tolerant && (left->flags & ~MS_PARAM_LIFTED) != (right->flags & ~MS_PARAM_LIFTED)) ||
+        !ms_check_unify_ext(types, left->ty, right->ty, vars, count, bound, tolerant)) {
       return false;
     }
   }
-  return want->kind != MS_TY_FUNCTION ||
-         (want->result != MS_TY_NONE && have->result != MS_TY_NONE &&
-          ms_check_unify(types, want->result, have->result, vars, count, bound));
+  if (want->kind != MS_TY_FUNCTION) {
+    return true;
+  }
+  if (want->result == MS_TY_NONE || have->result == MS_TY_NONE) {
+    return tolerant;
+  }
+  return ms_check_unify_ext(types, want->result, have->result, vars, count, bound, tolerant);
 }
 
 /* Whether each of `variables` holds an argument that meets the variable's bounds. */

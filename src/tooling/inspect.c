@@ -3,7 +3,8 @@
 
 #include "base/message.h"
 #include "base/sort.h"
-#include "compiler/check/effects_scan.h"
+#include "compiler/check/effects_reach.h"
+#include "compiler/check/program.h"
 #include "compiler/syntax/walk.h"
 
 typedef struct Collect {

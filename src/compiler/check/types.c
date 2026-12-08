@@ -395,6 +395,7 @@ typedef struct Binding {
   const MsTy *vars;
   const MsTy *args;
   size_t count;
+  bool any;
 } Binding;
 
 static MsTy substitute(MsTyTable *table, MsTy ty, const Binding *binding);
@@ -414,6 +415,9 @@ static bool subst_args(MsTyTable *table, size_t at, size_t count, const Binding 
 
 static MsTy rebuild(MsTyTable *table, MsTy ty, const Binding *binding) {
   const MsTyRow row = *ms_ty_row(table, ty);
+  if (binding->any && row.arg_count == 0 && row.param_count == 0 && row.result == MS_TY_NONE) {
+    return ty;
+  }
   size_t arg_mark = 0;
   bool changed = subst_args(table, row.args_at, row.arg_count, binding, &arg_mark);
   const size_t param_mark = table->param_scratch.len;
@@ -424,7 +428,7 @@ static MsTy rebuild(MsTyTable *table, MsTy ty, const Binding *binding) {
     param.ty = after;
     ms_ty_param_list_push(&table->param_scratch, param);
   }
-  const MsTy result = substitute(table, row.result, binding);
+  const MsTy result = row.result == MS_TY_NONE ? MS_TY_NONE : substitute(table, row.result, binding);
   MsTy out = ty;
   if (changed || result != row.result) {
     const MsTyDesc desc = {.name = row.name, .id = row.id, .kind = (MsTyKind)row.kind,
@@ -442,7 +446,7 @@ static MsTy rebuild(MsTyTable *table, MsTy ty, const Binding *binding) {
 }
 
 static MsTy substitute(MsTyTable *table, MsTy ty, const Binding *binding) {
-  if (!ms_ty_has_variable(table, ty)) {
+  if (!binding->any && !ms_ty_has_variable(table, ty)) {
     return ty;
   }
   for (size_t index = 0; index < binding->count; index++) {
@@ -456,4 +460,42 @@ static MsTy substitute(MsTyTable *table, MsTy ty, const Binding *binding) {
 MsTy ms_ty_subst(MsTyTable *table, MsTy ty, const MsTy *vars, const MsTy *args, size_t count) {
   const Binding binding = {.vars = vars, .args = args, .count = count};
   return substitute(table, ty, &binding);
+}
+
+MsTy ms_ty_replace(MsTyTable *table, MsTy ty, MsTy from, MsTy to) {
+  const Binding binding = {.vars = &from, .args = &to, .count = 1, .any = true};
+  return substitute(table, ty, &binding);
+}
+
+bool ms_ty_mentions(const MsTyTable *table, MsTy ty, MsTy target) {
+  if (ty == target) {
+    return true;
+  }
+  if (ms_ty_kind(table, target) == MS_TY_VARIABLE && !ms_ty_has_variable(table, ty)) {
+    return false;
+  }
+  for (size_t index = 0; index < ms_ty_arg_count(table, ty); index++) {
+    if (ms_ty_mentions(table, ms_ty_args(table, ty)[index], target)) {
+      return true;
+    }
+  }
+  for (size_t index = 0; index < ms_ty_param_count(table, ty); index++) {
+    if (ms_ty_mentions(table, ms_ty_params(table, ty)[index].ty, target)) {
+      return true;
+    }
+  }
+  return ms_ty_result(table, ty) != MS_TY_NONE && ms_ty_mentions(table, ms_ty_result(table, ty), target);
+}
+
+bool ms_ty_holds_kind(const MsTyTable *table, MsTy ty, MsTyKind kind) {
+  if (ms_ty_kind(table, ty) == kind) {
+    return true;
+  }
+  const MsTy *args = ms_ty_args(table, ty);
+  for (size_t index = 0; index < ms_ty_arg_count(table, ty); index++) {
+    if (ms_ty_holds_kind(table, args[index], kind)) {
+      return true;
+    }
+  }
+  return false;
 }
