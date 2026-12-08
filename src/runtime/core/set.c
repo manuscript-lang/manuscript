@@ -30,8 +30,10 @@ void msrt_set_add(MsMap *m, const MsTypeDesc *kd, uint8_t *key) {
   }
 }
 
-int64_t msrt_set_length(const MsMap *m) {
-  return msrt_map_length(m);
+/* The descriptor is part of the generic native call and unused here. */
+int64_t msrt_set_length(const MsMap *m, const MsTypeDesc *kd) {
+  (void)kd;
+  return (int64_t)m->len;
 }
 
 uint8_t msrt_set_contains(const MsMap *m, const MsTypeDesc *kd, const uint8_t *key) {
@@ -88,7 +90,7 @@ static bool all_keys_have(const MsMap *a, const MsTypeDesc *a_kd, const Membersh
   return true;
 }
 
-void msrt_set_union(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap *out) {
+void msrt_set_union(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
   kd = ms_map_key_desc(a, kd);
   ms_map_clone(a, kd, NULL, out);
   size_t cursor = 0;
@@ -99,7 +101,7 @@ void msrt_set_union(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap 
   }
 }
 
-void msrt_set_intersection(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap *out) {
+void msrt_set_intersection(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
   *out = (MsMap){.desc = a->desc};
   if (b->len == 0) {
     return;
@@ -108,21 +110,21 @@ void msrt_set_intersection(const MsMap *a, const MsMap *b, const MsTypeDesc *kd,
   copy_matching(a, ms_map_key_desc(a, kd), &test, false, out); /* `a` has no duplicates */
 }
 
-void msrt_set_difference(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap *out) {
+void msrt_set_difference(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
   *out = (MsMap){.desc = a->desc};
   const Membership test = {.other = b, .other_kd = ms_map_key_desc(b, kd), .wanted = false};
   copy_matching(a, ms_map_key_desc(a, kd), &test, false, out);
 }
 
-void msrt_set_symmetric_difference(const MsMap *a, const MsMap *b, const MsTypeDesc *kd, MsMap *out) {
+void msrt_set_symmetric_difference(const MsMap *a, const MsTypeDesc *kd, const MsMap *b, MsMap *out) {
   const MsTypeDesc *left_kd = ms_map_key_desc(a, kd);
-  msrt_set_difference(a, b, kd, out);
+  msrt_set_difference(a, kd, b, out);
   /* Then the keys of `b` that `a` lacks. */
   const Membership test = {.other = a, .other_kd = left_kd, .wanted = false};
   copy_matching(b, left_kd, &test, true, out);
 }
 
-uint8_t msrt_set_is_subset_of(const MsMap *a, const MsMap *b, const MsTypeDesc *kd) {
+uint8_t msrt_set_is_subset_of(const MsMap *a, const MsTypeDesc *kd, const MsMap *b) {
   if (a->len > b->len) {
     return 0;
   }
@@ -130,11 +132,11 @@ uint8_t msrt_set_is_subset_of(const MsMap *a, const MsMap *b, const MsTypeDesc *
   return all_keys_have(a, ms_map_key_desc(a, kd), &test);
 }
 
-uint8_t msrt_set_is_superset_of(const MsMap *a, const MsMap *b, const MsTypeDesc *kd) {
-  return msrt_set_is_subset_of(b, a, ms_map_key_desc(a, kd));
+uint8_t msrt_set_is_superset_of(const MsMap *a, const MsTypeDesc *kd, const MsMap *b) {
+  return msrt_set_is_subset_of(b, ms_map_key_desc(a, kd), a);
 }
 
-uint8_t msrt_set_is_disjoint_from(const MsMap *a, const MsMap *b, const MsTypeDesc *kd) {
+uint8_t msrt_set_is_disjoint_from(const MsMap *a, const MsTypeDesc *kd, const MsMap *b) {
   if (a->len == 0 || b->len == 0) {
     return 1;
   }

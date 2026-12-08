@@ -36,7 +36,10 @@ void msrt_map_reserve(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, int6
   }
 }
 
-int64_t msrt_map_length(const MsMap *m) {
+/* The descriptors are part of the generic native call and unused here. */
+int64_t msrt_map_length(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd) {
+  (void)kd;
+  (void)vd;
   return (int64_t)m->len;
 }
 
@@ -180,7 +183,7 @@ void msrt_map_update(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const
 }
 
 /* `merge(other)`: the entries of `other` (borrowed, copied) replace or append. */
-void msrt_map_merge(MsMap *m, const MsMap *other, const MsTypeDesc *kd, const MsTypeDesc *vd) {
+void msrt_map_merge(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const MsMap *other) {
   kd = ms_map_key_desc(m, kd);
   if (other->len == 0) {
     return;
