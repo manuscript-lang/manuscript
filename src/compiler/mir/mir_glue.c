@@ -6,22 +6,20 @@
 
 void mir_glue_free(MirGlue *glue) {
   mir_glue_entry_list_free(&glue->entries);
-  mir_idlist_free(&glue->bodies);
 }
 
-uint32_t mir_glue_find(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a, uint32_t b) {
+uint32_t mir_glue_find(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a) {
   for (size_t index = 0; index < glue->entries.len; index++) {
     const MirGlueEntry *entry = &glue->entries.ptr[index];
-    if (entry->kind == kind && entry->ty == ty && entry->a == a && entry->b == b) {
+    if (entry->kind == kind && entry->ty == ty && entry->a == a) {
       return entry->func;
     }
   }
   return MIR_NONE;
 }
 
-void mirgl_record(MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a, uint32_t b, uint32_t func) {
-  mir_glue_entry_list_push(&glue->entries,
-                           (MirGlueEntry){.kind = (uint8_t)kind, .a = a, .b = b, .ty = ty, .func = func});
+void mirgl_record(MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a, uint32_t func) {
+  mir_glue_entry_list_push(&glue->entries, (MirGlueEntry){.kind = (uint8_t)kind, .a = a, .ty = ty, .func = func});
 }
 
 uint32_t mirgl_count(const MirGlue *glue, MirGlueKind kind) {
@@ -166,9 +164,8 @@ static bool eligible(const MirModule *module, MirLayouts *layouts, MirTy ty) {
 /* ---- demand analysis ---- */
 
 typedef struct GlDemand {
-  MirBits drops, clones, slots, blocks;
+  MirBits drops, clones, slots, blocks, closures;
   bool block_clone_deny;
-  MirBits heap_drops, framed_drops, closure_clones;
 } GlDemand;
 
 static void want(MirBits *set, MirTy ty) {
@@ -241,9 +238,7 @@ static void scan_inst(const MirModule *module, MirLayouts *layouts, const MirFun
     return;
   case MOP_ClosureNew:
     if (inst->imm.tag == MI_FUNC && inst->res != MIR_NONE) {
-      mir_bits_set(&demand->heap_drops, inst->imm.a);
-      mir_bits_set(&demand->framed_drops, inst->imm.a);
-      mir_bits_set(&demand->closure_clones, inst->imm.a);
+      mir_bits_set(&demand->closures, inst->imm.a);
     }
     return;
   default:
@@ -257,10 +252,8 @@ static void collect_demand(MsArena *arena, const MirModule *module, MirLayouts *
   MirBits drops = mir_bits_new(arena, ntypes), clones = mir_bits_new(arena, ntypes);
   demand->slots = mir_bits_new(arena, ntypes);
   demand->blocks = mir_bits_new(arena, ntypes);
+  demand->closures = mir_bits_new(arena, nfuncs);
   demand->block_clone_deny = false;
-  demand->heap_drops = mir_bits_new(arena, nfuncs);
-  demand->framed_drops = mir_bits_new(arena, nfuncs);
-  demand->closure_clones = mir_bits_new(arena, nfuncs);
   MirIdList keys = {0}, seen = {0};
   for (uint32_t fi = 0; fi < nfuncs; fi++) {
     const MirFunc *func = &module->funcs.ptr[fi];
@@ -315,8 +308,8 @@ static void collect_demand(MsArena *arena, const MirModule *module, MirLayouts *
 
 typedef struct GlPlan {
   MirTyList drops, clones, slots, blocks;
+  MirIdList closures;
   bool block_clone_deny;
-  MirIdList heap_drops, framed_drops, closure_clones;
 } GlPlan;
 
 static void plan_free(GlPlan *plan) {
@@ -324,9 +317,7 @@ static void plan_free(GlPlan *plan) {
   mir_tylist_free(&plan->clones);
   mir_tylist_free(&plan->slots);
   mir_tylist_free(&plan->blocks);
-  mir_idlist_free(&plan->heap_drops);
-  mir_idlist_free(&plan->framed_drops);
-  mir_idlist_free(&plan->closure_clones);
+  mir_idlist_free(&plan->closures);
 }
 
 /* A list of plain elements is copied by the back ends in one block copy; bytes and interfaces likewise. */
@@ -337,7 +328,7 @@ static bool back_end_copies(const MirModule *module, MirTy ty) {
 }
 
 static bool missing(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a) {
-  return mir_glue_find(glue, kind, ty, a, 0) == MIR_NONE;
+  return mir_glue_find(glue, kind, ty, a) == MIR_NONE;
 }
 
 static void plan_missing(const MirModule *module, const MirGlue *glue, MirLayouts *layouts, const GlDemand *demand,
@@ -358,15 +349,12 @@ static void plan_missing(const MirModule *module, const MirGlue *glue, MirLayout
     }
   }
   plan->block_clone_deny = demand->block_clone_deny && missing(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0);
-  for (uint32_t func = 0; func < demand->heap_drops.nbits; func++) {
-    if (mir_bits_test(&demand->heap_drops, func) && missing(glue, MG_CLOSURE_DROP, MIR_VOID, func)) {
-      mir_idlist_push(&plan->heap_drops, func);
-    }
-    if (mir_bits_test(&demand->framed_drops, func) && missing(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func)) {
-      mir_idlist_push(&plan->framed_drops, func);
-    }
-    if (mir_bits_test(&demand->closure_clones, func) && missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func)) {
-      mir_idlist_push(&plan->closure_clones, func);
+  for (uint32_t func = 0; func < demand->closures.nbits; func++) {
+    if (mir_bits_test(&demand->closures, func) &&
+        (missing(glue, MG_CLOSURE_DROP, MIR_VOID, func) ||
+         missing(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func) ||
+         missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func))) {
+      mir_idlist_push(&plan->closures, func);
     }
   }
 }
@@ -374,19 +362,21 @@ static void plan_missing(const MirModule *module, const MirGlue *glue, MirLayout
 static void build_types(MirModule *module, MirGlue *glue, MirLayouts *layouts, const GlPlan *plan) {
   for (size_t index = 0; index < plan->drops.len; index++) {
     const MirTy ty = plan->drops.ptr[index];
-    uint32_t id = mirgl_make_drop(module, glue, layouts, ty);
-    if (mirgl_recurses(module, ty)) {
+    const bool recursive = mirgl_recurses(module, ty);
+    uint32_t id = mirgl_make_drop(module, layouts, ty, recursive);
+    if (recursive) {
       id = mirgl_wrap_deep_drop(module, glue, layouts, ty, id);
     }
-    mirgl_record(glue, MG_DROP, ty, 0, 0, id);
+    mirgl_record(glue, MG_DROP, ty, 0, id);
   }
   for (size_t index = 0; index < plan->clones.len; index++) {
     const MirTy ty = plan->clones.ptr[index];
-    uint32_t id = mirgl_make_clone(module, glue, layouts, ty);
-    if (mirgl_recurses(module, ty)) {
-      id = mirgl_wrap_deep_clone(module, glue, layouts, ty, id);
+    const bool recursive = mirgl_recurses(module, ty);
+    uint32_t id = mirgl_make_clone(module, glue, layouts, ty, recursive);
+    if (recursive) {
+      id = mirgl_wrap_deep_clone(module, glue, ty, id);
     }
-    mirgl_record(glue, MG_CLONE, ty, 0, 0, id);
+    mirgl_record(glue, MG_CLONE, ty, 0, id);
   }
 }
 
@@ -394,39 +384,36 @@ static void build_addressed(MirModule *module, MirGlue *glue, MirLayouts *layout
   for (size_t index = 0; index < plan->slots.len; index++) {
     const MirTy ty = plan->slots.ptr[index];
     if (missing(glue, MG_SLOT_DROP, ty, 0)) {
-      mirgl_record(glue, MG_SLOT_DROP, ty, 0, 0, mirgl_make_slot_drop(module, ty));
+      mirgl_record(glue, MG_SLOT_DROP, ty, 0, mirgl_make_slot_drop(module, ty));
     }
-    mirgl_record(glue, MG_SLOT_COPY, ty, 0, 0, mirgl_make_slot_copy(module, ty));
+    mirgl_record(glue, MG_SLOT_COPY, ty, 0, mirgl_make_slot_copy(module, ty));
   }
   for (size_t index = 0; index < plan->blocks.len; index++) {
     const MirTy ty = plan->blocks.ptr[index];
-    mirgl_record(glue, MG_BLOCK_DROP, ty, 0, 0, mirgl_make_block_drop(module, ty));
-    mirgl_record(glue, MG_BLOCK_CLONE, ty, 0, 0, mirgl_make_block_clone(module, layouts, ty));
+    mirgl_record(glue, MG_BLOCK_DROP, ty, 0, mirgl_make_block_drop(module, ty));
+    mirgl_record(glue, MG_BLOCK_CLONE, ty, 0, mirgl_make_block_clone(module, layouts, ty));
   }
   if (plan->block_clone_deny) {
-    mirgl_record(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0, 0, mirgl_make_block_clone_deny(module));
+    mirgl_record(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0, mirgl_make_block_clone_deny(module));
   }
 }
 
-/* Heap and framed drops in function order, as the plan sorts them: a function's heap drop first. */
+/* Heap and framed drops in function order (heap drop first), then closure clones. */
 static void build_closures(MirModule *module, MirGlue *glue, MirLayouts *layouts, const GlPlan *plan) {
-  size_t heap = 0, framed = 0;
-  while (heap < plan->heap_drops.len || framed < plan->framed_drops.len) {
-    const uint32_t next_heap = heap < plan->heap_drops.len ? plan->heap_drops.ptr[heap] : MIR_NONE;
-    const uint32_t next_framed = framed < plan->framed_drops.len ? plan->framed_drops.ptr[framed] : MIR_NONE;
-    const bool is_framed = next_framed < next_heap;
-    const uint32_t func = is_framed ? next_framed : next_heap;
-    const MirGlueKind kind = is_framed ? MG_CLOSURE_DROP_FRAMED : MG_CLOSURE_DROP;
-    mirgl_record(glue, kind, MIR_VOID, func, 0, mirgl_make_closure_drop(module, layouts, func, is_framed));
-    heap += !is_framed;
-    framed += is_framed;
-  }
-  for (size_t index = 0; index < plan->closure_clones.len; index++) {
-    const uint32_t func = plan->closure_clones.ptr[index];
+  for (size_t index = 0; index < plan->closures.len; index++) {
+    const uint32_t func = plan->closures.ptr[index];
     if (missing(glue, MG_CLOSURE_DROP, MIR_VOID, func)) {
-      mirgl_record(glue, MG_CLOSURE_DROP, MIR_VOID, func, 0, mirgl_make_closure_drop(module, layouts, func, false));
+      mirgl_record(glue, MG_CLOSURE_DROP, MIR_VOID, func, mirgl_make_closure_drop(module, layouts, func, false));
     }
-    mirgl_record(glue, MG_CLOSURE_CLONE, MIR_VOID, func, 0, mirgl_make_closure_clone(module, glue, layouts, func));
+    if (missing(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func)) {
+      mirgl_record(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func, mirgl_make_closure_drop(module, layouts, func, true));
+    }
+  }
+  for (size_t index = 0; index < plan->closures.len; index++) {
+    const uint32_t func = plan->closures.ptr[index];
+    if (missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func)) {
+      mirgl_record(glue, MG_CLOSURE_CLONE, MIR_VOID, func, mirgl_make_closure_clone(module, glue, layouts, func));
+    }
   }
 }
 
@@ -440,8 +427,7 @@ bool mir_glue(MirModule *module, MirGlue *glue) {
   plan_missing(module, glue, &layouts, &demand, &plan);
   ms_arena_free(&scratch);
   const bool made = plan.drops.len + plan.clones.len + plan.slots.len + plan.blocks.len +
-                    (uint32_t)plan.block_clone_deny + plan.heap_drops.len + plan.framed_drops.len +
-                    plan.closure_clones.len > 0;
+                    (uint32_t)plan.block_clone_deny + plan.closures.len > 0;
   build_types(module, glue, &layouts, &plan);
   build_addressed(module, glue, &layouts, &plan);
   build_closures(module, glue, &layouts, &plan);

@@ -173,8 +173,8 @@ MirRef mird_descriptor(DataCx *cx, MirTy key) {
       }
     }
     if (plan.slot_glue != MIR_NONE) {
-      add_reloc(cx, to.index, func_reloc(MIR_DESC_DROP, mir_glue_find(cx->glue, MG_SLOT_DROP, plan.slot_glue, 0, 0)));
-      add_reloc(cx, to.index, func_reloc(MIR_DESC_COPY, mir_glue_find(cx->glue, MG_SLOT_COPY, plan.slot_glue, 0, 0)));
+      add_reloc(cx, to.index, func_reloc(MIR_DESC_DROP, mir_glue_find(cx->glue, MG_SLOT_DROP, plan.slot_glue, 0)));
+      add_reloc(cx, to.index, func_reloc(MIR_DESC_COPY, mir_glue_find(cx->glue, MG_SLOT_COPY, plan.slot_glue, 0)));
     }
     if (plan.has_eq_hash) {
       add_reloc(cx, to.index, func_reloc(MIR_DESC_EQ, plan.eq));
@@ -212,12 +212,12 @@ static void build_vtables(DataCx *cx) {
                       .bytes = ms_span_of(size_word, (size_t)(nslots + 1) * 8),
                       .relocs = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirReloc, nslots)};
     sym.relocs[sym.nrelocs++] = func_reloc(0, vtable->close_drop != 0 ? vtable->close_drop - 1
-                                                                     : mir_glue_find(cx->glue, MG_BLOCK_DROP, data_ty, 0, 0));
+                                                                     : mir_glue_find(cx->glue, MG_BLOCK_DROP, data_ty, 0));
     for (uint32_t method = 0; method < vtable->nmethods; method++) {
       sym.relocs[sym.nrelocs++] = func_reloc((method + 1) * 8, vtable->methods[method]);
     }
-    const uint32_t clone = vtable->close_drop != 0 ? mir_glue_find(cx->glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0, 0)
-                                                   : mir_glue_find(cx->glue, MG_BLOCK_CLONE, data_ty, 0, 0);
+    const uint32_t clone = vtable->close_drop != 0 ? mir_glue_find(cx->glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0)
+                                                   : mir_glue_find(cx->glue, MG_BLOCK_CLONE, data_ty, 0);
     sym.relocs[sym.nrelocs++] = func_reloc((vtable->nmethods + 1) * 8, clone);
     mir_idlist_push(&cx->data->vtables, mird_add_sym(cx, &sym));
   }

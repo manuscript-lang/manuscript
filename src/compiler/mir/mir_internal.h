@@ -106,7 +106,7 @@ typedef enum MirGlueKind {
 
 typedef struct MirGlueEntry {
   uint8_t kind;
-  uint32_t a, b;
+  uint32_t a;
   MirTy ty;
   uint32_t func;
 } MirGlueEntry;
@@ -115,11 +115,10 @@ MS_LIST_DEFINE(MirGlueEntryList, mir_glue_entry_list, MirGlueEntry)
 
 typedef struct MirGlue {
   MirGlueEntryList entries;
-  MirIdList bodies;
 } MirGlue;
 
 void mir_glue_free(MirGlue *glue);
-uint32_t mir_glue_find(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a, uint32_t b);
+uint32_t mir_glue_find(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a);
 bool mir_glue(MirModule *module, MirGlue *glue);
 uint32_t mir_glue_list_release(MirModule *module, MirTy ty);
 void mir_glue_run_and_expand(MirModule *module, MirGlue *glue);
@@ -132,7 +131,6 @@ enum {
 
 typedef struct GlCx {
   MirModule *module;
-  MirGlue *glue;
   MirLayouts *layouts;
   MsName name;
   MirParam param;
@@ -147,7 +145,7 @@ typedef struct GlTail {
   int64_t offset;
 } GlTail;
 
-void mirgl_record(MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a, uint32_t b, uint32_t func);
+void mirgl_record(MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a, uint32_t func);
 uint32_t mirgl_count(const MirGlue *glue, MirGlueKind kind);
 MirValue mirgl_ptr_at(MirBuilder *b, MirValue base, int64_t offset);
 uint32_t mirgl_finish(MirBuilder *b);
@@ -156,15 +154,15 @@ uint32_t mirgl_extern(MirModule *module, const char *name, const MirTy *params, 
 bool mirgl_is_opt(const MirModule *module, MirTy ty, MirTy *inner);
 MirTy mirgl_elem(const MirModule *module, MirTy ty, bool seq);
 bool mirgl_recurses(const MirModule *module, MirTy ty);
-uint32_t mirgl_make_drop(MirModule *module, MirGlue *glue, MirLayouts *layouts, MirTy ty);
-uint32_t mirgl_make_clone(MirModule *module, MirGlue *glue, MirLayouts *layouts, MirTy ty);
+uint32_t mirgl_make_drop(MirModule *module, MirLayouts *layouts, MirTy ty, bool recursive);
+uint32_t mirgl_make_clone(MirModule *module, MirGlue *glue, MirLayouts *layouts, MirTy ty, bool recursive);
 uint32_t mirgl_make_slot_drop(MirModule *module, MirTy ty);
 uint32_t mirgl_make_slot_copy(MirModule *module, MirTy ty);
 uint32_t mirgl_make_block_drop(MirModule *module, MirTy ty);
 uint32_t mirgl_make_block_clone(MirModule *module, MirLayouts *layouts, MirTy ty);
 uint32_t mirgl_make_block_clone_deny(MirModule *module);
 uint32_t mirgl_wrap_deep_drop(MirModule *module, MirGlue *glue, MirLayouts *layouts, MirTy ty, uint32_t body);
-uint32_t mirgl_wrap_deep_clone(MirModule *module, MirGlue *glue, MirLayouts *layouts, MirTy ty, uint32_t body);
+uint32_t mirgl_wrap_deep_clone(MirModule *module, MirGlue *glue, MirTy ty, uint32_t body);
 uint32_t mirgl_make_closure_drop(MirModule *module, MirLayouts *layouts, uint32_t closure, bool framed);
 uint32_t mirgl_make_closure_clone(MirModule *module, MirGlue *glue, MirLayouts *layouts, uint32_t closure);
 
