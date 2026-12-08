@@ -1,9 +1,10 @@
+// ms: allow_effect ffi
+
 import (
 	Bytes from "@std/bytes.ms",
 	Timestamp from "@std/time.ms",
 
-	msstd_tls_parse_certificates,
-	msstd_tls_verify_certificates from "@std/internal/net.ms",
+	tls_parse_certificates, tls_verify_certificates from "@std/internal/tls_cert.ms",
 )
 
 // Parsed certificate identity, validity range, and original DER bytes.
@@ -73,7 +74,7 @@ export type TlsOptions {
 // the call returns `EOVERFLOW` rather than a truncated list; a negative limit returns
 // `EINVAL`, and text that is not a PEM certificate returns `EBADMSG`.
 export fn parse_certificates(pem String, max_certificates Int?) List[CertificateInfo]! {
-	return msstd_tls_parse_certificates(pem, max_certificates)
+	return tls_parse_certificates(pem, max_certificates)
 }
 
 // Verifies a PEM certificate chain for `server_name` against the roots and name
@@ -86,5 +87,5 @@ export fn verify_certificates(
 	server_name String,
 	now Timestamp,
 ) Void! {
-	return msstd_tls_verify_certificates(chain_pem, roots_pem, server_name, now)
+	return tls_verify_certificates(chain_pem, roots_pem, server_name, now)
 }

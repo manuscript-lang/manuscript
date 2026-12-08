@@ -1,5 +1,6 @@
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.net.connect
+// ms: allow_effect ffi
 
 // Fetch-style HTTP client implemented in Manuscript over `@std/net/http.ms` and
 // `@std/data/json.ms`.
@@ -13,16 +14,14 @@ import (
 	HttpHeaders,
 	HttpMethod,
 	HttpResponseMetadata,
-	RawResponse,
 	StreamingResponse,
 	headers from "@std/net/http.ms",
 	Network, http_client from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
-	NativeHttpClient,
-	msstd_http_client_request_bytes,
-	msstd_http_client_share from "@std/internal/http.ms",
+	NativeHttpClient, msstd_http_client_share from "@std/internal/http.ms",
+	CurlBody, http_client_send from "@std/internal/http_client.ms",
 )
 
 // The request body: empty, text, raw bytes, or JSON text; `fetch` derives a default
@@ -183,7 +182,7 @@ fn move Fetcher.close() Void! {
 }
 
 // Reads the body to its end within the options' size limit, then closes it.
-fn drain(move body RawResponse, options FetchOptions, started Instant) FetchResponse! {
+fn drain(move body CurlBody, options FetchOptions, started Instant) FetchResponse! {
 	open := body
 	metadata := open.metadata()
 	whole := open.read_all().map_error(cause => read_failure(cause, options, started))?
@@ -308,7 +307,7 @@ fn fetched(url String, options FetchOptions) FetchResponse! {
 fn sent(native NativeHttpClient, url String, options FetchOptions) FetchResponse! {
 	started := monotonic()
 	outbound := outgoing(options)
-	body := msstd_http_client_request_bytes(
+	body := http_client_send(
 		native,
 		options.method.to_string(),
 		url,

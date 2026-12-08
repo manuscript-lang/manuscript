@@ -61,7 +61,7 @@ Cancellation, cleanup, resources, networking, promises, and test helpers.
 - [The lock-free pipe lane is unused and enabling it gains nothing](the-lock-free-pipe-lane-is-unused-and-enabling-it-gains-nothing.md): `pipe()` uses the locked lane.
 - [A libm function binds directly under its C name, unless an `ms-op` lowers it to an instruction](a-libm-function-binds-directly-unless-the-compiler-lowers-it.md): `internal/libm.ms`; `ms-op` natives stay.
 - [An extern declared `T!` is a native with a u8 status and trailing out slots](an-extern-that-returns-a-result-is-a-u8-status-plus-out-slots.md): `status` + `// ms: status` mappings in `core.ms`.
-- [The C runtime takes idle HTTP connections by claiming their finished read](c-runtime-takes-idle-connections-by-claiming-their-finished-read.md): move finished reads on stalled threads via `http_serve_steal.c`.
+- [The C runtime takes idle HTTP connections by claiming their finished read](c-runtime-takes-idle-connections-by-claiming-their-finished-read.md): move finished reads on stalled threads via `http_serve_rt.c`.
 - [A BigInt compares by value inside a list, a map or an optional](a-bigint-compares-by-value-inside-collections.md): descriptor/shape walk compares BigInt values.
 - [A rebind test takes its port from the kernel for the protocol it rebinds](a-test-that-rebinds-a-port-takes-one-from-the-kernel-per-protocol.md): allocate ephemeral ports per protocol.
 - [UTF-8 validation retries the ASCII word check after every scalar](utf8-validation-retries-the-ascii-word-check-after-every-scalar.md): rejected validation and `ascii_decode` fast paths, with numbers.

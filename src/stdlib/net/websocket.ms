@@ -1,3 +1,5 @@
+// ms: allow_effect ffi
+
 import (
 	Bytes from "@std/bytes.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
@@ -6,12 +8,13 @@ import (
 	Duration from "@std/time.ms",
 
 	NativeWebSocket,
-	msstd_websocket_close_if_last,
-	msstd_websocket_ping_bytes,
-	msstd_websocket_receive,
-	msstd_websocket_send_bytes,
-	msstd_websocket_share,
-	msstd_websocket_subprotocol from "@std/internal/net.ms",
+	WsDecoder,
+	ws_decoder_new,
+	ws_session_ping,
+	ws_session_receive,
+	ws_session_send,
+	ws_session_share,
+	ws_session_subprotocol from "@std/internal/ws.ms",
 )
 
 // The kind of a WebSocket message.
@@ -39,13 +42,14 @@ export type RawWebSocketMessage {
 
 type WebSocketSource {
 	native NativeWebSocket
+	decoder WsDecoder
 }
 
 // Waits for the next complete message; null once the peer closes normally. A message
 // over `max_message_bytes` is `EOVERFLOW` and a text message that is not valid UTF-8 is
 // `EBADMSG`; after any failure the connection is closed.
 fn var WebSocketSource.next() WebSocketMessage?! {
-	raw := msstd_websocket_receive(self.native)?
+	raw := ws_session_receive(self.native, self.decoder)?
 
 	if raw != null {
 		kind := if raw.text { WebSocketKind.Text } else { WebSocketKind.Binary }
@@ -56,7 +60,7 @@ fn var WebSocketSource.next() WebSocketMessage?! {
 }
 
 fn move WebSocketSource.close() Void! {
-	msstd_websocket_close_if_last(self.native)
+	return self.native.close()
 }
 
 type WebSocketSink {
@@ -67,9 +71,9 @@ type WebSocketSink {
 // payload over `max_message_bytes` returns EOVERFLOW.
 fn var WebSocketSink.write(move value WebSocketMessage) Void! {
 	match value.kind {
-		Text => return msstd_websocket_send_bytes(self.native, value.data, true)
-		Binary => return msstd_websocket_send_bytes(self.native, value.data, false)
-		Ping => return msstd_websocket_ping_bytes(self.native, value.data)
+		Text => return ws_session_send(self.native, value.data, true)
+		Binary => return ws_session_send(self.native, value.data, false)
+		Ping => return ws_session_ping(self.native, value.data)
 	}
 }
 
@@ -78,7 +82,7 @@ fn var WebSocketSink.flush() Void! {
 }
 
 fn move WebSocketSink.close() Void! {
-	msstd_websocket_close_if_last(self.native)
+	return self.native.close()
 }
 
 /*
@@ -104,10 +108,11 @@ fn move WebSocket.close() Void! {
 
 // Wraps a native WebSocket into a `WebSocket`.
 export fn web_socket_from(move native NativeWebSocket) WebSocket {
-	subprotocol := msstd_websocket_subprotocol(native)
-	other := msstd_websocket_share(native)
+	subprotocol := ws_session_subprotocol(native)
+	decoder := ws_decoder_new(native)
+	other := ws_session_share(native)
 	return WebSocket(
-		input: ReadStream[WebSocketMessage](WebSocketSource(native)),
+		input: ReadStream[WebSocketMessage](WebSocketSource(native, decoder)),
 		output: WriteStream[WebSocketMessage](WebSocketSink(other)),
 		subprotocol: subprotocol,
 	)
@@ -133,8 +138,7 @@ export type WebSocketOptions {
 	compression Bool = false
 }
 
-// The part of `WebSocketOptions` the native handshake reads, in the native layout
-// (`MsWebSocketOptionsWire` in `src/runtime/std/ws_dial.h`).
+// Settings of `WebSocketOptions` flattened in wire field order.
 export type WebSocketWire {
 	// The `tls.server_name` of the options.
 	tls_server_name String

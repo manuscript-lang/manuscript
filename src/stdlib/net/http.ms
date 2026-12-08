@@ -1,3 +1,6 @@
+// ms: allow_effect ffi
+// ms: allow_effect std.clock.read
+
 import (
 	Bytes, join from "@std/bytes.ms",
 	Promise, PromiseOptions, set_options from "@std/concurrency/promise.ms",
@@ -9,33 +12,35 @@ import (
 	WebSocket, web_socket_from from "@std/net/websocket.ms",
 	Duration from "@std/time.ms",
 
-	NativeExchange,
-	NativeHttpClient,
-	NativeResponseBody,
-	msstd_http_body_close,
-	msstd_http_body_metadata,
-	msstd_http_body_read,
-	msstd_http_body_read_all,
-	msstd_http_client_close,
-	msstd_http_client_request_bytes,
-	msstd_http_exchange_close,
-	msstd_http_exchange_headers,
-	msstd_http_exchange_method,
-	msstd_http_exchange_path,
-	msstd_http_exchange_protocol,
-	msstd_http_exchange_query,
-	msstd_http_exchange_read,
-	msstd_http_exchange_send,
-	msstd_http_exchange_send_headers,
-	msstd_http_exchange_upgrade,
-	msstd_http_exchange_write,
-	msstd_http_exchange_write_bytes,
-	msstd_http_headers_append,
-	msstd_http_headers_clone,
-	msstd_http_headers_names,
-	msstd_http_headers_new,
-	msstd_http_headers_remove,
-	msstd_http_headers_values from "@std/internal/http.ms",
+	NativeHttpClient, msstd_http_client_close from "@std/internal/http.ms",
+	CurlBody,
+	CurlBodyReader,
+	curl_body_reader,
+	http_client_send from "@std/internal/http_client.ms",
+	HeaderStore,
+	header_store_append,
+	header_store_clone,
+	header_store_contains,
+	header_store_first_utf8,
+	header_store_names,
+	header_store_new,
+	header_store_remove,
+	header_store_values from "@std/internal/http_headers.ms",
+	serve_exchange_close,
+	serve_exchange_headers,
+	serve_exchange_method,
+	serve_exchange_path,
+	serve_exchange_protocol,
+	serve_exchange_query,
+	serve_exchange_read,
+	serve_exchange_send,
+	serve_exchange_send_headers,
+	serve_exchange_write_bytes from "@std/internal/http_serve.ms",
+	WsExchangeRef,
+	ws_guard_close_now,
+	ws_guard_new,
+	ws_guard_ptr,
+	ws_server_upgrade from "@std/internal/ws.ms",
 )
 
 /*
@@ -43,40 +48,32 @@ Mutable HTTP header fields. Names are ASCII case-insensitive, and each name hold
 Bytes on request. Names keep their first-insertion order and spelling; values keep append order.
 Headers have one owner: assignment moves them, mutation needs `var`, and `clone()` copies them.
 */
-export extern type HttpHeaders
+export opaque type HttpHeaders {
+	store HeaderStore
+}
 
 // Appends a String value under a valid HTTP name; an invalid name returns EINVAL.
 // Requests and responses validate field values and framing again when they are sent.
 fn var HttpHeaders.append(name, value String) Void! {
-	return msstd_http_headers_append(self, name, value.view_bytes())
+	return header_store_append(self.store, name, value.view_bytes())
 }
 
 // Appends raw bytes, for the rare field whose value is not UTF-8 text.
 fn var HttpHeaders.append_bytes(name String, value Bytes) Void! {
-	return msstd_http_headers_append(self, name, value)
+	return header_store_append(self.store, name, value)
 }
 
 // Returns the first value as text, or null for an absent name. A value that is not
 // valid UTF-8 is skipped; read it with get_all_bytes.
 fn HttpHeaders.get(name String) String? {
-	found := msstd_http_headers_values(self, name)
-
-	if found != null {
-		for item in found {
-			text := item.decode_utf8()
-			if text != null { return text }
-		}
-	}
-
-	return null
+	return header_store_first_utf8(self.store, name)
 }
 
 // Returns every value as an owned list, empty for an absent name.
 // A received value that is not valid UTF-8 is left out; read it with get_all_bytes.
 fn HttpHeaders.get_all(name String) List[String] {
 	var out List[String] = []
-	raw := msstd_http_headers_values(self, name)
-	found := raw
+	found := header_store_values(self.store, name)
 
 	if found != null {
 		for item in found {
@@ -91,33 +88,33 @@ fn HttpHeaders.get_all(name String) List[String] {
 // Returns the raw bytes of every value as an owned list, or null for an absent
 // name.
 fn HttpHeaders.get_all_bytes(name String) List[Bytes]? {
-	return msstd_http_headers_values(self, name)
+	return header_store_values(self.store, name)
 }
 
 // Reports whether the name has any value, whatever its encoding.
 fn HttpHeaders.contains(name String) Bool {
-	return msstd_http_headers_values(self, name) != null
+	return header_store_contains(self.store, name)
 }
 
 // Returns the names in insertion order, each as spelled when first inserted.
 fn HttpHeaders.names() List[String] {
-	return msstd_http_headers_names(self)
+	return header_store_names(self.store)
 }
 
 // Removes a name and its values; an absent name changes nothing. Previously returned
 // value lists remain unchanged.
 fn var HttpHeaders.remove(name String) Void {
-	msstd_http_headers_remove(self, name)
+	void header_store_remove(self.store, name)
 }
 
 // Copies every name and value into independent headers.
 fn HttpHeaders.clone() HttpHeaders {
-	return msstd_http_headers_clone(self)
+	return HttpHeaders(store: header_store_clone(self.store))
 }
 
 // Creates empty mutable headers. No header values are joined or comma-combined.
 export fn headers() HttpHeaders {
-	return msstd_http_headers_new()
+	return HttpHeaders(store: header_store_new())
 }
 
 // Response status and headers shared by buffered and streaming response access.
@@ -234,7 +231,7 @@ fn HttpClient.request_raw(
 	max_response_bytes Int? = null,
 	timeout Duration? = null,
 ) RawResponse! {
-	return msstd_http_client_request_bytes(
+	got := http_client_send(
 		self.native,
 		method.to_string(),
 		url,
@@ -242,12 +239,12 @@ fn HttpClient.request_raw(
 		body,
 		max_response_bytes,
 		timeout,
-	)
+	)?
+	return ok(RawResponse(native: got))
 }
 
 // Reads `body` to its end, then sends it as the request body. The upload is buffered,
 // not streamed, so the whole body must fit in memory.
-// ms: allow_effect std.clock.read
 fn HttpClient.request_stream(
 	method HttpMethod,
 	url String,
@@ -351,45 +348,47 @@ export interface HttpExchange {
 	var fn write_bytes(data Bytes) Void!
 }
 
-// An `HttpExchange` over the runtime's exchange handle.
+// An `HttpExchange` over the Manuscript server exchange box.
 type ServerExchange {
-	native NativeExchange
+	addr Int
+	ws_ref WsExchangeRef
 }
 
 fn var ServerExchange.close() Void {
-	msstd_http_exchange_close(self.native)
+	ws_guard_close_now(self.ws_ref, self.addr)
+	serve_exchange_close(self.addr)
 }
 
 fn ServerExchange.headers() HttpHeaders {
-	return msstd_http_exchange_headers(self.native)
+	return HttpHeaders(store: serve_exchange_headers(self.addr))
 }
 
 fn ServerExchange.method() HttpMethod {
-	return method_of(msstd_http_exchange_method(self.native))
+	return method_of(serve_exchange_method(self.addr))
 }
 
 fn ServerExchange.path() String {
-	return msstd_http_exchange_path(self.native)
+	return serve_exchange_path(self.addr)
 }
 
 fn ServerExchange.protocol() String {
-	return msstd_http_exchange_protocol(self.native)
+	return serve_exchange_protocol(self.addr)
 }
 
 fn ServerExchange.query() String {
-	return msstd_http_exchange_query(self.native)
+	return serve_exchange_query(self.addr)
 }
 
 fn var ServerExchange.read(max_bytes Int?) Bytes?! {
-	return msstd_http_exchange_read(self.native, max_bytes)
+	return serve_exchange_read(self.addr, max_bytes)
 }
 
 fn var ServerExchange.send(status Int, headers HttpHeaders, body Bytes) Void! {
-	return msstd_http_exchange_send(self.native, status, headers, body)
+	return serve_exchange_send(self.addr, status, headers.store, body)
 }
 
 fn var ServerExchange.send_headers(status Int, headers HttpHeaders) Void! {
-	return msstd_http_exchange_send_headers(self.native, status, headers)
+	return serve_exchange_send_headers(self.addr, status, headers.store)
 }
 
 fn var ServerExchange.upgrade(
@@ -397,21 +396,23 @@ fn var ServerExchange.upgrade(
 	subprotocols List[String],
 	max_message_bytes Int?,
 ) WebSocket! {
-	native := msstd_http_exchange_upgrade(
-		self.native,
+	native := ws_server_upgrade(
+		self.addr,
+		self.headers(),
 		allowed_origins,
 		subprotocols,
 		max_message_bytes,
+		self.ws_ref,
 	)?
 	return ok(web_socket_from(native))
 }
 
 fn var ServerExchange.write(data String) Void! {
-	return msstd_http_exchange_write(self.native, data)
+	return serve_exchange_write_bytes(self.addr, data.view_bytes())
 }
 
 fn var ServerExchange.write_bytes(data Bytes) Void! {
-	return msstd_http_exchange_write_bytes(self.native, data)
+	return serve_exchange_write_bytes(self.addr, data)
 }
 
 // The `HttpMethod` a request line names; a token that is not one of the nine standard
@@ -430,15 +431,16 @@ fn method_of(move text String) HttpMethod {
 	return HttpMethod.Custom(value: text)
 }
 
-// The closure the runtime calls for each request: it presents the native exchange as
-// an `HttpExchange` to the program's handler and answers 1 when the handler failed, 0
+// The closure the runtime calls for each request: it presents the exchange as an
+// `HttpExchange` to the program's handler and answers 1 when the handler failed, 0
 // otherwise. The runtime reads only that flag, so the handler's result (and the `Error`
 // it may hold) is released here, by this function's own scope.
-export fn native_handler(
-	move handler fn(var HttpExchange) Void!
-) fn(move NativeExchange) Int {
-	return fn(move native NativeExchange) {
-		result := handler(ServerExchange(native: native))
+export fn native_handler(move handler fn(var HttpExchange) Void!) fn(Int) Int {
+	return fn(exchange_addr Int) {
+		guard := ws_guard_new(exchange_addr)
+		result := handler(
+			ServerExchange(addr: exchange_addr, ws_ref: ws_guard_ptr(guard))
+		)
 		if result.is_error() { return 1 }
 
 		return 0
@@ -545,27 +547,27 @@ export type HttpServerOptions {
 // call returns an independent copy.
 export opaque type RawResponse {
 	// The runtime handle; it is released by `close` and owned by this value.
-	native NativeResponseBody
+	native CurlBody
 }
 
 // Cancels the rest of the response and releases its connection. Safe to call
 // repeatedly; reads afterwards return EBADF. A fully read body lets the connection
 // be reused.
 fn move RawResponse.close() Void! {
-	msstd_http_body_close(self.native)
+	return self.native.close()
 }
 
 // Returns an independent copy of the response head (status and headers), including
 // after close.
 fn RawResponse.metadata() HttpResponseMetadata {
-	return msstd_http_body_metadata(self.native)
+	return self.native.metadata()
 }
 
 // Reads the rest of the body into one value, bounded by the request's
 // `max_response_bytes`. A plain HTTP/1.1 body of known length arrives straight into
 // the result without intermediate copies.
 fn RawResponse.read_all() Bytes! {
-	return msstd_http_body_read_all(self.native)
+	return self.native.read_all()
 }
 
 // A client response: the head and the body as a stream. Closing or dropping the body
@@ -585,22 +587,24 @@ fn move StreamingResponse.close() Void! {
 }
 
 type ResponseSource {
-	raw RawResponse
+	reader CurlBodyReader
 }
 
 fn var ResponseSource.next() Bytes?! {
-	return msstd_http_body_read(self.raw.native, null)
+	return self.reader.next_chunk()
 }
 
 fn move ResponseSource.close() Void! {
-	return self.raw.close()
+	return self.reader.close()
 }
 
 fn response(move raw RawResponse) StreamingResponse {
 	metadata := raw.metadata()
 	return StreamingResponse(
 		metadata: metadata,
-		body: ReadStream[Bytes](ResponseSource(raw)),
+		body: ReadStream[Bytes](
+			ResponseSource(reader: curl_body_reader(raw.native))
+		),
 	)
 }
 

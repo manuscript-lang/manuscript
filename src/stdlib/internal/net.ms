@@ -1,11 +1,9 @@
 import (
 	Bytes from "@std/bytes.ms",
-	ClientResponse, HttpClient, HttpClientOptions, HttpHeaders from "@std/net/http.ms",
-	Cidr, DnsKind, DnsRecord, IpAddress from "@std/net/ip.ms",
-	Datagram, Listener, Network from "@std/net/net.ms",
-	CertificateInfo, TlsInfo, TlsOptions from "@std/net/tls.ms",
-	RawWebSocketMessage, WebSocketWire from "@std/net/websocket.ms",
-	Duration, Timestamp from "@std/time.ms",
+	Ptr from "@std/c.ms",
+	Cidr, IpAddress from "@std/net/ip.ms",
+	Datagram from "@std/net/net.ms",
+	Duration from "@std/time.ms",
 )
 
 export extern type NativeConnection
@@ -17,37 +15,23 @@ export extern type NativeListener
 // ms: clonable
 export extern type NativeNetwork
 
-export extern type NativeWebSocket
+export extern fn msstd_net_ip_new(raw Bytes) IpAddress
 
-export extern fn msstd_net_ip_address_text(value IpAddress) String
+export extern fn msstd_net_cidr_new(raw Bytes) Cidr
 
-export extern fn msstd_net_ip_address_family(value IpAddress) Bool
+export extern fn msstd_net_ip_bytes(obj IpAddress) Bytes
 
-export extern fn msstd_net_cidr_text(value Cidr) String
-
-export extern fn msstd_net_contains_ip(cidr Cidr, address IpAddress) Bool!
-
-export extern fn msstd_net_parse_cidr(text String) Cidr!
-
-export extern fn msstd_net_parse_ip(text String) IpAddress!
+export extern fn msstd_net_cidr_bytes(obj Cidr) Bytes
 
 export extern fn msstd_net_network() NativeNetwork
-
-export extern fn msstd_tls_parse_certificates(
-	pem String,
-	max_certificates Int?,
-) List[CertificateInfo]!
-
-export extern fn msstd_tls_verify_certificates(
-	chain_pem,
-	roots_pem,
-	server_name String,
-	now Timestamp,
-) Void!
 
 export extern fn msstd_net_connection_share(handle NativeConnection) NativeConnection
 
 export extern fn msstd_net_connection_alias(handle NativeConnection) NativeConnection
+
+export extern fn msstd_net_connection_close(handle NativeConnection) Void
+
+export extern fn msstd_net_connection_is_closed(handle NativeConnection) Bool
 
 export extern fn msstd_net_connection_close_if_last(handle NativeConnection) Void
 
@@ -63,20 +47,6 @@ export extern fn msstd_net_connection_read(
 
 export extern fn msstd_net_connection_shutdown_write(handle NativeConnection) Void!
 
-export extern fn msstd_net_connection_start_tls(
-	handle NativeConnection,
-	options TlsOptions,
-	timeout Duration?,
-) NativeConnection!
-
-export extern fn msstd_net_connection_accept_tls(
-	handle NativeConnection,
-	options TlsOptions,
-	timeout Duration?,
-) NativeConnection!
-
-export extern fn msstd_net_connection_tls_info(handle NativeConnection) TlsInfo!
-
 export extern fn msstd_net_connection_write_bytes(
 	handle NativeConnection,
 	data Bytes,
@@ -89,6 +59,8 @@ export extern fn msstd_net_datagram_share(
 	handle NativeDatagramSocket
 ) NativeDatagramSocket
 
+export extern fn msstd_net_datagram_close(handle NativeDatagramSocket) Void
+
 export extern fn msstd_net_datagram_close_if_last(handle NativeDatagramSocket) Void
 
 export extern fn msstd_net_datagram_receive(
@@ -97,12 +69,21 @@ export extern fn msstd_net_datagram_receive(
 	timeout Duration?,
 ) Datagram!
 
-export extern fn msstd_net_datagram_send_bytes(
+export extern fn msstd_net_datagram_send_ip(
 	handle NativeDatagramSocket,
 	data Bytes,
-	address String,
+	ip String,
+	port Int,
+	is_v6 Bool,
 	timeout Duration?,
 ) Void!
+
+export extern fn msstd_net_listen_ip(
+	ip String,
+	port Int,
+	is_v6,
+	any_host Bool,
+) NativeListener!
 
 export extern fn msstd_net_listener_accept(
 	handle NativeListener,
@@ -131,105 +112,75 @@ export extern fn msstd_net_listener_address(handle NativeListener) String
 
 export extern fn msstd_net_listener_close(handle NativeListener) Void
 
-export extern fn msstd_websocket_share(handle NativeWebSocket) NativeWebSocket
-
-export extern fn msstd_websocket_close_if_last(handle NativeWebSocket) Void
-
-export extern fn msstd_websocket_ping_bytes(handle NativeWebSocket, data Bytes) Void!
-
-export extern fn msstd_websocket_receive(handle NativeWebSocket) RawWebSocketMessage?!
-
-export extern fn msstd_websocket_send_bytes(
-	handle NativeWebSocket,
-	data Bytes,
-	text Bool,
-) Void!
-
-export extern fn msstd_websocket_subprotocol(handle NativeWebSocket) String
-
-export extern fn msstd_net_network_bind_datagram(
-	net NativeNetwork,
-	address String,
-) NativeDatagramSocket!
-
 export extern fn msstd_net_network_close(net NativeNetwork) Void
 
-export extern fn msstd_net_network_connect(
+export extern fn msstd_net_network_is_open(net NativeNetwork) Bool
+
+export extern fn msstd_net_network_is_restricted(net NativeNetwork) Bool
+
+export extern fn msstd_net_network_allow_listen(net NativeNetwork) Bool
+
+export extern fn msstd_net_network_resolver(net NativeNetwork) String
+
+export extern fn msstd_net_network_allows_host(
 	net NativeNetwork,
-	address String,
-	timeout Duration?,
-) NativeConnection!
+	folded_host String,
+	is_ip,
+	ip_v6 Bool,
+	ip_bytes Bytes,
+) Bool
 
-export extern fn msstd_net_network_connect_tls_config(
+export extern fn msstd_net_network_allows_ip(
 	net NativeNetwork,
-	address String,
-	options TlsOptions,
-	timeout Duration?,
-) NativeConnection!
-
-export extern fn msstd_net_network_connect_unix(
-	net NativeNetwork,
-	path String,
-	timeout Duration?,
-) NativeConnection!
-
-export extern fn msstd_net_network_http_client(
-	net NativeNetwork,
-	options HttpClientOptions,
-) HttpClient!
-
-export extern fn msstd_net_network_listen(net NativeNetwork, address String) Listener!
-
-export extern fn msstd_net_network_listen_tls(
-	net NativeNetwork,
-	address String,
-	options TlsOptions,
-	handshake_timeout Duration?,
-) Listener!
-
-export extern fn msstd_net_network_listen_unix(net NativeNetwork, path String) Listener!
-
-export extern fn msstd_net_network_lookup(
-	net NativeNetwork,
-	name String,
-	max_records Int?,
-	timeout Duration?,
-) List[String]!
-
-export extern fn msstd_net_network_request_bytes(
-	net NativeNetwork,
-	method,
-	url String,
-	headers HttpHeaders,
-	body Bytes,
-	max_response_bytes Int?,
-	timeout Duration?,
-) ClientResponse!
-
-export extern fn msstd_net_network_resolve(
-	net NativeNetwork,
-	name String,
-	kind DnsKind,
-	max_records Int?,
-	timeout Duration?,
-) List[DnsRecord]!
+	ip_v6 Bool,
+	ip_bytes Bytes,
+) Bool
 
 export extern fn msstd_net_network_restrict(
 	net NativeNetwork,
-	hosts,
-	cidrs List[String],
+	folded_hosts List[String],
+	packed_cidrs Bytes,
 	allow_listen Bool,
-) Network!
-
-export extern fn msstd_net_network_web_socket(
-	net NativeNetwork,
-	url String,
-	headers HttpHeaders,
-	subprotocols List[String],
-	options WebSocketWire,
-) NativeWebSocket!
+) NativeNetwork!
 
 export extern fn msstd_net_network_with_resolver(
 	net NativeNetwork,
 	address String,
-) Network!
+) NativeNetwork!
+
+export extern fn msstd_net_network_dial(
+	net NativeNetwork,
+	target String,
+	port Int,
+	timeout Duration?,
+) NativeConnection!
+
+export extern fn msstd_net_network_bind_listener(
+	net NativeNetwork,
+	target String,
+	port Int,
+	flags UInt8,
+) NativeListener!
+
+export extern fn msstd_net_network_bind_dgram(
+	net NativeNetwork,
+	target String,
+	port Int,
+	flags UInt8,
+) NativeDatagramSocket!
+
+export extern fn msstd_net_network_lookup_sys(
+	net NativeNetwork,
+	name String,
+	family Int,
+	max_records Int?,
+	timeout Duration?,
+) List[String]!
+
+export extern fn msstd_net_tls_upgrade(
+	handle NativeConnection,
+	ctx Ptr[Void],
+	server_name String,
+	consume_old Bool,
+	timeout Duration?,
+) NativeConnection!

@@ -7,5 +7,5 @@ Verified: deferred `ReadStream` operations (`next()`) run on the waiting task's 
 `run_deferred` folds both the promise's own limit and the inherited deadline (`msrt_promise_wait_any` checks already-completed inputs before starting deferred work).
 
 Apply when: adding a native that parks (`wait_fd`, `sleep`, token, blocking pool) under a stream `next()`.
-Evidence: [net fixture](../../../tests/lang/stdlib/net.ms), [wait-first fixture](../../../tests/lang/stdlib/promise-wait-first.ms), `src/runtime/core/promise_wait.c`, `src/runtime/std/net_core.c`.
+Evidence: [net fixture](../../../tests/lang/stdlib/net.ms), [wait-first fixture](../../../tests/lang/stdlib/promise-wait-first.ms), `src/runtime/core/promise_wait.c`, `src/runtime/std/net_rt.c`.
 Verify: a timed stream read on a silent socket returns a timeout error promptly without hanging.
