@@ -19,8 +19,6 @@ uint8_t msstd_http_headers_append(const MsObj *h, const MsString *name, const Ms
 uint8_t msstd_http_headers_values(const MsObj *h, const MsString *name, MsList *out);
 /* ms-sig: msstd_http_headers_names(handle h: *const ObjCell<Headers>, out: *mut VecVal) @end */
 void msstd_http_headers_names(const MsObj *h, MsList *out);
-/* ms-sig: msstd_http_headers_remove(handle h: *const ObjCell<Headers>, name: *const StrVal) -> u8
- * */
 uint8_t msstd_http_headers_remove(const MsObj *h, const MsString *name);
 /* ms-sig: msstd_http_headers_clone(handle h: *const ObjCell<Headers>) -> *mut ObjCell<Headers>
  * @end */

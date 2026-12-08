@@ -33,13 +33,9 @@ void msrt_promise_on_cancel(int64_t id, int64_t cancel);
 void msrt_promise_put(int64_t id, uint8_t *value, const MsTypeDesc *d, int64_t failed);
 int64_t msrt_promise_run_watched(int64_t id, int64_t group, const MsList *ids, int64_t from);
 int64_t msrt_promise_sleep(int64_t ns);
-/* ms-sig: msrt_promise_start(work: *mut Closure, site: *const StrVal) -> i64 */
 int64_t msrt_promise_start(MsObj *work, const MsString *site);
-/* ms-sig: msrt_promise_start_here(work: *mut Closure, site: *const StrVal) -> i64 */
 int64_t msrt_promise_start_here(MsObj *work, const MsString *site);
-/* ms-sig: msrt_promise_start_idle(work: *mut Closure, site: *const StrVal) -> i64 */
 int64_t msrt_promise_start_idle(MsObj *work, const MsString *site);
-/* ms-sig: msrt_promise_start_spread(work: *mut Closure, site: *const StrVal) -> i64 */
 int64_t msrt_promise_start_spread(MsObj *work, const MsString *site);
 /* Waits for `id` without a limit and moves its value out: 0 when it ended any other way, which a wait then names. */
 /* ms-sig: msrt_promise_result(id: i64, d: ValueDesc, out: *mut u8) -> u8 */
