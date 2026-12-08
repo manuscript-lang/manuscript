@@ -594,8 +594,24 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
       if (moved) {
         fn->native_moves |= 1u << out->count;
       }
-      out->wanted[out->count++] = by_address ? fn_spill_operand(fn, args[index], moved) : args[index];
       const MirTyData *kind = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, args[index]));
+      if (kind->kind == MK_FN && ms_ty_row(&program->types, params[index].ty)->kind == MS_TY_FUNCTION) { /* a closure parameter: the callback that calls it, then the closure as its environment */
+        const MsTyTable *types = &program->types;
+        const MsTy declared = params[index].ty;
+        const bool replaces = ms_ty_param_count(types, declared) == 1 && ms_ty_params(types, declared)[0].ty == ms_ty_row(types, declared)->result;
+        const uint32_t thunk = fn_closure_thunk(fn, mir_b_ty(&fn->b, args[index]), replaces);
+        if (thunk == MIR_NONE) {
+          return false;
+        }
+        if (replaces && index > 0 && mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, args[0]))) {
+          fn->update_thunk = thunk; /* `Map.update` runs the callback in line when the key is present */
+          fn->update_map = mir_b_ty(&fn->b, args[0]);
+        }
+        out->wanted[out->count++] = fn_emit0(fn, MOP_FuncAddr, mir_imm_func(thunk), MIR_PTR);
+        out->wanted[out->count++] = args[index];
+        continue;
+      }
+      out->wanted[out->count++] = by_address ? fn_spill_operand(fn, args[index], moved) : args[index];
       if (!described && mir_ty_is_map_or_set(fn->cx->module, mir_b_ty(&fn->b, args[index])) && kind->nargs > 0) {
         out->wanted[out->count++] = mir_b_type_desc(&fn->b, kind->args[0]); /* the key (a set's element) */
         if (kind->nargs > 1) {

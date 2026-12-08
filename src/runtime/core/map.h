@@ -32,7 +32,6 @@ uint8_t msrt_map_entry_ptrs(const MsMap *m, const MsTypeDesc *kd, const MsTypeDe
 void msrt_map_add(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val);
 void msrt_map_add_default(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val);
 typedef void (*MsUpdateFn)(uint8_t *env, uint8_t *slot);
-/* ms-sig: msrt_map_update(m: *mut MapVal, kd: KeyDesc, vd: ValDesc, key: *const u8, initial: *mut u8, step: CmpFn, env: *mut u8) @method=Map.update */
 void msrt_map_update(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key, uint8_t *initial,
                      MsUpdateFn step, uint8_t *env);
 void msrt_map_remove(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key);

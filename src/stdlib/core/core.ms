@@ -726,6 +726,16 @@ extern fn msrt_map_add[K Hashable, V](var map Map[K, V], move key K, move value 
 // Removes an equal key.
 extern fn msrt_map_remove[K Hashable, V](var map Map[K, V], key K) Void
 
+// Stores `change` applied to the value of `key`, or to `initial` when the key is
+// absent. The compiler passes `change` as a callback that replaces the value at the
+// address it gets, then the closure itself.
+extern fn msrt_map_update[K Hashable, V](
+	var map Map[K, V],
+	key K,
+	move initial V,
+	change fn(V) V
+) Void
+
 // Copies every entry of `other` into `map`.
 extern fn msrt_map_merge[K Hashable, V](var map Map[K, V], hold other Map[K, V]) Void
 
