@@ -460,6 +460,31 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
   ms_free(file_counts);
 }
 
+void mir_cgu_plan_build_file(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, MsSpan tag,
+                             bool defines_main, MirCguPlan *out) {
+  out->arena = ms_arena_new();
+  out->multi = true;
+  out->ncgus = 1;
+  out->cgus = MS_ARENA_NEW_ARRAY(&out->arena, MirCgu, 1);
+  MirCgu *cgu = &out->cgus[0];
+  cgu->tag = ms_arena_copy(&out->arena, tag);
+  cgu->defines_data = true;
+  cgu->defines_main = defines_main;
+  const uint32_t nfuncs = (uint32_t)module->funcs.len;
+  cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)nfuncs + 1);
+  cgu->nfuncs = 0;
+  for (uint32_t fi = 0; fi < nfuncs; fi++) {
+    if (module->funcs.ptr[fi].blocks.len > 0) {
+      cgu->funcs[cgu->nfuncs++] = fi;
+    }
+  }
+  CguScratch sc = {0};
+  cgu_scratch_ensure(&sc, nfuncs, (uint32_t)module->externs.len,
+                     data != NULL ? (uint32_t)data->syms.len : 0, (uint32_t)module->files.len);
+  finalize_cgu(&out->arena, module, data, full_tables, cgu, true, &sc);
+  cgu_scratch_free(&sc);
+}
+
 void mir_cgu_plan_free(MirCguPlan *plan) {
   ms_arena_free(&plan->arena);
   plan->cgus = NULL;

@@ -164,7 +164,7 @@ static bool func_parks(const MirModule *module, const MirFunc *func, const bool 
 bool *mir_parking_funcs(MsArena *arena, const MirModule *module) {
   bool *parks = MS_ARENA_NEW_ARRAY(arena, bool, module->funcs.len + 1);
   for (size_t func = 0; func < module->funcs.len; func++) {
-    parks[func] = func_parks(module, &module->funcs.ptr[func], NULL);
+    parks[func] = module->funcs.ptr[func].linkage == ML_IMPORT || func_parks(module, &module->funcs.ptr[func], NULL);
   }
   for (bool changed = true; changed;) { /* propagate to callers until nothing changes */
     changed = false;

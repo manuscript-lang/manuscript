@@ -181,8 +181,8 @@ file(WRITE "${WORK}/src/b.ms"
   "export fn compute_b(n Int) Int {\n  if n <= 0 {\n    s := extra_b(1)\n    return 8 + s.length() - s.length()\n  }\n  return compute_b(n - 1) + n * 2\n}\n\n"
   "export fn explode(x Int) Int {\n  if x < 0 { return explode(x + 1) }\n  xs := [1, 2, 3]\n  return xs[x]\n}\n")
 run_checked("debug 1-file edit" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg3${exe_suffix}")
-if(NOT LAST_ERR MATCHES "cache: [3-9][0-9]* hit, [1-9][0-9]* miss")
-  message(FATAL_ERROR "expected partial per-file Debug hit after editing b.ms, got stderr:\n${LAST_ERR}")
+if(NOT LAST_ERR MATCHES "cache: 4 hit, 1 miss")
+  message(FATAL_ERROR "expected exact 1-file Debug miss (4 hit, 1 miss) after editing b.ms, got stderr:\n${LAST_ERR}")
 endif()
 if(NOT LAST_ERR MATCHES "mod cache: 3 hit, 1 miss")
   message(FATAL_ERROR "expected mod cache early cutoff (3 hit, 1 miss) after body-only edit, got stderr:\n${LAST_ERR}")
@@ -194,6 +194,38 @@ endif()
 
 set(ENV{MS_CACHE} "verify")
 run_checked("debug verify" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg4${exe_suffix}")
+
+# 1b. Per-file Debug: editing a generic function body in a dependency invalidates the caller's .o,
+# and cross-file interface matching works via vtable type_id with CL_LOCAL vtables.
+set(ENV{MS_CACHE} "on")
+set(GEN_WORK "${WORK}/gen_probe")
+file(MAKE_DIRECTORY "${GEN_WORK}/src")
+file(WRITE "${GEN_WORK}/ms.toml" "[project]\nname = \"gen_probe\"\nsource = \"src\"\nentry = \"src/main.ms\"\n")
+file(WRITE "${GEN_WORK}/src/b.ms"
+  "export interface Same {\n  fn same(other Self) Bool\n}\n"
+  "export type Box { value Int }\n"
+  "fn Box.same(other Box) Bool { return self.value == other.value }\n"
+  "export fn make_same(v Int) Same { return Box(value: v) }\n"
+  "export fn pick[T](x T, n Int) Int { return n + 1 }\n")
+file(WRITE "${GEN_WORK}/src/main.ms"
+  "import Same, Box, make_same, pick from \"./b.ms\"\n"
+  "fn main() Void {\n  a := pick(42, 10)\n  b Same := Box(value: 7)\n  ok := b.same(make_same(7))\n  print(f\"{a},{ok}\")\n}\n")
+run_checked("gen_probe cold" "${MS_C}" build "${GEN_WORK}/ms.toml" --build-type Debug -o "${GEN_WORK}/g1${exe_suffix}")
+run_checked("gen_probe run 1" "${GEN_WORK}/g1${exe_suffix}")
+if(NOT LAST_OUT MATCHES "11,true")
+  message(FATAL_ERROR "gen_probe 1 printed '${LAST_OUT}', expected '11,true'")
+endif()
+file(WRITE "${GEN_WORK}/src/b.ms"
+  "export interface Same {\n  fn same(other Self) Bool\n}\n"
+  "export type Box { value Int }\n"
+  "fn Box.same(other Box) Bool { return self.value == other.value }\n"
+  "export fn make_same(v Int) Same { return Box(value: v) }\n"
+  "export fn pick[T](x T, n Int) Int { return n + 9 }\n")
+run_checked("gen_probe generic body edit" "${MS_C}" build "${GEN_WORK}/ms.toml" --build-type Debug -o "${GEN_WORK}/g2${exe_suffix}")
+run_checked("gen_probe run 2" "${GEN_WORK}/g2${exe_suffix}")
+if(NOT LAST_OUT MATCHES "19,true")
+  message(FATAL_ERROR "gen_probe 2 printed '${LAST_OUT}', expected '19,true' (stale caller .o after generic body edit)")
+endif()
 
 # 2. Release (LLVM per-file CGUs with MS_UNITS=2): cold miss -> warm .mslink hit -> deleted .o fallback -> 1-file edit -> verify.
 set(ENV{MS_CACHE} "on")

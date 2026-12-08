@@ -670,6 +670,10 @@ static bool il_has_indirect_call(const MirModule *m, const MirFunc *f) {
       if (inst->op == MOP_CallInd || inst->op == MOP_CallMethod) {
         return true;
       }
+      if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC && inst->imm.a < m->funcs.len &&
+          m->funcs.ptr[inst->imm.a].linkage == ML_IMPORT) {
+        return true;
+      }
       if (inst->op == MOP_CallRt && inst->imm.tag == MI_EXT) {
         const MirExtern *ext = &m->externs.ptr[inst->imm.a];
         if (!ext->leaf && !ext->pure && ext->role != MR_UNWINDING) {
@@ -688,7 +692,7 @@ static bool il_strip_depth(MirModule *m, bool early) {
   bool *indirect = MS_ARENA_NEW_ARRAY(&arena, bool, m->funcs.len);
   for (uint32_t i = 0; i < m->funcs.len; i++) {
     indirect[i] = il_has_indirect_call(m, &m->funcs.ptr[i]);
-    if (m->funcs.ptr[i].kind != MFK_NORMAL) {
+    if (m->funcs.ptr[i].kind != MFK_NORMAL || m->funcs.ptr[i].linkage == ML_EXPORT) {
       itargets[g.nit++] = i;
     }
   }

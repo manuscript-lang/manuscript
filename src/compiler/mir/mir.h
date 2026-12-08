@@ -285,7 +285,7 @@ typedef struct MirBlockData {
 
 MS_LIST_DEFINE(MirBlockList, mir_block_list, MirBlockData)
 
-typedef enum MirLinkage { ML_INTERNAL, ML_EXPORT } MirLinkage;
+typedef enum MirLinkage { ML_INTERNAL, ML_EXPORT, ML_IMPORT } MirLinkage;
 typedef enum MirInline { MINL_AUTO, MINL_ALWAYS, MINL_NEVER } MirInline;
 typedef enum MirFuncKind { MFK_NORMAL, MFK_CLOSURE, MFK_METHOD } MirFuncKind;
 typedef enum MirSort { MSORT_NONE, MSORT_GENERIC, MSORT_SPECIALIZED } MirSort;
@@ -505,6 +505,7 @@ typedef struct MirVtable {
   uint32_t nmethods;
   MirTy data_ty;
   uint32_t close_drop; /* function id + 1 of the payload drop that closes a resource, or 0 for the type's plain drop */
+  uint64_t type_id;    /* module-qualified (iface, receiver) hash for cross-object MOP_IfaceIs; 0 falls back to pointer eq */
 } MirVtable;
 
 MS_LIST_DEFINE(MirVtableList, mir_vtable_list, MirVtable)
@@ -531,6 +532,7 @@ typedef struct MirModule {
   uint32_t entry; /* function id or MIR_NONE */
   uint32_t inline_base; /* instruction count up to which the optimiser inlines a callee; set by mir_optimize; 0 for the default */
   bool drops_cached; /* true once type_defs and alts are populated, so mir_needs_drop may memoize declaration types */
+  bool single_thread; /* true when mir_optimize runs inside an outer parallel worker (no nested thread pool) */
   /* Declaration index by name id, MIR_NONE where the name declares nothing; the first declaration wins. */
   MirIdList by_func, by_type, by_extern;
 } MirModule;

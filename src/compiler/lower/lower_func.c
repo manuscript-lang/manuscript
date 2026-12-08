@@ -401,6 +401,12 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
                         ret_data->kind == MK_OPT && mir_ty_opt_boxed(cx->module, ret_data->elem));
 }
 
+static bool is_non_generic_user_target(const Lower *cx, const LowerTarget *target, uint32_t nargs) {
+  return cx->per_file && nargs == 0 && target->nvariables == 0 && target->outer.len == 0 &&
+         (target->func == NULL || target->func->type_params.len == 0) &&
+         ms_check_is_user_module(cx->program, target->module) && !target->entry;
+}
+
 /* Reserves the MIR function of an instance: its signature, and a body that is `unreachable` until lowered. */
 static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs) {
   if (target->func != NULL && target->func->deferred) {
@@ -441,8 +447,10 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
                              : plain_ret;
   const bool ok_borrowed = view_ret != plain_ret;
   const MirTy ret = target->entry && view_ret == MIR_VOID ? MIR_INT : view_ret;
+  const bool ext_user = is_non_generic_user_target(cx, target, nargs);
+  const MsName sym_name = ext_user ? lower_ext_func_name(cx, target) : instance_name(cx, target, args, nargs);
   MirFunc func;
-  mir_func_init(cx->module, &func, instance_name(cx, target, args, nargs), mir_params, count, ret);
+  mir_func_init(cx->module, &func, sym_name, mir_params, count, ret);
   func.display = lower_trace_name(cx, target->receiver, target->name);
   func.closer = target->receiver != MS_TY_NONE && (target->receiver_flags & MS_PARAM_MOVE) != 0 &&
                 ms_span_is_text(ms_names_span(cx->program->names, target->name), "close");
@@ -454,6 +462,18 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
      * box and never the payload), and the caller drops it like any owned value (design/proposals/owned-interface-views.md). */
     func.ret_borrowed = false;
     func.ret_view = true;
+  }
+  if (ext_user) {
+    func.loc = (MirLoc){lower_file(cx, target->module), 0, 0, 0};
+    if (target->module == cx->only_module) {
+      func.linkage = ML_EXPORT;
+    } else {
+      func.linkage = ML_IMPORT;
+      mir_block_list_free(&func.blocks);
+      if (ret != MIR_VOID && mir_needs_drop(cx->module, ret)) {
+        func.ret_view = true;
+      }
+    }
   }
   /* A function that takes a closure and keeps it (a promise's entry) holds what a closure into its maker's frame
    * borrows until the result is dropped. */
@@ -476,8 +496,9 @@ uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, 
     return cx->instances.ptr[id].func;
   }
   const uint32_t func = reserve(cx, target, concrete, nargs);
+  const bool imported = is_non_generic_user_target(cx, target, nargs) && target->module != cx->only_module;
   /* Names are dense, so a new key's id is the next index. */
-  lower_instance_list_push(&cx->instances, (LowerInstance){*target, concrete, nargs, func, false});
+  lower_instance_list_push(&cx->instances, (LowerInstance){*target, concrete, nargs, func, imported});
   return func;
 }
 
@@ -776,7 +797,7 @@ static MirValue entry_success_status(Lower *cx, MirBuilder *b, const MirAltDef *
   return mir_b_select(b, some, inner, mir_b_iconst(b, 0));
 }
 
-static uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
+uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
   const MirFunc *main = &cx->module->funcs.ptr[main_func];
   const MirTyData *ret = mir_ty_data(cx->module, main->ret);
   const bool is_result = main->ret != MIR_VOID && ret->kind == MK_ALT && cx->module->alts.ptr[ret->id].std == MSTD_RESULT;

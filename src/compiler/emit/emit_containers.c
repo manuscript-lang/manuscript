@@ -224,8 +224,20 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     *handled = false;
     return true;
   case MOP_IfaceIs: {
-    char want[24];
+    if (inst->imm.a >= cx->module->vtables.len) {
+      return false;
+    }
+    const MirVtable *vt = &cx->module->vtables.ptr[inst->imm.a];
     untag(cx, inst->args[0], table, sizeof table);
+    if (vt->type_id != 0) {
+      const uint32_t n = cx->next++;
+      ms_strbuild_printf(cx->out, "  %%t%uid = add i64 %s, %u\n", n, table, (vt->nmethods + 3) * 8);
+      ms_strbuild_printf(cx->out, "  %%p%uid = inttoptr i64 %%t%uid to ptr\n  %%k%uid = load i64, ptr %%p%uid, align 8\n",
+                         n, n, n, n);
+      ms_strbuild_printf(cx->out, "  %%v%u = icmp eq i64 %%k%uid, %lld\n", inst->res, n, (long long)vt->type_id);
+      return true;
+    }
+    char want[24];
     if (!vtable_word(cx, inst->imm.a, want, sizeof want)) {
       return false;
     }

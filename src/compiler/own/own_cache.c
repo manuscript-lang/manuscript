@@ -463,6 +463,8 @@ void ms_own_check_cached(MsCheckProgram *program, const MsOwnCacheOptions *optio
       }
       for (uint32_t m = 0; m < user_modules; m++) {
         compute_own_key(program, &deps, m, user_modules, summaries, seen, stack, by_id, keys[m]);
+        __builtin_memcpy(program->modules.ptr[m].own_key, keys[m], MS_CACHE_KEY_LEN);
+        program->modules.ptr[m].has_own_key = true;
         MsStrBuild enc = ms_strbuild_new();
         if (encode_own_facts(program, m, &enc)) {
           const MsSpan key = ms_span_of(keys[m], MS_CACHE_KEY_LEN);
@@ -575,6 +577,15 @@ void ms_own_check_cached(MsCheckProgram *program, const MsOwnCacheOptions *optio
       clear_own_facts(&program->modules.ptr[m].facts);
     }
     ms_own_check(program);
+  }
+
+  if (program->diagnostics.len == 0) {
+    for (uint32_t m = 0; m < user_modules; m++) {
+      if (key_valid[m]) {
+        __builtin_memcpy(program->modules.ptr[m].own_key, keys[m], MS_CACHE_KEY_LEN);
+        program->modules.ptr[m].has_own_key = true;
+      }
+    }
   }
 
   if (options != NULL) {

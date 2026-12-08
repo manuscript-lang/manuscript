@@ -783,7 +783,11 @@ bool opt_entry_ranges(MirModule *m) {
       pool->tracked = cx.tracked;
       pool->work = work;
       pool->out = out;
-      (void)ms_parallel_for(nwork, 4, en_worker, pool);
+      if (m->single_thread) {
+        for (uint32_t idx = 0; idx < nwork; idx++) en_worker(pool, 0, idx);
+      } else {
+        (void)ms_parallel_for(nwork, 4, en_worker, pool);
+      }
       for (uint32_t idx = 0; idx < nwork; idx++) {
         MirFunc *f = &m->funcs.ptr[work[idx]];
         f->entry = NULL;

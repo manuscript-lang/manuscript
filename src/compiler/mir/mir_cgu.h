@@ -95,6 +95,10 @@ typedef struct MirCguPlan {
 void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, bool single_unit,
                         MirCguPlan *out);
 
+/* Builds a 1-CGU plan for a single independently lowered file module (excluding 0-block ML_IMPORT stubs from funcs). */
+void mir_cgu_plan_build_file(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, MsSpan tag,
+                             bool defines_main, MirCguPlan *out);
+
 void mir_cgu_plan_free(MirCguPlan *plan);
 
 #endif

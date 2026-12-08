@@ -9,6 +9,7 @@
 #include "base/clock.h"
 #include "base/env.h"
 #include "base/parallel.h"
+#include "base/sha256.h"
 #include "cli/cache_keys.h"
 #include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_emit.h"
@@ -496,6 +497,281 @@ bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const Backend
   return ok;
 }
 
+/* ---- per-file independent Debug compilation (cache-before-lower) ---- */
+
+static void pf_hash_u8(MsSha256 *ctx, uint8_t v) { ms_sha256_update(ctx, ms_span_of(&v, 1)); }
+
+static void pf_hash_u32(MsSha256 *ctx, uint32_t v) {
+  const uint8_t b[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)};
+  ms_sha256_update(ctx, ms_span_of(b, 4));
+}
+
+static void pf_hash_span(MsSha256 *ctx, MsSpan s) {
+  pf_hash_u32(ctx, (uint32_t)s.len);
+  if (s.len > 0) ms_sha256_update(ctx, s);
+}
+
+static MsSpan pf_table_symbol(MsArena *arena, MsSpan tag) {
+  uint8_t full[MS_SHA256_HEX_LEN];
+  ms_sha256_hex(tag, full);
+  MsStrBuild buf = ms_strbuild_new();
+  ms_strbuild_append_text(&buf, "ms_tables_");
+  ms_strbuild_append(&buf, ms_span_of(full, 16));
+  const MsSpan out = ms_arena_copy(arena, ms_strbuild_span(&buf));
+  ms_strbuild_free(&buf);
+  return out;
+}
+
+static void pf_file_key(MsSpan compiler_id, MsSpan cranelift_id, MsSpan triple, const MsModuleInfo *info,
+                        const uint8_t dep_hash[32], bool is_entry, const BackendOptions *options, MsSpan opt_cfg,
+                        uint8_t out_key[MS_CACHE_KEY_LEN]) {
+  MsSha256 ctx;
+  ms_sha256_init(&ctx);
+  ms_sha256_update(&ctx, ms_span_of_text("ms-file-obj-v1"));
+  pf_hash_span(&ctx, compiler_id);
+  pf_hash_span(&ctx, cranelift_id);
+  pf_hash_span(&ctx, triple);
+  ms_sha256_update(&ctx, ms_span_of(info->mod_key, MS_CACHE_KEY_LEN));
+  ms_sha256_update(&ctx, ms_span_of(info->own_key, MS_CACHE_KEY_LEN));
+  ms_sha256_update(&ctx, ms_span_of(dep_hash, 32));
+  pf_hash_u8(&ctx, is_entry ? 1 : 0);
+  pf_hash_u8(&ctx, options->optimize ? 1 : 0);
+  pf_hash_u8(&ctx, options->compact ? 1 : 0);
+  pf_hash_u8(&ctx, options->unchecked ? 1 : 0);
+  pf_hash_u8(&ctx, options->count_ops ? 1 : 0);
+  pf_hash_u8(&ctx, options->poison_slots ? 1 : 0);
+  pf_hash_u32(&ctx, options->wide_leaves);
+  pf_hash_span(&ctx, opt_cfg);
+  uint8_t full[MS_SHA256_HEX_LEN];
+  ms_sha256_finish_hex(&ctx, full);
+  __builtin_memcpy(out_key, full, MS_CACHE_KEY_LEN);
+}
+
+typedef struct PerFilePool {
+  const BackendOptions *options;
+  MirModule *mods;
+  const uint32_t *miss_files;
+  const MsSpan *tags;
+  const MsSpan *table_symbols;
+  uint32_t nfiles;
+  uint32_t entry_module;
+  uint32_t miss_count;
+  bool tables_miss;
+  BackendUnit *units;
+  MsStrBuild *whys;
+  bool *oks;
+  atomic_uint_fast32_t next;
+} PerFilePool;
+
+static void run_per_file_worker(void *arg) {
+  PerFilePool *p = arg;
+  const uint32_t total_jobs = p->miss_count + (p->tables_miss ? 1u : 0u);
+  for (;;) {
+    const uint32_t idx = (uint32_t)atomic_fetch_add_explicit(&p->next, 1, memory_order_relaxed);
+    if (idx >= total_jobs) return;
+    if (idx == p->miss_count) {
+      p->oks[idx] = clx_emit_tables_set(p->table_symbols, p->nfiles, &p->units[p->nfiles].object, &p->whys[idx]);
+      continue;
+    }
+    const uint32_t m = p->miss_files[idx];
+    MirModule *mod = &p->mods[idx];
+    MirData data = {0};
+    bool ok = run_passes(mod, p->options, &data, &p->whys[idx]);
+    if (ok) {
+      MirTableInfo tables = {0};
+      MsArena table_arena = ms_arena_new();
+      mir_table_info(&table_arena, mod, &tables);
+      mir_name_symbols(mod);
+      mir_data_name_symbols(mod, &data);
+      MirCguPlan plan = {0};
+      mir_cgu_plan_build_file(mod, &data, &tables, p->tags[m], m == p->entry_module, &plan);
+      const ClOptions cl = {.export_all = false, .per_file = true, .places = true,
+                            .wide_leaves = p->options->wide_leaves, .tables = &tables};
+      ok = clx_emit_cgu(mod, &data, &plan.cgus[0], true, &cl, &p->units[m].object, &p->whys[idx]);
+      mir_cgu_plan_free(&plan);
+      ms_arena_free(&table_arena);
+    }
+    mir_data_free(&data);
+    mir_module_free(mod);
+    p->oks[idx] = ok;
+  }
+}
+
+static bool can_use_per_file_debug(const MsCheckProgram *program, const BackendOptions *options) {
+  if (options->cranelift.len == 0 || options->units == 1 || options->tests || options->bench) return false;
+  if (program->user_modules <= 1 || program->user_modules > program->modules.len) return false;
+  if (options->cache != NULL && options->cache->mode != MS_CACHE_OFF) {
+    for (uint32_t m = 0; m < program->user_modules; m++) {
+      if (!program->modules.ptr[m].has_mod_key || !program->modules.ptr[m].has_own_key) return false;
+    }
+  }
+  return true;
+}
+
+static bool compile_per_file_debug(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options,
+                                   BackendProgram *out, MsStrBuild *why) {
+  const bool report = ms_build_times_enabled();
+  int64_t mark = ms_clock_ns();
+  const uint32_t n = program->user_modules;
+  const uint32_t total = n + 1;
+  out->units = ms_alloc_zeroed((size_t)total * sizeof *out->units);
+  out->nunits = total;
+  for (uint32_t u = 0; u < total; u++) {
+    out->units[u].ir = ms_strbuild_new();
+    out->units[u].object = ms_strbuild_new();
+    out->units[u].cached_object = ms_string_empty();
+  }
+
+  MsSpan *tags = ms_alloc((size_t)n * sizeof *tags);
+  MsSpan *table_symbols = ms_alloc((size_t)n * sizeof *table_symbols);
+  for (uint32_t m = 0; m < n; m++) {
+    tags[m] = ms_names_span(program->names, program->modules.ptr[m].id);
+    table_symbols[m] = pf_table_symbol(&out->arena, tags[m]);
+  }
+
+  MsCache *cache = options->cache;
+  const bool use_cache = cache != NULL && cache->mode != MS_CACHE_OFF;
+  uint32_t *miss_files = ms_alloc((size_t)n * sizeof *miss_files);
+  uint32_t miss_count = 0;
+  bool tables_miss = true;
+
+  uint8_t *referenced_fns = ms_lower_referenced_fns(program, entry_module);
+
+  if (use_cache) {
+    uint8_t (*dep_hashes)[32] = ms_alloc_zeroed((size_t)n * sizeof *dep_hashes);
+    ms_lower_file_dep_hashes(program, referenced_fns, dep_hashes);
+    const MsSpan compiler_id = ms_string_span(&cache->compiler_id);
+    const MsSpan cranelift_id = ms_cli_backend_binary_id(true, options->cranelift);
+    const MsSpan triple = emit_host_triple();
+    MsStrBuild opt_cfg = ms_strbuild_new();
+    mir_optimize_config(&opt_cfg);
+    for (uint32_t m = 0; m < n; m++) {
+      pf_file_key(compiler_id, cranelift_id, triple, &program->modules.ptr[m], dep_hashes[m], m == entry_module,
+                  options, ms_strbuild_span(&opt_cfg), out->units[m].cache_key);
+      out->units[m].has_key = true;
+      if (cache->mode == MS_CACHE_ON) {
+        MsStrBuild cached_path = ms_strbuild_new();
+        if (ms_cache_lookup(cache, ms_span_of(out->units[m].cache_key, MS_CACHE_KEY_LEN), &cached_path)) {
+          out->units[m].cached_object = ms_strbuild_finish(&cached_path);
+          out->units[m].cache_hit = true;
+          continue;
+        }
+        ms_strbuild_free(&cached_path);
+      }
+      miss_files[miss_count++] = m;
+    }
+    ms_cli_tables_set_key(compiler_id, cranelift_id, triple, "cl", table_symbols, n, out->units[n].cache_key);
+    out->units[n].has_key = true;
+    if (cache->mode == MS_CACHE_ON) {
+      MsStrBuild cached_path = ms_strbuild_new();
+      if (ms_cache_lookup(cache, ms_span_of(out->units[n].cache_key, MS_CACHE_KEY_LEN), &cached_path)) {
+        out->units[n].cached_object = ms_strbuild_finish(&cached_path);
+        out->units[n].cache_hit = true;
+        tables_miss = false;
+      } else {
+        ms_strbuild_free(&cached_path);
+      }
+    }
+    ms_strbuild_free(&opt_cfg);
+    ms_free(dep_hashes);
+  } else {
+    for (uint32_t m = 0; m < n; m++) miss_files[miss_count++] = m;
+  }
+
+  bool ok = true;
+  MirModule *mods = miss_count > 0 ? ms_alloc_zeroed((size_t)miss_count * sizeof *mods) : NULL;
+  uint32_t lowered = 0;
+  for (uint32_t i = 0; ok && i < miss_count; i++) {
+    const uint32_t m = miss_files[i];
+    mir_module_init(&mods[i]);
+    mods[i].single_thread = true;
+    lowered = i + 1;
+    ok = ms_lower_file(program, m, m == entry_module, referenced_fns, &mods[i], why);
+  }
+  ms_free(referenced_fns);
+  ms_build_time_step(report, "  lower", &mark);
+  if (!ok) {
+    for (uint32_t i = 0; i < lowered; i++) mir_module_free(&mods[i]);
+    const MsSpan text = ms_strbuild_span(why);
+    size_t at = 0;
+    if (ms_span_find(text, ms_span_of_text(INTERNAL_PREFIX), &at)) append_report_advice(why);
+  }
+
+  const uint32_t total_jobs = miss_count + (tables_miss ? 1u : 0u);
+  if (ok && total_jobs > 0) {
+    ok = cranelift_load(options->cranelift, why);
+    if (!ok) {
+      for (uint32_t i = 0; i < lowered; i++) mir_module_free(&mods[i]);
+    }
+  }
+  if (ok && total_jobs > 0) {
+    mir_optimize_prepare_env();
+    MsStrBuild *whys = ms_alloc((size_t)total_jobs * sizeof *whys);
+    bool *oks = ms_alloc_zeroed((size_t)total_jobs * sizeof *oks);
+    for (uint32_t i = 0; i < total_jobs; i++) whys[i] = ms_strbuild_new();
+    PerFilePool pool = {.options = options, .mods = mods, .miss_files = miss_files, .tags = tags,
+                        .table_symbols = table_symbols, .nfiles = n, .entry_module = entry_module,
+                        .miss_count = miss_count, .tables_miss = tables_miss, .units = out->units,
+                        .whys = whys, .oks = oks, .next = 0};
+    unsigned cores = uv_available_parallelism();
+    if (cores < 1) cores = 1;
+    const uint32_t workers = total_jobs < cores ? total_jobs : cores;
+    enum { PF_THREAD_STACK_BYTES = 8 << 20 };
+    const uv_thread_options_t stack = {.flags = UV_THREAD_HAS_STACK_SIZE, .stack_size = PF_THREAD_STACK_BYTES};
+    uv_thread_t *threads = workers > 1 ? ms_alloc((size_t)(workers - 1) * sizeof *threads) : NULL;
+    bool *started = workers > 1 ? ms_alloc_zeroed((size_t)(workers - 1) * sizeof *started) : NULL;
+    for (uint32_t w = 1; w < workers; w++) {
+      started[w - 1] = uv_thread_create_ex(&threads[w - 1], &stack, run_per_file_worker, &pool) == 0;
+    }
+    run_per_file_worker(&pool);
+    for (uint32_t w = 1; w < workers; w++) {
+      if (started[w - 1]) (void)uv_thread_join(&threads[w - 1]);
+    }
+    ms_free(started);
+    ms_free(threads);
+    for (uint32_t i = 0; i < total_jobs; i++) {
+      if (!oks[i] && ok) {
+        ok = false;
+        ms_strbuild_append_text(why, INTERNAL_PREFIX);
+        ms_strbuild_append(why, ms_strbuild_span(&whys[i]));
+        append_report_advice(why);
+      }
+      ms_strbuild_free(&whys[i]);
+    }
+    ms_free(oks);
+    ms_free(whys);
+    ms_build_time_step(report, "  opt+emit", &mark);
+
+    for (uint32_t i = 0; ok && use_cache && i < total_jobs; i++) {
+      const uint32_t u = i < miss_count ? miss_files[i] : n;
+      BackendUnit *unit = &out->units[u];
+      const MsSpan key_span = ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN);
+      const MsSpan bytes = ms_strbuild_span(&unit->object);
+      if (cache->mode == MS_CACHE_VERIFY && !ms_cache_verify_bytes(cache, key_span, bytes, why)) {
+        ok = false;
+        break;
+      }
+      if (cache->writable) {
+        MsStrBuild stored_path = ms_strbuild_new();
+        if (ms_cache_store(cache, key_span, bytes, &stored_path)) {
+          unit->cached_object = ms_strbuild_finish(&stored_path);
+          unit->cache_stored = true;
+          ms_strbuild_clear(&unit->object);
+        } else {
+          ms_strbuild_free(&stored_path);
+        }
+      }
+    }
+  }
+
+  ms_free(mods);
+  ms_free(miss_files);
+  ms_free(table_symbols);
+  ms_free(tags);
+  out->native = ok;
+  return ok;
+}
+
 bool ms_backend_compile(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options,
                         BackendProgram *out, MsStrBuild *why) {
   mir_module_init(&out->module);
@@ -505,6 +781,9 @@ bool ms_backend_compile(MsCheckProgram *program, uint32_t entry_module, const Ba
   out->units = NULL;
   out->nunits = 0;
   out->native = false;
+  if (can_use_per_file_debug(program, options)) {
+    return compile_per_file_debug(program, entry_module, options, out, why);
+  }
   return compile(program, entry_module, options, &out->module, out, NULL, why);
 }
 

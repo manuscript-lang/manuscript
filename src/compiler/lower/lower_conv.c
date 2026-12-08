@@ -212,7 +212,8 @@ static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, 
   const uint32_t iface_id = mir_ty_data(cx->module, iface_ty)->id;
   const MirTy recv_ty = lower_type(cx, subst, receiver);
   /* Added before its methods are built: a method taking `Self` checks its argument against this vtable. */
-  const MirVtable vtable = {name, iface_id, methods, (uint32_t)def->operations.len + 1, recv_ty, 0};
+  const MirVtable vtable = {name, iface_id, methods, (uint32_t)def->operations.len + 1, recv_ty, 0,
+                            lower_vtable_type_id(cx, iface, receiver)};
   const uint32_t own = mir_add_vtable(cx->module, &vtable);
   for (size_t index = 0; index <= def->operations.len; index++) { /* the last slot is the payload's text */
     const MsName operation = index < def->operations.len ? def->operations.ptr[index].name : text_name;

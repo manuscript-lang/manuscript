@@ -573,6 +573,17 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
     }
     break;
   case MOP_IfaceIs: {
+    if (inst->imm.a >= cx->module->vtables.len) {
+      cx->why = "vtable out of range";
+      return false;
+    }
+    const MirVtable *vt = &cx->module->vtables.ptr[inst->imm.a];
+    if (vt->type_id != 0) {
+      const cl_val actual = cl_load(cx->fb, CL_I64, CL_NOTRAP, untag(cx, inst->args[0]), (int32_t)((vt->nmethods + 3) * 8));
+      const cl_val want = cl_iconst(cx->fb, CL_I64, (int64_t)vt->type_id);
+      clx_set(cx, inst->res, 0, cl_icmp(cx->fb, CL_EQ, actual, want));
+      return true;
+    }
     cl_val want = {0};
     if (!vtable_word(cx, inst->imm.a, &want)) {
       return false;

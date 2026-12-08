@@ -250,6 +250,7 @@ bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cg
   mod.data = data;
   mod.cgu = cgu;
   mod.multi = multi;
+  mod.per_file = options->per_file;
   mod.layouts = &layouts;
   /* When compiling many CGUs in parallel, each CGU uses 1 Cranelift thread to avoid oversubscription;
    * single-unit builds honor `MS_CL_THREADS` or Cranelift's core-count default. */
@@ -280,7 +281,9 @@ bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cg
   for (uint32_t li = 0; li < nfuncs; li++) {
     const uint32_t gfi = cgu->funcs[li];
     const MirFunc *func = &module->funcs.ptr[gfi];
-    const bool exported = multi || options->export_all || func->linkage == ML_EXPORT || module->entry == gfi;
+    const bool exported =
+        options->per_file ? (func->linkage == ML_EXPORT || module->entry == gfi)
+                          : (multi || options->export_all || func->linkage == ML_EXPORT || module->entry == gfi);
     cx.func = func;
     mod.funcs[gfi] = cl_declare_func(mod.cl, clx_c_name(&text, ms_names_span(&module->names, func->name)),
                                      function_sig(&cx, func), exported ? CL_EXPORT : CL_LOCAL);
@@ -450,7 +453,7 @@ static void clx_define_data(ClModule *mod) {
     ms_strbuild_free(&text);
     return;
   }
-  const cl_linkage linkage = mod->multi ? CL_EXPORT : CL_LOCAL;
+  const cl_linkage linkage = mod->per_file ? CL_LOCAL : (mod->multi ? CL_EXPORT : CL_LOCAL);
   for (uint32_t index = 0; index < data->syms.len; index++) {
     const MirDataSym *sym = &data->syms.ptr[index];
     mod->syms[index] = cl_declare_data(mod->cl, clx_c_name(&text, sym->name), linkage, sym->writable ? 1 : 0, 0);
