@@ -503,7 +503,7 @@ static void note_keep(Borrows *pass, const MsExpr *kept) {
   } else if (call != NULL && ms_own_declared_ref_result(pass->program, &ms_facts_call(pass->facts, call->id)->callee) &&
              borrows_temporary(pass, call)) {
     ms_own_reportf(pass->program, pass->module, call->pos,
-                   "`%E` borrows a temporary value that is gone when this statement ends; store `.clone()` of it", call);
+                   "`%E` borrows a temporary value that is gone when this statement ends; bind the owner to a name first and borrow from that name, or build the value you keep directly", call);
   }
 }
 
@@ -598,7 +598,7 @@ bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild
     const MsSpan name = ms_names_span(pass->program->names, local);
     const char *kind = ms_ty_is(&pass->program->types, ty, MS_BUILTIN_Bytes) ? "Bytes" : "String";
     ms_own_appendf(pass->program, text,
-                   "cannot return a view of `%S`: a returned `%s` is owned and a view only borrows `%S`; copy it with `.clone()` after the view",
+                   "cannot return a view of `%S`: a returned `%s` is owned and a view only borrows `%S`; return the owner itself (`move` it at its last use), build the result directly, or return the view with a `hold` parameter and `&` result so the caller borrows it too",
                    name, kind, name);
     return true;
   }
@@ -606,7 +606,7 @@ bool ms_borrows_describe_returned(Borrows *pass, const MsExpr *value, MsStrBuild
       (ms_ty_is(&pass->program->types, ty, MS_BUILTIN_Bytes) || ms_ty_is(&pass->program->types, ty, MS_BUILTIN_String)) &&
       ms_own_declared_ref_result(pass->program, &ms_facts_call(pass->facts, value->id)->callee) && borrows_temporary(pass, value)) {
     ms_own_appendf(pass->program, text,
-                   "`%E` borrows a temporary value that is gone when this function returns; return `.clone()` of it", value);
+                   "`%E` borrows a temporary value that is gone when this function returns; return the owner itself or build the result directly, or declare the result `&` with a `hold` parameter so the caller keeps the owner", value);
     return true;
   }
   /* `xs.get_or(i, d)`: a method that answers a reference into its receiver reads an element as `get` does */

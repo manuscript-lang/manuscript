@@ -62,13 +62,13 @@ fn return_view(xs List[String]) String {
 	v := xs.first() or "d"
 	return v
 }
-// expect-error: MS3000 56:16 `first` returns a reference into `xs`, which this position would keep; store `.clone()` of it, or use it in place
-// expect-error: MS3000 14:52 `fallback` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `fallback.clone()`
-// expect-error: MS3000 16:56 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `a.clone()`
-// expect-error: MS3000 20:14 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `a.clone()`
-// expect-error: MS3000 27:21 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `a.clone()`
-// expect-error: MS3000 33:16 `v` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `v.clone()`
-// expect-error: MS3000 38:16 `x` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `x.clone()`
-// expect-error: MS3000 43:13 `var y` cannot take `x`: it is borrowed, and a `var` is a value of its own; copy it with `x.clone()`
-// expect-error: MS3000 50:25 `s` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `s.clone()`
-// expect-error: MS3000 63:12 `v` is a view of another value, not an owner, and cannot be moved here; take the owner with `move`, or pass `v.clone()`
+// expect-error: MS3000 56:16 `first` returns a reference into `xs`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort
+// expect-error: MS3000 14:52 `fallback` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `fallback.clone()` is the last resort
+// expect-error: MS3000 16:56 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `a.clone()` is the last resort
+// expect-error: MS3000 20:14 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `a.clone()` is the last resort
+// expect-error: MS3000 27:21 `a` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `a.clone()` is the last resort
+// expect-error: MS3000 33:16 `v` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `v.clone()` is the last resort
+// expect-error: MS3000 38:16 `x` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `x.clone()` is the last resort
+// expect-error: MS3000 43:13 `var y` cannot take `x`: it is borrowed, and a `var` is a value of its own; use `x` in place, or copy it with `.clone()` as a last resort
+// expect-error: MS3000 50:25 `s` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `s.clone()` is the last resort
+// expect-error: MS3000 63:12 `v` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `v.clone()` is the last resort

@@ -151,7 +151,7 @@ static bool moves_out_of_borrowed_result(const Uses *pass, const MsExpr *expr) {
     return false;
   }
   ms_own_reportf(pass->program, pass->module, expr->pos,
-                 "this field belongs to a borrowed call result, which keeps owning it; end it with `.clone()` to take a copy");
+                 "this field belongs to a borrowed call result, which keeps owning it; use the field in place, bind the whole result and read the field from that, or `move` the owner; `.clone()` only if you need a second owner");
   return true;
 }
 

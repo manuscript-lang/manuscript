@@ -12,4 +12,4 @@ fn result() Bytes {
 export fn main() Int {
 	return result().length()
 }
-// expect-error: MS3000 9:18 cannot return a view of `bytes`: a returned `Bytes` is owned and a view only borrows `bytes`; copy it with `.clone()` after the view
+// expect-error: MS3000 9:18 cannot return a view of `bytes`: a returned `Bytes` is owned and a view only borrows `bytes`; return the owner itself (`move` it at its last use), build the result directly, or return the view with a `hold` parameter and `&` result so the caller borrows it too

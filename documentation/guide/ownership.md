@@ -50,7 +50,7 @@ Sam has 4 items; archived: 3
 - `summary(cart)` only reads the cart. It borrows it, and `cart` is still yours afterwards.
 - `add_gift(cart)` may change the cart, because `add_gift` declares the parameter `var`. The call needs no marker; the signature (and `ms` hover) shows which functions change their arguments, as with `move`.
 - `archive` stores the cart in `history`. Storing moves the value, so the call passes `cart.clone()` and keeps the original.
-- `.clone()` is the only way to copy. Nothing copies a list, a type or a string behind your back, so scanning a change for `.clone()` and `var` declarations shows you where data is duplicated or changed.
+- `.clone()` is the only way to copy, and a last resort: it allocates. Prefer borrowing, then moving at the last use. Nothing copies a list, a type or a string behind your back, so scanning a change for `.clone()` and `var` declarations shows you where data is duplicated or changed.
 
 ## What the compiler says
 
@@ -65,10 +65,10 @@ Leave out the `.clone()`:
 The compiler refuses, and its message says how to repair it:
 
 ```text
-cart.ms:11:13: type: `cart` is moved here but used again at 12:11; a value has one owner, so move it only at its last use, or pass `cart.clone()` if the original is still needed
+cart.ms:11:13: type: `cart` is moved here but used again at 12:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last; pass `cart.clone()` only if a second owner is truly needed
 ```
 
-Two repairs fit: clone, as above, or move the value at its last use and stop using the old name.
+Prefer to move the value at its last use and stop using the old name. Clone, as above, only when both owners are needed.
 
 ## Why this is worth it
 

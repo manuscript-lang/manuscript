@@ -180,7 +180,7 @@ static void report_callable(void *ctx, const MsOwnCallable *c) {
       continue;
     }
     ms_own_reportf(tc->program, tc->module, param->pos,
-                   "the body keeps `%N`, so the signature must say so: write `move %N Type`, or keep `.clone()` of it",
+                   "the body keeps `%N`, so the signature must say so: write `move %N Type` so the caller hands it over at its last use",
                    param->name, param->name);
   }
 }

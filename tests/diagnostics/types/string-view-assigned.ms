@@ -12,5 +12,5 @@ export fn main() Int {
 	text = text.trim()
 	return label.name.length() + text.length()
 }
-// expect-error: MS3000 11:29 `trim` borrows `label.name`, which this position would keep; store `.clone()` of it, or use it in place
-// expect-error: MS3000 12:17 `trim` borrows `text`, which this position would keep; store `.clone()` of it, or use it in place
+// expect-error: MS3000 11:29 `trim` borrows `label.name`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort
+// expect-error: MS3000 12:17 `trim` borrows `text`, which this position would keep; use it in place, `move` the owner instead, or store `.clone()` of it only as a last resort
