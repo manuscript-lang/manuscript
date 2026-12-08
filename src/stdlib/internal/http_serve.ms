@@ -136,6 +136,8 @@ import (
 	http_target_scan_fast,
 	http_valid_authority from "@std/internal/http_wire.ms",
 	NativeConnection, msstd_net_connection_close from "@std/internal/net.ms",
+	net_listen_plain from "@std/internal/net_rt.ms",
+	TlsCtxGuard, tls_build_ctx from "@std/internal/net_tls.ms",
 )
 
 DEFAULT_HEADER_BYTES := 1048576
@@ -3111,18 +3113,28 @@ export fn http_serving_new(
 	mb := max_body_bytes or -1
 	mresp := max_response_bytes or -1
 	mhdr := max_header_bytes or DEFAULT_HEADER_BYTES
-	has_tls := tls != null
-	tls_val := tls.clone() or TlsOptions()
+	var tls_guard = TlsCtxGuard(ctx: null)
+
+	if tls != null {
+		var opts = tls.clone()
+		if opts.alpn.is_empty() { opts.alpn = ["http/1.1"] }
+
+		ctx := tls_build_ctx(true, opts)
+		if ctx == null { return error(Error("invalid input", kind: "EINVAL")) }
+
+		tls_guard = TlsCtxGuard(ctx: ctx)
+	}
+
+	listener := net_listen_plain(address)?
 	return msstd_serve_rt_new(
-		address,
+		listener,
 		mr,
 		mb,
 		mresp,
 		mhdr,
 		timeout_ns,
 		grace_ns,
-		has_tls,
-		tls_val,
+		tls_guard.ctx or ms_serve_int_to_ptr(0),
 		handler,
 		c_fn(serve_conn_entry_cb),
 		c_fn(h2_drop_cb),

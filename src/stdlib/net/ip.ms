@@ -1,12 +1,19 @@
 import (
 	JsonValue from "@std/data/json.ms",
 
-	msstd_net_cidr_text,
-	msstd_net_contains_ip,
-	msstd_net_ip_address_family,
-	msstd_net_ip_address_text,
-	msstd_net_parse_cidr,
-	msstd_net_parse_ip from "@std/internal/net.ms",
+	msstd_net_cidr_bytes,
+	msstd_net_cidr_new,
+	msstd_net_ip_bytes,
+	msstd_net_ip_new from "@std/internal/net.ms",
+	cidr_contains,
+	cidr_parse,
+	cidr_text,
+	ip_normalize,
+	ip_parse,
+	ip_text,
+	pack_addr_bytes,
+	unpack_cidr,
+	unpack_ip from "@std/internal/net_ip.ms",
 )
 
 // The DNS record categories that `resolve_dns` can request.
@@ -55,7 +62,7 @@ export extern type IpAddress
 
 // Returns canonical text; mapped IPv6 input is normalized to IPv4.
 fn IpAddress.to_string() String {
-	return msstd_net_ip_address_text(self)
+	return ip_text(unpack_ip(msstd_net_ip_bytes(self)))
 }
 
 // Writes the canonical text as a JSON string.
@@ -65,7 +72,7 @@ fn IpAddress.to_json() JsonValue {
 
 // Returns the normalized address family.
 fn IpAddress.family() IpFamily {
-	if msstd_net_ip_address_family(self) { return IPv6 }
+	if unpack_ip(msstd_net_ip_bytes(self)).v6 { return IPv6 }
 	return IPv4
 }
 
@@ -75,7 +82,7 @@ export extern type Cidr
 
 // Returns the canonical text of the masked range, such as `10.0.0.0/8`.
 fn Cidr.to_string() String {
-	return msstd_net_cidr_text(self)
+	return cidr_text(unpack_cidr(msstd_net_cidr_bytes(self)))
 }
 
 // Writes the canonical text as a JSON string.
@@ -88,7 +95,9 @@ fn Cidr.to_json() JsonValue {
 // and a range written in `::ffff:` form (which keeps its IPv6 spelling) contains no
 // IPv4 address.
 fn Cidr.contains(address IpAddress) Bool {
-	return msstd_net_contains_ip(self, address).get_or(false)
+	cidr := unpack_cidr(msstd_net_cidr_bytes(self))
+	ip := unpack_ip(msstd_net_ip_bytes(address))
+	return cidr_contains(cidr, ip)
 }
 
 // DNS record data returned by a typed lookup.
@@ -111,10 +120,21 @@ export type DnsRecord {
 // Validates and canonicalizes an IPv4 or IPv6 CIDR range: host bits are cleared, so
 // `10.1.2.3/8` is `10.0.0.0/8`, and the prefix length has no sign or leading zero.
 export fn parse_cidr(text String) Cidr! {
-	return msstd_net_parse_cidr(text)
+	parsed := cidr_parse(text.view_bytes())
+	if parsed == null { return error(Error("invalid data", kind: "EBADMSG")) }
+
+	return ok(
+		msstd_net_cidr_new(
+			pack_addr_bytes(parsed.addr.v6, parsed.bits, parsed.addr.bytes)
+		)
+	)
 }
 
 // Validates and canonicalizes an IPv4 or IPv6 address.
 export fn parse_ip(text String) IpAddress! {
-	return msstd_net_parse_ip(text)
+	parsed := ip_parse(text.view_bytes())
+	if parsed == null { return error(Error("invalid data", kind: "EBADMSG")) }
+
+	norm := ip_normalize(parsed)
+	return ok(msstd_net_ip_new(pack_addr_bytes(norm.v6, 0, norm.bytes)))
 }

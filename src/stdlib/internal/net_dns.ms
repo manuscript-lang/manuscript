@@ -17,15 +17,9 @@ import (
 	msstd_net_connection_write_bytes,
 	msstd_net_datagram_close,
 	msstd_net_datagram_receive,
-	msstd_net_datagram_send_bytes,
 	msstd_net_network,
-	msstd_net_network_allows_host,
-	msstd_net_network_allows_ip,
-	msstd_net_network_bind_datagram,
 	msstd_net_network_close,
-	msstd_net_network_connect,
 	msstd_net_network_is_open,
-	msstd_net_network_lookup_family,
 	msstd_net_network_resolver from "@std/internal/net.ms",
 	ParsedIp,
 	ip_normalize,
@@ -34,6 +28,12 @@ import (
 	join_host_port,
 	parse_port,
 	split_host_port from "@std/internal/net_ip.ms",
+	net_allows_host,
+	net_allows_ip_str,
+	net_bind_datagram,
+	net_connect,
+	net_datagram_send,
+	net_lookup_family from "@std/internal/net_rt.ms",
 )
 
 DNS_HEADER := 12
@@ -672,13 +672,8 @@ fn exchange_udp(
 	if ip == null { return error(invalid_input()) }
 
 	bind_addr := if ip.v6 { "[::]:0" } else { "0.0.0.0:0" }
-	udp := DnsUdpGuard(sock: msstd_net_network_bind_datagram(dns_net, bind_addr)?)
-	msstd_net_datagram_send_bytes(
-		udp.sock,
-		query,
-		server,
-		nanoseconds(turn_ns(deadline)),
-	)?
+	udp := DnsUdpGuard(sock: net_bind_datagram(dns_net, bind_addr)?)
+	net_datagram_send(udp.sock, query, server, nanoseconds(turn_ns(deadline)))?
 
 	while true {
 		wire := msstd_net_datagram_receive(
@@ -721,11 +716,7 @@ fn exchange_tcp(
 	deadline Int,
 ) Bytes! {
 	tcp := DnsTcpGuard(
-		conn: msstd_net_network_connect(
-			dns_net,
-			server,
-			nanoseconds(remaining_ns(deadline)),
-		)?
+		conn: net_connect(dns_net, server, nanoseconds(remaining_ns(deadline)))?
 	)
 	var framed = BytesBuilder()
 	append_u16(framed, query.length())
@@ -905,7 +896,7 @@ export fn net_resolve_dns(
 	) {
 		return error(invalid_input())
 	}
-	if kind != DnsKind.PTR and not msstd_net_network_allows_host(net, name) {
+	if kind != DnsKind.PTR and not net_allows_host(net, name) {
 		return error(permission_denied())
 	}
 
@@ -914,13 +905,7 @@ export fn net_resolve_dns(
 
 	if addresses and resolver.is_empty() {
 		family := if kind == DnsKind.A { 4 } else { 6 }
-		addrs := msstd_net_network_lookup_family(
-			net,
-			name,
-			family,
-			max_records,
-			timeout,
-		)?
+		addrs := net_lookup_family(net, name, family, max_records, timeout)?
 		return ok(
 			addrs.map(
 				addr => DnsRecord(
@@ -948,11 +933,7 @@ export fn net_resolve_dns(
 		if max_records != null and kept.length() >= max_records { break }
 		if (
 			(rec.kind == DnsKind.A or rec.kind == DnsKind.AAAA)
-			and not msstd_net_network_allows_ip(
-				net,
-				rec.value,
-				rec.kind == DnsKind.AAAA,
-			)
+			and not net_allows_ip_str(net, rec.value)
 		) {
 			continue
 		}

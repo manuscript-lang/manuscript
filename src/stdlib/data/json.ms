@@ -1,3 +1,4 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 
 import (
@@ -7,6 +8,7 @@ import (
 	parse_float from "@std/math/math.ms",
 
 	JsonLimits, msstd_json_decode, msstd_json_stringify from "@std/internal/json.ms",
+	net_ip_register_codecs from "@std/internal/net_ip.ms",
 )
 
 // Settings for `parse` and `json_reader`: optional bounds on input bytes, nesting depth
@@ -222,6 +224,8 @@ export fn parse[T Data = JsonValue](
 	text String,
 	options JsonOptions = JsonOptions(),
 ) T! {
+	net_ip_register_codecs()
+
 	limits := JsonLimits(
 		max_bytes: options.max_bytes,
 		max_depth: options.max_depth,
@@ -329,6 +333,7 @@ export fn stringify[T Data](
 	value T,
 	options StringifyOptions = StringifyOptions(),
 ) String! {
+	net_ip_register_codecs()
 	return msstd_json_stringify(
 		value,
 		options.max_bytes,

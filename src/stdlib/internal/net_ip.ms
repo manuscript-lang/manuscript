@@ -1,8 +1,31 @@
-import Bytes, BytesBuilder from "@std/bytes.ms"
+// ms: allow_effect ffi
+
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	CFn, CInt, CSize, ConstPtr, Ptr, bytes_ptr, c_fn from "@std/c.ms",
+
+	msrt_bytes_from_ptr from "@std/internal/c_bytes.ms",
+)
+
+extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], n CSize) Ptr[Void]?
+
+extern fn msstd_net_codecs_ready() CInt
+
+extern fn msstd_net_set_ip_codecs(
+	pi,
+	pc CFn[fn(ConstPtr[UInt8]?, Int64, Ptr[Void]) CInt],
+	ti,
+	tc CFn[fn(ConstPtr[UInt8], Ptr[Void]) CInt],
+) Void
 
 export type ParsedIp {
 	v6 Bool
 	bytes Bytes
+}
+
+export type ParsedCidr {
+	addr ParsedIp
+	bits Int
 }
 
 export type HostPort {
@@ -343,4 +366,172 @@ export fn join_host_port(host String, port Int) String {
 		58
 	) != null { return f"[{host}]:{port}" }
 	return f"{host}:{port}"
+}
+
+fn to_csize(v Int) CSize {
+	return (if v > 0 { v } else { 0 }).to_uint64() or 0
+}
+
+export fn ip_mask(ip ParsedIp, bits Int) ParsedIp {
+	size := if ip.v6 { 16 } else { 4 }
+	var out = BytesBuilder()
+
+	for i in 0..size {
+		keep := if bits >= 8 * (i + 1) {
+			8
+		} else if bits > 8 * i {
+			bits - 8 * i
+		} else {
+			0
+		}
+		orig := ip.bytes.get(i).to_int()
+		var masked = 0
+
+		if keep == 8 {
+			masked = orig
+		} else if keep > 0 {
+			var step = 1
+			for bit_idx in 0..(8 - keep) { step *= 2 }
+			masked = orig - (orig % step)
+		}
+
+		out.append(masked.to_uint8() or 0)
+	}
+
+	return ParsedIp(v6: ip.v6, bytes: out.build())
+}
+
+export fn cidr_parse(text Bytes) ParsedCidr? {
+	slash := text.index_of_byte(47)
+	if slash == null { return null }
+
+	addr_view := text.view(0, slash)
+	bits_view := text.view(slash + 1, text.length())
+	bits_num := read_number(bits_view, 0, 10, 3, 128)
+	if bits_num == null or bits_num.next != bits_view.length() { return null }
+
+	ip := ip_parse(addr_view)
+	if ip == null { return null }
+
+	limit := if ip.v6 { 128 } else { 32 }
+	if bits_num.value > limit { return null }
+
+	return ParsedCidr(addr: ip_mask(ip, bits_num.value), bits: bits_num.value)
+}
+
+export fn cidr_text(cidr ParsedCidr) String {
+	return f"{ip_text(cidr.addr)}/{cidr.bits}"
+}
+
+export fn cidr_contains(cidr ParsedCidr, ip ParsedIp) Bool {
+	if cidr.addr.v6 != ip.v6 { return false }
+
+	masked := ip_mask(ip, cidr.bits)
+	return masked.bytes == cidr.addr.bytes
+}
+
+export fn fold_host(host String) String {
+	raw := host.view_bytes()
+	var len = raw.length()
+	if len > 0 and raw.get(len - 1).to_int() == 46 { len -= 1 }
+
+	var out = BytesBuilder()
+
+	for i in 0..len {
+		b := raw.get(i).to_int()
+		lo := if b >= 65 and b <= 90 { b + 32 } else { b }
+		out.append(lo.to_uint8() or 0)
+	}
+
+	return out.drain_string() or ""
+}
+
+export fn pad_ip16(ip ParsedIp) Bytes {
+	var out = BytesBuilder()
+	out.append_bytes(ip.bytes)
+	while out.length() < 16 { out.append(0) }
+	return out.build()
+}
+
+export fn pack_addr_bytes(v6 Bool, bits Int, ip_bytes Bytes) Bytes {
+	var out = BytesBuilder()
+	out.append((if v6 { 1 } else { 0 }).to_uint8() or 0)
+	out.append(bits.to_uint8() or 0)
+
+	n := if ip_bytes.length() < 16 { ip_bytes.length() } else { 16 }
+	if n > 0 {
+		out.append_bytes(ip_bytes.view(0, n))
+	}
+	while out.length() < 18 { out.append(0) }
+	return out.build()
+}
+
+export fn unpack_ip(raw Bytes) ParsedIp {
+	v6 := raw.get(0).to_int() != 0
+	end := if v6 { 18 } else { 6 }
+	return ParsedIp(v6: v6, bytes: raw.view(2, end).clone())
+}
+
+export fn unpack_cidr(raw Bytes) ParsedCidr {
+	v6 := raw.get(0).to_int() != 0
+	bits := raw.get(1).to_int()
+	end := if v6 { 18 } else { 6 }
+	return ParsedCidr(
+		addr: ParsedIp(v6: v6, bytes: raw.view(2, end).clone()),
+		bits: bits,
+	)
+}
+
+fn cb_parse_ip(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[Void]) CInt {
+	n := len.to_int()
+	if ptr == null or n <= 0 or n > 64 { return 0 }
+
+	parsed := ip_parse(msrt_bytes_from_ptr(ptr, n))
+	if parsed == null { return 0 }
+
+	norm := ip_normalize(parsed)
+	packed := pack_addr_bytes(norm.v6, 0, norm.bytes)
+	void memcpy(out18, bytes_ptr(packed), to_csize(18))
+	return 1
+}
+
+fn cb_parse_cidr(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[Void]) CInt {
+	n := len.to_int()
+	if ptr == null or n <= 0 or n > 64 { return 0 }
+
+	parsed := cidr_parse(msrt_bytes_from_ptr(ptr, n))
+	if parsed == null { return 0 }
+
+	packed := pack_addr_bytes(parsed.addr.v6, parsed.bits, parsed.addr.bytes)
+	void memcpy(out18, bytes_ptr(packed), to_csize(18))
+	return 1
+}
+
+fn cb_text_ip(raw18 ConstPtr[UInt8], out64 Ptr[Void]) CInt {
+	tb := ip_text(unpack_ip(msrt_bytes_from_ptr(raw18, 18))).view_bytes()
+	n := tb.length()
+	if n <= 0 or n > 64 { return 0 }
+
+	void memcpy(out64, bytes_ptr(tb), to_csize(n))
+	return n.to_int32() or 0
+}
+
+fn cb_text_cidr(raw18 ConstPtr[UInt8], out64 Ptr[Void]) CInt {
+	tb := cidr_text(unpack_cidr(msrt_bytes_from_ptr(raw18, 18))).view_bytes()
+	n := tb.length()
+	if n <= 0 or n > 64 { return 0 }
+
+	void memcpy(out64, bytes_ptr(tb), to_csize(n))
+	return n.to_int32() or 0
+}
+
+export fn net_ip_register_codecs() Void {
+	if msstd_net_codecs_ready() != 0 { return }
+
+	msstd_net_set_ip_codecs(
+		c_fn(cb_parse_ip),
+		c_fn(cb_parse_cidr),
+		c_fn(cb_text_ip),
+		c_fn(cb_text_cidr),
+	)
 }

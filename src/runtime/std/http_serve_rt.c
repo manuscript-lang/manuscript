@@ -1,5 +1,7 @@
 /* runtime/std/http_serve_rt.c: scheduler stealing, guarded dispatch, net/TLS primitives, and nghttp2 trampolines. */
+#ifndef __APPLE__
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include "runtime/std/http_serve_rt.h"
 #include <nghttp2/nghttp2.h>
 #include <stdatomic.h>
@@ -16,9 +18,7 @@
 #include "runtime/core/unwind.h"
 #include "runtime/core/watch.h"
 #include "runtime/core/worker.h"
-#include "runtime/std/net_conn.h"
-#include "runtime/std/net_core.h"
-#include "runtime/std/net_tls_conn.h"
+#include "runtime/std/net_rt.h"
 #include "runtime/sys/spin.h"
 static const int64_t HANDSHAKE_NS = 10LL * 1000 * 1000 * 1000, DRAIN_NS = 50LL * 1000 * 1000;
 enum { EMPTY_BACKOFF_TICKS = 20, DRAIN_BYTES = 4096 };
@@ -39,7 +39,7 @@ struct ServeIdle {
 };
 struct ServeWorker { MsObj header; ServeRtShared *shared; ServeIdle *idle; ServeRtConn *conns; size_t count; uint64_t closer; bool closing; };
 struct ServeRtConn {
-  ServeWorker *worker; MsObj *net_conn; MsObj *hijacked; MsBytes in; size_t in_pos; MsTaskHandle task;
+  ServeWorker *worker; MsObj *net_conn, *hijacked; MsBytes in; size_t in_pos; MsTaskHandle task;
   ServeRtConn *prev, *next; size_t listed_at; void *h2_session; nghttp2_session *h2_ng; uint64_t h2_writer_token;
   atomic_bool h2_writer_parked, h2_handed; atomic_int_fast64_t h2_active_streams;
   bool h2, resumed, idle, idle_swept, listed, taken, eof, cancelled;
@@ -201,28 +201,19 @@ static MsObj *spec_clone(MsObj *o) {
 static void worker_drop(MsObj *o) { msstd_serve_rt_worker_close(o); ms_free(o); }
 static void accepted_drop(MsObj *o) { msstd_net_pending_release(((ServeAccepted *)(void *)o)->raw); ms_free(o); }
 
-uint8_t msstd_serve_rt_new(const MsString *address, int64_t max_requests, int64_t max_body,
-                           int64_t max_response, int64_t max_header, int64_t timeout_ns,
-                           int64_t grace_ns, uint8_t has_tls, const MsTlsOptions *tls,
-                           MsObj *handler, void (*conn_entry)(void *), void (*h2_drop)(void *),
-                           MsObj **out, MsString *err) {
+uint8_t msstd_serve_rt_new(const MsObj *listener, int64_t max_requests, int64_t max_body, int64_t max_response,
+                           int64_t max_header, int64_t timeout_ns, int64_t grace_ns, void *tls_ctx, MsObj *handler,
+                           void (*conn_entry)(void *), void (*h2_drop)(void *), MsObj **out, MsString *err) {
   *err = ms_string_empty();
-  MsNetTlsCtx *ctx = NULL;
-  if (has_tls != 0) {
-    MsTlsOptions opts = *tls; MsString fb = ms_string_from_span(ms_span_of_text("http/1.1")); MsList fl = {0};
-    if (opts.alpn.len == 0) { ms_list_push(&fl, sizeof fb, &fb); opts.alpn = fl; }
-    ctx = ms_net_tls_ctx_from_options(true, &opts);
-    ms_list_free(&fl); ms_string_release(&fb);
-    if (ctx == NULL) { handler->drop(handler); return MS_STATUS_INVALID_INPUT; }
-  }
-  MsObj *listener = NULL;
-  const uint8_t st = ms_net_listen(ms_string_span(address), &listener, err);
-  if (st != MS_STATUS_OK) { handler->drop(handler); ms_net_tls_ctx_release(ctx); return st; }
-  ServeRtShared *sh = ms_alloc_zeroed(sizeof *sh); atomic_init(&sh->refs, 1);
+  ServeRtShared *sh = ms_alloc_zeroed(sizeof *sh);
+  atomic_init(&sh->refs, 1);
   sh->limits[0] = max_requests; sh->limits[1] = max_body; sh->limits[2] = max_response;
   sh->limits[3] = max_header; sh->limits[4] = timeout_ns; sh->limits[5] = grace_ns;
-  sh->has_tls = has_tls; sh->tls_ctx = ctx; sh->handler = handler; sh->conn_entry = conn_entry; sh->h2_drop = h2_drop;
-  ServeServing *sv = ms_alloc_zeroed(sizeof *sv); sv->header.drop = serving_drop; sv->shared = sh; sv->listener = listener;
+  sh->has_tls = tls_ctx != NULL ? 1 : 0;
+  sh->tls_ctx = ms_net_tls_ctx_retain((MsNetTlsCtx *)tls_ctx);
+  sh->handler = handler; sh->conn_entry = conn_entry; sh->h2_drop = h2_drop;
+  ServeServing *sv = ms_alloc_zeroed(sizeof *sv);
+  sv->header.drop = serving_drop; sv->shared = sh; sv->listener = msstd_net_listener_share(listener);
   *out = &sv->header;
   return MS_STATUS_OK;
 }
@@ -234,7 +225,8 @@ MsObj *msstd_serve_rt_spec(const MsObj *o) {
 }
 void msstd_serve_rt_address(const MsObj *o, MsString *out) { msstd_net_listener_address(((const ServeServing *)(const void *)o)->listener, out); }
 uint8_t msstd_serve_rt_accept(const MsObj *o, MsObj **out, MsString *err) {
-  int64_t raw = 0; const uint8_t st = msstd_net_listener_accept_raw(((const ServeServing *)(const void *)o)->listener, 0, 0, &raw, err);
+  int64_t raw = 0;
+  const uint8_t st = msstd_net_listener_accept_raw(((const ServeServing *)(const void *)o)->listener, 0, 0, &raw, err);
   if (st != MS_STATUS_OK) return st;
   ServeAccepted *a = ms_alloc_zeroed(sizeof *a); a->header.drop = accepted_drop; a->raw = raw; *out = &a->header;
   return MS_STATUS_OK;
@@ -248,7 +240,8 @@ uint8_t msstd_serve_rt_worker_new(const MsObj *spec, MsObj **out, MsString *err)
 }
 void msstd_serve_rt_worker_adopt(const MsObj *w_o, const MsObj *a_o) {
   ServeWorker *w = (ServeWorker *)(void *)mutable_obj(w_o); ServeAccepted *a = (ServeAccepted *)(void *)mutable_obj(a_o);
-  const int64_t raw = a->raw; if (raw == 0) return; a->raw = 0;
+  const int64_t raw = a->raw; if (raw == 0) return;
+  a->raw = 0;
   MsObj *nc = NULL; MsString err = ms_string_empty();
   const uint8_t st = msstd_net_connection_adopt(raw, &nc, &err); ms_string_release(&err);
   if (st != MS_STATUS_OK) { msstd_net_pending_release(raw); return; }
@@ -262,7 +255,8 @@ void msstd_serve_rt_worker_close(const MsObj *w_o) {
   for (;;) {
     for (;;) {
       ServeRtConn *c = w->conns; while (c != NULL && (c->idle_swept || !c->idle)) c = c->next;
-      if (c == NULL) break; c->idle_swept = true;
+      if (c == NULL) break;
+      c->idle_swept = true;
       if (ms_serve_rt_conn_idle_unlist(c) == 0 && c->net_conn != NULL) msstd_net_connection_close(c->net_conn);
     }
     if (w->count == 0 || ms_sched_now() >= deadline) break;
@@ -271,7 +265,8 @@ void msstd_serve_rt_worker_close(const MsObj *w_o) {
   }
   for (;;) {
     ServeRtConn *c = w->conns; while (c != NULL && c->cancelled) c = c->next;
-    if (c == NULL) break; c->cancelled = true; ms_task_cancel(c->task);
+    if (c == NULL) break;
+    c->cancelled = true; ms_task_cancel(c->task);
     if (ms_serve_rt_conn_idle_unlist(c) == 0 && c->net_conn != NULL) msstd_net_connection_close(c->net_conn);
   }
   ms_shield_enter();
@@ -393,9 +388,7 @@ void ms_serve_rt_conn_drain_peer(void *p) {
     d += c->in.len - before; c->in.len = 0; c->in_pos = 0;
   }
 }
-void ms_serve_rt_conn_close(void *p) {
-  ServeRtConn *c = p; if (c->net_conn != NULL) msstd_net_connection_close(c->net_conn);
-}
+void ms_serve_rt_conn_close(void *p) { ServeRtConn *c = p; if (c->net_conn != NULL) msstd_net_connection_close(c->net_conn); }
 MsObj *msstd_serve_rt_conn_hijack(int64_t conn_addr) {
   ServeRtConn *c = (ServeRtConn *)(intptr_t)conn_addr;
   MsObj *sock = c->net_conn; c->net_conn = NULL;
@@ -445,7 +438,7 @@ void ms_serve_rt_conn_set_h2_state(void *p, void *session, void *ng_session, uin
   ServeRtConn *c = p; c->h2_session = session; c->h2_ng = ng_session; c->h2_writer_token = wtok; atomic_store(&c->h2_handed, false);
 }
 uint64_t ms_serve_rt_spawn(void (*entry)(void *), void *arg, uint8_t detached) {
-  MsTaskStatus st = MS_TASK_OK; return ms_task_spawn(entry, arg, detached != 0 ? MS_SPAWN_DETACHED : 0u, 0, &st);
+  MsTaskStatus st = MS_TASK_OK; return ms_task_spawn(entry, arg, detached != 0 ? (MS_SPAWN_DETACHED | MS_SPAWN_FRONT) : 0u, 0, &st);
 }
 void ms_serve_rt_task_cancel(uint64_t handle) { ms_task_cancel((MsTaskHandle)handle); }
 void ms_serve_rt_task_join(uint64_t handle) {

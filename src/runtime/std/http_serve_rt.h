@@ -9,15 +9,14 @@
 #include "base/desc.h"
 #include "base/list.h"
 #include "base/string.h"
-#include "runtime/std/net_tls_conn.h"
+#include "runtime/std/net_rt.h"
 int64_t ms_serve_realtime_seconds(void);
 int64_t ms_serve_deadline_after(int64_t timeout_ns);
 int64_t ms_serve_ptr_to_int(const void *p);
 void *ms_serve_int_to_ptr(int64_t v);
-uint8_t msstd_serve_rt_new(const MsString *address, int64_t max_requests, int64_t max_body, int64_t max_response,
-                           int64_t max_header, int64_t timeout_ns, int64_t grace_ns, uint8_t has_tls,
-                           const MsTlsOptions *tls, MsObj *handler, void (*conn_entry)(void *),
-                           void (*h2_drop)(void *), MsObj **out, MsString *err);
+uint8_t msstd_serve_rt_new(const MsObj *listener, int64_t max_requests, int64_t max_body, int64_t max_response,
+                           int64_t max_header, int64_t timeout_ns, int64_t grace_ns, void *tls_ctx, MsObj *handler,
+                           void (*conn_entry)(void *), void (*h2_drop)(void *), MsObj **out, MsString *err);
 /* ms-sig: msstd_serve_rt_spec(handle s: *const ObjCell<ServeRtServing>) -> *mut ObjCell<ServeRtSpec> @end */
 MsObj *msstd_serve_rt_spec(const MsObj *serving);
 /* ms-sig: msstd_serve_rt_address(handle s: *const ObjCell<ServeRtServing>, out: *mut StrVal) */

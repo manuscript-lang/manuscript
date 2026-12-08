@@ -36,7 +36,7 @@ import (
 	http_url_same_origin,
 	http_url_text from "@std/internal/http_url.ms",
 	NativeNetwork from "@std/internal/net.ms",
-	ip_parse from "@std/internal/net_ip.ms",
+	fold_host, ip_normalize, ip_parse, pad_ip16 from "@std/internal/net_ip.ms",
 )
 
 I64_MAX := 9223372036854775807
@@ -843,6 +843,24 @@ export fn http_client_open(
 	)
 }
 
+fn curl_host_allowed(client NativeHttpClient, host String) Bool {
+	folded := fold_host(host)
+	parsed := ip_parse(folded.view_bytes())
+
+	if parsed != null {
+		norm := ip_normalize(parsed)
+		return msstd_curl_client_host_allowed(
+			client,
+			folded,
+			true,
+			norm.v6,
+			pad_ip16(norm),
+		)
+	}
+
+	return msstd_curl_client_host_allowed(client, folded, false, false, Bytes())
+}
+
 export fn http_client_send(
 	client NativeHttpClient,
 	method,
@@ -867,7 +885,7 @@ export fn http_client_send(
 
 	first_url := parsed_first
 	first_host := http_url_host(first_url)
-	if not msstd_curl_client_host_allowed(client, first_host) {
+	if not curl_host_allowed(client, first_host) {
 		return error(denied_error())
 	}
 
@@ -949,7 +967,7 @@ export fn http_client_send(
 			}
 
 			target_host := http_url_host(target)
-			if not msstd_curl_client_host_allowed(client, target_host) {
+			if not curl_host_allowed(client, target_host) {
 				return error(Error("network policy denied redirect", kind: "EIO"))
 			}
 

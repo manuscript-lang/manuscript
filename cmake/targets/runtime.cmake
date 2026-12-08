@@ -106,22 +106,6 @@ ms_library(ms_std_process runtime/std
     fail.c process.c process_memory.c signals.c command.c child.c run.c spawn.c
   LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
 
-# @std/net sockets on libuv: one loop thread, connections, listeners, datagrams, the Network handle.
-ms_library(ms_std_sockets runtime/std
-  SOURCES
-    net_loop.c net_core.c net_conn.c net_listen.c net_dgram.c net_filter.c net_network.c
-    net_tls.c net_tls_conn.c
-  LINK ms_base ms_values ms_sys ms_io ms_core uv ms_std_process ms_std_net openssl_ssl)
-if(WIN32)
-  target_link_libraries(ms_std_sockets PUBLIC iphlpapi) # GetNetworkParams: the host's DNS servers
-endif()
-
-# The WebSocket and HTTP server runtime natives, over the connections of ms_std_sockets.
-ms_library(ms_std_ws runtime/std
-  SOURCES
-    http_serve_rt.c
-  LINK ms_base ms_values ms_core uv ms_std_net ms_std_sockets nghttp2)
-
 # @std/fs natives that work on paths: whole files, metadata, listing, directories, removal, links, attributes.
 ms_library(ms_std_fs runtime/std
   SOURCES
@@ -129,11 +113,14 @@ ms_library(ms_std_fs runtime/std
     streams.c terminal.c terminal_read.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
-# @std/net: HTTP client engine and IP/network natives.
+# @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.
 ms_library(ms_std_net runtime/std
   SOURCES
-    http_curl.c net.c net_addr.c net_ip.c
-  LINK ms_base ms_values ms_std_data ms_sys ms_core uv curl nghttp2 zlib openssl_crypto)
+    net_rt.c net_conn.c net_net.c net_tls.c http_curl.c http_serve_rt.c
+  LINK ms_base ms_values ms_std_data ms_sys ms_io ms_core uv ms_std_process curl nghttp2 zlib openssl_ssl openssl_crypto)
+if(WIN32)
+  target_link_libraries(ms_std_net PUBLIC iphlpapi) # GetNetworkParams: the host's DNS servers
+endif()
 
 # The libcrypto users compile against OpenSSL's generated headers, so they wait for its build.
 foreach(target ms_std_bignum ms_std_net)
@@ -163,7 +150,7 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
   ms_std_time m ms_std_random openssl_crypto ms_std_bignum ms_std_system
-  ms_std_net ms_std_sockets ms_std_ws ms_std_process ms_std_fs zlib)
+  ms_std_net ms_std_process ms_std_fs zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.
   set(glibc_compat sys/glibc_stat.c sys/glibc_start.c)

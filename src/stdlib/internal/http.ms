@@ -1,9 +1,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	CFn, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
-	TlsOptions from "@std/net/tls.ms",
 
-	NativeConnection, NativeNetwork from "@std/internal/net.ms",
+	NativeConnection, NativeListener, NativeNetwork from "@std/internal/net.ms",
 )
 
 export extern type NativeHttpClient
@@ -42,7 +41,13 @@ export extern fn msstd_curl_client_detach(net NativeNetwork, c NativeHttpClient)
 
 export extern fn msstd_curl_client_is_closed(c NativeHttpClient) Bool
 
-export extern fn msstd_curl_client_host_allowed(c NativeHttpClient, host String) Bool
+export extern fn msstd_curl_client_host_allowed(
+	c NativeHttpClient,
+	folded_host String,
+	is_ip,
+	ip_v6 Bool,
+	ip_bytes Bytes,
+) Bool
 
 export extern fn msstd_curl_client_max_redirects(c NativeHttpClient) Int
 
@@ -69,15 +74,14 @@ export extern fn msstd_curl_transfer_discard(t NativeCurlTransfer) Void
 export extern fn msstd_curl_transfer_close(t NativeCurlTransfer) Void
 
 export extern fn msstd_serve_rt_new(
-	address String,
+	listener NativeListener,
 	max_requests,
 	max_body,
 	max_response,
 	max_header,
 	timeout_ns,
 	grace_ns Int,
-	has_tls Bool,
-	tls TlsOptions,
+	tls_ctx Ptr[Void],
 	move handler fn(Int) Int,
 	conn_entry,
 	h2_drop CFn[fn(Ptr[Void]) Void]

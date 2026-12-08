@@ -27,9 +27,9 @@ import (
 	msstd_net_connection_close,
 	msstd_net_connection_is_closed,
 	msstd_net_connection_read,
-	msstd_net_connection_write_bytes,
-	msstd_net_network_connect,
-	msstd_net_network_connect_tls_config from "@std/internal/net.ms",
+	msstd_net_connection_write_bytes from "@std/internal/net.ms",
+	net_connect from "@std/internal/net_rt.ms",
+	tls_connect from "@std/internal/net_tls.ms",
 	ParsedWsUrl,
 	ws_accept_request,
 	ws_build_client_request,
@@ -1694,15 +1694,10 @@ fn ws_dial_connect(
 			alpn: ["http/1.1"],
 			require_client_certificate: tls.require_client_certificate,
 		)
-		return msstd_net_network_connect_tls_config(
-			net,
-			parsed.dial_address,
-			tls_cfg,
-			wait,
-		)
+		return tls_connect(net, parsed.dial_address, tls_cfg, wait)
 	}
 
-	return msstd_net_network_connect(net, parsed.dial_address, wait)
+	return net_connect(net, parsed.dial_address, wait)
 }
 
 export fn ws_dial(

@@ -39,7 +39,6 @@ import (
 	NativeDatagramSocket,
 	NativeListener,
 	NativeNetwork,
-	msstd_net_connection_accept_tls,
 	msstd_net_connection_adopt,
 	msstd_net_connection_alias,
 	msstd_net_connection_close_if_last,
@@ -48,13 +47,10 @@ import (
 	msstd_net_connection_read,
 	msstd_net_connection_share,
 	msstd_net_connection_shutdown_write,
-	msstd_net_connection_start_tls,
-	msstd_net_connection_tls_info,
 	msstd_net_connection_write_bytes,
 	msstd_net_datagram_address,
 	msstd_net_datagram_close_if_last,
 	msstd_net_datagram_receive,
-	msstd_net_datagram_send_bytes,
 	msstd_net_datagram_share,
 	msstd_net_listener_accept,
 	msstd_net_listener_accept_raw,
@@ -62,19 +58,23 @@ import (
 	msstd_net_listener_close,
 	msstd_net_listener_share,
 	msstd_net_network,
-	msstd_net_network_bind_datagram,
 	msstd_net_network_close,
-	msstd_net_network_connect,
-	msstd_net_network_connect_tls_config,
-	msstd_net_network_connect_unix,
-	msstd_net_network_listen,
-	msstd_net_network_listen_tls,
-	msstd_net_network_listen_unix,
-	msstd_net_network_lookup,
-	msstd_net_network_restrict,
-	msstd_net_network_with_resolver,
 	msstd_net_pending_release from "@std/internal/net.ms",
 	net_resolve_dns from "@std/internal/net_dns.ms",
+	net_bind_datagram,
+	net_connect,
+	net_connect_unix,
+	net_datagram_send,
+	net_listen,
+	net_listen_unix,
+	net_lookup,
+	net_restrict,
+	net_with_resolver from "@std/internal/net_rt.ms",
+	tls_accept,
+	tls_connect,
+	tls_info_of,
+	tls_listen,
+	tls_start from "@std/internal/net_tls.ms",
 	ws_dial from "@std/internal/ws.ms",
 )
 
@@ -158,7 +158,7 @@ fn move Connection.close() Void! {
 fn connection(move native NativeConnection) Connection {
 	local := msstd_net_connection_local_address(native)
 	peer := msstd_net_connection_peer_address(native)
-	secured := msstd_net_connection_tls_info(native)
+	secured := tls_info_of(native)
 	tls TlsInfo? := if secured.is_ok() { secured.get().clone() } else { null }
 	other := msstd_net_connection_share(native)
 	upgradable := msstd_net_connection_alias(native)
@@ -192,7 +192,7 @@ export fn start_tls(
 		return error(Error("invalid input", kind: "EINVAL"))
 	}
 
-	upgraded := msstd_net_connection_start_tls(plain.native, options, timeout)?
+	upgraded := tls_start(plain.native, options, timeout)?
 	return ok(connection(upgraded))
 }
 
@@ -205,7 +205,7 @@ export fn accept_tls(
 	options TlsOptions = TlsOptions(),
 	timeout Duration? = null,
 ) Connection! {
-	upgraded := msstd_net_connection_accept_tls(plain.native, options, timeout)?
+	upgraded := tls_accept(plain.native, options, timeout)?
 	return ok(connection(upgraded))
 }
 
@@ -239,7 +239,7 @@ type DatagramSink {
 // Sends `value.data` as one datagram to `value.address`, resolving a host name with
 // the network's resolver.
 fn var DatagramSink.write(move value Datagram) Void! {
-	return msstd_net_datagram_send_bytes(self.native, value.data, value.address, null)
+	return net_datagram_send(self.native, value.data, value.address, null)
 }
 
 fn var DatagramSink.flush() Void! {
@@ -373,7 +373,7 @@ export opaque type Network {
 // restricted network without listening permission, or an address outside its CIDRs,
 // returns EACCES.
 fn Network.bind_datagram(address String) DatagramSocket! {
-	return ok(datagram_socket(msstd_net_network_bind_datagram(self.native, address)?))
+	return ok(datagram_socket(net_bind_datagram(self.native, address)?))
 }
 
 // Cancels in-flight calls and closes every connection, listener, socket, HTTP
@@ -404,26 +404,17 @@ fn Network.connect(
 		if options.server_name.is_empty() {
 			return error(Error("invalid input", kind: "EINVAL"))
 		}
-		return ok(
-			connection(
-				msstd_net_network_connect_tls_config(
-					self.native,
-					address,
-					options,
-					timeout,
-				)?
-			)
-		)
+		return ok(connection(tls_connect(self.native, address, options, timeout)?))
 	}
 
-	return ok(connection(msstd_net_network_connect(self.native, address, timeout)?))
+	return ok(connection(net_connect(self.native, address, timeout)?))
 }
 
 // Connects to the Unix domain socket at `path`. Any restricted network returns
 // EACCES because Unix sockets bypass host and CIDR checks, and an empty path
 // returns EINVAL. `timeout` bounds the attempt.
 fn Network.connect_unix(path String, timeout Duration? = null) Connection! {
-	return ok(connection(msstd_net_network_connect_unix(self.native, path, timeout)?))
+	return ok(connection(net_connect_unix(self.native, path, timeout)?))
 }
 
 // Creates a reusable HTTP client with connection pooling that dials through this
@@ -438,7 +429,7 @@ fn Network.http_client(options HttpClientOptions = HttpClientOptions()) HttpClie
 // CIDRs, otherwise EACCES is returned. An address that is not an IP literal with a
 // port returns EINVAL.
 fn Network.listen(address String) Listener! {
-	return msstd_net_network_listen(self.native, address)
+	return ok(Listener(native: net_listen(self.native, address)?))
 }
 
 // Listens for TCP connections on `address` and completes a TLS handshake for each
@@ -449,13 +440,13 @@ fn Network.listen_tls(
 	options TlsOptions,
 	timeout Duration? = null,
 ) Listener! {
-	return msstd_net_network_listen_tls(self.native, address, options, timeout)
+	return ok(Listener(native: tls_listen(self.native, address, options)?))
 }
 
 // Listens on a Unix domain socket at `path`.
 // Any restricted network returns EACCES, and an empty path returns EINVAL.
 fn Network.listen_unix(path String) Listener! {
-	return msstd_net_network_listen_unix(self.native, path)
+	return ok(Listener(native: net_listen_unix(self.native, path)?))
 }
 
 /*
@@ -464,12 +455,7 @@ More than `options.max_records` addresses returns EOVERFLOW, `options.timeout` b
 System-resolver lookups run on the runtime's blocking threads (`UV_THREADPOOL_SIZE`, default 4), at most half of them at once, while other tasks keep running.
 */
 fn Network.lookup(name String, options DnsOptions = DnsOptions()) List[String]! {
-	return msstd_net_network_lookup(
-		self.native,
-		name,
-		options.max_records,
-		options.timeout,
-	)
+	return net_lookup(self.native, name, options.max_records, options.timeout)
 }
 
 // Performs one buffered HTTP request and returns the status, headers, and complete
@@ -520,7 +506,7 @@ fn Network.restrict(
 	cidrs List[String] = [],
 	allow_listen Bool = false,
 ) Network! {
-	return msstd_net_network_restrict(self.native, hosts, cidrs, allow_listen)
+	return ok(Network(native: net_restrict(self.native, hosts, cidrs, allow_listen)?))
 }
 
 // Opens a WebSocket client connection to a `ws` or `wss` URL with the headers and
@@ -555,7 +541,7 @@ fn Network.web_socket(
 // must be allowed by this network's restrictions, otherwise EACCES is returned. An
 // address that is not an IP literal with a port returns EINVAL.
 fn Network.with_resolver(address String) Network! {
-	return msstd_net_network_with_resolver(self.native, address)
+	return ok(Network(native: net_with_resolver(self.native, address)?))
 }
 
 /*
