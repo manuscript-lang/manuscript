@@ -61,6 +61,7 @@ for i in start..n { }    // error: expected Int, found UInt64 (in argument 'end'
 ## Stages
 
 1. Compiler groundwork (this PR): alias, literals, ranges, typed loops. Perf counts unchanged.
+1b. Subscripts: `xs[i]`, `xs[i] = v` and `bytes[i]` take an `Int` or a `UInt` (`MS_CONV_UINT_INDEX` reads the word as an `Int`; a `UInt` above Int's maximum faults like any position past the end). A map key keeps its type. Needed first: no family can switch to `UInt` while a `UInt` cannot index a list.
 2. Native signatures: list, Bytes and String natives declared with `UInt`, after the extern-declaration PRs land.
 3. Stdlib modules, compiler-guided file by file.
 4. `tests/lang`, `bench`, `documentation`, `examples`.

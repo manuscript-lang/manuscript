@@ -181,6 +181,19 @@ static void check_literal_range(Body *body, const MsExpr *number, bool negated, 
   ms_check_report(body->program, body->module, number->pos, MS_CHECK_TYPE, ms_strbuild_finish(&out));
 }
 
+/* A subscript position is an Int or a UInt (the length type): one word, and a UInt above Int's maximum faults like any
+ * position past the end. The UInt is read as an Int where the subscript lowers. */
+MsTy body_subscript(Body *body, const MsExpr *index) {
+  const MsTy int_ty = body_primitive(body, MS_BUILTIN_Int);
+  const MsTy actual = body_expr(body, index, int_ty);
+  if (ms_ty_is(&body->program->types, actual, MS_BUILTIN_UInt64)) {
+    ms_facts_add_conversion(body->facts, &(MsConversion){index->id, MS_CONV_UINT_INDEX, actual, int_ty});
+    return actual;
+  }
+  body_check_assignable(body, index, actual, int_ty, (MsSpan){0});
+  return actual;
+}
+
 void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *list, const MsExpr *index) {
   Range range = {0};
   Wide value = 0;
