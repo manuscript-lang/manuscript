@@ -103,6 +103,7 @@ static bool strfuse_step(MirModule *m) {
 /* The runtime fast paths are `inline(always)` helpers, so inline only those helpers. */
 static bool fastpaths_step(MirModule *m) {
   bool changed = !opt_pass_off("viewfast") && opt_viewfast(m);
+  changed |= !opt_pass_off("pushreserve") && opt_pushreserve(m);
   changed |= !opt_pass_off("bytesfast") && opt_bytesfast(m);
   changed |= !opt_pass_off("strfast") && opt_strfast(m);
   return changed && opt_inline_always(m);

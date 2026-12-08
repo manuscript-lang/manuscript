@@ -332,7 +332,7 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret,
                          .fresh = fresh,
                          .variadic = variadic,
                          .nfixed = variadic ? (uint32_t)ms_ty_param_count(types, symbol->ty) : count,
-                         .role = (uint8_t)(sig != NULL && sig->keeps ? MR_KEEPS_SLOT : MR_NONE),
+                         .role = (uint8_t)(sig != NULL && sig->keeps ? MR_KEEPS_SLOT : fn_native_role(fn->cx->module, sym_name, count > 0 ? mir_params[0].ty : MIR_VOID)),
                          .c_abi = !ms_span_starts_with_text(sym_name, "msrt_") &&
                                   !ms_span_starts_with_text(sym_name, "msstd_")};
   return mir_extern_intern(fn->cx->module, &def);

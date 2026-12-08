@@ -114,7 +114,7 @@ ms_library(ms_own compiler/own
 
 ms_library(ms_opt compiler/opt
   SOURCES
-    opt_appendfast.c opt_bytesfast.c opt_bytetake.c opt_copyelim.c opt_copyelim_move.c
+    opt_appendfast.c opt_pushreserve.c opt_bytesfast.c opt_bytetake.c opt_copyelim.c opt_copyelim_move.c
     opt_copyelim_unbox.c opt_entry_range.c opt_exit_drops.c opt_fieldload.c opt_inline.c opt_inline_args.c opt_inline_capture.c opt_inline_closure.c opt_inline_iface.c
     opt_fuse.c opt_fuse_match.c opt_inline_dead.c opt_lastuse.c opt_lastuse_region.c opt_pipeline.c opt_probe.c
     opt_range.c opt_range_eval.c opt_range_len.c opt_range_prove.c opt_range_refine.c opt_simplify.c
