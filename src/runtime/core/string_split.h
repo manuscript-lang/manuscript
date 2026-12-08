@@ -6,8 +6,6 @@
 #include "base/string.h"
 
 void msrt_string_split(const MsString *s, const MsString *sep, MsList *out);
-/* ms-sig: msrt_string_split_view(s: *const StrVal, sep: *const StrVal, out: *mut VecVal) @borrows @twin=split_view @end */
-void msrt_string_split_view(const MsString *s, const MsString *sep, MsList *out);
 /* ms-sig: msrt_string_split_view_into(s: *const StrVal, sep: *const StrVal, buf: *mut FrameBuf<StrVal, 8>,
  * out: *mut VecVal) @borrows @end */
 void msrt_string_split_view_into(const MsString *s, const MsString *sep, MsString *buffer, MsList *out);

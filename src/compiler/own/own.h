@@ -47,8 +47,13 @@ bool ms_own_call_takes(const MsCheckProgram *program, const MsCall *call, uint32
 
 typedef enum MsNativeGet { MS_NATIVE_GET_NONE, MS_NATIVE_GET_LIST, MS_NATIVE_GET_MAP, MS_NATIVE_GET_PAYLOAD } MsNativeGet;
 
+/* Whether the declaration of the method `call` names writes `&` in its result (`&String`, `List[&String]`): the result
+ * views the receiver rather than owning a copy. */
+bool ms_own_result_is_view(const MsCheckProgram *program, const MsCall *call);
 uint64_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
 bool ms_own_written_ok_is_ref(const MsCheckProgram *program, const MsTypeRef *result);
+/* Whether the declaration of `callee` writes `&` anywhere in its result (`List[&String]`). */
+bool ms_own_declared_view_result(const MsCheckProgram *program, const MsRef *callee);
 bool ms_own_declared_ref_result(const MsCheckProgram *program, const MsRef *callee);
 bool ms_own_result_is_borrowed(const MsCheckProgram *program, uint32_t module, MsNode node);
 bool ms_own_call_borrows(const MsCheckProgram *program, const MsCall *call, uint32_t position);

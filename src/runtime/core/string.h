@@ -56,9 +56,9 @@ uint8_t msrt_string_last_index_of(const MsString *a, const MsString *v, int64_t 
  * ms-sig: msrt_string_scalar_text(s: *const StrVal, at: i64, out: *mut StrVal) @end */
 void msrt_string_scalar_text(const MsString *s, int64_t at, MsString *out);
 void msrt_string_chars(const MsString *s, MsList *out);
-/* ms-sig: msrt_string_lines(s: *const StrVal, out: *mut VecVal) @borrows @end */
+/* ms-sig: msrt_string_lines(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_lines(const MsString *s, MsList *out);
-/* ms-sig: msrt_string_fields(s: *const StrVal, out: *mut VecVal) @borrows @end */
+/* ms-sig: msrt_string_fields(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_fields(const MsString *s, MsList *out);
 void msrt_string_scalar_values(const MsString *s, MsList *out);
 uint8_t msrt_string_from_scalars(const MsList *values, MsString *out);

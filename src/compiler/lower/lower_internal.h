@@ -323,7 +323,7 @@ typedef struct LowerFn {
   uint32_t native_arg_moves;
   MirTy native_value_ty;
   uint32_t native_moves;
-  bool native_borrows; /* the declaration of the standard operation being called returns a view of its receiver */
+  MsName native_view_of; /* the runtime function of the standard operation being called when its declaration returns a view, else 0 */
   uint32_t update_thunk;
   MirTy update_map;
   bool temps;
@@ -500,7 +500,6 @@ MirValue fn_empty_map(LowerFn *fn, MirTy ty);
 bool fn_signature_extern_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out);
 MirRole fn_native_role(const MirModule *module, MsSpan name, MirTy first);
 struct MsNativeSig;
-MirTwin fn_native_twin(const struct MsNativeSig *sig);
 bool fn_native_takes_dying(const struct MsNativeSig *sig);
 uint32_t fn_runtime_extern(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
 bool fn_native_on(LowerFn *fn, const MsExpr *place, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret, MirValue *out);

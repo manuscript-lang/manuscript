@@ -383,7 +383,6 @@ static void hash_extern_fields(CanonHash *h, const MirExtern *ext) {
   hash_bool(h->ctx, ext->indirect);
   hash_bool(h->ctx, ext->c_abi);
   hash_u8(h->ctx, ext->role);
-  hash_u8(h->ctx, ext->twin);
   hash_u32(h->ctx, ext->nparams);
   for (uint32_t j = 0; j < ext->nparams; j++) {
     hash_ty_canon(h, ext->params[j].ty);
