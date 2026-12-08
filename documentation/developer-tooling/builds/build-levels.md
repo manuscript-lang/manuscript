@@ -39,7 +39,7 @@ On Linux, the default executable runs on glibc 2.28 or newer. Use `--static` wit
 | `Debug` | Cranelift | Disabled, including inlining | Kept |
 | `Release` | LLVM | Speed | Kept, so profilers and backtraces show names |
 | `MinSizeRel` | LLVM | Speed and size | Stripped |
-| `ReleaseFast` | LLVM | Speed, no bounds checks | Kept |
+| `ReleaseFast` | LLVM | Speed, no bounds or overflow checks | Kept |
 
 Every level links with `--gc-sections` (`-dead_strip` on macOS), which drops runtime and standard-library code the program never reaches. Executable size depends on the target, build level, and reachable library code. `Debug`, `Release`, and `MinSizeRel` never change language semantics.
 
@@ -52,7 +52,9 @@ Every level links with `--gc-sections` (`-dead_strip` on macOS), which drops run
 
 ## ReleaseFast
 
-`ReleaseFast` is `Release` without the bounds checks of lists, `Bytes`, and strings. Reading `xs[i]` with `i` outside the list then reads whatever memory is there, and a write corrupts it, instead of stopping with `index 5 out of range for length 3`:
+`ReleaseFast` is `Release` without two kinds of check. Both become wrong answers instead of faults, so use it for programs you have already tested.
+
+Bounds checks of lists, `Bytes`, and strings are gone. Reading `xs[i]` with `i` outside the list reads whatever memory is there, and a write corrupts it:
 
 ```text
 fn get(xs List[Int], i Int) Int {
@@ -64,4 +66,8 @@ fn main() Void {
 }
 ```
 
-`Release` stops this program with the index fault; `ReleaseFast` prints an unspecified number. Everything else is checked as in `Release`: integer overflow, division by zero, `null` use, `panic`, and the checks the standard library writes by hand. Test with `Debug` or `Release`, then ship `ReleaseFast` only where measurement shows the checks cost time.
+`Release` stops this program with `index 5 out of range for length 3`; `ReleaseFast` prints an unspecified number.
+
+`Int` and `UInt64` add, subtract, multiply, and negate wrap around instead of faulting: `9223372036854775807 + 1` is `-9223372036854775808`. Sized integers (`Int8` to `UInt32`) keep their overflow check.
+
+Still checked: division by zero, `null` use, `panic`, and the checks the standard library writes by hand.

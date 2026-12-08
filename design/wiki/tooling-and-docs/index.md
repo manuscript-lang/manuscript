@@ -40,4 +40,4 @@ Formatter, LSP, CLI, diagnostics, documentation, site.
 - [CLI durations truncate each component exactly](cli-durations-truncate-each-component-exactly.md): float rounding and summing fractions before truncation can admit budgets below the command's minimum.
 - [Keep the toolchain lean: no map, review, inspect, explain, watch or profile](keep-the-toolchain-lean-no-map-review-profile-watch.md): the cut list and why `ms search` stayed.
 - [Profile native programs by Manuscript position](profile-native-programs-by-manuscript-position.md): `ms run --profile` was cut (2026-12); the debug-information and native-debugger lessons still apply.
-- [ReleaseFast drops list, bytes and string bounds checks, nothing else](releasefast-drops-only-list-bounds-checks.md): one shared MIR flag; measured gain; what stays checked.
+- [ReleaseFast drops list bounds checks and 64-bit overflow checks](releasefast-drops-list-bounds-and-64-bit-overflow-checks.md): one shared MIR flag; measured gain; what stays checked.

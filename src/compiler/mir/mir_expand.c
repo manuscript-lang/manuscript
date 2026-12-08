@@ -4,7 +4,8 @@
  * arithmetic that counts a negative index from the end, a compare of the index against the length, a branch to
  * a block that reports the fault, and the unchecked access (`list.get.u`, `list.set.u`, and
  * `list.addr.u`). `list.push` becomes a test for a full list, growth to the next capacity (4 when empty, else double) with `list.grow`, and `list.push.u`. With
- * `checks` off the branches are left out. Overflow and division checks stay with the back ends.
+ * `checks` off the branches are left out, and 64-bit add, subtract, multiply and negate wrap. Division and sized-integer
+ * checks stay with the back ends.
  *
  * Fault blocks and the block that grows a list are marked cold: a back end lays them out of line and treats the
  * branch to them as unlikely. */
@@ -658,8 +659,45 @@ static bool func_expands(const MirModule *module, const MirFunc *func) {
   return false;
 }
 
+/* The wrapping form of a checked 64-bit add, subtract, multiply or negate; MOP_Nop-like `op` itself when there is none. */
+static MirOp wrapping_op(MirOp op) {
+  switch (op) {
+  case MOP_IAddChk:
+  case MOP_UAddChk: return MOP_IAdd;
+  case MOP_ISubChk:
+  case MOP_USubChk: return MOP_ISub;
+  case MOP_IMulChk:
+  case MOP_UMulChk: return MOP_IMul;
+  case MOP_INegChk: return MOP_INeg;
+  default: return op;
+  }
+}
+
+/* Without checks, `Int` and `UInt64` arithmetic wraps instead of faulting. The `fault.site` test after each stays:
+ * the emitters write it as false. A sized integer (`Int8` to `UInt32`) keeps its check: its range is the type, and
+ * there is no op that wraps to a width. Division keeps its check: dividing by zero has no wrapped value. */
+static void drop_overflow_checks(MirModule *module, MirFunc *func) {
+  for (size_t bi = 0; bi < func->blocks.len; bi++) {
+    MirInstList *insts = &func->blocks.ptr[bi].insts;
+    for (size_t ii = 0; ii < insts->len; ii++) {
+      MirInst *inst = &insts->ptr[ii];
+      const MirOp wrapped = wrapping_op((MirOp)inst->op);
+      int64_t lo = 0;
+      int64_t hi = 0;
+      if (wrapped != (MirOp)inst->op && !mir_sized_result_range(module, func, inst, &lo, &hi)) {
+        inst->op = (uint8_t)wrapped;
+      }
+    }
+  }
+}
+
 bool mir_expand(MirModule *module, bool checks) {
   bool changed = false;
+  if (!checks) {
+    for (size_t index = 0; index < module->funcs.len; index++) {
+      drop_overflow_checks(module, &module->funcs.ptr[index]);
+    }
+  }
   for (size_t index = 0; index < module->funcs.len; index++) {
     if (!func_expands(module, &module->funcs.ptr[index])) {
       continue;
