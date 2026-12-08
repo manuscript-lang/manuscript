@@ -2,11 +2,11 @@
  * the graph then has no modules and one diagnostic. */
 #include <errno.h>
 
-#include "base/alloc.h"
 #include "base/dir.h"
 #include "base/fatal.h"
 #include "base/file.h"
 #include "base/hash.h"
+#include "base/map.h"
 #include "base/path.h"
 #include "base/utf8.h"
 #include "base/message.h"
@@ -16,28 +16,26 @@
 MS_LIST_DEFINE(ModuleList, module_list, MsGraphModule)
 MS_LIST_DEFINE(GraphDiagList, graph_diag_list, MsGraphDiag)
 
-typedef struct LoadedSlot {
-  MsSpan key;
-  size_t index;
-} LoadedSlot;
-
-typedef struct LoadedMap {
-  LoadedSlot *slots;
-  size_t cap;
-  size_t len;
-} LoadedMap;
-
-typedef struct ResolveSlot {
+typedef struct ResolveKey {
   MsSpan dir;
   MsSpan spec;
-  MsSpan target;
-} ResolveSlot;
+} ResolveKey;
 
-typedef struct ResolveCache {
-  ResolveSlot *slots;
-  size_t cap;
-  size_t len;
-} ResolveCache;
+static inline uint64_t hash_span_key(const MsSpan *k) {
+  return ms_hash_span(*k);
+}
+static inline bool equal_span_key(const MsSpan *a, const MsSpan *b) {
+  return ms_span_equal(*a, *b);
+}
+static inline uint64_t hash_resolve_key(const ResolveKey *k) {
+  return ms_hash_span(k->dir) * UINT64_C(0x9e3779b97f4a7c15) ^ ms_hash_span(k->spec);
+}
+static inline bool equal_resolve_key(const ResolveKey *a, const ResolveKey *b) {
+  return ms_span_equal(a->spec, b->spec) && ms_span_equal(a->dir, b->dir);
+}
+
+MS_MAP_DEFINE(LoadedMap, loaded_map, MsSpan, size_t, hash_span_key, equal_span_key)
+MS_MAP_DEFINE(ResolveCache, resolve_cache, ResolveKey, MsSpan, hash_resolve_key, equal_resolve_key)
 
 typedef enum FailureKind {
   FAIL_DIAGNOSTIC, /* a finished diagnostic */
@@ -89,26 +87,18 @@ static MsGraphDiag failure_diag(const Failure *failure, MsSpan file, MsPos pos) 
  * fetched package. */
 static MsSpan logical_name(Loader *loader, MsSpan canonical) {
   const MsPackage *package = ms_manifest_package_of(loader->manifest, canonical);
-  MsStrBuild relative = ms_strbuild_new();
-  if (!ms_path_relative(&relative, package == NULL ? loader->root : package->root, canonical)) {
-    ms_strbuild_free(&relative);
-    return canonical;
+  const MsSpan base = package == NULL ? loader->root : package->root;
+  const MsSpan rel = ms_project_relative_or(loader->arena, base, canonical, false, true);
+  if (package == NULL || rel.ptr == canonical.ptr) {
+    return rel;
   }
-  if (package == NULL) {
-    return ms_message_take_builder(loader->arena, &relative);
-  }
-  MsStrBuild named = ms_strbuild_new();
-  ms_strbuild_append(&named, package->key);
-  ms_strbuild_append_byte(&named, '/');
-  ms_strbuild_append(&named, ms_strbuild_span(&relative));
-  ms_strbuild_free(&relative);
-  return ms_message_take_builder(loader->arena, &named);
+  return ms_message_format(loader->arena, "%S/%S", package->key, rel);
 }
 
 /* The bundled module a file is the checkout copy of: `<repo>/src/stdlib/<name>` (`core/<name>` for the prelude) in a Manuscript checkout, which the
  * `src/layers.txt` beside `src/stdlib` identifies. An editor opens these files; the checker must treat each as the
  * bundled module itself, because a second copy declares every type again and the two never compare equal. */
-static MsSpan checkout_std_name(MsSpan canonical) {
+static MsSpan checkout_std_name(MsArena *arena, MsSpan canonical) {
   static const char DIRECTORY[] = "src/stdlib/";
   MsStdSource source = {0};
   for (size_t at = 0; at + sizeof DIRECTORY - 1 < canonical.len; at++) {
@@ -124,12 +114,8 @@ static MsSpan checkout_std_name(MsSpan canonical) {
     if (!ms_std_source_find(name, &source)) {
       continue;
     }
-    MsStrBuild marker = ms_strbuild_new();
-    ms_strbuild_append(&marker, ms_span_of(canonical.ptr, at));
-    ms_strbuild_append_text(&marker, "src/layers.txt");
-    const bool checkout = ms_path_kind(ms_strbuild_span(&marker)) == MS_PATH_FILE;
-    ms_strbuild_free(&marker);
-    return checkout ? name : (MsSpan){0};
+    const MsSpan marker = ms_message_format(arena, "%Ssrc/layers.txt", ms_span_of(canonical.ptr, at));
+    return ms_path_kind(marker) == MS_PATH_FILE ? name : (MsSpan){0};
   }
   return (MsSpan){0};
 }
@@ -157,119 +143,23 @@ static bool find_span(const MsSpanList *list, MsSpan item, size_t *at) {
   return false;
 }
 
-static bool loaded_map_get(const LoadedMap *map, MsSpan key, size_t *out) {
-  if (map->cap == 0 || key.len == 0) return false;
-  size_t slot = (size_t)ms_hash_span(key) & (map->cap - 1);
-  while (map->slots[slot].key.len != 0) {
-    if (ms_span_equal(map->slots[slot].key, key)) {
-      *out = map->slots[slot].index;
-      return true;
-    }
-    slot = (slot + 1) & (map->cap - 1);
-  }
-  return false;
-}
-
-static void loaded_map_put(LoadedMap *map, MsSpan key, size_t index) {
-  if (key.len == 0) return;
-  if (map->len * 2 >= map->cap) {
-    const size_t ncap = map->cap == 0 ? 64 : map->cap * 2;
-    LoadedSlot *nslots = ms_alloc_zeroed(ncap * sizeof *nslots);
-    for (size_t i = 0; i < map->cap; i++) {
-      if (map->slots[i].key.len == 0) continue;
-      size_t s = (size_t)ms_hash_span(map->slots[i].key) & (ncap - 1);
-      while (nslots[s].key.len != 0) s = (s + 1) & (ncap - 1);
-      nslots[s] = map->slots[i];
-    }
-    ms_free(map->slots);
-    map->slots = nslots;
-    map->cap = ncap;
-  }
-  size_t slot = (size_t)ms_hash_span(key) & (map->cap - 1);
-  while (map->slots[slot].key.len != 0) {
-    if (ms_span_equal(map->slots[slot].key, key)) {
-      map->slots[slot].index = index;
-      return;
-    }
-    slot = (slot + 1) & (map->cap - 1);
-  }
-  map->slots[slot] = (LoadedSlot){.key = key, .index = index};
-  map->len++;
-}
-
-static uint64_t hash_dir_spec(MsSpan dir, MsSpan spec) {
-  return ms_hash_span(dir) * UINT64_C(0x9e3779b97f4a7c15) ^ ms_hash_span(spec);
-}
-
-static bool resolve_cache_get(const ResolveCache *cache, MsSpan dir, MsSpan spec, MsSpan *out) {
-  if (cache->cap == 0 || spec.len == 0) return false;
-  size_t slot = (size_t)hash_dir_spec(dir, spec) & (cache->cap - 1);
-  while (cache->slots[slot].spec.len != 0) {
-    if (ms_span_equal(cache->slots[slot].spec, spec) && ms_span_equal(cache->slots[slot].dir, dir)) {
-      *out = cache->slots[slot].target;
-      return true;
-    }
-    slot = (slot + 1) & (cache->cap - 1);
-  }
-  return false;
-}
-
-static void resolve_cache_put(ResolveCache *cache, MsSpan dir, MsSpan spec, MsSpan target) {
-  if (spec.len == 0) return;
-  if (cache->len * 2 >= cache->cap) {
-    const size_t ncap = cache->cap == 0 ? 128 : cache->cap * 2;
-    ResolveSlot *nslots = ms_alloc_zeroed(ncap * sizeof *nslots);
-    for (size_t i = 0; i < cache->cap; i++) {
-      if (cache->slots[i].spec.len == 0) continue;
-      size_t s = (size_t)hash_dir_spec(cache->slots[i].dir, cache->slots[i].spec) & (ncap - 1);
-      while (nslots[s].spec.len != 0) s = (s + 1) & (ncap - 1);
-      nslots[s] = cache->slots[i];
-    }
-    ms_free(cache->slots);
-    cache->slots = nslots;
-    cache->cap = ncap;
-  }
-  size_t slot = (size_t)hash_dir_spec(dir, spec) & (cache->cap - 1);
-  while (cache->slots[slot].spec.len != 0) {
-    if (ms_span_equal(cache->slots[slot].spec, spec) && ms_span_equal(cache->slots[slot].dir, dir)) {
-      cache->slots[slot].target = target;
-      return;
-    }
-    slot = (slot + 1) & (cache->cap - 1);
-  }
-  cache->slots[slot] = (ResolveSlot){.dir = dir, .spec = spec, .target = target};
-  cache->len++;
-}
-
-static bool overlay_text(const MsOverlay *overlay, MsSpan path, MsSpan *text) {
-  for (size_t i = 0; overlay != NULL && i < overlay->count; i++) {
-    if (ms_span_equal(overlay->files[i].path, path)) {
-      *text = overlay->files[i].text;
-      return true;
-    }
-  }
-  return false;
-}
-
 /* A package file is checked against the locked index as it is read. */
 static bool verify_package_file(Loader *loader, MsSpan canonical, MsSpan text, Failure *failure) {
   const MsPackage *package = ms_manifest_package_of(loader->manifest, canonical);
   if (package == NULL) {
     return true;
   }
-  MsStrBuild relative = ms_strbuild_new();
+  const MsSpan rel = ms_project_relative_or(loader->arena, package->root, canonical, false, true);
   MsProjectError error = {0};
-  const bool ok = ms_path_relative(&relative, package->root, canonical) &&
-                  ms_package_verify_file(loader->arena, package, ms_strbuild_span(&relative), text, &error);
-  ms_strbuild_free(&relative);
-  if (!ok) {
-    *failure = failure_text(FAIL_ERROR, ms_project_error_text(loader->arena, &error));
+  if (rel.ptr != canonical.ptr && ms_package_verify_file(loader->arena, package, rel, text, &error)) {
+    return true;
   }
-  return ok;
+  *failure = failure_text(FAIL_ERROR, ms_project_error_text(loader->arena, &error));
+  return false;
 }
 
 static bool read_source(Loader *loader, MsSpan canonical, MsSpan *text, Failure *failure) {
-  if (overlay_text(loader->overlay, canonical, text)) {
+  if (ms_project_overlay_find(loader->overlay, canonical, text)) {
     return true;
   }
   MsSpan name = {0};
@@ -359,15 +249,14 @@ static bool visit(Loader *loader, MsSpan canonical, int32_t *index, Failure *fai
 
 /* A module with no text standing in for a file an import names that does not exist. */
 static bool load_missing(Loader *loader, MsSpan importer, const MsImport *item, int32_t *index) {
-  MsStrBuild joined = ms_strbuild_new();
+  MsStrBuild joined = ms_strbuild_new(), cleaned = ms_strbuild_new();
   ms_path_join(ms_path_parent(importer), item->path, &joined);
-  MsStrBuild cleaned = ms_strbuild_new();
   ms_path_clean(&cleaned, ms_strbuild_span(&joined));
   ms_strbuild_free(&joined);
   const MsSpan canonical = ms_message_take_builder(loader->arena, &cleaned);
-  size_t at = 0;
-  if (loaded_map_get(&loader->loaded_map, canonical, &at)) {
-    *index = (int32_t)at;
+  const size_t *at = canonical.len == 0 ? NULL : loaded_map_get(&loader->loaded_map, canonical);
+  if (at != NULL) {
+    *index = (int32_t)*at;
     return true;
   }
   int32_t *targets = ms_arena_alloc_array(loader->arena, sizeof(int32_t), _Alignof(int32_t), 1);
@@ -378,7 +267,9 @@ static bool load_missing(Loader *loader, MsSpan importer, const MsImport *item, 
                                                      .missing = true,
                                                      .syntax = (MsModule){0},
                                                      .targets = targets});
-  loaded_map_put(&loader->loaded_map, canonical, loader->loaded.len);
+  if (canonical.len != 0) {
+    loaded_map_put(&loader->loaded_map, canonical, loader->loaded.len);
+  }
   ms_span_list_push(&loader->loaded, canonical);
   return true;
 }
@@ -389,20 +280,28 @@ static bool import_module(Loader *loader, MsSpan importer, MsSpan file, const Ms
   MsProjectError error = {0};
   MsSpan target = {0};
   const MsSpan importer_dir = ms_path_parent(importer);
-  if (!resolve_cache_get(&loader->resolve_cache, importer_dir, item->path, &target)) {
+  const MsSpan *cached =
+      item->path.len == 0 ? NULL : resolve_cache_get(&loader->resolve_cache, (ResolveKey){importer_dir, item->path});
+  if (cached != NULL) {
+    target = *cached;
+  } else {
     if (!ms_project_resolve_in(loader->arena, loader->manifest, loader->root, loader->overlay, importer,
                                item->path, &target, &error)) {
       const MsSpan message = ms_project_explain(loader->arena, &error, item->path);
       if (loader->recover && error.kind == MS_PERR_PATH && error.os_error == ENOENT) {
         /* An editor keeps checking: the missing file is a module with nothing in it, and the diagnostic says so. */
-        graph_diag_list_push(&loader->diagnostics, resolution(file, item->pos, ms_project_explain_absolute(loader->arena, &error, item->path)));
+        graph_diag_list_push(&loader->diagnostics,
+                             resolution(file, item->pos, ms_project_explain_absolute(loader->arena, &error, item->path)));
         return load_missing(loader, importer, item, index);
       }
       failure->kind = FAIL_DIAGNOSTIC;
       failure->diag = resolution(file, item->pos, message);
       return false;
     }
-    resolve_cache_put(&loader->resolve_cache, ms_arena_copy(loader->arena, importer_dir), item->path, target);
+    if (item->path.len != 0) {
+      resolve_cache_put(&loader->resolve_cache,
+                        (ResolveKey){ms_arena_copy(loader->arena, importer_dir), item->path}, target);
+    }
   }
   if (visit(loader, target, index, failure)) {
     return true;
@@ -451,12 +350,14 @@ static bool load(Loader *loader, MsSpan canonical, MsSpan file, int32_t *index, 
                                                      .path = canonical,
                                                      .source = text,
                                                      .std_name = loader->entry_std_name.len != 0 && ms_span_equal(canonical, loader->entry_canonical)
-                                                                    ? loader->entry_std_name
-                                                                    : checkout_std_name(canonical),
+                                                                     ? loader->entry_std_name
+                                                                     : checkout_std_name(loader->arena, canonical),
                                                      .syntax = module,
                                                      .targets = targets,
                                                      .deferred_parse = deferred});
-  loaded_map_put(&loader->loaded_map, canonical, loader->loaded.len);
+  if (canonical.len != 0) {
+    loaded_map_put(&loader->loaded_map, canonical, loader->loaded.len);
+  }
   ms_span_list_push(&loader->loaded, canonical);
   return true;
 }
@@ -468,8 +369,9 @@ static bool visit(Loader *loader, MsSpan canonical, int32_t *index, Failure *fai
     *failure = cycle_failure(loader, at, canonical);
     return false;
   }
-  if (loaded_map_get(&loader->loaded_map, canonical, &at)) {
-    *index = (int32_t)at;
+  const size_t *hit = canonical.len == 0 ? NULL : loaded_map_get(&loader->loaded_map, canonical);
+  if (hit != NULL) {
+    *index = (int32_t)*hit;
     return true;
   }
   const MsSpan file = logical_name(loader, canonical);
@@ -524,43 +426,14 @@ static void fail_error(MsArena *arena, MsSpan filename, const MsProjectError *er
   fail_graph(arena, out, resolution(filename, start_position(), ms_project_explain(arena, error, (MsSpan){0})));
 }
 
-static bool canonical_root(MsArena *arena, MsSpan absolute, MsSpan *root, MsProjectError *error) {
-  MsString real = ms_string_empty();
-  const MsSpan directory = ms_path_parent(absolute);
-  if (!ms_file_real_path(directory.len == 0 ? ms_span_of_text("/") : directory, &real)) {
-    ms_project_error_path(error, "lstat", ms_arena_copy(arena, directory), errno);
-    return false;
-  }
-  *root = ms_arena_copy(arena, ms_string_span(&real));
-  ms_string_release(&real);
-  return true;
-}
-
-/* The nearest ms.toml in `directory` or above it, as an absolute path. */
-static bool enclosing_manifest(MsArena *arena, MsSpan directory, MsSpan *manifest) {
-  for (MsSpan current = directory;;) {
-    MsStrBuild candidate = ms_strbuild_new();
-    ms_path_append_joined(&candidate, current, ms_span_of_text("ms.toml"));
-    if (ms_file_is_regular(ms_strbuild_span(&candidate))) {
-      *manifest = ms_message_take_builder(arena, &candidate);
-      return true;
-    }
-    ms_strbuild_free(&candidate);
-    const MsSpan parent = ms_path_parent(current);
-    if (parent.len == 0 || parent.len == current.len) {
-      return false;
-    }
-    current = parent;
-  }
-}
-
 /* Reads the manifest that governs `absolute`: the file itself when it is an ms.toml, else the nearest one
  * above it. `found` says whether there was one. */
 static bool read_governing_manifest(MsArena *arena, MsSpan absolute, MsSpan root, MsManifest *manifest,
                                     bool *found, MsProjectError *error) {
   MsSpan path = absolute;
   *found = true;
-  if (!ms_span_is_text(ms_path_file_name(absolute), "ms.toml") && !enclosing_manifest(arena, root, &path)) {
+  if (!ms_span_is_text(ms_path_file_name(absolute), "ms.toml") &&
+      !ms_project_enclosing_manifest(arena, root, &path)) {
     *found = false;
     return true;
   }
@@ -590,10 +463,7 @@ static void describe_packages(MsArena *arena, const MsManifest *manifest, MsGrap
                                        manifest->npackages == 0 ? 1 : manifest->npackages);
   for (size_t i = 0; i < manifest->npackages; i++) {
     const MsPackage *package = &manifest->packages[i];
-    MsStrBuild prefix = ms_strbuild_new();
-    ms_strbuild_append(&prefix, package->key);
-    ms_strbuild_append_byte(&prefix, '/');
-    out->packages[i] = (MsGraphPackage){.prefix = ms_message_take_builder(arena, &prefix), .spec = package->spec,
+    out->packages[i] = (MsGraphPackage){.prefix = ms_message_format(arena, "%S/", package->key), .spec = package->spec,
                                         .effects = package->manifest->effects,
                                         .effect_count = package->manifest->neffects, .member = package->member};
   }
@@ -617,14 +487,12 @@ static void add_discovered(Loader *loader, MsSpan file) {
 
 /* The absolute spelling of `file` with its directory resolved, or false with `error` set. */
 static bool real_file(MsArena *arena, MsSpan file, MsSpan *real, MsProjectError *error) {
-  MsSpan absolute = {0};
-  MsSpan directory = {0};
-  if (!ms_project_absolute_path(arena, file, &absolute, error) || !canonical_root(arena, absolute, &directory, error)) {
+  MsSpan absolute = {0}, directory = {0};
+  if (!ms_project_absolute_path(arena, file, &absolute, error) ||
+      !ms_project_real_parent(arena, absolute, &directory, error)) {
     return false;
   }
-  MsStrBuild joined = ms_strbuild_new();
-  ms_path_append_joined(&joined, directory, ms_path_file_name(absolute));
-  *real = ms_message_take_builder(arena, &joined);
+  *real = ms_project_join(arena, directory, ms_path_file_name(absolute));
   return true;
 }
 
@@ -644,18 +512,13 @@ static bool widen_for_extras(Loader *loader, MsSpan filename, const MsLoadOption
       return false;
     }
     ms_span_list_push(files, real);
-    MsStrBuild relative = ms_strbuild_new();
-    while (!(ms_path_relative(&relative, loader->root, ms_path_parent(real)) &&
-             !ms_path_escapes(ms_strbuild_span(&relative)))) {
+    while (!ms_project_path_inside(loader->root, ms_path_parent(real))) {
       const MsSpan parent = ms_path_parent(loader->root);
       if (parent.len == 0 || parent.len == loader->root.len) {
         break;
       }
       loader->root = parent;
-      ms_strbuild_free(&relative);
-      relative = ms_strbuild_new();
     }
-    ms_strbuild_free(&relative);
   }
   out->source_root = loader->root;
   return true;
@@ -719,7 +582,8 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
   MsSpan root = {0};
   MsManifest manifest = {0};
   bool governed = false;
-  if (!ms_project_absolute_path(arena, filename, &absolute, &error) || !canonical_root(arena, absolute, &root, &error) ||
+  if (!ms_project_absolute_path(arena, filename, &absolute, &error) ||
+      !ms_project_real_parent(arena, absolute, &root, &error) ||
       !read_governing_manifest(arena, absolute, root, &manifest, &governed, &error)) {
     out->source_root = manifest.root;
     /* an error found after the manifest was read (a dependency missing from ms.lock) belongs to that file, named the
@@ -749,8 +613,8 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
   graph_diag_list_free(&loader.diagnostics);
   ms_span_list_free(&loader.active);
   ms_span_list_free(&loader.loaded);
-  ms_free(loader.loaded_map.slots);
-  ms_free(loader.resolve_cache.slots);
+  loaded_map_free(&loader.loaded_map);
+  resolve_cache_free(&loader.resolve_cache);
   ms_manifest_free(&manifest);
 }
 

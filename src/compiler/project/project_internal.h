@@ -2,9 +2,20 @@
 #ifndef MS_PROJECT_INTERNAL_H
 #define MS_PROJECT_INTERNAL_H
 
+#include <stddef.h>
+
+#include "base/dir.h"
 #include "base/intern.h"
 #include "base/strbuild.h"
 #include "compiler/project/manifest.h"
+
+#if defined(_WIN32)
+#define MS_PROJECT_HOST_OS "windows"
+#elif defined(__APPLE__)
+#define MS_PROJECT_HOST_OS "macos"
+#else
+#define MS_PROJECT_HOST_OS "linux"
+#endif
 
 /* ---- shared project helpers, paths & diagnostics ---- */
 
@@ -15,7 +26,18 @@ MsSpan ms_project_join(MsArena *arena, MsSpan base, MsSpan name);
 /* Canonicalizes `path` into `*out`; fills an `lstat` error when `error != NULL` and returns false on failure. */
 MS_NODISCARD bool ms_project_real_path(MsArena *arena, MsSpan path, MsSpan *out, MsProjectError *error);
 MsSpan ms_project_strip_bom(MsSpan text, size_t *bom);
-bool ms_project_split_spec(MsSpan spec, MsSpan *url, MsSpan *reference);
+bool ms_project_split_byte(MsSpan text, uint8_t sep, MsSpan *before, MsSpan *after);
+MsSpan ms_project_unquote(MsSpan text);
+bool ms_project_has_control(MsSpan text, bool reject_space);
+bool ms_project_path_within(MsSpan root, MsSpan path);
+bool ms_project_path_inside(MsSpan root, MsSpan path);
+MsSpan ms_project_relative_or(MsArena *arena, MsSpan base, MsSpan path, bool inside_only, bool keep_dot);
+MsSpan ms_project_dir_of(MsSpan path);
+MS_NODISCARD bool ms_project_real_parent(MsArena *arena, MsSpan absolute, MsSpan *dir, MsProjectError *error);
+bool ms_project_overlay_find(const MsOverlay *overlay, MsSpan path, MsSpan *text_out);
+MsSpan ms_project_join_spans(MsArena *arena, const MsSpan *items, size_t count, const char *sep, bool quote);
+MS_NODISCARD bool ms_project_enclosing_manifest(MsArena *arena, MsSpan dir, MsSpan *manifest);
+MS_NODISCARD bool ms_project_dir_list(MsSpan dir, MsDirEntryList *out, MsProjectError *error, const char *op);
 bool ms_project_span_in(const MsSpan *items, size_t count, MsSpan item);
 
 /* ---- import resolution, discovery & [embed] ---- */
@@ -102,6 +124,8 @@ MsSpan ms_lock_repo_key(MsArena *arena, MsSpan url);
 MsSpan ms_lock_copy_id(MsArena *arena, MsSpan url, MsSpan reference);
 MS_NODISCARD bool ms_lock_id_of_spec(MsArena *arena, MsSpan spec, MsSpan *id);
 MS_NODISCARD bool ms_lock_entry_version(MsArena *arena, const MsLockEntry *entry, MsVersion *out);
+bool ms_lock_entry_in_bucket(MsArena *arena, const MsLockEntry *e, MsSpan prefix, MsBucket bucket, bool by_spec,
+                             MsSpan *ref_out, MsVersion *ver_out);
 
 MS_NODISCARD bool ms_resolve_check_version(MsArena *arena, const char *what, MsSpan url, MsSpan reference,
                                            const MsManifest *manifest, MsSpan *error);

@@ -38,20 +38,10 @@ static bool has_byte(MsSpan text, const char *set) {
   return false;
 }
 
-static bool is_space_or_control(MsSpan text) {
-  for (size_t i = 0; i < text.len; i++) {
-    const uint8_t b = text.ptr[i];
-    if (b <= 0x20 || b == 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
-
 bool ms_package_check_spec(MsArena *arena, MsSpan spec, MsSpan *why) {
   MsSpan url = {0}, tag = {0};
-  const bool split = ms_project_split_spec(spec, &url, &tag);
-  if (!split || url.len == 0 || tag.len == 0 || is_space_or_control(spec)) {
+  const bool split = ms_project_split_byte(spec, '#', &url, &tag);
+  if (!split || url.len == 0 || tag.len == 0 || ms_project_has_control(spec, true)) {
     *why = ms_message_format(arena,
                              "invalid dependency %S; write \"<git url>#<tag or commit>\", for example "
                              "\"https://github.com/acme/pg.git#v1.0.0\"",
@@ -405,7 +395,7 @@ MsSpan ms_lock_copy_id(MsArena *arena, MsSpan url, MsSpan reference) {
 
 bool ms_lock_id_of_spec(MsArena *arena, MsSpan spec, MsSpan *id) {
   MsSpan url = {0}, reference = {0};
-  if (!ms_project_split_spec(spec, &url, &reference)) {
+  if (!ms_project_split_byte(spec, '#', &url, &reference)) {
     return false;
   }
   *id = ms_lock_copy_id(arena, url, reference);
@@ -414,7 +404,28 @@ bool ms_lock_id_of_spec(MsArena *arena, MsSpan spec, MsSpan *id) {
 
 bool ms_lock_entry_version(MsArena *arena, const MsLockEntry *entry, MsVersion *out) {
   MsSpan url = {0}, reference = {0};
-  return ms_project_split_spec(entry->spec, &url, &reference) && ms_version_of_tag(arena, reference, out);
+  return ms_project_split_byte(entry->spec, '#', &url, &reference) && ms_version_of_tag(arena, reference, out);
+}
+
+bool ms_lock_entry_in_bucket(MsArena *arena, const MsLockEntry *e, MsSpan prefix, MsBucket bucket, bool by_spec,
+                             MsSpan *ref_out, MsVersion *ver_out) {
+  MsSpan url = {0}, ref = {0};
+  if (!ms_project_split_byte(e->spec, '#', &url, &ref)) {
+    return false;
+  }
+  const MsSpan id = by_spec ? ms_lock_copy_id(arena, url, ref) : e->id;
+  MsVersion v = {0};
+  if (!ms_span_starts_with(id, prefix) || !ms_version_of_tag(arena, ref, &v) ||
+      !ms_bucket_equal(ms_version_bucket(&v), bucket)) {
+    return false;
+  }
+  if (ref_out != NULL) {
+    *ref_out = ref;
+  }
+  if (ver_out != NULL) {
+    *ver_out = v;
+  }
+  return true;
 }
 
 static MsSpan trimmed(MsSpan text) {
@@ -423,16 +434,6 @@ static MsSpan trimmed(MsSpan text) {
   }
   while (text.len > 0 &&
          (text.ptr[text.len - 1] == ' ' || text.ptr[text.len - 1] == '\t' || text.ptr[text.len - 1] == '\r')) {
-    text.len--;
-  }
-  return text;
-}
-
-static MsSpan unquoted(MsSpan text) {
-  while (text.len > 0 && text.ptr[0] == '"') {
-    text = ms_span_of(text.ptr + 1, text.len - 1);
-  }
-  while (text.len > 0 && text.ptr[text.len - 1] == '"') {
     text.len--;
   }
   return text;
@@ -455,35 +456,20 @@ static bool next_word(MsSpan *rest, MsSpan *word) {
   return true;
 }
 
-static bool key_is_clean(MsSpan key) {
-  if (key.len == 0) {
-    return false;
-  }
-  for (size_t i = 0; i < key.len; i++) {
-    if (key.ptr[i] <= ' ' || key.ptr[i] == 0x7f) {
-      return false;
-    }
-  }
-  return true;
-}
-
 typedef struct LockLine {
   MsSpan key, spec, revision, hash;
 } LockLine;
 
 static bool split_line(MsSpan line, LockLine *out) {
-  size_t eq = 0;
-  while (eq < line.len && line.ptr[eq] != '=') {
-    eq++;
-  }
-  if (eq == line.len) {
+  MsSpan left = {0}, right = {0};
+  if (!ms_project_split_byte(line, '=', &left, &right)) {
     return false;
   }
-  out->key = unquoted(trimmed(ms_span_of(line.ptr, eq)));
-  MsSpan value = unquoted(trimmed(ms_span_of(line.ptr + eq + 1, line.len - eq - 1)));
+  out->key = ms_project_unquote(trimmed(left));
+  MsSpan value = ms_project_unquote(trimmed(right));
   MsSpan extra = {0};
-  return key_is_clean(out->key) && next_word(&value, &out->spec) && next_word(&value, &out->revision) &&
-         next_word(&value, &out->hash) && !next_word(&value, &extra);
+  return out->key.len != 0 && !ms_project_has_control(out->key, true) && next_word(&value, &out->spec) &&
+         next_word(&value, &out->revision) && next_word(&value, &out->hash) && !next_word(&value, &extra);
 }
 
 static bool parse_line(MsArena *arena, size_t number, MsSpan raw, MsLockEntry *out, MsSpan *error) {
@@ -520,11 +506,6 @@ static bool parse_line(MsArena *arena, size_t number, MsSpan raw, MsLockEntry *o
   return true;
 }
 
-static int64_t compare_entries(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  return ms_span_compare(((const MsLockEntry *)(const void *)a)->id, ((const MsLockEntry *)(const void *)b)->id);
-}
-
 static bool read_lines(MsArena *arena, MsSpan text, MsLockList *out, MsSpan *error) {
   size_t number = 0, start = 0;
   while (start <= text.len) {
@@ -557,6 +538,7 @@ static bool read_lines(MsArena *arena, MsSpan text, MsLockList *out, MsSpan *err
 }
 
 bool ms_lock_read(MsArena *arena, MsSpan root, MsLockList *out, MsSpan *error) {
+  _Static_assert(offsetof(MsLockEntry, id) == 0, "MsLockEntry.id must be at offset 0");
   const MsSpan name = ms_project_join(arena, root, ms_span_of_text("ms.lock"));
   if (ms_path_kind(name) == MS_PATH_MISSING) {
     return true;
@@ -569,7 +551,7 @@ bool ms_lock_read(MsArena *arena, MsSpan root, MsLockList *out, MsSpan *error) {
   const bool ok = read_lines(arena, ms_project_strip_bom(ms_bytes_span(&bytes), NULL), out, error);
   ms_bytes_free(&bytes);
   if (ok) {
-    ms_sort((uint8_t *)out->ptr, out->len, sizeof(MsLockEntry), compare_entries, NULL);
+    ms_sort((uint8_t *)out->ptr, out->len, sizeof(MsLockEntry), ms_sort_compare_spans, NULL);
   }
   return ok;
 }
@@ -659,7 +641,7 @@ static bool collect_entry(Collect *c, MsSpan directory, MsSpan prefix, const MsD
 
 static bool collect_dir(Collect *c, MsSpan directory, MsSpan prefix) {
   MsDirEntryList entries = {0};
-  if (!ms_dir_list(directory, &entries)) {
+  if (!ms_project_dir_list(directory, &entries, NULL, NULL)) {
     *c->error = ms_message_format(c->arena, "read directory %S: cannot list it", directory);
     return false;
   }

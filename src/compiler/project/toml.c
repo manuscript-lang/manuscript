@@ -49,11 +49,8 @@ static size_t line_end_of(const Scanner *s, size_t at) {
 }
 
 static bool fail(Scanner *s, size_t offset, const char *message) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "invalid ms.toml: ");
-  ms_strbuild_append_text(&text, message);
   s->error_at = position_at(s, offset);
-  s->error_text = ms_message_take_builder(s->arena, &text);
+  s->error_text = ms_message_format(s->arena, "invalid ms.toml: %s", message);
   return false;
 }
 
@@ -621,17 +618,6 @@ static void append_lines(const Lines *lines, MsStrBuild *out, size_t from, size_
                                      line_offset(lines, to) - line_offset(lines, from)));
 }
 
-static void append_quoted(MsStrBuild *out, MsSpan text) {
-  ms_strbuild_append_byte(out, '"');
-  for (size_t i = 0; i < text.len; i++) {
-    if (text.ptr[i] == '"' || text.ptr[i] == '\\') {
-      ms_strbuild_append_byte(out, '\\');
-    }
-    ms_strbuild_append_byte(out, text.ptr[i]);
-  }
-  ms_strbuild_append_byte(out, '"');
-}
-
 static void replace_lines(const Lines *lines, MsStrBuild *out, size_t from, size_t to, MsSpan with) {
   append_lines(lines, out, 0, from);
   ms_strbuild_append(out, with);
@@ -673,12 +659,7 @@ static void add_entry(MsArena *arena, const Lines *lines, const TomlDocument *do
 }
 
 static MsSpan entry_text(MsArena *arena, MsSpan name, MsSpan value) {
-  MsStrBuild line = ms_strbuild_new();
-  append_quoted(&line, name);
-  ms_strbuild_append_text(&line, " = ");
-  ms_strbuild_append(&line, value);
-  ms_strbuild_append_byte(&line, '\n');
-  return ms_message_take_builder(arena, &line);
+  return ms_message_format(arena, "%S = %S\n", ms_project_quote(arena, name), value);
 }
 
 bool ms_edit_default_name(MsArena *arena, MsSpan url, MsSpan *name) {
@@ -712,14 +693,11 @@ static const char *kind_key(MsSourceKind kind) {
   return kind == MS_SOURCE_TAG ? "tag" : kind == MS_SOURCE_SHA ? "sha" : "version";
 }
 
-static MsSpan dependency_value(MsArena *arena, const MsDependencyEdit *dependency) {
-  MsStrBuild value = ms_strbuild_new();
-  ms_strbuild_append_text(&value, "{ url = ");
-  append_quoted(&value, dependency->url);
-  ms_strbuild_printf(&value, ", %s = ", kind_key(dependency->kind));
-  append_quoted(&value, dependency->pin);
-  ms_strbuild_append_text(&value, " }");
-  return ms_message_take_builder(arena, &value);
+static MsSpan finish_edit(MsArena *arena, const Lines *lines, TomlDocument *document, MsStrBuild *edited) {
+  const MsSpan result = restored(arena, edited, lines->crlf);
+  ms_strbuild_free(edited);
+  toml_free(document);
+  return result;
 }
 
 bool ms_edit_add_dependency(MsArena *arena, MsSpan text, const MsDependencyEdit *dependency, MsSpan *out,
@@ -738,12 +716,11 @@ bool ms_edit_add_dependency(MsArena *arena, MsSpan text, const MsDependencyEdit 
     toml_free(&document);
     return false;
   }
+  const MsSpan value = ms_message_format(arena, "{ url = %S, %s = %S }", ms_project_quote(arena, dependency->url),
+                                         kind_key(dependency->kind), ms_project_quote(arena, dependency->pin));
   MsStrBuild edited = ms_strbuild_new();
-  add_entry(arena, &lines, &document, "dependencies",
-            entry_text(arena, dependency->name, dependency_value(arena, dependency)), &edited);
-  *out = restored(arena, &edited, lines.crlf);
-  ms_strbuild_free(&edited);
-  toml_free(&document);
+  add_entry(arena, &lines, &document, "dependencies", entry_text(arena, dependency->name, value), &edited);
+  *out = finish_edit(arena, &lines, &document, &edited);
   return true;
 }
 
@@ -754,28 +731,20 @@ bool ms_edit_allow_effects(MsArena *arena, MsSpan text, MsSpan name, const MsSpa
   if (!parse(arena, text, &lines, &document, error)) {
     return false;
   }
-  MsStrBuild value = ms_strbuild_new();
-  ms_strbuild_append_byte(&value, '[');
-  for (size_t i = 0; i < count; i++) {
-    ms_strbuild_append_text(&value, i == 0 ? "" : ", ");
-    append_quoted(&value, effects[i]);
-  }
-  ms_strbuild_append_byte(&value, ']');
-  const MsSpan entry = entry_text(arena, name, ms_strbuild_span(&value));
-  ms_strbuild_free(&value);
+  const MsSpan list = ms_message_format(arena, "[%S]", ms_project_join_spans(arena, effects, count, ", ", true));
+  const MsSpan entry = entry_text(arena, name, list);
   MsStrBuild edited = ms_strbuild_new();
   const int32_t index = find_table(&document, "effects");
   Items items;
-  const size_t existing = index >= 0 && table_items(arena, &lines, &document, index, &items) ? find_key(&document, &items, name) : 0;
+  const size_t existing =
+      index >= 0 && table_items(arena, &lines, &document, index, &items) ? find_key(&document, &items, name) : 0;
   if (existing != 0) {
     const size_t line = document.entries.ptr[items.entry[existing - 1]].key_at.line - 1;
     replace_lines(&lines, &edited, line, items.bound[existing + 1], entry);
   } else {
     add_entry(arena, &lines, &document, "effects", entry, &edited);
   }
-  *out = restored(arena, &edited, lines.crlf);
-  ms_strbuild_free(&edited);
-  toml_free(&document);
+  *out = finish_edit(arena, &lines, &document, &edited);
   return true;
 }
 
@@ -817,8 +786,6 @@ bool ms_edit_remove_dependency(MsArena *arena, MsSpan text, MsSpan name, MsSpan 
       append_lines(&lines, &edited, line, line + 1);
     }
   }
-  *out = restored(arena, &edited, lines.crlf);
-  ms_strbuild_free(&edited);
-  toml_free(&document);
+  *out = finish_edit(arena, &lines, &document, &edited);
   return true;
 }

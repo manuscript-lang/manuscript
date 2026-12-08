@@ -12,8 +12,8 @@
 
 enum { OS_ENOENT = 2, OS_EACCES = 13, OS_ENOTDIR = 20, MAX_FILE_MIB = 16, MAX_TOTAL_MIB = 64, MIB = 1024 * 1024 };
 
-static bool message(MsArena *arena, MsProjectError *error, MsStrBuild *text) {
-  ms_project_error_message(error, ms_message_take_builder(arena, text));
+static bool message_span(MsProjectError *error, MsSpan text) {
+  ms_project_error_message(error, text);
   return false;
 }
 
@@ -22,37 +22,28 @@ static bool fail_text(MsArena *arena, MsProjectError *error, const char *text) {
   return false;
 }
 
-static MsSpan directory_of(MsSpan path) {
-  const MsSpan parent = ms_path_parent(path);
-  return parent.len == 0 && ms_path_is_absolute(path) ? ms_span_of_text("/") : parent;
-}
-
 static bool last_element_is_name(MsSpan path) {
   const MsSpan last = ms_path_file_name(path);
   return last.len != 0 && !ms_span_is_text(last, ".") && !ms_span_is_text(last, "..");
 }
 
-static bool relative_target(MsArena *arena, MsSpan importer, MsSpan path, MsSpan *target,
-                            MsProjectError *error) {
-  MsStrBuild text = ms_strbuild_new();
+static bool relative_target(MsArena *arena, MsSpan importer, MsSpan path, MsSpan *target, MsProjectError *error) {
   if (!last_element_is_name(path)) {
-    ms_strbuild_append_text(&text, "import path \"");
-    ms_strbuild_append(&text, path);
-    ms_strbuild_append_text(&text, "\" names a directory, not a module; end it with a file such as \"./name.ms\"");
-    return message(arena, error, &text);
+    return message_span(error,
+                        ms_message_format(arena,
+                                          "import path \"%S\" names a directory, not a module; end it with a file such as \"./name.ms\"",
+                                          path));
   }
   const MsSpan ext = ms_path_ext(path);
   if (!ms_span_is_text(ext, ".ms")) {
-    ms_strbuild_append_text(&text, "import path requires .ms extension; write \"");
-    ms_strbuild_append(&text, ms_span_of(path.ptr, path.len - ext.len));
-    ms_strbuild_append_text(&text, ".ms\"");
-    return message(arena, error, &text);
+    return message_span(error, ms_message_format(arena, "import path requires .ms extension; write \"%S.ms\"",
+                                                 ms_span_of(path.ptr, path.len - ext.len)));
   }
-  MsStrBuild joined = ms_strbuild_new();
-  ms_path_append_joined(&joined, directory_of(importer), path);
-  ms_path_clean(&text, ms_strbuild_span(&joined));
+  MsStrBuild joined = ms_strbuild_new(), cleaned = ms_strbuild_new();
+  ms_path_append_joined(&joined, ms_project_dir_of(importer), path);
+  ms_path_clean(&cleaned, ms_strbuild_span(&joined));
   ms_strbuild_free(&joined);
-  *target = ms_message_take_builder(arena, &text);
+  *target = ms_message_take_builder(arena, &cleaned);
   return true;
 }
 
@@ -68,94 +59,65 @@ static size_t declared_names(MsArena *arena, const MsManifest *manifest, MsSpan 
       all[count++] = name;
     }
   }
-  for (size_t i = 1; i < count; i++) {
-    for (size_t j = i; j > 0 && ms_span_compare(all[j], all[j - 1]) < 0; j--) {
-      const MsSpan swap = all[j];
-      all[j] = all[j - 1];
-      all[j - 1] = swap;
-    }
-  }
+  ms_sort((uint8_t *)all, count, sizeof(MsSpan), ms_sort_compare_spans, NULL);
   *names = all;
   return count;
 }
 
 static bool unknown_alias(MsArena *arena, const MsManifest *manifest, MsSpan alias, MsProjectError *error) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "unknown import alias ");
-  ms_strbuild_append(&text, alias);
   MsSpan *names = NULL;
   const size_t count = declared_names(arena, manifest, &names);
   if (count == 0) {
-    ms_strbuild_append_text(&text, "; this project declares none, so add one under [aliases] in ms.toml, e.g. "
-                                   "\"@lib\" = \"./src/lib\" (use @std/... for the standard library)");
-    return message(arena, error, &text);
+    return message_span(
+        error,
+        ms_message_format(arena,
+                          "unknown import alias %S; this project declares none, so add one under [aliases] in ms.toml, e.g. "
+                          "\"@lib\" = \"./src/lib\" (use @std/... for the standard library)",
+                          alias));
   }
-  ms_strbuild_append_text(&text, "; declared aliases: ");
-  for (size_t i = 0; i < count; i++) {
-    ms_strbuild_append_text(&text, i == 0 ? "" : ", ");
-    ms_strbuild_append(&text, names[i]);
-  }
-  return message(arena, error, &text);
+  return message_span(error, ms_message_format(arena, "unknown import alias %S; declared aliases: %S", alias,
+                                               ms_project_join_spans(arena, names, count, ", ", false)));
 }
 
 /* `target` for alias `alias` naming `base`: a directory takes `/<file>.ms`, a file takes nothing. */
 static bool alias_target(MsArena *arena, MsSpan alias, MsSpan base, MsSpan remainder, MsSpan *target,
                          MsProjectError *error) {
-  MsStrBuild text = ms_strbuild_new();
   if (ms_dir_exists(base)) {
     if (remainder.len == 0 || !ms_span_is_text(ms_path_ext(remainder), ".ms")) {
-      ms_strbuild_append_text(&text, "directory alias requires a .ms path; write \"");
-      ms_strbuild_append(&text, alias);
-      ms_strbuild_append_text(&text, "/<file>.ms\"");
-      return message(arena, error, &text);
+      return message_span(
+          error, ms_message_format(arena, "directory alias requires a .ms path; write \"%S/<file>.ms\"", alias));
     }
+    MsStrBuild text = ms_strbuild_new(), cleaned = ms_strbuild_new();
     ms_path_append_joined(&text, base, remainder);
-    MsStrBuild cleaned = ms_strbuild_new();
     ms_path_clean(&cleaned, ms_strbuild_span(&text));
     ms_strbuild_free(&text);
     *target = ms_message_take_builder(arena, &cleaned);
     return true;
   }
   if (!ms_file_is_regular(base)) {
-    ms_strbuild_free(&text);
     ms_project_error_path(error, "stat", base, OS_ENOENT);
     return false;
   }
   if (remainder.len != 0 || !ms_span_is_text(ms_path_ext(base), ".ms")) {
-    ms_strbuild_append_text(&text, "file alias does not accept a suffix; alias ");
-    ms_strbuild_append(&text, alias);
-    ms_strbuild_append_text(&text, " names one file, so import it as \"");
-    ms_strbuild_append(&text, alias);
-    ms_strbuild_append_text(&text, "\" alone");
-    return message(arena, error, &text);
+    return message_span(
+        error, ms_message_format(arena, "file alias does not accept a suffix; alias %S names one file, so import it as \"%S\" alone",
+                                 alias, alias));
   }
-  ms_strbuild_free(&text);
   *target = base;
   return true;
 }
 
 static bool alias_import(MsArena *arena, const MsManifest *manifest, MsSpan path, MsSpan *target,
                          MsProjectError *error) {
-  MsSpan alias = path;
-  MsSpan remainder = {0};
-  size_t slash = 0;
-  if (ms_span_find(path, ms_span_of_text("/"), &slash)) {
-    alias = ms_span_of(path.ptr, slash);
-    remainder = ms_span_of(path.ptr + slash + 1, path.len - slash - 1);
-  }
-  MsSpan base = {0};
+  MsSpan alias = path, remainder = {0}, base = {0};
+  (void)ms_project_split_byte(path, '/', &alias, &remainder);
   if (manifest != NULL && ms_manifest_find(&manifest->embeds, alias, &base)) {
     if (remainder.len == 0) {
       *target = ms_project_embed_module_path(arena, manifest->root, alias);
       return true;
     }
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append_text(&text, "embed ");
-    ms_strbuild_append(&text, alias);
-    ms_strbuild_append_text(&text, " names a generated module, so import it as \"");
-    ms_strbuild_append(&text, alias);
-    ms_strbuild_append_text(&text, "\" alone");
-    return message(arena, error, &text);
+    return message_span(
+        error, ms_message_format(arena, "embed %S names a generated module, so import it as \"%S\" alone", alias, alias));
   }
   if (manifest == NULL ||
       !(ms_manifest_find(&manifest->aliases, alias, &base) || ms_manifest_find(&manifest->deps, alias, &base))) {
@@ -166,12 +128,12 @@ static bool alias_import(MsArena *arena, const MsManifest *manifest, MsSpan path
 
 static bool bare_error(MsArena *arena, MsSpan path, MsProjectError *error) {
   const bool placeholder = path.len == 0 || ms_span_is_text(path, ".") || ms_span_is_text(path, "..");
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "imports require a relative path or alias; write \"./");
-  ms_strbuild_append(&text, placeholder ? ms_span_of_text("name.ms") : path);
-  ms_strbuild_append_text(&text, "\" for a file next to this one, \"@std/name.ms\" for the standard library, "
-                                 "or declare an alias under [aliases] in ms.toml");
-  return message(arena, error, &text);
+  return message_span(
+      error,
+      ms_message_format(arena,
+                        "imports require a relative path or alias; write \"./%S\" for a file next to this one, \"@std/name.ms\" for the standard library, "
+                        "or declare an alias under [aliases] in ms.toml",
+                        placeholder ? ms_span_of_text("name.ms") : path));
 }
 
 /* The path an import `path` written in `importer` names, before symbolic links are resolved. `manifest` holds
@@ -223,40 +185,25 @@ static void real_path_error(MsArena *arena, MsSpan path, int os_error, MsProject
   ms_project_error_path(error, "lstat", ms_arena_copy(arena, named), os_error);
 }
 
-static bool overlay_has(const MsOverlay *overlay, MsSpan path) {
-  for (size_t i = 0; overlay != NULL && i < overlay->count; i++) {
-    if (ms_span_equal(overlay->files[i].path, path)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /* A file the overlay holds that is not on disk lies beneath an existing directory. */
 static bool overlay_path(MsArena *arena, MsSpan path, const MsOverlay *overlay, MsSpan *canonical) {
-  MsString parent = ms_string_empty();
-  if (!ms_file_real_path(directory_of(path), &parent)) {
+  MsSpan parent = {0};
+  if (!ms_project_real_parent(arena, path, &parent, NULL)) {
     return false;
   }
-  *canonical = ms_project_join(arena, ms_string_span(&parent), ms_path_file_name(path));
-  ms_string_release(&parent);
-  return overlay_has(overlay, path) || overlay_has(overlay, *canonical);
+  *canonical = ms_project_join(arena, parent, ms_path_file_name(path));
+  return ms_project_overlay_find(overlay, path, NULL) || ms_project_overlay_find(overlay, *canonical, NULL);
 }
 
 static bool escapes_root(MsArena *arena, MsSpan root, MsSpan canonical, MsSpan path, MsProjectError *error) {
-  MsStrBuild relative = ms_strbuild_new();
-  const bool inside = ms_path_relative(&relative, root, canonical) && !ms_path_escapes(ms_strbuild_span(&relative));
-  ms_strbuild_free(&relative);
-  if (inside) {
+  if (ms_project_path_inside(root, canonical)) {
     return false;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, "path escapes project root: ");
-  ms_strbuild_append(&text, path);
-  ms_strbuild_append_text(&text, "; keep imported files inside the directory containing ms.toml (or the entry "
-                                 "file's directory)");
-  (void)message(arena, error, &text);
-  return true;
+  return !message_span(error,
+                       ms_message_format(arena,
+                                         "path escapes project root: %S; keep imported files inside the directory containing ms.toml (or the entry "
+                                         "file's directory)",
+                                         path));
 }
 
 bool ms_project_source_path(MsArena *arena, MsSpan root, MsSpan path, const MsOverlay *overlay,
@@ -278,15 +225,9 @@ static MsSpan relative_to_cwd(MsArena *arena, MsSpan path) {
   if (!ms_dir_current(&cwd)) {
     return path;
   }
-  MsStrBuild relative = ms_strbuild_new();
-  const bool inside = ms_path_relative(&relative, ms_string_span(&cwd), path) &&
-                      !ms_path_escapes(ms_strbuild_span(&relative));
+  const MsSpan rel = ms_project_relative_or(arena, ms_string_span(&cwd), path, true, true);
   ms_string_release(&cwd);
-  if (!inside) {
-    ms_strbuild_free(&relative);
-    return path;
-  }
-  return ms_message_take_builder(arena, &relative);
+  return rel;
 }
 
 static MsSpan explain(MsArena *arena, const MsProjectError *error, MsSpan import_path, bool relative) {
@@ -294,28 +235,22 @@ static MsSpan explain(MsArena *arena, const MsProjectError *error, MsSpan import
     return ms_project_error_text(arena, error);
   }
   const MsSpan name = relative ? relative_to_cwd(arena, error->path) : error->path;
-  MsStrBuild text = ms_strbuild_new();
   if (error->os_error == OS_ENOENT && import_path.len != 0) {
-    ms_strbuild_append_text(&text, "cannot find module ");
-    ms_strbuild_append(&text, import_path);
-    ms_strbuild_append_text(&text, " (looked for ");
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, "); check the spelling, make sure the file exists, and that the path is "
-                                   "relative to the importing file");
-  } else if (error->os_error == OS_ENOENT) {
-    ms_strbuild_append_text(&text, "file not found: ");
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, "; check the path, pass a .ms file or a project ms.toml, and run from the "
-                                   "directory that contains it");
-  } else if (error->os_error == OS_EACCES) {
-    ms_strbuild_append_text(&text, "permission denied reading ");
-    ms_strbuild_append(&text, name);
-    ms_strbuild_append_text(&text, "; make the file readable");
-  } else {
-    ms_strbuild_free(&text);
-    return ms_project_error_text(arena, error);
+    return ms_message_format(arena,
+                             "cannot find module %S (looked for %S); check the spelling, make sure the file exists, and that the path is "
+                             "relative to the importing file",
+                             import_path, name);
   }
-  return ms_message_take_builder(arena, &text);
+  if (error->os_error == OS_ENOENT) {
+    return ms_message_format(arena,
+                             "file not found: %S; check the path, pass a .ms file or a project ms.toml, and run from the "
+                             "directory that contains it",
+                             name);
+  }
+  if (error->os_error == OS_EACCES) {
+    return ms_message_format(arena, "permission denied reading %S; make the file readable", name);
+  }
+  return ms_project_error_text(arena, error);
 }
 
 MsSpan ms_project_explain(MsArena *arena, const MsProjectError *error, MsSpan import_path) {
@@ -339,13 +274,8 @@ static MsSpan confinement_root(const MsManifest *manifest, MsSpan root, MsSpan i
 }
 
 #if defined(_WIN32)
-#define TARGET_OS "windows"
 #define TARGET_FAMILY NULL
-#elif defined(__APPLE__)
-#define TARGET_OS "macos"
-#define TARGET_FAMILY "posix"
 #else
-#define TARGET_OS "linux"
 #define TARGET_FAMILY "posix"
 #endif
 #if defined(__aarch64__) || defined(_M_ARM64)
@@ -360,12 +290,8 @@ static bool suffixed_file(MsArena *arena, MsSpan target, const char *suffix, MsS
   if (target.len <= extension.len || !ms_span_equal(ms_span_of(target.ptr + target.len - extension.len, extension.len), extension)) {
     return false;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append(&text, ms_span_of(target.ptr, target.len - extension.len));
-  ms_strbuild_append_byte(&text, '_');
-  ms_strbuild_append_text(&text, suffix);
-  ms_strbuild_append(&text, extension);
-  const MsSpan candidate = ms_message_take_builder(arena, &text);
+  const MsSpan candidate =
+      ms_message_format(arena, "%S_%s.ms", ms_span_of(target.ptr, target.len - extension.len), suffix);
   if (!ms_file_is_regular(candidate)) {
     return false;
   }
@@ -375,8 +301,8 @@ static bool suffixed_file(MsArena *arena, MsSpan target, const char *suffix, MsS
 
 size_t ms_target_suffixes(const char *suffixes[3]) {
   size_t count = 0;
-  suffixes[count++] = TARGET_OS "_" TARGET_ARCH;
-  suffixes[count++] = TARGET_OS;
+  suffixes[count++] = MS_PROJECT_HOST_OS "_" TARGET_ARCH;
+  suffixes[count++] = MS_PROJECT_HOST_OS;
   if (TARGET_FAMILY != NULL) {
     suffixes[count++] = TARGET_FAMILY;
   }
@@ -440,16 +366,9 @@ typedef struct Walk {
   MsProjectError *error;
 } Walk;
 
-static bool walk_failure(Walk *w, MsStrBuild *text) {
-  ms_project_error_message(w->error, ms_message_take_builder(w->arena, text));
+static bool fail_walk(Walk *w, MsSpan text) {
+  ms_project_error_message(w->error, text);
   return false;
-}
-
-static int64_t entry_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  const MsDirEntry *x = (const void *)a;
-  const MsDirEntry *y = (const void *)b;
-  return ms_span_compare(ms_string_span(&x->name), ms_string_span(&y->name));
 }
 
 static bool walk_directory(Walk *w, MsSpan root, MsSpan relative);
@@ -458,20 +377,15 @@ static bool walk_entry(Walk *w, MsSpan root, MsSpan relative, const MsDirEntry *
   const MsSpan name = ms_string_span(&entry->name);
   const MsSpan path = relative.len == 0 ? ms_arena_copy(w->arena, name) : ms_project_join(w->arena, relative, name);
   const MsSpan source = ms_project_join(w->arena, root, path);
-  MsStrBuild text = ms_strbuild_new();
   if (entry->kind == MS_PATH_SYMLINK) {
-    ms_strbuild_append_text(&text, "embedded ");
-    ms_strbuild_append(&text, path);
-    ms_strbuild_append_text(&text, " is a symbolic link; copy the file into the directory instead, since links are not followed");
-    return walk_failure(w, &text);
+    return fail_walk(
+        w, ms_message_format(
+               w->arena, "embedded %S is a symbolic link; copy the file into the directory instead, since links are not followed",
+               path));
   }
   if (entry->kind != MS_PATH_FILE && entry->kind != MS_PATH_DIRECTORY) {
-    ms_strbuild_append_text(&text, "embedded ");
-    ms_strbuild_append(&text, path);
-    ms_strbuild_append_text(&text, " is neither a file nor a directory; remove it");
-    return walk_failure(w, &text);
+    return fail_walk(w, ms_message_format(w->arena, "embedded %S is neither a file nor a directory; remove it", path));
   }
-  ms_strbuild_free(&text);
   const bool directory = entry->kind == MS_PATH_DIRECTORY;
   found_list_push(&w->found, (Found){.path = path, .source = source, .directory = directory});
   return !directory || walk_directory(w, root, path);
@@ -480,21 +394,14 @@ static bool walk_entry(Walk *w, MsSpan root, MsSpan relative, const MsDirEntry *
 static bool walk_directory(Walk *w, MsSpan root, MsSpan relative) {
   const MsSpan directory = relative.len == 0 ? root : ms_project_join(w->arena, root, relative);
   MsDirEntryList entries = {0};
-  if (!ms_dir_list(directory, &entries)) {
-    ms_project_error_path(w->error, "read directory", directory, errno);
-    ms_dir_entries_free(&entries);
+  if (!ms_project_dir_list(directory, &entries, w->error, "read directory")) {
     return false;
   }
-  ms_sort((uint8_t *)entries.ptr, entries.len, sizeof(MsDirEntry), entry_order, NULL);
   bool ok = true;
   for (size_t i = 0; ok && i < entries.len; i++) {
     const MsSpan name = ms_string_span(&entries.ptr[i].name);
     if (!ms_utf8_is_valid(name.ptr, name.len)) {
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "embedded name in ");
-      ms_strbuild_append(&text, directory);
-      ms_strbuild_append_text(&text, " is not valid UTF-8; rename it");
-      ok = walk_failure(w, &text);
+      ok = fail_walk(w, ms_message_format(w->arena, "embedded name in %S is not valid UTF-8; rename it", directory));
     } else {
       ok = walk_entry(w, root, relative, &entries.ptr[i]);
     }
@@ -532,13 +439,11 @@ static bool check_case(Walk *w) {
     if (compare_folded_path((uint8_t *)w->found.ptr, (const uint8_t *)&order[i - 1], (const uint8_t *)&order[i]) == 0) {
       const size_t first = order[i - 1] < order[i] ? order[i] : order[i - 1];
       const size_t second = order[i - 1] < order[i] ? order[i - 1] : order[i];
-      MsStrBuild text = ms_strbuild_new();
-      ms_strbuild_append_text(&text, "embedded ");
-      ms_strbuild_append(&text, w->found.ptr[first].path);
-      ms_strbuild_append_text(&text, " and ");
-      ms_strbuild_append(&text, w->found.ptr[second].path);
-      ms_strbuild_append_text(&text, " differ only by letter case; rename one so the program behaves the same on every filesystem");
-      ok = walk_failure(w, &text);
+      ok = fail_walk(
+          w, ms_message_format(
+                 w->arena,
+                 "embedded %S and %S differ only by letter case; rename one so the program behaves the same on every filesystem",
+                 w->found.ptr[first].path, w->found.ptr[second].path));
       break;
     }
   }
@@ -558,17 +463,12 @@ static void append_base64(MsStrBuild *out, MsSpan data) {
   }
 }
 
-static bool append_escaped(MsStrBuild *out, MsSpan text, MsString *refusal) {
+static bool append_escaped(Walk *w, MsStrBuild *out, MsSpan text) {
+  if (ms_project_has_control(text, false)) {
+    return fail_walk(w, ms_message_format(w->arena, "embedded name \"%S\" has a control character; rename it", text));
+  }
   for (size_t i = 0; i < text.len; i++) {
     const uint8_t c = text.ptr[i];
-    if (c < 0x20 || c == 0x7f) {
-      MsStrBuild msg = ms_strbuild_new();
-      ms_strbuild_append_text(&msg, "embedded name \"");
-      ms_strbuild_append(&msg, text);
-      ms_strbuild_append_text(&msg, "\" has a control character; rename it");
-      *refusal = ms_strbuild_finish(&msg);
-      return false;
-    }
     if (c == '"' || c == '\\') {
       ms_strbuild_append_byte(out, '\\');
     }
@@ -585,14 +485,6 @@ typedef struct Emit {
   uint64_t total;
 } Emit;
 
-static bool emit_failure(Walk *w, const char *head, MsSpan name, const char *tail) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append_text(&text, head);
-  ms_strbuild_append(&text, name);
-  ms_strbuild_append_text(&text, tail);
-  return walk_failure(w, &text);
-}
-
 static bool emit_file(Walk *w, Emit *emit, const Found *item, MsSpan path_literal, MsSpan name) {
   MsBytes data = {0};
   if (!ms_file_read(item->source, &data)) {
@@ -603,8 +495,10 @@ static bool emit_file(Walk *w, Emit *emit, const Found *item, MsSpan path_litera
   emit->total += data.len;
   if (too_big || emit->total > (uint64_t)MAX_TOTAL_MIB * MIB) {
     ms_bytes_free(&data);
-    return too_big ? emit_failure(w, "embedded ", item->path, " is larger than 16 MiB; keep large data outside the program")
-                   : emit_failure(w, "embedded ", name, " holds more than 64 MiB; keep large data outside the program");
+    return fail_walk(w, ms_message_format(w->arena,
+                                          too_big ? "embedded %S is larger than 16 MiB; keep large data outside the program"
+                                                  : "embedded %S holds more than 64 MiB; keep large data outside the program",
+                                          too_big ? item->path : name));
   }
   ms_strbuild_printf(&emit->loads, "fn file_%zu() Bytes {\n    return msstd_embed_bytes(\"", emit->files);
   append_base64(&emit->loads, ms_bytes_span(&data));
@@ -618,18 +512,11 @@ static bool emit_file(Walk *w, Emit *emit, const Found *item, MsSpan path_litera
 
 static bool emit_item(Walk *w, Emit *emit, const Found *item, MsSpan name) {
   MsStrBuild literal = ms_strbuild_new();
-  MsString refusal = ms_string_empty();
-  if (!append_escaped(&literal, item->path, &refusal)) {
-    ms_strbuild_free(&literal);
-    ms_project_error_message(w->error, ms_arena_copy(w->arena, ms_string_span(&refusal)));
-    ms_string_release(&refusal);
-    return false;
-  }
-  bool ok = true;
-  if (item->directory) {
+  bool ok = append_escaped(w, &literal, item->path);
+  if (ok && item->directory) {
     ms_strbuild_append_text(&emit->dirs, emit->directories++ == 0 ? "" : "\\n");
     ms_strbuild_append(&emit->dirs, ms_strbuild_span(&literal));
-  } else {
+  } else if (ok) {
     ok = emit_file(w, emit, item, ms_strbuild_span(&literal), name);
   }
   ms_strbuild_free(&literal);
@@ -638,23 +525,22 @@ static bool emit_item(Walk *w, Emit *emit, const Found *item, MsSpan name) {
 
 enum { DISPATCH_LEAF = 32 };
 
+static void append_indent(MsStrBuild *out, size_t depth) {
+  for (size_t i = 0; i < depth; i++) {
+    ms_strbuild_append_text(out, "    ");
+  }
+}
+
 static void emit_halves(MsStrBuild *out, size_t first, size_t last, size_t depth) {
+  append_indent(out, depth);
   if (last - first == 1) {
-    for (size_t i = 0; i < depth; i++) {
-      ms_strbuild_append_text(out, "    ");
-    }
     ms_strbuild_printf(out, "return file_%zu()\n", first);
     return;
   }
   const size_t middle = first + (last - first) / 2;
-  for (size_t i = 0; i < depth; i++) {
-    ms_strbuild_append_text(out, "    ");
-  }
   ms_strbuild_printf(out, "if index < %zu {\n", middle);
   emit_halves(out, first, middle, depth + 1);
-  for (size_t i = 0; i < depth; i++) {
-    ms_strbuild_append_text(out, "    ");
-  }
+  append_indent(out, depth);
   ms_strbuild_append_text(out, "}\n");
   emit_halves(out, middle, last, depth);
 }
@@ -717,13 +603,8 @@ bool ms_project_embed_generate(MsArena *arena, MsSpan name, MsSpan directory, Ms
 }
 
 MsSpan ms_project_embed_module_path(MsArena *arena, MsSpan root, MsSpan name) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append(&text, root);
-  ms_strbuild_append_text(&text, "/.ms-embed/");
-  ms_strbuild_append(&text, ms_span_of(name.ptr + (name.len > 0 && name.ptr[0] == '@' ? 1 : 0),
-                                       name.len - (name.len > 0 && name.ptr[0] == '@' ? 1 : 0)));
-  ms_strbuild_append_text(&text, ".ms");
-  return ms_message_take_builder(arena, &text);
+  const MsSpan tail = name.len > 0 && name.ptr[0] == '@' ? ms_span_of(name.ptr + 1, name.len - 1) : name;
+  return ms_message_format(arena, "%S/.ms-embed/%S.ms", root, tail);
 }
 
 bool ms_project_embed_of(MsArena *arena, const MsManifest *manifest, MsSpan canonical, MsSpan *name,

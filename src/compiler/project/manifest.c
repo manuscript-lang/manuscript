@@ -31,25 +31,10 @@ static bool manifest_fail_at(Reader *r, MsPos at, MsSpan message) {
   return false;
 }
 
+#define manifest_failf(r, at, ...) manifest_fail_at(r, at, ms_message_format((r)->arena, __VA_ARGS__))
+
 static bool manifest_fail_text(Reader *r, MsPos at, const char *message) {
   return manifest_fail_at(r, at, ms_arena_copy(r->arena, ms_span_of_text(message)));
-}
-
-static MsSpan manifest_formatted(Reader *r, const char *format, MsSpan a, MsSpan b) {
-  MsStrBuild text = ms_strbuild_new();
-  for (const char *c = format; *c != 0; c++) {
-    if (*c != '%') {
-      ms_strbuild_append_byte(&text, (uint8_t)*c);
-    } else if (*++c == 'a') {
-      ms_strbuild_append(&text, a);
-    } else if (*c == 'b') {
-      ms_strbuild_append(&text, b);
-    } else {
-      ms_strbuild_append_byte(&text, '%');
-      ms_strbuild_append_byte(&text, (uint8_t)*c);
-    }
-  }
-  return ms_message_take_builder(r->arena, &text);
 }
 
 bool manifest_valid_alias(MsSpan key) {
@@ -87,35 +72,19 @@ static MsSpan list_shape(Reader *r, const ListKind *kind) {
   return ms_message_format(r->arena, "%s are a list of strings: %s", kind->plural, kind->example);
 }
 
-static bool bad_list_char(const ListKind *kind, uint8_t c) {
-  return c < 0x20 || c == 0x7f || (!kind->spaces && c == ' ');
-}
-
 static bool list_element(Reader *r, const ListKind *kind, MsSpan text, const MsSpan *seen, size_t count, MsSpan *why) {
-  bool bad = text.len == 0;
-  for (size_t i = 0; i < text.len; i++) {
-    bad = bad || bad_list_char(kind, text.ptr[i]);
+  if (text.len == 0 || ms_project_has_control(text, !kind->spaces)) {
+    *why = ms_message_format(r->arena,
+                             kind->spaces ? "invalid %s %S; write one directory per string, such as %s"
+                                          : "invalid %s %S; write one pattern per string, such as %s",
+                             kind->noun, ms_project_quote(r->arena, text), kind->sample);
+    return false;
   }
-  MsStrBuild message = ms_strbuild_new();
-  if (bad) {
-    ms_strbuild_append_text(&message, "invalid ");
-    ms_strbuild_append_text(&message, kind->noun);
-    ms_strbuild_append_byte(&message, ' ');
-    ms_strbuild_append(&message, ms_project_quote(r->arena, text));
-    ms_strbuild_append_text(&message, kind->spaces ? "; write one directory per string, such as "
-                                                   : "; write one pattern per string, such as ");
-    ms_strbuild_append_text(&message, kind->sample);
-  } else if (ms_project_span_in(seen, count, text)) {
-    ms_strbuild_append_text(&message, kind->noun);
-    ms_strbuild_append_byte(&message, ' ');
-    ms_strbuild_append(&message, text);
-    ms_strbuild_append_text(&message, " is listed twice; remove one");
-  } else {
-    ms_strbuild_free(&message);
-    return true;
+  if (ms_project_span_in(seen, count, text)) {
+    *why = ms_message_format(r->arena, "%s %S is listed twice; remove one", kind->noun, text);
+    return false;
   }
-  *why = ms_message_take_builder(r->arena, &message);
-  return false;
+  return true;
 }
 
 static bool string_list(Reader *r, const TomlEntry *entry, const ListKind *kind, const MsSpan **out, size_t *count,
@@ -146,9 +115,10 @@ static bool check_package_name(Reader *r, const TomlEntry *entry) {
     return true;
   }
   return manifest_fail_at(r, entry->key_at,
-                          manifest_formatted(r, "invalid or reserved package name %a; names look like @pg (start with "
-                                               "@, letters/digits/underscore) and cannot be @std",
-                                             entry->key, entry->key));
+                          ms_message_format(r->arena,
+                                            "invalid or reserved package name %S; names look like @pg (start with "
+                                            "@, letters/digits/underscore) and cannot be @std",
+                                            entry->key));
 }
 
 static bool manifest_project_effects(Reader *r, const TomlEntry *entry) {
@@ -206,8 +176,9 @@ static bool read_fields(Reader *r, const TomlEntry *entry, Fields *fields, MsSpa
       return false;
     }
     if (!assign_field(fields, field->key, field->text)) {
-      *why = manifest_formatted(r, "unknown field %a; a dependency has url and one of version, tag or sha, or only path",
-                                field->key, field->key);
+      *why = ms_message_format(r->arena,
+                               "unknown field %S; a dependency has url and one of version, tag or sha, or only path",
+                               field->key);
       return false;
     }
   }
@@ -223,8 +194,8 @@ static bool path_dependency(Reader *r, const TomlEntry *entry, const Fields *fie
   MsSpan real = {0};
   MsProjectError cause = {0};
   if (!ms_project_real_path(r->arena, target, &real, &cause)) {
-    *why = manifest_formatted(r, "path %a cannot be resolved: %b", ms_project_quote(r->arena, fields->path),
-                              ms_project_error_text(r->arena, &cause));
+    *why = ms_message_format(r->arena, "path %S cannot be resolved: %S", ms_project_quote(r->arena, fields->path),
+                             ms_project_error_text(r->arena, &cause));
     return false;
   }
   manifest_name_list_push(&r->out->path_dependencies, (MsManifestName){.name = entry->key, .target = real});
@@ -263,16 +234,13 @@ static bool git_dependency(Reader *r, const TomlEntry *entry, const Fields *fiel
   if (!git_source(r, fields, &found, why)) {
     return false;
   }
-  MsStrBuild spec = ms_strbuild_new();
-  ms_strbuild_append(&spec, found.url);
-  ms_strbuild_append_byte(&spec, '#');
-  ms_strbuild_append(&spec, found.kind == MS_SOURCE_VERSION ? ms_span_of_text("v0.0.0") : found.reference);
-  const bool ok = ms_package_check_spec(r->arena, ms_strbuild_span(&spec), why);
-  ms_strbuild_free(&spec);
-  if (ok) {
-    dependency_list_push(&r->out->dependencies, found);
+  const MsSpan spec = ms_message_format(r->arena, "%S#%S", found.url,
+                                        found.kind == MS_SOURCE_VERSION ? ms_span_of_text("v0.0.0") : found.reference);
+  if (!ms_package_check_spec(r->arena, spec, why)) {
+    return false;
   }
-  return ok;
+  dependency_list_push(&r->out->dependencies, found);
+  return true;
 }
 
 static bool read_dependency(Reader *r, const TomlEntry *entry) {
@@ -290,14 +258,6 @@ static bool read_dependency(Reader *r, const TomlEntry *entry) {
   return fail_prefixed(r, entry->value_at, ms_message_format(r->arena, "dependency %S", entry->key), why);
 }
 
-#if defined(_WIN32)
-#define LINK_HOST "windows"
-#elif defined(__APPLE__)
-#define LINK_HOST "macos"
-#else
-#define LINK_HOST "linux"
-#endif
-
 static bool manifest_link_table(MsSpan name) {
   return ms_span_is_text(name, "link") || ms_span_is_text(name, "link.linux") || ms_span_is_text(name, "link.macos") ||
          ms_span_is_text(name, "link.windows");
@@ -306,9 +266,10 @@ static bool manifest_link_table(MsSpan name) {
 static bool link_entry(Reader *r, const TomlTable *table, const TomlEntry *entry) {
   if (!ms_span_is_text(entry->key, "files")) {
     return manifest_fail_at(r, entry->key_at,
-                            manifest_formatted(r, "unknown link key %a; [link] and [link.linux], [link.macos], "
-                                                  "[link.windows] accept files",
-                                               entry->key, entry->key));
+                            ms_message_format(r->arena,
+                                              "unknown link key %S; [link] and [link.linux], [link.macos], "
+                                              "[link.windows] accept files",
+                                              entry->key));
   }
   const MsSpan *files = NULL;
   size_t count = 0;
@@ -316,7 +277,7 @@ static bool link_entry(Reader *r, const TomlTable *table, const TomlEntry *entry
   if (!string_list(r, entry, &LINK_LIST, &files, &count, &why)) {
     return fail_prefixed(r, entry->value_at, ms_span_of_text("files"), why);
   }
-  if (!ms_span_is_text(table->name, "link") && !ms_span_is_text(table->name, "link." LINK_HOST)) {
+  if (!ms_span_is_text(table->name, "link") && !ms_span_is_text(table->name, "link." MS_PROJECT_HOST_OS)) {
     return true;
   }
   for (size_t i = 0; i < count; i++) {
@@ -341,8 +302,8 @@ static bool manifest_package_entry(Reader *r, const TomlTable *table, const Toml
   if (ms_span_is_text(table->name, "workspace")) {
     if (!ms_span_is_text(entry->key, "members")) {
       return manifest_fail_at(r, entry->key_at,
-                              manifest_formatted(r, "unknown workspace key %a; [workspace] accepts members", entry->key,
-                                                 entry->key));
+                              ms_message_format(r->arena, "unknown workspace key %S; [workspace] accepts members",
+                                                entry->key));
     }
     const MsSpan *members = NULL;
     size_t count = 0;
@@ -357,31 +318,20 @@ static bool manifest_package_entry(Reader *r, const TomlTable *table, const Toml
   return check_package_name(r, entry) && read_dependency(r, entry);
 }
 
-static int64_t compare_dependencies(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  return ms_span_compare(((const MsDependency *)(const void *)a)->name, ((const MsDependency *)(const void *)b)->name);
-}
-
-static int64_t compare_named(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  return ms_span_compare(((const MsManifestName *)(const void *)a)->name, ((const MsManifestName *)(const void *)b)->name);
-}
-
-static int64_t compare_allowed(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env;
-  return ms_span_compare(((const MsAllowedEffects *)(const void *)a)->name,
-                         ((const MsAllowedEffects *)(const void *)b)->name);
-}
-
 static void manifest_sort_packages(MsManifest *m) {
+  _Static_assert(offsetof(MsDependency, name) == 0, "MsDependency.name must be at offset 0");
+  _Static_assert(offsetof(MsManifestName, name) == 0, "MsManifestName.name must be at offset 0");
+  _Static_assert(offsetof(MsAllowedEffects, name) == 0, "MsAllowedEffects.name must be at offset 0");
   if (m->dependencies.len > 1) {
-    ms_sort((uint8_t *)m->dependencies.ptr, m->dependencies.len, sizeof(MsDependency), compare_dependencies, NULL);
+    ms_sort((uint8_t *)m->dependencies.ptr, m->dependencies.len, sizeof(MsDependency), ms_sort_compare_spans, NULL);
   }
   if (m->path_dependencies.len > 1) {
-    ms_sort((uint8_t *)m->path_dependencies.ptr, m->path_dependencies.len, sizeof(MsManifestName), compare_named, NULL);
+    ms_sort((uint8_t *)m->path_dependencies.ptr, m->path_dependencies.len, sizeof(MsManifestName), ms_sort_compare_spans,
+            NULL);
   }
   if (m->allowed_effects.len > 1) {
-    ms_sort((uint8_t *)m->allowed_effects.ptr, m->allowed_effects.len, sizeof(MsAllowedEffects), compare_allowed, NULL);
+    ms_sort((uint8_t *)m->allowed_effects.ptr, m->allowed_effects.len, sizeof(MsAllowedEffects), ms_sort_compare_spans,
+            NULL);
   }
 }
 
@@ -392,9 +342,10 @@ static bool collides(Reader *r, MsSpan name) {
   }
   const TomlEntry *entry = manifest_find_entry(r, "dependencies", name);
   (void)manifest_fail_at(r, entry->key_at,
-                         manifest_formatted(r, "%a is declared in [dependencies] and also as an alias or embed; "
-                                               "rename one so an import names a single thing",
-                                            name, name));
+                         ms_message_format(r->arena,
+                                           "%S is declared in [dependencies] and also as an alias or embed; "
+                                           "rename one so an import names a single thing",
+                                           name));
   return true;
 }
 
@@ -423,11 +374,9 @@ static bool manifest_check_packages(Reader *r) {
   for (size_t i = 0; i < m->allowed_effects.len; i++) {
     const MsSpan name = m->allowed_effects.ptr[i].name;
     if (!is_dependency(m, name)) {
-      const TomlEntry *entry = manifest_find_entry(r, "effects", name);
-      return manifest_fail_at(r, entry->key_at,
-                              manifest_formatted(r, "[effects] names %a, which is not under [dependencies]; remove it or "
-                                                   "add the dependency",
-                                                 name, name));
+      return manifest_failf(r, manifest_find_entry(r, "effects", name)->key_at,
+                            "[effects] names %S, which is not under [dependencies]; remove it or add the dependency",
+                            name);
     }
   }
   return true;
@@ -435,28 +384,14 @@ static bool manifest_check_packages(Reader *r) {
 
 /* ---- [project], [aliases], [embed] & manifest lifecycle ---- */
 
-static bool has_control(MsSpan text) {
-  for (size_t i = 0; i < text.len; i++) {
-    if (text.ptr[i] < 0x20 || text.ptr[i] == 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
-
 static bool manifest_text_value(Reader *r, const TomlEntry *entry, MsSpan *value) {
   if (!entry->is_string) {
-    MsSpan shown = entry->text;
-    while (shown.len > 0 && shown.ptr[0] == '"') {
-      shown = ms_span_of(shown.ptr + 1, shown.len - 1);
-    }
-    while (shown.len > 0 && shown.ptr[shown.len - 1] == '"') {
-      shown.len--;
-    }
-    return manifest_fail_at(r, entry->value_at, manifest_formatted(r, "%a must be a string; write %a = \"%b\"", entry->key, shown));
+    return manifest_failf(r, entry->value_at, "%S must be a string; write %S = \"%S\"", entry->key, entry->key,
+                          ms_project_unquote(entry->text));
   }
-  if (has_control(entry->text)) {
-    return manifest_fail_at(r, entry->value_at, manifest_formatted(r, "manifest value for %a contains a NUL or control character; remove it", entry->key, entry->key));
+  if (ms_project_has_control(entry->text, false)) {
+    return manifest_failf(r, entry->value_at, "manifest value for %S contains a NUL or control character; remove it",
+                          entry->key);
   }
   *value = entry->text;
   return true;
@@ -464,22 +399,29 @@ static bool manifest_text_value(Reader *r, const TomlEntry *entry, MsSpan *value
 
 static bool unsupported_table(Reader *r, const TomlTable *table) {
   const bool package = ms_span_is_text(table->name, "package");
-  return manifest_fail_at(r, table->at,
-                          manifest_formatted(r,
-                                             "unsupported manifest table [%a]; ms.toml supports only [project], [workspace], "
-                                             "[aliases], [embed], [dependencies], [effects] and [link]: %b",
-                                             table->name,
-                                             ms_span_of_text(package ? "rename it to [project] with name, source, and entry"
-                                                                     : "ms.toml has no other tables")));
+  return manifest_failf(
+      r, table->at,
+      "unsupported manifest table [%S]; ms.toml supports only [project], [workspace], "
+      "[aliases], [embed], [dependencies], [effects] and [link]: %s",
+      table->name,
+      package ? "rename it to [project] with name, source, and entry" : "ms.toml has no other tables");
+}
+
+static bool span_in_cstrs(MsSpan s, const char *const *list, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    if (ms_span_is_text(s, list[i])) {
+      return true;
+    }
+  }
+  return false;
 }
 
 static bool project_entry(Reader *r, const TomlEntry *entry) {
+  static const char *const KEYS[] = {"name", "source", "entry", "version", "effects"};
   const MsSpan key = entry->key;
-  if (!ms_span_is_text(key, "name") && !ms_span_is_text(key, "source") && !ms_span_is_text(key, "entry") &&
-      !ms_span_is_text(key, "version") && !ms_span_is_text(key, "effects")) {
-    return manifest_fail_at(r, entry->key_at,
-                            manifest_formatted(r, "unknown project key %a; [project] accepts name, source, entry, "
-                                                  "version, and effects", key, key));
+  if (!span_in_cstrs(key, KEYS, MS_COUNT_OF(KEYS))) {
+    return manifest_failf(r, entry->key_at,
+                          "unknown project key %S; [project] accepts name, source, entry, version, and effects", key);
   }
   if (ms_span_is_text(key, "effects")) {
     return manifest_project_effects(r, entry);
@@ -491,13 +433,8 @@ static bool project_entry(Reader *r, const TomlEntry *entry) {
   if (ms_span_is_text(key, "version")) {
     return manifest_project_version(r, entry, value);
   }
-  if (ms_span_is_text(key, "name")) {
-    r->out->name = value;
-  } else if (ms_span_is_text(key, "source")) {
-    r->out->source = value;
-  } else {
-    r->out->entry = value;
-  }
+  *(ms_span_is_text(key, "name") ? &r->out->name : ms_span_is_text(key, "source") ? &r->out->source : &r->out->entry) =
+      value;
   return true;
 }
 
@@ -505,31 +442,29 @@ static bool name_entry(Reader *r, const TomlEntry *entry, bool embed) {
   const MsSpan key = entry->key;
   if (!manifest_valid_alias(key) || ms_span_is_text(key, "@std")) {
     if (embed) {
-      return manifest_fail_at(r, entry->key_at,
-                              manifest_formatted(r, "invalid or reserved embed name %a; embed names look like @assets (start with @, "
-                                                   "letters/digits/underscore) and cannot be @std", key, key));
+      return manifest_failf(r, entry->key_at,
+                            "invalid or reserved embed name %S; embed names look like @assets (start with @, "
+                            "letters/digits/underscore) and cannot be @std",
+                            key);
     }
-    MsSpan hint = {0};
-    MsStrBuild at_key = ms_strbuild_new();
-    ms_strbuild_append_byte(&at_key, '@');
-    ms_strbuild_append(&at_key, key);
-    if (!ms_span_is_text(key, "std") && manifest_valid_alias(ms_strbuild_span(&at_key))) {
-      hint = ms_message_format(r->arena, " (did you mean @%S?)", key);
+    MsSpan hint = {0}, candidate = ms_message_format(r->arena, "@%S", key);
+    if (!ms_span_is_text(key, "std") && manifest_valid_alias(candidate)) {
+      hint = ms_message_format(r->arena, " (did you mean %S?)", candidate);
     }
-    ms_strbuild_free(&at_key);
-    return manifest_fail_at(r, entry->key_at,
-                            manifest_formatted(r, "invalid or reserved alias %a%b; aliases look like @lib (start with @, "
-                                                  "letters/digits/underscore), cannot be @std, and must map to a path, not another alias",
-                                               key, hint));
+    return manifest_failf(r, entry->key_at,
+                          "invalid or reserved alias %S%S; aliases look like @lib (start with @, "
+                          "letters/digits/underscore), cannot be @std, and must map to a path, not another alias",
+                          key, hint);
   }
   MsSpan value = {0};
   if (!manifest_text_value(r, entry, &value)) {
     return false;
   }
   if (value.len > 0 && value.ptr[0] == '@') {
-    return manifest_fail_at(r, entry->value_at,
-                            embed ? manifest_formatted(r, "invalid embed target %a; map it to a project-local directory, not an alias", value, value)
-                                  : manifest_formatted(r, "invalid alias target %a; map it to a project-local path, not another alias", value, value));
+    return manifest_failf(r, entry->value_at,
+                          embed ? "invalid embed target %S; map it to a project-local directory, not an alias"
+                                : "invalid alias target %S; map it to a project-local path, not another alias",
+                          value);
   }
   manifest_name_list_push(embed ? &r->out->embeds : &r->out->aliases, (MsManifestName){.name = key, .target = value});
   return true;
@@ -554,20 +489,18 @@ static bool section_entries(Reader *r, int32_t index, const TomlTable *table) {
 }
 
 static bool read_tables(Reader *r) {
+  static const char *const TABLES[] = {"project", "aliases", "embed", "dependencies", "effects", "workspace"};
   const TomlEntryList *entries = &r->document->entries;
   if (entries->len > 0 && entries->ptr[0].table < 0) {
-    return manifest_fail_at(r, (MsPos){.line = 1, .column = 1},
-                            manifest_formatted(r, "invalid manifest assignment; %a is not a table, so put it under a [project] table "
-                                                  "header: ms.toml starts with [project] and name = \"app\" and source = \"src\" under it",
-                                               entries->ptr[0].key, entries->ptr[0].key));
+    return manifest_failf(
+        r, ((MsPos){.line = 1, .column = 1}),
+        "invalid manifest assignment; %S is not a table, so put it under a [project] table "
+        "header: ms.toml starts with [project] and name = \"app\" and source = \"src\" under it",
+        entries->ptr[0].key);
   }
   for (size_t t = 0; t < r->document->tables.len; t++) {
     const TomlTable *table = &r->document->tables.ptr[t];
-    const bool known = ms_span_is_text(table->name, "project") || ms_span_is_text(table->name, "aliases") ||
-                       ms_span_is_text(table->name, "embed") || ms_span_is_text(table->name, "dependencies") ||
-                       ms_span_is_text(table->name, "effects") || ms_span_is_text(table->name, "workspace") ||
-                       manifest_link_table(table->name);
-    if (!known) {
+    if (!manifest_link_table(table->name) && !span_in_cstrs(table->name, TABLES, MS_COUNT_OF(TABLES))) {
       return unsupported_table(r, table);
     }
     r->out->is_workspace = r->out->is_workspace || ms_span_is_text(table->name, "workspace");
@@ -593,14 +526,12 @@ static MsSpan manifest_path_message(Reader *r, const MsProjectError *cause) {
   }
   MsSpan head = ms_span_of(message.ptr, at);
   const MsSpan missing = ms_span_of_text("file not found:");
-  MsStrBuild text = ms_strbuild_new();
-  if (ms_span_starts_with(head, missing)) {
-    ms_strbuild_append_text(&text, "path does not exist:");
+  const bool is_missing = ms_span_starts_with(head, missing);
+  if (is_missing) {
     head = ms_span_of(head.ptr + missing.len, head.len - missing.len);
   }
-  ms_strbuild_append(&text, head);
-  ms_strbuild_append_text(&text, "; this path comes from ms.toml, so create it or correct the value there");
-  return ms_message_take_builder(r->arena, &text);
+  return ms_message_format(r->arena, "%s%S; this path comes from ms.toml, so create it or correct the value there",
+                           is_missing ? "path does not exist:" : "", head);
 }
 
 static bool check_source(Reader *r) {
@@ -611,9 +542,10 @@ static bool check_source(Reader *r) {
     return manifest_fail_at(r, entry->value_at, manifest_path_message(r, &cause));
   }
   if (!ms_dir_exists(m->source)) {
-    return manifest_fail_at(r, entry->value_at,
-                            manifest_formatted(r, "project source must be an existing directory; %a does not exist or is not a directory, "
-                                                  "so create it or fix source in [project]", ms_project_quote(r->arena, m->source), m->source));
+    return manifest_failf(r, entry->value_at,
+                          "project source must be an existing directory; %S does not exist or is not a directory, "
+                          "so create it or fix source in [project]",
+                          ms_project_quote(r->arena, m->source));
   }
   return true;
 }
@@ -635,22 +567,26 @@ static bool check_entry(Reader *r) {
     return manifest_fail_text(r, entry->value_at, "entry requires .ms extension; set entry to a .ms file such as \"src/main.ms\"");
   }
   if (!ms_file_is_regular(m->entry)) {
-    return manifest_fail_at(r, entry->value_at,
-                            manifest_formatted(r, "project entry must be an existing regular file; create %a or fix entry in [project]", m->entry, m->entry));
+    return manifest_failf(r, entry->value_at,
+                          "project entry must be an existing regular file; create %S or fix entry in [project]",
+                          m->entry);
   }
   return true;
+}
+
+static bool resolve_named_target(Reader *r, MsPos at, MsSpan name, MsSpan *target, const char *fmt) {
+  MsProjectError cause = {0};
+  return resolve(r, *target, target, &cause) || manifest_failf(r, at, fmt, name, ms_project_error_text(r->arena, &cause));
 }
 
 static bool check_aliases(Reader *r) {
   for (size_t i = 0; i < r->out->aliases.len; i++) {
     MsManifestName *alias = &r->out->aliases.ptr[i];
     const TomlEntry *entry = manifest_find_entry(r, "aliases", alias->name);
-    MsProjectError cause = {0};
-    if (!resolve(r, alias->target, &alias->target, &cause)) {
-      return manifest_fail_at(r, entry->value_at,
-                              manifest_formatted(r, "alias %a target cannot be resolved: %b; an alias points at a file or directory inside "
-                                                    "this project root; to use code from another repository, add it under [dependencies]",
-                                                 alias->name, ms_project_error_text(r->arena, &cause)));
+    if (!resolve_named_target(r, entry->value_at, alias->name, &alias->target,
+                              "alias %S target cannot be resolved: %S; an alias points at a file or directory inside "
+                              "this project root; to use code from another repository, add it under [dependencies]")) {
+      return false;
     }
   }
   return true;
@@ -659,15 +595,14 @@ static bool check_aliases(Reader *r) {
 static bool check_links(Reader *r) {
   for (size_t i = 0; i < r->out->link_files.len; i++) {
     MsLinkFile *file = &r->out->link_files.ptr[i];
-    MsProjectError cause = {0};
-    if (!resolve(r, file->path, &file->path, &cause)) {
-      return manifest_fail_at(r, file->at, manifest_formatted(r, "link file %a cannot be resolved: %b; [link] names native files inside "
-                                                                 "this project root, so create it or fix the path",
-                                                              file->path, ms_project_error_text(r->arena, &cause)));
+    if (!resolve_named_target(r, file->at, file->path, &file->path,
+                              "link file %S cannot be resolved: %S; [link] names native files inside "
+                              "this project root, so create it or fix the path")) {
+      return false;
     }
     if (!ms_file_is_regular(file->path)) {
-      return manifest_fail_at(r, file->at, manifest_formatted(r, "link file %a is not a file; build it first or fix the path in [link]",
-                                                              file->path, file->path));
+      return manifest_failf(r, file->at, "link file %S is not a file; build it first or fix the path in [link]",
+                            file->path);
     }
   }
   return true;
@@ -679,19 +614,18 @@ static bool check_embeds(Reader *r) {
     const TomlEntry *entry = manifest_find_entry(r, "embed", embed->name);
     MsSpan unused = {0};
     if (ms_manifest_find(&r->out->aliases, embed->name, &unused)) {
-      return manifest_fail_at(r, entry->key_at,
-                              manifest_formatted(r, "%a is declared in both [aliases] and [embed]; rename one so an import names a single thing", embed->name, embed->name));
+      return manifest_failf(r, entry->key_at,
+                            "%S is declared in both [aliases] and [embed]; rename one so an import names a single thing",
+                            embed->name);
     }
-    MsProjectError cause = {0};
-    if (!resolve(r, embed->target, &embed->target, &cause)) {
-      return manifest_fail_at(r, entry->value_at,
-                              manifest_formatted(r, "embed %a target cannot be resolved: %b; keep embedded directories inside the project root",
-                                                 embed->name, ms_project_error_text(r->arena, &cause)));
+    if (!resolve_named_target(r, entry->value_at, embed->name, &embed->target,
+                              "embed %S target cannot be resolved: %S; keep embedded directories inside the project root")) {
+      return false;
     }
     if (!ms_dir_exists(embed->target)) {
-      return manifest_fail_at(r, entry->value_at,
-                              manifest_formatted(r, "embed %a must name an existing directory; %b is not one, so create it or fix the path in [embed]",
-                                                 embed->name, ms_project_quote(r->arena, embed->target)));
+      return manifest_failf(r, entry->value_at,
+                            "embed %S must name an existing directory; %S is not one, so create it or fix the path in [embed]",
+                            embed->name, ms_project_quote(r->arena, embed->target));
     }
   }
   return true;
@@ -736,11 +670,10 @@ static RootCheck check_workspace_root(Reader *r) {
   }
   const TomlEntry *extra = first_foreign_entry(r);
   if (extra != NULL) {
-    (void)manifest_fail_at(r, extra->key_at,
-                           manifest_formatted(r, "a workspace root without [project] holds only [workspace]; move [%a] "
-                                                 "into a member or add a [project] table",
-                                              r->document->tables.ptr[extra->table].name,
-                                              r->document->tables.ptr[extra->table].name));
+    (void)manifest_failf(r, extra->key_at,
+                         "a workspace root without [project] holds only [workspace]; move [%S] "
+                         "into a member or add a [project] table",
+                         r->document->tables.ptr[extra->table].name);
     return ROOT_INVALID;
   }
   return ROOT_ONLY_MEMBERS;
@@ -756,10 +689,10 @@ static bool check_project(Reader *r) {
     const char *missing = (m->name.len == 0 && m->source.len == 0) ? "name, source"
                         : m->name.len == 0                        ? "name"
                                                                   : "source";
-    return manifest_fail_at(r, m->location,
-                            manifest_formatted(r, "[project] requires name and source; missing: %a, e.g. name = \"app\", "
-                                                  "source = \"src\" (add entry = \"src/main.ms\" for an executable)",
-                                               ms_span_of_text(missing), m->name));
+    return manifest_failf(r, m->location,
+                          "[project] requires name and source; missing: %s, e.g. name = \"app\", "
+                          "source = \"src\" (add entry = \"src/main.ms\" for an executable)",
+                          missing);
   }
   return check_source(r) && check_entry(r) && check_aliases(r) && manifest_check_packages(r) && check_embeds(r) && check_links(r);
 }
@@ -784,8 +717,7 @@ static bool read_document(Reader *r, TomlDocument *document) {
 
 bool ms_manifest_read(MsArena *arena, MsSpan filename, MsManifest *out, MsProjectError *error) {
   *out = (MsManifest){.location = {.offset = 0, .line = 1, .column = 1}, .file = ms_path_file_name(filename)};
-  const MsSpan directory = ms_path_parent(filename);
-  if (!ms_project_real_path(arena, directory.len == 0 ? ms_span_of_text("/") : directory, &out->root, error)) {
+  if (!ms_project_real_parent(arena, filename, &out->root, error)) {
     return false;
   }
   MsBytes bytes = {0};
@@ -822,8 +754,7 @@ const MsPackage *ms_manifest_package_of(const MsManifest *manifest, MsSpan path)
   const MsPackage *best = NULL;
   for (size_t i = 0; manifest != NULL && i < manifest->npackages; i++) {
     const MsSpan root = manifest->packages[i].root;
-    const bool inside = ms_span_starts_with(path, root) && (path.len == root.len || path.ptr[root.len] == '/');
-    if (inside && (best == NULL || root.len > best->root.len)) {
+    if (ms_project_path_within(root, path) && (best == NULL || root.len > best->root.len)) {
       best = &manifest->packages[i];
     }
   }
