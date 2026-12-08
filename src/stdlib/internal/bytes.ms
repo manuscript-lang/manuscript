@@ -1,4 +1,7 @@
-import Bytes from "@std/bytes.ms"
+import (
+	Bytes from "@std/bytes.ms",
+	CInt, ConstPtr from "@std/c.ms",
+)
 
 /*
 Fixed-width number codecs for Bytes and BytesBuilder, written in Manuscript over one word reader and four float bit casts.
@@ -20,3 +23,6 @@ export extern fn msrt_bits_bit_and(left, right Int) Int
 export extern fn msrt_bits_shift_right(value, count Int) Int
 
 export extern fn msrt_bytes_join(parts List[Bytes]) Bytes
+
+// The C library's byte comparison: zero when the first `count` bytes of both are equal.
+export extern fn memcmp(left, right ConstPtr[UInt8], count Int) CInt
