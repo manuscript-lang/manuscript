@@ -159,11 +159,11 @@ fn check_level(level Int) Void! {
 fn copy_input_slice(in_buf Ptr[UInt8], data Bytes, in_off, in_step Int) Void {
 	if in_step <= 0 { return }
 
-	if in_off == 0 {
-		void memcpy(in_buf, bytes_ptr(data), to_csize(in_step))
-	} else {
-		void memcpy(in_buf, bytes_ptr(data).at(in_off), to_csize(in_step))
-	}
+	void memcpy(
+		in_buf,
+		bytes_ptr(data.view(in_off, in_off + in_step)),
+		to_csize(in_step),
+	)
 }
 
 // Stores a stream or header struct into the C allocation `dst` points at.

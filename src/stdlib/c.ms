@@ -64,8 +64,8 @@ fn Ptr[T].read() T { ... }
 // ms: effect ffi
 fn Ptr[T].write(value T) Void { ... }
 
-// The pointer `index` elements past this one, as `p + index` in C. Outside this module
-// it is only an offset inside an `extern fn` call argument.
+// The pointer `index` elements past this one, as `p + index` in C. Internal to this
+// module: to start a buffer at an offset, pass `bytes_ptr(data.view(start, end))`.
 // ms: effect ffi
 fn Ptr[T].at(index Int) Ptr[T] { ... }
 

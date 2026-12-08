@@ -71,7 +71,7 @@ test "ConstPtr reads one element and copies a counted run" {
 		expect_equal(ro.read(), -15)?
 		expect_equal(ro.copy(4), src)?
 		expect_equal(ro.copy(0).length(), 0)?
-		expect_equal(memcmp(ro.at(2), list_ptr(src).at(2).as_const(), 8), 0)?
+		expect_equal(memcmp(ro, list_ptr(src).as_const(), 8), 0)?
 		free(numbers)
 	}
 }
@@ -108,12 +108,14 @@ test "pointer_to, const_pointer_to, bytes_ptr, and list_ptr cross C cleanly" {
 	expect_equal(dst_pair.a, 7)?
 	expect_equal(dst_pair.b, -9)?
 
-	// bytes_ptr + list_ptr with offset chaining and empty-buffer non-null sentinel.
+	// bytes_ptr + list_ptr, an offset through a Bytes view, and the empty-buffer
+	// non-null sentinel.
 	data := Bytes([1, 2, 3, 4, 5])
 	var out List[UInt8] = [0, 0, 0, 0, 0]
 	void memcpy(list_ptr(out), bytes_ptr(data), 5)
 	expect_equal(out, [1, 2, 3, 4, 5])?
-	expect_equal(memcmp(bytes_ptr(data).at(2), list_ptr(out).at(2).as_const(), 3), 0)?
+	expect_equal(memcmp(bytes_ptr(data.view(2, 5)), list_ptr(out).as_const(), 0), 0)?
+	expect_equal(memcmp(bytes_ptr(data.view(0, 3)), list_ptr(out).as_const(), 3), 0)?
 
 	empty_bytes := Bytes([])
 	var empty_list List[UInt8] = []

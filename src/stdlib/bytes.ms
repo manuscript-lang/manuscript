@@ -100,7 +100,11 @@ fn Bytes.ends_with(suffix Bytes) Bool {
 	n := suffix.length()
 	return (
 		n <= self.length()
-		and memcmp(self.data().at(self.length() - n), suffix.data(), n) == 0
+		and memcmp(
+			self.view(self.length() - n, self.length()).data(),
+			suffix.data(),
+			n,
+		) == 0
 	)
 }
 

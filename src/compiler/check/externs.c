@@ -493,13 +493,14 @@ void body_check_ptr_access(Body *body, const MsExpr *callee, MsTy receiver) {
   const bool in_c_std =
       ms_span_is_text(ms_names_span(body->program->names, body->program->modules.ptr[body->module].id), "@std/c.ms");
   /* Writing and stepping through raw memory stay in @std/c.ms, behind `CMemory` and `copy`, which know their length.
-   * A pointer's `at` stays only as the offset of an `extern fn` call argument, where C does the access. */
-  if (!in_c_std && (ms_span_is_text(operation, "write") || (ms_span_is_text(operation, "at") && !body->c_call_arg))) {
+   * An offset into a buffer is `Bytes.view` (a checked borrow), not pointer arithmetic. */
+  if (!in_c_std && (ms_span_is_text(operation, "write") || ms_span_is_text(operation, "at"))) {
     MsStrBuild text = ms_strbuild_new();
     ms_strbuild_append_text(&text, ms_ty_is(types, receiver, MS_BUILTIN_ConstPtr) ? "ConstPtr." : "Ptr.");
     ms_strbuild_append(&text, operation);
     ms_strbuild_append_text(&text, " is not available here: copy C memory out with `p.copy(count)`, keep memory you write in a "
-                                   "`CMemory`, or let a C function do the write");
+                                   "`CMemory`, or let a C function do the write; to start a buffer at an offset, pass "
+                                   "`bytes_ptr(data.view(start, end))`");
     externs_report(body, callee->pos, text);
     return;
   }
@@ -532,7 +533,7 @@ static bool is_ptr_chain_method(const Body *body, const MsExpr *callee) {
     return false;
   }
   const MsSpan name = ms_names_span(body->program->names, callee->u.member.name);
-  return ms_span_is_text(name, "at") || ms_span_is_text(name, "as_const");
+  return ms_span_is_text(name, "as_const");
 }
 
 bool body_is_c_call(const Body *body, MsRef ref, bool c_fn) {
