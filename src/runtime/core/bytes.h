@@ -9,7 +9,6 @@
 
 /* ms-op: msrt_bytes_length list_len */
 /* ms-op: msrt_bytes_is_empty list_is_empty */
-/* ms-sig: msrt_bytes_copy(b: *const VecVal, out: *mut VecVal) @method=Bytes.values @end */
 const uint8_t *msrt_bytes_data(const MsList *b);
 int64_t msrt_bytes_find(const MsList *b, const MsList *v);
 int64_t msrt_bytes_rfind(const MsList *b, const MsList *v);
@@ -23,16 +22,11 @@ uint8_t msrt_bytes_slice(const MsList *b, int64_t start, int64_t end, MsList *ou
 /* ms-sig: msrt_bytes_view(b: *const VecVal, start: i64, end: i64, out: *mut VecVal) @borrows
  * @method=BytesBuilder.view */
 void msrt_bytes_view(const MsList *b, int64_t start, int64_t end, MsList *out);
-/* ms-sig: msrt_bytes_reversed(b: *const VecVal, out: *mut VecVal) @end */
 void msrt_bytes_reversed(const MsList *b, MsList *out);
-/* ms-sig: msrt_bytes_with_value(b: *const VecVal, index: i64, value: i64, out: *mut VecVal)
- * */
 void msrt_bytes_with_value(const MsList *b, int64_t index, int64_t value, MsList *out);
-/* ms-sig: msrt_bytes_concat(a: *const VecVal, b: *const VecVal, out: *mut VecVal) @end */
 void msrt_bytes_concat(const MsList *a, const MsList *b, MsList *out);
 /* ms-sig: msrt_bytes_concat_grow(a: *const VecVal, b: *const VecVal, out: *mut VecVal) @end */
 void msrt_bytes_concat_grow(MsList *a, const MsList *b, MsList *out);
-/* ms-sig: msrt_bytes_split(b: *const VecVal, sep: *const VecVal, out: *mut VecVal) @end */
 void msrt_bytes_split(const MsList *b, const MsList *sep, MsList *out);
 /* ms-repr: Bytes bytes_buffer */
 /* ms-repr: BytesBuilder bytes_buffer */
