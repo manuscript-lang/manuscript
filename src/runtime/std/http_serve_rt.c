@@ -35,7 +35,7 @@ typedef struct { MsObj header; ServeRtShared *shared; } ServeSpec;
 typedef struct { MsObj header; int64_t raw; } ServeAccepted;
 struct ServeIdle {
   atomic_int refs; ServeRtShared *shared; uint32_t isolate; MsSpin lock; ServeWorker *worker;
-  ServeRtConn **listed; size_t count, capacity; atomic_size_t waiting; atomic_bool taking; atomic_uint_fast64_t not_before;
+  ServeRtConn **listed; size_t count, capacity; atomic_size_t waiting; atomic_bool taking, found_last; atomic_uint_fast64_t not_before;
 };
 struct ServeWorker { MsObj header; ServeRtShared *shared; ServeIdle *idle; ServeRtConn *conns; size_t count; uint64_t closer; bool closing; };
 struct ServeRtConn {
@@ -93,6 +93,7 @@ static void take_entry(void *arg) {
     }
   }
   ms_free(batch);
+  atomic_store(&from->found_last, found > 0);
   atomic_store(&from->not_before, ms_watch_epoch() + (found > 0 ? 0 : EMPTY_BACKOFF_TICKS));
   atomic_store(&from->taking, false);
   idle_release(from); idle_release(to);
@@ -114,7 +115,7 @@ static bool steal_hook(MsWatchLook look, uint64_t resting) {
     ServeIdle *h = g_reg.all[i];
     if (atomic_load(&h->waiting) == 0 || atomic_load(&h->taking) ||
         !ms_watch_held_up(look, resting, h->isolate) || look.now < atomic_load(&h->not_before)) continue;
-    asked = true; ServeIdle *peer = NULL;
+    ServeIdle *peer = NULL;
     for (size_t j = 0; j < g_reg.count; j++) {
       ServeIdle *p = g_reg.all[j];
       if (p != h && p->shared == h->shared && (resting >> p->isolate & 1) != 0) { peer = p; break; }
@@ -122,7 +123,8 @@ static bool steal_hook(MsWatchLook look, uint64_t resting) {
     if (peer == NULL) continue;
     atomic_store(&h->taking, true); atomic_fetch_add(&h->refs, 1); atomic_fetch_add(&peer->refs, 1);
     MsMail *m = ms_alloc_zeroed(sizeof *m); m->kind = MS_MAIL_IDLE; m->from = MS_NO_ISOLATE; m->p = h; m->q = peer;
-    if (!ms_isolate_post(peer->isolate, m)) { ms_free(m); atomic_store(&h->taking, false); idle_release(h); idle_release(peer); }
+    if (ms_isolate_post(peer->isolate, m)) { asked = asked || atomic_load(&h->found_last); /* look often only while takes keep finding connections */ continue; }
+    ms_free(m); atomic_store(&h->taking, false); idle_release(h); idle_release(peer);
   }
   ms_spin_unlock(&g_reg.lock);
   return asked;

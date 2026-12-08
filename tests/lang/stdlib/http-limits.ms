@@ -41,6 +41,28 @@ test "serve caps the request header block" {
 	) { return error(Error(f"oversized header block was not rejected: {text}")) }
 }
 
+test "serve accepts a request with 200 header fields and then a small one on the same connection" {
+	server := expect_ok(serve(address: "127.0.0.1:0", handler: buffered(ok_route)))?
+	var client = expect_ok(connect(server.address(), timeout: 2.seconds()).wait())?
+	var head = "GET / HTTP/1.1\r\nHost: t\r\n"
+	for i in 0..200 { head += f"X-Field-{i}: value-{i}\r\n" }
+	expect_ok(send(client, head + "\r\n"))?
+
+	first := expect_ok(recv(client, 3.seconds()))?
+	first_text := (first or panic("called get() on null")).decode_utf8() or ""
+	if not first_text.starts_with(
+		"HTTP/1.1 200"
+	) { return error(Error(f"200 headers were rejected: {first_text}")) }
+
+	expect_ok(send(client, "GET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n"))?
+
+	second := expect_ok(recv(client, 3.seconds()))?
+	second_text := (second or panic("called get() on null")).decode_utf8() or ""
+	if not second_text.starts_with(
+		"HTTP/1.1 200"
+	) { return error(Error(f"the next request failed: {second_text}")) }
+}
+
 test "serve timeout closes idle connections" {
 	handler := ok_route
 	server := (
@@ -103,4 +125,4 @@ test "client honors response headers above 100 KiB up to max_header_bytes" {
 	_rejected := expect_error(capped.request(method: HttpMethod.Get, url: url))?
 }
 // expect-exit: 0
-// expect-tests: passed=4 failed=0
+// expect-tests: passed=5 failed=0

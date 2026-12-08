@@ -1446,8 +1446,8 @@ fn raw_vals_valid_utf8(hold bv Bytes, hold vals List[Int], vc Int) Bool {
 
 fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1ParseRawResult {
 	len := raw.length()
-	gcap := rh.groups.length()
-	vcap := rh.vals.length()
+	var gcap = rh.groups.length()
+	var vcap = rh.vals.length()
 	limit := if max_header > 0 { max_header } else { I64_MAX }
 	if len > MAX_H1_BUF and len >= limit {
 		return bad_raw(431, "request header fields too large")
@@ -1788,6 +1788,29 @@ fn h1_parse_request_core(hold raw Bytes, max_header Int, var rh H1RawHdrs) H1Par
 		vlen := vend - vpos
 		noff := pos
 		voff := vpos
+
+		while gc >= 0 and gc <= MAX_H1_BUF and (gc + 1) * 4 > gcap {
+			var k = 0
+
+			while k < gcap {
+				rh.groups.append(0)
+				k += 1
+			}
+
+			gcap = rh.groups.length()
+		}
+
+		while vc >= 0 and vc <= MAX_H1_BUF and (vc + 1) * 2 > vcap {
+			var k = 0
+
+			while k < vcap {
+				rh.vals.append(0)
+				k += 1
+			}
+
+			vcap = rh.vals.length()
+		}
+
 		if (
 			gc < 0
 			or vc < 0
