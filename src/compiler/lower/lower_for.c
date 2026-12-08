@@ -1,618 +1,181 @@
-/* compiler/lower/lower_for.c: `for x in <list or range>`.
- *
- * A counted loop: block parameters (through MirVars) carry the index; the head compares it with the length, the
- * body binds the element, `step` adds one. A list the loop owns whose elements need a drop lives in a cursor
- * in memory (the list and the index of the first element not yet taken); the loop owner `close` thunk releases
- * what the loop never reached, wherever the loop ends. The checker records the loop variable's local on the
- * statement node. */
+/* compiler/lower/lower_for.c: `for x in <list, range, string view, borrowed map, or iterator>`. */
 #include "compiler/lower/lower_internal.h"
-#include "compiler/mir/mir_analysis.h"
-#include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"
 
-/* What the loop iterates and how it reaches each element. */
+typedef enum { MAP_ITER_NONE, MAP_ITER_ENTRIES, MAP_ITER_KEYS, MAP_ITER_VALUES } MapIterKind;
+
 typedef struct ForSource {
-  MirValue start, len;
-  MirTy elem;
-  MirValue list; /* a borrowed walk: the list */
-  MirValue slot; /* a cursor walk: the slot holding the cursor */
-  uint32_t cursor_type;
-  MirTy list_ty;
-  MirValue text;  /* a `chars` walk: the string, whose scalars are read in place */
-  MirValue sep;   /* a `split` walk: the separator */
-  MirVar width;   /* a `chars` or `split` walk: the bytes the round reads (a piece and its separator) */
-  MirVar var;     /* a borrowed walk of an owning `var`: the loop reads the variable's value, which the loop carries */
-  bool has_var;
-  bool cursor, range, chars, split;
+  MirValue start, len, list, slot, text, sep, map, kd, vd, kp, vp, entry_slot;
+  MirTy elem, list_ty, map_key_ty, map_val_ty;
+  uint32_t cursor_type, entry_fn;
+  MirVar width, var;
+  MapIterKind map_kind;
+  bool has_var, cursor, range, chars, split;
 } ForSource;
 
-/* ---- the cursor type and its close thunk ---- */
-
-/* The name `base` or, for the n-th cursor of another list type, `base.n`. */
 static MsName numbered(Lower *cx, const char *base, uint32_t n) {
   return n == 0 ? mir_name(cx->module, ms_span_of_text(base)) : lower_fmt_name(cx, "%s.%u", base, n);
 }
 
-static uint32_t add_cursor_type(Lower *cx, MsName name, MirTy list_ty) {
-  MirModule *module = cx->module;
-  const uint32_t id = mir_add_type(module, name);
-  MirField *fields = MS_ARENA_NEW_ARRAY(&module->arena, MirField, 2);
-  fields[0] = (MirField){mir_name(module, ms_span_of_text("list")), list_ty, 0, false};
-  fields[1] = (MirField){mir_name(module, ms_span_of_text("next")), MIR_INT, 0, false};
-  module->type_defs.ptr[id].fields = fields;
-  module->type_defs.ptr[id].nfields = 2;
-  return id;
-}
-
-/* `fn close(cursor: ptr)`: closes the elements the loop never took, first to last, when `part_close` is not none,
- * and releases the list from the first element the loop never took. */
-static uint32_t add_cursor_close(Lower *cx, MsName name, uint32_t type, MirTy list_ty, uint32_t part_close) {
-  MirBuilder b;
-  const MirValue cursor = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, MIR_VOID);
-  const MirValue list_at = mir_b_ptr_field(&b, cursor, type, 0);
-  const MirValue next_at = mir_b_ptr_field(&b, cursor, type, 1);
-  const MirValue next = mir_b_load(&b, next_at, MIR_INT);
-  const MirValue list = mir_b_take(&b, list_at, list_ty);
-  MirValue from = next;
-  if (part_close != MIR_NONE) {
-    const MirTy elem_ty = mir_ty_data(cx->module, list_ty)->elem;
-    const MirVar at = mir_b_declare_var(&b, MIR_INT, MM_BORROW);
-    mir_b_def_var(&b, at, next);
-    const MirBlock header = mir_b_new_block(&b);
-    const MirBlock body = mir_b_new_block(&b);
-    const MirBlock exit = mir_b_new_block(&b);
-    mir_b_jmp(&b, header);
-    mir_b_switch_to(&b, header);
-    const MirValue length = mir_b_list_len(&b, list);
-    mir_b_cond(&b, mir_b_icmp(&b, MCC_LT, mir_b_use_var(&b, at), length), body, exit);
-    mir_b_seal_block(&b, exit);
-    mir_b_enter(&b, body);
-    const MirValue item = mir_b_emit2(&b, MOP_ListTake, list, mir_b_use_var(&b, at), mir_imm_none(), elem_ty);
-    mir_b_def_var(&b, at, mir_b_binop(&b, MOP_IAdd, mir_b_use_var(&b, at), mir_b_iconst(&b, 1)));
-    lower_close_check(&b, mir_b_call1(&b, part_close, item));
-    mir_b_jmp(&b, header);
-    mir_b_seal_block(&b, header);
-    mir_b_switch_to(&b, exit);
-    from = mir_b_list_len(&b, list);
-  }
-  (void)mir_b_emit2(&b, MOP_ListRelease, list, from, mir_imm_none(), MIR_NONE);
-  mir_b_ret(&b, mir_b_unit(&b));
-  return lower_b_finish(&b);
-}
-
-/* The cursor type for `list_ty` and the function closing it, made on first use. */
 static bool cursor_for(LowerFn *fn, MirTy list_ty, uint32_t part_close, uint32_t *type, uint32_t *close) {
   Lower *cx = fn->cx;
   const bool closes = part_close != MIR_NONE;
   for (uint32_t n = 0;; n++) {
-    const MsName name = numbered(cx, closes ? "ListCursorClosing" : "ListCursor", n);
-    const uint32_t found = mir_type_by_name(cx->module, name);
-    if (found == MIR_NONE) {
-      *type = add_cursor_type(cx, name, list_ty);
-      *close = add_cursor_close(cx, numbered(cx, closes ? "cursor.close.parts" : "cursor.close", n), *type, list_ty, part_close);
-      return *close != MIR_NONE || fn_fail(fn, "the loop cursor close function was not built");
-    }
-    if (cx->module->type_defs.ptr[found].fields[0].ty == list_ty) {
+    const MsName cname = numbered(cx, closes ? "ListCursorClosing" : "ListCursor", n);
+    const uint32_t found = mir_type_by_name(cx->module, cname);
+    if (found != MIR_NONE) {
+      if (cx->module->type_defs.ptr[found].fields[0].ty != list_ty) continue;
       *type = found;
       *close = mir_func_by_name(cx->module, numbered(cx, closes ? "cursor.close.parts" : "cursor.close", n));
       return *close != MIR_NONE;
     }
+    MirModule *m = cx->module;
+    const uint32_t id = mir_add_type(m, cname);
+    MirField *fields = MS_ARENA_NEW_ARRAY(&m->arena, MirField, 2);
+    fields[0] = (MirField){mir_name(m, ms_span_of_text("list")), list_ty, 0, false};
+    fields[1] = (MirField){mir_name(m, ms_span_of_text("next")), MIR_INT, 0, false};
+    m->type_defs.ptr[id].fields = fields;
+    m->type_defs.ptr[id].nfields = 2;
+    *type = id;
+    MirBuilder b;
+    const MirValue cursor = lower_b_thunk_begin(cx, &b, numbered(cx, closes ? "cursor.close.parts" : "cursor.close", n), MIR_PTR, MM_BORROW, MIR_VOID);
+    const MirValue next = mir_b_load(&b, mir_b_ptr_field(&b, cursor, id, 1), MIR_INT);
+    const MirValue list = mir_b_take(&b, mir_b_ptr_field(&b, cursor, id, 0), list_ty);
+    MirValue from = next;
+    if (closes) {
+      const MirTy elem_ty = mir_ty_data(m, list_ty)->elem;
+      const MirVar at = mir_b_declare_var(&b, MIR_INT, MM_BORROW);
+      mir_b_def_var(&b, at, next);
+      const MirBlock hdr = mir_b_new_block(&b), body = mir_b_new_block(&b), exit = mir_b_new_block(&b);
+      mir_b_jmp(&b, hdr);
+      mir_b_switch_to(&b, hdr);
+      mir_b_cond(&b, mir_b_icmp(&b, MCC_LT, mir_b_use_var(&b, at), mir_b_list_len(&b, list)), body, exit);
+      mir_b_seal_block(&b, exit);
+      mir_b_enter(&b, body);
+      const MirValue item = mir_b_emit2(&b, MOP_ListTake, list, mir_b_use_var(&b, at), mir_imm_none(), elem_ty);
+      mir_b_def_var(&b, at, mir_b_binop(&b, MOP_IAdd, mir_b_use_var(&b, at), mir_b_iconst(&b, 1)));
+      lower_close_check(&b, mir_b_call1(&b, part_close, item));
+      mir_b_jmp(&b, hdr);
+      mir_b_seal_block(&b, hdr);
+      mir_b_switch_to(&b, exit);
+      from = mir_b_list_len(&b, list);
+    }
+    (void)mir_b_emit2(&b, MOP_ListRelease, list, from, mir_imm_none(), MIR_NONE);
+    mir_b_ret(&b, mir_b_unit(&b));
+    *close = lower_b_finish(&b);
+    return *close != MIR_NONE || fn_fail(fn, "the loop cursor close function was not built");
   }
 }
 
-/* ---- the iterated value ---- */
-
-/* `from..to` (the call `..`) written as the iterable. */
-static bool is_range(const LowerFn *fn, const MsExpr *iter) {
-  if (iter->kind != MS_E_CALL || iter->u.call.args.len != 2 || iter->u.call.callee->kind != MS_E_NAME) {
-    return false;
-  }
-  const MsSpan name = ms_names_span(fn->cx->program->names, iter->u.call.callee->u.sym);
-  return ms_span_is_text(name, "..");
-}
-
-/* The counter type of a `from..to` loop: Int or UInt, the types a counter walks without a list. Any other integer type walks
- * the list `..` builds. */
 static bool counter_range(LowerFn *fn, const MsExpr *iter, MirTy *type) {
-  if (!is_range(fn, iter)) {
-    return false;
-  }
+  if (iter->kind != MS_E_CALL || iter->u.call.args.len != 2 || iter->u.call.callee->kind != MS_E_NAME ||
+      !lower_name_is(fn->cx, iter->u.call.callee->u.sym, "..")) return false;
   *type = fn_type(fn, fn_read_type(fn, iter->u.call.args.ptr[0].value));
   return *type == MIR_INT || *type == MIR_UINT64;
 }
 
 static const MsExpr *string_method_receiver(const LowerFn *fn, const MsExpr *iter, uint32_t argc, const char *method) {
   if (iter->kind != MS_E_CALL || iter->u.call.args.len != argc || iter->u.call.callee->kind != MS_E_MEMBER ||
-      !ms_span_is_text(ms_names_span(fn->cx->program->names, iter->u.call.callee->u.member.name), method)) {
-    return NULL;
-  }
-  const MsExpr *receiver = iter->u.call.callee->u.member.left;
-  return ms_ty_is(&fn->cx->program->types, fn_node_checked(fn, receiver->id), MS_BUILTIN_String) ? receiver : NULL;
+      !ms_span_is_text(ms_names_span(fn->cx->program->names, iter->u.call.callee->u.member.name), method)) return NULL;
+  const MsExpr *recv = iter->u.call.callee->u.member.left;
+  return ms_ty_is(&fn->cx->program->types, fn_node_checked(fn, recv->id), MS_BUILTIN_String) ? recv : NULL;
 }
 
-static bool source_chars(LowerFn *fn, const MsExpr *receiver, ForSource *src) {
+static bool source_string_walk(LowerFn *fn, const MsExpr *receiver, const MsExpr *separator, ForSource *src) {
   const MirValue text = fn_expr(fn, receiver, LW_BORROW);
-  if (text == MIR_NONE) {
-    return false;
-  }
-  *src = (ForSource){.elem = MIR_STR, .text = text, .chars = true};
-  src->start = mir_b_iconst(&fn->b, 0);
-  src->len = mir_b_emit1(&fn->b, MOP_StrBytes, text, mir_imm_none(), MIR_INT);
-  src->width = mir_b_declare_var(&fn->b, MIR_INT, MM_BORROW);
-  mir_b_def_var(&fn->b, src->width, mir_b_iconst(&fn->b, 1));
-  return true;
-}
-
-/* The offsets a split walk visits: 0 up to the text's length, one past it when the separator has bytes (the piece after
- * the last separator is empty). The separator is read before the first piece, as a list's would be. */
-static bool source_split(LowerFn *fn, const MsExpr *receiver, const MsExpr *separator, ForSource *src) {
-  const MirValue text = fn_expr(fn, receiver, LW_BORROW);
-  const MirValue sep = text == MIR_NONE ? MIR_NONE : fn_expr(fn, separator, LW_BORROW);
-  if (sep == MIR_NONE) {
-    return false;
-  }
-  *src = (ForSource){.elem = MIR_STR, .text = text, .sep = sep, .split = true};
-  src->start = mir_b_iconst(&fn->b, 0);
+  const MirValue sep = text == MIR_NONE || separator == NULL ? MIR_NONE : fn_expr(fn, separator, LW_BORROW);
+  if (text == MIR_NONE || (separator != NULL && sep == MIR_NONE)) return false;
+  *src = (ForSource){.elem = MIR_STR, .text = text, .sep = sep, .start = mir_b_iconst(&fn->b, 0), .chars = separator == NULL, .split = separator != NULL};
   const MirValue bytes = mir_b_emit1(&fn->b, MOP_StrBytes, text, mir_imm_none(), MIR_INT);
-  const MirValue cut = mir_b_emit1(&fn->b, MOP_StrBytes, sep, mir_imm_none(), MIR_INT);
-  const MirValue zero = mir_b_iconst(&fn->b, 0);
-  const MirValue has_bytes = mir_b_icmp(&fn->b, MCC_GT, cut, zero);
-  const MirValue extra = mir_b_select(&fn->b, has_bytes, mir_b_iconst(&fn->b, 1), zero);
-  src->len = mir_b_binop(&fn->b, MOP_IAdd, bytes, extra);
+  src->len = separator == NULL ? bytes
+             : mir_b_binop(&fn->b, MOP_IAdd, bytes,
+                           mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_GT, mir_b_emit1(&fn->b, MOP_StrBytes, sep, mir_imm_none(), MIR_INT), src->start),
+                                        mir_b_iconst(&fn->b, 1), src->start));
   src->width = mir_b_declare_var(&fn->b, MIR_INT, MM_BORROW);
-  mir_b_def_var(&fn->b, src->width, zero);
+  mir_b_def_var(&fn->b, src->width, mir_b_iconst(&fn->b, separator == NULL ? 1 : 0));
   return true;
 }
 
-/* The piece that starts at byte offset `index`: a view or an inline string, which the loop body's scope drops. The
- * round advances past the piece and its separator. */
-static MirValue split_piece(LowerFn *fn, const ForSource *src, MirValue index) {
-  const MirTy wanted[3] = {MIR_STR, MIR_STR, MIR_INT};
-  const uint32_t ext = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_string_split_at"), wanted, 3, MIR_STR, true, MR_VIEW_RESULT);
-  const MirValue args[3] = {src->text, src->sep, index};
-  const MirValue piece = mir_b_call_rt(&fn->b, ext, args, 3);
-  fn_own_result(fn, piece);
-  const MirValue used = mir_b_emit1(&fn->b, MOP_StrBytes, piece, mir_imm_none(), MIR_INT);
-  const MirValue cut = mir_b_emit1(&fn->b, MOP_StrBytes, src->sep, mir_imm_none(), MIR_INT);
-  mir_b_def_var(&fn->b, src->width, mir_b_binop(&fn->b, MOP_IAdd, used, cut));
-  return piece;
-}
-
-/* The scalar at byte offset `index` of the string, an inline string whose length is the bytes the round used. */
-static MirValue scalar_at(LowerFn *fn, const ForSource *src, MirValue index) {
-  const MirTy wanted[2] = {MIR_STR, MIR_INT};
-  const uint32_t ext = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_string_scalar_text"), wanted, 2, MIR_STR, true, MR_STRING_SCALAR_TEXT);
-  const MirValue scalar = mir_b_call_rt2(&fn->b, ext, src->text, index);
-  fn_own_result(fn, scalar); /* a String like any other: the loop body's scope drops it */
-  mir_b_def_var(&fn->b, src->width, mir_b_emit1(&fn->b, MOP_StrBytes, scalar, mir_imm_none(), MIR_INT));
-  return scalar;
-}
-
-static bool source_range(LowerFn *fn, const MsExpr *iter, ForSource *src) {
-  const MirValue from = fn_expr(fn, iter->u.call.args.ptr[0].value, LW_BORROW);
-  const MirValue to = fn_expr(fn, iter->u.call.args.ptr[1].value, LW_BORROW);
-  if (from == MIR_NONE || to == MIR_NONE) {
-    return false;
-  }
-  *src = (ForSource){.start = from, .len = to, .elem = fn_type(fn, fn_read_type(fn, iter->u.call.args.ptr[0].value)), .range = true};
-  return true;
-}
-
-/* A map or set walks the list of its entries or values, a copy the loop owns: the `entries` of a map, the `values`
- * of a set. MIR_NONE when `value` is neither. */
 static MirValue collection_items(LowerFn *fn, const MsExpr *iter, MirValue value) {
   MsTyTable *types = &fn->cx->program->types;
   const MsTy type = fn_subst(fn, fn_read_type(fn, iter));
   const bool map = ms_ty_is(types, type, MS_BUILTIN_Map);
-  if (!map && !ms_ty_is(types, type, MS_BUILTIN_Set)) {
-    return MIR_NONE;
-  }
+  if (!map && !ms_ty_is(types, type, MS_BUILTIN_Set)) return MIR_NONE;
   const uint32_t method = lower_named_method(fn->cx, type, map ? MS_HOOK_ENTRIES : MS_HOOK_VALUES);
-  if (method != MIR_NONE) {
-    const MirValue items = mir_b_call1(&fn->b, method, value);
-    fn_own_result(fn, items);
-    return items;
-  }
-  /* a bodiless `values` is the runtime's own */
-  const MirTyData *set = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, value));
+  if (method != MIR_NONE) { const MirValue items = mir_b_call1(&fn->b, method, value); fn_own_result(fn, items); return items; }
+  const MirTyData *set = fn_val_kind(fn, value) != MK_VOID ? fn_ty_data(fn, fn_val_ty(fn, value)) : NULL;
+  const MirTy list_ty = set != NULL && set->nargs == 1 ? mir_ty_list(fn->cx->module, set->args[0]) : MIR_NONE;
   MirValue items = MIR_NONE;
-  const MirTy list_ty = set->nargs == 1 ? mir_ty_list(fn->cx->module, set->args[0]) : MIR_NONE;
-  const MsSpan operation = ms_span_of_text("values");
-  if (list_ty == MIR_NONE || !fn_native_on(fn, iter, type, operation, 1, &value, list_ty, &items)) {
-    return MIR_NONE;
-  }
-  return items;
+  return list_ty != MIR_NONE && fn_native_on(fn, iter, type, ms_span_of_text("values"), 1, &value, list_ty, &items) ? items : MIR_NONE;
 }
 
 static bool source_list(LowerFn *fn, const MsExpr *iter, ForSource *src) {
   MsTyTable *types = &fn->cx->program->types;
   const MsTy checked = fn_subst(fn, fn_read_type(fn, iter));
   const bool is_list = ms_ty_is(types, checked, MS_BUILTIN_List) && ms_ty_arg_count(types, checked) == 1;
-  /* A narrowed local reads as its payload, which the variable itself does not hold. */
-  const bool narrowed = fn_read_type(fn, iter) != ms_facts_type(fn->facts, iter->id);
-  /* Elements that are closed (a resource with `close` and nothing else to drop) need the cursor too. */
+  const bool narrowed = fn_is_narrowed(fn, iter);
   const uint32_t part_close = is_list ? lower_part_close(fn->cx, ms_ty_args(types, checked)[0]) : MIR_NONE;
-  const bool elem_owned = is_list && (mir_needs_drop(fn->cx->module, fn_type(fn, ms_ty_args(types, checked)[0])) ||
-                                      part_close != MIR_NONE);
-  const bool last_owner = !narrowed && elem_owned && iter->kind == MS_E_NAME && fn_is_last(fn, iter->id);
-  bool moved = ms_facts_use(fn->facts, iter->id) == MS_USE_MOVE || last_owner;
-  /* `for x in make()?`: the payload of a Result the call made is the loop's own, so each element leaves it. */
-  const bool unwrapped = iter->kind == MS_E_UNARY && iter->op == MS_U_TRY;
-  MirValue list = fn_expr(fn, iter, moved || unwrapped ? LW_MOVE : LW_BORROW);
-  if (list == MIR_NONE) {
-    return false;
-  }
+  const bool elem_owned = is_list && (fn_drops(fn, fn_type(fn, ms_ty_args(types, checked)[0])) || part_close != MIR_NONE);
+  bool moved = ms_facts_use(fn->facts, iter->id) == MS_USE_MOVE || (!narrowed && elem_owned && iter->kind == MS_E_NAME && fn_is_last(fn, iter->id));
+  MirValue list = fn_expr(fn, iter, moved || (iter->kind == MS_E_UNARY && iter->op == MS_U_TRY) ? LW_MOVE : LW_BORROW);
+  if (list == MIR_NONE) return false;
   const MirValue items = collection_items(fn, iter, list);
-  if (items != MIR_NONE) {
-    list = items;
-    moved = false;
-  }
-  const MirModule *module = fn->cx->module;
-  const MirTy list_ty = mir_b_ty(&fn->b, list);
-  if (mir_ty_data(module, list_ty)->kind != MK_LIST) {
-    return fn_fail(fn, "`for` iterates a list or a range for now");
-  }
-  const MirTy elem = mir_ty_data(module, list_ty)->elem;
-  /* A name or field reads a value its binding owns, though the instruction that made it may still be in reach. */
-  const bool place = iter->kind == MS_E_NAME || iter->kind == MS_E_MEMBER;
-  const bool fresh = !place && fn_fresh_owner(fn, list);
+  if (items != MIR_NONE) { list = items; moved = false; }
+  const MirTy list_ty = fn_val_ty(fn, list);
+  if (fn_ty_data(fn, list_ty)->kind != MK_LIST) return fn_fail(fn, "`for` iterates a list or a range for now");
+  const MirTy elem = fn_ty_data(fn, list_ty)->elem;
+  const bool fresh = iter->kind != MS_E_NAME && iter->kind != MS_E_MEMBER && fn_fresh_owner(fn, list);
   *src = (ForSource){.elem = elem, .list_ty = list_ty, .list = list};
   src->has_var = !moved && !fresh && !narrowed && items == MIR_NONE && fn_owned_local(fn, iter, &src->var);
-  if ((moved || fresh) && (mir_needs_drop(module, elem) || part_close != MIR_NONE)) {
-    if (fresh) {
-      mir_b_disown(&fn->b, list);
-    }
+  if ((moved || fresh) && (fn_drops(fn, elem) || part_close != MIR_NONE)) {
+    if (fresh) mir_b_disown(&fn->b, list);
     uint32_t close = 0;
-    if (!cursor_for(fn, list_ty, part_close, &src->cursor_type, &close)) {
-      return false;
-    }
-    const MirTy cursor_ty = mir_ty_type(fn->cx->module, src->cursor_type);
-    src->slot = mir_b_slot(&fn->b, cursor_ty);
-    const MirValue held = mir_b_emit2(&fn->b, MOP_TypeNew, list, mir_b_iconst(&fn->b, 0), mir_imm_type(src->cursor_type), cursor_ty);
-    mir_b_put(&fn->b, src->slot, held);
-    const MirImm own = {.tag = MI_SCOPE, .a = fn_scope(fn), .b = close + 2};
-    (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, src->slot, own, MIR_NONE);
+    if (!cursor_for(fn, list_ty, part_close, &src->cursor_type, &close)) return false;
+    const MirTy cty = mir_ty_type(fn->cx->module, src->cursor_type);
+    src->slot = mir_b_slot(&fn->b, cty);
+    mir_b_put(&fn->b, src->slot, mir_b_emit2(&fn->b, MOP_TypeNew, list, mir_b_iconst(&fn->b, 0), mir_imm_type(src->cursor_type), cty));
+    (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, src->slot, (MirImm){.tag = MI_SCOPE, .a = fn_scope(fn), .b = close + 2}, MIR_NONE);
     src->cursor = true;
-  } else if (moved && !fresh) {
-    fn_own(fn, fn_scope(fn), list);
-  }
+  } else if (moved && !fresh) fn_own(fn, fn_scope(fn), list);
   return true;
 }
 
-/* ---- the loop ---- */
-
-/* The list a cursor walk reads, as a borrow. */
-static MirValue cursor_list(LowerFn *fn, const ForSource *src) {
-  const MirValue at = mir_b_ptr_field(&fn->b, src->slot, src->cursor_type, 0);
-  return mir_b_load(&fn->b, at, src->list_ty);
-}
-
-/* The element at `index`: the index itself for a range, a taken one when the loop owns the list. */
-static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirValue one) {
-  if (src->range) {
-    return index;
-  }
-  if (src->chars) {
-    return scalar_at(fn, src, index);
-  }
-  if (src->split) {
-    return split_piece(fn, src, index);
-  }
-  if (!src->cursor) {
-    const MirValue list = src->has_var ? mir_b_use_var(&fn->b, src->var) : src->list;
-    return fn_checked_emit2(fn, MOP_ListGet, list, index, mir_imm_none(), src->elem);
-  }
-  /* The cursor moves past the element before it is taken, so that leaving the loop anywhere after releases
-   * only what comes after. */
-  const MirValue next = mir_b_binop(&fn->b, MOP_IAdd, index, one);
-  const MirValue at = mir_b_ptr_field(&fn->b, src->slot, src->cursor_type, 1);
-  mir_b_store(&fn->b, at, next);
-  return fn_emit2(fn, MOP_ListTake, cursor_list(fn, src), index, mir_imm_none(), src->elem);
-}
-
-static bool for_body(LowerFn *fn, const MsStmt *stmt, const ForSource *src, MirVar index, MirValue one,
-                     MirBlock step, MirBlock exit, uint32_t local) {
-  fn_loop_push(fn, exit, step);
-  (void)fn_scope_begin(fn);
-  const MirValue item = element(fn, src, mir_b_use_var(&fn->b, index), one);
-  bool ok = item != MIR_NONE;
-  if (ok) {
-    MsTyTable *types = &fn->cx->program->types;
-    const MsTy list = fn_subst(fn, fn_read_type(fn, stmt->u.each.iter));
-    const bool closes = src->cursor && ms_ty_arg_count(types, list) == 1 &&
-                        fn_closer_for(fn, ms_facts_closer(fn->facts, stmt->id), ms_ty_args(types, list)[0]);
-    if (closes) { /* each element of a consumed list closes in its round unless the body moves it on */
-      ok = fn_bind_closing(fn, local, ms_ty_args(types, list)[0], item, false);
-    } else {
-      if (!src->cursor && !src->split && fn->local_owns != NULL && local < fn->nvars && mir_needs_drop(fn->cx->module, src->elem)) {
-        fn->local_owns[local] = 2; /* an element of a list the loop only borrows: moving it out copies it */
-      }
-      if ((src->cursor || src->split) && fn->local_owns != NULL && local < fn->nvars && mir_needs_drop(fn->cx->module, src->elem)) {
-        fn->local_owns[local] = 1; /* an element the loop took out of a list it owns: the body owns it */
-      }
-      if (src->cursor && local < fn->nvars && fn->vars[local] == 0 && mir_needs_drop(fn->cx->module, src->elem)) {
-        fn->vars[local] = mir_b_declare_single(&fn->b, src->elem, MM_BORROW) + 1;
-      }
-      mir_b_def_var(&fn->b, fn_local(fn, local, src->elem), item);
-    }
-  }
-  if (ok) {
-    ok = fn_stmts(fn, stmt->u.each.body);
-  }
-  fn_scope_finish(fn);
-  fn->nloops--;
-  if (!fn->terminated) {
-    mir_b_jmp(&fn->b, step);
-  }
-  return ok;
-}
-
-
-/* ---- any iterator ---- */
-
-/* The slot an iterator loop advances. An iterator held in a variable is advanced in place: its value sits in a slot
- * for the loop, and goes back to the variable when the loop ends. Any other source is moved into a slot the loop owns.
- * Returns MIR_NONE after a failure. */
-static MirValue iterator_slot(LowerFn *fn, const MsExpr *iter, bool on_variable, VarSlot *held, bool *lent) {
-  const MsRef *iter_ref = iter->kind == MS_E_NAME ? ms_facts_ref(fn->facts, iter->id) : NULL;
-  const uint32_t closing_at = fn_closing_at(fn, iter_ref, iter->kind == MS_E_NAME ? iter->u.sym : 0);
-  if (on_variable && closing_at != UINT32_MAX) {
-    /* A resource variable is advanced where it lives, so the body can still name it (`input.close()`). */
-    const MirValue slot = fn->closing[closing_at];
-    *held = (VarSlot){NULL, slot, MIR_VOID, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
-    return slot;
-  }
-  if (on_variable) {
-    *lent = true;
-    const MirValue slot = fn_var_slot(fn, iter, held, NULL, 0);
-    return slot != MIR_NONE && fn_lend_writeback(fn, held) ? slot : MIR_NONE;
-  }
-  MirValue value = fn_expr(fn, iter, LW_MOVE);
-  if (value == MIR_NONE) {
-    return MIR_NONE;
-  }
-  const MirTy iter_ty = mir_b_ty(&fn->b, value);
-  const bool owns = mir_needs_drop(fn->cx->module, iter_ty);
-  if (owns) {
-    if (fn_fresh_owner(fn, value)) {
-      mir_b_disown(&fn->b, value);
-    } else {
-      value = fn_implicit_clone(fn, value, false);
-    }
-  }
-  const MirValue slot = mir_b_slot_with(&fn->b, iter_ty, value, owns);
-  if (owns) {
-    const uint32_t close = lower_drop_thunk(fn->cx, "drop", iter_ty);
-    if (close == MIR_NONE) {
-      (void)fn_fail(fn, "the iterator close function was not built");
-      return MIR_NONE;
-    }
-    const MirImm own = {.tag = MI_SCOPE, .a = fn_scope(fn), .b = close + 2};
-    (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, slot, own, MIR_NONE);
-  }
-  return slot;
-}
-
-/* `for item in source { ... }` for a source that is not a list: the iterator lives in a slot the loop owns, and each
- * round calls the type's `next` on the slot; a `none` ends the loop. The item borrows from the result of `next`,
- * which the round owns. */
-static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) {
-  const MsExpr *iter = stmt->u.each.iter;
-  const MsTy type = fn_subst(fn, fn_read_type(fn, iter));
-  const MirTyData *iterator_data = mir_ty_data(fn->cx->module, fn_type(fn, type));
-  /* An iterator behind an interface is advanced through its vtable: `next` is found in the interface by name. */
-  const bool dispatched = iterator_data->kind == MK_IFACE;
-  uint32_t next_index = UINT32_MAX;
-  const MirIfaceDef *iface = dispatched ? &fn->cx->module->ifaces.ptr[iterator_data->id] : NULL;
-  for (uint32_t at = 0; iface != NULL && at < iface->nmethods; at++) {
-    if (ms_span_is_text(ms_names_span(&fn->cx->module->names, iface->methods[at].name), "next")) {
-      next_index = at;
-    }
-  }
-  const uint32_t next = dispatched ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_NEXT);
-  if (next == MIR_NONE && next_index == UINT32_MAX) {
-    return fn_fail(fn, "`for` needs a list, a range, or a value whose `next` has a body");
-  }
-  const bool on_variable = fn_place_changeable(fn, iter);
-  VarSlot held = {0};
-  bool lent = false; /* registered a writeback that the loop's end pops */
-  const MirValue slot = iterator_slot(fn, iter, on_variable, &held, &lent);
-  if (slot == MIR_NONE) {
-    return false;
-  }
-  const MirBlock head = mir_b_new_block(&fn->b);
-  const MirBlock body = mir_b_new_block(&fn->b);
-  const MirBlock done = mir_b_new_block(&fn->b);
-  const MirBlock exit = mir_b_new_block(&fn->b);
-  mir_b_jmp(&fn->b, head);
-  fn_switch_to(fn, head);
-  mir_b_set_loc(&fn->b, fn_loc(fn, stmt->pos));
-  /* The iterator is the receiver; each other parameter of `next` is an optional the loop leaves out. */
-  const MirMethodSig *next_sig = dispatched ? &iface->methods[next_index] : NULL;
-  const uint32_t next_nparams = dispatched ? next_sig->nparams + 1 : fn->cx->module->funcs.ptr[next].nparams;
-  const MirParam *next_params = dispatched ? NULL : fn->cx->module->funcs.ptr[next].params;
-  MirValue next_args[LOWER_MAX_ARGS] = {slot};
-  if (next_nparams > LOWER_MAX_ARGS) {
-    return fn_fail(fn, "`next` takes too many parameters");
-  }
-  for (uint32_t at = 1; at < next_nparams; at++) {
-    const MirTy param_ty = dispatched ? next_sig->params[at - 1] : next_params[at].ty;
-    if (param_ty != MIR_VOID && mir_ty_data(fn->cx->module, param_ty)->kind != MK_OPT) {
-      return fn_fail(fn, "`next` of a `for` source takes only optional parameters");
-    }
-    next_args[at] = param_ty == MIR_VOID ? mir_b_unit(&fn->b) : mir_b_opt_none(&fn->b, param_ty);
-  }
-  const MirImm method = {.tag = MI_METHOD, .a = iterator_data->id, .b = next_index};
-  if (dispatched) { /* the vtable call takes the interface value; its payload changes in place */
-    const MirTy iface_ty = fn_type(fn, type);
-    next_args[0] = mir_b_load(&fn->b, slot, iface_ty);
-  }
-  const MirValue result = dispatched ? fn_emit(fn, MOP_CallMethod, next_args, next_nparams, method, next_sig->ret)
-                                     : mir_b_call(&fn->b, next, next_args, next_nparams);
-  const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
-  MirMode mode = MM_BORROW;
-  const bool result_owned = result != MIR_NONE && mir_result_mode(fn->cx->module, &fn->b.func, &insts->ptr[insts->len - 1], &mode) &&
-                            mode == MM_MOVE;
-  if (result != MIR_NONE) {
-    fn_unwind_site(fn, result); /* a cancel or fault `next` posted leaves here: its result is dead, not an answer to test */
-  }
-  const MirValue more = fn_iflet_test(fn, result);
-  if (more == MIR_NONE) {
-    return false;
-  }
-  /* A source that can fail answers `T?!`: an error leaves the function, `none` inside an ok ends the loop. */
-  const MirTyData *answer = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, result));
-  MirValue payload = result;
-  if (answer->kind == MK_ALT) {
-    const MirCaseDef *ok_case = &fn->cx->module->alts.ptr[answer->id].cases[0];
-    const MirTy payload_ty = ok_case->nfields > 0 ? ok_case->fields[0].ty : MIR_VOID;
-    const MirBlock inner = mir_b_new_block(&fn->b);
-    const MirBlock failed = mir_b_new_block(&fn->b);
-    mir_b_cond_seal(&fn->b, more, inner, failed);
-    fn_switch_to(fn, failed); /* a failed read leaves the loop with its error, as `?` would */
-    if (result_owned) { /* the error leaves the answer; the scope drops what is left of it */
-      fn_own(fn, fn_scope(fn), result);
-    }
-    if (!fn_return_error(fn, result)) {
-      return false;
-    }
-    fn_switch_to(fn, inner);
-    payload = mir_b_alt_get(&fn->b, result, answer->id, 0, 0, payload_ty);
-    mir_b_cond(&fn->b, mir_b_opt_is_some(&fn->b, payload), body, done);
-  } else {
-    mir_b_cond(&fn->b, more, body, done);
-  }
-  mir_b_seal_block(&fn->b, body);
-  mir_b_enter(&fn->b, done);
-  fn->terminated = false;
-  if (result_owned) {
-    mir_b_drop(&fn->b, result);
-  }
-  mir_b_jmp(&fn->b, exit);
-  fn_switch_to(fn, body);
-  fn_loop_push(fn, exit, head);
-  (void)fn_scope_begin(fn);
-  MirValue item = MIR_NONE;
-  /* An item a resource closes at the end of its round, unless the body moves it on. */
-  const MsTy item_checked = fn_node_checked(fn, stmt->id);
-  const bool closes = result_owned && answer->kind != MK_ALT && fn_closer_for(fn, ms_facts_closer(fn->facts, stmt->id), item_checked);
-  bool bound = false;
-  if (result_owned && answer->kind == MK_ALT) { /* the item leaves the owned answer: the loop variable owns it */
-    MirTy inner_ty = MIR_VOID;
-    const MirValue inner = fn_take_payload(fn, result, &inner_ty);
-    const MirTy elem = mir_ty_data(fn->cx->module, inner_ty)->elem;
-    item = mir_b_opt_unbox(&fn->b, inner, elem);
-    fn_own_if_drop(fn, item);
-  } else if (result_owned) { /* the item leaves the owned nullable: the loop variable owns it */
-    MirTy elem = MIR_VOID;
-    item = fn_take_payload(fn, result, &elem);
-    if (closes) {
-      bound = fn_bind_closing(fn, binding->local, item_checked, item, false);
-    } else {
-      fn_own_if_drop(fn, item);
-    }
-  } else {
-    const MirTyData *opt = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, payload));
-    item = mir_b_opt_get(&fn->b, payload, opt->elem);
-  }
-  const MirTyData *opt = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, payload));
-  if (!bound) {
-    mir_b_def_var(&fn->b, fn_local(fn, binding->local, opt->elem), item);
-  }
-  bool ok = fn_stmts(fn, stmt->u.each.body);
-  fn_scope_finish(fn);
-  fn->nloops--;
-  if (!fn->terminated) {
-    mir_b_jmp(&fn->b, head);
-  }
-  mir_b_seal_block(&fn->b, head);
-  fn_enter(fn, exit);
-  if (on_variable) {
-    if (lent) {
-      fn_probe_end(fn, false);
-    }
-    if (!fn_var_slots_back(fn, &held, 1)) {
-      return false;
-    }
-  }
-  fn_scope_end(fn);
-  return ok && !fn->failed;
-}
-
-/* ---- zero-allocation borrowed Map iteration ---- */
-
-typedef enum MapIterKind {
-  MAP_ITER_NONE,
-  MAP_ITER_ENTRIES,
-  MAP_ITER_KEYS,
-  MAP_ITER_VALUES,
-} MapIterKind;
-
-static const MsExpr *expr_local_root(const MsExpr *expr) {
-  while (expr != NULL && expr->kind == MS_E_MEMBER) {
-    expr = expr->u.member.left;
-  }
-  return expr;
-}
+/* ---- zero-allocation borrowed Map iteration scan & setup ---- */
 
 static bool expr_is_local(const LowerFn *fn, const MsExpr *expr, uint32_t local) {
-  const MsExpr *root = expr_local_root(expr);
-  if (root == NULL || root->kind != MS_E_NAME) {
-    return false;
-  }
-  const MsRef *ref = ms_facts_ref(fn->facts, root->id);
+  const MsRef *ref = fn_name_fact(fn, fn_member_root(expr));
   return ref != NULL && ref->kind == MS_REF_LOCAL && ref->local == local;
 }
 
-static bool expr_needs_drop(LowerFn *fn, const MsExpr *expr) {
-  if (expr == NULL) {
-    return false;
-  }
-  const MsTy checked = fn_subst(fn, fn_read_type(fn, expr));
-  return checked != MS_TY_NONE && mir_needs_drop(fn->cx->module, fn_type(fn, checked));
-}
-
-typedef struct MapBorrowScan {
-  LowerFn *fn;
-  uint32_t map_local;
-  uint32_t loop_local;
-  bool map_mutable;
-  bool unsafe;
-} MapBorrowScan;
+typedef struct MapBorrowScan { LowerFn *fn; uint32_t map_local, loop_local; bool map_mutable, unsafe; } MapBorrowScan;
 
 static bool loop_owned_use(const MapBorrowScan *s, const MsExpr *expr) {
-  return expr_is_local(s->fn, expr, s->loop_local) && expr_needs_drop(s->fn, expr);
+  if (expr == NULL || !expr_is_local(s->fn, expr, s->loop_local)) return false;
+  const MsTy c = fn_subst_or_none(s->fn, fn_read_type(s->fn, expr));
+  return c != MS_TY_NONE && fn_drops(s->fn, fn_type(s->fn, c));
 }
 
 static void map_scan_stmt(void *ctx, const MsStmt *stmt) {
   MapBorrowScan *s = ctx;
-  if (s->unsafe) { return; }
+  if (s->unsafe) return;
   if (stmt->kind == MS_S_ASSIGN) {
     if (!stmt->u.assign.member_target) {
       const MsRef *ref = ms_facts_ref(s->fn->facts, stmt->id);
       if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local == s->map_local) { s->unsafe = true; return; }
-    } else if (expr_is_local(s->fn, stmt->u.assign.target, s->map_local)) {
-      s->unsafe = true;
-      return;
-    }
-    if (!stmt->u.assign.has_compound && loop_owned_use(s, stmt->u.assign.value)) { s->unsafe = true; }
-  } else if (stmt->kind == MS_S_BIND) {
-    if (loop_owned_use(s, stmt->u.bind.value)) { s->unsafe = true; }
-  } else if (stmt->kind == MS_S_RETURN) {
-    if (loop_owned_use(s, stmt->u.expr)) { s->unsafe = true; }
+    } else if (expr_is_local(s->fn, stmt->u.assign.target, s->map_local)) { s->unsafe = true; return; }
+    s->unsafe |= !stmt->u.assign.has_compound && loop_owned_use(s, stmt->u.assign.value);
+  } else if (stmt->kind == MS_S_BIND || stmt->kind == MS_S_RETURN) {
+    s->unsafe |= loop_owned_use(s, stmt->kind == MS_S_BIND ? stmt->u.bind.value : stmt->u.expr);
   } else if (stmt->kind == MS_S_FOR) {
-    if (expr_is_local(s->fn, stmt->u.each.iter, s->loop_local) &&
-        ms_facts_use(s->fn->facts, stmt->u.each.iter->id) == MS_USE_MOVE) { s->unsafe = true; }
+    s->unsafe |= expr_is_local(s->fn, stmt->u.each.iter, s->loop_local) && ms_facts_use(s->fn->facts, stmt->u.each.iter->id) == MS_USE_MOVE;
   }
 }
 
 static void map_scan_expr(void *ctx, const MsExpr *expr) {
   MapBorrowScan *s = ctx;
-  if (s->unsafe) { return; }
-  if (expr->kind == MS_E_LAMBDA) { s->unsafe = true; return; }
-  if (expr_is_local(s->fn, expr, s->loop_local) &&
-      (ms_facts_use(s->fn->facts, expr->id) == MS_USE_MOVE ||
-       (expr->id < s->fn->facts->node_count && fn_is_last(s->fn, expr->id)))) {
+  if (s->unsafe) return;
+  if (expr->kind == MS_E_LAMBDA || (expr_is_local(s->fn, expr, s->loop_local) &&
+      (ms_facts_use(s->fn->facts, expr->id) == MS_USE_MOVE || (expr->id < s->fn->facts->node_count && fn_is_last(s->fn, expr->id))))) {
     s->unsafe = true;
     return;
   }
@@ -620,240 +183,263 @@ static void map_scan_expr(void *ctx, const MsExpr *expr) {
     const MsCall *call = ms_facts_call(s->fn->facts, expr->id);
     const MsFunc *callee = call != NULL ? ms_own_find_func(s->fn->cx->program, &call->callee) : NULL;
     const bool ctor = call != NULL && (call->callee.kind == MS_REF_TYPE || call->callee.kind == MS_REF_CASE);
-    const MsExpr *recv = expr->u.call.callee->kind == MS_E_MEMBER ? expr->u.call.callee->u.member.left : NULL;
-    if (recv != NULL) {
-      const bool recv_non_borrow = callee == NULL || (callee->params.len > 0 && (callee->params.ptr[0]->is_mutable || callee->params.ptr[0]->moving));
-      if (recv_non_borrow && ((s->map_mutable && expr_is_local(s->fn, recv, s->map_local)) || loop_owned_use(s, recv))) {
-        s->unsafe = true;
-        return;
-      }
-    }
-    const uint32_t offset = recv != NULL ? 1u : 0u;
-    for (uint32_t i = 0; i < expr->u.call.args.len; i++) {
-      const MsExpr *arg = expr->u.call.args.ptr[i].value;
-      const uint32_t pidx = i + offset;
-      const bool non_borrow = ctor || callee == NULL || pidx >= callee->params.len ||
-                              callee->params.ptr[pidx]->is_mutable || callee->params.ptr[pidx]->moving;
-      if (non_borrow && ((s->map_mutable && expr_is_local(s->fn, arg, s->map_local)) || loop_owned_use(s, arg))) {
-        s->unsafe = true;
-        return;
-      }
+    const MsExpr *ce = expr->u.call.callee;
+    const bool has_recv = ce->kind == MS_E_MEMBER;
+    for (uint32_t pos = 0; pos < expr->u.call.args.len + (has_recv ? 1u : 0u); pos++) {
+      const MsExpr *arg = fn_call_arg(expr, ce, has_recv, pos);
+      const bool non_borrow = (has_recv && pos == 0)
+                              ? (callee == NULL || (callee->params.len > 0 && (callee->params.ptr[0]->is_mutable || callee->params.ptr[0]->moving)))
+                              : (ctor || callee == NULL || pos >= callee->params.len || callee->params.ptr[pos]->is_mutable || callee->params.ptr[pos]->moving);
+      if (non_borrow && arg != NULL && ((s->map_mutable && expr_is_local(s->fn, arg, s->map_local)) || loop_owned_use(s, arg))) { s->unsafe = true; return; }
     }
   } else if (expr->kind == MS_E_LIST) {
-    for (uint32_t i = 0; i < expr->u.list.len; i++) {
-      if (loop_owned_use(s, expr->u.list.ptr[i])) { s->unsafe = true; return; }
-    }
+    for (uint32_t i = 0; i < expr->u.list.len; i++) if (loop_owned_use(s, expr->u.list.ptr[i])) { s->unsafe = true; return; }
   } else if (expr->kind == MS_E_MAP) {
-    for (uint32_t i = 0; i < expr->u.map.len; i++) {
-      if (loop_owned_use(s, expr->u.map.ptr[i].key) || loop_owned_use(s, expr->u.map.ptr[i].value)) { s->unsafe = true; return; }
-    }
+    for (uint32_t i = 0; i < expr->u.map.len; i++) if (loop_owned_use(s, expr->u.map.ptr[i].key) || loop_owned_use(s, expr->u.map.ptr[i].value)) { s->unsafe = true; return; }
   } else if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) {
-    if (loop_owned_use(s, expr->u.bin.left) || loop_owned_use(s, expr->u.bin.right)) { s->unsafe = true; }
+    s->unsafe |= loop_owned_use(s, expr->u.bin.left) || loop_owned_use(s, expr->u.bin.right);
   } else if (expr->kind == MS_E_MATCH) {
-    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
-      if (loop_owned_use(s, expr->u.match.arms.ptr[i]->value)) { s->unsafe = true; return; }
-    }
+    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) if (loop_owned_use(s, expr->u.match.arms.ptr[i]->value)) { s->unsafe = true; return; }
   }
 }
 
-static MapIterKind map_iter_source(const LowerFn *fn, const MsExpr *iter, const MsExpr **map_out) {
+static bool try_map_source(LowerFn *fn, const MsStmt *stmt, const MsRef *binding, ForSource *src, bool *matched) {
+  *matched = false;
+  const MsExpr *iter = stmt->u.each.iter, *map_expr = NULL;
   MsTyTable *types = &fn->cx->program->types;
+  MapIterKind kind = MAP_ITER_NONE;
   if (iter->kind == MS_E_CALL && iter->u.call.args.len == 0 && iter->u.call.callee->kind == MS_E_MEMBER) {
     const MsSpan name = ms_names_span(fn->cx->program->names, iter->u.call.callee->u.member.name);
-    MapIterKind kind = MAP_ITER_NONE;
-    if (ms_span_is_text(name, "entries")) {
-      kind = MAP_ITER_ENTRIES;
-    } else if (ms_span_is_text(name, "keys")) {
-      kind = MAP_ITER_KEYS;
-    } else if (ms_span_is_text(name, "values")) {
-      kind = MAP_ITER_VALUES;
-    }
-    if (kind != MAP_ITER_NONE) {
-      const MsExpr *recv = iter->u.call.callee->u.member.left;
-      const MsTy recv_ty = fn_subst(fn, fn_read_type(fn, recv));
-      if (ms_ty_is(types, recv_ty, MS_BUILTIN_Map)) {
-        *map_out = recv;
-        return kind;
-      }
-    }
+    kind = ms_span_is_text(name, "entries") ? MAP_ITER_ENTRIES : ms_span_is_text(name, "keys") ? MAP_ITER_KEYS : ms_span_is_text(name, "values") ? MAP_ITER_VALUES : MAP_ITER_NONE;
+    if (kind != MAP_ITER_NONE && ms_ty_is(types, fn_subst(fn, fn_read_type(fn, iter->u.call.callee->u.member.left)), MS_BUILTIN_Map)) map_expr = iter->u.call.callee->u.member.left;
+    else kind = MAP_ITER_NONE;
+  } else if (ms_ty_is(types, fn_subst(fn, fn_read_type(fn, iter)), MS_BUILTIN_Map)) {
+    map_expr = iter;
+    kind = MAP_ITER_ENTRIES;
   }
-  const MsTy iter_ty = fn_subst(fn, fn_read_type(fn, iter));
-  if (ms_ty_is(types, iter_ty, MS_BUILTIN_Map)) {
-    *map_out = iter;
-    return MAP_ITER_ENTRIES;
-  }
-  return MAP_ITER_NONE;
+  if (kind == MAP_ITER_NONE || ms_facts_use(fn->facts, iter->id) == MS_USE_MOVE) return true;
+  const MsExpr *root = fn_member_root(map_expr);
+  const MsRef *map_ref = fn_name_fact(fn, root);
+  if (map_ref == NULL || map_ref->kind != MS_REF_LOCAL) return true;
+  const MirTy map_ty = fn_type(fn, fn_subst(fn, fn_read_type(fn, map_expr)));
+  const MirTyData *md = fn_ty_data(fn, map_ty);
+  const MirTy elem_ty = fn_node_ty(fn, stmt->id);
+  if (!mir_ty_is_map_or_set(fn->cx->module, map_ty) || md->nargs != 2 || md->args[0] == MIR_VOID || md->args[1] == MIR_VOID ||
+      elem_ty == MIR_VOID || (kind == MAP_ITER_ENTRIES && fn_ty_data(fn, elem_ty)->kind != MK_TYPE)) return true;
+  MirVar unused = 0;
+  MapBorrowScan scan = {fn, map_ref->local, binding->local, fn_owned_local(fn, root, &unused), false};
+  ms_walk_block(&(const MsVisitor){.ctx = &scan, .stmt = map_scan_stmt, .expr = map_scan_expr}, stmt->u.each.body);
+  if (scan.unsafe) return true;
+  *matched = true;
+  const MirValue map = fn_expr(fn, map_expr, LW_BORROW);
+  if (map == MIR_NONE) return false;
+  const MirParam on_map = {map_ty, (uint8_t)MM_BORROW}, ptr = {MIR_PTR, (uint8_t)MM_BORROW}, num = {MIR_INT, (uint8_t)MM_BORROW};
+  const MirParam ep[] = {on_map, ptr, ptr, num, ptr, ptr};
+  *src = (ForSource){
+    .start = mir_b_iconst(&fn->b, 0),
+    .len = mir_b_call_rt1(&fn->b, lower_rt_extern(fn->cx, "msrt_map_slot_count", &on_map, 1, MIR_INT, true), map),
+    .map = map, .kd = mir_b_type_desc(&fn->b, md->args[0]), .vd = mir_b_type_desc(&fn->b, md->args[1]),
+    .kp = mir_b_slot(&fn->b, MIR_PTR), .vp = mir_b_slot(&fn->b, MIR_PTR),
+    .entry_slot = kind == MAP_ITER_ENTRIES ? mir_b_slot(&fn->b, elem_ty) : MIR_NONE,
+    .elem = elem_ty, .map_key_ty = md->args[0], .map_val_ty = md->args[1],
+    .entry_fn = lower_rt_extern(fn->cx, "msrt_map_entry_ptrs", ep, 6, MIR_BOOL, true), .map_kind = kind};
+  return true;
 }
 
-static bool try_for_map_borrowed(LowerFn *fn, const MsStmt *stmt, const MsRef *binding, bool *handled) {
-  *handled = false;
+/* ---- counted, map, and iterator loop bodies ---- */
+
+static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirValue one) {
+  if (src->map_kind == MAP_ITER_KEYS) return mir_b_load(&fn->b, mir_b_load(&fn->b, src->kp, MIR_PTR), src->map_key_ty);
+  if (src->map_kind == MAP_ITER_VALUES) return mir_b_load(&fn->b, mir_b_load(&fn->b, src->vp, MIR_PTR), src->map_val_ty);
+  if (src->map_kind == MAP_ITER_ENTRIES) {
+    const uint32_t eid = fn_ty_data(fn, src->elem)->id;
+    mir_b_store(&fn->b, mir_b_ptr_field(&fn->b, src->entry_slot, eid, 0), mir_b_load(&fn->b, mir_b_load(&fn->b, src->kp, MIR_PTR), src->map_key_ty));
+    mir_b_store(&fn->b, mir_b_ptr_field(&fn->b, src->entry_slot, eid, 1), mir_b_load(&fn->b, mir_b_load(&fn->b, src->vp, MIR_PTR), src->map_val_ty));
+    return mir_b_load(&fn->b, src->entry_slot, src->elem);
+  }
+  if (src->range) return index;
+  if (src->chars || src->split) {
+    const char *sym = src->chars ? "msrt_string_scalar_text" : "msrt_string_split_at";
+    const MirTy wt[3] = {MIR_STR, src->chars ? MIR_INT : MIR_STR, MIR_INT};
+    const uint32_t ext = mir_extern_get(fn->cx->module, ms_span_of_text(sym), wt, src->chars ? 2 : 3, MIR_STR, true, src->chars ? MR_STRING_SCALAR_TEXT : MR_VIEW_RESULT);
+    const MirValue piece = mir_b_call_rt(&fn->b, ext, src->chars ? (const MirValue[]){src->text, index} : (const MirValue[]){src->text, src->sep, index}, src->chars ? 2 : 3);
+    fn_own_result(fn, piece);
+    MirValue used = mir_b_emit1(&fn->b, MOP_StrBytes, piece, mir_imm_none(), MIR_INT);
+    if (src->split) used = mir_b_binop(&fn->b, MOP_IAdd, used, mir_b_emit1(&fn->b, MOP_StrBytes, src->sep, mir_imm_none(), MIR_INT));
+    mir_b_def_var(&fn->b, src->width, used);
+    return piece;
+  }
+  if (!src->cursor) return fn_checked_emit2(fn, MOP_ListGet, src->has_var ? mir_b_use_var(&fn->b, src->var) : src->list, index, mir_imm_none(), src->elem);
+  mir_b_store(&fn->b, mir_b_ptr_field(&fn->b, src->slot, src->cursor_type, 1), mir_b_binop(&fn->b, MOP_IAdd, index, one));
+  return fn_emit2(fn, MOP_ListTake, mir_b_load(&fn->b, mir_b_ptr_field(&fn->b, src->slot, src->cursor_type, 0), src->list_ty), index, mir_imm_none(), src->elem);
+}
+
+static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) {
   const MsExpr *iter = stmt->u.each.iter;
-  const MsExpr *map_expr = NULL;
-  const MapIterKind kind = map_iter_source(fn, iter, &map_expr);
-  if (kind == MAP_ITER_NONE || ms_facts_use(fn->facts, iter->id) == MS_USE_MOVE) {
-    return true;
+  const MsTy type = fn_subst(fn, fn_read_type(fn, iter));
+  const MirTyData *id = fn_ty_data(fn, fn_type(fn, type));
+  const bool disp = id->kind == MK_IFACE;
+  const MirIfaceDef *iface = disp ? &fn->cx->module->ifaces.ptr[id->id] : NULL;
+  uint32_t next_idx = UINT32_MAX;
+  for (uint32_t at = 0; iface != NULL && at < iface->nmethods; at++) {
+    if (ms_span_is_text(ms_names_span(&fn->cx->module->names, iface->methods[at].name), "next")) next_idx = at;
   }
-  const MsExpr *root = expr_local_root(map_expr);
-  if (root == NULL || root->kind != MS_E_NAME) {
-    return true;
+  const uint32_t next = disp ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_NEXT);
+  if (next == MIR_NONE && next_idx == UINT32_MAX) return fn_fail(fn, "`for` needs a list, a range, or a value whose `next` has a body");
+  const bool on_var = fn_place_changeable(fn, iter);
+  VarSlot held = {0};
+  bool lent = false;
+  MirValue slot = MIR_NONE;
+  const MsRef *iref = fn_name_fact(fn, iter);
+  const uint32_t cat = fn_closing_at(fn, iref, iter->kind == MS_E_NAME ? iter->u.sym : 0);
+  if (on_var && cat != UINT32_MAX) { slot = fn->closing[cat]; held = (VarSlot){.slot = slot, .record = MIR_NONE, .home = MIR_NONE, .ty = MIR_VOID, .optional = MIR_NONE, .in_place = true}; }
+  else if (on_var) { lent = true; if ((slot = fn_var_slot(fn, iter, &held, NULL, 0)) == MIR_NONE || !fn_lend_writeback(fn, &held)) return false; }
+  else {
+    MirValue val = fn_expr(fn, iter, LW_MOVE);
+    if (val == MIR_NONE) return false;
+    const MirTy ity = fn_val_ty(fn, val);
+    const bool owns = fn_drops(fn, ity);
+    if (owns) { if (fn_fresh_owner(fn, val)) mir_b_disown(&fn->b, val); else val = fn_implicit_clone(fn, val, false); }
+    slot = mir_b_slot_with(&fn->b, ity, val, owns);
+    if (owns) {
+      const uint32_t close = lower_drop_thunk(fn->cx, "drop", ity);
+      if (close == MIR_NONE) return fn_fail(fn, "the iterator close function was not built");
+      (void)mir_b_emit1(&fn->b, MOP_ScopeOwn, slot, (MirImm){.tag = MI_SCOPE, .a = fn_scope(fn), .b = close + 2}, MIR_NONE);
+    }
   }
-  const MsRef *map_ref = ms_facts_ref(fn->facts, root->id);
-  if (map_ref == NULL || map_ref->kind != MS_REF_LOCAL) {
-    return true;
-  }
-  const MsTy map_checked = fn_subst(fn, fn_read_type(fn, map_expr));
-  const MirTy map_ty = fn_type(fn, map_checked);
-  const MirTyData *map_data = mir_ty_data(fn->cx->module, map_ty);
-  if (!mir_ty_is_map_or_set(fn->cx->module, map_ty) || map_data->nargs != 2) {
-    return true;
-  }
-  const MirTy key_ty = map_data->args[0];
-  const MirTy val_ty = map_data->args[1];
-  const MirTy elem_ty = fn_type(fn, fn_node_checked(fn, stmt->id));
-  if (key_ty == MIR_VOID || val_ty == MIR_VOID || elem_ty == MIR_VOID) {
-    return true;
-  }
-  if (kind == MAP_ITER_ENTRIES && mir_ty_data(fn->cx->module, elem_ty)->kind != MK_TYPE) {
-    return true;
-  }
-  MirVar unused_var = 0;
-  MapBorrowScan scan = {.fn = fn, .map_local = map_ref->local, .loop_local = binding->local,
-                        .map_mutable = fn_owned_local(fn, root, &unused_var)};
-  const MsVisitor visitor = {.ctx = &scan, .stmt = map_scan_stmt, .expr = map_scan_expr};
-  ms_walk_block(&visitor, stmt->u.each.body);
-  if (scan.unsafe) {
-    return true;
-  }
-  *handled = true;
-  const MirValue map = fn_expr(fn, map_expr, LW_BORROW);
-  if (map == MIR_NONE) {
-    return false;
-  }
-  const MirParam on_map = {map_ty, (uint8_t)MM_BORROW}, ptr = {MIR_PTR, (uint8_t)MM_BORROW}, num = {MIR_INT, (uint8_t)MM_BORROW};
-  const MirParam entry_params[] = {on_map, ptr, ptr, num, ptr, ptr};
-  const uint32_t count_fn = lower_rt_extern(fn->cx, "msrt_map_slot_count", &on_map, 1, MIR_INT, true);
-  const uint32_t entry_fn = lower_rt_extern(fn->cx, "msrt_map_entry_ptrs", entry_params, 6, MIR_BOOL, true);
-  const MirValue kd = mir_b_type_desc(&fn->b, key_ty);
-  const MirValue vd = mir_b_type_desc(&fn->b, val_ty);
-  const MirValue kp = mir_b_slot(&fn->b, MIR_PTR);
-  const MirValue vp = mir_b_slot(&fn->b, MIR_PTR);
-  const MirValue entry_slot = kind == MAP_ITER_ENTRIES ? mir_b_slot(&fn->b, elem_ty) : MIR_NONE;
-  const MirValue total = mir_b_call_rt1(&fn->b, count_fn, map);
-  const MirValue one = mir_b_iconst(&fn->b, 1);
-  const MirVar index = mir_b_declare_var(&fn->b, MIR_INT, MM_BORROW);
-  mir_b_def_var(&fn->b, index, mir_b_iconst(&fn->b, 0));
-  const MirBlock head = mir_b_new_block(&fn->b);
-  const MirBlock probe = mir_b_new_block(&fn->b);
-  const MirBlock body = mir_b_new_block(&fn->b);
-  const MirBlock step = mir_b_new_block(&fn->b);
-  const MirBlock exit = mir_b_new_block(&fn->b);
+  const MirBlock head = mir_b_new_block(&fn->b), body = mir_b_new_block(&fn->b), done = mir_b_new_block(&fn->b), exit = mir_b_new_block(&fn->b);
   mir_b_jmp(&fn->b, head);
   fn_switch_to(fn, head);
-  const MirValue more = mir_b_icmp(&fn->b, MCC_LT, mir_b_use_var(&fn->b, index), total);
-  mir_b_cond(&fn->b, more, probe, exit);
-  fn_enter(fn, probe);
-  const MirValue entry_args[] = {map, kd, vd, mir_b_use_var(&fn->b, index), kp, vp};
-  mir_b_cond(&fn->b, mir_b_call_rt(&fn->b, entry_fn, entry_args, 6), body, step);
-  fn_enter(fn, body);
-  fn_loop_push(fn, exit, step);
+  mir_b_set_loc(&fn->b, fn_loc(fn, stmt->pos));
+  const MirMethodSig *nsig = disp ? &iface->methods[next_idx] : NULL;
+  const uint32_t nparams = disp ? nsig->nparams + 1 : fn->cx->module->funcs.ptr[next].nparams;
+  if (nparams > LOWER_MAX_ARGS) return fn_fail(fn, "`next` takes too many parameters");
+  MirValue args[LOWER_MAX_ARGS] = {disp ? mir_b_load(&fn->b, slot, fn_type(fn, type)) : slot};
+  for (uint32_t at = 1; at < nparams; at++) {
+    const MirTy pty = disp ? nsig->params[at - 1] : fn->cx->module->funcs.ptr[next].params[at].ty;
+    if (pty != MIR_VOID && fn_ty_data(fn, pty)->kind != MK_OPT) return fn_fail(fn, "`next` of a `for` source takes only optional parameters");
+    args[at] = pty == MIR_VOID ? mir_b_unit(&fn->b) : mir_b_opt_none(&fn->b, pty);
+  }
+  const MirValue res = disp ? fn_emit(fn, MOP_CallMethod, args, nparams, (MirImm){.tag = MI_METHOD, .a = id->id, .b = next_idx}, nsig->ret)
+                            : mir_b_call(&fn->b, next, args, nparams);
+  const MirInstList *insts = &fn->b.func.blocks.ptr[fn->b.cur].insts;
+  MirMode mode = MM_BORROW;
+  const bool res_owned = res != MIR_NONE && mir_result_mode(fn->cx->module, &fn->b.func, &insts->ptr[insts->len - 1], &mode) && mode == MM_MOVE;
+  if (res != MIR_NONE) fn_unwind_site(fn, res);
+  const MirValue more = fn_iflet_test(fn, res);
+  if (more == MIR_NONE) return false;
+  const MirTyData *ans = fn_ty_data(fn, fn_val_ty(fn, res));
+  MirValue payload = res;
+  if (ans->kind == MK_ALT) {
+    const MirCaseDef *okc = &fn->cx->module->alts.ptr[ans->id].cases[0];
+    const MirBlock inner = mir_b_new_block(&fn->b), failed = mir_b_new_block(&fn->b);
+    mir_b_cond_seal(&fn->b, more, inner, failed);
+    fn_switch_to(fn, failed);
+    if (res_owned) fn_own(fn, fn_scope(fn), res);
+    if (!fn_return_error(fn, res)) return false;
+    fn_switch_to(fn, inner);
+    payload = mir_b_alt_get(&fn->b, res, ans->id, 0, 0, okc->nfields > 0 ? okc->fields[0].ty : MIR_VOID);
+    mir_b_cond(&fn->b, mir_b_opt_is_some(&fn->b, payload), body, done);
+  } else mir_b_cond(&fn->b, more, body, done);
+  mir_b_seal_block(&fn->b, body);
+  mir_b_enter(&fn->b, done);
+  fn->terminated = false;
+  if (res_owned) mir_b_drop(&fn->b, res);
+  mir_b_jmp(&fn->b, exit);
+  fn_switch_to(fn, body);
+  fn_loop_push(fn, exit, head);
   (void)fn_scope_begin(fn);
   MirValue item = MIR_NONE;
-  if (kind == MAP_ITER_KEYS) {
-    const MirValue kptr = mir_b_load(&fn->b, kp, MIR_PTR);
-    item = mir_b_load(&fn->b, kptr, key_ty);
-  } else if (kind == MAP_ITER_VALUES) {
-    const MirValue vptr = mir_b_load(&fn->b, vp, MIR_PTR);
-    item = mir_b_load(&fn->b, vptr, val_ty);
-  } else {
-    const uint32_t entry_id = mir_ty_data(fn->cx->module, elem_ty)->id;
-    const MirValue kptr = mir_b_load(&fn->b, kp, MIR_PTR);
-    const MirValue k = mir_b_load(&fn->b, kptr, key_ty);
-    const MirValue vptr = mir_b_load(&fn->b, vp, MIR_PTR);
-    const MirValue v = mir_b_load(&fn->b, vptr, val_ty);
-    const MirValue kdst = mir_b_ptr_field(&fn->b, entry_slot, entry_id, 0);
-    mir_b_store(&fn->b, kdst, k);
-    const MirValue vdst = mir_b_ptr_field(&fn->b, entry_slot, entry_id, 1);
-    mir_b_store(&fn->b, vdst, v);
-    item = mir_b_load(&fn->b, entry_slot, elem_ty);
-  }
-  mir_b_def_var(&fn->b, fn_local(fn, binding->local, elem_ty), item);
+  const MsTy icheck = fn_node_checked(fn, stmt->id);
+  const bool closes = res_owned && ans->kind != MK_ALT && fn_closer_for(fn, ms_facts_closer(fn->facts, stmt->id), icheck, false);
+  bool bound = false;
+  if (res_owned) {
+    MirTy ety = MIR_VOID;
+    const MirValue inner = fn_take_payload(fn, res, &ety);
+    item = ans->kind == MK_ALT ? mir_b_opt_unbox(&fn->b, inner, fn_ty_data(fn, ety)->elem) : inner;
+    if (closes) bound = fn_bind_closing(fn, binding->local, icheck, item, false);
+    else fn_own_if_drop(fn, item);
+  } else item = mir_b_opt_get(&fn->b, payload, fn_ty_data(fn, fn_val_ty(fn, payload))->elem);
+  if (!bound) mir_b_def_var(&fn->b, fn_local(fn, binding->local, fn_ty_data(fn, fn_val_ty(fn, payload))->elem), item);
   const bool ok = fn_stmts(fn, stmt->u.each.body);
   fn_scope_finish(fn);
   fn->nloops--;
-  if (!fn->terminated) {
-    mir_b_jmp(&fn->b, step);
-  }
-  mir_b_seal_block(&fn->b, step);
-  if (fn->b.links.ptr[step].preds.len > 0) {
-    fn_switch_to(fn, step);
-    mir_b_set_loc(&fn->b, fn_loc(fn, stmt->pos));
-    mir_b_def_var(&fn->b, index, mir_b_binop(&fn->b, MOP_IAdd, mir_b_use_var(&fn->b, index), one));
-    mir_b_jmp(&fn->b, head);
-  }
+  if (!fn->terminated) mir_b_jmp(&fn->b, head);
   mir_b_seal_block(&fn->b, head);
   fn_enter(fn, exit);
+  if (on_var) { if (lent) fn_probe_end(fn, false); if (!fn_var_slots_back(fn, &held, 1)) return false; }
   fn_scope_end(fn);
   return ok && !fn->failed;
 }
 
 bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   const MsRef *binding = ms_facts_ref(fn->facts, stmt->id);
-  if (binding == NULL || binding->kind != MS_REF_LOCAL) {
-    return fn_fail(fn, "a `for` loop has no loop variable");
-  }
+  if (binding == NULL || binding->kind != MS_REF_LOCAL) return fn_fail(fn, "a `for` loop has no loop variable");
   const MsExpr *iter = stmt->u.each.iter;
   (void)fn_scope_begin(fn);
-  bool map_handled = false;
-  if (!try_for_map_borrowed(fn, stmt, binding, &map_handled)) {
-    return false;
-  }
-  if (map_handled) {
-    return true;
-  }
-  const MsExpr *chars = string_method_receiver(fn, iter, 0, "chars");
-  const MsExpr *split = string_method_receiver(fn, iter, 1, "split");
+  ForSource src = {0};
+  bool map_ok = false;
+  if (!try_map_source(fn, stmt, binding, &src, &map_ok)) return false;
   MirTy counter_ty = MIR_INT;
-  const bool counted = counter_range(fn, iter, &counter_ty);
-  const MirTy iter_ty = counted || chars != NULL || split != NULL ? MIR_INT : fn_type(fn, fn_read_type(fn, iter));
-  const MirTyData *iter_data = mir_ty_data(fn->cx->module, iter_ty);
-  const bool collection = mir_ty_is_map_or_set(fn->cx->module, iter_ty);
-  if (iter_ty != MIR_INT && iter_data->kind != MK_LIST && !collection) {
-    return for_iterator(fn, stmt, binding);
-  }
-  ForSource src;
-  const bool sourced = chars != NULL ? source_chars(fn, chars, &src)
-                       : split != NULL ? source_split(fn, split, iter->u.call.args.ptr[0].value, &src)
-                       : counted ? source_range(fn, iter, &src) : source_list(fn, iter, &src);
-  if (!sourced) {
-    return false;
-  }
-  if (!src.range && !src.chars && !src.split) {
-    src.start = mir_b_iconst(&fn->b, 0);
-    const MirValue list = src.cursor ? cursor_list(fn, &src) : src.list;
-    src.len = mir_b_list_len(&fn->b, list);
+  const MsExpr *chars = map_ok ? NULL : string_method_receiver(fn, iter, 0, "chars");
+  const MsExpr *split = map_ok ? NULL : string_method_receiver(fn, iter, 1, "split");
+  const bool counted = !map_ok && counter_range(fn, iter, &counter_ty);
+  if (!map_ok) {
+    const MirTy iter_ty = counted || chars != NULL || split != NULL ? MIR_INT : fn_type(fn, fn_read_type(fn, iter));
+    if (iter_ty != MIR_INT && fn_ty_data(fn, iter_ty)->kind != MK_LIST && !mir_ty_is_map_or_set(fn->cx->module, iter_ty)) return for_iterator(fn, stmt, binding);
+    bool sourced = false;
+    if (chars != NULL || split != NULL) sourced = source_string_walk(fn, chars != NULL ? chars : split, split != NULL ? iter->u.call.args.ptr[0].value : NULL, &src);
+    else if (counted) {
+      const MirValue from = fn_expr(fn, iter->u.call.args.ptr[0].value, LW_BORROW), to = fn_expr(fn, iter->u.call.args.ptr[1].value, LW_BORROW);
+      sourced = from != MIR_NONE && to != MIR_NONE;
+      src = (ForSource){.start = from, .len = to, .elem = counter_ty, .range = true};
+    } else sourced = source_list(fn, iter, &src);
+    if (!sourced) return false;
+    if (!src.range && !src.chars && !src.split) {
+      src.start = mir_b_iconst(&fn->b, 0);
+      const MirValue list = src.cursor ? mir_b_load(&fn->b, mir_b_ptr_field(&fn->b, src.slot, src.cursor_type, 0), src.list_ty) : src.list;
+      src.len = mir_b_list_len(&fn->b, list);
+    }
   }
   const MirTy index_ty = src.range ? counter_ty : MIR_INT;
-  const MirValue one = index_ty == MIR_INT ? mir_b_iconst(&fn->b, 1)
-                                           : mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = 1}, index_ty);
+  const MirValue one = index_ty == MIR_INT ? mir_b_iconst(&fn->b, 1) : mir_b_emit0(&fn->b, MOP_IConst, (MirImm){.tag = MI_INT, .i = 1}, index_ty);
   const MirVar index = mir_b_declare_var(&fn->b, index_ty, MM_BORROW);
   mir_b_def_var(&fn->b, index, src.start);
-  const MirBlock head = mir_b_new_block(&fn->b);
-  const MirBlock body = mir_b_new_block(&fn->b);
-  const MirBlock step = mir_b_new_block(&fn->b);
-  const MirBlock exit = mir_b_new_block(&fn->b);
+  const MirBlock head = mir_b_new_block(&fn->b), probe = map_ok ? mir_b_new_block(&fn->b) : 0;
+  const MirBlock body = mir_b_new_block(&fn->b), step = mir_b_new_block(&fn->b), exit = mir_b_new_block(&fn->b);
   mir_b_jmp(&fn->b, head);
   fn_switch_to(fn, head);
-  const MirValue more =
-      mir_b_icmp(&fn->b, index_ty == MIR_UINT64 ? MCC_ULT : MCC_LT, mir_b_use_var(&fn->b, index), src.len);
-  mir_b_cond(&fn->b, more, body, exit);
+  mir_b_cond(&fn->b, mir_b_icmp(&fn->b, index_ty == MIR_UINT64 ? MCC_ULT : MCC_LT, mir_b_use_var(&fn->b, index), src.len), map_ok ? probe : body, exit);
+  if (map_ok) {
+    fn_enter(fn, probe);
+    mir_b_cond(&fn->b, mir_b_call_rt(&fn->b, src.entry_fn, (const MirValue[]){src.map, src.kd, src.vd, mir_b_use_var(&fn->b, index), src.kp, src.vp}, 6), body, step);
+  }
   fn_enter(fn, body);
-  const bool ok = for_body(fn, stmt, &src, index, one, step, exit, binding->local);
+  fn_loop_push(fn, exit, step);
+  (void)fn_scope_begin(fn);
+  const MirValue item = element(fn, &src, mir_b_use_var(&fn->b, index), one);
+  bool ok = item != MIR_NONE;
+  if (ok) {
+    MsTyTable *types = &fn->cx->program->types;
+    const MsTy list = map_ok ? MS_TY_NONE : fn_subst(fn, fn_read_type(fn, iter));
+    if (src.cursor && ms_ty_arg_count(types, list) == 1 && fn_closer_for(fn, ms_facts_closer(fn->facts, stmt->id), ms_ty_args(types, list)[0], false)) {
+      ok = fn_bind_closing(fn, binding->local, ms_ty_args(types, list)[0], item, false);
+    } else {
+      const uint32_t local = binding->local;
+      if (!map_ok && fn->local_owns != NULL && local < fn->nvars && fn_drops(fn, src.elem)) fn->local_owns[local] = (src.cursor || src.split) ? 1 : 2;
+      if (src.cursor && local < fn->nvars && fn->vars[local] == 0 && fn_drops(fn, src.elem)) fn->vars[local] = mir_b_declare_single(&fn->b, src.elem, MM_BORROW) + 1;
+      mir_b_def_var(&fn->b, fn_local(fn, local, src.elem), item);
+    }
+  }
+  if (ok) ok = fn_stmts(fn, stmt->u.each.body);
+  fn_scope_finish(fn);
+  fn->nloops--;
+  if (!fn->terminated) mir_b_jmp(&fn->b, step);
   mir_b_seal_block(&fn->b, step);
   if (fn->b.links.ptr[step].preds.len > 0) {
     fn_switch_to(fn, step);
     mir_b_set_loc(&fn->b, fn_loc(fn, stmt->pos));
-    const MirValue by = src.chars || src.split ? mir_b_use_var(&fn->b, src.width) : one;
-    mir_b_def_var(&fn->b, index, mir_b_binop(&fn->b, MOP_IAdd, mir_b_use_var(&fn->b, index), by));
+    mir_b_def_var(&fn->b, index, mir_b_binop(&fn->b, MOP_IAdd, mir_b_use_var(&fn->b, index), src.chars || src.split ? mir_b_use_var(&fn->b, src.width) : one));
     mir_b_jmp(&fn->b, head);
   }
   mir_b_seal_block(&fn->b, head);

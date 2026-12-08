@@ -1,5 +1,5 @@
 /* Runtime natives that lowering writes out as MIR instead of calling, and how the runtime represents an extern type.
- * Both are lowering's own knowledge of the code it emits; the operations are listed in lower_scalar_ops.c. */
+ * Both are lowering's own knowledge of the code it emits; the operations are listed in lower_native.c. */
 #include "compiler/lower/lower_internal.h"
 
 typedef struct NativeName {
