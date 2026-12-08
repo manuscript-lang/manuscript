@@ -11,10 +11,8 @@ typedef struct FuseDef {
 
 typedef struct Fusion {
   MirBlock reader, entry, body0, exit, header, pre, site;
-  uint32_t take_at, push_at, put_at;
-  MirValue list, count, slot, element;
-  uint32_t nacc;
-  MirValue acc[FUSE_MAX_ACC], init[FUSE_MAX_ACC];
+  uint32_t take_at, push_at, put_at, nacc;
+  MirValue list, count, slot, element, acc[FUSE_MAX_ACC], init[FUSE_MAX_ACC];
   MirTy acc_ty[FUSE_MAX_ACC];
   bool elem_drops;
 } Fusion;
@@ -27,19 +25,17 @@ typedef struct FuseCtx {
   uint32_t *uses;
   MirPreds preds;
   MirBlock *idom, *stack;
-  MirBits owned, body, leave, loop, exit_blocks;
-  MirBits loop_reads, loop_writes, body_reads, body_writes;
+  MirBits owned, body, leave, loop, exit_blocks, loop_reads, loop_writes, body_reads, body_writes;
   bool loop_faults;
 } FuseCtx;
 
 static inline bool fuse_is_list_get(const MirInst *i) { return i->op == MOP_ListGet || i->op == MOP_ListGetU; }
 
 static inline const MirInst *fuse_def_inst(const FuseCtx *c, MirValue v) {
-  if (v == MIR_NONE || v >= c->f->values.len) {
+  if (v == MIR_NONE || v >= c->f->values.len || c->defs[v].index == MIR_NONE) {
     return NULL;
   }
-  const FuseDef d = c->defs[v];
-  return d.index == MIR_NONE ? NULL : &c->f->blocks.ptr[d.block].insts.ptr[d.index];
+  return &c->f->blocks.ptr[c->defs[v].block].insts.ptr[c->defs[v].index];
 }
 
 static inline bool fuse_exit_take(const FuseCtx *c, const Fusion *fu, const MirInst *take) {
@@ -68,12 +64,8 @@ static bool is_unwind_op(const FuseCtx *c, const MirInst *inst) {
   case MOP_Take: case MOP_Load: case MOP_IConst: case MOP_BConst:
     return true;
   case MOP_CallRt: {
-    if (inst->imm.tag != MI_EXT) {
-      return false;
-    }
-    const MsName name = c->m->externs.ptr[inst->imm.a].name;
-    return (c->pause_name != MS_NAME_EMPTY && name == c->pause_name) ||
-           (c->resume_name != MS_NAME_EMPTY && name == c->resume_name);
+    const MsName name = inst->imm.tag == MI_EXT ? c->m->externs.ptr[inst->imm.a].name : MS_NAME_EMPTY;
+    return name != MS_NAME_EMPTY && (name == c->pause_name || name == c->resume_name);
   }
   default: return false;
   }
@@ -137,34 +129,20 @@ static bool collect_loop_effects(const FuseCtx *c, const Fusion *fu, const MirBi
     for (uint32_t i = 0; i < blk->insts.len; i++) {
       const MirInst *inst = &blk->insts.ptr[i];
       const uint8_t fx = mir_op_info[inst->op].effects;
-      if ((fx & MIR_E_FAULTS) != 0 && (fx & MIR_E_OOM) == 0) {
-        *has_faults = true;
-      }
-      if ((fx & MIR_E_IO) != 0) {
-        return false;
-      }
+      if ((fx & MIR_E_FAULTS) != 0 && (fx & MIR_E_OOM) == 0) { *has_faults = true; }
+      if ((fx & MIR_E_IO) != 0) { return false; }
       if (inst->op == MOP_Load || inst->op == MOP_Put || inst->op == MOP_Take) {
         const MirValue base = peel_slot(c, inst->args[0]);
-        if (base == MIR_NONE) {
-          return false;
-        }
+        if (base == MIR_NONE) { return false; }
         if (!(is_builder && base == fu->slot)) {
-          if (inst->op != MOP_Put) {
-            mir_bits_set(reads, base);
-          }
-          if (inst->op != MOP_Load) {
-            mir_bits_set(writes, base);
-          }
+          if (inst->op != MOP_Put) { mir_bits_set(reads, base); }
+          if (inst->op != MOP_Load) { mir_bits_set(writes, base); }
         }
       } else if (inst->op == MOP_ListPush) {
-        if (is_builder && b == fu->site && i == fu->push_at) {
-          continue;
-        }
+        if (is_builder && b == fu->site && i == fu->push_at) { continue; }
         const MirInst *take = fuse_def_inst(c, inst->args[0]);
         const MirValue ps = take != NULL && take->op == MOP_Take ? peel_slot(c, take->args[0]) : MIR_NONE;
-        if (ps == MIR_NONE || ps == fu->slot) {
-          return false;
-        }
+        if (ps == MIR_NONE || ps == fu->slot) { return false; }
       } else if (inst->op == MOP_Drop) {
         const FuseDef d = c->defs[inst->args[0]];
         if ((!is_builder && inst->args[0] == fu->list) || d.block == MIR_NONE || !mir_bits_test(blocks, d.block)) {
@@ -178,25 +156,10 @@ static bool collect_loop_effects(const FuseCtx *c, const Fusion *fu, const MirBi
   return true;
 }
 
-static bool slots_disjoint(const FuseCtx *c) {
-  const uint32_t nw = (c->loop_writes.nbits + 63u) >> 6;
-  for (uint32_t w = 0; w < nw; w++) {
-    const uint64_t lw = c->loop_writes.words[w], lr = c->loop_reads.words[w];
-    const uint64_t bw = c->body_writes.words[w], br = c->body_reads.words[w];
-    if ((lw & (br | bw)) != 0 || (bw & (lr | lw)) != 0) {
-      return false;
-    }
-  }
-  return true;
-}
-
-static bool fuse_dfs_step(const FuseCtx *c, uint32_t top, MirBits *seen, const MirBits *mask, const MirBits *forbid,
-                          MirBlock skip, bool forward, bool require_preds) {
+static bool fuse_dfs_step(const FuseCtx *c, uint32_t top, MirBits *seen, const MirBits *mask, MirBlock skip,
+                          bool forward, bool require_preds) {
   while (top > 0) {
     const MirBlock b = c->stack[--top];
-    if (forbid != NULL && mir_bits_test(forbid, b)) {
-      return false;
-    }
     if (mask != NULL && !forward && !mir_bits_test(mask, b)) {
       continue;
     }
@@ -204,10 +167,7 @@ static bool fuse_dfs_step(const FuseCtx *c, uint32_t top, MirBits *seen, const M
     const uint32_t n = forward ? mir_term_ntargets(term) : mir_preds_count(&c->preds, b);
     for (uint32_t t = 0; t < n; t++) {
       const MirBlock to = forward ? mir_term_target_const(term, t)->block : mir_pred(&c->preds, b, t);
-      if (to == skip) {
-        continue;
-      }
-      if ((mask != NULL && !mir_bits_test(mask, to)) || mir_bits_test(seen, to)) {
+      if (to == skip || (mask != NULL && !mir_bits_test(mask, to)) || mir_bits_test(seen, to)) {
         continue;
       }
       if (require_preds && (to == 0 || c->preds.start[to + 1] - c->preds.start[to] == 0)) {
@@ -225,7 +185,7 @@ static bool reader_body(MsArena *arena, FuseCtx *c, MirBlock r, MirBlock first, 
   MirBits seen = mir_bits_new(arena, count);
   c->stack[0] = first;
   mir_bits_set(&seen, first);
-  if (!fuse_dfs_step(c, 1, &seen, NULL, NULL, r, true, true)) {
+  if (!fuse_dfs_step(c, 1, &seen, NULL, r, true, true)) {
     return false;
   }
   c->body = mir_bits_new(arena, count);
@@ -238,7 +198,7 @@ static bool reader_body(MsArena *arena, FuseCtx *c, MirBlock r, MirBlock first, 
       c->stack[top++] = from;
     }
   }
-  (void)fuse_dfs_step(c, top, &c->body, &seen, NULL, MIR_NONE, false, false);
+  (void)fuse_dfs_step(c, top, &c->body, &seen, MIR_NONE, false, false);
   if (!mir_bits_test(&c->body, first)) {
     return false;
   }
@@ -251,10 +211,7 @@ static bool reader_body(MsArena *arena, FuseCtx *c, MirBlock r, MirBlock first, 
     return false;
   }
   for (uint32_t b = 0; b < count; b++) {
-    if (!mir_bits_test(&c->body, b) || b == first) {
-      continue;
-    }
-    for (uint32_t p = 0; p < mir_preds_count(&c->preds, b); p++) {
+    for (uint32_t p = 0; mir_bits_test(&c->body, b) && b != first && p < mir_preds_count(&c->preds, b); p++) {
       if (!mir_bits_test(&c->body, mir_pred(&c->preds, b, p))) {
         return false;
       }
@@ -275,18 +232,12 @@ static bool reader_exits_safe(const FuseCtx *c, const Fusion *fu) {
     for (uint32_t i = 0; i < blk->insts.len; i++) {
       const MirInst *inst = &blk->insts.ptr[i];
       for (uint32_t k = 0; k < fu->nacc; k++) {
-        if (opt_inst_uses(inst, fu->acc[k])) {
-          return false;
-        }
+        if (opt_inst_uses(inst, fu->acc[k])) { return false; }
       }
-      if (opt_inst_uses(inst, fu->list) && inst->op != MOP_Drop) {
-        return false;
-      }
+      if (opt_inst_uses(inst, fu->list) && inst->op != MOP_Drop) { return false; }
     }
     for (uint32_t k = 0; k < fu->nacc; k++) {
-      if (opt_term_uses(&blk->term, fu->acc[k])) {
-        return false;
-      }
+      if (opt_term_uses(&blk->term, fu->acc[k])) { return false; }
     }
   }
   return true;
@@ -294,8 +245,7 @@ static bool reader_exits_safe(const FuseCtx *c, const Fusion *fu) {
 
 static bool builder_leak_free_on_reader_fault(MsArena *arena, const FuseCtx *c, const Fusion *fu) {
   bool any_leave = false;
-  const uint32_t lw = (c->leave.nbits + 63u) >> 6;
-  for (uint32_t w = 0; w < lw && !any_leave; w++) {
+  for (uint32_t w = 0; w < ((c->leave.nbits + 63u) >> 6) && !any_leave; w++) {
     any_leave = c->leave.words[w] != 0;
   }
   if (!any_leave) {
@@ -326,7 +276,7 @@ static bool builder_leak_free_on_reader_fault(MsArena *arena, const FuseCtx *c, 
       c->stack[top++] = to;
     }
   }
-  (void)fuse_dfs_step(c, top, &after_site, &c->loop, NULL, MIR_NONE, true, false);
+  (void)fuse_dfs_step(c, top, &after_site, &c->loop, MIR_NONE, true, false);
   for (uint32_t b = 0; b < count; b++) {
     if (!mir_bits_test(&c->loop, b)) {
       continue;
@@ -344,10 +294,8 @@ static bool builder_leak_free_on_reader_fault(MsArena *arena, const FuseCtx *c, 
         }
         const MirBlockData *ublk = &c->f->blocks.ptr[ub];
         for (uint32_t ui = ub == fu->site ? fu->take_at : 0; ui < ublk->insts.len; ui++) {
-          if (fu->elem_drops && ub == fu->site && ui == fu->push_at && v == fu->element) {
-            continue;
-          }
-          if (opt_inst_uses(&ublk->insts.ptr[ui], v)) {
+          if (!(fu->elem_drops && ub == fu->site && ui == fu->push_at && v == fu->element) &&
+              opt_inst_uses(&ublk->insts.ptr[ui], v)) {
             return false;
           }
         }
@@ -371,9 +319,7 @@ static bool reader_uses(MsArena *arena, const FuseCtx *c, MirBlock r, MirValue c
       if (!in_body) {
         drops += inst->op == MOP_Drop && inst->args[0] == list ? 1u : 0u;
       } else if (fuse_is_list_get(inst) && inst->args[0] == list) {
-        if (inst->args[1] != counter) {
-          return false;
-        }
+        if (inst->args[1] != counter) { return false; }
         gets++;
       } else if (inst->op == MOP_IAdd && inst->args[0] == counter && const_int_is(c, inst->args[1], 1)) {
         incs++;
@@ -395,11 +341,8 @@ static bool reader_uses(MsArena *arena, const FuseCtx *c, MirBlock r, MirValue c
     }
   }
   for (uint32_t b = 0; b < c->f->blocks.len; b++) {
-    if (!mir_bits_test(&c->body, b)) {
-      continue;
-    }
     const MirBlockData *blk = &c->f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
+    for (uint32_t i = 0; mir_bits_test(&c->body, b) && i < blk->insts.len; i++) {
       const MirInst *inst = &blk->insts.ptr[i];
       if (inst->op == MOP_IAdd && inst->args[0] == counter && const_int_is(c, inst->args[1], 1) &&
           c->uses[inst->res] != step_edge_uses[inst->res]) {
@@ -416,14 +359,12 @@ static bool builder_loop(MsArena *arena, FuseCtx *c, MirBlock header, MirBlock *
   mir_bits_set(&c->loop, header);
   for (uint32_t p = 0; p < mir_preds_count(&c->preds, header); p++) {
     const MirBlock from = mir_pred(&c->preds, header, p);
-    if (mir_dominates(c->idom, header, from)) {
-      if (!mir_bits_test(&c->loop, from)) {
-        mir_bits_set(&c->loop, from);
-        c->stack[top++] = from;
-      }
-    } else {
+    if (!mir_dominates(c->idom, header, from)) {
       outside++;
       *pre = from;
+    } else if (!mir_bits_test(&c->loop, from)) {
+      mir_bits_set(&c->loop, from);
+      c->stack[top++] = from;
     }
   }
   if (outside != 1 || top == 0) {
@@ -437,7 +378,7 @@ static bool builder_loop(MsArena *arena, FuseCtx *c, MirBlock header, MirBlock *
   if (pre_slots != 1) {
     return false;
   }
-  (void)fuse_dfs_step(c, top, &c->loop, NULL, NULL, MIR_NONE, false, false);
+  (void)fuse_dfs_step(c, top, &c->loop, NULL, MIR_NONE, false, false);
   return true;
 }
 
@@ -445,7 +386,21 @@ static bool valid_builder_exit(MsArena *arena, const FuseCtx *c, MirBlock start,
   MirBits sub = mir_bits_new(arena, (uint32_t)c->f->blocks.len);
   c->stack[0] = start;
   mir_bits_set(&sub, start);
-  return fuse_dfs_step(c, 1, &sub, NULL, loop, MIR_NONE, true, false) && is_unwind_region(c, &sub);
+  uint32_t top = 1;
+  while (top > 0) {
+    const MirTerm *term = &c->f->blocks.ptr[c->stack[--top]].term;
+    for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
+      const MirBlock to = mir_term_target_const(term, t)->block;
+      if (mir_bits_test(loop, to)) {
+        return false;
+      }
+      if (!mir_bits_test(&sub, to)) {
+        mir_bits_set(&sub, to);
+        c->stack[top++] = to;
+      }
+    }
+  }
+  return is_unwind_region(c, &sub);
 }
 
 static bool builder_slot(MsArena *arena, FuseCtx *c, Fusion *fu, MirValue s) {
@@ -464,12 +419,12 @@ static bool builder_slot(MsArena *arena, FuseCtx *c, Fusion *fu, MirValue s) {
         bool clean = true;
         for (uint32_t j = i + 1; j < blk->insts.len && clean; j++) {
           const MirInst *cand = &blk->insts.ptr[j];
-          if (push_idx == UINT32_MAX) {
-            if (cand->op == MOP_ListPush && cand->args[0] == inst->res && c->uses[cand->res] == 1) {
-              push_idx = j;
-              continue;
-            }
-          } else if (cand->op == MOP_Put && cand->args[0] == s && cand->args[1] == blk->insts.ptr[push_idx].res) {
+          if (push_idx == UINT32_MAX && cand->op == MOP_ListPush && cand->args[0] == inst->res && c->uses[cand->res] == 1) {
+            push_idx = j;
+            continue;
+          }
+          if (push_idx != UINT32_MAX && cand->op == MOP_Put && cand->args[0] == s &&
+              cand->args[1] == blk->insts.ptr[push_idx].res) {
             put_idx = j;
             break;
           }
@@ -486,9 +441,9 @@ static bool builder_slot(MsArena *arena, FuseCtx *c, Fusion *fu, MirValue s) {
           fu->element = blk->insts.ptr[push_idx].args[1];
           triples++;
           i = put_idx;
-          continue;
+        } else {
+          others++;
         }
-        others++;
       } else if (inst->op == MOP_Take && inst->args[0] == s && b == fu->entry) {
         finals++;
       } else if (inst->op == MOP_Take && inst->args[0] == s && !in_loop && b != fu->entry && c->uses[inst->res] == 1) {
@@ -499,15 +454,11 @@ static bool builder_slot(MsArena *arena, FuseCtx *c, Fusion *fu, MirValue s) {
             break;
           }
         }
-        if (!dropped) {
-          return false;
-        }
+        if (!dropped) { return false; }
         mir_bits_set(&c->exit_blocks, b);
       } else if (inst->op == MOP_Put && inst->args[0] == s && !in_loop) {
         const MirInst *made = fuse_def_inst(c, inst->args[1]);
-        if (made == NULL || made->op != MOP_ListNew || c->uses[inst->args[1]] != 1) {
-          return false;
-        }
+        if (made == NULL || made->op != MOP_ListNew || c->uses[inst->args[1]] != 1) { return false; }
         initial++;
       } else {
         others++;
@@ -524,8 +475,7 @@ static bool setup_hoistable(const FuseCtx *c, const Fusion *fu) {
     if ((inst->op == MOP_Take && inst->res == fu->list) || inst->res == fu->count) {
       continue;
     }
-    if (inst->op == MOP_Slot) {
-    } else if (inst->op == MOP_ListNew) {
+    if (inst->op == MOP_ListNew) {
       if ((!const_int_is(c, inst->args[0], 0) && c->loop_faults) || c->uses[inst->res] != 1) {
         return false;
       }
@@ -538,9 +488,7 @@ static bool setup_hoistable(const FuseCtx *c, const Fusion *fu) {
           break;
         }
       }
-      if (!put_in_entry) {
-        return false;
-      }
+      if (!put_in_entry) { return false; }
     } else if (inst->op == MOP_Put) {
       const MirValue slot_v = inst->args[0];
       const MirInst *slot = fuse_def_inst(c, slot_v);
@@ -550,7 +498,7 @@ static bool setup_hoistable(const FuseCtx *c, const Fusion *fu) {
             mir_bits_test(&c->loop_writes, slot_v)))) {
         return false;
       }
-    } else if (!is_pure_non_owning(c, inst)) {
+    } else if (inst->op != MOP_Slot && !is_pure_non_owning(c, inst)) {
       return false;
     }
     for (uint32_t a = 0; a < inst->nargs; a++) {
@@ -646,21 +594,24 @@ static bool match_loop(MsArena *arena, FuseCtx *c, MirBlock r, Fusion *fu) {
   bool body_faults = false;
   if (!collect_loop_effects(c, fu, &c->loop, true, &c->loop_reads, &c->loop_writes, &c->loop_faults) ||
       !collect_loop_effects(c, fu, &c->body, false, &c->body_reads, &c->body_writes, &body_faults) ||
-      !slots_disjoint(c) || !setup_hoistable(c, fu) || !builder_leak_free_on_reader_fault(arena, c, fu)) {
+      !setup_hoistable(c, fu) || !builder_leak_free_on_reader_fault(arena, c, fu)) {
     return false;
   }
-  if (fu->elem_drops) {
-    for (uint32_t b = 0; b < f->blocks.len; b++) {
-      if (!mir_bits_test(&c->leave, b)) {
-        continue;
-      }
-      const MirBlockData *blk = &f->blocks.ptr[b];
-      for (uint32_t i = 0; i < blk->insts.len; i++) {
-        for (uint32_t a = 0; a < blk->insts.ptr[i].nargs; a++) {
-          const MirInst *d = fuse_def_inst(c, blk->insts.ptr[i].args[a]);
-          if (d != NULL && fuse_is_list_get(d) && d->args[0] == fu->list) {
-            return false;
-          }
+  const uint32_t nw = (c->loop_writes.nbits + 63u) >> 6;
+  for (uint32_t w = 0; w < nw; w++) {
+    const uint64_t lw = c->loop_writes.words[w], lr = c->loop_reads.words[w];
+    const uint64_t bw = c->body_writes.words[w], br = c->body_reads.words[w];
+    if ((lw & (br | bw)) != 0 || (bw & (lr | lw)) != 0) {
+      return false;
+    }
+  }
+  for (uint32_t b = 0; fu->elem_drops && b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; mir_bits_test(&c->leave, b) && i < blk->insts.len; i++) {
+      for (uint32_t a = 0; a < blk->insts.ptr[i].nargs; a++) {
+        const MirInst *d = fuse_def_inst(c, blk->insts.ptr[i].args[a]);
+        if (d != NULL && fuse_is_list_get(d) && d->args[0] == fu->list) {
+          return false;
         }
       }
     }
@@ -669,32 +620,6 @@ static bool match_loop(MsArena *arena, FuseCtx *c, MirBlock r, Fusion *fu) {
 }
 
 /* ---- rewriting ---- */
-
-static void mark_dead(const MirFunc *f, const FuseCtx *c, const Fusion *fu, bool *const *dead) {
-  const MirBlockData *e = &f->blocks.ptr[fu->entry];
-  for (uint32_t i = 0; i < e->insts.len; i++) {
-    dead[fu->entry][i] = true;
-  }
-  const MirValue counter = f->blocks.ptr[fu->reader].params.ptr[0].value;
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *inst = &blk->insts.ptr[i];
-      const bool made = inst->op == MOP_Slot && inst->res == fu->slot;
-      const bool initial = inst->op == MOP_Put && inst->args[0] == fu->slot && !mir_bits_test(&c->loop, b);
-      const bool read = mir_bits_test(&c->body, b) &&
-                        ((fuse_is_list_get(inst) && inst->args[0] == fu->list) ||
-                         (inst->op == MOP_IAdd && inst->args[0] == counter));
-      const MirInst *owner = inst->op == MOP_Drop ? fuse_def_inst(c, inst->args[0]) : NULL;
-      const bool exit_pair = fuse_exit_take(c, fu, inst) || (owner != NULL && fuse_exit_take(c, fu, owner));
-      dead[b][i] = dead[b][i] || made || initial || read || exit_pair ||
-                   (inst->op == MOP_Drop && inst->args[0] == fu->list);
-      if (initial && fuse_def_inst(c, inst->args[1]) != NULL) {
-        dead[c->defs[inst->args[1]].block][c->defs[inst->args[1]].index] = true;
-      }
-    }
-  }
-}
 
 static MirBlock split_edge(MirFunc *f, uint32_t b, uint32_t t, MirTarget to, MirLoc loc, bool cold) {
   const MirBlock edge = mir_new_block(f);
@@ -705,26 +630,10 @@ static MirBlock split_edge(MirFunc *f, uint32_t b, uint32_t t, MirTarget to, Mir
   return edge;
 }
 
-static void rewire_back_edges(MirModule *m, MirFunc *f, const FuseCtx *c, const Fusion *fu, const MirValue *slots,
-                              MirBlock cont, MirLoc loc) {
-  const uint32_t nblocks = (uint32_t)f->blocks.len;
-  for (uint32_t b = 0; b < nblocks; b++) {
-    if (!mir_bits_test(&c->body, b)) {
-      continue;
-    }
-    for (uint32_t t = 0; t < mir_term_ntargets(&f->blocks.ptr[b].term); t++) {
-      if (mir_term_target(&f->blocks.ptr[b].term, t)->block != fu->reader) {
-        continue;
-      }
-      const MirTarget old = *mir_term_target(&f->blocks.ptr[b].term, t);
-      const MirBlock edge = split_edge(f, b, t, (MirTarget){cont, NULL, 0}, loc, false);
-      for (uint32_t k = 0; k < fu->nacc; k++) {
-        const MirValue args[2] = {slots[k], old.args[k + 1]};
-        const MirInst put = opt_inst_make(m, MOP_Put, args, 2, mir_imm_none(), MIR_NONE, loc);
-        mir_block_insert(&f->blocks.ptr[edge], (uint32_t)f->blocks.ptr[edge].insts.len, &put);
-      }
-    }
-  }
+static void fuse_emit(MirModule *m, MirFunc *f, MirBlock b, uint32_t pos, MirOp op, const MirValue *args, uint32_t nargs,
+                      MirImm imm, MirValue res, MirLoc loc) {
+  const MirInst in = opt_inst_make(m, op, args, nargs, imm, res, loc);
+  mir_block_insert(&f->blocks.ptr[b], pos == UINT32_MAX ? (uint32_t)f->blocks.ptr[b].insts.len : pos, &in);
 }
 
 static void apply(MirModule *m, MirFunc *f, MsArena *arena, const FuseCtx *c, const Fusion *fu) {
@@ -738,7 +647,6 @@ static void apply(MirModule *m, MirFunc *f, MsArena *arena, const FuseCtx *c, co
       hoisted[nhoisted++] = *inst;
     }
   }
-
   const MirBlock cont = mir_new_block(f);
   MirBlockData *site = &f->blocks.ptr[fu->site];
   const uint32_t tail_from = fu->put_at + 1, ntail = (uint32_t)site->insts.len - tail_from;
@@ -747,20 +655,35 @@ static void apply(MirModule *m, MirFunc *f, MsArena *arena, const FuseCtx *c, co
   f->blocks.ptr[cont].term_loc = site->term_loc;
   f->blocks.ptr[cont].cold = site->cold;
   bool **marks = opt_dead_flags(arena, f);
-  mark_dead(f, c, fu, marks);
+  for (uint32_t i = 0; i < e->insts.len; i++) {
+    marks[fu->entry][i] = true;
+  }
+  const MirValue counter = f->blocks.ptr[fu->reader].params.ptr[0].value;
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *inst = &blk->insts.ptr[i];
+      const bool initial = inst->op == MOP_Put && inst->args[0] == fu->slot && !mir_bits_test(&c->loop, b);
+      const bool read = mir_bits_test(&c->body, b) &&
+                        ((fuse_is_list_get(inst) && inst->args[0] == fu->list) ||
+                         (inst->op == MOP_IAdd && inst->args[0] == counter));
+      const MirInst *owner = inst->op == MOP_Drop ? fuse_def_inst(c, inst->args[0]) : NULL;
+      marks[b][i] = marks[b][i] || (inst->op == MOP_Slot && inst->res == fu->slot) || initial || read ||
+                    fuse_exit_take(c, fu, inst) || (owner != NULL && fuse_exit_take(c, fu, owner)) ||
+                    (inst->op == MOP_Drop && inst->args[0] == fu->list);
+      if (initial && fuse_def_inst(c, inst->args[1]) != NULL) {
+        marks[c->defs[inst->args[1]].block][c->defs[inst->args[1]].index] = true;
+      }
+    }
+  }
   marks[fu->site][fu->take_at] = marks[fu->site][fu->push_at] = marks[fu->site][fu->put_at] = true;
   for (uint32_t i = tail_from; i < site->insts.len; i++) {
     marks[fu->site][i] = true;
   }
-  const MirValue element = fu->element;
   for (uint32_t b = 0; b < f->blocks.len; b++) {
-    if (!mir_bits_test(&c->body, b)) {
-      continue;
-    }
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      if (fuse_is_list_get(&blk->insts.ptr[i]) && blk->insts.ptr[i].args[0] == fu->list) {
-        mir_func_replace_uses(f, blk->insts.ptr[i].res, element);
+    for (uint32_t i = 0; mir_bits_test(&c->body, b) && i < f->blocks.ptr[b].insts.len; i++) {
+      if (fuse_is_list_get(&f->blocks.ptr[b].insts.ptr[i]) && f->blocks.ptr[b].insts.ptr[i].args[0] == fu->list) {
+        mir_func_replace_uses(f, f->blocks.ptr[b].insts.ptr[i].res, fu->element);
       }
     }
   }
@@ -775,108 +698,67 @@ static void apply(MirModule *m, MirFunc *f, MsArena *arena, const FuseCtx *c, co
     MirTerm *term = &f->blocks.ptr[fu->pre].term;
     for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
       if (mir_term_target(term, t)->block == fu->header) {
-        const MirTarget cloned = opt_target_clone(m, mir_term_target(term, t));
-        pre_block = split_edge(f, fu->pre, t, cloned, f->blocks.ptr[fu->pre].term_loc, false);
+        pre_block = split_edge(f, fu->pre, t, opt_target_clone(m, mir_term_target(term, t)),
+                               f->blocks.ptr[fu->pre].term_loc, false);
         break;
       }
     }
   }
-  MirBlockData *pre = &f->blocks.ptr[pre_block];
   for (uint32_t i = 0; i < nhoisted; i++) {
-    mir_block_insert(pre, (uint32_t)pre->insts.len, &hoisted[i]);
+    mir_block_insert(&f->blocks.ptr[pre_block], (uint32_t)f->blocks.ptr[pre_block].insts.len, &hoisted[i]);
   }
   for (uint32_t k = 0; k < fu->nacc; k++) {
     const MirValue args[2] = {slots[k], fu->init[k]};
-    const MirInst put = opt_inst_make(m, MOP_Put, args, 2, mir_imm_none(), MIR_NONE, loc);
-    mir_block_insert(pre, (uint32_t)pre->insts.len, &put);
+    fuse_emit(m, f, pre_block, UINT32_MAX, MOP_Put, args, 2, mir_imm_none(), MIR_NONE, loc);
   }
-  MirBlockData *body0 = &f->blocks.ptr[fu->body0];
   for (uint32_t k = fu->nacc; k-- > 0;) {
     const MirValue loaded = mir_new_value(f, fu->acc_ty[k]);
-    const MirInst load = opt_inst_make(m, MOP_Load, &slots[k], 1, mir_imm_ty(fu->acc_ty[k]), loaded, loc);
-    mir_block_insert(body0, 0, &load);
+    fuse_emit(m, f, fu->body0, 0, MOP_Load, &slots[k], 1, mir_imm_ty(fu->acc_ty[k]), loaded, loc);
     for (uint32_t b = 0; b < f->blocks.len; b++) {
       if (mir_bits_test(&c->body, b)) {
         opt_block_replace_val(&f->blocks.ptr[b], fu->acc[k], loaded);
       }
     }
   }
+  const uint32_t nblocks = (uint32_t)f->blocks.len;
   if (fu->elem_drops) {
-    const MirInst drop = opt_inst_make(m, MOP_Drop, &element, 1, mir_imm_none(), MIR_NONE, loc);
-    mir_block_insert(&f->blocks.ptr[cont], 0, &drop);
-    const uint32_t nblocks = (uint32_t)f->blocks.len;
+    fuse_emit(m, f, cont, 0, MOP_Drop, &fu->element, 1, mir_imm_none(), MIR_NONE, loc);
     for (uint32_t b = 0; b < nblocks; b++) {
-      if (!mir_bits_test(&c->body, b)) {
-        continue;
-      }
-      for (uint32_t t = 0; t < mir_term_ntargets(&f->blocks.ptr[b].term); t++) {
-        const MirBlock to = mir_term_target(&f->blocks.ptr[b].term, t)->block;
-        if (!mir_bits_test(&c->leave, to)) {
-          continue;
+      for (uint32_t t = 0; mir_bits_test(&c->body, b) && t < mir_term_ntargets(&f->blocks.ptr[b].term); t++) {
+        if (mir_bits_test(&c->leave, mir_term_target(&f->blocks.ptr[b].term, t)->block)) {
+          const MirBlock edge = split_edge(f, b, t, *mir_term_target(&f->blocks.ptr[b].term, t), loc, true);
+          fuse_emit(m, f, edge, 0, MOP_Drop, &fu->element, 1, mir_imm_none(), MIR_NONE, loc);
         }
-        const MirTarget old = *mir_term_target(&f->blocks.ptr[b].term, t);
-        const MirBlock edge = split_edge(f, b, t, old, loc, true);
-        const MirInst exit_drop = opt_inst_make(m, MOP_Drop, &element, 1, mir_imm_none(), MIR_NONE, loc);
-        mir_block_insert(&f->blocks.ptr[edge], 0, &exit_drop);
       }
     }
   }
-
-  rewire_back_edges(m, f, c, fu, slots, cont, loc);
-  MirBlockData *entry = &f->blocks.ptr[fu->entry];
+  for (uint32_t b = 0; b < nblocks; b++) {
+    for (uint32_t t = 0; mir_bits_test(&c->body, b) && t < mir_term_ntargets(&f->blocks.ptr[b].term); t++) {
+      if (mir_term_target(&f->blocks.ptr[b].term, t)->block != fu->reader) {
+        continue;
+      }
+      const MirTarget old = *mir_term_target(&f->blocks.ptr[b].term, t);
+      const MirBlock edge = split_edge(f, b, t, (MirTarget){cont, NULL, 0}, loc, false);
+      for (uint32_t k = 0; k < fu->nacc; k++) {
+        const MirValue args[2] = {slots[k], old.args[k + 1]};
+        fuse_emit(m, f, edge, UINT32_MAX, MOP_Put, args, 2, mir_imm_none(), MIR_NONE, loc);
+      }
+    }
+  }
   MirTarget exit_target = opt_target_clone(m, &f->blocks.ptr[fu->reader].term.b);
   for (uint32_t k = 0; k < fu->nacc; k++) {
     const MirValue loaded = mir_new_value(f, fu->acc_ty[k]);
-    const MirInst load = opt_inst_make(m, MOP_Load, &slots[k], 1, mir_imm_ty(fu->acc_ty[k]), loaded, loc);
-    mir_block_insert(entry, (uint32_t)entry->insts.len, &load);
+    fuse_emit(m, f, fu->entry, UINT32_MAX, MOP_Load, &slots[k], 1, mir_imm_ty(fu->acc_ty[k]), loaded, loc);
     mir_func_replace_uses(f, fu->acc[k], loaded);
     for (uint32_t a = 0; a < exit_target.nargs; a++) {
       if (exit_target.args[a] == fu->acc[k]) {
         exit_target.args[a] = loaded;
       }
     }
+    fuse_emit(m, f, 0, mir_entry_insert_at(f), MOP_Slot, NULL, 0, mir_imm_ty(fu->acc_ty[k]), slots[k], loc);
   }
-  opt_term_set_br(&entry->term, exit_target);
-  for (uint32_t k = 0; k < fu->nacc; k++) {
-    const MirInst slot = opt_inst_make(m, MOP_Slot, NULL, 0, mir_imm_ty(fu->acc_ty[k]), slots[k], loc);
-    mir_block_insert(&f->blocks.ptr[0], mir_entry_insert_at(f), &slot);
-  }
+  opt_term_set_br(&f->blocks.ptr[fu->entry].term, exit_target);
   mir_func_compact_blocks(f);
-}
-
-static bool fuse_function(MirModule *m, MirFunc *f, MsName pause_name, MsName resume_name) {
-  MsArena arena = ms_arena_new();
-  FuseCtx c = {.m = m, .f = f, .pause_name = pause_name, .resume_name = resume_name};
-  c.defs = MS_ARENA_NEW_ARRAY(&arena, FuseDef, (size_t)f->values.len + 1);
-  for (uint32_t v = 0; v < f->values.len; v++) {
-    c.defs[v] = (FuseDef){MIR_NONE, MIR_NONE};
-  }
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    for (uint32_t p = 0; p < f->blocks.ptr[b].params.len; p++) {
-      c.defs[f->blocks.ptr[b].params.ptr[p].value] = (FuseDef){b, MIR_NONE};
-    }
-    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-      if (f->blocks.ptr[b].insts.ptr[i].res != MIR_NONE) {
-        c.defs[f->blocks.ptr[b].insts.ptr[i].res] = (FuseDef){b, i};
-      }
-    }
-  }
-  c.uses = mir_use_counts(&arena, f);
-  const OptDom dom = opt_dom_build(&arena, f);
-  c.preds = dom.preds;
-  c.stack = MS_ARENA_NEW_ARRAY(&arena, MirBlock, (size_t)f->blocks.len + 1);
-  c.idom = dom.idom;
-  c.owned = mir_owned_values(&arena, m, f, false);
-  bool done = false;
-  for (MirBlock r = 1; r < f->blocks.len && !done; r++) {
-    Fusion fu = {0};
-    if (match_loop(&arena, &c, r, &fu)) {
-      apply(m, f, &arena, &c, &fu);
-      done = true;
-    }
-  }
-  ms_arena_free(&arena);
-  return done;
 }
 
 static bool fuse_one(MirModule *view, MirFunc *f) {
@@ -884,7 +766,38 @@ static bool fuse_one(MirModule *view, MirFunc *f) {
   (void)ms_names_find(&view->names, ms_span_of_text("msrt_unwinding_pause"), &pause_name);
   (void)ms_names_find(&view->names, ms_span_of_text("msrt_unwinding_resume"), &resume_name);
   bool changed = false;
-  while (fuse_function(view, f, pause_name, resume_name)) {
+  for (;;) {
+    MsArena arena = ms_arena_new();
+    const OptDom dom = opt_dom_build(&arena, f);
+    FuseCtx c = {.m = view,
+                 .f = f,
+                 .pause_name = pause_name,
+                 .resume_name = resume_name,
+                 .defs = MS_ARENA_NEW_ARRAY(&arena, FuseDef, (size_t)f->values.len + 1),
+                 .uses = mir_use_counts(&arena, f),
+                 .preds = dom.preds,
+                 .idom = dom.idom,
+                 .stack = MS_ARENA_NEW_ARRAY(&arena, MirBlock, (size_t)f->blocks.len + 1),
+                 .owned = mir_owned_values(&arena, view, f, false)};
+    for (uint32_t v = 0; v < f->values.len; v++) { c.defs[v] = (FuseDef){MIR_NONE, MIR_NONE}; }
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      for (uint32_t p = 0; p < f->blocks.ptr[b].params.len; p++) { c.defs[f->blocks.ptr[b].params.ptr[p].value] = (FuseDef){b, MIR_NONE}; }
+      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+        if (f->blocks.ptr[b].insts.ptr[i].res != MIR_NONE) { c.defs[f->blocks.ptr[b].insts.ptr[i].res] = (FuseDef){b, i}; }
+      }
+    }
+    bool done = false;
+    for (MirBlock r = 1; r < f->blocks.len && !done; r++) {
+      Fusion fu = {0};
+      if (match_loop(&arena, &c, r, &fu)) {
+        apply(view, f, &arena, &c, &fu);
+        done = true;
+      }
+    }
+    ms_arena_free(&arena);
+    if (!done) {
+      break;
+    }
     changed = true;
     (void)opt_simplify_func(view, f);
   }

@@ -18,7 +18,7 @@ typedef struct PbShape {
   bool text;
 } PbShape;
 
-static bool pb_shape(uint8_t role, PbShape *out) {
+static bool pb_shape(MirRole role, PbShape *out) {
   switch (role) {
   case MR_MAP_PROBE_INT: *out = (PbShape){24, 16, false}; return true;
   case MR_MAP_PROBE_STR: *out = (PbShape){32, 24, true}; return true;
@@ -28,23 +28,20 @@ static bool pb_shape(uint8_t role, PbShape *out) {
   }
 }
 
-static MirTy pb_desc_type(const MirFunc *f, MirValue desc) {
-  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
-      const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
-      if (inst->res == desc) {
-        return inst->op == MOP_TypeDesc && inst->imm.tag == MI_TY ? (MirTy)inst->imm.a : MIR_NONE;
-      }
-    }
-  }
-  return MIR_NONE;
-}
-
 static bool pb_fit_value(MirLayouts *layouts, const MirFunc *f, const MirInst *call, bool set, PbShape *shape) {
   if (set) {
     return true;
   }
-  const MirTy value = pb_desc_type(f, call->args[2]);
+  MirTy value = MIR_NONE;
+  for (uint32_t bi = 0; bi < f->blocks.len && value == MIR_NONE; bi++) {
+    for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
+      const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
+      if (inst->res == call->args[2]) {
+        value = inst->op == MOP_TypeDesc && inst->imm.tag == MI_TY ? (MirTy)inst->imm.a : MIR_NONE;
+        break;
+      }
+    }
+  }
   if (value == MIR_NONE) {
     return false;
   }
@@ -52,8 +49,7 @@ static bool pb_fit_value(MirLayouts *layouts, const MirFunc *f, const MirInst *c
   if (mem.align > 8) {
     return false;
   }
-  const int64_t key_end = shape->text ? 24 : 16;
-  const int64_t at = (key_end + (int64_t)mem.align - 1) / (int64_t)mem.align * (int64_t)mem.align;
+  const int64_t at = ((shape->text ? 24 : 16) + (int64_t)mem.align - 1) / (int64_t)mem.align * (int64_t)mem.align;
   shape->value_at = at;
   shape->stride = (at + (int64_t)mem.size + 7) / 8 * 8;
   return true;
@@ -85,19 +81,16 @@ static MirValue pb_string_hash(MirBuilder *b, MirModule *m, MirValue key, MirVal
   const ObLoop loop = ob_loop(b);
   const MirValue i = mir_b_use_var(b, at), end = ob_int(b, MOP_IAdd, i, 8);
   ob_brk_if(b, mir_b_icmp(b, MCC_GT, end, size), loop.exit);
-  const MirValue word = ob_loadu(b, ob_past(b, data, i), 8);
-  mir_b_def_var(b, acc, pb_fold(b, mir_b_binop(b, MOP_Xor, mir_b_use_var(b, acc), word), PB_K1));
+  mir_b_def_var(b, acc, pb_fold(b, mir_b_binop(b, MOP_Xor, mir_b_use_var(b, acc), ob_loadu(b, ob_past(b, data, i), 8)), PB_K1));
   mir_b_def_var(b, at, end);
   ob_loop_end(b, &loop);
   const MirValue last = ob_loadu(b, ob_past(b, data, ob_int(b, MOP_ISub, size, 8)), 8);
   mir_b_def_var(b, hash, pb_fold(b, mir_b_binop(b, MOP_Xor, mir_b_use_var(b, acc), last), PB_K0));
   mir_b_jmp(b, done);
   mir_b_switch_to(b, shorter);
-  const MirValue n = ob_str_inline_len(b, w1);
   const MirValue high = ob_int(b, MOP_And, w1, (INT64_C(1) << OPT_STR_INLINE_LEN_SHIFT) - 1);
-  const MirValue s0 = ob_int(b, MOP_Xor, ob_int(b, MOP_IMul, n, PB_K1), PB_K0);
-  const MirValue h1 = pb_fold(b, mir_b_binop(b, MOP_Xor, s0, w0), PB_K1);
-  mir_b_def_var(b, hash, pb_fold(b, mir_b_binop(b, MOP_Xor, h1, high), PB_K0));
+  const MirValue s0 = ob_int(b, MOP_Xor, ob_int(b, MOP_IMul, ob_str_inline_len(b, w1), PB_K1), PB_K0);
+  mir_b_def_var(b, hash, pb_fold(b, mir_b_binop(b, MOP_Xor, pb_fold(b, mir_b_binop(b, MOP_Xor, s0, w0), PB_K1), high), PB_K0));
   mir_b_jmp(b, done);
   mir_b_enter(b, done);
   return mir_b_use_var(b, hash);
@@ -113,12 +106,9 @@ static MirValue pb_text_matches(MirBuilder *b, MirModule *m, MirValue slot, MirV
   mir_b_cond_seal(b, ob_and(b, e0, e1), matched, compare);
   mir_b_switch_to(b, compare);
   const MirValue sw = ob_load(b, slot, 16, MIR_INT), kw = ob_load(b, key, 8, MIR_INT);
-  const MirValue sn = ob_str_flat_len(b, sw), kn = ob_str_flat_len(b, kw);
-  const MirValue one = mir_b_iconst(b, 1);
-  const MirValue conds[5] = {mir_b_icmp(b, MCC_NE, ob_str_tag(b, sw), one),
-                             mir_b_icmp(b, MCC_NE, ob_str_tag(b, kw), one),
-                             mir_b_icmp(b, MCC_EQ, sn, kn), ob_icmp_k(b, MCC_GE, sn, 16),
-                             ob_icmp_k(b, MCC_LE, sn, 32)};
+  const MirValue sn = ob_str_flat_len(b, sw), kn = ob_str_flat_len(b, kw), one = mir_b_iconst(b, 1);
+  const MirValue conds[5] = {mir_b_icmp(b, MCC_NE, ob_str_tag(b, sw), one), mir_b_icmp(b, MCC_NE, ob_str_tag(b, kw), one),
+                             mir_b_icmp(b, MCC_EQ, sn, kn), ob_icmp_k(b, MCC_GE, sn, 16), ob_icmp_k(b, MCC_LE, sn, 32)};
   const MirBlock blocks = mir_b_new_block(b), general = mir_b_new_block(b);
   mir_b_cond_enter(b, ob_all(b, conds, 5), blocks, general);
   const MirValue sp = ob_load(b, slot, 8, MIR_PTR), kp = ob_load(b, key, 0, MIR_PTR);
@@ -212,7 +202,6 @@ static uint32_t pb_build(MirModule *m, const PbShape *shape, PbAnswer answer, Mi
   ms_strbuild_free(&name);
   MirValue ps[4];
   mir_b_params(&b, ps, nparams);
-  const MirValue map = ob_mem_slot(&b, ps[0], map_ty);
   MirValue key = ps[1], text = MIR_NONE;
   if (shape->text && key_ty == MIR_PTR) {
     text = ob_load(&b, key, 0, MIR_STR);
@@ -220,7 +209,7 @@ static uint32_t pb_build(MirModule *m, const PbShape *shape, PbAnswer answer, Mi
     text = ps[1];
     key = mir_b_slot_with(&b, MIR_STR, ps[1], false);
   }
-  const MirValue p = pb_find(&b, m, shape, map, key, text);
+  const MirValue p = pb_find(&b, m, shape, ob_mem_slot(&b, ps[0], map_ty), key, text);
   MirValue result = pb_answer(&b, answer, p, answer == PA_GET_OR ? ps[3] : ps[2], ps[2]);
   if (ret == MIR_UINT8) {
     result = mir_b_select(&b, result, ob_flag(&b, MIR_UINT8, 1), ob_flag(&b, MIR_UINT8, 0));
@@ -229,39 +218,31 @@ static uint32_t pb_build(MirModule *m, const PbShape *shape, PbAnswer answer, Mi
   return ob_finish(&b);
 }
 
-static bool pb_probe_of(const MirModule *m, uint32_t e, PbShape *shape, PbAnswer *answer) {
-  const MirExtern *ext = &m->externs.ptr[e];
-  if (!pb_shape(ext->role, shape)) {
-    return false;
-  }
-  if (ext->ret == MIR_VOID && ext->nparams == 6) {
-    *answer = PA_GET_OR;
-  } else if (ext->ret == MIR_PTR) {
-    *answer = PA_ADDRESS;
-  } else if (ext->ret == MIR_BOOL || ext->ret == MIR_UINT8) {
-    *answer = ext->nparams == 5 ? PA_GET : PA_CONTAINS;
-  } else {
-    return false;
-  }
-  return true;
-}
-
 bool opt_probe(MirModule *m) {
   const uint32_t original = (uint32_t)m->funcs.len;
   OptCache helpers = {0};
-  bool changed = false;
+  bool changed = false, layouts_ready = false;
   MirLayouts layouts;
-  bool layouts_ready = false;
   for (uint32_t fi = 0; fi < original; fi++) {
     for (uint32_t bi = 0; bi < m->funcs.ptr[fi].blocks.len; bi++) {
       for (uint32_t ii = 0; ii < m->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
         MirInst *inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
         PbShape shape;
-        PbAnswer answer;
-        if (inst->op != MOP_CallRt || !pb_probe_of(m, inst->imm.a, &shape, &answer)) {
+        const MirRole role = opt_ext_role(m, inst);
+        if (role == MR_NONE || !pb_shape(role, &shape)) {
           continue;
         }
-        const uint8_t role = m->externs.ptr[inst->imm.a].role;
+        const MirExtern *ext = &m->externs.ptr[inst->imm.a];
+        PbAnswer answer = PA_CONTAINS;
+        if (ext->ret == MIR_VOID && ext->nparams == 6) {
+          answer = PA_GET_OR;
+        } else if (ext->ret == MIR_PTR) {
+          answer = PA_ADDRESS;
+        } else if (ext->ret != MIR_BOOL && ext->ret != MIR_UINT8) {
+          continue;
+        } else if (ext->nparams == 5) {
+          answer = PA_GET;
+        }
         if (!layouts_ready) {
           mir_layouts_init(&layouts, m);
           layouts_ready = true;
@@ -275,11 +256,11 @@ bool opt_probe(MirModule *m) {
         if (key_ty != MIR_PTR && !(shape.text && key_ty == MIR_STR)) {
           continue;
         }
-        const MirTy ret = m->externs.ptr[inst->imm.a].ret;
-        const uint64_t key[7] = {(uint64_t)shape.stride, (uint64_t)shape.value_at, role, answer, map_ty, key_ty, ret};
+        const uint64_t key[7] = {(uint64_t)shape.stride, (uint64_t)shape.value_at, role, answer, map_ty, key_ty,
+                                 ext->ret};
         uint32_t helper = opt_cache_get(&helpers, key, 7);
         if (helper == MIR_NONE) {
-          helper = pb_build(m, &shape, answer, map_ty, key_ty, ret);
+          helper = pb_build(m, &shape, answer, map_ty, key_ty, ext->ret);
           if (helper == MIR_NONE) {
             continue;
           }
@@ -290,12 +271,8 @@ bool opt_probe(MirModule *m) {
         MirValue *args = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, kept);
         args[0] = inst->args[0];
         args[1] = inst->args[inst->nargs == 3 ? 2 : 3];
-        if (answer == PA_GET_OR) {
-          args[2] = inst->args[4];
-          args[3] = inst->args[5];
-        } else if (answer == PA_GET) {
-          args[2] = inst->args[4];
-        }
+        if (kept >= 3) { args[2] = inst->args[4]; }
+        if (kept == 4) { args[3] = inst->args[5]; }
         inst->args = args;
         inst->nargs = kept;
         inst->op = MOP_Call;
@@ -322,10 +299,9 @@ typedef struct SvGet {
 
 static bool is_zero_const(const MirFunc *f, MirValue v) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirInstList *insts = &f->blocks.ptr[b].insts;
-    for (uint32_t i = 0; i < insts->len; i++) {
-      if (insts->ptr[i].res == v) {
-        return insts->ptr[i].op == MOP_IConst && insts->ptr[i].imm.i == 0;
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      if (f->blocks.ptr[b].insts.ptr[i].res == v) {
+        return f->blocks.ptr[b].insts.ptr[i].op == MOP_IConst && f->blocks.ptr[b].insts.ptr[i].imm.i == 0;
       }
     }
   }
@@ -348,8 +324,7 @@ static MirBlock site_continuation(const MirModule *m, const MirFunc *f, MirBlock
     return MIR_NONE;
   }
   const MirInst *test = &blk->insts.ptr[call + 1];
-  if (test->op != MOP_CallRt || test->imm.tag != MI_EXT || m->externs.ptr[test->imm.a].role != MR_UNWINDING ||
-      test->res != blk->term.value) {
+  if (opt_ext_role(m, test) != MR_UNWINDING || test->res != blk->term.value) {
     return MIR_NONE;
   }
   const MirBlock next = blk->term.b.block;
@@ -372,10 +347,7 @@ static SvPlan plan_of(const MirModule *m, const MirFunc *f, MirBlock blk_index, 
     const MirBlockData *blk = &f->blocks.ptr[b];
     for (uint32_t i = 0; i < blk->insts.len && !escapes; i++) {
       const MirInst *inst = &blk->insts.ptr[i];
-      if (!opt_inst_uses(inst, l)) {
-        continue;
-      }
-      if ((inst->op == MOP_Drop || inst->op == MOP_Forget) && inst->nargs == 1) {
+      if (!opt_inst_uses(inst, l) || ((inst->op == MOP_Drop || inst->op == MOP_Forget) && inst->nargs == 1)) {
         continue;
       }
       if (inst->op == MOP_ListLen && inst->nargs == 1) {
@@ -462,8 +434,7 @@ static bool sv_rewrite_one(MirModule *m, MirFunc *f) {
         if (gets[k].index == UINT32_MAX) {
           continue;
         }
-        uint32_t dead[8];
-        uint32_t ndead = 0;
+        uint32_t dead[8], ndead = 0;
         for (uint32_t j = k; j < nget; j++) {
           if (gets[j].block == gets[k].block) {
             dead[ndead++] = gets[j].index;
@@ -500,17 +471,13 @@ bool opt_splitview(MirModule *m) {
 
 /* ---- opt_fieldload ---- */
 
-static bool may_change_memory(const MirInst *inst) {
-  return mir_op_is_call((MirOp)inst->op) || (mir_op_info[inst->op].effects & (MIR_E_WRITES | MIR_E_IO)) != 0;
-}
-
 static bool field_lies_alone(MirLayouts *layouts, uint32_t type_id, uint32_t field) {
   const MirTypeDef *def = &layouts->module->type_defs.ptr[type_id];
   const MsSpan field_leaves = mir_leaves(layouts, def->fields[field].ty);
   if (field_leaves.len == 0) {
     return false;
   }
-  size_t total = 0;
+  size_t total = 0, pos = 0;
   uint32_t start = 0;
   for (uint32_t i = 0; i < def->nfields; i++) {
     if (i == field) {
@@ -519,7 +486,6 @@ static bool field_lies_alone(MirLayouts *layouts, uint32_t type_id, uint32_t fie
     total += mir_leaves(layouts, def->fields[i].ty).len;
   }
   uint8_t *all = MS_ARENA_NEW_ARRAY(&layouts->arena, uint8_t, total + 1);
-  size_t pos = 0;
   for (uint32_t i = 0; i < def->nfields; i++) {
     const MsSpan fl = mir_leaves(layouts, def->fields[i].ty);
     if (fl.len > 0) {
@@ -542,59 +508,19 @@ static bool field_lies_alone(MirLayouts *layouts, uint32_t type_id, uint32_t fie
 static bool reads_only_fields(const MirBlockData *block, uint32_t at, uint32_t uses) {
   const MirValue loaded = block->insts.ptr[at].res;
   uint32_t found = 0;
-  bool changed = false;
+  bool mem_changed = false;
   for (uint32_t i = at + 1; i < block->insts.len && found < uses; i++) {
     const MirInst *inst = &block->insts.ptr[i];
     if (opt_inst_uses(inst, loaded)) {
-      if (changed || inst->op != MOP_TypeGet || inst->nargs != 1 || inst->imm.tag != MI_FIELD) {
+      if (mem_changed || inst->op != MOP_TypeGet || inst->nargs != 1 || inst->imm.tag != MI_FIELD) {
         return false;
       }
       found++;
     } else {
-      changed |= may_change_memory(inst);
+      mem_changed |= mir_op_is_call((MirOp)inst->op) || (mir_op_info[inst->op].effects & (MIR_E_WRITES | MIR_E_IO)) != 0;
     }
   }
   return found == uses;
-}
-
-static bool rewrite_fieldload_block(MirModule *m, MirFunc *f, MirLayouts *layouts, const uint32_t *use_counts,
-                                    uint32_t bi) {
-  bool changed = false;
-  MirBlockData *block = &f->blocks.ptr[bi];
-  for (uint32_t at = 0; at < block->insts.len; at++) {
-    const MirInst load = block->insts.ptr[at];
-    if (load.op != MOP_Load || load.nargs != 1 || load.res == MIR_NONE || load.imm.tag != MI_TY ||
-        use_counts[load.res] == 0) {
-      continue;
-    }
-    const MirTyData *data = mir_ty_data(m, f->values.ptr[load.res]);
-    if (data->kind != MK_TYPE || m->type_defs.ptr[data->id].indirect ||
-        !reads_only_fields(block, at, use_counts[load.res])) {
-      continue;
-    }
-    bool lies = true;
-    for (uint32_t i = at + 1; i < block->insts.len && lies; i++) {
-      const MirInst *get = &block->insts.ptr[i];
-      lies = get->op != MOP_TypeGet || get->args[0] != load.res || field_lies_alone(layouts, get->imm.a, get->imm.b);
-    }
-    if (!lies) {
-      continue;
-    }
-    for (uint32_t i = at + 1; i < block->insts.len; i++) {
-      MirInst *get = &block->insts.ptr[i];
-      if (get->op != MOP_TypeGet || get->args[0] != load.res) {
-        continue;
-      }
-      const MirValue address = mir_new_value(f, MIR_PTR);
-      const MirTy field_ty = f->values.ptr[get->res];
-      const MirInst field = opt_inst_make(m, MOP_PtrField, &load.args[0], 1, get->imm, address, get->loc);
-      *get = opt_inst_make(m, MOP_Load, &address, 1, mir_imm_ty(field_ty), get->res, get->loc);
-      mir_block_insert(block, i, &field);
-      i++;
-    }
-    changed = true;
-  }
-  return changed;
 }
 
 bool opt_fieldload(MirModule *m) {
@@ -610,9 +536,40 @@ bool opt_fieldload(MirModule *m) {
       ready = true;
     }
     MsArena arena = ms_arena_new();
-    const uint32_t *uses = mir_use_counts(&arena, f);
+    const uint32_t *use_counts = mir_use_counts(&arena, f);
     for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-      changed |= rewrite_fieldload_block(m, f, &layouts, uses, bi);
+      MirBlockData *block = &f->blocks.ptr[bi];
+      for (uint32_t at = 0; at < block->insts.len; at++) {
+        const MirInst load = block->insts.ptr[at];
+        if (load.op != MOP_Load || load.nargs != 1 || load.res == MIR_NONE || load.imm.tag != MI_TY ||
+            use_counts[load.res] == 0) {
+          continue;
+        }
+        const MirTyData *data = mir_ty_data(m, f->values.ptr[load.res]);
+        if (data->kind != MK_TYPE || m->type_defs.ptr[data->id].indirect ||
+            !reads_only_fields(block, at, use_counts[load.res])) {
+          continue;
+        }
+        bool lies = true;
+        for (uint32_t i = at + 1; i < block->insts.len && lies; i++) {
+          const MirInst *get = &block->insts.ptr[i];
+          lies = get->op != MOP_TypeGet || get->args[0] != load.res || field_lies_alone(&layouts, get->imm.a, get->imm.b);
+        }
+        if (!lies) {
+          continue;
+        }
+        for (uint32_t i = at + 1; i < block->insts.len; i++) {
+          MirInst *get = &block->insts.ptr[i];
+          if (get->op != MOP_TypeGet || get->args[0] != load.res) {
+            continue;
+          }
+          const MirValue address = mir_new_value(f, MIR_PTR);
+          const MirInst field = opt_inst_make(m, MOP_PtrField, &load.args[0], 1, get->imm, address, get->loc);
+          *get = opt_inst_make(m, MOP_Load, &address, 1, mir_imm_ty(f->values.ptr[get->res]), get->res, get->loc);
+          mir_block_insert(block, i++, &field);
+        }
+        changed = true;
+      }
     }
     ms_arena_free(&arena);
   }
@@ -629,20 +586,12 @@ static bool is_exit_tail(uint8_t op) {
          op == MOP_VoidConst;
 }
 
-typedef struct ExitPath {
-  uint32_t block, start;
-  bool *plain;
-} ExitPath;
-
 static bool exits_process(const MirFunc *f, const MirBlockData *b) {
   if (b->term.kind == MT_RET) {
     return true;
   }
-  if (b->term.kind != MT_BR) {
-    return false;
-  }
-  const MirBlockData *c = &f->blocks.ptr[b->term.a.block];
-  if (c->term.kind != MT_RET) {
+  const MirBlockData *c = b->term.kind == MT_BR ? &f->blocks.ptr[b->term.a.block] : NULL;
+  if (c == NULL || c->term.kind != MT_RET) {
     return false;
   }
   for (uint32_t i = 0; i < c->insts.len; i++) {
@@ -653,11 +602,12 @@ static bool exits_process(const MirFunc *f, const MirBlockData *b) {
   return true;
 }
 
-static uint32_t plan_paths(MsArena *arena, const MirModule *m, const MirFunc *f, ExitPath **out) {
-  ExitPath *paths = MS_ARENA_NEW_ARRAY(arena, ExitPath, f->blocks.len + 1);
-  uint32_t count = 0;
+static bool gate_returns(MirModule *m, uint32_t fid, uint32_t *gate) {
+  MirFunc *f = &m->funcs.ptr[fid];
+  MsArena arena = ms_arena_new();
+  bool changed = false;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-    const MirBlockData *b = &f->blocks.ptr[bi];
+    MirBlockData *b = &f->blocks.ptr[bi];
     if (!exits_process(f, b)) {
       continue;
     }
@@ -665,56 +615,36 @@ static uint32_t plan_paths(MsArena *arena, const MirModule *m, const MirFunc *f,
     while (start > 0 && is_exit_tail(b->insts.ptr[start - 1].op)) {
       start--;
     }
-    bool *plain = MS_ARENA_NEW_ARRAY(arena, bool, (b->insts.len - start) + 1);
+    bool *plain = MS_ARENA_NEW_ARRAY(&arena, bool, (b->insts.len - start) + 1);
     bool any = false;
     for (uint32_t i = start; i < b->insts.len; i++) {
       const MirInst *inst = &b->insts.ptr[i];
       plain[i - start] = inst->op == MOP_Drop && mir_drops_plain_memory(m, f->values.ptr[inst->args[0]]);
       any |= plain[i - start];
     }
-    if (any) {
-      paths[count++] = (ExitPath){bi, start, plain};
+    if (!any) {
+      continue;
     }
-  }
-  *out = paths;
-  return count;
-}
-
-static void gate_path(MirModule *m, MirFunc *f, const ExitPath *path, uint32_t gate) {
-  MirBlockData *b = &f->blocks.ptr[path->block];
-  const uint32_t len = (uint32_t)b->insts.len;
-  const MirLoc loc = b->insts.ptr[path->start].loc;
-  MirInstList out = {0};
-  for (uint32_t i = 0; i < path->start; i++) {
-    mir_inst_list_push(&out, b->insts.ptr[i]);
-  }
-  const MirValue flag = mir_new_value(f, MIR_BOOL);
-  mir_inst_list_push(&out, mir_inst(MOP_CallRt, mir_imm_ext(gate), flag, loc, mir_args_copy(m, NULL, 0), 0));
-  for (uint32_t i = path->start; i < len; i++) {
-    MirInst inst = b->insts.ptr[i];
-    if (path->plain[i - path->start]) {
-      const MirValue args[2] = {flag, inst.args[0]};
-      inst.op = MOP_DropIf;
-      inst.args = mir_args_copy(m, args, 2);
-      inst.nargs = 2;
+    if (*gate == MIR_NONE) {
+      *gate = mir_extern_get(m, ms_span_of_text("msrt_exit_frees"), NULL, 0, MIR_BOOL, true, MR_NONE);
     }
-    mir_inst_list_push(&out, inst);
-  }
-  mir_block_set_insts(b, &out);
-}
-
-static bool gate_returns(MirModule *m, uint32_t fid, uint32_t *gate) {
-  MsArena arena = ms_arena_new();
-  ExitPath *paths = NULL;
-  const uint32_t count = plan_paths(&arena, m, &m->funcs.ptr[fid], &paths);
-  if (count > 0 && *gate == MIR_NONE) {
-    *gate = mir_extern_get(m, ms_span_of_text("msrt_exit_frees"), NULL, 0, MIR_BOOL, true, MR_NONE);
-  }
-  for (uint32_t k = 0; k < count; k++) {
-    gate_path(m, &m->funcs.ptr[fid], &paths[k], *gate);
+    const MirValue flag = mir_new_value(f, MIR_BOOL);
+    const MirLoc loc = b->insts.ptr[start].loc;
+    for (uint32_t i = start; i < b->insts.len; i++) {
+      if (plain[i - start]) {
+        MirInst *inst = &b->insts.ptr[i];
+        const MirValue args[2] = {flag, inst->args[0]};
+        inst->op = MOP_DropIf;
+        inst->args = mir_args_copy(m, args, 2);
+        inst->nargs = 2;
+      }
+    }
+    const MirInst call = mir_inst(MOP_CallRt, mir_imm_ext(*gate), flag, loc, mir_args_copy(m, NULL, 0), 0);
+    mir_block_insert(b, start, &call);
+    changed = true;
   }
   ms_arena_free(&arena);
-  return count > 0;
+  return changed;
 }
 
 bool opt_exit_drops(MirModule *m) {
@@ -738,13 +668,9 @@ bool opt_exit_drops(MirModule *m) {
     }
   }
   uint32_t gate = MIR_NONE;
-  bool changed = false;
-  const uint32_t entry = m->entry;
-  if (ncalls[entry] == 0) {
-    changed |= gate_returns(m, entry, &gate);
-  }
+  bool changed = ncalls[m->entry] == 0 ? gate_returns(m, m->entry, &gate) : false;
   for (uint32_t gi = 0; gi < nfuncs; gi++) {
-    if (gi != entry && mir_name_is(m, m->funcs.ptr[gi].name, "main") && ncalls[gi] == 1 && caller[gi] == entry) {
+    if (gi != m->entry && mir_name_is(m, m->funcs.ptr[gi].name, "main") && ncalls[gi] == 1 && caller[gi] == m->entry) {
       changed |= gate_returns(m, gi, &gate);
     }
   }

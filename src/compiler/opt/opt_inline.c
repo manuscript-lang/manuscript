@@ -1,7 +1,7 @@
 /* The `inline` pass: bottom-up inlining of direct calls, removal of functions that became
  * unreferenced, and removal of `depth.enter` from functions that cannot take part in
- * recursion. Closure specialisation/inlining are in opt_inline_args.c and opt_inline_closure.c;
- * interface devirtualisation/origin tracing are in opt_inline_iface.c. */
+ * recursion. Closure specialisation/inlining are in opt_inline_closure.c; interface
+ * devirtualisation/origin tracing are in opt_inline_iface.c. */
 #include "compiler/opt/opt_internal.h"
 
 #define IL_SINGLE_CALLER_BONUS 400u
@@ -79,19 +79,6 @@ static void il_tarjan_visit(IlTarjan *t, uint32_t w) {
   t->wk[t->nwork++] = 0;
 }
 
-static void il_tarjan_close(IlTarjan *t, uint32_t v) {
-  t->out.start[t->out.ncomps] = t->nout;
-  for (;;) {
-    const uint32_t w = t->stack[--t->nstack];
-    t->on[w] = false;
-    t->out.nodes[t->nout++] = w;
-    if (w == v) {
-      break;
-    }
-  }
-  t->out.ncomps++;
-}
-
 static void il_tarjan_from(IlTarjan *t, uint32_t root) {
   il_tarjan_visit(t, root);
   while (t->nwork > 0) {
@@ -112,7 +99,12 @@ static void il_tarjan_from(IlTarjan *t, uint32_t root) {
       t->low[p] = t->low[v] < t->low[p] ? t->low[v] : t->low[p];
     }
     if (t->low[v] == t->index[v]) {
-      il_tarjan_close(t, v);
+      t->out.start[t->out.ncomps++] = t->nout;
+      for (uint32_t w = MIR_NONE; w != v;) {
+        w = t->stack[--t->nstack];
+        t->on[w] = false;
+        t->out.nodes[t->nout++] = w;
+      }
     }
   }
 }
@@ -121,7 +113,7 @@ static IlSccs il_sccs(MsArena *arena, const OptInlineGraph *g) {
   const uint32_t n = il_graph_nodes(g);
   IlTarjan t = {
     .g = g,
-    .index = MS_ARENA_NEW_ARRAY(arena, uint32_t, n),
+    .index = opt_new_u32_none(arena, n),
     .low = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
     .stack = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
     .wv = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
@@ -130,7 +122,6 @@ static IlSccs il_sccs(MsArena *arena, const OptInlineGraph *g) {
     .out = {.nodes = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, n),
             .start = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)n + 1)},
   };
-  __builtin_memset(t.index, 0xff, sizeof(uint32_t) * n);
   for (uint32_t root = 0; root < n; root++) {
     if (t.index[root] == MIR_NONE) {
       il_tarjan_from(&t, root);
@@ -193,8 +184,7 @@ static bool *il_cycle_breakers(MsArena *arena, const OptInlineGraph *g, uint32_t
     state[root] = 1;
     sv[0] = root;
     sk[0] = 0;
-    uint32_t depth = 1;
-    while (depth > 0) {
+    for (uint32_t depth = 1; depth > 0;) {
       const uint32_t v = sv[depth - 1];
       if (sk[depth - 1] >= opt_inline_degree(g, v)) {
         state[v] = 2;
@@ -401,10 +391,6 @@ typedef struct IlRun {
   IlSite *picks;
 } IlRun;
 
-static bool il_is_const_op(uint8_t op) {
-  return op == MOP_IConst || op == MOP_FConst || op == MOP_BConst;
-}
-
 static void il_note_consts(IlRun *r, uint32_t first_block) {
   const MirFunc *f = &r->m->funcs.ptr[r->fi];
   if (r->consts == NULL || f->values.len > r->cconsts) {
@@ -423,7 +409,7 @@ static void il_note_consts(IlRun *r, uint32_t first_block) {
   for (uint32_t b = first_block; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      if (il_is_const_op(in->op) && in->res != MIR_NONE) {
+      if ((in->op == MOP_IConst || in->op == MOP_FConst || in->op == MOP_BConst) && in->res != MIR_NONE) {
         r->consts[in->res] = 1;
       }
     }
@@ -434,8 +420,7 @@ static bool il_has_loop(const MirFunc *f) {
   MsArena arena = ms_arena_new();
   MirBlock *order = NULL;
   const uint32_t count = mir_rpo(&arena, f, &order);
-  uint32_t *pos = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)f->blocks.len + 1);
-  __builtin_memset(pos, 0xff, sizeof(uint32_t) * f->blocks.len);
+  uint32_t *pos = opt_new_u32_none(&arena, f->blocks.len);
   for (uint32_t i = 0; i < count; i++) {
     pos[order[i]] = i;
   }
@@ -518,29 +503,22 @@ static bool il_auto_ok(IlRun *r, uint32_t bi, const MirInst *inst, const IlInfo 
 
 static bool il_choose(IlRun *r, uint32_t bi, const MirInst *inst) {
   const uint32_t gi = inst->imm.a;
-  const MirModule *m = r->m;
   if (gi == r->fi && r->has_unroll) {
     return true;
   }
-  if (r->only_self) {
-    return false;
-  }
-  const MirFunc *callee = &m->funcs.ptr[gi];
-  if (callee->blocks.len == 0) {
+  const MirFunc *callee = &r->m->funcs.ptr[gi];
+  if (r->only_self || callee->blocks.len == 0 || gi == r->fi || (r->cyc[gi] && il_has_check(callee))) {
     return false;
   }
   const bool inlinable_kind = callee->kind == MFK_NORMAL || callee->kind == MFK_METHOD ||
                               (callee->kind == MFK_CLOSURE && callee->ncaptures == 0);
-  if (gi == r->fi || (r->cyc[gi] && il_has_check(callee)) || !inlinable_kind) {
-    return false;
-  }
-  if (r->cyc[gi] && r->comp[gi] != r->comp[r->fi] && callee->inline_hint != MINL_ALWAYS) {
+  if (!inlinable_kind || (r->cyc[gi] && r->comp[gi] != r->comp[r->fi] && callee->inline_hint != MINL_ALWAYS)) {
     return false;
   }
   const IlInfo *info = il_func_info(r, gi);
-  bool ok = callee->inline_hint == MINL_ALWAYS ||
-            (callee->inline_hint == MINL_AUTO && (!r->cyc[r->fi] || info->frame_free) &&
-             il_auto_ok(r, bi, inst, info));
+  const bool ok = callee->inline_hint == MINL_ALWAYS ||
+                  (callee->inline_hint == MINL_AUTO && (!r->cyc[r->fi] || info->frame_free) &&
+                   il_auto_ok(r, bi, inst, info));
   if (ok) {
     r->grown += info->size;
   }
@@ -554,8 +532,7 @@ static bool il_inline_block(IlRun *r, uint32_t bi) {
     const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
     uint32_t gi = 0;
     if (il_call_target(inst, &gi) && il_choose(r, bi, inst)) {
-      const IlSite site = {ii, gi};
-      OPT_PUSH(r->arena, r->picks, r->npicks, r->cpicks, IlSite, site);
+      OPT_PUSH(r->arena, r->picks, r->npicks, r->cpicks, IlSite, ((IlSite){ii, gi}));
     }
   }
   for (uint32_t k = r->npicks; k > 0; k--) {
@@ -645,6 +622,158 @@ static bool il_inline_calls(MirModule *m) {
   return changed;
 }
 
+/* ---- dead functions ---- */
+
+static void il_root1(uint32_t fn1, bool *out) {
+  if (fn1 != 0) {
+    out[fn1 - 1] = true;
+  }
+}
+
+static void il_remap1(uint32_t *slot1, const uint32_t *map) {
+  if (*slot1 != 0) {
+    *slot1 = map[*slot1 - 1] + 1;
+  }
+}
+
+void opt_external_roots(const MirModule *m, bool *out) {
+  if (m->entry != MIR_NONE) {
+    out[m->entry] = true;
+  }
+  for (uint32_t i = 0; i < m->funcs.len; i++) {
+    if (m->funcs.ptr[i].linkage == ML_EXPORT) {
+      out[i] = true;
+    }
+  }
+  for (uint32_t v = 0; v < m->vtables.len; v++) {
+    for (uint32_t k = 0; k < m->vtables.ptr[v].nmethods; k++) {
+      out[m->vtables.ptr[v].methods[k]] = true;
+    }
+    il_root1(m->vtables.ptr[v].close_drop, out);
+  }
+  for (uint32_t g = 0; g < m->desc_glue.len; g++) {
+    out[m->desc_glue.ptr[g].eq] = out[m->desc_glue.ptr[g].hash] = true;
+  }
+  for (uint32_t t = 0; t < m->type_defs.len; t++) {
+    const MirTypeDef *td = &m->type_defs.ptr[t];
+    for (uint32_t f = 0; f < td->nfields; f++) {
+      il_root1(td->fields[f].default_fn1, out);
+    }
+    il_root1(td->text_fn1, out);
+    il_root1(td->json_fn1, out);
+  }
+  for (uint32_t a = 0; a < m->alts.len; a++) {
+    il_root1(m->alts.ptr[a].text_fn1, out);
+    il_root1(m->alts.ptr[a].tree_fn1, out);
+    il_root1(m->alts.ptr[a].json_fn1, out);
+  }
+  for (uint32_t o = 0; o < m->obj_hooks.len; o++) {
+    il_root1(m->obj_hooks.ptr[o].text_fn1, out);
+    il_root1(m->obj_hooks.ptr[o].json_fn1, out);
+  }
+}
+
+static bool il_remove_dead(MirModule *m) {
+  MsArena arena = ms_arena_new();
+  bool *live = MS_ARENA_NEW_ARRAY(&arena, bool, m->funcs.len);
+  bool *roots = MS_ARENA_NEW_ARRAY(&arena, bool, (size_t)m->funcs.len + 1);
+  opt_external_roots(m, roots);
+  uint32_t *stack = NULL, n = 0, cap = 0;
+  for (uint32_t i = 0; i < m->funcs.len; i++) {
+    if (roots[i]) {
+      OPT_PUSH(&arena, stack, n, cap, uint32_t, i);
+    }
+  }
+  if (n == 0) {
+    ms_arena_free(&arena);
+    return false;
+  }
+  while (n > 0) {
+    const uint32_t i = stack[--n];
+    if (live[i]) {
+      continue;
+    }
+    live[i] = true;
+    const MirFunc *f = &m->funcs.ptr[i];
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      for (uint32_t k = 0; k < f->blocks.ptr[b].insts.len; k++) {
+        const MirInst *in = &f->blocks.ptr[b].insts.ptr[k];
+        if (in->imm.tag == MI_FUNC && !live[in->imm.a]) {
+          OPT_PUSH(&arena, stack, n, cap, uint32_t, in->imm.a);
+        }
+      }
+    }
+    for (uint32_t k = 0; k < f->ncapture_closers; k++) {
+      if (!live[f->capture_closers[k].func]) {
+        OPT_PUSH(&arena, stack, n, cap, uint32_t, f->capture_closers[k].func);
+      }
+    }
+  }
+  bool all = true;
+  for (uint32_t i = 0; i < m->funcs.len && all; i++) {
+    all = live[i];
+  }
+  if (all) {
+    ms_arena_free(&arena);
+    return false;
+  }
+  uint32_t *map = opt_new_u32_none(&arena, m->funcs.len), next = 0;
+  for (uint32_t i = 0; i < m->funcs.len; i++) {
+    if (live[i]) {
+      map[i] = next;
+      m->funcs.ptr[next++] = m->funcs.ptr[i];
+    } else {
+      mir_func_release(&m->funcs.ptr[i]);
+    }
+  }
+  m->funcs.len = next;
+  for (uint32_t i = 0; i < m->funcs.len; i++) {
+    MirFunc *f = &m->funcs.ptr[i];
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      for (uint32_t k = 0; k < f->blocks.ptr[b].insts.len; k++) {
+        MirInst *in = &f->blocks.ptr[b].insts.ptr[k];
+        if (in->imm.tag == MI_FUNC) {
+          in->imm.a = map[in->imm.a];
+        }
+      }
+    }
+    for (uint32_t k = 0; k < f->ncapture_closers; k++) {
+      f->capture_closers[k].func = map[f->capture_closers[k].func];
+    }
+  }
+  for (uint32_t v = 0; v < m->vtables.len; v++) {
+    for (uint32_t k = 0; k < m->vtables.ptr[v].nmethods; k++) {
+      m->vtables.ptr[v].methods[k] = map[m->vtables.ptr[v].methods[k]];
+    }
+    il_remap1(&m->vtables.ptr[v].close_drop, map);
+  }
+  for (uint32_t g = 0; g < m->desc_glue.len; g++) {
+    m->desc_glue.ptr[g].eq = map[m->desc_glue.ptr[g].eq];
+    m->desc_glue.ptr[g].hash = map[m->desc_glue.ptr[g].hash];
+  }
+  for (uint32_t t = 0; t < m->type_defs.len; t++) {
+    MirTypeDef *td = &m->type_defs.ptr[t];
+    for (uint32_t f = 0; f < td->nfields; f++) {
+      il_remap1(&td->fields[f].default_fn1, map);
+    }
+    il_remap1(&td->text_fn1, map);
+    il_remap1(&td->json_fn1, map);
+  }
+  for (uint32_t a = 0; a < m->alts.len; a++) {
+    il_remap1(&m->alts.ptr[a].tree_fn1, map);
+    il_remap1(&m->alts.ptr[a].text_fn1, map);
+    il_remap1(&m->alts.ptr[a].json_fn1, map);
+  }
+  for (uint32_t o = 0; o < m->obj_hooks.len; o++) {
+    il_remap1(&m->obj_hooks.ptr[o].text_fn1, map);
+    il_remap1(&m->obj_hooks.ptr[o].json_fn1, map);
+  }
+  m->entry = m->entry == MIR_NONE ? MIR_NONE : map[m->entry];
+  mir_funcs_reindex(m);
+  ms_arena_free(&arena);
+  return true;
+}
+
 /* ---- recursion checks ---- */
 
 static bool il_strip_checks(MirFunc *f) {
@@ -718,30 +847,14 @@ static bool il_strip_depth(MirModule *m, bool early) {
 
 static bool il_inline_always_func(MirModule *m, uint32_t fi, const bool *is_always) {
   MirFunc *f = &m->funcs.ptr[fi];
-  bool has_site = false;
-  for (uint32_t bi = 0; bi < f->blocks.len && !has_site; bi++) {
-    const MirBlockData *blk = &f->blocks.ptr[bi];
-    for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
-      uint32_t gi = 0;
-      if (il_call_target(&blk->insts.ptr[ii], &gi) && gi != fi && is_always[gi]) {
-        has_site = true;
-        break;
-      }
-    }
-  }
-  if (!has_site) {
-    return false;
-  }
   bool changed = false;
   for (uint32_t bi = (uint32_t)f->blocks.len; bi > 0; bi--) {
     const uint32_t ninsts = (uint32_t)f->blocks.ptr[bi - 1].insts.len;
     for (uint32_t ii = ninsts; ii > 0; ii--) {
-      const MirInst *inst = &f->blocks.ptr[bi - 1].insts.ptr[ii - 1];
       uint32_t gi = 0;
-      if (il_call_target(inst, &gi) && gi != fi && is_always[gi]) {
+      if (il_call_target(&f->blocks.ptr[bi - 1].insts.ptr[ii - 1], &gi) && gi != fi && is_always[gi]) {
         const MirFunc *callee = &m->funcs.ptr[gi];
-        const bool ret_own = mir_needs_drop(m, callee->ret) && !callee->ret_borrowed;
-        (void)opt_inline_at(m, f, bi - 1, ii - 1, callee, ret_own);
+        (void)opt_inline_at(m, f, bi - 1, ii - 1, callee, mir_needs_drop(m, callee->ret) && !callee->ret_borrowed);
         changed = true;
       }
     }
@@ -783,7 +896,7 @@ bool opt_inline_always(MirModule *m) {
   }
   ms_arena_free(&arena);
   if (changed) {
-    (void)opt_inline_remove_dead(m);
+    (void)il_remove_dead(m);
   }
   return changed;
 }
@@ -809,6 +922,6 @@ bool opt_inline(MirModule *m) {
   changed |= opt_inline_fuse_captured(m);
   changed |= opt_inline_closures(m);
   changed |= il_strip_depth(m, false);
-  changed |= opt_inline_remove_dead(m);
+  changed |= il_remove_dead(m);
   return changed;
 }

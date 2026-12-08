@@ -228,28 +228,15 @@ OptInlineGraph opt_inline_direct_graph(MsArena *arena, const MirModule *m);
 bool *opt_inline_cyclic(MsArena *arena, const OptInlineGraph *g);
 bool opt_inline_always(MirModule *m);
 uint32_t opt_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, const MirFunc *callee, bool ret_own);
-bool opt_inline_remove_dead(MirModule *m);
 void opt_external_roots(const MirModule *m, bool *out);
 bool opt_inline_specialize_sort_thunks(MirModule *m);
 bool opt_inline_specialize_closure_args(MirModule *m);
 bool opt_inline_closures(MirModule *m);
 bool opt_inline_fuse_captured(MirModule *m);
 MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f);
+OptFieldTab opt_inline_field_scan(MsArena *arena, const MirModule *m, uint32_t nfuncs, bool closure);
 bool opt_inline_ifaces(MirModule *m);
 bool opt_inline_specialize_iface_args(MirModule *m);
-
-typedef struct IcKnown {
-  uint32_t n;
-  uint32_t *code;
-  const MirValue **caps;
-  uint32_t *ncaps;
-  uint32_t count;
-} IcKnown;
-
-bool ic_known_has(const IcKnown *k, MirValue v);
-IcKnown ic_known_aliased(MsArena *arena, const MirModule *m, const MirFunc *f);
-bool ic_delete_unused(MirModule *m, uint32_t fi);
-bool ic_closure_usable(const MirFunc *f);
 
 /* ---- fast-path builder helpers ---- */
 
