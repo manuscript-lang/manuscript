@@ -377,7 +377,7 @@ bool fn_optional_extern_call(LowerFn *fn, MsName name, uint32_t module, const Mi
 }
 
 bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret,
-                    MirValue *out) {
+                    const StatusGeneric *generic, MirValue *out) {
   uint32_t alt = 0;
   MirTy payload_ty = MIR_VOID;
   const MsNativeSig *sig = ms_native_sig_find(ms_names_span(&fn->cx->module->names, name));
@@ -388,19 +388,7 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
       nargs + 2 > NS_MAX_PARAMS) {
     return false;
   }
-  uint32_t tree_ctor = MIR_NONE;
-  if (ms_span_is_text(ms_names_span(&fn->cx->module->names, name), "msstd_json_decode") &&
-      mir_json_tree_shape(fn->cx->module, payload_ty)) {
-    /* The untyped tree is built by the runtime through a constructor of this layout, not read through its
-     * shape; the call's last operand, `ignore_unknown_fields`, has no meaning there. */
-    tree_ctor = mir_json_tree_ctor(fn->cx->module, payload_ty);
-    name = mir_name(fn->cx->module, ms_span_of_text("msstd_json_parse_tree"));
-    sig = ms_native_sig_find(ms_span_of_text("msstd_json_parse_tree"));
-    if (tree_ctor == MIR_NONE || sig == NULL || nargs == 0) {
-      return false;
-    }
-    nargs--;
-  }
+  const bool shaped = derived && generic != NULL && generic->type_arg != MIR_NONE;
   const bool has_err = derived || (sig->count > 0 && sig->kinds[sig->count - 1] == NS_ERR_SLOT);
   /* `T?!`: the runtime writes a `T` and answers `MS_STATUS_NONE` for none. */
   const MirTy ok_ty = payload_ty;
@@ -415,8 +403,8 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   }
   /* A native that fills a value by shape still takes its out address when the value is `Void`: it gets a scratch slot. */
   const uint32_t err_params = has_err ? 1u : 0u;
-  const bool scratch_out = !has_out && by_shape && sig->count > err_params &&
-                           sig->kinds[sig->count - err_params - 1] == NS_ADDR_MUT;
+  const bool scratch_out = !has_out && (shaped || (by_shape && sig->count > err_params &&
+                                                   sig->kinds[sig->count - err_params - 1] == NS_ADDR_MUT));
   const uint32_t tail = err_params + (has_out || scratch_out ? 1u : 0u);
   if (!derived && sig->count < tail) {
     return false;
@@ -433,9 +421,15 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
   uint32_t shape_at = NS_MAX_PARAMS;
   MirTy shape_ty = payload_ty;
   bool shape_from_operand = false;
+  if (shaped) {
+    /* A generic extern takes the shape table of its type argument first, and a value of that type by address. */
+    shape_ty = generic->type_arg;
+    shape_at = count++;
+  }
   for (uint32_t at = 0; at < operands; at++) {
     /* Derived: an optional is a presence flag and its payload; any other operand goes through as it is. */
-    const uint8_t kind = !derived ? sig->kinds[at] : derived_kind(fn, args[at]);
+    const bool by_address = shaped && source < nargs && (generic->by_address >> source & 1u) != 0;
+    const uint8_t kind = !derived ? sig->kinds[at] : by_address ? NS_ADDR_IN : derived_kind(fn, args[at]);
     if (count + 4 > NS_MAX_PARAMS) {
       return false;
     }
@@ -478,10 +472,9 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
         shape_from_operand = true;
       }
       wanted[count++] = mir_b_slot_with(&fn->b, ty, operand, false);
-    } else if (kind == NS_VALUE_DESC && tree_ctor != MIR_NONE) {
-      wanted[count++] = mir_b_type_desc(&fn->b, payload_ty);
-    } else if (kind == NS_TREE_CTOR && tree_ctor != MIR_NONE) {
-      wanted[count++] = fn_emit0(fn, MOP_FuncAddr, mir_imm_func(tree_ctor), MIR_PTR);
+    } else if (by_address) {
+      const MirValue operand = args[source++];
+      wanted[count++] = mir_b_slot_with(&fn->b, mir_b_ty(&fn->b, operand), operand, false);
     } else if (kind == NS_VALUE_DESC) {
       return false;
     } else if (source < nargs) {

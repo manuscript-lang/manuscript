@@ -600,6 +600,14 @@ static bool decode(Decode *state, uint32_t shape_index, uint32_t id, uint8_t *sl
 uint8_t msstd_json_decode(const MsShapeTable *table, const MsString *text, uint8_t has_max_bytes,
                           int64_t max_bytes, uint8_t has_max_depth, int64_t max_depth, uint8_t has_max_values,
                           int64_t max_values, uint8_t ignore_unknown_fields, void *out, MsString *err) {
+  const MsShape *root_shape = ms_shape_at(table, table->image->root);
+  const MsShapeHook *root_hook = ms_shape_hook(table, table->image->root);
+  if ((root_shape->flags & MS_SHAPE_JSON_TREE) != 0 && root_shape->kind == MS_SHAPE_ALTERNATIVE && root_hook != NULL &&
+      root_hook->tree_ctor != NULL && root_hook->desc != NULL) {
+    /* The untyped tree is built straight from the text through its constructor, not read through a document. */
+    return msstd_json_parse_tree(text, has_max_bytes, max_bytes, has_max_depth, max_depth, has_max_values, max_values,
+                                 root_hook->desc, root_hook->tree_ctor, out, err);
+  }
   void *doc = NULL;
   uint32_t root = 0;
   const uint8_t parsed = msstd_json_parse(text, has_max_bytes, max_bytes, has_max_depth, max_depth,

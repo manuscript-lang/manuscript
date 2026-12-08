@@ -696,7 +696,7 @@ static bool native_on(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owne
     }
   }
   if (sig->status && mir_ty_data(fn->cx->module, ret)->kind == MK_ALT && slot == MIR_NONE &&
-      fn_status_call(fn, name, UINT32_MAX, args, argc, ret, out)) {
+      fn_status_call(fn, name, UINT32_MAX, args, argc, ret, NULL, out)) {
     return true;
   }
   MirValue wanted[NS_MAX_PARAMS];

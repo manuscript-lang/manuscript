@@ -476,7 +476,8 @@ uint8_t msstd_json_w_value(void *writer, const MsShapeTable *table, const void *
 
 uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8_t has_max_bytes,
                              int64_t max_bytes, uint8_t has_indent, int64_t indent, uint8_t strict,
-                             uint8_t html_safe, MsString *out) {
+                             uint8_t html_safe, MsString *out, MsString *err) {
+  (void)err; /* a failure here has no text beyond its status */
   JsonWriter writer;
   json_writer_init(&writer, has_max_bytes, max_bytes, has_indent, indent);
   if (html_safe != 0) {
