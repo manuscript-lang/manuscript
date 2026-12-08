@@ -21,3 +21,13 @@ export extern fn msstd_decimal_to_fixed(
 	digits Int,
 	mode RoundingMode?,
 ) String!
+
+export extern fn msstd_decimal_add(left, right Decimal) Decimal
+
+export extern fn msstd_decimal_subtract(left, right Decimal) Decimal
+
+export extern fn msstd_decimal_multiply(left, right Decimal) Decimal
+
+export extern fn msstd_decimal_divide(left, right Decimal) Decimal
+
+export extern fn msstd_decimal_negate(value Decimal) Decimal

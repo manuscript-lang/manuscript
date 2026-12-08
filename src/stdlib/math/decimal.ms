@@ -1,9 +1,14 @@
 import (
 	panic from "@std/core.ms",
 
+	msstd_decimal_add,
 	msstd_decimal_compare,
+	msstd_decimal_divide,
+	msstd_decimal_multiply,
+	msstd_decimal_negate,
 	msstd_decimal_parse,
 	msstd_decimal_round,
+	msstd_decimal_subtract,
 	msstd_decimal_to_fixed,
 	msstd_decimal_to_float,
 	msstd_decimal_to_string,
@@ -26,6 +31,32 @@ export extern type Decimal
 // Returns an independent copy of this value.
 fn Decimal.clone() Decimal {
 	return self
+}
+
+// Returns the exact sum, rounded half to even at 34 digits; the `+` operator.
+fn Decimal.add(other Decimal) Decimal {
+	return msstd_decimal_add(self, other)
+}
+
+// Returns the exact difference, rounded half to even at 34 digits; the `-` operator.
+fn Decimal.subtract(other Decimal) Decimal {
+	return msstd_decimal_subtract(self, other)
+}
+
+// Returns the exact product, rounded half to even at 34 digits; the `*` operator.
+fn Decimal.multiply(other Decimal) Decimal {
+	return msstd_decimal_multiply(self, other)
+}
+
+// Returns the quotient rounded half to even at 34 digits; the `/` operator. A zero
+// divisor is a programming fault.
+fn Decimal.divide(other Decimal) Decimal {
+	return msstd_decimal_divide(self, other)
+}
+
+// Returns this value with its sign flipped; the unary `-` operator.
+fn Decimal.negate() Decimal {
+	return msstd_decimal_negate(self)
 }
 
 // Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`;
