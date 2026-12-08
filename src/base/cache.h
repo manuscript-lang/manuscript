@@ -103,8 +103,18 @@ MS_NODISCARD bool ms_cache_link_store(MsCache *cache, MsSpan key, MsSpan bytes);
 /* In VERIFY mode: if a `.mslink` entry already exists for `key`, checks byte equality against `fresh_bytes`. */
 MS_NODISCARD bool ms_cache_link_verify_bytes(const MsCache *cache, MsSpan key, MsSpan fresh_bytes, MsStrBuild *why);
 
-/* Prunes old `<compiler_id>` generation dirs beyond MS_CACHE_KEEP_GENERATIONS and sweeps LRU `.o`, `.msmod`, and
- * `.mslink` files in the active generation down to 80% of `cache->max_bytes`, keeping any key listed in `keep_keys`. */
+/* True when a non-empty `.stamp` exists for `key` (only in ON mode); appends its bytes to `bytes_out`. */
+MS_NODISCARD bool ms_cache_stamp_lookup(const MsCache *cache, MsSpan key, MsStrBuild *bytes_out);
+
+/* Atomically stores `.stamp` `bytes` for `key`. Returns false if unwritable. */
+MS_NODISCARD bool ms_cache_stamp_store(MsCache *cache, MsSpan key, MsSpan bytes);
+
+/* Portable regular-file stat (size + mtime in nanoseconds). Returns false if missing or a directory. */
+MS_NODISCARD bool ms_cache_stat_file(MsSpan path, uint64_t *size_out, int64_t *mtime_ns_out);
+
+/* Prunes old `<compiler_id>` generation dirs beyond MS_CACHE_KEEP_GENERATIONS and sweeps LRU `.o`, `.msmod`,
+ * `.mslink`, and `.stamp` files in the active generation down to 80% of `cache->max_bytes`, keeping any key
+ * listed in `keep_keys`. Also removes stale `.tmp.*` files older than 1 hour. */
 void ms_cache_prune(const MsCache *cache, const MsSpan *keep_keys, size_t keep_count);
 
 /* Removes `root` (`.ms-cache/`) recursively. Sets `*existed` to true when `root` existed before removal. */

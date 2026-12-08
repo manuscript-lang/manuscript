@@ -12,6 +12,8 @@
 #include "base/dir.h"
 #include "base/env.h"
 #include "base/file.h"
+#include "base/hash.h"
+#include "base/lz4.h"
 #include "base/ostext.h"
 #include "base/path.h"
 #include "base/process.h"
@@ -555,15 +557,58 @@ static bool bucket_read_lookup(MsSpan dir, MsSpan key, const char *ext, MsStrBui
 
 bool ms_cache_mod_lookup(const MsCache *cache, MsSpan key, MsStrBuild *bytes_out) {
   if (cache->mode == MS_CACHE_OFF || ms_string_is_empty(&cache->mod_dir)) return false;
-  return bucket_read_lookup(ms_string_span(&cache->mod_dir), key, ".msmod", bytes_out);
+  MsStrBuild raw = ms_strbuild_new();
+  bool hit = bucket_read_lookup(ms_string_span(&cache->mod_dir), key, ".msmod", &raw);
+  if (hit) {
+    const MsSpan data = ms_strbuild_span(&raw);
+    if (ms_lz4_is_framed(data)) {
+      hit = ms_lz4_decompress(data, bytes_out);
+    } else {
+      ms_strbuild_append(bytes_out, data);
+    }
+  }
+  ms_strbuild_free(&raw);
+  return hit;
 }
 
 bool ms_cache_mod_store(MsCache *cache, MsSpan key, MsSpan bytes) {
-  return bucket_store(cache, ms_string_span(&cache->mod_dir), key, ".msmod", bytes, NULL);
+  if (cache->mode == MS_CACHE_OFF || !cache->writable || bytes.len == 0) return false;
+  MsStrBuild comp = ms_strbuild_new();
+  ms_lz4_compress(bytes, &comp);
+  const bool ok = bucket_store(cache, ms_string_span(&cache->mod_dir), key, ".msmod", ms_strbuild_span(&comp), NULL);
+  ms_strbuild_free(&comp);
+  return ok;
 }
 
 bool ms_cache_mod_verify_bytes(const MsCache *cache, MsSpan key, MsSpan fresh_bytes, MsStrBuild *why) {
-  return bucket_verify_bytes(cache, ms_string_span(&cache->mod_dir), key, ".msmod", fresh_bytes, why);
+  if (cache->mode != MS_CACHE_VERIFY || ms_string_is_empty(&cache->mod_dir)) return true;
+  MsStrBuild path = ms_strbuild_new();
+  bucket_path(ms_string_span(&cache->mod_dir), key, ".msmod", &path);
+  MsBytes raw = {0};
+  const bool existed = ms_file_read(ms_strbuild_span(&path), &raw);
+  ms_strbuild_free(&path);
+  if (!existed) return true;
+  MsStrBuild decoded = ms_strbuild_new();
+  const MsSpan rspan = ms_bytes_span(&raw);
+  bool same = false;
+  size_t cached_len = rspan.len;
+  if (ms_lz4_is_framed(rspan)) {
+    if (ms_lz4_decompress(rspan, &decoded)) {
+      const MsSpan dspan = ms_strbuild_span(&decoded);
+      cached_len = dspan.len;
+      same = ms_span_equal(dspan, fresh_bytes);
+    }
+  } else {
+    same = ms_span_equal(rspan, fresh_bytes);
+  }
+  if (!same) {
+    ms_strbuild_append_text(why, "MS_CACHE=verify mismatch for key ");
+    ms_strbuild_append(why, key);
+    ms_strbuild_printf(why, ": cached %zu bytes != fresh %zu bytes", cached_len, fresh_bytes.len);
+  }
+  ms_strbuild_free(&decoded);
+  ms_bytes_free(&raw);
+  return same;
 }
 
 bool ms_cache_link_lookup(const MsCache *cache, MsSpan key, MsStrBuild *bytes_out) {
@@ -577,6 +622,20 @@ bool ms_cache_link_store(MsCache *cache, MsSpan key, MsSpan bytes) {
 
 bool ms_cache_link_verify_bytes(const MsCache *cache, MsSpan key, MsSpan fresh_bytes, MsStrBuild *why) {
   return bucket_verify_bytes(cache, ms_string_span(&cache->link_dir), key, ".mslink", fresh_bytes, why);
+}
+
+bool ms_cache_stamp_lookup(const MsCache *cache, MsSpan key, MsStrBuild *bytes_out) {
+  if (cache->mode != MS_CACHE_ON || ms_string_is_empty(&cache->link_dir)) return false;
+  return bucket_read_lookup(ms_string_span(&cache->link_dir), key, ".stamp", bytes_out);
+}
+
+bool ms_cache_stamp_store(MsCache *cache, MsSpan key, MsSpan bytes) {
+  return bucket_store(cache, ms_string_span(&cache->link_dir), key, ".stamp", bytes, NULL);
+}
+
+bool ms_cache_stat_file(MsSpan path, uint64_t *size_out, int64_t *mtime_ns_out) {
+  bool is_dir = false;
+  return stat_info(path, size_out, mtime_ns_out, &is_dir) && !is_dir;
 }
 
 typedef struct CacheItem {
@@ -634,15 +693,43 @@ static void prune_generations(const MsCache *cache) {
   ms_free(gens);
 }
 
-static bool key_is_kept(MsSpan key, const MsSpan *keep_keys, size_t keep_count) {
-  for (size_t i = 0; i < keep_count; i++) {
-    if (ms_span_equal(key, keep_keys[i])) return true;
+typedef struct KeepSet {
+  MsSpan *table;
+  size_t mask;
+} KeepSet;
+
+static void keep_set_init(KeepSet *set, const MsSpan *keys, size_t count) {
+  *set = (KeepSet){0};
+  if (count == 0) return;
+  size_t cap = 16;
+  while (cap < count * 2) cap <<= 1;
+  set->table = ms_alloc_zeroed(cap * sizeof *set->table);
+  set->mask = cap - 1;
+  for (size_t i = 0; i < count; i++) {
+    if (keys[i].len == 0) continue;
+    size_t slot = (size_t)ms_hash_span(keys[i]) & set->mask;
+    while (set->table[slot].len != 0) {
+      if (ms_span_equal(set->table[slot], keys[i])) break;
+      slot = (slot + 1) & set->mask;
+    }
+    set->table[slot] = keys[i];
+  }
+}
+
+static bool keep_set_has(const KeepSet *set, MsSpan key) {
+  if (set->table == NULL || key.len == 0) return false;
+  size_t slot = (size_t)ms_hash_span(key) & set->mask;
+  while (set->table[slot].len != 0) {
+    if (ms_span_equal(set->table[slot], key)) return true;
+    slot = (slot + 1) & set->mask;
   }
   return false;
 }
 
-static void collect_bucket_items(MsSpan bucket_dir, MsSpan ext, CacheItem **items, size_t *count, size_t *cap,
-                                 uint64_t *total) {
+static const int64_t STALE_TMP_NS = INT64_C(3600) * INT64_C(1000000000);
+
+static void collect_bucket_items(MsSpan bucket_dir, MsSpan ext, MsSpan ext2, int64_t now_ns, CacheItem **items,
+                                 size_t *count, size_t *cap, uint64_t *total) {
   MsDirEntryList shards = {0};
   if (bucket_dir.len == 0 || !ms_dir_list(bucket_dir, &shards)) return;
   for (size_t si = 0; si < shards.len; si++) {
@@ -654,7 +741,25 @@ static void collect_bucket_items(MsSpan bucket_dir, MsSpan ext, CacheItem **item
       for (size_t fi = 0; fi < files.len; fi++) {
         if (files.ptr[fi].kind != MS_PATH_FILE) continue;
         const MsSpan fname = ms_string_span(&files.ptr[fi].name);
-        if (fname.len <= ext.len || fname.ptr[0] == '.' || !ms_span_ends_with(fname, ext)) continue;
+        if (ms_span_starts_with_text(fname, ".tmp.")) {
+          MsStrBuild fpath = ms_strbuild_new();
+          ms_path_append_joined(&fpath, ms_strbuild_span(&shard_dir), fname);
+          int64_t mt = 0;
+          if (now_ns > 0 && stat_info(ms_strbuild_span(&fpath), NULL, &mt, NULL) &&
+              mt < now_ns && (uint64_t)now_ns - (uint64_t)mt >= (uint64_t)STALE_TMP_NS) {
+            ms_path_remove(ms_strbuild_span(&fpath));
+          }
+          ms_strbuild_free(&fpath);
+          continue;
+        }
+        size_t match_ext = 0;
+        if (fname.len > ext.len && fname.ptr[0] != '.' && ms_span_ends_with(fname, ext)) {
+          match_ext = ext.len;
+        } else if (ext2.len > 0 && fname.len > ext2.len && fname.ptr[0] != '.' && ms_span_ends_with(fname, ext2)) {
+          match_ext = ext2.len;
+        } else {
+          continue;
+        }
         MsStrBuild fpath = ms_strbuild_new();
         ms_path_append_joined(&fpath, ms_strbuild_span(&shard_dir), fname);
         uint64_t sz = 0;
@@ -666,7 +771,7 @@ static void collect_bucket_items(MsSpan bucket_dir, MsSpan ext, CacheItem **item
             *items = ms_realloc(*items, *cap * sizeof **items);
           }
           (*items)[(*count)++] = (CacheItem){.path = ms_strbuild_finish(&fpath),
-                                             .key = ms_string_from_span(ms_span_of(fname.ptr, fname.len - ext.len)),
+                                             .key = ms_string_from_span(ms_span_of(fname.ptr, fname.len - match_ext)),
                                              .size = sz,
                                              .mtime_ns = mt};
         } else {
@@ -683,21 +788,32 @@ static void collect_bucket_items(MsSpan bucket_dir, MsSpan ext, CacheItem **item
 void ms_cache_prune(const MsCache *cache, const MsSpan *keep_keys, size_t keep_count) {
   if (cache->mode == MS_CACHE_OFF || !cache->writable || cache->max_bytes == 0) return;
   prune_generations(cache);
+  int64_t now_ns = 0;
+  uv_timespec64_t now;
+  if (uv_clock_gettime(UV_CLOCK_REALTIME, &now) == 0) {
+    now_ns = (int64_t)now.tv_sec * INT64_C(1000000000) + (int64_t)now.tv_nsec;
+  }
   CacheItem *items = NULL;
   size_t count = 0;
   size_t cap = 0;
   uint64_t total = 0;
-  collect_bucket_items(ms_string_span(&cache->obj_dir), ms_span_of_text(".o"), &items, &count, &cap, &total);
-  collect_bucket_items(ms_string_span(&cache->mod_dir), ms_span_of_text(".msmod"), &items, &count, &cap, &total);
-  collect_bucket_items(ms_string_span(&cache->link_dir), ms_span_of_text(".mslink"), &items, &count, &cap, &total);
+  collect_bucket_items(ms_string_span(&cache->obj_dir), ms_span_of_text(".o"), (MsSpan){0}, now_ns, &items, &count,
+                       &cap, &total);
+  collect_bucket_items(ms_string_span(&cache->mod_dir), ms_span_of_text(".msmod"), (MsSpan){0}, now_ns, &items, &count,
+                       &cap, &total);
+  collect_bucket_items(ms_string_span(&cache->link_dir), ms_span_of_text(".mslink"), ms_span_of_text(".stamp"), now_ns,
+                       &items, &count, &cap, &total);
   if (total > cache->max_bytes && count > 0) {
+    KeepSet kept;
+    keep_set_init(&kept, keep_keys, keep_count);
     const uint64_t target = (cache->max_bytes / PRUNE_TARGET_DEN) * PRUNE_TARGET_NUM;
     ms_sort((uint8_t *)items, count, sizeof *items, compare_oldest_first, NULL);
     for (size_t i = 0; i < count && total > target; i++) {
-      if (key_is_kept(ms_string_span(&items[i].key), keep_keys, keep_count)) continue;
+      if (keep_set_has(&kept, ms_string_span(&items[i].key))) continue;
       ms_path_remove(ms_string_span(&items[i].path));
       if (total >= items[i].size) total -= items[i].size;
     }
+    ms_free(kept.table);
   }
   for (size_t i = 0; i < count; i++) {
     ms_string_release(&items[i].path);

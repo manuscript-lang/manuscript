@@ -196,6 +196,9 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
       .cache = cache,
       .mod_cache = mod_cache.mode != MS_CACHE_OFF ? &mod_cache : NULL,
       .no_mod_cache = checked->all_std || recover,
+      .defer_mod_prune = checked->defer_cache_prune,
+      .mod_keep_keys = checked->defer_cache_prune ? &checked->mod_keep_keys : NULL,
+      .mod_any_stored = &checked->mod_any_stored,
   };
   ms_check_graph_with(&checked->program, &checked->names, graph, &check_options);
   ms_cache_close(&mod_cache);
@@ -282,6 +285,7 @@ int ms_checked_input_report_json(const MsCheckedInput *checked) {
 
 void ms_checked_input_free(MsCheckedInput *checked) {
   finding_list_free(&checked->findings);
+  ms_strbuild_free(&checked->mod_keep_keys);
   if (checked->checked) {
     ms_check_program_free(&checked->program);
   }

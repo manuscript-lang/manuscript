@@ -2,9 +2,11 @@
  * the graph then has no modules and one diagnostic. */
 #include <errno.h>
 
+#include "base/alloc.h"
 #include "base/dir.h"
 #include "base/fatal.h"
 #include "base/file.h"
+#include "base/hash.h"
 #include "base/path.h"
 #include "base/utf8.h"
 #include "base/message.h"
@@ -15,6 +17,29 @@
 
 MS_LIST_DEFINE(ModuleList, module_list, MsGraphModule)
 MS_LIST_DEFINE(GraphDiagList, graph_diag_list, MsGraphDiag)
+
+typedef struct LoadedSlot {
+  MsSpan key;
+  size_t index;
+} LoadedSlot;
+
+typedef struct LoadedMap {
+  LoadedSlot *slots;
+  size_t cap;
+  size_t len;
+} LoadedMap;
+
+typedef struct ResolveSlot {
+  MsSpan dir;
+  MsSpan spec;
+  MsSpan target;
+} ResolveSlot;
+
+typedef struct ResolveCache {
+  ResolveSlot *slots;
+  size_t cap;
+  size_t len;
+} ResolveCache;
 
 typedef enum FailureKind {
   FAIL_DIAGNOSTIC, /* a finished diagnostic */
@@ -37,6 +62,8 @@ typedef struct Loader {
   ModuleList modules;
   MsSpanList active;  /* canonical paths being loaded, for cycle text */
   MsSpanList loaded;  /* canonical path of modules[i] */
+  LoadedMap loaded_map;
+  ResolveCache resolve_cache;
   GraphDiagList diagnostics;
   bool recover;      /* MsLoadOptions.recover */
   bool imports_only; /* MsLoadOptions.imports_only */
@@ -130,6 +157,90 @@ static bool find_span(const MsSpanList *list, MsSpan item, size_t *at) {
     }
   }
   return false;
+}
+
+static bool loaded_map_get(const LoadedMap *map, MsSpan key, size_t *out) {
+  if (map->cap == 0 || key.len == 0) return false;
+  size_t slot = (size_t)ms_hash_span(key) & (map->cap - 1);
+  while (map->slots[slot].key.len != 0) {
+    if (ms_span_equal(map->slots[slot].key, key)) {
+      *out = map->slots[slot].index;
+      return true;
+    }
+    slot = (slot + 1) & (map->cap - 1);
+  }
+  return false;
+}
+
+static void loaded_map_put(LoadedMap *map, MsSpan key, size_t index) {
+  if (key.len == 0) return;
+  if (map->len * 2 >= map->cap) {
+    const size_t ncap = map->cap == 0 ? 64 : map->cap * 2;
+    LoadedSlot *nslots = ms_alloc_zeroed(ncap * sizeof *nslots);
+    for (size_t i = 0; i < map->cap; i++) {
+      if (map->slots[i].key.len == 0) continue;
+      size_t s = (size_t)ms_hash_span(map->slots[i].key) & (ncap - 1);
+      while (nslots[s].key.len != 0) s = (s + 1) & (ncap - 1);
+      nslots[s] = map->slots[i];
+    }
+    ms_free(map->slots);
+    map->slots = nslots;
+    map->cap = ncap;
+  }
+  size_t slot = (size_t)ms_hash_span(key) & (map->cap - 1);
+  while (map->slots[slot].key.len != 0) {
+    if (ms_span_equal(map->slots[slot].key, key)) {
+      map->slots[slot].index = index;
+      return;
+    }
+    slot = (slot + 1) & (map->cap - 1);
+  }
+  map->slots[slot] = (LoadedSlot){.key = key, .index = index};
+  map->len++;
+}
+
+static uint64_t hash_dir_spec(MsSpan dir, MsSpan spec) {
+  return ms_hash_span(dir) * UINT64_C(0x9e3779b97f4a7c15) ^ ms_hash_span(spec);
+}
+
+static bool resolve_cache_get(const ResolveCache *cache, MsSpan dir, MsSpan spec, MsSpan *out) {
+  if (cache->cap == 0 || spec.len == 0) return false;
+  size_t slot = (size_t)hash_dir_spec(dir, spec) & (cache->cap - 1);
+  while (cache->slots[slot].spec.len != 0) {
+    if (ms_span_equal(cache->slots[slot].spec, spec) && ms_span_equal(cache->slots[slot].dir, dir)) {
+      *out = cache->slots[slot].target;
+      return true;
+    }
+    slot = (slot + 1) & (cache->cap - 1);
+  }
+  return false;
+}
+
+static void resolve_cache_put(ResolveCache *cache, MsSpan dir, MsSpan spec, MsSpan target) {
+  if (spec.len == 0) return;
+  if (cache->len * 2 >= cache->cap) {
+    const size_t ncap = cache->cap == 0 ? 128 : cache->cap * 2;
+    ResolveSlot *nslots = ms_alloc_zeroed(ncap * sizeof *nslots);
+    for (size_t i = 0; i < cache->cap; i++) {
+      if (cache->slots[i].spec.len == 0) continue;
+      size_t s = (size_t)hash_dir_spec(cache->slots[i].dir, cache->slots[i].spec) & (ncap - 1);
+      while (nslots[s].spec.len != 0) s = (s + 1) & (ncap - 1);
+      nslots[s] = cache->slots[i];
+    }
+    ms_free(cache->slots);
+    cache->slots = nslots;
+    cache->cap = ncap;
+  }
+  size_t slot = (size_t)hash_dir_spec(dir, spec) & (cache->cap - 1);
+  while (cache->slots[slot].spec.len != 0) {
+    if (ms_span_equal(cache->slots[slot].spec, spec) && ms_span_equal(cache->slots[slot].dir, dir)) {
+      cache->slots[slot].target = target;
+      return;
+    }
+    slot = (slot + 1) & (cache->cap - 1);
+  }
+  cache->slots[slot] = (ResolveSlot){.dir = dir, .spec = spec, .target = target};
+  cache->len++;
 }
 
 static bool overlay_text(const MsOverlay *overlay, MsSpan path, MsSpan *text) {
@@ -257,7 +368,7 @@ static bool load_missing(Loader *loader, MsSpan importer, const MsImport *item, 
   ms_strbuild_free(&joined);
   const MsSpan canonical = ms_message_take_builder(loader->arena, &cleaned);
   size_t at = 0;
-  if (find_span(&loader->loaded, canonical, &at)) {
+  if (loaded_map_get(&loader->loaded_map, canonical, &at)) {
     *index = (int32_t)at;
     return true;
   }
@@ -269,6 +380,7 @@ static bool load_missing(Loader *loader, MsSpan importer, const MsImport *item, 
                                                      .missing = true,
                                                      .syntax = (MsModule){0},
                                                      .targets = targets});
+  loaded_map_put(&loader->loaded_map, canonical, loader->loaded.len);
   ms_span_list_push(&loader->loaded, canonical);
   return true;
 }
@@ -278,17 +390,21 @@ static bool import_module(Loader *loader, MsSpan importer, MsSpan file, const Ms
                           Failure *failure) {
   MsProjectError error = {0};
   MsSpan target = {0};
-  if (!ms_project_resolve_in(loader->arena, loader->manifest, loader->root, loader->overlay, importer,
-                             item->path, &target, &error)) {
-    const MsSpan message = ms_project_explain(loader->arena, &error, item->path);
-    if (loader->recover && error.kind == MS_PERR_PATH && error.os_error == ENOENT) {
-      /* An editor keeps checking: the missing file is a module with nothing in it, and the diagnostic says so. */
-      graph_diag_list_push(&loader->diagnostics, resolution(file, item->pos, ms_project_explain_absolute(loader->arena, &error, item->path)));
-      return load_missing(loader, importer, item, index);
+  const MsSpan importer_dir = ms_path_parent(importer);
+  if (!resolve_cache_get(&loader->resolve_cache, importer_dir, item->path, &target)) {
+    if (!ms_project_resolve_in(loader->arena, loader->manifest, loader->root, loader->overlay, importer,
+                               item->path, &target, &error)) {
+      const MsSpan message = ms_project_explain(loader->arena, &error, item->path);
+      if (loader->recover && error.kind == MS_PERR_PATH && error.os_error == ENOENT) {
+        /* An editor keeps checking: the missing file is a module with nothing in it, and the diagnostic says so. */
+        graph_diag_list_push(&loader->diagnostics, resolution(file, item->pos, ms_project_explain_absolute(loader->arena, &error, item->path)));
+        return load_missing(loader, importer, item, index);
+      }
+      failure->kind = FAIL_DIAGNOSTIC;
+      failure->diag = resolution(file, item->pos, message);
+      return false;
     }
-    failure->kind = FAIL_DIAGNOSTIC;
-    failure->diag = resolution(file, item->pos, message);
-    return false;
+    resolve_cache_put(&loader->resolve_cache, ms_arena_copy(loader->arena, importer_dir), item->path, target);
   }
   if (visit(loader, target, index, failure)) {
     return true;
@@ -342,6 +458,7 @@ static bool load(Loader *loader, MsSpan canonical, MsSpan file, int32_t *index, 
                                                      .syntax = module,
                                                      .targets = targets,
                                                      .deferred_parse = deferred});
+  loaded_map_put(&loader->loaded_map, canonical, loader->loaded.len);
   ms_span_list_push(&loader->loaded, canonical);
   return true;
 }
@@ -353,7 +470,7 @@ static bool visit(Loader *loader, MsSpan canonical, int32_t *index, Failure *fai
     *failure = cycle_failure(loader, at, canonical);
     return false;
   }
-  if (find_span(&loader->loaded, canonical, &at)) {
+  if (loaded_map_get(&loader->loaded_map, canonical, &at)) {
     *index = (int32_t)at;
     return true;
   }
@@ -634,6 +751,8 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
   graph_diag_list_free(&loader.diagnostics);
   ms_span_list_free(&loader.active);
   ms_span_list_free(&loader.loaded);
+  ms_free(loader.loaded_map.slots);
+  ms_free(loader.resolve_cache.slots);
   ms_manifest_free(&manifest);
 }
 
