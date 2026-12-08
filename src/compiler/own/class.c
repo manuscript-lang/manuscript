@@ -1,6 +1,8 @@
 /* compiler/own/class.c: value classes of types. */
 #include "compiler/own/class.h"
 
+#include "compiler/check/properties.h"
+
 #define MS_CLASS_ACTIVE 255
 
 MsClassifier ms_class_new(MsCheckProgram *program) {
@@ -103,4 +105,33 @@ MsClass ms_class_of(MsClassifier *classifier, MsTy ty) {
 bool ms_class_owns_memory(const MsFacts *facts, MsClassifier *classifier, const MsExpr *expr) {
   const MsTy ty = ms_facts_type(facts, expr->id);
   return ty != MS_TY_NONE && ms_class_of(classifier, ty) != MS_CLASS_COPY;
+}
+
+static bool holds_memory_depth(MsClassifier *classifier, MsTy ty, uint32_t depth) {
+  MsCheckProgram *program = classifier->program;
+  if (ty == MS_TY_NONE || ms_class_of(classifier, ty) == MS_CLASS_COPY) {
+    return false;
+  }
+  const MsTyKind kind = ms_ty_kind(&program->types, ty);
+  const MsDef *def = kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE ? ms_check_def_of(program, ty) : NULL;
+  if (def == NULL || depth > 8 || (kind == MS_TY_TYPE && ms_ty_builtin(&program->types, ty) != MS_BUILTIN_NONE)) {
+    return true;
+  }
+  for (size_t i = 0; i < def->fields.len; i++) {
+    if (holds_memory_depth(classifier, ms_check_part_type(program, ty, def, def->fields.ptr[i].ty), depth + 1)) {
+      return true;
+    }
+  }
+  for (size_t i = 0; i < def->cases.len; i++) {
+    for (size_t at = 0; at < def->cases.ptr[i].fields.len; at++) {
+      if (holds_memory_depth(classifier, ms_check_part_type(program, ty, def, def->cases.ptr[i].fields.ptr[at].ty), depth + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool ms_class_holds_memory(MsClassifier *classifier, MsTy ty) {
+  return holds_memory_depth(classifier, ty, 0);
 }

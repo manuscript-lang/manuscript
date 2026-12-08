@@ -72,41 +72,23 @@ static bool result_is_promise(const MsCheckProgram *program, const MsTypeRef *re
          ms_span_is_text(ms_names_span(program->names, result->name), "Promise");
 }
 
+typedef struct CollectEscapes {
+  Escapes *pass;
+  CallableList *list;
+} CollectEscapes;
+
+static void collect_callable(void *ctx, const MsOwnCallable *c) {
+  CollectEscapes *ce = ctx;
+  callable_list_push(ce->list, (Callable){c->params, c->body, c->node, c->method != NULL ? 1u : 0u,
+                                          c->func != NULL && result_is_promise(ce->pass->program, c->func->result)});
+}
+
 static void collect(Escapes *pass, uint32_t module) {
-  const MsModule *tree = pass->program->modules.ptr[module].tree;
-  CallableList *list = &pass->modules[module].callables;
-  for (uint32_t index = 0; index < tree->ndecls; index++) {
-    const MsDecl *decl = tree->decls[index];
-    if (decl->kind == MS_D_FN) {
-      if (!decl->u.fn.deferred) {
-        callable_list_push(list, (Callable){decl->u.fn.params, decl->u.fn.body, decl->id, 0,
-                                            result_is_promise(pass->program, decl->u.fn.result)});
-      }
-    } else if (decl->kind == MS_D_TEST) {
-      callable_list_push(list, (Callable){(MsParams){0}, decl->u.test.body, decl->id, 0, false});
-    } else if (decl->kind == MS_D_IMPL) {
-      for (uint32_t at = 0; at < decl->u.impl.methods.len; at++) {
-        const MsMethod *method = decl->u.impl.methods.ptr[at];
-        if (!method->func.deferred) {
-          callable_list_push(list, (Callable){method->func.params, method->func.body, method->id, 1,
-                                              result_is_promise(pass->program, method->func.result)});
-        }
-      }
-    }
-  }
+  CollectEscapes ce = {.pass = pass, .list = &pass->modules[module].callables};
+  ms_own_module_callables(pass->program->modules.ptr[module].tree, MS_OWN_CALL_TESTS, collect_callable, &ce);
 }
 
 /* ---- roles: what a call does with its operands ---- */
-
-static const MsCallArg *arg_for(const MsCall *call, const MsExpr *value, uint32_t *index) {
-  for (uint32_t at = 0; at < call->arg_count; at++) {
-    if (call->args[at].source == MS_ARG_WRITTEN && call->args[at].node.node == value->id) {
-      *index = at;
-      return &call->args[at];
-    }
-  }
-  return NULL;
-}
 
 /* Whether the callee keeps its parameter `index`: declared `move`, or a function that does keep it. A callee the
  * call does not name (a function value, an interface operation) is taken to keep everything. */
@@ -211,7 +193,7 @@ static void visit_call(Escapes *pass, const MsExpr *call) {
   for (uint32_t at = 0; at < call->u.call.args.len; at++) {
     const MsExpr *value = call->u.call.args.ptr[at].value;
     uint32_t index = 0;
-    const MsCallArg *arg = fact == NULL ? NULL : arg_for(fact, value, &index);
+    const MsCallArg *arg = fact == NULL ? NULL : ms_own_call_arg_for(fact, value, &index);
     if (arg != NULL && value->kind == MS_E_NAME && is_holder(module, facts, value) && joins(pass, fact, index)) {
       mark_ok(pass, value); /* a collection of started promises handed to what only joins them stays in the function */
       continue;

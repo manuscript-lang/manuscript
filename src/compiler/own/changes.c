@@ -13,24 +13,6 @@ typedef struct Changes {
   const MsBinding *captured;  /* ... and the binding it changed */
 } Changes;
 
-/* The local name a place expression (`b`, `b.f`, `b.xs[i]`) is rooted at, or false. */
-static bool place_root(const MsExpr *expr, const MsExpr **root) {
-  const MsExpr *at = expr;
-  for (;;) {
-    MsExpr *left = NULL;
-    MsExpr *index = NULL;
-    if (at->kind == MS_E_MEMBER) {
-      at = at->u.member.left;
-    } else if (ms_expr_index(at, &left, &index)) {
-      at = left;
-    } else {
-      break;
-    }
-  }
-  *root = at;
-  return at->kind == MS_E_NAME;
-}
-
 /* A parameter gains the keyword in front of it: `var ` inserted where it is written. */
 static bool parameter_fix(MsPos decl, MsVarFix *fix) {
   fix->pos = decl;
@@ -86,8 +68,8 @@ static bool refuses_change(const MsBinding *binding, bool by_argument) {
 
 /* `by_argument`: the place is passed as a `var` argument, which a method may do with its own receiver. */
 static void check_place(Changes *pass, const MsExpr *place, const MsBindingList *scope, bool by_argument) {
-  const MsExpr *root = NULL;
-  if (!place_root(place, &root)) {
+  const MsExpr *root = ms_own_place_root(place, NULL);
+  if (root->kind != MS_E_NAME) {
     return;
   }
   const MsBinding *binding = ms_scope_lookup(scope, root->u.sym);
@@ -113,20 +95,15 @@ static void visit_expr(void *context, const MsExpr *expr, const MsBindingList *s
   if (fact == NULL) {
     return;
   }
-  const MsExpr *callee = expr->u.call.callee;
   for (uint32_t index = 0; index < fact->arg_count; index++) {
     const MsCallArg *arg = &fact->args[index];
-    if (arg->source != MS_ARG_WRITTEN || (arg->flags & MS_PARAM_VAR) == 0) {
+    if ((arg->flags & MS_PARAM_VAR) == 0) {
       continue;
     }
-    if (callee->kind == MS_E_MEMBER && arg->node.node == callee->u.member.left->id) {
-      check_place(pass, callee->u.member.left, scope, false);
-      continue;
-    }
-    for (uint32_t at = 0; at < expr->u.call.args.len; at++) {
-      if (expr->u.call.args.ptr[at].value->id == arg->node.node) {
-        check_place(pass, expr->u.call.args.ptr[at].value, scope, true);
-      }
+    bool is_recv = false;
+    const MsExpr *value = ms_own_call_arg_expr(expr, arg, &is_recv);
+    if (value != NULL) {
+      check_place(pass, value, scope, !is_recv);
     }
   }
 }

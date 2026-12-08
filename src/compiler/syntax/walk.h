@@ -15,7 +15,9 @@ typedef struct MsVisitor {
   void *ctx;
   void (*block)(void *ctx, MsStmts body); /* every non-empty statement list, before its statements */
   void (*stmt)(void *ctx, const MsStmt *stmt);
+  bool (*enter_stmt)(void *ctx, const MsStmt *stmt); /* return true to skip default child walk */
   void (*expr)(void *ctx, const MsExpr *expr);
+  bool (*enter_expr)(void *ctx, const MsExpr *expr); /* return true to skip children and leave_expr */
   void (*leave_expr)(void *ctx, const MsExpr *expr); /* after the children, arm bodies included */
 } MsVisitor;
 
@@ -24,6 +26,7 @@ void ms_walk_callable(const MsVisitor *v, MsParams params, MsStmts body);
 void ms_walk_block(const MsVisitor *v, MsStmts body);
 void ms_walk_stmt(const MsVisitor *v, const MsStmt *stmt);
 void ms_walk_expr(const MsVisitor *v, const MsExpr *expr);
+void ms_walk_pattern(const MsPattern *pattern, void (*on_name)(void *ctx, const MsPattern *name), void *ctx);
 
 /* The position where the written expression starts: the leftmost operand of a member, index, binary
  * or call chain (an expression's own position is its operator or its call). */

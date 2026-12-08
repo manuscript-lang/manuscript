@@ -25,39 +25,20 @@ typedef struct Relays {
   bool ref_result;       /* the callable being walked answers a `&` result: a borrowed error leaves as a borrow */
 } Relays;
 
-static uint64_t moving_mask(const MsFacts *facts, MsParams params, bool consuming) {
-  uint64_t moving = consuming ? UINT64_C(1) : 0; /* the receiver of a consuming method is parameter 0 */
-  for (uint32_t at = 0; at < params.len; at++) {
-    const MsRef *ref = ms_facts_ref(facts, params.ptr[at]->id);
-    if (params.ptr[at]->moving && ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 64) {
-      moving |= UINT64_C(1) << ref->local;
-    }
-  }
-  return moving;
-}
-
 static bool owns_memory(const Relays *pass, MsTy ty) {
   return ty != MS_TY_NONE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY;
 }
 
 /* A parameter, a field of one, or a local bound to one, that the function only borrows. */
 static bool is_borrowed_param_place(const Relays *pass, const MsExpr *place) {
-  const MsExpr *root = place;
-  while (root->kind == MS_E_MEMBER) {
-    root = root->u.member.left;
-  }
+  const MsExpr *root = ms_own_member_root(place);
   const MsRef *ref = root->kind == MS_E_NAME ? ms_facts_ref(pass->facts, root->id) : NULL;
   if (ref == NULL) {
     return false;
   }
   if (ref->kind == MS_REF_LOCAL) {
     uint32_t binding = 0;
-    for (size_t index = 0; ms_bind_of(pass->facts, root->id, &binding) && index < pass->views.len; index++) {
-      if (pass->views.ptr[index] == binding) {
-        return true;
-      }
-    }
-    return false;
+    return ms_bind_of(pass->facts, root->id, &binding) && ms_bind_id_list_contains(&pass->views, binding);
   }
   return ref->kind == MS_REF_PARAM && !(ref->local < 64 && (pass->moving >> ref->local & 1u) != 0);
 }
@@ -182,14 +163,11 @@ static bool borrows_a_place(const Relays *pass, const MsExpr *call_expr) {
   }
   const uint64_t mask = ms_own_result_borrow_mask(pass->program, call->callee.decl.module, call->callee.decl.node);
   for (uint32_t index = 0; index < call->arg_count && index < 63; index++) {
-    if ((mask & (UINT64_C(1) << index)) == 0 || call->args[index].source != MS_ARG_WRITTEN) {
-      continue;
-    }
-    for (uint32_t at = 0; at < call_expr->u.call.args.len; at++) {
-      const MsExpr *written = call_expr->u.call.args.ptr[at].value;
-      if (written->id == call->args[index].node.node && is_named_place(pass, written)) {
-        return true;
-      }
+    bool is_recv = false;
+    const MsExpr *written = (mask & (UINT64_C(1) << index)) != 0 ? ms_own_call_arg_expr(call_expr, &call->args[index], &is_recv)
+                                                                : NULL;
+    if (written != NULL && !is_recv && is_named_place(pass, written)) {
+      return true;
     }
   }
   return false;
@@ -269,6 +247,16 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   }
 }
 
+static void relay_callable(void *ctx, const MsOwnCallable *c) {
+  Relays *pass = ctx;
+  const MsVisitor visitor = {.ctx = pass, .expr = visit_expr, .stmt = visit_stmt};
+  pass->ref_result = c->func != NULL && ms_own_result_is_borrowed(pass->program, pass->module, c->node);
+  pass->moving = c->func != NULL ? ms_own_moving_mask(pass->facts, c->params, c->consuming) : 0;
+  ms_walk_callable(&visitor, c->params, c->body);
+  pass->ref_result = false;
+  pass->moving = 0;
+}
+
 void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
   ErrorMemoList memo = {0};
   for (uint32_t module = 0; module < program->user_modules && module < (uint32_t)program->modules.len; module++) {
@@ -280,29 +268,9 @@ void ms_own_relays(MsCheckProgram *program, MsClassifier *classes) {
     const MsModule *tree = program->modules.ptr[module].tree;
     const MsVisitor visitor = {.ctx = &pass, .expr = visit_expr, .stmt = visit_stmt};
     for (uint32_t index = 0; index < tree->ndecls; index++) {
-      const MsDecl *decl = tree->decls[index];
-      if (decl->kind == MS_D_FN && decl->u.fn.deferred) {
-        continue;
+      if (!ms_own_decl_callables(tree->decls[index], MS_OWN_CALL_TESTS, relay_callable, &pass)) {
+        ms_walk_decl(&visitor, tree->decls[index]);
       }
-      if (decl->kind == MS_D_FN) {
-        pass.ref_result = ms_own_result_is_borrowed(program, module, decl->id);
-        pass.moving = moving_mask(pass.facts, decl->u.fn.params, false);
-        ms_walk_callable(&visitor, decl->u.fn.params, decl->u.fn.body);
-      } else if (decl->kind == MS_D_IMPL) {
-        for (uint32_t at = 0; at < decl->u.impl.methods.len; at++) {
-          const MsMethod *method = decl->u.impl.methods.ptr[at];
-          if (method->func.deferred) {
-            continue;
-          }
-          pass.ref_result = ms_own_result_is_borrowed(program, module, method->id);
-          pass.moving = moving_mask(pass.facts, method->func.params, method->consuming);
-          ms_walk_callable(&visitor, method->func.params, method->func.body);
-        }
-      } else {
-        ms_walk_decl(&visitor, decl);
-      }
-      pass.ref_result = false;
-      pass.moving = 0;
     }
     ms_bind_id_list_free(&pass.views);
   }

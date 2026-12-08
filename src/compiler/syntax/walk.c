@@ -62,6 +62,9 @@ void ms_walk_stmt(const MsVisitor *v, const MsStmt *s) {
   if (v->stmt != NULL) {
     v->stmt(v->ctx, s);
   }
+  if (v->enter_stmt != NULL && v->enter_stmt(v->ctx, s)) {
+    return;
+  }
   switch ((MsStmtKind)s->kind) {
   case MS_S_BIND:
     ms_walk_expr(v, s->u.bind.value);
@@ -176,9 +179,33 @@ void ms_walk_expr(const MsVisitor *v, const MsExpr *e) {
   if (v->expr != NULL) {
     v->expr(v->ctx, e);
   }
+  if (v->enter_expr != NULL && v->enter_expr(v->ctx, e)) {
+    return;
+  }
   walk_children(v, e);
   if (v->leave_expr != NULL) {
     v->leave_expr(v->ctx, e);
+  }
+}
+
+void ms_walk_pattern(const MsPattern *pattern, void (*on_name)(void *ctx, const MsPattern *name), void *ctx) {
+  if (pattern == NULL) {
+    return;
+  }
+  switch ((MsPatternKind)pattern->kind) {
+  case MS_P_NAME:
+    on_name(ctx, pattern);
+    return;
+  case MS_P_LIST:
+    for (uint32_t i = 0; i < pattern->u.list.len; i++) {
+      ms_walk_pattern(pattern->u.list.ptr[i], on_name, ctx);
+    }
+    return;
+  case MS_P_TYPE:
+    for (uint32_t i = 0; i < pattern->u.fields.len; i++) {
+      ms_walk_pattern(pattern->u.fields.ptr[i].pattern, on_name, ctx);
+    }
+    return;
   }
 }
 

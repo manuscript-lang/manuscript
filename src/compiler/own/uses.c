@@ -54,15 +54,11 @@ typedef struct Uses {
 
 /* Whether `expr` is a local name or a field read of one. */
 static bool place_root(const Uses *pass, const MsExpr *expr) {
-  const MsExpr *at = expr;
-  while (at->kind == MS_E_MEMBER) {
-    at = at->u.member.left;
-  }
+  const MsExpr *at = ms_own_member_root(expr);
   uint32_t binding = 0;
   return at->kind == MS_E_NAME && ms_bind_of(pass->facts, at->id, &binding);
 }
 
-/* Whether `scrutinee` names a local or a parameter the callable owns: the arms of a match over it take its payload. */
 /* A call's result, or the payload `?` takes out of it: a new owner whose arms own what they bind. */
 static bool fresh_scrutinee(const MsExpr *scrutinee) {
   return scrutinee->kind == MS_E_CALL ||
@@ -80,17 +76,9 @@ static bool owned_name(const Uses *pass, const MsExpr *scrutinee) {
 
 /* Whether `expr` reads a name an arm of a match binds: it views the scrutinee, which stays its owner. */
 static bool is_view(const Uses *pass, const MsExpr *expr) {
-  const MsExpr *root = expr;
-  while (root->kind == MS_E_MEMBER) {
-    root = root->u.member.left;
-  }
+  const MsExpr *root = ms_own_member_root(expr);
   const MsRef *ref = ms_facts_ref(pass->facts, root->id);
-  for (size_t index = 0; ref != NULL && ref->kind == MS_REF_LOCAL && index < pass->arms.len; index++) {
-    if (ref->local == pass->arms.ptr[index]) {
-      return true;
-    }
-  }
-  return false;
+  return ref != NULL && ref->kind == MS_REF_LOCAL && ms_bind_id_list_contains(&pass->arms, ref->local);
 }
 
 /* Whether `call` answers a new value: a function or method with a body whose result borrows none of its arguments. */
@@ -113,11 +101,8 @@ static bool fresh_call(const Uses *pass, const MsExpr *call) {
 
 /* A field read of a temporary (`make().name`): the temporary dies with the statement, so the field moves out of it. */
 static bool part_of_fresh_call(const Uses *pass, const MsExpr *expr) {
-  const MsExpr *at = expr;
-  while (at->kind == MS_E_MEMBER) {
-    at = at->u.member.left;
-  }
-  if (at != expr && at->kind == MS_E_BINARY && at->op == MS_B_OR) { /* `(x or d).field`: the payload leaves the local `x` */
+  const MsExpr *at = ms_own_member_root(expr);
+  if (at != expr && at->kind == MS_E_BINARY && at->op == MS_B_OR) {
     return at->u.bin.left->kind == MS_E_NAME && place_root(pass, at->u.bin.left) &&
            ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, at->u.bin.left->id), MS_BUILTIN_Nullable);
   }
@@ -131,31 +116,36 @@ static bool stored_param(const Uses *pass, const MsExpr *expr) {
   return ty != MS_TY_NONE && ms_ty_kind(&pass->program->types, ty) == MS_TY_VARIABLE;
 }
 
-/* A field read of a call whose answer views another owner's value (`result.err().message`): the owner keeps the field,
- * so handing it on needs `.clone()`. Reports it and answers true. */
-static bool moves_out_of_borrowed_result(const Uses *pass, const MsExpr *expr) {
-  const MsExpr *root = expr;
-  while (root->kind == MS_E_MEMBER) {
-    root = root->u.member.left;
-  }
+static bool call_field_owner(const Uses *pass, const MsExpr *expr, const MsCall **out_fact, const MsExpr **out_owner) {
+  const MsExpr *root = ms_own_member_root(expr);
   if (expr->kind != MS_E_MEMBER || root->kind != MS_E_CALL) {
     return false;
   }
   const MsCall *fact = ms_facts_call(pass->facts, root->id);
   const MsTy ty = ms_facts_type(pass->facts, expr->id);
-  if (fact == NULL || (fact->callee.kind != MS_REF_FUNCTION && fact->callee.kind != MS_REF_METHOD) || ty == MS_TY_NONE ||
-      ms_class_of(pass->classes, ty) == MS_CLASS_COPY ||
+  if (fact == NULL || (fact->callee.kind != MS_REF_FUNCTION && fact->callee.kind != MS_REF_METHOD) ||
+      ty == MS_TY_NONE || ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
+    return false;
+  }
+  *out_fact = fact;
+  *out_owner = root->u.call.callee->kind == MS_E_MEMBER && fact->callee.kind == MS_REF_METHOD
+                   ? root->u.call.callee->u.member.left
+                   : (root->u.call.args.len != 0 ? root->u.call.args.ptr[0].value : NULL);
+  return true;
+}
+
+/* A field read of a call whose answer views another owner's value (`result.err().message`): the owner keeps the field,
+ * so handing it on needs `.clone()`. Reports it and answers true. */
+static bool moves_out_of_borrowed_result(const Uses *pass, const MsExpr *expr) {
+  const MsCall *fact = NULL;
+  const MsExpr *owner = NULL;
+  if (!call_field_owner(pass, expr, &fact, &owner) ||
       !ms_own_result_is_borrowed(pass->program, fact->callee.decl.module, fact->callee.decl.node)) {
     return false;
   }
-  /* A value the call borrows from a temporary dies with the statement, so the field leaves with it. */
-  const MsExpr *owner = root->u.call.callee->kind == MS_E_MEMBER && fact->callee.kind == MS_REF_METHOD
-                            ? root->u.call.callee->u.member.left
-                            : (root->u.call.args.len != 0 ? root->u.call.args.ptr[0].value : NULL);
   if (owner != NULL && owner->kind == MS_E_CALL) {
     return false;
   }
-  /* `cur = cur.get().next`: the assignment replaces the owner, so the field leaves it. */
   const MsRef *owner_ref = owner != NULL && owner->kind == MS_E_NAME ? ms_facts_ref(pass->facts, owner->id) : NULL;
   if (owner_ref != NULL && owner_ref->kind == MS_REF_LOCAL && owner_ref->local == pass->assigned) {
     return false;
@@ -168,24 +158,13 @@ static bool moves_out_of_borrowed_result(const Uses *pass, const MsExpr *expr) {
 /* `cur = cur.get().next`: a field of a call on the local the statement assigns leaves that local, whose old value dies
  * with the assignment, so the field moves. */
 static bool field_of_assigned_owner(const Uses *pass, const MsExpr *expr) {
-  const MsExpr *root = expr;
-  while (root->kind == MS_E_MEMBER) {
-    root = root->u.member.left;
-  }
-  if (expr->kind != MS_E_MEMBER || root->kind != MS_E_CALL || pass->assigned == UINT32_MAX) {
+  const MsCall *fact = NULL;
+  const MsExpr *owner = NULL;
+  if (pass->assigned == UINT32_MAX || !call_field_owner(pass, expr, &fact, &owner)) {
     return false;
   }
-  const MsCall *fact = ms_facts_call(pass->facts, root->id);
-  if (fact == NULL || (fact->callee.kind != MS_REF_FUNCTION && fact->callee.kind != MS_REF_METHOD)) {
-    return false;
-  }
-  const MsExpr *owner = root->u.call.callee->kind == MS_E_MEMBER && fact->callee.kind == MS_REF_METHOD
-                            ? root->u.call.callee->u.member.left
-                            : (root->u.call.args.len != 0 ? root->u.call.args.ptr[0].value : NULL);
   const MsRef *owner_ref = owner != NULL && owner->kind == MS_E_NAME ? ms_facts_ref(pass->facts, owner->id) : NULL;
-  const MsTy ty = ms_facts_type(pass->facts, expr->id);
-  return owner_ref != NULL && owner_ref->kind == MS_REF_LOCAL && owner_ref->local == pass->assigned && ty != MS_TY_NONE &&
-         ms_class_of(pass->classes, ty) != MS_CLASS_COPY;
+  return owner_ref != NULL && owner_ref->kind == MS_REF_LOCAL && owner_ref->local == pass->assigned;
 }
 
 /* `value.get()` of a nullable or Result the callable owns, handed on: the payload leaves `value`. The call carries the
@@ -196,7 +175,8 @@ static bool payload_of_owner(Uses *pass, const MsExpr *expr) {
   }
   const MsExpr *receiver = expr->u.call.callee->u.member.left;
   const MsTy ty = ms_facts_type(pass->facts, expr->id);
-  if (receiver->kind != MS_E_NAME || !place_root(pass, receiver) || ty == MS_TY_NONE || ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
+  if (receiver->kind != MS_E_NAME || !place_root(pass, receiver) || ty == MS_TY_NONE ||
+      ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
     return false;
   }
   pass->facts->uses[expr->id] = MS_USE_MOVE;
@@ -208,27 +188,28 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
   if (expr == NULL) {
     return;
   }
-  if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY) { /* `r?` hands the payload of the local `r` on */
+  if (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY) {
     if (expr->u.bin.left->kind == MS_E_NAME && place_root(pass, expr->u.bin.left)) {
       pass->facts->uses[expr->id] = MS_USE_MOVE;
     }
     return;
   }
-  if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) { /* `x or d` hands the payload of the local `x` on */
+  if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) {
     const MsExpr *named = expr->u.bin.left;
-    if (named->kind == MS_E_CALL) { /* `r.get() or d` hands the payload of the owner `r` on */
+    if (named->kind == MS_E_CALL) {
       (void)payload_of_owner(pass, named);
       return;
     }
     const MsTy ty = ms_facts_type(pass->facts, expr->id);
-    if (named->kind == MS_E_NAME && place_root(pass, named) && ty != MS_TY_NONE && ms_class_of(pass->classes, ty) != MS_CLASS_COPY &&
+    if (named->kind == MS_E_NAME && place_root(pass, named) && ty != MS_TY_NONE &&
+        ms_class_of(pass->classes, ty) != MS_CLASS_COPY &&
         ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, named->id), MS_BUILTIN_Nullable)) {
-      pass->facts->uses[expr->id] = MS_USE_MOVE; /* the expression carries the move, as `x.get()` does */
-      pass->facts->uses[named->id] = MS_USE_MOVE; /* and `x` is moved, so a later read of it is a use after move */
+      pass->facts->uses[expr->id] = MS_USE_MOVE;
+      pass->facts->uses[named->id] = MS_USE_MOVE;
     }
     return;
   }
-  if (expr->kind == MS_E_MATCH) { /* `if c { a } else { b }` hands on whichever arm it picks */
+  if (expr->kind == MS_E_MATCH) {
     for (uint32_t at = 0; at < expr->u.match.arms.len; at++) {
       if (expr->u.match.arms.ptr[at]->from_if && expr->u.match.arms.ptr[at]->value != NULL) {
         mark_move(pass, expr->u.match.arms.ptr[at]->value);
@@ -278,16 +259,6 @@ static bool is_clone(const Uses *pass, const MsExpr *call) {
          ms_span_is_text(ms_names_span(pass->names, callee->u.member.name), "clone");
 }
 
-static const MsCallArg *arg_for(const MsCall *call, const MsExpr *value) {
-  for (uint32_t index = 0; index < call->arg_count; index++) {
-    if (call->args[index].source == MS_ARG_WRITTEN && call->args[index].node.node == value->id) {
-      return &call->args[index];
-    }
-  }
-  return NULL;
-}
-
-/* Whether the callee is a method declared `move fn`, which takes its receiver. */
 bool ms_own_consuming_method(const MsCheckProgram *program, const MsRef *callee) {
   if (callee->kind != MS_REF_METHOD) {
     return false;
@@ -314,16 +285,16 @@ static void visit_call(Uses *pass, const MsExpr *call) {
   const bool constructor = ms_bind_is_constructor(pass->facts, call);
   for (uint32_t index = 0; index < call->u.call.args.len; index++) {
     const MsExpr *value = call->u.call.args.ptr[index].value;
-    const MsCallArg *arg = fact == NULL ? NULL : arg_for(fact, value);
+    uint32_t arg_idx = 0;
+    const MsCallArg *arg = fact == NULL ? NULL : ms_own_call_arg_for(fact, value, &arg_idx);
     if (constructor && stored_param(pass, value)) {
       pass->facts->uses[value->id] = MS_USE_MOVE;
     }
-    const bool looks = fact != NULL && arg != NULL && ms_own_look_field(pass->program, fact, (uint32_t)(arg - fact->args));
-    if (looks) {
-      continue; /* a `&` field is tied to the value, not given it */
+    if (arg != NULL && ms_own_look_field(pass->program, fact, arg_idx)) {
+      continue;
     }
     if (constructor || (arg != NULL && ((arg->flags & MS_PARAM_MOVE) != 0 ||
-                                        ms_own_call_takes(pass->program, fact, (uint32_t)(arg - fact->args))))) {
+                                        ms_own_call_takes(pass->program, fact, arg_idx)))) {
       mark_move(pass, value);
     }
   }
@@ -332,30 +303,6 @@ static void visit_call(Uses *pass, const MsExpr *call) {
       ((fact->args[0].flags & MS_PARAM_MOVE) != 0 || ms_own_consuming_method(pass->program, &fact->callee))) {
     mark_move(pass, callee->u.member.left);
   }
-}
-
-static bool receiver_holds_memory(Uses *pass, MsTy ty, uint32_t depth) {
-  if (ty == MS_TY_NONE || ms_class_of(pass->classes, ty) == MS_CLASS_COPY) {
-    return false;
-  }
-  const MsTyKind kind = ms_ty_kind(&pass->program->types, ty);
-  const MsDef *def = kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE ? ms_check_def_of(pass->program, ty) : NULL;
-  if (def == NULL || depth > 8 || (kind == MS_TY_TYPE && ms_ty_builtin(&pass->program->types, ty) != MS_BUILTIN_NONE)) {
-    return true;
-  }
-  for (uint32_t i = 0; i < def->fields.len; i++) {
-    if (receiver_holds_memory(pass, ms_check_part_type(pass->program, ty, def, def->fields.ptr[i].ty), depth + 1)) {
-      return true;
-    }
-  }
-  for (uint32_t i = 0; i < def->cases.len; i++) {
-    for (uint32_t at = 0; at < def->cases.ptr[i].fields.len; at++) {
-      if (receiver_holds_memory(pass, ms_check_part_type(pass->program, ty, def, def->cases.ptr[i].fields.ptr[at].ty), depth + 1)) {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 static void visit_expr(void *ctx, const MsExpr *expr) {
@@ -376,7 +323,6 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     visit_call(pass, expr);
     return;
   case MS_E_MATCH:
-    /* An arm over a call's result owns what it binds, so an arm that yields it hands it on. */
     for (uint32_t arm = 0; fresh_scrutinee(expr->u.match.scrutinee) && arm < expr->u.match.arms.len; arm++) {
       mark_move(pass, expr->u.match.arms.ptr[arm]->value);
     }
@@ -384,7 +330,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   case MS_E_MEMBER: {
     const MsTy rty = ms_facts_type(pass->facts, expr->u.member.left->id);
     if (ms_own_is_method_value(pass->facts, expr) && ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE &&
-        (ms_check_holds_resource(pass->program, rty) || receiver_holds_memory(pass, rty, 0))) {
+        (ms_check_holds_resource(pass->program, rty) || ms_class_holds_memory(pass->classes, rty))) {
       mark_move(pass, expr->u.member.left);
     }
     return;
@@ -433,18 +379,11 @@ static const MsExpr *bound_local_source(const Uses *pass, const MsExpr *value) {
 
 static bool binds_assigned_local(const Uses *pass, const MsExpr *expr) {
   const MsExpr *source = expr->kind == MS_E_MEMBER ? expr : bound_local_source(pass, expr);
-  for (size_t index = 0; source != NULL && index < pass->swapped.len; index++) {
-    if (pass->swapped.ptr[index] == source->id) {
-      return true;
-    }
-  }
-  return false;
+  return source != NULL && ms_bind_id_list_contains(&pass->swapped, source->id);
 }
 
 static bool last_use_outside_loops(const Uses *pass, MsParams params, MsStmts body, const MsStmt *loop, const MsExpr *iter);
 
-/* Whether `if r := o { ... }` gives the payload of `o` to `r`: always for a resource or a parameter, and for another local only when `o` is
- * not read again, so a later read of `o` still finds its payload. */
 static bool hands_payload_on(const Uses *pass, const MsStmt *stmt) {
   const MsExpr *cond = stmt->u.branch.cond;
   if (ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, cond->id))) {
@@ -461,18 +400,17 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     (void)(stmt->u.expr != NULL && payload_of_owner(pass, stmt->u.expr));
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME &&
              (stmt->u.bind.is_mutable || binds_assigned_local(pass, stmt->u.bind.value))) {
-    mark_move(pass, stmt->u.bind.is_mutable          ? stmt->u.bind.value
-                    : stmt->u.bind.value->kind == MS_E_MEMBER ? stmt->u.bind.value
-                                                              : bound_local_source(pass, stmt->u.bind.value));
+    mark_move(pass, stmt->u.bind.is_mutable ? stmt->u.bind.value
+                                            : (stmt->u.bind.value->kind == MS_E_MEMBER
+                                                   ? stmt->u.bind.value
+                                                   : bound_local_source(pass, stmt->u.bind.value)));
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_TYPE && stmt->u.bind.value->kind == MS_E_NAME &&
-             (!stmt->u.bind.is_mutable || ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.bind.value->id)))) {
-    /* `{a: x, b: y} := record` hands the parts to the names; `var` does too when a part is a resource, and copies a
-     * record that holds none. */
+             (!stmt->u.bind.is_mutable ||
+              ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.bind.value->id)))) {
     mark_move(pass, stmt->u.bind.value);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME &&
-             (stmt->u.bind.value->kind == MS_E_MATCH || (stmt->u.bind.value->kind == MS_E_BINARY && stmt->u.bind.value->op == MS_B_OR))) {
-    /* `x := if c: a else: b` owns the arm it picks; `y := x or d` the payload of `x`. Arms that are all parameters the
-     * callable only borrows are viewed instead: there is nothing to take. */
+             (stmt->u.bind.value->kind == MS_E_MATCH ||
+              (stmt->u.bind.value->kind == MS_E_BINARY && stmt->u.bind.value->op == MS_B_OR))) {
     if (stmt->u.bind.value->kind != MS_E_MATCH || !arms_view_borrowed_params(pass, stmt->u.bind.value)) {
       mark_move(pass, stmt->u.bind.value);
     }
@@ -482,54 +420,39 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     mark_move(pass, stmt->u.assign.value);
     pass->assigned = UINT32_MAX;
   } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.binding->kind == MS_P_NAME &&
-             !stmt->u.branch.is_mutable &&
-             owns_place(pass, stmt->u.branch.cond) && hands_payload_on(pass, stmt)) {
-    mark_move(pass, stmt->u.branch.cond); /* `if r := o { ... }` hands the payload of a resource `o` to `r` */
+             !stmt->u.branch.is_mutable && owns_place(pass, stmt->u.branch.cond) && hands_payload_on(pass, stmt)) {
+    mark_move(pass, stmt->u.branch.cond);
   }
 }
 
-static void note_pattern_views(Uses *pass, const MsPattern *pattern) {
-  if (pattern->kind == MS_P_NAME) {
-    const MsRef *ref = ms_facts_ref(pass->facts, pattern->id);
-    if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-      ms_bind_id_list_push(&pass->arms, ref->local);
-    }
-    return;
-  }
-  for (uint32_t at = 0; pattern->kind == MS_P_LIST && at < pattern->u.list.len; at++) {
-    note_pattern_views(pass, pattern->u.list.ptr[at]);
-  }
-  for (uint32_t at = 0; pattern->kind == MS_P_TYPE && at < pattern->u.fields.len; at++) {
-    note_pattern_views(pass, pattern->u.fields.ptr[at].pattern);
+static void add_view_name(void *ctx, const MsPattern *name) {
+  Uses *pass = ctx;
+  const MsRef *ref = ms_facts_ref(pass->facts, name->id);
+  if (ref != NULL && ref->kind == MS_REF_LOCAL) {
+    ms_bind_id_list_push(&pass->arms, ref->local);
   }
 }
 
-/* A destructuring of a place binds views of its parts; of a call's result, owners. So does an `if` binding of a
- * place the callable does not own (a borrowed parameter or a field): returning it copies. */
 static void collect_views(void *ctx, const MsStmt *stmt) {
   Uses *pass = ctx;
-  /* `value := result?` over a place the callable does not own binds a view of its payload: returning it copies. */
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.value->kind == MS_E_UNARY &&
       stmt->u.bind.value->op == MS_U_TRY && stmt->u.bind.value->u.bin.left->kind == MS_E_NAME &&
       !owns_place(pass, stmt->u.bind.value->u.bin.left)) {
-    note_pattern_views(pass, stmt->u.bind.pattern);
+    ms_walk_pattern(stmt->u.bind.pattern, add_view_name, pass);
   }
-  /* A record destructured out of a name that moves hands its parts to the new names: they own them. */
-  const bool handed_over = stmt->kind == MS_S_BIND && stmt->u.bind.value->kind == MS_E_NAME && ms_facts_use(pass->facts, stmt->u.bind.value->id) == MS_USE_MOVE;
+  const bool handed_over = stmt->kind == MS_S_BIND && stmt->u.bind.value->kind == MS_E_NAME &&
+                           ms_facts_use(pass->facts, stmt->u.bind.value->id) == MS_USE_MOVE;
   if (stmt->kind == MS_S_BIND && stmt->u.bind.pattern->kind != MS_P_NAME && !handed_over &&
       (stmt->u.bind.value->kind == MS_E_NAME || stmt->u.bind.value->kind == MS_E_MEMBER)) {
-    note_pattern_views(pass, stmt->u.bind.pattern);
+    ms_walk_pattern(stmt->u.bind.pattern, add_view_name, pass);
   }
-  /* An `if` binding of an owned local that is read again views its payload: the local stays the owner. */
   if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.binding->kind == MS_P_NAME &&
       !stmt->u.branch.is_mutable && stmt->u.branch.cond->kind == MS_E_NAME && owns_place(pass, stmt->u.branch.cond) &&
       !hands_payload_on(pass, stmt)) {
-    note_pattern_views(pass, stmt->u.branch.binding);
+    ms_walk_pattern(stmt->u.branch.binding, add_view_name, pass);
   }
 }
 
-/* The first pass marks every local name BORROW; the second upgrades moving operands (a parent is visited before
- * its children, so one pass would let the child's mark overwrite the move). */
 static void borrow_expr(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
   uint32_t binding = 0;
@@ -547,8 +470,6 @@ static void borrow_expr(void *ctx, const MsExpr *expr) {
   }
 }
 
-/* A match over a name the callable owns hands its payload to an arm's binding that the arm moves on: the scrutinee
- * is consumed. */
 static void note_moved_names(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
   const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(pass->facts, expr->id) : NULL;
@@ -566,16 +487,13 @@ static void consume_scrutinees(void *ctx, const MsExpr *expr) {
     const MsArm *one = expr->u.match.arms.ptr[arm];
     const MsRef *bound = ms_facts_ref(pass->facts, one->id);
     for (uint32_t at = 0; bound != NULL && bound->kind == MS_REF_CASE && at < one->bindings.len; at++) {
-      for (size_t index = 0; index < pass->moved.len; index++) {
-        if (pass->moved.ptr[index] == bound->local + at) {
-          pass->facts->uses[expr->u.match.scrutinee->id] = MS_USE_MOVE;
-        }
+      if (ms_bind_id_list_contains(&pass->moved, bound->local + at)) {
+        pass->facts->uses[expr->u.match.scrutinee->id] = MS_USE_MOVE;
       }
     }
   }
 }
 
-/* Whether two expressions name the same local or the same field path of one. */
 static bool same_place(const Uses *pass, const MsExpr *a, const MsExpr *b) {
   if (a->kind != b->kind) {
     return false;
@@ -585,11 +503,11 @@ static bool same_place(const Uses *pass, const MsExpr *a, const MsExpr *b) {
     const MsRef *right = ms_facts_ref(pass->facts, b->id);
     return left != NULL && right != NULL && left->kind == right->kind && left->local == right->local;
   }
-  return a->kind == MS_E_MEMBER && ms_span_equal(ms_names_span(pass->names, a->u.member.name), ms_names_span(pass->names, b->u.member.name)) &&
+  return a->kind == MS_E_MEMBER &&
+         ms_span_equal(ms_names_span(pass->names, a->u.member.name), ms_names_span(pass->names, b->u.member.name)) &&
          same_place(pass, a->u.member.left, b->u.member.left);
 }
 
-/* A local or a parameter, as one number: a parameter's index follows the locals' range. */
 static uint32_t swap_key(const MsRef *ref) {
   if (ref == NULL || (ref->kind != MS_REF_LOCAL && ref->kind != MS_REF_PARAM)) {
     return UINT32_MAX;
@@ -597,14 +515,12 @@ static uint32_t swap_key(const MsRef *ref) {
   return ref->kind == MS_REF_PARAM ? ref->local | UINT32_C(0x40000000) : ref->local;
 }
 
-/* `old := a` borrows `a`; if the next thing the callable does with `a` is assign it, the binding must own the value,
- * or the assignment frees what the binding still reads. A read of `a` in between keeps the plain borrow. */
 static void note_swap_stmt(void *ctx, const MsStmt *stmt) {
   Uses *pass = ctx;
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.pattern->kind == MS_P_NAME) {
     if (stmt->u.bind.value->kind == MS_E_MEMBER && place_root(pass, stmt->u.bind.value)) {
       const uint32_t key = swap_key(ms_facts_ref(pass->facts, stmt->u.bind.pattern->id));
-      place_cand_list_push(&pass->cand_places, (PlaceCand){stmt->u.bind.value, key}); /* `old := self.f; self.f = g` */
+      place_cand_list_push(&pass->cand_places, (PlaceCand){stmt->u.bind.value, key});
       return;
     }
     const MsExpr *source_name = bound_local_source(pass, stmt->u.bind.value);
@@ -618,7 +534,6 @@ static void note_swap_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.member_target && !stmt->u.assign.has_compound) {
     for (size_t at = 0; at < pass->cand_places.len; at++) {
       if (pass->cand_places.ptr[at].expr != NULL && same_place(pass, pass->cand_places.ptr[at].expr, stmt->u.assign.target)) {
-        /* The binding owns the value only if it is read after the assignment; a name dead by then keeps the borrow. */
         place_cand_list_push(&pass->pending_places, pass->cand_places.ptr[at]);
         pass->cand_places.ptr[at].expr = NULL;
       }
@@ -642,7 +557,7 @@ static void note_swap_expr(void *ctx, const MsExpr *expr) {
   for (size_t at = 0; expr->kind == MS_E_MEMBER && at < pass->cand_places.len; at++) {
     if (pass->cand_places.ptr[at].expr != NULL && pass->cand_places.ptr[at].expr != expr &&
         same_place(pass, pass->cand_places.ptr[at].expr, expr)) {
-      pass->cand_places.ptr[at].expr = NULL; /* read again before any assignment */
+      pass->cand_places.ptr[at].expr = NULL;
     }
   }
   const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(pass->facts, expr->id) : NULL;
@@ -654,12 +569,11 @@ static void note_swap_expr(void *ctx, const MsExpr *expr) {
   }
   for (size_t index = 0; swap_key(ref) != UINT32_MAX && index < pass->cand_locals.len; index++) {
     if (pass->cand_locals.ptr[index] == swap_key(ref) && pass->cand_nodes.ptr[index] != expr->id) {
-      pass->cand_locals.ptr[index] = UINT32_MAX; /* read again before any assignment */
+      pass->cand_locals.ptr[index] = UINT32_MAX;
     }
   }
 }
 
-/* Marks one function or method: the arms' locals are numbered per callable, so each is walked on its own. */
 typedef struct Moved {
   const Uses *pass;
   uint32_t local;
@@ -673,7 +587,6 @@ static void find_moved_loop_name(void *ctx, const MsExpr *expr) {
                                   moved->pass->facts->uses[expr->id] == MS_USE_MOVE);
 }
 
-/* The reads of one local: where the last one starts, and the furthest offset any expression of a scan ends at. */
 typedef struct LastRead {
   const Uses *pass;
   uint32_t local;
@@ -692,7 +605,6 @@ static void note_last_read(void *ctx, const MsExpr *expr) {
   }
 }
 
-/* The furthest offset any expression of a scan ends at. */
 static void note_extent(void *ctx, const MsExpr *expr) {
   uint32_t *end = ctx;
   if (expr->end.offset > *end) {
@@ -716,8 +628,6 @@ static void note_enclosing(void *ctx, const MsStmt *stmt) {
   scan->inside = end > scan->at;
 }
 
-/* Whether the name `iter` of a `for` is the last read of its local and the loop is not inside another loop: the loop
- * is then the last owner of the list, so it takes the list's elements. */
 static bool last_use_outside_loops(const Uses *pass, MsParams params, MsStmts body, const MsStmt *loop, const MsExpr *iter) {
   const MsRef *ref = ms_facts_ref(pass->facts, iter->id);
   LastRead reads = {.pass = pass, .local = ref->local};
@@ -730,8 +640,6 @@ static bool last_use_outside_loops(const Uses *pass, MsParams params, MsStmts bo
   return !enclosing.inside;
 }
 
-/* `for item in items { ... }` over a local list of resources whose body moves `item` on: the loop owns the elements, so each
- * one is closed in its round unless the body moves it away. */
 static void consume_loops(void *ctx, const MsStmt *stmt) {
   Uses *pass = ctx;
   const MsRef *binding = stmt->kind == MS_S_FOR ? ms_facts_ref(pass->facts, stmt->id) : NULL;
@@ -747,8 +655,6 @@ static void consume_loops(void *ctx, const MsStmt *stmt) {
   }
   Moved moved = {.pass = pass, .local = binding->local};
   ms_walk_block(&(MsVisitor){.ctx = &moved, .expr = find_moved_loop_name}, stmt->u.each.body);
-  /* A resource is closed in its round unless moved on; any other owner is taken only where the body moves it on, out
-   * of a list the callable owns. */
   const bool resource = ms_check_holds_resource(pass->program, ms_ty_args(types, list)[0]);
   const MsRef *list_ref = ms_facts_ref(pass->facts, iter->id);
   const bool owned = resource || (list_ref != NULL && list_ref->kind == MS_REF_LOCAL);
@@ -757,7 +663,6 @@ static void consume_loops(void *ctx, const MsStmt *stmt) {
   }
 }
 
-/* Whether a call in the unit being scanned reaches a changed taken mask, or a lambda's use changed. */
 static void note_changed_input(void *ctx, const MsExpr *expr) {
   Uses *pass = ctx;
   const MsUsesSeen *seen = pass->seen;
@@ -780,7 +685,6 @@ static void note_changed_input(void *ctx, const MsExpr *expr) {
   pass->dirty = pass->dirty || changed;
 }
 
-/* Whether marking the callable again could differ from the last run. */
 static bool needs_marking(Uses *pass, MsParams params, MsStmts body) {
   if (pass->seen == NULL) {
     return true;
@@ -790,12 +694,13 @@ static bool needs_marking(Uses *pass, MsParams params, MsStmts body) {
   return pass->dirty;
 }
 
-static void mark_callable(Uses *pass, MsParams params, MsStmts body, bool consuming) {
-  if (!needs_marking(pass, params, body)) {
+static void mark_callable(void *ctx, const MsOwnCallable *c) {
+  Uses *pass = ctx;
+  if (!needs_marking(pass, c->params, c->body)) {
     return;
   }
-  pass->params = params;
-  pass->body = body;
+  pass->params = c->params;
+  pass->body = c->body;
   pass->arms.len = 0;
   pass->moved.len = 0;
   pass->cand_locals.len = 0;
@@ -803,39 +708,19 @@ static void mark_callable(Uses *pass, MsParams params, MsStmts body, bool consum
   pass->swapped.len = 0;
   pass->cand_places.len = 0;
   pass->pending_places.len = 0;
-  pass->moving = consuming ? UINT64_C(1) : 0; /* the receiver of a consuming method is parameter 0 */
-  for (uint32_t at = 0; at < params.len; at++) {
-    const MsRef *ref = ms_facts_ref(pass->facts, params.ptr[at]->id);
-    if (params.ptr[at]->moving && ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 64) {
-      pass->moving |= UINT64_C(1) << ref->local;
-    }
-  }
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = collect_views, .expr = borrow_expr}, params, body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = note_swap_stmt, .expr = note_swap_expr}, params, body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = visit_expr}, params, body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_moved_names}, params, body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = consume_scrutinees}, params, body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = consume_loops}, params, body);
+  pass->moving = ms_own_moving_mask(pass->facts, c->params, c->consuming);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = collect_views, .expr = borrow_expr}, c->params, c->body);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = note_swap_stmt, .expr = note_swap_expr}, c->params, c->body);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = visit_expr}, c->params, c->body);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = note_moved_names}, c->params, c->body);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = consume_scrutinees}, c->params, c->body);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = consume_loops}, c->params, c->body);
 }
 
 static void mark_module(Uses *pass, const MsModule *tree) {
   for (uint32_t index = 0; index < tree->ndecls; index++) {
     const MsDecl *decl = tree->decls[index];
-    if (decl->kind == MS_D_FN) {
-      if (!decl->u.fn.deferred) {
-        mark_callable(pass, decl->u.fn.params, decl->u.fn.body, false);
-      }
-    } else if (decl->kind == MS_D_IMPL) {
-      for (uint32_t at = 0; at < decl->u.impl.methods.len; at++) {
-        if (decl->u.impl.methods.ptr[at]->func.deferred) {
-          continue;
-        }
-        mark_callable(pass, decl->u.impl.methods.ptr[at]->func.params, decl->u.impl.methods.ptr[at]->func.body,
-                    decl->u.impl.methods.ptr[at]->consuming);
-      }
-    } else if (decl->kind == MS_D_TEST) {
-      mark_callable(pass, (MsParams){0}, decl->u.test.body, false); /* a test body is code like any other */
-    } else {
+    if (!ms_own_decl_callables(decl, MS_OWN_CALL_TESTS, mark_callable, pass)) {
       ms_walk_decl(&(MsVisitor){.ctx = pass, .stmt = collect_views, .expr = borrow_expr}, decl);
       ms_walk_decl(&(MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = visit_expr}, decl);
     }
