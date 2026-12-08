@@ -59,11 +59,13 @@ fn CFn[F].address() UInt64 { ... }
 // ms: effect ffi
 fn Ptr[T].read() T { ... }
 
-// Writes `value` at this address (unaligned).
+// Writes `value` at this address (unaligned). Internal to this module: outside it,
+// write through a `CMemory` or let a C function do the write.
 // ms: effect ffi
 fn Ptr[T].write(value T) Void { ... }
 
-// The pointer `index` elements past this one, as `p + index` in C.
+// The pointer `index` elements past this one, as `p + index` in C. Outside this module
+// it is only an offset inside an `extern fn` call argument.
 // ms: effect ffi
 fn Ptr[T].at(index Int) Ptr[T] { ... }
 
@@ -93,9 +95,29 @@ fn Ptr[T].to_string() String {
 // ms: effect ffi
 fn ConstPtr[T].read() T { ... }
 
-// The read-only pointer `index` elements past this one, as `p + index` in C.
+// The read-only pointer `index` elements past this one, as `p + index` in C. Outside
+// this module it is only an offset inside an `extern fn` call argument.
 // ms: effect ffi
 fn ConstPtr[T].at(index Int) ConstPtr[T] { ... }
+
+// Copies `count` elements starting at this address into a new `List`. You vouch for
+// `count`: C does not record how many elements a pointer reaches. A negative `count` faults.
+// ms: effect ffi
+fn ConstPtr[T].copy(count Int) List[T] {
+	if count < 0 {
+		panic(f"copy: negative count {count}")
+	}
+
+	var out List[T] = []
+	var i = 0
+
+	while i < count {
+		out.append(self.at(i).read())
+		i += 1
+	}
+
+	return out
+}
 
 // Reports whether both pointers hold the same address.
 fn ConstPtr[T].equals(other ConstPtr[T]) Bool { ... }
@@ -211,7 +233,7 @@ export fn bytes_ptr(bytes Bytes) ConstPtr[UInt8] { ... }
 export fn list_ptr[T](var list List[T]) Ptr[T] { ... }
 
 // An owned, NUL-terminated UTF-8 byte buffer for passing strings to C APIs.
-export type CStr {
+export opaque type CStr {
 	// The NUL-terminated UTF-8 bytes backing this C string.
 	data Bytes
 }
@@ -247,7 +269,7 @@ export fn c_str(text String) CStr! {
 }
 
 // An owned, NUL-terminated UTF-16LE buffer for passing wide strings to Win32 APIs.
-export type CWStr {
+export opaque type CWStr {
 	// The NUL-terminated UTF-16LE code units backing this wide string.
 	units List[UInt16]
 }
@@ -324,7 +346,7 @@ extern fn memcpy(dst Ptr[Void], src ConstPtr[Void], size UInt64) Ptr[Void]?
 
 // An owned, zero-initialized C heap buffer of `T` elements. Single-owner,
 // non-`Clonable`, and freed automatically when closed or dropped.
-export type CMemory[T] {
+export opaque type CMemory[T] {
 	// The number of `T` elements allocated in this buffer.
 	len Int
 	// The underlying C heap allocation, or `null` when `len` is zero.

@@ -18,3 +18,6 @@ fn check(a Ptr[Int32], b Ptr[Int64], c ConstPtr[Int32]) Void {
 	v Ptr[Void] := a
 	void v
 }
+// expect-error: MS3001 15:15 expected Ptr[Int32], found Ptr[Int] (in argument 'p' of takes_int)
+// expect-error: MS3001 16:16 expected Ptr[Void], found ConstPtr[Int32] (in argument 'p' of takes_void)
+// expect-error: MS3001 18:20 expected Ptr[Void], found Ptr[Int32] (in the initializer of 'v')
