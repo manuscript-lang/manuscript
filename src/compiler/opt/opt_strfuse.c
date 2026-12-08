@@ -8,7 +8,7 @@
  * left side dies becomes `msrt_bytes_concat_grow`. */
 
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 #include "base/safe.h"
 
 /* One call to rewrite, the drop of its grown string or bytes (the call's first argument), and whether the call is a

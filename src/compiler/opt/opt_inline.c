@@ -7,8 +7,7 @@
  * halves are in opt_inline_closure.c. Positions keep their scope numbers: the C function has no
  * scope table to nest the callee's under. */
 
-#include "compiler/opt/opt_inline.h"
-#include "compiler/opt/opt_simplify.h"
+#include "compiler/opt/opt_internal.h"
 
 /* Extra allowance when the callee has a single call site, and per constant argument. */
 #define IL_SINGLE_CALLER_BONUS 400u

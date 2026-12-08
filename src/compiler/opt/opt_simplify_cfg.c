@@ -1,7 +1,7 @@
 /* The control-flow half of `simplify`: block merging and jump threading, dominator-scoped value
  * numbering. The map-probe rewrites are in opt_simplify_probes.c. */
 
-#include "compiler/opt/opt_simplify.h"
+#include "compiler/opt/opt_internal.h"
 
 #include "base/sort.h"
 

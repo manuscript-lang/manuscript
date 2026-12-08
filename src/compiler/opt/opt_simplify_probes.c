@@ -1,5 +1,5 @@
 /* The `simplify` pass, repeated map probes. */
-#include "compiler/opt/opt_simplify.h"
+#include "compiler/opt/opt_internal.h"
 
 /* ---- repeated map probes ---- */
 

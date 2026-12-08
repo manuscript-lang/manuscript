@@ -10,8 +10,7 @@
  * The fast path is one generated function marked `inline(always)`, shared by every call site.
  * The bit layout is
  * src/runtime/include/ms_rt/string.h. */
-#include "compiler/opt/opt_pass.h"
-#include "compiler/opt/opt_build.h"
+#include "compiler/opt/opt_internal.h"
 
 enum {
   VF_TAG_SHIFT = 62,

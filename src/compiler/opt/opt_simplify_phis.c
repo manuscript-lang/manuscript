@@ -1,5 +1,5 @@
 /* The `simplify` pass, block parameters: drops parameters that every incoming edge passes the same value to. */
-#include "compiler/opt/opt_simplify.h"
+#include "compiler/opt/opt_internal.h"
 
 /* ---- block parameters ---- */
 

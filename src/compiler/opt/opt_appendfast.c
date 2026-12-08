@@ -13,8 +13,7 @@
 
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_builder.h"
-#include "compiler/opt/opt_pass.h"
-#include "compiler/opt/opt_build.h"
+#include "compiler/opt/opt_internal.h"
 
 enum {
   AF_MAX_PIECE = 16,         /* longest piece the fast path copies */

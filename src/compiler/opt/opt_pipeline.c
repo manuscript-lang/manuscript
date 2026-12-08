@@ -1,27 +1,559 @@
-/* The optimisation pipeline: which passes run, and in what order. Every build type runs it. Each function's
- * rounds read the module as it was before the round and only the results are stored afterwards, so a function
- * never sees another's half-optimised body, which keeps the output independent of the order functions are
- * visited. */
+/* The optimisation pipeline, shared IR helpers, and parallel per-function loop. */
+#include <stdatomic.h>
 #include <stdio.h>
 
 #include "base/env.h"
 #include "base/fatal.h"
-#include "compiler/mir/mir_pass.h"
+#include "base/parallel.h"
 #include "compiler/mir/mir_verify.h"
-#include "compiler/opt/opt_inline.h"
-#include "compiler/opt/opt_pass.h"
-#include "compiler/opt/opt_util.h"
+#include "compiler/opt/opt_internal.h"
 
-/* Rounds of the per-function passes. */
 #define OPT_FUNCTION_ROUNDS 3
-/* Functions a worker takes at a time: most are small, and a batch keeps the claims few. */
-#define OPT_FUNCTIONS_PER_BATCH 16
 
-/* The per-function passes, in the order a round runs them. A pass runs again in a later round only when a pass that
- * can give it new work changed the function since it last ran. `simplify` is the cleanup that consumes every other
- * pass's output. `range` found nothing on a second run in any of 480 programs (the benchmark suite, the
- * yaml library, fixtures): the second and third `range` runs were a quarter of the per-function time. The rest go
- * again after `simplify` changed the function. */
+/* ---- shared IR analysis and editing helpers ---- */
+
+void opt_sweep_dead(MirFunc *f, bool *const *dead, MsArena *arena) {
+  (void)arena;
+  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+    MirBlockData *b = &f->blocks.ptr[bi];
+    const bool *flags = dead[bi];
+    uint32_t kept = 0;
+    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
+      if (!flags[ii]) {
+        if (kept != ii) {
+          b->insts.ptr[kept] = b->insts.ptr[ii];
+        }
+        kept++;
+      }
+    }
+    b->insts.len = kept;
+  }
+}
+
+bool **opt_dead_flags(MsArena *arena, const MirFunc *f) {
+  size_t total = 0;
+  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+    total += f->blocks.ptr[bi].insts.len;
+  }
+  bool *buf = MS_ARENA_NEW_ARRAY(arena, bool, total + 1);
+  bool **dead = MS_ARENA_NEW_ARRAY_UNINIT(arena, bool *, (size_t)f->blocks.len + 1);
+  size_t off = 0;
+  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+    dead[bi] = buf + off;
+    off += f->blocks.ptr[bi].insts.len;
+  }
+  return dead;
+}
+
+OptSubst opt_subst_new(MsArena *arena, uint32_t nvalues) {
+  OptSubst s = {MS_ARENA_NEW_ARRAY_UNINIT(arena, MirValue, nvalues), nvalues, 0};
+  if (nvalues > 0) {
+    __builtin_memset(s.to, 0xFF, (size_t)nvalues * sizeof *s.to);
+  }
+  return s;
+}
+
+void opt_subst_set(OptSubst *s, MirValue from, MirValue to) {
+  if (s->to[from] == MIR_NONE) {
+    s->count++;
+  }
+  s->to[from] = to;
+}
+
+static void apply_use(void *ctx, MirValue *v) {
+  *v = opt_subst_resolve(ctx, *v);
+}
+
+void opt_subst_apply(MirFunc *f, OptSubst *s) {
+  if (s->count == 0) {
+    return;
+  }
+  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+    MirBlockData *b = &f->blocks.ptr[bi];
+    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
+      for (uint32_t k = 0; k < b->insts.ptr[ii].nargs; k++) {
+        b->insts.ptr[ii].args[k] = opt_subst_resolve(s, b->insts.ptr[ii].args[k]);
+      }
+    }
+    mir_term_each_use(&b->term, apply_use, s);
+  }
+  for (uint32_t k = 0; k < f->names.len; k++) {
+    f->names.ptr[k].value = opt_subst_resolve(s, f->names.ptr[k].value);
+  }
+}
+
+void opt_inst_vec_push(MsArena *arena, OptInstVec *vec, const MirInst *inst) {
+  OPT_PUSH(arena, vec->v, vec->n, vec->cap, MirInst, *inst);
+}
+
+void opt_id_push(MsArena *a, OptIdList *l, uint32_t x) {
+  OPT_PUSH(a, l->v, l->n, l->cap, uint32_t, x);
+}
+
+void *opt_grow(MsArena *a, void *arr, uint32_t n, uint32_t *cap, size_t elem) {
+  const uint32_t ncap = *cap != 0 ? *cap * 2 : 8;
+  void *p = ms_arena_alloc_array_uninit(a, elem, 16, ncap);
+  if (n != 0) {
+    __builtin_memcpy(p, arr, (size_t)n * elem);
+  }
+  *cap = ncap;
+  return p;
+}
+
+void opt_block_set_insts(MirBlockData *b, const MirInst *src, uint32_t n) {
+  MirInstList list = {0};
+  mir_inst_list_reserve(&list, n);
+  for (uint32_t i = 0; i < n; i++) {
+    mir_inst_list_push(&list, src[i]);
+  }
+  mir_block_set_insts(b, &list);
+}
+
+void opt_block_set_params(MirBlockData *b, const MirBlockParam *src, uint32_t n) {
+  MirBlockParamList list = {0};
+  mir_block_param_list_reserve(&list, n);
+  for (uint32_t i = 0; i < n; i++) {
+    mir_block_param_list_push(&list, src[i]);
+  }
+  mir_block_param_list_free(&b->params);
+  b->params = list;
+}
+
+void opt_block_append(MirBlockData *b, const MirInst *src, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    mir_inst_list_push(&b->insts, src[i]);
+  }
+}
+
+bool opt_imm_eq(const MirImm *a, const MirImm *b) {
+  return a->tag == b->tag && a->a == b->a && a->b == b->b && a->c == b->c && a->i == b->i;
+}
+
+bool opt_op_commutative(uint8_t op, const MirImm *imm) {
+  switch ((MirOp)op) {
+  case MOP_IAdd: case MOP_IMul: case MOP_IAddChk: case MOP_IMulChk:
+  case MOP_And: case MOP_Or: case MOP_Xor:
+    return true;
+  case MOP_ICmp:
+    return imm->tag == MI_CC && (imm->a == MCC_EQ || imm->a == MCC_NE);
+  default:
+    return false;
+  }
+}
+
+MirTarget opt_target_clone(MirModule *m, const MirTarget *t) {
+  MirTarget c = *t;
+  c.args = mir_args_copy(m, t->args, t->nargs);
+  return c;
+}
+
+bool opt_target_eq(const MirTarget *a, const MirTarget *b) {
+  return a->block == b->block && a->nargs == b->nargs &&
+         (a->nargs == 0 || __builtin_memcmp(a->args, b->args, sizeof(MirValue) * a->nargs) == 0);
+}
+
+void opt_term_set_br(MirTerm *t, MirTarget target) {
+  *t = (MirTerm){0};
+  t->kind = MT_BR;
+  t->value = MIR_NONE;
+  t->a = target;
+}
+
+MirInst opt_inst_make(MirModule *m, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirValue res,
+                      MirLoc loc) {
+  return mir_inst(op, imm, res, loc, mir_args_copy(m, args, nargs), nargs);
+}
+
+static void clone_term(MirModule *m, MirTerm *t) {
+  t->a.args = mir_args_copy(m, t->a.args, t->a.nargs);
+  t->b.args = mir_args_copy(m, t->b.args, t->b.nargs);
+  if (t->ncases == 0) {
+    t->cases = NULL;
+    return;
+  }
+  MirCase *cases = MS_ARENA_NEW_ARRAY(&m->arena, MirCase, t->ncases);
+  for (uint32_t i = 0; i < t->ncases; i++) {
+    cases[i] = t->cases[i];
+    cases[i].target.args = mir_args_copy(m, cases[i].target.args, cases[i].target.nargs);
+  }
+  t->cases = cases;
+}
+
+void opt_func_deep_clone(MirModule *m, const MirFunc *f, MirFunc *out) {
+  mir_func_clone(f, out);
+  for (uint32_t bi = 0; bi < out->blocks.len; bi++) {
+    MirBlockData *b = &out->blocks.ptr[bi];
+    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
+      b->insts.ptr[ii].args = mir_args_copy(m, b->insts.ptr[ii].args, b->insts.ptr[ii].nargs);
+    }
+    clone_term(m, &b->term);
+  }
+}
+
+typedef struct TermFind {
+  MirValue v;
+  bool found;
+} TermFind;
+
+static void term_find_cb(void *ctx, MirValue value) {
+  TermFind *find = ctx;
+  if (value == find->v) {
+    find->found = true;
+  }
+}
+
+bool opt_term_uses(const MirTerm *term, MirValue v) {
+  TermFind find = {.v = v};
+  mir_term_each_value(term, term_find_cb, &find);
+  return find.found;
+}
+
+bool opt_func_has_op(const MirFunc *f, MirOp op) {
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      if (f->blocks.ptr[b].insts.ptr[i].op == op) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void opt_defs(MsArena *arena, const MirFunc *f, const MirInst ***insts_out, MirBlock **blocks_out) {
+  const size_t nv = f->values.len + 1;
+  const MirInst **insts = insts_out != NULL ? MS_ARENA_NEW_ARRAY(arena, const MirInst *, nv) : NULL;
+  MirBlock *blocks = NULL;
+  if (blocks_out != NULL) {
+    blocks = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, nv);
+    __builtin_memset(blocks, 0xFF, nv * sizeof *blocks);
+  }
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    if (blocks != NULL) {
+      for (uint32_t k = 0; k < blk->params.len; k++) {
+        blocks[blk->params.ptr[k].value] = b;
+      }
+    }
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *in = &blk->insts.ptr[i];
+      if (in->res == MIR_NONE) {
+        continue;
+      }
+      if (insts != NULL) {
+        insts[in->res] = in;
+      }
+      if (blocks != NULL) {
+        blocks[in->res] = b;
+      }
+    }
+  }
+  if (insts_out != NULL) {
+    *insts_out = insts;
+  }
+  if (blocks_out != NULL) {
+    *blocks_out = blocks;
+  }
+}
+
+typedef struct ValPair {
+  MirValue from, to;
+} ValPair;
+
+static void replace_pair_cb(void *ctx, MirValue *v) {
+  const ValPair *pair = ctx;
+  if (*v == pair->from) {
+    *v = pair->to;
+  }
+}
+
+void opt_block_replace_val(MirBlockData *b, MirValue from, MirValue to) {
+  for (uint32_t i = 0; i < b->insts.len; i++) {
+    MirInst *in = &b->insts.ptr[i];
+    for (uint32_t a = 0; a < in->nargs; a++) {
+      if (in->args[a] == from) {
+        in->args[a] = to;
+      }
+    }
+  }
+  ValPair pair = {from, to};
+  mir_term_each_use(&b->term, replace_pair_cb, &pair);
+}
+
+bool *opt_blocks_between(MsArena *arena, const MirFunc *f, const MirPreds *preds, MirBlock from, MirBlock to) {
+  const uint32_t nb = (uint32_t)f->blocks.len;
+  bool *forward = MS_ARENA_NEW_ARRAY(arena, bool, nb + 1);
+  bool *backward = MS_ARENA_NEW_ARRAY(arena, bool, nb + 1);
+  MirBlock *work = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, nb + 1);
+  uint32_t n = 0;
+  const MirTerm *start = &f->blocks.ptr[from].term;
+  for (uint32_t i = 0; i < mir_term_ntargets(start); i++) {
+    const MirBlock next = mir_term_target_const(start, i)->block;
+    if (next != from && !forward[next]) {
+      forward[next] = true;
+      work[n++] = next;
+    }
+  }
+  while (n > 0) {
+    const MirBlock b = work[--n];
+    const MirTerm *t = &f->blocks.ptr[b].term;
+    for (uint32_t i = 0; i < mir_term_ntargets(t); i++) {
+      const MirBlock next = mir_term_target_const(t, i)->block;
+      if (next != from && !forward[next]) {
+        forward[next] = true;
+        work[n++] = next;
+      }
+    }
+  }
+  backward[to] = true;
+  work[n++] = to;
+  while (n > 0) {
+    const MirBlock b = work[--n];
+    for (uint32_t i = 0; i < mir_preds_count(preds, b); i++) {
+      const MirBlock p = mir_pred(preds, b, i);
+      if (p != from && !backward[p]) {
+        backward[p] = true;
+        work[n++] = p;
+      }
+    }
+  }
+  for (MirBlock b = 0; b < nb; b++) {
+    forward[b] = forward[b] && backward[b];
+  }
+  return forward;
+}
+
+OptIncoming opt_incoming_args(MsArena *arena, const MirFunc *f) {
+  OptIncoming in = {0};
+  in.base = MS_ARENA_NEW_ARRAY(arena, uint32_t, f->blocks.len + 1);
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    in.base[b + 1] = in.base[b] + (uint32_t)f->blocks.ptr[b].params.len;
+  }
+  const uint32_t rows = in.base[f->blocks.len];
+  in.off = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)rows + 2);
+  for (uint32_t pass = 0; pass < 2; pass++) {
+    uint32_t *cursor = pass == 0 ? NULL : MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)rows + 1);
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      const MirTerm *term = &f->blocks.ptr[b].term;
+      for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
+        const MirTarget *t = mir_term_target_const(term, k);
+        for (uint32_t j = 0; j < t->nargs; j++) {
+          const uint32_t row = in.base[t->block] + j;
+          if (pass == 0) {
+            in.off[row + 1]++;
+          } else {
+            in.args[in.off[row] + cursor[row]++] = t->args[j];
+          }
+        }
+      }
+    }
+    if (pass == 0) {
+      for (uint32_t r = 0; r < rows; r++) {
+        in.off[r + 1] += in.off[r];
+      }
+      in.args = MS_ARENA_NEW_ARRAY(arena, MirValue, (size_t)in.off[rows] + 1);
+    }
+  }
+  return in;
+}
+
+bool opt_param_single_val(const OptIncoming *in, uint32_t row, MirValue p, const uint32_t *map, uint32_t *out) {
+  if (in->off[row] == in->off[row + 1]) {
+    return false;
+  }
+  *out = MIR_NONE;
+  for (uint32_t a = in->off[row]; a < in->off[row + 1]; a++) {
+    const MirValue v = in->args[a];
+    if (v == p) {
+      continue;
+    }
+    if (map[v] == MIR_NONE || (*out != MIR_NONE && *out != map[v])) {
+      return false;
+    }
+    *out = map[v];
+  }
+  return *out != MIR_NONE;
+}
+
+static void mark_term_flag_cb(void *ctx, MirValue v) {
+  bool *flags = ctx;
+  flags[v] = true;
+}
+
+bool *opt_non_load_uses(MsArena *arena, const MirFunc *f) {
+  bool *non_load = MS_ARENA_NEW_ARRAY(arena, bool, f->values.len + 1);
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *in = &blk->insts.ptr[i];
+      if (in->op == MOP_Load) {
+        continue;
+      }
+      for (uint32_t a = 0; a < in->nargs; a++) {
+        non_load[in->args[a]] = true;
+      }
+    }
+    mir_term_each_value(&blk->term, mark_term_flag_cb, non_load);
+  }
+  return non_load;
+}
+
+static uint32_t field_tab_slot(const OptFieldTab *t, uint32_t type, uint32_t field) {
+  uint32_t h = (type * 0x9e3779b1u) ^ (field * 0x85ebca6bu);
+  h ^= h >> 15;
+  uint32_t s = h & t->mask;
+  while (t->used[s] && (t->type[s] != type || t->field[s] != field)) {
+    s = (s + 1) & t->mask;
+  }
+  return s;
+}
+
+OptFieldTab opt_field_tab_new(MsArena *arena, uint32_t bound) {
+  uint32_t cap = 16;
+  while (cap < bound * 2) {
+    cap *= 2;
+  }
+  OptFieldTab t = {.mask = cap - 1};
+  t.used = MS_ARENA_NEW_ARRAY(arena, bool, cap);
+  t.type = MS_ARENA_NEW_ARRAY(arena, uint32_t, cap);
+  t.field = MS_ARENA_NEW_ARRAY(arena, uint32_t, cap);
+  t.val = MS_ARENA_NEW_ARRAY(arena, uint32_t, cap);
+  return t;
+}
+
+void opt_field_tab_note(OptFieldTab *t, uint32_t type, uint32_t field, uint32_t val, bool overwrite) {
+  const uint32_t s = field_tab_slot(t, type, field);
+  if (!t->used[s]) {
+    t->used[s] = true;
+    t->type[s] = type;
+    t->field[s] = field;
+    t->val[s] = val;
+  } else if (overwrite || t->val[s] != val) {
+    t->val[s] = MIR_NONE;
+  }
+}
+
+uint32_t opt_field_tab_get(const OptFieldTab *t, uint32_t type, uint32_t field) {
+  const uint32_t s = field_tab_slot(t, type, field);
+  return t->used[s] ? t->val[s] : MIR_NONE;
+}
+
+uint32_t opt_fields_bound(const MirModule *m) {
+  uint32_t n = 0;
+  for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
+    const MirFunc *f = &m->funcs.ptr[fi];
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+        const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
+        if (in->op == MOP_TypeSet || in->op == MOP_TypeFill || in->op == MOP_PtrField || in->op == MOP_TypeNew) {
+          n += in->nargs + 1;
+        }
+      }
+    }
+  }
+  return n;
+}
+
+/* ---- parallel per-function worker loop and switches ---- */
+
+typedef struct FuncLoop {
+  MirModule *module;
+  void (*step)(void *context, MirModule *view, uint32_t fi);
+  void *context;
+  MirModule views[MS_PARALLEL_MAX_WORKERS];
+  bool started[MS_PARALLEL_MAX_WORKERS];
+} FuncLoop;
+
+static void func_loop_step(void *context, size_t worker, size_t fi) {
+  FuncLoop *loop = context;
+  MirModule *view = &loop->views[worker];
+  if (!loop->started[worker]) {
+    *view = *loop->module;
+    view->arena = ms_arena_new();
+    loop->started[worker] = true;
+  }
+  loop->step(loop->context, view, (uint32_t)fi);
+}
+
+void opt_parallel_funcs(MirModule *m, size_t grain, void (*step)(void *context, MirModule *view, uint32_t fi),
+                        void *context) {
+  MsArena scratch = ms_arena_new();
+  FuncLoop *loop = MS_ARENA_NEW(&scratch, FuncLoop);
+  loop->module = m;
+  loop->step = step;
+  loop->context = context;
+  (void)ms_parallel_for(m->funcs.len, grain, func_loop_step, loop);
+  for (size_t worker = 0; worker < MS_PARALLEL_MAX_WORKERS; worker++) {
+    if (!loop->started[worker]) {
+      continue;
+    }
+    MirModule *view = &loop->views[worker];
+    ms_arena_absorb(&m->arena, &view->arena);
+    MirModule expected = *m;
+    expected.arena = view->arena;
+    if (!ms_span_equal(ms_span_of((const uint8_t *)&expected, sizeof expected),
+                       ms_span_of((const uint8_t *)view, sizeof *view))) {
+      ms_fatal(MS_FATAL_INVARIANT, "a per-function pass changed the module");
+    }
+  }
+  ms_arena_free(&scratch);
+}
+
+typedef struct EachFunc {
+  bool (*pass)(MirModule *view, MirFunc *f, void *context);
+  void *context;
+  MirModule *module;
+  atomic_bool changed;
+} EachFunc;
+
+static void each_func_step(void *context, MirModule *view, uint32_t fi) {
+  EachFunc *each = context;
+  if (each->pass(view, &each->module->funcs.ptr[fi], each->context)) {
+    atomic_store(&each->changed, true);
+  }
+}
+
+bool opt_for_each_func(MirModule *m, bool (*pass)(MirModule *view, MirFunc *f, void *context), void *context) {
+  EachFunc each = {.pass = pass, .context = context, .module = m};
+  atomic_init(&each.changed, false);
+  opt_parallel_funcs(m, 16, each_func_step, &each);
+  return atomic_load(&each.changed);
+}
+
+static MsString off_list;
+
+void opt_pass_off_load(void) {
+  if (!ms_env_get("MS_OPT_OFF", &off_list)) {
+    off_list = ms_string_empty();
+  }
+}
+
+void opt_config_append(MsStrBuild *out) {
+  opt_pass_off_load();
+  const MsSpan list = ms_string_span(&off_list);
+  for (unsigned shift = 0; shift < 32; shift += 8) {
+    ms_strbuild_append_byte(out, (uint8_t)(list.len >> shift));
+  }
+  ms_strbuild_append(out, list);
+}
+
+bool opt_pass_off(const char *name) {
+  const MsSpan list = ms_string_span(&off_list);
+  for (size_t at = 0; at < list.len;) {
+    size_t end = at;
+    while (end < list.len && list.ptr[end] != ',') {
+      end++;
+    }
+    const MsSpan part = ms_span_of(list.ptr + at, end - at);
+    if (ms_span_is_text(part, name) || ms_span_is_text(part, "all")) {
+      return true;
+    }
+    at = end + 1;
+  }
+  return false;
+}
+
+/* ---- pipeline driver ---- */
+
 typedef enum FuncPass { FP_SIMPLIFY, FP_COPYELIM, FP_RANGE, FP_COUNT } FuncPass;
 
 #define FP_BIT(p) (1u << (p))
@@ -47,8 +579,6 @@ static bool run_func_pass(MirModule *m, MirFunc *f, FuncPass pass) {
   return false;
 }
 
-/* One round: every pass that has work. `dirty[p]` holds the passes that changed the function since `p` last ran;
- * the first round runs everything. */
 static bool function_round(MirModule *m, MirFunc *f, uint32_t *dirty, bool first) {
   bool changed = false;
   for (uint32_t p = 0; p < FP_COUNT; p++) {
@@ -79,10 +609,7 @@ static bool function_step(MirModule *view, MirFunc *f, void *context) {
   return changed;
 }
 
-/* Runs each function's rounds (at most three, stopping at the first that changes nothing) in parallel. */
-static void function_passes(MirModule *m) {
-  (void)opt_for_each_func(m, function_step, NULL);
-}
+static void function_passes(MirModule *m) { (void)opt_for_each_func(m, function_step, NULL); }
 
 typedef bool (*OptRun)(MirModule *m);
 typedef struct OptStep {
@@ -91,7 +618,6 @@ typedef struct OptStep {
 } OptStep;
 #define STEP(fn) {#fn, fn}
 
-/* The in-place append becomes an inlinable fast path, so inline its `inline(always)` helper. */
 static bool strfuse_step(MirModule *m) {
   bool changed = !opt_pass_off("strfuse") && opt_strfuse(m);
   if (!opt_pass_off("appendfast") && opt_appendfast(m)) {
@@ -100,7 +626,6 @@ static bool strfuse_step(MirModule *m) {
   return changed;
 }
 
-/* The runtime fast paths are `inline(always)` helpers, so inline only those helpers. */
 static bool fastpaths_step(MirModule *m) {
   bool changed = !opt_pass_off("viewfast") && opt_viewfast(m);
   changed |= !opt_pass_off("pushreserve") && opt_pushreserve(m);
@@ -109,8 +634,6 @@ static bool fastpaths_step(MirModule *m) {
   return changed && opt_inline_always(m);
 }
 
-/* A loop body that can fault carries an unwinding test after each call; fusion needs the plain block shapes, so the
- * tests that cannot fire go first. Fused loops leave dead values and merge blocks, so the simplifier cleans up after them. */
 static bool opt_fuse_step(MirModule *m) {
   (void)opt_unwind_sites(m);
   (void)opt_unwind_thread(m);
@@ -118,11 +641,7 @@ static bool opt_fuse_step(MirModule *m) {
   return opt_fuse(m);
 }
 
-/* Probe expansion introduces inline-always lookup helpers; run the inliner first so small wrappers like
- * Map.get_or / Set.contains inline into callers before their bodies grow. */
-static bool probe_step(MirModule *m) {
-  return opt_probe(m) && opt_inline_always(m);
-}
+static bool probe_step(MirModule *m) { return opt_probe(m) && opt_inline_always(m); }
 
 static const OptStep early_steps[] = {
     STEP(opt_unwind_sites),
@@ -131,29 +650,34 @@ static const OptStep early_steps[] = {
     STEP(opt_inline),
     STEP(probe_step),
     STEP(opt_splitview),
-    STEP(opt_unwind_sites), /* again: an inlined call that never parked leaves its test dead */
+    STEP(opt_unwind_sites),
     STEP(opt_unwind_thread),
     STEP(strfuse_step),
 };
 
 static const OptStep late_steps[] = {
     STEP(opt_fieldload),
-    STEP(strfuse_step), /* the simplified bodies hold `take`/`drop` of a variable's slot, which the early run does not see */
+    STEP(strfuse_step),
     STEP(opt_fuse_step),
-    STEP(opt_lastuse), /* before exit_drops: a drop it has not moved yet would be gated, and lastuse leaves a conditional drop alone */
-    STEP(opt_copyelim), /* drops hoisted into the same block as their clone (e.g. after fusion) can now be elided */
+    STEP(opt_lastuse),
+    STEP(opt_copyelim),
     STEP(opt_exit_drops),
     STEP(opt_unwind_pairs),
     STEP(opt_bytetake),
     STEP(opt_copyelim_takes),
     STEP(opt_simplify),
-    STEP(fastpaths_step), /* with no cleanup: LLVM cleans the expansion, and the passes above never walk it */
-    STEP(opt_unwind_tails), /* after the passes that inline an exit's closing work into each branch; LLVM cleans up the forwarding blocks it leaves */
+    STEP(fastpaths_step),
+    STEP(opt_unwind_tails),
 };
 
-/* Debug aid: with `MS_OPT_VERIFY` set, the module is verified after every step, so a pass that breaks it is named
- * where it ran instead of in whatever consumes the module later. */
 static bool verify_each_step;
+
+static void format_verify_errors(const MirVerifyErrors *errors, MsStrBuild *out) {
+  for (size_t index = 0; index < errors->errors.len; index++) {
+    mir_verify_error_text(&errors->errors.ptr[index], out);
+    ms_strbuild_append_byte(out, '\n');
+  }
+}
 
 static void verify_after(MirModule *m, const char *step) {
   MirVerifyErrors errors = {0};
@@ -163,10 +687,7 @@ static void verify_after(MirModule *m, const char *step) {
   }
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_printf(&text, "module does not verify after the `%s` step:\n", step);
-  for (size_t index = 0; index < errors.errors.len; index++) {
-    mir_verify_error_text(&errors.errors.ptr[index], &text);
-    ms_strbuild_append_byte(&text, '\n');
-  }
+  format_verify_errors(&errors, &text);
   const MsSpan report = ms_strbuild_span(&text);
   (void)fwrite(report.ptr, 1, report.len, stderr);
   ms_fatal(MS_FATAL_INVARIANT, "the optimiser broke the module");
@@ -184,9 +705,7 @@ static void run_steps(MirModule *m, const OptStep *steps, size_t count) {
   }
 }
 
-void mir_optimize_config(MsStrBuild *out) {
-  opt_config_append(out);
-}
+void mir_optimize_config(MsStrBuild *out) { opt_config_append(out); }
 
 bool mir_optimize(MirModule *m, bool compact, bool verify, MsStrBuild *error) {
   opt_pass_off_load();
@@ -195,8 +714,6 @@ bool mir_optimize(MirModule *m, bool compact, bool verify, MsStrBuild *error) {
   m->drops_cached = true;
   m->inline_base = compact ? OPT_INLINE_COMPACT_THRESHOLD : OPT_INLINE_BASE_THRESHOLD;
   run_steps(m, early_steps, sizeof early_steps / sizeof early_steps[0]);
-  /* These passes read the module but rewrite only their own function. */
-  /* Every call site is final here, and `range` below is the only reader of what the step records. */
   (void)opt_entry_ranges(m);
   function_passes(m);
   run_steps(m, late_steps, sizeof late_steps / sizeof late_steps[0]);
@@ -207,10 +724,7 @@ bool mir_optimize(MirModule *m, bool compact, bool verify, MsStrBuild *error) {
   const bool ok = mir_verify_module(m, false, &errors);
   if (!ok) {
     ms_strbuild_append_text(error, "module does not verify after optimising:\n");
-    for (size_t index = 0; index < errors.errors.len; index++) {
-      mir_verify_error_text(&errors.errors.ptr[index], error);
-      ms_strbuild_append_byte(error, '\n');
-    }
+    format_verify_errors(&errors, error);
   }
   mir_verify_errors_free(&errors);
   return ok;

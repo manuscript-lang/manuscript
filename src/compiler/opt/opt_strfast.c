@@ -22,8 +22,7 @@
  *   runtime for the default.
  * - `to_bytes`: an empty string is the empty bytes without a call (so a literal `"".to_bytes()` folds to constant
  *   zeros); any other string calls the runtime. */
-#include "compiler/opt/opt_pass.h"
-#include "compiler/opt/opt_build.h"
+#include "compiler/opt/opt_internal.h"
 
 enum { SF_TAG_SHIFT = 62, SF_LEN_SHIFT = 56, SF_LEN_MASK = 0x7fffffff, SF_WORD = 8 };
 

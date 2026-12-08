@@ -17,9 +17,8 @@
 
 #include "compiler/mir/mir_builder.h"
 #include "compiler/mir/mir_layout.h"
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 #include "compiler/mir/mir_pass.h"
-#include "compiler/opt/opt_build.h"
 
 enum { PB_SLOTS = 0, PB_INDEX = 8, PB_LEN = 16, PB_MASK = 40 };
 #define PB_LIVE INT64_MIN

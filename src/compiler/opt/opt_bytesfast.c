@@ -15,8 +15,7 @@
  * continues from where the window ended.
  *
  * The bytes are read through their memory form: data pointer, then length. */
-#include "compiler/opt/opt_pass.h"
-#include "compiler/opt/opt_build.h"
+#include "compiler/opt/opt_internal.h"
 
 enum { BF_LEN = 8, BF_WINDOW = 16, BF_ERANGE = 2 };
 

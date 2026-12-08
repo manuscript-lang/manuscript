@@ -1,5 +1,5 @@
 /* The `inline` pass, dead functions: removes the functions no root reaches and renumbers the rest. */
-#include "compiler/opt/opt_inline.h"
+#include "compiler/opt/opt_internal.h"
 
 /* ---- dead functions ---- */
 

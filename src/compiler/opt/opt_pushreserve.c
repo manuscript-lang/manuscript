@@ -20,8 +20,7 @@
  *    every loop that also holds the loop's entry block, so the loop starts once per reserve.
  *
  * The builder keeps its data pointer, length and capacity at offsets 0, 8 and 16 (see `bytes_push` in the emitters). */
-#include "compiler/opt/opt_pass.h"
-#include "compiler/opt/opt_build.h"
+#include "compiler/opt/opt_internal.h"
 
 typedef struct PrCtx {
   MirModule *m;

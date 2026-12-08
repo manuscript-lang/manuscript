@@ -3,7 +3,7 @@
 #define MS_COMPILER_OPT_OPT_SORTGEN_DRIFT_H
 
 #include "compiler/mir/mir_builder.h"
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 
 
 enum {

@@ -2,7 +2,7 @@
 #ifndef MS_COMPILER_OPT_OPT_COPYELIM_H
 #define MS_COMPILER_OPT_OPT_COPYELIM_H
 
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 
 
 /* A position (block, instruction). */

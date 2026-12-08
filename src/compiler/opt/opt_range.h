@@ -2,7 +2,7 @@
 #ifndef MS_COMPILER_OPT_OPT_RANGE_H
 #define MS_COMPILER_OPT_OPT_RANGE_H
 
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 
 __extension__ typedef __int128 RgWide;
 

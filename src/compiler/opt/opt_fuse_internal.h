@@ -4,7 +4,7 @@
 
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_pass.h"
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 #include "base/safe.h"
 
 #define FUSE_MAX_ACC 16

@@ -10,7 +10,7 @@
  *    that dispatch on a known-vtable interface argument, whether passed directly (`dyn Iface`) or
  *    inside a wrapper struct (`type.new T { iface_field }`). */
 
-#include "compiler/opt/opt_inline.h"
+#include "compiler/opt/opt_internal.h"
 
 /* ---- whole-module constant interface fields ---- */
 

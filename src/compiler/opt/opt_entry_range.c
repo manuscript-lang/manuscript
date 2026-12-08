@@ -6,7 +6,7 @@
  * function whose table changed is analysed again. A slot that changed four times goes to unknown, so the
  * iteration ends. */
 #include "base/parallel.h"
-#include "compiler/opt/opt_inline.h"
+#include "compiler/opt/opt_internal.h"
 #include "compiler/opt/opt_range.h"
 
 enum { EN_CHANGES_MAX = 4, EN_ROUNDS_MAX = 256 };

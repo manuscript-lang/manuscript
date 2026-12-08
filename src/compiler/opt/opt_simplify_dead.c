@@ -2,7 +2,7 @@
  * constructor consumes is never observed, so its construction and the drops go. This subsumes the per-shape cases
  * (an `alt.new` only dropped, a `type.new` of a dropped record) and removes whole trees: the error arm of
  * `r = if c: error(Error("bad")) else: ok(x)` built before a test that proved the arm is not an error. */
-#include "compiler/opt/opt_simplify.h"
+#include "compiler/opt/opt_internal.h"
 
 enum { SD_MAX_ARGS = 64 };
 

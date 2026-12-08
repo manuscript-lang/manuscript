@@ -6,7 +6,7 @@
  * `a = ptr.field T.f p; f = load F a`, which touches only the field. The field must lie in the record's memory image
  * the way it lies alone (the leaves keep their distances), and the record must be inline (not behind a pointer). */
 #include "compiler/mir/mir_layout.h"
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 
 /* Whether an instruction can change memory a load read, or hand control to code that can. */
 static bool may_change_memory(const MirInst *inst) {

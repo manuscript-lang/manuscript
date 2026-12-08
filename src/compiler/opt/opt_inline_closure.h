@@ -2,7 +2,7 @@
 #ifndef MS_COMPILER_OPT_OPT_INLINE_CLOSURE_H
 #define MS_COMPILER_OPT_OPT_INLINE_CLOSURE_H
 
-#include "compiler/opt/opt_inline.h"
+#include "compiler/opt/opt_internal.h"
 
 /* Per value of one function: the closure code and captures when it is a plain-data closure built
  * by `closure.new`, or reached through one. */

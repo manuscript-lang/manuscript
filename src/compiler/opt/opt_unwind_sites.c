@@ -5,8 +5,7 @@
  * zero, and the simplifier removes the branch and the exit it guarded. Inlining leaves such tests behind: the call
  * they guarded became an operation (`list.push`) or a body with no parking call. */
 #include "compiler/mir/mir_pass.h"
-#include "compiler/opt/opt_pass.h"
-#include "compiler/opt/opt_util.h"
+#include "compiler/opt/opt_internal.h"
 #include <stdlib.h>
 
 /* Whether `inst` is the byte test of an unwind site. */

@@ -3,7 +3,7 @@
  * system takes back. Each such drop runs only when `msrt_exit_frees` says so: the counting runtime that
  * `make leak-check` links and `MS_FREE_AT_EXIT=1` (for valgrind) keep them. Resources still close: a closer is
  * a call, and a closure, an interface value or a runtime handle is never skipped (`mir_drops_plain_memory`). */
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 
 /* Instructions that may sit between the exit drops and the return. */
 static bool is_exit_tail(uint8_t op) {

@@ -8,8 +8,7 @@
  * merged or deleted, so ownership stays linear. */
 #include <math.h>
 
-#include "compiler/opt/opt_simplify.h"
-#include "compiler/opt/opt_util.h"
+#include "compiler/opt/opt_internal.h"
 
 /* ---- helpers for the rewrites below ---- */
 

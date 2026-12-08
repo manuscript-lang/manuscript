@@ -13,7 +13,7 @@
  * is. */
 
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 #include "base/safe.h"
 
 enum { SV_FRAME_PIECES = 8 };

@@ -1,6 +1,6 @@
 /* The `fuse` pass: rewrites a matched builder/reader loop pair (see opt_fuse_internal.h). */
 #include "compiler/opt/opt_fuse_internal.h"
-#include "compiler/opt/opt_util.h"
+#include "compiler/opt/opt_internal.h"
 
 static MirInst make_inst(MirModule *m, MirOp op, const MirValue *args, uint32_t n, MirImm imm, MirValue res,
                          MirLoc loc) {

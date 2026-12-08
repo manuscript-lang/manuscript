@@ -6,7 +6,7 @@
  * drops disappear. A take of a dying value is a move, so nothing observable changes. */
 
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 #include "base/safe.h"
 
 /* A call that can become its take twin, and the drops of its receiver that go with it (every drop the call reaches). */

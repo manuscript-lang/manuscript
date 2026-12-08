@@ -10,8 +10,7 @@
  * goes straight to the target the byte selects, so the hot path never loads it. A parameter of `C` that a target uses
  * becomes a parameter of that target, which has no other predecessor. Cold exits repeat, one per threaded edge. */
 #include "compiler/mir/mir_analysis.h"
-#include "compiler/opt/opt_pass.h"
-#include "compiler/opt/opt_util.h"
+#include "compiler/opt/opt_internal.h"
 #include "base/safe.h"
 
 enum { UT_CHAIN = 8 };

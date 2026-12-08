@@ -2,7 +2,7 @@
  * the trivial block-parameter elimination. Constants go on the right of commutative operations. */
 #include <math.h>
 
-#include "compiler/opt/opt_simplify.h"
+#include "compiler/opt/opt_internal.h"
 
 /* ---- the environment ---- */
 

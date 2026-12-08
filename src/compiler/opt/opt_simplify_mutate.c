@@ -1,5 +1,5 @@
 /* The `simplify` pass, in-place mutators: shields and put-takes. */
-#include "compiler/opt/opt_simplify.h"
+#include "compiler/opt/opt_internal.h"
 
 /* ---- in-place mutators ---- */
 

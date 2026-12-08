@@ -16,7 +16,7 @@
 
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_builder.h"
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 
 /* ---- recognising a sort ---- */
 

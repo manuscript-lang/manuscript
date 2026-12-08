@@ -2,7 +2,7 @@
 #ifndef MS_COMPILER_OPT_OPT_LASTUSE_H
 #define MS_COMPILER_OPT_OPT_LASTUSE_H
 
-#include "compiler/opt/opt_pass.h"
+#include "compiler/opt/opt_internal.h"
 
 
 typedef struct LuList {
