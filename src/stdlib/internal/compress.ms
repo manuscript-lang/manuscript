@@ -175,15 +175,6 @@ fn store_header(dst Ptr[GzHeader], value GzHeader) Void {
 	void memcpy(dst, const_pointer_to(value), to_csize(c_size[GzHeader]()))
 }
 
-// Stores a stream or header struct into the C allocation `dst` points at.
-fn store_stream(dst Ptr[ZStream], value ZStream) Void {
-	void memcpy(dst, const_pointer_to(value), to_csize(c_size[ZStream]()))
-}
-
-fn store_header(dst Ptr[GzHeader], value GzHeader) Void {
-	void memcpy(dst, const_pointer_to(value), to_csize(c_size[GzHeader]()))
-}
-
 export type ZlibEncoder {
 	active, finished Bool
 	strm Ptr[ZStream]?
