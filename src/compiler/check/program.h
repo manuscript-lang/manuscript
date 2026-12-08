@@ -68,6 +68,9 @@ typedef struct MsModuleInfo {
   size_t package_effect_count;
   bool from_package; /* true for a fetched external package module (not a workspace member) */
   uint32_t symbols_from, symbols_to; /* the symbol ids the declare pass gave this module's declarations */
+  uint8_t mod_key[32]; /* check cache key populated by mod_cache.c (MS_CACHE_KEY_LEN) */
+  bool has_mod_key;
+  bool own_cached; /* true when ownership facts were hydrated from cache and need not be rechecked */
 } MsModuleInfo;
 
 MS_LIST_DEFINE(MsModuleList, ms_module_list, MsModuleInfo)

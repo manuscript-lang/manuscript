@@ -317,6 +317,7 @@ static MsName helper_name(Lower *cx, MsTy ty) {
 static uint32_t declare(Lower *cx, MsName name, MirTy mt) {
   MirBuilder b;
   (void)lower_b_thunk_begin(cx, &b, name, mt, MM_MOVE, MIR_VOID);
+  b.func.display = mir_name(cx->module, ms_span_of_text("close.parts"));
   mir_b_ret(&b, mir_b_unit(&b));
   return lower_b_finish(&b);
 }
@@ -332,6 +333,7 @@ static uint32_t helper_for(Lower *cx, MsTy ty) {
   const uint32_t id = declare(cx, name, mt);
   MirBuilder b;
   const MirValue holder = lower_b_thunk_begin(cx, &b, name, mt, MM_MOVE, MIR_VOID);
+  b.func.display = mir_name(cx->module, ms_span_of_text("close.parts"));
   const MsTyTable *types = &cx->program->types;
   if (is_one_of(cx->program, ty, MS_BUILTIN_Nullable)) {
     emit_optional(cx, &b, holder, ms_ty_args(types, ty)[0]);

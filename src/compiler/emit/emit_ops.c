@@ -193,8 +193,9 @@ static void pointer_store(EmitCx *cx, const MirInst *inst, const char *type, boo
     ms_strbuild_printf(cx->out, "  store i64 %%v%u, ptr %s\n", inst->args[1], base);
     return;
   }
-  ms_strbuild_printf(cx->out, "  %%t%u = trunc i64 %%v%u to %s\n  store %s %%t%u, ptr %s\n", number, inst->args[1],
-                     type, type, number, base);
+  /* A byte store is element memory, not header memory: tagged so it does not alias the header fields. */
+  ms_strbuild_printf(cx->out, "  %%t%u = trunc i64 %%v%u to %s\n  store %s %%t%u, ptr %s%s\n", number, inst->args[1],
+                     type, type, number, base, type[1] == '8' && type[2] == 0 ? ", !tbaa !900002" : "");
 }
 
 static void emit_free(EmitCx *cx, const MirInst *inst) {

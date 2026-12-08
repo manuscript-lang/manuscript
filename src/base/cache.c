@@ -13,7 +13,6 @@
 #include "base/env.h"
 #include "base/file.h"
 #include "base/hash.h"
-#include "base/lz4.h"
 #include "base/ostext.h"
 #include "base/path.h"
 #include "base/process.h"
@@ -557,27 +556,12 @@ static bool bucket_read_lookup(MsSpan dir, MsSpan key, const char *ext, MsStrBui
 
 bool ms_cache_mod_lookup(const MsCache *cache, MsSpan key, MsStrBuild *bytes_out) {
   if (cache->mode == MS_CACHE_OFF || ms_string_is_empty(&cache->mod_dir)) return false;
-  MsStrBuild raw = ms_strbuild_new();
-  bool hit = bucket_read_lookup(ms_string_span(&cache->mod_dir), key, ".msmod", &raw);
-  if (hit) {
-    const MsSpan data = ms_strbuild_span(&raw);
-    if (ms_lz4_is_framed(data)) {
-      hit = ms_lz4_decompress(data, bytes_out);
-    } else {
-      ms_strbuild_append(bytes_out, data);
-    }
-  }
-  ms_strbuild_free(&raw);
-  return hit;
+  return bucket_read_lookup(ms_string_span(&cache->mod_dir), key, ".msmod", bytes_out);
 }
 
 bool ms_cache_mod_store(MsCache *cache, MsSpan key, MsSpan bytes) {
   if (cache->mode == MS_CACHE_OFF || !cache->writable || bytes.len == 0) return false;
-  MsStrBuild comp = ms_strbuild_new();
-  ms_lz4_compress(bytes, &comp);
-  const bool ok = bucket_store(cache, ms_string_span(&cache->mod_dir), key, ".msmod", ms_strbuild_span(&comp), NULL);
-  ms_strbuild_free(&comp);
-  return ok;
+  return bucket_store(cache, ms_string_span(&cache->mod_dir), key, ".msmod", bytes, NULL);
 }
 
 bool ms_cache_mod_verify_bytes(const MsCache *cache, MsSpan key, MsSpan fresh_bytes, MsStrBuild *why) {
@@ -588,25 +572,13 @@ bool ms_cache_mod_verify_bytes(const MsCache *cache, MsSpan key, MsSpan fresh_by
   const bool existed = ms_file_read(ms_strbuild_span(&path), &raw);
   ms_strbuild_free(&path);
   if (!existed) return true;
-  MsStrBuild decoded = ms_strbuild_new();
   const MsSpan rspan = ms_bytes_span(&raw);
-  bool same = false;
-  size_t cached_len = rspan.len;
-  if (ms_lz4_is_framed(rspan)) {
-    if (ms_lz4_decompress(rspan, &decoded)) {
-      const MsSpan dspan = ms_strbuild_span(&decoded);
-      cached_len = dspan.len;
-      same = ms_span_equal(dspan, fresh_bytes);
-    }
-  } else {
-    same = ms_span_equal(rspan, fresh_bytes);
-  }
+  const bool same = ms_span_equal(rspan, fresh_bytes);
   if (!same) {
     ms_strbuild_append_text(why, "MS_CACHE=verify mismatch for key ");
     ms_strbuild_append(why, key);
-    ms_strbuild_printf(why, ": cached %zu bytes != fresh %zu bytes", cached_len, fresh_bytes.len);
+    ms_strbuild_printf(why, ": cached %zu bytes != fresh %zu bytes", rspan.len, fresh_bytes.len);
   }
-  ms_strbuild_free(&decoded);
   ms_bytes_free(&raw);
   return same;
 }

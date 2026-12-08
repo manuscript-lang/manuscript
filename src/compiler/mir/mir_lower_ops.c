@@ -527,8 +527,39 @@ static bool verified(const MirModule *module, const char *pass, MsStrBuild *erro
   return ok;
 }
 
+/* Marks functions whose return value comes from a `@borrows` / `mir_result_views` instruction so `opt_lastuse`
+ * preserves caller arguments even when the wrapper is not inlined. */
+static void mark_ret_views(MirModule *module) {
+  bool changed = false;
+  do {
+    changed = false;
+    for (size_t fi = 0; fi < module->funcs.len; fi++) {
+      MirFunc *f = &module->funcs.ptr[fi];
+      if (f->ret_view || f->blocks.len == 0) continue;
+      for (size_t bi = 0; bi < f->blocks.len && !f->ret_view; bi++) {
+        const MirBlockData *blk = &f->blocks.ptr[bi];
+        if (blk->term.kind != MT_RET || blk->term.value == MIR_NONE) continue;
+        const MirValue rv = blk->term.value;
+        for (size_t b2 = 0; b2 < f->blocks.len && !f->ret_view; b2++) {
+          const MirBlockData *d = &f->blocks.ptr[b2];
+          for (size_t ii = 0; ii < d->insts.len; ii++) {
+            if (d->insts.ptr[ii].res == rv) {
+              if (mir_result_views(module, f, &d->insts.ptr[ii])) {
+                f->ret_view = true;
+                changed = true;
+              }
+              break;
+            }
+          }
+        }
+      }
+    }
+  } while (changed);
+}
+
 bool mir_pipeline_prepare(MirModule *module, const MirPipelineOptions *options, MsStrBuild *error) {
   module->drops_cached = true;
+  mark_ret_views(module);
   (void)mir_depth_mark(module);
   return mir_elaborate(module, error) && (!options->verify || verified(module, "elaborate", error));
 }

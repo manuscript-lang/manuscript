@@ -204,13 +204,6 @@ static void test_mod_bucket_and_lru_prune(MsSpan tmp) {
   check(!ms_file_is_regular(ms_strbuild_span(&stale_tmp)), "stale .tmp removed by prune");
   ms_strbuild_free(&stale_tmp);
 
-  /* Corrupt LZ4-framed .msmod returns false on lookup. */
-  const uint8_t bad_lz4[] = {'M', 'S', 'Z', '1', 50, 0, 0, 0, 1, 0x40, 'a', 'b', 'c', 'd', 0, 0};
-  check(ms_file_write(ms_strbuild_span(&p3), ms_span_of(bad_lz4, sizeof bad_lz4)), "corrupt mod entry");
-  MsStrBuild bad_out = ms_strbuild_new();
-  check(!ms_cache_mod_lookup(&cache, ms_span_of(k3, MS_CACHE_KEY_LEN), &bad_out), "corrupt lz4 mod is a miss");
-  ms_strbuild_free(&bad_out);
-
   /* Stamp store/lookup roundtrip. */
   MsStrBuild stamp_out = ms_strbuild_new();
   check(!ms_cache_stamp_lookup(&cache, ms_span_of(k1, MS_CACHE_KEY_LEN), &stamp_out), "stamp miss before store");

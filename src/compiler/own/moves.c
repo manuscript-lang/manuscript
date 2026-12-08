@@ -837,6 +837,9 @@ bool ms_own_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node
 void ms_own_moves(MsCheckProgram *program, MsClassifier *classes) {
   MsArena arena = ms_arena_new();
   for (uint32_t module = 0; module < program->modules.len; module++) {
+    if (program->modules.ptr[module].own_cached) {
+      continue;
+    }
     const MsFacts *facts = &program->modules.ptr[module].facts;
     Moves pass = {.program = program, .module = module, .facts = facts, .classes = classes, .arena = &arena,
                   .flags_len = facts->node_count,
