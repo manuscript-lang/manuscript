@@ -30,6 +30,7 @@ uint8_t msstd_net_connection_write_bytes(const MsObj *handle, const MsBytes *dat
                                          MsString *err);
 uint8_t msstd_net_connection_shutdown_write(const MsObj *handle, MsString *err);
 void msstd_net_connection_close(const MsObj *handle);
+uint8_t msstd_net_connection_is_closed(const MsObj *handle);
 MsObj *msstd_net_connection_share(const MsObj *handle);
 MsObj *msstd_net_connection_alias(const MsObj *handle);
 void msstd_net_connection_close_if_last(const MsObj *handle);

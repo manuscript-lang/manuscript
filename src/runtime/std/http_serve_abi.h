@@ -83,7 +83,11 @@ uint8_t msstd_http_exchange_send(const MsObj *exchange, int64_t status, const Ms
 uint8_t msstd_http_exchange_write(const MsObj *exchange, const MsString *data, MsString *err);
 uint8_t msstd_http_exchange_write_bytes(const MsObj *exchange, const MsBytes *data, MsString *err);
 
-uint8_t msstd_http_exchange_upgrade(const MsObj *exchange, const MsList *origins, const MsList *subprotocols,
-                                    uint8_t has_max, int64_t max, MsObj **out, MsString *err);
+MsObj *msstd_http_exchange_share(const MsObj *exchange);
+uint8_t msstd_http_exchange_hijacked(const MsObj *exchange, MsObj **out, MsString *err);
+int64_t msstd_http_exchange_upgrade_flags(const MsObj *exchange);
+void msstd_http_exchange_reject_upgrade(const MsObj *exchange, const MsBytes *response);
+uint8_t msstd_http_exchange_hijack(const MsObj *exchange, const MsBytes *response, MsObj **out, MsString *err);
+void msstd_http_exchange_take_leftover(const MsObj *exchange, MsBytes *out);
 
 #endif

@@ -10,7 +10,6 @@
 #include "runtime/std/http_serve_internal.h"
 #include "runtime/std/net_conn.h"
 #include "runtime/std/net_tls_conn.h"
-#include "runtime/std/ws_abi.h"
 
 /* ---- the program's handler ---- */
 
@@ -240,6 +239,45 @@ uint8_t msstd_http_serving_worker(const MsObj *object, MsObj **out, MsString *er
   return MS_STATUS_OK;
 }
 
+static uint8_t conn_read(void *context, int64_t timeout_ns, MsBytes *out, MsString *err) {
+  return ms_net_connection_append(context, timeout_ns, out, err);
+}
+
+static uint8_t conn_write(void *context, MsSpan data, int64_t timeout_ns, MsString *err) {
+  const MsBytes view = ms_bytes_view(data);
+  return msstd_net_connection_write_bytes(context, &view, timeout_ns >= 0, timeout_ns, err);
+}
+
+static void conn_close(void *context) { msstd_net_connection_close(context); }
+
+static bool conn_is_closed(void *context) { return msstd_net_connection_is_closed(context) != 0; }
+
+static void conn_shutdown_write(void *context) {
+  MsString err = ms_string_empty();
+  (void)msstd_net_connection_shutdown_write(context, &err);
+  ms_string_release(&err);
+}
+
+static bool conn_steal_read(void *context, MsBytes *out) {
+  return ms_net_core_steal_read(ms_net_handle_core(context), out);
+}
+
+static void conn_release(void *context) {
+  MsObj *connection = context;
+  connection->drop(connection);
+}
+
+static MsWsTransport net_connection_transport(MsObj *connection) {
+  return (MsWsTransport){.context = connection,
+                         .read = conn_read,
+                         .write = conn_write,
+                         .close = conn_close,
+                         .is_closed = conn_is_closed,
+                         .release = conn_release,
+                         .shutdown_write = conn_shutdown_write,
+                         .steal_read = conn_steal_read};
+}
+
 void msstd_http_worker_adopt(const MsObj *object, const MsObj *pending) {
   Worker *worker = (Worker *)(void *)mutable_object(object);
   Accepted *accepted = (Accepted *)(void *)mutable_object(pending);
@@ -250,7 +288,7 @@ void msstd_http_worker_adopt(const MsObj *object, const MsObj *pending) {
     return; /* the connection stays with `accepted`, which closes it */
   }
   accepted->raw = 0;
-  const MsWsTransport stream = ms_net_connection_transport(connection);
+  const MsWsTransport stream = net_connection_transport(connection);
   ms_net_core_set_stealable(ms_net_handle_core(connection), true); /* another thread may take it between requests */
   ms_serve_worker_adopt(worker->worker, &stream, false);
 }
@@ -330,30 +368,36 @@ uint8_t msstd_http_exchange_write_bytes(const MsObj *object, const MsBytes *data
   return ms_fail_finish_with(ms_exchange_write(exchange_of(object), ms_bytes_span(data), &text), &text, err);
 }
 
-/* The spans of a list of strings; free with ms_free. */
-static MsSpan *spans_of(const MsList *list) {
-  const MsString *items = (const MsString *)(const void *)list->ptr;
-  MsSpan *spans = ms_alloc_zeroed((list->len + 1) * sizeof *spans);
-  for (size_t i = 0; i < list->len; i++) {
-    spans[i] = ms_string_span(&items[i]);
-  }
-  return spans;
+MsObj *msstd_http_exchange_share(const MsObj *object) {
+  return ms_exchange_handle(exchange_of(object));
 }
 
-uint8_t msstd_http_exchange_upgrade(const MsObj *object, const MsList *origins, const MsList *subprotocols,
-                                    uint8_t has_max, int64_t max, MsObj **out, MsString *err) {
+uint8_t msstd_http_exchange_hijacked(const MsObj *object, MsObj **out, MsString *err) {
+  *err = ms_string_empty();
+  *out = NULL;
+  MsExchange *exchange = exchange_of(object);
+  if (exchange->hijacked == NULL) {
+    return MS_STATUS_NONE;
+  }
+  *out = msstd_net_connection_alias(exchange->hijacked);
+  return MS_STATUS_OK;
+}
+
+int64_t msstd_http_exchange_upgrade_flags(const MsObj *object) {
+  return ms_exchange_upgrade_flags(exchange_of(object));
+}
+
+void msstd_http_exchange_reject_upgrade(const MsObj *object, const MsBytes *response) {
+  ms_exchange_reject_upgrade(exchange_of(object), ms_bytes_span(response));
+}
+
+uint8_t msstd_http_exchange_hijack(const MsObj *object, const MsBytes *response, MsObj **out, MsString *err) {
   *err = ms_string_empty();
   MsString text = ms_string_empty();
-  MsSpan *allowed = spans_of(origins);
-  MsSpan *offered = spans_of(subprotocols);
-  MsWsSession *session = NULL;
-  const uint8_t status = ms_exchange_upgrade(exchange_of(object), allowed, origins->len, offered,
-                                             subprotocols->len, has_max != 0, max, &session, &text);
-  ms_free(allowed);
-  ms_free(offered);
-  if (status == MS_STATUS_OK) {
-    *out = ms_ws_handle_new(session);
-    ms_ws_session_release(session);
-  }
+  const uint8_t status = ms_exchange_hijack(exchange_of(object), ms_bytes_span(response), out, &text);
   return ms_fail_finish_with(status, &text, err);
+}
+
+void msstd_http_exchange_take_leftover(const MsObj *object, MsBytes *out) {
+  ms_exchange_take_leftover(exchange_of(object), out);
 }

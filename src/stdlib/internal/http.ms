@@ -6,7 +6,7 @@ import (
 	RawResponse from "@std/net/http.ms",
 	Duration from "@std/time.ms",
 
-	NativeWebSocket from "@std/internal/net.ms",
+	NativeConnection from "@std/internal/net.ms",
 )
 
 export extern type NativeHttpClient
@@ -102,12 +102,23 @@ export extern fn msstd_http_exchange_write_bytes(
 	data Bytes,
 ) Void!
 
-export extern fn msstd_http_exchange_upgrade(
+export extern fn msstd_http_exchange_share(handle NativeExchange) NativeExchange
+
+export extern fn msstd_http_exchange_hijacked(handle NativeExchange) NativeConnection?!
+
+export extern fn msstd_http_exchange_upgrade_flags(handle NativeExchange) Int
+
+export extern fn msstd_http_exchange_reject_upgrade(
 	handle NativeExchange,
-	allowed_origins,
-	subprotocols List[String],
-	max_message_bytes Int?,
-) NativeWebSocket!
+	response Bytes,
+) Void
+
+export extern fn msstd_http_exchange_hijack(
+	handle NativeExchange,
+	response Bytes,
+) NativeConnection!
+
+export extern fn msstd_http_exchange_take_leftover(handle NativeExchange) Bytes
 
 export extern fn msstd_http_body_close(handle NativeResponseBody) Void
 

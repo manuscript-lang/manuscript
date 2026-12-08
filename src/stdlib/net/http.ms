@@ -27,7 +27,7 @@ import (
 	msstd_http_exchange_read,
 	msstd_http_exchange_send,
 	msstd_http_exchange_send_headers,
-	msstd_http_exchange_upgrade,
+	msstd_http_exchange_share,
 	msstd_http_exchange_write,
 	msstd_http_exchange_write_bytes,
 	msstd_http_headers_append,
@@ -36,6 +36,11 @@ import (
 	msstd_http_headers_new,
 	msstd_http_headers_remove,
 	msstd_http_headers_values from "@std/internal/http.ms",
+	WsExchangeRef,
+	ws_guard_close_now,
+	ws_guard_new,
+	ws_guard_ptr,
+	ws_server_upgrade from "@std/internal/ws.ms",
 )
 
 /*
@@ -354,9 +359,12 @@ export interface HttpExchange {
 // An `HttpExchange` over the runtime's exchange handle.
 type ServerExchange {
 	native NativeExchange
+	ws_ref WsExchangeRef
 }
 
+// ms: allow_effect ffi
 fn var ServerExchange.close() Void {
+	ws_guard_close_now(self.ws_ref, self.native)
 	msstd_http_exchange_close(self.native)
 }
 
@@ -392,16 +400,18 @@ fn var ServerExchange.send_headers(status Int, headers HttpHeaders) Void! {
 	return msstd_http_exchange_send_headers(self.native, status, headers)
 }
 
+// ms: allow_effect ffi
 fn var ServerExchange.upgrade(
 	allowed_origins,
 	subprotocols List[String],
 	max_message_bytes Int?,
 ) WebSocket! {
-	native := msstd_http_exchange_upgrade(
+	native := ws_server_upgrade(
 		self.native,
 		allowed_origins,
 		subprotocols,
 		max_message_bytes,
+		self.ws_ref,
 	)?
 	return ok(web_socket_from(native))
 }
@@ -434,11 +444,13 @@ fn method_of(move text String) HttpMethod {
 // an `HttpExchange` to the program's handler and answers 1 when the handler failed, 0
 // otherwise. The runtime reads only that flag, so the handler's result (and the `Error`
 // it may hold) is released here, by this function's own scope.
+// ms: allow_effect ffi
 export fn native_handler(
 	move handler fn(var HttpExchange) Void!
 ) fn(move NativeExchange) Int {
 	return fn(move native NativeExchange) {
-		result := handler(ServerExchange(native: native))
+		guard := ws_guard_new(msstd_http_exchange_share(native))
+		result := handler(ServerExchange(native: native, ws_ref: ws_guard_ptr(guard)))
 		if result.is_error() { return 1 }
 
 		return 0

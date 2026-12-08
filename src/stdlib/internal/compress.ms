@@ -27,11 +27,13 @@ I64_MAX := 9223372036854775807
 Z_OK := 0
 Z_STREAM_END := 1
 Z_NO_FLUSH := 0
+Z_SYNC_FLUSH := 2
 Z_FINISH := 4
 Z_BUF_ERROR := -5
 Z_DEFLATED := 8
 DEF_MEM_LEVEL := 8
 Z_DEFAULT_STRATEGY := 0
+WS_DEFLATE_LEVEL := 1
 
 extern type ZStream {
 	next_in ConstPtr[UInt8]?
@@ -638,4 +640,43 @@ export fn zlib_decompress(data Bytes, format Int, max_bytes Int?) Bytes! {
 
 	var dec = zlib_decoder_new(format, max_bytes)?
 	return dec.step(data, true)
+}
+
+fn zlib_ws_deflate_inner(data Bytes) Bytes! {
+	var enc = zlib_encoder_new(COMPRESS_DEFLATE, WS_DEFLATE_LEVEL)?
+	raw := enc.encode_bytes(data, Z_SYNC_FLUSH)
+	n := raw.length()
+
+	if (
+		n >= 4
+		and raw.get(n - 4) == 0
+		and raw.get(n - 3) == 0
+		and raw.get(n - 2) == 255
+		and raw.get(n - 1) == 255
+	) {
+		sliced := raw.slice(0, n - 4)
+		if sliced.is_ok() { return ok(sliced.get()) }
+	}
+
+	return ok(raw)
+}
+
+export fn zlib_ws_deflate(data Bytes) Bytes {
+	return zlib_ws_deflate_inner(data).get_or(Bytes([]))
+}
+
+export fn zlib_ws_inflate(data Bytes, max_bytes Int?) Bytes! {
+	var padded = BytesBuilder()
+	padded.reserve(data.length() + 9)
+	padded.append_bytes(data)
+	padded.append(0)
+	padded.append(0)
+	padded.append(255)
+	padded.append(255)
+	padded.append(1)
+	padded.append(0)
+	padded.append(0)
+	padded.append(255)
+	padded.append(255)
+	return zlib_decompress(padded.build(), COMPRESS_DEFLATE, max_bytes)
 }

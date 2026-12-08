@@ -1,17 +1,33 @@
 /* runtime/std/http_serve.h: the HTTP server engine. A worker owns the connections it adopts, one task each; a
  * request runs its handler in a task of its own, so a fault or a time limit ends only that request. The
- * engine speaks to a byte stream (MsWsTransport, which a WebSocket reuses after an upgrade) and never to a
- * socket. */
+ * engine speaks to a byte stream (MsWsTransport) and never to a socket. */
 #ifndef MS_RUNTIME_STD_HTTP_SERVE_H
 #define MS_RUNTIME_STD_HTTP_SERVE_H
 
 #include <stdatomic.h>
 
+#include "base/bytes.h"
 #include "base/list.h"
+#include "base/string.h"
 #include "runtime/core/task.h"
 #include "runtime/std/http_h1.h"
 #include "runtime/std/http_wire.h"
-#include "runtime/std/ws_session.h"
+
+typedef struct MsWsTransport {
+  void *context;
+  /* Appends bytes read (a negative timeout waits forever): OK with data, NONE at EOF,
+   * TIMED_OUT, CLOSED, or FAILED with text. */
+  uint8_t (*read)(void *context, int64_t timeout_ns, MsBytes *out, MsString *err);
+  uint8_t (*write)(void *context, MsSpan data, int64_t timeout_ns, MsString *err);
+  void (*close)(void *context);
+  bool (*is_closed)(void *context);
+  void (*release)(void *context); /* when the session ends */
+  /* Optional (NULL: none): ends the writing half, so a peer still sending is not reset. */
+  void (*shutdown_write)(void *context);
+  /* Optional (NULL: none): takes the bytes of a read that finished and that its waiter has not collected, and
+   * ends that wait with CLOSED (see ms_net_core_steal_read). Any thread. */
+  bool (*steal_read)(void *context, MsBytes *out);
+} MsWsTransport;
 
 /* SIZE_MAX: no limit. Times are nanoseconds, negative for none. */
 typedef struct MsServeLimits {

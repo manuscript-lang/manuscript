@@ -8,6 +8,7 @@
 #include "base/chars.h"
 #include "runtime/core/unwind.h"
 #include "runtime/std/http_serve_internal.h"
+#include "runtime/std/net_conn.h"
 
 enum { CHUNK = 65536, DRAIN_LIMIT = 256 * 1024 };
 
@@ -37,9 +38,10 @@ void ms_exchange_release(MsExchange *exchange) {
   if (exchange->staged != NULL) {
     ms_headers_free(exchange->staged);
   }
-  if (exchange->websocket != NULL) {
-    ms_ws_session_release(exchange->websocket);
+  if (exchange->hijacked != NULL) {
+    exchange->hijacked->drop(exchange->hijacked);
   }
+  ms_bytes_free(&exchange->leftover);
   ms_h1_body_free(&exchange->body);
   ms_bytes_free(&exchange->decoded);
   ms_free(exchange);
@@ -102,8 +104,8 @@ static uint8_t send_bytes(MsExchange *exchange, MsSpan data, MsString *err) {
 
 void ms_exchange_close(MsExchange *exchange) {
   exchange->closed = true;
-  if (exchange->websocket != NULL) {
-    ms_ws_session_close(exchange->websocket);
+  if (exchange->hijacked != NULL) {
+    msstd_net_connection_close(exchange->hijacked);
   }
 }
 
@@ -452,73 +454,50 @@ uint8_t ms_exchange_send(MsExchange *exchange, int64_t status, const MsHeaders *
 
 /* ---- the WebSocket upgrade ---- */
 
-/* Answers a refused upgrade and marks the exchange. */
-static void reject_upgrade(MsExchange *exchange, const MsWsRejected *rejected) {
-  MsBytes response = {0};
-  ms_ws_rejected_response(rejected, ms_serve_realtime_seconds(), false, &response);
+int64_t ms_exchange_upgrade_flags(const MsExchange *exchange) {
+  const int64_t can_upgrade =
+      (!exchange->closed && exchange->phase == MS_EXCHANGE_OPEN && exchange->conn != NULL) ? 1 : 0;
+  const int64_t tls = exchange->tls ? 2 : 0;
+  const int64_t http11 = exchange->minor == 1 ? 4 : 0;
+  return can_upgrade | tls | http11;
+}
+
+void ms_exchange_reject_upgrade(MsExchange *exchange, MsSpan response) {
+  if (exchange->conn == NULL || exchange->phase != MS_EXCHANGE_OPEN) {
+    return;
+  }
   MsString ignored = ms_string_empty();
-  (void)send_bytes(exchange, ms_bytes_span(&response), &ignored);
+  (void)send_bytes(exchange, response, &ignored);
   ms_string_release(&ignored);
-  ms_bytes_free(&response);
   exchange->phase = MS_EXCHANGE_REJECTED;
   exchange->close_conn = true;
 }
 
-uint8_t ms_exchange_upgrade(MsExchange *exchange, const MsSpan *origins, size_t origin_count,
-                            const MsSpan *subprotocols, size_t subprotocol_count, bool has_max, int64_t max,
-                            MsWsSession **out, MsString *err) {
-  if ((has_max && max <= 0) || exchange->closed || exchange->phase != MS_EXCHANGE_OPEN ||
-      exchange->conn == NULL) {
+uint8_t ms_exchange_hijack(MsExchange *exchange, MsSpan response, MsObj **out_conn, MsString *err) {
+  if (exchange->closed || exchange->phase != MS_EXCHANGE_OPEN || exchange->conn == NULL) {
     return MS_STATUS_INVALID_INPUT;
   }
-  for (size_t i = 0; i < subprotocol_count; i++) {
-    if (!ms_header_valid_name(subprotocols[i])) {
-      return MS_STATUS_INVALID_INPUT;
-    }
-  }
-  MsSpan host = ms_span_of(NULL, 0);
-  (void)ms_headers_first(exchange->headers, ms_span_of_text("Host"), &host);
-  const MsWsRequest request = {.method = ms_string_span(&exchange->method),
-                               .host = host,
-                               .tls = exchange->tls,
-                               .fields = exchange->headers};
-  const MsWsServerOptions options = {.allowed_origins = origins,
-                                     .allowed_origin_count = origin_count,
-                                     .subprotocols = subprotocols,
-                                     .subprotocol_count = subprotocol_count,
-                                     .compression = false};
-  MsWsAccepted accepted;
-  MsWsRejected rejected;
-  const bool http11 = exchange->minor == 1;
-  if (!http11) {
-    rejected = (MsWsRejected){400, "websocket: upgrade needs HTTP/1.1"};
-  }
-  if (!http11 || !ms_ws_accept(&request, &options, &accepted, &rejected)) {
-    reject_upgrade(exchange, &rejected);
-    set_text(err, rejected.message);
-    return MS_STATUS_FAILED;
-  }
-  const uint8_t sent = send_bytes(exchange, ms_bytes_span(&accepted.response), err);
+  const uint8_t sent = send_bytes(exchange, response, err);
   if (sent != MS_STATUS_OK) {
-    ms_ws_accepted_release(&accepted);
     return sent;
   }
-  MsWsConfig config = {.client = false,
-                       .compress = accepted.compress,
-                       .has_limit = has_max,
-                       .max_message_bytes = (uint64_t)max,
-                       .subprotocol = accepted.subprotocol};
-  accepted.subprotocol = ms_string_empty();
   MsServeConn *conn = exchange->conn;
-  *out = ms_ws_session_new(&conn->io, &config, ms_serve_unread(conn));
+  MsObj *sock = conn->io.context;
+  ms_bytes_free(&exchange->leftover);
+  exchange->leftover = ms_bytes_from_span(ms_serve_unread(conn));
   ms_serve_consume(conn, ms_serve_unread(conn).len);
-  conn->io = (MsWsTransport){0}; /* the session owns the stream now */
-  ms_ws_accepted_release(&accepted);
+  conn->io = (MsWsTransport){0}; /* the upgraded session owns the stream now */
   exchange->deadline = MS_NO_DEADLINE; /* a WebSocket outlives the request timeout */
   ms_task_limit_current_at(MS_NO_DEADLINE);
   exchange->phase = MS_EXCHANGE_UPGRADED;
-  exchange->websocket = ms_ws_session_retain(*out);
+  exchange->hijacked = msstd_net_connection_alias(sock);
+  *out_conn = sock;
   return MS_STATUS_OK;
+}
+
+void ms_exchange_take_leftover(MsExchange *exchange, MsBytes *out) {
+  *out = exchange->leftover;
+  exchange->leftover = (MsBytes){0};
 }
 
 /* ---- completing the request ---- */
@@ -581,7 +560,9 @@ bool ms_exchange_finish(MsExchange *exchange, int failure) {
     return open;
   }
   if (exchange->phase == MS_EXCHANGE_UPGRADED) {
-    ms_ws_session_close(exchange->websocket); /* the WebSocket lives as long as the handler */
+    if (exchange->hijacked != NULL) {
+      msstd_net_connection_close(exchange->hijacked);
+    }
     exchange->conn = NULL;
     return false;
   }

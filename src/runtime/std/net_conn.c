@@ -856,6 +856,9 @@ uint8_t msstd_net_connection_shutdown_write(const MsObj *handle, MsString *err) 
 }
 
 void msstd_net_connection_close(const MsObj *handle) { ms_net_handle_close(handle); }
+uint8_t msstd_net_connection_is_closed(const MsObj *handle) {
+  return atomic_load(&ms_net_handle_core(handle)->closed) ? 1 : 0;
+}
 MsObj *msstd_net_connection_share(const MsObj *handle) { return ms_net_handle_share(handle); }
 MsObj *msstd_net_connection_alias(const MsObj *handle) { return ms_net_handle_alias(handle); }
 void msstd_net_connection_close_if_last(const MsObj *handle) { ms_net_handle_close_if_last(handle); }

@@ -385,6 +385,10 @@ export fn crypto_digest(alg HashAlgorithm, data Bytes) Bytes {
 	return out
 }
 
+export fn sha1_digest(data Bytes) Bytes {
+	return crypto_digest(HashAlgorithm.Sha1, data)
+}
+
 export fn crypto_hmac(alg HashAlgorithm, key, data Bytes) Bytes! {
 	idx := alg_index(alg)
 	name := md_name_cstr(idx)

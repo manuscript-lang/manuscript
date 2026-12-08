@@ -4,7 +4,6 @@ import (
 	Cidr, DnsKind, DnsRecord, IpAddress from "@std/net/ip.ms",
 	Datagram, Listener, Network from "@std/net/net.ms",
 	CertificateInfo, TlsInfo, TlsOptions from "@std/net/tls.ms",
-	RawWebSocketMessage, WebSocketWire from "@std/net/websocket.ms",
 	Duration, Timestamp from "@std/time.ms",
 )
 
@@ -16,8 +15,6 @@ export extern type NativeListener
 
 // ms: clonable
 export extern type NativeNetwork
-
-export extern type NativeWebSocket
 
 export extern fn msstd_net_ip_address_text(value IpAddress) String
 
@@ -48,6 +45,10 @@ export extern fn msstd_tls_verify_certificates(
 export extern fn msstd_net_connection_share(handle NativeConnection) NativeConnection
 
 export extern fn msstd_net_connection_alias(handle NativeConnection) NativeConnection
+
+export extern fn msstd_net_connection_close(handle NativeConnection) Void
+
+export extern fn msstd_net_connection_is_closed(handle NativeConnection) Bool
 
 export extern fn msstd_net_connection_close_if_last(handle NativeConnection) Void
 
@@ -131,22 +132,6 @@ export extern fn msstd_net_listener_address(handle NativeListener) String
 
 export extern fn msstd_net_listener_close(handle NativeListener) Void
 
-export extern fn msstd_websocket_share(handle NativeWebSocket) NativeWebSocket
-
-export extern fn msstd_websocket_close_if_last(handle NativeWebSocket) Void
-
-export extern fn msstd_websocket_ping_bytes(handle NativeWebSocket, data Bytes) Void!
-
-export extern fn msstd_websocket_receive(handle NativeWebSocket) RawWebSocketMessage?!
-
-export extern fn msstd_websocket_send_bytes(
-	handle NativeWebSocket,
-	data Bytes,
-	text Bool,
-) Void!
-
-export extern fn msstd_websocket_subprotocol(handle NativeWebSocket) String
-
 export extern fn msstd_net_network_bind_datagram(
 	net NativeNetwork,
 	address String,
@@ -220,14 +205,6 @@ export extern fn msstd_net_network_restrict(
 	cidrs List[String],
 	allow_listen Bool,
 ) Network!
-
-export extern fn msstd_net_network_web_socket(
-	net NativeNetwork,
-	url String,
-	headers HttpHeaders,
-	subprotocols List[String],
-	options WebSocketWire,
-) NativeWebSocket!
 
 export extern fn msstd_net_network_with_resolver(
 	net NativeNetwork,

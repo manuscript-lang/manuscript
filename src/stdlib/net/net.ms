@@ -1,3 +1,4 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.clock.sleep
 
 import (
@@ -17,10 +18,7 @@ import (
 	native_handler from "@std/net/http.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
-	WebSocket,
-	WebSocketOptions,
-	WebSocketWire,
-	web_socket_from from "@std/net/websocket.ms",
+	WebSocket, WebSocketOptions, web_socket_from from "@std/net/websocket.ms",
 	Duration, nanoseconds, sleep from "@std/time.ms",
 
 	NativeAccepted,
@@ -76,9 +74,9 @@ import (
 	msstd_net_network_request_bytes,
 	msstd_net_network_resolve,
 	msstd_net_network_restrict,
-	msstd_net_network_web_socket,
 	msstd_net_network_with_resolver,
 	msstd_net_pending_release from "@std/internal/net.ms",
+	ws_dial from "@std/internal/ws.ms",
 )
 
 type ConnectionSource {
@@ -534,34 +532,23 @@ fn Network.web_socket(
 	url String,
 	options WebSocketOptions = WebSocketOptions(),
 ) WebSocket! {
-	subprotocols := options.subprotocols.clone()
-	max_msg := options.max_message_bytes
 	to := options.timeout
-	timeout_ns := (to or Duration(nanos: 0)).nanos
-	wire := WebSocketWire(
-		tls_server_name: options.tls.server_name.clone(),
-		tls_roots_pem: options.tls.roots_pem.clone(),
-		tls_certificate_pem: options.tls.certificate_pem.clone(),
-		tls_private_key_pem: options.tls.private_key_pem.clone(),
-		tls_alpn: options.tls.alpn.clone(),
-		tls_require_client_certificate: options.tls.require_client_certificate,
-		compression: options.compression,
-		max_message_bytes_present: max_msg != null,
-		max_message_bytes: max_msg or 0,
-		timeout_present: to != null,
-		timeout: timeout_ns,
-	)
-	return ok(
-		web_socket_from(
-			msstd_net_network_web_socket(
-				self.native,
-				url,
-				options.headers,
-				subprotocols,
-				wire,
-			)?
-		)
-	)
+	var timeout_ns Int? = null
+	if to != null {
+		timeout_ns = to.to_nanoseconds()
+	}
+
+	native := ws_dial(
+		self.native,
+		url,
+		options.headers,
+		options.subprotocols,
+		options.tls,
+		options.compression,
+		options.max_message_bytes,
+		timeout_ns,
+	)?
+	return ok(web_socket_from(native))
 }
 
 // Returns a derived network that resolves names through the DNS server at

@@ -119,7 +119,7 @@ endif()
 # The WebSocket natives, over the connections of ms_std_sockets.
 ms_library(ms_std_ws runtime/std
   SOURCES
-    ws_abi.c ws_dial.c http_network.c http_serve_conn.c http_serve_steal.c http_serve_exchange.c http_serve_h2.c
+    http_network.c http_serve_conn.c http_serve_steal.c http_serve_exchange.c http_serve_h2.c
     http_serve_h2_exchange.c http_serve_abi.c
   LINK ms_base ms_values ms_core uv ms_std_net ms_std_sockets)
 
@@ -135,8 +135,7 @@ ms_library(ms_std_net runtime/std
   SOURCES
     http_abi.c http_h1.c http_h1_body.c http_h1_framing.c http_h1_write.c h2.c h2_send.c http_client.c
     http_client_abi.c http_client_send.c http_engine.c http_exchange.c http_redirect.c http_url.c http_headers.c
-    http_sniff.c http_sync.c http_target.c net.c net_addr.c net_ip.c ws_decode.c ws_frame.c ws_handshake.c
-    ws_session.c ws_receive.c tls_cert.c tls_dn.c tls_pem.c
+    http_sniff.c http_sync.c http_target.c net.c net_addr.c net_ip.c tls_cert.c tls_dn.c tls_pem.c
   LINK ms_base ms_values ms_std_data ms_sys uv llhttp curl nghttp2 zlib openssl_crypto)
 
 # The libcrypto users compile against OpenSSL's generated headers, so they wait for its build.

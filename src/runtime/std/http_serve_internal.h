@@ -88,7 +88,8 @@ struct MsExchange {
   bool close_conn;
   bool closed;
   MsH2Stream *h2;         /* the HTTP/2 stream this exchange answers; NULL on HTTP/1 */
-  MsWsSession *websocket; /* after an upgrade; closed when the handler returns */
+  MsObj *hijacked;        /* aliased NativeConnection after upgrade; closed when handler finishes */
+  MsBytes leftover;       /* bytes already read past an upgrade head until Manuscript takes them */
   int failure;            /* how the handler ended: 0 ok, 1 error, 2 fault, 3 out of time or stopped */
   int64_t deadline;       /* on ms_sched_now's clock; MS_NO_DEADLINE: none */
 };
@@ -204,10 +205,10 @@ uint8_t ms_exchange_send(MsExchange *exchange, int64_t status, const MsHeaders *
                          MsString *err);
 uint8_t ms_exchange_write(MsExchange *exchange, MsSpan data, MsString *err);
 void ms_exchange_close(MsExchange *exchange);
-/* The WebSocket handshake: on success the connection belongs to the returned session (one reference). */
-uint8_t ms_exchange_upgrade(MsExchange *exchange, const MsSpan *origins, size_t origin_count,
-                            const MsSpan *subprotocols, size_t subprotocol_count, bool has_max, int64_t max,
-                            MsWsSession **out, MsString *err);
+int64_t ms_exchange_upgrade_flags(const MsExchange *exchange);
+void ms_exchange_reject_upgrade(MsExchange *exchange, MsSpan response);
+uint8_t ms_exchange_hijack(MsExchange *exchange, MsSpan response, MsObj **out_conn, MsString *err);
+void ms_exchange_take_leftover(MsExchange *exchange, MsBytes *out);
 
 /* The HTTP/2 head fields of the response (:status first, handler fields sorted, date, type sniffed from
  * `first`, length when >= 0). */
