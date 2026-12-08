@@ -30,26 +30,26 @@ static bool lower_module(MsCheckProgram *program, uint32_t entry_module, bool te
   return ms_lower_program(program, entry_module, module, why);
 }
 
-/* The passes from lowered MIR to a finished module; `glue` and `data` are the caller's to free. */
-static bool run_passes(MirModule *module, const BackendOptions *options, MirGlue *glue, MirData *data,
-                       MsStrBuild *why) {
+/* The passes from lowered MIR to a finished module; `data` is the caller's to free. */
+static bool run_passes(MirModule *module, const BackendOptions *options, MirData *data, MsStrBuild *why) {
   const MirPipelineOptions pipeline = {.verify = options->verify, .verify_final = options->verify_final, .checks = !options->unchecked,
                                        .count_ops = options->count_ops};
   if (!mir_pipeline_prepare(module, &pipeline, why)) {
     return false;
   }
-  if ((options->optimize && !mir_optimize(module, options->compact, options->verify, why)) ||
-      !mir_pipeline_finish(module, &pipeline, glue, why)) {
-    return false;
+  MirGlue glue = {0};
+  const bool ok = (!options->optimize || mir_optimize(module, options->compact, options->verify, why)) &&
+                  mir_pipeline_finish(module, &pipeline, &glue, why);
+  if (ok) {
+    mir_pipeline_backend(module, &glue, data);
   }
-  mir_pipeline_backend(module, glue, data);
-  return true;
+  mir_glue_free(&glue);
+  return ok;
 }
 
 typedef struct ClPool {
   const MirModule *module;
   const MirData *data;
-  const MirGlue *glue;
   const MirCguPlan *plan;
   const ClOptions *cl;
   const MsSpan *table_symbols;
@@ -70,8 +70,8 @@ static void run_cl_worker(void *arg) {
     }
     const uint32_t u = pool->miss_units[idx];
     if (u < pool->plan->ncgus) {
-      pool->oks[idx] = clx_emit_cgu(pool->module, pool->data, pool->glue, &pool->plan->cgus[u], pool->plan->multi,
-                                    pool->cl, &pool->units[u].object, &pool->whys[idx]);
+      pool->oks[idx] = clx_emit_cgu(pool->module, pool->data, &pool->plan->cgus[u], pool->plan->multi, pool->cl,
+                                    &pool->units[u].object, &pool->whys[idx]);
     } else {
       pool->oks[idx] = clx_emit_tables_set(pool->table_symbols, pool->plan->ncgus, &pool->units[u].object,
                                            &pool->whys[idx]);
@@ -86,7 +86,6 @@ typedef struct ClKeyPool {
   MsSpan triple;
   const MirModule *module;
   const MirData *data;
-  const MirGlue *glue;
   const MirCguPlan *plan;
   const ClOptions *cl;
   const MsSpan *table_symbols;
@@ -98,8 +97,8 @@ static void cl_key_worker(void *ctx, size_t worker, size_t u) {
   ClKeyPool *p = ctx;
   BackendUnit *unit = &p->units[u];
   if (u < p->plan->ncgus) {
-    ms_cli_cl_cgu_key(p->compiler_id, p->cranelift_id, p->triple, p->module, p->data, p->glue,
-                      &p->plan->cgus[u], p->plan->multi, p->cl, &p->scratch[worker], unit->cache_key);
+    ms_cli_cl_cgu_key(p->compiler_id, p->cranelift_id, p->triple, p->module, p->data, &p->plan->cgus[u],
+                      p->plan->multi, p->cl, &p->scratch[worker], unit->cache_key);
   } else {
     ms_cli_tables_set_key(p->compiler_id, p->cranelift_id, p->triple, "cl", p->table_symbols, p->plan->ncgus,
                           unit->cache_key);
@@ -116,10 +115,10 @@ static void cl_key_worker(void *ctx, size_t worker, size_t u) {
   }
 }
 
-static bool emit_cranelift_cgus(MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
+static bool emit_cranelift_cgus(MirModule *module, const MirData *data, BackendProgram *kept,
                                 const BackendOptions *options, MsStrBuild *why) {
   const bool single_unit = options->units == 1;
-  mir_cgu_plan_build(module, data, glue, &kept->tables, single_unit, &kept->plan);
+  mir_cgu_plan_build(module, data, &kept->tables, single_unit, &kept->plan);
   const bool multi = kept->plan.multi;
   const uint32_t ncgus = kept->plan.ncgus;
   const uint32_t total = ncgus + (multi ? 1u : 0u);
@@ -154,7 +153,6 @@ static bool emit_cranelift_cgus(MirModule *module, const MirData *data, const Mi
     kpool->triple = triple;
     kpool->module = module;
     kpool->data = data;
-    kpool->glue = glue;
     kpool->plan = &kept->plan;
     kpool->cl = &cl;
     kpool->table_symbols = table_symbols;
@@ -184,7 +182,7 @@ static bool emit_cranelift_cgus(MirModule *module, const MirData *data, const Mi
       for (uint32_t i = 0; i < miss_count; i++) {
         whys[i] = ms_strbuild_new();
       }
-      ClPool pool = {.module = module, .data = data, .glue = glue, .plan = &kept->plan, .cl = &cl,
+      ClPool pool = {.module = module, .data = data, .plan = &kept->plan, .cl = &cl,
                      .table_symbols = table_symbols, .units = kept->units, .miss_units = miss_units,
                      .whys = whys, .oks = oks, .miss_count = miss_count, .next = 0};
       unsigned cores = uv_available_parallelism();
@@ -250,7 +248,6 @@ static bool emit_cranelift_cgus(MirModule *module, const MirData *data, const Mi
 typedef struct EmitPool {
   const MirModule *module;
   const MirData *data;
-  const MirGlue *glue;
   const MirCguPlan *plan;
   const EmitOptions *emit;
   BackendUnit *units;
@@ -269,8 +266,8 @@ static void run_emit_worker(void *arg) {
       return;
     }
     const uint32_t u = pool->miss_units[idx];
-    pool->oks[idx] = emit_cgu(pool->module, pool->data, pool->glue, &pool->plan->cgus[u], pool->plan->multi,
-                              pool->emit, &pool->units[u].ir, &pool->whys[idx]);
+    pool->oks[idx] = emit_cgu(pool->module, pool->data, &pool->plan->cgus[u], pool->plan->multi, pool->emit,
+                              &pool->units[u].ir, &pool->whys[idx]);
   }
 }
 
@@ -281,7 +278,6 @@ typedef struct LlvmKeyPool {
   MsSpan triple;
   const MirModule *module;
   const MirData *data;
-  const MirGlue *glue;
   const MirCguPlan *plan;
   const EmitOptions *emit;
   bool vectorize;
@@ -294,9 +290,9 @@ typedef struct LlvmKeyPool {
 static void llvm_key_worker(void *ctx, size_t worker, size_t u) {
   LlvmKeyPool *p = ctx;
   BackendUnit *unit = &p->units[u];
-  ms_cli_llvm_mir_cgu_key(p->compiler_id, p->llvm_id, p->triple, p->module, p->data, p->glue,
-                          &p->plan->cgus[u], p->plan->multi, p->emit, true, p->vectorize, false, p->purity,
-                          p->module_src, &p->scratch[worker], unit->cache_key);
+  ms_cli_llvm_mir_cgu_key(p->compiler_id, p->llvm_id, p->triple, p->module, p->data, &p->plan->cgus[u],
+                          p->plan->multi, p->emit, true, p->vectorize, false, p->purity, p->module_src,
+                          &p->scratch[worker], unit->cache_key);
   unit->has_key = true;
   if (p->cache->mode == MS_CACHE_ON) {
     MsStrBuild cached_path = ms_strbuild_new();
@@ -309,14 +305,14 @@ static void llvm_key_worker(void *ctx, size_t worker, size_t u) {
   }
 }
 
-static bool emit_llvm_cgus(const MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
+static bool emit_llvm_cgus(const MirModule *module, const MirData *data, BackendProgram *kept,
                            const BackendOptions *options, MsStrBuild *why) {
   const EmitOptions emit = {.places = true,
                             .wide_leaves = options->wide_leaves,
                             .poison_slots = options->poison_slots, .units = options->units,
                             .unit_bytes = options->unit_bytes};
   const bool single_unit = !emit_should_split_llvm(module, &emit);
-  mir_cgu_plan_build(module, data, glue, &kept->tables, single_unit, &kept->plan);
+  mir_cgu_plan_build(module, data, &kept->tables, single_unit, &kept->plan);
   const uint32_t ncgus = kept->plan.ncgus;
   kept->units = ms_alloc_zeroed((size_t)ncgus * sizeof *kept->units);
   kept->nunits = ncgus;
@@ -342,7 +338,6 @@ static bool emit_llvm_cgus(const MirModule *module, const MirData *data, const M
     kpool->triple = triple;
     kpool->module = module;
     kpool->data = data;
-    kpool->glue = glue;
     kpool->plan = &kept->plan;
     kpool->emit = &emit;
     kpool->vectorize = options->llvm_vectorize;
@@ -376,7 +371,7 @@ static bool emit_llvm_cgus(const MirModule *module, const MirData *data, const M
     unsigned cores = uv_available_parallelism();
     if (cores < 1) cores = 1;
     const uint32_t workers = miss_count < cores ? miss_count : cores;
-    EmitPool pool = {.module = module, .data = data, .glue = glue, .plan = &kept->plan, .emit = &emit,
+    EmitPool pool = {.module = module, .data = data, .plan = &kept->plan, .emit = &emit,
                      .units = kept->units, .miss_units = miss_units, .whys = whys, .oks = oks,
                      .miss_count = miss_count, .next = 0};
     uv_thread_t *threads = workers > 1 ? ms_alloc((size_t)(workers - 1) * sizeof *threads) : NULL;
@@ -407,8 +402,8 @@ static bool emit_llvm_cgus(const MirModule *module, const MirData *data, const M
   return ok;
 }
 
-static bool emit_program(MirModule *module, MirData *data, const MirGlue *glue, BackendProgram *kept,
-                         const BackendOptions *options, MsStrBuild *single_ir, MsStrBuild *why) {
+static bool emit_program(MirModule *module, MirData *data, BackendProgram *kept, const BackendOptions *options,
+                         MsStrBuild *single_ir, MsStrBuild *why) {
   if (kept != NULL) {
     mir_table_info(&kept->arena, module, &kept->tables);
   }
@@ -417,7 +412,7 @@ static bool emit_program(MirModule *module, MirData *data, const MirGlue *glue, 
   if (kept == NULL) {
     const EmitOptions emit = {.places = false, .wide_leaves = options->wide_leaves,
                               .poison_slots = options->poison_slots, .units = 1, .unit_bytes = 0};
-    if (!emit_module(module, data, glue, &emit, single_ir, why)) {
+    if (!emit_module(module, data, &emit, single_ir, why)) {
       return false;
     }
     emit_entry_main(module, false, single_ir);
@@ -425,9 +420,9 @@ static bool emit_program(MirModule *module, MirData *data, const MirGlue *glue, 
   }
   if (options->cranelift.len != 0) {
     /* Cranelift writes the objects; a program it cannot lower is an error, never an LLVM build. */
-    return emit_cranelift_cgus(module, data, glue, kept, options, why);
+    return emit_cranelift_cgus(module, data, kept, options, why);
   }
-  return emit_llvm_cgus(module, data, glue, kept, options, why);
+  return emit_llvm_cgus(module, data, kept, options, why);
 }
 
 #define INTERNAL_PREFIX "internal compiler error: "
@@ -439,13 +434,13 @@ static void append_report_advice(MsStrBuild *why) {
 }
 
 /* Runs the stages after lowering into a scratch buffer so a failure there is labelled as a compiler bug. */
-static bool compile_stages(MirModule *module, const BackendOptions *options, MirGlue *glue, MirData *data,
-                           BackendProgram *kept, MsStrBuild *single_ir, bool report, int64_t *mark, MsStrBuild *why) {
+static bool compile_stages(MirModule *module, const BackendOptions *options, MirData *data, BackendProgram *kept,
+                           MsStrBuild *single_ir, bool report, int64_t *mark, MsStrBuild *why) {
   MsStrBuild detail = ms_strbuild_new();
-  bool ok = run_passes(module, options, glue, data, &detail);
+  bool ok = run_passes(module, options, data, &detail);
   ms_build_time_step(report, "  opt", mark);
   if (ok) {
-    ok = emit_program(module, data, glue, kept, options, single_ir, &detail);
+    ok = emit_program(module, data, kept, options, single_ir, &detail);
     ms_build_time_step(report, "  emit", mark);
   }
   if (!ok) {
@@ -461,7 +456,6 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
                     BackendProgram *kept, MsStrBuild *single_ir, MsStrBuild *why) {
   const bool report = ms_build_times_enabled();
   int64_t mark = ms_clock_ns();
-  MirGlue glue = {0};
   MirData data = {0};
   bool ok = lower_module(program, entry_module, options->tests, options->bench, module, why);
   ms_build_time_step(report, "  lower", &mark);
@@ -473,9 +467,8 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
       append_report_advice(why);
     }
   }
-  ok = ok && compile_stages(module, options, &glue, &data, kept, single_ir, report, &mark, why);
+  ok = ok && compile_stages(module, options, &data, kept, single_ir, report, &mark, why);
   mir_data_free(&data);
-  mir_glue_free(&glue);
   return ok;
 }
 

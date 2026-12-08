@@ -175,7 +175,6 @@ typedef struct CanonHash {
   MsSha256 *ctx;
   const MirModule *module;
   const MirData *data;
-  const MirGlue *glue;
   const MirCgu *cgu;
   bool multi;
   MsCanonKeyScratch *sc;
@@ -471,19 +470,6 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
     }
     return;
   }
-  case MOP_ClosureNew: {
-    const uint32_t code = inst->imm.a;
-    hash_func_id_canon(h, code);
-    if (h->glue != NULL) {
-      hash_func_id_canon(h, mir_glue_find(h->glue, MG_CLOSURE_CLONE, MIR_VOID, code, 0));
-      hash_func_id_canon(h, mir_glue_find(h->glue, MG_CLOSURE_DROP, MIR_VOID, code, 0));
-      hash_func_id_canon(h, mir_glue_find(h->glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, code, 0));
-    }
-    hash_u32(h->ctx, inst->imm.b);
-    hash_u32(h->ctx, inst->imm.c);
-    hash_u64(h->ctx, (uint64_t)inst->imm.i);
-    return;
-  }
   case MOP_TypeDesc:
     hash_ty_canon(h, (MirTy)inst->imm.a);
     if (h->data != NULL) {
@@ -663,11 +649,11 @@ static void hash_func_canon(CanonHash *h, const MirFunc *fn) {
   }
 }
 
-static void hash_mir_cgu_canon(MsSha256 *ctx, const MirModule *module, const MirData *data, const MirGlue *glue,
-                               const MirCgu *cgu, bool multi, const uint8_t *func_pure, MsCanonKeyScratch *sc) {
+static void hash_mir_cgu_canon(MsSha256 *ctx, const MirModule *module, const MirData *data, const MirCgu *cgu,
+                               bool multi, const uint8_t *func_pure, MsCanonKeyScratch *sc) {
   canon_scratch_ensure(sc, module);
   const uint32_t gen = ++sc->gen;
-  CanonHash h = {.ctx = ctx, .module = module, .data = data, .glue = glue, .cgu = cgu, .multi = multi, .sc = sc, .gen = gen};
+  CanonHash h = {.ctx = ctx, .module = module, .data = data, .cgu = cgu, .multi = multi, .sc = sc, .gen = gen};
 
   if (cgu->defines_main) {
     hash_bool(ctx, module->entry < module->funcs.len);
@@ -748,9 +734,8 @@ static void hash_mir_cgu_canon(MsSha256 *ctx, const MirModule *module, const Mir
 }
 
 void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_id, MsSpan triple,
-                       const MirModule *module, const MirData *data, const MirGlue *glue,
-                       const MirCgu *cgu, bool multi, const ClOptions *options,
-                       MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]) {
+                       const MirModule *module, const MirData *data, const MirCgu *cgu, bool multi,
+                       const ClOptions *options, MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
   hash_text(&ctx, "ms-cl-cgu-v1");
@@ -765,14 +750,13 @@ void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_id, MsSpan triple,
   hash_bool(&ctx, cgu->defines_data);
   hash_bool(&ctx, cgu->defines_main);
   hash_cgu_table_inputs(&ctx, module, cgu, options->tables != NULL ? &cgu->tables : NULL);
-  hash_mir_cgu_canon(&ctx, module, data, glue, cgu, multi, NULL, scratch);
+  hash_mir_cgu_canon(&ctx, module, data, cgu, multi, NULL, scratch);
   finish_key(&ctx, out_key);
 }
 
 void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
-                             const MirModule *module, const MirData *data, const MirGlue *glue,
-                             const MirCgu *cgu, bool multi, const EmitOptions *emit_opts,
-                             bool opt_speed, bool opt_vectorize, bool opt_verify,
+                             const MirModule *module, const MirData *data, const MirCgu *cgu, bool multi,
+                             const EmitOptions *emit_opts, bool opt_speed, bool opt_vectorize, bool opt_verify,
                              const uint8_t *func_pure, MsSpan module_source_name,
                              MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
@@ -797,6 +781,6 @@ void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
   hash_bool(&ctx, cgu->defines_data);
   hash_bool(&ctx, cgu->defines_main);
   hash_cgu_table_inputs(&ctx, module, cgu, &cgu->tables);
-  hash_mir_cgu_canon(&ctx, module, data, glue, cgu, multi, func_pure, scratch);
+  hash_mir_cgu_canon(&ctx, module, data, cgu, multi, func_pure, scratch);
   finish_key(&ctx, out_key);
 }

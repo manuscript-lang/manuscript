@@ -184,7 +184,7 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
     const MirInstList *insts = &func->blocks.ptr[block].insts;
     for (uint32_t index = 0; index < insts->len; index++) {
       const MirInst *inst = &insts->ptr[index];
-      if (inst->op == MOP_Slot && map.ordinal[inst->res] != MIR_NONE) {
+      if (inst->op == MOP_Slot && inst->imm.tag == MI_TY && map.ordinal[inst->res] != MIR_NONE) {
         bytes[map.ordinal[inst->res]] = emit_slot_bytes(cx, inst->imm.a);
       } else if (inst->op == MOP_StrData && map.ordinal[inst->res] != MIR_NONE) {
         bytes[map.ordinal[inst->res]] = STR_DATA_BYTES;
@@ -289,22 +289,18 @@ void emit_frame_slots(EmitCx *cx) {
       const MirInst *inst = &data->insts.ptr[index];
       switch ((MirOp)inst->op) {
       case MOP_Slot:
-        if (cx->pool != NULL && cx->pool[inst->res] != UINT32_MAX) {
+        if (inst->imm.tag != MI_INT && cx->pool != NULL && cx->pool[inst->res] != UINT32_MAX) {
           break; /* in a shared cell */
         }
         /* Zeroed where the instruction is, after the stack check: a frame this big may already reach the guard page. */
-        ms_strbuild_printf(cx->out, "  %%s%u = alloca [%u x i8], align 8\n", inst->res, emit_slot_bytes(cx, inst->imm.a));
+        ms_strbuild_printf(cx->out, "  %%s%u = alloca [%u x i8], align %u\n", inst->res,
+                           inst->imm.tag == MI_INT ? (uint32_t)inst->imm.i : emit_slot_bytes(cx, inst->imm.a),
+                           inst->imm.tag == MI_INT ? 16u : 8u);
         break;
       case MOP_Call:
       case MOP_CallInd:
       case MOP_CallMethod:
         frame_call(cx, inst, block, index, shared_x, &result_area);
-        break;
-      case MOP_ClosureNew:
-        if (cx->framed != NULL && cx->framed[inst->res]) {
-          ms_strbuild_printf(cx->out, "  %%o%u_%u = alloca [%u x i8], align 16\n", block, index,
-                             mir_closure_layout(cx->layouts, &cx->module->funcs.ptr[inst->imm.a]).size);
-        }
         break;
       case MOP_IfaceBorrow:
         if (cx->borrowed != NULL && cx->borrowed[inst->res]) {
@@ -316,9 +312,6 @@ void emit_frame_slots(EmitCx *cx) {
         if (cx->pool != NULL && cx->pool[inst->res] != UINT32_MAX) {
           break; /* in a shared cell */
         }
-        ms_strbuild_printf(cx->out, "  %%y%u_%u = alloca [%u x i8], align 8\n", block, index, STR_DATA_BYTES);
-        break;
-      case MOP_StrByte:
         ms_strbuild_printf(cx->out, "  %%y%u_%u = alloca [%u x i8], align 8\n", block, index, STR_DATA_BYTES);
         break;
       case MOP_CallRt:
@@ -397,9 +390,9 @@ static void spill_arguments(EmitCx *cx, const MirInst *inst, uint32_t block, uin
 /* A call of `callee` (the register holding a code pointer), or of the MIR function the instruction names when it
  * is NULL; `lead`, when given, is the first argument in place of operand 0. A result of several leaves comes
  * back through a stack area that the call is given and that is read leaf by leaf afterwards. */
-void emit_call_to(EmitCx *cx, const MirInst *inst, const EmitSite *site, const char *callee, const char *lead) {
-  uint32_t block = site->block;
-  uint32_t index = site->index;
+void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const char *lead) {
+  uint32_t block = cx->cur_block;
+  uint32_t index = cx->cur_index;
   MsStrBuild *out = cx->out;
   spill_arguments(cx, inst, block, index);
   uint32_t result_leaves = inst->res == MIR_NONE ? 0 : (uint32_t)emit_value_leaves(cx, inst->res).len;
@@ -560,15 +553,16 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   bool is_c = emit_extern_is_c(cx, def);
   for (uint32_t arg = def->indirect ? 1 : 0; arg < inst->nargs; arg++) { /* a call through a `CFn` names its callee first */
     const MirTy param_ty = def->params[arg].ty;
+    const bool vararg = def->variadic && arg >= def->nfixed;
     if (def->c_abi && param_ty != MIR_PTR && emit_rt_direct(cx, param_ty)) {
       const MsSpan leaves = emit_leaves(cx, param_ty);
-      if (leaves.len == 1) {
+      if (leaves.len == 1 && !(vararg && leaves.ptr[0] == MIR_LEAF_F32)) {
         emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0);
         continue;
       }
     }
     emit_arg_slot_name(cx, inst, area, 'p', block, index, arg);
-    emit_rt_argument(cx, &args, param_ty, inst->args[arg], area, is_c);
+    emit_rt_argument(cx, &args, param_ty, inst->args[arg], area, is_c && !vararg);
   }
   MsSpan result = emit_leaves(cx, def->ret);
   bool direct = emit_rt_direct(cx, def->ret);
@@ -637,7 +631,7 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   return true;
 }
 
-bool emit_call_splits(const MirModule *module, const MirInst *inst) {
+static bool call_is_string_clone(const MirModule *module, const MirInst *inst) {
   if (inst->op != MOP_CallRt || inst->res == MIR_NONE || inst->nargs != 1) {
     return false;
   }
@@ -647,23 +641,23 @@ bool emit_call_splits(const MirModule *module, const MirInst *inst) {
 
 /* Inline (tag 1) and static (tag 2) strings copy as their two words without calling `msrt_string_clone`; only
  * heap-owned (tag 0) and view (tag 3) strings take the slow runtime path. */
-static bool call_string_clone(EmitCx *cx, const MirInst *inst, const EmitSite *site) {
+static bool call_string_clone(EmitCx *cx, const MirInst *inst) {
   MsStrBuild *out = cx->out;
   const uint32_t n = cx->next++;
   const MirValue arg = inst->args[0];
   const MirValue res = inst->res;
-  const uint32_t prev_part = *site->part;
-  *site->part += 1;
-  const uint32_t next_part = *site->part;
+  const uint32_t prev_part = cx->cur_part;
+  cx->cur_part += 1;
+  const uint32_t next_part = cx->cur_part;
   char area[48];
-  emit_arg_slot_name(cx, inst, area, 'p', site->block, site->index, 0);
+  emit_arg_slot_name(cx, inst, area, 'p', cx->cur_block, cx->cur_index, 0);
   ms_strbuild_printf(out,
                      "  %%sc%ut = lshr i64 %%v%u.1, %d\n"
                      "  %%sc%ud = sub i64 %%sc%ut, 1\n"
                      "  %%sc%uf = icmp ult i64 %%sc%ud, 2\n"
                      "  br i1 %%sc%uf, label %%",
                      n, arg, MS_STRING_TAG_SHIFT, n, n, n, n, n);
-  emit_label(out, site->block, next_part);
+  emit_label(out, cx->cur_block, next_part);
   ms_strbuild_printf(out,
                      ", label %%sc%u\n"
                      "sc%u:\n"
@@ -676,28 +670,28 @@ static bool call_string_clone(EmitCx *cx, const MirInst *inst, const EmitSite *s
                      "  %%sc%uh = load i64, ptr %%sc%ur\n"
                      "  br label %%",
                      n, n, arg, area, n, area, arg, n, area, n, n, n, n);
-  emit_label(out, site->block, next_part);
+  emit_label(out, cx->cur_block, next_part);
   ms_strbuild_append_byte(out, '\n');
-  emit_label(out, site->block, next_part);
+  emit_label(out, cx->cur_block, next_part);
   ms_strbuild_printf(out, ":\n  %%v%u = phi i64 [ %%v%u, %%", res, arg);
-  emit_label(out, site->block, prev_part);
+  emit_label(out, cx->cur_block, prev_part);
   ms_strbuild_printf(out, " ], [ %%sc%uw, %%sc%u ]\n  %%v%u.1 = phi i64 [ %%v%u.1, %%", n, n, res, arg);
-  emit_label(out, site->block, prev_part);
+  emit_label(out, cx->cur_block, prev_part);
   ms_strbuild_printf(out, " ], [ %%sc%uh, %%sc%u ]\n", n, n);
   return true;
 }
 
-bool emit_call_op(EmitCx *cx, const MirInst *inst, const EmitSite *site, bool *handled) {
+bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_Call:
-    emit_call_to(cx, inst, site, NULL, NULL);
+    emit_call_to(cx, inst, NULL, NULL);
     return true;
   case MOP_CallRt:
-    if (emit_call_splits(cx->module, inst)) {
-      return call_string_clone(cx, inst, site);
+    if (call_is_string_clone(cx->module, inst)) {
+      return call_string_clone(cx, inst);
     }
-    return call_runtime(cx, inst, site->block, site->index);
+    return call_runtime(cx, inst, cx->cur_block, cx->cur_index);
   default:
     *handled = false;
     return true;

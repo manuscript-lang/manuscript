@@ -25,7 +25,7 @@ static SfBytes sf_bytes_of(MirBuilder *b, MirValue s) {
 static MirValue sf_byte_at(MirBuilder *b, MirValue p, MirValue i) { return ob_loadu(b, ob_past(b, p, i), 1); }
 
 static MirValue sf_byte_of_text(MirBuilder *b, MirValue text, MirValue at) {
-  return mir_b_emit2(b, MOP_StrByte, text, at, mir_imm_none(), MIR_INT);
+  return mir_b_str_byte(b, text, at);
 }
 
 static void sf_call_slow(MirBuilder *b, uint32_t slow_ext, const MirValue *args, uint32_t nargs) {

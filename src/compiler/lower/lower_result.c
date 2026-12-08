@@ -182,7 +182,7 @@ static bool try_boxed_payload(LowerFn *fn, const MsExpr *expr, const MsExpr *pla
   mir_b_switch_to(&fn->b, none_block);
   return_absent(fn, ret);
   mir_b_switch_to(&fn->b, some_block);
-  const MirValue slot = mir_b_emit1(&fn->b, MOP_OptAddr, held, mir_imm_none(), MIR_PTR);
+  const MirValue slot = mir_b_emit1(&fn->b, MOP_Conv, held, mir_imm_none(), MIR_PTR);
   *out = (VarSlot){place, slot, opt->elem, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
   return true;
 }

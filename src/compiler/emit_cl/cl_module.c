@@ -1,13 +1,22 @@
-/* Owns the module driver: one Cranelift module from one MirModule, its declarations and the C `main`. */
 #include "compiler/emit_cl/cl_emit.h"
+#include "compiler/emit_cl/cl_cx.h"
 
 #include <stdlib.h>
-
 #include "base/alloc.h"
-#include "compiler/emit_cl/cl_func.h"
+#include <string.h>
+#include "compiler/mir/mir_tables.h"
+
+static const char *clx_c_name(MsStrBuild *text, MsSpan name);
+static void clx_define_data(ClModule *mod);
+static void clx_free_data(ClModule *mod);
+static bool clx_define_tables(ClModule *mod, const MirTableInfo *info, cl_data tables_data, MsStrBuild *why);
+
+/* Owns the module driver: one Cranelift module from one MirModule, its declarations and the C `main`. */
+
+
 
 /* A NUL-terminated copy of a name, in `text`. */
-const char *clx_c_name(MsStrBuild *text, MsSpan name) {
+static const char *clx_c_name(MsStrBuild *text, MsSpan name) {
   ms_strbuild_clear(text);
   ms_strbuild_append(text, name);
   ms_strbuild_append_byte(text, '\0');
@@ -111,7 +120,7 @@ cl_func clx_extern_func(ClModule *mod, uint32_t external) {
   }
   const MirModule *module = mod->module;
   /* The module keeps one entry per signature, so a name may be listed twice: one declaration serves both.
-   * In multi-CGU mode, deduplicate only against this CGU's referenced externs (matching emit_decl.c) so
+   * In multi-CGU mode, deduplicate only against this CGU's referenced externs (matching emit.c) so
    * unrelated files never alter this CGU's declared signature. */
   if (mod->multi) {
     for (uint32_t i = 0; i < mod->cgu->nref_externs; i++) {
@@ -197,8 +206,7 @@ cl_func clx_post_func(ClModule *mod, ClPost post) {
   } posts[CLX_POST_COUNT] = {
       [CLX_POST_INT_OVERFLOW] = {"msrt_post_int_overflow", 0}, [CLX_POST_INT_RANGE] = {"msrt_post_int_range", 0},
       [CLX_POST_DIV_ZERO] = {"msrt_post_div_zero", 0},         [CLX_POST_REM_ZERO] = {"msrt_post_rem_zero", 0},
-      [CLX_POST_DIV_OVERFLOW] = {"msrt_post_div_overflow", 2}, [CLX_POST_INDEX] = {"msrt_post_index", 2},
-      [CLX_POST_FAULT_POSTED] = {"msrt_fault_posted", 0},
+      [CLX_POST_INDEX] = {"msrt_post_index", 2},               [CLX_POST_FAULT_POSTED] = {"msrt_fault_posted", 0},
   };
   return clx_runtime_func(mod, posts[post].name, posts[post].nargs, false);
 }
@@ -234,14 +242,13 @@ static void define_main(ClModule *mod, cl_fn *fb, const cl_data *tables) {
 
 /* ---- the module ---- */
 
-bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,
+bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cgu, bool multi,
                   const ClOptions *options, MsStrBuild *object, MsStrBuild *why) {
   MirLayouts layouts;
   mir_layouts_init(&layouts, module);
   ClModule mod = {0};
   mod.module = module;
   mod.data = data;
-  mod.glue = glue;
   mod.cgu = cgu;
   mod.multi = multi;
   mod.layouts = &layouts;
@@ -394,4 +401,203 @@ bool clx_emit_tables_set(const MsSpan *table_symbols, uint32_t count, MsStrBuild
   ms_strbuild_free(&text);
   cl_free(c);
   return ok;
+}
+
+/* Owns static data: the symbols MIR decided on (descriptors, vtables, globals, long literals), defined in the object,
+ * and the operations that name them. */
+
+
+
+/* The runtime's data symbol `name`, declared on first use. */
+static cl_data runtime_data(ClModule *mod, MsSpan name) {
+  for (uint32_t index = 0; index < mod->nruntime; index++) {
+    if (ms_span_equal(mod->runtime[index].name, name)) {
+      return mod->runtime[index].data;
+    }
+  }
+  if (mod->nruntime == mod->cap_runtime) {
+    mod->cap_runtime = mod->cap_runtime == 0 ? 16 : mod->cap_runtime * 2;
+    mod->runtime = ms_realloc(mod->runtime, mod->cap_runtime * sizeof *mod->runtime);
+  }
+  MsStrBuild text = ms_strbuild_new();
+  const cl_data data = cl_declare_data(mod->cl, clx_c_name(&text, name), CL_IMPORT, 1, 0);
+  ms_strbuild_free(&text);
+  mod->runtime[mod->nruntime++] = (struct ClRuntimeData){name, data};
+  return data;
+}
+
+static cl_reloc reloc_of(ClModule *mod, const MirReloc *reloc) {
+  switch (reloc->to.kind) {
+  case MREF_DATA:
+    return (cl_reloc){.offset = reloc->offset, .kind = 1, .target = mod->syms[reloc->to.index].id};
+  case MREF_FUNC:
+    return (cl_reloc){.offset = reloc->offset, .kind = 0, .target = mod->funcs[reloc->to.index].id};
+  default:
+    return (cl_reloc){.offset = reloc->offset, .kind = 1, .target = runtime_data(mod, reloc->to.runtime).id};
+  }
+}
+
+static void clx_define_data(ClModule *mod) {
+  const MirData *data = mod->data;
+  const MirCgu *cgu = mod->cgu;
+  MsStrBuild text = ms_strbuild_new();
+  mod->syms = ms_alloc_zeroed((data->syms.len + 1) * sizeof(cl_data));
+  if (!cgu->defines_data) {
+    for (uint32_t i = 0; i < cgu->nref_data; i++) {
+      const uint32_t index = cgu->ref_data[i];
+      const MirDataSym *sym = &data->syms.ptr[index];
+      mod->syms[index] = cl_declare_data(mod->cl, clx_c_name(&text, sym->name), CL_IMPORT, sym->writable ? 1 : 0, 0);
+    }
+    ms_strbuild_free(&text);
+    return;
+  }
+  const cl_linkage linkage = mod->multi ? CL_EXPORT : CL_LOCAL;
+  for (uint32_t index = 0; index < data->syms.len; index++) {
+    const MirDataSym *sym = &data->syms.ptr[index];
+    mod->syms[index] = cl_declare_data(mod->cl, clx_c_name(&text, sym->name), linkage, sym->writable ? 1 : 0, 0);
+  }
+  for (uint32_t index = 0; index < data->syms.len; index++) {
+    const MirDataSym *sym = &data->syms.ptr[index];
+    cl_reloc *relocs = ms_alloc((sym->nrelocs + 1) * sizeof(cl_reloc));
+    for (uint32_t at = 0; at < sym->nrelocs; at++) {
+      relocs[at] = reloc_of(mod, &sym->relocs[at]);
+    }
+    uint8_t *bytes = NULL;
+    if (sym->bytes.len != 0) {
+      bytes = ms_alloc_zeroed(sym->size > sym->bytes.len ? sym->size : sym->bytes.len);
+      memcpy(bytes, sym->bytes.ptr, sym->bytes.len);
+    }
+    cl_define_data(mod->cl, mod->syms[index], bytes, sym->size, sym->align, relocs, sym->nrelocs);
+    ms_free(bytes);
+    ms_free(relocs);
+  }
+  ms_strbuild_free(&text);
+}
+
+static void clx_free_data(ClModule *mod) {
+  ms_free(mod->syms);
+  ms_free(mod->runtime);
+  mod->syms = NULL;
+  mod->runtime = NULL;
+}
+
+static cl_val clx_ref_address(ClCx *cx, MirRef ref) {
+  switch (ref.kind) {
+  case MREF_DATA:
+    return cl_data_addr(cx->fb, cx->mod->syms[ref.index]);
+  case MREF_FUNC:
+    return cl_func_addr(cx->fb, cx->mod->funcs[ref.index]);
+  default:
+    return cl_data_addr(cx->fb, runtime_data(cx->mod, ref.runtime));
+  }
+}
+
+static bool typedesc(ClCx *cx, const MirInst *inst) {
+  const MirRef ref = mir_data_desc(cx->mod->data, (MirTy)inst->imm.a);
+  if (ref.kind == MREF_RUNTIME && ref.runtime.len == 0) {
+    cx->why = "typedesc of a type the data table did not see";
+    return false;
+  }
+  clx_set(cx, inst->res, 0, clx_ref_address(cx, ref));
+  return true;
+}
+
+static bool shape_table(ClCx *cx, const MirInst *inst) {
+  const MirRef ref = mir_data_shape(cx->mod->data, (MirTy)inst->imm.a);
+  if (ref.kind == MREF_RUNTIME) {
+    cx->why = "shape of a type the data table did not see";
+    return false;
+  }
+  clx_set(cx, inst->res, 0, clx_ref_address(cx, ref));
+  return true;
+}
+
+/* `str`: a short literal is two constant words; a long one is the address of its bytes and a tag. */
+static bool string_literal(ClCx *cx, const MirInst *inst) {
+  bool is_static = false;
+  uint64_t lo = 0;
+  uint64_t hi = 0;
+  const uint32_t id = inst->imm.a;
+  mir_str_lit_words(ms_names_span(&cx->module->strings, id), &is_static, &lo, &hi);
+  if (!is_static) {
+    clx_set(cx, inst->res, 0, clx_const(cx, (int64_t)lo));
+  } else if (cx->mod->data->strings.ptr[id] == MIR_NONE) {
+    cx->why = "str without static data";
+    return false;
+  } else {
+    clx_set(cx, inst->res, 0, cl_data_addr(cx->fb, cx->mod->syms[cx->mod->data->strings.ptr[id]]));
+  }
+  clx_set(cx, inst->res, 1, clx_const(cx, (int64_t)hi));
+  return true;
+}
+
+bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
+  *handled = true;
+  switch ((MirOp)inst->op) {
+  case MOP_TypeDesc:
+    return typedesc(cx, inst);
+  case MOP_Shape:
+    return shape_table(cx, inst);
+  case MOP_StrLit:
+    return string_literal(cx, inst);
+  default:
+    *handled = false;
+    return true;
+  }
+}
+
+/* Owns the fault tables: the symbol and line tables the runtime reads to name functions and source lines in a trace
+ * (`ms_tables`, built by mir_fault_tables). The library reports each function's code size and the source place of
+ * every range of its code; the addresses in the table are relocations against the functions. */
+
+
+static bool clx_define_tables(ClModule *mod, const MirTableInfo *info, cl_data tables_data, MsStrBuild *why) {
+  const MirModule *module = mod->module;
+  const MirCgu *cgu = mod->cgu;
+  const uint32_t nfuncs = cgu->nfuncs;
+  if (cl_wait(mod->cl) != 0) {
+    ms_strbuild_printf(why, "Cranelift: %s\n", cl_error(mod->cl));
+    return false;
+  }
+  MsArena arena = ms_arena_new();
+  MirFuncTable *funcs = MS_ARENA_NEW_ARRAY(&arena, MirFuncTable, (size_t)nfuncs + 1);
+  for (uint32_t li = 0; li < nfuncs; li++) {
+    const uint32_t gfi = cgu->funcs[li];
+    const MirFunc *func = &module->funcs.ptr[gfi];
+    uint64_t offset = 0;
+    uint32_t size = 0;
+    uint32_t count = 0;
+    cl_func_info(mod->cl, mod->funcs[gfi], &offset, &size);
+    const cl_code_range *found = cl_func_ranges(mod->cl, mod->funcs[gfi], &count);
+    MirCodeRange *ranges = MS_ARENA_NEW_ARRAY(&arena, MirCodeRange, (size_t)count + 1);
+    const uint32_t body_scope = info->nscopes - nfuncs + li + 1;
+    const uint32_t fn_file = func->loc.file < module->files.len ? cgu->file_map[func->loc.file] : func->loc.file;
+    for (uint32_t at = 0; at < count; at++) {
+      const bool known = found[at].file != UINT32_MAX;
+      const uint32_t scope = known && found[at].column != body_scope ? found[at].column : 0;
+      ranges[at] = (MirCodeRange){.off = found[at].off,
+                                  .file = known ? found[at].file : fn_file,
+                                  .line = known ? found[at].line : func->loc.line,
+                                  .scope = scope};
+    }
+    funcs[li] = (MirFuncTable){.name = info->display[li], .file = fn_file, .line = func->loc.line,
+                               .size = size, .ranges = ranges, .nranges = count};
+  }
+  MirTables tables;
+  mir_fault_tables_files(&arena, module, cgu->files, cgu->nfiles, funcs, nfuncs, info->scopes, info->nscopes, &tables);
+  cl_reloc *relocs = ms_alloc((MIR_TABLE_POINTERS + tables.npcs + 1) * sizeof(cl_reloc));
+  uint32_t nrelocs = 0;
+  for (uint32_t at = 0; at < MIR_TABLE_POINTERS; at++) {
+    relocs[nrelocs++] = (cl_reloc){.offset = (uint32_t)tables.pointers[at].at, .kind = 1, .target = tables_data.id,
+                                   .addend = (int64_t)tables.pointers[at].to};
+  }
+  for (size_t at = 0; at < tables.npcs; at++) {
+    const uint32_t gfi = cgu->funcs[tables.pcs[at].func];
+    relocs[nrelocs++] = (cl_reloc){.offset = (uint32_t)tables.pcs[at].at, .kind = 0,
+                                   .target = mod->funcs[gfi].id, .addend = (int64_t)tables.pcs[at].off};
+  }
+  cl_define_data(mod->cl, tables_data, tables.blob, (uint32_t)tables.size, 8, relocs, nrelocs);
+  ms_free(relocs);
+  ms_arena_free(&arena);
+  return true;
 }

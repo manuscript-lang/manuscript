@@ -93,7 +93,7 @@ void mir_print_quoted(MsStrBuild *out, MsSpan text) {
 }
 
 MsSpan mir_cc_name(MirCc cc) {
-  static const char *const names[] = {"eq", "ne", "lt", "le", "gt", "ge"};
+  static const char *const names[] = {"eq", "ne", "lt", "le", "gt", "ge", "ult", "ule", "ugt", "uge"};
   return ms_span_of_text(names[cc]);
 }
 

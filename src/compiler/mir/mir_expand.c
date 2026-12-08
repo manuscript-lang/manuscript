@@ -3,9 +3,8 @@
  * Run once after `unwind`, on the module a back end is about to compile. A checked list access becomes a
  * compare of the index against the length (one unsigned comparison: a negative index is out of range), a branch to
  * a block that reports the fault, and the unchecked access (`list.get.u`, `list.set.u`, and
- * `list.addr.u`). `list.push` becomes a test for a full list, growth to the next capacity (4 when empty, else double) with `list.grow`, and `list.push.u`. With
- * `checks` off the branches are left out, and 64-bit add, subtract, multiply and negate wrap. Division and sized-integer
- * checks stay with the back ends. Ownership shorthands (`AltUnbox`, `AltRelease`, `TypeRelease`, `OptUnbox`) expand in `mir_expand_owned`.
+ * `list.addr.u`). `list.push` becomes a test for a full list, growth to the next capacity (4 when empty, else double) with `list.grow`, and `list.push.u`. `narrow.chk`, `sdiv.chk`, and `srem.chk` expand unconditionally. With
+ * `checks` off the list/bounds branches are left out, and 64-bit add, subtract, multiply and negate wrap. Ownership shorthands (`AltUnbox`, `AltRelease`, `TypeRelease`, `OptUnbox`) expand in `mir_expand_owned`.
  *
  * Fault blocks and the block that grows a list are marked cold: a back end lays them out of line and treats the
  * branch to them as unlikely. */
@@ -26,12 +25,15 @@ static bool is_join(const MirModule *module, const MirInst *inst) {
 static bool expands(const MirModule *module, const MirInst *inst) {
   const MirOp op = (MirOp)inst->op;
   return is_join(module, inst) || op == MOP_ListGet || op == MOP_ListAddr || op == MOP_ListPush ||
-         op == MOP_BoundsChk;
+         op == MOP_BoundsChk || op == MOP_NarrowChk || op == MOP_SDivChk || op == MOP_SRemChk;
 }
 
 static uint32_t continuations(MirOp op, bool checks) {
-  if (op == MOP_ListPush) {
+  if (op == MOP_ListPush || op == MOP_SDivChk) {
     return 2;
+  }
+  if (op == MOP_NarrowChk || op == MOP_SRemChk) {
+    return 1;
   }
   return (op == MOP_CallRt || !checks) ? 0
          : (op == MOP_ListGet || op == MOP_ListAddr || op == MOP_BoundsChk) ? 1 : 0;
@@ -41,7 +43,8 @@ typedef struct Expander {
   MirModule *module;
   MirFunc *func;
   bool checks;
-  uint32_t join_open, join_extend, join_close, join_format, post_index, fault_base, next, site_cap;
+  uint32_t join_open, join_extend, join_close, join_format, post_index, post_div_zero, post_div_ovf, post_rem_zero,
+      post_int_range, fault_base, next, site_cap;
   MirBlockList out, faults;
   MirIdList joined;
   MsArena scratch;
@@ -54,8 +57,12 @@ static MirValue emit(Expander *e, MirBlockData *block, MirOp op, const MirValue 
   return mir_block_emit(e->module, e->func, block, op, args, nargs, imm, ty, loc);
 }
 
+static MirValue emit_int_ty(Expander *e, MirBlockData *block, int64_t value, MirTy ty, MirLoc loc) {
+  return emit(e, block, MOP_IConst, NULL, 0, mir_imm_int(value), ty, loc);
+}
+
 static MirValue emit_int(Expander *e, MirBlockData *block, int64_t value, MirLoc loc) {
-  return emit(e, block, MOP_IConst, NULL, 0, mir_imm_int(value), MIR_INT, loc);
+  return emit_int_ty(e, block, value, MIR_INT, loc);
 }
 
 static MirValue emit_cmp(Expander *e, MirBlockData *block, MirOp op, MirCc cc, MirValue x, MirValue y, MirLoc loc) {
@@ -187,7 +194,7 @@ static void expand_bounds(Expander *e, const MirInst *inst, MirBlockData *cur) {
   MirValue *pass_args = mir_args_copy(e->module, &index, 1);
   const MirInst pass = mir_inst(MOP_Conv, mir_imm_none(), inst->res, loc, pass_args, 1);
   if (e->checks) {
-    const MirValue ok = emit_cmp(e, cur, MOP_UICmp, MCC_LT, index, length, loc);
+    const MirValue ok = emit_cmp(e, cur, MOP_ICmp, MCC_ULT, index, length, loc);
     const MirInst *site = site_of(e, inst);
     if (site != NULL) {
       const MirTy ints[2] = {MIR_INT, MIR_INT};
@@ -212,7 +219,7 @@ static void expand_access(Expander *e, const MirInst *inst, MirBlockData *cur) {
   MirValue len = MIR_NONE;
   if (e->checks) {
     len = emit(e, cur, MOP_ListLen, &list, 1, mir_imm_none(), MIR_INT, loc);
-    const MirValue ok = emit_cmp(e, cur, MOP_UICmp, MCC_LT, index, len, loc);
+    const MirValue ok = emit_cmp(e, cur, MOP_ICmp, MCC_ULT, index, len, loc);
     const MirInst *site = site_of(e, inst);
     if (site != NULL) {
       const MirTy ints[2] = {MIR_INT, MIR_INT};
@@ -229,6 +236,182 @@ static void expand_access(Expander *e, const MirInst *inst, MirBlockData *cur) {
     guard(e, cur, ok, index_fault_block(e, index, len, loc));
   }
   mir_inst_list_push(&cur->insts, unchecked_inst(e, inst, index));
+}
+
+static MirBlockData fault_block0(Expander *e, uint32_t post, MirLoc loc) {
+  MirBlockData fault = mir_block_empty();
+  (void)emit(e, &fault, MOP_CallRt, NULL, 0, mir_imm_ext(post), MIR_VOID, loc);
+  fault.term = (MirTerm){.kind = MT_FAULT, .value = MIR_NONE, .fault = MF_POSTED};
+  fault.term_loc = loc;
+  return fault;
+}
+
+static void expand_narrow(Expander *e, const MirInst *inst, MirBlockData *cur) {
+  const MirLoc loc = inst->loc;
+  const MirValue x = inst->args[0];
+  const MirTy res_ty = mir_value_ty(e->func, inst->res);
+  int64_t lo = 0, hi = 0;
+  mir_narrow_range(e->module, MIR_INT, res_ty, &lo, &hi);
+  MirValue ok;
+  if (lo == 0) {
+    ok = emit_cmp(e, cur, MOP_ICmp, MCC_ULE, x, emit_int(e, cur, hi, loc), loc);
+  } else {
+    const MirValue shifted = emit_pure2(e, cur, MOP_ISub, x, emit_int(e, cur, lo, loc), loc);
+    const int64_t span = (int64_t)((uint64_t)hi - (uint64_t)lo);
+    ok = emit_cmp(e, cur, MOP_ICmp, MCC_ULE, shifted, emit_int(e, cur, span, loc), loc);
+  }
+  const MirInst pass = mir_inst(MOP_Conv, mir_imm_none(), inst->res, loc, mir_args_copy(e->module, &x, 1), 1);
+  const uint32_t post = post_fn(e, &e->post_int_range, "msrt_post_int_range", NULL, 0);
+  const MirInst *site = site_of(e, inst);
+  if (site != NULL) {
+    const MirBlock good_at = e->next++, join_at = e->next++;
+    const MirBlock to_bad = push_exit_bad(e, inst, join_at, post, NULL, 0);
+    cur->term_loc = loc;
+    cur->term = (MirTerm){.kind = MT_CONDBR, .value = ok, .a = {.block = good_at}, .b = {.block = to_bad}};
+    mir_block_list_push(&e->out, *cur);
+    push_exit_good(e, inst, pass, join_at);
+    *cur = make_exit_join(e, inst, site);
+    return;
+  }
+  cur->term_loc = loc;
+  guard(e, cur, ok, fault_block0(e, post, loc));
+  mir_inst_list_push(&cur->insts, pass);
+}
+
+static MirValue emit_srem_body(Expander *e, MirBlockData *blk, MirValue a, MirValue b, MirTy ty, MirLoc loc) {
+  const MirValue m1 = emit_int_ty(e, blk, -1, ty, loc);
+  const MirValue is_m1 = emit_cmp(e, blk, MOP_ICmp, MCC_EQ, b, m1, loc);
+  const MirValue one = emit_int_ty(e, blk, 1, ty, loc);
+  const MirValue d_args[3] = {is_m1, one, b};
+  const MirValue d = emit(e, blk, MOP_Select, d_args, 3, mir_imm_none(), ty, loc);
+  const MirValue r_args[2] = {a, d};
+  const MirValue r = emit(e, blk, MOP_SRem, r_args, 2, mir_imm_none(), ty, loc);
+  const MirValue z = emit_int_ty(e, blk, 0, ty, loc);
+  const MirValue res_args[3] = {is_m1, z, r};
+  return emit(e, blk, MOP_Select, res_args, 3, mir_imm_none(), ty, loc);
+}
+
+static void expand_srem(Expander *e, const MirInst *inst, MirBlockData *cur) {
+  const MirLoc loc = inst->loc;
+  const MirValue a = inst->args[0], b = inst->args[1];
+  const MirTy ty = mir_value_ty(e->func, inst->res);
+  const MirValue nz = emit_cmp(e, cur, MOP_ICmp, MCC_NE, b, emit_int_ty(e, cur, 0, ty, loc), loc);
+  const uint32_t post = post_fn(e, &e->post_rem_zero, "msrt_post_rem_zero", NULL, 0);
+  const MirInst *site = site_of(e, inst);
+  if (site != NULL) {
+    const MirBlock good_at = e->next++, join_at = e->next++;
+    const MirBlock to_bad = push_exit_bad(e, inst, join_at, post, NULL, 0);
+    cur->term_loc = loc;
+    cur->term = (MirTerm){.kind = MT_CONDBR, .value = nz, .a = {.block = good_at}, .b = {.block = to_bad}};
+    mir_block_list_push(&e->out, *cur);
+    MirBlockData good = mir_block_empty();
+    good.term_loc = loc;
+    const MirValue good_res = emit_srem_body(e, &good, a, b, ty, loc);
+    MirValue from_good[2] = {good_res,
+                             emit(e, &good, MOP_BConst, NULL, 0, (MirImm){.tag = MI_BOOL, .a = 0}, MIR_BOOL, loc)};
+    good.term = (MirTerm){.kind = MT_BR, .value = MIR_NONE,
+                          .a = {.block = join_at, .args = mir_args_copy(e->module, from_good, 2), .nargs = 2}};
+    mir_block_list_push(&e->out, good);
+    *cur = make_exit_join(e, inst, site);
+    return;
+  }
+  cur->term_loc = loc;
+  guard(e, cur, nz, fault_block0(e, post, loc));
+  const MirValue m1 = emit_int_ty(e, cur, -1, ty, loc);
+  const MirValue is_m1 = emit_cmp(e, cur, MOP_ICmp, MCC_EQ, b, m1, loc);
+  const MirValue one = emit_int_ty(e, cur, 1, ty, loc);
+  const MirValue d_args[3] = {is_m1, one, b};
+  const MirValue d = emit(e, cur, MOP_Select, d_args, 3, mir_imm_none(), ty, loc);
+  const MirValue r_args[2] = {a, d};
+  const MirValue r = emit(e, cur, MOP_SRem, r_args, 2, mir_imm_none(), ty, loc);
+  const MirValue z = emit_int_ty(e, cur, 0, ty, loc);
+  MirValue *res_args = mir_args_copy(e->module, (MirValue[3]){is_m1, z, r}, 3);
+  mir_inst_list_push(&cur->insts, mir_inst(MOP_Select, mir_imm_none(), inst->res, loc, res_args, 3));
+}
+
+static MirBlock push_div_ovf_bad(Expander *e, const MirInst *inst, MirBlock join_at, uint32_t post_o, bool sized_signed,
+                                 MirTy ty, MirValue a, MirValue b) {
+  if (sized_signed) {
+    return push_exit_bad(e, inst, join_at, post_o, NULL, 0);
+  }
+  if (ty == MIR_INT) {
+    return push_exit_bad(e, inst, join_at, post_o, inst->args, 2);
+  }
+  const MirLoc loc = inst->loc;
+  MirBlockData bad = mir_block_empty();
+  bad.cold = true;
+  bad.term_loc = loc;
+  const MirValue ai = emit(e, &bad, MOP_Conv, &a, 1, mir_imm_none(), MIR_INT, loc);
+  const MirValue bi = emit(e, &bad, MOP_Conv, &b, 1, mir_imm_none(), MIR_INT, loc);
+  const MirValue args[2] = {ai, bi};
+  (void)emit(e, &bad, MOP_CallRt, args, 2, mir_imm_ext(post_o), MIR_VOID, loc);
+  MirValue to_join[2];
+  to_join[0] = emit(e, &bad, MOP_Undef, NULL, 0, mir_imm_int(1), ty, loc);
+  to_join[1] = emit(e, &bad, MOP_BConst, NULL, 0, (MirImm){.tag = MI_BOOL, .a = 1}, MIR_BOOL, loc);
+  bad.term = (MirTerm){.kind = MT_BR, .value = MIR_NONE,
+                       .a = {.block = join_at, .args = mir_args_copy(e->module, to_join, 2), .nargs = 2}};
+  const MirBlock at = e->fault_base + (MirBlock)e->faults.len;
+  mir_block_list_push(&e->faults, bad);
+  return at;
+}
+
+static void expand_sdiv(Expander *e, const MirInst *inst, MirBlockData *cur) {
+  const MirLoc loc = inst->loc;
+  const MirValue a = inst->args[0], b = inst->args[1];
+  const MirTy ty = mir_value_ty(e->func, inst->res);
+  int64_t lo = 0, hi = 0;
+  const bool sized_signed = mir_sized_result_range(e->module, e->func, inst, &lo, &hi) && lo < 0;
+  const int64_t min_val = sized_signed ? lo : INT64_MIN;
+  const uint32_t post_z = post_fn(e, &e->post_div_zero, "msrt_post_div_zero", NULL, 0);
+  const MirTy ints[2] = {MIR_INT, MIR_INT};
+  const uint32_t post_o = sized_signed ? post_fn(e, &e->post_int_range, "msrt_post_int_range", NULL, 0)
+                                       : post_fn(e, &e->post_div_ovf, "msrt_post_div_overflow", ints, 2);
+  const MirValue nz = emit_cmp(e, cur, MOP_ICmp, MCC_NE, b, emit_int_ty(e, cur, 0, ty, loc), loc);
+  const MirInst sdiv_inst =
+      mir_inst(MOP_SDiv, mir_imm_none(), inst->res, loc, mir_args_copy(e->module, inst->args, 2), 2);
+  const MirInst *site = site_of(e, inst);
+  if (site != NULL) {
+    const MirBlock check_ovf = e->next, good_at = e->next + 1, join_at = e->next + 2;
+    e->next += 3;
+    const MirBlock bad_z = push_exit_bad(e, inst, join_at, post_z, NULL, 0);
+    cur->term_loc = loc;
+    cur->term = (MirTerm){.kind = MT_CONDBR, .value = nz, .a = {.block = check_ovf}, .b = {.block = bad_z}};
+    mir_block_list_push(&e->out, *cur);
+    MirBlockData chk = mir_block_empty();
+    chk.term_loc = loc;
+    const MirValue is_m1 = emit_cmp(e, &chk, MOP_ICmp, MCC_EQ, b, emit_int_ty(e, &chk, -1, ty, loc), loc);
+    const MirValue is_min = emit_cmp(e, &chk, MOP_ICmp, MCC_EQ, a, emit_int_ty(e, &chk, min_val, ty, loc), loc);
+    const MirValue and_args[2] = {is_m1, is_min};
+    const MirValue ovf = emit(e, &chk, MOP_And, and_args, 2, mir_imm_none(), MIR_BOOL, loc);
+    const MirBlock bad_o = push_div_ovf_bad(e, inst, join_at, post_o, sized_signed, ty, a, b);
+    chk.term = (MirTerm){.kind = MT_CONDBR, .value = ovf, .a = {.block = bad_o}, .b = {.block = good_at}};
+    mir_block_list_push(&e->out, chk);
+    push_exit_good(e, inst, sdiv_inst, join_at);
+    *cur = make_exit_join(e, inst, site);
+    return;
+  }
+  cur->term_loc = loc;
+  guard(e, cur, nz, fault_block0(e, post_z, loc));
+  const MirValue is_m1 = emit_cmp(e, cur, MOP_ICmp, MCC_EQ, b, emit_int_ty(e, cur, -1, ty, loc), loc);
+  const MirValue is_min = emit_cmp(e, cur, MOP_ICmp, MCC_EQ, a, emit_int_ty(e, cur, min_val, ty, loc), loc);
+  const MirValue and_args[2] = {is_m1, is_min};
+  const MirValue ovf = emit(e, cur, MOP_And, and_args, 2, mir_imm_none(), MIR_BOOL, loc);
+  const MirValue ok_ovf = emit(e, cur, MOP_Not, &ovf, 1, mir_imm_none(), MIR_BOOL, loc);
+  MirBlockData ovf_fault;
+  if (sized_signed) {
+    ovf_fault = fault_block0(e, post_o, loc);
+  } else {
+    ovf_fault = mir_block_empty();
+    const MirValue ai = ty == MIR_INT ? a : emit(e, &ovf_fault, MOP_Conv, &a, 1, mir_imm_none(), MIR_INT, loc);
+    const MirValue bi = ty == MIR_INT ? b : emit(e, &ovf_fault, MOP_Conv, &b, 1, mir_imm_none(), MIR_INT, loc);
+    const MirValue args[2] = {ai, bi};
+    (void)emit(e, &ovf_fault, MOP_CallRt, args, 2, mir_imm_ext(post_o), MIR_VOID, loc);
+    ovf_fault.term = (MirTerm){.kind = MT_FAULT, .value = MIR_NONE, .fault = MF_POSTED};
+    ovf_fault.term_loc = loc;
+  }
+  cur->term_loc = loc;
+  guard(e, cur, ok_ovf, ovf_fault);
+  mir_inst_list_push(&cur->insts, sdiv_inst);
 }
 
 static MirValue emit_new_cap(Expander *e, MirBlockData *block, MirValue cap, MirLoc loc) {
@@ -418,8 +601,8 @@ static uint32_t block_continuations(Expander *e, const MirBlockData *block, bool
     const MirInst *inst = &block->insts.ptr[index];
     const MirOp op = (MirOp)inst->op;
     const uint32_t more = continuations(op, checks) + (push_put(e, block, index) ? 1 : 0);
-    const bool exits = more == 1 && site_of(e, inst) != NULL;
-    count += exits ? 2u : more;
+    const bool exits = (op == MOP_SDivChk || more == 1) && site_of(e, inst) != NULL;
+    count += exits ? (more + 1u) : more;
   }
   clear_block_sites(e, block);
   return count;
@@ -458,6 +641,12 @@ static void expand_func(Expander *e) {
         expand_push(e, inst, &cur);
       } else if (inst->op == MOP_BoundsChk) {
         expand_bounds(e, inst, &cur);
+      } else if (inst->op == MOP_NarrowChk) {
+        expand_narrow(e, inst, &cur);
+      } else if (inst->op == MOP_SDivChk) {
+        expand_sdiv(e, inst, &cur);
+      } else if (inst->op == MOP_SRemChk) {
+        expand_srem(e, inst, &cur);
       } else if (expands(e->module, inst)) {
         expand_access(e, inst, &cur);
       } else {
@@ -532,7 +721,8 @@ bool mir_expand(MirModule *module, bool checks) {
     }
     Expander e = {.module = module, .func = &module->funcs.ptr[index], .checks = checks,
                   .join_open = MIR_NONE, .join_extend = MIR_NONE, .join_close = MIR_NONE, .join_format = MIR_NONE,
-                  .post_index = MIR_NONE, .scratch = ms_arena_new()};
+                  .post_index = MIR_NONE, .post_div_zero = MIR_NONE, .post_div_ovf = MIR_NONE,
+                  .post_rem_zero = MIR_NONE, .post_int_range = MIR_NONE, .scratch = ms_arena_new()};
     expand_func(&e);
     mir_idlist_free(&e.joined);
     ms_arena_free(&e.scratch);

@@ -110,9 +110,15 @@ static uint32_t bf_build_append(MirModule *m, uint32_t slow_ext, const MirExtern
   mir_b_init_fast_path(&b, m, mir_name(m, ms_span_of_text("bytes_append")), e->params, 2, e->ret);
   MirValue ps[2];
   mir_b_params(&b, ps, 2);
-  const MirBlock done = mir_b_new_block(&b), slow = mir_b_new_block(&b);
-  const MirValue pushed = mir_b_emit(&b, MOP_BytesPush, ps, 2, mir_imm_none(), MIR_BOOL);
-  mir_b_cond_enter(&b, pushed, done, slow);
+  const MirBlock fast = mir_b_new_block(&b), slow = mir_b_new_block(&b);
+  const MirValue byte = e->params[1].ty == MIR_INT ? ps[1] : mir_b_emit1(&b, MOP_Conv, ps[1], mir_imm_none(), MIR_INT);
+  const MirValue len = ob_load(&b, ps[0], 8, MIR_INT);
+  const MirValue cap = ob_load(&b, ps[0], 16, MIR_INT);
+  const MirValue has_room = mir_b_icmp(&b, MCC_ULT, len, cap);
+  const MirValue ok = e->params[1].ty == MIR_UINT8 ? has_room : ob_and(&b, ob_icmp_k(&b, MCC_ULE, byte, 255), has_room);
+  mir_b_cond_enter(&b, ok, fast, slow);
+  ob_storeu(&b, ob_past(&b, ob_load(&b, ps[0], 0, MIR_PTR), len), byte, 1);
+  mir_b_store(&b, ob_add(&b, ps[0], 8), ob_int(&b, MOP_IAdd, len, 1));
   mir_b_ret(&b, MIR_NONE);
   mir_b_switch_to(&b, slow);
   (void)mir_b_call_rt(&b, slow_ext, ps, 2);

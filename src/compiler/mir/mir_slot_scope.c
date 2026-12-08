@@ -21,7 +21,7 @@ bool mir_extern_pins_argument(const MirExtern *external) {
 /* How an instruction touches the slot behind its operand `arg`. */
 static Access access_of(const MirModule *module, const MirInst *inst, uint32_t arg) {
   switch ((MirOp)inst->op) {
-  case MOP_Load: case MOP_Take: case MOP_PtrLoadU: case MOP_BytesPush:
+  case MOP_Load: case MOP_Take: case MOP_PtrLoadU:
     return arg == 0 ? ACCESS_READ : ACCESS_ESCAPE;
   case MOP_Store: case MOP_Put: case MOP_PtrStoreU:
     return arg == 0 ? ACCESS_WRITE : ACCESS_ESCAPE;
@@ -70,7 +70,9 @@ static bool find_slots(const MirFunc *func, const bool *values, uint32_t *owner)
     const MirInstList *insts = &func->blocks.ptr[block].insts;
     for (size_t index = 0; index < insts->len; index++) {
       /* `str.data` of an inline string points into a 16-byte frame slot of its own, which lives as long as the address. */
-      if ((insts->ptr[index].op == MOP_Slot || insts->ptr[index].op == MOP_StrData) && insts->ptr[index].res != MIR_NONE) {
+      if (((insts->ptr[index].op == MOP_Slot && insts->ptr[index].imm.tag == MI_TY) ||
+           insts->ptr[index].op == MOP_StrData) &&
+          insts->ptr[index].res != MIR_NONE) {
         owner[insts->ptr[index].res] = insts->ptr[index].res;
         any = true;
       }

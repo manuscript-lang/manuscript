@@ -79,7 +79,7 @@ static inline bool mvt_elem_of(const MvtCx *c, MirTy t, MirTyKind kind, MirTy *e
 
 typedef enum MvtMode { MVT_UNSET = 0, MVT_TABLE = 1, MVT_CUSTOM = 2 } MvtMode;
 typedef enum MvtTy {
-  MT_ANY = 0, MT_NO_RES, MT_VOID, MT_BOOL, MT_INT, MT_UINT64, MT_FLOAT32, MT_PTR,
+  MT_ANY = 0, MT_NO_RES, MT_VOID, MT_BOOL, MT_INT, MT_UINT64, MT_PTR,
   MT_STR, MT_ANY_INT, MT_ANY_FLT, MT_INT_OR_BOOL, MT_DROP,
   MT_LIST, MT_SEQ, MT_OPT, MT_ALT, MT_IFACE,
   MT_SAME0, MT_ELEM, MT_OPT_ARG0, MT_OPT_INT, MT_OPT_ANY_INT, MT_IMM_TY
@@ -96,25 +96,25 @@ typedef struct MvtRule { uint8_t mode, arity, imm, a[3], res; } MvtRule;
 #define R_C                    {MVT_CUSTOM, 0, 0, {0, 0, 0}, 0}
 
 static const MvtRule mvt_rules[MOP_COUNT] = {
-  [MOP_IConst] = R0(MI_INT, MT_ANY_INT), [MOP_FConst] = R0(MI_FLOAT, MT_ANY_FLT), [MOP_BConst] = R0(MI_BOOL, MT_BOOL),
+  [MOP_IConst] = R_C, [MOP_FConst] = R0(MI_FLOAT, MT_ANY_FLT), [MOP_BConst] = R0(MI_BOOL, MT_BOOL),
   [MOP_VoidConst] = R0(0, MT_VOID), [MOP_Undef] = R0(0, MT_ANY), [MOP_StrLit] = R0(MI_STR, MT_STR),
   [MOP_BytesLit] = R_C, [MOP_FaultSite] = R1(0, MT_ANY, MT_BOOL), [MOP_IAdd] = R_I2, [MOP_ISub] = R_I2,
   [MOP_IMul] = R_I2, [MOP_INeg] = R1(0, MT_ANY_INT, MT_SAME0), [MOP_IAddChk] = R_I2, [MOP_ISubChk] = R_I2,
   [MOP_IMulChk] = R_I2, [MOP_UAddChk] = R_I2, [MOP_USubChk] = R_I2, [MOP_UMulChk] = R_I2,
   [MOP_INegChk] = R1(0, MT_ANY_INT, MT_SAME0), [MOP_SDivChk] = R_I2, [MOP_SRemChk] = R_I2, [MOP_UDivChk] = R_I2,
   [MOP_URemChk] = R_I2, [MOP_SDiv] = R_I2, [MOP_SRem] = R_I2, [MOP_NarrowChk] = R_C, [MOP_BoundsChk] = R_I2,
-  [MOP_F32Round] = R1(0, MT_FLOAT32, MT_FLOAT32), [MOP_Conv] = R_C, [MOP_INarrowOpt] = R1(0, MT_ANY_INT, MT_OPT_ANY_INT),
+  [MOP_Conv] = R_C, [MOP_INarrowOpt] = R1(0, MT_ANY_INT, MT_OPT_ANY_INT),
   [MOP_And] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Or] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0),
   [MOP_Xor] = R2(0, MT_INT_OR_BOOL, MT_SAME0, MT_SAME0), [MOP_Shl] = R_I2, [MOP_Sshr] = R_I2, [MOP_Ushr] = R_I2,
   [MOP_Rotl] = R_I2, [MOP_Rotr] = R_I2, [MOP_UMulHi] = R_I2, [MOP_Not] = R1(0, MT_BOOL, MT_BOOL), [MOP_ICmp] = R_C,
   [MOP_Clz] = R1(0, MT_INT, MT_INT), [MOP_Ctz] = R1(0, MT_INT, MT_INT), [MOP_Popcnt] = R1(0, MT_INT, MT_INT),
-  [MOP_UICmp] = R2(MI_CC, MT_ANY_INT, MT_SAME0, MT_BOOL), [MOP_FCmp] = R2(MI_CC, MT_ANY_FLT, MT_SAME0, MT_BOOL),
+  [MOP_FCmp] = R2(MI_CC, MT_ANY_FLT, MT_SAME0, MT_BOOL),
   [MOP_FAdd] = R_F2, [MOP_FSub] = R_F2, [MOP_FMul] = R_F2, [MOP_FDiv] = R_F2, [MOP_FNeg] = R_F1, [MOP_FSqrt] = R_F1,
   [MOP_FAbs] = R_F1, [MOP_FFloor] = R_F1, [MOP_FCeil] = R_F1, [MOP_FTrunc] = R_F1,
   [MOP_I2F] = R1(0, MT_ANY_INT, MT_ANY_FLT), [MOP_U2F] = R1(0, MT_UINT64, MT_ANY_FLT),
   [MOP_FBits] = R1(0, MT_ANY_FLT, MT_INT), [MOP_BitsF] = R1(0, MT_INT, MT_ANY_FLT),
   [MOP_F2IOpt] = R1(0, MT_ANY_FLT, MT_OPT_INT), [MOP_B2I] = R1(0, MT_BOOL, MT_INT), [MOP_Select] = R_C,
-  [MOP_TypeNew] = R_C, [MOP_TypeGet] = R_C, [MOP_TypeSet] = R_C, [MOP_TypeFill] = R_C, [MOP_TypeRelease] = R_C,
+  [MOP_TypeNew] = R_C, [MOP_TypeGet] = R_C, [MOP_TypeSet] = R_C, [MOP_TypeRelease] = R_C,
   [MOP_AltNew] = R_C, [MOP_AltView] = R_C, [MOP_AltPlain] = R_C, [MOP_AltBorrow] = R_C,
   [MOP_AltTag] = R1(0, MT_ALT, MT_INT), [MOP_AltGet] = R_C, [MOP_AltUnbox] = R_C, [MOP_AltTake] = R_C,
   [MOP_AltRelease] = R_C, [MOP_Free] = R1(0, MT_ANY, MT_NO_RES), [MOP_ListNew] = R1(0, MT_INT, MT_LIST),
@@ -124,21 +124,21 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_ListSetU] = R3(0, MT_LIST, MT_INT, MT_ELEM, MT_SAME0), [MOP_ListPush] = R2(0, MT_LIST, MT_ELEM, MT_SAME0),
   [MOP_ListDropLast] = R1(0, MT_LIST, MT_SAME0), [MOP_ListRelease] = R2(0, MT_LIST, MT_INT, MT_NO_RES),
   [MOP_ListCap] = R1(0, MT_LIST, MT_INT), [MOP_ListGrow] = R2(0, MT_LIST, MT_INT, MT_SAME0),
-  [MOP_ListFillU] = R3(0, MT_LIST, MT_INT, MT_ELEM, MT_SAME0), [MOP_ListPushU] = R2(0, MT_LIST, MT_ELEM, MT_SAME0),
-  [MOP_OptSome] = R1(0, MT_ANY, MT_OPT_ARG0), [MOP_OptView] = R_C, [MOP_OptViewAt] = R_C, [MOP_OptNone] = R0(0, MT_OPT),
+  [MOP_ListPushU] = R2(0, MT_LIST, MT_ELEM, MT_SAME0),
+  [MOP_OptSome] = R1(0, MT_ANY, MT_OPT_ARG0), [MOP_OptView] = R_C, [MOP_OptNone] = R0(0, MT_OPT),
   [MOP_OptIsSome] = R1(0, MT_OPT, MT_BOOL), [MOP_OptGet] = R1(0, MT_OPT, MT_ELEM), [MOP_OptUnbox] = R1(0, MT_OPT, MT_ELEM),
-  [MOP_OptAddr] = R1(0, MT_OPT, MT_PTR), [MOP_StrByte] = R2(0, MT_STR, MT_INT, MT_INT), [MOP_StrBytes] = R1(0, MT_STR, MT_INT),
+  [MOP_StrBytes] = R1(0, MT_STR, MT_INT),
   [MOP_StrData] = R1(0, MT_STR, MT_PTR), [MOP_MemCopy] = R3(0, MT_PTR, MT_PTR, MT_INT, MT_NO_RES),
-  [MOP_BytesPush] = R2(0, MT_PTR, MT_ANY_INT, MT_BOOL), [MOP_ClosureNew] = R_C, [MOP_ClosureCap] = R_C,
+  [MOP_ClosureNew] = R_C, [MOP_ClosureCap] = R_C,
   [MOP_ClosureCapAddr] = R_C, [MOP_IfaceNew] = R_C, [MOP_IfaceBorrow] = R_C, [MOP_IfaceOwn] = R1(0, MT_IFACE, MT_SAME0),
   [MOP_IfaceData] = R1(0, MT_IFACE, MT_PTR), [MOP_IfaceIs] = R_C, [MOP_IfaceTag] = R1(0, MT_IFACE, MT_INT),
   [MOP_IfaceDestroy] = R1(0, MT_IFACE, MT_NO_RES), [MOP_Clone] = R_C, [MOP_Drop] = R1(0, MT_DROP, MT_NO_RES),
   [MOP_DropIf] = R2(0, MT_BOOL, MT_DROP, MT_NO_RES), [MOP_MoveOut] = R1(0, MT_DROP, MT_SAME0),
-  [MOP_Forget] = R1(0, MT_ANY, MT_NO_RES), [MOP_Slot] = R0(MI_TY, MT_PTR), [MOP_Load] = R1(MI_TY, MT_PTR, MT_IMM_TY),
+  [MOP_Forget] = R1(0, MT_ANY, MT_NO_RES), [MOP_Slot] = R_C, [MOP_Load] = R1(MI_TY, MT_PTR, MT_IMM_TY),
   [MOP_Take] = R1(MI_TY, MT_PTR, MT_IMM_TY), [MOP_Store] = R2(0, MT_PTR, MT_ANY, MT_NO_RES), [MOP_Put] = R2(0, MT_PTR, MT_ANY, MT_NO_RES),
   [MOP_ListAddr] = R2(0, MT_SEQ, MT_INT, MT_PTR), [MOP_ListAddrU] = R2(0, MT_SEQ, MT_INT, MT_PTR),
-  [MOP_PtrField] = R1(MI_FIELD, MT_PTR, MT_PTR), [MOP_PtrIsNull] = R1(0, MT_PTR, MT_BOOL),
-  [MOP_PtrAdd] = R2(0, MT_PTR, MT_INT, MT_PTR), [MOP_PtrNull] = R0(0, MT_PTR), [MOP_PtrLoadU] = R_C, [MOP_PtrStoreU] = R_C,
+  [MOP_PtrField] = R1(MI_FIELD, MT_PTR, MT_PTR),
+  [MOP_PtrAdd] = R2(0, MT_PTR, MT_INT, MT_PTR), [MOP_PtrLoadU] = R_C, [MOP_PtrStoreU] = R_C,
   [MOP_Call] = R_C, [MOP_CallInd] = R_C, [MOP_CallRt] = R_C, [MOP_CallMethod] = R_C, [MOP_StackNear] = R_C, [MOP_ScopeOwn] = R_C,
   [MOP_TypeDesc] = R0(MI_TY, MT_PTR), [MOP_Shape] = R0(MI_TY, MT_PTR), [MOP_FuncAddr] = R0(MI_FUNC, MT_PTR),
   [MOP_DepthEnter] = R0(0, MT_NO_RES), [MOP_ScopeBegin] = R0(MI_SCOPE, MT_NO_RES), [MOP_ScopeEnd] = R0(MI_SCOPE, MT_NO_RES),
@@ -151,7 +151,7 @@ static bool mvt_check_ty(const MvtCx *c, uint8_t spec, MirTy t, MirTy *elem) {
   case MT_ANY: return true;                   case MT_NO_RES: return false;
   case MT_VOID: return t == MIR_VOID;         case MT_BOOL: return t == MIR_BOOL;
   case MT_INT: return t == MIR_INT;           case MT_UINT64: return t == MIR_UINT64;
-  case MT_FLOAT32: return t == MIR_FLOAT32;   case MT_STR: return t == MIR_STR;
+  case MT_STR: return t == MIR_STR;
   case MT_PTR: return t == MIR_PTR;           case MT_DROP: return mvt_drop(c, t);
   case MT_ANY_INT: return mvt_is_int(c, t);   case MT_ANY_FLT: return mvt_is_float(c, t);
   case MT_INT_OR_BOOL: return mvt_is_int(c, t) || t == MIR_BOOL;
@@ -172,6 +172,7 @@ static const char *mvt_table(const MvtCx *c, const MvtRule *r) {
   MVT_TRY(mvt_arity(c, r->arity));
   const MirImm *im = &c->in->imm;
   if (r->imm != 0 && im->tag != r->imm) { return "missing immediate"; }
+  if (r->imm == MI_CC && im->a > MCC_GE) { return "bad condition"; }
   if (r->imm == MI_STR && im->a >= ms_names_count(&c->m->strings)) { return "bad string literal"; }
   if (r->imm == MI_FUNC && im->a >= c->m->funcs.len) { return "bad function"; }
   if (r->imm == MI_FIELD && (im->a >= c->m->type_defs.len || im->b >= c->m->type_defs.ptr[im->a].nfields)) {
@@ -279,6 +280,10 @@ static const char *mvt_custom(const MvtCx *c) {
   case MOP_BytesLit:
     MVT_TRY(mvt_arity(c, 0));
     return mvt_want(im->tag == MI_INT && (uint64_t)im->i < c->m->blobs.len && mvt_res_is(c, MIR_BYTES), "bad bytes literal");
+  case MOP_IConst:
+    MVT_TRY(mvt_arity(c, 0));
+    return mvt_want(c->has_res && im->tag == MI_INT &&
+                    (mvt_is_int(c, c->res) || (im->i == 0 && c->res == MIR_PTR)), "bad integer constant");
   case MOP_NarrowChk: {
     MVT_TRY(mvt_arity(c, 1));
     uint32_t bits = c->has_res ? mvt_int_bits(c, c->res) : 0;
@@ -287,14 +292,22 @@ static const char *mvt_custom(const MvtCx *c) {
   case MOP_Conv: {
     MVT_TRY(mvt_arity(c, 1));
     MirTy from = mvt_t(c, 0);
+    bool opt = c->has_res &&
+               ((from == MIR_PTR && mvt_elem_of(c, c->res, MK_OPT, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)) ||
+                (c->res == MIR_PTR && mvt_elem_of(c, from, MK_OPT, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)));
     bool ok = c->has_res && ((mvt_is_int(c, from) && mvt_is_int(c, c->res)) ||
                              (mvt_is_float(c, from) && mvt_is_float(c, c->res)) ||
-                             (from == MIR_PTR && c->res == MIR_UINT64));
-    return mvt_want(ok, "conv takes matching int/float kinds or ptr to UInt64");
+                             (from == MIR_PTR && (c->res == MIR_UINT64 || mvt_kind(c, c->res) == MK_FN)) || opt);
+    return mvt_want(ok, "conv takes matching int/float kinds or ptr/opt conversions");
   }
+  case MOP_Slot:
+    MVT_TRY(mvt_arity(c, 0));
+    return mvt_want(mvt_res_is(c, MIR_PTR) &&
+                    ((im->tag == MI_TY && im->a < c->m->types.kinds.len) || (im->tag == MI_INT && im->i > 0)),
+                    "bad slot");
   case MOP_ICmp: {
     MVT_TRY(mvt_arity(c, 2));
-    if (im->tag != MI_CC) { return "missing condition"; }
+    if (im->tag != MI_CC || im->a > MCC_UGE) { return "missing condition"; }
     MirTy t = mvt_t(c, 0);
     MirTyKind k = mvt_kind(c, t);
     bool id = t == MIR_BOOL || k == MK_PTR || k == MK_OBJ || k == MK_IFACE || k == MK_FN;
@@ -311,7 +324,7 @@ static const char *mvt_custom(const MvtCx *c) {
     MVT_TRY(mvt_args_match(c, mvt_name(c, d->name), 0, d->fields, offsetof(MirField, ty), sizeof(MirField), d->nfields));
     return mvt_want(c->has_res && mvt_is_kind_id(c, c->res, MK_TYPE, im->a), "type.new yields the type");
   }
-  case MOP_TypeGet: case MOP_TypeSet: case MOP_TypeFill: {
+  case MOP_TypeGet: case MOP_TypeSet: {
     if (im->tag != MI_FIELD || im->a >= c->m->type_defs.len || im->b >= c->m->type_defs.ptr[im->a].nfields) {
       return "bad field";
     }
@@ -375,10 +388,6 @@ static const char *mvt_custom(const MvtCx *c) {
     MVT_TRY(mvt_arity(c, 1));
     return mvt_want(c->has_res && mvt_elem_of(c, c->res, MK_OPT, &elem) && elem == mvt_t(c, 0) &&
                     !mir_layouts_opt_boxed(c->v->layouts, mvt_t(c, 0)), "bad opt.view");
-  case MOP_OptViewAt:
-    MVT_TRY(mvt_arity(c, 1));
-    return mvt_want(mvt_t(c, 0) == MIR_PTR && c->has_res && mvt_elem_of(c, c->res, MK_OPT, &elem) &&
-                    mir_layouts_opt_boxed(c->v->layouts, elem), "bad opt.view_at");
   case MOP_ClosureNew: return mvt_closure_new(c);
   case MOP_ClosureCap: case MOP_ClosureCapAddr:
     MVT_TRY(mvt_arity(c, 1));

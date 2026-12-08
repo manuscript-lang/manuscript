@@ -540,7 +540,7 @@ static void ic_fields_scan(OptFieldTab *t, MsArena *arena, const MirModule *m, c
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      if ((in->op == MOP_TypeSet || in->op == MOP_TypeFill) && in->imm.tag == MI_FIELD) {
+      if (in->op == MOP_TypeSet && in->imm.tag == MI_FIELD) {
         opt_field_tab_note(t, in->imm.a, in->imm.b, MIR_NONE, true);
       } else if (in->op == MOP_PtrField && in->imm.tag == MI_FIELD && in->res != MIR_NONE &&
                  non_load[in->res]) {

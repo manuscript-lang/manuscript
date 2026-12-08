@@ -172,6 +172,7 @@ static bool sf_eval_cc_float(uint32_t cc, double a, double b) {
   case MCC_LE: return a <= b;
   case MCC_GT: return a > b;
   case MCC_GE: return a >= b;
+  default: break;
   }
   return false;
 }
@@ -340,7 +341,7 @@ static SfAct sf_icmp_rule(SfEnv *e, OptInstVec *out, const MirInst *inst) {
     return sf_const_bool(mir_cc_holds((MirCc)cc, p, q));
   }
   if (x == y) {
-    return sf_const_bool(cc == MCC_EQ || cc == MCC_LE || cc == MCC_GE);
+    return sf_const_bool(cc == MCC_EQ || cc == MCC_LE || cc == MCC_GE || cc == MCC_ULE || cc == MCC_UGE);
   }
   if ((cc == MCC_EQ || cc == MCC_NE) && sf_ci_is(e, y, 0)) {
     return sf_rem_test(e, out, inst, x, y);

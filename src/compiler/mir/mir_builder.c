@@ -135,9 +135,8 @@ MirValue mir_b_binop(MirBuilder *builder, MirOp op, MirValue left, MirValue righ
 
 MirValue mir_b_icmp(MirBuilder *builder, MirCc cc, MirValue left, MirValue right) {
   const MirValue args[2] = {left, right};
-  const MirImm imm = {.tag = MI_CC, .a = (uint32_t)cc};
-  const bool unsigned_order = mir_b_ty(builder, left) == MIR_UINT64 && cc != MCC_EQ && cc != MCC_NE;
-  return mir_b_emit(builder, unsigned_order ? MOP_UICmp : MOP_ICmp, args, 2, imm, MIR_BOOL);
+  const MirCc eff = mir_b_ty(builder, left) == MIR_UINT64 ? mir_cc_unsigned(cc) : cc;
+  return mir_b_emit(builder, MOP_ICmp, args, 2, mir_imm_cc(eff), MIR_BOOL);
 }
 
 MirValue mir_b_select(MirBuilder *builder, MirValue cond, MirValue then, MirValue otherwise) {

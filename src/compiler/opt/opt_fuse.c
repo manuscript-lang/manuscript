@@ -310,7 +310,7 @@ static bool builder_leak_free_on_reader_fault(MsArena *arena, const FuseCtx *c, 
   for (uint32_t v = 0; v < c->f->values.len; v++) {
     if (mir_bits_test(&c->loop_writes, v)) {
       const MirInst *slot = fuse_def_inst(c, v);
-      if (slot == NULL || slot->op != MOP_Slot || !mir_is_scalar(c->m, slot->imm.a)) {
+      if (slot == NULL || slot->op != MOP_Slot || slot->imm.tag != MI_TY || !mir_is_scalar(c->m, slot->imm.a)) {
         return false;
       }
     }
@@ -546,7 +546,7 @@ static bool setup_hoistable(const FuseCtx *c, const Fusion *fu) {
       const MirInst *slot = fuse_def_inst(c, slot_v);
       if (slot == NULL || slot->op != MOP_Slot ||
           (c->defs[slot_v].block != fu->entry &&
-           (!mir_is_scalar(c->m, slot->imm.a) || mir_bits_test(&c->loop_reads, slot_v) ||
+           (slot->imm.tag != MI_TY || !mir_is_scalar(c->m, slot->imm.a) || mir_bits_test(&c->loop_reads, slot_v) ||
             mir_bits_test(&c->loop_writes, slot_v)))) {
         return false;
       }

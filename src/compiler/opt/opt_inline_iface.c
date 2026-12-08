@@ -6,7 +6,7 @@
 /* ---- whole-module constant interface fields ---- */
 
 static bool ii_notes_fields(const MirInst *in) {
-  return in->op == MOP_TypeSet || in->op == MOP_TypeFill || in->op == MOP_PtrField || in->op == MOP_TypeNew;
+  return in->op == MOP_TypeSet || in->op == MOP_PtrField || in->op == MOP_TypeNew;
 }
 
 static uint32_t ii_def_vtable(const MirInst *const *defs, MirValue v) {
@@ -36,7 +36,7 @@ static void ii_fields_scan(OptFieldTab *t, MsArena *arena, const MirModule *m, c
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      if ((in->op == MOP_TypeSet || in->op == MOP_TypeFill) && in->imm.tag == MI_FIELD) {
+      if (in->op == MOP_TypeSet && in->imm.tag == MI_FIELD) {
         opt_field_tab_note(t, in->imm.a, in->imm.b, MIR_NONE, true);
       } else if (in->op == MOP_PtrField && in->imm.tag == MI_FIELD && in->res != MIR_NONE &&
                  non_load[in->res]) {
@@ -86,7 +86,7 @@ MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f
         ptr_mutated[v] = true;
       }
       if (in->op == MOP_Call || in->op == MOP_CallRt || in->op == MOP_CallInd ||
-          in->op == MOP_CallMethod || in->op == MOP_TypeSet || in->op == MOP_TypeFill) {
+          in->op == MOP_CallMethod || in->op == MOP_TypeSet) {
         for (uint32_t a = 0; a < in->nargs; a++) {
           box_escaped[in->args[a]] = true;
         }

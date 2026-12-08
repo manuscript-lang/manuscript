@@ -13,9 +13,11 @@ static bool result_is_borrow(const MirModule *module, const MirFunc *func, const
   switch ((MirOp)inst->op) {
   case MOP_TypeGet: case MOP_AltGet: case MOP_ListGet: case MOP_ListGetU:
   case MOP_OptGet: case MOP_ClosureCap: case MOP_Load: case MOP_StrLit:
-  case MOP_BytesLit: case MOP_ListConstView: case MOP_OptView: case MOP_OptViewAt:
+  case MOP_BytesLit: case MOP_ListConstView: case MOP_OptView:
   case MOP_AltPlain: case MOP_OptNone:
     return true;
+  case MOP_Conv:
+    return mir_ty_data(module, mir_value_ty(func, inst->res))->kind == MK_OPT;
   case MOP_Undef:
     return inst->imm.tag == MI_INT && inst->imm.i == 1;
   case MOP_IfaceNew:
@@ -126,8 +128,8 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
       }
     }
     return;
-  case MOP_AltNew: case MOP_ListLit: case MOP_TypeSet: case MOP_TypeFill:
-  case MOP_ListPush: case MOP_ListDropLast: case MOP_ListSetU: case MOP_ListFillU: case MOP_ListPushU:
+  case MOP_AltNew: case MOP_ListLit: case MOP_TypeSet:
+  case MOP_ListPush: case MOP_ListDropLast: case MOP_ListSetU: case MOP_ListPushU:
     fill_modes(out, count, MM_MOVE);
     return;
   case MOP_IfaceNew:

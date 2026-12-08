@@ -154,7 +154,7 @@ static void cgu_scratch_free(CguScratch *sc) {
 
 /* Scans one CGU's owned functions (and MirData relocs if `defines_data`) to populate its exact referenced
  * external functions, externs, static-data symbols, unit-local file list, and unit-local MirTableInfo. */
-static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData *data, const MirGlue *glue,
+static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData *data,
                          const MirTableInfo *full_tables, MirCgu *cgu, bool multi, CguScratch *sc) {
   const uint32_t nfuncs = (uint32_t)module->funcs.len;
   const uint32_t nexterns = (uint32_t)module->externs.len;
@@ -220,16 +220,6 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
         case MOP_FuncAddr:
           sparse_mark(&sc->ref_fn, inst->imm.a, gen);
           break;
-        case MOP_ClosureNew: {
-          const uint32_t code = inst->imm.a;
-          sparse_mark(&sc->ref_fn, code, gen);
-          if (glue != NULL && code < nfuncs) {
-            sparse_mark(&sc->ref_fn, mir_glue_find(glue, MG_CLOSURE_CLONE, MIR_VOID, code, 0), gen);
-            sparse_mark(&sc->ref_fn, mir_glue_find(glue, MG_CLOSURE_DROP, MIR_VOID, code, 0), gen);
-            sparse_mark(&sc->ref_fn, mir_glue_find(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, code, 0), gen);
-          }
-          break;
-        }
         case MOP_CallRt:
           sparse_mark(&sc->ref_ext, inst->imm.a, gen);
           break;
@@ -356,7 +346,6 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
 typedef struct CguFinalizePool {
   const MirModule *module;
   const MirData *data;
-  const MirGlue *glue;
   const MirTableInfo *full_tables;
   MirCgu *cgus;
   CguScratch scratch[MS_PARALLEL_MAX_WORKERS];
@@ -367,11 +356,11 @@ static void finalize_cgu_worker(void *ctx, size_t worker, size_t u) {
   CguScratch *sc = &p->scratch[worker];
   cgu_scratch_ensure(sc, (uint32_t)p->module->funcs.len, (uint32_t)p->module->externs.len,
                      p->data != NULL ? (uint32_t)p->data->syms.len : 0, (uint32_t)p->module->files.len);
-  finalize_cgu(&sc->arena, p->module, p->data, p->glue, p->full_tables, &p->cgus[u], true, sc);
+  finalize_cgu(&sc->arena, p->module, p->data, p->full_tables, &p->cgus[u], true, sc);
 }
 
-void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirGlue *glue,
-                        const MirTableInfo *full_tables, bool single_unit, MirCguPlan *out) {
+void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, bool single_unit,
+                        MirCguPlan *out) {
   out->arena = ms_arena_new();
   const uint32_t nfuncs = (uint32_t)module->funcs.len;
   const uint32_t nfiles = (uint32_t)module->files.len;
@@ -399,7 +388,7 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirG
     cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)nfuncs + 1);
     cgu->nfuncs = nfuncs;
     for (uint32_t fi = 0; fi < nfuncs; fi++) cgu->funcs[fi] = fi;
-    finalize_cgu(&out->arena, module, data, glue, full_tables, cgu, false, NULL);
+    finalize_cgu(&out->arena, module, data, full_tables, cgu, false, NULL);
     return;
   }
 
@@ -487,7 +476,6 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirG
   CguFinalizePool *pool = ms_alloc_zeroed(sizeof *pool);
   pool->module = module;
   pool->data = data;
-  pool->glue = glue;
   pool->full_tables = full_tables;
   pool->cgus = out->cgus;
   (void)ms_parallel_for(out->ncgus, 4, finalize_cgu_worker, pool);

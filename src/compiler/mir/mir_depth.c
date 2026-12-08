@@ -174,7 +174,7 @@ static int64_t dp_frame_bound(MirLayouts *lay, const MirFunc *f) {
     for (size_t index = 0; index < insts->len; index++) {
       const MirInst *inst = &insts->ptr[index];
       if (inst->op == MOP_Slot) {
-        bytes += (int64_t)mir_type_mem(lay, inst->imm.a).size;
+        bytes += inst->imm.tag == MI_INT ? inst->imm.i : (int64_t)mir_type_mem(lay, inst->imm.a).size;
       } else if (inst->op == MOP_Call || inst->op == MOP_CallInd || inst->op == MOP_CallMethod || inst->op == MOP_CallRt) {
         /* A value of more than two words crosses a call by address: the emitter keeps a copy of each argument and an
          * area for the result in the frame. */

@@ -295,8 +295,9 @@ bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_t index
     if (sig.params[arg].pass == MIR_CPASS_PLAIN) {
       const MirTy type = def->params[arg].ty;
       const MsSpan leaves = emit_leaves(cx, type);
-      if (type == MIR_PTR || leaves.len == 0) {
-        emit_rt_argument(cx, &args, type, inst->args[arg], area, true);
+      const bool vararg = def->variadic && arg >= def->nfixed;
+      if (type == MIR_PTR || leaves.len == 0 || (vararg && leaves.ptr[0] == MIR_LEAF_F32)) {
+        emit_rt_argument(cx, &args, type, inst->args[arg], area, !vararg);
       } else {
         emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0);
       }

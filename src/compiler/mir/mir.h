@@ -135,7 +135,7 @@ static inline bool mir_op_is_call(MirOp op) {
   return op == MOP_Call || op == MOP_CallInd || op == MOP_CallRt || op == MOP_CallMethod;
 }
 
-typedef enum MirCc { MCC_EQ, MCC_NE, MCC_LT, MCC_LE, MCC_GT, MCC_GE } MirCc;
+typedef enum MirCc { MCC_EQ, MCC_NE, MCC_LT, MCC_LE, MCC_GT, MCC_GE, MCC_ULT, MCC_ULE, MCC_UGT, MCC_UGE } MirCc;
 
 /* Whether `a cc b` holds for two integers. */
 static inline bool mir_cc_holds(MirCc cc, int64_t a, int64_t b) {
@@ -146,6 +146,10 @@ static inline bool mir_cc_holds(MirCc cc, int64_t a, int64_t b) {
   case MCC_LE: return a <= b;
   case MCC_GT: return a > b;
   case MCC_GE: return a >= b;
+  case MCC_ULT: return (uint64_t)a < (uint64_t)b;
+  case MCC_ULE: return (uint64_t)a <= (uint64_t)b;
+  case MCC_UGT: return (uint64_t)a > (uint64_t)b;
+  case MCC_UGE: return (uint64_t)a >= (uint64_t)b;
   }
   return false;
 }
@@ -159,6 +163,10 @@ static inline MirCc mir_cc_negated(MirCc cc) {
   case MCC_LE: return MCC_GT;
   case MCC_GT: return MCC_LE;
   case MCC_GE: return MCC_LT;
+  case MCC_ULT: return MCC_UGE;
+  case MCC_ULE: return MCC_UGT;
+  case MCC_UGT: return MCC_ULE;
+  case MCC_UGE: return MCC_ULT;
   }
   return cc;
 }
@@ -170,6 +178,21 @@ static inline MirCc mir_cc_swapped(MirCc cc) {
   case MCC_LE: return MCC_GE;
   case MCC_GT: return MCC_LT;
   case MCC_GE: return MCC_LE;
+  case MCC_ULT: return MCC_UGT;
+  case MCC_ULE: return MCC_UGE;
+  case MCC_UGT: return MCC_ULT;
+  case MCC_UGE: return MCC_ULE;
+  default: return cc;
+  }
+}
+
+/* Maps signed ordering predicates to unsigned ordering on MOP_ICmp. */
+static inline MirCc mir_cc_unsigned(MirCc cc) {
+  switch (cc) {
+  case MCC_LT: return MCC_ULT;
+  case MCC_LE: return MCC_ULE;
+  case MCC_GT: return MCC_UGT;
+  case MCC_GE: return MCC_UGE;
   default: return cc;
   }
 }

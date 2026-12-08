@@ -11,7 +11,6 @@
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
-#include "compiler/mir/mir_glue.h"
 #include "compiler/mir/mir_tables.h"
 
 typedef struct ClOptions {
@@ -22,7 +21,7 @@ typedef struct ClOptions {
 } ClOptions;
 
 /* Lowers one self-contained CGU `cgu` (using `"threads"="1"` when `multi` is true) into `object`. */
-bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,
+bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cgu, bool multi,
                   const ClOptions *options, MsStrBuild *object, MsStrBuild *why);
 
 /* Emits a tiny object file defining `ms_tables` (`MsTableSet` ABI 4) referencing every CGU table symbol. */

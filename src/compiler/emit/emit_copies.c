@@ -9,7 +9,7 @@
  * and the line is dropped. So are `inttoptr` of a `ptrtoint` (the address of a slot, held as an integer) and a
  * `phi` whose incoming values are all one value (a block parameter every edge passes the same value to). Static
  * single assignment makes that safe wherever the line dominated its users. */
-#include "compiler/emit/emit_func.h"
+#include "compiler/emit/emit_cx.h"
 
 #include "base/alloc.h"
 #include "base/hash.h"
