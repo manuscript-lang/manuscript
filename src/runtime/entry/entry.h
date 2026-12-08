@@ -13,23 +13,19 @@ typedef int64_t (*MsMainFn)(void);
 /* A function that runs when the process ends. */
 typedef void (*MsExitHook)(void);
 
-/* ms-sig: msrt_argv(out: *mut VecVal) */
 void msrt_argv(MsList *out);
 
 int64_t msrt_start_nanos(void);
 
 void msrt_args(MsList *out);
 
-/* ms-sig: msrt_exit_frees() -> u8 @end */
 uint8_t msrt_exit_frees(void);
 
-/* ms-sig: msrt_process_on_exit(hook: extern "C" fn()) */
 void msrt_process_on_exit(MsExitHook hook);
 
 /* The worker-thread limit in force (`MS_THREADS`, else the core count). */
 int64_t msrt_runtime_limit(void);
 
-/* ms-sig: msrt_start(main_fn: extern "C-unwind" fn() -> i64, tables: *const Tables, argc: i32, argv: *const *const u8) -> i32 */
 int msrt_start(MsMainFn main_fn, const MsTables *tables, int argc, const char *const *argv);
 
 /* The arguments msrt_start received; msrt_argv and msrt_args read them. */
