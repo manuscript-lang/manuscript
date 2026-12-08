@@ -10,7 +10,6 @@
 #include "runtime/std/http_client_abi.h"
 #include "runtime/std/net_conn.h"
 #include "runtime/std/net_core.h"
-#include "runtime/std/net_dns.h"
 #include "runtime/std/net_filter.h"
 #include "runtime/std/net_ip.h"
 
@@ -379,75 +378,40 @@ uint8_t msstd_net_network_lookup(const MsObj *net, const MsString *name, uint8_t
   return lookup_run(net, name, AF_UNSPEC, has_max, max, has_timeout, timeout, out, err);
 }
 
-/* Whether the address text of a record may be used under the network's filter. */
-static bool record_allowed(const MsNetFilter *filter, int64_t kind, MsSpan text) {
-  struct sockaddr_storage address;
-  char zeroed[INET6_ADDRSTRLEN + 1];
-  if (kind != MS_DNS_KIND_A && kind != MS_DNS_KIND_AAAA) {
-    return true;
+uint8_t msstd_net_network_is_open(const MsObj *net) { return is_open(network_of(net)) ? 1 : 0; }
+
+void msstd_net_network_resolver(const MsObj *net, MsString *out) {
+  *out = ms_string_clone(&network_of(net)->resolver);
+}
+
+uint8_t msstd_net_network_allows_host(const MsObj *net, const MsString *host) {
+  return ms_net_filter_host_allowed(network_of(net)->filter, ms_string_span(host)) ? 1 : 0;
+}
+
+uint8_t msstd_net_network_allows_ip(const MsObj *net, const MsString *ip, uint8_t is_v6) {
+  const Network *network = network_of(net);
+  if (network->filter == NULL) {
+    return 1;
   }
+  const MsSpan text = ms_string_span(ip);
+  char zeroed[INET6_ADDRSTRLEN + 1];
   if (text.len >= sizeof zeroed) {
-    return false;
+    return 0;
   }
   memcpy(zeroed, text.ptr, text.len);
   zeroed[text.len] = 0;
-  const int code = kind == MS_DNS_KIND_A ? uv_ip4_addr(zeroed, 0, (struct sockaddr_in *)(void *)&address)
-                                         : uv_ip6_addr(zeroed, 0, (struct sockaddr_in6 *)(void *)&address);
-  return code == 0 && ms_net_filter_address_allowed(filter, (const struct sockaddr *)(const void *)&address);
+  struct sockaddr_storage address;
+  const int code = is_v6 != 0 ? uv_ip6_addr(zeroed, 0, (struct sockaddr_in6 *)(void *)&address)
+                              : uv_ip4_addr(zeroed, 0, (struct sockaddr_in *)(void *)&address);
+  return code == 0 && ms_net_filter_address_allowed(network->filter, (const struct sockaddr *)(const void *)&address)
+             ? 1
+             : 0;
 }
 
-/* Keeps at most `limit` of `records` that the filter allows. */
-static void keep_allowed(const MsNetFilter *filter, MsList *records, size_t limit) {
-  MsDnsRecord *items = (MsDnsRecord *)(void *)records->ptr;
-  size_t kept = 0;
-  for (size_t i = 0; i < records->len; i++) {
-    if (kept < limit && record_allowed(filter, items[i].kind, ms_string_span(&items[i].value))) {
-      items[kept++] = items[i];
-    } else {
-      ms_string_release(&items[i].value);
-    }
-  }
-  records->len = kept;
-}
-
-uint8_t msstd_net_network_resolve(const MsObj *net, const MsString *name, int64_t kind, uint8_t has_max, int64_t max,
-                                  uint8_t has_timeout, int64_t timeout, MsList *out, MsString *err) {
-  Network *network = network_of(net);
-  const MsSpan text = ms_string_span(name);
-  *err = ms_string_empty();
-  if (!is_open(network)) {
-    return MS_STATUS_CLOSED;
-  }
-  if (ms_dns_type_of_kind(kind) == 0 || text.len == 0 || ms_span_has_byte(text, 0) ||
-      (has_max != 0 && max < 0)) {
-    return MS_STATUS_INVALID_INPUT;
-  }
-  if (kind != MS_DNS_KIND_PTR && !ms_net_filter_host_allowed(network->filter, text)) {
-    return MS_STATUS_PERMISSION_DENIED;
-  }
-  const size_t limit = has_max != 0 ? (size_t)max : SIZE_MAX;
-  const bool addresses = kind == MS_DNS_KIND_A || kind == MS_DNS_KIND_AAAA;
-  MsList found = {0};
-  uint8_t status = MS_STATUS_OK;
-  if (addresses && ms_string_span(&network->resolver).len == 0) { /* the system resolver answers addresses */
-    status = lookup_run(net, name, kind == MS_DNS_KIND_A ? AF_INET : AF_INET6, has_max, max, has_timeout, timeout, &found, err);
-    MsString *strings = (MsString *)(void *)found.ptr;
-    MsList records = {0};
-    for (size_t i = 0; status == MS_STATUS_OK && i < found.len; i++) {
-      const MsDnsRecord record = {.kind = kind, .value = strings[i]};
-      ms_list_push(&records, sizeof record, &record);
-    }
-    ms_list_free(&found);
-    *out = records;
-    return status;
-  }
-  status = ms_dns_resolve(ms_string_span(&network->resolver), text, kind, ms_net_timeout(has_timeout, timeout), &found, err);
-  if (status != MS_STATUS_OK) {
-    return status;
-  }
-  keep_allowed(network->filter, &found, limit);
-  *out = found;
-  return MS_STATUS_OK;
+uint8_t msstd_net_network_lookup_family(const MsObj *net, const MsString *name, int64_t family, uint8_t has_max,
+                                        int64_t max, uint8_t has_timeout, int64_t timeout, MsList *out, MsString *err) {
+  const int af = family == 4 ? AF_INET : family == 6 ? AF_INET6 : AF_UNSPEC;
+  return lookup_run(net, name, af, has_max, max, has_timeout, timeout, out, err);
 }
 
 /* ---- restrict ---- */

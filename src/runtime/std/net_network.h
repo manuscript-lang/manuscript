@@ -19,10 +19,12 @@ uint8_t msstd_net_network_listen_unix(const MsObj *net, const MsString *path, Ms
 uint8_t msstd_net_network_bind_datagram(const MsObj *net, const MsString *address, MsObj **out, MsString *err);
 uint8_t msstd_net_network_lookup(const MsObj *net, const MsString *name, uint8_t has_max, int64_t max,
                                  uint8_t has_timeout, int64_t timeout, MsList *out, MsString *err);
-/* Returns DnsRecord values (net_dns.h). Addresses come from the system resolver unless the network has one of its own;
- * the other kinds ask the DNS servers of resolv.conf, or the network's, and are unsupported where the host lists none. */
-uint8_t msstd_net_network_resolve(const MsObj *net, const MsString *name, int64_t kind, uint8_t has_max, int64_t max,
-                                  uint8_t has_timeout, int64_t timeout, MsList *out, MsString *err);
+uint8_t msstd_net_network_is_open(const MsObj *net);
+void msstd_net_network_resolver(const MsObj *net, MsString *out);
+uint8_t msstd_net_network_allows_host(const MsObj *net, const MsString *host);
+uint8_t msstd_net_network_allows_ip(const MsObj *net, const MsString *ip, uint8_t is_v6);
+uint8_t msstd_net_network_lookup_family(const MsObj *net, const MsString *name, int64_t family, uint8_t has_max,
+                                        int64_t max, uint8_t has_timeout, int64_t timeout, MsList *out, MsString *err);
 uint8_t msstd_net_network_restrict(const MsObj *net, const MsList *hosts, const MsList *cidrs, uint8_t allow_listen,
                                    MsObj **out, MsString *err);
 uint8_t msstd_net_network_with_resolver(const MsObj *net, const MsString *address, MsObj **out, MsString *err);

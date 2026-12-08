@@ -1,10 +1,10 @@
 import (
 	Bytes from "@std/bytes.ms",
 	ClientResponse, HttpClient, HttpClientOptions, HttpHeaders from "@std/net/http.ms",
-	Cidr, DnsKind, DnsRecord, IpAddress from "@std/net/ip.ms",
+	Cidr, IpAddress from "@std/net/ip.ms",
 	Datagram, Listener, Network from "@std/net/net.ms",
-	CertificateInfo, TlsInfo, TlsOptions from "@std/net/tls.ms",
-	Duration, Timestamp from "@std/time.ms",
+	TlsInfo, TlsOptions from "@std/net/tls.ms",
+	Duration from "@std/time.ms",
 )
 
 export extern type NativeConnection
@@ -29,18 +29,6 @@ export extern fn msstd_net_parse_cidr(text String) Cidr!
 export extern fn msstd_net_parse_ip(text String) IpAddress!
 
 export extern fn msstd_net_network() NativeNetwork
-
-export extern fn msstd_tls_parse_certificates(
-	pem String,
-	max_certificates Int?,
-) List[CertificateInfo]!
-
-export extern fn msstd_tls_verify_certificates(
-	chain_pem,
-	roots_pem,
-	server_name String,
-	now Timestamp,
-) Void!
 
 export extern fn msstd_net_connection_share(handle NativeConnection) NativeConnection
 
@@ -89,6 +77,8 @@ export extern fn msstd_net_datagram_address(handle NativeDatagramSocket) String
 export extern fn msstd_net_datagram_share(
 	handle NativeDatagramSocket
 ) NativeDatagramSocket
+
+export extern fn msstd_net_datagram_close(handle NativeDatagramSocket) Void
 
 export extern fn msstd_net_datagram_close_if_last(handle NativeDatagramSocket) Void
 
@@ -191,13 +181,21 @@ export extern fn msstd_net_network_request_bytes(
 	timeout Duration?,
 ) ClientResponse!
 
-export extern fn msstd_net_network_resolve(
+export extern fn msstd_net_network_is_open(net NativeNetwork) Bool
+
+export extern fn msstd_net_network_resolver(net NativeNetwork) String
+
+export extern fn msstd_net_network_allows_host(net NativeNetwork, host String) Bool
+
+export extern fn msstd_net_network_allows_ip(net NativeNetwork, ip String, v6 Bool) Bool
+
+export extern fn msstd_net_network_lookup_family(
 	net NativeNetwork,
 	name String,
-	kind DnsKind,
+	family Int,
 	max_records Int?,
 	timeout Duration?,
-) List[DnsRecord]!
+) List[String]!
 
 export extern fn msstd_net_network_restrict(
 	net NativeNetwork,

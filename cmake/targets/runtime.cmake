@@ -109,7 +109,7 @@ ms_library(ms_std_process runtime/std
 # @std/net sockets on libuv: one loop thread, connections, listeners, datagrams, the Network handle.
 ms_library(ms_std_sockets runtime/std
   SOURCES
-    net_loop.c net_core.c net_conn.c net_listen.c net_dgram.c net_filter.c net_dns.c net_dns_client.c net_network.c
+    net_loop.c net_core.c net_conn.c net_listen.c net_dgram.c net_filter.c net_network.c
     net_tls.c net_tls_conn.c
   LINK ms_base ms_values ms_sys ms_io ms_core uv ms_std_process ms_std_net openssl_ssl)
 if(WIN32)
@@ -135,7 +135,7 @@ ms_library(ms_std_net runtime/std
   SOURCES
     http_abi.c http_h1.c http_h1_body.c http_h1_framing.c http_h1_write.c h2.c h2_send.c http_client.c
     http_client_abi.c http_client_send.c http_engine.c http_exchange.c http_redirect.c http_url.c http_headers.c
-    http_sniff.c http_sync.c http_target.c net.c net_addr.c net_ip.c tls_cert.c tls_dn.c tls_pem.c
+    http_sniff.c http_sync.c http_target.c net.c net_addr.c net_ip.c
   LINK ms_base ms_values ms_std_data ms_sys uv llhttp curl nghttp2 zlib openssl_crypto)
 
 # The libcrypto users compile against OpenSSL's generated headers, so they wait for its build.

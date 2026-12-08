@@ -72,10 +72,10 @@ import (
 	msstd_net_network_listen_unix,
 	msstd_net_network_lookup,
 	msstd_net_network_request_bytes,
-	msstd_net_network_resolve,
 	msstd_net_network_restrict,
 	msstd_net_network_with_resolver,
 	msstd_net_pending_release from "@std/internal/net.ms",
+	net_resolve_dns from "@std/internal/net_dns.ms",
 	ws_dial from "@std/internal/ws.ms",
 )
 
@@ -501,7 +501,7 @@ fn Network.resolve_dns(
 	kind DnsKind,
 	options DnsOptions = DnsOptions(),
 ) List[DnsRecord]! {
-	return msstd_net_network_resolve(
+	return net_resolve_dns(
 		self.native,
 		name,
 		kind,
