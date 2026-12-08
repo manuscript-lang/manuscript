@@ -242,7 +242,7 @@ static void defer_std_bodies(MsCheckProgram *program) {
   ms_sort((uint8_t *)program->deferred_index.ptr, program->deferred_index.len, sizeof(MsMethodKey), compare_keys, NULL);
 }
 
-enum { HOOK_COUNT = 24 }; /* at least the entries of MS_HOOK_METHODS */
+enum { HOOK_COUNT = MS_HOOK_COUNT }; /* at least the entries of MS_HOOK_METHODS */
 
 /* A hook method (hooks.h) by the head of its receiver type: the head is what ms_check_method_targets compares
  * (see its same_head), so one lookup per type replaces a scan of the methods named by each hook. */

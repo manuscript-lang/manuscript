@@ -7,7 +7,7 @@
 #include "base/strbuild.h"
 #include "tooling/json_value.h"
 #include "cli/test_options.h"
-#include "runtime/std/regex_engine.h"
+#include "runtime/std/regex_rt.h"
 
 /* The tests or benches a run executes: indices into the listing, in execution order. */
 typedef struct TestPlan {

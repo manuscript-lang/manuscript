@@ -185,10 +185,23 @@ static bool is_library_frame(const MsFrame *frame) {
   return ms_span_starts_with_text(ms_span_of_text(frame->file), "@std/");
 }
 
-/* The frames below the program's last one are the library code that ran it (a test runner waiting on the promise
- * that holds the test): the report ends at the program's frame, as an optimized build's does once those calls are
- * inlined away. A list with no program frame at all is left whole. */
-static void drop_trailing_library_frames(MsFrameList *list) {
+/* Whether a frame belongs to the standard library's private internal helpers (`@std/internal/...`). */
+static bool is_internal_library_frame(const MsFrame *frame) {
+  return ms_span_starts_with_text(ms_span_of_text(frame->file), "@std/internal/");
+}
+
+/* Leading internal frames (`@std/internal/...`) are implementation helpers of operators or natives; strip them when a
+ * caller frame follows. Trailing `@std/` frames are the test runner / runtime entry that invoked the program; strip
+ * them so reports end at the program's frame when not truncated. */
+static void trim_library_frames(MsFrameList *list) {
+  size_t first = 0;
+  while (first < list->count && is_internal_library_frame(&list->frames[first])) {
+    first++;
+  }
+  if (first > 0 && first < list->count) {
+    __builtin_memmove(list->frames, list->frames + first, (list->count - first) * sizeof list->frames[0]);
+    list->count -= first;
+  }
   if (list->truncated) {
     return; /* the walk stopped early: these are not the bottom frames */
   }
@@ -218,7 +231,7 @@ MS_NORETURN MS_NOINLINE static void raise_fault(MsFaultKind kind, MsSpan message
   ms_strbuild_append(&flight.text, message);
   ms_free(owned); /* the message is copied: a fault never returns, so its builder is released here */
   ms_frames_collect((uintptr_t)__builtin_frame_address(0), window_of(unwind), &flight.detail->frames);
-  drop_trailing_library_frames(&flight.detail->frames);
+  trim_library_frames(&flight.detail->frames);
   render_frames(&flight.text, &flight.detail->frames);
   MsFaultText text = seal(&flight);
   unwind->reporting = false;
@@ -241,7 +254,7 @@ MS_NOINLINE static void post_fault(MsFaultKind kind, MsSpan message, void *owned
   ms_strbuild_append(&flight.text, message);
   ms_free(owned);
   ms_frames_collect((uintptr_t)__builtin_frame_address(0), window_of(unwind), &flight.detail->frames);
-  drop_trailing_library_frames(&flight.detail->frames);
+  trim_library_frames(&flight.detail->frames);
   render_frames(&flight.text, &flight.detail->frames);
   unwind->pending = seal(&flight);
   ms_cancel_deliver();

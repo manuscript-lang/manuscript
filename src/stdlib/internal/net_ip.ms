@@ -180,12 +180,9 @@ fn parse_v6(text Bytes) ParsedIp? {
 	if at != n { return null }
 
 	var out = BytesBuilder()
-
 	for i in 0..8 {
-		out.append((groups[i] / 256).to_uint8() or 0)
-		out.append((groups[i] % 256).to_uint8() or 0)
+		out.append_uint16_be(groups[i].to_uint16() or 0)
 	}
-
 	return ParsedIp(v6: true, bytes: out.build())
 }
 
@@ -264,9 +261,7 @@ export fn ip_text(ip ParsedIp) String {
 		return f"::ffff:{b.get(12)}.{b.get(13)}.{b.get(14)}.{b.get(15)}"
 	}
 
-	groups := [0, 1, 2, 3, 4, 5, 6, 7].map(
-		i => b.get(2 * i).to_int() * 256 + b.get(2 * i + 1).to_int()
-	)
+	groups := [0, 1, 2, 3, 4, 5, 6, 7].map(i => b.uint16_be(2 * i).get_or(0).to_int())
 	var best_at = 0
 	var best_len = 0
 	var i = 0

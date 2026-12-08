@@ -9,12 +9,8 @@ import (
 	msrt_bytes_decode_utf8_take,
 	msrt_bytes_find,
 	msrt_bytes_index_of_byte,
-	msrt_bytes_join,
 	msrt_bytes_read_word,
 	msrt_bytes_rfind,
-	msrt_bytes_slice,
-	msrt_bytes_split,
-	msrt_bytes_with_value,
 	msrt_bytesbuilder_clear,
 	msrt_bytesbuilder_drain_string,
 	msrt_bytesbuilder_reserve,
@@ -59,7 +55,40 @@ Empty parts are kept, so empty data with a nonempty separator yields one empty B
 An empty separator yields one Bytes per byte, and no parts for empty data.
 */
 fn Bytes.split(separator Bytes) List[Bytes] {
-	return msrt_bytes_split(self, separator)
+	n := self.length()
+	sep_len := separator.length()
+
+	if sep_len == 0 {
+		var zero_parts = List[Bytes](reserve: n)
+		for i in 0..n {
+			zero_parts.append(self.view(i, i + 1).clone())
+		}
+		return zero_parts
+	}
+
+	var parts = List[Bytes]()
+	var start = 0
+
+	while start <= n {
+		var pos = -1
+
+		if sep_len == 1 {
+			pos = msrt_bytes_index_of_byte(self, separator[0].to_int(), start) or -1
+		} else {
+			rel := msrt_bytes_find(self.view(start, n), separator)
+			if rel >= 0 { pos = start + rel }
+		}
+
+		if pos < 0 {
+			parts.append(self.view(start, n).clone())
+			break
+		}
+
+		parts.append(self.view(start, pos).clone())
+		start = pos + sep_len
+	}
+
+	return parts
 }
 
 /*
@@ -68,7 +97,10 @@ Bounds outside 0 <= start <= end <= length() return an `Error` of kind `ERANGE`.
 The result is a new copy; `view` borrows instead.
 */
 fn Bytes.slice(start, end Int) Bytes! {
-	return msrt_bytes_slice(self, start, end)
+	if start < 0 or end < start or end > self.length() {
+		return error(Error("value out of range", kind: "ERANGE"))
+	}
+	return ok(self.view(start, end).clone())
 }
 
 /*
@@ -152,7 +184,11 @@ fn Bytes.reversed() Bytes {
 // Returns a copy with one byte replaced.
 // An out-of-range index faults.
 fn Bytes.with_value(index Int, value UInt8) Bytes {
-	return msrt_bytes_with_value(self, index, value.to_int())
+	var out = BytesBuilder()
+	out.reserve(self.length())
+	out.append_bytes(self)
+	msrt_bytesbuilder_set(out, index, value.to_int())
+	return out.build()
 }
 
 // Tests whether the receiver contains no bytes.
@@ -353,7 +389,13 @@ fn Bytes.float64_be(at Int) Float! {
 // Joins the parts end to end into one new Bytes; an empty list gives empty bytes.
 // It allocates once and copies each part once, unlike repeated `concat`.
 export fn join(parts List[Bytes]) Bytes {
-	return msrt_bytes_join(parts)
+	total := parts.map(part => part.length()).sum()
+	var out = BytesBuilder()
+	out.reserve(total)
+	for part in parts {
+		out.append_bytes(part)
+	}
+	return out.build()
 }
 
 // Builds a byte sequence efficiently before freezing it into an immutable value.

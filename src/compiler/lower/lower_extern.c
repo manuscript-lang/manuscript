@@ -57,7 +57,7 @@ static bool spilled_by_address(LowerFn *fn, MirValue value) {
   const MirTyData *data = mir_ty_data(fn->cx->module, ty);
   const MirTyKind kind = (MirTyKind)data->kind;
   return kind == MK_FN || kind == MK_IFACE || (kind == MK_OPT && !mir_needs_drop(fn->cx->module, ty)) ||
-         (kind == MK_OBJ && data->obj_class == MIR_OBJ_HANDLE);
+         (kind == MK_OBJ && data->obj_class != MIR_OBJ_COLLECTION);
 }
 
 MirValue fn_move_out_of_scope(LowerFn *fn, MirValue value) {

@@ -3,7 +3,7 @@
 
 #include "base/message.h"
 #include "base/utf8.h"
-#include "runtime/std/regex_engine.h"
+#include "runtime/std/regex_rt.h"
 #include "compiler/syntax/diag_json.h"
 
 static MsRegex *compile_filter(MsArena *arena, const char *flag, MsSpan pattern, MsSpan *error) {
@@ -57,7 +57,7 @@ void test_filters_free(TestFilters *filters) {
 }
 
 static bool found_in(const MsRegex *re, MsSpan name) {
-  return ms_re_match(re, name, 0, NULL) == MS_RE_MATCHED;
+  return ms_re_match_span(re, name);
 }
 
 bool test_plan_select(MsArena *arena, const MsSpanList *names, const MsTestOptions *options, const char *noun,

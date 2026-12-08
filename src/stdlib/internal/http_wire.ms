@@ -123,12 +123,7 @@ fn is_html_tag(hold data Bytes, off, end Int, tag String) Bool {
 fn is_mp4(hold data Bytes, len Int) Bool {
 	if len < 12 or len > data.length() { return false }
 
-	size := (
-		(data[0].to_int() * 16777216)
-		+ (data[1].to_int() * 65536)
-		+ (data[2].to_int() * 256)
-		+ data[3].to_int()
-	)
+	size := data.uint32_be(0).get_or(0).to_int()
 	if size < 12 or size > len or (size % 4) != 0 { return false }
 	if not eq_str_exact(data, 4, len, "ftyp") { return false }
 	if eq_lit_exact(data, 8, len, MP4_BRAND) { return true }

@@ -8,6 +8,8 @@ import (
 	parse_float from "@std/math/math.ms",
 
 	JsonLimits, msstd_json_decode, msstd_json_stringify from "@std/internal/json.ms",
+	json_read_register from "@std/internal/json_read.ms",
+	json_write_register from "@std/internal/json_write.ms",
 	net_ip_register_codecs from "@std/internal/net_ip.ms",
 )
 
@@ -224,6 +226,7 @@ export fn parse[T Data = JsonValue](
 	text String,
 	options JsonOptions = JsonOptions(),
 ) T! {
+	json_read_register()
 	net_ip_register_codecs()
 
 	limits := JsonLimits(
@@ -333,6 +336,7 @@ export fn stringify[T Data](
 	value T,
 	options StringifyOptions = StringifyOptions(),
 ) String! {
+	json_write_register()
 	net_ip_register_codecs()
 	return msstd_json_stringify(
 		value,
