@@ -4,10 +4,15 @@ import (
 	memcmp,
 	msrt_bits_bit_and,
 	msrt_bits_shift_right,
+	msrt_bytes_concat,
+	msrt_bytes_copy,
 	msrt_bytes_find,
 	msrt_bytes_join,
 	msrt_bytes_read_word,
+	msrt_bytes_reversed,
 	msrt_bytes_rfind,
+	msrt_bytes_split,
+	msrt_bytes_with_value,
 	msrt_float32_from_bits,
 	msrt_float32_to_bits,
 	msrt_float_from_bits,
@@ -46,7 +51,9 @@ Splits at every occurrence of `separator` and returns the parts as a new list.
 Empty parts are kept, so empty data with a nonempty separator yields one empty Bytes.
 An empty separator yields one Bytes per byte, and no parts for empty data.
 */
-fn Bytes.split(separator Bytes) List[Bytes] { ... }
+fn Bytes.split(separator Bytes) List[Bytes] {
+	return msrt_bytes_split(self, separator)
+}
 
 /*
 Selects [start, end) in bytes; negative bounds are relative to the end.
@@ -126,21 +133,29 @@ fn Bytes.ends_with(suffix Bytes) Bool {
 fn Bytes.data() ConstPtr[UInt8] { ... }
 
 // Returns a reversed copy without changing the receiver.
-fn Bytes.reversed() Bytes { ... }
+fn Bytes.reversed() Bytes {
+	return msrt_bytes_reversed(self)
+}
 
 // Returns a copy with one byte replaced; negative indexes are relative to the end.
 // An out-of-range index faults.
-fn Bytes.with_value(index Int, value UInt8) Bytes { ... }
+fn Bytes.with_value(index Int, value UInt8) Bytes {
+	return msrt_bytes_with_value(self, index, value.to_int())
+}
 
 // Tests whether the receiver contains no bytes.
 fn Bytes.is_empty() Bool { ... }
 
 // Returns a fresh mutable list of unsigned byte values; changing it leaves the
 // Bytes unchanged.
-fn Bytes.values() List[UInt8] { ... }
+fn Bytes.values() List[UInt8] {
+	return msrt_bytes_copy(self)
+}
 
 // Returns concatenated bytes without changing either operand.
-fn Bytes.concat(other Bytes) Bytes { ... }
+fn Bytes.concat(other Bytes) Bytes {
+	return msrt_bytes_concat(self, other)
+}
 
 // Returns the number of bytes, not the number of Unicode characters.
 fn Bytes.length() Int { ... }

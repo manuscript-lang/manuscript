@@ -32,3 +32,18 @@ export extern fn msrt_bytes_find(hay, needle Bytes) Int
 
 // The last offset of `needle` in `hay`, or -1; an empty needle matches at the length.
 export extern fn msrt_bytes_rfind(hay, needle Bytes) Int
+
+// The bytes in reverse order, as a new value.
+export extern fn msrt_bytes_reversed(hold bytes Bytes) Bytes
+
+// The bytes with the one at `index` replaced; `index` is checked by the caller.
+export extern fn msrt_bytes_with_value(hold bytes Bytes, index, value Int) Bytes
+
+// The bytes of `bytes` followed by those of `other`, as a new value.
+export extern fn msrt_bytes_concat(hold bytes, other Bytes) Bytes
+
+// Every part of `bytes` between occurrences of `separator`.
+export extern fn msrt_bytes_split(hold bytes, separator Bytes) List[Bytes]
+
+// One UInt8 per byte.
+export extern fn msrt_bytes_copy(hold bytes Bytes) List[UInt8]
