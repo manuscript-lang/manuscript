@@ -56,9 +56,9 @@ fn Zone.time(i Int) Int {
 // The offset and abbreviation of local time type `t`.
 fn Zone.type_at(t Int) ZoneAt {
 	at := self.types + t * 6
-	start := self.abbrevs + self.data.get(at + 5).to_int()
-	limit := self.abbrevs + self.abbrev_size
-	var stop = start
+	start UInt := self.abbrevs + self.data.get(at + 5).to_int()
+	limit UInt := self.abbrevs + self.abbrev_size
+	var stop UInt = start
 	while stop < limit and self.data.get(stop).to_int() != 0 {
 		stop += 1
 	}
@@ -188,8 +188,8 @@ fn is_leap(year Int) Bool {
 }
 
 // An unsigned big-endian integer of `width` bytes.
-fn be(data Bytes, at, width Int) Int {
-	var n = 0
+fn be(data Bytes, at, width Int) UInt {
+	var n UInt = 0
 	for i in 0..width {
 		n = n * 256 + data.get(at + i).to_int()
 	}
@@ -218,7 +218,7 @@ fn is_digit(c Int) Bool {
 // A reader over the text of a POSIX TZ rule. A malformed rule sets `bad`.
 type Scan {
 	text Bytes
-	pos Int
+	pos UInt
 	bad Bool
 }
 
@@ -259,7 +259,7 @@ fn var Scan.number() Int {
 
 // A zone abbreviation: three or more letters, or text between `<` and `>`.
 fn var Scan.name() String {
-	var start = self.pos
+	var start UInt = self.pos
 
 	if self.eat(60) {
 		start = self.pos
@@ -267,7 +267,7 @@ fn var Scan.name() String {
 			self.pos += 1
 		}
 
-		finish := self.pos
+		finish UInt := self.pos
 		if not self.eat(62) { self.bad = true }
 		return self.text.decode_utf8_range(start, finish) or ""
 	}
@@ -450,13 +450,13 @@ fn rule_zone(footer Footer) Zone {
 
 // The footer of a TZif block that ends at `size`, from the `\n` that follows the data
 // at `at`.
-fn read_footer(data Bytes, at Int) Footer! {
+fn read_footer(data Bytes, at UInt) Footer! {
 	size := data.length()
 	if at >= size or data.get(
 		at
 	).to_int() != 10 { return ok(bad_footer()) }
 
-	var stop = at + 1
+	var stop UInt = at + 1
 	while stop < size and data.get(stop).to_int() != 10 {
 		stop += 1
 	}
@@ -471,8 +471,8 @@ fn from_tzif(name String, data Bytes, whole Bool) Zone! {
 	size := data.length()
 	if size < 44 or be(data, 0, 4) != 1415211366 { return error(bad_zone()) }
 
-	var base = 0
-	var width = 8
+	var base UInt = 0
+	var width UInt = 8
 
 	if whole and data.get(4).to_int() >= 50 {
 		base = (
@@ -493,15 +493,15 @@ fn from_tzif(name String, data Bytes, whole Bool) Zone! {
 
 	utc_flags := be(data, base + 20, 4)
 	std_flags := be(data, base + 24, 4)
-	leaps := be(data, base + 28, 4)
-	count := be(data, base + 32, 4)
+	leaps UInt := be(data, base + 28, 4)
+	count UInt := be(data, base + 32, 4)
 	types := be(data, base + 36, 4)
 	chars := be(data, base + 40, 4)
 	times := base + 44
 	indexes := times + count * width
 	type_at := indexes + count
 	abbrevs := type_at + types * 6
-	finish := abbrevs + chars
+	finish UInt := abbrevs + chars
 	if types < 1 or types > 256 or finish > size { return error(bad_zone()) }
 
 	for i in 0..count {

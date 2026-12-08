@@ -52,7 +52,7 @@ fn var Screen.draw(
 // The bytes that turn what was drawn last into `rows`, which also become what was
 // drawn last. `draw` writes them; tests and custom outputs can use them directly.
 fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
-	var diff = first_difference(self.previous, rows)
+	var diff UInt = first_difference(self.previous, rows)
 	last := self.previous.length() - 1
 	unreachable := (
 		not self.previous.is_empty()
@@ -80,7 +80,7 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 		}
 	}
 
-	var i = diff
+	var i UInt = diff
 
 	while i < rows.length() {
 		out += f"{esc}[2K"
@@ -132,9 +132,9 @@ export fn screen() Screen {
 	return Screen(previous: List[String](), cursor_row: 0, height: rows)
 }
 
-fn first_difference(before, after List[String]) Int {
+fn first_difference(before, after List[String]) UInt {
 	limit := if before.length() < after.length() { before.length() } else { after.length() }
-	var i = 0
+	var i UInt = 0
 	while i < limit and before[i] == after[i] { i += 1 }
 	return i
 }

@@ -365,9 +365,9 @@ fn date_compare(text, boundary String) Int {
 	target := boundary.view_bytes()
 	negative := bytes.get(0) == 45
 	target_negative := target.get(0) == 45
-	target_first := if target_negative { 1 } else { 0 }
-	var first = if negative { 1 } else { 0 }
-	var end = first
+	target_first UInt := if target_negative { 1 } else { 0 }
+	var first UInt = if negative { 1 } else { 0 }
+	var end UInt = first
 	var before_point = 0
 	var fraction = false
 
@@ -405,9 +405,9 @@ fn date_compare(text, boundary String) Int {
 	// An exponent beyond token length + 21 dominates any coefficient offset
 	// and the boundary's <= 20 digits. Never construct its power of ten.
 	cap := bytes.length() + 21
-	var exponent = 0
+	var exponent UInt = 0
 	var exponent_negative = false
-	var at = end + 1
+	var at UInt = end + 1
 
 	if at < bytes.length() and (bytes.get(at) == 43 or bytes.get(at) == 45) {
 		exponent_negative = bytes.get(at) == 45
@@ -415,12 +415,12 @@ fn date_compare(text, boundary String) Int {
 	}
 
 	while at < bytes.length() {
-		digit := bytes.get(at).to_int() - 48
+		digit UInt := bytes.get(at).to_int() - 48
 		exponent = if exponent > (cap - digit) / 10 { cap } else { exponent * 10 + digit }
 		at += 1
 	}
 
-	order := (
+	order UInt := (
 		before_point
 		- leading_zeros
 		+ (if exponent_negative { -exponent } else { exponent })
@@ -429,7 +429,7 @@ fn date_compare(text, boundary String) Int {
 	var comparison = if order < target_order { -1 } else if order > target_order { 1 } else { 0 }
 
 	if comparison == 0 {
-		var digit_at = target_first
+		var digit_at UInt = target_first
 		at = first
 
 		while at < end {
@@ -476,7 +476,7 @@ fn der_to_raw(der Bytes, width Int) Bytes! {
 		0
 	).to_int() != 48 { return error(jwt_invalid_key()) }
 
-	var at = 2
+	var at UInt = 2
 	if der.get(1).to_int() >= 128 { at = 3 }
 
 	var out = BytesBuilder()

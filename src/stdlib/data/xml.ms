@@ -76,7 +76,7 @@ fn XmlNode.tag() String {
 fn hold XmlNode.attribute(name String) &String? {
 	match self {
 		XmlElement(_, attributes, _) => {
-			var i = 0
+			var i UInt = 0
 
 			while i < attributes.length() {
 				if attributes[i].name == name { return attributes[i].value }
@@ -110,7 +110,7 @@ fn XmlNode.text() String {
 fn hold XmlNode.find(name String) &XmlNode? {
 	match self {
 		XmlElement(_, _, children) => {
-			var i = 0
+			var i UInt = 0
 
 			while i < children.length() {
 				if children[i].tag() == name { return children[i] }
@@ -848,7 +848,7 @@ fn decode(text, doc String, start Int) String! {
 	pieces := text.split("&")
 	out += pieces[0]
 
-	var index = 1
+	var index UInt = 1
 
 	// The byte offset in the document of the `&` that starts the current piece.
 	var ampersand = start + pieces[0].length()

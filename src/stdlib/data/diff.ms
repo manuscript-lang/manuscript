@@ -7,7 +7,7 @@ Strings are compared by Unicode scalar and lines by exact equality.
 // Returns the number of single-scalar insertions, deletions and substitutions that turn
 // `left` into `right` (Levenshtein distance). Example:
 // `edit_distance("kitten", "sitting")` is `3`; equal strings give 0.
-export fn edit_distance(left, right String) Int {
+export fn edit_distance(left, right String) UInt {
 	if left == right { return 0 }
 
 	a := left.scalar_values()
@@ -17,7 +17,7 @@ export fn edit_distance(left, right String) Int {
 	return distance_scalars(a, b)
 }
 
-fn distance_scalars(a, b List[Int]) Int {
+fn distance_scalars(a, b List[Int]) UInt {
 	cols := b.length()
 	if cols == 0 { return a.length() }
 
@@ -31,7 +31,7 @@ fn distance_scalars(a, b List[Int]) Int {
 		var left_cell = i
 
 		for j in 1..cols + 1 {
-			cost := if ai == b[j - 1] { 0 } else { 1 }
+			cost UInt := if ai == b[j - 1] { 0 } else { 1 }
 			best := (previous[j] + 1).min((left_cell + 1).min(previous[j - 1] + cost))
 			current.set(j, best)
 			left_cell = best
@@ -107,7 +107,7 @@ type Scored {
 // Settings for `close_matches`.
 export type CloseMatchesOptions {
 	// Maximum candidates returned; zero or below returns none.
-	limit Int = 3
+	limit UInt = 3
 	// Minimum `similarity_ratio` from 0.0 to 1.0; at or below 0.0 keeps every candidate
 	// and above 1.0 keeps none.
 	cutoff Float = 0.6
@@ -122,7 +122,7 @@ export fn close_matches(
 	candidates List[String],
 	options CloseMatchesOptions = CloseMatchesOptions(),
 ) List[String] {
-	limit := options.limit
+	limit UInt := options.limit
 	cutoff := options.cutoff
 	var scored List[Scored] = []
 
@@ -157,7 +157,7 @@ type Step {
 
 // Walks the longest common subsequence table to list the steps that turn `old` into
 // `new`, deletions before insertions within a change.
-fn middle_steps(old, new List[String], shift Int) List[Step] {
+fn middle_steps(old, new List[String], shift UInt) List[Step] {
 	var table = (0..old.length() + 1).map(_row => [0].repeated(new.length() + 1))
 	var i = old.length() - 1
 
@@ -178,8 +178,8 @@ fn middle_steps(old, new List[String], shift Int) List[Step] {
 	}
 
 	var steps List[Step] = []
-	var a = 0
-	var b = 0
+	var a UInt = 0
+	var b UInt = 0
 
 	while a < old.length() or b < new.length() {
 		if a < old.length() and b < new.length() and old[a] == new[b] {
@@ -225,12 +225,12 @@ fn middle_steps(old, new List[String], shift Int) List[Step] {
 // Lists the steps that turn `old` into `new`. Matches common leading and trailing lines
 // directly, so only the differing middle pays for the quadratic table.
 fn line_steps(old, new List[String]) List[Step] {
-	var head = 0
+	var head UInt = 0
 	while head < old.length() and head < new.length() and old[head] == new[head] {
 		head += 1
 	}
 
-	var tail = 0
+	var tail UInt = 0
 	while (
 		tail < old.length() - head
 		and tail < new.length() - head
@@ -290,7 +290,7 @@ export fn unified_diff(
 	new List[String],
 	options UnifiedDiffOptions = UnifiedDiffOptions(),
 ) String {
-	context := options.context.max(0)
+	context UInt := options.context.max(0)
 	old_name := options.old_name
 	new_name := options.new_name
 	steps := line_steps(old, new)
@@ -319,7 +319,7 @@ export fn unified_diff(
 	var out = ""
 	out += f"--- {old_name}\n+++ {new_name}\n"
 
-	var i = 0
+	var i UInt = 0
 
 	while i < steps.length() {
 		if not keep[i] {
@@ -327,7 +327,7 @@ export fn unified_diff(
 			continue
 		}
 
-		var end = i
+		var end UInt = i
 		while end < steps.length() and keep[end] {
 			end += 1
 		}

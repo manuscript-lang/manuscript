@@ -1,11 +1,11 @@
 // A parsed semantic version as defined by Semantic Versioning 2.0.0.
 export type Version {
 	// Major version number; incremented for incompatible changes.
-	major Int
+	major UInt
 	// Minor version number; incremented for compatible additions.
-	minor Int
+	minor UInt
 	// Patch version number; incremented for compatible fixes.
-	patch Int
+	patch UInt
 	// Dot-separated pre-release identifiers in input order; empty for a release
 	// version.
 	prerelease List[String] = []
@@ -19,10 +19,10 @@ fn Version.compare(other Version) Int {
 	core := compare_ints(self.major, other.major)
 	if core != 0 { return core }
 
-	minor := compare_ints(self.minor, other.minor)
+	minor UInt := compare_ints(self.minor, other.minor)
 	if minor != 0 { return minor }
 
-	patch := compare_ints(self.patch, other.patch)
+	patch UInt := compare_ints(self.patch, other.patch)
 	if patch != 0 { return patch }
 	if self.prerelease.is_empty() and other.prerelease.is_empty() { return 0 }
 	if self.prerelease.is_empty() { return 1 }
@@ -60,7 +60,7 @@ export fn parse(text String) Version! {
 		return error(Error("semver: invalid data", kind: "EBADMSG"))
 	}
 
-	var values = List[Int]()
+	var values UInt = List[Int]()
 	var out_of_range = false
 
 	for part in numbers {
@@ -130,7 +130,7 @@ fn split_first(text, separator String) List[String] {
 	return [text.clone()]
 }
 
-fn compare_ints(left, right Int) Int {
+fn compare_ints(left, right UInt) Int {
 	if left < right { return -1 }
 	if left > right { return 1 }
 

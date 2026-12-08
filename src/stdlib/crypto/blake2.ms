@@ -9,7 +9,7 @@ Returns the BLAKE2b digest (RFC 7693) of `data`, `length` bytes long (default 64
 `length` must be 1 through 64 and `key` at most 64 bytes, or the call faults.
 `blake2b("abc".to_bytes())` begins with the bytes ba80a53f981c4d0d.
 */
-export fn blake2b(data Bytes, key Bytes = Bytes([]), length Int = 64) Bytes {
+export fn blake2b(data Bytes, key Bytes = Bytes([]), length UInt = 64) Bytes {
 	check(length, key, 64)
 
 	iv := [
@@ -58,10 +58,10 @@ export fn blake2b(data Bytes, key Bytes = Bytes([]), length Int = 64) Bytes {
 			s := schedule[round % 10]
 
 			for step in 0..8 {
-				var a = step % 4
-				var b = 4 + step % 4
-				var c = 8 + step % 4
-				var d = 12 + step % 4
+				var a UInt = step % 4
+				var b UInt = 4 + step % 4
+				var c UInt = 8 + step % 4
+				var d UInt = 12 + step % 4
 				var x = 0
 				var y = 0
 
@@ -120,7 +120,7 @@ Returns the BLAKE2s digest (RFC 7693) of `data`, `length` bytes long (default 32
 `length` must be 1 through 32 and `key` at most 32 bytes, or the call faults.
 `blake2s("abc".to_bytes())` begins with the bytes 508c5e8c327c14e2.
 */
-export fn blake2s(data Bytes, key Bytes = Bytes([]), length Int = 32) Bytes {
+export fn blake2s(data Bytes, key Bytes = Bytes([]), length UInt = 32) Bytes {
 	check(length, key, 32)
 
 	iv := [
@@ -156,10 +156,10 @@ export fn blake2s(data Bytes, key Bytes = Bytes([]), length Int = 32) Bytes {
 			s := schedule[round]
 
 			for step in 0..8 {
-				a := step % 4
-				var b = 4 + step % 4
-				var c = 8 + step % 4
-				var d = 12 + step % 4
+				a UInt := step % 4
+				var b UInt = 4 + step % 4
+				var c UInt = 8 + step % 4
+				var d UInt = 12 + step % 4
 
 				if step >= 4 {
 					b = 4 + (step + 1) % 4
@@ -226,7 +226,7 @@ fn word(data Bytes, at, width Int) Int {
 	var value = 0
 
 	for offset in 0..width {
-		index := at + offset
+		index UInt := at + offset
 		if index < data.length() {
 			value = value | (data.get(index).to_int() << (8 * offset))
 		}
@@ -237,7 +237,7 @@ fn word(data Bytes, at, width Int) Int {
 
 // The padded input: the key block (if any) followed by the data, zero filled to a whole
 // number of blocks (at least one).
-fn padded(key, data Bytes, block Int) Bytes {
+fn padded(key, data Bytes, block UInt) Bytes {
 	var out = BytesBuilder()
 
 	if not key.is_empty() {
@@ -260,7 +260,7 @@ fn padded(key, data Bytes, block Int) Bytes {
 	return out.build()
 }
 
-fn check(length Int, key Bytes, max Int) Void {
+fn check(length UInt, key Bytes, max UInt) Void {
 	if length < 1 or length > max {
 		panic(f"blake2: digest length must be 1 through {max}")
 	}

@@ -49,8 +49,8 @@ fn has_bad_path_bytes(raw Bytes) Bool {
 	return false
 }
 
-fn components_valid(raw Bytes, len Int) Bool {
-	var start = 0
+fn components_valid(raw Bytes, len UInt) Bool {
+	var start UInt = 0
 
 	for i in 0..(len + 1) {
 		if i < len and raw.get(i).to_int() != 47 { continue }
@@ -110,7 +110,7 @@ fn clean_path_string(raw Bytes, directory Bool) String? {
 }
 
 fn strip_dot_slash(raw Bytes) Bytes {
-	var at = 0
+	var at UInt = 0
 	n := raw.length()
 	while at + 1 < n and raw.get(at).to_int() == 46 and raw.get(at + 1).to_int() == 47 {
 		at += 2
@@ -234,12 +234,12 @@ export fn archive_pack(entries List[ArchiveEntry], format Int, max_bytes Int?) B
 	return ok(packed)
 }
 
-fn exceeds_entry(size Int, max_entry_bytes Int?) Bool {
+fn exceeds_entry(size UInt, max_entry_bytes UInt?) Bool {
 	if max_entry_bytes == null { return false }
 	return size > max_entry_bytes
 }
 
-fn exceeds_total(size Int, remaining_total Int?) Bool {
+fn exceeds_total(size UInt, remaining_total UInt?) Bool {
 	if remaining_total == null { return false }
 	return size > remaining_total
 }
@@ -363,7 +363,7 @@ export fn archive_unpack(
 				return error(limit_exceeded())
 			}
 
-			clamped_size := if file.size > (I64_MAX.to_uint64() or 0) { I64_MAX } else { file.size.to_int() or 0 }
+			clamped_size UInt := if file.size > (I64_MAX.to_uint64() or 0) { I64_MAX } else { file.size.to_int() or 0 }
 			if (
 				exceeds_entry(clamped_size, max_entry_bytes)
 				or exceeds_total(clamped_size, remaining_total)
@@ -381,7 +381,7 @@ export fn archive_unpack(
 			if directory and not body.is_empty() { return error(invalid_data()) }
 
 			if remaining_total != null {
-				rem := remaining_total or 0
+				rem UInt := remaining_total or 0
 				remaining_total = rem - body.length()
 			}
 

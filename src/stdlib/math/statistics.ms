@@ -96,8 +96,8 @@ export fn mode(values List[Float]) Float? {
 
 	ordered := values.sorted()
 	var best = ordered[0]
-	var best_count = 0
-	var run_start = 0
+	var best_count UInt = 0
+	var run_start UInt = 0
 
 	for i in 1..ordered.length() + 1 {
 		if i == ordered.length() or ordered[i] != ordered[run_start] {
@@ -157,7 +157,7 @@ fn centered_moments(values List[Float]) Moments? {
 
 // Returns the sum of squared distances from the mean divided by `divisor`, or null for
 // an empty list.
-fn spread_variance(values List[Float], divisor Int) Float? {
+fn spread_variance(values List[Float], divisor UInt) Float? {
 	moments := centered_moments(values)
 
 	if moments != null {
@@ -215,7 +215,7 @@ export fn stdev(values List[Float]) Float? {
 fn deviation_from_variance(
 	values List[Float],
 	spread_squared Float,
-	correction Int,
+	correction UInt,
 ) Float {
 	ordinary := sqrt(spread_squared)
 	if spread_squared.is_finite() and spread_squared >= 2.2250738585072014e-308 {
@@ -401,7 +401,7 @@ Values equal to the greatest value fall in the last bin, so an infinite greatest
 When the range is infinite, the finite values fall in the first bin.
 Example: `if bins := bin_counts([1.0, 2.0, 2.0, 3.0], 2): print(bins.counts)` prints `[1, 3]`.
 */
-export fn bin_counts(values List[Float], bins Int) BinCounts? {
+export fn bin_counts(values List[Float], bins UInt) BinCounts? {
 	if bins < 1 or values.is_empty() { return null }
 
 	low := values.min() or 0.0
@@ -435,7 +435,7 @@ export fn bin_counts(values List[Float], bins Int) BinCounts? {
 	var counts = [0].repeated(bins)
 
 	for value in values {
-		var bin = 0
+		var bin UInt = 0
 
 		if low < high and value >= high {
 			bin = bins - 1
@@ -454,14 +454,14 @@ export fn bin_counts(values List[Float], bins Int) BinCounts? {
 }
 
 // A subnormal width loses bin boundaries. Classify exact binary64 inputs instead.
-fn exact_bin_counts(values List[Float], low, high Float, bins Int) List[Int] {
+fn exact_bin_counts(values List[Float], low, high Float, bins UInt) List[Int] {
 	origin := finite_bin_rat(low)
 	span := finite_bin_rat(high).subtract(origin)
 	var counts = [0].repeated(bins)
 
 	if multiplier := rat_of_int(bins).divide(span) {
 		for value in values {
-			var bin = 0
+			var bin UInt = 0
 
 			if value >= high {
 				bin = bins - 1
@@ -599,7 +599,7 @@ Whether the plain sum of squared deviations `squares` around `mean` is trustwort
 underflow, and the spread is not lost against a large common offset (mean square deviation above 2^-20 of the squared mean).
 A flat list (`allow_flat`) has no spread to lose. Anything else, including nonfinite input, takes the scaled path or plain Float rules.
 */
-fn well_conditioned(mean, squares Float, count Int, allow_flat Bool) Bool {
+fn well_conditioned(mean, squares Float, count UInt, allow_flat Bool) Bool {
 	if squares == 0.0 { return allow_flat and mean.is_finite() }
 	if not (squares >= 1e-250 and squares <= 1e250) { return false }
 

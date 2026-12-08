@@ -82,6 +82,6 @@ export fn jpeg_clamp(value, high Int) Int {
 }
 
 // Returns `count` zero integers.
-export fn jpeg_zeros(count Int) List[Int] {
+export fn jpeg_zeros(count UInt) List[Int] {
 	return [0].repeated(count)
 }

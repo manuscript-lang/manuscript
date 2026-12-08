@@ -38,12 +38,12 @@ type NumResult {
 
 type V4Result {
 	bytes List[Int]
-	next Int
+	next UInt
 }
 
 type GroupsResult {
 	groups List[Int]
-	next Int
+	next UInt
 	ended_v4 Bool
 }
 
@@ -63,10 +63,10 @@ fn digit_value(byte, radix Int) Int {
 	return -1
 }
 
-fn read_number(text Bytes, start, radix, max_digits, limit Int) NumResult? {
+fn read_number(text Bytes, start UInt, radix Int, max_digits Int, limit Int) NumResult? {
 	var value = 0
 	var count = 0
-	var at = start
+	var at UInt = start
 	n := text.length()
 
 	while at < n {
@@ -86,8 +86,8 @@ fn read_number(text Bytes, start, radix, max_digits, limit Int) NumResult? {
 	return NumResult(value: value, next: at)
 }
 
-fn read_v4(text Bytes, start Int) V4Result? {
-	var at = start
+fn read_v4(text Bytes, start UInt) V4Result? {
+	var at UInt = start
 	var out List[Int] = []
 	n := text.length()
 
@@ -108,9 +108,9 @@ fn read_v4(text Bytes, start Int) V4Result? {
 	return V4Result(bytes: out, next: at)
 }
 
-fn read_groups(text Bytes, start, limit Int) GroupsResult {
+fn read_groups(text Bytes, start UInt, limit Int) GroupsResult {
 	var groups List[Int] = []
-	var at = start
+	var at UInt = start
 	n := text.length()
 
 	for i in 0..limit {
@@ -154,7 +154,7 @@ fn parse_v6(text Bytes) ParsedIp? {
 		groups[i] = head.groups[i]
 	}
 
-	var at = head.next
+	var at UInt = head.next
 
 	if head.groups.length() < 8 {
 		if (
@@ -468,14 +468,14 @@ export fn pack_addr_bytes(v6 Bool, bits Int, ip_bytes Bytes) Bytes {
 
 export fn unpack_ip(raw Bytes) ParsedIp {
 	v6 := raw.get(0).to_int() != 0
-	end := if v6 { 18 } else { 6 }
+	end UInt := if v6 { 18 } else { 6 }
 	return ParsedIp(v6: v6, bytes: raw.view(2, end).clone())
 }
 
 export fn unpack_cidr(raw Bytes) ParsedCidr {
 	v6 := raw.get(0).to_int() != 0
 	bits := raw.get(1).to_int()
-	end := if v6 { 18 } else { 6 }
+	end UInt := if v6 { 18 } else { 6 }
 	return ParsedCidr(
 		addr: ParsedIp(v6: v6, bytes: raw.view(2, end).clone()),
 		bits: bits,
@@ -483,7 +483,7 @@ export fn unpack_cidr(raw Bytes) ParsedCidr {
 }
 
 fn cb_parse_ip(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[Void]) CInt {
-	n := len.to_int()
+	n UInt := len.to_int()
 	if ptr == null or n <= 0 or n > 64 { return 0 }
 
 	parsed := ip_parse(msrt_bytes_from_ptr(ptr, n))
@@ -496,7 +496,7 @@ fn cb_parse_ip(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[Void]) CInt {
 }
 
 fn cb_parse_cidr(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[Void]) CInt {
-	n := len.to_int()
+	n UInt := len.to_int()
 	if ptr == null or n <= 0 or n > 64 { return 0 }
 
 	parsed := cidr_parse(msrt_bytes_from_ptr(ptr, n))

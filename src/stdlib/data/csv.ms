@@ -21,9 +21,9 @@ export type CsvOptions {
 
 // A malformed-input error at the one-based line and character column of byte offset
 // `at`.
-fn invalid_at(bytes Bytes, at Int, reason String) Error {
+fn invalid_at(bytes Bytes, at UInt, reason String) Error {
 	var line = 1
-	var start = 0
+	var start UInt = 0
 
 	for i in 0..at {
 		if bytes[i] == 10 {
@@ -82,7 +82,7 @@ export fn parse(text String, options CsvOptions = CsvOptions()) List[List[String
 
 	var reader = open_reader(text, options)?
 	var rows = List[List[String]]()
-	var cells = 0
+	var cells UInt = 0
 	var row = List[String]()
 
 	while true {
@@ -124,7 +124,7 @@ export fn each_cell(
 	}
 
 	var reader = open_reader(text, options)?
-	var rows = 0
+	var rows UInt = 0
 	var cells = 0
 
 	while true {
@@ -183,14 +183,14 @@ type Reader {
 	at, quote, delimiter_at, line_at Int
 }
 
-fn var Reader.next_quote(from Int) Int {
+fn var Reader.next_quote(from UInt) UInt {
 	if self.quote < from {
 		self.quote = (self.bytes.index_of_byte(34, from) or self.total)
 	}
 	return self.quote
 }
 
-fn var Reader.next_delimiter(from Int) Int {
+fn var Reader.next_delimiter(from UInt) UInt {
 	if self.delimiter_at < from {
 		self.delimiter_at = (
 			self.bytes.index_of_byte(self.delimiter, from)
@@ -200,7 +200,7 @@ fn var Reader.next_delimiter(from Int) Int {
 	return self.delimiter_at
 }
 
-fn var Reader.next_line(from Int) Int {
+fn var Reader.next_line(from UInt) UInt {
 	if self.line_at < from {
 		self.line_at = (self.bytes.index_of_byte(10, from) or self.total)
 	}
@@ -209,7 +209,7 @@ fn var Reader.next_line(from Int) Int {
 
 // The offset just past the line ending at the cursor, or the cursor when the cursor
 // is not at one.
-fn Reader.line_end_after(at Int) Int {
+fn Reader.line_end_after(at UInt) UInt {
 	if at >= self.total { return at }
 
 	byte := self.bytes[at]
@@ -222,15 +222,15 @@ fn Reader.line_end_after(at Int) Int {
 
 // The cells of a line without quotes: the delimiter-separated pieces, with the one call
 // of `f` the whole line shares.
-fn var Reader.read_plain_record(row, line Int, f fn(Int, Int, String) Void) Int {
+fn var Reader.read_plain_record(row, line UInt, f fn(Int, Int, String) Void) Int {
 	var col = 0
 	var last = line
 	if last > self.at and self.bytes[last - 1] == 13 { last -= 1 }
 
-	var start = self.at
+	var start UInt = self.at
 
 	while true {
-		stop := self.next_delimiter(start)
+		stop UInt := self.next_delimiter(start)
 		closes := stop >= last
 		f(row, col, self.text.view(start, if closes { last } else { stop }))
 		col += 1
@@ -247,7 +247,7 @@ fn var Reader.read_plain_record(row, line Int, f fn(Int, Int, String) Void) Int 
 // Reads the next record, skipping empty lines, and hands each cell to `f` as (row,
 // column, cell): a view of the input where the cell is plain, an owned text where
 // quotes were unescaped. Returns the cell count, or null at end of input.
-fn var Reader.read_record(row Int, f fn(Int, Int, String) Void) Int?! {
+fn var Reader.read_record(row UInt, f fn(Int, Int, String) Void) Int?! {
 	while true {
 		skipped := self.line_end_after(self.at)
 		if skipped == self.at { break }
@@ -261,11 +261,11 @@ fn var Reader.read_record(row Int, f fn(Int, Int, String) Void) Int?! {
 
 	// A line without quotes is one record whose cells are the delimiter-separated
 	// pieces.
-	line := self.next_line(self.at)
+	line UInt := self.next_line(self.at)
 	if self.next_quote(self.at) > line { return ok(self.read_plain_record(row, line, f)) }
 
 	while true {
-		var at = self.at.to_int()
+		var at UInt = self.at.to_int()
 
 		if at < self.total and self.bytes[at] == 34 {
 			at += 1
@@ -340,10 +340,10 @@ fn var Reader.read_record(row Int, f fn(Int, Int, String) Void) Int?! {
 			continue
 		}
 
-		stop := self.next_delimiter(at)
+		stop UInt := self.next_delimiter(at)
 		newline := self.next_line(at)
-		end := if newline < stop { newline } else { stop }
-		quote := self.next_quote(at)
+		end UInt := if newline < stop { newline } else { stop }
+		quote UInt := self.next_quote(at)
 		if quote < end {
 			return error(invalid_at(self.bytes, quote, "quote inside an unquoted cell"))
 		}
@@ -372,7 +372,7 @@ fn var Reader.read_record(row Int, f fn(Int, Int, String) Void) Int?! {
 type CsvRows {
 	options CsvOptions
 	pending List[Bytes]
-	pending_size Int
+	pending_size UInt
 	quoted Bool
 	// The longest complete record the last `boundary` call passed, without its line
 	// feed.
@@ -382,11 +382,11 @@ type CsvRows {
 
 // Offset just past the last line end outside quotes in `data`, or 0 when the block
 // holds null.
-fn var CsvRows.boundary(data Bytes) Int {
+fn var CsvRows.boundary(data Bytes) UInt {
 	total := data.length()
-	var pos = 0
-	var cut = 0
-	var previous = self.pending_size
+	var pos UInt = 0
+	var cut UInt = 0
+	var previous UInt = self.pending_size
 	self.longest = 0
 
 	var quote = data.index_of_byte(34, pos) or total
@@ -436,7 +436,7 @@ fn CsvRows.check_size(size Int) Void! {
 }
 
 fn var CsvRows.step(move value Bytes, var out List[List[String]]) Void! {
-	cut := self.boundary(value)
+	cut UInt := self.boundary(value)
 	rest := value.length() - cut
 	size := if cut == 0 { self.pending_size + rest } else { rest }
 
@@ -448,7 +448,7 @@ fn var CsvRows.step(move value Bytes, var out List[List[String]]) Void! {
 	}
 
 	var data = value
-	var end = cut
+	var end UInt = cut
 
 	if self.pending_size > 0 {
 		self.pending.append(data)

@@ -124,7 +124,7 @@ fn var Crc64.update(data Bytes) Void {
 	poly := self.polynomial.reflected()
 	length := data.length()
 	var crc = self.state ^ (-1)
-	var index = 0
+	var index UInt = 0
 
 	if length >= 256 {
 		wide := length >= 4096

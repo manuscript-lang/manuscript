@@ -32,7 +32,7 @@ export type Source {
 	// Every draw so far, in order, each within its bound.
 	choices List[Int]
 	// How many entries of `choices` the current generation has read.
-	pos Int
+	pos UInt
 	// Pseudo-random state; fresh draws past the recorded prefix come from it.
 	state Int
 	// True while generating new input, false while replaying a recorded prefix (missing
@@ -295,13 +295,13 @@ fn optional_draw[T](gen Gen[T], move s Source) Drawn[T?] {
 // and simpler elements.
 export fn lists[T](
 	move gen Gen[T],
-	min_length Int = 0,
-	max_length Int = 20,
+	min_length UInt = 0,
+	max_length UInt = 20,
 ) Gen[List[T]] {
 	return Gen[List[T]](s => list_draw(gen, min_length, max_length, s))
 }
 
-fn list_draw[T](gen Gen[T], min_length, max_length Int, move s Source) Drawn[List[T]] {
+fn list_draw[T](gen Gen[T], min_length UInt, max_length UInt, move s Source) Drawn[List[T]] {
 	var items = List[T]()
 	var cursor = s
 
@@ -334,7 +334,7 @@ fn list_draw[T](gen Gen[T], min_length, max_length Int, move s Source) Drawn[Lis
 // toward shorter text of its first characters. `alphabet` must not be empty.
 export fn strings(
 	alphabet String = "abcdefghijklmnopqrstuvwxyz0123456789 ",
-	max_length Int = 20,
+	max_length UInt = 20,
 ) Gen[String] {
 	var letters = List[String]()
 	letters.extend(alphabet.chars())
@@ -487,7 +487,7 @@ fn shrink[T](
 			}
 		}
 
-		var index = 0
+		var index UInt = 0
 
 		while index < best.length() and spent < budget {
 			current := best[index]

@@ -20,7 +20,7 @@ import (
 // below `max_exclusive`. When `max_exclusive` is `null`, the upper bound is the
 // largest Int. A `min` that is not below the bound returns `EINVAL`.
 // ms: effect std.random.read
-export fn secure_int(min Int, max_exclusive Int?) Int! {
+export fn secure_int(min UInt, max_exclusive Int?) Int! {
 	return draw_int(min, max_exclusive)
 }
 
@@ -53,7 +53,7 @@ export fn ulid() String! {
 		held += 8
 
 		while held >= 5 {
-			digit := (pending >>> (held - 5)) & 31
+			digit UInt := (pending >>> (held - 5)) & 31
 			out.append(alphabet.get(digit))
 			held -= 5
 			pending = pending & ((1 << held) - 1)
@@ -107,7 +107,7 @@ export fn sample[T Clonable](values List[T], count Int) List[T]! {
 	var out List[T] = []
 
 	for i in 0..count {
-		at := secure_int(i, values.length())?
+		at UInt := secure_int(i, values.length())?
 		order.swap(i, at)
 		out.append(values[order[i]].clone())
 	}
@@ -138,7 +138,7 @@ Returns the total, or zero for an invalid length, weight or all-zero total. An i
 valid when all individual weights are finite; selection scales it before use. A loop rather than
 `List.sum`, because the collection extensions cannot be used by modules `math.ms` imports.
 */
-fn weight_total(count Int, weights List[Float]) Float {
+fn weight_total(count UInt, weights List[Float]) Float {
 	if weights.length() != count { return 0.0 }
 
 	var total = 0.0
@@ -154,14 +154,14 @@ fn weight_total(count Int, weights List[Float]) Float {
 
 // Selects a positive-weight position from a unit draw, keeping ordinary sums on their
 // original scale.
-fn weighted_position(weights List[Float], unit_draw, total Float) Int {
+fn weighted_position(weights List[Float], unit_draw, total Float) UInt {
 	if not total.is_finite() or total < 2.2250738585072014e-308 {
 		return scaled_weighted_position(weights, unit_draw)
 	}
 
 	point := unit_draw * total
 	var running = 0.0
-	var last = 0
+	var last UInt = 0
 
 	for i in 0..weights.length() {
 		if weights[i] > 0.0 {
@@ -176,7 +176,7 @@ fn weighted_position(weights List[Float], unit_draw, total Float) Int {
 
 // A largest-weight scale keeps an overflowing or subnormal total in a safe range,
 // without allocation.
-fn scaled_weighted_position(weights List[Float], unit_draw Float) Int {
+fn scaled_weighted_position(weights List[Float], unit_draw Float) UInt {
 	var scale = 0.0
 	for weight in weights {
 		if weight > scale {
@@ -187,7 +187,7 @@ fn scaled_weighted_position(weights List[Float], unit_draw Float) Int {
 	total := weights.map(weight => weight / scale).sum()
 	point := unit_draw * total
 	var running = 0.0
-	var last = 0
+	var last UInt = 0
 
 	for i in 0..weights.length() {
 		if weights[i] > 0.0 {
@@ -231,7 +231,7 @@ fn var SeededRandom.next_bits() Int {
 
 // Returns an Int at least `min` and below `max_exclusive`, uniformly. A `min` not
 // below `max_exclusive`, or a range wider than the largest Int, faults.
-fn var SeededRandom.int(min, max_exclusive Int) Int {
+fn var SeededRandom.int(min, max_exclusive UInt) UInt {
 	if min >= max_exclusive {
 		panic("random int: min must be below max_exclusive")
 	}
@@ -245,7 +245,7 @@ fn var SeededRandom.int(min, max_exclusive Int) Int {
 	span := max_exclusive - min
 
 	while true {
-		bits := self.next_bits() >>> 1
+		bits UInt := self.next_bits() >>> 1
 		rest := bits % span
 
 		// Redraw the few values past the last whole multiple of `span`, so null is

@@ -22,7 +22,7 @@ fn move String.into_bytes() Bytes { ... }
 // Preallocates room for at least `bytes` total UTF-8 bytes so subsequent `+=` appends
 // avoid repeated reallocations. The text is unchanged; a non-positive or small count
 // does nothing, and large hints are capped like `List(reserve:)`.
-fn var String.reserve(bytes Int) Void {
+fn var String.reserve(bytes UInt) Void {
 	msrt_string_reserve(self, bytes)
 }
 
@@ -223,7 +223,7 @@ fn String.equal_fold(other String) Bool {
 	var shared = left.length()
 	if right.length() < shared { shared = right.length() }
 
-	var at = 0
+	var at UInt = 0
 
 	while at < shared {
 		a := left.get(at)
@@ -312,7 +312,7 @@ fn String.capitalize() String {
 fn String.title() String {
 	bytes := self.view_bytes()
 	count := bytes.length()
-	var at = 0
+	var at UInt = 0
 	while at < count and bytes.get(
 		at
 	) < 128 { at += 1 }
@@ -509,7 +509,7 @@ fn String.replace_each(pairs Map[String, String]) String {
 	news := pairs.values()
 	bytes := self.view_bytes()
 	n := bytes.length()
-	var nexts = List[Int](reserve: keys.length())
+	var nexts UInt = List[Int](reserve: keys.length())
 
 	// -1 marks a key whose first byte is not located yet; an empty key never is.
 	for key in keys {
@@ -520,7 +520,7 @@ fn String.replace_each(pairs Map[String, String]) String {
 	out.reserve(n)
 
 	var copied = 0
-	var i = 0
+	var i UInt = 0
 	count := keys.length()
 
 	while i < n {

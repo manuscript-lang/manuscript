@@ -37,7 +37,7 @@ fn floor_mod(a, b Int) Int {
 }
 
 // Decodes up to `max_units` UTF-16LE code units (stopping early at NUL) to UTF-8 Bytes.
-fn utf16_list_to_utf8(units List[UInt16], offset, max_units Int) Bytes {
+fn utf16_list_to_utf8(units List[UInt16], offset, max_units UInt) Bytes {
 	var out = BytesBuilder()
 	limit := if offset + max_units < units.length() { offset + max_units } else { units.length() }
 	var i = offset
@@ -113,7 +113,7 @@ export fn sys_env_tz() Bytes? {
 	SetLastError(0)
 
 	res := GetEnvironmentVariableW(list_ptr(name).as_const(), u16, buf_len)
-	count := res.value.to_int()
+	count UInt := res.value.to_int()
 	code := res.code.to_int()
 
 	if count == 0 {

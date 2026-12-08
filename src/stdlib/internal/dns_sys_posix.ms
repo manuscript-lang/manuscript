@@ -63,7 +63,7 @@ export fn dns_host_config_text() Bytes {
 	var out = BytesBuilder()
 
 	while true {
-		got := fread(raw, to_csize(1), to_csize(4096), stream).to_int() or 0
+		got UInt := fread(raw, to_csize(1), to_csize(4096), stream).to_int() or 0
 		if got > 0 {
 			out.append_bytes(msrt_bytes_from_ptr(u8.as_const(), got))
 		}

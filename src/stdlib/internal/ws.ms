@@ -122,7 +122,7 @@ extern fn msrt_shield_exit() Void
 
 extern type WsQueueNode {
 	buf Ptr[UInt8]?
-	len Int
+	len UInt
 	next Ptr[WsQueueNode]?
 }
 
@@ -133,7 +133,7 @@ extern type WsShared {
 	closed, failed, reading, flushing Int
 	write_kind Int
 	write_err_ptr Ptr[UInt8]?
-	write_err_len Int
+	write_err_len UInt
 	head, tail Ptr[WsQueueNode]?
 }
 
@@ -709,7 +709,7 @@ fn alloc_queue_node(data Bytes) Ptr[WsQueueNode]? {
 	return ptr
 }
 
-fn err_str_from_c(ptr Ptr[UInt8]?, len Int) String {
+fn err_str_from_c(ptr Ptr[UInt8]?, len UInt) String {
 	if ptr == null or len <= 0 { return "failed" }
 	return msrt_bytes_from_ptr(ptr.as_const(), len).decode_utf8() or "failed"
 }
@@ -924,7 +924,7 @@ fn append_frame(
 	k3 Int,
 ) Void {
 	b0 := opcode % 16 + (if fin { 128 } else { 0 }) + (if rsv1 { 64 } else { 0 })
-	mask_bit := if masked { 128 } else { 0 }
+	mask_bit UInt := if masked { 128 } else { 0 }
 	plen := payload.length()
 	out.append(b0.to_uint8() or 0)
 
@@ -949,7 +949,7 @@ fn append_frame(
 	out.append(k2.to_uint8() or 0)
 	out.append(k3.to_uint8() or 0)
 
-	var i = 0
+	var i UInt = 0
 
 	while i < plen {
 		m := i % 4

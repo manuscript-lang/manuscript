@@ -384,7 +384,7 @@ fn method_name_from_code(code Int) String {
 	return ""
 }
 
-fn is_reserved_header_name(hold bv Bytes, off, n Int) Bool {
+fn is_reserved_header_name(hold bv Bytes, off, n UInt) Bool {
 	if header_eq_ci_range(bv, off, n, "Content-Length".view_bytes()) {
 		return true
 	}
@@ -403,13 +403,13 @@ fn check_response_headers(hold store HeaderStore, limit Int) Int {
 	if gcount == 0 { return 0 }
 
 	bv := store.blob.view(0, store.blob.length())
-	var bytes = 0
-	var g = 0
+	var bytes UInt = 0
+	var g UInt = 0
 
 	while g < gcount {
 		base := g * 4
-		noff := store.groups[base]
-		nlen := store.groups[base + 1]
+		noff UInt := store.groups[base]
+		nlen UInt := store.groups[base + 1]
 		if (
 			not header_valid_name_range(bv, noff, nlen)
 			or is_reserved_header_name(bv, noff, nlen)
@@ -423,8 +423,8 @@ fn check_response_headers(hold store HeaderStore, limit Int) Int {
 
 		while v < vc {
 			vi := (vf + v) * 2
-			voff := store.vals[vi]
-			vlen := store.vals[vi + 1]
+			voff UInt := store.vals[vi]
+			vlen UInt := store.vals[vi + 1]
 			bytes += nlen + vlen + 4
 			if limit >= 0 and bytes > limit { return 2 }
 			if not header_valid_value_range(bv, voff, vlen) { return 1 }
@@ -465,14 +465,14 @@ fn write_sorted_h1_headers(var out BytesBuilder, hold hdrs HeaderStore) Void {
 
 	bv := hdrs.blob.view(0, hdrs.blob.length())
 	var order List[Int] = []
-	var g = 0
+	var g UInt = 0
 
 	while g < gcount {
 		order.append(g)
 		g += 1
 	}
 
-	var i = 1
+	var i UInt = 1
 
 	while i < gcount {
 		cur := order[i]
@@ -494,7 +494,7 @@ fn write_sorted_h1_headers(var out BytesBuilder, hold hdrs HeaderStore) Void {
 		i += 1
 	}
 
-	var k = 0
+	var k UInt = 0
 
 	while k < gcount {
 		og := order[k]
@@ -541,7 +541,7 @@ fn send_100_continue(box_ptr Ptr[ServeEx]) Void! {
 }
 
 fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
-	var box = box_ptr.read()
+	var box UInt = box_ptr.read()
 	rc := box.rt_conn
 	slots := box.slots
 	if rc == null or slots == null { return false }
@@ -578,7 +578,7 @@ fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
 }
 
 fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes {
-	var box = box_ptr.read()
+	var box UInt = box_ptr.read()
 	slots := box.slots
 	if slots == null { return Bytes() }
 
@@ -1098,7 +1098,7 @@ export fn serve_exchange_send(addr, status Int, headers HeaderStore, body Bytes)
 	}
 
 	fast_ptr := fast_from_addr(addr)
-	var fast = fast_ptr.read()
+	var fast UInt = fast_ptr.read()
 	slots := fast.slots
 	if (
 		fast.response_closed != 0
@@ -1171,7 +1171,7 @@ export fn serve_exchange_send(addr, status Int, headers HeaderStore, body Bytes)
 	}
 
 	box_ptr := box_from_addr(addr)
-	var box = box_ptr.read()
+	var box UInt = box_ptr.read()
 	chk := check_response_headers(headers, box.max_header)
 	if chk == 1 { return error(Error("invalid input", kind: "EINVAL")) }
 	if chk == 2 { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
@@ -1297,7 +1297,7 @@ fn drain_h1_body(box_ptr Ptr[ServeEx], conn, slots Ptr[Void]) Bool {
 	var done = h1_body_is_done(dec)
 
 	if not done {
-		var drained = 0
+		var drained UInt = 0
 		var decoded = BytesBuilder()
 		msstd_serve_slot_swap_bb(slots, SLOT_DECODED, decoded)
 		decoded.clear()
@@ -1990,7 +1990,7 @@ fn h2_writer_loop(raw Ptr[Void]) Void {
 	store_h2_conn(cptr, cw)
 }
 
-fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes?! {
+fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 	var box = box_ptr.read()
 	sp := box.h2_stream
 	if sp == null { return error(Error("closed", kind: "EBADF")) }
@@ -2001,11 +2001,11 @@ fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes?! {
 
 		if head != null {
 			ch := head.read()
-			avail := ch.len - s.inbox_pos
-			take := if has_max and max < avail { max } else { avail }
+			avail UInt := ch.len - s.inbox_pos
+			take UInt := if has_max and max < avail { max } else { avail }
 
 			if box.max_body >= 0 {
-				rem := box.max_body - box.body_read
+				rem UInt := box.max_body - box.body_read
 
 				if rem <= 0 or take > rem {
 					box.body_oversized = 1
@@ -2062,7 +2062,7 @@ fn read_h2_body(box_ptr Ptr[ServeEx], has_max Bool, max Int) Bytes?! {
 fn write_h2_body(
 	box_ptr Ptr[ServeEx],
 	hold data Bytes,
-	total_len Int,
+	total_len UInt,
 	end_now Bool,
 ) Void! {
 	var box = box_ptr.read()
@@ -2087,17 +2087,17 @@ fn write_h2_body(
 		return ok()
 	}
 
-	var sent = 0
+	var sent UInt = 0
 
 	while sent < total_len {
 		s := sp.read()
 		if s.reset != 0 { return error(Error("stream reset", kind: "EIO")) }
 
-		win := h2_window_available(st, sid)
+		win UInt := h2_window_available(st, sid)
 
 		if win > 0 {
 			rem := total_len - sent
-			chunk := if win < rem { win } else { rem }
+			chunk UInt := if win < rem { win } else { rem }
 			if not h2_write_data(st, sid, data.view(sent, sent + chunk)) {
 				return error(Error("stream write failed", kind: "EIO"))
 			}
@@ -2430,8 +2430,8 @@ fn h2_stream_entry(raw Ptr[Void]) Void {
 
 		np := item.name
 		vp := item.value
-		nlen := item.namelen
-		vlen := item.valuelen
+		nlen UInt := item.namelen
+		vlen UInt := item.valuelen
 		if np == null or vp == null { continue }
 
 		nb := msrt_bytes_from_ptr(np.as_const(), nlen)
@@ -2487,7 +2487,7 @@ fn h2_stream_entry(raw Ptr[Void]) Void {
 		} else {
 			saw_regular = true
 
-			var k = 0
+			var k UInt = 0
 			var lower_ok = true
 
 			while k < nlen {
@@ -2539,7 +2539,7 @@ fn h2_stream_entry(raw Ptr[Void]) Void {
 				}
 
 				var cv = 0
-				var d = 0
+				var d UInt = 0
 
 				while d < vlen {
 					ch := vb[d].to_int()

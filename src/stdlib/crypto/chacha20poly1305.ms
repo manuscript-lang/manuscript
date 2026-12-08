@@ -46,7 +46,7 @@ export fn poly1305(key, data Bytes) Bytes! {
 	var h2 = 0
 	var h3 = 0
 	var h4 = 0
-	var position = 0
+	var position UInt = 0
 
 	while position < data.length() {
 		var chunk = BytesBuilder()
@@ -164,7 +164,7 @@ export fn poly1305(key, data Bytes) Bytes! {
 	return ok(out.build())
 }
 
-fn pad16(var out BytesBuilder, length Int) Void {
+fn pad16(var out BytesBuilder, length UInt) Void {
 	for index in length % 16..16 {
 		if length % 16 != 0 {
 			out.append(0)
@@ -172,7 +172,7 @@ fn pad16(var out BytesBuilder, length Int) Void {
 	}
 }
 
-fn put_le64(var out BytesBuilder, value Int) Void {
+fn put_le64(var out BytesBuilder, value UInt) Void {
 	for offset in 0..8 {
 		out.append(((value >>> (8 * offset)) & 255).to_uint8() or 0)
 	}
@@ -242,7 +242,7 @@ fn le32(data Bytes, at Int) Int {
 	return value
 }
 
-fn quarter(var state List[Int], a, b, c, d Int) Void {
+fn quarter(var state List[Int], a UInt, b UInt, c UInt, d UInt) Void {
 	var va = state[a]
 	var vb = state[b]
 	var vc = state[c]
@@ -315,14 +315,14 @@ fn check_key_nonce(key, nonce Bytes) Bool {
 
 // Whether `length` bytes fit in the block counter space left from `counter` (RFC 8439
 // counters are 32 bits).
-fn fits_counter(counter, length Int) Bool {
+fn fits_counter(counter, length UInt) Bool {
 	return (length + 63) / 64 <= 4294967296 - counter
 }
 
 fn xor_stream(key Bytes, counter Int, nonce, data Bytes) Bytes {
 	var out = BytesBuilder()
 	var state = initial_state(key, counter, nonce)
-	var position = 0
+	var position UInt = 0
 	var index = counter
 
 	while position < data.length() {

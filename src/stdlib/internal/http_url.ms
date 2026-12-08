@@ -78,7 +78,7 @@ fn url_part(raw ConstPtr[Void], which, flags Int) String {
 		return ""
 	}
 
-	n := strlen(p.as_const()).to_int() or 0
+	n UInt := strlen(p.as_const()).to_int() or 0
 	text := msrt_bytes_from_ptr(p.as_const(), n).decode_utf8() or ""
 	curl_free(p)
 	return text

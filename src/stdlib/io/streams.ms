@@ -46,7 +46,7 @@ fn var BytesSource.next() Bytes?! {
 	}
 	if self.at >= self.data.length() { return ok(null) }
 
-	stop := (self.at + self.chunk).min(self.data.length())
+	stop UInt := (self.at + self.chunk).min(self.data.length())
 	piece := self.data.slice(self.at, stop)?
 	self.at = stop
 	return ok(piece)
@@ -75,14 +75,14 @@ export fn fold[T, S](move input ReadStream[T], start S, f fn(S, T) S) S! {
 
 // Returns every item of `input`, in order. More than `max_items` items returns
 // `EOVERFLOW`.
-export fn collect[T](move input ReadStream[T], max_items Int? = null) List[T]! {
+export fn collect[T](move input ReadStream[T], max_items UInt? = null) List[T]! {
 	var source = input
 	var items List[T] = []
 
 	for item in source {
 		items.append(item)
 
-		limit := max_items
+		limit UInt := max_items
 		if limit != null {
 			if items.length() > limit {
 				return error(Error("limit exceeded", kind: "EOVERFLOW"))
@@ -103,16 +103,16 @@ export fn read_all(move input ReadStream[Bytes], max_bytes Int? = null) Bytes! {
 	return result
 }
 
-fn read_chunks(move input ReadStream[Bytes], max_bytes Int?) Bytes! {
+fn read_chunks(move input ReadStream[Bytes], max_bytes UInt?) Bytes! {
 	var source = input
 	var all = BytesBuilder()
 	var first Bytes? = null
-	var total = 0
+	var total UInt = 0
 
 	for chunk in source {
 		total += chunk.length()
 
-		limit := max_bytes
+		limit UInt := max_bytes
 		if limit != null {
 			if total > limit {
 				return error(Error("limit exceeded", kind: "EOVERFLOW"))

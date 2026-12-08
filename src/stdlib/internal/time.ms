@@ -273,7 +273,7 @@ fn local_seconds(year, month, day, hour, minute, second Int) Int {
 
 // ---- RFC 3339 parsing, formatting, and Date breakdown ----
 
-fn append_padded(var out BytesBuilder, number, width Int) Void {
+fn append_padded(var out BytesBuilder, number Int, width UInt) Void {
 	var rev List[UInt8] = []
 	var neg = false
 
@@ -300,7 +300,7 @@ fn append_padded(var out BytesBuilder, number, width Int) Void {
 	}
 
 	count := rev.length()
-	sign := if neg { 1 } else { 0 }
+	sign UInt := if neg { 1 } else { 0 }
 	if neg {
 		out.append(45)
 	}
@@ -310,23 +310,23 @@ fn append_padded(var out BytesBuilder, number, width Int) Void {
 		out.append(48)
 	}
 
-	var k = count - 1
+	var k = count
 
-	while k >= 0 {
-		out.append(rev[k])
+	while k > 0 {
 		k -= 1
+		out.append(rev[k])
 	}
 }
 
-fn append_padded_digits_list(number, width Int) List[UInt8] {
+fn append_padded_digits_list(number Int, width UInt) List[UInt8] {
 	var b = BytesBuilder()
 	append_padded(b, number, width)
 	return b.build().values()
 }
 
-fn parse_digits(bytes Bytes, start, stop Int) Int {
+fn parse_digits(bytes Bytes, start, stop UInt) Int {
 	var result = 0
-	var i = start
+	var i UInt = start
 
 	while i < stop {
 		ch := bytes.get(i).to_int()
@@ -382,12 +382,12 @@ export fn time_parse_timestamp(text String) Timestamp! {
 		return error(invalid_data())
 	}
 
-	var at = 19
+	var at UInt = 19
 	var nanos = 0
 
 	if bytes.get(at).to_int() == 46 {
 		fstart := at + 1
-		var fend = fstart
+		var fend UInt = fstart
 
 		while fend < n {
 			b := bytes.get(fend).to_int()
@@ -513,7 +513,7 @@ export fn time_timestamp_calendar(value Timestamp, offset Int, zone String) Date
 	)
 }
 
-fn starts_with_ascii(bytes Bytes, at Int, token Bytes) Bool {
+fn starts_with_ascii(bytes Bytes, at UInt, token Bytes) Bool {
 	tlen := token.length()
 	if bytes.length() - at < tlen { return false }
 
@@ -552,7 +552,7 @@ export fn time_timestamp_format(
 	z := zone.view_bytes()
 	n := p.length()
 	var out = BytesBuilder()
-	var at = 0
+	var at UInt = 0
 
 	while at < n {
 		if starts_with_ascii(p, at, "YYYY".view_bytes()) {
@@ -658,7 +658,7 @@ fn be_u32(at Int) Int {
 	)
 }
 
-fn read_u8(at Int) Int {
+fn read_u8(at Int) UInt {
 	var b UInt8 = 0
 	void memcpy(pointer_to(b), ms_tzdata_at(to_csize(at)), 1)
 	return b.to_int()
@@ -679,7 +679,7 @@ export fn time_zone_data(name String) Bytes {
 	for i in 0..count {
 		if at + 1 > total { return Bytes([]) }
 
-		length := read_u8(at)
+		length UInt := read_u8(at)
 		data_at := at + 1 + length
 		if data_at + 8 > total { return Bytes([]) }
 
@@ -707,14 +707,14 @@ export fn time_zone_data(name String) Bytes {
 	return Bytes([])
 }
 
-fn after_zoneinfo(data Bytes, start Int) Int? {
+fn after_zoneinfo(data Bytes, start UInt) UInt? {
 	marker := "zoneinfo/".view_bytes()
 	mlen := marker.length()
 	n := data.length()
 	if n - start < mlen { return null }
 
 	var found Int? = null
-	var i = start
+	var i UInt = start
 
 	while i <= n - mlen {
 		if starts_with_ascii(data, i, marker) {
@@ -735,7 +735,7 @@ fn finish_prefixed_zone(prefix String, bytes Bytes) String {
 	return prefix + name
 }
 
-fn prefixed_zone(prefix String, bytes Bytes, start Int) String {
+fn prefixed_zone(prefix String, bytes Bytes, start UInt) String {
 	len := bytes.length() - start
 	if len > ZONE_NAME_MAX { return "" }
 	if start == 0 { return finish_prefixed_zone(prefix, bytes) }
@@ -750,13 +750,13 @@ export fn time_system_zone() String {
 	tz := sys_env_tz()
 
 	if tz != null {
-		start := if not tz.is_empty() and tz.get(
+		start UInt := if not tz.is_empty() and tz.get(
 			0
 		).to_int() == 58 { 1 } else { 0 }
 		if tz.length() - start > ZONE_NAME_MAX { return "" }
 
 		after := after_zoneinfo(tz, start)
-		cut := after or start
+		cut UInt := after or start
 		if cut == tz.length() { return "tz:UTC" }
 
 		return prefixed_zone("tz:", tz, cut)
@@ -774,7 +774,7 @@ export fn time_system_zone() String {
 	link := sys_localtime_link()
 
 	if link != null {
-		after := after_zoneinfo(link, 0)
+		after UInt := after_zoneinfo(link, 0)
 		if after != null {
 			return prefixed_zone("link:", link, after)
 		}

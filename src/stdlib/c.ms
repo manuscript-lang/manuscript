@@ -224,7 +224,7 @@ export opaque type CStr {
 }
 
 // The byte length of this C string, excluding the trailing NUL byte.
-fn CStr.length() Int {
+fn CStr.length() UInt {
 	return self.data.length() - 1
 }
 
@@ -260,7 +260,7 @@ export opaque type CWStr {
 }
 
 // The UTF-16 code-unit length of this wide string, excluding the trailing NUL unit.
-fn CWStr.length() Int {
+fn CWStr.length() UInt {
 	return self.units.length() - 1
 }
 
@@ -279,7 +279,7 @@ export fn c_wstr(text String) CWStr! {
 	}
 
 	var units List[UInt16] = []
-	var i = 0
+	var i UInt = 0
 	n := raw.length()
 
 	while i < n {
@@ -354,7 +354,7 @@ fn CMemory[T].get(index Int) T { ... }
 
 // Writes `value` at `index`; `memory[index] = value` is the same write. Faults if
 // `index` is out of bounds.
-fn var CMemory[T].set(index Int, value T) Void { ... }
+fn var CMemory[T].set(index UInt, value T) Void { ... }
 
 // Copies the raw bytes of this buffer into a new `Bytes` value.
 fn CMemory[T].to_bytes() Bytes {

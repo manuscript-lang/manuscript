@@ -89,7 +89,7 @@ fn lossy_utf8(raw Bytes) String {
 	if valid != null { return valid }
 
 	var out = BytesBuilder()
-	var at = 0
+	var at UInt = 0
 	n := raw.length()
 
 	while at < n {
@@ -131,8 +131,8 @@ fn fs_is_sep_byte(b UInt8, windows, verbatim Bool) Bool {
 	return b == 47 or (windows and b == 92)
 }
 
-fn element_end(path Bytes, start Int, verbatim Bool) Int {
-	var at = start
+fn element_end(path Bytes, start UInt, verbatim Bool) UInt {
+	var at UInt = start
 	n := path.length()
 	while at < n and not (path[at] == 92 or (not verbatim and path[at] == 47)) {
 		at += 1
@@ -143,13 +143,13 @@ fn element_end(path Bytes, start Int, verbatim Bool) Int {
 type ParsedPrefix {
 	kind, length Int
 	verbatim, physical_root, implicit_root Bool
-	body Int
+	body UInt
 }
 
 fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 	n := path.length()
 	var kind = PREFIX_NONE
-	var length = 0
+	var length UInt = 0
 	var verbatim = false
 	var implicit_root = false
 
@@ -171,8 +171,8 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 			verbatim = true
 			kind = PREFIX_OTHER
 
-			var at = 4
-			first_end := element_end(path, at, true)
+			var at UInt = 4
+			first_end UInt := element_end(path, at, true)
 			is_unc := (
 				first_end - at == 3
 				and path[at] == 85
@@ -183,7 +183,7 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 			if is_unc {
 				at = if first_end < n { first_end + 1 } else { first_end }
 
-				server_end := element_end(path, at, true)
+				server_end UInt := element_end(path, at, true)
 				at = if server_end < n { server_end + 1 } else { server_end }
 				at = element_end(path, at, true)
 			} else if (
@@ -209,8 +209,8 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 			length = element_end(path, 4, false)
 			implicit_root = true
 		} else if two_seps {
-			var at = 2
-			server_end := element_end(path, at, false)
+			var at UInt = 2
+			server_end UInt := element_end(path, at, false)
 			at = if server_end < n { server_end + 1 } else { server_end }
 			at = element_end(path, at, false)
 			kind = PREFIX_OTHER
@@ -222,7 +222,7 @@ fn parse_prefix(path Bytes, windows Bool) ParsedPrefix {
 		}
 	}
 
-	var at = length
+	var at UInt = length
 	var physical_root = false
 
 	if at < n and fs_is_sep_byte(path[at], windows, verbatim) {
@@ -250,9 +250,9 @@ fn bytes_is_absolute(path Bytes) Bool {
 	return prefix_is_absolute(parse_prefix(path, windows), windows)
 }
 
-fn collect_raw_elements(path Bytes, start Int, windows, verbatim Bool) List[Bytes] {
+fn collect_raw_elements(path Bytes, start UInt, windows, verbatim Bool) List[Bytes] {
 	var elems = List[Bytes]()
-	var i = start
+	var i UInt = start
 	n := path.length()
 
 	while i < n {
@@ -260,7 +260,7 @@ fn collect_raw_elements(path Bytes, start Int, windows, verbatim Bool) List[Byte
 			i += 1
 		}
 
-		seg_start := i
+		seg_start UInt := i
 		while i < n and not fs_is_sep_byte(path[i], windows, verbatim) {
 			i += 1
 		}
@@ -274,9 +274,9 @@ fn collect_raw_elements(path Bytes, start Int, windows, verbatim Bool) List[Byte
 	return elems
 }
 
-fn clean_elements(path Bytes, drop Int) Bytes {
+fn clean_elements(path Bytes, drop UInt) Bytes {
 	windows := path_host_windows()
-	p := parse_prefix(path, windows)
+	p UInt := parse_prefix(path, windows)
 	sep UInt8 := if p.verbatim { 92 } else { 47 }
 	elems := collect_raw_elements(path, p.body, windows, p.verbatim)
 	total := elems.length()
@@ -287,7 +287,7 @@ fn clean_elements(path Bytes, drop Int) Bytes {
 	}
 	var kept = List[Bytes]()
 	var depth = 0
-	var idx = 0
+	var idx UInt = 0
 	rooted := p.physical_root or p.implicit_root
 
 	while idx < keep {
@@ -362,7 +362,7 @@ fn bytes_to_slashes(path Bytes) Bytes {
 	n := path.length()
 	out.reserve(n)
 
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		b := path[i]
@@ -383,7 +383,7 @@ fn bytes_join(first, second Bytes) Bytes {
 
 	windows := path_host_windows()
 	tail := parse_prefix(second, windows)
-	head := parse_prefix(first, windows)
+	head UInt := parse_prefix(first, windows)
 	same_disk := (
 		windows
 		and head.kind == PREFIX_DISK
@@ -456,7 +456,7 @@ fn split_fs_byte_elements(raw Bytes) List[Bytes] {
 	windows := path_host_windows()
 	len := raw.length()
 	var elems = List[Bytes]()
-	var i = 0
+	var i UInt = 0
 
 	if len > 0 and fs_is_sep_byte(raw[0], windows, false) {
 		elems.append(Bytes([47]))
@@ -468,7 +468,7 @@ fn split_fs_byte_elements(raw Bytes) List[Bytes] {
 			i += 1
 		}
 
-		start := i
+		start UInt := i
 		while i < len and not fs_is_sep_byte(raw[i], windows, false) {
 			i += 1
 		}
@@ -487,7 +487,7 @@ fn split_fs_byte_elements(raw Bytes) List[Bytes] {
 fn fs_relative_bytes(root, path Bytes) Bytes {
 	from := split_fs_byte_elements(bytes_clean(root))
 	to := split_fs_byte_elements(bytes_clean(path))
-	var common = 0
+	var common UInt = 0
 
 	while common < from.length() and common < to.length() {
 		if from[common] != to[common] { break }
@@ -497,7 +497,7 @@ fn fs_relative_bytes(root, path Bytes) Bytes {
 
 	var out = BytesBuilder()
 	var first = true
-	var i = common
+	var i UInt = common
 
 	while i < from.length() {
 		if not first { out.append(47) }
@@ -507,7 +507,7 @@ fn fs_relative_bytes(root, path Bytes) Bytes {
 		i += 1
 	}
 
-	var j = common
+	var j UInt = common
 
 	while j < to.length() {
 		if not first { out.append(47) }
@@ -521,11 +521,11 @@ fn fs_relative_bytes(root, path Bytes) Bytes {
 	return out.build()
 }
 
-fn compare_bytes(a, b Bytes) Int {
+fn compare_bytes(a, b Bytes) UInt {
 	la := a.length()
 	lb := b.length()
 	n := if la < lb { la } else { lb }
-	var i = 0
+	var i UInt = 0
 
 	while i < n {
 		if a[i] != b[i] { return a[i].to_int() - b[i].to_int() }
@@ -624,7 +624,7 @@ fn any_hit(
 
 fn has_glob_character(part String) Bool {
 	raw := part.view_bytes()
-	var i = 0
+	var i UInt = 0
 
 	while i < raw.length() {
 		b := raw[i]
@@ -1066,7 +1066,7 @@ fn var Copier.copy_file_bytes(
 
 	if not cloned {
 		while true {
-			room := self.bytes
+			room UInt := self.bytes
 			want := if room < COPY_CHUNK_BYTES { room + 1 } else { COPY_CHUNK_BYTES }
 			chunk := msstd_io_read(input, want)?
 			if chunk == null { break }

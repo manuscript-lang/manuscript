@@ -36,7 +36,7 @@ export fn too_big(message String) Error {
 }
 
 // Clamps `value` to 0 through 255 as a byte.
-export fn byte(value Int) UInt8 {
+export fn byte(value UInt) UInt8 {
 	if value <= 0 { return 0.to_uint8() or 0 }
 	if value >= 255 { return 255.to_uint8() or 0 }
 
@@ -45,14 +45,14 @@ export fn byte(value Int) UInt8 {
 
 // Checks dimensions against `max_pixels` and the 2^30 hard ceiling; returns the pixel
 // count or `EBADMSG` or `EOVERFLOW`.
-export fn pixel_count(width, height Int, max_pixels Int?) Int! {
+export fn pixel_count(width, height UInt, max_pixels UInt?) UInt! {
 	if width < 1 or height < 1 { return error(bad("dimensions must be positive")) }
 	if width > HARD_MAX_PIXELS / height {
 		return error(too_big(f"{width}x{height} is too large"))
 	}
 
 	count := width * height
-	limit := max_pixels
+	limit UInt := max_pixels
 	if limit != null {
 		if count > limit {
 			return error(too_big(f"{width}x{height} exceeds {limit} pixels"))
@@ -62,16 +62,16 @@ export fn pixel_count(width, height Int, max_pixels Int?) Int! {
 }
 
 // Returns `count` zero bytes.
-export fn zeroed(count Int) List[UInt8] {
+export fn zeroed(count UInt) List[UInt8] {
 	return [(0.to_uint8() or 0)].repeated(count)
 }
 
 // Returns the larger of `a` and `b`.
-export fn max_of(a, b Int) Int {
+export fn max_of(a UInt, b UInt) UInt {
 	return if a > b { a } else { b }
 }
 
 // Returns the smaller of `a` and `b`.
-export fn min_of(a, b Int) Int {
+export fn min_of(a, b UInt) UInt {
 	return if a < b { a } else { b }
 }

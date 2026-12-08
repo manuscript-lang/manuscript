@@ -406,11 +406,11 @@ fn unicode_props(scalar Int) Int {
 
 	top := ucd_top().view_bytes()
 	t := scalar / 512
-	tp := (t / 32) * 65 + (t % 32) * 2
+	tp UInt := (t / 32) * 65 + (t % 32) * 2
 	ti := (top.get(tp).to_int() - 48) * 16 + (top.get(tp + 1).to_int() - 48)
 	mid := ucd_mid().view_bytes()
 	mo := (scalar / 16) % 32
-	mp := ti * 97 + mo * 3
+	mp UInt := ti * 97 + mo * 3
 	mi := (
 		(mid.get(mp).to_int() - 48) * 256
 		+ (mid.get(mp + 1).to_int() - 48) * 16
@@ -419,7 +419,7 @@ fn unicode_props(scalar Int) Int {
 	leaf := ucd_leaf().view_bytes()
 	li := leaf.get((mi / 4) * 65 + (mi % 4) * 16 + (scalar % 16)).to_int() - 35
 	pal := ucd_palette().view_bytes()
-	pp := (li / 16) * 65 + (li % 16) * 4
+	pp UInt := (li / 16) * 65 + (li % 16) * 4
 	return (
 		(pal.get(pp).to_int() - 48) * 4096
 		+ (pal.get(pp + 1).to_int() - 48) * 256
@@ -491,7 +491,7 @@ export fn unicode_in_category(scalar Int, category String) Bool {
 export fn unicode_display_width(text String) Int! {
 	bytes := text.view_bytes()
 	n := bytes.length()
-	var at = 0
+	var at UInt = 0
 
 	while at < n {
 		b := bytes.get(at).to_int()

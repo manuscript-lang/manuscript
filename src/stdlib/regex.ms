@@ -109,7 +109,7 @@ fn Regex.capture_all_spans(
 
 	count := raw[0]
 	var out = List[List[RegexSpan?]](reserve: (raw.length() - 1) / (count * 2))
-	var at = 1
+	var at UInt = 1
 
 	while at < raw.length() {
 		out.append(capture_slots(raw, at, count))

@@ -188,31 +188,31 @@ export extern fn msrt_list_contains[T](hold list List[T], probe T) Bool
 // The first position of `probe` in `list`, or null. The compiler passes the descriptor
 // of
 // `T` after `list`, and `probe` by address.
-extern fn msrt_list_index_of[T](hold list List[T], probe T) Int?
+extern fn msrt_list_index_of[T](hold list List[T], probe T) UInt?
 
 // The last position of `probe` in `list`, or null; passed like `msrt_list_index_of`.
-extern fn msrt_list_last_index_of[T](hold list List[T], probe T) Int?
+extern fn msrt_list_last_index_of[T](hold list List[T], probe T) UInt?
 
 // `list` repeated `count` times, as the method `repeated`. The compiler passes the
 // descriptor of `T` after `list`.
-extern fn msrt_list_repeated[T](hold list List[T], count Int) List[T]
+extern fn msrt_list_repeated[T](hold list List[T], count UInt) List[T]
 
 // `list` without its first `count` elements, as the method `drop`; passed like
 // `msrt_list_repeated`.
-extern fn msrt_list_drop[T](hold list List[T], count Int) List[T]
+extern fn msrt_list_drop[T](hold list List[T], count UInt) List[T]
 
 // The first `count` elements of `list` as a copy. The compiler passes the descriptor of
 // `T` after `list`; a result that is not a scalar is written through a trailing out
 // pointer.
-export extern fn msrt_list_take[T](hold list List[T], count Int) List[T]
+export extern fn msrt_list_take[T](hold list List[T], count UInt) List[T]
 
 // Consecutive copies of `size` elements of `list`, the last possibly shorter; empty for
 // a `size` of zero or less.
-export extern fn msrt_list_chunks[T](hold list List[T], size Int) List[List[T]]
+export extern fn msrt_list_chunks[T](hold list List[T], size UInt) List[List[T]]
 
 // Every run of `size` consecutive elements of `list` as an overlapping copy; empty when
 // `list` is shorter.
-export extern fn msrt_list_windows[T](hold list List[T], size Int) List[List[T]]
+export extern fn msrt_list_windows[T](hold list List[T], size UInt) List[List[T]]
 
 // `list` followed by `other`, as a copy.
 export extern fn msrt_list_concat[T](hold list, other List[T]) List[T]
@@ -227,16 +227,16 @@ export extern fn msrt_list_extend[T](var list List[T], hold other List[T]) Void
 export extern fn msrt_list_prepend[T](var list List[T], move value T) Void
 
 // Removes the element of `list` at `index`.
-export extern fn msrt_list_remove[T](var list List[T], index Int) Void
+export extern fn msrt_list_remove[T](var list List[T], index UInt) Void
 
 // Keeps the first `length` elements of `list`.
-export extern fn msrt_list_truncate[T](var list List[T], length Int) Void
+export extern fn msrt_list_truncate[T](var list List[T], length UInt) Void
 
 // Removes the elements of `list` from `start` up to `end` and returns them.
-export extern fn msrt_list_drain[T](var list List[T], start, end Int) List[T]
+export extern fn msrt_list_drain[T](var list List[T], start, end UInt) List[T]
 
 // Copies the elements from `start` up to `end` over `list` from `target` on.
-export extern fn msrt_list_copy_within[T](var list List[T], target, start, end Int) Void
+export extern fn msrt_list_copy_within[T](var list List[T], target, start, end UInt) Void
 
 /*
 Writes `value` as text, followed by `end` (a newline unless given), to standard output. `print(chunk, end: "")` streams text without a newline.

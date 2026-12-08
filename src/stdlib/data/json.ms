@@ -344,7 +344,7 @@ export fn stringify[T Data](
 }
 
 // The member of `value` at `keys[from:]`, read one object level at a time.
-fn member_path(hold value JsonValue, keys List[String], from Int) &JsonValue? {
+fn member_path(hold value JsonValue, keys List[String], from UInt) &JsonValue? {
 	if from >= keys.length() { return null }
 	if from == keys.length() - 1 {
 		return value.get(keys[from])

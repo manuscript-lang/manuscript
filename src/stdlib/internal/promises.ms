@@ -84,11 +84,11 @@ export extern fn msrt_group_next(group Int) Int
 // `group` when the run first waits. Answers 0 when nothing ran and `id` is still
 // pending, 1 when a promise ran, 2 when a failure ended the run, 3 when `id` is
 // already finished.
-export extern fn msrt_promise_run_watched(id, group Int, ids List[Int], from Int) Int
+export extern fn msrt_promise_run_watched(id, group Int, ids List[Int], from UInt) Int
 
 // Adds the promises of `ids` from index `from` on to `group`, tagged by index, unless
 // that was done; answers 1 when all joined, 2 when some belong to another thread.
-export extern fn msrt_group_join(group Int, ids List[Int], from Int) Int
+export extern fn msrt_group_join(group Int, ids List[Int], from UInt) Int
 
 // The tag of a finished promise not reported yet, or -1; never waits.
 export extern fn msrt_group_poll(group Int) Int

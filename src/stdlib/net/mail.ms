@@ -166,12 +166,12 @@ export fn parse_message(raw String) Message! {
 	// body is never taken for header text after a mix of `\n` and `\r\n`.
 	data := raw.as_bytes()
 	size := data.length()
-	var line = 0
+	var line UInt = 0
 	var at = -1
 	var next = size
 
 	while line < size {
-		var stop = line
+		var stop UInt = line
 		while stop < size and data.get(stop).to_int() != 10 {
 			stop += 1
 		}
@@ -218,7 +218,7 @@ export fn decode_words(text String) String {
 	var out = ""
 	var head = ""
 	var previous_encoded = false
-	var index = 0
+	var index UInt = 0
 	var seg = fields[0].clone()
 
 	while true {
@@ -292,7 +292,7 @@ fn decode_word(charset, encoding, payload String) String? {
 fn q_decode(payload String) Bytes {
 	var out = BytesBuilder()
 	chars := payload.chars()
-	var i = 0
+	var i UInt = 0
 
 	while i < chars.length() {
 		c := chars[i]

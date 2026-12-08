@@ -207,8 +207,8 @@ type Outgoing {
 	body Bytes
 }
 
-fn limit_exceeded(total Int, limit Int?) Bool {
-	max := limit
+fn limit_exceeded(total UInt, limit UInt?) Bool {
+	max UInt := limit
 	if max != null { return total > max }
 
 	return false

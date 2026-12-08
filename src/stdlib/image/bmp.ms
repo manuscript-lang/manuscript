@@ -11,15 +11,15 @@ import (
 
 // ---- BMP ----
 
-fn le16(data Bytes, at Int) Int {
+fn le16(data Bytes, at UInt) UInt {
 	return data.get(at).to_int() + data.get(at + 1).to_int() * 256
 }
 
-fn le32(data Bytes, at Int) Int {
+fn le32(data Bytes, at UInt) UInt {
 	return le16(data, at) + le16(data, at + 2) * 65536
 }
 
-fn signed32(value Int) Int {
+fn signed32(value UInt) UInt {
 	return if value >= 2147483648 { value - 4294967296 } else { value }
 }
 
@@ -31,7 +31,7 @@ fn mask_shift(mask Int) Int {
 
 // Extracts a bit-field channel at `shift` with maximum value `peak` and scales it to
 // eight bits.
-fn mask_channel(value, shift, peak Int) Int {
+fn mask_channel(value, shift, peak Int) UInt {
 	return (((value >>> shift) & peak) * 255 + peak / 2) / peak
 }
 
@@ -43,7 +43,7 @@ fn mask_channel(value, shift, peak Int) Int {
 export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 	if data.length() < 26 { return error(bad("truncated BMP header")) }
 
-	offset := le32(data, 10)
+	offset UInt := le32(data, 10)
 	header := le32(data, 14)
 	if (
 		header != 12
@@ -57,11 +57,11 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 	}
 	if data.length() < 14 + header { return error(bad("truncated BMP header")) }
 
-	var width = 0
+	var width UInt = 0
 	var height = 0
-	var bits = 0
+	var bits UInt = 0
 	var compression = 0
-	var colors = 0
+	var colors UInt = 0
 
 	if header == 12 {
 		width = le16(data, 18)
@@ -93,8 +93,8 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 	count := pixel_count(width, height, max_pixels)?
 
 	// Palette entries sit between the header and the pixels.
-	entry := if header == 12 { 3 } else { 4 }
-	var palette_size = 0
+	entry UInt := if header == 12 { 3 } else { 4 }
+	var palette_size UInt = 0
 
 	if bits <= 8 {
 		palette_size = if colors == 0 { (1 << bits) } else { colors }
@@ -164,22 +164,22 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 	}
 
 	alpha := bits == 32 and (not bitfields or masks[3] != 0)
-	m := if alpha { 4 } else { 3 }
+	m UInt := if alpha { 4 } else { 3 }
 	var pixels = zeroed(count * m)
 	var any_alpha = false
 
 	for y in 0..height {
-		source_row := if top_down { y } else { height - 1 - y }
+		source_row UInt := if top_down { y } else { height - 1 - y }
 		base := offset + source_row * row
 
 		for x in 0..width {
-			var r = 0
-			var g = 0
-			var b = 0
-			var a = 255
+			var r UInt = 0
+			var g UInt = 0
+			var b UInt = 0
+			var a UInt = 255
 
 			if bits == 24 or bits == 32 {
-				at := base + x * (bits / 8)
+				at UInt := base + x * (bits / 8)
 
 				if bitfields {
 					v := le32(data, at)
@@ -208,13 +208,13 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 					return error(bad("BMP palette index out of range"))
 				}
 
-				p := palette_at + index * entry
+				p UInt := palette_at + index * entry
 				b = data.get(p).to_int()
 				g = data.get(p + 1).to_int()
 				r = data.get(p + 2).to_int()
 			}
 
-			out := (y * width + x) * m
+			out UInt := (y * width + x) * m
 			pixels[out] = byte(r)
 			pixels[out + 1] = byte(g)
 			pixels[out + 2] = byte(b)
@@ -232,12 +232,12 @@ export fn decode_bmp(data Bytes, max_pixels Int?) Raster! {
 	return ok(Raster(width, height, m, pixels))
 }
 
-fn put16(var out BytesBuilder, value Int) Void {
+fn put16(var out BytesBuilder, value UInt) Void {
 	out.append(byte(value & 255))
 	out.append(byte((value >>> 8) & 255))
 }
 
-fn put32(var out BytesBuilder, value Int) Void {
+fn put32(var out BytesBuilder, value UInt) Void {
 	put16(out, value & 65535)
 	put16(out, (value >>> 16) & 65535)
 }
@@ -245,16 +245,16 @@ fn put32(var out BytesBuilder, value Int) Void {
 // Encodes pixels as a 24-bit BMP, or as a 32-bit BMP when `channels` is 2 or 4 (alpha).
 // Gray pixels are stored as RGB. A size past the BMP limits (2^31 - 1 per dimension, or
 // 4 GiB in total) returns EOVERFLOW.
-export fn encode_bmp(width, height, channels Int, pixels List[UInt8]) Bytes! {
+export fn encode_bmp(width, height, channels UInt, pixels List[UInt8]) Bytes! {
 	if width > 2147483647 or height > 2147483647 {
 		return error(too_big("BMP dimensions too large"))
 	}
 
 	alpha := channels % 2 == 0
-	bytes_per := if alpha { 4 } else { 3 }
+	bytes_per UInt := if alpha { 4 } else { 3 }
 
 	// Alpha uses a 108-byte BITMAPV4HEADER with explicit masks so other readers see it.
-	header := if alpha { 108 } else { 40 }
+	header UInt := if alpha { 108 } else { 40 }
 	row := ((width * bytes_per * 8 + 31) / 32) * 4
 	size := 14 + header + row * height
 	if size > 4294967295 { return error(too_big("BMP is larger than 4 GiB")) }
@@ -293,9 +293,9 @@ export fn encode_bmp(width, height, channels Int, pixels List[UInt8]) Bytes! {
 
 		for x in 0..width {
 			at := (sy * width + x) * channels
-			red := pixels[at].to_int()
-			green := if channels >= 3 { pixels[at + 1].to_int() } else { red }
-			blue := if channels >= 3 { pixels[at + 2].to_int() } else { red }
+			red UInt := pixels[at].to_int()
+			green UInt := if channels >= 3 { pixels[at + 1].to_int() } else { red }
+			blue UInt := if channels >= 3 { pixels[at + 2].to_int() } else { red }
 			out.append(byte(blue))
 			out.append(byte(green))
 			out.append(byte(red))

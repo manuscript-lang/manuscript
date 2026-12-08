@@ -383,11 +383,11 @@ fn var ServerExchange.read(max_bytes Int?) Bytes?! {
 	return serve_exchange_read(self.addr, max_bytes)
 }
 
-fn var ServerExchange.send(status Int, headers HttpHeaders, body Bytes) Void! {
+fn var ServerExchange.send(status UInt, headers HttpHeaders, body Bytes) Void! {
 	return serve_exchange_send(self.addr, status, headers.store, body)
 }
 
-fn var ServerExchange.send_headers(status Int, headers HttpHeaders) Void! {
+fn var ServerExchange.send_headers(status UInt, headers HttpHeaders) Void! {
 	return serve_exchange_send_headers(self.addr, status, headers.store)
 }
 
@@ -644,7 +644,7 @@ fn read_rest(var exchange HttpExchange, move head Bytes, limit Int?) Bytes! {
 fn read_more(
 	var exchange HttpExchange,
 	move chunks List[Bytes],
-	total Int,
+	total UInt,
 	limit Int?,
 ) Bytes! {
 	var parts = chunks
@@ -667,8 +667,8 @@ fn read_more(
 	}
 }
 
-fn over_limit(total Int, limit Int?) Bool {
-	max := limit
+fn over_limit(total UInt, limit UInt?) Bool {
+	max UInt := limit
 	if max != null { return total > max }
 
 	return false

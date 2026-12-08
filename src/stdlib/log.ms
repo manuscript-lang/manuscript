@@ -403,7 +403,7 @@ fn RotatingTransport.write(data String) Void! {
 fn RotatingTransport.write_bytes(data Bytes) Void! {
 	if self.closed { return error(log_closed()) }
 
-	var size = 0
+	var size UInt = 0
 	if existing := stat(self.path) { size = existing.size }
 	if size > 0 and size + data.length() > self.max_bytes {
 		rotate(self.path, self.keep)

@@ -60,7 +60,7 @@ fn var Base64Decoding.step(move value String, var out List[Bytes]) Void! {
 	}
 
 	text := self.tail.concat(value)
-	whole := text.length() - text.length() % 4
+	whole UInt := text.length() - text.length() % 4
 	self.tail = text.slice(whole, text.length())
 	if whole == 0 { return ok() }
 

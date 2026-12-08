@@ -2865,7 +2865,7 @@ fn digit_value(c, radix Int) Int {
 
 // The first 8 bytes of `data[at..stop]`, padded with `.` (which sorts before every name
 // byte), as a big-endian integer, so names order as integers.
-fn name_key(data Bytes, at, stop Int) Int {
+fn name_key(data Bytes, at, stop UInt) Int {
 	var key = 0
 
 	for j in 0..8 {
@@ -2882,8 +2882,8 @@ fn name_key(data Bytes, at, stop Int) Int {
 
 // Orders the bytes of `data[at..at + size]` after the 8th against table row `row`,
 // whose first 8 bytes equal the name's key.
-fn compare_tail(table Bytes, row Int, data Bytes, at, size Int) Int {
-	base := row * ENTITY_STRIDE
+fn compare_tail(table Bytes, row Int, data Bytes, at, size UInt) Int {
+	base UInt := row * ENTITY_STRIDE
 
 	for j in 8..size {
 		left := data.get(at + j).to_int()
@@ -2897,7 +2897,7 @@ fn compare_tail(table Bytes, row Int, data Bytes, at, size Int) Int {
 }
 
 // The table row of the entity called `data[at..stop]`, or -1.
-fn find_entity(table, data Bytes, at, stop Int) Int {
+fn find_entity(table, data Bytes, at UInt, stop UInt) Int {
 	size := stop - at
 	if size > ENTITY_NAME_WIDTH or size <= 0 { return -1 }
 
@@ -2949,9 +2949,9 @@ fn append_entity(var out BytesBuilder, table Bytes, row Int) Void {
 
 // A numeric reference at `data[at]` (`&#`): appends its code point and returns the
 // bytes consumed, or 0 for a reference without digits (the `&` stays literal).
-fn numeric_reference(data Bytes, at Int, var out BytesBuilder) Int {
+fn numeric_reference(data Bytes, at UInt, var out BytesBuilder) UInt {
 	size := data.length()
-	var i = at + 2
+	var i UInt = at + 2
 	hex := i < size and (data.get(i).to_int() == 120 or data.get(i).to_int() == 88)
 	if hex { i += 1 }
 
@@ -2990,7 +2990,7 @@ fn numeric_reference(data Bytes, at Int, var out BytesBuilder) Int {
 // The longest prefix of `name` without `;` that is an entity, for text outside
 // attributes: appends it and returns the bytes it consumed after the `&`, plus one, or
 // 0.
-fn legacy_prefix(table, data Bytes, at, stop Int, var out BytesBuilder) Int {
+fn legacy_prefix(table, data Bytes, at, stop UInt, var out BytesBuilder) UInt {
 	var j = stop - at - 1
 	if j > LONGEST_WITHOUT_SEMICOLON { j = LONGEST_WITHOUT_SEMICOLON }
 
@@ -3010,7 +3010,7 @@ fn legacy_prefix(table, data Bytes, at, stop Int, var out BytesBuilder) Int {
 
 // A reference at `data[at]` (`&`): appends its replacement, or the bytes unchanged, and
 // returns the bytes consumed.
-fn reference(table, data Bytes, at Int, var out BytesBuilder, attribute Bool) Int {
+fn reference(table, data Bytes, at UInt, var out BytesBuilder, attribute Bool) UInt {
 	size := data.length()
 
 	if at + 1 >= size {
@@ -3059,7 +3059,7 @@ fn reference(table, data Bytes, at Int, var out BytesBuilder, attribute Bool) In
 			return i - at
 		}
 
-		used := if attribute { 0 } else { legacy_prefix(table, data, at + 1, i, out) }
+		used UInt := if attribute { 0 } else { legacy_prefix(table, data, at + 1, i, out) }
 		if used != 0 { return used }
 	}
 
@@ -3076,7 +3076,7 @@ export fn decode_references(text String, attribute, literal_empty_hex Bool) Stri
 
 	table := ENTITY_TABLE.view_bytes()
 	var out = BytesBuilder()
-	var i = 0
+	var i UInt = 0
 
 	while i < size {
 		amp := data.index_of_byte(38, i) or size
@@ -3122,7 +3122,7 @@ fn replacement(c Int) String {
 export fn escape_text(text String) String {
 	data := text.view_bytes()
 	var out = BytesBuilder()
-	var start = 0
+	var start UInt = 0
 
 	for i in 0..data.length() {
 		c := data.get(i).to_int()

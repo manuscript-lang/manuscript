@@ -402,7 +402,7 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 	raw := text.view_bytes()
 	len := raw.length()
 	var line_count = 0
-	var count_at = 0
+	var count_at UInt = 0
 	var terminated = true
 
 	while count_at < len {
@@ -422,7 +422,7 @@ fn FileHandle.read_lines(max_bytes, max_lines Int?) List[String]! {
 	}
 
 	var out = List[String]()
-	var start = 0
+	var start UInt = 0
 
 	while start < len {
 		nl := raw.index_of_byte(10, start)

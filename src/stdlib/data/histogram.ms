@@ -39,8 +39,8 @@ export opaque type Histogram {
 // Adds one observation. A negative value is recorded as 0, so a clock that steps back
 // counts as an instant measurement.
 fn var Histogram.record(value Int) Void {
-	observed := value.max(0)
-	index := bucket_of(observed)
+	observed UInt := value.max(0)
+	index UInt := bucket_of(observed)
 	self.counts[index] += 1
 	if self.total == 0 or observed < self.low { self.low = observed }
 	if observed > self.high { self.high = observed }
@@ -137,7 +137,7 @@ fn zeros() List[Int] {
 	return counts
 }
 
-fn bucket_of(value Int) Int {
+fn bucket_of(value UInt) UInt {
 	if value < EXACT { return value }
 
 	shift := 64 - leading_zeros(value) - 6

@@ -234,7 +234,7 @@ export fn strip_ansi(text String) String {
 
 	cs := text.chars()
 	var out = ""
-	var at = 0
+	var at UInt = 0
 
 	while at < cs.length() {
 		if cs[at] == esc {
@@ -266,14 +266,14 @@ fn char_width(c String) Int {
 // The index just past the escape sequence that starts at `at` in `cs`, or `at` when
 // what follows the escape character is not a complete sequence. The grammar is the one
 // `strip_ansi` removes: CSI, OSC ending in BEL or ST, and two-byte escapes.
-fn escape_end(cs List[String], at Int) Int {
+fn escape_end(cs List[String], at UInt) UInt {
 	count := cs.length()
 	if at + 1 >= count { return at }
 
 	kind := cs[at + 1]
 
 	if kind == "[" {
-		var j = at + 2
+		var j UInt = at + 2
 		while j < count and "0123456789:;<=>?".contains(cs[j]) {
 			j += 1
 		}
@@ -286,7 +286,7 @@ fn escape_end(cs List[String], at Int) Int {
 	}
 
 	if kind == "]" {
-		var j = at + 2
+		var j UInt = at + 2
 
 		while j < count {
 			if cs[j] == "\u{7}" { return j + 1 }
@@ -324,7 +324,7 @@ export fn wrap_text(text String, width Int) List[String] {
 		var row = ""
 		var used = 0
 		var active = ""
-		var at = 0
+		var at UInt = 0
 
 		while at < cs.length() {
 			c := cs[at]
@@ -384,7 +384,7 @@ export fn truncate_text(text String, width Int) String {
 	var row = ""
 	var used = 0
 	var active = false
-	var at = 0
+	var at UInt = 0
 
 	while at < cs.length() {
 		c := cs[at]

@@ -117,7 +117,7 @@ export fn permutations[T Clonable](values List[T], size Int? = null) List[List[T
 
 fn extend_permutations[T Clonable](
 	values List[T],
-	k Int,
+	k UInt,
 	var used List[Bool],
 	var chosen List[Int],
 	var out List[List[T]],

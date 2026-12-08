@@ -111,7 +111,7 @@ fn jpeg_extend(value, size Int) Int {
 	return value
 }
 
-fn be16(data Bytes, at Int) Int {
+fn be16(data Bytes, at UInt) UInt {
 	return data.get(at).to_int() * 256 + data.get(at + 1).to_int()
 }
 
@@ -154,7 +154,7 @@ fn jpeg_block(
 	data Bytes,
 	var bits JpegBits,
 	var comp JpegComponent,
-	base Int,
+	base UInt,
 	dc,
 	ac JpegHuffman,
 	scan JpegScan,
@@ -285,7 +285,7 @@ fn jpeg_block(
 			}
 
 			while zi <= scan.se {
-				at := base + jpeg_zigzag[zi]
+				at UInt := base + jpeg_zigzag[zi]
 
 				if comp.coef[at] != 0 {
 					if bits.bit(data) == 1 and (comp.coef[at] & p1) == 0 {
@@ -315,7 +315,7 @@ fn jpeg_block(
 
 	if bits.eobrun > 0 {
 		while zi <= scan.se {
-			at := base + jpeg_zigzag[zi]
+			at UInt := base + jpeg_zigzag[zi]
 			if comp.coef[at] != 0 {
 				if bits.bit(data) == 1 and (comp.coef[at] & p1) == 0 {
 					comp.coef[at] += if comp.coef[at] >= 0 { p1 } else { m1 }
@@ -397,7 +397,7 @@ fn jpeg_plane(comp JpegComponent) List[UInt8] {
 // sample precision, returns ENOTSUP, and dimensions past `max_pixels` or the hard
 // ceiling return EOVERFLOW.
 export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
-	n := data.length()
+	n UInt := data.length()
 	if n < 4 or data.get(0).to_int() != 255 or data.get(1).to_int() != 216 {
 		return error(bad("not a JPEG"))
 	}
@@ -405,20 +405,20 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 	var quants = [List[Int](), List[Int](), List[Int](), List[Int]()]
 	var dc_tables = [empty_huffman(), empty_huffman(), empty_huffman(), empty_huffman()]
 	var ac_tables = [empty_huffman(), empty_huffman(), empty_huffman(), empty_huffman()]
-	var comps = List[JpegComponent]()
-	var width = 0
-	var height = 0
+	var comps UInt = List[JpegComponent]()
+	var width UInt = 0
+	var height UInt = 0
 	var progressive = false
 	var have_frame = false
 	var have_scan = false
-	var restart = 0
+	var restart UInt = 0
 	var adobe = -1
 	var jfif = false
-	var hmax = 1
-	var vmax = 1
-	var mcus_x = 0
-	var mcus_y = 0
-	var at = 2
+	var hmax UInt = 1
+	var vmax UInt = 1
+	var mcus_x UInt = 0
+	var mcus_y UInt = 0
+	var at UInt = 2
 	var done = false
 
 	while not done {
@@ -458,12 +458,12 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 
 				while p < end {
 					precision := data.get(p).to_int() / 16
-					id := data.get(p).to_int() % 16
+					id UInt := data.get(p).to_int() % 16
 					if id > 3 or precision > 1 {
 						return error(bad("bad JPEG quantization table"))
 					}
 
-					size := if precision == 1 { 128 } else { 64 }
+					size UInt := if precision == 1 { 128 } else { 64 }
 					if p + 1 + size > end {
 						return error(bad("truncated JPEG quantization table"))
 					}
@@ -490,13 +490,13 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 					if p + 17 > end { return error(bad("truncated JPEG Huffman table")) }
 
 					table_class := data.get(p).to_int() / 16
-					id := data.get(p).to_int() % 16
+					id UInt := data.get(p).to_int() % 16
 					if table_class > 1 or id > 3 {
 						return error(bad("bad JPEG Huffman table"))
 					}
 
 					var counts = List[Int]()
-					var total = 0
+					var total UInt = 0
 
 					for zi in 0..16 {
 						counts.append(data.get(p + 1 + zi).to_int())
@@ -550,8 +550,8 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 
 				for i in 0..count {
 					q := body + 6 + i * 3
-					h := data.get(q + 1).to_int() / 16
-					v := data.get(q + 1).to_int() % 16
+					h UInt := data.get(q + 1).to_int() / 16
+					v UInt := data.get(q + 1).to_int() % 16
 					tq := data.get(q + 2).to_int()
 					if h < 1 or h > 4 or v < 1 or v > 4 or tq > 3 {
 						return error(bad("bad JPEG component"))
@@ -620,12 +620,12 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 			} else if marker == 218 {
 				if not have_frame { return error(bad("JPEG scan before frame header")) }
 
-				ns := data.get(body).to_int()
+				ns UInt := data.get(body).to_int()
 				if ns < 1 or ns > 4 or length != 6 + ns * 2 {
 					return error(bad("bad JPEG scan header"))
 				}
 
-				var members = List[Int]()
+				var members UInt = List[Int]()
 				var dc_ids = List[Int]()
 				var ac_ids = List[Int]()
 
@@ -677,7 +677,7 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 
 				// Blocks per component this scan codes, and the allocation budget
 				// check.
-				var coded = 0
+				var coded UInt = 0
 
 				if ns == 1 {
 					c := members[0]
@@ -727,12 +727,12 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 
 				var bits = JpegBits(end, 0, 0, false, 0)
 				units := if ns == 1 { coded } else { mcus_x * mcus_y }
-				var across = mcus_x
+				var across UInt = mcus_x
 				if ns == 1 {
 					across = ((width * comps[members[0]].h + hmax - 1) / hmax + 7) / 8
 				}
 
-				var step_index = 0
+				var step_index UInt = 0
 
 				while step_index < units {
 					if restart > 0 and step_index > 0 and step_index % restart == 0 {
@@ -759,10 +759,10 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 					uy := step_index / across
 
 					for m in 0..members.length() {
-						c := members[m]
+						c UInt := members[m]
 
 						if ns == 1 {
-							base := (uy * comps[c].blocks_wide + ux) * 64
+							base UInt := (uy * comps[c].blocks_wide + ux) * 64
 							jpeg_block(
 								data,
 								bits,
@@ -775,7 +775,7 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 						} else {
 							for v in 0..comps[c].v {
 								for h in 0..comps[c].h {
-									base := (
+									base UInt := (
 										(
 											(
 												uy * comps[
@@ -837,7 +837,7 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 	spans := comps.map(
 		c => [(width * c.h + hmax - 1) / hmax, (height * c.v + vmax - 1) / vmax]
 	)
-	m := if zi == 1 { 1 } else { 3 }
+	m UInt := if zi == 1 { 1 } else { 3 }
 	var pixels = zeroed(width * height * m)
 	ycc := (
 		zi == 3
@@ -851,9 +851,9 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 	)
 
 	// What each component's samples need, read once instead of per pixel.
-	var strides = List[Int]()
-	var h_ratios = List[Int]()
-	var v_ratios = List[Int]()
+	var strides UInt = List[Int]()
+	var h_ratios UInt = List[Int]()
+	var v_ratios UInt = List[Int]()
 	var exacts = List[Bool]()
 
 	for c in comps {
@@ -863,7 +863,7 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 		exacts.append(hmax % c.h == 0 and vmax % c.v == 0)
 	}
 
-	var s = [0, 0, 0, 0]
+	var s UInt = [0, 0, 0, 0]
 	var rows = comps.map(c => [0].repeated(width))
 
 	for y in 0..height {
@@ -886,7 +886,7 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 				s[c] = rows[c][x]
 			}
 
-			out := (y * width + x) * m
+			out UInt := (y * width + x) * m
 
 			if zi == 1 {
 				pixels[out] = byte(s[0])
@@ -931,8 +931,8 @@ export fn decode_jpeg(data Bytes, max_pixels Int?) Raster! {
 
 // First offset at or after `from` that starts a marker other than a stuffed zero, fill
 // or restart.
-fn scan_end(data Bytes, from Int) Int {
-	var at = from
+fn scan_end(data Bytes, from UInt) UInt {
+	var at UInt = from
 
 	while at + 1 < data.length() {
 		b := data.get(at + 1).to_int()
@@ -952,12 +952,12 @@ fn scan_end(data Bytes, from Int) Int {
 // Fills `row` with component samples of row `y` of the full-resolution grid.
 fn jpeg_fill_row(
 	plane List[UInt8],
-	stride Int,
+	stride UInt,
 	span List[Int],
 	y,
 	width,
 	hr,
-	vr Int,
+	vr UInt,
 	exact Bool,
 	var row List[Int],
 ) Void {
@@ -970,18 +970,18 @@ fn jpeg_fill_row(
 	}
 
 	if exact and hr == 2 and vr == 2 and span[0] > 2 {
-		last_x := span[0] - 1
-		last_y := span[1] - 1
+		last_x UInt := span[0] - 1
+		last_y UInt := span[1] - 1
 		py := min_of(y / 2, last_y)
 		odd_y := y % 2
-		ny := jpeg_clamp(py + 2 * odd_y - 1, last_y)
+		ny UInt := jpeg_clamp(py + 2 * odd_y - 1, last_y)
 		base := py * stride
-		near_base := ny * stride
+		near_base UInt := ny * stride
 
 		for x in 0..width {
 			px := min_of(x / 2, last_x)
 			odd_x := x % 2
-			nx := jpeg_clamp(px + 2 * odd_x - 1, last_x)
+			nx UInt := jpeg_clamp(px + 2 * odd_x - 1, last_x)
 			here := 3 * plane[base + px].to_int() + plane[near_base + px].to_int()
 			near := 3 * plane[base + nx].to_int() + plane[near_base + nx].to_int()
 			row[x] = (3 * here + near + 8 - odd_x) / 16
@@ -1000,12 +1000,12 @@ fn jpeg_fill_row(
 // replicate the nearest sample.
 fn jpeg_sample(
 	plane List[UInt8],
-	stride Int,
+	stride UInt,
 	span List[Int],
 	y,
 	x,
 	hr,
-	vr Int,
+	vr UInt,
 	exact Bool,
 ) Int {
 	// libjpeg replicates, without the triangle filter, a horizontally halved plane that
@@ -1020,8 +1020,8 @@ fn jpeg_sample(
 		return plane[(y / max_of(vr, 1)) * stride + x / max_of(hr, 1)].to_int()
 	}
 
-	last_x := span[0] - 1
-	last_y := span[1] - 1
+	last_x UInt := span[0] - 1
+	last_y UInt := span[1] - 1
 	px := min_of(x / hr, last_x)
 	py := min_of(y / vr, last_y)
 
@@ -1036,7 +1036,7 @@ fn jpeg_sample(
 		return (3 * here + near + (if x % 2 == 0 { 1 } else { 2 })) / 4
 	}
 
-	ny := jpeg_clamp(if y % 2 == 0 { py - 1 } else { py + 1 }, last_y)
+	ny UInt := jpeg_clamp(if y % 2 == 0 { py - 1 } else { py + 1 }, last_y)
 
 	if hr == 1 {
 		here := plane[py * stride + px].to_int()
@@ -1044,20 +1044,20 @@ fn jpeg_sample(
 		return (3 * here + near + (if y % 2 == 0 { 1 } else { 2 })) / 4
 	}
 
-	nx := jpeg_clamp(if x % 2 == 0 { px - 1 } else { px + 1 }, last_x)
+	nx UInt := jpeg_clamp(if x % 2 == 0 { px - 1 } else { px + 1 }, last_x)
 	here := 3 * plane[py * stride + px].to_int() + plane[ny * stride + px].to_int()
 	near := 3 * plane[py * stride + nx].to_int() + plane[ny * stride + nx].to_int()
 	return (3 * here + near + (if x % 2 == 0 { 8 } else { 7 })) / 16
 }
 
-fn ycc_red(y, cr Int) Int {
+fn ycc_red(y, cr Int) UInt {
 	return y + ((91881 * (cr - 128) + 32768) >> 16)
 }
 
-fn ycc_green(y, cb, cr Int) Int {
+fn ycc_green(y, cb, cr Int) UInt {
 	return y - ((22554 * (cb - 128) + 46802 * (cr - 128) + 32768) >> 16)
 }
 
-fn ycc_blue(y, cb Int) Int {
+fn ycc_blue(y, cb Int) UInt {
 	return y + ((116130 * (cb - 128) + 32768) >> 16)
 }

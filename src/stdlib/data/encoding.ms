@@ -22,7 +22,7 @@ untrusted. `@std/data/encoding_stream.ms` has the streaming forms.
 export fn ascii85_encode(data Bytes) String {
 	size := data.length()
 	var out = msrt_bytes_builder_with_capacity((size + 3) / 4 * 5)
-	var at = 0
+	var at UInt = 0
 
 	while at + 4 <= size {
 		word := (
@@ -49,10 +49,10 @@ export fn ascii85_encode(data Bytes) String {
 	}
 
 	if at < size {
-		var word = 0
+		var word UInt = 0
 
 		for k in 0..4 {
-			byte := if at + k < size {
+			byte UInt := if at + k < size {
 				data.get(at + k).to_int()
 			} else {
 				0
@@ -67,7 +67,7 @@ export fn ascii85_encode(data Bytes) String {
 }
 
 // Appends the first `count` of the five base-85 digits of the 32-bit `word`.
-fn put_digits(var out BytesBuilder, word, count Int) Void {
+fn put_digits(var out BytesBuilder, word, count UInt) Void {
 	d0 := word / 52200625
 	r0 := word % 52200625
 	d1 := r0 / 614125
@@ -98,7 +98,7 @@ export fn ascii85_decode(text String, max_bytes Int?) Bytes! {
 	var made = 0
 	var word = 0
 	var digits = 0
-	var i = 0
+	var i UInt = 0
 
 	while i < size {
 		if digits == 0 and i + 5 <= size {
@@ -206,7 +206,7 @@ export fn base32_encode(data Bytes, options Base32Options = Base32Options()) Str
 	symbols := if options.hex_alphabet { BASE32_HEX_SYMBOLS } else { BASE32_SYMBOLS }
 	size := data.length()
 	var out = msrt_bytes_builder_with_capacity((size + 4) / 5 * 8)
-	var at = 0
+	var at UInt = 0
 
 	while at + 5 <= size {
 		word := (
@@ -268,7 +268,7 @@ export fn base32_decode(
 
 	data := text.view_bytes()
 	size := data.length()
-	var padding = 0
+	var padding UInt = 0
 	while padding < size and data.get(
 		size - 1 - padding
 	) == 61 { padding += 1 }
@@ -298,7 +298,7 @@ export fn base32_decode(
 
 	values := if options.hex_alphabet { BASE32_HEX_VALUES } else { BASE32_VALUES }
 	var out = BytesBuilder()
-	var at = 0
+	var at UInt = 0
 
 	while at + 8 <= count {
 		d0 := values[data.get(at).to_int()]
@@ -498,7 +498,7 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) St
 	var out = BytesBuilder()
 	var reserved = false
 	var size = 0
-	var index = 0
+	var index UInt = 0
 
 	while index < unit_count {
 		low := data.get(index * 2).to_int()
@@ -541,7 +541,7 @@ export fn utf16_decode(data Bytes, little_endian Bool = true, max_bytes Int?) St
 // Checks eight bytes at a time for any high bit (0x80..0xFF).
 fn is_ascii_bytes(data Bytes) Bool {
 	n := data.length()
-	var i = 0
+	var i UInt = 0
 
 	while i + 8 <= n {
 		word := msrt_bytes_read_word(data, i, 8, true).get_or(0)

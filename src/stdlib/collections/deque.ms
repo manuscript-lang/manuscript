@@ -179,8 +179,8 @@ fn grow[T](var deque Deque[T]) Void {
 
 // Returns the ring-buffer index of the value `offset` places after the front. `offset`
 // is at most the capacity.
-fn slot_of[T](deque Deque[T], offset Int) Int {
-	at := deque.start + offset
+fn slot_of[T](deque Deque[T], offset Int) UInt {
+	at UInt := deque.start + offset
 	capacity := deque.slots.length()
 	if at >= capacity { return at - capacity }
 
