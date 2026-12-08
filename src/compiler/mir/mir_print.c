@@ -113,7 +113,7 @@ static const char *const role_names[] = {
     [MR_STRING_STARTS_WITH] = "string_starts_with", [MR_STRING_ENDS_WITH] = "string_ends_with",
     [MR_STRING_COMPARE] = "string_compare", [MR_STRING_SCALAR_AT] = "string_scalar_at",
     [MR_STRING_SCALAR_TEXT] = "string_scalar_text", [MR_STRING_TO_BYTES] = "string_to_bytes",
-    [MR_LIST_SORT_IN_PLACE] = "list_sort_in_place"};
+    [MR_LIST_SORT_IN_PLACE] = "list_sort_in_place", [MR_BYTES_RESERVE] = "bytes_reserve"};
 
 MsSpan mir_role_name(MirRole role) {
   const char *name = (size_t)role < MS_COUNT_OF(role_names) ? role_names[role] : NULL;
