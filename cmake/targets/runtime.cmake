@@ -63,13 +63,12 @@ ms_library(ms_std_text runtime/std
     regex_abi.c regex_engine.c regex_replace.c regex_scan.c regex_screen.c regex_text.c shape_equal.c shape_text.c
   LINK ms_base ms_values pcre2)
 
-# @std/data: json (scanner, document handle, tree builder, writer), checksum (zlib), encoding, html and archive.
+# @std/data: json (scanner, document handle, tree builder, writer), encoding and html.
 ms_library(ms_std_data runtime/std
   SOURCES
     json_doc.c json_scalar.c json_scan.c json_tree.c json_write.c shape_json_write.c shape_json_read.c
-    encoding.c archive.c archive_tar.c
-    archive_zip.c
-  LINK ms_base ms_values ms_std_text ms_std_compress zlib)
+    encoding.c
+  LINK ms_base ms_values ms_std_text)
 
 # @std/time: durations, instants, clocks, RFC 3339 text, calendar fields, the host zone setting and the zone database
 # (tzdata.bin, built by tools/tzdata/pack.py).
@@ -91,12 +90,6 @@ ms_library(ms_std_random runtime/std
   SOURCES
     random.c
   LINK ms_base openssl_crypto)
-
-# @std/io/archive compression: gzip, zlib and raw deflate on zlib, whole-buffer and streaming.
-ms_library(ms_std_compress runtime/std
-  SOURCES
-    compress.c
-  LINK ms_base ms_values zlib)
 
 # @std/crypto: digests, HMAC, key derivation, AES, Ed25519, ECDSA, ECDH and RSA on libcrypto.
 ms_library(ms_std_crypto runtime/std
@@ -159,7 +152,7 @@ ms_library(ms_std_net runtime/std
     http_client_abi.c http_client_send.c http_engine.c http_exchange.c http_redirect.c http_url.c http_headers.c
     http_sniff.c http_sync.c http_target.c net.c net_addr.c net_ip.c ws_decode.c ws_frame.c ws_handshake.c
     ws_session.c ws_receive.c tls_cert.c tls_dn.c tls_pem.c
-  LINK ms_base ms_values ms_std_time ms_std_random ms_std_data ms_std_crypto ms_std_compress ms_sys uv llhttp curl nghttp2 zlib openssl_crypto)
+  LINK ms_base ms_values ms_std_time ms_std_random ms_std_data ms_std_crypto ms_sys uv llhttp curl nghttp2 zlib openssl_crypto)
 
 # The libcrypto users compile against OpenSSL's generated headers, so they wait for its build.
 foreach(target ms_std_random ms_std_crypto ms_std_bignum ms_std_net)
@@ -174,9 +167,9 @@ add_test(NAME core_unit COMMAND core_unit)
 
 # ld64 resolves archive members in any order, and CMake has no RESCAN link group for it.
 if(APPLE)
-  set(shape_libs ms_std_text ms_std_data ms_std_bignum ms_std_compress zlib ms_values ms_core ms_sys)
+  set(shape_libs ms_std_text ms_std_data ms_std_bignum zlib ms_values ms_core ms_sys)
 else()
-  set(shape_libs "$<LINK_GROUP:RESCAN,ms_std_text,ms_std_data,ms_std_bignum,ms_std_compress,zlib,ms_values,ms_core,ms_sys>")
+  set(shape_libs "$<LINK_GROUP:RESCAN,ms_std_text,ms_std_data,ms_std_bignum,zlib,ms_values,ms_core,ms_sys>")
 endif()
 ms_executable(shape_unit runtime/std SOURCES shape_unit.c LINK ${shape_libs} m)
 add_test(NAME std_shape COMMAND shape_unit)
@@ -188,8 +181,8 @@ add_test(NAME std_psl COMMAND http_psl_unit)
 # Everything a program links, in one name.
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text ms_std_data
-  ms_std_time m ms_std_random ms_std_compress ms_std_crypto ms_std_path ms_std_bignum ms_std_system
-  ms_std_net ms_std_sockets ms_std_ws ms_std_process ms_std_fs)
+  ms_std_time m ms_std_random ms_std_crypto ms_std_path ms_std_bignum ms_std_system
+  ms_std_net ms_std_sockets ms_std_ws ms_std_process ms_std_fs zlib)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   # The process entry, the stat family and aarch64 pthread_atfork that glibc 2.28 lacks; for program links, never for ms itself.
   set(glibc_compat sys/glibc_stat.c sys/glibc_start.c)
