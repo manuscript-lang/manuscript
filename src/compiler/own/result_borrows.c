@@ -541,7 +541,7 @@ static void report_declared(Pass *pass, uint32_t module, MsPos pos, const MsFunc
   if ((declared & MS_RESULT_BORROWED) != 0 && reached.mixed && (used & holds) != 0) {
     ms_own_reportf(pass->program, module, pos,
                    "a `&` result must be a part of a `hold` argument, but this body also puts a value it owns "
-                   "into the result; clone the part of the argument or keep only parts of the held argument");
+                   "into the result; keep only parts of the held argument in the result, or return a new value built from them");
     return;
   }
   if ((declared & MS_RESULT_BORROWED) != 0 && (used & holds) == 0) {

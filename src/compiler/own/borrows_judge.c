@@ -143,7 +143,7 @@ void ms_borrows_judge(Borrows *pass, MsStmts body) {
       if (pass->kept.ptr[at] == change->lambda && !changes_resource(pass, change) && change->end > change->pos.offset && change->end <= pass->source.len) {
         const MsSpan change_span = {pass->source.ptr + change->pos.offset, change->end - change->pos.offset};
         ms_own_reportf(pass->program, pass->module, change->at,
-                       "this closure is kept by the runtime (a promise), so it only reads what it captures, but it changes `%S`; clone the value inside the closure, or send changes through a pipe to one owner",
+                       "this closure is kept by the runtime (a promise), so it only reads what it captures, but it changes `%S`; send changes through a pipe to one owner, or build the changed value inside the closure and return it",
                        change_span);
         break;
       }

@@ -323,19 +323,19 @@ static void check_place_handed_on(Moves *pass, const MsExpr *value) {
   MsStrBuild text = ms_strbuild_new();
   if (looks) {
     ms_own_appendf(pass->program, &text,
-                   "`%S` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; write `",
+                   "`%S` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; use it in place, or write `",
                    place_span);
   } else {
     ms_own_appendf(pass->program, &text, "`%S` belongs to `%N`, so a new owner %s", place_span, root->u.sym,
-                   !resource ? "would get a hidden copy; write `"
+                   !resource ? "would get a hidden copy; use it in place, or write `"
                              : (element ? "would close it a second time; use it in place, or take it out with `pop`"
                                         : "would close it a second time; use it in place"));
   }
   if (!resource || looks) {
-    ms_own_appendf(pass->program, &text, "%S.clone()` to copy it", place_span);
+    ms_own_appendf(pass->program, &text, "%S.clone()` only if a second owner is truly needed", place_span);
   }
   if (!element && !looks && !flag_has(pass, binding, BF_BORROWED | BF_PLAINPARAM | BF_VARPARAM)) {
-    ms_strbuild_append_text(&text, ", or use the field at the last use of the record to move it");
+    ms_strbuild_append_text(&text, ", or move it by using the field at the last use of the record");
   }
   ms_check_report(pass->program, pass->module, value->pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
 }

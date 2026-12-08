@@ -274,7 +274,7 @@ static void visit_call(Uses *pass, const MsExpr *call) {
     if (pass->report && ms_own_look_record(pass->program, ms_facts_type(pass->facts, receiver->id))) {
       ms_own_reportf(pass->program, pass->module, call->pos,
                      "a value with a `&` field looks at another value, so it has no copy of its own; "
-                     "clone the part you need, such as its items");
+                     "read its parts in place, or copy only the part you need, such as its items");
     }
     if ((receiver->kind == MS_E_NAME || receiver->kind == MS_E_MEMBER) && place_root(pass, receiver)) {
       pass->facts->uses[receiver->id] = MS_USE_CLONE;

@@ -44,7 +44,7 @@ fn bad_call_closure_with_captured() Void {
 	}
 	cb(xs)
 }
-// expect-error: MS3000 24:5 argument `cb` of `run_with` is moved or changed in place but overlaps argument `xs`; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first
-// expect-error: MS3000 29:5 argument `xs.pop` of `run_pop` is moved or changed in place but overlaps argument `xs`; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first
-// expect-error: MS3000 35:5 argument `f` of `run_pop` is moved or changed in place but overlaps argument `xs`; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first
-// expect-error: MS3000 45:5 the called value `cb` of `cb` is moved or changed in place but overlaps argument `xs`; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first
+// expect-error: MS3000 24:5 argument `cb` of `run_with` is moved or changed in place but overlaps argument `xs`; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables, or finish with one operand before using the other
+// expect-error: MS3000 29:5 argument `xs.pop` of `run_pop` is moved or changed in place but overlaps argument `xs`; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables, or finish with one operand before using the other
+// expect-error: MS3000 35:5 argument `f` of `run_pop` is moved or changed in place but overlaps argument `xs`; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables, or finish with one operand before using the other
+// expect-error: MS3000 45:5 the called value `cb` of `cb` is moved or changed in place but overlaps argument `xs`; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables, or finish with one operand before using the other

@@ -41,5 +41,5 @@ fn main() Void {
 	print(through_local(item))
 }
 // expect-error: MS3000 25:22 `text` is a view of another value, not an owner, and cannot be moved here; take the owner with `move` (the caller moves it at its last use), or keep it a borrow and read it in place; `text.clone()` is the last resort
-// expect-error: MS3000 29:27 `view.item` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; write `view.item.clone()` to copy it
-// expect-error: MS3000 34:27 `view.item` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; write `view.item.clone()` to copy it
+// expect-error: MS3000 29:27 `view.item` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; use it in place, or write `view.item.clone()` only if a second owner is truly needed
+// expect-error: MS3000 34:27 `view.item` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; use it in place, or write `view.item.clone()` only if a second owner is truly needed

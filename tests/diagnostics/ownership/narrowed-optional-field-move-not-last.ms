@@ -45,5 +45,5 @@ fn move_at_last() Int {
 
 	return 0
 }
-// expect-error: MS3000 17:31 `x.head` belongs to `x`, so a new owner would get a hidden copy; write `x.head.clone()` to copy it, or use the field at the last use of the record to move it
-// expect-error: MS3000 29:19 `x.head` belongs to `x`, so a new owner would get a hidden copy; write `x.head.clone()` to copy it, or use the field at the last use of the record to move it
+// expect-error: MS3000 17:31 `x.head` belongs to `x`, so a new owner would get a hidden copy; use it in place, or write `x.head.clone()` only if a second owner is truly needed, or move it by using the field at the last use of the record
+// expect-error: MS3000 29:19 `x.head` belongs to `x`, so a new owner would get a hidden copy; use it in place, or write `x.head.clone()` only if a second owner is truly needed, or move it by using the field at the last use of the record
