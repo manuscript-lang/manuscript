@@ -1,6 +1,6 @@
-# Bytes and string concat written in Manuscript
+# Bytes concat written in Manuscript
 
-* Status: **Proposed** (2026-12-08, checked at `62422fe5`)
+* Status: **Proposed** (2026-12-08, checked at `62422fe5`); skeptical review: reject as written, changes applied below (bytes only, prototype gate, explicit aliasing and view cases)
 * Authors: [Claude](https://claude.ai/code)
 * Implementation: not yet implemented
 * Direction: "now that we have c abi we can do most of these in ms directly actually" (Chinmay, 2026-12-07); a pass must not match function names (coordinator, 2026-12-08)
@@ -8,8 +8,8 @@
 ## Summary
 
 - Problem: `Bytes.concat`, string `+` and f-string joins are C functions, and the compiler fuses `s = s.concat(x)` into an in-place grow by matching their runtime role.
-- Change: write concat in Manuscript on `BytesBuilder`, and let a general pass turn "copy a value, then drop the original" into a move, so the grow comes from the rule, not from a name.
-- Decision requested: approve one internal constructor, `BytesBuilder.adopt(bytes)`, and the staging (bytes first, strings second).
+- Change: write `Bytes.concat` in Manuscript on `BytesBuilder`; the existing clone-then-drop-to-move rule gives the in-place grow, not a name. Bytes only; strings are a separate proposal.
+- Decision requested: approve a prototype gate (below) before the change, and say whether Debug builds may be slower.
 
 ## Motivation
 
@@ -46,7 +46,13 @@ After inlining into `s = s.concat(piece)` the MIR holds `clone s`, the builder c
 
 **Amortized growth.** Appending to an adopted block doubles capacity, so `s = s.concat(x)` in a loop is linear. The fixture asserts the MIR has no `clone` in the loop.
 
-**Strings.** `lower_text.c` calls `msrt_string_concat` and `msrt_string_join` for `+` and f-strings. Stage two gives `String` the same pair, `StringBuilder.adopt` and a Manuscript body for concat and join; the lowering then calls those functions. `MR_STRING_CONCAT`, `MR_STRING_JOIN` and the `*_GROW` roles go away with `strfuse`'s role matching.
+**Prototype gate.** The review found the rule may not fire for the loop shape: `cpe_move_dead_sources` needs the next use of `s` after the clone to be a `drop` in the same block, and the faulting builder calls split blocks (`cpe_move_across` refuses a loop-header block parameter). Before any stdlib change, a prototype must show MIR where `s = s.concat(piece)` in a loop has no `clone`. If it does not, the proposal is withdrawn or reworked, not patched with a name.
+
+**Body, in full.** `adopt` copies the header out of an owned `Bytes` when `cap != 0`; for a view or literal (`cap == 0`) it copies the bytes first. The body of `concat` snapshots `other` before the grow when its pointer lies inside the receiver's block (the `inside` test of `msrt_bytes_concat_grow`), so `s = s.concat(s)` is safe. An empty `other` returns a copy for a view receiver and the same block for an owned one, as today. Length overflow keeps `post_bytes_overflow`.
+
+**Debug builds.** Cranelift Debug does not inline, so the pair stays in separate functions and the rule cannot fire: the loop is quadratic there, where `strfuse` is linear today. Open question for the owner: accept that, or keep a native grow path for Debug.
+
+**Strings.** Out of scope. There is no `StringBuilder`, and `+` and f-strings lower straight to runtime calls with inline join expansion (`lower_text.c`, `mir_expand.c`, `opt_appendfast.c`); that needs its own proposal.
 
 **Edge cases.** Empty `other` returns the receiver's block unchanged (no copy). Overflow of the length faults as today. A view receiver is copied once, then grows.
 
@@ -58,7 +64,7 @@ No new syntax or type. `adopt` is internal. Behavior is unchanged: both operands
 
 ## Alternatives considered
 
-- Keep the native roles and the table: simplest, but it is the special case this work removes.
+- Keep the native roles and the table (about four entries in `lower_extern.c`): works and is linear, but it is a name-keyed special case. This is the do-nothing case; the change is justified only if the prototype shows the rule firing.
 - A `_take` twin by naming convention for Manuscript functions: matches names, not behavior.
 - A user-visible `fn move` concat (`s.append_to(x)`): new API and a second way to do one thing.
 
