@@ -1,5 +1,5 @@
 import (
-	Bytes from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 	CInt, ConstPtr from "@std/c.ms",
 )
 
@@ -56,3 +56,16 @@ export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
 
 // The bytes in `[start, end)` as text, or none when the range or the bytes are invalid.
 export extern fn msrt_bytes_decode_utf8_range(hold bytes Bytes, start, end Int) String?
+
+// The bytes in `[start, end)` as a new value; bounds outside the length are an `ERANGE`
+// error.
+export extern fn msrt_bytes_slice(hold bytes Bytes, start, end Int) Bytes!
+
+// Empties the builder and keeps its buffer.
+export extern fn msrt_bytesbuilder_clear(var builder BytesBuilder) Void
+
+// Makes room for `extra` more bytes; zero or below does nothing.
+export extern fn msrt_bytesbuilder_reserve(var builder BytesBuilder, extra Int) Void
+
+// Overwrites the appended byte at `index`; an index or value out of range faults.
+export extern fn msrt_bytesbuilder_set(var builder BytesBuilder, index, value Int) Void

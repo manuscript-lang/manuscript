@@ -14,8 +14,6 @@ int64_t msrt_bytes_find(const MsList *b, const MsList *v);
 int64_t msrt_bytes_rfind(const MsList *b, const MsList *v);
 void msrt_bytes_copy(const MsList *b, MsList *out);
 uint8_t msrt_bytes_index_of_byte(const MsList *b, int64_t value, int64_t start, int64_t *out);
-/* ms-sig: msrt_bytes_slice(b: *const VecVal, start: i64, end: i64, out: *mut VecVal) -> u8
- * */
 uint8_t msrt_bytes_slice(const MsList *b, int64_t start, int64_t end, MsList *out);
 /* ms-sig: msrt_bytes_view(b: *const VecVal, start: i64, end: i64, out: *mut VecVal) @borrows
  * @method=BytesBuilder.view */
@@ -52,11 +50,8 @@ uint8_t msrt_bytes_decode_utf8_range(const MsList *b, int64_t start, int64_t end
 void msrt_bytesbuilder_build(MsList *b, MsList *out);
 
 /* ms-op: msrt_bytesbuilder_length list_len */
-/* ms-sig: msrt_bytesbuilder_clear(b: *mut VecVal) @method=BytesBuilder.clear */
 void msrt_bytesbuilder_clear(MsList *b);
-/* ms-sig: msrt_bytesbuilder_reserve(b: *mut VecVal, extra: i64) @method=BytesBuilder.reserve */
 void msrt_bytesbuilder_reserve(MsList *b, int64_t extra);
-/* ms-sig: msrt_bytesbuilder_set(b: *mut VecVal, index: i64, value: i64) @method=BytesBuilder.set */
 void msrt_bytesbuilder_set(MsList *b, int64_t index, int64_t value);
 
 /* Copies `len` bytes from `src` into fresh Bytes (empty when `len <= 0`). */

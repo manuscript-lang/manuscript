@@ -192,7 +192,7 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
     const uint32_t index = order[step % call->arg_count];
     const MsCallArg *arg = &call->args[index];
     const bool by_slot = arg->source == MS_ARG_WRITTEN && slots != NULL &&
-                         (((arg->flags & MS_PARAM_VAR) != 0 && (index > 0 || call->callee.kind == MS_REF_FUNCTION)) || (index == 0 && receiver_var)) && *nslots < call->arg_count;
+                         (((arg->flags & MS_PARAM_VAR) != 0 && (index > 0 || call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_NATIVE)) || (index == 0 && receiver_var)) && *nslots < call->arg_count;
     /* Phases: the written values, then the `var` slots, then the defaults, which may read a `var` parameter. */
     const uint32_t phase = by_slot ? 1 : (arg->source == MS_ARG_DEFAULT ? 2 : 0);
     const bool receiver_place = index == 0 && (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_NATIVE) && arg->source == MS_ARG_WRITTEN;
@@ -313,7 +313,9 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *symbol, MirTy ret,
   const MsTyParam *params = ms_ty_params(types, sig_ty);
   MirParam *mir_params = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, (size_t)count + 1);
   for (uint32_t index = 0; index < count; index++) {
-    mir_params[index] = (MirParam){fn_type(fn, params[index].ty), (uint8_t)((params[index].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
+    /* A `var` parameter is the place's address. */
+    const MirTy ty = (params[index].flags & MS_PARAM_VAR) != 0 ? MIR_PTR : fn_type(fn, params[index].ty);
+    mir_params[index] = (MirParam){ty, (uint8_t)((params[index].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
   const MsName name = mir_name(fn->cx->module, ms_names_span(fn->cx->program->names, symbol->name));
   const MsSpan sym_name = ms_names_span(&fn->cx->module->names, name);
@@ -658,7 +660,9 @@ static MirValue call_runtime(LowerFn *fn, const MsExpr *expr, const MsCall *call
   const bool bundled = sig == NULL && !ms_check_is_user_module(fn->cx->program, fn->cx->program->symbols.ptr[id].module);
   const bool by_sig = (bundled || (sig != NULL && sig->count == call->arg_count)) && call->arg_count <= NS_MAX_PARAMS;
   for (uint32_t at = 0; by_sig && at < call->arg_count; at++) {
-    scalars[at] = bundled || sig->kinds[at] == NS_VALUE ? fn_native_scalar(fn, args[at]) : args[at];
+    /* A `var` parameter is the place itself: the runtime function receives its address and changes it in place. */
+    const bool place = (call->args[at].flags & MS_PARAM_VAR) != 0;
+    scalars[at] = !place && (bundled || sig->kinds[at] == NS_VALUE) ? fn_native_scalar(fn, args[at]) : args[at];
   }
   bool retyped = false;
   for (uint32_t at = 0; by_sig && at < call->arg_count; at++) {
@@ -789,8 +793,11 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
                           mir_ty_data(fn->cx->module, fn_type(fn, fn_read_type(fn, fn_call_callee(expr)->u.member.left)))->kind == MK_IFACE;
   const bool c_fn = call->callee.kind == MS_REF_FUNCTION && is_bodiless_function(fn, call) &&
                     fn_is_c_function(fn, fn_symbol_at(fn->cx, call->callee.decl));
+  /* A runtime function that declares a `var` parameter receives the place's address. */
+  const bool runtime = !source && !c_fn && (call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_NATIVE) &&
+                       !callee_is_operation(fn, expr, call);
   const uint32_t cwb_mark = fn->nc_writebacks;
-  if (!lower_args(fn, expr, call, args, (source && !c_fn) || dispatched ? slots : NULL, &nslots, receiver_var, !source, held)) {
+  if (!lower_args(fn, expr, call, args, (source && !c_fn) || dispatched || runtime ? slots : NULL, &nslots, receiver_var, !source, held)) {
     fn->nc_writebacks = cwb_mark;
     return MIR_NONE;
   }
@@ -814,7 +821,7 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
   }
   if (!source) {
     const MirValue answer = call_runtime(fn, expr, call, args, ret);
-    return fn_c_writebacks_finish(fn, cwb_mark) ? answer : MIR_NONE;
+    return fn_c_writebacks_finish(fn, cwb_mark) && fn_var_slots_back(fn, slots, nslots) ? answer : MIR_NONE;
   }
   MsTy bound[16] = {0};
   const MsTy *type_args = call->type_args;
