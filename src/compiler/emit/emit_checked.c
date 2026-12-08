@@ -107,74 +107,6 @@ static void checked_unsigned_div(EmitCx *cx, const MirInst *inst) {
   emit_fault_if(cx, name, is_div ? "msrt_post_div_zero" : "msrt_post_rem_zero", NULL, 0);
 }
 
-/* `sdiv.chk` faults on a zero divisor and on the one quotient that does not fit, `Int.min / -1`; `srem.chk`
- * faults on a zero divisor and answers 0 for a divisor of -1 (the remainder is defined there, but the
- * instruction is not). */
-static void checked_div(EmitCx *cx, const MirInst *inst) {
-  MsStrBuild *out = cx->out;
-  const MirValue *args = inst->args;
-  bool is_div = inst->op == MOP_SDivChk;
-  uint32_t number = cx->next++;
-  char name[24];
-  ms_strbuild_printf(out, "  %%z%u = icmp eq i64 %%v%u, 0\n", number, args[1]);
-  if (is_div) {
-    ms_strbuild_printf(out, "  %%m%u = icmp eq i64 %%v%u, -1\n  %%n%u = icmp eq i64 %%v%u, %lld\n", number, args[1],
-                       number, args[0], (long long)INT64_MIN);
-    ms_strbuild_printf(out, "  %%ob%u = and i1 %%m%u, %%n%u\n  %%bad%u = or i1 %%z%u, %%ob%u\n", number, number, number,
-                       number, number, number);
-    ms_strbuild_printf(out, "  %%d%u = select i1 %%bad%u, i64 1, i64 %%v%u\n", number, number, args[1]);
-    ms_strbuild_printf(out, "  %%v%u = sdiv i64 %%v%u, %%d%u\n", inst->res, args[0], number);
-    emit_register_name(name, sizeof name, "z", number);
-    emit_fault_if(cx, name, "msrt_post_div_zero", NULL, 0);
-    emit_register_name(name, sizeof name, "ob", number);
-    emit_fault_if(cx, name, "msrt_post_div_overflow", args, 2);
-    return;
-  }
-  ms_strbuild_printf(out, "  %%m%u = icmp eq i64 %%v%u, -1\n  %%bad%u = or i1 %%z%u, %%m%u\n", number, args[1], number,
-                     number, number);
-  ms_strbuild_printf(out, "  %%d%u = select i1 %%bad%u, i64 1, i64 %%v%u\n", number, number, args[1]);
-  ms_strbuild_printf(out, "  %%r%u = srem i64 %%v%u, %%d%u\n  %%v%u = select i1 %%m%u, i64 0, i64 %%r%u\n", number,
-                     args[0], number, inst->res, number, number);
-  emit_register_name(name, sizeof name, "z", number);
-  emit_fault_if(cx, name, "msrt_post_rem_zero", NULL, 0);
-}
-
-/* The width and signedness of the sized integer kinds `narrow.chk` checks against. */
-typedef struct Narrow {
-  MirTyKind kind;
-  uint8_t bits;
-  bool is_signed;
-} Narrow;
-
-static const Narrow narrows[] = {
-    {MK_INT8, 8, true},   {MK_INT16, 16, true},   {MK_INT32, 32, true},
-    {MK_UINT8, 8, false}, {MK_UINT16, 16, false}, {MK_UINT32, 32, false},
-};
-
-/* `narrow.chk`: faults unless the value survives a round trip through the result's width. Other result types
- * hold every `Int`. */
-static void narrow_chk(EmitCx *cx, const MirInst *inst) {
-  MirTyKind kind = (MirTyKind)mir_ty_data(cx->module, emit_value_type(cx, inst->res))->kind;
-  for (size_t index = 0; index < MS_COUNT_OF(narrows); index++) {
-    const Narrow *width = &narrows[index];
-    if (width->kind != kind) {
-      continue;
-    }
-    uint32_t number = cx->next++;
-    ms_strbuild_printf(cx->out,
-                       "  %%n%u = trunc i64 %%v%u to i%u\n  %%e%u = %s i%u %%n%u to i64\n"
-                       "  %%z%u = icmp ne i64 %%e%u, %%v%u\n",
-                       number, inst->args[0], width->bits, number, width->is_signed ? "sext" : "zext", width->bits,
-                       number, number, number, inst->args[0]);
-    emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0); /* defined before the fault branch, as every check's is */
-    char flag[24];
-    emit_register_name(flag, sizeof flag, "z", number);
-    emit_fault_if(cx, flag, "msrt_post_int_range", NULL, 0);
-    return;
-  }
-  emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-}
-
 /* `inarrow.opt`, `f2i.opt`: the optional is [fits, value]. The value leaf is the integer register itself (or
  * the saturating conversion of the float), which only means something when it fits. */
 static void opt_convert(EmitCx *cx, const MirInst *inst) {
@@ -304,16 +236,9 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   switch ((MirOp)inst->op) {
-  case MOP_SDivChk:
-  case MOP_SRemChk:
-    checked_div(cx, inst);
-    return true;
   case MOP_UDivChk:
   case MOP_URemChk:
     checked_unsigned_div(cx, inst);
-    return true;
-  case MOP_NarrowChk:
-    narrow_chk(cx, inst);
     return true;
   case MOP_FaultSite: /* the checked instruction before it reaches this block's exit by its cold path; this test is false */
     ms_strbuild_printf(cx->out, "  %%v%u = icmp ne i1 0, 0\n", inst->res);

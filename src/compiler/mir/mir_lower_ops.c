@@ -12,7 +12,7 @@ typedef struct LowerCx {
   MirModule *module;
   const MirGlue *glue;
   MirLayouts layouts;
-  uint32_t string_clone, string_free, obj_clone, obj_drop;
+  uint32_t string_clone, string_free, obj_clone, obj_drop, alloc;
   MirTyList release_tys;
   MirIdList release_fns;
   const bool *str_literal;
@@ -340,11 +340,22 @@ static void make_releases(LowerCx *cx, size_t nfuncs) {
   }
 }
 
-static void drop_empty_framed_closures(LowerCx *cx, MirFunc *func) {
+static void lower_closures(LowerCx *cx, MirFunc *func) {
+  bool any = false;
+  for (size_t bi = 0; bi < func->blocks.len && !any; bi++) {
+    const MirInstList *insts = &func->blocks.ptr[bi].insts;
+    for (size_t ii = 0; ii < insts->len && !any; ii++) {
+      any = insts->ptr[ii].op == MOP_ClosureNew;
+    }
+  }
+  if (!any) {
+    return;
+  }
   MsArena scratch = ms_arena_new();
   const bool *framed = mir_framed_closures(&scratch, cx->module, func);
+  bool *empty = NULL;
   if (framed != NULL) {
-    bool *empty = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
+    empty = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
     for (size_t bi = 0; bi < func->blocks.len; bi++) {
       const MirInstList *insts = &func->blocks.ptr[bi].insts;
       for (size_t ii = 0; ii < insts->len; ii++) {
@@ -359,16 +370,63 @@ static void drop_empty_framed_closures(LowerCx *cx, MirFunc *func) {
         empty[inst->res] = !owns;
       }
     }
-    for (size_t bi = 0; bi < func->blocks.len; bi++) {
-      MirInstList *insts = &func->blocks.ptr[bi].insts;
-      size_t kept = 0;
-      for (size_t ii = 0; ii < insts->len; ii++) {
-        if (!(insts->ptr[ii].op == MOP_Drop && empty[insts->ptr[ii].args[0]])) {
-          insts->ptr[kept++] = insts->ptr[ii];
-        }
+  }
+  for (size_t bi = 0; bi < func->blocks.len; bi++) {
+    MirBlockData *block = &func->blocks.ptr[bi];
+    MirInstList out = {0};
+    for (size_t ii = 0; ii < block->insts.len; ii++) {
+      const MirInst *inst = &block->insts.ptr[ii];
+      if (empty != NULL && inst->op == MOP_Drop && empty[inst->args[0]]) {
+        continue;
       }
-      insts->len = kept;
+      if (inst->op != MOP_ClosureNew) {
+        mir_inst_list_push(&out, *inst);
+        continue;
+      }
+      const MirLoc loc = inst->loc;
+      const uint32_t code = inst->imm.a;
+      const bool is_framed = framed != NULL && framed[inst->res];
+      const MirClosureLayout layout = mir_closure_layout(&cx->layouts, &cx->module->funcs.ptr[code]);
+      const uint32_t clone_fn = mir_glue_find(cx->glue, MG_CLOSURE_CLONE, MIR_VOID, code, 0);
+      const uint32_t drop_fn =
+          mir_glue_find(cx->glue, is_framed ? MG_CLOSURE_DROP_FRAMED : MG_CLOSURE_DROP, MIR_VOID, code, 0);
+      MirValue obj;
+      if (is_framed) {
+        obj = add(cx, func, &out, MOP_Slot, NULL, 0, mir_imm_int((int64_t)layout.size), MIR_PTR, loc);
+      } else {
+        const MirValue sz = add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int((int64_t)layout.size), MIR_INT, loc);
+        const MirTy int_p = MIR_INT;
+        const uint32_t alloc_id = rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR);
+        obj = add(cx, func, &out, MOP_CallRt, &sz, 1, mir_imm_ext(alloc_id), MIR_PTR, loc);
+      }
+      const uint32_t header[3] = {clone_fn, drop_fn, code};
+      for (uint32_t h = 0; h < 3; h++) {
+        const MirValue fn_addr =
+            add(cx, func, &out, MOP_FuncAddr, NULL, 0, (MirImm){.tag = MI_FUNC, .a = header[h]}, MIR_PTR, loc);
+        MirValue dst = obj;
+        if (h > 0) {
+          const MirValue off = add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int((int64_t)(h * 8)), MIR_INT, loc);
+          const MirValue add_args[2] = {obj, off};
+          dst = add(cx, func, &out, MOP_PtrAdd, add_args, 2, mir_imm_none(), MIR_PTR, loc);
+        }
+        const MirValue put_args[2] = {dst, fn_addr};
+        (void)add(cx, func, &out, MOP_Put, put_args, 2, mir_imm_none(), MIR_NONE, loc);
+      }
+      for (uint32_t c = 0; c < layout.ncaptures && c < inst->nargs; c++) {
+        if (layout.captures[c].leaves.len == 0) {
+          continue;
+        }
+        const MirValue off =
+            add(cx, func, &out, MOP_IConst, NULL, 0, mir_imm_int(layout.captures[c].offset), MIR_INT, loc);
+        const MirValue add_args[2] = {obj, off};
+        const MirValue dst = add(cx, func, &out, MOP_PtrAdd, add_args, 2, mir_imm_none(), MIR_PTR, loc);
+        const MirValue put_args[2] = {dst, inst->args[c]};
+        (void)add(cx, func, &out, MOP_Put, put_args, 2, mir_imm_none(), MIR_NONE, loc);
+      }
+      mir_inst_list_push(&out,
+                         mir_inst(MOP_Conv, mir_imm_none(), inst->res, loc, mir_args_copy(cx->module, &obj, 1), 1));
     }
+    mir_block_set_insts(block, &out);
   }
   ms_arena_free(&scratch);
 }
@@ -378,7 +436,7 @@ static void lower_function(LowerCx *cx, MirFunc *func) {
   lower_str_drops(cx, func);
   expand_clones_and_sets(cx, func);
   split_drop_ifs(cx->module, func);
-  drop_empty_framed_closures(cx, func);
+  lower_closures(cx, func);
   MsArena scratch = ms_arena_new();
   bool *literal = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
   MirValue *remap = MS_ARENA_NEW_ARRAY(&scratch, MirValue, func->values.len + 1);
@@ -432,7 +490,7 @@ static void lower_function(LowerCx *cx, MirFunc *func) {
 
 void mir_lower_ops(MirModule *module, const MirGlue *glue) {
   LowerCx cx = {.module = module, .glue = glue, .string_clone = MIR_NONE, .string_free = MIR_NONE,
-                .obj_clone = MIR_NONE, .obj_drop = MIR_NONE};
+                .obj_clone = MIR_NONE, .obj_drop = MIR_NONE, .alloc = MIR_NONE};
   const size_t nfuncs = module->funcs.len;
   make_releases(&cx, nfuncs);
   mir_layouts_init(&cx.layouts, module);

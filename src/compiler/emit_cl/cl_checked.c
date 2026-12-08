@@ -98,63 +98,6 @@ static void checked_unsigned_div(ClCx *cx, const MirInst *inst) {
   clx_fault_if(cx, zero, is_div ? CLX_POST_DIV_ZERO : CLX_POST_REM_ZERO, NULL, 0);
 }
 
-/* `sdiv.chk` faults on a zero divisor and on the one quotient that does not fit, `Int.min / -1`; `srem.chk`
- * faults on a zero divisor and answers 0 for a divisor of -1 (the remainder is defined there, but the
- * instruction is not). */
-static void checked_div(ClCx *cx, const MirInst *inst) {
-  cl_fn *f = cx->fb;
-  const bool is_div = inst->op == MOP_SDivChk;
-  cl_val a = clx_arg(cx, inst, 0);
-  cl_val b = clx_arg(cx, inst, 1);
-  cl_val zero = cl_icmp(f, CL_EQ, b, clx_const(cx, 0));
-  cl_val minus_one = cl_icmp(f, CL_EQ, b, clx_const(cx, -1));
-  if (is_div) {
-    cl_val min = cl_icmp(f, CL_EQ, a, clx_const(cx, INT64_MIN));
-    cl_val overflow = cl_band(f, minus_one, min);
-    cl_val bad = cl_bor(f, zero, overflow);
-    clx_set(cx, inst->res, 0, cl_sdiv(f, a, cl_select(f, bad, clx_const(cx, 1), b)));
-    clx_fault_if(cx, zero, CLX_POST_DIV_ZERO, NULL, 0);
-    clx_fault_if(cx, overflow, CLX_POST_DIV_OVERFLOW, (cl_val[]){a, b}, 2);
-    return;
-  }
-  cl_val bad = cl_bor(f, zero, minus_one);
-  cl_val rem = cl_srem(f, a, cl_select(f, bad, clx_const(cx, 1), b));
-  clx_set(cx, inst->res, 0, cl_select(f, minus_one, clx_const(cx, 0), rem));
-  clx_fault_if(cx, zero, CLX_POST_REM_ZERO, NULL, 0);
-}
-
-/* The width and signedness of the sized integer kinds `narrow.chk` checks against. */
-typedef struct Narrow {
-  MirTyKind kind;
-  cl_type type;
-  bool is_signed;
-} Narrow;
-
-static const Narrow narrows[] = {
-    {MK_INT8, CL_I8, true},   {MK_INT16, CL_I16, true},   {MK_INT32, CL_I32, true},
-    {MK_UINT8, CL_I8, false}, {MK_UINT16, CL_I16, false}, {MK_UINT32, CL_I32, false},
-};
-
-/* `narrow.chk`: faults unless the value survives a round trip through the result's width. Other result types
- * hold every `Int`. */
-static void narrow_chk(ClCx *cx, const MirInst *inst) {
-  cl_fn *f = cx->fb;
-  const MirTyKind kind = (MirTyKind)mir_ty_data(cx->module, clx_value_type(cx, inst->res))->kind;
-  for (size_t index = 0; index < MS_COUNT_OF(narrows); index++) {
-    const Narrow *width = &narrows[index];
-    if (width->kind != kind) {
-      continue;
-    }
-    cl_val a = clx_arg(cx, inst, 0);
-    cl_val narrow = cl_cast(f, CL_IREDUCE, width->type, a);
-    cl_val back = cl_cast(f, width->is_signed ? CL_SEXTEND : CL_UEXTEND, CL_I64, narrow);
-    clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0); /* defined before the fault branch, as every check's is */
-    clx_fault_if(cx, cl_icmp(f, CL_NE, back, a), CLX_POST_INT_RANGE, NULL, 0);
-    return;
-  }
-  clx_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-}
-
 /* `inarrow.opt`, `f2i.opt`: the optional is [fits, value]. The value leaf is the integer register itself (or
  * the saturating conversion of the float), which only means something when it fits. */
 static void opt_convert(ClCx *cx, const MirInst *inst) {
@@ -248,16 +191,9 @@ bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   switch ((MirOp)inst->op) {
-  case MOP_SDivChk:
-  case MOP_SRemChk:
-    checked_div(cx, inst);
-    return true;
   case MOP_UDivChk:
   case MOP_URemChk:
     checked_unsigned_div(cx, inst);
-    return true;
-  case MOP_NarrowChk:
-    narrow_chk(cx, inst);
     return true;
   case MOP_FaultSite: /* the checked instruction before it reaches this block's exit by its cold path; this test is false */
     clx_set(cx, inst->res, 0, cl_iconst(cx->fb, CL_I8, 0));

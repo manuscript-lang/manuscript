@@ -184,7 +184,7 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
     const MirInstList *insts = &func->blocks.ptr[block].insts;
     for (uint32_t index = 0; index < insts->len; index++) {
       const MirInst *inst = &insts->ptr[index];
-      if (inst->op == MOP_Slot && map.ordinal[inst->res] != MIR_NONE) {
+      if (inst->op == MOP_Slot && inst->imm.tag == MI_TY && map.ordinal[inst->res] != MIR_NONE) {
         bytes[map.ordinal[inst->res]] = emit_slot_bytes(cx, inst->imm.a);
       } else if (inst->op == MOP_StrData && map.ordinal[inst->res] != MIR_NONE) {
         bytes[map.ordinal[inst->res]] = STR_DATA_BYTES;
@@ -289,22 +289,18 @@ void emit_frame_slots(EmitCx *cx) {
       const MirInst *inst = &data->insts.ptr[index];
       switch ((MirOp)inst->op) {
       case MOP_Slot:
-        if (cx->pool != NULL && cx->pool[inst->res] != UINT32_MAX) {
+        if (inst->imm.tag != MI_INT && cx->pool != NULL && cx->pool[inst->res] != UINT32_MAX) {
           break; /* in a shared cell */
         }
         /* Zeroed where the instruction is, after the stack check: a frame this big may already reach the guard page. */
-        ms_strbuild_printf(cx->out, "  %%s%u = alloca [%u x i8], align 8\n", inst->res, emit_slot_bytes(cx, inst->imm.a));
+        ms_strbuild_printf(cx->out, "  %%s%u = alloca [%u x i8], align %u\n", inst->res,
+                           inst->imm.tag == MI_INT ? (uint32_t)inst->imm.i : emit_slot_bytes(cx, inst->imm.a),
+                           inst->imm.tag == MI_INT ? 16u : 8u);
         break;
       case MOP_Call:
       case MOP_CallInd:
       case MOP_CallMethod:
         frame_call(cx, inst, block, index, shared_x, &result_area);
-        break;
-      case MOP_ClosureNew:
-        if (cx->framed != NULL && cx->framed[inst->res]) {
-          ms_strbuild_printf(cx->out, "  %%o%u_%u = alloca [%u x i8], align 16\n", block, index,
-                             mir_closure_layout(cx->layouts, &cx->module->funcs.ptr[inst->imm.a]).size);
-        }
         break;
       case MOP_IfaceBorrow:
         if (cx->borrowed != NULL && cx->borrowed[inst->res]) {

@@ -362,7 +362,6 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   }
   uint32_t *last = ms_alloc_zeroed(last_bytes);
   MsArena scratch = {0};
-  cx->framed = mir_framed_closures(&scratch, cx->module, func);
   cx->borrowed = mir_framed_iface_borrows(&scratch, cx->module, func);
   bool *is_iconst = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
   bool *is_opt_none = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
@@ -442,7 +441,6 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   ms_free(phi_pos);
   ms_free(last);
   ms_arena_free(&scratch);
-  cx->framed = NULL;
   cx->borrowed = NULL;
   cx->is_iconst = NULL;
   cx->is_opt_none = NULL;

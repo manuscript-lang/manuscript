@@ -14,7 +14,6 @@
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
-#include "compiler/mir/mir_glue.h"
 #include "compiler/mir/mir_layout.h"
 
 #define EMIT_DIRECT_BYTES 16
@@ -42,13 +41,11 @@ typedef struct EmitCx {
   MsStrBuild *out;         /* borrowed */
   MirLayouts *layouts;     /* borrowed */
   const MirData *data;     /* borrowed: the static data; NULL when the module has none */
-  const MirGlue *glue;     /* borrowed: the helper functions glue made; NULL when none */
   const MirCgu *cgu;       /* optional: non-NULL when emitting a single self-contained CGU */
   bool multi;              /* non-exported functions use `hidden` linkage so other CGUs can call them */
   uint32_t next;           /* counter for generated register names */
   uint32_t cur_block, cur_index, cur_part; /* active emission cursor and block piece */
   const char *why;         /* the reason an instruction cannot be written; static text */
-  const bool *framed;      /* per value: a closure object kept in the frame; NULL when none */
   const uint32_t *pool;    /* per value: the shared cell a one-block `slot` lives in, UINT32_MAX for any other value; NULL when none */
   const bool *borrowed;    /* per value: an `iface.borrow` kept in the frame; NULL when none */
   /* The edges into each block, in the order of the blocks and their edges: block `b` is entered by `into_from[k]`'s

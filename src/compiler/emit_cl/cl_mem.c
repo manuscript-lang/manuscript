@@ -155,6 +155,10 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_Slot:
+    if (inst->imm.tag == MI_INT) {
+      clx_set(cx, inst->res, 0, cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, (uint32_t)inst->imm.i, 4), 0));
+      return true;
+    }
     clx_set(cx, inst->res, 0, clx_slot(cx, clx_slot_bytes(cx, inst->imm.a)));
     return true;
   case MOP_Load:

@@ -446,7 +446,6 @@ bool clx_lower_function(ClCx *cx) {
     }
   }
   MsArena scratch = {0};
-  cx->framed = mir_framed_closures(&scratch, cx->module, cx->func);
   cx->borrowed = mir_framed_iface_borrows(&scratch, cx->module, cx->func);
   const uint32_t body = body_line(cx);
   bool ok = true;
@@ -461,7 +460,7 @@ bool clx_lower_function(ClCx *cx) {
     }
   }
   ms_arena_free(&scratch);
-  cx->framed = cx->borrowed = NULL;
+  cx->borrowed = NULL;
   ms_free(order);
   clx_free_cells(cx);
   ms_free(cx->blocks);

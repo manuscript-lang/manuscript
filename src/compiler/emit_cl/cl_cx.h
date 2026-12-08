@@ -14,7 +14,6 @@
 #include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
 #include "compiler/mir/mir_tables.h"
-#include "compiler/mir/mir_glue.h"
 #include "compiler/mir/mir_layout.h"
 
 #define CLX_DIRECT_BYTES 16
@@ -25,7 +24,6 @@
 typedef struct ClModule {
   const MirModule *module;
   const MirData *data;
-  const MirGlue *glue;
   const MirCgu *cgu;
   bool multi;
   MirLayouts *layouts;
@@ -49,7 +47,7 @@ typedef struct ClModule {
 
 /* The fault functions the lowering itself calls; each takes the listed number of i64 arguments. */
 typedef enum ClPost {
-  CLX_POST_INT_OVERFLOW, CLX_POST_INT_RANGE, CLX_POST_DIV_ZERO, CLX_POST_REM_ZERO, CLX_POST_DIV_OVERFLOW,
+  CLX_POST_INT_OVERFLOW, CLX_POST_INT_RANGE, CLX_POST_DIV_ZERO, CLX_POST_REM_ZERO,
   CLX_POST_INDEX, CLX_POST_FAULT_POSTED, CLX_POST_COUNT
 } ClPost;
 
@@ -98,7 +96,6 @@ typedef struct ClCx {
   cl_slot shared[CLX_SHARED_ARGS], area;
   uint32_t shared_bytes[CLX_SHARED_ARGS], area_bytes;
   bool shared_made[CLX_SHARED_ARGS], area_made;
-  const bool *framed;      /* per value: a closure object kept in the frame */
   const bool *borrowed;    /* per value: an `iface.borrow` kept in the frame */
   uint32_t cur_block, cur_index; /* the MIR instruction being lowered; index == insts.len for the terminator */
 } ClCx;

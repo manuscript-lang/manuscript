@@ -265,6 +265,10 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_Slot:
+    if (inst->imm.tag == MI_INT) {
+      ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %%s%u to i64\n", inst->res, inst->res);
+      return true;
+    }
     /* Allocated at the top of the entry block; it starts zeroed each time the instruction runs. */
     if (cx->pool != NULL && cx->pool[inst->res] != UINT32_MAX) {
       ms_strbuild_printf(cx->out,

@@ -197,8 +197,7 @@ cl_func clx_post_func(ClModule *mod, ClPost post) {
   } posts[CLX_POST_COUNT] = {
       [CLX_POST_INT_OVERFLOW] = {"msrt_post_int_overflow", 0}, [CLX_POST_INT_RANGE] = {"msrt_post_int_range", 0},
       [CLX_POST_DIV_ZERO] = {"msrt_post_div_zero", 0},         [CLX_POST_REM_ZERO] = {"msrt_post_rem_zero", 0},
-      [CLX_POST_DIV_OVERFLOW] = {"msrt_post_div_overflow", 2}, [CLX_POST_INDEX] = {"msrt_post_index", 2},
-      [CLX_POST_FAULT_POSTED] = {"msrt_fault_posted", 0},
+      [CLX_POST_INDEX] = {"msrt_post_index", 2},               [CLX_POST_FAULT_POSTED] = {"msrt_fault_posted", 0},
   };
   return clx_runtime_func(mod, posts[post].name, posts[post].nargs, false);
 }
@@ -234,14 +233,13 @@ static void define_main(ClModule *mod, cl_fn *fb, const cl_data *tables) {
 
 /* ---- the module ---- */
 
-bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,
+bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cgu, bool multi,
                   const ClOptions *options, MsStrBuild *object, MsStrBuild *why) {
   MirLayouts layouts;
   mir_layouts_init(&layouts, module);
   ClModule mod = {0};
   mod.module = module;
   mod.data = data;
-  mod.glue = glue;
   mod.cgu = cgu;
   mod.multi = multi;
   mod.layouts = &layouts;

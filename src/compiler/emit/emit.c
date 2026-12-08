@@ -85,8 +85,8 @@ static void write_tail(EmitCx *cx, const EmitOptions *options) {
   }
 }
 
-bool emit_module(const MirModule *module, const MirData *data, const MirGlue *glue, const EmitOptions *options,
-                 MsStrBuild *out, MsStrBuild *why) {
+bool emit_module(const MirModule *module, const MirData *data, const EmitOptions *options, MsStrBuild *out,
+                 MsStrBuild *why) {
 #ifdef EMIT_TRIPLE
   ms_strbuild_printf(out, "target triple = \"%s\"\n", EMIT_TRIPLE);
 #endif
@@ -97,7 +97,6 @@ bool emit_module(const MirModule *module, const MirData *data, const MirGlue *gl
   cx.out = out;
   cx.layouts = &layouts;
   cx.data = data;
-  cx.glue = glue;
   cx.wide_leaves = options->wide_leaves;
   cx.poison_slots = options->poison_slots;
   EmitDebug debug;
@@ -175,8 +174,8 @@ static MsSpan cgu_source_name(const MirCgu *cgu) {
   return cgu->tag.len > 0 ? cgu->tag : ms_span_of_text("ms");
 }
 
-bool emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue, const MirCgu *cgu, bool multi,
-              const EmitOptions *options, MsStrBuild *out, MsStrBuild *why) {
+bool emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cgu, bool multi, const EmitOptions *options,
+              MsStrBuild *out, MsStrBuild *why) {
 #ifdef EMIT_TRIPLE
   ms_strbuild_printf(out, "target triple = \"%s\"\n", EMIT_TRIPLE);
 #endif
@@ -187,7 +186,6 @@ bool emit_cgu(const MirModule *module, const MirData *data, const MirGlue *glue,
   cx.out = out;
   cx.layouts = &layouts;
   cx.data = data;
-  cx.glue = glue;
   cx.cgu = multi ? cgu : NULL;
   cx.multi = multi;
   cx.wide_leaves = options->wide_leaves;

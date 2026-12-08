@@ -32,18 +32,17 @@ void ms_cli_canon_scratch_free(MsCanonKeyScratch *scratch);
  * so unchanged CGUs skip both `emit_cgu` and LLVM object compilation. Thread-safe when each worker passes its own
  * `scratch` and pre-resolved `llvm_id`. */
 MS_NONNULL void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
-                                        const MirModule *module, const MirData *data, const MirGlue *glue,
-                                        const MirCgu *cgu, bool multi, const EmitOptions *emit_opts,
-                                        bool opt_speed, bool opt_vectorize, bool opt_verify,
-                                        const uint8_t *func_pure, MsSpan module_source_name,
+                                        const MirModule *module, const MirData *data, const MirCgu *cgu,
+                                        bool multi, const EmitOptions *emit_opts, bool opt_speed, bool opt_vectorize,
+                                        bool opt_verify, const uint8_t *func_pure, MsSpan module_source_name,
                                         MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]);
 
 /* Computes the 32-hex cache key for one Cranelift Debug CGU object (`clx_emit_cgu`).
  * Thread-safe when each worker passes its own `scratch` and pre-resolved `cranelift_id`. */
 MS_NONNULL void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_id, MsSpan triple,
-                                  const MirModule *module, const MirData *data, const MirGlue *glue,
-                                  const MirCgu *cgu, bool multi, const ClOptions *options,
-                                  MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]);
+                                  const MirModule *module, const MirData *data, const MirCgu *cgu,
+                                  bool multi, const ClOptions *options, MsCanonKeyScratch *scratch,
+                                  uint8_t out_key[MS_CACHE_KEY_LEN]);
 
 /* Computes the 32-hex cache key for the synthetic `tables_set.o` object (`MsTableSet` ABI 4). */
 MS_NONNULL void ms_cli_tables_set_key(MsSpan compiler_id, MsSpan backend_id, MsSpan triple,

@@ -134,7 +134,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_IfaceData] = R1(0, MT_IFACE, MT_PTR), [MOP_IfaceIs] = R_C, [MOP_IfaceTag] = R1(0, MT_IFACE, MT_INT),
   [MOP_IfaceDestroy] = R1(0, MT_IFACE, MT_NO_RES), [MOP_Clone] = R_C, [MOP_Drop] = R1(0, MT_DROP, MT_NO_RES),
   [MOP_DropIf] = R2(0, MT_BOOL, MT_DROP, MT_NO_RES), [MOP_MoveOut] = R1(0, MT_DROP, MT_SAME0),
-  [MOP_Forget] = R1(0, MT_ANY, MT_NO_RES), [MOP_Slot] = R0(MI_TY, MT_PTR), [MOP_Load] = R1(MI_TY, MT_PTR, MT_IMM_TY),
+  [MOP_Forget] = R1(0, MT_ANY, MT_NO_RES), [MOP_Slot] = R_C, [MOP_Load] = R1(MI_TY, MT_PTR, MT_IMM_TY),
   [MOP_Take] = R1(MI_TY, MT_PTR, MT_IMM_TY), [MOP_Store] = R2(0, MT_PTR, MT_ANY, MT_NO_RES), [MOP_Put] = R2(0, MT_PTR, MT_ANY, MT_NO_RES),
   [MOP_ListAddr] = R2(0, MT_SEQ, MT_INT, MT_PTR), [MOP_ListAddrU] = R2(0, MT_SEQ, MT_INT, MT_PTR),
   [MOP_PtrField] = R1(MI_FIELD, MT_PTR, MT_PTR),
@@ -297,9 +297,14 @@ static const char *mvt_custom(const MvtCx *c) {
                 (c->res == MIR_PTR && mvt_elem_of(c, from, MK_OPT, &elem) && mir_layouts_opt_boxed(c->v->layouts, elem)));
     bool ok = c->has_res && ((mvt_is_int(c, from) && mvt_is_int(c, c->res)) ||
                              (mvt_is_float(c, from) && mvt_is_float(c, c->res)) ||
-                             (from == MIR_PTR && c->res == MIR_UINT64) || opt);
+                             (from == MIR_PTR && (c->res == MIR_UINT64 || mvt_kind(c, c->res) == MK_FN)) || opt);
     return mvt_want(ok, "conv takes matching int/float kinds or ptr/opt conversions");
   }
+  case MOP_Slot:
+    MVT_TRY(mvt_arity(c, 0));
+    return mvt_want(mvt_res_is(c, MIR_PTR) &&
+                    ((im->tag == MI_TY && im->a < c->m->types.kinds.len) || (im->tag == MI_INT && im->i > 0)),
+                    "bad slot");
   case MOP_ICmp: {
     MVT_TRY(mvt_arity(c, 2));
     if (im->tag != MI_CC || im->a > MCC_UGE) { return "missing condition"; }

@@ -98,7 +98,8 @@ static void declare_extern(EmitCx *cx, const MirExtern *def) {
   if (def->variadic) {
     ms_strbuild_printf(out, "%s...", first ? "" : ", ");
   }
-  ms_strbuild_printf(out, ")%s\n", def->noreturn ? " noreturn" : "");
+  ms_strbuild_printf(out, ")%s%s\n", def->role == MR_POSTS_FAULT ? " cold nounwind" : "",
+                     def->noreturn ? " noreturn" : "");
 }
 
 static void declare_externs(EmitCx *cx) {

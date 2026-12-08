@@ -11,7 +11,6 @@
 #include "base/arena.h"
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_data.h"
-#include "compiler/mir/mir_glue.h"
 #include "compiler/mir/mir_tables.h"
 
 typedef struct MirCgu {
@@ -42,8 +41,8 @@ typedef struct MirCguPlan {
 
 /* Builds a CGU partition of `module` (call after `mir_name_symbols` and `mir_data_name_symbols`).
  * When `single_unit` is true (or the module has <= 1 distinct source file), produces one single-unit CGU. */
-void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirGlue *glue,
-                        const MirTableInfo *full_tables, bool single_unit, MirCguPlan *out);
+void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, bool single_unit,
+                        MirCguPlan *out);
 
 void mir_cgu_plan_free(MirCguPlan *plan);
 
