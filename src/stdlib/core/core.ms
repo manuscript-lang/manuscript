@@ -466,6 +466,11 @@ export interface Clonable {
 	fn clone() Self
 }
 
+// A function type. There is nothing to implement: `fn(Int) Int` is Callable, `Int` is
+// not. The bound `F Callable` restricts a type parameter to function types, as
+// `CFn[F Callable]` does.
+export interface Callable { ... }
+
 /*
 A type whose values are plain data: no resource, function, interface value or runtime handle
 anywhere inside. Bytes cross a boundary only as data, so `json.parse`, `json.stringify` and the
