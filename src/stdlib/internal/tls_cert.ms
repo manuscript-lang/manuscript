@@ -318,11 +318,11 @@ fn append_unknown_attribute(var out BytesBuilder, extra DnExtra) Void {
 
 		header.append((0x80 + digits.length()).to_uint8() or 0)
 
-		var k = digits.length() - 1
+		var k = digits.length()
 
-		while k >= 0 {
-			header.append(digits[k])
+		while k > 0 {
 			k -= 1
+			header.append(digits[k])
 		}
 	}
 
@@ -454,10 +454,11 @@ fn dn_text(name ConstPtr[Void]?) String {
 	}
 
 	var out = BytesBuilder()
-	var idx = rdns.length() - 1
+	var idx = rdns.length()
 	var first = true
 
-	while idx >= 0 {
+	while idx > 0 {
+		idx -= 1
 		if not first { out.append(44) }
 		first = false
 
@@ -474,8 +475,6 @@ fn dn_text(name ConstPtr[Void]?) String {
 				escape_value(out, rdn.values[j])
 			}
 		}
-
-		idx -= 1
 	}
 
 	return out.drain_string() or ""

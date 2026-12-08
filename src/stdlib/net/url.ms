@@ -283,7 +283,7 @@ fn unescape(text Bytes, mode Int) Bytes? {
 
 // The bytes `data[start..stop]`.
 fn sub(data Bytes, start, stop UInt) Bytes {
-	if start < 0 or start > stop or stop > data.length() { return empty() }
+	if start > stop or stop > data.length() { return empty() }
 	return data.view(start, stop).clone()
 }
 
@@ -340,12 +340,12 @@ fn is_alpha(c Int) Bool {
 
 // The index of the last `byte` in `data`, or -1.
 fn last_index(data Bytes, byte Int) Int {
-	var i = data.length() - 1
+	var i = data.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if data.get(i).to_int() == byte { return i }
 
-		i -= 1
 	}
 
 	return -1

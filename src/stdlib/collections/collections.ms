@@ -12,7 +12,7 @@ export type List[T] {
 
 // Returns an element, or `default` when the index is out of range.
 fn hold List[T].get_or(index UInt, hold default T) &T {
-	if index >= 0 and index < self.length() { return self[index] }
+	if index < self.length() { return self[index] }
 	return default
 }
 
@@ -79,12 +79,12 @@ fn List[T].find_index(predicate fn(T) Bool) UInt? {
 
 // Searches from the end and returns the last matching zero-based index, or `null`.
 fn List[T].find_last_index(predicate fn(T) Bool) UInt? {
-	var i = self.length() - 1
+	var i = self.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if predicate(self[i]) { return i }
 
-		i -= 1
 	}
 
 	return null
@@ -159,11 +159,11 @@ fn List[T].fold[A](move initial A, step fn(A, T) A) A {
 // Combines the values from right to left with `step`, starting with `initial`.
 fn List[T].fold_right[A](move initial A, step fn(A, T) A) A {
 	var acc = initial
-	var i = self.length() - 1
+	var i = self.length()
 
-	while i >= 0 {
-		acc = step(acc, self[i])
+	while i > 0 {
 		i -= 1
+		acc = step(acc, self[i])
 	}
 
 	return acc
@@ -315,12 +315,12 @@ fn hold List[T].find(predicate fn(T) Bool) &T? {
 // Searches from the end and returns the last element for which `predicate` is true as a
 // view of this list, or `null`.
 fn hold List[T].find_last(predicate fn(T) Bool) &T? {
-	var i = self.length() - 1
+	var i = self.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if predicate(self[i]) { return self[i] }
 
-		i -= 1
 	}
 
 	return null
@@ -395,12 +395,12 @@ fn List[T Equal].index_of(value T) UInt? {
 // Returns the zero-based index of the last element equal to `value`, or `null`.
 // Elements must implement `Equal`.
 fn List[T Equal].last_index_of(value T) UInt? {
-	var i = self.length() - 1
+	var i = self.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if self[i].equals(value) { return i }
 
-		i -= 1
 	}
 
 	return null
@@ -694,11 +694,11 @@ fn Map[T, U].fold[A](move initial A, step fn(A, T, U) A) A {
 fn Map[T, U].fold_right[A](move initial A, step fn(A, T, U) A) A {
 	var acc = initial
 	keys := self.keys()
-	var i = keys.length() - 1
+	var i = keys.length()
 
-	while i >= 0 {
-		acc = step(acc, keys[i], self[keys[i]])
+	while i > 0 {
 		i -= 1
+		acc = step(acc, keys[i], self[keys[i]])
 	}
 
 	return acc
@@ -834,15 +834,15 @@ fn Map[T Hashable & Clonable, U Clonable].find_last(
 	predicate fn(T, U) Bool
 ) MapEntry[T, U]? {
 	keys := self.keys()
-	var i = keys.length() - 1
+	var i = keys.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		value := self[keys[i]]
 		if predicate(keys[i], value) {
 			return MapEntry(key: keys[i].clone(), value: value)
 		}
 
-		i -= 1
 	}
 
 	return null
@@ -955,11 +955,11 @@ fn Set[T].fold[A](move initial A, step fn(A, T) A) A {
 fn Set[T].fold_right[A](move initial A, step fn(A, T) A) A {
 	var acc = initial
 	values := self.values()
-	var i = values.length() - 1
+	var i = values.length()
 
-	while i >= 0 {
-		acc = step(acc, values[i])
+	while i > 0 {
 		i -= 1
+		acc = step(acc, values[i])
 	}
 
 	return acc
@@ -977,12 +977,12 @@ fn Set[T Hashable & Clonable].find(predicate fn(T) Bool) T? {
 // true, or `null`.
 fn Set[T Hashable & Clonable].find_last(predicate fn(T) Bool) T? {
 	values := self.values()
-	var i = values.length() - 1
+	var i = values.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if predicate(values[i]) { return values[i].clone() }
 
-		i -= 1
 	}
 
 	return null
@@ -1118,9 +1118,6 @@ export type SearchResult {
 // `max_items` or the allocation limit returns `EOVERFLOW`.
 export fn filled[T Clonable](value T, count UInt, max_items UInt?) List[T]! {
 	limit := max_items or 9223372036854775807
-	if count < 0 or limit < 0 {
-		return error(Error("invalid input", kind: "EINVAL"))
-	}
 	if count > limit or count > MAX_LIST_ITEMS {
 		return error(Error("limit exceeded", kind: "EOVERFLOW"))
 	}

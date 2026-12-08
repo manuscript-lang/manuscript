@@ -6,8 +6,8 @@ import (
 // ms: clonable
 export type HeaderStore {
 	blob BytesBuilder
-	groups List[Int]
-	vals List[Int]
+	groups List[UInt]
+	vals List[UInt]
 }
 
 export CANON_UPPER List[UInt8] := [
@@ -56,7 +56,7 @@ export fn header_ascii_upper(b Int) Int {
 }
 
 export fn header_valid_name_range(hold b Bytes, off, len UInt) Bool {
-	if len <= 0 or off < 0 or off + len > b.length() { return false }
+	if len <= 0 or off + len > b.length() { return false }
 
 	var i = off
 	end := off + len
@@ -76,7 +76,7 @@ export fn header_valid_name(hold b Bytes) Bool {
 
 export fn header_valid_value_range(hold b Bytes, off, len UInt) Bool {
 	if len <= 0 { return true }
-	if off < 0 or off + len > b.length() { return false }
+	if off + len > b.length() { return false }
 
 	var i = off
 	end := off + len
@@ -95,11 +95,11 @@ export fn header_valid_value(hold b Bytes) Bool {
 	return header_valid_value_range(b, 0, b.length())
 }
 
-export fn header_eq_ci_range(hold a Bytes, aoff, alen Int, hold b Bytes) Bool {
+export fn header_eq_ci_range(hold a Bytes, aoff, alen UInt, hold b Bytes) Bool {
 	blen := b.length()
-	if alen < 0 or alen != blen or aoff < 0 or aoff + alen > a.length() { return false }
+	if alen != blen or aoff + alen > a.length() { return false }
 
-	var i = 0
+	var i UInt = 0
 
 	while i < alen {
 		ai := a[aoff + i].to_int()
@@ -121,7 +121,7 @@ export fn header_store_append_canonical(
 	off,
 	len UInt,
 ) Void {
-	if len <= 0 or off < 0 or off + len > src.length() { return }
+	if len <= 0 or off + len > src.length() { return }
 
 	var upper = true
 	var i = off
@@ -150,11 +150,11 @@ export fn header_store_append_canonical(
 	}
 }
 
-fn span_cmp(hold blob Bytes, aoff Int, alen UInt, boff Int, blen UInt) Int {
+fn span_cmp(hold blob Bytes, aoff UInt, alen UInt, boff UInt, blen UInt) Int {
 	n UInt := if alen < blen { alen } else { blen }
 	total := blob.length()
 
-	if n > 0 and aoff >= 0 and boff >= 0 and aoff + n <= total and boff + n <= total {
+	if n > 0 and aoff + n <= total and boff + n <= total {
 		var i UInt = 0
 
 		while i < n {
@@ -397,7 +397,7 @@ export fn header_store_first_utf8(hold store HeaderStore, name String) String? {
 	vfirst := store.groups[base + 2]
 	vcount := store.groups[base + 3]
 	bv := store.blob.view(0, store.blob.length())
-	var i = 0
+	var i UInt = 0
 
 	while i < vcount {
 		vi := (vfirst + i) * 2
@@ -421,7 +421,7 @@ export fn header_store_values(hold store HeaderStore, name String) List[Bytes]? 
 	vcount := store.groups[base + 3]
 	bv := store.blob.view(0, store.blob.length())
 	var out List[Bytes] = []
-	var i = 0
+	var i UInt = 0
 
 	while i < vcount {
 		vi := (vfirst + i) * 2
@@ -455,15 +455,15 @@ export fn header_store_names(hold store HeaderStore) List[String] {
 
 export fn header_store_from_spans(
 	hold raw Bytes,
-	spans List[Int],
-	count Int,
+	spans List[UInt],
+	count UInt,
 	var store HeaderStore,
 ) Void {
 	header_store_reset(store)
 	if count <= 0 { return }
 
 	var total UInt = 0
-	var i = 0
+	var i UInt = 0
 
 	while i < count {
 		sbase := i * 4
@@ -474,15 +474,15 @@ export fn header_store_from_spans(
 	store.blob.reserve(total)
 
 	var gc = 0
-	var vc = 0
-	var gidx = 0
+	var vc UInt = 0
+	var gidx UInt = 0
 
 	while gidx < count * 4 {
 		store.groups.append(0)
 		gidx += 1
 	}
 
-	var vidx = 0
+	var vidx UInt = 0
 
 	while vidx < count * 2 {
 		store.vals.append(0)

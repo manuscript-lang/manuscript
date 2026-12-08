@@ -61,7 +61,7 @@ fn os_u64() Int! {
 // Returns an unbiased integer from `min` up to `min + width`, where `width` is the
 // 64-bit pattern of a positive count. Draws 64-bit words shifted to the width's bit
 // length and redraws those at or past the width.
-fn draw_below(min, width UInt) UInt! {
+fn draw_below(min, width Int) Int! {
 	var bits = 0
 	var rest = width
 
@@ -87,8 +87,8 @@ fn draw_below(min, width UInt) UInt! {
 // An integer at least `min` and below `max_exclusive` (below the largest Int when
 // null).
 // ms: effect std.random.read
-export fn draw_int(min UInt, max_exclusive Int?) Int! {
-	max UInt := max_exclusive or max_int
+export fn draw_int(min Int, max_exclusive Int?) Int! {
+	max := max_exclusive or max_int
 	if min >= max { return error(invalid_input()) }
 
 	return draw_below(min, wrapping_subtract(max, min))

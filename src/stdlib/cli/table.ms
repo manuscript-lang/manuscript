@@ -85,15 +85,15 @@ fn Table.render() String {
 		}
 
 		row := self.rows[index]
-		var last = row.length() - 1
-		while last >= 0 and row[last].is_empty() {
-			last -= 1
+		var shown = row.length()
+		while shown > 0 and row[shown - 1].is_empty() {
+			shown -= 1
 		}
-		if last < 0 { continue }
+		if shown == 0 { continue }
 
 		out += lead
 
-		for col in 0..last + 1 {
+		for col in 0..shown {
 			if col > 0 {
 				out += gap
 			}
@@ -102,7 +102,7 @@ fn Table.render() String {
 			before := self.before(col, spare)
 			out += "".pad_start(before, " ")
 			out += row[col]
-			if col < last {
+			if col + 1 < shown {
 				out += "".pad_start(spare - before, " ")
 			}
 		}

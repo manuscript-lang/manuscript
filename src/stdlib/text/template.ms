@@ -834,9 +834,10 @@ fn var Run.write(text String) Void! {
 }
 
 fn Run.lookup(parts List[String]) JsonValue? {
-	var i = self.frames.length() - 1
+	var i = self.frames.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		found := self.frames[i].get(parts[0])
 
 		if found != null {
@@ -844,7 +845,6 @@ fn Run.lookup(parts List[String]) JsonValue? {
 			return descend(found, parts)
 		}
 
-		i -= 1
 	}
 
 	return null
@@ -1118,14 +1118,14 @@ fn magnitude_compare(a, b String) Int {
 fn magnitude_sum(a, b String, subtract Bool) String {
 	left := a.chars()
 	right := b.chars()
-	var i = left.length() - 1
-	var j = right.length() - 1
+	var i = left.length()
+	var j = right.length()
 	var carry = 0
 	var out = ""
 
-	while i >= 0 or j >= 0 {
-		x := if i >= 0 { (left[i].parse_int() or 0) } else { 0 }
-		y := if j >= 0 { (right[j].parse_int() or 0) } else { 0 }
+	while i > 0 or j > 0 {
+		x := if i > 0 { (left[i - 1].parse_int() or 0) } else { 0 }
+		y := if j > 0 { (right[j - 1].parse_int() or 0) } else { 0 }
 		var digit = x + (if subtract { -y } else { y }) + carry
 		carry = 0
 
@@ -1138,8 +1138,8 @@ fn magnitude_sum(a, b String, subtract Bool) String {
 		}
 
 		out += f"{digit}"
-		i -= 1
-		j -= 1
+		if i > 0 { i -= 1 }
+		if j > 0 { j -= 1 }
 	}
 
 	if carry > 0 { out += "1" }

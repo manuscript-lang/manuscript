@@ -926,7 +926,7 @@ fn BigInt.to_float() Float? {
 }
 
 // Returns the value as an Int, or null when it is outside Int's range.
-fn BigInt.to_int() UInt? {
+fn BigInt.to_int() Int? {
 	return msstd_bigint_to_int(self)
 }
 

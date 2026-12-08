@@ -69,11 +69,10 @@ fn var Screen.render(rows List[String], cursor_row, cursor_column Int) String {
 		diff = 0
 	} else {
 		target := if diff > last { last } else { diff }
-		target_row := if target < 0 { 0 } else { target }
-		out += vertical(at, target_row)
-		at = target_row
+		out += vertical(at, target)
+		at = target
 
-		if diff > last and last >= 0 and diff < rows.length() {
+		if diff > last and diff < rows.length() {
 			// Only new rows: step below the last drawn one.
 			out += "\r\n"
 			at = diff

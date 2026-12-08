@@ -159,22 +159,22 @@ type Step {
 // `new`, deletions before insertions within a change.
 fn middle_steps(old, new List[String], shift UInt) List[Step] {
 	var table = (0..old.length() + 1).map(_row => [0].repeated(new.length() + 1))
-	var i = old.length() - 1
+	var i = old.length()
 
-	while i >= 0 {
-		var j = new.length() - 1
+	while i > 0 {
+		i -= 1
+		var j = new.length()
 
-		while j >= 0 {
+		while j > 0 {
+			j -= 1
 			if old[i] == new[j] {
 				table[i].set(j, table[i + 1][j + 1] + 1)
 			} else {
 				table[i].set(j, table[i + 1][j].max(table[i][j + 1]))
 			}
 
-			j -= 1
 		}
 
-		i -= 1
 	}
 
 	var steps List[Step] = []

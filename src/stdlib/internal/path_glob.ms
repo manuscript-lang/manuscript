@@ -16,7 +16,7 @@ fn invalid_glob() Error {
 
 fn slice_bytes(data Bytes, start, end UInt) Bytes {
 	clamped UInt := if end < data.length() { end } else { data.length() }
-	if start < 0 or start >= clamped { return Bytes([]) }
+	if start >= clamped { return Bytes([]) }
 
 	return data.view(start, clamped).clone()
 }
@@ -322,11 +322,11 @@ fn format_range_element(spec RangeSpec, n Int) Bytes {
 		out.append(48)
 	}
 
-	var idx = digits.length() - 1
+	var idx = digits.length()
 
-	while idx >= 0 {
-		out.append(digits[idx])
+	while idx > 0 {
 		idx -= 1
+		out.append(digits[idx])
 	}
 
 	return out.build()

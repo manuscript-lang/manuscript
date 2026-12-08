@@ -478,19 +478,19 @@ fn write_sorted_h1_headers(var out BytesBuilder, hold hdrs HeaderStore) Void {
 		cur := order[i]
 		aoff := hdrs.groups[cur * 4]
 		alen := hdrs.groups[(cur * 4) + 1]
-		var j = i - 1
+		var j = i
 
-		while j >= 0 {
-			other := order[j]
+		while j > 0 {
+			other := order[j - 1]
 			boff := hdrs.groups[other * 4]
 			blen := hdrs.groups[(other * 4) + 1]
 			if cmp_canonical(bv, aoff, alen, boff, blen) >= 0 { break }
 
-			order[j + 1] = other
+			order[j] = other
 			j -= 1
 		}
 
-		order[j + 1] = cur
+		order[j] = cur
 		i += 1
 	}
 
@@ -1959,7 +1959,7 @@ fn h2_writer_loop(raw Ptr[Void]) Void {
 
 		chunk := h2_send_next(ng)
 
-		if not chunk.ok or chunk.len < 0 {
+		if not chunk.ok {
 			ms_serve_rt_conn_close(rc)
 			break
 		}

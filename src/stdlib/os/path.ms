@@ -521,13 +521,13 @@ fn parse_core(windows Bool, text, original String) PathParts {
 	var directory_end UInt = 0
 
 	if end > root_core {
-		var at = end - 1
-		while at >= 0 and data[at].to_int() != 47 { at -= 1 }
+		var start = end
+		while start > 0 and data[start - 1].to_int() != 47 { start -= 1 }
 		base_end = end
 
-		if at >= 0 {
-			base_start = at + 1
-			directory_end = at
+		if start > 0 {
+			base_start = start
+			directory_end = start - 1
 		} else if windows and root_len == 2 {
 			base_start = 2
 			directory_end = root_len

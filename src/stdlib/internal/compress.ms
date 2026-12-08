@@ -353,11 +353,6 @@ export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
 }
 
 export fn zlib_compress(data Bytes, format, level Int, max_bytes UInt?) Bytes! {
-	if max_bytes != null {
-		m := max_bytes
-		if m < 0 { return error(invalid_input()) }
-	}
-
 	if level < 0 or level > 9 { return error(invalid_input()) }
 
 	var enc = zlib_encoder_new(format, level)?

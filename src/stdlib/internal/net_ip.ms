@@ -240,11 +240,11 @@ fn append_u16_hex(var out BytesBuilder, value Int) Void {
 		v /= 16
 	}
 
-	var i = digits.length() - 1
+	var i = digits.length()
 
-	while i >= 0 {
-		out.append(digits[i])
+	while i > 0 {
 		i -= 1
+		out.append(digits[i])
 	}
 }
 

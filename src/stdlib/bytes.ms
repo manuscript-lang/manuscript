@@ -82,7 +82,7 @@ fn Bytes.get(index UInt) UInt8 {
 
 // Returns an unsigned byte, or `default` when the index is out of range.
 fn Bytes.get_or(index UInt, default UInt8) UInt8 {
-	if index >= 0 and index < self.length() {
+	if index < self.length() {
 		return self[index]
 	}
 	return default

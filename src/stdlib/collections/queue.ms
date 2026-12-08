@@ -179,7 +179,7 @@ fn sift_down[T Comparable](var queue PriorityQueue[T], start UInt) Void {
 	parents := size / 2
 	var at = start
 
-	while at >= 0 and at < parents {
+	while at < parents {
 		left UInt := at * 2 + 1
 		right UInt := left + 1
 

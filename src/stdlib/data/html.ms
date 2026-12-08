@@ -1398,24 +1398,24 @@ fn var Parser.oe_remove(n Int) Void {
 
 // The position of the last occurrence of `n` in the open elements, or -1.
 fn Parser.oe_index(n Int) Int {
-	var i = self.oe.length() - 1
+	var i = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if self.oe[i] == n { return i }
 
-		i -= 1
 	}
 
 	return -1
 }
 
 fn Parser.afe_index(n Int) Int {
-	var i = self.afe.length() - 1
+	var i = self.afe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if self.afe[i] == n { return i }
 
-		i -= 1
 	}
 
 	return -1
@@ -1461,9 +1461,10 @@ fn Parser.scope_index(s, m1, m2, m3 Int) Int {
 		return -1
 	}
 
-	var i = self.oe.length() - 1
+	var i = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		n := self.oe[i]
 		a := self.atom[n]
 		v := self.ns[n]
@@ -1484,7 +1485,6 @@ fn Parser.scope_index(s, m1, m2, m3 Int) Int {
 
 		if s <= SCOPE_BUTTON and stop_atom(v, a) { return -1 }
 
-		i -= 1
 	}
 
 	return -1
@@ -1503,9 +1503,10 @@ fn Parser.element_in_scope(s, m1, m2, m3 Int) Bool {
 }
 
 fn var Parser.clear_stack_to_context(s Int) Void {
-	var i = self.oe.length() - 1
+	var i = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		a := self.atom[self.oe[i]]
 		var hit = false
 
@@ -1528,7 +1529,6 @@ fn var Parser.clear_stack_to_context(s Int) Void {
 			return
 		}
 
-		i -= 1
 	}
 }
 
@@ -1574,12 +1574,12 @@ fn Parser.should_foster_parent() Bool {
 }
 
 fn Parser.oe_last_atom(atom Int) Int {
-	var i = self.oe.length() - 1
+	var i = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		if self.atom[self.oe[i]] == atom { return i }
 
-		i -= 1
 	}
 
 	return -1
@@ -1762,9 +1762,10 @@ fn var Parser.reconstruct_active_formatting_elements() Void {
 }
 
 fn var Parser.reset_insertion_mode() Void {
-	var i = self.oe.length() - 1
+	var i = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		n := self.oe[i]
 		last := i == 0
 		a := self.atom[n]
@@ -1872,7 +1873,6 @@ fn var Parser.reset_insertion_mode() Void {
 			return
 		}
 
-		i -= 1
 	}
 }
 
@@ -2133,9 +2133,10 @@ fn var Parser.in_head_im() Bool {
 
 			self.generate_implied_end_tags(-1)
 
-			var i = self.oe.length() - 1
+			var i = self.oe.length()
 
-			while i >= 0 {
+			while i > 0 {
+				i -= 1
 				n := self.oe[i]
 
 				if self.ns[n] == NS_HTML and self.atom[n] == A_TEMPLATE {
@@ -2143,7 +2144,6 @@ fn var Parser.in_head_im() Bool {
 					break
 				}
 
-				i -= 1
 			}
 
 			self.clear_active_formatting_elements()
@@ -2482,9 +2482,10 @@ fn var Parser.in_body_start_tag() Bool {
 // The `li` / `dd` / `dt` loop of the start-tag rules: closes an open item of the same
 // kind.
 fn var Parser.close_list_item(a1, a2 Int) Void {
-	var i = self.oe.length() - 1
+	var i = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		node := self.oe[i]
 		a := self.atom[node]
 
@@ -2496,7 +2497,6 @@ fn var Parser.close_list_item(a1, a2 Int) Void {
 			or a == A_P
 			or not self.is_special_element(node)
 		) {
-			i -= 1
 			continue
 		}
 
@@ -2590,9 +2590,10 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 
 	for _round in 0..8 {
 		var formatting = -1
-		var j = self.afe.length() - 1
+		var j = self.afe.length()
 
-		while j >= 0 {
+		while j > 0 {
+			j -= 1
 			n := self.afe[j]
 			if self.kind[n] == K_MARKER { break }
 
@@ -2601,7 +2602,6 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 				break
 			}
 
-			j -= 1
 		}
 
 		if formatting < 0 {
@@ -2711,9 +2711,10 @@ fn var Parser.in_body_end_tag_formatting(tag_atom Int, tag_name String) Void {
 }
 
 fn var Parser.in_body_end_tag_other(tag_atom Int, tag_name String) Void {
-	var i = self.oe.length() - 1
+	var i = self.oe.length()
 
-	while i >= 0 {
+	while i > 0 {
+		i -= 1
 		n := self.oe[i]
 
 		if self.atom[n] == tag_atom and (tag_atom != 0 or self.data[n] == tag_name) {
@@ -2723,7 +2724,6 @@ fn var Parser.in_body_end_tag_other(tag_atom Int, tag_name String) Void {
 
 		if self.is_special_element(n) { break }
 
-		i -= 1
 	}
 }
 
@@ -3327,15 +3327,15 @@ fn var Parser.in_select_in_table_im() Bool {
 				return true
 			}
 
-			var i = self.oe.length() - 1
+			var i = self.oe.length()
 
-			while i >= 0 {
+			while i > 0 {
+				i -= 1
 				if self.atom[self.oe[i]] == A_SELECT {
 					self.oe_truncate(i)
 					break
 				}
 
-				i -= 1
 			}
 
 			self.reset_insertion_mode()
@@ -3407,9 +3407,10 @@ fn var Parser.in_template_im() Bool {
 
 		self.generate_implied_end_tags(-1)
 
-		var i = self.oe.length() - 1
+		var i = self.oe.length()
 
-		while i >= 0 {
+		while i > 0 {
+			i -= 1
 			n := self.oe[i]
 
 			if self.ns[n] == NS_HTML and self.atom[n] == A_TEMPLATE {
@@ -3417,7 +3418,6 @@ fn var Parser.in_template_im() Bool {
 				break
 			}
 
-			i -= 1
 		}
 
 		self.clear_active_formatting_elements()
@@ -3642,9 +3642,10 @@ fn var Parser.parse_foreign_content() Bool {
 		if self.tok_atom == A_FONT and self.tok_font_has_style_attribute() { breakout = true }
 
 		if breakout {
-			var i = self.oe.length() - 1
+			var i = self.oe.length()
 
-			while i >= 0 {
+			while i > 0 {
+				i -= 1
 				n := self.oe[i]
 
 				if (
@@ -3656,7 +3657,6 @@ fn var Parser.parse_foreign_content() Bool {
 					break
 				}
 
-				i -= 1
 			}
 
 			return false
@@ -3688,9 +3688,10 @@ fn var Parser.parse_foreign_content() Bool {
 			self.has_self_closing = false
 		}
 	} else if self.tok_ty == T_END {
-		var i = self.oe.length() - 1
+		var i = self.oe.length()
 
-		while i >= 0 {
+		while i > 0 {
+			i -= 1
 			n := self.oe[i]
 			if self.ns[n] == NS_HTML {
 				return self.run_im(self.im)
@@ -3701,7 +3702,6 @@ fn var Parser.parse_foreign_content() Bool {
 				break
 			}
 
-			i -= 1
 		}
 
 		return true

@@ -13,7 +13,8 @@ import (
 )
 
 I64_MAX := 9223372036854775807
-MAX_H1_BUF := 1073741824
+NO_LIMIT UInt := 9223372036854775807
+MAX_H1_BUF UInt := 1073741824
 H1_PARSE_PARTIAL := 0
 H1_PARSE_COMPLETE := 1
 H1_PARSE_BAD := 2
@@ -26,30 +27,32 @@ H1_DEC_DATA := 1
 H1_DEC_DATA_END := 2
 H1_DEC_TRAILER := 3
 export H1_DEC_DONE := 4
-MAX_CHUNK_LINE := 4096
-MAX_TRAILER_BYTES := 8192
+MAX_CHUNK_LINE UInt := 4096
+MAX_TRAILER_BYTES UInt := 8192
 
 export type H1ParseResult {
-	state, used, minor, method_code, method_len, target_off, target_len, bad_status Int
+	state, minor, method_code, bad_status Int
+	used, method_len, target_off, target_len UInt
 	bad_reason String
 }
 
 export type H1RawHdrs {
 	blob BytesBuilder
-	groups List[Int]
-	gc Int
-	vals List[Int]
-	vc Int
+	groups List[UInt]
+	gc UInt
+	vals List[UInt]
+	vc UInt
 }
 
 export type H1ParseRawResult {
-	state, used, minor, method_code, method_len, target_off, target_len, bad_status, hosts, host_off, host_len Int
+	state, minor, method_code, bad_status Int
+	used, method_len, target_off, target_len, hosts, host_off, host_len UInt
 	has_close, has_keep_alive, expect_continue, has_upgrade, has_cl, has_te, text Bool
 	bad_reason String
 }
 
 export type H1Scan {
-	hosts, host_off, host_len Int
+	hosts, host_off, host_len UInt
 	has_close, has_keep_alive, expect_continue, has_upgrade, text Bool
 }
 
@@ -60,19 +63,20 @@ export type H1Framing {
 }
 
 export type H1BodyDecoder {
-	mode, state, remaining, size_len, trailer_len Int
+	mode, state Int
+	remaining, size_len, trailer_len UInt
 	line BytesBuilder
 }
 
 export type H1BodyFeedResult {
 	ok, progress Bool
-	used Int
+	used UInt
 	error_text String
 }
 
-export fn h1_make_ints(cap Int) List[Int] {
-	var out List[Int] = []
-	var i = 0
+export fn h1_make_ints(cap UInt) List[UInt] {
+	var out List[UInt] = []
+	var i UInt = 0
 
 	while i < cap {
 		out.append(0)
@@ -82,7 +86,7 @@ export fn h1_make_ints(cap Int) List[Int] {
 	return out
 }
 
-export fn h1_ensure_ints(var buf List[Int], need UInt) Void {
+export fn h1_ensure_ints(var buf List[UInt], need UInt) Void {
 	cur := buf.length()
 	if cur >= need { return }
 
@@ -103,7 +107,7 @@ fn to_u8(v Int) UInt8 {
 	return v.to_uint8() or 0
 }
 
-fn u8(hold b Bytes, i Int) Int {
+fn u8(hold b Bytes, i UInt) Int {
 	return b[i].to_int()
 }
 
@@ -209,13 +213,13 @@ fn bad_result(status Int, move reason String) H1ParseResult {
 export fn h1_parse_request(
 	hold raw Bytes,
 	max_header UInt,
-	var spans List[Int],
+	var spans List[UInt],
 	var hdrs HeaderStore,
 ) H1ParseResult {
 	len := raw.length()
 	if len == 0 { return partial_result() }
 
-	limit UInt := if max_header > 0 { max_header } else { I64_MAX }
+	limit UInt := if max_header > 0 { max_header } else { NO_LIMIT }
 	nl0 := raw.index_of_byte(10, 0)
 
 	if nl0 == null {
@@ -289,7 +293,7 @@ export fn h1_parse_request(
 	}
 
 	var pos = nl + 1
-	var count = 0
+	var count UInt = 0
 	spans.clear()
 
 	while true {
@@ -330,7 +334,7 @@ export fn h1_parse_request(
 		}
 
 		var k = pos
-		var colon = -1
+		var colon UInt = 0
 
 		while k < lend {
 			b := u8(raw, k)
@@ -379,9 +383,9 @@ export fn h1_parse_request(
 	}
 }
 
-fn has_token_ci(hold bv Bytes, off, len Int, target String) Bool {
+fn has_token_ci(hold bv Bytes, off, len UInt, target String) Bool {
 	tb := target.view_bytes()
-	var i = 0
+	var i UInt = 0
 
 	while i < len {
 		while i < len {
@@ -391,7 +395,7 @@ fn has_token_ci(hold bv Bytes, off, len Int, target String) Bool {
 			i += 1
 		}
 
-		start := i
+		start UInt := i
 
 		while i < len {
 			c := u8(bv, off + i)
@@ -409,9 +413,9 @@ fn has_token_ci(hold bv Bytes, off, len Int, target String) Bool {
 }
 
 export fn h1_scan(hdrs HeaderStore) H1Scan {
-	var hosts = 0
-	var host_off = 0
-	var host_len = 0
+	var hosts UInt = 0
+	var host_off UInt = 0
+	var host_len UInt = 0
 	var has_close = false
 	var has_keep_alive = false
 	var expect_continue = false
@@ -428,8 +432,8 @@ export fn h1_scan(hdrs HeaderStore) H1Scan {
 		base := g * 4
 		noff := hdrs.groups[base]
 		nlen := hdrs.groups[base + 1]
-		vfirst := hdrs.groups[base + 2]
-		vcount := hdrs.groups[base + 3]
+		vfirst UInt := hdrs.groups[base + 2]
+		vcount UInt := hdrs.groups[base + 3]
 
 		if nlen == 4 and header_eq_ci_range(bv, noff, 4, host_n) {
 			hosts = vcount
@@ -439,12 +443,12 @@ export fn h1_scan(hdrs HeaderStore) H1Scan {
 				host_len = hdrs.vals[(vfirst * 2) + 1]
 			}
 		} else if nlen == 10 and header_eq_ci_range(bv, noff, 10, conn_n) {
-			var v = 0
+			var v UInt = 0
 
 			while v < vcount {
 				vi := (vfirst + v) * 2
-				vo := hdrs.vals[vi]
-				vl := hdrs.vals[vi + 1]
+				vo UInt := hdrs.vals[vi]
+				vl UInt := hdrs.vals[vi + 1]
 				if has_token_ci(bv, vo, vl, "close") { has_close = true }
 				if has_token_ci(bv, vo, vl, "keep-alive") {
 					has_keep_alive = true
@@ -454,7 +458,7 @@ export fn h1_scan(hdrs HeaderStore) H1Scan {
 			}
 		} else if nlen == 6 and header_eq_ci_range(bv, noff, 6, exp_n) {
 			exp_v := "100-continue".view_bytes()
-			var v = 0
+			var v UInt = 0
 
 			while v < vcount {
 				vi := (vfirst + v) * 2
@@ -502,11 +506,11 @@ fn bad_framing(has_te Bool, status Int, move reason String) H1Framing {
 
 export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
 	var has_te = false
-	var te_first = 0
-	var te_count = 0
+	var te_first UInt = 0
+	var te_count UInt = 0
 	var has_cl = false
-	var cl_first = 0
-	var cl_count = 0
+	var cl_first UInt = 0
+	var cl_count UInt = 0
 	gc := hdrs.groups.length() / 4
 	bv := hdrs.blob.view(0, hdrs.blob.length())
 	te_n := "Transfer-Encoding".view_bytes()
@@ -546,20 +550,20 @@ export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
 		chunked_s := "chunked".view_bytes()
 		var chunked_count = 0
 		var token_count = 0
-		var v = 0
+		var v UInt = 0
 
 		while v < te_count {
 			vi := (te_first + v) * 2
 			vo := hdrs.vals[vi]
 			vl := hdrs.vals[vi + 1]
-			var i = 0
+			var i UInt = 0
 
 			while i < vl {
 				while i < vl and (u8(bv, vo + i) == 32 or u8(bv, vo + i) == 9) {
 					i += 1
 				}
 
-				start := i
+				start UInt := i
 				while i < vl and u8(bv, vo + i) != 44 {
 					i += 1
 				}
@@ -575,7 +579,7 @@ export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
 					end -= 1
 				}
 
-				tlen := end - start
+				tlen UInt := end - start
 				if tlen <= 0 {
 					return bad_framing(true, 400, "invalid Transfer-Encoding")
 				}
@@ -610,7 +614,7 @@ export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
 
 	if has_cl {
 		var parsed = -1
-		var v = 0
+		var v UInt = 0
 
 		while v < cl_count {
 			vi := (cl_first + v) * 2
@@ -619,7 +623,7 @@ export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
 			if vl <= 0 { return bad_framing(false, 400, "invalid Content-Length") }
 
 			var val = 0
-			var k = 0
+			var k UInt = 0
 
 			while k < vl {
 				d := u8(bv, vo + k)
@@ -665,7 +669,7 @@ export fn h1_request_framing(minor Int, hdrs HeaderStore) H1Framing {
 	)
 }
 
-export fn h1_body_new(mode, remaining Int) H1BodyDecoder {
+export fn h1_body_new(mode Int, remaining UInt) H1BodyDecoder {
 	return H1BodyDecoder(
 		mode: mode,
 		state: if mode == H1_BODY_CHUNKED { H1_DEC_SIZE } else { H1_DEC_DONE },
@@ -676,7 +680,7 @@ export fn h1_body_new(mode, remaining Int) H1BodyDecoder {
 	)
 }
 
-export fn h1_body_reset(var dec H1BodyDecoder, mode, remaining Int) Void {
+export fn h1_body_reset(var dec H1BodyDecoder, mode Int, remaining UInt) Void {
 	dec.mode = mode
 	dec.state = if mode == H1_BODY_CHUNKED { H1_DEC_SIZE } else { H1_DEC_DONE }
 	dec.remaining = remaining
@@ -713,12 +717,12 @@ fn parse_chunk_size_slice(hold bv Bytes) Int {
 	n := bv.length()
 	if n <= 0 { return -1 }
 
-	var end = 0
+	var end UInt = 0
 	while end < n and u8(bv, end) != 59 {
 		end += 1
 	}
 
-	var start = 0
+	var start UInt = 0
 	while start < end and (u8(bv, start) == 32 or u8(bv, start) == 9) {
 		start += 1
 	}
@@ -728,7 +732,7 @@ fn parse_chunk_size_slice(hold bv Bytes) Int {
 	if end == start or (end - start) > 16 { return -1 }
 
 	var val = 0
-	var i = start
+	var i UInt = start
 
 	while i < end {
 		d := hex_digit(u8(bv, i))
@@ -759,7 +763,7 @@ fn valid_trailer_slice(hold bv Bytes) Bool {
 	if n <= 0 { return false }
 
 	var i UInt = 0
-	var colon = -1
+	var colon UInt = 0
 
 	while i < n {
 		b := u8(bv, i)
@@ -888,7 +892,7 @@ export fn h1_body_feed(
 					if sz == 0 {
 						dec.state = H1_DEC_TRAILER
 					} else {
-						dec.remaining = sz
+						dec.remaining = sz.to_uint64() or 0
 						dec.state = H1_DEC_DATA
 					}
 				} else {
@@ -983,7 +987,7 @@ export fn h1_body_feed(
 	return H1BodyFeedResult(ok: true, progress: progress, used: used, error_text: "")
 }
 
-export fn h1_write_u64(var out BytesBuilder, val Int) Void {
+export fn h1_write_u64(var out BytesBuilder, val UInt) Void {
 	if val == 0 {
 		out.append(48)
 		return
@@ -997,15 +1001,15 @@ export fn h1_write_u64(var out BytesBuilder, val Int) Void {
 		n /= 10
 	}
 
-	var k = rev.length() - 1
+	var k = rev.length()
 
-	while k >= 0 {
-		out.append(rev[k])
+	while k > 0 {
 		k -= 1
+		out.append(rev[k])
 	}
 }
 
-export fn h1_write_hex(var out BytesBuilder, val Int) Void {
+export fn h1_write_hex(var out BytesBuilder, val UInt) Void {
 	if val == 0 {
 		out.append(48)
 		return
@@ -1021,11 +1025,11 @@ export fn h1_write_hex(var out BytesBuilder, val Int) Void {
 		n /= 16
 	}
 
-	var k = rev.length() - 1
+	var k = rev.length()
 
-	while k >= 0 {
-		out.append(rev[k])
+	while k > 0 {
 		k -= 1
+		out.append(rev[k])
 	}
 }
 
@@ -1211,7 +1215,7 @@ export fn h1_format_date(unix_sec Int) Bytes {
 
 export fn h1_write_status_line(var out BytesBuilder, status Int) Void {
 	out.append_bytes("HTTP/1.1 ".view_bytes())
-	h1_write_u64(out, status)
+	h1_write_u64(out, status.to_uint64() or 0)
 
 	text := h1_status_text(status)
 
@@ -1223,7 +1227,7 @@ export fn h1_write_status_line(var out BytesBuilder, status Int) Void {
 	out.append_bytes("\r\n".view_bytes())
 }
 
-export fn h1_write_header_number(var out BytesBuilder, name String, val Int) Void {
+export fn h1_write_header_number(var out BytesBuilder, name String, val UInt) Void {
 	out.append_bytes(name.view_bytes())
 	out.append_bytes(": ".view_bytes())
 	h1_write_u64(out, val)
@@ -1243,7 +1247,7 @@ export fn h1_write_header_line(
 	noff,
 	nlen,
 	voff,
-	vlen Int,
+	vlen UInt,
 ) Void {
 	if nlen > 0 { header_store_append_canonical(out, bv, noff, nlen) }
 	out.append_bytes(": ".view_bytes())
@@ -1331,7 +1335,7 @@ fn bad_raw(status Int, move reason String) H1ParseRawResult {
 }
 
 fn check_partial_or_431_bytes(hold raw Bytes, from, len, limit UInt) Int {
-	if from < 0 or len > raw.length() { return 0 }
+	if len > raw.length() { return 0 }
 
 	var j = from
 
@@ -1350,7 +1354,7 @@ fn check_partial_or_431_bytes(hold raw Bytes, from, len, limit UInt) Int {
 }
 
 fn bytes_eq_ci_const(hold a Bytes, aoff, len UInt, hold lower_b List[UInt8]) Bool {
-	if len != lower_b.length() or aoff < 0 or aoff + len > a.length() { return false }
+	if len != lower_b.length() or aoff + len > a.length() { return false }
 
 	var i UInt = 0
 
@@ -1369,7 +1373,7 @@ fn raw_cmp_canon(hold raw Bytes, aoff, alen, boff, blen UInt) Int {
 	n := if alen < blen { alen } else { blen }
 	rlen UInt := raw.length()
 
-	if n > 0 and aoff >= 0 and boff >= 0 and aoff + n <= rlen and boff + n <= rlen {
+	if n > 0 and aoff + n <= rlen and boff + n <= rlen {
 		var a_up = true
 		var b_up = true
 		var i UInt = 0
@@ -1393,18 +1397,18 @@ fn raw_cmp_canon(hold raw Bytes, aoff, alen, boff, blen UInt) Int {
 	return 1
 }
 
-fn canonicalize_raw_groups(var blob BytesBuilder, hold groups List[Int], gc Int) Void {
+fn canonicalize_raw_groups(var blob BytesBuilder, hold groups List[UInt], gc UInt) Void {
 	blen := blob.length()
 	if gc <= 0 or gc * 4 > groups.length() { return }
 
-	var g = 0
+	var g UInt = 0
 
 	while g < gc {
 		base := g * 4
 		noff := groups[base]
 		nlen UInt := groups[base + 1]
 
-		if nlen > 0 and noff >= 0 and noff + nlen <= blen {
+		if nlen > 0 and noff + nlen <= blen {
 			var upper = true
 			var i UInt = 0
 
@@ -1422,11 +1426,11 @@ fn canonicalize_raw_groups(var blob BytesBuilder, hold groups List[Int], gc Int)
 	}
 }
 
-fn raw_vals_valid_utf8(hold bv Bytes, hold vals List[Int], vc Int) Bool {
+fn raw_vals_valid_utf8(hold bv Bytes, hold vals List[UInt], vc UInt) Bool {
 	blen := bv.length()
-	if vc < 0 or vc * 2 > vals.length() { return false }
+	if vc * 2 > vals.length() { return false }
 
-	var v = 0
+	var v UInt = 0
 
 	while v < vc {
 		vi := v * 2
@@ -1434,7 +1438,7 @@ fn raw_vals_valid_utf8(hold bv Bytes, hold vals List[Int], vc Int) Bool {
 		vl UInt := vals[vi + 1]
 
 		if vl > 0 {
-			if vo < 0 or vo + vl > blen { return false }
+			if vo + vl > blen { return false }
 			if bv.decode_utf8_range(vo, vo + vl) == null { return false }
 		}
 
@@ -1448,7 +1452,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1Pa
 	len UInt := raw.length()
 	gcap := rh.groups.length()
 	vcap := rh.vals.length()
-	limit UInt := if max_header > 0 { max_header } else { I64_MAX }
+	limit UInt := if max_header > 0 { max_header } else { NO_LIMIT }
 	if len > MAX_H1_BUF and len >= limit {
 		return bad_raw(431, "request header fields too large")
 	}
@@ -1472,7 +1476,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1Pa
 
 	nl := nl0
 	if nl >= limit { return bad_raw(431, "request header fields too large") }
-	if nl < 0 or nl >= len { return bad_raw(400, "malformed HTTP request") }
+	if nl >= len { return bad_raw(400, "malformed HTTP request") }
 
 	line_end := if nl > 0 and raw[nl - 1] == 13 { nl - 1 } else { nl }
 	var i = 0
@@ -1491,7 +1495,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1Pa
 	method_code := fast_method_code(raw, method_len)
 	i += 1
 
-	target_off := i
+	target_off UInt := i
 
 	while i < line_end {
 		b := raw[i].to_int()
@@ -1501,7 +1505,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1Pa
 		i += 1
 	}
 
-	target_len := i - target_off
+	target_len UInt := i - target_off
 	if target_len == 0 or i >= line_end {
 		return bad_raw(400, "malformed HTTP request")
 	}
@@ -1539,9 +1543,9 @@ fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1Pa
 	var pos UInt = nl + 1
 	var gc = 0
 	var vc = 0
-	var hosts = 0
-	var host_off = 0
-	var host_len = 0
+	var hosts UInt = 0
+	var host_off UInt = 0
+	var host_len UInt = 0
 	var has_close = false
 	var has_keep_alive = false
 	var expect_continue = false
@@ -1641,7 +1645,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1Pa
 		var upper = true
 		var this_canon = true
 		var k = pos
-		var colon = -1
+		var colon UInt = 0
 
 		while k < len {
 			rb := raw[k]
@@ -1667,7 +1671,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1Pa
 			k += 1
 		}
 
-		if colon < 0 {
+		if k >= len {
 			if len >= limit { return bad_raw(431, "request header fields too large") }
 			return partial_raw()
 		}
@@ -1795,8 +1799,8 @@ fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1Pa
 			or vc > MAX_H1_BUF
 			or (gc + 1) * 4 > gcap
 			or (vc + 1) * 2 > vcap
-			or noff < 0
-			or voff < 0
+			
+			
 			or vlen < 0
 			or pos + nlen > len
 			or vpos + vlen > len
@@ -1813,7 +1817,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1Pa
 			mbase := mid * 4
 			mraw := rh.groups[mbase]
 			mlen UInt := rh.groups[mbase + 1]
-			if mraw < 0 or mraw >= len or mlen < 1 or mraw + mlen > len {
+			if mraw >= len or mlen < 1 or mraw + mlen > len {
 				return bad_raw(500, "internal error")
 			}
 
@@ -1866,7 +1870,7 @@ fn h1_parse_request_core(hold raw Bytes, max_header UInt, var rh H1RawHdrs) H1Pa
 			vfirst := rh.groups[hbase + 2]
 			vcnt := rh.groups[hbase + 3]
 			at := vfirst + vcnt
-			if at < 0 or at > vc or (vc + 1) * 2 > vcap {
+			if at > vc or (vc + 1) * 2 > vcap {
 				return bad_raw(500, "internal error")
 			}
 
@@ -2037,9 +2041,9 @@ fn find_raw_group_exact(hold rh H1RawHdrs, hold canon_name List[UInt8]) Int {
 	bv := rh.blob.view(0, rh.blob.length())
 	bcap := bv.length()
 	gcap := rh.groups.length()
-	var low = 0
+	var low UInt = 0
 	var high = rh.gc
-	if high < 0 or high * 4 > gcap { return -1 }
+	if high * 4 > gcap { return -1 }
 
 	while low < high {
 		mid := low + ((high - low) / 2)
@@ -2049,7 +2053,7 @@ fn find_raw_group_exact(hold rh H1RawHdrs, hold canon_name List[UInt8]) Int {
 		cmp_n := if nlen < mlen { nlen } else { mlen }
 		var order = 0
 
-		if cmp_n > 0 and moff >= 0 and moff + cmp_n <= bcap {
+		if cmp_n > 0 and moff + cmp_n <= bcap {
 			var i UInt = 0
 
 			while i < cmp_n {
@@ -2111,17 +2115,17 @@ export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
 		te_count := rh.groups[(g_te * 4) + 3]
 		var chunked_count = 0
 		var token_count = 0
-		var v = 0
+		var v UInt = 0
 
 		while v < te_count {
 			vi := (te_first + v) * 2
-			if vi < 0 or vi + 1 >= vcap {
+			if vi + 1 >= vcap {
 				return bad_framing(true, 400, "invalid Transfer-Encoding")
 			}
 
 			vo := rh.vals[vi]
 			vl UInt := rh.vals[vi + 1]
-			if vo < 0 or vo + vl > bcap {
+			if vo + vl > bcap {
 				return bad_framing(true, 400, "invalid Transfer-Encoding")
 			}
 
@@ -2189,17 +2193,17 @@ export fn h1_request_framing_raw(minor Int, hold rh H1RawHdrs) H1Framing {
 		cl_first := rh.groups[(g_cl * 4) + 2]
 		cl_count := rh.groups[(g_cl * 4) + 3]
 		var parsed = -1
-		var v = 0
+		var v UInt = 0
 
 		while v < cl_count {
 			vi := (cl_first + v) * 2
-			if vi < 0 or vi + 1 >= vcap {
+			if vi + 1 >= vcap {
 				return bad_framing(false, 400, "invalid Content-Length")
 			}
 
 			vo := rh.vals[vi]
 			vl UInt := rh.vals[vi + 1]
-			if vl <= 0 or vo < 0 or vo + vl > bcap {
+			if vl <= 0 or vo + vl > bcap {
 				return bad_framing(false, 400, "invalid Content-Length")
 			}
 
@@ -2262,7 +2266,7 @@ export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name List[UInt8]) Void
 	vfirst := rh.groups[base + 2]
 	vcount := rh.groups[base + 3]
 	rem_g := rh.gc - 1
-	var j = g
+	var j UInt = g
 
 	while j < rem_g {
 		db UInt := j * 4
@@ -2276,7 +2280,7 @@ export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name List[UInt8]) Void
 
 	rh.gc = rem_g
 
-	if vcount > 0 and vfirst >= 0 and vfirst + vcount <= rh.vc {
+	if vcount > 0 and vfirst + vcount <= rh.vc {
 		rem_v := rh.vc - vcount
 		var mv = vfirst
 
@@ -2290,7 +2294,7 @@ export fn h1_raw_hdrs_remove(var rh H1RawHdrs, hold canon_name List[UInt8]) Void
 
 		rh.vc = rem_v
 
-		var k = 0
+		var k UInt = 0
 
 		while k < rh.gc {
 			kb UInt := (k * 4) + 2
@@ -2321,7 +2325,7 @@ export fn h1_raw_hdrs_set(
 
 		vfirst := rh.groups[base + 2]
 		vcount := rh.groups[base + 3]
-		if vfirst < 0 or vfirst >= rh.vc { return }
+		if vfirst >= rh.vc { return }
 
 		if vcount > 1 and vfirst + vcount <= rh.vc {
 			drop_n := vcount - 1
@@ -2338,7 +2342,7 @@ export fn h1_raw_hdrs_set(
 
 			rh.vc = rem_v
 
-			var j = 0
+			var j UInt = 0
 
 			while j < rh.gc {
 				if j != g {
@@ -2363,7 +2367,7 @@ export fn h1_raw_hdrs_set(
 
 	gcap := rh.groups.length()
 	vcap := rh.vals.length()
-	if (rh.gc < 0 or rh.vc < 0 or (rh.gc + 1) * 4 > gcap or (rh.vc + 1) * 2 > vcap) {
+	if ((rh.gc + 1) * 4 > gcap or (rh.vc + 1) * 2 > vcap) {
 		return
 	}
 
@@ -2380,7 +2384,7 @@ export fn h1_raw_hdrs_set(
 
 	bv := rh.blob.view(0, rh.blob.length())
 	bcap := bv.length()
-	var low = 0
+	var low UInt = 0
 	var high = rh.gc
 
 	while low < high {
@@ -2391,7 +2395,7 @@ export fn h1_raw_hdrs_set(
 		cmp_n := if nlen < mlen { nlen } else { mlen }
 		var order = 0
 
-		if cmp_n > 0 and moff >= 0 and moff + cmp_n <= bcap {
+		if cmp_n > 0 and moff + cmp_n <= bcap {
 			var ci UInt = 0
 
 			while ci < cmp_n {

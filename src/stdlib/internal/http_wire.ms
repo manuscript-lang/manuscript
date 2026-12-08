@@ -44,7 +44,7 @@ export type HttpTargetResult {
 	path, query, host, reason String
 }
 
-fn u8(data Bytes, i Int) Int {
+fn u8(data Bytes, i UInt) Int {
 	return data[i].to_int()
 }
 
@@ -55,7 +55,7 @@ fn to_u8(v Int) UInt8 {
 fn eq_lit_ci(hold data Bytes, off, end UInt, lit String) Bool {
 	lb := lit.view_bytes()
 	ln := lb.length()
-	if off < 0 or end > data.length() or off + ln > end { return false }
+	if end > data.length() or off + ln > end { return false }
 
 	var i UInt = 0
 
@@ -74,7 +74,7 @@ fn eq_lit_ci(hold data Bytes, off, end UInt, lit String) Bool {
 
 fn eq_lit_exact(hold data Bytes, off, end UInt, hold lit List[UInt8]) Bool {
 	ln := lit.length()
-	if off < 0 or end > data.length() or off + ln > end { return false }
+	if end > data.length() or off + ln > end { return false }
 
 	var i UInt = 0
 
@@ -90,7 +90,7 @@ fn eq_lit_exact(hold data Bytes, off, end UInt, hold lit List[UInt8]) Bool {
 fn eq_str_exact(hold data Bytes, off, end UInt, lit String) Bool {
 	lb := lit.view_bytes()
 	ln := lb.length()
-	if off < 0 or end > data.length() or off + ln > end { return false }
+	if end > data.length() or off + ln > end { return false }
 
 	var i UInt = 0
 
@@ -115,7 +115,7 @@ fn is_html_tag(hold data Bytes, off UInt, end UInt, tag String) Bool {
 	if not eq_lit_ci(data, off, end, tag) { return false }
 
 	tag_end := off + tag.view_bytes().length()
-	if tag_end < 0 or tag_end >= end or end > data.length() { return false }
+	if tag_end >= end or end > data.length() { return false }
 
 	return is_tag_end(data[tag_end].to_int())
 }
@@ -321,7 +321,7 @@ export fn http_detect_content_type(data Bytes) String {
 }
 
 fn valid_port_digits_bytes(hold data Bytes, start, end UInt) Bool {
-	if start < 0 or start >= end or end > data.length() { return false }
+	if start >= end or end > data.length() { return false }
 
 	var i = start
 
@@ -336,7 +336,7 @@ fn valid_port_digits_bytes(hold data Bytes, start, end UInt) Bool {
 }
 
 export fn http_valid_authority(hold data Bytes, off, len UInt) Bool {
-	if len <= 0 or off < 0 or off + len > data.length() { return false }
+	if len <= 0 or off + len > data.length() { return false }
 
 	end := off + len
 
@@ -396,7 +396,7 @@ fn hex_val(b Int) Int {
 }
 
 fn is_plain_clean_path(hold data Bytes, off, len UInt) Bool {
-	if len <= 0 or off < 0 or off + len > data.length() { return false }
+	if len <= 0 or off + len > data.length() { return false }
 	if data[off] != 47 { return false }
 
 	var start = off + 1
@@ -625,7 +625,7 @@ export type HttpTargetScan {
 
 export fn http_target_scan_fast(hold data Bytes, off, len UInt) HttpTargetScan {
 	total := data.length()
-	if len <= 0 or off < 0 or off + len > total or data[off] != 47 {
+	if len <= 0 or off + len > total or data[off] != 47 {
 		return HttpTargetScan(
 			clean: false,
 			path_off: 0,
@@ -768,7 +768,7 @@ export fn http_target_scan_fast(hold data Bytes, off, len UInt) HttpTargetScan {
 
 export fn http_target_parse(hold data Bytes, off, len UInt) HttpTargetResult {
 	total := data.length()
-	if len <= 0 or off < 0 or off + len > total {
+	if len <= 0 or off + len > total {
 		return bad_target("invalid request target")
 	}
 
