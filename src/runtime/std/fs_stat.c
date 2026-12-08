@@ -11,6 +11,8 @@
 
 /* ---- libuv calls, run to their end ---- */
 
+static bool ms_fs_is_link(const uv_stat_t *stat) { return (stat->st_mode & 0170000u) == 0120000u; }
+
 int ms_fs_stat_path(const char *path, bool follow, uv_stat_t *out) {
   uv_fs_t request;
   const int code = follow ? uv_fs_stat(NULL, &request, path, NULL) : uv_fs_lstat(NULL, &request, path, NULL);
@@ -27,18 +29,6 @@ int ms_fs_stat_path(const char *path, bool follow, uv_stat_t *out) {
   return code;
 }
 
-int ms_fs_stat_bytes(MsSpan path, bool follow, uv_stat_t *out) {
-  size_t at = 0;
-  if (path.len == 0 || ms_span_find(path, ms_span_of((const uint8_t *)"\0", 1), &at)) {
-    return UV_EINVAL;
-  }
-  MsOsText text = ms_os_text_new(path);
-  const int code = ms_fs_stat_path(text.ptr, follow, out);
-  ms_os_text_free(&text);
-  return code;
-}
-
-bool ms_fs_is_link(const uv_stat_t *stat) { return (stat->st_mode & 0170000u) == 0120000u; }
 bool ms_fs_same_file(const uv_stat_t *a, const uv_stat_t *b) { return a->st_dev == b->st_dev && a->st_ino == b->st_ino; }
 
 /* ---- FileInfo ---- */
@@ -146,8 +136,8 @@ static void stat_job(void *data) {
   ms_fs_append_lossy(&job->text, ms_path_base(job->path));
 }
 
-uint8_t msstd_fs_stat(const MsString *path, uint8_t follow, MsFsInfo *out, MsString *err) {
-  MsFsJob job = ms_fs_job(path);
+uint8_t msstd_fs_stat(const MsBytes *path, uint8_t follow, MsFsInfo *out, MsString *err) {
+  MsFsJob job = ms_fs_job_bytes(path);
   job.flag = follow;
   ms_fs_run(&job, stat_job);
   if (!ms_fail_failed(&job.fail)) {
@@ -321,5 +311,50 @@ uint8_t msstd_fs_list(const MsString *path, uint8_t has_limit, int64_t limit, Ms
     job.entries = (MsList){0};
   }
   entries_free(&job.entries);
+  return ms_fs_job_finish(&job.base, job.base.path, err);
+}
+
+typedef struct ScandirJob {
+  MsFsJob base;
+  MsList names;
+} ScandirJob;
+
+static void scandir_free(MsList *names) {
+  MsBytes *items = (MsBytes *)(void *)names->ptr;
+  for (size_t i = 0; i < names->len; i++) {
+    ms_bytes_free(&items[i]);
+  }
+  ms_list_free(names);
+}
+
+static void scandir_job(void *data) {
+  ScandirJob *job = data;
+  MsOsText path;
+  if (!ms_fs_open_path(&job->base, job->base.path, &path)) {
+    return;
+  }
+  uv_fs_t request;
+  const int code = uv_fs_scandir(NULL, &request, path.ptr, 0, NULL);
+  ms_os_text_free(&path);
+  if (code < 0) {
+    ms_fs_job_fail(&job->base, code, "open", job->base.path);
+  } else {
+    uv_dirent_t entry;
+    while (uv_fs_scandir_next(&request, &entry) != UV_EOF) {
+      MsBytes item = ms_bytes_from_span(ms_span_of_text(entry.name));
+      ms_list_push(&job->names, sizeof item, &item);
+    }
+  }
+  uv_fs_req_cleanup(&request);
+}
+
+uint8_t msstd_fs_scandir(const MsBytes *path, MsList *out, MsString *err) {
+  ScandirJob job = {.base = ms_fs_job_bytes(path)};
+  ms_fs_run(&job.base, scandir_job);
+  if (!ms_fail_failed(&job.base.fail)) {
+    *out = job.names;
+    job.names = (MsList){0};
+  }
+  scandir_free(&job.names);
   return ms_fs_job_finish(&job.base, job.base.path, err);
 }

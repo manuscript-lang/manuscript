@@ -15,9 +15,8 @@ print(name)
 import (
 	Bytes from "@std/bytes.ms",
 
-	msstd_path_compile_glob,
-	msstd_path_glob_matches,
-	msstd_path_host_windows from "@std/internal/path.ms",
+	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path_glob.ms",
+	path_host_windows from "@std/internal/path_host.ms",
 )
 
 // The components of a path: root, directory, base, extension, and name. `parse` splits
@@ -180,11 +179,11 @@ fn Dialect.matches_glob(path, pattern String) Bool! {
 }
 
 fn Dialect.compile_glob(pattern String) Glob! {
-	return msstd_path_compile_glob(self.windows, pattern)
+	return ok(Glob(compiled: compile_glob_raw(self.windows, pattern)?))
 }
 
 fn host_windows() Bool {
-	return msstd_path_host_windows()
+	return path_host_windows()
 }
 
 fn invalid_input() Error {
@@ -926,8 +925,8 @@ fn namespaced_in(windows Bool, text String) String {
 }
 
 fn glob_in(windows Bool, path, pattern String) Bool! {
-	glob := msstd_path_compile_glob(windows, pattern)?
-	return msstd_path_glob_matches(glob, path)
+	compiled := compile_glob_raw(windows, pattern)?
+	return match_glob_raw(compiled, path)
 }
 
 // Returns path operations using POSIX separators and parsing rules.
@@ -1046,15 +1045,18 @@ export fn matches_glob(path, pattern String) Bool! {
 // A compiled glob pattern that can be reused across paths. It matches `*`, `?`, `[...]`
 // classes, `{a,b}` and `{1..3}` braces, `@(..)`, `+(..)`, `?(..)`, `!(..)` and `*(..)`
 // groups, and `**` segments, as `matches_glob` does.
-export extern type Glob
+export opaque type Glob {
+	// The compiled pattern representation evaluated on each `matches` call.
+	compiled CompiledGlob
+}
 
 // Tests one lexical path against the compiled pattern; a path with a NUL byte returns
 // EINVAL.
 fn Glob.matches(path String) Bool! {
-	return msstd_path_glob_matches(self, path)
+	return match_glob_raw(self.compiled, path)
 }
 
 // Compiles a glob pattern under the host path rules. Malformed patterns return EINVAL.
 export fn compile_glob(pattern String) Glob! {
-	return msstd_path_compile_glob(host_windows(), pattern)
+	return ok(Glob(compiled: compile_glob_raw(host_windows(), pattern)?))
 }
