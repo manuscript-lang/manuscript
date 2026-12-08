@@ -1138,8 +1138,9 @@ MAX_LIST_ITEMS := 268435456
 // allocating the list. Storing a list of more than about 268 million items is a
 // fault.
 fn range[T RangeInteger & Clonable](start, end T) List[T] {
-	// The length is only a capacity hint, so a Float estimate serves every width
-	// without overflow.
+	// The length is only a capacity hint: a Float is exact up to 2^53 items, far beyond
+	// the 2^28 a list can hold, and it cannot overflow at any width (`end - start`
+	// can).
 	room := (end.to_float() - start.to_float()).truncate_to_int() or 0
 	var out = List[T](reserve: if room > 0 { room } else { 0 })
 	var next = start
