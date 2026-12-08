@@ -15,7 +15,6 @@ typedef struct MsJoinFrame {
   uint8_t *pending;
 } MsJoinFrame;
 
-/* ms-sig: msrt_ucd_bytes(out: *mut VecVal) @end */
 void msrt_ucd_bytes(MsList *out);
 
 void msrt_string_limit_post(void);
@@ -108,6 +107,8 @@ void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, Ms
 void msrt_string_replace(const MsString *s, const MsString *old, const MsString *replacement, MsString *out);
 void msrt_string_replace_first(const MsString *s, const MsString *old, const MsString *replacement,
                                MsString *out);
+/* ms-sig: msrt_string_replace_take(s: *mut StrVal, old: *const StrVal, new: *const StrVal, out: *mut StrVal)
+ * @end */
 /* ms-sig: msrt_string_replace_take(s: *mut StrVal, old: *const StrVal, new: *const StrVal, out: *mut StrVal)
  * @end */
 void msrt_string_replace_take(MsString *s, const MsString *old, const MsString *replacement, MsString *out);

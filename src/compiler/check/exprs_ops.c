@@ -542,7 +542,28 @@ static MsTy equality_type(Body *body, const MsExpr *expr, MsTy left, MsTy right)
   return body_primitive(body, MS_BUILTIN_Bool);
 }
 
+/* `x < 0` and `x >= 0` on an unsigned value are always false and always true: a leftover signed-era guard that hides
+ * a countdown loop which never ends or a range check that checks nothing. */
+static void report_unsigned_zero_compare(Body *body, const MsExpr *expr, MsTy operand) {
+  const MsBinaryOp op = (MsBinaryOp)expr->op;
+  const MsBuiltin b = ms_ty_builtin(&body->program->types, operand);
+  const MsExpr *zero = expr->u.bin.right;
+  if (body->quiet || (op != MS_B_LT && op != MS_B_GE) || b < MS_BUILTIN_UInt8 || b > MS_BUILTIN_UInt64 ||
+      zero->kind != MS_E_NUMBER) {
+    return;
+  }
+  const MsSpan text = ms_names_span(body->program->names, zero->u.sym);
+  if (text.len != 1 || text.ptr[0] != '0') {
+    return;
+  }
+  ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                   "comparing %T with 0 is always %s; an unsigned value is never negative%s", operand,
+                   op == MS_B_LT ? "false" : "true",
+                   op == MS_B_LT ? ", so remove the check" : "; a countdown loop needs `while i > 0 { i -= 1 ... }`");
+}
+
 static MsTy ordering_type(Body *body, const MsExpr *expr, MsTy operand) {
+  report_unsigned_zero_compare(body, expr, operand);
   MsCheckProgram *program = body->program;
   const MsSymbolId symbol = resolver_prelude_symbol(program, ms_names_intern(program->names, ms_span_of_text("Comparable")));
   const MsTy comparable = symbol != 0 ? program->symbols.ptr[symbol].ty : MS_TY_NONE;

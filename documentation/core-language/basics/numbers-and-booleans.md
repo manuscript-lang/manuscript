@@ -135,7 +135,7 @@ Unsigned types follow the same rules with a lower bound of zero:
 - `UInt64` literals and results above that bound print, compare, sort and divide as unsigned values.
 - A `Float` reaches an unsigned type through a chain such as `(truncate_to_int() or 0).to_uint8()`, because there is no `truncate_to_uintN()`.
 
-`abs()` and `sign()` are methods on every signed integer and float type, so no cast is needed. Unsigned values are never negative, so they have neither.
+`abs()` and `sign()` are methods on every signed integer and float type, so no cast is needed. Unsigned values are never negative, so they have neither. For the same reason `x < 0` and `x >= 0` on an unsigned value are errors (always false, always true); a countdown is `while i > 0 { i -= 1 ... }`.
 
 - `abs()` returns the receiver's own type. `Int8` `-128` has no absolute value and faults like any overflow.
 - `sign()` on an integer returns `Int` (-1, 0 or 1). On a float it returns the receiver's type, with zeros and NaN unchanged.
