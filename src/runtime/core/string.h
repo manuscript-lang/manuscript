@@ -82,6 +82,7 @@ void msrt_string_lines(const MsString *s, MsList *out);
 void msrt_string_fields(const MsString *s, MsList *out);
 void msrt_string_scalar_values(const MsString *s, MsList *out);
 void msrt_string_to_bytes(const MsString *s, MsList *out);
+/* ms-sig: msrt_string_into_bytes(s: *mut StrVal, out: *mut VecVal) @end */
 void msrt_string_into_bytes(MsString *s, MsList *out);
 void msrt_string_view_bytes(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_scalar_at(s: *const StrVal, offset: i64, has_default: HasRaw, default: i64) -> i64
@@ -90,7 +91,9 @@ int64_t msrt_string_scalar_at(const MsString *s, int64_t offset, uint8_t has_def
 
 void msrt_string_upper(const MsString *s, MsString *out);
 void msrt_string_lower(const MsString *s, MsString *out);
+/* ms-sig: msrt_string_upper_take(s: *mut StrVal, out: *mut StrVal) @end */
 void msrt_string_upper_take(MsString *s, MsString *out);
+/* ms-sig: msrt_string_lower_take(s: *mut StrVal, out: *mut StrVal) @end */
 void msrt_string_lower_take(MsString *s, MsString *out);
 void msrt_string_quote(const MsString *s, MsString *out);
 
@@ -104,6 +107,8 @@ void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, Ms
 void msrt_string_replace(const MsString *s, const MsString *old, const MsString *replacement, MsString *out);
 void msrt_string_replace_first(const MsString *s, const MsString *old, const MsString *replacement,
                                MsString *out);
+/* ms-sig: msrt_string_replace_take(s: *mut StrVal, old: *const StrVal, new: *const StrVal, out: *mut StrVal)
+ * @end */
 /* ms-sig: msrt_string_replace_take(s: *mut StrVal, old: *const StrVal, new: *const StrVal, out: *mut StrVal)
  * @end */
 void msrt_string_replace_take(MsString *s, const MsString *old, const MsString *replacement, MsString *out);
