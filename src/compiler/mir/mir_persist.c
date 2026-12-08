@@ -31,8 +31,6 @@ static PNode *ps_new(MsArena *a, const PNode *like) {
   PNode *n = MS_ARENA_NEW(a, PNode);
   if (like != NULL) {
     *n = *like;
-  } else {
-    __builtin_memset(n, 0, sizeof *n);
   }
   return n;
 }
@@ -140,24 +138,21 @@ static bool ps_same(const PNode *x, const PNode *y) {
   return true;
 }
 
+static bool ps_descend(const PNode **node, uint32_t *height, uint32_t target) {
+  while (*height > target && *node != NULL) {
+    if (!ps_only_zero(*node)) {
+      return false;
+    }
+    *node = (*node)->u.kids[0];
+    (*height)--;
+  }
+  return true;
+}
+
 bool owner_equal(const OwnerSet *x, const OwnerSet *y) {
   const PNode *rx = x->root, *ry = y->root;
   uint32_t hx = x->height, hy = y->height;
-  while (hx > hy && rx != NULL) {
-    if (!ps_only_zero(rx)) {
-      return false;
-    }
-    rx = rx->u.kids[0];
-    hx--;
-  }
-  while (hy > hx && ry != NULL) {
-    if (!ps_only_zero(ry)) {
-      return false;
-    }
-    ry = ry->u.kids[0];
-    hy--;
-  }
-  return ps_same(rx, ry);
+  return ps_descend(&rx, &hx, hy) && ps_descend(&ry, &hy, hx) && ps_same(rx, ry);
 }
 
 uint32_t owner_first(const OwnerSet *s) {
@@ -178,35 +173,13 @@ uint32_t owner_first(const OwnerSet *s) {
   return n != NULL ? (uint32_t)(base + (uint64_t)__builtin_ctzll(n->u.word)) : MIR_NONE;
 }
 
-typedef struct PsVec {
-  MirIdList list;
-} PsVec;
-
-static void ps_push(PsVec *vec, uint32_t value) {
-  mir_idlist_push(&vec->list, value);
-}
-
-/* The collected values in the arena, then the scratch list is released. */
-static uint32_t *ps_finish(MsArena *arena, PsVec *vec, uint32_t *count) {
-  uint32_t *out = MS_ARENA_NEW_ARRAY(arena, uint32_t, vec->list.len + 1);
-  if (vec->list.len > 0) {
-    __builtin_memcpy(out, vec->list.ptr, sizeof(uint32_t) * vec->list.len);
-  }
-  *count = (uint32_t)vec->list.len;
-  mir_idlist_free(&vec->list);
-  return out;
-}
-
-static void ps_push_bits(PsVec *out, uint64_t bits, uint64_t base) {
-  while (bits != 0) {
-    ps_push(out, (uint32_t)(base + (uint64_t)__builtin_ctzll(bits)));
-    bits &= bits - 1;
-  }
-}
-
-static void ps_collect(const PNode *node, uint32_t height, uint64_t base, PsVec *out) {
+static void ps_collect(const PNode *node, uint32_t height, uint64_t base, MirIdList *out) {
   if (node->leaf) {
-    ps_push_bits(out, node->u.word, base);
+    uint64_t bits = node->u.word;
+    while (bits != 0) {
+      mir_idlist_push(out, (uint32_t)(base + (uint64_t)__builtin_ctzll(bits)));
+      bits &= bits - 1;
+    }
     return;
   }
   const uint64_t span = ps_capacity(height - 1);
@@ -218,11 +191,17 @@ static void ps_collect(const PNode *node, uint32_t height, uint64_t base, PsVec 
 }
 
 uint32_t *owner_to_vec(MsArena *a, const OwnerSet *s, uint32_t *n) {
-  PsVec out = {{0}};
+  MirIdList list = {0};
   if (s->root != NULL) {
-    ps_collect(s->root, s->height, 0, &out);
+    ps_collect(s->root, s->height, 0, &list);
   }
-  return ps_finish(a, &out, n);
+  uint32_t *out = MS_ARENA_NEW_ARRAY(a, uint32_t, list.len + 1);
+  if (list.len > 0) {
+    __builtin_memcpy(out, list.ptr, sizeof(uint32_t) * list.len);
+  }
+  *n = (uint32_t)list.len;
+  mir_idlist_free(&list);
+  return out;
 }
 
 /* ---- PosMap ---- */
@@ -248,8 +227,6 @@ static PMapNode *pm_new(MsArena *a, const PMapNode *like) {
   PMapNode *n = MS_ARENA_NEW(a, PMapNode);
   if (like != NULL) {
     *n = *like;
-  } else {
-    __builtin_memset(n, 0, sizeof *n);
   }
   return n;
 }

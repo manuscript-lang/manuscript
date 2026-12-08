@@ -66,20 +66,6 @@ MirTy mv_ty(const Mv *v, MirValue x) { return v->cx.f->values.ptr[x]; }
 
 bool mv_rc(const Mv *v, MirValue x) { return v->cx.drops[mv_ty(v, x)]; }
 
-/* A function is Raw until `elaborate` runs: it still carries scope markers. */
-static bool mv_is_raw(const MirFunc *f) {
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-      MirOp op = (MirOp)f->blocks.ptr[b].insts.ptr[i].op;
-      if (op == MOP_ScopeBegin || op == MOP_ScopeOwn || op == MOP_ScopeEnd ||
-        op == MOP_ScopeDisown || op == MOP_ScopeUnpin || op == MOP_ScopeMark) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 MirMode *mv_modes(Mv *v, const MirInst *in) {
   MirMode *modes = MS_ARENA_NEW_ARRAY(&v->scratch, MirMode, in->nargs + 1);
   mir_arg_modes(v->cx.m, v->cx.f, in, modes);
@@ -142,7 +128,6 @@ static void mv_define(Mv *v, MvDef *defs, MirValue x, uint32_t block, int64_t in
 static MvDef *mv_collect_defs(Mv *v) {
   const MirFunc *f = v->cx.f;
   MvDef *defs = MS_ARENA_NEW_ARRAY(&v->scratch, MvDef, f->values.len + 1);
-  __builtin_memset(defs, 0, sizeof *defs * (f->values.len + 1));
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     const MirBlockData *blk = &f->blocks.ptr[b];
     for (uint32_t i = 0; i < blk->params.len; i++) {
@@ -257,19 +242,6 @@ static void mv_check_inst(Mv *v, const MvFlow *flow, MirBlock bi, uint32_t ii) {
   }
 }
 
-typedef struct MvUses {
-  Mv *v;
-  const MvFlow *flow;
-  MirBlock block;
-  int64_t index;
-  bool ok;
-} MvUses;
-
-static void mv_term_use(void *ctx, MirValue *x) { // NOLINT(readability-non-const-parameter): the MirUseFn signature lets other users rewrite the operand
-  MvUses *u = ctx;
-  u->ok &= mv_use_ok(u->v, u->flow, *x, u->block, u->index, "terminator");
-}
-
 static void mv_check_target(Mv *v, MirBlock bi, const MirTarget *t) {
   const MirFunc *f = v->cx.f;
   if (t->block >= f->blocks.len) {
@@ -322,15 +294,24 @@ static void mv_check_term_kind(Mv *v, MirBlock bi) {
 }
 
 static void mv_check_term(Mv *v, const MvFlow *flow, MirBlock bi) {
-  MirBlockData *blk = &v->cx.f->blocks.ptr[bi];
-  MirTerm term = blk->term; /* a copy: the use walk takes a mutable terminator */
-  MvUses uses = {v, flow, bi, (int64_t)blk->insts.len, true};
-  mir_term_each_use(&term, mv_term_use, &uses);
-  if (!uses.ok) {
+  const MirBlockData *blk = &v->cx.f->blocks.ptr[bi];
+  const MirTerm *term = &blk->term;
+  const int64_t at = (int64_t)blk->insts.len;
+  bool ok = true;
+  if ((term->kind == MT_CONDBR || term->kind == MT_SWITCH || term->kind == MT_RET) && term->value != MIR_NONE) {
+    ok &= mv_use_ok(v, flow, term->value, bi, at, "terminator");
+  }
+  for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
+    const MirTarget *t = mir_term_target_const(term, k);
+    for (uint32_t a = 0; a < t->nargs; a++) {
+      ok &= mv_use_ok(v, flow, t->args[a], bi, at, "terminator");
+    }
+  }
+  if (!ok) {
     return;
   }
-  for (uint32_t k = 0; k < mir_term_ntargets(&term); k++) {
-    mv_check_target(v, bi, mir_term_target_const(&term, k));
+  for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
+    mv_check_target(v, bi, mir_term_target_const(term, k));
   }
   mv_check_term_kind(v, bi);
 }
@@ -357,7 +338,7 @@ static void mv_check_blocks(Mv *v, const MvDef *defs) {
     mv_check_block(v, &flow, rpo[i]);
   }
   /* A Raw function leaves its drops to `elaborate`, so its ownership is checked after it. */
-  if (mv_clean(v) && !mv_is_raw(f)) {
+  if (mv_clean(v) && !mir_func_is_raw(f, NULL)) {
     mv_check_ownership(v, rpo, count);
   }
 }

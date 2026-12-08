@@ -1,6 +1,7 @@
 /* compiler/mir/mir_data.c: descriptors, desc glue, vtables, globals, constants, and unit blocks. */
+#include <stdio.h>
+
 #include "abi/layout.h"
-#include "base/strbuild.h"
 #include "compiler/mir/mir_internal.h"
 
 void mir_data_free(MirData *data) {
@@ -20,32 +21,9 @@ uint32_t mird_add_sym(DataCx *cx, const MirDataSym *sym) {
 }
 
 MsSpan mird_name(DataCx *cx, const char *kind, uint32_t n) {
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "ms.%s.%u", kind, n);
-  const MsSpan name = ms_arena_copy(&cx->module->arena, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
-  return name;
-}
-
-static void put_word(uint8_t *at, uint64_t value) {
-  for (uint32_t index = 0; index < 8; index++) {
-    at[index] = (uint8_t)(value >> (8 * index));
-  }
-}
-
-typedef void (*InstFn)(DataCx *cx, const MirFunc *func, const MirInst *inst);
-
-static void each_inst(DataCx *cx, InstFn visit) {
-  const MirModule *module = cx->module;
-  for (size_t fi = 0; fi < module->funcs.len; fi++) {
-    const MirFunc *func = &module->funcs.ptr[fi];
-    for (size_t bi = 0; bi < func->blocks.len; bi++) {
-      const MirBlockData *block = &func->blocks.ptr[bi];
-      for (size_t ii = 0; ii < block->insts.len; ii++) {
-        visit(cx, func, &block->insts.ptr[ii]);
-      }
-    }
-  }
+  char buf[64];
+  const int len = snprintf(buf, sizeof buf, "ms.%s.%u", kind, n);
+  return ms_arena_copy(&cx->module->arena, ms_span_of((const uint8_t *)buf, len > 0 ? (size_t)len : 0));
 }
 
 /* ---- constants ---- */
@@ -157,8 +135,8 @@ MirRef mird_descriptor(DataCx *cx, MirTy key) {
   MirRef to = {.kind = MREF_RUNTIME, .runtime = plan.runtime};
   if (plan.runtime.len == 0) {
     uint8_t *bytes = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, MIR_DESC_BYTES);
-    put_word(bytes, (uint64_t)plan.size | (uint64_t)plan.align << 32);
-    put_word(bytes + 8, plan.kind);
+    mir_put_le64(bytes, (uint64_t)plan.size | (uint64_t)plan.align << 32);
+    mir_put_le64(bytes + 8, plan.kind);
     const MirDataSym sym = {.name = mird_name(cx, "desc", (uint32_t)cx->data->syms.len), .size = MIR_DESC_BYTES,
                             .align = 8, .bytes = ms_span_of(bytes, MIR_DESC_BYTES),
                             .relocs = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirReloc, 6)};
@@ -184,13 +162,6 @@ MirRef mird_descriptor(DataCx *cx, MirTy key) {
   return to;
 }
 
-static void visit_descriptor(DataCx *cx, const MirFunc *func, const MirInst *inst) {
-  (void)func;
-  if (inst->op == MOP_TypeDesc && inst->imm.tag == MI_TY) {
-    (void)mird_descriptor(cx, inst->imm.a);
-  }
-}
-
 MirRef mir_data_desc(const MirData *data, MirTy key) {
   const MirRef *found = mir_desc_map_get(&data->descs, key);
   return found != NULL ? *found : (MirRef){.kind = MREF_RUNTIME};
@@ -205,7 +176,7 @@ static void build_vtables(DataCx *cx) {
     const MirTy data_ty = mir_ty_unscoped(vtable->data_ty);
     const uint32_t nslots = vtable->nmethods + 2;
     uint8_t *size_word = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, (size_t)(nslots + 1) * 8);
-    put_word(size_word + (size_t)nslots * 8, mir_type_mem(cx->layouts, data_ty).size);
+    mir_put_le64(size_word + (size_t)nslots * 8, mir_type_mem(cx->layouts, data_ty).size);
     MirDataSym sym = {.name = mird_name(cx, "vtable", (uint32_t)index),
                       .size = (nslots + 1) * 8,
                       .align = 8,
@@ -246,12 +217,11 @@ static void visit_unit(DataCx *cx, const MirFunc *func, const MirInst *inst) {
   }
   size = size < 8 ? 8 : size;
   uint8_t *bytes = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, size);
-  put_word(bytes, case_index);
-  MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_printf(&text, "ms.unit.%u.%u", alt, case_index);
-  const MirDataSym sym = {.name = ms_arena_copy(&cx->module->arena, ms_strbuild_span(&text)),
+  mir_put_le64(bytes, case_index);
+  char buf[64];
+  const int len = snprintf(buf, sizeof buf, "ms.unit.%u.%u", alt, case_index);
+  const MirDataSym sym = {.name = ms_arena_copy(&cx->module->arena, ms_span_of((const uint8_t *)buf, len > 0 ? (size_t)len : 0)),
                           .size = size, .align = 8, .bytes = ms_span_of(bytes, size)};
-  ms_strbuild_free(&text);
   mir_unit_list_push(&cx->data->units, (MirUnit){alt, case_index, mird_add_sym(cx, &sym)});
 }
 
@@ -264,10 +234,26 @@ void mir_data_build(MirModule *module, const MirGlue *glue, MirData *out) {
   fill_none(&out->strings, ms_names_count(&module->strings));
   fill_none(&out->blobs, module->blobs.len);
   fill_none(&out->list_consts, module->list_consts.len);
-  each_inst(&cx, visit_constant);
-  each_inst(&cx, visit_unit);
-  each_inst(&cx, visit_descriptor);
-  each_inst(&cx, mird_visit_shape);
+  for (int pass = 0; pass < 4; pass++) {
+    for (size_t fi = 0; fi < module->funcs.len; fi++) {
+      const MirFunc *func = &module->funcs.ptr[fi];
+      for (size_t bi = 0; bi < func->blocks.len; bi++) {
+        const MirBlockData *block = &func->blocks.ptr[bi];
+        for (size_t ii = 0; ii < block->insts.len; ii++) {
+          const MirInst *inst = &block->insts.ptr[ii];
+          if (pass == 0) {
+            visit_constant(&cx, func, inst);
+          } else if (pass == 1) {
+            visit_unit(&cx, func, inst);
+          } else if (pass == 2) {
+            if (inst->op == MOP_TypeDesc && inst->imm.tag == MI_TY) (void)mird_descriptor(&cx, inst->imm.a);
+          } else {
+            mird_visit_shape(&cx, func, inst);
+          }
+        }
+      }
+    }
+  }
   mir_layouts_free(&layouts);
 }
 
@@ -370,7 +356,7 @@ static bool contains_ty(const MirTyList *list, MirTy ty) {
 }
 
 static uint32_t declare_desc_fn(GlueCx *cx, const char *name, uint32_t nparams, MirTy ret) {
-  MirParam *params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, nparams);
+  MirParam params[3];
   for (uint32_t index = 0; index < nparams; index++) {
     params[index] = (MirParam){MIR_PTR, MM_BORROW};
   }
@@ -397,15 +383,6 @@ static uint32_t make_desc_fn(GlueCx *cx, MirTy ty, bool equality) {
   return mir_add_func(cx->module, &built);
 }
 
-static bool is_custom_desc(GlueCx *cx, MirTy ty) {
-  const MirTyData *data = mir_ty_data(cx->module, ty);
-  if (data->kind == MK_LIST || data->kind == MK_OBJ || data->kind == MK_FN ||
-      (data->kind == MK_OPT && mir_opt_is_nullable(&cx->layouts, data->elem))) {
-    return false;
-  }
-  return mir_needs_drop(cx->module, ty);
-}
-
 static bool has_desc_glue(const GlueCx *cx, MirTy ty) {
   for (size_t index = 0; index < cx->module->desc_glue.len; index++) {
     if (cx->module->desc_glue.ptr[index].ty == ty) {
@@ -428,12 +405,16 @@ static void visit_desc_type(GlueCx *cx, MirTy key) {
     for (uint32_t index = 0; index < data->nargs && index < 2; index++) {
       visit_desc_type(cx, data->args[index]);
     }
-  } else if ((is_custom_desc(cx, ty) || (data->kind == MK_OBJ && data->obj_class == MIR_OBJ_VALUE)) &&
-             !has_desc_glue(cx, ty)) {
-    const uint32_t eq = make_desc_fn(cx, ty, true);
-    const uint32_t hash = make_desc_fn(cx, ty, false);
-    if (eq != MIR_NONE && hash != MIR_NONE) {
-      mir_add_desc_glue(cx->module, ty, eq, hash);
+  } else {
+    MirDescPlan plan = {0};
+    plan_shape(cx->module, &cx->layouts, ty, &plan);
+    if ((plan.kind == MIR_DESC_CUSTOM || (data->kind == MK_OBJ && data->obj_class == MIR_OBJ_VALUE)) &&
+        !has_desc_glue(cx, ty)) {
+      const uint32_t eq = make_desc_fn(cx, ty, true);
+      const uint32_t hash = make_desc_fn(cx, ty, false);
+      if (eq != MIR_NONE && hash != MIR_NONE) {
+        mir_add_desc_glue(cx->module, ty, eq, hash);
+      }
     }
   }
 }

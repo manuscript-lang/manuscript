@@ -6,8 +6,6 @@
  * borrowed. A consuming position needs an owned operand and removes it from the live set; a borrowing position
  * takes either, but an owned value must still be live. The live set must be the same on every edge into a block
  * and empty at `ret`. */
-#include <stdarg.h>
-
 #include "compiler/mir/mir_internal.h"
 #include "base/message.h"
 
@@ -34,15 +32,6 @@ static MsSpan mvs_difference_text(MsArena *out_arena, MsArena *scratch, const Ow
 
 /* ---- closures that borrow their maker's frame must not outlive it ---- */
 
-static bool mv_is_clone_into(const MirInst *in, const MirBits *family, MirValue *res) {
-  if (in->op != MOP_Clone || in->nargs == 0 || in->res == MIR_NONE ||
-    !mir_bits_test(family, in->args[0])) {
-    return false;
-  }
-  *res = in->res;
-  return true;
-}
-
 static bool mv_seed_family(const Mv *v, MirBits *family) {
   const MirFunc *f = v->cx.f;
   bool any = false;
@@ -66,9 +55,10 @@ static bool mv_grow_family(const Mv *v, MirBits *family) {
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     const MirBlockData *blk = &f->blocks.ptr[b];
     for (uint32_t i = 0; i < blk->insts.len; i++) {
-      MirValue res = 0;
-      if (mv_is_clone_into(&blk->insts.ptr[i], family, &res) && !mir_bits_test(family, res)) {
-        mir_bits_set(family, res);
+      const MirInst *in = &blk->insts.ptr[i];
+      if (in->op == MOP_Clone && in->nargs > 0 && in->res != MIR_NONE &&
+          mir_bits_test(family, in->args[0]) && !mir_bits_test(family, in->res)) {
+        mir_bits_set(family, in->res);
         grew = true;
       }
     }
@@ -170,17 +160,9 @@ typedef struct MvOwn {
   MirValue *scratch_values; /* room for the largest operand list */
 } MvOwn;
 
-static bool *mv_flags(Mv *v, uint32_t n) {
-  bool *p = MS_ARENA_NEW_ARRAY(&v->scratch, bool, n + 1);
-  __builtin_memset(p, 0, sizeof *p * (n + 1));
-  return p;
-}
-
 static MirValue *mv_values_none(Mv *v, uint32_t n) {
-  MirValue *p = MS_ARENA_NEW_ARRAY(&v->scratch, MirValue, n + 1);
-  for (uint32_t i = 0; i <= n; i++) {
-    p[i] = MIR_NONE;
-  }
+  MirValue *p = MS_ARENA_NEW_ARRAY_UNINIT(&v->scratch, MirValue, n + 1);
+  __builtin_memset(p, 0xFF, sizeof *p * ((size_t)n + 1));
   return p;
 }
 
@@ -205,10 +187,10 @@ static void mv_own_init(Mv *v, MvOwn *o) {
   const MirModule *m = v->cx.m;
   const MirFunc *f = v->cx.f;
   o->v = v;
-  o->owned_def = mv_flags(v, (uint32_t)f->values.len);
-  o->views = mv_flags(v, (uint32_t)f->values.len);
-  o->vacuous = mv_flags(v, (uint32_t)f->values.len);
-  o->watched = mv_flags(v, (uint32_t)f->values.len);
+  o->owned_def = MS_ARENA_NEW_ARRAY(&v->scratch, bool, f->values.len + 1);
+  o->views = MS_ARENA_NEW_ARRAY(&v->scratch, bool, f->values.len + 1);
+  o->vacuous = MS_ARENA_NEW_ARRAY(&v->scratch, bool, f->values.len + 1);
+  o->watched = MS_ARENA_NEW_ARRAY(&v->scratch, bool, f->values.len + 1);
   o->owner_of = mv_values_none(v, (uint32_t)f->values.len);
   o->pointer_owner = mv_values_none(v, (uint32_t)f->values.len);
   /* The dropped sets cover the values that can be owned, not every value: a long function of integers has none, and a
@@ -222,10 +204,7 @@ static void mv_own_init(Mv *v, MvOwn *o) {
   o->dropped_in = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t *, f->blocks.len + 1);
   o->dropped = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t, o->words);
   o->entry_state = MS_ARENA_NEW_ARRAY(&v->scratch, OwnerSet, f->blocks.len + 1);
-  __builtin_memset(o->dropped_in, 0, sizeof *o->dropped_in * (f->blocks.len + 1));
-  __builtin_memset(o->dropped, 0, sizeof *o->dropped * o->words);
-  __builtin_memset(o->entry_state, 0, sizeof *o->entry_state * (f->blocks.len + 1));
-  o->has_entry = mv_flags(v, (uint32_t)f->blocks.len);
+  o->has_entry = MS_ARENA_NEW_ARRAY(&v->scratch, bool, f->blocks.len + 1);
   o->scratch_values = mv_values_none(v, mv_max_operands(f));
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     const MirBlockData *blk = &f->blocks.ptr[b];
@@ -271,7 +250,6 @@ static void mvd_merge_into(MvOwn *o, MirBlock target, const uint64_t *from) {
   uint64_t **into = &o->dropped_in[target];
   if (*into == NULL) {
     *into = MS_ARENA_NEW_ARRAY(&o->v->scratch, uint64_t, o->words);
-    __builtin_memset(*into, 0, sizeof **into * o->words);
   }
   for (uint32_t i = 0; i < last; i++) {
     (*into)[i] |= from[i];

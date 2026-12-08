@@ -238,25 +238,6 @@ static size_t pack_key(const MirTyData *data, uint8_t *key) {
   return KEY_HEADER_BYTES + (size_t)data->nargs * 4;
 }
 
-typedef bool (*KeyVisit)(void *state, MsSpan key);
-
-static bool with_key(const MirTyData *data, KeyVisit visit, void *state) {
-  uint8_t inline_key[KEY_HEADER_BYTES + KEY_INLINE_ARGS * 4];
-  if (data->nargs <= KEY_INLINE_ARGS) return visit(state, ms_span_of(inline_key, pack_key(data, inline_key)));
-  MsList heap = {0};
-  uint8_t *key = ms_list_extend(&heap, 1, KEY_HEADER_BYTES + (size_t)data->nargs * 4);
-  const bool result = visit(state, ms_span_of(key, pack_key(data, key)));
-  ms_list_free(&heap);
-  return result;
-}
-
-typedef struct TyLookupState {
-  MirModule *module;
-  const MirModule *cmodule;
-  const MirTyData *data;
-  MirTy result;
-} TyLookupState;
-
 static uint8_t initial_drop_cache(uint8_t kind) {
   switch ((MirTyKind)kind) {
   case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
@@ -268,44 +249,50 @@ static uint8_t initial_drop_cache(uint8_t kind) {
   return 2;
 }
 
-static bool intern_visit(void *state, MsSpan key) {
-  TyLookupState *s = state;
-  MirTyTable *table = &s->module->types;
+static MsSpan make_ty_key(const MirTyData *data, uint8_t *inline_buf, MsList *heap) {
+  uint8_t *buf = inline_buf;
+  if (data->nargs > KEY_INLINE_ARGS) {
+    buf = ms_list_extend(heap, 1, KEY_HEADER_BYTES + (size_t)data->nargs * 4);
+  }
+  return ms_span_of(buf, pack_key(data, buf));
+}
+
+MirTy mir_ty_intern(MirModule *module, const MirTyData *data) {
+  uint8_t inline_key[KEY_HEADER_BYTES + KEY_INLINE_ARGS * 4];
+  MsList heap = {0};
+  const MsSpan key = make_ty_key(data, inline_key, &heap);
+  MirTyTable *table = &module->types;
   const MsName id = ms_names_intern(&table->keys, key);
+  if (heap.ptr != NULL) {
+    ms_list_free(&heap);
+  }
   if (id == table->kinds.len) {
-    MirTyData *copy = MS_ARENA_NEW(&s->module->arena, MirTyData);
-    *copy = *s->data;
+    MirTyData *copy = MS_ARENA_NEW(&module->arena, MirTyData);
+    *copy = *data;
     atomic_init(&copy->drop_cache, initial_drop_cache(copy->kind));
     if (copy->nargs != 0) {
-      MirTy *args = MS_ARENA_NEW_ARRAY(&s->module->arena, MirTy, copy->nargs);
+      MirTy *args = MS_ARENA_NEW_ARRAY(&module->arena, MirTy, copy->nargs);
       __builtin_memcpy(args, copy->args, sizeof(MirTy) * copy->nargs);
       copy->args = args;
     }
     mir_tydata_list_push(&table->kinds, copy);
   }
-  s->result = id;
-  return true;
-}
-
-MirTy mir_ty_intern(MirModule *module, const MirTyData *data) {
-  TyLookupState state = {.module = module, .data = data};
-  (void)with_key(data, intern_visit, &state);
-  return state.result;
-}
-
-static bool find_visit(void *state, MsSpan key) {
-  TyLookupState *s = state;
-  MsName id = 0;
-  if (!ms_names_find(&s->cmodule->types.keys, key, &id)) return false;
-  s->result = id;
-  return true;
+  return id;
 }
 
 bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out) {
-  TyLookupState state = {.cmodule = module};
-  if (!with_key(data, find_visit, &state)) return false;
-  *out = state.result;
-  return true;
+  uint8_t inline_key[KEY_HEADER_BYTES + KEY_INLINE_ARGS * 4];
+  MsList heap = {0};
+  const MsSpan key = make_ty_key(data, inline_key, &heap);
+  MsName id = 0;
+  const bool found = ms_names_find(&module->types.keys, key, &id);
+  if (heap.ptr != NULL) {
+    ms_list_free(&heap);
+  }
+  if (found) {
+    *out = id;
+  }
+  return found;
 }
 
 MirTy mir_ty_list(MirModule *module, MirTy elem) { return mir_ty_intern(module, &(MirTyData){.kind = MK_LIST, .elem = elem}); }

@@ -5,6 +5,7 @@
  * mir_b_into_func frees; operand arrays are copied into the module arena, where the function stays. */
 #include "base/alloc.h"
 #include "compiler/mir/mir_builder.h"
+#include "compiler/mir/mir_pass.h"
 
 /* A variable read recurses once per block on a path, so this many nested reads means a cycle of sealed
  * single-predecessor blocks no read can resolve: the build fails instead of overflowing the stack. */
@@ -36,15 +37,6 @@ static MirValue resolve(MirBuilder *builder, MirValue value) {
     builder->forward.ptr[value] = end;
   }
   return end;
-}
-
-static MirValue *copy_values(MirBuilder *builder, const MirValue *values, uint32_t count) {
-  if (count == 0) {
-    return NULL;
-  }
-  MirValue *copy = MS_ARENA_NEW_ARRAY(&builder->module->arena, MirValue, count);
-  __builtin_memcpy(copy, values, sizeof(MirValue) * count);
-  return copy;
 }
 
 /* ---- construction ---- */
@@ -85,13 +77,8 @@ MirValue mir_b_add_block_param(MirBuilder *builder, MirBlock block, MirTy ty, Mi
 
 MirValue mir_b_emit(MirBuilder *builder, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm,
                     MirTy res_ty) {
-  MirInst inst = {0};
-  inst.op = (uint8_t)op;
-  inst.imm = imm;
-  inst.res = res_ty == MIR_NONE ? MIR_NONE : mir_new_value(&builder->func, res_ty);
-  inst.loc = builder->loc;
-  inst.args = copy_values(builder, args, nargs);
-  inst.nargs = nargs;
+  const MirValue res = res_ty == MIR_NONE ? MIR_NONE : mir_new_value(&builder->func, res_ty);
+  const MirInst inst = mir_inst(op, imm, res, builder->loc, mir_args_copy(builder->module, args, nargs), nargs);
   MirInstList *insts = &builder->func.blocks.ptr[builder->cur].insts;
   const uint32_t inst_idx = (uint32_t)insts->len;
   mir_inst_list_push(insts, inst);
@@ -231,7 +218,7 @@ static MirTerm *start_term(MirBuilder *builder, MirTermKind kind) {
 
 void mir_b_br(MirBuilder *builder, MirBlock to, const MirValue *args, uint32_t nargs) {
   MirTerm *term = start_term(builder, MT_BR);
-  term->a = (MirTarget){to, copy_values(builder, args, nargs), nargs};
+  term->a = (MirTarget){to, mir_args_copy(builder->module, args, nargs), nargs};
   end_block(builder);
 }
 
@@ -239,8 +226,8 @@ void mir_b_br_if(MirBuilder *builder, MirValue cond, MirBlock then, const MirVal
                  MirBlock otherwise, const MirValue *else_args, uint32_t nelse) {
   MirTerm *term = start_term(builder, MT_CONDBR);
   term->value = cond;
-  term->a = (MirTarget){then, copy_values(builder, then_args, nthen), nthen};
-  term->b = (MirTarget){otherwise, copy_values(builder, else_args, nelse), nelse};
+  term->a = (MirTarget){then, mir_args_copy(builder->module, then_args, nthen), nthen};
+  term->b = (MirTarget){otherwise, mir_args_copy(builder->module, else_args, nelse), nelse};
   end_block(builder);
 }
 
