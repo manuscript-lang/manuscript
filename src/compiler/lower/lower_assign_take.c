@@ -49,13 +49,12 @@ MirValue fn_take_field_of_old(LowerFn *fn, const MsStmt *stmt, MirVar var) {
   if (record->kind != MK_TYPE) {
     return MIR_NONE;
   }
-  const MirImm imm = {.tag = MI_FIELD, .a = record->id, .b = ref->index};
-  const MirValue item = mir_b_emit(&fn->b, MOP_OptUnbox, &old, 1, (MirImm){0}, elem);
+  const MirValue item = mir_b_opt_unbox(&fn->b, old, elem);
   const MirTy field_ty = fn_type(fn, ms_facts_type(fn->facts, member->id));
-  const MirValue field = mir_b_emit(&fn->b, MOP_TypeGet, &item, 1, imm, field_ty);
-  const MirValue taken = mir_b_emit(&fn->b, MOP_MoveOut, &field, 1, (MirImm){0}, field_ty);
+  const MirValue field = mir_b_type_get(&fn->b, item, record->id, ref->index, field_ty);
+  const MirValue taken = mir_b_move_out(&fn->b, field, field_ty);
   const MirImm mask = mir_type_mask_one(fn->cx->module, record->id, 0, ref->index);
-  (void)mir_b_emit(&fn->b, MOP_TypeRelease, &item, 1, mask, MIR_NONE);
+  (void)mir_b_emit1(&fn->b, MOP_TypeRelease, item, mask, MIR_NONE);
   return taken;
 }
 
@@ -86,16 +85,14 @@ bool fn_take_field_into_slot(LowerFn *fn, const MsStmt *stmt, const MsRef *ref, 
   }
   const MirTy elem = old_data->elem;
   const MirTyData *record = mir_ty_data(fn->cx->module, elem);
-  const MirImm imm = {.tag = MI_FIELD, .a = record->id, .b = field->index};
-  const MirValue old = mir_b_emit(&fn->b, MOP_Take, &slot, 1, (MirImm){.tag = MI_TY, .a = old_ty}, old_ty);
-  const MirValue item = mir_b_emit(&fn->b, MOP_OptUnbox, &old, 1, (MirImm){0}, elem);
+  const MirValue old = mir_b_take(&fn->b, slot, old_ty);
+  const MirValue item = mir_b_opt_unbox(&fn->b, old, elem);
   const MirTy field_ty = fn_type(fn, ms_facts_type(fn->facts, member->id));
-  const MirValue got = mir_b_emit(&fn->b, MOP_TypeGet, &item, 1, imm, field_ty);
-  const MirValue taken = mir_b_emit(&fn->b, MOP_MoveOut, &got, 1, (MirImm){0}, field_ty);
+  const MirValue got = mir_b_type_get(&fn->b, item, record->id, field->index, field_ty);
+  const MirValue taken = mir_b_move_out(&fn->b, got, field_ty);
   const MirImm mask = mir_type_mask_one(fn->cx->module, record->id, 0, field->index);
-  (void)mir_b_emit(&fn->b, MOP_TypeRelease, &item, 1, mask, MIR_NONE);
-  const MirValue stored[2] = {slot, taken};
-  (void)mir_b_emit(&fn->b, MOP_Put, stored, 2, (MirImm){0}, MIR_NONE);
+  (void)mir_b_emit1(&fn->b, MOP_TypeRelease, item, mask, MIR_NONE);
+  mir_b_put(&fn->b, slot, taken);
   *done = !fn->failed;
   return !fn->failed;
 }

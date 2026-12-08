@@ -12,19 +12,16 @@
  * moved into a holder (an optional the enclosing scope owns, empty on the given path) and viewed from there. */
 static MirValue unlift_view(LowerFn *fn, MirValue opt, const MsExpr *fallback, MirTy elem) {
   const MirTy opt_ty = mir_b_ty(&fn->b, opt);
-  const MirValue present = mir_b_emit(&fn->b, MOP_OptIsSome, &opt, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue present = mir_b_opt_is_some(&fn->b, opt);
   const MirBlock some_block = mir_b_new_block(&fn->b);
   const MirBlock none_block = mir_b_new_block(&fn->b);
   const MirBlock join = mir_b_new_block(&fn->b);
   const MirVar either = mir_b_declare_var(&fn->b, opt_ty, MM_BORROW);
   const MirVar holder = mir_b_declare_var(&fn->b, opt_ty, MM_MOVE);
-  mir_b_br_if(&fn->b, present, some_block, NULL, 0, none_block, NULL, 0);
-  mir_b_seal_block(&fn->b, some_block);
-  mir_b_seal_block(&fn->b, none_block);
-  mir_b_switch_to(&fn->b, some_block);
+  mir_b_cond_enter(&fn->b, present, some_block, none_block);
   mir_b_def_var(&fn->b, either, opt);
-  mir_b_def_var(&fn->b, holder, mir_b_emit(&fn->b, MOP_OptNone, NULL, 0, (MirImm){0}, opt_ty));
-  mir_b_br(&fn->b, join, NULL, 0);
+  mir_b_def_var(&fn->b, holder, mir_b_opt_none(&fn->b, opt_ty));
+  mir_b_jmp(&fn->b, join);
   mir_b_switch_to(&fn->b, none_block);
   const MirTy saved_hint = fn->hint;
   fn->hint = elem;
@@ -34,34 +31,29 @@ static MirValue unlift_view(LowerFn *fn, MirValue opt, const MsExpr *fallback, M
   if (other == MIR_NONE) {
     return MIR_NONE;
   }
-  (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &other, 1, (MirImm){0}, MIR_NONE);
-  const MirValue held = mir_b_emit(&fn->b, MOP_OptSome, &other, 1, (MirImm){0}, opt_ty);
+  mir_b_disown(&fn->b, other);
+  const MirValue held = mir_b_opt_some(&fn->b, other, opt_ty);
   mir_b_def_var(&fn->b, either, held);
   mir_b_def_var(&fn->b, holder, held);
   fn_scope_end(fn);
-  mir_b_br(&fn->b, join, NULL, 0);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_jmp(&fn->b, join);
+  mir_b_enter(&fn->b, join);
   fn_own(fn, fn_scope(fn), mir_b_use_var(&fn->b, holder));
-  const MirValue chosen = mir_b_use_var(&fn->b, either);
-  return mir_b_emit(&fn->b, MOP_OptGet, &chosen, 1, (MirImm){0}, elem);
+  return mir_b_opt_get(&fn->b, mir_b_use_var(&fn->b, either), elem);
 }
 
 MirValue fn_unlift(LowerFn *fn, MirValue opt, const MsExpr *fallback, MirTy elem, MirMode mode) {
   if (mode != MM_MOVE && mir_needs_drop(fn->cx->module, elem)) {
     return unlift_view(fn, opt, fallback, elem);
   }
-  const MirValue present = mir_b_emit(&fn->b, MOP_OptIsSome, &opt, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue present = mir_b_opt_is_some(&fn->b, opt);
   const MirBlock some_block = mir_b_new_block(&fn->b);
   const MirBlock none_block = mir_b_new_block(&fn->b);
   const MirBlock join = mir_b_new_block(&fn->b);
   const MirValue result = mir_b_add_block_param(&fn->b, join, elem, MM_MOVE);
   const bool owns = mir_needs_drop(fn->cx->module, elem);
-  mir_b_br_if(&fn->b, present, some_block, NULL, 0, none_block, NULL, 0);
-  mir_b_seal_block(&fn->b, some_block);
-  mir_b_seal_block(&fn->b, none_block);
-  mir_b_switch_to(&fn->b, some_block);
-  MirValue value = mir_b_emit(&fn->b, MOP_OptGet, &opt, 1, (MirImm){0}, elem);
+  mir_b_cond_enter(&fn->b, present, some_block, none_block);
+  MirValue value = mir_b_opt_get(&fn->b, opt, elem);
   if (owns) {
     value = fn_implicit_clone(fn, value, false);
   }
@@ -81,8 +73,7 @@ MirValue fn_unlift(LowerFn *fn, MirValue opt, const MsExpr *fallback, MirTy elem
   }
   fn_scope_end(fn);
   mir_b_br(&fn->b, join, &other, 1);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
+  mir_b_enter(&fn->b, join);
   if (owns) {
     fn_own(fn, fn_scope(fn), result);
   }
@@ -131,39 +122,37 @@ static bool adapt_argument(LowerFn *fn, Adapter *a, uint32_t at, MsTy to_checked
   if (from->args[at] != to->args[at]) {
     const MirTyData *want = mir_ty_data(cx->module, from->args[at]);
     const MirTyData *have = mir_ty_data(cx->module, to->args[at]);
-    const MirImm none = {0};
     if (want->kind == MK_OPT && want->elem == to->args[at]) {
       /* The function wants a nullable of the argument: it moves in a copy, or looks at the argument as one. */
       const bool plain = !mir_needs_drop(cx->module, to->args[at]);
       if (takes && !plain && !gives) {
-        const MirValue copy = mir_b_emit(&inner->b, MOP_Clone, &a->values[at + 1], 1, none, to->args[at]);
-        a->args[at + 1] = mir_b_emit(&inner->b, MOP_OptSome, &copy, 1, none, from->args[at]);
+        const MirValue copy = mir_b_clone(&inner->b, a->values[at + 1], to->args[at]);
+        a->args[at + 1] = mir_b_opt_some(&inner->b, copy, from->args[at]);
       } else if (plain || gives) {
-        a->args[at + 1] = mir_b_emit(&inner->b, MOP_OptSome, &a->values[at + 1], 1, none, from->args[at]);
+        a->args[at + 1] = mir_b_opt_some(&inner->b, a->values[at + 1], from->args[at]);
         if (!takes && !plain && a->ndropped < 16) {
           a->dropped[a->ndropped++] = a->args[at + 1];
         }
         return true;
       } else if (mir_ty_opt_boxed(cx->module, to->args[at])) {
-        const MirValue copy = mir_b_emit(&inner->b, MOP_Clone, &a->values[at + 1], 1, none, to->args[at]);
-        a->args[at + 1] = mir_b_emit(&inner->b, MOP_OptSome, &copy, 1, none, from->args[at]);
+        const MirValue copy = mir_b_clone(&inner->b, a->values[at + 1], to->args[at]);
+        a->args[at + 1] = mir_b_opt_some(&inner->b, copy, from->args[at]);
         if (a->ndropped < 16) {
           a->dropped[a->ndropped++] = a->args[at + 1];
         }
       } else {
-        a->args[at + 1] = mir_b_emit(&inner->b, MOP_OptView, &a->values[at + 1], 1, none, from->args[at]);
+        a->args[at + 1] = mir_b_opt_view(&inner->b, a->values[at + 1], from->args[at]);
       }
       return true;
     } else if (to->args[at] == MIR_PTR && from->args[at] != MIR_PTR && !takes) {
       /* A function that only reads its argument stands in for one that changes it (`var`): the wrapper is handed the
        * slot and reads the value out of it. */
-      a->args[at + 1] = mir_b_emit(&inner->b, MOP_Load, &a->values[at + 1], 1, (MirImm){.tag = MI_TY, .a = from->args[at]},
-                                from->args[at]);
+      a->args[at + 1] = mir_b_load(&inner->b, a->values[at + 1], from->args[at]);
       return true;
     } else if (have->kind == MK_OPT && have->elem == from->args[at]) {
-      a->args[at + 1] = mir_b_emit(&inner->b, MOP_OptGet, &a->values[at + 1], 1, none, from->args[at]);
+      a->args[at + 1] = mir_b_opt_get(&inner->b, a->values[at + 1], from->args[at]);
       if (takes && mir_needs_drop(cx->module, from->args[at])) {
-        a->args[at + 1] = mir_b_emit(&inner->b, MOP_Clone, &a->args[at + 1], 1, none, from->args[at]);
+        a->args[at + 1] = mir_b_clone(&inner->b, a->args[at + 1], from->args[at]);
       }
       if (gives && mir_needs_drop(cx->module, to->args[at]) && a->ndropped < 16) {
         a->dropped[a->ndropped++] = a->values[at + 1];
@@ -186,15 +175,14 @@ static bool adapt_argument(LowerFn *fn, Adapter *a, uint32_t at, MsTy to_checked
     }
     const MirValue kept = fn_pending_own(inner, param, a->values[at + 1]);
     if (kept != MIR_NONE) {
-      const MirTy view = mir_b_ty(&inner->b, a->values[at + 1]);
-      a->args[at + 1] = mir_b_emit(&inner->b, MOP_Load, &kept, 1, (MirImm){.tag = MI_TY, .a = view}, view);
+      a->args[at + 1] = mir_b_load(&inner->b, kept, mir_b_ty(&inner->b, a->values[at + 1]));
     }
   } else if (gives && !takes && mir_needs_drop(cx->module, to->args[at])) {
     if (a->ndropped < 16) {
       a->dropped[a->ndropped++] = a->values[at + 1];
     }
   } else if (!gives && takes && mir_needs_drop(cx->module, from->args[at])) {
-    a->args[at + 1] = mir_b_emit(&inner->b, MOP_Clone, &a->args[at + 1], 1, (MirImm){0}, from->args[at]);
+    a->args[at + 1] = mir_b_clone(&inner->b, a->args[at + 1], from->args[at]);
   }
   return true;
 }
@@ -226,8 +214,7 @@ MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_che
   MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
   mir_b_params(&inner.b, values, reserved.nparams);
   MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
-  const MirImm cap_imm = {.tag = MI_IDX, .a = 0};
-  args[0] = mir_b_emit(&inner.b, MOP_ClosureCap, &values[0], 1, cap_imm, from_ty);
+  args[0] = mir_b_closure_cap(&inner.b, values[0], 0, from_ty);
   Adapter adapter = {.inner = &inner, .from = from, .to = to, .values = values, .args = args};
   for (uint32_t at = 0; at < from->nargs; at++) {
     if (!adapt_argument(fn, &adapter, at, to_checked)) {
@@ -236,7 +223,7 @@ MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_che
   }
   const MirValue result = mir_b_emit(&inner.b, MOP_CallInd, args, from->nargs + 1, (MirImm){0}, from->elem);
   for (uint32_t at = 0; at < adapter.ndropped; at++) {
-    (void)mir_b_emit(&inner.b, MOP_Drop, &adapter.dropped[at], 1, (MirImm){0}, MIR_NONE);
+    mir_b_drop(&inner.b, adapter.dropped[at]);
   }
   fn_scope_unwind(&inner, 0);
   mir_b_ret(&inner.b, reserved.ret == MIR_VOID ? MIR_NONE : result);
@@ -252,8 +239,7 @@ MirValue fn_adapt_function(LowerFn *fn, MirValue value, MirTy to_ty, MsTy to_che
   built.ncaptures = reserved.ncaptures;
   mir_func_release(&cx->module->funcs.ptr[slot]);
   cx->module->funcs.ptr[slot] = built;
-  const MirImm imm = {.tag = MI_FUNC, .a = slot};
-  return fn_emit(fn, MOP_ClosureNew, &held, 1, imm, to_ty);
+  return fn_emit1(fn, MOP_ClosureNew, held, mir_imm_func(slot), to_ty);
 }
 
 /* Whether `a` is written before `b` in the source. */
@@ -349,7 +335,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
       /* `ok_or` bound as a value keeps its cause optional: the call that leaves it out supplies the `Error` of its own line. */
       args[index + 1] = fn_missing_value(fn, expr->pos);
       if (args[index + 1] != MIR_NONE && mir_ty_data(fn->cx->module, param_ty)->kind == MK_OPT) {
-        args[index + 1] = fn_emit(fn, MOP_OptSome, &args[index + 1], 1, (MirImm){0}, param_ty);
+        args[index + 1] = fn_opt_some(fn, args[index + 1], param_ty);
       }
       if (args[index + 1] == MIR_NONE) {
         return MIR_NONE;
@@ -358,7 +344,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
     }
     if (written == NULL) {
       /* A parameter the call leaves out is none. */
-      args[index + 1] = param_ty == MIR_VOID ? mir_b_unit(&fn->b) : fn_emit(fn, MOP_OptNone, NULL, 0, (MirImm){0}, param_ty);
+      args[index + 1] = param_ty == MIR_VOID ? mir_b_unit(&fn->b) : fn_opt_none(fn, param_ty);
       continue;
     }
     if (mir_param_is_var(data->owned, index)) {
@@ -373,7 +359,7 @@ MirValue fn_call_value(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
       const MirTyData *param = mir_ty_data(fn->cx->module, param_ty);
       if (args[index + 1] != MIR_NONE && param->kind == MK_OPT && mir_b_ty(&fn->b, args[index + 1]) == param->elem) {
         /* A supplied argument of a parameter the function type made optional. */
-        args[index + 1] = fn_emit(fn, moves ? MOP_OptSome : MOP_OptView, &args[index + 1], 1, (MirImm){0}, param_ty);
+        args[index + 1] = fn_emit1(fn, moves ? MOP_OptSome : MOP_OptView, args[index + 1], mir_imm_none(), param_ty);
       }
       if (moves && args[index + 1] != MIR_NONE && step + 1 < data->nargs &&
           (written->kind == MS_E_CALL || written->kind == MS_E_LIST ||

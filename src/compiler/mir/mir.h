@@ -609,4 +609,31 @@ static inline MirTy mir_value_ty(const MirFunc *func, MirValue value) {
   return func->values.ptr[value];
 }
 
+/* ---- immediate constructors ---- */
+
+static inline MirImm mir_imm_none(void) { return (MirImm){0}; }
+static inline MirImm mir_imm_int(int64_t value) { return (MirImm){.tag = MI_INT, .i = value}; }
+static inline MirImm mir_imm_cc(MirCc cc) { return (MirImm){.tag = MI_CC, .a = (uint32_t)cc}; }
+static inline MirImm mir_imm_ext(uint32_t external) { return (MirImm){.tag = MI_EXT, .a = external}; }
+static inline MirImm mir_imm_ty(MirTy ty) { return (MirImm){.tag = MI_TY, .a = ty}; }
+static inline MirImm mir_imm_type(uint32_t def) { return (MirImm){.tag = MI_TYPE, .a = def}; }
+static inline MirImm mir_imm_field(uint32_t def, uint32_t field_idx) {
+  return (MirImm){.tag = MI_FIELD, .a = def, .b = field_idx};
+}
+static inline MirImm mir_imm_case(uint32_t alt, uint32_t kase) {
+  return (MirImm){.tag = MI_CASE, .a = alt, .b = kase};
+}
+static inline MirImm mir_imm_altfield(uint32_t alt, uint32_t kase, uint32_t field_idx) {
+  return (MirImm){.tag = MI_ALTFIELD, .a = alt, .b = kase, .c = field_idx};
+}
+static inline MirImm mir_imm_altmask(uint32_t alt, uint32_t kase, uint32_t mask) {
+  return (MirImm){.tag = MI_ALTMASK, .a = alt, .b = kase, .c = mask};
+}
+static inline MirImm mir_imm_typemask(uint32_t def, uint32_t mask) {
+  return (MirImm){.tag = MI_TYPEMASK, .a = def, .b = mask};
+}
+static inline MirImm mir_imm_str(uint32_t id) { return (MirImm){.tag = MI_STR, .a = id}; }
+static inline MirImm mir_imm_func(uint32_t func) { return (MirImm){.tag = MI_FUNC, .a = func}; }
+static inline MirImm mir_imm_idx(uint32_t idx) { return (MirImm){.tag = MI_IDX, .a = idx}; }
+
 #endif

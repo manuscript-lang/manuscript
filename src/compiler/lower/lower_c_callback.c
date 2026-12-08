@@ -34,22 +34,22 @@ static MirValue c_entry_low_bits(MirBuilder *b, MirValue word, uint32_t bits, bo
 static MirValue c_entry_rebuild(MirBuilder *b, MirValue word, MirTy ty) {
   switch (ty) {
   case MIR_FLOAT32: {
-    const MirValue bits = mir_b_emit(b, MOP_FBits, &word, 1, (MirImm){.tag = MI_INT, .i = 64}, MIR_INT);
-    return mir_b_emit(b, MOP_BitsF, &bits, 1, (MirImm){.tag = MI_INT, .i = 32}, MIR_FLOAT32);
+    const MirValue bits = mir_b_emit1(b, MOP_FBits, word, mir_imm_int(64), MIR_INT);
+    return mir_b_emit1(b, MOP_BitsF, bits, mir_imm_int(32), MIR_FLOAT32);
   }
   case MIR_BOOL: {
-    const MirValue pair[2] = {c_entry_low_bits(b, word, 8, false), mir_b_iconst(b, 0)};
-    return mir_b_emit(b, MOP_ICmp, pair, 2, (MirImm){.tag = MI_CC, .a = MCC_NE}, MIR_BOOL);
+    const MirValue low = c_entry_low_bits(b, word, 8, false);
+    return mir_b_emit2(b, MOP_ICmp, low, mir_b_iconst(b, 0), mir_imm_cc(MCC_NE), MIR_BOOL);
   }
   case MIR_INT8: case MIR_INT16: case MIR_INT32: {
     const uint32_t bits = ty == MIR_INT8 ? 8 : ty == MIR_INT16 ? 16 : 32;
     const MirValue value = c_entry_low_bits(b, word, bits, true);
-    return mir_b_emit(b, MOP_Conv, &value, 1, (MirImm){0}, ty);
+    return mir_b_emit1(b, MOP_Conv, value, mir_imm_none(), ty);
   }
   case MIR_UINT8: case MIR_UINT16: case MIR_UINT32: {
     const uint32_t bits = ty == MIR_UINT8 ? 8 : ty == MIR_UINT16 ? 16 : 32;
     const MirValue value = c_entry_low_bits(b, word, bits, false);
-    return mir_b_emit(b, MOP_Conv, &value, 1, (MirImm){0}, ty);
+    return mir_b_emit1(b, MOP_Conv, value, mir_imm_none(), ty);
   }
   default:
     return word;
@@ -58,13 +58,13 @@ static MirValue c_entry_rebuild(MirBuilder *b, MirValue word, MirTy ty) {
 
 static MirValue c_entry_result(MirBuilder *b, MirValue value, MirTy ty) {
   if (ty == MIR_BOOL) {
-    return mir_b_emit(b, MOP_B2I, &value, 1, (MirImm){0}, MIR_INT);
+    return mir_b_emit1(b, MOP_B2I, value, mir_imm_none(), MIR_INT);
   }
   if (ty == MIR_FLOAT32) { /* the float's bits in the low half of the register C reads */
-    const MirValue bits = mir_b_emit(b, MOP_FBits, &value, 1, (MirImm){.tag = MI_INT, .i = 32}, MIR_INT);
-    return mir_b_emit(b, MOP_BitsF, &bits, 1, (MirImm){.tag = MI_INT, .i = 64}, MIR_FLOAT);
+    const MirValue bits = mir_b_emit1(b, MOP_FBits, value, mir_imm_int(32), MIR_INT);
+    return mir_b_emit1(b, MOP_BitsF, bits, mir_imm_int(64), MIR_FLOAT);
   }
-  return c_entry_word(ty) == ty ? value : mir_b_emit(b, MOP_Conv, &value, 1, (MirImm){0}, MIR_INT);
+  return c_entry_word(ty) == ty ? value : mir_b_emit1(b, MOP_Conv, value, mir_imm_none(), MIR_INT);
 }
 
 /* The entry of function `callee`, made once: the function id. */
@@ -127,7 +127,7 @@ MirValue fn_c_callback_address(LowerFn *fn, const MsExpr *expr) {
   if (entry == MIR_NONE) {
     return MIR_NONE;
   }
-  return fn_emit(fn, MOP_FuncAddr, NULL, 0, (MirImm){.tag = MI_FUNC, .a = entry}, MIR_PTR);
+  return fn_emit0(fn, MOP_FuncAddr, mir_imm_func(entry), MIR_PTR);
 }
 
 bool fn_is_c_function_pointer(LowerFn *fn, const MsExpr *callee) {

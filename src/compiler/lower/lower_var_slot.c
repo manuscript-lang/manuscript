@@ -44,8 +44,7 @@ MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSl
       (void)fn_fail(fn, "a field default reads a field its record does not have");
       return MIR_NONE;
     }
-    const MirImm field = {.tag = MI_FIELD, .a = data->id, .b = named->local};
-    element = mir_b_emit(&fn->b, MOP_PtrField, &fn->default_base, 1, field, MIR_PTR);
+    element = mir_b_ptr_field(&fn->b, fn->default_base, data->id, named->local);
     *out = (VarSlot){NULL, element, MIR_VOID, MIR_NONE, true, MIR_NONE, MIR_NONE, NULL};
     return element;
   }
@@ -107,7 +106,7 @@ MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSl
       }
     }
     if (owned != MIR_NONE && mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, owned))) {
-      (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &owned, 1, (MirImm){0}, MIR_NONE);
+      mir_b_disown(&fn->b, owned);
     }
   }
   if (owned == MIR_NONE) {
@@ -115,13 +114,10 @@ MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSl
   }
   if (shared && mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, owned))) {
     /* The field leaves the record an earlier argument took; `fn_put_field_chain` fills it again. */
-    owned = mir_b_emit(&fn->b, MOP_MoveOut, &owned, 1, (MirImm){0}, mir_b_ty(&fn->b, owned));
+    owned = mir_b_move_out(&fn->b, owned, mir_b_ty(&fn->b, owned));
   }
   const MirTy ty = mir_b_ty(&fn->b, owned);
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
-  const MirValue slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_type, MIR_PTR);
-  const MirValue stored[2] = {slot, owned};
-  (void)mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, ty) ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
+  const MirValue slot = mir_b_slot_with(&fn->b, ty, owned, mir_needs_drop(fn->cx->module, ty));
   *out = (VarSlot){is_place ? place : NULL, slot, ty, record, false, MIR_NONE, MIR_NONE, NULL};
   return slot;
 }
@@ -153,21 +149,19 @@ static bool slot_back(LowerFn *fn, VarSlot *slots, uint32_t count, uint32_t at) 
   if (slots[at].in_place) {
     return true;
   }
-  const MirImm of_type = {.tag = MI_TY, .a = slots[at].ty};
-  const MirValue updated = mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, slots[at].ty) ? MOP_Take : MOP_Load,
-                                      &slots[at].slot, 1, of_type, slots[at].ty);
+  const MirValue updated = mir_b_load_or_take(&fn->b, slots[at].slot, slots[at].ty,
+                                              mir_needs_drop(fn->cx->module, slots[at].ty));
   if (slots[at].optional != MIR_NONE) {
-    const MirValue wrapped = fn_emit(fn, MOP_OptSome, &updated, 1, (MirImm){0}, slots[at].optional);
+    const MirValue wrapped = fn_opt_some(fn, updated, slots[at].optional);
     if (slots[at].home != MIR_NONE) {
-      const MirValue stored[2] = {slots[at].home, wrapped};
-      (void)mir_b_emit(&fn->b, mir_needs_drop(fn->cx->module, slots[at].optional) ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
+      mir_b_store_or_put(&fn->b, slots[at].home, wrapped, mir_needs_drop(fn->cx->module, slots[at].optional));
       return true;
     }
     return put_back(fn, slots, count, at, wrapped);
   }
   if (slots[at].place == NULL) {
     if (mir_needs_drop(fn->cx->module, slots[at].ty)) {
-      (void)mir_b_emit(&fn->b, MOP_Drop, &updated, 1, (MirImm){0}, MIR_NONE);
+      mir_b_drop(&fn->b, updated);
     }
     return true;
   }

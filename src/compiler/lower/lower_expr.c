@@ -69,7 +69,7 @@ static MirValue lower_float(LowerFn *fn, MsSpan text, MirTy ty) {
   }
   MirImm imm = {.tag = MI_FLOAT};
   __builtin_memcpy(&imm.i, &value, sizeof value);
-  return fn_emit(fn, MOP_FConst, NULL, 0, imm, ty);
+  return fn_emit0(fn, MOP_FConst, imm, ty);
 }
 
 /* A `d` literal: the runtime parses its text (without the suffix) into a slot of the Decimal, which is then read. */
@@ -81,19 +81,16 @@ static MirValue lower_decimal(LowerFn *fn, MsSpan text, MirTy ty) {
       ms_strbuild_append_byte(&digits, byte);
     }
   }
-  const MirImm literal_imm = {.tag = MI_STR, .a = mir_add_string(fn->cx->module, ms_strbuild_span(&digits))};
+  const MirValue literal = fn_str_lit(fn, ms_strbuild_span(&digits));
   ms_strbuild_free(&digits);
-  const MirValue literal = fn_emit(fn, MOP_StrLit, NULL, 0, literal_imm, MIR_STR);
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
-  const MirValue slot = fn_emit(fn, MOP_Slot, NULL, 0, of_type, MIR_PTR);
+  const MirValue slot = fn_slot(fn, ty);
   MirParam *params = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, 2);
   params[0] = (MirParam){MIR_STR, (uint8_t)MM_BORROW};
   params[1] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
-  const MirExtern def = {.name = mir_name(fn->cx->module, ms_span_of_text("msstd_decimal_parse")),
+  const MirExtern def = {.name = fn_rt_name(fn, "msstd_decimal_parse"),
                          .params = params, .nparams = 2, .ret = MIR_UINT8};
-  const MirValue args[2] = {literal, slot};
-  (void)mir_b_call_rt(&fn->b, mir_extern_intern(fn->cx->module, &def), args, 2);
-  return fn_emit(fn, MOP_Load, &slot, 1, of_type, ty);
+  (void)mir_b_call_rt2(&fn->b, mir_extern_intern(fn->cx->module, &def), literal, slot);
+  return fn_load(fn, slot, ty);
 }
 
 static MirValue lower_number(LowerFn *fn, const MsExpr *expr) {
@@ -115,8 +112,7 @@ static MirValue lower_number(LowerFn *fn, const MsExpr *expr) {
   if (ty == MIR_INT) {
     return mir_b_iconst(&fn->b, value);
   }
-  const MirImm imm = {.tag = MI_INT, .i = value};
-  return fn_emit(fn, MOP_IConst, NULL, 0, imm, ty);
+  return fn_emit0(fn, MOP_IConst, mir_imm_int(value), ty);
 }
 
 static MirValue lower_text(LowerFn *fn, const MsExpr *expr) {
@@ -124,8 +120,7 @@ static MirValue lower_text(LowerFn *fn, const MsExpr *expr) {
     return fn_text(fn, expr);
   }
   const MsSpan text = expr->u.text.len == 0 ? ms_span_of_text("") : expr->u.text.ptr[0].lit;
-  const MirImm imm = {.tag = MI_STR, .a = mir_add_string(fn->cx->module, text)};
-  return fn_emit(fn, MOP_StrLit, NULL, 0, imm, MIR_STR); /* a text literal is a String, whether or not the checker typed it (a match arm's path) */
+  return fn_str_lit(fn, text); /* a text literal is a String, whether or not the checker typed it (a match arm's path) */
 }
 
 MirVar fn_local(LowerFn *fn, uint32_t local, MirTy ty) {
@@ -203,7 +198,7 @@ static MirValue default_param(LowerFn *fn, const MsRef *ref) {
   if ((call->args[at].flags & MS_PARAM_VAR) != 0) {
     const MsTyTable *types = &fn->cx->program->types;
     const MirTy ty = fn_type(fn, ms_ty_params(types, call->callee_ty)[default_position(fn, ref)].ty);
-    return mir_b_emit(&fn->b, MOP_Load, &value, 1, (MirImm){.tag = MI_TY, .a = ty}, ty);
+    return mir_b_load(&fn->b, value, ty);
   }
   return value;
 }
@@ -228,15 +223,14 @@ MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
       (void)fn_fail(fn, "a name read outside a function has no value");
       return MIR_NONE;
     }
-    const MirImm of_record = {.tag = MI_TY, .a = fn->default_record_ty};
-    const MirValue record = fn_emit(fn, MOP_Load, &fn->default_base, 1, of_record, fn->default_record_ty);
+    const MirValue record = fn_load(fn, fn->default_base, fn->default_record_ty);
     const MirTyData *data = mir_ty_data(fn->cx->module, fn->default_record_ty);
     if (data->kind != MK_TYPE || ref->local >= fn->cx->module->type_defs.ptr[data->id].nfields) {
       (void)fn_fail(fn, "a field default reads a field its record does not have");
       return MIR_NONE;
     }
-    const MirImm field = {.tag = MI_FIELD, .a = data->id, .b = ref->local};
-    return fn_emit(fn, MOP_TypeGet, &record, 1, field, fn->cx->module->type_defs.ptr[data->id].fields[ref->local].ty);
+    return fn_emit1(fn, MOP_TypeGet, record, mir_imm_field(data->id, ref->local),
+                    fn->cx->module->type_defs.ptr[data->id].fields[ref->local].ty);
   }
   if (ref != NULL && ref->kind == MS_REF_PARAM) {
     return mir_b_use_var(&fn->b, fn->param_vars[ref->local]);
@@ -254,7 +248,7 @@ MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   if (checked == MS_TY_NONE && fn->hint != MIR_VOID && mir_ty_data(fn->cx->module, fn->hint)->kind == MK_OPT &&
       (ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE)) {
     /* A default value the checker did not type: `none` for an optional parameter or field. */
-    return fn_emit(fn, MOP_OptNone, NULL, 0, (MirImm){0}, fn->hint);
+    return fn_opt_none(fn, fn->hint);
   }
   if (checked == MS_TY_NONE || (ref != NULL && ref->kind != MS_REF_NONE && ref->kind != MS_REF_CASE)) {
     (void)fn_fail(fn, "a name does not refer to a parameter, a local or a function (at %u:%u, reference kind %d, type %s)", expr->pos.line,
@@ -264,11 +258,10 @@ MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   const MirTy ty = fn_type(fn, checked);
   const MirTyData *data = mir_ty_data(fn->cx->module, ty);
   if (data->kind == MK_OPT && (ref == NULL || ref->kind == MS_REF_NONE || ref->kind == MS_REF_CASE)) {
-    return fn_emit(fn, MOP_OptNone, NULL, 0, (MirImm){0}, ty); /* `none`: owned only where taken, below */
+    return fn_opt_none(fn, ty); /* `none`: owned only where taken, below */
   }
   if (data->kind == MK_ALT && ref != NULL && ref->kind == MS_REF_CASE) {
-    const MirImm imm = {.tag = MI_CASE, .a = data->id, .b = ref->index};
-    return fn_emit(fn, MOP_AltNew, NULL, 0, imm, ty); /* a case with no fields */
+    return fn_emit0(fn, MOP_AltNew, mir_imm_case(data->id, ref->index), ty); /* a case with no fields */
   }
   (void)fn_fail(fn, "a name does not refer to a parameter, a local or a function (at %u:%u, reference kind %d)", expr->pos.line, expr->pos.column,
                 ref != NULL ? (int)ref->kind : -1);
@@ -284,9 +277,7 @@ static MirValue source_constant(LowerFn *fn, const MsExpr *expr) {
   if (!ms_span_is_text(text, "__FILE__")) {
     return MIR_NONE;
   }
-  const MsSpan file = ms_names_span(fn->cx->program->names, fn->cx->program->modules.ptr[fn->module_index].file);
-  const MirImm imm = {.tag = MI_STR, .a = mir_add_string(fn->cx->module, file)};
-  return fn_emit(fn, MOP_StrLit, NULL, 0, imm, MIR_STR);
+  return fn_str_lit(fn, ms_names_span(fn->cx->program->names, fn->cx->program->modules.ptr[fn->module_index].file));
 }
 
 static MirValue lower_name(LowerFn *fn, const MsExpr *expr) {
@@ -353,10 +344,9 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   if (fn->cx->module->type_defs.ptr[data->id].c_union) {
     return fn_c_union_get(fn, base, fn_type(fn, ms_facts_type(fn->facts, expr->id)));
   }
-  const MirImm imm = {.tag = MI_FIELD, .a = data->id, .b = ref->index};
   const MirTy read_ty = late.kind == MS_REF_FIELD ? fn->cx->module->type_defs.ptr[data->id].fields[ref->index].ty
                                                    : fn_type(fn, ms_facts_type(fn->facts, expr->id));
-  const MirValue field = fn_emit(fn, MOP_TypeGet, &base, 1, imm, read_ty);
+  const MirValue field = fn_emit1(fn, MOP_TypeGet, base, mir_imm_field(data->id, ref->index), read_ty);
   const bool taken_at_last = taking && ((fn->facts->last != NULL && fn->facts->last[expr->id] != 0) ||
                                         expr->u.member.left->kind == MS_E_CALL || expr->u.member.left->kind == MS_E_BINARY);
   const bool moves = fn->placing_member != expr && (ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || taken_at_last) &&
@@ -366,7 +356,7 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   /* Only a `var` the scope releases field by field has a moved mask; a name bound once is owned by its value. */
   if (moves && !leaves && fn_move_field(fn, expr, ref->index)) {
     /* The field leaves its owner: the value is the owner's no more, and the scope releases the rest. */
-    return mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, field)) ? fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, mir_b_ty(&fn->b, field)) : field;
+    return mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, field)) ? fn_move_out(fn, field, mir_b_ty(&fn->b, field)) : field;
   }
   const bool last_field = moves && expr->u.member.left->kind == MS_E_NAME &&
                           (leaves || (fn->facts->last != NULL && fn->facts->last[expr->id] != 0));
@@ -376,13 +366,13 @@ static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
      * released with it. */
     const MirTy field_ty = mir_b_ty(&fn->b, field);
     /* A resource the scope closes by its closer holds nothing a drop frees: it leaves as the field read itself. */
-    const MirValue taken = mir_needs_drop(fn->cx->module, field_ty) ? fn_emit(fn, MOP_MoveOut, &field, 1, (MirImm){0}, field_ty) : field;
+    const MirValue taken = mir_needs_drop(fn->cx->module, field_ty) ? fn_move_out(fn, field, field_ty) : field;
     const MirImm mask = fn_close_rest(fn, expr, base, data->id, ref->index);
     if (!fresh) {
       return taken;
     }
-    (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &base, 1, (MirImm){0}, MIR_NONE);
-    (void)mir_b_emit(&fn->b, MOP_TypeRelease, &base, 1, mask, MIR_NONE);
+    mir_b_disown(&fn->b, base);
+    (void)mir_b_emit1(&fn->b, MOP_TypeRelease, base, mask, MIR_NONE);
     return taken;
   }
   return field;
@@ -413,10 +403,8 @@ static bool binary_ops(MsBinaryOp op, BinaryOps *out) {
 
 /* A Float operation. A Float32 is held in a double register, so its result is rounded back to single. */
 static MirValue float_binary(LowerFn *fn, const BinaryOps *ops, MirValue left, MirValue right, MirTy ty) {
-  const MirValue operands[2] = {left, right};
   if (ops->compare) {
-    const MirImm cc = {.tag = MI_CC, .a = (uint32_t)ops->cc};
-    return fn_emit(fn, MOP_FCmp, operands, 2, cc, MIR_BOOL);
+    return fn_emit2(fn, MOP_FCmp, left, right, mir_imm_cc(ops->cc), MIR_BOOL);
   }
   MirOp op = MOP_FAdd;
   if (ops->op == MOP_ISubChk) {
@@ -429,16 +417,14 @@ static MirValue float_binary(LowerFn *fn, const BinaryOps *ops, MirValue left, M
     (void)fn_fail(fn, "this operator is not defined on Float");
     return MIR_NONE;
   }
-  const MirValue result = fn_emit(fn, op, operands, 2, (MirImm){0}, ty);
-  return ty == MIR_FLOAT32 ? fn_emit(fn, MOP_F32Round, &result, 1, (MirImm){0}, ty) : result;
+  const MirValue result = fn_emit2(fn, op, left, right, mir_imm_none(), ty);
+  return ty == MIR_FLOAT32 ? fn_emit1(fn, MOP_F32Round, result, mir_imm_none(), ty) : result;
 }
 
 /* A UInt64 operation: the checked forms fault when the result leaves the range, and ordering is unsigned. */
 static MirValue unsigned_binary(LowerFn *fn, const BinaryOps *ops, MirValue left, MirValue right) {
-  const MirValue operands[2] = {left, right};
   if (ops->compare) {
-    const MirImm cc = {.tag = MI_CC, .a = (uint32_t)ops->cc};
-    return fn_emit(fn, MOP_UICmp, operands, 2, cc, MIR_BOOL);
+    return fn_emit2(fn, MOP_UICmp, left, right, mir_imm_cc(ops->cc), MIR_BOOL);
   }
   MirOp op = MOP_UAddChk;
   if (ops->op == MOP_ISubChk) {
@@ -453,17 +439,16 @@ static MirValue unsigned_binary(LowerFn *fn, const BinaryOps *ops, MirValue left
     (void)fn_fail(fn, "this operator is not lowered for UInt64 yet");
     return MIR_NONE;
   }
-  return fn_emit(fn, op, operands, 2, (MirImm){0}, MIR_UINT64);
+  return fn_emit2(fn, op, left, right, mir_imm_none(), MIR_UINT64);
 }
 
 /* `left == right`, `left < right` and the rest on two Strings: the runtime compares their bytes. */
 static MirValue string_compare(LowerFn *fn, MirCc cc, MirValue left, MirValue right) {
-  const MirValue operands[2] = {left, right};
   if (cc == MCC_EQ || cc == MCC_NE) {
-    const MirValue same = fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text("msrt_string_eq")), operands, 2, MIR_BOOL);
+    const MirValue same = fn_rt_cstr2(fn, "msrt_string_eq", left, right, MIR_BOOL);
     return cc == MCC_EQ || same == MIR_NONE ? same : mir_b_icmp(&fn->b, MCC_EQ, same, mir_b_bconst(&fn->b, false));
   }
-  const MirValue order = fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text("msrt_string_compare")), operands, 2, MIR_INT);
+  const MirValue order = fn_rt_cstr2(fn, "msrt_string_compare", left, right, MIR_INT);
   return order == MIR_NONE ? order : mir_b_icmp(&fn->b, cc, order, mir_b_iconst(&fn->b, 0));
 }
 
@@ -477,24 +462,20 @@ static bool is_structural(const LowerFn *fn, MirTy ty) {
 
 /* `a == b` on a list, bytes, a map or set, an optional, a record or an alternative: the runtime compares the two by the type's descriptor. */
 static MirValue structural_equality(LowerFn *fn, bool negate, MirValue left, MirValue right, MirTy ty) {
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
-  const MirValue desc = mir_b_emit(&fn->b, MOP_TypeDesc, NULL, 0, of_type, MIR_PTR);
-  const MirValue left_slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_type, MIR_PTR);
-  const MirValue right_slot = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_type, MIR_PTR);
-  const MirValue left_stored[2] = {left_slot, left};
-  const MirValue right_stored[2] = {right_slot, right};
-  (void)mir_b_emit(&fn->b, MOP_Store, left_stored, 2, (MirImm){0}, MIR_NONE);
-  (void)mir_b_emit(&fn->b, MOP_Store, right_stored, 2, (MirImm){0}, MIR_NONE);
-  const MirValue operands[3] = {desc, left_slot, right_slot};
-  const MirValue same = fn_runtime_call(fn, mir_name(fn->cx->module, ms_span_of_text("msrt_slot_eq")), operands, 3, MIR_BOOL);
-  return negate ? mir_b_emit(&fn->b, MOP_Not, &same, 1, (MirImm){0}, MIR_BOOL) : same;
+  const MirValue desc = mir_b_type_desc(&fn->b, ty);
+  const MirValue left_slot = mir_b_slot(&fn->b, ty);
+  const MirValue right_slot = mir_b_slot(&fn->b, ty);
+  mir_b_store(&fn->b, left_slot, left);
+  mir_b_store(&fn->b, right_slot, right);
+  const MirValue same = fn_rt_cstr3(fn, "msrt_slot_eq", desc, left_slot, right_slot, MIR_BOOL);
+  return negate ? mir_b_not(&fn->b, same) : same;
 }
 
 /* `a == b` on two optionals: both absent, or both present with equal payloads. The payloads compare by the
  * same rules as any two values, and padding bytes never take part. */
 static MirValue optional_equality(LowerFn *fn, bool negate, MirValue left, MirValue right) {
-  const MirValue left_some = mir_b_emit(&fn->b, MOP_OptIsSome, &left, 1, (MirImm){0}, MIR_BOOL);
-  const MirValue right_some = mir_b_emit(&fn->b, MOP_OptIsSome, &right, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue left_some = mir_b_opt_is_some(&fn->b, left);
+  const MirValue right_some = mir_b_opt_is_some(&fn->b, right);
   const MirBlock both = mir_b_new_block(&fn->b);
   const MirBlock differ = mir_b_new_block(&fn->b);
   const MirBlock present = mir_b_new_block(&fn->b);
@@ -502,17 +483,11 @@ static MirValue optional_equality(LowerFn *fn, bool negate, MirValue left, MirVa
   const MirBlock join = mir_b_new_block(&fn->b);
   const MirValue result = mir_b_add_block_param(&fn->b, join, MIR_BOOL, MM_BORROW);
   const MirValue agree = mir_b_icmp(&fn->b, MCC_EQ, left_some, right_some);
-  mir_b_br_if(&fn->b, agree, both, NULL, 0, differ, NULL, 0);
-  mir_b_seal_block(&fn->b, both);
-  mir_b_seal_block(&fn->b, differ);
-  mir_b_switch_to(&fn->b, both);
-  mir_b_br_if(&fn->b, left_some, present, NULL, 0, absent, NULL, 0);
-  mir_b_seal_block(&fn->b, present);
-  mir_b_seal_block(&fn->b, absent);
-  mir_b_switch_to(&fn->b, present);
+  mir_b_cond_enter(&fn->b, agree, both, differ);
+  mir_b_cond_enter(&fn->b, left_some, present, absent);
   const MirTy payload = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, left))->elem;
-  const MirValue left_value = mir_b_emit(&fn->b, MOP_OptGet, &left, 1, (MirImm){0}, payload);
-  const MirValue right_value = mir_b_emit(&fn->b, MOP_OptGet, &right, 1, (MirImm){0}, payload);
+  const MirValue left_value = mir_b_opt_get(&fn->b, left, payload);
+  const MirValue right_value = mir_b_opt_get(&fn->b, right, payload);
   const MirValue same = fn_compare_values(fn, MS_B_EQ, left_value, right_value);
   mir_b_br(&fn->b, join, &same, 1);
   mir_b_switch_to(&fn->b, absent);
@@ -521,28 +496,26 @@ static MirValue optional_equality(LowerFn *fn, bool negate, MirValue left, MirVa
   mir_b_switch_to(&fn->b, differ);
   const MirValue no = mir_b_bconst(&fn->b, false);
   mir_b_br(&fn->b, join, &no, 1);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
-  return negate ? mir_b_emit(&fn->b, MOP_Not, &result, 1, (MirImm){0}, MIR_BOOL) : result;
+  mir_b_enter(&fn->b, join);
+  return negate ? mir_b_not(&fn->b, result) : result;
 }
 
 /* `a == b` on two records: every field equal, field by field, so padding bytes never take part. */
 static MirValue record_fields_equal(LowerFn *fn, bool negate, MirValue left, MirValue right, MirTy ty) {
-  const MirTypeDef *def = &fn->cx->module->type_defs.ptr[mir_ty_data(fn->cx->module, ty)->id];
+  const uint32_t id = mir_ty_data(fn->cx->module, ty)->id;
+  const MirTypeDef *def = &fn->cx->module->type_defs.ptr[id];
   MirValue all = mir_b_bconst(&fn->b, true);
   for (uint32_t field = 0; field < def->nfields; field++) {
-    const MirImm imm = {.tag = MI_FIELD, .a = mir_ty_data(fn->cx->module, ty)->id, .b = field};
     const MirTy field_ty = def->fields[field].ty;
-    const MirValue l = mir_b_emit(&fn->b, MOP_TypeGet, &left, 1, imm, field_ty);
-    const MirValue r = mir_b_emit(&fn->b, MOP_TypeGet, &right, 1, imm, field_ty);
+    const MirValue l = mir_b_type_get(&fn->b, left, id, field, field_ty);
+    const MirValue r = mir_b_type_get(&fn->b, right, id, field, field_ty);
     const MirValue same = fn_compare_values(fn, MS_B_EQ, l, r);
     if (same == MIR_NONE) {
       return MIR_NONE;
     }
-    const MirValue pair[2] = {all, same};
-    all = mir_b_emit(&fn->b, MOP_And, pair, 2, (MirImm){0}, MIR_BOOL);
+    all = mir_b_emit2(&fn->b, MOP_And, all, same, mir_imm_none(), MIR_BOOL);
   }
-  return negate ? mir_b_emit(&fn->b, MOP_Not, &all, 1, (MirImm){0}, MIR_BOOL) : all;
+  return negate ? mir_b_not(&fn->b, all) : all;
 }
 
 typedef MirValue (*FieldwiseEquality)(LowerFn *fn, bool negate, MirValue left, MirValue right, MirTy ty);
@@ -574,15 +547,13 @@ static MirValue record_equality(LowerFn *fn, bool negate, MirValue left, MirValu
 static MirValue alt_equality_cases(LowerFn *fn, bool negate, MirValue left, MirValue right, MirTy ty) {
   const uint32_t id = mir_ty_data(fn->cx->module, ty)->id;
   const MirAltDef *alt = &fn->cx->module->alts.ptr[id];
-  const MirValue left_tag = mir_b_emit(&fn->b, MOP_AltTag, &left, 1, (MirImm){0}, MIR_INT);
-  const MirValue right_tag = mir_b_emit(&fn->b, MOP_AltTag, &right, 1, (MirImm){0}, MIR_INT);
+  const MirValue left_tag = mir_b_alt_tag(&fn->b, left);
+  const MirValue right_tag = mir_b_alt_tag(&fn->b, right);
   const MirBlock join = mir_b_new_block(&fn->b);
   const MirValue result = mir_b_add_block_param(&fn->b, join, MIR_BOOL, MM_BORROW);
   const MirBlock cases = mir_b_new_block(&fn->b);
   const MirBlock differ = mir_b_new_block(&fn->b);
-  mir_b_br_if(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, left_tag, right_tag), cases, NULL, 0, differ, NULL, 0);
-  mir_b_seal_block(&fn->b, cases);
-  mir_b_seal_block(&fn->b, differ);
+  mir_b_cond_seal(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, left_tag, right_tag), cases, differ);
   mir_b_switch_to(&fn->b, differ);
   const MirValue no = mir_b_bconst(&fn->b, false);
   mir_b_br(&fn->b, join, &no, 1);
@@ -590,34 +561,28 @@ static MirValue alt_equality_cases(LowerFn *fn, bool negate, MirValue left, MirV
   for (uint32_t kase = 0; kase < alt->ncases; kase++) {
     const MirBlock here = mir_b_new_block(&fn->b);
     const MirBlock next = mir_b_new_block(&fn->b);
-    mir_b_br_if(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, left_tag, mir_b_iconst(&fn->b, kase)), here, NULL, 0, next, NULL, 0);
-    mir_b_seal_block(&fn->b, here);
-    mir_b_seal_block(&fn->b, next);
-    mir_b_switch_to(&fn->b, here);
+    mir_b_cond_enter(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, left_tag, mir_b_iconst(&fn->b, kase)), here, next);
     MirValue all = mir_b_bconst(&fn->b, true);
     for (uint32_t at = 0; at < alt->cases[kase].nfields; at++) {
       const MirTy field_ty = alt->cases[kase].fields[at].ty;
       if (field_ty == MIR_VOID) {
         continue;
       }
-      const MirImm imm = {.tag = MI_ALTFIELD, .a = id, .b = kase, .c = at};
-      const MirValue l = mir_b_emit(&fn->b, MOP_AltGet, &left, 1, imm, field_ty);
-      const MirValue r = mir_b_emit(&fn->b, MOP_AltGet, &right, 1, imm, field_ty);
+      const MirValue l = mir_b_alt_get(&fn->b, left, id, kase, at, field_ty);
+      const MirValue r = mir_b_alt_get(&fn->b, right, id, kase, at, field_ty);
       const MirValue same = fn_compare_values(fn, MS_B_EQ, l, r);
       if (same == MIR_NONE) {
         return MIR_NONE;
       }
-      const MirValue pair[2] = {all, same};
-      all = mir_b_emit(&fn->b, MOP_And, pair, 2, (MirImm){0}, MIR_BOOL);
+      all = mir_b_emit2(&fn->b, MOP_And, all, same, mir_imm_none(), MIR_BOOL);
     }
     mir_b_br(&fn->b, join, &all, 1);
     mir_b_switch_to(&fn->b, next);
   }
   const MirValue yes = mir_b_bconst(&fn->b, true);
   mir_b_br(&fn->b, join, &yes, 1);
-  mir_b_seal_block(&fn->b, join);
-  mir_b_switch_to(&fn->b, join);
-  return negate ? mir_b_emit(&fn->b, MOP_Not, &result, 1, (MirImm){0}, MIR_BOOL) : result;
+  mir_b_enter(&fn->b, join);
+  return negate ? mir_b_not(&fn->b, result) : result;
 }
 
 /* The equality of two alternatives, case by case. An alternative that holds itself (a tree) is written out once:
@@ -662,9 +627,8 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
   if (operand == MIR_UINT64) {
     return unsigned_binary(fn, &ops, left, right);
   }
-  const MirValue pair[2] = {left, right};
   return ops.compare ? mir_b_icmp(&fn->b, ops.cc, left, right)
-                     : fn_checked_emit(fn, ops.op, pair, 2, (MirImm){0}, mir_b_ty(&fn->b, left));
+                     : fn_checked_emit2(fn, ops.op, left, right, mir_imm_none(), mir_b_ty(&fn->b, left));
 }
 
 /* The literal `null`, as written (not a local that happens to be named so). */
@@ -694,8 +658,8 @@ static MirValue lower_binary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
         return MIR_NONE;
       }
       value = fn_closing_operand(fn, tested, value);
-      const MirValue present = mir_b_emit(&fn->b, MOP_OptIsSome, &value, 1, (MirImm){0}, MIR_BOOL);
-      return expr->op == MS_B_NE ? present : mir_b_emit(&fn->b, MOP_Not, &present, 1, (MirImm){0}, MIR_BOOL);
+      const MirValue present = mir_b_opt_is_some(&fn->b, value);
+      return expr->op == MS_B_NE ? present : mir_b_not(&fn->b, present);
     }
   }
   MirValue left = fn_expr(fn, expr->u.bin.left, LW_BORROW);
@@ -725,9 +689,8 @@ static MirValue lower_binary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
                                 ? MIR_NONE
                                 : lower_own_method(fn->cx, checked, MS_PROPERTY_EQUAL);
     if (method != MIR_NONE) {
-      const MirValue operands[2] = {left, right};
-      const MirValue same = mir_b_call(&fn->b, method, operands, 2);
-      return expr->op == MS_B_NE ? mir_b_emit(&fn->b, MOP_Not, &same, 1, (MirImm){0}, MIR_BOOL) : same;
+      const MirValue same = mir_b_call2(&fn->b, method, left, right);
+      return expr->op == MS_B_NE ? mir_b_not(&fn->b, same) : same;
     }
   }
   MirValue declared = MIR_NONE;
@@ -830,7 +793,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   MirValue taken = MIR_NONE;
   if (want == LW_MOVE && value != MIR_NONE && fn_is_text_literal(expr)) {
     /* A literal is static, so what owns it holds a copy. */
-    return fn_emit(fn, MOP_Clone, &value, 1, (MirImm){0}, mir_b_ty(&fn->b, value));
+    return fn_clone(fn, value, mir_b_ty(&fn->b, value));
   }
   if (want == LW_MOVE && expr->kind == MS_E_NAME && value != MIR_NONE && fn_leaves_binding(fn, expr) &&
       fn_closing_take(fn, ms_facts_ref(fn->facts, expr->id), value, &taken)) {
@@ -909,7 +872,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
     if (def != NULL && def_blk == fn->b.cur && def->op == MOP_MoveOut) {
       return value; /* the field read already moved it out */
     }
-    return fn_emit(fn, MOP_MoveOut, &value, 1, (MirImm){0}, mir_b_ty(&fn->b, value));
+    return fn_move_out(fn, value, mir_b_ty(&fn->b, value));
   }
   if (!borrowed_param && !borrowed_root && !in_var_record && !view_local && !var_param && fn_leaves_binding(fn, expr)) {
     if (expr->kind == MS_E_NAME) {

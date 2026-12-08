@@ -49,8 +49,8 @@ static bool read_path(LowerFn *fn, const MsExpr **fields, uint32_t count, MirVal
       return false;
     }
     const MsRef *ref = ms_facts_ref(fn->facts, fields[index]->id);
-    const MirImm imm = {.tag = MI_FIELD, .a = data->id, .b = ref->index};
-    values[index + 1] = mir_b_emit(&fn->b, MOP_TypeGet, &values[index], 1, imm, fn_type(fn, ms_facts_type(fn->facts, fields[index]->id)));
+    values[index + 1] = mir_b_type_get(&fn->b, values[index], data->id, ref->index,
+                                       fn_type(fn, ms_facts_type(fn->facts, fields[index]->id)));
   }
   return true;
 }
@@ -75,7 +75,7 @@ bool fn_take_field(LowerFn *fn, const MsExpr *place, MirValue *record, MirValue 
   *field = values[count];
   if (mir_needs_drop(fn->cx->module, mir_b_ty(&fn->b, *field))) {
     /* The field leaves its record for the change, which owns it; `fn_put_field_chain` fills it again. */
-    *field = mir_b_emit(&fn->b, MOP_MoveOut, field, 1, (MirImm){0}, mir_b_ty(&fn->b, *field));
+    *field = mir_b_move_out(&fn->b, *field, mir_b_ty(&fn->b, *field));
   }
   return true;
 }
@@ -154,8 +154,7 @@ bool fn_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
     if (!field_cell_exact(fn->cx->module, data->id, ref->index)) {
       return false;
     }
-    const MirImm imm = {.tag = MI_FIELD, .a = data->id, .b = ref->index};
-    at = mir_b_emit(&fn->b, MOP_PtrField, &at, 1, imm, MIR_PTR);
+    at = mir_b_ptr_field(&fn->b, at, data->id, ref->index);
     record_ty = fn_type(fn, ms_facts_type(fn->facts, fields[index]->id));
   }
   *addr = at;
@@ -225,14 +224,13 @@ bool fn_element_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) 
     const MsRef *first = ms_facts_ref(fn->facts, chain[1]->id);
     const MsRef *second = ms_facts_ref(fn->facts, chain[0]->id);
     const MirImm imm = {.tag = MI_FIELD, .a = outer->id, .b = first->index, .c = second->index + 1};
-    *addr = mir_b_emit(&fn->b, MOP_PtrField, &at, 1, imm, MIR_PTR);
+    *addr = mir_b_emit1(&fn->b, MOP_PtrField, at, imm, MIR_PTR);
     return true;
   }
   for (uint32_t index = length; index-- > 0;) {
     const MirTyData *data = mir_ty_data(fn->cx->module, record_ty);
     const MsRef *ref = ms_facts_ref(fn->facts, chain[index]->id);
-    const MirImm imm = {.tag = MI_FIELD, .a = data->id, .b = ref->index};
-    at = mir_b_emit(&fn->b, MOP_PtrField, &at, 1, imm, MIR_PTR);
+    at = mir_b_ptr_field(&fn->b, at, data->id, ref->index);
     record_ty = fn_type(fn, ms_facts_type(fn->facts, chain[index]->id));
   }
   *addr = at;
@@ -258,13 +256,12 @@ bool fn_put_field_chain(LowerFn *fn, const MsExpr *place, MirValue record, MirVa
   MirValue updated = field;
   for (uint32_t index = count; index-- > 0;) {
     if (index > 0) { /* an inner record leaves the one above it and goes back into it with the field filled */
-      values[index] = mir_b_emit(&fn->b, MOP_MoveOut, &values[index], 1, (MirImm){0}, mir_b_ty(&fn->b, values[index]));
+      values[index] = mir_b_move_out(&fn->b, values[index], mir_b_ty(&fn->b, values[index]));
     }
     const MirTyData *data = mir_ty_data(fn->cx->module, mir_b_ty(&fn->b, values[index]));
     const MsRef *ref = ms_facts_ref(fn->facts, fields[index]->id);
-    const MirImm imm = {.tag = MI_FIELD, .a = data->id, .b = ref->index};
-    const MirValue operands[2] = {values[index], updated};
-    updated = mir_b_emit(&fn->b, MOP_TypeSet, operands, 2, imm, mir_b_ty(&fn->b, values[index]));
+    updated = mir_b_emit2(&fn->b, MOP_TypeSet, values[index], updated, mir_imm_field(data->id, ref->index),
+                          mir_b_ty(&fn->b, values[index]));
   }
   if (updated_record != NULL) {
     *updated_record = updated;
@@ -332,29 +329,25 @@ bool fn_store_field_in_place(LowerFn *fn, const MsExpr *place, MirValue address,
   /* A resource whose own fields need no drop (a bare handle with a `close`) still closes when replaced. */
   const bool closes = fn_closer_for(fn, ms_facts_closer(fn->facts, place->id), checked);
   if (!moved_out && (owns || closes)) {
-    const MirValue view = mir_b_emit(&fn->b, MOP_Load, &address, 1, (MirImm){.tag = MI_TY, .a = field_ty}, field_ty);
-    const MirValue old = owns ? mir_b_emit(&fn->b, MOP_MoveOut, &view, 1, (MirImm){0}, field_ty) : view;
+    const MirValue view = mir_b_load(&fn->b, address, field_ty);
+    const MirValue old = owns ? mir_b_move_out(&fn->b, view, field_ty) : view;
     if (closes) {
       if (!fn_close_replaced(fn, checked, old)) {
         return false;
       }
     } else {
-      (void)mir_b_emit(&fn->b, MOP_Drop, &old, 1, (MirImm){0}, MIR_NONE);
+      mir_b_drop(&fn->b, old);
     }
   }
-  const MirValue stored[2] = {address, value};
-  (void)mir_b_emit(&fn->b, owns ? MOP_Put : MOP_Store, stored, 2, (MirImm){0}, MIR_NONE);
+  mir_b_store_or_put(&fn->b, address, value, owns);
   return !fn->failed;
 }
 
 /* An empty value of `ty` stored over the field at `address`: what a field moved out of its record leaves, so the
  * record's later drop releases nothing there. A slot starts zeroed, and the zero of every type drops as nothing. */
 void fn_field_hole(LowerFn *fn, MirValue address, MirTy ty) {
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
-  const MirValue zero = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_type, MIR_PTR);
-  const MirValue empty = mir_b_emit(&fn->b, MOP_Take, &zero, 1, of_type, ty);
-  const MirValue stored[2] = {address, empty};
-  (void)mir_b_emit(&fn->b, MOP_Put, stored, 2, (MirImm){0}, MIR_NONE);
+  const MirValue empty = mir_b_take(&fn->b, mir_b_slot(&fn->b, ty), ty);
+  mir_b_put(&fn->b, address, empty);
 }
 
 /* A field of a record that lies in its cell, read where it lies. A field the read hands on (a move) leaves the cell
@@ -374,13 +367,13 @@ static bool take_last_resource(LowerFn *fn, const MsExpr *expr, MirValue *value)
     return false;
   }
   const bool drops = mir_needs_drop(module, record_ty);
-  (void)mir_b_emit(&fn->b, MOP_ScopeDisown, &slot, 1, (MirImm){0}, MIR_NONE);
-  const MirValue record = mir_b_emit(&fn->b, drops ? MOP_Take : MOP_Load, &slot, 1, (MirImm){.tag = MI_TY, .a = record_ty}, record_ty);
+  mir_b_disown(&fn->b, slot);
+  const MirValue record = mir_b_load_or_take(&fn->b, slot, record_ty, drops);
   const uint32_t id = mir_ty_data(module, record_ty)->id;
-  *value = mir_b_emit(&fn->b, MOP_TypeGet, &record, 1, (MirImm){.tag = MI_FIELD, .a = id, .b = ref->index}, fn_type(fn, checked));
+  *value = mir_b_type_get(&fn->b, record, id, ref->index, fn_type(fn, checked));
   const MirImm mask = fn_close_rest(fn, expr, record, id, ref->index);
   if (drops) {
-    (void)mir_b_emit(&fn->b, MOP_TypeRelease, &record, 1, mask, MIR_NONE);
+    (void)mir_b_emit1(&fn->b, MOP_TypeRelease, record, mask, MIR_NONE);
   }
   return true;
 }
@@ -394,9 +387,9 @@ bool fn_read_field_in_place(LowerFn *fn, const MsExpr *expr, MirValue *value) {
     return false;
   }
   const MirTy ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
-  *value = fn_emit(fn, MOP_Load, &address, 1, (MirImm){.tag = MI_TY, .a = ty}, ty);
+  *value = fn_load(fn, address, ty);
   if (fn->placing_member != expr && ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE && mir_needs_drop(fn->cx->module, ty)) {
-    *value = fn_emit(fn, MOP_MoveOut, value, 1, (MirImm){0}, ty);
+    *value = fn_move_out(fn, *value, ty);
     fn_field_hole(fn, address, ty);
   }
   return true;
@@ -425,9 +418,7 @@ bool fn_take_field_out(LowerFn *fn, const MsExpr *expr, MirValue *value) {
   if (!fn_take_field(fn, expr, &record, value)) {
     return false;
   }
-  const MirImm of_type = {.tag = MI_TY, .a = ty};
-  const MirValue zero = mir_b_emit(&fn->b, MOP_Slot, NULL, 0, of_type, MIR_PTR);
-  const MirValue hole = mir_b_emit(&fn->b, MOP_Take, &zero, 1, of_type, ty);
+  const MirValue hole = mir_b_take(&fn->b, mir_b_slot(&fn->b, ty), ty);
   return fn_put_field(fn, expr, record, hole);
 }
 

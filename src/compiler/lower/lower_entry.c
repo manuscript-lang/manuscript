@@ -7,11 +7,6 @@
 
 enum { OK_CASE = 0, ERROR_CASE = 1, MESSAGE_FIELD = 0 };
 
-static MirValue text_value(Lower *cx, MirBuilder *b, const char *text) {
-  const MirImm imm = {.tag = MI_STR, .a = mir_add_string(cx->module, ms_span_of_text(text))};
-  return mir_b_emit(b, MOP_StrLit, NULL, 0, imm, MIR_STR);
-}
-
 static uint32_t stderr_writer(Lower *cx) {
   MirParam *params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, 1);
   params[0] = (MirParam){MIR_STR, (uint8_t)MM_BORROW};
@@ -23,17 +18,15 @@ static uint32_t stderr_writer(Lower *cx) {
 static void report(Lower *cx, MirBuilder *b, const MirAltDef *def, uint32_t alt, MirValue result, MirBlock fail) {
   mir_b_switch_to(b, fail);
   const MirTy error_ty = def->cases[ERROR_CASE].fields[0].ty;
-  const MirImm cause = {.tag = MI_ALTFIELD, .a = alt, .b = ERROR_CASE, .c = 0};
-  const MirValue error = mir_b_emit(b, MOP_AltGet, &result, 1, cause, error_ty);
-  const MirImm field = {.tag = MI_FIELD, .a = mir_ty_data(cx->module, error_ty)->id, .b = MESSAGE_FIELD};
-  const MirValue message = mir_b_emit(b, MOP_TypeGet, &error, 1, field, MIR_STR);
+  const MirValue error = mir_b_alt_get(b, result, alt, ERROR_CASE, 0, error_ty);
+  const MirValue message = mir_b_type_get(b, error, mir_ty_data(cx->module, error_ty)->id, MESSAGE_FIELD, MIR_STR);
   const uint32_t write = stderr_writer(cx);
-  const MirValue prefix = text_value(cx, b, "error: ");
-  const MirValue newline = text_value(cx, b, "\n");
-  (void)mir_b_call_rt(b, write, &prefix, 1);
-  (void)mir_b_call_rt(b, write, &message, 1);
-  (void)mir_b_call_rt(b, write, &newline, 1);
-  (void)mir_b_emit(b, MOP_Drop, &result, 1, (MirImm){0}, MIR_NONE);
+  const MirValue prefix = mir_b_str_cstr(b, "error: ");
+  const MirValue newline = mir_b_str_cstr(b, "\n");
+  (void)mir_b_call_rt1(b, write, prefix);
+  (void)mir_b_call_rt1(b, write, message);
+  (void)mir_b_call_rt1(b, write, newline);
+  mir_b_drop(b, result);
   mir_b_ret(b, mir_b_iconst(b, 1));
 }
 
@@ -45,13 +38,12 @@ static MirValue success_status(Lower *cx, MirBuilder *b, const MirAltDef *def, u
   if (!is_int && !(data->kind == MK_OPT && data->elem == MIR_INT)) {
     return mir_b_iconst(b, 0);
   }
-  const MirImm field = {.tag = MI_ALTFIELD, .a = alt, .b = OK_CASE, .c = 0};
-  const MirValue value = mir_b_emit(b, MOP_AltGet, &result, 1, field, payload);
+  const MirValue value = mir_b_alt_get(b, result, alt, OK_CASE, 0, payload);
   if (is_int) {
     return value;
   }
-  const MirValue some = mir_b_emit(b, MOP_OptIsSome, &value, 1, (MirImm){0}, MIR_BOOL);
-  const MirValue inner = mir_b_emit(b, MOP_OptGet, &value, 1, (MirImm){0}, MIR_INT);
+  const MirValue some = mir_b_opt_is_some(b, value);
+  const MirValue inner = mir_b_opt_get(b, value, MIR_INT);
   return mir_b_select(b, some, inner, mir_b_iconst(b, 0));
 }
 
@@ -67,25 +59,23 @@ uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
   const MirValue result = mir_b_call(&b, main_func, NULL, 0);
   if (is_result) {
     const MirAltDef *def = &cx->module->alts.ptr[ret->id];
-    const MirValue tag = mir_b_emit(&b, MOP_AltTag, &result, 1, (MirImm){0}, MIR_INT);
+    const MirValue tag = mir_b_alt_tag(&b, result);
     const MirValue failed = mir_b_icmp(&b, MCC_EQ, tag, mir_b_iconst(&b, ERROR_CASE));
     const MirBlock fail = mir_b_new_block(&b);
     const MirBlock done = mir_b_new_block(&b);
-    mir_b_br_if(&b, failed, fail, NULL, 0, done, NULL, 0);
-    mir_b_seal_block(&b, fail);
-    mir_b_seal_block(&b, done);
+    mir_b_cond_seal(&b, failed, fail, done);
     report(cx, &b, def, ret->id, result, fail);
     mir_b_switch_to(&b, done);
     const MirValue status = success_status(cx, &b, def, ret->id, result);
-    (void)mir_b_emit(&b, MOP_Drop, &result, 1, (MirImm){0}, MIR_NONE);
+    mir_b_drop(&b, result);
     mir_b_ret(&b, status);
   } else {
     mir_b_ret(&b, mir_b_iconst(&b, 0));
   }
-  MirFunc built;
-  if (!mir_b_into_func(&b, &built)) {
+  uint32_t id = MIR_NONE;
+  if (!mir_b_finish(&b, &id)) {
     (void)lower_fail(cx, "the entry function could not be built");
     return MIR_NONE;
   }
-  return mir_add_func(cx->module, &built);
+  return id;
 }

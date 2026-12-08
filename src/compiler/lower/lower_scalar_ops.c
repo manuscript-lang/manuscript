@@ -22,12 +22,11 @@ static MirValue emit1(LowerFn *fn, MirOp op, MirValue operand, MirTy ty) {
 static MirValue float_const(LowerFn *fn, double value, MirTy ty) {
   MirImm imm = {.tag = MI_FLOAT};
   __builtin_memcpy(&imm.i, &value, sizeof value);
-  return mir_b_emit(&fn->b, MOP_FConst, NULL, 0, imm, ty);
+  return mir_b_emit0(&fn->b, MOP_FConst, imm, ty);
 }
 
 static MirValue fcmp(LowerFn *fn, MirCc cc, MirValue left, MirValue right) {
-  const MirValue operands[2] = {left, right};
-  return mir_b_emit(&fn->b, MOP_FCmp, operands, 2, (MirImm){.tag = MI_CC, .a = (uint32_t)cc}, MIR_BOOL);
+  return mir_b_emit2(&fn->b, MOP_FCmp, left, right, mir_imm_cc(cc), MIR_BOOL);
 }
 
 /* `1` when `cc` holds and `0` otherwise, as an Int. */
@@ -91,8 +90,7 @@ static bool float_is_finite(LowerFn *fn, const MirValue *args, uint32_t argc, Mi
   if (!is_float(ty) || ret != MIR_BOOL) {
     return false;
   }
-  const MirValue operands[2] = {args[0], args[0]};
-  const MirValue difference = mir_b_emit(&fn->b, MOP_FSub, operands, 2, (MirImm){0}, ty);
+  const MirValue difference = mir_b_binop(&fn->b, MOP_FSub, args[0], args[0]);
   *out = fcmp(fn, MCC_EQ, difference, float_const(fn, 0.0, ty));
   return true;
 }
@@ -192,7 +190,7 @@ static bool float_bits_of(LowerFn *fn, int64_t width, const MirValue *args, uint
   if (argc != 1 || !is_float(mir_b_ty(&fn->b, args[0])) || ret != MIR_INT) {
     return false;
   }
-  *out = mir_b_emit(&fn->b, MOP_FBits, args, 1, (MirImm){.tag = MI_INT, .i = width}, MIR_INT);
+  *out = mir_b_emit1(&fn->b, MOP_FBits, args[0], mir_imm_int(width), MIR_INT);
   return true;
 }
 
@@ -210,7 +208,7 @@ static bool float_from_bits_of(LowerFn *fn, int64_t width, const MirValue *args,
   if (argc != 1 || mir_b_ty(&fn->b, args[0]) != MIR_INT || !is_float(ret)) {
     return false;
   }
-  *out = mir_b_emit(&fn->b, MOP_BitsF, args, 1, (MirImm){.tag = MI_INT, .i = width}, ret);
+  *out = mir_b_emit1(&fn->b, MOP_BitsF, args[0], mir_imm_int(width), ret);
   return true;
 }
 

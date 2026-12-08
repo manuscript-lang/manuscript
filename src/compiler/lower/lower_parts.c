@@ -108,26 +108,16 @@ uint32_t lower_part_close(Lower *cx, MsTy ty) {
   return lower_parts_supported(cx, ty) || ms_check_closeable(cx->program, ty) ? part_close(cx, ty) : MIR_NONE;
 }
 
-static MirImm imm_field(uint32_t type, uint32_t index) {
-  return (MirImm){.tag = MI_FIELD, .a = type, .b = index};
-}
-
 /* Closes the taken parts in order; a failed close faults once every part is closed. Ends the function. */
 static void close_taken(MirBuilder *b, const Part *parts, uint32_t count) {
   MirValue results[MAX_PARTS];
   for (uint32_t index = 0; index < count; index++) {
-    results[index] = mir_b_call(b, parts[index].close, &parts[index].value, 1);
+    results[index] = mir_b_call1(b, parts[index].close, parts[index].value);
   }
   for (uint32_t index = 0; index < count; index++) {
     lower_close_check(b, results[index]);
   }
   mir_b_ret(b, mir_b_unit(b));
-}
-
-static void drop_value(MirBuilder *b, MirValue value) {
-  if (mir_needs_drop(b->module, mir_b_ty(b, value))) {
-    (void)mir_b_emit(b, MOP_Drop, &value, 1, (MirImm){0}, MIR_NONE);
-  }
 }
 
 static void emit_record(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, MirTy mt) {
@@ -148,9 +138,9 @@ static void emit_record(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, MirT
     }
     const uint32_t fi = (uint32_t)(index - 1);
     const MirTy fty = cx->module->type_defs.ptr[type].fields[fi].ty;
-    MirValue value = mir_b_emit(b, MOP_TypeGet, &holder, 1, imm_field(type, fi), fty);
+    MirValue value = mir_b_type_get(b, holder, type, fi, fty);
     if (mir_needs_drop(cx->module, fty)) {
-      value = mir_b_emit(b, MOP_MoveOut, &value, 1, (MirImm){0}, fty);
+      value = mir_b_move_out(b, value, fty);
       words[fi / 32u] |= UINT32_C(1) << (fi % 32u);
       any_masked = true;
     }
@@ -158,9 +148,9 @@ static void emit_record(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, MirT
   }
   if (any_masked) {
     const MirImm mask = mir_type_mask_make(cx->module, type, words, nwords);
-    (void)mir_b_emit(b, MOP_TypeRelease, &holder, 1, mask, MIR_NONE);
+    (void)mir_b_emit1(b, MOP_TypeRelease, holder, mask, MIR_NONE);
   } else {
-    drop_value(b, holder);
+    mir_b_drop_if_owned(b, holder);
   }
   close_taken(b, parts, count);
 }
@@ -169,14 +159,11 @@ static void emit_record(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, MirT
 static void emit_alt(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty) {
   const MsDef *def = ms_check_def_of(cx->program, ty);
   const uint32_t alt = mir_ty_data(cx->module, mir_b_ty(b, holder))->id;
-  const MirValue tag = mir_b_emit(b, MOP_AltTag, &holder, 1, (MirImm){0}, MIR_INT);
+  const MirValue tag = mir_b_alt_tag(b, holder);
   for (uint32_t kase = 0; kase < def->cases.len; kase++) {
     const MirBlock yes = mir_b_new_block(b);
     const MirBlock no = mir_b_new_block(b);
-    mir_b_br_if(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, kase)), yes, NULL, 0, no, NULL, 0);
-    mir_b_seal_block(b, yes);
-    mir_b_seal_block(b, no);
-    mir_b_switch_to(b, yes);
+    mir_b_cond_enter(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, kase)), yes, no);
     const MirCaseDef *mir_case = &cx->module->alts.ptr[alt].cases[kase];
     Part parts[MAX_PARTS];
     uint32_t count = 0, mask = 0;
@@ -188,36 +175,33 @@ static void emit_alt(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty) {
       }
       const MirTy fty = mir_case->fields[field - 1].ty;
       const bool owns = mir_needs_drop(cx->module, fty);
-      const MirImm imm = {.tag = MI_ALTFIELD, .a = alt, .b = kase, .c = (uint32_t)field - 1};
-      const MirValue value = mir_b_emit(b, owns ? MOP_AltTake : MOP_AltGet, &holder, 1, imm, fty);
+      const MirValue value = mir_b_alt_load_or_take(b, holder, alt, kase, (uint32_t)field - 1, fty, owns);
       mask |= owns ? 1u << (field - 1) : 0;
       parts[count++] = (Part){value, close};
     }
     if (mask != 0) {
-      (void)mir_b_emit(b, MOP_AltRelease, &holder, 1, (MirImm){.tag = MI_ALTMASK, .a = alt, .b = kase, .c = mask}, MIR_NONE);
+      mir_b_alt_release(b, holder, alt, kase, mask);
     } else {
-      drop_value(b, holder);
+      mir_b_drop_if_owned(b, holder);
     }
     close_taken(b, parts, count);
     mir_b_switch_to(b, no);
   }
-  drop_value(b, holder);
+  mir_b_drop_if_owned(b, holder);
   mir_b_ret(b, mir_b_unit(b));
 }
 
 static void emit_optional(Lower *cx, MirBuilder *b, MirValue holder, MsTy inner) {
-  const MirValue some = mir_b_emit(b, MOP_OptIsSome, &holder, 1, (MirImm){0}, MIR_BOOL);
+  const MirValue some = mir_b_opt_is_some(b, holder);
   const MirBlock yes = mir_b_new_block(b);
   const MirBlock no = mir_b_new_block(b);
-  mir_b_br_if(b, some, yes, NULL, 0, no, NULL, 0);
-  mir_b_seal_block(b, yes);
-  mir_b_seal_block(b, no);
+  mir_b_cond_seal(b, some, yes, no);
   mir_b_switch_to(b, no);
-  drop_value(b, holder);
+  mir_b_drop_if_owned(b, holder);
   mir_b_ret(b, mir_b_unit(b));
   mir_b_switch_to(b, yes);
   const MirTy payload = mir_ty_data(cx->module, mir_b_ty(b, holder))->elem;
-  const MirValue value = mir_b_emit(b, MOP_OptUnbox, &holder, 1, (MirImm){0}, payload);
+  const MirValue value = mir_b_opt_unbox(b, holder, payload);
   const Part part = {value, part_close(cx, inner)};
   close_taken(b, &part, 1);
 }
@@ -233,26 +217,24 @@ static void emit_list(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
   const MirBlock header = mir_b_new_block(b);
   const MirBlock body = mir_b_new_block(b);
   const MirBlock exit = mir_b_new_block(b);
-  mir_b_br(b, header, NULL, 0);
+  mir_b_jmp(b, header);
   mir_b_switch_to(b, header);
   MirValue current = mir_b_use_var(b, rest);
-  const MirValue length = mir_b_emit(b, MOP_ListLen, &current, 1, (MirImm){0}, MIR_INT);
-  mir_b_br_if(b, mir_b_icmp(b, MCC_GT, length, mir_b_iconst(b, 0)), body, NULL, 0, exit, NULL, 0);
-  mir_b_seal_block(b, body);
+  const MirValue length = mir_b_list_len(b, current);
+  mir_b_cond(b, mir_b_icmp(b, MCC_GT, length, mir_b_iconst(b, 0)), body, exit);
   mir_b_seal_block(b, exit);
-  mir_b_switch_to(b, body);
+  mir_b_enter(b, body);
   current = mir_b_use_var(b, rest);
-  const MirValue count = mir_b_emit(b, MOP_ListLen, &current, 1, (MirImm){0}, MIR_INT);
+  const MirValue count = mir_b_list_len(b, current);
   const MirValue last = mir_b_binop(b, MOP_ISub, count, mir_b_iconst(b, 1));
-  const MirValue at[2] = {current, last};
-  const MirValue item = mir_b_emit(b, MOP_ListTake, at, 2, (MirImm){0}, elem_ty);
-  mir_b_def_var(b, rest, mir_b_emit(b, MOP_ListDropLast, &current, 1, (MirImm){.tag = MI_INT, .i = 1}, list));
-  lower_close_check(b, mir_b_call(b, close, &item, 1));
-  mir_b_br(b, header, NULL, 0);
+  const MirValue item = mir_b_emit2(b, MOP_ListTake, current, last, mir_imm_none(), elem_ty);
+  mir_b_def_var(b, rest, mir_b_emit1(b, MOP_ListDropLast, current, mir_imm_int(1), list));
+  lower_close_check(b, mir_b_call1(b, close, item));
+  mir_b_jmp(b, header);
   mir_b_seal_block(b, header);
   mir_b_switch_to(b, exit);
-  const MirValue release[2] = {mir_b_use_var(b, rest), mir_b_iconst(b, 0)};
-  (void)mir_b_emit(b, MOP_ListRelease, release, 2, (MirImm){0}, MIR_NONE);
+  const MirValue left = mir_b_use_var(b, rest);
+  (void)mir_b_emit2(b, MOP_ListRelease, left, mir_b_iconst(b, 0), mir_imm_none(), MIR_NONE);
   mir_b_ret(b, mir_b_unit(b));
 }
 
@@ -260,19 +242,17 @@ static void emit_list(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
  * resource only drops the holder. */
 static void emit_result_case(Lower *cx, MirBuilder *b, MirValue holder, uint32_t alt, uint32_t kase, MsTy ty) {
   if (!ms_check_holds_resource(cx->program, ty)) {
-    drop_value(b, holder);
+    mir_b_drop_if_owned(b, holder);
     mir_b_ret(b, mir_b_unit(b));
     return;
   }
   const MirTy payload = cx->module->alts.ptr[alt].cases[kase].fields[0].ty;
-  const MirImm field = {.tag = MI_ALTFIELD, .a = alt, .b = kase, .c = 0};
   const bool owns = mir_needs_drop(cx->module, payload);
-  const MirValue value = mir_b_emit(b, owns ? MOP_AltTake : MOP_AltGet, &holder, 1, field, payload);
+  const MirValue value = mir_b_alt_load_or_take(b, holder, alt, kase, 0, payload, owns);
   if (owns) {
-    const MirImm taken = {.tag = MI_ALTMASK, .a = alt, .b = kase, .c = 1};
-    (void)mir_b_emit(b, MOP_AltRelease, &holder, 1, taken, MIR_NONE);
+    mir_b_alt_release(b, holder, alt, kase, 1);
   } else {
-    drop_value(b, holder); /* the payload holds nothing on the heap: it is its own copy, and the holder's shell goes now */
+    mir_b_drop_if_owned(b, holder); /* the payload holds nothing on the heap: it is its own copy, and the holder's shell goes now */
   }
   const Part part = {value, part_close(cx, ty)};
   close_taken(b, &part, 1);
@@ -281,12 +261,10 @@ static void emit_result_case(Lower *cx, MirBuilder *b, MirValue holder, uint32_t
 /* A Result closes the payload of the case it holds, when that payload holds a resource. */
 static void emit_result(Lower *cx, MirBuilder *b, MirValue holder, MsTy ok_ty, MsTy error_ty) {
   const uint32_t alt = mir_ty_data(cx->module, mir_b_ty(b, holder))->id;
-  const MirValue tag = mir_b_emit(b, MOP_AltTag, &holder, 1, (MirImm){0}, MIR_INT);
+  const MirValue tag = mir_b_alt_tag(b, holder);
   const MirBlock yes = mir_b_new_block(b);
   const MirBlock no = mir_b_new_block(b);
-  mir_b_br_if(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, OK_CASE)), yes, NULL, 0, no, NULL, 0);
-  mir_b_seal_block(b, yes);
-  mir_b_seal_block(b, no);
+  mir_b_cond_seal(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, OK_CASE)), yes, no);
   mir_b_switch_to(b, no);
   emit_result_case(cx, b, holder, alt, ERROR_CASE, error_ty);
   mir_b_switch_to(b, yes);
@@ -313,39 +291,34 @@ static void emit_map(Lower *cx, MirBuilder *b, MirValue holder, MsTy value_ty) {
   const uint32_t count_fn = map_extern(cx, "msrt_map_slot_count", &on_map, 1, MIR_INT);
   const uint32_t entry_fn = map_extern(cx, "msrt_map_entry_ptrs", entry_params, 6, MIR_BOOL);
   const uint32_t drop_fn = map_extern(cx, "msrt_map_drop", entry_params, 3, MIR_VOID);
-  const MirImm key_imm = {.tag = MI_TY, .a = key_ty}, val_imm = {.tag = MI_TY, .a = val_ty};
-  const MirValue kd = mir_b_emit(b, MOP_TypeDesc, NULL, 0, key_imm, MIR_PTR);
-  const MirValue vd = mir_b_emit(b, MOP_TypeDesc, NULL, 0, val_imm, MIR_PTR);
-  const MirImm ptr_imm = {.tag = MI_TY, .a = MIR_PTR};
-  const MirValue kp = mir_b_emit(b, MOP_Slot, NULL, 0, ptr_imm, MIR_PTR);
-  const MirValue vp = mir_b_emit(b, MOP_Slot, NULL, 0, ptr_imm, MIR_PTR);
+  const MirValue kd = mir_b_type_desc(b, key_ty);
+  const MirValue vd = mir_b_type_desc(b, val_ty);
+  const MirValue kp = mir_b_slot(b, MIR_PTR);
+  const MirValue vp = mir_b_slot(b, MIR_PTR);
   const MirVar index = mir_b_declare_var(b, MIR_INT, MM_BORROW);
-  mir_b_def_var(b, index, mir_b_call_rt(b, count_fn, &holder, 1));
+  mir_b_def_var(b, index, mir_b_call_rt1(b, count_fn, holder));
   const MirBlock header = mir_b_new_block(b), probe = mir_b_new_block(b);
   const MirBlock body = mir_b_new_block(b), exit = mir_b_new_block(b);
-  mir_b_br(b, header, NULL, 0);
+  mir_b_jmp(b, header);
   mir_b_switch_to(b, header);
   const MirValue more = mir_b_icmp(b, MCC_GT, mir_b_use_var(b, index), mir_b_iconst(b, 0));
-  mir_b_br_if(b, more, probe, NULL, 0, exit, NULL, 0);
-  mir_b_seal_block(b, probe);
-  mir_b_switch_to(b, probe);
+  mir_b_cond(b, more, probe, exit);
+  mir_b_enter(b, probe);
   const MirValue at = mir_b_binop(b, MOP_ISub, mir_b_use_var(b, index), mir_b_iconst(b, 1));
   mir_b_def_var(b, index, at);
   const MirValue entry_args[] = {holder, kd, vd, at, kp, vp};
-  mir_b_br_if(b, mir_b_call_rt(b, entry_fn, entry_args, 6), body, NULL, 0, header, NULL, 0);
-  mir_b_seal_block(b, body);
-  mir_b_switch_to(b, body);
-  const MirValue addr = mir_b_emit(b, MOP_Load, &vp, 1, ptr_imm, MIR_PTR);
-  const MirValue item = mir_b_emit(b, mir_needs_drop(cx->module, val_ty) ? MOP_Take : MOP_Load, &addr, 1, val_imm, val_ty);
-  lower_close_check(b, mir_b_call(b, close, &item, 1));
-  mir_b_br(b, header, NULL, 0);
+  mir_b_cond(b, mir_b_call_rt(b, entry_fn, entry_args, 6), body, header);
+  mir_b_enter(b, body);
+  const MirValue addr = mir_b_load(b, vp, MIR_PTR);
+  const MirValue item = mir_b_load_or_take(b, addr, val_ty, mir_needs_drop(cx->module, val_ty));
+  lower_close_check(b, mir_b_call1(b, close, item));
+  mir_b_jmp(b, header);
   mir_b_seal_block(b, header);
-  mir_b_seal_block(b, exit);
-  mir_b_switch_to(b, exit);
-  const MirValue none = mir_b_emit(b, MOP_PtrNull, NULL, 0, (MirImm){0}, MIR_PTR);
+  mir_b_enter(b, exit);
+  const MirValue none = mir_b_ptr_null(b);
   const MirValue drop_args[] = {holder, kd, none};
   (void)mir_b_call_rt(b, drop_fn, drop_args, 3);
-  (void)mir_b_emit(b, MOP_Forget, &holder, 1, (MirImm){0}, MIR_NONE);
+  mir_b_forget(b, holder);
   mir_b_ret(b, mir_b_unit(b));
 }
 
@@ -447,7 +420,7 @@ uint32_t lower_close_iface(Lower *cx, MsTy ty) {
   MirValue value = MIR_NONE;
   mir_b_params(&b, &value, 1);
   const MirImm method = {.tag = MI_METHOD, .a = mir_ty_data(cx->module, mt)->id, .b = op};
-  mir_b_ret(&b, mir_b_emit(&b, MOP_CallMethod, &value, 1, method, ret));
+  mir_b_ret(&b, mir_b_emit1(&b, MOP_CallMethod, value, method, ret));
   uint32_t id = MIR_NONE;
   return mir_b_finish(&b, &id) ? id : MIR_NONE;
 }
