@@ -277,40 +277,14 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
   return ok;
 }
 
-static bool glue_acyclic(const MirFunc *func, uint8_t color[16], uint32_t bi) {
-  if (color[bi] != 0) return color[bi] == 2;
-  color[bi] = 1;
-  const MirTerm *t = &func->blocks.ptr[bi].term;
-  for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
-    if (!glue_acyclic(func, color, mir_term_target_const(t, s)->block)) return false;
-  }
-  color[bi] = 2;
-  return true;
-}
-
-static bool glue_inlinable(const MirFunc *func, uint32_t index) {
-  if (!func->glue || func->inline_hint == MINL_NEVER || func->blocks.len == 0 || func->blocks.len > 12) return false;
-  size_t insts = 0;
-  for (uint32_t bi = 0; bi < func->blocks.len; bi++) {
-    const MirBlockData *b = &func->blocks.ptr[bi];
-    insts += b->insts.len;
-    if (insts > 64) return false;
-    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
-      const MirInst *inst = &b->insts.ptr[ii];
-      if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC && inst->imm.a == index) return false;
-    }
-  }
-  uint8_t color[16] = {0};
-  return glue_acyclic(func, color, 0);
-}
-
 static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogram) {
   const MirFunc *func = &cx->module->funcs.ptr[index];
   MsStrBuild *out = cx->out;
   bool exported = func->linkage == ML_EXPORT || cx->module->entry == index;
   MsSpan result = emit_leaves(cx, func->ret);
-  ms_strbuild_printf(out, "%s %s%s ", define ? "define" : "declare",
-                     exported ? "" : (define && !cx->multi ? "internal " : "hidden "),
+  const char *linkage = cx->avail ? (exported ? "available_externally " : "available_externally hidden ")
+                                  : (exported ? "" : (define && !cx->multi ? "internal " : "hidden "));
+  ms_strbuild_printf(out, "%s %s%s ", define ? "define" : "declare", linkage,
                      result.len == 1 ? emit_leaf_type(result.ptr[0]) : "void");
   emit_function_symbol(cx, index);
   ms_strbuild_append_byte(out, '(');
@@ -343,7 +317,9 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
     ms_strbuild_append_byte(out, '\n');
     return;
   }
-  ms_strbuild_append_text(out, glue_inlinable(func, index) ? ") nounwind" : ") nounwind noinline");
+  ms_strbuild_append_text(out, func->inline_hint == MINL_NEVER    ? ") nounwind noinline"
+                               : func->inline_hint == MINL_ALWAYS ? ") nounwind alwaysinline"
+                                                                  : ") nounwind");
   if (emit_host_windows()) ms_strbuild_append_text(out, " uwtable");
   ms_strbuild_append_text(out, " \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\"");
   if (cx->pure) ms_strbuild_append_text(out, " willreturn nofree nosync memory(none)");

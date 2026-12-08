@@ -748,9 +748,7 @@ typedef struct OptStep {
 
 static bool strfuse_step(MirModule *m) {
   bool changed = !opt_pass_off("strfuse") && opt_strfuse(m);
-  if (!opt_pass_off("appendfast") && opt_appendfast(m)) {
-    changed |= opt_inline_always(m);
-  }
+  changed |= !opt_pass_off("appendfast") && opt_appendfast(m);
   return changed;
 }
 
@@ -759,7 +757,7 @@ static bool fastpaths_step(MirModule *m) {
   changed |= !opt_pass_off("pushreserve") && opt_pushreserve(m);
   changed |= !opt_pass_off("bytesfast") && opt_bytesfast(m);
   changed |= !opt_pass_off("strfast") && opt_strfast(m);
-  return changed && opt_inline_always(m);
+  return changed;
 }
 
 static bool opt_fuse_step(MirModule *m) {
@@ -769,14 +767,14 @@ static bool opt_fuse_step(MirModule *m) {
   return opt_fuse(m);
 }
 
-static bool probe_step(MirModule *m) { return opt_probe(m) && opt_inline_always(m); }
-
 static const OptStep early_steps[] = {
     STEP(opt_unwind_sites),
     STEP_FN("opt_simplify", opt_simplify_func),
     STEP_FN("opt_copyelim", opt_copyelim_func),
-    STEP(opt_inline),
-    STEP(probe_step),
+    STEP(opt_sortgen),
+    STEP(opt_strip_depth),
+    STEP(opt_remove_dead),
+    STEP(opt_probe),
     STEP(opt_splitview),
     STEP(opt_unwind_sites),
     STEP(opt_unwind_thread),
@@ -853,12 +851,11 @@ void mir_optimize_config(MsStrBuild *out) {
   ms_strbuild_append(out, list);
 }
 
-bool mir_optimize(MirModule *m, bool compact, bool verify, MsStrBuild *error) {
+bool mir_optimize(MirModule *m, bool verify, MsStrBuild *error) {
   if (!m->single_thread) {
     mir_optimize_prepare_env();
   }
   m->drops_cached = true;
-  m->inline_base = compact ? OPT_INLINE_COMPACT_THRESHOLD : OPT_INLINE_BASE_THRESHOLD;
   run_steps(m, early_steps, sizeof early_steps / sizeof early_steps[0]);
   (void)opt_entry_ranges(m);
   function_passes(m);

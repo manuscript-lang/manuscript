@@ -34,7 +34,7 @@ static bool run_passes(MirModule *module, const BackendOptions *options, MirData
   const MirPipelineOptions pipeline = {.verify = options->verify, .verify_final = options->verify_final, .checks = !options->unchecked,
                                        .count_ops = options->count_ops};
   return mir_pipeline_prepare(module, &pipeline, why) &&
-         (!options->optimize || mir_optimize(module, options->compact, options->verify, why)) &&
+         (!options->optimize || mir_optimize(module, options->verify, why)) &&
          mir_pipeline_finish(module, &pipeline, data, why);
 }
 
@@ -109,7 +109,7 @@ static void cl_key_worker(void *ctx, size_t worker, size_t u) {
 static bool emit_cranelift_cgus(MirModule *module, const MirData *data, BackendProgram *kept,
                                 const BackendOptions *options, MsStrBuild *why) {
   const bool single_unit = options->units == 1;
-  mir_cgu_plan_build(module, data, &kept->tables, single_unit, &kept->plan);
+  mir_cgu_plan_build(module, data, &kept->tables, single_unit, false, &kept->plan);
   const bool multi = kept->plan.multi;
   const uint32_t ncgus = kept->plan.ncgus;
   const uint32_t total = ncgus + (multi ? 1u : 0u);
@@ -303,7 +303,7 @@ static bool emit_llvm_cgus(const MirModule *module, const MirData *data, Backend
                             .poison_slots = options->poison_slots, .units = options->units,
                             .unit_bytes = options->unit_bytes};
   const bool single_unit = !emit_should_split_llvm(module, &emit);
-  mir_cgu_plan_build(module, data, &kept->tables, single_unit, &kept->plan);
+  mir_cgu_plan_build(module, data, &kept->tables, single_unit, true, &kept->plan);
   const uint32_t ncgus = kept->plan.ncgus;
   kept->units = ms_alloc_zeroed((size_t)ncgus * sizeof *kept->units);
   kept->nunits = ncgus;
@@ -478,7 +478,7 @@ bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimiz
   ms_string_release(&raw);
   const MirPipelineOptions pipeline = {.verify = true, .checks = true};
   ok = ok && mir_pipeline_prepare(&module, &pipeline, why);
-  ok = ok && (!optimize || mir_optimize(&module, false, true, why));
+  ok = ok && (!optimize || mir_optimize(&module, true, why));
   if (ok) {
     mir_print_module(&module, out);
   }
@@ -536,7 +536,6 @@ static void pf_file_key(MsSpan compiler_id, MsSpan cranelift_id, MsSpan triple, 
   ms_sha256_update(&ctx, ms_span_of(dep_hash, 32));
   pf_hash_u8(&ctx, is_entry ? 1 : 0);
   pf_hash_u8(&ctx, options->optimize ? 1 : 0);
-  pf_hash_u8(&ctx, options->compact ? 1 : 0);
   pf_hash_u8(&ctx, options->unchecked ? 1 : 0);
   pf_hash_u8(&ctx, options->count_ops ? 1 : 0);
   pf_hash_u8(&ctx, options->poison_slots ? 1 : 0);

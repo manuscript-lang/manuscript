@@ -525,7 +525,6 @@ typedef struct MirModule {
   MirExternList externs;
   MirFuncList funcs;
   uint32_t entry; /* function id or MIR_NONE */
-  uint32_t inline_base; /* instruction count up to which the optimiser inlines a callee; set by mir_optimize; 0 for the default */
   bool drops_cached; /* true once type_defs and alts are populated, so mir_needs_drop may memoize declaration types */
   bool single_thread; /* true when mir_optimize runs inside an outer parallel worker (no nested thread pool) */
   /* Declaration index by name id, MIR_NONE where the name declares nothing; the first declaration wins. */

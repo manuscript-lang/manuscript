@@ -199,44 +199,13 @@ bool opt_probe(MirModule *m);
 bool opt_appendfast(MirModule *m);
 bool opt_exit_drops(MirModule *m);
 bool opt_fieldload(MirModule *m);
-bool opt_inline(MirModule *m);
+bool opt_strip_depth(MirModule *m);
+bool opt_remove_dead(MirModule *m);
+void opt_external_roots(const MirModule *m, bool *out);
 
 /* ---- simplify fold sub-pass ---- */
 
 bool opt_simplify_fold(MirModule *m, MirFunc *f);
-
-/* ---- inliner ---- */
-
-#define OPT_INLINE_BASE_THRESHOLD 60u
-#define OPT_INLINE_COMPACT_THRESHOLD 15u
-#define OPT_INLINE_GROWTH_FACTOR 4u
-#define OPT_INLINE_GROWTH_SLACK 200u
-#define OPT_INLINE_SPECIALIZE_MAX_SIZE 400u
-#define OPT_INLINE_SPECIALIZE_BUDGET 16384u
-
-typedef struct OptInlineGraph {
-  uint32_t n;
-  uint32_t *off, *to;
-  const bool *indirect;
-  const uint32_t *itargets;
-  uint32_t nit;
-} OptInlineGraph;
-
-uint32_t opt_inline_degree(const OptInlineGraph *g, uint32_t v);
-uint32_t opt_inline_edge(const OptInlineGraph *g, uint32_t v, uint32_t k);
-OptInlineGraph opt_inline_direct_graph(MsArena *arena, const MirModule *m);
-bool *opt_inline_cyclic(MsArena *arena, const OptInlineGraph *g);
-bool opt_inline_always(MirModule *m);
-uint32_t opt_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, const MirFunc *callee, bool ret_own);
-void opt_external_roots(const MirModule *m, bool *out);
-bool opt_inline_specialize_sort_thunks(MirModule *m);
-bool opt_inline_specialize_closure_args(MirModule *m);
-bool opt_inline_closures(MirModule *m);
-bool opt_inline_fuse_captured(MirModule *m);
-MirValue *opt_inline_origin(MsArena *arena, const MirModule *m, const MirFunc *f);
-OptFieldTab opt_inline_field_scan(MsArena *arena, const MirModule *m, uint32_t nfuncs, bool closure);
-bool opt_inline_ifaces(MirModule *m);
-bool opt_inline_specialize_iface_args(MirModule *m);
 
 /* ---- fast-path builder helpers ---- */
 

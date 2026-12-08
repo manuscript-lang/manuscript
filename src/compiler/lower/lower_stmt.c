@@ -143,7 +143,10 @@ static bool match_names_places(const LowerFn *fn, const MsExpr *expr) {
     const MsArm *arm = expr->u.match.arms.ptr[i];
     if (arm->value == NULL) { if (arm->body.len == 0 || arm->body.ptr[arm->body.len - 1]->kind != MS_S_RETURN) return false; continue; }
     const MsExprKind k = (MsExprKind)arm->value->kind;
-    if (arm->body.len != 0 || (k != MS_E_NAME && k != MS_E_MEMBER && !fn_is_text_literal(arm->value)) || ms_facts_use(fn->facts, arm->value->id) == MS_USE_MOVE) return false;
+    const MsRef *ref = (k == MS_E_NAME || k == MS_E_MEMBER) ? ms_facts_ref(fn->facts, arm->value->id) : NULL;
+    const bool builds_value = ref != NULL && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_METHOD || ref->kind == MS_REF_CASE ||
+                                              ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION);
+    if (arm->body.len != 0 || builds_value || (k != MS_E_NAME && k != MS_E_MEMBER && !fn_is_text_literal(arm->value)) || ms_facts_use(fn->facts, arm->value->id) == MS_USE_MOVE) return false;
     yields = true;
   }
   return yields;
@@ -212,13 +215,16 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   MirVar read = 0, alias_of = 0;
   const bool reads_var = borrow && kind == MS_E_NAME && fn_owned_local(fn, bound, &read) && var_owns(fn, read) && mir_b_use_var(&fn->b, read) == value;
   const MirInst *jmade = fn_just_made(fn, value);
-  const bool fresh = !reads_var && (hands_over || fn_fresh_owner(fn, value) || (jmade != NULL && jmade->op == MOP_OptNone));
+  const MsRef *aref = fn_name_fact(fn, bound);
+  const bool reads_local = borrow && fn_ty_data(fn, ty)->kind == MK_FN && aref != NULL && aref->kind == MS_REF_LOCAL &&
+                           aref->local < fn->nvars && fn->vars[aref->local] != 0 &&
+                           mir_b_use_var(&fn->b, fn->vars[aref->local] - 1) == value;
+  const bool fresh = !reads_var && !reads_local && (hands_over || fn_fresh_owner(fn, value) || (jmade != NULL && jmade->op == MOP_OptNone));
   const bool in_cell = stmt->u.bind.is_mutable && fn->closing != NULL && local < fn->nvars &&
                        ((fn->shared != NULL && fn->shared[local] != 0) || fn_ty_data(fn, ty)->kind == MK_TYPE);
   if (in_cell || ((!borrow || fresh) && fn_closer_for(fn, closer, bound_ty, false) && (!fn_drops(fn, ty) || fresh))) {
     return fn_bind_closing_in(fn, fn->bind_scope != 0 ? fn->bind_scope - 1 : fn_scope(fn), local, bound_ty, value, stmt->u.bind.is_mutable);
   }
-  const MsRef *aref = fn_name_fact(fn, bound);
   if (!stmt->u.bind.is_mutable && aref != NULL && aref->kind == MS_REF_LOCAL && local < fn->nvars && fn->vars[local] == 0 &&
       fn_drops(fn, ty) && fn_owned_local(fn, bound, &alias_of) && var_owns(fn, alias_of) &&
       mir_b_use_var(&fn->b, alias_of) == value && !fn_closer_for(fn, closer, bound_ty, false) && !fn_stored_after(fn, aref->local, stmt->pos)) {

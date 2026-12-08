@@ -283,7 +283,7 @@ static void place_loc(AsmScan *scan, MsSpan line, size_t at, uint32_t want) {
   }
   uint32_t source_line = numbers[want - 2], column = numbers[want - 1];
   AsmFunc *func = &scan->funcs[scan->current];
-  uint32_t body = scan->info->nscopes - scan->nfuncs + scan->current + 1;
+  uint32_t body = scan->info->first_body + scan->current;
   uint32_t scope = column == body ? 0 : column;
   MirCodeRange *last = &scan->ranges.ptr[func->first + func->count - 1];
   if (last->line == source_line && last->scope == scope) return;
@@ -468,42 +468,112 @@ static void write_blob(const AsmScan *scan, const MirTables *tables, const Slots
   }
 }
 
-static void attribute_inlined_bodies(MsArena *arena, AsmScan *scan, const MirTableInfo *info, MirTableInfo *out) {
-  const uint32_t first_body = info->nscopes - scan->nfuncs + 1;
-  MirScope *scopes = MS_ARENA_NEW_ARRAY(arena, MirScope, (size_t)info->nscopes + scan->ranges.len + 1);
-  for (uint32_t i = 0; i < info->nscopes; i++) scopes[i] = info->scopes[i];
-  uint32_t total = info->nscopes;
-  for (size_t at = 0; at < scan->order.len; at++) {
-    const AsmFunc *found = &scan->funcs[scan->order.ptr[at]];
-    uint32_t prev_scope = 0, prev_line = 0, prev_orig = 0;
-    for (uint32_t i = found->first; i < found->first + found->count; i++) {
-      MirCodeRange *range = &scan->ranges.ptr[i];
-      const uint32_t orig = range->scope;
-      if (orig >= first_body && orig <= info->nscopes) {
-        if (orig != prev_orig) {
-          MirScope entry = info->scopes[orig - 1];
-          entry.parent = prev_scope;
-          entry.call_line = prev_line;
-          scopes[total++] = entry;
-        }
-        range->scope = total;
+/* Builds the exact `MirScope` table for LLVM-inlined frames extracted from `DILocation` `inlinedAt` chains.
+ * Indices `info->nscopes .. info->nscopes + nllvm - 1` match the 1-based scope IDs written into `.loc` columns
+ * (`info->nscopes + 1 .. info->nscopes + nllvm`), so scanned ranges need no remapping. Pre-existing MIR scopes
+ * (such as inlined default arguments, `< info->first_body`) clone their owning function's body scope and MIR
+ * scope chain into extra slots appended after `info->nscopes + nllvm`. */
+static uint32_t clone_mir_scope_chain(MirScope *scopes, uint32_t *total, const MirTableInfo *info,
+                                      uint32_t mir_sid, uint32_t owner_sid) {
+  const MirScope orig = info->scopes[mir_sid - 1];
+  uint32_t parent = owner_sid;
+  if (orig.parent != 0 && orig.parent < info->first_body) {
+    parent = clone_mir_scope_chain(scopes, total, info, orig.parent, owner_sid);
+  }
+  const uint32_t idx = (*total)++;
+  scopes[idx] = (MirScope){.name = orig.name, .file = orig.file, .parent = parent, .call_line = orig.call_line};
+  return idx + 1;
+}
+
+static void append_llvm_scopes(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
+                               const LlvmInlinedScope *llvm_scopes, uint32_t nllvm, MirTableInfo *out) {
+  if (nllvm == 0) {
+    *out = *info;
+    return;
+  }
+  const uint32_t first_body = info->first_body;
+  /* Map each pre-existing MIR scope (1 .. first_body - 1) to its owning function's body scope id. */
+  uint32_t *mir_owner = first_body > 1 ? MS_ARENA_NEW_ARRAY(arena, uint32_t, first_body) : NULL;
+  if (mir_owner != NULL) {
+    uint32_t base = 0;
+    for (uint32_t li = 0; li < cgu->nfuncs; li++) {
+      const uint32_t count = (uint32_t)module->funcs.ptr[cgu->funcs[li]].scopes.len;
+      for (uint32_t s = 0; s < count && base + s + 1 < first_body; s++) {
+        mir_owner[base + s + 1] = first_body + li;
       }
-      prev_orig = orig;
-      prev_scope = range->scope;
-      prev_line = range->line;
+      base += count;
+    }
+    for (uint32_t ai = 0; ai < cgu->navail_funcs; ai++) {
+      const uint32_t count = (uint32_t)module->funcs.ptr[cgu->avail_funcs[ai]].scopes.len;
+      for (uint32_t s = 0; s < count && base + s + 1 < first_body; s++) {
+        mir_owner[base + s + 1] = first_body + cgu->nfuncs + ai;
+      }
+      base += count;
     }
   }
-  *out = (MirTableInfo){.display = info->display, .scopes = scopes, .nscopes = total};
+  /* Upper bound on extra cloned scopes for inlined MIR scopes (each adds at most `first_body` scopes). */
+  size_t extra_cap = 0;
+  for (uint32_t i = 0; i < nllvm; i++) {
+    if (llvm_scopes[i].orig_scope > 0 && llvm_scopes[i].orig_scope < first_body) {
+      extra_cap += first_body;
+    }
+  }
+  const uint32_t fixed = info->nscopes + nllvm;
+  MirScope *scopes = MS_ARENA_NEW_ARRAY(arena, MirScope, (size_t)fixed + extra_cap + 1);
+  for (uint32_t i = 0; i < info->nscopes; i++) {
+    scopes[i] = info->scopes[i];
+  }
+  uint32_t total = fixed;
+  for (uint32_t i = 0; i < nllvm; i++) {
+    const LlvmInlinedScope e = llvm_scopes[i];
+    uint32_t parent = 0;
+    if (e.parent_is_root) {
+      parent = (e.parent > 0 && e.parent < first_body) ? e.parent : 0;
+    } else if (e.parent > info->nscopes && e.parent <= fixed) {
+      parent = e.parent;
+    }
+    if (e.orig_scope == 0 || e.orig_scope > info->nscopes) {
+      scopes[info->nscopes + i] = (MirScope){.name = MS_NAME_EMPTY, .file = MIR_NONE, .parent = 0, .call_line = 0};
+      continue;
+    }
+    if (e.orig_scope >= first_body) {
+      MirScope entry = info->scopes[e.orig_scope - 1];
+      entry.parent = parent;
+      entry.call_line = e.call_line;
+      scopes[info->nscopes + i] = entry;
+      continue;
+    }
+    /* Inlined instruction inside a pre-existing MIR scope (e.g. default argument): preserve both the callee's
+     * body frame at `e.call_line` and the MIR scope's own `call_line` chain inside the callee. */
+    const uint32_t owner_body = mir_owner != NULL ? mir_owner[e.orig_scope] : 0;
+    uint32_t owner_sid = parent;
+    if (owner_body >= first_body && owner_body <= info->nscopes) {
+      MirScope owner_entry = info->scopes[owner_body - 1];
+      owner_entry.parent = parent;
+      owner_entry.call_line = e.call_line;
+      const uint32_t idx = total++;
+      scopes[idx] = owner_entry;
+      owner_sid = idx + 1;
+    }
+    const MirScope orig = info->scopes[e.orig_scope - 1];
+    uint32_t mir_parent = owner_sid;
+    if (orig.parent != 0 && orig.parent < first_body) {
+      mir_parent = clone_mir_scope_chain(scopes, &total, info, orig.parent, owner_sid);
+    }
+    scopes[info->nscopes + i] =
+        (MirScope){.name = orig.name, .file = orig.file, .parent = mir_parent, .call_line = orig.call_line};
+  }
+  *out = (MirTableInfo){.display = info->display, .scopes = scopes, .nscopes = total, .first_body = first_body};
 }
 
 bool link_asm_tables_cgu(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
-                         MsSpan assembly, MsStrBuild *out, MsStrBuild *why) {
+                         const LlvmInlinedScope *llvm_scopes, uint32_t nllvm_scopes, MsSpan assembly, MsStrBuild *out, MsStrBuild *why) {
   AsmScan scan;
   asm_scan_init_cgu(&scan, arena, asm_host_format(), module, cgu, info);
   bool ok = asm_scan(&scan, assembly, why);
   MirTableInfo grown = *info;
   if (ok) {
-    attribute_inlined_bodies(arena, &scan, info, &grown);
+    append_llvm_scopes(arena, module, cgu, info, llvm_scopes, nllvm_scopes, &grown);
     uint32_t count = (uint32_t)scan.order.len;
     MirFuncTable *funcs = MS_ARENA_NEW_ARRAY(arena, MirFuncTable, (size_t)count + 1);
     for (uint32_t i = 0; i < count; i++) {

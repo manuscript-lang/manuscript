@@ -1,5 +1,6 @@
 /* compiler/mir/mir_builder.c: MIR function builder with Braun-et-al SSA construction for mutable variables. */
 #include "base/alloc.h"
+#include "base/strbuild.h"
 #include "compiler/mir/mir_builder.h"
 #include "compiler/mir/mir_pass.h"
 
@@ -31,7 +32,13 @@ void mir_b_init(MirBuilder *builder, MirModule *module, MsName name, const MirPa
 
 void mir_b_init_fast_path(MirBuilder *builder, MirModule *module, MsName name, const MirParam *params,
                           uint32_t count, MirTy ret) {
-  mir_b_init(builder, module, name, params, count, ret);
+  MsStrBuild unique = ms_strbuild_new();
+  ms_strbuild_append_text(&unique, "__ms_fast_");
+  ms_strbuild_append(&unique, ms_names_span(&module->names, name));
+  ms_strbuild_printf(&unique, ".%u", (unsigned)module->funcs.len);
+  const MsName unique_name = mir_name(module, ms_strbuild_span(&unique));
+  ms_strbuild_free(&unique);
+  mir_b_init(builder, module, unique_name, params, count, ret);
   builder->func.linkage = ML_INTERNAL;
   builder->func.inline_hint = MINL_ALWAYS;
 }

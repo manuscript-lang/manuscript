@@ -627,7 +627,7 @@ static void c_run(Codec *c) {
   C_LIST(c, m->field_masks, uint32_t, mir_idlist_push, c_u32);
   C_LIST(c, m->externs, MirExtern, mir_extern_list_push, c_extern);
   C_LIST(c, m->funcs, MirFunc, mir_func_list_push, c_func);
-  c_u32(c, &m->entry); c_u32(c, &m->inline_base); c_bool(c, &m->drops_cached);
+  c_u32(c, &m->entry); c_bool(c, &m->drops_cached);
 }
 
 void mir_encode(const MirModule *module, MsStrBuild *out) {

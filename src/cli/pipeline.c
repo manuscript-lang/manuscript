@@ -448,7 +448,6 @@ static MsSpan cranelift_library(void) {
 BackendOptions ms_pipeline_backend_options(const MsLinkRequest *request) {
   /* A Release build trusts the passes; a Debug build checks the finished module once. */
   return (BackendOptions){.optimize = true, .unchecked = request->build_type == MS_BUILD_RELEASEFAST,
-                          .compact = request->build_type == MS_BUILD_DEBUG,
                           .verify_final = request->build_type == MS_BUILD_DEBUG,
                           .tests = request->tests, .bench = request->bench,
                           .count_ops = request->count_ops || ops_from_environment(),
