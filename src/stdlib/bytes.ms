@@ -1,11 +1,11 @@
 import (
 	ConstPtr from "@std/c.ms",
+	panic from "@std/core.ms",
 
 	memcmp,
 	msrt_bytes_concat,
 	msrt_bytes_copy,
 	msrt_bytes_decode_utf8,
-	msrt_bytes_decode_utf8_range,
 	msrt_bytes_decode_utf8_take,
 	msrt_bytes_find,
 	msrt_bytes_index_of_byte,
@@ -216,7 +216,11 @@ fn Bytes.decode_utf8() String? {
 // Decodes [start, end) as `decode_utf8` does, without copying the range into a new
 // Bytes first. Bounds outside 0 <= start <= end <= length() raise a fault.
 fn Bytes.decode_utf8_range(start, end Int) String? {
-	return msrt_bytes_decode_utf8_range(self, start, end)
+	n := self.length()
+	if start < 0 or end < start or end > n {
+		panic(f"Bytes.decode_utf8_range: bounds {start}..{end} are outside 0..{n}")
+	}
+	return self.view(start, end).decode_utf8()
 }
 
 // Reads one signed byte at `at`; a missing byte returns an `Error` of kind

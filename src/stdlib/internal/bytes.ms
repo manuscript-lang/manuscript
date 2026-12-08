@@ -39,9 +39,6 @@ export extern fn msrt_bytes_index_of_byte(hold bytes Bytes, value, start Int) In
 // The bytes as text, or none when they are not valid UTF-8.
 export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
 
-// The bytes in `[start, end)` as text, or none when the range or the bytes are invalid.
-export extern fn msrt_bytes_decode_utf8_range(hold bytes Bytes, start, end Int) String?
-
 // Empties the builder and keeps its buffer.
 export extern fn msrt_bytesbuilder_clear(var builder BytesBuilder) Void
 

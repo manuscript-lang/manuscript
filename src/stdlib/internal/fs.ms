@@ -112,8 +112,4 @@ export extern fn msstd_fs_set_times(
 
 export extern fn msstd_fs_stat_filesystem(path String) FileSystemInfo!
 
-export extern fn msstd_fs_tmpdir() String
-
-export extern fn msstd_fs_random_u32() Int
-
 export extern fn msstd_fs_wait_tick(interval_ns Int) Void!

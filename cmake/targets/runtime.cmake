@@ -94,13 +94,13 @@ ms_library(ms_std_process runtime/std
 # @std/fs, descriptor streams, and raw terminal natives.
 ms_library(ms_std_fs runtime/std
   SOURCES
-    fs.c fs_watch.c streams.c terminal.c
+    fs.c streams.c terminal.c
   LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 
 # @std/net: consolidated libuv/OpenSSL/curl/HTTP-server runtime bridge.
 ms_library(ms_std_net runtime/std
   SOURCES
-    net_rt.c net_conn.c net_net.c net_tls.c http_curl.c http_serve_rt.c
+    net_rt.c net_conn.c net_net.c http_curl.c http_serve_rt.c
   LINK ms_base ms_values ms_std_data ms_sys ms_io ms_core uv ms_std_process curl nghttp2 zlib openssl_ssl openssl_crypto)
 if(WIN32)
   target_link_libraries(ms_std_net PUBLIC iphlpapi) # GetNetworkParams: the host's DNS servers

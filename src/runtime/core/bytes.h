@@ -24,7 +24,6 @@ uint8_t msrt_bytes_read_word(const MsList *b, int64_t at, int64_t width, uint8_t
 uint8_t msrt_bytes_decode_utf8(const MsList *b, MsString *out);
 uint8_t msrt_bytes_decode_utf8_take(MsList *b, MsString *out);
 uint8_t msrt_bytesbuilder_drain_string(MsList *b, MsString *out);
-uint8_t msrt_bytes_decode_utf8_range(const MsList *b, int64_t start, int64_t end, MsString *out);
 void msrt_bytesbuilder_build(MsList *b, MsList *out);
 void msrt_bytesbuilder_drain(MsList *b, MsList *out);
 void msrt_bytesbuilder_clear(MsList *b);

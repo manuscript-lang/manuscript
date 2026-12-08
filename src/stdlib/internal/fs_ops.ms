@@ -2,6 +2,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	CInt, CSize, Ptr, c_memory, pointer_to from "@std/c.ms",
 	ReadStream from "@std/io/io.ms",
 	BigInt, big_int_of_int from "@std/math/math.ms",
 	DirectoryEntry, FileEvent, FileInfo, FileKind, RawWatcher from "@std/os/fs.ms",
@@ -20,10 +21,8 @@ import (
 	msstd_fs_file_stat_raw,
 	msstd_fs_open,
 	msstd_fs_path_op,
-	msstd_fs_random_u32,
 	msstd_fs_scandir_typed,
 	msstd_fs_stat_raw,
-	msstd_fs_tmpdir,
 	msstd_fs_wait_tick,
 	msstd_fs_watch_native from "@std/internal/fs.ms",
 	LIMIT_UNBOUNDED,
@@ -39,7 +38,16 @@ import (
 	valid_fs_bytes,
 	wrap_fs_error from "@std/internal/fs_tree.ms",
 	path_host_windows from "@std/internal/path_host.ms",
+	msstd_uv_is_err from "@std/internal/system.ms",
 )
+
+extern fn uv_os_tmpdir(buf Ptr[UInt8], size Ptr[CSize]) CInt
+
+extern fn ms_path_from_os(text Ptr[UInt8], size CSize) Void
+
+extern fn RAND_bytes(buf Ptr[UInt8], num CInt) CInt
+
+extern fn uv_hrtime() UInt64
 
 FS_OPS_MAX_DEPTH := 4096
 FS_READ_CHUNK := 65536
@@ -479,8 +487,43 @@ export fn fs_truncate(path String, size Int) Void! {
 	return error(wrap_fs_error(res.err(), path))
 }
 
+fn raw_tmpdir() String! {
+	var sz CSize = 1024
+	var buf = c_memory[UInt8](1024)?
+	var rc = uv_os_tmpdir(buf.pointer(), pointer_to(sz))
+
+	if rc < 0 and msstd_uv_is_err(rc, "ENOBUFS") {
+		need := sz.to_int() or 0
+		if need <= 0 { return ok("") }
+
+		buf = c_memory[UInt8](need)?
+		sz = need.to_uint64() or 0
+		rc = uv_os_tmpdir(buf.pointer(), pointer_to(sz))
+	}
+
+	if rc != 0 { return ok("") }
+
+	ms_path_from_os(buf.pointer(), sz)
+
+	n := sz.to_int() or 0
+	return ok(lossy_utf8(buf.to_bytes().slice(0, n)?))
+}
+
+fn random_u32() Int {
+	if buf := c_memory[UInt8](4) {
+		if RAND_bytes(buf.pointer(), 4) == 1 {
+			if v := buf.to_bytes().uint32_le(
+				0
+			) { return v.to_int() }
+		}
+	}
+
+	mask UInt64 := 4294967295
+	return (uv_hrtime() & mask).to_int() or 0
+}
+
 export fn fs_temporary_root() String {
-	raw := msstd_fs_tmpdir()
+	raw := raw_tmpdir().get_or("")
 	if raw.is_empty() { return "" }
 	if bytes_is_absolute(raw.view_bytes()) { return raw }
 
@@ -526,7 +569,7 @@ export fn fs_temporary_directory(pattern String) String! {
 	while tries < 10000 {
 		tries += 1
 
-		digits := msstd_fs_random_u32()
+		digits := random_u32()
 		candidate := f"{root}{sep}{prefix}{digits}{suffix}"
 		made := msstd_fs_path_op(
 			0,

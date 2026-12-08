@@ -12,7 +12,6 @@
 #include "runtime/core/promise.h"
 #include "runtime/core/release.h"
 #include "runtime/core/task.h"
-#include "runtime/std/fs.h"
 #include "runtime/sys/sys.h"
 
 enum { READ_CHUNK = 64 * 1024, FILE_CHUNK_MAX = 64 * 1024 * 1024, AUTO_DRAIN = 64 * 1024, FIRST_ENTRIES = 8 };
@@ -132,10 +131,13 @@ int64_t msrt_streams_open(int64_t fd, int64_t flags) {
   e->gen++; e->live = true; e->fd = (uv_file)fd; e->flags = flags; e->reading = 0;
   e->regular = false; e->nonblocking = nb; e->file_left = 0;
   reset_out(e);
-  uv_stat_t st;
-  if ((flags & MS_STREAMS_READS) != 0 && ms_fs_fstat((uv_file)fd, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG) {
-    e->regular = true;
-    e->file_left = (size_t)st.st_size;
+  if ((flags & MS_STREAMS_READS) != 0) {
+    uv_fs_t r;
+    if (uv_fs_fstat(NULL, &r, (uv_file)fd, NULL) == 0 && (r.statbuf.st_mode & S_IFMT) == S_IFREG) {
+      e->regular = true;
+      e->file_left = (size_t)r.statbuf.st_size;
+    }
+    uv_fs_req_cleanup(&r);
   }
   set_err(e, ms_string_empty());
   const int64_t id = (int64_t)e->gen << 32 | (int64_t)(slot + 1);
