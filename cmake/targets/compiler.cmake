@@ -1,9 +1,9 @@
 ms_library(ms_mir compiler/mir
   SOURCES
-    mir_verify.c mir_verify_own.c mir_verify_types.c mir_depth.c mir_c_abi.c
-    mir_elab.c mir_elab_state.c mir_elab_emit.c mir_persist.c mir_print.c mir_lower_ops.c
-    mir_expand.c mir_data.c mir_glue.c mir_glue_emit.c mir_analysis.c
-    mir_builder.c mir_layout.c mir_module.c mir_codec.c mir_pass.c mir_shape_table.c mir_slot_scope.c
+    mir_verify.c mir_verify_types.c mir_depth.c
+    mir_elab.c mir_elab_emit.c mir_persist.c mir_print.c mir_lower_ops.c
+    mir_expand.c mir_data.c mir_glue.c mir_analysis.c
+    mir_builder.c mir_layout.c mir_module.c
     mir_symbols.c mir_cgu.c
   LINK ms_base)
 
@@ -62,13 +62,12 @@ ms_library(ms_llvm_shim compiler/llvm
 
 ms_library(ms_emit compiler/emit
   SOURCES
-    emit.c emit_func.c emit_ops.c emit_mem.c emit_values.c emit_containers.c
-    emit_call.c emit_c_call.c emit_passes.c emit_wide.c emit_copies.c emit_debug.c
+    emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_passes.c emit_wide.c emit_debug.c
   LINK ms_mir ms_llvm ms_base)
 
 ms_library(ms_emit_cl compiler/emit_cl
   SOURCES
-    cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_mem.c cl_values.c cl_call.c
+    cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_call.c
   LINK ms_mir ms_base)
 
 ms_library(ms_cranelift_shim compiler/emit_cl

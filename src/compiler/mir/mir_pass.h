@@ -84,4 +84,12 @@ typedef struct MirCellMap {
 bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *func, const bool *values,
                         bool want_deaths, MirCellMap *map);
 
+/* ---- backend queries shared by emit and emit_cl ---- */
+
+bool mir_call_temps_shared(const MirModule *module, const MirFunc *func, const MirInst *inst);
+bool mir_extern_is_c(const MirModule *module, const MirExtern *def);
+bool mir_fault_exit(const MirFunc *func, uint32_t block, uint32_t index, uint32_t *exit);
+uint32_t mir_func_body_line(const MirFunc *func);
+MirTy mir_list_elem(const MirModule *module, MirTy list_ty);
+
 #endif

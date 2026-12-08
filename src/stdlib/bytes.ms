@@ -6,11 +6,13 @@ import (
 	msrt_bytes_copy,
 	msrt_bytes_decode_utf8,
 	msrt_bytes_decode_utf8_range,
+	msrt_bytes_decode_utf8_take,
 	msrt_bytes_find,
 	msrt_bytes_index_of_byte,
 	msrt_bytes_read_word,
 	msrt_bytes_rfind,
 	msrt_bytesbuilder_clear,
+	msrt_bytesbuilder_drain_string,
 	msrt_bytesbuilder_reserve,
 	msrt_bytesbuilder_set,
 	msrt_float32_from_bits,
@@ -38,7 +40,9 @@ fn Bytes.clone() Bytes {
 // Decodes the bytes as UTF-8 text, or returns `null` when they are not valid. The bytes
 // move into the string without a copy, so the receiver is consumed; `decode_utf8`
 // borrows and copies instead.
-fn move Bytes.into_string() String? { ... }
+fn move Bytes.into_string() String? {
+	return msrt_bytes_decode_utf8_take(self)
+}
 
 // Tests whether `value` occurs as a byte subsequence.
 fn Bytes.contains(value Bytes) Bool {
@@ -420,7 +424,9 @@ fn var BytesBuilder.drain() Bytes { ... }
 
 // Returns the bytes appended so far as text without copying them, or `null` when they
 // are not valid UTF-8. The builder is empty afterwards either way, and keeps no buffer.
-fn var BytesBuilder.drain_string() String? { ... }
+fn var BytesBuilder.drain_string() String? {
+	return msrt_bytesbuilder_drain_string(self)
+}
 
 // Returns the number of bytes appended so far.
 fn BytesBuilder.length() Int { ... }
@@ -615,3 +621,26 @@ fn put_uint64(var out BytesBuilder, value UInt64, little Bool) Void {
 	put_word(out, high, 4, false)
 	put_word(out, low, 4, false)
 }
+
+// Borrows `[start, end)` of `bytes`; a bound outside the bytes faults.
+extern fn msrt_bytes_view(hold bytes Bytes, start, end Int) &Bytes
+
+// Borrows `[start, end)` of the appended bytes of `builder`; a bound outside them
+// faults.
+extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end Int) &Bytes
+
+// Appends one byte to `builder`.
+extern fn msrt_bytesbuilder_append(var builder BytesBuilder, value UInt8) Void
+
+// Appends the bytes of `values` to `builder`.
+extern fn msrt_bytesbuilder_append_bytes(
+	var builder BytesBuilder,
+	hold values Bytes,
+) Void
+
+// The appended bytes of `builder`, which is left empty.
+extern fn msrt_bytesbuilder_build(var builder BytesBuilder) Bytes
+
+// The appended bytes of `builder`, which is left empty; the same as
+// `msrt_bytesbuilder_build`.
+extern fn msrt_bytesbuilder_drain(var builder BytesBuilder) Bytes

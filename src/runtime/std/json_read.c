@@ -251,6 +251,13 @@ uint8_t msstd_json_decode(const MsShapeTable *table, const MsString *text, uint8
                           uint8_t has_d, int64_t max_d, uint8_t has_v, int64_t max_v, uint8_t ignore_unknown,
                           void *out, MsString *err) {
   if (err != NULL) *err = ms_string_empty();
+  const MsShape *root = ms_shape_at(table, table->image->root);
+  const MsShapeHook *hook = ms_shape_hook(table, table->image->root);
+  if ((root->flags & MS_SHAPE_JSON_TREE) != 0 && root->kind == MS_SHAPE_ALTERNATIVE && hook != NULL &&
+      hook->tree_ctor != NULL && hook->desc != NULL) {
+    /* The untyped tree is built straight from the text through its constructor, not read through a shape. */
+    return msstd_json_parse_tree(text, has_b, max_b, has_d, max_d, has_v, max_v, hook->desc, hook->tree_ctor, out, err);
+  }
   const JsonDecodeCb cb = (JsonDecodeCb)atomic_load_explicit(&g_decode_cb, memory_order_acquire);
   if (cb == NULL) return MS_STATUS_FAILED;
   return cb(table, text, has_b, max_b, has_d, max_d, has_v, max_v, ignore_unknown, out, err);

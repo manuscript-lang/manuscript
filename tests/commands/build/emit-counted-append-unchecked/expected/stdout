@@ -5,7 +5,7 @@ blob 0 ""
 extern @msrt_unwinding() -> bool leaf unwinding
 extern @msrt_unwinding_pause() -> void
 extern @msrt_unwinding_resume() -> void
-extern @msrt_bytes_append(ptr, uint8) -> void bytes_append
+extern @msrt_bytesbuilder_append(ptr, uint8) -> void bytes_append
 extern @msrt_bytesbuilder_build(ptr) -> bytes fresh
 extern @msstd_value_to_string(ptr, ptr) -> str fresh
 extern @msrt_io_write_stdout_end(str, str) -> void

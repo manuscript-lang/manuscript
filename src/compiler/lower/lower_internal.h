@@ -536,7 +536,14 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
 bool fn_inline_scalar_method(LowerFn *fn, MsSpan operation, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
 bool fn_optional_extern_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out);
 MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot);
-bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret, MirValue *out);
+/* What a generic bundled extern adds to a status call: the type argument whose shape table is its first C parameter,
+ * and the operands (bit per declared parameter) whose declared type is that type parameter, passed by address. */
+typedef struct StatusGeneric {
+  MirTy type_arg;
+  uint32_t by_address;
+} StatusGeneric;
+bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret,
+                    const StatusGeneric *generic, MirValue *out);
 MirValue fn_shape(LowerFn *fn, MirTy ty);
 bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
 MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret);
