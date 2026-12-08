@@ -10,7 +10,7 @@
 
 #include "base/alloc.h"
 #include "base/sort.h"
-#include "compiler/check/resolve_internal.h"
+#include "compiler/check/check_internal.h"
 
 MS_MAP_DEFINE(MsNameHeads, ms_name_heads, uint64_t, uint32_t, ms_hash_u64_key, ms_equal_u64_key)
 
@@ -297,8 +297,6 @@ static FormRelation relate_forms(MsCheckProgram *program, MsTy mine, const MsMet
   return same ? FORM_SAME : FORM_OVERLAP;
 }
 
-static size_t lower_bound(const MsMethodKeyList *list, uint64_t key);
-
 /* The strongest relation of `receiver` to one earlier entry of this module that declares the name. */
 static FormRelation relate_entry(MsCheckProgram *program, MsTy receiver, const MsMethodEntry *entry, FormRelation best) {
   const FormRelation relation = entry->receiver == receiver ? FORM_SAME : relate_forms(program, receiver, entry);
@@ -311,7 +309,7 @@ static FormRelation earlier_form(Context *context, MsTy receiver, MsName name) {
   MsCheckProgram *program = context->program;
   FormRelation result = FORM_DISJOINT;
   const MsMethodKeyList *named = &program->method_index.by_name;
-  for (size_t slot = lower_bound(named, name); slot < named->len && named->ptr[slot].key == name; slot++) {
+  for (size_t slot = ms_method_key_lower_bound(named, name); slot < named->len && named->ptr[slot].key == name; slot++) {
     const MsMethodEntry *entry = &program->methods.ptr[named->ptr[slot].entry];
     if (entry->module == context->module && ms_ty_row(&program->types, entry->receiver)->id == ms_ty_row(&program->types, receiver)->id) {
       result = relate_entry(program, receiver, entry, result);
@@ -571,25 +569,10 @@ static void index_methods(MsCheckProgram *program) {
   index->indexed = program->methods.len;
 }
 
-/* The first key at or after `key`. */
-static size_t lower_bound(const MsMethodKeyList *list, uint64_t key) {
-  size_t low = 0;
-  size_t high = list->len;
-  while (low < high) {
-    const size_t mid = low + (high - low) / 2;
-    if (list->ptr[mid].key < key) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-  return low;
-}
-
 const MsMethodEntry *ms_check_method_at(const MsCheckProgram *program, uint32_t module, uint32_t node) {
   const MsMethodKeyList *list = &program->method_index.by_decl;
   const uint64_t key = (uint64_t)module << 32 | node;
-  const size_t at = lower_bound(list, key);
+  const size_t at = ms_method_key_lower_bound(list, key);
   return at < list->len && list->ptr[at].key == key ? &program->methods.ptr[list->ptr[at].entry] : NULL;
 }
 
@@ -703,7 +686,7 @@ static void find_in_contract(MsCheckProgram *program, MsTy contract, MsName name
 void ms_check_find_source_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
   const MsMethodKeyList *named = &program->method_index.by_name;
   const MsName recv_id = ms_ty_row(&program->types, receiver)->id;
-  for (size_t slot = lower_bound(named, name); slot < named->len && named->ptr[slot].key == name; slot++) {
+  for (size_t slot = ms_method_key_lower_bound(named, name); slot < named->len && named->ptr[slot].key == name; slot++) {
     const MsMethodEntry *entry = &program->methods.ptr[named->ptr[slot].entry];
     const MsTyRow *erow = ms_ty_row(&program->types, entry->receiver);
     if (erow->kind != MS_TY_VARIABLE && erow->id != recv_id) {

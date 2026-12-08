@@ -4,9 +4,12 @@
  * operation with the interface's exact signature, parameter names and `var`/`move` receiver mode. A type
  * variable satisfies the interfaces it is bounded by, a type set admits its members, and the built-in
  * scalars satisfy Comparable. Equal, Hashable, Clonable and Data are structural properties (properties.c). */
-#include "base/alloc.h"
-#include "compiler/check/methods.h"
+#include <stdio.h>
 
+#include "base/alloc.h"
+#include "base/cstr.h"
+#include "compiler/check/check_internal.h"
+#include "compiler/check/methods.h"
 #include "compiler/check/program.h"
 #include "compiler/check/properties.h"
 
@@ -426,4 +429,272 @@ bool ms_check_implements(MsCheckProgram *program, MsTy receiver, MsTy contract) 
     return true;
   }
   return shape_met(program, receiver, contract);
+}
+
+/* ---- native operations (from native.c) ---- */
+
+static void collect_shared_sets(MsCheckProgram *program);
+
+/* The interface declared as `name` in the standard library, or MS_TY_NONE. */
+static MsTy standard_interface(MsCheckProgram *program, const char *name) {
+  MsPropertyMemo *memo = &program->properties;
+  if (memo->shared_stamp != program->symbols.len + 1) {
+    collect_shared_sets(program);
+  }
+  MsName wanted = MS_NAME_EMPTY;
+  if (!ms_names_find(program->names, ms_span_of_text(name), &wanted)) {
+    return MS_TY_NONE;
+  }
+  for (size_t index = 0; index + 1 < memo->std_types.len; index += 2) {
+    const MsSymbol *symbol = &program->symbols.ptr[memo->std_types.ptr[index + 1]];
+    if (memo->std_types.ptr[index] == wanted && symbol->ty != MS_TY_NONE &&
+        ms_ty_kind(&program->types, symbol->ty) == MS_TY_CONTRACT) {
+      return symbol->ty;
+    }
+  }
+  return MS_TY_NONE;
+}
+
+/* The operation `name` of the standard interface `contract` applied to `receiver`, appended as a native match. */
+static bool add_contract_operation(MsCheckProgram *program, MsTy contract, MsTy receiver, MsName name,
+                                   MsMethodMatchList *out) {
+  if (contract == MS_TY_NONE) {
+    return false;
+  }
+  const MsDef *def = contract_def(program, contract);
+  if (def != NULL && def->variables.len != 0) {
+    contract = resolver_apply(program, contract, &receiver, 1);
+  }
+  const MsOperation *operation = ms_check_find_operation(program, contract, name);
+  if (operation == NULL) {
+    return false;
+  }
+  ms_method_match_list_push(out, (MsMethodMatch){
+      .ty = ms_check_operation_type(program, contract, operation, receiver), .contract = contract,
+      .operation = operation, .native = true});
+  return true;
+}
+
+static bool add_operation(MsCheckProgram *program, const char *interface, MsTy receiver, MsName name,
+                          MsMethodMatchList *out) {
+  return add_contract_operation(program, standard_interface(program, interface), receiver, name, out);
+}
+
+/* The standard library's type symbols, by name in declaration order, and the standard interfaces bounded by a type set. */
+static void collect_shared_sets(MsCheckProgram *program) {
+  MsTyTable *types = &program->types;
+  MsPropertyMemo *memo = &program->properties;
+  ms_ty_list_clear(&memo->shared_sets);
+  ms_word_list_clear(&memo->std_types);
+  for (size_t index = 1; index < program->symbols.len; index++) {
+    const MsSymbol *symbol = &program->symbols.ptr[index];
+    if (symbol->kind != MS_SYMBOL_TYPE || ms_check_is_user_module(program, symbol->module)) {
+      continue;
+    }
+    ms_word_list_push(&memo->std_types, symbol->name);
+    ms_word_list_push(&memo->std_types, (uint32_t)index);
+    if (symbol->ty == MS_TY_NONE || ms_ty_kind(types, symbol->ty) != MS_TY_CONTRACT || symbol->var_count != 1) {
+      continue;
+    }
+    const MsTyVariable *variable = ms_ty_variable(types, program->symbol_vars.ptr[symbol->var_at]);
+    for (size_t at = 0; variable != NULL && at < variable->bounds.len; at++) {
+      if (ms_ty_is(types, variable->bounds.ptr[at], MS_BUILTIN_TypeSet)) {
+        ms_ty_list_push(&memo->shared_sets, symbol->ty);
+        ms_ty_list_push(&memo->shared_sets, variable->bounds.ptr[at]);
+      }
+    }
+  }
+  memo->shared_stamp = program->symbols.len + 1;
+}
+
+static void shared_contracts(MsCheckProgram *program, MsTy receiver, MsTyList *out) {
+  MsTyTable *types = &program->types;
+  MsPropertyMemo *memo = &program->properties;
+  if (memo->shared_stamp != program->symbols.len + 1) {
+    collect_shared_sets(program);
+  }
+  for (size_t index = 0; index + 1 < memo->shared_sets.len; index += 2) {
+    const MsTy bound = memo->shared_sets.ptr[index + 1];
+    for (size_t member = 0; member < ms_ty_arg_count(types, bound); member++) {
+      if (ms_ty_args(types, bound)[member] == receiver) {
+        ms_ty_list_push(out, memo->shared_sets.ptr[index]);
+      }
+    }
+  }
+}
+
+static bool is_name(const MsCheckProgram *program, MsName name, const char *text) {
+  return ms_span_is_text(ms_names_span(program->names, name), text);
+}
+
+static void add_primitive(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
+  const char *text = ms_builtin_name((MsBuiltin)program->types.rows.ptr[receiver].builtin);
+  char own[48];
+  snprintf(own, sizeof own, "%sOperations", text);
+  if (add_operation(program, own, receiver, name, out)) {
+    return;
+  }
+  MsTyList shared = {0};
+  shared_contracts(program, receiver, &shared);
+  for (size_t index = 0; index < shared.len; index++) {
+    if (add_contract_operation(program, shared.ptr[index], receiver, name, out)) {
+      break;
+    }
+  }
+  ms_ty_list_free(&shared);
+}
+
+void ms_check_find_native(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
+  const MsTyKind kind = ms_ty_kind(&program->types, receiver);
+  if (is_name(program, name, "to_string")) {
+    for (size_t index = 0; index < out->len; index++) {
+      if (ms_ty_param_count(&program->types, out->ptr[index].ty) == 0) {
+        return; /* the type's own `to_string()` is the text form */
+      }
+    }
+    (void)add_operation(program, "ValueOperations", receiver, name, out);
+  } else if (is_name(program, name, "clone")) {
+    if (out->len == 0 && (ms_check_property(program, receiver, MS_PROPERTY_CLONABLE) || ms_check_look_record(program, receiver))) {
+      (void)add_operation(program, "CloneOperations", receiver, name, out);
+    }
+  } else if (kind == MS_TY_PRIMITIVE && out->len == 0) {
+    add_primitive(program, receiver, name, out);
+  }
+  /* A value with the structural property has the operation that names it, without an implementation. */
+  const bool hash = is_name(program, name, "hash");
+  if (out->len == 0 && kind != MS_TY_CONTRACT && kind != MS_TY_VARIABLE && (hash || is_name(program, name, "equals")) &&
+      ms_check_property(program, receiver, hash ? MS_PROPERTY_HASHABLE : MS_PROPERTY_EQUAL)) {
+    (void)add_operation(program, hash ? "Hashable" : "Equal", receiver, name, out);
+  }
+}
+
+/* Appends the names of the operations a primitive has without declaring them. */
+void ms_check_native_names(MsCheckProgram *program, MsTy receiver, MsSpanList *out) {
+  if (ms_ty_kind(&program->types, receiver) != MS_TY_PRIMITIVE) {
+    return;
+  }
+  const char *text = ms_builtin_name((MsBuiltin)program->types.rows.ptr[receiver].builtin);
+  char own[48];
+  snprintf(own, sizeof own, "%sOperations", text);
+  MsTyList contracts = {0};
+  ms_ty_list_push(&contracts, standard_interface(program, own));
+  shared_contracts(program, receiver, &contracts);
+  for (size_t index = 0; index < contracts.len; index++) {
+    const MsDef *def = contracts.ptr[index] == MS_TY_NONE ? NULL : contract_def(program, contracts.ptr[index]);
+    for (size_t op = 0; def != NULL && op < def->operations.len; op++) {
+      ms_span_list_push(out, ms_names_span(program->names, def->operations.ptr[op].name));
+    }
+  }
+  ms_ty_list_free(&contracts);
+}
+
+/* Whether a standard interface declares an operation `name`: a value that satisfies it has the operation natively
+ * (an equality, hash or resource operation) without a method that says so. */
+bool ms_check_standard_operation(MsCheckProgram *program, MsName name, MsTy receiver) {
+  MsPropertyMemo *memo = &program->properties;
+  if (memo->shared_stamp != program->symbols.len + 1) {
+    collect_shared_sets(program);
+  }
+  for (size_t index = 0; index + 1 < memo->std_types.len; index += 2) {
+    const MsSymbol *symbol = &program->symbols.ptr[memo->std_types.ptr[index + 1]];
+    if (symbol->ty == MS_TY_NONE || ms_ty_kind(&program->types, symbol->ty) != MS_TY_CONTRACT) {
+      continue;
+    }
+    const MsDef *def = contract_def(program, symbol->ty);
+    for (size_t op = 0; def != NULL && op < def->operations.len; op++) {
+      if (def->operations.ptr[op].name == name && ms_check_implements(program, receiver, symbol->ty)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/* ---- bound checks of type arguments (from bounds.c) ---- */
+
+static bool holds_function(const MsTyTable *types, MsTy ty) {
+  if (ms_ty_kind(types, ty) == MS_TY_FUNCTION) {
+    return true;
+  }
+  const MsTy *args = ms_ty_args(types, ty);
+  for (size_t index = 0; index < ms_ty_arg_count(types, ty); index++) {
+    if (holds_function(types, args[index])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool is_collection(const MsTyTable *types, MsTy ty) {
+  return ms_ty_is(types, ty, MS_BUILTIN_List) || ms_ty_is(types, ty, MS_BUILTIN_Map) ||
+         ms_ty_is(types, ty, MS_BUILTIN_Set);
+}
+
+static void type_set_message(MsCheckProgram *program, MsTy ty, MsTy set, MsStrBuild *out) {
+  const MsTyTable *types = &program->types;
+  ms_check_appendf(program, out, "%T is not a member of the type set %N; its members are ",
+                   ty, ms_ty_row(types, set)->name);
+  for (size_t index = 0; index < ms_ty_arg_count(types, set); index++) {
+    ms_check_appendf(program, out, "%s%T", index > 0 ? ", " : "", ms_ty_args(types, set)[index]);
+  }
+}
+
+void ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, const char *alternative,
+                                  MsStrBuild *out) {
+  const MsTyTable *types = &program->types;
+  if (ms_ty_is(types, bound, MS_BUILTIN_TypeSet)) {
+    type_set_message(program, ty, bound, out);
+    return;
+  }
+  MsStrBuild prefix = ms_strbuild_new();
+  ms_check_appendf(program, &prefix, "%T does not satisfy %T; ", ty, bound);
+  const MsSpan lead = ms_strbuild_span(&prefix);
+  const bool variable = ms_ty_kind(types, ty) == MS_TY_VARIABLE;
+  MsStrBuild path = ms_strbuild_new();
+  MsDataReason reason = MS_DATA_RESOURCE;
+  MsTy part = MS_TY_NONE;
+  if (ms_ty_is(types, bound, MS_BUILTIN_Data) && ms_check_data_blocker(program, ty, &path, &reason, &part)) {
+    ms_check_data_message(program, ty, reason, part, ms_strbuild_span(&path), out);
+  } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && ms_builtin_is_float(ms_ty_builtin(types, ty))) {
+    ms_check_appendf(program, out, "%T does not satisfy Hashable; Float has no Hashable implementation, so wrap it in a "
+                                   "type with an Int or String key, or use Decimal", ty);
+  } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && is_collection(types, ty)) {
+    ms_check_appendf(program, out, "%Scollections have no Hashable implementation, so use a type as the key or join the "
+                                   "elements into a String", lead);
+  } else if (ms_ty_is(types, bound, MS_BUILTIN_Hashable) && ms_check_closeable(program, ty)) {
+    ms_check_appendf(program, out, "%Sit is or holds a Closeable resource, which is closed once by its owner and cannot "
+                                   "be a set element or map key; key on a plain value such as an Int id instead", lead);
+  } else if (ms_ty_is(types, bound, MS_BUILTIN_Clonable) && !variable) {
+    ms_check_appendf(program, out, "%Sit is or holds %s, so it cannot be cloned; move it, or use it in place", lead,
+                     ms_check_closeable(program, ty) ? "a Closeable resource, which has one owner and closes once"
+                     : holds_function(types, ty)     ? "a function value, which owns its captures and has one owner"
+                                                     : "a native value without a `clone` of its own, which has one owner");
+  } else if (ms_ty_kind(types, ty) == MS_TY_TYPE || ms_ty_kind(types, ty) == MS_TY_ALTERNATIVE) {
+    ms_check_appendf(program, out, "%Sgive %T the methods %T declares, or %s", lead, ty, bound, alternative);
+  } else {
+    ms_check_appendf(program, out, "%S%s", lead, alternative);
+  }
+  ms_strbuild_free(&path);
+  ms_strbuild_free(&prefix);
+}
+
+bool ms_check_bounds_hold_with(MsCheckProgram *program, MsTy variable, MsTy arg, const MsTy *vars, const MsTy *args,
+                               size_t count, const char *alternative, MsString *why) {
+  const MsTyVariable *record = ms_ty_variable(&program->types, variable);
+  if (record == NULL) {
+    return true;
+  }
+  for (size_t at = 0; at < record->bounds.len; at++) {
+    const MsTy wanted = ms_ty_subst(&program->types, record->bounds.ptr[at], vars, args, count);
+    if (ms_check_implements(program, arg, wanted)) {
+      continue;
+    }
+    if (why != NULL) {
+      MsStrBuild text = ms_strbuild_new();
+      ms_check_unsatisfied_message(program, arg, wanted, alternative, &text);
+      *why = ms_strbuild_finish(&text);
+    }
+    return false;
+  }
+  return true;
 }

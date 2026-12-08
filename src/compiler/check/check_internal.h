@@ -54,64 +54,41 @@ MS_NODISCARD bool ms_check_bounds_hold_with(MsCheckProgram *program, MsTy variab
 void ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, const char *alternative,
                                   MsStrBuild *out);
 
-/* ---- constants.h ---- */
-/* compiler/check/constants.h: the rules for module-level constants that need no types.
- *
- * A constant takes literals, operators, collections and other constants only; anything else needs a function.
- * One diagnostic per constant (a failed part stops the walk), and a constant that reaches itself through
- * other constants is reported once. */
-
-
-void ms_check_constants(MsCheckProgram *program, uint32_t module);
-
-/* ---- effects_graph.h ---- */
-/* compiler/check/effects_graph.h: the dense graph behind effect propagation, shared by effects_reach.c and
- * effects_paths.c. */
-
-
-#define MS_REACH_NONE UINT32_MAX
-
-MS_MAP_DEFINE(MsReachIndex, ms_reach_index, uint32_t, uint32_t, ms_hash_u32_key, ms_equal_u32_key)
-
-/* A matrix of bits: one row per node, `words` 64-bit words each. Arena-owned. */
-typedef struct MsBitRows {
-  uint64_t *data;
-  uint32_t words;
-} MsBitRows;
-
-static inline bool ms_bits_has(const MsBitRows *rows, uint32_t row, uint32_t bit) {
-  return (rows->data[(size_t)row * rows->words + bit / 64] >> (bit % 64)) & 1;
-}
-
-static inline void ms_bits_set(MsBitRows *rows, uint32_t row, uint32_t bit) {
-  rows->data[(size_t)row * rows->words + bit / 64] |= UINT64_C(1) << (bit % 64);
-}
-
-typedef struct MsReachGraph {
-  const MsReachNode *nodes;
-  uint32_t count;
-  const MsSpan *names; /* the distinct declared effect names, sorted: a name's position is its bit */
-  uint32_t name_count;
-  uint32_t ffi_bit;    /* index of `"ffi"` in `names`, or MS_REACH_NONE when absent */
-  MsReachIndex index;  /* owned: callable id -> node */
-  MsBitRows declared;  /* the effects each node declares */
-  MsBitRows inner;     /* the effects reaching each node from its callees */
-  MsBitRows out;       /* the effects callers see */
-} MsReachGraph;
-
-/* The node a reference to `callee` names, or MS_REACH_NONE. */
-static inline uint32_t ms_reach_target(const MsReachGraph *graph, MsName callee) {
-  const uint32_t *found = ms_reach_index_get(&graph->index, callee);
-  return found == NULL ? MS_REACH_NONE : *found;
-}
-
-/* The shortest chain of references from `start` to a node that declares effect `bit`, as node indices from
- * `start` to that node, ties broken by label; a lone `start` when none is found. Allocated in `arena`. */
-uint32_t ms_reach_path(MsReachGraph *graph, uint32_t start, uint32_t bit, MsArena *arena,
-                       const uint32_t **path);
-
 /* ---- declare.c ---- */
+void ms_check_constants(MsCheckProgram *program, uint32_t module);
 void ms_check_exports(MsCheckProgram *program, uint32_t module);
+
+/* ---- effects_scan.c ---- */
+typedef void (*MsTargetFn)(void *ctx, uint32_t module, uint32_t node);
+void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx);
+void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *conversion, MsTargetFn visit, void *ctx);
+void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx);
+
+/* ---- resolve.c ---- */
+MS_LIST_DEFINE(MsNameList, ms_name_list, MsName)
+
+typedef struct Resolver {
+  MsCheckProgram *program;
+  uint32_t module;
+  bool report;
+  bool allow_type_set;
+  bool allow_c_array;
+  MsNameList names;
+  MsTyList types;
+  MsTy self;
+} Resolver;
+
+void resolver_init(Resolver *resolver, MsCheckProgram *program, uint32_t module);
+void resolver_free(Resolver *resolver);
+void resolver_enter_symbol(Resolver *resolver, const MsSymbol *symbol);
+MsTy resolver_type(Resolver *resolver, const MsTypeRef *type);
+void resolver_resolve_alias(Resolver *resolver, MsSymbol *symbol);
+MsTy resolver_bound(Resolver *resolver, const MsTypeRef *bound);
+void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out);
+MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *result);
+MsSymbolId resolver_prelude_symbol(const MsCheckProgram *program, MsName name);
+MsTy resolver_apply(MsCheckProgram *program, MsTy base, const MsTy *args, size_t count);
+void ms_check_flush_pending_bounds(MsCheckProgram *program);
 
 /* ---- facts_build.h ---- */
 /* compiler/check/facts_build.h: filling a module's MsFacts (facts.h) while its bodies are checked. */

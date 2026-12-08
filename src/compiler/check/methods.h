@@ -65,10 +65,10 @@ void ms_check_find_source_method(MsCheckProgram *program, MsTy receiver, MsName 
 void ms_check_find_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out);
 MS_NODISCARD bool ms_check_bounds_satisfied(MsCheckProgram *program, const MsTy *variables, size_t count, const MsTy *bound);
 
-/* Appends the operations `receiver` has without declaring them (native.c). */
+/* Appends the operations `receiver` has without declaring them (implements.c). */
 void ms_check_find_native(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out);
 
-/* Appends the names of a primitive's built-in operations (native.c). */
+/* Appends the names of a primitive's built-in operations (implements.c). */
 bool ms_check_standard_operation(MsCheckProgram *program, MsName name, MsTy receiver);
 void ms_check_native_names(MsCheckProgram *program, MsTy receiver, MsSpanList *out);
 

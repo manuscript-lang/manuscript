@@ -1,6 +1,5 @@
 /* compiler/check/mod_cache.c: canonical module API hashing and `.msmod` cache orchestration. */
 #include "compiler/check/check_internal.h"
-#include "compiler/check/resolve_internal.h"
 
 #include <stdio.h>
 

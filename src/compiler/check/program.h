@@ -311,4 +311,7 @@ typedef struct MsCheckOptions {
 void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph *graph,
                          const MsCheckOptions *options);
 
+/* The built-in primitive type for `builtin`. */
+MsTy resolver_primitive(MsCheckProgram *program, MsBuiltin builtin);
+
 #endif

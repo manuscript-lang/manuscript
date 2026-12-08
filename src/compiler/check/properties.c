@@ -1,7 +1,7 @@
 /* compiler/check/properties.c: Equal, Hashable, Clonable and Data from a type's shape (see properties.h). */
 #include "compiler/check/properties.h"
 #include "base/alloc.h"
-
+#include "base/chars.h"
 #include "compiler/check/program.h"
 #include "compiler/project/project.h"
 
@@ -35,14 +35,14 @@ void ms_property_memo_free(MsPropertyMemo *memo) {
 
 /* ---- the parts of a type ---- */
 
-static const MsDef *def_of(const MsCheckProgram *program, MsTy ty) {
+const MsDef *ms_check_def_of(const MsCheckProgram *program, MsTy ty) {
   const MsTyRow *row = ms_ty_row(&program->types, ty);
   const bool nominal = row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE || row->kind == MS_TY_NATIVE;
   return nominal && row->def != 0 ? ms_defs_get(&program->defs, row->def) : NULL;
 }
 
 /* `field` as the type `ty` has it: the definition's variables replaced by `ty`'s arguments. */
-static MsTy part_type(MsCheckProgram *program, MsTy ty, const MsDef *def, MsTy field) {
+MsTy ms_check_part_type(MsCheckProgram *program, MsTy ty, const MsDef *def, MsTy field) {
   if (def->variables.len == 0 || def->variables.len != ms_ty_arg_count(&program->types, ty)) {
     return field;
   }
@@ -50,23 +50,10 @@ static MsTy part_type(MsCheckProgram *program, MsTy ty, const MsDef *def, MsTy f
                      def->variables.len);
 }
 
-/* The declaration of `ty`, or NULL. */
-static const MsDecl *decl_of(const MsCheckProgram *program, const MsDef *def) {
-  return def != NULL ? program->symbols.ptr[def->symbol].decl : NULL;
-}
-
-static bool is_opaque(const MsCheckProgram *program, const MsDef *def);
-
 bool ms_check_def_opaque(const MsCheckProgram *program, const MsDef *def) {
-  return is_opaque(program, def);
-}
-
-static bool is_opaque(const MsCheckProgram *program, const MsDef *def) {
-  const MsDecl *decl = decl_of(program, def);
-  if (decl == NULL) {
-    return false;
-  }
-  return (decl->kind == MS_D_TYPE && decl->u.type.opaque) || (decl->kind == MS_D_ENUM && decl->u.enumeration.opaque);
+  const MsDecl *decl = def != NULL ? program->symbols.ptr[def->symbol].decl : NULL;
+  return decl != NULL &&
+         ((decl->kind == MS_D_TYPE && decl->u.type.opaque) || (decl->kind == MS_D_ENUM && decl->u.enumeration.opaque));
 }
 
 /* Whether a bundled type carries `// ms: <word>` among the comment lines directly above its declaration. */
@@ -88,20 +75,11 @@ static bool has_marker(const MsCheckProgram *program, const MsDef *def, const ch
     while (start > 0 && source.text.ptr[start - 1] != '\n') {
       start--;
     }
-    MsSpan line = ms_span_of(source.text.ptr + start, end - 1 - start);
-    while (line.len > 0 && (line.ptr[0] == ' ' || line.ptr[0] == '\t')) {
-      line = ms_span_of(line.ptr + 1, line.len - 1);
-    }
-    while (line.len > 0 && (line.ptr[line.len - 1] == ' ' || line.ptr[line.len - 1] == '\r')) {
-      line = ms_span_of(line.ptr, line.len - 1);
-    }
+    const MsSpan line = ms_span_trim(ms_span_of(source.text.ptr + start, end - 1 - start));
     if (!ms_span_starts_with_text(line, "//")) {
       return false;
     }
-    MsSpan text = ms_span_of(line.ptr + 2, line.len - 2);
-    while (text.len > 0 && text.ptr[0] == ' ') {
-      text = ms_span_of(text.ptr + 1, text.len - 1);
-    }
+    const MsSpan text = ms_span_trim(ms_span_of(line.ptr + 2, line.len - 2));
     MsStrBuild marker = ms_strbuild_new();
     ms_strbuild_append_text(&marker, "ms: ");
     ms_strbuild_append_text(&marker, word);
@@ -187,19 +165,19 @@ static bool holds_resource(MsCheckProgram *program, MsTy ty, MsTyList *seen) {
   for (size_t index = 0; !found && index < ms_ty_arg_count(&program->types, ty); index++) {
     found = holds_resource(program, ms_ty_args(&program->types, ty)[index], seen);
   }
-  const MsDef *def = def_of(program, ty);
+  const MsDef *def = ms_check_def_of(program, ty);
   for (size_t index = 0; !found && def != NULL && index < def->fields.len; index++) {
-    found = holds_resource(program, part_type(program, ty, def, def->fields.ptr[index].ty), seen);
+    found = holds_resource(program, ms_check_part_type(program, ty, def, def->fields.ptr[index].ty), seen);
   }
   for (size_t index = 0; !found && def != NULL && index < def->cases.len; index++) {
     for (size_t at = 0; !found && at < def->cases.ptr[index].fields.len; at++) {
-      found = holds_resource(program, part_type(program, ty, def, def->cases.ptr[index].fields.ptr[at].ty), seen);
+      found = holds_resource(program, ms_check_part_type(program, ty, def, def->cases.ptr[index].fields.ptr[at].ty), seen);
     }
   }
   return found;
 }
 
-static bool holds_resource_anywhere(MsCheckProgram *program, MsTy ty) {
+bool ms_check_holds_resource(MsCheckProgram *program, MsTy ty) {
   MsHeldList *held = &program->properties.held;
   const uint32_t stamp = (uint32_t)program->methods.len + 1;
   if (ty < held->len && held->ptr[ty].stamp == stamp) {
@@ -213,18 +191,6 @@ static bool holds_resource_anywhere(MsCheckProgram *program, MsTy ty) {
   }
   held->ptr[ty] = (MsHeld){.stamp = stamp, .result = found};
   return found;
-}
-
-bool ms_check_holds_resource(MsCheckProgram *program, MsTy ty) {
-  return holds_resource_anywhere(program, ty);
-}
-
-const MsDef *ms_check_def_of(const MsCheckProgram *program, MsTy ty) {
-  return def_of(program, ty);
-}
-
-MsTy ms_check_part_type(MsCheckProgram *program, MsTy ty, const MsDef *def, MsTy field) {
-  return part_type(program, ty, def, field);
 }
 
 /* ---- Data ---- */
@@ -246,7 +212,7 @@ static bool data_field(MsCheckProgram *program, MsTy owner, const MsDef *def, co
     ms_strbuild_append_byte(path, '.');
   }
   ms_strbuild_append(path, ms_names_span(program->names, field->name));
-  if (data_walk(program, part_type(program, owner, def, field->ty), path, visiting, reason, part)) {
+  if (data_walk(program, ms_check_part_type(program, owner, def, field->ty), path, visiting, reason, part)) {
     return true;
   }
   path->bytes.len = mark;
@@ -289,11 +255,11 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) || ms_ty_is(types, ty, MS_BUILTIN_Set)) {
     return blocked(MS_DATA_COLLECTION, ty, reason, part);
   }
-  const MsDef *def = def_of(program, ty);
+  const MsDef *def = ms_check_def_of(program, ty);
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) {
     return def != NULL && has_marker(program, def, "data") ? false : blocked(MS_DATA_HANDLE, ty, reason, part);
   }
-  if (is_opaque(program, def)) {
+  if (ms_check_def_opaque(program, def)) {
     return blocked(MS_DATA_OPAQUE, ty, reason, part);
   }
   if (ms_check_closeable(program, ty)) {
@@ -385,15 +351,15 @@ static bool implies_clonable(const MsTyTable *types, MsTy bound) {
 
 /* Whether every field and case payload of `ty` has `property`. */
 static bool parts_have(MsCheckProgram *program, MsTy ty, MsProperty property) {
-  const MsDef *def = def_of(program, ty);
+  const MsDef *def = ms_check_def_of(program, ty);
   for (size_t index = 0; def != NULL && index < def->fields.len; index++) {
-    if (!property_in(program, part_type(program, ty, def, def->fields.ptr[index].ty), property)) {
+    if (!property_in(program, ms_check_part_type(program, ty, def, def->fields.ptr[index].ty), property)) {
       return false;
     }
   }
   for (size_t index = 0; def != NULL && index < def->cases.len; index++) {
     for (size_t at = 0; at < def->cases.ptr[index].fields.len; at++) {
-      if (!property_in(program, part_type(program, ty, def, def->cases.ptr[index].fields.ptr[at].ty), property)) {
+      if (!property_in(program, ms_check_part_type(program, ty, def, def->cases.ptr[index].fields.ptr[at].ty), property)) {
         return false;
       }
     }
@@ -412,7 +378,7 @@ static bool args_have(MsCheckProgram *program, MsTy ty, MsProperty property) {
 
 /* A native declares an infallible `clone` of its own, as an operation of its definition or as a method. */
 static bool declares_clone(MsCheckProgram *program, MsTy ty) {
-  const MsDef *def = def_of(program, ty);
+  const MsDef *def = ms_check_def_of(program, ty);
   const MsName clone = name_of(program, "clone");
   for (size_t index = 0; def != NULL && index < def->operations.len; index++) {
     const MsOperation *operation = &def->operations.ptr[index];
@@ -492,7 +458,7 @@ static bool clonable(MsCheckProgram *program, MsTy ty) {
   default:
     break;
   }
-  const MsDef *def = def_of(program, ty);
+  const MsDef *def = ms_check_def_of(program, ty);
   if (def != NULL && (has_marker(program, def, "clonable") || has_marker(program, def, "data"))) {
     return true;
   }
@@ -507,15 +473,11 @@ static bool clonable(MsCheckProgram *program, MsTy ty) {
 }
 
 /* The own method `equals(other: Self) Bool` or `hash() Int` decides Equal or Hashable for the type. */
-static bool decided_by_method(MsCheckProgram *program, MsTy ty, MsProperty property) {
+bool ms_check_decided_by_method(MsCheckProgram *program, MsTy ty, MsProperty property) {
   if (property == MS_PROPERTY_EQUAL) {
     return has_own_method(program, ty, "equals", 1, MS_BUILTIN_Bool, true);
   }
   return has_own_method(program, ty, "hash", 0, MS_BUILTIN_Int, false);
-}
-
-bool ms_check_decided_by_method(MsCheckProgram *program, MsTy ty, MsProperty property) {
-  return decided_by_method(program, ty, property);
 }
 
 static bool compute(MsCheckProgram *program, MsTy ty, MsProperty property) {
@@ -534,11 +496,11 @@ static bool compute(MsCheckProgram *program, MsTy ty, MsProperty property) {
     }
     return false;
   }
-  if (decided_by_method(program, ty, property)) {
+  if (ms_check_decided_by_method(program, ty, property)) {
     return property != MS_PROPERTY_HASHABLE ||
-           (!holds_resource_anywhere(program, ty) && property_in(program, ty, MS_PROPERTY_EQUAL));
+           (!ms_check_holds_resource(program, ty) && property_in(program, ty, MS_PROPERTY_EQUAL));
   }
-  if (property == MS_PROPERTY_HASHABLE && decided_by_method(program, ty, MS_PROPERTY_EQUAL)) {
+  if (property == MS_PROPERTY_HASHABLE && ms_check_decided_by_method(program, ty, MS_PROPERTY_EQUAL)) {
     return false; /* its own equality needs its own hash */
   }
   switch (ms_ty_kind(types, ty)) {
@@ -563,7 +525,7 @@ static bool compute(MsCheckProgram *program, MsTy ty, MsProperty property) {
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) {
     return false;
   }
-  return def_of(program, ty) != NULL && parts_have(program, ty, property);
+  return ms_check_def_of(program, ty) != NULL && parts_have(program, ty, property);
 }
 
 static const MsPropertyKey *find_key(const MsPropertyKeyList *list, MsTy ty, MsProperty property) {
@@ -587,7 +549,7 @@ static bool property_in(MsCheckProgram *program, MsTy ty, MsProperty property) {
     ms_strbuild_free(&path);
     return held;
   }
-  if ((property == MS_PROPERTY_HASHABLE || property == MS_PROPERTY_CLONABLE) && holds_resource_anywhere(program, ty)) {
+  if ((property == MS_PROPERTY_HASHABLE || property == MS_PROPERTY_CLONABLE) && ms_check_holds_resource(program, ty)) {
     return false;
   }
   MsPropertyMemo *memo = &program->properties;

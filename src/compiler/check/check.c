@@ -7,7 +7,6 @@
 #include "base/fatal.h"
 #include "base/sort.h"
 #include "compiler/check/body.h"
-#include "compiler/check/dispatch_targets.h"
 #include "compiler/check/hooks.h"
 #include "compiler/check/methods.h"
 #include "compiler/check/names.h"

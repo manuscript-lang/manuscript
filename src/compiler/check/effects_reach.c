@@ -1,8 +1,132 @@
-/* compiler/check/effects_reach.c: effect propagation over the callable graph and the unpermitted-reach
- * check. */
+/* compiler/check/effects_reach.c: effect propagation over the callable graph, path search, and directive reading. */
+#include <stdint.h>
+
+#include "base/chars.h"
 #include "base/sort.h"
-#include "compiler/check/effects_directives.h"
 #include "compiler/check/check_internal.h"
+#include "compiler/check/effects_directives.h"
+
+/* ---- dense effect graph ---- */
+
+#define MS_REACH_NONE UINT32_MAX
+
+MS_MAP_DEFINE(MsReachIndex, ms_reach_index, uint32_t, uint32_t, ms_hash_u32_key, ms_equal_u32_key)
+
+/* A matrix of bits: one row per node, `words` 64-bit words each. Arena-owned. */
+typedef struct MsBitRows {
+  uint64_t *data;
+  uint32_t words;
+} MsBitRows;
+
+static inline bool ms_bits_has(const MsBitRows *rows, uint32_t row, uint32_t bit) {
+  return (rows->data[(size_t)row * rows->words + bit / 64] >> (bit % 64)) & 1;
+}
+
+static inline void ms_bits_set(MsBitRows *rows, uint32_t row, uint32_t bit) {
+  rows->data[(size_t)row * rows->words + bit / 64] |= UINT64_C(1) << (bit % 64);
+}
+
+typedef struct MsReachGraph {
+  const MsReachNode *nodes;
+  uint32_t count;
+  const MsSpan *names; /* the distinct declared effect names, sorted: a name's position is its bit */
+  uint32_t name_count;
+  uint32_t ffi_bit;    /* index of `"ffi"` in `names`, or MS_REACH_NONE when absent */
+  MsReachIndex index;  /* owned: callable id -> node */
+  MsBitRows declared;  /* the effects each node declares */
+  MsBitRows inner;     /* the effects reaching each node from its callees */
+  MsBitRows out;       /* the effects callers see */
+} MsReachGraph;
+
+/* The node a reference to `callee` names, or MS_REACH_NONE. */
+static inline uint32_t ms_reach_target(const MsReachGraph *graph, MsName callee) {
+  const uint32_t *found = ms_reach_index_get(&graph->index, callee);
+  return found == NULL ? MS_REACH_NONE : *found;
+}
+
+/* ---- shortest chain path search (from effects_paths.c) ---- */
+
+static int64_t compare_by_label(uint8_t *env, const uint8_t *a, const uint8_t *b) {
+  const MsReachGraph *graph = (const MsReachGraph *)(void *)env;
+  uint32_t left = 0;
+  uint32_t right = 0;
+  __builtin_memcpy(&left, a, sizeof left);
+  __builtin_memcpy(&right, b, sizeof right);
+  return ms_span_compare(graph->nodes[left].label, graph->nodes[right].label);
+}
+
+/* Scratch for one search: who reached each node, and the queue. */
+typedef struct Search {
+  uint32_t *parent; /* MS_REACH_NONE until reached */
+  uint32_t *queue;
+  uint32_t *next; /* the callees to visit from the node being expanded */
+} Search;
+
+/* The callees of `at` that carry the effect, are not yet reached and are not the start, sorted by label. */
+static uint32_t collect_next(MsReachGraph *graph, const Search *search, uint32_t at, uint32_t bit,
+                             uint32_t start) {
+  const MsReachNode *node = &graph->nodes[at];
+  uint32_t count = 0;
+  for (uint32_t edge = 0; edge < node->edge_count; edge++) {
+    const uint32_t callee = ms_reach_target(graph, node->edges[edge].callee);
+    if (callee != MS_REACH_NONE && ms_bits_has(&graph->out, callee, bit) && callee != start &&
+        search->parent[callee] == MS_REACH_NONE) {
+      search->next[count++] = callee;
+    }
+  }
+  ms_sort((uint8_t *)search->next, count, sizeof(uint32_t), compare_by_label, (uint8_t *)(void *)graph);
+  return count;
+}
+
+static uint32_t build_path(const Search *search, uint32_t start, uint32_t found, MsArena *arena,
+                           const uint32_t **path) {
+  uint32_t length = 1;
+  for (uint32_t at = found; at != start; at = search->parent[at]) {
+    length++;
+  }
+  uint32_t *nodes = MS_ARENA_NEW_ARRAY(arena, uint32_t, length);
+  uint32_t at = found;
+  for (uint32_t index = length; index > 0; index--) {
+    nodes[index - 1] = at;
+    at = search->parent[at];
+  }
+  *path = nodes;
+  return length;
+}
+
+static uint32_t reach_path(MsReachGraph *graph, uint32_t start, uint32_t bit, MsArena *arena,
+                           const uint32_t **path) {
+  Search search = {.parent = MS_ARENA_NEW_ARRAY(arena, uint32_t, graph->count),
+                   .queue = MS_ARENA_NEW_ARRAY(arena, uint32_t, graph->count),
+                   .next = MS_ARENA_NEW_ARRAY(arena, uint32_t, graph->count)};
+  for (uint32_t index = 0; index < graph->count; index++) {
+    search.parent[index] = MS_REACH_NONE;
+  }
+  uint32_t head = 0;
+  uint32_t tail = 0;
+  search.queue[tail++] = start;
+  while (head < tail) {
+    const uint32_t at = search.queue[head++];
+    const uint32_t count = collect_next(graph, &search, at, bit, start);
+    for (uint32_t index = 0; index < count; index++) {
+      const uint32_t callee = search.next[index];
+      if (search.parent[callee] != MS_REACH_NONE) {
+        continue;
+      }
+      search.parent[callee] = at;
+      if (ms_bits_has(&graph->declared, callee, bit)) {
+        return build_path(&search, start, callee, arena, path);
+      }
+      search.queue[tail++] = callee;
+    }
+  }
+  uint32_t *alone = MS_ARENA_NEW_ARRAY(arena, uint32_t, 1);
+  alone[0] = start;
+  *path = alone;
+  return 1;
+}
+
+/* ---- propagation and violations ---- */
 
 /* The distinct declared effect names of all nodes, sorted. */
 static uint32_t collect_names(const MsReachNode *nodes, uint32_t count, MsArena *arena, const MsSpan **names) {
@@ -223,7 +347,7 @@ static MsPos reference_pos(const MsReachGraph *graph, uint32_t node, uint32_t fi
 static MsReachViolation make_violation(MsReachGraph *graph, uint32_t node, uint32_t bit, bool package_cap,
                                        MsArena *arena) {
   const uint32_t *path = NULL;
-  const uint32_t length = ms_reach_path(graph, node, bit, arena, &path);
+  const uint32_t length = reach_path(graph, node, bit, arena, &path);
   MsSpan *labels = MS_ARENA_NEW_ARRAY(arena, MsSpan, length);
   for (uint32_t index = 0; index < length; index++) {
     labels[index] = graph->nodes[path[index]].label;
@@ -354,4 +478,159 @@ uint32_t ms_reach_find(const MsReach *reach, uint32_t module, uint32_t decl_node
     }
   }
   return MS_REACH_NONE;
+}
+
+/* ---- effect directive reading (from effects_directives.c) ---- */
+
+void ms_directives_free(MsDirectives *directives) {
+  ms_span_list_free(&directives->declared);
+  ms_span_list_free(&directives->allow);
+  ms_span_list_free(&directives->words);
+  ms_directive_bad_list_free(&directives->bad);
+}
+
+static MsSpan after(MsSpan text, const char *prefix) {
+  return ms_span_of(text.ptr + ms_span_of_text(prefix).len, text.len - ms_span_of_text(prefix).len);
+}
+
+static bool is_known_internal_directive(MsSpan rest) {
+  return ms_span_is_text(rest, "data") || ms_span_is_text(rest, "clonable") ||
+         ms_span_starts_with_text(rest, "status ") || ms_span_starts_with_text(rest, "words ");
+}
+
+/* Records the directive on one comment line, if it is one. */
+static void read_line(MsDirectives *directives, MsSpan line, size_t offset, uint32_t line_no) {
+  const MsSpan text = ms_span_trim(line);
+  if (!ms_span_starts_with_text(text, "// ms:")) {
+    return;
+  }
+  const MsSpan rest = ms_span_trim(after(text, "// ms:"));
+  if (ms_span_starts_with_text(rest, "allow_effect ")) {
+    const MsSpan arg = ms_span_trim(after(rest, "allow_effect "));
+    if (arg.len == 0) {
+      ms_directive_bad_list_push(&directives->bad, (MsDirectiveBad){.pos = {(uint32_t)offset, line_no, 1}, .text = rest});
+      return;
+    }
+    ms_span_list_push(&directives->allow, arg);
+    directives->has_allow = true;
+  } else if (ms_span_starts_with_text(rest, "words ")) {
+    ms_span_list_push(&directives->words, ms_span_trim(after(rest, "words ")));
+  } else if (ms_span_starts_with_text(rest, "effect ")) {
+    const MsSpan arg = ms_span_trim(after(rest, "effect "));
+    if (arg.len == 0) {
+      ms_directive_bad_list_push(&directives->bad, (MsDirectiveBad){.pos = {(uint32_t)offset, line_no, 1}, .text = rest});
+      return;
+    }
+    ms_span_list_push(&directives->declared, arg);
+  } else if (!is_known_internal_directive(rest)) {
+    ms_directive_bad_list_push(&directives->bad, (MsDirectiveBad){.pos = {(uint32_t)offset, line_no, 1}, .text = rest});
+  }
+}
+
+/* The line starting at `at` without its newline (and CR); `next` is where the following line starts. */
+static MsSpan line_at(MsSpan source, size_t at, size_t *next) {
+  size_t end = at;
+  while (end < source.len && source.ptr[end] != '\n') {
+    end++;
+  }
+  *next = end < source.len ? end + 1 : source.len + 1;
+  size_t length = end - at;
+  if (length > 0 && source.ptr[at + length - 1] == '\r') {
+    length--;
+  }
+  return ms_span_of(source.ptr + at, length);
+}
+
+static bool is_comment(MsSpan line) {
+  return ms_span_starts_with_text(ms_span_trim(line), "//");
+}
+
+/* The offset just past the leading comment lines of the file, or 0 when the file does not start with one. */
+static size_t comment_block_end(MsSpan source) {
+  size_t at = 0;
+  size_t next = 0;
+  while (at <= source.len && is_comment(line_at(source, at, &next))) {
+    at = next;
+  }
+  return at;
+}
+
+MsDirectives ms_directives_header(MsSpan source) {
+  MsDirectives found = {0};
+  const size_t end = comment_block_end(source);
+  size_t next = 0;
+  if (end == 0 || end > source.len || ms_span_trim(line_at(source, end, &next)).len != 0) {
+    return found;
+  }
+  uint32_t line_no = 1;
+  for (size_t cursor = 0; cursor < end; line_no++) {
+    read_line(&found, line_at(source, cursor, &next), cursor, line_no);
+    cursor = next;
+  }
+  return found;
+}
+
+uint32_t *ms_line_starts(MsArena *arena, MsSpan source, uint32_t *count) {
+  uint32_t lines = 1;
+  for (size_t at = 0; at < source.len; at++) {
+    lines += source.ptr[at] == '\n' ? 1u : 0u;
+  }
+  uint32_t *starts = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, lines);
+  uint32_t line = 1;
+  starts[0] = 0;
+  for (size_t at = 0; at < source.len; at++) {
+    if (source.ptr[at] == '\n') {
+      starts[line++] = (uint32_t)at + 1;
+    }
+  }
+  *count = lines;
+  return starts;
+}
+
+MsDirectives ms_directives_above(MsSpan source, const uint32_t *line_starts, uint32_t line_count, uint32_t line) {
+  MsDirectives found = {0};
+  const size_t above = line > 0 ? line - 1 : 0; /* the 0-based index of the line above the declaration, plus one */
+  if (above == 0) {
+    return found;
+  }
+  uint32_t cur_line = (uint32_t)above;
+  size_t start = above - 1 < line_count ? line_starts[above - 1] : SIZE_MAX;
+  while (start != SIZE_MAX) {
+    size_t next = 0;
+    const MsSpan text = line_at(source, start, &next);
+    if (!ms_span_starts_with_text(ms_span_trim(text), "//")) {
+      break;
+    }
+    read_line(&found, text, start, cur_line);
+    if (start == 0) {
+      break;
+    }
+    start--; /* the newline that ends the line above */
+    while (start > 0 && source.ptr[start - 1] != '\n') {
+      start--;
+    }
+    if (cur_line > 1) {
+      cur_line--;
+    }
+  }
+  return found;
+}
+
+bool ms_effect_matches(MsSpan pattern, MsSpan effect) {
+  if (ms_span_is_text(pattern, "*")) {
+    return true;
+  }
+  if (ms_span_ends_with_text(pattern, ".*")) {
+    const MsSpan prefix = ms_span_of(pattern.ptr, pattern.len - 2);
+    return ms_span_starts_with(effect, prefix) && effect.len > prefix.len && effect.ptr[prefix.len] == '.';
+  }
+  if (ms_span_starts_with_text(pattern, "*.")) {
+    const MsSpan suffix = ms_span_of(pattern.ptr + 2, pattern.len - 2);
+    size_t dot = effect.len;
+    while (dot > 0 && effect.ptr[dot - 1] != '.') {
+      dot--;
+    }
+    return dot > 0 && ms_span_equal(ms_span_of(effect.ptr + dot, effect.len - dot), suffix);
+  }
+  return ms_span_equal(pattern, effect);
 }

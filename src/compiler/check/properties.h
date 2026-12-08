@@ -47,8 +47,8 @@ typedef struct MsPropertyMemo {
   size_t shape_cap; /* a power of two, or 0 */
   size_t shape_len;
   MsHeldList held;
-  MsTyList shared_sets; /* native.c: (contract, type set) pairs of the standard interfaces bounded by a type set */
-  MsWordList std_types; /* native.c: (name, symbol) pairs of the standard library's type symbols */
+  MsTyList shared_sets; /* implements.c: (contract, type set) pairs of the standard interfaces bounded by a type set */
+  MsWordList std_types; /* implements.c: (name, symbol) pairs of the standard library's type symbols */
   size_t shared_stamp;  /* the symbol count both were collected at, plus one */
   MsPropertyKeyList active;
   MsPropertyKeyList done;
