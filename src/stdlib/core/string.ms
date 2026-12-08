@@ -125,6 +125,23 @@ fn NormalizationForm.normalize(text String, max_bytes Int?) String! {
 	return msrt_string_normalize_kind(text, kind, max_bytes)
 }
 
+// Normalizes the text to `form` (`"NFC"`, `"NFD"`, `"NFKC"`, `"NFKD"`).
+fn String.normalize(form String, max_bytes Int?) String! {
+	var kind = 0
+
+	if form == "NFD" {
+		kind = 1
+	} else if form == "NFKC" {
+		kind = 2
+	} else if form == "NFKD" {
+		kind = 3
+	} else if form != "NFC" {
+		return error(Error("invalid input", kind: "EINVAL"))
+	}
+
+	return msrt_string_normalize_kind(self, kind, max_bytes)
+}
+
 // Builds text from Unicode scalar values. Invalid scalars return `EINVAL`.
 export fn from_scalars(values List[Int]) String! {
 	return msrt_string_from_scalars(values)

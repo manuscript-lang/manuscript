@@ -19,6 +19,7 @@ void msrt_post_div_overflow(int64_t a, int64_t b);
 MS_NORETURN void msrt_fault_posted(void);
 
 void msrt_panic(const MsString *message);
+void msrt_post_fault(int64_t kind, const MsString *message);
 
 /* ---- shields and cancellation ---- */
 

@@ -233,11 +233,36 @@ fn hold List[T].slice(start, end Int) &List[T]! { ... }
 // Returns a new list with copies of the first `count` elements, or of all of them
 // when `count` exceeds the length. The receiver is unchanged; a count of zero or
 // below gives an empty list.
-fn List[T Clonable].take(count Int) List[T] { ... }
+fn List[T Clonable].take(count Int) List[T] {
+	n := self.length()
+	if count <= 0 or n == 0 {
+		return List[T]()
+	}
+
+	end := if count < n { count } else { n }
+	if view := self.slice(0, end) {
+		return view.clone()
+	}
+
+	return List[T]()
+}
 
 // Returns a new list with copies of the elements after the first `count`. The
 // receiver is unchanged; a count of zero or below drops nothing.
-fn List[T Clonable].drop(count Int) List[T] { ... }
+fn List[T Clonable].drop(count Int) List[T] {
+	n := self.length()
+	if count <= 0 {
+		return self.clone()
+	}
+	if count >= n {
+		return List[T]()
+	}
+	if view := self.slice(count, n) {
+		return view.clone()
+	}
+
+	return List[T]()
+}
 
 // Copies the leading elements for which `predicate` holds, stopping at the first one
 // that fails it. Example: `[1, 2, 5, 1].take_while(x => x < 3)` is `[1, 2]`.
@@ -255,12 +280,44 @@ fn List[T Clonable].drop_while(predicate fn(T) Bool) List[T] {
 // Splits the list into consecutive chunks of `size` elements, as copies. The last
 // chunk may be shorter. An empty list, or a `size` of zero or less, gives an empty
 // list.
-fn List[T Clonable].chunks(size Int) List[List[T]] { ... }
+fn List[T Clonable].chunks(size Int) List[List[T]] {
+	n := self.length()
+	if size <= 0 or n == 0 {
+		return List[List[T]]()
+	}
+
+	width := if size > n { n } else { size }
+	var out = List[List[T]](reserve: (n - 1) / width + 1)
+	var start = 0
+
+	while start < n {
+		end := if start + width < n { start + width } else { n }
+		if view := self.slice(start, end) {
+			out.append(view.clone())
+		}
+		start += width
+	}
+
+	return out
+}
 
 // Returns each run of `size` consecutive elements as an overlapping copy, in order.
 // A list shorter than `size`, or a `size` of zero or less, gives an empty list.
 // Windows are copies; `slice` and `take` do not borrow.
-fn List[T Clonable].windows(size Int) List[List[T]] { ... }
+fn List[T Clonable].windows(size Int) List[List[T]] {
+	n := self.length()
+	if size <= 0 or size > n {
+		return List[List[T]]()
+	}
+
+	var out = List[List[T]](reserve: n - size + 1)
+	for start in 0..(n - size + 1) {
+		if view := self.slice(start, start + size) {
+			out.append(view.clone())
+		}
+	}
+	return out
+}
 
 // Calls `predicate` once per element in order and splits the elements into those
 // that matched and the rest, each in the original order.

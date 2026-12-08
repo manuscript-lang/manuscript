@@ -15,6 +15,7 @@
   X(CLOSE, "close") X(CLONE, "clone") X(EQUALS, "equals") X(HASH, "hash") X(COMPARE, "compare")                  \
   X(TO_STRING, "to_string") X(TO_JSON, "to_json") X(ENTRIES, "entries") X(VALUES, "values") X(NEXT, "next")      \
   X(ADD, "add") X(SUBTRACT, "subtract") X(MULTIPLY, "multiply") X(DIVIDE, "divide") X(REMAINDER, "remainder")    \
+  X(QUOTIENT, "quotient") X(MODULO, "modulo") X(EQUAL, "equal") X(NEGATE, "negate")                              \
   X(BEFORE_ALL, "before_all") X(BEFORE_EACH, "before_each") X(AFTER_EACH, "after_each") X(AFTER_ALL, "after_all")
 
 typedef enum MsHook {
