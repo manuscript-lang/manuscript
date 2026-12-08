@@ -12,18 +12,11 @@
 /* ms-sig: msrt_string_clone(s: *const StrVal, out: *mut StrVal) @op=clone
  */
 void msrt_string_clone(const MsString *s, MsString *out);
-/* ms-sig: msrt_string_free(s: *const StrVal) @end */
 void msrt_string_free(const MsString *s);
-/* ms-sig: msrt_string_concat(a: *const StrVal, b: *const StrVal, out: *mut StrVal)
- * */
 void msrt_string_concat(const MsString *a, const MsString *b, MsString *out);
-/* ms-sig: msrt_string_append(a: *const StrVal, b: *const StrVal, out: *mut StrVal)
- * */
 void msrt_string_append(const MsString *a, const MsString *b, MsString *out);
 void msrt_string_reserve(MsString *s, int64_t bytes);
-/* ms-sig: msrt_string_repeat(s: *const StrVal, count: i64, out: *mut StrVal) @end */
 void msrt_string_repeat(const MsString *s, int64_t count, MsString *out);
-/* ms-sig: msrt_string_reverse(a: *const StrVal, out: *mut StrVal) @end */
 void msrt_string_reverse(const MsString *a, MsString *out);
 /* ms-sig: msrt_string_trim(s: *const StrVal, out: *mut StrVal) @borrows @leaf */
 void msrt_string_trim(const MsString *s, MsString *out);
@@ -31,12 +24,10 @@ void msrt_string_trim(const MsString *s, MsString *out);
 void msrt_string_trim_start(const MsString *s, MsString *out);
 /* ms-sig: msrt_string_trim_end(s: *const StrVal, out: *mut StrVal) @borrows @leaf */
 void msrt_string_trim_end(const MsString *s, MsString *out);
-/* ms-sig: msrt_string_slice(s: *const StrVal, start: i64, end: i64, out: *mut StrVal) @end */
 void msrt_string_slice(const MsString *s, int64_t start, int64_t end, MsString *out);
 /* ms-sig: msrt_string_view(s: *const StrVal, start: i64, end: i64, out: *mut StrVal) @borrows
  * */
 void msrt_string_view(const MsString *s, int64_t start, int64_t end, MsString *out);
-/* ms-sig: msrt_string_hash(s: *const StrVal) -> i64 @end */
 int64_t msrt_string_hash(const MsString *s);
 /* ms-sig: msrt_string_eq(a: *const StrVal, b: *const StrVal) -> u8 @leaf @end */
 uint8_t msrt_string_eq(const MsString *a, const MsString *b);
@@ -64,13 +55,11 @@ uint8_t msrt_string_last_index_of(const MsString *a, const MsString *v, int64_t 
  * advances by its length. `at` is the start of a scalar of the valid text.
  * ms-sig: msrt_string_scalar_text(s: *const StrVal, at: i64, out: *mut StrVal) @leaf @end */
 void msrt_string_scalar_text(const MsString *s, int64_t at, MsString *out);
-/* ms-sig: msrt_string_chars(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_chars(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_lines(s: *const StrVal, out: *mut VecVal) @borrows @end */
 void msrt_string_lines(const MsString *s, MsList *out);
 /* ms-sig: msrt_string_fields(s: *const StrVal, out: *mut VecVal) @borrows @end */
 void msrt_string_fields(const MsString *s, MsList *out);
-/* ms-sig: msrt_string_scalar_values(s: *const StrVal, out: *mut VecVal) @end */
 void msrt_string_scalar_values(const MsString *s, MsList *out);
 uint8_t msrt_string_from_scalars(const MsList *values, MsString *out);
 /* ms-sig: msrt_string_to_bytes(s: *const StrVal, out: *mut VecVal) @end */
