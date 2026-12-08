@@ -1,12 +1,11 @@
-/* compiler/check/declare.c: the declare pass, the first pass over a module.
- *
- * Gives every type, enum, interface, alias, function and constant a symbol and a scope entry. A type-like
- * declaration also gets its (still empty) definition and nominal type, so later passes can name it before its
- * fields are resolved. A name already in scope is a duplicate. */
+/* compiler/check/declare.c: program setup, diagnostics formatting, declaration pass, exports, and constants. */
 #include "abi/prelude.h"
-#include "compiler/check/check_internal.h"
 #include "base/alloc.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/check/program.h"
+#include "compiler/check/types.h"
+
+/* ---- program lifecycle & symbol indexing ---- */
 
 void ms_check_program_init(MsCheckProgram *program, MsNames *names) {
   *program = (MsCheckProgram){.arena = ms_arena_new(), .names = names};
@@ -23,7 +22,8 @@ static void index_decl_symbols(MsCheckProgram *program, size_t from) {
       continue;
     }
     const uint32_t base = program->decl_base[symbol->module];
-    if (symbol->decl->id < program->decl_base[symbol->module + 1] - base && program->decl_symbols[base + symbol->decl->id] == 0) {
+    if (symbol->decl->id < program->decl_base[symbol->module + 1] - base &&
+        program->decl_symbols[base + symbol->decl->id] == 0) {
       program->decl_symbols[base + symbol->decl->id] = (MsSymbolId)id;
     }
   }
@@ -109,6 +109,8 @@ uint32_t ms_check_add_module(MsCheckProgram *program, MsName file, const MsModul
   ms_module_list_push(&program->modules, (MsModuleInfo){.file = file, .id = file, .tree = tree});
   return (uint32_t)program->modules.len - 1;
 }
+
+/* ---- diagnostic reporting & formatting ---- */
 
 void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
                      MsString message) {
@@ -204,7 +206,8 @@ void ms_check_defer(MsCheckProgram *program, size_t from) {
 bool ms_check_release(MsCheckProgram *program, uint32_t module, uint32_t offset, MsSpan prefix) {
   for (size_t index = 0; index < program->deferred.len; index++) {
     MsCheckDiag *diag = &program->deferred.ptr[index];
-    if (diag->module != module || diag->pos.offset != offset || !ms_span_starts_with(ms_string_span(&diag->message), prefix)) {
+    if (diag->module != module || diag->pos.offset != offset ||
+        !ms_span_starts_with(ms_string_span(&diag->message), prefix)) {
       continue;
     }
     MsCheckDiag released = *diag;
@@ -236,6 +239,8 @@ void ms_check_attach_fix(MsCheckProgram *program, MsPos pos, MsPos end, MsString
   last->fix_end = end;
   last->fix_text = replacement;
 }
+
+/* ---- declaration pass ---- */
 
 MsTypeParams ms_check_decl_type_params(const MsDecl *decl) {
   switch ((MsDeclKind)decl->kind) {
@@ -391,4 +396,290 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
     ms_scope_put(&program->modules.ptr[module].scope, name, (MsSymbolId)program->symbols.len - 1);
   }
   program->modules.ptr[module].symbols_to = (uint32_t)program->symbols.len;
+}
+
+/* ---- symbol descriptions ---- */
+
+static bool symbol_is_constant(const MsSymbol *symbol) {
+  return symbol->decl != NULL && symbol->decl->kind == MS_D_CONST;
+}
+
+const char *ms_symbol_description(uint32_t module, const MsSymbol *symbol) {
+  const bool imported = symbol->module != module;
+  if (symbol_is_constant(symbol)) {
+    return imported ? "imported constant" : "constant";
+  }
+  if (symbol->kind == MS_SYMBOL_FN) {
+    return imported ? "imported function" : "function";
+  }
+  if (symbol->kind == MS_SYMBOL_TYPE) {
+    return imported ? "imported type" : "type";
+  }
+  return "declaration";
+}
+
+/* ---- export visibility ---- */
+
+MS_LIST_DEFINE(SeenTyList, seen_ty_list, MsTy)
+
+typedef struct Walk {
+  MsCheckProgram *program;
+  uint32_t module;
+  MsPos pos;
+  SeenTyList seen;
+} Walk;
+
+static void exposes(Walk *walk, MsTy ty) {
+  const MsTyTable *types = &walk->program->types;
+  if (ty == MS_TY_NONE) {
+    return;
+  }
+  for (size_t index = 0; index < walk->seen.len; index++) {
+    if (walk->seen.ptr[index] == ty) {
+      return;
+    }
+  }
+  seen_ty_list_push(&walk->seen, ty);
+  const MsTyKind kind = ms_ty_kind(types, ty);
+  const uint32_t def_index = ms_ty_row(types, ty)->def;
+  if (def_index != 0 && (kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE || kind == MS_TY_CONTRACT)) {
+    const MsSymbol *symbol = &walk->program->symbols.ptr[ms_defs_get(&walk->program->defs, def_index)->symbol];
+    if (symbol->module == walk->module && !symbol->exported) {
+      ms_check_reportf(walk->program, walk->module, walk->pos, MS_CHECK_TYPE,
+                       "public signature exposes private type %N; add 'export' to its declaration or keep the function private",
+                       symbol->name);
+    }
+  }
+  for (size_t index = 0; index < ms_ty_arg_count(types, ty); index++) {
+    exposes(walk, ms_ty_args(types, ty)[index]);
+  }
+  for (size_t index = 0; index < ms_ty_param_count(types, ty); index++) {
+    exposes(walk, ms_ty_params(types, ty)[index].ty);
+  }
+  if (ms_ty_kind(types, ty) == MS_TY_FUNCTION) {
+    exposes(walk, ms_ty_result(types, ty));
+  }
+}
+
+/* One written type is its own site: the walk starts again for each. */
+static void site(MsCheckProgram *program, uint32_t module, MsPos pos, MsTy ty) {
+  Walk walk = {.program = program, .module = module, .pos = pos};
+  exposes(&walk, ty);
+  seen_ty_list_free(&walk.seen);
+}
+
+static void fields(MsCheckProgram *program, uint32_t module, MsPos pos, const MsTyParamList *list) {
+  for (size_t index = 0; index < list->len; index++) {
+    site(program, module, pos, list->ptr[index].ty);
+  }
+}
+
+void ms_check_exports(MsCheckProgram *program, uint32_t module) {
+  const MsModuleInfo *info = &program->modules.ptr[module];
+  for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
+    const MsSymbol *symbol = &program->symbols.ptr[id];
+    if (!symbol->exported || symbol->decl == NULL || symbol->ty == MS_TY_NONE) {
+      continue;
+    }
+    const MsPos pos = symbol->decl->pos;
+    if (symbol->decl->kind == MS_D_FN || symbol->decl->kind == MS_D_ALIAS || symbol->decl->kind == MS_D_CONST) {
+      site(program, module, pos, symbol->ty);
+    } else if (symbol->def != 0) {
+      const MsDef *def = ms_defs_get(&program->defs, symbol->def);
+      fields(program, module, pos, &def->fields);
+      for (size_t index = 0; index < def->cases.len; index++) {
+        fields(program, module, pos, &def->cases.ptr[index].fields);
+      }
+      for (size_t index = 0; index < def->operations.len; index++) {
+        site(program, module, pos, def->operations.ptr[index].ty);
+      }
+    }
+  }
+}
+
+/* ---- module-level constants ---- */
+
+typedef struct Constants {
+  MsCheckProgram *program;
+  uint32_t module;
+  uint8_t *state; /* per symbol: 0 unvisited, 1 visiting, 2 done */
+  bool *reported; /* per symbol: a cycle was reported */
+} Constants;
+
+static const MsSymbol *find_const_symbol(const Constants *pass, MsName name) {
+  const MsModuleInfo *mod = &pass->program->modules.ptr[pass->module];
+  const MsSymbolId *id = ms_scope_get(&mod->scope, name);
+  if (id == NULL) {
+    id = ms_scope_get(&mod->imports, name);
+  }
+  return id == NULL || *id == 0 ? NULL : &pass->program->symbols.ptr[*id];
+}
+
+static void reject_const(Constants *pass, MsPos pos) {
+  ms_check_reportf(pass->program, pass->module, pos, MS_CHECK_TYPE,
+                   "a constant takes literals, operators, collections, and other constants; compute this value in a function");
+}
+
+static bool acceptable(Constants *pass, const MsExpr *expr);
+
+static bool all_acceptable(Constants *pass, const MsExpr *const *items, uint32_t count) {
+  for (uint32_t index = 0; index < count; index++) {
+    if (!acceptable(pass, items[index])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool acceptable(Constants *pass, const MsExpr *expr) {
+  switch ((MsExprKind)expr->kind) {
+  case MS_E_NUMBER:
+  case MS_E_BOOL:
+  case MS_E_VOID:
+    return true;
+  case MS_E_TEXT:
+    for (uint32_t index = 0; index < expr->u.text.len; index++) {
+      const MsExpr *part = expr->u.text.ptr[index].expr;
+      if (part != NULL && !acceptable(pass, part)) {
+        return false;
+      }
+    }
+    return true;
+  case MS_E_LIST:
+    return all_acceptable(pass, (const MsExpr *const *)expr->u.list.ptr, expr->u.list.len);
+  case MS_E_MAP:
+    for (uint32_t index = 0; index < expr->u.map.len; index++) {
+      if (!acceptable(pass, expr->u.map.ptr[index].key) || !acceptable(pass, expr->u.map.ptr[index].value)) {
+        return false;
+      }
+    }
+    return true;
+  case MS_E_UNARY:
+    return acceptable(pass, expr->u.bin.left);
+  case MS_E_BINARY:
+    return acceptable(pass, expr->u.bin.left) && acceptable(pass, expr->u.bin.right);
+  case MS_E_MEMBER: {
+    /* `Type.Case` names a payloadless case; the checker rejects other members. */
+    const MsExpr *left = expr->u.member.left;
+    const MsSymbol *symbol = left->kind == MS_E_NAME ? find_const_symbol(pass, left->u.sym) : NULL;
+    if (symbol == NULL || symbol->kind != MS_SYMBOL_TYPE) {
+      reject_const(pass, expr->pos);
+      return false;
+    }
+    return true;
+  }
+  case MS_E_NAME: {
+    const MsSymbol *symbol = find_const_symbol(pass, expr->u.sym);
+    if (symbol != NULL && !symbol_is_constant(symbol)) {
+      ms_check_reportf(pass->program, pass->module, expr->pos, MS_CHECK_TYPE,
+                       "a constant can refer only to other constants, but %N is a %s; compute the value in a function",
+                       expr->u.sym, ms_symbol_description(pass->module, symbol));
+      return false;
+    }
+    return true;
+  }
+  case MS_E_APPLY:
+  case MS_E_INDEX:
+  case MS_E_PROBE:
+  case MS_E_LAMBDA:
+  case MS_E_CALL:
+  case MS_E_MATCH:
+    reject_const(pass, expr->pos);
+    return false;
+  }
+  return false;
+}
+
+static void visit_const(Constants *pass, MsSymbolId id);
+
+static void walk_references(Constants *pass, const MsExpr *expr) {
+  switch ((MsExprKind)expr->kind) {
+  case MS_E_NAME: {
+    const MsSymbol *symbol = find_const_symbol(pass, expr->u.sym);
+    if (symbol != NULL && symbol_is_constant(symbol) && symbol->module == pass->module) {
+      visit_const(pass, (MsSymbolId)(symbol - pass->program->symbols.ptr));
+    }
+    return;
+  }
+  case MS_E_MEMBER:
+    walk_references(pass, expr->u.member.left);
+    return;
+  case MS_E_UNARY:
+    walk_references(pass, expr->u.bin.left);
+    return;
+  case MS_E_BINARY:
+    walk_references(pass, expr->u.bin.left);
+    walk_references(pass, expr->u.bin.right);
+    return;
+  case MS_E_LIST:
+    for (uint32_t index = 0; index < expr->u.list.len; index++) {
+      walk_references(pass, expr->u.list.ptr[index]);
+    }
+    return;
+  case MS_E_MAP:
+    for (uint32_t index = 0; index < expr->u.map.len; index++) {
+      walk_references(pass, expr->u.map.ptr[index].key);
+      walk_references(pass, expr->u.map.ptr[index].value);
+    }
+    return;
+  case MS_E_TEXT:
+    for (uint32_t index = 0; index < expr->u.text.len; index++) {
+      if (expr->u.text.ptr[index].expr != NULL) {
+        walk_references(pass, expr->u.text.ptr[index].expr);
+      }
+    }
+    return;
+  case MS_E_NUMBER:
+  case MS_E_BOOL:
+  case MS_E_VOID:
+  case MS_E_APPLY:
+  case MS_E_INDEX:
+  case MS_E_PROBE:
+  case MS_E_LAMBDA:
+  case MS_E_CALL:
+  case MS_E_MATCH:
+    return;
+  }
+}
+
+static void visit_const(Constants *pass, MsSymbolId id) {
+  if (pass->state[id] == 1) {
+    if (!pass->reported[id]) {
+      pass->reported[id] = true;
+      const MsSymbol *symbol = &pass->program->symbols.ptr[id];
+      ms_check_reportf(pass->program, pass->module, symbol->decl->pos, MS_CHECK_TYPE,
+                       "constant %N depends on itself; break the cycle or compute the value in a function",
+                       symbol->name);
+    }
+    return;
+  }
+  if (pass->state[id] == 2) {
+    return;
+  }
+  pass->state[id] = 1;
+  walk_references(pass, pass->program->symbols.ptr[id].decl->u.konst.value);
+  pass->state[id] = 2;
+}
+
+void ms_check_constants(MsCheckProgram *program, uint32_t module) {
+  Constants pass = {.program = program, .module = module};
+  const MsModuleInfo *info = &program->modules.ptr[module];
+  const MsModule *tree = info->tree;
+  bool has_const = false;
+  for (uint32_t index = 0; index < tree->ndecls; index++) {
+    if (tree->decls[index]->kind == MS_D_CONST) {
+      has_const = true;
+      (void)acceptable(&pass, tree->decls[index]->u.konst.value);
+    }
+  }
+  if (!has_const) {
+    return;
+  }
+  pass.state = MS_ARENA_NEW_ARRAY(&program->arena, uint8_t, program->symbols.len);
+  pass.reported = MS_ARENA_NEW_ARRAY(&program->arena, bool, program->symbols.len);
+  for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
+    if (symbol_is_constant(&program->symbols.ptr[id])) {
+      visit_const(&pass, id);
+    }
+  }
 }

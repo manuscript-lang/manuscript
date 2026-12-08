@@ -19,6 +19,23 @@
 #include "base/safe.h"
 #include "compiler/check/scope_walk.h"
 #include "base/intern.h"
+#include "compiler/check/methods.h"
+
+MsTy ms_ty_function(MsTyTable *table, MsNames *names, const MsTyParam *params, uint32_t param_count, MsTy result,
+                    bool result_ref);
+
+static inline size_t ms_method_key_lower_bound(const MsMethodKeyList *keys, uint64_t key) {
+  size_t low = 0, high = keys->len;
+  while (low < high) {
+    const size_t mid = low + (high - low) / 2;
+    if (keys->ptr[mid].key < key) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
 
 /* ---- bounds.h ---- */
 /* compiler/check/bounds.h: whether a type argument meets the bounds of its type variable.
@@ -184,30 +201,14 @@ MS_NODISCARD bool ms_check_instantiate(MsCheckProgram *program, MsTy callee, con
 void ms_check_missing_message(MsCheckProgram *program, MsSpan name, const MsTy *vars, size_t count, const MsTy *bound,
                               MsInstance *out);
 
-/* ---- lazy_std.h ---- */
-/* compiler/check/lazy_std.h: bundled standard bodies checked on demand (see lazy_std.c). */
-
+/* ---- check.c ---- */
+/* compiler/check/check.c: bundled standard bodies checked on demand. */
 
 /* A copy of a parsed standard module whose functions and methods are the program's own, so deferring and restoring
  * their bodies leaves the shared tree (a parse cache's) whole for the next program. Nodes below them are shared. */
 const MsModule *ms_check_clone_for_deferral(MsCheckProgram *program, const MsModule *tree);
 
-/* Sets the bodies of the bundled standard functions and methods aside. Runs once the standard modules are loaded. */
-void ms_check_defer_std_bodies(MsCheckProgram *program);
-
-/* Gives back and checks the body of every standard function or method a checked body names, transitively. */
-void ms_check_restore_reached(MsCheckProgram *program);
-
 void ms_check_lazy_std_free(MsCheckProgram *program);
-
-/* ---- message_fixes.h ---- */
-/* compiler/check/message_fixes.h: machine-applicable fixes named by a diagnostic's own message.
- *
- * A diagnostic that ends in `; did you mean 'x'?` also carries the edit that replaces the word at its position
- * with `x`, unless a pass already attached a fix; an import diagnostic carries none. */
-
-
-void ms_check_attach_message_fixes(MsCheckProgram *program);
 
 /* ---- mod_cache.h ---- */
 /* compiler/check/mod_cache.h: per-module `.msmod` frontend fact cache with early cutoff.
@@ -369,18 +370,6 @@ bool ms_name_habit(MsSpan name, MsStrBuild *hint, const char **edit);
 void ms_unknown_name_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsName name,
                             const MsBindingList *scope, const MsScopeSite *site);
 
-/* ---- order.h ---- */
-/* compiler/check/order.h: the order diagnostics are listed in.
- *
- * The oracle checks one declaration at a time, so its diagnostics come declaration by declaration: what precedes
- * the first declaration (imports), then each declaration's in the order found. The C checker runs whole-module
- * passes (imports, names, bodies), so the list is sorted afterwards: imports, the declaration passes, then each
- * declaration's body diagnostics, which keep the order the body walk found them in with the other passes' slipped
- * in by position, and what is found at the end of a body last. */
-
-
-void ms_check_order_diagnostics(MsCheckProgram *program);
-
 /* ---- returns.h ---- */
 /* compiler/check/returns.h: the return-statement pass.
  *
@@ -427,15 +416,10 @@ bool ms_suggest_did_you_mean(MsStrBuild *out, MsSpan name, const MsSpanList *can
 /* Appends the names sorted and de-duplicated, at most `limit` of them, then `, ...` when more were left out. */
 void ms_suggest_list(MsStrBuild *out, const MsSpanList *names, size_t limit);
 
-/* ---- symbol_text.h ---- */
-/* compiler/check/symbol_text.h: how diagnostics name a module-level symbol. */
-
+/* ---- declare.c ---- */
 
 /* `constant`, `function`, `type` or `declaration`, with `imported ` before the first three when the symbol
  * belongs to a module other than `module`. */
 const char *ms_symbol_description(uint32_t module, const MsSymbol *symbol);
-
-/* Whether the symbol is a module-level `let` constant. */
-bool ms_symbol_is_constant(const MsSymbol *symbol);
 
 #endif

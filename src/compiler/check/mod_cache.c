@@ -1,5 +1,6 @@
 /* compiler/check/mod_cache.c: canonical module API hashing and `.msmod` cache orchestration. */
 #include "compiler/check/check_internal.h"
+#include "compiler/check/resolve_internal.h"
 
 #include <stdio.h>
 
@@ -259,13 +260,9 @@ static void index_build(MsModIndex *idx, MsCheckProgram *program) {
   idx->invalid_ty = ms_ty_intern(&program->types, &(MsTyDesc){.name = inv_name, .id = inv_name, .kind = MS_TY_INVALID});
   for (uint32_t b = 1; b < MS_BUILTIN_COUNT; b++) {
     const char *text = ms_builtin_name((MsBuiltin)b);
-    if (text == NULL) continue;
-    const MsBuiltin prim = ms_builtin_primitive(ms_span_of_text(text));
-    if (prim != (MsBuiltin)b) continue;
-    const MsBuiltin canon = prim == MS_BUILTIN_Int64 ? MS_BUILTIN_Int : prim == MS_BUILTIN_Float64 ? MS_BUILTIN_Float : prim;
-    const MsName name = ms_names_intern(program->names, ms_span_of_text(ms_builtin_name(canon)));
-    idx->primitives[b] = ms_ty_intern(&program->types,
-                                      &(MsTyDesc){.name = name, .id = name, .kind = MS_TY_PRIMITIVE, .builtin = canon});
+    if (text != NULL && ms_builtin_primitive(ms_span_of_text(text)) == (MsBuiltin)b) {
+      idx->primitives[b] = resolver_primitive(program, (MsBuiltin)b);
+    }
   }
 
   idx->method_ordinal = ms_alloc_zeroed(((size_t)idx->method_count + 1) * sizeof *idx->method_ordinal);

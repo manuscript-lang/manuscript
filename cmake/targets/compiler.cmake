@@ -96,11 +96,11 @@ ms_library(ms_link compiler/link
 ms_library(ms_check compiler/check
   SOURCES
     import_errors.c import_fix.c suggest.c scope_walk.c names.c names_hint.c names_habit.c std_exports.c mutate.c
-    mutate_fix.c fallthrough.c message_fixes.c shadow.c effects_scan.c dispatch_targets.c lazy_std.c std_cache.c returns.c fallthrough_type.c constants.c
-    exports.c symbol_text.c effects_directives.c effects_paths.c effects_reach.c builtins.c check.c declare.c
+    mutate_fix.c fallthrough.c shadow.c effects_scan.c dispatch_targets.c returns.c fallthrough_type.c
+    effects_directives.c effects_paths.c effects_reach.c check.c declare.c
     imports.c resolve.c signatures.c methods.c implements.c properties.c bounds.c instantiate.c typevars.c types.c
-    type_ops.c facts.c bodies.c exprs.c exprs_ops.c conversions.c calls.c call_target.c call_report.c type_members.c match.c
-    mismatch.c native.c operands.c nullable_methods.c narrow.c members.c drop_labels.c test_fixture.c recursion.c order.c exprs_mismatch.c
+    bodies.c exprs.c exprs_ops.c conversions.c calls.c call_target.c call_report.c type_members.c match.c
+    mismatch.c native.c operands.c nullable_methods.c narrow.c members.c drop_labels.c test_fixture.c recursion.c exprs_mismatch.c
     try_check.c opaque.c externs.c externs_native.c externs_struct.c mod_cache.c mod_codec.c
   LINK ms_base ms_syntax ms_project)
 
