@@ -6,7 +6,10 @@ import (
 	msrt_bits_shift_right,
 	msrt_bytes_concat,
 	msrt_bytes_copy,
+	msrt_bytes_decode_utf8,
+	msrt_bytes_decode_utf8_range,
 	msrt_bytes_find,
+	msrt_bytes_index_of_byte,
 	msrt_bytes_join,
 	msrt_bytes_read_word,
 	msrt_bytes_reversed,
@@ -97,7 +100,9 @@ fn Bytes.index_of(value Bytes) Int? {
 
 // Returns the first offset at or after `start` holding the byte `value`, or `null`.
 // A `start` past length() gives `null`; a negative `start` counts as zero.
-fn Bytes.index_of_byte(value UInt8, start Int = 0) Int? { ... }
+fn Bytes.index_of_byte(value UInt8, start Int = 0) Int? {
+	return msrt_bytes_index_of_byte(self, value.to_int(), start)
+}
 
 // Returns the last matching byte offset or `null`; empty `value` matches at
 // length().
@@ -161,11 +166,15 @@ fn Bytes.concat(other Bytes) Bytes {
 fn Bytes.length() Int { ... }
 
 // Decodes valid UTF-8 as text, or returns `null` when the bytes are invalid.
-fn Bytes.decode_utf8() String? { ... }
+fn Bytes.decode_utf8() String? {
+	return msrt_bytes_decode_utf8(self)
+}
 
 // Decodes [start, end) as `decode_utf8` does, without copying the range into a new
 // Bytes first. Bounds outside 0 <= start <= end <= length() raise a fault.
-fn Bytes.decode_utf8_range(start, end Int) String? { ... }
+fn Bytes.decode_utf8_range(start, end Int) String? {
+	return msrt_bytes_decode_utf8_range(self, start, end)
+}
 
 // Reads one signed byte at `at`; a missing byte returns an `Error` of kind
 // `ERANGE`. Offsets are absolute, so a negative `at` is out of range.

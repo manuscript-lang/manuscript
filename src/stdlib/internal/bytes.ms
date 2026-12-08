@@ -47,3 +47,12 @@ export extern fn msrt_bytes_split(hold bytes, separator Bytes) List[Bytes]
 
 // One UInt8 per byte.
 export extern fn msrt_bytes_copy(hold bytes Bytes) List[UInt8]
+
+// The offset of the first byte equal to `value` at or after `start`, or none.
+export extern fn msrt_bytes_index_of_byte(hold bytes Bytes, value, start Int) Int?
+
+// The bytes as text, or none when they are not valid UTF-8.
+export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
+
+// The bytes in `[start, end)` as text, or none when the range or the bytes are invalid.
+export extern fn msrt_bytes_decode_utf8_range(hold bytes Bytes, start, end Int) String?

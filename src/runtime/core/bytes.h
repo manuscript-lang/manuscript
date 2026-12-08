@@ -13,8 +13,6 @@ const uint8_t *msrt_bytes_data(const MsList *b);
 int64_t msrt_bytes_find(const MsList *b, const MsList *v);
 int64_t msrt_bytes_rfind(const MsList *b, const MsList *v);
 void msrt_bytes_copy(const MsList *b, MsList *out);
-/* ms-sig: msrt_bytes_index_of_byte(b: *const VecVal, value: i64, start: i64, out: *mut i64) -> u8
- * */
 uint8_t msrt_bytes_index_of_byte(const MsList *b, int64_t value, int64_t start, int64_t *out);
 /* ms-sig: msrt_bytes_slice(b: *const VecVal, start: i64, end: i64, out: *mut VecVal) -> u8
  * */
@@ -41,15 +39,11 @@ void msrt_bytes_extend(MsList *b, const MsList *values);
 void msrt_bytes_builder_with_capacity(int64_t capacity, MsList *out);
 uint8_t msrt_bytes_read_word(const MsList *b, int64_t at, int64_t width, uint8_t little, int64_t *out);
 
-/* ms-sig: msrt_bytes_decode_utf8(b: *const VecVal, out: *mut StrVal) -> u8
- * */
 uint8_t msrt_bytes_decode_utf8(const MsList *b, MsString *out);
 /* The Bytes dies at the call: the string reuses its buffer, and invalid input frees it. */
 /* ms-sig: msrt_bytes_decode_utf8_take(b: *mut VecVal, out: *mut StrVal) -> u8
  * @method=Bytes.into_string,BytesBuilder.drain_string @leaf @end */
 uint8_t msrt_bytes_decode_utf8_take(MsList *b, MsString *out);
-/* ms-sig: msrt_bytes_decode_utf8_range(b: *const VecVal, start: i64, end: i64, out: *mut StrVal) -> u8
- * */
 uint8_t msrt_bytes_decode_utf8_range(const MsList *b, int64_t start, int64_t end, MsString *out);
 
 /* The bytes of a BytesBuilder moved out: `build` and `drain` consume or reset the builder. */
