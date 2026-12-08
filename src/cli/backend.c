@@ -8,12 +8,12 @@
 #include "base/alloc.h"
 #include "base/clock.h"
 #include "base/env.h"
+#include "base/parallel.h"
 #include "cli/cache_keys.h"
 #include "compiler/emit/emit.h"
 #include "compiler/emit_cl/cl_emit.h"
 #include "compiler/emit_cl/cranelift_inproc.h"
 #include "compiler/lower/lower.h"
-#include "compiler/mir/mir_codec.h"
 #include "compiler/mir/mir_pipeline.h"
 #include "compiler/mir/mir_verify.h"
 #include "compiler/mir/mir_print.h"
@@ -30,61 +30,6 @@ static bool lower_module(MsCheckProgram *program, uint32_t entry_module, bool te
   return ms_lower_program(program, entry_module, module, why);
 }
 
-/* Optimises `module`, or swaps in the optimised module cached under the hash of its encoded input. The optimiser is a
- * pure function of the module, `compact` and its environment switches (`mir_optimize_config`), and the cache generation is scoped to this compiler build, so the hash is
- * the whole key. `verify` mode recomputes on a hit and fails when the stored bytes differ. */
-static bool optimize_cached(MirModule *module, const BackendOptions *options, MsStrBuild *why) {
-  MsCache *cache = options->cache;
-  if (cache == NULL || cache->mode == MS_CACHE_OFF) {
-    return mir_optimize(module, options->compact, options->verify, why);
-  }
-  MsStrBuild input = {0};
-  MsStrBuild bytes = {0};
-  mir_encode(module, &input);
-  ms_strbuild_append_byte(&input, options->compact ? 1 : 0);
-  mir_optimize_config(&input);
-  uint8_t key[MS_CACHE_KEY_LEN];
-  ms_cache_key_hex(ms_strbuild_span(&input), key);
-  const MsSpan key_span = ms_span_of(key, MS_CACHE_KEY_LEN);
-  bool ok = true;
-  bool hit = cache->mode == MS_CACHE_ON && ms_cache_mod_lookup(cache, key_span, &bytes);
-  if (hit) {
-    MirModule cached;
-    MsStrBuild bad = {0};
-    bool decoded = mir_decode(ms_strbuild_span(&bytes), &cached, &bad);
-    ms_strbuild_free(&bad);
-    if (decoded && options->verify) {
-      MirVerifyErrors errors = {0};
-      decoded = mir_verify_module(&cached, false, &errors);
-      mir_verify_errors_free(&errors);
-      if (!decoded) {
-        mir_module_free(&cached);
-      }
-    }
-    if (decoded) {
-      mir_module_free(module);
-      *module = cached;
-    } else {
-      hit = false;
-    }
-  }
-  if (!hit) {
-    ok = mir_optimize(module, options->compact, options->verify, why);
-    if (ok) {
-      ms_strbuild_free(&bytes);
-      mir_encode(module, &bytes);
-      if (cache->mode == MS_CACHE_VERIFY && !ms_cache_mod_verify_bytes(cache, key_span, ms_strbuild_span(&bytes), why)) {
-        ok = false;
-      } else {
-        (void)ms_cache_mod_store(cache, key_span, ms_strbuild_span(&bytes));
-      }
-    }
-  }
-  ms_strbuild_free(&input);
-  ms_strbuild_free(&bytes);
-  return ok;
-}
-
 /* The passes from lowered MIR to a finished module; `glue` and `data` are the caller's to free. */
 static bool run_passes(MirModule *module, const BackendOptions *options, MirGlue *glue, MirData *data,
                        MsStrBuild *why) {
@@ -93,7 +38,7 @@ static bool run_passes(MirModule *module, const BackendOptions *options, MirGlue
   if (!mir_pipeline_prepare(module, &pipeline, why)) {
     return false;
   }
-  if ((options->optimize && !optimize_cached(module, options, why)) ||
+  if ((options->optimize && !mir_optimize(module, options->compact, options->verify, why)) ||
       !mir_pipeline_finish(module, &pipeline, glue, why)) {
     return false;
   }
@@ -134,6 +79,43 @@ static void run_cl_worker(void *arg) {
   }
 }
 
+typedef struct ClKeyPool {
+  const MsCache *cache;
+  MsSpan compiler_id;
+  MsSpan cranelift_id;
+  MsSpan triple;
+  const MirModule *module;
+  const MirData *data;
+  const MirGlue *glue;
+  const MirCguPlan *plan;
+  const ClOptions *cl;
+  const MsSpan *table_symbols;
+  BackendUnit *units;
+  MsCanonKeyScratch scratch[MS_PARALLEL_MAX_WORKERS];
+} ClKeyPool;
+
+static void cl_key_worker(void *ctx, size_t worker, size_t u) {
+  ClKeyPool *p = ctx;
+  BackendUnit *unit = &p->units[u];
+  if (u < p->plan->ncgus) {
+    ms_cli_cl_cgu_key(p->compiler_id, p->cranelift_id, p->triple, p->module, p->data, p->glue,
+                      &p->plan->cgus[u], p->plan->multi, p->cl, &p->scratch[worker], unit->cache_key);
+  } else {
+    ms_cli_tables_set_key(p->compiler_id, p->cranelift_id, p->triple, "cl", p->table_symbols, p->plan->ncgus,
+                          unit->cache_key);
+  }
+  unit->has_key = true;
+  if (p->cache->mode == MS_CACHE_ON) {
+    MsStrBuild cached_path = ms_strbuild_new();
+    if (ms_cache_lookup(p->cache, ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN), &cached_path)) {
+      unit->cached_object = ms_strbuild_finish(&cached_path);
+      unit->cache_hit = true;
+      return;
+    }
+    ms_strbuild_free(&cached_path);
+  }
+}
+
 static bool emit_cranelift_cgus(MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
                                 const BackendOptions *options, MsStrBuild *why) {
   const bool single_unit = options->units == 1;
@@ -164,28 +146,33 @@ static bool emit_cranelift_cgus(MirModule *module, const MirData *data, const Mi
 
   uint32_t *miss_units = ms_alloc((size_t)total * sizeof *miss_units);
   uint32_t miss_count = 0;
-  for (uint32_t u = 0; u < total; u++) {
-    BackendUnit *unit = &kept->units[u];
-    if (use_cache) {
-      if (u < ncgus) {
-        ms_cli_cl_cgu_key(ms_string_span(&cache->compiler_id), options->cranelift, triple, module, data, glue,
-                          &kept->plan.cgus[u], multi, &cl, unit->cache_key);
-      } else {
-        ms_cli_tables_set_key(ms_string_span(&cache->compiler_id), options->cranelift, triple, "cl", table_symbols,
-                              ncgus, unit->cache_key);
-      }
-      unit->has_key = true;
-      if (cache->mode == MS_CACHE_ON) {
-        MsStrBuild cached_path = ms_strbuild_new();
-        if (ms_cache_lookup(cache, ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN), &cached_path)) {
-          unit->cached_object = ms_strbuild_finish(&cached_path);
-          unit->cache_hit = true;
-          continue;
-        }
-        ms_strbuild_free(&cached_path);
+  if (use_cache) {
+    ClKeyPool *kpool = ms_alloc_zeroed(sizeof *kpool);
+    kpool->cache = cache;
+    kpool->compiler_id = ms_string_span(&cache->compiler_id);
+    kpool->cranelift_id = ms_cli_backend_binary_id(true, options->cranelift);
+    kpool->triple = triple;
+    kpool->module = module;
+    kpool->data = data;
+    kpool->glue = glue;
+    kpool->plan = &kept->plan;
+    kpool->cl = &cl;
+    kpool->table_symbols = table_symbols;
+    kpool->units = kept->units;
+    (void)ms_parallel_for(total, 4, cl_key_worker, kpool);
+    for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) {
+      ms_cli_canon_scratch_free(&kpool->scratch[w]);
+    }
+    ms_free(kpool);
+    for (uint32_t u = 0; u < total; u++) {
+      if (!kept->units[u].cache_hit) {
+        miss_units[miss_count++] = u;
       }
     }
-    miss_units[miss_count++] = u;
+  } else {
+    for (uint32_t u = 0; u < total; u++) {
+      miss_units[miss_count++] = u;
+    }
   }
 
   bool ok = true;
@@ -287,6 +274,41 @@ static void run_emit_worker(void *arg) {
   }
 }
 
+typedef struct LlvmKeyPool {
+  const MsCache *cache;
+  MsSpan compiler_id;
+  MsSpan llvm_id;
+  MsSpan triple;
+  const MirModule *module;
+  const MirData *data;
+  const MirGlue *glue;
+  const MirCguPlan *plan;
+  const EmitOptions *emit;
+  bool vectorize;
+  const uint8_t *purity;
+  MsSpan module_src;
+  BackendUnit *units;
+  MsCanonKeyScratch scratch[MS_PARALLEL_MAX_WORKERS];
+} LlvmKeyPool;
+
+static void llvm_key_worker(void *ctx, size_t worker, size_t u) {
+  LlvmKeyPool *p = ctx;
+  BackendUnit *unit = &p->units[u];
+  ms_cli_llvm_mir_cgu_key(p->compiler_id, p->llvm_id, p->triple, p->module, p->data, p->glue,
+                          &p->plan->cgus[u], p->plan->multi, p->emit, true, p->vectorize, false, p->purity,
+                          p->module_src, &p->scratch[worker], unit->cache_key);
+  unit->has_key = true;
+  if (p->cache->mode == MS_CACHE_ON) {
+    MsStrBuild cached_path = ms_strbuild_new();
+    if (ms_cache_lookup(p->cache, ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN), &cached_path)) {
+      unit->cached_object = ms_strbuild_finish(&cached_path);
+      unit->cache_hit = true;
+      return;
+    }
+    ms_strbuild_free(&cached_path);
+  }
+}
+
 static bool emit_llvm_cgus(const MirModule *module, const MirData *data, const MirGlue *glue, BackendProgram *kept,
                            const BackendOptions *options, MsStrBuild *why) {
   const EmitOptions emit = {.places = true,
@@ -313,24 +335,31 @@ static bool emit_llvm_cgus(const MirModule *module, const MirData *data, const M
     const MsSpan module_src = kept->plan.multi ? (MsSpan){0} : emit_module_source_name(module);
     uint8_t *purity = ms_alloc((module->funcs.len + 1) * sizeof *purity);
     emit_compute_purity(module, emit.wide_leaves, purity);
-    for (uint32_t u = 0; u < ncgus; u++) {
-      BackendUnit *unit = &kept->units[u];
-      ms_cli_llvm_mir_cgu_key(ms_string_span(&cache->compiler_id), options->llvm, triple, module, data, glue,
-                              &kept->plan.cgus[u], kept->plan.multi, &emit, true,
-                              options->llvm_vectorize, false, purity, module_src, unit->cache_key);
-      unit->has_key = true;
-      if (cache->mode == MS_CACHE_ON) {
-        MsStrBuild cached_path = ms_strbuild_new();
-        if (ms_cache_lookup(cache, ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN), &cached_path)) {
-          unit->cached_object = ms_strbuild_finish(&cached_path);
-          unit->cache_hit = true;
-          continue;
-        }
-        ms_strbuild_free(&cached_path);
-      }
-      miss_units[miss_count++] = u;
+    LlvmKeyPool *kpool = ms_alloc_zeroed(sizeof *kpool);
+    kpool->cache = cache;
+    kpool->compiler_id = ms_string_span(&cache->compiler_id);
+    kpool->llvm_id = ms_cli_backend_binary_id(false, options->llvm);
+    kpool->triple = triple;
+    kpool->module = module;
+    kpool->data = data;
+    kpool->glue = glue;
+    kpool->plan = &kept->plan;
+    kpool->emit = &emit;
+    kpool->vectorize = options->llvm_vectorize;
+    kpool->purity = purity;
+    kpool->module_src = module_src;
+    kpool->units = kept->units;
+    (void)ms_parallel_for(ncgus, 4, llvm_key_worker, kpool);
+    for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) {
+      ms_cli_canon_scratch_free(&kpool->scratch[w]);
     }
+    ms_free(kpool);
     ms_free(purity);
+    for (uint32_t u = 0; u < ncgus; u++) {
+      if (!kept->units[u].cache_hit) {
+        miss_units[miss_count++] = u;
+      }
+    }
   } else {
     for (uint32_t u = 0; u < ncgus; u++) {
       miss_units[miss_count++] = u;

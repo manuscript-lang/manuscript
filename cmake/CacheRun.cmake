@@ -107,6 +107,56 @@ if(NOT LAST_OUT MATCHES "55,37,56")
   message(FATAL_ERROR "warm ms run printed '${LAST_OUT}', expected '55,37,56'")
 endif()
 
+# Rebuilding to the same output path hits the output stamp and skips lld.
+run_checked("debug output stamp hit" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg2${exe_suffix}")
+if(NOT LAST_ERR MATCHES "link cache: hit \\(output up to date\\)")
+  message(FATAL_ERROR "expected output stamp hit on unchanged output, got stderr:\n${LAST_ERR}")
+endif()
+if(LAST_ERR MATCHES "ms build:   lld")
+  message(FATAL_ERROR "output stamp hit should skip lld, got stderr:\n${LAST_ERR}")
+endif()
+
+# Mutating the output file invalidates the output stamp and re-links from cached .o files.
+file(WRITE "${WORK}/dbg2${exe_suffix}" "tampered")
+run_checked("debug output tamper relink" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg2${exe_suffix}")
+if(NOT LAST_ERR MATCHES "link cache: hit \\([2-9][0-9]* objs\\)")
+  message(FATAL_ERROR "expected tampered output to miss stamp and relink from cached objs, got stderr:\n${LAST_ERR}")
+endif()
+run_checked("debug repaired run" "${WORK}/dbg2${exe_suffix}")
+if(NOT LAST_OUT MATCHES "55,37,56")
+  message(FATAL_ERROR "repaired Debug binary printed '${LAST_OUT}', expected '55,37,56'")
+endif()
+
+# MS_OPT_OFF changes optimizer configuration and must miss the previous .mslink key.
+set(ENV{MS_OPT_OFF} "const_fold")
+run_checked("debug MS_OPT_OFF miss" "${MS_C}" build "${WORK}/ms.toml" --build-type Debug -o "${WORK}/dbg_opt_off${exe_suffix}")
+if(LAST_ERR MATCHES "link cache: hit")
+  message(FATAL_ERROR "expected MS_OPT_OFF to miss previous .mslink, got stderr:\n${LAST_ERR}")
+endif()
+unset(ENV{MS_OPT_OFF})
+
+# ms test also hits the warm .mslink cache (including --list) without re-checking.
+file(WRITE "${WORK}/src/a_test.ms"
+  "import compute_a from \"./a.ms\"\n"
+  "import expect_equal from \"@std/test/test.ms\"\n"
+  "test \"compute_a works\" {\n  expect_equal(compute_a(10), 55)?\n}\n")
+run_checked("ms test cold" "${MS_C}" test "${WORK}/ms.toml")
+if(NOT LAST_OUT MATCHES "1 tests, 0 failed")
+  message(FATAL_ERROR "cold ms test output unexpected:\n${LAST_OUT}")
+endif()
+run_checked("ms test warm" "${MS_C}" test "${WORK}/ms.toml")
+if(NOT LAST_ERR MATCHES "link cache: hit \\([1-9][0-9]* objs\\)")
+  message(FATAL_ERROR "expected warm ms test link cache hit, got stderr:\n${LAST_ERR}")
+endif()
+if(LAST_ERR MATCHES "ms build:   check" OR LAST_ERR MATCHES "ms build: codegen")
+  message(FATAL_ERROR "warm ms test link cache hit should skip check and codegen, got stderr:\n${LAST_ERR}")
+endif()
+run_checked("ms test warm list" "${MS_C}" test "${WORK}/ms.toml" --list)
+if(NOT LAST_OUT MATCHES "src/a_test\\.ms::compute_a works")
+  message(FATAL_ERROR "warm ms test --list missing test name:\n${LAST_OUT}")
+endif()
+file(REMOVE "${WORK}/src/a_test.ms")
+
 # Corrupt .mslink falls back cleanly to warm .msmod + .o hits and heals .mslink.
 file(GLOB_RECURSE link_files "${WORK}/.ms-cache/*.mslink")
 if(NOT link_files)
